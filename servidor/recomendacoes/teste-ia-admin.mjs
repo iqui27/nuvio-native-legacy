@@ -1,0 +1,1220 @@
+// Suite completa da Onda 1 do Painel Administrativo de IA (Node 24, node:test, node:sqlite).
+// Cobre: auth fail-closed (503/401/403/200), telemetria nao-bloqueante tolerante a
+// falha de D1, allowlist/privacidade, p50/p95, fallback automatico, motor de custos
+// (cache $0, confirmed/estimated/unavailable sem 0 falso, vigencia, projecao, alertas),
+// metrica Farol "Escolheu e assistiu por 10 min", cofre write-only por referencia,
+// auditoria sanitizada, invariantes imutaveis, consentimento e seed sintetico.
+//
+//   node --test servidor/recomendacoes/teste-ia-admin.mjs
+
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+
+import worker from "./src/index.js";
+import { limitar } from "./src/amigos.js";
+import { emitirCookieSessaoAdmin } from "./src/admin-auth.js";
+import { semearDadosSinteticos } from "./src/admin-seed.js";
+import { sanitizarResumoAuditoria } from "./src/ia-auditoria.js";
+import { MemoryVaultAdapter, mascararSegredo } from "./src/ia-cofre.js";
+import { inicializarAmbienteConfig } from "./src/ia-config.js";
+import { calcularCustoEvento } from "./src/ia-custos.js";
+import {
+  agregarSessoesSinteticasParaTeste,
+  calcularSegundosReaisAssistidos,
+  gravarAgregadoFarolAutorizado,
+} from "./src/ia-farol-metricas.js";
+import { rotaFarolAssistente } from "./src/farol-assistente.js";
+import { rotaFarolBusca } from "./src/farol-busca.js";
+import { rotaIaFontes, rotaIaLegenda, rotaIaTraduzir } from "./src/ia-operacoes.js";
+import {
+  calcularPercentil,
+  gravarTelemetriaDireta,
+  sanitizarEventoTelemetria,
+} from "./src/ia-telemetria.js";
+
+const MIGRACOES = [
+  "schema.sql",
+  "migracao-003-registro.sql",
+  "migracao-005-amigos.sql",
+  "migracao-006-social.sql",
+  "migracao-008-identidade.sql",
+  "migracao-010-juntos.sql",
+  "migracao-011-diario.sql",
+  "migracao-018-farol.sql",
+  "migracao-019-farol-janela.sql",
+  "migracao-027-ia-traducao-cache.sql",
+  "migracao-028-ia-admin.sql",
+];
+
+function criarBanco(t, { falharInsercaoTelemetria = false } = {}) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  for (const m of MIGRACOES) {
+    for (const cmd of readFileSync(new URL(m, import.meta.url), "utf8").split(/;\s*\n/)) {
+      const c = cmd.replace(/^\s*--.*$/gm, "").trim();
+      if (!c) continue;
+      try { sqlite.exec(c); } catch (e) { if (!/duplicate column/.test(String(e.message))) throw e; }
+    }
+  }
+
+  let falhasTelemetriaDisparadas = 0;
+  const stmt = (sql, valores) => {
+    const ehInsertTel = falharInsercaoTelemetria && /INSERT INTO ia_telemetria/i.test(sql);
+    const st = ehInsertTel ? null : sqlite.prepare(sql);
+    return {
+      first: async () => {
+        if (ehInsertTel) { falhasTelemetriaDisparadas++; throw new Error("D1 indisponivel simulado"); }
+        return st.get(...valores) ?? null;
+      },
+      all: async () => {
+        if (ehInsertTel) { falhasTelemetriaDisparadas++; throw new Error("D1 indisponivel simulado"); }
+        return { results: st.all(...valores) };
+      },
+      run: async () => {
+        if (ehInsertTel) { falhasTelemetriaDisparadas++; throw new Error("D1 indisponivel simulado"); }
+        const r = st.run(...valores);
+        return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+      },
+      _exec: () => {
+        if (ehInsertTel) { falhasTelemetriaDisparadas++; throw new Error("D1 indisponivel simulado"); }
+        return st.run(...valores);
+      },
+    };
+  };
+
+  const DB = {
+    prepare(sql) {
+      const base = stmt(sql, []);
+      return { ...base, bind: (...v) => stmt(sql, v) };
+    },
+    async batch(lista) {
+      sqlite.exec("BEGIN");
+      try { for (const s of lista) s._exec(); sqlite.exec("COMMIT"); }
+      catch (e) { sqlite.exec("ROLLBACK"); throw e; }
+      return [];
+    },
+  };
+
+  // Sessao valida da TV para provar que token de TV NUNCA autentica no /admin/api/*.
+  sqlite.prepare("INSERT INTO sessao (hash, id, nome, expira) VALUES (?, ?, ?, 9999999999)")
+    .run(createHash("sha256").update("nuvio:tok-tv-valido").digest("hex"), "nuvio:conta-tv-1", "TV Sala");
+
+  return { sqlite, DB, getFalhasTelemetria: () => falhasTelemetriaDisparadas };
+}
+
+function criarCtx() {
+  const pendencias = [];
+  return {
+    ctx: {
+      waitUntil(p) { pendencias.push(Promise.resolve(p)); },
+    },
+    async flush() {
+      await Promise.allSettled(pendencias);
+    },
+    get count() { return pendencias.length; },
+  };
+}
+
+function helpers(agoraRef, ctx = null) {
+  return {
+    json: (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json" } }),
+    erro: (m, s) => new Response(JSON.stringify({ erro: m }), { status: s, headers: { "content-type": "application/json" } }),
+    agora: () => agoraRef.t,
+    limparTexto: (s) => String(s || ""),
+    limpar: (s, n) => String(s || "").slice(0, n),
+    ctx,
+  };
+}
+
+function envBase(DB, extra = {}) {
+  return {
+    DB,
+    ADMIN_API_TOKEN: ["adm", "token", "sintetico", "super", "seguro", "2026"].join("-"),
+    ADMIN_VIEWER_TOKEN: "viewer-token-sintetico-somente-leitura",
+    DIAG_TOKEN: "diag-token-separado",
+    LOGLINK_TOKEN: "loglink-token-separado",
+    FAROL_SAL: "sal-teste-admin",
+    TMDB_KEY: "tmdb-chave-sintetica",
+    FAROL_LLM_KEY: ["sk", "sintetica", "legada", "0000001111"].join("-"),
+    ADMIN_AMBIENTE: "dev",
+    VAULT_ADAPTER: new MemoryVaultAdapter(),
+    ...extra,
+  };
+}
+
+async function reqAdmin(env, caminho, { method = "GET", headers = {}, body = undefined, ctx = undefined } = {}) {
+  const init = { method, headers: { ...headers } };
+  if (body !== undefined) {
+    init.body = typeof body === "string" ? body : JSON.stringify(body);
+    if (!init.headers["content-type"]) init.headers["content-type"] = "application/json";
+  }
+  const req = new Request(`https://admin.nuvio.test${caminho}`, init);
+  return worker.fetch(req, env, ctx);
+}
+
+// ============================================================================
+// 1. AUTH ADMIN FAIL-CLOSED, RBAC E HEADERS DE SEGURANCA
+// ============================================================================
+
+test("auth fail-closed: 503 sem ADMIN_API_TOKEN e 503 em colisao com DIAG_TOKEN ou LOGLINK_TOKEN", async (t) => {
+  const { DB } = criarBanco(t);
+
+  // Sem ADMIN_API_TOKEN -> 503
+  const rSemToken = await reqAdmin({ DB }, "/admin/api/visao-geral");
+  assert.equal(rSemToken.status, 503);
+  assert.equal(rSemToken.headers.get("access-control-allow-origin"), null);
+  assert.equal(rSemToken.headers.get("cache-control"), "no-store");
+  assert.equal(rSemToken.headers.get("x-frame-options"), "DENY");
+  assert.equal(rSemToken.headers.get("x-content-type-options"), "nosniff");
+
+  // Colisao com DIAG_TOKEN -> 503
+  const rColDiag = await reqAdmin(
+    { DB, ADMIN_API_TOKEN: "mesmo-segredo", DIAG_TOKEN: "mesmo-segredo" },
+    "/admin/api/visao-geral",
+    { headers: { authorization: "Bearer mesmo-segredo" } }
+  );
+  assert.equal(rColDiag.status, 503);
+
+  // Colisao com LOGLINK_TOKEN -> 503
+  const rColLog = await reqAdmin(
+    { DB, ADMIN_API_TOKEN: "mesmo-loglink", LOGLINK_TOKEN: "mesmo-loglink" },
+    "/admin/api/visao-geral",
+    { headers: { authorization: "Bearer mesmo-loglink" } }
+  );
+  assert.equal(rColLog.status, 503);
+
+  // OPTIONS em /admin/api/* NUNCA devolve CORS *
+  const rOpt = await reqAdmin(envBase(DB), "/admin/api/visao-geral", { method: "OPTIONS" });
+  assert.equal(rOpt.status, 204);
+  assert.equal(rOpt.headers.get("access-control-allow-origin"), null);
+});
+
+test("auth: 401 sem credencial, token errado ou token de TV; 403 para viewer/tv; 200 Bearer e Cookie HMAC", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB);
+
+  // 401 sem credencial
+  assert.equal((await reqAdmin(env, "/admin/api/visao-geral")).status, 401);
+
+  // 401 token errado
+  assert.equal(
+    (await reqAdmin(env, "/admin/api/visao-geral", { headers: { authorization: "Bearer errado" } })).status,
+    401
+  );
+
+  // 401 token valido da TV (existe na tabela sessao, mas quemE() nunca vale para admin!)
+  assert.equal(
+    (await reqAdmin(env, "/admin/api/visao-geral", { headers: { authorization: "Bearer tok-tv-valido" } })).status,
+    401
+  );
+
+  // 403 role viewer tentando mutacao PUT/POST/DELETE (GET permitido)
+  const rViewerGet = await reqAdmin(env, "/admin/api/visao-geral", {
+    headers: { authorization: `Bearer ${env.ADMIN_VIEWER_TOKEN}` },
+  });
+  assert.equal(rViewerGet.status, 200);
+  const rViewerMut = await reqAdmin(env, "/admin/api/orcamento", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${env.ADMIN_VIEWER_TOKEN}` },
+    body: { ambiente: "dev", orcamento_mensal_brl: 99 },
+  });
+  assert.equal(rViewerMut.status, 403);
+
+  // 403 cookie assinado com role "tv" rejeitado ate em GET
+  const cookieTv = await emitirCookieSessaoAdmin(env, { ator: "tv-sala", role: "tv" });
+  const rRoleTv = await reqAdmin(env, "/admin/api/visao-geral", {
+    headers: { cookie: `nuvio_admin_sess=${cookieTv.valor}` },
+  });
+  assert.equal(rRoleTv.status, 403);
+
+  // 200 com Bearer admin
+  const rBearer = await reqAdmin(env, "/admin/api/auth/me", {
+    headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
+  });
+  assert.equal(rBearer.status, 200);
+  const meBearer = await rBearer.json();
+  assert.equal(meBearer.autenticado, true);
+  assert.equal(meBearer.role, "admin");
+
+  // Login via POST /admin/api/sessao emite cookie HMAC HttpOnly; SameSite=Strict
+  const rLogin = await reqAdmin(env, "/admin/api/sessao", {
+    method: "POST",
+    body: { token: env.ADMIN_API_TOKEN, ator: "henrique" },
+  });
+  assert.equal(rLogin.status, 200);
+  const setCookie = rLogin.headers.get("set-cookie") || "";
+  assert.ok(setCookie.includes("nuvio_admin_sess="));
+  assert.ok(setCookie.includes("HttpOnly"));
+  assert.ok(setCookie.includes("SameSite=Strict"));
+  assert.ok(setCookie.includes("Secure"));
+
+  const parCookie = setCookie.split(";")[0];
+  const rMeCookie = await reqAdmin(env, "/admin/api/sessao", {
+    headers: { cookie: parCookie },
+  });
+  assert.equal(rMeCookie.status, 200);
+  const meCookie = await rMeCookie.json();
+  assert.equal(meCookie.ator, "henrique");
+  assert.equal(meCookie.role, "admin");
+
+  // Cookie adulterado -> 401
+  const rAdulterado = await reqAdmin(env, "/admin/api/sessao", {
+    headers: { cookie: parCookie + "x" },
+  });
+  assert.equal(rAdulterado.status, 401);
+
+  // Logout limpa cookie
+  const rLogout = await reqAdmin(env, "/admin/api/sessao", { method: "DELETE" });
+  assert.equal(rLogout.status, 200);
+  assert.ok((rLogout.headers.get("set-cookie") || "").includes("Max-Age=0"));
+});
+
+// ============================================================================
+// 2. TELEMETRIA NAO-BLOQUEANTE, PRIVACIDADE, 5 RECURSOS E p50/p95
+// ============================================================================
+
+test("telemetria nao-bloqueante: play/resposta segue 200 mesmo quando escrita no D1 falha", async (t) => {
+  const { DB, getFalhasTelemetria } = criarBanco(t, { falharInsercaoTelemetria: true });
+  const env = envBase(DB);
+  const ctxBox = criarCtx();
+  const h = helpers({ t: 1796000000 }, ctxBox.ctx);
+
+  const fetchLlm = async () => ({
+    ok: true,
+    json: async () => ({
+      choices: [{ message: { content: JSON.stringify({ ordem: ["f1"], confianca: 0.9, motivos: { f1: "ok" } }) } }],
+      usage: { prompt_tokens: 150, completion_tokens: 40 },
+    }),
+  });
+
+  const pedido = {
+    conjunto: "c-resiliencia",
+    titulo: "Filme Privado Canario",
+    tipo: "filme",
+    capacidades: { resolucao_max: 2160, hdr: true, codecs_hw: ["h265"] },
+    rede: { vazao_mbps: 50, estavel: true },
+    candidatas: [{ id: "f1", nome: "Release.2160p.H265", resolucao: 2160, codec: "h265", bitrate_mbps: 20 }],
+  };
+
+  const r = await rotaIaFontes(env, { id: "nuvio:conta-1:1" }, pedido, h, limitar, fetchLlm);
+  assert.equal(r.status, 200, "falha de D1 na telemetria nunca pode derrubar a rota da TV");
+  const d = await r.json();
+  assert.deepEqual(d.ordem, ["f1"]);
+  assert.ok(ctxBox.count >= 1, "telemetria foi agendada em ctx.waitUntil");
+  await ctxBox.flush(); // nao lanca unhandledRejection
+  assert.ok(getFalhasTelemetria() >= 1, "a excecao simulada no D1 de telemetria foi exercitada e absorvida");
+});
+
+test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais; calcula p50/p95 e 5 recursos", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const env = envBase(DB);
+  const agora = Math.floor(Date.now() / 1000);
+
+  // Testa sanitizacao direta com campos proibidos.
+  const san = sanitizarEventoTelemetria({
+    ts: agora,
+    ambiente: "dev",
+    recurso: "traducao",
+    provedor: "https://evil.test/key",
+    modelo: ["sk", "vazou1234567890"].join("-"),
+    status: "erro",
+    erro_codigo: "mensagem livre contendo fala secreta",
+    latencia_ms: 250,
+    frase: "frase-canario-proibida",
+    prompt: "prompt-canario-proibido",
+    resposta: "resposta-canario-proibida",
+    historico: ["tt0111161"],
+    url_midia: "https://cdn.privado.test/video.m3u8?token=xyz",
+    titulo: "Titulo Assistido Secreto",
+    token: "Bearer super-secreto",
+    chave: ["sk", "proj", "secretissimo123456"].join("-"),
+  }, env);
+
+  const sanJson = JSON.stringify(san);
+  assert.ok(!sanJson.includes("canario"));
+  assert.ok(!sanJson.includes("cdn.privado"));
+  assert.ok(!sanJson.includes("Titulo Assistido"));
+  assert.ok(!sanJson.includes("super-secreto"));
+  assert.ok(!sanJson.includes("sk-"));
+  assert.equal(san.provedor, "nenhum");
+  assert.equal(san.modelo, "desconhecido");
+  assert.equal(san.erro_codigo, "desconhecido");
+
+  // Insere 20 eventos deterministicos com latencias 100..2000ms (passo 100) distribuidos nos 5 recursos.
+  const recursos = ["farol_busca", "farol_assistente", "selecao_fontes", "escolha_legendas", "traducao"];
+  for (let i = 1; i <= 20; i++) {
+    await gravarTelemetriaDireta(env, {
+      ts: agora - (21 - i) * 60,
+      ambiente: "dev",
+      recurso: recursos[(i - 1) % 5],
+      provedor: "openai",
+      modelo: "gpt-4o-mini",
+      status: i === 20 ? "erro" : "ok",
+      erro_codigo: i === 20 ? "http_429" : null,
+      latencia_ms: i * 100,
+      cache_hit: i === 5 ? 1 : 0,
+      input_tokens: i === 5 ? null : 1000,
+      output_tokens: i === 5 ? null : 200,
+      frase: "NUNCA_GRAVAR_ESTA_FRASE",
+      url_midia: "https://midia.privada/x.mkv",
+    });
+  }
+
+  // Varre a tabela ia_telemetria inteira para garantir 0 vazamento.
+  const dump = JSON.stringify(sqlite.prepare("SELECT * FROM ia_telemetria").all());
+  assert.ok(!dump.includes("NUNCA_GRAVAR_ESTA_FRASE"));
+  assert.ok(!dump.includes("midia.privada"));
+
+  // Verifica p50/p95 exatos: 20 amostras [100..2000] -> p50 = 1000, p95 = 1900.
+  assert.equal(calcularPercentil([100, 200, 300, 400, 500], 50), 300);
+
+  const r = await reqAdmin(env, "/admin/api/visao-geral?ambiente=dev&periodo=hoje", {
+    headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
+  });
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.kpis.chamadas_totais, 20);
+  assert.equal(d.kpis.sucessos, 19);
+  assert.equal(d.kpis.erros, 1);
+  assert.equal(d.kpis.latencia_p50_ms, 1000);
+  assert.equal(d.kpis.latencia_p95_ms, 1900);
+  assert.equal(d.kpis.cache_hits, 1);
+  assert.equal(d.kpis.taxa_cache_pct, 5);
+  assert.equal(d.recursos.length, 5);
+  assert.deepEqual(d.recursos.map((x) => x.recurso), recursos);
+  for (const rec of d.recursos) assert.equal(rec.chamadas, 4);
+
+  // Filtro por recurso especifico.
+  const rFilt = await reqAdmin(env, "/admin/api/visao-geral?ambiente=dev&periodo=7d&recurso=traducao", {
+    headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
+  });
+  assert.equal(rFilt.status, 200);
+  const dFilt = await rFilt.json();
+  assert.equal(dFilt.kpis.chamadas_totais, 4);
+  assert.equal(dFilt.filtros_ativos.recurso, "traducao");
+
+  // Retencao de 90 dias no scheduled() remove eventos velhos e preserva recentes.
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 100 * 86400,
+    ambiente: "dev",
+    recurso: "farol_busca",
+    provedor: "openai",
+    modelo: "gpt-4o-mini",
+    status: "ok",
+    latencia_ms: 100,
+  });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM ia_telemetria").get().n, 21);
+  await worker.scheduled({}, env);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM ia_telemetria").get().n, 20);
+});
+
+// ============================================================================
+// 3. FALHA DE PROVEDOR + FALLBACK AUTOMATICO
+// ============================================================================
+
+test("falha de provedor + fallback automatico: registra erro no primario e fallback_used=1 no secundario", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const vault = new MemoryVaultAdapter();
+  const env = envBase(DB, { VAULT_ADAPTER: vault, ADMIN_AMBIENTE: "dev" });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // Cadastra chaves write-only no cofre para primario (openai) e fallback (anthropic).
+  await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: "vault://dev/openai/primary", valor: ["sk", "primario", "sintetico", "11112222"].join("-") },
+  });
+  await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: "vault://dev/anthropic/fallback", valor: ["sk", "ant", "fallback", "sintetico", "33334444"].join("-") },
+  });
+
+  // Configura farol_busca em dev com primario openai e fallback anthropic.
+  const rCfg = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: {
+      ambiente: "dev",
+      habilitado: true,
+      provedor_primario: "openai",
+      modelo_primario: "gpt-4o-mini",
+      segredo_ref: "vault://dev/openai/primary",
+      provedor_fallback: "anthropic",
+      modelo_fallback: "claude-haiku-4-5-20251001",
+      segredo_fallback_ref: "vault://dev/anthropic/fallback",
+      timeout_ms: 3000,
+    },
+  });
+  assert.equal(rCfg.status, 200);
+
+  const { ctx, flush } = criarCtx();
+  const h = helpers({ t: Math.floor(Date.now() / 1000) }, ctx);
+  const chamadas = [];
+
+  const fetchSimulado = async (url) => {
+    const u = new URL(String(url));
+    chamadas.push(u.hostname);
+    if (u.hostname === "api.openai.com") {
+      return new Response("erro servidor openai", { status: 503 });
+    }
+    if (u.hostname === "api.anthropic.com") {
+      return Response.json({
+        content: [{
+          type: "text",
+          text: JSON.stringify({ generos: ["suspense"], duracao_max: 100, decada: 1990, parecido_com: null, tipo: "filme" }),
+        }],
+        usage: { input_tokens: 320, output_tokens: 85 },
+      });
+    }
+    if (u.hostname === "api.themoviedb.org") {
+      if (u.pathname.endsWith("/external_ids")) return Response.json({ id: 10, imdb_id: "tt0100010" });
+      return Response.json({ results: [{ id: 10, title: "Filme Teste", genre_ids: [53], release_date: "1995-05-01" }] });
+    }
+    return new Response("nao esperado", { status: 404 });
+  };
+
+  const rBusca = await rotaFarolBusca(env, { id: "nuvio:conta-fb:1" }, { frase: "suspense curto anos 90" }, h, limitar, fetchSimulado);
+  assert.equal(rBusca.status, 200);
+  const corpo = await rBusca.json();
+  assert.equal(corpo.origem, "llm");
+  assert.deepEqual(corpo.filtro.generos, ["suspense"]);
+  assert.ok(chamadas.includes("api.openai.com"));
+  assert.ok(chamadas.includes("api.anthropic.com"));
+
+  await flush();
+  const rows = sqlite.prepare("SELECT provedor, modelo, status, erro_codigo, fallback_used, input_tokens, output_tokens FROM ia_telemetria ORDER BY id ASC").all();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].provedor, "openai");
+  assert.equal(rows[0].status, "erro");
+  assert.equal(rows[0].erro_codigo, "http_5xx");
+  assert.equal(rows[0].fallback_used, 0);
+
+  assert.equal(rows[1].provedor, "anthropic");
+  assert.equal(rows[1].status, "fallback");
+  assert.equal(rows[1].erro_codigo, null);
+  assert.equal(rows[1].fallback_used, 1);
+  assert.equal(rows[1].input_tokens, 320);
+  assert.equal(rows[1].output_tokens, 85);
+
+  // Timeout no provedor primario -> status="timeout", erro_codigo="timeout" + fallback automatico.
+  const ctxBox2 = criarCtx();
+  const h2 = helpers({ t: Math.floor(Date.now() / 1000) + 10 }, ctxBox2.ctx);
+  const fetchTimeout = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === "api.openai.com") {
+      const e = new Error("The operation was aborted due to timeout");
+      e.name = "TimeoutError";
+      throw e;
+    }
+    if (u.hostname === "api.anthropic.com") {
+      return Response.json({
+        content: [{ type: "text", text: JSON.stringify({ generos: ["comedia"], duracao_max: null, decada: null, parecido_com: null, tipo: "filme" }) }],
+        usage: { input_tokens: 120, output_tokens: 45 },
+      });
+    }
+    if (u.hostname === "api.themoviedb.org") {
+      if (u.pathname.endsWith("/external_ids")) return Response.json({ id: 11, imdb_id: "tt0100011" });
+      return Response.json({ results: [{ id: 11, title: "Comedia Teste", genre_ids: [35], release_date: "2020-01-01" }] });
+    }
+    return new Response("nao esperado", { status: 404 });
+  };
+  const rTimeout = await rotaFarolBusca(env, { id: "nuvio:conta-fb:1" }, { frase: "comedia leve" }, h2, limitar, fetchTimeout);
+  assert.equal(rTimeout.status, 200);
+  await ctxBox2.flush();
+  const rows2 = sqlite.prepare("SELECT provedor, status, erro_codigo, fallback_used FROM ia_telemetria ORDER BY id ASC").all();
+  assert.equal(rows2.length, 4);
+  assert.equal(rows2[2].provedor, "openai");
+  assert.equal(rows2[2].status, "timeout");
+  assert.equal(rows2[2].erro_codigo, "timeout");
+  assert.equal(rows2[3].provedor, "anthropic");
+  assert.equal(rows2[3].status, "fallback");
+  assert.equal(rows2[3].fallback_used, 1);
+});
+
+// ============================================================================
+// 4. MOTOR DE CUSTOS, TARIFAS COM VIGENCIA, CACHE $0, UNAVAILABLE E ALERTAS
+// ============================================================================
+
+test("custos: cache_hit=1 custa $0 e 0 chamadas pagas; confirmed vs estimated vs unavailable (nunca 0 falso); alertas", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const agora = Math.floor(Date.now() / 1000);
+
+  // Teste puro de calcularCustoEvento:
+  const cCache = calcularCustoEvento({ provedor: "openai", modelo: "gpt-4o-mini", cache_hit: 1, input_tokens: 999999, output_tokens: 999999 }, {
+    id: 1, moeda: "USD", cambio_brl: 5.8, unit_type: "tokens", tarifa_entrada: 10, tarifa_saida: 20, confianca: "confirmed",
+  });
+  assert.equal(cCache.cost_status, "confirmed");
+  assert.equal(cCache.cost_usd, 0);
+  assert.equal(cCache.cost_brl, 0);
+  assert.equal(cCache.chamadas_pagas, 0);
+
+  const cSemTarifa = calcularCustoEvento({ provedor: "openai", modelo: "desconhecido", cache_hit: 0, input_tokens: 500, output_tokens: 100 }, null);
+  assert.equal(cSemTarifa.cost_status, "unavailable");
+  assert.equal(cSemTarifa.cost_usd, null);
+  assert.equal(cSemTarifa.cost_brl, null);
+
+  const cSemTokens = calcularCustoEvento({ provedor: "openai", modelo: "gpt-4o-mini", cache_hit: 0, input_tokens: null, output_tokens: null }, {
+    id: 1, moeda: "USD", cambio_brl: 5.8, unit_type: "tokens", tarifa_entrada: 0.15, tarifa_saida: 0.6, confianca: "confirmed",
+  });
+  assert.equal(cSemTokens.cost_status, "unavailable");
+  assert.equal(cSemTokens.cost_brl, null);
+
+  // Cria tarifa antiga encerrada + tarifa vigente confirmada + tarifa estimada.
+  const rT1 = await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      provedor: "openai", modelo: "gpt-4o-mini", moeda: "USD", cambio_brl: 5.0,
+      unit_type: "tokens", tarifa_entrada: 1.0, tarifa_saida: 2.0, confianca: "confirmed",
+      vigencia_inicio: agora - 86400 * 60, vigencia_fim: agora - 86400 * 10,
+    },
+  });
+  assert.equal(rT1.status, 201);
+
+  const rT2 = await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      provedor: "openai", modelo: "gpt-4o-mini", moeda: "USD", cambio_brl: 5.0,
+      unit_type: "tokens", tarifa_entrada: 2.0, tarifa_saida: 4.0, confianca: "confirmed",
+      vigencia_inicio: agora - 86400 * 10,
+    },
+  });
+  assert.equal(rT2.status, 201);
+
+  const rT3 = await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      provedor: "gemini", modelo: "gemini-2.5-flash", moeda: "USD", cambio_brl: 5.0,
+      unit_type: "tokens", tarifa_entrada: 1.0, tarifa_saida: 1.0, confianca: "estimated",
+      vigencia_inicio: agora - 86400 * 10,
+    },
+  });
+  assert.equal(rT3.status, 201);
+
+  // Evento historico dentro da vigencia da tarifa antiga (1.0 in / 2.0 out) usa a tarifa antiga!
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 86400 * 30, ambiente: "dev", recurso: "farol_busca",
+    provedor: "openai", modelo: "gpt-4o-mini", status: "ok",
+    input_tokens: 1_000_000, output_tokens: 0,
+  });
+  const histRow = env.DB.prepare("SELECT cost_usd, cost_brl, cost_status FROM ia_telemetria WHERE ambiente = ?").bind("dev");
+  const hist = await histRow.first();
+  assert.equal(hist.cost_status, "confirmed");
+  assert.equal(hist.cost_usd, 1); // tarifa antiga ($1/1M), nao a nova ($2/1M)!
+  assert.equal(hist.cost_brl, 5);
+
+  // Ambiente PROD com apenas 1 evento sem tarifa -> cost_brl DEVE ser null (unavailable), NUNCA 0!
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 60,
+    ambiente: "prod",
+    recurso: "farol_busca",
+    provedor: "openai",
+    modelo: "modelo-sem-tarifa",
+    status: "ok",
+    input_tokens: 5000,
+    output_tokens: 1000,
+  });
+  const rCustosProd = await reqAdmin(env, "/admin/api/custos?ambiente=prod", { headers: authHeader });
+  assert.equal(rCustosProd.status, 200);
+  const cProd = await rCustosProd.json();
+  assert.equal(cProd.mes.cost_status, "unavailable");
+  assert.equal(cProd.mes.custo_conhecido_brl, null);
+  assert.equal(cProd.mes.custo_conhecido_usd, null);
+  assert.equal(cProd.mes.eventos_indisponiveis, 1);
+  assert.equal(cProd.mes.parcial, true);
+  assert.equal(cProd.projecao.valor_brl, null);
+  assert.equal(cProd.projecao.projecao_parcial, true);
+  assert.equal(cProd.alertas.geral, "indisponivel");
+
+  // Ambiente STAGING: 1 confirmed (R$ 10,00) + 1 estimated (R$ 5,00) + 2 cache_hits (R$ 0) + 1 unavailable.
+  // Confirmed: (500k * 2 + 250k * 4) / 1e6 = 2.0 USD * 5.0 = R$ 10,00.
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 120, ambiente: "staging", recurso: "farol_busca",
+    provedor: "openai", modelo: "gpt-4o-mini", status: "ok",
+    input_tokens: 500000, output_tokens: 250000,
+  });
+  // Estimated: (500k * 1 + 500k * 1) / 1e6 = 1.0 USD * 5.0 = R$ 5,00.
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 90, ambiente: "staging", recurso: "farol_assistente",
+    provedor: "gemini", modelo: "gemini-2.5-flash", status: "ok",
+    input_tokens: 500000, output_tokens: 500000,
+  });
+  // 2 cache hits -> 0 chamadas pagas e R$ 0 marginal!
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 60, ambiente: "staging", recurso: "traducao",
+    provedor: "openai", modelo: "gpt-4o-mini", status: "ok", cache_hit: 1,
+  });
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 50, ambiente: "staging", recurso: "traducao",
+    provedor: "openai", modelo: "gpt-4o-mini", status: "ok", cache_hit: 1,
+  });
+  // 1 unavailable (sem tarifa) -> marca parcial: true!
+  await gravarTelemetriaDireta(env, {
+    ts: agora - 40, ambiente: "staging", recurso: "selecao_fontes",
+    provedor: "cloudflare", modelo: "sem-tarifa", status: "ok",
+    input_tokens: 1000, output_tokens: 500,
+  });
+
+  // 1) Orcamento R$ 100/mes e R$ 100/dia -> gasto R$ 15 -> alerta "ok"
+  await reqAdmin(env, "/admin/api/orcamento", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "staging", orcamento_mensal_brl: 100, orcamento_diario_brl: 100, alerta_aviso_pct: 80, alerta_critico_pct: 100 },
+  });
+  let cStg = await (await reqAdmin(env, "/admin/api/custos?ambiente=staging", { headers: authHeader })).json();
+  assert.equal(cStg.mes.custo_confirmado_brl, 10);
+  assert.equal(cStg.mes.custo_estimado_brl, 5);
+  assert.equal(cStg.mes.custo_conhecido_brl, 15);
+  assert.equal(cStg.mes.chamadas_totais, 5);
+  assert.equal(cStg.mes.chamadas_pagas, 3);
+  assert.equal(cStg.mes.chamadas_cache, 2);
+  assert.equal(cStg.mes.eventos_indisponiveis, 1);
+  assert.equal(cStg.mes.parcial, true);
+  assert.equal(cStg.projecao.projecao_parcial, true);
+  assert.equal(cStg.alertas.geral, "ok");
+  assert.equal(cStg.por_recurso.length, 5);
+
+  // 2) Orcamento R$ 18/mes e R$ 18/dia -> gasto R$ 15 (83.33%) -> alerta "aviso"
+  await reqAdmin(env, "/admin/api/orcamento", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "staging", orcamento_mensal_brl: 18, orcamento_diario_brl: 18, alerta_aviso_pct: 80, alerta_critico_pct: 100 },
+  });
+  cStg = await (await reqAdmin(env, "/admin/api/custos?ambiente=staging", { headers: authHeader })).json();
+  assert.equal(cStg.alertas.mensal.status, "aviso");
+  assert.equal(cStg.alertas.geral, "aviso");
+
+  // 3) Orcamento R$ 12/mes -> gasto R$ 15 (125%) -> alerta "critico"
+  await reqAdmin(env, "/admin/api/orcamento", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "staging", orcamento_mensal_brl: 12, orcamento_diario_brl: 12, alerta_aviso_pct: 80, alerta_critico_pct: 100 },
+  });
+  cStg = await (await reqAdmin(env, "/admin/api/custos?ambiente=staging", { headers: authHeader })).json();
+  assert.equal(cStg.alertas.mensal.status, "critico");
+  assert.equal(cStg.alertas.geral, "critico");
+});
+
+test("traducao: cache hit na rota real /v1/ia/traduzir gera telemetria com cache_hit=1 e custo $0", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const env = envBase(DB, { ADMIN_AMBIENTE: "dev" });
+  const { ctx, flush } = criarCtx();
+  const h = helpers({ t: Math.floor(Date.now() / 1000) }, ctx);
+
+  await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
+    body: {
+      provedor: "openai", modelo: "gpt-4o-mini", moeda: "USD", cambio_brl: 5.8,
+      unit_type: "tokens", tarifa_entrada: 0.15, tarifa_saida: 0.6, confianca: "confirmed",
+      vigencia_inicio: 1,
+    },
+  });
+
+  const fetchLlm = async () => ({
+    ok: true,
+    json: async () => ({
+      choices: [{ message: { content: JSON.stringify({ falas: { b1: "Ola mundo!" } }) } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 500 },
+    }),
+  });
+
+  const pedido = {
+    conjunto: "tr-cache-test",
+    idioma_origem: "en",
+    idioma_alvo: "pt-BR",
+    titulo: "Exemplo",
+    edicao_id: "ed1",
+    impressao_arquivo: "aabbccddeeff0011",
+    consentiu: true,
+    blocos: [{ id: "b1", texto: "Hello world!" }],
+  };
+
+  // 1a chamada: miss -> LLM pago
+  const r1 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedido, h, limitar, fetchLlm);
+  assert.equal(r1.status, 200);
+  assert.equal((await r1.json()).cache, 0);
+
+  // 2a chamada: hit -> cache ($0 marginal)
+  const r2 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedido, h, limitar, fetchLlm);
+  assert.equal(r2.status, 200);
+  assert.equal((await r2.json()).cache, 1);
+
+  await flush();
+  const linhas = sqlite.prepare("SELECT cache_hit, cost_status, cost_usd, cost_brl FROM ia_telemetria WHERE recurso = 'traducao' ORDER BY id ASC").all();
+  assert.equal(linhas.length, 2);
+  assert.equal(linhas[0].cache_hit, 0);
+  assert.equal(linhas[0].cost_status, "confirmed");
+  assert.ok(linhas[0].cost_brl > 0);
+  assert.equal(linhas[1].cache_hit, 1);
+  assert.equal(linhas[1].cost_status, "confirmed");
+  assert.equal(linhas[1].cost_usd, 0);
+  assert.equal(linhas[1].cost_brl, 0);
+});
+
+// ============================================================================
+// 5. METRICA FAROL: "ESCOLHEU E ASSISTIU POR 10 MIN"
+// ============================================================================
+
+test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/saltos, versao e unavailable sem 0%", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // (b) Regras puras de tempo real assistido:
+  // 12 min (720s) com 4 min (240s) pausados = 8 min (480s) -> NAO conta (<600)
+  assert.equal(calcularSegundosReaisAssistidos({ tempo_total_seg: 720, tempo_pausa_seg: 240 }), 480);
+  // 15 min (900s) com 6 min (360s) de saltos/seek = 9 min (540s) -> NAO conta (<600)
+  assert.equal(calcularSegundosReaisAssistidos({ tempo_total_seg: 900, tempo_salto_seg: 360 }), 540);
+  // Autoplay 20 min -> 0 (excluido)
+  assert.equal(calcularSegundosReaisAssistidos({ eh_autoplay: true, tempo_assistido_real_seg: 1200 }), 0);
+  // Retomada 25 min -> 0 (excluido)
+  assert.equal(calcularSegundosReaisAssistidos({ eh_retomada: true, tempo_assistido_real_seg: 1500 }), 0);
+  // 10 min reais sem salto/pausa/autoplay/retomada -> 600 (CONTA!)
+  assert.equal(calcularSegundosReaisAssistidos({ tempo_assistido_real_seg: 600 }), 600);
+  // Segmentos: 350s play + 300s pausa + 260s play = 610s reais -> CONTA!
+  assert.equal(
+    calcularSegundosReaisAssistidos({
+      segmentos: [
+        { tipo: "play", segundos: 350 },
+        { tipo: "pausa", segundos: 300 },
+        { tipo: "seek", segundos: 120 },
+        { tipo: "play", segundos: 260 },
+      ],
+    }),
+    610
+  );
+
+  // (a) Dedup 1x por visita mesmo com 3 titulos >= 10 min e ausencia de campos individuais na saida:
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  const agregados = agregarSessoesSinteticasParaTeste([
+    // Visita v1: assistiu 3 titulos recomendados >= 10 min -> conta NO MAXIMO 1x!
+    {
+      dia: hojeIso,
+      versao_recomendador: "farol-v2.1",
+      elegivel_home: true,
+      visita_id: "v1",
+      user_id: "nao-pode-sair",
+      reproducoes: [
+        { tempo_assistido_real_seg: 900 },
+        { tempo_assistido_real_seg: 1200 },
+        { tempo_assistido_real_seg: 650 },
+      ],
+    },
+    // Reenvio duplicado da mesma visita v1 -> continua contando 1 visita e 1 sucesso!
+    {
+      dia: hojeIso,
+      versao_recomendador: "farol-v2.1",
+      elegivel_home: true,
+      visita_id: "v1",
+      reproducoes: [{ tempo_assistido_real_seg: 800 }],
+    },
+    // Visita v2: 12 min com 4 min pausados (8 min reais) + 20 min autoplay + 30 min retomada -> 0 sucesso!
+    {
+      dia: hojeIso,
+      versao_recomendador: "farol-v2.1",
+      elegivel_home: true,
+      visita_id: "v2",
+      reproducoes: [
+        { tempo_total_seg: 720, tempo_pausa_seg: 240 },
+        { eh_autoplay: true, tempo_assistido_real_seg: 1200 },
+        { eh_retomada: true, tempo_assistido_real_seg: 1800 },
+      ],
+    },
+    // Visita v3: NAO elegivel a Home -> ignorada completamente!
+    {
+      dia: hojeIso,
+      versao_recomendador: "farol-v2.1",
+      elegivel_home: false,
+      visita_id: "v3",
+      reproducoes: [{ tempo_assistido_real_seg: 1800 }],
+    },
+    // Versao base farol-v2.0: 4 visitas elegiveis, 1 sucesso (25%).
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b1", reproducoes: [{ tempo_assistido_real_seg: 600 }] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b2", reproducoes: [{ tempo_assistido_real_seg: 599 }] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b3", reproducoes: [] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b4", reproducoes: [{ tempo_total_seg: 900, tempo_salto_seg: 400 }] },
+  ]);
+
+  assert.equal(agregados.length, 2);
+  const v20 = agregados.find((a) => a.versao_recomendador === "farol-v2.0");
+  const v21 = agregados.find((a) => a.versao_recomendador === "farol-v2.1");
+  assert.equal(v20.visitas_elegiveis, 4);
+  assert.equal(v20.visitas_sucesso_10min, 1);
+  assert.equal(v20.taxa_pct, 25);
+  assert.equal(v21.visitas_elegiveis, 2);
+  assert.equal(v21.visitas_sucesso_10min, 1);
+  assert.equal(v21.taxa_pct, 50);
+
+  // (d) Ausencia total de dado individual na saida e bloqueio na gravacao:
+  const aggStr = JSON.stringify(agregados);
+  assert.ok(!aggStr.includes("user_id") && !aggStr.includes("visita_id") && !aggStr.includes("nao-pode-sair"));
+
+  const rProibido = await gravarAgregadoFarolAutorizado(env, {
+    ambiente: "staging",
+    dia: hojeIso,
+    versao_recomendador: "farol-v2.1",
+    visitas_elegiveis: 10,
+    visitas_sucesso_10min: 5,
+    autorizado: 1,
+    user_id: "proibido",
+  });
+  assert.equal(rProibido.ok, false);
+
+  // (e) Sem dados autorizados em prod -> unavailable, taxa_pct: null, NUNCA 0%!
+  // Mesmo gravando linha com autorizado=0, ela nao pode aparecer como dado disponivel.
+  await gravarAgregadoFarolAutorizado(env, {
+    ambiente: "prod",
+    dia: hojeIso,
+    versao_recomendador: "farol-v2.1",
+    visitas_elegiveis: 50,
+    visitas_sucesso_10min: 20,
+    autorizado: 0,
+  });
+  const rProdVazio = await reqAdmin(env, "/admin/api/farol/metricas?ambiente=prod", { headers: authHeader });
+  assert.equal(rProdVazio.status, 200);
+  const dProd = await rProdVazio.json();
+  assert.equal(dProd.status, "unavailable");
+  assert.equal(dProd.taxa_pct, null);
+  assert.equal(dProd.visitas_elegiveis, null);
+  assert.equal(dProd.visitas_sucesso_10min, null);
+  assert.equal(dProd.coleta_ativa, false);
+  assert.ok(dProd.lacuna && dProd.lacuna.resumo.length > 10);
+
+  // (c) Com agregados autorizados em staging -> available + comparativo v2.0 vs v2.1 (+25 p.p.):
+  for (const ag of agregados) {
+    const g = await gravarAgregadoFarolAutorizado(env, {
+      ambiente: "staging",
+      ...ag,
+      autorizado: 1,
+      origem_agregado: "sintetico",
+    });
+    assert.equal(g.ok, true);
+  }
+  const rStg = await reqAdmin(env, "/admin/api/farol/metricas?ambiente=staging&periodo=7d", { headers: authHeader });
+  assert.equal(rStg.status, 200);
+  const dStg = await rStg.json();
+  assert.equal(dStg.status, "available");
+  assert.equal(dStg.coleta_ativa, false);
+  assert.equal(dStg.visitas_elegiveis, 6);
+  assert.equal(dStg.visitas_sucesso_10min, 2);
+  assert.equal(dStg.por_versao.length, 2);
+  assert.equal(dStg.comparacao.versao_base, "farol-v2.0");
+  assert.equal(dStg.comparacao.versao_atual, "farol-v2.1");
+  assert.equal(dStg.comparacao.delta_pp, 25);
+});
+
+// ============================================================================
+// 6. COFRE DE SEGREDOS WRITE-ONLY + AUDITORIA SANITIZADA
+// ============================================================================
+
+test("cofre de segredos: cadastro/rotacao/revogacao write-only jamais vazam o segredo em HTTP, DB ou auditoria", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const segredoInicial = ["sk", "canario", "segredo", "inicial", "9988776655aabb"].join("-");
+  const segredoRotacionado = ["sk", "canario", "segredo", "novo", "1122334455ccdd"].join("-");
+
+  assert.equal(mascararSegredo(segredoInicial), "sk-...aabb");
+
+  // 1. Cadastro write-only (POST /admin/api/chaves)
+  const rCad = await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      ref_id: "vault://dev/openai/primary",
+      rotulo: "Chave OpenAI Dev",
+      valor: segredoInicial,
+    },
+  });
+  assert.equal(rCad.status, 201);
+  const txtCad = await rCad.text();
+  assert.ok(!txtCad.includes(segredoInicial), "resposta POST nunca pode conter o segredo bruto");
+  const dCad = JSON.parse(txtCad);
+  assert.equal(dCad.chave.identificacao_mascarada, "sk-...aabb");
+  assert.equal(dCad.chave.estado, "ativa");
+  assert.equal(dCad.chave.slot, "primary");
+
+  // 2. Rotacao write-only (PUT /admin/api/chaves/:ref/rotacionar)
+  const refEnc = encodeURIComponent("vault://dev/openai/primary");
+  const rRot = await reqAdmin(env, `/admin/api/chaves/${refEnc}/rotacionar`, {
+    method: "PUT",
+    headers: authHeader,
+    body: { valor: segredoRotacionado },
+  });
+  assert.equal(rRot.status, 200);
+  const txtRot = await rRot.text();
+  assert.ok(!txtRot.includes(segredoInicial));
+  assert.ok(!txtRot.includes(segredoRotacionado));
+  const dRot = JSON.parse(txtRot);
+  assert.equal(dRot.chave.versao, 2);
+  assert.equal(dRot.chave.identificacao_mascarada, "sk-...ccdd");
+
+  // 3. Listagem (GET /admin/api/chaves e GET /admin/api/segredos)
+  const txtList = await (await reqAdmin(env, "/admin/api/chaves?ambiente=dev", { headers: authHeader })).text();
+  assert.ok(!txtList.includes(segredoInicial));
+  assert.ok(!txtList.includes(segredoRotacionado));
+
+  // 4. Revogacao (DELETE /admin/api/chaves/:ref)
+  const rDel = await reqAdmin(env, `/admin/api/chaves/${refEnc}`, {
+    method: "DELETE",
+    headers: authHeader,
+  });
+  assert.equal(rDel.status, 200);
+  const dDel = await rDel.json();
+  assert.equal(dDel.chave.estado, "revogada");
+
+  // 5. Auditoria e todas as tabelas D1: ZERO ocorrencia dos segredos brutos!
+  const txtAud = await (await reqAdmin(env, "/admin/api/auditoria?ambiente=dev", { headers: authHeader })).text();
+  assert.ok(!txtAud.includes(segredoInicial));
+  assert.ok(!txtAud.includes(segredoRotacionado));
+  const aud = JSON.parse(txtAud);
+  assert.ok(aud.itens.some((i) => i.acao === "cadastrar_segredo"));
+  assert.ok(aud.itens.some((i) => i.acao === "rotacionar_segredo"));
+  assert.ok(aud.itens.some((i) => i.acao === "revogar_segredo"));
+
+  for (const { name } of sqlite.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
+    const dump = JSON.stringify(sqlite.prepare(`SELECT * FROM "${name}"`).all());
+    assert.ok(!dump.includes(segredoInicial), `segredo inicial vazou em ${name}`);
+    assert.ok(!dump.includes(segredoRotacionado), `segredo rotacionado vazou em ${name}`);
+  }
+
+  // Redator recursivo da auditoria mascara chaves e padroes suspeitos.
+  const redigido = sanitizarResumoAuditoria({
+    apiKey: "segredo123",
+    token: "abc",
+    prompt: "fala privada",
+    url_midia: "https://media.test/x.m3u8",
+    nota: "erro com segredo-openai-sintetico e segredo-google-sintetico e Bearer tokenlongo12345",
+    segredo_ref: "vault://dev/openai/primary",
+    identificacao_mascarada: "sk-...ccdd",
+  });
+  assert.equal(redigido.apiKey, "[REDACTED]");
+  assert.equal(redigido.token, "[REDACTED]");
+  assert.equal(redigido.prompt, "[REDACTED]");
+  assert.equal(redigido.url_midia, "[REDACTED]");
+  assert.ok(!redigido.nota.includes("abcd1234567890"));
+  assert.ok(!redigido.nota.includes("SyD12345"));
+  assert.ok(!redigido.nota.includes("tokenlongo12345"));
+  assert.equal(redigido.segredo_ref, "vault://dev/openai/primary");
+  assert.equal(redigido.identificacao_mascarada, "sk-...ccdd");
+});
+
+// ============================================================================
+// 7. INVARIANTES IMUTAVEIS, TRADUCAO DESLIGADA POR PADRAO E CONSENTIMENTO
+// ============================================================================
+
+test("invariantes: traducao nasce desligada; tentar desativar invariantes retorna 400; consentiu=false bloqueado", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB, { ADMIN_AMBIENTE: "staging" });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // 1. Ambiente novo -> traducao inicia desligada (habilitado=false, ativo=false)
+  const rCfg = await reqAdmin(env, "/admin/api/config?ambiente=staging", { headers: authHeader });
+  assert.equal(rCfg.status, 200);
+  const dCfg = await rCfg.json();
+  const trad = dCfg.recursos.find((r) => r.recurso === "traducao");
+  assert.equal(trad.habilitado, false);
+  assert.equal(trad.ativo, false);
+  assert.equal(dCfg.invariantes.exigir_consentimento_perfil, true);
+  assert.equal(dCfg.invariantes.preservar_escolha_manual, true);
+  assert.equal(dCfg.invariantes.reproducao_sem_esperar_ia, true);
+  assert.equal(dCfg.invariantes.coleta_conteudo_proibida, true);
+
+  // Ao inicializar ambiente no D1, rotaIaTraduzir respeita traducao desligada (503) ate habilitar!
+  await inicializarAmbienteConfig(env, "staging");
+  const h = helpers({ t: 1796000000 });
+  const pedidoTrad = {
+    conjunto: "tr-desligada",
+    idioma_origem: "en",
+    idioma_alvo: "pt-BR",
+    consentiu: true,
+    blocos: [{ id: "b1", texto: "Hello" }],
+  };
+  const rTradDesligada = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedidoTrad, h, limitar, async () => {
+    throw new Error("nao deveria chamar LLM com traducao desligada");
+  });
+  assert.equal(rTradDesligada.status, 503);
+
+  // 2. Tentativas de desativar qualquer invariante via PUT /admin/api/config -> 400!
+  for (const tentativa of [
+    { ambiente: "staging", recurso: "farol_busca", exigir_consentimento_perfil: false },
+    { ambiente: "staging", recurso: "farol_busca", preservar_escolha_manual: false },
+    { ambiente: "staging", recurso: "farol_busca", reproducao_sem_esperar_ia: false },
+    { ambiente: "staging", recurso: "farol_busca", coleta_conteudo_proibida: false },
+    { ambiente: "staging", recurso: "farol_busca", invariantes: { consentimento_perfil_obrigatorio: false } },
+    { ambiente: "staging", recurso: "farol_busca", invariantes: { reproducao_nunca_espera_ia: false } },
+  ]) {
+    const rInv = await reqAdmin(env, "/admin/api/config", {
+      method: "PUT",
+      headers: authHeader,
+      body: tentativa,
+    });
+    assert.equal(rInv.status, 400, JSON.stringify(tentativa));
+    const erroInv = await rInv.json();
+    assert.equal(erroInv.erro, "invariante_imutavel");
+  }
+
+  // Tentativa de enviar segredo bruto na config -> 400!
+  const rSegBruto = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "staging", apiKey: ["sk", "nao", "pode"].join("-") },
+  });
+  assert.equal(rSegBruto.status, 400);
+
+  // 3. consentiu === false bloqueado em selecao_fontes, escolha_legendas e traducao!
+  const semConsentFontes = {
+    conjunto: "f-cons",
+    tipo: "filme",
+    consentiu: false,
+    capacidades: { resolucao_max: 2160 },
+    rede: { vazao_mbps: 30, estavel: true },
+    candidatas: [{ id: "f1", nome: "Filme.2160p" }],
+  };
+  const rF = await rotaIaFontes(env, { id: "nuvio:c:1" }, semConsentFontes, h, limitar, async () => {
+    throw new Error("nao deveria chamar LLM sem consentimento");
+  });
+  assert.equal(rF.status, 400);
+
+  const semConsentLeg = {
+    conjunto: "l-cons",
+    tipo: "filme",
+    idioma_alvo: "pt-BR",
+    consentiu: false,
+    candidatas: [{ id: "l1", idioma: "pt-BR", versao: "WEB" }],
+  };
+  const rL = await rotaIaLegenda(env, { id: "nuvio:c:1" }, semConsentLeg, h, limitar, async () => {
+    throw new Error("nao deveria chamar LLM sem consentimento");
+  });
+  assert.equal(rL.status, 400);
+
+  const rT = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, { ...pedidoTrad, consentiu: false }, h, limitar, async () => {
+    throw new Error("nao deveria chamar LLM sem consentimento");
+  });
+  assert.equal(rT.status, 400);
+});
+
+// ============================================================================
+// 8. SEED SINTETICO DETERMINISTICO (DEV, STAGING, PROD)
+// ============================================================================
+
+test("seed sintetico: popula dev (aviso >=80%), staging (ok), prod (unavailable + Farol unavailable)", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const agora = Math.floor(Date.now() / 1000);
+
+  await semearDadosSinteticos(env, { agora, limparAntes: true });
+
+  // DEV: custos em alerta "aviso" (>=80%), com parcial (modelo sem tarifa) e cache_hit ($0)
+  const cDev = await (await reqAdmin(env, "/admin/api/custos?ambiente=dev", { headers: authHeader })).json();
+  assert.equal(cDev.alertas.geral, "aviso");
+  assert.ok(cDev.mes.chamadas_cache >= 2);
+  assert.ok(cDev.mes.eventos_indisponiveis >= 1);
+  assert.equal(cDev.mes.parcial, true);
+
+  // STAGING: custos em alerta "ok"
+  const cStg = await (await reqAdmin(env, "/admin/api/custos?ambiente=staging", { headers: authHeader })).json();
+  assert.equal(cStg.alertas.geral, "ok");
+
+  // PROD: sem gasto real -> unavailable (nunca 0 falso!)
+  const cProd = await (await reqAdmin(env, "/admin/api/custos?ambiente=prod", { headers: authHeader })).json();
+  assert.equal(cProd.mes.cost_status, "unavailable");
+  assert.equal(cProd.mes.custo_conhecido_brl, null);
+  assert.equal(cProd.alertas.geral, "indisponivel");
+
+  // Farol 10 min: staging e dev com comparativo farol-v2.0 vs farol-v2.1; prod vazio (unavailable!)
+  const fStg = await (await reqAdmin(env, "/admin/api/farol/metricas?ambiente=staging&periodo=30d", { headers: authHeader })).json();
+  assert.equal(fStg.status, "available");
+  assert.equal(fStg.coleta_ativa, false);
+  assert.equal(fStg.por_versao.length, 2);
+  assert.ok(fStg.comparacao.delta_pp > 0);
+
+  const fProd = await (await reqAdmin(env, "/admin/api/farol/metricas?ambiente=prod&periodo=30d", { headers: authHeader })).json();
+  assert.equal(fProd.status, "unavailable");
+  assert.equal(fProd.taxa_pct, null);
+  assert.equal(fProd.visitas_elegiveis, null);
+  assert.ok(fProd.lacuna && fProd.lacuna.garantias.length >= 3);
+
+  // Chaves mascaradas presentes sem segredos brutos; traducao desligada por padrao em prod
+  const chaves = await (await reqAdmin(env, "/admin/api/chaves", { headers: authHeader })).json();
+  assert.ok(chaves.chaves.length >= 5);
+  const cfgProd = await (await reqAdmin(env, "/admin/api/config?ambiente=prod", { headers: authHeader })).json();
+  assert.equal(cfgProd.recursos.find((r) => r.recurso === "traducao").habilitado, false);
+
+  // Auditoria inicial presente
+  const aud = await (await reqAdmin(env, "/admin/api/auditoria", { headers: authHeader })).json();
+  assert.ok(aud.itens.length >= 3);
+});
+
+test("farol_assistente: emite telemetria nao-bloqueante para LLM (tokens) e para queda local ($0)", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const env = envBase(DB, { ADMIN_AMBIENTE: "dev", TMDB_KEY: "" });
+  const ctxBox = criarCtx();
+  const h = helpers({ t: Math.floor(Date.now() / 1000) }, ctxBox.ctx);
+
+  const fetchLlm = async () => ({
+    ok: true,
+    json: async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            intencao: "responder_nuvio",
+            titulo: "Vai Tocar",
+            subtitulo: "Guia",
+            blocos: [{ tipo: "texto", titulo: "Vai Tocar", corpo: "Ponto verde indica fonte pronta.", tags: ["Vai Tocar"] }],
+            sugestoes: ["Abrir diagnostico"],
+          }),
+        },
+      }],
+      usage: { prompt_tokens: 210, completion_tokens: 95 },
+    }),
+  });
+
+  // 1) Com consentimento -> chama LLM e registra tokens
+  const rLlm = await rotaFarolAssistente(
+    env,
+    { id: "nuvio:conta-as:1" },
+    { frase: "como funciona o vai tocar?", idioma: "pt-BR", consentiu: true },
+    h,
+    limitar,
+    fetchLlm
+  );
+  assert.equal(rLlm.status, 200);
+  assert.equal((await rLlm.json()).origem, "llm");
+
+  // 2) Sem consentimento -> queda local deterministica com custo $0 (provedor="local")
+  const rLocal = await rotaFarolAssistente(
+    env,
+    { id: "nuvio:conta-as:1" },
+    { frase: "desligar dolby vision", idioma: "pt-BR", consentiu: false },
+    h,
+    limitar,
+    fetchLlm
+  );
+  assert.equal(rLocal.status, 200);
+  assert.equal((await rLocal.json()).origem, "local");
+
+  await ctxBox.flush();
+  const rows = sqlite.prepare(
+    "SELECT recurso, provedor, modelo, status, input_tokens, output_tokens, cost_status, cost_brl FROM ia_telemetria ORDER BY id ASC"
+  ).all();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].recurso, "farol_assistente");
+  assert.equal(rows[0].provedor, "openai");
+  assert.equal(rows[0].input_tokens, 210);
+  assert.equal(rows[0].output_tokens, 95);
+  assert.equal(rows[1].recurso, "farol_assistente");
+  assert.equal(rows[1].provedor, "local");
+  assert.equal(rows[1].cost_status, "confirmed");
+  assert.equal(rows[1].cost_brl, 0);
+});

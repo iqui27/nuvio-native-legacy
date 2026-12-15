@@ -40,6 +40,8 @@ import { rotaIaFontes, rotaIaLegenda, rotaIaTraduzir, IA_FONTES_CORPO_MAX, IA_LE
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
 import { rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
+import { rotaAdminApi } from "./admin-api.js";
+import { limparTelemetriaAntiga } from "./ia-telemetria.js";
 
 const DIA = 86400;
 const RETENCAO = 90 * DIA;
@@ -978,9 +980,15 @@ export async function limparRegistro(env, t) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const rota = url.pathname;
+
+    // Painel administrativo de IA: auth propria fail-closed, headers de seguranca
+    // estritos e sem CORS aberto (nunca passa por quemE() nem recebe CORS *).
+    if (rota === "/admin/api" || rota.startsWith("/admin/api/")) {
+      return rotaAdminApi(req, env, url, { agora });
+    }
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (rota === "/aio/" || rota.startsWith("/v1/aiopair/")) return routeAioPair(req, env);
@@ -1207,7 +1215,7 @@ export default {
                     identidades: await identidadesDe(env, eu.id) });
     }
 
-    const h = { json, erro, agora, limparTexto, limpar };
+    const h = { json, erro, agora, limparTexto, limpar, ctx };
     // FAROL NAO CADASTRA PESSOA (DECISOES.md item 4): a conta ja foi verificada
     // por quemE/resolverCanonica e basta. Antes da correcao esta rota passava
     // por `registrar` e um pacote recusado (422) JA tinha gravado id cru e nome
@@ -1343,5 +1351,8 @@ export default {
     // ficar retido alem do prazo que o cache promete. Separado de proposito:
     // sem a migracao 027 a tabela nao existe e nada mais pode falhar junto.
     try { await env.DB.prepare("DELETE FROM ia_traducao_cache WHERE expira < ?").bind(t).run(); } catch {}
+    // Telemetria administrativa de IA: retencao de 90 dias. Separado de proposito
+    // para nunca derrubar as demais limpezas caso a migracao 028 nao esteja aplicada.
+    try { await limparTelemetriaAntiga(env, t); } catch {}
   },
 };
