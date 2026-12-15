@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "layout.h"
 #include "teclavoltar.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -75,8 +76,16 @@ static float alfa;            // a tela inteira (entrada e o esvair sobre o film
 static float dicaA;           // a linha da dica
 static int passoLogado = -1;
 static int dicaLogada;
-// O OK que sobra do Play nao pode escolher HDR10: a tecla so vale depois disto.
-#define DVT_OK_ESPERA_MS 800u
+
+static float dvtFade(float atual, float alvo, float dt, float k) {
+  if (anim_politica_reduzida) {
+    float passo = dt > 0.0f ? dt * (1000.0f / (float)NV_MOTION_FADE_REDUCED_MS) : 0.0f;
+    if (alvo > atual) { atual += passo; if (atual >= alvo - 1e-4f) atual = alvo; }
+    else              { atual -= passo; if (atual <= alvo + 1e-4f) atual = alvo; }
+    return atual;
+  }
+  return anim_mola(atual, alvo, dt, k);
+}
 
 const char *dvtela_nome_passo(int p) {
   switch (p) {
@@ -155,6 +164,16 @@ const DvtelaEstado *dvtela_estado(void) { return &E; }
 // Um botao so: o foco e dele enquanto a tela esta de pe.
 int  dvtela_foco_botao(void) { return E.ativa; }
 
+int dvtela_ok_pronto(Uint32 agora) {
+  return E.ativa && dvtela_variante() == DVT_VAR_DETALHADA &&
+         (Uint32)(agora - E.entrouEm) >= DVT_OK_ESPERA_MS;
+}
+
+float dvtela_anel_inicio(Uint32 agora, int reduzidas) {
+  if (reduzidas || anim_politica_reduzida) return DVT_ANEL_REDUZ_DEG / 360.0f;
+  return fmodf((float)(agora % 1200u) / 1200.0f, 1.0f);
+}
+
 int dvtela_atualizar(const DvtelaSinais *s, float dt, Uint32 agora) {
   int saiu = 0;
   if (E.ativa) {
@@ -179,13 +198,11 @@ int dvtela_atualizar(const DvtelaSinais *s, float dt, Uint32 agora) {
     }
   }
   if (dt > 0.1f) dt = 0.1f;
-  // Entrada pela mola da tela (NV_MOLA_TELA, mais firme); a saida e mais lenta:
-  // o esvair sobre o filme e o que a pessoa ve por ultimo. Reduzidas: corta
-  // (anim_mola obedece a politica).
-  alfa = anim_mola(alfa, E.ativa ? 1.0f : 0.0f, dt, E.ativa ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA * 0.75f);
+  // Normal: entrada/saida em NV_MOLA_TELA; reduzido: fade linear 120 ms (M10).
+  alfa = dvtFade(alfa, E.ativa ? 1.0f : 0.0f, dt, E.ativa ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA * 0.75f);
   if (!E.ativa && alfa < 0.004f) alfa = 0.0f;
   if (E.ativa && alfa > 0.996f) alfa = 1.0f;
-  dicaA = anim_mola(dicaA, E.ativa && E.dica ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  dicaA = dvtFade(dicaA, E.ativa && E.dica ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   return saiu;
 }
 
