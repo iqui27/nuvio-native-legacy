@@ -3,6 +3,7 @@
 #include <string.h>
 #if !defined(NV_DTS_FFMPEG) || defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
 int moviebuffer_url(const char *s,const char *h,int m,char *o,size_t n) { (void)s;(void)h;(void)m;(void)o;(void)n;return 0; }
+int moviebuffer_url_inicio(const char *s,const char *h,int m,char *o,size_t n,int d) { (void)s;(void)h;(void)m;(void)o;(void)n;(void)d;return 0; }
 void moviebuffer_stop(void) {}
 int moviebuffer_info(DtsBufferInfo *i) { if(i) memset(i,0,sizeof *i);return 0; }
 #else
@@ -29,7 +30,7 @@ struct MovieBuffer {
   pthread_mutex_t clients_lock;
   pthread_t threads[MB_CLIENTS];
   Client clients[MB_CLIENTS];
-  int fd, sockets[MB_CLIENTS], threads_n, stop, fallback, probe_done, probe_ok, preemptible;
+  int fd, sockets[MB_CLIENTS], threads_n, stop, fallback, probe_done, probe_ok, preemptible, direct_start;
   pthread_cond_t probe_wake;
   char source[8192], path[96], mime[40];
 };
@@ -77,6 +78,7 @@ static int probe_source(MovieBuffer *s) {
       got+=part;
     }
     if(got>0) {
+      if(s->direct_start) dts_engine_source_reset_stream(s->input);
       total=dts_engine_source_total(s->input);
       if(got>=4 && !memcmp(probe,"\x1a\x45\xdf\xa3",4))
         snprintf(s->mime,sizeof s->mime,"video/x-matroska");
@@ -211,13 +213,16 @@ int moviebuffer_info(DtsBufferInfo *info) {
   dts_engine_buffer_info(current->input,info);return 1;
 }
 int moviebuffer_url(const char *source,const char *headers,int mib,char *out,size_t n) {
+  return moviebuffer_url_inicio(source,headers,mib,out,n,0);
+}
+int moviebuffer_url_inicio(const char *source,const char *headers,int mib,char *out,size_t n,int direct_start) {
   moviebuffer_stop();
   if(mib!=64&&mib!=128&&mib!=256)return 0;
   if(!source || (strncmp(source,"http://",7)&&strncmp(source,"https://",8)) || strlen(source)>=8192 || strpbrk(source,"\r\n"))return 0;
   size_t path_n=strcspn(source,"?#");
   if((path_n>=5&&!strncasecmp(source+path_n-5,".m3u8",5)) || (path_n>=4&&!strncasecmp(source+path_n-4,".mpd",4)) || strstr(source,"127.0.0.1"))return 0;
   MovieBuffer *s=calloc(1,sizeof *s);if(!s)return 0;
-  s->fd=-1;for(int i=0;i<MB_CLIENTS;i++)s->sockets[i]=-1;
+  s->fd=-1;s->direct_start=!!direct_start;for(int i=0;i<MB_CLIENTS;i++)s->sockets[i]=-1;
   pthread_mutex_init(&s->clients_lock,NULL);
   pthread_cond_init(&s->probe_wake,NULL);
   s->input=dts_engine_source_create(source,headers,mib);

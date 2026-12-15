@@ -61,6 +61,12 @@ int  video_retomada_inicial_estado(void);
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
 #endif
+#ifdef NV_WEBOS
+// webOS: exact seconds are sent in the load as transmission.playTime.start
+// (milliseconds). Percent-only account resume cannot become an absolute time
+// before the duration is known and keeps the settled-pipeline seek fallback.
+int  video_tocar_retomada(const char *url, double segundos, double pct);
+#endif
 #ifdef NV_ANDROID
 // Fonte preparada na pagina do titulo: player pausado, sem imagem, audio ou
 // eventos da sessao de reproducao. Token identifica o dono; zero cancela todos.

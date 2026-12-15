@@ -1315,10 +1315,10 @@ static long tmdbDoTocando(int *tt, int *te) {
   }
   return 0;
 }
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS)
 static double retomarSeg;
 #endif
-#if defined(NV_ANDROID) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
 static int retomadaNaPreparacao;
 #endif
 // "Assistir do comeco" (issue #46): trava da sessao, armada por
@@ -2326,7 +2326,7 @@ void player_shot_tocou(const char *url, double pos, double dur) {
 static void semRetomar(void) {
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS)
   retomarSeg = 0.0;
 #endif
 }
@@ -2489,7 +2489,7 @@ void player_definir_episodio(int t, int e) {
   // Minha noite: a lista de episodios que chega depois repete este pedido; a
   // entrada no meio vale para o MESMO episodio, o seguinte comeca do zero.
   if (sessaoPassiva && passivaPct > 0 && t == passivaT && e == passivaE) retomarPct = passivaPct;
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS)
   retomarSeg = 0.0;
   if (!sessaoRewatch && !sessaoPassiva && c && retomarPct > 0) {
     char chave[48]; ProgRegistro r;
@@ -3401,10 +3401,10 @@ void player_abrir(int indiceCatalogo, const char *url) {
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
-#ifdef NV_ANDROID
+#if defined(NV_ANDROID) || defined(NV_WEBOS)
   retomarSeg = 0.0;
 #endif
-#if defined(NV_ANDROID) || defined(NV_TPK)
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   retomadaNaPreparacao = 0;
 #endif
   botao = PLR_PLAY;
@@ -3729,6 +3729,22 @@ static void tocarFonteInterno(const char *url) {
     comVideo = video_tocar_retomada(proxyts_resolver(url, px, sizeof px),
                                     retomadaNaPreparacao && retomarFonteSeg >= 0.0 ? retomarFonteSeg : 0.0,
                                     retomadaNaPreparacao && retomarFonteSeg < 0.0 ? retomarPct : 0.0);
+    if (!comVideo) retomadaNaPreparacao = 0;
+#elif defined(NV_WEBOS)
+    // webOS native URI: exact local/source seconds can travel in the load as
+    // transmission.playTime.start. Percent-only account progress has no absolute
+    // time before the duration exists, so it keeps the settled-pipeline seek.
+    double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
+    retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg > 1.0 ||
+                            (!semRetomada && retomarSeg > 1.0));
+    if (retomadaNaPreparacao) marco("abrir: ponto salvo vai na abertura (webOS)");
+    comVideo = video_tocar_retomada(proxyts_resolver(playUrl, px, sizeof px),
+                                    retomadaNaPreparacao ? ponto : 0.0, 0.0);
+    if (comVideo && retomadaNaPreparacao) {
+      // Fonte trocada depois da primeira retomada: sem ack da opcao nativa, o
+      // fallback precisa poder conferir esta nova abertura tambem.
+      retomadaAplicada = 0;
+    }
     if (!comVideo) retomadaNaPreparacao = 0;
 #else
     comVideo = video_tocar(proxyts_resolver(playUrl, px, sizeof px));
@@ -8199,6 +8215,25 @@ void player_atualizar(float dt, Uint32 agora) {
           marco("abrir: seek para o ponto salvo");
           video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
         }
+      }
+#elif defined(NV_WEBOS)
+      // playTime.start has no explicit ack. If the pipeline's clock is already
+      // at the exact target when playback settles, another seek would only make
+      // the proxy discard useful bytes. Otherwise keep the old fallback.
+      double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
+      double alvo = retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                    ponto > 0.0 ? ponto : d * retomarPct / 100.0;
+      int direta = retomadaNaPreparacao && ponto > 10.0;
+      retomadaAplicada = 1;
+      if (direta && fabs(video_pos() - ponto) <= 3.0) {
+        marco("abrir: ponto salvo veio na abertura (webOS)");
+      } else if (retomarFonteSeg >= 0.0 || ponto > 0.0 || retomarPct > 0) {
+        if (direta) {
+          printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
+          fflush(stdout);
+        }
+        marco("abrir: seek para o ponto salvo");
+        video_buscar(alvo);
       }
 #else
       retomadaAplicada=1;
