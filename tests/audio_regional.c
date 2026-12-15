@@ -123,13 +123,43 @@ int main(void) {
     espera("nome invertido es-419", audioesc_escolher_com(inv, 2, NULL, "es-419", NULL, NULL, NULL), 0);
     espera("nome invertido es-es", audioesc_escolher_com(inv, 2, NULL, "es-es", NULL, NULL, NULL), 1);
   }
-  { /* Grafia real com til: "Espana". */
-    AudioCand es[2];
+  { /* Grafia real com til: a faixa "España" esta DEPOIS de uma neutra —
+     * se o reconhecimento falhar, a neutra anterior ganha por ordem e o
+     * teste acusa. Idem ESPAÑA em caixa alta. */
+    AudioCand es[3];
     memset(es, 0, sizeof es);
-    es[0] = (AudioCand){ "spa", "eac3", "Espanña 5.1", 6, 0, 1, 0 };
-    es[1] = (AudioCand){ "spa", "eac3", "Espanñol [Latinoamérica]", 6, 0, 1, 1 };
-    espera("nome Espana+til es-es", audioesc_escolher_com(es, 2, NULL, "es-es", NULL, NULL, NULL), 0);
-    espera("nome Espana+til es-419", audioesc_escolher_com(es, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+    es[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    es[1] = (AudioCand){ "spa", "eac3", "España 5.1", 6, 0, 1, 1 };
+    es[2] = (AudioCand){ "spa", "eac3", "Español [Latinoamérica]", 6, 0, 1, 2 };
+    espera("Espana vence neutra anterior es-es", audioesc_escolher_com(es, 3, NULL, "es-es", NULL, NULL, NULL), 1);
+    espera("Latinoamerica vence neutra anterior es-419", audioesc_escolher_com(es, 3, NULL, "es-419", NULL, NULL, NULL), 2);
+    es[1] = (AudioCand){ "spa", "eac3", "ESPAÑA 5.1", 6, 0, 1, 1 };
+    espera("ESPAÑA caixa alta vence neutra es-es", audioesc_escolher_com(es, 3, NULL, "es-es", NULL, NULL, NULL), 1);
+  }
+  { /* Conflito no MESMO nome e neutro, nas duas ordens — nunca a ordem em
+     * que as palavras sao testadas no codigo. */
+    AudioCand cf[2];
+    memset(cf, 0, sizeof cf);
+    cf[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    cf[1] = (AudioCand){ "spa", "eac3", "Latino / Castellano", 6, 0, 1, 1 };
+    espera("conflito latino+castellano es-419 ordem", audioesc_escolher_com(cf, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("conflito latino+castellano es-es ordem", audioesc_escolher_com(cf, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    cf[1] = (AudioCand){ "spa", "eac3", "Castellano y latino", 6, 0, 1, 1 };
+    espera("conflito invertido es-419 ordem", audioesc_escolher_com(cf, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("conflito invertido es-es ordem", audioesc_escolher_com(cf, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { /* Pista de OUTRA familia ("Brasil" em faixa spa) e neutra, nao
+     * contradicao — nas duas ordens. */
+    AudioCand of[2];
+    memset(of, 0, sizeof of);
+    of[0] = (AudioCand){ "spa", "eac3", "Dublado Brasil", 6, 0, 1, 0 };
+    of[1] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("familia alheia es-419 ordem", audioesc_escolher_com(of, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("familia alheia es-es ordem", audioesc_escolher_com(of, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    AudioCand of2[2];
+    of2[0] = of[1]; of2[0].numero = 0; of2[1] = of[0]; of2[1].numero = 1;
+    espera("familia alheia invertida es-419 ordem", audioesc_escolher_com(of2, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("familia alheia invertida es-es ordem", audioesc_escolher_com(of2, 2, NULL, "es-es", NULL, NULL, NULL), 0);
   }
   { /* Pistas ambiguas ou inexistentes ficam NEUTRAS: vale a ordem do arquivo. */
     AudioCand ne[2];
@@ -163,8 +193,8 @@ int main(void) {
      * seletor recebe em AudioCand.rotulo (faixas.c/video.c copiam f->rotulo).
      * Aqui a mesma montagem alimenta a mesma escolha. */
     char rot0[112], rot1[112];
-    nv_rotulo_faixa(rot0, sizeof rot0, "Espanñol [Latinoamérica]", "Espanhol", "E-AC-3 5.1");
-    nv_rotulo_faixa(rot1, sizeof rot1, "Espanñol [Castellano]", "Espanhol", "E-AC-3 5.1");
+    nv_rotulo_faixa(rot0, sizeof rot0, "Español [Latinoamérica]", "Espanhol", "E-AC-3 5.1");
+    nv_rotulo_faixa(rot1, sizeof rot1, "Español [Castellano]", "Espanhol", "E-AC-3 5.1");
     AudioCand pr[2];
     memset(pr, 0, sizeof pr);
     pr[0] = (AudioCand){ "spa", "eac3", rot0, 6, 0, 1, 0 };

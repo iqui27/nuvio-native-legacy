@@ -301,15 +301,21 @@ static int rotuloTem(const char *rot, const char *palavra) {
 }
 
 int ling_regiao_rotulo(const char *rotulo) {
+  int l, c;
   if (!rotulo || !*rotulo) return 0;
   /* "latino" cobre "Latino", "Latinoamerica" e a grafia acentuada, porque o
    * radical continua dentro da mesma palavra. "latam" e a abreviatura comum
    * em releases. */
-  if (rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
-      rotuloTem(rotulo, "latin america")) return 'l';
-  if (rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
+  l = rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
+      rotuloTem(rotulo, "latin america");
+  c = rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
       rotuloTem(rotulo, "espana") || rotuloTem(rotulo, "españa") ||
-      rotuloTem(rotulo, "espaÑa")) return 'c';
+      rotuloTem(rotulo, "espaÑa");
+  /* As duas regioes no mesmo nome ("Latino / Castellano") nao dizem nada:
+   * neutro, nunca a ordem em que as palavras sao testadas aqui. */
+  if (l && c) return 0;
+  if (l) return 'l';
+  if (c) return 'c';
   if (rotuloTem(rotulo, "brasil") || rotuloTem(rotulo, "brazil")) return 'b';
   if (rotuloTem(rotulo, "portugal")) return 'p';
   return 0;

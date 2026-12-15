@@ -151,7 +151,12 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
      * no fundo — a etiqueta e autoridade, o nome so refine a generica. */
     if (regional && a == 2 && regiaoPref) {
       int r = ling_regiao_rotulo(c[i].rotulo);
-      a = a * 4 + (r == regiaoPref ? 2 : r ? 0 : 1);
+      /* Pista de OUTRA familia nao e contradicao: "Brasil" numa faixa "spa"
+       * nao diz nada sobre es-419 x es-ES — fica neutra como quem nao diz
+       * nada. Contraditorio e so a regiao irma da mesma familia. */
+      int mesmaFam = (regiaoPref == 'l' || regiaoPref == 'c') ? (r == 'l' || r == 'c')
+                                                             : (r == 'b' || r == 'p');
+      a = a * 4 + (r == regiaoPref ? 2 : (r && mesmaFam) ? 0 : 1);
     } else if (regional) {
       a = a * 4;
     }
