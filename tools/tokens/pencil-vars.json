@@ -107,6 +107,122 @@
     "type": "color",
     "value": "#E8A84B"
   },
+  "av-accent-0": {
+    "type": "color",
+    "value": "#5642ED"
+  },
+  "av-accent-1": {
+    "type": "color",
+    "value": "#0684DB"
+  },
+  "av-accent-2": {
+    "type": "color",
+    "value": "#CD3455"
+  },
+  "av-accent-3": {
+    "type": "color",
+    "value": "#0C988B"
+  },
+  "av-accent-4": {
+    "type": "color",
+    "value": "#E58A1E"
+  },
+  "av-hair-0": {
+    "type": "color",
+    "value": "#292334"
+  },
+  "av-hair-1": {
+    "type": "color",
+    "value": "#724434"
+  },
+  "av-hair-2": {
+    "type": "color",
+    "value": "#E7BC78"
+  },
+  "av-hair-3": {
+    "type": "color",
+    "value": "#E2DCF0"
+  },
+  "av-hair-4": {
+    "type": "color",
+    "value": "#6847BB"
+  },
+  "av-skin-0": {
+    "type": "color",
+    "value": "#FFDFBD"
+  },
+  "av-skin-1": {
+    "type": "color",
+    "value": "#F6B185"
+  },
+  "av-skin-2": {
+    "type": "color",
+    "value": "#C57B50"
+  },
+  "av-skin-3": {
+    "type": "color",
+    "value": "#914F35"
+  },
+  "av-skin-4": {
+    "type": "color",
+    "value": "#643527"
+  },
+  "av-studio-back-focus": {
+    "type": "color",
+    "value": "#383445"
+  },
+  "av-studio-btn": {
+    "type": "color",
+    "value": "#FFFFFF0E"
+  },
+  "av-studio-btn-fg": {
+    "type": "color",
+    "value": "#E6E3EE"
+  },
+  "av-studio-btn-on": {
+    "type": "color",
+    "value": "#484068"
+  },
+  "av-studio-fg": {
+    "type": "color",
+    "value": "#F6F5FC"
+  },
+  "av-studio-glow": {
+    "type": "color",
+    "value": "#9381FF52"
+  },
+  "av-studio-kicker": {
+    "type": "color",
+    "value": "#BCB5EF"
+  },
+  "av-studio-muted": {
+    "type": "color",
+    "value": "#AAA8B9"
+  },
+  "av-studio-save": {
+    "type": "color",
+    "value": "#6A50E9"
+  },
+  "av-studio-save-focus": {
+    "type": "color",
+    "value": "#FAFAFF"
+  },
+  "av-studio-save-ink": {
+    "type": "color",
+    "value": "#171525"
+  },
+  "av-studio-sep": {
+    "type": "color",
+    "value": "#FFFFFF13"
+  },
+  "av-studio-swatch-glow": {
+    "type": "color",
+    "value": "#D8CDFF57"
+  },
+  "av-studio-veil": {
+    "type": "color",
+    "value": "#10101788"
+  },
   "avatar-violet": {
     "type": "color",
     "value": "#7C5CFF"
@@ -1242,6 +1358,118 @@
   "osk-focus-paper": {
     "type": "color",
     "value": "#F8F6F8"
+  },
+  "p8-cinema-fill": {
+    "type": "color",
+    "value": "#FFAF82"
+  },
+  "p8-cinema-kicker": {
+    "type": "color",
+    "value": "#FFDBB9"
+  },
+  "p8-cinema-scrim-b": {
+    "type": "color",
+    "value": "#0A090CC9"
+  },
+  "p8-cinema-scrim-l": {
+    "type": "color",
+    "value": "#100C0BDB"
+  },
+  "p8-cinema-scrim-r": {
+    "type": "color",
+    "value": "#100B0860"
+  },
+  "p8-dust": {
+    "type": "color",
+    "value": "#FFF8EF"
+  },
+  "p8-halo-cyan": {
+    "type": "color",
+    "value": "#76D6E6"
+  },
+  "p8-halo-violet": {
+    "type": "color",
+    "value": "#B397FA"
+  },
+  "p8-halo-warm": {
+    "type": "color",
+    "value": "#FFAE74"
+  },
+  "p8-kicker": {
+    "type": "color",
+    "value": "#FFFFFF88"
+  },
+  "p8-logo-glow": {
+    "type": "color",
+    "value": "#5465FC3D"
+  },
+  "p8-manage-bg": {
+    "type": "color",
+    "value": "#171416BA"
+  },
+  "p8-manage-fg": {
+    "type": "color",
+    "value": "#D4D0DA"
+  },
+  "p8-manage-focus-b": {
+    "type": "color",
+    "value": "#E5E7F1"
+  },
+  "p8-manage-glow": {
+    "type": "color",
+    "value": "#CEDBFF33"
+  },
+  "p8-manage-ink": {
+    "type": "color",
+    "value": "#141521"
+  },
+  "p8-name-rest": {
+    "type": "color",
+    "value": "#C1BDC9"
+  },
+  "p8-pin-fg": {
+    "type": "color",
+    "value": "#D2CFD9"
+  },
+  "p8-subtitle": {
+    "type": "color",
+    "value": "#D1CDD5"
+  },
+  "p8-veil-base": {
+    "type": "color",
+    "value": "#070911"
+  },
+  "p8-veil-burst": {
+    "type": "color",
+    "value": "#6492FF"
+  },
+  "p8-veil-init": {
+    "type": "color",
+    "value": "#4A74D9"
+  },
+  "p8-veil-pal-0": {
+    "type": "color",
+    "value": "#DE734A"
+  },
+  "p8-veil-pal-1": {
+    "type": "color",
+    "value": "#31AEC0"
+  },
+  "p8-veil-pal-2": {
+    "type": "color",
+    "value": "#936FD9"
+  },
+  "p8-veil-pal-3": {
+    "type": "color",
+    "value": "#5F8CDB"
+  },
+  "p8-veil-pal-4": {
+    "type": "color",
+    "value": "#EBB05F"
+  },
+  "p8-veil-sky": {
+    "type": "color",
+    "value": "#5A6BAF"
   },
   "panel": {
     "type": "color",
