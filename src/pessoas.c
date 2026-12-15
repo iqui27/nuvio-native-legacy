@@ -1603,7 +1603,7 @@ static void desenhaPrevia(float a) {
     const char *nm = (meuNome && meuNome[0]) ? meuNome : (rasc.apelido[0] ? rasc.apelido : i18n("Meu perfil"));
     char sub[128] = "";
     float avD = 148.0f, yy = py;
-    rec_avatar_estilo((GfxRect){ px, yy, avD, avD }, "", nm, "meu-perfil", a, TXT_ILHA_TITULO);
+    rec_avatar_estilo((GfxRect){ px, yy, avD, avD }, "", nm, (cod && cod[0]) ? cod : "#self", a, TXT_ILHA_TITULO);
     yy += avD + 24.0f;
     txt_desenhar_alpha(txtI(TXT_G28B, nm, pw), px, yy, a);
     yy += 42.0f;
