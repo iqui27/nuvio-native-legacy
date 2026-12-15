@@ -168,7 +168,7 @@ CEL_FN void cel_iniciar(CelAtiva *c, const CelItem *it, int reduzido, int minimo
   c->minimos = minimos ? 1 : 0;
   c->prazo = cel_prazo_ms(c->nivel, c->faixa);
   c->spawnTotal = c->reduzido ? 0 : cel_part_total(c->nivel, c->faixa, c->minimos);
-  c->rng = semente ? semente : 0x9E3779B9u;
+  c->rng = semente ? semente : 2654435769u;
   c->cam = cel_cam_base(c->nivel, 0.0f, c->prazo, c->reduzido, 0);
   c->x = 1.0f;
 }

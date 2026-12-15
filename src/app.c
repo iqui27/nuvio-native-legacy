@@ -10063,7 +10063,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (tela == TELA_PERFIL) {
       int bloq = perfil_pediu_bloqueio();
       if (bloq)
-        ilha_avisar("perfil:inf", ILHA_INFO, bloq == 4 ? "aj_smartphone" : "aj_lock",
+        ilha_avisar("grupo:inf", ILHA_INFO, bloq == 4 ? "aj_smartphone" : "aj_lock",
                     i18n("Disponível apenas em perfis adultos."), 3500u, 0);
     }
     if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
