@@ -8,12 +8,12 @@ Ferramenta: `NUVIO_ROTEIRO=<passos> NUVIO_ROTEIRO_SAIDA=<pasta> bash tools/mac.s
 Legenda:
 - **Cena de teste** — desenhado e comparado com a prancha só no harness, com dados montados para imitar a prancha. NÃO é prova no app.
 - **Não feito** — não implementado ou não conferido contra a prancha.
-- Nenhum estado foi verificado no app real com dados reais. A matriz `SENSE-ACEITE.csv` não foi preenchida.
+- A Dock (D8) inteira foi conferida no app real, menos D8-04/06 (precisam de serviço com problema). A matriz `SENSE-ACEITE.csv` não foi preenchida.
 
 ## D8 · Aba Sense na Dock (16)
 | Estado | Situação |
 |---|---|
-| D8-01 Aba padrão, D8-11 Destaque, D8-15 Curtos para hoje, D8-16 Motivos | Cena de teste |
+| D8-01 Aba padrão, D8-11 Destaque, D8-15 Curtos para hoje, D8-16 Motivos | Verificado no app real (tests/roteiros/d8-01-11-15-16.txt): abre com o foco no campo e o Destaque (Walk Like a Man); Por que este? encolhe a arte, mostra «Você escolheu “Para agora”. Este filme dura 86 min.», a régua 10:34 → Fim às 12:00 e o sinal «ainda não começou»; Voltar recolhe e devolve o foco a Por que este? (HBHMU). A fileira de atalhos (Quem está no sofá? · Em família · Seu gosto) fica abaixo do aviso e entra rolando com o Baixo. Em «Curtos para hoje» o app real compôs Climas, não Destaque: o formato é escolhido na hora (D8-aberturas), então o estado s2Onom só aparece quando o Destaque ganha. Sem ano, gênero ou sinopse no item, a linha de meta mostra só a duração (dado do catálogo). |
 | D8-02 Só nesta TV | Verificado no app real (tests/roteiros/d8-02-so-nesta-tv.txt): cartão aparece no perfil «Só nesta TV»; «Rever permissão» abre Ajustes › Farol com foco em «Só nesta TV». Nos dois formatos o cartão fica entre o campo e os filtros (SENSE.md 5). Saúde tem prioridade quando há os dois. |
 | D8-03 Calibração pendente | Verificado no app real (tests/roteiros/d8-03-calibrar.txt; o comando `frio` do roteiro só zera o nível de gosto, porque a conta real sempre tem histórico). Cartão como vzlyD: «Escolha 5 · faltam N títulos», barra N de 5 pelo rascunho do perfil, Continuar | Depois. Continuar abre o O3 e Voltar retorna à Dock com o foco em Continuar; Depois esconde o cartão até o app reabrir (rascunho fica). |
 | Ordem da Dock (SENSE.md 5) | Corrigido: campo → avisos → filtros → conteúdo também no formato com saudação (antes os avisos ficavam abaixo dos filtros). |
