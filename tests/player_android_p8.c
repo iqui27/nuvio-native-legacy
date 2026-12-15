@@ -1,0 +1,119 @@
+// P8 (F11-25) no Android: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
+// OK em "Retomar" so despausa (zero seek tardio); "Do inicio" busca 0. Pipeline falso.
+#define NV_ANDROID 1
+#include "player.h"
+#include "catalogo.h"
+#include "perfis.h"
+#include "progresso.h"
+#include "linguas.h"
+#include "dados.h"
+#include "ajustes.h"
+#include <stdlib.h>
+#include <assert.h>
+int video_quadro_visto(void) { return video_pronto(); }
+int extplayer_tentar(const char *url, const char *title, int anime, void (*internal)(const char *), void (*exit_player)(void)) {
+  (void)url; (void)title; (void)anime; (void)internal; (void)exit_player; return 0;
+}
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int cargas, buscas, ativo, pronto, tocando, ack, pausaAck;
+static double posicao, duracao = 1800, inicio, inicioPct;
+static char fonte[4096];
+// 2.0.3 (TCL, Grand Tour): retomada vinda da conta (Trakt) so tem percentual.
+// O pipeline recebe o percentual NA ABERTURA e aplica com a duracao do
+// container, antes do primeiro quadro — nunca um seek depois do "pronto".
+int video_tocar_retomada(const char *url, double pos, double pct) {
+  cargas++; inicio = pos; inicioPct = pct; posicao = pos; ativo = tocando = 1; pronto = 0; ack = 0;
+  snprintf(fonte, sizeof fonte, "%s", url); return 1;
+}
+int video_tocar_posicao(const char *url, double pos) { return video_tocar_retomada(url, pos, 0); }
+int video_tocar(const char *url) { return video_tocar_posicao(url, 0); }
+int video_retomada_inicial_estado(void) { return ack; }
+void video_parar(void) { ativo = pronto = tocando = 0; fonte[0] = 0; }
+void video_pausar(int p) { tocando = !p; pausaAck = p; }
+void video_buscar(double pos) { buscas++; posicao = pos; }
+int video_pausa_confirmada(void) { return pausaAck && ativo && pronto && !tocando; }
+int video_tocando(void) { return tocando; }
+int video_pronto(void) { return pronto; }
+int video_superficie_estavel(void) { return 1; }
+int video_ativo(void) { return ativo; }
+int video_falhou(void) { return 0; }
+int video_conflito_recurso(void) { return 0; }
+double video_pos(void) { return posicao; }
+double video_duracao(void) { return duracao; }
+const char *video_url_atual(void) { return fonte; }
+
+static void quadro(void) { player_atualizar(.016f, SDL_GetTicks()); }
+static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
+  CatItem c = {0};
+  // Cada saida grava progresso e o fio do "Continuar assistindo" refaz a
+  // fileira, trocando o item do indice 0 (ver o comentario la embaixo). Com
+  // mais registros salvos a troca demora mais: deixa assentar sempre.
+  SDL_Delay(300);
+  snprintf(c.imdb, sizeof c.imdb, "%s", id);
+  snprintf(c.titulo, sizeof c.titulo, "Fixture");
+  snprintf(c.tipo, sizeof c.tipo, "%s", tipo);
+  c.progresso = pct; c.temporada = t; c.episodio = e;
+  // De proposito: meta anuncia duracao diferente da gravada. Nao pode ser
+  // usada para preparar uma posicao que a pessoa nunca salvou.
+  snprintf(c.meta, sizeof c.meta, "2026 · 240 min");
+  cat_definir(&c, 1);
+  player_abrir(0, NULL); player_definir_episodio(t, e);
+}
+static void fonteAbrir(void) { player_definir_fonte("https://example.invalid/fixture.mp4"); }
+int main(void) {
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  dados_iniciar("");
+  perfis_definir_ativo(1); ling_local_legenda("none");
+  assert(prog_gravar_local("fixture-filme", 0, 0, 612.345, 1800, -1));
+
+  // 1) A abertura leva o ponto salvo MESMO com a pergunta P8 por vir.
+  abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+  assert(cargas == 1 && fabs(inicio - 612.345) < .0001 && inicioPct == 0);
+  pronto = 1; ack = 1; quadro(); quadro();
+  assert(player_retomar_pergunta_aberta());      // regra: > 120 s e antes de concluido
+  assert(!tocando && buscas == 0);               // pausado sobre o quadro ja no ponto
+  player_retomar_pergunta_responder(1);          // "Retomar"
+  assert(!player_retomar_pergunta_aberta() && tocando && buscas == 0);
+  assert(fabs(posicao - 612.345) < .0001);
+  player_encerrar();
+  puts("ok Retomar so despausa: zero seek tardio");
+
+  // 2) "Do inicio": busca 0 e despausa.
+  abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+  assert(fabs(inicio - 612.345) < .0001);
+  pronto = 1; ack = 1; quadro(); quadro();
+  assert(player_retomar_pergunta_aberta() && !tocando && buscas == 0);
+  player_retomar_pergunta_responder(0);          // "Do inicio"
+  assert(!player_retomar_pergunta_aberta() && tocando);
+  assert(buscas == 1 && fabs(posicao) < .0001);
+  player_encerrar();
+  puts("ok Do inicio busca 0 e despausa");
+
+  // 3) Preparacao recusada (ack < 0): o seek unico acontece ao ABRIR a pergunta,
+  // nunca de novo no OK.
+  { int n = buscas;
+    abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612) < 1.0);
+    player_retomar_pergunta_responder(1);
+    assert(tocando && buscas == n + 1);
+    player_encerrar(); }
+  puts("ok preparacao recusada: um seek ao abrir a pergunta, nenhum no OK");
+
+  // 4) <= 120 s: sem pergunta, comeca do inicio.
+  assert(prog_gravar_local("fixture-curto", 0, 0, 90.0, 1800, -1));
+  SDL_Delay(300);
+  abrir("fixture-curto", "movie", 5, 0, 0); fonteAbrir();
+  pronto = 1; ack = 1; quadro(); quadro();
+  assert(!player_retomar_pergunta_aberta());
+  player_encerrar();
+  puts("ok ate 2:00 nao pergunta");
+
+  SDL_Quit();
+  puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");
+  return 0;
+}

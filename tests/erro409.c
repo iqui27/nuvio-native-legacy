@@ -25,11 +25,14 @@ static void caso(SDL_Keycode k, int botao) {
   player_erro_fonte_motivo("A fonte não respondeu a tempo.", NULL);
   if (botao) tecla(SDLK_RIGHT);
   tecla(k);
+  // P6a (W1WJJ): os botoes sao Proxima fonte (so se ha) / Fontes / Nuvio Sense.
+  // Sem proxima fonte: 0 = Fontes (pede a folha), 1 = Nuvio Sense (pede o Sense,
+  // sem fechar o player nem pedir as fontes). O Voltar do controle sai do player.
   int ok = (botao == 1 && k == SDLK_RETURN)
-             ? (player_quer_sair() && !player_pediu_fontes())
+             ? (player_pediu_sense() && !player_pediu_fontes() && !player_quer_sair())
              : (player_pediu_fontes() && !player_fonte_falhou() && !player_quer_sair());
   printf("%s erro409: %s %d (%s)\n", ok ? "PASS" : "FAIL", botao ? "botao" : "tecla", k,
-         (botao == 1 && k == SDLK_RETURN) ? "Voltar sai do player" : "volta as fontes sem modal");
+         (botao == 1 && k == SDLK_RETURN) ? "Nuvio Sense pede o Sense" : "volta as fontes sem modal");
   falhas += !ok;
   player_encerrar();
 }
