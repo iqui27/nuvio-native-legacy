@@ -1155,10 +1155,9 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
   char sub[220];
   int t = c.p5cT, e = c.p5cE;
   // Hairline 1 px na borda da folha (Vidro e Solido) sobre o retangulo inteiro da Ilha.
+  // O fundo Vidro/Solido ja e pintado por plrilha.c antes do cabecalho; nunca cobrir fullR.
   { GfxRect fullR;
     if (plrilha_rect(&fullR) && fullR.h > 1.0f) {
-      if (!ajustes_vidro())
-        gfx_cor(fullR, (float)NV_R_ISLAND_MODAL / fullR.h, GFX_TOK_RGB(NV_C_PANEL), a);
       gfx_anel(fullR, (float)NV_R_ISLAND_MODAL / fullR.h, (float)NV_BORDER_FLOW00_HAIRLINE,
                GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
     } }
@@ -1422,7 +1421,7 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
   TxtLinha l;
   float x, y, w;
   // O cartao aberto (pela pagina) desenha por cima de tudo, com a mola dele.
-  if (c.aberto && !perfis_sessao_atual(c.sessao)) c.aberto = 0;
+  if (c.aberto && !perfis_sessao_atual(c.sessao)) fecharP5c();
   if ((c.aberto || c.anim > .01f) && c.modoDetalhe && !c.modoPainel) {
     ultimoAgora = SDL_GetTicks();
     if (c.escrevendo) { teclado_atualizar(1.0f / 60.0f, SDL_GetTicks()); tecladoResultado(); }

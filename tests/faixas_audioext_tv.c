@@ -370,17 +370,19 @@ static void mk_faixa(int i, const char *idioma, const char *codec, int canais) {
 
 /* Focus the audio row of type `tipo` (the TV: a language row of `cod`). */
 static int focarLinha(int tipo, const char *cod) {
-  for (int guarda = 0; guarda < 40 && foco[0] > 0; guarda++) tecla(SDLK_UP);
-  if (volFoco || velFoco || noiteFoco) tecla(SDLK_DOWN);
+  for (int guarda = 0; guarda < 40 && (foco[0] > 0 || volFoco || velFoco || noiteFoco || atrasoFoco || legAtalhoFoco); guarda++)
+    tecla(SDLK_UP);
   for (int guarda = 0; guarda < 40; guarda++) {
-    int g, t = tipoLinha(foco[0], &g);
+    if (!volFoco && !velFoco && !noiteFoco && !atrasoFoco && !legAtalhoFoco) {
+      int g, t = tipoLinha(foco[0], &g);
 #if defined(NV_WEBOS)
-    if (t == tipo && (tipo != FXA_IDIOMA || (g >= 0 && auMesmo(auG[g].cod, cod)))) return 1;
+      if (t == tipo && (tipo != FXA_IDIOMA || (g >= 0 && auMesmo(auG[g].cod, cod)))) return 1;
 #else
-    (void)cod;
-    if (t == tipo) return 1;
+      (void)cod;
+      if (t == tipo) return 1;
 #endif
-    if (foco[0] >= nLinhas(0) - 1) return 0;
+    }
+    if (legAtalhoFoco) return 0;
     tecla(SDLK_DOWN);
   }
   return 0;
@@ -775,15 +777,16 @@ int main(void) {
 #endif
   OK("9. external audio switch, cancel, motion, order, no-dup section and restore");
 
-  /* 9b. F11-12: main audio delay (+-50 ms live) and homonymous track disambiguation. */
+  /* 9b. F11-12: main audio delay (+-50 ms live) under Som (below Faixas de audio) and homonymous track disambiguation. */
   audioext_tocando_definir(0); audioext_carregando_definir(0);
   mockAtrasoSup = 1; mockAtrasoMs = 0;
   faixas_abrir_em(0);
   quadro();
-  CHECA(viu("Atraso do áudio") && viu("0 ms"), "main audio delay row visible at 0 ms when supported");
-  foco[0] = 0;
-  tecla(SDLK_UP);
-  CHECA(atrasoFoco == 1, "UP from row 0 focuses main audio delay");
+  CHECA(viu("Faixas de áudio") && viu("Atraso do áudio") && viu("0 ms") && viu("Legendas"),
+        "P4c sections Faixas -> Som (Atraso) -> Mais (Legendas) visible");
+  /* Walk down from track list into Som -> Atraso do audio. */
+  for (int g = 0; g < 20 && !atrasoFoco; g++) tecla(SDLK_DOWN);
+  CHECA(atrasoFoco == 1, "DOWN from track list enters Som and focuses main audio delay");
   tecla(SDLK_RIGHT);
   CHECA(video_audio_atraso_obter() == 50, "RIGHT steps main audio delay +50 ms");
   tecla(SDLK_RIGHT);
@@ -793,7 +796,11 @@ int main(void) {
   quadro();
   CHECA(video_audio_atraso_obter() == -50 && viu("-50 ms"), "LEFT reaches -50 ms");
   tecla(SDLK_DOWN);
-  CHECA(atrasoFoco == 0, "DOWN returns from main audio delay to track list");
+  CHECA(atrasoFoco == 0, "DOWN moves from main audio delay into Mais section");
+  tecla(SDLK_UP);
+  CHECA(atrasoFoco == 1, "UP returns from Mais to main audio delay");
+  tecla(SDLK_UP);
+  CHECA(atrasoFoco == 0, "UP from main audio delay returns to track list");
   mockAtrasoSup = 0; mockAtrasoMs = 0;
   faixas_abrir_em(0);
   quadro();

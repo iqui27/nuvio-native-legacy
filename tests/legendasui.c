@@ -199,11 +199,15 @@ int main(void) {
   ling_local_legenda2("en");
   ativaEmb = 0;
   legendasui_abrir();
-  // 06/11 + F11-10: Recomendadas = Desligada, um GRUPO por idioma preferido, Buscar online (VOD), Todas.
+  // F11-10 (P4a): Recomendadas (Desligado + pt + en), Sincronia (Atraso + Sincronia automatica),
+  // Mais (Segunda legenda + Buscar online + Todas + Estilo + Audio).
   assert(aberto && !mais);
-  assert(nLinhasV == 5 && linhas[0].tipo == LR_NENHUMA);
+  assert(nLinhasV == 10 && linhas[0].tipo == LR_NENHUMA);
   assert(linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA &&
-         linhas[3].tipo == LR_BUSCAR && linhas[4].tipo == LR_MAIS);
+         linhas[3].tipo == LR_ATRASO && linhas[4].tipo == LR_SYNC &&
+         linhas[5].tipo == LR_SEGUNDA && linhas[6].tipo == LR_BUSCAR &&
+         linhas[7].tipo == LR_MAIS && linhas[8].tipo == LR_ESTILO &&
+         linhas[9].tipo == LR_AUDIO);
   assert(mesmoGrupo(linhas[1].idioma, "pt") && mesmoGrupo(linhas[2].idioma, "en"));
   assert(linhas[1].n == 5 && linhas[2].n == 3);            // pt: 2 embutidas + 3 addons; en: 1 + 2
   // Every frame rebuilds the rows; the list is copied again only when it changed.
@@ -217,8 +221,11 @@ int main(void) {
     snprintf(emb[2].idioma, sizeof emb[2].idioma, "en");
     snprintf(add[5].url, sizeof add[5].url, "https://h.invalid/6");
     montarLinhas(); assert(copias == c0 + 3 && nGruposV == n0); }
-  { char gk[96]; snprintf(gk, sizeof gk, "g|%s", chaveIdioma("pt"));
-    assert(!strcmp(linhas[foco].chave, gk));                 // abre no grupo da que toca
+  { char gk[96], gen[96]; snprintf(gk, sizeof gk, "g|%s", chaveIdioma("pt"));
+    snprintf(gen, sizeof gen, "g|%s", chaveIdioma("en"));
+    // F11-10: ativo (pt) != focado (en) ao abrir a folha P4a.
+    assert(!strcmp(linhas[foco].chave, gen));
+    focarChave(gk);
     subDe(gk, sub, sizeof sub); assert(strstr(sub, "Embutida"));
     // OK no idioma: as FONTES dele, nunca uma escolha direta.
     // 06/11: vinda das Recomendadas a linha ja diz o lugar (principal):
@@ -386,11 +393,11 @@ int main(void) {
     assert(syncExec[1] == 2 && syncExec[0] == -1);
     subDe("sync|s", sub, sizeof sub); assert(strstr(sub, "Sincronizada (+1,2 s)"));
     legendasui_definir_sync(NULL); }
-  // Settings default and explicit full list; opening never selects a track.
+  // Settings explicit full list; without preference P4a still opens clean 3-section view.
   escolhidaEmb = -99; escolhidasExt = 0;
   todas = 1; legendasui_abrir(); assert(mais);
   assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
-  todas = 0; ling_local_legenda("*"); legendasui_abrir(); assert(mais);
+  todas = 0; ling_local_legenda("*"); legendasui_abrir(); assert(!mais);
   assert(escolhidaEmb == -99 && !escolhidasExt);
   assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
   snprintf(sec, sizeof sec, "a1"); secOffset = 900;
@@ -409,7 +416,8 @@ int main(void) {
   char ges[96]; snprintf(ges, sizeof ges, "g|%s", chaveIdioma("es"));
   legendasui_abrir();
   assert(!mais && linhaDe(ges) >= 0);
-  assert(!strcmp(linhas[foco].chave, ges));
+  // Active (es) != focused (pt) on open.
+  assert(strcmp(linhas[foco].chave, ges) != 0);
   { char nome[96]; const char *id, *ic; int at, ap;
     textoLinha(&linhas[linhaDe(ges)], nome, sizeof nome, sub, sizeof sub, &id, &ic, &at, &ap);
     assert(at && strstr(sub, "Embutida")); }

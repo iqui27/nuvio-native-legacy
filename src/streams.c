@@ -4368,9 +4368,12 @@ static int filtrosVisiveisCalcular(void) {
 static int folhaAuto, folhaVisiveis, folhaContagens[13], folhaOcultos, folhaBloqueada;
 static int filtrosVisiveis(void) { folhaDados(); return folhaVisiveis; }
 static int automaticoDaFolhaModo(void) { folhaDados(); return folhaAuto; }
+static int temHdrBotao(void) {
+  return video_pode_forcar_sdr() || (filtrosVisiveis() && modoFolhaPolida());
+}
 static int botaoDe(int i) {
   if (canaisFolha) return i==0?BT_RECARREGAR:BT_FECHAR;
-  if (!video_pode_forcar_sdr()) i++;
+  if (!temHdrBotao()) i++;
   if (i == 0) return BT_SEM_HDR;
   // Live TV sources do not carry the same stable container, debrid-cache and
   // audio metadata as movie/episode sources. Keep only actions that work for
@@ -4390,8 +4393,9 @@ static int botaoDe(int i) {
 }
 static int nBotoes(void) {
   if (canaisFolha) return 2;
-  int nbt = !filtrosVisiveis() ? (video_pode_forcar_sdr() ? 3 : 2)
-                               : (video_pode_forcar_sdr() ? 6 : 5) + (recarregarFonteContexto != 0) + temAio() * 2;
+  int hdr = temHdrBotao();
+  int nbt = !filtrosVisiveis() ? (hdr ? 3 : 2)
+                               : (hdr ? 6 : 5) + (recarregarFonteContexto != 0) + temAio() * 2;
   if (modoFolhaPolida() && nbt > 1) nbt--;
   return nbt;
 }
@@ -5498,9 +5502,11 @@ static const char *ajudaFiltroAudio(void) {
 // fontes sao — e nao do episodio em foco no detalhe, que pode ser outro.
 static char nomeFolha[160];
 static int itemFolha = -1;
+static char tituloItemFolha[160];
 void stream_folha_item(int indice) {
   itemFolha = indice;
   const CatItem *c = indice >= 0 ? cat_item(indice) : NULL;
+  snprintf(tituloItemFolha, sizeof tituloItemFolha, "%s", (c && c->titulo[0]) ? c->titulo : "");
   if (c && (pedidoVod != nv_tipo_vod(c->tipo) || canalFolha != nv_tipo_canal(c->tipo))) {
     // A retained list can outlive the last search's Live TV scope.
     stream_filtro_tipo(c->tipo);
@@ -5513,17 +5519,55 @@ void stream_folha_marca(unsigned marca) { marcaFolha = marca; }
 void stream_folha_nome(const char *nome) {
   snprintf(nomeFolha, sizeof nomeFolha, "%s", nome ? nome : "");
 }
-// Duas partes: o NOME (grande) e o EPISODIO ("Temporada 2 Episodio 5"),
-// desenhado menor e mais apagado ao lado (dono, 02/10: "pode deixar menor e
-// mais delicado"). Filme e canal ficam so com o nome.
+static int extrairEpDeTexto(const char *txt, int *outT, int *outE) {
+  if (!txt || !txt[0]) return 0;
+  for (const char *p = txt; *p; p++) {
+    if (p > txt && ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))) {
+      unsigned char prev = (unsigned char)p[-1];
+      if ((prev >= '0' && prev <= '9') || (prev >= 'A' && prev <= 'Z') || (prev >= 'a' && prev <= 'z')) continue;
+    }
+    if ((*p == 'S' || *p == 's' || *p == 'T' || *p == 't') && p[1] >= '0' && p[1] <= '9') {
+      const char *q = p + 1;
+      int t = 0, e = 0;
+      while (*q >= '0' && *q <= '9') { t = t * 10 + (*q - '0'); q++; }
+      if (*q == ':') q++;
+      if ((*q == 'E' || *q == 'e') && q[1] >= '0' && q[1] <= '9') {
+        q++;
+        while (*q >= '0' && *q <= '9') { e = e * 10 + (*q - '0'); q++; }
+        if (t > 0 && e > 0) { *outT = t; *outE = e; return 1; }
+      }
+    }
+  }
+  return 0;
+}
+
+static int extrairEpAlvo(int *outT, int *outE) {
+  const char *alvo = alvoLista[0] ? alvoLista : alvoPedido;
+  const char *c1 = strchr(alvo, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+  if (c1 && c2 && atoi(c1 + 1) > 0 && atoi(c2 + 1) > 0) {
+    *outT = atoi(c1 + 1); *outE = atoi(c2 + 1);
+    return 1;
+  }
+  return 0;
+}
+
+// Duas partes: o NOME (grande) e o EPISODIO ("T1:E4"),
+// desenhado ao lado do nome nos cartoes VOD. Filme e canal ficam so com o nome.
 static void tituloConteudo(const Stream *s, char *nome, size_t tn, char *ep, size_t te) {
-  const char *c1 = strchr(alvoLista, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+  const char *tit = nomeFolha[0] ? nomeFolha : tituloItemFolha;
+  int t = 0, e = 0;
   ep[0] = 0;
   // Sem nome (canal, ou quem abriu a folha nao disse), o addon: e o que
   // sobra que diz de onde a linha vem.
-  snprintf(nome, tn, "%s", nomeFolha[0] ? nomeFolha : s->provedor);
-  if (nomeFolha[0] && c1 && c2 && atoi(c1 + 1) > 0 && atoi(c2 + 1) > 0)
-    snprintf(ep, te, "T%d:E%d", atoi(c1 + 1), atoi(c2 + 1));
+  snprintf(nome, tn, "%s", tit[0] ? tit : s->provedor);
+  if (!canalFolha) {
+    if (extrairEpAlvo(&t, &e) ||
+        extrairEpDeTexto(contexto, &t, &e) ||
+        extrairEpDeTexto(s->arquivo, &t, &e) ||
+        extrairEpDeTexto(s->rotulo, &t, &e)) {
+      snprintf(ep, te, "T%d:E%d", t, e);
+    }
+  }
 }
 
 // PACOTE DE SELOS ATIVO: os filtros do pacote que casam com a fonte, ordem do
@@ -7574,7 +7618,7 @@ void stream_folha_evento(const SDL_Event *e) {
           break;
         // Fecha a folha junto: a imagem volta (ou nao) na propria tela do
         // player, e deixar a folha aberta em cima esconderia o resultado.
-        case BT_SEM_HDR:    vtregenvio_resultado(VTR_TELA_PRETA, 0); video_forcar_sdr(); aberta=0; break;
+        case BT_SEM_HDR:    if (video_pode_forcar_sdr()) { vtregenvio_resultado(VTR_TELA_PRETA, 0); video_forcar_sdr(); aberta=0; } break;
         case BT_SO_MP4:     soMp4 = !soMp4; rolagem=0;velRol=0; break;
         case BT_CACHE:      soCache = !soCache; rolagem=0;velRol=0; break;
         case BT_DUB:        soDub = !soDub; rolagem=0;velRol=0; break;
@@ -8829,15 +8873,27 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       float sr, sg, sb, sa; streamsTok(NV_C_GLASS_FG_55, &sr, &sg, &sb, &sa);
       txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, ajuda, (int)(sr*255), (int)(sg*255), (int)(sb*255), 255, 696.0f), lx, subY, sa * anim);
     } else {
-      char sub[384];
-      if (f10) snprintf(sub, sizeof sub, "%s · %s", contexto[0] ? contexto : i18n("Fontes"), i18n("antes de tocar"));
-      else snprintf(sub, sizeof sub, "%s", contexto[0] ? contexto : i18n("Fontes"));
+      char sub[384] = "";
+      if (contexto[0]) {
+        snprintf(sub, sizeof sub, "%s", contexto);
+      } else {
+        const char *tit = nomeFolha[0] ? nomeFolha : tituloItemFolha;
+        int t = 0, e = 0;
+        if (tit[0] && extrairEpAlvo(&t, &e)) snprintf(sub, sizeof sub, "%s \xc2\xb7 T%d:E%d", tit, t, e);
+        else if (tit[0]) snprintf(sub, sizeof sub, "%s", tit);
+      }
+      if (f10) {
+        size_t sl = strlen(sub);
+        snprintf(sub + sl, sizeof sub - sl, "%s%s", sl ? " \xc2\xb7 " : "", i18n("antes de tocar"));
+      }
       if (n > 0 && addons_ocupado()) {
         size_t sl = strlen(sub);
-        snprintf(sub + sl, sizeof sub - sl, " · %s", i18n("Buscando mais fontes…"));
+        snprintf(sub + sl, sizeof sub - sl, "%s%s", sl ? " \xc2\xb7 " : "", i18n("Buscando mais fontes…"));
       }
-      float sr, sg, sb, sa; streamsTok(NV_C_GLASS_FG_55, &sr, &sg, &sb, &sa);
-      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, sub, (int)(sr*255), (int)(sg*255), (int)(sb*255), 255, 696.0f), lx, subY, sa * anim);
+      if (sub[0]) {
+        float sr, sg, sb, sa; streamsTok(NV_C_GLASS_FG_55, &sr, &sg, &sb, &sa);
+        txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, sub, (int)(sr*255), (int)(sg*255), (int)(sb*255), 255, 696.0f), lx, subY, sa * anim);
+      }
     }
   } else {
     if (folhaFone()) ajuda = NULL;
@@ -8865,7 +8921,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         int cab = folhaFone() && (b == BT_FECHAR || b == BT_RECARREGAR);
         float hx = tr - FOLHA_CHIP_H * (b == BT_FECHAR ? 1 : 2) - (b == BT_FECHAR ? 0 : gapCab);
         GfxRect r={cab ? hx : bx,oy+FOLHA_CAB_Y+(folhaFone()&&!cab?56.0f:0.0f),cab?FOLHA_CHIP_H:bwCab[i],FOLHA_CHIP_H};
-        int habilitado = b != BT_RECARREGAR_FONTE || recarregarFontePode();
+        int habilitado = (b != BT_RECARREGAR_FONTE || recarregarFontePode()) &&
+                       (b != BT_SEM_HDR || video_pode_forcar_sdr());
         if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, habilitado ? ponteiroFolhaBotao : NULL, NULL, i, 0);
         chipFolha(r,rotCab[i],rotWCab[i],icoCab[i],grupo==-1&&foco==i,botaoLigado(b),
                   habilitado ? anim : anim * .35f);
@@ -8977,7 +9034,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       GfxRect r = dirBotao
                   ? (GfxRect){ rx, barY, 40.0f, 40.0f }
                   : (GfxRect){ bx, barY, 40.0f, 40.0f };
-      int habilitado = b != BT_RECARREGAR_FONTE || recarregarFontePode();
+      int habilitado = (b != BT_RECARREGAR_FONTE || recarregarFontePode()) &&
+                       (b != BT_SEM_HDR || video_pode_forcar_sdr());
       if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, habilitado ? ponteiroFolhaBotao : NULL, NULL, i, 0);
       chipFolha(r, NULL, 0.0f, ic, grupo == -1 && foco == i, botaoLigado(b), habilitado ? anim : anim * 0.35f);
       if (dirBotao) rx -= 48.0f; else bx += 48.0f;
@@ -9254,10 +9312,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           l.w = (int)(lw + .5f);
         } else
         txt_desenhar_tom(l,nx,cy,c/255.0f,c/255.0f,c==255?1.0f:(c-2)/253.0f,anim);
-        if(ep[0]){ int ce=hi?255:(sel?175:135);
-          TxtLinha le=txt_linha(TXT_PG_FIM,ep,175,175,175,255);
+        if(ep[0]){
+          char epRot[72];
+          int ce=hi?255:(sel?210:160);
+          snprintf(epRot, sizeof epRot, "%s%s", polida ? "\xc2\xb7 " : "", ep);
+          TxtLinha le=txt_linha(polida ? TXT_CALLOUT : TXT_PG_FIM, epRot, 210, 210, 208, 255);
           // Na linha de base do nome, nao no meio da altura dele.
-          if(l.w+14+le.w<=nw) txt_desenhar_tom(le,nx+l.w+14,cy+l.h-le.h-3,ce/175.0f,ce/175.0f,ce/175.0f,anim); } } }
+          if(l.w+10+le.w<=nw) txt_desenhar_tom(le,nx+l.w+10,polida ? cy : (cy+l.h-le.h-3),ce/210.0f,ce/210.0f,ce/210.0f,anim); } } }
     cy+=40;
     // FILEIRA DE LOGOS: o pacote branco que o app ja embarca (deploy/app/art/
     // badges, o mesmo "Ghost" do Xperience), tingido no cinza da linha. MP4

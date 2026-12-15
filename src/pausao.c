@@ -265,6 +265,32 @@ static void iniciarTrocaComentario(int novo) {
   comFade = pausaoReduzido() ? 1.0f : 0.0f;
 }
 
+static void normalizarLinhaEp(char *out, size_t cap, const char *linhaEp, int temporada, int episodio) {
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  if (!linhaEp || !linhaEp[0]) {
+    if (episodio > 0 && temporada >= 0) snprintf(out, cap, "T%d:E%d", temporada, episodio);
+    return;
+  }
+  // F11-07 (P3): normaliza prefixo legado "S01E04" / "S1E4" / "T1E4" para "T%d:E%d".
+  if ((linhaEp[0] == 'S' || linhaEp[0] == 's' || linhaEp[0] == 'T' || linhaEp[0] == 't') &&
+      linhaEp[1] >= '0' && linhaEp[1] <= '9') {
+    const char *p = linhaEp + 1;
+    int t = 0, e = 0;
+    while (*p >= '0' && *p <= '9') { t = t * 10 + (*p - '0'); p++; }
+    if (*p == ':') p++;
+    if ((*p == 'E' || *p == 'e') && p[1] >= '0' && p[1] <= '9') {
+      p++;
+      while (*p >= '0' && *p <= '9') { e = e * 10 + (*p - '0'); p++; }
+      if (!*p || *p == ' ' || *p == '-' || (unsigned char)*p == 0xC2) {
+        snprintf(out, cap, "T%d:E%d%s", t, e, p);
+        return;
+      }
+    }
+  }
+  snprintf(out, cap, "%s", linhaEp);
+}
+
 void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
                       const char *imdb, int temporada, int episodio,
                       const char *linhaEp, const char *sinopseEp) {
@@ -272,7 +298,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
   int i;
   idxItem = idx;
   snprintf(idItem, sizeof idItem, "%s", imdb ? imdb : "");
-  snprintf(epLinha, sizeof epLinha, "%s", linhaEp ? linhaEp : "");
+  normalizarLinhaEp(epLinha, sizeof epLinha, linhaEp, temporada, episodio);
   snprintf(epSinopse, sizeof epSinopse, "%s", sinopseEp ? sinopseEp : "");
   epTemp = temporada; epEp = episodio;
   // As notas tambem sao pedidas na espera (resumo por IMDb, cache e fio proprios).
