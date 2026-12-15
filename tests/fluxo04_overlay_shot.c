@@ -757,6 +757,7 @@ static void fabricarPerguntaFallback(void) {
   static const int IDX[4] = { 9, 14, 18, 19 };   // The Thing, Fight Club, Django, Departed
   SenseResposta r = {0};
   snprintf(r.fala, sizeof r.fala, "I couldn't narrow it down — here are 4 solid picks");
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
   r.nBlocos = 1;
   SenseBloco *bt = &r.blocos[0];
   bt->tipo = SENSE_B_TITULOS;

@@ -385,6 +385,15 @@ static void copiarTxtUi(char *dst, size_t cap, const char *src) {
 #define SUIP_POST_H    300.0f
 #define SUI_MIX_POST_H 286.0f   /* Ltnmh: 190 x 286, passo 214 */
 #define SUIP_POST_GAP   32.0f
+/* SfyXN: o resultado das perguntas guiadas mostra cartazes maiores (230x346,
+ * vao 22) sob manchete Display. */
+static int cenaGuiadaResultado(void) {
+  return S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_TITULOS &&
+         !strcmp(S.resp.intencao, "escolha_guiada");
+}
+#define SUIP_PW  (cenaGuiadaResultado() ? 230.0f : SUIP_POST_W)
+#define SUIP_PH  (cenaGuiadaResultado() ? 346.0f : SUIP_POST_H)
+#define SUIP_PG  (cenaGuiadaResultado() ? 22.0f : SUIP_POST_GAP)
 #define SUIP_LABEL_H    76.0f
 #define SUIP_PILL_H     56.0f
 
@@ -446,7 +455,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
     }
     case SENSE_B_TITULOS:
       if (bl->nTitulos <= 0) return 46.0f;
-      return 52.0f + (bl->corpo[0] ? 34.0f : 0.0f) + SUIP_POST_H + SUIP_LABEL_H + 18.0f;
+      return 52.0f + (bl->corpo[0] ? 34.0f : 0.0f) + SUIP_PH + SUIP_LABEL_H + 18.0f + (cenaGuiadaResultado() ? 22.0f : 0.0f);
     case SENSE_B_COMPARAR:
       return 52.0f + (bl->nTitulos >= 3 ? 468.0f : 436.0f) + 14.0f;
     case SENSE_B_ACAO:
@@ -970,8 +979,8 @@ static void construirTargets(float dt) {
         if (b > 0 && sofaSessaoCena()) yTit -= 35.0f;   /* W9f8qA: cartazes logo abaixo da manchete */
         for (int i = 0; i < show; i++) {
           addTarget(TARG_TITULO, rowTit, (b << 4) | i,
-                    (GfxRect){ bx + (float)i * (SUIP_POST_W + SUIP_POST_GAP), yTit,
-                               SUIP_POST_W, SUIP_POST_H + SUIP_LABEL_H }, NULL);
+                    (GfxRect){ bx + (float)i * (SUIP_PW + SUIP_PG), yTit,
+                               SUIP_PW, SUIP_PH + SUIP_LABEL_H }, NULL);
         }
       } else if (bl->tipo == SENSE_B_COMPARAR && bl->nTitulos >= 2) {
         int cols = bl->nTitulos > 3 ? 3 : bl->nTitulos;
@@ -2522,7 +2531,7 @@ static void desenharTituloCena(const char *titulo, float a) {
   /* X8: manchete media #E7E9F1 — 34/500 nas respostas, 46/500 no diagnostico;
      15 px acima de onde ficava. */
   float dz = S.resp.nBlocos > 0 ? acaoDesloc(&S.resp.blocos[0]) : 0.0f;
-  TxtEstilo papel = (S.resp.nBlocos > 0 && (S.resp.blocos[0].tipo == SENSE_B_DIAG || dz > 0.0f))
+  TxtEstilo papel = (S.resp.nBlocos > 0 && (S.resp.blocos[0].tipo == SENSE_B_DIAG || dz > 0.0f || cenaGuiadaResultado()))
                     ? TXT_SENSE_HEROI : TXT_SENSE_TIT;
   float dy = dz > 0.0f ? 8.0f : dz < 0.0f ? -12.0f : 0.0f;
   TxtLinha tt = txt_linha_corta_bruta(papel, titulo, 0xE7, 0xE9, 0xF1, 255, SUI_CONT_W - 130.0f);
@@ -3747,14 +3756,14 @@ void senseui_desenhar(Uint32 agora) {
         if (bl->corpo[0]) {
           TxtLinha tsb = txt_linha_corta_bruta(TXT_PAPEL_BODY, bl->corpo,
                                                GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, SUI_CONT_W - 40.0f);
-          txt_desenhar_alpha(tsb, SUI_X + SUI_PAD_X, curY + 22.0f, a);
+          txt_desenhar_alpha(tsb, SUI_X + SUI_PAD_X, curY + 22.0f + (cenaGuiadaResultado() ? 20.0f : 0.0f), a);
         }
         for (int i = 0; i < S.nTargs; i++) {
           const SuiTarg *t = &S.targs[i];
           if (t->tipo != TARG_TITULO || (t->idx >> 4) != b) continue;
           int ti = t->idx & 0xF;
           if (ti < bl->nTitulos) {
-            posterGradeDuas = sofaSessaoCena();   /* W9f8qA: legenda em 2 linhas */
+            posterGradeDuas = sofaSessaoCena() || cenaGuiadaResultado();   /* W9f8qA/SfyXN: legenda em 2 linhas */
             desenharPosterGrade(&bl->titulos[ti], t->r, S.animTarg[i], a);
             posterGradeDuas = 0;
             if (cenaJanela()) {   /* HIAFt: barra de 4 com duracao / janela */
