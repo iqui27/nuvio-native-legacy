@@ -1,0 +1,330 @@
+// Testes unitarios de src/avatar_store.c (sem contexto OpenGL: NV_AVATAR_STORE_SEM_GL):
+// - Salvamento atomico (.png + .txt receita v1) e reload;
+// - Isolamento entre contas (contaA vs contaB) e cadeia de fallback perfis_dono/sessao_usuario;
+// - Remocao via avatar_store_apagar_perfil;
+// - Falha em diretorio somente-leitura preservando PNG/receita anteriores intactos;
+// - Rejeicao de receitas corrompidas e indices invalidos; 0 leaks em S0/S1.
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "avatar_kit.h"
+#include "avatar_store.h"
+#include "dados.h"
+#include "perfis.h"
+#include "sessao.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifdef SDL_PIXELFORMAT_RGBA32
+#define STORE_TEST_RGBA32 SDL_PIXELFORMAT_RGBA32
+#elif SDL_BYTEORDER == SDL_BIG_ENDIAN
+#define STORE_TEST_RGBA32 SDL_PIXELFORMAT_RGBA8888
+#else
+#define STORE_TEST_RGBA32 SDL_PIXELFORMAT_ABGR8888
+#endif
+
+// --- Stubs controlados de dados/perfis/sessao para teste isolado ---
+static char stubDadosDir[512];
+static const char *stubDono = "";
+static const char *stubUsuario = "";
+static int stubSujoCalls = 0;
+static int stubLockBalance = 0;
+
+const char *dados_dir(void) { return stubDadosDir; }
+void dados_marcar_sujo(int leve) { if (!leve) stubSujoCalls++; }
+void dados_fs_travar(void) { stubLockBalance++; }
+void dados_fs_liberar(void) { stubLockBalance--; }
+
+int dados_gravar(const char *nome, const char *conteudo) {
+  char path[1024];
+  char tmp[1088];
+  if (!stubDadosDir[0] || !nome || !nome[0]) return 0;
+  snprintf(path, sizeof path, "%s/%s", stubDadosDir, nome);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "wb");
+  if (!f) return 0;
+  size_t len = conteudo ? strlen(conteudo) : 0;
+  int ok = (!len || fwrite(conteudo, 1, len, f) == len) && fflush(f) == 0;
+  if (fclose(f) != 0) ok = 0;
+  if (!ok || rename(tmp, path) != 0) {
+    remove(tmp);
+    return 0;
+  }
+  stubSujoCalls++;
+  return 1;
+}
+
+int dados_apagar(const char *nome) {
+  char path[1024];
+  if (!stubDadosDir[0] || !nome || !nome[0]) return 0;
+  snprintf(path, sizeof path, "%s/%s", stubDadosDir, nome);
+  return remove(path) == 0;
+}
+
+const char *perfis_dono(void) { return stubDono; }
+const char *sessao_usuario(void) { return stubUsuario; }
+
+// --- Helpers de assercao ---
+static int falhas = 0;
+
+#define EXIGIR(cond, ...) do { \
+  if (!(cond)) { \
+    fprintf(stderr, "FAIL (%s:%d): ", __FILE__, __LINE__); \
+    fprintf(stderr, __VA_ARGS__); \
+    fprintf(stderr, "\n"); \
+    falhas++; \
+  } \
+} while (0)
+
+static unsigned char *lerArquivo(const char *path, size_t *outLen) {
+  *outLen = 0;
+  FILE *f = fopen(path, "rb");
+  if (!f) return NULL;
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+  long sz = ftell(f);
+  if (sz < 0) { fclose(f); return NULL; }
+  rewind(f);
+  unsigned char *buf = (unsigned char *)malloc((size_t)sz + 1u);
+  if (!buf) { fclose(f); return NULL; }
+  if (sz > 0 && fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+    free(buf);
+    fclose(f);
+    return NULL;
+  }
+  fclose(f);
+  buf[sz] = 0;
+  *outLen = (size_t)sz;
+  return buf;
+}
+
+static int contarTemporarios(const char *dir) {
+  DIR *d = opendir(dir);
+  if (!d) return -1;
+  int n = 0;
+  struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strstr(ent->d_name, ".tmp")) n++;
+  }
+  closedir(d);
+  return n;
+}
+
+static int looksIguais(NvLook a, NvLook b) {
+  return a.skin == b.skin && a.cut == b.cut && a.hair == b.hair &&
+         a.gear == b.gear && a.accent == b.accent && a.face == b.face;
+}
+
+static int compararSuperficieComPng(const SDL_Surface *ref, const char *pngPath) {
+  SDL_RWops *rw = SDL_RWFromFile(pngPath, "rb");
+  if (!rw) return -1;
+  SDL_Surface *raw = IMG_Load_RW(rw, 1);
+  if (!raw) return -1;
+  SDL_Surface *s = (raw->format && raw->format->format == STORE_TEST_RGBA32)
+                     ? raw
+                     : SDL_ConvertSurfaceFormat(raw, STORE_TEST_RGBA32, 0);
+  if (s != raw) SDL_FreeSurface(raw);
+  if (!s) return -1;
+  int diffs = 0;
+  if (s->w != ref->w || s->h != ref->h) {
+    diffs = -1;
+  } else {
+    for (int y = 0; y < s->h; y++) {
+      const Uint8 *pa = (const Uint8 *)ref->pixels + (size_t)y * (size_t)ref->pitch;
+      const Uint8 *pb = (const Uint8 *)s->pixels + (size_t)y * (size_t)s->pitch;
+      for (int x = 0; x < s->w; x++, pa += 4, pb += 4) {
+        if (pa[0] != pb[0] || pa[1] != pb[1] || pa[2] != pb[2] || pa[3] != pb[3]) diffs++;
+      }
+    }
+  }
+  SDL_FreeSurface(s);
+  return diffs;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 3) {
+    fprintf(stderr, "uso: %s DIR_ARTE DIR_TMP\n", argv[0]);
+    return 2;
+  }
+  const char *dirArte = argv[1];
+  const char *dirTmp  = argv[2];
+
+  if ((IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG) != IMG_INIT_PNG) {
+    fprintf(stderr, "IMG_Init(PNG) falhou: %s\n", IMG_GetError());
+    return 2;
+  }
+
+  avatar_kit_dir(dirArte);
+  avatar_store_definir_dir_teste(dirTmp);
+  avatar_store_definir_conta_teste("conta-uuid-A");
+
+  // 1. Salvamento atomico + reload de receita v1 + paridade bit-exata do PNG.
+  NvLook l0 = avatar_kit_exemplo(0);
+  EXIGIR(avatar_store_existe(1) == 0, "perfil 1 nao deveria existir ainda");
+  EXIGIR(avatar_store_salvar(1, l0) == 0, "salvar perfil 1 contaA falhou");
+  EXIGIR(avatar_store_existe(1) == 1, "perfil 1 deveria existir apos salvar");
+  EXIGIR(contarTemporarios(dirTmp) == 0, "nao deve sobrar arquivo .tmp");
+
+  NvLook lido = { -1, -1, -1, -1, -1, -1 };
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 1, "carregar receita 1 falhou");
+  EXIGIR(looksIguais(lido, l0), "receita lida difere da gravada");
+
+  char pngA[1024], txtA[1024];
+  EXIGIR(avatar_store_caminho_png(1, pngA, sizeof pngA) == 1, "caminho pngA");
+  EXIGIR(avatar_store_caminho_receita(1, txtA, sizeof txtA) == 1, "caminho txtA");
+  size_t txtLen = 0;
+  unsigned char *txtBytes = lerArquivo(txtA, &txtLen);
+  EXIGIR(txtBytes != NULL && strcmp((char *)txtBytes, "v1 1 0 3 3 0 1\n") == 0,
+         "conteudo de receita inesperado: '%s'", txtBytes ? (char *)txtBytes : "(null)");
+  free(txtBytes);
+
+  SDL_Surface *ref0 = avatar_kit_compor(dirArte, l0);
+  EXIGIR(ref0 != NULL && compararSuperficieComPng(ref0, pngA) == 0,
+         "PNG gravado em disco difere do compositor");
+  SDL_FreeSurface(ref0);
+  printf("ok  salvamento atomico (.png + receita v1) e reload bit-exato\n");
+
+  // 2. Sobrescrita atomica com novo look.
+  NvLook l2 = avatar_kit_exemplo(2);
+  EXIGIR(avatar_store_salvar(1, l2) == 0, "sobrescrever perfil 1 falhou");
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 1 && looksIguais(lido, l2),
+         "receita sobrescrita nao atualizou");
+  SDL_Surface *ref2 = avatar_kit_compor(dirArte, l2);
+  EXIGIR(ref2 != NULL && compararSuperficieComPng(ref2, pngA) == 0,
+         "PNG sobrescrito difere do novo look");
+  SDL_FreeSurface(ref2);
+  printf("ok  sobrescrita atomica atualiza PNG e receita v1\n");
+
+  // 3. Isolamento entre contas (contaA vs contaB).
+  avatar_store_definir_conta_teste("conta-uuid-B");
+  EXIGIR(avatar_store_existe(1) == 0, "contaB nao pode enxergar perfil 1 da contaA");
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 0, "contaB nao pode ler receita da contaA");
+
+  NvLook l3 = avatar_kit_exemplo(3);
+  EXIGIR(avatar_store_salvar(1, l3) == 0, "salvar perfil 1 contaB falhou");
+  char pngB[1024];
+  EXIGIR(avatar_store_caminho_png(1, pngB, sizeof pngB) == 1, "caminho pngB");
+  EXIGIR(strcmp(pngA, pngB) != 0, "contaA e contaB devem ter caminhos distintos");
+
+  avatar_store_definir_conta_teste("conta-uuid-A");
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 1 && looksIguais(lido, l2),
+         "contaA perdeu sua receita apos escrita na contaB");
+  printf("ok  isolamento entre contas (contaA vs contaB)\n");
+
+  // 4. Remocao via avatar_store_apagar_perfil (sem afetar contaB).
+  avatar_store_apagar_perfil(1);
+  EXIGIR(avatar_store_existe(1) == 0, "PNG da contaA ainda existe apos apagar");
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 0, "receita da contaA ainda existe apos apagar");
+
+  avatar_store_definir_conta_teste("conta-uuid-B");
+  EXIGIR(avatar_store_existe(1) == 1, "apagar contaA afetou contaB");
+  EXIGIR(avatar_store_carregar_receita(1, &lido) == 1 && looksIguais(lido, l3),
+         "receita contaB foi alterada ao apagar contaA");
+  printf("ok  remocao via avatar_store_apagar_perfil isolada por conta\n");
+
+  // 5. Falha em diretorio somente-leitura preserva PNG e receita anteriores intactos.
+  char dirRo[1024];
+  snprintf(dirRo, sizeof dirRo, "%s/ro-test", dirTmp);
+  EXIGIR(mkdir(dirRo, 0700) == 0, "mkdir dirRo falhou");
+  avatar_store_definir_dir_teste(dirRo);
+  avatar_store_definir_conta_teste("conta-ro");
+
+  NvLook l4 = avatar_kit_exemplo(4);
+  NvLook l5 = avatar_kit_exemplo(5);
+  EXIGIR(avatar_store_salvar(3, l4) == 0, "salvar inicial em dirRo falhou");
+  char pngRo[1024], txtRo[1024];
+  EXIGIR(avatar_store_caminho_png(3, pngRo, sizeof pngRo) == 1, "caminho pngRo");
+  EXIGIR(avatar_store_caminho_receita(3, txtRo, sizeof txtRo) == 1, "caminho txtRo");
+
+  size_t antesPngLen = 0, antesTxtLen = 0;
+  unsigned char *antesPng = lerArquivo(pngRo, &antesPngLen);
+  unsigned char *antesTxt = lerArquivo(txtRo, &antesTxtLen);
+  EXIGIR(antesPng != NULL && antesPngLen > 0, "leitura antesPng falhou");
+  EXIGIR(antesTxt != NULL && antesTxtLen > 0, "leitura antesTxt falhou");
+
+  if (geteuid() != 0) {
+    EXIGIR(chmod(dirRo, 0555) == 0, "chmod 0555 dirRo falhou");
+    EXIGIR(avatar_store_salvar(3, l5) == -1,
+           "salvar em diretorio somente-leitura deveria falhar");
+    EXIGIR(chmod(dirRo, 0700) == 0, "restaurar chmod 0700 dirRo falhou");
+
+    size_t depoisPngLen = 0, depoisTxtLen = 0;
+    unsigned char *depoisPng = lerArquivo(pngRo, &depoisPngLen);
+    unsigned char *depoisTxt = lerArquivo(txtRo, &depoisTxtLen);
+    EXIGIR(depoisPng != NULL && depoisPngLen == antesPngLen &&
+           memcmp(antesPng, depoisPng, antesPngLen) == 0,
+           "PNG anterior foi alterado apos falha em diretorio somente-leitura");
+    EXIGIR(depoisTxt != NULL && depoisTxtLen == antesTxtLen &&
+           memcmp(antesTxt, depoisTxt, antesTxtLen) == 0,
+           "receita anterior foi alterada apos falha em diretorio somente-leitura");
+    EXIGIR(contarTemporarios(dirRo) == 0, "sobrou arquivo .tmp apos falha em dirRo");
+    free(depoisPng);
+    free(depoisTxt);
+    printf("ok  falha em diretorio somente-leitura preserva PNG e receita anteriores intactos\n");
+  }
+  free(antesPng);
+  free(antesTxt);
+
+  // 6. Caminho padrao (dados_dir + perfis_dono/sessao_usuario + dados_marcar_sujo).
+  snprintf(stubDadosDir, sizeof stubDadosDir, "%s", dirTmp);
+  stubDono = "dono-uuid-123";
+  stubUsuario = "sub-uuid-999";
+  stubSujoCalls = 0;
+  stubLockBalance = 0;
+  avatar_store_definir_dir_teste(NULL);
+  avatar_store_definir_conta_teste(NULL);
+
+  NvLook l6 = avatar_kit_exemplo(6);
+  EXIGIR(avatar_store_salvar(2, l6) == 0, "salvar via dados_dir/perfis_dono falhou");
+  EXIGIR(stubSujoCalls >= 2, "dados_marcar_sujo(0) esperado para PNG + receita (got %d)", stubSujoCalls);
+  EXIGIR(stubLockBalance == 0, "desequilibrio em dados_fs_travar/liberar: %d", stubLockBalance);
+  EXIGIR(avatar_store_carregar_receita(2, &lido) == 1 && looksIguais(lido, l6),
+         "reload via dados_dir falhou");
+  avatar_store_apagar_perfil(2);
+  EXIGIR(stubLockBalance == 0, "desequilibrio apos apagar: %d", stubLockBalance);
+  EXIGIR(avatar_store_existe(2) == 0, "perfil 2 nao apagado via dados_dir");
+
+  // 7. Receitas corrompidas e indices invalidos.
+  avatar_store_definir_dir_teste(dirTmp);
+  avatar_store_definir_conta_teste("conta-corrupt");
+  char txtBad[1024];
+  EXIGIR(avatar_store_caminho_receita(4, txtBad, sizeof txtBad) == 1, "caminho txtBad");
+  static const char *const ruins[] = {
+    "v2 1 0 3 3 0 1\n",
+    "v1 9 0 0 0 0 0\n",
+    "v1 1 0 3 3 0 1 lixo\n",
+    "v1 1 0 3\n",
+    ""
+  };
+  for (size_t i = 0; i < sizeof ruins / sizeof ruins[0]; i++) {
+    FILE *f = fopen(txtBad, "wb");
+    EXIGIR(f != NULL, "fopen txtBad falhou");
+    if (f) {
+      fwrite(ruins[i], 1, strlen(ruins[i]), f);
+      fclose(f);
+    }
+    EXIGIR(avatar_store_carregar_receita(4, &lido) == 0, "receita invalida[%zu] aceita", i);
+  }
+
+  EXIGIR(avatar_store_salvar(0, l0) == -1, "indice 0 aceito");
+  EXIGIR(avatar_store_salvar(CONTA_PERFIL_MAX + 1, l0) == -1, "indice 9 aceito");
+  EXIGIR(avatar_store_existe(0) == 0 && avatar_store_existe(9) == 0, "existe aceitou indice fora da faixa");
+  EXIGIR(avatar_store_textura(1) == 0u, "textura sem GL deve retornar 0");
+
+  avatar_store_liberar();
+  avatar_kit_liberar_cache();
+  IMG_Quit();
+
+  if (falhas > 0) {
+    fprintf(stderr, "avatar_store: %d falha(s)\n", falhas);
+    return 1;
+  }
+  printf("avatar_store: tudo ok\n");
+  return 0;
+}
