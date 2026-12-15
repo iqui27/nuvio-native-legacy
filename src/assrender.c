@@ -685,7 +685,6 @@ static void ass_carregar_pasta_locked(void) {
   if (assPastaExtra[0]) assrender_ler_pasta_fontes(assPastaExtra, ass_fonte_da_pasta, NULL, NULL);
   if (!assVistoNaskh && assNaskhFalhou) ass_subset_naskh_locked();
 #endif
-  plainass_arabic_bold = assNaskhBold;
   fprintf(stderr, "[libass] pasta %s: %d fonte(s); %d arquivo(s) que nao sao fonte ignorado(s)\n",
           assPastaFontes, lidas, ignorados);
 }
@@ -985,6 +984,9 @@ static char *ass_marcar_hebraico(const char *txt) {
 }
 /* Naskh's tall metrics: the same 1.5x as plainass.c, undone after the run. */
 static char *ass_marcar_arabe(const char *txt) {
+  /* Sem peso na marcacao (#637): o \b do autor e o negrito do ajuste (via
+   * estilo) e que mandam — forçar \b1 aqui fazia o ajuste nao valer nada
+   * para o arabe. */
   return assrender_marcar_escrita(txt, assrender_eh_arabe, "{\\fnNoto Naskh Arabic\\fscx150\\fscy150}",
                                   "{\\fn\\fscx100\\fscy100}");
 }
