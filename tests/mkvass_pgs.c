@@ -1,6 +1,8 @@
 // Colheita sintetica de PGS (S_HDMV/PGS) do MKV para o armazem imgsub.
 // Transporte local de Range: nenhum socket, parser/extrator reais.
 #include "mkvass.h"
+// stub de bancada: traducao experimental (#1115) — fora do escopo deste harness
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 #include "legenda.h"
 #include "imgsub.h"
 #include "dados.h"

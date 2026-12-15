@@ -1,6 +1,8 @@
 // Regressao do parser ASS/SSA (#92). Sem SDL, sem rede: le as fixtures de
 // tests/fixtures/ass e confere o que a tela vai receber por legenda_cues.
 #include "legenda.h"
+// stub de bancada: traducao experimental (#1115) — fora do escopo deste harness
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
