@@ -456,6 +456,17 @@ int main(void) {
     assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_YOUTUBE && k == 2);
     assert(trailer_evento(&back) && !trailer_aberto());
 
+    // 5) Prepare stall (> 8 s) on local YouTube stream invalidates URL and falls back to IMDb.
+    ytPref = 1; ytResp = 1; ytCurUrl = ytDash; ytMp4 = 0;
+    appleUrl = apple; imdbUrl = imdb;
+    assert(trailer_abrir_trailerio(id, "movie", tela, 1, 1));
+    trailer_atualizar(++ticks);
+    assert(ytOpens == y0 + 5 && imdbOpens == i0 + 1);
+    ticks += 8000;
+    trailer_atualizar(ticks);
+    assert(ytFalhas == 2 && imdbOpens == i0 + 2 && mp4Mode);
+    assert(trailer_evento(&back) && !trailer_aberto());
+
     trailer_definir_yt_local(NULL);
     ytAtivo = 0;
     (void)a0;

@@ -602,8 +602,10 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
 static int    trailerYtFalhou = 0;
 static int    trailerAutoQual = 0;
+#endif
 static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
@@ -2127,7 +2129,10 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerYtFalhou = 0; trailerAutoQual = 0;
+  trailerDesde = 0; trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
+  trailerYtFalhou = 0; trailerAutoQual = 0;
+#endif
   trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
@@ -2478,7 +2483,10 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerYtFalhou = 0; trailerAutoQual = 0;
+  trailerDesde = 0; trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
+  trailerYtFalhou = 0; trailerAutoQual = 0;
+#endif
   trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 

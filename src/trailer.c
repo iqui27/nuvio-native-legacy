@@ -68,16 +68,20 @@ static double buscaPendente(void) {
 // fonte que o fallback tenta.
 static int tocaFonte = -1, tocaK = -1;
 static char tocaNome[96];
+#ifndef __EMSCRIPTEN__
 static const TrailerYtLocal *ytLocal;
-#ifndef __EMSCRIPTEN__
 static int ytPendAtivo, ytPendK;
-#endif
-void trailer_definir_yt_local(const TrailerYtLocal *yt) { ytLocal = yt; }
-#ifndef __EMSCRIPTEN__
 static int ytLocalAtivo(void) {
   return ytLocal && ytLocal->disponivel && ytLocal->disponivel();
 }
 #endif
+void trailer_definir_yt_local(const TrailerYtLocal *yt) {
+#ifdef __EMSCRIPTEN__
+  (void)yt;
+#else
+  ytLocal = yt;
+#endif
+}
 void trailer_definir_fonte(int fonte, const char *nome, int k) {
   tocaFonte = fonte; tocaK = k;
   snprintf(tocaNome, sizeof tocaNome, "%s", nome ? nome : "");
@@ -1043,7 +1047,8 @@ void trailer_atualizar(Uint32 agora) {
     const char *ytId = NULL, *ytNome = NULL, *url = NULL;
     int carr = 0, ehMp4 = 0;
     if (!ytLocalAtivo() || !ytLocal->yt_id || !ytLocal->pedir ||
-        !ytLocal->url || !ytLocal->respondeu) {
+        !ytLocal->url || !ytLocal->respondeu ||
+        (Sint32)(agora - abertoEm) >= 12000) {
       falhouUltima = 1;
       semFonte = 1;
       trailer_fechar();
@@ -1108,7 +1113,9 @@ void trailer_atualizar(Uint32 agora) {
   const int conflito = video_conflito_recurso();
 #ifdef NV_TRAILERIO
   if (tioEstado >= TIO_ABRINDO && !conflito) {
-    if (tioProximoProvedor && (falhou || (tioEstado == TIO_ABRINDO && terminou))) {
+    if (tioProximoProvedor &&
+        (falhou || (tioEstado == TIO_ABRINDO &&
+                    (terminou || (tioYtUrl[0] && (Sint32)(agora - abertoEm) >= 8000))))) {
       if (tioYtUrl[0] && ytLocal && ytLocal->falhou_url)
         ytLocal->falhou_url(tioYtUrl);
       tioYtUrl[0] = 0;
