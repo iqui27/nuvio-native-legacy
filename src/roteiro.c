@@ -10,6 +10,7 @@
 // Uma linha por passo (# comenta):
 //   espera 800            ms antes do proximo passo
 //   tecla OK|VOLTAR|CIMA|BAIXO|ESQ|DIR|AZUL|s   (aperta e solta)
+//   segura OK 1500        (desce, repete a cada 50 ms e solta depois de N ms)
 //   texto Crie uma lista  (digita, um caractere por evento de texto)
 //   foto d8-05            (salva <saida>/d8-05.png do quadro desenhado)
 //   serie d8-05m 12 40    (12 fotos, uma a cada 40 ms: movimento)
@@ -19,6 +20,7 @@
 //                          numa COPIA dos dados: nada chega a conta)
 //   tocar /tmp/video.mp4  (arquivo local no player; so depois de semrede)
 //   trocaperfil           (o "Trocar de perfil" do menu; tela e PIN de sempre)
+//   falha                 (com lento: o pedido termina em Erro, rede e local falharam)
 //   sair
 // Sem NUVIO_ROTEIRO nada disto roda.
 #include "roteiro.h"
@@ -45,7 +47,8 @@ int roteiro_sense_lento_ms(void) { return rtLento; }
 int roteiro_sem_rede(void) { return rtSemRede; }
 /* "trocaperfil": o mesmo pedido do rodape do menu ("Trocar de perfil"); a tela
    de escolha e a de sempre (PIN incluso). Le e zera. */
-static int rtTrocaPerfil;
+static int rtTrocaPerfil, rtFalha;
+int roteiro_sense_falha(void) { return rtFalha; }
 int roteiro_pediu_trocar_perfil(void) { int v = rtTrocaPerfil; rtTrocaPerfil = 0; return v; }
 void app_roteiro_tocar(const char *url) __attribute__((weak));
 /* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
@@ -106,22 +109,33 @@ static SDL_Keycode tecla(const char *n, SDL_Scancode *sc) {
   return SDL_GetKeyFromName(n);
 }
 
-static void apertar(SDL_Keycode k) {
+static void teclaEvento(SDL_Keycode k, int tipo, int repete) {
   SDL_Event e;
   SDL_zero(e);
-  e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.timestamp = SDL_GetTicks();
+  e.type = (Uint32)tipo; e.key.state = tipo == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
+  e.key.repeat = (Uint8)repete; e.key.timestamp = SDL_GetTicks();
   { SDL_Window *w = SDL_GetKeyboardFocus(); if (!w) w = rtJanela; if (w) e.key.windowID = SDL_GetWindowID(w); }
   e.key.keysym.sym = k; e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
   if (k == SDLK_s) e.key.keysym.scancode = (SDL_Scancode)489;   /* AZUL = tecla azul do controle (NV_SCANCODE_BLUE) */
   enfileirar(&e);
-  e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
-  enfileirar(&e);
 }
+static void apertar(SDL_Keycode k) {
+  teclaEvento(k, SDL_KEYDOWN, 0);
+  teclaEvento(k, SDL_KEYUP, 0);
+}
+/* "segura OK 1500": desce agora, repete a cada 50 ms como o controle e solta
+   depois de N ms; os passos seguintes (espera, foto) correm com ela descida. */
+static SDL_Keycode segK;
+static Uint32 segFim, segRep;
 
 void roteiro_quadro(void) {
   Uint32 agora;
   if (!ativo) return;
   agora = SDL_GetTicks();
+  if (segK) {
+    if ((Sint32)(agora - segFim) >= 0) { teclaEvento(segK, SDL_KEYUP, 0); printf("[roteiro] solta\n"); segK = 0; }
+    else if ((Sint32)(agora - segRep) >= 0) { teclaEvento(segK, SDL_KEYDOWN, 1); segRep = agora + 50; }
+  }
   if (serieResta > 0) {
     if ((Sint32)(agora - serieProx) >= 0 && !fotoPendente) {
       snprintf(fotoNome, sizeof fotoNome, "%s-%02d", passos[atual - 1].arg, serieIdx++);
@@ -139,6 +153,14 @@ void roteiro_quadro(void) {
     proximo = agora + 250;
     if (!strcmp(p->cmd, "espera")) proximo = agora + (Uint32)atoi(p->arg);
     else if (!strcmp(p->cmd, "tecla")) { SDL_Scancode sc; apertar(tecla(p->arg, &sc)); }
+    else if (!strcmp(p->cmd, "segura")) {
+      char nome[16] = ""; int ms = 1000; SDL_Scancode sc;
+      sscanf(p->arg, "%15s %d", nome, &ms);
+      if (segK) teclaEvento(segK, SDL_KEYUP, 0);
+      segK = tecla(nome, &sc);
+      teclaEvento(segK, SDL_KEYDOWN, 0);
+      segFim = agora + (Uint32)ms; segRep = agora + 500;   /* 1a repeticao em 500 ms */
+    }
     else if (!strcmp(p->cmd, "texto")) {
       for (const char *c = p->arg; *c; ) {
         SDL_Event e; int n = 1;
@@ -158,6 +180,7 @@ void roteiro_quadro(void) {
     else if (!strcmp(p->cmd, "lento")) { rtLento = atoi(p->arg); }   /* resposta local segura N ms em Pensando (I1/I2) */
     else if (!strcmp(p->cmd, "semrede")) { rtSemRede = 1; }
     else if (!strcmp(p->cmd, "trocaperfil")) { rtTrocaPerfil = 1; }
+    else if (!strcmp(p->cmd, "falha")) { rtFalha = 1; }   /* com lento: o pedido acaba em Erro */
     else if (!strcmp(p->cmd, "tocar")) {   /* arquivo local no player; exige semrede antes */
       if (rtSemRede && app_roteiro_tocar) app_roteiro_tocar(p->arg);
       else printf("[roteiro] tocar recusado: falta semrede\n");

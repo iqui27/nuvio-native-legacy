@@ -4316,6 +4316,7 @@ static void escreverRestricoesJson(char *dst, size_t cap, int inf) {
 static uint64_t lentoGen;
 static long long lentoFim;
 extern int roteiro_sense_lento_ms(void) __attribute__((weak));
+extern int roteiro_sense_falha(void) __attribute__((weak));
 uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
   SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
   SenseTitulo poolTmp[SENSE_E5_POOL_MAX];
@@ -6048,7 +6049,13 @@ SenseEstado senseacao_estado(SenseResposta *out) {
   pthread_mutex_lock(&trava);
   sincronizarSessaoSemTrava(pNow, gNow);
   if (lentoGen && estadoAtual == SENSE_EST_PENSANDO && lentoGen == geracaoAtual && agoraMs() >= lentoFim) {
-    estadoAtual = SENSE_EST_PRONTO; lentoGen = 0; }
+    /* roteiro "falha": a rede e o motor local falharam (I2-01/O1-06) */
+    if (roteiro_sense_falha && roteiro_sense_falha()) {
+      memset(&respAtual, 0, sizeof respAtual);
+      respAtual.geracao = geracaoAtual;
+      estadoAtual = SENSE_EST_ERRO;
+    } else estadoAtual = SENSE_EST_PRONTO;
+    lentoGen = 0; }
   st = estadoAtual;
   if (st == SENSE_EST_PRONTO) {
     if (undoAtual.ativa && undoAtual.tipo == SENSE_AC_REGRAS &&

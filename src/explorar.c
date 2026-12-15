@@ -190,6 +190,7 @@ static Uint32 exsvTrocaT;
 static char  exsvResTit[160], exsvResImdb[EXSV_MAX][64];
 static int   exsvResIdx[EXSV_MAX], exsvResN;
 static GfxRect exIlhaR;          /* F-04M: de onde a resposta veio (pilula da ilha) */
+static int   exsvDaIlha;    /* a resposta aberta veio da ilha (F-04): Voltar sai */
 static int   exIlhaMorph;   /* F-18M: o conjunto novo dissolve em 200 ms */
 static char  exsvFixada[64];        // chave da fileira fixada na Home ("": nao)
 static int   exsvN(void);
@@ -936,6 +937,11 @@ void explorar_evento(const SDL_Event *e) {
     if (modo == MODO_VIZ) subir();
     else if (modo == MODO_CLIMA) { clFoco = clAberto >= 0 ? clAberto : 0; trocarModo(MODO_CLIMAS); }
     else if (modo == MODO_CLIMAS && exsvAtivo) {
+      /* F-04/I1-06: a resposta que veio da ilha volta para a tela de origem
+         (a Home, com o foco no alvo de origem ou no primeiro visivel), nao
+         para os climas. */
+      if (exsvAtivo == EXSV_RESPOSTA && exsvDaIlha) sair = 1;
+      exsvDaIlha = 0;
       exsvAtivo = EXSV_NADA;
       exsvFoco = -1;
       exsvCarregado = 0;
@@ -2432,6 +2438,7 @@ void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRe
   trocarModo(MODO_CLIMAS);
   exIlhaR = origem;
   exIlhaMorph = !ajustes_animacoes_reduzidas() && origem.w > 1.0f;
+  exsvDaIlha = 1;
 }
 
 void explorar_encerrar(void) {
@@ -2443,7 +2450,7 @@ void explorar_encerrar(void) {
   exDockFoco = -1;
   exSenseConsentPend = 0;
   exSenseConsentArg = 0;
-  exsvAtivo = EXSV_NADA; exsvFoco = -1; exsvCarregado = 0; exsvFixada[0] = 0;
+  exsvAtivo = EXSV_NADA; exsvFoco = -1; exsvCarregado = 0; exsvFixada[0] = 0; exsvDaIlha = 0;
   if (farolescolhaui_fechar) farolescolhaui_fechar();
   if (farolvozui_fechar) farolvozui_fechar();
 }

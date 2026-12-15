@@ -802,8 +802,14 @@ int senseui_ilha_resposta_titulos(char *titulo, size_t tam, int *idx, int max) {
   int n = 0;
   if (S.aberta || !recolhida || senseacao_estado(&r) != SENSE_EST_PRONTO) return 0;
   if (r.nBlocos != 1 || r.blocos[0].tipo != SENSE_B_TITULOS) return 0;
-  for (int i = 0; i < r.blocos[0].nTitulos && n < max; i++)
-    if (r.blocos[0].titulos[i].catIndice >= 0) idx[n++] = r.blocos[0].titulos[i].catIndice;
+  /* I1-06: o catalogo pode ter mudado desde a resposta (um item saiu de
+     Continuar assistindo e as fileiras se refizeram): o indice guardado
+     apontaria para outro titulo. Vale o imdb; sem ele, o indice. */
+  for (int i = 0; i < r.blocos[0].nTitulos && n < max; i++) {
+    const SenseTitulo *t = &r.blocos[0].titulos[i];
+    int ci = t->imdb[0] ? cat_indice_por_imdb(t->imdb) : t->catIndice;
+    if (ci >= 0) idx[n++] = ci;
+  }
   if (n > 0 && titulo && tam) copiarTxtUi(titulo, tam, r.blocos[0].cabecalho[0] ? r.blocos[0].cabecalho : r.fala);
   return n;
 }

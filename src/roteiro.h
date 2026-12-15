@@ -11,4 +11,5 @@ int  roteiro_perfil_frio(void);
 int  roteiro_sense_lento_ms(void);
 int  roteiro_sem_rede(void);
 int  roteiro_pediu_trocar_perfil(void);
+int  roteiro_sense_falha(void);
 #endif

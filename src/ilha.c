@@ -3263,7 +3263,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
       float rpx = raio <= 0.5f ? raio * R.h : raio;
       gfx_degrade(R, rpx, 1, 3, pos, cor);
-      gfx_sense_fluxo(R, rpx, red ? 0.0f : (float)agora * 0.001f, 2, 0.70f * aS);
+      /* I2-01 (x5FexH): o Erro reduz a luz — metade, parada */
+      if (senseEst == 3) gfx_sense_fluxo(R, rpx, 0.0f, 2, 0.35f * aS);
+      else gfx_sense_fluxo(R, rpx, red ? 0.0f : (float)agora * 0.001f, 2, 0.70f * aS);
       gfx_anel(R, raio, 1.0f, 1, 1, 1, 0.18f * aS);
     }
     desenharFocoRelogio(R, raio, camadaA);
