@@ -1461,8 +1461,10 @@ static void exsvFixarHome(void) {
       !sensemix_titulo_pt || !sensemix_tag_fileira) return;
   if (exsvFixada[0]) {
     extern int farol_fileira_usuario_remover(const char *chave) __attribute__((weak));
-    if (farol_fileira_usuario_remover) farol_fileira_usuario_remover(exsvFixada);
-    exsvFixada[0] = 0;
+    /* F-20: so limpa a chave quando a remocao confirmou (retorno 1); na
+       falha preserva chave, rotulo e foco para nova tentativa */
+    if (farol_fileira_usuario_remover && farol_fileira_usuario_remover(exsvFixada) == 1)
+      exsvFixada[0] = 0;
     return;
   }
   { FarolUsrItem usr[FAROL_USR_FIL_ITENS];
