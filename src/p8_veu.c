@@ -1,0 +1,388 @@
+/* Veu continuo GPU-friendly do Perfis 8/8 (raster 320x180 <= 20 Hz + 1 quad). */
+#include "p8_veu.h"
+#include "gfx.h"
+#include "layout.h"
+#include "nv_tokens.h"
+#include <math.h>
+#include <string.h>
+
+#define P8_VEU_W 320
+#define P8_VEU_H 180
+#define P8_VEU_PART_N 40
+
+static unsigned char veuBuf[P8_VEU_W * P8_VEU_H * 4];
+static GLuint veuTex;
+static unsigned veuCtxGen;
+static int veuTemQuadro;
+static int veuUltReduzido = -1;
+static int veuUltLeves = -1;
+static int veuUltMinimos = -1;
+static float veuUltTime;
+static float veuUltPhase;
+static float veuUltX;
+static float veuUltRgb[3];
+
+static float veu_tok_ch(unsigned tok, int ch) {
+    return (float)((tok >> (24 - 8 * ch)) & 255u);
+}
+
+static float veu_clamp(float v, float lo, float hi) {
+    if (!(v > lo)) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static float veu_smooth(float t) {
+    t = veu_clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static float veu_faixa_centro(float x, float settle, float p, float k) {
+    return 0.5f - 0.065f * settle
+         + 0.105f * sinf(5.4f * x + 0.64f * p + 0.6f * k)
+         + 0.041f * sinf(8.0f * x - 0.57f * p + k)
+         + 0.058f * k;
+}
+
+static float veu_hash01(unsigned n) {
+    n ^= n >> 16;
+    n *= 2246822519u;
+    n ^= n >> 13;
+    n *= 3266489917u;
+    n ^= n >> 16;
+    return (float)(n & 65535u) / 65536.0f;
+}
+
+static void veu_rasterizar(float t, float p, float focusX, const float ink[3], int comParticulas) {
+    static const float ribK[3] = { -1.0f, 1.0f, 0.0f };
+    static const float ribSpan[3] = { 0.34f, 0.32f, 0.26f };
+    static const float ribInvSpan[3] = { 1.0f / 0.34f, 1.0f / 0.32f, 1.0f / 0.26f };
+    static const float ribForca[3] = { 0.15f, 0.17f, 0.21f };
+    const float invEdge = 1.0f / 0.018f;
+    const float invCristaDn = 1.0f / 0.022f;
+    const float invCristaUp = 1.0f / 0.016f;
+    float base[3], pearl[3], sky[3], burst[3], dust[3];
+    float b0Col[3], b1Col[3], b2Col[3], crCol[3];
+    float ribCor[3][3];
+    float settle, opening;
+    float b0Amp, b1Amp, b2Amp, crestAmp;
+    float crestX, crestY;
+    float dx0[P8_VEU_W], dx1[P8_VEU_W], dx2[P8_VEU_W], dx3[P8_VEU_W];
+    float ribCentro[3][P8_VEU_W];
+    float ribAmp[3][P8_VEU_W];
+    float cristaAmp[P8_VEU_W];
+    int c, ix, iy, r;
+
+    settle = veu_smooth((t - 1.25f) / 1.38f);
+    opening = veu_smooth(t / 0.94f);
+
+    b0Amp = 0.28f * opening;
+    b1Amp = 0.12f * opening;
+    b2Amp = 0.37f * (1.0f - settle) * opening;
+    crestX = 0.5f + 0.36f * sinf(p * 0.72f - 1.2f);
+    crestY = veu_faixa_centro(crestX, settle, p, 0.0f);
+    crestAmp = (0.14f - 0.08f * settle) * opening;
+
+    for (c = 0; c < 3; c++) {
+        base[c] = veu_tok_ch(NV_C_P8_VEIL_BASE, c);
+        sky[c] = veu_tok_ch(NV_C_P8_VEIL_SKY, c);
+        burst[c] = veu_tok_ch(NV_C_P8_VEIL_BURST, c);
+        dust[c] = veu_tok_ch(NV_C_P8_DUST, c);
+        pearl[c] = veu_clamp(156.0f + 0.38f * ink[c], 0.0f, 255.0f);
+        b0Col[c] = ink[c] * b0Amp;
+        b1Col[c] = sky[c] * b1Amp;
+        b2Col[c] = burst[c] * b2Amp;
+        crCol[c] = pearl[c] * crestAmp;
+        ribCor[0][c] = 0.65f * ink[c] + 0.35f * sky[c];
+        ribCor[1][c] = 0.72f * ink[c] + 0.28f * pearl[c];
+        ribCor[2][c] = 0.45f * ink[c] + 0.55f * pearl[c];
+    }
+
+    for (ix = 0; ix < P8_VEU_W; ix++) {
+        float x = ((float)ix + 0.5f) * (1.0f / (float)P8_VEU_W);
+        float d0 = (x - focusX) * (1.0f / 0.76f);
+        float d1 = (x - 0.85f) * (1.0f / 0.48f);
+        float d2 = (x - 0.50f) * (1.0f / 0.22f);
+        float d3 = (x - crestX) * (1.0f / 0.24f);
+        float cx = x - 0.5f;
+        float contrast = 1.0f - settle * 0.68f * expf(-(cx * cx) * (1.0f / 0.061f));
+        dx0[ix] = d0 * d0;
+        dx1[ix] = d1 * d1;
+        dx2[ix] = d2 * d2;
+        dx3[ix] = d3 * d3;
+        for (r = 0; r < 3; r++) {
+            float k = ribK[r];
+            float light = 0.55f + 0.45f * cosf(8.0f * x - 1.2f * p + k);
+            ribCentro[r][ix] = veu_faixa_centro(x, settle, p, k);
+            ribAmp[r][ix] = ribForca[r] * opening * light * contrast;
+            if (r == 2) cristaAmp[ix] = 0.10f * opening * light * contrast;
+        }
+    }
+
+    for (iy = 0; iy < P8_VEU_H; iy++) {
+        float y = ((float)iy + 0.5f) * (1.0f / (float)P8_VEU_H);
+        float dy0 = (y - 0.47f) * (1.0f / 0.71f);
+        float dy1 = (y - 0.32f) * (1.0f / 0.44f);
+        float dy2 = (y - 0.50f) * (1.0f / 0.33f);
+        float dy3 = (y - crestY) * (1.0f / 0.14f);
+        float dy02 = dy0 * dy0;
+        float dy12 = dy1 * dy1;
+        float dy22 = dy2 * dy2;
+        float dy32 = dy3 * dy3;
+        int hasB0 = dy02 < 1.0f;
+        int hasB1 = dy12 < 1.0f;
+        int hasB2 = (b2Amp > 0.0005f) && (dy22 < 1.0f);
+        int hasB3 = (crestAmp > 0.0005f) && (dy32 < 1.0f);
+        int ditherRow = iy & 1;
+        unsigned char *row = veuBuf + (size_t)iy * (size_t)P8_VEU_W * 4u;
+
+        for (ix = 0; ix < P8_VEU_W; ix++) {
+            float rr = base[0];
+            float gg = base[1];
+            float bb = base[2];
+            float d2;
+            float dither;
+            unsigned char *px = row + (size_t)ix * 4u;
+
+            if (hasB0) {
+                d2 = dx0[ix] + dy02;
+                if (d2 < 1.0f) {
+                    float w = 1.0f - d2;
+                    w *= w;
+                    rr += b0Col[0] * w;
+                    gg += b0Col[1] * w;
+                    bb += b0Col[2] * w;
+                }
+            }
+            if (hasB1) {
+                d2 = dx1[ix] + dy12;
+                if (d2 < 1.0f) {
+                    float w = 1.0f - d2;
+                    w *= w;
+                    rr += b1Col[0] * w;
+                    gg += b1Col[1] * w;
+                    bb += b1Col[2] * w;
+                }
+            }
+            if (hasB2) {
+                d2 = dx2[ix] + dy22;
+                if (d2 < 1.0f) {
+                    float w = 1.0f - d2;
+                    w *= w;
+                    rr += b2Col[0] * w;
+                    gg += b2Col[1] * w;
+                    bb += b2Col[2] * w;
+                }
+            }
+
+            for (r = 0; r < 3; r++) {
+                float dy = y - ribCentro[r][ix];
+                if (dy >= 0.0f) {
+                    if (dy < ribSpan[r]) {
+                        float q = 1.0f - dy * ribInvSpan[r];
+                        float w = q * q * ribAmp[r][ix];
+                        rr += ribCor[r][0] * w;
+                        gg += ribCor[r][1] * w;
+                        bb += ribCor[r][2] * w;
+                    }
+                    if (r == 2 && dy < 0.022f) {
+                        float q = 1.0f - dy * invCristaDn;
+                        float w = q * q * cristaAmp[ix];
+                        rr += pearl[0] * w;
+                        gg += pearl[1] * w;
+                        bb += pearl[2] * w;
+                    }
+                } else if (dy > -0.018f) {
+                    float q = 1.0f + dy * invEdge;
+                    float w = q * q * (3.0f - 2.0f * q) * ribAmp[r][ix];
+                    rr += ribCor[r][0] * w;
+                    gg += ribCor[r][1] * w;
+                    bb += ribCor[r][2] * w;
+                    if (r == 2 && dy > -0.016f) {
+                        float qc = 1.0f + dy * invCristaUp;
+                        float wc = qc * qc * cristaAmp[ix];
+                        rr += pearl[0] * wc;
+                        gg += pearl[1] * wc;
+                        bb += pearl[2] * wc;
+                    }
+                }
+            }
+
+            if (hasB3) {
+                d2 = dx3[ix] + dy32;
+                if (d2 < 1.0f) {
+                    float w = 1.0f - d2;
+                    w *= w;
+                    rr += crCol[0] * w;
+                    gg += crCol[1] * w;
+                    bb += crCol[2] * w;
+                }
+            }
+
+            dither = (float)(((ix & 1) * 2) ^ ditherRow) * 0.25f + 0.125f;
+            rr += dither;
+            gg += dither;
+            bb += dither;
+            px[0] = (unsigned char)(rr <= 0.0f ? 0 : (rr >= 255.0f ? 255 : (int)rr));
+            px[1] = (unsigned char)(gg <= 0.0f ? 0 : (gg >= 255.0f ? 255 : (int)gg));
+            px[2] = (unsigned char)(bb <= 0.0f ? 0 : (bb >= 255.0f ? 255 : (int)bb));
+            px[3] = 255u;
+        }
+    }
+
+    if (comParticulas && opening > 0.01f) {
+        int i;
+        float env = opening * (0.55f + 0.45f * (1.0f - settle * 0.4f));
+        for (i = 0; i < P8_VEU_PART_N; i++) {
+            unsigned seed = (unsigned)(i + 1) * 2654435761u;
+            float bx = veu_hash01(seed + 1u);
+            float by = veu_hash01(seed + 2u);
+            float vx = (veu_hash01(seed + 3u) - 0.5f) * 0.022f;
+            float vy = 0.008f + veu_hash01(seed + 4u) * 0.018f;
+            float ph = veu_hash01(seed + 5u) * 6.2831853f;
+            float rad = 0.75f + veu_hash01(seed + 6u) * 0.95f;
+            float baseA = (0.10f + veu_hash01(seed + 7u) * 0.16f) * env;
+            float tw = 0.45f + 0.55f * sinf(p * 1.3f + ph);
+            float u = bx + vx * p;
+            float v = by - vy * p;
+            float cx, cy, a;
+            int x0, x1, y0, y1, py, pxI;
+            u -= floorf(u);
+            v -= floorf(v);
+            cx = u * (float)P8_VEU_W;
+            cy = v * (float)P8_VEU_H;
+            a = baseA * tw;
+            x0 = (int)floorf(cx - rad);
+            x1 = (int)ceilf(cx + rad);
+            y0 = (int)floorf(cy - rad);
+            y1 = (int)ceilf(cy + rad);
+            if (x0 < 0) x0 = 0;
+            if (y0 < 0) y0 = 0;
+            if (x1 >= P8_VEU_W) x1 = P8_VEU_W - 1;
+            if (y1 >= P8_VEU_H) y1 = P8_VEU_H - 1;
+            for (py = y0; py <= y1; py++) {
+                float dy = ((float)py + 0.5f) - cy;
+                for (pxI = x0; pxI <= x1; pxI++) {
+                    float dx = ((float)pxI + 0.5f) - cx;
+                    float dist2 = (dx * dx + dy * dy) / (rad * rad);
+                    if (dist2 < 1.0f) {
+                        float w = (1.0f - dist2);
+                        unsigned char *dst = veuBuf + ((size_t)py * (size_t)P8_VEU_W + (size_t)pxI) * 4u;
+                        w = w * w * a;
+                        dst[0] = (unsigned char)veu_clamp((float)dst[0] + dust[0] * w, 0.0f, 255.0f);
+                        dst[1] = (unsigned char)veu_clamp((float)dst[1] + dust[1] * w, 0.0f, 255.0f);
+                        dst[2] = (unsigned char)veu_clamp((float)dst[2] + dust[2] * w, 0.0f, 255.0f);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
+    float a;
+    float t;
+    float p;
+    float focusX;
+    float ink[3];
+    float maxRgbDiff;
+    float aspAnt;
+    unsigned gen;
+    int tw = 0, th = 0;
+    int efLeves, efMinimos, estatico, redFlag, precisaPintar;
+    int opAnt;
+    int c;
+
+    if (!cena || !(alfa > 0.0f) || !isfinite(alfa) || gfx_opacidade_grupo <= 0.0f) return;
+    gfx_tamanho_tela(&tw, &th);
+    if (tw <= 0 || th <= 0) return;
+    gen = gfx_ctx_geracao();
+    if (gen == 0u) return;
+    if (veuCtxGen != gen) {
+        veuTex = 0;
+        veuTemQuadro = 0;
+        veuCtxGen = gen;
+    }
+
+    redFlag = reduzido != 0;
+    efLeves = gfx_efeitos_leves() != 0;
+    efMinimos = gfx_efeitos_minimos() != 0;
+    estatico = redFlag || efMinimos;
+
+    t = isfinite(cena->time) ? fmaxf(0.0f, cena->time) : 0.0f;
+    p = isfinite(cena->phase) ? cena->phase : 0.0f;
+    focusX = isfinite(cena->x) ? veu_clamp(cena->x, 0.0f, 1.0f) : 0.5f;
+    maxRgbDiff = 0.0f;
+    for (c = 0; c < 3; c++) {
+        float diff;
+        ink[c] = isfinite(cena->rgb[c])
+            ? veu_clamp(cena->rgb[c], 0.0f, 255.0f)
+            : veu_tok_ch(NV_C_P8_VEIL_INIT, c);
+        diff = fabsf(ink[c] - veuUltRgb[c]);
+        if (diff > maxRgbDiff) maxRgbDiff = diff;
+    }
+
+    precisaPintar = !veuTemQuadro || !veuTex ||
+                    veuUltReduzido != redFlag ||
+                    veuUltLeves != efLeves ||
+                    veuUltMinimos != efMinimos;
+    if (!precisaPintar) {
+        if (estatico) {
+            if (fabsf(focusX - veuUltX) > 0.004f || maxRgbDiff > 1.5f)
+                precisaPintar = 1;
+        } else {
+            float dtEst = (t >= veuUltTime && t < 3599.9f)
+                ? (t - veuUltTime)
+                : fabsf(p - veuUltPhase) / 0.22f;
+            if (t < veuUltTime || dtEst >= 0.0495f ||
+                fabsf(focusX - veuUltX) > 0.05f || maxRgbDiff > 15.0f)
+                precisaPintar = 1;
+        }
+    }
+
+    if (precisaPintar) {
+        int comParticulas = !redFlag && !efLeves && !efMinimos;
+        veu_rasterizar(t, p, focusX, ink, comParticulas);
+        if (!veuTex) {
+            veuTex = gfx_tex_rgba_criar(P8_VEU_W, P8_VEU_H, veuBuf);
+            if (!veuTex) return;
+        } else {
+            glBindTexture(GL_TEXTURE_2D, veuTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, P8_VEU_W, P8_VEU_H,
+                            GL_RGBA, GL_UNSIGNED_BYTE, veuBuf);
+            gfx_tex_esquecer(0);
+        }
+        veuTemQuadro = 1;
+        veuUltReduzido = redFlag;
+        veuUltLeves = efLeves;
+        veuUltMinimos = efMinimos;
+        veuUltTime = t;
+        veuUltPhase = p;
+        veuUltX = focusX;
+        for (c = 0; c < 3; c++) veuUltRgb[c] = ink[c];
+    }
+
+    a = veu_clamp(alfa, 0.0f, 1.0f);
+    aspAnt = gfx_tex_aspect_atual;
+    opAnt = gfx_arte_opaca_atual;
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_arte_opaca_atual = 1;
+    gfx_rect((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, veuTex, GFX_ARTE,
+             0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
+    gfx_tex_aspect_atual = aspAnt;
+    gfx_arte_opaca_atual = opAnt;
+}
+
+void p8_veu_liberar(void) {
+    if (veuTex) {
+        if (veuCtxGen != 0u && veuCtxGen == gfx_ctx_geracao())
+            gfx_tex_rgba_destruir(veuTex);
+        veuTex = 0;
+    }
+    veuCtxGen = 0u;
+    veuTemQuadro = 0;
+    veuUltReduzido = -1;
+    veuUltLeves = -1;
+    veuUltMinimos = -1;
+}
