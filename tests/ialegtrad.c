@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 // ---- poster simulado: traduz ecoando "PT:<texto>" para cada id ------------
+int farolconsent_llm_ativo(void) { return 1; }
 static int chamadas;
 static int segurar;   // 1 = demora propositalmente (simula API lenta)
 static char *posterFalso(const char *url, int segundos, const char *const *cab,

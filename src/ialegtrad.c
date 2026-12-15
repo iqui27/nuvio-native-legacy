@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "ialegenda.h"
+#include "farolconsent.h"
 #include "legenda.h"
 
 #ifndef NV_TESTE_IALEGENDA
@@ -141,7 +142,10 @@ static void publicar(void) {
 
 void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
   (void)duracaoSeg;
-  if (!ialegenda_ativo() || !ialegenda_consentimento()) return;
+  // Duas autorizacoes, as duas desligadas por padrao: a de IA do perfil
+  // (farolconsent, a mesma da escolha de fontes) e a especifica de traducao.
+  // Sem qualquer uma, nada se alimenta — e nada sai.
+  if (!ialegenda_ativo() || !ialegenda_consentimento() || !farolconsent_llm_ativo()) return;
   if (!corpo || !corpo[0] || legenda_eh_ass(corpo)) return;   // ASS fora do piloto
   if (!idiomaFaixa || strncmp(idiomaFaixa, "en", 2)) return;  // piloto: ingles
 
@@ -188,7 +192,14 @@ void ialegtrad_encerrar(void) {
 }
 
 // Colhe a janela em voo quando pronta. Devolve 1 se aplicou traducao nova.
+static int tradAutorizada(void) {
+  return ialegenda_ativo() && ialegenda_consentimento() && farolconsent_llm_ativo();
+}
+
 static int colher(void) {
+  // Revogou (ou trocou de perfil) no meio? Cancela e nao colhe nada —
+  // traducao pendente nunca se aplica sem a permissao vigente.
+  if (!tradAutorizada()) { ialegenda_traducao_cancelar(); return 0; }
   unsigned gen;
   int st = ialegenda_traducao_estado(&gen);
   if (st == IALEG_PENDENTE) return 0;

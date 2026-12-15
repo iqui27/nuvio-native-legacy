@@ -13,6 +13,8 @@ static VideoFaixa emb[4];
 static int nEmb, ativa = -1, canal, trocas, semVideo, evitaSdh, sondaPendente;
 static int salvouMem, memTituloNone;
 int ajustes_legenda_evitar_sdh(void) { return evitaSdh; }
+static int consentPerfil = 1;   // farolconsent_llm_ativo simulado
+int farolconsent_llm_ativo(void) { return consentPerfil; }
 static const char *ultima = "";
 static CatItem titulo;
 static VideoFaixa audioEng = { .idioma = "eng" };
@@ -116,6 +118,10 @@ void video_sondar_mkv_agora(void) {}
 const char *video_url_atual(void) { return "https://example.invalid/video.mkv"; }
 void video_velocidade(int centesimos) { (void)centesimos; }
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
+// stubs do driver de traducao: esta bancada prova o desempate, nao a traducao
+void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+void ialegtrad_encerrar(void) {}
+void ialegtrad_invalidar(void) {}
 int ajustes_legenda_forcada_auto(void) { return 0; }
 int legmem_exata(const LegMem *m, const int *numeros, const char *const *idiomas,
                  const char *const *nomes, int nEmb, const char *const *idsAdd, int nAdd) {
@@ -134,6 +140,7 @@ static void reiniciarReproducao(void) {
   legIaPedido = 0; legIaImpressao = 0; legIaImpressaoN = 0; legIaGeracao++;
   ativa = -1; trocas = 0; frameDaDecisao = -1; carregadaUrl[0] = 0;
   sondaPendente = 1;   // a sonda do MKV leva um trecho — e a janela do worker
+  consentPerfil = 1;
   chamadasWorker = 0; ialegenda_desempate_cancelar();
   nAds = 0; memset(ads, 0, sizeof ads);
 }
@@ -217,6 +224,32 @@ int main(void) {
   assert(!legAuto);
   assert(strstr(carregadaUrl, "leg0-") != NULL);       // a por vence pelo score
   printf("PASS: ordem do worker so desempata — pontuacao das regras continua mandando\n");
+
+  // == 5. sem consentimento de IA do perfil: NADA sai — nem pedido se monta =
+  reiniciarReproducao();
+  consentPerfil = 0;
+  ad(0, "por", "Filme.2024.1080p.srt");
+  ad(1, "por", "Filme.2024.1080p.srt");
+  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  quadros(4, 150);
+  assert(chamadasWorker == 0 && !legIaPedido);
+  adsFechadas = 1; sondaPendente = 0;
+  quadros(1, 150);
+  assert(!legAuto && strstr(carregadaUrl, "leg0-") != NULL);
+  printf("PASS: sem consentimento do perfil nenhum byte sai e a decisao e local\n");
+
+  // == 6. revogou no meio da busca: veredito pronto NUNCA se aplica ==========
+  reiniciarReproducao();
+  ad(0, "por", "Filme.2024.1080p.srt");
+  ad(1, "por", "Filme.2024.1080p.srt");
+  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  quadros(4, 150);
+  assert(chamadasWorker == 1);            // pedido saiu com consentimento
+  consentPerfil = 0;                      // REVOGOU antes da decisao
+  adsFechadas = 1; sondaPendente = 0;
+  quadros(1, 150);
+  assert(!legAuto && strstr(carregadaUrl, "leg0-") != NULL);   // ordem local
+  printf("PASS: consentimento revogado no meio aposenta o veredito pendente\n");
 
   printf("PASS: legia_faixas\n");
   return 0;

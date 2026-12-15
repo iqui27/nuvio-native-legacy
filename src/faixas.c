@@ -38,6 +38,7 @@
 #include "legendasui.h"
 #include "legsync.h"
 #include "legauto.h"
+#include "farolconsent.h"
 #include "ialegenda.h"
 #include "ialegtrad.h"
 #include "legtemp.h"
@@ -2155,8 +2156,12 @@ static void legendaAutomatica(Uint32 agora) {
   // Desempate IA do worker: o pedido sai CEDO, na primeira passada com 2+
   // candidatas — a busca de addons leva segundos e e nessa janela que a
   // resposta chega, sem custar um milissequndo a mais de espera. Uma vez
-  // por reproducao; metadados sanitizados, nunca url nem conteudo.
-  if (!legIaPedido && nAdd >= 2 && ialegenda_ativo() && legIaGeracao) {
+  // por reproducao; metadados sanitizados, nunca url nem conteudo. Sem o
+  // consentimento de IA do perfil (farolconsent, nasce desligado) NADA sai:
+  // nem pedido se monta — e na aplicacao o consentimento e relido, entao
+  // revogar no meio ou trocar de perfil aposentam o veredito pendente.
+  if (!legIaPedido && nAdd >= 2 && ialegenda_ativo() && legIaGeracao &&
+      farolconsent_llm_ativo()) {
     int q, nc = nAdd < 32 ? nAdd : 32;
     IaLegCandidata cand[32];
     uint64_t imp = 0;
@@ -2294,7 +2299,8 @@ static void legendaAutomatica(Uint32 agora) {
       // da lista pre-filtro). Empate de pontuacao cai para a sugestao;
       // diferenca de pontuacao das regras continua mandando. Impressao nao
       // bateu (lista mudou no meio da busca)? Descarta — indice velho nunca.
-      if (legIaPedido && nv > 1 && nv == legIaImpressaoN) {
+      if (legIaPedido && nv > 1 && nv == legIaImpressaoN &&
+          farolconsent_llm_ativo()) {
         unsigned gen;
         if (ialegenda_desempate_estado(&gen) == IALEG_PRONTO) {
           uint64_t imp = 0;
