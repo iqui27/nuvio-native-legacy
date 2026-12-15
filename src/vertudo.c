@@ -1245,7 +1245,10 @@ static int doisTipos(void) {
 // Os catalogos de um tipo (serie 0/1), em ordem; devolve quantos.
 static int abasDoTipo(int serie, int *idx) {
   int n = 0;
-  for (int i = 0; collection && i < collection->nSources; i++) if (abaSerie(i) == serie) idx[n++] = i;
+  // Todo chamador reserva idx[COL_SOURCE_MAX]: a faixa de abas mostra ate
+  // COL_SOURCE_MAX entradas, entao a contagem para no mesmo teto (#661).
+  for (int i = 0; collection && i < collection->nSources && n < COL_SOURCE_MAX; i++)
+    if (abaSerie(i) == serie) idx[n++] = i;
   return n;
 }
 // Quantas posicoes de cursor ha antes do botao "Exibição".

@@ -292,6 +292,71 @@ int main(void) {
     col_nome_fonte(&s, "Top 2024", n, sizeof n); assert(!strcmp(n, "Top 2024"));
     puts("ok  nome da aba: titulo da conta, senao manifesto, nunca id cru"); }
 
+  { int i; // #661: a pasta nao tem teto de fontes — 52 catalogos entram inteiros.
+    static char buf52[52 * 220 + 4096];
+    char *w = buf52;
+    w += sprintf(w, "{\"collections\":[{\"id\":\"c52\",\"title\":\"C\",\"folders\":[{\"id\":\"big\",\"title\":\"Vitrine\",\"sources\":[");
+    for (i = 0; i < 52; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a%d/manifest.json\",\"type\":\"movie\",\"catalogId\":\"cat%d\",\"title\":\"Catalog %d\"}", i ? "," : "", i, i, i);
+    w += sprintf(w, "]}]}]}");
+    assert(col_definir_json(buf52) == 1);
+    f = col_folder(0);
+    assert(f && f->nSources == 52);
+    for (i = 0; i < 52; i++) {
+      char esperado[16]; snprintf(esperado, sizeof esperado, "cat%d", i);
+      assert(!strcmp(f->sources[i].catId, esperado));
+    }
+    puts("ok  #661: 52 catalogos de uma pasta entram inteiros, sem teto"); }
+
+  { int i; // #661, pacote: collections.json com 52 fontes entra inteiro.
+    char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-col52-XXXXXX");
+    static char caminho[300], pacote[52 * 200 + 2048];
+    assert(mkdtemp(dir));
+    char *w = pacote;
+    w += sprintf(w, "{\"groups\":[{\"id\":\"g\",\"title\":\"G\",\"folders\":[{\"id\":\"big\",\"title\":\"Vitrine\",\"sources\":[");
+    for (i = 0; i < 52; i++)
+      w += sprintf(w, "%s{\"title\":\"Catalog %d\",\"base\":\"https://a%d\",\"type\":\"movie\",\"catId\":\"cat%d\"}", i ? "," : "", i, i, i);
+    w += sprintf(w, "]}]}]}");
+    snprintf(caminho, sizeof caminho, "%s/collections.json", dir);
+    FILE *f52 = fopen(caminho, "w"); assert(f52);
+    fputs(pacote, f52); fclose(f52);
+    assert(col_carregar(dir) == 1);
+    const ColFolder *fp = col_folder(0);
+    assert(fp && fp->nSources == 52);
+    for (i = 0; i < 52; i++) {
+      char esperado[16]; snprintf(esperado, sizeof esperado, "cat%d", i);
+      assert(!strcmp(fp->sources[i].catId, esperado));
+      // campos nao escritos ficam zerados (o zeramento por entrada, nao so 32)
+      assert(!fp->sources[i].addonId[0] && !fp->sources[i].genre[0] && !fp->sources[i].prov[0]);
+    }
+    char limpeza[400]; snprintf(limpeza, sizeof limpeza, "%s/collections.json", dir);
+    unlink(limpeza); rmdir(dir);
+    puts("ok  #661 pacote: 52 fontes entram inteiras, campos vazios zerados"); }
+
+  { int i, k = 0; // #661, sync: duas pastas seguidas (40 + 20 do mesmo tipo), ordem intacta.
+    static char multi[60 * 230 + 2048];
+    char *w = multi;
+    w += sprintf(w, "{\"collections\":[{\"id\":\"cm\",\"title\":\"M\",\"folders\":[");
+    for (int p = 0; p < 2; p++) {
+      int total = p ? 20 : 40;
+      w += sprintf(w, "%s{\"id\":\"p%d\",\"title\":\"Pasta%d\",\"sources\":[", p ? "," : "", p, p);
+      for (i = 0; i < total; i++)
+        w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"p%dcat%d\",\"title\":\"T\"}", i ? "," : "", p, i);
+      w += sprintf(w, "]}");
+    }
+    w += sprintf(w, "]}]}");
+    assert(col_definir_json(multi) == 2);
+    for (int p = 0; p < 2; p++) {
+      int total = p ? 20 : 40;
+      const ColFolder *fp = col_folder(p);
+      assert(fp && fp->nSources == total);
+      for (i = 0; i < total; i++, k++) {
+        char esperado[20]; snprintf(esperado, sizeof esperado, "p%dcat%d", p, i);
+        assert(!strcmp(fp->sources[i].catId, esperado));
+      }
+    }
+    puts("ok  #661 sync: 40+20 fontes do mesmo tipo em duas pastas, ordem intacta"); }
+
   puts("colecoes: tudo ok");
   return 0;
 }

@@ -60,16 +60,29 @@ static void fecharSobras(void) {
   }
 }
 // Espaco para mais uma pasta inteira no fim de `novas`, com a folga zerada do
-// fim ja garantida. NULL so sem memoria.
-static ColSource *vagaFontes(void) {
-  if (nNovas + 2 * COL_SOURCE_MAX > capNovas) {
+// fim ja garantida. NULL so sem memoria. `fontes` e o total de fontes que a
+// pasta vai ler: a pasta nao tem teto proprio (#661), so a folga zerada do fim.
+static ColSource *vagaFontesN(int fontes) {
+  if (fontes < COL_SOURCE_MAX) fontes = COL_SOURCE_MAX;
+  if (nNovas + fontes + COL_SOURCE_MAX > capNovas) {
     int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
-    while (cap < nNovas + 2 * COL_SOURCE_MAX) cap *= 2;
+    while (cap < nNovas + fontes + COL_SOURCE_MAX) cap *= 2;
     ColSource *n = realloc(novas, sizeof(ColSource) * (size_t)cap);
     if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return NULL; }
     novas = n; capNovas = cap;
   }
   return novas + nNovas;
+}
+static ColSource *vagaFontes(void) {
+  return vagaFontesN(COL_SOURCE_MAX);
+}
+// Entradas do vetor de fontes da pasta, antes de ler: so a contagem, sem
+// interpretar — cada entrada invalida (provedor desconhecido, campos faltando)
+// simplesmente nao entra, e a reserva sai sobrando.
+static int contarFontes(const char *src) {
+  int n = 0;
+  for (const char *s = src, *se = NULL; s; s = js_prox(se)) { se = js_fim(s); n++; }
+  return n;
 }
 static void comecarMontagem(void) {
   free(novas); novas = NULL; nNovas = capNovas = 0;
@@ -647,8 +660,7 @@ static int carregarPacote(const char *dir) {
     const char *end=js_fim(g);char group[64],groupId[64]="";js_texto(g,end,"title",group,sizeof group);js_texto(g,end,"id",groupId,sizeof groupId);
     for(const char *p=js_array(g,end,"folders");p&&vagaPasta(count);p=js_prox(js_fim(p))) {
       const char *pe=js_fim(p);ColFolder *v=&PASTA(count);memset(v,0,sizeof *v);
-      if(!(v->sources=vagaFontes()))break;
-      memset(v->sources,0,sizeof(ColSource)*COL_SOURCE_MAX);
+      if(!(v->sources=vagaFontesN(contarFontes(js_array(p,pe,"sources")))))break;
       snprintf(v->group,sizeof v->group,"%s",group);snprintf(v->groupId,sizeof v->groupId,"%s",groupId);
       js_texto(p,pe,"id",v->id,sizeof v->id);js_texto(p,pe,"title",v->title,sizeof v->title);
       js_texto(p,pe,"cover",v->cover,sizeof v->cover);js_texto(p,pe,"hero",v->hero,sizeof v->hero);js_texto(p,pe,"logo",v->logo,sizeof v->logo);
@@ -672,8 +684,9 @@ static int carregarPacote(const char *dir) {
         snprintf(v->detailHero,sizeof v->detailHero,"%s",cinematicDetail);
         v->editorial=2;
       }
-      for(const char *s=js_array(p,pe,"sources");s&&v->nSources<COL_SOURCE_MAX;s=js_prox(js_fim(s))) {
+      for(const char *s=js_array(p,pe,"sources");s;s=js_prox(js_fim(s))) {
         const char *se=js_fim(s);ColSource *a=&v->sources[v->nSources];
+        memset(a,0,sizeof *a);
         js_texto(s,se,"title",a->title,sizeof a->title);lerBase(s,se,"base",a,v->title);
         js_texto(s,se,"type",a->type,sizeof a->type);js_texto(s,se,"catId",a->catId,sizeof a->catId);js_texto(s,se,"genre",a->genre,sizeof a->genre);
         if(a->base[0]&&a->type[0]&&a->catId[0])v->nSources++;
@@ -743,7 +756,9 @@ static int lerColecaoWeb(const char *c, const char *ce) {
   for (const char *p = js_array(c, ce, "folders"), *pe = NULL; p; p = js_prox(pe)) {
     if (!vagaPasta(count)) return 0;
     pe = js_fim(p); ColFolder *v = &PASTA(count); memset(v, 0, sizeof *v);
-    if (!(v->sources = vagaFontes())) return 0;
+    const char *src = js_array(p, pe, "sources");
+    if (!src) src = js_array(p, pe, "catalogSources");
+    if (!(v->sources = vagaFontesN(contarFontes(src)))) return 0;
     snprintf(v->group, sizeof v->group, "%s", group);
     snprintf(v->groupId, sizeof v->groupId, "%s", groupId);
     js_texto_raiz_em(p, pe, "id", v->id, sizeof v->id); js_texto_raiz_em(p, pe, "title", v->title, sizeof v->title);
@@ -775,9 +790,7 @@ static int lerColecaoWeb(const char *c, const char *ce) {
       v->forma = col_forma_texto(forma); }
     { char b[8];
       if (js_bruto(p, pe, "focusGifEnabled", b, sizeof b) && strstr(b, "false")) v->focusGif[0] = 0; }
-    const char *src = js_array(p, pe, "sources");
-    if (!src) src = js_array(p, pe, "catalogSources");
-    for (const char *s = src, *se = NULL; s && v->nSources < COL_SOURCE_MAX; s = js_prox(se)) {
+    for (const char *s = src, *se = NULL; s; s = js_prox(se)) {
       se = js_fim(s); ColSource *a = &v->sources[v->nSources]; char prov[16] = "";
       memset(a, 0, sizeof *a);
       js_texto(s, se, "provider", prov, sizeof prov);

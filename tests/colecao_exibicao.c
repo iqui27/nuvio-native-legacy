@@ -398,6 +398,7 @@ static void vitrineTvPonteiro(void) {
 }
 
 static void vitrineAllCatalogs(void);
+static void vitrineEndToEnd52(void);
 int main(int argc, char **argv) {
   int L, i, j;
   char dir[600];
@@ -436,7 +437,7 @@ int main(int argc, char **argv) {
     assert(nItens() == 550 && vitTudoIdx[549] == 1099);
     puts("colecao_exibicao limite: PASS"); return 0;
   }
-  if (argc > 1 && !strcmp(argv[1], "catalogs")) { vitrineAllCatalogs(); return 0; }
+  if (argc > 1 && !strcmp(argv[1], "catalogs")) { vitrineAllCatalogs(); vitrineEndToEnd52(); return 0; }
   if (argc > 1 && !strcmp(argv[1], "tvptr")) { vitrineTvPonteiro(); return 0; }
 
   // 1. AUTOMATICO = exatamente o que a 2.0.3 mostra: Grade para tudo, so o
@@ -1039,4 +1040,55 @@ static void vitrineAllCatalogs(void) {
     vitCancelar();
   }
   printf("showcase: 52 catalogs reachable in both directions\n");
+}
+
+// #661 ponta a ponta: a pasta vem do parser da conta (col_definir_json), nao
+// montada na memoria — a leitura da colecao, a navegacao ate o 52o catalogo e
+// a selecao dele no Showcase real, com o cache limitado como na TV.
+static void vitrineEndToEnd52(void) {
+  static char js[52 * 260 + 2048];
+  char *w = js;
+  w += sprintf(w, "{\"collections\":[{\"id\":\"e2e\",\"title\":\"C\",\"folders\":[{\"id\":\"big52\",\"title\":\"Tudo\",\"sources\":[");
+  for (int r = 0; r < 52; r++)
+    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"movie\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\"}", r ? "," : "", r, r);
+  w += sprintf(w, "]}]}]}");
+  assert(col_definir_json(js) == 1);
+  const ColFolder *f = col_folder(0);
+  assert(f && f->nSources == 52);
+  assert(!strcmp(f->sources[51].catId, "catalog51"));
+
+  semear();
+  hideWatched = allWatched = 0;
+  vertudo_colecao(f);                       // a abertura real, como na Home
+  escolherExibicao(VT_LAY_VITRINE);         // a escolha real no botao "Exibicao"
+  assert(lay == VT_LAY_VITRINE && aberta);
+  assert(vitN == 52);
+  shot_prepare(0); shot_release(0);
+  tabFocus = 0;
+  for (int r = 0; r < 52; r++) {
+    Uint32 end = SDL_GetTicks() + 3000;
+    while (!vitLin[r].n) {
+      vitCarregar(shotNow += 16); vitProjetar();
+      assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+    }
+    assert(vitFR == r && vitItem(r, 0));
+    char id[32]; snprintf(id, sizeof id, "tt%d", 8000000 + r);
+    assert(!strcmp(vitItem(r, 0)->imdb, id));
+    int cached = 0;
+    for (int j = 0; j < vitN; j++) cached += vitLin[j].brutoN > 0;
+    assert(cached <= 12);                   // memoria limitada como na TV
+    if (r < 51) vitEvento(SDLK_DOWN);
+  }
+  // Selecao do 52o catalogo: seta ate a acao "Ver tudo" da fileira 51 e OK.
+  assert(vitFR == 51);
+  int guarda = 0;
+  while (vitFC < vitColunas(51) - 1 && guarda++ < 40) vitEvento(SDLK_RIGHT);
+  assert(vitFC == vitLin[51].n);            // a acao, depois do ultimo titulo
+  vitEvento(SDLK_RETURN);
+  assert(vitTudo && collection == &vitTudoPasta);
+  assert(!strcmp(vitTudoFonte.catId, "catalog51"));
+  assert(strstr(vitTudoNome, "Catalog 51") || strstr(titulo, "Catalog 51"));
+  printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened (cache bounded)\n");
+  vitCancelar();
+  aberta = 0;
 }
