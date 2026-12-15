@@ -556,13 +556,21 @@ static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption
       if (!*cp || *cp == ']') break;
       const char *ce = value_end(cp); if (!ce || ce <= cp) break;
       char cbuf[40] = "";
-      if (*cp == '"') js_cadeia(cp, cbuf, sizeof cbuf);
-      else if (*cp == '{') {
+      char lbuf[48] = "";
+      if (*cp == '"') {
+        js_cadeia(cp, cbuf, sizeof cbuf);
+      } else if (*cp == '{') {
         js_texto_raiz_em(cp, ce, "value", cbuf, sizeof cbuf);
-        if (!cbuf[0]) js_texto_raiz_em(cp, ce, "label", cbuf, sizeof cbuf);
+        js_texto_raiz_em(cp, ce, "label", lbuf, sizeof lbuf);
+        if (!cbuf[0] && lbuf[0]) snprintf(cbuf, sizeof cbuf, "%.*s", (int)(sizeof cbuf - 1), lbuf);
       }
       safe(cbuf);
-      if (cbuf[0]) snprintf(opt->choices[opt->nChoices++], sizeof opt->choices[0], "%s", cbuf);
+      safe(lbuf);
+      if (cbuf[0]) {
+        int idx = opt->nChoices++;
+        snprintf(opt->choices[idx], sizeof opt->choices[0], "%s", cbuf);
+        snprintf(opt->choiceLabels[idx], sizeof opt->choiceLabels[0], "%s", lbuf[0] ? lbuf : cbuf);
+      }
       cp = ce;
     }
   }
@@ -633,7 +641,20 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     js_texto_raiz_em(pp, pe, "CATEGORY", mp->category, sizeof mp->category); if (!mp->category[0]) js_texto_raiz_em(pp, pe, "category", mp->category, sizeof mp->category); safe(mp->category);
     mp->builtin = boolean(pp, "BUILTIN", boolean(pp, "builtin", 0)) == 1;
     const char *disabled = member(pp, "DISABLED"); if (!disabled) disabled = member(pp, "disabled");
-    mp->disabled = disabled && *disabled == '{' ? boolean(disabled, "disabled", 0) == 1 || boolean(disabled, "removed", 0) == 1 : boolean(pp, "disabled", 0) == 1;
+    if (disabled && disabled < pe && *disabled == '{') {
+      const char *de = js_fim(disabled);
+      mp->disabled = boolean(disabled, "disabled", 0) == 1 || boolean(disabled, "removed", 0) == 1;
+      if (de && de > disabled) {
+        js_texto_raiz_em(disabled, de, "reason", mp->disabledReason, sizeof mp->disabledReason);
+        if (!mp->disabledReason[0]) js_texto_raiz_em(disabled, de, "message", mp->disabledReason, sizeof mp->disabledReason);
+        safe(mp->disabledReason);
+      }
+    } else {
+      mp->disabled = boolean(pp, "DISABLED", boolean(pp, "disabled", 0)) == 1;
+      js_texto_raiz_em(pp, pe, "disabledReason", mp->disabledReason, sizeof mp->disabledReason);
+      if (!mp->disabledReason[0]) js_texto_raiz_em(pp, pe, "DISABLED_REASON", mp->disabledReason, sizeof mp->disabledReason);
+      safe(mp->disabledReason);
+    }
     const char *ss = member(pp, "SUPPORTED_SERVICES"); if (!ss) ss = member(pp, "supportedServices");
     if (ss && ss < pe && *ss == '[') {
       const char *sp = ss + 1;
@@ -648,6 +669,7 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     }
     const char *sr = member(pp, "SUPPORTED_RESOURCES"); if (!sr) sr = member(pp, "supportedResources");
     if (sr && sr < pe && *sr == '[') {
+      mp->hasSupportedResources = 1;
       const char *rp = sr + 1;
       while (mp->nResources < AIO_PRESET_RESOURCES_MAX) {
         while (isspace((unsigned char)*rp) || *rp == ',') rp++;
@@ -656,6 +678,28 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
         char rbuf[24] = ""; js_cadeia(rp, rbuf, sizeof rbuf); safe(rbuf);
         if (rbuf[0]) snprintf(mp->supportedResources[mp->nResources++], sizeof mp->supportedResources[0], "%s", rbuf);
         rp = re;
+      }
+    }
+    const char *st = member(pp, "SUPPORTED_TYPES");
+    if (!st) st = member(pp, "supportedTypes");
+    if (!st) st = member(pp, "types");
+    if (st && st < pe && *st == '[') {
+      mp->hasSupportedTypes = 1;
+      const char *tp = st + 1;
+      while (*tp) {
+        while (isspace((unsigned char)*tp) || *tp == ',') tp++;
+        if (*tp != '"') break;
+        const char *te = value_end(tp); if (!te || te <= tp) break;
+        char tbuf[24] = ""; js_cadeia(tp, tbuf, sizeof tbuf); safe(tbuf);
+        if (tbuf[0]) {
+          if (mp->nTypes < AIO_PRESET_TYPES_MAX) {
+            snprintf(mp->supportedTypes[mp->nTypes++], sizeof mp->supportedTypes[0], "%s", tbuf);
+          }
+          if (!strcasecmp(tbuf, "movie")) mp->supportedTypesMask |= AIO_MTYPE_MOVIE;
+          else if (!strcasecmp(tbuf, "series")) mp->supportedTypesMask |= AIO_MTYPE_SERIES;
+          else if (!strcasecmp(tbuf, "anime")) mp->supportedTypesMask |= AIO_MTYPE_ANIME;
+        }
+        tp = te;
       }
     }
     const char *opts = member(pp, "OPTIONS"); if (!opts) opts = member(pp, "options");
@@ -1564,9 +1608,37 @@ int aio_diagnose_usenet(const char *json, AioUsenetDiag *out) {
 }
 void aio_health_append_usenet_diag(AioHealthResult *out, const AioUsenetDiag *diag) {
   if (!out) return;
+  AioUsenetDiag copy;
+  int hasDiag = (diag != NULL && diag->status != AIO_USENET_NONE);
+  if (hasDiag) copy = *diag;
+  else memset(&copy, 0, sizeof copy);
+
+  int existingIdx = -1;
+  for (int i = 0; i < out->count && i < AIO_HEALTH_MAX; i++) {
+    if (!strcmp(out->items[i].name, "Usenet (TV)")) {
+      existingIdx = i;
+      break;
+    }
+  }
+
   memset(&out->usenet, 0, sizeof out->usenet);
-  if (!diag || diag->status == AIO_USENET_NONE) return;
-  out->usenet = *diag;
+  if (!hasDiag) {
+    if (existingIdx >= 0) {
+      if (out->items[existingIdx].ok) {
+        if (out->passed > 0) out->passed--;
+      } else {
+        if (out->failed > 0) out->failed--;
+      }
+      for (int i = existingIdx; i + 1 < out->count; i++) {
+        out->items[i] = out->items[i + 1];
+      }
+      memset(&out->items[out->count - 1], 0, sizeof out->items[0]);
+      out->count--;
+    }
+    return;
+  }
+
+  out->usenet = copy;
   AioHealthItem item;
   memset(&item, 0, sizeof item);
   snprintf(item.name, sizeof item.name, "Usenet (TV)");
@@ -1576,7 +1648,18 @@ void aio_health_append_usenet_diag(AioHealthResult *out, const AioUsenetDiag *di
            out->usenet.status == AIO_USENET_UNCERTAIN ? "uncertain" : "warning");
   snprintf(item.message, sizeof item.message, "%s", out->usenet.summary);
   item.elapsedMs = -1;
-  if (out->count < AIO_HEALTH_MAX) {
+  if (existingIdx >= 0) {
+    if (out->items[existingIdx].ok != item.ok) {
+      if (out->items[existingIdx].ok) {
+        if (out->passed > 0) out->passed--;
+        out->failed++;
+      } else {
+        if (out->failed > 0) out->failed--;
+        out->passed++;
+      }
+    }
+    out->items[existingIdx] = item;
+  } else if (out->count < AIO_HEALTH_MAX) {
     out->items[out->count++] = item;
     if (item.ok) out->passed++;
     else out->failed++;

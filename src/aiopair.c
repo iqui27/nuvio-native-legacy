@@ -9,6 +9,7 @@
 #include "jsw.h"
 #include "qr.h"
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,12 +20,16 @@
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
 #endif
+#define AIOPAIR_TTL_S 300
 static pthread_mutex_t pairLock = PTHREAD_MUTEX_INITIALIZER;
-static unsigned generation;
+static uint32_t generation;
 static int state, ready;
+static time_t expiresAt;
+static int remAnchorSet, remAnchorS;
+static uint32_t remAnchorMs;
 static char pairUrl[512], savedAuth[2048], savedOrigin[256], expectedOrigin[256];
 typedef struct {
-  unsigned generation;
+  uint32_t generation;
   char recUrl[256], origin[256], apiBase[1024], id[40], tv[40], phone[40], nonce[40];
 } Pair;
 static int active(Pair *p) {
@@ -34,7 +39,10 @@ static void publish(Pair *p,int next) {
   pthread_mutex_lock(&pairLock);
   if(p->generation==generation) {
     state=next;
-    if(next==AIOPAIR_EXPIRED || next==AIOPAIR_UNAVAILABLE || next==AIOPAIR_SYNCED) memset(pairUrl,0,sizeof pairUrl);
+    if(next==AIOPAIR_EXPIRED || next==AIOPAIR_UNAVAILABLE || next==AIOPAIR_SYNCED) {
+      memset(pairUrl,0,sizeof pairUrl);
+      expiresAt=0; remAnchorSet=0; remAnchorMs=0; remAnchorS=0;
+    }
   }
   pthread_mutex_unlock(&pairLock);
 }
@@ -76,12 +84,13 @@ static void *run(void *arg) {
   int created=responseState(body,"waiting"); wipe(body);
   if(!created) { publish(p,AIOPAIR_UNAVAILABLE); goto done; }
   if(!active(p)) goto close;
+  time_t until=time(NULL)+AIOPAIR_TTL_S;
   pthread_mutex_lock(&pairLock);
   if(p->generation==generation) {
     snprintf(pairUrl,sizeof pairUrl,"%s/aio/#%s",p->recUrl,p->phone); state=AIOPAIR_WAITING;
+    expiresAt=until; remAnchorSet=0; remAnchorMs=0; remAnchorS=0;
   }
   pthread_mutex_unlock(&pairLock);
-  time_t until=time(NULL)+300;
   int failedPolls=0;
   while(active(p) && time(NULL)<until) {
     body=request(p,"take",NULL,NULL,&status);
@@ -102,7 +111,7 @@ static void *run(void *arg) {
       if(uuid[0] && active(p)) {
         publish(p,AIOPAIR_CHECKING);
         int originOk = !strcasecmp(origin,p->origin);
-        int nonceOk = !p->nonce[0] || !nonce[0] || !strcmp(nonce,p->nonce);
+        int nonceOk = !p->nonce[0] || (nonce[0] && !strcmp(nonce,p->nonce));
         const char *reason = (originOk && nonceOk) ? "auth" : "origin";
         int valid = originOk && nonceOk &&
           strspn(uuid,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==strlen(uuid) && password[0];
@@ -136,7 +145,10 @@ static void *run(void *arg) {
           pthread_mutex_lock(&pairLock);
           if(p->generation==generation) {
             state=valid?AIOPAIR_SYNCED:!strcmp(reason,"network") || !strcmp(reason,"server")?AIOPAIR_UNAVAILABLE:AIOPAIR_ERROR;
-            if(state!=AIOPAIR_ERROR || !strcmp(reason,"origin")) memset(pairUrl,0,sizeof pairUrl);
+            if(state!=AIOPAIR_ERROR || !strcmp(reason,"origin")) {
+              memset(pairUrl,0,sizeof pairUrl);
+              expiresAt=0; remAnchorSet=0; remAnchorMs=0; remAnchorS=0;
+            }
             if(valid) { snprintf(savedAuth,sizeof savedAuth,"%s",auth); snprintf(savedOrigin,sizeof savedOrigin,"%s",p->origin); ready=1; }
           }
           pthread_mutex_unlock(&pairLock);
@@ -145,7 +157,7 @@ static void *run(void *arg) {
         if(active(p) && valid) goto done;
         if(active(p) && (!strcmp(reason,"origin") || !strcmp(reason,"network") || !strcmp(reason,"server"))) goto close;
       }
-      memset(origin,0,sizeof origin); memset(uuid,0,sizeof uuid); memset(password,0,sizeof password);
+      memset(origin,0,sizeof origin); memset(uuid,0,sizeof uuid); memset(password,0,sizeof password); memset(nonce,0,sizeof nonce);
     }
     for(int i=0;i<15 && active(p);i++) usleep(100000);
   }
@@ -157,6 +169,7 @@ done:
 }
 void aiopair_close(void) {
   pthread_mutex_lock(&pairLock); generation++; state=AIOPAIR_OFF; ready=0;
+  expiresAt=0; remAnchorSet=0; remAnchorMs=0; remAnchorS=0;
   memset(savedAuth,0,sizeof savedAuth); memset(savedOrigin,0,sizeof savedOrigin);
   memset(pairUrl,0,sizeof pairUrl); memset(expectedOrigin,0,sizeof expectedOrigin);
   pthread_mutex_unlock(&pairLock);
@@ -212,4 +225,34 @@ int aiopair_take(char *auth,size_t n,char *origin,size_t no) {
   pthread_mutex_lock(&pairLock); int r=ready;
   if(r) { snprintf(auth,n,"%s",savedAuth); snprintf(origin,no,"%s",savedOrigin); memset(savedAuth,0,sizeof savedAuth); ready=0; }
   pthread_mutex_unlock(&pairLock); return r;
+}
+uint32_t aiopair_generation(void) {
+  pthread_mutex_lock(&pairLock);
+  uint32_t g = generation;
+  pthread_mutex_unlock(&pairLock);
+  return g;
+}
+int aiopair_remaining_s(uint32_t agora) {
+  pthread_mutex_lock(&pairLock);
+  int s = state;
+  time_t exp = expiresAt;
+  int rem = 0;
+  if ((s == AIOPAIR_WAITING || s == AIOPAIR_CHECKING || (s == AIOPAIR_ERROR && pairUrl[0])) && exp > 0) {
+    time_t now = time(NULL);
+    int wallRem = exp > now ? (int)(exp - now) : 0;
+    if (wallRem > AIOPAIR_TTL_S) wallRem = AIOPAIR_TTL_S;
+    if (!remAnchorSet) {
+      remAnchorSet = 1;
+      remAnchorMs = agora;
+      remAnchorS = wallRem;
+      rem = wallRem;
+    } else {
+      uint32_t elapsedMs = (uint32_t)(agora - remAnchorMs);
+      uint32_t elapsedS = elapsedMs / 1000u;
+      int tickRem = elapsedS >= (uint32_t)remAnchorS ? 0 : (remAnchorS - (int)elapsedS);
+      rem = tickRem < wallRem ? tickRem : wallRem;
+    }
+  }
+  pthread_mutex_unlock(&pairLock);
+  return rem > 0 ? rem : 0;
 }
