@@ -11401,6 +11401,12 @@ void app_atualizar(float dt, Uint32 agora) {
     stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
     nomeParaFolha(); stream_folha_abrir();
   }
+  if (player_pediu_sense() && player_aberto()) {
+    senseui_abrir(0);
+  }
+  if (senseui_aberto() && player_aberto()) {
+    pausao_activity();
+  }
   if (aguardandoFonte != 2 && player_aberto() && player_pediu_farol_acao) {
     int fa = player_pediu_farol_acao();
     if (fa == FAROL_A_ABRIR_DEBRID || fa == FAROL_A_RECONECTAR_DEBRID) {

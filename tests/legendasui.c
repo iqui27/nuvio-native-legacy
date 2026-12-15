@@ -620,7 +620,7 @@ int main(void) {
     canalAoVivo = 1; capturar();
     assert(nCand == 1 && copiasAdd == c0);
     montarLinhas();
-    assert(linhaDe("buscar") < 0 && linhaDe("m|buscar") < 0);
+    assert(linhaDe("buscar") < 0 && linhaDe("m|online") < 0);
     canalAoVivo = 0; capturar();
     assert(nCand == 2 && copiasAdd == c0 + 1);
     nAdd = 0; addVersao++; capturar();

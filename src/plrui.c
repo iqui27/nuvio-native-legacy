@@ -427,8 +427,8 @@ static void anelPontos(float cx, float cy, float d, int cinza, int sombra, Uint3
   float cr = 0.953f, cg = 0.949f, cb = 0.937f, rp = d / 14.0f, ra = d * 0.5f - 6.0f;
   int k, giro;
   if (!cinza && !sombra) ajustes_acento(&cr, &cg, &cb);   // solto: branco, o acento some em cena clara
-  // Gira por passos de 1/12 (o desenho do mockup e parado; aqui a cauda anda).
-  giro = ajustes_animacoes_reduzidas() ? 0 : (int)((agora / 83u) % 12u);
+  // Gira por passos de 1/12 (1,2 s/volta no normal; parado em ~110 deg no reduzido).
+  giro = (anim_politica_reduzida || ajustes_animacoes_reduzidas()) ? 4 : (int)((agora / 100u) % 12u);
   for (k = 0; k < 12; k++) {
     float ang = (k / 12.0f) * 6.2831853f;
     int idade = ((12 - k) + giro) % 12;
@@ -446,7 +446,7 @@ static void anelPontos(float cx, float cy, float d, int cinza, int sombra, Uint3
 void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
   float cr, cg, cb, p;
   ajustes_acento(&cr, &cg, &cb);
-  p = ajustes_animacoes_reduzidas() ? 1.0f
+  p = (anim_politica_reduzida || ajustes_animacoes_reduzidas()) ? 1.0f
       : 0.70f + 0.30f * sinf((float)agora * (6.2831853f / 1200.0f));
   gfx_rect((GfxRect){ cx - d * 0.5f - 6.0f, cy - d * 0.5f - 6.0f, d + 12.0f, d + 12.0f }, 0,
            GFX_DISCO, 0, 0, 0, 0, cr, cg, cb, 0.22f * a * p);

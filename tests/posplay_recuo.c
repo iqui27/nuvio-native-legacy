@@ -28,6 +28,7 @@ int main(void) {
   player_abrir(0, NULL); player_definir_episodio(5, 3);
   // #470: accepted neighbour-episode credits must count from card opening,
   // while 265 seconds of credits remain (Samsung reporter: 2309 / 2574).
+  ajustes_shot_valor("proximoAutoLocal", 0);
   ajustes_shot_valor("proximoContagemLocal", 12);
   assert(posplay_contagem(1000, 0, 265, 1, 12) == 13000);
   posplay_fechar(); aquecer(2574, 1);

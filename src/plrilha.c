@@ -21,6 +21,7 @@
 #include "desempenho.h"
 #include "velocidade.h"
 #include "ponteiro.h"
+#include "juntosui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <math.h>
@@ -70,7 +71,23 @@ typedef struct {
   int ativa;
   char texto[200], icone[32], fim[RELOGIO_FIM_MAX];
   int corIcone, respira, pontos, ponto, velCent;
+  // F11-31 (P12): Assistir Juntos unificado na unica Ilha ixXfD (avatares V/R/B + "Sala · N").
+  int salaAtiva, salaNVis;
+  char salaRotulo[32];
+  char salaInic[3][8];
+  unsigned salaCores[3];
+  int salaOnline[3];
 } PlrPilConteudo;
+
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#ifndef NV_JUNTOSUI_ILHA_RESUMO_WEAK
+#define NV_JUNTOSUI_ILHA_RESUMO_WEAK
+__attribute__((weak)) int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
+  if (out) memset(out, 0, sizeof *out);
+  return 0;
+}
+#endif
+#endif
 
 static PlrPilConteudo pilAtual, pilSaindo;
 static int pilMorphAtivo, pilMorphExpande, pilMorphReduzido;
@@ -140,10 +157,12 @@ void plrilha_pedir(const PlrIlhaPedido *p) {
   if (p->centro && p->w > 0.0f && p->h > 0.0f) {
     copiar(&cen, p, cenT, cenD, cenI);
     temCen = 1;
+    if (p->modal && temPed && ped.baixa) temPed = 0;
     return;
   }
-  // The opening guide yields to panels and amber warnings, in either order.
+  // The opening guide yields to centered modals, panels and amber warnings, in either order.
   // Ordinary notices wait behind its body, like notices behind other panels.
+  if (p->baixa && temCen && cen.modal) return;
   if (p->baixa && temPed && (ped.w > 0.0f || ped.corIcone == 1)) return;
   if (temPed && ped.baixa && (p->w > 0.0f || p->corIcone == 1)) temPed = 0;
   // Quem tem corpo vence quem e so aviso: a lista aberta nao vira toast.
@@ -265,10 +284,24 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
 static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   float w = 0.0f;
   if (!c || !c->ativa) return 0.0f;
-  if (c->icone[0]) w += 22.0f + 12.0f;
-  if (c->respira) w += 10.0f + 14.0f;
+  if (c->salaAtiva && c->salaNVis > 0) {
+    float avD = 28.0f, avPasso = 20.0f;
+    w += avD + (float)(c->salaNVis - 1) * avPasso;
+    if (c->salaRotulo[0]) {
+      w += 10.0f + (float)txt_largura(TXT_G18M, c->salaRotulo);
+    }
+  }
+  if (c->icone[0]) {
+    if (w > 0.0f) w += 14.0f;
+    w += 22.0f + 12.0f;
+  }
+  if (c->respira) {
+    if (w > 0.0f) w += 14.0f;
+    w += 10.0f + 14.0f;
+  }
   if (c->texto[0]) {
     float tw = (float)txt_largura(TXT_HERO_META, c->texto);
+    if (w > 0.0f && !c->icone[0] && !c->respira) w += 14.0f;
     w += tw > PLR_TEXTO_MAX ? PLR_TEXTO_MAX : tw;
   }
   if (c->pontos > 0) w += (c->texto[0] ? 14.0f : 0.0f) + c->pontos * 8.0f + (c->pontos - 1) * 7.0f;
@@ -288,9 +321,22 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
 
 static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrPilConteudo *out) {
   char h[16], fim[RELOGIO_FIM_MAX];
+  JuntosIlhaResumo jr;
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
+  if (juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
+    int nv = jr.nVisiveis > 3 ? 3 : jr.nVisiveis;
+    out->ativa = 1;
+    out->salaAtiva = 1;
+    out->salaNVis = nv;
+    snprintf(out->salaRotulo, sizeof out->salaRotulo, "%s", jr.rotuloSala);
+    for (int i = 0; i < nv; i++) {
+      snprintf(out->salaInic[i], sizeof out->salaInic[i], "%s", jr.iniciais[i]);
+      out->salaCores[i] = jr.cores[i];
+      out->salaOnline[i] = jr.online[i];
+    }
+  }
   if (p && (p->icone || p->respira || p->texto || p->pontos > 0)) {
     out->ativa = 1;
     if (p->icone) snprintf(out->icone, sizeof out->icone, "%s", p->icone);
@@ -309,6 +355,14 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrP
 }
 
 static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
+  if (a->salaAtiva != b->salaAtiva || a->salaNVis != b->salaNVis ||
+      strcmp(a->salaRotulo, b->salaRotulo) != 0)
+    return 0;
+  for (int i = 0; i < a->salaNVis; i++) {
+    if (a->salaCores[i] != b->salaCores[i] || a->salaOnline[i] != b->salaOnline[i] ||
+        strcmp(a->salaInic[i], b->salaInic[i]) != 0)
+      return 0;
+  }
   return a->ativa == b->ativa &&
          a->corIcone == b->corIcone &&
          a->respira == b->respira &&
@@ -323,26 +377,57 @@ static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
 static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc, float a) {
   float x;
   float lw = larguraEsquerdaD21(c);
+  int desenhou = 0;
   if (!c || !c->ativa || lw <= 0.0f || a <= 0.004f) return;
   x = xRight - lw;
+  if (c->salaAtiva && c->salaNVis > 0) {
+    const float avD = 28.0f, avPasso = 20.0f;
+    for (int i = 0; i < c->salaNVis; i++) {
+      float ax = x + (float)i * avPasso;
+      GfxRect av = { ax, yc - avD * 0.5f, avD, avD };
+      unsigned cor = c->salaCores[i] ? c->salaCores[i] : NV_C_SENSE_BLUE;
+      float oa = (c->salaOnline[i] ? 1.0f : 0.48f) * a;
+      gfx_cor(av, 0.5f, GFX_TOK_RGB(cor), oa);
+      gfx_anel(av, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.75f * a);
+      if (c->salaInic[i][0]) {
+        TxtLinha li = txt_linha(TXT_G14B, c->salaInic[i], GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+        txt_desenhar_alpha(li, av.x + (av.w - (float)li.w) * 0.5f,
+                           av.y + (av.h - (float)li.h) * 0.5f, oa);
+      }
+    }
+    x += avD + (float)(c->salaNVis - 1) * avPasso;
+    if (c->salaRotulo[0]) {
+      TxtLinha ls = txt_linha(TXT_G18M, c->salaRotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      x += 10.0f;
+      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, 0.92f * a);
+      x += (float)ls.w;
+    }
+    desenhou = 1;
+  }
   if (c->icone[0]) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
+    if (desenhou) x += 14.0f;
     if (c->corIcone == 1) { cr = 0.910f; cg = 0.659f; cb = 0.294f; }
     else if (c->corIcone == 2) ajustes_acento(&cr, &cg, &cb);
     gfx_icone((GfxRect){ x, yc - 11.0f, 22.0f, 22.0f }, c->icone, cr, cg, cb, a);
     x += 22.0f + 12.0f;
+    desenhou = 1;
   }
   if (c->respira) {
+    if (desenhou && !c->icone[0]) x += 14.0f;
     plrui_respira(x + 5.0f, yc, 10.0f, SDL_GetTicks(), a);
     x += 10.0f + 14.0f;
+    desenhou = 1;
   }
   if (c->texto[0]) {
+    if (desenhou && !c->icone[0] && !c->respira) x += 14.0f;
     TxtLinha lt = txt_linha_corta(TXT_HERO_META, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x;
 #endif
     txt_desenhar_alpha(lt, x, yc - (float)lt.h * 0.5f, a);
     x += (float)lt.w;
+    desenhou = 1;
   }
   if (c->pontos > 0) {
     float ar, ag, ab;
@@ -356,6 +441,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
       x += 8.0f + 7.0f;
     }
     x -= 7.0f;
+    desenhou = 1;
   }
   if (c->velCent != VEL_NORMAL) {
     char v[16];
@@ -364,14 +450,15 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     vel_rotulo(v, sizeof v, c->velCent);
     plrui_decimal(v);
     ajustes_acento(&ar, &ag, &ab);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira) x += 14.0f;
+    if (desenhou) x += 14.0f;
     lv = txt_linha(TXT_HERO_META, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
     txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a);
     x += (float)lv.w;
+    desenhou = 1;
   }
   if (c->fim[0]) {
     TxtLinha lf = txt_linha(TXT_HERO_META, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira || c->velCent != VEL_NORMAL) x += 16.0f;
+    if (desenhou) x += 16.0f;
     txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
@@ -441,6 +528,14 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
 }
 
 static void plrilha_desenharCorpo_(Uint32 agora);
+static float fadeReduzido(float atual, float alvo, float dt) {
+  float passo = (NV_MOTION_FADE_REDUCED_MS > 0 && dt > 0.0f)
+              ? (dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS) : 1.0f;
+  if (atual < alvo) { atual += passo; if (atual > alvo) atual = alvo; }
+  else if (atual > alvo) { atual -= passo; if (atual < alvo) atual = alvo; }
+  return anim_clamp(atual, 0.0f, 1.0f);
+}
+
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 static void cartaoCentro(Uint32 agora) {
   float dt = cenQuadro ? (float)(agora - cenQuadro) / 1000.0f : 1.0f / 60.0f;
@@ -453,10 +548,11 @@ static void cartaoCentro(Uint32 agora) {
     cenW = mola(&cenVW, cenW, alvoW, dt);
     cenH = mola(&cenVH, cenH, alvoH, dt); }
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
-    cenA = quer ? 1.0f : 0.0f; cenCorpoA = cenA;
+    cenA = fadeReduzido(cenA, quer ? 1.0f : 0.0f, dt);
+    cenCorpoA = cenA;
   } else {
-    cenA = anim_mola(cenA, quer ? 1.0f : 0.0f, dt, quer ? 10.0f : 12.0f);
-    cenCorpoA = anim_mola(cenCorpoA, quer ? 1.0f : 0.0f, dt, quer ? 10.0f : 26.0f);
+    cenA = anim_mola(cenA, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+    cenCorpoA = anim_mola(cenCorpoA, quer ? 1.0f : 0.0f, dt, quer ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
   }
   temCen = 0;
 #ifdef NV_SHOT_HOOKS
@@ -493,14 +589,6 @@ void plrilha_desenhar(Uint32 agora) {
   plrilha_desenharCorpo_(agora);
   cartaoCentro(agora);
   ESCALA_FIM();
-}
-
-static float fadeReduzido(float atual, float alvo, float dt) {
-  float passo = (NV_MOTION_FADE_REDUCED_MS > 0 && dt > 0.0f)
-              ? (dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS) : 1.0f;
-  if (atual < alvo) { atual += passo; if (atual > alvo) atual = alvo; }
-  else if (atual > alvo) { atual -= passo; if (atual < alvo) atual = alvo; }
-  return anim_clamp(atual, 0.0f, 1.0f);
 }
 
 static void plrilha_desenharCorpo_(Uint32 agora) {
@@ -608,7 +696,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       desempenho_corpo_tam(dsP, &bw, &bh);
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
-          : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, 12.0f); }
+          : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, NV_MOLA_TELA); }
     if (!quer) { alvoW = (red && W > 0.0f) ? W : PIL_H * 0.6f; alvoH = (red && H > 0.0f) ? H : PIL_H * 0.6f; }
     if (W <= 0.0f) { W = alvoW; H = alvoH; }
     W = mola(&vW, W, alvoW, dt);
@@ -616,13 +704,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   }
 
   if (red) A = fadeReduzido(A, quer ? 1.0f : 0.0f, dt);
-  else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, quer ? 9.0f : 12.0f);
+  else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
 
   { float alvoC = 0.0f;
     if (corpo && fabsf(H - alvoH) < 0.35f * alvoH && fabsf(W - alvoW) < 0.35f * alvoW) alvoC = 1.0f;
-    corpoA = red ? alvoC : anim_mola(corpoA, alvoC, dt, alvoC > corpoA ? 10.0f : 26.0f);
+    corpoA = red ? alvoC : anim_mola(corpoA, alvoC, dt, alvoC > corpoA ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
     if (!corpo && corpoA < 0.02f) { corpoA = 0.0f; temUlt = 0; } }
-  textoA = anim_mola(textoA, 1.0f, dt, 12.0f);
+  textoA = anim_mola(textoA, 1.0f, dt, NV_MOLA_TELA);
 
   baixaVisivel = !escondida && temPed && ped.baixa;
   { int sup = suprimida;

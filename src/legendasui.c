@@ -397,7 +397,7 @@ static void linhaCandidata(int i, int slot, const char *chave) {
 // Desconhecido ("").
 static const char *chaveIdioma(const char *cod) {
   if (!cod || !cod[0] || !strcasecmp(cod, "und") || !strcasecmp(cod, "mis") || !strcasecmp(cod, "zxx")) return "";
-  return ling_nome(cod);
+  return i18n(ling_nome(cod));
 }
 static int mesmoGrupo(const char *a, const char *b) { return !strcmp(chaveIdioma(a), chaveIdioma(b)); }
 static const char *nomeGrupo(const char *cod) {
@@ -648,7 +648,7 @@ static void montarLinhas(void) {
     // Signs & Songs main); the rows mark what the chosen slot plays.
     for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
       if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
-    if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|buscar");
+    if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|online");
   }
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
   // (a list was replaced), stay at the same position and adopt that row.

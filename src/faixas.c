@@ -618,7 +618,7 @@ static float chaveAudio, chaveNegrito;
 #if ASS_NOVO
 static float chaveLibass;
 #endif
-static int audioOutraVersao(void) { return audioext_tocando() || audioext_carregando(); }
+static int audioOutraVersao(void) { return audioext_url()[0] && (audioext_tocando() || audioext_carregando()); }
 static void moverChaves(float dt) {
   if (!aberta) return;
   if (!modo) chaveAudio = anim_mola(chaveAudio, audioOutraVersao(), dt, NV_MOLA_FOCO);

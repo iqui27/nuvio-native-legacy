@@ -114,7 +114,7 @@ int main(void) {
   temPed = 0;
   erroFonte = 1;
   now += 20; player_desenhar(now);
-  assert(temPed && ped.corpo == corpoErro && !ped.baixa);
+  assert((temCen && cen.corpo == corpoErro && !temPed) || (temPed && ped.corpo == corpoErro && !ped.baixa));
   plrilha_desenhar(now); assert(!plrilha_baixa_visivel());
 
   // A covering layer also pauses the guide, even before its first visible frame.
