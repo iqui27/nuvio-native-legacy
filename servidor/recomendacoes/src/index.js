@@ -1339,5 +1339,9 @@ export default {
     try { await env.DB.batch(limpezaParear(env, t)); } catch {}
     try { await env.DB.batch(limpezaCompanion(env, t)); } catch {}
     try { await env.DB.prepare("DELETE FROM ident_hora WHERE hora < ?").bind(t - 30 * 86400).run(); } catch {}
+    // Traducoes de legenda: expiradas somem de verdade — o texto nao pode
+    // ficar retido alem do prazo que o cache promete. Separado de proposito:
+    // sem a migracao 027 a tabela nao existe e nada mais pode falhar junto.
+    try { await env.DB.prepare("DELETE FROM ia_traducao_cache WHERE expira < ?").bind(t).run(); } catch {}
   },
 };

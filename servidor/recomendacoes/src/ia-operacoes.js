@@ -643,32 +643,12 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     const { pedido } = val;
     const t = agora();
     const pessoa_h = await contaHmac(env, quem);
-    const cotas = [
-      ["ia_traduzir:d:" + pessoa_h, IA_TRADUZIR_DIA, JANELA_DIA],
-      ["ia_traduzir:dia", tetoGlobal(env, IA_DIA_GLOBAL), JANELA_DIA],
-    ];
-    const deb = await debitarCotas(env, cotas, t, limitar);
-    if (!deb.ok) return erro("limite diario", 429);
 
-    // Segunda cota: caracteres traduzidos por dia por conta — traducao cobra
-    // por texto, nao so por requisicao (plano §2 custo e privacidade).
-    const chaveChars = "ia_traduzir_chars:d:" + pessoa_h;
-    const j = Math.floor(t / JANELA_DIA);
-    let charsUsados = 0;
-    try {
-      const row = await env.DB.prepare("SELECT n FROM limite WHERE chave = ? AND janela = ?")
-        .bind(chaveChars, j).first();
-      charsUsados = row?.n ?? 0;
-    } catch { /* sem leitura, segue conservador */ }
-    if (charsUsados + pedido.chars > IA_TRADUZIR_CHARS_DIA) {
-      await deb.devolver();
-      return erro("limite diario de traducao", 429);
-    }
-
-    // Cache privado: mesmo bloco/impressao/edicao/idiomas/modelo evita
-    // segunda cobranca em repeticao de chamada.
+    // Cache ANTES de qualquer cota: repetir traducao ja feita nao precisa de
+    // inferencia nenhuma, entao quota esgotada nao pode derrubar o que esta
+    // guardado (plano §4.4 — evitar segunda cobranca pela mesma repeticao).
     const cfg = configurarLlm(env);
-    if (!cfg.ok) { await deb.devolver(); return erro("ia sem configuracao", 503); }
+    if (!cfg.ok) return erro("ia sem configuracao", 503);
     // O cache e por conta+PERFIL (plano §4.4): o hmac do pedido inteiro do
     // perfil entra na chave — dois perfis da mesma conta nunca dividem traducao.
     const perfil_h = await hmacHex(env.FAROL_SAL, String(quem.id));
@@ -677,34 +657,63 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
       pedido.idioma_origem, pedido.idioma_alvo, cfg.modelo, pedido.conjunto,
       pedido.blocos.map((b) => b.id + ":" + b.texto).join(""),
     ].join("|"));
+    const ids = new Set(pedido.blocos.map((b) => b.id));
     const cacheado = await cacheTraducaoLer(env, chaveCache);
     if (cacheado) {
-      const ids = new Set(pedido.blocos.map((b) => b.id));
       const fin = validarRespostaTraduzir(JSON.stringify({ falas: cacheado }), ids);
-      if (fin.ok) {
-        await deb.devolver(); // acerto de cache nao cobra requisicao
-        return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 1 });
-      }
+      if (fin.ok) return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 1 });
     }
+
+    // Perda de cache: agora sim debita. Cotas de requisicao por conta e global,
+    // separadas do assistente (plano §2 — limite proprio por operacao).
+    const cotas = [
+      ["ia_traduzir:d:" + pessoa_h, IA_TRADUZIR_DIA, JANELA_DIA],
+      ["ia_traduzir:dia", tetoGlobal(env, IA_DIA_GLOBAL), JANELA_DIA],
+    ];
+    const deb = await debitarCotas(env, cotas, t, limitar);
+    if (!deb.ok) return erro("limite diario", 429);
+
+    // Cota de caracteres ATOMICA e ANTES da inferencia: o upsert com RETURNING
+    // debita no mesmo passo em que mede — duas traducoes concorrentes nao
+    // passam juntas do teto. Se a inferencia falhar ou a resposta for invalida,
+    // os caracteres sao devolvidos junto com a cota de requisicao.
+    const chaveChars = "ia_traduzir_chars:d:" + pessoa_h;
+    const j = Math.floor(t / JANELA_DIA);
+    const devolverChars = async () => {
+      await env.DB.prepare("UPDATE limite SET n = MAX(0, n - ?) WHERE chave = ? AND janela = ?")
+        .bind(pedido.chars, chaveChars, j).run().catch(() => {});
+    };
+    let rowChars = null;
+    try {
+      rowChars = await env.DB.prepare(
+        "INSERT INTO limite (chave, janela, n, expira) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(chave) DO UPDATE SET " +
+        "n = CASE WHEN limite.janela >= excluded.janela THEN limite.n + excluded.n ELSE excluded.n END, " +
+        "janela = MAX(limite.janela, excluded.janela), " +
+        "expira = MAX(limite.expira, excluded.expira) RETURNING n"
+      ).bind(chaveChars, j, pedido.chars, (j + 1) * JANELA_DIA).first();
+    } catch { /* sem escrita, segue conservador e recusa */ }
+    if ((rowChars?.n ?? IA_TRADUZIR_CHARS_DIA + 1) > IA_TRADUZIR_CHARS_DIA) {
+      await devolverChars();
+      await deb.devolver();
+      return erro("limite diario de traducao", 429);
+    }
+    const falhar = async (mensagem, status) => {
+      await devolverChars();
+      await deb.devolver();
+      return erro(mensagem, status);
+    };
 
     const carga = {
       idioma_origem: pedido.idioma_origem, idioma_alvo: pedido.idioma_alvo,
       titulo: pedido.titulo, falas: Object.fromEntries(pedido.blocos.map((b) => [b.id, b.texto])),
     };
     const res = await chamarLlmJson(cfg, PROMPT_TRADUZIR, carga, fetchFn);
-    if (!res.ok) { await deb.devolver(); return erro("ia indisponivel", res.status); }
-    const ids = new Set(pedido.blocos.map((b) => b.id));
+    if (!res.ok) return falhar("ia indisponivel", res.status);
     const fin = validarRespostaTraduzir(res.texto, ids);
-    if (!fin.ok) { await deb.devolver(); return erro("ia invalida", fin.status); }
+    if (!fin.ok) return falhar("ia invalida", fin.status);
 
     await cacheTraducaoGravar(env, chaveCache, fin.resposta.falas, 30 * JANELA_DIA);
-    await env.DB.prepare(
-      "INSERT INTO limite (chave, janela, n, expira) VALUES (?, ?, ?, ?) " +
-      "ON CONFLICT(chave) DO UPDATE SET " +
-      "n = CASE WHEN limite.janela >= excluded.janela THEN limite.n + excluded.n ELSE excluded.n END, " +
-      "janela = MAX(limite.janela, excluded.janela), " +
-      "expira = MAX(limite.expira, excluded.expira)"
-    ).bind(chaveChars, j, pedido.chars, (j + 1) * JANELA_DIA).run().catch(() => {});
     return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 0 });
   } catch {
     return erro("ia falhou", 500);

@@ -289,3 +289,72 @@ test("todas as rotas: rejeitam campo desconhecido e prototipo envenenado", () =>
   const envenenado = JSON.parse('{"conjunto":"a","tipo":"filme","capacidades":{},"rede":{"vazao_mbps":10},"candidatas":[],"__proto__":{"x":1}}');
   assert.equal(validarPedidoFontes(envenenado).ok, false);
 });
+test("traduzir: cache responde mesmo com cota de requisicao esgotada", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:conta-tr:1" };
+  // Fake que responde com os MESMOS ids recebidos — cobertura exata sempre.
+  const fetchContado = async (_url, opts) => {
+    const carga = JSON.parse(opts.body);
+    const cargaUser = JSON.parse(carga.messages[1].content);
+    const falas = {};
+    for (const id of Object.keys(cargaUser.falas)) falas[id] = id === "b1" ? "Olá, como vai?" : "traduzido";
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ falas }) } }] }) };
+  };
+  // Enche o cache com uma inferencia.
+  const r1 = await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
+  assert.equal(r1.status, 200);
+  // Estoura a cota diaria de requisicoes na marra.
+  const { IA_TRADUZIR_DIA } = await import("./src/ia-operacoes.js");
+  for (let i = 0; i < IA_TRADUZIR_DIA + 2; i++) {
+    const p = { ...pedidoTraduzirBase(), conjunto: "outro" + i, blocos: [{ id: "z" + i, texto: "unique text " + i }] };
+    await rotaIaTraduzir(env, quem, p, h, limitar, fetchContado);
+  }
+  // Mesmo com 429 garantido em pedido novo, o cacheado original responde 200.
+  const pNovo = { ...pedidoTraduzirBase(), conjunto: "novo99", blocos: [{ id: "z9", texto: "brand new text" }] };
+  const rNovo = await rotaIaTraduzir(env, quem, pNovo, h, limitar, fetchContado);
+  assert.equal(rNovo.status, 429);
+  const r2 = await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
+  assert.equal(r2.status, 200);
+  const d2 = await r2.json();
+  assert.equal(d2.cache, 1);
+  assert.equal(d2.falas.b1, "Olá, como vai?");
+});
+
+test("traduzir: fala com quebra de linha e aceita na ida e na volta", async (t) => {
+  const p = pedidoTraduzirBase();
+  p.blocos = [{ id: "b1", texto: "linha um\nlinha dois" }];
+  assert.equal(validarPedidoTraduzir(p).ok, true);
+  const ids = new Set(["b1"]);
+  const r = validarRespostaTraduzir(JSON.stringify({ falas: { b1: "linha um\nlinha dois" } }), ids);
+  assert.equal(r.ok, true);
+});
+
+test("traduzir: edicao com mesmo comprimento nao reusa cache", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:conta-tr:1" };
+  let chamadas = 0;
+  const fetchContado = async () => {
+    chamadas++;
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({ falas: { b1: "T1", b2: "T2" } }) } }] }),
+    };
+  };
+  await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
+  assert.equal(chamadas, 1);
+  // Mesmos ids e MESMO comprimento de texto, conteudo diferente: inferencia nova.
+  const p2 = pedidoTraduzirBase();
+  p2.blocos = [
+    { id: "b1", texto: "Xello, how are you?" },
+    { id: "b2", texto: "[i]X never said that.[/i]" },
+  ];
+  const r2 = await rotaIaTraduzir(env, quem, p2, h, limitar, fetchContado);
+  assert.equal(r2.status, 200);
+  const d2 = await r2.json();
+  assert.equal(d2.cache, 0);
+  assert.equal(chamadas, 2);
+});
