@@ -105,6 +105,34 @@ int main(void) {
   player_abrir(0, NULL); player_definir_episodio(5, 4);
   posplay_recuar(); posplay_aguardar_busca(1);
   assert(!posplay_visivel() && !pedir());
-  puts("posplay_recuo: contagem configuravel/antecipada, pedido automatico, amostra antiga, OK manual e troca de titulo ok");
+  // M9 (10/12): Mais como este e SEMPRE overlay sobre video 1920x1080 (zero recuo HW).
+  { CatItem filme = {0};
+    const char *titulos[] = {"Duna", "Blade Runner 2049", "A Chegada", "Ex Machina"};
+    const char *anos[] = {"2024", "2017", "2016", "2014"};
+    const char *posters[] = {"", "", "", ""};
+    strcpy(filme.imdb, "tt15239678"); strcpy(filme.tipo, "movie");
+    cat_definir(&filme, 1);
+    extras_shot_relacionados(titulos, anos, posters, 4);
+    posplay_fechar();
+    assert(posplay_abrir_relacionados(0) == 1);
+    assert(posplay_visivel() && posplay_sobre_video() == 1);
+    assert(tecla(SDLK_SPACE) == 0); // Play/Pause segue ao player
+    assert(tecla(SDLK_RIGHT) == 1 && posplay_teste_foco() == 1);
+    assert(tecla(SDLK_AC_BACK) == 1 && !posplay_visivel() && !posplay_sobre_video());
+    extras_shot_relacionados(titulos, anos, posters, 0);
+    cat_definir(&c, 1); cat_definir_episodios(0, eps, 2);
+    player_abrir(0, NULL); player_definir_episodio(5, 3);
+  }
+  // P5b sob P5c: pausar_por_avaliacao congela contagem e escurece para 55%, retomando ao fechar.
+  abrirContagem();
+  posplay_pausar_por_avaliacao(1);
+  assert(posplay_pausado_por_avaliacao() == 1);
+  posplay_atualizar(.016f, 20000, 3600, 3600, 1, 0, 1);
+  assert(posplay_visivel() && !pedir()); // contagem congelada enquanto P5c esta aberta
+  posplay_pausar_por_avaliacao(0);
+  assert(posplay_pausado_por_avaliacao() == 0);
+  posplay_atualizar(.016f, 25000, 3600, 3600, 1, 0, 1);
+  assert(!posplay_visivel() && pedir());
+  puts("posplay_recuo: M9 overlay-only, P5b pausado sob P5c, contagem configuravel/antecipada, OK manual e troca de titulo ok");
   return 0;
 }

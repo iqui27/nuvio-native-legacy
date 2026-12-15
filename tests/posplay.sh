@@ -9,12 +9,19 @@ for source in src/*.c src/dts/*.c; do
 done
 flags=(-DNV_SHOT_HOOKS)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
+if [ "$(uname -s)" = Darwin ]; then
+  inc=(-Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  inc=(-Isrc $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib))
+  libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib) -ldl -pthread -lm)
+  flags+=(-DNV_LINUX_DESKTOP)
+fi
 # Liga o app inteiro menos o main, como tests/player.sh: posplay.c fala com
 # catalogo, extras e video. Nenhuma janela e aberta — posplay_atualizar nao
 # desenha, e e so ele e posplay_evento que este teste exercita.
-cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/posplay.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-posplay-tests \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/posplay.c "${inc[@]}" -o ${TMPDIR:-/tmp}/nuvio-posplay-tests \
+  -O1 -g "${libs[@]}" \
   -Wno-deprecated-declarations -Wno-macro-redefined
 ${TMPDIR:-/tmp}/nuvio-posplay-tests "$@"
 

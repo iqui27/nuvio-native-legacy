@@ -49,6 +49,24 @@ int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T3
 int  juntosui_aberta(void);                      // alguma camada nossa com foco
 // Desenha relogio + avatar padrao da ilha (TEvQG) quando shared sheets (Fontes) precisam compor no header.
 void juntosui_desenhar_relogio(float rightEdge, float y, float a);
+// F11-31 (P12): resumo da sala para a unica Ilha ixXfD do player (V/R/B + "Sala · N")
+// e linha meta do OSD ("Sala sincronizada · anfitriao: ..."), substituindo a 2a pilula solta.
+typedef struct {
+  int ativo;
+  int nMembros;
+  int nVisiveis;
+  char iniciais[5][8];
+  char avatares[5][256];
+  char nomes[5][64];
+  char ids[5][96];
+  int online[5];
+  int carregando[5];
+  unsigned cores[5];
+  int souAnfitriao;
+  char anfitriao[64];
+  char rotuloSala[32];
+} JuntosIlhaResumo;
+int  juntosui_ilha_resumo(JuntosIlhaResumo *out);
 // "Sair da sessao" confirmado com o player aberto: 1 uma vez, e o app fecha o
 // player pelo caminho normal do VOLTAR.
 int  juntosui_pediu_fechar_player(void);
