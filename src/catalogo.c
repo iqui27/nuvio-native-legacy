@@ -3,6 +3,7 @@
 #include "jfid.h"
 #include "catalogo.h"
 #include "idbase.h"
+#include "armids.h"
 #include "tendencia.h"
 #include "artereserva.h"
 // FRACO: os testes leves compilam catalogo.c sozinho (tests/catcache.sh e
@@ -2458,9 +2459,58 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
     }
     // Sem id publicado nao se inventa o endereco de um especial do addon.
     if (t == 0 && !idbase_e_imdb(c->imdb)) return 0;
-    // Sem o video: a convencao dos addons de anime e "<id>:<episodio>".
+    // Sem o video: a convencao "<id>:<episodio>" e a dos addons de anime.
+    // Para id proprio que NAO e de anime nao ha contrato conhecido — entao se
+    // procura um SINAL VERIFICAVEL na propria serie: os videos irmaos que o
+    // /meta publicou com id. Se algum irmao tem id "<base>:<num>:<num>", o
+    // addon fala temporada+episodio e o fallback monta nesse formato; se so
+    // ha irmao "<base>:<num>", fala episodio absoluto. Sem irmao publicado
+    // (contrato desconhecido, id opaco) o comportamento e o de sempre.
     if (!idbase_e_imdb(c->imdb)) {
-      snprintf(dst, tam, "%s:%d", base, e);
+      int formato = arm_id_anime(base) ? 0 : -1;  // 0=":e", 1=":t:e", -1=sem sinal
+      if (formato < 0) {
+        // O sinal so vale INEQUIVOCO: todos os irmaos com id legivel concordam
+        // no formato, e no formato temporada+episodio os numeros do id sao os
+        // das coordenadas publicadas do proprio irmao — "base:99:88" no
+        // episodio t1e4 nao comprova formato nenhum. Um conflito, uma
+        // abreviacao da base ou um formato ambiguo devolvem o comportamento
+        // de sempre, em qualquer ordem de varredura.
+        int idx2 = cat_indice_titulo(c->imdb, indiceItem);
+        int nn = idx2 >= 0 ? cat_n_episodios(idx2) : 0, j;
+        int vistote = 0, vistoabs = 0, conflito = 0;
+        size_t lb = strlen(base);
+        for (j = 0; j < nn && !conflito; j++) {
+          const CatEp *irmao = cat_episodio(idx2, j);
+          const char *r;
+          int d1 = 0, d2 = 0, n1 = 0, n2 = 0;
+          if (!irmao || !irmao->vid[0]) continue;
+          if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
+          r = irmao->vid + lb + 1;
+          while (*r >= '0' && *r <= '9') { n1 = n1 * 10 + (*r - '0'); r++; d1++; }
+          if (!d1) continue;                            // opaco: nao e sinal
+          if (!*r) {
+            vistoabs = 1;
+            if (vistote) conflito = 1;                  // misturou os dois formatos
+          } else if (*r == ':') {
+            const char *r2 = r + 1;
+            while (*r2 >= '0' && *r2 <= '9') { n2 = n2 * 10 + (*r2 - '0'); r2++; d2++; }
+            if (d2 && !*r2) {
+              // so comprova o formato se os numeros sao os das coordenadas
+              // publicadas do proprio episodio; senao e ambiguo
+              if (n1 == irmao->temporada && n2 == irmao->episodio) {
+                vistote = 1;
+                if (vistoabs) conflito = 1;
+              } else conflito = 1;
+            }
+            // "<base>:<num>:<lixo>" e ambiguo: nao e sinal, nao e conflito
+          }
+        }
+        if (!conflito && vistote) formato = 1;
+        else if (!conflito && vistoabs) formato = 0;
+        else formato = 0;   // sem sinal ou conflito: comportamento anterior
+      }
+      if (formato == 1) snprintf(dst, tam, "%s:%d:%d", base, t, e);
+      else snprintf(dst, tam, "%s:%d", base, e);
       return 1;
     }
   }
