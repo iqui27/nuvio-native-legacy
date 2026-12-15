@@ -90,7 +90,8 @@ int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar ve
     // A prioridade e consultada a cada rodada: quem responde so le memoria
     // propria — nao toca em nada da corrida — e o resultado vale ate a
     // proxima chamada, entao pode ser lido aqui dentro sem risco.
-    const int *ord = p->prio ? p->prio(p->prioU, k) : NULL;
+    int pinPos = -1;
+    const int *ord = p->prio ? p->prio(p->prioU, k, &pinPos) : NULL;
     if (ord) {
       // COM RECOMENDACAO: a ordem do worker rege a preferencia ENTRE AS QUE JA
       // SERVEM — e nunca a espera. Uma pendente promovida nao pode segurar a
@@ -100,12 +101,21 @@ int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar ve
       // primeira que serve NA ORDEM DO WORKER, no momento em que existir uma;
       // so se nenhuma serve ainda e que a corrida espera (como sempre esperou,
       // nem um milissegundo a mais que sem a recomendacao).
-      for (qq = 0; qq < k; qq++) {
-        q = ord[qq];
-        if (q < 0 || q >= k) continue;
-        if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
+      // A posicao pregada mantem a semantica local ate sucesso ou falha:
+      // verificando, espera (exatamente o que a ordem sem IA faria — nao e
+      // espera acrescentada); servindo, vence; falhando, sai do caminho.
+      if (pinPos >= 0 && pinPos < k) {
+        if (p->estado[pinPos] == P_SERVE) venceu = fila[pinPos];
+        else if (p->estado[pinPos] == P_ESPERA) espera = 1;
       }
-      if (venceu < 0)
+      if (venceu < 0 && !espera) {
+        for (qq = 0; qq < k; qq++) {
+          q = ord[qq];
+          if (q < 0 || q >= k || q == pinPos) continue;
+          if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
+        }
+      }
+      if (venceu < 0 && !espera)
         for (q = 0; q < k; q++)
           if (p->estado[q] == P_ESPERA) { espera = 1; break; }
     } else {

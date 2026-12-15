@@ -3748,9 +3748,10 @@ static void loteDisparar(void) {
 // fio, antes da corrida, e nao mudam durante ela; a ordem em si sai do estado
 // do fonteia, que tem a trava propria por dentro.
 typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; int pin; int antecipada; } IaPrioCtx;
-static const int *iaPrioridadeCorrida(void *u, int k) {
+static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
   IaPrioCtx *cx = u;
   int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
+  if (pinPos) *pinPos = -1;
   if (!cx || k > FONTEPARALELA_MAX) return NULL;
   // Fonte ja publicada pela antecipada ("tocar enquanto confere"): o player
   // abriu com ela e trocar a escolha por recomendacao seria trocar fonte
@@ -3768,7 +3769,14 @@ static const int *iaPrioridadeCorrida(void *u, int k) {
   // rank -2 = preferida pregada (sempre primeiro), -1 = nao ranqueada (fim),
   // >= 0 = ordem do worker.
   for (q = 0; q < k; q++) if (!(cx->pin && q == 0) && rankPos[q] == -1) rankPos[q] = (1 << 30);
-  if (cx->pin) rankPos[0] = -2;
+  if (cx->pin) {
+    rankPos[0] = -2;
+    // A preferida pregada e sempre a posicao 0 (a montagem da fila a colocou
+    // la): ela mantem a semantica local — verificando, a decisao espera como
+    // a corrida sem IA esperaria; servindo, vence; falhando, a cauda segue o
+    // worker. Devolvida ao scan pelo pinPos.
+    if (pinPos) *pinPos = 0;
+  }
   for (q = 1; q < k; q++) {
     int v = cx->ord[q], j;
     long rv = rankPos[v];

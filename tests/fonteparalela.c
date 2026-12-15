@@ -44,15 +44,17 @@ static void soltarCena(void *u) {
 
 // PRIORIDADE VIVA: permutacao controlada pelo teste; "viva" de verdade —
 // o scan pergunta a cada rodada, e a resposta pode mudar no meio da corrida.
-typedef struct { const int *ord; int chave; } PrioT;
-static const int *prioFixa(void *u, int k) {
+typedef struct { const int *ord; int chave; int pin; } PrioT;
+static const int *prioFixa(void *u, int k, int *pinPos) {
   PrioT *pt = u; (void)k;
+  if (pinPos) *pinPos = pt->pin;
   return pt->ord;
 }
 // Reordena so depois que as duas verificacoes ja comecaram — como a resposta
 // do worker que chega com a corrida em andamento.
-static const int *prioTardia(void *u, int k) {
+static const int *prioTardia(void *u, int k, int *pinPos) {
   PrioT *pt = u; (void)k;
+  if (pinPos) *pinPos = pt->pin;
   return pt->chave ? pt->ord : NULL;
 }
 static int invertida[4] = { 1, 0, 2, 3 };
@@ -137,8 +139,11 @@ int main(void) {
   // 9. PRIORIDADE VIVA (o caso dos links diretos, fonteia): a decisao da
   // corrida segue a ordem informada pelo gancho, nao a da fila.
   { PrioT pt;
-    cena(&c); c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 5; c.ms[1] = 5;
-    pt.ord = invertida;
+    // Deterministico: a posicao 1 completa antes (5 ms contra 60 ms) — se a
+    // ordem do worker vale, ela vence no instante em que serve; se valesse a
+    // fila, a 0 venceria ao completar.
+    cena(&c); c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 60; c.ms[1] = 5;
+    pt.ord = invertida; pt.pin = -1;
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
     CONFERE(r == 1, "gancho invertido: a segunda da fila vence (r=%d)", r);
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, NULL, NULL);
@@ -152,7 +157,7 @@ int main(void) {
     // aos 20 ms — antes da 0 terminar. Sem gancho a 0 venceria porque a
     // varredura prefere a ordem da fila; com a inversao tardia a 1 vence.
     c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 200; c.ms[1] = 5;
-    pt.chave = 0; pt.ord = invertida;
+    pt.chave = 0; pt.ord = invertida; pt.pin = -1;
     { pthread_t flip;
       // liga a chave daqui a pouco, em fio auxiliar simples
       void *liga(void *a) { usleep(20000); ((PrioT *)a)->chave = 1; return NULL; }
@@ -169,7 +174,7 @@ int main(void) {
   { PrioT pt;
     long dt;
     cena(&c); c.boa[0] = 1; c.ms[0] = 5; c.boa[1] = 1; c.ms[1] = 200;
-    pt.ord = invertida;
+    pt.ord = invertida; pt.pin = -1;
     t0 = agora();
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
     dt = agora() - t0;
@@ -195,12 +200,46 @@ int main(void) {
     // volta a NULL, como numa geracao invalidada) devolve a varredura a ordem
     // da fila sem travar nem decidir errado.
     cena(&c); c.boa[0] = 1; c.ms[0] = 60; c.boa[1] = 1; c.ms[1] = 5;
-    pt.chave = 1; pt.ord = invertida;
+    pt.chave = 1; pt.ord = invertida; pt.pin = -1;
     { pthread_t flip;
       void *corta(void *a) { usleep(20000); ((PrioT *)a)->chave = 0; return NULL; }
       pthread_create(&flip, NULL, corta, &pt); pthread_detach(flip); }
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioTardia, &pt);
     CONFERE(r >= 0, "ordem sumindo no meio da corrida: decisao sai normalmente (r=%d)", r);
+    usleep(300000); }
+
+  // 11. PREFERIDA PREGADA com tres candidatas (o caso real): fila A,B,C, A
+  // preferida do usuario. O worker sugere C,B,A e o gancho devolve A,C,B com
+  // pinPos=0. Com A verificando e C ja servindo, a decisao ESPERA A — exata-
+  // mente o que a ordem sem IA faria — e se A serve, A vence. Sem a guarda,
+  // C abria na hora e a preferencia explicita do usuario era atravessada.
+  { PrioT pt;
+    static int ordemACB[3] = { 0, 2, 1 };
+    long dt;
+    // A lenta mas servindo (120 ms), C rapida (5 ms): A tem de vencer aos 120.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 120; c.boa[1] = 1; c.ms[1] = 60; c.boa[2] = 1; c.ms[2] = 5;
+    pt.ord = ordemACB; pt.pin = 0; pt.chave = 1;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 0 && dt >= 110, "preferida pregada verificando: decisao espera por ela e ela vence (r=%d, %ld ms)", r, dt);
+    usleep(300000);
+    // A falha: cai fora e a cauda segue o worker — C (pos 2) vence B mesmo B
+    // sendo mais rapida na fila? nao: C e mais rapida E preferida do worker.
+    cena(&c); c.boa[0] = 0; c.ms[0] = 30; c.boa[1] = 1; c.ms[1] = 80; c.boa[2] = 1; c.ms[2] = 5;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 2 && dt < 90, "preferida falhou: cauda segue o worker sem esperar A (r=%d, %ld ms)", r, dt);
+    usleep(300000);
+    // SEM pin a mesma corrida abre C na hora — a primeira escolha sem pin nao
+    // e prejudicada pela guarda.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 120; c.boa[1] = 1; c.ms[1] = 60; c.boa[2] = 1; c.ms[2] = 5;
+    pt.pin = -1;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 2 && dt < 100, "sem pin: a recomendada que ja serve abre na hora (r=%d, %ld ms)", r, dt);
     usleep(300000); }
 
   if (falhas) { printf("fonteparalela: %d falha(s)\n", falhas); return 1; }
