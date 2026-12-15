@@ -25,6 +25,7 @@ int senseui_ilha_resposta_titulos(char *titulo, size_t tam, int *idx, int max);
 void senseui_ilha_consumir(void);
 void senseui_abrir_frase(const char *frase);
 void senseui_abrir_pedido(SensePedidoLocal pedido);
+void senseui_pedido_dock(SensePedidoLocal pedido);
 void senseui_fechar(void);
 void senseui_encerrar(void);
 int  senseui_aberto(void);

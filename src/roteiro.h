@@ -7,4 +7,5 @@ void roteiro_quadro(void);
 void roteiro_antes_swap(SDL_Window *win);
 int  roteiro_quer_sair(void);
 int  roteiro_evento(SDL_Event *e);
+int  roteiro_perfil_frio(void);
 #endif

@@ -15,7 +15,10 @@ Legenda:
 |---|---|
 | D8-01 Aba padrão, D8-11 Destaque, D8-15 Curtos para hoje, D8-16 Motivos | Cena de teste |
 | D8-02 Só nesta TV | Verificado no app real (tests/roteiros/d8-02-so-nesta-tv.txt): cartão aparece no perfil «Só nesta TV»; «Rever permissão» abre Ajustes › Farol com foco em «Só nesta TV». No formato composto o cartão fica abaixo dos filtros (mesma posição do D8-04); a prancha mostra a lista simples. Saúde tem prioridade quando há os dois. |
-| D8-03 Calibração pendente | Não feito |
+| D8-03 Calibração pendente | Verificado no app real (tests/roteiros/d8-03-calibrar.txt; o comando `frio` do roteiro só zera o nível de gosto, porque a conta real sempre tem histórico). Cartão como vzlyD: «Escolha 5 · faltam N títulos», barra N de 5 pelo rascunho do perfil, Continuar | Depois. Continuar abre o O3 e Voltar retorna à Dock com o foco em Continuar; Depois esconde o cartão até o app reabrir (rascunho fica). |
+| Ordem da Dock (SENSE.md 5) | Corrigido: campo → avisos → filtros → conteúdo também no formato com saudação (antes os avisos ficavam abaixo dos filtros). |
+| Campo em repouso | Corrigido: fora do foco é vidro escuro (#0E0F12 80 % + fio); a luz do Sense só acende com o foco (vzlyD/d6AEN). |
+| Pedidos abertos da Dock | Escolha 5, Avaliar TV, Sofá e Família voltam à Dock no Voltar (como a frase D8-08). |
 | D8-05 Saúde na Dock | **Verificado no app real** (roteiro `tests/roteiros/d8-05-saude.txt`): resumo, cartões de problema, tabelas, Diagnosticar/Avaliar TV, Baixo rola, Voltar volta aos filtros |
 | D8-06 Fim da lista (O que o Sense mudou + Desfazer) | Código feito; sem quarentena real no Mac para fotografar |
 | D8-04 Aviso de Saúde | Código + cena de teste; sem problema real no Mac (sem problema, nada muda — verificado) |

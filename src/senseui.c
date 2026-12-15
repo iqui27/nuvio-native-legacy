@@ -848,6 +848,12 @@ void senseui_frase_dock(const char *frase) {
   senseui_abrir_frase(frase);
   daDock = 1;
 }
+/* D8-03: o pedido que nasce na Dock (Escolha 5, Avaliar TV, Sofa, Familia)
+ * volta a Dock no Voltar, como a frase (D8-08). */
+void senseui_pedido_dock(SensePedidoLocal pedido) {
+  senseui_abrir_pedido(pedido);
+  daDock = 1;
+}
 void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
   daDock = 1;

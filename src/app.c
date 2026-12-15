@@ -10172,16 +10172,16 @@ void app_atualizar(float dt, Uint32 agora) {
         resolver_abrir_diagnostico();
       } else if (sAcao == SP_SENSE_AVALIAR_TV) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_AVALIAR_TV };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_ESCOLHA5) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_ESCOLHA5 };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_SOFA) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_SOFA };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_FAMILIA) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_FAMILIA, .arg = sArg ? sArg : 1 };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_GOSTO) {
         if (sArg == 2) ajustes_abrir_na_permissao_sense();   /* D8-02 */
         else ajustes_abrir_no_gosto();

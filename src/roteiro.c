@@ -30,6 +30,9 @@ static int nPassos, atual, ativo, fotoPendente, serieResta, serieIntervalo, seri
 static Uint32 proximo, serieProx;
 static char saida[512] = "/tmp", fotoNome[200];
 static SDL_Window *rtJanela;
+/* "frio": so o nivel de gosto do perfil vira 0 (sem criar perfil na conta). */
+static int rtFrio;
+int roteiro_perfil_frio(void) { return rtFrio; }
 /* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
    macOS (SIGSEGV dentro do SDL); main.c le esta fila antes do SDL_PollEvent */
 static SDL_Event fila[256];
@@ -135,6 +138,7 @@ void roteiro_quadro(void) {
     } else if (!strcmp(p->cmd, "foto")) { snprintf(fotoNome, sizeof fotoNome, "%s", p->arg); fotoPendente = 1; }
     else if (!strcmp(p->cmd, "serie")) { serieResta = p->n; serieIntervalo = p->ms; serieIdx = 0; serieProx = agora; }
     else if (!strcmp(p->cmd, "sair")) { querSair = 1; }
+    else if (!strcmp(p->cmd, "frio")) { rtFrio = 1; }   /* perfil sem sinal de gosto (D8-01/03) */
     printf("[roteiro] %s %s\n", p->cmd, p->arg); }
 }
 
