@@ -45,6 +45,7 @@
 #define BOLHAS            3
 #define FOLHA_AMIGOS      8
 #define QR_VALIDADE_MS 600000u
+#define PEDIDO_PRAZO_MS 30000u
 #define T39_DURACAO_MS  4000u
 #define FOLHA_ENTRADA_MS 260.0f
 #define PERGUNTA_MS      220.0f
@@ -119,6 +120,7 @@ static char cod[7] = "000000";
 static int codPos, codigoDeFolha;
 static const char *COD_ALFA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 static char pedidoId[96], pedidoNome[64], pedidoAv[256];
+static Uint32 pedidoAte;
 static JuntosConvite conv;
 static Uint32 okDesceEm, agoraUlt;
 static SDL_Event okEvento;
@@ -490,6 +492,16 @@ static void textoAcao(const JsEvento *e, char *t, size_t n) {
   }
 }
 
+static void responderPedido(int aceitar) {
+  if (camada != CAMADA_PEDIDO) return;
+  const JsMotor *m = juntos_motor();
+  camada = lobbyAberto ? CAMADA_SALA : CAMADA_NADA;
+  foco = focoSala;
+  // A entrada pode chegar antes da atualização do quadro que encerra o prazo.
+  if (m && juntos_sou_anfitriao())
+    jsm_aceitar((JsMotor *)m, pedidoId, aceitar && !SDL_TICKS_PASSED(SDL_GetTicks(), pedidoAte));
+}
+
 void juntosui_evento(const JsEvento *e) {
   if (!juntos_no_player()) return;
   const JsMotor *m = juntos_motor();
@@ -525,10 +537,18 @@ void juntosui_evento(const JsEvento *e) {
     case JSV_FRASE: poeBolha(e->quem, NULL, frase(e->k), BOLHA_MS + 1000); break;
     case JSV_CHAT: poeBolha(e->quem, "aj_message-square", e->txt, CHAT_MS); break;
     case JSV_PEDIDO:
+      // Na troca de anfitrião o relay pode reenviar o pedido antes do novo retrato da sala.
+      if (!e->quem[0]) break;
+      if (camada == CAMADA_PEDIDO) {
+        if (!strcmp(pedidoId, e->quem)) break;
+        responderPedido(0);
+      }
+      if (camada == CAMADA_SALA) focoSala = foco;
       snprintf(pedidoId, sizeof pedidoId, "%s", e->quem);
       snprintf(pedidoNome, sizeof pedidoNome, "%s", e->nome[0] ? e->nome : "?");
       snprintf(pedidoAv, sizeof pedidoAv, "%s", e->txt);
-      camada = CAMADA_PEDIDO; foco = 0;
+      pedidoAte = SDL_GetTicks() + PEDIDO_PRAZO_MS;
+      camada = CAMADA_PEDIDO; foco = 1;
       break;
     case JSV_PEDIR_PAUSA: {
       const char *quemNome = nomeDe(e->quem, e->txt);
@@ -1352,12 +1372,10 @@ int juntosui_evento_sdl(const SDL_Event *e) {
       }
       return 1;
     case CAMADA_PEDIDO:
-      if (k == SDLK_LEFT) foco = 0;
+      if (nv_tecla_voltar(e)) responderPedido(0);
+      else if (k == SDLK_LEFT) foco = 0;
       else if (k == SDLK_RIGHT) foco = 1;
-      else if (ehOk(k) || nv_tecla_voltar(e)) {
-        if (m) jsm_aceitar((JsMotor *)m, pedidoId, ehOk(k) && foco == 0);
-        camada = CAMADA_NADA;
-      }
+      else if (ehOk(k)) responderPedido(foco == 0);
       return 1;
     case CAMADA_REACOES: {
       int n = linhaReacao == 0 ? 6 : 4;
@@ -1401,6 +1419,7 @@ void juntosui_atualizar(Uint32 agora) {
     camada = CAMADA_NADA;
   if (!noPlayer() && (camada == CAMADA_REACOES || camada == CAMADA_PAINEL)) camada = CAMADA_NADA;
   if (camada == CAMADA_PAINEL && central_aberta()) camada = CAMADA_NADA;
+  if (camada == CAMADA_PEDIDO && SDL_TICKS_PASSED(agora, pedidoAte)) responderPedido(0);
 
   const JsMotor *sala = juntos_motor();
   if (qrPendente && sala && sala->conectado) { qrPendente = 0; juntos_pedir_celular(); }
@@ -1409,7 +1428,7 @@ void juntosui_atualizar(Uint32 agora) {
     if (eu && !strcmp(eu->st, "pronto")) { t38SemFonteLocal = 0; t38NenhumaFonte = 0; }
     else if (eu && !strcmp(eu->st, "semfonte")) t38SemFonteLocal = 1;
   }
-  if (cinema == 0 && lobbyAberto && !stream_folha_aberta() && sala && sala->temSala &&
+  if (cinema == 0 && lobbyAberto && camada != CAMADA_PEDIDO && !stream_folha_aberta() && sala && sala->temSala &&
       sala->sala.rel.estado == JSE_TOCANDO &&
       jsr_servidor(&sala->rel, (double)nv_ticks64()) >= sala->sala.rel.t0 &&
       sala->prontoAnterior && !sala->playArmado) {
@@ -1647,9 +1666,7 @@ static void pontAtivarPergunta(int a, int b) {
       confirmarSairEntrar(m);
     }
   } else if (camada == CAMADA_PEDIDO) {
-    foco = a;
-    if (m) jsm_aceitar((JsMotor *)m, pedidoId, a == 0);
-    camada = CAMADA_NADA;
+    responderPedido(a == 0);
   }
 }
 static void pontFocarReacao(int linha, int col) { if (camada == CAMADA_REACOES) { linhaReacao = linha; foco = col; } }

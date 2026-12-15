@@ -26,7 +26,7 @@ const CODIGO_TTL_S = 300;
 const BILHETE_TTL_S = 300;
 const REVOGADO_RETENCAO_S = 30 * 86400;
 const DISPOSITIVOS_MAX = 20;
-const MOTIVOS_PUSH = new Set(["chamar_busca", "chamar_central", "convite_sala", "convite_trava"]);
+const MOTIVOS_PUSH = new Set(["chamar_busca", "chamar_central", "convite_sala", "convite_trava", "chamar_grupo"]);
 const enc = new TextEncoder();
 
 const contaDe = (id) => String(id || "").replace(/^(nuvio:[^:]+):\d{1,2}$/, "$1");
@@ -203,6 +203,8 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
   switch (motivo) {
     case "chamar_busca":
       return { title: cab, body: "Toque para digitar a busca na TV" };
+    case "chamar_grupo":
+      return { title: cab, body: "Entre na votação da noite usando o código da TV no mesmo Wi-Fi." };
     case "chamar_central":
       return { title: cab, body: "Abrir controle do Nuvio na TV" };
     case "convite_sala":
@@ -700,7 +702,7 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const payload = {
         title: msg.title,
         body: msg.body,
-        url: "/c",
+        url: motivo === "chamar_grupo" ? "/c#votacao" : "/c",
         tag: `nuvio-companion-${tvId}`,
         motivo,
         tvId,
