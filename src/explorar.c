@@ -186,6 +186,7 @@ static SenseMixResultado exsvMix;
 static int   exsvFoco = -1;         // >= EXSV_FOCO_GRID: poster; acao: ver abaixo
 #define EXSV_FOCO_GRID 10
 #define EXSV_FOCO_ACAO 5            // +0 shuffle, +1 pin
+static Uint32 exsvTrocaT;   /* F-18M: o conjunto novo dissolve em 200 ms */
 static char  exsvFixada[64];        // chave da fileira fixada na Home ("": nao)
 static int   exsvN(void);
 static int   exsvTemAcoes(void);
@@ -1441,6 +1442,12 @@ static void desenharSenseInline(float x0) {
     txt_desenhar_alpha(d, (NV_TELA_W - (float)d.w) * 0.5f, 600.0f, e);
     return;
   }
+  { float eg = e;   /* F-18M: capas e metadados dissolvem juntos em 200 ms; acoes ficam */
+    if (!ajustes_animacoes_reduzidas() && exsvTrocaT && SDL_GetTicks() - exsvTrocaT < 200u) {
+      float u = (float)(SDL_GetTicks() - exsvTrocaT) / 200.0f;
+      eg = e * u * u * (3.0f - 2.0f * u);
+    }
+    e = eg; }
   /* sete colunas: x = 48 + round(j * (1824 - w) / 6). Filtros 216 x 324 em
      y=224 passo 407; Mix 202 x 303 em y=302 passo 386 (uma linha: 232 x 348). */
   if (mix) { if (n <= 7) { pw = 232.0f; ph = 348.0f; } else { pw = 202.0f; ph = 303.0f; } y0 = 302.0f; passoV = 386.0f; }
@@ -1466,6 +1473,7 @@ static void desenharSenseInline(float x0) {
 
 // Embaralha de verdade: outra semente, outro sorteio deterministico.
 static void exsvEmbaralhar(void) {
+  exsvTrocaT = SDL_GetTicks();
   exsvSemente = exsvSemente * 1664525u + 1013904223u;
   exsvCarregado = 0;
   exsvFixada[0] = 0;
@@ -1568,6 +1576,9 @@ static void exsvEvento(SDL_Keycode k) {
 static GfxRect exBarraR[EX_DOCK_N];
 static float exBarraL = -1.0f, exBarraD = -1.0f;
 static Uint32 exBarraT;
+static float exBarraL0, exBarraD0, exBarraFlex;
+static int exBarraAlvo = -1;
+static Uint32 exBarraT0;
 static int exsvIndiceBarra(void) {
   if (!exsvAtivo) return -1;
   return exsvAtivo == EXSV_MIX ? 5 : exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
@@ -1616,13 +1627,24 @@ static void desenharDockSense(float x0) {
      com tom discreto */
   { int alvo = exDockFoco >= 1 ? exDockFoco : -1;
     Uint32 agora = SDL_GetTicks();
-    float dt = exBarraT ? (float)(agora - exBarraT) / 1000.0f : 1.0f;
     exBarraT = agora;
+    exBarraFlex = 0.0f;
     if (alvo >= 1) {
       float tl = exBarraR[alvo].x, td = exBarraR[alvo].x + exBarraR[alvo].w;
-      if (exBarraL < 0.0f || red) { exBarraL = tl; exBarraD = td; }
-      else { float k = 1.0f - expf(-dt / 0.065f); exBarraL += (tl - exBarraL) * k; exBarraD += (td - exBarraD) * k; }
-    } else exBarraL = exBarraD = -1.0f;
+      if (exBarraL < 0.0f || red) { exBarraL = tl; exBarraD = td; exBarraAlvo = alvo; exBarraT0 = 0; }
+      else {
+        /* F-05M: nova tecla amostra a posicao visivel e parte dela */
+        if (alvo != exBarraAlvo) { exBarraL0 = exBarraL; exBarraD0 = exBarraD; exBarraAlvo = alvo; exBarraT0 = agora; }
+        if (exBarraT0) {
+          float u = (float)(agora - exBarraT0) / 195.0f, ec;
+          if (u >= 1.0f) { u = 1.0f; exBarraT0 = 0; }
+          ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+          exBarraL = exBarraL0 + (tl - exBarraL0) * ec;
+          exBarraD = exBarraD0 + (td - exBarraD0) * ec;
+          exBarraFlex = sinf(3.14159265f * ec) * 4.0f;
+        } else { exBarraL = tl; exBarraD = td; }
+      }
+    } else { exBarraL = exBarraD = -1.0f; exBarraAlvo = -1; }
     for (i = 1; i < EX_DOCK_N; i++) {
       GfxRect pr = exBarraR[i];
       ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroDockSense, NULL, i, 0);
@@ -1630,7 +1652,7 @@ static void desenharDockSense(float x0) {
     }
     if (alvo >= 1) {
       GfxRect fr = { exBarraL, by + 8.0f, exBarraD - exBarraL, 56.0f };
-      float ex = red ? 0.0f : fminf(4.0f, fabsf((exBarraL + exBarraD) * 0.5f - (exBarraR[alvo].x + exBarraR[alvo].w * 0.5f)) * 0.05f);
+      float ex = red ? 0.0f : exBarraFlex;
       fr.x -= ex; fr.w += 2.0f * ex;
       if (!gfx_sense_fluxo(fr, 28.0f, red ? 0.0f : (float)agora * 0.001f * 1.48f, 4, e))
         gfx_cor(fr, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), e);
