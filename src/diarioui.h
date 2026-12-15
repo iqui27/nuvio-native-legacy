@@ -17,6 +17,10 @@ int  diarioui_pediu_titulo(char *id, size_t tam, char *tipo);
 int  diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int  diarioui_pediu_sync(void);
 void diarioui_abrir_mes(int ano, int mes);
+// T-01 (Fluxo 07): o hub desenha o morph porta -> pagina e pede aqui SO o conteudo
+// da pagina (sem fundo/moldura), com alfa; `entrada_pronta` pula o fade proprio.
+void diarioui_desenhar_conteudo(float alfa);
+void diarioui_entrada_pronta(void);
 int  diarioui_pediu_login(void);
 const char *diarioui_foco_chave(void);
 int  diarioui_teste_sync_foco(void);

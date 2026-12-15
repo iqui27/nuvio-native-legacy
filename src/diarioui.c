@@ -6,6 +6,7 @@
 #include "dormiu.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "f07_motion.h"
 #include "corviva.h"
 #include "gfx.h"
 #include "layout.h"
@@ -91,9 +92,11 @@ long long diarioui_relogio_teste;
 #define TAG_COLS          4
 #define TAG_LIMITE        3
 
-#define T1_ABRE_S        0.320f
-#define T1_FECHA_S       0.180f
-#define T1_RED_S         0.120f
+#define DU_FOCO_N        17
+#define DU_FOCO_FILTRO    8
+#define DU_FOCO_RITMO    14
+#define DU_FOCO_COFRE    15
+#define DU_FOCO_MES      16
 
 enum {
   DF_TUDO = 0,
@@ -177,9 +180,16 @@ typedef struct {
   int folha;          // folha ativa no modelo (0..4)
   int folhaVisivel;   // folha sendo desenhada durante fechamento T1
   int folhaAbrindo;
-  float folhaProg;    // 0..1 linear no ciclo T1
-  float folhaAnim;    // 0..1 visual atual
-  float folhaInicioAnim; // ponto inicial da transicao atual para reversao continua
+  float folhaAnim;    // 0..1 visual atual (= fT.v)
+  F07Folha fT;        // T1: 320 ms expo abre / 180 ms (.4,0,1,1) fecha / 120 ms reduzido
+  int folhaAntes;     // folha ativa no quadro anterior (marco M do foco)
+
+  // Foco por alvo (mural 0..7, filtros 8..13, ritmo 14, cofre 15, mes 16): mola k=25.
+  float focoA[DU_FOCO_N];
+  // T10: editorial (0-60 / M=60 / 60-160) e PgUp/PgDn (0-120 / M=120 / 120-320).
+  F07Dip edDip, pgDip;
+  int edVis, pagVis;  // registro e pagina que estao DESENHADOS (a logica anda a frente)
+  float diasScrollAnim, diasScrollV;   // rolagem da folha Dias ativos: mola de 2a ordem
 
   DiarioEntrada folhaEnt;
   NvPerfilSessao folhaSessao;
@@ -422,6 +432,38 @@ static const DiarioEntrada *entradaFoco(void) {
   return &S.itens[S.muralSel];
 }
 
+// Registro mostrado no editorial (T10: anda atras da logica ate o marco M).
+static const DiarioEntrada *entradaVisual(void) {
+  if (!S.itens || S.nItens <= 0) return NULL;
+  if (S.edVis < 0 || S.edVis >= S.nItens) return entradaFoco();
+  return &S.itens[S.edVis];
+}
+
+// Alfa do conteudo que troca (editorial/celulas) segundo o dip ativo.
+// `ed` = editorial (entra 120-280 no PgUp/PgDn); celulas entram 120-320.
+static float t10Alfa(int editorial) {
+  if (S.pgDip.ativo) {
+    if (f07_dip_origem_ativa(&S.pgDip)) return f07_dip_alfa_sai(&S.pgDip);
+    if (!editorial) return f07_dip_alfa_ent(&S.pgDip);
+    return ajustes_animacoes_reduzidas_usuario() ? f07_dip_alfa_ent(&S.pgDip)
+                                                 : f07_curva_B(f07_jan(S.pgDip.ms, 120.0f, 280.0f));
+  }
+  if (editorial && S.edDip.ativo)
+    return f07_dip_origem_ativa(&S.edDip) ? f07_dip_alfa_sai(&S.edDip) : f07_dip_alfa_ent(&S.edDip);
+  return 1.0f;
+}
+
+// Foco animado por alvo (anim_mola k=25). 0 = apagado, 1 = aceso.
+static float focoValor(int id) { return S.focoA[id < 0 ? 0 : id >= DU_FOCO_N ? DU_FOCO_N - 1 : id]; }
+
+static int focoIdDe(int zona, int idx) {
+  if (zona == Z_MURAL) return idx >= 0 && idx < 8 ? idx : -1;
+  if (zona == Z_FILTROS) return idx >= 0 && idx < DF_N ? DU_FOCO_FILTRO + idx : -1;
+  if (zona == Z_RITMO) return DU_FOCO_RITMO;
+  if (zona == Z_CAB) return idx == CAB_COFRE ? DU_FOCO_COFRE : DU_FOCO_MES;
+  return -1;
+}
+
 static int mesmoRegistro(const DiarioEntrada *a, const DiarioEntrada *b) {
   return a && b && a->quando == b->quando &&
          a->temporada == b->temporada && a->episodio == b->episodio &&
@@ -582,8 +624,6 @@ static void fecharFolha(void) {
   S.folha = FOLHA_NADA;
   cancelarEnvio();
   S.folhaAbrindo = 0;
-  S.folhaInicioAnim = S.folhaAnim;
-  S.folhaProg = 0.0f;
   ponteiro_ocultar();
 }
 
@@ -597,12 +637,13 @@ static void abrirFolha(int qual) {
   if (qual != FOLHA_SYNC && qual != FOLHA_DIAS && !e) return;
   if (S.folhaVisivel != qual) {
     S.folhaAnim = 0.0f;
+    memset(&S.fT, 0, sizeof S.fT);
   }
   S.folha = qual;
   S.folhaVisivel = qual;
   S.folhaAbrindo = 1;
-  S.folhaInicioAnim = S.folhaAnim;
-  S.folhaProg = 0.0f;
+  // Marco M: o foco da origem apaga no quadro do OK e o da folha acende.
+  memset(S.focoA, 0, sizeof S.focoA);
   if (e) S.folhaEnt = *e;
   else memset(&S.folhaEnt, 0, sizeof S.folhaEnt);
   S.folhaDono = S.ultDono;
@@ -627,6 +668,7 @@ static void abrirFolha(int qual) {
     S.nDiasFolha = diario_perfil_dias_ativos(0, S.ano, S.mes, S.diasFolha, 31);
     S.diasSel = 0;
     S.diasScroll = 0;
+    S.diasScrollAnim = S.diasScrollV = 0.0f;
   }
   ponteiro_ocultar();
 }
@@ -1025,10 +1067,11 @@ static void desenharCabecalho(float a, int ptr) {
     int pw = txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
     float mw = 48.0f + (float)pw + 48.0f;
     GfxRect mr = { DU_MES_X, DU_MES_Y, mw, 48.0f };
-    if (emMes) {
-      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
-    } else {
-      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a * 0.65f);
+    {
+      float fv = focoValor(DU_FOCO_MES);
+      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a * 0.65f * (1.0f - fv));
+      if (fv > 0.02f)
+        corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * fv);
     }
     gfx_icone((GfxRect){ mr.x + 14.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-left",
               hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
@@ -1057,8 +1100,10 @@ static void desenharCabecalho(float a, int ptr) {
     float pw = 56.0f + (float)cw1 + 12.0f + (float)cw2 + 24.0f;
     float px = (DU_PAGE_X + DU_PAGE_W - 48.0f) - pw;
     GfxRect cr = { px, DU_COFRE_Y, pw, 56.0f };
-    if (emCofre) plrui_linha_foco(cr, 28.0f, a);
-    else corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+    { float fv = focoValor(DU_FOCO_COFRE);
+      if (fv < 0.98f) corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+      if (fv > 0.02f) plrui_linha_foco(cr, 28.0f, a * fv); }
+    (void)emCofre;
     gfx_icone((GfxRect){ cr.x + 18.0f, cr.y + 18.0f, 20.0f, 20.0f }, "aj_cloud",
               hr, hg, hb, 0.85f * a);
     escreverTokBruta(papelBody(), cofLbl, NV_C_GLASS_FG, cr.x + 48.0f, cr.y + 15.0f, (float)cw1 + 8.0f, a);
@@ -1077,7 +1122,9 @@ static void desenharRitmoTopo(float a, int ptr) {
   float ar, ag, ab;
   acento(&ar, &ag, &ab);
 
-  if (em) plrui_linha_foco((GfxRect){ x, y, w, h }, 20.0f, a);
+  (void)em;
+  if (focoValor(DU_FOCO_RITMO) > 0.02f)
+    plrui_linha_foco((GfxRect){ x, y, w, h }, 20.0f, a * focoValor(DU_FOCO_RITMO));
 
   if (S.temDataAprox) {
     snprintf(tit, sizeof tit, i18n("Ritmo de %s · datas aproximadas ficam fora do ritmo"),
@@ -1126,11 +1173,12 @@ static void desenharFiltros(float a, int ptr) {
     int em = (S.zona == Z_FILTROS && S.focoIdx == f);
     int ativo = (S.filtro == f);
 
-    if (em) {
-      plrui_pilula_foco(pr, a);
-    } else if (ativo) {
-      corTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+    float fv = focoValor(DU_FOCO_FILTRO + f);
+    if (ativo && fv < 0.98f) {
+      corTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (1.0f - fv));
     }
+    if (fv > 0.02f) plrui_pilula_foco(pr, a * fv);
+    if (fv > 0.5f) em = 1;
     {
       int ink = em ? ajustes_tinta_foco() : 243;
       uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
@@ -1170,7 +1218,8 @@ static void formatarMetaCartao(const DiarioEntrada *e, char *dst, size_t tam) {
 
 // D-01 Pose B: Editorial com linha de tags reservada -> botoes em y = 836 sempre!
 static void desenharEditorial(float a, int ptr) {
-  const DiarioEntrada *e = entradaFoco();
+  const DiarioEntrada *e = entradaVisual();
+  float aEd = a * t10Alfa(1);                 // so a regiao que troca recebe alfa (botoes parados)
   char tit[160] = "", post[512] = "", meta[160] = "";
   float x = DU_EDIT_X, y = DU_EDIT_Y, w = DU_EDIT_W;
   if (!e) return;
@@ -1181,16 +1230,16 @@ static void desenharEditorial(float a, int ptr) {
     GLuint tex = post[0] ? tex_obter_larg(post, w) : 0;
     if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, a);
+      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, aEd);
       gfx_tex_aspect_atual = 0;
     } else {
-      desenharSuperficie(ar, 20.0f, 0, a);
+      desenharSuperficie(ar, 20.0f, 0, aEd);
     }
   }
 
-  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 324.0f, w, a);
+  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 324.0f, w, aEd);
   formatarMetaCartao(e, meta, sizeof meta);
-  escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_45, x, y + 364.0f, w, a);
+  escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_45, x, y + 364.0f, w, aEd);
 
   // Linha de tags RESERVADA em y = 782 (Pose B)
   {
@@ -1201,8 +1250,8 @@ static void desenharEditorial(float a, int ptr) {
       const char *tRot = i18n(TAG_ROT[t]);
       float tw = 24.0f + (float)txt_largura_familia(papelMin(), tRot, txt_fonte_interface());
       GfxRect tr = { tx, ty, tw, 34.0f };
-      corTok(tr, 10.0f / 34.0f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-      escreverTokBruta(papelMin(), tRot, NV_C_GLASS_FG_88, tr.x + 12.0f, tr.y + 8.0f, tw - 12.0f, a);
+      corTok(tr, 10.0f / 34.0f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, aEd);
+      escreverTokBruta(papelMin(), tRot, NV_C_GLASS_FG_88, tr.x + 12.0f, tr.y + 8.0f, tw - 12.0f, aEd);
       tx += tw + 8.0f;
       mostradas++;
     }
@@ -1225,9 +1274,11 @@ static void desenharEditorial(float a, int ptr) {
 }
 
 static void desenharMural(float a, int ptr) {
-  int np = itensNaPagina(S.nItens, S.pagina);
-  int ini = S.pagina * MURAL_PAG;
+  int pagD = S.pagVis < paginasTotal(S.nItens) ? S.pagVis : S.pagina;   // pagina DESENHADA (T10)
+  int np = itensNaPagina(S.nItens, pagD);
+  int ini = pagD * MURAL_PAG;
   int totPag = paginasTotal(S.nItens);
+  float aCel = t10Alfa(0);
 
   for (int slot = 0; slot < np; slot++) {
     const DiarioEntrada *e = &S.itens[ini + slot];
@@ -1238,9 +1289,12 @@ static void desenharMural(float a, int ptr) {
     GfxRect artR = { cx, cy, DU_SLOT_W, DU_SLOT_ART_H };
     int em = (S.zona == Z_MURAL && S.focoIdx == slot);
     char tit[160] = "", post[512] = "", meta[128] = "";
+    // T10: a celula focada fica opaca ate M-1 (so as outras saem/entram); o foco para.
+    float a0 = a, fv = focoValor(slot);
+    a = (em || fv > 0.5f) && f07_dip_origem_ativa(&S.pgDip) ? a0 : a0 * aCel;
 
-    if (em) {
-      plrui_linha_foco(cell, 20.0f, a);
+    if (fv > 0.02f) {
+      plrui_linha_foco(cell, 20.0f, a0 * fv);
     }
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
@@ -1258,20 +1312,21 @@ static void desenharMural(float a, int ptr) {
     escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_45,
                      cx, cy + DU_SLOT_ART_H + 44.0f, DU_SLOT_W, a);
     if (ptr) ponteiro_alvo(cell.x, cell.y, cell.w, cell.h, NULL, ptrMural, Z_MURAL, slot);
+    a = a0;
   }
 
   // Paginacao < 1 de 6 >
   if (S.nItens > MURAL_PAG) {
     char pStr[48];
-    snprintf(pStr, sizeof pStr, i18n("%d de %d"), S.pagina + 1, totPag);
+    snprintf(pStr, sizeof pStr, i18n("%d de %d"), pagD + 1, totPag);   // contador muda em M
     float px = DU_PAG_X;
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
     gfx_icone((GfxRect){ px, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (S.pagina > 0 ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD > 0 ? 0.85f : 0.25f) * a);
     float pw = escreverTokBruta(papelCap(), pStr, NV_C_GLASS_FG_66, px + 28.0f, DU_PAG_Y, 100.0f, a);
     gfx_icone((GfxRect){ px + 36.0f + pw, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-right",
-              hr, hg, hb, (S.pagina + 1 < totPag ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD + 1 < totPag ? 0.85f : 0.25f) * a);
     if (ptr) {
       ponteiro_alvo(px - 8.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 0);
       ponteiro_alvo(px + pw + 24.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 1);
@@ -1349,11 +1404,17 @@ static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
 
   float ry = y + 86.0f;
   int vis = S.nDiasFolha < 6 ? S.nDiasFolha : 6;
-  for (int i = 0; i < vis; i++) {
-    int idx = S.diasScroll + i;
+  // Rolagem animada (mola de 2a ordem): linhas a partir da inteira de baixo, deslocadas
+  // pela fracao; o recorte da lista esconde o que sai do viewport (6 linhas).
+  float sa = S.diasScrollAnim < 0.0f ? 0.0f : S.diasScrollAnim;
+  int base = (int)floorf(sa);
+  float off = (sa - (float)base) * 86.0f;
+  GfxRecorteAnt recLista = gfx_recorte_dentro(sh.x, ry - 4.0f, sh.w, (float)vis * 86.0f);
+  for (int i = 0; i <= vis; i++) {
+    int idx = base + i;
     if (idx < 0 || idx >= S.nDiasFolha) break;
     const PerfilDiaAtivo *dv = &S.diasFolha[idx];
-    GfxRect lr = { x, ry + (float)i * 86.0f, w, 78.0f };
+    GfxRect lr = { x, ry + (float)i * 86.0f - off, w, 78.0f };
     int em = (idx == S.diasSel);
     int wday = 0;
     char dCurta[32] = "", cabDia[64], durS[32];
@@ -1372,6 +1433,7 @@ static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
     escreverDirTok(papelCap(), durS, NV_C_GLASS_FG_66,
                    lr.x + lr.w - 18.0f, lr.y + 26.0f, 120.0f, a);
   }
+  gfx_recorte_voltar(recLista);
   (void)ptr;
 }
 
@@ -1842,7 +1904,7 @@ static void desenharFolhaOverlay(float a) {
   int red = ajustes_animacoes_reduzidas_usuario();
 
   if (fVis == FOLHA_NADA || ka <= 0.002f) return;
-  sc = red ? 1.0f : (0.94f + 0.06f * S.folhaAnim);
+  sc = red ? 1.0f : f07_folha_escala(S.folhaAnim);   // 0,96 -> 1
 
   if (fVis == FOLHA_NOTA) { fw = 1040.0f; fh = 640.0f; }
   else if (fVis == FOLHA_DIAS) {
@@ -1889,9 +1951,7 @@ static void desenharFolhaOverlay(float a) {
   } else if (modoVidro) {
     gfx_sombra_sob((GfxRect){ sh.x - 16.0f, sh.y - 4.0f, sh.w + 32.0f, sh.h + 30.0f },
                    1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * ka, sh, 36.0f, ka);
-    corTok(sh, raio, NV_C_GLASS_MODAL, ka);
-    if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro)
-      gfx_anel(sh, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f * ka);
+    corTok(sh, raio, NV_C_GLASS_MODAL, ka);   // sem contorno residual (foco/regra unica)
   } else {
     plrui_material(sh, 36.0f, 1, ka);
   }
@@ -2120,9 +2180,15 @@ void diarioui_abrir_mes(int ano, int mes) {
   S.muralSel = 0;
   S.folha = FOLHA_NADA;
   S.folhaVisivel = FOLHA_NADA;
-  S.folhaProg = 0.0f;
   S.folhaAnim = 0.0f;
+  memset(&S.fT, 0, sizeof S.fT);
+  memset(S.focoA, 0, sizeof S.focoA);
+  memset(&S.edDip, 0, sizeof S.edDip);
+  memset(&S.pgDip, 0, sizeof S.pgDip);
+  S.edVis = S.pagVis = 0;
   recarregar(0);
+  S.pagVis = S.pagina;                    // abrir nao e T10: sem dip na primeira imagem
+  S.edVis = S.muralSel;
   if (diario_n(0) <= 0) {
     S.zona = Z_CAB;
     S.focoIdx = CAB_MES_ANT;
@@ -2149,6 +2215,7 @@ void diarioui_fechar(void) {
   S.folha = FOLHA_NADA;
   S.folhaVisivel = FOLHA_NADA;
   S.folhaAnim = 0.0f;
+  memset(&S.fT, 0, sizeof S.fT);
   free(S.itens);
   S.itens = NULL;
   S.nItens = S.capItens = 0;
@@ -2288,8 +2355,9 @@ void diarioui_evento(const SDL_Event *e) {
 }
 
 void diarioui_atualizar(float dt, Uint32 agora) {
+  int red = ajustes_animacoes_reduzidas_usuario();
   (void)agora;
-  if (dt > 0.05f) dt = 0.05f;
+  dt = f07_dt(dt);                                   // clamp unico (main.c: 100 ms)
   if (!S.aberto) {
     S.entrada = 0.0f;
     return;
@@ -2298,38 +2366,79 @@ void diarioui_atualizar(float dt, Uint32 agora) {
       S.ultPerfil != perfis_ativo()) {
     recarregar(1);
   }
-  {
-    float spd = ajustes_animacoes_reduzidas_usuario() ? 100.0f : 9.0f;
-    S.entrada += (1.0f - S.entrada) * (dt * spd < 1.0f ? dt * spd : 1.0f);
+  // Veu de entrada: mola k=9 (2.0.8); reduzido = fade linear de 120 ms, nunca spd=100.
+  S.entrada = red ? fminf(1.0f, S.entrada + dt / (NV_MOTION_FADE_REDUCED_MS / 1000.0f))
+                  : anim_mola(S.entrada, 1.0f, dt, NV_MOTION_VEIL_K);
+
+  // T1: abre 320 ms expo, fecha 180 ms (.4,0,1,1), reduzido 120 ms. A reversao
+  // resolve a fase sobre o VALOR VISUAL (f07_folha_ir), sem salto.
+  if (S.folha != FOLHA_NADA) {
+    if (S.fT.v < 1.0f) f07_folha_ir(&S.fT, 1, red);
+  } else if (S.folhaVisivel != FOLHA_NADA && S.fT.v > 0.0f) {
+    f07_folha_ir(&S.fT, 0, red);
+  }
+  S.folhaAnim = f07_folha_passo(&S.fT, dt);
+  if (S.folha == FOLHA_NADA && S.folhaVisivel != FOLHA_NADA && S.fT.dir == 0 && S.folhaAnim <= 0.001f) {
+    S.folhaAnim = 0.0f;
+    S.fT.v = 0.0f;
+    S.folhaVisivel = FOLHA_NADA;
   }
 
-  // T1 curva de folha: 320ms abrir, 180ms fechar, 120ms reduzido (reversao continua)
-  int red = ajustes_animacoes_reduzidas_usuario();
-  if (S.folha != FOLHA_NADA) {
-    float dur = red ? T1_RED_S : T1_ABRE_S;
-    S.folhaProg += dt / dur;
-    if (S.folhaProg >= 1.0f) S.folhaProg = 1.0f;
-    float k = red ? S.folhaProg : (S.folhaProg >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * S.folhaProg));
-    S.folhaAnim = S.folhaInicioAnim + (1.0f - S.folhaInicioAnim) * k;
-  } else if (S.folhaVisivel != FOLHA_NADA) {
-    float dur = red ? T1_RED_S : T1_FECHA_S;
-    S.folhaProg += dt / dur;
-    if (S.folhaProg >= 1.0f) {
-      S.folhaProg = 0.0f;
-      S.folhaAnim = 0.0f;
-      S.folhaVisivel = FOLHA_NADA;
-    } else {
-      float d = 1.0f - S.folhaProg;
-      float k = red ? d : d * d * d;
-      S.folhaAnim = S.folhaInicioAnim * k;
-      if (S.folhaAnim <= 0.001f) {
-        S.folhaProg = 0.0f;
-        S.folhaAnim = 0.0f;
-        S.folhaVisivel = FOLHA_NADA;
-      }
+  // Foco por alvo: anim_mola k=25 (acende e apaga na mesma velocidade). Marco M:
+  // a folha apaga o foco da origem no quadro do OK e o Back o acende no quadro dele.
+  {
+    int alvoId = S.folha == FOLHA_NADA ? focoIdDe(S.zona, S.focoIdx) : -1;
+    int voltou = S.folhaAntes && S.folha == FOLHA_NADA;
+    for (int i = 0; i < DU_FOCO_N; i++) {
+      float alvo = i == alvoId ? 1.0f : 0.0f;
+      if (voltou && alvo > 0.5f) S.focoA[i] = 1.0f;
+      else S.focoA[i] = red ? alvo : anim_mola(S.focoA[i], alvo, dt, alvo > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
+    S.folhaAntes = S.folha != FOLHA_NADA;
+  }
+
+  // Rolagem da folha Dias ativos: mola de 2a ordem (NV_MOLA2_SCROLL), nao degraus.
+  S.diasScrollAnim = anim_mola2_reduzida(&S.diasScrollV, S.diasScrollAnim, (float)S.diasScroll,
+                                         dt, NV_MOLA2_SCROLL, red);
+
+  // T10: a logica anda a frente; o desenho troca em dip com marco M.
+  if (S.nItens > 0) {
+    int emPg = S.pgDip.ativo && !S.pgDip.passou;
+    if (S.pagina != S.pagVis && !emPg) {
+      f07_dip_iniciar(&S.pgDip, 120.0f, 320.0f, red);          // PgUp/PgDn: M = 120 ms
+    } else if (S.muralSel != S.edVis && !S.pgDip.ativo && !(S.edDip.ativo && !S.edDip.passou)) {
+      f07_dip_iniciar(&S.edDip, 60.0f, 160.0f, red);           // editorial: 0-60 / 60-160
+    }
+    if (f07_dip_passo(&S.pgDip, dt)) { S.pagVis = S.pagina; S.edVis = S.muralSel; }
+    if (f07_dip_passo(&S.edDip, dt)) S.edVis = S.muralSel;
+  } else {
+    S.pagVis = S.edVis = 0;
+    S.pgDip.ativo = S.edDip.ativo = 0;
   }
 }
+
+// Conteudo da pagina (sem fundo nem moldura): o que cresce dentro do morph T-01.
+static void desenharConteudoPagina(float a, int ptrMain) {
+  desenharCabecalho(a, ptrMain);
+  desenharRitmoTopo(a, ptrMain);
+  desenharFiltros(a, ptrMain);
+
+  if (S.nItens > 0) {
+    desenharEditorial(a, ptrMain);
+    desenharMural(a, ptrMain);
+  } else {
+    desenharVazio(a, ptrMain);
+  }
+}
+
+// T-01: chamado pelo perfil durante o morph; a moldura e o fundo sao dele.
+void diarioui_desenhar_conteudo(float alfa) {
+  if (!S.aberto || alfa <= 0.002f) return;
+  desenharConteudoPagina(alfa, 0);
+}
+
+// A pagina nasceu do morph: o fade proprio de entrada ja foi feito por ele.
+void diarioui_entrada_pronta(void) { S.entrada = 1.0f; }
 
 void diarioui_desenhar(Uint32 agora) {
   float a = S.entrada > 0.0f ? S.entrada : 1.0f;
@@ -2347,16 +2456,7 @@ void diarioui_desenhar(Uint32 agora) {
   // Pagina moldura (48,48, 1824x984, r=28)
   desenharSuperficie((GfxRect){ DU_PAGE_X, DU_PAGE_Y, DU_PAGE_W, DU_PAGE_H }, DU_PAGE_R, 0, a);
 
-  desenharCabecalho(a, ptrMain);
-  desenharRitmoTopo(a, ptrMain);
-  desenharFiltros(a, ptrMain);
-
-  if (S.nItens > 0) {
-    desenharEditorial(a, ptrMain);
-    desenharMural(a, ptrMain);
-  } else {
-    desenharVazio(a, ptrMain);
-  }
+  desenharConteudoPagina(a, ptrMain);
 
   if (S.folha != FOLHA_NADA || S.folhaVisivel != FOLHA_NADA) {
     desenharFolhaOverlay(a);
