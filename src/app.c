@@ -6251,7 +6251,31 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
 
 // Abre/fecha o painel de Salvos+Avisos pelo caminho da AZUL. `comModal` 0 e o
 // "Cima na pagina do titulo": abre direto, sem o modal de cartao da ilha.
+/* I1-02/F-04: o pedido do Sense recolhido na pilula do relogio. Qualquer
+ * gesto que abriria o relogio (OK, AZUL/CH+, clique) abre a RESPOSTA: lista
+ * de titulos no Explorar, o resto no overlay (pensando = Cancelar pedido,
+ * erro = Tentar de novo). Devolve 1 quando atendeu. */
+static int abrirSenseDaIlha(void) {
+  int est = senseui_ilha_estado(NULL, 0);
+  if (est < 1 || est > 3 || senseui_aberto()) return 0;
+  if (est == 2) {
+    char tit[160]; int idx[14];
+    int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
+    if (n > 0) {
+      GfxRect o = ilha_relogio_repouso();
+      senseui_ilha_consumir();
+      if (spainel_aberto()) spainel_fechar();
+      trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+      explorar_abrir_resposta(tit, idx, n, o);
+      return 1;
+    }
+  }
+  if (spainel_aberto()) spainel_fechar();
+  senseui_abrir(0);
+  return 1;
+}
 static void alternarSalvos(int comModal) {
+  if (abrirSenseDaIlha()) return;
   static Uint32 ultimoToque;
   Uint32 agoraTecla = SDL_GetTicks();
   float ix, iy, iw, ih;
@@ -6721,17 +6745,7 @@ void app_evento(const SDL_Event *e) {
   if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER) &&
       app_home_recebe_teclas() && senseui_ilha_estado(NULL, 0) == 2) {
-    /* F-04 (dono, 15/12): resposta de titulos abre no Explorar; o resto reabre o overlay */
-    { char tit[160]; int idx[14];
-      int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
-      if (n > 0) {
-        GfxRect o = ilha_relogio_repouso();
-        senseui_ilha_consumir();
-        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
-        explorar_abrir_resposta(tit, idx, n, o);
-        return;
-      } }
-    senseui_abrir(0);
+    abrirSenseDaIlha();   /* F-04: titulos no Explorar, o resto no overlay */
     return;
   }
   if (senseui_aberto()) {

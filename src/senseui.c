@@ -199,6 +199,7 @@ static float capaLargura(void) {
   const SenseBloco *b;
   if (S.est != SENSE_EST_PRONTO || S.resp.nBlocos < 1) return 0.0f;
   b = S.resp.blocos;
+  if (S.resp.nBlocos > 1) return 0.0f;   /* com fileira de titulos a capa repetiria o 1o cartaz */
   if (!b->nTitulos || !b->titulos[0].poster[0]) return 0.0f;
   if (b->tipo == SENSE_B_ACAO && (acaoEHero(b) || b->acaoBloqueada) && !b->acaoExecutada)
     return acaoTemProgresso(b) ? 144.0f : (b->acaoBloqueada ? 160.0f : 134.0f);
@@ -253,6 +254,7 @@ static float larguraSense(void) {
     /* W9f8qA/s9twd: sessao do sofa com a fileira em comum = 1088; G6MdXo (encerrada) 968 */
     if (b->tipo == SENSE_B_ACAO && b->acaoTipo == SENSE_AC_SOFA)
       return (b->nTitulos > 0 || acaoTemPartSessao(b)) ? 1088 : 968;
+    if (b->tipo == SENSE_B_ACAO && S.resp.nBlocos > 1 && b->acaoTipo != SENSE_AC_SOFA) return 1208;   /* acao + fileira (criar lista) */
     if (b->tipo == SENSE_B_ACAO && b->acaoDesfeita) return 840;    /* O1-05 ZtwJg */
     if (b->tipo == SENSE_B_ACAO && b->acaoExecutada && !acaoEHero(b) &&
         b->acaoTipo != SENSE_AC_SOFA && !b->acaoBloqueada) return 832;   /* O1-04 */
@@ -761,7 +763,7 @@ int senseui_ilha_estado(char *txt, size_t tam) {
     for (int b = 0; b < r.nBlocos; b++) nt += r.blocos[b].nTitulos;
     /* U6h8j: a pilula leva a fala ate a primeira virgula ("3 short titles"
        de "3 short titles, no horror"); sem fala, a contagem */
-    if (nt > 0 && r.fala[0] && isdigit((unsigned char)r.fala[0])) {
+    if (r.fala[0]) {
       size_t k = 0;
       while (r.fala[k] && r.fala[k] != ',' && k + 1 < tam) { txt[k] = r.fala[k]; k++; }
       txt[k] = 0;
@@ -1421,7 +1423,7 @@ static void construirTargets(float dt) {
       for (int i = 0; i < S.resp.nSugestoes; i++) {
         float w = (float)txt_largura(TXT_PAPEL_BODY_L, S.resp.sugestoes[i]) + 78.0f;
         if (w < 150.0f) w = 150.0f;
-        if (w > 480.0f) w = 480.0f;
+        if (w > SUI_CONT_W) w = SUI_CONT_W;
         if (cx + w > SUI_X + SUI_W - SUI_PAD_BASE && cx > SUI_X + SUI_PAD_X + 1.0f) {
           cx = SUI_X + SUI_PAD_X;
           cy += 64.0f;
@@ -2756,7 +2758,8 @@ static void desenharCenaAcao(const SenseBloco *bl, float curY, float a) {
                                             SUI_CONT_W - 400.0f);
         // a manchete da acao so sai quando difere da fala (que ja e o
         // titulo da cena) — nas pranchas feito/desfeito nada se repete.
-        if (strcmp(bl->cabecalho, S.resp.fala))
+        /* b4bJ5z: o feito compacto nao repete manchete (ela colidia com o resumo) */
+        if (strcmp(bl->cabecalho, S.resp.fala) && !(bl->acaoExecutada && !bl->acaoDesfeita))
           txt_desenhar_alpha(th, SUI_X + SUI_PAD_X, curY + 8.0f, a);
       }
       if (bl->acaoResumo[0]) {

@@ -1562,16 +1562,11 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
          degrade azul -> lilas -> azul do Sense com a luz correndo e o fio claro */
       if (senseEst && senseEst != 4) {
         int red = ajustes_animacoes_reduzidas();
-        float pos[3] = { 0.0f, 0.5f, 1.0f };
-        unsigned al = (unsigned)(0xE6 * a);
-        unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
-        gfx_degrade(r, r.h * 0.5f, 1, 3, pos, cor);
-        gfx_sense_fluxo(r, r.h * 0.5f, red ? 0.0f : (float)agora * 0.0004f, 2, 0.45f * a);
-        gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);
         /* Pensando: a fileira de pontos que respira no pe (sense-island-wave-v1) */
         if (senseEst == 1) {
           GfxRect w = { r.x + r.h * 0.5f, r.y + r.h - 16.0f, r.w - r.h, 16.0f };
           gfx_sense_fluxo(w, 0.0f, red ? 0.0f : (float)agora * 0.001f, 6, a);
+          (void)red;
         }
       }
       if (!relogioQuer && senseEst) {
@@ -3214,6 +3209,21 @@ static void ilha_desenharCorpo_(Uint32 agora) {
         float aro = 0.085f + 0.035f * (1.0f - em);
         if (em > 0.01f || modalT > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, aro * camadaA);
       }
+    }
+    /* I1/I2 (IDRAT/U6h8j/x5FexH): com o Sense na pilula o corpo INTEIRO vira o
+       degrade azul -> lilas -> azul do Sense com a luz correndo (fase em
+       segundos, sem parar) e o fio claro — na capsula R, antes do recorte do
+       conteudo, para nao sobrar borda escura nas laterais. */
+    if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst && senseEst != 4) {
+      int red = ajustes_animacoes_reduzidas();
+      float pos[3] = { 0.0f, 0.5f, 1.0f };
+      float aS = camadaA * conteudoA * aPil;
+      unsigned al = (unsigned)(0xF2 * (aS > 1.0f ? 1.0f : aS));
+      unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
+      float rpx = raio <= 0.5f ? raio * R.h : raio;
+      gfx_degrade(R, rpx, 1, 3, pos, cor);
+      gfx_sense_fluxo(R, rpx, red ? 0.0f : (float)agora * 0.001f, 2, 0.70f * aS);
+      gfx_anel(R, raio, 1.0f, 1, 1, 1, 0.18f * aS);
     }
     desenharFocoRelogio(R, raio, camadaA);
     // AVISO CRITICO NA PILULA (mockup lote 5): a borda vermelha por dentro da
