@@ -83,6 +83,15 @@ int main(void) {
   assert(faixas_legenda_temporaria(1, "pt") == 0 && ativa == -1);
   legAuto = 0;
 
+  // Busca parcial so com SDH (Evitar SDH): a automatica nao tem nada utilizavel
+  // e so espera reserva — a temporaria do replay nao pode ficar bloqueada.
+  evitaSdh = 1;
+  legAuto = 1; legAutoSemComum = 1;
+  assert(faixas_legenda_temporaria(1, "pt") == 1 && ativa == 2);
+  assert(faixas_legenda_temporaria(0, "") == 1 && ativa == -1);
+  legAuto = 0; legAutoSemComum = 0;
+  evitaSdh = 0;
+
   // Sem preferencia: o idioma do app. A FORCADA em portugues nao serve, a
   // completa sim. Desligar devolve ao que era (sem legenda).
   assert(faixas_legenda_temporaria(1, "pt") == 1 && ativa == 2);

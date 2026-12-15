@@ -175,6 +175,11 @@ static Uint32 legOverlayEsperaReab;   // 0 = not waiting
 // decisao (ligou, nao havia o que ligar, ou a pessoa escolheu na folha).
 // `legAutoDesde` e o instante em que o video ficou pronto, base dos prazos.
 static int legAuto;
+// Busca parcial so com SDH (Evitar SDH ligado): a automatica avaliou e nao
+// tem NADA utilizavel agora — so espera reserva que talvez nem chegue. Nesse
+// estado a temporaria do replay pode agir: se a automatica fechar depois,
+// escolherLegenda limpa legTempDona e a posse passa para ela, sem disputa.
+static int legAutoSemComum;
 static Uint32 legAutoDesde;
 
 // NO-GO PASSAGEIRO x DEFINITIVO. Um Range que falhou (rede, timeout, 5xx,
@@ -553,7 +558,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
-  legAuto = 1; legAutoDesde = 0; pilZerar(); pil.espera = 0;
+  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; pilZerar(); pil.espera = 0;
   legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
@@ -2244,7 +2249,7 @@ static void legendaAutomatica(Uint32 agora) {
             w++;
           }
         if (w) nv = w;
-        else { free(v); v = NULL; r = LING_AUTO_NADA; }
+        else { free(v); v = NULL; r = LING_AUTO_NADA; legAutoSemComum = 1; }
       }
       if (v) {
       int b = legauto_escolher(v, nv, pref, legauto_midia(video_url_atual()), NULL, 0, lem);
@@ -2266,6 +2271,7 @@ static void legendaAutomatica(Uint32 agora) {
   if (r == LING_AUTO_NADA) {
     // Um lote parcial so com SDH ainda pode ganhar uma comum ou a reserva.
     if (!addFechado) { legAuto = 1; return; }
+    legAutoSemComum = 0;
     pilBusca = 0;
     if (pref[0] && strcasecmp(pref, "none")) {
       pilFalhou(pref, agora);
@@ -4388,7 +4394,7 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   // Video ainda abrindo (ex.: comecou ja mudo) ou a automatica do comeco nao fechou: espera.
   if (!player_com_video()) return 0;
   if (legTempDona || legendaAtiva() >= 0 || video_legenda_atual() >= 0 || legOverlayEsperando >= 0) return -1;
-  if (legAuto) return 0;
+  if (legAuto && !legAutoSemComum) return 0;
   ci = cat_item(player_indice());
   evitaSdh = ajustes_legenda_evitar_sdh();
   tituloAtual(tit, sizeof tit);
