@@ -334,6 +334,25 @@ void fonteia_permutar(int *fila, int nf, const int *rank, int pinPrimeiro) {
   }
 }
 
+// A costura completa de aplicacao, na forma exata em que o caminho real do
+// automatico (stream_primeira_boa_sessao) a usa: a ordem so entra se estiver
+// PRONTA e validada para este conjunto; a traducao de candidata para indice
+// da lista usa o mapa gravado no disparo; a preferida pregada nunca cai.
+int fonteia_aplicar(const char *conjunto, const int *mapa, int mapaN,
+                    int *fila, int nf, int pin, int total) {
+  int rank[FONTEIA_MAX], rankLista[512], i;
+  if (!conjunto || !mapa || !fila || nf < 2 || mapaN < 1 ||
+      total > (int)(sizeof rankLista / sizeof rankLista[0])) return 0;
+  if (!fonteia_ordem_pronta(conjunto, mapaN, rank, FONTEIA_MAX)) return 0;
+  for (i = 0; i < total; i++) rankLista[i] = -1;
+  for (i = 0; i < mapaN; i++) {
+    int li = mapa[i];
+    if (li >= 0 && li < total) rankLista[li] = rank[i];
+  }
+  fonteia_permutar(fila, nf, rankLista, pin);
+  return 1;
+}
+
 // --------------------------------------------------------------------------
 // parte assincrona
 // --------------------------------------------------------------------------

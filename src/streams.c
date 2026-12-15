@@ -3435,13 +3435,16 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
 }
 
 // O passo da fila: dispara a consulta do conjunto se ainda nao saiu e aplica
-// a ordem pronta. Chamado com verTrava dentro de filaDoPlay, sem rede e sem
-// espera — a copia dos dados sai no fio proprio em fonteia_consultar.
+// a ordem pronta. Trava propria porque o caminho real do automatico monta a
+// fila FORA da verTrava; sem rede e sem espera — a copia dos dados sai no
+// fio proprio em fonteia_consultar e a aplicacao so usa o que ja chegou.
 static void iaPasso(int modo, int pref, int *fila, int nf) {
-  int rankLista[512];
-  int rank[FONTEIA_MAX];
   int i, pin;
   if (modo != FONTEAUTO_MELHOR || nf < 2) return;
+  // A lista e viva e substituivel: a extracao e o carimbo da geracao acontecem
+  // sob a verTrava. O caminho real (stream_primeira_boa_sessao) monta a fila
+  // fora dela, entao o passo tranca aqui dentro — nunca chamar com ela na mao.
+  pthread_mutex_lock(&verTrava);
   if (listaGeracao != iaGer) {
     uint64_t h = iaFnv(alvoLista, UINT64_C(1469598103934665603));
     h ^= (uint64_t)listaGeracao * UINT64_C(1099511628211);
@@ -3492,12 +3495,9 @@ static void iaPasso(int modo, int pref, int *fila, int nf) {
     iaMapaN = nc;
     for (i = 0; i < nc; i++) iaMapaLista[i] = fila[i];
   }
-  if (!iaMapaN || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return;
-  if (n > (int)(sizeof rankLista / sizeof rankLista[0])) return;
-  for (i = 0; i < n; i++) rankLista[i] = -1;
-  for (i = 0; i < iaMapaN; i++) rankLista[iaMapaLista[i]] = rank[i];
   pin = pref >= 0 && fila[0] == pref;
-  fonteia_permutar(fila, nf, rankLista, pin);
+  fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
+  pthread_mutex_unlock(&verTrava);
 }
 
 // Chamar com verTrava: Play e descricao consultam a mesma fila, sem rede.
@@ -3552,7 +3552,6 @@ static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
-  if (nf > 1) iaPasso(modo, pref >= 0 ? pref : -1, fila, nf);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   return nf;
 }
@@ -3768,6 +3767,11 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
+  // A consulta ao worker de IA sai aqui, no caminho real do automatico: uma
+  // vez por geracao, em fio proprio; a ordem valida ja recebida permuta a
+  // fila antes da verificacao — a verificacao inteira e o player nao sabem
+  // que ela existe.
+  iaPasso(modo, pref, fila, nf);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   if (nf < 1) {
     // Nenhuma candidata: dizer por que (so contagens, sem URL) para o log da TV.

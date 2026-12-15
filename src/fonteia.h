@@ -93,6 +93,13 @@ void fonteia_permutar(int *fila, int nf, const int *rank, int pinPrimeiro);
 // uma consulta em voo; conjunto repetido nao repete chamada.
 void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n);
 
+// Aplica a ordem pronta na fila do automatico, na forma do caminho real:
+// mapa[f] = indice na lista de cada candidata enviada no disparo; pin prega
+// fila[0] (a preferida lembrada). Devolve 1 se permutou. Nunca espera: sem
+// ordem pronta e validada, a fila sai intocada.
+int fonteia_aplicar(const char *conjunto, const int *mapa, int mapaN,
+                    int *fila, int nf, int pin, int total);
+
 // 1 e preenche rank[] (ver fonteia_resposta_validar) quando a ordem valida
 // para ESTE conjunto ja chegou; 0 em qualquer outro caso — nunca bloqueia.
 int fonteia_ordem_pronta(const char *conjunto, int nCands, int *rank, int nRank);

@@ -228,6 +228,63 @@ static void testaAssincrono(void) {
   ok(postarChamadas == 1, "uma chamada para o conjunto novo");
 }
 
+// REGRESSAO da desconexao comprovada no Android: a costura na forma exata do
+// ponto de entrada real (stream_primeira_boa_sessao). A fila carrega INDICES
+// DA LISTA; o mapa do disparo liga candidata a indice. Se a resposta chega a
+// tempo, a primeira posicao da fila — a candidata que a verificacao abre —
+// muda para a ordem do worker; se nao chega, a fila sai intocada e o play
+// segue as regras sem ter esperado nada.
+static void testaCosturaEntradaReal(void) {
+  FonteiaPedido p = pedidoBase();
+  FonteiaCand c[3];
+  int fila[3], mapa[3] = { 5, 2, 8 };   // candidatas f0,f1,f2 = indices 5,2,8 da lista
+  c[0] = cand("A.2160p.55mbps", 2160, "hevc", 55.0);
+  c[1] = cand("B.1080p.8mbps", 1080, "h264", 8.0);
+  c[2] = cand("C.2160p.24mbps", 2160, "hevc", 24.0);
+
+  fonteia_teste_postar(postarSimulado);
+
+  // a resposta ainda nao chegou: aplicar nao muda nada, nunca espera
+  fonteia_teste_zera();
+  respostaSimulada = NULL;   // worker lento: so responde depois
+  snprintf(p.conjunto, sizeof p.conjunto, "costura1");
+  consentSim = 1;
+  fonteia_consultar(&p, c, 3);
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  ok(fonteia_aplicar("costura1", mapa, 3, fila, 3, 0, 16) == 0, "sem resposta pronta nada permuta");
+  ok(fila[0] == 5 && fila[1] == 2 && fila[2] == 8, "fila intocada segue as regras");
+
+  // a resposta chega a tempo (worker diz f2,f1,f0): a escolha muda de verdade
+  fonteia_teste_zera();
+  respostaSimulada = "{\"ordem\":[\"f2\",\"f1\",\"f0\"],\"confianca\":0.9,\"conjunto\":\"costura2\"}";
+  snprintf(p.conjunto, sizeof p.conjunto, "costura2");
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("costura2", 2, 3000), "resposta da costura completa");
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  ok(fonteia_aplicar("costura2", mapa, 3, fila, 3, 0, 16) == 1, "ordem pronta permuta a fila real");
+  ok(fila[0] == 8, "a primeira verificada passa a ser a do worker (f2=lista 8)");
+  ok(fila[1] == 2 && fila[2] == 5, "o resto acompanha a ordem do worker");
+
+  // a preferida lembrada (lista 5 pregada no topo) nunca cai, mesmo contra o worker
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  ok(fonteia_aplicar("costura2", mapa, 3, fila, 3, 1, 16) == 1, "aplica com a preferida pregada");
+  ok(fila[0] == 5, "escolha manual/lembrada prevalece sobre o worker");
+
+  // sem consentimento nao ha ordem nenhuma para aplicar, nunca
+  fonteia_teste_zera();
+  consentSim = 0;
+  snprintf(p.conjunto, sizeof p.conjunto, "costura3");
+  fonteia_consultar(&p, c, 3);
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  ok(fonteia_aplicar("costura3", mapa, 3, fila, 3, 0, 16) == 0, "sem consentimento nunca ha ordem");
+  consentSim = 1;
+
+  // ordem de conjunto velho nao contamina a geracao nova
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  ok(fonteia_aplicar("costura-velha", mapa, 3, fila, 3, 0, 16) == 0, "conjunto velho nao aplica na geracao nova");
+  ok(fila[0] == 5, "geracao nova segue as regras ate a dela chegar");
+}
+
 // A parte assincrona de ponta a ponta exige farolconsent_llm_ativo forte —
 // o teste de integracao em tests/fonteia_integracao.c o fornece. Aqui o
 // contrato puro do pedido/resposta/permutacao ja esta preso.
@@ -237,6 +294,7 @@ int main(void) {
   testaResposta();
   testaPermutar();
   testaAssincrono();
+  testaCosturaEntradaReal();
   printf(falhas ? "fonteia: FALHOU (%d)\n" : "fonteia: ok\n", falhas);
   return falhas != 0;
 }

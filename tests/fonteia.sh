@@ -18,6 +18,19 @@ if ! printf '%s' "$corpo" | grep -q 'modo != FONTEAUTO_MELHOR'; then
   echo "fonteia: iaPasso precisa respeitar o modo PRIMEIRA"; exit 1
 fi
 # a consulta so sai com consentimento e medida real de vazao
+# REGRESSAO da desconexao comprovada no Android: a consulta so existe se o
+# ponto de entrada REAL do automatico passar por ela — stream_primeira_boa_sessao
+# (app.c chama ele com tentativas 8; stream_play_candidata limita a fila a 1 e
+# nunca dispara nada). Quem mover ou remover esta chamada derruba este contrato.
+corpoEntrada=$(awk '/^int stream_primeira_boa_sessao\(/,/^}/' src/streams.c)
+if [ -z "$corpoEntrada" ]; then echo "fonteia: stream_primeira_boa_sessao sumiu de streams.c"; exit 1; fi
+if ! printf '%s' "$corpoEntrada" | grep -q 'iaPasso('; then
+  echo "fonteia: stream_primeira_boa_sessao nao passa por iaPasso — a consulta e inalcancavel no play"; exit 1
+fi
+if printf '%s' "$corpoEntrada" | grep -q 'iaPasso.*verTrava'; then
+  echo "fonteia: iaPasso nao pode ser chamado com a verTrava na mao (ele tranca dentro)"; exit 1
+fi
+
 corpo2=$(awk '/^void fonteia_consultar\(/,/^}/' src/fonteia.c)
 if ! printf '%s' "$corpo2" | grep -q 'farolconsent_llm_ativo'; then
   echo "fonteia: consulta sem o portao de consentimento"; exit 1
