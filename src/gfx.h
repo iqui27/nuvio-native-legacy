@@ -963,7 +963,9 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // Fluxo 04 D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1).
 // `fase` = seed + segundos*(1-still)*0.58; field 0 = cabecalho, 1 = campo
 // opaco, 2 = luz translucida (sem base), 3 = faixa de 12 px da escuta na pilula,
-// 4 = pigmento do botao do Explorar (sense-explore-button-v4; fase = 1,48 x s). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
+// 4 = pigmento do botao do Explorar (sense-explore-button-v4; fase = 1,48 x s),
+// 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
+// 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
 int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);

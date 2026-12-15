@@ -1457,9 +1457,14 @@ static void senseGlifo(float x, float yc, float a) {
     s = 1.0f + 0.14f * sinf(p * 3.14159265f);
   }
   a *= u * u * (3.0f - 2.0f * u);
+  /* I1 (IDRAT/U6h8j): a marca do Sense (sense-o1-mark-v1), estrela de 4
+     pontas em degrade azul -> gelo, 32 px; sem shader, o disco e a faisca */
   { float d = 32.0f * s, o = (d - 32.0f) * 0.5f;
-    gfx_cor((GfxRect){ x - o, yc - 16.0f - o, d, d }, 0.5f, 0.36f, 0.50f, 0.95f, a);
-    gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a); }
+    GfxRect m = { x - o, yc - 16.0f - o, d, d };
+    if (!gfx_sense_fluxo(m, 0.0f, 0.0f, 5, a)) {
+      gfx_cor(m, 0.5f, 0.36f, 0.50f, 0.95f, a);
+      gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a);
+    } }
 }
 static void sensePrefixo(float x, float yc, float a) {
   if (!senseEst) { senseEstAnt = 0; return; }
@@ -1553,9 +1558,21 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     if (bh > 0.0f) yc = r.y + NV_ILHA_H * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
     { float pw = (senseEst && senseEst != 4) ? (senseEst == 3 ? 69.0f : 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f) + 33.0f) : 0.0f;
-      if (senseEst == 1) {   /* Pensando: a faixa de luz de 12 px no pe da pilula */
+      /* I1/I2 (IDRAT/U6h8j/x5FexH): com o Sense na pilula o corpo vira o
+         degrade azul -> lilas -> azul do Sense com a luz correndo e o fio claro */
+      if (senseEst && senseEst != 4) {
         int red = ajustes_animacoes_reduzidas();
-        gfx_sense_fluxo(r, r.h * 0.5f, red ? 0.0f : (float)agora * 0.00085f, 3, 0.30f * a);
+        float pos[3] = { 0.0f, 0.5f, 1.0f };
+        unsigned al = (unsigned)(0xE6 * a);
+        unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
+        gfx_degrade(r, r.h * 0.5f, 1, 3, pos, cor);
+        gfx_sense_fluxo(r, r.h * 0.5f, red ? 0.0f : (float)agora * 0.0004f, 2, 0.45f * a);
+        gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);
+        /* Pensando: a fileira de pontos que respira no pe (sense-island-wave-v1) */
+        if (senseEst == 1) {
+          GfxRect w = { r.x + r.h * 0.5f, r.y + r.h - 16.0f, r.w - r.h, 16.0f };
+          gfx_sense_fluxo(w, 0.0f, red ? 0.0f : (float)agora * 0.001f, 6, a);
+        }
       }
       if (!relogioQuer && senseEst) {
         if (senseEst == 4) sensePrefixo(r.x + (r.w - 32.0f) * 0.5f, yc, a);

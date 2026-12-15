@@ -759,7 +759,13 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   if (txt) {
     int nt = 0;
     for (int b = 0; b < r.nBlocos; b++) nt += r.blocos[b].nTitulos;
-    if (nt > 0) snprintf(txt, tam, i18n(nt == 1 ? "%d título" : "%d títulos"), nt);
+    /* U6h8j: a pilula leva a fala ate a primeira virgula ("3 short titles"
+       de "3 short titles, no horror"); sem fala, a contagem */
+    if (nt > 0 && r.fala[0] && isdigit((unsigned char)r.fala[0])) {
+      size_t k = 0;
+      while (r.fala[k] && r.fala[k] != ',' && k + 1 < tam) { txt[k] = r.fala[k]; k++; }
+      txt[k] = 0;
+    } else if (nt > 0) snprintf(txt, tam, i18n(nt == 1 ? "%d título" : "%d títulos"), nt);
     else copiarTxtUi(txt, tam, r.fala[0] ? r.fala : i18n("Resposta pronta"));
   }
   return 2;

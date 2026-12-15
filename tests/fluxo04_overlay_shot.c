@@ -797,6 +797,31 @@ static void fabricarGuiadaResultado(int n) {
   publicar(&r, NULL);
 }
 
+// I1/I2 (ilha): o pedido recolhido na pilula do relogio. Abre o overlay com
+// a frase, poe o estado, Voltar recolhe e a foto e da ilha sobre a cena.
+static void fotoIlha(const char *nome, SenseEstado est, const SenseResposta *r, const char *frase) {
+  char png[1024];
+  abrirLimpo();
+  senseui_shot_definir_frase(frase);
+  senseacao_shot_definir_estado(est, r);
+  bombearOverlay(8);
+  { SDL_Event ev; SDL_zero(ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE; senseui_evento(&ev); }
+  for (int q = 0; q < 60; q++) {
+    RELOGIO += 20;
+    senseui_atualizar(0.02f, RELOGIO);
+    fluxo00_shot_quadro(QUADRO, RELOGIO);
+    desenharCenaBase();
+    ilha_relogio_visivel(1);
+    ilha_posicionar(0);
+    ilha_desenhar(RELOGIO);
+    senseui_desenhar(RELOGIO);
+    tex_novo_quadro(); tex_bombear(8);
+  }
+  snprintf(png, sizeof png, "%s/%s.png", APPDIR, nome);
+  fluxo00_shot_png(QUADRO, png);
+  printf("[shot] %s\n", png);
+}
+
 // O7-03 fallback (SfyXN): a pergunta falhou e caiu numa resposta de titulos.
 static void fabricarPerguntaFallback(void) {
   static const int IDX[4] = { 9, 14, 18, 19 };   // The Thing, Fight Club, Django, Departed
@@ -1502,6 +1527,24 @@ int main(int argc, char **argv) {
     fabricarGuiadaResultado(0);
     bombearOverlay(4);
     fotoOverlay("F-28", "Fc5Pp");
+  }
+
+  // I1-01 / I1-02 / I2-01 (IDRAT / U6h8j / x5FexH): a pilula da ilha
+  {
+    SenseResposta rp = {0}, rr = {0};
+    snprintf(rp.fala, sizeof rp.fala, "Something short, no horror");
+    rp.geracao = ++GEN;
+    fotoIlha("I1-01-IDRAT", SENSE_EST_PENSANDO, &rp, "Something short, no horror");
+    snprintf(rr.fala, sizeof rr.fala, "3 short titles, no horror");
+    rr.nBlocos = 1; rr.blocos[0].tipo = SENSE_B_TITULOS; rr.blocos[0].nTitulos = 3;
+    for (int i = 0; i < 3; i++) stitle(&rr.blocos[0].titulos[i], 11 + i, NULL);
+    rr.geracao = ++GEN;
+    fotoIlha("I1-02-U6h8j", SENSE_EST_PRONTO, &rr, "Something short, no horror");
+    rp.geracao = ++GEN;
+    fotoIlha("I2-01-x5FexH", SENSE_EST_ERRO, &rp, "Something short, no horror");
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+    senseui_fechar();
+    bombearOverlay(30);
   }
 
   // O7-07 perguntar ao Sense (rfEqe) · campo vazio em foco
