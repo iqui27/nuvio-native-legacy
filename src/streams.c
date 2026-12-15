@@ -3747,11 +3747,15 @@ static void loteDisparar(void) {
 // travas. Os estaticos de disparo sao escritos uma vez por geracao, no mesmo
 // fio, antes da corrida, e nao mudam durante ela; a ordem em si sai do estado
 // do fonteia, que tem a trava propria por dentro.
-typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; } IaPrioCtx;
+typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; int pin; int antecipada; } IaPrioCtx;
 static const int *iaPrioridadeCorrida(void *u, int k) {
   IaPrioCtx *cx = u;
   int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
   if (!cx || k > FONTEPARALELA_MAX) return NULL;
+  // Fonte ja publicada pela antecipada ("tocar enquanto confere"): o player
+  // abriu com ela e trocar a escolha por recomendacao seria trocar fonte
+  // iniciada — proibido. A corrida segue a ordem da fila.
+  if (cx->antecipada >= 0) return NULL;
   if (iaMapaN < 1 || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return NULL;
   for (q = 0; q < k; q++) {
     int r = -1;
@@ -3761,12 +3765,15 @@ static const int *iaPrioridadeCorrida(void *u, int k) {
   }
   // ordenacao estavel por insercao: ranqueadas na ordem do worker primeiro,
   // nao ranqueadas depois, na ordem original — a mesma lei de fonteia_aplicar.
+  // rank -2 = preferida pregada (sempre primeiro), -1 = nao ranqueada (fim),
+  // >= 0 = ordem do worker.
+  for (q = 0; q < k; q++) if (!(cx->pin && q == 0) && rankPos[q] == -1) rankPos[q] = (1 << 30);
+  if (cx->pin) rankPos[0] = -2;
   for (q = 1; q < k; q++) {
     int v = cx->ord[q], j;
-    long rv = rankPos[v] >= 0 ? rankPos[v] : 0x40000000L;
+    long rv = rankPos[v];
     for (j = q - 1; j >= 0; j--) {
-      long rj = rankPos[cx->ord[j]] >= 0 ? rankPos[cx->ord[j]] : 0x40000000L;
-      if (rj <= rv) break;
+      if (rankPos[cx->ord[j]] <= rv) break;
       cx->ord[j + 1] = cx->ord[j];
     }
     cx->ord[j + 1] = v;
@@ -3922,6 +3929,8 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       atomic_init(&d->refs, 2);
       IaPrioCtx pc;
       pc.fila = fila;
+      pc.pin = pref >= 0 && fila[0] == pref;
+      pc.antecipada = c.antecipada;
       escolhida = fonteparalela_soltando_prio(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
                                               20000, soltarConf, iaPrioridadeCorrida, &pc);
       tocadas = t1;

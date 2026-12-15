@@ -115,6 +115,15 @@ fi
 # sem ordem pronta a resposta e NULL — a corrida segue exatamente como antes
 printf '%s' "$corpoPrio" | grep -q 'fonteia_ordem_pronta' || { echo "fonteia: prioridade sem consultar a ordem pronta"; exit 1; }
 printf '%s' "$corpoPrio" | grep -q 'return NULL' || { echo "fonteia: prioridade sem fallback NULL"; exit 1; }
+# as tres proibicoes no gancho: fonte publicada pela antecipada devolve NULL
+# (trocar seria trocar fonte iniciada), preferida pregada fica na frente mesmo
+# contra o worker, e a varredura nunca bloqueia numa pendente (a forma do scan
+# com ordem so procura SERVE e nao tem o ramo de espera por prioridade)
+printf '%s' "$corpoPrio" | grep -q 'antecipada' || { echo "fonteia: prioridade sem a guarda da fonte publicada"; exit 1; }
+printf '%s' "$corpoPrio" | grep -q 'cx->pin' || { echo "fonteia: prioridade sem a guarda da preferida pregada"; exit 1; }
+# a prova de que a promovida pendente nao segura a decisao e comportamental,
+# em tests/fonteparalela.c (caso 10: contraexemplo da espera) — estatico nao
+# distingue a espera legitima (ninguem servindo) da proibida.
 echo "fonteia: contrato da prioridade viva ok"
 
 echo "fonteia: contrato de capacidades ok"

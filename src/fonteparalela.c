@@ -91,11 +91,29 @@ int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar ve
     // propria — nao toca em nada da corrida — e o resultado vale ate a
     // proxima chamada, entao pode ser lido aqui dentro sem risco.
     const int *ord = p->prio ? p->prio(p->prioU, k) : NULL;
-    for (qq = 0; qq < k; qq++) {
-      q = ord ? ord[qq] : qq;
-      if (q < 0 || q >= k) continue;
-      if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
-      if (p->estado[q] == P_ESPERA) { espera = 1; break; }
+    if (ord) {
+      // COM RECOMENDACAO: a ordem do worker rege a preferencia ENTRE AS QUE JA
+      // SERVEM — e nunca a espera. Uma pendente promovida nao pode segurar a
+      // decisao quando alguma candidata ja serve: a decisao local ja seria
+      // possivel naquele instante, e esperar a pendente seria acrescentar
+      // espera por causa da recomendacao, o que e proibido. Entao: vence a
+      // primeira que serve NA ORDEM DO WORKER, no momento em que existir uma;
+      // so se nenhuma serve ainda e que a corrida espera (como sempre esperou,
+      // nem um milissegundo a mais que sem a recomendacao).
+      for (qq = 0; qq < k; qq++) {
+        q = ord[qq];
+        if (q < 0 || q >= k) continue;
+        if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
+      }
+      if (venceu < 0)
+        for (q = 0; q < k; q++)
+          if (p->estado[q] == P_ESPERA) { espera = 1; break; }
+    } else {
+      for (qq = 0; qq < k; qq++) {
+        q = qq;
+        if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
+        if (p->estado[q] == P_ESPERA) { espera = 1; break; }
+      }
     }
     if (venceu >= 0 || !espera) break;
     if (prazoMs) {

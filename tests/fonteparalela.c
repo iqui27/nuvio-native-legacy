@@ -161,6 +161,48 @@ int main(void) {
     CONFERE(r == 1, "recomendacao chegando no meio da corrida vale na decisao (r=%d)", r);
     usleep(300000); }
 
+  // 10. CONTRAEXEMPLO DA ESPERA: a pendente promovida nao pode segurar a
+  // decisao quando a local ja e possivel. A (pos 0) serve rapido (5 ms); C
+  // (pos 1) so resolve aos 200 ms. O gancho promove C (ordem invertida). Se a
+  // varredura bloqueasse em C, a decisao sairia aos 200 ms — espera puramente
+  // causada pela recomendacao. Correto: A vence no instante em que serve.
+  { PrioT pt;
+    long dt;
+    cena(&c); c.boa[0] = 1; c.ms[0] = 5; c.boa[1] = 1; c.ms[1] = 200;
+    pt.ord = invertida;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 0, "a que ja serve vence mesmo com a outra promovida e pendente (r=%d)", r);
+    CONFERE(dt < 150, "decisao no tempo da que serve, sem esperar a promovida (%ld ms)", dt);
+    usleep(300000);
+    // E quando a promovida JA serve e a outra ainda nao, a promovida vence —
+    // a recomendacao vale entre as que servem.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 200; c.boa[1] = 1; c.ms[1] = 5;
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    CONFERE(r == 1, "promovida que ja serve vence a pendente local (r=%d)", r);
+    usleep(300000);
+    // Sem ninguem servindo ainda, a corrida espera como sempre esperou — nem
+    // um milissegundo a menos por causa da recomendacao: as duas lentas, a
+    // decisao so sai quando a primeira resolve.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 150; c.boa[1] = 1; c.ms[1] = 250;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 0 && dt >= 140 && dt < 240, "sem ninguem servindo, espera a primeira resolver — e ela vence na hora (r=%d, %ld ms)", r, dt);
+    usleep(300000);
+    // Mudanca de contexto no meio da corrida: a ordem que some (o gancho
+    // volta a NULL, como numa geracao invalidada) devolve a varredura a ordem
+    // da fila sem travar nem decidir errado.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 60; c.boa[1] = 1; c.ms[1] = 5;
+    pt.chave = 1; pt.ord = invertida;
+    { pthread_t flip;
+      void *corta(void *a) { usleep(20000); ((PrioT *)a)->chave = 0; return NULL; }
+      pthread_create(&flip, NULL, corta, &pt); pthread_detach(flip); }
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioTardia, &pt);
+    CONFERE(r >= 0, "ordem sumindo no meio da corrida: decisao sai normalmente (r=%d)", r);
+    usleep(300000); }
+
   if (falhas) { printf("fonteparalela: %d falha(s)\n", falhas); return 1; }
   printf("fonteparalela: ok\n");
   return 0;
