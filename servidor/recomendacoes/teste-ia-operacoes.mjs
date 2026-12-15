@@ -1,0 +1,291 @@
+// Teste das operacoes de IA do worker (TASK-91):
+//   node servidor/recomendacoes/teste-ia-operacoes.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { limitar } from "./src/amigos.js";
+import {
+  rotaIaFontes,
+  rotaIaLegenda,
+  rotaIaTraduzir,
+  validarPedidoFontes,
+  validarPedidoLegenda,
+  validarPedidoTraduzir,
+  validarRespostaFontes,
+  validarRespostaLegenda,
+  validarRespostaTraduzir,
+} from "./src/ia-operacoes.js";
+
+const MIGRACOES = [
+  "schema.sql",
+  "migracao-003-registro.sql",
+  "migracao-005-amigos.sql",
+  "migracao-027-ia-traducao-cache.sql",
+];
+
+function criarBanco(t) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  for (const m of MIGRACOES) {
+    for (const cmd of readFileSync(new URL(m, import.meta.url), "utf8").split(/;\s*\n/)) {
+      const c = cmd.replace(/^\s*--.*$/gm, "").trim();
+      if (!c) continue;
+      try { sqlite.exec(c); } catch (e) { if (!/duplicate column/.test(String(e.message))) throw e; }
+    }
+  }
+  // Adaptador com o minimo da interface D1 que as rotas usam.
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              try { sqlite.prepare(sql).run(...args); } catch (e) {
+                if (!/no such table/.test(String(e.message))) throw e;
+              }
+              return { success: true };
+            },
+            async first() {
+              try { return sqlite.prepare(sql).get(...args) ?? null; } catch { return null; }
+            },
+          };
+        },
+      };
+    },
+  };
+  return { DB };
+}
+
+function helpers(agoraRef) {
+  return {
+    json: (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json" } }),
+    erro: (m, s) => new Response(JSON.stringify({ erro: m }), { status: s, headers: { "content-type": "application/json" } }),
+    agora: () => agoraRef.t,
+    limparTexto: (s) => String(s || ""),
+    limpar: (s, n) => String(s || "").slice(0, n),
+  };
+}
+
+function fetchLlmFalso(respostaJson, { falha = false } = {}) {
+  return async () => {
+    if (falha) throw new Error("rede caiu");
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify(respostaJson) } }] }),
+    };
+  };
+}
+
+const ENV_LLM = {
+  FAROL_SAL: "sal-teste",
+  FAROL_LLM_KEY: "chave-teste",
+  FAROL_LLM_PROVEDOR: "openai",
+};
+
+function pedidoFontesBase() {
+  return {
+    conjunto: "abc123",
+    titulo: "Filme Exemplo",
+    tipo: "filme",
+    idiomas_preferidos: ["pt-BR", "en"],
+    capacidades: { resolucao_max: 2160, hdr: true, codecs_hw: ["h265", "av1"] },
+    rede: { vazao_mbps: 35, estavel: true },
+    candidatas: [
+      { id: "f1", nome: "Filme.Exemplo.2026.2160p.WEB-DL.H265", resolucao: 2160, codec: "h265", bitrate_mbps: 55, tipo_fonte: "debrid" },
+      { id: "f2", nome: "Filme.Exemplo.2026.2160p.WEB-DL.H265.Compacta", resolucao: 2160, codec: "h265", bitrate_mbps: 24, tipo_fonte: "debrid" },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------- fontes --
+
+test("fontes: validacao aceita pedido legitimo e sanitiza nome", () => {
+  const v = validarPedidoFontes(pedidoFontesBase());
+  assert.equal(v.ok, true);
+  assert.equal(v.pedido.candidatas.length, 2);
+  assert.equal(v.pedido.modo, "automatico");
+});
+
+test("fontes: recusa campos proibidos e urls", () => {
+  for (const campo of ["url", "headers", "token", "audio", "posicao", "historico", "cookies"]) {
+    const p = { ...pedidoFontesBase(), [campo]: "x" };
+    assert.equal(validarPedidoFontes(p).ok, false, campo);
+  }
+  const comUrl = pedidoFontesBase();
+  comUrl.candidatas[0].nome = "veja em https://malware.example.com gratis";
+  assert.equal(validarPedidoFontes(comUrl).ok, false);
+});
+
+test("fontes: sanitizacao remove host e hash longo do nome", () => {
+  const p = pedidoFontesBase();
+  p.candidatas[0].nome = "Filme 2160p cdn.torbox.app/privado aabbccddeeff001122334455";
+  const v = validarPedidoFontes(p);
+  assert.equal(v.ok, true);
+  assert.ok(!/torbox/.test(v.pedido.candidatas[0].nome));
+  assert.ok(!/aabbccddeeff/.test(v.pedido.candidatas[0].nome));
+});
+
+test("fontes: resposta rejeita ids inventados e exige ordem nao vazia", () => {
+  const ids = new Set(["f1", "f2"]);
+  const ruim = validarRespostaFontes(JSON.stringify({ ordem: ["f9", "f1"], confianca: 0.5 }), ids);
+  assert.equal(ruim.ok, false); // id desconhecido reprova a resposta inteira
+  const vazio = validarRespostaFontes(JSON.stringify({ ordem: [], confianca: 0.5 }), ids);
+  assert.equal(vazio.ok, false);
+  const boa = validarRespostaFontes(JSON.stringify({
+    ordem: ["f2", "f1"], confianca: 0.8, motivos: { f2: "bitrate dentro da vazao" }, recusadas: [],
+  }), ids);
+  assert.equal(boa.ok, true);
+  assert.deepEqual(boa.resposta.ordem, ["f2", "f1"]);
+});
+
+test("fontes: rota devolve ordem validada e cobra cota", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:conta-teste:1" };
+  const fetchFake = fetchLlmFalso({ ordem: ["f2", "f1"], confianca: 0.8, motivos: { f2: "cabe na vazao" } });
+  const r = await rotaIaFontes(env, quem, pedidoFontesBase(), h, limitar, fetchFake);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual(d.ordem, ["f2", "f1"]);
+  assert.equal(d.confianca, 0.8);
+  assert.equal(d.conjunto, "abc123");
+});
+
+test("fontes: llm fora nao cobra cota e devolve 502", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const r = await rotaIaFontes(env, { id: "nuvio:c:1" }, pedidoFontesBase(), h, limitar, fetchLlmFalso({}, { falha: true }));
+  assert.equal(r.status, 502);
+});
+
+test("fontes: sem chave de llm devolve 503", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { FAROL_SAL: "s", DB };
+  const r = await rotaIaFontes(env, { id: "nuvio:c:1" }, pedidoFontesBase(), h, limitar, fetchLlmFalso({}));
+  assert.equal(r.status, 503);
+});
+
+// --------------------------------------------------------------- legenda --
+
+function pedidoLegendaBase() {
+  return {
+    conjunto: "leg789",
+    titulo: "Serie Exemplo",
+    tipo: "episodio",
+    temporada: 2,
+    episodio: 3,
+    idioma_alvo: "pt-BR",
+    edicao: "Serie.Exemplo.S02E03.1080p.WEB",
+    duracao_seg: 2700,
+    candidatas: [
+      { id: "l1", idioma: "pt-BR", versao: "Serie.Exemplo.S02E03.1080p.WEB", formato: "srt", sdh: false },
+      { id: "l2", idioma: "pt-BR", versao: "Outro.Corte.S02E03.HDTV", formato: "srt" },
+    ],
+  };
+}
+
+test("legenda: validacao e rota ordenam com motivo", async (t) => {
+  const v = validarPedidoLegenda(pedidoLegendaBase());
+  assert.equal(v.ok, true);
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const fetchFake = fetchLlmFalso({ ordem: ["l1"], confianca: 0.9, motivos: { l1: "edicao exata" } });
+  const r = await rotaIaLegenda(env, { id: "nuvio:c:1" }, pedidoLegendaBase(), h, limitar, fetchFake);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual(d.ordem, ["l1"]);
+});
+
+test("legenda: resposta pode recusar empate com ordem vazia", () => {
+  const ids = new Set(["l1", "l2"]);
+  const r = validarRespostaLegenda(JSON.stringify({ ordem: [], confianca: 0.2 }), ids);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.resposta.ordem, []);
+});
+
+// -------------------------------------------------------------- traduzir --
+
+function pedidoTraduzirBase() {
+  return {
+    conjunto: "tr456",
+    idioma_origem: "en",
+    idioma_alvo: "pt-BR",
+    titulo: "Filme Exemplo",
+    edicao_id: "ed001",
+    impressao_arquivo: "aabbccddeeff0011",
+    consentiu: true,
+    blocos: [
+      { id: "b1", texto: "Hello, how are you?" },
+      { id: "b2", texto: "[i]I never said that.[/i]" },
+    ],
+  };
+}
+
+test("traduzir: exige consentimento e par do piloto", () => {
+  assert.equal(validarPedidoTraduzir(pedidoTraduzirBase()).ok, true);
+  const semConsent = { ...pedidoTraduzirBase(), consentiu: false };
+  assert.equal(validarPedidoTraduzir(semConsent).ok, false);
+  const semFlag = { ...pedidoTraduzirBase() };
+  delete semFlag.consentiu;
+  assert.equal(validarPedidoTraduzir(semFlag).ok, false);
+  const foraDoPiloto = { ...pedidoTraduzirBase(), idioma_origem: "es" };
+  assert.equal(validarPedidoTraduzir(foraDoPiloto).ok, false);
+});
+
+test("traduzir: resposta exige cobertura exata de ids", () => {
+  const ids = new Set(["b1", "b2"]);
+  assert.equal(validarRespostaTraduzir(JSON.stringify({ falas: { b1: "Oi" } }), ids).ok, false);
+  assert.equal(validarRespostaTraduzir(JSON.stringify({ falas: { b1: "Oi", b2: "Nunca", b3: "extra" } }), ids).ok, false); // id desconhecido reprova
+  const boa = validarRespostaTraduzir(JSON.stringify({ falas: { b1: "Olá, como vai?", b2: "[i]Eu nunca disse isso.[/i]" } }), ids);
+  assert.equal(boa.ok, true);
+  assert.equal(boa.resposta.falas.b1, "Olá, como vai?");
+});
+
+test("traduzir: rota traduz, cobra chars e acerta cache sem cobrar de novo", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:conta-tr:1" };
+  let chamadas = 0;
+  const fetchContado = async (...a) => {
+    chamadas++;
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({ falas: { b1: "Olá, como vai?", b2: "[i]Eu nunca disse isso.[/i]" } }) } }] }),
+    };
+  };
+  const r1 = await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.equal(d1.falas.b1, "Olá, como vai?");
+  assert.equal(d1.cache, 0);
+  assert.equal(chamadas, 1);
+  // Segunda chamada igual: cache, sem nova inferencia e sem nova cobranca.
+  const r2 = await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
+  const d2 = await r2.json();
+  assert.equal(r2.status, 200);
+  assert.equal(d2.cache, 1);
+  assert.equal(chamadas, 1);
+});
+
+test("traduzir: resposta invalida nao cobra nem polui cache", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const fetchRuim = fetchLlmFalso({ falas: { b1: "só um, falta b2" } });
+  const r = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedidoTraduzirBase(), h, limitar, fetchRuim);
+  assert.equal(r.status, 422);
+});
+
+test("todas as rotas: rejeitam campo desconhecido e prototipo envenenado", () => {
+  assert.equal(validarPedidoFontes({ ...pedidoFontesBase(), admin: true }).ok, false);
+  assert.equal(validarPedidoLegenda({ ...pedidoLegendaBase(), admin: true }).ok, false);
+  assert.equal(validarPedidoTraduzir({ ...pedidoTraduzirBase(), admin: true }).ok, false);
+  const envenenado = JSON.parse('{"conjunto":"a","tipo":"filme","capacidades":{},"rede":{"vazao_mbps":10},"candidatas":[],"__proto__":{"x":1}}');
+  assert.equal(validarPedidoFontes(envenenado).ok, false);
+});

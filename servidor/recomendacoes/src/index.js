@@ -36,6 +36,7 @@ import { resolverCanonica, canonizarEntrada, identidadesDe, rotaIdentidades, idS
 import { rotaFarolRegistro, rotaFarolConhecido, rotaFarolPagina, limparFarol, FAROL_CORPO_MAX } from "./farol.js";
 import { rotaFarolBusca, FAROL_BUSCA_CORPO_MAX } from "./farol-busca.js";
 import { rotaFarolAssistente, FAROL_ASSISTENTE_CORPO_MAX } from "./farol-assistente.js";
+import { rotaIaFontes, rotaIaLegenda, rotaIaTraduzir, IA_FONTES_CORPO_MAX, IA_LEGENDA_CORPO_MAX, IA_TRADUZIR_CORPO_MAX } from "./ia-operacoes.js";
 import { rotaFarolCompor, rotaFarolEscolha, FAROL_COMPOR_CORPO_MAX, FAROL_ESCOLHA_CORPO_MAX } from "./farolgosto.js";
 import { rotaVaiTocar, limparVaiTocar, VAITOCAR_CORPO_MAX } from "./vtreg.js";
 import { rotaCompanionPublica, rotaCompanionTv, limpezaCompanion } from "./companion.js";
@@ -1157,11 +1158,16 @@ export default {
     if (req.method === "POST") {
       if (rota === "/v1/farol/registro" || rota === "/v1/farol/busca" ||
           rota === "/v1/farol/assistente" || rota === "/v1/farol/compor" ||
+          rota === "/v1/ia/fontes" || rota === "/v1/ia/legenda" ||
+          rota === "/v1/ia/traduzir" ||
           rota === "/v1/farol/escolha") {
         // Farol: o teto de bytes CRUS vale ANTES de materializar o corpo —
         // Content-Length honesto recusa na hora e a leitura limitada cobre
         // chunked e header mentiroso (secao 2.7 / 5.4).
         const max = rota === "/v1/farol/busca" ? FAROL_BUSCA_CORPO_MAX
+          : rota === "/v1/ia/fontes" ? IA_FONTES_CORPO_MAX
+          : rota === "/v1/ia/legenda" ? IA_LEGENDA_CORPO_MAX
+          : rota === "/v1/ia/traduzir" ? IA_TRADUZIR_CORPO_MAX
           : rota === "/v1/farol/assistente" ? FAROL_ASSISTENTE_CORPO_MAX
           : rota === "/v1/farol/compor" ? FAROL_COMPOR_CORPO_MAX
           : rota === "/v1/farol/escolha" ? FAROL_ESCOLHA_CORPO_MAX
@@ -1223,6 +1229,15 @@ export default {
                                    : erro("metodo nao suportado", 405);
     if (rota === "/v1/farol/escolha")
       return req.method === "POST" ? rotaFarolEscolha(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/fontes")
+      return req.method === "POST" ? rotaIaFontes(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/legenda")
+      return req.method === "POST" ? rotaIaLegenda(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+    if (rota === "/v1/ia/traduzir")
+      return req.method === "POST" ? rotaIaTraduzir(env, quemBruto, corpo, h, limitar)
                                    : erro("metodo nao suportado", 405);
 
     const quem = { ...(await registrar(env, quemBruto)), bruto: quemBruto.bruto || quemBruto.id };
