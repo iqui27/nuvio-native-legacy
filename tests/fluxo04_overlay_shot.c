@@ -1755,54 +1755,36 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 40; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); } }
 
     explorar_iniciar();
-    explorar_abrir_sense(EX_SENSE_ACHAR, 1);
-    explorar_shot_focar_dock(3);
-    for (int i = 0; i < 40; i++) {
-      int pend = 0;
-      RELOGIO += 20;
-      explorar_atualizar(0.02f, RELOGIO);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      tex_novo_quadro();
-      tex_bombear(8);
-      SDL_Delay(8);
-      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
-      if (!pend && i >= 10) break;
-    }
-    {
-      char epng[1024];
-      snprintf(epng, sizeof epng, "%s/explorar-f04-zmqSv.png", APPDIR);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      fluxo00_shot_png(QUADRO, epng);
-      printf("[shot] %s\n", epng);
-    }
-
-    explorar_abrir_sense(EX_SENSE_MIXES, 0);
-    explorar_shot_focar_dock(5);
-    for (int i = 0; i < 40; i++) {
-      int pend = 0;
-      RELOGIO += 20;
-      explorar_atualizar(0.02f, RELOGIO);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      tex_novo_quadro();
-      tex_bombear(8);
-      SDL_Delay(8);
-      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
-      if (!pend && i >= 10) break;
-    }
-    {
-      char epng[1024];
-      snprintf(epng, sizeof epng, "%s/explorar-f05-dTDdm.png", APPDIR);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      fluxo00_shot_png(QUADRO, epng);
-      printf("[shot] %s\n", epng);
+    { extern void explorar_shot_inline_foco(int foco);
+      extern void explorar_shot_embaralhar(void);
+      extern void explorar_shot_fixar(void);
+      /* F-04..F-21 (L5BhqP): cada pose com o proprio PNG */
+      #define EXFOTO(nome) do { \
+        for (int i_ = 0; i_ < 40; i_++) { int pend_ = 0; RELOGIO += 20; explorar_atualizar(0.02f, RELOGIO); \
+          fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO); \
+          tex_novo_quadro(); tex_bombear(8); SDL_Delay(8); tex_estatisticas(NULL, &pend_, NULL, NULL, NULL); \
+          if (!pend_ && i_ >= 10) break; } \
+        char epng_[1024]; snprintf(epng_, sizeof epng_, "%s/%s.png", APPDIR, nome); \
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO); \
+        fluxo00_shot_png(QUADRO, epng_); printf("[shot] %s\n", epng_); } while (0)
+      explorar_abrir_sense(EX_SENSE_ACHAR, 1); explorar_shot_focar_dock(3); EXFOTO("explorar-f04-zmqSv");
+      explorar_abrir_sense(EX_SENSE_MIXES, 0); explorar_shot_focar_dock(5); EXFOTO("explorar-f05-dTDdm");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 0); explorar_shot_focar_dock(2); EXFOTO("explorar-f14-x7TvvP");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 3); explorar_shot_focar_dock(4); EXFOTO("explorar-f15-U39EHE");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 1); explorar_shot_inline_foco(10 + 8); EXFOTO("explorar-f16-p6vR4");
+      explorar_abrir_sense(EX_SENSE_MIXES, 0); explorar_shot_inline_foco(5); EXFOTO("explorar-f18-jKMWG");
+      explorar_shot_embaralhar(); explorar_shot_inline_foco(5); EXFOTO("explorar-f19-C5BN4U");
+      explorar_shot_fixar(); explorar_shot_inline_foco(6); EXFOTO("explorar-f20-d4Ulz");
+      explorar_shot_inline_foco(10 + 4); EXFOTO("explorar-f21-xZsOS");
+      explorar_shot_fixar();
+      { extern void explorar_shot_climas(void);
+        extern void explorar_shot_tecla(int k);
+        explorar_shot_climas(); EXFOTO("explorar-f06-ZHSb4");
+        explorar_shot_tecla(SDLK_RIGHT); explorar_shot_tecla(SDLK_RIGHT);
+        explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f08-W0MO5");
+        explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f10-i1D18S");
+        explorar_shot_tecla(SDLK_RIGHT); explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f11-zQVU5"); }
+      #undef EXFOTO
     }
     explorar_encerrar();
   }

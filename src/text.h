@@ -240,6 +240,9 @@ typedef enum {
   TXT_SENSE_TIT,    // manchete das respostas do Sense (O1..O7)          34/500
   TXT_SENSE_HEROI,  // titulo de obra/diagnostico do Sense (O3, O7-04)   46/500
   TXT_SENSE_GUIA,   // pergunta da escolha guiada (O7-01/02)             50/500
+  TXT_EX_TIT,       // titulo dos resultados do Explorar (F-04/05)        44/600
+  TXT_EX_SUB,       // complemento do titulo do Explorar                  23/400
+  TXT_EX_META,      // metadado sob o cartaz do Explorar                  18/400
   TXT_NFONTES
 } TxtEstilo;
 

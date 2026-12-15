@@ -45,7 +45,7 @@ SVG="$DIR/lucide"
 # fileiras. O menu do cartaz (ctxmenu.c) usa info/library/eye/eye-off/users/
 # x/rows-3/folders, o traco do mockup "ilha" tela 7.
 NOMES="
-circle-play columns-2 file-text folders house
+circle-play columns-2 pin-off file-text folders house
 images info layout-dashboard monitor-cog palette panel-top plug puzzle
 rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle
 rotate-cw x library eye eye-off users
