@@ -1701,21 +1701,18 @@ static void triPalcoDesenhar(int modal, float g0) {
   }
   gfx_opacidade_grupo = g0;
 
-  // O recorte e a posicao usam a mesma geometria que recebe o OK.
+  // O recorte e a posicao usam a mesma geometria que recebe o OK (no mesmo
+  // quadro da tecla, sem mola atrasada), pelos tokens de foco de vidro/solido.
   if (temAlvo && alvoR.h > 0.0f) {
     GfxRect corridor = { g.corridorL, TRI_P_TOPO, fmaxf(0.0f, g.stackRight - g.corridorL), TRI_P_H };
     GfxRect cr = triClipInter(alvoClip, corridor);
     if (cr.w > 1.0f && cr.h > 1.0f) {
       GfxRecorteAnt ra = gfx_recorte_dentro(cr.x, cr.y, cr.w, cr.h);
+      int m0 = ajFocoMudo, fc0 = ajFocoCompart;
+      ajFocoMudo = 0; ajFocoCompart = 0;
       gfx_opacidade_grupo = g0;
-      float raio = 16.0f / alvoR.h;
-      float r = .205f, g = .223f, b = .265f;
-      if (ajustes_foco_acento()) {
-        float ar, ag, ab;
-        ajustes_acento(&ar, &ag, &ab);
-        r += .18f * (ar - r); g += .18f * (ag - g); b += .18f * (ab - b);
-      }
-      gfx_cor(alvoR, raio, r, g, b, .96f);
+      ajFocoLinha(alvoR, 20.0f, 1.0f, 1.0f);
+      ajFocoMudo = m0; ajFocoCompart = fc0;
       gfx_recorte_voltar(ra);
     }
   }

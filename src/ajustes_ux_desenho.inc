@@ -1317,16 +1317,51 @@ static float aj2PilulaEstado(int op, float xDir, float yc, int ligado, float a) 
 #endif
   return ajustes_ui_interruptor(xDir, yc, op >= 0 ? aj2PilulaOn(op, ligado) : (float)(ligado ? 1 : 0), a);
 }
+// Cores do interruptor do Palco: trilho neutro suave em on=0, acento do tema
+// em on=1, e contraste automatico de botao + icone (inclusive em acentos
+// claros/branco/creme, onde luminosidade > 0.72 exige botao escuro legivel).
+static void triInterruptorCores(float on, float ar, float ag, float ab,
+                                float tr[3], float kn[3], float ic[3]) {
+  float lum = 0.299f * ar + 0.587f * ag + 0.114f * ab;
+  int claro = lum > 0.72f;
+  tr[0] = 0.27f + (ar - 0.27f) * on;
+  tr[1] = 0.29f + (ag - 0.29f) * on;
+  tr[2] = 0.33f + (ab - 0.33f) * on;
+  if (claro) {
+    kn[0] = 0.95f + (0.11f - 0.95f) * on;
+    kn[1] = 0.95f + (0.12f - 0.95f) * on;
+    kn[2] = 0.94f + (0.14f - 0.94f) * on;
+    if (on >= 0.5f) {
+      ic[0] = 0.50f + 0.50f * ar;
+      ic[1] = 0.50f + 0.50f * ag;
+      ic[2] = 0.50f + 0.50f * ab;
+    } else {
+      ic[0] = 0.25f; ic[1] = 0.27f; ic[2] = 0.31f;
+    }
+  } else {
+    float esc = lum > 0.28f ? 0.28f / lum : 0.78f;
+    if (esc > 0.78f) esc = 0.78f;
+    kn[0] = 0.95f + 0.05f * on;
+    kn[1] = 0.95f + 0.05f * on;
+    kn[2] = 0.94f + 0.06f * on;
+    ic[0] = 0.25f + (ar * esc - 0.25f) * on;
+    ic[1] = 0.27f + (ag * esc - 0.27f) * on;
+    ic[2] = 0.31f + (ab * esc - 0.31f) * on;
+  }
+}
 // Palco: uma unica posicao por opcao. A linha e a previa leem a mesma
 // interpolacao mesmo se o foco sair antes do fim ou o usuario apertar OK de novo.
 static float triInterruptor(int op, float xDir, float yc, float a) {
   float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
+  float ar, ag, ab, tr[3], kn[3], ic[3];
   GfxRect r = { xDir - 56, yc - 16, 56, 32 };
   float x = r.x + 3 + 24 * on;
-  gfx_cor(r, 0.5f, .32f - .17f*on, .34f + .36f*on, .38f + .08f*on, a);
-  gfx_cor((GfxRect){ x, yc - 13, 26, 26 }, 0.5f, 1, 1, 1, a);
+  ajustes_acento(&ar, &ag, &ab);
+  triInterruptorCores(on, ar, ag, ab, tr, kn, ic);
+  gfx_cor(r, 0.5f, tr[0], tr[1], tr[2], (ajVid() ? 0.72f + 0.26f * on : 1.0f) * a);
+  gfx_cor((GfxRect){ x, yc - 13, 26, 26 }, 0.5f, kn[0], kn[1], kn[2], a);
   gfx_icone((GfxRect){ x + 4, yc - 9, 18, 18 }, ajVisualIcone(op),
-            .30f - .27f*on, .34f, .39f - .18f*on, a);
+            ic[0], ic[1], ic[2], a);
   return r.w;
 }
 float ajustes_ui_interruptor(float xDir, float yc, float on, float a) {

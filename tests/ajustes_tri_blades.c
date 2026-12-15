@@ -83,7 +83,7 @@ static void movimento(void) {
     float dt = 1.0f / hz;
     for (int i = 0; i < hz/10; ++i) triProfAvancar(1, dt, 0);
     float antes = triProfF;
-    assert(fabsf(antes - (1 - exp2f(-3.125f))) < .00001f);
+    assert(fabsf(antes - (1 - exp2f(-1.5625f))) < .00001f);
     triProfAvancar(0, 0, 0);
     assert(triProfF == antes);
     triProfAvancar(0, dt, 0);
@@ -121,8 +121,43 @@ static void movimento(void) {
   assert(triModalTempo == .25f);
   triModalAvancar(1, 0, 1);
   assert(triModalTempo == 1);
-  triModalAvancar(0, .18f, 0);
-  assert(triModalTempo == 0);
+  ajModalSnap.tipo = AJ_MSNAP_CONF;
+  triModalAvancar(0, .09f, 0);
+  assert(fabsf(triModalTempo - .5f) < .0001f && ajModalSnap.tipo == AJ_MSNAP_CONF);
+  triModalAvancar(0, .09f, 0);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA);
+  triModalAvancar(1, 0, 1);
+  ajModalSnap.tipo = AJ_MSNAP_SHEET;
+  triModalAvancar(0, 0, 1);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA);
+
+  // Interruptor do Palco: acento do tema em on=1 e contraste automatico em acentos claros/escuros.
+  { int temaSalvo = valor[AJ_TEMA];
+    float tr[3], kn[3], ic[3], ar, ag, ab;
+    static const int temas[] = { 0, 1, 2, 4, 7, 8, 10, 11, 16, 17, 18, 20 };
+    for (size_t i = 0; i < sizeof temas / sizeof temas[0]; i++) {
+      valor[AJ_TEMA] = temas[i];
+      ajustes_acento(&ar, &ag, &ab);
+      float lum = 0.299f * ar + 0.587f * ag + 0.114f * ab;
+      // on = 0: trilho neutro, botao claro, icone escuro.
+      triInterruptorCores(0.0f, ar, ag, ab, tr, kn, ic);
+      float trL0 = 0.299f * tr[0] + 0.587f * tr[1] + 0.114f * tr[2];
+      float knL0 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL0 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - 0.27f) < 1e-4f && knL0 > 0.90f && icL0 < 0.35f && knL0 - trL0 > 0.55f);
+      // on = 1: trilho exatamente no acento do tema + contraste automatico.
+      triInterruptorCores(1.0f, ar, ag, ab, tr, kn, ic);
+      float knL1 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL1 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - ar) < 1e-4f && fabsf(tr[1] - ag) < 1e-4f && fabsf(tr[2] - ab) < 1e-4f);
+      if (lum > 0.72f) {
+        assert(knL1 < 0.20f && icL1 > 0.80f && lum - knL1 > 0.55f && icL1 - knL1 > 0.65f);
+      } else {
+        assert(knL1 > 0.95f && icL1 < 0.35f && knL1 - icL1 > 0.60f);
+      }
+    }
+    valor[AJ_TEMA] = temaSalvo;
+  }
   valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos;
   triIniciar();
 }

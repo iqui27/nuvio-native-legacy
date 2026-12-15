@@ -71,12 +71,15 @@ static float triCenaTempo = 1, triLegTempo = 1;
 static float triTempo(float t, float dt, float segundos, int red) {
   return red ? 1.0f : fminf(1.0f, t + fmaxf(dt, 0.0f) / segundos);
 }
-// A folha perde a entrada ao fechar. So o veu continua no quadro de saida.
+// A folha perde a entrada ao fechar. Durante a saida de 180 ms o cartao
+// faz fade a partir de uma captura leve, sem ler estado zerado nem alvos.
 static float triModalTempo;
 static int triModalVisivel(void);
+static void ajModalSnapLimpar(void);
 static void triModalAvancar(int aberto, float dt, int red) {
   triModalTempo = aberto ? triTempo(triModalTempo, dt, .320f, red)
                          : 1 - triTempo(1 - triModalTempo, dt, .180f, red);
+  if (!aberto && triModalTempo <= 0.0f) ajModalSnapLimpar();
 }
 
 static void triProfAvancar(int destino, float dt, int red) {
@@ -87,9 +90,9 @@ static void triProfAvancar(int destino, float dt, int red) {
   if (triProfF == destino) return;
   dt = fmaxf(dt, 0.0f);
   triProfTempo += dt;
-  // 1 - 2^(-10t/320ms), sempre a partir da posicao visivel.
+  // 1 - 2^(-5t/320ms), sempre a partir da posicao visivel (~10.8/s: sem salto >= 90px).
   if (red || triProfTempo >= 0.320f - 1e-6f) triProfF = (float)destino;
-  else if (dt > 0) triProfF += (destino - triProfF) * (1.0f - exp2f(-10.0f * dt / 0.320f));
+  else if (dt > 0) triProfF += (destino - triProfF) * (1.0f - exp2f(-5.0f * dt / 0.320f));
 }
 // The focused row's long label (de, ru, hu...): 0 fits, 1 wraps to two lines
 // (the row grows with the focus spring), 2 marquee (not even two lines fit).
@@ -150,6 +153,7 @@ static void triIniciar(void) {
   triCenaTempo = triCenaF = triLegTempo = triLegF = triFatoF = triRolF = 1;
   triAjudaF = 1.0f; triAjudaOp = -1;
   triModalTempo = 0;
+  ajModalSnapLimpar();
   triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   triSegCancelar();

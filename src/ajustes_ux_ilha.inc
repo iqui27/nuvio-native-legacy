@@ -601,10 +601,10 @@ static void ajConfirmacao(const char *kick, int alerta, const char *pergunta, co
   y += 34;
   { float bx = x;
     float ws = ajBotao(sim, NULL, bx, y, focoSim, 1), wn;
-    ponteiro_alvo(bx, y, ws, 60, focar, NULL, 1, 0);
+    if (focar) ponteiro_alvo(bx, y, ws, 60, focar, NULL, 1, 0);
     bx += ws + 12;
     wn = ajBotao(nao, NULL, bx, y, !focoSim, 1);
-    ponteiro_alvo(bx, y, wn, 60, focar, NULL, 0, 0); }
+    if (focar) ponteiro_alvo(bx, y, wn, 60, focar, NULL, 0, 0); }
 }
 
 // Alvo cujo foco ja e o unico possivel: o clique e so o OK.
@@ -745,44 +745,74 @@ static void ajToqueFecharDependencia(int a, int b) {
   if (layout_modo_mobile()) ajPontFecharEditor(a, b);
 }
 #endif
-// Dependencia: a opcao esta apagada por causa de outra.
-static void ajDependencia(void) {
-  int req = uxRequisito(uxOp);
+// Captura leve do ultimo modal desenhado para a saida suave de 180 ms:
+// ao fechar, os estados vivos (triBuscaAuthOp, triSheetModo, uxRestaurar...)
+// sao zerados no ato; a saida pinta a captura sem ler estado zerado e sem
+// registrar ponteiro_camada()/ponteiro_alvo().
+enum { AJ_MSNAP_NADA = 0, AJ_MSNAP_CONF, AJ_MSNAP_SHEET, AJ_MSNAP_DEP };
+typedef struct {
+  int tipo;
+  int alerta, focoSim, temDe;
+  int sheetN, sheetFoco;
+  int depUsb, depTemReq;
+  char kick[200];
+  char titulo[220];
+  char texto[512];
+  char de[96], para[96];
+  char sim[64], nao[64];
+  char sheetRot[3][128];
+  char sheetIco[3][40];
+  char aviso[160];
+} AjModalSnap;
+static AjModalSnap ajModalSnap;
+static void ajModalSnapLimpar(void) { ajModalSnap.tipo = AJ_MSNAP_NADA; }
+static void ajModalDepDesenhar(const AjModalSnap *s, int comPonteiro) {
   GfxRect m = { 560, 0, 800, 0 };
   float x = m.x + 44, y, hTxt;
-  char k[200];
-  const char *b = uxBloco(uxOp);
-  int usb = uxOp == AJ_P2P_DESTINO;   // o modal do pendrive mostra o painel no lugar do texto de ajuda
-  hTxt = usb ? ajUsbPainel(0, 0, m.w - 88, 0) : txt_bloco(TXT_AJ_TEXTO, ajudaOpcao(uxOp), 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
+  hTxt = s->depUsb ? ajUsbPainel(0, 0, m.w - 88, 0) : txt_bloco(TXT_AJ_TEXTO, s->texto, 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
   m.h = 44 + 30 + 44 + 14 + hTxt + 34 + 60 + 44;
   m.y = (NV_VTELA_H - m.h) * 0.5f;
   ajCentraModal(&m);
   x = m.x + 44;
   ajIlha(m, 36, 1, 1);
   y = m.y + 44;
-  if (b[0]) snprintf(k, sizeof k, "%s · %s", i18n(uxCaminho(uxOp)), i18n(b));
-  else snprintf(k, sizeof k, "%s", i18n(uxCaminho(uxOp)));
-  ajKicker(k, x, y, 1);
+  ajKicker(s->kick, x, y, 1);
   y += 30;
-  { TxtLinha t = ajTxtC(TXT_ILHA_PERGUNTA, rotuloOpcao(uxOp), m.w - 88); txt_desenhar(t, x, y); y += 44 + 14; }
-  if (usb) y += ajUsbPainel(x, y, m.w - 88, 1) + 34;
-  else y += ajBloco(TXT_AJ_TEXTO, ajudaOpcao(uxOp), x, y, m.w - 88, 30, 0.62f, 6) + 34;
+  { TxtLinha t = ajTxtC(TXT_ILHA_PERGUNTA, s->titulo, m.w - 88); txt_desenhar(t, x, y); y += 44 + 14; }
+  if (s->depUsb) y += ajUsbPainel(x, y, m.w - 88, 1) + 34;
+  else y += ajBloco(TXT_AJ_TEXTO, s->texto, x, y, m.w - 88, 30, 0.62f, 6) + 34;
   { float bx = x, w;
     // Ponteiro: o botao em foco e o OK; "Fechar" fora do foco fecha como o Voltar.
-    if (req >= 0) {
+    if (s->depTemReq) {
       w = ajBotao("Ver o ajuste necessário", NULL, bx, y, 1, 1);
-      ponteiro_alvo(bx, y, w, 60, ajPontNada, NULL, 0, 0);
+      if (comPonteiro) ponteiro_alvo(bx, y, w, 60, ajPontNada, NULL, 0, 0);
       bx += w + 12;
     }
-    w = ajBotao("Fechar", NULL, bx, y, req < 0, 1);
-    if (req < 0) {
+    w = ajBotao("Fechar", NULL, bx, y, !s->depTemReq, 1);
+    if (comPonteiro) {
+      if (!s->depTemReq) {
 #ifdef NV_TOUCH_UI
-      if (ajTelaCheia()) ponteiro_alvo(bx, y, w, 60, NULL, ajToqueFecharDependencia, 0, 0);
-      else
+        if (ajTelaCheia()) ponteiro_alvo(bx, y, w, 60, NULL, ajToqueFecharDependencia, 0, 0);
+        else
 #endif
-        ponteiro_alvo(bx, y, w, 60, ajPontNada, NULL, 0, 0);
-    }
-    else ponteiro_alvo(bx, y, w, 60, NULL, ajPontFecharEditor, 0, 0); }
+          ponteiro_alvo(bx, y, w, 60, ajPontNada, NULL, 0, 0);
+      }
+      else ponteiro_alvo(bx, y, w, 60, NULL, ajPontFecharEditor, 0, 0);
+    } }
+}
+// Dependencia: a opcao esta apagada por causa de outra.
+static void ajDependencia(void) {
+  int req = uxRequisito(uxOp);
+  const char *b = uxBloco(uxOp);
+  ajModalSnap.tipo = AJ_MSNAP_DEP;
+  ajModalSnap.depUsb = uxOp == AJ_P2P_DESTINO;   // o modal do pendrive mostra o painel no lugar do texto de ajuda
+  ajModalSnap.depTemReq = req >= 0;
+  ajModalSnap.aviso[0] = 0;
+  if (b[0]) snprintf(ajModalSnap.kick, sizeof ajModalSnap.kick, "%s · %s", i18n(uxCaminho(uxOp)), i18n(b));
+  else snprintf(ajModalSnap.kick, sizeof ajModalSnap.kick, "%s", i18n(uxCaminho(uxOp)));
+  snprintf(ajModalSnap.titulo, sizeof ajModalSnap.titulo, "%s", rotuloOpcao(uxOp));
+  snprintf(ajModalSnap.texto, sizeof ajModalSnap.texto, "%s", ajModalSnap.depUsb ? "" : ajudaOpcao(uxOp));
+  ajModalDepDesenhar(&ajModalSnap, 1);
 }
 
 static void triPontBuscaAuth(int sim, int b) { (void)b; if (triBuscaAuthOp >= 0) triBuscaAuthFoco = sim ? 0 : 1; }
@@ -797,6 +827,77 @@ static int triBuscaReqDisabled(int op) {
     r = p;
   }
   return req;
+}
+static void ajModalConfirmar(const char *kick, int alerta, const char *pergunta, const char *texto,
+                             const char *de, const char *para, const char *sim, const char *nao, int focoSim,
+                             PonteiroFn focar) {
+  ajModalSnap.tipo = AJ_MSNAP_CONF;
+  ajModalSnap.alerta = alerta;
+  ajModalSnap.focoSim = focoSim;
+  ajModalSnap.temDe = de != NULL;
+  ajModalSnap.aviso[0] = 0;
+  snprintf(ajModalSnap.kick, sizeof ajModalSnap.kick, "%s", kick ? kick : "");
+  snprintf(ajModalSnap.titulo, sizeof ajModalSnap.titulo, "%s", pergunta ? pergunta : "");
+  snprintf(ajModalSnap.texto, sizeof ajModalSnap.texto, "%s", texto ? texto : "");
+  snprintf(ajModalSnap.de, sizeof ajModalSnap.de, "%s", de ? de : "");
+  snprintf(ajModalSnap.para, sizeof ajModalSnap.para, "%s", para ? para : "");
+  snprintf(ajModalSnap.sim, sizeof ajModalSnap.sim, "%s", sim ? sim : "");
+  snprintf(ajModalSnap.nao, sizeof ajModalSnap.nao, "%s", nao ? nao : "");
+  ajConfirmacao(kick, alerta, pergunta, texto, de, para, sim, nao, focoSim, focar);
+}
+static void ajModalSheetDesenhar(const AjModalSnap *s, int comPonteiro) {
+  int i;
+  float mh = 250.0f + s->sheetN * 70.0f;
+  GfxRect m = { (NV_VTELA_W - 640.0f) * 0.5f, (NV_VTELA_H - mh) * 0.5f, 640.0f, mh };
+  float x, y;
+  ajCentraModal(&m);
+  ajIlha(m, 34.0f, 1, 1);
+  x = m.x + 48.0f;
+  y = m.y + 42.0f;
+  ajKicker(s->kick, x, y, 1);
+  y += 26.0f;
+  { TxtLinha t = ajTxtC(TXT_ILHA_TITULO, s->titulo, m.w - 96.0f);
+    txt_desenhar(t, x, y); y += 48.0f; }
+  if (s->texto[0]) {
+    TxtLinha st = ajTxtC(TXT_V2_24, s->texto, m.w - 96.0f);
+    txt_desenhar_alpha(st, x, y, 0.58f);
+  }
+  y += 42.0f;
+  for (i = 0; i < s->sheetN; i++) {
+    int f = (s->sheetFoco == i);
+    GfxRect rr = { x, y, m.w - 96.0f, 60.0f };
+    if (comPonteiro) ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, triPontSheetRow, NULL, i, 0);
+    if (f) {
+      float ar, ag, ab;
+      ajFocoLinha(rr, 18.0f, 1.0f, 1.0f);
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(rr, 18.0f / rr.h, ar, ag, ab, 0.16f);
+    } else {
+      ajNeutro(rr, 18.0f, 0.06f, AJ_CHIP_SOL, 1.0f);
+    }
+    ajIcone(s->sheetIco[i], rr.x + 18.0f, rr.y + 18.0f, 24.0f, f ? 0.95f : 0.65f);
+    { TxtLinha lt = ajTxtC(f ? TXT_V2_LN_B : TXT_V2_LN, s->sheetRot[i], rr.w - 86.0f);
+      txt_desenhar_alpha(lt, rr.x + 54.0f, rr.y + (rr.h - lt.h) * 0.5f, f ? 1.0f : 0.85f); }
+    ajIcone("aj_chevron-right", rr.x + rr.w - 34.0f, rr.y + 20.0f, 20.0f, f ? 0.72f : 0.35f);
+    y += 70.0f;
+  }
+  { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Fechar" } };
+    ajDicasLinha(d, 2, x, m.y + m.h - 46.0f, 1); }
+}
+static void ajConteudoModalSnap(void) {
+  if (ajModalSnap.tipo == AJ_MSNAP_CONF) {
+    ajConfirmacao(ajModalSnap.kick, ajModalSnap.alerta, ajModalSnap.titulo, ajModalSnap.texto,
+                  ajModalSnap.temDe ? ajModalSnap.de : NULL, ajModalSnap.temDe ? ajModalSnap.para : NULL,
+                  ajModalSnap.sim, ajModalSnap.nao, ajModalSnap.focoSim, NULL);
+  } else if (ajModalSnap.tipo == AJ_MSNAP_SHEET) {
+    ajModalSheetDesenhar(&ajModalSnap, 0);
+  } else if (ajModalSnap.tipo == AJ_MSNAP_DEP) {
+    ajModalDepDesenhar(&ajModalSnap, 0);
+  } else return;
+  if (ajModalSnap.aviso[0]) {
+    TxtLinha t = ajTxtC(TXT_AJ_SUB, ajModalSnap.aviso, 1100);
+    txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 70, 0.8f);
+  }
 }
 static void ajConteudoModal(void) {
   if (triBuscaAuthOp >= 0) {
@@ -813,8 +914,8 @@ static void ajConteudoModal(void) {
       snprintf(txt, sizeof txt, i18n("Esta opção depende de \"%s\" ligado. Deseja ativar e abrir agora?"), i18n(rotuloOpcao(req)));
     else
       snprintf(txt, sizeof txt, "%s", i18n("Esta opção está oculta no momento. Deseja ativar e abrir agora?"));
-    ajConfirmacao(uxCaminho(triBuscaAuthOp), 0, perg, txt, i18n("Oculto"), i18n("Visível"),
-                  i18n("Ativar e abrir"), i18n("Voltar"), triBuscaAuthFoco == 0, triPontBuscaAuth);
+    ajModalConfirmar(uxCaminho(triBuscaAuthOp), 0, perg, txt, i18n("Oculto"), i18n("Visível"),
+                     i18n("Ativar e abrir"), i18n("Voltar"), triBuscaAuthFoco == 0, triPontBuscaAuth);
     return;
   }
   if (triSheetModo > 0 && triSheetOp >= 0) {
@@ -822,10 +923,10 @@ static void ajConteudoModal(void) {
     if (triSheetModo == 3) {
       char perg[200];
       snprintf(perg, sizeof perg, i18n("Desconectar %s?"), i18n(rotuloOpcao(triSheetOp)));
-      ajConfirmacao(uxCaminho(triSheetOp), 1, perg,
-                    i18n("Remove o servidor e o acesso salvos para este perfil."),
-                    i18n("Conectado"), i18n("Desconectado"),
-                    i18n("Manter conexão"), i18n("Desconectar"), triSheetFoco == 0, triPontSheetConfirm);
+      ajModalConfirmar(uxCaminho(triSheetOp), 1, perg,
+                       i18n("Remove o servidor e o acesso salvos para este perfil."),
+                       i18n("Conectado"), i18n("Desconectado"),
+                       i18n("Manter conexão"), i18n("Desconectar"), triSheetFoco == 0, triPontSheetConfirm);
       return;
     }
     {
@@ -834,47 +935,23 @@ static void ajConteudoModal(void) {
       const char *ico1[3] = { "aj_key-round", "aj_activity", "aj_log-out" };
       const char *rot2[3] = { "Gerenciar", "Testar conexão", "Desconectar" };
       const char *ico2[3] = { "aj_server", "aj_activity", "aj_log-out" };
-      float mh = 250.0f + n * 70.0f;
-      GfxRect m = { (NV_VTELA_W - 640.0f) * 0.5f, (NV_VTELA_H - mh) * 0.5f, 640.0f, mh };
-      float x, y;
       const char *st = textoLeitura(triSheetOp);
-      ajCentraModal(&m);
-      ajIlha(m, 34.0f, 1, 1);
-      x = m.x + 48.0f;
-      y = m.y + 42.0f;
-      ajKicker(uxCaminho(triSheetOp), x, y, 1);
-      y += 26.0f;
-      { TxtLinha t = ajTxtC(TXT_ILHA_TITULO, rotuloOpcao(triSheetOp), m.w - 96.0f);
-        txt_desenhar(t, x, y); y += 48.0f; }
-      if (st && st[0]) {
-        TxtLinha s = ajTxtC(TXT_V2_24, st, m.w - 96.0f);
-        txt_desenhar_alpha(s, x, y, 0.58f);
-      }
-      y += 42.0f;
+      ajModalSnap.tipo = AJ_MSNAP_SHEET;
+      ajModalSnap.sheetN = n;
+      ajModalSnap.sheetFoco = triSheetFoco;
+      ajModalSnap.aviso[0] = 0;
+      snprintf(ajModalSnap.kick, sizeof ajModalSnap.kick, "%s", uxCaminho(triSheetOp));
+      snprintf(ajModalSnap.titulo, sizeof ajModalSnap.titulo, "%s", rotuloOpcao(triSheetOp));
+      snprintf(ajModalSnap.texto, sizeof ajModalSnap.texto, "%s", st ? st : "");
       for (i = 0; i < n; i++) {
         const char *lbl = triSheetModo == 1
           ? (i == 2 && debRemoverArmado == triSheetOp ? i18n("OK de novo para remover chave local") : i18n(rot1[i]))
           : i18n(rot2[i]);
         const char *ico = triSheetModo == 1 ? ico1[i] : ico2[i];
-        int f = (triSheetFoco == i);
-        GfxRect rr = { x, y, m.w - 96.0f, 60.0f };
-        ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, triPontSheetRow, NULL, i, 0);
-        if (f) {
-          float ar, ag, ab;
-          ajFocoLinha(rr, 18.0f, 1.0f, 1.0f);
-          ajustes_acento(&ar, &ag, &ab);
-          gfx_cor(rr, 18.0f / rr.h, ar, ag, ab, 0.16f);
-        } else {
-          ajNeutro(rr, 18.0f, 0.06f, AJ_CHIP_SOL, 1.0f);
-        }
-        ajIcone(ico, rr.x + 18.0f, rr.y + 18.0f, 24.0f, f ? 0.95f : 0.65f);
-        { TxtLinha lt = ajTxtC(f ? TXT_V2_LN_B : TXT_V2_LN, lbl, rr.w - 86.0f);
-          txt_desenhar_alpha(lt, rr.x + 54.0f, rr.y + (rr.h - lt.h) * 0.5f, f ? 1.0f : 0.85f); }
-        ajIcone("aj_chevron-right", rr.x + rr.w - 34.0f, rr.y + 20.0f, 20.0f, f ? 0.72f : 0.35f);
-        y += 70.0f;
+        snprintf(ajModalSnap.sheetRot[i], sizeof ajModalSnap.sheetRot[i], "%s", lbl);
+        snprintf(ajModalSnap.sheetIco[i], sizeof ajModalSnap.sheetIco[i], "%s", ico);
       }
-      { AjDica d[2] = { { "OK", "Selecionar" }, { "Voltar", "Fechar" } };
-        ajDicasLinha(d, 2, x, m.y + m.h - 46.0f, 1); }
+      ajModalSheetDesenhar(&ajModalSnap, 1);
     }
     return;
   }
@@ -895,21 +972,22 @@ static void ajConteudoModal(void) {
       uxValorTexto(uxOp, uxOriginal, de, sizeof de);
       uxValorTexto(uxOp, uxPendente, para, sizeof para);
       if (fil) { snprintf(de, sizeof de, i18n("%d fileiras"), uxOriginal); snprintf(para, sizeof para, i18n("%d fileiras"), uxPendente); }
-      ajConfirmacao(k, 1, fil ? "Mais fileiras na Home" : "Mais itens por fileira",
-                    fil ? i18n("Mais fileiras usam mais memória e rede; em TVs com 1 GB a Home pode ficar lenta ou fechar. Se o app fechar, ele volta sozinho ao valor anterior.")
-                        : i18n("Mais itens por fileira usam mais memória; em TVs com 1 GB a Home pode ficar lenta ou fechar. Se o app fechar, ele volta sozinho ao valor anterior."),
-                    de, para, "Continuar", "Cancelar", uxConfirmar, ajPontConfirmar);
+      ajModalConfirmar(k, 1, fil ? "Mais fileiras na Home" : "Mais itens por fileira",
+                       fil ? i18n("Mais fileiras usam mais memória e rede; em TVs com 1 GB a Home pode ficar lenta ou fechar. Se o app fechar, ele volta sozinho ao valor anterior.")
+                           : i18n("Mais itens por fileira usam mais memória; em TVs com 1 GB a Home pode ficar lenta ou fechar. Se o app fechar, ele volta sozinho ao valor anterior."),
+                       de, para, "Continuar", "Cancelar", uxConfirmar, ajPontConfirmar);
     } else {
       snprintf(texto, sizeof texto, i18n("O valor voltará para “%s”. %s"), padrao,
         !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Conta/perfil") ? i18n("Esta preferência participa dos ajustes do perfil. Nenhum serviço será desconectado.")
           : !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Só este perfil, nesta TV") ? i18n("A mudança vale só para este perfil, nesta TV. Nenhum serviço será desconectado.")
           : i18n("A mudança vale para todos os perfis desta TV. Nenhum serviço será desconectado."));
       uxValorTexto(uxOp, uxValorAtual(uxOp), de, sizeof de);
-      ajConfirmacao(rotuloOpcao(uxOp), 0, "Restaurar este ajuste?", texto, de, padrao, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
+      ajModalConfirmar(rotuloOpcao(uxOp), 0, "Restaurar este ajuste?", texto, de, padrao, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
     }
   } else if (uxEditor == 2) ajDependencia();
   if (uxAviso[0]) {
     TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
+    snprintf(ajModalSnap.aviso, sizeof ajModalSnap.aviso, "%s", uxAviso);
     txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 70, 0.8f);
   }
 }
@@ -923,15 +1001,16 @@ static void ajDesenharModais(void) {
   int aberto = triModalVisivel();
   float g = gfx_opacidade_grupo;
   if (ajustes_animacoes_reduzidas()) triModalTempo = (float)aberto;
-  if (!aberto && triModalTempo <= 0) return;
+  if (!aberto && triModalTempo <= 0) { ajModalSnapLimpar(); return; }
   float k = anim_suave(triModalTempo);
   gfx_opacidade_grupo = g * k;
   ajVeuModal();
-  if (aberto) {
+  if (aberto || ajModalSnap.tipo != AJ_MSNAP_NADA) {
     // Nunca substituir a transformacao externa da tela.
     int zoom = k < 1 && !gfx_transformado();
-    if (zoom) gfx_transformar(NV_VTELA_W * .5f, NV_VTELA_H * .5f, .975f + .025f*k, 0, 0);
-    ajConteudoModal();
+    if (zoom) gfx_transformar(NV_VTELA_W * .5f, NV_VTELA_H * .5f, .975f + .025f * k, 0, 0);
+    if (aberto) ajConteudoModal();
+    else ajConteudoModalSnap();
     if (zoom) gfx_sem_transformar();
   }
   gfx_opacidade_grupo = g;
