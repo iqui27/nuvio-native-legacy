@@ -272,7 +272,13 @@ static void seedCatalogo(void) {
     snprintf(c->imdb, sizeof c->imdb, "%s", o->imdb);
     snprintf(c->tipo, sizeof c->tipo, "%s", o->tipo);
     snprintf(c->titulo, sizeof c->titulo, "%s", o->titulo);
-    snprintf(c->genero, sizeof c->genero, "%s", o->genero);
+    /* o catalogo real separa os generos com " · " (mapa.c conta os climas assim) */
+    { const char *g = o->genero; size_t k = 0;
+      for (; *g && k + 4 < sizeof c->genero; g++) {
+        if (g[0] == ',' && g[1] == ' ') { memcpy(c->genero + k, " \xc2\xb7 ", 4); k += 4; g++; }
+        else c->genero[k++] = *g;
+      }
+      c->genero[k] = 0; }
     snprintf(c->poster, sizeof c->poster, "deploy/app/art/poster/%02d.jpg", o->arte);
     snprintf(c->backdrop, sizeof c->backdrop, "deploy/app/art/%02d.jpg", o->arte);
     snprintf(c->logo, sizeof c->logo, "deploy/app/art/logo/%02d.png", o->arte);

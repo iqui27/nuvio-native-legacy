@@ -277,7 +277,7 @@ static float suave(float t) {
   return 1.0f - t * t * t * t;
 }
 
-static float vzX(void) { return ajustes_conteudo_x() + EX_HERO_W + 60.0f; }
+__attribute__((unused)) static float vzX(void) { return ajustes_conteudo_x() + EX_HERO_W + 60.0f; }
 
 static void tintaAcento(int *r, int *g, int *b) {
   float ar, ag, ab;
@@ -287,7 +287,7 @@ static void tintaAcento(int *r, int *g, int *b) {
   *b = (int)((ab * 0.55f + 0.45f) * 255.0f);
 }
 
-static void rotuloEspacado(const char *s, float x, float y, float a) {
+__attribute__((unused)) static void rotuloEspacado(const char *s, float x, float y, float a) {
   int tr, tg, tb;
   tintaAcento(&tr, &tg, &tb);
   txt_tracking(TXT_CAPTION2, s, tr, tg, tb, x, y, a, 2.4f);
@@ -300,7 +300,7 @@ static void painel(GfxRect r, float raio, float a) {
 
 // Painel com foco: no vidro o miolo clareia por cima; sem vidro o anel e um
 // retangulo cheio que vai por baixo do painel (opaco).
-static void painelComFoco(GfxRect r, float raio, float f, float a) {
+__attribute__((unused)) static void painelComFoco(GfxRect r, float raio, float f, float a) {
   if (!ajustes_vidro() && f > 0.01f) foco_anel(r, raio, f, a);
   painel(r, raio, a);
   if (ajustes_vidro() && f > 0.01f) gfx_vidro_foco(r, raio, f, a);
@@ -1013,7 +1013,7 @@ static void desenharFundo(void) {
 }
 
 static void desenharTitulo(const char *sub) {
-  float x = ajustes_conteudo_x();
+  float x = 48.0f;   /* F-06..F-13: titulo na mesma margem de 48 da barra e da grade */
   // Layout Dinamica: o nome da tela esta na pilula da barra (menu.h).
   if (!menu_pilula_titulo()) {
     TxtLinha t = txt_linha(TXT_TITULO2, i18n("Explorar"), 246, 246, 248, 255);
@@ -1308,6 +1308,7 @@ static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
 
 static float exsvDockY(void) { return exsvAtivo ? 48.0f : EX_DOCK_Y; }
 static void exMarcaSense(GfxRect r, float a);
+static void exFundoArte(const char *url, float e);
 static void desenharDockSense(float x0);
 
 static void exsvEmbaralhar(void);
@@ -1380,6 +1381,25 @@ static void exsvFundo(float e) {
         gfx_degrade((GfxRect){ ar.x, 300.0f, ar.w, 440.0f }, 0, 0, 2, pos, cor); }
     }
   }
+}
+
+/* fundo de pagina com uma arte: (410,0) 1510 x 740 a 75 %, escurecida para a
+ * esquerda e para baixo ate #080B12 (F-04, F-06, F-08) */
+static void exFundoArte(const char *url, float e) {
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08 / 255.0f, 0x0B / 255.0f, 0x12 / 255.0f, e);
+  if (!url || !url[0]) return;
+  { GLuint t = tex_obter_larg(url, 1510.0f);
+    GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
+    if (!t) return;
+    gfx_tex_aspect_atual = tex_aspecto(url);
+    gfx_rect(ar, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 0.75f * e);
+    gfx_tex_aspect_atual = 0.0f;
+    { float pos[3] = { 0.0f, 0.45f, 1.0f };
+      unsigned cor[3] = { 0x080B12FFu, 0x080B12B0u, 0x080B1230u };
+      gfx_degrade(ar, 0, 1, 3, pos, cor); }
+    { float pos[2] = { 0.0f, 1.0f };
+      unsigned cor[2] = { 0x080B1200u, 0x080B12FFu };
+      gfx_degrade((GfxRect){ ar.x, 300.0f, ar.w, 440.0f }, 0, 0, 2, pos, cor); } }
 }
 
 static void desenharSenseInline(float x0) {
@@ -1645,52 +1665,78 @@ static void desenharClimas(void) {
     desenharSenseInline(x0);
     return;
   }
-  desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
+  /* F-06: a cena do clima focado ao fundo, escurecida */
+  if (climas.n > 0 && clFoco >= 0 && clFoco < climas.n && climas.c[clFoco].n > 0)
+    exFundoArte(climas.c[clFoco].itens[0].fundo, ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f));
+  desenharTitulo(i18n("Escolha um clima e siga a história."));
   desenharDockSense(x0);
   if (climas.n <= 0 || cat_n() <= 0) {
     TxtLinha v = txt_linha(TXT_TITULO3, i18n("Os climas aparecem quando o catálogo carregar"), 236, 238, 244, 255);
     txt_desenhar(v, (NV_TELA_W - v.w) * 0.5f, 500.0f);
     return;
   }
+  /* F-06 (ZHSb4): cartoes 444 x 226 em (48,282), passos 460 x 242, raio 24.
+     Cena do clima ao fundo sob mascara escura da esquerda, ate tres capas
+     55 x 82 em leque, "N titulos · M vistos" 21/600 e a afinidade 18/400.
+     Foco: o cartao clareia e sobe a sombra; aro so com Contorno do vidro. */
   for (i = 0; i < climas.n; i++) {
     const MapaClima *c = &climas.c[i];
-    int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k;
+    int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k, nk;
     float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.04f * (float)i) / 0.45f);
     int focClima = (exDockFoco < 0 && i == clFoco);
     float f = focClima ? focoT : 0.0f, a = e;
-    GfxRect r = { x0 + col * (w + EX_CL_GAP), EX_CL_TOPO + lin * (EX_CL_H + EX_CL_GAP) + 18.0f * (1.0f - e), w, EX_CL_H };
-    float raio = 18.0f / EX_CL_H, ty;
+    GfxRect r = { 48.0f + (float)col * 460.0f, 282.0f + (float)lin * 242.0f + 18.0f * (1.0f - e), 444.0f, 226.0f };
+    float rr = 24.0f / r.h;
     char s[96];
+    (void)w; (void)tr; (void)tg; (void)tb;
     if (a <= 0.01f) continue;
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClimas, NULL, i, 0);
-    if (focClima) r = crescer(r, 0.03f * f);
-    painelComFoco(r, raio, f, a);
-    ty = r.y + 20.0f;
-    ty += txt_bloco_corta(TXT_HEADLINE, i18n(mapa_clima_nome(c->id)), 246, 246, 248, r.x + 24.0f, ty,
-                          r.w - 48.0f, 40.0f, a, 2) + 8.0f;
-    { TxtLinha d = txt_linha_corta(TXT_CAPTION2, i18n(mapa_clima_descricao(c->id)), 186, 190, 202, 255, r.w - 48.0f);
-      txt_desenhar_alpha(d, r.x + 24.0f, ty, a); }
-    // Tres cartazes do clima, em leque, embaixo a esquerda; os numeros na
-    // coluna que sobra a direita.
-    for (k = 0; k < c->n && k < 3; k++) {
-      GfxRect p = { r.x + 24.0f + 34.0f * (float)k, r.y + r.h - 20.0f - 78.0f, 52.0f, 78.0f };
+    if (f > 0.01f) gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0,
+                            GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.45f * f * a);
+    gfx_cor(r, rr, 0x0E / 255.0f, 0x13 / 255.0f, 0x20 / 255.0f, 0.94f * a);
+    if (c->n > 0 && c->itens[0].fundo[0]) {
+      GLuint t = tex_obter_larg(c->itens[0].fundo, 480.0f);
+      if (t) {
+        GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+        gfx_tex_aspect_atual = tex_aspecto(c->itens[0].fundo);
+        gfx_rect(r, t, GFX_CARD, 0, 0, 0, rr, 1, 1, 1, 0.55f * a);
+        gfx_tex_aspect_atual = 0.0f;
+        gfx_recorte_voltar(ant);
+      }
+    }
+    { float pos[3] = { 0.0f, 0.55f, 1.0f };
+      unsigned cor[3] = { 0x0D111D00u | (unsigned)(0xF0 * a), 0x0D111D00u | (unsigned)(0xB8 * a), 0x0D111D00u | (unsigned)(0x50 * a) };
+      gfx_degrade(r, 24.0f, 1, 3, pos, cor); }
+    if (f > 0.01f) gfx_cor(r, rr, 1, 1, 1, 0.07f * f * a);
+    gfx_anel(r, rr, 1.0f, 1, 1, 1, (0.10f + 0.10f * f) * a);
+    if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(r, rr, 3.0f, 3.0f, 1, 1, 1, 0.95f * f * a);
+    { TxtLinha t = txt_linha_corta(TXT_PAPEL_T28M, i18n(mapa_clima_nome(c->id)), 0xF6, 0xF7, 0xFB, 255, r.w - 48.0f);
+      txt_desenhar_alpha(t, r.x + 24.0f, r.y + 36.0f - (float)t.h * 0.5f, a); }
+    { TxtLinha d = txt_linha_corta(TXT_EX_META, i18n(mapa_clima_descricao(c->id)), 0xD6, 0xDB, 0xE6, 255, r.w - 48.0f);
+      txt_desenhar_alpha(d, r.x + 24.0f, r.y + 70.0f - (float)d.h * 0.5f, a); }
+    nk = c->n < 3 ? c->n : 3;
+    for (k = nk - 1; k >= 0; k--) {   /* leque: a da frente por ultimo */
+      int ord = nk == 1 ? 1 : k;
+      GfxRect p = { r.x + 28.0f + 38.0f * (float)k, r.y + 112.0f, 55.0f, 82.0f };
+      float ang = nk == 1 ? -0.10f : (float)(ord - 1) * 0.12f - 0.06f;
+      gfx_girar(ang, p.x + p.w * 0.5f, p.y + p.h * 0.5f);
       cartaz(&c->itens[k], p, 0.0f, a);
+      gfx_anel(p, 8.0f / p.w, 1.5f, 1, 1, 1, 0.55f * a);
+      gfx_sem_girar();
     }
     if (c->n == 0) {
-      TxtLinha l = txt_linha_corta(TXT_CAPTION2, i18n("Nada deste clima no seu catálogo ainda"), 150, 154, 168, 255, r.w - 48.0f);
-      txt_desenhar_alpha(l, r.x + 24.0f, r.y + r.h - 50.0f, a);
+      TxtLinha l = txt_linha_corta(TXT_EX_META, i18n("Nenhum título no seu catálogo ainda"), 0xD6, 0xDB, 0xE6, 255, r.w - 48.0f);
+      txt_desenhar_alpha(l, r.x + 24.0f, r.y + 174.0f - (float)l.h * 0.5f, a);
     } else {
-      float rx = r.x + r.w - 24.0f, ry = r.y + r.h - 20.0f;
-      float larg = r.w - 48.0f - (34.0f * (float)((c->n < 3 ? c->n : 3) - 1) + 52.0f) - 16.0f;
+      float tx = r.x + 28.0f + 38.0f * (float)(nk - 1) + 55.0f + 34.0f;
       TxtLinha l;
-      snprintf(s, sizeof s, i18n(c->total == 1 ? "%d título · você viu %d" : "%d títulos · você viu %d"),
-               c->total, c->vistos);
-      l = txt_linha_corta(TXT_CAPTION2, s, 196, 200, 212, 255, larg);
-      txt_desenhar_alpha(l, rx - l.w, ry - l.h, a);
+      snprintf(s, sizeof s, i18n(c->total == 1 ? "%d título · %d visto" : "%d títulos · %d vistos"), c->total, c->vistos);
+      l = txt_linha_corta(TXT_G21B, s, 0xF6, 0xF7, 0xFB, 255, r.x + r.w - 20.0f - tx);
+      txt_desenhar_alpha(l, tx, r.y + 142.0f - (float)l.h * 0.5f, a);
       if (c->afinidade > 0) {
-        snprintf(s, sizeof s, i18n("%d%% do que você viu"), c->afinidade);
-        l = txt_linha_corta(TXT_CAPTION2, s, tr, tg, tb, 255, larg);
-        txt_desenhar_alpha(l, rx - l.w, ry - 2.0f * l.h - 6.0f, a);
+        snprintf(s, sizeof s, i18n("%d%% do que você assiste"), c->afinidade);
+        l = txt_linha_corta(TXT_EX_META, s, 0xC8, 0xD0, 0xE0, 255, r.x + r.w - 20.0f - tx);
+        txt_desenhar_alpha(l, tx, r.y + 173.0f - (float)l.h * 0.5f, a);
       }
     }
   }
@@ -1701,8 +1747,11 @@ static void desenharClimas(void) {
 
 static void fileiraClima(int linha, float y, float w, float h, float a) {
   const MapaClima *c = &climas.c[clAberto];
-  float x0 = ajustes_conteudo_x(), x;
+  float x0 = 48.0f, x, gap = 34.0f;
   int i, focada = linha == caLinha;
+#ifdef NV_TOUCH_UI
+  if (telefoneui_ativo()) { x0 = ajustes_conteudo_x(); gap = EX_CAR_GAP; }
+#endif
   if (caN[linha] <= 0) return;
 #ifdef NV_TOUCH_UI
   toquerol_vincular(&toqueCa[linha], (GfxRect){x0, y, EX_DIR - x0, h}, gfx_escala(),
@@ -1711,7 +1760,7 @@ static void fileiraClima(int linha, float y, float w, float h, float a) {
   if (layout_modo_mobile()) gfx_recorte(x0, 0.0f, EX_DIR - x0, NV_TELA_H);
 #endif
   x = x0 - caRolar[linha];
-  for (i = 0; i < caN[linha]; i++, x += w + EX_CAR_GAP) {
+  for (i = 0; i < caN[linha]; i++, x += w + gap) {
     const MapaObra *o = &c->itens[caIdx[linha][i]];
     int sel = focada && i == caCol[linha];
     float f = sel ? focoT : 0.0f;
@@ -1722,11 +1771,10 @@ static void fileiraClima(int linha, float y, float w, float h, float a) {
 #else
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClima, NULL, linha, i);
 #endif
-    if (sel) r = crescer(r, 0.06f * f);
     cartaz(o, r, f, a);
-    if (sel) {
-      TxtLinha t = txt_linha_corta(TXT_BODY, o->titulo, 240, 241, 245, 255, w + 120.0f);
-      txt_desenhar_alpha(t, x, r.y + r.h + 12.0f, a);
+    if (sel) {   /* W0MO5: nome sob o cartaz focado, sem crescer */
+      TxtLinha t = txt_linha_corta_bruta(TXT_EX_META, o->titulo, 0xF6, 0xF7, 0xFB, 255, w + 120.0f);
+      txt_desenhar_alpha(t, x, r.y + r.h + 10.0f, a);
     }
   }
 #ifdef NV_TOUCH_UI
@@ -1739,12 +1787,25 @@ static void desenharClima(void) {
   if (telefoneui_ativo()) { desenharClimaTelefone(); return; }
 #endif
   const MapaClima *c;
-  float x0 = ajustes_conteudo_x(), a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.4f), caBase = 262.0f;
+  /* F-08 (W0MO5): trilha "Explorar > Climas", titulo 44/600, descricao
+     23/400, rotulos 28/500 e duas fileiras de 196 x 294 em y=297 e 711. */
+  float x0 = 48.0f, a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.4f), caBase = 240.0f;
   char s[120];
   if (clAberto < 0 || clAberto >= climas.n) return;
   c = &climas.c[clAberto];
-  desenharTitulo(NULL);
-  rotuloEspacado(i18n("CLIMA"), x0, 140.0f, a);
+#ifdef NV_TOUCH_UI
+  if (telefoneui_ativo()) { x0 = ajustes_conteudo_x(); caBase = 262.0f; desenharTitulo(NULL); rotuloEspacado(i18n("CLIMA"), x0, 140.0f, a); }
+  else
+#endif
+  { const MapaObra *fo = NULL;
+    if (caN[caLinha] > 0) fo = &c->itens[caIdx[caLinha][caCol[caLinha]]];
+    else if (c->n > 0) fo = &c->itens[0];
+    exFundoArte(fo ? fo->fundo : NULL, a);
+    { TxtLinha b1 = txt_linha(TXT_EX_META, i18n("Explorar"), 0xA8, 0xB8, 0xE0, 255);
+      TxtLinha b2 = txt_linha(TXT_EX_META, i18n("Climas"), 0xA8, 0xB8, 0xE0, 255);
+      txt_desenhar_alpha(b1, x0, 24.0f, a);
+      gfx_icone((GfxRect){ x0 + (float)b1.w + 8.0f, 24.0f + ((float)b1.h - 14.0f) * 0.5f, 14.0f, 14.0f }, "aj_chevron-right", 0xA8 / 255.0f, 0xB8 / 255.0f, 0xE0 / 255.0f, a);
+      txt_desenhar_alpha(b2, x0 + (float)b1.w + 30.0f, 24.0f, a); } }
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
     float y = 168, w = EX_DIR - x0;
@@ -1753,11 +1814,10 @@ static void desenharClima(void) {
     caBase = fmaxf(caBase, y);
   } else
 #endif
-  { TxtLinha t = txt_linha_corta(TXT_TITULO3, i18n(mapa_clima_nome(c->id)), 246, 246, 248, 255, 1100.0f);
-    TxtLinha d;
-    txt_desenhar_alpha(t, x0, 168.0f, a);
-    d = txt_linha_corta(TXT_BODY, i18n(mapa_clima_descricao(c->id)), 186, 190, 202, 255, EX_DIR - x0 - t.w - 40.0f);
-    txt_desenhar_alpha(d, x0 + t.w + 28.0f, 168.0f + (t.h - d.h) * 0.6f, a); }
+  { TxtLinha t = txt_linha_corta(TXT_EX_TIT, i18n(mapa_clima_nome(c->id)), 0xF6, 0xF7, 0xFB, 255, 1100.0f);
+    TxtLinha d = txt_linha_corta(TXT_EX_SUB, i18n(mapa_clima_descricao(c->id)), 0xD6, 0xDB, 0xE6, 255, EX_DIR - x0);
+    txt_desenhar_alpha(t, x0, 52.0f, a);
+    txt_desenhar_alpha(d, x0, 52.0f + (float)t.h + 6.0f, a); }
   if (c->carregando) {
     float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
     TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Buscando mais títulos…"), 170, 176, 196, 255);
@@ -1776,15 +1836,17 @@ static void desenharClima(void) {
     }
   }
   if (caN[0] > 0) {
-    snprintf(s, sizeof s, "%s   ·   %d", i18n("PARA DESCOBRIR"), caN[0]);
-    rotuloEspacado(s, x0, caBase, a);
-    fileiraClima(0, caBase + 38.0f, EX_CA_W, EX_CA_H, a);
+    snprintf(s, sizeof s, "%s · %d", i18n("Para descobrir"), caN[0]);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_PAPEL_T28M, s, 0xF6, 0xF7, 0xFB, 255, EX_DIR - x0);
+      txt_desenhar_alpha(l, x0, caBase, a); }
+    fileiraClima(0, caBase + 57.0f, 196.0f, 294.0f, a);
   }
   if (caN[1] > 0) {
-    float y = caN[0] > 0 ? caBase + 428.0f : caBase;
-    snprintf(s, sizeof s, "%s   ·   %d", i18n("VOCÊ JÁ VIU"), caN[1]);
-    rotuloEspacado(s, x0, y, a);
-    fileiraClima(1, y + 38.0f, caN[0] > 0 ? EX_CB_W : EX_CA_W, caN[0] > 0 ? EX_CB_H : EX_CA_H, a);
+    float y = caN[0] > 0 ? caBase + 414.0f : caBase;
+    snprintf(s, sizeof s, "%s · %d", i18n("Já vistos"), caN[1]);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_PAPEL_T28M, s, 0xF6, 0xF7, 0xFB, 255, EX_DIR - x0);
+      txt_desenhar_alpha(l, x0, y, a); }
+    fileiraClima(1, y + 57.0f, 196.0f, 294.0f, a);
   }
 
 }
@@ -1793,188 +1855,36 @@ static void desenharClima(void) {
 
 // A trilha: o caminho da raiz ate o foco, com o "porque" de cada degrau entre
 // eles. Sem espaco, os degraus mais antigos saem pela esquerda ("…").
+/* F-10/F-11: a trilha em texto 18/400, sem pilulas: "Clima > Obra > fio >
+ * Obra"; sem espaco os degraus mais antigos viram "...". */
 static void desenharTrilha(float a) {
-  float x0 = ajustes_conteudo_x(), larg = EX_DIR - x0, total = 0.0f, x = x0;
-  float wPasso[EX_TRILHA_MAX], wVia[EX_TRILHA_MAX];
-  int i, ini = 0, tr, tg, tb;
+  float x = 48.0f, larg = EX_DIR - 48.0f, total = 0.0f, sep = 30.0f;
+  int i, ini = 0;
   char raiz[120] = "";
-  tintaAcento(&tr, &tg, &tb);
   if (origem == ORIGEM_CLIMA && clAberto >= 0 && clAberto < climas.n)
     snprintf(raiz, sizeof raiz, "%s", i18n(mapa_clima_nome(climas.c[clAberto].id)));
   for (i = 0; i < nTrilha; i++) {
-    float wt = (float)txt_largura(TXT_CAPTION, trilha[i].obra.titulo);
-    float wv = i > 0 ? (float)txt_largura(TXT_CAPTION2, trilha[i].via) + 40.0f : 0.0f;
-    wPasso[i] = (wt > 300.0f ? 300.0f : wt) + 42.0f;
-    wVia[i] = wv > 260.0f ? 260.0f : wv;
-    total += wPasso[i] + wVia[i];
+    total += (float)txt_largura(TXT_EX_SUB, trilha[i].obra.titulo) + sep;
+    if (i > 0 && trilha[i].via[0]) total += (float)txt_largura(TXT_EX_SUB, trilha[i].via) + sep;
   }
-  if (raiz[0]) total += (float)txt_largura(TXT_CAPTION2, raiz) + 40.0f;
-  while (ini < nTrilha - 1 && total > larg - 60.0f) { total -= wPasso[ini] + wVia[ini + 1]; ini++; }
-  if (ini > 0 || raiz[0]) {
-    char s[140];
-    TxtLinha l;
-    snprintf(s, sizeof s, "%s  ›", ini > 0 ? "…" : raiz);
-    l = txt_linha(TXT_CAPTION2, s, 170, 176, 196, 255);
-    txt_desenhar_alpha(l, x, 136.0f, a);
-    x += l.w + 16.0f;
+  if (raiz[0]) total += (float)txt_largura(TXT_EX_SUB, raiz) + sep;
+  while (ini < nTrilha - 1 && total > larg) {
+    total -= (float)txt_largura(TXT_EX_SUB, trilha[ini].obra.titulo) + sep;
+    ini++;
+    if (trilha[ini].via[0]) total -= (float)txt_largura(TXT_EX_SUB, trilha[ini].via) + sep;
   }
+  #define TRILHA_PASSO(txt, ult) do { \
+    TxtLinha l_ = txt_linha_corta_bruta(TXT_EX_SUB, (txt), (ult) ? 0xF6 : 0xC8, (ult) ? 0xF7 : 0xD0, (ult) ? 0xFB : 0xE0, 255, 360.0f); \
+    txt_desenhar_alpha(l_, x, 112.0f, a); x += (float)l_.w; \
+    if (!(ult)) { gfx_icone((GfxRect){ x + 8.0f, 112.0f + ((float)l_.h - 14.0f) * 0.5f, 14.0f, 14.0f }, \
+                            "aj_chevron-right", 0xA8 / 255.0f, 0xB8 / 255.0f, 0xE0 / 255.0f, a); x += sep; } } while (0)
+  if (ini > 0) TRILHA_PASSO("…", 0);
+  else if (raiz[0]) TRILHA_PASSO(raiz, nTrilha == 0);
   for (i = ini; i < nTrilha; i++) {
-    int atual = i == nTrilha - 1, cor = atual ? 20 : 228;
-    TxtLinha l;
-    GfxRect p;
-    if (i > ini) {
-      // O elo do degrau: "Christopher Nolan →" na tinta do acento.
-      char s[96];
-      snprintf(s, sizeof s, "%s  →", trilha[i].via);
-      l = txt_linha_corta(TXT_CAPTION2, s, tr, tg, tb, 255, wVia[i]);
-      txt_desenhar_alpha(l, x, 136.0f, a);
-      x += l.w + 14.0f;
-    }
-    l = txt_linha_corta(TXT_CAPTION, trilha[i].obra.titulo, cor, cor, atual ? 24 : 236, 255, 300.0f);
-    p = (GfxRect){ x, 128.0f, l.w + 28.0f, l.h + 14.0f };
-    if (atual) gfx_cor(p, 0.5f, 0.94f, 0.95f, 0.97f, 0.95f * a);
-    else painel(p, 0.5f, a);
-    txt_desenhar_alpha(l, x + 14.0f, 135.0f, a);
-    x += p.w + 14.0f;
+    if (i > ini && trilha[i].via[0]) TRILHA_PASSO(trilha[i].via, 0);
+    TRILHA_PASSO(trilha[i].obra.titulo, i == nTrilha - 1);
   }
-}
-
-static void desenharHero(float a) {
-  float x = ajustes_conteudo_x(), y = EX_TOPO;
-  const MapaObra *o = &viz.foco;
-  char meta[120];
-  float f = vzLinha < 0 ? focoT : 0.0f;
-  GfxRect p = { x, y, 240.0f, 360.0f };
-  cartaz(o, p, 0.0f, a);
-  if (viz.focoVisto) seloVisto(p, a);
-  y += p.h + 22.0f;
-  y += txt_bloco_corta(TXT_TITULO3, o->titulo, 246, 246, 248, x, y, EX_HERO_W, 56.0f, a, 2) + 8.0f;
-  metaObra(o, meta, sizeof meta);
-  { TxtLinha l = txt_linha_corta(TXT_CAPTION, meta, 186, 190, 202, 255, EX_HERO_W);
-    txt_desenhar_alpha(l, x, y, a);
-    y += l.h + 8.0f; }
-  if (viz.generos[0]) {
-    TxtLinha l = txt_linha_corta(TXT_CAPTION2, viz.generos, 160, 166, 182, 255, EX_HERO_W);
-    txt_desenhar_alpha(l, x, y, a);
-    y += l.h + 8.0f;
-  }
-  if (viz.carregando) {
-    float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
-    TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Cruzando histórias…"), 170, 176, 196, 255);
-    txt_desenhar_alpha(l, x, y + 4.0f, pulso * a);
-  }
-  // O botao da pagina do titulo, embaixo: a unica acao que SAI da toca.
-  { const char *rot = i18n(abrindo ? "Abrindo…" : "Abrir título");
-    TxtLinha l = txt_linha(TXT_BODY, rot, 240, 241, 245, 255);
-    GfxRect b = { x, 900.0f, l.w + 56.0f, 60.0f };
-    int tinta;
-    ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroViz, NULL, -1, 0);
-    if (vzLinha < 0) b = crescer(b, 0.05f * f);
-    if (ajustes_vidro()) {
-      gfx_vidro_painel(b, 0.5f, 0.55f, a);
-      gfx_vidro_pilula_cheia(b, 0.5f, vzLinha < 0 ? f : 0.0f, a);
-      tinta = gfx_vidro_tinta(vzLinha < 0 ? f : 0.0f);
-    } else if (vzLinha < 0) {
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      gfx_cor(b, 0.5f, ar, ag, ab, a);
-      tinta = ajustes_tinta_foco();
-    } else {
-      gfx_cor(b, 0.5f, 0.14f, 0.15f, 0.17f, 0.92f * a);
-      tinta = 240;
-    }
-    l = txt_linha(TXT_BODY, rot, tinta, tinta, tinta, 255);
-    txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f, a); }
-}
-
-static void desenharGrupos(float a) {
-  int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g), li, i, tr, tg, tb;
-  float x0 = vzX(), y = EX_TOPO - 4.0f;
-  tintaAcento(&tr, &tg, &tb);
-  if (n == 0) {
-#ifdef NV_TOUCH_UI
-    if (telefoneui_ativo()) {
-      txt_bloco_corta(TXT_HEADLINE, i18n("Nenhum vizinho no catálogo ainda"), 220, 222, 230,
-                      x0, 420, EX_DIR - x0, 46, a, 0);
-    } else
-#endif
-    {
-    TxtLinha v = txt_linha(TXT_HEADLINE, i18n("Nenhum vizinho no catálogo ainda"), 220, 222, 230, 255);
-    txt_desenhar_alpha(v, x0, 420.0f, a);
-    }
-    return;
-  }
-  for (li = 0; li < n; li++) {
-    const MapaVizGrupo *gr = &viz.g[g[li]];
-    float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.06f * (float)li) / 0.4f);
-    float ae = a * e, x = x0, posterY = y + 54.0f;
-    char cab[140];
-    if (ae <= 0.01f) { y += EX_VZ_LINHA; continue; }
-    cabecalhoGrupo(gr, cab, sizeof cab);
-    { TxtLinha l = txt_linha_corta(TXT_HEADLINE, cab, 236, 238, 244, 255, EX_DIR - x0);
-      txt_desenhar_alpha(l, x, y, ae);
-      if (gr->tipo == MAPA_GR_AMIGOS && gr->sub[0]) {
-#ifdef NV_TOUCH_UI
-        if (telefoneui_ativo()) {
-          TxtLinha s = txt_linha_corta(TXT_CAPTION2, gr->sub, tr, tg, tb, 255, EX_DIR - x0);
-          float sy = y + l.h + 4;
-          txt_desenhar_alpha(s, x, sy, ae);
-          posterY = fmaxf(posterY, sy + s.h + 12);
-        } else
-#endif
-        {
-        TxtLinha s = txt_linha_corta(TXT_CAPTION2, gr->sub, tr, tg, tb, 255, EX_DIR - x0 - l.w - 30.0f);
-        txt_desenhar_alpha(s, x + l.w + 18.0f, y + (l.h - s.h) * 0.6f, ae);
-        }
-      } }
-#ifdef NV_TOUCH_UI
-    if (layout_modo_mobile()) {
-    float largura = EX_DIR - x0;
-    float max = vizRolarFileira(g[li], li, largura);
-    toquerol_vincular(&toqueVz[g[li]], (GfxRect){x0 - 10.0f, posterY - 10.0f, largura + 14.0f, EX_VZ_PH + 20.0f},
-                     gfx_escala(), 0.0f, max, 0, &toqueVzOffset[g[li]]);
-    ponteiro_rolagem(toqueExplorarRolar);
-    gfx_recorte(x0 - 10.0f, 0.0f, largura + 14.0f, NV_TELA_H);
-    x -= toqueVzOffset[g[li]];
-    }
-#endif
-    for (i = 0; i < gr->n; i++, x += EX_VZ_CARD + EX_VZ_GAP) {
-      const MapaVizItem *it = &gr->itens[i];
-      int sel = vzLinha == li && vzCol == i;
-      float f = sel ? focoT : 0.0f, ty;
-      GfxRect p = { x, posterY, EX_VZ_PW, EX_VZ_PH };
-      char pq[140];
-#ifdef NV_TOUCH_UI
-      if (layout_modo_mobile()) {
-      if (x - 10.0f > EX_DIR + 4.0f) break;
-      if (x + EX_VZ_CARD + 4.0f < x0 - 10.0f) continue;
-      explorarAlvoFileira(x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f,
-                         x0 - 10.0f, EX_DIR + 4.0f, ponteiroViz, li, i);
-      } else
-#endif
-      {
-      if (x + EX_VZ_CARD > EX_DIR + 4.0f) break;
-      ponteiro_alvo(x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f, ponteiroViz, NULL, li, i);
-      }
-      if (sel) {
-        GfxRect fundo = { x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f };
-        painel(fundo, 14.0f / fundo.h, ae * f * 0.8f);
-        p = crescer(p, 0.05f * f);
-      }
-      cartaz(&it->obra, p, f, ae);
-      if (it->visto) seloVisto(p, ae);
-      ty = p.y + 2.0f;
-      ty += txt_bloco_corta(TXT_CAPTION, it->obra.titulo, sel ? 255 : 230, sel ? 255 : 232, sel ? 255 : 238,
-                            x + EX_VZ_PW + 14.0f, ty, EX_VZ_CARD - EX_VZ_PW - 18.0f, 31.0f, ae, 2) + 4.0f;
-      porque(gr, it, pq, sizeof pq);
-      txt_bloco_corta(TXT_CAPTION2, pq, tr, tg, tb, x + EX_VZ_PW + 14.0f, ty,
-                      EX_VZ_CARD - EX_VZ_PW - 18.0f, 26.0f, ae * (sel ? 1.0f : 0.85f), 3);
-    }
-#ifdef NV_TOUCH_UI
-    if (layout_modo_mobile()) gfx_sem_recorte();
-#endif
-    y += EX_VZ_LINHA + posterY - (y + 54.0f);
-  }
+  #undef TRILHA_PASSO
 }
 
 #ifdef NV_TOUCH_UI
@@ -2219,16 +2129,96 @@ static void desenharVizTelefone(void) {
 }
 #endif
 
+/* F-10/F-11 (i1D18S/zQVU5): a obra em x=48 (cartaz 344 x 516, titulo 44/600,
+ * meta 23/400, generos 18/400, Abrir titulo 344 x 60) e os grupos em x=468:
+ * rotulo 28/500 e cartazes 196 x 294 de passo 230, grupos de 416 em 416.
+ * O cartaz focado mostra o nome e o porque logo abaixo. */
+static void desenharVizTV(float a) {
+  const MapaObra *o = &viz.foco;
+  char meta[120];
+  float f = vzLinha < 0 ? focoT : 0.0f;
+  GfxRect p = { 48.0f, 196.0f, 344.0f, 516.0f };
+  float y;
+  exFundoArte(o->fundo, a);
+  desenharTitulo(NULL);
+  desenharTrilha(1.0f);
+  cartaz(o, p, 0.0f, a);
+  if (viz.focoVisto) seloVisto(p, a);
+  y = p.y + p.h + 28.0f;
+  y += txt_bloco_corta_bruto(TXT_EX_TIT, o->titulo, 0xF6, 0xF7, 0xFB, 48.0f, y, 344.0f, 52.0f, a, 2) + 6.0f;
+  metaObra(o, meta, sizeof meta);
+  { TxtLinha l = txt_linha_corta(TXT_EX_SUB, meta, 0xD6, 0xDB, 0xE6, 255, 344.0f);
+    txt_desenhar_alpha(l, 48.0f, y, a); y += (float)l.h + 8.0f; }
+  if (viz.generos[0]) {
+    TxtLinha l = txt_linha_corta(TXT_EX_META, viz.generos, 0xAD, 0xBA, 0xD0, 255, 344.0f);
+    txt_desenhar_alpha(l, 48.0f, y, a);
+  }
+  { const char *rot = i18n(abrindo ? "Abrindo…" : "Abrir título");
+    GfxRect bt = { 48.0f, 936.0f, 344.0f, 60.0f };
+    int ti = f > 0.5f ? 0x10 : 0xF6;
+    TxtLinha l = txt_linha_bruta(TXT_G21B, rot, ti, ti + (f > 0.5f ? 0x08 : 1), ti + (f > 0.5f ? 0x17 : 5), 255);
+    ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, ponteiroViz, NULL, -1, 0);
+    gfx_cor(bt, 0.5f, 0x2A / 255.0f + (0xF2 - 0x2A) / 255.0f * f, 0x2F / 255.0f + (0xF6 - 0x2F) / 255.0f * f,
+            0x3D / 255.0f + (0xFF - 0x3D) / 255.0f * f, 0.95f * a);
+    if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(bt, 0.5f, 3.0f, 2.0f, 1, 1, 1, f * a);
+    txt_desenhar_alpha(l, bt.x + (bt.w - (float)l.w) * 0.5f, bt.y + (bt.h - (float)l.h) * 0.5f, a); }
+
+  { int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g), li, i;
+    float x0 = 468.0f, larg = EX_DIR - x0;
+    float yOff = vzLinha > 1 ? (float)(vzLinha - 1) * 416.0f : 0.0f;
+    if (viz.carregando && n == 0) {
+      float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
+      TxtLinha l = txt_linha(TXT_SENSE_TIT, i18n("Cruzando histórias…"), 0xF6, 0xF7, 0xFB, 255);
+      exMarcaSense((GfxRect){ x0 + (larg - 56.0f) * 0.5f, 470.0f, 56.0f, 56.0f }, a);
+      txt_desenhar_alpha(l, x0 + (larg - (float)l.w) * 0.5f, 548.0f, pulso * a);
+      return;
+    }
+    if (n == 0) {   /* F-13: so a ficha */
+      TxtLinha l = txt_linha(TXT_SENSE_TIT, i18n("Nenhum título relacionado no seu catálogo ainda"), 0xF6, 0xF7, 0xFB, 255);
+      exMarcaSense((GfxRect){ x0 + (larg - 56.0f) * 0.5f, 470.0f, 56.0f, 56.0f }, a);
+      txt_desenhar_alpha(l, x0 + (larg - (float)l.w) * 0.5f, 548.0f, a);
+      return;
+    }
+    for (li = 0; li < n; li++) {
+      const MapaVizGrupo *gr = &viz.g[g[li]];
+      float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.06f * (float)li) / 0.4f);
+      float ae = a * e, gy = 196.0f + (float)li * 416.0f - yOff, off = 0.0f;
+      char cab[140];
+      if (ae <= 0.01f || gy < 120.0f || gy > NV_TELA_H) continue;
+      cabecalhoGrupo(gr, cab, sizeof cab);
+      { TxtLinha l = txt_linha_corta(TXT_PAPEL_T28M, cab, 0xF6, 0xF7, 0xFB, 255, larg);
+        txt_desenhar_alpha(l, x0, gy, ae); }
+      if (vzLinha == li && (float)(vzCol + 1) * 230.0f - 34.0f > larg)
+        off = (float)(vzCol + 1) * 230.0f - 34.0f - larg;
+      { GfxRecorteAnt ant = gfx_recorte_dentro(x0 - 12.0f, gy + 40.0f, larg + 24.0f, 380.0f);
+      for (i = 0; i < gr->n; i++) {
+        const MapaVizItem *it = &gr->itens[i];
+        int sel = vzLinha == li && vzCol == i;
+        float fi = sel ? focoT : 0.0f;
+        GfxRect pp = { x0 + (float)i * 230.0f - off, gy + 56.0f, 196.0f, 294.0f };
+        if (pp.x + pp.w < x0 - 12.0f || pp.x > EX_DIR + 12.0f) continue;
+        ponteiro_alvo(pp.x, pp.y, pp.w, pp.h, ponteiroViz, NULL, li, i);
+        cartaz(&it->obra, pp, fi, ae);
+        if (it->visto) seloVisto(pp, ae);
+        if (sel) {
+          char pq[140];
+          TxtLinha t = txt_linha_corta_bruta(TXT_EX_META, it->obra.titulo, 0xF6, 0xF7, 0xFB, 255, 300.0f);
+          porque(gr, it, pq, sizeof pq);
+          txt_desenhar_alpha(t, pp.x, pp.y + pp.h + 10.0f, ae);
+          { TxtLinha q = txt_linha_corta_bruta(TXT_EX_META, pq, 0xAD, 0xBA, 0xD0, 255, 420.0f);
+            txt_desenhar_alpha(q, pp.x + (float)t.w + 18.0f, pp.y + pp.h + 10.0f, ae); }
+        }
+      }
+      gfx_recorte_voltar(ant); }
+    } }
+}
+
 static void desenharViz(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { desenharVizTelefone(); return; }
 #endif
   float a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
-  desenharTitulo(NULL);
-  desenharTrilha(1.0f);
-  desenharHero(a);
-  desenharGrupos(a);
-
+  desenharVizTV(a);
 }
 
 // --- ciclo ------------------------------------------------------------------------
