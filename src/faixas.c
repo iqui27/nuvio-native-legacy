@@ -2121,14 +2121,13 @@ static void legendaAutomatica(Uint32 agora) {
   // So confia na lista dos addons quando ela e DESTE titulo: sem imdb o app
   // nao pede legenda nenhuma (app.c), e o que estiver em memoria e do anterior.
   if (ci && ci->imdb[0]) {
-    nAdd = addons_n_legendas();
+    nAdd = addons_legendas_para_auto(passou >= FX_AUTO_FIM_MS, &addFechado);
     if (nAdd > LEG_MAX) nAdd = LEG_MAX;
     for (i = 0; i < nAdd; i++) {
       const Legenda *l = addons_legenda(i);
       snprintf(addIdiomas[i], sizeof addIdiomas[i], "%s", l ? l->idioma : "");
       add[i] = addIdiomas[i];
     }
-    addFechado = addons_legendas_prontas();
   }
   if (passou >= FX_AUTO_FIM_MS) embFechado = addFechado = 1;
   // O MESMO TITULO: a faixa exata que a pessoa escolheu, se ainda existe. Ela
@@ -2229,7 +2228,7 @@ static void legendaAutomatica(Uint32 agora) {
   if (r >= nEmb) {
     Legenda *v = malloc(sizeof *v * LEG_MAX);
     if (v) {
-      int nv = addons_legendas_copiar(v, LEG_MAX, NULL, NULL);
+      int nv = addons_legendas_copiar(v, nAdd, NULL, NULL);
       uint64_t lem = ci ? legauto_lembrada(ci->imdb[0] ? ci->imdb : ci->titulo, pref) : 0;
       // #743: "Evitar SDH" tambem vale para a escolha entre as do addon — o
       // addon nao manda a flag, entao vale o nome do arquivo E o rotulo: um

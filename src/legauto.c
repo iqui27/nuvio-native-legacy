@@ -126,6 +126,14 @@ int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midi
     uint64_t c;
     int pesoRel = 0;
     if (!ok[i]) continue;
+    // #1096: o nome da generica pode parecer mais proximo do release.
+    // So e reserva se o mesmo addon tiver uma opcao elegivel com extras.
+    if (!v[i].comExtras) {
+      for (j = 0; j < n; j++)
+        if (ok[j] && v[j].comExtras && v[j].addonIndice == v[i].addonIndice &&
+            !strcmp(v[i].idioma, v[j].idioma)) break;
+      if (j < n) continue;
+    }
     c = casados(v[i].arquivo, m, nm);
     for (j = 0; j < nm; j++)
       if (c >> j & 1) pesoRel += marca(m[j]) ? 4 : df[j] < elegiveis ? 2 : 1;

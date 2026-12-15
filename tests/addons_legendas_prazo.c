@@ -24,6 +24,14 @@ void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
 void video_sondar_mkv_agora(void) {}
 int faixasmkv_overlay(const char *c, int t) { (void)c; (void)t; return 0; }
+int faixasmkv_imagem_overlay(const char *c) { (void)c; return 0; }
+#ifdef NV_TB_QUEIMA
+int video_tpk_leg_oculta(int i) { (void)i; return 0; }
+int video_tpk_queimar_desejada(void) { return 0; }
+#endif
+#ifdef NV_TBQ
+int tbq_ativo(void) { return 0; }
+#endif
 int player_aberto(void) { return 1; }
 int player_com_video(void) { return 1; }
 int player_indice(void) { return 0; }

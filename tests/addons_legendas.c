@@ -33,6 +33,7 @@ static int unprobed = -1;
 static char ultimaUrl[3][2048];
 static int desligaIdx = -1;
 static int recusaExtras, semRange, trechos;
+static void (*antesDaResposta)(void);
 static _Atomic int requests;
 static int status[3] = {200, 200, 200};
 const char *rede_ultimo_erro(void) { return ""; }
@@ -59,7 +60,9 @@ char *rede_baixar_medido_controle(const char *url, int seconds,
     return strdup("nope!");
   }
   *medida = (RedeMedida){ .status = status[idx], .bytes = responses[idx] ? (long)strlen(responses[idx]) : 0, .ms = 7 };
-  return responses[idx] ? strdup(responses[idx]) : NULL;
+  char *resposta = responses[idx] ? strdup(responses[idx]) : NULL;
+  if (antesDaResposta) antesDaResposta();
+  return resposta;
 }
 // #201: os dois Range do hash. Conteudo deterministico: byte = posicao % 251.
 char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long long fim,
@@ -315,11 +318,13 @@ int main(void) {
     legExt.tamanho = tam; snprintf(legExt.video, sizeof legExt.video, "https://cdn.fixture.invalid/x/v.mkv");
     recusaExtras = 1; antes = requests; run(1, "tt123", "movie");
     assert(requests - antes == 2 && !strcmp(ultimaUrl[0], "https://fixture.invalid/provider0/subtitles/movie/tt123.json") && nLegs == 2);
+    assert(!legs[0].comExtras && !legs[1].comExtras);
     recusaExtras = 0;
     // Extras de OUTRO titulo nao vazam.
     run(1, "tt999", "movie"); assert(!strcmp(ultimaUrl[0], "https://fixture.invalid/provider0/subtitles/movie/tt999.json"));
-    // Refazer com extras: a lista antiga fica ate o fim e e trocada inteira.
+    // Refazer com extras: a mesma resposta nao duplica as entradas.
     legManter = 1; run(1, "tt123", "movie"); assert(nLegs == 2 && !legManter);
+    assert(legs[0].comExtras && legs[1].comExtras);
     // Link de legenda maior que o campo: descartado, nunca cortado.
     { static char longo[3000]; char *q = longo;
       q += sprintf(q, "{\"subtitles\":[{\"lang\":\"ces\",\"url\":\"https://fixture.invalid/");
@@ -423,8 +428,8 @@ int main(void) {
                           "https://cdn.thirdparty.invalid/media/Release.2024.mkv", 1);
     waitSubWorker();
     assert(serverCalls == beforeSrv && trechos == ranges && requests == before + 1);
-    assert(nLegs == 2 && !strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
-    assert(!strcmp(legs[0].provedor, "OpenSubtitles") && !strcmp(legs[1].url, "https://fixture.invalid/extra.srt"));
+    assert(nLegs == 2 && !strcmp(legs[1].url, "https://fixture.invalid/movie.srt"));
+    assert(!strcmp(legs[0].provedor, "OpenSubtitles") && !strcmp(legs[0].url, "https://fixture.invalid/extra.srt"));
 
     responses[0] = "{\"subtitles\":[]}";
     before = requests; beforeSrv = serverCalls;
@@ -432,7 +437,7 @@ int main(void) {
                           "https://plex.thirdparty.invalid/library/parts/1/file.mkv", 1);
     waitSubWorker();
     assert(serverCalls == beforeSrv && requests == before + 1);
-    assert(nLegs == 2 && !strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
+    assert(nLegs == 2 && !strcmp(legs[1].url, "https://fixture.invalid/movie.srt"));
 
     // #1001 regression 2: third-party / Plex loopback URL with exigeCabecalhos=1
     // is blocked before legServidor(), keeps pre-fetched subtitles, and never
@@ -444,7 +449,7 @@ int main(void) {
     assert(!fioLegCriado && serverCalls == beforeSrv && requests == before);
     assert(!ultimaUrl[0][0] && !strstr(legExt.video, "11470"));
     assert(addons_legendas_versao() == versao && nLegs == 2);
-    assert(!strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
+    assert(!strcmp(legs[1].url, "https://fixture.invalid/movie.srt"));
 
     addons_legendas_fonte("tt0002002", "movie", "", 0, "",
                           "http://127.0.0.1:32400/library/parts/1/Private.Plex.mkv", 1);
