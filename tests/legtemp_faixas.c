@@ -66,6 +66,10 @@ void video_sondar_mkv_agora(void) {}
 const char *video_url_atual(void) { return sondaPendente ? "https://example.invalid/video.mkv" : ""; }
 void video_velocidade(int centesimos) { (void)centesimos; }
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
+// stubs do driver de traducao experimental: fora do escopo desta bancada
+void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+void ialegtrad_encerrar(void) {}
+void ialegtrad_invalidar(void) {}
 
 static void faixa(int i, const char *idioma, int tipo) {
   memset(&emb[i], 0, sizeof emb[i]);

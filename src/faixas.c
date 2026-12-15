@@ -38,6 +38,9 @@
 #include "legendasui.h"
 #include "legsync.h"
 #include "legauto.h"
+#include "farolconsent.h"
+#include "ialegenda.h"
+#include "ialegtrad.h"
 #include "legtemp.h"
 #include "legmemoria.h"
 #include "cacheboost.h"
@@ -180,6 +183,19 @@ static int legAuto;
 // estado a temporaria do replay pode agir: se a automatica fechar depois,
 // escolherLegenda limpa legTempDona e a posse passa para ela, sem disputa.
 static int legAutoSemComum;
+// Desempate das candidatas pelo worker (IA via API): pedido UMA vez por
+// reproducao, quando ha mais de uma do idioma. Nunca se espera a resposta —
+// a decisao sai com as regras locais e, se o veredito ja chegou valido, a
+// ordem dele so desempata (o scoring local continua mandando: o primeiro
+// de pontuacao maxima vence, e a reordenacao so escolhe QUEM empata).
+static unsigned legIaGeracao;
+static int legIaPedido;
+// Impressao do lote pedido: soma ordenada dos hashes das urls das candidatas
+// copiadas. Lista muda no meio da busca (entra resultado, perfil troca)? A
+// impressao nao bate e o veredito velho e descartado — indice de uma lista
+// que ja nao e a mesma nunca se aplica.
+static uint64_t legIaImpressao;
+static int legIaImpressaoN;
 static Uint32 legAutoDesde;
 
 // NO-GO PASSAGEIRO x DEFINITIVO. Um Range que falhou (rede, timeout, 5xx,
@@ -558,7 +574,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
-  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; pilZerar(); pil.espera = 0;
+  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; legIaPedido = 0; legIaImpressao = 0; legIaImpressaoN = 0; legIaGeracao++; pilZerar(); pil.espera = 0; ialegtrad_encerrar();
   legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
@@ -2137,6 +2153,38 @@ static void legendaAutomatica(Uint32 agora) {
     }
   }
   if (passou >= FX_AUTO_FIM_MS) embFechado = addFechado = 1;
+  // Desempate IA do worker: o pedido sai CEDO, na primeira passada com 2+
+  // candidatas — a busca de addons leva segundos e e nessa janela que a
+  // resposta chega, sem custar um milissequndo a mais de espera. Uma vez
+  // por reproducao; metadados sanitizados, nunca url nem conteudo. Sem o
+  // consentimento de IA do perfil (farolconsent, nasce desligado) NADA sai:
+  // nem pedido se monta — e na aplicacao o consentimento e relido, entao
+  // revogar no meio ou trocar de perfil aposentam o veredito pendente.
+  if (!legIaPedido && nAdd >= 2 && ialegenda_ativo() && legIaGeracao &&
+      farolconsent_llm_ativo()) {
+    int q, nc = nAdd < 32 ? nAdd : 32;
+    IaLegCandidata cand[32];
+    uint64_t imp = 0;
+    for (q = 0; q < nc; q++) {
+      const Legenda *l = addons_legenda(q);
+      if (!l) break;
+      snprintf(cand[q].id, sizeof cand[q].id, "l%d", q);
+      snprintf(cand[q].idioma, sizeof cand[q].idioma, "%s", l->idioma);
+      snprintf(cand[q].rotulo, sizeof cand[q].rotulo, "%.90s", l->arquivo);
+      cand[q].sdh = ling_nome_sdh(l->arquivo) || ling_nome_sdh(l->rotulo);
+      cand[q].comExtras = l->comExtras;
+      imp = imp * 131 + legsync_hash_url(l->url);
+    }
+    if (q == nc) {
+      char conj[48];
+      snprintf(conj, sizeof conj, "leg-%u", legIaGeracao);
+      if (ialegenda_desempate_pedir(conj, pref, cand, nc)) {
+        legIaPedido = 1;
+        legIaImpressao = imp;
+        legIaImpressaoN = nc;
+      }
+    }
+  }
   // O MESMO TITULO: a faixa exata que a pessoa escolheu, se ainda existe. Ela
   // vale mais que "a primeira do idioma" (o arquivo pode ter pt e pt-BR, ou a
   // completa e a SDH). Ainda nao apareceu e a lista dela nao fechou: espera.
@@ -2246,6 +2294,36 @@ static void legendaAutomatica(Uint32 agora) {
       // addon nao manda a flag, entao vale o nome do arquivo E o rotulo: um
       // "movie.srt" anonimo pode vir marcado "SDH" no rotulo. Se TODAS sao
       // SDH, a decisao e NADA (a preferida e a comum, nao a de surdos).
+      // Veredito do worker, SE ja chegou e SE a lista ainda e a mesma da
+      // impressao: reordena a copia ANTES do filtro sdh (os ids sao posicoes
+      // da lista pre-filtro). Empate de pontuacao cai para a sugestao;
+      // diferenca de pontuacao das regras continua mandando. Impressao nao
+      // bateu (lista mudou no meio da busca)? Descarta — indice velho nunca.
+      if (legIaPedido && nv > 1 && nv == legIaImpressaoN &&
+          farolconsent_llm_ativo()) {
+        unsigned gen;
+        if (ialegenda_desempate_estado(&gen) == IALEG_PRONTO) {
+          uint64_t imp = 0;
+          int q;
+          for (q = 0; q < nv && q < 32; q++) imp = imp * 131 + legsync_hash_url(v[q].url);
+          if (q == nv && imp == legIaImpressao) {
+            char ordem[32][24];
+            int no = ialegenda_desempate_resultado(gen, ordem, 32);
+            if (no > 0) {
+              Legenda tmp[LEG_MAX];
+              int usada[LEG_MAX]; memset(usada, 0, sizeof usada);
+              int w = 0, z;
+              for (q = 0; q < no && w < nv; q++) {
+                if (ordem[q][0] != 'l') continue;
+                int idx = atoi(ordem[q] + 1);
+                if (idx >= 0 && idx < nv && !usada[idx]) { tmp[w++] = v[idx]; usada[idx] = 1; }
+              }
+              for (z = 0; z < nv && w < nv; z++) if (!usada[z]) { tmp[w++] = v[z]; usada[z] = 1; }
+              if (w == nv) memcpy(v, tmp, sizeof(Legenda) * nv);
+            }
+          }
+        }
+      }
       if (ajustes_legenda_evitar_sdh()) {
         int w = 0;
         for (i = 0; i < nv; i++)
@@ -2810,6 +2888,9 @@ void faixas_atualizar(float dt, Uint32 agora) {
   NV_PASSO("faixas_atualizar");
 #else
 #endif
+  // Traducao experimental pela 2a faixa: janelas a frente da posicao, em fio
+  // proprio. Sem consentimento nem ingles: custo zero — o driver nem arma.
+  ialegtrad_quadro(video_pos());
   // The series memory's pick of a later episode skips the add-ons switched off
   // in Settings > Addons too (streams.c has no link to the settings).
   { static int filtroPosto;

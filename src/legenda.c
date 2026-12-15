@@ -1,4 +1,5 @@
 #include "legenda.h"
+#include "ialegtrad.h"
 #include "assrender.h"
 #include "assperf.h"
 #include "asspeso.h"
@@ -975,12 +976,14 @@ void legenda_carregar(const char *url) { legenda_carregar_com(url, NULL, NULL); 
 unsigned legenda_carregar_com(const char *url, LegendaBaixada pronto, void *u) {
   return legenda_carregar_idioma(url, NULL, pronto, u);
 }
+static char idiomaCarga[16];
 unsigned legenda_carregar_idioma(const char *url, const char *idioma, LegendaBaixada pronto, void *u) {
   Pedido *p; pthread_t fio; unsigned g;
   if(!url||!*url){ if(pronto)pronto(NULL,0,0,u); return 0; }
   p=calloc(1,sizeof *p);if(!p){ if(pronto)pronto(NULL,0,0,u); return 0; }
   p->pronto=pronto;p->u=u;
   snprintf(p->idioma, sizeof p->idioma, "%s", idioma ? idioma : "");
+  snprintf(idiomaCarga, sizeof idiomaCarga, "%s", idioma ? idioma : "");
   assperf_motor_aviso(motorTrocou);
   pthread_mutex_lock(&trava);
   if (preDownload && !strcmp(preDownload->url, url)) {
@@ -1032,7 +1035,12 @@ static unsigned definirCorpo(const char *corpo, int checar, unsigned dono) {
   return g;
 }
 
-void legenda_definir_corpo(const char *corpo) { definirCorpo(corpo, 0, 0); }
+void legenda_definir_corpo(const char *corpo) {
+  definirCorpo(corpo, 0, 0);
+  // Traducao experimental (worker, consentimento proprio): o driver so arma
+  // com ingles; fora disso retorna na hora, sem custo. A 2a faixa publica.
+  ialegtrad_alimentar(corpo, idiomaCarga, 0);
+}
 
 unsigned legenda_definir_corpo_se(const char *corpo, unsigned dono) {
   return definirCorpo(corpo, 1, dono);
