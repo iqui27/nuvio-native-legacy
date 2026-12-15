@@ -22,8 +22,15 @@ import { MemoryVaultAdapter, mascararSegredo } from "./src/ia-cofre.js";
 import { inicializarAmbienteConfig } from "./src/ia-config.js";
 import { calcularCustoEvento } from "./src/ia-custos.js";
 import {
+  DEFINICAO_METRICA_FAROL,
+  FAROL_MIN_MS_REAIS,
+  FAROL_MIN_SEGUNDOS_REAIS,
+  LACUNA_PRODUCAO_PADRAO,
+  ORIGENS_RECOMENDACAO_HOME_VALIDAS,
   agregarSessoesSinteticasParaTeste,
+  calcularMsReaisAssistidos,
   calcularSegundosReaisAssistidos,
+  ehEscolhaRecomendacaoNovaHome,
   gravarAgregadoFarolAutorizado,
 } from "./src/ia-farol-metricas.js";
 import { rotaFarolAssistente } from "./src/farol-assistente.js";
@@ -764,37 +771,266 @@ test("traducao: cache hit na rota real /v1/ia/traduzir gera telemetria com cache
 // 5. METRICA FAROL: "ESCOLHEU E ASSISTIU POR 10 MIN"
 // ============================================================================
 
-test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/saltos, versao e unavailable sem 0%", async (t) => {
+test("metrica Farol 10 min: rigor de 599.9s vs 600.0s em segmentos e tempo bruto, buffering/espera, origem explicita, dedup 1x/visita e unavailable sem 0%", async (t) => {
   const { DB } = criarBanco(t);
   const env = envBase(DB);
   const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const hojeIso = new Date().toISOString().slice(0, 10);
 
-  // (b) Regras puras de tempo real assistido:
-  // 12 min (720s) com 4 min (240s) pausados = 8 min (480s) -> NAO conta (<600)
-  assert.equal(calcularSegundosReaisAssistidos({ tempo_total_seg: 720, tempo_pausa_seg: 240 }), 480);
-  // 15 min (900s) com 6 min (360s) de saltos/seek = 9 min (540s) -> NAO conta (<600)
-  assert.equal(calcularSegundosReaisAssistidos({ tempo_total_seg: 900, tempo_salto_seg: 360 }), 540);
-  // Autoplay 20 min -> 0 (excluido)
-  assert.equal(calcularSegundosReaisAssistidos({ eh_autoplay: true, tempo_assistido_real_seg: 1200 }), 0);
-  // Retomada 25 min -> 0 (excluido)
-  assert.equal(calcularSegundosReaisAssistidos({ eh_retomada: true, tempo_assistido_real_seg: 1500 }), 0);
-  // 10 min reais sem salto/pausa/autoplay/retomada -> 600 (CONTA!)
-  assert.equal(calcularSegundosReaisAssistidos({ tempo_assistido_real_seg: 600 }), 600);
-  // Segmentos: 350s play + 300s pausa + 260s play = 610s reais -> CONTA!
+  const recHome = (extra) => ({
+    origem: "home_recomendacao",
+    recomendacao_nova: true,
+    ...extra,
+  });
+
+  const converteUnica = (rep) => {
+    const res = agregarSessoesSinteticasParaTeste([
+      {
+        dia: hojeIso,
+        versao_recomendador: "farol-v2.1",
+        elegivel_home: true,
+        visita_id: "check-unica",
+        reproducoes: [rep],
+      },
+    ]);
+    assert.equal(res.length, 1);
+    assert.equal(res[0].visitas_elegiveis, 1);
+    return res[0].visitas_sucesso_10min === 1;
+  };
+
+  // =========================================================================
+  // 1) CAMINHO 1 (SEGMENTOS / INTERVALOS): ZERO arredondamento 599.9 -> 600
+  // =========================================================================
+  assert.equal(FAROL_MIN_SEGUNDOS_REAIS, 600);
+  assert.equal(FAROL_MIN_MS_REAIS, 600_000);
+
+  // 599.9s reais em segmentos -> NAO converte!
+  const seg599_9 = recHome({
+    segmentos: [{ tipo: "play", segundos: 599.9 }],
+  });
+  assert.equal(calcularMsReaisAssistidos(seg599_9), 599_900);
+  assert.equal(calcularSegundosReaisAssistidos(seg599_9), 599.9);
+  assert.equal(converteUnica(seg599_9), false);
+
+  // 599.999s e 599.9999s reais em segmentos -> NAO convertem (nunca arredonda para cima)!
+  assert.equal(converteUnica(recHome({ segmentos: [{ tipo: "play", segundos: 599.999 }] })), false);
+  assert.equal(converteUnica(recHome({ segmentos: [{ tipo: "play", segundos: 599.9999 }] })), false);
+
+  // 600.0s reais em segmentos -> CONVERTE!
+  const seg600_0 = recHome({
+    segmentos: [{ tipo: "play", segundos: 600.0 }],
+  });
+  assert.equal(calcularMsReaisAssistidos(seg600_0), 600_000);
+  assert.equal(calcularSegundosReaisAssistidos(seg600_0), 600);
+  assert.equal(converteUnica(seg600_0), true);
+
+  // Somas fracionarias com risco de erro de ponto flutuante binario (0.1 + 0.2):
   assert.equal(
-    calcularSegundosReaisAssistidos({
+    calcularSegundosReaisAssistidos(recHome({
       segmentos: [
-        { tipo: "play", segundos: 350 },
-        { tipo: "pausa", segundos: 300 },
-        { tipo: "seek", segundos: 120 },
-        { tipo: "play", segundos: 260 },
+        { tipo: "play", segundos: 0.1 },
+        { tipo: "play", segundos: 0.2 },
+        { tipo: "assistido", segundos: 599.6 },
       ],
-    }),
-    610
+    })),
+    599.9
+  );
+  assert.equal(
+    converteUnica(recHome({
+      segmentos: [
+        { tipo: "play", segundos: 0.1 },
+        { tipo: "play", segundos: 0.2 },
+        { tipo: "assistido", segundos: 599.6 },
+      ],
+    })),
+    false
+  );
+  assert.equal(
+    converteUnica(recHome({
+      segmentos: [
+        { tipo: "play", segundos: 0.1 },
+        { tipo: "play", segundos: 0.2 },
+        { tipo: "assistido", segundos: 599.7 },
+      ],
+    })),
+    true
   );
 
-  // (a) Dedup 1x por visita mesmo com 3 titulos >= 10 min e ausencia de campos individuais na saida:
-  const hojeIso = new Date().toISOString().slice(0, 10);
+  // Mistura de segmentos com pausa, buffering, espera, carregamento, salto/seek, autoplay, retomada
+  // e flags booleanas de exclusao: 900s brutos com 100s pausa + 80s buffering + 60s espera + 60.1s salto
+  // = 599.9s reais -> NAO converte; ajustando para 600.0s reais -> CONVERTE!
+  const misturaSegmentosNaoConverte = recHome({
+    segmentos: [
+      { tipo: "play", segundos: 300.0 },
+      { tipo: "pausa", segundos: 100 },
+      { tipo: "buffering", segundos: 80 },
+      { tipo: "espera", segundos: 60 },
+      { tipo: "salto", segundos: 60.1 },
+      { tipo: "seek", segundos: 45 },
+      { tipo: "carregamento", segundos: 25 },
+      { tipo: "autoplay", segundos: 300 },
+      { tipo: "retomada", segundos: 300 },
+      { tipo: "play", segundos: 120, real: false },
+      { tipo: "play", segundos: 120, autoplay: true },
+      { tipo: "play", segundos: 120, retomada: true },
+      { tipo: "play", segundos: 120, pausado: true },
+      { tipo: "play", segundos: 120, buffering: true },
+      { tipo: "play", segundos: 120, espera: true },
+      { tipo: "play", segundos: 120, salto: true },
+      { tipo: "assistido", segundos: 299.9 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(misturaSegmentosNaoConverte), 599.9);
+  assert.equal(converteUnica(misturaSegmentosNaoConverte), false);
+
+  const misturaSegmentosConverte = recHome({
+    segmentos: [
+      ...misturaSegmentosNaoConverte.segmentos.slice(0, -1),
+      { tipo: "assistido", segundos: 300.0 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(misturaSegmentosConverte), 600);
+  assert.equal(converteUnica(misturaSegmentosConverte), true);
+
+  // Intervalos (inicio_s / fim_s): 600.0 - 0.1 = 599.9 -> NAO converte; 600.1 - 0.1 = 600.0 -> CONVERTE!
+  assert.equal(
+    converteUnica(recHome({ intervalos: [{ tipo: "play", inicio_s: 0.1, fim_s: 600.0 }] })),
+    false
+  );
+  assert.equal(
+    converteUnica(recHome({ intervalos: [{ tipo: "play", inicio_s: 0.1, fim_s: 600.1 }] })),
+    true
+  );
+
+  // =========================================================================
+  // 2) CAMINHO 2 (TEMPO BRUTO): ZERO arredondamento + desconto buffering/espera
+  // =========================================================================
+  // 599.9s efetivos -> NAO converte; 600.0s efetivos -> CONVERTE!
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_assistido_real_seg: 599.9 })), 599.9);
+  assert.equal(converteUnica(recHome({ tempo_assistido_real_seg: 599.9 })), false);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_assistido_real_seg: 600.0 })), 600);
+  assert.equal(converteUnica(recHome({ tempo_assistido_real_seg: 600.0 })), true);
+
+  // Desconto explicito de buffering e espera (e carregamento):
+  // 650s bruto - 50.1s buffering = 599.9s -> NAO converte!
+  const brutoBuff599_9 = recHome({ tempo_total_s: 650, buffering_s: 50.1 });
+  assert.equal(calcularSegundosReaisAssistidos(brutoBuff599_9), 599.9);
+  assert.equal(converteUnica(brutoBuff599_9), false);
+
+  // 650s bruto - 50.0s espera = 600.0s -> CONVERTE!
+  const brutoEsp600_0 = recHome({ tempo_total_s: 650, espera_s: 50.0 });
+  assert.equal(calcularSegundosReaisAssistidos(brutoEsp600_0), 600);
+  assert.equal(converteUnica(brutoEsp600_0), true);
+
+  // Aliases de buffering/espera/carregamento funcionam e NAO sofrem dupla contagem:
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, tempo_buffering_s: 50.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, tempo_espera_s: 50.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, carregamento_s: 50.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, tempo_carregamento_s: 50.1 })), 599.9);
+  assert.equal(
+    calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, buffering_s: 50, tempo_buffering_s: 50 })),
+    600
+  );
+  assert.equal(
+    calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 650, espera_s: 50, tempo_espera_s: 50 })),
+    600
+  );
+
+  // Desconto de pausas, saltos/seek, autoplay e retomadas (incluindo aliases):
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_seg: 720, tempo_pausa_seg: 240 })), 480);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 720, pausado_s: 120.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_seg: 900, tempo_salto_seg: 360 })), 540);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, saltos_s: 100.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, tempo_saltos_s: 100.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, autoplay_s: 100.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, tempo_autoplay_s: 100.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, retomada_s: 100.1 })), 599.9);
+  assert.equal(calcularSegundosReaisAssistidos(recHome({ tempo_total_s: 700, tempo_retomada_s: 100.1 })), 599.9);
+
+  // Combinado bruto: 900s - 100s pausa - 80s buffering - 60s espera - 30s salto - 20s autoplay - 10.1s retomada = 599.9s -> NAO converte
+  const brutoCombinadoNao = recHome({
+    tempo_total_s: 900,
+    pausa_s: 100,
+    buffering_s: 80,
+    espera_s: 60,
+    salto_s: 30,
+    autoplay_s: 20,
+    retomada_s: 10.1,
+  });
+  assert.equal(calcularSegundosReaisAssistidos(brutoCombinadoNao), 599.9);
+  assert.equal(converteUnica(brutoCombinadoNao), false);
+
+  const brutoCombinadoSim = { ...brutoCombinadoNao, retomada_s: 10.0 };
+  assert.equal(calcularSegundosReaisAssistidos(brutoCombinadoSim), 600);
+  assert.equal(converteUnica(brutoCombinadoSim), true);
+
+  // =========================================================================
+  // 3) EVIDENCIA EXPLICITA DE ORIGEM E RECOMENDACAO NOVA NA HOME
+  // =========================================================================
+  assert.ok(ORIGENS_RECOMENDACAO_HOME_VALIDAS.includes("home_recomendacao"));
+  assert.ok(ORIGENS_RECOMENDACAO_HOME_VALIDAS.includes("recomendacao_home"));
+  assert.ok(ORIGENS_RECOMENDACAO_HOME_VALIDAS.includes("farol_home"));
+
+  // Origem ausente / undefined / null / "" mesmo com 700s reais -> NAO converte!
+  for (const repSemOrigem of [
+    { recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+    { origem: undefined, recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+    { origem: null, recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+    { origem: "", recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+    { origem: "   ", recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+    { eh_recomendacao_home: true, recomendacao_nova: true, tempo_assistido_real_seg: 700 },
+  ]) {
+    assert.equal(ehEscolhaRecomendacaoNovaHome(repSemOrigem), false);
+    assert.equal(calcularSegundosReaisAssistidos(repSemOrigem), 0);
+    assert.equal(converteUnica(repSemOrigem), false);
+  }
+
+  // Origem fora da Home ("busca", "continuar_assistindo", "biblioteca", "detalhe", "retomada", "autoplay", "home") -> NAO converte!
+  for (const origemInvalida of [
+    "busca",
+    "continuar_assistindo",
+    "biblioteca",
+    "detalhe",
+    "retomada",
+    "autoplay",
+    "home",
+  ]) {
+    const repInvalida = { origem: origemInvalida, recomendacao_nova: true, tempo_assistido_real_seg: 700 };
+    assert.equal(ehEscolhaRecomendacaoNovaHome(repInvalida), false, `origem ${origemInvalida} deve ser rejeitada`);
+    assert.equal(calcularSegundosReaisAssistidos(repInvalida), 0);
+    assert.equal(converteUnica(repInvalida), false);
+  }
+
+  // eh_retomada: true ou autoplay: true mesmo com origem "home_recomendacao" e 700s -> NAO converte!
+  for (const repExcluida of [
+    { origem: "home_recomendacao", recomendacao_nova: true, eh_retomada: true, tempo_assistido_real_seg: 700 },
+    { origem: "home_recomendacao", recomendacao_nova: true, retomada: true, tempo_assistido_real_seg: 700 },
+    { origem: "home_recomendacao", recomendacao_nova: true, autoplay: true, tempo_assistido_real_seg: 700 },
+    { origem: "home_recomendacao", recomendacao_nova: true, eh_autoplay: true, tempo_assistido_real_seg: 700 },
+    // Sem evidencia explicita de recomendacao nova (nem recomendacao_nova: true nem eh_retomada: false):
+    { origem: "home_recomendacao", tempo_assistido_real_seg: 700 },
+    // recomendacao_nova: false explicito mesmo com eh_retomada: false:
+    { origem: "home_recomendacao", recomendacao_nova: false, eh_retomada: false, tempo_assistido_real_seg: 700 },
+  ]) {
+    assert.equal(ehEscolhaRecomendacaoNovaHome(repExcluida), false);
+    assert.equal(calcularSegundosReaisAssistidos(repExcluida), 0);
+    assert.equal(converteUnica(repExcluida), false);
+  }
+
+  // Origens validas + evidencia explicita de recomendacao nova + 600.0s reais -> CONVERTE!
+  for (const repValida of [
+    { origem: "home_recomendacao", recomendacao_nova: true, tempo_assistido_real_seg: 600.0 },
+    { origem: "recomendacao_home", eh_retomada: false, tempo_assistido_real_seg: 600.0 },
+    { origem: "farol_home", recomendacao_nova: true, segmentos: [{ tipo: "play", segundos: 600.0 }] },
+  ]) {
+    assert.equal(ehEscolhaRecomendacaoNovaHome(repValida), true);
+    assert.equal(calcularSegundosReaisAssistidos(repValida), 600);
+    assert.equal(converteUnica(repValida), true);
+  }
+
+  // =========================================================================
+  // 4) DEDUP 1x POR VISITA, PRIVACIDADE, COMPARATIVO E UNAVAILABLE SEM 0%
+  // =========================================================================
   const agregados = agregarSessoesSinteticasParaTeste([
     // Visita v1: assistiu 3 titulos recomendados >= 10 min -> conta NO MAXIMO 1x!
     {
@@ -804,9 +1040,9 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
       visita_id: "v1",
       user_id: "nao-pode-sair",
       reproducoes: [
-        { tempo_assistido_real_seg: 900 },
-        { tempo_assistido_real_seg: 1200 },
-        { tempo_assistido_real_seg: 650 },
+        recHome({ tempo_assistido_real_seg: 900 }),
+        recHome({ tempo_assistido_real_seg: 1200 }),
+        recHome({ tempo_assistido_real_seg: 650 }),
       ],
     },
     // Reenvio duplicado da mesma visita v1 -> continua contando 1 visita e 1 sucesso!
@@ -815,18 +1051,21 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
       versao_recomendador: "farol-v2.1",
       elegivel_home: true,
       visita_id: "v1",
-      reproducoes: [{ tempo_assistido_real_seg: 800 }],
+      reproducoes: [recHome({ tempo_assistido_real_seg: 800 })],
     },
-    // Visita v2: 12 min com 4 min pausados (8 min reais) + 20 min autoplay + 30 min retomada -> 0 sucesso!
+    // Visita v2: 12 min com 4 min pausados (8 min reais) + 650s com 50.1s buffering (599.9s)
+    // + 20 min autoplay + 30 min retomada + 700s sem origem -> 0 sucesso!
     {
       dia: hojeIso,
       versao_recomendador: "farol-v2.1",
       elegivel_home: true,
       visita_id: "v2",
       reproducoes: [
-        { tempo_total_seg: 720, tempo_pausa_seg: 240 },
-        { eh_autoplay: true, tempo_assistido_real_seg: 1200 },
-        { eh_retomada: true, tempo_assistido_real_seg: 1800 },
+        recHome({ tempo_total_seg: 720, tempo_pausa_seg: 240 }),
+        recHome({ tempo_total_s: 650, buffering_s: 50.1 }),
+        recHome({ eh_autoplay: true, tempo_assistido_real_seg: 1200 }),
+        recHome({ eh_retomada: true, tempo_assistido_real_seg: 1800 }),
+        { recomendacao_nova: true, tempo_assistido_real_seg: 700 },
       ],
     },
     // Visita v3: NAO elegivel a Home -> ignorada completamente!
@@ -835,13 +1074,13 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
       versao_recomendador: "farol-v2.1",
       elegivel_home: false,
       visita_id: "v3",
-      reproducoes: [{ tempo_assistido_real_seg: 1800 }],
+      reproducoes: [recHome({ tempo_assistido_real_seg: 1800 })],
     },
     // Versao base farol-v2.0: 4 visitas elegiveis, 1 sucesso (25%).
-    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b1", reproducoes: [{ tempo_assistido_real_seg: 600 }] },
-    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b2", reproducoes: [{ tempo_assistido_real_seg: 599 }] },
-    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b3", reproducoes: [] },
-    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b4", reproducoes: [{ tempo_total_seg: 900, tempo_salto_seg: 400 }] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b1", reproducoes: [recHome({ tempo_assistido_real_seg: 600 })] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b2", reproducoes: [recHome({ tempo_assistido_real_seg: 599.9 })] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b3", reproducoes: [{ origem: "busca", recomendacao_nova: true, tempo_assistido_real_seg: 900 }] },
+    { dia: hojeIso, versao_recomendador: "farol-v2.0", elegivel_home: true, visita_id: "b4", reproducoes: [recHome({ tempo_total_seg: 900, tempo_salto_seg: 400 })] },
   ]);
 
   assert.equal(agregados.length, 2);
@@ -854,7 +1093,14 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
   assert.equal(v21.visitas_sucesso_10min, 1);
   assert.equal(v21.taxa_pct, 50);
 
-  // (d) Ausencia total de dado individual na saida e bloqueio na gravacao:
+  // Definicao e lacuna mencionam explicitamente buffering/espera e origem explicita na Home:
+  assert.ok(DEFINICAO_METRICA_FAROL.exclui.includes("buffering_espera"));
+  assert.ok(DEFINICAO_METRICA_FAROL.exclui.includes("origem_ausente_ou_fora_da_home"));
+  assert.ok(DEFINICAO_METRICA_FAROL.conta_somente.includes("origem explicita de recomendacao nova na Home"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("buffering/espera"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("origem explicita de recomendacao nova na Home"));
+
+  // Ausencia total de dado individual na saida e bloqueio na gravacao:
   const aggStr = JSON.stringify(agregados);
   assert.ok(!aggStr.includes("user_id") && !aggStr.includes("visita_id") && !aggStr.includes("nao-pode-sair"));
 
@@ -869,7 +1115,7 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
   });
   assert.equal(rProibido.ok, false);
 
-  // (e) Sem dados autorizados em prod -> unavailable, taxa_pct: null, NUNCA 0%!
+  // Sem dados autorizados em prod -> unavailable, taxa_pct: null, NUNCA 0%!
   // Mesmo gravando linha com autorizado=0, ela nao pode aparecer como dado disponivel.
   await gravarAgregadoFarolAutorizado(env, {
     ambiente: "prod",
@@ -888,8 +1134,9 @@ test("metrica Farol 10 min: dedup 1x/visita, exclusao autoplay/retomada/pausa/sa
   assert.equal(dProd.visitas_sucesso_10min, null);
   assert.equal(dProd.coleta_ativa, false);
   assert.ok(dProd.lacuna && dProd.lacuna.resumo.length > 10);
+  assert.ok(dProd.definicao.exclui.includes("buffering_espera"));
 
-  // (c) Com agregados autorizados em staging -> available + comparativo v2.0 vs v2.1 (+25 p.p.):
+  // Com agregados autorizados em staging -> available + comparativo v2.0 vs v2.1 (+25 p.p.):
   for (const ag of agregados) {
     const g = await gravarAgregadoFarolAutorizado(env, {
       ambiente: "staging",

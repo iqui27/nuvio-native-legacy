@@ -9,6 +9,48 @@
 import { normalizarAmbiente } from "./ia-config.js";
 
 export const FAROL_MIN_SEGUNDOS_REAIS = 600; // 10 minutos reais assistidos
+export const FAROL_MIN_MS_REAIS = FAROL_MIN_SEGUNDOS_REAIS * 1000; // 600.000 ms exatos
+
+// Lista fechada e documentada de origens explicitas de recomendacao na Home.
+// Origem ausente, vazia, nula ou fora desta lista NUNCA converte.
+export const ORIGENS_RECOMENDACAO_HOME_VALIDAS = Object.freeze([
+  "home_recomendacao",
+  "recomendacao_home",
+  "farol_home",
+]);
+const ORIGENS_RECOMENDACAO_HOME_SET = new Set(ORIGENS_RECOMENDACAO_HOME_VALIDAS);
+
+const TIPOS_SEGMENTO_REAL = new Set(["play", "assistido", "reproducao", "playback"]);
+
+const CAMPOS_TEMPO_BRUTO = Object.freeze([
+  "tempo_total_seg",
+  "tempo_total_s",
+  "tempo_bruto_seg",
+  "tempo_bruto_s",
+  "duracao_sessao_seg",
+  "duracao_sessao_s",
+  "duracao_seg",
+  "duracao_s",
+  "tempo_decorrido_seg",
+  "tempo_decorrido_s",
+  "tempo_assistido_real_seg",
+  "tempo_assistido_real_s",
+  "tempo_assistido_seg",
+  "tempo_assistido_s",
+]);
+
+// Grupos de desconto no caminho de tempo bruto.
+// Cada grupo usa o primeiro alias definido (evita dupla contagem entre aliases do mesmo campo),
+// mantendo categorias distintas (pausa, buffering, espera, carregamento, salto/seek, autoplay, retomada) separadas.
+const GRUPOS_DESCONTO_BRUTO = Object.freeze([
+  Object.freeze(["tempo_pausa_seg", "tempo_em_pausa_seg", "tempo_pausa_s", "tempo_em_pausa_s", "pausa_seg", "pausa_s", "pausado_seg", "pausado_s"]),
+  Object.freeze(["tempo_buffering_seg", "tempo_buffering_s", "buffering_seg", "buffering_s"]),
+  Object.freeze(["tempo_espera_seg", "tempo_espera_s", "espera_seg", "espera_s"]),
+  Object.freeze(["tempo_carregamento_seg", "tempo_carregamento_s", "carregamento_seg", "carregamento_s"]),
+  Object.freeze(["tempo_salto_seg", "tempo_saltos_seg", "tempo_seek_seg", "tempo_salto_s", "tempo_saltos_s", "tempo_seek_s", "salto_seg", "saltos_seg", "salto_s", "saltos_s", "seek_seg", "seek_s"]),
+  Object.freeze(["tempo_autoplay_seg", "tempo_autoplay_s", "autoplay_seg", "autoplay_s"]),
+  Object.freeze(["tempo_retomada_seg", "tempo_retomada_s", "retomada_seg", "retomada_s"]),
+]);
 
 const DIA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VERSAO_RE = /^[A-Za-z0-9._-]{2,48}$/;
@@ -33,19 +75,31 @@ export const DEFINICAO_METRICA_FAROL = Object.freeze({
   metrica: "escolheu_e_assistiu_10min",
   nome: "Escolheu e assistiu por 10 min",
   minimo_segundos_reais: FAROL_MIN_SEGUNDOS_REAIS,
+  minimo_ms_reais: FAROL_MIN_MS_REAIS,
   unidade: "visita_elegivel_home",
   max_por_visita: 1,
-  conta_somente: "visita elegivel a Home em que a pessoa escolheu recomendacao nova e assistiu >= 10 minutos reais",
-  exclui: Object.freeze(["autoplay", "retomadas", "tempo_em_pausa", "saltos_seek"]),
+  origens_validas: ORIGENS_RECOMENDACAO_HOME_VALIDAS,
+  conta_somente:
+    "visita elegivel a Home com origem explicita de recomendacao nova na Home e >= 10 minutos reais (600.000 ms, sem arredondar 599,9s para cima)",
+  exclui: Object.freeze([
+    "autoplay",
+    "retomadas",
+    "tempo_em_pausa",
+    "buffering_espera",
+    "saltos_seek",
+    "origem_ausente_ou_fora_da_home",
+  ]),
 });
 
 export const LACUNA_PRODUCAO_PADRAO = Object.freeze({
   motivo: "coleta_nao_ativada",
-  resumo: "Ainda nao existem agregados autorizados para este ambiente. A coleta automatica permanece desativada na TV e em producao.",
+  resumo:
+    "Ainda nao existem agregados autorizados para este ambiente. A coleta automatica permanece desativada na TV e em producao; quando autorizada, exige origem explicita de recomendacao nova na Home e >= 10 min reais sem buffering/espera, pausas, saltos, autoplay ou retomadas.",
   garantias: Object.freeze([
     "Nenhuma coleta automatica foi ativada na TV nem em producao",
     "Nenhum algoritmo de recomendacao foi alterado",
     "Nenhum user_id, perfil_id, titulo_id ou historico individual e armazenado",
+    "A metrica exige origem explicita de recomendacao nova na Home e exclui buffering/espera, pausas, saltos/seek, autoplay e retomadas (599,9s nao converte)",
     "O painel nunca exibe 0% falso quando nao ha dados autorizados",
   ]),
 });
@@ -64,44 +118,155 @@ function formatarDiaUtc(ts) {
   return `${y}-${m}-${day}`;
 }
 
-// Calcula os segundos REAIS assistidos de uma escolha de recomendacao:
-// - exclui retomadas (eh_retomada === true)
-// - exclui autoplay (eh_autoplay === true)
-// - exclui itens que nao sao recomendacao nova da Home (eh_recomendacao_home === false)
-// - desconta tempo em pausa e tempo de saltos/seek
-export function calcularSegundosReaisAssistidos(rep) {
-  if (!rep || typeof rep !== "object") return 0;
-  if (rep.eh_retomada === true || rep.retomada === true) return 0;
-  if (rep.eh_autoplay === true || rep.autoplay === true) return 0;
-  if (rep.eh_recomendacao_home === false || rep.recomendacao_nova === false) return 0;
+function numeroFinitoPositivo(valor) {
+  if (typeof valor === "boolean" || valor === null || valor === undefined || valor === "") return 0;
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n;
+}
 
-  if (Array.isArray(rep.segmentos)) {
-    let soma = 0;
-    for (const seg of rep.segmentos) {
-      if (!seg || typeof seg !== "object") continue;
-      const tipo = String(seg.tipo || "").trim().toLowerCase();
-      const s = Number(seg.segundos);
-      if ((tipo === "play" || tipo === "assistido") && Number.isFinite(s) && s > 0) {
-        soma += s;
-      }
+// Converte segundos para milissegundos inteiros SEM jamais arredondar para cima
+// (ex.: 599.9s -> 599900ms, 599.9999s -> 599999ms < 600000ms; 600.0s -> 600000ms).
+function segundosParaMsFloor(valor) {
+  const s = numeroFinitoPositivo(valor);
+  if (s <= 0) return 0;
+  return Math.max(0, Math.floor(s * 1000 + 1e-9));
+}
+
+// Para descontos (pausa, buffering, espera, carregamento, salto, autoplay, retomada),
+// nunca subestima fracoes de ms (evita promover 599.9996s para 600s).
+function segundosParaMsCeil(valor) {
+  const s = numeroFinitoPositivo(valor);
+  if (s <= 0) return 0;
+  return Math.max(0, Math.ceil(s * 1000 - 1e-9));
+}
+
+function lerPrimeiroCampoDefinido(obj, campos) {
+  for (const campo of campos) {
+    const v = obj[campo];
+    if (v !== undefined && v !== null && v !== "") return v;
+  }
+  return undefined;
+}
+
+function segmentoExcluido(seg) {
+  return (
+    seg.real === false ||
+    seg.autoplay === true ||
+    seg.eh_autoplay === true ||
+    seg.retomada === true ||
+    seg.eh_retomada === true ||
+    seg.pausado === true ||
+    seg.pausa === true ||
+    seg.buffering === true ||
+    seg.espera === true ||
+    seg.carregamento === true ||
+    seg.salto === true ||
+    seg.seek === true
+  );
+}
+
+function duracaoSegmentoMs(seg) {
+  const segDireto = lerPrimeiroCampoDefinido(seg, ["segundos", "duracao_seg", "duracao_s"]);
+  if (segDireto !== undefined) {
+    return segundosParaMsFloor(segDireto);
+  }
+  const msDireto = lerPrimeiroCampoDefinido(seg, ["duracao_ms", "ms"]);
+  if (msDireto !== undefined) {
+    const n = numeroFinitoPositivo(msDireto);
+    return n > 0 ? Math.floor(n + 1e-9) : 0;
+  }
+  const ini = lerPrimeiroCampoDefinido(seg, ["inicio_seg", "inicio_s", "inicio"]);
+  const fim = lerPrimeiroCampoDefinido(seg, ["fim_seg", "fim_s", "fim"]);
+  if (
+    ini !== undefined &&
+    fim !== undefined &&
+    typeof ini !== "boolean" &&
+    typeof fim !== "boolean"
+  ) {
+    const nIni = Number(ini);
+    const nFim = Number(fim);
+    if (Number.isFinite(nIni) && Number.isFinite(nFim) && nFim > nIni) {
+      return segundosParaMsFloor(nFim - nIni);
     }
-    return Math.max(0, Math.round(soma));
+  }
+  return 0;
+}
+
+// Verifica evidencia EXPLICITA de que a reproducao/escolha veio de uma
+// recomendacao nova da Home (rejeita origem ausente/invalida, retomadas e autoplay).
+export function ehEscolhaRecomendacaoNovaHome(rep) {
+  if (!rep || typeof rep !== "object") return false;
+  if (rep.eh_retomada === true || rep.retomada === true) return false;
+  if (rep.eh_autoplay === true || rep.autoplay === true) return false;
+  if (rep.eh_recomendacao_home === false || rep.recomendacao_nova === false) return false;
+
+  const camposOrigem = [rep.origem, rep.origem_escolha, rep.origem_recomendacao]
+    .filter((v) => v !== undefined);
+  if (camposOrigem.length === 0) return false;
+  for (const v of camposOrigem) {
+    if (typeof v !== "string") return false;
+    const norm = v.trim().toLowerCase();
+    if (!ORIGENS_RECOMENDACAO_HOME_SET.has(norm)) return false;
   }
 
-  const bruto = Number(
-    rep.tempo_total_seg ??
-    rep.duracao_sessao_seg ??
-    rep.tempo_decorrido_seg ??
-    rep.tempo_assistido_real_seg ??
-    0
-  );
-  if (!Number.isFinite(bruto) || bruto <= 0) return 0;
+  const ehNovaExplicita =
+    rep.recomendacao_nova === true ||
+    rep.eh_retomada === false ||
+    rep.retomada === false;
+  if (!ehNovaExplicita) return false;
 
-  const pausa = Math.max(0, Number(rep.tempo_pausa_seg ?? rep.tempo_em_pausa_seg ?? 0) || 0);
-  const salto = Math.max(0, Number(rep.tempo_salto_seg ?? rep.tempo_seek_seg ?? 0) || 0);
-  const autoplaySeg = Math.max(0, Number(rep.tempo_autoplay_seg ?? 0) || 0);
+  return true;
+}
 
-  return Math.max(0, Math.round(bruto - pausa - salto - autoplaySeg));
+// Calcula os milissegundos REAIS assistidos de uma escolha de recomendacao nova da Home:
+// - exige origem explicita de recomendacao na Home e evidencia explicita de recomendacao nova
+// - exclui retomadas e autoplay
+// - no caminho de segmentos/intervalos: soma apenas trechos reais sem pausa, buffering, espera,
+//   carregamento, salto/seek, autoplay ou retomada, sem jamais arredondar para cima
+// - no caminho de tempo bruto: desconta pausas, buffering, espera, carregamento, saltos/seek,
+//   autoplay e retomadas, sem jamais arredondar 599,9s para 600s
+export function calcularMsReaisAssistidos(rep) {
+  if (!ehEscolhaRecomendacaoNovaHome(rep)) return 0;
+
+  const listaSegmentos = Array.isArray(rep.segmentos)
+    ? rep.segmentos
+    : Array.isArray(rep.intervalos)
+      ? rep.intervalos
+      : null;
+
+  if (listaSegmentos) {
+    let somaMs = 0;
+    for (const seg of listaSegmentos) {
+      if (!seg || typeof seg !== "object") continue;
+      if (segmentoExcluido(seg)) continue;
+      const tipo = String(seg.tipo || "").trim().toLowerCase();
+      const tipoValido = TIPOS_SEGMENTO_REAL.has(tipo) || (tipo === "" && seg.real === true);
+      if (!tipoValido) continue;
+      somaMs += duracaoSegmentoMs(seg);
+    }
+    return Math.max(0, somaMs);
+  }
+
+  const brutoVal = lerPrimeiroCampoDefinido(rep, CAMPOS_TEMPO_BRUTO);
+  const brutoMs = segundosParaMsFloor(brutoVal);
+  if (brutoMs <= 0) return 0;
+
+  let descontosMs = 0;
+  for (const grupoAliases of GRUPOS_DESCONTO_BRUTO) {
+    const val = lerPrimeiroCampoDefinido(rep, grupoAliases);
+    if (val !== undefined) {
+      descontosMs += segundosParaMsCeil(val);
+    }
+  }
+
+  return Math.max(0, brutoMs - descontosMs);
+}
+
+// Calcula os segundos REAIS assistidos (precisao de ms, SEM Math.round para cima:
+// 599.9s -> 599.9 < 600, NUNCA promovido a 600).
+export function calcularSegundosReaisAssistidos(rep) {
+  return calcularMsReaisAssistidos(rep) / 1000;
 }
 
 // Funcao pura EXCLUSIVA para testes unitarios e validacao contratual da metrica.
@@ -136,10 +301,10 @@ export function agregarSessoesSinteticasParaTeste(sessoes = []) {
       ? s.reproducoes
       : Array.isArray(s.escolhas)
         ? s.escolhas
-        : (s.reproducao ? [s.reproducao] : []);
+        : (s.reproducao ? [s.reproducao] : (s.escolha ? [s.escolha] : []));
 
     for (const rep of reproducoes) {
-      if (calcularSegundosReaisAssistidos(rep) >= FAROL_MIN_SEGUNDOS_REAIS) {
+      if (calcularMsReaisAssistidos(rep) >= FAROL_MIN_MS_REAIS) {
         // Maximo 1 sucesso por visita, mesmo se assistir 2 ou 3 titulos >= 10 min.
         registro.sucesso = true;
         break;
