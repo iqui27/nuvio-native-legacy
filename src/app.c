@@ -9834,7 +9834,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
   if (tela == TELA_PERFIL && (perfil_pediu_conquistas() || perfil_pediu_caca())) {
     ponteiro_ocultar();
-    conquistas_abrir();
+    conquistas_abrir_jornadas(-1);
   }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {

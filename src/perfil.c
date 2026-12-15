@@ -186,7 +186,7 @@ static int mapaTot, mapaPicoK, mapaPicoQ;
 static int horaMaxV[3], horaPicoDia[3], horaPicoHora[3];
 
 static int jorValido, jorPerfil, jorCacaN;
-static unsigned jorGen;
+static unsigned jorGen, jorCacaRev;
 static int jorEmAnd, jorConc, jorTot, jorV0, jorT0, jorBadges;
 
 // Previas Item 65 (porta:diario)
@@ -639,7 +639,9 @@ static void assegurarResumoJornadas(int atualizarLocal) {
   int p = perfis_ativo();
   unsigned dg = diario_geracao(0) ^ (diario_dono_geracao() << 16);
   int cN = caca_n();
-  if (!atualizarLocal && jorValido && jorPerfil == p && jorGen == dg && jorCacaN == cN) {
+  unsigned cRev = caca_revisao();
+  if (!atualizarLocal && jorValido && jorPerfil == p && jorGen == dg &&
+      jorCacaN == cN && jorCacaRev == cRev) {
     return;
   }
   CqEstado st;
@@ -668,6 +670,7 @@ static void assegurarResumoJornadas(int atualizarLocal) {
   jorPerfil = p;
   jorGen = dg;
   jorCacaN = cN;
+  jorCacaRev = cRev;
   jorValido = 1;
 }
 
@@ -713,6 +716,7 @@ static void painelSuperficie(GfxRect r, float raioPx, float alpha) {
 static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
   if (f <= 0.01f || menu_aberto()) return;
   plrui_linha_foco(r, PF_DOOR_R, f * alpha);
+  if (ajustes_vidro()) gfx_anel(r, PF_DOOR_R / r.h, 1.0f, 1, 1, 1, 0.12f * f * alpha);
 }
 
 static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
@@ -1648,27 +1652,42 @@ static void desenharSobreHorarios(float a) {
   painelSuperficie(r, 28.0f, a);
   if (focoZ2 == Z2_HORA && !menu_aberto()) {
     plrui_linha_foco(r, 28.0f, a);
+    if (ajustes_vidro()) gfx_anel(r, 28.0f / r.h, 1.0f, 1, 1, 1, 0.12f * a);
   }
   escreverTok(papelTitle(), i18n("Horários das sessões"), NV_C_GLASS_FG, x, r.y + 24.0f, w * 0.55f, a);
 
   {
-    float sw = plrui_seg_ex(modos, NULL, 3, horaModo, (float)horaModo,
-                            (focoZ2 == Z2_HORA && !menu_aberto()) ? 1.0f : 0.0f, -1, 0, 0, 1);
-    plrui_seg_ex(modos, NULL, 3, horaModo, (float)horaModo,
-                 (focoZ2 == Z2_HORA && !menu_aberto()) ? 1.0f : 0.0f, r.x + r.w - 28.0f - sw, r.y + 18.0f, a, 1);
+    float padX = 16.0f, gapF = 6.0f, fh = 38.0f, fy = r.y + 20.0f;
+    float ws[3], totalW = 0.0f;
+    for (int m = 0; m < 3; m++) {
+      const char *rot = i18n(modos[m]);
+      ws[m] = (float)txt_largura_familia(papelCap(), rot, txt_fonte_interface()) + padX * 2.0f;
+      totalW += ws[m] + (m > 0 ? gapF : 0.0f);
+    }
+    float fx = r.x + r.w - 28.0f - totalW;
+    for (int m = 0; m < 3; m++) {
+      const char *rot = i18n(modos[m]);
+      GfxRect fr = { fx, fy, ws[m], fh };
+      int ativo = (m == horaModo);
+      if (ativo) {
+        corTok(fr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+      }
+      escreverTokBruta(papelCap(), rot, ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
+                       fr.x + padX, fr.y + 9.0f, fr.w - padX, a);
+      fx += ws[m] + gapF;
+    }
   }
 
   for (d = 0; d < 7; d++) {
     float ry = gridY + (float)d * (ch + gapY);
     escreverTok(papelCap(), i18n(DIAS[d]), NV_C_GLASS_FG_45, x, ry + (ch - 18.0f) * 0.5f, 40.0f, a);
-    corTok((GfxRect){ gridX, ry, gridW, ch }, 0.22f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * 0.65f);
-    if (maxV > 0) {
-      for (h = 0; h < 24; h++) {
-        int v = mat[d][h];
-        if (v > 0) {
-          GfxRect cell = { gridX + (float)h * (cw + gapX), ry, cw, ch };
-          gfx_cor(cell, 0.22f, ar, ag, ab, (0.28f + 0.70f * ((float)v / (float)maxV)) * a);
-        }
+    for (h = 0; h < 24; h++) {
+      GfxRect cell = { gridX + (float)h * (cw + gapX), ry, cw, ch };
+      int v = maxV > 0 ? mat[d][h] : 0;
+      if (v > 0) {
+        gfx_cor(cell, 0.22f, ar, ag, ab, (0.28f + 0.70f * ((float)v / (float)maxV)) * a);
+      } else {
+        corTok(cell, 0.22f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * 0.65f);
       }
     }
   }
@@ -2810,7 +2829,9 @@ void perfil_desenhar(Uint32 agora) {
   desenharFundo(a);
   gfx_recorte(0.0f, 0.0f, NV_TELA_W, PF_LIM_Y);
 
-  if (perfil_t01_visivel()) {
+  if (emTravas && t01Porta == 2 && t01.dir == 0 && t01.p >= 1.0f) {
+    travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a);
+  } else if (perfil_t01_visivel()) {
     // Jornadas: com a pagina aberta por cima (p=1) so o fundo e a superficie.
     if (t01Porta == 1 && t01.dir == 0 && t01.p >= 1.0f) desenharSuperficieMorph(a);
     else desenharCenaMorph(ms, a, NULL);

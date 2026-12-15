@@ -201,6 +201,7 @@ const SvAmigo *socialvis_amigo(int i) {
 }
 
 int caca_n(void) { return 0; }
+unsigned caca_revisao(void) { return 0; }
 int caca_info(int i, CacaInfo *saida) { (void)i; (void)saida; return 0; }
 
 int trava_n(void) { return 0; }
@@ -261,6 +262,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float p0, float p1, float p2,
 }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void gfx_anel_fora(GfxRect p, float r, float f, float e, float cr, float cg, float cb, float ca) {
   (void)p; (void)r; (void)f; (void)e; (void)cr; (void)cg; (void)cb; (void)ca;

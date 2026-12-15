@@ -1069,9 +1069,10 @@ static void desenharCabecalho(float a, int ptr) {
     GfxRect mr = { DU_MES_X, DU_MES_Y, mw, 48.0f };
     {
       float fv = focoValor(DU_FOCO_MES);
-      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a * 0.65f * (1.0f - fv));
-      if (fv > 0.02f)
+      if (fv > 0.02f) {
         corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * fv);
+        if (ajustes_vidro()) gfx_anel(mr, 0.5f, 1.0f, 1, 1, 1, 0.13f * a * fv);
+      }
     }
     gfx_icone((GfxRect){ mr.x + 14.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-left",
               hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
@@ -1148,7 +1149,7 @@ static void desenharRitmoTopo(float a, int ptr) {
       if (v == 0) {
         corTok(sq, 10.0f / ch, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
       } else {
-        float op = v >= 3 ? 0.88f : v == 2 ? 0.60f : 0.36f;
+        float op = v >= 3 ? 0.96f : v == 2 ? 0.74f : 0.48f;
         gfx_cor(sq, 10.0f / ch, ar, ag, ab, op * a);
       }
       if (d + 1 == S.diaHoje) {
@@ -1295,6 +1296,7 @@ static void desenharMural(float a, int ptr) {
 
     if (fv > 0.02f) {
       plrui_linha_foco(cell, 20.0f, a0 * fv);
+      if (ajustes_vidro()) gfx_anel(cell, 20.0f / cell.h, 1.0f, 1, 1, 1, 0.13f * a0 * fv);
     }
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;

@@ -1837,10 +1837,15 @@ static void desenhaPin(Uint32 agora) {
                   540 + (i / PS_TECLA_COLS) * passo, PS_TECLA, PS_TECLA };
     if (f) { r.x += pinBorda.x; r.y += pinBordaY.x; }
     float op = a * (verificando ? 0.35f : 1.0f);
-    // D31: papel e tinta do teclado, sem halo.
-    unsigned tinta = f ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
-    perfis_ui_cor(r, PS_TECLA * 0.5f,
-                  f ? NV_C_OSK_FOCUS_PAPER : (ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY), op);
+    // D31: tecla focada no acento do tema com tinta de contraste.
+    unsigned tinta = f ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
+    if (f) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(r, 0.5f, ar, ag, ab, op);
+    } else {
+      perfis_ui_cor(r, PS_TECLA * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY, op);
+    }
     if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado())
       ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, i, pinDe);
     if (i == PS_PIN_APAGAR) {
