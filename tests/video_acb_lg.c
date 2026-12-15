@@ -66,6 +66,9 @@ int dts_playback_enabled(void) { return 0; }
 int ajustes_audio_externo_auto(void) { return 0; }
 int ajustes_audio_externo_seguir(void) { return 0; }
 int audioext_pedido(const char *u) { (void)u; return 0; }
+void audioext_inicio_reproducao(const char *u) { (void)u; }
+unsigned audioext_pedido_geracao(void) { return 0; }
+int video_modo_live_consumir(void) { return 0; }
 const char *audioext_url(void) { return ""; }
 const char *audioext_cabecalhos(void) { return ""; }
 const char *audioext_nome(void) { return ""; }
@@ -113,8 +116,12 @@ DtsPlayback *dts_playback_start(const char *url,const char *headers,int audio_st
 static DtsBufferInfo movie_snapshot;
 static int movie_active, movie_stops;
 static unsigned movie_stop_session;
+static int movie_direct=-1;
 int moviebuffer_url(const char *s,const char *h,int m,char *o,size_t n) {
-  (void)s;(void)h;(void)m;(void)o;(void)n;return 0;
+  (void)s;(void)h;(void)m;(void)o;(void)n;movie_direct=0;return 0;
+}
+int moviebuffer_url_inicio(const char *s,const char *h,int m,char *o,size_t n,int d) {
+  (void)s;(void)h;(void)m;(void)o;(void)n;movie_direct=d;return 0;
 }
 int moviebuffer_info(DtsBufferInfo *out) { *out=movie_snapshot;return movie_active; }
 void moviebuffer_stop(void) { movie_stops++;movie_stop_session=sessao;movie_active=0; }
@@ -210,6 +217,17 @@ static int fake_startup_call(LSHandle *h,const char *uri,const char *payload,
   }
   return 1;
 }
+static char carga_load[8192];
+static int cargas_load;
+static int fake_captura_load(LSHandle *h,const char *uri,const char *payload,
+                             Filtro cb,void *ctx,unsigned long *token,void *error) {
+  (void)h;(void)cb;(void)ctx;(void)token;(void)error;
+  if (strstr(uri,"/load")) {
+    snprintf(carga_load,sizeof carga_load,"%s",payload);
+    cargas_load++;
+  }
+  return 1;
+}
 static char leg_payloads[8][192];
 static int leg_calls;
 static int fake_leg_call(LSHandle *h,const char *uri,const char *payload,
@@ -247,6 +265,29 @@ static void *leitorDimensoes(void *arg) {
 }
 
 int main(void) {
+  /* Saved exact seconds go in the native load as milliseconds, inside the
+   * measured transmission object and after the add-on headers. A plain open
+   * keeps the old payload, and reconnects reuse the same direct-start shape. */
+  bus=(LSHandle *)(uintptr_t)1;ligado=1;protetorLigado=1;modoLoad=0;
+  lsCall=fake_captura_load;cargas_load=0;carga_load[0]=0;
+  video_definir_cabecalhos("Referer: https://fixture.invalid/\nUser-Agent: FixturePlayer");
+  assert(video_tocar_retomada("http://fixture.invalid/movie.mkv",1420.5,0.0));
+  assert(cargas_load==1);
+  assert(strstr(carga_load,"\"transmission\":{\"httpHeader\":{\"referer\":\"https://fixture.invalid/\",\"userAgent\":\"FixturePlayer\"},\"playTime\":{\"start\":1420500}},"));
+  assert(movie_direct==1);
+  carga_load[0]=0;
+  assert(video_tocar("http://fixture.invalid/movie.mkv"));
+  assert(!strstr(carga_load,"\"playTime\""));
+  assert(movie_direct==0);
+  carga_load[0]=0;
+  assert(recarregarMesmaFonte(900.25,-1,-1,""));
+  assert(strstr(carga_load,"\"playTime\":{\"start\":900250}"));
+  video_definir_cabecalhos(NULL);
+  carga_load[0]=0;
+  assert(video_tocar_retomada("http://fixture.invalid/movie.mkv",122.25,0.0));
+  assert(strstr(carga_load,"\"transmission\":{\"playTime\":{\"start\":122250}},"));
+  ligado=0;midia[0]=0;lsCall=NULL;pararSessao();
+
   /* #773: old webOS omits trackNum. Every entry must still be selectable:
    * numero -1 maps to setSubtitleEnable(false) in video_escolher_legenda,
    * which is the "Subtitles 0, all disabled" report. And the key search must
