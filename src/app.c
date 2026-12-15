@@ -7231,7 +7231,13 @@ void app_evento(const SDL_Event *e) {
     case TELA_AGENDA:     agendaui_evento(e);   break;
     case TELA_ESPORTES:   esportesui_evento(e); break;
     case TELA_PERFIL:     perfil_evento(e);     break;
-    case TELA_DIARIO:     diarioui_evento(e);   break;
+    case TELA_DIARIO:
+      // T-01: OK nos primeiros 300 ms da ida e descartado (nao dispara a 1a acao da pagina).
+      if (e->type == SDL_KEYDOWN && perfil_t01_descarta_ok() &&
+          (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER ||
+           e->key.keysym.sym == SDLK_SPACE)) break;
+      diarioui_evento(e);
+      break;
     case TELA_SOCIAL:     amigoperfil_evento(e); break;
     case TELA_CACA:       cacaui_evento(e);     break;
     case TELA_ADDONS:     addonsui_evento(e);   break;
@@ -9161,6 +9167,32 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
   abrirFolhaManualNext();
   return 1;
 }
+// Lote 6 (Fluxo 07): gatilho da Celebracao DENTRO do player, ao cruzar 95% (ou o
+// criterio de visto do proprio player), uma vez por reproducao: seek nao repete
+// (so recomecar < 10% rearma, o que cobre o auto-next). Fora do player o fallback
+// continua sendo player_saiu_visto() -> conquistas_aviso_armar(); como o armar
+// consome o pendente, os dois caminhos nunca duplicam. A celebracao desenha acima
+// do video (app_desenhar) e respeita y <= 1000 (barra do player).
+static void celebracaoNoPlayer(void) {
+  static int disparado;
+  static int indiceSessao = -2;
+  if (!player_visivel() || player_eh_canal()) { disparado = 0; indiceSessao = -2; return; }
+  {
+    int idx = player_indice();
+    double dur = (double)player_duracao_seg(), pos = (double)player_posicao_seg();
+    if (dur <= 1.0) return;
+    if (idx != indiceSessao) { indiceSessao = idx; disparado = 0; }
+    if (pos < dur * 0.10) disparado = 0;
+    if (disparado) return;
+    if (pos >= dur * 0.95 || player_regra_concluiu(pos, dur, 0.0)) {
+      const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
+      disparado = 1;
+      if (ci && ci->imdb[0] && strcmp(ci->tipo, "series")) cqd_concluir_local(ci->imdb);
+      conquistas_aviso_armar();
+    }
+  }
+}
+
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -9993,6 +10025,14 @@ void app_atualizar(float dt, Uint32 agora) {
       if (pAno > 0 && pMes >= 1 && pMes <= 12) diarioui_abrir_mes(pAno, pMes);
       else diarioui_abrir();
       trocarTela(TELA_DIARIO);
+      if (perfil_t01_ativo()) diarioui_entrada_pronta();   // o morph ja fez o fade de entrada
+    }
+    // S-21: porta bloqueada no perfil infantil nunca fecha calada: aviso visivel na Ilha.
+    if (tela == TELA_PERFIL) {
+      int bloq = perfil_pediu_bloqueio();
+      if (bloq)
+        ilha_avisar("perfil:inf", ILHA_INFO, bloq == 4 ? "aj_smartphone" : "aj_lock",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
     }
     if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
         (tela == TELA_DIARIO && diarioui_pediu_login())) {
@@ -10294,6 +10334,7 @@ void app_atualizar(float dt, Uint32 agora) {
         if (tela == TELA_BIBLIOTECA) biblioteca_retomar();
         menu_abrir();
       } else if (tela == TELA_DIARIO) {
+        perfil_t01_voltar();               // T-01: a volta recolhe a pagina (1 - B(s/500))
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
         perfil_focar_chave("porta:diario");
@@ -11886,6 +11927,7 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades180_atualizar(dt, agora);
   novidades20_atualizar(dt, agora);
   comecar_atualizar(dt, agora);
+  celebracaoNoPlayer();
   conquistas_atualizar(dt, agora);
   // O pedido de tour sai de ok() (tecla ou ponteiro): conferir aqui cobre os
   // dois caminhos sem duplicar — comecar_pedido consome.
@@ -11975,7 +12017,12 @@ static void desenharAtrasDoPainel(void *ctx) {
       case TELA_AGENDA:     agendaui_desenhar(agora);   break;
       case TELA_ESPORTES:   esportesui_desenhar(agora); break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;
-      case TELA_DIARIO:     diarioui_desenhar(agora);   break;
+      case TELA_DIARIO:
+        // T-01: com o morph porta -> pagina em curso o hub desenha a cena e a
+        // pagina entra so como conteudo (crossfade 120-280 ms). Depois, o normal.
+        if (perfil_t01_ativo()) perfil_t01_desenhar(agora, diarioui_desenhar_conteudo);
+        else diarioui_desenhar(agora);
+        break;
       case TELA_SOCIAL:     amigoperfil_desenhar(agora);     break;
       case TELA_CACA:       cacaui_desenhar(agora);     break;
       case TELA_ADDONS:     addonsui_desenhar(agora);   break;
