@@ -21,6 +21,9 @@ export const ERROS_TELEMETRIA = Object.freeze([
   "desligado",
   "sem_chave",
   "cota_excedida",
+  "limite_rpm_excedido",
+  "limite_tpm_excedido",
+  "erro_config_d1",
   "sem_consentimento",
   "desconhecido",
 ]);
@@ -391,6 +394,33 @@ function resumirLinhasMetricas(linhas) {
   };
 }
 
+function resumoMetricasIndisponivel() {
+  return {
+    chamadas: null,
+    chamadas_totais: null,
+    chamadas_pagas: null,
+    sucessos: null,
+    taxa_sucesso_pct: null,
+    erros: null,
+    timeouts: null,
+    taxa_erro_pct: null,
+    latencia_p50_ms: null,
+    latencia_p95_ms: null,
+    latencia_media_ms: null,
+    cache_hits: null,
+    taxa_cache_pct: null,
+    fallbacks: null,
+    taxa_fallback_pct: null,
+    tokens_entrada: null,
+    tokens_saida: null,
+    tokens_totais: null,
+    unidades_faturaveis: null,
+    custo_conhecido_brl: null,
+    eventos_indisponiveis: null,
+    parcial: true,
+  };
+}
+
 function formatarBucketSerie(ts, porHora) {
   const d = new Date(ts * 1000);
   const yyyy = d.getUTCFullYear();
@@ -428,6 +458,7 @@ export async function obterVisaoGeral(env, {
   let linhas = [];
   let provedoresDisp = [];
   let modelosDisp = [];
+  let bancoIndisponivel = !env?.DB;
 
   if (env?.DB) {
     try {
@@ -450,8 +481,40 @@ export async function obterVisaoGeral(env, {
       provedoresDisp = [...setP];
       modelosDisp = [...setM];
     } catch {
-      linhas = [];
+      bancoIndisponivel = true;
     }
+  }
+
+  // Falha operacional no D1: retorna status "unavailable" e KPIs null (JAMAIS 0 falso!).
+  if (bancoIndisponivel) {
+    return {
+      ambiente: amb,
+      status: "unavailable",
+      banco_indisponivel: true,
+      mensagem: "Banco de dados (D1) indisponível; métricas de telemetria não podem ser carregadas.",
+      periodo: {
+        chave: janela.chave,
+        inicio: janela.inicio,
+        fim: janela.fim,
+      },
+      filtros_ativos: {
+        recurso: filtroRecurso || null,
+        provedor: filtroProvedor || null,
+        modelo: filtroModelo || null,
+      },
+      kpis: resumoMetricasIndisponivel(),
+      recursos: RECURSOS_IA.map((rec) => ({ recurso: rec, ...resumoMetricasIndisponivel() })),
+      provedores: [],
+      erros: [],
+      serie: [],
+      filtros_disponiveis: {
+        ambientes: AMBIENTES_VALIDOS,
+        periodos: ["hoje", "7d", "30d", "mes"],
+        recursos: RECURSOS_IA,
+        provedores: [],
+        modelos: [],
+      },
+    };
   }
 
   const kpis = resumirLinhasMetricas(linhas);
@@ -515,6 +578,8 @@ export async function obterVisaoGeral(env, {
 
   return {
     ambiente: amb,
+    status: "available",
+    banco_indisponivel: false,
     periodo: {
       chave: janela.chave,
       inicio: janela.inicio,

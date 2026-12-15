@@ -19,7 +19,8 @@ import { emitirCookieSessaoAdmin } from "./src/admin-auth.js";
 import { semearDadosSinteticos } from "./src/admin-seed.js";
 import { sanitizarResumoAuditoria } from "./src/ia-auditoria.js";
 import { MemoryVaultAdapter, mascararSegredo } from "./src/ia-cofre.js";
-import { inicializarAmbienteConfig } from "./src/ia-config.js";
+import { executarLlm, resetarLimitesTaxaParaTeste } from "./src/ia-cliente.js";
+import { inicializarAmbienteConfig, resolverConfigRuntime } from "./src/ia-config.js";
 import { calcularCustoEvento } from "./src/ia-custos.js";
 import {
   DEFINICAO_METRICA_FAROL,
@@ -716,6 +717,14 @@ test("traducao: cache hit na rota real /v1/ia/traduzir gera telemetria com cache
   const { ctx, flush } = criarCtx();
   const h = helpers({ t: Math.floor(Date.now() / 1000) }, ctx);
 
+  // Habilita traducao explicitamente neste teste (invariante: traducao nasce desligada por padrao!).
+  const rHabTrad = await reqAdmin(env, "/admin/api/config/traducao", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
+    body: { ambiente: "dev", habilitado: true },
+  });
+  assert.equal(rHabTrad.status, 200);
+
   await reqAdmin(env, "/admin/api/tarifas", {
     method: "POST",
     headers: { authorization: `Bearer ${env.ADMIN_API_TOKEN}` },
@@ -1093,12 +1102,17 @@ test("metrica Farol 10 min: rigor de 599.9s vs 600.0s em segmentos e tempo bruto
   assert.equal(v21.visitas_sucesso_10min, 1);
   assert.equal(v21.taxa_pct, 50);
 
-  // Definicao e lacuna mencionam explicitamente buffering/espera e origem explicita na Home:
+  // Definicao e lacuna mencionam explicitamente buffering/espera e origem explicita na Home (com acentuacao pt-BR):
   assert.ok(DEFINICAO_METRICA_FAROL.exclui.includes("buffering_espera"));
   assert.ok(DEFINICAO_METRICA_FAROL.exclui.includes("origem_ausente_ou_fora_da_home"));
-  assert.ok(DEFINICAO_METRICA_FAROL.conta_somente.includes("origem explicita de recomendacao nova na Home"));
+  assert.ok(DEFINICAO_METRICA_FAROL.conta_somente.includes("origem explícita de recomendação nova na Home"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("Ainda não existem"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("produção"));
   assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("buffering/espera"));
-  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("origem explicita de recomendacao nova na Home"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.resumo.includes("origem explícita de recomendação nova na Home"));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.garantias.some((g) => g.includes("histórico individual é armazenado")));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.garantias.some((g) => g.includes("599,9s não converte")));
+  assert.ok(LACUNA_PRODUCAO_PADRAO.garantias.some((g) => g.includes("alteração")));
 
   // Ausencia total de dado individual na saida e bloqueio na gravacao:
   const aggStr = JSON.stringify(agregados);
@@ -1464,4 +1478,485 @@ test("farol_assistente: emite telemetria nao-bloqueante para LLM (tokens) e para
   assert.equal(rows[1].provedor, "local");
   assert.equal(rows[1].cost_status, "confirmed");
   assert.equal(rows[1].cost_brl, 0);
+});
+
+// ============================================================================
+// 9. REGRESSOES DA REVISAO CODEX R2 (6 ACHADOS + RIGOR FAIL-CLOSED / RATE LIMIT)
+// ============================================================================
+
+test("[Codex P1] falha operacional de leitura no D1 em ia_admin_config e fail-closed (NUNCA reabilita via FAROL_LLM_KEY)", async (t) => {
+  const { DB } = criarBanco(t);
+  const envOk = envBase(DB, { ADMIN_AMBIENTE: "prod", FAROL_LLM_KEY: ["sk", "legada", "ativa", "9999"].join("-") });
+
+  // 1) Ambiente sem linhas no D1 (inicializado=false, sem erro de banco):
+  // - farol_busca usa legado FAROL_LLM_KEY
+  // - traducao PERMANECE desligada ate liberacao explicita!
+  const legBusca = await resolverConfigRuntime(envOk, "farol_busca");
+  assert.equal(legBusca.ok, true);
+  assert.equal(legBusca.modo, "legado");
+  assert.equal(legBusca.habilitado, true);
+
+  const legTrad = await resolverConfigRuntime(envOk, "traducao");
+  assert.equal(legTrad.ok, false);
+  assert.equal(legTrad.habilitado, false);
+  assert.equal(legTrad.erro_codigo, "desligado");
+
+  // 2) Erro operacional no D1 ao consultar ia_admin_config (com FAROL_LLM_KEY presente!):
+  // DEVE falhar fechado (ok: false, habilitado: false, motivo: "erro_config_d1") para TODOS os recursos!
+  const dbFalhandoConfig = {
+    prepare(sql) {
+      if (/ia_admin_config/i.test(sql)) {
+        const errFn = async () => { throw new Error("D1_ERROR: service unavailable"); };
+        return {
+          bind: () => ({ first: errFn, all: errFn, run: errFn }),
+          first: errFn,
+          all: errFn,
+          run: errFn,
+        };
+      }
+      return DB.prepare(sql);
+    },
+    batch: (l) => DB.batch(l),
+  };
+  const envErroD1 = envBase(dbFalhandoConfig, {
+    ADMIN_AMBIENTE: "prod",
+    FAROL_LLM_KEY: ["sk", "legada", "jamais", "pode", "reabilitar"].join("-"),
+  });
+
+  for (const rec of ["farol_busca", "farol_assistente", "selecao_fontes", "escolha_legendas", "traducao"]) {
+    const r = await resolverConfigRuntime(envErroD1, rec);
+    assert.equal(r.ok, false, `recurso ${rec} deve falhar fechado em erro D1`);
+    assert.equal(r.habilitado, false, `recurso ${rec} deve ter habilitado=false em erro D1`);
+    assert.equal(r.motivo, "erro_config_d1");
+    assert.equal(r.erro_codigo, "erro_config_d1");
+  }
+
+  // Confirma que a rota real de traducao e de selecao_fontes bloqueia o LLM sem chamar fetch!
+  let fetchChamado = 0;
+  const fetchProibido = async () => { fetchChamado++; throw new Error("fetch LLM jamais pode ser chamado em erro D1"); };
+  const h = helpers({ t: 1796005000 });
+  const rTrad = await rotaIaTraduzir(envErroD1, { id: "nuvio:c:1" }, {
+    conjunto: "tr-erro-d1",
+    idioma_origem: "en",
+    idioma_alvo: "pt-BR",
+    consentiu: true,
+    blocos: [{ id: "b1", texto: "Hello" }],
+  }, h, limitar, fetchProibido);
+  assert.equal(rTrad.status, 503);
+
+  const rBusca = await rotaFarolBusca(envErroD1, { id: "nuvio:c:1" }, { frase: "suspense" }, h, limitar, fetchProibido);
+  assert.equal(rBusca.status, 503);
+  assert.equal(fetchChamado, 0);
+});
+
+test("[Codex P2] invalidacao imediata do cache de runtime ao salvar configuracao (sem esperar TTL 15s)", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB, { ADMIN_AMBIENTE: "dev" });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // Inicializa e garante farol_busca ativo -> popula cache runtime sob chave "dev:farol_busca".
+  await inicializarAmbienteConfig(env, "dev");
+  const antes = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(antes.ok, true);
+  assert.equal(antes.habilitado, true);
+
+  // Salva habilitado: false pelo endpoint admin.
+  const rOff = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "dev", habilitado: false },
+  });
+  assert.equal(rOff.status, 200);
+
+  // Na linha seguinte (0ms de espera): cache DEVE estar invalidado e retornar habilitado: false / ok: false!
+  const depoisOff = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(depoisOff.ok, false);
+  assert.equal(depoisOff.habilitado, false);
+  assert.equal(depoisOff.erro_codigo, "desligado");
+
+  // Reabilita imediatamente -> tambem reflete na linha seguinte!
+  const rOn = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "dev", habilitado: true },
+  });
+  assert.equal(rOn.status, 200);
+  const depoisOn = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(depoisOn.ok, true);
+  assert.equal(depoisOn.habilitado, true);
+});
+
+test("[Codex P2] POST /admin/api/tarifas rejeita ausentes/null/vazios (400) e aceita 0 numerico explicito (201)", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // Todos os payloads sem tarifa explicita devem retornar 400 (NUNCA virar 0 via Number(null/""/false)!).
+  const invalidos = [
+    { provedor: "openai", modelo: "gpt-sem-tarifa" },
+    { provedor: "openai", modelo: "gpt-null", tarifa_entrada: null, tarifa_saida: null },
+    { provedor: "openai", modelo: "gpt-vazio", tarifa_entrada: "", tarifa_saida: "" },
+    { provedor: "openai", modelo: "gpt-parcial", tarifa_entrada: 0.15 },
+    { provedor: "openai", modelo: "gpt-bool", tarifa_entrada: false, tarifa_saida: false },
+    { provedor: "openai", modelo: "gpt-negativo", tarifa_entrada: -0.1, tarifa_saida: 0.5 },
+    { provedor: "deepl", modelo: "deepl-sem-unid", unit_type: "chars" },
+    { provedor: "deepl", modelo: "deepl-null", unit_type: "chars", tarifa_unidade: null },
+    { provedor: "deepl", modelo: "deepl-vazio", unit_type: "chars", tarifa_unidade: "" },
+    { provedor: "cloudflare", modelo: "req-sem-unid", unit_type: "requests", tarifa_unidade: null },
+  ];
+  for (const corpo of invalidos) {
+    const r = await reqAdmin(env, "/admin/api/tarifas", {
+      method: "POST",
+      headers: authHeader,
+      body: corpo,
+    });
+    assert.equal(r.status, 400, `esperava 400 para ${JSON.stringify(corpo)}`);
+  }
+
+  // Zero numerico explicito (provedor gratuito confirmado) -> 201!
+  const rZeroTok = await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      provedor: "openai",
+      modelo: "modelo-gratuito-tokens",
+      unit_type: "tokens",
+      tarifa_entrada: 0,
+      tarifa_saida: 0,
+      confianca: "confirmed",
+    },
+  });
+  assert.equal(rZeroTok.status, 201);
+  const dZeroTok = await rZeroTok.json();
+  assert.equal(dZeroTok.tarifa.tarifa_entrada, 0);
+  assert.equal(dZeroTok.tarifa.tarifa_saida, 0);
+
+  const rZeroUnid = await reqAdmin(env, "/admin/api/tarifas", {
+    method: "POST",
+    headers: authHeader,
+    body: {
+      provedor: "deepl",
+      modelo: "deepl-free-v2",
+      unit_type: "chars",
+      tarifa_unidade: 0,
+      confianca: "confirmed",
+    },
+  });
+  assert.equal(rZeroUnid.status, 201);
+  const dZeroUnid = await rZeroUnid.json();
+  assert.equal(dZeroUnid.tarifa.tarifa_unidade, 0);
+});
+
+test("[Codex P2] D1 indisponivel em GET /admin/api/custos e /admin/api/visao-geral retorna unavailable/null e alerta indisponivel", async (t) => {
+  const { DB } = criarBanco(t);
+  const dbComErroTelemetria = {
+    prepare(sql) {
+      if (/ia_telemetria/i.test(sql)) {
+        const errFn = async () => { throw new Error("D1_ERROR: database unavailable"); };
+        return {
+          bind: () => ({ first: errFn, all: errFn, run: errFn }),
+          first: errFn,
+          all: errFn,
+          run: errFn,
+        };
+      }
+      return DB.prepare(sql);
+    },
+    batch: (l) => DB.batch(l),
+  };
+  const env = envBase(dbComErroTelemetria);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // GET /admin/api/custos -> unavailable, banco_indisponivel=true, custos null e alertas "indisponivel" (JAMAIS $0 ok!)
+  const rCustos = await reqAdmin(env, "/admin/api/custos?ambiente=dev", { headers: authHeader });
+  assert.equal(rCustos.status, 200);
+  const c = await rCustos.json();
+  assert.equal(c.status, "unavailable");
+  assert.equal(c.banco_indisponivel, true);
+  assert.equal(c.hoje.cost_status, "unavailable");
+  assert.equal(c.hoje.custo_conhecido_brl, null);
+  assert.equal(c.hoje.custo_conhecido_usd, null);
+  assert.equal(c.hoje.chamadas_pagas, null);
+  assert.equal(c.mes.cost_status, "unavailable");
+  assert.equal(c.mes.custo_conhecido_brl, null);
+  assert.equal(c.mes.custo_conhecido_usd, null);
+  assert.equal(c.mes.chamadas_pagas, null);
+  assert.equal(c.projecao.status, "unavailable");
+  assert.equal(c.projecao.valor_brl, null);
+  assert.equal(c.projecao.valor_usd, null);
+  assert.equal(c.projecao.custo_projetado_brl, null);
+  assert.equal(c.projecao.custo_projetado_usd, null);
+  assert.equal(c.projecao.parcial, true);
+  assert.equal(c.alertas.geral, "indisponivel");
+  assert.equal(c.alertas.diario, "indisponivel");
+  assert.equal(c.alertas.mensal, "indisponivel");
+  assert.equal(c.alertas.projecao, "indisponivel");
+
+  // GET /admin/api/visao-geral -> unavailable, banco_indisponivel=true, KPIs null (JAMAIS 0 falso!)
+  const rVisao = await reqAdmin(env, "/admin/api/visao-geral?ambiente=dev", { headers: authHeader });
+  assert.equal(rVisao.status, 200);
+  const v = await rVisao.json();
+  assert.equal(v.status, "unavailable");
+  assert.equal(v.banco_indisponivel, true);
+  assert.equal(v.kpis.chamadas_totais, null);
+  assert.equal(v.kpis.chamadas_pagas, null);
+  assert.equal(v.kpis.sucessos, null);
+  assert.equal(v.kpis.erros, null);
+  assert.equal(v.kpis.custo_conhecido_brl, null);
+  assert.ok(typeof v.mensagem === "string" && v.mensagem.length > 10);
+});
+
+test("[Codex P2] Farol 10 min consolida intervalos sobrepostos (sweep-line), subtrai buffering sobreposto e dedupa id/seq", () => {
+  const recHome = (extra) => ({
+    origem: "home_recomendacao",
+    recomendacao_nova: true,
+    ...extra,
+  });
+  const converte = (rep) => {
+    const res = agregarSessoesSinteticasParaTeste([{
+      dia: "2026-12-15",
+      versao_recomendador: "farol-v2.1",
+      elegivel_home: true,
+      visita_id: "v-overlap",
+      reproducoes: [rep],
+    }]);
+    return res[0].visitas_sucesso_10min === 1;
+  };
+
+  // 1) Dois registros identicos [0, 300] + [0, 300] => 300 s (NAO converte!)
+  const dup = recHome({
+    segmentos: [
+      { tipo: "play", inicio: 0, fim: 300 },
+      { tipo: "play", inicio: 0, fim: 300 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(dup), 300);
+  assert.equal(converte(dup), false);
+
+  // 2) Sobreposicao parcial [0, 400] + [200, 600] => 600 s (CONVERTE!)
+  const parcial600 = recHome({
+    intervalos: [
+      { tipo: "play", inicio: 0, fim: 400 },
+      { tipo: "play", inicio: 200, fim: 600 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(parcial600), 600);
+  assert.equal(converte(parcial600), true);
+
+  // 3) Sobreposicao parcial [0, 400] + [200, 599.9] => 599.9 s (NAO converte!)
+  const parcial599_9 = recHome({
+    intervalos: [
+      { tipo: "play", start: 0, end: 400 },
+      { tipo: "play", start: 200, end: 599.9 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(parcial599_9), 599.9);
+  assert.equal(converte(parcial599_9), false);
+
+  // 4) Intervalo [0, 650] com buffering sobreposto [100, 150.1] => 599.9 s (NAO converte!)
+  const comBuffNao = recHome({
+    segmentos: [
+      { tipo: "play", inicio_s: 0, fim_s: 650 },
+      { tipo: "buffering", inicio_s: 100, fim_s: 150.1 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(comBuffNao), 599.9);
+  assert.equal(converte(comBuffNao), false);
+
+  // 5) Intervalo [0, 650] com buffering sobreposto [100, 150.0] => 600 s (CONVERTE!)
+  const comBuffSim = recHome({
+    segmentos: [
+      { tipo: "play", inicio_s: 0, fim_s: 650 },
+      { tipo: "buffering", inicio_s: 100, fim_s: 150.0 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(comBuffSim), 600);
+  assert.equal(converte(comBuffSim), true);
+
+  // 6) Segmentos somente com duracao_s rejeitam duplicatas com mesmo id/seq!
+  const dupId = recHome({
+    segmentos: [
+      { id: "seg-1", tipo: "play", duracao_s: 350 },
+      { id: "seg-1", tipo: "play", duracao_s: 350 },
+      { seq: 2, tipo: "play", duracao_s: 200 },
+      { seq: 2, tipo: "play", duracao_s: 200 },
+    ],
+  });
+  assert.equal(calcularSegundosReaisAssistidos(dupId), 550);
+  assert.equal(converte(dupId), false);
+});
+
+test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e fallback (cache hits nao consomem)", async (t) => {
+  resetarLimitesTaxaParaTeste();
+  t.after(() => resetarLimitesTaxaParaTeste());
+
+  const { sqlite, DB } = criarBanco(t);
+  const vault = new MemoryVaultAdapter();
+  const env = envBase(DB, { VAULT_ADAPTER: vault, ADMIN_AMBIENTE: "dev" });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // 1) Configura limite_rpm: 2 em farol_busca e confirma exposicao no resolvedor!
+  const rRpmCfg = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: {
+      ambiente: "dev",
+      habilitado: true,
+      provedor_primario: "openai",
+      modelo_primario: "gpt-4o-mini",
+      limite_rpm: 2,
+      limite_tpm: 100000,
+    },
+  });
+  assert.equal(rRpmCfg.status, 200);
+  const cfgRpm = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(cfgRpm.ok, true);
+  assert.equal(cfgRpm.limite_rpm, 2);
+  assert.equal(cfgRpm.limite_tpm, 100000);
+
+  let chamadasFetchRpm = 0;
+  const fetchRpm = async () => {
+    chamadasFetchRpm++;
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ ok: true }) } }],
+      usage: { prompt_tokens: 10, completion_tokens: 5 },
+    });
+  };
+  const ctxBox1 = criarCtx();
+  const agoraFix = () => 1796100000;
+
+  const r1 = await executarLlm({ env, ctx: ctxBox1.ctx, cfg: cfgRpm, recurso: "farol_busca", sistema: "s", usuario: "u1", agora: agoraFix, fetchFn: fetchRpm });
+  const r2 = await executarLlm({ env, ctx: ctxBox1.ctx, cfg: cfgRpm, recurso: "farol_busca", sistema: "s", usuario: "u2", agora: agoraFix, fetchFn: fetchRpm });
+  const r3 = await executarLlm({ env, ctx: ctxBox1.ctx, cfg: cfgRpm, recurso: "farol_busca", sistema: "s", usuario: "u3", agora: agoraFix, fetchFn: fetchRpm });
+
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r3.ok, false);
+  assert.equal(r3.status, 429);
+  assert.equal(r3.erro_codigo, "limite_rpm_excedido");
+  assert.equal(chamadasFetchRpm, 2, "3a chamada bloqueada por RPM nao pode atingir o fetch do provedor");
+
+  await ctxBox1.flush();
+  const rowRpmBlock = sqlite.prepare(
+    "SELECT status, erro_codigo, cost_status, cost_brl FROM ia_telemetria WHERE erro_codigo = 'limite_rpm_excedido'"
+  ).get();
+  assert.ok(rowRpmBlock, "bloqueio de RPM deve registrar telemetria");
+  assert.equal(rowRpmBlock.status, "erro");
+  assert.equal(rowRpmBlock.cost_status, "confirmed");
+  assert.equal(rowRpmBlock.cost_brl, 0);
+
+  // 2) Configura limite_tpm: 100 com primario + fallback em selecao_fontes:
+  // Primario retorna resposta invalida consumindo 110 tokens -> fallback DEVE ser bloqueado com limite_tpm_excedido!
+  await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: "vault://dev/anthropic/fb-tpm", valor: ["sk", "ant", "tpm", "sintetico", "5555"].join("-") },
+  });
+  const rTpmCfg = await reqAdmin(env, "/admin/api/config/selecao_fontes", {
+    method: "PUT",
+    headers: authHeader,
+    body: {
+      ambiente: "dev",
+      habilitado: true,
+      provedor_primario: "openai",
+      modelo_primario: "gpt-4o-mini",
+      provedor_fallback: "anthropic",
+      modelo_fallback: "claude-haiku-4-5-20251001",
+      segredo_fallback_ref: "vault://dev/anthropic/fb-tpm",
+      limite_rpm: 20,
+      limite_tpm: 100,
+    },
+  });
+  assert.equal(rTpmCfg.status, 200);
+  const cfgTpm = await resolverConfigRuntime(env, "selecao_fontes");
+  assert.equal(cfgTpm.ok, true);
+  assert.equal(cfgTpm.limite_tpm, 100);
+  assert.ok(cfgTpm.fallback);
+
+  const hostsChamados = [];
+  const fetchTpm = async (url) => {
+    const host = new URL(String(url)).hostname;
+    hostsChamados.push(host);
+    return Response.json({
+      choices: [{ message: { content: "{invalido" } }],
+      usage: { prompt_tokens: 70, completion_tokens: 40 }, // 110 tokens >= 100!
+    });
+  };
+  const ctxBox2 = criarCtx();
+  const rTpm1 = await executarLlm({
+    env,
+    ctx: ctxBox2.ctx,
+    cfg: cfgTpm,
+    recurso: "selecao_fontes",
+    sistema: "s",
+    usuario: "u",
+    validar: () => ({ ok: false, status: 422 }),
+    agora: agoraFix,
+    fetchFn: fetchTpm,
+  });
+  assert.equal(rTpm1.ok, false);
+  assert.equal(rTpm1.status, 429);
+  assert.equal(rTpm1.erro_codigo, "limite_tpm_excedido");
+  assert.equal(rTpm1.fallback_used, true);
+  assert.deepEqual(hostsChamados, ["api.openai.com"], "fallback bloqueado por TPM nao pode chamar api.anthropic.com");
+
+  // Proxima chamada tambem e bloqueada antes do primario sem atingir fetch!
+  const rTpm2 = await executarLlm({
+    env,
+    ctx: ctxBox2.ctx,
+    cfg: cfgTpm,
+    recurso: "selecao_fontes",
+    sistema: "s",
+    usuario: "u2",
+    agora: agoraFix,
+    fetchFn: fetchTpm,
+  });
+  assert.equal(rTpm2.ok, false);
+  assert.equal(rTpm2.erro_codigo, "limite_tpm_excedido");
+  assert.deepEqual(hostsChamados, ["api.openai.com"]);
+
+  await ctxBox2.flush();
+  const rowsTpmBlock = sqlite.prepare(
+    "SELECT status, erro_codigo, cost_status, cost_brl, fallback_used FROM ia_telemetria WHERE erro_codigo = 'limite_tpm_excedido' ORDER BY id ASC"
+  ).all();
+  assert.equal(rowsTpmBlock.length, 2);
+  assert.equal(rowsTpmBlock[0].fallback_used, 1);
+  assert.equal(rowsTpmBlock[0].cost_status, "confirmed");
+  assert.equal(rowsTpmBlock[0].cost_brl, 0);
+  assert.equal(rowsTpmBlock[1].fallback_used, 0);
+
+  // 3) Cache hit em traducao NAO consome RPM/TPM (mesmo com limite_rpm: 1)!
+  await reqAdmin(env, "/admin/api/config/traducao", {
+    method: "PUT",
+    headers: authHeader,
+    body: { ambiente: "dev", habilitado: true, limite_rpm: 1, limite_tpm: 100000 },
+  });
+  const ctxBox3 = criarCtx();
+  const hTrad = helpers({ t: 1796100000 }, ctxBox3.ctx);
+  let tradFetchCalls = 0;
+  const fetchTrad = async () => {
+    tradFetchCalls++;
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ falas: { b1: "Oi" } }) } }],
+      usage: { prompt_tokens: 20, completion_tokens: 10 },
+    });
+  };
+  const pedTrad = {
+    conjunto: "tr-rpm-cache",
+    idioma_origem: "en",
+    idioma_alvo: "pt-BR",
+    consentiu: true,
+    blocos: [{ id: "b1", texto: "Hi" }],
+  };
+  const rt1 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedTrad, hTrad, limitar, fetchTrad);
+  assert.equal(rt1.status, 200);
+  assert.equal((await rt1.json()).cache, 0);
+  // 2a chamada identica bate no cache -> 200 mesmo com limite_rpm=1 ja esgotado!
+  const rt2 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, pedTrad, hTrad, limitar, fetchTrad);
+  assert.equal(rt2.status, 200);
+  assert.equal((await rt2.json()).cache, 1);
+  // 3a chamada diferente (miss) -> bloqueada por limite_rpm_excedido (429) sem chamar fetch!
+  const rt3 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, { ...pedTrad, conjunto: "tr-rpm-miss", blocos: [{ id: "b1", texto: "Bye" }] }, hTrad, limitar, fetchTrad);
+  assert.equal(rt3.status, 429);
+  assert.equal(tradFetchCalls, 1);
 });

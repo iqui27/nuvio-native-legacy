@@ -22,6 +22,26 @@ const ORIGENS_RECOMENDACAO_HOME_SET = new Set(ORIGENS_RECOMENDACAO_HOME_VALIDAS)
 
 const TIPOS_SEGMENTO_REAL = new Set(["play", "assistido", "reproducao", "playback"]);
 
+const TIPOS_SEGMENTO_EXCLUIDO = new Set([
+  "pausa",
+  "pausado",
+  "pause",
+  "buffering",
+  "buffer",
+  "espera",
+  "aguardando",
+  "wait",
+  "carregamento",
+  "loading",
+  "load",
+  "salto",
+  "saltos",
+  "seek",
+  "autoplay",
+  "retomada",
+  "resume",
+]);
+
 const CAMPOS_TEMPO_BRUTO = Object.freeze([
   "tempo_total_seg",
   "tempo_total_s",
@@ -80,7 +100,7 @@ export const DEFINICAO_METRICA_FAROL = Object.freeze({
   max_por_visita: 1,
   origens_validas: ORIGENS_RECOMENDACAO_HOME_VALIDAS,
   conta_somente:
-    "visita elegivel a Home com origem explicita de recomendacao nova na Home e >= 10 minutos reais (600.000 ms, sem arredondar 599,9s para cima)",
+    "visita elegível à Home com origem explícita de recomendação nova na Home e >= 10 minutos reais (600.000 ms, sem arredondar 599,9s para cima)",
   exclui: Object.freeze([
     "autoplay",
     "retomadas",
@@ -94,13 +114,13 @@ export const DEFINICAO_METRICA_FAROL = Object.freeze({
 export const LACUNA_PRODUCAO_PADRAO = Object.freeze({
   motivo: "coleta_nao_ativada",
   resumo:
-    "Ainda nao existem agregados autorizados para este ambiente. A coleta automatica permanece desativada na TV e em producao; quando autorizada, exige origem explicita de recomendacao nova na Home e >= 10 min reais sem buffering/espera, pausas, saltos, autoplay ou retomadas.",
+    "Ainda não existem agregados autorizados para este ambiente. A coleta automática permanece desativada na TV e em produção; quando autorizada, exige origem explícita de recomendação nova na Home e >= 10 min reais sem buffering/espera, pausas, saltos, autoplay ou retomadas.",
   garantias: Object.freeze([
-    "Nenhuma coleta automatica foi ativada na TV nem em producao",
-    "Nenhum algoritmo de recomendacao foi alterado",
-    "Nenhum user_id, perfil_id, titulo_id ou historico individual e armazenado",
-    "A metrica exige origem explicita de recomendacao nova na Home e exclui buffering/espera, pausas, saltos/seek, autoplay e retomadas (599,9s nao converte)",
-    "O painel nunca exibe 0% falso quando nao ha dados autorizados",
+    "Nenhuma coleta automática foi ativada na TV nem em produção",
+    "Nenhum algoritmo de recomendação sofreu alteração",
+    "Nenhum user_id, perfil_id, titulo_id ou histórico individual é armazenado",
+    "A métrica exige origem explícita de recomendação nova na Home e exclui buffering/espera, pausas, saltos/seek, autoplay e retomadas (599,9s não converte)",
+    "O painel nunca exibe 0% falso quando não há dados autorizados",
   ]),
 });
 
@@ -166,7 +186,54 @@ function segmentoExcluido(seg) {
   );
 }
 
-function duracaoSegmentoMs(seg) {
+function extrairIntervaloExplicitoMs(seg, ehExcluido) {
+  const iniSec = lerPrimeiroCampoDefinido(seg, ["inicio_seg", "inicio_s", "inicio", "start_seg", "start_s", "start"]);
+  const fimSec = lerPrimeiroCampoDefinido(seg, ["fim_seg", "fim_s", "fim", "end_seg", "end_s", "end"]);
+  if (iniSec !== undefined && fimSec !== undefined) {
+    if (typeof iniSec === "boolean" || typeof fimSec === "boolean") {
+      return { temIntervalo: true, intervalo: null };
+    }
+    const nIni = Number(iniSec);
+    const nFim = Number(fimSec);
+    if (!Number.isFinite(nIni) || !Number.isFinite(nFim) || nIni < 0 || nFim <= nIni) {
+      return { temIntervalo: true, intervalo: null };
+    }
+    // Conservador para nunca inflar tempo assistido:
+    // - reproducao real: inicio com ceil, fim com floor
+    // - intervalo excluido (pausa/buffering/espera/etc.): inicio com floor, fim com ceil
+    const iniMs = ehExcluido
+      ? Math.max(0, Math.floor(nIni * 1000 + 1e-9))
+      : Math.max(0, Math.ceil(nIni * 1000 - 1e-9));
+    const fimMs = ehExcluido
+      ? Math.max(0, Math.ceil(nFim * 1000 - 1e-9))
+      : Math.max(0, Math.floor(nFim * 1000 + 1e-9));
+    return { temIntervalo: true, intervalo: fimMs > iniMs ? [iniMs, fimMs] : null };
+  }
+
+  const iniMsVal = lerPrimeiroCampoDefinido(seg, ["inicio_ms", "start_ms"]);
+  const fimMsVal = lerPrimeiroCampoDefinido(seg, ["fim_ms", "end_ms"]);
+  if (iniMsVal !== undefined && fimMsVal !== undefined) {
+    if (typeof iniMsVal === "boolean" || typeof fimMsVal === "boolean") {
+      return { temIntervalo: true, intervalo: null };
+    }
+    const nIni = Number(iniMsVal);
+    const nFim = Number(fimMsVal);
+    if (!Number.isFinite(nIni) || !Number.isFinite(nFim) || nIni < 0 || nFim <= nIni) {
+      return { temIntervalo: true, intervalo: null };
+    }
+    const iniMs = ehExcluido
+      ? Math.max(0, Math.floor(nIni + 1e-9))
+      : Math.max(0, Math.ceil(nIni - 1e-9));
+    const fimMs = ehExcluido
+      ? Math.max(0, Math.ceil(nFim - 1e-9))
+      : Math.max(0, Math.floor(nFim + 1e-9));
+    return { temIntervalo: true, intervalo: fimMs > iniMs ? [iniMs, fimMs] : null };
+  }
+
+  return { temIntervalo: false, intervalo: null };
+}
+
+function duracaoSegmentoSemIntervaloMs(seg) {
   const segDireto = lerPrimeiroCampoDefinido(seg, ["segundos", "duracao_seg", "duracao_s"]);
   if (segDireto !== undefined) {
     return segundosParaMsFloor(segDireto);
@@ -176,21 +243,44 @@ function duracaoSegmentoMs(seg) {
     const n = numeroFinitoPositivo(msDireto);
     return n > 0 ? Math.floor(n + 1e-9) : 0;
   }
-  const ini = lerPrimeiroCampoDefinido(seg, ["inicio_seg", "inicio_s", "inicio"]);
-  const fim = lerPrimeiroCampoDefinido(seg, ["fim_seg", "fim_s", "fim"]);
-  if (
-    ini !== undefined &&
-    fim !== undefined &&
-    typeof ini !== "boolean" &&
-    typeof fim !== "boolean"
-  ) {
-    const nIni = Number(ini);
-    const nFim = Number(fim);
-    if (Number.isFinite(nIni) && Number.isFinite(nFim) && nFim > nIni) {
-      return segundosParaMsFloor(nFim - nIni);
+  return 0;
+}
+
+function consolidarIntervalosMs(lista) {
+  if (!lista.length) return [];
+  const ord = [...lista].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const unidos = [[ord[0][0], ord[0][1]]];
+  for (let i = 1; i < ord.length; i++) {
+    const [ini, fim] = ord[i];
+    const ult = unidos[unidos.length - 1];
+    if (ini <= ult[1]) {
+      if (fim > ult[1]) ult[1] = fim;
+    } else {
+      unidos.push([ini, fim]);
     }
   }
-  return 0;
+  return unidos;
+}
+
+function subtrairIntervalosMs(playUnidos, excluidosUnidos) {
+  let totalMs = 0;
+  let j = 0;
+  for (const [pIni, pFim] of playUnidos) {
+    let cursor = pIni;
+    while (j < excluidosUnidos.length && excluidosUnidos[j][1] <= cursor) {
+      j++;
+    }
+    let k = j;
+    while (k < excluidosUnidos.length && excluidosUnidos[k][0] < pFim) {
+      const [eIni, eFim] = excluidosUnidos[k];
+      if (eIni > cursor) totalMs += eIni - cursor;
+      if (eFim > cursor) cursor = eFim;
+      if (cursor >= pFim) break;
+      k++;
+    }
+    if (cursor < pFim) totalMs += pFim - cursor;
+  }
+  return totalMs;
 }
 
 // Verifica evidencia EXPLICITA de que a reproducao/escolha veio de uma
@@ -236,16 +326,41 @@ export function calcularMsReaisAssistidos(rep) {
       : null;
 
   if (listaSegmentos) {
-    let somaMs = 0;
+    const intervalosPlay = [];
+    const intervalosExcluidos = [];
+    const idsDuracaoVistos = new Set();
+    let somaDuracaoMs = 0;
+
     for (const seg of listaSegmentos) {
       if (!seg || typeof seg !== "object") continue;
-      if (segmentoExcluido(seg)) continue;
       const tipo = String(seg.tipo || "").trim().toLowerCase();
-      const tipoValido = TIPOS_SEGMENTO_REAL.has(tipo) || (tipo === "" && seg.real === true);
-      if (!tipoValido) continue;
-      somaMs += duracaoSegmentoMs(seg);
+      const ehExcluido = segmentoExcluido(seg) || TIPOS_SEGMENTO_EXCLUIDO.has(tipo);
+      const tipoPlayValido = !ehExcluido && (TIPOS_SEGMENTO_REAL.has(tipo) || (tipo === "" && seg.real === true));
+
+      const { temIntervalo, intervalo } = extrairIntervaloExplicitoMs(seg, ehExcluido);
+      if (temIntervalo) {
+        if (intervalo) {
+          if (ehExcluido) intervalosExcluidos.push(intervalo);
+          else if (tipoPlayValido) intervalosPlay.push(intervalo);
+        }
+        continue;
+      }
+
+      if (!tipoPlayValido) continue;
+
+      const idDup = lerPrimeiroCampoDefinido(seg, ["id", "segmento_id", "seq", "evento_id"]);
+      if (idDup !== undefined) {
+        const chaveDup = String(idDup);
+        if (idsDuracaoVistos.has(chaveDup)) continue;
+        idsDuracaoVistos.add(chaveDup);
+      }
+      somaDuracaoMs += duracaoSegmentoSemIntervaloMs(seg);
     }
-    return Math.max(0, somaMs);
+
+    const playUnidos = consolidarIntervalosMs(intervalosPlay);
+    const exclUnidos = consolidarIntervalosMs(intervalosExcluidos);
+    const msIntervalos = subtrairIntervalosMs(playUnidos, exclUnidos);
+    return Math.max(0, msIntervalos + somaDuracaoMs);
   }
 
   const brutoVal = lerPrimeiroCampoDefinido(rep, CAMPOS_TEMPO_BRUTO);

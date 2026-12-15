@@ -157,16 +157,19 @@ function renderCardFarol(farol) {
   card.appendChild(el("div", { class: "farol-rules" },
     el("span", null, "Regra: 1× por visita elegível na Home"),
     el("span", null, "Recomendação nova + ≥ 10 min reais assistidos"),
-    el("span", null, "Exclui: autoplay, retomadas, tempo em pausa e saltos/seek"),
+    el("span", null, "Exclui: autoplay, retomadas, pausa, buffering/espera e saltos/seek"),
     el("span", null, "Privacidade: apenas agregados por dia e versão, zero histórico individual")
   ));
 
   return card;
 }
 
-function renderKpis(kpis) {
+function renderKpis(kpis, bancoIndisponivel = false) {
   const k = kpis || {};
-  const semCobranca = Math.max(0, (Number(k.chamadas_totais) || 0) - (Number(k.chamadas_pagas) || 0));
+  const indisp = bancoIndisponivel || k.chamadas_totais === null || k.chamadas_totais === undefined;
+  const semCobranca = indisp
+    ? null
+    : Math.max(0, (Number(k.chamadas_totais) || 0) - (Number(k.chamadas_pagas) || 0));
 
   const cardCustoValor = k.custo_conhecido_brl === null || k.custo_conhecido_brl === undefined
     ? el("span", { class: "kpi-value-unavail" }, "Indisponível")
@@ -175,62 +178,72 @@ function renderKpis(kpis) {
   return el("section", { class: "kpi-grid", dataset: { testid: "visao-kpis" } },
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" }, "Chamadas totais"),
-      el("div", { class: "kpi-value tabular" }, fmtInt(k.chamadas_totais ?? 0)),
+      indisp
+        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
+        : el("div", { class: "kpi-value tabular" }, fmtInt(k.chamadas_totais)),
       el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Pagas: ${fmtInt(k.chamadas_pagas ?? 0)}`),
+        el("span", null, `Pagas: ${fmtInt(k.chamadas_pagas)}`),
         el("span", null, `Sem cobrança: ${fmtInt(semCobranca)}`)
       )
     ),
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" }, "Taxa de sucesso"),
-      el("div", { class: "kpi-value tabular" }, fmtPct(k.taxa_sucesso_pct)),
+      indisp
+        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
+        : el("div", { class: "kpi-value tabular" }, fmtPct(k.taxa_sucesso_pct)),
       el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Sucessos: ${fmtInt(k.sucessos ?? 0)}`)
+        el("span", null, `Sucessos: ${fmtInt(k.sucessos)}`)
       )
     ),
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" }, "Erros / Timeouts"),
-      el("div", { class: "kpi-value tabular" },
-        `${fmtInt(k.erros ?? 0)} / ${fmtInt(k.timeouts ?? 0)}`
-      ),
+      indisp
+        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
+        : el("div", { class: "kpi-value tabular" },
+            `${fmtInt(k.erros)} / ${fmtInt(k.timeouts)}`
+          ),
       el("div", { class: "kpi-meta tabular" },
         el("span", null, `Taxa erro: ${fmtPct(k.taxa_erro_pct)}`)
       )
     ),
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" }, "Latência p50 / p95"),
-      el("div", { class: "kpi-value tabular", dataset: { testid: "kpi-latencia" } },
-        `${fmtMs(k.latencia_p50_ms)} / ${fmtMs(k.latencia_p95_ms)}`
-      ),
+      indisp
+        ? el("div", { class: "kpi-value-unavail", dataset: { testid: "kpi-latencia" } }, "Indisponível")
+        : el("div", { class: "kpi-value tabular", dataset: { testid: "kpi-latencia" } },
+            `${fmtMs(k.latencia_p50_ms)} / ${fmtMs(k.latencia_p95_ms)}`
+          ),
       el("div", { class: "kpi-meta tabular" },
         el("span", null, `Média: ${fmtMs(k.latencia_media_ms)}`)
       )
     ),
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" }, "Cache / Fallback"),
-      el("div", { class: "kpi-value tabular" },
-        `${fmtPct(k.taxa_cache_pct)} / ${fmtPct(k.taxa_fallback_pct)}`
-      ),
+      indisp
+        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
+        : el("div", { class: "kpi-value tabular" },
+            `${fmtPct(k.taxa_cache_pct)} / ${fmtPct(k.taxa_fallback_pct)}`
+          ),
       el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Cache hits: ${fmtInt(k.cache_hits ?? 0)}`),
-        el("span", null, `Fallbacks: ${fmtInt(k.fallbacks ?? 0)}`)
+        el("span", null, `Cache hits: ${fmtInt(k.cache_hits)}`),
+        el("span", null, `Fallbacks: ${fmtInt(k.fallbacks)}`)
       )
     ),
     el("div", { class: "kpi-card" },
       el("div", { class: "kpi-label" },
         "Tokens & Custo",
-        k.parcial ? el("span", { class: "badge badge-warn" }, "Parcial") : null
+        !indisp && k.parcial ? el("span", { class: "badge badge-warn" }, "Parcial") : null
       ),
       cardCustoValor,
       el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Tokens: ${fmtInt(k.tokens_totais ?? 0)}`),
-        el("span", null, `Unid.: ${fmtInt(k.unidades_faturaveis ?? 0)}`)
+        el("span", null, `Tokens: ${fmtInt(k.tokens_totais)}`),
+        el("span", null, `Unid.: ${fmtInt(k.unidades_faturaveis)}`)
       )
     )
   );
 }
 
-function renderTabelaRecursos(recursos = []) {
+function renderTabelaRecursos(recursos = [], bancoIndisponivel = false) {
   return el("section", { class: "card", dataset: { testid: "tabela-5-recursos" } },
     el("div", { class: "card-header" },
       el("div", null,
@@ -256,43 +269,50 @@ function renderTabelaRecursos(recursos = []) {
         ),
         el("tbody", null,
           recursos.map((r) => {
-            const semChamadas = (Number(r.chamadas_totais) || 0) === 0;
-            const custoIndisp = r.custo_conhecido_brl === null || r.custo_conhecido_brl === undefined;
+            const indispLinha = bancoIndisponivel || r.chamadas_totais === null || r.chamadas_totais === undefined;
+            const semChamadas = !indispLinha && (Number(r.chamadas_totais) || 0) === 0;
+            const custoIndisp = indispLinha || r.custo_conhecido_brl === null || r.custo_conhecido_brl === undefined;
             return el("tr", { dataset: { recursoRow: r.recurso } },
               el("td", null,
                 el("strong", null, rotuloRecurso(r.recurso)),
                 el("span", { class: "cell-sub mono" }, r.recurso)
               ),
               el("td", { class: "num" },
-                `${fmtInt(r.chamadas_totais)} (${fmtInt(r.chamadas_pagas)})`
+                indispLinha ? "Indisponível" : `${fmtInt(r.chamadas_totais)} (${fmtInt(r.chamadas_pagas)})`
               ),
-              el("td", { class: "num" }, semChamadas ? "—" : fmtPct(r.taxa_sucesso_pct)),
-              el("td", { class: "num" }, `${fmtInt(r.erros)} / ${fmtInt(r.timeouts)}`),
-              el("td", { class: "num" }, semChamadas ? "—" : `${fmtMs(r.latencia_p50_ms)} / ${fmtMs(r.latencia_p95_ms)}`),
+              el("td", { class: "num" }, indispLinha ? "Indisponível" : (semChamadas ? "—" : fmtPct(r.taxa_sucesso_pct))),
+              el("td", { class: "num" }, indispLinha ? "Indisponível" : `${fmtInt(r.erros)} / ${fmtInt(r.timeouts)}`),
+              el("td", { class: "num" }, indispLinha ? "Indisponível" : (semChamadas ? "—" : `${fmtMs(r.latencia_p50_ms)} / ${fmtMs(r.latencia_p95_ms)}`)),
               el("td", { class: "num" },
-                semChamadas
-                  ? "—"
-                  : r.cache_hits > 0
-                    ? el("span", { class: "badge badge-info tabular" }, `${fmtPct(r.taxa_cache_pct)} (${fmtInt(r.cache_hits)})`)
-                    : fmtPct(r.taxa_cache_pct)
+                indispLinha
+                  ? "Indisponível"
+                  : semChamadas
+                    ? "—"
+                    : r.cache_hits > 0
+                      ? el("span", { class: "badge badge-info tabular" }, `${fmtPct(r.taxa_cache_pct)} (${fmtInt(r.cache_hits)})`)
+                      : fmtPct(r.taxa_cache_pct)
               ),
               el("td", { class: "num" },
-                semChamadas
-                  ? "—"
-                  : r.fallbacks > 0
-                    ? el("span", { class: "badge badge-warn tabular" }, `${fmtPct(r.taxa_fallback_pct)} (${fmtInt(r.fallbacks)})`)
-                    : fmtPct(r.taxa_fallback_pct)
+                indispLinha
+                  ? "Indisponível"
+                  : semChamadas
+                    ? "—"
+                    : r.fallbacks > 0
+                      ? el("span", { class: "badge badge-warn tabular" }, `${fmtPct(r.taxa_fallback_pct)} (${fmtInt(r.fallbacks)})`)
+                      : fmtPct(r.taxa_fallback_pct)
               ),
-              el("td", { class: "num" }, `${fmtInt(r.tokens_entrada)} / ${fmtInt(r.tokens_saida)}`),
+              el("td", { class: "num" }, indispLinha ? "Indisponível" : `${fmtInt(r.tokens_entrada)} / ${fmtInt(r.tokens_saida)}`),
               el("td", { class: "num" },
-                semChamadas
-                  ? el("span", { class: "text-muted" }, "—")
-                  : custoIndisp
-                    ? el("span", { class: "badge badge-unavail" }, "Indisponível")
-                    : el("span", null,
-                        fmtMoedaBrl(r.custo_conhecido_brl),
-                        r.parcial ? el("span", { class: "cell-sub text-warn" }, `+ ${fmtInt(r.eventos_indisponiveis)} indisp.`) : null
-                      )
+                indispLinha
+                  ? el("span", { class: "badge badge-unavail" }, "Indisponível")
+                  : semChamadas
+                    ? el("span", { class: "text-muted" }, "—")
+                    : custoIndisp
+                      ? el("span", { class: "badge badge-unavail" }, "Indisponível")
+                      : el("span", null,
+                          fmtMoedaBrl(r.custo_conhecido_brl),
+                          r.parcial ? el("span", { class: "cell-sub text-warn" }, `+ ${fmtInt(r.eventos_indisponiveis)} indisp.`) : null
+                        )
               )
             );
           })
@@ -486,10 +506,16 @@ export async function montarVisaoGeral(container, ctx) {
       }, "Atualizar")
     );
 
+    const bancoIndisp = Boolean(visao?.banco_indisponivel);
     wrap.appendChild(filterBar);
+    if (bancoIndisp) {
+      wrap.appendChild(el("div", { class: "banner banner-warn", dataset: { testid: "banner-visao-indisponivel" } },
+        visao.mensagem || "Banco de dados (D1) indisponível; métricas de telemetria exibidas como Indisponível."
+      ));
+    }
     wrap.appendChild(renderCardFarol(farol));
-    wrap.appendChild(renderKpis(visao.kpis));
-    wrap.appendChild(renderTabelaRecursos(visao.recursos || []));
+    wrap.appendChild(renderKpis(visao.kpis, bancoIndisp));
+    wrap.appendChild(renderTabelaRecursos(visao.recursos || [], bancoIndisp));
     wrap.appendChild(renderSecaoInferior(visao));
 
     container.appendChild(wrap);

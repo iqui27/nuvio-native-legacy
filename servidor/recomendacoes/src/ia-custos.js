@@ -14,6 +14,47 @@ function arredondar(n, casas = 6) {
   return Math.round(n * f) / f;
 }
 
+// Valida tarifa explicita ANTES de converter com Number(...).
+// Evita Number(null) === 0, Number("") === 0 e Number(false) === 0.
+// Preserva 0 apenas quando enviado explicitamente como numero 0.
+function parseTarifaExplicita(valor) {
+  if (valor === undefined || valor === null || typeof valor === "boolean") return null;
+  if (typeof valor === "number") {
+    return Number.isFinite(valor) && valor >= 0 ? valor : null;
+  }
+  if (typeof valor === "string") {
+    const s = valor.trim();
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+function blocoCustosIndisponivel() {
+  return {
+    chamadas_totais: null,
+    chamadas_pagas: null,
+    chamadas_cache: null,
+    eventos_confirmados: null,
+    eventos_estimados: null,
+    eventos_indisponiveis: null,
+    indisponiveis: null,
+    tem_custo_indisponivel: true,
+    parcial: true,
+    cost_status: "unavailable",
+    custo_confirmado_usd: null,
+    custo_confirmado_brl: null,
+    custo_estimado_usd: null,
+    custo_estimado_brl: null,
+    custo_conhecido_usd: null,
+    custo_conhecido_brl: null,
+    custo_cache_brl: null,
+    tokens_entrada: null,
+    tokens_saida: null,
+  };
+}
+
 export function normalizarConfiancaTarifa(entrada) {
   const s = String(entrada || "confirmed").trim().toLowerCase();
   if (s === "confirmed" || s === "confirmada") return "confirmed";
@@ -379,7 +420,14 @@ export async function criarTarifa(env, payload, ator = "admin", ts = Math.floor(
   const moeda = String(payload.moeda || "USD").trim().toUpperCase();
   if (!MOEDAS.has(moeda)) return { ok: false, status: 400, erro: "moeda invalida" };
 
-  const cambio = payload.cambio_brl !== undefined ? Number(payload.cambio_brl) : CAMBIO_PADRAO_BRL;
+  const cambioBruto = payload.cambio_brl;
+  let cambio = CAMBIO_PADRAO_BRL;
+  if (cambioBruto !== undefined) {
+    if (cambioBruto === null || cambioBruto === "" || typeof cambioBruto === "boolean") {
+      return { ok: false, status: 400, erro: "cambio_brl invalido" };
+    }
+    cambio = Number(cambioBruto);
+  }
   if (!Number.isFinite(cambio) || cambio <= 0 || cambio > 100) {
     return { ok: false, status: 400, erro: "cambio_brl invalido" };
   }
@@ -390,28 +438,42 @@ export async function criarTarifa(env, payload, ator = "admin", ts = Math.floor(
   const confianca = normalizarConfiancaTarifa(payload.confianca ?? payload.fonte_tarifa ?? "confirmed");
   if (!confianca) return { ok: false, status: 400, erro: "confianca invalida" };
 
-  const tEntradaBruto = payload.tarifa_entrada ?? payload.tarifa_entrada_1m ?? null;
-  const tSaidaBruto = payload.tarifa_saida ?? payload.tarifa_saida_1m ?? null;
-  const tUnidadeBruto = payload.tarifa_unidade ?? null;
+  const tEntradaBruto = Object.hasOwn(payload, "tarifa_entrada")
+    ? payload.tarifa_entrada
+    : payload.tarifa_entrada_1m;
+  const tSaidaBruto = Object.hasOwn(payload, "tarifa_saida")
+    ? payload.tarifa_saida
+    : payload.tarifa_saida_1m;
+  const tUnidadeBruto = payload.tarifa_unidade;
 
   let tEntrada = null;
   let tSaida = null;
   let tUnidade = null;
 
   if (unitType === "tokens") {
-    tEntrada = Number(tEntradaBruto);
-    tSaida = Number(tSaidaBruto);
-    if (!Number.isFinite(tEntrada) || tEntrada < 0 || !Number.isFinite(tSaida) || tSaida < 0) {
-      return { ok: false, status: 400, erro: "tarifa_entrada e tarifa_saida sao obrigatorias para unit_type=tokens" };
+    tEntrada = parseTarifaExplicita(tEntradaBruto);
+    tSaida = parseTarifaExplicita(tSaidaBruto);
+    if (tEntrada === null || tSaida === null) {
+      return {
+        ok: false,
+        status: 400,
+        erro: "tarifa_entrada e tarifa_saida sao obrigatorias e devem ser numeros >= 0 para unit_type=tokens",
+      };
     }
   } else {
-    tUnidade = Number(tUnidadeBruto);
-    if (!Number.isFinite(tUnidade) || tUnidade < 0) {
-      return { ok: false, status: 400, erro: "tarifa_unidade e obrigatoria para unit_type=chars|requests" };
+    tUnidade = parseTarifaExplicita(tUnidadeBruto);
+    if (tUnidade === null) {
+      return {
+        ok: false,
+        status: 400,
+        erro: "tarifa_unidade e obrigatoria e deve ser numero >= 0 para unit_type=chars|requests",
+      };
     }
   }
 
-  const vigInicio = payload.vigencia_inicio !== undefined ? Number(payload.vigencia_inicio) : ts;
+  const vigInicio = payload.vigencia_inicio !== undefined && payload.vigencia_inicio !== null && payload.vigencia_inicio !== ""
+    ? (typeof payload.vigencia_inicio === "boolean" ? NaN : Number(payload.vigencia_inicio))
+    : ts;
   if (!Number.isInteger(vigInicio) || vigInicio < 0) {
     return { ok: false, status: 400, erro: "vigencia_inicio invalida" };
   }
@@ -470,6 +532,7 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
   const diasDecorridos = Math.max(1, diaMes);
 
   let linhasMes = [];
+  let bancoIndisponivel = !env?.DB;
   if (env?.DB) {
     try {
       const res = await env.DB.prepare(
@@ -478,8 +541,46 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
       ).bind(amb, inicioMes, agora).all();
       linhasMes = res?.results || [];
     } catch {
-      linhasMes = [];
+      bancoIndisponivel = true;
     }
+  }
+
+  // Falha de leitura do D1: JAMAIS degrada para $0 confirmed + alerta ok!
+  if (bancoIndisponivel) {
+    return {
+      ambiente: amb,
+      status: "unavailable",
+      banco_indisponivel: true,
+      mensagem: "Banco de dados (D1) indisponível; não é possível apurar custos ou alertas no momento.",
+      referencia_ts: agora,
+      hoje: blocoCustosIndisponivel(),
+      mes: blocoCustosIndisponivel(),
+      projecao: {
+        valor_brl: null,
+        valor_usd: null,
+        custo_projetado_brl: null,
+        custo_projetado_usd: null,
+        dias_decorridos: diasDecorridos,
+        dias_no_mes: diasNoMes,
+        parcial: true,
+        projecao_parcial: true,
+        status: "unavailable",
+      },
+      orcamento: null,
+      alertas: {
+        geral: "indisponivel",
+        diario: "indisponivel",
+        mensal: "indisponivel",
+        projecao: "indisponivel",
+      },
+      por_recurso: RECURSOS_IA.map((recurso) => ({
+        recurso,
+        hoje: blocoCustosIndisponivel(),
+        mes: blocoCustosIndisponivel(),
+      })),
+      por_provedor: [],
+      tarifas: [],
+    };
   }
 
   const linhasHoje = linhasMes.filter((r) => Number(r.ts) >= inicioHoje);
@@ -574,6 +675,8 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
 
   return {
     ambiente: amb,
+    status: mes.cost_status === "unavailable" ? "unavailable" : "available",
+    banco_indisponivel: false,
     referencia_ts: agora,
     hoje,
     mes,

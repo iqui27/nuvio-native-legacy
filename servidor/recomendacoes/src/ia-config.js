@@ -157,12 +157,26 @@ export function recursoValido(recurso) {
   return typeof recurso === "string" && RECURSOS_SET.has(recurso);
 }
 
-export function invalidarCacheConfig(env, ambiente = null) {
+function ehErroTabelaAusente(err) {
+  const msg = String(err?.message || err || "");
+  return /no such table\b/i.test(msg);
+}
+
+export function invalidarCacheConfig(env, ambiente = null, _recurso = null) {
   if (!env?.DB) return;
   const mapa = cachePorDb.get(env.DB);
   if (!mapa) return;
-  if (ambiente) mapa.delete(ambiente);
-  else mapa.clear();
+  if (!ambiente) {
+    mapa.clear();
+    return;
+  }
+  const amb = normalizarAmbiente(ambiente, String(ambiente).trim().toLowerCase());
+  const prefixo = `${amb}:`;
+  for (const chave of [...mapa.keys()]) {
+    if (chave === amb || chave.startsWith(prefixo)) {
+      mapa.delete(chave);
+    }
+  }
 }
 
 function defaultRowPara(ambiente, recurso) {
@@ -398,7 +412,7 @@ export async function atualizarConfigRecurso(env, recurso, payload, ator = "admi
   }
 
   const limite_tpm = payload.limite_tpm !== undefined ? Number(payload.limite_tpm) : atual.limite_tpm;
-  if (!Number.isInteger(limite_tpm) || limite_tpm < 1000 || limite_tpm > 100000000) {
+  if (!Number.isInteger(limite_tpm) || limite_tpm < 1 || limite_tpm > 100000000) {
     return { ok: false, status: 400, erro: "limite_tpm invalido" };
   }
 
@@ -548,16 +562,44 @@ export async function resolverConfigRuntime(env, recurso) {
           ).bind(amb).first();
           ambienteInicializado = Boolean(existe?.ok);
         }
-      } catch {
-        row = null;
-        ambienteInicializado = false;
+      } catch (err) {
+        if (ehErroTabelaAusente(err)) {
+          // Ambiente comprovadamente sem migracao 028 -> modo legado retrocompativel.
+          row = null;
+          ambienteInicializado = false;
+        } else {
+          // Erro operacional de leitura do D1 -> FAIL-CLOSED para IA!
+          // Jamais reabilita via FAROL_LLM_KEY; a reproducao da TV segue sem esperar IA.
+          return {
+            ok: false,
+            modo: "erro_d1",
+            ambiente: amb,
+            recurso,
+            habilitado: false,
+            motivo: "erro_config_d1",
+            erro: "erro ao ler configuracao de ia no D1",
+            erro_codigo: "erro_config_d1",
+          };
+        }
       }
       mapa.set(chaveCache, { row, ambienteInicializado, expira: agoraMs + CACHE_TTL_MS });
     }
   }
 
-  // Modo legado: ambiente ainda nao inicializado no painel admin -> usa FAROL_LLM*.
+  // Modo legado: ambiente comprovadamente sem tabela/linhas no D1 -> usa FAROL_LLM*,
+  // EXCETO `traducao`, que permanece desligada por padrao ate liberacao explicita!
   if (!ambienteInicializado) {
+    if (recurso === "traducao") {
+      return {
+        ok: false,
+        modo: "legado",
+        ambiente: amb,
+        recurso,
+        habilitado: false,
+        erro: "traducao desligada",
+        erro_codigo: "desligado",
+      };
+    }
     const leg = configurarLegadoEnv(env);
     if (!leg.ok) {
       return {
@@ -565,6 +607,7 @@ export async function resolverConfigRuntime(env, recurso) {
         modo: "legado",
         ambiente: amb,
         recurso,
+        habilitado: false,
         erro: leg.erro,
         erro_codigo: leg.erro_codigo,
       };
@@ -581,6 +624,8 @@ export async function resolverConfigRuntime(env, recurso) {
       url: leg.url,
       chave: leg.chave,
       fallback: null,
+      limite_rpm: padrao.limite_rpm,
+      limite_tpm: padrao.limite_tpm,
       max_tokens: padrao.max_tokens,
       timeout_ms: padrao.timeout_ms,
     };
@@ -675,6 +720,8 @@ export async function resolverConfigRuntime(env, recurso) {
     url: urlPrimaria,
     chave: chavePrimaria,
     fallback,
+    limite_rpm: cfg.limite_rpm,
+    limite_tpm: cfg.limite_tpm,
     max_tokens: cfg.max_tokens,
     timeout_ms: cfg.timeout_ms,
   };

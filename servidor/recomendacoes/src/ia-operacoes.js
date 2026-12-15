@@ -566,6 +566,9 @@ export async function rotaIaFontes(env, quem, corpo, h, limitar, fetchFn = globa
     });
     if (!res.ok) {
       await deb.devolver();
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return erro(res.erro_codigo, 429);
+      }
       return erro(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
     }
     return json({ ...res.validado.resposta, conjunto: pedido.conjunto });
@@ -657,6 +660,9 @@ export async function rotaIaLegenda(env, quem, corpo, h, limitar, fetchFn = glob
     });
     if (!res.ok) {
       await deb.devolver();
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return erro(res.erro_codigo, 429);
+      }
       return erro(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
     }
     return json({ ...res.validado.resposta, conjunto: pedido.conjunto });
@@ -858,7 +864,12 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
       agora,
       fetchFn,
     });
-    if (!res.ok) return falhar(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
+    if (!res.ok) {
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return falhar(res.erro_codigo, 429);
+      }
+      return falhar(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
+    }
 
     await cacheTraducaoGravar(env, chaveCache, res.validado.resposta.falas, 30 * JANELA_DIA);
     return json({ falas: res.validado.resposta.falas, conjunto: pedido.conjunto, cache: 0 });

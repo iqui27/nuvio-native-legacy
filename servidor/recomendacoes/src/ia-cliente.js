@@ -6,6 +6,84 @@ import { registrarTelemetria } from "./ia-telemetria.js";
 
 const UA = "nuvio-recomendacoes/1 (+https://github.com/iqui27/nuvio-native-legacy)";
 const PRAZO_PADRAO_MS = 4500;
+const JANELA_LIMITE_MS = 60_000;
+
+// Limitador de janela deslizante de 60 s por (ambiente, recurso) em memoria do worker.
+// Cache hits jamais passam por executarLlm e, portanto, nunca consomem RPM/TPM.
+const estadoLimitesTaxa = new Map();
+
+export function resetarLimitesTaxaParaTeste() {
+  estadoLimitesTaxa.clear();
+}
+
+function chaveLimiteTaxa(ambiente, recurso) {
+  const amb = typeof ambiente === "string" && ambiente.trim() ? ambiente.trim().toLowerCase() : "prod";
+  const rec = typeof recurso === "string" && recurso.trim() ? recurso.trim().toLowerCase() : "desconhecido";
+  return `${amb}:${rec}`;
+}
+
+function obterBaldeTaxa(chave, agoraMs) {
+  let balde = estadoLimitesTaxa.get(chave);
+  if (!balde) {
+    balde = { chamadas: [], tokens: [] };
+    estadoLimitesTaxa.set(chave, balde);
+  }
+  const corte = agoraMs - JANELA_LIMITE_MS;
+  balde.chamadas = balde.chamadas.filter((ts) => ts > corte);
+  balde.tokens = balde.tokens.filter((item) => item.tsMs > corte);
+  return balde;
+}
+
+function resolverAgoraMs(agora) {
+  const tsSeg = typeof agora === "function" ? Number(agora()) : Math.floor(Date.now() / 1000);
+  return Number.isFinite(tsSeg) && tsSeg > 0 ? tsSeg * 1000 : Date.now();
+}
+
+function verificarEReservarTaxa(cfg, recurso, agoraMs) {
+  const limiteRpm = Number(cfg?.limite_rpm);
+  const limiteTpm = Number(cfg?.limite_tpm);
+  const temRpm = Number.isFinite(limiteRpm) && limiteRpm > 0;
+  const temTpm = Number.isFinite(limiteTpm) && limiteTpm > 0;
+  if (!temRpm && !temTpm) return { ok: true };
+
+  const chave = chaveLimiteTaxa(cfg?.ambiente, recurso);
+  const balde = obterBaldeTaxa(chave, agoraMs);
+
+  if (temRpm) {
+    const chamadasNaJanela = balde.chamadas.filter((ts) => ts <= agoraMs).length;
+    if (chamadasNaJanela >= limiteRpm) {
+      return { ok: false, erro_codigo: "limite_rpm_excedido" };
+    }
+  }
+
+  if (temTpm) {
+    let tokensNaJanela = 0;
+    for (const item of balde.tokens) {
+      if (item.tsMs <= agoraMs) tokensNaJanela += item.qtd;
+    }
+    if (tokensNaJanela >= limiteTpm) {
+      return { ok: false, erro_codigo: "limite_tpm_excedido" };
+    }
+  }
+
+  balde.chamadas.push(agoraMs);
+  return { ok: true };
+}
+
+function registrarTokensTaxa(cfg, recurso, inputTokens, outputTokens, agoraMs) {
+  const inTok = Number.isFinite(Number(inputTokens)) && Number(inputTokens) > 0
+    ? Math.round(Number(inputTokens))
+    : 0;
+  const outTok = Number.isFinite(Number(outputTokens)) && Number(outputTokens) > 0
+    ? Math.round(Number(outputTokens))
+    : 0;
+  const total = inTok + outTok;
+  if (total <= 0) return;
+
+  const chave = chaveLimiteTaxa(cfg?.ambiente, recurso);
+  const balde = obterBaldeTaxa(chave, agoraMs);
+  balde.tokens.push({ tsMs: agoraMs, qtd: total });
+}
 
 function montarRequisicaoProvedor(alvo, {
   sistema,
@@ -212,7 +290,39 @@ export async function executarLlm({
   const timeoutMs = Number.isInteger(cfg.timeout_ms) ? cfg.timeout_ms : PRAZO_PADRAO_MS;
   const opcoes = { sistema, usuario, temperature, maxTokens: maxTok, jsonMode, timeoutMs };
 
+  // Fiscalizacao de RPM/TPM ANTES da tentativa paga no provedor primario.
+  const agoraPrimMs = resolverAgoraMs(agora);
+  const checkPrim = verificarEReservarTaxa(cfg, recurso, agoraPrimMs);
+  if (!checkPrim.ok) {
+    registrarTelemetria(env, ctx, {
+      ts: agora(),
+      ambiente: cfg.ambiente,
+      recurso,
+      provedor: cfg.provedor,
+      modelo: cfg.modelo,
+      status: "erro",
+      erro_codigo: checkPrim.erro_codigo,
+      latencia_ms: 0,
+      cache_hit: 0,
+      fallback_used: 0,
+      input_tokens: null,
+      output_tokens: null,
+      billable_units: 0,
+      unit_type: "none",
+      cost_status: "confirmed",
+      cost_usd: 0,
+      cost_brl: 0,
+    });
+    return {
+      ok: false,
+      status: 429,
+      erro_codigo: checkPrim.erro_codigo,
+      fallback_used: false,
+    };
+  }
+
   const primaria = await tentarAlvoLlm(cfg, opcoes, fetchFn);
+  registrarTokensTaxa(cfg, recurso, primaria.input_tokens, primaria.output_tokens, resolverAgoraMs(agora));
   let validadoPrim = null;
   let primariaOk = primaria.ok;
   let primariaErroCodigo = primaria.erro_codigo || null;
@@ -284,9 +394,40 @@ export async function executarLlm({
     unit_type: unitType,
   });
 
-  // Se houver fallback configurado, faz 1 tentativa automatica.
+  // Se houver fallback configurado, fiscaliza RPM/TPM novamente antes da tentativa paga.
   if (cfg.fallback) {
+    const agoraFbMs = resolverAgoraMs(agora);
+    const checkFb = verificarEReservarTaxa(cfg, recurso, agoraFbMs);
+    if (!checkFb.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: agora(),
+        ambiente: cfg.ambiente,
+        recurso,
+        provedor: cfg.fallback.provedor,
+        modelo: cfg.fallback.modelo,
+        status: "erro",
+        erro_codigo: checkFb.erro_codigo,
+        latencia_ms: 0,
+        cache_hit: 0,
+        fallback_used: 1,
+        input_tokens: null,
+        output_tokens: null,
+        billable_units: 0,
+        unit_type: "none",
+        cost_status: "confirmed",
+        cost_usd: 0,
+        cost_brl: 0,
+      });
+      return {
+        ok: false,
+        status: 429,
+        erro_codigo: checkFb.erro_codigo,
+        fallback_used: true,
+      };
+    }
+
     const fb = await tentarAlvoLlm(cfg.fallback, opcoes, fetchFn);
+    registrarTokensTaxa(cfg, recurso, fb.input_tokens, fb.output_tokens, resolverAgoraMs(agora));
     let validadoFb = null;
     let fbOk = fb.ok;
     let fbErroCodigo = fb.erro_codigo || null;

@@ -21,9 +21,9 @@ import {
   criarGraficoCustosPorRecurso,
 } from "../charts.js";
 
-function renderCardResumoCusto(titulo, bloco, testid) {
+function renderCardResumoCusto(titulo, bloco, testid, bancoIndisponivel = false) {
   const st = fmtStatusCusto(bloco?.cost_status);
-  const indisp = bloco?.cost_status === "unavailable" || bloco?.custo_conhecido_brl === null;
+  const indisp = bancoIndisponivel || bloco?.cost_status === "unavailable" || bloco?.custo_conhecido_brl === null;
 
   const valorPrincipal = indisp
     ? el("div", { class: "kpi-value-unavail", dataset: { testid: `${testid}-valor` } }, "Indisponível")
@@ -34,7 +34,9 @@ function renderCardResumoCusto(titulo, bloco, testid) {
   const pills = [];
   if (indisp) {
     pills.push(el("span", { class: "badge badge-unavail" },
-      `${fmtInt(bloco?.eventos_indisponiveis ?? 0)} evento(s) sem tarifa ou contagem`
+      bancoIndisponivel || bloco?.eventos_indisponiveis === null
+        ? "Banco D1 indisponível"
+        : `${fmtInt(bloco?.eventos_indisponiveis ?? 0)} evento(s) sem tarifa ou contagem`
     ));
   } else {
     pills.push(el("span", { class: "badge badge-ok tabular" },
@@ -58,16 +60,18 @@ function renderCardResumoCusto(titulo, bloco, testid) {
     valorPrincipal,
     el("div", { class: "kpi-meta tabular" },
       indisp
-        ? el("span", null, "Nunca exibimos R$ 0,00 falso sem tarifa vigente.")
+        ? el("span", null, bancoIndisponivel
+            ? "Não foi possível consultar o banco D1."
+            : "Nunca exibimos R$ 0,00 falso sem tarifa vigente.")
         : el("span", null, `${fmtMoedaUsd(bloco.custo_conhecido_usd)} · ${fmtInt(bloco.chamadas_pagas)} pagas / ${fmtInt(bloco.chamadas_totais)} totais`)
     ),
     el("div", { class: "cost-breakdown-pills" }, pills)
   );
 }
 
-function renderCardProjecao(projecao) {
+function renderCardProjecao(projecao, bancoIndisponivel = false) {
   const st = fmtStatusCusto(projecao?.status);
-  const indisp = projecao?.status === "unavailable" || projecao?.valor_brl === null;
+  const indisp = bancoIndisponivel || projecao?.status === "unavailable" || projecao?.valor_brl === null;
 
   return el("div", { class: "kpi-card", dataset: { testid: "custo-projecao" } },
     el("div", { class: "kpi-label" },
@@ -84,14 +88,31 @@ function renderCardProjecao(projecao) {
       !indisp ? el("span", null, fmtMoedaUsd(projecao.valor_usd)) : null
     ),
     el("div", { class: "cost-breakdown-pills" },
-      projecao?.parcial
-        ? el("span", { class: "badge badge-warn" }, "Projeção parcial (eventos sem tarifa)")
-        : el("span", { class: "badge badge-muted" }, "Base linear do mês atual")
+      bancoIndisponivel
+        ? el("span", { class: "badge badge-unavail" }, "Banco D1 indisponível")
+        : projecao?.parcial
+          ? el("span", { class: "badge badge-warn" }, "Projeção parcial (eventos sem tarifa)")
+          : el("span", { class: "badge badge-muted" }, "Base linear do mês atual")
     )
   );
 }
 
-function renderCardEconomiaCache(mes) {
+function renderCardEconomiaCache(mes, bancoIndisponivel = false) {
+  if (bancoIndisponivel || mes?.chamadas_cache === null) {
+    return el("div", { class: "kpi-card card-cache", dataset: { testid: "custo-cache-card" } },
+      el("div", { class: "kpi-label" },
+        el("span", null, "Economia de Cache"),
+        el("span", { class: "badge badge-unavail" }, "Indisponível")
+      ),
+      el("div", { class: "kpi-value-unavail" }, "Indisponível"),
+      el("div", { class: "kpi-meta tabular" },
+        el("span", null, "Banco D1 indisponível para contabilizar hits de cache.")
+      ),
+      el("div", { class: "cost-breakdown-pills" },
+        el("span", { class: "badge badge-unavail" }, "Sem dados no momento")
+      )
+    );
+  }
   const hits = Number(mes?.chamadas_cache) || 0;
   return el("div", { class: "kpi-card card-cache", dataset: { testid: "custo-cache-card" } },
     el("div", { class: "kpi-label" },
@@ -120,13 +141,20 @@ export async function montarCustos(container, ctx) {
     limparNo(container);
     const wrap = el("div", { class: "section-gap" });
     const ehViewer = ctx.sessao?.role !== "admin";
+    const bancoIndisponivel = Boolean(dados?.banco_indisponivel);
+
+    if (bancoIndisponivel) {
+      wrap.appendChild(el("div", { class: "banner banner-warn", dataset: { testid: "banner-custos-indisponivel" } },
+        dados.mensagem || "Banco de dados (D1) indisponível; custos e alertas exibidos como Indisponível."
+      ));
+    }
 
     // 1. Cards de resumo (Hoje, Mes Atual, Projecao, Economia de Cache)
     wrap.appendChild(el("section", { class: "kpi-grid-4" },
-      renderCardResumoCusto("Hoje", dados.hoje, "custo-hoje"),
-      renderCardResumoCusto("Mês Atual", dados.mes, "custo-mes"),
-      renderCardProjecao(dados.projecao),
-      renderCardEconomiaCache(dados.mes)
+      renderCardResumoCusto("Hoje", dados.hoje, "custo-hoje", bancoIndisponivel),
+      renderCardResumoCusto("Mês Atual", dados.mes, "custo-mes", bancoIndisponivel),
+      renderCardProjecao(dados.projecao, bancoIndisponivel),
+      renderCardEconomiaCache(dados.mes, bancoIndisponivel)
     ));
 
     // 2. Card de Orcamento & Alertas
@@ -216,8 +244,11 @@ export async function montarCustos(container, ctx) {
       )
     );
 
-    const alertaMensal = dados.alertas?.mensal || {};
-    const alertaDiario = dados.alertas?.diario || {};
+    const normAlerta = (a) => (typeof a === "string"
+      ? { status: a, pct: null, gasto_brl: null, limite_brl: null, parcial: true }
+      : (a || {}));
+    const alertaMensal = normAlerta(dados.alertas?.mensal);
+    const alertaDiario = normAlerta(dados.alertas?.diario);
     const stM = fmtStatusAlerta(alertaMensal.status);
     const stD = fmtStatusAlerta(alertaDiario.status);
 
@@ -296,7 +327,7 @@ export async function montarCustos(container, ctx) {
                 el("td", { class: "num" }, h.custo_conhecido_brl === null ? "Indisponível" : fmtMoedaBrl(h.custo_conhecido_brl)),
                 el("td", { class: "num" }, m.custo_confirmado_brl === null ? "Indisponível" : fmtMoedaBrl(m.custo_confirmado_brl)),
                 el("td", { class: "num" }, m.custo_estimado_brl === null ? "Indisponível" : fmtMoedaBrl(m.custo_estimado_brl)),
-                el("td", { class: "num" }, fmtInt(m.chamadas_cache ?? 0)),
+                el("td", { class: "num" }, m.chamadas_cache === null ? "Indisponível" : fmtInt(m.chamadas_cache ?? 0)),
                 el("td", { class: "num" }, el("span", { class: `badge ${stR.classe}` }, stR.rotulo))
               );
             })
@@ -313,7 +344,9 @@ export async function montarCustos(container, ctx) {
         )
       ),
       (dados.por_provedor || []).length === 0
-        ? el("div", { class: "chart-empty" }, "Sem eventos de provedor no mês atual.")
+        ? el("div", { class: "chart-empty" }, bancoIndisponivel
+            ? "Indisponível — falha ao consultar o banco D1."
+            : "Sem eventos de provedor no mês atual.")
         : el("div", { class: "table-wrap" },
             el("table", { class: "data-table" },
               el("thead", null,
@@ -377,15 +410,19 @@ export async function montarCustos(container, ctx) {
         }
         try {
           const unitType = tUnidadeTipo.value;
+          const parseNumInput = (inp) => {
+            const raw = String(inp.value ?? "").trim();
+            return raw === "" ? null : Number(raw);
+          };
           await apiAdmin.criarTarifa({
             provedor: tProv.value.trim().toLowerCase(),
             modelo: tMod.value.trim(),
             moeda: tMoeda.value,
-            cambio_brl: Number(tCambio.value),
+            cambio_brl: parseNumInput(tCambio),
             unit_type: unitType,
             ...(unitType === "tokens"
-              ? { tarifa_entrada: Number(tEntrada.value), tarifa_saida: Number(tSaida.value) }
-              : { tarifa_unidade: Number(tUnidadeVal.value) }),
+              ? { tarifa_entrada: parseNumInput(tEntrada), tarifa_saida: parseNumInput(tSaida) }
+              : { tarifa_unidade: parseNumInput(tUnidadeVal) }),
             confianca: tConfianca.value,
             nota: tNota.value.trim(),
           });

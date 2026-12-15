@@ -86,6 +86,9 @@ export const ROTULOS_ERRO_TELEMETRIA = Object.freeze({
   desligado: "Recurso desligado",
   sem_chave: "Sem chave configurada",
   cota_excedida: "Cota excedida",
+  limite_rpm_excedido: "Limite RPM excedido",
+  limite_tpm_excedido: "Limite TPM excedido",
+  erro_config_d1: "Erro de configuração D1",
   sem_consentimento: "Sem consentimento",
   desconhecido: "Desconhecido",
 });
