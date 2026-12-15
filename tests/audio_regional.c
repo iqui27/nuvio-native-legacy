@@ -188,6 +188,37 @@ int main(void) {
     /* Preferencia generica nao e tocada pelo nome. */
     espera("pref es generica nome ordem", audioesc_escolher_com(tg, 2, NULL, "es", NULL, NULL, NULL), 0);
   }
+  { /* Portugues: mesmas regras nas duas ordens. Conflito "Brasil / Portugal"
+     * e neutro; a pista certa vence neutra anterior. */
+    AudioCand pt[3];
+    memset(pt, 0, sizeof pt);
+    pt[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    pt[1] = (AudioCand){ "por", "eac3", "Dublado Brasil", 6, 0, 1, 1 };
+    pt[2] = (AudioCand){ "por", "eac3", "Portugal 5.1", 6, 0, 1, 2 };
+    espera("Brasil vence neutra anterior pt-br", audioesc_escolher_com(pt, 3, NULL, "pt-br", NULL, NULL, NULL), 1);
+    espera("Portugal vence neutra anterior pt-pt", audioesc_escolher_com(pt, 3, NULL, "pt-pt", NULL, NULL, NULL), 2);
+    AudioCand cpt[2];
+    memset(cpt, 0, sizeof cpt);
+    cpt[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    cpt[1] = (AudioCand){ "por", "eac3", "Brasil / Portugal", 6, 0, 1, 1 };
+    espera("conflito br/pt pt-br ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    espera("conflito br/pt pt-pt ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    cpt[1] = (AudioCand){ "por", "eac3", "Portugal / Brasil", 6, 0, 1, 1 };
+    espera("conflito invertido pt-br ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    espera("conflito invertido pt-pt ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    /* Pistas misturadas de familias diferentes: cada familia ve a sua —
+     * "Latino / Portugal" e portuguesa para pt-PT mesmo com "Latino" junto. */
+    AudioCand mx[2];
+    memset(mx, 0, sizeof mx);
+    mx[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    mx[1] = (AudioCand){ "por", "eac3", "Latino / Portugal", 6, 0, 1, 1 };
+    espera("mista latino+portugal pt-pt", audioesc_escolher_com(mx, 2, NULL, "pt-pt", NULL, NULL, NULL), 1);
+    espera("mista latino+portugal pt-br neutra", audioesc_escolher_com(mx, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    AudioCand mx2[2];
+    mx2[0] = mx[1]; mx2[0].numero = 0; mx2[1] = mx[0]; mx2[1].numero = 1;
+    espera("mista invertida pt-pt", audioesc_escolher_com(mx2, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    espera("mista invertida pt-br neutra", audioesc_escolher_com(mx2, 2, NULL, "pt-br", NULL, NULL, NULL), 1);
+  }
   { /* CAMINHO DE PRODUTO: o rotulo e montado por nv_rotulo_faixa a partir do
      * nome da faixa do arquivo — o que o MKV entrega — e e esse texto que o
      * seletor recebe em AudioCand.rotulo (faixas.c/video.c copiam f->rotulo).

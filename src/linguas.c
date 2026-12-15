@@ -300,24 +300,32 @@ static int rotuloTem(const char *rot, const char *palavra) {
   return 0;
 }
 
-int ling_regiao_rotulo(const char *rotulo) {
-  int l, c;
+/* Mascara de regioes lidas do nome da faixa (#777). Conflito DENTRO da
+ * familia apaga os dois bits — "Latino / Castellano" ou "Brasil / Portugal"
+ * nao dizem nada. Pistas de familias diferentes convivem: "Latino /
+ * Portugal" guarda as duas, e quem pergunta olha so a familia que lhe
+ * interessa. */
+int ling_regioes_rotulo(const char *rotulo) {
+  int m = 0;
   if (!rotulo || !*rotulo) return 0;
-  /* "latino" cobre "Latino", "Latinoamerica" e a grafia acentuada, porque o
-   * radical continua dentro da mesma palavra. "latam" e a abreviatura comum
-   * em releases. */
-  l = rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
-      rotuloTem(rotulo, "latin america");
-  c = rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
+  if (rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
+      rotuloTem(rotulo, "latin america")) m |= LING_REG_LATAM;
+  if (rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
       rotuloTem(rotulo, "espana") || rotuloTem(rotulo, "españa") ||
-      rotuloTem(rotulo, "espaÑa");
-  /* As duas regioes no mesmo nome ("Latino / Castellano") nao dizem nada:
-   * neutro, nunca a ordem em que as palavras sao testadas aqui. */
-  if (l && c) return 0;
-  if (l) return 'l';
-  if (c) return 'c';
-  if (rotuloTem(rotulo, "brasil") || rotuloTem(rotulo, "brazil")) return 'b';
-  if (rotuloTem(rotulo, "portugal")) return 'p';
+      rotuloTem(rotulo, "espaÑa")) m |= LING_REG_CAST;
+  if (rotuloTem(rotulo, "brasil") || rotuloTem(rotulo, "brazil")) m |= LING_REG_BR;
+  if (rotuloTem(rotulo, "portugal")) m |= LING_REG_PT;
+  if ((m & LING_REG_LATAM) && (m & LING_REG_CAST)) m &= ~(LING_REG_LATAM | LING_REG_CAST);
+  if ((m & LING_REG_BR) && (m & LING_REG_PT)) m &= ~(LING_REG_BR | LING_REG_PT);
+  return m;
+}
+
+int ling_regiao_rotulo(const char *rotulo) {
+  int m = ling_regioes_rotulo(rotulo);
+  if (m == LING_REG_LATAM) return 'l';
+  if (m == LING_REG_CAST) return 'c';
+  if (m == LING_REG_BR) return 'b';
+  if (m == LING_REG_PT) return 'p';
   return 0;
 }
 
