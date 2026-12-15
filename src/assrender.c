@@ -184,6 +184,15 @@ char *assrender_marcar_escrita(const char *txt, int (*eh)(unsigned), const char 
 #else
 #define ASS_DIVIDIR 0
 #endif
+/* Signs & songs marking: wherever the patched libass stores the per-event
+ * flag (libass-nv 0004, ASS_NV_API). Independent of the split passes: the
+ * dialogue fade reads nv_sign in one-pass rendering too, so the marking
+ * compiles and runs with or without them. */
+#if ASS_NOVO && defined(ASS_NV_API)
+#define ASS_SINAIS 1
+#else
+#define ASS_SINAIS 0
+#endif
 #include "gfx.h"
 #include "bidi.h"
 #include "assperf.h"
@@ -1722,7 +1731,9 @@ static void ass_b_criar_locked(void) {
   printf("[ass] custom auto: second renderer (soft pass) created\n");
   fflush(stdout);
 }
+#endif
 
+#if ASS_SINAIS
 /* SIGNS & SONGS (asssinais.h; owner 19/11/2026: libass's rule first, until
  * we know, then the partner decides alone). The lines on screen at t:
  *   nv_sign = 1   a sign (Signs & Songs track, or the line is in the partner):
@@ -2965,6 +2976,8 @@ static void *ass_worker_loop(void *unused) {
         ass_set_font_scale(assRendererB, esc);
         ass_set_selective_style_override_enabled(assRendererB, ASS_OVERRIDE_BIT_SELECTIVE_FONT_SCALE);
       }
+#endif
+#if ASS_SINAIS
       clock_gettime(CLOCK_MONOTONIC, &cuT);
       if (ass_estilo_autor_locked()) ass_marcar_sinais_locked(generation, t);
       cu[CU_SCAN] += ass_ms_desde(&cuT);
