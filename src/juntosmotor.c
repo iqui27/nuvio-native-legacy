@@ -1,5 +1,6 @@
 // Watch Together: o motor do membro — ver juntosmotor.h.
 #include "juntosmotor.h"
+#include "juntos_regras.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,7 @@ void jsm_iniciar(JsMotor *m, const char *eu, const char *plat, const char *app, 
   jsr_zerar(&m->rel);
   jss_zerar(&m->sync, nivel);
   m->velCent = 100;
+  m->qrGen = 1u;
   snprintf(m->stApp, sizeof m->stApp, "procurando");
 }
 
@@ -175,11 +177,36 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
       break;
     case JSM_SALA: {
       int eraSeq = m->sala.seq, mudouRel, mudouEp;
+      int eraAnf = m->temSala && jsm_sou_anfitriao(m);
       if (m->temSala && nova.seq < eraSeq) break;    // retrato velho atrasado na rede
       mudouRel = !m->temSala || nova.seq != eraSeq;
       mudouEp = m->temSala && strcmp(nova.ep, m->sala.ep) != 0;
       m->sala = nova;
       m->temSala = 1;
+      {
+        const JsMembro *eu = jsm_membro(m, m->eu);
+        if (eu && eu->infantil) m->infantil = 1;
+      }
+      if (m->sala.rel.estado == JSE_ESPERANDO && m->sala.nEsperando > 0 && m->sala.prazo > 0) {
+        double loc = m->rel.tem ? jsr_local(&m->rel, m->sala.prazo)
+                                : (agora + fmax(0.0, m->sala.prazo - m->sala.s));
+        m->n05PrazoLocalMs = loc > 0.0 ? (uint64_t)loc : 0u;
+        snprintf(m->n05Quem, sizeof m->n05Quem, "%s", m->sala.esperando[0]);
+        snprintf(m->n05Nome, sizeof m->n05Nome, "%s", nomeDe(m, m->sala.esperando[0]));
+      } else if (m->sala.rel.estado != JSE_ESPERANDO) {
+        m->n05PrazoLocalMs = 0u;
+        m->n05Quem[0] = m->n05Nome[0] = 0;
+      }
+      if (m->sala.controleEm > 0) {
+        double loc = m->rel.tem ? jsr_local(&m->rel, m->sala.controleEm)
+                                : (agora + fmax(0.0, m->sala.controleEm - m->sala.s));
+        m->n02PrazoLocalMs = loc > 0.0 ? (uint64_t)loc : 0u;
+        snprintf(m->n02ProximoAnf, sizeof m->n02ProximoAnf, "%s", m->sala.proximoAnf);
+        m->n02PosseConfirmada = 0;
+      } else {
+        m->n02PrazoLocalMs = 0u;
+        if (!eraAnf && jsm_sou_anfitriao(m)) m->n02PosseConfirmada = 1;
+      }
       if (mudouEp) { evento(m, JSV_EPISODIO, NULL, nova.autor, nova.ep, 0); snprintf(m->stApp, sizeof m->stApp, "procurando"); }
       if (mudouRel) {
         aplicar(m, agora);
@@ -192,10 +219,39 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     case JSM_MEMBRO: {
       int i;
       for (i = 0; i < m->sala.n; i++) if (!strcmp(m->sala.m[i].id, g.membro.id)) { m->sala.m[i] = g.membro; break; }
+      if (!strcmp(g.membro.id, m->eu) && g.membro.infantil) m->infantil = 1;
+      if (m->n05Quem[0] && !strcmp(m->n05Quem, g.membro.id) && g.membro.on &&
+          (!strcmp(g.membro.st, "pronto") || !strcmp(g.membro.st, "tocando"))) {
+        m->n05PrazoLocalMs = 0u;
+        m->n05Quem[0] = m->n05Nome[0] = 0;
+      }
       evento(m, JSV_SALA, NULL, NULL, NULL, 0);
       break;
     }
-    case JSM_AVISO: evento(m, JSV_AVISO, g.k, g.quem, g.nome[0] ? g.nome : nomeDe(m, g.quem), g.prazo); break;
+    case JSM_AVISO: {
+      const char *nm = g.nome[0] ? g.nome : nomeDe(m, g.quem);
+      if (!strcmp(g.k, "esperando") && g.prazo > 0) {
+        m->n05PrazoLocalMs = (uint64_t)fmax(0.0, agora) + (uint64_t)g.prazo * 1000u;
+        snprintf(m->n05Quem, sizeof m->n05Quem, "%s", g.quem);
+        snprintf(m->n05Nome, sizeof m->n05Nome, "%s", nm);
+      } else if ((!strcmp(g.k, "voltou") || !strcmp(g.k, "seguindo") || !strcmp(g.k, "saiu")) &&
+                 m->n05Quem[0] && !strcmp(m->n05Quem, g.quem)) {
+        m->n05PrazoLocalMs = 0u;
+        m->n05Quem[0] = m->n05Nome[0] = 0;
+      } else if (!strcmp(g.k, "anfitriao")) {
+        m->n02PrazoLocalMs = 0u;
+        m->n02PosseConfirmada = !strcmp(g.quem, m->eu) ? 1 : 0;
+      } else if (!strcmp(g.k, "ausente") && g.prazo > 0) {
+        const JsMembro *aus = jsm_membro(m, g.quem);
+        if (aus && aus->anf) {
+          m->n02PrazoLocalMs = (uint64_t)fmax(0.0, agora) + (uint64_t)g.prazo * 1000u;
+          snprintf(m->n02AntigoAnf, sizeof m->n02AntigoAnf, "%s", nm);
+          m->n02PosseConfirmada = 0;
+        }
+      }
+      evento(m, JSV_AVISO, g.k, g.quem, nm, g.prazo);
+      break;
+    }
     case JSM_REACAO: evento(m, JSV_REACAO, g.k, g.quem, nomeDe(m, g.quem), 0); break;
     case JSM_FRASE: evento(m, JSV_FRASE, g.k, g.quem, nomeDe(m, g.quem), 0); break;
     case JSM_CHAT: evento(m, JSV_CHAT, NULL, g.quem, g.txt, 0); break;
@@ -220,7 +276,10 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     case JSM_ERRO: evento(m, JSV_ERRO, g.k, NULL, NULL, 0); break;
     case JSM_AGUARDANDO: evento(m, JSV_AGUARDANDO, NULL, NULL, NULL, 0); break;
     case JSM_ACEITO: evento(m, JSV_ACEITO, NULL, NULL, NULL, 0); break;
-    case JSM_CELULAR: if (g.k[0]) evento(m, JSV_CELULAR, g.k, NULL, NULL, 0); break;
+    case JSM_CELULAR:
+      if (g.k[0] && (g.qrGen == 0u || g.qrGen == m->qrGen))
+        evento(m, JSV_CELULAR, g.k, NULL, NULL, (int)(g.qrGen ? g.qrGen : m->qrGen));
+      break;
     default: break;
   }
 }
@@ -408,7 +467,10 @@ static int simples(JsMotor *m, const char *t, const char *k) {
   return jsp_simples(b, sizeof b, t, k) > 0 ? mandar(m, b) : -1;
 }
 int jsm_reacao(JsMotor *m, const char *k) { return simples(m, "reacao", k); }
-int jsm_frase(JsMotor *m, const char *k) { return simples(m, "frase", k); }
+int jsm_frase(JsMotor *m, const char *k) {
+  if (!f10_kids_allow_send(jsm_sou_infantil(m), F10_MSG_PHRASE)) return 0;
+  return simples(m, "frase", k);
+}
 int jsm_pedir_pausa(JsMotor *m) { return simples(m, "pedir", "pausa"); }
 int jsm_aceitar(JsMotor *m, const char *quem, int ok) {
   char b[300];
@@ -433,5 +495,80 @@ int jsm_sair(JsMotor *m) {
 
 int jsm_pedir_celular(JsMotor *m, int chat) {
   char b[48];
+  if (!m) return -1;
+  m->qrGen++;
+  if (m->qrGen == 0u) m->qrGen = 1u;
+  if (jsm_sou_infantil(m)) chat = 0;
   return jsp_celular(b, sizeof b, chat) > 0 ? mandar(m, b) : -1;
+}
+
+int jsm_moderar(JsMotor *m, const char *acao, const char *quem) {
+  char b[320];
+  if (!m || !m->conectado) return -1;
+  if (!jsm_sou_anfitriao(m)) return 0;
+  if (!acao || !quem || !quem[0] || !strcmp(quem, m->eu)) return 0;
+  if (jsp_moderar(b, sizeof b, acao, quem) <= 0) return -1;
+  return mandar(m, b);
+}
+
+void jsm_definir_infantil(JsMotor *m, int infantil) {
+  if (!m) return;
+  m->infantil = infantil ? 1 : 0;
+}
+
+int jsm_sou_infantil(const JsMotor *m) {
+  const JsMembro *eu;
+  if (!m) return 0;
+  if (m->infantil) return 1;
+  eu = jsm_membro(m, m->eu);
+  return eu && eu->infantil;
+}
+
+int jsm_sucessor_confirmado(const JsMotor *m, char *nomeDst, size_t nomeCap) {
+  F10MemberBrief br[JSP_MEMBROS];
+  int i, n;
+  if (nomeDst && nomeCap > 0u) nomeDst[0] = 0;
+  if (!m || !m->temSala || m->sala.n <= 0) return 0;
+  n = m->sala.n < JSP_MEMBROS ? m->sala.n : JSP_MEMBROS;
+  for (i = 0; i < n; i++) {
+    memset(&br[i], 0, sizeof br[i]);
+    snprintf(br[i].id, sizeof br[i].id, "%s", m->sala.m[i].id);
+    snprintf(br[i].nome, sizeof br[i].nome, "%s", m->sala.m[i].nome);
+    br[i].online = m->sala.m[i].on ? 1 : 0;
+    br[i].is_host = m->sala.m[i].anf ? 1 : 0;
+  }
+  return f10_next_controller_name(br, n, m->eu, m->sala.proximoAnf, nomeDst, nomeCap);
+}
+
+int jsm_n05_ativo(const JsMotor *m, uint64_t agoraMs, uint64_t *restanteSeg,
+                  char *quemId, size_t idCap, char *nome, size_t nomeCap) {
+  uint64_t seg;
+  if (restanteSeg) *restanteSeg = 0u;
+  if (quemId && idCap > 0u) quemId[0] = 0;
+  if (nome && nomeCap > 0u) nome[0] = 0;
+  if (!m || m->n05PrazoLocalMs == 0u) return 0;
+  seg = f10_seconds(m->n05PrazoLocalMs, agoraMs);
+  if (seg == 0u) return 0;
+  if (restanteSeg) *restanteSeg = seg;
+  if (quemId && idCap > 0u) snprintf(quemId, idCap, "%s", m->n05Quem);
+  if (nome && nomeCap > 0u) snprintf(nome, nomeCap, "%s", m->n05Nome[0] ? m->n05Nome : nomeDe(m, m->n05Quem));
+  return 1;
+}
+
+int jsm_n02_ativo(const JsMotor *m, uint64_t agoraMs, uint64_t *restanteSeg,
+                  char *antigoHost, size_t hostCap, int *paraMim) {
+  uint64_t seg;
+  if (restanteSeg) *restanteSeg = 0u;
+  if (antigoHost && hostCap > 0u) antigoHost[0] = 0;
+  if (paraMim) *paraMim = 0;
+  if (!m || m->n02PrazoLocalMs == 0u || m->n02PosseConfirmada) return 0;
+  seg = f10_seconds(m->n02PrazoLocalMs, agoraMs);
+  if (restanteSeg) *restanteSeg = seg;
+  if (antigoHost && hostCap > 0u) snprintf(antigoHost, hostCap, "%s", m->n02AntigoAnf);
+  if (paraMim) *paraMim = (m->n02ProximoAnf[0] && !strcmp(m->n02ProximoAnf, m->eu)) ? 1 : 0;
+  return seg > 0u;
+}
+
+int jsm_n02_posse_confirmada(const JsMotor *m) {
+  return m && m->n02PosseConfirmada;
 }

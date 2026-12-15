@@ -419,6 +419,18 @@
     "type": "number",
     "value": 3
   },
+  "focus-row-bg": {
+    "type": "color",
+    "value": "#F2F7FC"
+  },
+  "focus-row-detail": {
+    "type": "color",
+    "value": "#405267"
+  },
+  "focus-row-ink": {
+    "type": "color",
+    "value": "#101C28"
+  },
   "focus-scale": {
     "type": "number",
     "value": 1.06
@@ -1447,6 +1459,10 @@
     "type": "color",
     "value": "#202127"
   },
+  "solid-lobby-bg": {
+    "type": "color",
+    "value": "#181A1F"
+  },
   "solid-row-focus": {
     "type": "color",
     "value": "#2B2D34"
@@ -1458,6 +1474,10 @@
   "solid-seg-on": {
     "type": "color",
     "value": "#34363E"
+  },
+  "solid-sheet-bg": {
+    "type": "color",
+    "value": "#121316"
   },
   "sp-blocks": {
     "type": "number",
@@ -1798,6 +1818,10 @@
   "v3-panel-2": {
     "type": "color",
     "value": "#1C1C21"
+  },
+  "veu-momento-vidro": {
+    "type": "color",
+    "value": "#00000099"
   },
   "veu-pergunta-vidro": {
     "type": "color",

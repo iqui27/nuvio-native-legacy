@@ -106,11 +106,31 @@ int main(void) {
   assert(juntos_conexao_caiu() == 0);
   assert(juntos_reconectando() == 1);
 
-  // 4. Non-lobby PLAYING reconnect timeout still exits gracefully with "caiu"
+  // 4. Playing reconnect timeout in player freezes in P-10/P-11 without zerar() (preserves room state)
+  //    and blocks duplicate juntos_tentar_reconectar() while retry is in flight.
   motor.sala.rel.estado = JSE_TOCANDO;
+  motor.sala.n = 2;
+  snprintf(motor.sala.m[0].id, sizeof motor.sala.m[0].id, "u-eu");
+  snprintf(motor.sala.m[1].id, sizeof motor.sala.m[1].id, "u-rafa");
+  foraDoPlayer = 0;
   caiuEm = 2000u;
   proxConexao = 0u;
   websocket(2000u + RECONECTA_TETO + 500u);
+  assert(juntos_ativo() == 1 && juntos_conexao_caiu() == 1 && juntos_reconectando() == 0);
+  assert(motor.sala.n == 2 && erroCalls == 0);
+  {
+    Uint32 genRetry = gen;
+    juntos_tentar_reconectar();
+    assert(gen == genRetry + 1u && juntos_conexao_caiu() == 0 && juntos_reconectar_em_voo() == 1);
+    /* Duplicate retry while request is already in flight must be ignored. */
+    juntos_tentar_reconectar();
+    assert(gen == genRetry + 1u);
+  }
+  // Background (outside player, foraDoPlayer == 1) timeout still exits cleanly with "caiu"
+  foraDoPlayer = 1;
+  caiuEm = 3000u;
+  proxConexao = 0u;
+  websocket(3000u + RECONECTA_TETO + 500u);
   assert(!juntos_ativo() && erroCalls == 1 && !strcmp(lastErro, "caiu"));
 
   // 5. urlCelularEm stamp & reset on pedir_celular
