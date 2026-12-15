@@ -4502,6 +4502,9 @@ void video_velocidade_recusada(void) {
   velEnviada = 100;
 }
 int  video_velocidade_bloqueada(void) { return 0; }
+int  video_audio_atraso_suportado(void) { return 0; }
+int  video_audio_atraso_obter(void) { return 0; }
+void video_audio_atraso_definir(int ms) { (void)ms; }
 void video_forcar_sdr(void) {}
 void video_encerrar(void) { video_parar(); }
 #endif

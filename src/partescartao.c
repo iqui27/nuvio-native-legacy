@@ -137,7 +137,7 @@ static const char *rotuloTipo(int tipo) {
 #define PC_CHIP_GAP 16.0f
 
 static void desenharCorpo(Uint32 agora) {
-  float a = anim, x = NV_ILHA_MARGEM_D, sobe = (1.0f - a) * 20.0f;
+  float a = anim, x = NV_ILHA_MARGEM_D, sobe = ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - a) * 20.0f;
   if (a < 0.01f || modo == PC_NADA) return;
   if (visivel) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);   // anteparo
   gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 420.0f, NV_TELA_W, 420.0f }, 0, GFX_VEU_BAIXO,
