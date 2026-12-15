@@ -18,16 +18,16 @@ Our constraints differ: native GLES textures share physical RAM with decoder sur
 
 `src/perfiltv.c` is the single executable budget source (`ptv_tex_auto_mb`, `ptv_tex_teto_mb`, `ptv_padrao`, `ptv_cache`). No duplicate per-platform budget in the cache. Existing user-selected texture ceilings remain bounded by that source. Android values reuse parallel job `e23561f55`; do not reintroduce 64 MiB TCL default.
 
-<!-- perfiltv-sha256: a5a280b25252ca9fa1ed6e8be06b12b8db10ce4cb611567a2e56ede86de5155e -->
+<!-- perfiltv-sha256: 06dcd839f6ff7bd7c98d8d4befa9077dbecd9315afc2b4e051303c186a564b14 -->
 
 One table, all platforms and RAM classes. `GPU auto/max`, `CPU`, `disk`, `body` are MiB; hero width is pixels. CPU includes active reservations and completed decoded surfaces, not a second long-lived image cache. Each active decode reserves `reservaDecodeMb` (48 MiB, table column); at most two workers, admission also obeys CPU byte cap. Upload allowance is **5 ms / 1 MiB strip** on all classes; compressed body cap **8 MiB/request**. Network columns show active worker ceilings.
 
 | Platform | RAM MB | GPU auto/max | CPU cap | Decode res. | N rows each side | Hero default | Network | Disk maximum |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| webOS | 650 | 48/64 | 64 | 48 | 1 | 1280 | 2 | 512 |
-| webOS | 1500 | 128/160 | 96 | 48 | 2 | 1920 | 4 | 512 |
-| webOS | 2400 | 128/300 | 96 | 48 | 2 | 1920 | 4 | 512 |
-| webOS | 4096 | 192/512 | 96 | 48 | 2 | 1920 | 4 | 512 |
+| webOS | 650 | 48/64 | 64 | 48 | 1 | 1280 | 2 | 32 |
+| webOS | 1500 | 128/160 | 96 | 48 | 2 | 1920 | 4 | 48 |
+| webOS | 2400 | 128/300 | 96 | 48 | 2 | 1920 | 4 | 128 |
+| webOS | 4096 | 192/512 | 96 | 48 | 2 | 1920 | 4 | 128 |
 | Tizen wgt | 650 | 64/64 | 64 | 48 | 1 | 1280 | 2 | 48 |
 | Tizen wgt | 1500 | 96/96 | 96 | 48 | 2 | 1280 | 2 | 48 |
 | Tizen wgt | 2400 | 96/96 | 96 | 48 | 2 | 1280 | 2 | 48 |

@@ -1770,10 +1770,12 @@ static int progMontar(int m) {
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
            FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
+  GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
   glAttachShader(p, vs);
-  glAttachShader(p, compila(GL_FRAGMENT_SHADER, fonte));
+  glAttachShader(p, fs);
   glBindAttribLocation(p, 0, "aPos");
   glLinkProgram(p);
+  glDeleteShader(fs);
   GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok);
   if (!ok) { char log[700]; glGetProgramInfoLog(p, 700, NULL, log);
              printf("gfx link modo %d: %s\n", m, log); return 0; }
@@ -1847,9 +1849,18 @@ int gfx_iniciar(void) {
   // Capturas (tests/*_shot): NUVIO_TAMANHO_UI=1.2 liga o "Tamanho da
   // interface" sem passar por Ajustes. No app quem define e ajustes.c.
   { const char *t = getenv("NUVIO_TAMANHO_UI"); if (t && *t) { gfx_escala_ui_definir((float)atof(t)); escUiFixa = 1; } }
+  // Defer non-startup / secondary screen shaders to first draw to slash
+  // cold-boot GLSL link time on low-end webOS GPUs without shader cache.
   for (int m = 0; m < GFX_NMODOS; m++) {
-    if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda   // sob demanda: progMontar em gfx_rect
-    if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda: progMontar em gfx_rect
+    int adiado = m == GFX_VIDRO || m >= GFX_COPIA_EASU ||
+                 m == GFX_PLAY || m == GFX_BLUR || m == GFX_DETALHE ||
+                 m == GFX_HERO_CHEIO || m == GFX_OLHO || m == GFX_FONTES ||
+                 m == GFX_SOCIAL || m == GFX_RETRATO || m == GFX_EDITORIAL ||
+                 m == GFX_ESQUELETO || m == GFX_LINHA || m == GFX_CEU ||
+                 m == GFX_JANELA || m == GFX_MINI || m == GFX_TEXTURA ||
+                 m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO ||
+                 m == GFX_PALCO_ARTE || m == GFX_COPIA_NITIDA;
+    if (adiado) continue;
     if (!progMontar(m)) return 0;
   }
   glUseProgram(progs[GFX_CARD].prog);
@@ -2098,7 +2109,7 @@ unsigned gfx_quadro_n;
 // furos). Regioes em layout de tela (x0, y0, x1, y1).
 #define VID_N 16
 #define VID_NFUROS 4
-static int vidroNVidros, vidroNFuros;
+static int vidroNVidros, vidroNFuros, vidroPularHash, vidroDegradou;
 static unsigned vidroHash;
 // One shared full-screen backdrop per frame for every glass, every target,
 // reused while nothing under the glasses changes. The old per-region path
@@ -2220,6 +2231,7 @@ static void vidroEsquecerFonte(GLuint tex) {
 // escala): entra no hash, e o que cai na tela entra na caixa vidroDesde.
 static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
                          float raio, float cr, float cg, float cb, float ca) {
+  if (vidroPularHash) return;
   const Programa *P = &progs[modo];
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
                   subAtual[0], subAtual[1], subAtual[2], subAtual[3], gfx_tex_aspect_atual,
@@ -2304,6 +2316,13 @@ void gfx_novo_quadro(void) {
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
   vidroHash = 2166136261u; vidroNVidros = 0; vidroNFuros = 0;
+  vidroPularHash = !ajustes_vidro() || !ajustes_vidro_fosco() || efeitosMinimos ||
+                   ajustes_vidro_qualidade() == 1 ||
+                   (vidroDegradou && ajustes_vidro_qualidade() == 0);
+  if (vidroPularHash) {
+    fundoValido = 0;
+    memset(vidroSlotValido, 0, sizeof vidroSlotValido);
+  }
   memset(vidroDep, 0, sizeof vidroDep);
   memcpy(vidroLeAnt, vidroLeCur, sizeof vidroLeAnt); memset(vidroLeCur, 0, sizeof vidroLeCur);
   memcpy(vidroRegAnt, vidroRegCur, sizeof vidroRegAnt); vidroNRegAnt = vidroNRegCur; vidroNRegCur = 0;
@@ -2458,14 +2477,17 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;
+  if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
   if (modo == GFX_VIDRO && !progs[modo].prog) return;   // gfx_vidro so chega aqui com o programa pronto
-  if (modo >= GFX_COPIA_EASU && !progs[modo].prog) {
-    // Opt-in upscaler: link on first use; a failed link falls back to the bilinear copy.
+  if (!progs[modo].prog) {
     static int falhou[GFX_NMODOS];
-    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+    if (falhou[modo] || !progMontar(modo)) {
+      falhou[modo] = 1;
+      if (modo >= GFX_COPIA_EASU) { modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+      else return;
+    }
     progAtual = -1;
   }
-  if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
   // Grupo a 0 = "desenhar sem aparecer" (quem mede uma previa ou pede as
   // texturas de uma cena que ainda nao entrou): todo modo multiplica o alfa
   // pelo grupo, entao nada chegaria a tela — nao gasta a GPU com isso.
@@ -3552,7 +3574,7 @@ int gfx_vidro_com_fonte, gfx_vidro_chapados;
 #define GOV_JANELA 150
 #define GOV_SEGUIDAS 4
 int gfx_vidro_area;   // glass area (px^2) drawn this frame
-static int govN, govLentos, govSeguidas, vidroDegradou, govProva, govFim, govSig, govSigBase, govDifere;
+static int govN, govLentos, govSeguidas, govProva, govFim, govSig, govSigBase, govDifere;
 static double govSoma, govBase;
 int gfx_vidro_degradado(void) { return vidroDegradou; }
 void gfx_vidro_governar_zerar(void) { govN = govLentos = govSeguidas = vidroDegradou = govProva = govFim = govSig = govSigBase = govDifere = 0; govSoma = govBase = 0.0; }   // tests

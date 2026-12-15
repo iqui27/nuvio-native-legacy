@@ -94,13 +94,15 @@ int ptv_gpu_utgard(const char *r) {
 int ptv_gpu_fraca(const char *r) {
   const char *m;
   if (!r) return 0;
+  // PowerVR Rogue / Vivante low-end embedded GPUs lack modern tile throughput.
+  if (strstr(r, "PowerVR") || strstr(r, "Vivante")) return 1;
   m = strstr(r, "Mali-");
   if (!m) return 0;
   m += 5;
   // Utgard (Mali-400/450/470): so GLES2, o mais fraco de todos.
   if (ptv_gpu_utgard(r)) return 1;
-  // Midgard (Mali-T6xx/T7xx/T8xx) e o "Mali-TDVX" que a Samsung rebatiza.
-  if (m[0] == 'T') return 1;
+  // Midgard (Mali-T6xx/T7xx/T8xx), Samsung "Mali-TDVX" and entry Valhall/Bifrost Mali-G31.
+  if (m[0] == 'T' || strncmp(m, "G31", 3) == 0) return 1;
   return 0;
 }
 
@@ -130,8 +132,15 @@ const char *ptv_plataforma_nome(PtvPlataforma p) {
 
 // Cache contract budgets. Keep docs/cache-capas.md and its SHA256 in sync.
 PtvCache ptv_cache(PtvPlataforma p, long mem) {
-  PtvCache c = {2, 96, 48, 8, 512, 1024, 5};
+  PtvCache c = {
+    .fileiras = 2, .decodeMb = 96, .reservaDecodeMb = 48, .corpoMb = 8,
+    .discoMb = 128, .uploadKiB = 1024, .uploadMs = 5
+  };
   if (!mem || mem < 1200) { c.fileiras = 1; c.decodeMb = 64; }
+  if (p == PTV_LG) {
+    if (!mem || mem < 1200) c.discoMb = 32;
+    else if (mem <= 1650) c.discoMb = 48;
+  }
   if (p == PTV_ANDROID) {
     c.decodeMb = ptv_tex_auto_mb(p, mem) / 2;
     if (c.decodeMb < 64) c.decodeMb = 64;

@@ -2449,6 +2449,30 @@ static void dispararLegendas(int juntar) {
 #define ADD_FIOS 12
 #endif
 
+static int addFiosExec(int fios) {
+  if (fios < 1) fios = 1;
+  if (fios > ADD_FIOS) fios = ADD_FIOS;
+#ifdef NV_WEBOS
+  /* Cache MemTotal once: 12 concurrent TLS/JSON worker threads on ~1.5 GB
+     4-core smart monitors bloat per-thread malloc arenas and starve GL. */
+  static int teto = -1;
+  if (teto < 0) {
+    long kb = 0;
+    FILE *f = fopen("/proc/meminfo", "r");
+    teto = ADD_FIOS;
+    if (f) {
+      char ln[128];
+      while (fgets(ln, sizeof ln, f))
+        if (sscanf(ln, "MemTotal: %ld kB", &kb) == 1) break;
+      fclose(f);
+      if (kb > 0 && kb / 1024 <= 1650) teto = 4;
+    }
+  }
+  if (fios > teto) fios = teto;
+#endif
+  return fios;
+}
+
 typedef struct {
   int    idx;                 // qual addon
   Stream *achados;
@@ -3034,7 +3058,7 @@ static void segundaChance(Consulta *c, int fios) {
     if (pulados) printf("%d mudo(s) seguidos pulado(s)", pulados);
     printf("\n");
     fflush(stdout);
-    if (fios > ADD_FIOS) fios = ADD_FIOS;
+    fios = addFiosExec(fios);
     for (q = 0; q < fios && q < m; q++)
       if (pthread_create(&f[criados], NULL, fioFontes, &c2) == 0) criados++;
     if (!criados) fioFontes(&c2);
@@ -3325,7 +3349,7 @@ static int consultar(const char *id, const char *tipo, const char *base, int fio
   if (c.baldes && c.nBaldes > 0) {
     pthread_t f[ADD_FIOS];
     int criados = 0;
-    if (fios > ADD_FIOS) fios = ADD_FIOS;
+    fios = addFiosExec(fios);
     for (q = 0; q < fios && q < c.nBaldes; q++)
       if (pthread_create(&f[criados], NULL, fioFontes, &c) == 0) criados++;
     if (!criados) fioFontes(&c);          // sem fios: em serie, mesmo resultado
@@ -3670,7 +3694,7 @@ int addons_consulta_consultar(const AddonsConsulta *snapshot, const char *id, co
     if (!extraVivo[i]) fioExtraCapturado(&extras[i]);
   }
   pthread_t f[ADD_FIOS]; int vivos = 0;
-  if (fios < 1) fios = 1; if (fios > ADD_FIOS) fios = ADD_FIOS;
+  fios = addFiosExec(fios);
   for (int i = 0; snapshot->n && i < fios; i++)
     if (pthread_create(&f[vivos], NULL, fioConsultaCapturada, &c) == 0) vivos++;
   if (snapshot->n && !vivos) fioConsultaCapturada(&c);

@@ -283,6 +283,8 @@ int  txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia);
 // 1080p). As fontes sao abertas nesse tamanho e a linha devolvida continua
 // medindo em unidades de layout — ver text.c.
 int  txt_iniciar(const char *dirRecursos, float escala);
+void txt_definir_escala(float escala);
+void txt_definir_orcamento_ms(double ms);
 void txt_encerrar(void);
 
 // Devolve linha cacheada. Cor em 0..255. Nunca devolve NULL; em falha, w/h = 0.

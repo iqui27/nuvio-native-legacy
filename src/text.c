@@ -213,6 +213,13 @@ static double msIniQuadro;
 // aparecer junto. Em regime nada muda: sem linha nova, nada e rasterizado.
 #define TXT_MS_QUADRO  24.0
 #define TXT_MAX_QUADRO 64
+static double txtMsQuadro = TXT_MS_QUADRO;
+
+void txt_definir_orcamento_ms(double ms) {
+  if (ms < 2.0) ms = 2.0;
+  if (ms > TXT_MS_QUADRO) ms = TXT_MS_QUADRO;
+  txtMsQuadro = ms;
+}
 
 void txt_novo_quadro(void) {
   rastNesteQuadro = 0; quadroTxt++;
@@ -1312,6 +1319,32 @@ static void camadaAtualizar(void) {
   camada = k;
 }
 
+void txt_definir_escala(float escala) {
+  if (escala < 0.5f) escala = 1.0f;
+  if (fabsf(escala - escalaTxt) < 0.01f) return;
+  escalaTxt = escala;
+  limparCacheTexto();
+  for (int k = 0; k < TXT_NCAM; k++) importadasFechar(k);
+  importadasRevisao = 0;
+  arabeBoldFechar();
+  for (int f = 0; f < TXT_FAMILIA_N; f++) {
+    liberarFamilia((TxtFamilia)f);
+    familiaTentada[f] = 0;
+  }
+  for (int i = 0; i < TXT_LEG_N; i++) {
+    if (fontesLegendaLG[i]) TTF_CloseFont(fontesLegendaLG[i]);
+    fontesLegendaLG[i] = NULL;
+  }
+  memset(tentouLegendaLG, 0, sizeof tentouLegendaLG);
+  for (int i = 0; i < TXT_NFONTES; i++)
+    for (int e = 0; e < ESC_N; e++)
+      for (int c = 0; c < RES_CAND; c++)
+        if (reservas[e][c][i]) { TTF_CloseFont(reservas[e][c][i]); reservas[e][c][i] = NULL; }
+  memset(reservaFalhou, 0, sizeof reservaFalhou);
+  for (int k = 1; k < TXT_NCAM; k++) fecharCamadaAmpliada(k);
+  fdEsquecer();
+}
+
 int txt_iniciar(const char *dirRecursos, float escala) {
   if (escala < 0.5f) escala = 1.0f;
   escalaTxt = escala;
@@ -1786,7 +1819,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   // Orcamento estourado: devolve vazio e tenta de novo no proximo quadro. A
   // linha aparece com um quadro de atraso em vez de travar o atual.
   if (rastNesteQuadro >= TXT_POR_QUADRO &&
-      (rastNesteQuadro >= TXT_MAX_QUADRO || txt_ms - msIniQuadro >= TXT_MS_QUADRO)) {
+      (rastNesteQuadro >= TXT_MAX_QUADRO || txt_ms - msIniQuadro >= txtMsQuadro)) {
     txt_pendentes++;
     return vazia;
   }
