@@ -189,6 +189,7 @@ static int cenaGuiada(void);
 static int cenaPergunta(void);
 static int perguntaGuiada(const SenseBloco *bl);
 static void dialLarguras(float w[3]);
+static int cenaJanela(void);
 static void desenharPassosGuia(const SenseBloco *bl, float cx, float base, float a);
 static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0]; }
 static int acaoEHero(const SenseBloco *b);
@@ -214,6 +215,7 @@ static float larguraSense(void) {
   if (S.est == SENSE_EST_ERRO) return 1024;                       /* O1-06 xC9fh */
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos >= 1) {
     const SenseBloco *b = S.resp.blocos;
+    if (b->tipo == SENSE_B_TITULOS && cenaJanela()) return 1300;   /* HIAFt */
     if (b->tipo == SENSE_B_TITULOS) return (b->nTitulos == 4 || cenaPergunta()) ? 1120 : 1208;
     // O3-01..03 (SENSE.md 8): Retomar 704, Abrir 752, Indisponivel 832; com
     // capa somam a coluna dela + 28 (876 / 914 / 1012).
@@ -235,6 +237,7 @@ static float larguraSense(void) {
       return senseacao_sofa_slot_n() > 5 ? 1480 : 944;            /* O4-01 / 02 */
     }
     if (b->tipo == SENSE_B_MIX) return (b->nTitulos > 0 && b->nTitulos <= 2) ? 968 : 1480;
+    if (b->tipo == SENSE_B_TEXTO && cenaJanela()) return 1180;   /* B4nOkh */
     if (b->tipo == SENSE_B_TEXTO || b->tipo == SENSE_B_FICHA)
       return S.resp.nSugestoes > 0 && !b->nTitulos ? 1160 : 1120; /* O1-07 / O2-01 */
   }
@@ -2945,6 +2948,61 @@ static void dialCor(float u, float *r, float *g, float *b) {
   *g = C[i][1] + (C[i + 1][1] - C[i][1]) * k;
   *b = C[i][2] + (C[i + 1][2] - C[i][2]) * k;
 }
+// O6-05/06 (SENSE.md 11): "Cabe na sua noite" — a janela explicita da sessao
+// num mostrador de 12 h (arco do agora ate o fim, ponteiros na hora local) e
+// uma barra por titulo com duracao / janela. Sem duracao, sem barra.
+static int cenaJanela(void) {
+  const char *f = S.resp.fala;
+  if (senseacao_janela_segundos() <= 0 || S.est != SENSE_EST_PRONTO || S.resp.nBlocos < 1) return 0;
+  for (; f && *f; f++)
+    if (isdigit((unsigned char)f[0]) && f[1] && (f[1] == ':' || (isdigit((unsigned char)f[1]) && f[2] == ':'))) return 1;
+  return 0;
+}
+static int minutosDe(const SenseTitulo *st) {
+  const char *p = st->motivo;
+  if (p && isdigit((unsigned char)p[0]) && strstr(p, "min")) return atoi(p);
+  if (st->catIndice >= 0) {
+    const CatItem *ci = cat_item(st->catIndice);
+    const char *m = ci ? strstr(ci->meta, " min") : NULL;
+    if (m) {
+      const char *b = m;
+      while (b > ci->meta && isdigit((unsigned char)b[-1])) b--;
+      if (b < m) return atoi(b);
+    }
+  }
+  return 0;
+}
+static void desenharRelogioJanela(GfxRect r, int rotulo, float a) {
+  time_t t = time(NULL);
+  struct tm tmv;
+  float ox = r.x + r.w * 0.5f, oy = r.y + r.w * 0.5f, R = r.w * 0.5f;
+  int jan = senseacao_janela_segundos() / 60, h = 21, m = 40;
+  if (localtime_r(&t, &tmv)) { h = tmv.tm_hour; m = tmv.tm_min; }
+  gfx_cor((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, .5f, 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
+  gfx_arco((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, 8.0f, 0.0f, 1.0f, 0x27 / 255.0f, 0x33 / 255.0f, 0x4A / 255.0f, a);
+  for (int i = 0; i < 12; i++) {
+    gfx_girar((float)i * 6.2831853f / 12.0f, ox, oy);
+    gfx_cor((GfxRect){ ox - 1.0f, oy - R + 14.0f, 2.0f, i % 3 ? 6.0f : 10.0f }, 0, 0.8f, 0.85f, 0.95f, a * (i % 3 ? 0.5f : 0.9f));
+    gfx_sem_girar();
+  }
+  { float ini = ((float)(h % 12) + (float)m / 60.0f) / 12.0f, frac = (float)jan / 720.0f;
+    const int N = 16;
+    if (frac > 1.0f) frac = 1.0f;
+    for (int k = N; k >= 1; k--) {
+      float cr, cg, cb;
+      dialCor((float)(k - 1) / (N - 1), &cr, &cg, &cb);
+      gfx_arco((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, 8.0f, ini, frac * (float)k / N, cr, cg, cb, a);
+    } }
+  { float ah = ((float)(h % 12) + (float)m / 60.0f) / 12.0f * 6.2831853f, am = (float)m / 60.0f * 6.2831853f;
+    gfx_girar(ah, ox, oy); gfx_cor((GfxRect){ ox - 2.0f, oy - R * 0.45f, 4.0f, R * 0.45f }, .5f, 1, 1, 1, a); gfx_sem_girar();
+    gfx_girar(am, ox, oy); gfx_cor((GfxRect){ ox - 1.5f, oy - R * 0.68f, 3.0f, R * 0.68f }, .5f, 1, 1, 1, a); gfx_sem_girar();
+    gfx_cor((GfxRect){ ox - 5.0f, oy - 5.0f, 10.0f, 10.0f }, .5f, 1, 1, 1, a); }
+  if (rotulo) { char b[32];
+    if (jan >= 60) snprintf(b, sizeof b, i18n("%d h %02d min"), jan / 60, jan % 60);
+    else snprintf(b, sizeof b, i18n("%d min"), jan);
+    TxtLinha tl = txt_linha_bruta(TXT_PAPEL_T28M, b, 0xF3, 0xF2, 0xEF, 255);
+    txt_desenhar_alpha(tl, ox - tl.w * 0.5f, r.y + r.w + 22.0f, a); }
+}
 static void dialPilula(GfxRect r, const char *rot, const char *tecla, int claro, float a) {
   float rr = .5f;
   if (claro) gfx_cor(r, rr, 0xF0 / 255.0f, 0xF5 / 255.0f, 1.0f, a);
@@ -3604,6 +3662,8 @@ void senseui_desenhar(Uint32 agora) {
         float tw = SUI_CONT_W < 800.0f ? SUI_CONT_W : 800.0f;
         txt_bloco_bruto(TXT_PAPEL_BODY, bl->corpo, 0xD8, 0xD7, 0xD7,
                         SUI_X + SUI_PAD_X, curY + 30.0f, tw, 29.0f, a, 5);
+        if (cenaJanela())   /* B4nOkh: o relogio de 164 a direita */
+          desenharRelogioJanela((GfxRect){ SUI_X + SUI_W - SUI_PAD_BASE - 164.0f, SUI_CONT_Y - 22.0f, 164.0f, 164.0f }, 0, a);
       } else if (bl->tipo == SENSE_B_FICHA) {
         txt_bloco_bruto(TXT_PAPEL_BODY, bl->corpo, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
                         SUI_X + SUI_PAD_X, curY + 6.0f, SUI_CONT_W - 40.0f, 28.0f, a, 3);
@@ -3631,10 +3691,33 @@ void senseui_desenhar(Uint32 agora) {
           const SuiTarg *t = &S.targs[i];
           if (t->tipo != TARG_TITULO || (t->idx >> 4) != b) continue;
           int ti = t->idx & 0xF;
-          if (ti < bl->nTitulos)
+          if (ti < bl->nTitulos) {
             desenharPosterGrade(&bl->titulos[ti], t->r, S.animTarg[i], a);
+            if (cenaJanela()) {   /* HIAFt: barra de 4 com duracao / janela */
+              int mins = minutosDe(&bl->titulos[ti]), jan = senseacao_janela_segundos() / 60;
+              if (mins > 0 && jan > 0) {
+                GfxRect tr = { t->r.x, t->r.y + t->r.h - 6.0f, t->r.w, 4.0f };
+                float fr = (float)mins / (float)jan;
+                gfx_cor(tr, .5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+                if (fr > 1.0f) fr = 1.0f;
+                { float pos[2] = { 0, 1 }; unsigned al = (unsigned)(255.0f * a);
+                  unsigned cor[2] = { 0x54F5FF00u | al, 0xB79AFF00u | al };
+                  gfx_degrade((GfxRect){ tr.x, tr.y, tr.w * fr, 4.0f }, 2.0f, 1, 2, pos, cor); }
+              }
+            }
+          }
           registrarAlvoRecorte(i, t->r);
         }
+        if (cenaJanela())
+          { /* HIAFt: o relogio encosta no ultimo poster, centrado nele */
+            float dx = 0.0f, dy = curY + 44.0f, ph = 196.0f;
+            for (int i = 0; i < S.nTargs; i++) {
+              const SuiTarg *t = &S.targs[i];
+              if (t->tipo != TARG_TITULO || (t->idx >> 4) != b) continue;
+              if (t->r.x + t->r.w > dx) { dx = t->r.x + t->r.w; dy = t->r.y; ph = t->r.w * 1.5f; }
+            }
+            if (dx <= 0.0f) dx = SUI_X + SUI_W - SUI_PAD_BASE - 228.0f;
+            desenharRelogioJanela((GfxRect){ dx + 32.0f, dy + ph * 0.5f - 98.0f, 196.0f, 196.0f }, 1, a); }
       } else if (bl->tipo == SENSE_B_COMPARAR) {
         int cols = bl->nTitulos > 3 ? 3 : bl->nTitulos;
         for (int i = 0; i < S.nTargs; i++) {

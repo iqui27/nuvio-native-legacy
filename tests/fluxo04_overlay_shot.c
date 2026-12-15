@@ -1392,6 +1392,7 @@ int main(int argc, char **argv) {
 
   // O6-05 cabe-na-sua-noite (HIAFt) · foco no 1o titulo
   {
+    senseacao_janela_definir(110 * 60);   /* "tenho 1 h 50" */
     fabricarCabeNoite(1);
     senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
     bombearOverlay(4);
@@ -1400,10 +1401,12 @@ int main(int argc, char **argv) {
 
   // O6-06 cabe-na-sua-noite-sem-titulos (B4nOkh) · foco na 1a sugestao
   {
+    senseacao_janela_definir(20 * 60);
     fabricarCabeNoite(0);
     senseui_shot_definir_foco(SHOT_TARG_SUG_RESP, -1);
     bombearOverlay(4);
     fotoOverlay("O6-06", "B4nOkh");
+    senseacao_janela_definir(0);
   }
   // ============================ O7 · pergunta e diagnostico ================
 
