@@ -94,4 +94,27 @@ corpo3=$(awk '/^static void iaExtrair\(/,/^}/' src/streams.c)
 if ! printf '%s' "$corpo3" | grep -q 'codecDaFonte'; then
   echo "fonteia: codec da candidata fora do codecDaFonte"; exit 1
 fi
+
+# CONTRATO: a corrida paralela consulta a prioridade viva (iaPrioridadeCorrida
+# via fonteparalela_soltando_prio) — o caso dos links diretos, em que a
+# resposta do worker chega no meio da verificacao e tem de valer na decisao
+# definitiva sem acrescentar espera. Sem o gancho, a recomendacao so valeria
+# para tentativas seguintes (a lacuna comprovada no Android).
+corpoEntrada=$(awk '/^int stream_primeira_boa_sessao\(/,/^}/' src/streams.c)
+if ! printf '%s' "$corpoEntrada" | grep -q 'fonteparalela_soltando_prio' ||
+   ! printf '%s' "$corpoEntrada" | grep -q 'iaPrioridadeCorrida'; then
+  echo "fonteia: corrida paralela sem a prioridade viva do worker"; exit 1
+fi
+# a prioridade nunca pode pegar verTrava (a varredura a chama com a trava da
+# corrida na mao — inversao de travas) nem esperar nada
+corpoPrio=$(awk '/^static const int \*iaPrioridadeCorrida\(/,/^}/' src/streams.c)
+[ -n "$corpoPrio" ] || { echo "fonteia: iaPrioridadeCorrida ausente"; exit 1; }
+if printf '%s' "$corpoPrio" | grep -q 'verTrava\|rede_postar\|sleep\|esperarOrdem'; then
+  echo "fonteia: iaPrioridadeCorrida nao pode bloquear nem pegar verTrava"; exit 1
+fi
+# sem ordem pronta a resposta e NULL — a corrida segue exatamente como antes
+printf '%s' "$corpoPrio" | grep -q 'fonteia_ordem_pronta' || { echo "fonteia: prioridade sem consultar a ordem pronta"; exit 1; }
+printf '%s' "$corpoPrio" | grep -q 'return NULL' || { echo "fonteia: prioridade sem fallback NULL"; exit 1; }
+echo "fonteia: contrato da prioridade viva ok"
+
 echo "fonteia: contrato de capacidades ok"

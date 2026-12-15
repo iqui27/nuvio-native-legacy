@@ -39,6 +39,19 @@ int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verific
                            FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
                            void (*soltarU)(void *u));
 
+// A MESMA, com PRIORIDADE VIVA na varredura: a cada rodada de decisao o scan
+// pergunta a prio(prioU, k) a ordem de preferencia das posicoes (permutacao de
+// 0..k-1; NULL = a ordem da fila, como sempre). Quem devolve a ordem e a
+// escolha da rodada: a resposta do worker de IA que chega no meio da corrida
+// passa a valer na mesma hora, sem nenhum fio a mais e sem esperar nada alem
+// do que a ordem de preferencia ja custava — a regra "a mais rapida de uma
+// fonte pior nunca passa na frente" continua, so que com a ordem melhor
+// informada. O retorno da prio tem de valer ate a chamada seguinte.
+typedef const int *(*FontePrio)(void *u, int k);
+int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar verificar,
+                                FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltarU)(void *u), FontePrio prio, void *prioU);
+
 // Quantas das primeiras da fila entram na conferencia conjunta: o PREFIXO de
 // fila[] (ate `max`) em que pronta(fila[i]) e verdadeiro — fontes ja em cache no
 // debrid. A primeira que nao esta pronta corta a corrida: dai em diante tudo e

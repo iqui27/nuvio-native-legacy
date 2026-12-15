@@ -11,13 +11,16 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 cc ${flags[@]+"${flags[@]}"} -O1 -g -Wall -Wextra -Isrc src/fonteparalela.c src/fonteauto.c tests/fonteparalela.c -o "$bin" -lpthread
 "$bin"
 
+# A chamada e a _prio: a varredura da corrida pergunta a prioridade viva a
+# cada rodada, para a recomendacao do worker de IA que chega no meio da
+# verificacao valer na decisao definitiva sem acrescentar espera (fonteia).
 # CONTRATO: o paralelismo so existe atras do ajuste (ligado de fabrica), so nas
 # primeiras 3 E so para fontes ja em cache no debrid (fonteparalela_prefixo +
 # prontaNoDebrid: nao foraCache, nao torrent), e so em "Melhor fonte". Fonte fora
 # do cache segue uma por vez (issue #130): conferi-la baixaria de verdade.
 corpo=$(awk '/^int stream_primeira_boa_sessao\(/,/^}/' src/streams.c)
 if ! printf '%s' "$corpo" | grep -q 'ajustes_fonte_conferir_varias()' ||
-   ! printf '%s' "$corpo" | grep -q 'fonteparalela_soltando('; then
+   ! printf '%s' "$corpo" | grep -q 'fonteparalela_soltando_prio('; then
   echo "fonteparalela: stream_primeira_boa nao usa fonteparalela atras do ajuste"; exit 1
 fi
 # A Conferencia da corrida nao pode ser a da pilha: os fios que seguem

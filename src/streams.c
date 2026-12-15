@@ -3732,6 +3732,49 @@ static void loteDisparar(void) {
 // desiste no meio e uma reproducao iniciada jamais troca. Sem ordem pronta
 // (API lenta, fora do ar, sem consentimento) e exatamente o fonteauto_primeira
 // de sempre — nenhum microsegundo a mais de espera.
+// PRIORIDADE VIVA NA CORRIDA (links diretos e cacheadas): a decisao definitiva
+// da corrida paralela e a varredura, e ela acontece dezenas a centenas de ms
+// DEPOIS da resposta do worker chegar nos casos reais medidos (resposta em
+// poucos ms; o primeiro pedido grande de dados so sai 72-116 ms depois). Ate
+// aqui a ordem pronta so valia ANTES da corrida comecar; agora a varredura
+// pergunta a cada rodada e a recomendacao que chega no meio da verificacao ja
+// vale na decisao — sem acrescentar espera (a regra da corrida sempre foi
+// preferir ordem a velocidade; so muda QUEM informa a ordem), sem ignorar
+// compatibilidade (as candidatas da corrida ja passaram pelas regras ao entrar
+// na fila) e sem tocar em escolha manual (a corrida nem existe fora do MELHOR).
+// Sem verTrava de proposito: a varredura chama com a trava da corrida na mao e
+// verificarOuParar usa verTrava — pegar verTrava aqui inverteria a ordem das
+// travas. Os estaticos de disparo sao escritos uma vez por geracao, no mesmo
+// fio, antes da corrida, e nao mudam durante ela; a ordem em si sai do estado
+// do fonteia, que tem a trava propria por dentro.
+typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; } IaPrioCtx;
+static const int *iaPrioridadeCorrida(void *u, int k) {
+  IaPrioCtx *cx = u;
+  int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
+  if (!cx || k > FONTEPARALELA_MAX) return NULL;
+  if (iaMapaN < 1 || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return NULL;
+  for (q = 0; q < k; q++) {
+    int r = -1;
+    for (i = 0; i < iaMapaN; i++) if (iaMapaLista[i] == cx->fila[q]) { r = rank[i]; break; }
+    rankPos[q] = r;
+    cx->ord[q] = q;
+  }
+  // ordenacao estavel por insercao: ranqueadas na ordem do worker primeiro,
+  // nao ranqueadas depois, na ordem original — a mesma lei de fonteia_aplicar.
+  for (q = 1; q < k; q++) {
+    int v = cx->ord[q], j;
+    long rv = rankPos[v] >= 0 ? rankPos[v] : 0x40000000L;
+    for (j = q - 1; j >= 0; j--) {
+      long rj = rankPos[cx->ord[j]] >= 0 ? rankPos[cx->ord[j]] : 0x40000000L;
+      if (rj <= rv) break;
+      cx->ord[j + 1] = cx->ord[j];
+    }
+    cx->ord[j + 1] = v;
+  }
+  for (qq = 0; qq < k; qq++) if (cx->ord[qq] != qq) return cx->ord;
+  return NULL;   // ordem do worker igual a da fila: nada a informar
+}
+
 static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falhou, void *u, int *tocadas) {
   int q, conta = 0;
   for (q = 0; q < nf; q++) {
@@ -3877,8 +3920,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       d->c.filtro = c.filtro;
       atomic_init(&d->c.abortou, (int)c.abortou);
       atomic_init(&d->refs, 2);
-      escolhida = fonteparalela_soltando(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
-                                         20000, soltarConf);
+      IaPrioCtx pc;
+      pc.fila = fila;
+      escolhida = fonteparalela_soltando_prio(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
+                                              20000, soltarConf, iaPrioridadeCorrida, &pc);
       tocadas = t1;
       if (escolhida < 0 && !d->c.abortou && nf > kk) {
         escolhida = iaSerie(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);

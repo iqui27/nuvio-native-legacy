@@ -42,6 +42,21 @@ static void soltarCena(void *u) {
   free(c);
 }
 
+// PRIORIDADE VIVA: permutacao controlada pelo teste; "viva" de verdade —
+// o scan pergunta a cada rodada, e a resposta pode mudar no meio da corrida.
+typedef struct { const int *ord; int chave; } PrioT;
+static const int *prioFixa(void *u, int k) {
+  PrioT *pt = u; (void)k;
+  return pt->ord;
+}
+// Reordena so depois que as duas verificacoes ja comecaram — como a resposta
+// do worker que chega com a corrida em andamento.
+static const int *prioTardia(void *u, int k) {
+  PrioT *pt = u; (void)k;
+  return pt->chave ? pt->ord : NULL;
+}
+static int invertida[4] = { 1, 0, 2, 3 };
+
 int main(void) {
   int fila[8] = { 0, 1, 2, 3, 4, 5, 6, 7 }, tocadas, r;
   long t0;
@@ -118,6 +133,33 @@ int main(void) {
     soltos = 0;
     r = fonteparalela_soltando(fila, 0, 2, verificar, falhou, NULL, &tocadas, 0, NULL);
     CONFERE(r == -1, "fila vazia sem soltarU"); }
+
+  // 9. PRIORIDADE VIVA (o caso dos links diretos, fonteia): a decisao da
+  // corrida segue a ordem informada pelo gancho, nao a da fila.
+  { PrioT pt;
+    cena(&c); c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 5; c.ms[1] = 5;
+    pt.ord = invertida;
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    CONFERE(r == 1, "gancho invertido: a segunda da fila vence (r=%d)", r);
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, NULL, NULL);
+    CONFERE(r == 0, "sem gancho: a primeira da fila vence, como sempre (r=%d)", r);
+    // A que falha nunca vence por prioridade — o gancho so reordena quem serve.
+    c.boa[1] = 0;
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    CONFERE(r == 0, "prioridade nao ressuscita a que falhou (r=%d)", r);
+    // Resposta tardia no meio da corrida: posicao 0 lenta (200 ms), posicao 1
+    // rapida (5 ms). O gancho comeca NULL (ordem da fila) e vira invertida
+    // aos 20 ms — antes da 0 terminar. Sem gancho a 0 venceria porque a
+    // varredura prefere a ordem da fila; com a inversao tardia a 1 vence.
+    c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 200; c.ms[1] = 5;
+    pt.chave = 0; pt.ord = invertida;
+    { pthread_t flip;
+      // liga a chave daqui a pouco, em fio auxiliar simples
+      void *liga(void *a) { usleep(20000); ((PrioT *)a)->chave = 1; return NULL; }
+      pthread_create(&flip, NULL, liga, &pt); pthread_detach(flip); }
+    r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioTardia, &pt);
+    CONFERE(r == 1, "recomendacao chegando no meio da corrida vale na decisao (r=%d)", r);
+    usleep(300000); }
 
   if (falhas) { printf("fonteparalela: %d falha(s)\n", falhas); return 1; }
   printf("fonteparalela: ok\n");

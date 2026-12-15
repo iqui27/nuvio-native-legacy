@@ -17,6 +17,8 @@ struct Par {
   FonteFalhou fal;
   void *u;
   void (*soltarU)(void *u);
+  FontePrio prio;
+  void *prioU;
   Item item[FONTEPARALELA_MAX];
 };
 
@@ -51,9 +53,9 @@ int fonteparalela(const int *fila, int n, int k, FonteVerificar verificar,
   return fonteparalela_soltando(fila, n, k, verificar, falhou, u, tocadas, prazoMs, NULL);
 }
 
-int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verificar,
-                           FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
-                           void (*soltarU)(void *u)) {
+int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar verificar,
+                                FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltarU)(void *u), FontePrio prio, void *prioU) {
   Par *p;
   int q, venceu = -1;
   struct timespec fim;
@@ -68,6 +70,7 @@ int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verific
   pthread_cond_init(&p->cv, NULL);
   p->k = k; p->refs = 1 + k;
   p->ver = verificar; p->fal = falhou; p->u = u; p->soltarU = soltarU;
+  p->prio = prio; p->prioU = prioU;
   for (q = 0; q < k; q++) {
     pthread_t t;
     p->item[q].p = p; p->item[q].q = q; p->item[q].indice = fila[q];
@@ -83,8 +86,14 @@ int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verific
   }
   pthread_mutex_lock(&p->m);
   for (;;) {
-    int espera = 0;
-    for (q = 0; q < k; q++) {
+    int espera = 0, qq;
+    // A prioridade e consultada a cada rodada: quem responde so le memoria
+    // propria — nao toca em nada da corrida — e o resultado vale ate a
+    // proxima chamada, entao pode ser lido aqui dentro sem risco.
+    const int *ord = p->prio ? p->prio(p->prioU, k) : NULL;
+    for (qq = 0; qq < k; qq++) {
+      q = ord ? ord[qq] : qq;
+      if (q < 0 || q >= k) continue;
       if (p->estado[q] == P_SERVE) { venceu = fila[q]; break; }
       if (p->estado[q] == P_ESPERA) { espera = 1; break; }
     }
@@ -96,6 +105,13 @@ int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verific
   pthread_mutex_unlock(&p->m);
   soltar(p);
   return venceu;
+}
+
+int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verificar,
+                           FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                           void (*soltarU)(void *u)) {
+  return fonteparalela_soltando_prio(fila, n, k, verificar, falhou, u, tocadas, prazoMs,
+                                     soltarU, NULL, NULL);
 }
 
 int fonteparalela_prefixo(const int *fila, int n, int max, int (*pronta)(int i, void *u), void *u) {
