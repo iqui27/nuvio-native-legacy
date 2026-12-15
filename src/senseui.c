@@ -170,6 +170,20 @@ static int acaoTemProgresso(const SenseBloco *bl);
 // SENSE.md 1 (etapa 3): a parcial da voz NAO tira a escuta da pilula; so a
 // edicao (texto digitado em S.frase) abre a superficie expandida.
 static int perguntaTempo(const SenseBloco *bl);
+static int diagChartBarras(const SenseBloco *bl, int *vals, int *pauses);
+// O7-04..06 (V0kx8c/padeP/wQKcx): faixa de cima = medidor + grafico (com
+// amostras), quadro de estado (sem sessao) ou so a linha de apoio (falha
+// recuperavel); depois os 3 cartoes de etapa e as acoes numa fileira.
+static int diagTemPilula(const SenseBloco *bl) {
+  for (int k = 0; bl && k < bl->nFatos; k++) if (!strncmp(bl->fatos[k][0], "pill:", 5)) return 1;
+  return 0;
+}
+static float diagTopoH(const SenseBloco *bl) {
+  int v[30], pz[30];
+  if (diagChartBarras(bl, v, pz) > 0) return 276.0f + 28.0f;
+  if (diagTemPilula(bl)) return 54.0f;
+  return 114.0f + 26.0f;
+}
 static int cenaTempo(void);
 static int cenaGuiada(void);
 static int cenaPergunta(void);
@@ -214,7 +228,7 @@ static float larguraSense(void) {
     if (b->tipo == SENSE_B_ACAO && b->acaoTipo == SENSE_AC_SOFA) return b->nTitulos > 0 ? 1088 : 968;   /* O4-04/06 · O4-05 */
     if (b->tipo == SENSE_B_COMPARAR) return b->nTitulos >= 3 ? 1480 : 1264;
     if (b->tipo == SENSE_B_TV) return 1380;
-    if (b->tipo == SENSE_B_DIAG) return 1200;
+    if (b->tipo == SENSE_B_DIAG) { int v[30], pz[30]; return diagChartBarras(b, v, pz) > 0 ? 1440 : 1200; }   /* padeP 1440 */
     if (b->tipo == SENSE_B_SOFA) {
       if (senseacao_sofa_ativo()) return 1088;                    /* O4-04/06 */
       return senseacao_sofa_slot_n() > 5 ? 1480 : 944;            /* O4-01 / 02 */
@@ -442,7 +456,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
       // 4 cartoes + pilula Pular + a nota "You skipped ..." do JJRj8.
       return 9.0f + 2.0f * 120.0f + 16.0f + 20.0f + 56.0f + 40.0f;
     case SENSE_B_DIAG:
-      return 556.0f;
+      return 46.0f + diagTopoH(bl) + 206.0f + (diagTemPilula(bl) ? 28.0f + 56.0f : 0.0f) + 24.0f;
   }
   return 0.0f;
 }
@@ -1112,51 +1126,25 @@ static void construirTargets(float dt) {
         }
         }
       } else if (bl->tipo == SENSE_B_DIAG) {
-        // V0kx8c: os 3 nos da cadeia sao focaveis (o 1º e o foco esperado
-        // do wQKcx) e as pilulas de acao moram sob o no da falha. fatos[4+n]
-        // carrega "pill:tentar"/"pill:sec" com o rotulo em [n][1].
-        float chainY = curY + 8.0f + 250.0f;
-        float nodeD = 72.0f;
-        float spanT = SUI_CONT_W - nodeD;
-        float xs[3] = { SUI_X + SUI_PAD_X + 40.0f,
-                        SUI_X + SUI_PAD_X + spanT * 0.5f,
-                        SUI_X + SUI_PAD_X + spanT - 180.0f };
-        for (int nn = 0; nn < 3; nn++) {
-          // wQKcx: o anel de foco contorna o no INTEIRO — o circulo mais a
-          // linha mais larga de rotulo/detalhe (que nascem no x do circulo e
-          // correm para a direita) e a folga lateral. Medida dinamica: os
-          // detalhes longos ("Online · throughput not measured (nothing
-          // played)") nao podem ser atravessados pela borda da caixa.
-          float wRot = 0.0f, wDet = 0.0f, wNo;
-          if (bl->nFatos > 1 + nn) {
-            wRot = (float)txt_largura(TXT_PAPEL_BODY_L, bl->fatos[1 + nn][0]);
-            wDet = (float)txt_largura(TXT_PAPEL_CAPTION, bl->fatos[1 + nn][1]);
-            if (wDet > 290.0f) wDet = 290.0f;   // quebra em 290 no desenho
-          }
-          wNo = wRot > wDet ? wRot : wDet;
-          if (wNo < nodeD) wNo = nodeD;
+        /* 3 cartoes de etapa focaveis e a fileira de acoes embaixo */
+        float cy = curY + 46.0f + diagTopoH(bl);
+        float cw = (SUI_CONT_W - 44.0f) / 3.0f;
+        for (int nn = 0; nn < 3; nn++)
           addTargetId(TARG_ACAO_SEC, nextRow, 100 + nn,
-                      (GfxRect){ xs[nn] - 14.0f, chainY - 14.0f, wNo + 32.0f, nodeD + 150.0f },
-                      NULL, "no");
-        }
+                      (GfxRect){ SUI_X + SUI_PAD_X + (float)nn * (cw + 22.0f), cy, cw, 206.0f }, NULL, "no");
         nextRow++;
-        {
-          float px2 = xs[2] - 14.0f;
-          float py2 = chainY + nodeD + 120.0f;
+        { float px2 = SUI_X + SUI_PAD_X, py2 = cy + 206.0f + 28.0f;
           for (int k = 0; k < bl->nFatos; k++) {
             if (strncmp(bl->fatos[k][0], "pill:", 5)) continue;
             const char *tipo = bl->fatos[k][0] + 5;
-            int comIco = !strcmp(tipo, "sec") || !strcmp(tipo, "tentar");
-            float w = pillLarguraTxt(bl->fatos[k][1], 0, !strcmp(tipo, "sec"), comIco, 120.0f, 420.0f);
+            float w = pillLarguraTxt(bl->fatos[k][1], 0, 0, 1, 120.0f, 420.0f);
             if (!strcmp(tipo, "tentar"))
               addTarget(TARG_TENTAR, nextRow, 0, (GfxRect){ px2, py2, w, SUIP_PILL_H }, NULL);
             else
-              addTargetId(TARG_ACAO_SEC, nextRow, k, (GfxRect){ px2, py2, w, SUIP_PILL_H },
-                          NULL, tipo);
-            py2 += SUIP_PILL_H + 14.0f;
+              addTargetId(TARG_ACAO_SEC, nextRow, k, (GfxRect){ px2, py2, w, SUIP_PILL_H }, NULL, tipo);
+            px2 += w + 14.0f;
           }
-          nextRow++;
-        }
+          nextRow++; }
       }
       curY += ch + 14.0f;
     }
@@ -3203,8 +3191,7 @@ static int diagChartBarras(const SenseBloco *bl, int vals[30], int pauses[30]) {
 // padeP: grafico de barras EV_BUFFER — barras azuis, marcadores ambar de
 // pausa "refill the buffer" e o eixo "30 s ago → now" das pranchas.
 static void desenharGraficoBuffer(GfxRect box, const int *vals, const int *pauses, int n, float a) {
-  corTok(box, normR((float)NV_R_CARD, box.h), tokChipBg(), mulSup(1.6f) * a);
-  anelTok(box, normR((float)NV_R_CARD, box.h), 1.0f, tokBorda(), mulSup(1.4f) * a);
+  /* padeP: o grafico mora no cartao do historico, sem fundo proprio */
   {
     TxtLinha tl = txt_linha(TXT_PAPEL_MIN, "Barra = leitura EV_BUFFER na chegada · vazio = sem leitura",
                           GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
@@ -3240,13 +3227,20 @@ static void desenharGraficoBuffer(GfxRect box, const int *vals, const int *pause
         float raioBarra = normR(2.0f, bh);
         float raioMax = bw * 0.25f / bh;
         if (raioBarra > raioMax) raioBarra = raioMax;
-        gfx_cor((GfxRect){ bx, gy1 - bh, bw, bh }, raioBarra, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.95f * a);
+        { float pos[2] = { 0.0f, 1.0f };   /* barra arredondada, ciano no alto -> violeta */
+          unsigned al = (unsigned)(242.0f * a);
+          unsigned cor[2] = { 0x54F5FF00u | al, 0x8A6BFF00u | al };
+          gfx_degrade((GfxRect){ bx, gy1 - bh, bw, bh }, bw * 0.5f, 0, 2, pos, cor); }
       }
       // Marca de pausa somente em slot vazio: nunca uma fita ambar colada sob
       // uma barra azul cheia. A marca ocupa os 4 px imediatamente acima da
       // linha de base (base comum em gy1), como nas pranchas.
       if (pauses[i] && vals[i] == 0) {
-        gfx_cor((GfxRect){ bx, gy1 - 4.0f, bw, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_AMBER), 0.95f * a);
+        { float d = bw + 6.0f;   /* pausa real: circulo laranja com II */
+          GfxRect pc = { bx + bw * 0.5f - d * 0.5f, gy1 - d - 2.0f, d, d };
+          gfx_cor(pc, 0.5f, GFX_TOK_RGB(NV_C_AMBER), 0.95f * a);
+          gfx_cor((GfxRect){ pc.x + d * 0.32f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, 0.1f, 0.1f, 0.12f, a);
+          gfx_cor((GfxRect){ pc.x + d * 0.58f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, 0.1f, 0.1f, 0.12f, a); }
       }
     }
   }
@@ -3319,119 +3313,84 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
 // quadro da amostra na esquerda e, na direita, o grafico EV_BUFFER quando
 // ha leitura — ou o aviso "sem grafico" quando nao ha sessao/amostra.
 static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
-  float left = SUI_X + SUI_PAD_X;
-  // wQKcx: respiro sob a manchete Display — sem ele o descendente do "y" de
-  // "Nothing playing now: read-only check" raspa a borda superior do quadro.
-  float top = curY + 24.0f;
-  int evPct = 0;
-  int temEv = diagTemEvBuffer(bl, &evPct);
-  // coluna da amostra (esquerda): empilha sem colisao ("Low" -> "EV_BUFFER 38%" -> corpo)
-  {
-    float ly = top;
-    if (temEv) {
-      const char *nivel = evPct < 50 ? "Reserva baixa" : "Reserva alta";
-      TxtLinha tn = txt_linha(TXT_PAPEL_SECTION, nivel, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      txt_desenhar_alpha(tn, left + 4.0f, ly - 4.0f, a);
-      ly += (float)tn.h + 4.0f;
-    } else {
-      gfx_cor((GfxRect){ left + 4.0f, ly + 2.0f, 18.0f, 3.0f }, 0.5f,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * a);
-      ly += 14.0f;
-    }
-    TxtLinha tt = txt_linha_corta_bruta(TXT_PAPEL_BODY_L,
-                                        bl->nFatos > 0 ? bl->fatos[0][0] : "",
-                                        GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 320.0f);
-    if (tt.w > 0.5f) {
-      txt_desenhar_alpha(tt, left + 4.0f, ly, a);
-      ly += (float)tt.h + 10.0f;
-    }
-    if (bl->nFatos > 0 && bl->fatos[0][1][0]) {
-      txt_bloco_bruto(TXT_PAPEL_CAPTION, bl->fatos[0][1], GFX_TOK_BYTES(NV_C_GLASS_MUT),
-                      left + 4.0f, ly, 310.0f, 22.0f, a, 4);
-    }
+  static const char *const NO_ICONES[3] = { "aj_wifi", "aj_server", "aj_play" };
+  float left = SUI_X + SUI_PAD_X, top = curY + 46.0f;   /* a manchete de 46 mora acima */
+  int evPct = 0, temEv = diagTemEvBuffer(bl, &evPct);
+  int vals[30], pauses[30], nBars = diagChartBarras(bl, vals, pauses);
+  float cardBg[3] = { 0x1B / 255.0f, 0x20 / 255.0f, 0x2B / 255.0f };
+  if (nBars > 0) {
+    /* padeP: medidor 322 x 276 e o grafico ao lado, no mesmo cartao */
+    GfxRect g = { left, top, 322.0f, 276.0f };
+    GfxRect c = { left + 348.0f, top, SUI_CONT_W - 348.0f, 276.0f };
+    float nivel = temEv ? (float)evPct / 100.0f : 0.3f;
+    int baixa = nivel < 0.5f;
+    gfx_cor(g, normR(16.0f, g.h), cardBg[0], cardBg[1], cardBg[2], a);
+    gfx_cor(c, normR(16.0f, c.h), cardBg[0], cardBg[1], cardBg[2], a);
+    { GfxRect arc = { g.x + 46.0f, g.y + 28.0f, 230.0f, 230.0f };
+      gfx_arco(arc, 14.0f, 0.75f, 0.5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+      gfx_arco(arc, 14.0f, 0.75f, 0.5f * nivel, baixa ? 0.98f : 0.33f, baixa ? 0.62f : 0.86f, baixa ? 0.25f : 0.62f, a); }
+    { TxtLinha tn = txt_linha(TXT_SENSE_HEROI, i18n(baixa ? "Baixa" : "Folgada"), baixa ? 0xFA : 0x4C, baixa ? 0x9E : 0xC3, baixa ? 0x40 : 0x8A, 255);
+      txt_desenhar_alpha(tn, g.x + (g.w - (float)tn.w) * 0.5f, g.y + 150.0f, a);
+      TxtLinha tc = txt_linha(TXT_PAPEL_CAPTION, i18n("Nível atual da reserva"), GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+      txt_desenhar_alpha(tc, g.x + (g.w - (float)tc.w) * 0.5f, g.y + 214.0f, a); }
+    txt_desenhar_alpha(txt_linha(TXT_PAPEL_BODY_L_STRONG, i18n("Histórico da reserva"), 0xF3, 0xF2, 0xEF, 255), c.x + 24.0f, c.y + 20.0f, a);
+    desenharGraficoBuffer((GfxRect){ c.x + 24.0f, c.y + 64.0f, c.w - 48.0f, c.h - 88.0f }, vals, pauses, nBars, a);
+  } else if (diagTemPilula(bl)) {
+    /* V0kx8c: so a linha de apoio sob a manchete */
+    const char *ap = bl->nFatos > 0 && bl->fatos[0][1][0] ? bl->fatos[0][1] : bl->corpo;
+    TxtLinha ts = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, ap, 0xA9, 0xB2, 0xC4, 255, SUI_CONT_W);
+    txt_desenhar_alpha(ts, left, top, a);
+  } else {
+    /* wQKcx: quadro de estado (sem sessao) */
+    GfxRect q = { left, top, SUI_CONT_W, 114.0f };
+    gfx_cor(q, normR(16.0f, q.h), 0x22 / 255.0f, 0x2B / 255.0f, 0x3D / 255.0f, a);
+    gfx_cor((GfxRect){ q.x + 24.0f, q.y + 37.0f, 40.0f, 40.0f }, 0.5f, 1, 1, 1, 0.08f * a);
+    gfx_icone((GfxRect){ q.x + 34.0f, q.y + 47.0f, 20.0f, 20.0f }, "aj_monitor", 1, 1, 1, a);
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_SECTION, bl->nFatos > 0 && bl->fatos[0][0][0] ? bl->fatos[0][0] : i18n("Nenhum vídeo tocando"),
+                                             0xF3, 0xF2, 0xEF, 255, q.w - 110.0f), q.x + 84.0f, q.y + 26.0f, a);
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_CAPTION, bl->nFatos > 0 && bl->fatos[0][1][0] ? bl->fatos[0][1] : bl->corpo,
+                                             0xA9, 0xB2, 0xC4, 255, q.w - 110.0f), q.x + 84.0f, q.y + 66.0f, a);
   }
-  {
-    GfxRect box = { left + 380.0f, top - 8.0f, SUI_CONT_W - 380.0f, 176.0f };
-    int vals[30], pauses[30];
-    int nBars = diagChartBarras(bl, vals, pauses);
-    if (nBars > 0) {
-      desenharGraficoBuffer(box, vals, pauses, nBars, a);
-    } else {
-      corTok(box, normR((float)NV_R_CARD, box.h), tokChipBg(), mulSup(1.6f) * a);
-      anelTok(box, normR((float)NV_R_CARD, box.h), 1.0f, tokBorda(), mulSup(1.4f) * a);
-      TxtLinha th = txt_linha(TXT_PAPEL_BODY_L, "Sem gráfico nesta sessão", GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      txt_desenhar_alpha(th, box.x + 24.0f, box.y + 18.0f, a);
-      txt_bloco_bruto(TXT_PAPEL_BODY, bl->corpo[0] ? bl->corpo : "",
-                      GFX_TOK_BYTES(NV_C_GLASS_FG_88), box.x + 24.0f, box.y + 52.0f, box.w - 48.0f, 26.0f, a, 3);
-    }
-  }
-
-  // a cadeia rede -> fonte -> reproducao
-  {
-    static const char *const NO_ICONES[3] = { "aj_wifi", "aj_server", "aj_play" };
-    float chainY = top + 234.0f;
-    float nodeD = 72.0f;
-    float span = SUI_CONT_W - nodeD;
-    float xs[3] = { left + 40.0f,
-                    left + span * 0.5f,
-                    left + span - 180.0f };
-    { GfxRect ln = { xs[0] + nodeD * 0.5f, chainY + nodeD * 0.5f - 1.0f,
-                     xs[2] - xs[0], 2.0f };
-      corTok(ln, 0.5f, tokBorda(), mulSup(2.8f) * a); }
-    for (int n = 0; n < 3; n++) {
-      int estNo = 0;
-      unsigned tok = diagCorNo(bl, n, &estNo);
-      GfxRect nd = { xs[n], chainY, nodeD, nodeD };
-      corTok(nd, 0.5f, NV_C_GLASS_BG, 0.95f * a);
-      gfx_anel(nd, 0.5f, estNo == 0 ? 1.8f : 2.5f, GFX_TOK_RGB(tok), (estNo == 0 ? 0.55f : 0.92f) * a);
-      {
-        float icoS = 26.0f;
-        gfx_icone((GfxRect){ nd.x + (nd.w - icoS) * 0.5f, nd.y + (nd.h - icoS) * 0.5f, icoS, icoS },
-                  NO_ICONES[n], GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (estNo == 0 ? 0.80f : 0.95f) * a);
+  /* os 3 cartoes de etapa: icone em circulo de 40 com selo, titulo 24/600 e 2 linhas de 18 */
+  for (int i = 0; i < S.nTargs; i++) {
+    const SuiTarg *t = &S.targs[i];
+    if (t->tipo != TARG_ACAO_SEC || strcmp(t->id, "no")) continue;
+    int n = t->idx - 100, estNo = 0;
+    float f = S.animTarg[i];
+    unsigned tok;
+    if (n < 0 || n > 2) continue;
+    tok = diagCorNo(bl, n, &estNo);
+    { GfxRect r = t->r;
+      float rr = normR(16.0f, r.h);
+      gfx_cor(r, rr, cardBg[0] + (0xF2 / 255.0f - cardBg[0]) * f, cardBg[1] + (0xF6 / 255.0f - cardBg[1]) * f,
+              cardBg[2] + (1.0f - cardBg[2]) * f, a);
+      if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(r, rr, 3.0f, 2.0f, 1, 1, 1, f * a);
+      { int ti = f > 0.5f ? 0x10 : 0xF3, ts = f > 0.5f ? 0x3A : 0xA9;
+        GfxRect ic = { r.x + 24.0f, r.y + 24.0f, 40.0f, 40.0f };
+        gfx_cor(ic, 0.5f, f > 0.5f ? 0.85f : 1.0f, f > 0.5f ? 0.88f : 1.0f, f > 0.5f ? 0.95f : 1.0f, (f > 0.5f ? 1.0f : 0.08f) * a);
+        gfx_icone((GfxRect){ ic.x + 10.0f, ic.y + 10.0f, 20.0f, 20.0f }, NO_ICONES[n], ti / 255.0f, ti / 255.0f, ti / 255.0f, a);
         if (estNo == 1 || estNo == 2) {
-          GfxRect bdg = { nd.x + nd.w - 20.0f, nd.y + nd.h - 20.0f, 22.0f, 22.0f };
-          gfx_cor(bdg, 0.5f, GFX_TOK_RGB(tok), 0.98f * a);
-          gfx_icone((GfxRect){ bdg.x + 5.0f, bdg.y + 5.0f, 12.0f, 12.0f },
-                    estNo == 1 ? "aj_check" : "aj_triangle-alert",
+          GfxRect bdg = { ic.x + 26.0f, ic.y + 26.0f, 18.0f, 18.0f };
+          gfx_cor(bdg, 0.5f, GFX_TOK_RGB(tok), a);
+          gfx_icone((GfxRect){ bdg.x + 4.0f, bdg.y + 4.0f, 10.0f, 10.0f }, estNo == 1 ? "aj_check" : "aj_triangle-alert",
                     GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
         }
-      }
-      if (bl->nFatos > 1 + n) {
-        TxtLinha tn = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, bl->fatos[1 + n][0],
-                                            GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 300.0f);
-        txt_desenhar_alpha(tn, nd.x, nd.y + nd.h + 18.0f, a);
-        if (bl->nFatos > 1 + n && bl->fatos[1 + n][1][0]) {
-          txt_bloco_bruto(TXT_PAPEL_CAPTION, bl->fatos[1 + n][1], GFX_TOK_BYTES(NV_C_GLASS_MUT),
-                          nd.x, nd.y + nd.h + 48.0f, 290.0f, 21.0f, a, 3);
-        }
-      }
+        if (bl->nFatos > 1 + n) {
+          txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_SECTION, bl->fatos[1 + n][0], ti, ti, ti + (f > 0.5f ? 0x17 : 0), 255, r.w - 48.0f),
+                             r.x + 24.0f, r.y + 84.0f, a);
+          txt_bloco_bruto(TXT_PAPEL_BODY, bl->fatos[1 + n][1], ts, ts + 9, ts + 27, r.x + 24.0f, r.y + 124.0f, r.w - 48.0f, 26.0f, a, 2);
+        } }
     }
-    // wQKcx: os nos da cadeia sao focaveis — o anel branco de foco precisa
-    // contornar o no inteiro (circulo + rotulo), como o ref mostra no 1º bloco.
-    for (int i = 0; i < S.nTargs; i++) {
-      const SuiTarg *t = &S.targs[i];
-      float f = S.animTarg[i];
-      if (t->tipo == TARG_ACAO_SEC && !strcmp(t->id, "no")) {
-        if (f > 0.05f) {
-          GfxRect boxNo = { t->r.x - 10.0f, t->r.y - 8.0f, t->r.w + 20.0f, t->r.h + 8.0f };
-          if (ajustes_vidro_contorno()) gfx_anel(boxNo, normR(20.0f, boxNo.h), 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * f * a);
-        }
-        registrarAlvoRecorte(i, t->r);
-      }
-    }
-    // pilulas de acao sob o no da falha (empilhadas, como no V0kx8c)
-    for (int i = 0; i < S.nTargs; i++) {
-      const SuiTarg *t = &S.targs[i];
-      if (t->tipo == TARG_TENTAR) {
-        desenharPilhaVidroIco(t->r, "Tentar de novo", 1, S.animTarg[i], a, 0, 0, "aj_rotate-ccw");
-        registrarAlvoRecorte(i, t->r);
-      } else if (t->tipo == TARG_ACAO_SEC && t->id[0] && strcmp(t->id, "no") &&
-                 t->idx >= 0 && t->idx < bl->nFatos) {
-        int prim = !strcmp(t->id, "sec");
-        desenharPilhaVidroIco(t->r, bl->fatos[t->idx][1], 0, S.animTarg[i], a, prim, 0,
-                              prim ? "aj_list" : NULL);
-        registrarAlvoRecorte(i, t->r);
-      }
+    registrarAlvoRecorte(i, t->r);
+  }
+  for (int i = 0; i < S.nTargs; i++) {
+    const SuiTarg *t = &S.targs[i];
+    if (t->tipo == TARG_TENTAR) {
+      desenharPilhaVidroIco(t->r, "Tentar de novo", 1, S.animTarg[i], a, 0, 0, "aj_rotate-cw");
+      registrarAlvoRecorte(i, t->r);
+    } else if (t->tipo == TARG_ACAO_SEC && t->id[0] && strcmp(t->id, "no") && t->idx >= 0 && t->idx < bl->nFatos) {
+      desenharPilhaVidroIco(t->r, bl->fatos[t->idx][1], 0, S.animTarg[i], a, 0, 0, "aj_list");
+      registrarAlvoRecorte(i, t->r);
     }
   }
 }
