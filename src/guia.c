@@ -5868,7 +5868,10 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
   float proxY = gRetrato() ? G_HERO_Y + G_INFO_H - 34.0f : G_PREVIEW_H - 34.0f;
   float ar, ag, ab;
   int epg, tem = 0, noAr = 0;
-  EpgProg p;
+  // Zerada de proposito: gAgora nao escreve nada em *p quando o canal nao
+  // tem programacao, e a descricao do programa e lida mesmo sem `tem` —
+  // p.desc lixo de pilha derrubava o app ao focar canal sem grade.
+  EpgProg p = {0};
   if (!c) return;
   if(!gLiberado(c)){
     gfx_cor(pv,.06,.08,.09,.10,a);gfx_icone((GfxRect){pv.x+pv.w/2-32,pv.y+pv.h/2-32,64,64},"aj_lock",.8,.8,.8,a);
