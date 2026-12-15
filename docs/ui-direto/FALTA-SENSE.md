@@ -1,0 +1,59 @@
+# O que falta do Sense (Fluxos 04 e 08) — 15/12/2026
+
+Fonte: pacote `Sense-implementacao 3` (121 estados, 32 movimentos, SENSE.md).
+Base: branch `ui/codigo-direto`, commit 61332df65.
+
+Ferramenta: `NUVIO_ROTEIRO=<passos> NUVIO_ROTEIRO_SAIDA=<pasta> bash tools/mac.sh` dirige o app real e fotografa (src/roteiro.c).
+
+Legenda:
+- **Cena de teste** — desenhado e comparado com a prancha só no harness, com dados montados para imitar a prancha. NÃO é prova no app.
+- **Não feito** — não implementado ou não conferido contra a prancha.
+- Nenhum estado foi verificado no app real com dados reais. A matriz `SENSE-ACEITE.csv` não foi preenchida.
+
+## D8 · Aba Sense na Dock (16)
+| Estado | Situação |
+|---|---|
+| D8-01 Aba padrão, D8-11 Destaque, D8-15 Curtos para hoje, D8-16 Motivos | Cena de teste |
+| D8-02 Só nesta TV, D8-03 Calibração pendente | Não feito |
+| D8-05 Saúde na Dock | **Verificado no app real** (roteiro `tests/roteiros/d8-05-saude.txt`): resumo, cartões de problema, tabelas, Diagnosticar/Avaliar TV, Baixo rola, Voltar volta aos filtros |
+| D8-06 Fim da lista (O que o Sense mudou + Desfazer) | Código feito; sem quarentena real no Mac para fotografar |
+| D8-04 Aviso de Saúde | Não feito |
+| D8-07 Digitação, D8-08 Retorno do pedido | Não feito |
+| D8-09 Saúde no painel, D8-10 Segunda página | Não feito |
+| D8-12 Dois salvos, D8-13 Tempo para retomar, D8-14 Três climas | Não feito |
+
+## O1–O7 · Overlay do Sense (44)
+| Estado | Situação |
+|---|---|
+| O1-01..07, O2-01..05, O3-01..06, O4-01..06, O5-01..06, O6-01..06, O7-01..08 | Cena de teste |
+| Respostas reais com mais de um bloco (ex.: Criar lista = ação + fileira) | Quebrado no app (visto pelo dono); correção parcial em 61332df65, não verificada |
+
+## I1/I2 · Ilha (12)
+| Estado | Situação |
+|---|---|
+| I1-01 Pedido recolhido, I1-02 Pronto, I2-01 Erro | Cena de teste |
+| I1-08 Saída da primeira pergunta | Patch do pacote aplicado + teste isolado |
+| I1-03 Abertura pela ilha, I1-04 Cancelado, I1-05 Troca de perfil, I1-06 Origem ausente, I1-07 Ação reversível | Não feito |
+| I2-02 Pensando reduzido, I2-03 Pronto reduzido, I2-04 Cancelado no player | Não feito |
+
+## F · Fileiras e Explorar (29)
+| Estado | Situação |
+|---|---|
+| F-01 Fileira renovada, F-02 Desfazer na ilha, F-03 Fileira restaurada | Não feito |
+| F-04, F-05, F-06, F-08, F-10, F-11, F-14, F-15, F-16, F-18, F-19, F-20, F-21, F-23, F-27, F-28 | Cena de teste |
+| F-07 Carregando, F-09 Clima vazio, F-12 Cruzando, F-13 Sem vizinhos, F-17 Filtro vazio | Código feito, sem captura |
+| F-22 Três perguntas, F-24 Tempo, F-25 Clima, F-26 Formato, F-29 Refazer | Usa o overlay O7; não conferido contra estas pranchas |
+
+## S · Ajustes, diagnóstico e pausa (20)
+S-02, S-03, S-04, S-05, S-13..S-28 — **Não feito** (nenhum).
+
+## Movimento (32)
+| Referência | Situação |
+|---|---|
+| JH02o Navegação (barra 195 ms, entrada 260 ms), WjS0A Climas e conexões (240 ms), yCQa5 Mix (dissolve 200 ms), x1tW71 Escolha local (etapa 240 ms), v3vtqv Ilha → Explorar (465 ms) | Código feito, nunca visto rodando no app |
+| aowKb, uv2vG, Pt1tL (versões reduzidas) | Só o desvio "reduzido" no código; não conferido |
+| hPuSV, Urpnl, vLwDI, EmMee, md7C1, fcsqz, WKl7S, qahAp, EVBz7, q2PiYC, LFZXl, m7koC, Nfd8f, cZr29, XHJpH, yASlo, X5imIP, DfdQ9, E52fT, z4lK06, dxzzs, c6W7pV, k8eys, SYJvB | Não feito |
+
+## Totais
+- 121 estados: 0 verificados no app; ~70 só em cena de teste; ~45 não feitos.
+- 32 movimentos: 0 vistos no app; 5 com código; 27 não feitos.

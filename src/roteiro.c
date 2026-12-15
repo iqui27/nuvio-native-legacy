@@ -1,0 +1,150 @@
+// ROTEIRO — dirige o app REAL por um arquivo de passos e fotografa a tela.
+//
+// POR QUE EXISTE: as capturas do harness montam o estado com dados feitos
+// para imitar a prancha; o app de verdade (frase real, catalogo real, perfil
+// real) caia em combinacoes que ninguem olhava (dono, 15/12/2026). Com o
+// roteiro, a foto e do app como ele roda, com as mesmas teclas que a pessoa
+// aperta.
+//
+// Uso: NUVIO_ROTEIRO=passos.txt NUVIO_ROTEIRO_SAIDA=/tmp/fotos <app>
+// Uma linha por passo (# comenta):
+//   espera 800            ms antes do proximo passo
+//   tecla OK|VOLTAR|CIMA|BAIXO|ESQ|DIR|AZUL|s   (aperta e solta)
+//   texto Crie uma lista  (digita, um caractere por evento de texto)
+//   foto d8-05            (salva <saida>/d8-05.png do quadro desenhado)
+//   serie d8-05m 12 40    (12 fotos, uma a cada 40 ms: movimento)
+//   sair
+// Sem NUVIO_ROTEIRO nada disto roda.
+#include "roteiro.h"
+#include "gl_compat.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RT_MAX 400
+typedef struct { char cmd[12]; char arg[200]; int n, ms; } RtPasso;
+static RtPasso passos[RT_MAX];
+static int nPassos, atual, ativo, fotoPendente, serieResta, serieIntervalo, serieIdx, querSair;
+static Uint32 proximo, serieProx;
+static char saida[512] = "/tmp", fotoNome[200];
+
+void roteiro_iniciar(void) {
+  const char *arq = getenv("NUVIO_ROTEIRO");
+  FILE *f;
+  char linha[256];
+  if (!arq || !arq[0] || !(f = fopen(arq, "r"))) return;
+  if (getenv("NUVIO_ROTEIRO_SAIDA")) snprintf(saida, sizeof saida, "%s", getenv("NUVIO_ROTEIRO_SAIDA"));
+  while (nPassos < RT_MAX && fgets(linha, sizeof linha, f)) {
+    RtPasso *p = &passos[nPassos];
+    char *c = linha, *e;
+    while (*c == ' ' || *c == '\t') c++;
+    if (!*c || *c == '#' || *c == '\n') continue;
+    e = c + strcspn(c, " \t\n");
+    snprintf(p->cmd, sizeof p->cmd, "%.*s", (int)(e - c), c);
+    c = e;
+    while (*c == ' ' || *c == '\t') c++;
+    snprintf(p->arg, sizeof p->arg, "%s", c);
+    p->arg[strcspn(p->arg, "\n")] = 0;
+    if (!strcmp(p->cmd, "serie")) {
+      char nome[200];
+      p->n = 10; p->ms = 40;
+      if (sscanf(p->arg, "%199s %d %d", nome, &p->n, &p->ms) >= 1) snprintf(p->arg, sizeof p->arg, "%s", nome);
+    }
+    nPassos++;
+  }
+  fclose(f);
+  ativo = nPassos > 0;
+  proximo = SDL_GetTicks() + 1500;   // o primeiro quadro assenta antes
+  printf("[roteiro] %d passos de %s -> %s\n", nPassos, arq, saida);
+}
+
+static SDL_Keycode tecla(const char *n, SDL_Scancode *sc) {
+  *sc = SDL_SCANCODE_UNKNOWN;
+  if (!strcmp(n, "OK")) return SDLK_RETURN;
+  if (!strcmp(n, "VOLTAR")) return SDLK_ESCAPE;
+  if (!strcmp(n, "CIMA")) return SDLK_UP;
+  if (!strcmp(n, "BAIXO")) return SDLK_DOWN;
+  if (!strcmp(n, "ESQ")) return SDLK_LEFT;
+  if (!strcmp(n, "DIR")) return SDLK_RIGHT;
+  if (!strcmp(n, "APAGAR")) return SDLK_BACKSPACE;
+  if (!strcmp(n, "AZUL")) return SDLK_s;
+  return SDL_GetKeyFromName(n);
+}
+
+static void apertar(SDL_Keycode k) {
+  SDL_Event e;
+  SDL_zero(e);
+  e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED;
+  e.key.keysym.sym = k; e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
+  SDL_PushEvent(&e);
+  e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
+  SDL_PushEvent(&e);
+}
+
+void roteiro_quadro(void) {
+  Uint32 agora;
+  if (!ativo) return;
+  agora = SDL_GetTicks();
+  if (serieResta > 0) {
+    if ((Sint32)(agora - serieProx) >= 0 && !fotoPendente) {
+      snprintf(fotoNome, sizeof fotoNome, "%s-%02d", passos[atual - 1].arg, serieIdx++);
+      fotoPendente = 1;
+      serieResta--;
+      serieProx = agora + (Uint32)serieIntervalo;
+    }
+    return;
+  }
+  if (fotoPendente || (Sint32)(agora - proximo) < 0 || atual >= nPassos) {
+    if (atual >= nPassos && !fotoPendente && !querSair) { ativo = 0; printf("[roteiro] fim\n"); }
+    return;
+  }
+  { RtPasso *p = &passos[atual++];
+    proximo = agora + 250;
+    if (!strcmp(p->cmd, "espera")) proximo = agora + (Uint32)atoi(p->arg);
+    else if (!strcmp(p->cmd, "tecla")) { SDL_Scancode sc; apertar(tecla(p->arg, &sc)); }
+    else if (!strcmp(p->cmd, "texto")) {
+      for (const char *c = p->arg; *c; ) {
+        SDL_Event e; int n = 1;
+        unsigned char u = (unsigned char)*c;
+        if (u >= 0xF0) n = 4; else if (u >= 0xE0) n = 3; else if (u >= 0xC0) n = 2;
+        SDL_zero(e); e.type = SDL_TEXTINPUT;
+        memcpy(e.text.text, c, (size_t)n); e.text.text[n] = 0;
+        SDL_PushEvent(&e);
+        c += n;
+      }
+    } else if (!strcmp(p->cmd, "foto")) { snprintf(fotoNome, sizeof fotoNome, "%s", p->arg); fotoPendente = 1; }
+    else if (!strcmp(p->cmd, "serie")) { serieResta = p->n; serieIntervalo = p->ms; serieIdx = 0; serieProx = agora; }
+    else if (!strcmp(p->cmd, "sair")) { querSair = 1; }
+    printf("[roteiro] %s %s\n", p->cmd, p->arg); }
+}
+
+// Chamar logo ANTES do SwapWindow: le o quadro que vai para a tela.
+void roteiro_antes_swap(SDL_Window *win) {
+  int w, h;
+  unsigned char *px;
+  SDL_Surface *s;
+  char cam[800];
+  if (!fotoPendente || !win) return;
+  fotoPendente = 0;
+  SDL_GL_GetDrawableSize(win, &w, &h);
+  if (w <= 0 || h <= 0) return;
+  px = malloc((size_t)w * (size_t)h * 4u);
+  s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+  if (px && s) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (int y = 0; y < h; y++) {
+      unsigned char *l = px + (size_t)(h - 1 - y) * (size_t)w * 4u;
+      for (int x = 0; x < w; x++) l[x * 4 + 3] = 255;
+      memcpy((char *)s->pixels + y * s->pitch, l, (size_t)w * 4u);
+    }
+    snprintf(cam, sizeof cam, "%s/%s.png", saida, fotoNome);
+    if (IMG_SavePNG(s, cam) == 0) printf("[roteiro] foto %s (%dx%d)\n", cam, w, h);
+  }
+  if (s) SDL_FreeSurface(s);
+  free(px);
+}
+
+int roteiro_quer_sair(void) { return querSair && !fotoPendente && serieResta == 0 && atual >= nPassos; }
