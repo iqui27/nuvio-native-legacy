@@ -82,6 +82,10 @@ static void triModalAvancar(int aberto, float dt, int red) {
   if (!aberto && triModalTempo <= 0.0f) ajModalSnapLimpar();
 }
 
+static float triProfCurva(float t) {
+  return (1.0f - exp2f(-5.0f * t / 0.320f)) / (1.0f - 0.03125f);
+}
+
 static void triProfAvancar(int destino, float dt, int red) {
   if (destino != triProfDestino) {
     triProfDestino = destino;
@@ -89,10 +93,16 @@ static void triProfAvancar(int destino, float dt, int red) {
   }
   if (triProfF == destino) return;
   dt = fmaxf(dt, 0.0f);
+  float t0 = triProfTempo;
   triProfTempo += dt;
-  // 1 - 2^(-5t/320ms), sempre a partir da posicao visivel (~10.8/s: sem salto >= 90px).
+  // p(t) = (1 - 2^(-5t/320ms)) / (1 - 2^-5): chega exato em 1.0 em 320 ms
+  // (zero salto final), invariante a 30/60/120 Hz e reversivel sem salto >= 90 px.
   if (red || triProfTempo >= 0.320f - 1e-6f) triProfF = (float)destino;
-  else if (dt > 0) triProfF += (destino - triProfF) * (1.0f - exp2f(-5.0f * dt / 0.320f));
+  else if (dt > 0) {
+    float p0 = triProfCurva(t0), p1 = triProfCurva(triProfTempo);
+    if (1.0f - p0 <= 1e-6f) triProfF = (float)destino;
+    else triProfF += (destino - triProfF) * (p1 - p0) / (1.0f - p0);
+  }
 }
 // The focused row's long label (de, ru, hu...): 0 fits, 1 wraps to two lines
 // (the row grows with the focus spring), 2 marquee (not even two lines fit).

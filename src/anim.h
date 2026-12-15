@@ -22,12 +22,6 @@
 // os testes linkam subconjuntos de src/ e nao pode faltar o simbolo em nenhum.
 __attribute__((weak)) int anim_politica_reduzida = 0;
 
-// RELOGIO DO QUADRO para quem desenha sem receber `dt` (ex.: a placa do
-// segmentado em plrui.c): o roteador grava uma vez por quadro. Sem relogio
-// (testes, dt <= 0), quem usa deve ir direto ao alvo, nunca ficar no meio.
-__attribute__((weak)) float anim_dt_quadro = 0.0f;
-__attribute__((weak)) unsigned anim_quadro_id = 0;
-
 // Independente de framerate: usa exp(-k*dt), nao um passo fixo por quadro.
 static inline float anim_mola(float atual, float alvo, float dt, float rigidez) {
   if (anim_politica_reduzida) return alvo;

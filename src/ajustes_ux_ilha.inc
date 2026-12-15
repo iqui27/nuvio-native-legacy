@@ -1601,10 +1601,26 @@ static void aj2InspetorDiferencas(void) {
 }
 
 // --- A TELA ---------------------------------------------------------------------
-static int ajModalAberto(void) {
-  return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || riscoFolha || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
+static int ajModalOutroAberto(void) {
+  return riscoFolha || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
          pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || byokEditorAberto ||
-         addonsui_folha_aberta() || triSheetModo > 0 || triBuscaAuthOp >= 0;
+         addonsui_folha_aberta();
+}
+static int ajModalAberto(void) {
+  return (uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) || ajModalOutroAberto() ||
+         triSheetModo > 0 || triBuscaAuthOp >= 0;
+}
+// Escurecimento continuo do fundo atras do modal: ancora em triModalTempo
+// (entrada 320 ms, saida 180 ms; imediato com animacoes reduzidas) para nao
+// piscar 16% -> 100% no quadro 0 do fechamento. Modais sem triModalTempo
+// mantem o recuo imediato em 16%.
+static float ajModalFundoOpacidade(int modal) {
+  int vis = triModalVisivel();
+  if (ajModalOutroAberto() || (modal && !vis)) return 0.16f;
+  float t = ajustes_animacoes_reduzidas() ? (float)vis : triModalTempo;
+  if (t <= 0.0f) return 1.0f;
+  float k = anim_suave(t);
+  return k > 0.0f ? 0.16f + 0.84f * (1.0f - k) : 1.0f;
 }
 #ifdef NV_TOUCH_UI
 // Inline pointer editing (Confirm/Cancel footer, Mobile hit targets) is Mobile only.
@@ -1615,6 +1631,7 @@ static int ajInlineAtivo(int modal, const Aj2Pose *p) {
 #endif
 static void ajDesenharTela(void) {
   int modal = ajModalAberto();
+  float fundoOp = ajModalFundoOpacidade(modal);
   Aj2Pose p = aj2PoseAgora();
   float g0;
 #ifdef NV_TOUCH_UI
@@ -1624,7 +1641,7 @@ static void ajDesenharTela(void) {
   // Pagina assentada sem vidro: o cabecalho e a lista sao opacos e vem logo,
   // entao o Frost pendente so e pintado fora deles (ajIlhaMaterial faz o mesmo
   // com uma ilha so; aqui sao duas antes da primeira).
-  if (!ajVid() && !modal && !filAberta && !uxEditor && p.rA <= 0.003f && uxIndice >= 1 &&
+  if (!ajVid() && !modal && fundoOp >= 0.999f && !filAberta && !uxEditor && p.rA <= 0.003f && uxIndice >= 1 &&
       p.lA >= 0.999f && fabsf(p.lS - 1.0f) < 0.002f && fabsf(p.lDx) < 0.5f) {
     GfxRect f[2] = { ajIlhaMiolo0(aj2PaginaR(), 36.0f), ajIlhaMiolo0(aj2ListaR(), 40.0f) };
     gfx_ambiente_descarregar_fora(f, 2);
@@ -1634,7 +1651,7 @@ static void ajDesenharTela(void) {
   ajPontInline = ajInlineAtivo(modal, &p);
   if (ajPontInline) { ponteiro_camada(); ajToqueCamada(); }
 #endif
-  if (modal) gfx_opacidade_grupo = 0.16f;
+  if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   aj2DesenharMenu(&p);
   if (p.rA > 0.003f) aj2DesenharGrade(p.rA);

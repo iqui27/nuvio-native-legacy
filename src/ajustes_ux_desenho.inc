@@ -1317,13 +1317,21 @@ static float aj2PilulaEstado(int op, float xDir, float yc, int ligado, float a) 
 #endif
   return ajustes_ui_interruptor(xDir, yc, op >= 0 ? aj2PilulaOn(op, ligado) : (float)(ligado ? 1 : 0), a);
 }
+// Luminancia relativa sRGB linearizada (WCAG 2.1): L > 0.30 garante contraste
+// >= 3:1 entre trilho e knob tanto para branco (L <= 0.30) quanto para escuro
+// (L > 0.30, cobrindo Grafite #a6abb2 e acentos medios "Da arte").
+static float triSrgbLin(float c) {
+  return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+static float triLumRel(float r, float g, float b) {
+  return 0.2126f * triSrgbLin(r) + 0.7152f * triSrgbLin(g) + 0.0722f * triSrgbLin(b);
+}
 // Cores do interruptor do Palco: trilho neutro suave em on=0, acento do tema
-// em on=1, e contraste automatico de botao + icone (inclusive em acentos
-// claros/branco/creme, onde luminosidade > 0.72 exige botao escuro legivel).
+// em on=1, e contraste automatico WCAG (>= 3:1) de botao + icone.
 static void triInterruptorCores(float on, float ar, float ag, float ab,
                                 float tr[3], float kn[3], float ic[3]) {
   float lum = 0.299f * ar + 0.587f * ag + 0.114f * ab;
-  int claro = lum > 0.72f;
+  int claro = triLumRel(ar, ag, ab) > 0.30f;
   tr[0] = 0.27f + (ar - 0.27f) * on;
   tr[1] = 0.29f + (ag - 0.29f) * on;
   tr[2] = 0.33f + (ab - 0.33f) * on;

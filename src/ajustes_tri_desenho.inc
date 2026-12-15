@@ -1855,6 +1855,7 @@ static void triRodape(void) {
 }
 static void triDesenhar(void) {
   int modal = ajModalAberto();
+  float fundoOp = ajModalFundoOpacidade(modal);
   float g0;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
@@ -1862,7 +1863,7 @@ static void triDesenhar(void) {
 #endif
   ajFundo();
   if (filAberta) return;   // a folha de fileiras ocupa a tela (desenhada depois)
-  if (modal) gfx_opacidade_grupo = 0.16f;
+  if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   triCabecalho();
   if (!triBladeLayout() && (!ajRetrato() || (focoIndice && !triUtil))) triIlhaSecoes();
