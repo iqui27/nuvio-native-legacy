@@ -3605,7 +3605,9 @@ void senseui_desenhar(Uint32 agora) {
     GfxRect c = ilha_relogio_repouso();
     antes = agora;
     nivelSuave += (alvoN - nivelSuave) * (1.0f - expf(-dt / 0.12f));
-    if (!gfx_sense_fluxo(c, c.h * 0.5f, red ? 0.0f : (float)agora * 0.001f, 3, (0.16f + 0.22f * nivelSuave) * a))
+    /* unHGa: a luz do Sense corre forte na base da pilula (ciano -> lilas),
+     * sem apagar o relogio. */
+    if (!gfx_sense_fluxo(c, c.h * 0.5f, red ? 0.0f : (float)agora * 0.001f, 3, (0.6f + 0.3f * nivelSuave) * a))
       gfx_cor((GfxRect){ c.x + c.h * 0.5f, c.y + c.h - 9.0f, c.w - c.h, 4.0f }, 0.5f, 0.55f, 0.45f, 1.0f, 0.3f * a);
     return;
   }

@@ -22,6 +22,7 @@
 #include "senseacao.h"
 #include "sensesofa.h"
 #include "senseui.h"
+#include "ilha.h"
 #include "salvospainel.h"
 #include "tex_cache.h"
 #include "video.h"
@@ -83,6 +84,7 @@ enum {
   SHOT_TARG_IDLE_PAG_PROX, SHOT_TARG_SUG_IDLE, SHOT_TARG_SUG_RESP
 };
 
+static int fotoComIlha = 0;
 static void desenharCenaBase(void) {
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG), 1.0f);
   gfx_luz_canto((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
@@ -178,6 +180,18 @@ static void fotoOverlay(const char *code, const char *specId) {
   fluxo00_shot_quadro(QUADRO, RELOGIO);
   desenharCenaBase();
   senseui_desenhar(RELOGIO);
+  if (fotoComIlha) {   /* unHGa: a escuta compacta mora na pilula do relogio */
+    for (int q = 0; q < 60; q++) {   /* a mola da ilha assenta antes da foto */
+      RELOGIO += 20;
+      senseui_atualizar(0.02f, RELOGIO);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      ilha_relogio_visivel(1);
+      ilha_posicionar(0);
+      ilha_desenhar(RELOGIO);
+      senseui_desenhar(RELOGIO);   /* como no app: a faixa de luz por cima da pilula */
+    }
+  }
   fluxo00_shot_png(QUADRO, png);
   printf("[shot] %s\n", png);
 }
@@ -987,6 +1001,11 @@ int main(int argc, char **argv) {
   // O1-01 ouvindo (unHGa) · foco no campo (microfone ativo)
   {
     abrirLimpo();
+    /* unHGa: Ask Sense pela Dock = escuta compacta (sem painel), so a luz na
+     * pilula do relogio da ilha. */
+    senseui_fechar();
+    bombearOverlay(30);
+    senseui_abrir_dock();
     senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
     senseui_shot_limpar_frase();
     senseui_shot_set_ouvindo(1);
@@ -995,7 +1014,9 @@ int main(int argc, char **argv) {
       RELOGIO += 30;
       senseui_atualizar(0.03f, RELOGIO);
     }
+    fotoComIlha = 1;
     fotoOverlay("O1-01", "unHGa");
+    fotoComIlha = 0;
     senseui_shot_set_ouvindo(0);
     senseui_shot_set_parcial("");
   }
