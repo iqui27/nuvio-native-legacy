@@ -129,16 +129,17 @@ static void passos(const DvtelaEstado *e, const Molas *m, float x, float y, floa
     float vis = i == DVT_PASSO_AUDIO ? m->linhaAudio : (L[i].visivel ? 1.0f : 0.0f);
     float cy = yy + LIN_H * 0.5f, f = m->feito[i];
     float dotD = 8.0f;
-    float dotA;
-    int alfaTxt;
+    float dotA, txtA;
+    float feitoF = anim_clamp(f, 0.0f, 1.0f);
     if (vis <= 0.01f) continue;
-    dotA = L[i].atual ? 1.0f : (f > 0.5f ? 0.65f : 0.28f);
-    alfaTxt = L[i].atual ? 255 : (f > 0.5f ? 195 : 108);
+    // F11-22 (P9b): etapas futuras ainda nao iniciadas ficam claramente esmaecidas (~0.42).
+    dotA = L[i].atual ? 1.0f : (0.25f + 0.40f * feitoF);
+    txtA = L[i].atual ? 1.0f : (0.42f + 0.34f * feitoF);
     gfx_cor((GfxRect){ x, cy - dotD * 0.5f, dotD, dotD }, 0.5f,
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), dotA * a * vis);
     { TxtLinha l = txt_linha_corta(L[i].atual ? TXT_V3_LN_B : TXT_V3_LN, L[i].rot,
-                                   GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), alfaTxt, w - 28.0f);
-      txt_desenhar_alpha(l, x + 22.0f, cy - (float)l.h * 0.5f, a * vis); }
+                                   GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, w - 28.0f);
+      txt_desenhar_alpha(l, x + 22.0f, cy - (float)l.h * 0.5f, txtA * a * vis); }
     yy += LIN_H * vis;
   }
 }
