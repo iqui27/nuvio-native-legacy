@@ -223,6 +223,43 @@ static void montarCandidatos(void) {
   }
 }
 
+// O7 no overlay do Sense (SENSE.md 12): os mesmos candidatos e o mesmo
+// contexto deste assistente, para o motor que mora em senseacao.c. catIdx[i]
+// e o indice em cat_item() do candidato i (id do motor = i).
+int farolescolhaui_candidatos(FarolEscCand *out, int *catIdx, int max, FarolEscCtx *ctx) {
+  static FarolAchado ach[FESC_CAND_MAX];
+  unsigned rev = 0;
+  int n, i, k = 0, emAnd = 0, infantil = infantilAgora();
+  if (!out || !catIdx || max <= 0) return 0;
+  if (max > FESC_CAND_MAX) max = FESC_CAND_MAX;
+  n = farolacha_listar_rev(FA_SURPRESA, 0, ach, max, ESC_SEMENTE, &rev);
+  for (i = 0; i < n && k < max; i++) {
+    const CatItem *c = farolacha_item(&ach[i], rev);
+    FarolEscFatos f;
+    int andamento, naoVi;
+    if (!c) continue;
+    if (infantil && !perfil_infantil_classif_ok(c->classificacao)) continue;
+    if (!c->imdb[0] && c->tmdb <= 0) continue;
+    andamento = (c->progresso > 0 && c->progresso < 90) || (c->progresso == 0 && c->retomadoMs > 0);
+    naoVi = (ach[i].motivo & FA_MOT_NAO_VI) != 0;
+    memset(&f, 0, sizeof f);
+    f.id = k;
+    f.pontos = pontosDe(c, naoVi, andamento);
+    f.minutos = ach[i].minutos;
+    f.ano = anoDe(c->meta);
+    f.serie = ehSerieTipo(c->tipo);
+    f.visto = !naoVi;
+    f.andamento = andamento;
+    f.genero = c->genero[0] ? c->genero : NULL;
+    farolescolha_cand_de(&out[k], &f);
+    catIdx[k] = ach[i].indice;
+    emAnd |= andamento;
+    k++;
+  }
+  if (ctx) { ctx->hora = horaAgora(); ctx->infantil = infantil; ctx->emAndamento = emAnd; }
+  return k;
+}
+
 // ------------------------------------------------------------ resultado --
 static void pedidoDe(FarolAchaPedido *p, const Ident *id, unsigned rev) {
   memset(p, 0, sizeof *p);

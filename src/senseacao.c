@@ -1,6 +1,24 @@
 // NUVIO SENSE — motor de intencoes, Generative UI e acoes reversiveis (Onda 2).
 // Sem armazenamento por thread; zero logs de frase, titulo, perfil, URL ou token.
 #include "senseacao.h"
+#include "farolescolha.h"
+// O motor da escolha guiada e opcional no link (suites de teste do Sense).
+#pragma weak farolescolha_iniciar
+#pragma weak farolescolha_responder
+#pragma weak farolescolha_responder_minutos
+#pragma weak farolescolha_pular
+#pragma weak farolescolha_voltar
+#pragma weak farolescolha_terminou
+#pragma weak farolescolha_pergunta
+#pragma weak farolescolha_n_opcoes
+#pragma weak farolescolha_opcao
+#pragma weak farolescolha_conta
+#pragma weak farolescolha_tanto
+#pragma weak farolescolha_pergunta_rotulo
+#pragma weak farolescolha_opcao_rotulo
+#pragma weak farolescolha_passo
+#pragma weak farolescolha_de
+#pragma weak farolescolha_resultado
 #include "catalogo.h"
 #include "farol.h"
 #include "farolacha.h"
@@ -2367,6 +2385,91 @@ static void executarSorteioMix(SenseMixTipo tipo, unsigned seed,
 }
 
 // -------------------------------------------------- motor local deterministico
+// ----------------------------------------------------- escolha guiada (O7) --
+extern __attribute__((weak)) int farolescolhaui_candidatos(FarolEscCand *out, int *catIdx, int max, FarolEscCtx *ctx);
+static FarolEsc     gEsc;
+static FarolEscCand gCand[FESC_CAND_MAX];
+static int          gIdx[FESC_CAND_MAX], gN, gAtivo, gPerfil;
+int senseacao_guiada_pode_voltar(void) {
+  return gAtivo && gPerfil == (perfis_ativo ? perfis_ativo() : 0) && gEsc.nPilha > 0;
+}
+static void guiadaPublicar(SenseResposta *out) {
+  copiarTxt(out->intencao, sizeof out->intencao, "escolha_guiada");
+  if (!farolescolha_terminou(&gEsc)) {
+    int perg = farolescolha_pergunta(&gEsc), no = farolescolha_n_opcoes(&gEsc);
+    SenseBloco *bp = &out->blocos[out->nBlocos++];
+    bp->tipo = SENSE_B_PERGUNTA;
+    copiarTxt(bp->cabecalho, sizeof bp->cabecalho, txtLoc(farolescolha_pergunta_rotulo(perg)));
+    copiarTxt(out->fala, sizeof out->fala, bp->cabecalho);
+    snprintf(bp->acaoValor, sizeof bp->acaoValor, "%d,%d", farolescolha_passo(&gEsc), farolescolha_de(&gEsc));
+    copiarTxt(bp->acaoAlvo, sizeof bp->acaoAlvo, perg == FESC_TEMPO ? "escolha guiada|tempo" : "escolha guiada|");
+    for (int i = 0; i < no && i < 4; i++) {
+      int o = farolescolha_opcao(&gEsc, i), c = farolescolha_conta(&gEsc, perg, o);
+      char apoio[48];
+      if (o == farolescolha_tanto(perg)) copiarTxt(apoio, sizeof apoio, txtLoc("Você decide"));
+      else snprintf(apoio, sizeof apoio, txtLoc(c == 1 ? "%d título" : "%d títulos"), c);
+      adicionarFato(bp, txtLoc(farolescolha_opcao_rotulo(perg, o)), apoio);
+    }
+    /* JJRj8: a pergunta pulada vira a nota sob Pular */
+    if (gEsc.nPilha > 0) {
+      int q = gEsc.pilha[gEsc.nPilha - 1];
+      if (gEsc.orig[q] == FESC_ORIG_NADA) {
+        char nota[200];
+        snprintf(nota, sizeof nota, txtLoc("Você pulou “%s”."), txtLoc(farolescolha_pergunta_rotulo(q)));
+        copiarTxt(bp->corpo, sizeof bp->corpo, nota);
+      }
+    }
+    return;
+  }
+  { FarolEscResultado r;
+    SenseBloco *bt = &out->blocos[out->nBlocos++];
+    char cab[160];
+    farolescolha_resultado(&gEsc, &r);
+    bt->tipo = SENSE_B_TITULOS;
+    for (int k = 0; k < r.n && bt->nTitulos < SENSE_TITULOS_MAX; k++) {
+      int ci = (r.id[k] >= 0 && r.id[k] < gN) ? gIdx[r.id[k]] : -1;
+      const CatItem *it = (ci >= 0 && cat_item) ? cat_item(ci) : NULL;
+      if (it) preencherSenseTituloDeCat(ci, it, it->meta, &bt->titulos[bt->nTitulos++]);
+    }
+    if (bt->nTitulos > 0) {
+      if (r.tempoMin > 0 && r.tempoMin < 999) snprintf(cab, sizeof cab, txtLoc("Para os seus %d minutos"), r.tempoMin);
+      else copiarTxt(cab, sizeof cab, txtLoc(bt->nTitulos == 1 ? "Achei este para você" : "Achei estes para você"));
+    } else {
+      /* O7-03 (SfyXN): nada exato -> titulos gerais do catalogo, ditos como tal */
+      bt->nTitulos = buscarNoCatalogo("", 4, 0, 0, 0, 1, bt->titulos);
+      copiarTxt(cab, sizeof cab, txtLoc("Nada exato — aqui vão boas opções gerais do seu catálogo"));
+    }
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, cab);
+    copiarTxt(out->fala, sizeof out->fala, cab);
+    adicionarSugestao(out, "Refazer as perguntas");
+    gAtivo = 0;
+  }
+}
+static void guiadaPasso(const char *frase, SenseResposta *out) {
+  if (!farolescolha_iniciar) {
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Escolha guiada indisponível nesta versão."));
+    return;
+  }
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  int cmd = !strncmp(frase, "escolha guiada|", 15);
+  if (!cmd || !gAtivo || gPerfil != pNow) {
+    FarolEscCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.hora = -1;
+    gN = farolescolhaui_candidatos ? farolescolhaui_candidatos(gCand, gIdx, FESC_CAND_MAX, &ctx) : 0;
+    farolescolha_iniciar(&gEsc, gCand, gN, &ctx);
+    gAtivo = 1; gPerfil = pNow;
+  }
+  if (cmd) {
+    const char *c = frase + 15;
+    if (!strncmp(c, "r=", 2)) farolescolha_responder(&gEsc, atoi(c + 2));
+    else if (!strncmp(c, "m=", 2)) farolescolha_responder_minutos(&gEsc, atoi(c + 2));
+    else if (!strcmp(c, "pular")) farolescolha_pular(&gEsc);
+    else if (!strcmp(c, "voltar")) farolescolha_voltar(&gEsc);
+  }
+  guiadaPublicar(out);
+}
+
 void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
   uint16_t origOff[SENSE_FRASE_MAX];
@@ -2380,75 +2483,16 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   limparTextoSimples(frase, limpa, sizeof limpa);
   dobrarAsciiMapa(limpa, norm, sizeof norm, origOff);
 
-  // Passos 2..3 e resultado da selecao guiada: o overlay manda o estado
-  // acumulado ("escolha guiada|t=90|c=1|f=0"; -1 = pulado, t=-1 sem limite).
-  if (!strncmp(frase, "escolha guiada|", 15)) {
-    int t = 0, c = -9, f = -9;
-    const char *p;
-    if ((p = strstr(frase, "|t="))) t = atoi(p + 3);
-    if ((p = strstr(frase, "|c="))) c = atoi(p + 3);
-    if ((p = strstr(frase, "|f="))) f = atoi(p + 3);
-    copiarTxt(out->intencao, sizeof out->intencao, "escolha_guiada");
-    if (c == -9 || f == -9) {
-      SenseBloco *bp = &out->blocos[out->nBlocos++];
-      bp->tipo = SENSE_B_PERGUNTA;
-      if (c == -9) {
-        copiarTxt(out->fala, sizeof out->fala, txtLoc("Qual o clima de hoje?"));
-        copiarTxt(bp->cabecalho, sizeof bp->cabecalho, out->fala);
-        copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "2,3");
-        snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s|c=", frase);
-        adicionarFato(bp, txtLoc("Rir"), txtLoc("Comédia e coisa leve"));
-        adicionarFato(bp, txtLoc("Me emocionar"), txtLoc("Drama e romance"));
-        adicionarFato(bp, txtLoc("Tensão"), txtLoc("Suspense e terror"));
-        adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
-      } else {
-        copiarTxt(out->fala, sizeof out->fala, txtLoc("Filme ou série?"));
-        copiarTxt(bp->cabecalho, sizeof bp->cabecalho, out->fala);
-        copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "3,3");
-        snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s|f=", frase);
-        adicionarFato(bp, txtLoc("Filme"), txtLoc("Uma história fechada"));
-        adicionarFato(bp, txtLoc("Série"), txtLoc("Um ou mais episódios"));
-        adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
-      }
-      return;
-    }
-    { static const char *const Q[4] = { "comedia comedy animacao", "drama romance",
-                                        "suspense thriller terror crime", "" };
-      SenseBloco *bt = &out->blocos[out->nBlocos++];
-      char cab[160];
-      bt->tipo = SENSE_B_TITULOS;
-      buscaLimiteMin = t > 0 ? t : 0;
-      bt->nTitulos = buscarNoCatalogo(c >= 0 && c < 4 ? Q[c] : "", SENSE_TITULOS_MAX,
-                                      f == 0, f == 1, 0, 1, bt->titulos);
-      buscaLimiteMin = 0;
-      if (t > 0) snprintf(cab, sizeof cab, txtLoc("Para os seus %d minutos"), t);
-      else copiarTxt(cab, sizeof cab, txtLoc("Escolhas para hoje"));
-      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, cab);
-      copiarTxt(out->fala, sizeof out->fala, cab);
-      if (bt->nTitulos == 0) {
-        bt->tipo = SENSE_B_TEXTO;
-        copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc("Nada no seu catálogo cabe nessas respostas. Tente mais tempo ou outro clima."));
-      }
-      adicionarSugestao(out, "Me ajuda a escolher?");
-    }
-    return;
-  }
-
-  // O7-01: a pergunta guiada comeca pelo TEMPO (mostrador). Local, sem servidor.
-  if (temSubstr(norm, "ajuda a escolher") || temSubstr(norm, "me ajuda escolher") ||
+  // O7 · ESCOLHA GUIADA (SENSE.md 12): o motor farolescolha escolhe ate 3
+  // perguntas uteis sobre os candidatos do catalogo. Comeca pela frase; o
+  // overlay manda "escolha guiada|r=<opcao>", "|m=<minutos>" (0 = a noite
+  // toda), "|pular" e "|voltar". Sempre local.
+  if (!strncmp(frase, "escolha guiada|", 15) ||
+      temSubstr(norm, "ajuda a escolher") || temSubstr(norm, "me ajuda escolher") ||
       temSubstr(norm, "help me pick") || temSubstr(norm, "help me choose") ||
       temSubstr(norm, "3 perguntas") || temSubstr(norm, "tres perguntas") ||
-      temSubstr(norm, "quanto tempo eu tenho") || temSubstr(norm, "quanto tempo voce tem")) {
-    SenseBloco *bp = &out->blocos[out->nBlocos++];
-    copiarTxt(out->intencao, sizeof out->intencao, "pergunta_tempo");
-    copiarTxt(out->fala, sizeof out->fala, txtLoc("Quanto tempo você tem?"));
-    bp->tipo = SENSE_B_PERGUNTA;
-    copiarTxt(bp->cabecalho, sizeof bp->cabecalho, txtLoc("Quanto tempo você tem?"));
-    copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "1,3");
-    adicionarFato(bp, txtLoc("Até 1 h"), txtLoc("Episódio ou curto"));
-    adicionarFato(bp, txtLoc("Até 2 h"), txtLoc("Um filme"));
-    adicionarFato(bp, txtLoc("A noite toda"), txtLoc("Maratona ou épico"));
-    adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
+      temSubstr(norm, "refazer as perguntas")) {
+    guiadaPasso(frase, out);
     return;
   }
 
@@ -4379,7 +4423,7 @@ uint64_t senseacao_pedir(const char *frase) {
   cons = (farolconsent_estado && farolconsent_estado() == FAROL_CONSENT_SIM) ? 1 : 0;
   byokProv = sensebyok_provedor ? sensebyok_provedor() : SENSE_BYOK_SERVIDOR;
   // A selecao guiada (O7) e sempre local: nem servidor nem BYOK a respondem.
-  int soLocal = !strcmp(preLocal.intencao, "pergunta_tempo") || !strcmp(preLocal.intencao, "escolha_guiada");
+  int soLocal = !strcmp(preLocal.intencao, "escolha_guiada");
 
   const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";
   const char *tel = (app_tela_nome && app_tela_nome()) ? app_tela_nome() : "home";

@@ -219,4 +219,6 @@ int         senseacao_parsear_resposta(const char *json, size_t len, SenseRespos
 void        senseacao_teste_rede_desligada(int off);
 void        senseacao_teste_relogio(long long (*fn)(void));
 
+// O7: ha resposta da escolha guiada para desfazer com Voltar.
+int senseacao_guiada_pode_voltar(void);
 #endif

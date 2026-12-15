@@ -713,6 +713,8 @@ static void fabricarPergunta(int passo, int aposPular) {
   bp->tipo = SENSE_B_PERGUNTA;
   snprintf(bp->cabecalho, sizeof bp->cabecalho, "%s", r.fala);
   snprintf(bp->acaoValor, sizeof bp->acaoValor, "%d,3", passo);
+  /* O7 ligado ao motor: a pergunta carrega a marca da escolha guiada */
+  snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s", aposPular ? "escolha guiada|" : "escolha guiada|tempo");
   if (!aposPular) {
     fato(bp, "Under 1 h", "Episode or short");
     fato(bp, "Up to 2 h", "A movie");

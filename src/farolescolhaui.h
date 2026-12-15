@@ -56,6 +56,8 @@ void farolescolhaui_fechar(void);
 // candidatos ou nada que divida). Depois de abrir, confira
 // farolescolhaui_pediu_fechar (o P4 pode ter aberto direto).
 void farolescolhaui_abrir(void);
+// Candidatos e contexto para o motor da escolha guiada do overlay do Sense.
+int  farolescolhaui_candidatos(FarolEscCand *out, int *catIdx, int max, FarolEscCtx *ctx);
 // Gancho do #54: pre-responde por ids ("tempo", "t45"). So antes da 1a
 // resposta da pessoa. 1 = aceita.
 int  farolescolhaui_pre_responder(const char *perguntaId, const char *opcaoId);
