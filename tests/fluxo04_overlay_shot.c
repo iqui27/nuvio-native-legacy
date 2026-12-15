@@ -526,6 +526,7 @@ static void fabricarFeitoSalvos(void) {
   snprintf(ba->cabecalho, sizeof ba->cabecalho, "%s", r.fala);
   snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
            "It's in Saved, in the To watch category. It also shows on your other devices.");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 21, "");  /* capa (SENSE.md 7/8) */
   fato(ba, "pill:desfazer", "Undo");
   fato(ba, "pill:nav", "Open Saved");
   r.temUndo = 1;
@@ -608,6 +609,7 @@ static void fabricarTexto(void) {
            "You rated Arrival and Past Lives highly, and they share the same pace.");
   sugestao(&r, "Where did I stop?");
   sugestao(&r, "Something similar but shorter");
+  (&r.blocos[0])->nTitulos = 1; stitle(&(&r.blocos[0])->titulos[0], 2, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -662,6 +664,7 @@ static void fabricarRetomarEpisodio(void) {
   fato(ba, "progresso", "62");
   fato(ba, "pill:retomar", "Resume S2 E4");
   fato(ba, "pill:inicio", "From the start of the episode");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 2, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -679,6 +682,7 @@ static void fabricarAcaoAbrir(void) {
   fato(ba, "hero", "");
   fato(ba, "pill:nav", "Open");
   fato(ba, "pill:sec", "Save");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 5, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -698,6 +702,7 @@ static void fabricarAcaoIndisponivel(void) {
   fato(ba, "pill:sec", "Open");
   fato(ba, "pill:sec", "Alert me when there's a source");
   fato(ba, "pill:sec", "See similar");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 22, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
