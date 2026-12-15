@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fluxo 07 · motor de movimento + Celebracao. S0 = normal; SANITIZE=1 = ASan/UBSan (S1).
+# Uso: TMPDIR=/dev/shm/tmp-f07-a CC=clang sh tests/f07_polido_anim.sh   (SANITIZE=1 para S1)
+set -eu
+
+RAIZ=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$RAIZ"
+
+CC=${CC:-cc}
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+SAN=""
+if [ "${SANITIZE:-0}" = "1" ]; then
+  SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -g -O1"
+fi
+
+# Guardas estaticas: o que o teste de unidade nao alcanca (fontes de producao).
+grep -q "anim_mola(doorFocoMola" src/perfil.c && grep -q "NV_MOLA_FOCO" src/perfil.c || { echo "perfil.c: foco sem anim_mola(NV_MOLA_FOCO)"; exit 1; }
+grep -q "NV_MOTION_VEIL_K" src/perfil.c || { echo "perfil.c: entrada sem NV_MOTION_VEIL_K"; exit 1; }
+grep -q "anim_mola2_reduzida(&S.diasScrollV" src/diarioui.c && grep -q "NV_MOLA2_SCROLL" src/diarioui.c || { echo "diarioui.c: diasScroll sem anim_mola2"; exit 1; }
+if grep -n "dt \* spd" src/perfil.c src/diarioui.c; then echo "Euler linear manual restante"; exit 1; fi
+if grep -n -E "\b(malloc|calloc|realloc|free)\(" src/celebracao.inc; then echo "celebracao.inc nao pode alocar"; exit 1; fi
+if grep -n "gfx_anel(sh, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f" src/diarioui.c; then echo "contorno residual no Diario"; exit 1; fi
+
+$CC -Isrc -std=gnu11 -Wall -Wextra -Werror $SAN tests/f07_polido_anim.c -o "$TMP/f07_polido_anim" -lm
+"$TMP/f07_polido_anim"
