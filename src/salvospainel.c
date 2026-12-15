@@ -689,7 +689,7 @@ static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, se
 // quatro formatos fechados; o conteudo so muda em nova abertura, troca de
 // filtro ou "Outra sugestao" (nunca por quadro nem ao voltar de uma ficha).
 // As cartas guardam IDs e textos (copias), nunca ponteiros de CatItem.
-enum { SFMT_NENHUM = -1, SFMT_DESTAQUE = 0, SFMT_DUPLA, SFMT_RETOMAR, SFMT_CLIMAS };
+enum { SFMT_NENHUM = -1, SFMT_DESTAQUE = 0, SFMT_DUPLA, SFMT_RETOMAR, SFMT_CLIMAS, SFMT_NEUTRO };
 typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min, prog, temp, ep, restMin; } SenseCarta;
 static SenseCarta senseCartas[3];
 static int senseFmt = SFMT_NENHUM, senseCartasN, senseFmtHist[2] = { -1, -1 }, senseWhy, senseContCol;
@@ -781,6 +781,29 @@ static void reconstruirSense(void) {
   sensePickRev = rev;
 }
 
+// COMPOSICAO SIMPLES (D8-01..10 spq0P; SENSE.md 5 "Neutro"): perfil sem sinal
+// de gosto verificavel (recomendacoes desligadas, sem modelo, nivel 0,
+// infantil ou protegido) abre com o campo em largura total, filtros em
+// pilula com "Me ajuda a escolher?" primeiro e o cartao "Para agora" de 3
+// cartazes, sem saudacao, acoes nem atalhos.
+static int senseSimplesCache = -1;
+static void senseCompor(int outra);
+#ifdef NV_SHOT_HOOKS
+static int shotSimples = -1;
+void spainel_shot_simples(int v) { shotSimples = v; senseSimplesCache = -1; senseCompor(0); }
+#endif
+static int senseSimples(void) {
+#ifdef NV_SHOT_HOOKS
+  if (shotSimples >= 0) return shotSimples;
+#endif
+  if (senseSimplesCache < 0) {
+    FarolGosto m;
+    int sinal = farolsinal_recomendar() && !perfil_infantil_ativo() && !seguro_perfil_ativo() &&
+                farolsinal_modelo(&m) && farolrec_nivel(&m) > 0;
+    senseSimplesCache = !sinal;
+  }
+  return senseSimplesCache;
+}
 static int senseNLinhas(void) {
   int cal;
   if (senseChip == SPSENSE_CH_SAUDE) {
@@ -788,6 +811,7 @@ static int senseNLinhas(void) {
     return senseSaudeRowsN;
   }
   cal = sensePrecisaCalibrar();
+  if (senseSimples()) return 2 + cal + (senseCartasN > 0 ? 1 : 0);
   return 2 + cal + (senseCartasN > 0 ? 1 : 0) + 1 + 1;   /* conteudo, acoes, rodape (D8 NEYGp) */
 }
 
@@ -797,6 +821,7 @@ static float senseAntes(int i) {
   // preferencias) e 12 entre itens do mesmo grupo.
   // D8 NEYGp: o campo nasce 90 abaixo do topo da lista (a saudacao mora
   // acima dele), 18 entre os grupos e 16 antes do rodape.
+  if (senseSimples()) return i == 0 ? -14.0f : 24.0f;   /* spq0P: campo 69 abaixo das abas, 24 entre grupos */
   if (i == 0) return 90.0f;
   if (i == 1 || i == 2) return 18.0f;
   if (senseChip == SPSENSE_CH_SAUDE) return 12.0f;
@@ -805,6 +830,7 @@ static float senseAntes(int i) {
 
 static float senseAltLinha(int i) {
   int cal;
+  if (senseSimples() && (i == 0 || i == 1)) return 56.0f;
   if (i == 0) return 64.0f;
   if (i == 1) return 42.0f;
   if (senseChip == SPSENSE_CH_SAUDE) {
@@ -813,6 +839,7 @@ static float senseAltLinha(int i) {
   }
   cal = sensePrecisaCalibrar();
   if (cal && i == 2) return SPSENSE_CALIBRAR_H;
+  if (senseCartasN > 0 && i == 2 + cal && senseFmt == SFMT_NEUTRO) return 447.0f;
   if (senseCartasN > 0 && i == 2 + cal)
     return senseFmt == SFMT_DESTAQUE ? 404.0f : senseFmt == SFMT_DUPLA || senseFmt == SFMT_RETOMAR ? 402.0f : 395.0f;
   if (i == senseNLinhas() - 2) return 46.0f;
@@ -907,6 +934,20 @@ static void senseCompor(int outra) {
   int nC[4] = { 0, 0, 0, 0 }, k, f, melhor = -1;
   unsigned custo = 1000;
   if (senseChip == SPSENSE_CH_SAUDE) return;
+  senseSimplesCache = -1;
+  if (senseSimples()) {
+    int n = 0;
+    for (k = 0; k < sensePickN && n < 3; k++) {
+      const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
+      if (ci && ci->imdb[0] && ci->poster[0]) senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &senseCartas[n++]);
+    }
+    senseFmt = n > 0 ? SFMT_NEUTRO : SFMT_NENHUM;
+    senseCartasN = n;
+    if (senseContCol >= n) senseContCol = 0;
+    movimentoCartas = (SenseMov){ .alvo = -1 };
+    if (outra) senseTrocaT = SDL_GetTicks();
+    return;
+  }
   // Destaque: o 1o palpite com arte panoramica.
   for (k = 0; k < sensePickN && !nC[SFMT_DESTAQUE]; k++) {
     const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
@@ -1010,7 +1051,7 @@ static int senseAcoes(int *t) {
   return n;
 }
 static int senseRowCont(void) { return senseCartasN > 0 ? 2 + sensePrecisaCalibrar() : -1; }
-static int senseRowAcoes(void) { return 2 + sensePrecisaCalibrar() + (senseCartasN > 0 ? 1 : 0); }
+static int senseRowAcoes(void) { return senseSimples() ? -10 : 2 + sensePrecisaCalibrar() + (senseCartasN > 0 ? 1 : 0); }
 // Ao mudar o catalogo: as cartas que sumiram refazem a composicao.
 static void senseValidarCartas(void) {
   int k;
@@ -1033,12 +1074,19 @@ static void okSense(void) {
   int nl = senseNLinhas();
   if (foco < 0 || foco >= nl) return;
   if (foco == 0) {
-    sensePedido = senseHeroCol == 0 ? SP_SENSE_PEDIR : SP_SENSE_PERGUNTAS;
+    sensePedido = (senseHeroCol == 0 || senseSimples()) ? SP_SENSE_PEDIR : SP_SENSE_PERGUNTAS;
     sensePedidoArg = senseChip;
     aberto = 0;
     return;
   }
   if (foco == 1) {
+    if (senseSimples()) {
+      /* spq0P: a 1a pilula e "Me ajuda a escolher?" (escolha guiada O7) */
+      if (senseChipCol == 0) { sensePedido = SP_SENSE_PERGUNTAS; sensePedidoArg = 0; aberto = 0; return; }
+      senseSelecionarChip(senseChipCol - 1);
+      senseChipCol = senseChip + 1;
+      return;
+    }
     senseSelecionarChip(senseChipCol);
     return;
   }
@@ -3197,10 +3245,11 @@ void spainel_evento(const SDL_Event *e) {
     int d = k == SDLK_RIGHT ? 1 : -1;
     if (foco == 0) {
       int nc = senseHeroCol + d;
-      if (nc >= 0 && nc <= 1) { senseHeroCol = nc; return; }
+      if (nc >= 0 && nc <= (senseSimples() ? 0 : 1)) { senseHeroCol = nc; return; }
+      if (senseSimples()) return;
     } else if (foco == 1) {
       int nc = senseChipCol + d;
-      if (nc >= 0 && nc < SPSENSE_CH_N) { senseChipCol = nc; return; }
+      if (nc >= 0 && nc < SPSENSE_CH_N + (senseSimples() ? 1 : 0)) { senseChipCol = nc; return; }
     } else if (senseChip == SPSENSE_CH_SAUDE && foco == senseSaudeAcoesRow) {
       int maxCol = senseTemDesfazer() ? 2 : 1;
       int nc = senseSaudeCol + d;
@@ -6039,7 +6088,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   // SAUDACAO E MOTIVO (D8 NEYGp l3r8eF): 40/600 com o nome no degrade lilas
   // e o motivo 20/400 #CCD6EB, acima do campo. So afirma o que os dados
   // garantem (sem "voce gostou" sem evidencia).
-  { float yc = y + senseAntes(0);
+  if (!senseSimples()) { float yc = y + senseAntes(0);
     const ContaPerfil *pf = perfis_item_ativo();
     const char *nome = pf && pf->nome[0] ? pf->nome : "";
     time_t agoraT = time(NULL);
@@ -6068,6 +6117,22 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
 
   // Row 0: o campo "Ask Sense" 480x64 (o mesmo fluxo de luz, field 1) e
   // "3 questions" 204x64. O campo fica vivo; fora do foco a cor baixa.
+  if (senseSimples()) {
+    /* spq0P: campo 696 x 56 em pilula; foco = #2D3853 com aro (Contorno) */
+    float ry = y + senseAntes(0);
+    GfxRect r = { lx, ry, wFull, 56.0f };
+    float f = foco == 0 ? animFoco[0] : 0.0f;
+    if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 0);
+    /* o campo e a luz do Sense (field 1), viva; fora do foco ela baixa */
+    if (!gfx_sense_fluxo(r, 28.0f, senseFaseAgora(), 1, a * (0.55f + 0.45f * f)))
+      gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a);
+    if (f > 0.01f) spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+    gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.0f, 22.0f, 22.0f }, "aj_mic", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+    txt_desenhar_alpha(txt_linha(TXT_G21B, i18n(FT_SENSE_PEDIR), 0xF3, 0xF2, 0xEF, 168), r.x + 54.0f, r.y + 15.5f, a);
+    gfx_cor((GfxRect){ r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 40.0f }, 0.5f, 1, 1, 1, 0.051f * a);
+    gfx_icone((GfxRect){ r.x + r.w - 38.0f, r.y + 18.0f, 20.0f, 20.0f }, "aj_arrow-up", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.451f * a);
+    y = ry + 56.0f;
+  } else
   { float ry = y + senseAntes(0);
     for (int col = 0; col < 2; col++) {
       GfxRect r = col == 0 ? (GfxRect){ lx, ry, 480.0f, 64.0f } : (GfxRect){ lx + 492.0f, ry, 204.0f, 64.0f };
@@ -6096,6 +6161,46 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   // Row 1: filtros em texto (Filtros rapidos VXdSr): 18/500 #B4BDD1; o
   // aplicado 18/600 #C7DAFF com traco de 2 #A8C3FF embaixo; com o foco do
   // controle, a pilula #30456F (independente do traco).
+  if (senseSimples()) {
+    /* spq0P: pilulas 40 (17/500, recuo 15, vao 8) num trilho que rola atras
+       da seta; o ativo #2F3C61 com fio #A4BBFF a 21 %. */
+    float ry = y + senseAntes(1), py = ry + 8.0f, wTrilho = wFull - 48.0f, xs[SPSENSE_CH_N + 1], ws[SPSENSE_CH_N + 1], tot = 0.0f;
+    int nCh = SPSENSE_CH_N + 1;
+    static float rolChips;
+    for (int c = 0; c < nCh; c++) {
+      const char *rot = c == 0 ? i18n("Me ajuda a escolher?") : i18n(CH_ROT[c - 1]);
+      ws[c] = (float)txt_largura(TXT_V2_18, rot) + 30.0f;
+      xs[c] = tot; tot += ws[c] + 8.0f;
+    }
+    { float alvo = rolChips;
+      if (foco == 1) {
+        if (xs[senseChipCol] - alvo < 0.0f) alvo = xs[senseChipCol];
+        if (xs[senseChipCol] + ws[senseChipCol] - alvo > wTrilho) alvo = xs[senseChipCol] + ws[senseChipCol] - wTrilho;
+      }
+      rolChips = alvo; }
+    gfx_recorte(lx, ry, wTrilho, 56.0f);
+    for (int c = 0; c < nCh; c++) {
+      GfxRect r = { lx + xs[c] - rolChips, py, ws[c], 40.0f };
+      int ativo = c > 0 && senseChip == c - 1, emFoco = (foco == 1 && senseChipCol == c);
+      float f = emFoco ? animFoco[1] : 0.0f;
+      const char *rot = c == 0 ? i18n("Me ajuda a escolher?") : i18n(CH_ROT[c - 1]);
+      if (r.x < lx - 0.5f || r.x + r.w > lx + wTrilho + 0.5f) continue;   /* spq0P: nenhum rotulo corta */
+      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 1, c);
+      /* a prancha renderizada: texto, o ativo com traco claro embaixo; foco = pilula #30456F */
+      if (f > 0.01f) { gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+                       spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a); }
+      { TxtLinha t = txt_linha(TXT_V2_18, rot, ativo ? 0xFF : 0xE4, ativo ? 0xFF : 0xE8, ativo ? 0xFF : 0xF0, 255);
+        txt_desenhar_alpha(t, r.x + 15.0f, r.y + (40.0f - (float)t.h) * 0.5f, a);
+        if (ativo) gfx_cor((GfxRect){ r.x + 11.0f, r.y + 38.0f, (float)t.w + 8.0f, 2.0f }, 0.0f, 0xA8 / 255.0f, 0xC3 / 255.0f, 1.0f, a); }
+    }
+    gfx_recorte(SP_X + dx, senseClipTopo, SP_W, SP_LISTA_BASE - senseClipTopo);
+    if (tot - 8.0f > wTrilho) {
+      GfxRect sr = { lx + wFull - 40.0f, py, 40.0f, 40.0f };
+      gfx_cor(sr, 0.5f, 1, 1, 1, 0.09f * a);
+      gfx_icone((GfxRect){ sr.x + 11.5f, sr.y + 11.5f, 17.0f, 17.0f }, rolChips + wTrilho < tot - 9.0f ? "aj_chevron-right" : "aj_chevron-left", 1, 1, 1, a);
+    }
+    y = ry + 56.0f;
+  } else
   { float ry = y + senseAntes(1), cx = lx + 4.0f;
     for (int c = 0; c < SPSENSE_CH_N; c++) {
       int ativo = (senseChip == c), emFoco = (foco == 1 && senseChipCol == c);
@@ -6288,6 +6393,34 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       float ry = y + senseAntes(row);
       int emRow = (foco == row);
       int reduzido = ajustes_animacoes_reduzidas();
+      if (senseFmt == SFMT_NEUTRO) {
+        /* spq0P: cartao 696 x 447 (raio 20, branco 3 % + fio 8 %), titulo do
+           filtro 21/500, cartazes 196 x 294 raio 14 passo 226, titulo 21/600 e
+           meta 16/500 #C1CBD9. */
+        GfxRect cr = { lx, ry, wFull, 447.0f };
+        gfx_cor(cr, 20.0f / cr.h, 1, 1, 1, 0.031f * a);
+        gfx_anel(cr, 20.0f / cr.h, 1.0f, 1, 1, 1, 0.078f * a);
+        txt_desenhar_alpha(txt_linha(TXT_HERO_META, i18n(CH_ROT[senseChip >= 0 && senseChip < SPSENSE_CH_N ? senseChip : 0]), 255, 255, 255, 255), lx + 24.0f, ry + 24.0f, a);
+        for (int k = 0; k < senseCartasN; k++) {
+          const SenseCarta *c = &senseCartas[k];
+          GfxRect pr = { lx + 24.0f + 226.0f * (float)k, ry + 65.0f, 196.0f, 294.0f };
+          int fo = emRow && senseContCol == k;
+          float f = fo ? animFoco[row] : 0.0f;
+          GLuint t = c->poster[0] ? tex_obter_larg(c->poster, pr.w) : 0;
+          if (spPont) ponteiro_alvo_faixa(pr.x, pr.y, pr.w, pr.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
+          if (f > 0.01f) gfx_vidro_elevacao(pr, f, 1.0f);
+          if (t) gfx_rect(pr, t, GFX_CARD, f, 0.0f, 0.0f, 14.0f / pr.h, 1.0f, 1, 1, a);
+          else gfx_cor(pr, 14.0f / pr.h, 0x1B / 255.0f, 0x1C / 255.0f, 0x21 / 255.0f, a);
+          gfx_anel(pr, 14.0f / pr.h, 1.0f, 1, 1, 1, 0.11f * a);
+          if (f > 0.01f) spAroFoco(pr, 14.0f / pr.h, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, f * a);
+          txt_desenhar_alpha(txt_linha_corta(TXT_G21B, c->titulo, 255, 255, 255, 255, pr.w), pr.x, pr.y + 304.0f, a);
+          txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, c->meta, 0xC1, 0xCB, 0xD9, 255, pr.w), pr.x, pr.y + 339.0f, a);
+        }
+        y = ry + 447.0f;
+        row++;
+        a = aAntes;
+        goto senseFimConteudo;
+      }
       float pesos[3];
       sense_pesos(&movimentoCartas, emRow ? senseContCol : -1, agora, reduzido, pesos);
       float total = pesos[0]+pesos[1]+pesos[2];
@@ -6392,6 +6525,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       a = aAntes;
     }
 
+    senseFimConteudo:;
+    if (!senseSimples()) {
     // ACOES (eOUW5): Outra sugestao (pilula #A6BEFF a 10 %), Comparar e Ver
     // mais (sem fundo); icones 22 #B6C9FF, texto 19/600.
     { float ry = y + senseAntes(row), bx = lx;
@@ -6436,6 +6571,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       y = ry + 65.0f;
       row++;
     }
+    }   /* !senseSimples() */
   }
 
   // Final Row: Seu gosto privacy footer (so no modo Saude; nos formatos ele

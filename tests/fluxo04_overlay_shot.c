@@ -22,6 +22,7 @@
 #include "senseacao.h"
 #include "sensesofa.h"
 #include "senseui.h"
+#include "salvospainel.h"
 #include "tex_cache.h"
 #include "video.h"
 #include "fluxo00_shot_common.h"
@@ -1620,6 +1621,48 @@ int main(int argc, char **argv) {
     assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
     ajustes_dir(dados);
     assert(ajustes_vidro());
+
+    /* D8 · aba Sense da Dock: a abertura (campo em foco) e Descer ate o conteudo */
+    { char dpng[1024];
+      extern void spainel_shot_simples(int v);
+      spainel_abrir_sense();
+      spainel_shot_simples(1);
+      for (int i = 0; i < 60; i++) {
+        int pend = 0;
+        RELOGIO += 20;
+        spainel_atualizar(0.02f, RELOGIO);
+        fluxo00_shot_quadro(QUADRO, RELOGIO);
+        desenharCenaBase();
+        spainel_desenhar(RELOGIO);
+        tex_novo_quadro(); tex_bombear(8); SDL_Delay(4);
+        tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+        if (!pend && i >= 30) break;
+      }
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-01-spq0P.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      for (int d = 0; d < 2; d++) {
+        SDL_Event ev; SDL_zero(ev);
+        ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_DOWN;
+        spainel_evento(&ev);
+        for (int i = 0; i < 20; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
+      }
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      spainel_desenhar(RELOGIO);
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-conteudo.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      /* D8-11: com sinal de gosto, o Destaque */
+      spainel_shot_simples(0);
+      for (int u = 0; u < 3; u++) { SDL_Event ev; SDL_zero(ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_UP; spainel_evento(&ev); }
+      for (int i = 0; i < 30; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      spainel_desenhar(RELOGIO);
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-11-MCmkG.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      spainel_shot_simples(-1);
+      spainel_fechar();
+      for (int i = 0; i < 40; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); } }
 
     explorar_iniciar();
     explorar_abrir_sense(EX_SENSE_ACHAR, 1);

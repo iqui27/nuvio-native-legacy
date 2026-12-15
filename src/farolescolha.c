@@ -255,6 +255,7 @@ static void refazerVivos(FarolEsc *e) {
     for (p = 0; p < FESC_N && ok; p++) {
       int r = e->resp[p];
       if (r == FESC_SEM_RESP || r == farolescolha_tanto(p)) continue;   // tanto nao filtra
+      if (p == FESC_TEMPO && r == FESC_T999) continue;  /* noite inteira inclui duracao desconhecida */
       if (!atende(&e->cand[i], p, r)) ok = 0;
     }
     if (ok && e->limiteMin > 0) {
