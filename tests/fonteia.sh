@@ -7,15 +7,20 @@ cd "$(dirname "$0")/.."
 cc -O1 -g -Wall -Wextra -Isrc src/fonteia.c tests/fonteia.c -o "${TMPDIR:-/tmp}/nuvio-fonteia-tests" -lpthread
 "${TMPDIR:-/tmp}/nuvio-fonteia-tests"
 
-# CONTRATO: a aplicacao na fila do play e sempre sem espera e nunca no modo
+# CONTRATO: disparo e aplicacao sao sempre sem espera e nunca no modo
 # PRIMEIRA (a ordem curada no addon e escolha da pessoa).
-corpo=$(awk '/^static void iaPasso\(/,/^}/' src/streams.c)
-if [ -z "$corpo" ]; then echo "fonteia: iaPasso sumiu de streams.c"; exit 1; fi
+corpo=$(awk '/^static void iaDisparo\(/,/^}/' src/streams.c)
+if [ -z "$corpo" ]; then echo "fonteia: iaDisparo sumiu de streams.c"; exit 1; fi
 if printf '%s' "$corpo" | grep -qE 'sleep|usleep|nanosleep|pthread_join|rede_postar'; then
-  echo "fonteia: iaPasso espera ou toca na rede no fio do play"; exit 1
+  echo "fonteia: iaDisparo espera ou toca na rede no fio do play"; exit 1
 fi
 if ! printf '%s' "$corpo" | grep -q 'modo != FONTEAUTO_MELHOR'; then
-  echo "fonteia: iaPasso precisa respeitar o modo PRIMEIRA"; exit 1
+  echo "fonteia: iaDisparo precisa respeitar o modo PRIMEIRA"; exit 1
+fi
+corpoA=$(awk '/^static void iaAplicar\(/,/^}/' src/streams.c)
+if [ -z "$corpoA" ]; then echo "fonteia: iaAplicar sumiu de streams.c"; exit 1; fi
+if printf '%s' "$corpoA" | grep -qE 'sleep|usleep|nanosleep|pthread_join|rede_postar|fonteia_consultar'; then
+  echo "fonteia: iaAplicar nao pode esperar, tocar na rede nem disparar consulta"; exit 1
 fi
 # a consulta so sai com consentimento e medida real de vazao
 # REGRESSAO da desconexao comprovada no Android: a consulta so existe se o
@@ -24,11 +29,20 @@ fi
 # nunca dispara nada). Quem mover ou remover esta chamada derruba este contrato.
 corpoEntrada=$(awk '/^int stream_primeira_boa_sessao\(/,/^}/' src/streams.c)
 if [ -z "$corpoEntrada" ]; then echo "fonteia: stream_primeira_boa_sessao sumiu de streams.c"; exit 1; fi
-if ! printf '%s' "$corpoEntrada" | grep -q 'iaPasso('; then
-  echo "fonteia: stream_primeira_boa_sessao nao passa por iaPasso — a consulta e inalcancavel no play"; exit 1
+# o disparo tem de vir ANTES da conferencia de cache em lote: e a janela
+# natural que da a resposta chance real de valer na primeira verificacao
+antes=${corpoEntrada%%cacheLoteConferir*}
+if ! printf '%s' "$antes" | grep -q 'iaDisparo('; then
+  echo "fonteia: iaDisparo precisa sair antes de cacheLoteConferir, senao a janela natural morre"; exit 1
 fi
-if printf '%s' "$corpoEntrada" | grep -q 'iaPasso.*verTrava'; then
-  echo "fonteia: iaPasso nao pode ser chamado com a verTrava na mao (ele tranca dentro)"; exit 1
+if ! printf '%s' "$corpoEntrada" | grep -q 'iaAplicar(fila'; then
+  echo "fonteia: a fila do automatico nao recebe a ordem pronta — a consulta e inalcancavel no play"; exit 1
+fi
+if ! printf '%s' "$corpoEntrada" | grep -q 'iaSerie('; then
+  echo "fonteia: o laco serial sem iaSerie nao reaplica a ordem na cauda"; exit 1
+fi
+if printf '%s' "$corpoEntrada" | grep -q 'fonteauto_primeira(fila'; then
+  echo "fonteia: o laco serial voltou a fonteauto_primeira sem reaplicacao"; exit 1
 fi
 
 corpo2=$(awk '/^void fonteia_consultar\(/,/^}/' src/fonteia.c)
@@ -54,7 +68,7 @@ fi
 # CONTRATO: as capacidades do pedido vem da mesma fonte das regras de
 # compatibilidade (stream_capacidades/stream_decoder4k) e o codec da
 # candidata do mesmo codecDaFonte — nunca de deteccao paralela divergente.
-corpo=$(awk '/^static void iaPasso\(/,/^}/' src/streams.c)
+corpo=$(awk '/^static void iaDisparo\(/,/^}/' src/streams.c)
 if ! printf '%s' "$corpo" | grep -q 'stream_capacidades'; then
   echo "fonteia: capacidades fora da fonte das regras de compatibilidade"; exit 1
 fi

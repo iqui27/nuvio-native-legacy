@@ -3438,12 +3438,17 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
 // a ordem pronta. Trava propria porque o caminho real do automatico monta a
 // fila FORA da verTrava; sem rede e sem espera — a copia dos dados sai no
 // fio proprio em fonteia_consultar e a aplicacao so usa o que ja chegou.
-static void iaPasso(int modo, int pref, int *fila, int nf) {
-  int i, pin;
-  if (modo != FONTEAUTO_MELHOR || nf < 2) return;
-  // A lista e viva e substituivel: a extracao e o carimbo da geracao acontecem
-  // sob a verTrava. O caminho real (stream_primeira_boa_sessao) monta a fila
-  // fora dela, entao o passo tranca aqui dentro — nunca chamar com ela na mao.
+// O DISPARO acontece no topo do fluxo real do play, antes da conferencia de
+// cache em lote: aquela chamada de rede — centenas de ms a segundos — e a
+// janela natural em que a resposta do worker chega SEM custar nada, porque o
+// play ja estava parado nela por causa propria. As candidatas sao as primeiras
+// da ordem de exibicao com algo tocavel: o mapa cobre a mais de proposito
+// (excluidas depois nao atrapalham — a costura traduz por indice da lista) e
+// nunca a menos do que a fila real usa. Sem consentimento nenhum byte sai;
+// sem medida de vazao o julgamento seria chute e a consulta nem sai.
+static void iaDisparo(int modo) {
+  int i, k;
+  if (modo != FONTEAUTO_MELHOR) return;
   pthread_mutex_lock(&verTrava);
   if (listaGeracao != iaGer) {
     uint64_t h = iaFnv(alvoLista, UINT64_C(1469598103934665603));
@@ -3456,7 +3461,7 @@ static void iaPasso(int modo, int pref, int *fila, int nf) {
   if (!iaDisparada) {
     FonteiaPedido p;
     FonteiaCand c[FONTEIA_MAX];
-    int nc = nf < FONTEIA_MAX ? nf : FONTEIA_MAX;
+    int nc = 0;
     double durSeg = !strcmp(alvoLista, fitFotoAlvo) ? fitFotoSeg : 0;
     memset(&p, 0, sizeof p);
     snprintf(p.conjunto, sizeof p.conjunto, "%s", iaConj);
@@ -3489,14 +3494,27 @@ static void iaPasso(int modo, int pref, int *fila, int nf) {
     }
     p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
     p.consentiu = farolconsent_llm_ativo();
-    for (i = 0; i < nc; i++) iaExtrair(&c[i], &lista[fila[i]], durSeg);
+    for (k = 0; k < n && nc < FONTEIA_MAX; k++) {
+      int li = ORD(k);
+      if (!fonteOferecida(&lista[li]) || ehInformativa(&lista[li])) continue;
+      iaExtrair(&c[nc], &lista[li], durSeg);
+      iaMapaLista[nc] = li;
+      nc++;
+    }
     fonteia_consultar(&p, c, nc);
     iaDisparada = 1;
     iaMapaN = nc;
-    for (i = 0; i < nc; i++) iaMapaLista[i] = fila[i];
   }
-  pin = pref >= 0 && fila[0] == pref;
-  fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
+  pthread_mutex_unlock(&verTrava);
+}
+
+// A aplicacao e leitura pura do que ja chegou: na montagem da fila e antes de
+// cada candidata nova do laço serial. Nunca dispara, nunca espera — sem ordem
+// pronta a fila sai intocada e as regras mandam.
+static void iaAplicar(int *fila, int nf, int pin) {
+  if (nf < 2) return;
+  pthread_mutex_lock(&verTrava);
+  if (iaMapaN > 0) fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
   pthread_mutex_unlock(&verTrava);
 }
 
@@ -3699,6 +3717,25 @@ static void loteDisparar(void) {
   else { free(f); atomic_store(&loteRodando, 0); }
 }
 
+// O laço serial da verificacao com a reaplicacao da ordem do worker na cauda:
+// cada candidata leva segundos para conferir — tempo de sobra para a resposta
+// chegar durante as primeiras. Antes de cada NOVA candidata, o que falta na
+// fila entra na melhor ordem ja recebida; o que esta sendo verificado nunca
+// desiste no meio e uma reproducao iniciada jamais troca. Sem ordem pronta
+// (API lenta, fora do ar, sem consentimento) e exatamente o fonteauto_primeira
+// de sempre — nenhum microsegundo a mais de espera.
+static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falhou, void *u, int *tocadas) {
+  int q, conta = 0;
+  for (q = 0; q < nf; q++) {
+    if (q > 0) iaAplicar(fila + q, nf - q, 0);
+    conta++;
+    if (verificar(fila[q], u)) { if (tocadas) *tocadas = conta; return fila[q]; }
+    if (falhou) falhou(fila[q], u);
+  }
+  if (tocadas) *tocadas = conta;
+  return -1;
+}
+
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   int fila[VER_MAX], nf, q, tocadas = 0, escolhida, total, pref, livres = 0, kk;
   int motivos[MOT_N] = {0};
@@ -3711,6 +3748,11 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   fontefalha_filtro(&c.filtro);
   Uint32 tVerif = 0;
   tentativas = fonteauto_tentativas(modo, tentativas);
+  // A consulta ao worker de IA sai ANTES da conferencia de cache em lote: o
+  // tempo dela e a janela natural em que a resposta chega sem custo — o play
+  // ja esperava essa rede por causa propria. Uma vez por geracao, em fio
+  // proprio, so com consentimento e vazao medida; nada aqui espera a API.
+  iaDisparo(modo);
   // Cached torrents first: ask TorBox/Premiumize about the link-less ones.
   // The first 80 auto-play may play, in list order (two calls): that is what
   // the pick reaches; the open sheet asks about the rest.
@@ -3767,11 +3809,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
-  // A consulta ao worker de IA sai aqui, no caminho real do automatico: uma
-  // vez por geracao, em fio proprio; a ordem valida ja recebida permuta a
-  // fila antes da verificacao — a verificacao inteira e o player nao sabem
-  // que ela existe.
-  iaPasso(modo, pref, fila, nf);
+  // Se a resposta do worker ja chegou — a conferencia de cache deu a ela a
+  // janela natural — a fila inteira entra na verificacao na ordem indicada:
+  // a primeira fonte verificada ja e a escolha da IA quando ela diverge.
+  iaAplicar(fila, nf, pref >= 0 && fila[0] == pref);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   if (nf < 1) {
     // Nenhuma candidata: dizer por que (so contagens, sem URL) para o log da TV.
@@ -3832,15 +3873,15 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
                                          20000, soltarConf);
       tocadas = t1;
       if (escolhida < 0 && !d->c.abortou && nf > kk) {
-        escolhida = fonteauto_primeira(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);
+        escolhida = iaSerie(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);
         tocadas += t2;
       }
       if (d->c.abortou) c.abortou = 1;
       soltarConf(d);
     } else
-      escolhida = fonteauto_primeira(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+      escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
   } else
-  escolhida = fonteauto_primeira(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+  escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
   pthread_mutex_lock(&verTrava);
   if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
       (escolhida >= 0 && (escolhida >= n || excedeDecoder(&lista[escolhida])))) escolhida = -1;

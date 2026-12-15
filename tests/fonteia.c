@@ -283,6 +283,37 @@ static void testaCosturaEntradaReal(void) {
   fila[0] = 5; fila[1] = 2; fila[2] = 8;
   ok(fonteia_aplicar("costura-velha", mapa, 3, fila, 3, 0, 16) == 0, "conjunto velho nao aplica na geracao nova");
   ok(fila[0] == 5, "geracao nova segue as regras ate a dela chegar");
+
+  // O CASO DECISIVO DA PRIMEIRA ESCOLHA: lista nova, A (lista 5) favorita das
+  // regras locais, B (lista 2) indicada pelo worker. A resposta chega na
+  // janela natural — a conferencia de cache em lote, antes de qualquer
+  // verificacao — e B tem de ser a primeira verificada. E o mesmo disparo
+  // vale para a geracao inteira: replay e repesca saem na ordem certa de cara.
+  fonteia_teste_zera();
+  respostaSimulada = "{\"ordem\":[\"f1\",\"f0\",\"f2\"],\"confianca\":0.9,\"conjunto\":\"decisivo\"}";
+  snprintf(p.conjunto, sizeof p.conjunto, "decisivo");
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("decisivo", 2, 3000), "resposta chega na janela natural");
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;   // a fila das regras: A na frente
+  ok(fonteia_aplicar("decisivo", mapa, 3, fila, 3, 0, 16) == 1, "aplicacao antes da primeira verificacao");
+  ok(fila[0] == 2, "B (indicada) e a primeira verificada, nao A (favorita local)");
+
+  // A REAPLICACAO NA CAUDA: a resposta so chega DEPOIS que a verificacao da
+  // primeira comecou — o que esta em exame nao desiste no meio, mas a cauda
+  // entra na ordem do worker antes da proxima tentativa
+  fila[0] = 5; fila[1] = 2; fila[2] = 8;
+  // fila[0]=5 ja verificada e falhou; a cauda [2,8] e o que resta
+  { int cauda[2] = { 2, 8 };
+    ok(fonteia_aplicar("decisivo", mapa, 3, cauda, 2, 0, 16) == 1, "cauda reaplica a ordem pronta");
+    ok(cauda[0] == 2, "cauda comeca pela indicada do worker");
+  }
+
+  // chegando tarde demais para a primeira, a segunda tentativa ainda ganha:
+  // simulacao do laco — a primeira falhou nas regras, a cauda reordena
+  { int filaTarde[3] = { 5, 8, 2 };   // regras locais ordenariam assim
+    ok(fonteia_aplicar("decisivo", mapa, 3, filaTarde + 1, 2, 0, 16) == 1, "reaplicacao no meio do laco");
+    ok(filaTarde[1] == 2, "segunda tentativa ja e a indicada");
+  }
 }
 
 // A parte assincrona de ponta a ponta exige farolconsent_llm_ativo forte —
