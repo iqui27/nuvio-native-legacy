@@ -89,7 +89,15 @@ int main(void) {
   legAuto = 1; legAutoSemComum = 1;
   assert(faixas_legenda_temporaria(1, "pt") == 1 && ativa == 2);
   assert(faixas_legenda_temporaria(0, "") == 1 && ativa == -1);
-  legAuto = 0; legAutoSemComum = 0;
+
+  // Sem NADA utilizavel ainda e a busca de addons aberta: 0 (tenta de novo),
+  // nunca -1 — senao o player aposenta o pedido e a faixa que chega no meio
+  // do replay fica sem uso. Com a busca fechada, -1 final.
+  { int embSalvo = nEmb; nEmb = 0;
+    assert(faixas_legenda_temporaria(1, "pt") == 0 && ativa == -1);
+    legAuto = 0; legAutoSemComum = 0;
+    assert(faixas_legenda_temporaria(1, "pt") == -1 && ativa == -1);
+    nEmb = embSalvo; }
   evitaSdh = 0;
 
   // Sem preferencia: o idioma do app. A FORCADA em portugues nao serve, a

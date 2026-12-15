@@ -2228,8 +2228,13 @@ static void legendaAutomatica(Uint32 agora) {
   // ser que seja ASS com a TV desenhando: ai o overlay do app assume, que e o
   // motivo do #92 (e o que adota a pre-busca feita antes do video).
   if (r == legendaAtiva() &&
-      !(r < nEmb && legOverlay != r && vaiOverlay(video_legenda(r)) && video_legenda_ordinal_mkv(r) >= 0))
+      !(r < nEmb && legOverlay != r && vaiOverlay(video_legenda(r)) && video_legenda_ordinal_mkv(r) >= 0)) {
+    // A faixa certa JA esta no ar. Se foi a temporaria do replay que ligou,
+    // a posse passa para a automatica — sem isto o fim do replay desligava
+    // a legenda que a propria automatica acabou de confirmar.
+    legTempDona = 0; legTempDesde = 0;
     return;
+  }
   // Varias legendas do idioma: a melhor, nao a primeira que respondeu (idioma
   // exato, nome parecido com o arquivo, a que ja deu certo neste titulo).
   if (r >= nEmb) {
@@ -4428,7 +4433,11 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
     r = ling_legenda_auto_tipo2(lista[k], "", 0, evitaSdh, emb, tipos, nEmb, 1, add, nAdd, 1);
   if (r < 0) {
     printf("[legenda] temporaria: nada a ligar (%d embutida(s), %d de addon)\n", nEmb, nAdd); fflush(stdout);
-    return -1;
+    // Busca de addons ainda aberta (a automatica espera reserva alem do SDH):
+    // volta 0 — o replay tenta de novo no proximo quadro. -1 so com a busca
+    // fechada, senao o player aposenta o pedido e a faixa que chega durante
+    // o replay nunca entra.
+    return (legAuto && legAutoSemComum) ? 0 : -1;
   }
   printf("[legenda] temporaria: liga %s %d ('%s')\n", r < nEmb ? "embutida" : "addon",
          r < nEmb ? r : r - nEmb, lista[k - 1]);
