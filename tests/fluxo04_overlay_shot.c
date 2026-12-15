@@ -517,7 +517,7 @@ static void fabricarTitulos5(const char *fala, const char *cab, const int *idx,
 // O1-04 feito (b4bJ5z): acao executada com Desfazer disponivel.
 static void fabricarFeitoSalvos(void) {
   SenseResposta r = {0};
-  snprintf(r.fala, sizeof r.fala, "I saved Arrival to your list");
+  snprintf(r.fala, sizeof r.fala, "Arrival is in your list");   /* b4bJ5z */
   r.nBlocos = 1;
   SenseBloco *ba = &r.blocos[0];
   ba->tipo = SENSE_B_ACAO;
@@ -525,7 +525,7 @@ static void fabricarFeitoSalvos(void) {
   ba->acaoExecutada = 1;
   snprintf(ba->cabecalho, sizeof ba->cabecalho, "%s", r.fala);
   snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
-           "It's in Saved, in the To watch category. It also shows on your other devices.");
+           "Find it in Saved under To watch on any of your devices.");
   ba->nTitulos = 1; stitle(&ba->titulos[0], 21, "");  /* capa (SENSE.md 7/8) */
   fato(ba, "pill:desfazer", "Undo");
   fato(ba, "pill:nav", "Open Saved");
@@ -646,7 +646,7 @@ static void fabricarComparar(int nCols) {
         fato(bc, ROT[linha], VAL[col][linha]);
   }
   sugestao(&r, "Open in Compare");
-  sugestao(&r, "Which fits before 23:00?");
+  if (nCols < 3) sugestao(&r, "Which fits before 23:00?");   /* nS9qV: so Comparar */
   publicar(&r, NULL);
 }
 
@@ -853,7 +853,7 @@ static void fabricarSofaSessao(int modo) {
   };
   SenseResposta r = {0};
   if (modo == 1) snprintf(r.fala, sizeof r.fala, "Couch session ended");
-  else if (modo == 2) snprintf(r.fala, sizeof r.fala, "Undone: the session continues with You, Ana and Bruno");
+  else if (modo == 2) snprintf(r.fala, sizeof r.fala, "You, Ana and Bruno are back together");   /* s9twd */
   else snprintf(r.fala, sizeof r.fala, "4 titles all three will like");
   r.nBlocos = 1;
   SenseBloco *ba = &r.blocos[0];
