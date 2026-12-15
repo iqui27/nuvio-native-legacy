@@ -22,6 +22,21 @@ if [ -z "$corpoA" ]; then echo "fonteia: iaAplicar sumiu de streams.c"; exit 1; 
 if printf '%s' "$corpoA" | grep -qE 'sleep|usleep|nanosleep|pthread_join|rede_postar|fonteia_consultar'; then
   echo "fonteia: iaAplicar nao pode esperar, tocar na rede nem disparar consulta"; exit 1
 fi
+# REGRESSAO das transicoes de contexto: a ordem de uma era nunca aplica na
+# outra. Em PRIMEIRA a fila e a ordem curada no addon — intocavel mesmo com
+# resposta pronta da era MELHOR; e o mapa morre com a geracao em que nasceu.
+if ! printf '%s' "$corpoA" | grep -q 'ajustes_fonte_primeira'; then
+  echo "fonteia: iaAplicar sem a guarda de modo — ordem da era MELHOR permutaria fila PRIMEIRA"; exit 1
+fi
+if ! printf '%s' "$corpoA" | grep -q 'listaGeracao == iaGer'; then
+  echo "fonteia: iaAplicar sem a guarda de geracao — mapa de lista morta valeria na nova"; exit 1
+fi
+# e a invalidacao tem de vir antes da saida por modo no disparo: geracao nova
+# em PRIMEIRA tambem aposenta o mapa
+antesModo=${corpo%%modo != FONTEAUTO_MELHOR*}
+if ! printf '%s' "$antesModo" | grep -q 'listaGeracao != iaGer'; then
+  echo "fonteia: iaDisparo sai em PRIMEIRA antes de invalidar — carimbo velho esperando para valer"; exit 1
+fi
 # a consulta so sai com consentimento e medida real de vazao
 # REGRESSAO da desconexao comprovada no Android: a consulta so existe se o
 # ponto de entrada REAL do automatico passar por ela — stream_primeira_boa_sessao

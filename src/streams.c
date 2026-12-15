@@ -3448,8 +3448,9 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
 // sem medida de vazao o julgamento seria chute e a consulta nem sai.
 static void iaDisparo(int modo) {
   int i, k;
-  if (modo != FONTEAUTO_MELHOR) return;
   pthread_mutex_lock(&verTrava);
+  // A invalidacao vem antes de qualquer saida: geracao nova aposenta o mapa
+  // anterior mesmo em PRIMEIRA — nada de contexto velho esperando para valer.
   if (listaGeracao != iaGer) {
     uint64_t h = iaFnv(alvoLista, UINT64_C(1469598103934665603));
     h ^= (uint64_t)listaGeracao * UINT64_C(1099511628211);
@@ -3458,6 +3459,7 @@ static void iaDisparo(int modo) {
     iaMapaN = 0;
     snprintf(iaConj, sizeof iaConj, "c%014llx", (unsigned long long)(h & ((UINT64_C(1) << 56) - 1)));
   }
+  if (modo != FONTEAUTO_MELHOR) { pthread_mutex_unlock(&verTrava); return; }
   if (!iaDisparada) {
     FonteiaPedido p;
     FonteiaCand c[FONTEIA_MAX];
@@ -3513,8 +3515,14 @@ static void iaDisparo(int modo) {
 // pronta a fila sai intocada e as regras mandam.
 static void iaAplicar(int *fila, int nf, int pin) {
   if (nf < 2) return;
+  // Duas guardas de contexto, lidas ao vivo a cada aplicacao: em PRIMEIRA a
+  // fila e a ordem curada no addon e o worker nunca toca nela — nem com ordem
+  // pronta da era MELHOR; e o mapa so vale na geracao em que nasceu — lista
+  // substituida com pedido em voo aposenta a ordem que chegar.
+  if (ajustes_fonte_primeira()) return;
   pthread_mutex_lock(&verTrava);
-  if (iaMapaN > 0) fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
+  if (iaMapaN > 0 && listaGeracao == iaGer)
+    fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
   pthread_mutex_unlock(&verTrava);
 }
 
