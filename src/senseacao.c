@@ -675,6 +675,10 @@ static const char *consultaSemComandoBusca(const char *consulta) {
   return consulta;
 }
 
+// Selecao guiada (O7-01): limite de duracao em minutos para a busca seguinte;
+// 0 = sem limite. Duracao conhecida acima do limite sai; desconhecida fica,
+// atras, sem garantia (SENSE.md 11/12).
+static int buscaLimiteMin;
 static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
                             int soTipoSerie, int soCurto, int permitirFallback, SenseTitulo *out) {
   char normQ[256], tokens[10][32];
@@ -760,6 +764,18 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     if (score > 0 && temPol && pSnap.pol.familia && sensepolitica_bonus)
       score += sensepolitica_bonus(&pSnap.pol, ci);
 
+    if (buscaLimiteMin > 0) {
+      int mins = 0;
+      const char *pm = strstr(nm, "min");
+      if (pm && pm > nm) {
+        const char *q = pm - 1;
+        while (q > nm && *q == ' ') q--;
+        while (q > nm && isdigit((unsigned char)q[-1])) q--;
+        mins = atoi(q);
+      }
+      if (mins > buscaLimiteMin) continue;
+      if (mins > 0) score += 6;
+    }
     if (soCurto) {
       int mins = 0;
       const char *pm = strstr(nm, "min");
@@ -2363,6 +2379,60 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   memset(out, 0, sizeof *out);
   limparTextoSimples(frase, limpa, sizeof limpa);
   dobrarAsciiMapa(limpa, norm, sizeof norm, origOff);
+
+  // Passos 2..3 e resultado da selecao guiada: o overlay manda o estado
+  // acumulado ("escolha guiada|t=90|c=1|f=0"; -1 = pulado, t=-1 sem limite).
+  if (!strncmp(frase, "escolha guiada|", 15)) {
+    int t = 0, c = -9, f = -9;
+    const char *p;
+    if ((p = strstr(frase, "|t="))) t = atoi(p + 3);
+    if ((p = strstr(frase, "|c="))) c = atoi(p + 3);
+    if ((p = strstr(frase, "|f="))) f = atoi(p + 3);
+    copiarTxt(out->intencao, sizeof out->intencao, "escolha_guiada");
+    if (c == -9 || f == -9) {
+      SenseBloco *bp = &out->blocos[out->nBlocos++];
+      bp->tipo = SENSE_B_PERGUNTA;
+      if (c == -9) {
+        copiarTxt(out->fala, sizeof out->fala, txtLoc("Qual o clima de hoje?"));
+        copiarTxt(bp->cabecalho, sizeof bp->cabecalho, out->fala);
+        copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "2,3");
+        snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s|c=", frase);
+        adicionarFato(bp, txtLoc("Rir"), txtLoc("Comédia e coisa leve"));
+        adicionarFato(bp, txtLoc("Me emocionar"), txtLoc("Drama e romance"));
+        adicionarFato(bp, txtLoc("Tensão"), txtLoc("Suspense e terror"));
+        adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
+      } else {
+        copiarTxt(out->fala, sizeof out->fala, txtLoc("Filme ou série?"));
+        copiarTxt(bp->cabecalho, sizeof bp->cabecalho, out->fala);
+        copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "3,3");
+        snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s|f=", frase);
+        adicionarFato(bp, txtLoc("Filme"), txtLoc("Uma história fechada"));
+        adicionarFato(bp, txtLoc("Série"), txtLoc("Um ou mais episódios"));
+        adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
+      }
+      return;
+    }
+    { static const char *const Q[4] = { "comedia comedy animacao", "drama romance",
+                                        "suspense thriller terror crime", "" };
+      SenseBloco *bt = &out->blocos[out->nBlocos++];
+      char cab[160];
+      bt->tipo = SENSE_B_TITULOS;
+      buscaLimiteMin = t > 0 ? t : 0;
+      bt->nTitulos = buscarNoCatalogo(c >= 0 && c < 4 ? Q[c] : "", SENSE_TITULOS_MAX,
+                                      f == 0, f == 1, 0, 1, bt->titulos);
+      buscaLimiteMin = 0;
+      if (t > 0) snprintf(cab, sizeof cab, txtLoc("Para os seus %d minutos"), t);
+      else copiarTxt(cab, sizeof cab, txtLoc("Escolhas para hoje"));
+      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, cab);
+      copiarTxt(out->fala, sizeof out->fala, cab);
+      if (bt->nTitulos == 0) {
+        bt->tipo = SENSE_B_TEXTO;
+        copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc("Nada no seu catálogo cabe nessas respostas. Tente mais tempo ou outro clima."));
+      }
+      adicionarSugestao(out, "Me ajuda a escolher?");
+    }
+    return;
+  }
 
   // O7-01: a pergunta guiada comeca pelo TEMPO (mostrador). Local, sem servidor.
   if (temSubstr(norm, "ajuda a escolher") || temSubstr(norm, "me ajuda escolher") ||
@@ -4308,18 +4378,20 @@ uint64_t senseacao_pedir(const char *frase) {
   sofa = (sensesofa_ativo && sensesofa_ativo()) ? 1 : 0;
   cons = (farolconsent_estado && farolconsent_estado() == FAROL_CONSENT_SIM) ? 1 : 0;
   byokProv = sensebyok_provedor ? sensebyok_provedor() : SENSE_BYOK_SERVIDOR;
+  // A selecao guiada (O7) e sempre local: nem servidor nem BYOK a respondem.
+  int soLocal = !strcmp(preLocal.intencao, "pergunta_tempo") || !strcmp(preLocal.intencao, "escolha_guiada");
 
   const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";
   const char *tel = (app_tela_nome && app_tela_nome()) ? app_tela_nome() : "home";
 
-  if (byokProv != SENSE_BYOK_SERVIDOR) {
-    int temChave = (sensebyok_tem_chave && sensebyok_tem_chave(byokProv)) ? 1 : 0;
+  if (byokProv != SENSE_BYOK_SERVIDOR || soLocal) {
+    int temChave = (!soLocal && sensebyok_tem_chave && sensebyok_tem_chave(byokProv)) ? 1 : 0;
     unsigned caps = rede_pedido_capacidades ? rede_pedido_capacidades() : REDE_CAP_CORPO;
     int podeByok = !off && cons && !inf && !seg && !sofa && temChave &&
                    (caps & REDE_CAP_CORPO) && sensebyok_montar_envelope &&
                    sensebyok_copiar_chave_interna;
     if (!podeByok) {
-      if (cons && !inf && !seg && !sofa)
+      if (cons && !inf && !seg && !sofa && !soLocal)
         aplicarAvisoFallbackByok(&preLocal);
       pthread_mutex_lock(&trava);
       sincronizarSessaoSemTrava(pNow, gNow);

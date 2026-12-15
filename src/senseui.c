@@ -562,6 +562,15 @@ static void pararVozSeAtiva(void) {
   if (st_fechar) st_fechar(ST_BUSCA);
 }
 
+// Passo da selecao guiada: pede o proximo sem trocar a frase da pilula.
+static void pedirGuiada(const char *estado) {
+  S.scrollY = S.scrollAlvo = 0.0f;
+  S.ultimaGenFoco = 0;
+  senseacao_pedir(estado);
+  S.est = senseacao_estado(&S.resp);
+  construirTargets(0.0f);
+  garantirFocoValido();
+}
 static void submeterFrase(const char *txt) {
   char limpa[SENSE_FRASE_MAX];
   copiarTxtUi(limpa, sizeof limpa, txt);
@@ -1705,10 +1714,19 @@ static void acionarTarget(int tIdx) {
       return;
     }
     dialResp = (t->tipo == TARG_DIAL || t->tipo == TARG_DIAL_OK) ? dialMin : t->tipo == TARG_DIAL_NOITE ? -1 : -2;
-    for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_DIAL_OK) S.foco = i;
+    { char prox[96];
+      snprintf(prox, sizeof prox, "escolha guiada|t=%d", dialResp == -2 ? 0 : dialResp);
+      pedirGuiada(prox); }
     return;
   }
   if (t->tipo == TARG_PERGUNTA || t->tipo == TARG_PERGUNTA_PULAR) {
+    { const SenseBloco *bq = (t->bloco >= 0 && t->bloco < S.resp.nBlocos) ? &S.resp.blocos[t->bloco] : NULL;
+      if (bq && !strncmp(bq->acaoAlvo, "escolha guiada|", 15)) {
+        char prox[160];
+        snprintf(prox, sizeof prox, "%s%d", bq->acaoAlvo, t->tipo == TARG_PERGUNTA_PULAR ? -1 : t->idx);
+        pedirGuiada(prox);
+        return;
+      } }
     // A motor de pergunta guiada ainda nao existe no backend: o cartao so
     // recebe foco nesta iteracao do layout.
     return;
@@ -2812,15 +2830,16 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     txt_desenhar_alpha(tp, x + 10.0f, base + 3.0f - tp.h * 0.5f, a); }
   txt_bloco_corta_bruto(TXT_NOV_TITULO, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
                         cx, base + 50.0f, 470.0f, 60.0f, a, 2);
-  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("Use as setas esquerda e direita para ajustar de 15 em 15 minutos."),
-                        0xC3, 0xCF, 0xE9, cx, base + 228.0f, 470.0f, 30.0f, a * .92f, 2);
+  if (!dialResp)
+    txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("Use as setas esquerda e direita para ajustar de 15 em 15 minutos."),
+                          0xC3, 0xCF, 0xE9, cx, base + 228.0f, 470.0f, 30.0f, a * .92f, 2);
   if (dialResp) {
     char d[120], h[16];
     if (dialResp > 0) { dialHora(dialResp, h, sizeof h); snprintf(d, sizeof d, i18n("✓ %d minutos · até %s"), dialResp, h); }
     else if (dialResp == -1) snprintf(d, sizeof d, "%s", i18n("✓ A noite toda, sem limite"));
     else snprintf(d, sizeof d, "%s", i18n("✓ Pergunta de tempo pulada"));
     TxtLinha td2 = txt_linha_bruta(TXT_PAPEL_BODY_L, d, 0x99, 0xE7, 0xFF, 255);
-    txt_desenhar_alpha(td2, cx, base + 262.0f, a);
+    txt_desenhar_alpha(td2, cx, base + 228.0f, a);
   }
   { float w[3]; dialLarguras(w);
     dialPilula((GfxRect){ cx, base + 310.0f, w[0], 58.0f }, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"),
