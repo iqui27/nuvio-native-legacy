@@ -1,7 +1,8 @@
 // NUVIO SENSE OVERLAY — Glass UI + Generative UI (Onda 2).
 // Sem armazenamento por thread; zero logs de frase, título, perfil, URL ou token.
 #include "senseui.h"
-#include "senseacao.h"
+#include "senseoverlay.h"
+#include "idiomacod.h"
 #include "sensemix.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -20,6 +21,7 @@
 #include "teclavoltar.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "senseoverlay_render.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -87,7 +89,11 @@ typedef enum {
   TARG_IDLE_PAG_ANT,
   TARG_IDLE_PAG_PROX,
   TARG_SUG_IDLE,
-  TARG_SUG_RESP
+  TARG_SUG_RESP,
+  TARG_LISTA_CANCELAR,
+  TARG_LISTA_CRIAR,
+  TARG_OVERLAY_FECHAR,
+  TARG_OVERLAY_RESULTADOS
 } SuiTargTipo;
 
 typedef struct {
@@ -100,8 +106,21 @@ typedef struct {
   char        id[64];
 } SuiTarg;
 
+typedef enum {
+  OVERLAY_NENHUM = 0,
+  OVERLAY_ERRO,
+  OVERLAY_CONFIRMA,
+  OVERLAY_DESFEITO
+} SuiOverlay;
+
 typedef struct {
   int           aberta;
+  SuiOverlay    overlay;
+  uint64_t      overlayGen;
+  GfxRect       overlayPalco;
+  float         overlayCorpoY;
+  char          overlayDescricao[640];
+  float         overlayPostersY;
   int           ouvindo;
   int           foco;
   int           pediuCentral;
@@ -118,6 +137,7 @@ typedef struct {
   char          pedTela[48];
   char          frase[SENSE_FRASE_MAX];
   char          parcial[SENSE_FRASE_MAX];
+  char          ultimoPedido[SENSE_FRASE_MAX];
   uint64_t      ultimaGenPronta;
   uint64_t      ultimaGenFoco;
   float         alpha;
@@ -143,6 +163,7 @@ typedef struct {
   SenseEstado   est;
 #ifdef NV_SHOT_HOOKS
   char          shotHoraFixa[8];
+  char          shotInicialFixa[8];
 #endif
 } SenseUi;
 
@@ -442,6 +463,8 @@ static void verificarTrocaPerfilSessao(int fecharSeAberto) {
   senseacao_limpar();
   S.frase[0] = 0;
   S.parcial[0] = 0;
+  S.ultimoPedido[0] = 0;
+  S.overlay = OVERLAY_NENHUM;
   S.ultimaGenPronta = 0;
   S.ultimaGenFoco = 0;
   memset(&S.resp, 0, sizeof S.resp);
@@ -496,21 +519,25 @@ static void pararVozSeAtiva(void) {
   if (st_fechar) st_fechar(ST_BUSCA);
 }
 
-static void submeterFrase(const char *txt) {
+static void submeterPedido(const char *txt, const char *pedido) {
   char limpa[SENSE_FRASE_MAX];
   copiarTxtUi(limpa, sizeof limpa, txt);
   if (!limpa[0]) return;
   pararVozSeAtiva();
   copiarTxtUi(S.frase, sizeof S.frase, limpa);
+  if (pedido != S.ultimoPedido) copiarTxtUi(S.ultimoPedido, sizeof S.ultimoPedido, pedido);
   S.parcial[0] = 0;
   S.scrollY = 0.0f;
   S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
-  senseacao_pedir(limpa);
-  S.est = senseacao_estado(&S.resp);
+  S.overlay = OVERLAY_NENHUM;
+  senseacao_pedir(S.ultimoPedido);
+  S.est = senseacao_overlay_estado(&S.resp);
   construirTargets(0.0f);
   garantirFocoValido();
 }
+
+static void submeterFrase(const char *txt) { submeterPedido(txt, txt); }
 
 static int alvoInicialCena(void) {
   if (S.nTargs <= 0) return 0;
@@ -554,6 +581,7 @@ void senseui_abrir(int iniciarOuvindo) {
   if (iniciarOuvindo) {
     S.frase[0] = 0;
     S.parcial[0] = 0;
+    S.ultimoPedido[0] = 0;
     S.ultimaGenPronta = 0;
     S.ultimaGenFoco = 0;
     senseacao_limpar();
@@ -561,7 +589,7 @@ void senseui_abrir(int iniciarOuvindo) {
     S.est = SENSE_EST_LIVRE;
     iniciarVozSeDisponivel();
   } else {
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
   }
   S.ultimaGenFoco = 0;
   construirTargets(0.0f);
@@ -584,13 +612,15 @@ void senseui_abrir_pedido(SensePedidoLocal pedido) {
   S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
   senseacao_pedir_local(pedido);
-  S.est = senseacao_estado(&S.resp);
+  S.est = senseacao_overlay_estado(&S.resp);
   construirTargets(0.0f);
   garantirFocoValido();
 }
 
 void senseui_fechar(void) {
   verificarTrocaPerfilSessao(1);
+  if (S.aberta && S.overlay == OVERLAY_CONFIRMA)
+    senseacao_overlay_lista(S.resp.geracao, 0);
   pararVozSeAtiva();
   if (senseacao_escolha5_ativo()) senseacao_escolha5_descartar();
   if (senseacao_sofa_ativo()) senseacao_sofa_descartar();
@@ -647,6 +677,93 @@ static void addTarget(SuiTargTipo tipo, int row, int idx, GfxRect r, const char 
   addTargetId(tipo, row, idx, r, frase, NULL);
 }
 
+static const SenseBloco *blocoLista(void) {
+  if (S.est != SENSE_EST_PRONTO) return NULL;
+  for (int i = 0; i < S.resp.nBlocos; i++) {
+    const SenseBloco *b = &S.resp.blocos[i];
+    if (b->tipo == SENSE_B_ACAO)
+      return b->acaoTipo == SENSE_AC_CRIAR_LISTA && !b->acaoBloqueada ? b : NULL;
+  }
+  return NULL;
+}
+
+static int overlayTemResultados(const SenseBloco *lista) {
+  if (lista && lista->nTitulos > 0) return 1;
+  for (int i = 0; i < S.resp.nBlocos; i++)
+    if (S.resp.blocos[i].tipo == SENSE_B_TITULOS && S.resp.blocos[i].nTitulos > 0) return 1;
+  return 0;
+}
+
+static void prepararOverlayDescricao(SuiOverlay tela, const SenseBloco *lista) {
+  const char *texto;
+  if (tela == OVERLAY_CONFIRMA && lista->nTitulos > 1) {
+    snprintf(S.overlayDescricao, sizeof S.overlayDescricao, i18n(SENSE_LISTA_PREVIA), lista->nTitulos);
+    return;
+  }
+  if (tela == OVERLAY_CONFIRMA) texto = i18n(lista->nTitulos ? SENSE_LISTA_PREVIA_UM : SENSE_LISTA_VAZIA);
+  else if (tela == OVERLAY_DESFEITO) texto = i18n(SENSE_LISTA_DESFEITA_CORPO);
+  else if (S.resp.nBlocos > 0 && S.resp.blocos[0].corpo[0]) texto = S.resp.blocos[0].corpo;
+  else texto = i18n(SENSE_OVERLAY_FALHOU);
+  copiarTxtUi(S.overlayDescricao, sizeof S.overlayDescricao, texto);
+}
+
+static TxtEstilo overlayFonteCorpo(SuiOverlay tela) {
+  return tela == OVERLAY_CONFIRMA ? TXT_PAPEL_BODY : TXT_PAPEL_BODY_L;
+}
+
+static float overlayLarguraCorpo(SuiOverlay tela) {
+  if (tela == OVERLAY_CONFIRMA) return 1392.0f;
+  return tela == OVERLAY_DESFEITO ? 810.0f : 875.0f;
+}
+
+static const char *overlayIcone(SuiTargTipo tipo) {
+  switch (tipo) {
+    case TARG_TENTAR: return "aj_rotate-cw";
+    case TARG_VER_SAUDE: return "aj_activity";
+    case TARG_LISTA_CRIAR: return "aj_plus";
+    case TARG_OVERLAY_RESULTADOS: return "aj_arrow-left";
+    default: return NULL;
+  }
+}
+
+static void overlayAlvo(SuiTargTipo tipo, const char *id, const char *chave, float *x, float y) {
+  const char *rot = i18n(chave);
+  float padding = tipo == TARG_OVERLAY_RESULTADOS ? 14.0f : 31.0f;
+  float w = (float)txt_largura(TXT_PAPEL_T22B, rot) + 2 * padding;
+  if (overlayIcone(tipo)) w += 30.0f;
+  if (w > 416.0f) w = 416.0f;
+  addTargetId(tipo, 1, S.nTargs, (GfxRect){ *x, y, w, 56.0f }, rot, id);
+  *x += w + 14.0f;
+}
+
+static void construirOverlay(SuiOverlay tela, const SenseBloco *lista) {
+  float x = 264.0f;
+  float y = tela == OVERLAY_CONFIRMA ? 142.0f : tela == OVERLAY_ERRO ? 256.0f : 268.0f;
+  int confirma = tela == OVERLAY_CONFIRMA;
+  float leading = confirma ? 28.0f : 32.0f;
+  S.overlayCorpoY = y + (confirma ? 174.0f : 182.0f);
+  prepararOverlayDescricao(tela, lista);
+  float corpoH = txt_bloco_bruto(overlayFonteCorpo(tela), S.overlayDescricao, 255, 255, 255,
+                                 x, S.overlayCorpoY, overlayLarguraCorpo(tela), leading, 0, 4);
+  float acoesY;
+  if (confirma) {
+    S.overlayPostersY = S.overlayCorpoY + corpoH + 28.0f;
+    acoesY = S.overlayPostersY + (lista->nTitulos > 0 ? 421.0f : 28.0f);
+    overlayAlvo(TARG_LISTA_CANCELAR, "cancelar-lista", "Cancelar", &x, acoesY);
+    overlayAlvo(TARG_LISTA_CRIAR, "criar-lista", "Criar lista", &x, acoesY);
+  } else {
+    acoesY = fmaxf(y + 277.0f, S.overlayCorpoY + corpoH + 33.0f);
+    if (tela == OVERLAY_ERRO) {
+      if (S.frase[0]) overlayAlvo(TARG_TENTAR, "tentar", "Tentar de novo", &x, acoesY);
+      overlayAlvo(TARG_VER_SAUDE, "saude", "Ver saúde da TV", &x, acoesY);
+    }
+    overlayAlvo(TARG_OVERLAY_FECHAR, "fechar", "Fechar", &x, acoesY);
+    if (tela == OVERLAY_DESFEITO && overlayTemResultados(lista))
+      overlayAlvo(TARG_OVERLAY_RESULTADOS, "resultados", SENSE_LISTA_RESULTADOS, &x, acoesY);
+  }
+  S.overlayPalco = (GfxRect){220.0f, y, 1480.0f, acoesY + 96.0f - y};
+}
+
 static void construirTargets(float dt) {
   int prevCount = S.nTargs;
   SuiTargTipo oldFocusedTipo = (S.foco >= 0 && S.foco < prevCount) ? S.targs[S.foco].tipo : TARG_NENHUM;
@@ -657,6 +774,21 @@ static void construirTargets(float dt) {
 
   S.nTargs = 0;
   S.temPagLabel = 0;
+
+  const SenseBloco *lista = blocoLista();
+  SuiOverlay tela = OVERLAY_NENHUM;
+  if (S.est == SENSE_EST_ERRO) tela = OVERLAY_ERRO;
+  else if (lista && lista->acaoDesfeita) tela = OVERLAY_DESFEITO;
+  else if (lista && !lista->acaoExecutada) tela = OVERLAY_CONFIRMA;
+  int mudouOverlay = tela != S.overlay || S.resp.geracao != S.overlayGen;
+  S.overlay = tela;
+  S.overlayGen = S.resp.geracao;
+  if (tela != OVERLAY_NENHUM) {
+    construirOverlay(tela, lista);
+    if (mudouOverlay) S.foco = 0;
+    garantirFocoValido();
+    return;
+  }
 
   // A pilula da frase e o alvo de voz/teclado em todos os estados — fora do
   // Pensando, que congela a entrada e da foco unico ao Cancelar (contrato).
@@ -686,24 +818,6 @@ static void construirTargets(float dt) {
     S.stageH = (S.conteudoFim - SUI_Y) + SUI_PAD_BOT;
     for (int i = 0; i < SUI_TARG_MAX; i++)
       S.animTarg[i] = (i == S.foco) ? 1.0f : 0.0f;
-    return;
-  }
-
-  if (S.est == SENSE_EST_ERRO) {
-    // xC9fh: titulo, corpo e duas pilulas de acao — Tentar de novo em foco.
-    float curY = SUI_CONT_Y + 150.0f;
-    int rowB = 1;
-    float x = SUI_X + SUI_PAD_X;
-    float wTent = pillLarguraTxt("Tentar de novo", 1, 0, 1, 130.0f, 320.0f);
-    addTarget(TARG_TENTAR, rowB, 0, (GfxRect){ x, curY, wTent, SUIP_PILL_H }, NULL);
-    x += wTent + 16.0f;
-    float wSaude = pillLarguraTxt("Ver saúde da TV", 1, 0, 1, 150.0f, 360.0f);
-    addTarget(TARG_VER_SAUDE, rowB, 1, (GfxRect){ x, curY, wSaude, SUIP_PILL_H }, NULL);
-    S.conteudoFim = curY + SUIP_PILL_H;
-    S.stageH = (S.conteudoFim - SUI_Y) + SUI_PAD_BOT;
-    garantirFocoValido();
-    for (int i = 0; i < SUI_TARG_MAX; i++)
-      S.animTarg[i] = (i == S.foco && i < S.nTargs) ? 1.0f : 0.0f;
     return;
   }
 
@@ -1060,7 +1174,8 @@ static void construirTargets(float dt) {
       float cy = curY + 8.0f;
       int rowS = nextRow++;
       for (int i = 0; i < S.resp.nSugestoes; i++) {
-        float w = (float)txt_largura(TXT_PAPEL_BODY_L, S.resp.sugestoes[i]) + 78.0f;
+        const char *rotulo = i18n(S.resp.sugestoes[i]);
+        float w = (float)txt_largura(TXT_PAPEL_BODY_L, rotulo) + 78.0f;
         if (w < 150.0f) w = 150.0f;
         if (w > 480.0f) w = 480.0f;
         if (cx + w > SUI_X + SUI_W - SUI_PAD_X && cx > SUI_X + SUI_PAD_X + 1.0f) {
@@ -1068,7 +1183,7 @@ static void construirTargets(float dt) {
           cy += 64.0f;
           rowS++;
         }
-        addTarget(TARG_SUG_RESP, rowS, i, (GfxRect){ cx, cy, w, 52.0f }, S.resp.sugestoes[i]);
+        addTarget(TARG_SUG_RESP, rowS, i, (GfxRect){ cx, cy, w, 52.0f }, rotulo);
         cx += w + 16.0f;
       }
       curY = cy + 52.0f;
@@ -1220,9 +1335,27 @@ static void acionarTarget(int tIdx) {
   if (tIdx < 0 || tIdx >= S.nTargs) return;
   const SuiTarg *t = &S.targs[tIdx];
 
+  if (t->tipo == TARG_LISTA_CANCELAR || t->tipo == TARG_LISTA_CRIAR ||
+      t->tipo == TARG_OVERLAY_RESULTADOS) {
+    if (t->tipo == TARG_OVERLAY_RESULTADOS) {
+      senseacao_overlay_resultados(S.resp.geracao);
+      S.ultimaGenFoco = 0;
+    } else {
+      if (t->tipo == TARG_LISTA_CRIAR) S.ultimaGenFoco = 0;
+      senseacao_overlay_lista(S.resp.geracao, t->tipo == TARG_LISTA_CRIAR);
+    }
+    S.est = senseacao_overlay_estado(&S.resp);
+    construirTargets(0.0f);
+    return;
+  }
+  if (t->tipo == TARG_OVERLAY_FECHAR) {
+    senseui_fechar();
+    return;
+  }
+
   if (t->tipo == TARG_CANCELAR) {
     senseacao_cancelar();
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
     construirTargets(0.0f);
     garantirFocoValido();
     return;
@@ -1245,7 +1378,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_DESFAZER) {
     if (senseacao_desfazer()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       construirTargets(0.0f);
       garantirFocoValido();
     }
@@ -1253,7 +1386,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_RETOMAR_ADDON) {
     if (t->id[0] && senseacao_retomar_addon(t->id)) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       garantirFocoValido();
@@ -1263,7 +1396,7 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_PAG_ANT || t->tipo == TARG_PAG_PROX) {
     int dir = (t->tipo == TARG_PAG_PROX) ? 1 : -1;
     if (senseacao_pagina_mover(dir)) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -1307,7 +1440,7 @@ static void acionarTarget(int tIdx) {
     copiarTxtUi(savedId, sizeof savedId, t->id);
     if (senseacao_escolha5_alternar(t->frase, savedId)) {
       int depois = senseacao_escolha5_contagem();
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       if (antes < 5 && depois == 5) {
@@ -1328,7 +1461,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_E5_CONCLUIR) {
     if (senseacao_escolha5_contagem() == 5 && senseacao_escolha5_concluir()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = 0;
@@ -1342,7 +1475,7 @@ static void acionarTarget(int tIdx) {
     int indice = t->idx;
     if (senseacao_sofa_alternar(indice)) {
       int depois = senseacao_sofa_contagem();
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       if (antes < 2 && depois >= 2) {
@@ -1358,7 +1491,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_SOFA_COMBINAR) {
     if (senseacao_sofa_contagem() >= 2 && senseacao_sofa_combinar()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = 0;
@@ -1369,7 +1502,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_SOFA_ENCERRAR) {
     if (senseacao_sofa_encerrar()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = 0;
@@ -1380,7 +1513,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_TV_APLICAR) {
     senseacao_tv_aplicar();
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
     S.ultimaGenFoco = 0;
     construirTargets(0.0f);
     garantirFocoValido();
@@ -1388,7 +1521,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_TV_DESFAZER) {
     senseacao_tv_desfazer_tudo();
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
     S.ultimaGenFoco = 0;
     construirTargets(0.0f);
     garantirFocoValido();
@@ -1397,7 +1530,7 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_MIX_TIPO) {
     int m = t->idx & 0xF;
     if (senseacao_mix_trocar_tipo(m)) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -1420,7 +1553,7 @@ static void acionarTarget(int tIdx) {
         S.temPedTitulo = 1;
         senseui_fechar();
       } else {
-        S.est = senseacao_estado(&S.resp);
+        S.est = senseacao_overlay_estado(&S.resp);
         S.ultimaGenFoco = S.resp.geracao;
         construirTargets(0.0f);
         garantirFocoValido();
@@ -1430,7 +1563,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_SORTEAR) {
     if (senseacao_mix_sortear_outro()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -1441,7 +1574,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_FIXAR) {
     senseacao_mix_fixar_home();
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
     S.ultimaGenFoco = S.resp.geracao;
     construirTargets(0.0f);
     for (int i = 0; i < S.nTargs; i++) {
@@ -1452,7 +1585,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_DESFAZER) {
     senseacao_mix_desfazer_fixar();
-    S.est = senseacao_estado(&S.resp);
+    S.est = senseacao_overlay_estado(&S.resp);
     S.ultimaGenFoco = S.resp.geracao;
     construirTargets(0.0f);
     for (int i = 0; i < S.nTargs; i++) {
@@ -1487,7 +1620,7 @@ static void acionarTarget(int tIdx) {
     return;
   }
   if (t->tipo == TARG_TENTAR) {
-    if (S.frase[0]) submeterFrase(S.frase);
+    if (S.frase[0]) submeterPedido(S.frase, S.ultimoPedido[0] ? S.ultimoPedido : S.frase);
     return;
   }
   if (t->tipo == TARG_VER_SAUDE) {
@@ -1499,7 +1632,7 @@ static void acionarTarget(int tIdx) {
     // Acoes secundarias de leitura (ex.: "Voltar à resposta", "Avisar quando
     // tiver fonte") mantem a cena; a de undo reexecuta o fluxo do Desfazer.
     if (!strcmp(t->id, "desfazer-voltar") && senseacao_desfazer()) {
-      S.est = senseacao_estado(&S.resp);
+      S.est = senseacao_overlay_estado(&S.resp);
       construirTargets(0.0f);
     }
     // V0kx8c/padeP: "See other sources" e acao de verdade — submete o pedido
@@ -1549,7 +1682,8 @@ static void acionarTarget(int tIdx) {
     return;
   }
   if (t->tipo == TARG_SUG_RESP) {
-    if (t->frase[0]) submeterFrase(t->frase);
+    if (t->frase[0] && t->idx >= 0 && t->idx < S.resp.nSugestoes)
+      submeterPedido(t->frase, S.resp.sugestoes[t->idx]);
     return;
   }
 }
@@ -1623,7 +1757,7 @@ void senseui_evento(const SDL_Event *e) {
   if (!e || !S.aberta) return;
   if (st_evento && st_evento(e)) return;
 
-  if (S.est == SENSE_EST_PENSANDO && e->type == SDL_TEXTINPUT) return;
+  if ((S.est == SENSE_EST_PENSANDO || S.overlay) && e->type == SDL_TEXTINPUT) return;
 
   if (e->type == SDL_TEXTINPUT) {
     size_t cur = strlen(S.frase);
@@ -1646,12 +1780,13 @@ void senseui_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_BACKSPACE && S.frase[0]) {
-    if (S.est != SENSE_EST_PENSANDO) apagarUltimoCharUtf8(S.frase);
+    if (S.est != SENSE_EST_PENSANDO && !S.overlay) apagarUltimoCharUtf8(S.frase);
     return;
   }
 
   if (nv_tecla_voltar(e)) {
-    senseui_fechar();
+    if (S.overlay == OVERLAY_CONFIRMA) acionarTarget(0);
+    else senseui_fechar();
     return;
   }
 
@@ -1674,7 +1809,7 @@ void senseui_evento(const SDL_Event *e) {
     return;
   }
 
-  if (S.est == SENSE_EST_PENSANDO) return;
+  if (S.est == SENSE_EST_PENSANDO || S.overlay) return;
 
   // Entrada direta por teclas ASCII se nao vier via TEXTINPUT
   if (k >= SDLK_a && k <= SDLK_z && !(e->key.keysym.mod & (KMOD_CTRL | KMOD_ALT))) {
@@ -1711,6 +1846,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
   } else {
     S.alpha = anim_mola(S.alpha, alvoA, dt, 16.0f);
   }
+  if (S.aberta && S.alpha > 0.999f) S.alpha = 1.0f;
   if (!S.aberta && S.alpha < 0.01f) {
     S.alpha = 0.0f;
     S.dotAlpha = 0.0f;
@@ -1737,7 +1873,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
   }
 
   SenseEstado prevEst = S.est;
-  S.est = senseacao_estado(&S.resp);
+  S.est = senseacao_overlay_estado(&S.resp);
 #ifdef NV_SHOT_HOOKS
   if (shotRespFixaAtiva && S.est != SENSE_EST_PRONTO) {
     // Pensando/Erro fabricados: senseacao_estado esvazia a resposta fora do
@@ -1770,17 +1906,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
 
   S.scrollY = red ? S.scrollAlvo : anim_mola(S.scrollY, S.scrollAlvo, dt, 14.0f);
   construirTargets(dt);
-  // xC9fh: entrando no erro o foco nasce no Tentar de novo (esperado do spec).
-  if (prevEst != SENSE_EST_ERRO && S.est == SENSE_EST_ERRO) {
-    for (int i = 0; i < S.nTargs; i++) {
-      if (S.targs[i].tipo == TARG_TENTAR) {
-        S.foco = i;
-        for (int j = 0; j < SUI_TARG_MAX; j++)
-          S.animTarg[j] = (j == i) ? 1.0f : 0.0f;
-        break;
-      }
-    }
-  }
+
 }
 
 // ------------------------------------------------------------ desenho --------
@@ -1978,9 +2104,24 @@ static const char *rotuloAcao(const SenseBloco *bl) {
 // O titulo sai em UMA linha com reticencias, como nas pranchas Ltnmh/xL4PF:
 // um titulo de 2 linhas empurraria a linha de meta para dentro das pilulas
 // do rodape — e o orcamento vertical do bloco e fixo.
+static const char *posterSense(const SenseTitulo *st, char *url, size_t cap) {
+  if (ajustes_idioma() != IDIOMA_EN) return st->poster;
+  size_t n = strlen(st->imdb);
+  if (n <= 2 || strncmp(st->imdb, "tt", 2) || strspn(st->imdb + 2, "0123456789") != n - 2)
+    return "";
+  snprintf(url, cap, "https://images.metahub.space/poster/medium/%s/img", st->imdb);
+  return url;
+}
+
+static GLuint texturaPosterSense(const SenseTitulo *st, float largura) {
+  char url[160];
+  const char *poster = posterSense(st, url, sizeof url);
+  return poster[0] ? tex_obter_larg(poster, largura) : 0;
+}
+
 static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, float a) {
   GfxRect imgR = { r.x, r.y, r.w, SUIP_POST_H };
-  GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, imgR.w) : 0;
+  GLuint tex = texturaPosterSense(st, imgR.w);
   float ar = 0.0f, ag = 0.0f, ab = 0.0f;
   ajustes_acento(&ar, &ag, &ab);
 
@@ -2404,7 +2545,7 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
     int sel = senseacao_escolha5_selecionado(st->tipo, st->imdb);
     float f = S.animTarg[i];
     GfxRect post = { t->r.x, t->r.y, 120.0f, 180.0f };
-    GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, post.w) : 0;
+    GLuint tex = texturaPosterSense(st, post.w);
     if (tex) gfx_rect(post, tex, GFX_CARD, f, 0.0f, 0.0f, normR(12.0f, post.h), 1.0f, 1, 1, a);
     else gfx_cor(post, normR(12.0f, post.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.92f * a);
     if (sel) gfx_anel(post, normR(12.0f, post.h), 2.5f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.95f * a);
@@ -2940,25 +3081,64 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
   }
 }
 
-// O titulo generico do erro (xC9fh) e o corpo de apoio embaixo.
-static void desenharCenaErro(float a) {
-  const char *titulo = S.resp.fala[0] ? S.resp.fala : i18n("A resposta não chegou");
-  const char *corpo = (S.resp.nBlocos > 0 && S.resp.blocos[0].corpo[0])
-                      ? S.resp.blocos[0].corpo
-                      : i18n("O pedido demorou demais ou a rede falhou no meio. Tente de novo.");
-  TxtLinha tt = txt_linha_corta_bruta(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, SUI_CONT_W);
-  txt_desenhar_alpha(tt, SUI_X + SUI_PAD_X, SUI_CONT_Y, a);
-  txt_bloco_bruto(TXT_PAPEL_BODY, corpo, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                  SUI_X + SUI_PAD_X, SUI_CONT_Y + 52.0f, SUI_CONT_W - 220.0f, 28.0f, a, 3);
-  for (int i = 0; i < S.nTargs; i++) {
-    const SuiTarg *t = &S.targs[i];
-    if (t->tipo == TARG_TENTAR) {
-      desenharPilhaVidroIco(t->r, "Tentar de novo", 1, S.animTarg[i], a, 0, 0, "aj_rotate-ccw");
-      registrarAlvoRecorte(i, t->r);
-    } else if (t->tipo == TARG_VER_SAUDE) {
-      desenharPilhaVidroIco(t->r, "Ver saúde da TV", 1, S.animTarg[i], a, 0, 0, "aj_activity");
-      registrarAlvoRecorte(i, t->r);
+static void desenharOverlay(float a) {
+  const SenseBloco *lista = blocoLista();
+  int confirma = S.overlay == OVERLAY_CONFIRMA;
+  int erro = S.overlay == OVERLAY_ERRO;
+  const char *hora = NULL, *inicial = NULL;
+#ifdef NV_SHOT_HOOKS
+  if (S.shotHoraFixa[0]) hora = S.shotHoraFixa;
+  if (S.shotInicialFixa[0]) inicial = S.shotInicialFixa;
+#endif
+  overlayPalco(S.overlayPalco, S.frase, hora, inicial, erro, S.overlay == OVERLAY_DESFEITO, a);
+  char tituloLista[256];
+  const char *titulo = erro ? (S.resp.fala[0] ? S.resp.fala : i18n(SENSE_OVERLAY_ERRO))
+                            : i18n(SENSE_LISTA_DESFEITA);
+  if (confirma) {
+    snprintf(tituloLista, sizeof tituloLista, i18n(SENSE_LISTA_PERGUNTA),
+             lista->acaoAlvo[0] ? lista->acaoAlvo : "Sense");
+    titulo = tituloLista;
+  }
+  const float x = 264.0f, largura = 1392.0f;
+  TxtLinha t = txt_linha_corta_bruta(TXT_LOG_N44, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, largura);
+  txt_desenhar_alpha(t, x, S.overlayPalco.y + 116.0f, a);
+  unsigned tinta = confirma ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_88;
+  txt_bloco_bruto(overlayFonteCorpo(S.overlay), S.overlayDescricao, GFX_TOK_BYTES(tinta),
+                  x, S.overlayCorpoY, overlayLarguraCorpo(S.overlay),
+                  confirma ? 28.0f : 32.0f, GFX_TOK_A(tinta) * a, 4);
+  if (confirma && lista->nTitulos > 0) {
+    const float w = (largura - 5.0f * 20.0f) / 6.0f;
+    const float y = S.overlayPostersY;
+    for (int i = 0; i < lista->nTitulos; i++) {
+      const SenseTitulo *st = &lista->titulos[i];
+      GfxRect r = { x + i * (w + 20.0f), y, w, 304.0f };
+      GLuint tex = texturaPosterSense(st, r.w);
+      sense_cor(r, NV_R_CARD / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+      if (tex && SENSE_TEM(gfx_arte_cover)) gfx_arte_cover(r, tex, 2.0f / 3.0f, NV_R_CARD, 0, a);
+      else if (tex) gfx_rect(r, tex, GFX_CARD, 0, 0, 0, NV_R_CARD / r.h, 1, 1, 1, a);
+      anelTok(r, NV_R_CARD / r.h, 1, NV_C_GLASS_DIVIDER, a);
+      TxtLinha nome = txt_linha_corta_bruta(TXT_PAPEL_CAPTION_STRONG, st->titulo,
+                                            GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
+      txt_desenhar_alpha(nome, r.x, y + 314.0f, a);
+      sense_texto(TXT_PAPEL_CAPTION, st->ano, r.x, y + 356.0f, w, NV_C_GLASS_FG_45, a);
     }
+    float by = S.targs[0].r.y;
+    sense_cor((GfxRect){x, by - 29.0f, largura, 1.0f}, 0, NV_C_GLASS_DIVIDER, a);
+    char n[40], nota[160];
+    if (lista->nTitulos == 1) copiarTxtUi(n, sizeof n, i18n("1 título"));
+    else snprintf(n, sizeof n, i18n("%d títulos"), lista->nTitulos);
+    snprintf(nota, sizeof nota, i18n(SENSE_LISTA_NOTA), n);
+    TxtLinha l = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, nota, GFX_TOK_BYTES(NV_C_GLASS_FG_45),
+                                       255, largura - (S.targs[1].r.x + S.targs[1].r.w - x) - 24.0f);
+    txt_desenhar_alpha(l, x + largura - l.w, by + (56.0f - l.h) * 0.5f,
+                       GFX_TOK_A(NV_C_GLASS_FG_45) * a);
+  }
+  for (int i = 0; i < S.nTargs; i++) {
+    const SuiTarg *alvo = &S.targs[i];
+    int fundo = alvo->tipo == TARG_LISTA_CRIAR;
+    overlayPilha(alvo->r, alvo->frase, overlayIcone(alvo->tipo), fundo, i == S.foco, a);
+    ponteiro_alvo(alvo->r.x, alvo->r.y, alvo->r.w, alvo->r.h,
+                  focarPonteiro, ativarPonteiro, i, 0);
   }
 }
 
@@ -2991,17 +3171,26 @@ void senseui_desenhar(Uint32 agora) {
 
   ponteiro_camada();
 
-  // Veu de fundo usando token (solido ou vidro)
-  {
-    unsigned veuTok = ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    corTok((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, veuTok, 1.55f * a);
+  int vidro = ajustes_vidro();
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  if (S.overlay) {
+    float veu = vidro ? GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO) : 0.60f;
+    gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_VEU_TELA_SOLIDO), veu * a);
+  } else {
+    corTok(tela, 0, vidro ? NV_C_VEU_TELA_VIDRO : NV_C_FLOW00_HERO_SCRIM_65,
+           (vidro ? 1.55f : 1.0f) * a);
   }
   gfx_vidro_cobrir();
+  if (S.overlay) {
+    desenharOverlay(a);
+    return;
+  }
 
   float stageH = S.stageH > 8.0f ? S.stageH : 220.0f;
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
   float sr = normR(28.0f, stage.h);
-  gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
+  if (vidro) gfx_vidro_painel(stage, sr, GFX_VIDRO_DENS_MODAL, a);
+  else corTok(stage, sr, NV_C_GLASS_SOLID, a);
   desenharAuroraTopo(stage, a, agora);
   desenharPontilhadoElV7Z(stage, S.dotAlpha, a, agora);
   if (ajustes_vidro())
@@ -3049,8 +3238,6 @@ void senseui_desenhar(Uint32 agora) {
       txt_desenhar_alpha(tc, t->r.x + 62.0f, t->r.y + (t->r.h - tc.h) * 0.5f, a);
       registrarAlvoRecorte(i, t->r);
     }
-  } else if (S.est == SENSE_EST_ERRO) {
-    desenharCenaErro(a);
   } else if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0) {
     desenharTituloCena(tituloCena(), a);
     desenharPaginaAoLadoTitulo(a);
@@ -3108,7 +3295,7 @@ void senseui_desenhar(Uint32 agora) {
           if (f > 0.05f) gfx_anel(t->r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * f * a);
           // poster + titulo + ano/min
           GfxRect pr = { t->r.x + 24.0f, t->r.y + 22.0f, 80.0f, 120.0f };
-          GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, pr.w) : 0;
+          GLuint tex = texturaPosterSense(st, pr.w);
           if (tex) gfx_rect(pr, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, normR(10.0f, pr.h), 1.0f, 1, 1, a);
           else gfx_cor(pr, normR(10.0f, pr.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.9f * a);
           float txCol = t->r.x + 126.0f;
@@ -3308,6 +3495,7 @@ void senseui_shot_frase(char *dst, size_t cap) {
 void senseui_shot_limpar_frase(void) {
   S.frase[0] = 0;
   S.parcial[0] = 0;
+  S.ultimoPedido[0] = 0;
   memset(&S.resp, 0, sizeof S.resp);
   shotRespFixaAtiva = 0;
   S.est = SENSE_EST_LIVRE;
@@ -3362,6 +3550,12 @@ void senseui_shot_aplicar_resp(const SenseResposta *resp) {
 // Relogio do chrome: deterministico nas capturas ("20:14" dos refs Pencil).
 void senseui_shot_hora(const char *hhmm) {
   copiarTxtUi(S.shotHoraFixa, sizeof S.shotHoraFixa, hhmm ? hhmm : "");
+}
+void senseui_shot_inicial(const char *inicial) {
+  copiarTxtUi(S.shotInicialFixa, sizeof S.shotInicialFixa, inicial);
+}
+const char *senseui_shot_rotulo_focado(void) {
+  return (S.nTargs > 0 && S.foco >= 0 && S.foco < S.nTargs) ? S.targs[S.foco].frase : "";
 }
 // Pontos da matriz elV7Z com centro fora da faixa util do painel no ultimo
 // desenho — 0 quando o recorte do O1-M1 esta estrito (contrato leak_px=0).

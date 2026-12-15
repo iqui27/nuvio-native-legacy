@@ -345,8 +345,42 @@ const char *i18n(const char *s) {
   unsigned n = 0, slot;
   const unsigned char *p;
   int lg;
-  idioma_registrar(s);
   if (!s || !*s) return s;
+  // Compatibilidade com os chamadores que ainda usam o nome antigo. Somente
+  // chaves inteiras de interface, pois titulos e sinopses tambem passam aqui.
+  if (strchr("AEFMNOTUVa", *s) && strstr(s, "Farol")) {
+    static const char *const nomes[][2] = {
+      { "Abrir o Farol", "Abrir o Sense" },
+      { "Ajustes › Sobre e ajuda › Farol", "Ajustes › Sobre e ajuda › Sense" },
+      { "Apaga o que o Farol aprendeu e as pendências deste perfil nesta TV.", "Apaga o que o Sense aprendeu e as pendências deste perfil nesta TV." },
+      { "Apagar o que o Farol aprendeu nesta TV?", "Apagar o que o Sense aprendeu nesta TV?" },
+      { "Avisos do Farol", "Avisos do Sense" },
+      { "Em quarentena (Farol)", "Em quarentena (Sense)" },
+      { "Farol", "Sense" },
+      { "Farol ocultou %d fonte", "Sense ocultou %d fonte" },
+      { "Farol ocultou %d fontes", "Sense ocultou %d fontes" },
+      { "Filtro temporário do Farol ocultou %d fonte.", "Filtro temporário do Sense ocultou %d fonte." },
+      { "Filtro temporário do Farol ocultou %d fontes.", "Filtro temporário do Sense ocultou %d fontes." },
+      { "Filtros, Farol e quarentena", "Filtros, Sense e quarentena" },
+      { "Mostra os gêneros, pessoas e temas que o Farol identificou como favoritos deste perfil.", "Mostra os gêneros, pessoas e temas que o Sense identificou como favoritos deste perfil." },
+      { "Nenhum filtro, regra do Farol ou quarentena está ocultando fontes.", "Nenhum filtro, regra do Sense ou quarentena está ocultando fontes." },
+      { "O Farol ainda não aprendeu preferências neste perfil.", "O Sense ainda não aprendeu preferências neste perfil." },
+      { "O Farol avisa quando o vídeo falha e confirma o conserto.", "O Sense avisa quando o vídeo falha e confirma o conserto." },
+      { "O que o Farol aprendeu", "O que o Sense aprendeu" },
+      { "OK abre o Farol", "OK abre o Sense" },
+      { "Tirar filtro do Farol", "Tirar filtro do Sense" },
+      { "Uso do Farol nesta TV", "Uso do Sense nesta TV" },
+      { "Você escolhe se o Farol pode montar fileiras e dicas usando o servidor.", "Você escolhe se o Sense pode montar fileiras e dicas usando o servidor." },
+      { "abre o Farol", "abre o Sense" },
+    };
+    for (size_t i = 0; i < sizeof nomes / sizeof *nomes; i++) {
+      if (!strcmp(s, nomes[i][0])) {
+        s = nomes[i][1];
+        break;
+      }
+    }
+  }
+  idioma_registrar(s);
 #ifdef NV_DESKTOP_UI
   // TV wording on a computer: map to an existing, already translated key.
   { static const char *const DESKTOP[][2] = {

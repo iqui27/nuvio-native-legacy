@@ -616,10 +616,18 @@ static void abrirP5(void) {
   CHECK(farolescolhaui_modo() == FESCUI_PERGUNTA);
 }
 
+static void focarVoltarPergunta(void) {
+  int n = farolescolha_n_opcoes(farolescolhaui_motor());
+  CHECK(farolescolhaui_modo() == FESCUI_PERGUNTA && farolescolhaui_foco() == 0);
+  for (int i = 0; i < n; i++) tecla(SDLK_DOWN);
+  CHECK(farolescolhaui_foco() == FESCUI_FOCO_PULAR);
+  tecla(SDLK_RIGHT);
+  CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+}
+
 static void focarMic(void) {
   CHECK(farolescolhaui_voz_visivel() == 1);
-  tecla(SDLK_DOWN);
-  CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+  focarVoltarPergunta();
   tecla(SDLK_RIGHT);
   CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOZ);
 }
@@ -650,7 +658,7 @@ static void provaUiFluxoCompleto(const char *base, const char *countFile) {
   st_teste_ligar(0);
   abrirP5();
   CHECK(farolescolhaui_voz_visivel() == 0);
-  tecla(SDLK_DOWN);
+  focarVoltarPergunta();
   tecla(SDLK_RIGHT);
   CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR); // nao foca mic invisivel
   resolver_fechar();

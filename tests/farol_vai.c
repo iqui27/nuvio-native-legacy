@@ -3,8 +3,8 @@
 // Dois modos de compilacao:
 //   1. Padrao: testa espelho completo contra farolredator_schema(), D-pad sem
 //      beco nas telas 4/5/6 e estados §3.3, toggle incluir_log nascendo 0 e
-//      resetando ao reabrir, URL e ciclo de textura do QR, envio real contra
-//      tests/farol_envio_server.py e fluxo RESOLVER_PEDIU_CONTAS via app.c.
+//      resetando ao reabrir, URL e ciclo de textura do QR, envio contra o
+//      mock tests/farol_envio_server.py e fluxo RESOLVER_PEDIU_CONTAS via app.c.
 //   2. -DFAROL_VAI_SHOT: linka o app inteiro com FBO GL 1920x1080 e grava PNGs
 //      das telas 4, 5 e 6 em diretorio temporario.
 #ifndef FAROL_VAI_SHOT
@@ -17,6 +17,7 @@
 #include "farolpacote.h"
 #include "farolperfil.h"
 #include "farolredator.h"
+#include "farolrelatoriotexto.h"
 #include "faroltexto.h"
 #include "farol.h"
 #include "farolacha.h"
@@ -47,6 +48,7 @@ static int falhas;
 #define CONFERE(c) do { if (!(c)) { fprintf(stderr, "FALHA %s:%d: %s\n", __FILE__, __LINE__, #c); falhas++; } } while (0)
 
 /* ----------------------------------------------------- estado controlado -- */
+static const char qrInerte[] = "http://192.0.2.1";
 static char dadosDir[512];
 static char baseUrl[256];
 static int  c_offline, c_temConta = 1, c_logPedidos, c_vidro, c_reduzidas = 1;
@@ -331,13 +333,16 @@ static void dormir_ms(int ms) {
   nanosleep(&t, NULL);
 }
 
-static void tecla(SDL_Keycode k) {
+static void tecla_com_repeticao(SDL_Keycode k, Uint8 repeat) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN;
+  e.key.repeat = repeat;
   e.key.keysym.sym = k;
   resolver_evento(&e);
 }
+
+static void tecla(SDL_Keycode k) { tecla_com_repeticao(k, 0); }
 
 static void desenhar(void) {
   c_txtN = 0;
@@ -347,8 +352,8 @@ static void desenhar(void) {
 
 static void usar(const char *base, const char *pref) {
   snprintf(baseUrl, sizeof baseUrl, "%s%s", base, pref);
-  farolenvio_definir_url(baseUrl);
   farolenvioui_definir_url(baseUrl);
+  farolenvioui_definir_url_qr(qrInerte);
 }
 
 static void esperar_tela_nao(FarolEnvioUiTela evitando, int maxMs) {
@@ -369,6 +374,7 @@ static void limpar_estado(void) {
   farolanel_zerar();
   resolver_teste_esquecer();
   c_offline = 0;
+  c_reduzidas = 1;
   c_temConta = 1;
   c_logPedidos = 0;
   c_atAbrirN = 0;
@@ -422,6 +428,13 @@ static void ir_chip_enviar(void) {
   tecla(SDLK_RETURN);
   CONFERE(resolver_fase() == RESOLVER_FASE_ENVIO);
   CONFERE(farolenvioui_tela() == FEUI_TELA4_CONFIRMA);
+  CONFERE(resolver_foco() == FEUI_B_AGORA_NAO);
+}
+
+static void mandar(void) {
+  tecla(SDLK_RIGHT);
+  CONFERE(resolver_foco() == FEUI_B_MANDAR);
+  tecla(SDLK_RETURN);
 }
 
 static void testar_espelho_schema(void) {
@@ -470,14 +483,18 @@ int main(int argc, char **argv) {
   resolver_teste_fatos_farol(&fx);
   resolver_abrir();
   ir_chip_enviar();
-  CONFERE(resolver_foco() == FEUI_B_MANDAR);
+  CONFERE(resolver_foco() == FEUI_B_AGORA_NAO);
   CONFERE(farolenvioui_incluir_log() == 0);
   desenhar();
   CONFERE(escreveu(FT_VAI_JUNTO) && escreveu(FT_NUNCA_VAI));
-  CONFERE(escreveu(FAROLVAI_REDE) && escreveu(FAROLVAI_ADDONS) && escreveu(FAROLVAI_SERVICOS));
-  CONFERE(escreveu(FT_VAI_MODELO) && escreveu(FT_VAI_VERSAO) && escreveu(FT_VAI_FORMATO));
-  CONFERE(escreveu(FT_VAI_PONTO) && escreveu(FT_VAI_AJUSTES) && escreveu(FT_VAI_EVENTOS));
-  CONFERE(escreveu(FT_SOME_30) && escreveu(FT_INCLUIR_TEXTO));
+  CONFERE(escreveu("Estado da rede, sem IP") && escreveu("Add-ons (quantidade e tipos)") &&
+          escreveu("Serviços vinculados, sem conta"));
+  CONFERE(escreveu("Modelo e sistema da TV") && escreveu(FT_VAI_VERSAO) &&
+          escreveu("Codec de vídeo, HDR, áudio"));
+  CONFERE(escreveu(FT_VAI_PONTO) && escreveu("Ajustes alterados") &&
+          escreveu("Últimos 5 min de eventos técnicos"));
+  CONFERE(escreveu(FR_ENVIO_CORPO) && escreveu(FR_ANEXO) && escreveu(FR_ANEXO_OFF));
+  CONFERE(escreveu("Agora não") && escreveu("Enviar relatório"));
   varredura_envio(3, FEUI_TELA4_CONFIRMA);
 
   /* Liga toggle -> Agora nao volta sem enviar -> reabre com toggle = 0 */
@@ -486,9 +503,9 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN);
   CONFERE(farolenvioui_incluir_log() == 1);
   desenhar();
-  CONFERE(escreveu(FT_TEXTO_AVISO));
+  CONFERE(escreveu(FR_ANEXO_ON));
   tecla(SDLK_DOWN);
-  if (resolver_foco() != FEUI_B_AGORA_NAO) tecla(SDLK_RIGHT);
+  if (resolver_foco() == FEUI_B_MANDAR) tecla(SDLK_LEFT);
   CONFERE(resolver_foco() == FEUI_B_AGORA_NAO);
   tecla(SDLK_RETURN);
   CONFERE(resolver_fase() == RESOLVER_FASE_SINTOMA && !farolenvioui_ativo());
@@ -497,9 +514,14 @@ int main(int argc, char **argv) {
   CONFERE(!farolenvio_em_voo() && farolenvio_info(NULL) == FAROLENVIO_OCIOSO);
   ir_chip_enviar();
   CONFERE(farolenvioui_incluir_log() == 0);
-  CONFERE(resolver_foco() == FEUI_B_MANDAR);
 
   /* 3. Envio padrao (incluir_log = 0) -> Tela 5 (NV-4F7K-92 + QR /v1/farol/r/4F7K92) */
+  c_reduzidas = 0;
+  tecla(SDLK_RIGHT);
+  CONFERE(resolver_foco() == FEUI_B_MANDAR);
+  tecla_com_repeticao(SDLK_RETURN, 1);
+  CONFERE(farolenvioui_tela() == FEUI_TELA4_CONFIRMA);
+  CONFERE(!farolenvio_em_voo() && farolenvio_info(NULL) == FAROLENVIO_OCIOSO);
   tecla(SDLK_RETURN);
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_TELA5_ENVIADO);
@@ -507,19 +529,22 @@ int main(int argc, char **argv) {
   CONFERE(c_logPedidos == 0);
   CONFERE(resolver_enviados_n() == 1);
   CONFERE(strcmp(farolenvioui_codigo_exibir(), "NV-4F7K-92") == 0);
-  {
-    char espQr[320];
-    snprintf(espQr, sizeof espQr, "%s/v1/farol/r/4F7K92", baseUrl);
-    CONFERE(strcmp(farolenvioui_qr_url(), espQr) == 0);
-    CONFERE(strchr(farolenvioui_qr_url(), '?') == NULL);
-  }
+  CONFERE(strcmp(farolenvioui_qr_url(), "http://192.0.2.1/v1/farol/r/4F7K92") == 0);
+  CONFERE(strchr(farolenvioui_qr_url(), '?') == NULL);
   CONFERE(farolenvioui_qr_ativo() == 1 && c_texLive == 1);
+  tecla(SDLK_RETURN);
+  CONFERE(farolenvioui_tela() == FEUI_TELA5_ENVIADO);
+  resolver_atualizar(0.079f, 0);
+  tecla(SDLK_RETURN);
+  CONFERE(farolenvioui_tela() == FEUI_TELA5_ENVIADO);
+  resolver_atualizar(0.081f, 0);
   desenhar();
-  CONFERE(escreveu("NV-4F7K-92") && escreveu(FT_REGISTRO_ENVIADO_L2) && escreveu(FT_SOME_30));
+  CONFERE(escreveu("NV-4F7K-92") && escreveu(FR_ENVIADO) && escreveu(FR_CODIGO_CORPO));
   varredura_envio(1, FEUI_TELA5_ENVIADO);
   tecla(SDLK_RETURN); /* Pronto fecha limpo e libera textura */
   CONFERE(resolver_fase() == RESOLVER_FASE_SINTOMA && !farolenvioui_ativo());
   CONFERE(farolenvioui_qr_ativo() == 0 && c_texLive == 0);
+  c_reduzidas = 1;
 
   /* 4. Reabrir Tela 4 -> toggle = 1 -> enviar /okcon (8HJ3MX) -> opt-in log dispara */
   usar(srv, "/okcon");
@@ -530,15 +555,15 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN);
   CONFERE(farolenvioui_incluir_log() == 1);
   tecla(SDLK_DOWN);
-  if (resolver_foco() != FEUI_B_MANDAR) tecla(SDLK_LEFT);
-  CONFERE(resolver_foco() == FEUI_B_MANDAR);
-  tecla(SDLK_RETURN);
+  if (resolver_foco() == FEUI_B_MANDAR) tecla(SDLK_LEFT);
+  CONFERE(resolver_foco() == FEUI_B_AGORA_NAO);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_TELA5_ENVIADO);
   CONFERE(c_logPedidos == 1);
   CONFERE(resolver_enviados_n() == 2);
   CONFERE(strcmp(farolenvioui_codigo_exibir(), "NV-8HJ3-MX") == 0);
-  CONFERE(strstr(farolenvioui_qr_url(), "/v1/farol/r/8HJ3MX") != NULL);
+  CONFERE(strcmp(farolenvioui_qr_url(), "http://192.0.2.1/v1/farol/r/8HJ3MX") == 0);
   CONFERE(c_texLive == 1);
   tecla(SDLK_ESCAPE); /* Voltar fecha limpo */
   CONFERE(resolver_fase() == RESOLVER_FASE_SINTOMA && c_texLive == 0);
@@ -547,14 +572,25 @@ int main(int argc, char **argv) {
   usar(srv, "/corrigido");
   ir_chip_enviar();
   CONFERE(farolenvioui_incluir_log() == 0);
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_TELA6_CORRIGIDO);
-  CONFERE(resolver_foco() == FEUI_B_ATUALIZAR);
+  CONFERE(resolver_foco() == FEUI_B_FECHAR);
   desenhar();
-  CONFERE(escreveu("2.1.3") && escreveu(FT_JA_CORRIGIDO_L2));
+  CONFERE(escreveu("2.1.3") && escreveu(FR_CORRIGIDO_CORPO));
+  CONFERE(escreveu("Depois") && escreveu("Atualizar agora"));
   varredura_envio(2, FEUI_TELA6_CORRIGIDO);
-  if (resolver_foco() != FEUI_B_ATUALIZAR) tecla(SDLK_LEFT);
+  if (resolver_foco() != FEUI_B_FECHAR) tecla(SDLK_LEFT);
+  CONFERE(resolver_foco() == FEUI_B_FECHAR);
+  tecla(SDLK_RETURN); /* Depois volta sem disparar atualização. */
+  CONFERE(resolver_fase() == RESOLVER_FASE_SINTOMA && !farolenvioui_ativo());
+  CONFERE(c_atProcurarN == 0 && c_atAbrirN == 0);
+
+  ir_chip_enviar();
+  mandar();
+  esperar_tela_nao(FEUI_ENVIANDO, 5000);
+  CONFERE(farolenvioui_tela() == FEUI_TELA6_CORRIGIDO);
+  tecla(SDLK_RIGHT);
   CONFERE(resolver_foco() == FEUI_B_ATUALIZAR);
   c_atNova[0] = '\0';
   tecla(SDLK_RETURN); /* Atualizar agora sem release conhecida -> atualizacao_procurar_agora */
@@ -563,10 +599,12 @@ int main(int argc, char **argv) {
   /* Segunda vez com atualizacao_nova() preenchida -> atualizacao_abrir() */
   resolver_abrir();
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_TELA6_CORRIGIDO);
   snprintf(c_atNova, sizeof c_atNova, "2.1.3");
+  tecla(SDLK_RIGHT);
+  CONFERE(resolver_foco() == FEUI_B_ATUALIZAR);
   tecla(SDLK_RETURN);
   CONFERE(c_atAbrirN == 1 && !resolver_aberto());
 
@@ -575,7 +613,7 @@ int main(int argc, char **argv) {
   usar(srv, "/lento");
   resolver_abrir();
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   CONFERE(farolenvioui_tela() == FEUI_ENVIANDO);
   desenhar();
   CONFERE(escreveu(FT_ENVIANDO));
@@ -589,12 +627,12 @@ int main(int argc, char **argv) {
   c_offline = 1;
   resolver_abrir();
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_PENDENTE);
   CONFERE(resolver_foco() == FEUI_B_PRONTO);
   desenhar();
-  CONFERE(escreveu(FT_SEM_NET_ENVIO_L2));
+  CONFERE(escreveu(FR_PENDENTE_CORPO));
   arq_caminho(pbuf, sizeof pbuf, FAROLENVIO_PENDENTE_ARQ);
   CONFERE(stat(pbuf, &st) == 0);
   c_offline = 0;
@@ -612,12 +650,12 @@ int main(int argc, char **argv) {
   /* 8. Estado §3.3 Servidor recusou (503) -> Tentar de novo / Fechar */
   usar(srv, "/r500");
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_FALHOU_RECUSOU);
   CONFERE(resolver_foco() == FEUI_B_TENTAR);
   desenhar();
-  CONFERE(escreveu(FT_RECUSOU_L1) && escreveu(FT_RECUSOU_L2));
+  CONFERE(escreveu(FR_FALHA) && escreveu(FR_FALHA_CORPO));
   varredura_envio(2, FEUI_FALHOU_RECUSOU);
   if (resolver_foco() != FEUI_B_TENTAR) tecla(SDLK_LEFT);
   CONFERE(resolver_foco() == FEUI_B_TENTAR);
@@ -630,26 +668,55 @@ int main(int argc, char **argv) {
   /* 9. Estado §3.3 Limite atingido (429) -> mostra ultimo codigo valido */
   usar(srv, "/r429");
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_FALHOU_429);
-  CONFERE(resolver_foco() == FEUI_B_FECHAR);
+  CONFERE(resolver_foco() == FEUI_B_PRONTO);
   desenhar();
-  CONFERE(escreveu(FT_LIMITE_L1) && escreveu(FT_LIMITE_L2) && escreveu("NV-4F7K-92"));
+  CONFERE(escreveu(FR_LIMITE) && escreveu(FR_LIMITE_CORPO) && escreveu("NV-4F7K-92"));
+  tecla(SDLK_RIGHT);
+  CONFERE(resolver_foco() == FEUI_B_LISTA);
   tecla(SDLK_RETURN);
+  CONFERE(farolenvioui_tela() == FEUI_LISTA_ENVIADOS);
+  desenhar();
+  CONFERE(escreveu(FR_LISTA) && escreveu("NV-4F7K-92"));
+  CONFERE(resolver_enviados_n() == 1);
+  CONFERE(resolver_foco() == FEUI_B_ENVIADO_0);
+  tecla(SDLK_DOWN);
+  CONFERE(resolver_foco() == FEUI_B_FECHAR);
+  tecla(SDLK_UP);
+  CONFERE(resolver_foco() == FEUI_B_ENVIADO_0);
+  if (resolver_foco() == FEUI_B_ENVIADO_0) {
+    tecla_com_repeticao(SDLK_RETURN, 1);
+    CONFERE(resolver_enviados_n() == 1);
+    tecla(SDLK_RETURN);
+  }
+  for (int i = 0; i < 100 && resolver_enviados_n() != 0; i++) {
+    resolver_atualizar(0.016f, 0);
+    dormir_ms(10);
+  }
+  CONFERE(farolenvioui_tela() == FEUI_LISTA_ENVIADOS);
+  CONFERE(resolver_foco() == FEUI_B_FECHAR);
+  CONFERE(resolver_enviados_n() == 0);
+  char *registros = dados_ler(FAROLENVIO_ENVIADOS_ARQ);
+  CONFERE(!registros || strstr(registros, "4F7K92") == NULL);
+  free(registros);
+  desenhar();
+  CONFERE(!escreveu("NV-4F7K-92") && escreveu(FR_LISTA_VAZIA));
+  tecla(SDLK_ESCAPE);
 
   /* 10. Estado §3.3 Sem conta -> RESOLVER_PEDIU_CONTAS + app.c */
   usar(srv, "/ok");
   c_temConta = 0;
   ir_chip_enviar();
-  tecla(SDLK_RETURN);
+  mandar();
   esperar_tela_nao(FEUI_ENVIANDO, 5000);
   CONFERE(farolenvioui_tela() == FEUI_FALHOU_SEM_CONTA);
-  CONFERE(resolver_foco() == FEUI_B_CONTAS);
+  CONFERE(resolver_foco() == FEUI_B_FECHAR);
   desenhar();
-  CONFERE(escreveu(FT_SEM_CONTA_L1) && escreveu(FT_SEM_CONTA_L2));
+  CONFERE(escreveu(FR_ENTRAR) && escreveu(FR_ENTRAR_CORPO));
   varredura_envio(2, FEUI_FALHOU_SEM_CONTA);
-  if (resolver_foco() != FEUI_B_CONTAS) tecla(SDLK_LEFT);
+  if (resolver_foco() != FEUI_B_CONTAS) tecla(SDLK_RIGHT);
   CONFERE(resolver_foco() == FEUI_B_CONTAS);
   {
     SDL_Event e;
@@ -666,7 +733,7 @@ int main(int argc, char **argv) {
   limpar_estado();
   farolperfil_encerrar();
   if (falhas) { fprintf(stderr, "farol_vai: %d falha(s)\n", falhas); return 1; }
-  puts("farol_vai: telas 4/5/6, espelho, QR, opt-in e estados 3.3 ok");
+  puts("farol_vai: telas 4/5/6, espelho, QR, opt-in, estados 3.3 e remoção em R08 ok");
   return 0;
 }
 
@@ -799,8 +866,8 @@ int main(int argc, char **argv) {
 
   /* Tela 4: Vai junto / Nunca vai */
   snprintf(u, sizeof u, "%s/ok", shotSrv);
-  farolenvio_definir_url(u);
   farolenvioui_definir_url(u);
+  farolenvioui_definir_url_qr("http://192.0.2.1");
   resolver_abrir();
   for (int i = 0; i < 8 && resolver_foco() != RESOLVER_B_ENVIAR &&
                   resolver_foco() != RESOLVER_B_LISTA; i++) tecla(SDLK_DOWN);
@@ -808,10 +875,13 @@ int main(int argc, char **argv) {
   assert(resolver_foco() == RESOLVER_B_ENVIAR);
   tecla(SDLK_RETURN);
   assert(farolenvioui_tela() == FEUI_TELA4_CONFIRMA);
+  assert(resolver_foco() == FEUI_B_AGORA_NAO);
   snprintf(nome, sizeof nome, "%s/vai-4-confirma.png", outDir);
   captura(nome, 24);
 
   /* Tela 5: Enviado (NV-4F7K-92 + QR) */
+  tecla(SDLK_RIGHT);
+  assert(resolver_foco() == FEUI_B_MANDAR);
   tecla(SDLK_RETURN);
   esperar_envio();
   if (farolenvioui_tela() != FEUI_TELA5_ENVIADO) {
@@ -830,16 +900,19 @@ int main(int argc, char **argv) {
 
   /* Tela 6: Ja corrigido */
   snprintf(u, sizeof u, "%s/corrigido", shotSrv);
-  farolenvio_definir_url(u);
   farolenvioui_definir_url(u);
   for (int i = 0; i < 8 && resolver_foco() != RESOLVER_B_ENVIAR &&
                   resolver_foco() != RESOLVER_B_LISTA; i++) tecla(SDLK_DOWN);
   if (resolver_foco() == RESOLVER_B_LISTA) tecla(SDLK_LEFT);
   assert(resolver_foco() == RESOLVER_B_ENVIAR);
   tecla(SDLK_RETURN);
+  assert(resolver_foco() == FEUI_B_AGORA_NAO);
+  tecla(SDLK_RIGHT);
+  assert(resolver_foco() == FEUI_B_MANDAR);
   tecla(SDLK_RETURN);
   esperar_envio();
   assert(farolenvioui_tela() == FEUI_TELA6_CORRIGIDO);
+  assert(resolver_foco() == FEUI_B_FECHAR);
   snprintf(nome, sizeof nome, "%s/vai-6-corrigido.png", outDir);
   captura(nome, 16);
 
