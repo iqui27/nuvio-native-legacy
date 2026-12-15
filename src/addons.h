@@ -311,6 +311,9 @@ int  addons_n_legendas(void);
 int  addons_legendas_prontas(void);
 // Na segunda busca a automatica espera os dados do arquivo ate o prazo.
 int  addons_legendas_para_auto(int prazo, int *prontas);
+// Reserva a URL exata escolhida a mao, mesmo se o addon reutilizar o id.
+// NULL desfaz a reserva ao desligar ou escolher uma faixa embutida.
+void addons_legendas_manual(const Legenda *l);
 // Thread-local copy, valid until this thread calls addons_legenda() again.
 const Legenda *addons_legenda(int i);
 // ATOMIC SNAPSHOT of the subtitle list: copies up to `max` entries while the

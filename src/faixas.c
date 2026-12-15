@@ -1822,6 +1822,7 @@ static void lembrarEscolha(const LegMem *e) {
 static void lembrarAddon(const Legenda *l) {
   LegMem e;
   if (!l || player_id_canal()[0]) return;
+  addons_legendas_manual(l);
   memset(&e, 0, sizeof e);
   tituloAtual(e.titulo, sizeof e.titulo);
   e.tipo = 'a';
@@ -1848,6 +1849,7 @@ static void lembrarManual(int i) {
     idiomaLembravel(f->idioma, e.idioma, sizeof e.idioma);
     snprintf(e.nome, sizeof e.nome, "%s", f->rotulo);
   } else { lembrarAddon(addons_legenda(i - emb)); return; }
+  addons_legendas_manual(NULL);
   lembrarEscolha(&e);
 }
 
@@ -2262,6 +2264,8 @@ static void legendaAutomatica(Uint32 agora) {
   }
   // "Evitar SDH" sem nenhuma comum: decisao NADA nunca indexa emb/tipos/add.
   if (r == LING_AUTO_NADA) {
+    // Um lote parcial so com SDH ainda pode ganhar uma comum ou a reserva.
+    if (!addFechado) { legAuto = 1; return; }
     pilBusca = 0;
     if (pref[0] && strcasecmp(pref, "none")) {
       pilFalhou(pref, agora);

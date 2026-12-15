@@ -1317,6 +1317,14 @@ void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char
 // Na segunda busca, a lista antiga continua disponivel para escolha manual.
 static int legManter;
 static int legNovas;  // prefixo da consulta atual, sem as reservas
+static char legUrlManual[sizeof legs[0].url];
+
+void addons_legendas_manual(const Legenda *l) {
+  pthread_mutex_lock(&legTrava);
+  snprintf(legUrlManual, sizeof legUrlManual, "%s", l ? l->url : "");
+  pthread_mutex_unlock(&legTrava);
+}
+
 // Hash ja medido, para a mesma fonte nao ir de novo ao CDN a cada busca.
 static char hashDeUrl[4096], hashMedido[20];
 static unsigned long long hashTam;
@@ -1371,6 +1379,7 @@ uint64_t addons_legendas_versao(void) {
 // Call under legTrava. A NULL list with count zero clears the snapshot.
 static void legSubstituirLista(const Legenda *v, int n) {
   size_t bytes = (size_t)n * sizeof *v;
+  if (!v) legUrlManual[0] = 0;
   if (n == nLegs && (!bytes || !memcmp(legs, v, bytes))) return;
   if (bytes) memcpy(legs, v, bytes);
   nLegs = n;
@@ -1624,9 +1633,14 @@ static void publicarLegendas(LegBusca *B, int final) {
       int i = legNovas;
       legNovas = n;
       for (; i < nLegs && n < LEG_MAX; i++) {
-        if (legendaRepetida(achadas, legNovas, &legs[i])) continue;
         achadas[n] = legs[i];
-        if (legNovas) achadas[n].comExtras = 0;
+        if (legendaRepetida(achadas, legNovas, &legs[i])) {
+          if (strcmp(legs[i].url, legUrlManual)) continue;
+          // O id agora pertence a nova URL. A escolha manual usa provedor
+          // e URL; mantenha a copia antiga apenas se a URL for diferente.
+          achadas[n].id[0] = 0;
+          if (legendaRepetida(achadas, legNovas, &achadas[n])) continue;
+        }
         n++;
       }
       legSubstituirLista(achadas, n);
@@ -2726,6 +2740,16 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   legManter = manter;
   legNovas = 0;
   if (!manter) legSubstituirLista(NULL, 0);
+  else {
+    // O arquivo anterior deixa de valer ja na troca, mesmo se a nova
+    // consulta falhar ou o prazo vencer antes da primeira resposta.
+    int mudou = 0;
+    for (int i = 0; i < nLegs; i++) {
+      mudou |= legs[i].comExtras;
+      legs[i].comExtras = 0;
+    }
+    if (mudou) legVersao++;
+  }
   printf("[legendas] fonte conhecida: refazendo a busca com extras%s\n",
          manter ? " (preserva reservas)" : "");
   fflush(stdout);

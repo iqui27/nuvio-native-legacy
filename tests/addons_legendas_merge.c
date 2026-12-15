@@ -6,6 +6,8 @@
 #include "../src/legsync.h"
 void teste_merge_escolher(const Legenda *l);
 int teste_merge_selecionada(const Legenda *l, int indice);
+int teste_merge_aguardando(void);
+extern int evitarSdhTeste;
 
 static void extras(const char *resposta) {
   responses[0] = resposta;
@@ -101,8 +103,77 @@ static void subtitleSync(void) {
   puts("PASS: #1096 Subtitle Sync: 7 sem extras, 6 com extras; escolha antes e depois da resposta");
 }
 
+static void parcialSdh(void) {
+  // Um addon respondeu so com SDH, outro ainda nao terminou.
+  static LegLote lotes[2];
+  LegBusca busca = {.manter = 1, .extras = "filename=Movie.mkv", .nLotes = 2,
+                    .lotes = lotes, .m = PTHREAD_MUTEX_INITIALIZER, .geracao = legGeracao};
+  memset(&legExt, 0, sizeof legExt);
+  ling_local_legenda("pt-br");
+  responses[0] = "{\"subtitles\":[{\"lang\":\"pob\",\"url\":\"https://fixture.invalid/comum.srt\"}]}";
+  run(1, "tt123", "movie");
+  assert(nLegs == 1);
+  lotes[0].n = 1;
+  lotes[0].itens[0] = legs[0];
+  strcpy(lotes[0].itens[0].url, "https://fixture.invalid/sdh.srt");
+  strcpy(lotes[0].itens[0].rotulo, "Movie SDH");
+  lotes[0].itens[0].comExtras = 1;
+  fioLegVivo = legManter = evitarSdhTeste = 1;
+  publicarLegendas(&busca, 0);
+  assert(legNovas == 1 && nLegs == 2);
+  prazo_auto_iniciar();
+  prazo_auto_avancar(850);
+  assert(teste_merge_aguardando() && !prazo_auto_selecionou());
+  publicarLegendas(&busca, 1);
+  fioLegVivo = legManter = legNovas = 0;
+  prazo_auto_avancar(1200);
+  assert(teste_merge_selecionada(&legs[1], 1));
+  // Com a busca encerrada e sem reserva, SDH continua vetada.
+  legSubstituirLista(lotes[0].itens, 1);
+  prazo_auto_iniciar();
+  prazo_auto_avancar(850);
+  assert(!teste_merge_aguardando() && !prazo_auto_selecionou());
+  evitarSdhTeste = 0;
+  pthread_mutex_destroy(&busca.m);
+  puts("PASS: Evitar SDH aguarda a reserva comum");
+}
+
+static void trocaDeFonte(void) {
+  memset(&legExt, 0, sizeof legExt);
+  ling_local_legenda("pt-br");
+  responses[0] = "{\"subtitles\":[{\"id\":\"g\",\"lang\":\"pob\",\"url\":\"https://fixture.invalid/Outro.1080p.srt\"}]}";
+  run(1, "tt123", "movie");
+  extras("{\"subtitles\":[{\"id\":\"e\",\"lang\":\"pob\",\"url\":\"https://fixture.invalid/Movie.srt\"}]}");
+  assert(nLegs == 2 && legs[0].comExtras);
+  responses[0] = "{\"subtitles\":[]}";
+  addons_legendas_fonte("tt123", "movie", "Outro.1080p.mkv", 2000000, "", "", 0);
+  waitSubWorker();
+  assert(nLegs == 2 && !legs[0].comExtras && !legs[1].comExtras);
+  assert(legauto_escolher(legs, nLegs, "pt", "Outro.1080p.mkv", NULL, 0, 0) == 1);
+  puts("PASS: fonte sem resultados nao herda a prioridade do arquivo anterior");
+}
+
+static void urlDaEscolha(void) {
+  memset(&legExt, 0, sizeof legExt);
+  ling_local_legenda("pt-br");
+  responses[0] = "{\"subtitles\":[{\"id\":\"fixo\",\"lang\":\"pob\",\"url\":\"https://fixture.invalid/antes.srt\"}]}";
+  run(1, "tt123", "movie");
+  prazo_auto_iniciar();
+  Legenda manual = legs[0];
+  teste_merge_escolher(&manual);
+  extras("{\"subtitles\":[{\"id\":\"fixo\",\"lang\":\"pob\",\"url\":\"https://fixture.invalid/depois.srt\"}]}");
+  assert(nLegs == 2 && strstr(legs[0].url, "depois.srt") && legs[0].comExtras);
+  assert(teste_merge_selecionada(&manual, 1));
+  prazo_auto_iniciar();
+  prazo_auto_avancar(1000);
+  assert(teste_merge_selecionada(&manual, 1));
+  puts("PASS: mesmo id com URL nova preserva a escolha manual e a retomada exata");
+}
+
 int main(void) {
   subtitleSync();
+  parcialSdh();
+  trocaDeFonte();
   char boas[3000] = "{\"subtitles\":[";
   for (int i = 0; i < 8; i++) {
     char item[240];
@@ -133,8 +204,11 @@ int main(void) {
   assert(strstr(legs[0].url, "changed.srt") && !strcmp(legs[1].id, "other"));
   assert(addons_legendas_versao() != versao);
   versao = addons_legendas_versao();
-  extras(responses[0]);
+  // Republicar a mesma consulta sem trocar de arquivo nao muda a lista.
+  strcpy(legExt.arquivo, "Movie.mkv");
+  legManter = 1; run(1, "tt123", "movie");
   assert(addons_legendas_versao() == versao);
+  legExt.arquivo[0] = 0;
   extras("{\"subtitles\":[]}"); assert(nLegs == 10);
   extras(NULL); assert(nLegs == 10);
   assert(!memcmp(&legs[escolhida], &selecionada, sizeof selecionada));
@@ -146,6 +220,7 @@ int main(void) {
   legManter = 0;
   responses[0] = "{\"subtitles\":[{\"id\":\"a\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/a.srt\"},{\"id\":\"a\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/b.srt\"}]}";
   run(1, "tt123", "movie"); assert(nLegs == 1);
+  urlDaEscolha();
   puts("PASS: 8 preserved after error; 10 after merge; duplicates, empty, failure and selected identity preserved");
   return 0;
 }

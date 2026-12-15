@@ -79,6 +79,7 @@ int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste te
 static Legenda adds[2];
 static int nAdds;
 int addons_n_legendas(void) { return nAdds; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { return i >= 0 && i < nAdds ? &adds[i] : NULL; }
 int addons_legendas_prontas(void) { return 1; }
 int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 1; return nAdds; }

@@ -15,6 +15,7 @@ static VideoFaixa audioEng = { .idioma = "eng" };
 Uint32 SDL_GetTicks(void) { return 1000; }
 const char *i18n(const char *s) { return s; }
 int addons_n_legendas(void) { return 0; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }
 int addons_legendas_copiar(Legenda *v, int max, unsigned *geracao, int *prontas) {
   (void)v; (void)max; (void)geracao; (void)prontas; return 0;

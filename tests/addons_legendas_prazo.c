@@ -38,7 +38,8 @@ int player_indice(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
 const CatItem *cat_item(int i) { (void)i; return &item; }
 int ajustes_legenda_forcada_auto(void) { return 0; }
-int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
+int evitarSdhTeste;
+int ajustes_legenda_evitar_sdh(void) { return evitarSdhTeste; }
 Uint32 SDL_GetTicks(void) { return 0; }
 void legsync_primaria_externa(const char *u, const char *i, const char *p) {
   (void)i; (void)p; snprintf(selecionada, sizeof selecionada, "%s", u);
@@ -58,6 +59,7 @@ void prazo_auto_iniciar(void) {
 }
 void prazo_auto_avancar(unsigned ms) { legendaAutomatica(ms); }
 int prazo_auto_selecionou(void) { return legExterna >= 0 && selecionada[0] && !legAuto; }
+int teste_merge_aguardando(void) { return legAuto; }
 void teste_merge_escolher(const Legenda *l) { faixas_escolher_externa(l); }
 int teste_merge_selecionada(const Legenda *l, int indice) {
   char id[24]; legendasui_id_addon(l, id);

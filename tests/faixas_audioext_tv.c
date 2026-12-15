@@ -194,6 +194,7 @@ int addons_fornece(int i, int oque) { static int z; return z; }
 const Legenda * addons_legenda(int i) { return NULL; }
 int addons_n(void) { static int z; return z; }
 int addons_n_legendas(void) { static int z; return z; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const char * addons_nome(int i) { return ""; }
 int addons_sondado(int i) { static int z; return z; }
 void ajustes_acento_marca(float *r, float *g, float *b) { }
