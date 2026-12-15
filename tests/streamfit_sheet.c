@@ -133,7 +133,24 @@ int video_pode_forcar_sdr(void) { return 0; }
 void video_forcar_sdr(void) {}
 // No persisted failed sources in this sheet fixture (24185059).
 long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
-int player_aberto(void) { return 0; }
+static int fakePlayerAberto;
+int player_aberto(void) { return fakePlayerAberto; }
+void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void aioui_inspecionar(const char *a, const char *b) { (void)a; (void)b; }
+void aioui_abrir(int addon) { (void)addon; }
+void audioext_lembrar_faixa_serie(const AudioExtFaixa *f) { (void)f; }
+void audioext_definir_faixa(int stream) { (void)stream; }
+unsigned audioext_sondar(const char *u, const char *c) { (void)u; (void)c; return 0; }
+int audioext_sonda_resultado(unsigned g, AudioExtFaixa *o, int m) { (void)g; (void)o; (void)m; return -1; }
+void audioext_sonda_cancelar(void) {}
+void audioext_dopasuj_pedir(void) {}
+const char *audioext_idioma_principal(void) { return ""; }
+int audioext_pedido(const char *u) { (void)u; return 0; }
+void audioext_escolher(const char *u, const char *c, const char *n, const char *i) { (void)u; (void)c; (void)n; (void)i; }
+const char *video_url_atual(void) { return ""; }
+int ajustes_folha_classica(void) { return 0; }
+int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n) { (void)codec; (void)canais; (void)atmos; if (n) out[0] = 0; return 0; }
+const char *audioinfo_canais(int canais) { (void)canais; return ""; }
 int ajustes_relogio_ligado(void) { return 0; }
 int ilha_rect(float *x, float *y, float *w, float *h) {
   (void)x; (void)y; (void)w; (void)h;
@@ -425,6 +442,25 @@ int main(void) {
   /* Opening normal movie Sources resets the independent channel chooser. */
   stream_folha_canais_abrir("Sports event");assert(canaisFolha && fontescanais_estado()->ativo);
   stream_folha_abrir();assert(!canaisFolha && !fontescanais_estado()->ativo);
+  /* F11-13..16: VOD player Sources uses 760px / 680px polished geometry, T1:E4 label, Voltar para Fontes. */
+  {
+    char nome[96], ep[64];
+    Stream s = source(99, 1800, 1800000000ULL, 1080);
+    snprintf(s.arquivo, sizeof s.arquivo, "Severance.S01E04.1080p.Remux.mkv");
+    fakePlayerAberto = 1;
+    stream_definir_alvo("tt11280740:1:4");
+    stream_folha_nome("Severance");
+    stream_definir_lista(&s, 1);
+    stream_folha_abrir();
+    assert(modoFolhaVod() && modoFolhaPolida() && !modoSalaF10());
+    assert(fabsf(FOLHA_W - 760.0f) < 0.5f);
+    tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
+    assert(!strcmp(nome, "Severance") && !strcmp(ep, "T1:E4"));
+    assert(strstr(lista[0].arquivo, "S01E04") != NULL);
+    detMontarTransparencia(0, &lista[0]);
+    assert(detNAcoes >= 1 && !strcmp(detAcoes[0].rot, "Voltar para Fontes"));
+    fakePlayerAberto = 0;
+  }
   stream_definir_lista(NULL,0);free(ordem);free(linhaY);free(linhaH);free(grupoTmp);free(grupoFitTmp);free(fitResultados);free(fitClasses);
   puts("streamfit sheet: PASS (stable groups, raw identities, freeze, incremental/focus, OndeVer, first-source)");return 0;
 }

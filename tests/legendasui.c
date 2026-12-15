@@ -144,6 +144,10 @@ static int syncAcoes(int slot, const char **r, int max, void *u) {
 }
 static void syncRodar(int slot, int acao, void *u) { (void)u; syncExec[slot] = acao; }
 
+typedef struct { int pedidos, emCurso; } BuscaMock;
+static void mockBuscar(void *u) { BuscaMock *m = u; m->pedidos++; m->emCurso = 1; }
+static int mockBuscando(void *u) { BuscaMock *m = u; return m->emCurso; }
+
 int main(void) {
   // #439: the secondary overlay must keep all added sizes.
   TxtEstilo est; int r, g, b, fundo, borda;
@@ -195,10 +199,11 @@ int main(void) {
   ling_local_legenda2("en");
   ativaEmb = 0;
   legendasui_abrir();
-  // 06/11: Recomendadas = Desligada, um GRUPO por idioma preferido, Todas.
+  // 06/11 + F11-10: Recomendadas = Desligada, um GRUPO por idioma preferido, Buscar online (VOD), Todas.
   assert(aberto && !mais);
-  assert(nLinhasV == 4 && linhas[0].tipo == LR_NENHUMA);
-  assert(linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA && linhas[3].tipo == LR_MAIS);
+  assert(nLinhasV == 5 && linhas[0].tipo == LR_NENHUMA);
+  assert(linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA &&
+         linhas[3].tipo == LR_BUSCAR && linhas[4].tipo == LR_MAIS);
   assert(mesmoGrupo(linhas[1].idioma, "pt") && mesmoGrupo(linhas[2].idioma, "en"));
   assert(linhas[1].n == 5 && linhas[2].n == 3);            // pt: 2 embutidas + 3 addons; en: 1 + 2
   // Every frame rebuilds the rows; the list is copied again only when it changed.
@@ -254,7 +259,7 @@ int main(void) {
   // Full list: Usar como, Atraso, Desligada, then one group per language:
   // preferred (pt, en), then add-on languages (es).
   focarChave("mais"); tecla(SDLK_RETURN);
-  assert(mais && nLinhasV == 3 + 3);
+  assert(mais && nLinhasV == 3 + 3 + 1 && linhas[nLinhasV - 1].tipo == LR_BUSCAR);
   assert(linhas[3].tipo == LR_IDIOMA && mesmoGrupo(linhas[3].idioma, "pt"));
   assert(mesmoGrupo(linhas[4].idioma, "en") && mesmoGrupo(linhas[5].idioma, "es"));
   char key[96], missing[96], gpt[96];
@@ -586,8 +591,8 @@ int main(void) {
     addon(2, "fr", "A", "", "https://h.invalid/f2"); addon(3, "en", "A", "", "https://h.invalid/e1");
     addon(4, "sv", "A", "", "https://h.invalid/s2");
     ling_local_legenda("en"); mais = 1; ver = 0; montarLinhas();
-    // en (preferred), then add-on languages by count (fr 2, sv 2 -> by name), Unknown, de (embedded only)
-    assert(nLinhasV == 3 + 5);
+    // en (preferred), then add-on languages by count (fr 2, sv 2 -> by name), Unknown, de (embedded only), then Buscar online
+    assert(nLinhasV == 3 + 5 + 1 && linhas[nLinhasV - 1].tipo == LR_BUSCAR);
     assert(mesmoGrupo(linhas[3].idioma, "en"));
     assert(linhas[4].n == 2 && linhas[5].n == 2 && !chaveIdioma(linhas[6].idioma)[0] && mesmoGrupo(linhas[7].idioma, "de"));
     mais = 0; }
@@ -614,12 +619,45 @@ int main(void) {
     c0 = copiasAdd;
     canalAoVivo = 1; capturar();
     assert(nCand == 1 && copiasAdd == c0);
+    montarLinhas();
+    assert(linhaDe("buscar") < 0 && linhaDe("m|buscar") < 0);
     canalAoVivo = 0; capturar();
     assert(nCand == 2 && copiasAdd == c0 + 1);
     nAdd = 0; addVersao++; capturar();
     assert(nCand == 1);
   }
 
-  puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles and candidate cache OK");
+  // F11-10: manual online subtitle search ("Buscar legendas online") updates in-place without closing.
+  {
+    BuscaMock bm = { 0, 0 };
+    LegendasBuscaProvider prov = { mockBuscar, mockBuscando, &bm };
+    char nome[96]; const char *id, *ic; int at, ap;
+    legendasui_definir_busca(&prov);
+    ling_local_legenda("pt"); ling_local_legenda2("en");
+    nEmb = 1; nAdd = 0;
+    faixa(0, 1, "pt", "Português", "S_TEXT/UTF8", 0);
+    legendasui_abrir();
+    assert(aberto && !mais && linhaDe("buscar") >= 0);
+    focarChave("buscar");
+    textoLinha(&linhas[foco], nome, sizeof nome, sub, sizeof sub, &id, &ic, &at, &ap);
+    assert(strstr(nome, "Buscar legendas online") && !ap);
+    assert(tecla(SDLK_RETURN) == LEGUI_TRATADO);
+    assert(aberto && bm.pedidos == 1);
+    textoLinha(&linhas[foco], nome, sizeof nome, sub, sizeof sub, &id, &ic, &at, &ap);
+    assert(strstr(nome, "Buscando legendas") && ap);
+    // Repeated OK while searching does not launch a duplicate request.
+    assert(tecla(SDLK_RETURN) == LEGUI_TRATADO && bm.pedidos == 1);
+    // Results arrive asynchronously -> list updates in-place with focus preserved and sheet open.
+    nAdd = 1; addon(0, "es", "OpenSubtitles", "Found.srt", "https://h.invalid/found.srt");
+    bm.emCurso = 0;
+    addVersao++;
+    montarLinhas();
+    assert(aberto && nCand == 2 && !strcmp(linhas[foco].chave, "buscar"));
+    textoLinha(&linhas[foco], nome, sizeof nome, sub, sizeof sub, &id, &ic, &at, &ap);
+    assert(strstr(nome, "Buscar legendas online") && !ap);
+    legendasui_definir_busca(NULL);
+  }
+
+  puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles, manual online search and candidate cache OK");
   return 0;
 }

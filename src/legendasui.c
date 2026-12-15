@@ -210,6 +210,42 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
   if (p) { syncCopia = *p; sync = &syncCopia; } else sync = NULL;
 }
 
+#ifndef NV_ADDONS_LEGENDAS_BUSCA_EXTERN
+__attribute__((weak)) void addons_legendas_reiniciar(void) {}
+__attribute__((weak)) int  addons_legendas_prontas(void) { return 1; }
+#endif
+static const LegendasBuscaProvider *buscaProv;
+static LegendasBuscaProvider buscaCopia;
+static int buscaManualAtiva;
+static uint64_t buscaManualVersao;
+static Uint32 buscaManualEm;
+void legendasui_definir_busca(const LegendasBuscaProvider *p) {
+  if (p) { buscaCopia = *p; buscaProv = &buscaCopia; } else buscaProv = NULL;
+}
+static int buscaOnlineVisivel(void) { return !player_id_canal()[0]; }
+static int buscaEmCurso(void) {
+  if (!buscaOnlineVisivel()) return 0;
+  if (buscaProv && buscaProv->buscando) return buscaProv->buscando(buscaProv->u) != 0;
+  if (!buscaManualAtiva) return 0;
+  if (addons_legendas_prontas() || (Uint32)(SDL_GetTicks() - buscaManualEm) >= 20000u) {
+    buscaManualAtiva = 0;
+    return 0;
+  }
+  return 1;
+}
+static void iniciarBuscaManual(void) {
+  if (!buscaOnlineVisivel() || buscaEmCurso()) return;
+  capOk = 0;
+  if (buscaProv && buscaProv->buscar) {
+    buscaProv->buscar(buscaProv->u);
+    return;
+  }
+  buscaManualAtiva = 1;
+  buscaManualVersao = addons_legendas_versao();
+  buscaManualEm = SDL_GetTicks();
+  addons_legendas_reiniciar();
+}
+
 // --- rows --------------------------------------------------------------------------
 // LR_IDIOMA (06/11, dono): um GRUPO de idioma. OK abre as fontes daquele
 // idioma (a lista "ver"), nunca escolhe uma direto.
@@ -221,7 +257,7 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 // LR_QFAIXA per burnable (embedded ASS) track of the file (`n` = its index).
 // LR_MANTER_TEMP (2.1): keeps a temporary subtitle on.
 typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDIOMA,
-               LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP } LuiTipo;
+               LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP, LR_BUSCAR } LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -597,6 +633,7 @@ static void montarLinhas(void) {
     if (sec[0]) linhaIdiomaCod(g2 ? g2->cod : si, g2 ? g2->n : 0, "s|", 1);
     for (slot = 0; slot < 2; slot++)
       if (estadoSync(slot)) linhaFixa(LR_SYNC, slot, slot ? "sync|s" : "sync|p");
+    if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "buscar");
     linhaFixa(LR_MAIS, 0, "mais");
   } else {
     // Todas as legendas: Usar como, Atraso, Desligada, Sincronizacao e um
@@ -611,6 +648,7 @@ static void montarLinhas(void) {
     // Signs & Songs main); the rows mark what the chosen slot plays.
     for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
       if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
+    if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|buscar");
   }
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
   // (a list was replaced), stay at the same position and adopt that row.
@@ -665,6 +703,7 @@ void legendasui_reiniciar(void) {
   legenda2_reiniciar();
   aberto = menu = okPendente = okLongo = 0;
   mais = 0; ver = 0; verQ = 0; alvo = 0; focoChave[0] = 0; foco = 0; rolagemZerar(); aviso[0] = 0;
+  buscaManualAtiva = 0; buscaManualVersao = 0; buscaManualEm = 0;
   secIdioma[0] = secIdiomaId[0] = 0;
 }
 
@@ -819,6 +858,10 @@ void legendasui_atualizar(float dt) {
     okLongo = 1;
     abrirMenu();
   }
+  if (buscaManualAtiva && (addons_legendas_prontas() || addons_legendas_versao() != buscaManualVersao)) {
+    capOk = 0;
+    if (addons_legendas_prontas()) buscaManualAtiva = 0;
+  }
 }
 
 static void menuEscolher(void) {
@@ -923,6 +966,10 @@ int legendasui_evento(const SDL_Event *e) {
       case LR_IDIOMA: abrirIdioma(l); break;
       case LR_MANTER_TEMP:
         faixas_legenda_temporaria_manter();
+        montarLinhas();
+        break;
+      case LR_BUSCAR:
+        iniciarBuscaManual();
         montarLinhas();
         break;
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
@@ -1174,6 +1221,14 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       snprintf(sub, ts, "%s", i18n("Todas as legendas, com detalhes"));
       *icone = "pl_layers";
       break;
+    case LR_BUSCAR: {
+      int emCurso = buscaEmCurso();
+      snprintf(nome, tn, "%s", i18n(emCurso ? "Buscando legendas…" : "Buscar legendas online"));
+      snprintf(sub, ts, "%s", i18n(emCurso ? "A lista atualiza aqui automaticamente"
+                                           : "Procurar nos add-ons instalados"));
+      *icone = "aj_search";
+      *apagada = emCurso;
+      break; }
     case LR_SYNC: {
       // Title + the provider's state below; the chosen action is drawn
       // between < > on the right when the row has focus (desenharLinha).
@@ -1291,9 +1346,10 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
   }
   // O chevron diz "tem mais atras deste OK" (o das Ajustes): a linha com acoes
   // (segure OK) e "Todas as legendas". Mesmo icone do resto do app.
-  else if ((!mais && !ver && (temMenu(l) || l->tipo == LR_MAIS)) || l->tipo == LR_QUEIMAR) {
+  else if ((!mais && !ver && (temMenu(l) || l->tipo == LR_MAIS)) || l->tipo == LR_QUEIMAR ||
+           (l->tipo == LR_BUSCAR && !buscaEmCurso())) {
     gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 0.9f : 0.5f) * aL);
-    if (pont && l->tipo != LR_MAIS) ponteiro_alvo(dir - 40.0f, y, 40.0f, LU_LN_H, ponteiroLinha, ponteiroMenuAbrir, idx, 0);
+    if (pont && l->tipo != LR_MAIS && l->tipo != LR_BUSCAR) ponteiro_alvo(dir - 40.0f, y, 40.0f, LU_LN_H, ponteiroLinha, ponteiroMenuAbrir, idx, 0);
     dir -= 24.0f + 10.0f;
   }
   if (l->tipo == LR_SYNC && sel) {

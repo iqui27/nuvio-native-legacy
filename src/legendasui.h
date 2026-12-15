@@ -83,6 +83,15 @@ typedef struct {
   void *u;
 } LegendasSyncProvider;
 void legendasui_definir_sync(const LegendasSyncProvider *p);
+// Manual online subtitle search (F11-10): triggers addon search in-place
+// without closing the sheet. A NULL provider falls back to
+// addons_legendas_reiniciar() on VOD (hidden on live channels).
+typedef struct {
+  void (*buscar)(void *u);
+  int  (*buscando)(void *u);
+  void *u;
+} LegendasBuscaProvider;
+void legendasui_definir_busca(const LegendasBuscaProvider *p);
 // Opaque identity of what each slot shows ("" = none / not yet active).
 const char *legendasui_slot_identidade(int slot);
 // 1 when the main subtitle is an embedded ASS Signs & Songs track (06/11): the
