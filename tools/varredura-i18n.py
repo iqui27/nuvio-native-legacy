@@ -679,6 +679,12 @@ IGNORAR = {
     "event=momentum source=os state=handoff",
     # PR #567: motivos so de log ([fonte] lembrada / auto / link guardado).
     "lancamento sem grupo", "todos os add-ons permitidos responderam", "relogio para tras",
+    # fonteia.c: chaves do JSON e o caminho do endpoint do worker de IA —
+    # vocabulario de protocolo entre cliente e API, nunca texto de tela.
+    ',"temporada":%d,"episodio":%d', "%s/v1/ia/fontes",
+    # chave "titulo" do JSON de protocolo (fonteia/farolcompor): nome exigido
+    # pelo contrato da API, nunca rotulo desenhado.
+    ',"titulo":',
     # video_tpk.c: motivos de cartaoModo()/cartaoEncaixar(), so no log "[video] tpk cartao".
     "cover maior que o painel", "cover sem prova nesta familia", "recorte de fonte",
     # video_tpk.c: motivos de convIniciar/convSondar/convDesistir/convReabrir e o

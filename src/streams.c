@@ -24,6 +24,8 @@ extern __attribute__((weak)) void aioui_inspecionar_em(int addonIdx, const char 
 #include "ondever.h"
 #include "naovideo.h"
 #include "fonteantecipa.h"
+#include "fonteia.h"
+#include "farolconsent.h"
 #include "xtream.h"
 #include "fonteparalela.h"
 #include "tex_cache.h"
@@ -3351,6 +3353,121 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
   return ok;
 }
 
+// FONTEIA — ordenacao de fontes pelo worker de IA (src/fonteia.h). Disparo
+// uma vez por geracao da lista, na primeira montagem da fila que tiver ao
+// menos duas candidatas: a consulta sai em fio proprio e cada montagem usa a
+// ordem valida JA RECEBIDA — o play nunca espera a API. Modo PRIMEIRA e a
+// ordem que a pessoa curou no addon: nem se consulta. A preferida lembrada
+// entra na frente por fonteauto e a permutacao nunca a derruba.
+static unsigned iaGer;
+static int     iaMapaLista[FONTEIA_MAX], iaMapaN, iaDisparada;
+static char    iaConj[24];
+
+static uint64_t iaFnv(const char *s, uint64_t h) {
+  while (s && *s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; }
+  return h;
+}
+
+// A vazao medida de verdade, conservadora: a MENOR janela sustentada (p20)
+// entre os hosts de midia com medida suficiente. Sem medida nenhuma, 0 — e
+// a consulta nem sai (o julgamento sem rede real seria chute).
+static double iaVazaoMbps(int *estavel) {
+  StreamfitFoto f;
+  double menor = 0;
+  int i, hosts = 0;
+  streamfit_foto(&f, streamfit_agora_ms());
+  for (i = 0; i < f.n; i++) {
+    if (f.hosts[i].amostras < 3 || f.hosts[i].sustentadoKbps <= 0) continue;
+    hosts++;
+    if (!menor || f.hosts[i].sustentadoKbps < menor) menor = f.hosts[i].sustentadoKbps;
+  }
+  *estavel = hosts >= 2;
+  return menor / 1000.0;
+}
+
+// O alvo da lista e "tt1234567" (filme) ou "tt1234567:1:3" (episodio).
+static void iaTipoAlvo(int *tipo, int *temporada, int *episodio) {
+  int t = 0, e = 0;
+  *tipo = FONTEIA_FILME; *temporada = 0; *episodio = 0;
+  if (sscanf(alvoLista, "%*[^:]:%d:%d", &t, &e) == 2 && t >= 0 && e >= 0) {
+    *tipo = FONTEIA_EPISODIO; *temporada = t; *episodio = e;
+  }
+}
+
+// Os metadados publicos da candidata, chamado com verTrava. Nada de url,
+// cabecalho ou identidade de conta: so o que o julgamento precisa.
+static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
+  memset(o, 0, sizeof *o);
+  if (s->rotulo[0] && s->descricao[0])
+    snprintf(o->nome, sizeof o->nome, "%.100s %.138s", s->rotulo, s->descricao);
+  else if (s->rotulo[0])
+    snprintf(o->nome, sizeof o->nome, "%.239s", s->rotulo);
+  else
+    snprintf(o->nome, sizeof o->nome, "%.239s", s->descricao);
+  o->resolucao = s->altura;
+  if (s->av1) snprintf(o->codec, sizeof o->codec, "av1");
+  o->hdr = s->dolbyVision ? 1 : 0;
+  o->dolbyVision = s->dolbyVision ? 1 : 0;
+  { uint64_t bytes = s->tamanhoBytes ? s->tamanhoBytes
+                    : s->tamanhoMB > 0 ? (uint64_t)s->tamanhoMB * UINT64_C(1048576) : 0;
+    if (bytes) {
+      o->tamanhoMb = (double)bytes / 1048576.0;
+      if (durSeg >= 60.0) o->bitrateMbps = (double)bytes * 8.0 / durSeg / 1e6;
+    } }
+  o->tipoFonte = s->debridServico > 0 ? FONTEIA_TF_DEBRID
+               : s->infoHash[0] ? FONTEIA_TF_P2P
+               : s->url[0] ? FONTEIA_TF_DIRETO : FONTEIA_TF_DESCONH;
+  o->seeders = s->temSemeadores ? s->semeadores : -1;
+  snprintf(o->audioIdiomas, sizeof o->audioIdiomas, "%.120s", s->audioIdiomas);
+  o->multipartes = 0;
+  snprintf(o->provedor, sizeof o->provedor, "%.39s", s->provedor);
+}
+
+// O passo da fila: dispara a consulta do conjunto se ainda nao saiu e aplica
+// a ordem pronta. Chamado com verTrava dentro de filaDoPlay, sem rede e sem
+// espera — a copia dos dados sai no fio proprio em fonteia_consultar.
+static void iaPasso(int modo, int pref, int *fila, int nf) {
+  int rankLista[512];
+  int rank[FONTEIA_MAX];
+  int i, pin;
+  if (modo != FONTEAUTO_MELHOR || nf < 2) return;
+  if (listaGeracao != iaGer) {
+    uint64_t h = iaFnv(alvoLista, UINT64_C(1469598103934665603));
+    h ^= (uint64_t)listaGeracao * UINT64_C(1099511628211);
+    iaGer = listaGeracao;
+    iaDisparada = 0;
+    iaMapaN = 0;
+    snprintf(iaConj, sizeof iaConj, "c%014llx", (unsigned long long)(h & ((UINT64_C(1) << 56) - 1)));
+  }
+  if (!iaDisparada) {
+    FonteiaPedido p;
+    FonteiaCand c[FONTEIA_MAX];
+    int nc = nf < FONTEIA_MAX ? nf : FONTEIA_MAX;
+    double durSeg = !strcmp(alvoLista, fitFotoAlvo) ? fitFotoSeg : 0;
+    memset(&p, 0, sizeof p);
+    snprintf(p.conjunto, sizeof p.conjunto, "%s", iaConj);
+    p.titulo = "";
+    iaTipoAlvo(&p.tipo, &p.temporada, &p.episodio);
+    p.idiomasPreferidos = ajustes_tmdb_idioma();
+    p.resolucaoMax = 0;      // capacidade do aparelho: fio seguinte do trabalho
+    p.hdrCap = p.dvCap = p.hlgCap = 0;
+    p.codecsHw = NULL;
+    p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
+    p.consentiu = farolconsent_llm_ativo();
+    for (i = 0; i < nc; i++) iaExtrair(&c[i], &lista[fila[i]], durSeg);
+    fonteia_consultar(&p, c, nc);
+    iaDisparada = 1;
+    iaMapaN = nc;
+    for (i = 0; i < nc; i++) iaMapaLista[i] = fila[i];
+  }
+  if (!iaMapaN || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return;
+  if (n > (int)(sizeof rankLista / sizeof rankLista[0])) return;
+  for (i = 0; i < n; i++) rankLista[i] = -1;
+  for (i = 0; i < iaMapaN; i++) rankLista[iaMapaLista[i]] = rank[i];
+  pin = pref >= 0 && fila[0] == pref;
+  fonteia_permutar(fila, nf, rankLista, pin);
+}
+
 // Chamar com verTrava: Play e descricao consultam a mesma fila, sem rede.
 static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
   int nf, q, total = n;
@@ -3403,6 +3520,7 @@ static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
+  if (nf > 1) iaPasso(modo, pref >= 0 ? pref : -1, fila, nf);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   return nf;
 }

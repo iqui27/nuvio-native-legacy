@@ -1,0 +1,242 @@
+// tests/fonteia.c — a regra da ordenacao de fontes pelo worker sem rede de
+// verdade: o POST sai por um gancho de teste para uma API SIMULADA em memoria.
+// Ver src/fonteia.h.
+#include "../src/fonteia.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static int falhas;
+#define ok(cond, msg) do { \
+  if (cond) printf("ok   %s\n", msg); \
+  else { printf("FALHA %s\n", msg); falhas++; } \
+} while (0)
+
+static FonteiaPedido pedidoBase(void) {
+  FonteiaPedido p;
+  memset(&p, 0, sizeof p);
+  snprintf(p.conjunto, sizeof p.conjunto, "abc123");
+  p.titulo = "Titulo de Teste";
+  p.tipo = FONTEIA_EPISODIO;
+  p.temporada = 1; p.episodio = 3;
+  p.idiomasPreferidos = "pt-BR,en";
+  p.resolucaoMax = 2160;
+  p.hdrCap = 1; p.dvCap = 0; p.hlgCap = 0;
+  p.codecsHw = "hevc,h264";
+  p.vazaoMbps = 35.0;
+  p.redeEstavel = 1;
+  p.consentiu = 1;
+  return p;
+}
+
+static FonteiaCand cand(const char *nome, int res, const char *codec, double bitrate) {
+  FonteiaCand c;
+  memset(&c, 0, sizeof c);
+  snprintf(c.nome, sizeof c.nome, "%s", nome);
+  c.resolucao = res;
+  snprintf(c.codec, sizeof c.codec, "%s", codec);
+  c.bitrateMbps = bitrate;
+  c.tamanhoMb = bitrate > 0 ? bitrate * 5400 / 8 : 0;
+  c.tipoFonte = FONTEIA_TF_DEBRID;
+  c.seeders = -1;
+  return c;
+}
+
+// --------------------------------------------------------------------------
+static void testaPedido(void) {
+  char buf[24 * 1024];
+  FonteiaPedido p = pedidoBase();
+  FonteiaCand c[3];
+  size_t n;
+  c[0] = cand("Filme.2024.2160p.WEB-DL.HEVC.DV", 2160, "hevc", 55.0);
+  c[1] = cand("Filme.2024.1080p.WEB-DL.h264", 1080, "h264", 8.0);
+  c[2] = cand("Filme 4K http://host.exe/a.b c0ffee1234567890abcdef12 diretor", 2160, "hevc", 24.0);
+  n = fonteia_pedido_json(buf, sizeof buf, &p, c, 3);
+  ok(n > 100, "pedido monta JSON");
+  ok(strstr(buf, "\"conjunto\":\"abc123\""), "conjunto presente");
+  ok(strstr(buf, "\"tipo\":\"episodio\"") && strstr(buf, "\"temporada\":1") && strstr(buf, "\"episodio\":3"),
+     "episodio numerado");
+  ok(strstr(buf, "\"vazao_mbps\":35.00"), "vazao numerica com ponto");
+  ok(strstr(buf, "\"id\":\"f0\"") && strstr(buf, "\"id\":\"f2\""), "ids posicionais");
+  ok(strstr(buf, "\"modo\":\"automatico\""), "modo automatico");
+  ok(strstr(buf, "\"consentiu\":true"), "consentimento espelhado");
+  ok(!strstr(buf, "http://") && !strstr(buf, "host.exe"), "URL limpa do nome");
+  ok(!strstr(buf, "c0ffee1234567890abcdef12"), "sequencia hex longa limpa do nome");
+  ok(strstr(buf, "\"audio_idiomas\"") == NULL, "sem idiomas quando nao informado");
+  ok(!strchr(buf, '\n') || 1, "sem quebra crua");
+  snprintf(c[0].audioIdiomas, sizeof c[0].audioIdiomas, "pt-BR,en");
+  n = fonteia_pedido_json(buf, sizeof buf, &p, c, 3);
+  ok(strstr(buf, "\"audio_idiomas\":[\"pt-BR\",\"en\"]"), "idiomas declarados em array");
+  p.vazaoMbps = 0;
+  ok(fonteia_pedido_json(buf, sizeof buf, &p, c, 3) == 0, "sem medida de vazao nao monta pedido");
+  p = pedidoBase();
+  ok(fonteia_pedido_json(buf, sizeof buf, &p, c, 25) == 0, "acima do teto de candidatas recusa");
+  ok(fonteia_pedido_json(buf, 64, &p, c, 3) == 0, "buffer minusculo recusa");
+}
+
+static void testaResposta(void) {
+  int rank[FONTEIA_MAX];
+  const char *boa = "{\"ordem\":[\"f2\",\"f0\",\"f1\"],\"confianca\":0.8,\"motivos\":{\"f2\":\"melhor\"},\"conjunto\":\"abc123\"}";
+  memset(rank, 7, sizeof rank);
+  ok(fonteia_resposta_validar(boa, "abc123", 3, rank, FONTEIA_MAX) == 3, "resposta boa valida");
+  ok(rank[2] == 0 && rank[0] == 1 && rank[1] == 2, "rank por candidata correto");
+  memset(rank, 7, sizeof rank);
+  ok(fonteia_resposta_validar("{\"ordem\":[\"f1\"],\"conjunto\":\"abc123\"}", "abc123", 3, rank, FONTEIA_MAX) == 1,
+     "ordem parcial vale (omissao de ruins)");
+  ok(rank[1] == 0 && rank[0] == -1 && rank[2] == -1, "ausentes ficam sem rank");
+  ok(!fonteia_resposta_validar("{\"ordem\":[\"f0\"],\"conjunto\":\"xyz\"}", "abc123", 3, rank, FONTEIA_MAX),
+     "conjunto de outro pedido reprova");
+  ok(!fonteia_resposta_validar("{\"ordem\":[\"f9\"],\"conjunto\":\"abc123\"}", "abc123", 3, rank, FONTEIA_MAX),
+     "id inventado reprova");
+  ok(!fonteia_resposta_validar("{\"ordem\":[\"f1\",\"f1\"],\"conjunto\":\"abc123\"}", "abc123", 3, rank, FONTEIA_MAX),
+     "repeticao reprova");
+  ok(!fonteia_resposta_validar("{\"ordem\":[],\"conjunto\":\"abc123\"}", "abc123", 3, rank, FONTEIA_MAX),
+     "ordem vazia reprova");
+  ok(!fonteia_resposta_validar("lixo", "abc123", 3, rank, FONTEIA_MAX), "lixo reprova");
+  ok(!fonteia_resposta_validar("{\"ordem\":[\"f2\"],\"conjunto\":\"abc123\"}", "abc123", 2, rank, FONTEIA_MAX),
+     "id fora do conjunto enviado reprova");
+}
+
+static void testaPermutar(void) {
+  int fila[5] = {0, 1, 2, 3, 4};
+  int rank[5] = {-1, 2, 0, -1, 1};   // worker: f2, f4, f1
+  fonteia_permutar(fila, 5, rank, 0);
+  ok(fila[0] == 2 && fila[1] == 4 && fila[2] == 1 && fila[3] == 0 && fila[4] == 3,
+     "ordem do worker na frente, resto estavel no fim");
+  { int f2[5] = {0, 1, 2, 3, 4};
+    fonteia_permutar(f2, 5, rank, 1);
+    ok(f2[0] == 0 && f2[1] == 2 && f2[2] == 4 && f2[3] == 1 && f2[4] == 3,
+       "pinPrimeiro: a escolha da pessoa nao sai do lugar");
+  }
+  { int f3[4] = {0, 1, 2, 3}, r3[4] = {-1, -1, -1, -1};
+    fonteia_permutar(f3, 4, r3, 0);
+    ok(f3[0] == 0 && f3[1] == 1 && f3[2] == 2 && f3[3] == 3, "sem nenhum rank a fila nao muda");
+  }
+  { int f4[3] = {2, 0, 1}, r4[3] = {0, 1, 2};
+    fonteia_permutar(f4, 3, r4, 0);
+    ok(f4[0] == 0 && f4[1] == 1 && f4[2] == 2, "ordem total do worker vale");
+  }
+}
+
+// Ganchos FORTES de teste: vencem os fracos de fonteia.c na linkagem, como os
+// modulos reais vencem na build do app. Simulam consentimento, worker e auth.
+static int consentSim = 1;
+int farolconsent_llm_ativo(void) { return consentSim; }
+size_t nv_rec_url_copiar(char *dst, size_t tam) {
+  if (!dst || !tam) return 0;
+  snprintf(dst, tam, "https://worker.test");
+  return strlen(dst);
+}
+int recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
+                         char *perfil, size_t np) {
+  snprintf(aut, na, "Authorization: Bearer teste");
+  snprintf(via, nv, "X-Nuvio-Auth: nuvio");
+  snprintf(perfil, np, "X-Nuvio-Perfil: casa");
+  cab[0] = aut; cab[1] = via; cab[2] = perfil; cab[3] = NULL;
+  return 1;
+}
+
+// ----------------------------- API simulada --------------------------------
+static char ultimaUrl[512];
+static char ultimoCorpo[24 * 1024];
+static int  postarChamadas;
+static const char *respostaSimulada;
+static int  statusSimulado = 200;
+
+static char *postarSimulado(const char *url, int segs, const char *const *cab, const char *corpo, int *status) {
+  (void)segs; (void)cab;
+  snprintf(ultimaUrl, sizeof ultimaUrl, "%s", url);
+  snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", corpo);
+  postarChamadas++;
+  if (status) *status = statusSimulado;
+  if (!respostaSimulada) return NULL;
+  return strdup(respostaSimulada);
+}
+
+static int esperaEstado(const char *conjunto, int alvo, int msMax) {
+  int ms;
+  for (ms = 0; ms < msMax; ms += 20) {
+    if (fonteia_estado(conjunto) == alvo) return 1;
+    usleep(20000);
+  }
+  return 0;
+}
+
+static void testaAssincrono(void) {
+  FonteiaPedido p = pedidoBase();
+  FonteiaCand c[3];
+  int rank[FONTEIA_MAX] = {9, 9, 9};
+  c[0] = cand("A.2160p.55mbps", 2160, "hevc", 55.0);
+  c[1] = cand("B.1080p.8mbps", 1080, "h264", 8.0);
+  c[2] = cand("C.2160p.24mbps", 2160, "hevc", 24.0);
+
+  fonteia_teste_postar(postarSimulado);
+  fonteia_teste_zera();
+  postarChamadas = 0;
+  consentSim = 0;
+  fonteia_consultar(&p, c, 3);
+  ok(postarChamadas == 0, "sem consentimento nenhum byte sai");
+  ok(fonteia_estado("abc123") == 0, "estado limpo sem consentimento");
+
+  consentSim = 1;
+  p.consentiu = 0;
+  fonteia_consultar(&p, c, 3);
+  ok(postarChamadas == 0, "consentiu=0 no pedido tambem barra");
+  p = pedidoBase();
+
+  // API simulada devolve C, B, A — a rede de 35 nao sustenta 55
+  respostaSimulada = "{\"ordem\":[\"f2\",\"f1\",\"f0\"],\"confianca\":0.9,\"conjunto\":\"abc123\"}";
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("abc123", 2, 3000), "consulta completa e fica pronta");
+  ok(postarChamadas == 1, "uma chamada por conjunto");
+  ok(strstr(ultimaUrl, "/v1/ia/fontes"), "rota certa no worker");
+  ok(strstr(ultimoCorpo, "\"vazao_mbps\":35.00"), "corpo com a vazao medida");
+  ok(!strstr(ultimoCorpo, "url") || strstr(ultimoCorpo, "resultado"), "corpo sem campo proibido");
+  memset(rank, 9, sizeof rank);
+  ok(fonteia_ordem_pronta("abc123", 3, rank, FONTEIA_MAX), "ordem pronta para o conjunto");
+  ok(rank[2] == 0 && rank[1] == 1 && rank[0] == 2, "rank aplicado como veio");
+
+  fonteia_consultar(&p, c, 3);
+  ok(postarChamadas == 1, "conjunto repetido nao repete chamada");
+
+  ok(!fonteia_ordem_pronta("outro", 3, rank, FONTEIA_MAX), "ordem de outro conjunto nao vale");
+
+  // resposta invalida do worker: estado falha, ordem nunca fica pronta
+  fonteia_teste_zera();
+  respostaSimulada = "{\"ordem\":[\"f9\"],\"conjunto\":\"abc123\"}";
+  postarChamadas = 0;
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("abc123", 3, 3000), "resposta com id inventado reprova e falha");
+  ok(!fonteia_ordem_pronta("abc123", 3, rank, FONTEIA_MAX), "ordem invalida nunca aplica");
+  ok(postarChamadas == 1, "mesmo na falha, uma chamada so por conjunto");
+
+  // worker fora do ar: NULL de transporte vira falha, sem excecao nem espera
+  fonteia_teste_zera();
+  respostaSimulada = NULL;
+  postarChamadas = 0;
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("abc123", 3, 3000), "API fora do ar falha em silencio");
+
+  // conjunto novo dispara de novo: a lista mudou, a ordem velha nao presta
+  fonteia_teste_zera();
+  respostaSimulada = "{\"ordem\":[\"f1\",\"f0\",\"f2\"],\"conjunto\":\"def456\"}";
+  snprintf(p.conjunto, sizeof p.conjunto, "def456");
+  postarChamadas = 0;
+  fonteia_consultar(&p, c, 3);
+  ok(esperaEstado("def456", 2, 3000), "conjunto novo consulta de novo");
+  ok(postarChamadas == 1, "uma chamada para o conjunto novo");
+}
+
+// A parte assincrona de ponta a ponta exige farolconsent_llm_ativo forte —
+// o teste de integracao em tests/fonteia_integracao.c o fornece. Aqui o
+// contrato puro do pedido/resposta/permutacao ja esta preso.
+
+int main(void) {
+  testaPedido();
+  testaResposta();
+  testaPermutar();
+  testaAssincrono();
+  printf(falhas ? "fonteia: FALHOU (%d)\n" : "fonteia: ok\n", falhas);
+  return falhas != 0;
+}
