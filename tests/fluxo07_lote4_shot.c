@@ -236,12 +236,13 @@ static void testarEditor(void) {
   ContaPerfil *ana = (ContaPerfil *)perfis_item(0);
   snprintf(ana->corHex, sizeof ana->corHex, "#%06X", NV_C_PROFILE_PICKER_1 >> 8);
   tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   tecla(SDLK_DOWN);
   editor(COR, 4);
   capturar("11-oG9yD", "gerenciar:ana/cor:5");
   tecla(SDLK_ESCAPE);
-  editor(ACOES, 1);
+  editor(ACOES, 2);
   snprintf(ana->corHex, sizeof ana->corHex, "%s", "#7C5CFF");
   tecla(SDLK_ESCAPE);
   editor(LISTA, 0);
@@ -250,11 +251,12 @@ static void testarEditor(void) {
   tecla(SDLK_RETURN);
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   editor(CONFIRMAR, 0);
   capturar("12-ELGEF", "gerenciar:clara/manter");
   tecla(SDLK_RETURN);
-  editor(ACOES, 2);
+  editor(ACOES, 3);
   tecla(SDLK_ESCAPE);
   editor(LISTA, 2);
   tecla(SDLK_ESCAPE);
@@ -275,6 +277,7 @@ static void testarEditor(void) {
   tecla(SDLK_RIGHT);
   tecla(SDLK_RIGHT);
   tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);

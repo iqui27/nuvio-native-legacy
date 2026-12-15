@@ -14,6 +14,17 @@
 #include "horafmt.h"
 #include "menu.h"
 #include "layout.h"
+#include "avatar_store.h"
+
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern GLuint avatar_store_textura(int indice) __attribute__((weak_import));
+#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
+#elif defined(__GNUC__) || defined(__clang__)
+extern GLuint avatar_store_textura(int indice) __attribute__((weak));
+#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
+#else
+#define MENU_TEM_AVATAR_STORE 1
+#endif
 #include "desktop_native.h"
 #include "busca.h"
 #ifdef NV_DESKTOP_UI
@@ -846,8 +857,13 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   // A foto e pedida pela largura com que desenha (tex_obter_larg): o teto
   // unico de 640 decodificava ate 1,6 MB de avatar para um circulo de 44.
   // Ver tests/artemenor.c.
-  { GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
-    if (tex) {
+  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (avLocal) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
+    } else if (tex) {
       // Aspecto real da foto (#388): com 1.0 uma foto retangular era esticada
       // no quadrado; GFX_AVATAR recorta em cover sem cair em contain.
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
@@ -968,8 +984,13 @@ static void contaDesenhar(float a) {
     gfx_cor(painel, raio, sr, sg, sb, sa * a);
   }
 
-  { GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
-    if (tex) {
+  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (avLocal) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    } else if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
       gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, a);
       gfx_tex_aspect_atual = 0.0f;
@@ -1451,9 +1472,14 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
 
 static void tvAvatar(GfxRect av, float alfa) {
   const ContaPerfil *p = perfis_item_ativo();
+  GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
-  GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
-  if (tex) {
+  GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+  if (avLocal) {
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alfa);
+  } else if (tex) {
     gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
     gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, alfa);
     gfx_tex_aspect_atual = 0.0f;

@@ -36,6 +36,7 @@ extern void sensesofa_reavaliar(void) __attribute__((weak_import));
 extern void senseregras_apagar_perfil(int) __attribute__((weak_import));
 extern void senseregras_esquecer(void) __attribute__((weak_import));
 extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+extern void avatar_store_apagar_perfil(int indice) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_reavaliar
 #pragma weak senseregras_apagar_perfil
@@ -45,6 +46,7 @@ extern void sensesofa_reavaliar(void);
 extern void senseregras_apagar_perfil(int);
 extern void senseregras_esquecer(void);
 extern void sensebyok_esquecer_tudo(void);
+extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
 #endif
 
 static _Atomic uint64_t sessaoGeracao = 1;
@@ -123,7 +125,7 @@ void perfis_invalidar_token(void) {
 static ContaPerfil lista[CONTA_PERFIL_MAX];
 static int n;
 static char dono[64];
-static atomic_int ativo = ATOMIC_VAR_INIT(1);
+static atomic_int ativo = 1;
 // ESCOLHIDO E DE SESSAO, GRAVADO E DE DISCO — e a diferenca entre as duas e a
 // mudanca de comportamento inteira desta tela.
 //
@@ -933,6 +935,9 @@ int perfis_remover(int indice) {
   ok = r && st >= 200 && st < 300;
   free(r);
   if (ok && senseregras_apagar_perfil) senseregras_apagar_perfil(indice);
+#if defined(__GNUC__) || defined(__clang__)
+  if (ok && avatar_store_apagar_perfil) avatar_store_apagar_perfil(indice);
+#endif
   return ok ? 1 : -1;
 }
 

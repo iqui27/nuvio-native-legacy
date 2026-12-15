@@ -1,0 +1,423 @@
+// Teste de integracao headless GLES2 1920x1080: Perfis 8/8 + Avatares v1 + Studio.
+// Valida invariantes em C (asserts) e grava as 9 capturas 1920x1080 para auditoria visual.
+#include "fluxo00_shot_common.h"
+#include "ajustes.h"
+#include "anim.h"
+#include "app.h"
+#include "avatar_kit.h"
+#include "avatar_store.h"
+#include "avatar_studio.h"
+#include "catalogo.h"
+#include "dados.h"
+#include "home.h"
+#include "idioma.h"
+#include "layout.h"
+#include "logoapp.h"
+#include "menu.h"
+#include "nv_tokens.h"
+#include "p8_veu.h"
+#include "perfilcont.h"
+#include "perfis.h"
+#include "perfis8.h"
+#include "perfisedit.h"
+#include "perfilsel.h"
+#include "progresso.h"
+#include "sync.h"
+#include <math.h>
+#include <stdint.h>
+
+extern void perfis_teste_definir(const char *const *, const int *, int, int);
+
+static Fluxo00Shot shot;
+static const char *saidaDir;
+static Uint32 agora = 1000u;
+static char backdropCaminho[512];
+
+static const char *const NOMES8[CONTA_PERFIL_MAX] = {
+  "Henrique", "Clara", "Mateus", "Sofia",
+  "Lucas", "Marina", "Gabriel", "Helena"
+};
+static const int PINS8[CONTA_PERFIL_MAX] = { 0, 1, 0, 0, 0, 1, 0, 0 };
+static const unsigned CORES8[CONTA_PERFIL_MAX] = {
+  NV_C_PROFILE_PICKER_3, NV_C_PROFILE_PICKER_1, NV_C_PROFILE_PICKER_2, NV_C_PROFILE_PICKER_4,
+  NV_C_PROFILE_PICKER_5, NV_C_PROFILE_PICKER_6, NV_C_PROFILE_PICKER_7, NV_C_PROFILE_PICKER_8
+};
+
+static void gerarBackdropCinema(const char *caminho) {
+  const int w = 1280, h = 720;
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(s != NULL);
+  for (int y = 0; y < h; y++) {
+    unsigned char *row = (unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch;
+    float fy = (float)y / (float)(h - 1);
+    for (int x = 0; x < w; x++) {
+      float fx = (float)x / (float)(w - 1);
+      // Paisagem marciana cinematografica (horizonte quente + ceu profundo + brilho solar)
+      float dx = fx - 0.68f;
+      float dy = fy - 0.56f;
+      float sol = expf(-(dx * dx * 9.0f + dy * dy * 22.0f));
+      float duna = 0.62f + 0.07f * sinf(fx * 5.2f) + 0.03f * cosf(fx * 11.0f);
+      float chao = fy > duna ? 1.0f : 0.0f;
+      float rr = 22.0f + 135.0f * (1.0f - fabsf(fy - 0.58f) * 1.4f) + 120.0f * sol;
+      float gg = 16.0f + 68.0f * (1.0f - fabsf(fy - 0.60f) * 1.6f) + 82.0f * sol;
+      float bb = 34.0f + 58.0f * (1.0f - fy) + 28.0f * sol;
+      if (chao > 0.5f) {
+        rr = rr * 0.58f + 42.0f * (1.0f - fy);
+        gg = gg * 0.42f + 18.0f * (1.0f - fy);
+        bb = bb * 0.36f + 12.0f;
+      }
+      row[x * 4 + 0] = (unsigned char)(rr < 0.0f ? 0 : (rr > 255.0f ? 255 : (int)rr));
+      row[x * 4 + 1] = (unsigned char)(gg < 0.0f ? 0 : (gg > 255.0f ? 255 : (int)gg));
+      row[x * 4 + 2] = (unsigned char)(bb < 0.0f ? 0 : (bb > 255.0f ? 255 : (int)bb));
+      row[x * 4 + 3] = 255u;
+    }
+  }
+  assert(IMG_SavePNG(s, caminho) == 0);
+  SDL_FreeSurface(s);
+}
+
+static void lerPixel(int x, int y, unsigned char rgba[4]) {
+  glBindFramebuffer(GL_FRAMEBUFFER, shot.fbo);
+  glReadPixels(x, SHOT_H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  assert(glGetError() == GL_NO_ERROR);
+}
+
+static void quadro(unsigned ms) {
+  agora += ms;
+  fluxo00_shot_quadro(shot, agora);
+  perfilsel_atualizar((float)ms / 1000.0f, agora);
+  perfilsel_desenhar(agora);
+}
+
+static void quadroComHome(unsigned ms) {
+  static GfxGrupo homeGrupo;
+  agora += ms;
+  fluxo00_shot_quadro(shot, agora);
+  home_atualizar((float)ms / 1000.0f, agora);
+  perfilsel_atualizar((float)ms / 1000.0f, agora);
+  perfilsel_desenhar(agora);
+  if (perfilsel_em_transicao_home()) {
+    float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
+    if (h > 0.002f) {
+      gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
+                      1.0f + 0.045f * (1.0f - h), 0.0f, 22.0f * (1.0f - h));
+      if (gfx_grupo_comecar(&homeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, h)) {
+        home_desenhar(agora);
+        gfx_grupo_terminar(&homeGrupo, h);
+      } else {
+        float opAnt = gfx_opacidade_grupo;
+        gfx_opacidade_grupo = opAnt * h;
+        home_desenhar(agora);
+        gfx_opacidade_grupo = opAnt;
+      }
+      gfx_sem_transformar();
+    }
+  } else if (homeGrupo.m.fbo || homeGrupo.m.tex) {
+    gfx_mini_liberar(&homeGrupo.m);
+  }
+}
+
+static void tecla(SDL_Keycode sym) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = sym;
+  perfilsel_evento(&e);
+  quadro(16u);
+}
+
+static void assentar(int quadros, unsigned passoMs) {
+  for (int i = 0; i < quadros; i++) {
+    quadro(passoMs);
+    if (i < 12) SDL_Delay(4);
+  }
+}
+
+static void salvarPng(const char *nome) {
+  char caminho[1024];
+  int n = snprintf(caminho, sizeof caminho, "%s/%s", saidaDir, nome);
+  assert(n > 0 && n < (int)sizeof caminho);
+  fluxo00_shot_png(shot, caminho);
+  printf("captura=%s\n", nome);
+  fflush(stdout);
+}
+
+static void semear8Perfis(void) {
+  static CatItem filme;
+  memset(&filme, 0, sizeof filme);
+  snprintf(filme.imdb, sizeof filme.imdb, "%s", "tt3659388");
+  snprintf(filme.tipo, sizeof filme.tipo, "%s", "movie");
+  snprintf(filme.titulo, sizeof filme.titulo, "%s", "The Martian");
+  snprintf(filme.poster, sizeof filme.poster, "%s", backdropCaminho);
+  snprintf(filme.backdrop, sizeof filme.backdrop, "%s", backdropCaminho);
+
+  perfis_esquecer();
+  perfilcont_esquecer();
+  prog_invalidar();
+  dados_apagar("progresso.txt");
+
+  perfis_teste_definir(NOMES8, PINS8, CONTA_PERFIL_MAX, 1);
+  for (int i = 0; i < CONTA_PERFIL_MAX; i++) {
+    ContaPerfil *p = (ContaPerfil *)perfis_item(i);
+    assert(p != NULL);
+    snprintf(p->corHex, sizeof p->corHex, "#%06X", CORES8[i] >> 8);
+    assert(avatar_store_salvar(p->indice, avatar_kit_exemplo(i)) == 0);
+  }
+
+  cat_definir_tudo(&filme, 1, NULL, 0);
+  // Perfil 2 (com PIN): tambem tem progresso em disco, mas NUNCA pode vazar no Cinema!
+  perfis_definir_ativo(2);
+  assert(prog_gravar_local("tt3659388", 0, 0, 4320.0, 8640.0, 1));
+  // Perfil 1 (sem PIN): 40% exatos (3456 / 8640 => barra 196 px)
+  perfis_definir_ativo(1);
+  assert(prog_gravar_local("tt3659388", 0, 0, 3456.0, 8640.0, 1));
+
+  PerfilCont pc0, pc1;
+  assert(perfilcont_de(perfis_item(0), &pc0) == 1);
+  assert(fabs(pc0.posSeg - 3456.0) < 0.1 && fabs(pc0.durSeg - 8640.0) < 0.1);
+  assert(perfilcont_de(perfis_item(1), &pc1) == 0);
+
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+  perfilsel_iniciar();
+}
+
+int main(int argc, char **argv) {
+  assert(argc >= 2 && argv[1] && argv[1][0]);
+  saidaDir = argv[1];
+
+  shot = fluxo00_shot_iniciar("Nuvio Perfis 8/8 Integracao");
+  const char *dadosEnv = getenv("NUVIO_DADOS");
+  dados_iniciar(dadosEnv && dadosEnv[0] ? dadosEnv : "deploy/app");
+  assert(dados_gravar("ajustes.txt",
+                      "idioma 0\nidiomaAutoLocal 0\nperformanceAutoVersaoLocal 1\n"
+                      "tamanhoUiLocal 0\nescalaTextoVersaoLocal 2\nescalaTextoLocal 2\n"
+                      "psContinuarLocal 0\n"));
+  ajustes_dir(dados_dir());
+  assert(ajustes_idioma() == 0); // pt-BR
+  char pastaArte[4096];
+  assert(realpath("deploy/app/art", pastaArte) != NULL);
+  gfx_icones_dir(pastaArte);
+  logoapp_iniciar(pastaArte);
+  app_iniciar(pastaArte);
+  avatar_kit_dir(pastaArte);
+
+  assert(layout_tv_ativo() == 1);
+
+  int nBg = snprintf(backdropCaminho, sizeof backdropCaminho, "%s/p8-cinema-bg.png", dados_dir());
+  assert(nBg > 0 && nBg < (int)sizeof backdropCaminho);
+  gerarBackdropCinema(backdropCaminho);
+
+  // =========================================================================
+  // 1. 01-p8-cheio-foco0-cinema.png
+  // =========================================================================
+  semear8Perfis();
+  int slot = -1, manage = -1, preview = -2, entering = -1;
+  float cinema = 0.0f, home = 0.0f;
+  uint64_t ger = 0;
+
+  // Avanca ~3.8 s para logo, cabecalho, 8 avatares e Cinema assentarem a 100%
+  for (int i = 0; i < 120; i++) {
+    quadro(34u);
+    if (i < 15) SDL_Delay(5);
+    perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+    if (preview == 0 && cinema >= 0.999f && i >= 105) break;
+  }
+  assert(perfilsel_teste_p8_ativo() == 1);
+  assert(slot == 0 && manage == 0 && preview == 0 && cinema >= 0.99f && entering == 0);
+  // Verifica cache GPU dos 8 avatares OPa2d e base estrita Y = 553
+  {
+    P8 sVer;
+    p8_init(&sVer, 0);
+    for (int i = 0; i < P8_COUNT; i++) {
+      P8Rect r = p8_avatar(&sVer, i);
+      assert(fabsf((r.y + r.h) - 553.0f) < 0.01f);
+      assert(avatar_store_textura(i + 1) != 0);
+    }
+  }
+  // Verifica barra Cinema 40% = 196 px (X=128..324 preenchido; X=325..618 trilho)
+  {
+    unsigned char pxFill[4], pxTrack[4];
+    lerPixel(128 + 100, 989, pxFill);
+    lerPixel(128 + 300, 989, pxTrack);
+    // NV_C_P8_CINEMA_FILL (0xFFAF82FF) tem R alto (>200) e R > B + 60; trilho e neutro
+    assert(pxFill[0] > 190 && (int)pxFill[0] - (int)pxFill[2] > 60);
+    assert((int)pxFill[0] > (int)pxTrack[0] + 45);
+  }
+  salvarPng("01-p8-cheio-foco0-cinema.png");
+
+  // =========================================================================
+  // 2. 02-p8-foco1-pin-sem-cinema.png
+  // =========================================================================
+  tecla(SDLK_RIGHT);
+  assentar(40, 20u);
+  perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+  assert(perfilsel_teste_p8_ativo() == 1);
+  assert(slot == 1 && manage == 0 && preview == -1 && cinema <= 0.001f);
+  {
+    unsigned char pxSemFill[4];
+    lerPixel(128 + 100, 989, pxSemFill);
+    assert(pxSemFill[0] < 160);
+  }
+  salvarPng("02-p8-foco1-pin-sem-cinema.png");
+
+  // =========================================================================
+  // 3. 03-p8-gerenciar-foco.png
+  // =========================================================================
+  tecla(SDLK_LEFT);
+  assentar(35, 20u);
+  perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+  assert(slot == 0 && preview == 0 && cinema > 0.9f);
+  tecla(SDLK_DOWN);
+  assentar(35, 20u);
+  {
+    int sf, sc, st, sp, sd;
+    perfilsel_lote4_teste_foco(&sf, &sc, &st, &sp, &sd);
+    perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+    assert(manage == 1 && sc == 1 && preview == -1 && sp == -1 && cinema <= 0.001f);
+  }
+  salvarPng("03-p8-gerenciar-foco.png");
+
+  // =========================================================================
+  // 4. 04-p8-modal-pin-sem-cinema.png
+  // =========================================================================
+  tecla(SDLK_UP);
+  tecla(SDLK_RIGHT);
+  assentar(20, 20u);
+  tecla(SDLK_RETURN);
+  tecla(SDLK_1);
+  tecla(SDLK_2);
+  assentar(40, 20u);
+  {
+    int sf, sc, st, sp, sd;
+    perfilsel_lote4_teste_foco(&sf, &sc, &st, &sp, &sd);
+    perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+    assert(sc == 2 && sd == 2 && preview == -1 && sp == -1 && cinema <= 0.001f);
+    assert(!perfilsel_concluido() && entering == 0);
+  }
+  salvarPng("04-p8-modal-pin-sem-cinema.png");
+  // Cancela PIN (2 digitos + fecha modal) e preserva o ultimo slot (1)
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  assentar(25, 20u);
+  {
+    int sf, sc, st, sp, sd;
+    perfilsel_lote4_teste_foco(&sf, &sc, &st, &sp, &sd);
+    perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+    assert(sc == 0 && slot == 1 && !perfilsel_concluido() && entering == 0);
+  }
+
+  // =========================================================================
+  // 5. 05-p8-transicao-home-mid.png
+  // =========================================================================
+  tecla(SDLK_LEFT);
+  assentar(30, 20u);
+  tecla(SDLK_RETURN);
+  perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+  assert(perfilsel_concluido() == 1 && entering == 1 && perfilsel_em_transicao_home() == 1);
+  assert(preview == -1 && cinema <= 0.001f);
+  // Avanca ate h ~ 0.50 (470 ms de 940 ms)
+  for (int i = 0; i < 29; i++) quadroComHome(16u);
+  perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+  assert(entering == 1 && perfilsel_em_transicao_home() == 1);
+  assert(home >= 0.35f && home <= 0.65f);
+  salvarPng("05-p8-transicao-home-mid.png");
+  // Completa transicao e valida saida limpa
+  for (int i = 0; i < 40; i++) quadroComHome(16u);
+  assert(perfilsel_transicao_home() >= 0.999f && perfilsel_em_transicao_home() == 0);
+
+  // =========================================================================
+  // 6. 06-p8-reduzido.png
+  // =========================================================================
+  anim_politica_reduzida = 1;
+  semear8Perfis();
+  // Bomba textura em cache + 1o tick em movimento reduzido
+  quadro(16u);
+  if (perfilsel_teste_p8_ativo()) {
+    // Se a textura local ainda estava em decode assincrono no 1o quadro, bombeia
+    for (int i = 0; i < 15; i++) {
+      perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+      if (preview == 0 && cinema >= 0.999f) break;
+      SDL_Delay(5);
+      quadro(16u);
+    }
+  }
+  perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
+  assert(perfilsel_teste_p8_ativo() == 1 && slot == 0 && preview == 0 && cinema >= 0.999f);
+  salvarPng("06-p8-reduzido.png");
+  anim_politica_reduzida = 0;
+
+  // =========================================================================
+  // 7. 07-p8-lista-7-fallback.png
+  // =========================================================================
+  perfis_teste_definir(NOMES8, PINS8, 7, 1);
+  for (int i = 0; i < 7; i++) {
+    ContaPerfil *p = (ContaPerfil *)perfis_item(i);
+    snprintf(p->corHex, sizeof p->corHex, "#%06X", CORES8[i] >> 8);
+  }
+  assentar(45, 20u);
+  assert(perfis_n() == 7 && perfilsel_teste_p8_ativo() == 0);
+  salvarPng("07-p8-lista-7-fallback.png");
+
+  // =========================================================================
+  // 8. 08-studio-padrao.png
+  // =========================================================================
+  semear8Perfis();
+  assentar(110, 34u);
+  assert(perfilsel_teste_p8_ativo() == 1);
+  // Gerenciar -> Henrique -> Personalizar avatar (indice 1) -> Studio (PEX_AVATAR = 7)
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  assentar(20, 20u);
+  assert(perfisedit_aberto() == 1 && perfisedit_teste_camada() == 0);
+  tecla(SDLK_RETURN); // PEX_ACAO (foco 0 = Renomear)
+  assentar(15, 20u);
+  assert(perfisedit_teste_camada() == 1 && perfisedit_foco() == 0);
+  tecla(SDLK_DOWN);   // foco 1 = Personalizar avatar
+  assert(perfisedit_foco() == 1);
+  tecla(SDLK_RETURN); // PEX_AVATAR = 7
+  assentar(35, 20u);
+  assert(perfisedit_teste_camada() == 7 && avatar_studio_aberto() == 1);
+  salvarPng("08-studio-padrao.png");
+
+  // =========================================================================
+  // 9. 09-studio-touca-desabilita-cor.png
+  // =========================================================================
+  // Row 0 (Skin) -> DOWN -> Row 1 (Cabelo, cut=0) -> RIGHT x3 -> cut=3 (Touca)
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  // DOWN pula Row 2 (Cor do cabelo) e cai em Row 3 (Acessorios)
+  tecla(SDLK_DOWN);
+  assentar(35, 20u);
+  assert(perfisedit_teste_camada() == 7 && avatar_studio_aberto() == 1);
+  salvarPng("09-studio-touca-desabilita-cor.png");
+
+  // Valida que UP tambem pula Row 2 de volta para Row 1, e DOWN volta a Row 3; depois salva!
+  tecla(SDLK_UP);
+  tecla(SDLK_DOWN); // Row 3 (Acessorios)
+  tecla(SDLK_DOWN); // Row 4 (Acento)
+  tecla(SDLK_DOWN); // Row 5 (Expressao)
+  tecla(SDLK_DOWN); // Row 6 (Rodape, col 0 = Usar avatar)
+  tecla(SDLK_RETURN);
+  assentar(10, 20u);
+  assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1 && perfisedit_foco() == 1);
+  {
+    NvLook salvo;
+    assert(avatar_store_carregar_receita(1, &salvo) == 1);
+    assert(salvo.cut == 3);
+    assert(avatar_store_textura(1) != 0);
+  }
+  // Valida desenho do avatar local no menu sem erro GL
+  fluxo00_shot_quadro(shot, agora + 16u);
+  menu_avatar(40.0f, 40.0f, 64.0f, 1.0f);
+  assert(glGetError() == GL_NO_ERROR);
+
+  perfisedit_fechar();
+  avatar_store_liberar();
+  p8_veu_liberar();
+  fluxo00_shot_fechar(shot);
+  puts("perfis8_integracao: 9/9 capturas e invariantes PASS");
+  return 0;
+}

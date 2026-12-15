@@ -56,6 +56,10 @@
 #include "farolescolha_rede.h"
 #include "senseacao.h"
 #include "senseui.h"
+#include "avatar_kit.h"
+#include "avatar_store.h"
+#include "p8_veu.h"
+static GfxGrupo p8HomeGrupo;
 extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
@@ -5872,6 +5876,7 @@ int app_iniciar(const char *dirArte) {
   perfis_ao_abrir_sessao(perfilEncerrarSessao);
   cat_cache_perfis(1);
   snprintf(perfilDirArte, sizeof perfilDirArte, "%s", dirArte ? dirArte : "");
+  avatar_kit_dir(dirArte);
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
   const char *preview = getenv("NUVIO_UI_PREVIEW");
   uiPreview = preview && !strcmp(preview, "1");
@@ -9420,6 +9425,15 @@ void app_atualizar(float dt, Uint32 agora) {
   android_tv_home(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
 #endif
   aioui_atualizar(dt, agora);
+  { static unsigned glCtxGenVisto = 0u;
+    unsigned glCtxGen = gfx_ctx_geracao();
+    if (glCtxGenVisto != 0u && glCtxGen != glCtxGenVisto) {
+      avatar_store_liberar();
+      p8_veu_liberar();
+      p8HomeGrupo = (GfxGrupo){0};
+    }
+    glCtxGenVisto = glCtxGen;
+  }
   if (plex_tomar_aviso_metadata(glem_cartao_aberto()))
     glem_aviso_curto(i18n("Alguns detalhes dos episódios do Plex não puderam ser carregados."));
 #ifdef NV_IOS
@@ -9680,6 +9694,8 @@ void app_atualizar(float dt, Uint32 agora) {
         if (sessao_logada()) {
           farol_remover_fileiras(NULL);
           sessao_sair();
+          avatar_store_liberar();
+          p8_veu_liberar();
           traktauth_esquecer();
           simklauth_esquecer();
           simkl_esquecer();
@@ -9724,10 +9740,11 @@ void app_atualizar(float dt, Uint32 agora) {
         fflush(stdout);
         perfilsel_preparar(0, agora);
         home_ir_topo();
-        appAbrirTelaInicialPerfil();
+        if (!perfilsel_em_transicao_home()) appAbrirTelaInicialPerfil();
       }
       return;
     }
+    if (perfilsel_em_transicao_home()) return;
     // #551: a PIN confirmed inside perfilsel_atualizar changed the session
     // after the check above ran. Stay one frame so that check opens it;
     // otherwise discovery refuses every round of the unopened session.
@@ -12422,7 +12439,31 @@ static void desenharAtrasDoPainel(void *ctx) {
 
 static void desenharTelas(Uint32 agora) {
   if (tela == TELA_LOGIN)          { login_desenhar(agora);     return; }
-  if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_desenhar(agora); return; }
+  if (tela == TELA_ESCOLHA_PERFIL) {
+    perfilsel_desenhar(agora);
+    if (!perfilsel_preparando() && perfilsel_em_transicao_home() &&
+        perfis_sessao_geracao() == perfilSessaoAplicada) {
+      float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
+      if (h > 0.002f) {
+        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
+                        1.0f + 0.045f * (1.0f - h), 0.0f, 22.0f * (1.0f - h));
+        if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, h)) {
+          home_desenhar(agora);
+          gfx_grupo_terminar(&p8HomeGrupo, h);
+        } else {
+          float opAnt = gfx_opacidade_grupo;
+          gfx_opacidade_grupo = opAnt * h;
+          home_desenhar(agora);
+          gfx_opacidade_grupo = opAnt;
+        }
+        gfx_sem_transformar();
+      }
+    } else if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) {
+      gfx_mini_liberar(&p8HomeGrupo.m);
+    }
+    return;
+  }
+  if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) gfx_mini_liberar(&p8HomeGrupo.m);
 
   // A HOME PODE FICAR PRONTA DEPOIS DO ARRANQUE, e ate agora ninguem reparava.
   //
@@ -13072,4 +13113,7 @@ void app_encerrar(void) {
   diarioui_fechar();
   busca_encerrar();
   home_encerrar();
+  avatar_store_liberar();
+  p8_veu_liberar();
+  gfx_mini_liberar(&p8HomeGrupo.m);
 }
