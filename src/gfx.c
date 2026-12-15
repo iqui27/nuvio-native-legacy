@@ -2238,9 +2238,18 @@ int gfx_iniciar(void) {
   // Capturas (tests/*_shot): NUVIO_TAMANHO_UI=1.2 liga o "Tamanho da
   // interface" sem passar por Ajustes. No app quem define e ajustes.c.
   { const char *t = getenv("NUVIO_TAMANHO_UI"); if (t && *t) { gfx_escala_ui_definir((float)atof(t)); escUiFixa = 1; } }
+  // Defer non-startup / secondary screen shaders to first draw to slash
+  // cold-boot GLSL link time on low-end webOS GPUs without shader cache.
   for (int m = 0; m < GFX_NMODOS; m++) {
-    if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda   // sob demanda: progMontar em gfx_rect
-    if (m == GFX_VIDRO || m >= GFX_COPIA_EASU) continue;   // sob demanda: progMontar em gfx_rect
+    int adiado = m == GFX_VIDRO || m >= GFX_COPIA_EASU ||
+                 m == GFX_PLAY || m == GFX_BLUR || m == GFX_DETALHE ||
+                 m == GFX_HERO_CHEIO || m == GFX_OLHO || m == GFX_FONTES ||
+                 m == GFX_SOCIAL || m == GFX_RETRATO || m == GFX_EDITORIAL ||
+                 m == GFX_ESQUELETO || m == GFX_LINHA || m == GFX_CEU ||
+                 m == GFX_JANELA || m == GFX_MINI || m == GFX_TEXTURA ||
+                 m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO ||
+                 m == GFX_PALCO_ARTE || m == GFX_COPIA_NITIDA;
+    if (adiado) continue;
     if (!progMontar(m)) return 0;
   }
   glUseProgram(progs[GFX_CARD].prog);
@@ -2519,7 +2528,7 @@ unsigned gfx_quadro_n;
 // furos). Regioes em layout de tela (x0, y0, x1, y1).
 #define VID_N 16
 #define VID_NFUROS 4
-static int vidroNVidros, vidroNFuros;
+static int vidroNVidros, vidroNFuros, vidroPularHash;
 static unsigned vidroHash, vidroHashModal;
 // One shared full-screen backdrop per frame for every glass, every target,
 // reused while nothing under the glasses changes. The old per-region path
@@ -2737,7 +2746,7 @@ static void vidroEsquecerFonte(GLuint tex) {
 // escala): entra no hash, e o que cai na tela entra na caixa vidroDesde.
 static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
                          float raio, float cr, float cg, float cb, float ca, int comAmbLigado) {
-  if (assandoAmb || assandoCanal) return;
+  if (assandoAmb || assandoCanal || vidroPularHash) return;
   const Programa *P = &progs[modo];
   const int optB2 = gpun_opt_b2();
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
@@ -3055,6 +3064,16 @@ void gfx_novo_quadro(void) {
   furoAtivo = 0; misturaEspecial = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
   vidroHash = vidroHashModal = vidBackdropScreenHash = 2166136261u; vidroNVidros = 0; vidroNFuros = 0;
+  {
+    int vq = ajustes_vidro_qualidade();
+    vidroPularHash = !vetoEmTransicao &&
+                     (!ajustes_vidro() || !ajustes_vidro_fosco() || efeitosMinimos ||
+                      (vq != 0 && vq != 2 && vq != 3));
+    if (vidroPularHash) {
+      fundoValido = 0;
+      memset(vidroSlotValido, 0, sizeof vidroSlotValido);
+    }
+  }
   memset(vidroDep, 0, sizeof vidroDep);
   memcpy(vidroLeAnt, vidroLeCur, sizeof vidroLeAnt); memset(vidroLeCur, 0, sizeof vidroLeCur);
   memcpy(vidroRegAnt, vidroRegCur, sizeof vidroRegAnt); vidroNRegAnt = vidroNRegCur; vidroNRegCur = 0;
@@ -3307,14 +3326,17 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     ajustes_acento(&cr,&cg,&cb); ca*=.4f;
   }
 #endif
+  if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
   if (modo == GFX_VIDRO && !progs[modo].prog) return;   // gfx_vidro so chega aqui com o programa pronto
-  if (modo >= GFX_COPIA_EASU && !progs[modo].prog) {
-    // Opt-in upscaler: link on first use; a failed link falls back to the bilinear copy.
+  if (!progs[modo].prog) {
     static int falhou[GFX_NMODOS];
-    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+    if (falhou[modo] || !progMontar(modo)) {
+      falhou[modo] = 1;
+      if (modo >= GFX_COPIA_EASU) { modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+      else return;
+    }
     progAtual = -1;
   }
-  if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
   // Grupo a 0 = "desenhar sem aparecer" (quem mede uma previa ou pede as
   // texturas de uma cena que ainda nao entrou): todo modo multiplica o alfa
   // pelo grupo, entao nada chegaria a tela — nao gasta a GPU com isso.

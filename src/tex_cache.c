@@ -306,7 +306,21 @@ static long decodeReservado;
 static SDL_threadID uploadThread;
 static SDL_GLContext uploadContext;
 static long orcMemTotal;
-static PtvCache cachePerfil(void) { return ptv_cache(ptv_plataforma(), orcMemTotal); }
+static PtvCache cachePerfil(void) {
+  PtvCache c = ptv_cache(ptv_plataforma(), orcMemTotal);
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+  // Low-RAM (~1.5 GB) or weak-GPU webOS monitors (e.g. LG 32SR75U): keep only
+  // 1 neighbor row pre-decoded and stripe uploads to 256 KiB / 3 ms to avoid
+  // eMMC/DMA stalls during fast scrolling.
+  if (ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650)) {
+    c.fileiras = 1;
+    if (c.decodeMb > 48) c.decodeMb = 48;
+    if (c.uploadKiB > 256) c.uploadKiB = 256;
+    if (c.uploadMs > 3) c.uploadMs = 3;
+  }
+#endif
+  return c;
+}
 
 /* Reserve before decode, including codec output, conversion and CPU mips.
  * Completed surfaces remain charged until the frame pump releases them. */
@@ -1672,19 +1686,34 @@ static void publicarDiscoNativo(void) {
 static long tetoDisco(void) {
   struct statvfs fs;
   long teto = NV_CACHE_DISCO_MAX;
+  long piso = NV_CACHE_DISCO_PISO;
+  int fracao = NV_CACHE_DISCO_FRACAO;
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+  /* Smart monitors (~1.5 GB RAM / ~4 GB flash) need minimal flash footprint. */
+  if (ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650)) {
+    piso = 16L * 1024L * 1024L;
+    fracao = 8;
+    if (teto > 32L * 1024L * 1024L) teto = 32L * 1024L * 1024L;
+  }
+#endif
   if (dirCache[0] && statvfs(dirCache, &fs) == 0) {
     if ((double)fs.f_bavail * fs.f_frsize < 300.0 * 1048576.0)
-      return NV_CACHE_DISCO_PISO;
+      return piso;
     double possivel = (double)fs.f_bavail * (double)fs.f_frsize +
                       (double)cachearte_nativo_indice_bytes();
-    double prop = possivel * NV_CACHE_DISCO_FRACAO / 100.0;
+    double prop = possivel * fracao / 100.0;
     if (prop < (double)teto) teto = (long)prop;
   }
-  if (teto < NV_CACHE_DISCO_PISO) teto = NV_CACHE_DISCO_PISO;
+  if (teto < piso) teto = piso;
   return teto;
 }
 static void podarSePreciso(long entrada, int forcar) {
-  cachearte_nativo_podar(entrada, tetoDisco(), NV_CACHE_DISCO_RESERVA, forcar,
+  uint64_t reserva = NV_CACHE_DISCO_RESERVA;
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+  if (ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650))
+    reserva = 192UL * 1024UL * 1024UL;
+#endif
+  cachearte_nativo_podar(entrada, tetoDisco(), reserva, forcar,
                          discoProtegido, NULL);
   publicarDiscoNativo();
 }
@@ -1840,8 +1869,16 @@ static int enfileirarGravacao(const char *dst, const unsigned char *b, long n) {
   unsigned char *copia;
   int ok = 0;
   if (!dst || !b || n <= 0) return 0;
+  int gravMax = NV_GRAV_MAX;
+  long gravLim = NV_GRAV_BYTES;
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+  if (ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650)) {
+    gravMax = 12;
+    gravLim = 8L * 1024L * 1024L;
+  }
+#endif
   pthread_mutex_lock(&gravMtx);
-  if (gravIniciado && gravN < NV_GRAV_MAX && gravBytes + n <= NV_GRAV_BYTES &&
+  if (gravIniciado && gravN < gravMax && gravBytes + n <= gravLim &&
       (copia = (unsigned char *)malloc((size_t)n)) != NULL) {
     Grav *g = &filaGrav[(gravIni + gravN) % NV_GRAV_MAX];
     memcpy(copia, b, (size_t)n);
@@ -3776,6 +3813,12 @@ static int orcamentoMB(void) {
   { int cap = ptv_tex_teto_mb(PTV_ANDROID, mem);
     if (mb > cap) mb = cap; }
 #endif
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+  if (!orcFixo && (ptv_gpu_fraca_atual() || (mem > 0 && mem <= 1650)) && mb > 64) {
+    mb = 64;
+    porque = "webOS baixa RAM/GPU (<=1.5GB)";
+  }
+#endif
   printf("[tex] orcamento de texturas: %d MB (%s; MemTotal=%ld MB)\n", mb, porque, mem);
   fflush(stdout);
   orcMB = mb; orcMemTotal = mem; orcAuto = mb;
@@ -3970,6 +4013,12 @@ int tex_iniciar(int max_itens) {
   // MESMA tabela do orcamento. Ver perfiltv.c.
   { PtvPerfil pf;
     ptv_padrao(ptv_plataforma(), orcMemTotal, &pf);
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+    if (ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650)) {
+      if (pf.fiosRede > 2) pf.fiosRede = 2;
+      if (pf.heroiLarg > 1280) pf.heroiLarg = 1280;
+    }
+#endif
     fiosRedeAtivos = pf.fiosRede;
     tetoHeroiPerfil = pf.heroiLarg;
     printf("[tex] padrao do aparelho: %d MB, %d fios de rede, heroi %d px (RAM %ld MB)\n",
@@ -3985,7 +4034,14 @@ int tex_iniciar(int max_itens) {
   // com dois tercos do orcamento por usar. Um slot e meio por MB cobre a
   // mistura real de cartaz, logo e heroi; o teto absoluto e MAX_ITENS_ABS.
   { int porBytes = mb * 3 / 2;
-    if (porBytes > nMax) nMax = porBytes > MAX_ITENS_ABS ? MAX_ITENS_ABS : porBytes; }
+    if (porBytes > nMax) nMax = porBytes > MAX_ITENS_ABS ? MAX_ITENS_ABS : porBytes;
+#if defined(NV_WEBOS) && !defined(AJUSTES_TESTE)
+    /* Keep live cache slots & concurrent in-flight queue tight on 1.5 GB TVs. */
+    if ((ptv_gpu_fraca_atual() || (orcMemTotal > 0 && orcMemTotal <= 1650)) && nMax > 96) {
+      nMax = porBytes < 64 ? 64 : porBytes > 96 ? 96 : porBytes;
+    }
+#endif
+  }
   // ORCAMENTO ESCALA COM O BUFFER. Os MB sao a conta da TV, onde a escala e
   // 1. No Mac retina a escala e 2, e a MESMA cena precisa de 4x os pixels — com
   // o teto fixo a previa vivia encostada no limite, despejando arte visivel e

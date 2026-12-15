@@ -455,8 +455,8 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
 #endif
 #endif
   ptv_definir_gpu_fraca(ptv_gpu_fraca(renderer));
-#ifdef NV_TPK
-  ptv_definir_gpu_utgard(ptv_gpu_utgard(renderer));   // #286: mip na CPU e heroi de 960
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  ptv_definir_gpu_utgard(ptv_gpu_utgard(renderer));   // #286: mip na CPU e heroi de 960 (.tpk) / salvaguarda webOS
 #endif
   atualizarChave();
 
@@ -487,6 +487,24 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
     }
     gravar();
   }
+#if defined(NV_WEBOS) && !defined(NV_GPUN_TESTE) && !defined(AJUSTES_TESTE)
+  // Low-RAM (~1.5 GB) / weak-GPU webOS monitors (e.g. LG 32SR75U) lose
+  // severe fillrate and VRAM to multi-pass frosted glass FBOs; skip auto-frost
+  // from frame 1 so Automatic mode stays responsive without waiting for ladder.
+  if (!foscoVetado) {
+    long memMb = 0;
+    FILE *fm = fopen("/proc/meminfo", "r");
+    if (fm) {
+      char ln[128];
+      long kb = 0;
+      while (fgets(ln, sizeof ln, fm))
+        if (sscanf(ln, "MemTotal: %ld kB", &kb) == 1) { memMb = kb / 1024; break; }
+      fclose(fm);
+    }
+    if (ptv_gpu_fraca_atual() || (memMb > 0 && memMb <= 1650))
+      foscoVetado = 1;
+  }
+#endif
   // Mesmo GPU fraca precisa da referencia no 0 antes de reduzir efeitos.
 #else
   { const char *e = getenv("NUVIO_GPU_NIVEL");
@@ -936,11 +954,11 @@ void gpun_relatar(double fps, double pior, double periodo, int cena, int cheia) 
 }
 
 void gpun_medir(double dtms, double espera, double cpu, int cena, int cheia) {
-  (void)espera;
   if (gfx_link_ocorreu()) { medidaTransiente = 1; return; }
   if (!cena || !cheia) { medidaTransiente = 1; return; }
   if (dtms <= 0) return;
-  // Reject decode/upload, event/list work and isolated scroll-start stalls.
-  if (cpu > 8.0 || dtms > 100.0) medidaRuim += dtms;
+  // Reject decode/upload, CPU-dominated spikes, and isolated scroll-start stalls,
+  // while still accepting GPU-bound frames on slower ~1.2 GHz smart-monitor CPUs.
+  if ((cpu > 8.0 && (cpu >= espera || cpu > 16.0)) || dtms > 100.0) medidaRuim += dtms;
   else { medidaMs += dtms; medidaN++; }
 }

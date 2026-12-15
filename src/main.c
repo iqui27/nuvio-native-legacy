@@ -1169,6 +1169,30 @@ static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void
 }
 #endif
 
+#ifdef NV_WEBOS
+/* Cache MemTotal once: webOS smart monitors with ~1.5 GB RAM (< 1800 MB
+   MemTotal) run faster and avoid 4K surface thrashing at native 1080p UI. */
+static long webosMemTotalMb(void) {
+  static long mem = -1;
+  if (mem < 0) {
+    FILE *f = fopen("/proc/meminfo", "r");
+    long kb = 0;
+    mem = 0;
+    if (f) {
+      char ln[128];
+      while (fgets(ln, sizeof ln, f))
+        if (sscanf(ln, "MemTotal: %ld kB", &kb) == 1) { mem = kb / 1024; break; }
+      fclose(f);
+    }
+  }
+  return mem;
+}
+static int webosBaixaRam(void) {
+  long m = webosMemTotalMb();
+  return m > 0 && m < 1800;
+}
+#endif
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -1480,12 +1504,18 @@ int main(int argc, char **argv) {
       SDL_DisplayMode dm; int tela4k = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w >= 3840;
       free(mem);
       autoEst = est;
-      if (est != RES_AUTO_1080 && tela4k) {
+      int pular4kRam = 0;
+#ifdef NV_WEBOS
+      pular4kRam = webosBaixaRam();
+#endif
+      if (est != RES_AUTO_1080 && tela4k && !pular4kRam) {
         quer4k = 1; autoPediu = 1;
         printf("[4k] automatico: %s\n", est == RES_AUTO_4K ? "4K aprovado nesta TV, pedindo 3840x2160"
                                                           : "tela 4K: sondando a GPU em 4K");
       } else {
-        printf("[4k] automatico: 1080p (%s)\n", est == RES_AUTO_1080 ? "decidido antes nesta TV" : "tela nao e 4K");
+        printf("[4k] automatico: 1080p (%s)\n",
+               pular4kRam && tela4k ? "webOS <=1.5GB: evita custo de superficie 4K"
+               : est == RES_AUTO_1080 ? "decidido antes nesta TV" : "tela nao e 4K");
       }
     }
 #ifdef NV_PEDIR_4K
@@ -1960,12 +1990,18 @@ int main(int argc, char **argv) {
   char *barra = strrchr(dirRec, '/');
   if (barra) *barra = 0;
   NV_ETAPA("txt_iniciar");
-  txt_iniciar(dirRec, (float)dw / NV_TELA_W);
-  // A MESMA escala vai para o cache de texturas: e ela que decide o teto de
-  // decodificacao de cada arte a partir da largura com que o card a desenha.
-  // Sem isto todo card decodificava com o teto unico de 640 e o cache batia no
-  // orcamento com ~40 texturas.
-  tex_escala((float)dw / NV_TELA_W);
+  { float escIni = gpun_alvo_1080_ativo() ? 1.0f
+                 : ajustes_720p() ? (1280.0f / NV_TELA_W)
+                 : (float)dw / NV_TELA_W;
+    txt_iniciar(dirRec, escIni);
+#ifdef NV_WEBOS
+    if (ptv_gpu_fraca_atual() || webosBaixaRam()) txt_definir_orcamento_ms(8.0);
+#endif
+    // A MESMA escala vai para o cache de texturas: e ela que decide o teto de
+    // decodificacao de cada arte a partir da largura com que o card a desenha.
+    // Sem isto todo card decodificava com o teto unico de 640 e o cache batia no
+    // orcamento com ~40 texturas.
+    tex_escala(escIni); }
   marco("fontes+tex prontos");
   // 192 slots, nao 96. O teto de slots so faz sentido junto com o tamanho de
   // cada textura: com o teto unico de 640 cada uma custava 2,4 MB e 96 slots ja
@@ -2194,6 +2230,7 @@ int main(int argc, char **argv) {
     // continua desenhada por baixo, mas nao deve reagir ao D-pad.
     passo_quadro();
     NV_PASSO("eventos");
+    unsigned char repQuadro[512] = {0};
     while (SDL_PollEvent(&e)) {
       NV_PASSO("evento (tecla/janela)");
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
@@ -2205,6 +2242,19 @@ int main(int argc, char **argv) {
 #ifdef NV_DESKTOP_RELEASE
       if (desktop_event(&e, win, texto_sistema_aberto() || teclado_aberto() || !strcmp(app_tela_nome(), "busca") || !strcmp(app_tela_nome(), "sense"))) continue;
 #endif
+      // Coalesce burst Magic Remote motion events into the latest position while
+      // leaving button/wheel/key ordering untouched; cap held key repeats/frame.
+      if (e.type == SDL_MOUSEMOTION && !esmaecer_apagado()) {
+        SDL_Event prox;
+        while (SDL_PeepEvents(&prox, 1, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0 &&
+               prox.type == SDL_MOUSEMOTION && prox.motion.state == e.motion.state &&
+               prox.motion.windowID == e.motion.windowID)
+          SDL_PollEvent(&e);
+      }
+      if (e.type == SDL_KEYDOWN && e.key.repeat) {
+        SDL_Scancode sc = e.key.keysym.scancode;
+        if ((unsigned)sc < 512u && repQuadro[sc]++) continue;
+      }
 #ifdef NV_DESKTOP_UI
       // Returning the pointer to content also returns keyboard ownership.
       if (layout_desktop_ativo() && !menu_sobre() &&
@@ -2993,6 +3043,8 @@ int main(int argc, char **argv) {
             } else if (r == RES_AUTO_REBAIXOU) {
               printf("[4k] automatico: 1080p (gpu p90=%.1f ms) fps=%.1f\n", p90, fpsJan);
               gpun_alvo_1080();
+              txt_definir_escala(1.0f);
+              tex_escala(1.0f);
               dados_gravar(RES_ARQ_AUTO, "1080 " NV_VERSAO "\n");
               if (autoEst == RES_AUTO_4K)
                 ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
@@ -3017,6 +3069,8 @@ int main(int argc, char **argv) {
             printf("[4k] recuo: gpu=%.1fms fps=%.1f em %d relatorios seguidos -> 1080p nesta "
                    "sessao e nas proximas\n", gN > 0 ? gMed : 0.0, fpsJan, RES_4K_SEGUIDAS);
             gpun_alvo_1080();
+            txt_definir_escala(1.0f);
+            tex_escala(1.0f);
             dados_gravar(RES_ARQ_RECUO, "1\n");
             ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
                         i18n("Interface em 1080p: esta TV não aguenta 4K"), 8000u, 0);

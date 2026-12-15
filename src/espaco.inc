@@ -13,7 +13,15 @@ _Static_assert(sizeof(off_t)==8, "dados.c precisa de -D_FILE_OFFSET_BITS=64 (esp
 #define NV_VERSAO "dev"
 #endif
 #define ESPACO_MB (1024ULL * 1024ULL)
+#ifdef NV_WEBOS
+/* Keep secondary disk caches (ASS/fonts, trailers, extras, news) compact on
+   low-flash webOS smart monitors (~4 GB eMMC). */
+#define ESPACO_CACHE (4 * ESPACO_MB)
+#define ESPACO_MAX_ARQS 64
+#else
 #define ESPACO_CACHE (20 * ESPACO_MB)
+#define ESPACO_MAX_ARQS 512
+#endif
 static pthread_mutex_t espacoTrava = PTHREAD_MUTEX_INITIALIZER;
 static char espacoApp[PATH_MAX];
 static int espacoIniciado;
@@ -76,12 +84,12 @@ static void espacoPodar(const char *dir, const char *prefixo, uint64_t teto,
 static void espacoLimpar(const char *d, const char *versao) {
   char p[1200];
   if(!d || !d[0]) return;
-  espacoPodar(d,"mkvass-",ESPACO_CACHE,512,NULL); /* ASS, texto e fontes */
-  espacoPodar(d,"noticias-",ESPACO_CACHE,512,NULL);
-  espacoPodar(d,"noticias2-",ESPACO_CACHE,512,NULL);
-  espacoPodar(d,"extras-",ESPACO_CACHE,512,NULL);
-  snprintf(p,sizeof p,"%s/trailer",d); espacoPodar(p,"",ESPACO_CACHE,512,NULL);
-  snprintf(p,sizeof p,"%s/extras",d); espacoPodar(p,"",ESPACO_CACHE,512,NULL);
+  espacoPodar(d,"mkvass-",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL); /* ASS, texto e fontes */
+  espacoPodar(d,"noticias-",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
+  espacoPodar(d,"noticias2-",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
+  espacoPodar(d,"extras-",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
+  snprintf(p,sizeof p,"%s/trailer",d); espacoPodar(p,"",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
+  snprintf(p,sizeof p,"%s/extras",d); espacoPodar(p,"",ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
   snprintf(p,sizeof p,"%s/atualizacao",d);
   /* Versao em execucao + a mais recente restante, independente do mtime
    * da atual (o instalador pode preservar a data do pacote). */
@@ -160,7 +168,24 @@ static void espacoLogs(void) {
   if(lstat(anterior,&st)==0 && S_ISREG(st.st_mode) && st.st_size>2*(long)ESPACO_MB) unlink(anterior);
 }
 static void *espacoFio(void *arg) {
-  (void)arg; sleep(5);
+  (void)arg;
+#ifdef NV_WEBOS
+  /* Avoid eMMC stat/readdir contention during initial UI/poster boot; prune first. */
+  sleep(20);
+  pthread_mutex_lock(&espacoTrava);
+  espacoLimpar(dados_dir(),NV_VERSAO); espacoLogs();
+  pthread_mutex_unlock(&espacoTrava);
+  struct statvfs fs;
+  double livre=statvfs(dados_dir(),&fs)==0 ? (double)fs.f_bavail*fs.f_frsize/ESPACO_MB : -1;
+  espacoRelatar(stdout,dados_dir(),espacoApp,livre);
+  for(;;) {
+    sleep(60);
+    pthread_mutex_lock(&espacoTrava);
+    espacoLimpar(dados_dir(),NULL); espacoLogs();
+    pthread_mutex_unlock(&espacoTrava);
+  }
+#else
+  sleep(5);
   struct statvfs fs;
   double livre=statvfs(dados_dir(),&fs)==0 ? (double)fs.f_bavail*fs.f_frsize/ESPACO_MB : -1;
   espacoRelatar(stdout,dados_dir(),espacoApp,livre);
@@ -173,6 +198,7 @@ static void *espacoFio(void *arg) {
     pthread_mutex_unlock(&espacoTrava);
     sleep(30);
   }
+#endif
   return NULL;
 }
 void dados_espaco_iniciar(const char *arte) {
@@ -193,7 +219,7 @@ static void espacoGravado(const char *nome) {
       !espacoPrefixo(nome,"noticias2-") && !espacoPrefixo(nome,"extras-")) return;
   pthread_mutex_lock(&espacoTrava);
   const char *p=espacoPrefixo(nome,"mkvass-")?"mkvass-":espacoPrefixo(nome,"noticias2-")?"noticias2-":espacoPrefixo(nome,"noticias-")?"noticias-":"extras-";
-  espacoPodar(dados_dir(),p,ESPACO_CACHE,512,NULL);
+  espacoPodar(dados_dir(),p,ESPACO_CACHE,ESPACO_MAX_ARQS,NULL);
   pthread_mutex_unlock(&espacoTrava);
 }
 #else
