@@ -1386,15 +1386,36 @@ static void exsvFundo(float e) {
 
 /* fundo de pagina com uma arte: (410,0) 1510 x 740 a 75 %, escurecida para a
  * esquerda e para baixo ate #080B12 (F-04, F-06, F-08) */
+/* fundo de pagina com uma arte: (410,0) 1510 x 740 a 75 %, escurecida para a
+ * esquerda e para baixo ate #080B12 (F-04, F-06, F-08, F-10). F-06M: a arte
+ * anterior fica ate a proxima estar pronta e as duas cruzam em 240 ms; a
+ * textura so e pedida, nunca baixada por quadro. */
+static void exFundoDesenhar(GLuint t, const char *url, float al) {
+  GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
+  gfx_tex_aspect_atual = tex_aspecto(url);
+  gfx_rect(ar, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 0.75f * al);
+  gfx_tex_aspect_atual = 0.0f;
+}
 static void exFundoArte(const char *url, float e) {
+  static char atual[NV_ARTE_URL_MAX], antes[NV_ARTE_URL_MAX];
+  static Uint32 tTroca;
+  GLuint tNova, tVelha = 0;
+  float u = 1.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08 / 255.0f, 0x0B / 255.0f, 0x12 / 255.0f, e);
-  if (!url || !url[0]) return;
-  { GLuint t = tex_obter_larg(url, 1510.0f);
-    GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
-    if (!t) return;
-    gfx_tex_aspect_atual = tex_aspecto(url);
-    gfx_rect(ar, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 0.75f * e);
-    gfx_tex_aspect_atual = 0.0f;
+  tNova = url && url[0] ? tex_obter_larg(url, 1510.0f) : 0;
+  if (tNova && strcmp(url, atual)) {
+    snprintf(antes, sizeof antes, "%s", atual);
+    snprintf(atual, sizeof atual, "%s", url);
+    tTroca = SDL_GetTicks();
+  }
+  if (!ajustes_animacoes_reduzidas() && tTroca && SDL_GetTicks() - tTroca < 240u)
+    u = (float)(SDL_GetTicks() - tTroca) / 240.0f;
+  if (antes[0] && u < 1.0f) tVelha = tex_obter_larg(antes, 1510.0f);
+  if (!tNova && atual[0]) { tNova = tex_obter_larg(atual, 1510.0f); url = atual; }
+  if (!tNova && !tVelha) return;
+  if (tVelha) exFundoDesenhar(tVelha, antes, e * (1.0f - u));
+  if (tNova) exFundoDesenhar(tNova, url, e * u);
+  { GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
     { float pos[3] = { 0.0f, 0.45f, 1.0f };
       unsigned cor[3] = { 0x080B12FFu, 0x080B12B0u, 0x080B1230u };
       gfx_degrade(ar, 0, 1, 3, pos, cor); }
@@ -1403,9 +1424,18 @@ static void exFundoArte(const char *url, float e) {
       gfx_degrade((GfxRect){ ar.x, 300.0f, ar.w, 440.0f }, 0, 0, 2, pos, cor); } }
 }
 
+/* F-04M/F-05M: titulo, acoes e fileiras entram em 115, 160 e 205 ms, 260 ms cada */
+static float exEtapa(float atraso) {
+  float u;
+  if (ajustes_animacoes_reduzidas()) return 1.0f;
+  u = (entrada - atraso) / 0.26f;
+  if (u <= 0.0f) return 0.0f;
+  if (u >= 1.0f) return 1.0f;
+  return 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+}
 static void desenharSenseInline(float x0) {
   char titulo[160], sub[160];
-  float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  float e = exEtapa(0.115f);
   int i, n, mix = exsvAtivo == EXSV_MIX;
   float pw, ph, y0, passoV;
   (void)x0;
@@ -1424,6 +1454,7 @@ static void desenharSenseInline(float x0) {
     TxtLinha c = txt_linha_corta_bruta(TXT_EX_SUB, sub, 0xC9, 0xD1, 0xE0, 255, EX_DIR - 97.0f - (float)t.w - 43.0f);
     txt_desenhar_alpha(t, 97.0f, 149.0f, e);
     txt_desenhar_alpha(c, 97.0f + (float)t.w + 43.0f, 149.0f + ((float)t.h - (float)c.h) * 0.5f + 3.0f, e); }
+  e = exEtapa(0.160f);
   if (mix) {
     int focShuf = exsvFoco == EXSV_FOCO_ACAO, focPin = exsvFoco == EXSV_FOCO_ACAO + 1;
     const char *lblPin = exsvFixada[0] ? i18n("Tirar da Home") : i18n("Fixar na Home");
@@ -1442,6 +1473,7 @@ static void desenharSenseInline(float x0) {
     txt_desenhar_alpha(d, (NV_TELA_W - (float)d.w) * 0.5f, 600.0f, e);
     return;
   }
+  e = exEtapa(0.205f);
   { float eg = e;   /* F-18M: capas e metadados dissolvem juntos em 200 ms; acoes ficam */
     if (!ajustes_animacoes_reduzidas() && exsvTrocaT && SDL_GetTicks() - exsvTrocaT < 200u) {
       float u = (float)(SDL_GetTicks() - exsvTrocaT) / 200.0f;
@@ -1600,6 +1632,15 @@ static void desenharDockSense(float x0) {
   float px = 76.0f, by = exsvDockY();
   GfxRect dock;
   (void)x0;
+  /* F-05M (JH02o): entrada direta em 260 ms, opacidade em 170 ms, 10 px acima
+     com desaceleracao cubica */
+  if (!red) {
+    float u = entrada / 0.26f, ec;
+    if (u > 1.0f) u = 1.0f;
+    ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+    by -= 10.0f * (1.0f - ec);
+    e = entrada / 0.17f > 1.0f ? 1.0f : entrada / 0.17f;
+  }
   if (e <= 0.01f) return;
   for (i = 0; i < EX_DOCK_N; i++) {
     float w;
@@ -1811,7 +1852,7 @@ static void desenharClima(void) {
   const MapaClima *c;
   /* F-08 (W0MO5): trilha "Explorar > Climas", titulo 44/600, descricao
      23/400, rotulos 28/500 e duas fileiras de 196 x 294 em y=297 e 711. */
-  float x0 = 48.0f, a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.4f), caBase = 240.0f;
+  float x0 = 48.0f, a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.24f), caBase = 240.0f;   /* F-06M: 240 ms */
   char s[120];
   if (clAberto < 0 || clAberto >= climas.n) return;
   c = &climas.c[clAberto];
@@ -2239,7 +2280,7 @@ static void desenharViz(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { desenharVizTelefone(); return; }
 #endif
-  float a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  float a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.24f);   /* F-06M: 240 ms */
   desenharVizTV(a);
 }
 
@@ -2326,6 +2367,8 @@ void explorar_abrir_sense(int modoSense, int arg) {
   }
   entrarModoSense(modoSense, arg);
 }
+
+int explorar_resultados_ativos(void) { return exsvAtivo != EXSV_NADA; }
 
 void explorar_encerrar(void) {
   pediuRelogio = 0;

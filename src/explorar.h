@@ -30,6 +30,9 @@ void explorar_desenhar(Uint32 agora);
 // Flags de navegacao no mesmo contrato das outras telas: a leitura consome o
 // pedido, evitando reabrir o detalhe ou a barra lateral em todos os quadros.
 int explorar_quer_sair(void);
+// F-04/F-05: os resultados do Sense tem a barra no topo (48,48); a pilula do
+// menu nao aparece por cima deles.
+int explorar_resultados_ativos(void);
 int explorar_pediu_relogio(void);
 int explorar_pediu_abrir(int *indice);
 int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio);

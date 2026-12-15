@@ -3310,6 +3310,17 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
 
 
 static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
+  /* F-22M (x1tW71/uv2vG): cada etapa troca em 240 ms — indicador, texto e
+     cartoes juntos, subindo 8 px; reduzido troca direto. O ancoradouro do
+     painel (topo direito) nao se mexe. */
+  { static uint64_t genVista; static Uint32 tEtapa;
+    Uint32 agora = SDL_GetTicks();
+    if (S.resp.geracao != genVista) { genVista = S.resp.geracao; tEtapa = agora; }
+    if (!ajustes_animacoes_reduzidas() && agora - tEtapa < 240u) {
+      float u = (float)(agora - tEtapa) / 240.0f, ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+      a *= ec;
+      curY += 8.0f * (1.0f - ec);
+    } }
   if (perguntaTempo(bl)) { desenharCenaTempo(bl, curY, a); return; }
   if (perguntaGuiada(bl)) { desenharCenaGuiada(bl, curY, a); return; }
   // trilha de passos: acaoValor = "passo,total" (xenpq: 24/40/24 x 6, vao 8;
