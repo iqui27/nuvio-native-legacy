@@ -29,6 +29,21 @@ static RtPasso passos[RT_MAX];
 static int nPassos, atual, ativo, fotoPendente, serieResta, serieIntervalo, serieIdx, querSair;
 static Uint32 proximo, serieProx;
 static char saida[512] = "/tmp", fotoNome[200];
+static SDL_Window *rtJanela;
+/* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
+   macOS (SIGSEGV dentro do SDL); main.c le esta fila antes do SDL_PollEvent */
+static SDL_Event fila[256];
+static int filaIni, filaFim;
+static void enfileirar(const SDL_Event *e) {
+  int prox = (filaFim + 1) % 256;
+  if (prox == filaIni) return;
+  fila[filaFim] = *e; filaFim = prox;
+}
+int roteiro_evento(SDL_Event *e) {
+  if (filaIni == filaFim) return 0;
+  *e = fila[filaIni]; filaIni = (filaIni + 1) % 256;
+  return 1;
+}
 
 void roteiro_iniciar(void) {
   const char *arq = getenv("NUVIO_ROTEIRO");
@@ -76,11 +91,12 @@ static SDL_Keycode tecla(const char *n, SDL_Scancode *sc) {
 static void apertar(SDL_Keycode k) {
   SDL_Event e;
   SDL_zero(e);
-  e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED;
+  e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.timestamp = SDL_GetTicks();
+  { SDL_Window *w = SDL_GetKeyboardFocus(); if (!w) w = rtJanela; if (w) e.key.windowID = SDL_GetWindowID(w); }
   e.key.keysym.sym = k; e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
-  SDL_PushEvent(&e);
+  enfileirar(&e);
   e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
-  SDL_PushEvent(&e);
+  enfileirar(&e);
 }
 
 void roteiro_quadro(void) {
@@ -110,8 +126,10 @@ void roteiro_quadro(void) {
         unsigned char u = (unsigned char)*c;
         if (u >= 0xF0) n = 4; else if (u >= 0xE0) n = 3; else if (u >= 0xC0) n = 2;
         SDL_zero(e); e.type = SDL_TEXTINPUT;
+        e.text.timestamp = SDL_GetTicks();
+        { SDL_Window *w = SDL_GetKeyboardFocus(); if (!w) w = rtJanela; if (w) e.text.windowID = SDL_GetWindowID(w); }
         memcpy(e.text.text, c, (size_t)n); e.text.text[n] = 0;
-        SDL_PushEvent(&e);
+        enfileirar(&e);
         c += n;
       }
     } else if (!strcmp(p->cmd, "foto")) { snprintf(fotoNome, sizeof fotoNome, "%s", p->arg); fotoPendente = 1; }
@@ -126,6 +144,7 @@ void roteiro_antes_swap(SDL_Window *win) {
   unsigned char *px;
   SDL_Surface *s;
   char cam[800];
+  if (win) rtJanela = win;
   if (!fotoPendente || !win) return;
   fotoPendente = 0;
   SDL_GL_GetDrawableSize(win, &w, &h);

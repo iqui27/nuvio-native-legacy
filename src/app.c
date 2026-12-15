@@ -10152,6 +10152,9 @@ void app_atualizar(float dt, Uint32 agora) {
       if (sAcao == SP_SENSE_PEDIR) {
         spainel_recolher_sense();
         senseui_abrir_dock();
+      } else if (sAcao == SP_SENSE_FRASE) {
+        if (central_aberta()) central_fechar();
+        senseui_frase_dock(spainel_sense_frase());
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
         if (app_central_pode()) {
           if (central_aberta()) central_fechar();

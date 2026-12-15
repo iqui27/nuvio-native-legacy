@@ -843,6 +843,11 @@ void senseui_abrir_frase(const char *frase) {
   if (frase && frase[0]) submeterFrase(frase);
 }
 
+/* D8-07: a frase digitada na Dock vai ao painel; Voltar volta a Dock */
+void senseui_frase_dock(const char *frase) {
+  senseui_abrir_frase(frase);
+  daDock = 1;
+}
 void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
   daDock = 1;
@@ -2076,7 +2081,9 @@ void senseui_evento(const SDL_Event *e) {
   }
 
   if (nv_tecla_voltar(e)) {
-    voltarDock = daDock && S.est == SENSE_EST_LIVRE && S.aberta;
+    /* D8-08 (G175v): o pedido que nasceu na Dock volta a Dock com a frase;
+       a resposta continua reabrivel pela ilha */
+    voltarDock = daDock && S.aberta;
     recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;
     duracaoA = recolhida ? .36f : .24f;
     senseui_fechar();

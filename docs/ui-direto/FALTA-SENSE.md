@@ -17,8 +17,8 @@ Legenda:
 | D8-02 Só nesta TV, D8-03 Calibração pendente | Não feito |
 | D8-05 Saúde na Dock | **Verificado no app real** (roteiro `tests/roteiros/d8-05-saude.txt`): resumo, cartões de problema, tabelas, Diagnosticar/Avaliar TV, Baixo rola, Voltar volta aos filtros |
 | D8-06 Fim da lista (O que o Sense mudou + Desfazer) | Código feito; sem quarentena real no Mac para fotografar |
-| D8-04 Aviso de Saúde | Não feito |
-| D8-07 Digitação, D8-08 Retorno do pedido | Não feito |
+| D8-04 Aviso de Saúde | Código + cena de teste; sem problema real no Mac (sem problema, nada muda — verificado) |
+| D8-07 Digitação, D8-08 Retorno do pedido | **Verificado no app real** (`tests/roteiros/d8-07-08-frase.txt`): digitar, Enviar acende, OK abre a resposta, Voltar volta à Dock com a frase e a nota, Apagar edita |
 | D8-09 Saúde no painel, D8-10 Segunda página | Não feito |
 | D8-12 Dois salvos, D8-13 Tempo para retomar, D8-14 Três climas | Não feito |
 

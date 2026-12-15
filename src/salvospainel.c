@@ -700,6 +700,8 @@ static unsigned sensePickRev;
 static unsigned sensePickSeed = 6178273u;
 static int sensePedido, sensePedidoArg;
 static int senseCmpIdx[3], senseCmpN;
+static char senseFrase[256];
+static int senseFraseVoltou;
 static SenseSaudeLinha senseSaude[SPSENSE_SAUDE_MAX];
 static float senseSaudeRolar;   /* D8-05: rolagem extra pedida por Baixo sem acao abaixo */
 static float topoDe(int i);
@@ -918,6 +920,7 @@ static float senseAltLinha(int i) {
     if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
     return (i >= 0 && i < senseSaudeRowsN) ? senseSaudeRows[i].h : 56.0f;
   }
+  if (i == 0 && senseFraseVoltou && senseFrase[0]) return (senseSimples() || senseChip == SPSENSE_CH_SAUDE ? 56.0f : 64.0f) + 56.0f;   /* G175v: nota */
   if (senseSimples() && (i == 0 || i == senseRowChips())) return 56.0f;
   if (i == 0) return 64.0f;
   if (i == 1) return 42.0f;
@@ -944,6 +947,14 @@ static void senseDesfazerSaude(void) {
   }
 }
 
+/* D8-07/08 (VkLgt/G175v): o campo aceita digitacao; Enviar so com frase;
+ * ao voltar do painel a frase fica e uma nota diz isso. */
+const char *spainel_sense_frase(void) { return senseFrase; }
+static void senseApagarUltimo(void) {
+  size_t n = strlen(senseFrase);
+  while (n > 0) { unsigned char c = (unsigned char)senseFrase[--n]; senseFrase[n] = 0; if ((c & 0xC0) != 0x80) break; }
+  if (!senseFrase[0]) senseFraseVoltou = 0;
+}
 int spainel_pediu_sense(int *arg) {
   if (!sensePedido) return 0;
   int v = sensePedido;
@@ -1169,7 +1180,7 @@ static void okSense(void) {
   int nl = senseNLinhas();
   if (foco < 0 || foco >= nl) return;
   if (foco == 0) {
-    sensePedido = (senseHeroCol == 0 || senseSimples()) ? SP_SENSE_PEDIR : SP_SENSE_PERGUNTAS;
+    sensePedido = (senseHeroCol == 0 || senseSimples()) ? (senseFrase[0] ? SP_SENSE_FRASE : SP_SENSE_PEDIR) : SP_SENSE_PERGUNTAS;
     sensePedidoArg = senseChip;
     aberto = 0;
     return;
@@ -2587,6 +2598,7 @@ float spainel_revelar_sense(void) {
 }
 void spainel_retomar_sense(void) {
   spainel_voltar_titulo();
+  senseFraseVoltou = senseFrase[0] != 0;   /* D8-08 */
   if (telefoneui_ativo() || ajustes_animacoes_reduzidas()) {
     morfSense = 0;
     entradaP = entrada = 1;
@@ -3236,7 +3248,16 @@ void spainel_evento(const SDL_Event *e) {
     }
     return;
   }
+  if (e->type == SDL_TEXTINPUT && aba == SP_ABA_SENSE && (foco == 0 || foco == SP_FOCO_ABAS)) {
+    size_t u = strlen(senseFrase), add = strlen(e->text.text);
+    if (u + add + 1 < sizeof senseFrase) { memcpy(senseFrase + u, e->text.text, add + 1); }
+    foco = 0; senseHeroCol = 0; senseFraseVoltou = 0;
+    return;
+  }
   if (e->type != SDL_KEYDOWN) return;
+  /* D8-07: com frase no campo focado, Apagar edita (Voltar e Esc continuam saindo) */
+  if (aba == SP_ABA_SENSE && foco == 0 && senseFrase[0] &&
+      (e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE)) { senseApagarUltimo(); return; }
   k = e->key.keysym.sym;
   if (editando) { editarTecla(k); return; }
   if (gerCats) {
@@ -6184,6 +6205,36 @@ static float senseFaseAgora(void) {
   return seed + (float)SDL_GetTicks() / 1000.0f * (1.0f - still) * 0.58f;
 }
 #define senseClipTopo (SP_Y + 110.0f)
+/* D8-07 (VkLgt): a frase digitada em branco, com o cursor quando o campo tem
+ * foco; vazio mostra o convite. O Enviar acende so com frase. */
+static void senseDesenharFrase(GfxRect r, float tx, float maxW, float f, float a) {
+  if (senseFrase[0]) {
+    TxtLinha t = txt_linha_corta_bruta(TXT_G21B, senseFrase, 0xFA, 0xFB, 0xFF, 255, maxW);
+    txt_desenhar_alpha(t, tx, r.y + (r.h - (float)t.h) * 0.5f, a);
+    if (f > 0.5f && (SDL_GetTicks() / 530u) % 2u == 0u)
+      gfx_cor((GfxRect){ tx + (float)t.w + 2.0f, r.y + r.h * 0.5f - 13.0f, 2.0f, 26.0f }, 0, 1, 1, 1, a);
+  } else
+    txt_desenhar_alpha(txt_linha(TXT_G21B, i18n(FT_SENSE_PEDIR), 0xF3, 0xF2, 0xEF, 168), tx, r.y + (r.h - 25.0f) * 0.5f, a);
+}
+static void senseDesenharEnviar(GfxRect b, float a) {
+  if (senseFrase[0]) {
+    gfx_cor(b, 0.5f, 0xC9 / 255.0f, 0xD6 / 255.0f, 1.0f, a);
+    gfx_icone((GfxRect){ b.x + 10.0f, b.y + 10.0f, 20.0f, 20.0f }, "aj_arrow-up", 0x10 / 255.0f, 0x19 / 255.0f, 0x34 / 255.0f, a);
+  } else {
+    gfx_cor(b, 0.5f, 1, 1, 1, 0.051f * a);
+    gfx_icone((GfxRect){ b.x + 10.0f, b.y + 10.0f, 20.0f, 20.0f }, "aj_arrow-up", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.451f * a);
+  }
+}
+/* D8-08 (G175v): ao voltar do painel, "Sua frase continua no campo." */
+static float senseDesenharNota(float x, float y, float w, float a) {
+  if (!senseFraseVoltou || !senseFrase[0]) return y;
+  { GfxRect n = { x, y + 12.0f, w, 40.0f };
+    gfx_cor(n, 12.0f / n.h, 1, 1, 1, 0.05f * a);
+    gfx_icone((GfxRect){ n.x + 14.0f, n.y + 10.0f, 20.0f, 20.0f }, "aj_corner-up-left", 0xC8 / 255.0f, 0xD0 / 255.0f, 0xE0 / 255.0f, a);
+    txt_desenhar_alpha(txt_linha(TXT_G18M, i18n("Sua frase continua no campo."), 0xC8, 0xD0, 0xE0, 255), n.x + 44.0f, n.y + 9.0f, a); }
+  return y + 56.0f;
+}
+
 static void senseDesenharAviso(GfxRect cr, int row, float a) {
   char tit[160] = "", corpo[240] = "";
   int nFora = 0, nLento = 0, iF = -1, iL = -1, iQ = -1;
@@ -6268,11 +6319,11 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (!gfx_sense_fluxo(r, 28.0f, senseFaseAgora(), 1, a * (0.55f + 0.45f * f)))
       gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a);
     if (f > 0.01f) spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
-    gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.0f, 22.0f, 22.0f }, "aj_mic", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
-    txt_desenhar_alpha(txt_linha(TXT_G21B, i18n(FT_SENSE_PEDIR), 0xF3, 0xF2, 0xEF, 168), r.x + 54.0f, r.y + 15.5f, a);
-    gfx_cor((GfxRect){ r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 40.0f }, 0.5f, 1, 1, 1, 0.051f * a);
-    gfx_icone((GfxRect){ r.x + r.w - 38.0f, r.y + 18.0f, 20.0f, 20.0f }, "aj_arrow-up", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.451f * a);
+    if (!senseFrase[0]) gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.0f, 22.0f, 22.0f }, "aj_mic", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+    senseDesenharFrase(r, r.x + (senseFrase[0] ? 20.0f : 54.0f), r.w - 54.0f - 64.0f, f, a);
+    senseDesenharEnviar((GfxRect){ r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 40.0f }, a);
     y = ry + 56.0f;
+    y = senseDesenharNota(lx, y, wFull, a);
   } else
   { float ry = y + senseAntes(0);
     for (int col = 0; col < 2; col++) {
@@ -6284,9 +6335,14 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         if (col == 0) {
           float fase = senseFaseAgora();
           if (!gfx_sense_fluxo(r, 32.0f, fase, 1, a * (0.55f + 0.45f * f))) gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, a);
-          gfx_icone((GfxRect){ r.x + 24.0f, r.y + 21.0f, 22.0f, 22.0f }, "aj_mic", 0xB6 / 255.0f, 0xC9 / 255.0f, 1.0f, a);
-          txt_desenhar_alpha(txt_linha(TXT_G21B, i18n(FT_SENSE_PEDIR), 0xF5, 0xF7, 0xFF, 255), r.x + 62.0f, r.y + 19.5f, a);
-          gfx_icone((GfxRect){ r.x + 436.0f, r.y + 19.0f, 26.0f, 26.0f }, "aj_audio-lines", 1, 1, 1, a);
+          if (!senseFrase[0]) gfx_icone((GfxRect){ r.x + 24.0f, r.y + 21.0f, 22.0f, 22.0f }, "aj_mic", 0xB6 / 255.0f, 0xC9 / 255.0f, 1.0f, a);
+          if (senseFrase[0]) {   /* VkLgt: digitando, sem microfone */
+            senseDesenharFrase(r, r.x + 24.0f, r.w - 24.0f - 64.0f, f, a);
+            senseDesenharEnviar((GfxRect){ r.x + r.w - 52.0f, r.y + 12.0f, 40.0f, 40.0f }, a);
+          } else {
+            txt_desenhar_alpha(txt_linha(TXT_G21B, i18n(FT_SENSE_PEDIR), 0xF5, 0xF7, 0xFF, 255), r.x + 62.0f, r.y + 19.5f, a);
+            gfx_icone((GfxRect){ r.x + 436.0f, r.y + 19.0f, 26.0f, 26.0f }, "aj_audio-lines", 1, 1, 1, a);
+          }
         } else {
           gfx_cor(r, 0.5f, 1, 1, 1, 0.063f * a * (1.0f - f));
           if (f > 0.01f) { gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
@@ -6297,6 +6353,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       }
     }
     y = ry + 64.0f;
+    y = senseDesenharNota(lx, y, wFull, a);
   }
 
   // Row 1: filtros em texto (Filtros rapidos VXdSr): 18/500 #B4BDD1; o

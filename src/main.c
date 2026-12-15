@@ -2197,7 +2197,7 @@ int main(int argc, char **argv) {
     passo_quadro();
     NV_PASSO("eventos");
     roteiro_quadro();
-    while (SDL_PollEvent(&e)) {
+    while (roteiro_evento(&e) || SDL_PollEvent(&e)) {
       NV_PASSO("evento (tecla/janela)");
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {
