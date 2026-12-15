@@ -47,6 +47,17 @@ function temControleProibido(s) {
   return false;
 }
 
+// Falas de legenda ocupam duas linhas com frequencia: 
+// Falas de legenda ocupam duas linhas com frequencia: quebra de linha e
+// retorno sao conteudo, nao controle. Os demais bytes continuam proibidos.
+function temControleProibidoEmFala(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c >= 0 && c < 32 && c !== 10 && c !== 13) || c === 127) return true;
+  }
+  return false;
+}
+
 function temUrlOuEmail(s) {
   return /:\/\/|www\.|@/i.test(s);
 }
@@ -392,7 +403,7 @@ export function validarPedidoTraduzir(corpo) {
     if (chavesB.some((k) => k !== "id" && k !== "texto")) return { ok: false, erro: "blocos invalidos" };
     if (!idOk(b.id) || ids.has(b.id)) return { ok: false, erro: "blocos invalidos" };
     ids.add(b.id);
-    if (typeof b.texto !== "string" || !b.texto.trim() || b.texto.length > FALA_CHARS_MAX || temControleProibido(b.texto))
+    if (typeof b.texto !== "string" || !b.texto.trim() || b.texto.length > FALA_CHARS_MAX || temControleProibidoEmFala(b.texto))
       return { ok: false, erro: "blocos invalidos" };
     if (temUrlOuEmail(b.texto)) return { ok: false, erro: "blocos invalidos" };
     chars += b.texto.length;
@@ -425,7 +436,7 @@ export function validarRespostaTraduzir(bruto, idsEnviados) {
   if (typeof d.falas !== "object" || d.falas === null || Array.isArray(d.falas)) return { ok: false, status: 422 };
   const falas = {};
   for (const [k, v] of Object.entries(d.falas)) {
-    if (!idsEnviados.has(k) || typeof v !== "string" || !v.trim() || v.length > FALA_CHARS_MAX * 2 || temControleProibido(v))
+    if (!idsEnviados.has(k) || typeof v !== "string" || !v.trim() || v.length > FALA_CHARS_MAX * 2 || temControleProibidoEmFala(v))
       return { ok: false, status: 422 };
     falas[k] = v;
   }
@@ -658,10 +669,13 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     // segunda cobranca em repeticao de chamada.
     const cfg = configurarLlm(env);
     if (!cfg.ok) { await deb.devolver(); return erro("ia sem configuracao", 503); }
+    // O cache e por conta+PERFIL (plano §4.4): o hmac do pedido inteiro do
+    // perfil entra na chave — dois perfis da mesma conta nunca dividem traducao.
+    const perfil_h = await hmacHex(env.FAROL_SAL, String(quem.id));
     const chaveCache = await hmacHex(env.FAROL_SAL, [
-      CACHE_TRADUCAO_VERSAO, pessoa_h, pedido.edicao_id || "", pedido.impressao_arquivo || "",
+      CACHE_TRADUCAO_VERSAO, perfil_h, pedido.edicao_id || "", pedido.impressao_arquivo || "",
       pedido.idioma_origem, pedido.idioma_alvo, cfg.modelo, pedido.conjunto,
-      pedido.blocos.map((b) => b.id + ":" + b.texto.length).join(","),
+      pedido.blocos.map((b) => b.id + ":" + b.texto).join(""),
     ].join("|"));
     const cacheado = await cacheTraducaoLer(env, chaveCache);
     if (cacheado) {
