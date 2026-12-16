@@ -91,6 +91,10 @@ __attribute__((weak)) int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
   return 0;
 }
 #endif
+#ifndef NV_F10_PLRILHA_SUPRIME_WEAK
+#define NV_F10_PLRILHA_SUPRIME_WEAK
+__attribute__((weak)) int juntosui_suprime_plrilha_player(void) { return 0; }
+#endif
 #endif
 
 static PlrPilConteudo pilAtual, pilSaindo;
@@ -731,11 +735,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (!corpo && corpoA < 0.02f) { corpoA = 0.0f; temUlt = 0; } }
   textoA = anim_mola(textoA, 1.0f, dt, NV_MOLA_TELA);
 
-  baixaVisivel = !escondida && temPed && ped.baixa;
-  { int sup = suprimida, esc = escondida;
+  { int supF10 = juntosui_suprime_plrilha_player();
+    int sup = suprimida || supF10, esc = escondida;
+    baixaVisivel = !escondida && !sup && temPed && ped.baixa;
     temPed = 0; relA = 0.0f; p0RelA = 0.0f; escondida = 0; suprimida = 0;
-    // Suprimida (Opcoes / P3-F10 sem Ilha), escondida, ou sem pilula nem corpo
-    // (M11b, P6a, P8, P5a sozinho): zero residuo recortado no canto direito.
+    // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
+    // escondida, ou sem pilula nem corpo (M11b, P6a, P8, P5a sozinho):
+    // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
     if (sup || esc || (temCen && !quer) || (!quer && !(temUlt && corpoA > 0.01f) && !red)) {
       ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0;
       return;

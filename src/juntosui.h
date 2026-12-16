@@ -49,6 +49,14 @@ int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T3
 int  juntosui_aberta(void);                      // alguma camada nossa com foco
 // Desenha relogio + avatar padrao da ilha (TEvQG) quando shared sheets (Fontes) precisam compor no header.
 void juntosui_desenhar_relogio(float rightEdge, float y, float a);
+// Hooks fortes Fluxo 10 (streams.c L-13 M1d e player.c/plrilha.c/app.c P-01..P-23).
+float  f10_streams_sala_bloco_h(void);
+void   f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
+void   f10_streams_sala_retornar_foco(void);
+int    juntosui_abrir_regua_player(void);
+void   juntosui_cancelar_pressao_foco(void);
+double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut);
+int    juntosui_suprime_plrilha_player(void);
 // F11-31 (P12): resumo da sala para a unica Ilha ixXfD do player (V/R/B + "Sala · N")
 // e linha meta do OSD ("Sala sincronizada · anfitriao: ..."), substituindo a 2a pilula solta.
 typedef struct {
@@ -111,6 +119,12 @@ int juntosui_shot_t28b_ativo(void);
 int juntosui_shot_conv_modo_atual(void);
 int juntosui_shot_foco_conv_atual(void);
 int juntosui_shot_ilha_aviso_tipo(void);
+void juntosui_shot_abrir_painel(int modoQueda);
+void juntosui_shot_abrir_regua(int focoItem);
+void juntosui_shot_pausa_pedida(const char *quemId, const char *quemNome);
+void juntosui_shot_anel_pressao(int ativo, Uint32 decorridoMs);
+void juntosui_shot_ilha_aviso(int tipo, const char *rostoNome, const char *texto, int prazoS);
+void juntosui_shot_trava_abrir(void);
 #endif
 
 #endif

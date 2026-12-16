@@ -110,6 +110,7 @@ typedef struct {
   F10Camada camada;
   F10Camada camadaVisual;
   uint64_t agoraMs;
+  Uint32 agoraTick32;
   float dt;
   int vidro;
   int reduzido;

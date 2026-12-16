@@ -74,7 +74,7 @@ __attribute__((weak)) int juntos_n05_estado(uint64_t agoraMs, uint64_t *restante
 }
 __attribute__((weak)) int juntos_comecar_sem_esperar(void) { return 0; }
 #endif
-#else
+#elif !defined(NV_JUNTOSUI_H)
 static inline int juntosui_abrir_regua_player(void) { return 0; }
 static inline void juntosui_cancelar_pressao_foco(void) {}
 static inline double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut) {
@@ -4169,6 +4169,7 @@ int player_duracao_midia(double *seg) {
 // Esta abrindo o fluxo: ha video pedido, mas ainda nao ha imagem.
 int  player_carregando(void) { return esperandoFonte || (comVideo && !video_pronto()); }
 int  player_controles_visiveis(void) { return visivel; }
+int  player_opcoes_aberta(void) { return opcoesAberta(); }
 int   player_foco_na_barra(void) { return barraFoco; }
 // UP belongs to the player while controls are up (button row -> seek bar, bar ->
 // Skip Intro), the loading card expands, or the pause panel is shown.

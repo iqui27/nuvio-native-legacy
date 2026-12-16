@@ -442,8 +442,8 @@ static int f10s_qr_expirado(const F10UiCtx *ctx, uint64_t agoraMs) {
   if (ctx && ctx->genGuard.qr_valid && f10_qr_is_expired(&ctx->genGuard, agoraMs)) return 1;
   em = juntos_url_celular_em();
   if (em && juntos_url_celular()[0]) {
-    uint64_t now32 = (uint64_t)(Uint32)agoraMs;
-    if (now32 >= (uint64_t)em && (now32 - (uint64_t)em) >= (uint64_t)F10_QR_TTL_MS) return 1;
+    Uint32 now32 = (ctx && ctx->agoraTick32) ? ctx->agoraTick32 : (Uint32)agoraMs;
+    if (now32 >= em && (now32 - em) >= (Uint32)F10_QR_TTL_MS) return 1;
   }
   return 0;
 }
@@ -1270,7 +1270,8 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
   }
 
   /* 5. Contagem monotonica C-01..C-04 (M5) */
-  if (!ctx->countdown.active && !ctx->cinemaAtivo && ctx->lobbyAberto && m && m->temSala &&
+  if (!ctx->countdown.active && !ctx->cinemaAtivo && ctx->lobbyAberto &&
+      ctx->camada != F10_CAM_PEDIDO && m && m->temSala &&
       m->sala.rel.estado == JSE_TOCANDO) {
     double servNow = jsr_servidor(&m->rel, (double)agoraMs);
     double falta = m->sala.rel.t0 - servNow;
@@ -1454,8 +1455,8 @@ static void f10s_executar_sala_ok(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
         int eraLobby = (!t28b) && m && m->sala.rel.estado == JSE_LOBBY && juntos_sou_anfitriao();
         if (juntos_sou_anfitriao() && (!m || m->sala.n <= 1)) juntos_encerrar();
         juntos_sair();
-        ctx->pediuFecharPlayer = 1;
         f10_sala_fechar(ctx);
+        ctx->pediuFecharPlayer = 1;
         if (eraLobby) {
           ctx->t39Ativo = 1;
           ctx->t39DesdeMs = agoraMs;
@@ -1746,8 +1747,8 @@ int f10_sala_evento(F10UiCtx *ctx, const JsMotor *m, const SDL_Event *e, uint64_
         int eraLobby = (!f10s_t28b()) && m && m->sala.rel.estado == JSE_LOBBY && juntos_sou_anfitriao();
         if (juntos_sou_anfitriao() && (!m || m->sala.n <= 1)) juntos_encerrar();
         juntos_sair();
-        ctx->pediuFecharPlayer = 1;
         f10_sala_fechar(ctx);
+        ctx->pediuFecharPlayer = 1;
         if (eraLobby) {
           ctx->t39Ativo = 1;
           ctx->t39DesdeMs = agoraMs;

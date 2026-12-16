@@ -1734,6 +1734,7 @@ static void trocarTela(Tela nova) {
   }
   ponteiro_ocultar();
   player_duck_conquista(0.0f);
+  juntosui_cancelar_pressao_foco();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -6427,7 +6428,8 @@ static int ilhaPilulaLivre(void) {
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
       !spot_aberto() && !teclado_aberto() && !celb_aberto() && !avisos_aberto() &&
       !ctx_aberto() && !faixas_aberta() && !episodios_aberto() &&
-      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta();
+      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta() &&
+      !juntosui_cobre_ilha();
 }
 static int relogioFocoPermitido(void) {
   if (!ajustes_relogio_ligado() || !ilhaPilulaLivre()) return 0;
@@ -6653,6 +6655,14 @@ static void abrirEstiloPaginaDetalhe(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
+  if ((e->type == SDL_WINDOWEVENT &&
+       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+        e->window.event == SDL_WINDOWEVENT_HIDDEN ||
+        e->window.event == SDL_WINDOWEVENT_MINIMIZED)) ||
+      e->type == SDL_APP_WILLENTERBACKGROUND) {
+    juntosui_cancelar_pressao_foco();
+  }
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
   // o KEYUP ou o aviso de perda de foco que soltam o gesto.
