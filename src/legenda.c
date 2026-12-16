@@ -379,10 +379,10 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
   n = strlen(t);
   fim = n;
   while (fim && isspace((unsigned char)t[fim - 1])) fim--;
-  /* Pergunta/exclamacao entre parenteses e fala ou reacao dita, nao a forma
-   * nominal dos efeitos SDH. Maiusculas sozinhas tambem nao bastam: pessoas
+  /* Pontuacao final entre parenteses indica fala ou reacao dita, nao a
+   * forma nominal dos efeitos SDH. Maiusculas sozinhas tambem nao bastam: pessoas
    * gritam falas inteiras. O nome do som precisa estar na lista abaixo. */
-  if (fim && (t[fim - 1] == '?' || t[fim - 1] == '!')) return 0;
+  if (fim && (t[fim - 1] == '?' || t[fim - 1] == '!' || t[fim - 1] == '.')) return 0;
   sdhMin(t);
   {
     int pessoa = sdhPrimeiraPalavraPessoa(t);

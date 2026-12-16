@@ -75,6 +75,7 @@ int main(void) {
   casoSrt("fala possessiva menciona telefone", "(Her old phone is in the drawer)", "(Her old phone is in the drawer)");
   casoSrt("grito de dialogo preserva", "(I (door slams) KNOW!)", "(I KNOW!)");
   casoSrt("pergunta com riso preserva", "(You laugh?) Now?", "(You laugh?) Now?");
+  casoSrt("imperativo com aplauso preserva", "(Stop clapping.) Please.", "(Stop clapping.) Please.");
   casoSrt("grito SDH continua saindo", "(SCREAMING) Help!", "Help!");
   casoSrt("aplauso como clapping sai", "(AUDIENCE CLAPPING) Nice.", "Nice.");
   casoSrt("efeito em maiusculas continua saindo", "(GLASS SHATTERING) Run.", "Run.");
