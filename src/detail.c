@@ -745,7 +745,7 @@ static TrailerCinema trailerCinema;
 static char trailerCheiaLogada[32];
 #endif
 static int trailerSemFonteLogado = 0;
-static const char *trailerFonte(int k, int *qual, int cheia) {
+static const char *trailerFonte(int k, int *qual, int cheia, int *ytTipo) {
   const CatItem *ci = cat_item(idx);
   TrailerCandidatos c;
   const char *u = NULL;
@@ -753,6 +753,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   TrailerDecisao d;
   memset(&c, 0, sizeof c);
   if (qual) *qual = 0;
+  if (ytTipo) *ytTipo = TRYT_TIPO_DESCONHECIDO;
   if (ci && ci->imdb[0]) {
     c.apple = trailerapple_url(ci->imdb);
     c.appleIdiomaPreferido = trailerapple_idioma_preferido(ci->imdb);
@@ -784,7 +785,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
       char lang[16] = "";
       extras_trailer_audio_iso(lang);
       traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
-      c.youtube = traileryt_url(ytId, NULL);
+      c.youtube = traileryt_url(ytId, ytTipo);
       c.youtubeRespondeu = !extras_carregando() && traileryt_respondeu(ytId);
     } else {
       c.youtubeRespondeu = !extras_carregando();
@@ -3521,7 +3522,7 @@ static int temTrailer(void) {
   if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) &&
       trailerio_id(ci->imdb, ci->tipo)) return 1;
 #endif
-  if (trailer_suportado() && trailerFonte(0, NULL, 1)) return 1;
+  if (trailer_suportado() && trailerFonte(0, NULL, 1, NULL)) return 1;
   return extras_n_trailers() > 0;
 }
 // "EXPLORAR" (Explorar 2.0): linha da ilha "Mais opcoes". Abre a toca
@@ -3762,9 +3763,16 @@ static void tocarTrailerCheio(int k) {
   }
 #endif
   int qual = 0;
-  const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
+  int ytTipo = TRYT_TIPO_DESCONHECIDO;
+  const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1, &ytTipo) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+#ifndef __EMSCRIPTEN__
+    video_definir_cabecalhos(NULL);
+    video_definir_dv(0);
+    video_definir_mp4(qual == TRF_IMDB ||
+                      (qual == TRF_YOUTUBE && ytTipo == TRYT_TIPO_MP4));
+#endif
     trailer_abrir(u, tela, ajustes_trailer_som(), 1);
     trailerCheioFonte(qual, k);
 #ifdef __EMSCRIPTEN__
@@ -6045,10 +6053,15 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         agora - trailerDesde >= NV_TRAILER_ESPERA_MS &&
         ajustes_trailer_auto()) {
       int qual = 0;
-      const char *u = trailerFonte(0, &qual, 0);
+      int ytTipo = TRYT_TIPO_DESCONHECIDO;
+      const char *u = trailerFonte(0, &qual, 0, &ytTipo);
       if (u) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailerTentado = 1;
+        video_definir_cabecalhos(NULL);
+        video_definir_dv(0);
+        video_definir_mp4(qual == TRF_IMDB ||
+                          (qual == TRF_YOUTUBE && ytTipo == TRYT_TIPO_MP4));
         trailer_abrir(u, tela, ajustes_trailer_som(), 0);
         trailerCheioFonte(qual, 0);   // o autoplay tambem diz o que toca (promovido, a moldura le)
 #ifdef __EMSCRIPTEN__

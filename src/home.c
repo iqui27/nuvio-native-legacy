@@ -7837,7 +7837,6 @@ static void desenhaAtalhos(int r, float y) {
 }
 
 static const char *heroTrailerYoutube(const char *imdb) {
-#ifdef __EMSCRIPTEN__
   size_t j, tam;
   if (!extras_hero_trailer_obter(imdb, heroTrailerYoutubeId,
                                  sizeof heroTrailerYoutubeId)) return NULL;
@@ -7849,10 +7848,6 @@ static const char *heroTrailerYoutube(const char *imdb) {
           (heroTrailerYoutubeId[j] >= '0' && heroTrailerYoutubeId[j] <= '9') ||
           heroTrailerYoutubeId[j] == '_' || heroTrailerYoutubeId[j] == '-')) return NULL;
   return heroTrailerYoutubeId;
-#else
-  (void)imdb;
-#endif
-  return NULL;
 }
 
 // O carrossel compartilha o mesmo contrato do pedido de trailer: espera
@@ -8176,6 +8171,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     TrailerDecisao d;
     const char *u = NULL;
     int qual = 0, venceu = decorrido >= heroTrailerMaxEspera();
+    int ytTipo = TRYT_TIPO_DESCONHECIDO;
     memset(&c, 0, sizeof c);
     c.apple = trailerapple_url(ci->imdb);
     c.appleIdiomaPreferido = trailerapple_idioma_preferido(ci->imdb);
@@ -8211,7 +8207,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
         char lang[16] = "";
         extras_trailer_audio_iso(lang);
         traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
-        c.youtube = traileryt_url(ytId, NULL);
+        c.youtube = traileryt_url(ytId, &ytTipo);
         c.youtubeRespondeu = traileryt_respondeu(ytId) || venceu;
       } else {
         c.youtubeRespondeu = venceu;
@@ -8237,6 +8233,12 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
       // (.wgt) trailer_abrir forca mudo de qualquer jeito.
       heroTrailerNoCartao = destCartao;
       trailer_no_cartao(destCartao);
+#ifndef __EMSCRIPTEN__
+      video_definir_cabecalhos(NULL);
+      video_definir_dv(0);
+      video_definir_mp4(qual == TRF_IMDB ||
+                        (qual == TRF_YOUTUBE && ytTipo == TRYT_TIPO_MP4));
+#endif
       trailer_abrir_preview_home(u, destCartao ? cartaoVideoRect(cartaoTrailerRect) : heroArteRect,
                                  ajustes_trailer_som(), 0);
       trailer_marcar_dono(TRAILER_DONO_HOME, ci->imdb);
