@@ -3130,19 +3130,14 @@ static SDL_Surface *decodeArteArquivo(const char *caminho, int limite,
   return s;
 }
 
-// JPEG nao tem canal alfa. WebP lossy simples (VP8) tambem nao; em VP8X a
-// flag de alfa do conteiner e em VP8L o bit alpha_is_used do fluxo dizem a
-// resposta exata. PNG/GIF e os WebP com alfa possivel continuam na varredura.
+// JPEG nao tem canal alfa. WebP lossy SIMPLES (VP8) tambem nao: fora do
+// conteiner estendido nao existe onde guardar o alfa. VP8X/VP8L continuam na
+// varredura — a flag do conteiner e o alpha_is_used do fluxo sao avisos do
+// codificador, nao prova dos pixels decodificados.
 static int formatoSemAlfa(const unsigned char fmt[32], int nFmt) {
   if (nFmt >= 2 && fmt[0] == 0xFF && fmt[1] == 0xD8) return 1;
-  if (nFmt >= 30 && !memcmp(fmt, "RIFF", 4) && !memcmp(fmt + 8, "WEBP", 4)) {
-    if (!memcmp(fmt + 12, "VP8 ", 4)) return 1;
-    if (!memcmp(fmt + 12, "VP8X", 4)) return !(fmt[20] & 0x10);
-    if (!memcmp(fmt + 12, "VP8L", 4) && nFmt >= 25 && fmt[20] == 0x2f) {
-      unsigned b = fmt[21] | ((unsigned)fmt[22] << 8) | ((unsigned)fmt[23] << 16) | ((unsigned)fmt[24] << 24);
-      return !((b >> 28) & 1u);
-    }
-  }
+  if (nFmt >= 30 && !memcmp(fmt, "RIFF", 4) && !memcmp(fmt + 8, "WEBP", 4) &&
+      !memcmp(fmt + 12, "VP8 ", 4)) return 1;
   return 0;
 }
 
@@ -3411,8 +3406,8 @@ static int threadDecode(void *arg) {
     // num logo de 700x271 seria trabalho sem retorno.
     int lumMedia = -1, cromaMedia = 0, desvio1 = 0;
     int corR = -1, corG = 0, corB = 0, opaca = 0;
-    // OPACA DE PONTA A PONTA? JPEG e WebP sem alfa respondem pelo formato,
-    // sem custo; os formatos/casos com alfa continuam na varredura exata (para no primeiro
+    // OPACA DE PONTA A PONTA? JPEG e WebP lossy simples respondem pelo formato,
+    // sem custo; os formatos/casos com alfa possivel continuam na varredura exata (para no primeiro
     // alfa < 255): e o que deixa o desenho dispensar a camada de tela cheia que
     // ficaria inteira atras desta arte (gfx_arte_opaca_atual). Uma amostra nao
     // basta — um pixel transparente perdido mostraria o fundo errado.
