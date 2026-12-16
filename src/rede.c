@@ -4174,10 +4174,10 @@ static size_t receberFluxo(void *dados, size_t tam, size_t qtd, void *u) {
   size_t bytes;
   long http = 0;
   if (curl_getinfo && f->curl) curl_getinfo(f->curl, INFO_RESPONSE_CODE, &http);
-  // Never publish an HTTP error body as media. Redirects pass through:
-  // their (usually empty) bodies are a libcurl internal step, and aborting
-  // there would break every redirected source the DVR/HLS paths already use.
-  if (http >= 400) return 0;
+  // Never publish redirects or HTTP error bodies as media. A followed redirect
+  // reaches the final 2xx response; a 3xx without Location must not reset the
+  // live-stream retry clock with HTML bytes.
+  if (http >= 300) return 0;
   if (tam && qtd > SIZE_MAX / tam) return 0;
   bytes = tam * qtd;
   if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
@@ -4213,6 +4213,9 @@ int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
   // An idle live-TV reconnect must not remain open for the full stream limit.
   curl_setopt(c, 19 /* CURLOPT_LOW_SPEED_LIMIT */, 1L);
   curl_setopt(c, 20 /* CURLOPT_LOW_SPEED_TIME */, 40L);
+  // HTTP errors never deliver a body: an error page must not reach a media
+  // consumer as stream bytes, and redirects still pass through untouched.
+  curl_setopt(c, 45 /* CURLOPT_FAILONERROR */, 1L);
   ligarVigia(c, &vigia, prazoMs);
   cvOn = cancelVigiaLigar(c, &cv);
   curl_setopt(c, OPT_ACCEPT_ENCODING, "");
