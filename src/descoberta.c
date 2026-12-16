@@ -8487,6 +8487,29 @@ static int metaArquivosCompativeis(const char *arquivos, const char *catalogo) {
 // (parsearEpisodios) e a recomposicao de uma temporada (parsearUmaTemporada)
 // publicarem os mesmos campos — era o caminho reduzido que derrubava vid e o
 // resto ao completar uma aba (#787).
+// O id do video INTEIRO, decodificado, sem limite fixo: o buffer e
+// dimensionado pelo proprio span do valor no JSON (os escapes so encolhem),
+// entao nada se perde nem no byte 255 nem adiante. NULL = sem id ou sem memoria.
+static char *epVideoIdCompleto(const char *p, const char *f) {
+  const char *v = js_valor_raiz_em(p, f, "id");
+  const char *ve;
+  char *buf;
+  size_t cap;
+  if (!v || *v != '"') return NULL;
+  // fim do texto JSON: fecha na aspa nao escapada (js_fim nao serve para
+  // valor string solto)
+  for (ve = v + 1; *ve; ve++) {
+    if (*ve == '\\') { if (ve[1]) ve++; continue; }
+    if (*ve == '"') { ve++; break; }
+  }
+  if (ve <= v + 1) return NULL;
+  cap = (size_t)(ve - v) + 2;
+  buf = malloc(cap);
+  if (!buf) return NULL;
+  if (!js_texto_raiz_em(p, f, "id", buf, cap)) { free(buf); return NULL; }
+  return buf;
+}
+
 static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   char d[24] = "";
   { double rating = js_num(p, f, "imdbRating", 0.0);
@@ -8502,14 +8525,10 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   // Mede o valor DECODIFICADO inteiro antes de copiar: so assim se distingue
   // com certeza um id completo de 63 bytes de um maior cortado no mesmo
   // prefixo — depois da copia os dois seriam indistinguishable.
-  { char vidBruto[256] = "";
-    js_texto_raiz_em(p, f, "id", vidBruto, sizeof vidBruto);
-    if (strlen(vidBruto) >= sizeof e->vid) e->vidClipado = 1;
-    if (vidBruto[0]) {
-      unsigned long long h = 1469598103934665603ull;
-      const unsigned char *bc;
-      for (bc = (const unsigned char *)vidBruto; *bc; bc++) h = (h ^ *bc) * 1099511628211ull;
-      e->vidHash = h;
+  { char *vidCompleto = epVideoIdCompleto(p, f);
+    if (vidCompleto) {
+      if (strlen(vidCompleto) >= sizeof e->vid) e->vidClipado = 1;
+      free(vidCompleto);
     }
     // A copia final usa a MESMA leitura segura em UTF-8 de sempre: cortar por
     // byte solto partiria um caractere multibyte na fronteira e faria a mesma
@@ -8547,9 +8566,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
   const char *p = metaContarEpisodios(corpo, NULL) ? js_array(corpo, NULL, "videos") : NULL;
   EpSet set = { 0 };
   if (!eps || max <= 0) return 0;
+  char **vidCrus;
   parAmbiguo = malloc((size_t)max * 2);
   if (!parAmbiguo) return 0;
   memset(parAmbiguo, 0, (size_t)max * 2);
+  vidCrus = calloc((size_t)max, sizeof *vidCrus);   // ids originais completos por episodio
   while (p) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
@@ -8565,17 +8586,16 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
           // Nada muda no id escolhido nem na deduplicacao — so se anota a
           // contradicao, para que nenhum formato seja inferido dela.
           // Duplicata identica (mesmo id) nao e contradicao.
-          { char vidDup[256] = "";
-            js_texto_raiz_em(p, f, "id", vidDup, sizeof vidDup);
-            // A comparacao e dos ORIGINAIS decodificados por hash: as copias
-            // clipadas nao distinguem "canonico de 63 bytes" de "mesmo
-            // prefixo + sufixo" nem "longo identico" de "longo diverso" — e
-            // o resultado nao pode depender de qual dos dois veio primeiro.
-            if (vidDup[0] && eps[i].vidHash) {
-              unsigned long long hd = 1469598103934665603ull;
-              const unsigned char *bd;
-              for (bd = (const unsigned char *)vidDup; *bd; bd++) hd = (hd ^ *bd) * 1099511628211ull;
-              if (hd != eps[i].vidHash) eps[i].vidFormatoConflito = 1;
+          { char *vidDup = epVideoIdCompleto(p, f);
+            // A comparacao e EXATA, dos originais decodificados completos:
+            // copias clipadas ou hashes de buffer fixo nao distinguem
+            // "canonico de 63 bytes" de "mesmo prefixo + sufixo", nem ids que
+            // so divergem depois do byte 255 — e o resultado nao pode
+            // depender de qual dos dois veio primeiro.
+            if (vidDup) {
+              if (vidDup[0] && vidCrus && vidCrus[i] && vidCrus[i][0] && strcmp(vidDup, vidCrus[i]))
+                eps[i].vidFormatoConflito = 1;
+              free(vidDup);
             } }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;
@@ -8593,6 +8613,7 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       e->episodio = ne;
       e->tvdbEp = tvdb;
       epVideoPreencher(e, p, f);
+      if (vidCrus) vidCrus[n] = epVideoIdCompleto(p, f);
       n++;
     }
     p = js_prox(f);
@@ -8633,6 +8654,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       w++;
     }
     n = w;
+  }
+  if (vidCrus) {
+    int kc;
+    for (kc = 0; kc < max; kc++) free(vidCrus[kc]);
+    free(vidCrus);
   }
   free(parAmbiguo);
   return n;

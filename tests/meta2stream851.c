@@ -407,6 +407,40 @@ int main(void) {
       "{\"season\":1,\"episode\":5}]}}", b, b, b);
     fluxoCorpo("outra base 1o", b, corpo);
   }
+  // DIVERGENCIA DEPOIS DO BYTE 255: ids de ~300 chars com o mesmo prefixo
+  // canonico, divergindo so no final — buffer fixo ou hash de trecho seriam
+  // cegos. Nas duas ordens a contradicao derruba a inferencia; o longo
+  // identico de controle nao.
+  { char b[80] = "kartoons:";
+    while (strlen(b) < 59) strcat(b, "x");
+    char longo1[400], longo2[400], corpo[2600];
+    snprintf(longo1, sizeof longo1, "%s:1:4", b);
+    snprintf(longo2, sizeof longo2, "%s:1:4", b);
+    while (strlen(longo1) < 290) { strcat(longo1, "p"); strcat(longo2, "p"); }
+    strcat(longo1, "FINAL-A");
+    strcat(longo2, "FINAL-B");
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, longo1, longo2);
+    fluxoCorpo("byte255 diverge 1o", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, longo2, longo1);
+    fluxoCorpo("byte255 diverge 2o", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, longo1, longo1);
+    fluxoCorpo("byte255 identico", b, corpo);
+  }
   // DUPLICATAS contraditorias nas duas ordens + controle identico
   fluxoCorpo("dup t:e primeiro", "kartoons:abc123", DUP_TE_PRIMEIRO);
   fluxoCorpo("dup abs primeiro", "kartoons:abc123", DUP_ABS_PRIMEIRO);

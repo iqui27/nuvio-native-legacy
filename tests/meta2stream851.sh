@@ -78,6 +78,10 @@ espera "cruz sufixo 1o"         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 espera "cruz longo identico"    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:1:5.json"
 espera "outra base 2o"          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
 espera "outra base 1o"          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+# divergencia depois do byte 255: contradicao nas duas ordens; identico longo nao
+espera "byte255 diverge 1o"      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "byte255 diverge 2o"      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "byte255 identico"        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:1:5.json"
 
 # assercao negativa: o clipado jamais pode sair no formato t:e
 linha_clip=$(printf '%s
