@@ -67,6 +67,9 @@ int main(void) {
   casoSrt("parentese comum quebrado preserva", "I told you (last week\nthey left) already.", "I told you (last week\nthey left) already.");
   casoSrt("fala que menciona porta preserva", "(I left the door\nopen yesterday) Then we talked.", "(I left the door\nopen yesterday) Then we talked.");
   casoSrt("colchete aberto nao engole fala", "Hello [broken\nworld [SCENE]", "Hello [broken\nworld");
+  casoSrt("som com dois qualificadores", "Then (the front door slams) loudly.", "Then loudly.");
+  casoSrt("dialogo com som na segunda pessoa", "(we heard thunder) before sleeping.", "(we heard thunder) before sleeping.");
+  casoSrt("anotacao sonora aninhada", "(music playing (faintly)) Hello.", "Hello.");
   casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
   casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);
   casoSrt("parentese de dialogo preserva", "I told you (last week) to leave.", "I told you (last week) to leave.");

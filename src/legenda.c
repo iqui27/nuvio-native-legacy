@@ -312,6 +312,20 @@ static int sdhIndicePalavra(const char *texto, const char *palavra) {
   return -1;
 }
 
+static int sdhPrimeiraPalavraPessoa(const char *texto) {
+  static const char *pessoas[] = { "i", "you", "he", "she", "we", "they", "it" };
+  char primeira[16];
+  size_t n = 0, i;
+  while (*texto && !isalpha((unsigned char)*texto)) texto++;
+  while (isalpha((unsigned char)texto[n]) && n < sizeof primeira - 1) {
+    primeira[n] = texto[n]; n++;
+  }
+  primeira[n] = 0;
+  for (i = 0; i < sizeof pessoas / sizeof *pessoas; i++)
+    if (!strcmp(primeira, pessoas[i])) return 1;
+  return 0;
+}
+
 static int sdhParenteseAnotacao(const char *s, size_t n) {
   static const char *const som[] = {
     "sound", "noise", "music", "song", "singing", "footsteps", "door", "phone", "telephone",
@@ -336,9 +350,9 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
     for (j = 0; j < n; j++) if (isspace((unsigned char)t[j])) return 1;
   }
   sdhMin(t);
-  for (i = 0; i < sizeof som / sizeof *som; i++) {
+  if (!sdhPrimeiraPalavraPessoa(t)) for (i = 0; i < sizeof som / sizeof *som; i++) {
     int indice = sdhIndicePalavra(t, som[i]);
-    if (indice >= 0 && indice <= 1) return 1;
+    if (indice >= 0 && indice <= 2) return 1;
   }
   return 0;
 }
@@ -361,10 +375,10 @@ static void sdhNormalizarEspacos(char *s) {
  * retirada acontece no bloco inteiro antes da divisao em linhas; o teto de
  * 192 bytes impede que um delimitador perdido apague uma cena inteira. */
 static char *sdhFechaDelimitador(char *ini, char abre, char fecha) {
-  int i;
+  int i, profundo = 1;
   for (i = 1; ini[i] && i <= 192; i++) {
-    if (ini[i] == abre) return NULL;   /* outro par começa: o primeiro ficou aberto */
-    if (ini[i] == fecha) return ini + i;
+    if (ini[i] == abre) profundo++;
+    else if (ini[i] == fecha && --profundo == 0) return ini + i;
   }
   return NULL;
 }
