@@ -1885,6 +1885,14 @@ static const char *generoDe(int i) {
   const CatItem *c = cat_item(i);
   return (c && c->genero[0]) ? c->genero : NULL;
 }
+// A ficha do TMDB chega depois do catalogo e vale para o titulo aberto; quando
+// ela ainda nao chegou, o rascunho do catalogo/servidor ja pode trazer a
+// classificacao. Vazio continua significando "desconhecida", nunca inventada.
+static const char *classificacaoDe(const CatItem *ci) {
+  const char *cert = extras_ficha_classificacao();
+  if (cert && cert[0]) return cert;
+  return (ci && ci->classificacao[0]) ? ci->classificacao : "";
+}
 // Vazio quando nao se sabe. A lista de reserva que ficava aqui carimbava
 // "2025 · 1 h 54 min" num titulo cujo metadado ainda nao chegou — ano e duracao
 // INVENTADOS, na linha de meta do hero, ao lado de dados verdadeiros.
@@ -7230,6 +7238,13 @@ static float retMeta1(const CatItem *ci, const char *ano, const char *dur,
     txt_desenhar_alpha(l, x, yc - l.h * 0.5f, aa);
     x += l.w; algo = 1;
   }
+  { const char *cert = classificacaoDe(ci);
+    if (cert[0]) {
+      if (algo) { desenhaPonto(x + (NV_DETW2_SEP*0.4f), yc, 0.502f, aa); x += pontoW; }
+      if (desenha) x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, aa);
+      else x += badge_largura(cert);
+      algo = 1;
+    } }
   { unsigned char q[EX_NFONTES] = {0}; NotasPlano plano;
     q[EX_IMDB] = (unsigned char)ajustes_nota_titulo(EX_IMDB);
     q[EX_TOMATOES] = (unsigned char)ajustes_nota_titulo(EX_TOMATOES);
@@ -7464,7 +7479,7 @@ static void heroSpec(float a, float desloc) {
     if (tex) { d.logo = tex; d.logoAspecto = tex_aspecto(arq); d.logoMarca = tex_marca_escura(arq); }
   }
   d.titulo = tituloDe(idx);
-  // Meta: generos (sem o tipo), ano e temporadas.
+  // Meta: generos (sem o tipo), ano, temporadas e classificacao indicativa.
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   meta[0] = 0;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
@@ -7500,6 +7515,11 @@ static void heroSpec(float a, float desloc) {
     }
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
+  { const char *cert = classificacaoDe(ci);
+    size_t usado = strlen(meta), sep = usado ? strlen(" · ") : 0;
+    size_t precisa = strlen(cert) + sep + 1;
+    if (cert[0] && precisa <= sizeof meta - usado)
+      snprintf(meta + usado, sizeof meta - usado, "%s%s", usado ? " · " : "", cert); }
   d.meta = meta;
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
@@ -8565,6 +8585,13 @@ static void heroWeb(float a, float desloc) {
         x += lf.w;
       }
     }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
+                    x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
+        x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, a);
+        algo = 1;
+      } }
     // NOTAS DA LINHA: as fontes que a pessoa escolheu em Ajustes > Notas no
     // titulo, cada uma com a marca e a escala do proprio site (IMDb 7,8;
     // Rotten Tomatoes 87%; Metacritic num quadrado colorido). De fabrica sao as
@@ -8637,10 +8664,11 @@ static void heroWeb(float a, float desloc) {
     snprintf(heading, sizeof heading, "%s · %s · %s", ano, generoDe(idx), dur);
     plrui_kicker(heading, NV_DETW2_X, yAcoes - 96 - srvTitleH, 163, 167, 175, a);
     float mx = NV_DETW2_X, my = yMeta1;
-    if (ci && ci->classificacao[0]) {
-      TxtLinha age = txt_linha(TXT_CAPTION2, ci->classificacao, 179, 182, 188, 255);
-      txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
-    }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        TxtLinha age = txt_linha(TXT_CAPTION2, cert, 179, 182, 188, 255);
+        txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
+      } }
     if (vaiTocar.tem && !strcmp(vaiTocar.res, "4K")) marca_formato(FMT_4K, mx, my, 24, 1, 1, 1, a);
   }
   if (detalheRetrato()) gfx_sem_recorte();

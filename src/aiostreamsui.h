@@ -72,5 +72,31 @@ typedef struct {
 } AioHub1ShotCfg;
 
 void aioui_shot_hub1(int specId, const AioHub1ShotCfg *cfg);
+
+typedef enum {
+  AIO_HUB_SHOT_HV01 = 100,
+  AIO_HUB_SHOT_HW01,
+  AIO_HUB_SHOT_HM01,
+  AIO_HUB_SHOT_HM03,
+  AIO_HUB_SHOT_HM07,
+  AIO_HUB_SHOT_HR01,
+  AIO_HUB_SHOT_HR02,
+  AIO_HUB_SHOT_HS01,
+  AIO_HUB_SHOT_HS02,
+  AIO_HUB_SHOT_HS05,
+  AIO_HUB_SHOT_HF01,
+  AIO_HUB_SHOT_HF02,
+  AIO_HUB_SHOT_HF03,
+  AIO_HUB_SHOT_HF06,
+  AIO_HUB_SHOT_HT01,
+  AIO_HUB_SHOT_HT02,
+  AIO_HUB_SHOT_HT04,
+  AIO_HUB_SHOT_HT06,
+  AIO_HUB_SHOT_HP02,
+  AIO_HUB_SHOT_HP06,
+  AIO_HUB_SHOT_MV_REDUZIDO
+} AioHubShotId;
+
+void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg);
 #endif
 #endif
