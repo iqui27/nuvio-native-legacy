@@ -2,6 +2,7 @@
 // remocao apaga os cinco registros, o "14" inventado nao existe, e o selo IMDb
 // chega pelo Cinemeta mesmo com arte+sinopse vindas do Trakt.
 #include "trakt.h"
+#include "rede.h"
 #include "stub_perfisessao.h"
 #include <assert.h>
 #include <stdio.h>
@@ -66,6 +67,23 @@ void rede_avisar_401(void (*cb)(const char *)) { (void)cb; }
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; if (st) *st = 0; return NULL;
 }
+char *rede_baixar_st_retry(const char *url, int s, const char *const *cab, int *st, int *retry) {
+  char *body = rede_baixar_com(url, s, cab);
+  if (st) *st = body ? 200 : 0;
+  if (retry) *retry = 0;
+  return body;
+}
+int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
+  (void)pedido;
+  resposta->erro = REDE_INDISPONIVEL;
+  return 0;
+}
+void rede_resposta_limpar(RedeResposta *resposta) {
+  free(resposta->corpo);
+  free(resposta->cabecalhos);
+}
+int simkl_e_a_seguir(const char *id) { (void)id; return 0; }
+int diario_provedor_revogar(int destino, int perfil) { (void)destino; (void)perfil; return 1; }
 int cwo_conta_a_seguir(const char *id) { (void)id; return 0; }
 void cwo_conta_trocar(const char *a, const char *b) { (void)a; (void)b; }
 void cwo_marcar_estreia(const char *id, long long ms) { (void)id; (void)ms; }

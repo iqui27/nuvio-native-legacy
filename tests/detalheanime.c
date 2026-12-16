@@ -69,6 +69,17 @@ int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int 
   (void)imdb; (void)eps; (void)n; (void)t; (void)e; (void)pct; return 0;
 }
 
+// Metadados isolados: sem Farol, credencial Trakt nem chave MDBList.
+int farol_ativo(void) { return 0; }
+unsigned farol_selo(void) { return 0; }
+int farol_fileira_usuario_ativa(const char *chave) { (void)chave; return 0; }
+void farol_home_fileiras(CatItem *lote, int *n, int cap,
+                         CatFileira *fils, int *nFils, int capFils) {
+  (void)lote; (void)n; (void)cap; (void)fils; (void)nFils; (void)capFils;
+}
+int extras_mdblist_chave(char *dst, unsigned n) { if (dst && n) dst[0] = 0; return 0; }
+unsigned long long trakt_credencial_geracao(void) { return 1; }
+
 // --- DUBLES: nenhum participa da regra, so fazem descoberta.c linkar ---------
 // (o conjunto e o de tests/colfileiras.c, menos os cat_* — que catalogo.c ja
 // traz — e mais os que este teste ja tinha)
@@ -620,10 +631,10 @@ int main(void) {
     assert(!strcmp(cat_item(0)->titulo, "Jobless Reincarnation"));
     puts("ok  #176: sem a preferencia e em ingles o Cinemeta segue mandando");
 
-    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo, que ninguem lia):
-    //    titulo, sinopse, generos, nome e sinopse dos episodios vem do addon; o
-    //    still que o addon nao tem vem do Cinemeta. A URL do addon nao vai ao log
-    //    (o teste so ve o nome, "addon").
+    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo): #794 mudou o
+    //    contrato — titulo, sinopse, generos, nome e sinopse dos episodios vem
+    //    do addon, e a lista NAO volta ao Cinemeta nem para completar o still
+    //    que o addon nao tem. A URL do addon nao vai ao log.
     limparCacheMeta();
     fakeMetaExterno = 1;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
@@ -631,27 +642,26 @@ int main(void) {
     assert(cat_n_episodios(0) == 3);
     e = cat_episodio(0, 0);
     assert(!strcmp(e->nome, "Перший епізод") && !strcmp(e->sinopse, "Опис 1"));
-    assert(!strcmp(e->thumb, "https://c/t1.jpg"));       /* preenchido do Cinemeta */
+    assert(e->thumb[0] == 0);                            /* #794: sem complemento do Cinemeta */
     e = cat_episodio(0, 2);
     assert(e->temporada == 2 && !strcmp(e->nome, "Третій епізод"));
     assert(!strcmp(cat_item(0)->titulo, "Реінкарнація безробітного"));
     assert(strstr(cat_item(0)->sinopse, "Тридцятичотирирічний"));
     assert(strstr(cat_item(0)->genero, "Анімація"));
-    assert(cat_item(0)->nElenco == 1);                    /* elenco do Cinemeta fica */
+    assert(cat_item(0)->nElenco == 0);                    /* #794: elenco do Cinemeta nao entra */
     assert(cat_item(0)->nTemporadas == 2);
     puts("ok  #176: com a preferencia, titulo/sinopse/generos/episodios saem do addon");
 
-    // 10) Addon com MENOS episodios: a lista do Cinemeta fica (nao some episodio)
-    //     e leva nome/sinopse do addon nos que os dois tem; o 3o segue em ingles.
+    // 10) Addon com MENOS episodios: com a preferencia ligada, #794 mantem a
+    //     lista inteira do addon — inclusive menor — sem voltar ao Cinemeta.
     limparCacheMeta();
     addonResp = UK2;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
     abrir();
-    assert(cat_n_episodios(0) == 3);
+    assert(cat_n_episodios(0) == 2);
     assert(!strcmp(cat_episodio(0, 0)->nome, "Перший епізод"));
     assert(!strcmp(cat_episodio(0, 1)->sinopse, "Опис 2"));
-    assert(!strcmp(cat_episodio(0, 2)->nome, "The Brokenhearted Mage"));
-    puts("ok  #176: addon com menos episodios: lista do Cinemeta com o texto do addon");
+    puts("ok  #794: addon preferido com menos episodios segue inteiro, sem Cinemeta");
 
     // 11) Addon sem resposta valida ("meta":null) nao apaga o texto do Cinemeta.
     limparCacheMeta();
