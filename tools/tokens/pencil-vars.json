@@ -119,6 +119,34 @@
     "type": "color",
     "value": "#080809"
   },
+  "biblio-contact": {
+    "type": "color",
+    "value": "#000000CC"
+  },
+  "biblio-depth": {
+    "type": "color",
+    "value": "#00000099"
+  },
+  "biblio-key": {
+    "type": "color",
+    "value": "#FFFFFF0A"
+  },
+  "biblio-light": {
+    "type": "color",
+    "value": "#FFFFFF18"
+  },
+  "biblio-load": {
+    "type": "color",
+    "value": "#FFFFFF18"
+  },
+  "biblio-row-glass": {
+    "type": "color",
+    "value": "#FFFFFF33"
+  },
+  "biblio-row-solid": {
+    "type": "color",
+    "value": "#40434E"
+  },
   "blue": {
     "type": "color",
     "value": "#5B9BFF"

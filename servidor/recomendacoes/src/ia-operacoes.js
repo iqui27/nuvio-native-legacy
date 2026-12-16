@@ -16,6 +16,9 @@
 //   * conteudo de falas e nomes de fontes nunca vao para banco nem log.
 
 import { configurarLlm, hmacHex, llmLigado } from "./farol-busca.js";
+import { executarLlm } from "./ia-cliente.js";
+import { ambienteRuntime, resolverConfigRuntime } from "./ia-config.js";
+import { registrarTelemetria } from "./ia-telemetria.js";
 
 export const IA_FONTES_CORPO_MAX = 24 * 1024;
 export const IA_LEGENDA_CORPO_MAX = 16 * 1024;
@@ -153,6 +156,7 @@ export function validarPedidoFontes(corpo) {
       return { ok: false, erro: "episodio invalido" };
   }
   if (!flagOk(corpo.consentiu)) return { ok: false, erro: "consentimento invalido" };
+  if (corpo.consentiu === false) return { ok: false, erro: "operacao requer consentimento" };
   const modo = corpo.modo === undefined ? "automatico" : corpo.modo;
   if (!MODOS_ESCOLHA.has(modo)) return { ok: false, erro: "modo invalido" };
   if (corpo.idiomas_preferidos !== undefined) {
@@ -298,6 +302,7 @@ export function validarPedidoLegenda(corpo) {
   if (corpo.duracao_seg !== undefined && (typeof corpo.duracao_seg !== "number" || corpo.duracao_seg < 0 || corpo.duracao_seg > 50000))
     return { ok: false, erro: "duracao invalida" };
   if (!flagOk(corpo.consentiu)) return { ok: false, erro: "consentimento invalido" };
+  if (corpo.consentiu === false) return { ok: false, erro: "operacao requer consentimento" };
   if (!Array.isArray(corpo.candidatas) || corpo.candidatas.length < 1 || corpo.candidatas.length > CANDIDATAS_MAX)
     return { ok: false, erro: "candidatas invalidas" };
   const ids = new Set();
@@ -444,62 +449,6 @@ export function validarRespostaTraduzir(bruto, idsEnviados) {
   return { ok: true, resposta: { falas } };
 }
 
-// ------------------------------------------------------------------ LLM --
-
-function montarChamadaLlm(cfg, sistema, carga) {
-  let headers, body;
-  if (cfg.provedor === "openai") {
-    headers = { authorization: `Bearer ${cfg.chave}`, "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      model: cfg.modelo, temperature: 0.2, max_tokens: 2000,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: carga },
-      ],
-    });
-  } else if (cfg.provedor === "anthropic") {
-    headers = { "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      model: cfg.modelo, max_tokens: 2000, temperature: 0.2,
-      system: sistema,
-      messages: [{ role: "user", content: carga }],
-    });
-  } else {
-    headers = { "x-goog-api-key": cfg.chave, "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      systemInstruction: { parts: [{ text: sistema }] },
-      contents: [{ role: "user", parts: [{ text: carga }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 2000, responseMimeType: "application/json" },
-    });
-  }
-  return { headers, body };
-}
-
-function extrairTextoLlm(cfg, d) {
-  return cfg.provedor === "openai"
-    ? d?.choices?.[0]?.message?.content
-    : cfg.provedor === "anthropic"
-      ? (d?.content?.find?.((b) => b?.type === "text")?.text ?? d?.content?.[0]?.text)
-      : d?.candidates?.[0]?.content?.parts?.[0]?.text;
-}
-
-async function chamarLlmJson(cfg, sistema, cargaObj, fetchFn) {
-  const { headers, body } = montarChamadaLlm(cfg, sistema, JSON.stringify(cargaObj));
-  let r;
-  try {
-    r = await fetchFn(cfg.url, { method: "POST", headers, body, signal: AbortSignal.timeout(PRAZO_REDE_MS) });
-  } catch {
-    return { ok: false, status: 502 };
-  }
-  if (!r?.ok) return { ok: false, status: 502 };
-  let d;
-  try { d = await r.json(); } catch { return { ok: false, status: 422 }; }
-  const txt = extrairTextoLlm(cfg, d);
-  if (typeof txt !== "string") return { ok: false, status: 422 };
-  return { ok: true, texto: txt };
-}
-
 // ---------------------------------------------------------------- cotas ---
 
 async function debitarCotas(env, cotas, t, limitar) {
@@ -534,12 +483,27 @@ async function contaHmac(env, quem) {
 // ---------------------------------------------------------------- rotas ---
 
 export async function rotaIaFontes(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     if (!env?.FAROL_SAL) return erro("ia sem configuracao", 503);
     if (!llmLigado(env)) return erro("ia desligada", 503);
     const val = validarPedidoFontes(corpo);
-    if (!val.ok) return erro(val.erro, 400);
+    if (!val.ok) {
+      if (val.erro === "operacao requer consentimento") {
+        registrarTelemetria(env, ctx, {
+          ts: agora(),
+          ambiente: ambienteRuntime(env),
+          recurso: "selecao_fontes",
+          provedor: "nenhum",
+          modelo: "consentimento",
+          status: "erro",
+          erro_codigo: "sem_consentimento",
+          latencia_ms: 0,
+          unit_type: "none",
+        });
+      }
+      return erro(val.erro, 400);
+    }
     const { pedido } = val;
     const t = agora();
     const pessoa_h = await contaHmac(env, quem);
@@ -548,9 +512,36 @@ export async function rotaIaFontes(env, quem, corpo, h, limitar, fetchFn = globa
       ["ia_fontes:dia", tetoGlobal(env, IA_DIA_GLOBAL), JANELA_DIA],
     ];
     const deb = await debitarCotas(env, cotas, t, limitar);
-    if (!deb.ok) return erro("limite diario", 429);
-    const cfg = configurarLlm(env);
-    if (!cfg.ok) { await deb.devolver(); return erro("ia sem configuracao", 503); }
+    if (!deb.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: ambienteRuntime(env),
+        recurso: "selecao_fontes",
+        provedor: "nenhum",
+        modelo: "cota",
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro("limite diario", 429);
+    }
+    const cfg = await resolverConfigRuntime(env, "selecao_fontes");
+    if (!cfg.ok) {
+      await deb.devolver();
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente || ambienteRuntime(env),
+        recurso: "selecao_fontes",
+        provedor: cfg.provedor || "nenhum",
+        modelo: cfg.modelo || "indisponivel",
+        status: "erro",
+        erro_codigo: cfg.erro_codigo || "sem_chave",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro("ia sem configuracao", 503);
+    }
     const carga = {
       titulo: pedido.titulo, tipo: pedido.tipo,
       temporada: pedido.temporada, episodio: pedido.episodio,
@@ -558,24 +549,56 @@ export async function rotaIaFontes(env, quem, corpo, h, limitar, fetchFn = globa
       capacidades: pedido.capacidades, rede: pedido.rede,
       restricoes: pedido.restricoes, candidatas: pedido.candidatas,
     };
-    const res = await chamarLlmJson(cfg, PROMPT_FONTES, carga, fetchFn);
-    if (!res.ok) { await deb.devolver(); return erro("ia indisponivel", res.status); }
     const ids = new Set(pedido.candidatas.map((c) => c.id));
-    const fin = validarRespostaFontes(res.texto, ids);
-    if (!fin.ok) { await deb.devolver(); return erro("ia invalida", fin.status); }
-    return json({ ...fin.resposta, conjunto: pedido.conjunto });
+    const res = await executarLlm({
+      env,
+      ctx,
+      cfg,
+      recurso: "selecao_fontes",
+      sistema: PROMPT_FONTES,
+      usuario: JSON.stringify(carga),
+      temperature: 0.2,
+      maxTokens: cfg.modo === "admin" ? cfg.max_tokens : 2000,
+      jsonMode: true,
+      validar: (txt) => validarRespostaFontes(txt, ids),
+      agora,
+      fetchFn,
+    });
+    if (!res.ok) {
+      await deb.devolver();
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return erro(res.erro_codigo, 429);
+      }
+      return erro(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
+    }
+    return json({ ...res.validado.resposta, conjunto: pedido.conjunto });
   } catch {
     return erro("ia falhou", 500);
   }
 }
 
 export async function rotaIaLegenda(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     if (!env?.FAROL_SAL) return erro("ia sem configuracao", 503);
     if (!llmLigado(env)) return erro("ia desligada", 503);
     const val = validarPedidoLegenda(corpo);
-    if (!val.ok) return erro(val.erro, 400);
+    if (!val.ok) {
+      if (val.erro === "operacao requer consentimento") {
+        registrarTelemetria(env, ctx, {
+          ts: agora(),
+          ambiente: ambienteRuntime(env),
+          recurso: "escolha_legendas",
+          provedor: "nenhum",
+          modelo: "consentimento",
+          status: "erro",
+          erro_codigo: "sem_consentimento",
+          latencia_ms: 0,
+          unit_type: "none",
+        });
+      }
+      return erro(val.erro, 400);
+    }
     const { pedido } = val;
     const t = agora();
     const pessoa_h = await contaHmac(env, quem);
@@ -584,21 +607,65 @@ export async function rotaIaLegenda(env, quem, corpo, h, limitar, fetchFn = glob
       ["ia_legenda:dia", tetoGlobal(env, IA_DIA_GLOBAL), JANELA_DIA],
     ];
     const deb = await debitarCotas(env, cotas, t, limitar);
-    if (!deb.ok) return erro("limite diario", 429);
-    const cfg = configurarLlm(env);
-    if (!cfg.ok) { await deb.devolver(); return erro("ia sem configuracao", 503); }
+    if (!deb.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: ambienteRuntime(env),
+        recurso: "escolha_legendas",
+        provedor: "nenhum",
+        modelo: "cota",
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro("limite diario", 429);
+    }
+    const cfg = await resolverConfigRuntime(env, "escolha_legendas");
+    if (!cfg.ok) {
+      await deb.devolver();
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente || ambienteRuntime(env),
+        recurso: "escolha_legendas",
+        provedor: cfg.provedor || "nenhum",
+        modelo: cfg.modelo || "indisponivel",
+        status: "erro",
+        erro_codigo: cfg.erro_codigo || "sem_chave",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro("ia sem configuracao", 503);
+    }
     const carga = {
       titulo: pedido.titulo, tipo: pedido.tipo,
       temporada: pedido.temporada, episodio: pedido.episodio,
       idioma_alvo: pedido.idioma_alvo, edicao: pedido.edicao ?? null,
       duracao_seg: pedido.duracao_seg ?? null, candidatas: pedido.candidatas,
     };
-    const res = await chamarLlmJson(cfg, PROMPT_LEGENDA, carga, fetchFn);
-    if (!res.ok) { await deb.devolver(); return erro("ia indisponivel", res.status); }
     const ids = new Set(pedido.candidatas.map((c) => c.id));
-    const fin = validarRespostaLegenda(res.texto, ids);
-    if (!fin.ok) { await deb.devolver(); return erro("ia invalida", fin.status); }
-    return json({ ...fin.resposta, conjunto: pedido.conjunto });
+    const res = await executarLlm({
+      env,
+      ctx,
+      cfg,
+      recurso: "escolha_legendas",
+      sistema: PROMPT_LEGENDA,
+      usuario: JSON.stringify(carga),
+      temperature: 0.2,
+      maxTokens: cfg.modo === "admin" ? cfg.max_tokens : 2000,
+      jsonMode: true,
+      validar: (txt) => validarRespostaLegenda(txt, ids),
+      agora,
+      fetchFn,
+    });
+    if (!res.ok) {
+      await deb.devolver();
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return erro(res.erro_codigo, 429);
+      }
+      return erro(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
+    }
+    return json({ ...res.validado.resposta, conjunto: pedido.conjunto });
   } catch {
     return erro("ia falhou", 500);
   }
@@ -634,12 +701,28 @@ async function cacheTraducaoGravar(env, chave, falas, ttlSeg) {
 }
 
 export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
+  const inicioMs = Date.now();
   try {
     if (!env?.FAROL_SAL) return erro("ia sem configuracao", 503);
     if (!llmLigado(env)) return erro("ia desligada", 503);
     const val = validarPedidoTraduzir(corpo);
-    if (!val.ok) return erro(val.erro, 400);
+    if (!val.ok) {
+      if (val.erro === "traducao requer consentimento") {
+        registrarTelemetria(env, ctx, {
+          ts: agora(),
+          ambiente: ambienteRuntime(env),
+          recurso: "traducao",
+          provedor: "nenhum",
+          modelo: "consentimento",
+          status: "erro",
+          erro_codigo: "sem_consentimento",
+          latencia_ms: 0,
+          unit_type: "none",
+        });
+      }
+      return erro(val.erro, 400);
+    }
     const { pedido } = val;
     const t = agora();
     const pessoa_h = await contaHmac(env, quem);
@@ -647,8 +730,21 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     // Cache ANTES de qualquer cota: repetir traducao ja feita nao precisa de
     // inferencia nenhuma, entao quota esgotada nao pode derrubar o que esta
     // guardado (plano §4.4 — evitar segunda cobranca pela mesma repeticao).
-    const cfg = configurarLlm(env);
-    if (!cfg.ok) return erro("ia sem configuracao", 503);
+    const cfg = await resolverConfigRuntime(env, "traducao");
+    if (!cfg.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente || ambienteRuntime(env),
+        recurso: "traducao",
+        provedor: cfg.provedor || "nenhum",
+        modelo: cfg.modelo || "indisponivel",
+        status: "erro",
+        erro_codigo: cfg.erro_codigo || "desligado",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro(cfg.erro_codigo === "desligado" ? "traducao desligada" : "ia sem configuracao", 503);
+    }
     // O cache e por conta+PERFIL (plano §4.4): o hmac do pedido inteiro do
     // perfil entra na chave — dois perfis da mesma conta nunca dividem traducao.
     const perfil_h = await hmacHex(env.FAROL_SAL, String(quem.id));
@@ -663,7 +759,25 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     const cacheado = await cacheTraducaoLer(env, chaveCache);
     if (cacheado) {
       const fin = validarRespostaTraduzir(JSON.stringify({ falas: cacheado }), ids);
-      if (fin.ok) return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 1 });
+      if (fin.ok) {
+        registrarTelemetria(env, ctx, {
+          ts: t,
+          ambiente: cfg.ambiente,
+          recurso: "traducao",
+          provedor: cfg.provedor,
+          modelo: cfg.modelo,
+          status: "ok",
+          erro_codigo: null,
+          latencia_ms: Math.max(0, Date.now() - inicioMs),
+          cache_hit: 1,
+          fallback_used: 0,
+          input_tokens: null,
+          output_tokens: null,
+          billable_units: 0,
+          unit_type: "none",
+        });
+        return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 1 });
+      }
     }
 
     // Perda de cache: agora sim debita. Cotas de requisicao por conta e global,
@@ -673,7 +787,20 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
       ["ia_traduzir:dia", tetoGlobal(env, IA_DIA_GLOBAL), JANELA_DIA],
     ];
     const deb = await debitarCotas(env, cotas, t, limitar);
-    if (!deb.ok) return erro("limite diario", 429);
+    if (!deb.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente,
+        recurso: "traducao",
+        provedor: cfg.provedor,
+        modelo: cfg.modelo,
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro("limite diario", 429);
+    }
 
     // Cota de caracteres ATOMICA e ANTES da inferencia: o upsert com RETURNING
     // debita no mesmo passo em que mede — duas traducoes concorrentes nao
@@ -698,6 +825,17 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     if ((rowChars?.n ?? IA_TRADUZIR_CHARS_DIA + 1) > IA_TRADUZIR_CHARS_DIA) {
       await devolverChars();
       await deb.devolver();
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente,
+        recurso: "traducao",
+        provedor: cfg.provedor,
+        modelo: cfg.modelo,
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
       return erro("limite diario de traducao", 429);
     }
     const falhar = async (mensagem, status) => {
@@ -710,13 +848,31 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
       idioma_origem: pedido.idioma_origem, idioma_alvo: pedido.idioma_alvo,
       titulo: pedido.titulo, falas: Object.fromEntries(pedido.blocos.map((b) => [b.id, b.texto])),
     };
-    const res = await chamarLlmJson(cfg, PROMPT_TRADUZIR, carga, fetchFn);
-    if (!res.ok) return falhar("ia indisponivel", res.status);
-    const fin = validarRespostaTraduzir(res.texto, ids);
-    if (!fin.ok) return falhar("ia invalida", fin.status);
+    const res = await executarLlm({
+      env,
+      ctx,
+      cfg,
+      recurso: "traducao",
+      sistema: PROMPT_TRADUZIR,
+      usuario: JSON.stringify(carga),
+      temperature: 0.2,
+      maxTokens: cfg.modo === "admin" ? cfg.max_tokens : 2000,
+      jsonMode: true,
+      billableUnits: pedido.chars,
+      unitType: "tokens",
+      validar: (txt) => validarRespostaTraduzir(txt, ids),
+      agora,
+      fetchFn,
+    });
+    if (!res.ok) {
+      if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
+        return falhar(res.erro_codigo, 429);
+      }
+      return falhar(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
+    }
 
-    await cacheTraducaoGravar(env, chaveCache, fin.resposta.falas, 30 * JANELA_DIA);
-    return json({ falas: fin.resposta.falas, conjunto: pedido.conjunto, cache: 0 });
+    await cacheTraducaoGravar(env, chaveCache, res.validado.resposta.falas, 30 * JANELA_DIA);
+    return json({ falas: res.validado.resposta.falas, conjunto: pedido.conjunto, cache: 0 });
   } catch {
     return erro("ia falhou", 500);
   }

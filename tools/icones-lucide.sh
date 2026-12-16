@@ -68,6 +68,7 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
+image-off columns-2 file-pen folder chevron-left
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

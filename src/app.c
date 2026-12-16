@@ -7413,6 +7413,8 @@ static void trocaDeTituloSeSolicitada(void) {
     // encerra o player antes; este faz o mesmo.
     // Pedido de um MENU (segurar OK numa lista): o titulo chegou, abre o menu.
     if (novo >= 0 && ctxlista_tomar(novo)) novo = -1;
+    // Pedido de "Reproduzir" em item tmdb: do Ver tudo (B8): preserva intencao.
+    if (novo >= 0 && vertudo_tomar_titulo_tmdb(novo)) novo = -1;
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
       if (podeAbrirPorIndice(c)) {
@@ -10709,8 +10711,25 @@ void app_atualizar(float dt, Uint32 agora) {
       // Colecoes sem Trakt (Fluxo 06, B1-05): "Connect Trakt" leva a conta do Trakt em Ajustes.
       menu_fechar();
       ajustes_abrir_no_trakt();
-      trocarTela(TELA_AJUSTES);
+      abrirTelaFilha(TELA_AJUSTES);
       menu_definir_destino(MENU_AJUSTES);
+    } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_mdblist()) {
+      // Listas sem MDBList (Fluxo 06, B3-03): abre Ajustes na configuracao de MDBList
+      // preservando retorno limpo para a Biblioteca com recalculo em biblioteca_retomar().
+      AjusteBuscaResultado mdbRes[4];
+      int mdbN = ajustes_buscar("Chave do MDBList", mdbRes, 4);
+      if (mdbN <= 0) mdbN = ajustes_buscar("MDBList", mdbRes, 4);
+      menu_fechar();
+      if (mdbN > 0) ajustes_abrir_opcao(mdbRes[0].op);
+      else ajustes_abrir_no_trakt();
+      abrirTelaFilha(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
+    } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_explorar()) {
+      // Lista vazia / "Para ver" vazio (Fluxo 06, B1-05 / B4-02): navega para
+      // Explorar preservando retorno limpo para a Biblioteca via pilha de rotas.
+      menu_fechar();
+      abrirTelaFilha(TELA_EXPLORAR);
+      menu_definir_destino(MENU_EXPLORAR);
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_abrir(&idx)) {
       abrirPorIndice(idx);
     } else if (tela == TELA_PERFIL) {
@@ -11977,6 +11996,12 @@ void app_atualizar(float dt, Uint32 agora) {
       it.meta   = ci ? ci->meta : NULL;
       abrirTitulo(&it, 0, 1);
     } }
+  // Botao "Reproduzir" do painel lateral de "Ver tudo" (Fluxo 06, B8): abre o
+  // titulo e dispara o fluxo real de reproducao/fontes sem afetar Detalhe.
+  { int idx = vertudo_pediu_reproduzir();
+    if (idx >= 0 && abrirPorIndice(idx))
+      detail_pedir_reproduzir();
+  }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
   switch (tela) {
@@ -12281,7 +12306,8 @@ static void desenharTelas(Uint32 agora) {
     // assim que o painel comeca a fechar.
     { int podeParar = tela == TELA_HOME && !detail_aberto() && !vertudo_aberta() &&
                       (!ctx_aberto() || ctx_do_painel()) && !menu_aberto() &&
-                      !player_mini_ativo();
+                      !player_mini_ativo() && !gfx_snap_ativo() &&
+                      !spot_aberto() && !registro_aberto();
       spainel_fundo(podeParar, cat_revisao(), desenharAtrasDoPainel, &agora); }
     // Depois do menu: as duas camadas de "Salvos" escurecem a tela inteira e
     // tem de ficar por cima de tudo que a home desenhou, inclusive da rail.
