@@ -625,8 +625,12 @@ static int serve(const char *candidato) {
   return 1;
 }
 
+#ifndef NV_DADOS_TEMP_DIR
+#define NV_DADOS_TEMP_DIR "/media/developer/temp"
+#endif
+
 void dados_iniciar(const char *dirArte) {
-  char lar[512], envLar[512], arteLar[512];
+  char lar[512], envLar[512], arteLar[512], tempLar[512];
   int isolado = strcmp(NV_APP_ID, NV_APP_ID_PRODUCTION) != 0;
   const char *env = getenv("NUVIO_DADOS");
   const char *home = getenv("HOME");
@@ -695,8 +699,16 @@ void dados_iniciar(const char *dirArte) {
     int size = snprintf(lar, sizeof lar, isolado ? "%s/.%s" : "%s/.nuvio", home, NV_APP_ID);
     if (size > 0 && size < (int)sizeof lar) candidatos[n++] = lar;
   }
-  // The debug package never probes or reads the production developer folder.
-  candidatos[n++] = isolado ? "/media/developer/temp/" NV_APP_ID : "/media/developer/temp/nuvio";
+  // A pasta do PROPRIO APP antes do temp de desenvolvedor (#1183): no webOS
+  // o diretorio da instalacao e o armazenamento persistente canonico do app
+  // jailed, enquanto /media/developer/temp e — como o nome diz — area de
+  // rascunho de modo desenvolvedor, sem garantia de sobreviver ao ciclo de
+  // desligar/ligar. Preferir o temp fazia a sessao morrer a cada arranque na
+  // TV — e so ela aparecia no relato, porque perfis, ajustes e progresso
+  // ressincronizam da conta depois do login e ninguem nota a perda local.
+  // Onde o pacote e so-leitura de verdade (Tizen MEMFS/.wgt), a sonda serve()
+  // reprova o dirArte e o temp segue como reserva: a ordem nova so muda quem
+  // tem os dois gravaveis, que e exatamente o caso do webOS.
   if (dirArte && *dirArte) {
     if (!isolado) candidatos[n++] = dirArte;
     else {
@@ -704,6 +716,10 @@ void dados_iniciar(const char *dirArte) {
       if (size > 0 && size < (int)sizeof arteLar) candidatos[n++] = arteLar;
     }
   }
+  // The debug package never probes or reads the production developer folder.
+  { int size = snprintf(tempLar, sizeof tempLar, isolado ? NV_DADOS_TEMP_DIR "/" NV_APP_ID
+                                                         : NV_DADOS_TEMP_DIR "/nuvio");
+    if (size > 0 && size < (int)sizeof tempLar) candidatos[n++] = tempLar; }
 
   for (i = 0; i < n; i++) {
     if (serve(candidatos[i])) {

@@ -2046,7 +2046,9 @@ int main(int argc, char **argv) {
   // mundos, porque some sem erro.
   //
   // `dirDados` e a pasta descoberta por dados_iniciar: /nuvio (IDBFS) no Tizen,
-  // ~/.nuvio ou /media/developer/temp/nuvio nos outros. Quando nenhuma serve, a
+  // ~/.nuvio, a pasta do proprio app ou /media/developer/temp/nuvio nos outros
+  // (nesta ordem — #1183: o temp nao e armazenamento persistente). Quando
+  // nenhuma serve, a
   // propria dados_iniciar ja escolheu dirArte como ultimo recurso e as duas
   // voltam a coincidir — que e exatamente o comportamento de hoje.
   const char *dirDados = dados_dir()[0] ? dados_dir() : dirArte;
