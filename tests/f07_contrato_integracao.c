@@ -832,12 +832,17 @@ int main(void) {
 // Teste #7: G-03 PIN errado/sem rede; G-12 foco inicial Manter; G-02 vs G-05 Back
 #elif F07_INTEG_PARTE == 6
 #include "../src/perfilsel.c"
+#include "../src/perfis8.c"
 
-static ContaPerfil gPs[2] = {
+static ContaPerfil gPs[8] = {
   { .indice = 1, .nome = "Henrique" },
-  { .indice = 2, .nome = "Clara", .temPin = 1 }
+  { .indice = 2, .nome = "Clara", .temPin = 1 },
+  { .indice = 3, .nome = "P3" }, { .indice = 4, .nome = "P4" },
+  { .indice = 5, .nome = "P5" }, { .indice = 6, .nome = "P6" },
+  { .indice = 7, .nome = "P7" }, { .indice = 8, .nome = "P8" }
 };
 static int gTotal = 2, gAtivo = 1, gPinConfirmado = 1, gLogado = 1, gPinRet = 0;
+static int gArranquePronto, gArranqueManter;
 static SyncEstado gSyncSt = SYNC_RODANDO;
 
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < gTotal ? &gPs[i] : NULL; }
@@ -847,9 +852,9 @@ uint64_t perfis_identidade_geracao(void) { return 1u; }
 int perfis_identidade_atual(uint64_t g) { return g == 1u; }
 uint64_t perfis_sessao_geracao(void) { return 1u; }
 int perfis_sessao_atual(uint64_t g) { return g == 1u; }
-int perfis_arranque_automatico_pronto(void) { return 0; }
-void perfis_arranque_automatico_manter(void) {}
-int perfis_indice_livre(void) { return 3; }
+int perfis_arranque_automatico_pronto(void) { return gArranquePronto; }
+void perfis_arranque_automatico_manter(void) { gArranqueManter++; }
+int perfis_indice_livre(void) { return gTotal < CONTA_PERFIL_MAX ? gTotal + 1 : 0; }
 int sessao_logada(void) { return gLogado; }
 SyncEstado sync_estado(void) { return gSyncSt; }
 void perfisedit_abrir(int add) { (void)add; }
@@ -928,7 +933,24 @@ int main(void) {
   key(SDLK_ESCAPE);
   CHECK(sair == -1);                     // G-05: Back direto
 
-  puts("[PASS] Teste #7 (G-03 PIN errado/sem rede + G-02 8s Back->Login+OK vs G-05 Back direto)");
+  // Regressão Devin Review: o arranque automático confirmado também conclui
+  // no ramo Perfis 8/8, atravessando pela transição p8_enter em vez de ficar
+  // parado esperando um OK manual.
+  gTotal = CONTA_PERFIL_MAX; gLogado = 1; gSyncSt = SYNC_PRONTO;
+  pinDe = -1; preparando = verificando = concluido = 0;
+  arranqueAutomatico = 1;
+  gArranquePronto = 1; gArranqueManter = 0;
+  p8Ativo = 0;
+  memset(&p8Cena, 0, sizeof p8Cena);
+  perfilsel_atualizar(0.016f, 21000u);
+  CHECK(concluido == 1);
+  CHECK(gArranqueManter == 1);
+  CHECK(p8EntradaIdentidade != 0 && p8IdentidadeVista == p8EntradaIdentidade);
+  CHECK(p8Cena.entering);
+  arranqueAutomatico = 0;
+  p8Ativo = 0;
+
+  puts("[PASS] Teste #7 (G-03 PIN errado/sem rede + G-02 8s Back->Login+OK vs G-05 Back direto + arranque P8)");
   return 0;
 }
 #endif

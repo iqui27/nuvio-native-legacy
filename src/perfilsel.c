@@ -1794,6 +1794,23 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   anim_borda_passo(&pinBordaY, dt, reduzida);
   contAtualizar();
 
+  // A dispensa do último perfil vale nos dois modos do seletor. Sem este
+  // bloco antes do ramo P8, uma conta cheia (8/8) retornava cedo e nunca
+  // concluía o arranque automático já confirmado pelo sync.
+  {
+    int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();
+    if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 && arranquePronto) {
+      perfis_arranque_automatico_manter();
+      if (p8Ativo) {
+        p8EntradaIdentidade = perfis_identidade_geracao();
+        p8IdentidadeVista = p8EntradaIdentidade;
+        if (P8_TEM(p8_enter)) p8_enter(&p8Cena);
+      }
+      concluido = 1;
+      return;
+    }
+  }
+
   if (p8Ativo) {
     float alvoPin = pinDe >= 0 ? 1 : 0;
     float passoPin = dt * 1000 / NV_MOTION_FADE_REDUCED_MS;
@@ -1990,16 +2007,9 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // O MODAL ABERTO SEGURA A TELA: dispensa-la por cima dele fecharia a
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
-  {
-    int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();
-    if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
-        (perfis_sem_escolha() || arranquePronto)) {
-      // A dispensa automática atravessa a revalidação seguinte sem virar
-      // escolha explícita: o sync zera o snapshot de PIN enquanto busca os
-      // perfis, mas a lista confirmada ainda pode remover/proteger o perfil.
-      if (arranquePronto) perfis_arranque_automatico_manter();
-      concluido = 1;
-    }
+  if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
+      perfis_sem_escolha()) {
+    concluido = 1;
   }
 }
 
