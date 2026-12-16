@@ -17,6 +17,7 @@
 // devolve de um gesto manual (ou a entrada do player que chega DEPOIS do
 // check otimista) casa pela hb e vira ajuste, nunca segundo credito.
 #include "farolsinal.h"
+#include "senserede.h"
 #include "dados.h"
 #include "dormiu.h"
 #include "farolanel.h"
@@ -3476,6 +3477,7 @@ static void *fioTrab(void *u) {
 void farolsinal_passo(int momentoBom) {
   int i, perfil, varre, pronto;
   long long agora;
+  sense_rede_passo();
   TRAVA();
   pronto = garante_i();      // so agenda a troca; a E/S fica no fio de tras
   perfil = S.perfil; agora = agoraS();

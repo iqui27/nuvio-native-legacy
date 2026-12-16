@@ -452,6 +452,46 @@ static int qrFolha;         // 1 = aberta
 static int qrFolhaFoco;     // 0 = Concluido, 1 = Tentar de novo (em falha)
 static int qrFolhaNuvem;    // 1 = upload nuvem iniciado
 
+// Transicao interna T (superficie unica 55% -> 100% em 160 ms, corte em RM)
+#define RG_TROCA_MS 160.0f
+static int    envFolhaEstAnt = -1;
+static Uint32 envFolhaTrocaIni;
+static int    envFolhaTrocaAtiva;
+static int    qrFolhaEstAnt = -1;
+static Uint32 qrFolhaTrocaIni;
+static int    qrFolhaTrocaAtiva;
+
+static float rgTrocaAlfa(int *estAnt, Uint32 *ini, int *ativa, int estAtual) {
+  int red = ajustes_animacoes_reduzidas();
+  Uint32 agora = SDL_GetTicks();
+  if (*estAnt < 0) {
+    *estAnt = estAtual;
+    *ativa = 0;
+    return 1.0f;
+  }
+  if (estAtual != *estAnt) {
+    *estAnt = estAtual;
+    if (red) {
+      *ativa = 0;
+      return 1.0f;
+    }
+    *ini = agora;
+    *ativa = 1;
+    return modal21_crossfade(0.0f, RG_TROCA_MS, 0);
+  }
+  if (!*ativa) return 1.0f;
+  if (red) {
+    *ativa = 0;
+    return 1.0f;
+  }
+  float dec = (float)(Uint32)(agora - *ini);
+  if (dec >= RG_TROCA_MS) {
+    *ativa = 0;
+    return 1.0f;
+  }
+  return modal21_crossfade(dec, RG_TROCA_MS, 0);
+}
+
 // Contadores de ordem Z para verificacao automatizada de B2
 static int rgZOrdemSeq, rgZPainel, rgZQr, rgZEnviar;
 
@@ -563,6 +603,8 @@ static void fecharQrFolha(void) {
   qrFolha = 0;
   qrFolhaFoco = 0;
   qrFolhaNuvem = 0;
+  qrFolhaEstAnt = -1;
+  qrFolhaTrocaAtiva = 0;
   celb_fechar_dono(CELB_LOG);
   logcloud_esquecer();
 }
@@ -570,9 +612,13 @@ static void fecharQrFolha(void) {
 static void abrirQrFolha(void) {
   if (!qrPermitido()) return;
   envFolha = 0;
+  envFolhaEstAnt = -1;
+  envFolhaTrocaAtiva = 0;
   qrFolha = 1;
   qrFolhaFoco = 0;
   qrFolhaNuvem = 0;
+  qrFolhaEstAnt = -1;
+  qrFolhaTrocaAtiva = 0;
 #ifdef REGISTRO_TESTE
   if (regTesteQrUrl && regTesteQrUrl[0]) return;
 #endif
@@ -614,6 +660,7 @@ static void rgPontAcaoAtivar(int a, int b) {
     else pausar(foco >= 0 ? foco : nVis - 1);
   } else if (a == RG_ACAO_ENVIAR) {
     envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+    envFolhaEstAnt = -1; envFolhaTrocaAtiva = 0;
   } else if (a == RG_ACAO_QR) {
     abrirQrFolha();
   }
@@ -967,6 +1014,8 @@ int registro_evento(const SDL_Event *e) {
           envFolha = 1;
           envFolhaFase = 0;
           envFolhaFoco = 0;
+          envFolhaEstAnt = -1;
+          envFolhaTrocaAtiva = 0;
         } else if (acaoFoco == RG_ACAO_QR) {
           abrirQrFolha();
         }
@@ -1113,6 +1162,7 @@ void registro_teste_abrir_s09(void) {
   if (!aberto) abrir();
   fecharQrFolha();
   envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+  envFolhaEstAnt = -1; envFolhaTrocaAtiva = 0;
 }
 void registro_teste_abrir_s10(void) {
   if (!aberto) abrir();

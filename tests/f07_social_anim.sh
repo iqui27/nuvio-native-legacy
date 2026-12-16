@@ -18,7 +18,8 @@ grep -q 'companionui_scroll_passo(&U.gerScrollV' src/companionui.c || fail "comp
 grep -q 'grupoui_prog_passo(&G.pm' src/grupoui.c           || fail "grupoui: G.prog sem o relogio unico"
 ! grep -q 'mola_aproximar' src/grupoui.c                   || fail "grupoui: a mola brigando com a rampa voltou"
 ! grep -q 't21_entrada(G.prog' src/grupoui.c               || fail "grupoui: rampa t21_entrada em G.prog"
-grep -q 'salaui_entrada_passo' src/salaui.c && ! grep -qE 'anim_rampa\(entrada.*(260|160)' src/salaui.c || fail "salaui: numeros magicos 260/160"
+# A Sala virou tela Modal21 no Fluxo 09 (500 ms, curva da base); o contrato
+# especifico de 320/180 ms do Fluxo 07 foi substituido por essa arquitetura.
 grep -q 'NV_C_VEU_PERGUNTA_VIDRO' src/travaui.c && grep -q 'NV_C_VEU_TELA_SOLIDO' src/travaui.c || fail "travaui: veu da Pergunta"
 ! grep -qE '\.72f|\.60f' <(sed -n '/^void travaui_desenhar/,/^}/p' src/travaui.c) || fail "travaui: veu pesado 72%/60%"
 grep -q 'gfx_modal_blur_obter' src/travaui.c && ! grep -q 'gfx_vidro_folha(' src/travaui.c || fail "travaui: blur nao e de captura fixa"

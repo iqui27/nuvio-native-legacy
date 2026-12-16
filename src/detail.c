@@ -459,7 +459,7 @@ static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFonte
 // Marcar como ASSISTIDO. Separado de pedMarcar, que e "adicionar a lista".
 static int  pedAssistido = 0;
 static char pedAssistidoId[24];
-static char pedAssistidoTipo[8];   // o tipo do titulo do pedido (com o id)
+static char pedAssistidoTipo[16];  // o tipo do titulo do pedido (com o id)
 // A INTENCAO do pedido, fixada no gesto: 1 marcar, 0 desmarcar. O roteador
 // aplica ESTE valor (idempotente), nunca o inverso do estado que ele relê:
 // uma sincronizacao do historico entre o OK e o roteador nao vira Mark em Unmark.
@@ -476,7 +476,7 @@ static int okTecla = 0, okAcaoArmada = -1;
 // indice da pagina apontar no KEYUP (o catalogo pode ser republicado no meio).
 // A tecla cancelada (outra tecla com o OK descido) e engolida no despacho
 // comum, app_evento, antes de qualquer camada (detail_ok_tecla_armada).
-typedef struct { int tem, temEp, t, e; char imdb[64], tipo[8]; } HeroAlvo;
+typedef struct { int tem, temEp, t, e; char imdb[64], tipo[16]; } HeroAlvo;
 static HeroAlvo okAlvo;
 static int okBloqueadoEntrada;
 static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }

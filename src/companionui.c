@@ -15,6 +15,14 @@
 #include "ponteiro.h"
 #include "teclavoltar.h"
 #include "text.h"
+#ifndef TESTE_UI
+#include "celular.h"
+#include "faroltexto.h"
+#include "farolvozui.h"
+#include "modal21_topo.h"
+#include "conviteui.h"
+#include "okgesto.h"
+#endif
 
 #define NV_ESCALA_TELA_ATIVA
 #define NV_TXT_TELA
@@ -472,8 +480,160 @@ static int evento_real(const SDL_Event *e) {
   return 0;
 }
 
+#ifndef TESTE_UI
+/* E03/E03a. O Farol continua dono da sessão local, da revisão e da volta.
+ * A folha só intercepta FV_QR. Não disputa a fila com a Busca comum. */
+static struct {
+  Modal21P5 folha;
+  char nome[COMP_NOME_MAX];
+  char texto[COMP_CONSULTA_MAX];
+  int foco, qr, saindo, teclado;
+  float trocaMs;
+} buscaVoz;
+static OkGesto gestoBusca;
+
+int companionui_busca_folha(void) {
+  return farolvozui_estado() == FV_QR;
+}
+
+int companionui_busca_ativa(void) {
+  return companionui_busca_folha() && buscaVoz.nome[0] && !buscaVoz.qr && !buscaVoz.saindo;
+}
+
+const char *companionui_busca_consulta(void) {
+  return companionui_busca_ativa() ? buscaVoz.texto : "";
+}
+
+void companionui_busca_reset(void) {
+  if (buscaVoz.qr) celb_qr_soltar();
+  memset(&buscaVoz, 0, sizeof buscaVoz);
+  memset(&gestoBusca, 0, sizeof gestoBusca);
+}
+
+static GfxRect buscaDestino(int qr) {
+  return modal21_p5_destino_folha(MODAL21_FOLHA_W, qr ? 455.0f : 329.0f);
+}
+
+static void buscaIniciar(void) {
+  if (buscaVoz.folha.estado != M21_FECHADO || buscaVoz.saindo) return;
+  buscaVoz.qr = !companion_convidar_perfil(COMP_MOTIVO_BUSCA, buscaVoz.nome, sizeof buscaVoz.nome);
+  /* No TPK, o QR também pode ter sido aberto pelo teclado da TV. */
+  buscaVoz.teclado = !strcmp(farolvozui_rotulo_botao(), FT_ACAO_TECLADO_TV);
+  buscaVoz.trocaMs = 160.0f;
+  modal21_p5_abrir(&buscaVoz.folha, MODAL21_FORMA_FOLHA, modal21_p5_origem_padrao(),
+                   0, buscaDestino(buscaVoz.qr), NV_R_ISLAND, 1, 0, ajustes_animacoes_reduzidas());
+}
+
+static void buscaLerEdicao(void) {
+  char valor[COMP_CONSULTA_MAX];
+  if (companionui_busca_ativa() && companion_pegar_busca(valor, sizeof valor))
+    copiar_ui_str(buscaVoz.texto, sizeof buscaVoz.texto, valor);
+}
+
+static int buscaTemFrase(void) {
+  return buscaVoz.texto[strspn(buscaVoz.texto, " \r\n\t")] != 0;
+}
+
+int companionui_busca_comando(const char *texto) {
+  if (!companionui_busca_ativa()) return 0;
+  if (texto && texto[0])
+    copiar_ui_str(buscaVoz.texto, sizeof buscaVoz.texto, texto);
+  return 1;
+}
+
+static void buscaSair(void) {
+  buscaVoz.saindo = 1;
+  modal21_p5_fechar(&buscaVoz.folha);
+}
+
+static const char *buscaAlternativa(void) {
+  if (!buscaVoz.qr) return i18n("Usar código QR");
+  return buscaVoz.teclado && !buscaVoz.nome[0] ? i18n(FT_ACAO_TECLADO_TV) : NULL;
+}
+
+static void buscaAtivar(int foco, int ignorado) {
+  (void)ignorado;
+  if (!companionui_busca_folha() || !modal21_p5_pode_ativar(&buscaVoz.folha)) return;
+  if (foco && buscaVoz.qr) {
+    if (buscaAlternativa() && farolvozui_abrir(farolvozui_volta_fase()))
+      companionui_busca_reset();
+    return;
+  }
+  if (foco) {
+    buscaVoz.qr = 1;
+    buscaVoz.foco = 0;
+    buscaVoz.texto[0] = 0;
+    buscaVoz.nome[0] = 0;
+    buscaVoz.folha.destino = buscaDestino(1);
+    buscaVoz.folha.curRect = buscaVoz.folha.destino;
+    buscaVoz.trocaMs = (buscaVoz.folha.reduzida || ajustes_animacoes_reduzidas()) ? 160.0f : 0.0f;
+    return;
+  }
+  buscaLerEdicao();
+  if (companionui_busca_ativa() && buscaTemFrase()) {
+    if (farolvozui_abrir_texto(buscaVoz.texto, farolvozui_volta_fase()))
+      memset(&buscaVoz, 0, sizeof buscaVoz);
+    return;
+  }
+  buscaSair();
+}
+
+int companionui_busca_evento(const SDL_Event *e) {
+  if (!e) return 0;
+  int folha = companionui_busca_folha();
+  /* Um OK que abriu a revisão não pode também confirmar a busca. */
+  if (okgesto_filtrar(&gestoBusca, e, folha ? 1 : -1, folha)) return 1;
+  if (!folha) return 0;
+  buscaIniciar();
+  if (buscaVoz.saindo) return 1;
+  int ativar = 0;
+  if (modal21_p5_evento(&buscaVoz.folha, e, &ativar, NULL)) {
+    if (buscaVoz.folha.estado == M21_FECHANDO || buscaVoz.folha.estado == M21_FECHADO)
+      buscaVoz.saindo = 1;
+    else if (ativar) buscaAtivar(buscaVoz.foco, 0);
+  } else if (e->type == SDL_KEYDOWN) {
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_DELETE && !e->key.repeat) buscaSair();
+    if (k == SDLK_LEFT || k == SDLK_UP) buscaVoz.foco = 0;
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) buscaVoz.foco = buscaAlternativa() != NULL;
+  }
+  return 1;
+}
+
+int companionui_busca_atualizar(float dt, Uint32 agora, int *abriu, int *voltar) {
+  if (!companionui_busca_folha()) return 0;
+  buscaIniciar();
+  Modal21P5 *folha = &buscaVoz.folha;
+  modal21_p5_atualizar(folha, dt);
+  if (buscaVoz.saindo) {
+    if (folha->estado == M21_FECHADO) {
+      farolvozui_fechar();
+      companionui_busca_reset();
+      if (voltar) *voltar = 1;
+    }
+    return 1;
+  }
+  buscaLerEdicao();
+  if (buscaVoz.trocaMs < 160.0f) {
+    if (folha->reduzida || ajustes_animacoes_reduzidas()) {
+      buscaVoz.trocaMs = 160.0f;
+    } else if (dt > 0.0f) {
+      buscaVoz.trocaMs += dt * 1000.0f;
+      if (buscaVoz.trocaMs > 160.0f) buscaVoz.trocaMs = 160.0f;
+    }
+  }
+  farolvozui_atualizar(dt, agora, abriu, voltar);
+  if (!companionui_busca_folha()) companionui_busca_reset();
+  return 1;
+}
+#endif
+
 void companionui_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas_usuario();
+#ifndef TESTE_UI
+  /* O app publica o estado e atualiza a Busca de fundo antes do Resolver. */
+  buscaLerEdicao();
+#endif
   if (U.modo == COMP_UI_FECHADA && !U.aberta) return;
 
   if (red) {
@@ -570,6 +730,132 @@ void companionui_atualizar(float dt, Uint32 agora) {
 }
 
 /* --- Rendering helpers --------------------------------------------------- */
+
+#ifndef TESTE_UI
+typedef struct {
+  const char *nome, *url, *hora, *inicial, *texto, *alternativa;
+  unsigned corBadge;
+  int foco, qr;
+  float trocaA;
+} BuscaQuadro;
+
+static void buscaLinha(TxtEstilo estilo, const char *texto, float x, float cy,
+                       float largura, unsigned cor, float a) {
+  TxtLinha l = txt_linha_corta_bruta(estilo, texto, GFX_TOK_BYTES(cor), 255, largura);
+  txt_desenhar_alpha(l, x, cy - l.h * 0.5f, a * GFX_TOK_A(cor));
+}
+
+static void buscaRelogio(const BuscaQuadro *q, GfxRect box, float a) {
+  float direita = box.x + box.w - 22.0f, cy = box.y + 32.0f;
+  if (q->inicial && q->inicial[0]) {
+    GfxRect avatar = { direita - 36.0f, cy - 18.0f, 36.0f, 36.0f };
+    unsigned cor = q->corBadge ? q->corBadge : NV_C_PROFILE_1;
+    gfx_cor(avatar, 0.5f, GFX_TOK_RGB(cor), a);
+    gfx_cor(avatar, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+    TxtLinha ini = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, q->inicial,
+                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 32.0f);
+    txt_desenhar_alpha(ini, avatar.x + (avatar.w - ini.w) * 0.5f, cy - ini.h * 0.5f, a);
+    direita = avatar.x - 15.0f;
+    gfx_cor((GfxRect){ direita, cy - 10.0f, 1.0f, 20.0f }, 0,
+            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), a * GFX_TOK_A(NV_C_GLASS_DIVIDER));
+    direita -= 14.0f;
+  }
+  if (q->hora && q->hora[0]) {
+    TxtLinha hora = txt_linha(TXT_PAPEL_BODY, q->hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(hora, direita - hora.w, cy - hora.h * 0.5f, a);
+  }
+}
+
+static void buscaEstado(const char *texto, float x, float cy, float largura, float pulso, float a) {
+  gfx_cor((GfxRect){ x, cy - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a * pulso);
+  buscaLinha(TXT_PAPEL_BODY, texto, x + 22.0f, cy, largura - 22.0f, NV_C_GLASS_FG_66, a);
+}
+
+static GfxRect buscaBotao(GfxRect box, const char *alternativa) {
+  float x = box.x + 32.0f, y = box.y + box.h - 32.0f - MODAL21_BOTAO_H;
+  float largura = 282.0f;
+  if (alternativa) {
+    x += largura + MODAL21_BOTAO_GAP;
+    largura = fminf(largura, modal21_botao_largura(alternativa, NULL));
+  }
+  return (GfxRect){ x, y, largura, MODAL21_BOTAO_H };
+}
+
+static void buscaDesenharQuadro(const Modal21P5 *folha, const BuscaQuadro *q, Uint32 agora, float alpha) {
+  modal21_p5_desenhar_fundo(folha, alpha);
+  GfxRecorteAnt recorte = modal21_p5_recorte_iniciar(folha);
+  if (ajustes_vidro())
+    gfx_cor(folha->curRect, folha->curRaio / folha->curRect.h, GFX_TOK_RGB(NV_C_GLASS_MODAL),
+            GFX_TOK_A(NV_C_GLASS_MODAL) * 0.58f * alpha * folha->formaA);
+  buscaRelogio(q, folha->curRect, alpha * folha->formaA);
+  float a = folha->alfaConteudo * alpha;
+  if (a > 0.002f) {
+    GfxRect box = folha->destino;
+    float x = box.x + 32.0f, y = box.y + 129.0f;
+    float pulso = modal21_pulso(agora, folha->reduzida);
+    float ta = a * q->trocaA;
+    buscaLinha(TXT_PAPEL_TITLE, i18n("Digite ou fale"), x, box.y + 32.0f, 384.0f, NV_C_GLASS_FG, a);
+    buscaLinha(TXT_PAPEL_BODY, i18n("Seu celular digita a frase para esta TV."),
+               x, box.y + 90.5f, 576.0f, NV_C_GLASS_FG_66, a);
+    if (!q->qr) {
+      char titulo[COMP_NOME_MAX + 192];
+      snprintf(titulo, sizeof titulo, i18n("Enviado para o celular de %s"), q->nome);
+      gfx_icone((GfxRect){ x + 20.0f, y + 20.0f, 32.0f, 32.0f },
+                "aj_smartphone", GFX_TOK_RGB(NV_C_GLASS_FG), ta);
+      buscaLinha(TXT_PAPEL_TITLE, titulo, x + 96.0f, y + 19.5f, 480.0f, NV_C_GLASS_FG, ta);
+      buscaEstado(q->texto ? q->texto : i18n("Aguardando a frase"),
+                  x + 96.0f, y + 57.0f, 480.0f, pulso, ta);
+    } else {
+      celb_qr_desenhar_placa(q->url, x, y, 198.0f, NV_R_BADGE, ta);
+      buscaEstado(i18n("Aguardando seu celular"), x + 230.0f, y + 99.0f, 346.0f, pulso, ta);
+    }
+    convite_botao(buscaBotao(box, NULL), q->texto ? i18n("Revisar") : i18n("Cancelar"),
+                  NULL, !q->foco, ta);
+    if (q->alternativa)
+      convite_botao(buscaBotao(box, q->alternativa), q->alternativa, NULL, q->foco, ta);
+  }
+  modal21_p5_recorte_encerrar(recorte);
+}
+
+void companionui_busca_previa(const char *nome, const char *url, const char *hora,
+                              const char *inicial, unsigned corBadge, int foco, Uint32 agora) {
+  int qr = !nome || !nome[0];
+  Modal21P5 folha = {0};
+  BuscaQuadro q = { nome, url, hora, inicial, NULL, qr ? NULL : i18n("Usar código QR"),
+                    corBadge, !qr && foco, qr, 1.0f };
+  modal21_p5_abrir(&folha, MODAL21_FORMA_FOLHA, modal21_p5_origem_padrao(), 0,
+                   buscaDestino(qr), NV_R_ISLAND, 1, 0, ajustes_animacoes_reduzidas());
+  modal21_p5_atualizar(&folha, 1.0f);
+  buscaDesenharQuadro(&folha, &q, agora, 1.0f);
+}
+
+static void buscaFocar(int foco, int ignorado) {
+  (void)ignorado;
+  if (companionui_busca_folha()) buscaVoz.foco = foco && buscaAlternativa();
+}
+
+void companionui_busca_desenhar(Uint32 agora, float alpha) {
+  if (!companionui_busca_folha()) return;
+  const Modal21P5 *folha = &buscaVoz.folha;
+  char hora[16], inicial[8];
+  unsigned cor;
+  hora_tela_t(hora, sizeof hora, time(NULL));
+  modal21_perfil_badge_(inicial, sizeof inicial, &cor);
+  int red = folha->reduzida || ajustes_animacoes_reduzidas();
+  BuscaQuadro q = { buscaVoz.nome, celular_url(), hora, inicial,
+                    buscaTemFrase() ? buscaVoz.texto : NULL, buscaAlternativa(),
+                    cor, buscaVoz.foco, buscaVoz.qr,
+                    modal21_crossfade(buscaVoz.trocaMs, 160.0f, red) };
+  buscaDesenharQuadro(folha, &q, agora, alpha);
+  ponteiro_camada();
+  if (modal21_p5_pode_ativar(folha)) {
+    for (int i = 0; i < (q.alternativa ? 2 : 1); i++) {
+      GfxRect r = buscaBotao(folha->curRect, i ? q.alternativa : NULL);
+      ponteiro_alvo(r.x, r.y, r.w, r.h, buscaFocar, buscaAtivar, i, 0);
+    }
+  }
+}
+#endif
 
 /* Blur de CAPTURA FIXA: uma captura antes do veu, 0 por quadro enquanto a folha
  * anima. 0 = Solido ou efeitosMinimos/leves (sem blur). */

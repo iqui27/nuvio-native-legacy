@@ -445,28 +445,8 @@ static void grupo_prog(void) {
   }
 }
 
-static void sala_entrada(void) {
-  int f;
-  for (f = 0; f < 3; f++) {
-    float dtMs = 1000.0f / (float)FPS[f], s = 0.0f, t = 0.0f, ant = -1.0f;
-    while (s < 1.0f) {
-      float v;
-      s = salaui_entrada_passo(s, 1, dtMs, 0);
-      v = salaui_entrada_valor(s, 0);
-      CHECK(v >= ant - 1e-6f); ant = v; t += dtMs;
-      CHECK(t < 400.0f);
-    }
-    CHECK(t >= 320.0f - .01f && t < 320.0f + dtMs + .01f);
-    t = 0.0f;
-    while (s > 0.0f) { s = salaui_entrada_passo(s, 0, dtMs, 0); t += dtMs; CHECK(t < 400.0f); }
-    CHECK(t >= 180.0f - .01f && t < 180.0f + dtMs + .01f);
-    s = 0.0f; t = 0.0f;
-    while (s < 1.0f) { s = salaui_entrada_passo(s, 1, dtMs, 1); t += dtMs; CHECK(t < 400.0f); }
-    CHECK(t >= 120.0f - .01f && t < 120.0f + dtMs + .01f);
-    CHECK(salaui_entrada_valor(.5f, 1) == .5f);
-  }
-}
-
+// A Sala saiu do relogio proprio do Fluxo 07: no Fluxo 09 ela e uma tela
+// Modal21, com a abertura de 500 ms coberta pelos testes do C4.
 int main(void) {
   t04_geometria_e_veu();
   t04_abrir();
@@ -476,7 +456,6 @@ int main(void) {
   scroll_travaui();
   companion_t8();
   grupo_prog();
-  sala_entrada();
   printf("f07_social_anim: ok\n");
   return 0;
 }

@@ -22,40 +22,15 @@
 #ifndef NV_SALAUI_H
 #define NV_SALAUI_H
 #include <SDL2/SDL.h>
-#include "nv_tokens.h"
-
-// T1 (Fluxo 07): entrada 320 ms expo (.16,1,.3,1) e saida 180 ms; reduzido 120 ms
-// lineares. `s` e a FRACAO DE TEMPO (0..1) e o valor visual e uma funcao dela, o
-// que mantem a reversao continua (sem salto) e sem numeros magicos 260/160.
-#define SALAUI_ABRIR_MS 320.0f
-#define SALAUI_SAIR_MS  ((float)NV_MOTION_EXIT_MS)
-#define SALAUI_RED_MS   ((float)NV_MOTION_FADE_REDUCED_MS)
-static inline float salaui_expo(float x) {
-  float lo = 0.0f, hi = 1.0f, t = x;
-  int i;
-  if (x <= 0.0f) return 0.0f;
-  if (x >= 1.0f) return 1.0f;
-  for (i = 0; i < 18; i++) {
-    float u = 1.0f - t, cx = 3.0f * u * u * t * .16f + 3.0f * u * t * t * .3f + t * t * t;
-    if (cx < x) lo = t; else hi = t;
-    t = (lo + hi) * 0.5f;
-  }
-  { float u = 1.0f - t;
-    return 3.0f * u * u * t * 1.0f + 3.0f * u * t * t * 1.0f + t * t * t; }
-}
-static inline float salaui_entrada_passo(float s, int aberta, float dtMs, int reduzido) {
-  float dur = reduzido ? SALAUI_RED_MS : (aberta ? SALAUI_ABRIR_MS : SALAUI_SAIR_MS);
-  float passo = dtMs / dur;
-  if (aberta) { s += passo; return s > 1.0f ? 1.0f : s; }
-  s -= passo;
-  return s < 0.0f ? 0.0f : s;
-}
-static inline float salaui_entrada_valor(float s, int reduzido) { return reduzido ? s : salaui_expo(s); }
 
 int  salaui_disponivel(void);
 void salaui_abrir(void);
 void salaui_fechar(void);
 int  salaui_aberta(void);
+enum { SALAUI_FONTES = 1, SALAUI_REDE };
+int  salaui_pediu_ajustes(void);
+void salaui_retornar(int destino);
+void salaui_verificar_destino(int atual);
 int  salaui_evento(const SDL_Event *e);     // 1 = consumiu
 void salaui_atualizar(float dt);
 void salaui_desenhar(void);
