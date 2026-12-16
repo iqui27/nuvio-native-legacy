@@ -25,6 +25,19 @@ void r3g_ok_addon(const char *id, const char *nome, int kind, int t, int e) {
 // O contexto que a Folha Fontes do VOD (V-19) mostra.
 const char *r3g_fv_linha(void) { return v21_fv.linha; }
 const char *r3g_fv_nome(void) { return v21_fv.nome; }
+// Um filme de addon cuja escolha «Recomecar» saiu do cartao Continuar
+// assistindo. Usa a propria rotina do menu para atravessar o caminho real do Guia.
+void r3g_cw_recomecar_movie(const char *id, const char *nome) {
+  r3g_ok_addon(id, nome, G5_MOVIE, 0, 0);
+  vod_size = 0; vod_rows = 0;
+  memset(&v21_cw_menu, 0, sizeof v21_cw_menu);
+  v21_cw_menu.ativo = 1; v21_cw_menu.pos = 0; v21_cw_menu.kind = G5_MOVIE;
+  v21_cw_menu.prof = profile; v21_cw_menu.ger = catalog_generation;
+  v21_chave_progresso(&inventory[0], v21_cw_menu.chave, sizeof v21_cw_menu.chave);
+  snprintf(v21_cw_menu.id, sizeof v21_cw_menu.id, "%s", inventory[0].id);
+  snprintf(v21_cw_menu.source, sizeof v21_cw_menu.source, "%s", inventory[0].source);
+  v21_cw_menu_executar(1);
+}
 // O episodio de uma serie Xtream aberta pela pagina de episodios (episodes_mode).
 void r3g_ok_xtream_ep(const char *id, int t, int e) {
   r3g_ok_addon(id, e == 1 ? "Piloto" : "Segundo", G5_EPISODE, t, e);

@@ -41,6 +41,7 @@ static void desenharFundoFolhaVod(void) {}
 void r3g_ok_addon(const char *id, const char *nome, int kind, int t, int e);
 const char *r3g_fv_linha(void);
 void r3g_ok_xtream_ep(const char *id, int t, int e);
+void r3g_cw_recomecar_movie(const char *id, const char *nome);
 void r3g_limpar_serie(void);
 
 static char pedido[96];
@@ -131,6 +132,28 @@ static void casoPontoDisco(void) {
   CatItem c; int t, e;
   CHECK(player_ultimo_titulo(&c, &t, &e) && c.progresso == 50 && !player_sem_retomada(),
         "P2-4 o ponto do disco (1.500/3.000 s) chega a sessao: Retomar a 50%");
+}
+// Recomecar e uma intencao da sessao, nunca uma exclusao imediata: cancelar a
+// Folha Fontes antes de aplicar qualquer URL preserva o ponto salvo.
+static void casoRecomecarCancelado(void) {
+  const char *id = "tt999970";
+  reiniciar(); manual(1);
+  CHECK(cat_salvar_progresso_id(id, "movie", 900.0, 3000.0, 0, 0, 1),
+        "R6 ponto 900/3000 s do filme de addon gravado antes de Recomecar");
+  prog_invalidar();
+  r3g_cw_recomecar_movie(id, "Filme Recomeco");
+  guiaVodEntrada();
+  CHECK(player_aberto() && player_sem_retomada() && player_recomeco_ativo(),
+        "R6 Recomecar chega ao player como sessao sem retomada");
+  CHECK(posicao(id, 0, 0) == 900.0,
+        "R6 abrir o player por Recomecar nao apaga o ponto antes da fonte");
+  chegaLista(); abrirFolhaManualNext();
+  CHECK(stream_folha_aberta() && stream_folha_vod_ativa(),
+        "R6 a escolha manual abre a Folha Fontes do VOD");
+  SDL_Event key = {.type = SDL_KEYDOWN}; key.key.keysym.sym = SDLK_ESCAPE;
+  stream_folha_evento(&key);
+  CHECK(posicao(id, 0, 0) == 900.0,
+        "R6 cancelar a Folha Fontes preserva o ponto salvo");
 }
 static void casoNomeEp(int temporada) {
   char m[160], id[32];
@@ -329,6 +352,7 @@ int main(void) {
   casoAddonEp("tt999999:1:2", G5_EPISODE, 0, 0, "par so no id");
   casoAddonEp("tt999998", G5_EPISODE, 1, 2, "par no item");
   casoPontoDisco();
+  casoRecomecarCancelado();
   casoNomeEp(1);
   casoNomeEp(0);
   casoHome();
