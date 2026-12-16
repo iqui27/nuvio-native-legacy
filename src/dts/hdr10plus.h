@@ -61,6 +61,12 @@ static inline int nv_hdr10plus_sei_number(uint8_t *out, size_t cap, size_t *w, u
   return 0;
 }
 
+static inline int nv_hdr10plus_trailing_only(const uint8_t *p, size_t n) {
+  if (!n || p[0] != 0x80) return 0;
+  for (size_t i = 1; i < n; i++) if (p[i]) return 0;
+  return 1;
+}
+
 static inline int nv_hdr10plus_escape(const uint8_t *rbsp, size_t n, uint8_t *out, size_t cap, size_t *wn) {
   size_t w = 0;
   int zeros = 0;
@@ -86,6 +92,7 @@ static inline int nv_hdr10plus_sei(const uint8_t *nal, size_t n, uint8_t *out, s
   if (n < 3 || cap < 3 || nv_hdr10plus_rbsp(nal, n, rbsp, cap, &rn) < 0) return -1;
   while (o + 1 < rn) {
     unsigned pt = 0, ps = 0, b;
+    if (nv_hdr10plus_trailing_only(rbsp + o, rn - o)) break;
     do {
       if (o >= rn) return -1;
       b = rbsp[o++];
@@ -96,7 +103,6 @@ static inline int nv_hdr10plus_sei(const uint8_t *nal, size_t n, uint8_t *out, s
       b = rbsp[o++];
       ps += b;
     } while (b == 255);
-    if (!ps) continue;
     if (ps > rn - o) return -1;
     if (pt == 4 && nv_hdr10plus_t35(rbsp + o, ps)) { o += ps; continue; }
     if (nv_hdr10plus_sei_number(clean, sizeof clean, &used, pt) < 0 ||

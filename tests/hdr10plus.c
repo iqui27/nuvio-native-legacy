@@ -120,6 +120,23 @@ int main(void) {
   e = cat(exp, want, wn, 1);
   assert(w == e && !memcmp(out, exp, e));
 
+  /* 2d. Zero-length control SEI is meaningful and must survive HDR10+ removal:
+   *    HEVC no_display is payload type 135 with an empty payload. */
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof hdr10p;
+  memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
+  two[tn++] = 135; two[tn++] = 0;
+  two[tn++] = 0x80;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 135; want[wn++] = 0;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
   /* 3. SEI NAL with only non-HDR10+ content: untouched (payload bytes kept,
    *    start code normalized to 4 bytes like the rest of the packet). */
   tn = 0;
@@ -197,6 +214,7 @@ int main(void) {
   memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
   two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
   memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 135; two[tn++] = 0;
   two[tn++] = 0x80;
   n = lp(in, two, tn);
   assert(!nv_hdr10plus_lengths(in, n, 4, out, sizeof out, &w));
@@ -204,6 +222,7 @@ int main(void) {
   want[wn++] = 39 << 1; want[wn++] = 1;
   want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
   memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 135; want[wn++] = 0;
   want[wn++] = 0x80;
   e = lp(exp, want, wn);
   assert(w == e && !memcmp(out, exp, e));
