@@ -7,6 +7,7 @@
 #include "../src/farolsonda.h"
 #include "../src/lembrete.h"
 #include "../src/progresso.h"
+#include "../src/idcanal.h"
 #include "../src/rede.h"
 #include "../src/resolverregra.h"
 #include "../src/senseacao.h"
@@ -535,6 +536,96 @@ static int test_farol_fixar_estrito_e_restart(void) {
   return 0;
 }
 
+static int test_mix_apelido_id_longo_nao_persiste(void) {
+  resetarArmazenamento();
+  s_perfil = 1; s_conta = "conta-a"; s_infantil = 0; s_seguro = 0;
+
+  CatItem serie;
+  preencherItem(&serie, "kitsu:41370", "series", "Anime Kitsu", "Ação", "2021", "12");
+  carregarLoteSimples(&serie, 1);
+  const char *idLongo = "addon:01234567890123456789012345678901234567890123456789012345\tfim";
+  const char *idLongoDisco = "addon:01234567890123456789012345678901234567890123456789012345%09fim";
+  FarolUsrItem itens[1];
+  memset(itens, 0, sizeof itens);
+  snprintf(itens[0].imdb, sizeof itens[0].imdb, "kitsu:41370");
+  snprintf(itens[0].tipo, sizeof itens[0].tipo, "series");
+  snprintf(itens[0].titulo, sizeof itens[0].titulo, "Anime Kitsu");
+  itens[0].temporada = 1;
+  itens[0].episodio = 5;
+  OK(idcanal_curto(idLongo, itens[0].epVid, sizeof itens[0].epVid),
+     "registra o ID longo na tabela da sessão");
+  snprintf(itens[0].epNome, sizeof itens[0].epNome, "Episódio longo");
+  char chave[64];
+  OK(farol_fileira_usuario_criar_estrito("Mix", "apelido", itens, 1,
+                                       chave, sizeof chave, NULL) == FAROL_USR_OK,
+     "cria mix com apelido interno de ID longo");
+  int arq = -1;
+  for (int i = 0; i < 8; i++)
+    if (s_arqs[i].usado && strstr(s_arqs[i].corpo, "ROW\t")) arq = i;
+  char linhaDisco[256];
+  snprintf(linhaDisco, sizeof linhaDisco, "\t1\t5\t%s\tEpisódio longo\te\n", idLongoDisco);
+  OK(arq >= 0 && strstr(s_arqs[arq].corpo, linhaDisco) &&
+     !strstr(s_arqs[arq].corpo, IDCANAL_PREFIXO),
+     "gravação preserva o ID externo inteiro escapado, nunca o apelido da sessão");
+
+  // Uma linha gravada por uma versão que ainda persistia o apelido também não
+  // pode ressuscitar "~c:" depois do reinício: as coordenadas ficam, o id some.
+  char legado[2048], nomeArq[200];
+  snprintf(nomeArq, sizeof nomeArq, "%s", s_arqs[arq].nome);
+  snprintf(legado, sizeof legado,
+           "SEQ\t1\nROW\t%s\tLegado\n"
+           "ITEM\tkitsu:41370\tseries\tAnime Kitsu\t\t\tAção\tmeta\t1\t5\t"
+           IDCANAL_PREFIXO "0123456789abcdef\tEpisódio longo\n", chave);
+  OK(dados_gravar(nomeArq, legado), "injeta linha legada com apelido persistido");
+  s_perfil = 2;
+  (void)farol_fileira_usuario_n();
+  s_perfil = 1;
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  CatItem recLote[16];
+  CatFileira recFils[8];
+  int recN = 0, recNF = 0;
+  farol_home_fileiras(recLote, &recN, 16, recFils, &recNF, 8);
+  cat_definir_tudo(recLote, recN, recFils, recNF);
+  int ft = 0, fe = 0, idx = -1;
+  char fvid[64] = "x";
+  for (int i = 0; i < cat_n(); i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && !strcmp(ci->imdb, "kitsu:41370")) idx = i;
+  }
+  OK(idx >= 0 && cat_episodio_fixado_item(idx, &ft, &fe, fvid, sizeof fvid) == 1,
+     "linha legada continua fixando o episódio pelas coordenadas");
+  OK(ft == 1 && fe == 5 && !fvid[0],
+     "apelido persistido por versão antiga é descartado na leitura");
+
+  // A forma gravada pela versão atual traz o ID externo inteiro. Ao reler, o
+  // epVid volta a ser o apelido curto, mas agora registrado e expansível.
+  snprintf(legado, sizeof legado,
+           "SEQ\t1\nROW\t%s\tAtual\n"
+           "ITEM\tkitsu:41370\tseries\tAnime Kitsu\t\t\tAção\tmeta\t1\t5\t%s\tEpisódio longo\te\n",
+           chave, idLongoDisco);
+  OK(dados_gravar(nomeArq, legado), "injeta linha atual com ID externo inteiro");
+  s_perfil = 2;
+  (void)farol_fileira_usuario_n();
+  s_perfil = 1;
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  recN = recNF = 0;
+  farol_home_fileiras(recLote, &recN, 16, recFils, &recNF, 8);
+  cat_definir_tudo(recLote, recN, recFils, recNF);
+  idx = -1;
+  fvid[0] = 'x'; fvid[1] = 0;
+  for (int i = 0; i < cat_n(); i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && !strcmp(ci->imdb, "kitsu:41370")) idx = i;
+  }
+  OK(idx >= 0 && cat_episodio_fixado_item(idx, &ft, &fe, fvid, sizeof fvid) == 1,
+     "linha atual continua fixando o episódio após reinício");
+  char expandido[IDCANAL_LONGO_MAX + 1];
+  OK(ft == 1 && fe == 5 && fvid[0] &&
+     !strcmp(idcanal_longo(fvid, expandido, sizeof expandido), idLongo),
+     "ID externo inteiro com separador volta expansível depois do reinício");
+  return 0;
+}
+
 static int test_fileira_janela_e_conta(void) {
   resetarArmazenamento();
   s_conta = "conta-ciclos";
@@ -715,6 +806,7 @@ int main(void) {
   if (test_singleton_e_esgotamento_sem_repeticao()) return 1;
   if (test_series_episodios_e_revalidacao()) return 1;
   if (test_farol_fixar_estrito_e_restart()) return 1;
+  if (test_mix_apelido_id_longo_nao_persiste()) return 1;
   int falhas = test_fileira_janela_e_conta();
   falhas |= test_fixar_home_cheia();
   if (falhas) return 1;

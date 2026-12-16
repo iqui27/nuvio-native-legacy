@@ -23,6 +23,7 @@ char *rede_baixar_bin_medido_controle(const char *url, int segundos, const char 
   if (m) { memset(m, 0, sizeof *m); }
   return NULL;
 }
+int ajustes_guia_dias(void) { return 0; }
 char *dados_ler(const char *n)        { (void)n; return 0; }
 int   dados_gravar_leve(const char *n, const char *c) { (void)n;(void)c; return 1; }
 void  dados_marcar_sujo(int l)        { (void)l; }

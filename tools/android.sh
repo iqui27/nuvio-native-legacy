@@ -5,8 +5,8 @@
 #   tools/android.sh --debug-only -> debug only, never read release signing keys
 #   tools/android.sh            -> APK debug em build/android/Nuvio-<v>-android-debug.apk
 #   NUVIO_RUST_MKVCORE=0 tools/android.sh -> nucleo mkv em C (padrao: Rust, ligado em 14/10/2026)
-#   NUVIO_LIBASS=1 tools/android.sh -> libass hybrid, legendas ASS como no .tpk (padrao: desligado; a sonda MKV
-#                               do video_android.c e o relogio de 40 ms do NvPlayer.kt ainda nao foram portados)
+#   NUVIO_LIBASS=1 tools/android.sh -> libass hybrid, o motor ASS do .tpk (padrao: desligado;
+#                               ASS embutida em MKV ja vai ao overlay pelo mkvass)
 #   NUVIO_P2P_MOTOR=<raiz> tools/android.sh -> motor P2P (padrao: pasta achada por tools/p2p-motor/pasta.sh; =none desliga)
 #   NUVIO_KEYSTORE=... NUVIO_KEYSTORE_PASS=... NUVIO_KEY_ALIAS=... NUVIO_KEY_PASS=... tools/android.sh
 #                               -> tambem o release assinado, Nuvio-<v>-android.apk

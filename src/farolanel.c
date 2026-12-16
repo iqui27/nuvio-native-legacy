@@ -16,8 +16,18 @@
 #include <time.h>
 
 // O anel também é ligado sozinho nas suítes de eventos e de player.
+// No ELF o extern fraco fica nulo sem o streamfit.c; no Mach-O símbolo
+// indefinido não liga, então vão stubs fracos que a definição forte cobre.
+#if defined(__APPLE__)
+__attribute__((weak)) uint64_t streamfit_agora_ms(void) { return 0; }
+__attribute__((weak)) void streamfit_foto(StreamfitFoto *out, uint64_t agora) {
+  (void)agora;
+  if (out) memset(out, 0, sizeof(*out));
+}
+#else
 extern __attribute__((weak)) uint64_t streamfit_agora_ms(void);
 extern __attribute__((weak)) void streamfit_foto(StreamfitFoto *out, uint64_t agora);
+#endif
 
 _Static_assert(sizeof(FarolEvento) <= 64, "FarolEvento tem de caber em 64 B");
 

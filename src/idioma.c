@@ -114,6 +114,9 @@ static const char *const TAB_ZHTW[] = {
 static const char *const TAB_AR[] = {
 #include "idioma_ar.h"
 };
+static const char *const TAB_CA[] = {
+#include "idioma_ca.h"
+};
 #undef T
 // Uma tabela com o numero errado de linhas desalinharia TODAS as traducoes
 // depois dela — falha na compilacao, nao em silencio na tela.
@@ -175,6 +178,8 @@ _Static_assert(sizeof TAB_ZHTW / sizeof *TAB_ZHTW == sizeof TAB / sizeof *TAB,
                "idioma_zhtw.h: uma linha por entrada de idioma_tab.h (tools/idiomas.py --sincronizar)");
 _Static_assert(sizeof TAB_AR / sizeof *TAB_AR == sizeof TAB / sizeof *TAB,
                "idioma_ar.h: uma linha por entrada de idioma_tab.h (tools/idiomas.py --sincronizar)");
+_Static_assert(sizeof TAB_CA / sizeof *TAB_CA == sizeof TAB / sizeof *TAB,
+               "idioma_ca.h: uma linha por entrada de idioma_tab.h (tools/idiomas.py --sincronizar)");
 
 // A traducao da entrada `i` no idioma `lg` (nunca IDIOMA_PT). Valor vazio cai no
 // ingles: uma entrada nova ainda sem traducao aparece em ingles, nao em branco.
@@ -210,6 +215,7 @@ static const char *traduzida(int i, int lg) {
     case IDIOMA_ZHCN: r = TAB_ZHCN[i]; break;
     case IDIOMA_ZHTW: r = TAB_ZHTW[i]; break;
     case IDIOMA_AR: r = TAB_AR[i]; break;
+    case IDIOMA_CA: r = TAB_CA[i]; break;
     default: break;
   }
   return r && *r ? r : TAB[i].en;

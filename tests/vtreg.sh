@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 tmp="${TMPDIR:-/tmp}"; tmp="${tmp%/}"
 bin="$tmp/nuvio-vtreg-test"
 FLAGS=(-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -O1 -g -Isrc)
+if [ "$(uname -s)" = Darwin ]; then FLAGS+=(-I/opt/homebrew/include); fi
 "${CC:-cc}" "${FLAGS[@]}" tests/vtreg.c src/vtreg.c -o "$bin"
 "$bin"
 "${CC:-cc}" "${FLAGS[@]}" -DVTREG_TESTE -DNV_REC_URL='"http://127.0.0.1:8799"' \

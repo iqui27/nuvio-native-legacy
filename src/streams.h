@@ -201,6 +201,12 @@ static inline int stream_usenet_sonda_s(const Stream *s) {
 
 // Parser sem rede: o chamador libera *saida. Retorna -1 se a alocacao falhar.
 int stream_extrair(const char *json, const char *provedor, Stream **saida);
+// 1 quando a URL e uma pagina canonica de video do YouTube (watch, youtu.be,
+// shorts/embed/live), inclusive subdominios e youtube-nocookie.
+int stream_youtube_url(const char *url);
+// Reescreve qualquer forma aceita como watch canonico (sem parametros extras),
+// para o handoff externo nunca levar query/fragmento fornecidos pelo addon.
+int stream_youtube_canon(const char *url, char *dst, unsigned tam);
 // Idiomas declarados para exibicao, sem rotulo. 0 = nenhum informado.
 int stream_faixas_texto(const Stream *fonte, int legendas, char *saida, unsigned tam);
 void stream_filtro_dados(const Stream *fonte, FonteFiltroDados *saida);
@@ -486,6 +492,7 @@ int  stream_e_mp4(const Stream *s);
 void stream_definir_tela(int hdr, int dv);
 /* Observed hardware capability, -1 when the backend has not reported it. */
 void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1);
+void stream_decoder4k(int out[4]);   // hevc,avc,vp9,av1 — 1 sim, 0 nao, -1 desconhecido
 // Android: -1 desconhecido, 0 sem decoder 3840x2160, 1 suportado. Nao filtra a folha manual.
 void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
 // Effective playback support: decode, conversion or passthrough. -1 unknown.

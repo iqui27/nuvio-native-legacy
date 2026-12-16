@@ -188,7 +188,7 @@ static void ajIlhaMiolo(GfxRect r, float raioPx, float miolo) {
 // PALCO: a superficie de foco e UMA so (triSup, ajustes_tri.inc). Enquanto o
 // menu e os blades desenham as linhas, ajFocoCompart cala a placa de cada
 // linha; a linha em foco so informa onde esta (triSupReportar) e o desenho
-// do dono (ajSupNivel: -1 o menu, k o blade) poe a placa deslizante por baixo.
+// do dono (ajSupNivel: -1 o menu, k o blade) poe a placa sob a linha atual.
 static const char *ajVisualIcone(int op);   // ajustes_ux_visual.inc
 static int ajFocoCompart, ajSupNivel = -2;
 static int ajFocoMudo;   // Palco parent/ghost list blades: no per-row focus plate
@@ -1273,10 +1273,11 @@ static float ajMovFracao(int op, int alvo) {
 }
 static void ajMovAtualizar(float dt) {
   int op;
-  float k = 1.0f - expf(-22.0f * fmaxf(0.0f, dt));
+  int red = ajustes_animacoes_reduzidas();
+  float k = 1.0f - expf(-25.0f * fmaxf(0.0f, dt));
   for (op = 0; op < AJ_N; op++) if (ajMovPronto[op]) {
     float alvo = uxEditor == 1 && uxOp == op ? uxPendente : uxValorAtual(op);
-    if (ajustes_animacoes_reduzidas() || fabsf(alvo-ajMovValor[op]) < 0.001f) ajMovValor[op] = alvo;
+    if (red || fabsf(alvo-ajMovValor[op]) < 0.001f) ajMovValor[op] = alvo;
     else ajMovValor[op] += (alvo-ajMovValor[op])*k;
   }
 }
@@ -1316,18 +1317,60 @@ static float aj2PilulaEstado(int op, float xDir, float yc, int ligado, float a) 
 #endif
   return ajustes_ui_interruptor(xDir, yc, op >= 0 ? aj2PilulaOn(op, ligado) : (float)(ligado ? 1 : 0), a);
 }
-// Palco (mockup claude-c): 60 x 34, botao 24. `on` pode passar de 0..1 (a mola
-// com passagem): o botao vai alem e volta, o trilho satura.
-static float triInterruptor(float xDir, float yc, float on, float a) {
-  float ar, ag, ab, c = on < 0 ? 0 : on > 1 ? 1 : on;
-  GfxRect r = { xDir - 60.0f, yc - 17.0f, 60.0f, 34.0f };
+// Luminancia relativa sRGB linearizada (WCAG 2.1): L > 0.30 garante contraste
+// >= 3:1 entre trilho e knob tanto para branco (L <= 0.30) quanto para escuro
+// (L > 0.30, cobrindo Grafite #a6abb2 e acentos medios "Da arte").
+static float triSrgbLin(float c) {
+  return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+static float triLumRel(float r, float g, float b) {
+  return 0.2126f * triSrgbLin(r) + 0.7152f * triSrgbLin(g) + 0.0722f * triSrgbLin(b);
+}
+// Cores do interruptor do Palco: trilho neutro suave em on=0, acento do tema
+// em on=1, e contraste automatico WCAG (>= 3:1) de botao + icone.
+static void triInterruptorCores(float on, float ar, float ag, float ab,
+                                float tr[3], float kn[3], float ic[3]) {
+  float lum = 0.299f * ar + 0.587f * ag + 0.114f * ab;
+  int claro = triLumRel(ar, ag, ab) > 0.30f;
+  tr[0] = 0.27f + (ar - 0.27f) * on;
+  tr[1] = 0.29f + (ag - 0.29f) * on;
+  tr[2] = 0.33f + (ab - 0.33f) * on;
+  if (claro) {
+    kn[0] = 0.95f + (0.11f - 0.95f) * on;
+    kn[1] = 0.95f + (0.12f - 0.95f) * on;
+    kn[2] = 0.94f + (0.14f - 0.94f) * on;
+    if (on >= 0.5f) {
+      ic[0] = 0.50f + 0.50f * ar;
+      ic[1] = 0.50f + 0.50f * ag;
+      ic[2] = 0.50f + 0.50f * ab;
+    } else {
+      ic[0] = 0.25f; ic[1] = 0.27f; ic[2] = 0.31f;
+    }
+  } else {
+    float esc = lum > 0.28f ? 0.28f / lum : 0.78f;
+    if (esc > 0.78f) esc = 0.78f;
+    kn[0] = 0.95f + 0.05f * on;
+    kn[1] = 0.95f + 0.05f * on;
+    kn[2] = 0.94f + 0.06f * on;
+    ic[0] = 0.25f + (ar * esc - 0.25f) * on;
+    ic[1] = 0.27f + (ag * esc - 0.27f) * on;
+    ic[2] = 0.31f + (ab * esc - 0.31f) * on;
+  }
+}
+// Palco: uma unica posicao por opcao. A linha e a previa leem a mesma
+// interpolacao mesmo se o foco sair antes do fim ou o usuario apertar OK de novo.
+static float triInterruptor(int op, float xDir, float yc, float a) {
+  float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
+  float ar, ag, ab, tr[3], kn[3], ic[3];
+  GfxRect r = { xDir - 56, yc - 16, 56, 32 };
+  float x = r.x + 3 + 24 * on;
   ajustes_acento(&ar, &ag, &ab);
-  gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * (1.0f - c) * a);
-  if (c > 0.005f) gfx_cor(r, 0.5f, ar, ag, ab, c * a);
-  // A light accent (white/cream themes) would swallow the white knob: go dark on it.
-  float k = 0.953f - (0.299f * ar + 0.587f * ag + 0.114f * ab > 0.72f ? 0.82f * c : 0.0f);
-  gfx_cor((GfxRect){ r.x + 5.0f + 26.0f * on, yc - 12.0f, 24.0f, 24.0f }, 0.5f, k, k, k * 0.99f, (0.8f + 0.2f * c) * a);
-  return 60.0f;
+  triInterruptorCores(on, ar, ag, ab, tr, kn, ic);
+  gfx_cor(r, 0.5f, tr[0], tr[1], tr[2], (ajVid() ? 0.72f + 0.26f * on : 1.0f) * a);
+  gfx_cor((GfxRect){ x, yc - 13, 26, 26 }, 0.5f, kn[0], kn[1], kn[2], a);
+  gfx_icone((GfxRect){ x + 4, yc - 9, 18, 18 }, ajVisualIcone(op),
+            ic[0], ic[1], ic[2], a);
+  return r.w;
 }
 float ajustes_ui_interruptor(float xDir, float yc, float on, float a) {
   float ar, ag, ab;
@@ -1440,6 +1483,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
   int desligada = inativa(op), emFoco = f > 0.5f, ed = ajEditandoLinha(op);
   int sub = op == AJ_GUIA, aviso = ajLinhaAviso(item), filha = ajLinhaFilha(item);
   int palco = triBladeLayout();
+  if (palco) emFoco = aj2FocoNaLista(item) && triIlha == TRI_LISTA;
   int abre = !palco && h > AJ2_LN_SUB + 0.5f && !aviso && !(aj2TemInsp() && aj2FocoNaLista(item) && op != AJ_FUNDO && !(ajPaleta(op) && ed));
   int beneficio = !palco && !sub && !aviso && aj2TemInsp() && aj2FocoNaLista(item) && op != AJ_FUNDO && !(ajPaleta(op) && ed) && h > AJ2_LN_H + 0.5f;
   float recuo = filha ? 34.0f : 0.0f;
@@ -1492,13 +1536,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     txt_desenhar_alpha(t, xDir - t.w, yc - t.h * 0.5f, 0.72f * aT);
     cauda = t.w;
   } else if (tipo == AJL_TOG && palco) {
-    // Palco: interruptor 60 x 34, botao 24; o da linha em foco passa do ponto e volta.
-    float on = aj2PilulaOn(op, lig(op));
-    if (emFoco) {
-      if (triChaveOp != op) { triChaveOp = op; triChaveP = lig(op) ? 1.0f : 0.0f; triChaveV = 0.0f; }
-      on = triChaveP;
-    }
-    cauda = triInterruptor(xDir, yc, on, aT);   // o custo mora nos fatos do estagio
+    cauda = triInterruptor(op, xDir, yc, aT);
   } else if (tipo == AJL_TOG) {
     cauda = aj2PilulaEstado(op, xDir, yc, lig(op), aT);
     cauda += ajCustoIcones(op, xDir - cauda - 14.0f, yc, aT) + (ajCusto(op) ? 14.0f : 0.0f);

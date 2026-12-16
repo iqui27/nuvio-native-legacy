@@ -9,7 +9,9 @@
 //   * os passos so andam com sinal real e a dica calma so vem com 60 s parado.
 #include "dvtela.h"
 #include "video.h"
+#include "anim.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -196,6 +198,46 @@ static void variantes(void) {
   dvtela_sair(DVT_SAIDA_FONTE, 10100);
 }
 
+// F11-22 (P9b) + M10 reduzido: 720 px, botao 60 px liberado aos 800 ms,
+// fade linear 120 ms no reduzido e anel estacionario em 110 deg.
+static void p9bEReduzido(void) {
+  DvtelaSinais s;
+  memset(&s, 0, sizeof s);
+  assert(DVT_CARTAO_W == 720.0f);
+  assert(DVT_BOTAO_H == 60.0f);
+  assert(DVT_OK_ESPERA_MS == 800u);
+  assert(fabsf(dvtela_anel_inicio(600u, 0) - 0.5f) < 0.01f);
+  assert(fabsf(dvtela_anel_inicio(600u, 1) - (110.0f / 360.0f)) < 0.001f);
+  assert(fabsf(dvtela_anel_inicio(987u, 1) - (110.0f / 360.0f)) < 0.001f);
+
+  // Trava 800 ms do botao "Tocar em HDR10"
+  dvtela_apresentacao(1);
+  dvtela_entrar(2000u);
+  assert(!dvtela_ok_pronto(2799u));
+  assert(dvtela_ok_pronto(2800u));
+  dvtela_apresentacao(0);
+  dvtela_entrar(3000u);
+  assert(!dvtela_ok_pronto(5000u)); // Cinema nao tem botao
+  dvtela_sair(DVT_SAIDA_FONTE, 3100u);
+
+  // Reduzido: fade linear 120 ms entrada e saida (nunca corte seco)
+  anim_politica_reduzida = 1;
+  for (int i = 0; i < 4; i++) dvtela_atualizar(&s, 0.060f, 3200u + (Uint32)i * 60u);
+  assert(dvtela_alfa() == 0.0f);
+  dvtela_apresentacao(1);
+  dvtela_entrar(4000u);
+  dvtela_atualizar(&s, 0.060f, 4060u);
+  assert(fabsf(dvtela_alfa() - 0.5f) < 0.02f);
+  dvtela_atualizar(&s, 0.060f, 4120u);
+  assert(fabsf(dvtela_alfa() - 1.0f) < 0.01f);
+  dvtela_sair(DVT_SAIDA_DV, 4200u);
+  dvtela_atualizar(&s, 0.060f, 4260u);
+  assert(fabsf(dvtela_alfa() - 0.5f) < 0.02f);
+  dvtela_atualizar(&s, 0.060f, 4320u);
+  assert(dvtela_alfa() == 0.0f && !dvtela_visivel());
+  anim_politica_reduzida = 0;
+}
+
 int main(void) {
   variantes();
   ficaAteConfirmar();
@@ -205,6 +247,7 @@ int main(void) {
   dicaCalma();
   teclas();
   esvai();
+  p9bEReduzido();
   puts("dvtela: ok");
   return 0;
 }

@@ -2607,7 +2607,14 @@ static void desenhaFundo(void) {
   static unsigned long long modos;
   float ac[3]; ajustes_acento(&ac[0], &ac[1], &ac[2]);
   // Cache only the static backdrop. Live ambient light keeps its own clock.
-  if (layout_desktop_ativo() || buRetratoTelefone() || nv_ambiente_forca > 0 || gfx_snap_ativo() || gfx_mini_ativo()) {
+  int semCache = layout_desktop_ativo() || buRetratoTelefone() || nv_ambiente_forca > 0 || gfx_snap_ativo() || gfx_mini_ativo();
+#ifdef NV_ANDROID
+  // No Android o primeiro FBO da Busca pode ficar atras do desmonte do plano
+  // de video no compositor e impedir a tela de aparecer ao abrir por deep
+  // link. O desenho direto e o mesmo fallback visual dos casos acima.
+  semCache = 1;
+#endif
+  if (semCache) {
     gfx_mini_liberar(&fundoBusca);
     desenhaFundoDireto(0); return;
   }

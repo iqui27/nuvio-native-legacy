@@ -399,7 +399,7 @@ int main(void) {
   // Codigo ISO do idioma da interface (compara com o `language` do Trakt).
   { static const char *ISO[] = { "pt", "en", "ro", "uk", "ru", "fr", "de", "es",
       "it", "nl", "pl", "tr", "pt", "sv", "da", "no", "cs", "sk", "sl", "hu", "lt",
-      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar" };
+      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar", "ca" };
     _Static_assert(sizeof ISO / sizeof *ISO == IDIOMA_N, "um ISO por IDIOMA_*");
     int i;
     for (i = 0; i < IDIOMA_N; i++)

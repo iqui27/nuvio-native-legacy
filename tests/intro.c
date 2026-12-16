@@ -30,6 +30,7 @@
 #include "../src/rede.h"
 #include "nvtmp.h"
 static char dadosTeste[NVT_MAX];
+double video_creditos(void) { return 0.0; }  // stub forte: capmkv declara fraco e o linker macOS nao zera
 const char *dados_dir(void){return dadosTeste;}
 char *dados_caminho(char *dst,unsigned cap,const char *nome) {
   if(!dadosTeste[0] || !nome || !nome[0])return NULL;

@@ -57,14 +57,14 @@ static const char *pulaEspacos(const char *p) {
 // ("Filme · Crime · Drama", "Programa de TV · Action") e nao sao genero.
 static int ehRotuloTipo(const char *seg) {
   static const char *const T[] = {
-    "Filme", "Movie", "Film", "Filmas", "Película", "Phim", "Ταινία",
+    "Filme", "Movie", "Film", "Filmas", "Película", "Pel·lícula", "Phim", "Ταινία",
     "Филм", "Фильм", "Фільм", "فيلم", "映画", "电影", "電影",
-    "Programa de TV", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
+    "Programa de TV", "Programa de televisió", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
     "Serial", "Serial TV", "Serialas", "Serie", "Serie TV", "Serija",
     "Seriál", "Sorozat", "TV-Sendung", "TV-program", "Tv-program",
     "Émission de TV", "Σειρά", "Сериал", "Телепередача", "Телепрограма",
     "برنامج تلفزيوني", "テレビ番組", "电视节目", "電視節目",
-    "Série", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
+    "Série", "Sèrie", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
   };
   size_t i;
   for (i = 0; i < sizeof T / sizeof T[0]; i++)
@@ -328,7 +328,11 @@ static int proximoGeneroItem(const char **cursor, int *primeiro,
     const char *fim = p;
     size_t avanco = 0, len;
     while (*fim) {
-      if ((unsigned char)fim[0] == 0xc2 && (unsigned char)fim[1] == 0xb7) {
+      if ((unsigned char)fim[0] == 0xc2 && (unsigned char)fim[1] == 0xb7 &&
+          fim != p && fim[2] && (fim[-1] == ' ' || fim[-1] == '\t') &&
+          (fim[2] == ' ' || fim[2] == '\t')) {
+        // Separador de genero tem espaco dos dois lados; o ponto medio interno
+        // de "Pel·lícula" em catala faz parte da palavra.
         avanco = 2;
         break;
       }

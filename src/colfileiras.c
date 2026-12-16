@@ -39,15 +39,24 @@ static int chaveFonte(const ColSource *s, char *dst) {
 // arrived they were re-registered at the END ("collections pushed to the
 // bottom"). A snapshot from another profile is now ignored until it is replaced.
 static unsigned geracaoCol;
+static int sementeCol;
+static int respostaCol;
 static int colDoPerfil(void) {
   return !col_tem_conta() || geracaoCol == fil_perfil_geracao();
+}
+
+// Pastas extras/fixadas nao contam: a heranca so e dispensada depois que uma
+// resposta de colecoes (propria ou semente) ja foi aplicada para esta geracao
+// de perfil. Uma resposta propria vazia conta como escolha do perfil.
+int colfileiras_perfil_vazio(void) {
+  return !col_tem_conta() || !respostaCol || geracaoCol != fil_perfil_geracao();
 }
 
 void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
 
-static int receber(const char *json, int fresco) {
+static int receber(const char *json, int fresco, int semente) {
   colfileiras_contexto();
   // Resolve pending pins against the current snapshot before a fresh reply can
   // remove their account folder and make a homonymous Kit folder look valid.
@@ -63,7 +72,7 @@ static int receber(const char *json, int fresco) {
   // pending-migration path above validates early, before it can change pins.
   // The removal diff compares the previous snapshot with this one; a previous
   // snapshot from another profile says nothing about this profile's rows.
-  int mesmoPerfil = col_tem_conta() && geracaoCol == fil_perfil_geracao();
+  int mesmoPerfil = col_tem_conta() && geracaoCol == fil_perfil_geracao() && !sementeCol;
   if (mesmoPerfil)
     for (int i = 0; i < col_n(); i++) {
       const ColFolder *f = col_folder(i);
@@ -83,8 +92,13 @@ static int receber(const char *json, int fresco) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
+  int valida = col_resposta_valida(json);
   int r = fresco ? col_definir_json(json) : col_definir_json_cache(json);
-  if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
+  if (col_tem_conta()) {
+    geracaoCol = fil_perfil_geracao();
+    sementeCol = semente;
+    if (valida) respostaCol = 1;
+  }
   // A resposta nova pode resolver os pinos que o snapshot anterior deixou
   // pendentes. Faz isso antes que a poda de addons remova a ultima fonte.
   if (fresco && migracaoAnteriorOk && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
@@ -110,8 +124,12 @@ static int receber(const char *json, int fresco) {
   return r;
 }
 
-int colfileiras_receber(const char *json) { return receber(json, 1); }
-int colfileiras_receber_cache(const char *json) { return receber(json, 0); }
+int colfileiras_receber(const char *json) { return receber(json, 1, 0); }
+int colfileiras_receber_cache(const char *json) { return receber(json, 0, 0); }
+// Copia herdada do perfil principal: vale para montar a Home, mas nao e uma
+// resposta deste perfil. A primeira resposta propria que a substituir nao pode
+// marcar os catalogos herdados como removidos por escolha deste perfil.
+int colfileiras_receber_semente(const char *json) { return receber(json, 0, 1); }
 void colfileiras_sincronizar(void) {
   colfileiras_contexto();
   if (!colDoPerfil()) {

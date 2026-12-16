@@ -37,6 +37,13 @@ int ajustes_busca_cinemeta(void) { return 1; }
 int ajustes_busca_nuvio(void) { return 0; }   // #311: Primeiro (padrao)
 int ajustes_ocultar_nao_lancados(void) { return 0; }   // #369: descoberta.c le o ajuste
 #include "../src/descoberta.c"
+void farol_home_fileiras(CatItem *lote, int *n, int cap,
+                         CatFileira *fils, int *nFils, int capFils) {
+  (void)lote; (void)n; (void)cap; (void)fils; (void)nFils; (void)capFils;
+}
+int farol_ativo(void) { return 0; }
+unsigned farol_selo(void) { return 0; }
+int farol_fileira_usuario_ativa(const char *chave) { (void)chave; return 0; }
 #include "jellyfin_stub.inc"
 #include "nvtmp.h"
 void addons_catalogo_chave(const char *id, const char *base, const char *type,

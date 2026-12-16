@@ -20,6 +20,8 @@
 #include "mkvass_pgs_transport.h"
 #undef rede_baixar_trecho_st
 
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
+
 char *rede_baixar_trecho_st(const char *url, int timeout, long long ini,
                            long long fim, long *tam, int *status, int *erro,
                            char *final, unsigned tamFinal) {

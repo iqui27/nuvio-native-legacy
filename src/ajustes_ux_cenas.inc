@@ -1125,7 +1125,7 @@ static void ajcCenaLegendaReal(int op) {
   }
 }
 static void ajcCenaLegenda(int op) {
-  if (op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_SYNC_AUTO || op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_SYNC_AUDIO_MOVEL || op == AJ_LEG_QUEIMAR) {
+  if (op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_SYNC_AUTO || op == AJ_LEG_SYNC_AUDIO) {
     static const char *L[3] = { "PT", "EN", "ES" };
     int a = ajc_passo(1.6f, 3);
     ajc_video(0, 0, 640, 360, 0, 1);
@@ -1252,7 +1252,96 @@ static void ajcCenaIcone(int op, int sec) {
 #include "ajustes_ux_cenas_titulo.inc"
 
 // --- despacho ------------------------------------------------------------------------
+// Miniaturas das opcoes 2.1. O relogio do kit ja respeita movimento reduzido.
+// A escolha do editor so vale nesta previa e nao grava o rascunho.
+static float ajcEscolha21(int op) {
+  int v = uxEditor == 1 && uxOp == op ? uxPendente : uxValorAtual(op);
+  return anim_clamp(ajMov(op, (float)v), 0, 1);
+}
+
+static void ajcTemporada21(void) {
+  float trilha = ajcEscolha21(AJ_DET_PROG_TRILHA);
+  float esconder = 1 - ajcEscolha21(AJ_DET_BLUR_NAO_VISTOS);
+  ajcTexto(i18n("Progresso da temporada"), 23, 1, 32, 28, 1);
+  for (int i = 0; i < 4; i++) {
+    float x = 32 + i * 146, visto = i < 2 ? 1 : i == 2 ? .4f : 0;
+    float oculto = i == 3 ? esconder : 0;
+    ajc_cartaz(x, 95, 135, 105, 2 + i, 1 - oculto);
+    if (oculto > 0) {
+      ajc_ret(x, 95, 135, 105, 10, .18f, .21f, .27f, oculto);
+      ajc_icone("aj_eye-off", x + 67, 147, 34, oculto);
+    }
+    ajc_ret(x, 211, 135, 6, 3, 1, 1, 1, .18f * (1 - trilha));
+    if (visto > 0) ajc_acento_ret(x, 211, 135 * visto, 6, 3, 1 - trilha);
+    if (i < 3) ajc_ret(x + 67, 265, 146, 4, 2, 1, 1, 1, .3f * trilha);
+    if (i < 2) ajc_acento_ret(x + 67, 265, 146, 4, 2, trilha);
+    ajc_bolinha(x + 67, 267, 14, 1, 1, 1, (i < 3 ? 1 : .35f) * trilha);
+  }
+  ajcSelo("E03", 298, 286, 16, 0, 1);
+}
+
+static void ajcAudio21(int op) {
+  float on = 1 - ajcEscolha21(op);
+  if (op == AJ_ANDROID_ESTEREO) {
+    ajcSelo("5.1", 101, 258, 21, 0, 1);
+    ajc_icone("aj_chevron-right", 320, 160, 32, .9f);
+    ajcSelo(on >= .5f ? "2.0" : "5.1", 456, 258, 21, on, 1);
+    for (int side = 0; side < 2; side++) for (int i = 0; i < 6; i++) {
+      float mix = side ? on : 0, a = (i == 2 || i == 3) ? 1 : 1 - mix;
+      float x = 140 + 354 * side + (i - 2.5f) * (32 + 24 * mix);
+      float h = 58 + 12 * (i % 3) + 32 * ajc_onda(1.4f + .12f * i);
+      if (a > .001f) ajc_acento_ret(x - 9, 157 - h * .5f, 18, h, 9, a);
+    }
+    return;
+  }
+  // Tres faixas, duas copias do mesmo audio. As duplicatas se recolhem
+  // antes de reordenar, sem mudar o idioma selecionado.
+  float ocultar = 1 - ajcEscolha21(AJ_EXT_AUDIO_COPIAS);
+  float ordenar = 1 - ajcEscolha21(AJ_EXT_AUDIO_ORDEM);
+  ajcTexto(i18n("Áudio de outra versão"), 23, 1, 36, 24, 1);
+  for (int i = 0; i < 3; i++) {
+    float a = i == 1 ? 1 - ocultar : 1;
+    // Trocar os extremos quando invisiveis, sem cruzar textos.
+    if (i != 1) a *= fabsf(2 * ordenar - 1);
+    float pos = i == 1 ? 1 : ((i == 0) == (ordenar >= .5f) ? 2 - ocultar : 0);
+    if (i == 1) a = anim_clamp((a - .82f) / .18f, 0, 1);
+    float y = 83 + pos * 84;
+    if (a < .01f) continue;
+    ajc_ret(36, y, 568, 68, 16, 1, 1, 1, .09f * a);
+    ajc_icone("aj_audio-lines", 74, y + 34, 26, a);
+    ajcTexto(i == 2 ? "EN   2.0" : "PT   5.1", 21, 1, 116, y + 20, a);
+    ajcTexto(i == 0 ? "Torrentio" : "AIOStreams", 19, 0, 400, y + 22, a);
+  }
+}
+
+static void ajcLegenda21(int op) {
+  float on = 1 - ajcEscolha21(op);
+  if (op == AJ_LEG_SYNC_AUDIO_MOVEL) {
+    ajc_icone("aj_wifi", 158, 123, 54, 1);
+    ajc_icone("aj_smartphone", 475, 123, 54, .32f + .68f * on);
+    ajcSelo("Wi-Fi", 113, 205, 21, 0, 1);
+    ajcSelo(on >= .5f ? "≤ 150 MB" : i18n("Desligado"), 410, 205, 19, on, 1);
+    ajc_ret(242, 122, 142, 4, 2, 1, 1, 1, .18f);
+    if (on > .001f) ajc_acento_ret(242, 122, 142 * on, 4, 2, 1);
+  } else {
+    int bloqueada = inativa(op);
+    ajc_video(0, 0, 640, 360, 0, 1);
+    ajcSelo("TorBox Pro", 30, 25, 19, bloqueada ? 0 : on, 1);
+    if (bloqueada) ajc_icone("aj_shield", 320, 166, 58, 1);
+    else {
+      ajc_icone("aj_captions", 320, 155, 46, 1 - on);
+      ajc_legenda(320, 320, 1, .6f, 1, 1, 1, 0, 1);
+      ajcSelo(on >= .5f ? "ASS + VIDEO" : "ASS", 435, 25, 18, 0, 1);
+    }
+  }
+}
+
 static void ajcCenaOpcao(int sec, int op) {
+  switch (op) {
+    case AJ_DET_PROG_TRILHA: case AJ_DET_BLUR_NAO_VISTOS: ajcTemporada21(); return;
+    case AJ_ANDROID_ESTEREO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: ajcAudio21(op); return;
+    case AJ_LEG_SYNC_AUDIO_MOVEL: case AJ_LEG_QUEIMAR: ajcLegenda21(op); return;
+  }
   if (op == AJ_SRV_GUIADO) { ajcCenaServidorGuiado(); return; }
   if (ajSubStyleOp(op) || ajLegendaPrincipal(op)) { ajcCenaLegendaReal(op); return; }
   if (ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||

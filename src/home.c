@@ -126,6 +126,7 @@ int video_registro_negado(void); /* video.h: motivo do trailer bloqueado */
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "traileryt.h"
 #include "ponteiro.h"
 #include "menu.h"
 static void navigationTarget(float,float,float,float,PonteiroFn,PonteiroFn,int,int);
@@ -7768,7 +7769,9 @@ static void heroTrailerVetoLog(void) {
 static int heroTrailerDepois(int qual) {
   unsigned falhas = heroTrailerFalhas;
   if (qual > 0 && qual <= TRF_YOUTUBE) falhas |= 1u << qual;
-  if (trailerfonte_ajuste() == TRF_AUTO && (falhas & (1u << TRF_APPLE))) {
+  if (trailerfonte_ajuste() == TRF_AUTO &&
+      ((falhas & (1u << TRF_APPLE)) ||
+       (trailerfonte_yt_local() && (falhas & (1u << TRF_YOUTUBE))))) {
     int ordem[3], n = trailerfonte_ordem_destaque(TRF_AUTO, trailerfonte_tizen(), ordem);
     for (int i = 0; i < n; i++)
       if (!(falhas & (1u << ordem[i]))) return ordem[i];
@@ -7945,29 +7948,28 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     // que nao vai acontecer. Tambem libera a rotacao se o conjunto ficou sem memoria.
     heroTrailerTentado = heroTrailerMemoriaFalhou || heroTrailerJaTocou(ci->imdb);
     if (heroTrailerTentado) goto trailer_hero_fim;
+    traileryt_sondar();
     trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0);
-#ifdef __EMSCRIPTEN__
-    // A consulta do hero e so /videos; extras_pedir (ficha, creditos,
-    // relacionados e imagens) continua reservado para a pagina de detalhe.
-    extras_hero_trailer_pedir(ci->imdb,
-                              ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
-                              ci->tmdb);
-#endif
+    if (trailerfonte_tizen() || trailerfonte_yt_local()) {
+      // A consulta do hero e so /videos; extras_pedir (ficha, creditos,
+      // relacionados e imagens) continua reservado para a pagina de detalhe.
+      extras_hero_trailer_pedir(ci->imdb,
+                                ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
+                                ci->tmdb);
+    }
     // O IMDb exige Referer, que navegador nenhum deixa por (e o CORS dele so
     // aceita imdb.com): na Samsung so pelo servico de recomendacoes (#136).
     if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
   } else {
     decorrido = agora - heroTrailerDesde;
-#ifdef __EMSCRIPTEN__
     // O worker tem uma janela de retry própria. Chamar aqui é barato e
     // idempotente enquanto a mesma fonte ainda pode chegar; depois de uma
     // falha transitória, o cooldown deixa a mesma obra tentar de novo sem
     // depender de uma troca de destaque.
-    if (!heroTrailerTentado)
+    if (!heroTrailerTentado && (trailerfonte_tizen() || trailerfonte_yt_local()))
       extras_hero_trailer_pedir(ci->imdb,
                                 ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
                                 ci->tmdb);
-#endif
     // Um elemento que ficou em buffering nao pode congelar a home. Fechar
     // aqui tambem invalida a fonte antiga antes de a proxima arte entrar.
     if (trailer_aberto() && !trailer_tocando() && heroTrailerPreparandoAte &&
@@ -8044,7 +8046,22 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     if (heroTrailerFalhas & (1u << TRF_YOUTUBE)) { c.youtube = NULL; c.youtubeIdiomaPreferido = 0; }
     c.youtubeRespondeu = 1;
 #else
-    c.youtubeRespondeu = venceu;
+    if (trailerfonte_yt_local() && !(heroTrailerFalhas & (1u << TRF_YOUTUBE))) {
+      const char *ytId = heroTrailerYoutube(ci->imdb);
+      c.youtubeIdiomaPreferido = extras_hero_trailer_idioma_preferido(ci->imdb);
+      if (c.youtubeIdiomaPreferido < 0 && venceu) c.youtubeIdiomaPreferido = 0;
+      if (ytId) {
+        char lang[16] = "";
+        extras_trailer_audio_iso(lang);
+        traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
+        c.youtube = traileryt_url(ytId, NULL);
+        c.youtubeRespondeu = traileryt_respondeu(ytId) || venceu;
+      } else {
+        c.youtubeRespondeu = venceu;
+      }
+    } else {
+      c.youtubeRespondeu = venceu;
+    }
 #endif
     // _destaque: igual a trailerfonte_escolher, salvo no .tpk com
     // NV_TRAILER_CONTINUA_DETALHE (IMDb antes da Apple, para o trailer poder

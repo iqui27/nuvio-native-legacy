@@ -3163,58 +3163,102 @@ static void desenharReacoes(void) {
   }
 }
 
-static void desenharRostos(void) {
+// F11-31 (P12): os dados da sala (avatares V/R/B + "Sala · N" + anfitriao)
+// vao na unica Ilha ixXfD do player (player.c/plrilha.c) — zero 2a pilula solta.
+int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
   const JsMotor *m = juntos_motor();
-  GfxRect ir = { 0 };
-  int irOk = plrilha_rect(&ir);
-  int dir = plrilha_direita();
   int i, n;
-  float rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
-  float y = NV_ILHA_Y + 10.0f;
-  if (!m || !m->temSala || m->sala.n <= 0) return;
+  if (out) memset(out, 0, sizeof *out);
+  if (!juntos_no_player() || !m || !m->temSala || m->sala.n <= 0) return 0;
+  if (!out) return 1;
+  out->ativo = 1;
+  out->nMembros = m->sala.n;
   n = m->sala.n > 5 ? 5 : m->sala.n;
-  if (dir) {
-    float clockLeft = (irOk && ir.x > 960.0f) ? ir.x : (1920.0f - NV_ILHA_MARGEM_D - 440.0f);
-    rightEdge = clockLeft - 24.0f;
-    if (rightEdge - (n * 30.0f + 10.0f) < 960.0f) {
-      rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
-      y = fmaxf(NV_ILHA_Y + NV_ILHA_H + 18.0f, irOk ? ir.y + ir.h + 18.0f : 110.0f);
+  out->nVisiveis = n;
+  out->souAnfitriao = juntos_sou_anfitriao();
+  snprintf(out->rotuloSala, sizeof out->rotuloSala, i18n("Sala · %d"), m->sala.n);
+  for (i = 0; i < m->sala.n; i++) {
+    if (m->sala.m[i].anf) {
+      const char *url = NULL, *nome = NULL;
+      rostoMembro(&m->sala.m[i], &url, &nome);
+      snprintf(out->anfitriao, sizeof out->anfitriao, "%s",
+               !strcmp(m->sala.m[i].id, m->eu) ? i18n("Você") : (nome ? nome : m->sala.m[i].nome));
+      break;
     }
   }
-  {
-    float w = n * 30.0f + 10.0f;
-    float x = rightEdge - w - 12.0f;
-    gfx_vidro_painel((GfxRect){ x, y - 6.0f, w + 12.0f, 52.0f }, 0.5f, 0.72f, 0.85f);
-    for (i = 0; i < n; i++) {
-      const JsMembro *p = &m->sala.m[i];
-      float ax = x + 8.0f + i * 30.0f;
-      rec_avatar((GfxRect){ ax, y, 40.0f, 40.0f }, p->av, p->nome, p->id, p->on ? 0.92f : 0.42f);
-      if (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando"))
-        gfx_cor((GfxRect){ ax + 28.0f, y + 28.0f, 10.0f, 10.0f }, 0.5f, 1.0f, 0.8f, 0.3f, 0.95f);
-    }
+  for (i = 0; i < n; i++) {
+    const JsMembro *p = &m->sala.m[i];
+    const char *url = NULL, *nome = NULL;
+    rostoMembro(p, &url, &nome);
+    if (!strcmp(p->id, m->eu)) obterInicialPerfil(out->iniciais[i], sizeof out->iniciais[i], NULL, NULL);
+    else inicialDeTexto(nome ? nome : p->nome, out->iniciais[i], sizeof out->iniciais[i]);
+    snprintf(out->avatares[i], sizeof out->avatares[i], "%s", url ? url : "");
+    snprintf(out->nomes[i], sizeof out->nomes[i], "%s", nome ? nome : p->nome);
+    snprintf(out->ids[i], sizeof out->ids[i], "%s", p->id);
+    out->online[i] = p->on ? 1 : 0;
+    out->carregando[i] = (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando")) ? 1 : 0;
+    out->cores[i] = corPerfilToken(out->nomes[i], i);
   }
+  return 1;
 }
 
+// F11-31 (P12): D-bolhas SEM SUPERFICIE sob a Ilha (x1872, y115), com sombra
+// radial suave sem aresta para leitura sobre qualquer cena. Funciona com OSD
+// aberto ou fechado e nunca rouba foco.
 static void desenharBolhas(Uint32 agora) {
-  GfxRect ir = { 0 };
-  float y = 210;
+  const float bordaDir = 1872.0f;
+  const float avD = 34.0f;
+  const float gap = 12.0f;
+  float y = 115.0f;
   int i;
-  if (plrilha_direita() && plrilha_rect(&ir) && ir.x + ir.w > 960.0f && ir.y + ir.h + 20.0f > y)
-    y = ir.y + ir.h + 20.0f;
+  int red = anim_politica_reduzida || ajustes_animacoes_reduzidas_usuario();
+  float fadeMs = red ? (float)NV_MOTION_FADE_REDUCED_MS : 220.0f;
   for (i = 0; i < BOLHAS; i++) {
-    float a, w;
+    float a, nomeW = 0.0f, txtW = 0.0f, icoW = 0.0f, w, x0, x;
+    int temNome, temTxt, temIco;
+    TxtLinha lNome = { 0 }, lTxt = { 0 };
     if (!bolha[i].ate || agora >= bolha[i].ate) continue;
-    a = ajustes_animacoes_reduzidas_usuario() ? 1 :
-        anim_suave(fminf((agora - bolha[i].desde) / 220.0f, (bolha[i].ate - agora) / 220.0f));
-    w = 64 + (bolha[i].icone[0] ? 52 : 0) + (bolha[i].txt[0] ? fminf(520, largura(TXT_ILHA_CORPO, bolha[i].txt)) + 24 : 0) + 16;
-    gfx_vidro_painel((GfxRect){ 1920 - 60 - w, y, w, 68 }, 0.5f, 0.82f, a);
-    rec_avatar((GfxRect){ 1920 - 60 - w + 12, y + 10, 48, 48 }, bolha[i].av, bolha[i].nome, bolha[i].quem, a);
-    {
-      float x = 1920 - 60 - w + 72;
-      if (bolha[i].icone[0]) { gfx_icone((GfxRect){ x, y + 16, 36, 36 }, bolha[i].icone, 1, 1, 1, a); x += 52; }
-      if (bolha[i].txt[0]) texto(TXT_ILHA_CORPO, bolha[i].txt, x, y + 20, 240, a, 520);
+    { float ent = (float)(agora - bolha[i].desde) / fadeMs;
+      float sai = (float)(bolha[i].ate - agora) / fadeMs;
+      float t = anim_clamp(fminf(ent, sai), 0.0f, 1.0f);
+      a = red ? t : anim_suave(t); }
+    if (a < 0.01f) continue;
+    temNome = bolha[i].nome[0] != 0;
+    temTxt = bolha[i].txt[0] != 0;
+    temIco = bolha[i].icone[0] != 0;
+    if (temNome) {
+      lNome = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, bolha[i].nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 200.0f);
+      nomeW = (float)lNome.w;
     }
-    y += 80;
+    if (temTxt) {
+      lTxt = txt_linha_corta(TXT_PAPEL_BODY_L, bolha[i].txt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 560.0f);
+      txtW = (float)lTxt.w;
+    }
+    if (temIco) icoW = 24.0f;
+    w = avD + (temNome ? gap + nomeW : 0.0f) + (temTxt ? gap + txtW : 0.0f) + (temIco ? gap + icoW : 0.0f);
+    x0 = bordaDir - w;
+    // Sombra radial suave sem aresta (zero placa, zero superficie, zero contorno).
+    gfx_rect((GfxRect){ x0 - 44.0f, y - 18.0f, w + 88.0f, avD + 36.0f }, 0, GFX_SOMBRA,
+             1.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.58f * a);
+    x = x0;
+    rec_avatar((GfxRect){ x, y, avD, avD }, bolha[i].av, bolha[i].nome, bolha[i].quem, a);
+    x += avD;
+    if (temNome) {
+      x += gap;
+      txt_desenhar_alpha(lNome, x, y + (avD - (float)lNome.h) * 0.5f, 0.92f * a);
+      x += nomeW;
+    }
+    if (temTxt) {
+      x += gap;
+      txt_desenhar_alpha(lTxt, x, y + (avD - (float)lTxt.h) * 0.5f, a);
+      x += txtW;
+    }
+    if (temIco) {
+      x += gap;
+      gfx_icone((GfxRect){ x, y + (avD - 24.0f) * 0.5f, 24.0f, 24.0f }, bolha[i].icone,
+                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    }
+    y += avD + 12.0f;
   }
 }
 
@@ -3410,8 +3454,6 @@ void juntosui_desenhar(Uint32 agora) {
   gfx_transformar(960, 540, 1, origemX, origemY);
 
   if (noPlayer()) {
-    if (osdVisivel() && camada == CAMADA_NADA && c == 0 && !conviteSobrePlayer && camadaVisual != CAMADA_PAINEL)
-      desenharRostos();
     if (juntos_ativo() && !lobbyAberto && camadaVisual != CAMADA_PAINEL)
       desenharBolhas(agora);
     if (okSegurando) {
