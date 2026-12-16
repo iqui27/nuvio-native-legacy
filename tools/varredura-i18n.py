@@ -629,6 +629,8 @@ def dentro_chamada_busca_ux(ctx):
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
     "real-debrid.com", "alldebrid.com",
+    # stream_parse.c: hostnames comparados ao analisar externalUrl; nunca rotulos.
+    "youtube.com", "youtube-nocookie.com",
     # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
     "debrid-link.com", "easydebrid.com", "offcloud.com",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.

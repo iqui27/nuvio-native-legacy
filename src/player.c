@@ -3966,6 +3966,21 @@ void player_definir_fonte(const char *url) {
   duracaoReal = durCurtaAvisado = durPassouAvisado = 0;
   esperandoFonte = 0;
   erroFonte = 0;
+  // A pagina watch do YouTube nao e midia direta. Fontes de addon so com
+  // ytId chegam aqui canonizadas pelo parser; nas plataformas com ponte elas
+  // vao ao app/navegador de YouTube e o player interno sai em vez de fingir
+  // um load que nunca toca. Sem ponte, cai no fluxo interno/erro de sempre.
+  // Em Assistir Juntos no player nao ha handoff: sair para um app externo
+  // quebraria a sessao sincronizada sem avisar a sala. Se a pessoa so voltou
+  // da sala (juntos_ativo, mas fora do player), a reproducao individual segue
+  // o handoff normal.
+  { char ytcanon[128];
+    if (!juntos_no_player() && stream_youtube_canon(url, ytcanon, sizeof ytcanon) &&
+        extras_youtube_abrir_url(ytcanon)) {
+      saindo = 1;
+      pediuSair = 1;
+      return;
+    } }
   dvTelaFonte(url);
 #ifdef NV_ANDROID
   if (preTituloLegendaUsar(url)) { tocarFonte(url); return; }
