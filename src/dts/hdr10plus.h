@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <limits.h>
 
 /* Strip SMPTE ST 2094-40 (HDR10+) user_data_registered_itu_t_t35 SEI from HEVC.
  * Static HDR10 metadata (mastering display, content light level) is kept.
@@ -126,7 +127,7 @@ static inline int nv_hdr10plus_lengths(const uint8_t *in, size_t n, int len_size
                                        uint8_t *out, size_t cap, size_t *out_n) {
   size_t at = 0, w = 0;
   int nals = 0;
-  if (!in || !out || !out_n || len_size < 1 || len_size > 4 || n > 0x7fffffff) return -1;
+  if (!in || !out || !out_n || len_size < 1 || len_size > 4 || n > (size_t)INT_MAX) return -1;
   *out_n = 0;
   while (at < n) {
     uint32_t ns = 0;
