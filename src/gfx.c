@@ -2811,7 +2811,7 @@ static void vidroEsquecerFonte(GLuint tex) {
 static int vidroFrost(void);
 static int vidroColetaConfigAtiva(void) {
   if (vetoEmTransicao) return 1;   // o crossfade A/B ainda pode ler o fundo retido
-  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosMinimos;
+  return ajustes_vidro_fosco() && vidroFrost() && !efeitosMinimos;
 }
 static int vidroColetaAtiva(void) { return vidroColetaConfigAtiva() && !foscoBloq; }
 // Sem frost possivel o vidro sai chapado e nenhuma captura reusa estes hashes.
