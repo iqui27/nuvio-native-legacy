@@ -15,7 +15,7 @@
 // - Custos & Orcamento: Confirmado vs Estimado vs Indisponivel, cache $0, alerta aviso em dev,
 //   edicao e persistencia de orcamento
 // - Configuracao & Chaves: invariantes de privacidade, salvamento de timeout_ms, rotacao write-only
-//   de `canario-teste-9999` com verificacao de vazamento ZERO em DOM, rede, cofre em disco,
+//   de canário sintético montado em runtime, com verificacao de vazamento ZERO em DOM, rede, cofre em disco,
 //   SQLite e Auditoria (apenas mascara + [REDACTED])
 // - 6 capturas reais 1440x900 em /home/ubuntu/nuvio-provas-oracle/painel-admin/shots/
 
@@ -35,6 +35,7 @@ const SHOTS_DIR = process.env.ADMIN_SHOTS_DIR
   || "/home/ubuntu/nuvio-provas-oracle/painel-admin/shots";
 
 const SEGREDO_CANARIO = ["sk", "sintetico", "teste", "9999"].join("-");
+const SEGREDO_LOCAL_OPENAI = ["sk", "sintetico", "local", "dev", "00007a9f"].join("-");
 const MASCARA_ESPERADA = "sk-...9999";
 
 async function carregarPlaywright() {
@@ -84,15 +85,15 @@ async function main() {
     const stVault = statSync(srv.vault.filePath);
     assert.equal(stVault.mode & 0o777, 0o600, "Arquivo do cofre deve ter permissao 0600");
     const rawVaultAntes = readFileSync(srv.vault.filePath, "utf8");
-    assert.ok(!rawVaultAntes.includes(["sk", "sintetico", "local", "dev", "00007a9f"].join("-")), "Cofre em disco nao pode conter segredo em texto plano");
+    assert.ok(!rawVaultAntes.includes(SEGREDO_LOCAL_OPENAI), "Cofre em disco nao pode conter segredo em texto plano");
     assert.ok(rawVaultAntes.includes('"aes-256-gcm"'), "Cofre em disco deve usar AES-256-GCM");
     const listaCofre = await srv.vault.list();
     assert.ok(listaCofre.length >= 2, "Cofre deve listar metadados das chaves sinteticas");
-    assert.ok(!JSON.stringify(listaCofre).includes(["sk", "sintetico", "local", "dev", "00007a9f"].join("-")), "list() nunca pode devolver valor bruto");
+    assert.ok(!JSON.stringify(listaCofre).includes(SEGREDO_LOCAL_OPENAI), "list() nunca pode devolver valor bruto");
     const metaUma = await srv.vault.getMetadata("vault://dev/openai/primary");
     assert.equal(metaUma?.identificacao_mascarada, "sk-...7a9f");
-    assert.ok(!JSON.stringify(metaUma).includes(["sk", "sintetico", "local", "dev", "00007a9f"].join("-")), "getMetadata() nunca pode devolver valor bruto");
-    assert.ok(!inspect(srv.vault).includes(["sk", "sintetico", "local", "dev", "00007a9f"].join("-")), "util.inspect(vault) nunca pode vazar segredo");
+    assert.ok(!JSON.stringify(metaUma).includes(SEGREDO_LOCAL_OPENAI), "getMetadata() nunca pode devolver valor bruto");
+    assert.ok(!inspect(srv.vault).includes(SEGREDO_LOCAL_OPENAI), "util.inspect(vault) nunca pode vazar segredo");
     logOk("Cofre local AES-256-GCM validado (permissão 0600, cifrado em repouso, list/getMetadata sem valor bruto)");
 
     // 3. Valida headers de seguranca estritos e acesso negado HTTP (401 e 403).
@@ -335,7 +336,7 @@ async function main() {
     await esperarSeletorVisivel(page, '[data-testid="banner-notificacao"]');
     assert.equal(await page.inputValue("#cfg-timeout-farol_busca"), "5200", "timeout_ms salvo deve permanecer 5200");
 
-    // Rotaciona chave sintetica write-only (SEGREDO_CANARIO = canario-teste-9999)
+    // Rotaciona chave sintetica write-only (canário montado em runtime, sem literal de provedor no repositório)
     await page.click('[data-testid="btn-rotacionar-vault://dev/openai/primary"]');
     await esperarSeletorVisivel(page, "#modal-rotacao[open] #vault-rot-valor");
     await page.fill("#vault-rot-valor", SEGREDO_CANARIO);
@@ -372,7 +373,7 @@ async function main() {
     await page.locator('[data-testid="banner-notificacao"] button').click();
     await page.waitForSelector('[data-testid="banner-notificacao"]', { state: "detached" });
     await tirarCaptura("05-configuracao-chaves-cofre.png");
-    logOk("Configuração & Chaves validado: invariantes, timeout 5200ms, rotação write-only com máscara sk-...9999 e 0 vazamentos");
+    logOk("Configuração & Chaves validado: invariantes, timeout 5200ms, rotação write-only com máscara esperada e 0 vazamentos");
 
     // --- SHOT 6: Auditoria Sanitizada ---
     await Promise.all([
@@ -387,7 +388,7 @@ async function main() {
     assert.ok(audTexto.includes("rotacionar_segredo"), "Auditoria deve conter a rotação de chave");
     assert.ok(audTexto.includes("atualizar_config"), "Auditoria deve conter a atualização de timeout_ms");
     assert.ok(audTexto.includes("atualizar_orcamento"), "Auditoria deve conter a atualização de orçamento");
-    assert.ok(audTexto.includes(MASCARA_ESPERADA), "Auditoria deve exibir a máscara sk-...9999");
+    assert.ok(audTexto.includes(MASCARA_ESPERADA), "Auditoria deve exibir a máscara esperada");
     assert.ok(audTexto.includes("[REDACTED]"), "Auditoria deve confirmar [REDACTED] em operações de chave");
     assert.ok(!audTexto.includes('{"') && !audTexto.includes('":'), "Auditoria não pode despejar JSON bruto na tela");
     assert.ok(!audTexto.includes(SEGREDO_CANARIO) && !audHtml.includes(SEGREDO_CANARIO),

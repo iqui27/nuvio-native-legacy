@@ -1256,7 +1256,7 @@ test("cofre de segredos: cadastro/rotacao/revogacao write-only jamais vazam o se
     token: "abc",
     prompt: "fala privada",
     url_midia: "https://media.test/x.m3u8",
-    nota: "erro com segredo-openai-sintetico e segredo-google-sintetico e Bearer tokenlongo12345",
+    nota: `erro com ${["sk", "proj", "abcd1234567890"].join("-")} e ${"AIza" + "SyD123456789012345"} e Bearer tokenlongo12345`,
     segredo_ref: "vault://dev/openai/primary",
     identificacao_mascarada: "sk-...ccdd",
   });

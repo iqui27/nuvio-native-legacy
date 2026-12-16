@@ -62,7 +62,7 @@ Opções úteis:
    - Confira o painel fixo somente-leitura das **Invariantes de Privacidade & Experiência da TV** (consentimento obrigatório, tradução desligada por padrão, escolha manual prevalece, reprodução nunca espera IA, zero coleta de conteúdo/PII).
    - Altere `timeout_ms` ou outro parâmetro de um dos 5 recursos e clique em **Salvar recurso**.
    - Na tabela do **Cofre de Segredos**, confira os 5 estados (`ativa`, `pendente`, `revogada`, `expirada`, `ausente`) exibindo apenas a máscara (`sk-...7a9f`).
-   - Clique em **Rotacionar** em uma referência, cole um valor fictício (ex.: `canario-teste-9999`) e confirme: o campo `password` é limpo imediatamente, a versão sobe (`v2 → v3`), apenas a máscara aparece e o valor bruto nunca sai do cofre cifrado.
+   - Clique em **Rotacionar** em uma referência, cole um valor fictício claramente marcado como teste e confirme: o campo `password` é limpo imediatamente, a versão sobe (`v2 → v3`), apenas a máscara aparece e o valor bruto nunca sai do cofre cifrado.
 
 ### E. Auditoria Sanitizada
 1. Abra **Auditoria** e filtre por ambiente ou ação.
