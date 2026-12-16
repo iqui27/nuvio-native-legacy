@@ -31,8 +31,11 @@ void dts_engine_set_normalize(int on) { (void)on; }
 void dts_remux_set_hdr10p_strip(int on) { (void)on; }
 int ling_prefere_original(void) { return 0; }
 int ling_prefere_regional(const char *pref) { (void)pref; return 0; }
+int ling_regiao_pref(const char *pref) { (void)pref; return 0; }
+int ling_regioes_rotulo(const char *rotulo) { (void)rotulo; return 0; }
 int ling_afinidade(const char *cod, const char *pref) { (void)cod; (void)pref; return 0; }
 const char *ling_audio_preferido(void) { return ""; }
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
 int video_taxa_efetiva(void) { return 100; }
 void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 const char *i18n(const char *s) { return s; }
