@@ -2180,6 +2180,23 @@ static int addonClusterBytes(const char *p) {
   return n;
 }
 
+// #705: os unicos bytes ASCII que abrem uma sequencia de emoji na tabela —
+// os keycaps '#', '*' e '0'..'9', sempre seguidos de U+FE0F U+20E3. Montado
+// da propria emojiKeys para nunca dessincronizar do atlas: todo outro ASCII
+// e descartado sem chamar addonEmoji, e so byte fora do ASCII (ou um desses)
+// paga a decodificacao de olhada e a busca binaria. Antes disto o laço de
+// addonRun chamava addonEmoji em CADA posicao da linha — uma decodificacao
+// de ate EMOJI_MAX_POINTS pontos + busca por caractere, o custo dominante da
+// medicao da folha de fontes com 200+ linhas.
+static char addonEmojiAscii[128];
+static int addonEmojiAsciiPronto;
+static void addonEmojiAsciiMontar(void) {
+  if (addonEmojiAsciiPronto) return;
+  for (size_t i = 0; i < sizeof emojiKeys / sizeof *emojiKeys; i++)
+    if (emojiKeys[i][0] < 128) addonEmojiAscii[emojiKeys[i][0]] = 1;
+  addonEmojiAsciiPronto = 1;
+}
+
 static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
                     char *run, int *emoji, TTF_Font **font) {
   int nb;
@@ -2187,16 +2204,28 @@ static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
   if (*emoji >= 0) { run[0] = 0; return nb; }
   int n = 0, used = 0;
   *font = NULL;
+  addonEmojiAsciiMontar();
+  // #705: para um caractere ASCII isolado fonteDe devolve sempre a MESMA
+  // fonte principal da cascata (o atalho de ASCII puro em fonteDe) — menos em
+  // familia importada, que entra por fonteDeLento antes do atalho. Medir uma
+  // vez por corrida com "A" e comparar ponteiros da exatamente o resultado
+  // que a chamada por caractere daria, sem uma chamada por byte.
+  const int importada = familiaImportada(family);
+  TTF_Font *asciiPrincipal = importada ? NULL : fonteDe(family, style, "A");
   while (p[n] && n < 2040) {
     int k;
-    if (n && addonEmoji(p + n, &k) >= 0) break;
+    unsigned char c0 = (unsigned char)p[n];
+    if (n && (c0 >= 0x80 || addonEmojiAscii[c0]) && addonEmoji(p + n, &k) >= 0) break;
     Uint32 cp = decodifica((const unsigned char *)p + n, &k);
     if (n + k >= 2048) break;
     // Presentation controls belong to the source cluster, with no glyph or
     // advance of their own on SDL_ttf builds without HarfBuzz.
     if (cp == 0xFE0E || cp == 0xFE0F) { n += k; continue; }
-    char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
-    TTF_Font *f = *font && p[n] == ' ' ? *font : fonteDe(family, style, point);
+    TTF_Font *f;
+    if (*font && p[n] == ' ') f = *font;
+    else if (!importada && k == 1 && c0 < 0x80) f = asciiPrincipal;
+    else { char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
+           f = fonteDe(family, style, point); }
     if (*font && f != *font) break;
     *font = f;
     memcpy(run + used, p + n, (size_t)k); used += k; n += k;
