@@ -62,6 +62,7 @@ void sensesofa_reavaliar(void) {}
 void senseregras_apagar_perfil(int perfil) { (void)perfil; }
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}
+void avatar_store_apagar_perfil(int perfil) { (void)perfil; }
 
 // --- pasta de dados de mentira ----------------------------------------------
 static const char *pasta(void) {
