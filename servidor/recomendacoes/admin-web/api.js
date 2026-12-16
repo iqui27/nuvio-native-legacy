@@ -419,3 +419,169 @@ export const apiAdmin = Object.freeze({
   revogarSegredo: (refId) => reqAdmin(`/admin/api/segredos/${encodeURIComponent(refId)}`, { method: "DELETE" }),
   listarAuditoria: (params) => reqAdmin(`/admin/api/auditoria${queryString(params)}`),
 });
+
+// ---------- Formatadores compactos (mesma regra: null => "Indisponível") ----------
+
+const NF_DEC_1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+
+export function fmtPctCompacto(valor) {
+  return fmtValorOuIndisponivel(valor, (n) => `${NF_DEC_1.format(n)}%`);
+}
+
+// 2 casas para valores >= R$ 0,01; 4 casas para valores positivos menores
+// (evita exibir R$ 0,00 quando existe custo real muito pequeno).
+export function fmtMoedaBrlCompacta(valor) {
+  return fmtValorOuIndisponivel(valor, (n) => {
+    if (n !== 0 && Math.abs(n) < 0.01) return NF_BRL_4.format(n);
+    return NF_BRL_2.format(n);
+  });
+}
+
+export function plural(n, singular, pluralForma) {
+  const num = Number(n);
+  return `${fmtInt(num)} ${Math.abs(num) === 1 ? singular : pluralForma}`;
+}
+
+export function ehIndisponivel(valor) {
+  return valor === null || valor === undefined || valor === "" || Number.isNaN(Number(valor));
+}
+
+// ---------- Primitivas visuais ----------
+
+const ICONES = Object.freeze({
+  visao: ["M3.5 3.5h7v7h-7z", "M13.5 3.5h7v4h-7z", "M13.5 10.5h7v10h-7z", "M3.5 13.5h7v7h-7z"],
+  custos: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M14.8 9.2c-.5-.9-1.5-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1.2 1.6 2.8 1.9 2.8.8 2.8 2-1.2 2-2.8 2c-1.3 0-2.3-.5-2.8-1.4", "M12 6.3v1.5", "M12 16.2v1.5"],
+  chave: ["M8.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z", "M11.7 12.3 20 4", "M16.5 7.5l2.5 2.5", "M14.5 9.5l2 2"],
+  auditoria: ["M9 6h11", "M9 12h11", "M9 18h11", "M4.5 6h.01", "M4.5 12h.01", "M4.5 18h.01"],
+  sair: ["M14 4h4.5a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5H14", "M10 16l4-4-4-4", "M14 12H4"],
+  atualizar: ["M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  mais: ["M12 5v14", "M5 12h14"],
+});
+
+export function icone(nome, tam = 16, strokeWidth = 1.6) {
+  const paths = ICONES[nome] || [];
+  return svgEl("svg", {
+    width: tam,
+    height: tam,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": String(strokeWidth),
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }, paths.map((d) => svgEl("path", { d })));
+}
+
+export function marcaNuvio(extraClasse = "") {
+  return el("div", { class: `brand-mono${extraClasse ? ` ${extraClasse}` : ""}`, "aria-hidden": "true" }, "N");
+}
+
+// tom: ok | warn | danger | accent | muted
+export function statusPonto(tom, texto, attrs = {}) {
+  const { class: classeExtra, ...resto } = attrs || {};
+  return el("span", { class: `status${classeExtra ? ` ${classeExtra}` : ""}`, ...resto },
+    el("span", { class: `dot dot-${tom || "muted"}`, "aria-hidden": "true" }),
+    texto
+  );
+}
+
+export function tomStatusCusto(status) {
+  switch (status) {
+    case "confirmed": return "ok";
+    case "estimated": return "warn";
+    case "partial": return "warn";
+    default: return "muted";
+  }
+}
+
+export function tomStatusAlerta(status) {
+  switch (status) {
+    case "ok": return "ok";
+    case "aviso": return "warn";
+    case "critico": return "danger";
+    default: return "muted";
+  }
+}
+
+export function tomEstadoSegredo(estado) {
+  switch (estado) {
+    case "ativa": return "ok";
+    case "pendente": return "warn";
+    case "revogada":
+    case "expirada": return "danger";
+    default: return "muted";
+  }
+}
+
+export function cabecalhoPagina({ titulo, subtitulo, acoes = null }) {
+  return el("header", { class: "page-head" },
+    el("div", null,
+      el("h1", { class: "page-title" }, titulo),
+      subtitulo ? el("p", { class: "page-sub" }, subtitulo) : null
+    ),
+    acoes ? el("div", { class: "page-actions" }, acoes) : null
+  );
+}
+
+export function cabecalhoSecao({ titulo, subtitulo, acoes = null }) {
+  return el("div", { class: "section-head" },
+    el("div", null,
+      el("h2", { class: "section-title" }, titulo),
+      subtitulo ? el("p", { class: "section-sub" }, subtitulo) : null
+    ),
+    acoes ? el("div", { class: "section-actions" }, acoes) : null
+  );
+}
+
+export function cabecalhoPainel({ titulo, subtitulo, direita = null }) {
+  return el("div", { class: "panel-head" },
+    el("div", null,
+      el("h2", { class: "panel-title" }, titulo),
+      subtitulo ? el("p", { class: "panel-sub" }, subtitulo) : null
+    ),
+    direita
+  );
+}
+
+// Modal <dialog> persistente: o elemento permanece no <body> apos fechar
+// (inputs password ja limpos), e o conteudo e reconstruido a cada abertura.
+export function abrirModal(id, { titulo, subtitulo = "", corpo = [], dica = "", botaoPrimario = null, aoEnviar, largo = false, attrsForm = {} }) {
+  let dialog = document.getElementById(id);
+  if (!dialog) {
+    dialog = el("dialog", { id, class: "modal" });
+    dialog.addEventListener("click", (ev) => {
+      if (ev.target === dialog) dialog.close();
+    });
+    document.body.appendChild(dialog);
+  }
+  dialog.className = largo ? "modal modal-wide" : "modal";
+  limparNo(dialog);
+
+  const form = el("form", {
+    class: "modal-form",
+    method: "dialog",
+    ...attrsForm,
+    onSubmit: async (ev) => {
+      ev.preventDefault();
+      if (typeof aoEnviar === "function") await aoEnviar(ev);
+    },
+  },
+    el("div", { class: "modal-head" },
+      el("h2", { class: "modal-title" }, titulo),
+      subtitulo ? el("p", { class: "modal-sub" }, subtitulo) : null
+    ),
+    el("div", { class: "modal-body" }, corpo),
+    el("div", { class: "modal-foot" },
+      dica ? el("span", { class: "field-hint" }, dica) : null,
+      el("button", { type: "button", class: "btn", onClick: () => dialog.close() }, "Cancelar"),
+      botaoPrimario
+    )
+  );
+  dialog.appendChild(form);
+  if (!dialog.open) dialog.showModal();
+  const primeiro = form.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled)");
+  if (primeiro) primeiro.focus();
+  return dialog;
+}

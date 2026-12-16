@@ -1,14 +1,16 @@
 // Shell principal do Painel Administrativo de IA Nuvio (pt-BR).
-// Controla autenticacao (cookie HttpOnly), troca de ambiente (dev/staging/prod),
-// navegacao entre as 4 abas e feedback visual seguro (zero innerHTML).
+// Autenticacao por cookie HttpOnly, sidebar fixa (ambiente + navegacao),
+// notificacoes discretas (toasts) e zero innerHTML.
 
 import {
   apiAdmin,
   definirCallbackNaoAutenticado,
   el,
+  icone,
   limparNo,
+  marcaNuvio,
   obterMetaLocal,
-  svgEl,
+  statusPonto,
 } from "./api.js";
 import { montarAuditoria } from "./views/auditoria.js";
 import { montarConfiguracao } from "./views/configuracao.js";
@@ -16,31 +18,17 @@ import { montarCustos } from "./views/custos.js";
 import { montarVisaoGeral } from "./views/visao-geral.js";
 
 const ABAS = [
-  { id: "visao-geral", titulo: "Visão Geral", montar: montarVisaoGeral },
-  { id: "custos", titulo: "Custos & Orçamento", montar: montarCustos },
-  { id: "configuracao", titulo: "Configuração & Chaves", montar: montarConfiguracao },
-  { id: "auditoria", titulo: "Auditoria", montar: montarAuditoria },
+  { id: "visao-geral", titulo: "Visão Geral", icone: "visao", montar: montarVisaoGeral },
+  { id: "custos", titulo: "Custos e Orçamento", icone: "custos", montar: montarCustos },
+  { id: "configuracao", titulo: "Configuração e Chaves", icone: "chave", montar: montarConfiguracao },
+  { id: "auditoria", titulo: "Auditoria", icone: "auditoria", montar: montarAuditoria },
 ];
 
-const AMBIENTES = ["dev", "staging", "prod"];
-
-function criarLogoSvg(tam = 22) {
-  return svgEl("svg", {
-    width: tam,
-    height: tam,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    "aria-hidden": "true",
-  },
-    svgEl("path", {
-      d: "M6 18V6l12 12V6",
-      stroke: "#A78BFA",
-      "stroke-width": "2.5",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-    })
-  );
-}
+const AMBIENTES = [
+  { id: "dev", rotulo: "Dev" },
+  { id: "staging", rotulo: "Staging" },
+  { id: "prod", rotulo: "Prod" },
+];
 
 const estado = {
   sessao: null,
@@ -50,64 +38,63 @@ const estado = {
   aba: "visao-geral",
   filtrosVisao: { periodo: "7d", recurso: "", provedor: "", modelo: "" },
   filtrosAuditoria: { ambiente: "", acao: "", limite: 100 },
-  notificacao: null,
 };
 
 const appRoot = document.getElementById("app");
-let bannerStackEl = null;
+let toastStackEl = null;
 let viewHostEl = null;
 let carregamentoSeq = 0;
+let toastTimer = null;
 
 function notificar(tipo, mensagem) {
-  estado.notificacao = { tipo, mensagem };
-  renderBanners();
-}
-
-function renderBanners() {
-  if (!bannerStackEl) return;
-  limparNo(bannerStackEl);
-  if (!estado.notificacao) return;
-
-  const { tipo, mensagem } = estado.notificacao;
-  const cls = tipo === "ok"
-    ? "banner banner-ok"
-    : tipo === "warn"
-      ? "banner banner-warn"
-      : tipo === "info"
-        ? "banner banner-info"
-        : "banner banner-danger";
-
-  bannerStackEl.appendChild(el("div", { class: cls, role: "status", dataset: { testid: "banner-notificacao" } },
-    el("span", null, mensagem),
+  if (!toastStackEl) return;
+  limparNo(toastStackEl);
+  if (toastTimer) clearTimeout(toastTimer);
+  const tom = tipo === "ok" ? "ok" : tipo === "warn" ? "warn" : tipo === "info" ? "accent" : "danger";
+  const toast = el("div", {
+    class: "toast",
+    role: tom === "danger" ? "alert" : "status",
+    dataset: { testid: "banner-notificacao", tipo: tom },
+  },
+    el("span", { class: `dot dot-${tom}`, "aria-hidden": "true" }),
+    el("span", { class: "toast-msg" }, mensagem),
     el("button", {
       type: "button",
-      class: "btn btn-sm btn-ghost",
-      onClick: () => {
-        estado.notificacao = null;
-        renderBanners();
-      },
+      class: "btn-quiet",
+      onClick: () => limparNo(toastStackEl),
     }, "Fechar")
-  ));
+  );
+  toastStackEl.appendChild(toast);
+  if (tom !== "danger") {
+    toastTimer = setTimeout(() => {
+      if (toast.parentNode) toast.parentNode.removeChild(toast);
+    }, 6000);
+  }
 }
 
 function renderTelaLogin(mensagemErroInicial = "") {
   limparNo(appRoot);
-  bannerStackEl = null;
+  toastStackEl = null;
   viewHostEl = null;
 
   const ehLocal = Boolean(estado.metaLocal?.modo_local_sintetico);
   const erroBox = el("div", {
-    class: mensagemErroInicial ? "banner banner-danger" : "sr-only",
+    class: mensagemErroInicial ? "login-error" : "sr-only",
     role: "alert",
     dataset: { testid: "login-erro" },
   }, mensagemErroInicial);
+
+  const mostrarErro = (msg) => {
+    erroBox.className = "login-error";
+    erroBox.textContent = msg;
+  };
 
   const inpAtor = el("input", {
     class: "input",
     id: "login-ator",
     type: "text",
     autocomplete: "username",
-    placeholder: "Ex.: henrique",
+    placeholder: "Seu nome de operador",
     value: "henrique",
   });
   const inpToken = el("input", {
@@ -115,14 +102,14 @@ function renderTelaLogin(mensagemErroInicial = "") {
     id: "login-token",
     type: "password",
     autocomplete: "current-password",
-    placeholder: "Cole o token administrativo",
+    placeholder: "••••••••••••••••",
     required: true,
   });
   const btnEntrar = el("button", {
     type: "submit",
     class: "btn btn-primary",
     dataset: { testid: "btn-login" },
-  }, "Entrar no Painel");
+  }, "Entrar");
 
   const form = el("form", {
     class: "login-form",
@@ -134,112 +121,111 @@ function renderTelaLogin(mensagemErroInicial = "") {
       const atorVal = inpAtor.value.trim() || "admin";
 
       if (!tokenVal) {
-        erroBox.className = "banner banner-danger";
-        erroBox.textContent = "Informe o token administrativo para entrar.";
+        mostrarErro("Informe o token administrativo para entrar.");
         return;
       }
 
       btnEntrar.disabled = true;
-      btnEntrar.textContent = "Autenticando…";
+      btnEntrar.textContent = "Verificando…";
       try {
         const res = await apiAdmin.fazerLogin({ token: tokenVal, ator: atorVal });
         estado.sessao = {
           autenticado: true,
           ator: res.ator || atorVal,
           role: res.role || "admin",
-          ambientes: res.ambientes || AMBIENTES,
+          ambientes: res.ambientes || AMBIENTES.map((a) => a.id),
         };
         estado.erroBoot503 = "";
-        estado.notificacao = null;
         renderShell();
         await carregarAbaAtual();
       } catch (err) {
-        erroBox.className = "banner banner-danger";
-        erroBox.textContent = err.message || "Acesso negado (401).";
+        mostrarErro(err.message || "Acesso negado (401).");
       } finally {
         btnEntrar.disabled = false;
-        btnEntrar.textContent = "Entrar no Painel";
+        btnEntrar.textContent = "Entrar";
       }
     },
   },
     erroBox,
     el("div", { class: "field" },
-      el("label", { for: "login-ator" }, "Operador / Ator (para auditoria)"),
+      el("label", { for: "login-ator" }, "Operador"),
       inpAtor
     ),
     el("div", { class: "field" },
-      el("label", { for: "login-token" }, "Token Administrativo"),
-      inpToken
+      el("label", { for: "login-token" }, "Token administrativo"),
+      inpToken,
+      ehLocal ? el("span", { class: "field-hint" }, "Use o token efêmero exibido no terminal.") : null
     ),
     btnEntrar
   );
 
-  const container = el("section", { class: "login-container", dataset: { testid: "tela-login" } },
-    el("div", { class: "login-header" },
-      el("div", { class: "brand-mark" }, criarLogoSvg(22)),
-      el("div", null,
-        el("h1", { class: "login-title" }, "Acesso Restrito · Painel de IA Nuvio"),
-        el("p", { class: "login-subtitle" }, "Sessão protegida via cookie HMAC HttpOnly (SameSite=Strict). Tokens da TV e DIAG_TOKEN são recusados.")
-      )
+  const rodape = ["Cookie HttpOnly", "Fail-closed"];
+  if (ehLocal) rodape.push("Modo local sintético");
+
+  const container = el("section", { class: "login-wrap", dataset: { testid: "tela-login" } },
+    el("div", { class: "login-card" },
+      marcaNuvio(),
+      el("h1", { class: "login-title" }, "Acesso administrativo"),
+      el("p", { class: "login-subtitle login-sub" }, "Painel de IA da Nuvio. Entre com seu token para gerenciar telemetria, custos e chaves."),
+      estado.erroBoot503
+        ? el("div", { class: "login-form" }, el("div", { class: "login-error" }, estado.erroBoot503))
+        : form
     ),
-    ehLocal
-      ? el("div", { class: "mode-callout", dataset: { testid: "login-modo-local" } },
-          el("strong", null, "MODO LOCAL SINTÉTICO:"),
-          el("span", null, "Sem deploy, sem gasto real e sem chaves de produção. Use o token efêmero exibido no terminal.")
-        )
-      : null,
-    estado.erroBoot503
-      ? el("div", { class: "banner banner-danger" }, estado.erroBoot503)
-      : form,
-    el("div", { class: "login-security-grid" },
-      el("div", { class: "security-pill" }, el("span", { class: "security-dot" }), "Fail-closed (503 sem token)"),
-      el("div", { class: "security-pill" }, el("span", { class: "security-dot" }), "Cookie HttpOnly + SameSite=Strict"),
-      el("div", { class: "security-pill" }, el("span", { class: "security-dot" }), "Sem CORS * · CSP estrita"),
-      el("div", { class: "security-pill" }, el("span", { class: "security-dot" }), "Auditoria sanitizada [REDACTED]")
+    el("p", {
+      class: "login-foot",
+      dataset: ehLocal ? { testid: "login-modo-local" } : null,
+    },
+      rodape.flatMap((txt, i) => (i === 0 ? [el("span", null, txt)] : [el("span", { class: "sep" }, "·"), el("span", null, txt)]))
     )
   );
 
   appRoot.appendChild(el("main", { class: "login-page" }, container));
 }
 
+async function trocarAba(id) {
+  if (estado.aba === id) return;
+  estado.aba = id;
+  renderShell();
+  await carregarAbaAtual();
+}
+
+async function trocarAmbiente(id) {
+  if (estado.ambiente === id) return;
+  estado.ambiente = id;
+  renderShell();
+  await carregarAbaAtual();
+}
+
 function renderShell() {
   limparNo(appRoot);
   const ehLocal = Boolean(estado.metaLocal?.modo_local_sintetico);
   const role = estado.sessao?.role || "admin";
+  const ator = estado.sessao?.ator || "admin";
 
-  const envBtns = AMBIENTES.map((amb) =>
-    el("button", {
+  const envSwitch = el("div", { class: "segmented env-switch", role: "group", "aria-label": "Ambiente" },
+    AMBIENTES.map((amb) => el("button", {
       type: "button",
-      class: `env-btn env-${amb}${estado.ambiente === amb ? " active" : ""}`,
-      dataset: { testid: `env-${amb}`, ambiente: amb },
-      onClick: async () => {
-        if (estado.ambiente === amb) return;
-        estado.ambiente = amb;
-        estado.notificacao = null;
-        renderShell();
-        await carregarAbaAtual();
-      },
-    }, amb)
+      class: estado.ambiente === amb.id ? "active" : "",
+      "aria-pressed": estado.ambiente === amb.id ? "true" : "false",
+      dataset: { testid: `env-${amb.id}`, ambiente: amb.id },
+      onClick: () => trocarAmbiente(amb.id),
+    }, amb.rotulo))
   );
 
-  const tabBtns = ABAS.map((aba) =>
-    el("button", {
+  const nav = el("nav", { class: "nav", "aria-label": "Seções do painel" },
+    ABAS.map((aba) => el("button", {
       type: "button",
-      class: `tab-btn${estado.aba === aba.id ? " active" : ""}`,
+      class: `nav-item${estado.aba === aba.id ? " active" : ""}`,
+      "aria-current": estado.aba === aba.id ? "page" : null,
       dataset: { testid: `tab-${aba.id}`, aba: aba.id },
-      onClick: async () => {
-        if (estado.aba === aba.id) return;
-        estado.aba = aba.id;
-        estado.notificacao = null;
-        renderShell();
-        await carregarAbaAtual();
-      },
-    }, aba.titulo)
+      onClick: () => trocarAba(aba.id),
+    }, icone(aba.icone), aba.titulo))
   );
 
   const btnSair = el("button", {
     type: "button",
-    class: "btn btn-sm btn-ghost",
+    class: "btn-quiet",
+    title: "Encerrar sessão",
     dataset: { testid: "btn-sair" },
     onClick: async () => {
       try { await apiAdmin.fazerLogout(); } catch { /* ignora */ }
@@ -248,47 +234,44 @@ function renderShell() {
     },
   }, "Sair");
 
-  const topbar = el("header", { class: "topbar" },
-    el("div", { class: "topbar-inner" },
-      el("div", { class: "topbar-left" },
-        el("div", { class: "brand-mark brand-mark-sm" }, criarLogoSvg(18)),
-        el("div", null,
-          el("div", { class: "brand-title" }, "Nuvio · Painel Administrativo de IA"),
-          el("div", { class: "brand-sub" }, "Telemetria, custos, cofre de chaves e métrica Farol")
-        )
-      ),
-      el("div", { class: "topbar-center" },
-        el("div", { class: "env-switcher", role: "group", "aria-label": "Selecionar ambiente" }, envBtns),
-        ehLocal
-          ? el("span", { class: "badge badge-nuvio", dataset: { testid: "badge-modo-local" } },
-              "Modo local sintético · Sem gasto real"
-            )
-          : el("span", { class: "badge badge-muted" }, "Worker")
-      ),
-      el("div", { class: "topbar-right" },
-        el("div", { class: "user-chip" },
-          el("span", { class: "user-name" }, estado.sessao?.ator || "admin"),
-          el("span", {
-            class: role === "admin" ? "badge badge-ok" : "badge badge-warn",
-            dataset: { testid: "badge-role" },
-          }, role === "admin" ? "admin" : "viewer (somente leitura)")
-        ),
+  const sidebar = el("aside", { class: "sidebar" },
+    el("div", { class: "brand" },
+      marcaNuvio(),
+      el("div", null,
+        el("div", { class: "brand-name" }, "Nuvio"),
+        el("div", { class: "brand-sub" }, "Admin IA")
+      )
+    ),
+    envSwitch,
+    el("div", { class: "nav-label" }, "Painel"),
+    nav,
+    el("div", { class: "sidebar-foot" },
+      ehLocal
+        ? el("div", { class: "mode-line", dataset: { testid: "badge-modo-local" } },
+            el("span", { class: "dot dot-ok", "aria-hidden": "true" }),
+            "Local sintético · sem gasto real"
+          )
+        : el("div", { class: "mode-line" },
+            el("span", { class: "dot dot-muted", "aria-hidden": "true" }),
+            "Worker"
+          ),
+      el("div", { class: "user-row" },
+        el("span", { class: "avatar", "aria-hidden": "true" }, ator.slice(0, 1).toUpperCase()),
+        el("span", { class: "user-name" }, ator),
+        el("span", { class: "tag", dataset: { testid: "badge-role" } }, role === "admin" ? "admin" : "viewer"),
         btnSair
       )
     )
   );
 
-  const tabsBar = el("nav", { class: "tabs-bar", "aria-label": "Seções do painel" },
-    el("div", { class: "tabs-inner" }, tabBtns)
-  );
+  toastStackEl = el("div", { class: "toast-stack", "aria-live": "polite" });
+  viewHostEl = el("div", { class: "page-inner", dataset: { testid: "view-host" } });
 
-  bannerStackEl = el("div", { class: "banner-stack" });
-  viewHostEl = el("div", { dataset: { testid: "view-host" } });
-
-  const main = el("main", { class: "main-wrap" }, bannerStackEl, viewHostEl);
-
-  appRoot.appendChild(el("div", { class: "shell" }, topbar, tabsBar, main));
-  renderBanners();
+  appRoot.appendChild(el("div", { class: "app-shell" },
+    sidebar,
+    el("main", { class: "main" }, el("div", { class: "page" }, viewHostEl)),
+    toastStackEl
+  ));
 }
 
 async function carregarAbaAtual() {
@@ -297,8 +280,9 @@ async function carregarAbaAtual() {
   const abaDef = ABAS.find((a) => a.id === estado.aba) || ABAS[0];
 
   limparNo(viewHostEl);
-  viewHostEl.appendChild(el("div", { class: "card" },
-    el("p", { class: "text-muted" }, `Carregando ${abaDef.titulo} (${estado.ambiente})…`)
+  viewHostEl.appendChild(el("div", { class: "loading" },
+    el("span", { class: "boot-spinner", "aria-hidden": "true" }),
+    `Carregando ${abaDef.titulo.toLowerCase()}…`
   ));
 
   const ctx = {
@@ -321,11 +305,10 @@ async function carregarAbaAtual() {
       renderTelaLogin("Sessão expirada ou não autenticada (401). Entre novamente.");
       return;
     }
-    notificar("danger", err?.message || "Falha ao carregar os dados da aba.");
     limparNo(viewHostEl);
-    viewHostEl.appendChild(el("div", { class: "card" },
-      el("h2", { class: "card-title" }, "Não foi possível carregar esta visão"),
-      el("p", { class: "card-subtitle" }, err?.message || "Erro inesperado.")
+    viewHostEl.appendChild(el("div", { class: "notice danger" },
+      statusPonto("danger", "Não foi possível carregar esta seção."),
+      el("span", { class: "muted" }, err?.message || "Erro inesperado.")
     ));
   }
 }
@@ -338,8 +321,7 @@ async function iniciar() {
 
   estado.metaLocal = await obterMetaLocal();
 
-  // Em modo local, quando ainda nao ha cookie de sessao enviado pelo navegador,
-  // abre diretamente a tela de login restrito (evitando 401 ruidoso no console).
+  // Em modo local, sem cookie de sessao, abre direto o login (evita 401 ruidoso no console).
   if (estado.metaLocal && estado.metaLocal.tem_cookie_sessao === false) {
     renderTelaLogin();
     return;

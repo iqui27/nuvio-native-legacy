@@ -200,8 +200,9 @@ async function main() {
     await page.goto(srv.adminUrl, { waitUntil: "networkidle" });
     await esperarSeletorVisivel(page, '[data-testid="tela-login"]');
     const textoLogin = await page.locator('[data-testid="tela-login"]').innerText();
-    assert.ok(textoLogin.includes("Acesso Restrito"), "Tela de login deve informar Acesso Restrito");
-    assert.ok(textoLogin.includes("MODO LOCAL SINTÉTICO"), "Tela de login deve exibir aviso de modo local sintético");
+    assert.ok(textoLogin.includes("Acesso administrativo"), "Tela de login deve informar Acesso administrativo");
+    assert.ok(textoLogin.includes("Modo local sintético"), "Tela de login deve exibir aviso de modo local sintético");
+    assert.ok(await page.locator('[data-testid="login-modo-local"]').isVisible(), "Rodapé do login deve sinalizar o modo local sintético");
     await tirarCaptura("01-login-restrito.png");
 
     // --- Login admin pelo formulario -> Cookie HttpOnly + Visao Geral ---
@@ -250,7 +251,7 @@ async function main() {
     assert.ok(farolStgTexto.includes("farol-v2.0"), "Farol staging deve exibir farol-v2.0");
     assert.ok(farolStgTexto.includes("farol-v2.1"), "Farol staging deve exibir farol-v2.1");
     assert.ok(farolStgTexto.includes("visitas elegíveis"), "Farol staging deve exibir volumes de visitas elegíveis");
-    assert.ok(farolStgTexto.includes("Coleta real: desligada"), "Farol staging deve exibir selo de coleta real desligada");
+    assert.ok(farolStgTexto.includes("Coleta real desligada"), "Farol staging deve exibir selo de coleta real desligada");
     await tirarCaptura("02-visao-geral-staging-farol10m.png");
     logOk("Visão Geral (staging): 5 recursos separados, p50/p95 e Farol 10 min (farol-v2.0 × farol-v2.1) validados");
 
@@ -289,8 +290,8 @@ async function main() {
     await esperarSeletorVisivel(page, '[data-testid="alerta-orcamento-geral"][data-status="aviso"]');
 
     const custosDevTexto = await page.locator('[data-testid="view-host"]').innerText();
-    assert.ok(custosDevTexto.includes("Confirmado:"), "Custos dev deve exibir parcela Confirmado");
-    assert.ok(custosDevTexto.includes("Estimado:"), "Custos dev deve exibir parcela Estimado");
+    assert.ok(/Confirmado\s+R\$/.test(custosDevTexto), "Custos dev deve exibir parcela Confirmado em R$");
+    assert.ok(/Estimado\s+R\$/.test(custosDevTexto), "Custos dev deve exibir parcela Estimado em R$");
     assert.ok(custosDevTexto.includes("indisponível") || custosDevTexto.includes("Indisponível"), "Custos dev deve sinalizar indisponíveis");
     const cacheTexto = await page.locator('[data-testid="custo-cache-card"]').innerText();
     assert.ok(/0\s+chamadas\s+pagas/i.test(cacheTexto) && /R\$\s*0,00/.test(cacheTexto),
@@ -336,12 +337,16 @@ async function main() {
 
     // Rotaciona chave sintetica write-only (SEGREDO_CANARIO = canario-teste-9999)
     await page.click('[data-testid="btn-rotacionar-vault://dev/openai/primary"]');
+    await esperarSeletorVisivel(page, "#modal-rotacao[open] #vault-rot-valor");
     await page.fill("#vault-rot-valor", SEGREDO_CANARIO);
     await Promise.all([
       page.waitForResponse((r) => r.url().includes("/admin/api/segredos/rotacionar") && r.status() === 200),
       page.click('[data-testid="btn-confirmar-rotacao"]'),
     ]);
     await esperarSeletorVisivel(page, '[data-testid="mascara-vault://dev/openai/primary"]');
+
+    // Modal de rotacao deve fechar apos sucesso (sem formulario aberto na tela)
+    await page.waitForSelector("#modal-rotacao", { state: "hidden" });
 
     // Verifica que o campo password foi limpo imediatamente
     assert.equal(await page.inputValue("#vault-rot-valor"), "", "Input password de rotação deve ser limpo imediatamente");
@@ -364,6 +369,8 @@ async function main() {
     assert.ok(!dbSegDump.includes(SEGREDO_CANARIO), "Tabela ia_segredo_ref JAMAIS pode conter segredo bruto");
 
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('[data-testid="banner-notificacao"] button').click();
+    await page.waitForSelector('[data-testid="banner-notificacao"]', { state: "detached" });
     await tirarCaptura("05-configuracao-chaves-cofre.png");
     logOk("Configuração & Chaves validado: invariantes, timeout 5200ms, rotação write-only com máscara sk-...9999 e 0 vazamentos");
 
@@ -382,6 +389,7 @@ async function main() {
     assert.ok(audTexto.includes("atualizar_orcamento"), "Auditoria deve conter a atualização de orçamento");
     assert.ok(audTexto.includes(MASCARA_ESPERADA), "Auditoria deve exibir a máscara sk-...9999");
     assert.ok(audTexto.includes("[REDACTED]"), "Auditoria deve confirmar [REDACTED] em operações de chave");
+    assert.ok(!audTexto.includes('{"') && !audTexto.includes('":'), "Auditoria não pode despejar JSON bruto na tela");
     assert.ok(!audTexto.includes(SEGREDO_CANARIO) && !audHtml.includes(SEGREDO_CANARIO),
       "Segredo bruto JAMAIS pode aparecer na aba Auditoria!");
 

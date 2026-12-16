@@ -1,23 +1,32 @@
-// Aba 1 · Visao Geral (Telemetria dos 5 recursos + Card Farol "Escolheu e assistiu por 10 min").
+// Aba 1 · Visao Geral (telemetria dos 5 recursos + Farol "Escolheu e assistiu por 10 min").
 
 import {
   apiAdmin,
+  cabecalhoPagina,
+  cabecalhoPainel,
+  ehIndisponivel,
   el,
   fmtDeltaPp,
   fmtDiaIso,
   fmtInt,
-  fmtMoedaBrl,
+  fmtMoedaBrlCompacta,
   fmtMs,
   fmtPct,
+  fmtPctCompacto,
+  icone,
   limparNo,
   ORDEM_RECURSOS,
+  plural,
   rotuloErro,
   rotuloProvedor,
   rotuloRecurso,
+  statusPonto,
+  svgEl,
 } from "../api.js";
 import {
   criarGraficoSerieTemporal,
-  criarGraficoVersoesFarol,
+  criarTrilhoVersao,
+  legendaSerieTemporal,
 } from "../charts.js";
 
 const PERIODOS = [
@@ -27,91 +36,139 @@ const PERIODOS = [
   { id: "mes", rotulo: "Mês" },
 ];
 
+const ROTULO_AMBIENTE_CURTO = { dev: "Dev", staging: "Staging", prod: "Prod" };
+
+function valorMetrica(texto, attrs = {}) {
+  return el("div", { class: "metric-value", ...attrs }, texto);
+}
+
+function valorIndisponivel(attrs = {}) {
+  return el("div", { class: "metric-value is-unavail", ...attrs }, "Indisponível");
+}
+
+function metrica(rotulo, valor, rodape, extraRotulo = null, attrs = {}) {
+  return el("div", { class: "metric", ...attrs },
+    el("div", { class: "metric-label" }, el("span", null, rotulo), extraRotulo),
+    valor,
+    el("div", { class: "metric-foot" }, rodape)
+  );
+}
+
+function renderKpis(kpis, bancoIndisponivel) {
+  const k = kpis || {};
+  const indisp = bancoIndisponivel || ehIndisponivel(k.chamadas_totais);
+  const semCobranca = indisp
+    ? null
+    : Math.max(0, (Number(k.chamadas_totais) || 0) - (Number(k.chamadas_pagas) || 0));
+  const custoIndisp = indisp || ehIndisponivel(k.custo_conhecido_brl);
+
+  const latValor = indisp || ehIndisponivel(k.latencia_p50_ms)
+    ? valorIndisponivel({ dataset: { testid: "kpi-latencia" } })
+    : valorMetrica([
+        `${fmtInt(k.latencia_p50_ms)} / ${fmtInt(k.latencia_p95_ms)}`,
+        el("span", { class: "unit" }, "ms"),
+      ], { dataset: { testid: "kpi-latencia" } });
+
+  return el("section", { class: "metric-strip", dataset: { testid: "visao-kpis" } },
+    metrica("Chamadas",
+      indisp ? valorIndisponivel() : valorMetrica(fmtInt(k.chamadas_totais)),
+      indisp ? "Telemetria indisponível" : `${plural(k.chamadas_pagas, "paga", "pagas")} · ${fmtInt(semCobranca)} sem cobrança`
+    ),
+    metrica("Taxa de sucesso",
+      indisp || ehIndisponivel(k.taxa_sucesso_pct) ? valorIndisponivel() : valorMetrica(fmtPctCompacto(k.taxa_sucesso_pct)),
+      indisp ? "—" : `${plural(k.erros, "erro", "erros")} · ${plural(k.timeouts, "timeout", "timeouts")}`
+    ),
+    metrica("Latência p50 / p95",
+      latValor,
+      indisp ? "—" : `Média ${fmtMs(k.latencia_media_ms)}`
+    ),
+    metrica("Cache · Fallback",
+      indisp || ehIndisponivel(k.taxa_cache_pct)
+        ? valorIndisponivel()
+        : valorMetrica(`${fmtPctCompacto(k.taxa_cache_pct)} · ${fmtPctCompacto(k.taxa_fallback_pct)}`),
+      indisp ? "—" : `${plural(k.cache_hits, "hit", "hits")} · ${plural(k.fallbacks, "fallback", "fallbacks")}`
+    ),
+    metrica("Custo conhecido",
+      custoIndisp ? valorIndisponivel({ dataset: { testid: "kpi-custo" } }) : valorMetrica(fmtMoedaBrlCompacta(k.custo_conhecido_brl), { dataset: { testid: "kpi-custo" } }),
+      indisp
+        ? "—"
+        : k.parcial
+          ? `${plural(k.eventos_indisponiveis, "evento", "eventos")} sem tarifa`
+          : `${fmtInt(k.tokens_totais)} tokens`,
+      !indisp && k.parcial ? statusPonto("warn", "Parcial", { class: "status-sm" }) : null
+    )
+  );
+}
+
+function iconeCheck() {
+  return svgEl("svg", {
+    width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+  }, svgEl("path", { d: "M5 12.5l4.5 4.5L19 7.5" }));
+}
+
 function renderCardFarol(farol) {
   const disponivel = farol?.status === "available";
-  const card = el("section", {
-    class: disponivel ? "card card-farol" : "card card-farol-unavail",
-    dataset: { testid: "farol-10m-card", status: farol?.status || "unavailable" },
-  });
-
-  const badges = [
-    el("span", {
-      class: disponivel ? "badge badge-ok" : "badge badge-unavail",
-      dataset: { testid: "farol-10m-status" },
-    }, disponivel ? "Disponível" : "Indisponível"),
-    el("span", {
-      class: disponivel ? "badge badge-nuvio" : "badge badge-muted",
-    }, disponivel
-      ? "Coleta real: desligada (dados sintéticos)"
-      : "Coleta real: desligada"),
-  ];
-
-  if (disponivel && farol?.comparacao) {
-    const delta = farol.comparacao.delta_pp;
-    badges.push(el("span", {
-      class: delta >= 0 ? "badge badge-ok tabular" : "badge badge-warn tabular",
-      dataset: { testid: "farol-10m-delta" },
-    }, `${farol.comparacao.versao_atual} vs ${farol.comparacao.versao_base}: ${fmtDeltaPp(delta)}`));
-  }
-
   const periodoTxt = farol?.periodo?.de && farol?.periodo?.ate
-    ? `Período: ${fmtDiaIso(farol.periodo.de)} a ${fmtDiaIso(farol.periodo.ate)} · Ambiente ${farol.ambiente}`
-    : `Ambiente ${farol?.ambiente || "—"}`;
+    ? `${fmtDiaIso(farol.periodo.de)} – ${fmtDiaIso(farol.periodo.ate)}`
+    : "Período indisponível";
 
-  card.appendChild(el("div", { class: "card-header" },
-    el("div", null,
-      el("h2", { class: "card-title" }, "Farol · “Escolheu e assistiu por 10 min”"),
-      el("p", { class: "card-subtitle" }, periodoTxt)
-    ),
-    el("div", { class: "badges-row" }, badges)
-  ));
+  const card = el("section", {
+    class: "panel",
+    dataset: { testid: "farol-10m-card", status: farol?.status || "unavailable" },
+  },
+    cabecalhoPainel({
+      titulo: "Farol · “Escolheu e assistiu por 10 min”",
+      subtitulo: "Métrica de recomendação da Home, agregada por dia e versão",
+      direita: el("span", { class: "panel-meta tabular" }, periodoTxt),
+    })
+  );
+
+  const origemSintetica = farol?.origem_dados === "sintetico";
+  const coletaTexto = farol?.coleta_ativa
+    ? "Coleta real ativa"
+    : origemSintetica ? "Coleta real desligada · dados sintéticos" : "Coleta real desligada";
 
   if (disponivel) {
-    const heroBox = el("div", { class: "farol-hero-box" },
-      el("div", null,
-        el("div", { class: "kpi-label" }, "Taxa consolidada do período"),
-        el("div", { class: "farol-metric-row" },
-          el("span", {
-            class: "farol-pct tabular",
-            dataset: { testid: "farol-10m-taxa" },
-          }, fmtPct(farol.taxa_pct)),
-          el("span", { class: "badge badge-info tabular" },
-            `${fmtInt(farol.visitas_sucesso_10min)} / ${fmtInt(farol.visitas_elegiveis)} visitas elegíveis`
-          )
-        )
+    const main = el("div", { class: "farol-main" },
+      el("div", { class: "farol-label" }, "Taxa do período"),
+      el("div", { class: "farol-big", dataset: { testid: "farol-10m-taxa" } }, fmtPct(farol.taxa_pct)),
+      el("div", { class: "farol-volume" },
+        el("b", null, fmtInt(farol.visitas_sucesso_10min)),
+        ` de ${fmtInt(farol.visitas_elegiveis)} visitas elegíveis`
       ),
-      el("div", { class: "table-wrap" },
-        el("table", { class: "data-table" },
-          el("thead", null,
-            el("tr", null,
-              el("th", null, "Versão"),
-              el("th", { class: "num" }, "Elegíveis"),
-              el("th", { class: "num" }, "≥ 10 min"),
-              el("th", { class: "num" }, "Taxa"),
-              el("th", { class: "num" }, "Delta")
-            )
-          ),
-          el("tbody", null,
-            (farol.por_versao || []).map((v, i) =>
-              el("tr", null,
-                el("td", { class: "mono" }, v.versao_recomendador),
-                el("td", { class: "num" }, fmtInt(v.visitas_elegiveis)),
-                el("td", { class: "num" }, fmtInt(v.visitas_sucesso_10min)),
-                el("td", { class: "num" }, el("strong", null, fmtPct(v.taxa_pct))),
-                el("td", { class: "num" }, i === 0 ? "Base" : fmtDeltaPp(v.delta_pp_vs_base))
-              )
-            )
-          )
-        )
+      el("div", { class: "farol-meta" },
+        statusPonto(farol?.coleta_ativa ? "ok" : "muted", coletaTexto, { dataset: { testid: "farol-10m-status" } })
       )
     );
 
-    const chartBox = el("div", { class: "farol-hero-box" },
-      el("div", { class: "kpi-label" }, "Comparação por versão do recomendador"),
-      criarGraficoVersoesFarol(farol.por_versao || [])
+    const versoes = farol.por_versao || [];
+    const atualId = farol?.comparacao?.versao_atual;
+    const side = el("div", { class: "farol-side" },
+      el("div", { class: "farol-label" }, "Comparação por versão do recomendador"),
+      el("div", { class: "versions" },
+        versoes.map((v, i) => {
+          const ehAtual = atualId ? v.versao_recomendador === atualId : i === versoes.length - 1;
+          return el("div", { class: "version-row" },
+            el("span", { class: `version-name${ehAtual ? " current" : ""}` }, v.versao_recomendador),
+            criarTrilhoVersao(v.taxa_pct, ehAtual),
+            el("span", { class: "version-pct" }, fmtPct(v.taxa_pct)),
+            el("span", { class: "version-sub" },
+              `${fmtInt(v.visitas_sucesso_10min)} de ${fmtInt(v.visitas_elegiveis)} visitas`
+            )
+          );
+        })
+      ),
+      farol.comparacao
+        ? el("div", { class: "delta-line", dataset: { testid: "farol-10m-delta" } },
+            el("span", null, `${farol.comparacao.versao_atual} em relação a ${farol.comparacao.versao_base}`),
+            el("span", {
+              class: `delta-value ${Number(farol.comparacao.delta_pp) >= 0 ? "t-ok" : "t-danger"}`,
+            }, fmtDeltaPp(farol.comparacao.delta_pp))
+          )
+        : null
     );
-
-    card.appendChild(el("div", { class: "farol-grid" }, heroBox, chartBox));
+    card.appendChild(el("div", { class: "farol-grid" }, main, side));
   } else {
     const lacuna = farol?.lacuna || {
       resumo: "Ainda não existem agregados autorizados para este ambiente. A coleta automática permanece desativada na TV e em produção.",
@@ -123,197 +180,93 @@ function renderCardFarol(farol) {
       ],
     };
 
-    const heroUnavail = el("div", { class: "farol-hero-box" },
-      el("div", null,
-        el("div", { class: "kpi-label" }, "Taxa consolidada do período"),
-        el("div", {
-          class: "farol-unavail-headline",
-          dataset: { testid: "farol-10m-taxa" },
-        }, "Indisponível")
-      ),
-      el("div", { class: "kpi-meta" },
-        el("span", null, "Visitas elegíveis: Indisponível"),
-        el("span", null, "Assistiu ≥ 10 min: Indisponível")
-      ),
-      el("div", null,
-        el("span", { class: "badge badge-unavail" }, "Sem 0% falso · aguarda agregados autorizados")
+    const main = el("div", { class: "farol-main" },
+      el("div", { class: "farol-label" }, "Taxa do período"),
+      el("div", { class: "farol-big is-unavail", dataset: { testid: "farol-10m-taxa" } }, "Indisponível"),
+      el("div", { class: "farol-volume" }, "Visitas elegíveis: Indisponível"),
+      el("div", { class: "farol-volume" }, "Assistiu ≥ 10 min: Indisponível"),
+      el("div", { class: "farol-meta" },
+        statusPonto("warn", "Aguardando agregados autorizados", { dataset: { testid: "farol-10m-status" } }),
+        statusPonto("muted", coletaTexto)
       )
     );
 
-    const lacunaBox = el("div", {
-      class: "lacuna-box",
-      dataset: { testid: "farol-10m-lacuna" },
-    },
-      el("h3", { class: "lacuna-title" }, "Lacuna de dados autorizados"),
-      el("p", { class: "lacuna-resumo" }, lacuna.resumo),
-      el("ul", { class: "lacuna-list" },
-        (lacuna.garantias || []).map((g) => el("li", null, g))
+    const side = el("div", { class: "farol-side" },
+      el("div", { class: "gap-note", dataset: { testid: "farol-10m-lacuna" } },
+        el("h3", { class: "gap-title" }, "Por que está indisponível"),
+        el("p", { class: "gap-text" }, String(lacuna.resumo || "").replace(/>=/g, "≥")),
+        el("ul", { class: "gap-list" },
+          (lacuna.garantias || []).map((g) => el("li", null, iconeCheck(), el("span", null, String(g).replace(/>=/g, "≥"))))
+        )
       )
     );
-
-    card.appendChild(el("div", { class: "farol-grid" }, heroUnavail, lacunaBox));
+    card.appendChild(el("div", { class: "farol-grid" }, main, side));
   }
 
-  card.appendChild(el("div", { class: "farol-rules" },
-    el("span", null, "Regra: 1× por visita elegível na Home"),
-    el("span", null, "Recomendação nova + ≥ 10 min reais assistidos"),
-    el("span", null, "Exclui: autoplay, retomadas, pausa, buffering/espera e saltos/seek"),
-    el("span", null, "Privacidade: apenas agregados por dia e versão, zero histórico individual")
+  card.appendChild(el("div", { class: "panel-foot" },
+    "1× por visita elegível · recomendação nova na Home · ≥ 10 min reais sem autoplay, retomadas, pausa, buffering ou saltos · zero histórico individual"
   ));
 
   return card;
 }
 
-function renderKpis(kpis, bancoIndisponivel = false) {
-  const k = kpis || {};
-  const indisp = bancoIndisponivel || k.chamadas_totais === null || k.chamadas_totais === undefined;
-  const semCobranca = indisp
-    ? null
-    : Math.max(0, (Number(k.chamadas_totais) || 0) - (Number(k.chamadas_pagas) || 0));
+function celulaNum(conteudo, extraClasse = "") {
+  return el("td", { class: `num${extraClasse ? ` ${extraClasse}` : ""}` }, conteudo);
+}
 
-  const cardCustoValor = k.custo_conhecido_brl === null || k.custo_conhecido_brl === undefined
-    ? el("span", { class: "kpi-value-unavail" }, "Indisponível")
-    : el("span", { class: "kpi-value tabular" }, fmtMoedaBrl(k.custo_conhecido_brl));
-
-  return el("section", { class: "kpi-grid", dataset: { testid: "visao-kpis" } },
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" }, "Chamadas totais"),
-      indisp
-        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
-        : el("div", { class: "kpi-value tabular" }, fmtInt(k.chamadas_totais)),
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Pagas: ${fmtInt(k.chamadas_pagas)}`),
-        el("span", null, `Sem cobrança: ${fmtInt(semCobranca)}`)
-      )
-    ),
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" }, "Taxa de sucesso"),
-      indisp
-        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
-        : el("div", { class: "kpi-value tabular" }, fmtPct(k.taxa_sucesso_pct)),
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Sucessos: ${fmtInt(k.sucessos)}`)
-      )
-    ),
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" }, "Erros / Timeouts"),
-      indisp
-        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
-        : el("div", { class: "kpi-value tabular" },
-            `${fmtInt(k.erros)} / ${fmtInt(k.timeouts)}`
-          ),
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Taxa erro: ${fmtPct(k.taxa_erro_pct)}`)
-      )
-    ),
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" }, "Latência p50 / p95"),
-      indisp
-        ? el("div", { class: "kpi-value-unavail", dataset: { testid: "kpi-latencia" } }, "Indisponível")
-        : el("div", { class: "kpi-value tabular", dataset: { testid: "kpi-latencia" } },
-            `${fmtMs(k.latencia_p50_ms)} / ${fmtMs(k.latencia_p95_ms)}`
-          ),
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Média: ${fmtMs(k.latencia_media_ms)}`)
-      )
-    ),
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" }, "Cache / Fallback"),
-      indisp
-        ? el("div", { class: "kpi-value-unavail" }, "Indisponível")
-        : el("div", { class: "kpi-value tabular" },
-            `${fmtPct(k.taxa_cache_pct)} / ${fmtPct(k.taxa_fallback_pct)}`
-          ),
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Cache hits: ${fmtInt(k.cache_hits)}`),
-        el("span", null, `Fallbacks: ${fmtInt(k.fallbacks)}`)
-      )
-    ),
-    el("div", { class: "kpi-card" },
-      el("div", { class: "kpi-label" },
-        "Tokens & Custo",
-        !indisp && k.parcial ? el("span", { class: "badge badge-warn" }, "Parcial") : null
-      ),
-      cardCustoValor,
-      el("div", { class: "kpi-meta tabular" },
-        el("span", null, `Tokens: ${fmtInt(k.tokens_totais)}`),
-        el("span", null, `Unid.: ${fmtInt(k.unidades_faturaveis)}`)
-      )
-    )
-  );
+function textoIndisp() {
+  return el("span", { class: "cell-unavail" }, "Indisponível");
 }
 
 function renderTabelaRecursos(recursos = [], bancoIndisponivel = false) {
-  return el("section", { class: "card", dataset: { testid: "tabela-5-recursos" } },
-    el("div", { class: "card-header" },
-      el("div", null,
-        el("h2", { class: "card-title" }, "Desempenho separado por recurso de IA (5 recursos)"),
-        el("p", { class: "card-subtitle" }, "Busca do Farol, Assistente do Farol, Seleção de fontes, Escolha de legendas e Tradução.")
-      ),
-      el("span", { class: "badge badge-muted" }, `${recursos.length} recursos`)
-    ),
+  return el("section", { class: "panel", dataset: { testid: "tabela-5-recursos" } },
+    cabecalhoPainel({
+      titulo: "Recursos de IA",
+      subtitulo: "Desempenho separado dos 5 recursos no período",
+      direita: el("span", { class: "panel-meta" }, `${recursos.length} recursos`),
+    }),
     el("div", { class: "table-wrap" },
-      el("table", { class: "data-table" },
+      el("table", { class: "table" },
         el("thead", null,
           el("tr", null,
             el("th", null, "Recurso"),
-            el("th", { class: "num" }, "Chamadas (Pagas)"),
+            el("th", { class: "num" }, "Chamadas"),
             el("th", { class: "num" }, "Sucesso"),
-            el("th", { class: "num" }, "Erros / Timeout"),
-            el("th", { class: "num" }, "Latência p50 / p95"),
+            el("th", { class: "num" }, "Erros · Timeouts"),
+            el("th", { class: "num" }, "p50 / p95"),
             el("th", { class: "num" }, "Cache"),
             el("th", { class: "num" }, "Fallback"),
-            el("th", { class: "num" }, "Tokens (In / Out)"),
-            el("th", { class: "num" }, "Custo conhecido")
+            el("th", { class: "num" }, "Tokens in / out"),
+            el("th", { class: "num" }, "Custo")
           )
         ),
         el("tbody", null,
           recursos.map((r) => {
-            const indispLinha = bancoIndisponivel || r.chamadas_totais === null || r.chamadas_totais === undefined;
-            const semChamadas = !indispLinha && (Number(r.chamadas_totais) || 0) === 0;
-            const custoIndisp = indispLinha || r.custo_conhecido_brl === null || r.custo_conhecido_brl === undefined;
+            const indisp = bancoIndisponivel || ehIndisponivel(r.chamadas_totais);
+            const vazio = !indisp && (Number(r.chamadas_totais) || 0) === 0;
+            const traco = () => el("span", { class: "cell-dim" }, "—");
+            const val = (fn) => (indisp ? textoIndisp() : vazio ? traco() : fn());
             return el("tr", { dataset: { recursoRow: r.recurso } },
               el("td", null,
-                el("strong", null, rotuloRecurso(r.recurso)),
+                el("span", { class: "cell-main" }, rotuloRecurso(r.recurso)),
                 el("span", { class: "cell-sub mono" }, r.recurso)
               ),
-              el("td", { class: "num" },
-                indispLinha ? "Indisponível" : `${fmtInt(r.chamadas_totais)} (${fmtInt(r.chamadas_pagas)})`
-              ),
-              el("td", { class: "num" }, indispLinha ? "Indisponível" : (semChamadas ? "—" : fmtPct(r.taxa_sucesso_pct))),
-              el("td", { class: "num" }, indispLinha ? "Indisponível" : `${fmtInt(r.erros)} / ${fmtInt(r.timeouts)}`),
-              el("td", { class: "num" }, indispLinha ? "Indisponível" : (semChamadas ? "—" : `${fmtMs(r.latencia_p50_ms)} / ${fmtMs(r.latencia_p95_ms)}`)),
-              el("td", { class: "num" },
-                indispLinha
-                  ? "Indisponível"
-                  : semChamadas
-                    ? "—"
-                    : r.cache_hits > 0
-                      ? el("span", { class: "badge badge-info tabular" }, `${fmtPct(r.taxa_cache_pct)} (${fmtInt(r.cache_hits)})`)
-                      : fmtPct(r.taxa_cache_pct)
-              ),
-              el("td", { class: "num" },
-                indispLinha
-                  ? "Indisponível"
-                  : semChamadas
-                    ? "—"
-                    : r.fallbacks > 0
-                      ? el("span", { class: "badge badge-warn tabular" }, `${fmtPct(r.taxa_fallback_pct)} (${fmtInt(r.fallbacks)})`)
-                      : fmtPct(r.taxa_fallback_pct)
-              ),
-              el("td", { class: "num" }, indispLinha ? "Indisponível" : `${fmtInt(r.tokens_entrada)} / ${fmtInt(r.tokens_saida)}`),
-              el("td", { class: "num" },
-                indispLinha
-                  ? el("span", { class: "badge badge-unavail" }, "Indisponível")
-                  : semChamadas
-                    ? el("span", { class: "text-muted" }, "—")
-                    : custoIndisp
-                      ? el("span", { class: "badge badge-unavail" }, "Indisponível")
-                      : el("span", null,
-                          fmtMoedaBrl(r.custo_conhecido_brl),
-                          r.parcial ? el("span", { class: "cell-sub text-warn" }, `+ ${fmtInt(r.eventos_indisponiveis)} indisp.`) : null
-                        )
-              )
+              celulaNum(indisp ? textoIndisp() : [
+                fmtInt(r.chamadas_totais),
+                el("span", { class: "cell-sub" }, plural(r.chamadas_pagas, "paga", "pagas")),
+              ]),
+              celulaNum(val(() => fmtPctCompacto(r.taxa_sucesso_pct))),
+              celulaNum(val(() => `${fmtInt(r.erros)} · ${fmtInt(r.timeouts)}`)),
+              celulaNum(val(() => `${fmtInt(r.latencia_p50_ms)} / ${fmtInt(r.latencia_p95_ms)} ms`)),
+              celulaNum(val(() => fmtPctCompacto(r.taxa_cache_pct))),
+              celulaNum(val(() => fmtPctCompacto(r.taxa_fallback_pct))),
+              celulaNum(val(() => `${fmtInt(r.tokens_entrada)} / ${fmtInt(r.tokens_saida)}`)),
+              celulaNum(val(() => (ehIndisponivel(r.custo_conhecido_brl)
+                ? el("span", { class: "cell-unavail" }, el("span", { class: "dot dot-warn" }), "Indisponível")
+                : [
+                    fmtMoedaBrlCompacta(r.custo_conhecido_brl),
+                    r.parcial ? el("span", { class: "cell-sub t-warn" }, `+ ${fmtInt(r.eventos_indisponiveis)} sem tarifa`) : null,
+                  ])))
             );
           })
         )
@@ -323,33 +276,30 @@ function renderTabelaRecursos(recursos = [], bancoIndisponivel = false) {
 }
 
 function renderSecaoInferior(visao) {
-  const cardSerie = el("section", { class: "card" },
-    el("div", { class: "card-header" },
-      el("div", null,
-        el("h2", { class: "card-title" }, "Série temporal de chamadas & latência p50/p95"),
-        el("p", { class: "card-subtitle" }, "Distribuição cronológica de sucessos, cache hits ($0), erros e percentis de latência.")
-      )
-    ),
-    criarGraficoSerieTemporal(visao.serie || [])
-  );
-
   const erros = visao.erros || [];
   const provedores = visao.provedores || [];
 
-  const cardBreakdowns = el("section", { class: "card" },
-    el("div", { class: "card-header" },
-      el("div", null,
-        el("h2", { class: "card-title" }, "Provedores, modelos & erros sanitizados"),
-        el("p", { class: "card-subtitle" }, "Apenas códigos fechados de erro — zero conteúdo de usuário ou URLs.")
-      )
-    ),
+  const cardSerie = el("section", { class: "panel" },
+    cabecalhoPainel({
+      titulo: "Chamadas e latência",
+      subtitulo: "Volume por período com percentis p50 e p95",
+      direita: legendaSerieTemporal(),
+    }),
+    el("div", { class: "panel-body" }, criarGraficoSerieTemporal(visao.serie || []))
+  );
+
+  const cardProv = el("section", { class: "panel" },
+    cabecalhoPainel({
+      titulo: "Provedores e modelos",
+      subtitulo: "Erros apenas por código fechado — sem conteúdo de usuário",
+    }),
     provedores.length === 0
       ? el("div", { class: "chart-empty" }, "Sem chamadas registradas para os filtros atuais.")
       : el("div", { class: "table-wrap" },
-          el("table", { class: "data-table" },
+          el("table", { class: "table table-compact" },
             el("thead", null,
               el("tr", null,
-                el("th", null, "Provedor / Modelo"),
+                el("th", null, "Provedor"),
                 el("th", { class: "num" }, "Chamadas"),
                 el("th", { class: "num" }, "p50 / p95"),
                 el("th", { class: "num" }, "Custo")
@@ -358,44 +308,36 @@ function renderSecaoInferior(visao) {
             el("tbody", null,
               provedores.map((p) => el("tr", null,
                 el("td", null,
-                  el("strong", null, rotuloProvedor(p.provedor)),
+                  el("span", { class: "cell-main" }, rotuloProvedor(p.provedor)),
                   el("span", { class: "cell-sub mono" }, p.modelo)
                 ),
-                el("td", { class: "num" }, fmtInt(p.chamadas_totais)),
-                el("td", { class: "num" }, `${fmtMs(p.latencia_p50_ms)} / ${fmtMs(p.latencia_p95_ms)}`),
-                el("td", { class: "num" },
-                  p.custo_conhecido_brl === null
-                    ? el("span", { class: "badge badge-unavail" }, "Indisponível")
-                    : fmtMoedaBrl(p.custo_conhecido_brl)
-                )
+                celulaNum(fmtInt(p.chamadas_totais)),
+                celulaNum(`${fmtInt(p.latencia_p50_ms)} / ${fmtInt(p.latencia_p95_ms)} ms`),
+                celulaNum(ehIndisponivel(p.custo_conhecido_brl)
+                  ? el("span", { class: "cell-unavail" }, el("span", { class: "dot dot-warn" }), "Indisponível")
+                  : fmtMoedaBrlCompacta(p.custo_conhecido_brl))
               ))
             )
           )
         ),
-    el("div", { class: "mt-md" },
-      el("div", { class: "kpi-label" }, "Códigos de erro no período"),
+    el("div", { class: "panel-foot" },
       erros.length === 0
-        ? el("p", { class: "card-subtitle mt-sm" }, "Nenhum erro ou timeout registrado no período selecionado.")
-        : el("div", { class: "errors-list" },
-            erros.map((e) => el("span", { class: "error-chip tabular" },
-              el("strong", { class: "mono" }, e.erro_codigo),
+        ? statusPonto("ok", "Nenhum erro ou timeout no período", { class: "status-sm" })
+        : el("div", { class: "change" },
+            erros.map((e) => el("span", { class: "change-item" },
+              el("span", { class: "dot dot-danger" }),
               el("span", null, rotuloErro(e.erro_codigo)),
-              el("span", { class: "badge badge-danger" }, fmtInt(e.quantidade))
+              el("span", { class: "change-new" }, fmtInt(e.quantidade))
             ))
           )
     )
   );
 
-  return el("div", { class: "grid-2" }, cardSerie, cardBreakdowns);
+  return el("div", { class: "grid-2-wide" }, cardSerie, cardProv);
 }
 
 export async function montarVisaoGeral(container, ctx) {
-  const filtros = ctx.filtrosVisao || {
-    periodo: "7d",
-    recurso: "",
-    provedor: "",
-    modelo: "",
-  };
+  const filtros = ctx.filtrosVisao || { periodo: "7d", recurso: "", provedor: "", modelo: "" };
   ctx.filtrosVisao = filtros;
 
   let visao = null;
@@ -410,53 +352,49 @@ export async function montarVisaoGeral(container, ctx) {
         provedor: filtros.provedor,
         modelo: filtros.modelo,
       }),
-      apiAdmin.obterMetricasFarol({
-        ambiente: ctx.ambiente,
-        periodo: filtros.periodo,
-      }),
+      apiAdmin.obterMetricasFarol({ ambiente: ctx.ambiente, periodo: filtros.periodo }),
     ]);
     visao = resVisao;
     farol = resFarol;
     renderizar();
   }
 
+  const recarregar = async () => {
+    try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
+  };
+
   function renderizar() {
     limparNo(container);
-    const wrap = el("div", { class: "section-gap" });
 
-    // Barra de filtros
-    const periodBtns = PERIODOS.map((p) =>
-      el("button", {
+    const periodo = el("div", { class: "segmented", role: "group", "aria-label": "Período" },
+      PERIODOS.map((p) => el("button", {
         type: "button",
-        class: `period-btn${filtros.periodo === p.id ? " active" : ""}`,
+        class: filtros.periodo === p.id ? "active" : "",
         dataset: { periodo: p.id },
         onClick: async () => {
+          if (filtros.periodo === p.id) return;
           filtros.periodo = p.id;
-          try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
+          await recarregar();
         },
-      }, p.rotulo)
+      }, p.rotulo))
     );
 
     const selRecurso = el("select", {
-      class: "select",
+      class: "select select-compact",
       id: "filtro-recurso",
-      onChange: async (e) => {
-        filtros.recurso = e.target.value;
-        try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
-      },
+      "aria-label": "Recurso",
+      onChange: async (e) => { filtros.recurso = e.target.value; await recarregar(); },
     },
-      el("option", { value: "", selected: !filtros.recurso }, "Todos os 5 recursos"),
+      el("option", { value: "", selected: !filtros.recurso }, "Todos os recursos"),
       ORDEM_RECURSOS.map((r) => el("option", { value: r, selected: filtros.recurso === r }, rotuloRecurso(r)))
     );
 
     const provs = visao?.filtros_disponiveis?.provedores || [];
     const selProvedor = el("select", {
-      class: "select",
+      class: "select select-compact",
       id: "filtro-provedor",
-      onChange: async (e) => {
-        filtros.provedor = e.target.value;
-        try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
-      },
+      "aria-label": "Provedor",
+      onChange: async (e) => { filtros.provedor = e.target.value; await recarregar(); },
     },
       el("option", { value: "", selected: !filtros.provedor }, "Todos os provedores"),
       provs.map((p) => el("option", { value: p, selected: filtros.provedor === p }, rotuloProvedor(p)))
@@ -464,61 +402,46 @@ export async function montarVisaoGeral(container, ctx) {
 
     const mods = visao?.filtros_disponiveis?.modelos || [];
     const selModelo = el("select", {
-      class: "select",
+      class: "select select-compact",
       id: "filtro-modelo",
-      onChange: async (e) => {
-        filtros.modelo = e.target.value;
-        try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
-      },
+      "aria-label": "Modelo",
+      onChange: async (e) => { filtros.modelo = e.target.value; await recarregar(); },
     },
       el("option", { value: "", selected: !filtros.modelo }, "Todos os modelos"),
       mods.map((m) => el("option", { value: m, selected: filtros.modelo === m }, m))
     );
 
-    const filterBar = el("div", { class: "filter-bar" },
-      el("div", { class: "field" },
-        el("label", null, "Período"),
-        el("div", { class: "period-group" }, periodBtns)
-      ),
-      el("div", { class: "field" },
-        el("label", { for: "filtro-recurso" }, "Recurso"),
-        selRecurso
-      ),
-      el("div", { class: "field" },
-        el("label", { for: "filtro-provedor" }, "Provedor"),
-        selProvedor
-      ),
-      el("div", { class: "field field-grow" },
-        el("label", { for: "filtro-modelo" }, "Modelo"),
-        selModelo
-      ),
-      el("button", {
-        type: "button",
-        class: "btn",
-        onClick: async () => {
-          try {
-            await carregar();
-            ctx.notificar("ok", `Visão Geral atualizada (${ctx.ambiente}).`);
-          } catch (err) {
-            ctx.notificar("danger", err.message);
-          }
-        },
-      }, "Atualizar")
-    );
+    const btnAtualizar = el("button", {
+      type: "button",
+      class: "btn btn-icon",
+      title: "Atualizar",
+      "aria-label": "Atualizar",
+      onClick: async () => {
+        try {
+          await carregar();
+          ctx.notificar("ok", "Visão geral atualizada.");
+        } catch (err) {
+          ctx.notificar("danger", err.message);
+        }
+      },
+    }, icone("atualizar", 15));
 
     const bancoIndisp = Boolean(visao?.banco_indisponivel);
-    wrap.appendChild(filterBar);
+    container.appendChild(cabecalhoPagina({
+      titulo: "Visão Geral",
+      subtitulo: `Telemetria dos recursos de IA · ${ROTULO_AMBIENTE_CURTO[ctx.ambiente] || ctx.ambiente}`,
+      acoes: [periodo, selRecurso, selProvedor, selModelo, btnAtualizar],
+    }));
+
     if (bancoIndisp) {
-      wrap.appendChild(el("div", { class: "banner banner-warn", dataset: { testid: "banner-visao-indisponivel" } },
-        visao.mensagem || "Banco de dados (D1) indisponível; métricas de telemetria exibidas como Indisponível."
+      container.appendChild(el("div", { class: "notice", dataset: { testid: "banner-visao-indisponivel" } },
+        visao.mensagem || "Banco de dados (D1) indisponível; métricas exibidas como Indisponível."
       ));
     }
-    wrap.appendChild(renderCardFarol(farol));
-    wrap.appendChild(renderKpis(visao.kpis, bancoIndisp));
-    wrap.appendChild(renderTabelaRecursos(visao.recursos || [], bancoIndisp));
-    wrap.appendChild(renderSecaoInferior(visao));
-
-    container.appendChild(wrap);
+    container.appendChild(renderKpis(visao.kpis, bancoIndisp));
+    container.appendChild(renderCardFarol(farol));
+    container.appendChild(renderTabelaRecursos(visao.recursos || [], bancoIndisp));
+    container.appendChild(renderSecaoInferior(visao));
   }
 
   await carregar();
