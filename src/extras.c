@@ -386,6 +386,7 @@ static int  nEstudio;
 static long tmdbEmCurso;
 
 static char idPedido[24], idEmCurso[24], audioPedido[16];
+static int datasPedido;
 static NvPerfilSessao sessaoPedido;
 static pthread_key_t sessaoDoFio;
 static pthread_once_t sessaoDoFioUma = PTHREAD_ONCE_INIT;
@@ -1993,7 +1994,7 @@ static void esquecerPedido(void) {
 void extras_pedir(const char *imdb, int serie, long tmdbId) {
   char id[24], audio[16];
   const char *dp;
-  int soTmdb;
+  int soTmdb, datas;
   long tmdbNumerico;
   // Nem todo catalogo tem imdb: itens proprios e de alguns addons chegam com
   // id vazio, "kitsu:"/"xperience:" ou "tmdb:<id>". Quando o catalogo ja sabe
@@ -2022,18 +2023,21 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   }
   imdb = id;
   extras_trailer_audio_idioma(audio, sizeof audio);
+  datas = ajustes_tmdb_datas();
   pthread_mutex_lock(&trava);
   // Mesmo id com OUTRO tipo e outro pedido: um titulo de tipo incerto
   // ("anime") abre como filme e o /meta o resolve como serie — ai os extras
   // tem de ser refeitos por /tv e /shows (detail.c repede).
   if (!strcmp(idPedido, imdb) && seriePedido == serie &&
-      !strcmp(audioPedido, audio) && nv_perfil_sessao_atual(sessaoPedido)) {
+      !strcmp(audioPedido, audio) && datasPedido == datas &&
+      nv_perfil_sessao_atual(sessaoPedido)) {
     printf("[vistoep] %s: extras reutilizados; fio=%d pronto=%d; sem nova consulta\n",
            imdb, fioVivo, progressoPronto);
     fflush(stdout);
     pthread_mutex_unlock(&trava); return; }
   snprintf(idPedido, sizeof idPedido, "%s", imdb);
   snprintf(audioPedido, sizeof audioPedido, "%s", audio);
+  datasPedido = datas;
   sessaoPedido = nv_perfil_sessao_ler();
   seriePedido = serie;
   tmdbPedido = tmdbNumerico;
