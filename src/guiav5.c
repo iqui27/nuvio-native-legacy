@@ -54,6 +54,9 @@ int g5_parse_xtream_item(const char *p,const char *end,int kind,G5Item *out){
   js_texto(p,end,"genre",it.genre,sizeof it.genre);
   js_texto(p,end,"rating",it.rating,sizeof it.rating);
   if(!it.rating[0]){double score=js_num(p,end,"rating",0);if(score>0&&score<=10)snprintf(it.rating,sizeof it.rating,"%.1f",score);}
+  {double secs=js_num(p,end,"duration_secs",0);
+   if(secs<=0){char d[16]="";int h=0,m=0,s=0;js_texto(p,end,"duration",d,sizeof d);if(sscanf(d,"%d:%d:%d",&h,&m,&s)==3&&h>=0&&m>=0&&m<60)secs=h*3600.0+m*60.0+s;}
+   if(secs>0&&secs<86400)it.duration=(int)(secs/60+.5);}
   *out=it;return it.id[0]&&it.name[0];
 }
 int g5_parse_xtream(const char *json,int kind,G5Item *out,int cap,int *total) {
@@ -89,9 +92,37 @@ int g5_parse_episodes(const char *json,int season,G5Item *out,int cap){
     snprintf(it.source,sizeof it.source,"xtream");
     js_texto(p,e,"movie_image",it.poster,sizeof it.poster);if(!g5_http_url(it.poster))it.poster[0]=0;
     js_texto(p,e,"plot",it.plot,sizeof it.plot);
+    {double secs=js_num(p,e,"duration_secs",0);
+     if(secs<=0){char d[16]="";int h=0,m=0,s=0;js_texto(p,e,"duration",d,sizeof d);if(sscanf(d,"%d:%d:%d",&h,&m,&s)==3&&h>=0&&m>=0&&m<60)secs=h*3600.0+m*60.0+s;}
+     if(secs>0&&secs<86400)it.duration=(int)(secs/60+.5);}
     for(const char *c=it.ext;*c;c++)if(!isalnum((unsigned char)*c)){it.ext[0]=0;break;}
     if(it.id[0]&&it.name[0])out[n++]=it;
     p=js_prox(e);
+  }return n;
+}
+int g5_parse_seasons(const char *json,int *out,int cap){
+  const char *start=strstr(json,"\"episodes\"");if(!start)return -1;
+  start=strchr(start,'{');if(!start)return -1;
+  const char *end=js_fim(start);if(!end||end[-1]!='}')return -1;
+  int n=0;const char *p=start+1;
+  while(p<end){
+    while(p<end&&*p!='"'&&*p!='}')p++;
+    if(p>=end||*p=='}')break;
+    char *fim_num=NULL;long season=strtol(p+1,&fim_num,10);
+    const char *q=memchr(p+1,'"',(size_t)(end-p-1));if(!q)return -1;
+    int numero=fim_num==q&&fim_num>p+1;
+    q=memchr(q,':',(size_t)(end-q));if(!q)return -1;
+    for(q++;q<end&&isspace((unsigned char)*q);q++);
+    if(q>=end||(*q!='['&&*q!='{'))return -1;
+    const char *v=js_fim(q);if(!v||v>end)return -1;
+    if(numero&&season>=0&&season<1000){
+      int i=0;while(i<n&&out[i]<season)i++;
+      if((i==n||out[i]!=season)&&i<cap){
+        int keep=n<cap?n-i:n-i-1;   /* full: the largest season falls off */
+        memmove(out+i+1,out+i,(size_t)keep*sizeof *out);out[i]=(int)season;if(n<cap)n++;
+      }
+    }
+    p=v;
   }return n;
 }
 static void attr(const char *line,const char *name,char *out,size_t cap) {

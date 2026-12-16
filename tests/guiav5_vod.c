@@ -73,7 +73,7 @@ int main(int argc,char **argv){
   /* The informational hero must register no remote or pointer actions. */
   for(int i=0;i<num_focus;i++){
     assert(next_focus[i]!=807&&next_focus[i]!=808&&next_focus[i]!=809);
-    assert(focus_rect[i].y<178||focus_rect[i].y>=488);
+    assert(focus_rect[i].y<178||focus_rect[i].y>=472);
   }
   assert(!strcmp(vod_category("FILMES: Adventure"),"Adventure"));
   assert(!strcmp(vod_category("SERIES:"),i18n("Outros")));
@@ -108,7 +108,7 @@ int main(int argc,char **argv){
   go("vod-filmes");focus=VOD_ITEM+2;frame(window);
   int initial=focus;key(SDLK_RIGHT);assert(focus==initial+1);frame(window);
   assert(poster_focus(focus)>0);key(SDLK_DOWN);assert(focus==VOD_ITEM+15);frame(window);assert(vod_row_at(vod_position())==1);
-  key(SDLK_UP);assert(focus==VOD_ITEM+3);key(SDLK_UP);assert(nav==3);
+  key(SDLK_UP);assert(focus==VOD_ITEM+3);key(SDLK_UP);assert(focus==811&&nav<0);key(SDLK_UP);assert(nav==3);
   shot(window,argv[1],"top-tabs");
   key(SDLK_DOWN);assert(nav<0&&focus==VOD_ITEM+3);
   key(SDLK_ESCAPE);assert(nav==3&&!strcmp(screen,"vod-filmes"));key(SDLK_DOWN);assert(focus==VOD_ITEM+3);
@@ -117,12 +117,18 @@ int main(int argc,char **argv){
   frame(window);focus=VOD_ITEM;key(SDLK_LEFT);assert(vod_sidebar&&focus==800);
   key(SDLK_DOWN);assert(focus==801);key(SDLK_RETURN);frame(window);
   assert(!vod_sidebar&&!strcmp(screen,"vod-series")&&vod_rows==3&&vod_size==36);
-  key(SDLK_UP);assert(nav==3);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==812&&nav<0);key(SDLK_UP);assert(nav==3);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
   key(SDLK_RETURN);assert(!strcmp(screen,"vod-serie-temporadas")&&inventory[selected].kind==G5_SERIES);
   key(SDLK_ESCAPE);assert(!strcmp(screen,"vod-series")&&focus==VOD_ITEM);
   frame(window);key(SDLK_LEFT);assert(vod_sidebar&&focus==800);key(SDLK_RETURN);frame(window);
   assert(!strcmp(screen,"vod-filmes")&&vod_size==72&&!vod_sidebar);
-  vod_failed=1;frame(window);focus=810;key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
+  /* V-16 (dHvSJ): ↑ do poster vai a «Tentar novamente»; ↓ ou Voltar volta ao poster. */
+  vod_failed=1;frame(window);focus=VOD_ITEM;key(SDLK_UP);assert(focus==810&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);  /* R4: com o aviso de recarga o D-pad ainda chega a capsula e a «Fontes» do catalogo, sem ponteiro. */
+  key(SDLK_UP);assert(focus==810);key(SDLK_RIGHT);assert(focus==811&&nav<0);key(SDLK_LEFT);assert(focus==811);
+  key(SDLK_UP);assert(focus==810);key(SDLK_LEFT);assert(focus==811);
+  for(int i=0;i<4;i++)key(SDLK_RIGHT);assert(focus==803);key(SDLK_UP);assert(focus==810);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
   go("vod-busca");focus=VOD_ITEM;frame(window);key(SDLK_UP);assert(focus==804&&nav<0);
   key(SDLK_DOWN);assert(focus==VOD_ITEM);
   go("vod-filmes");focus=VOD_ITEM;frame(window);key(SDLK_RETURN);

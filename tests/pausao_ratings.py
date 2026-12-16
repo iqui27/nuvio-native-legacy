@@ -8,7 +8,9 @@ source = Path('src/pausao.c').read_text()
 request = source.split('  // As notas tambem', 1)[1].split('  // Os comentarios', 1)[0]
 request = request[request.index('\n'):]
 ratings = source.split('  { int f, cru[EX_NFONTES];', 1)[1].split('    notasui_modo_icone(1);', 1)[0]
-prelude = r'''
+# The extracted block measures against the real column width of the pause panel.
+col_w = next(line for line in source.splitlines() if line.startswith('#define P3_COL_W'))
+prelude = col_w + r'''
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -79,7 +81,8 @@ with tempfile.TemporaryDirectory(prefix='pausao-ratings-') as directory:
     c = Path(directory) / 'test.c'
     binary = Path(directory) / 'test'
     c.write_text(harness)
-    subprocess.run([os.environ.get('CC', 'cc'), str(c), '-Isrc', '-o', str(binary)], check=True)
+    flags = os.environ.get('CFLAGS', '').split()
+    subprocess.run([os.environ.get('CC', 'cc'), *flags, str(c), '-Isrc', '-o', str(binary)], check=True)
     failed = False
     for case in ('specials', 'sources', 'synopsis'):
         result = subprocess.run([str(binary), case], capture_output=True)

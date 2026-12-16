@@ -68,6 +68,7 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
+folder search-x image-off clock-3 calendar-range list-checks
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -77,6 +78,9 @@ smile list-plus check-check layout-template thumbs-down
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
+# A linha "folder search-x ..." e do FLUXO 05 VOD (13/12): a pasta de cada
+# categoria nas linhas e1x0M9 (V-03, V-11), o vazio da busca (qV5KP), a
+# miniatura sem arte, e os icones das folhas Fontes e Pausa (V-19, V-20).
 # A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
 # 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
 # uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".
