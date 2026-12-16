@@ -6,7 +6,8 @@
 
 /* Strip SMPTE ST 2094-40 (HDR10+) user_data_registered_itu_t_t35 SEI from HEVC.
  * Static HDR10 metadata (mastering display, content light level) is kept.
- * Annex-B in/out; returns 0 on success, -1 on malformed input or overflow. */
+ * Annex-B and length-prefixed packet helpers return 0 on success and -1 on
+ * malformed input or overflow. */
 
 static inline int nv_hdr10plus_t35(const uint8_t *p, size_t n) {
   if (n < 4) return 0;
@@ -114,6 +115,44 @@ static inline int nv_hdr10plus_sei(const uint8_t *nal, size_t n, uint8_t *out, s
   size_t escaped = 0;
   if (nv_hdr10plus_escape(clean, used, out + 2, cap - 2, &escaped) < 0) return -1;
   *w = escaped + 2;
+  return 0;
+}
+
+
+/* Length-prefixed HEVC in/out, using the container's length size. The SEI
+ * filter is the same as Annex-B; only the per-NAL framing differs. */
+static inline int nv_hdr10plus_lengths(const uint8_t *in, size_t n, int len_size,
+                                       uint8_t *out, size_t cap, size_t *out_n) {
+  size_t at = 0, w = 0;
+  int nals = 0;
+  if (!in || !out || !out_n || len_size < 1 || len_size > 4 || n > 0x7fffffff) return -1;
+  *out_n = 0;
+  while (at < n) {
+    uint32_t ns = 0;
+    if (n - at < (size_t)len_size) return -1;
+    for (int j = 0; j < len_size; j++) ns = (ns << 8) | in[at + j];
+    at += len_size;
+    if (ns < 2 || ns > n - at) return -1;
+    const uint8_t *nal = in + at;
+    size_t nal_n = ns;
+    at += ns;
+    int type = (nal[0] >> 1) & 63;
+    uint8_t tmp[65536];
+    if (type == 39 || type == 40) {
+      size_t nw = 0;
+      if (nv_hdr10plus_sei(nal, nal_n, tmp, sizeof tmp, &nw) < 0) return -1;
+      if (!nw) { nals++; continue; }   /* only HDR10+ messages: drop the whole NAL */
+      nal = tmp;
+      nal_n = nw;
+    }
+    if ((size_t)len_size > cap - w || nal_n > cap - w - (size_t)len_size) return -1;
+    for (int j = len_size - 1; j >= 0; j--) out[w++] = (uint8_t)(nal_n >> (8 * j));
+    memcpy(out + w, nal, nal_n);
+    w += nal_n;
+    nals++;
+  }
+  if (!nals) return -1;
+  *out_n = w;
   return 0;
 }
 
