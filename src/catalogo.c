@@ -2903,7 +2903,7 @@ int cat_marcar_fonte_imdb(const char *imdb, int fonte) {
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (!strcmp(itens[i].imdb, id) &&
+    if (mesmoTitulo(itens[i].imdb, id) &&
         (!itens[i].naLista || (itens[i].fontes & fonte) != fonte)) {
       itens[i].naLista = 1;
       itens[i].fontes |= fonte;
@@ -2922,7 +2922,7 @@ void cat_remover_conta(const char *imdb) {
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (int i = 0; itens && i < n; i++) {
-    if (strcmp(itens[i].imdb, imdb)) continue;
+    if (!mesmoTitulo(itens[i].imdb, imdb)) continue;
     if (!(itens[i].listaFontes & 1u) && !(itens[i].fontes & CAT_FONTE_NUVIO)) continue;
     itens[i].listaFontes &= ~1u;
     itens[i].fontes &= ~CAT_FONTE_NUVIO;
@@ -2939,7 +2939,7 @@ void cat_definir_na_lista(int i, int naLista) {
     // Index callers also change title membership, across every Home row.
     const char *id = itens[i].imdb;
     for (int j = 0; j < n; j++)
-      if (j == i || (id[0] && !strcmp(itens[j].imdb, id)))
+      if (j == i || (id[0] && mesmoTitulo(itens[j].imdb, id)))
         definir_na_lista(j, naLista);
   }
   pthread_mutex_unlock(&pubTrava);
@@ -2955,7 +2955,7 @@ int cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte)
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (!strcmp(itens[i].imdb, id)) { definir_na_lista_fonte(i, naLista, fonte); k++; }
+    if (mesmoTitulo(itens[i].imdb, id)) { definir_na_lista_fonte(i, naLista, fonte); k++; }
   pthread_mutex_unlock(&pubTrava);
   return k;
 }
@@ -2971,7 +2971,7 @@ int cat_imdb_na_lista(const char *imdb) {
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (itens[i].naLista && !strcmp(itens[i].imdb, id)) { achou = 1; break; }
+    if (itens[i].naLista && mesmoTitulo(itens[i].imdb, id)) { achou = 1; break; }
   pthread_mutex_unlock(&pubTrava);
   return achou;
 }
@@ -2988,7 +2988,7 @@ int cat_imdb_na_lista_na_fonte(const char *imdb, int fonte) {
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (itens[i].naLista && !strcmp(itens[i].imdb, id) &&
+    if (itens[i].naLista && mesmoTitulo(itens[i].imdb, id) &&
         (itens[i].listaFontes & (1u << fonte))) { achou = 1; break; }
   pthread_mutex_unlock(&pubTrava);
   return achou;

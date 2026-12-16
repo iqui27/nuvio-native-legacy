@@ -76,6 +76,7 @@ static void prepararCatalogoHero(CatItem *itens, CatFileira *linha) {
   }
   snprintf(itens[0].tipo, sizeof itens[0].tipo, "movie");
   snprintf(itens[1].tipo, sizeof itens[1].tipo, "series");
+  snprintf(itens[1].imdb, sizeof itens[1].imdb, "tt79002:2:4");
   itens[1].temporada = 2; itens[1].episodio = 4; itens[1].progresso = 50;
   snprintf(itens[2].tipo, sizeof itens[2].tipo, "series");
   snprintf(linha->chave, sizeof linha->chave, "catalogo_teste");
@@ -143,6 +144,17 @@ static void testarAcoesHeroTv(void) {
   heroRotuloLista(cat_item_exato(0), rot, sizeof rot);
   assert(!strcmp(rot, "Salvar"));
   assert(chamouSalvos == 2 && chamouBiblioteca == 2);
+
+  // A copia de Continuar assistindo carrega o episodio no id. A serie salva
+  // pelo id base tem de valer para ela: o primeiro OK remove, nao salva de novo.
+  heroAtual = heroPendente = 1; heroDesejado = -1; heroAcao = HERO_ACAO_LISTA;
+  assert(cat_definir_na_lista_imdb("tt79002", 1) == 1);
+  assert(cat_imdb_na_lista_fonte("tt79002:2:4"));
+  heroRotuloLista(cat_item_exato(1), rot, sizeof rot);
+  assert(!strcmp(rot, "Salvo"));
+  okHero();
+  assert(!cat_imdb_na_lista_fonte("tt79002"));
+  assert(!cat_imdb_na_lista_fonte("tt79002:2:4"));
   puts("ok hero TV: play/resume/abrir, foco das ações e alternar biblioteca");
 }
 
