@@ -25,6 +25,8 @@ static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0, acceptedOrder = -1, re
 static int velvetSeen = 0, salaHeaderSeen = 0, sessaoSeen = 0;
 static int pauseReqCalls = 0, esperaValSet = 0, fakeClockRect = 0;
 static int bgHits = 0, pedidoRendered = 0;
+static GfxRect lastClipRect = {0};
+static int hasLastClipRect = 0;
 
 static void checkRenderedText(const char *s) {
   if (!s) return;
@@ -54,7 +56,12 @@ void gfx_escala_sair(float e) { (void)e; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_transformar(float x, float y, float s, float dx, float dy) { (void)x; (void)y; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
-GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; GfxRecorteAnt r = {0}; return r; }
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  lastClipRect = (GfxRect){ x, y, w, h };
+  hasLastClipRect = 1;
+  GfxRecorteAnt r = {0};
+  return r;
+}
 void gfx_recorte_voltar(GfxRecorteAnt a) { (void)a; }
 void gfx_sem_recorte(void) {}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca; }
@@ -560,6 +567,153 @@ int main(void) {
   keyPress(SDLK_RETURN);
   assert(pauseReqCalls == 1);
   fakeHost = 1; fakeCanCtrl = 1;
+
+  // [Codex R3 P2-2] Full player panel (host + 5 members + 3 chat messages + moderation sub-row):
+  // "Sair da sala" must remain 100% inside visible clipRect <= panelBottom, clicking (1200, 880)
+  // outside the panel must NOT open F10_CAM_SAIR, and clicking visible "Sair da sala" works!
+  {
+    static const char *const mIds[5] = { "me", "f1", "f2", "f3", "f4" };
+    static const char *const mNomes[5] = { "Henrique", "Rafa", "Bia", "Caio", "Dani" };
+    F10FocusItem pItems[F10P_PAINEL_MAX_ITENS];
+    const PonteiroAlvo *alvos = NULL;
+    PonteiroAlvo sairAlvo = {0};
+    F10Rect pr = f10_rect_painel();
+    float panelBottom = (float)(pr.y + pr.h);
+    float clipBottom;
+    int pN, idxSair = -1, nAlvos, achouSair = 0, achouPass = 0, achouRem = 0, k;
+
+    fakeHost = 1; fakeCanCtrl = 1;
+    fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+    fakePlayerAberto = 1;
+    f10.lobbyAberto = 0;
+    f10.camada = F10_CAM_NADA;
+    memset(&fakeMotor, 0, sizeof fakeMotor);
+    snprintf(fakeMotor.eu, sizeof fakeMotor.eu, "me");
+    snprintf(fakeMotor.sala.titulo, sizeof fakeMotor.sala.titulo, "Ruptura");
+    snprintf(fakeMotor.sala.codigo, sizeof fakeMotor.sala.codigo, "ABC123");
+    fakeMotor.temSala = 1;
+    fakeMotor.conectado = 1;
+    fakeMotor.sala.rel.estado = JSE_TOCANDO;
+    fakeMotor.sala.espera = 20;
+    fakeMotor.sala.max = 5;
+    fakeMotor.sala.n = 5;
+    for (k = 0; k < 5; k++) {
+      snprintf(fakeMotor.sala.m[k].id, sizeof fakeMotor.sala.m[k].id, "%s", mIds[k]);
+      snprintf(fakeMotor.sala.m[k].nome, sizeof fakeMotor.sala.m[k].nome, "%s", mNomes[k]);
+      snprintf(fakeMotor.sala.m[k].st, sizeof fakeMotor.sala.m[k].st, "tocando");
+      snprintf(fakeMotor.sala.m[k].fonte, sizeof fakeMotor.sala.m[k].fonte, "mesma");
+      fakeMotor.sala.m[k].anf = (k == 0);
+      fakeMotor.sala.m[k].on = 1;
+    }
+
+    f10.chatHistN = 0;
+    for (k = 1; k <= 3; k++) {
+      JsEvento msg = { .tipo = JSV_CHAT };
+      snprintf(msg.quem, sizeof msg.quem, "%s", mIds[k]);
+      snprintf(msg.nome, sizeof msg.nome, "%s", mNomes[k]);
+      snprintf(msg.txt, sizeof msg.txt, "Mensagem %d no painel cheio", k);
+      juntosui_evento(&msg);
+    }
+    assert(f10.chatHistN == 3);
+
+    f10_player_abrir_painel(&f10, f10AgoraMs(), 0);
+    for (k = 0; k < 25; k++) renderFrame();
+    assert(f10.camada == F10_CAM_PAINEL);
+    // Move focus to member 1 ("f1" Rafa) so moderation sub-row ("Passar o controle" / "Remover da sala") is visible.
+    keyPress(SDLK_DOWN);
+    assert(f10.focoPainel.kind == F10_FK_MEMBER && !strcmp(f10.focoPainel.member_id, "f1"));
+
+    hasLastClipRect = 0;
+    renderFrame();
+    assert(hasLastClipRect == 1);
+    clipBottom = lastClipRect.y + lastClipRect.h;
+    assert(fabsf(clipBottom - 859.0f) < 0.5f && clipBottom <= panelBottom);
+
+    pN = f10p_painel_itens(&f10, &fakeMotor, pItems);
+    for (k = 0; k < pN; k++) {
+      if (pItems[k].kind == F10_FK_ACTION && pItems[k].action_id == F10_ACT_SAIR_SALA) idxSair = k;
+    }
+    assert(idxSair >= 0);
+
+    nAlvos = ponteiro_teste_lista(&alvos);
+    assert(nAlvos > 0 && alvos != NULL);
+    for (k = 0; k < nAlvos; k++) {
+      if (alvos[k].ativar == f10p_ptr_ativar_painel || alvos[k].ativar == f10p_ptr_reacao_painel) {
+        assert(alvos[k].x >= lastClipRect.x - 0.01f);
+        assert(alvos[k].y >= lastClipRect.y - 0.01f);
+        assert(alvos[k].x + alvos[k].w <= lastClipRect.x + lastClipRect.w + 0.01f);
+        assert(alvos[k].y + alvos[k].h <= clipBottom + 0.01f);
+        assert(alvos[k].y + alvos[k].h <= panelBottom + 0.01f);
+        if (alvos[k].ativar == f10p_ptr_ativar_painel && alvos[k].a == idxSair) {
+          sairAlvo = alvos[k];
+          achouSair = 1;
+        }
+        if (alvos[k].ativar == f10p_ptr_ativar_painel && alvos[k].a == 1 && alvos[k].b == 1) achouPass = 1;
+        if (alvos[k].ativar == f10p_ptr_ativar_painel && alvos[k].a == 1 && alvos[k].b == 2) achouRem = 1;
+      }
+    }
+    assert(achouPass == 1 && achouRem == 1 && achouSair == 1);
+    assert(fabsf(sairAlvo.h - 54.0f) < 0.5f);
+    assert(sairAlvo.y >= lastClipRect.y && sairAlvo.y + sairAlvo.h <= clipBottom && clipBottom <= panelBottom);
+
+    // Click at (1200, 880) outside the visible panel must NOT open F10_CAM_SAIR!
+    mouseClick(1200, 880);
+    assert(bgHits == 0 && f10.camada != F10_CAM_SAIR && f10.camada == F10_CAM_NADA);
+
+    // Re-open same full panel (5 members + 3 messages + moderation), verify margin click & visible button click.
+    f10_player_abrir_painel(&f10, f10AgoraMs(), 0);
+    for (k = 0; k < 25; k++) renderFrame();
+    keyPress(SDLK_DOWN);
+    renderFrame();
+    mouseClick(1200, 865); // Bottom panel margin below clipBottom=859, inside panelBottom=873: absorbed by panel shield.
+    assert(bgHits == 0 && f10.camada == F10_CAM_PAINEL);
+    mouseClick((int)(sairAlvo.x + sairAlvo.w * 0.5f), (int)(sairAlvo.y + sairAlvo.h * 0.5f));
+    assert(bgHits == 0 && f10.camada == F10_CAM_SAIR);
+    keyPress(SDLK_ESCAPE);
+    assert(f10.camada == F10_CAM_NADA);
+
+    // P-11 (modoQueda) with 5 members + 3 messages + frozen moderation also fits 100% inside clipRect <= panelBottom.
+    {
+      F10Rect prErr = f10_rect_painel_erro();
+      float errBottom = (float)(prErr.y + prErr.h);
+      int achouTen = 0, achouSairErr = 0;
+      f10_player_abrir_painel(&f10, f10AgoraMs(), 1);
+      for (k = 0; k < 25; k++) renderFrame();
+      hasLastClipRect = 0;
+      renderFrame();
+      assert(hasLastClipRect == 1);
+      clipBottom = lastClipRect.y + lastClipRect.h;
+      assert(fabsf(clipBottom - 896.0f) < 0.5f && clipBottom <= errBottom);
+      nAlvos = ponteiro_teste_lista(&alvos);
+      for (k = 0; k < nAlvos; k++) {
+        if (alvos[k].ativar == f10p_ptr_ativar_painel) {
+          assert(alvos[k].y >= lastClipRect.y - 0.01f);
+          assert(alvos[k].y + alvos[k].h <= clipBottom + 0.01f);
+          assert(alvos[k].y + alvos[k].h <= errBottom + 0.01f);
+          if (alvos[k].a == 0) { achouTen = 1; assert(fabsf(alvos[k].h - 60.0f) < 0.5f); }
+          if (alvos[k].a == 1) { achouSairErr = 1; assert(fabsf(alvos[k].h - 60.0f) < 0.5f); }
+        }
+      }
+      assert(achouTen == 1 && achouSairErr == 1);
+      mouseClick(1200, 920); // Outside P-11 panel: closes without triggering Sair da sala!
+      assert(bgHits == 0 && f10.camada == F10_CAM_NADA && fakeJuntosAtivo == 1 && f10.pediuFecharPlayer == 0);
+    }
+
+    // Direct unit check on f10p_alvo_recortado: clamps partial overlap and discards targets outside clip.
+    {
+      GfxRect testClip = { 1124.0f, 97.0f, 736.0f, 762.0f };
+      const PonteiroAlvo *lst = NULL;
+      int cnt;
+      uiClock += 16;
+      ponteiro_quadro(uiClock);
+      f10p_alvo_recortado(&f10, (GfxRect){ 1144.0f, 845.0f, 210.0f, 54.0f }, testClip, NULL, f10p_ptr_sem_acao, 7, 0);
+      f10p_alvo_recortado(&f10, (GfxRect){ 1144.0f, 860.0f, 210.0f, 54.0f }, testClip, NULL, f10p_ptr_sem_acao, 8, 0);
+      ponteiro_desenhar();
+      cnt = ponteiro_teste_lista(&lst);
+      assert(cnt == 1 && lst[0].a == 7);
+      assert(fabsf(lst[0].y - 845.0f) < 0.01f && fabsf(lst[0].h - 14.0f) < 0.01f);
+    }
+  }
 
   // In-player "Convidar" opens invite drawer over playing video without covering screen.
   f10.lobbyAberto = 0;

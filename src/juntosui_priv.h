@@ -246,23 +246,27 @@ static inline F10FocusPalette f10_ui_focus_palette(void) {
   };
 }
 
-/* Copia exatamente 1 codepoint UTF-8 valido (1..4 bytes) sem truncar nem corromper
- * sequencias multibyte quando o buffer destino for curto. */
+/* Copia exatamente 1 codepoint UTF-8 valido (1..4 bytes, RFC 3629) sem truncar nem
+ * corromper sequencias multibyte quando o buffer destino for curto. */
 static inline void f10_utf8_inicial(const char *s, char *out, size_t n) {
-  unsigned char b0;
+  unsigned char b0, b1Min = 0x80u, b1Max = 0xBFu;
   size_t len = 1u, k;
   if (!out || n == 0u) return;
   if (n == 1u) { out[0] = '\0'; return; }
   if (!s || !s[0]) { out[0] = '?'; out[1] = '\0'; return; }
   b0 = (unsigned char)s[0];
-  if ((b0 & 0x80u) == 0u) {
+  if (b0 <= 0x7Fu) {
     len = 1u;
-  } else if ((b0 & 0xE0u) == 0xC0u && b0 >= 0xC2u) {
+  } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
     len = 2u;
-  } else if ((b0 & 0xF0u) == 0xE0u) {
+  } else if (b0 >= 0xE0u && b0 <= 0xEFu) {
     len = 3u;
-  } else if ((b0 & 0xF8u) == 0xF0u && b0 <= 0xF4u) {
+    if (b0 == 0xE0u) b1Min = 0xA0u;
+    else if (b0 == 0xEDu) b1Max = 0x9Fu;
+  } else if (b0 >= 0xF0u && b0 <= 0xF4u) {
     len = 4u;
+    if (b0 == 0xF0u) b1Min = 0x90u;
+    else if (b0 == 0xF4u) b1Max = 0x8Fu;
   } else {
     out[0] = '?';
     out[1] = '\0';
@@ -270,7 +274,8 @@ static inline void f10_utf8_inicial(const char *s, char *out, size_t n) {
   }
   for (k = 1u; k < len; k++) {
     unsigned char bk = (unsigned char)s[k];
-    if (bk == 0u || (bk & 0xC0u) != 0x80u) {
+    if (bk == 0u || (bk & 0xC0u) != 0x80u ||
+        (k == 1u && (bk < b1Min || bk > b1Max))) {
       out[0] = '?';
       out[1] = '\0';
       return;

@@ -1309,7 +1309,7 @@ static void test_codex_r2_sala_regressoes(void) {
   ctx.agoraTick32 = 2000u + F10_QR_TTL_MS;
   assert(f10s_qr_expirado(&ctx, 2000u + F10_QR_TTL_MS) == 1);
 
-  /* [Codex P2-2] f10s_inicial preserva codepoint UTF-8 completo (1..4 bytes) sem truncar */
+  /* [Codex P2-2 + R3 P2-1] f10_utf8_inicial / f10s_inicial: RFC-3629 estrito (1..4 bytes) */
   f10s_inicial("\xe6\x9d\x8e", buf, sizeof buf); /* "李" */
   assert((unsigned char)buf[0] == 0xe6u && (unsigned char)buf[1] == 0x9du &&
          (unsigned char)buf[2] == 0x8eu && buf[3] == '\0');
@@ -1320,6 +1320,22 @@ static void test_codex_r2_sala_regressoes(void) {
   f10s_inicial("\xf0\x9f\x98\x80", buf, sizeof buf); /* "😀" */
   assert((unsigned char)buf[0] == 0xf0u && (unsigned char)buf[1] == 0x9fu &&
          (unsigned char)buf[2] == 0x98u && (unsigned char)buf[3] == 0x80u && buf[4] == '\0');
+  /* Fronteiras validas RFC-3629 (U+0800, U+D7FF, U+E000, U+10000, U+10FFFF) */
+  f10_utf8_inicial("\xe0\xa0\x80", buf, sizeof buf);
+  assert((unsigned char)buf[0] == 0xe0u && (unsigned char)buf[1] == 0xa0u &&
+         (unsigned char)buf[2] == 0x80u && buf[3] == '\0');
+  f10_utf8_inicial("\xed\x9f\xbf", buf, sizeof buf);
+  assert((unsigned char)buf[0] == 0xedu && (unsigned char)buf[1] == 0x9fu &&
+         (unsigned char)buf[2] == 0xbfu && buf[3] == '\0');
+  f10_utf8_inicial("\xee\x80\x80", buf, sizeof buf);
+  assert((unsigned char)buf[0] == 0xeeu && (unsigned char)buf[1] == 0x80u &&
+         (unsigned char)buf[2] == 0x80u && buf[3] == '\0');
+  f10_utf8_inicial("\xf0\x90\x80\x80", buf, sizeof buf);
+  assert((unsigned char)buf[0] == 0xf0u && (unsigned char)buf[1] == 0x90u &&
+         (unsigned char)buf[2] == 0x80u && (unsigned char)buf[3] == 0x80u && buf[4] == '\0');
+  f10_utf8_inicial("\xf4\x8f\xbf\xbf", buf, sizeof buf);
+  assert((unsigned char)buf[0] == 0xf4u && (unsigned char)buf[1] == 0x8fu &&
+         (unsigned char)buf[2] == 0xbfu && (unsigned char)buf[3] == 0xbfu && buf[4] == '\0');
   /* Buffer curto nao gera UTF-8 truncado */
   f10s_inicial("\xe6\x9d\x8e", small3, sizeof small3);
   assert(!strcmp(small3, "?"));
@@ -1327,8 +1343,34 @@ static void test_codex_r2_sala_regressoes(void) {
   assert(!strcmp(small4, "?"));
   f10s_inicial("\xe6 ", buf, sizeof buf); /* sequencia invalida */
   assert(!strcmp(buf, "?"));
+  /* [Codex R3 P2-1] Rejeita overlongs, surrogates UTF-16 e > U+10FFFF (RFC-3629) */
+  {
+    static const char *const invalidos[] = {
+      "\xe0\x80\x80",       /* overlong 3-byte (NUL) */
+      "\xe0\x9f\xbf",       /* overlong 3-byte (U+07FF) */
+      "\xed\xa0\x80",       /* surrogate UTF-16 U+D800 */
+      "\xed\xbf\xbf",       /* surrogate UTF-16 U+DFFF */
+      "\xf0\x80\x80\x80",   /* overlong 4-byte (NUL) */
+      "\xf0\x8f\xbf\xbf",   /* overlong 4-byte (U+FFFF) */
+      "\xf4\x90\x80\x80",   /* > U+10FFFF (U+110000) */
+      "\xc0\xaf",           /* overlong 2-byte */
+      "\xc1\xbf",           /* overlong 2-byte */
+      "\xf5\x80\x80\x80",   /* lead byte > 0xF4 */
+      "\xe0\xa0",           /* 3-byte truncado */
+      "\xf0\x9f\x98"        /* 4-byte truncado */
+    };
+    size_t idx;
+    for (idx = 0u; idx < sizeof(invalidos) / sizeof(invalidos[0]); idx++) {
+      memset(buf, 'X', sizeof buf);
+      f10_utf8_inicial(invalidos[idx], buf, sizeof buf);
+      assert(buf[0] == '?' && buf[1] == '\0');
+      memset(buf, 'X', sizeof buf);
+      f10s_inicial(invalidos[idx], buf, sizeof buf);
+      assert(buf[0] == '?' && buf[1] == '\0');
+    }
+  }
 
-  puts("PASS: test_codex_r2_sala_regressoes (P1-1, P1-2, P2-1, P2-2)");
+  puts("PASS: test_codex_r2_sala_regressoes (P1-1, P1-2, P2-1, P2-2 + R3 UTF-8 RFC-3629)");
 }
 
 int main(void) {
