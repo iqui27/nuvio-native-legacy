@@ -55,6 +55,7 @@ static int trilhasN = -1;
 typedef struct {
   long traktId;
   int  usado;
+  int  propria;   // lista da propria conta: nunca cede lugar para resultado publico
   char desc[LST_DESC_BYTES_MAX];
 } LstDescSlot;
 static LstDescSlot descTab[LST_MAX];
@@ -110,16 +111,38 @@ static void descLimparTravado(void) {
   descVez = 0;
 }
 
-static void descGuardarTravado(long traktId, const char *desc) {
-  int slot = -1;
-  if (traktId <= 0) return;
+// A tabela e compartilhada entre as listas da conta e os resultados publicos
+// de busca. Sem protecao, uma rodada de buscas publicas (64 posicoes em round
+// -robin) expulsa a descricao COMPLETA de uma lista propria; o editor reabre
+// entao com a copia curta de LstLista.descricao[192] e salvar publica esse
+// trecho, apagando o resto no Trakt (#1174 review). Entradas proprias so
+// cedem lugar para outras proprias.
+static int descSlotTravado(long traktId, int propria) {
+  int livre = -1;
   for (int i = 0; i < LST_MAX; i++) {
-    if (descTab[i].usado && descTab[i].traktId == traktId) { slot = i; break; }
-    if (slot < 0 && !descTab[i].usado) slot = i;
+    if (descTab[i].usado && descTab[i].traktId == traktId) return i;
+    if (livre < 0 && !descTab[i].usado) livre = i;
   }
-  if (slot < 0) slot = (int)(descVez++ % LST_MAX);
+  if (livre >= 0) return livre;
+  // Tabela cheia: a vitima e a primeira NAO-propria do round-robin. Resultado
+  // publico nunca expulsa descricao de lista da conta; so quando as 64
+  // posicoes sao todas proprias e que uma propria cede (limite fisico).
+  for (int k = 0; k < LST_MAX; k++) {
+    int i = (int)((descVez + k) % LST_MAX);
+    if (descTab[i].usado && !descTab[i].propria) { descVez = (unsigned)(i + 1); return i; }
+  }
+  return (int)(descVez++ % LST_MAX);
+}
+
+static void descGuardarTravado(long traktId, const char *desc, int propria) {
+  int slot;
+  if (traktId <= 0) return;
+  slot = descSlotTravado(traktId, propria);
+  if (descTab[slot].usado && descTab[slot].traktId == traktId)
+    propria = propria || descTab[slot].propria;   // uma vez propria, nunca rebaixa
   descTab[slot].traktId = traktId;
   descTab[slot].usado = 1;
+  descTab[slot].propria = propria ? 1 : 0;
   copiarUtf8(descTab[slot].desc, sizeof descTab[slot].desc, desc ? desc : "", LST_DESC_CHARS_MAX);
 }
 
@@ -540,7 +563,7 @@ static void lerDescRaiz(const char *p, const char *f, char *dst, size_t n) {
 // tres carregam o MESMO objeto; o que muda e o envelope em volta.
 // `descBuf` (opcional, tamanho LST_DESC_BYTES_MAX, alocado em heap pelo chamador)
 // recebe a descricao completa sem usar a stack da thread de fetch.
-static int lerListaTrakt(const char *p, const char *f, LstLista *d, char *descBuf, int salvarDesc) {
+static int lerListaTrakt(const char *p, const char *f, LstLista *d, char *descBuf, int salvarDesc, int propria) {
   memset(d, 0, sizeof *d);
   d->fonte = LST_TRAKT;
   d->curtidas = -1;
@@ -562,7 +585,7 @@ static int lerListaTrakt(const char *p, const char *f, LstLista *d, char *descBu
     if (brutoRaiz(p, f, "ids", ids, sizeof ids)) {
       d->traktId = (long)js_num(ids, ids + strlen(ids), "trakt", 0.0);
       js_texto(ids, ids + strlen(ids), "slug", d->slug, sizeof d->slug); } }
-  if (salvarDesc && descBuf && d->traktId > 0) descGuardarTravado(d->traktId, descBuf);
+  if (salvarDesc && descBuf && d->traktId > 0) descGuardarTravado(d->traktId, descBuf, propria);
   { char usr[700] = "";
     if (brutoRaiz(p, f, "user", usr, sizeof usr)) {
       const char *uf = usr + strlen(usr);
@@ -635,9 +658,9 @@ static int lerVetor(const char *json, int envelope, LstLista *dst, int max, int 
       char *dentro = malloc(size);
       if (!dentro) break;
       if (brutoRaiz(p, f, "list", dentro, size) &&
-          lerListaTrakt(dentro, dentro + strlen(dentro), &dst[n], descBuf, salvarDesc)) n++;
+          lerListaTrakt(dentro, dentro + strlen(dentro), &dst[n], descBuf, salvarDesc, 0)) n++;
       free(dentro);
-    } else if (lerListaTrakt(p, f, &dst[n], descBuf, salvarDesc)) { dst[n].propria = 1; n++; }
+    } else if (lerListaTrakt(p, f, &dst[n], descBuf, salvarDesc, 1)) { dst[n].propria = 1; n++; }
   }
   free(descBuf);
   return n;
@@ -671,7 +694,7 @@ static void descExtrairTraktTravado(const char *json, int envelope) {
       id = (long)js_num(ids, ids + strlen(ids), "trakt", 0.0);
     if (id > 0) {
       lerDescRaiz(oi, of, descBuf, LST_DESC_BYTES_MAX);
-      descGuardarTravado(id, descBuf);
+      descGuardarTravado(id, descBuf, !envelope);
       n++;
     }
     free(dentro);
@@ -787,7 +810,7 @@ int lst_minha(int i, LstLista *dst) {
 void lst_descricao_atualizar(long id, const char *descricao) {
   if (id <= 0 || !descricao) return;
   pthread_mutex_lock(&trava);
-  descGuardarTravado(id, descricao);
+  descGuardarTravado(id, descricao, 1);
   for (int p = 0; p < LST_TAB_N; p++)
     for (int i = 0; i < tabs[p].n; i++)
       if (tabs[p].v[i].fonte == LST_TRAKT && tabs[p].v[i].traktId == id)
