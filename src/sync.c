@@ -1320,7 +1320,7 @@ static char *sementeColecoesLocal(int perfil, int principal, const char *usuario
   seed = contacache_ler(CC_COLECOES, principal, usuario, NULL);
   if (!seed || !col_resposta_valida(seed)) { free(seed); return NULL; }
   if (contacache_gravar_geracao(CC_COLECOES_SEMEADA, perfil, usuario, seed,
-                                contacache_geracao()))
+                                copiaGeracaoDoCiclo))
     printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfil, principal);
   return seed;
 }
