@@ -25,6 +25,32 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Contexto transiente de ponteiro durante o quadro de desenho (Codex P1-3). */
+static F10UiCtx *f10p_ptr_ctx;
+static const JsMotor *f10p_ptr_m;
+static uint64_t f10p_ptr_agora;
+
+static int f10p_pont_pronto(const F10UiCtx *ctx, const F10Surface *surf) {
+  if (!ctx) return 0;
+  if (ctx->navGuard.opening || ctx->navGuard.closing) return 0;
+  if (surf && surf->active && !surf->last.input) return 0;
+  return 1;
+}
+
+static void f10p_pont_alvo(const F10UiCtx *ctx, GfxRect r,
+                           PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  if (!ctx) return;
+  ponteiro_alvo(r.x + ctx->origemX, r.y + ctx->origemY, r.w, r.h, focar, ativar, a, b);
+}
+
+static void f10p_pont_fundo(const F10UiCtx *ctx, PonteiroFn ativar) {
+  float w = 1920.0f + (ctx ? ctx->origemX * 2.0f : 0.0f);
+  float h = 1080.0f + (ctx ? ctx->origemY * 2.0f : 0.0f);
+  ponteiro_alvo(0.0f, 0.0f, w, h, NULL, ativar, 0, 0);
+}
+
+static void f10p_ptr_sem_acao(int a, int b) { (void)a; (void)b; }
+
 /* ---- Helpers puros de cor, texto e ambiente (zero hex literal / zero RGB solto) ---- */
 static void f10p_unpack_tok(uint32_t tok, float *r, float *g, float *b, float *a) {
   if (r) *r = GFX_TOK_R(tok);
@@ -220,14 +246,35 @@ static void f10p_desenhar_casca(const F10UiCtx *ctx, GfxRect r, float raioPx,
   if (vid) {
     int rimAnt = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
+    (void)modal;
     gfx_vidro_folha(r, raio, alpha);
-    f10p_cor_tok(r, raio, modal ? NV_C_GLASS_MODAL : NV_C_GLASS_ISLAND, alpha);
     gfx_luz_canto(r, raio, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * alpha);
     gfx_vidro_sem_aro = rimAnt;
   } else {
     f10p_cor_tok(r, raio, NV_C_SOLID_SHEET_BG, alpha);
     f10p_anel_tok(r, raio, 1.0f, NV_C_ISLAND_SOLID_STROKE, alpha);
   }
+}
+
+static const char *f10p_eu_avatar_nome(const F10UiCtx *ctx, const JsMotor *m, const JsMembro *eu) {
+  if (ctx && ctx->euAvatarNome[0]) return ctx->euAvatarNome;
+  if (ctx && ctx->shotInicial[0]) return ctx->shotInicial;
+  if (eu && eu->nome[0]) return eu->nome;
+  if (m && m->temSala) {
+    const JsMembro *p = jsm_membro(m, m->eu);
+    if (p && p->nome[0]) return p->nome;
+  }
+  return "Ana";
+}
+
+static const char *f10p_eu_avatar_url(const F10UiCtx *ctx, const JsMotor *m, const JsMembro *eu) {
+  if (eu && eu->av[0]) return eu->av;
+  if (ctx && ctx->euAvatarUrl[0]) return ctx->euAvatarUrl;
+  if (m && m->temSala) {
+    const JsMembro *p = jsm_membro(m, m->eu);
+    if (p && p->av[0]) return p->av;
+  }
+  return "";
 }
 
 static void f10p_desenhar_avatar_circulo(GfxRect av, const char *url, const char *nome,
@@ -243,8 +290,7 @@ static void f10p_desenhar_avatar_circulo(GfxRect av, const char *url, const char
     uint32_t corP = f10_ui_cor_perfil(nome && nome[0] ? nome : chaveId, idxCor);
     TxtLinha ti;
     float fr, fg, fb, fa;
-    snprintf(ini, sizeof ini, "%.*s", (int)(((unsigned char)src[0] & 0xC0u) == 0xC0u ? 2 : 1), src);
-    if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] = (char)(ini[0] - 32);
+    f10_utf8_inicial(src, ini, sizeof ini);
     f10p_cor_tok(av, 0.5f, NV_C_SOLID_CHIP, alpha);
     f10p_cor_tok(av, 0.5f, corP, 0.42f * alpha);
     f10p_anel_tok(av, 0.5f, 1.5f, corP, 0.80f * alpha);
@@ -302,6 +348,14 @@ static void f10p_chat_inserir(F10UiCtx *ctx, const JsMotor *m, F10MsgKind kind,
   baseY = f10_m7_base_y(ctx->surfRegua.active ? ctx->surfRegua.last.g : 0.0, ctx->reduzido);
   ctx->chat[0].yCur = baseY;
   ctx->chat[0].yInit = 1;
+
+  /* Historico persistente (mais antigo -> mais novo) para a secao Mensagens de P-03 / P-11. */
+  if (ctx->chatHistN < F10_UI_CHAT_MAX) {
+    ctx->chatHist[ctx->chatHistN++] = ctx->chat[0];
+  } else {
+    memmove(&ctx->chatHist[0], &ctx->chatHist[1], sizeof(ctx->chatHist[0]) * (F10_UI_CHAT_MAX - 1));
+    ctx->chatHist[F10_UI_CHAT_MAX - 1] = ctx->chat[0];
+  }
 }
 
 static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float dt) {
@@ -338,10 +392,9 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     const F10ChatLine *ln = &ctx->chat[i];
     double ageMs, remMs;
     F10M7LinePose pose;
-    float a, y, x0, x, w, nomeW = 0.0f, txtW = 0.0f, icoW = 0.0f;
-    int temNome, temTxt, temIco;
-    char nomeBuf[120];
-    TxtLinha lNome = { 0 }, lTxt = { 0 };
+    float a, y, x0, x, w, nomeW = 0.0f, txtW = 0.0f, icoW = 0.0f, celW = 0.0f;
+    int temNome, temTxt, temIco, temCel;
+    TxtLinha lNome = { 0 }, lTxt = { 0 }, lCel = { 0 };
     if (!ln->ateMs || agoraMs >= ln->ateMs) continue;
     if (!f10_kids_allow_display(inf, ln->kind)) continue;
     ageMs = agoraMs >= ln->desdeMs ? (double)(agoraMs - ln->desdeMs) : 0.0;
@@ -350,17 +403,13 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     a = (float)pose.alpha;
     if (a <= 0.01f) continue;
 
-    nomeBuf[0] = '\0';
-    if (ln->nome[0]) {
-      if (ln->viaCelular) snprintf(nomeBuf, sizeof nomeBuf, i18n("%s · pelo celular"), ln->nome);
-      else snprintf(nomeBuf, sizeof nomeBuf, "%s", ln->nome);
-    }
-    temNome = nomeBuf[0] != '\0';
+    temNome = ln->nome[0] != '\0';
     temTxt = ln->txt[0] != '\0';
-    temIco = ln->icone[0] != '\0';
+    temIco = ln->icone[0] != '\0' && strcmp(ln->icone, "aj_message-square") != 0;
+    temCel = ln->viaCelular != 0;
     if (temNome) {
-      lNome = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, nomeBuf,
-                              GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 260.0f);
+      lNome = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, ln->nome,
+                              GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 220.0f);
       nomeW = (float)lNome.w;
     }
     if (temTxt) {
@@ -369,9 +418,14 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
       txtW = (float)lTxt.w;
     }
     if (temIco) icoW = 24.0f;
+    if (temCel) {
+      lCel = txt_linha(TXT_PAPEL_CAPTION, i18n("pelo celular"),
+                       GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
+      celW = (float)lCel.w;
+    }
 
     w = avD + (temNome ? gap + nomeW : 0.0f) + (temTxt ? gap + txtW : 0.0f) +
-        (temIco ? gap + icoW : 0.0f);
+        (temIco ? gap + icoW : 0.0f) + (temCel ? gap + celW : 0.0f);
     x0 = bordaDir - w + (float)pose.dx;
     y = (float)ln->yCur;
 
@@ -383,7 +437,7 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     x += avD;
     if (temNome) {
       x += gap;
-      txt_desenhar_alpha(lNome, x, y + (avD - (float)lNome.h) * 0.5f, 0.92f * a);
+      txt_desenhar_alpha(lNome, x, y + (avD - (float)lNome.h) * 0.5f, 0.94f * a);
       x += nomeW;
     }
     if (temTxt) {
@@ -392,9 +446,15 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
       x += txtW;
     }
     if (temIco) {
+      uint32_t icTok = !strcmp(ln->icone, "jt_coracao") ? NV_C_REACTION_HEART : NV_C_TEXT_PRIMARY;
       x += gap;
       f10p_icone_tok((GfxRect){ x, y + (avD - 24.0f) * 0.5f, 24.0f, 24.0f },
-                     ln->icone, NV_C_TEXT_PRIMARY, a);
+                     ln->icone, icTok, a);
+      x += icoW;
+    }
+    if (temCel) {
+      x += gap;
+      txt_desenhar_alpha(lCel, x, y + (avD - (float)lCel.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
     }
   }
 }
@@ -640,7 +700,6 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
     int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     gfx_vidro_folha(r, 0.5f, alpha);
-    f10p_cor_tok(r, 0.5f, NV_C_GLASS_ISLAND, alpha);
     gfx_vidro_sem_aro = rim;
   } else {
     f10p_cor_tok(r, 0.5f, NV_C_ISLAND_SOLID_FILL, alpha);
@@ -664,6 +723,12 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
       f10p_anel_tok(anel, 0.5f, 2.5f, NV_C_GLASS_DIVIDER, bodyA);
       gfx_arco(anel, 2.5f, (float)spPose.start_turns, (float)spPose.sweep_turns,
                GFX_TOK_RGB(NV_C_GLASS_FG), (float)spPose.ring_alpha * bodyA);
+    } else if (ctx->ilhaAvisoAtual == F10_AVISO_N02_POSSE) {
+      /* P3 #5 (P-15): avatar do usuario no lugar da coroa verde (ref pMxHD.png). */
+      const char *euNome = f10p_eu_avatar_nome(ctx, f10p_ptr_m, NULL);
+      const char *euUrl = f10p_eu_avatar_url(ctx, f10p_ptr_m, NULL);
+      f10p_desenhar_avatar_circulo((GfxRect){ contentLeft, r.y + 16.0f, 32.0f, 32.0f },
+                                   euUrl, euNome, "nuvio:eu", 0, bodyA);
     } else if (ctx->ilhaRostoNome[0] &&
                (ctx->ilhaAvisoAtual == F10_AVISO_N05_ESPERA ||
                 ctx->ilhaAvisoAtual == F10_AVISO_N02_CONTROLE ||
@@ -675,8 +740,7 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
                                    ctx->ilhaRostoNome, 1, bodyA);
     } else {
       uint32_t icTok = ctx->ilhaAvisoAtual == F10_AVISO_CAIU ? NV_C_V3_ERRO
-                     : (ctx->ilhaAvisoAtual == F10_AVISO_RECONECTADO ||
-                        ctx->ilhaAvisoAtual == F10_AVISO_N02_POSSE) ? NV_C_PRESSURE_OK
+                     : (ctx->ilhaAvisoAtual == F10_AVISO_RECONECTADO) ? NV_C_PRESSURE_OK
                      : NV_C_GLASS_FG;
       f10p_icone_tok((GfxRect){ contentLeft, r.y + 20.0f, 24.0f, 24.0f },
                      ctx->ilhaIcone[0] ? ctx->ilhaIcone : "aj_users", icTok, bodyA);
@@ -818,22 +882,6 @@ static int f10p_painel_itens(const F10UiCtx *ctx, const JsMotor *m,
     }
   }
 
-  if (n < F10P_PAINEL_MAX_ITENS) {
-    memset(&out[n], 0, sizeof out[n]);
-    out[n].kind = F10_FK_ACTION;
-    out[n].action_id = F10_ACT_CHAMAR_ALGUEM;
-    out[n].enabled = serverOk;
-    out[n].destructive = 0;
-    n++;
-  }
-  if (n < F10P_PAINEL_MAX_ITENS) {
-    memset(&out[n], 0, sizeof out[n]);
-    out[n].kind = F10_FK_ACTION;
-    out[n].action_id = F10_ACT_ESCOLHER_FONTE;
-    out[n].enabled = serverOk;
-    out[n].destructive = 0;
-    n++;
-  }
   if (n < F10P_PAINEL_MAX_ITENS) {
     memset(&out[n], 0, sizeof out[n]);
     out[n].kind = F10_FK_ACTION;
@@ -1024,13 +1072,186 @@ static void f10p_painel_executar(F10UiCtx *ctx, const JsMotor *m, uint64_t agora
   }
 }
 
+/* ---- Callbacks de ponteiro/toque da Trilha B (Codex P1-3) ---------------- */
+static void f10p_ptr_fechar_regua(int a, int b) {
+  (void)a; (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_REACOES) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfRegua)) return;
+  (void)f10_surf_close(&f10p_ptr_ctx->surfRegua, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_focar_regua(int idx, int b) {
+  int maxN;
+  (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_REACOES) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfRegua)) return;
+  maxN = f10_tray_item_count(f10p_eh_infantil(f10p_ptr_m));
+  if (idx >= 0 && idx < maxN) f10p_ptr_ctx->focoRegua = idx;
+}
+
+static void f10p_ptr_ativar_regua(int idx, int b) {
+  int inf, maxN;
+  (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_REACOES) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfRegua)) return;
+  inf = f10p_eh_infantil(f10p_ptr_m);
+  maxN = f10_tray_item_count(inf);
+  if (idx < 0 || idx >= maxN) return;
+  f10p_ptr_ctx->focoRegua = idx;
+  if (idx < F10_UI_REACOES_N) {
+    if (f10_kids_allow_send(inf, F10_MSG_REACTION) && f10p_ptr_m) {
+      (void)jsm_reacao((JsMotor *)f10p_ptr_m, f10_ui_reacao_chave(idx));
+    }
+  } else if (idx < F10_UI_REACOES_N + F10_UI_FRASES_N) {
+    if (f10_kids_allow_send(inf, F10_MSG_PHRASE) && f10p_ptr_m) {
+      (void)jsm_frase((JsMotor *)f10p_ptr_m, f10_ui_frase_chave(idx - F10_UI_REACOES_N));
+    }
+  }
+  (void)f10_surf_close(&f10p_ptr_ctx->surfRegua, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_fechar_painel(int a, int b) {
+  (void)a; (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_PAINEL) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPainel)) return;
+  (void)f10_surf_close(&f10p_ptr_ctx->surfPainel, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_focar_painel(int idx, int subIdx) {
+  F10FocusItem items[F10P_PAINEL_MAX_ITENS];
+  int n;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_PAINEL) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPainel)) return;
+  n = f10p_painel_itens(f10p_ptr_ctx, f10p_ptr_m, items);
+  if (idx >= 0 && idx < n && items[idx].enabled) {
+    f10_focus_capture(&f10p_ptr_ctx->focoPainel, items, n, idx);
+    f10p_ptr_ctx->painelAcaoMembroIdx = (subIdx >= 0 && subIdx <= 2) ? subIdx : 0;
+  }
+}
+
+static void f10p_ptr_ativar_painel(int idx, int subIdx) {
+  F10FocusItem items[F10P_PAINEL_MAX_ITENS];
+  int n;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_PAINEL) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPainel)) return;
+  n = f10p_painel_itens(f10p_ptr_ctx, f10p_ptr_m, items);
+  if (idx >= 0 && idx < n && items[idx].enabled) {
+    f10_focus_capture(&f10p_ptr_ctx->focoPainel, items, n, idx);
+    f10p_ptr_ctx->painelAcaoMembroIdx = (subIdx >= 0 && subIdx <= 2) ? subIdx : 0;
+    f10p_painel_executar(f10p_ptr_ctx, f10p_ptr_m, f10p_ptr_agora);
+  }
+}
+
+static void f10p_ptr_reacao_painel(int rIdx, int b) {
+  int inf;
+  (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_PAINEL) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPainel)) return;
+  if (f10p_ptr_ctx->painelModoQueda || juntos_conexao_caiu() || juntos_reconectando()) return;
+  inf = f10p_eh_infantil(f10p_ptr_m);
+  if (rIdx >= 0 && rIdx < F10_UI_REACOES_N && f10_kids_allow_send(inf, F10_MSG_REACTION) && f10p_ptr_m) {
+    (void)jsm_reacao((JsMotor *)f10p_ptr_m, f10_ui_reacao_chave(rIdx));
+  }
+}
+
+static void f10p_ptr_fechar_pergunta(int a, int b) {
+  (void)a; (void)b;
+  if (!f10p_ptr_ctx || (f10p_ptr_ctx->camada != F10_CAM_SAIR && f10p_ptr_ctx->camada != F10_CAM_PAUSA_PEDIDA)) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPergunta)) return;
+  (void)f10_surf_close(&f10p_ptr_ctx->surfPergunta, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_focar_pergunta(int idx, int b) {
+  (void)b;
+  if (!f10p_ptr_ctx || (f10p_ptr_ctx->camada != F10_CAM_SAIR && f10p_ptr_ctx->camada != F10_CAM_PAUSA_PEDIDA)) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPergunta)) return;
+  if (idx == 0 || idx == 1) f10p_ptr_ctx->focoPergunta = idx;
+}
+
+static void f10p_ptr_ativar_pergunta(int idx, int b) {
+  int ehPausa;
+  (void)b;
+  if (!f10p_ptr_ctx || (f10p_ptr_ctx->camada != F10_CAM_SAIR && f10p_ptr_ctx->camada != F10_CAM_PAUSA_PEDIDA)) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfPergunta)) return;
+  if (idx != 0 && idx != 1) return;
+  f10p_ptr_ctx->focoPergunta = idx;
+  ehPausa = (f10p_ptr_ctx->camada == F10_CAM_PAUSA_PEDIDA);
+  if (idx == 1) {
+    if (ehPausa) {
+      (void)juntos_ao_alternar(1);
+    } else {
+      if (f10p_sou_anfitriao(f10p_ptr_m) && f10p_ptr_m && f10p_ptr_m->temSala && f10p_ptr_m->sala.n <= 1) {
+        (void)juntos_encerrar();
+      }
+      juntos_sair();
+      f10p_ptr_ctx->pediuFecharPlayer = 1;
+    }
+  }
+  (void)f10_surf_close(&f10p_ptr_ctx->surfPergunta, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_fechar_trava(int a, int b) {
+  (void)a; (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_TRAVA) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfTrava)) return;
+  juntos_trava_limpar();
+  f10p_ptr_ctx->pediuFecharPlayer = 1;
+  (void)f10_surf_close(&f10p_ptr_ctx->surfTrava, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+  f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+  f10p_ptr_ctx->camada = F10_CAM_NADA;
+}
+
+static void f10p_ptr_focar_trava(int idx, int b) {
+  (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_TRAVA) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfTrava)) return;
+  if (idx >= 0 && idx <= 2) f10p_ptr_ctx->focoTrava = idx;
+}
+
+static void f10p_ptr_ativar_trava(int idx, int b) {
+  (void)b;
+  if (!f10p_ptr_ctx || f10p_ptr_ctx->camada != F10_CAM_TRAVA) return;
+  if (!f10p_pont_pronto(f10p_ptr_ctx, &f10p_ptr_ctx->surfTrava)) return;
+  if (idx < 0 || idx > 2) return;
+  f10p_ptr_ctx->focoTrava = idx;
+  if (idx == 0) {
+    if (f10_trava_license_allows_play(1, juntos_trava_pode_reproduzir())) {
+      juntos_trava_limpar();
+      (void)f10_surf_close(&f10p_ptr_ctx->surfTrava, f10p_ptr_agora, f10p_reduzido(f10p_ptr_ctx));
+      f10_open_guard_begin_close(&f10p_ptr_ctx->navGuard);
+      f10p_ptr_ctx->camada = F10_CAM_NADA;
+    } else {
+      juntos_trava_pedir_licenca();
+      f10p_ilha_disparar_toast(f10p_ptr_ctx, F10_AVISO_MSG, "trava_lic", "aj_send",
+                               "", "", i18n("Pedido de licença enviado"), f10p_ptr_agora, 4000u);
+    }
+  } else if (idx == 1) {
+    char imdb[24] = "", dono[64] = "";
+    int t = 0, ep = 0;
+    (void)juntos_trava_bloqueado(imdb, sizeof imdb, &t, &ep, dono, sizeof dono);
+    if (f10p_ptr_ctx->host.abrir_trava) f10p_ptr_ctx->host.abrir_trava(f10p_ptr_ctx->host.u, imdb, t, ep, dono);
+  } else {
+    f10p_ptr_fechar_trava(0, 0);
+  }
+}
+
 /* ---- Desenho das camadas: Regua (P-02/P-21), Painel (P-03/11/19/20), Perguntas (P-05..07), Trava (P-23) ---- */
-static void f10p_desenhar_regua(const F10UiCtx *ctx, const JsMotor *m) {
+static void f10p_desenhar_regua(F10UiCtx *ctx, const JsMotor *m) {
   int inf = f10p_eh_infantil(m);
   F10Frame fr;
   F10Rect rr;
   GfxRect r;
-  int vid, nItens, i;
+  int vid, nItens, i, regPtr;
   float bodyA;
 
   if (!ctx || !ctx->surfRegua.active) return;
@@ -1038,6 +1259,12 @@ static void f10p_desenhar_regua(const F10UiCtx *ctx, const JsMotor *m) {
   rr = f10_m8_tray_rect(inf, fr.g, ctx->reduzido);
   r = f10_ui_rect(rr);
   vid = f10p_vidro(ctx);
+  regPtr = (ctx->camada == F10_CAM_REACOES && f10p_pont_pronto(ctx, &ctx->surfRegua));
+
+  if (regPtr) {
+    f10p_pont_fundo(ctx, f10p_ptr_fechar_regua);
+    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+  }
 
   /* Regua preserva o video limpo: ZERO veu! */
   gfx_sombra_caixa(r, 36.0f, 0.0f, 6.0f, 18.0f,
@@ -1046,7 +1273,6 @@ static void f10p_desenhar_regua(const F10UiCtx *ctx, const JsMotor *m) {
     int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     gfx_vidro_folha(r, 36.0f / r.h, 1.0f);
-    f10p_cor_tok(r, 36.0f / r.h, NV_C_GLASS_ISLAND, 1.0f);
     gfx_vidro_sem_aro = rim;
   } else {
     f10p_cor_tok(r, 36.0f / r.h, NV_C_ISLAND_SOLID_FILL, 1.0f);
@@ -1055,35 +1281,43 @@ static void f10p_desenhar_regua(const F10UiCtx *ctx, const JsMotor *m) {
 
   bodyA = (float)fr.body;
   if (bodyA > 0.01f) {
-    GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 12.0f, r.y, r.w - 170.0f, r.h);
-    float x = r.x + 20.0f;
+    GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 8.0f, r.y, r.w - 168.0f, r.h);
+    float x = r.x + 12.0f;
     float cy = r.y + (r.h - 56.0f) * 0.5f;
+    float cellW = 88.0f;
+    float cellGap = 8.0f;
     nItens = f10_tray_item_count(inf);
     for (i = 0; i < F10_UI_REACOES_N; i++) {
       int foc = (ctx->camada == F10_CAM_REACOES && ctx->focoRegua == i && fr.focus);
-      GfxRect cell = { x, cy, 56.0f, 56.0f };
+      GfxRect cell = { x, cy, cellW, 56.0f };
+      uint32_t icTok = (i == 0) ? NV_C_REACTION_HEART
+                     : (foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG);
+      if (regPtr) f10p_pont_alvo(ctx, cell, f10p_ptr_focar_regua, f10p_ptr_ativar_regua, i, 0);
       if (foc) f10p_desenhar_foco_linha(ctx, cell, 28.0f, bodyA);
-      f10p_icone_tok((GfxRect){ cell.x + 14.0f, cell.y + 14.0f, 28.0f, 28.0f },
-                     f10_ui_reacao_icone(i),
-                     foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
-      x += 64.0f;
+      f10p_icone_tok((GfxRect){ cell.x + (cell.w - 28.0f) * 0.5f, cell.y + 14.0f, 28.0f, 28.0f },
+                     f10_ui_reacao_icone(i), icTok, bodyA);
+      x += cellW + cellGap;
     }
     if (!inf && nItens > F10_UI_REACOES_N) {
-      x += 6.0f;
-      f10p_cor_tok((GfxRect){ x, r.y + 24.0f, 1.0f, 32.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
-      x += 16.0f;
+      float divX = x + 6.0f;
+      float phrStart = divX + 16.0f;
+      float phrEnd = r.x + r.w - 168.0f;
+      float phrZone = phrEnd - phrStart;
+      float slotW = phrZone / (float)F10_UI_FRASES_N;
+      f10p_cor_tok((GfxRect){ divX, r.y + 24.0f, 1.0f, 32.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
       for (i = 0; i < F10_UI_FRASES_N; i++) {
         const char *rot = f10p_frase_rotulo(f10_ui_frase_chave(i));
         int idxItem = F10_UI_REACOES_N + i;
         int foc = (ctx->camada == F10_CAM_REACOES && ctx->focoRegua == idxItem && fr.focus);
         TxtLinha lt = txt_linha(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, rot,
                                 GFX_TOK_BYTES(foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255);
-        float pw = (float)lt.w + 36.0f;
-        GfxRect pill = { x, cy, pw, 56.0f };
+        float pw = fmaxf((float)lt.w + 36.0f, slotW - 10.0f);
+        float px = phrStart + (float)i * slotW + (slotW - pw) * 0.5f;
+        GfxRect pill = { px, cy, pw, 56.0f };
+        if (regPtr) f10p_pont_alvo(ctx, pill, f10p_ptr_focar_regua, f10p_ptr_ativar_regua, idxItem, 0);
         if (foc) f10p_desenhar_foco_linha(ctx, pill, 28.0f, bodyA);
-        else f10p_cor_tok(pill, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
-        txt_desenhar_alpha(lt, pill.x + 18.0f, pill.y + (pill.h - (float)lt.h) * 0.5f, bodyA);
-        x += pw + 10.0f;
+        txt_desenhar_alpha(lt, pill.x + (pill.w - (float)lt.w) * 0.5f,
+                           pill.y + (pill.h - (float)lt.h) * 0.5f, bodyA);
       }
     }
     gfx_recorte_voltar(clip);
@@ -1095,7 +1329,7 @@ static void f10p_desenhar_regua(const F10UiCtx *ctx, const JsMotor *m) {
 
 static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   F10Frame fr;
-  int modoQueda, recon, vid, inf, n = 0, focoIdx, i;
+  int modoQueda, recon, vid, inf, n = 0, focoIdx, i, regPtr;
   F10Rect orig, dest, cur;
   GfxRect r;
   double veu;
@@ -1108,12 +1342,18 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   recon = !modoQueda && juntos_reconectando();
   vid = f10p_vidro(ctx);
   inf = f10p_eh_infantil(m);
+  regPtr = (ctx->camada == F10_CAM_PAINEL && f10p_pont_pronto(ctx, &ctx->surfPainel));
 
   orig = modoQueda ? f10_rect_aviso_erro() : f10_rect_island_rest();
   dest = (modoQueda || recon) ? f10_rect_painel_erro() : f10_rect_painel();
   cur = f10_m1_rect(orig, dest, fr.g, ctx->reduzido);
   veu = f10_m1_veil(fr.g, vid, 1);
   r = f10_ui_rect(cur);
+
+  if (regPtr) {
+    f10p_pont_fundo(ctx, f10p_ptr_fechar_painel);
+    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+  }
 
   f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 0, (float)veu, 1.0f);
 
@@ -1128,171 +1368,317 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   focoIdx = f10p_painel_resolver_foco(ctx, m, items, &n);
 
   {
-    GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 16.0f, r.y + 68.0f, r.w - 32.0f, r.h - 84.0f);
+    GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 12.0f, r.y + 66.0f, r.w - 24.0f, r.h - 80.0f);
     float bx = r.x + 32.0f;
     float bw = r.w - 64.0f;
-    float y = r.y + 76.0f;
+    float y = r.y + 74.0f;
     int nm = (m && m->temSala) ? m->sala.n : 0;
     int maxM = (m && m->temSala && m->sala.max > 0) ? m->sala.max : 5;
+    int souAnf = f10p_sou_anfitriao(m);
+    int podeCtrl = f10p_pode_controlar(m);
+    int idxReagir = -1, idxCtrl = -1, idxEsp = -1, idxPausa = -1, idxTentar = -1, idxSair = -1;
+    int modSubDrawn = 0;
     char sec[96];
 
-    /* Banner de estado de erro (P-11) ou reconexao (P-19) */
+    for (i = 0; i < n; i++) {
+      if (items[i].kind == F10_FK_ACTION) {
+        if (items[i].action_id == F10_ACT_REAGIR) idxReagir = i;
+        else if (items[i].action_id == F10_ACT_CONTROLE) idxCtrl = i;
+        else if (items[i].action_id == F10_ACT_ESPERA_CHEGADA) idxEsp = i;
+        else if (items[i].action_id == F10_ACT_PEDIR_PAUSA) idxPausa = i;
+        else if (items[i].action_id == F10_ACT_TENTAR_NOVO) idxTentar = i;
+        else if (items[i].action_id == F10_ACT_SAIR_SALA) idxSair = i;
+      }
+    }
+
+    /* 1. Secao "Na sala . N de 5" (presente tanto em P-03 quanto em P-11) */
+    snprintf(sec, sizeof sec, i18n("Na sala · %d de %d"), nm, maxM);
+    f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, sec, bx, y, NV_C_GLASS_FG_66, bodyA, bw);
+    y += 28.0f;
+
+    /* Aviso inline discreto em P-11 (queda) ou P-19 (reconexao) */
     if (modoQueda) {
-      GfxRect br = { bx, y, bw, 44.0f };
-      f10p_cor_tok(br, 12.0f / br.h, NV_C_STATUS_RED_TINT, bodyA);
-      f10p_icone_tok((GfxRect){ br.x + 14.0f, br.y + 10.0f, 24.0f, 24.0f },
-                     "aj_wifi-off", NV_C_V3_ERRO, bodyA);
+      f10p_icone_tok((GfxRect){ bx, y + 4.0f, 22.0f, 22.0f }, "aj_wifi-off", NV_C_GLASS_FG_88, bodyA);
       f10p_texto_tok(TXT_PAPEL_BODY_L, i18n("A conexão com a sala caiu"),
-                     br.x + 48.0f, br.y + 10.0f, NV_C_V3_ERRO, bodyA, bw - 64.0f);
-      y += 56.0f;
+                     bx + 32.0f, y + 2.0f, NV_C_GLASS_FG, bodyA, bw - 36.0f);
+      y += 40.0f;
     } else if (recon) {
-      GfxRect br = { bx, y, bw, 44.0f };
-      f10p_cor_tok(br, 12.0f / br.h, NV_C_CARD_SOFT, bodyA);
-      f10p_icone_tok((GfxRect){ br.x + 14.0f, br.y + 10.0f, 24.0f, 24.0f },
-                     "aj_refresh-cw", NV_C_GLASS_FG_88, bodyA);
+      f10p_icone_tok((GfxRect){ bx, y + 4.0f, 22.0f, 22.0f }, "aj_refresh-cw", NV_C_GLASS_FG_88, bodyA);
       f10p_texto_tok(TXT_PAPEL_BODY_L, i18n("Reconectando à sala…"),
-                     br.x + 48.0f, br.y + 10.0f, NV_C_GLASS_FG_88, bodyA, bw - 64.0f);
-      y += 56.0f;
+                     bx + 32.0f, y + 2.0f, NV_C_GLASS_FG_88, bodyA, bw - 36.0f);
+      y += 40.0f;
     }
 
-    if (!modoQueda) {
-      snprintf(sec, sizeof sec, i18n("Na sala · %d de %d"), nm, maxM);
-      f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, sec, bx + 4.0f, y, NV_C_GLASS_FG_66, bodyA, bw);
-      y += 28.0f;
-    }
-
+    /* 2. Lista limpa de membros + sub-linha indentada de moderacao SOMENTE no membro focado (ou 1o moderavel em P-11) */
     for (i = 0; i < n; i++) {
       const F10FocusItem *it = &items[i];
-      int isFoco = (ctx->camada == F10_CAM_PAINEL && fr.focus && i == focoIdx);
-      float itemA = it->enabled ? bodyA : (bodyA * 0.42f);
+      const JsMembro *p;
+      int eu, mod, isFoco, linhaFoco, showModSub;
+      float itemA;
+      GfxRect row;
+      uint32_t ink, det;
+      const char *nomeExib, *avNome, *avUrl;
+      char subBuf[120];
+      if (it->kind != F10_FK_MEMBER) continue;
 
-      if (it->kind == F10_FK_MEMBER) {
-        const JsMembro *p = (m && m->temSala) ? jsm_membro(m, it->member_id) : NULL;
-        int eu = (m && p && !strcmp(p->id, m->eu));
-        int mod = f10p_painel_membro_moderavel(ctx, m, it);
-        int linhaFoco = isFoco && (!mod || ctx->painelAcaoMembroIdx == 0);
-        GfxRect row = { bx, y, bw, 72.0f };
-        uint32_t ink = linhaFoco ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG;
-        uint32_t det = linhaFoco ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_66;
-        const char *nomeExib = eu ? i18n("Você") : (p && p->nome[0] ? p->nome : "?");
-        const char *subTxt = (p && p->anf) ? i18n("Anfitrião · controla a reprodução")
-                           : (p && p->infantil) ? i18n("Chat desligado · perfil infantil")
-                           : (p && !strcmp(p->fonte, "diferente")) ? i18n("Fonte diferente")
-                           : i18n("mesma fonte");
-        if (linhaFoco) f10p_desenhar_foco_linha(ctx, row, (float)NV_R_CARD, bodyA);
-        else f10p_cor_tok(row, (float)NV_R_CARD / row.h, NV_C_CARD_SOFT, itemA);
-        f10p_desenhar_avatar_circulo((GfxRect){ row.x + 14.0f, row.y + 14.0f, 44.0f, 44.0f },
-                                     p ? p->av : "", nomeExib, it->member_id, i,
-                                     (p && !p->on) ? itemA * 0.48f : itemA);
-        f10p_texto_tok(linhaFoco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, nomeExib,
-                       row.x + 72.0f, row.y + 12.0f, ink, itemA, mod ? 220.0f : (bw - 96.0f));
-        f10p_texto_tok(TXT_PAPEL_CAPTION, subTxt,
-                       row.x + 72.0f, row.y + 42.0f, det, itemA, mod ? 260.0f : (bw - 96.0f));
+      p = (m && m->temSala) ? jsm_membro(m, it->member_id) : NULL;
+      eu = (m && p && !strcmp(p->id, m->eu));
+      mod = f10p_painel_membro_moderavel(ctx, m, it);
+      isFoco = (ctx->camada == F10_CAM_PAINEL && fr.focus && i == focoIdx);
+      linhaFoco = isFoco && (!mod || ctx->painelAcaoMembroIdx == 0);
+      itemA = modoQueda ? bodyA : (it->enabled ? bodyA : (bodyA * 0.45f));
+      row = (GfxRect){ bx - 8.0f, y, bw + 16.0f, 64.0f };
+      ink = linhaFoco ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG;
+      det = linhaFoco ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_66;
+      nomeExib = eu ? i18n("Você") : (p && p->nome[0] ? p->nome : "?");
+      avNome = eu ? f10p_eu_avatar_nome(ctx, m, p) : nomeExib;
+      avUrl = eu ? f10p_eu_avatar_url(ctx, m, p) : (p ? p->av : "");
 
-        /* Acoes N14 (Passar o controle) e N13 (Remover da sala) no membro moderavel */
-        if (mod) {
-          int fPass = isFoco && ctx->painelAcaoMembroIdx == 1;
-          int fRem = isFoco && ctx->painelAcaoMembroIdx == 2;
-          GfxRect bRem = { row.x + row.w - 14.0f - 172.0f, row.y + 12.0f, 172.0f, 48.0f };
-          GfxRect bPass = { bRem.x - 10.0f - 196.0f, row.y + 12.0f, 196.0f, 48.0f };
-          if (fPass) f10p_desenhar_foco_linha(ctx, bPass, 24.0f, bodyA);
-          else f10p_cor_tok(bPass, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, itemA);
-          f10p_icone_tok((GfxRect){ bPass.x + 12.0f, bPass.y + 14.0f, 20.0f, 20.0f },
-                         "aj_crown", fPass ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, itemA);
-          f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, i18n("Passar o controle"),
-                         bPass.x + 38.0f, bPass.y + 14.0f,
-                         fPass ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, itemA, bPass.w - 46.0f);
-
-          if (fRem) f10p_desenhar_foco_linha(ctx, bRem, 24.0f, bodyA);
-          else f10p_cor_tok(bRem, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, itemA);
-          f10p_icone_tok((GfxRect){ bRem.x + 12.0f, bRem.y + 14.0f, 20.0f, 20.0f },
-                         "aj_user-x", fRem ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, itemA);
-          f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, i18n("Remover da sala"),
-                         bRem.x + 38.0f, bRem.y + 14.0f,
-                         fRem ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, itemA, bRem.w - 46.0f);
-        }
-        y += 80.0f;
-        continue;
+      if (p && p->anf) {
+        snprintf(subBuf, sizeof subBuf, "%s", i18n("Anfitrião · controla a reprodução"));
+      } else if (p && p->infantil) {
+        snprintf(subBuf, sizeof subBuf, "%s", i18n("Chat desligado · perfil infantil"));
+      } else {
+        const char *stStr = (p && (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando")))
+                          ? i18n("Carregando") : i18n("Assistindo");
+        const char *fnStr = (p && !strcmp(p->fonte, "diferente"))
+                          ? i18n("versão diferente") : i18n("mesma fonte");
+        snprintf(subBuf, sizeof subBuf, i18n("%s · %s"), stStr, fnStr);
       }
 
-      /* Secao Mensagens antes da acao F10_ACT_REAGIR */
-      if (it->action_id == F10_ACT_REAGIR) {
-        y += 6.0f;
-        f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, i18n("Mensagens"), bx + 4.0f, y,
-                       NV_C_GLASS_FG_66, bodyA, bw);
-        y += 26.0f;
-        if (inf) {
-          f10p_texto_tok(TXT_PAPEL_CAPTION, i18n("Chat desligado · perfil infantil"),
-                         bx + 4.0f, y, NV_C_AMBER, bodyA, bw);
-          y += 24.0f;
-        }
+      if (regPtr && it->enabled) {
+        f10p_pont_alvo(ctx, row, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, i, 0);
       }
+      if (linhaFoco) f10p_desenhar_foco_linha(ctx, row, (float)NV_R_CARD, bodyA);
+      f10p_desenhar_avatar_circulo((GfxRect){ bx, y + 10.0f, 44.0f, 44.0f },
+                                   avUrl, avNome, eu ? "nuvio:eu" : it->member_id, eu ? 0 : i,
+                                   (p && !p->on) ? itemA * 0.48f : itemA);
+      f10p_texto_tok(linhaFoco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L_STRONG, nomeExib,
+                     bx + 58.0f, y + 8.0f, ink, itemA, bw - 76.0f);
+      f10p_texto_tok(TXT_PAPEL_CAPTION, subBuf,
+                     bx + 58.0f, y + 36.0f, det, itemA, bw - 76.0f);
+      y += 66.0f;
 
-      {
-        GfxRect row = { bx, y, bw, 60.0f };
-        uint32_t ink = isFoco ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG;
-        uint32_t det = isFoco ? NV_C_FOCUS_ROW_DETAIL : NV_C_GLASS_FG_66;
-        char rotBuf[128] = "";
-        const char *ic = "aj_users";
-        switch ((F10ActId)it->action_id) {
-          case F10_ACT_TENTAR_NOVO:
-            ic = "aj_refresh-cw";
-            snprintf(rotBuf, sizeof rotBuf, "%s", i18n("Tentar de novo"));
-            break;
-          case F10_ACT_REAGIR:
-            ic = "aj_smile-plus";
-            snprintf(rotBuf, sizeof rotBuf, "%s", inf ? i18n("Reagir") : i18n("Frases"));
-            break;
-          case F10_ACT_CONTROLE:
-            ic = "aj_lock";
-            snprintf(rotBuf, sizeof rotBuf, "%s",
-                     (m && m->temSala && m->sala.controleAnf)
-                     ? i18n("Controle: só eu") : i18n("Controle: todos"));
-            break;
-          case F10_ACT_ESPERA_CHEGADA:
-            ic = "aj_timer";
-            snprintf(rotBuf, sizeof rotBuf, i18n("Espera por quem chega: %d s"),
-                     (m && m->temSala && m->sala.espera > 0) ? m->sala.espera : 20);
-            break;
-          case F10_ACT_PEDIR_PAUSA:
-            ic = "aj_pause";
-            snprintf(rotBuf, sizeof rotBuf, "%s", i18n("Pedir pausa"));
-            break;
-          case F10_ACT_CHAMAR_ALGUEM:
-            ic = "aj_user-plus";
-            snprintf(rotBuf, sizeof rotBuf, "%s", i18n("Chamar alguém"));
-            break;
-          case F10_ACT_ESCOLHER_FONTE:
-            ic = "aj_layers";
-            snprintf(rotBuf, sizeof rotBuf, "%s", i18n("Fontes"));
-            break;
-          case F10_ACT_SAIR_SALA:
-            ic = "aj_log-out";
-            snprintf(rotBuf, sizeof rotBuf, "%s", i18n("Sair da sala"));
-            break;
-          default:
-            break;
+      showModSub = (mod && isFoco) ||
+                   (!modSubDrawn && modoQueda && souAnf && !eu && p != NULL);
+      if (showModSub) {
+        int frozenSub = modoQueda || recon || !it->enabled;
+        int fPass = !frozenSub && isFoco && ctx->painelAcaoMembroIdx == 1;
+        int fRem = !frozenSub && isFoco && ctx->painelAcaoMembroIdx == 2;
+        float subA = frozenSub ? (bodyA * 0.36f) : bodyA;
+        GfxRect bPass = { bx + 58.0f, y + 6.0f, 256.0f, 56.0f };
+        GfxRect bRem = { bPass.x + bPass.w + 18.0f, y + 6.0f, 232.0f, 56.0f };
+        TxtLinha lp, lr2;
+        float cpw, crw;
+        modSubDrawn = 1;
+        if (regPtr && !frozenSub) {
+          f10p_pont_alvo(ctx, bPass, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, i, 1);
+          f10p_pont_alvo(ctx, bRem, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, i, 2);
         }
-        if (isFoco) f10p_desenhar_foco_linha(ctx, row, (float)NV_R_CARD, bodyA);
-        else f10p_cor_tok(row, (float)NV_R_CARD / row.h, NV_C_CARD_SOFT, itemA);
-        f10p_icone_tok((GfxRect){ row.x + 18.0f, row.y + 18.0f, 24.0f, 24.0f }, ic, ink, itemA);
-        f10p_texto_tok(isFoco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, rotBuf,
-                       row.x + 56.0f, row.y + 18.0f, ink, itemA, row.w - 110.0f);
-        f10p_icone_tok((GfxRect){ row.x + row.w - 36.0f, row.y + 20.0f, 20.0f, 20.0f },
-                       "aj_chevron-right", det, itemA);
-        y += 68.0f;
+        if (fPass) f10p_desenhar_foco_linha(ctx, bPass, 28.0f, bodyA);
+        lp = txt_linha(fPass ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Passar o controle"),
+                       GFX_TOK_BYTES(fPass ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255);
+        cpw = 22.0f + 10.0f + (float)lp.w;
+        f10p_icone_tok((GfxRect){ bPass.x + (bPass.w - cpw) * 0.5f, bPass.y + 17.0f, 22.0f, 22.0f },
+                       "aj_crown", fPass ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, subA);
+        txt_desenhar_alpha(lp, bPass.x + (bPass.w - cpw) * 0.5f + 32.0f,
+                           bPass.y + (bPass.h - (float)lp.h) * 0.5f, subA);
+
+        if (fRem) f10p_desenhar_foco_linha(ctx, bRem, 28.0f, bodyA);
+        lr2 = txt_linha(fRem ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Remover da sala"),
+                        GFX_TOK_BYTES(fRem ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255);
+        crw = 22.0f + 10.0f + (float)lr2.w;
+        f10p_icone_tok((GfxRect){ bRem.x + (bRem.w - crw) * 0.5f, bRem.y + 17.0f, 22.0f, 22.0f },
+                       "aj_user-x", fRem ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, subA);
+        txt_desenhar_alpha(lr2, bRem.x + (bRem.w - crw) * 0.5f + 32.0f,
+                           bRem.y + (bRem.h - (float)lr2.h) * 0.5f, subA);
+        y += 74.0f;
+      }
+    }
+
+    /* 3. Secao Mensagens: historico real + barra de 5 reacoes + Frases */
+    y += 12.0f;
+    f10p_texto_tok(TXT_PAPEL_CAPTION_STRONG, i18n("Mensagens"), bx, y, NV_C_GLASS_FG_66, bodyA, bw);
+    y += 28.0f;
+    if (inf) {
+      f10p_texto_tok(TXT_PAPEL_CAPTION, i18n("Chat desligado · perfil infantil"),
+                     bx, y, NV_C_AMBER, bodyA, bw);
+      y += 28.0f;
+    }
+    {
+      int hi;
+      for (hi = 0; hi < ctx->chatHistN; hi++) {
+        const F10ChatLine *hl = &ctx->chatHist[hi];
+        float mx = bx;
+        if (!f10_kids_allow_display(inf, hl->kind)) continue;
+        f10p_desenhar_avatar_circulo((GfxRect){ mx, y + 3.0f, 26.0f, 26.0f },
+                                     hl->av, hl->nome, hl->quem, hi + 1, bodyA);
+        mx += 36.0f;
+        if (hl->nome[0]) {
+          TxtLinha ln2 = txt_linha_corta(TXT_PAPEL_CAPTION, hl->nome,
+                                         GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 130.0f);
+          txt_desenhar_alpha(ln2, mx, y + (32.0f - (float)ln2.h) * 0.5f, bodyA * GFX_TOK_A(NV_C_GLASS_FG_88));
+          mx += (float)ln2.w + 12.0f;
+        }
+        if (hl->txt[0]) {
+          TxtLinha lt2 = txt_linha_corta(TXT_PAPEL_BODY_L, hl->txt,
+                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, bx + bw - mx - (hl->viaCelular ? 116.0f : 8.0f));
+          txt_desenhar_alpha(lt2, mx, y + (32.0f - (float)lt2.h) * 0.5f, bodyA);
+          mx += (float)lt2.w + 12.0f;
+        } else if (hl->icone[0] && strcmp(hl->icone, "aj_message-square") != 0) {
+          uint32_t itk = !strcmp(hl->icone, "jt_coracao") ? NV_C_REACTION_HEART : NV_C_GLASS_FG;
+          f10p_icone_tok((GfxRect){ mx, y + 6.0f, 20.0f, 20.0f }, hl->icone, itk, bodyA);
+          mx += 28.0f;
+        }
+        if (hl->viaCelular) {
+          TxtLinha lc2 = txt_linha(TXT_PAPEL_CAPTION, i18n("pelo celular"),
+                                   GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
+          txt_desenhar_alpha(lc2, mx, y + (32.0f - (float)lc2.h) * 0.5f, bodyA * GFX_TOK_A(NV_C_GLASS_FG_66));
+        }
+        y += 36.0f;
+      }
+    }
+
+    /* Barra inline de 5 reacoes + divisor + Frases (esmaecida em P-11 / P-19) */
+    {
+      float barA = (modoQueda || recon) ? (bodyA * 0.36f) : bodyA;
+      float rx = bx + 16.0f;
+      float step = 88.0f;
+      int ri;
+      int focReagir = (!modoQueda && !recon && ctx->camada == F10_CAM_PAINEL && fr.focus && idxReagir >= 0 && focoIdx == idxReagir);
+      GfxRect rFr;
+      y += 14.0f;
+      for (ri = 0; ri < F10_UI_REACOES_N; ri++) {
+        GfxRect rc = { rx - 14.0f, y, 54.0f, 48.0f };
+        if (regPtr && !modoQueda && !recon) {
+          f10p_pont_alvo(ctx, rc, NULL, f10p_ptr_reacao_painel, ri, 0);
+        }
+        f10p_icone_tok((GfxRect){ rx, y + 12.0f, 24.0f, 24.0f },
+                       f10_ui_reacao_icone(ri), NV_C_GLASS_FG, barA);
+        rx += step;
+      }
+      f10p_cor_tok((GfxRect){ rx - 18.0f, y + 10.0f, 1.0f, 28.0f }, 0.0f, NV_C_GLASS_DIVIDER, barA);
+      rFr = (GfxRect){ rx + 2.0f, y, bx + bw - (rx + 2.0f), 48.0f };
+      if (regPtr && idxReagir >= 0 && items[idxReagir].enabled) {
+        f10p_pont_alvo(ctx, rFr, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxReagir, 0);
+      }
+      if (focReagir) f10p_desenhar_foco_linha(ctx, rFr, 24.0f, bodyA);
+      f10p_icone_tok((GfxRect){ rFr.x + 14.0f, rFr.y + 13.0f, 22.0f, 22.0f },
+                     "aj_message-square", focReagir ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, barA);
+      f10p_texto_tok(focReagir ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L,
+                     inf ? i18n("Reagir") : i18n("Frases"),
+                     rFr.x + 44.0f, rFr.y + 12.0f,
+                     focReagir ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, barA, rFr.w - 52.0f);
+      y += 62.0f;
+    }
+
+    /* 4. Linha de controles em 2 colunas (esmaecida em P-11 / P-19) */
+    {
+      float ctrlA = (modoQueda || recon) ? (bodyA * 0.36f) : bodyA;
+      y += 10.0f;
+      if (souAnf || modoQueda) {
+        int fCtrl = (!modoQueda && !recon && ctx->camada == F10_CAM_PAINEL && fr.focus && idxCtrl >= 0 && focoIdx == idxCtrl);
+        int fEsp = (!modoQueda && !recon && ctx->camada == F10_CAM_PAINEL && fr.focus && idxEsp >= 0 && focoIdx == idxEsp);
+        GfxRect rCtrl = { bx, y, 276.0f, 52.0f };
+        GfxRect rEsp = { bx + 288.0f, y, bw - 288.0f, 52.0f };
+        char espBuf[96];
+        snprintf(espBuf, sizeof espBuf, i18n("Espera por quem chega: %d s"),
+                 (m && m->temSala && m->sala.espera > 0) ? m->sala.espera : 20);
+        if (regPtr && idxCtrl >= 0 && items[idxCtrl].enabled) {
+          f10p_pont_alvo(ctx, rCtrl, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxCtrl, 0);
+        }
+        if (regPtr && idxEsp >= 0 && items[idxEsp].enabled) {
+          f10p_pont_alvo(ctx, rEsp, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxEsp, 0);
+        }
+        if (fCtrl) f10p_desenhar_foco_linha(ctx, rCtrl, 26.0f, bodyA);
+        f10p_icone_tok((GfxRect){ rCtrl.x + 12.0f, rCtrl.y + 15.0f, 22.0f, 22.0f },
+                       "aj_lock", fCtrl ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA);
+        f10p_texto_tok(fCtrl ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L,
+                       (m && m->temSala && m->sala.controleAnf) ? i18n("Controle: só eu") : i18n("Controle: todos"),
+                       rCtrl.x + 42.0f, rCtrl.y + 14.0f,
+                       fCtrl ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA, rCtrl.w - 48.0f);
+
+        if (fEsp) f10p_desenhar_foco_linha(ctx, rEsp, 26.0f, bodyA);
+        f10p_icone_tok((GfxRect){ rEsp.x + 12.0f, rEsp.y + 15.0f, 22.0f, 22.0f },
+                       "aj_timer", fEsp ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA);
+        f10p_texto_tok(fEsp ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, espBuf,
+                       rEsp.x + 42.0f, rEsp.y + 14.0f,
+                       fEsp ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA, rEsp.w - 48.0f);
+        y += 62.0f;
+      } else if (!podeCtrl && idxPausa >= 0) {
+        int fPausa = (ctx->camada == F10_CAM_PAINEL && fr.focus && focoIdx == idxPausa);
+        GfxRect rPausa = { bx, y, 260.0f, 52.0f };
+        if (regPtr && items[idxPausa].enabled) {
+          f10p_pont_alvo(ctx, rPausa, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxPausa, 0);
+        }
+        if (fPausa) f10p_desenhar_foco_linha(ctx, rPausa, 26.0f, bodyA);
+        f10p_icone_tok((GfxRect){ rPausa.x + 12.0f, rPausa.y + 15.0f, 22.0f, 22.0f },
+                       "aj_pause", fPausa ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA);
+        f10p_texto_tok(fPausa ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Pedir pausa"),
+                       rPausa.x + 42.0f, rPausa.y + 14.0f,
+                       fPausa ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, ctrlA, rPausa.w - 48.0f);
+        y += 62.0f;
+      }
+    }
+
+    /* 5. Acoes finais na base: "Tentar de novo" + "Sair da sala" (P-11) ou "Sair da sala" (P-03) */
+    {
+      float botY = fmaxf(y + 12.0f, r.y + r.h - 28.0f - 60.0f);
+      if (modoQueda && idxTentar >= 0) {
+        int fTen = (ctx->camada == F10_CAM_PAINEL && fr.focus && focoIdx == idxTentar);
+        int fSair = (ctx->camada == F10_CAM_PAINEL && fr.focus && idxSair >= 0 && focoIdx == idxSair);
+        GfxRect bTen = { bx, botY, 256.0f, 60.0f };
+        GfxRect bSair = { bTen.x + bTen.w + 20.0f, botY, 210.0f, 60.0f };
+        TxtLinha ltTen, ltSair;
+        float cwTen, cwSair;
+        if (regPtr && items[idxTentar].enabled) {
+          f10p_pont_alvo(ctx, bTen, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxTentar, 0);
+        }
+        if (regPtr && idxSair >= 0 && items[idxSair].enabled) {
+          f10p_pont_alvo(ctx, bSair, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxSair, 0);
+        }
+        if (fTen) f10p_desenhar_foco_linha(ctx, bTen, 30.0f, bodyA);
+        else f10p_cor_tok(bTen, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
+        ltTen = txt_linha(fTen ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Tentar de novo"),
+                          GFX_TOK_BYTES(fTen ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255);
+        cwTen = 22.0f + 10.0f + (float)ltTen.w;
+        f10p_icone_tok((GfxRect){ bTen.x + (bTen.w - cwTen) * 0.5f, bTen.y + 19.0f, 22.0f, 22.0f },
+                       "aj_refresh-cw", fTen ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
+        txt_desenhar_alpha(ltTen, bTen.x + (bTen.w - cwTen) * 0.5f + 32.0f,
+                           bTen.y + (bTen.h - (float)ltTen.h) * 0.5f, bodyA);
+
+        if (fSair) f10p_desenhar_foco_linha(ctx, bSair, 30.0f, bodyA);
+        ltSair = txt_linha(fSair ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Sair da sala"),
+                           GFX_TOK_BYTES(fSair ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255);
+        cwSair = 22.0f + 10.0f + (float)ltSair.w;
+        f10p_icone_tok((GfxRect){ bSair.x + (bSair.w - cwSair) * 0.5f, bSair.y + 19.0f, 22.0f, 22.0f },
+                       "aj_log-out", fSair ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
+        txt_desenhar_alpha(ltSair, bSair.x + (bSair.w - cwSair) * 0.5f + 32.0f,
+                           bSair.y + (bSair.h - (float)ltSair.h) * 0.5f, bodyA);
+      } else if (idxSair >= 0) {
+        int fSair = (ctx->camada == F10_CAM_PAINEL && fr.focus && focoIdx == idxSair);
+        GfxRect bSair = { bx, botY, 210.0f, 54.0f };
+        if (regPtr && items[idxSair].enabled) {
+          f10p_pont_alvo(ctx, bSair, f10p_ptr_focar_painel, f10p_ptr_ativar_painel, idxSair, 0);
+        }
+        if (fSair) f10p_desenhar_foco_linha(ctx, bSair, 27.0f, bodyA);
+        f10p_icone_tok((GfxRect){ bSair.x + 12.0f, bSair.y + 16.0f, 22.0f, 22.0f },
+                       "aj_log-out", fSair ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
+        f10p_texto_tok(fSair ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, i18n("Sair da sala"),
+                       bSair.x + 42.0f, bSair.y + 15.0f,
+                       fSair ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA, bSair.w - 48.0f);
       }
     }
     gfx_recorte_voltar(clip);
   }
 }
 
-static void f10p_desenhar_pergunta(const F10UiCtx *ctx, const JsMotor *m) {
+static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
   F10Frame fr;
   F10M2Pose pose;
   F10Rect dest;
   GfxRect r;
-  int vid, ehPausa;
+  int vid, ehPausa, regPtr;
   char tit[160], corpo[220], sucNome[64];
   const char *b0, *b1, *ic0, *ic1;
   float bodyA;
@@ -1307,6 +1693,8 @@ static void f10p_desenhar_pergunta(const F10UiCtx *ctx, const JsMotor *m) {
   vid = f10p_vidro(ctx);
   ehPausa = (ctx->camada == F10_CAM_PAUSA_PEDIDA ||
              (ctx->camada == F10_CAM_NADA && ctx->camadaVisual == F10_CAM_PAUSA_PEDIDA));
+  regPtr = ((ctx->camada == F10_CAM_SAIR || ctx->camada == F10_CAM_PAUSA_PEDIDA) &&
+            f10p_pont_pronto(ctx, &ctx->surfPergunta));
 
   if (ehPausa) {
     /* P-06 T33: "<Nome> pediu uma pausa", foco seguro "Continuar". */
@@ -1351,6 +1739,11 @@ static void f10p_desenhar_pergunta(const F10UiCtx *ctx, const JsMotor *m) {
   pose = f10_m2_pose(f10_rect_island_rest(), dest, fr, vid, 1, ctx->reduzido);
   r = f10_ui_rect(pose.rect);
 
+  if (regPtr) {
+    f10p_pont_fundo(ctx, f10p_ptr_fechar_pergunta);
+    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+  }
+
   f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 1, (float)pose.veil, 1.0f);
   f10p_desenhar_relogio(ctx, r.x + r.w - 48.0f, r.y + 40.0f, 1.0f);
 
@@ -1366,6 +1759,13 @@ static void f10p_desenhar_pergunta(const F10UiCtx *ctx, const JsMotor *m) {
     GfxRect rb1 = { rb0.x + btnW + 16.0f, btnY, btnW, 68.0f };
     int f0 = (pose.focus && ctx->focoPergunta == 0);
     int f1 = (pose.focus && ctx->focoPergunta == 1);
+    TxtLinha l0, l1;
+    float cw0, cw1;
+
+    if (regPtr) {
+      f10p_pont_alvo(ctx, rb0, f10p_ptr_focar_pergunta, f10p_ptr_ativar_pergunta, 0, 0);
+      f10p_pont_alvo(ctx, rb1, f10p_ptr_focar_pergunta, f10p_ptr_ativar_pergunta, 1, 0);
+    }
 
     if (ehPausa && ctx->pausaPedidaNome[0]) {
       f10p_desenhar_avatar_circulo((GfxRect){ tx, r.y + padY, 44.0f, 44.0f },
@@ -1379,33 +1779,45 @@ static void f10p_desenhar_pergunta(const F10UiCtx *ctx, const JsMotor *m) {
                     r.x + padX, r.y + padY + 56.0f, r.w - padX * 2.0f, 30.0f,
                     bodyA * GFX_TOK_A(NV_C_GLASS_FG_88), 2);
 
+    /* P2-06: botoes centralizados com contorno sutil em repouso (paridade L-04 / Z8wjC.png). */
     if (f0) f10p_desenhar_foco_linha(ctx, rb0, 34.0f, bodyA);
-    else f10p_cor_tok(rb0, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
-    f10p_icone_tok((GfxRect){ rb0.x + 22.0f, rb0.y + 22.0f, 24.0f, 24.0f },
+    else {
+      f10p_cor_tok(rb0, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
+      f10p_anel_tok(rb0, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, bodyA);
+    }
+    l0 = txt_linha_corta(f0 ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, b0,
+                         GFX_TOK_BYTES(f0 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255, rb0.w - 56.0f);
+    cw0 = 22.0f + 10.0f + (float)l0.w;
+    f10p_icone_tok((GfxRect){ rb0.x + (rb0.w - cw0) * 0.5f, rb0.y + 23.0f, 22.0f, 22.0f },
                    ic0, f0 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
-    f10p_texto_tok(f0 ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, b0,
-                   rb0.x + 56.0f, rb0.y + 22.0f,
-                   f0 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA, rb0.w - 72.0f);
+    txt_desenhar_alpha(l0, rb0.x + (rb0.w - cw0) * 0.5f + 32.0f,
+                       rb0.y + (rb0.h - (float)l0.h) * 0.5f, bodyA);
 
     if (f1) f10p_desenhar_foco_linha(ctx, rb1, 34.0f, bodyA);
-    else f10p_cor_tok(rb1, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
-    f10p_icone_tok((GfxRect){ rb1.x + 22.0f, rb1.y + 22.0f, 24.0f, 24.0f },
+    else {
+      f10p_cor_tok(rb1, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
+      f10p_anel_tok(rb1, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, bodyA);
+    }
+    l1 = txt_linha_corta(f1 ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, b1,
+                         GFX_TOK_BYTES(f1 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG), 255, rb1.w - 56.0f);
+    cw1 = 22.0f + 10.0f + (float)l1.w;
+    f10p_icone_tok((GfxRect){ rb1.x + (rb1.w - cw1) * 0.5f, rb1.y + 23.0f, 22.0f, 22.0f },
                    ic1, f1 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
-    f10p_texto_tok(f1 ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, b1,
-                   rb1.x + 56.0f, rb1.y + 22.0f,
-                   f1 ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA, rb1.w - 72.0f);
+    txt_desenhar_alpha(l1, rb1.x + (rb1.w - cw1) * 0.5f + 32.0f,
+                       rb1.y + (rb1.h - (float)l1.h) * 0.5f, bodyA);
   }
 }
 
-static void f10p_desenhar_trava(const F10UiCtx *ctx) {
+static void f10p_desenhar_trava(F10UiCtx *ctx) {
   F10Frame fr;
   F10M2Pose pose;
   GfxRect r;
-  int vid, t = 0, e = 0, i;
+  int vid, t = 0, e = 0, i, regPtr;
   char imdb[24] = "", dono[64] = "";
-  char tit[160], b1[220], b2[160];
+  char hdr[160], tit[160], b1[220], b2[160];
   char actLbl[3][128];
-  const char *actIc[3] = { "aj_send", "aj_key-round", "aj_corner-up-left" };
+  const char *actIc[3] = { "aj_send", "aj_key-round", "aj_log-out" };
+  const char *serieTit;
   float bodyA;
 
   if (!ctx || !ctx->surfTrava.active) return;
@@ -1415,8 +1827,14 @@ static void f10p_desenhar_trava(const F10UiCtx *ctx) {
 
   fr = ctx->surfTrava.last;
   vid = f10p_vidro(ctx);
+  regPtr = (ctx->camada == F10_CAM_TRAVA && f10p_pont_pronto(ctx, &ctx->surfTrava));
   pose = f10_m2_pose(f10_rect_island_rest(), f10_rect_trava(), fr, vid, 1, ctx->reduzido);
   r = f10_ui_rect(pose.rect);
+
+  if (regPtr) {
+    f10p_pont_fundo(ctx, f10p_ptr_fechar_trava);
+    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+  }
 
   f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 1, (float)pose.veil, 1.0f);
   f10p_desenhar_relogio(ctx, r.x + r.w - 48.0f, r.y + 40.0f, 1.0f);
@@ -1424,36 +1842,67 @@ static void f10p_desenhar_trava(const F10UiCtx *ctx) {
   bodyA = (float)pose.body;
   if (bodyA <= 0.01f) return;
 
+  {
+    const JsMotor *m = juntos_motor();
+    serieTit = ctx->travaTitulo[0] ? ctx->travaTitulo
+             : ((m && m->sala.titulo[0]) ? m->sala.titulo : i18n("Trava de série"));
+  }
+  snprintf(hdr, sizeof hdr, i18n("%s travada com %s"), serieTit, dono);
   snprintf(tit, sizeof tit, i18n("Você chegou ao E%d. O E%d está travado."), e > 1 ? e - 1 : 1, e);
   snprintf(b1, sizeof b1, i18n("A resposta de %s aparece na Ilha. Sem resposta, o E%d é liberado em 10 min."), dono, e);
   snprintf(b2, sizeof b2, i18n("Para assistir agora, use o PIN de %s."), dono);
   snprintf(actLbl[0], sizeof actLbl[0], i18n("Pedir licença a %s"), dono);
-  snprintf(actLbl[1], sizeof actLbl[1], i18n("Usar PIN de %s"), dono);
-  snprintf(actLbl[2], sizeof actLbl[2], "%s", i18n("Voltar"));
+  snprintf(actLbl[1], sizeof actLbl[1], "%s", i18n("Assistir mesmo assim"));
+  snprintf(actLbl[2], sizeof actLbl[2], "%s", i18n("Sair desta trava"));
 
   {
-    float padX = 48.0f, y = r.y + 44.0f;
-    f10p_icone_tok((GfxRect){ r.x + padX, y + 4.0f, 32.0f, 32.0f }, "aj_lock", NV_C_AMBER, bodyA);
-    f10p_texto_tok(TXT_LOG_T34, tit, r.x + padX + 44.0f, y, NV_C_GLASS_FG, bodyA,
-                   r.w - padX * 2.0f - 180.0f);
-    y += 58.0f;
-    y += (float)txt_bloco_corta(TXT_ILHA_CORPO, b1, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                                r.x + padX, y, r.w - padX * 2.0f, 30.0f,
-                                bodyA * GFX_TOK_A(NV_C_GLASS_FG_88), 2) + 12.0f;
-    f10p_texto_tok(TXT_PAPEL_BODY, b2, r.x + padX, y, NV_C_GLASS_FG_66, bodyA, r.w - padX * 2.0f);
+    float padX = 48.0f, y;
+    GfxRect th = { r.x + padX, r.y + 110.0f, 224.0f, 126.0f };
+    float tr = 16.0f / th.h;
+    float tx = th.x + th.w + 24.0f;
+    float tw = r.x + r.w - padX - tx;
+    float ty = th.y;
+    GLuint t2 = ctx->travaThumb[0] ? tex_obter_larg(ctx->travaThumb, th.w) : 0;
 
-    /* 3 acoes verticais de 66 px, 1a acao segura "Pedir licenca a %s" em foco. */
-    y = r.y + r.h - 44.0f - (3.0f * 66.0f + 2.0f * 12.0f);
-    for (i = 0; i < 3; i++, y += 78.0f) {
+    f10p_texto_tok(TXT_PAPEL_T34B, hdr, r.x + padX, r.y + 42.0f, NV_C_GLASS_FG, bodyA,
+                   r.w - padX * 2.0f - 150.0f);
+
+    if (t2) {
+      gfx_tex_aspect_atual = 16.0f / 9.0f;
+      gfx_rect(th, t2, GFX_CARD, 0.0f, 0.0f, 0.0f, tr, 0.0f, 0.0f, 0.0f, bodyA);
+      gfx_tex_aspect_atual = 0.0f;
+    } else {
+      f10p_cor_tok(th, tr, NV_C_SOLID_CHIP, bodyA);
+    }
+    f10p_anel_tok(th, tr, 1.0f, NV_C_STROKE_SOFT, bodyA);
+
+    ty += (float)txt_bloco_corta(TXT_PAPEL_BODY_L_STRONG, tit, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                 tx, ty, tw, 28.0f, bodyA, 2) + 8.0f;
+    ty += (float)txt_bloco_corta(TXT_PAPEL_BODY, b1, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
+                                 tx, ty, tw, 26.0f, bodyA * GFX_TOK_A(NV_C_GLASS_FG_88), 2) + 6.0f;
+    f10p_texto_tok(TXT_PAPEL_CAPTION, b2, tx, ty, NV_C_GLASS_FG_66, bodyA, tw);
+
+    /* 3 acoes verticais de 66 px centralizadas, 1a acao segura "Pedir licenca a %s" em foco. */
+    y = r.y + r.h - 40.0f - (3.0f * 66.0f + 2.0f * 10.0f);
+    for (i = 0; i < 3; i++, y += 76.0f) {
       int foc = (pose.focus && ctx->focoTrava == i);
       GfxRect br = { r.x + padX, y, r.w - padX * 2.0f, 66.0f };
-      if (foc) f10p_desenhar_foco_linha(ctx, br, (float)NV_R_CARD, bodyA);
-      else f10p_cor_tok(br, (float)NV_R_CARD / br.h, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
-      f10p_icone_tok((GfxRect){ br.x + 22.0f, br.y + 21.0f, 24.0f, 24.0f },
-                     actIc[i], foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA);
-      f10p_texto_tok(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, actLbl[i],
-                     br.x + 58.0f, br.y + 21.0f,
-                     foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG, bodyA, br.w - 84.0f);
+      uint32_t tokInk = foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG;
+      TxtLinha tl;
+      float cw, cx;
+      if (regPtr) f10p_pont_alvo(ctx, br, f10p_ptr_focar_trava, f10p_ptr_ativar_trava, i, 0);
+      if (foc) f10p_desenhar_foco_linha(ctx, br, 33.0f, bodyA);
+      else if (i == 1) {
+        f10p_cor_tok(br, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, bodyA);
+        f10p_anel_tok(br, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, bodyA);
+      }
+      tl = txt_linha_corta(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, actLbl[i],
+                           GFX_TOK_BYTES(tokInk), 255, br.w - 64.0f);
+      cw = 22.0f + 10.0f + (float)tl.w;
+      cx = br.x + (br.w - cw) * 0.5f;
+      f10p_icone_tok((GfxRect){ cx, br.y + (br.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+                     actIc[i], tokInk, bodyA);
+      txt_desenhar_alpha(tl, cx + 32.0f, br.y + (br.h - (float)tl.h) * 0.5f, bodyA);
     }
   }
 }
@@ -1491,6 +1940,8 @@ void f10_player_init(F10UiCtx *ctx) {
   ctx->ilhaIcone[0] = '\0';
   f10_m10_reset(&ctx->reconSpin);
   memset(ctx->chat, 0, sizeof ctx->chat);
+  memset(ctx->chatHist, 0, sizeof ctx->chatHist);
+  ctx->chatHistN = 0;
   ctx->pausaPedidaId[0] = '\0';
   ctx->pausaPedidaNome[0] = '\0';
   ctx->pausaPedidaAv[0] = '\0';
@@ -1649,7 +2100,7 @@ void f10_player_on_evento(F10UiCtx *ctx, const JsMotor *m, const JsEvento *ev, u
       break;
     case JSV_CHAT:
       if (!f10_kids_allow_display(inf, F10_MSG_CHAT)) break;
-      f10p_chat_inserir(ctx, m, F10_MSG_CHAT, ev->quem, "aj_message-square", ev->txt,
+      f10p_chat_inserir(ctx, m, F10_MSG_CHAT, ev->quem, NULL, ev->txt,
                         agoraMs, (uint64_t)F10_M7_LIFE_CHAT_MS);
       /* P-04: com painel fechado, exibe mensagem como aviso da Ilha com rosto (sem capturar foco). */
       if (ctx->camada != F10_CAM_PAINEL && ev->txt[0]) {
@@ -1776,7 +2227,7 @@ void f10_player_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, flo
     }
   }
 
-  /* P-23 Trava bloqueada ativa no motor: abre camada Trava se ainda fechada. */
+  /* P-23 Trava bloqueada ativa no motor: abre camada Trava se fechada ou fecha se limpa (Codex P1-5). */
   if (ctx->camada != F10_CAM_TRAVA &&
       juntos_trava_bloqueado(NULL, 0u, NULL, NULL, NULL, 0u) &&
       !f10_trava_license_allows_play(1, juntos_trava_pode_reproduzir())) {
@@ -1785,6 +2236,12 @@ void f10_player_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, flo
     ctx->focoTrava = 0; /* 1a acao segura "Pedir licenca a <Nome>" */
     f10_surf_open(&ctx->surfTrava, agoraMs);
     f10_open_guard_begin_open(&ctx->navGuard);
+  } else if (ctx->camada == F10_CAM_TRAVA &&
+             !juntos_trava_bloqueado(NULL, 0u, NULL, NULL, NULL, 0u)) {
+    (void)f10_surf_close(&ctx->surfTrava, agoraMs, red);
+    f10_open_guard_begin_close(&ctx->navGuard);
+    ctx->camada = F10_CAM_NADA;
+    ctx->camadaVisual = F10_CAM_NADA;
   }
 
   /* Avalia superficies e esvazia eventual direcao enfileirada na abertura (q7 / q4 reduzido). */
@@ -2100,6 +2557,10 @@ int f10_player_evento(F10UiCtx *ctx, const JsMotor *m, const SDL_Event *e, uint6
 void f10_player_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   double ringFill, ringAlpha = 0.0;
   if (!ctx) return;
+
+  f10p_ptr_ctx = ctx;
+  f10p_ptr_m = m;
+  f10p_ptr_agora = agoraMs;
 
   /* 1. Chat M7 a direita (y=131 fechada, y=147 com regua aberta), sem superficie. */
   if (ctx->camada != F10_CAM_PAINEL && ctx->camada != F10_CAM_TRAVA) {

@@ -61,7 +61,7 @@ static int relogioIniciado;
 
 // Estado das camadas pre-sala (FOLHA / CODIGO) e pedido de entrada F09 (PEDIDO).
 static int foco, focoSala;
-static int escolhendoFilme, qrPendente;
+static int qrPendente;
 static int folhaIdx, folhaT, folhaE, soEu;
 static char folhaTitulo[160];
 static char cod[7] = "000000";
@@ -342,16 +342,58 @@ void juntosui_cancelar_pressao_foco(void) {
   f10_player_cancelar_pressao_foco(&f10);
 }
 
+static void f10SincronizarMetaCtx(void) {
+  const ContaPerfil *cp = perfis_item_ativo();
+  const JsMotor *jm = juntos_motor();
+  char tImdb[24] = "";
+  int tT = 0, tE = 0;
+  if (cp && cp->nome[0]) snprintf(f10.euAvatarNome, sizeof f10.euAvatarNome, "%s", cp->nome);
+  else if (jm && jm->temSala) {
+    const JsMembro *eu = jsm_membro(jm, jm->eu);
+    if (eu && eu->nome[0]) snprintf(f10.euAvatarNome, sizeof f10.euAvatarNome, "%s", eu->nome);
+  }
+  if (cp && cp->avatarUrl[0]) snprintf(f10.euAvatarUrl, sizeof f10.euAvatarUrl, "%s", cp->avatarUrl);
+  else f10.euAvatarUrl[0] = '\0';
+
+  if (juntos_trava_bloqueado(tImdb, sizeof tImdb, &tT, &tE, NULL, 0u)) {
+    const CatItem *ci = NULL;
+    int i, n;
+    if (tImdb[0]) {
+      for (i = 0, n = cat_n(); i < n; i++) {
+        const CatItem *c = cat_item(i);
+        if (c && !strcmp(c->imdb, tImdb)) { ci = c; break; }
+      }
+    }
+    if (ci) {
+      snprintf(f10.travaTitulo, sizeof f10.travaTitulo, "%s", ci->titulo);
+      f10.travaThumb[0] = '\0';
+      if (ci->backdrop[0]) snprintf(f10.travaThumb, sizeof f10.travaThumb, "%s", ci->backdrop);
+      else if (ci->poster[0]) snprintf(f10.travaThumb, sizeof f10.travaThumb, "%s", ci->poster);
+    }
+#ifdef NV_SHOT_HOOKS
+    if (!f10.travaThumb[0] && shotArte[0]) snprintf(f10.travaThumb, sizeof f10.travaThumb, "%s", shotArte);
+#endif
+  }
+#ifdef NV_SHOT_HOOKS
+  if (shotHora[0]) snprintf(f10.shotHora, sizeof f10.shotHora, "%s", shotHora);
+  if (shotInicial[0]) snprintf(f10.shotInicial, sizeof f10.shotInicial, "%s", shotInicial);
+  if (shotCelNome[0]) snprintf(f10.shotCelNome, sizeof f10.shotCelNome, "%s", shotCelNome);
+  if (shotMeta[0]) snprintf(f10.shotMeta, sizeof f10.shotMeta, "%s", shotMeta);
+#endif
+}
+
 double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut) {
   if (!f10Iniciado) {
     if (alphaOut) *alphaOut = 0.0;
     return 0.0;
   }
+  if (agoraMs == 0u) agoraMs = f10AgoraMs();
   return f10_player_anel_carga(&f10, agoraMs, alphaOut);
 }
 
 int juntosui_suprime_plrilha_player(void) {
   if (!f10Iniciado) return 0;
+  if (f10.escolhendoFilme) return 0;
   if (f10_player_suprime_plrilha(&f10)) return 1;
   if (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo || f10.conviteSobrePlayer ||
       f10.surfSala.active || f10.surfAjustes.active || f10.surfConvite.active) {
@@ -528,7 +570,7 @@ void juntosui_erro(const char *k) {
 void juntosui_sala_abriu(void) {
   f10GarantirInit();
   if (!juntos_no_player()) return;
-  escolhendoFilme = 0;
+  f10.escolhendoFilme = 0;
   f10_sala_abrir(&f10, f10AgoraMs());
   stream_folha_sala_h = f10_streams_sala_bloco_h;
   stream_folha_sala_desenhar = f10_streams_sala_bloco_desenhar;
@@ -540,7 +582,7 @@ void juntosui_sala_fechou(void) {
   ilha_avisar("juntos:active", 0, NULL, NULL, 0, 0);
   f10_sala_fechar(&f10);
   f10_player_fechar(&f10);
-  escolhendoFilme = 0;
+  f10.escolhendoFilme = 0;
   qrPendente = 0;
   foco = focoSala = 0;
   stream_folha_sala_h = NULL;
@@ -600,10 +642,10 @@ void juntosui_perguntar_sair(void) {
   }
 }
 
-int juntosui_escolhendo_filme(void) { return juntos_no_player() && escolhendoFilme; }
+int juntosui_escolhendo_filme(void) { return f10Iniciado && juntos_no_player() && f10.escolhendoFilme; }
 
 int juntosui_voltar_filme(void) {
-  if (!juntos_no_player() || !escolhendoFilme) return 0;
+  if (!f10Iniciado || !juntos_no_player() || !f10.escolhendoFilme) return 0;
   juntosui_sala_abriu();
   return 1;
 }
@@ -653,7 +695,7 @@ void juntosui_abrir_folha(int idx, int t, int e) {
   if (juntos_ativo() && !juntos_no_player()) return;
   if (juntos_ativo()) {
     const CatItem *ci = cat_item(idx);
-    if (escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+    if (f10.escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
     juntosui_sala_abriu();
     return;
   }
@@ -674,7 +716,7 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
   if (juntos_ativo() && !juntos_no_player()) return;
   if (juntos_ativo()) {
     const CatItem *ci = cat_item(idxCat);
-    if (escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+    if (f10.escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
     if (amigos && nAmigosArg > 0) {
       const char *lista[FOLHA_AMIGOS];
       int k, i, n = 0;
@@ -763,7 +805,7 @@ int juntosui_aberta(void) {
 int juntosui_cobre_tela(void) {
   if (!f10Iniciado) return 0;
   if (juntos_ativo() && !juntos_no_player()) return 0;
-  if (f10.conviteSobrePlayer || escolhendoFilme || f10.cinemaAtivo) return 0;
+  if (f10.conviteSobrePlayer || f10.escolhendoFilme || f10.cinemaAtivo) return 0;
   if (f10.countdown.active) return 1;
   return f10.lobbyAberto && f10.surfSala.active && f10.surfSala.last.g >= 0.999;
 }
@@ -899,23 +941,26 @@ int juntosui_evento_sdl(const SDL_Event *e) {
   }
 
   // 2. Trilha A: Sala (L-01..L-13), Ajustes, L-04 Trocar sala, Contagem (C-01..C-04), Convite sobre player
-  if (f10.camada == F10_CAM_SALA || f10.camada == F10_CAM_AJUSTES ||
-      f10.camada == F10_CAM_SAIR_ENTRAR || f10.camada == F10_CAM_CONTAGEM ||
-      (f10.camada == F10_CAM_SAIR && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo))) {
+  if (!f10.escolhendoFilme &&
+      (f10.camada == F10_CAM_SALA || f10.camada == F10_CAM_AJUSTES ||
+       f10.camada == F10_CAM_SAIR_ENTRAR || f10.camada == F10_CAM_CONTAGEM ||
+       (f10.camada == F10_CAM_SAIR && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo)))) {
     int r = f10_sala_evento(&f10, m, e, agoraMs);
-    if (f10.pediuEscolherFilme) escolhendoFilme = 1;
+    if (f10.pediuEscolherFilme) f10.escolhendoFilme = 1;
     if (f10.camada == F10_CAM_CODIGO) { codigoDeFolha = 0; codPos = 0; }
     return r;
   }
 
   // 3. Trilha B: Player (P-01..P-23) — D-01 no Detalhe retorna 0 sem consumir setas nem OK!
-  if (escolhendoFilme) return 0;
+  if (f10.escolhendoFilme) return 0;
   return f10_player_evento(&f10, m, e, agoraMs);
 }
 
 // --- atualizacao por quadro --------------------------------------------------------------------
 static int camadaCorpo(F10Camada c) {
-  return c == F10_CAM_FOLHA || c == F10_CAM_CODIGO || c == F10_CAM_PEDIDO;
+  /* Codex P1-4: F10_CAM_PEDIDO e composto diretamente em juntosui_desenhar acima de Sala/Player,
+   * independente da supressao de plrilha/ilha. */
+  return c == F10_CAM_FOLHA || c == F10_CAM_CODIGO;
 }
 
 static void desenharCorpo(GfxRect c, float a, void *u);
@@ -969,9 +1014,10 @@ void juntosui_atualizar(Uint32 agora) {
   if (juntos_ativo() && !juntos_no_player()) {
     f10_sala_fechar(&f10);
     f10_player_fechar(&f10);
-    escolhendoFilme = 0;
+    f10.escolhendoFilme = 0;
     qrPendente = 0;
   }
+  f10SincronizarMetaCtx();
 
   // F09: encerra pedido de entrada vencido apos 30 s.
   if (f10.camada == F10_CAM_PEDIDO && SDL_TICKS_PASSED(agora, pedidoAte)) {
@@ -1250,9 +1296,10 @@ void juntosui_desenhar(Uint32 agora) {
   uint64_t agoraMs;
   const JsMotor *m;
   float esc;
-  int salaVis, playerVis;
+  int salaVis, playerVis, pedidoVis;
 
   f10GarantirInit();
+  f10SincronizarMetaCtx();
   if (agora) f10.agoraTick32 = agora;
   agoraMs = relogioIniciado ? f10RelogioMs : nv_ticks64();
   m = juntos_motor();
@@ -1260,16 +1307,18 @@ void juntosui_desenhar(Uint32 agora) {
   if (juntos_ativo() && !juntos_no_player() && !f10.t39Ativo && !f10.surfT39.active) return;
   if (f10.camada == F10_CAM_PAINEL && central_aberta()) return;
 
-  int emSalaCheia = f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo;
-  salaVis = emSalaCheia || f10.conviteSobrePlayer ||
-            f10.surfSala.active || f10.surfAjustes.active || f10.surfConvite.active;
-  playerVis = !emSalaCheia &&
+  pedidoVis = (f10.camada == F10_CAM_PEDIDO);
+  int emSalaCheia = !f10.escolhendoFilme && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo);
+  salaVis = !f10.escolhendoFilme &&
+            (emSalaCheia || f10.conviteSobrePlayer ||
+             f10.surfSala.active || f10.surfAjustes.active || f10.surfConvite.active);
+  playerVis = !emSalaCheia && !f10.escolhendoFilme &&
               !(playerOpcoesAbertaSegura() && f10.camada == F10_CAM_NADA) &&
               (noPlayer() || f10.surfPainel.active || f10.surfRegua.active ||
                f10.surfPergunta.active || f10.surfIlha.active ||
                ((f10.surfTrava.active || f10.camada == F10_CAM_TRAVA) && !travaAbertaSegura()));
 
-  if (!salaVis && !playerVis && !f10.t39Ativo && !f10.surfT39.active) return;
+  if (!salaVis && !playerVis && !pedidoVis && !f10.t39Ativo && !f10.surfT39.active) return;
 
   esc = gfx_escala_entrar();
   origemX = (NV_VTELA_W - 1920.0f) * 0.5f;
@@ -1301,6 +1350,18 @@ void juntosui_desenhar(Uint32 agora) {
   // D-01 (T39): passivo sobre TELA_DETALHE, sem consumir setas nem OK.
   if (!emSalaCheia && (f10.t39Ativo || f10.surfT39.active)) {
     f10_sala_desenhar_t39(&f10, agoraMs);
+  }
+
+  // Codex P1-4: Pedido F09 (CAMADA_PEDIDO) sempre composto na camada frontal acima de Sala/Player,
+  // independente da supressao de plrilha ou aviso N05.
+  if (pedidoVis) {
+    int vid = hostVidro(NULL);
+    GfxRect tela = { -origemX, -origemY, NV_VTELA_W, NV_VTELA_H };
+    GfxRect modalR = { 610.0f, 360.0f, 700.0f, 340.0f };
+    corTok(tela, 0.0f, vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, 1.0f);
+    f10s_desenhar_superficie(modalR, NV_R_ISLAND, vid, NV_C_SOLID_SHEET_BG, 1.0f);
+    ponteiro_camada();
+    desenharPedido();
   }
 
   gfx_sem_transformar();
@@ -1340,7 +1401,7 @@ void juntosui_shot_bolhas(void) {
   f10GarantirInit();
   f10p_chat_inserir(&f10, m, F10_MSG_REACTION, "nuvio:r", "jt_risada", NULL, ag, 60000u);
   f10p_chat_inserir(&f10, m, F10_MSG_PHRASE, "nuvio:f", NULL, i18n("Que cena!"), ag + 10u, 60000u);
-  f10p_chat_inserir(&f10, m, F10_MSG_CHAT, "nuvio:r", "aj_message-square", "a pipoca acabou", ag + 20u, 60000u);
+  f10p_chat_inserir(&f10, m, F10_MSG_CHAT, "nuvio:r", NULL, "a pipoca acabou", ag + 20u, 60000u);
 }
 
 void juntosui_shot_camada(int c, int f) {
@@ -1415,16 +1476,24 @@ void juntosui_shot_reset(void) {
   shotT39Prog = 0.0f;
   shotAmigosLock = 0;
   foco = focoSala = 0;
-  escolhendoFilme = qrPendente = 0;
+  f10.escolhendoFilme = 0;
+  qrPendente = 0;
   pedidoId[0] = pedidoNome[0] = pedidoAv[0] = '\0';
   pedidoAte = 0u;
 }
 
-void juntosui_shot_hora(const char *hhmm) { snprintf(shotHora, sizeof shotHora, "%s", hhmm ? hhmm : ""); }
-void juntosui_shot_perfil(const char *inicial) { snprintf(shotInicial, sizeof shotInicial, "%s", inicial ? inicial : ""); }
+void juntosui_shot_hora(const char *hhmm) {
+  snprintf(shotHora, sizeof shotHora, "%s", hhmm ? hhmm : "");
+  snprintf(f10.shotHora, sizeof f10.shotHora, "%s", shotHora);
+}
+void juntosui_shot_perfil(const char *inicial) {
+  snprintf(shotInicial, sizeof shotInicial, "%s", inicial ? inicial : "");
+  snprintf(f10.shotInicial, sizeof f10.shotInicial, "%s", shotInicial);
+}
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha) {
   snprintf(shotLogo, sizeof shotLogo, "%s", logoCaminho ? logoCaminho : "");
   snprintf(shotMeta, sizeof shotMeta, "%s", metaLinha ? metaLinha : "");
+  snprintf(f10.shotMeta, sizeof f10.shotMeta, "%s", shotMeta);
 }
 
 void juntosui_shot_arte_fundo(int ligado) {
@@ -1449,6 +1518,7 @@ void juntosui_shot_qr_estado(int modo, const char *nomeCelular) {
   f10GarantirInit();
   shotQrModo = modo;
   snprintf(shotCelNome, sizeof shotCelNome, "%s", nomeCelular ? nomeCelular : "");
+  snprintf(f10.shotCelNome, sizeof f10.shotCelNome, "%s", shotCelNome);
   f10.forcarQr = (modo == 1) ? 2 : (modo == 0 ? 1 : 0);
 }
 

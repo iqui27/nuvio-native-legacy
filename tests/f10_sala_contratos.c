@@ -58,6 +58,8 @@ typedef struct {
 
 static DrawRect g_rects[2048];
 static int g_nRects;
+static GfxRect g_vidroRects[128];
+static int g_nVidroRects;
 static DrawRing g_rings[1024];
 static int g_nRings;
 static DrawTxt g_txts[1024];
@@ -111,6 +113,7 @@ static int g_alternarCalls;
 
 static void reset_draws(void) {
   g_nRects = 0;
+  g_nVidroRects = 0;
   g_nRings = 0;
   g_nTxts = 0;
   g_nXforms = 0;
@@ -167,6 +170,30 @@ static int has_rect_tok_alpha(uint32_t tok, float minA, float maxA) {
   for (i = 0; i < g_nRects; i++) {
     if (color_eq_tok(g_rects[i].cr, g_rects[i].cg, g_rects[i].cb, tok) &&
         g_rects[i].ca >= minA && g_rects[i].ca <= maxA) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int has_vidro_rect_near(float x, float y, float w, float h) {
+  int i;
+  for (i = 0; i < g_nVidroRects; i++) {
+    if (fabsf(g_vidroRects[i].x - x) < 1.5f && fabsf(g_vidroRects[i].y - y) < 1.5f &&
+        fabsf(g_vidroRects[i].w - w) < 1.5f && fabsf(g_vidroRects[i].h - h) < 1.5f) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int has_ring_near(float x, float y, float w, float h, float esp, uint32_t tok) {
+  int i;
+  for (i = 0; i < g_nRings; i++) {
+    if (fabsf(g_rings[i].r.x - x) < 2.0f && fabsf(g_rings[i].r.y - y) < 2.0f &&
+        fabsf(g_rings[i].r.w - w) < 2.0f && fabsf(g_rings[i].r.h - h) < 2.0f &&
+        fabsf(g_rings[i].esp - esp) < 0.2f &&
+        (tok == 0u || color_eq_tok(g_rings[i].cr, g_rings[i].cg, g_rings[i].cb, tok))) {
       return 1;
     }
   }
@@ -362,7 +389,8 @@ void gfx_sombra_caixa(GfxRect r, float raioPx, float dx, float dy, float blur, u
   (void)r; (void)raioPx; (void)dx; (void)dy; (void)blur; (void)cor;
 }
 void gfx_vidro_folha(GfxRect r, float raio, float a) {
-  (void)r; (void)raio; (void)a;
+  (void)raio; (void)a;
+  if (g_nVidroRects < 128) g_vidroRects[g_nVidroRects++] = r;
   g_vidroFolhaCalls++;
 }
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alc,
@@ -395,6 +423,10 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
 }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void gfx_tex_esquecer(GLuint tex) { (void)tex; }
+#undef ponteiro_alvo
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int p0, int p1) {
+  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)p0; (void)p1;
+}
 GLuint tex_obter_hero(const char *c) { (void)c; return 0; }
 GLuint tex_obter_larg(const char *c, float w) { (void)c; (void)w; return 0; }
 float tex_aspecto(const char *c) { (void)c; return 16.0f / 9.0f; }
@@ -588,7 +620,9 @@ static void test_geometria_superficies_e_relogio(void) {
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 1400u);
 
-  assert(has_rect_near(1112.0f, 31.0f, 760.0f, 497.0f, NV_C_GLASS_ISLAND));
+  /* L-01 em Vidro: translucidez real via gfx_vidro_folha sem pintar placa opaca por cima (P2-05) */
+  assert(has_vidro_rect_near(1112.0f, 31.0f, 760.0f, 497.0f));
+  assert(!has_rect_near(1112.0f, 31.0f, 760.0f, 497.0f, NV_C_GLASS_ISLAND));
   assert(g_vidroFolhaCalls >= 1);
   assert(g_clockCalls == 1);
   assert(g_txtBadAlpha == 0);
@@ -596,12 +630,11 @@ static void test_geometria_superficies_e_relogio(void) {
   assert(has_text("Ruptura"));
   assert(has_text("Temporada 2"));
   assert(has_text("Sala privada"));
-  /* Foco canonico no lugar Convidar (232 px com margem 32 -> x=1608, card=1614..220) */
-  assert(has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG) ||
-         has_rect_tok_alpha(NV_C_FOCUS_ROW_BG, 0.8f, 1.01f));
-  assert(has_focus_ring_2px());
-  assert(has_text_tok("Convidar", NV_C_FOCUS_ROW_INK));
-  assert(has_text_tok("Lugar livre", NV_C_FOCUS_ROW_DETAIL));
+  /* Foco canonico no disco circular Convidar (P2-01/P2-07: anel externo #F2F7FC sem caixa retangular) */
+  assert(!has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_text_tok("Convidar", NV_C_GLASS_FG));
+  assert(has_text_tok("Lugar livre", NV_C_GLASS_FG_88));
 
   /* L-01 em Solido: fundo chapado #181A1F, folha #121316, ZERO blur */
   g_vidro = 0;
@@ -620,15 +653,20 @@ static void test_geometria_superficies_e_relogio(void) {
   f10_sala_desenhar(&ctx, &g_motor, 2400u);
   assert(g_vidroFolhaCalls == 0);
   assert(has_rect_near(1232.0f, 31.0f, 640.0f, 488.0f, NV_C_SOLID_SHEET_BG));
+  assert(has_focus_ring_2px());
+  /* P1-01: Ilha da Sala 760x497 oculta atras de Ajustes (zero faixa vazada em 1112..1231) */
+  assert(!has_rect_near(1112.0f, 31.0f, 760.0f, 497.0f, 0u));
   assert(g_clockCalls == 1);
   assert(has_text("Ajustes da sala"));
 
-  /* L-04 Trocar de sala (540,399 . 840x283) sobre Ajustes -> ainda 1 unico relogio! */
+  /* L-04 Trocar de sala (540,399 . 840x283) sobre Ajustes -> ainda 1 unico relogio e sem Ilha atras (P1-02)! */
   f10s_abrir_trocar_sala(&ctx, 3000u);
   f10_sala_atualizar(&ctx, &g_motor, 3400u, 0.4f);
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 3400u);
   assert(has_rect_near(540.0f, 399.0f, 840.0f, 283.0f, NV_C_SOLID_SHEET_BG));
+  assert(!has_rect_near(1112.0f, 31.0f, 760.0f, 497.0f, 0u));
+  assert(!has_rect_near(1232.0f, 31.0f, 640.0f, 488.0f, 0u));
   assert(has_rect_near(0.0f, 0.0f, 1920.0f, 1080.0f, NV_C_VEU_TELA_SOLIDO));
   assert(g_clockCalls == 1);
   assert(has_text("Trocar de sala?"));
@@ -659,13 +697,12 @@ static void test_navegacao_2d_foco_id_e_m12(void) {
   assert(ctx.focoSala.valid == 1 && ctx.focoSala.kind == F10_FK_ACTION &&
          ctx.focoSala.action_id == F10_ACT_CONVIDAR);
 
-  /* M12: apos estabilizar, slot 2 tem scale 1.05 e lift -8 px */
+  /* M12: apos estabilizar, slot 2 tem scale 1.05 e lift -8 px no disco circular (y=111 -> anel y=123) */
   f10_sala_atualizar(&ctx, &g_motor, 1800u, 0.4f);
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 1800u);
   assert(has_scale_near(1.05f));
-  /* y base dos lugares = 31 + 88 = 119; com lift -8 px -> 111 */
-  assert(has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
 
   /* Esquerda percorre fileira de lugares: Convidar (2) -> Rafa (1) -> Voce (0) */
   ev = make_key(SDLK_LEFT);
@@ -1121,11 +1158,11 @@ static void test_d01_t39_passivo_e_m15(void) {
     assert(f10_sala_evento(&ctx, &g_motor, &ev, 1600u + (uint64_t)i * 10u) == 0);
   }
 
-  /* M15 expandido (320 ms): 1472, 31 . 400x64 + "Sala descartada" */
+  /* M15 expandido (320 ms): 1472, 31 . 400x64 + "Sala descartada" (Vidro via gfx_vidro_folha) */
   f10_sala_atualizar(&ctx, &g_motor, 1850u, 0.35f);
   reset_draws();
   f10_sala_desenhar_t39(&ctx, 1850u);
-  assert(has_rect_near(1472.0f, 31.0f, 400.0f, 64.0f, NV_C_GLASS_ISLAND));
+  assert(has_vidro_rect_near(1472.0f, 31.0f, 400.0f, 64.0f));
   assert(has_text("Sala descartada"));
 
   /* Apos 4000 ms fecha em 180 ms ate voltar a 1743,32 . 113x60 */
@@ -1186,12 +1223,112 @@ static void test_guarda_abertura_e_movimento_reduzido(void) {
     assert(fabs(rQ0.x - 1112.0) < 0.1 && fabs(rQ0.w - 760.0) < 0.1 && fabs(rQ0.h - 497.0) < 0.1);
     assert(frQ4.input == 1);
     assert(fabs(m12Red.scale - 1.0) < 1e-6 && fabs(m12Red.lift_y) < 1e-6);
+    /* P2-07: em movimento reduzido, foco assentado em 1.0 NAO oscila para 0.8667! */
+    assert(fabs(f10_m12_step(1.0, 1, 0.016, 1) - 1.0) < 1e-9);
+    assert(fabs(f10_m12_step(0.0, 0, 0.016, 1) - 0.0) < 1e-9);
   }
   f10s_abrir_ajustes(&ctx, 5000u);
   f10_surf_close(&ctx.surfAjustes, 5200u, 1);
   assert(f10_surf_eval(&ctx.surfAjustes, 5328u, 1).g <= 0.001);
   assert(ctx.surfAjustes.active == 0);
   puts("PASS: test_guarda_abertura_e_movimento_reduzido");
+}
+
+/* ---- Teste 10: Regressoes Codex R2 (P1-1 M6, P1-2 Escolher titulo, P2-1 QR wrap, P2-2 UTF-8) */
+static void test_codex_r2_sala_regressoes(void) {
+  F10UiCtx ctx;
+  SDL_Event ev;
+  char buf[16];
+  char small3[3];
+  char small4[4];
+
+  /* [Codex P1-1] M6 (Cinema -> Player) encerra surfSala e impede desenho do lobby */
+  seed_lobby_2m(&ctx);
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  ctx.cinemaAtivo = 1;
+  ctx.cinemaStartMs = 0u;
+  f10s_iniciar_m6(&ctx, 2000u);
+  f10_sala_atualizar(&ctx, &g_motor, 3600u, 1.6f);
+  assert(ctx.lobbyAberto == 0);
+  assert(ctx.cinemaAtivo == 0);
+  assert(ctx.camada == F10_CAM_NADA);
+  assert(ctx.surfSala.active == 0 && ctx.surfSala.open == 0);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 3616u);
+  assert(g_nRects == 0 && g_nTxts == 0 && g_vidroFolhaCalls == 0);
+
+  /* [Codex P1-2] Escolher titulo suspende desenho e captura de eventos do lobby */
+  seed_lobby_2m(&ctx);
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  f10s_abrir_ajustes(&ctx, 1500u);
+  f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
+  assert(ctx.focoAjustes.action_id == F10_ACT_ESCOLHER_TITULO);
+  ev = make_key(SDLK_RETURN);
+  assert(f10_sala_evento(&ctx, &g_motor, &ev, 1920u) == 1);
+  assert(ctx.escolhendoFilme == 1);
+  assert(ctx.surfSala.active == 0 && ctx.surfAjustes.active == 0);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 1936u);
+  assert(g_nRects == 0 && g_nTxts == 0 && g_vidroFolhaCalls == 0);
+  ev = make_key(SDLK_RIGHT);
+  assert(f10_sala_evento(&ctx, &g_motor, &ev, 1950u) == 0);
+  /* Retorno limpo a sala */
+  f10_sala_abrir(&ctx, 2000u);
+  assert(ctx.escolhendoFilme == 0 && ctx.lobbyAberto == 1 && ctx.camada == F10_CAM_SALA);
+
+  /* [Codex P2-1] TTL do QR usa diferenca modular 32-bit e preserva emissao ao reabrir */
+  seed_lobby_2m(&ctx);
+  snprintf(g_urlCel, sizeof g_urlCel, "https://nuvio.app/j/wrap");
+  g_urlCelEm = 1000u;
+  ctx.genGuard.qr_valid = 0;
+  ctx.agoraTick32 = 500u; /* wraparound 32-bit: (uint32_t)(500 - 1000) >> 600000 */
+  assert(f10s_qr_expirado(&ctx, 500u) == 1);
+  g_urlCelEm = 0xFFFFFF00u;
+  ctx.agoraTick32 = 0x00000100u; /* 512 ms apos wrap: ainda valido */
+  assert(f10s_qr_expirado(&ctx, 0x00000100u) == 0);
+
+  /* Reabrir convite nao reinicia TTL */
+  seed_lobby_2m(&ctx);
+  g_compOnline = 0;
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  snprintf(g_urlCel, sizeof g_urlCel, "https://nuvio.app/j/persist");
+  g_urlCelEm = 2000u;
+  ctx.agoraTick32 = 2000u;
+  f10s_abrir_convite(&ctx, &g_motor, 2000u);
+  assert(ctx.genGuard.qr_valid == 1 && ctx.genGuard.qr_issued_ms == 2000u);
+  /* Fecha e reabre 300 s depois -> emissao original preservada (2000 ms) */
+  ctx.mostrarConvite = 0;
+  ctx.genGuard.qr_valid = 0;
+  ctx.agoraTick32 = 302000u;
+  f10s_abrir_convite(&ctx, &g_motor, 302000u);
+  assert(ctx.genGuard.qr_valid == 1 && ctx.genGuard.qr_issued_ms == 2000u);
+  /* Ao completar 600 s desde 2000 (t=602000), vence! */
+  ctx.agoraTick32 = 2000u + F10_QR_TTL_MS;
+  assert(f10s_qr_expirado(&ctx, 2000u + F10_QR_TTL_MS) == 1);
+
+  /* [Codex P2-2] f10s_inicial preserva codepoint UTF-8 completo (1..4 bytes) sem truncar */
+  f10s_inicial("\xe6\x9d\x8e", buf, sizeof buf); /* "李" */
+  assert((unsigned char)buf[0] == 0xe6u && (unsigned char)buf[1] == 0x9du &&
+         (unsigned char)buf[2] == 0x8eu && buf[3] == '\0');
+  f10s_inicial("ana", buf, sizeof buf);
+  assert(!strcmp(buf, "A"));
+  f10s_inicial("\xc3\x89rica", buf, sizeof buf); /* "Érica" */
+  assert((unsigned char)buf[0] == 0xc3u && (unsigned char)buf[1] == 0x89u && buf[2] == '\0');
+  f10s_inicial("\xf0\x9f\x98\x80", buf, sizeof buf); /* "😀" */
+  assert((unsigned char)buf[0] == 0xf0u && (unsigned char)buf[1] == 0x9fu &&
+         (unsigned char)buf[2] == 0x98u && (unsigned char)buf[3] == 0x80u && buf[4] == '\0');
+  /* Buffer curto nao gera UTF-8 truncado */
+  f10s_inicial("\xe6\x9d\x8e", small3, sizeof small3);
+  assert(!strcmp(small3, "?"));
+  f10s_inicial("\xf0\x9f\x98\x80", small4, sizeof small4);
+  assert(!strcmp(small4, "?"));
+  f10s_inicial("\xe6 ", buf, sizeof buf); /* sequencia invalida */
+  assert(!strcmp(buf, "?"));
+
+  puts("PASS: test_codex_r2_sala_regressoes (P1-1, P1-2, P2-1, P2-2)");
 }
 
 int main(void) {
@@ -1204,6 +1341,7 @@ int main(void) {
   test_c01_c04_contagem_m5_m6();
   test_d01_t39_passivo_e_m15();
   test_guarda_abertura_e_movimento_reduzido();
+  test_codex_r2_sala_regressoes();
   puts("ALL PASS: f10_sala_contratos (juntosui_sala.inc)");
   return 0;
 }
@@ -1233,9 +1371,12 @@ static int g_txtBadAlpha = 0;
 typedef struct { GfxRect r; float cr, cg, cb, ca; } RectDraw;
 static RectDraw g_rects[512];
 static int g_nRects = 0;
+static GfxRect g_vidroRects[64];
+static int g_nVidroRects = 0;
 
 static void reset_logs(void) {
   g_nRects = 0;
+  g_nVidroRects = 0;
   g_vidroFolhaCalls = 0;
   g_weakBlocoCalls = 0;
   g_clockCalls = 0;
@@ -1425,7 +1566,11 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float p0, float p1, float p2, floa
 void gfx_sombra_caixa(GfxRect c, float r, float dx, float dy, float b, unsigned col) { (void)c; (void)r; (void)dx; (void)dy; (void)b; (void)col; }
 void gfx_veu_css(GfxRect r, int b, float c, float f, float a) { (void)r; (void)b; (void)c; (void)f; (void)a; }
 void gfx_vidro_chip(GfxRect r, float raio, float fundo, float a) { (void)r; (void)raio; (void)fundo; (void)a; }
-void gfx_vidro_folha(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; g_vidroFolhaCalls++; }
+void gfx_vidro_folha(GfxRect r, float raio, float a) {
+  (void)raio; (void)a;
+  if (g_nVidroRects < 64) g_vidroRects[g_nVidroRects++] = r;
+  g_vidroFolhaCalls++;
+}
 void gfx_vidro_pilula_cheia(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 int ondever_abrir(const char *n) { (void)n; return ONDE_INFO; }
 void ondever_apps_atualizar(void) {}
@@ -1532,6 +1677,16 @@ const char *video_url_atual(void) { return ""; }
 void vtregenvio_resultado(int r, int t) { (void)r; (void)t; }
 void vtui_estado_ponto(int estado, float x, float y, float a) { (void)estado; (void)x; (void)y; (void)a; }
 
+static int has_vidro_sheet_rect(float x, float y, float w, float h) {
+  for (int i = 0; i < g_nVidroRects; i++) {
+    if (fabsf(g_vidroRects[i].x - x) < 1.5f && fabsf(g_vidroRects[i].y - y) < 1.5f &&
+        fabsf(g_vidroRects[i].w - w) < 1.5f && fabsf(g_vidroRects[i].h - h) < 2.5f) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static int has_sheet_rect(float x, float y, float w, float h, uint32_t tok) {
   float tr = (float)((tok >> 24) & 255u) / 255.0f;
   float tg = (float)((tok >> 16) & 255u) / 255.0f;
@@ -1590,7 +1745,8 @@ static void test_l13_streams_m1d_e_weak_hooks(void) {
     assert(gMid > 0.15 && gMid < 0.90);
     reset_logs();
     stream_folha_desenhar(1096u);
-    assert(has_sheet_rect(1112.0f, 31.0f, 760.0f, expectedH, NV_C_GLASS_ISLAND));
+    assert(has_vidro_sheet_rect(1112.0f, 31.0f, 760.0f, expectedH));
+    assert(!has_sheet_rect(1112.0f, 31.0f, 760.0f, expectedH, NV_C_GLASS_ISLAND));
     assert(g_clockCalls == 1);
   }
 
@@ -1598,7 +1754,8 @@ static void test_l13_streams_m1d_e_weak_hooks(void) {
   stream_folha_atualizar(0.264f, 1360u);
   reset_logs();
   stream_folha_desenhar(1360u);
-  assert(has_sheet_rect(1112.0f, 31.0f, 760.0f, 1001.0f, NV_C_GLASS_ISLAND));
+  assert(has_vidro_sheet_rect(1112.0f, 31.0f, 760.0f, 1001.0f));
+  assert(!has_sheet_rect(1112.0f, 31.0f, 760.0f, 1001.0f, NV_C_GLASS_ISLAND));
   assert(has_sheet_rect(0.0f, 0.0f, 1920.0f, 1080.0f, NV_C_VEU_PERGUNTA_VIDRO));
   assert(g_vidroFolhaCalls >= 1);
   assert(g_weakBlocoCalls == 1);

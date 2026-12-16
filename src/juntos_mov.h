@@ -674,7 +674,7 @@ static inline double f10_m12_step(double cur, int focused, double dt_s, int redu
   double target = focused ? 1.0 : 0.0;
   if (reduced) {
     double step = (dt_s > 0.0) ? (dt_s / ((double)F10_FADE / 1000.0)) : 0.0;
-    if (target > cur) return fmin(1.0, cur + step);
+    if (focused) return fmin(1.0, cur + step);
     return fmax(0.0, cur - step);
   }
   return f10_spring(cur, target, dt_s, F10_M12_K, 0);

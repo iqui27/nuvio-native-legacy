@@ -436,6 +436,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_PROFILE_PICKER_9           0xC0CA33FFu  // $profile-picker-9
 #define NV_C_QR_INK                     0x0B0B0CFFu  // $qr-ink
 #define NV_C_QR_PAPER                   0xFFFFFFFFu  // $qr-paper
+#define NV_C_REACTION_HEART             0xF34468FFu  // $reaction-heart
 #define NV_C_ROSE                       0xC0506AFFu  // $rose
 #define NV_C_SENSE_BLUE                 0x3D7BFFFFu  // $sense-blue
 #define NV_C_SENSE_CYAN                 0x12F2FFFFu  // $sense-cyan

@@ -172,7 +172,8 @@ static char vistos[16][40]; static int nVistos;
 // celular
 static char urlCelular[200];
 static char bilheteCelular[32];
-static char compAlvoCelId[64], compAlvoCelNome[64], compConfirmadoNome[64];
+static char compAlvoCelId[64], compAlvoCelNome[64], compAlvoSalaId[40], compConfirmadoNome[64];
+static unsigned compAlvoSessGen;
 static int compEnvioConfirmado;
 static Uint32 urlCelularEm;
 static unsigned qrGen = 1u;
@@ -226,6 +227,13 @@ const char *juntos_url_celular(void) { return urlCelular; }
 const char *juntos_bilhete_celular(void) { return bilheteCelular; }
 unsigned juntos_qr_gen(void) { return qrGen; }
 Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
+unsigned juntos_sessao_gen(void) { return gen; }
+const char *juntos_alvo_celular_nome(void) {
+  if (!juntos_ativo() || !compAlvoCelNome[0]) return "";
+  if (compAlvoSessGen != gen) return "";
+  if (compAlvoSalaId[0] && salaId[0] && strcmp(compAlvoSalaId, salaId) != 0) return "";
+  return compAlvoCelNome;
+}
 void juntos_invalidar_qr(void) {
   qrGen++;
   if (qrGen == 0u) qrGen = 1u;
@@ -242,6 +250,38 @@ void juntos_confirmar_envio_celular(const char *celNome, int ok) {
     compEnvioConfirmado = 0;
     compConfirmadoNome[0] = 0;
   }
+}
+int juntos_confirmar_envio_celular_sessao(const char *sid, unsigned sessGen,
+                                          const char *celNome, int ok) {
+  const char *dest = (celNome && celNome[0]) ? celNome : juntos_alvo_celular_nome();
+  if (!ok || !juntos_ativo() || !salaId[0] || !sid || !sid[0]) return 0;
+  if (sessGen != gen || strcmp(sid, salaId) != 0) return 0;
+  if (compAlvoSalaId[0] && strcmp(compAlvoSalaId, sid) != 0) return 0;
+  if (compAlvoCelNome[0] && compAlvoSessGen != gen) return 0;
+  if (!dest || !dest[0]) return 0;
+  juntos_confirmar_envio_celular(dest, 1);
+  compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = 0;
+  compAlvoSessGen = 0u;
+  return 1;
+}
+int juntos_entregar_bilhete_celular(const char *sid, unsigned sessGen, const char *cod,
+                                    const char *destFallback,
+                                    int (*enviarFn)(const char *salaId, const char *codigoCel)) {
+  char sidSnap[40], destSnap[64];
+  const char *alvo;
+  int ok;
+  if (!enviarFn || !juntos_ativo() || !salaId[0] || !sid || !sid[0] || !cod || !cod[0]) return 0;
+  if (sessGen != gen || strcmp(sid, salaId) != 0) return 0;
+  snprintf(sidSnap, sizeof sidSnap, "%s", sid);
+  alvo = juntos_alvo_celular_nome();
+  snprintf(destSnap, sizeof destSnap, "%s",
+           (alvo && alvo[0]) ? alvo : (destFallback ? destFallback : ""));
+  ok = enviarFn(sidSnap, cod);
+  if (!ok) return 0;
+  if (destSnap[0]) {
+    (void)juntos_confirmar_envio_celular_sessao(sidSnap, sessGen, destSnap, 1);
+  }
+  return 1;
 }
 int juntos_celular_enviado_confirmado(char *celNomeDst, size_t cap) {
   if (celNomeDst && cap > 0u) celNomeDst[0] = 0;
@@ -372,7 +412,8 @@ static void zerar(void) {
   temMotor = salaFalhou = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = bilheteCelular[0] = 0;
-  compAlvoCelId[0] = compAlvoCelNome[0] = compConfirmadoNome[0] = 0;
+  compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
+  compAlvoSessGen = 0u;
   compEnvioConfirmado = 0;
   urlCelularEm = 0;
   qrGen++;
@@ -624,6 +665,8 @@ int juntos_pedir_celular_para(const char *celId, const char *celNome) {
   if (!juntos_ativo() || !celId || !celId[0]) return 0;
   snprintf(compAlvoCelId, sizeof compAlvoCelId, "%s", celId);
   snprintf(compAlvoCelNome, sizeof compAlvoCelNome, "%s", celNome ? celNome : "");
+  snprintf(compAlvoSalaId, sizeof compAlvoSalaId, "%s", salaId);
+  compAlvoSessGen = gen;
   compEnvioConfirmado = 0;
   compConfirmadoNome[0] = 0;
   juntos_pedir_celular();

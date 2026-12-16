@@ -23,6 +23,7 @@ static int fakeJuntosDisp = 1, fakeJuntosAtivo = 0, fakeJuntosNoPlayer = 0;
 static int fakePlayerAberto = 0, fakeHost = 1, fakeCanCtrl = 1, fakeAguardaFonte = 0;
 static int fakePreload = 1, fakeVidro = 1, fakeReduzidas = 0, fakeControles = 0;
 static int fakeInfantil = 0, fakeReconEmVoo = 0, fakeReconectado = 0;
+static int fakeN05Ativo = 0;
 static int fakeCompN = 0;
 static CompDispositivo fakeComps[4];
 static char fakeCompChamado[64];
@@ -250,7 +251,11 @@ int juntos_remover_membro(const char *q) { (void)q; return 1; }
 int juntos_passar_controle(const char *q) { (void)q; return 1; }
 int juntos_sucessor_confirmado(char *dst, size_t cap) { if (dst && cap) dst[0] = '\0'; return 0; }
 int juntos_n05_estado(uint64_t a, uint64_t *s, char *id, size_t ic, char *nm, size_t nc) {
-  (void)a; if (s) *s = 0; if (id && ic) id[0] = 0; if (nm && nc) nm[0] = 0; return 0;
+  (void)a;
+  if (s) *s = fakeN05Ativo ? 12u : 0u;
+  if (id && ic) snprintf(id, ic, "%s", fakeN05Ativo ? "u-bia" : "");
+  if (nm && nc) snprintf(nm, nc, "%s", fakeN05Ativo ? "Bia" : "");
+  return fakeN05Ativo;
 }
 int juntos_n02_estado(uint64_t a, uint64_t *s, char *h, size_t hc, int *pm) {
   (void)a; if (s) *s = 0; if (h && hc) h[0] = 0; if (pm) *pm = 0; return 0;
@@ -357,6 +362,7 @@ static void resetFixture(void) {
   fakeJuntosDisp = 1; fakeJuntosAtivo = 0; fakeJuntosNoPlayer = 0;
   fakePlayerAberto = 1; fakeHost = 1; fakeCanCtrl = 1; fakeAguardaFonte = 0;
   fakeVidro = 1; fakeReduzidas = 0; fakeInfantil = 0; fakeReconEmVoo = 0; fakeReconectado = 0;
+  fakeN05Ativo = 0;
   fakeCompN = 0; compChamarCalls = 0;
   comecarCalls = 0; encerrarCalls = 0; sairCalls = 0; pedirCelularCalls = 0;
   tentarReconCalls = 0; codeEnters = 0; aceitarCalls = 0; lastAceito = -1;
@@ -639,12 +645,94 @@ static void test_l13_f09_pedido_and_hooks(void) {
   puts("PASS: test_l13_f09_pedido_and_hooks");
 }
 
+static void test_codex_r2_p1_1_p1_2_p1_4(void) {
+  /* [Codex P1-1] M6 -> Player limpa surfSala, suprime_plrilha==0 e lobby_rendered==0 */
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(25, 16);
+  f10.cinemaAtivo = 1;
+  f10.cinemaStartMs = 0u;
+  f10s_iniciar_m6(&f10, f10AgoraMs());
+  stepFrames(100, 16); /* > 1500 ms: M6 settled */
+  assert(f10.lobbyAberto == 0 && f10.cinemaAtivo == 0 && f10.camada == F10_CAM_NADA);
+  assert(f10.surfSala.active == 0 && f10.surfSala.open == 0);
+  assert(juntosui_suprime_plrilha_player() == 0);
+  rectDraws = 0; vidroFolhaDraws = 0; nRendered = 0;
+  juntosui_desenhar(fakeClock);
+  assert(rectDraws == 0 && vidroFolhaDraws == 0 && nRendered == 0);
+
+  /* [Codex P1-2] Escolher titulo suspende desenho, cobertura e foco do lobby + retorno limpo */
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(25, 16);
+  f10s_abrir_ajustes(&f10, f10AgoraMs());
+  stepFrames(25, 16);
+  assert(f10.focoAjustes.action_id == F10_ACT_ESCOLHER_TITULO);
+  keyPress(SDLK_RETURN);
+  assert(juntosui_escolhendo_filme() == 1);
+  assert(juntosui_cobre_tela() == 0);
+  assert(juntosui_suprime_plrilha_player() == 0);
+  rectDraws = 0; vidroFolhaDraws = 0; nRendered = 0;
+  juntosui_desenhar(fakeClock);
+  assert(rectDraws == 0 && vidroFolhaDraws == 0 && nRendered == 0);
+  juntosui_voltar_filme();
+  stepFrames(25, 16);
+  assert(juntosui_escolhendo_filme() == 0 && f10.camada == F10_CAM_SALA && juntosui_cobre_tela() == 1);
+
+  /* [Codex P1-4] F09 CAMADA_PEDIDO visivel e interativo mesmo com plrilha suprimida (lobby E N05) */
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(25, 16);
+  assert(juntosui_suprime_plrilha_player() == 1);
+  {
+    JsEvento ev = {0};
+    ev.tipo = JSV_PEDIDO;
+    snprintf(ev.quem, sizeof ev.quem, "u-ped-lobby");
+    snprintf(ev.nome, sizeof ev.nome, "Beto");
+    juntosui_evento(&ev);
+  }
+  assert(f10.camada == F10_CAM_PEDIDO && foco == 1);
+  nRendered = 0;
+  juntosui_desenhar(fakeClock);
+  assert(hasText("Quer entrar na sala") && hasText("Deixar entrar") && hasText("Recusar"));
+  keyPress(SDLK_LEFT);
+  keyPress(SDLK_RETURN);
+  assert(aceitarCalls == 1 && lastAceito == 1 && f10.camada == F10_CAM_SALA);
+
+  /* F09 durante N05 ativo no player (plrilha suprimida) */
+  resetFixture();
+  fakeJuntosAtivo = fakeJuntosNoPlayer = fakePlayerAberto = 1;
+  fakeN05Ativo = 1;
+  {
+    JsEvento evN05 = { .tipo = JSV_AVISO, .k = "esperando", .quem = "u-bia", .nome = "Bia", .n = 12 };
+    juntosui_evento(&evN05);
+  }
+  stepFrames(5, 16);
+  assert(juntosui_suprime_plrilha_player() == 1);
+  {
+    JsEvento ev = {0};
+    ev.tipo = JSV_PEDIDO;
+    snprintf(ev.quem, sizeof ev.quem, "u-ped-n05");
+    snprintf(ev.nome, sizeof ev.nome, "Clara");
+    juntosui_evento(&ev);
+  }
+  assert(f10.camada == F10_CAM_PEDIDO && foco == 1);
+  nRendered = 0;
+  juntosui_desenhar(fakeClock);
+  assert(hasText("Quer entrar na sala") && hasText("Clara") && hasText("Deixar entrar") && hasText("Recusar"));
+  keyPress(SDLK_ESCAPE);
+  assert(aceitarCalls == 1 && lastAceito == 0 && f10.camada == F10_CAM_NADA);
+
+  puts("PASS: test_codex_r2_p1_1_p1_2_p1_4");
+}
+
 int main(void) {
   test_lobby_15_12_and_seats();
   test_ajustes_and_sair_entrar();
   test_convidar_companion_and_n04_expiry();
   test_t28_t38_countdown_cinema_t39();
   test_l13_f09_pedido_and_hooks();
+  test_codex_r2_p1_1_p1_2_p1_4();
   puts("ALL PASS: f10_lote1_core (UI)");
   return 0;
 }

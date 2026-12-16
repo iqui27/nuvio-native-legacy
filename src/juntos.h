@@ -71,7 +71,14 @@ unsigned juntos_qr_gen(void);    // geracao atual do pedido de QR (descarta resp
 const char *juntos_bilhete_celular(void); // codigo curto de 8 chars recebido em JSV_CELULAR
 const char *juntos_url_celular(void);   // "" ate a sala responder; vale 10 min
 Uint32 juntos_url_celular_em(void);     // SDL_GetTicks() quando o QR chegou (validade 10 min)
+unsigned juntos_sessao_gen(void);       // geracao monotonica da sessao/sala (descarta respostas velhas)
+const char *juntos_alvo_celular_nome(void); // destinatario pendente da sala/geracao atual
 void juntos_confirmar_envio_celular(const char *celNome, int ok); // P-16: confirma envio ao Companion
+int  juntos_confirmar_envio_celular_sessao(const char *sid, unsigned sessGen,
+                                           const char *celNome, int ok);
+int  juntos_entregar_bilhete_celular(const char *sid, unsigned sessGen, const char *cod,
+                                     const char *destFallback,
+                                     int (*enviarFn)(const char *salaId, const char *codigoCel));
 int  juntos_celular_enviado_confirmado(char *celNomeDst, size_t cap);
 void juntos_limpar_envio_celular(void);
 int  juntos_conexao_caiu(void);         // 1 no lobby ou player congelado sem conexao (T28b / P-10..P-11)

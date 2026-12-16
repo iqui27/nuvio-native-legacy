@@ -11569,7 +11569,7 @@ void player_desenhar(Uint32 agora) {
     /* P-17: anel de carga 500 ms em volta do avatar na Ilha do player. */
     if (juntos_no_player() && !opcoesAberta()) {
       double ringA = 0.0;
-      double ringFill = juntosui_anel_carga_player(nv_ticks64(), &ringA);
+      double ringFill = juntosui_anel_carga_player(0u, &ringA);
       if (ringFill > 0.001 && ringA > 0.001) {
         ESCALA_INI();
         GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
@@ -11600,7 +11600,7 @@ void player_desenhar(Uint32 agora) {
 #endif
   if (juntos_no_player() && !opcoesAberta()) {
     double ringA = 0.0;
-    double ringFill = juntosui_anel_carga_player(nv_ticks64(), &ringA);
+    double ringFill = juntosui_anel_carga_player(0u, &ringA);
     if (ringFill > 0.001 && ringA > 0.001) {
       ESCALA_INI();
       GfxRect anel = { 1810.0f, 41.0f, 44.0f, 44.0f };
@@ -11986,11 +11986,14 @@ static float opcoesAltura(const int *itens, int n) {
 static GfxRect opcoesDestinoRect(const int *itens, int n) {
   float maxW = fmaxf(240.0f, NV_VTELA_W - (float)NV_SP_TV_SAFE * 2.0f);
   float maxH = fmaxf(200.0f, NV_VTELA_H - (float)MODAL21_FOLHA_TOPO * 2.0f);
-  if (!ehCanal() && juntos_no_player() && maxH > (float)f10_rect_opcoes().h) {
-    maxH = (float)f10_rect_opcoes().h;
+  float alt = opcoesAltura(itens, n);
+  if (!ehCanal() && juntos_no_player()) {
+    float f10H = (float)f10_rect_opcoes().h;
+    if (maxH > f10H) maxH = f10H;
+    if (n >= 12 && alt < f10H) alt = f10H;
   }
   float w = fminf(MODAL21_FOLHA_W, maxW);
-  float h = fminf(opcoesAltura(itens, n), maxH);
+  float h = fminf(alt, maxH);
   float x = NV_VTELA_W - (float)NV_SP_TV_SAFE - w;
   float y = (float)MODAL21_FOLHA_TOPO;
   return (GfxRect){ x, y, w, h };
@@ -12378,8 +12381,8 @@ static void opcoesDesenhar(Uint32 agora) {
                   GFX_TOK_RGB(tokInk), itemA * (foco ? 0.98f : 0.85f));
 
         float rightX = rowR.x + rowR.w - 18.0f;
-        int temSeta = (id == OP_NESTE || id == OP_PERDI || id == OP_CENAS || id == OP_PLAYINFO ||
-                       id == OP_MAIS || id == OP_JUNTOS_CONVIDAR || id == OP_JUNTOS_REAGIR);
+        int temSeta = (id == OP_PROPORCAO || id == OP_NESTE || id == OP_PERDI || id == OP_CENAS ||
+                       id == OP_PLAYINFO || id == OP_MAIS || id == OP_JUNTOS_CONVIDAR || id == OP_JUNTOS_REAGIR);
         if (temSeta) {
           float cyIc = rowR.y + rh * 0.5f;
           gfx_icone((GfxRect){ rightX - 18.0f, cyIc - 9.0f, 18.0f, 18.0f }, "aj_chevron-right",

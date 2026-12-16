@@ -5265,13 +5265,16 @@ static float arquivoAltura(const char *s, float w) { return s[0] ? arquivoLayout
 // Sem txt_linha_corta: os pedacos ja vêm quebrados na largura, e uma segunda
 // passada de reticencias podia encolher a linha quando a conta animada da
 // folha arredondava w para baixo (e0ada5ecf).
-static void arquivoDesenhar(const char *s, float x, float y, float w, int c, float alpha) {
+static void arquivoDesenharRGB(const char *s, float x, float y, float w, int r, int g, int b, float alpha) {
   const ArquivoLayout *a = arquivoLayout(s, w);
-  int cb = c == 255 ? 255 : c - 2;
   for (int k = 0; k < a->n; k++) {
     char parte[2048]; memcpy(parte, a->texto + a->off[k], a->tam[k]); parte[a->tam[k]] = 0;
-    txt_desenhar_alpha(txt_linha(TXT_PG_FIM, parte, c, c, cb, 255), x, y + k * FOLHA_ARQ_H, alpha);
+    txt_desenhar_alpha(txt_linha(TXT_PG_FIM, parte, r, g, b, 255), x, y + k * FOLHA_ARQ_H, alpha);
   }
+}
+static void arquivoDesenhar(const char *s, float x, float y, float w, int c, float alpha) {
+  int cb = c == 255 ? 255 : c - 2;
+  arquivoDesenharRGB(s, x, y, w, c, c, cb, alpha);
 }
 
 
@@ -5536,6 +5539,7 @@ static float desenharFaixas(const Stream *s, float x, float y, float w, int sel,
   float altura = 0;
   for (int legendas = 0; legendas < 2; legendas++) {
     char idiomas[4096], linha[4224];
+    int f10Hi = sel && modoSalaF10();
     int c = (sel && modoFolhaPolida()) ? 255 : (sel ? 180 : 140);
     int cb = c == 255 ? 255 : c - 2;
     int inferido = 0;
@@ -5543,7 +5547,8 @@ static float desenharFaixas(const Stream *s, float x, float y, float w, int sel,
       if (legendas || !(inferido = audioInferido(s, idiomas, sizeof idiomas))) continue;
     }
     snprintf(linha, sizeof linha, "%s: %s", i18n(legendas ? "Legendas" : inferido ? "Possível áudio" : "Áudio"), idiomas);
-    txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM, linha, c, c, cb, 255, w), x, y + altura, a);
+    if (f10Hi) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM, linha, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255, w), x, y + altura, a);
+    else txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM, linha, c, c, cb, 255, w), x, y + altura, a);
     altura += FOLHA_FAIXA_H;
   }
   return altura;
@@ -8996,7 +9001,6 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     if (vid) {
       gfx_vidro_folha(corpo, 36.0f / corpo.h, gAlpha);
-      streamsCorTok(corpo, 36.0f / corpo.h, NV_C_GLASS_ISLAND, gAlpha);
       gfx_luz_canto(corpo, 36.0f / corpo.h, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * gAlpha);
     } else {
       streamsCorTok(corpo, 36.0f / corpo.h, NV_C_SOLID_SHEET_BG, gAlpha);
@@ -9429,6 +9433,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     if (linhaAnt >= 0 && linhaAnt < nOrdem && linhaY[linhaAnt] < serverGroupY[group] &&
         !(grupo == 1 && linhaAnt == foco)) offset += expansaoAnt;
     float y = FOLHA_TOPO + serverGroupY[group] + offset - rolagem;
+    if (f10 && y + FOLHA_SEC_H + 100.0f > folhaBase + 4.0f) continue;
     if (y + FOLHA_SEC_H >= FOLHA_TOPO - 8 && y <= NV_TELA_H) {
       txt_desenhar_alpha(txt_linha_corta(TXT_PAINEL_ITEM,lista[serverGroupIndex[group]].provedor,242,242,240,255,tr-tx-120),tx,y+8,anim);
       char count[48]; snprintf(count,sizeof count,i18n(serverGroupN[group]==1?"%d fonte":"%d fontes"),serverGroupN[group]);
@@ -9440,6 +9445,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float y; char q[48];
     if(!secN[g]) continue;
     y=FOLHA_TOPO+secTopo(g)-rolagem;
+    if (f10 && y + FOLHA_SEC_H + 100.0f > folhaBase + 4.0f) continue;
     if(y+FOLHA_SEC_H<FOLHA_TOPO-8||y>NV_TELA_H) continue;
     { TxtLinha l=txt_linha(TXT_PAINEL_ITEM,GRUPO_NOME[g/2],242,242,240,255);
       txt_desenhar_alpha(l,tx,y+8,anim);
@@ -9475,12 +9481,17 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       anim *= ajustes_fonte_carga_brilho_alto() ? 1.15f : 0.88f;
     uint64_t tira, logos;
     if(y+h<FOLHA_TOPO-8 || y>NV_TELA_H) continue;
+    if(f10 && !sel && y + h > folhaBase + 4.0f) continue;
     GfxRect r={lx,y,rw,h};
     if (i <= -2) {
       OndeVer o;
       if (ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaLinha,NULL,row,0);
       if (sel) {
-        if (polida) {
+        if (f10) {
+          streamsCorTok(r, 18.0f / h, NV_C_FOCUS_ROW_BG, anim);
+          float trc, tgc, tbc, tac; streamsTok(NV_C_TEXT_PRIMARY, &trc, &tgc, &tbc, &tac);
+          gfx_anel(r, 18.0f / h, 2.0f, trc, tgc, tbc, tac * anim);
+        } else if (polida) {
           streamsCorTok(r, 18.0f / h, NV_C_GLASS_FG_38, anim);
           float trc, tgc, tbc, tac; streamsTok(NV_C_TEXT_PRIMARY, &trc, &tgc, &tbc, &tac);
           gfx_anel(r, 18.0f / h, 2.0f, trc, tgc, tbc, tac * anim);
@@ -9500,7 +9511,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       if (b > t) ponteiro_alvo(r.x, t, r.w, b - t, ponteiroFolhaLinha, NULL, row, 0);
     }
     if(sel){
-      if (polida) {
+      if (f10) {
+        streamsCorTok(r, 18.0f / h, NV_C_FOCUS_ROW_BG, anim);
+        float trc, tgc, tbc, tac; streamsTok(NV_C_TEXT_PRIMARY, &trc, &tgc, &tbc, &tac);
+        gfx_anel(r, 18.0f / h, 2.0f, trc, tgc, tbc, tac * anim);
+      } else if (polida) {
         streamsCorTok(r, 18.0f / h, NV_C_GLASS_FG_38, anim);
         float trc, tgc, tbc, tac; streamsTok(NV_C_TEXT_PRIMARY, &trc, &tgc, &tbc, &tac);
         gfx_anel(r, 18.0f / h, 2.0f, trc, tgc, tbc, tac * anim);
@@ -9512,22 +9527,22 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     // COLUNA DA DIREITA: tamanho grande, addon embaixo. Medida primeiro: o
     // titulo e a fileira de logos param antes dela.
     const int hi = polida && sel;
+    const int f10Hi = f10 && sel;
     { char gb[24]="";
       TxtLinha lg, lu, lp;
       int cg=hi?255:(sel?250:218);
       int cLu=hi?255:120;
       int cLp=hi?255:150;
       formatarGBFonte(s, gb, sizeof gb);
-      lg=txt_linha(TXT_CW_TITULO,gb,hi?255:250,hi?255:250,hi?255:248,255);
-      lu=txt_linha(TXT_PG_FIM,"GB",cLu,cLu,cLu==255?255:118,255);
+      lg = f10Hi ? txt_linha(TXT_CW_TITULO, gb, GFX_TOK_BYTES(NV_C_FOCUS_ROW_INK), 255)
+                 : txt_linha(TXT_CW_TITULO, gb, hi?255:250, hi?255:250, hi?255:248, 255);
+      lu = f10Hi ? txt_linha(TXT_PG_FIM, "GB", GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                 : txt_linha(TXT_PG_FIM, "GB", cLu, cLu, cLu==255?255:118, 255);
       int estado = stream_fonte_estado(i);
-      // TORRENT SEM DEBRID: quantos semeiam vai junto do addon. E o numero que
-      // diz se a fonte abre (log da 2.0.0 no Android: "metadados nao chegaram
-      // em 30 s"); a pessoa escolhia as cegas. "seeds" fica sem traducao: e o
-      // termo que quem usa torrent conhece em qualquer idioma.
       { char pv[160];
         legendaProvedor(s,pv,sizeof pv);
-        lp=txt_linha_corta(TXT_PG_FIM,pv,cLp,cLp,cLp==255?255:148,255,318); }
+        lp = f10Hi ? txt_linha_corta(TXT_PG_FIM, pv, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255, 318)
+                   : txt_linha_corta(TXT_PG_FIM, pv, cLp, cLp, cLp==255?255:148, 255, 318); }
 
       colW=lp.w+22;
       if(gb[0] && lg.w+6+lu.w>colW) colW=lg.w+6+lu.w;
@@ -9535,31 +9550,31 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       if (ajustes_fonte_texto_addon() && !ajustes_selos_embaixo()) cy+=FOLHA_ADDON_SELOS;
       if(gb[0]){
         txt_desenhar_alpha(lu,tr-lu.w,cy+(lg.h-lu.h)-3,anim);
-        if (hi) txt_desenhar_alpha(lg,tr-lu.w-6-lg.w,cy,anim);
+        if (hi || f10Hi) txt_desenhar_alpha(lg,tr-lu.w-6-lg.w,cy,anim);
         else txt_desenhar_tom(lg,tr-lu.w-6-lg.w,cy,cg/250.0f,cg/250.0f,(cg-2)/248.0f,anim); }
       float providerX=tr-lp.w-22, providerY=gb[0]?cy+40:cy+6;
-      if (hi) txt_desenhar_alpha(lp,providerX,providerY,anim);
+      if (hi || f10Hi) txt_desenhar_alpha(lp,providerX,providerY,anim);
       else txt_desenhar_tom(lp,providerX,providerY,sel?1:110.0f/150,sel?1:110.0f/150,sel?1:108.0f/148,anim);
       // Automatic decoder exclusions do not mean a personal server is offline.
       if (ehServidor(s)) estado = s->naoVideo || s->conferencia == FA_RUIM ? FA_RUIM :
                                  s->conferencia == FA_OK ? FA_OK : FA_NADA;
       vtui_estado_ponto(estado,tr-10,providerY+(lp.h-10)*.5f,anim);
       // Dica da tecla Info/Amarela: so na linha em foco, no canto do addon.
-      if(sel) gfx_icone((GfxRect){providerX-30,providerY+3,20,20},"aj_info",hi?1.0f:.62f,hi?1.0f:.62f,hi?1.0f:.62f,hi?anim:anim*.85f); }
+      if(sel) {
+        if (f10Hi) gfx_icone((GfxRect){providerX-30,providerY+3,20,20},"aj_info",GFX_TOK_RGB(NV_C_FOCUS_ROW_DETAIL),anim);
+        else gfx_icone((GfxRect){providerX-30,providerY+3,20,20},"aj_info",hi?1.0f:.62f,hi?1.0f:.62f,hi?1.0f:.62f,hi?anim:anim*.85f);
+      } }
     txtW=tr-tx-colW-28;
     cy=y+20;
-    // A MARCA: o que esta tocando (com o equalizador), a escolha anterior e a
-    // automatica. Texto espacado no acento, e nao pilula: a pilula cheia era a
-    // forma mais pesada da linha e o olho ia nela antes da qualidade.
-    // O SELO "MELHOR PARA ESTA TV" mora na linha de marca, depois do texto
-    // dela (ou sozinho): ao lado do titulo ele cortava o nome do conteudo.
-    // So na fonte de maior pontuacao (stream_automatico: MP4/DV que a LG toca
-    // primeiro), e e a unica forma cheia da lista — o olho vai nela.
     if(temMarca(i,automatica)){
       float mx=tx;
       int tf=ajustes_tinta_foco();
-      int mr = hi ? 255 : ai, mg = hi ? 255 : (int)(ag * 255), mb = hi ? 255 : (int)(ab * 255);
-      float dr = hi ? 1.0f : ar, dg = hi ? 1.0f : ag, db = hi ? 1.0f : ab;
+      int mr = f10Hi ? (int)((NV_C_FOCUS_ROW_DETAIL >> 24) & 255u) : (hi ? 255 : ai);
+      int mg = f10Hi ? (int)((NV_C_FOCUS_ROW_DETAIL >> 16) & 255u) : (hi ? 255 : (int)(ag * 255));
+      int mb = f10Hi ? (int)((NV_C_FOCUS_ROW_DETAIL >> 8) & 255u) : (hi ? 255 : (int)(ab * 255));
+      float dr = f10Hi ? GFX_TOK_R(NV_C_FOCUS_ROW_DETAIL) : (hi ? 1.0f : ar);
+      float dg = f10Hi ? GFX_TOK_G(NV_C_FOCUS_ROW_DETAIL) : (hi ? 1.0f : ag);
+      float db = f10Hi ? GFX_TOK_B(NV_C_FOCUS_ROW_DETAIL) : (hi ? 1.0f : ab);
       if(i==atual){
         float w=caixaAlta("Reproduzindo agora",mr,mg,mb,tx,cy,anim);
         desenharAudioBars(tx+w+12,cy+1,14,anim,agora);
@@ -9569,15 +9584,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         gfx_cor((GfxRect){tx,cy+5,7,7},.5f,dr,dg,db,anim);
         mx=tx+16+caixaAlta(rot,mr,mg,mb,tx+16,cy,anim)+18;
       }
-      // "MELHOR PARA ESTA TV" E MARCA, nao botao (Glass UI do player, 03/10):
-      // o ponto e o texto espacado no acento, como as outras marcas — a
-      // pilula cheia de acento era a forma mais pesada da lista.
       if(i==melhor && nOrdem>1){
         (void)tf;
         gfx_cor((GfxRect){mx,cy+5,7,7},.5f,dr,dg,db,anim);
-        // StreamFit (F03): the automatic pick is NOT changed by the measurement.
-        // When its host was measured too slow for it, the mark keeps naming the
-        // real choice but stops calling it the best for this TV.
         mx+=16+caixaAlta(fitPesada(i) ? "Escolha automática" : (folhaFone() ?
 #ifdef NV_IOS
                          "Melhor para este iPhone"
@@ -9586,8 +9595,6 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
 #endif
                          : "Melhor para esta TV"),
                          mr,mg,mb,mx+16,cy,anim)+18;
-        // #284: no modo "do addon" a fileira de selos nao existe e a linha
-        // nao dizia a resolucao; ela vai junto da marca ("4K · HDR10").
         if(ajustes_fonte_texto_addon()){
           char rs[16], fx[16], rq[40]; int hd;
           rotuloQualidade(s,rs,sizeof rs,fx,sizeof fx,&hd);
@@ -9596,22 +9603,19 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           mx+=caixaAlta(rq,mr,mg,mb,mx,cy,anim)+18;
         }
       }
-      // StreamFit (F03): "above the connection" is a condition of this source on
-      // this network, not a defect: champagne-grey like the HDR label, after any
-      // other mark. It is why the row sits at the end of its group.
       if(!canalFolha && stream_vod_falhou_ha(i) >= 0) {
         char dica[80];
         snprintf(dica, sizeof dica, i18n("falhou há %d min"), (int)(stream_vod_falhou_ha(i) / 60));
-        mx += caixaAlta(dica,hi?255:135,hi?255:130,hi?255:125,mx,cy,anim)+18;
+        mx += caixaAlta(dica,f10Hi?mr:(hi?255:135),f10Hi?mg:(hi?255:130),f10Hi?mb:(hi?255:125),mx,cy,anim)+18;
       }
-      if(s->foraCache && !cacheConfirmado(s)) mx += caixaAlta("Fora do cache",hi?255:185,hi?255:179,hi?255:171,mx,cy,anim)+18;
+      if(s->foraCache && !cacheConfirmado(s)) mx += caixaAlta("Fora do cache",f10Hi?mr:(hi?255:185),f10Hi?mg:(hi?255:179),f10Hi?mb:(hi?255:171),mx,cy,anim)+18;
       if(audioext_marcada(s->url)){
-        gfx_cor((GfxRect){mx,cy+5,7,7},.5f,hi?1.0f:.45f,hi?1.0f:.62f,hi?1.0f:.95f,anim);
-        mx+=16+caixaAlta("Audio source",hi?255:150,hi?255:180,hi?255:240,mx+16,cy,anim)+18;
+        gfx_cor((GfxRect){mx,cy+5,7,7},.5f,f10Hi?dr:(hi?1.0f:.45f),f10Hi?dg:(hi?1.0f:.62f),f10Hi?db:(hi?1.0f:.95f),anim);
+        mx+=16+caixaAlta("Audio source",f10Hi?mr:(hi?255:150),f10Hi?mg:(hi?255:180),f10Hi?mb:(hi?255:240),mx+16,cy,anim)+18;
       }
       if(fitPesada(i)){
-        gfx_cor((GfxRect){mx,cy+5,7,7},.5f,hi?1.0f:.80f,hi?0.95f:.70f,hi?0.82f:.52f,anim);
-        caixaAlta("Acima da conexão",hi?255:204,hi?242:178,hi?200:132,mx+16,cy,anim);
+        gfx_cor((GfxRect){mx,cy+5,7,7},.5f,f10Hi?dr:(hi?1.0f:.80f),f10Hi?dg:(hi?0.95f:.70f),f10Hi?db:(hi?0.82f:.52f),anim);
+        caixaAlta("Acima da conexão",f10Hi?mr:(hi?255:204),f10Hi?mg:(hi?242:178),f10Hi?mb:(hi?200:132),mx+16,cy,anim);
       }
       cy+=FOLHA_MARCA_H;
     }
@@ -9634,72 +9638,62 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       GLuint logo = tex_obter_larg(mark,30);
       if (logo) gfx_rect((GfxRect){tx-40,cy+4,28,28},logo,GFX_MARCA,0,0,0,0,1,1,1,(sel?.78f:.52f)*anim);
     }
-    // TITULO: o nome do conteudo (tituloConteudo). Fora do foco o titulo apaga um
-    // degrau: com todas as linhas no mesmo branco a lista lia como uma massa
-    // so (dono, 02/10: "tudo muito parecido").
-    // O SELO "MELHOR PARA ESTA TV" vai ao lado do titulo, so na fonte de maior
-    // pontuacao (stream_automatico: MP4/DV que a LG toca primeiro). E a unica
-    // forma cheia da lista inteira, e por isso o olho vai nela.
     { char nome[96];
-      int c=(s->naoVideo || (!canalFolha && stream_vod_falhou_ha(i) >= 0))?(sel?150:105):(sel?255:205);   // apagada: aviso ou fonte falhada
+      int c=(s->naoVideo || (!canalFolha && stream_vod_falhou_ha(i) >= 0))?(sel?150:105):(sel?255:205);
       char ep[64]="";
       float cacheW=desenharCache(s,tx,cy,anim*(sel?1.0f:.8f));
       float nx=tx+cacheW, nw=txtW-cacheW;
       tira=0;
       tituloConteudo(s,nome,sizeof nome,ep,sizeof ep);
-      { TxtLinha l=txt_linha_corta(TXT_CALLOUT,nome,255,255,253,255,nw);
-        // LOGO DO TITULO no lugar do nome (ajuste em teste): a mesma logo do
-        // hero/detalhe, encostada a esquerda numa caixa da altura do nome.
-        // Sem logo (ausente ou ainda baixando) fica o nome escrito.
+      { TxtLinha l = f10Hi ? txt_linha_corta(TXT_CALLOUT, nome, GFX_TOK_BYTES(NV_C_FOCUS_ROW_INK), 255, nw)
+                           : txt_linha_corta(TXT_CALLOUT, nome, 255, 255, 253, 255, nw);
         const CatItem *ci = ajustes_fonte_texto_logo() && itemFolha >= 0 ? cat_item(itemFolha) : NULL;
         const char *lu = ci ? logotitulo_url(ci, FOLHA_LOGO_W) : NULL;
         GLuint lt = lu ? tex_obter_larg_qualquer(lu, FOLHA_LOGO_W) : 0;
         float la = lt ? tex_aspecto(lu) : 0.0f;
-        if (lt && la > .01f) {
+        if (lt && la > .01f && !f10Hi) {
           float lh = FOLHA_LOGO_H, lw = lh * la;
           if (lw > FOLHA_LOGO_W) { lw = FOLHA_LOGO_W; lh = lw / la; }
           gfx_tex_aspect_atual = 0.0f;
-          // A base da logo fica FOLHA_LOGO_VAO acima dos selos (que comecam em
-          // cy + 40), e nao no meio da altura do nome: centrada, a logo de 40 px
-          // encostava nos selos.
           gfx_rect((GfxRect){nx, floorf(cy + 40.0f - FOLHA_LOGO_VAO - lh), lw, lh}, lt,
                    tex_marca_escura(lu) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1,
                    anim * (sel ? 1.0f : .80f));
           l.w = (int)(lw + .5f);
-        } else
-        txt_desenhar_tom(l,nx,cy,c/255.0f,c/255.0f,c==255?1.0f:(c-2)/253.0f,anim);
+        } else if (f10Hi) {
+          txt_desenhar_alpha(l, nx, cy, anim);
+        } else {
+          txt_desenhar_tom(l,nx,cy,c/255.0f,c/255.0f,c==255?1.0f:(c-2)/253.0f,anim);
+        }
         if(ep[0]){
           char epRot[72];
           int ce=hi?255:(sel?210:160);
           snprintf(epRot, sizeof epRot, "%s%s", polida ? "\xc2\xb7 " : "", ep);
-          TxtLinha le=txt_linha(polida ? TXT_CALLOUT : TXT_PG_FIM, epRot, 210, 210, 208, 255);
-          // Na linha de base do nome, nao no meio da altura dele.
-          if(l.w+10+le.w<=nw) txt_desenhar_tom(le,nx+l.w+10,polida ? cy : (cy+l.h-le.h-3),ce/210.0f,ce/210.0f,ce/210.0f,anim); } } }
+          TxtLinha le = f10Hi ? txt_linha(TXT_CALLOUT, epRot, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                              : txt_linha(polida ? TXT_CALLOUT : TXT_PG_FIM, epRot, 210, 210, 208, 255);
+          if(l.w+10+le.w<=nw) {
+            if (f10Hi) txt_desenhar_alpha(le, nx+l.w+10, cy, anim);
+            else txt_desenhar_tom(le,nx+l.w+10,polida ? cy : (cy+l.h-le.h-3),ce/210.0f,ce/210.0f,ce/210.0f,anim);
+          } } } }
     cy+=40;
-    // FILEIRA DE LOGOS: o pacote branco que o app ja embarca (deploy/app/art/
-    // badges, o mesmo "Ghost" do Xperience), tingido no cinza da linha. MP4
-    // no acento no fim:
-    // na LG e o container que vale escolher (ver pontos()).
     logos=logosDa(s,tira);
-    { float t=hi?1.0f:(sel?.78f:.52f), lw=0, mpW=0;
-      // ROTULO DE QUALIDADE no inicio da fileira (#202): "4K · HDR10". A
-      // resolucao no branco da linha, a faixa no champanhe do HDR ou no cinza
-      // do SDR (as cores do cabecalho do grupo), e o resto da fileira anda
-      // para a direita por ele.
+    { float t = f10Hi ? GFX_TOK_R(NV_C_FOCUS_ROW_DETAIL) : (hi ? 1.0f : (sel ? .78f : .52f)), lw=0, mpW=0;
       float tx0=tx, txtW0=txtW;
       { char rs[16], fx[16]; int hd;
         rotuloQualidade(s,rs,sizeof rs,fx,sizeof fx,&hd);
         int cr=hi?255:(sel?240:200);
-        TxtLinha lr=txt_linha(TXT_HERO_META,rs,cr,cr,cr==255?255:cr-2,255);
+        TxtLinha lr = f10Hi ? txt_linha(TXT_HERO_META, rs, GFX_TOK_BYTES(NV_C_FOCUS_ROW_INK), 255)
+                            : txt_linha(TXT_HERO_META, rs, cr, cr, cr==255?255:cr-2, 255);
         float lx2=tx;
         txt_desenhar_alpha(lr,lx2,cy+(FOLHA_SELO_H-lr.h)*.5f,anim); lx2+=lr.w;
         if (fx[0]) {
-          TxtLinha ls=txt_linha(TXT_HERO_META,"·",hi?240:100,hi?240:100,hi?238:98,255);
-          TxtLinha lf=hd ? txt_linha(TXT_HERO_META,fx,
-                                     hi?255:(int)(120+(ai-120)*.45f),
-                                     hi?248:(int)(120+(ag*255-120)*.45f),
-                                     hi?224:(int)(118+(ab*255-118)*.45f)+18,255)
-                         : txt_linha(TXT_HERO_META,fx,hi?255:(sel?170:140),hi?255:(sel?170:140),hi?255:(sel?168:138),255);
+          TxtLinha ls = f10Hi ? txt_linha(TXT_HERO_META, "·", GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                              : txt_linha(TXT_HERO_META, "·", hi?240:100, hi?240:100, hi?238:98, 255);
+          TxtLinha lf = f10Hi ? txt_linha(TXT_HERO_META, fx, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                              : (hd ? txt_linha(TXT_HERO_META,fx,
+                                                hi?255:(int)(120+(ai-120)*.45f),
+                                                hi?248:(int)(120+(ag*255-120)*.45f),
+                                                hi?224:(int)(118+(ab*255-118)*.45f)+18,255)
+                                    : txt_linha(TXT_HERO_META,fx,hi?255:(sel?170:140),hi?255:(sel?170:140),hi?255:(sel?168:138),255));
           lx2+=9;
           txt_desenhar_alpha(ls,lx2,cy+(FOLHA_SELO_H-ls.h)*.5f,anim); lx2+=ls.w+9;
           txt_desenhar_alpha(lf,lx2,cy+(FOLHA_SELO_H-lf.h)*.5f,anim); lx2+=lf.w;
@@ -9708,62 +9702,61 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         tx0=lx2; txtW0=txtW-(lx2-tx); if(txtW0<80) txtW0=80; }
       int ehMp4=!strcmp(containerDa(s),"MP4");
       TxtLinha mp;
-      if(ehMp4){ mp=txt_linha(TXT_HERO_META,"MP4",hi?255:ai,hi?255:(int)(ag*255),hi?255:(int)(ab*255),255); mpW=mp.w+18; }
-      // TODOS OS LOGOS NA MESMA TINTA (dono, 02/10: "podemos deixar elas
-      // todas brancas"). A rodada de "cor so no premium" deixava uns logos no
-      // acento e outros brancos, e na TV isso lia como inconsistencia, nao
-      // como hierarquia. O peso vem do brilho: apagado fora do foco, claro nele.
-      // SELOS COLORIDOS (Ajustes, #198): o dono manteve a opcao (03/10). Ligada,
-      // cada selo na peca da cor do seu grupo; desligada (o padrao do Glass
-      // UI), todos na mesma tinta branca.
+      if(ehMp4){
+        mp = f10Hi ? txt_linha(TXT_HERO_META, "MP4", GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                   : txt_linha(TXT_HERO_META, "MP4", hi?255:ai, hi?255:(int)(ag*255), hi?255:(int)(ab*255), 255);
+        mpW=mp.w+18;
+      }
       if(selosPacoteVisiveis((Stream *)s)) {
         lw=desenharSelosPacote(s,tx0,cy,txtW0-mpW,FOLHA_SELO_H,
                                ajustes_selos_coloridos() && selospacote_ativo()<0?anim*(sel?1.0f:.85f):anim,t,1);
-        // O Crave (servico canadense) nao esta em nenhum dos dois pacotes
-        // embutidos: sai pela arte antiga para nao ser perdido.
         if(selospacote_ativo()<0 && (logos&badges_bit("p-crave"))) {
-          float cw=badges_desenhar_tom(badges_bit("p-crave"),tx0+(lw>0?lw+16:0),cy,txtW0-mpW-lw-16,FOLHA_SELO_H,t,t,t,anim);
+          float cw = f10Hi ? badges_desenhar_tom(badges_bit("p-crave"),tx0+(lw>0?lw+16:0),cy,txtW0-mpW-lw-16,FOLHA_SELO_H,GFX_TOK_RGB(NV_C_FOCUS_ROW_DETAIL),anim)
+                           : badges_desenhar_tom(badges_bit("p-crave"),tx0+(lw>0?lw+16:0),cy,txtW0-mpW-lw-16,FOLHA_SELO_H,t,t,t,anim);
           if(cw>0) lw+=(lw>0?16:0)+cw; }
-      } else if(logos) lw=ajustes_selos_coloridos()
-        ? badges_desenhar_selos(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,anim*(sel?1.0f:.85f))
-        : badges_desenhar_tom(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,t,t,t,anim);
+      } else if(logos) lw = f10Hi
+        ? badges_desenhar_tom(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,GFX_TOK_RGB(NV_C_FOCUS_ROW_DETAIL),anim)
+        : (ajustes_selos_coloridos()
+           ? badges_desenhar_selos(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,anim*(sel?1.0f:.85f))
+           : badges_desenhar_tom(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,t,t,t,anim));
       else if(!ehMp4){ char d[sizeof s->descricao];
         snprintf(d,sizeof d,"%s",s->descricao);
         for(char *p=d;*p;p++)if((unsigned char)*p<32)*p=' ';
-        int c=hi?255:(sel?180:130);
-        txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim); }
+        if (f10Hi) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim);
+        else { int c=hi?255:(sel?180:130); txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim); } }
       if(ehMp4){ txt_desenhar_alpha(mp,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-mp.h)*.5f,anim); lw+=(lw>0?18:0)+mp.w; }
-      // O IDIOMA, em texto no fim da fileira (nao ha logo para ele).
       { const char *id=idiomaDa(s);
-        if(id){ int c=hi?255:(sel?230:190);
-          TxtLinha li=txt_linha(TXT_HERO_META,id,c,c,c,255);
+        if(id){
+          TxtLinha li = f10Hi ? txt_linha(TXT_HERO_META, id, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                              : txt_linha(TXT_HERO_META, id, hi?255:(sel?230:190), hi?255:(sel?230:190), hi?255:(sel?230:190), 255);
           if(lw+18+li.w<=txtW0){ txt_desenhar_alpha(li,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-li.h)*.5f,anim); lw+=(lw>0?18:0)+li.w; } } }
       if(s->naoVideo){
-        TxtLinha ln=hi ? txt_linha(TXT_HERO_META,"Não é vídeo",255,245,235,255)
-                       : txt_linha(TXT_HERO_META,"Não é vídeo",sel?185:140,(sel?185:140)-6,(sel?185:140)-14,255);
+        TxtLinha ln = f10Hi ? txt_linha(TXT_HERO_META, "Não é vídeo", GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                            : (hi ? txt_linha(TXT_HERO_META,"Não é vídeo",255,245,235,255)
+                                  : txt_linha(TXT_HERO_META,"Não é vídeo",sel?185:140,(sel?185:140)-6,(sel?185:140)-14,255));
         if(lw+18+ln.w<=txtW0) { txt_desenhar_alpha(ln,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-ln.h)*.5f,anim); lw+=(lw>0?18:0)+ln.w; } }
       }
     cy+=FOLHA_SELO_H+12;
     cy+=desenharFaixas(s,tx,cy,tr-tx,sel,anim);
-    // O ARQUIVO, so na linha em foco: e o que distingue duas fontes iguais
-    // (grupo de release, versao), e em toda linha era ruido. Quebra em
-    // UTF-8 em vez de sumir num reticencias (o nome inteiro le).
     { float a=(sel?abreFoco:row==linhaAnt?abreAnt:0);
       float aw=tr-tx;
       const char *arq=arquivoVisivel(s,aw);
       if(a>.02f && arq[0]){ char d[2048];
         snprintf(d,sizeof d,"%s",arq);
         for(char *p=d;*p;p++)if((unsigned char)*p<32)*p=' ';
-        arquivoDesenhar(d,tx,cy,aw,hi?255:125,anim*a); }
+        if (f10Hi) arquivoDesenharRGB(d, tx, cy, aw, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), anim*a);
+        else arquivoDesenhar(d,tx,cy,aw,hi?255:125,anim*a); }
       if(a>.02f){ char f1[160], f2[128]; StreamfitClasse fc=fitTexto2(i,f1,sizeof f1,f2,sizeof f2);
         if(f1[0]){
         float fy=cy+arquivoAltura(arq,aw);
         int c=hi?255:(fc==SF_DESCONHECIDA?118:150);
         int cb=c==255?255:c-2;
-        txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,f1,c,c,cb,255,tr-tx),tx,fy,anim*a);
+        if (f10Hi) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,f1,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,tr-tx),tx,fy,anim*a);
+        else txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,f1,c,c,cb,255,tr-tx),tx,fy,anim*a);
         if(f2[0]){
-          TxtLinha l2=fc==SF_PESADA ? txt_linha_corta(TXT_PG_FIM,f2,hi?255:204,hi?242:178,hi?200:132,255,tr-tx)
-                                    : txt_linha_corta(TXT_PG_FIM,f2,c,c,cb,255,tr-tx);
+          TxtLinha l2 = f10Hi ? txt_linha_corta(TXT_PG_FIM,f2,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,tr-tx)
+                              : (fc==SF_PESADA ? txt_linha_corta(TXT_PG_FIM,f2,hi?255:204,hi?242:178,hi?200:132,255,tr-tx)
+                                               : txt_linha_corta(TXT_PG_FIM,f2,c,c,cb,255,tr-tx));
           txt_desenhar_alpha(l2,tx,fy+FOLHA_FIT_H,anim*a); } } } }
   }
   anim = rowAlpha;

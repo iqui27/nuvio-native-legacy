@@ -1423,6 +1423,10 @@
     "type": "number",
     "value": 20
   },
+  "reaction-heart": {
+    "type": "color",
+    "value": "#F34468"
+  },
   "rose": {
     "type": "color",
     "value": "#C0506A"

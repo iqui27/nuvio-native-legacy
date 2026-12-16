@@ -15,6 +15,7 @@
 #include "juntosmotor.h"
 #include "juntosui.h"
 #include "nv_tokens.h"
+#include "ponteiro.h"
 #include "text.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
@@ -144,6 +145,7 @@ typedef struct {
 
   /* Sala / Lobby (Trilha A) */
   int lobbyAberto;
+  int escolhendoFilme;
   int mostrarConvite;
   int forcarQr;
   int conviteSobrePlayer;
@@ -193,6 +195,8 @@ typedef struct {
   char ilhaIcone[32];
   F10Spinner reconSpin;
   F10ChatLine chat[F10_UI_CHAT_MAX];
+  F10ChatLine chatHist[F10_UI_CHAT_MAX];
+  int chatHistN;
   char pausaPedidaId[JSP_ID];
   char pausaPedidaNome[JSP_NOME];
   char pausaPedidaAv[256];
@@ -208,6 +212,16 @@ typedef struct {
   int pediuEscolherFilme;
   int pediuFontes;
   int pediuGrupo;
+
+  /* Overrides de captura/teste e metadados preenchidos por juntosui.c. */
+  char shotHora[16];
+  char shotInicial[8];
+  char shotCelNome[64];
+  char shotMeta[256];
+  char euAvatarNome[64];
+  char euAvatarUrl[256];
+  char travaTitulo[160];
+  char travaThumb[512];
 } F10UiCtx;
 
 /* ---- Helpers puros de geometria, foco e paleta (zero hex literal) -------- */
@@ -232,20 +246,61 @@ static inline F10FocusPalette f10_ui_focus_palette(void) {
   };
 }
 
+/* Copia exatamente 1 codepoint UTF-8 valido (1..4 bytes) sem truncar nem corromper
+ * sequencias multibyte quando o buffer destino for curto. */
+static inline void f10_utf8_inicial(const char *s, char *out, size_t n) {
+  unsigned char b0;
+  size_t len = 1u, k;
+  if (!out || n == 0u) return;
+  if (n == 1u) { out[0] = '\0'; return; }
+  if (!s || !s[0]) { out[0] = '?'; out[1] = '\0'; return; }
+  b0 = (unsigned char)s[0];
+  if ((b0 & 0x80u) == 0u) {
+    len = 1u;
+  } else if ((b0 & 0xE0u) == 0xC0u && b0 >= 0xC2u) {
+    len = 2u;
+  } else if ((b0 & 0xF0u) == 0xE0u) {
+    len = 3u;
+  } else if ((b0 & 0xF8u) == 0xF0u && b0 <= 0xF4u) {
+    len = 4u;
+  } else {
+    out[0] = '?';
+    out[1] = '\0';
+    return;
+  }
+  for (k = 1u; k < len; k++) {
+    unsigned char bk = (unsigned char)s[k];
+    if (bk == 0u || (bk & 0xC0u) != 0x80u) {
+      out[0] = '?';
+      out[1] = '\0';
+      return;
+    }
+  }
+  if (len + 1u > n) {
+    out[0] = '?';
+    out[1] = '\0';
+    return;
+  }
+  memcpy(out, s, len);
+  out[len] = '\0';
+  if (len == 1u && out[0] >= 'a' && out[0] <= 'z') {
+    out[0] = (char)(out[0] - 32);
+  }
+}
+
 static inline uint32_t f10_ui_cor_perfil(const char *chave, int idx) {
   static const uint32_t PAL[6] = {
     NV_C_PROFILE_1, NV_C_PROFILE_2, NV_C_PROFILE_3,
     NV_C_PROFILE_4, NV_C_PROFILE_5, NV_C_PROFILE_6
   };
-  if (idx >= 0 && idx < 6) {
-    if (chave && (!strcmp(chave, "Bia") || !strcmp(chave, "nuvio:b"))) return NV_C_PROFILE_2;
-    if (chave && (!strcmp(chave, "Rafa") || !strcmp(chave, "nuvio:r") || !strcmp(chave, "nuvio:1"))) return NV_C_PROFILE_3;
-    if (chave && (!strcmp(chave, "Caio") || !strcmp(chave, "nuvio:c"))) return NV_C_PROFILE_4;
-    if (chave && (!strcmp(chave, "Dani") || !strcmp(chave, "Fabi"))) return NV_C_PROFILE_5;
-    if (chave && (!strcmp(chave, "Gustavo"))) return NV_C_PROFILE_4;
-    if (chave && (!strcmp(chave, "Ana"))) return NV_C_PROFILE_1;
-    return PAL[idx % 6];
-  }
+  if (chave && (!strcmp(chave, "Ana") || !strcmp(chave, "Você") ||
+                !strcmp(chave, "nuvio:eu") || !strcmp(chave, "nuvio:0"))) return NV_C_PROFILE_1;
+  if (chave && (!strcmp(chave, "Bia") || !strcmp(chave, "nuvio:b") || !strcmp(chave, "nuvio:2"))) return NV_C_PROFILE_2;
+  if (chave && (!strcmp(chave, "Rafa") || !strcmp(chave, "nuvio:r") || !strcmp(chave, "nuvio:1"))) return NV_C_PROFILE_3;
+  if (chave && (!strcmp(chave, "Caio") || !strcmp(chave, "nuvio:c") || !strcmp(chave, "nuvio:3"))) return NV_C_PROFILE_4;
+  if (chave && (!strcmp(chave, "Dani") || !strcmp(chave, "Fabi"))) return NV_C_PROFILE_5;
+  if (chave && (!strcmp(chave, "Gustavo"))) return NV_C_PROFILE_4;
+  if (idx >= 0 && idx < 6) return PAL[idx % 6];
   {
     unsigned h = 2166136261u;
     if (chave) {

@@ -24,13 +24,14 @@ static SvAmigo fakeAmigo = { .id = "friend-1", .nome = "Ana" };
 static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0, acceptedOrder = -1, reactionCalls = 0;
 static int velvetSeen = 0, salaHeaderSeen = 0, sessaoSeen = 0;
 static int pauseReqCalls = 0, esperaValSet = 0, fakeClockRect = 0;
-static int bgHits = 0;
+static int bgHits = 0, pedidoRendered = 0;
 
 static void checkRenderedText(const char *s) {
   if (!s) return;
   if (strstr(s, "Velvet")) velvetSeen++;
   if (!strcmp(s, "Sala privada") || !strcmp(s, "Assistir juntos")) salaHeaderSeen++;
   if (strstr(s, "Sessão")) sessaoSeen++;
+  if (strstr(s, "Quer entrar na sala")) pedidoRendered++;
 }
 
 int perftv_enabled = 0;
@@ -441,14 +442,20 @@ int main(void) {
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakePlayerAberto = 1;
   juntosui_sala_abriu();
-  for (int i = 0; i < 15; i++) renderFrame();
+  for (int i = 0; i < 25; i++) renderFrame();
   assert(velvetSeen == 0 && salaHeaderSeen > 0);
   mouseClick(100, 200); // Lobby shield blocks background click.
   assert(bgHits == 0 && f10.camada == F10_CAM_SALA);
 
+  // [Codex P1-3] Real ponteiro.c click on "Ajustes da sala" pill opens F10_CAM_AJUSTES!
+  mouseClick(1492, 462);
+  assert(bgHits == 0 && f10.camada == F10_CAM_AJUSTES);
+  // Open-guard protection: clicking row 0 immediately after opening must NOT activate it.
+  renderFrame();
+  mouseClick(1450, 130);
+  assert(f10.camada == F10_CAM_AJUSTES && !f10.escolhendoFilme);
+  for (int i = 0; i < 25; i++) renderFrame();
   // Ajustes drawer -> wait selector 20 -> 60 -> 10 -> 20.
-  f10s_abrir_ajustes(&f10, f10AgoraMs());
-  for (int i = 0; i < 10; i++) renderFrame();
   assert(f10.camada == F10_CAM_AJUSTES);
   keyPress(SDLK_DOWN); // Escolher fonte
   keyPress(SDLK_DOWN); // Espera na chegada
@@ -458,12 +465,27 @@ int main(void) {
   assert(esperaValSet == 10);
   keyPress(SDLK_RETURN);
   assert(esperaValSet == 20);
+  // Click "Entrar com código" row (row 4 in Ajustes) -> opens L-04 Pergunta, then click "Ficar nesta sala"
+  mouseClick(1450, 396);
+  assert(f10.camada == F10_CAM_SAIR_ENTRAR);
+  for (int i = 0; i < 25; i++) renderFrame();
+  mouseClick(750, 612); // Left button "Ficar nesta sala"
+  assert(f10.camada == F10_CAM_AJUSTES);
   keyPress(SDLK_ESCAPE);
   assert(f10.camada == F10_CAM_SALA);
+  for (int i = 0; i < 25; i++) renderFrame();
+
+  // Click Convidar seat (slot 2) in Sala via real ponteiro.c -> opens Convidar sheet
+  mouseClick(1724, 210);
+  assert(f10.camada == F10_CAM_SALA && f10.mostrarConvite == 1);
+  for (int i = 0; i < 25; i++) renderFrame();
+  keyPress(SDLK_ESCAPE);
+  assert(!f10.mostrarConvite);
+  for (int i = 0; i < 25; i++) renderFrame();
 
   // Exit dialog & F09 Join request modal (CAMADA_PEDIDO) pointer isolation + safe focus 1.
   juntosui_perguntar_sair();
-  renderFrame();
+  for (int i = 0; i < 25; i++) renderFrame();
   assert(f10.camada == F10_CAM_SAIR);
   mouseClick(700, 420); // Inside modal: no leak.
   assert(bgHits == 0 && f10.camada == F10_CAM_SAIR);
@@ -477,23 +499,37 @@ int main(void) {
     juntosui_evento(&req);
   }
   assert(f10.camada == F10_CAM_PEDIDO && foco == 1); // F09 safe focus on "Recusar"!
+  assert(juntosui_suprime_plrilha_player() == 1);
+  pedidoRendered = 0;
   renderFrame();
+  // [Codex P1-4] F09 CAMADA_PEDIDO renders directly above Sala even when plrilha is suppressed!
+  assert(pedidoRendered > 0);
   mouseClick(100, 100); // Outside F10_CAM_PEDIDO must NOT accept/decline or leak.
   assert(bgHits == 0 && f10.camada == F10_CAM_PEDIDO && acceptedOrder == -1);
-  // Click "Aceitar" button inside modal (returns to F10_CAM_SALA while lobbyAberto == 1).
-  mouseClick(700, 625);
+  // Click "Deixar entrar" button inside frontal modal (y = 399 + 188 + 30 = 617, x = 588 + 160 = 748).
+  mouseClick(748, 617);
   assert(bgHits == 0 && acceptedOrder == 1 && f10.camada == F10_CAM_SALA);
 
-  // Player M8 reactions rail & Panel pointer isolation.
+  // Player M8 reactions rail & Panel pointer isolation + [Codex P1-3] real pointer click on reaction & modal!
   f10.lobbyAberto = 0;
   f10.camada = F10_CAM_NADA;
   juntosui_abrir_regua_player();
-  for (int i = 0; i < 12; i++) renderFrame();
+  for (int i = 0; i < 25; i++) renderFrame();
   assert(f10.camada == F10_CAM_REACOES);
-  mouseClick(100, 100); // Shield blocks bg leak.
-  assert(bgHits == 0);
-  keyPress(SDLK_RETURN); // Fires first reaction cleanly.
+  mouseClick(100, 100); // Outside click closes regua without leaking to bgCallback!
+  assert(bgHits == 0 && f10.camada == F10_CAM_NADA);
+  juntosui_abrir_regua_player();
+  for (int i = 0; i < 25; i++) renderFrame();
+  assert(f10.camada == F10_CAM_REACOES);
+  // Click reaction item 0 (heart pill at x=684..772, y=43..99) via real ponteiro.c!
+  mouseClick(740, 71);
   assert(reactionCalls == 1);
+  // Click "Ficar" on P-05 modal via real ponteiro.c!
+  juntosui_perguntar_sair();
+  for (int i = 0; i < 25; i++) renderFrame();
+  assert(f10.camada == F10_CAM_SAIR);
+  mouseClick(750, 612);
+  assert(bgHits == 0 && f10.camada == F10_CAM_NADA);
 
   // Host receives JSV_PEDIR_PAUSA in player -> opens F10_CAM_PAUSA_PEDIDA modal.
   {
@@ -506,13 +542,17 @@ int main(void) {
     assert(f10.camada == F10_CAM_NADA);
   }
 
-  // Guest (!juntos_pode_controlar()) opens Panel and activates "Pedir pausa".
+  // Guest (!juntos_pode_controlar()) opens Panel, tests backdrop dismiss + card shield + "Pedir pausa".
   fakeHost = 0; fakeCanCtrl = 0; pauseReqCalls = 0;
   f10_player_abrir_painel(&f10, f10AgoraMs(), 0);
-  for (int i = 0; i < 12; i++) renderFrame();
+  for (int i = 0; i < 25; i++) renderFrame();
   assert(f10.camada == F10_CAM_PAINEL);
-  mouseClick(100, 200);
-  assert(bgHits == 0);
+  mouseClick(100, 200); // Outside click dismisses Panel without leaking to bgCallback!
+  assert(bgHits == 0 && f10.camada == F10_CAM_NADA);
+  f10_player_abrir_painel(&f10, f10AgoraMs(), 0);
+  for (int i = 0; i < 25; i++) renderFrame();
+  mouseClick(1160, 70); // Inside Panel header whitespace: no dismiss, no leak.
+  assert(bgHits == 0 && f10.camada == F10_CAM_PAINEL);
   // Navigate to F10_ACT_PEDIR_PAUSA inside panel and press OK.
   f10.focoPainel.valid = 1;
   f10.focoPainel.kind = F10_FK_ACTION;

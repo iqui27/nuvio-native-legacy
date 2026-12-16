@@ -10,9 +10,11 @@
 #include "catalogo.h"
 #include "central.h"
 #include "dados.h"
+#include "detail.h"
 #include "fonteantecipa.h"
 #include "gfx.h"
 #include "gl_compat.h"
+#include "home.h"
 #include "idioma.h"
 #include "ilha.h"
 #include "intro.h"
@@ -21,6 +23,8 @@
 #include "layout.h"
 #include "ondever.h"
 #include "parental.h"
+#include "pausao.h"
+#include "perfis.h"
 #include "player.h"
 #include "plrilha.h"
 #include "ponteiro.h"
@@ -34,6 +38,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static SDL_Window *win;
 static SDL_GLContext gl;
@@ -78,6 +83,48 @@ static GLuint loadImageTex(const char *path) {
   return tex;
 }
 
+static time_t makeLocalTime(int hour, int minute) {
+  time_t now = time(NULL);
+  struct tm lt;
+  localtime_r(&now, &lt);
+  lt.tm_hour = hour;
+  lt.tm_min = minute;
+  lt.tm_sec = 0;
+  lt.tm_isdst = -1;
+  return mktime(&lt);
+}
+
+static void writeFixtures(const char *dados) {
+  char p[700];
+  FILE *f;
+  snprintf(p, sizeof p, "%s/perfis.txt", dados);
+  f = fopen(p, "w");
+  assert(f != NULL);
+  fprintf(f, "1\t0\t1\t0\t#7C5CFF\tAna\t\t\t0\n");
+  fclose(f);
+
+  snprintf(p, sizeof p, "%s/perfil.txt", dados);
+  f = fopen(p, "w");
+  assert(f != NULL);
+  fprintf(f, "1\n");
+  fclose(f);
+
+  snprintf(p, sizeof p, "%s/gemini.txt", dados);
+  f = fopen(p, "w");
+  assert(f != NULL);
+  fprintf(f, "AIzaFixtureKeyForShot1234567890\n");
+  fclose(f);
+
+  snprintf(p, sizeof p, "%s/cenas_1.txt", dados);
+  f = fopen(p, "w");
+  assert(f != NULL);
+  fprintf(f,
+          "tt11280740 s 2 4 420 3120 1760000001\n"
+          "tt11280740 s 2 4 945 3120 1760000002\n"
+          "tt11280740 s 2 4 1620 3120 1760000003\n");
+  fclose(f);
+}
+
 static void writeAjustes(const char *dados, int reduzidas, int vidro) {
   char p[700];
   FILE *f;
@@ -93,8 +140,11 @@ static void writeAjustes(const char *dados, int reduzidas, int vidro) {
           "animacoes %d\n"
           "vidroLocal %d\n"
           "vidroContornoLocal 0\n"
-          "relogioTelaLocal 1\n"
+          "relogioTelaLocal 0\n"
           "relogioPosLocal 0\n"
+          "oQuePerdiLocal 0\n"
+          "marcarCenaLocal 0\n"
+          "pauseOverlayEnabled 0\n"
           "classifPlayerLocal 0\n"
           "ocultarDvSemFallback 1\n",
           reduzidas ? 1 : 0, vidro ? 1 : 0);
@@ -103,7 +153,7 @@ static void writeAjustes(const char *dados, int reduzidas, int vidro) {
   ajustes_definir_vidro(vidro ? 1 : 0);
 }
 
-static void renderFrames(int n, GLuint overrideBg, int drawPlayer, int drawSheet) {
+static void renderFramesEx(int n, GLuint overrideBg, int drawPlayer, int drawSheet, int drawDetail) {
   for (int i = 0; i < n; i++) {
     fakeTick += 16;
     ponteiro_quadro(fakeTick);
@@ -113,6 +163,7 @@ static void renderFrames(int n, GLuint overrideBg, int drawPlayer, int drawSheet
     anim_politica_reduzida = ajustes_animacoes_reduzidas_usuario();
     ilha_relogio_visivel(1);
     ilha_ancorar((1920 - 64) / gfx_escala_ui(), 36 / gfx_escala_ui(), 1);
+    if (drawDetail) detail_atualizar(0.016f, fakeTick);
     if (drawPlayer) player_atualizar(0.016f, fakeTick);
     juntosui_atualizar(fakeTick);
     if (drawSheet) stream_folha_atualizar(0.016f, fakeTick);
@@ -122,7 +173,9 @@ static void renderFrames(int n, GLuint overrideBg, int drawPlayer, int drawSheet
     glViewport(0, 0, 1920, 1080);
     glClearColor(0.04f, 0.045f, 0.06f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    if (overrideBg) {
+    if (drawDetail) {
+      detail_desenhar(fakeTick);
+    } else if (overrideBg) {
       gfx_rect((GfxRect){ 0, 0, 1920, 1080 }, overrideBg, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, 1);
     } else if (heroTex) {
       gfx_rect((GfxRect){ 0, 0, 1920, 1080 }, heroTex, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, 1);
@@ -135,6 +188,10 @@ static void renderFrames(int n, GLuint overrideBg, int drawPlayer, int drawSheet
     if (drawSheet) stream_folha_desenhar(fakeTick);
     glFinish();
   }
+}
+
+static void renderFrames(int n, GLuint overrideBg, int drawPlayer, int drawSheet) {
+  renderFramesEx(n, overrideBg, drawPlayer, drawSheet, 0);
 }
 
 static void captura(const char *fileName) {
@@ -180,9 +237,18 @@ static void setupCatalogAndPlayer(void) {
   snprintf(ci.imdb, sizeof ci.imdb, "tt11280740");
   snprintf(ci.titulo, sizeof ci.titulo, "Ruptura");
   snprintf(ci.tipo, sizeof ci.tipo, "series");
+  snprintf(ci.genero, sizeof ci.genero, "Drama · Ficção científica");
   snprintf(ci.meta, sizeof ci.meta, "2022 · Drama · Ficção · 16");
+  snprintf(ci.sinopse, sizeof ci.sinopse,
+           "Mark lidera uma equipe cujas memórias foram separadas cirurgicamente entre trabalho e vida pessoal.");
+  snprintf(ci.elenco[0].nome, sizeof ci.elenco[0].nome, "Adam Scott");
+  snprintf(ci.elenco[1].nome, sizeof ci.elenco[1].nome, "Britt Lower");
+  snprintf(ci.elenco[2].nome, sizeof ci.elenco[2].nome, "Zach Cherry");
+  snprintf(ci.elenco[3].nome, sizeof ci.elenco[3].nome, "John Turturro");
+  ci.nElenco = 4;
   snprintf(ci.poster, sizeof ci.poster, "%s", posterPath);
   snprintf(ci.backdrop, sizeof ci.backdrop, "%s", heroPath);
+  ci.progresso = 35;
   ci.temporada = 2;
   ci.episodio = 4;
   snprintf(ci.nomeEpisodio, sizeof ci.nomeEpisodio, "O Vazio de Woe");
@@ -194,8 +260,11 @@ static void setupCatalogAndPlayer(void) {
     eps[i].episodio = i + 1;
     snprintf(eps[i].duracao, sizeof eps[i].duracao, "52 min");
     snprintf(eps[i].nome, sizeof eps[i].nome, "Episódio %d", i + 1);
+    snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", heroPath);
   }
   snprintf(eps[3].nome, sizeof eps[3].nome, "O Vazio de Woe");
+  snprintf(eps[3].sinopse, sizeof eps[3].sinopse,
+           "Mark e sua equipe enfrentam um retiro inesperado fora do escritório da Lumon.");
   cat_definir_episodios(0, eps, 4);
 
   VideoSimulacao vs = {0};
@@ -221,9 +290,32 @@ static void setupCatalogAndPlayer(void) {
   player_shot_opcoes(fakeTick, 0, 0, 0);
 }
 
+static void seedChat3(void) {
+  JsEvento ev1 = {0}, ev2 = {0}, ev3 = {0};
+  ev1.tipo = JSV_REACAO;
+  snprintf(ev1.quem, sizeof ev1.quem, "nuvio:2");
+  snprintf(ev1.nome, sizeof ev1.nome, "Bia");
+  snprintf(ev1.k, sizeof ev1.k, "coracao");
+  juntosui_evento(&ev1);
+
+  ev2.tipo = JSV_FRASE;
+  snprintf(ev2.quem, sizeof ev2.quem, "nuvio:1");
+  snprintf(ev2.nome, sizeof ev2.nome, "Rafa");
+  snprintf(ev2.k, sizeof ev2.k, "que_cena");
+  juntosui_evento(&ev2);
+
+  ev3.tipo = JSV_CHAT;
+  snprintf(ev3.quem, sizeof ev3.quem, "nuvio:1");
+  snprintf(ev3.nome, sizeof ev3.nome, "Rafa");
+  snprintf(ev3.txt, sizeof ev3.txt, "Volta 10 s? Perdi a fala");
+  juntosui_evento(&ev3);
+}
+
 static void setupBaseRoom(int inLobby) {
-  const char *friends[] = { "Rafa", "Bia", "Caio" };
+  /* IDs: nuvio:0=Bia (convidada), nuvio:1=Rafa (na sala), nuvio:2=Caio (fora no lobby de 2) */
+  const char *friends[] = { "Bia", "Rafa", "Caio" };
   juntosui_shot_reset();
+  plrilha_shot_hora(makeLocalTime(21, 20));
   juntosui_shot_hora("21:20");
   juntosui_shot_perfil("A");
   juntosui_shot_meta(NULL, "Série · Temporada 2 · Episódio 4 · 52 min");
@@ -269,7 +361,7 @@ static void setupBaseRoom(int inLobby) {
   motor.sala.n = 3;
 
   snprintf(motor.sala.m[0].id, sizeof motor.sala.m[0].id, "nuvio:eu");
-  snprintf(motor.sala.m[0].nome, sizeof motor.sala.m[0].nome, "Andre");
+  snprintf(motor.sala.m[0].nome, sizeof motor.sala.m[0].nome, "Ana");
   snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, inLobby ? "pronto" : "tocando");
   snprintf(motor.sala.m[0].fonte, sizeof motor.sala.m[0].fonte, "mesma");
   snprintf(motor.sala.m[0].plat, sizeof motor.sala.m[0].plat, "lg");
@@ -280,13 +372,16 @@ static void setupBaseRoom(int inLobby) {
   snprintf(motor.sala.m[1].id, sizeof motor.sala.m[1].id, "nuvio:1");
   snprintf(motor.sala.m[1].nome, sizeof motor.sala.m[1].nome, "Rafa");
   snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, inLobby ? "carregando" : "tocando");
+  snprintf(motor.sala.m[1].fonte, sizeof motor.sala.m[1].fonte, "mesma");
   snprintf(motor.sala.m[1].plat, sizeof motor.sala.m[1].plat, "celular");
+  motor.sala.m[1].cel = 1;
   motor.sala.m[1].pct = 62;
   motor.sala.m[1].on = 1;
 
   snprintf(motor.sala.m[2].id, sizeof motor.sala.m[2].id, "nuvio:2");
   snprintf(motor.sala.m[2].nome, sizeof motor.sala.m[2].nome, "Bia");
   snprintf(motor.sala.m[2].st, sizeof motor.sala.m[2].st, inLobby ? "pronto" : "tocando");
+  snprintf(motor.sala.m[2].fonte, sizeof motor.sala.m[2].fonte, "mesma");
   snprintf(motor.sala.m[2].plat, sizeof motor.sala.m[2].plat, "wgt");
   motor.sala.m[2].altura = 1080;
   motor.sala.m[2].on = 1;
@@ -313,7 +408,7 @@ static void seedStreamsForL13(void) {
   snprintf(ov[1].nome, sizeof ov[1].nome, "Prime Video");
   ondever_shot("tt11280740", ov, 2);
 
-  snprintf(s[0].rotulo, sizeof s[0].rotulo, "Ruptura · S2:E4");
+  snprintf(s[0].rotulo, sizeof s[0].rotulo, "Ruptura · T2:E4");
   snprintf(s[0].arquivo, sizeof s[0].arquivo, "Severance.S02E04.1080p.Remux.mkv");
   snprintf(s[0].descricao, sizeof s[0].descricao, "1080p SDR REMUX DD 5.1 PT EN");
   snprintf(s[0].provedor, sizeof s[0].provedor, "Torrentio");
@@ -323,7 +418,7 @@ static void seedStreamsForL13(void) {
   s[0].badges = badges_detectar("remux dd 5.1");
   snprintf(s[0].audioIdiomas, sizeof s[0].audioIdiomas, "pt,en");
 
-  snprintf(s[1].rotulo, sizeof s[1].rotulo, "Ruptura · S2:E4");
+  snprintf(s[1].rotulo, sizeof s[1].rotulo, "Ruptura · T2:E4");
   snprintf(s[1].arquivo, sizeof s[1].arquivo, "Severance.S02E04.1080p.WEB-DL.mkv");
   snprintf(s[1].provedor, sizeof s[1].provedor, "Comet");
   snprintf(s[1].addonChave, sizeof s[1].addonChave, "comet");
@@ -331,7 +426,7 @@ static void seedStreamsForL13(void) {
   s[1].altura = 1080; s[1].tamanhoMB = 2457; s[1].conferencia = FA_OK;
   s[1].badges = badges_detectar("web-dl dd 5.1");
 
-  snprintf(s[2].rotulo, sizeof s[2].rotulo, "Ruptura · S2:E4");
+  snprintf(s[2].rotulo, sizeof s[2].rotulo, "Ruptura · T2:E4");
   snprintf(s[2].arquivo, sizeof s[2].arquivo, "Severance.S02E04.1080p.x265.mkv");
   snprintf(s[2].provedor, sizeof s[2].provedor, "Debrid");
   snprintf(s[2].addonChave, sizeof s[2].addonChave, "debrid");
@@ -339,7 +434,7 @@ static void seedStreamsForL13(void) {
   s[2].altura = 1080; s[2].tamanhoMB = 1126; s[2].conferencia = FA_OK;
   s[2].badges = badges_detectar("hevc dd");
 
-  snprintf(s[3].rotulo, sizeof s[3].rotulo, "Ruptura · S2:E4");
+  snprintf(s[3].rotulo, sizeof s[3].rotulo, "Ruptura · T2:E4");
   snprintf(s[3].arquivo, sizeof s[3].arquivo, "Severance.S02E04.720p.WEB-DL.mkv");
   snprintf(s[3].provedor, sizeof s[3].provedor, "Torrentio");
   snprintf(s[3].addonChave, sizeof s[3].addonChave, "torrentio");
@@ -353,7 +448,7 @@ static void seedStreamsForL13(void) {
   snprintf(s[4].url, sizeof s[4].url, "http://fixture.invalid/dv5.mkv");
   s[4].altura = 2160; s[4].dolbyVision = 1; s[4].tamanhoMB = 4800;
 
-  snprintf(s[5].rotulo, sizeof s[5].rotulo, "Ruptura · S2:E4");
+  snprintf(s[5].rotulo, sizeof s[5].rotulo, "Ruptura · T2:E4");
   snprintf(s[5].arquivo, sizeof s[5].arquivo, "Severance.S02E04.720p.BluRay.mkv");
   snprintf(s[5].provedor, sizeof s[5].provedor, "Comet");
   snprintf(s[5].addonChave, sizeof s[5].addonChave, "comet");
@@ -366,7 +461,7 @@ static void seedStreamsForL13(void) {
   stream_definir_alvo("tt11280740:2:4");
   stream_folha_nome("Ruptura");
   stream_folha_item(-1);
-  stream_folha_contexto("Ruptura · S2:E4");
+  stream_folha_contexto("Ruptura · T2:E4");
   stream_definir_lista(s, 6);
 }
 
@@ -378,8 +473,12 @@ int main(int argc, char **argv) {
   snprintf(detailPath, sizeof detailPath, "deploy/app/art/01.jpg");
   snprintf(posterPath, sizeof posterPath, "deploy/app/art/02.jpg");
 
+  writeFixtures(dados);
   writeAjustes(dados, 0, 1);
   dados_iniciar("deploy/app");
+  perfis_carregar_ativo();
+  ajustes_gemini_recarregar();
+  plrilha_shot_hora(makeLocalTime(21, 20));
   gfx_escala_ui_definir(1.0f);
   gfx_escala_txt_definir(1.0f);
 
@@ -543,81 +642,91 @@ int main(int argc, char **argv) {
   // 3. PLAYER (P-01, P-02, P-03, P-05, P-11, P-12, P-13, P-14, P-15, P-17, P-21, P-23)
   // =========================================================================
 
-  // P-01 (vidro): Chat M7 a direita sem superficie (reacao + frase + texto)
+  // P-01 (vidro): Chat M7 a direita sem superficie (reacao + frase + texto), Ilha em repouso
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
-  {
-    JsEvento ev1 = {0}, ev2 = {0}, ev3 = {0};
-    ev1.tipo = JSV_REACAO;
-    snprintf(ev1.quem, sizeof ev1.quem, "nuvio:1");
-    snprintf(ev1.nome, sizeof ev1.nome, "Rafa");
-    snprintf(ev1.k, sizeof ev1.k, "fogo");
-    juntosui_evento(&ev1);
-
-    ev2.tipo = JSV_FRASE;
-    snprintf(ev2.quem, sizeof ev2.quem, "nuvio:2");
-    snprintf(ev2.nome, sizeof ev2.nome, "Bia");
-    snprintf(ev2.k, sizeof ev2.k, "que_cena");
-    juntosui_evento(&ev2);
-
-    ev3.tipo = JSV_CHAT;
-    snprintf(ev3.quem, sizeof ev3.quem, "nuvio:1");
-    snprintf(ev3.nome, sizeof ev3.nome, "Rafa");
-    snprintf(ev3.txt, sizeof ev3.txt, "Olha a porta no corredor!");
-    juntosui_evento(&ev3);
-  }
+  seedChat3();
+  juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   renderFrames(16, 0, 1, 0);
   captura("f10-P-01-vidro.png");
 
-  // P-02 (vidro & solido): Regua M8 (1200x80, 5 reacoes + 3 frases, sem veu)
+  // P-02 (vidro & solido): Regua M8 (1200x80, 5 reacoes + 3 frases, foco 0 = coracao, sem veu)
   for (int m = 0; m < 2; m++) {
     int vid = (m == 0);
     ajustes_definir_vidro(vid);
     setupBaseRoom(0);
-    juntosui_shot_abrir_regua(2);
+    seedChat3();
+    juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
+    juntosui_shot_abrir_regua(0);
     renderFrames(24, 0, 1, 0);
     captura(vid ? "f10-P-02-vidro.png" : "f10-P-02-solido.png");
   }
 
-  // P-03 (vidro & solido): Painel da sala (760x842, moderacao N13/N14)
+  // P-03 (vidro & solido): Painel da sala (760x842, foco em "Passar o controle" de Rafa + Mensagens)
   for (int m = 0; m < 2; m++) {
     int vid = (m == 0);
     ajustes_definir_vidro(vid);
     setupBaseRoom(0);
+    snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "carregando");
+    snprintf(motor.sala.m[2].st, sizeof motor.sala.m[2].st, "tocando");
+    seedChat3();
+    juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
     juntosui_shot_abrir_painel(0);
-    renderFrames(24, 0, 1, 0);
+    renderFrames(12, 0, 1, 0);
+    keyPress(SDLK_DOWN);
+    keyPress(SDLK_RIGHT);
+    renderFrames(16, 0, 1, 0);
     captura(vid ? "f10-P-03-vidro.png" : "f10-P-03-solido.png");
   }
 
-  // P-05 (vidro): Sair da sala? modal no player
+  // P-05 (vidro): Sair da sala? modal convidado no player ("Os outros continuam assistindo sem voce.")
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
+  motor.sala.m[0].anf = 0;
+  motor.sala.m[1].anf = 1;
   juntosui_perguntar_sair();
   renderFrames(24, 0, 1, 0);
   captura("f10-P-05-vidro.png");
 
-  // P-11 (vidro): Painel 760x879 queda de conexao + "Tentar de novo"
+  // P-11 (vidro): Painel 760x879 queda de conexao + "Tentar de novo" + historico + ajustes congelados
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
+  snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "carregando");
+  snprintf(motor.sala.m[2].st, sizeof motor.sala.m[2].st, "tocando");
+  seedChat3();
+  juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   lobbyCaiu = 1;
   juntosui_shot_abrir_painel(1);
   renderFrames(24, 0, 1, 0);
   captura("f10-P-11-vidro.png");
   lobbyCaiu = 0;
 
-  // P-12 (vidro): Ilha N05 (1419,31 · 453x64) com plrilha suprimida (sem relogio duplo!)
+  // P-12 (vidro): P3 Filme pausao real (sem Ilha propria) atras da Ilha N05 (1419,31 . 453x64)
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
+  {
+    VideoSimulacao vs = {0};
+    vs.largura = 3840; vs.altura = 2160; vs.aceita = 1; vs.pronto = 1;
+    vs.tocando = 0; vs.buscaMove = 1; vs.duracao = 3120.0; vs.pos = 945.0;
+    video_simular(&vs);
+    player_juntos_pausar(1);
+    pausao_definir_sem_ilha(1);
+    pausao_definir_sense("Mark e Helly avançam pelo corredor branco do andar de ruptura.", 0);
+    renderFrames(4, 0, 1, 0);
+    fakeTick += 4800u; /* ultrapassa PAUSAO_ESPERA_MS (4000 ms) para P3 Filme subir */
+    renderFrames(24, 0, 1, 0);
+  }
   motor.sala.rel.estado = JSE_ESPERANDO;
-  motor.n05PrazoLocalMs = nv_ticks64() + 18000u;
+  motor.n05PrazoLocalMs = nv_ticks64() + 17000u;
   snprintf(motor.n05Quem, sizeof motor.n05Quem, "nuvio:1");
   snprintf(motor.n05Nome, sizeof motor.n05Nome, "Rafa");
-  juntosui_shot_ilha_aviso((int)F10_AVISO_N05_ESPERA, "Rafa", "Esperando Rafa · 18 s", 18);
+  juntosui_shot_ilha_aviso((int)F10_AVISO_N05_ESPERA, "Rafa", "Esperando Rafa · 12 s", 12);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
   captura("f10-P-12-vidro.png");
+  pausao_fechar();
 
-  // P-13 (vidro & solido): Folha Opcoes real (player.c) com N05 ativo -> "Comecar sem Rafa"
+  // P-13 (vidro & solido): Folha Opcoes real (player.c) com N05 ativo -> "Comecar sem Rafa" (640x998)
   for (int m = 0; m < 2; m++) {
     int vid = (m == 0);
     ajustes_definir_vidro(vid);
@@ -644,39 +753,55 @@ int main(int argc, char **argv) {
   renderFrames(24, 0, 1, 0);
   captura("f10-P-14-vidro.png");
 
-  // P-15 (vidro): Ilha N02 posse confirmada ("Voce controla a sala")
+  // P-15 (vidro): Ilha N02 posse confirmada ("Voce controla a sala") com avatar do usuario
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
   motor.n02PosseConfirmada = 1;
-  juntosui_shot_ilha_aviso((int)F10_AVISO_N02_POSSE, "Andre", "Você controla a sala", 4);
+  juntosui_shot_ilha_aviso((int)F10_AVISO_N02_POSSE, "Ana", "Você controla a sala", 4);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
   captura("f10-P-15-vidro.png");
 
-  // P-17 (vidro): Anel de carga (OK pressionado) em volta do avatar na Ilha do relogio
+  // P-17 (vidro): Anel de carga (250/500 ms = 50%) em volta do avatar na Ilha compacta (1699,31 . 173x64)
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
   juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
-  juntosui_shot_anel_pressao(1, 240u); // 240 ms de 380 ms (~63% preenchido)
+  juntosui_shot_anel_pressao(1, 250u - 16u);
   assert(juntosui_suprime_plrilha_player() == 0);
-  renderFrames(4, 0, 1, 0);
+  renderFrames(12, 0, 1, 0);
+  juntosui_shot_anel_pressao(1, 250u - 16u);
+  renderFrames(1, 0, 1, 0);
   captura("f10-P-17-vidro.png");
   juntosui_shot_anel_pressao(0, 0);
 
-  // P-21 (vidro): Perfil infantil -> Regua compacta 672x80 (so 5 reacoes)
+  // P-21 (vidro): Perfil infantil -> Regua compacta 672x80 (so 5 reacoes, coracao #F34468) + chat filtrado
   ajustes_definir_vidro(1);
   setupBaseRoom(0);
   jsm_definir_infantil(&motor, 1);
+  {
+    JsEvento evR = {0}, evC = {0};
+    evR.tipo = JSV_REACAO;
+    snprintf(evR.quem, sizeof evR.quem, "nuvio:1");
+    snprintf(evR.nome, sizeof evR.nome, "Rafa");
+    snprintf(evR.k, sizeof evR.k, "coracao");
+    juntosui_evento(&evR);
+    evC.tipo = JSV_CHAT;
+    snprintf(evC.quem, sizeof evC.quem, "nuvio:1");
+    snprintf(evC.nome, sizeof evC.nome, "Rafa");
+    snprintf(evC.txt, sizeof evC.txt, "Texto livre bloqueado no infantil");
+    juntosui_evento(&evC);
+  }
+  juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   juntosui_shot_abrir_regua(0);
   renderFrames(24, 0, 1, 0);
   captura("f10-P-21-vidro.png");
 
-  // P-23 (vidro & solido): Trava parental T41b (540,276 · 840x529, 3 acoes de 66 px)
+  // P-23 (vidro & solido): Trava parental T41b (540,276 . 840x529, 3 acoes de 66 px, thumbnail + Bruno)
   for (int m = 0; m < 2; m++) {
     int vid = (m == 0);
     ajustes_definir_vidro(vid);
     setupBaseRoom(0);
-    juntos_sair_por_trava("tt11280740", 2, 4, "Henrique");
+    juntos_sair_por_trava("tt11280740", 2, 4, "Bruno");
     juntosui_shot_trava_abrir();
     renderFrames(24, 0, 1, 0);
     captura(vid ? "f10-P-23-vidro.png" : "f10-P-23-solido.png");
@@ -687,24 +812,39 @@ int main(int argc, char **argv) {
   // 4. DETALHE (D-01 T39) & MOVIMENTO REDUZIDO (F10-REDUZIDO)
   // =========================================================================
 
-  // D-01 (vidro): T39 "Sala descartada" (1472,31 · 400x64) passivo sobre Detalhe
+  // D-01 (vidro): T39 "Sala descartada" (1472,31 . 400x64) passivo sobre Detalhe F02 real
   ajustes_definir_vidro(1);
   juntosui_sala_fechou();
   temMotor = 0;
   fase = JF_OCIOSO;
   juntosui_shot_player(0);
+  plrilha_shot_hora(makeLocalTime(21, 33));
   juntosui_shot_hora("21:33");
+  juntosui_shot_perfil("A");
+  {
+    const CatItem *ci = cat_item(0);
+    HomeItem hi = {0};
+    hi.indice = 0;
+    hi.rect = (GfxRect){ 0.0f, 0.0f, 1920.0f, 1080.0f };
+    hi.arte = heroPath;
+    hi.titulo = ci ? ci->titulo : "Ruptura";
+    hi.genero = ci ? ci->genero : "Drama · Ficção científica";
+    hi.meta = ci ? ci->meta : "2022 · Drama · Ficção · 16";
+    detail_abrir(&hi);
+    detail_selecionar_episodio(2, 2);
+  }
   juntosui_shot_t39(1, 1.0f);
-  renderFrames(18, detailBgTex, 0, 0);
+  renderFramesEx(28, detailBgTex, 0, 0, 1);
   captura("f10-D-01-vidro.png");
   juntosui_shot_t39(0, 0.0f);
+  detail_fechar_seco();
 
-  // F10-REDUZIDO (vidro): animacoesReduzidas=1 (120 ms opacidade pura, 0 zoom/deslocamento)
+  // F10-REDUZIDO (vidro): animacoesReduzidas=1 (120 ms opacidade pura, 0 zoom/deslocamento, foco #F2F7FC)
   writeAjustes(dados, 1, 1);
   assert(ajustes_animacoes_reduzidas_usuario() == 1);
   setupBaseRoom(1);
   refreshAuto12s();
-  renderFrames(12, 0, 0, 0);
+  renderFrames(24, 0, 0, 0);
   captura("f10-REDUZIDO-vidro.png");
 
   tex_encerrar();

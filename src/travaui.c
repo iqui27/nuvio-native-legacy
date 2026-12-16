@@ -49,6 +49,7 @@ extern int  juntos_trava_bloqueado(char *imdb, size_t ni, int *t, int *e, char *
 extern void juntos_trava_pedir_licenca(void);
 extern int  juntos_trava_pode_reproduzir(void);
 extern void juntos_trava_limpar(void);
+extern void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #ifndef NV_F10_TRAVA_JUNTOS_WEAK
 #define NV_F10_TRAVA_JUNTOS_WEAK
@@ -67,6 +68,9 @@ __attribute__((weak)) int juntos_trava_bloqueado(char *imdb, size_t ni, int *t, 
 __attribute__((weak)) void juntos_trava_pedir_licenca(void) {}
 __attribute__((weak)) int juntos_trava_pode_reproduzir(void) { return 0; }
 __attribute__((weak)) void juntos_trava_limpar(void) {}
+__attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
+  (void)rightEdge; (void)y; (void)a;
+}
 #endif
 #endif
 
@@ -1506,10 +1510,12 @@ void travaui_atualizar(float dt, Uint32 agora) {
         pinAlvo = PIN_ALVO_NADA;
         pinEstado = PIN_NADA;
         trava_apagar(idTrava);
+        juntos_trava_limpar();
         ilha_avisar("trava:apagada", ILHA_INFO, "aj_lock-open", i18n("Trava desfeita"), 4000u, 0);
         fechar();
       } else {
         pinAlvo = PIN_ALVO_NADA;
+        juntos_trava_limpar();
         assistirMesmoAssim();
       }
     } else if (v == 0) { pinEstado = PIN_ERRADO; printf("[trava] PIN recusado\n"); }
@@ -2273,12 +2279,24 @@ static void desenhaEsperaF10(float a, Uint32 agora) {
   };
   int vid = ajustes_vidro();
   int ptr = tela == TU_ESPERA && esp.vivo && !esp.fechando && esp.mFeito && a > 0.5f;
-  int i, epAnt = espE > 1 ? espE - 1 : 1;
+  int i, epAnt = espE > 1 ? espE - 1 : 1, epCur = espE > 0 ? espE : 2;
   const char *dono = espF10Dono[0] ? espF10Dono : (espN > 0 ? nomeDoPerfil(espQuem[0]) : "?");
-  char tit[160], b1[220], b2[160];
+  const CatEp *ep = NULL;
+  const char *still = NULL;
+  int idx = cat_indice_por_imdb(serie);
+  char hdr[160], tit[160], b1[220], b2[160];
   char lbl[3][128];
-  const char *ico[3] = { "aj_send", "aj_key-round", "aj_corner-up-left" };
+  const char *ico[3] = { "aj_send", "aj_key-round", "aj_log-out" };
   float padX = 48.0f, y;
+
+  if (idx >= 0) {
+    int ne = cat_n_episodios(idx);
+    for (i = 0; i < ne; i++) {
+      const CatEp *x2 = cat_episodio(idx, i);
+      if (x2 && x2->temporada == espT && x2->episodio == espE) { ep = x2; break; }
+    }
+  }
+  still = (ep && ep->thumb[0]) ? ep->thumb : (arte[0] ? arte : NULL);
 
   /* Veu oficial F10 sobre player: 45% Vidro / 42% Solido (sem blur no Solido). */
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
@@ -2294,7 +2312,6 @@ static void desenhaEsperaF10(float a, Uint32 agora) {
     float raio = (float)NV_R_ISLAND / r.h;
     if (vid) {
       gfx_vidro_folha(r, raio, a);
-      gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * a);
       gfx_luz_canto(r, raio, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * a);
     } else {
       gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), GFX_TOK_A(NV_C_SOLID_SHEET_BG) * a);
@@ -2303,48 +2320,75 @@ static void desenhaEsperaF10(float a, Uint32 agora) {
     }
   }
 
-  snprintf(tit, sizeof tit, i18n("Você chegou ao E%d. O E%d está travado."), epAnt, espE > 0 ? espE : 2);
+  /* Cabecalho: "<Titulo> travada com <Nome>" + relogio unico */
+  snprintf(hdr, sizeof hdr, i18n("%s travada com %s"), titulo[0] ? titulo : i18n("Trava de série"), dono);
+  snprintf(tit, sizeof tit, i18n("Você chegou ao E%d. O E%d está travado."), epAnt, epCur);
   snprintf(b1, sizeof b1, i18n("A resposta de %s aparece na Ilha. Sem resposta, o E%d é liberado em 10 min."),
-           dono, espE > 0 ? espE : 2);
+           dono, epCur);
   snprintf(b2, sizeof b2, i18n("Para assistir agora, use o PIN de %s."), dono);
   snprintf(lbl[0], sizeof lbl[0], i18n("Pedir licença a %s"), dono);
-  snprintf(lbl[1], sizeof lbl[1], i18n("Usar PIN de %s"), dono);
-  snprintf(lbl[2], sizeof lbl[2], "%s", i18n("Voltar"));
+  snprintf(lbl[1], sizeof lbl[1], "%s", i18n("Assistir mesmo assim"));
+  snprintf(lbl[2], sizeof lbl[2], "%s", i18n("Sair desta trava"));
 
-  y = r.y + 44.0f;
-  gfx_icone((GfxRect){ r.x + padX, y + 4.0f, 32.0f, 32.0f }, "aj_lock", GFX_TOK_RGB(NV_C_AMBER), a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_LOG_T34, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - padX * 2.0f - 48.0f),
-                     r.x + padX + 44.0f, y, a);
-  y += 58.0f;
-  y += (float)txt_bloco_corta(TXT_ILHA_CORPO, b1, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                              r.x + padX, y, r.w - padX * 2.0f, 30.0f,
-                              a * GFX_TOK_A(NV_C_GLASS_FG_88), 2) + 12.0f;
-  txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_BODY, b2, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, r.w - padX * 2.0f),
-                     r.x + padX, y, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T34B, hdr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                     r.w - padX * 2.0f - 150.0f),
+                     r.x + padX, r.y + 42.0f, a);
+  juntosui_desenhar_relogio(r.x + r.w - padX, r.y + 40.0f, a);
+
+  /* Miniatura 224x126 em (588, 386) + texto nao truncado a direita */
+  {
+    GfxRect th = { r.x + padX, r.y + 110.0f, 224.0f, 126.0f };
+    GLuint t2 = still ? tex_obter_larg(still, th.w) : 0;
+    float tr = 16.0f / th.h;
+    float tx = th.x + th.w + 24.0f;
+    float tw = r.x + r.w - padX - tx;
+    float ty = th.y;
+    if (t2) {
+      gfx_tex_aspect_atual = tex_aspecto(still);
+      gfx_rect(th, t2, GFX_CARD, 0.0f, 0.0f, 0.0f, tr, 0.0f, 0.0f, 0.0f, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else {
+      gfx_cor(th, tr, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+    }
+    gfx_anel(th, tr, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+    ty += (float)txt_bloco_corta(TXT_PAPEL_BODY_L_STRONG, tit, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                 tx, ty, tw, 28.0f, a, 2) + 8.0f;
+    ty += (float)txt_bloco_corta(TXT_PAPEL_BODY, b1, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
+                                 tx, ty, tw, 26.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 2) + 6.0f;
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, b2, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, tw),
+                       tx, ty, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  }
 
   if (pinEstado != PIN_NADA) {
     desenhaPinCaixa(r.x + padX, r.y + r.h - 44.0f - 96.0f, r.w - padX * 2.0f, a, ptr, agora);
     return;
   }
 
-  /* 3 acoes verticais de 66 px, 1a acao segura "Pedir licenca a %s" em foco. */
-  y = r.y + r.h - 44.0f - (3.0f * 66.0f + 2.0f * 12.0f);
-  for (i = 0; i < 3; i++, y += 78.0f) {
+  /* 3 acoes verticais de 66 px centralizadas, 1a acao segura "Pedir licenca a %s" em foco. */
+  y = r.y + r.h - 40.0f - (3.0f * 66.0f + 2.0f * 10.0f);
+  for (i = 0; i < 3; i++, y += 76.0f) {
     int foc = (linha == R_ACOES && coluna == i);
     GfxRect br = { r.x + padX, y, r.w - padX * 2.0f, 66.0f };
     unsigned tokInk = foc ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_FG;
+    TxtLinha tl;
+    float cw, cx;
     if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, ptrModalAlvo, NULL, R_ACOES, i);
     if (foc) {
-      gfx_cor(br, (float)NV_R_CARD / br.h, GFX_TOK_RGB(NV_C_FOCUS_ROW_BG), a);
-      gfx_anel(br, (float)NV_R_CARD / br.h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-    } else {
+      gfx_cor(br, 0.5f, GFX_TOK_RGB(NV_C_FOCUS_ROW_BG), a);
+      gfx_anel(br, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    } else if (i == 1) {
       unsigned bg = vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-      gfx_cor(br, (float)NV_R_CARD / br.h, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
+      gfx_cor(br, 0.5f, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
+      gfx_anel(br, 0.5f, 1.0f, GFX_TOK_RGB(vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE),
+               GFX_TOK_A(vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE) * a);
     }
-    gfx_icone((GfxRect){ br.x + 22.0f, br.y + 21.0f, 24.0f, 24.0f }, ico[i], GFX_TOK_RGB(tokInk), a);
-    txt_desenhar_alpha(txt_linha_corta(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, lbl[i],
-                                       GFX_TOK_BYTES(tokInk), 255, br.w - 84.0f),
-                       br.x + 58.0f, br.y + 21.0f, a);
+    tl = txt_linha_corta(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, lbl[i],
+                         GFX_TOK_BYTES(tokInk), 255, br.w - 64.0f);
+    cw = 22.0f + 10.0f + (float)tl.w;
+    cx = br.x + (br.w - cw) * 0.5f;
+    gfx_icone((GfxRect){ cx, br.y + (br.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+              ico[i], GFX_TOK_RGB(tokInk), a);
+    txt_desenhar_alpha(tl, cx + 32.0f, br.y + (br.h - (float)tl.h) * 0.5f, a);
   }
 }
 

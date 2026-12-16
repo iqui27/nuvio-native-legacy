@@ -95,6 +95,14 @@ __attribute__((weak)) int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
 #define NV_F10_PLRILHA_SUPRIME_WEAK
 __attribute__((weak)) int juntosui_suprime_plrilha_player(void) { return 0; }
 #endif
+#ifndef NV_F10_PLRILHA_ANEL_WEAK
+#define NV_F10_PLRILHA_ANEL_WEAK
+__attribute__((weak)) double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut) {
+  (void)agoraMs;
+  if (alphaOut) *alphaOut = 0.0;
+  return 0.0;
+}
+#endif
 #endif
 
 static PlrPilConteudo pilAtual, pilSaindo;
@@ -336,13 +344,14 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   return w;
 }
 
-static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrPilConteudo *out) {
+static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd,
+                                int compactoAnel, PlrPilConteudo *out) {
   char h[16], fim[RELOGIO_FIM_MAX];
   JuntosIlhaResumo jr;
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
-  if (juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
+  if (!compactoAnel && juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
     int nv = jr.nVisiveis > 3 ? 3 : jr.nVisiveis;
     out->ativa = 1;
     out->salaAtiva = 1;
@@ -635,7 +644,11 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (prevVolta && !temPed && ajustes_relogio_ligado()) horaAte = agora + HORA_SEGURA_MS;
   prevVolta = temPed && ped.w > 0.0f && ped.voltaRelogio;
   if (temPed || !ajustes_relogio_ligado()) horaAte = 0;
+  double ringA = 0.0;
+  double ringFill = juntosui_anel_carga_player(0u, &ringA);
+  int anelAtivo = (ringFill > 0.001 && ringA > 0.001);
   quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f ||
+                        anelAtivo ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
 
@@ -650,7 +663,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
     clockW = (float)txt_largura(TXT_HERO_META, hStr);
     // Keep P0 at 173 px with only clock + avatar unless OSD/toast supplies left content.
-    capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), &novoPil);
+    capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
     leftW = larguraEsquerdaD21(&novoPil);
     alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
     if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;

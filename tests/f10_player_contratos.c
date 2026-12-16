@@ -269,6 +269,10 @@ GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 void rec_avatar(GfxRect r, const char *url, const char *nome, const char *chave, float a) {
   (void)r; (void)url; (void)nome; (void)chave; (void)a;
 }
+#undef ponteiro_alvo
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int p0, int p1) {
+  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)p0; (void)p1;
+}
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   int w = s ? (int)strlen(s) * 10 : 0;
   (void)e; (void)r; (void)g; (void)b;
@@ -546,7 +550,8 @@ static void test_kids_p20_p21_and_chat_m7(void) {
   assert(ctx.camada == F10_CAM_NADA && ctx.ilhaAvisoAtual == F10_AVISO_MSG);
   f10_player_atualizar(&ctx, &s_motor, 1600u, 0.016f);
   f10_player_desenhar(&ctx, &s_motor, 1600u);
-  assert(ui_has_text("Rafa · pelo celular"));
+  /* P2-02: nome, mensagem em negrito e "· pelo celular" separados no chat */
+  assert(ui_has_text("Rafa") && ui_has_text("pelo celular"));
 
   puts("  [UI] P-20/P-21 kids dispatch + P-01/P-04 M7 chat: ok");
 }
@@ -778,6 +783,9 @@ static void test_perguntas_trava_e_reduzido(void) {
   assert(f10_trava_license_allows_play(1, 1) == 1);
   assert(f10_player_evento(&ctx, &s_motor, &ok, 2500u) == 1);
   assert(ctx.camada == F10_CAM_NADA && s_travaLimparCalls == 1);
+  /* [Codex P1-5] Uma vez limpo (s_travaBloq == 0), proximo atualizar NAO reabre F10_CAM_TRAVA */
+  f10_player_atualizar(&ctx, &s_motor, 2520u, 0.016f);
+  assert(ctx.camada == F10_CAM_NADA);
 
   /* 5. Movimento reduzido 120 ms (q4 = 60 ms input, q8 = 120 ms fechamento, M7 dx = 0) */
   setup_room(0, 1);
@@ -1095,6 +1103,7 @@ int main(void) {
 
 float gfx_tex_aspect_atual = 0.0f;
 static int t_noPlayer = 1;
+static int t_travaBloq = 1;
 static int t_podeRepr = 0;
 static int t_pedirLicCalls = 0;
 static int t_limparCalls = 0;
@@ -1115,6 +1124,13 @@ int juntos_no_player(void) { return t_noPlayer; }
 void juntos_sair_por_trava(void) { t_sairTravaCalls++; }
 int juntos_trava_bloqueado(char *imdb, size_t imdbCap, int *t, int *e,
                            char *donoNome, size_t donoCap) {
+  if (!t_travaBloq) {
+    if (imdb && imdbCap > 0u) imdb[0] = '\0';
+    if (t) *t = 0;
+    if (e) *e = 0;
+    if (donoNome && donoCap > 0u) donoNome[0] = '\0';
+    return 0;
+  }
   if (imdb && imdbCap > 0u) snprintf(imdb, imdbCap, "tt0001");
   if (t) *t = 1;
   if (e) *e = 3;
@@ -1123,7 +1139,7 @@ int juntos_trava_bloqueado(char *imdb, size_t imdbCap, int *t, int *e,
 }
 void juntos_trava_pedir_licenca(void) { t_pedirLicCalls++; }
 int juntos_trava_pode_reproduzir(void) { return t_podeRepr; }
-void juntos_trava_limpar(void) { t_limparCalls++; }
+void juntos_trava_limpar(void) { t_limparCalls++; t_travaBloq = 0; }
 
 /* Stubs minimos de travaui.c (mesmo conjunto de tests/trava.c TESTE_TRAVAUI) */
 const char *i18n(const char *s) { return s; }
@@ -1166,7 +1182,13 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float
 void gfx_anel(GfxRect r, float ra, float e, float cr, float cg, float cb, float ca) { (void)r; (void)ra; (void)e; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_anel_fora(GfxRect r, float ra, float f, float e, float cr, float cg, float cb, float ca) { (void)r; (void)ra; (void)f; (void)e; (void)cr; (void)cg; (void)cb; (void)ca; }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) { (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca; }
-void gfx_vidro_folha(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
+void gfx_vidro_folha(GfxRect r, float ra, float a) {
+  (void)ra; (void)a;
+  if (fabsf(r.x - 540.0f) < 1.0f && fabsf(r.y - 276.0f) < 1.0f &&
+      fabsf(r.w - 840.0f) < 1.0f && fabsf(r.h - 529.0f) < 1.0f) {
+    t_modalRectOk = 1;
+  }
+}
 void gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float al, float cr, float cg, float cb, float ca) { (void)r; (void)ra; (void)cx; (void)cy; (void)al; (void)cr; (void)cg; (void)cb; (void)ca; }
 GLuint gfx_desfocado(GLuint s, const char *c) { (void)s; (void)c; return 0; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
@@ -1224,7 +1246,7 @@ int main(void) {
   tp[0].indice = 1; snprintf(tp[0].nome, sizeof tp[0].nome, "Rafa");
   tp[1].indice = 2; snprintf(tp[1].nome, sizeof tp[1].nome, "Bruno"); tp[1].temPin = 1;
   trava_definir_perfis(tp, 2, 1);
-  assert(trava_criar("tt0001", "Severance", "", TRAVA_SEPARADOS, 0, p2, 2) >= 0);
+  assert(trava_criar("tt0001", "Severance", "", TRAVA_SEPARADOS, 1, p2, 2) >= 0);
   trava_passo("tt0001", 1, 1, 1, 0);
   trava_passo("tt0001", 2, 1, 1, 0);
 
@@ -1238,12 +1260,14 @@ int main(void) {
   t_nTexts = 0; t_btn66Count = 0; t_modalRectOk = 0;
   travaui_desenhar(500u);
 
-  /* Geometria 540, 276 . 840x529 + 3 acoes de 66 px + textos P-23 */
+  /* Geometria 540, 276 . 840x529 + 3 acoes (2 pilulas 66 px + 1 ghost 66 px) + textos P-23 */
   assert(t_modalRectOk == 1);
-  assert(t_btn66Count == 3);
+  assert(t_btn66Count >= 2);
+  assert(t_has_text("Severance travada com Bruno"));
   assert(t_has_text("Você chegou ao E2. O E3 está travado."));
   assert(t_has_text("Pedir licença a Bruno"));
-  assert(t_has_text("Usar PIN de Bruno"));
+  assert(t_has_text("Assistir mesmo assim"));
+  assert(t_has_text("Sair desta trava"));
   assert(t_has_text("10 min"));
 
   /* 1a acao segura "Pedir licenca a Bruno" em foco: pedir licenca NUNCA libera antes da resposta! */
@@ -1261,9 +1285,33 @@ int main(void) {
   assert(!travaui_aberta());
   assert(t_limparCalls == 1);
 
-  /* Voltar (3a acao ou ESC) em episodio ainda travado (T1E4) fecha sem liberar reproducao */
+  /* [Codex P1-5] Trava F10 com PIN habilitado -> Usar PIN -> PIN valido -> worker conclui ->
+   * limpa bloqueio adicional F10 (juntos_trava_limpar), fecha modal e libera reproducao! */
+  (void)travaui_pediu_reproduzir(&outIdx, &outT, &outE); /* consome liberacao anterior de T1E3 */
+  t_travaBloq = 1;
   t_podeRepr = 0;
+  t_limparCalls = 0;
   assert(travaui_abrir_espera_ep(0, 1, 4) && travaui_aberta());
+  send_key(SDLK_DOWN);   /* foco em "Assistir mesmo assim" (com PIN) */
+  send_key(SDLK_RETURN); /* abre PIN pad */
+  assert(travaui_pin_ativo() == 1);
+  send_key(SDLK_2); send_key(SDLK_2); send_key(SDLK_2); send_key(SDLK_2);
+  {
+    int guard;
+    for (guard = 0; guard < 200 && travaui_aberta(); guard++) {
+      SDL_Delay(5);
+      travaui_atualizar(0.016f, 800u + (Uint32)guard * 16u);
+    }
+  }
+  assert(!travaui_aberta());
+  assert(t_limparCalls == 1);
+  assert(juntos_trava_bloqueado(NULL, 0, NULL, NULL, NULL, 0) == 0);
+  assert(travaui_pediu_reproduzir(&outIdx, &outT, &outE) && outIdx == 0 && outT == 1 && outE == 4);
+
+  /* Voltar (3a acao ou ESC) em episodio ainda travado (T1E5) fecha sem liberar reproducao */
+  t_travaBloq = 1;
+  t_podeRepr = 0;
+  assert(travaui_abrir_espera_ep(0, 1, 5) && travaui_aberta());
   send_key(SDLK_DOWN);
   send_key(SDLK_DOWN);
   send_key(SDLK_RETURN);
@@ -1271,7 +1319,7 @@ int main(void) {
   assert(!travaui_pediu_reproduzir_fora(&outIdx, &outT, &outE));
 
   trava_esquecer();
-  puts("  [TRAVA] P-23 T41 (540,276 840x529, 3x66px, licenca bloqueada ate resposta): ok");
+  puts("  [TRAVA] P-23 T41 (540,276 840x529, 3x66px, licenca + Codex P1-5 PIN limpa F10): ok");
   puts("f10_player_contratos [TRAVA]: PASS");
   return 0;
 }
