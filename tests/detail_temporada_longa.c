@@ -4,6 +4,7 @@
 #include "dados.h"
 #include <assert.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 #include "../src/detail.c"
