@@ -1388,6 +1388,8 @@ static long tmdbDoTocando(int *tt, int *te) {
   return 0;
 }
 
+static void alvoStream(char *dst, unsigned tam);
+
 // #494: diario local de marcadores pulados (AniSkip / TheIntroDB).
 // `ini` e a posicao onde o trecho comecou a ser pulado (posSeg antes do seek);
 // `intro_botao_visivel` devolve o FIM do marcador, nao o inicio — reutiliza-lo
@@ -1403,7 +1405,23 @@ static void contribAoPular(int tipo, double fim, int manual) {
   int tipoMarcado = 0;
   if (intro_ativo_inicio(posSeg, &iniMarcado, NULL, &tipoMarcado) && tipoMarcado == tipo)
     ini = iniMarcado;
-  intro_contrib_registrar(ci->imdb, tipo, (int)(ini * 1000.0), (int)(fim * 1000.0));
+  double iniEnvio = ini, fimEnvio = fim;
+  double durEnvio = duracaoReal && duracaoSeg > 1.0 ? duracaoSeg : duracaoCatalogo();
+  // Filmes/episodios em partes: posSeg e o relogio do arquivo tocando, mas o
+  // TheIntroDB endereca o titulo inteiro. Converte pela mesma projecao virtual
+  // usada para progresso/Trakt; sem sessao de partes os valores ficam como estao.
+  { char alvo[64];
+    double vi = 0.0, vf = 0.0, vd = 0.0, vd2 = 0.0;
+    alvoStream(alvo, sizeof alvo);
+    if (alvo[0] &&
+        partes_virtual(alvo, ini, duracaoSeg, duracaoCatalogo(), &vi, &vd, NULL) &&
+        partes_virtual(alvo, fim, duracaoSeg, duracaoCatalogo(), &vf, &vd2, NULL)) {
+      iniEnvio = vi;
+      fimEnvio = vf;
+      durEnvio = vd;
+    }
+  }
+  intro_contrib_registrar(ci->imdb, tipo, (int)(iniEnvio * 1000.0), (int)(fimEnvio * 1000.0));
   if (!manual || !ajustes_intro_envio() || contribDialogo ||
       tipo < INTRO_ABERTURA || tipo > INTRO_PREVIA) return;
   memset(&contribPend, 0, sizeof contribPend);
@@ -1421,12 +1439,11 @@ static void contribAoPular(int tipo, double fim, int manual) {
   contribPend.imdbT = epT;
   contribPend.imdbE = epE;
   contribPend.tipo = tipo;
-  contribPend.iniMs = (int)(ini * 1000.0);
-  contribPend.fimMs = (int)(fim * 1000.0);
+  contribPend.iniMs = (int)(iniEnvio * 1000.0);
+  contribPend.fimMs = (int)(fimEnvio * 1000.0);
   // AniSkip exige episodeLength e o TheIntroDB a usa para reconhecer o
   // corte. A duracao real do pipeline vence; a minutagem do catalogo e a
   // aproximacao documentada quando o pipeline ainda nao respondeu.
-  double durEnvio = duracaoReal && duracaoSeg > 1.0 ? duracaoSeg : duracaoCatalogo();
   contribPend.durMs = durEnvio > 1.0 ? (int)(durEnvio * 1000.0) : 0;
   if (!intro_contrib_pode(&contribPend)) return;
   contribDialogo = 1;
