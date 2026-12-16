@@ -890,7 +890,7 @@ static void *buscar(void *arg) {
   pthread_mutex_unlock(&trava);
   definirSessaoDoFio(perfilSessao);
   if (!id[0] || !nv_perfil_sessao_atual(perfilSessao)) return NULL;
-  const int soTmdb = !strncmp(id, "tmdb:", 5);
+  const int soTmdb = !strncmp(id, "tmdb", 4);
 
   // O Trakt E OPCIONAL. Os blocos que dependem dele (vistos, nota Trakt,
   // comentarios, notas por episodio, related de sobra) rodam so quando ha
@@ -1920,7 +1920,7 @@ static void *lacoParte(void *arg) {
       pthread_mutex_unlock(&trava);
       { const char *cab[4]; char aut[200], chave[140];
         temTrakt = trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave); }
-      relacionadosEPublicar(id, serie, temTrakt && strncmp(id, "tmdb:", 5) != 0);
+      relacionadosEPublicar(id, serie, temTrakt && strncmp(id, "tmdb", 4) != 0);
       pthread_mutex_lock(&trava);
       if (g == gerPedida) fioVivo = 0;
     }
@@ -2013,7 +2013,9 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
-  if (soTmdb) snprintf(id, sizeof id, "tmdb:%ld", tmdbNumerico);
+  // Sem ':' de proposito: vistoep e o historico reduzem ids com ':' ao
+  // prefixo, entao "tmdb:1399" colidiria todas as series em "tmdb".
+  if (soTmdb) snprintf(id, sizeof id, "tmdb%ld", tmdbNumerico);
   else {
     dp = strchr(imdb, ':');
     if (dp) { size_t n = (size_t)(dp - imdb);
