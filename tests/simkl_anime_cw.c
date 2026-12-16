@@ -50,6 +50,9 @@ char *fichameta_ler(const char *key, long ttl) {
   (void)ttl;
   assert(!strcmp(key, "series/tt2560140/en") ||
          !strcmp(key, "series/tt0388629/en") ||
+         // #714: Cyberpunk entra no CW como T2E1 e o enriquecimento consulta
+         // a serie dele — a chave e legitima e o cache vazio e a resposta.
+         !strcmp(key, "series/tt12590266/en") ||
          !strncmp(key, "series/tmdb:", 12) || !strncmp(key, "series/simkl:", 13));
   return episodeMeta && !strcmp(key, "series/tt2560140/en") ? strdup(episodeMeta) : NULL;
 }
