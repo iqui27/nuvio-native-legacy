@@ -56,7 +56,8 @@ from pathlib import Path
 src = Path('src/perfilsel.c').read_text()
 pos = src.index('if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO')
 cond = src[pos:src.index('concluido = 1;', pos)]
-assert 'arranqueAutomatico && perfis_arranque_automatico_pronto' in cond
+assert 'arranqueAutomatico && perfis_arranque_automatico_pronto' in src
+assert 'if (arranquePronto) perfis_manter_ativo();' in cond
 assert 'perfis_sem_escolha' in cond
 app = Path('src/app.c').read_text()
 troca = app[app.index('if (menu_pediu_trocar()'):]

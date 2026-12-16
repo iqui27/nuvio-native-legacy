@@ -1550,9 +1550,17 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // O MODAL ABERTO SEGURA A TELA: dispensa-la por cima dele fecharia a
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
-  if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
-      (perfis_sem_escolha() ||
-       (arranqueAutomatico && perfis_arranque_automatico_pronto()))) concluido = 1;
+  {
+    int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();
+    if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
+        (perfis_sem_escolha() || arranquePronto)) {
+      // A dispensa automática é a escolha desta sessão: o sync seguinte zera o
+      // snapshot de PIN enquanto busca os perfis, e sem isto a home reabriria
+      // a pergunta nessa janela mesmo com o perfil lembrado já confirmado.
+      if (arranquePronto) perfis_manter_ativo();
+      concluido = 1;
+    }
+  }
 }
 
 void perfilsel_preparar(int ligado, Uint32 agora) {

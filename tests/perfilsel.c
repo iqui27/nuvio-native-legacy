@@ -406,6 +406,8 @@ static void etapaDois(void) {
   assert(perfis_pode_dispensar() == 1);
   perfis_manter_ativo();
   assert(perfis_precisa_escolher() == 0);
+  perfis_invalidar_sessao();              // janela real: novo sync zera o snapshot de PIN
+  assert(perfis_precisa_escolher() == 0); // a escolha automática confirmada não reabre a pergunta
   assert(perfis_ativo() == 2);            // manter nao troca ninguem
 
   // 5. Sair da conta leva a lista embora. Deixar o cache no aparelho faria a
