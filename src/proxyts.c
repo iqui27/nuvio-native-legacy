@@ -542,6 +542,7 @@ static int pxPmtLer(const unsigned char *k, PxPmt *pm) {
   while (pos + 5 <= fimSec && pm->n < 12) {
     int tipo = k[pos], pid = ((k[pos + 1] & 0x1F) << 8) | k[pos + 2];
     int dl = ((k[pos + 3] & 0x0F) << 8) | k[pos + 4];
+    if (pos + 5 + dl > fimSec) break;   // descritor fora da secao: fonte mentirosa
     pm->tipo[pm->n] = (unsigned char)tipo;
     pm->pid[pm->n] = pid;
     pm->descOf[pm->n] = pos + 5;
@@ -617,6 +618,7 @@ static void pxPmtSintetico(unsigned char k[188], int cont, const PxPmt *v, const
   pos = 13;
   for (i = 0; i < v->n; i++) {
     int dl = v->descTam[i];
+    if (pos + 5 + dl + 4 > (int)sizeof sec) break;   // sem espaco: o fluxo fica de fora
     sec[pos] = v->tipo[i];
     sec[pos + 1] = 0xE0 | ((v->pid[i] >> 8) & 0x1F);
     sec[pos + 2] = v->pid[i] & 0xFF;
@@ -888,9 +890,10 @@ static int pxEntregar(PxConexao *c, const void *b, size_t n) {
 // Texto/binario de playlist ou chave com os cabecalhos do addon, como
 // pxPlaylist. `fin` recebe o endereco final quando da para descobrir.
 static char *pxBaixar(const char *url, const char *cabs, long maxB, long *np,
-                      int *stp, volatile int *cancelar) {
+                      int *stp, volatile int *cancelar, char *fin, size_t nf) {
   long n = 0;
   char *b;
+  if (fin) fin[0] = 0;
   if (cabs && *cabs) {
     char copia[512];
     const char *v[8];
@@ -904,9 +907,7 @@ static char *pxBaixar(const char *url, const char *cabs, long maxB, long *np,
     if (b && (md.status < 200 || md.status >= 300)) { free(b); b = NULL; }
   } else {
     int er = 0, st = 0;
-    char fin[NV_MEDIA_URL_MAX];
-    fin[0] = 0;
-    b = rede_baixar_trecho_st(url, 15, 0, maxB - 1, &n, &st, &er, fin, sizeof fin);
+    b = rede_baixar_trecho_st(url, 15, 0, maxB - 1, &n, &st, &er, fin, fin ? nf : 0);
     if (stp) *stp = st;
   }
   if (np) *np = n;
@@ -919,9 +920,8 @@ static char *pxBaixar(const char *url, const char *cabs, long maxB, long *np,
 static char *pxBaixarTexto(const char *url, const char *cabs, char *fin, size_t nf,
                            volatile int *cancelar) {
   long n = 0;
-  char *b = pxBaixar(url, cabs, 2L << 20, &n, NULL, cancelar);
-  fin[0] = 0;
-  if (!b) return NULL;
+  char *b = pxBaixar(url, cabs, 2L << 20, &n, NULL, cancelar, fin, nf);
+  if (!b) { fin[0] = 0; return NULL; }
   if (cabs && *cabs) {
     char copia[512];
     const char *v[8];
@@ -1038,7 +1038,7 @@ static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
   pthread_mutex_unlock(&trava);
   if (v.cifrado) {
     long nk = 0;
-    unsigned char *kb = (unsigned char *)pxBaixar(v.keyUri, cabs, 4096, &nk, NULL, &c->cancelar);
+    unsigned char *kb = (unsigned char *)pxBaixar(v.keyUri, cabs, 4096, &nk, NULL, &c->cancelar, NULL, 0);
     if (!kb || nk < 16) {
       printf("[proxy-ts] VOD: chave AES ilegivel: fim\n");
       fflush(stdout);
@@ -1051,7 +1051,7 @@ static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
   }
   if (va.n && va.cifrado) {
     long nk = 0;
-    unsigned char *kb = (unsigned char *)pxBaixar(va.keyUri, cabs, 4096, &nk, NULL, &c->cancelar);
+    unsigned char *kb = (unsigned char *)pxBaixar(va.keyUri, cabs, 4096, &nk, NULL, &c->cancelar, NULL, 0);
     if (!kb || nk < 16) {
       printf("[proxy-ts] VOD: chave AES do audio ilegivel: video sem audio separado\n");
       fflush(stdout);
@@ -1074,7 +1074,7 @@ static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
   // precisa listar o audio na entrega do primeiro segmento de video — um PMT
   // sem ele faria o demux ignorar o audio para sempre.
   if (va.n && ia < va.n) {
-    pendAb = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &pendNa, NULL, &c->cancelar);
+    pendAb = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &pendNa, NULL, &c->cancelar, NULL, 0);
     if (!pendAb || pendNa < 188) {
       printf("[proxy-ts] VOD audio %d sem dados: segue sem audio separado\n", ia);
       fflush(stdout);
@@ -1109,7 +1109,7 @@ static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
   for (i = ini; i < v.n && pxViva(c); i++) {
     long n = 0, inits;
     int st = 0;
-    unsigned char *b = (unsigned char *)pxBaixar(v.uri[i], cabs, PX_SEG_TETO, &n, &st, &c->cancelar);
+    unsigned char *b = (unsigned char *)pxBaixar(v.uri[i], cabs, PX_SEG_TETO, &n, &st, &c->cancelar, NULL, 0);
     double fimVideo;
     if (!pxViva(c)) { free(b); break; }
     if (!b || n < 188) {
@@ -1166,7 +1166,7 @@ static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
         ab = pendAb; na = pendNa; ia0 = pendIa0;
         pendAb = NULL;
       } else {
-        ab = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &na, NULL, &c->cancelar);
+        ab = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &na, NULL, &c->cancelar, NULL, 0);
         if (!ab || na < 188) {
           printf("[proxy-ts] VOD audio %d sem dados: sem audio daqui em diante\n", ia);
           fflush(stdout);
