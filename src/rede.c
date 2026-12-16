@@ -4174,8 +4174,10 @@ static size_t receberFluxo(void *dados, size_t tam, size_t qtd, void *u) {
   size_t bytes;
   long http = 0;
   if (curl_getinfo && f->curl) curl_getinfo(f->curl, INFO_RESPONSE_CODE, &http);
-  // Never publish an HTTP error body as media.
-  if (http && (http < 200 || http >= 300)) return 0;
+  // Never publish an HTTP error body as media. Redirects pass through:
+  // their (usually empty) bodies are a libcurl internal step, and aborting
+  // there would break every redirected source the DVR/HLS paths already use.
+  if (http >= 400) return 0;
   if (tam && qtd > SIZE_MAX / tam) return 0;
   bytes = tam * qtd;
   if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
