@@ -2589,11 +2589,12 @@ static float vitPasso(void) {
 }
 #ifdef NV_TOUCH_UI
 static float vitTopo(void);
+static float vitCorteTopo(float topo);
 // Inicio da janela de carga no rolamento livre. Usa a mesma intersecao do
 // desenho — topo real, passo e limites da tela — para nunca descartar uma
 // fileira ainda visivel so porque ela ficou tres posicoes acima do centro.
 static int vitInicioJanelaToque(void) {
-  float pas = vitPasso(), topo = vitTopo(), limite = topo - 8.0f;
+  float pas = vitPasso(), topo = vitTopo(), limite = vitCorteTopo(topo);
   int primeiro = -1, ultimo = -1;
   for (int r = 0; r < vitN; r++) {
     float y = topo + r * pas - vitScroll;
@@ -2647,16 +2648,24 @@ static float vitHeroTextoVisivel(void) {
   return 1.0f - anim_suave(anim_clamp(vitScroll / 320.0f, 0.0f, 1.0f));
 }
 
-// As fileiras centradas podem subir ate logo abaixo do cabecalho fixo. Nos
-// outros layouts o corte continua rente a posicao inicial da primeira fileira.
+// Linha do anel/seletor da Vitrine e o corte superior das fileiras. Na
+// Dinamica elas podem subir ate logo abaixo desse cabecalho fixo; nos outros
+// layouts o corte continua rente a posicao inicial da primeira fileira.
+static float vitCabLinhaY(void) {
+  return NV_ILHA_Y + NV_ILHA_H + 14.0f + NV_CTRL_H * 0.5f;
+}
 static float vitCorteTopo(float topo) {
   if (home_vitrine_layout() == HOME_LAYOUT_DINAMICA)
-    return cabCy + NV_CTRL_H * 0.5f + 8.0f;
+    return vitCabLinhaY() + NV_CTRL_H * 0.5f + 8.0f;
   return topo - 8.0f;
 }
 
 #ifdef NV_TOUCH_UI
 static float vitToqueMaxY(void) {
+  if (home_vitrine_layout() == HOME_LAYOUT_DINAMICA && vitN > 0) {
+    float base = vitTopo() + (float)(vitN - 1) * vitPasso() + vitConteudoH();
+    return fmaxf(0.0f, base - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE)));
+  }
   return fmaxf(0.0f, NV_SHELF_TOP + vitN * vitPasso() - NV_TELA_H + 48.0f);
 }
 static float vitToqueMaxX(int r) {
@@ -2804,9 +2813,10 @@ static void toqueVitrineRetomarFoco(void) {
   float w, h, passo, rot;
   home_vitrine_medida(&w, &h, &passo, &rot, vitRedonda());
   if (vitToqueY.livre) {
-    float melhor = 1e9f, centro = (NV_SHELF_TOP - 8.0f + NV_TELA_H) * .5f;
+    float topo = vitTopo(), limite = vitCorteTopo(topo);
+    float melhor = 1e9f, centro = (limite + NV_TELA_H) * .5f;
     for (int r = 0; r < vitN; r++) if (vitLin[r].n > 0) {
-      float d = fabsf(NV_SHELF_TOP + r * vitPasso() - vitScroll + VIT_TITULO_H + h * .5f - centro);
+      float d = fabsf(topo + r * vitPasso() - vitScroll + VIT_TITULO_H + h * .5f - centro);
       if (d < melhor) { melhor = d; vitFR = r; vitFC = vitColLemb[r]; tabFocus = 0; }
     }
   }
@@ -4417,14 +4427,16 @@ static void vitDesenhar(float a, float x0) {
   int arte = 0;
   const int redonda = vitRedonda();
   home_vitrine_medida(&w, &h, &passo, &rot, redonda);
+  cabCy = vitCabLinhaY();
+  float corteTopo = vitCorteTopo(topo);
 #ifdef NV_TOUCH_UI
   if (vtTelefone()) {
     vitPonteiroPronto = 0;
     memset(vitPonteiroVisivel, 0, (size_t)vitLinCap * sizeof *vitPonteiroVisivel);
     memset(vitPonteiroTudoVisivel, 0, (size_t)vitLinCap * sizeof *vitPonteiroTudoVisivel);
     for (int r = 0; r < VIT_LIN_MAX; r++) vitToqueX[r].offset = NULL;
-    toquerol_vincular(&vitToqueY, (GfxRect){x0, NV_SHELF_TOP - 8.0f,
-      NV_TELA_W - x0, NV_TELA_H - NV_SHELF_TOP + 8.0f}, vtEscala(), 0.0f, vitToqueMaxY(), 1, &vitScroll);
+    toquerol_vincular(&vitToqueY, (GfxRect){x0, corteTopo,
+      NV_TELA_W - x0, NV_TELA_H - corteTopo}, vtEscala(), 0.0f, vitToqueMaxY(), 1, &vitScroll);
     ponteiro_rolagem(toqueVitrineRolar);
   }
 #endif
@@ -4440,13 +4452,11 @@ static void vitDesenhar(float a, float x0) {
   degradeMarca(a, home_vitrine_layout() == HOME_LAYOUT_DINAMICA ? NV_TELA_H : NV_SHELF_TOP);
   // O bloco do destaque comeca abaixo do cabecalho (anel e legenda descem ate
   // ~34 px do centro da linha), com folga: logo largo, alto ou nome em texto.
-  cabCy = NV_ILHA_Y + NV_ILHA_H + 14.0f + NV_CTRL_H * 0.5f;
   float textoHero = vitHeroTextoVisivel();
   if (hero && textoHero > 0.004f)
     vitHeroTopo = home_vitrine_texto(hero, topo, cabCy + 34.0f + VIT_CAB_FOLGA, a * textoHero);
 
   // As fileiras, recortadas abaixo do texto do destaque ou do cabecalho.
-  float corteTopo = vitCorteTopo(topo);
   gfx_recorte(0.0f, corteTopo, NV_TELA_W, NV_TELA_H - corteTopo);
   for (int r = 0; r < vitN; r++) {
     float y = topo + r * pas - vitScroll, cy = y + VIT_TITULO_H;
@@ -4460,7 +4470,7 @@ static void vitDesenhar(float a, float x0) {
     if (l->n > 0) {
 #ifdef NV_TOUCH_UI
       if (vtTelefone()) {
-        float top = fmaxf(cy, NV_SHELF_TOP - 8.0f), bottom = fminf(cy + h + rot, NV_TELA_H);
+        float top = fmaxf(cy, corteTopo), bottom = fminf(cy + h + rot, NV_TELA_H);
         toquerol_vincular(&vitToqueX[r], (GfxRect){x0, top, NV_TELA_W - x0, fmaxf(0.0f, bottom - top)},
                          vtEscala(), 0.0f, vitToqueMaxX(r), 0, &vitSx[r]);
       }
@@ -4491,18 +4501,18 @@ static void vitDesenhar(float a, float x0) {
           txt_desenhar_alpha(rotulo, card.x + (card.w - rotulo.w) * .5f, by + seta.h + 14.0f, ac);
         } else home_vitrine_cartao(vitItem(r, c), base, card, ac, redonda, sel ? 1.0f : 0.0f);
 #ifdef NV_TOUCH_UI
-        if (vtTelefone() && right > left && base.y + base.h > NV_SHELF_TOP - 8.0f && base.y < NV_TELA_H) {
+        if (vtTelefone() && right > left && base.y + base.h > corteTopo && base.y < NV_TELA_H) {
             if (c == l->n) {
               vitPonteiroTudoVisivel[r] = 1;
               ponteiro_alvo_faixa(left, base.y, right - left, base.h,
-                NV_SHELF_TOP - 8.0f, NV_TELA_H, ponteiroVitrineTudo, abrirVitrineTudo,
+                corteTopo, NV_TELA_H, ponteiroVitrineTudo, abrirVitrineTudo,
                 r, vitPonteiroGeracao);
               continue;
             }
             guardarChave(&vitPonteiroChave[r][c], vitItem(r, c));
             vitPonteiroVisivel[r][c] = 1;
             ponteiro_alvo_faixa(left, base.y, right - left, base.h,
-              NV_SHELF_TOP - 8.0f, NV_TELA_H, ponteiroVitrine, abrirVitrine,
+              corteTopo, NV_TELA_H, ponteiroVitrine, abrirVitrine,
               r * VIT_ITENS + c, vitPonteiroGeracao);
         }
 #endif

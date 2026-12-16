@@ -433,7 +433,11 @@ static void vitrineGeometriaHome(void) {
         alvo = vitAlvoRolagem();
         float base = vitTopo() + 11.0f * pas + conteudo - alvo;
         assert(fabsf(base - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE))) < 0.51f);
+        assert(vitCorteTopo(vitTopo()) == vitCabLinhaY() + NV_CTRL_H * 0.5f + 8.0f);
         assert(vitCorteTopo(vitTopo()) < vitTopo() - 8.0f);
+#ifdef NV_TOUCH_UI
+        assert(fabsf(vitToqueMaxY() - alvo) < 0.51f);
+#endif
       } else {
         vitFR = 4;
         assert(fabsf(vitAlvoRolagem() - 4.0f * pas) < 0.01f);
