@@ -2868,7 +2868,11 @@ object NvPlayer {
                     (if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) 2 else 0)
                 val trilhaMkv = if (f.containerMimeType == MimeTypes.VIDEO_MATROSKA || f.containerMimeType == MimeTypes.VIDEO_WEBM)
                     f.id?.toIntOrNull() ?: -1 else -1
-                nativeFaixa(1, n, f.language ?: "", flags, f.label ?: "", f.sampleMimeType ?: "", 0, trilhaMkv)
+                // Media3 1.8 transcodifica legendas durante a extracao: sampleMimeType vira
+                // application/x-media3-cues e o MIME original (text/x-ssa) fica em codecs.
+                val mimeLeg = if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES && !f.codecs.isNullOrEmpty())
+                    f.codecs!! else f.sampleMimeType ?: ""
+                nativeFaixa(1, n, f.language ?: "", flags, f.label ?: "", mimeLeg, 0, trilhaMkv)
             }
             nativeFaixasFim(sel, -1)
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }

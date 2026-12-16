@@ -22,8 +22,9 @@ ok('f.containerMimeType == MimeTypes.VIDEO_MATROSKA' in kt and 'MimeTypes.VIDEO_
    "TrackNumber só é aceito em Matroska/WebM")
 ok(re.search(r'f\.id\?\.toIntOrNull\(\)\s*\?:\s*-1', kt) is not None,
    "Format.id vira TrackNumber numérico")
-ok(re.search(r'nativeFaixa\(1,[^\n]+f\.sampleMimeType \?: ""', kt) is not None,
-   "MIME real da legenda vai ao C")
+ok('MimeTypes.APPLICATION_MEDIA3_CUES' in kt and 'f.codecs!!' in kt and
+   re.search(r'nativeFaixa\(1,[^\n]+mimeLeg', kt) is not None,
+   "MIME ASS original sai da transcodificação Media3")
 ok(re.search(r'nativeFaixa\(0,[^\n]+,\s*-1\)', kt) is not None,
    "áudio não recebe trilha de legenda")
 
