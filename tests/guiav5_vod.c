@@ -73,8 +73,11 @@ int main(int argc,char **argv){
   /* The informational hero must register no remote or pointer actions. */
   for(int i=0;i<num_focus;i++){
     assert(next_focus[i]!=807&&next_focus[i]!=808&&next_focus[i]!=809);
-    assert(focus_rect[i].y<178||focus_rect[i].y>=472);
+    assert(focus_rect[i].y<138||focus_rect[i].y>=461);
   }
+  /* Decisao B (V-13) e geometria V-01. */
+  assert(V21_HEROI_Y==138.0f&&V21_HORIZ_Y==461.0f&&V21_HORIZ_H==56.0f);
+  assert(V21_ESQ_POSTER_W==214.0f&&V21_ESQ_POSTER_H==321.0f&&V21_ESQ_PASSO==242.0f);
   assert(!strcmp(vod_category("FILMES: Adventure"),"Adventure"));
   assert(!strcmp(vod_category("SERIES:"),i18n("Outros")));
   assert(!strcmp(vod_category("  FILMES: Adventure"),"Adventure"));
@@ -124,13 +127,22 @@ int main(int argc,char **argv){
   assert(!strcmp(screen,"vod-filmes")&&vod_size==72&&!vod_sidebar);
   /* V-16 (dHvSJ): ↑ do poster vai a «Tentar novamente»; ↓ ou Voltar volta ao poster. */
   vod_failed=1;frame(window);focus=VOD_ITEM;key(SDLK_UP);assert(focus==810&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
-  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);  /* R4: com o aviso de recarga o D-pad ainda chega a capsula e a «Fontes» do catalogo, sem ponteiro. */
-  key(SDLK_UP);assert(focus==810);key(SDLK_RIGHT);assert(focus==811&&nav<0);key(SDLK_LEFT);assert(focus==811);
+  /* R4 + Decisao D: do aviso 810 o D-pad chega a capsula e a «Fontes» (803);
+   * ← no inicio da capsula (811) abre a lateral e → restaura o poster. */
+  key(SDLK_UP);assert(focus==810);key(SDLK_RIGHT);assert(focus==811&&nav<0);
+  key(SDLK_LEFT);assert(vod_sidebar&&focus==800);key(SDLK_RIGHT);assert(!vod_sidebar&&focus==VOD_ITEM);
   key(SDLK_UP);assert(focus==810);key(SDLK_LEFT);assert(focus==811);
   for(int i=0;i<4;i++)key(SDLK_RIGHT);assert(focus==803);key(SDLK_UP);assert(focus==810);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
   key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
+  /* V-17: campo de busca 804, sem resultado (815 «Limpar busca»), ↑ -> 804, OK limpa sem abrir OSK. */
   go("vod-busca");focus=VOD_ITEM;frame(window);key(SDLK_UP);assert(focus==804&&nav<0);
   key(SDLK_DOWN);assert(focus==VOD_ITEM);
+  snprintf(query,sizeof query,"nao-existe-xyz");frame(window);
+  assert(focus==V21_ID_LIMPAR&&nav<0);
+  key(SDLK_UP);assert(focus==804&&nav<0);
+  key(SDLK_DOWN);assert(focus==V21_ID_LIMPAR&&nav<0);
+  edit=-1;key(SDLK_RETURN);assert(!query[0]&&focus==804&&edit<0);
+  frame(window);assert(focus==804);
   go("vod-filmes");focus=VOD_ITEM;frame(window);key(SDLK_RETURN);
   assert(!strcmp(screen,"vod-titulo")&&selected==0);focus=0;key(SDLK_RETURN);assert(playing);playing=0;
   go("vod-filmes");focus=VOD_ITEM;frame(window);

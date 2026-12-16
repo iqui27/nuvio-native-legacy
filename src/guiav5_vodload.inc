@@ -1,4 +1,6 @@
 /* Category-sized transfers. No live list or provider URL enters this cache. */
+static void v21_invalidar_contexto(void);
+static void v21_serie_despachar_pendente(void);
 static int vod_array(const char *body){
   if(!body)return 0;
   if(!strncmp(body,"\xef\xbb\xbf",3))body+=3;
@@ -42,8 +44,9 @@ static void vod_load_worker(void){
   Uint32 began=SDL_GetTicks();int status=0,items=0,categories=0;worker_ok=1;
   worker_snapshot_served=0;
   if(operation==8){
-    for(int k=0;k<2;k++)for(int cat=0;cat<2;cat++){
+    for(int k=0;k<2&&!atomic_load(&worker_cancel);k++)for(int cat=0;cat<2&&!atomic_load(&worker_cancel);cat++){
       char file[160];int fresh=0;vod_cache_file(file,sizeof file,k,cat);char *body=catsnap_read(file,vod_work_stamp,&fresh);
+      if(atomic_load(&worker_cancel)){free(body);worker_ok=0;break;}
       if(body&&!vod_array(body)){free(body);body=NULL;}
       if(body&&fresh)worker_snapshot_served=1;
       if(cat&&(k?work_draft.series:work_draft.movies)&&(!body||!fresh))worker_categories_missing=1;
@@ -51,16 +54,18 @@ static void vod_load_worker(void){
       else{free(vod_pending.json[k]);vod_pending.json[k]=body;}
     }
   }else if(operation==6){
-    for(int k=0;k<2&&!worker_cancel;k++){
+    for(int k=0;k<2&&!atomic_load(&worker_cancel);k++){
       if(k?!work_draft.series:!work_draft.movies)continue;
       char file[160];int fresh=0;vod_cache_file(file,sizeof file,k,1);
       char *cached=catsnap_read(file,vod_work_stamp,&fresh);
+      if(atomic_load(&worker_cancel)){free(cached);worker_ok=0;break;}
       if(cached&&fresh&&vod_array(cached)){
         worker_snapshot_served=1;
         free(vod_pending.categories[k]);vod_pending.categories[k]=cached;continue;
       }
       free(cached);
       char *body=xtream_consultar(work_draft.server,work_draft.user,work_draft.password,k?"get_series_categories":"get_vod_categories",15,&status);
+      if(atomic_load(&worker_cancel)){free(body);worker_ok=0;break;}
       if(status<200||status>=300||!vod_array(body)){free(body);worker_ok=0;worker_categories_missing=1;continue;}
       Jsw w;jsw_iniciar(&w);jsw_arr_ini(&w);
       for(const char *p=js_raiz_array(body);p;){
@@ -76,7 +81,7 @@ static void vod_load_worker(void){
       jsw_arr_fim(&w);const char *safe=jsw_texto_final(&w);char *clean=safe?strdup(safe):NULL;
       jsw_livre(&w);free(body);
       if(!clean){worker_ok=0;continue;}
-      if(!worker_cancel)catsnap_write(file,clean,vod_work_stamp);
+      if(!atomic_load(&worker_cancel))catsnap_write(file,clean,vod_work_stamp);
       free(vod_pending.categories[k]);vod_pending.categories[k]=clean;
     }
   }else{
@@ -85,12 +90,12 @@ static void vod_load_worker(void){
     snprintf(file,sizeof file,"guiav5-vod-%s-%d-item-%s.json",vod_work_key,vod_request_kind,vod_request_id);
     char *body=catsnap_read(file,vod_work_stamp,&fresh);
     if(fresh&&vod_array(body))worker_snapshot_served=1;
-    if(!fresh||!vod_array(body)){free(body);body=xtream_consultar(work_draft.server,work_draft.user,work_draft.password,request,30,&status);fresh=0;}
-    if((!fresh&&(status<200||status>=300))||!vod_array(body))worker_ok=0;
+    if(!fresh||!vod_array(body)){free(body);body=atomic_load(&worker_cancel)?NULL:xtream_consultar(work_draft.server,work_draft.user,work_draft.password,request,30,&status);fresh=0;}
+    if(atomic_load(&worker_cancel)||(!fresh&&(status<200||status>=300))||!vod_array(body))worker_ok=0;
     else{
       char *safe=vod_safe_items(body,vod_request_kind);
-      if(safe&&!fresh&&!worker_cancel)catsnap_write(file,safe,vod_work_stamp);
-      char *merged=safe?vod_merge_items(vod_pending.json[vod_request_kind],safe,vod_request_kind,vod_request_id):NULL;
+      if(safe&&!fresh&&!atomic_load(&worker_cancel))catsnap_write(file,safe,vod_work_stamp);
+      char *merged=safe&&!atomic_load(&worker_cancel)?vod_merge_items(vod_pending.json[vod_request_kind],safe,vod_request_kind,vod_request_id):NULL;
       free(safe);if(!merged)worker_ok=0;
       else{free(vod_pending.json[vod_request_kind]);vod_pending.json[vod_request_kind]=merged;}
     }
@@ -99,12 +104,12 @@ static void vod_load_worker(void){
   for(int k=0;k<2;k++){
     for(const char *p=js_raiz_array(vod_pending.json[k]);p;p=js_prox(js_fim(p)))items++;
     for(const char *p=js_raiz_array(vod_pending.categories[k]);p;p=js_prox(js_fim(p)))categories++;
-    if(operation==7&&worker_ok&&!worker_cancel){
+    if(operation==7&&worker_ok&&!atomic_load(&worker_cancel)){
       const char *body=vod_pending.json[k];char file[160];vod_cache_file(file,sizeof file,k,0);
       if(body)catsnap_write(file,body,vod_work_stamp);
     }
   }
-  if(!worker_cancel)vod_index(&vod_pending,0);
+  if(!atomic_load(&worker_cancel))vod_index(&vod_pending,0);
   printf("[vod-load] phase=%s http=%d categories=%d items=%d ok=%d ms=%u\n",operation==8?"cache":operation==6?"categories":"items",status,categories,items,worker_ok,SDL_GetTicks()-began);
 }
 static int vod_fallback_required(void){
@@ -127,10 +132,12 @@ static void vod_begin(void){
     clear_catalog();
     group_count=0;catalog_group[0]=0;episodes_mode=0;
     vod_info_ref=vod_info_request=-1;vod_info_since=0;
+    v21_invalidar_contexto();
     merge_mixed_vod();
     refresh=0;
   }
-  if(!xtream_configurado()){vod_refresh_revision=rev;vod_refresh_stamp=stamp;return;}
+  if(refresh){vod_info_ref=vod_info_request=-1;vod_info_since=0;}
+  if(!xtream_configurado()){vod_cache_checked=0;vod_lazy=0;vod_refresh_revision=rev;vod_refresh_stamp=stamp;return;}
   /* Once a scoped load fell back to the full list, keep that account on the
    * full-list path for the session: re-entering the lazy pipeline would serve
    * category snapshots without ever publishing the inventory. */
@@ -165,10 +172,11 @@ static void vod_begin(void){
   if(start(8))vod_cache_checked=1;
 }
 static void vod_tick(void){
+  v21_serie_despachar_pendente();
   if(!vod_lazy||vod_failed||atomic_load(&busy)||strncmp(screen,"vod-",4)||!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas"))return;
   if(!source_loaded){start(6);return;}
-  int active=vod_rows?vod_row_at(vod_position()):0,eligible=0;
-  if(vod_rows&&!strcmp(vod_layout[0].id,V21_CW_ID)&&active>0)active--;   /* a fileira Continuar nao e categoria */
+  int active=vod_rows&&vod_layout?vod_row_at(vod_position()):0,eligible=0;
+  if(vod_rows&&vod_layout&&!strcmp(vod_layout[0].id,V21_CW_ID)&&active>0)active--;   /* a fileira Continuar nao e categoria */
   /* Biblioteca Kids: a aba atual primeiro, depois a outra — a V-12 so vale
    * quando o catalogo inteiro (filmes e series) nao tem titulo liberado. */
   int kids=!strcmp(screen,"vod-kids");
