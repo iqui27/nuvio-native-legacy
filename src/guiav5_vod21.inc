@@ -2016,3 +2016,115 @@ static int v21k_tecla(SDL_Keycode k,int repeat){
   }
   return 1;
 }
+
+/* --- Despacho VOD extraido mecanicamente de src/guiav5ui.c --- */
+static void vod_navigate(SDL_Keycode k){
+  int p=vod_position(),r=vod_row_at(p),col=p-vod_layout[r].start;
+  /* Estados do catalogo (V-15, V-17, V-18): a acao fica sob a capsula. */
+  int acao=v21_acao_estado(),cap0=!strcmp(screen,"vod-series")?812:811;
+  if(acao>0&&focus==acao){if(k==SDLK_UP)focus=cap0;return;}
+  /* Aviso de recarga (V-16): acima da capsula. */
+  /* V-16: ↑ do poster vai direto a «Tentar novamente»; ↓ (ou Voltar) volta ao poster. */
+  /* ←/→ do aviso entram na capsula (Filmes/Series ... Fontes): com o aviso o
+   * cartao e a barra superior nao passam por ela, e sem esta rota o teclado e
+   * o controle remoto ficavam sem «Fontes» do catalogo. */
+  if(focus==810){if(k==SDLK_DOWN)focus=vod_item_focus(vod_return_focus);else if(k==SDLK_UP)nav=3;else if((k==SDLK_LEFT||k==SDLK_RIGHT)&&v21_aviso_recarga())focus=cap0;return;}
+  /* Capsula de controles do horizonte (Fluxo 05 V-01): Filmes, Series, Buscar,
+   * Categorias, Fontes. Acima dela, a navegacao do Guia; abaixo, o cartao. */
+  /* Kids (nota 3): a capsula nao tem «Fontes» (803). */
+  {static const int caps[5]={811,812,813,814,803};int nc=rules.kids?4:5,ci=-1;for(int i=0;i<nc;i++)if(caps[i]==focus)ci=i;
+   if(ci>=0){
+     if(k==SDLK_LEFT&&ci>0)focus=caps[ci-1];else if(k==SDLK_RIGHT&&ci<nc-1)focus=caps[ci+1];
+     else if(k==SDLK_DOWN){if(acao>0)focus=acao;else if(!acao)focus=vod_item_focus(vod_return_focus);}
+     else if(k==SDLK_UP){if(v21_aviso_recarga())focus=810;else nav=3;}
+     return;}}
+  if(focus<VOD_ITEM){if(k==SDLK_DOWN)focus=VOD_ITEM;else if(k==SDLK_UP)nav=3;return;}
+  if(k==SDLK_UP&&r==0){vod_return_focus=focus;if(!strcmp(screen,"vod-busca"))focus=804;else if(v21_aviso_recarga())focus=810;else focus=!strcmp(screen,"vod-series")?812:811;return;}
+  if(k==SDLK_UP||k==SDLK_DOWN){int next=r+(k==SDLK_DOWN?1:-1);if(next>=0&&next<vod_rows)focus=VOD_ITEM+vod_layout[next].start+(col<vod_layout[next].count?col:vod_layout[next].count-1);}
+  else if(k==SDLK_RIGHT&&col+1<vod_layout[r].count)focus++;
+  else if(k==SDLK_LEFT&&col>0)focus--;
+  vod_return_focus=focus;vod_hero=vod_position();
+}
+static int v21_activate(int id){
+  if(!strcmp(screen,"vod-titulo")){
+    if(id==0&&selected<count&&!restricted(&inventory[selected]))playing=1;else if(id==2){if(pg_n)pg_voltar();else go(rules.kids?"vod-kids":"vod-filmes");}return 1;
+  }
+  if(!strcmp(screen,"vod-serie-temporadas")){
+    /* Pagina de serie (V-06..V-09): episodio toca; a pilula troca a temporada
+     * e o foco fica nela enquanto carrega (V-07); 869 tenta de novo (V-08). */
+    if(id>=V21_ID_EP&&id<V21_ID_EP+count&&episodes_mode){selected=id-V21_ID_EP;if(!restricted(&inventory[selected]))playing=1;return 1;}
+    if(id>=V21_ID_TEMPORADA&&id<V21_ID_TEMPORADA+v21_nseasons){v21_serie_carregar(v21_seasons[id-V21_ID_TEMPORADA]);return 1;}
+    if(id==V21_ID_DE_NOVO){v21_serie_carregar(selected_season);return 1;}
+    if(id==2){int volta=vod_return_focus;if(pg_n)pg_voltar();else go("vod-series");
+      if(v21_e_catalogo(screen)){focus=volta>=VOD_ITEM?volta:VOD_ITEM;nav=-1;}return 1;}
+    if(id==V21_ID_CATEGORIAS){go("vod-series");vod_return_focus=VOD_ITEM;vod_sidebar=1;focus=800;return 1;}
+    if(id!=V21_ID_FILMES&&id!=V21_ID_SERIES&&id!=V21_ID_BUSCAR&&id!=V21_ID_FONTES)return 1;
+  }
+  if(!strncmp(screen,"vod-",4)){
+    if(id==810){guia_recarregar(0);vod_lazy=1;vod_failed=0;memset(vod_done_count,0,sizeof vod_done_count);source_loaded=0;
+      if(draft.type==0)vod_begin();else{vod_refresh_stamp=catsnap_refresh_stamp(profile);action[0]=0;start(2);}return 1;}
+    /* Capsula do horizonte (V-01): as mesmas acoes da lateral antiga. */
+    if(id==811||id==812){v21_restaurar_catalogo();catalog_group[0]=0;go(id==811?"vod-filmes":"vod-series");focus=id;return 1;}
+    if(id==813){vod_return_focus=vod_item_focus(vod_return_focus);go("vod-busca");input(5,"Buscar",query,0);return 1;}
+    if(id==814){vod_return_focus=vod_item_focus(vod_return_focus);vod_sidebar=1;focus=800;return 1;}
+    if(id==800){v21_restaurar_catalogo();catalog_group[0]=0;go("vod-filmes");}else if(id==801){v21_restaurar_catalogo();catalog_group[0]=0;go("vod-series");}else if(id==802||id==804){go("vod-busca");input(5,"Buscar",query,0);}
+    else if(id==803)go("fontes-gerenciar");else if(id==805){catalog_group[0]=0;focus=VOD_ITEM;}else if(id==806||id==V21_ID_ADD_FONTE)go("setup-tipo");else if(id==V21_ID_LIMPAR)query[0]=0;else if(id>=820&&id<820+group_count){snprintf(catalog_group,sizeof catalog_group,"%s",groups[id-820]);focus=VOD_ITEM;}else if(id>=VOD_ITEM&&id<VOD_ITEM+vod_size)vod_select(id-VOD_ITEM);else if(query[0])query[0]=0;else go("setup-tipo");
+    if(id==800||id==801||id==805||(id>=820&&id<820+group_count)){vod_sidebar=0;focus=vod_return_focus=VOD_ITEM;}
+    return 1;
+  }
+  return 0;
+}
+static int v21_event(SDL_Keycode k,int repeat){
+  if(strncmp(screen,"vod-",4))return 0;
+  if(!strcmp(screen,"vod-kids")&&nav<0&&v21k_tecla(k,repeat))return 1;
+  int vod=strcmp(screen,"vod-titulo")&&strcmp(screen,"vod-serie-temporadas");
+  if(vod&&vod_sidebar&&(k==SDLK_RIGHT||k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE)){
+    vod_sidebar=0;focus=vod_item_focus(vod_return_focus);return 1;
+  }
+  if(vod&&vod_sidebar&&gv_arrow(k)){
+    if(k==SDLK_UP||k==SDLK_DOWN){
+      int ids[9],n=0;ids[n++]=800;ids[n++]=801;ids[n++]=802;ids[n++]=805;
+      for(int g=0;g<group_count&&g<4;g++)ids[n++]=820+g;
+      if(!rules.kids)ids[n++]=806;
+      for(int i=0;i<n;i++)if(ids[i]==focus){
+        int next=i+(k==SDLK_UP?-1:1);
+        if(next>=0&&next<n)focus=ids[next];
+        else if(next<0){vod_sidebar=0;nav=3;}
+        break;
+      }
+    }return 1;
+  }
+  if(vod)vod_filter();
+  if(vod&&k==SDLK_LEFT&&!vod_sidebar&&nav<0&&((focus>=VOD_ITEM&&focus<VOD_ITEM+vod_size&&vod_position()==vod_layout[vod_row_at(vod_position())].start)||(!vod_size&&focus!=V21_ID_SERIES&&focus!=V21_ID_BUSCAR&&focus!=V21_ID_CATEGORIAS&&focus!=V21_ID_FONTES))){
+    vod_return_focus=vod_item_focus(focus);vod_sidebar=1;focus=800;nav=-1;return 1;
+  }
+  if(k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE){
+    if(vod&&nav<0&&focus==810&&v21_aviso_recarga()){focus=vod_item_focus(vod_return_focus);return 1;}
+    if(vod&&nav<0&&focus>=VOD_ITEM){vod_return_focus=focus;nav=3;return 1;}
+    if(!strcmp(screen,"vod-serie-temporadas")&&nav<0&&v21_serie_voltar_meio())return 1;
+    if(episodes_mode&&series_catalog&&strcmp(screen,"vod-serie-temporadas"))leave_episodes();
+    else if(!(pg_n&&pg_nivel(screen))&&(!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas")))activate(2);
+    else pg_tras();
+    return 1;
+  }
+  /* VM7: a lista nova so aceita input com alfa >= 0,5 (Voltar inverte, acima). */
+  if(nav<0&&v21_vm7_segura_input()&&(gv_arrow(k)||k==SDLK_RETURN||k==SDLK_KP_ENTER))return 1;
+  if(!strcmp(screen,"vod-serie-temporadas")&&nav<0&&gv_arrow(k)&&v21_serie_tecla(k))return 1;
+  int md=modal_tela(screen);
+  if(k==SDLK_TAB){if(!md)nav=nav<0?0:-1;return 1;}
+  if(nav>=0){
+    if(vod&&k==SDLK_LEFT&&nav==0){vod_return_focus=vod_item_focus(focus);vod_sidebar=1;nav=-1;focus=800;return 1;}
+    if(k==SDLK_LEFT&&nav>0)nav--;
+    if(k==SDLK_RIGHT&&nav<3)nav++;
+    if(k==SDLK_DOWN&&!v21_vm5_segura_input()){nav=-1;if(vod)focus=vod_item_focus(vod_return_focus);}
+    if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!repeat)activate(1100+nav);
+    return 1;
+  }
+  if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT){
+    if(vod&&!vod_sidebar&&vod_size){vod_navigate(k);return 1;}
+    if(!nav_spatial(k)&&k==SDLK_UP&&!md)nav=0;
+    return 1;
+  }
+  if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!repeat&&focus>=0)activate(focus);
+  return 1;
+}

@@ -52,6 +52,8 @@ void xtepg_querer(const char *id) { (void)id; }
 int xtepg_agora(const char *id,time_t t,EpgProg *p) { (void)id;(void)t;(void)p;return 0; }
 int xtepg_proximo(const char *id,time_t t,int k,EpgProg *p) { (void)id;(void)t;(void)k;(void)p;return 0; }
 int xtepg_faixa(const char *id,time_t de,time_t ate,EpgProg *o,int cap) { (void)id;(void)de;(void)ate;(void)o;(void)cap;return 0; }
+int edremoto_obter_edicao(const char *id,EdremotoCanalEdicao *out) { (void)id;(void)out;return 0; }
+int edremoto_ordem(char ids[][96],int cap) { (void)ids;(void)cap;return 0; }
 
 static void schedule(const char *title) {
   char xml[4096], ini[32], fim[32];

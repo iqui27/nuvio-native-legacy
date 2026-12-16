@@ -47,6 +47,7 @@
 #include "menu.h"
 #include "idiomacod.h"
 #include "idbase.h"
+#include "f05_mov.h"
 /* Folha que fecha (gv_fantasma): desenha, mas nao registra alvo de ponteiro.
  * Definido antes de qualquer funcao deste arquivo e dos .inc que ele inclui
  * (Esportes, evento, doca), para valer em gv_button, gv_opt e nas folhas
@@ -125,6 +126,13 @@ static int mv_decoder(int slot){return slot-(slot>mv_main);}
 static void mv_tick(void);
 static void mv_picker_build(void);
 static void mv_alts_build(void);
+static int mv_conta(const char *key,XtreamConta *c);
+static void multiview_screen(void);
+static void mv_modal_draw(const char *s);
+static int mv_activate(int id);
+static int mv_event_keyup(SDL_Keycode k);
+static int mv_event_keydown(SDL_Keycode k,int repeat);
+static int mv_event_arrow(SDL_Keycode k);
 /* Per-slot source key, playback controller and display state (see guiav5.h). */
 static char mv_fonte[4][24];
 static G5MvCtl mvctl;
@@ -867,6 +875,8 @@ static void v21_fontes_fundo(void);
 static void v21_chave_conteudo(const G5Item *it,char *dst,size_t cap);
 static void v21_serie_foco_inicial(void);
 static void v21_serie_pagina(void);
+static int v21_activate(int id);
+static int v21_event(SDL_Keycode k,int repeat);
 static void v21k_topo(void);
 /* VM5 (guiav5_vod21.inc): troca de aba Grade/Cartoes <-> VOD. */
 static float v21_vm5_cena_a;
@@ -1232,35 +1242,7 @@ static void vod_select(int position){
   if(v21_cw_ok(position))return;
   int i=vod_slot(position);if(i>=0)select_item(i);
 }
-static int v21_acao_estado(void);
-static int v21_aviso_recarga(void);
-static void vod_navigate(SDL_Keycode k){
-  int p=vod_position(),r=vod_row_at(p),col=p-vod_layout[r].start;
-  /* Estados do catalogo (V-15, V-17, V-18): a acao fica sob a capsula. */
-  int acao=v21_acao_estado(),cap0=!strcmp(screen,"vod-series")?812:811;
-  if(acao>0&&focus==acao){if(k==SDLK_UP)focus=cap0;return;}
-  /* Aviso de recarga (V-16): acima da capsula. */
-  /* V-16: ↑ do poster vai direto a «Tentar novamente»; ↓ (ou Voltar) volta ao poster. */
-  /* ←/→ do aviso entram na capsula (Filmes/Series ... Fontes): com o aviso o
-   * cartao e a barra superior nao passam por ela, e sem esta rota o teclado e
-   * o controle remoto ficavam sem «Fontes» do catalogo. */
-  if(focus==810){if(k==SDLK_DOWN)focus=vod_item_focus(vod_return_focus);else if(k==SDLK_UP)nav=3;else if((k==SDLK_LEFT||k==SDLK_RIGHT)&&v21_aviso_recarga())focus=cap0;return;}
-  /* Capsula de controles do horizonte (Fluxo 05 V-01): Filmes, Series, Buscar,
-   * Categorias, Fontes. Acima dela, a navegacao do Guia; abaixo, o cartao. */
-  /* Kids (nota 3): a capsula nao tem «Fontes» (803). */
-  {static const int caps[5]={811,812,813,814,803};int nc=rules.kids?4:5,ci=-1;for(int i=0;i<nc;i++)if(caps[i]==focus)ci=i;
-   if(ci>=0){
-     if(k==SDLK_LEFT&&ci>0)focus=caps[ci-1];else if(k==SDLK_RIGHT&&ci<nc-1)focus=caps[ci+1];
-     else if(k==SDLK_DOWN){if(acao>0)focus=acao;else if(!acao)focus=vod_item_focus(vod_return_focus);}
-     else if(k==SDLK_UP){if(v21_aviso_recarga())focus=810;else nav=3;}
-     return;}}
-  if(focus<VOD_ITEM){if(k==SDLK_DOWN)focus=VOD_ITEM;else if(k==SDLK_UP)nav=3;return;}
-  if(k==SDLK_UP&&r==0){vod_return_focus=focus;if(!strcmp(screen,"vod-busca"))focus=804;else if(v21_aviso_recarga())focus=810;else focus=!strcmp(screen,"vod-series")?812:811;return;}
-  if(k==SDLK_UP||k==SDLK_DOWN){int next=r+(k==SDLK_DOWN?1:-1);if(next>=0&&next<vod_rows)focus=VOD_ITEM+vod_layout[next].start+(col<vod_layout[next].count?col:vod_layout[next].count-1);}
-  else if(k==SDLK_RIGHT&&col+1<vod_layout[r].count)focus++;
-  else if(k==SDLK_LEFT&&col>0)focus--;
-  vod_return_focus=focus;vod_hero=vod_position();
-}
+/* vod_navigate movido para src/guiav5_vod21.inc. */
 static float vod_chip(float x,float y,const char *icon,const char *text,int connected){
   TxtLinha line=txt_linha_corta_bruta(TXT_ILHA_SUB,text,216,218,222,255,620);float width=line.w+(icon?66:connected?56:32);
   gfx_cor((GfxRect){x,y,width,40},.5f,.141f,.149f,.173f,1);
@@ -1466,335 +1448,7 @@ static void kids_screen(void){
   button(800,i18n("Controle parental"),"aj_lock",48,880,500,64,0);
 }
 static GfxRect gv_preview_rect(void);
-void g5ui_multiview_rect(float *x,float *y,float *w,float *h){
-  if(gv_is(screen)){
-    GfxRect r=gv_preview_rect();*x=r.x;*y=r.y;*w=r.w;*h=r.h;return;
-  }
-  GfxRect r=mv_rect(mv_main);*x=r.x;*y=r.y;*w=r.w;*h=r.h;
-}
-/* Slot area below the multiview control row; the slots are always 16:9 and
- * the leftover is letterbox (g5_mv_layout), never a squashed rectangle. */
-#define MV_CTRL_Y (layout_desktop_ativo()?204.0f:156.0f)
-#define MV_AREA_Y (MV_CTRL_Y+80.0f)
-#define MV_AREA_H (1056.0f-MV_AREA_Y)
-static GfxRect mv_rect(int i){
-  G5MvRect rs[4];
-  g5_mv_layout(mode,48,MV_AREA_Y,1824,MV_AREA_H,24,rs);
-  return i>=0&&i<4?(GfxRect){rs[i].x,rs[i].y,rs[i].w,rs[i].h}:(GfxRect){0,0,0,0};
-}
-/* The slot's drawn rect: springs to the target on layout switch (morph). */
-static GfxRect mv_rect_anim(int i){return gv_glide(&mv_glide[i],mv_rect(i));}
-/* Account snapshot of one source key: "xt" the main Xtream account,
- * "xta<id>" an added one (its own max_connections, never another's). */
-static int mv_conta(const char *key,XtreamConta *c){
-  unsigned id=0;char sobra;
-  memset(c,0,sizeof *c);
-  if(key&&!strcmp(key,"xt"))return xtream_fonte_conta(0,c);
-  if(key&&!strncmp(key,"xta",3)&&strlen(key)==11&&sscanf(key+3,"%8x%c",&id,&sobra)==1)return xtream_fonte_conta(id,c);
-  return 0;
-}
-static int mv_cap(const char *key){
-  XtreamConta c;int max=mv_conta(key,&c)?c.maxConexoes:-1;
-  return g5_mv_source_cap(key,max);
-}
-static int mv_xtream_max(void){return mv_cap("xt");}
-/* Slots of one source already filled (skip = the slot being replaced). */
-static int mv_uso(const char *key,int skip){
-  int u=0;if(!key||!key[0])return 0;
-  for(int i=0;i<mode;i++)if(i!=skip&&mv_items[i].id[0]&&!strcmp(mv_fonte[i],key))u++;
-  return u;
-}
-static const char *mv_fonte_nome(const char *key,char *buf,size_t n){
-  for(int i=0;;i++){GuiaFonteSaude s;if(!guia_fonte_saude(i,&s))break;
-    if(s.chave&&key&&!strcmp(s.chave,key)){snprintf(buf,n,"%s",s.nome);return buf;}}
-  if(key&&!strcmp(key,"xt"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"Xtream");
-  else if(key&&!strcmp(key,"g5m3u"))snprintf(buf,n,"%s",draft.name[0]?draft.name:"M3U");
-  else snprintf(buf,n,"%s",key&&key[0]?key:i18n("TV ao vivo"));
-  return buf;
-}
-/* Direct URL for the extra decoders: Xtream live, a guide M3U channel (with
- * its User-Agent/Referer) or the list's own URL. Never logged.
- * Addon/Stalker channels need the resolver/session of the main player. */
-static int mv_url(const G5Item *it,char *url,size_t n,char *cab,size_t nc){
-  cab[0]=0;
-  if(it->url[0]){snprintf(url,n,"%s",it->url);return 1;}
-  {char ua[256],ref[256];
-   if(guia_m3u_canal(it->id,url,n,ua,sizeof ua,ref,sizeof ref)){
-     size_t u=0;
-     if(ua[0])u+=(size_t)snprintf(cab,nc,"User-Agent: %s\n",ua);
-     if(ref[0]&&u<nc)snprintf(cab+u,nc-u,"Referer: %s\n",ref);
-     return 1;
-   }}
-  if(!strcmp(it->source,"xtream")||!strncmp(it->id,"xtream:",7)){
-    char id[96];
-    if(!strncmp(it->id,"xtream:",7))snprintf(id,sizeof id,"%s",it->id);
-    else snprintf(id,sizeof id,"xtream:%s",it->id);
-    return xtream_url(id,url,(unsigned)n);
-  }
-  return 0;
-}
-static void mv_label_c(TxtEstilo st,const char *s,float cx,float y,float maxw){
-  TxtLinha l=txt_linha_corta_bruta(st,s,243,242,239,255,maxw);txt_desenhar(l,cx-(float)l.w/2,y);
-}
-/* Mini diagram of a layout for the switch chips: tiny 16:9 blocks. */
-static void mv_diagrama(int m,float x,float y,float w,float h,float alfa){
-  G5MvRect rs[4];g5_mv_layout(m,x,y,w,h,2.0f,rs);
-  for(int i=0;i<m;i++)gfx_cor((GfxRect){rs[i].x,rs[i].y,rs[i].w,rs[i].h},.3f,1,1,1,alfa);
-}
-/* Control row: kicker, segmented layout switch with mini diagrams, then the
- * global actions. No footer row — the slots own the vertical space. */
-static void mv_topo(void){
-  label(TXT_ILHA_SUB,i18n("Multiview"),48,MV_CTRL_Y+18,160,1);
-  float y=MV_CTRL_Y,h=56,x=228,w=3*108+8;
-  if(ajustes_vidro())gfx_cor((GfxRect){x,y,w,h},.5f,1,1,1,T21_SEG_TRACK);
-  else gfx_cor((GfxRect){x,y,w,h},.5f,.114f,.118f,.137f,1);
-  for(int i=0;i<3;i++){
-    int m=i==0?2:i==1?3:4,id=800+i;
-    GfxRect r={x+4+i*108,y+4,100,h-8};
-    int on=mode==m,f=nav<0&&focus==id&&!sem_foco;
-    if(f)plrui_pilula_foco(foco_rect(r),1);
-    else if(on){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,.204f,.212f,.243f,1);}
-    float c=f?ajustes_tinta_foco()/255.0f:on?.95f:.55f;
-    mv_diagrama(m,r.x+10,r.y+(r.h-24)/2,34,24,c*.9f);
-    TxtLinha l=txt_linha_bruta(TXT_ILHA_CORPO,i==0?"2":i==1?"1 + 2":"2 × 2",(int)(c*255),(int)(c*255),(int)(c*255),255);
-    txt_desenhar(l,r.x+52,r.y+(r.h-(float)l.h)/2);
-    if(!sem_foco){ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);reg_focus(id,r.x,r.y,r.w,r.h);}
-  }
-  {const char *la=i18n("Áudio em foco · A");
-   float wa=(float)txt_linha(TXT_ILHA_CORPO,la,243,242,239,255).w+92;
-   button(807,la,"aj_volume-2",x+w+16,MV_CTRL_Y,wa,56,0);}
-  {const char *l1=i18n("Limites desta TV"),*l2=i18n("Voltar ao guia");
-   float w2=(float)txt_linha(TXT_ILHA_CORPO,l2,243,242,239,255).w+92;
-   float w1=(float)txt_linha(TXT_ILHA_CORPO,l1,243,242,239,255).w+92;
-   button(806,l2,"aj_log-out",1872-w2,MV_CTRL_Y,w2,56,0);
-   button(805,l1,"aj_info",1872-w2-w1-12,MV_CTRL_Y,w1,56,0);}
-}
-static int mv_quick_audio_slot(int slot){
-  if(slot<0||slot>=mode||!mv_items[slot].id[0]||restricted(&mv_items[slot]))return 0;
-  mv_main=slot;
-  char disp[160],msg[220];
-  snprintf(msg,sizeof msg,i18n("Áudio principal: %s"),guia_nome_tela(mv_items[slot].name,disp,sizeof disp));
-  glem_aviso_curto(msg);
-  return 1;
-}
-/* The overlay of a filled slot: glass chip with channel + source, and the
- * audio badge (accent pill) on the main slot. Never pauses the video. */
-static void mv_slot_overlay(int i,G5Item *it,GfxRect r,int live){
-  char fonte[96],disp[160];mv_fonte_nome(mv_fonte[i],fonte,sizeof fonte);
-  const char *ndisp=restricted(it)?i18n("Conteúdo bloqueado"):guia_nome_tela(it->name,disp,sizeof disp);
-  TxtLinha ln=txt_linha_corta_bruta(TXT_ILHA_NOME,ndisp,243,242,239,255,r.w-160);
-  TxtLinha lf=txt_linha_corta_bruta(TXT_ILHA_SUB,fonte,154,156,158,255,r.w-160);
-  float cw=fminf(r.w-40,fmaxf((float)ln.w,(float)lf.w)+48),chh=74;
-  GfxRect cr={r.x+20,r.y+r.h-chh-16,cw,chh};
-  plrui_material_video(cr,22,1);
-  txt_desenhar(ln,cr.x+24,cr.y+12);
-  txt_desenhar(lf,cr.x+24,cr.y+46);
-  if(i==mv_main){
-    float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
-    TxtLinha la=txt_linha_bruta(TXT_ILHA_CORPO,i18n("Áudio"),(int)(ar*255),(int)(ag*255),(int)(ab*255),255);
-    GfxRect b={r.x+r.w-(float)la.w-96,r.y+18,(float)la.w+78,44};
-    plrui_material_video(b,22,1);
-    gfx_cor(b,.5f,ar,ag,ab,.22f);
-    gfx_icone((GfxRect){b.x+16,b.y+10,24,24},"aj_volume-2",ar,ag,ab,1);
-    txt_desenhar(la,b.x+50,b.y+(44-(float)la.h)/2);
-  }else if(nav<0&&focus==i&&!sem_foco&&!restricted(it)){
-    TxtLinha la=txt_linha_bruta(TXT_ILHA_SUB,i18n("Áudio · A"),220,222,226,255);
-    GfxRect b={r.x+r.w-(float)la.w-52,r.y+18,(float)la.w+34,38};
-    plrui_material_video(b,19,1);
-    txt_desenhar(la,b.x+17,b.y+(38-(float)la.h)/2);
-  }
-  (void)live;
-}
-static void mv_slot(int i){
-  GfxRect r=mv_rect_anim(i),alvo=mv_rect(i);
-  G5Item *it=mv_items[i].id[0]?&mv_items[i]:NULL;
-  int focused=nav<0&&focus==i&&!sem_foco;
-  float t=1;
-  if(it&&mv_born[i]){float e=(float)(SDL_GetTicks()-mv_born[i])/260.0f;t=anim_suave(e>1?1:e);}
-  float og=gfx_opacidade_grupo;
-  if(t<1){gfx_transformar(r.x+r.w/2,r.y+r.h/2,anim_mistura(.94f,1,t),0,0);gfx_opacidade_grupo=og*t;}
-  int principal=i==mv_main;
-  int live=it&&principal&&player_mini_no_guia_ativo()&&video_pronto();
-  int extra_live=it&&!principal&&mv_extra_on[i]&&video_mv_estado(mv_decoder(i))==2;
-  panel(r.x,r.y,r.w,r.h);
-  if(live||extra_live)gfx_furo_raio(r,22/r.h);
-  else if(it&&it->poster[0]&&!restricted(it)){GLuint tx=tex_obter_larg(it->poster,r.w);if(tx)gfx_rect(r,tx,GFX_CARD,0,0,0,22/r.h,1,1,1,1);}
-  if(!it){
-    /* Empty slot: an inviting Add-channel tile, not a grey box. */
-    float cx=r.x+r.w/2,cy=r.y+r.h/2;
-    gfx_cor((GfxRect){cx-40,cy-78,80,80},.5f,1,1,1,.08f);
-    gfx_icone((GfxRect){cx-19,cy-57,38,38},"aj_plus",.95f,.95f,.95f,.9f);
-    mv_label_c(TXT_ILHA_NOME,i18n("Adicionar canal"),cx,cy+18,400);
-  }else{
-    int disp=principal?(video_falhou()?G5_MV_ERRO:live||mvctl.slot[i].estado==G5_MV_TOCANDO?G5_MV_TOCANDO:G5_MV_ABRINDO):mv_disp[i];
-    if(disp==G5_MV_SEM_FONTE||disp==G5_MV_SEM_DECODER||disp==G5_MV_ERRO){
-      float cx=r.x+r.w/2,cy=r.y+r.h/2;
-      if(it&&it->poster[0]&&!restricted(it))gfx_cor(r,22/r.h,.04f,.045f,.055f,.72f);
-      const char *icon=disp==G5_MV_ERRO?"aj_refresh-cw":disp==G5_MV_SEM_FONTE?"aj_lock":"aj_tv-minimal-play";
-      char reason[160];
-      if(disp==G5_MV_SEM_FONTE){int cap=mv_cap(mv_fonte[i]);
-        if(cap>0)snprintf(reason,sizeof reason,i18n("Esta fonte permite %d tela(s)"),cap);
-        else snprintf(reason,sizeof reason,"%s",i18n("Só toca no quadro principal"));}
-      else if(disp==G5_MV_SEM_DECODER)snprintf(reason,sizeof reason,i18n("Esta TV decodifica %d canal(is) por vez"),video_mv_max()+1);
-      else snprintf(reason,sizeof reason,"%s",i18n(mvctl.slot[i].tentativas<4?"Erro no canal — tentando de novo":"Erro no canal"));
-      gfx_icone((GfxRect){cx-19,cy-58,38,38},icon,.75f,.75f,.78f,1);
-      mv_label_c(TXT_ILHA_CORPO,reason,cx,cy+6,r.w-160);
-    }else if(disp==G5_MV_ABRINDO){
-      mv_label_c(TXT_ILHA_SUB,i18n("Abrindo…"),r.x+r.w/2,r.y+r.h/2,300);
-    }
-    mv_slot_overlay(i,it,r,live||extra_live);
-  }
-  if(live&&!player_janela_animando(NULL,NULL,NULL,NULL))player_mini_no_guia(alvo.x,alvo.y,alvo.w,alvo.h);
-  if(focused){
-    float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
-    GfxRect fr=foco_rect(alvo);
-    gfx_anel_fora(fr,22/fr.h,4,2.5f,ar,ag,ab,.9f);
-  }
-  if(!sem_foco){ponteiro_alvo(alvo.x,alvo.y,alvo.w,alvo.h,point_focus,point_activate,i,0);
-    reg_focus(i,alvo.x,alvo.y,alvo.w,alvo.h);}
-  if(t<1){gfx_sem_transformar();gfx_opacidade_grupo=og;}
-}
-static void multiview_screen(void){
-  mv_topo();
-  for(int i=0;i<mode;i++)mv_slot(i);
-}
-/* Channel name without case and quality tags, so "Globo HD" and "globo"
- * from two sources are the same channel for Change-source. */
-static void mv_norm(const char *s,char *d,size_t n){nv_nome_base(s,d,n);}
-static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
-  memset(p,0,sizeof *p);
-  if(guia_idx>=0){
-    const char *id,*title,*logo,*group,*base;
-    guia_canal_campos(guia_idx,&id,&title,&logo,&group,&base);
-    p->it.kind=G5_LIVE;p->it.age=-1;
-    snprintf(p->it.id,sizeof p->it.id,"%s",id);snprintf(p->it.name,sizeof p->it.name,"%s",title);
-    snprintf(p->it.poster,sizeof p->it.poster,"%s",logo);snprintf(p->it.group,sizeof p->it.group,"%s",group);
-    snprintf(p->it.source,sizeof p->it.source,"%s",base);
-    const char *k=guia_canal_fonte(guia_idx);snprintf(p->fonte_key,sizeof p->fonte_key,"%s",k?k:"");
-    p->fav=guia_e_favorito(id);
-  }else if(inv){
-    p->it=*inv;
-    snprintf(p->fonte_key,sizeof p->fonte_key,"%s",!strcmp(inv->source,"xtream")?"xt":"g5m3u");
-  }
-  mv_fonte_nome(p->fonte_key,p->fonte_nome,sizeof p->fonte_nome);
-  p->cap=mv_cap(p->fonte_key);
-  p->uso=mv_uso(p->fonte_key,mv_target);
-  p->disabled=p->cap>0&&p->uso>=p->cap;
-}
-/* Picker rows: one section per configured Live TV source (order of the
- * guide's sources), favourites first inside each, query-filtered. */
-static void mv_picker_build(void){
-  npicks=0;
-  static MvPick raw[192];int nr=0;
-  static int skipped[192];int nsk=0;
-  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&nr<160;i++){
-    const char *id,*title,*logo,*group,*base;
-    if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
-    if(!g5ui_channel_allowed(id,title,group,base)||!match_query(title))continue;
-    if(!query[0]){
-      const char *fk=guia_canal_fonte(i);int same=0;
-      for(int j=0;j<nr;j++)if(!strcmp(raw[j].fonte_key,fk?fk:""))same++;
-      if(same>=48){if(nsk<192)skipped[nsk++]=i;continue;}
-    }
-    mv_pick_fill(&raw[nr++],i,NULL);
-  }
-  for(int s=0;s<nsk&&nr<160;s++)mv_pick_fill(&raw[nr++],skipped[s],NULL);
-  for(int i=0;i<count&&nr<192;i++)
-    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])&&group_allowed(inventory[i].group)&&match_query(inventory[i].name)){
-      int dup=0;for(int j=0;j<nr;j++)if(!strcmp(raw[j].it.id,inventory[i].id)){dup=1;break;}
-      if(!dup)mv_pick_fill(&raw[nr++],-1,&inventory[i]);
-    }
-  unsigned char done[192]={0};
-  for(;;){
-    int first=-1;for(int i=0;i<nr;i++)if(!done[i]){first=i;break;}
-    if(first<0||npicks>=190)break;
-    MvPick *h=&picks[npicks++];memset(h,0,sizeof *h);h->header=1;
-    snprintf(h->fonte_key,sizeof h->fonte_key,"%s",raw[first].fonte_key);
-    snprintf(h->fonte_nome,sizeof h->fonte_nome,"%s",raw[first].fonte_nome);
-    h->cap=raw[first].cap;
-    for(int pass=0;pass<2;pass++)
-      for(int i=0;i<nr&&npicks<192;i++)
-        if(!done[i]&&!strcmp(raw[i].fonte_key,h->fonte_key)&&(pass||raw[i].fav)){
-          done[i]=1;picks[npicks]=raw[i];npicks++;
-        }
-  }
-}
-/* Sources carrying the same channel as mv_target, for Change source. */
-static void mv_alts_build(void){
-  mv_nalt=0;
-  if(mv_target<0||mv_target>3||!mv_items[mv_target].id[0])return;
-  char want[160];mv_norm(mv_items[mv_target].name,want,sizeof want);
-  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&mv_nalt<32;i++){
-    const char *id,*title,*logo,*group,*base;
-    if(!guia_canal_campos(i,&id,&title,&logo,&group,&base))continue;
-    if(!g5ui_channel_allowed(id,title,group,base))continue;
-    char n[160];mv_norm(title,n,sizeof n);
-    if(strcmp(n,want))continue;
-    const char *k=guia_canal_fonte(i);
-    if(!strcmp(k?k:"",mv_fonte[mv_target]))continue;
-    mv_pick_fill(&mv_alts[mv_nalt],i,NULL);
-    int dup=0;for(int j=0;j<mv_nalt;j++)if(!strcmp(mv_alts[j].fonte_key,mv_alts[mv_nalt].fonte_key))dup=1;
-    if(!dup)mv_nalt++;
-  }
-  for(int i=0;i<count&&mv_nalt<32;i++)
-    if(inventory[i].kind==G5_LIVE&&!restricted(&inventory[i])){
-      char n[160];mv_norm(inventory[i].name,n,sizeof n);if(strcmp(n,want))continue;
-      const char *k=!strcmp(inventory[i].source,"xtream")?"xt":"g5m3u";
-      if(!strcmp(k,mv_fonte[mv_target]))continue;
-      int dup=0;for(int j=0;j<mv_nalt;j++)if(!strcmp(mv_alts[j].fonte_key,k))dup=1;
-      if(dup)continue;
-      mv_pick_fill(&mv_alts[mv_nalt],-1,&inventory[i]);mv_nalt++;
-    }
-}
-/* Playback per slot: the main slot runs on the app player (its watchdog owns
- * the retries); the others ask the platform for an extra decoder. Opens are
- * edge-triggered by the controller; periodic refreshes never re-open. */
-static void mv_tick(void){
-  unsigned agora=SDL_GetTicks();
-  int extras=video_mv_max();
-  static int main_ant=-1;
-  if(main_ant!=mv_main){   /* moving main changes the extra-decoder mapping */
-    video_mv_parar_todos();memset(mv_extra_on,0,sizeof mv_extra_on);
-    for(int i=0;i<4;i++)g5_mv_ctl_set(&mvctl,i,"",NULL,agora);
-    main_ant=mv_main;
-  }
-  for(int i=0;i<4;i++){
-    int ativo=i<mode&&mv_items[i].id[0];
-    g5_mv_ctl_set(&mvctl,i,ativo?mv_items[i].id:"",ativo?mv_fonte[i]:"",agora);
-    if(!ativo){if(mv_extra_on[i]){mv_extra_on[i]=0;video_mv_parar(mv_decoder(i));}mv_disp[i]=G5_MV_VAZIO;continue;}
-    if(i==mv_main){
-      if(g5_mv_ctl_abrir(&mvctl,i,agora))mv_main_req=1;
-      if(player_mini_no_guia_ativo()&&video_pronto())g5_mv_ctl_pronto(&mvctl,i);
-      continue;
-    }
-    int ord=mv_decoder(i);
-    char url[2100],cab[600];
-    int cap=mv_cap(mv_fonte[i]);
-    int bloq=ord>=extras?G5_MV_SEM_DECODER:!mv_url(&mv_items[i],url,sizeof url,cab,sizeof cab)?G5_MV_SEM_FONTE:
-             cap>0&&mv_uso(mv_fonte[i],i)>=cap?G5_MV_SEM_FONTE:0;
-    if(bloq){
-      if(mv_extra_on[i]){mv_extra_on[i]=0;video_mv_parar(ord);}
-      /* stopped: reopen once the block lifts (cap freed, slot swapped) */
-      if(mvctl.slot[i].pediu){mvctl.slot[i].pediu=0;mvctl.slot[i].estado=G5_MV_ABRINDO;}
-      if(mv_disp[i]!=bloq)printf("[mv] slot %d parado: %s\n",i,bloq==G5_MV_SEM_DECODER?"limite de decodificadores da TV":"limite de conexoes da fonte"),fflush(stdout);
-      mv_disp[i]=bloq;continue;
-    }
-    mv_disp[i]=mvctl.slot[i].estado;
-    if(g5_mv_ctl_abrir(&mvctl,i,agora)){
-      if(!video_mv_abrir(ord,url,cab)){mv_extra_on[i]=1;printf("[mv] slot %d: decodificador extra ativo (%d de %d)\n",i,ord+1,extras);fflush(stdout);}
-      else{mv_disp[i]=G5_MV_SEM_DECODER;printf("[mv] slot %d: decodificador extra indisponivel\n",i);fflush(stdout);}
-    }
-    if(mv_extra_on[i]){
-      int st=video_mv_estado(ord);
-      if(st==2)g5_mv_ctl_pronto(&mvctl,i);
-      else if(st<0&&mvctl.slot[i].estado!=G5_MV_ERRO){
-        g5_mv_ctl_erro(&mvctl,i,agora);mv_extra_on[i]=0;video_mv_parar(ord);
-        printf("[mv] slot %d: erro na transmissao (tentativa %d de 4)\n",i,mvctl.slot[i].tentativas);fflush(stdout);
-      }
-      GfxRect r=mv_rect(i);video_mv_janela(ord,(int)r.x,(int)r.y,(int)r.w,(int)r.h);
-    }
-  }
-}
+/* Multiview extraido para src/guiav5_multiview.inc. */
 /* Modals over their page (PIN, temporary unlock, multiview picker/limits). */
 static void modal_draw(const char *s){
   if(!strcmp(s,"parental-pin")){
@@ -1815,108 +1469,7 @@ static void modal_draw(const char *s){
     label(TXT_HEADLINE,i18n("Desbloqueio temporário"),586,320,750,0);label(TXT_ILHA_CORPO,i18n("Regras voltam ao trocar de perfil."),586,400,750,1);
     char time[64];snprintf(time,sizeof time,i18n("%d horas"),lease_seconds/3600);button(10,time,"aj_clock",586,500,740,64,0);button(11,i18n("Continuar com PIN"),"aj_lock",586,650,740,64,0);
   }
-  if(!strcmp(s,"multiview-escolher")){
-    /* Channel picker: sheet over Multiview, search on top, results grouped by
-     * source. A source at its connection limit keeps its rows visible but
-     * disabled, with the reason; selecting one replaces that source's slot. */
-    static char ultima[140];if(strcmp(ultima,query)){snprintf(ultima,sizeof ultima,"%s",query);mv_picker_build();}
-    modal(1050,128,822,848);
-    label(TXT_ILHA_SUB,i18n("Multiview"),1094,174,600,1);
-    label(TXT_TITULO2,i18n(mv_target>=0&&mv_target<mode&&mv_items[mv_target].id[0]?"Trocar canal":"Adicionar canal"),1094,214,700,0);
-    button(899,query[0]?query:i18n("Buscar canal"),"aj_search",1094,284,734,64,0);
-    static int start;
-    if(focus==899||start>=npicks)start=0;
-    if(focus>=900&&focus<900+npicks){
-      int target=focus-900,height=0;
-      if(start>target)start=target;
-      for(int i=start;i<=target;i++)height+=picks[i].header?84:72;
-      while(height>900-364&&start<target)height-=picks[start++].header?84:72;
-    }
-    float y=364;
-    for(int i=start;i<npicks&&y+(picks[i].header?84:64)<=900;i++){
-      MvPick *p=&picks[i];
-      if(p->header){
-        GfxRect hr={1094,y+22,734,1};gfx_cor(hr,0,1,1,1,.08f);
-        label(TXT_ILHA_SUB,p->fonte_nome,1094,y+32,520,1);
-        if(p->cap>0){char c8[48];snprintf(c8,sizeof c8,i18n("%d tela(s)"),p->cap);label(TXT_ILHA_SUB,c8,1640,y+32,188,1);}
-        y+=84;continue;
-      }
-      GfxRect r={1094,y,734,64};
-      int focused=nav<0&&focus==900+i&&!sem_foco;
-      if(focused)plrui_linha_foco(foco_rect(r),20,1);
-      int c=p->disabled?120:240;   /* focused rows keep the label readable */
-      if(p->fav)gfx_icone((GfxRect){r.x+22,y+20,24,24},"aj_star",c/255.0f,c/255.0f,c/255.0f,1);
-      TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,p->it.name,c,c,c,255,p->disabled?300:600);
-      txt_desenhar(l,r.x+58,y+(64-(float)l.h)/2);
-      if(p->disabled)label(TXT_ILHA_SUB,i18n("Fonte no limite"),r.x+r.w-230,y+22,214,1);
-      ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,900+i,0);reg_focus(900+i,r.x,r.y,r.w,r.h);
-      y+=72;
-    }
-    if(!npicks)label(TXT_ILHA_CORPO,i18n("Nenhum canal na lista"),1094,380,700,1);
-  }
-  if(!strcmp(s,"multiview-slot")){
-    /* Per-slot actions, where the footer row used to be. */
-    G5Item *it=mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]?&mv_items[mv_target]:NULL;
-    int nrows=(it?1:0)+1+(mv_nalt?1:0)+(it&&mv_target!=mv_main?1:0)+1;
-    float mh=284.0f+nrows*82.0f,my=(1080.0f-mh)*0.5f;
-    modal(630,my,660,mh);
-    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
-    {char disp[160];label(TXT_TITULO2,it?guia_nome_tela(it->name,disp,sizeof disp):"",678,my+92,560,0);}
-    if(it){char fonte[96];label(TXT_ILHA_CORPO,mv_fonte_nome(mv_fonte[mv_target],fonte,sizeof fonte),678,my+174,560,1);}
-    float y=my+244;
-    if(it){button(854,i18n("Tela cheia"),"aj_maximize-2",678,y,564,64,1);y+=82;}
-    button(850,i18n("Trocar canal"),"aj_list-video",678,y,564,64,1);y+=82;
-    if(mv_nalt){button(851,i18n("Trocar fonte"),"aj_refresh-cw",678,y,564,64,1);y+=82;}
-    if(it&&mv_target!=mv_main){button(852,i18n("Áudio principal"),"aj_volume-2",678,y,564,64,1);y+=82;}
-    button(853,i18n("Remover canal"),"aj_x",678,y,564,64,1);
-  }
-  if(!strcmp(s,"multiview-fonte")){
-    /* Same channel from another configured source, with the capacity left. */
-    static int alt_off;
-    int vis=mv_nalt>6?6:(mv_nalt>0?mv_nalt:1);
-    if(focus>=860&&focus<860+mv_nalt){
-      int idx=focus-860;
-      if(idx<alt_off)alt_off=idx;
-      if(idx>=alt_off+vis)alt_off=idx-vis+1;
-    }else if(focus<860)alt_off=0;
-    if(alt_off>mv_nalt-vis)alt_off=mv_nalt>vis?mv_nalt-vis:0;
-    float mh=300+82*vis,my=(1080-mh)*.5f;
-    modal(630,my,660,mh);
-    label(TXT_ILHA_SUB,i18n("Multiview"),678,my+52,560,1);
-    label(TXT_TITULO2,i18n("Trocar fonte"),678,my+92,560,0);
-    label(TXT_ILHA_CORPO,i18n("O mesmo canal por outra fonte configurada."),678,my+174,560,1);
-    float y=my+246;
-    for(int i=alt_off;i<mv_nalt&&i<alt_off+vis;i++){
-      MvPick *p=&mv_alts[i];
-      GfxRect r={678,y,564,64};
-      int focused=nav<0&&focus==860+i&&!sem_foco;
-      if(focused)plrui_linha_foco(foco_rect(r),20,1);
-      int c=p->disabled?120:240;
-      TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,p->fonte_nome,c,c,c,255,300);
-      txt_desenhar(l,r.x+24,y+(64-(float)l.h)/2);
-      char cap[64];
-      if(p->cap>0)snprintf(cap,sizeof cap,i18n("%d de %d tela(s) livre(s)"),p->cap-p->uso,p->cap);
-      else snprintf(cap,sizeof cap,"%s",i18n("Sem limite"));
-      label(TXT_ILHA_SUB,cap,r.x+r.w-260,y+22,244,1);
-      ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,860+i,0);reg_focus(860+i,r.x,r.y,r.w,r.h);
-      y+=82;
-    }
-    if(!mv_nalt)label(TXT_ILHA_CORPO,i18n("Nenhuma outra fonte tem este canal."),678,my+260,560,1);
-  }
-  if(!strcmp(s,"multiview-limite")){
-    int xt=xtream_configurado();
-    float mh=xt?650:580,my=(1080-mh)*.5f;
-    modal(490,my,940,mh);
-    label(TXT_ILHA_SUB,i18n("Multiview"),546,my+53,800,1);label(TXT_TITULO2,i18n("Limites desta TV"),546,my+110,820,0);
-    char linha[192];
-    snprintf(linha,sizeof linha,i18n("Esta TV decodifica até %d canal(is) ao mesmo tempo."),video_mv_max()+1);
-    label(TXT_ILHA_CORPO,linha,546,my+225,820,0);
-    float ly=my+295;
-    if(xt){snprintf(linha,sizeof linha,i18n("Sua conta Xtream permite %d tela(s) por vez."),mv_xtream_max());label(TXT_ILHA_CORPO,linha,546,ly,820,0);ly+=70;}
-    label(TXT_ILHA_CORPO,i18n("Listas M3U e addons não têm limite de conta."),546,ly,820,1);
-    label(TXT_ILHA_CORPO,i18n("Um quadro por fonte evita bloqueio da conta."),546,ly+60,820,1);
-    button(810,i18n("Entendi"),"aj_check",546,ly+135,820,70,0);
-  }
+  mv_modal_draw(s);
 }
 /* The page a modal sits on, drawn still under the veil. PIN never shows a
  * protected page behind it. */
@@ -2116,139 +1669,19 @@ static void activate(int id){
     else if(id==7)go("parental-desbloqueio");save_rules();return;
   }
   if(!strcmp(screen,"parental-perfil-infantil")){if(id==800)want_pin(1);else if(id>=0&&id<nindices)select_item(indices[id]);return;}
-  if(!strcmp(screen,"vod-titulo")){
-    if(id==0&&selected<count&&!restricted(&inventory[selected]))playing=1;else if(id==2){if(pg_n)pg_voltar();else go(rules.kids?"vod-kids":"vod-filmes");}return;
-  }
-  if(!strcmp(screen,"vod-serie-temporadas")){
-    /* Pagina de serie (V-06..V-09): episodio toca; a pilula troca a temporada
-     * e o foco fica nela enquanto carrega (V-07); 869 tenta de novo (V-08). */
-    if(id>=V21_ID_EP&&id<V21_ID_EP+count&&episodes_mode){selected=id-V21_ID_EP;if(!restricted(&inventory[selected]))playing=1;return;}
-    if(id>=V21_ID_TEMPORADA&&id<V21_ID_TEMPORADA+v21_nseasons){v21_serie_carregar(v21_seasons[id-V21_ID_TEMPORADA]);return;}
-    if(id==V21_ID_DE_NOVO){v21_serie_carregar(selected_season);return;}
-    if(id==2){int volta=vod_return_focus;if(pg_n)pg_voltar();else go("vod-series");
-      if(v21_e_catalogo(screen)){focus=volta>=VOD_ITEM?volta:VOD_ITEM;nav=-1;}return;}
-    if(id==V21_ID_CATEGORIAS){go("vod-series");vod_return_focus=VOD_ITEM;vod_sidebar=1;focus=800;return;}
-    if(id!=V21_ID_FILMES&&id!=V21_ID_SERIES&&id!=V21_ID_BUSCAR&&id!=V21_ID_FONTES)return;
-  }
-  if(!strncmp(screen,"vod-",4)){
-    if(id==810){guia_recarregar(0);vod_lazy=1;vod_failed=0;memset(vod_done_count,0,sizeof vod_done_count);source_loaded=0;
-      if(draft.type==0)vod_begin();else{vod_refresh_stamp=catsnap_refresh_stamp(profile);action[0]=0;start(2);}return;}
-    /* Capsula do horizonte (V-01): as mesmas acoes da lateral antiga. */
-    if(id==811||id==812){v21_restaurar_catalogo();catalog_group[0]=0;go(id==811?"vod-filmes":"vod-series");focus=id;return;}
-    if(id==813){vod_return_focus=vod_item_focus(vod_return_focus);go("vod-busca");input(5,"Buscar",query,0);return;}
-    if(id==814){vod_return_focus=vod_item_focus(vod_return_focus);vod_sidebar=1;focus=800;return;}
-    if(id==800){v21_restaurar_catalogo();catalog_group[0]=0;go("vod-filmes");}else if(id==801){v21_restaurar_catalogo();catalog_group[0]=0;go("vod-series");}else if(id==802||id==804){go("vod-busca");input(5,"Buscar",query,0);}
-    else if(id==803)go("fontes-gerenciar");else if(id==805){catalog_group[0]=0;focus=VOD_ITEM;}else if(id==806||id==V21_ID_ADD_FONTE)go("setup-tipo");else if(id==V21_ID_LIMPAR)query[0]=0;else if(id>=820&&id<820+group_count){snprintf(catalog_group,sizeof catalog_group,"%s",groups[id-820]);focus=VOD_ITEM;}else if(id>=VOD_ITEM&&id<VOD_ITEM+vod_size)vod_select(id-VOD_ITEM);else if(query[0])query[0]=0;else go("setup-tipo");
-    if(id==800||id==801||id==805||(id>=820&&id<820+group_count)){vod_sidebar=0;focus=vod_return_focus=VOD_ITEM;}
-    return;
-  }
-  if(!strncmp(screen,"multiview-",10)){
-    unsigned agora=SDL_GetTicks();
-    if(!strcmp(screen,"multiview-slot")){
-      if(id==854&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]){
-        char cid[128];snprintf(cid,sizeof cid,"%s",mv_items[mv_target].id);
-        gv_voltar();guia_pedir_canal_id(cid);return;
-      }
-      if(id==850){int t=mv_target;g5ui_open("multiview-escolher");mv_target=t;return;}
-      if(id==851&&mv_nalt){go("multiview-fonte");focus=860;return;}
-      if(id==852&&!mv_ok_held&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]&&mv_target!=mv_main){
-        mv_quick_audio_slot(mv_target);   /* mv_tick reopens the two slots on the right decoders */
-        pg_tras();focus=mv_target;return;
-      }
-      if(id==853&&mv_target>=0&&mv_target<4){
-        memset(&mv_items[mv_target],0,sizeof mv_items[0]);mv_fonte[mv_target][0]=0;
-        g5_mv_ctl_set(&mvctl,mv_target,"",NULL,agora);
-        if(mv_target==mv_main){mv_main=0;for(int s=0;s<4;s++)if(mv_items[s].id[0]){mv_main=s;break;}}
-        int any=0;for(int s=0;s<mode;s++)if(mv_items[s].id[0]){any=1;break;}
-        if(!any&&player_mini_no_guia_ativo())player_fechar_mini();
-        pg_tras();focus=mv_target;return;
-      }
-      return;
-    }
-    if(!strcmp(screen,"multiview-fonte")){
-      if(id>=860&&id<860+mv_nalt){
-        MvPick *p=&mv_alts[id-860];
-        if(p->disabled){snprintf(message,sizeof message,"%s",i18n("Fonte no limite"));return;}
-        mv_items[mv_target]=p->it;snprintf(mv_fonte[mv_target],sizeof mv_fonte[0],"%s",p->fonte_key);
-        g5_mv_ctl_set(&mvctl,mv_target,p->it.id,p->fonte_key,agora);mv_born[mv_target]=agora;
-        printf("[mv] slot %d: mesma programacao por outra fonte\n",mv_target);fflush(stdout);
-        go(mode==4?"multiview-4":mode==3?"multiview-3":"multiview-2");focus=mv_target;return;
-      }
-      return;
-    }
-    if(!strcmp(screen,"multiview-escolher")){
-      if(id==899){input(5,"Buscar canal",query,0);return;}
-      if(id>=900&&id<900+npicks){
-        MvPick *p=&picks[id-900];
-        if(p->header||mv_target<0||mv_target>=mode)return;
-        if(restricted(&p->it))return;
-        if(p->disabled){
-          /* Source at its connection limit: replace that source's slot. */
-          int j=-1;for(int s=0;s<4;s++)if(mv_items[s].id[0]&&!strcmp(mv_fonte[s],p->fonte_key)){j=s;break;}
-          if(j<0){snprintf(message,sizeof message,"%s",i18n("Fonte no limite"));return;}
-          mv_items[j]=p->it;g5_mv_ctl_set(&mvctl,j,p->it.id,p->fonte_key,agora);mv_born[j]=agora;
-          glem_aviso_curto(i18n("Canal trocado no quadro dessa fonte"));
-          pg_tras();focus=j;return;
-        }
-        mv_items[mv_target]=p->it;
-        snprintf(mv_fonte[mv_target],sizeof mv_fonte[0],"%s",p->fonte_key);
-        if(mv_target>=mv_count)mv_count=mv_target+1;
-        g5_mv_ctl_set(&mvctl,mv_target,p->it.id,p->fonte_key,agora);mv_born[mv_target]=agora;
-        if(!mv_items[mv_main].id[0])mv_main=mv_target;
-        pg_tras();focus=mv_target;return;
-      }
-      return;
-    }
-    if(!strcmp(screen,"multiview-limite")){if(id==810)pg_tras();return;}
-    if(id==800||id==801||id==802){
-      int ant=mode;
-      mode=id==800?2:id==801?3:4;
-      for(int i=ant;i<mode;i++)if(!mv_glide[i].ok)mv_born[i]=agora;   /* new slots fade in */
-      if(mv_main>=mode){mv_main=0;for(int s=0;s<mode;s++)if(mv_items[s].id[0]){mv_main=s;break;}}
-      go(mode==4?"multiview-4":mode==3?"multiview-3":"multiview-2");focus=id;
-      if(player_mini_no_guia_ativo()){float x,y,w,h;g5ui_multiview_rect(&x,&y,&w,&h);player_mini_no_guia(x,y,w,h);}
-      return;
-    }
-    if(id==805){go("multiview-limite");return;}
-    if(id==806){gv_voltar();return;}
-    if(id==807){
-      if(!mv_ok_held){
-        int nxt=-1;
-        for(int k=1;k<=mode;k++){int s=(mv_main+k)%mode;if(mv_items[s].id[0]&&!restricted(&mv_items[s])){nxt=s;break;}}
-        if(nxt>=0)mv_quick_audio_slot(nxt);
-      }
-      return;
-    }
-    if(id>=0&&id<mode){
-      mv_target=id;
-      if(mv_items[id].id[0]){mv_alts_build();go("multiview-slot");focus=854;}
-      else g5ui_open("multiview-escolher");
-      return;
-    }
-    return;
-  }
+  if(v21_activate(id))return;
+  if(mv_activate(id))return;
 }
 static int g5ui_event_inner(const SDL_Event *e){
   if(!screen[0])return 0;
   if(e->type==SDL_KEYUP){
-    if(!strncmp(screen,"multiview-",10)&&(e->key.keysym.sym==SDLK_RETURN||e->key.keysym.sym==SDLK_KP_ENTER)){
-      mv_ok_held=0;return 1;
-    }
+    if(mv_event_keyup(e->key.keysym.sym))return 1;
     if(gv_is(screen)||gv_side_open){gv_tecla_solta(e->key.keysym.sym);return 1;}
     return 1;
   }
   if(e->type!=SDL_KEYDOWN)return 1;
   SDL_Keycode k=e->key.keysym.sym;
-  if(!strncmp(screen,"multiview-",10)){
-    if(k==SDLK_RETURN||k==SDLK_KP_ENTER){
-      if(e->key.repeat||mv_ok_held){mv_ok_held=1;return 1;}
-    }else mv_ok_held=0;
-    if((!strcmp(screen,"multiview-2")||!strcmp(screen,"multiview-3")||!strcmp(screen,"multiview-4"))&&
-       (k==SDLK_a||k==SDLK_SPACE||k==SDLK_AUDIOPLAY||k==SDLK_m)){
-      if(!e->key.repeat&&!mv_ok_held&&focus>=0&&focus<mode)mv_quick_audio_slot(focus);
-      return 1;
-    }
-  }
+  if(mv_event_keydown(k,e->key.repeat))return 1;
   if(gv_is(screen)||gv_side_open)return gv_event(k,e->key.repeat);
   if(!strcmp(screen,"fontes-gerenciar")&&gv_arrow(k)&&nav<0){
     if(focus>=100&&focus<116&&(k==SDLK_UP||k==SDLK_DOWN)){
@@ -2258,70 +1691,26 @@ static int g5ui_event_inner(const SDL_Event *e){
     }
     sources_key[0]=0;if(!nav_spatial(k)&&k==SDLK_UP)nav=0;return 1;
   }
-  if(!strcmp(screen,"vod-kids")&&nav<0&&v21k_tecla(k,e->key.repeat))return 1;
-  int vod=!strncmp(screen,"vod-",4)&&strcmp(screen,"vod-titulo")&&strcmp(screen,"vod-serie-temporadas");
-  if(vod&&vod_sidebar&&(k==SDLK_RIGHT||k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE)){
-    vod_sidebar=0;focus=vod_item_focus(vod_return_focus);return 1;
-  }
-  if(vod&&vod_sidebar&&gv_arrow(k)){
-    if(k==SDLK_UP||k==SDLK_DOWN){
-      int ids[9],n=0;ids[n++]=800;ids[n++]=801;ids[n++]=802;ids[n++]=805;
-      for(int g=0;g<group_count&&g<4;g++)ids[n++]=820+g;
-      if(!rules.kids)ids[n++]=806;
-      for(int i=0;i<n;i++)if(ids[i]==focus){
-        int next=i+(k==SDLK_UP?-1:1);
-        if(next>=0&&next<n)focus=ids[next];
-        else if(next<0){vod_sidebar=0;nav=3;}
-        break;
-      }
-    }return 1;
-  }
-  if(vod)vod_filter();
-  if(vod&&k==SDLK_LEFT&&!vod_sidebar&&nav<0&&((focus>=VOD_ITEM&&focus<VOD_ITEM+vod_size&&vod_position()==vod_layout[vod_row_at(vod_position())].start)||(!vod_size&&focus!=V21_ID_SERIES&&focus!=V21_ID_BUSCAR&&focus!=V21_ID_CATEGORIAS&&focus!=V21_ID_FONTES))){
-    vod_return_focus=vod_item_focus(focus);vod_sidebar=1;focus=800;nav=-1;return 1;
-  }
+  if(!strncmp(screen,"vod-",4)&&v21_event(k,e->key.repeat))return 1;
   if(k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE){
-    if(vod&&nav<0&&focus==810&&v21_aviso_recarga()){focus=vod_item_focus(vod_return_focus);return 1;}
-    if(vod&&nav<0&&focus>=VOD_ITEM){vod_return_focus=focus;nav=3;return 1;}
-    if(!strcmp(screen,"vod-serie-temporadas")&&nav<0&&v21_serie_voltar_meio())return 1;
     if(!strcmp(screen,"setup-celular-tv"))celular_fechar();
     /* modals and detail pages close to the page under them, like their buttons */
     if(!strcmp(screen,"parental-pin"))activate(1);
-    else if(episodes_mode&&series_catalog&&!strncmp(screen,"vod-",4)&&strcmp(screen,"vod-serie-temporadas"))leave_episodes();
-    else if(!(pg_n&&pg_nivel(screen))&&(!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas")))activate(2);
     else pg_tras();return 1;
   }
   if(!strcmp(screen,"parental-pin")&&k>=SDLK_0&&k<=SDLK_9){activate(k==SDLK_0?30:19+(int)(k-SDLK_0));return 1;}
-  /* VM7: a lista nova so aceita input com alfa >= 0,5 (Voltar inverte, acima). */
-  if(!strncmp(screen,"vod-",4)&&nav<0&&v21_vm7_segura_input()&&(gv_arrow(k)||k==SDLK_RETURN||k==SDLK_KP_ENTER))return 1;
-  if(!strcmp(screen,"vod-serie-temporadas")&&nav<0&&gv_arrow(k)&&v21_serie_tecla(k))return 1;
   int md=modal_tela(screen);   /* a modal keeps the D-pad inside it */
   if(k==SDLK_TAB){if(!md)nav=nav<0?0:-1;return 1;}
-  if(nav>=0){if(vod&&k==SDLK_LEFT&&nav==0){vod_return_focus=vod_item_focus(focus);vod_sidebar=1;nav=-1;focus=800;return 1;}if(k==SDLK_LEFT&&nav>0)nav--;if(k==SDLK_RIGHT&&nav<(strncmp(screen,"vod-",4)?5:3))nav++;
-    if(k==SDLK_DOWN&&!v21_vm5_segura_input()){nav=-1;if(vod)focus=vod_item_focus(vod_return_focus);}if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!e->key.repeat)activate(1100+nav);return 1;}
+  if(nav>=0){if(k==SDLK_LEFT&&nav>0)nav--;if(k==SDLK_RIGHT&&nav<5)nav++;
+    if(k==SDLK_DOWN)nav=-1;if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!e->key.repeat)activate(1100+nav);return 1;}
   /* Multiview: every control (slots, layout chips, global chips, picker rows)
    * registers its rect while drawing; the arrows follow the spatial map. */
-  if(gv_arrow(k)&&!strncmp(screen,"multiview-",10)){
-    if(!strcmp(screen,"multiview-fonte")&&(k==SDLK_UP||k==SDLK_DOWN)&&mv_nalt>0){
-      if(focus<860||focus>=860+mv_nalt)focus=860;
-      else focus=860+(focus-860+(k==SDLK_DOWN?1:-1)+mv_nalt)%mv_nalt;
-      return 1;
-    }
-    if(!strcmp(screen,"multiview-escolher")&&(k==SDLK_UP||k==SDLK_DOWN)&&focus>=900&&focus<900+npicks){
-      int t=focus-900+(k==SDLK_DOWN?1:-1);
-      while(t>=0&&t<npicks&&picks[t].header)t+=(k==SDLK_DOWN?1:-1);
-      if(t>=0&&t<npicks){focus=900+t;return 1;}
-      if(k==SDLK_UP){focus=899;return 1;}
-    }
-    if(!nav_spatial(k)&&k==SDLK_UP&&!modal_tela(screen))nav=0;
-    return 1;
-  }
+  if(gv_arrow(k)&&mv_event_arrow(k))return 1;
   if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT){
     if(!strcmp(screen,"parental-pin")&&focus>=20&&focus<=31){
       int next=focus+(k==SDLK_UP?-3:k==SDLK_DOWN?3:k==SDLK_LEFT?-1:1);
       if(next>=20&&next<=31)focus=next;else focus=k==SDLK_DOWN?0:3;return 1;
     }
-    if(vod&&!vod_sidebar&&vod_size){vod_navigate(k);return 1;}
     /* Paged lists: Up/Down walk the whole list and the page follows. */
     if(k==SDLK_UP||k==SDLK_DOWN){
       int d=k==SDLK_DOWN?1:-1;
@@ -3550,160 +2939,9 @@ static size_t gv_json_esc(char *dst,size_t cap,const char *src){
   dst[w]=0;
   return w;
 }
-/* D-04/D-08 · Editor remoto pelo celular: a folha abre direto no QR da
- * sessao LAN (o Companion ainda nao tem acao que abra o editor — chamar o
- * celular so mostrava a notificacao generica e travava a folha 20 s). O
- * bloco do envio com o fio de 20 s (VM12, GV_ED_ENVIADO) fica pronto para
- * quando houver essa acao. Sem endereco LAN, o aviso de rede (SEM_REDE). */
-enum{GV_ED_QR=0,GV_ED_QR_AVISO=1,GV_ED_ENVIADO=2,GV_ED_REVISAR=3,GV_ED_SEM_REDE=4};
-#define GV_ED_ENVIO_MS 20000u
-#define GV_ED_ID_QR 2944
-#define GV_ED_MOTIVO "chamar_editor"
-static int gv_ed_modo;
-static Uint32 gv_ed_envio_ms;
-static unsigned gv_ed_seq;   /* uma folha aberta = uma sessao do editor */
-static char gv_ed_nome[64];
-static void gv_edremoto_sessao(int novo){
-  char code[16]="";time_t exp=0;int usado=0;
-  if(novo||!edremoto_codigo_atual(code,sizeof code,&exp,&usado)||!code[0])
-    edremoto_gerar_codigo(code,sizeof code,&exp);
-  static char ch_json[10240], base_json[10240];
-  size_t jw=0,bw=0;ch_json[jw++]='[';base_json[bw++]='[';
-  int added=0;
-  for(int i=0;added<48&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
-    const char *id,*nome;
-    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
-    EdremotoCanalEdicao ed,base_ed;
-    int has_base=edremoto_obter_edicao(id,&base_ed);
-    int has_ed=edremoto_obter_pendencia(id,&ed);
-    if(!has_ed&&has_base){ed=base_ed;has_ed=1;}
-    const char *cur=(has_ed&&ed.nome[0])?ed.nome:nome;
-    const char *base_cur=(has_base&&base_ed.nome[0])?base_ed.nome:nome;
-    char eid[256],enome[320],base_nome[320];
-    gv_json_esc(eid,sizeof eid,id);
-    gv_json_esc(enome,sizeof enome,cur);
-    gv_json_esc(base_nome,sizeof base_nome,base_cur);
-    if(jw+strlen(eid)+strlen(enome)+48>=sizeof ch_json)break;
-    if(bw+strlen(eid)+strlen(base_nome)+48>=sizeof base_json)break;
-    int n=snprintf(ch_json+jw,sizeof ch_json-jw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
-      added?",":"",eid,enome,(has_ed&&ed.oculto)?1:0);
-    if(n>0)jw+=(size_t)n;
-    n=snprintf(base_json+bw,sizeof base_json-bw,"%s{\"id\":\"%s\",\"n\":\"%s\",\"h\":%d}",
-      added?",":"",eid,base_nome,(has_base&&base_ed.oculto)?1:0);
-    if(n>0)bw+=(size_t)n;
-    added++;
-  }
-  if(jw+2<=sizeof ch_json){ch_json[jw++]=']';ch_json[jw]=0;}
-  if(bw+2<=sizeof base_json){base_json[bw++]=']';base_json[bw]=0;}
-  static char ed_html[24576];
-  float acr, acg, acb;
-  char acento_hex[8];
-  ajustes_acento(&acr, &acg, &acb);
-  snprintf(acento_hex, sizeof acento_hex, "#%02x%02x%02x",
-           (int)(acr * 255.0f + 0.5f), (int)(acg * 255.0f + 0.5f), (int)(acb * 255.0f + 0.5f));
-  snprintf(ed_html,sizeof ed_html,
-    "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
-    "<meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title>"
-    "<style>*{box-sizing:border-box}body{margin:0;background:#0d0e11;color:#f3f2ef;font:15px system-ui}"
-    "main{max-width:520px;margin:auto;padding:18px 18px 28px}h1{font-size:22px;margin:6px 0 8px}"
-    "p,.s{color:#a8abb2;font-size:13px;line-height:1.4}.card{background:#17191e;border-radius:14px;padding:12px;margin:10px 0}"
-    "input[type=text]{font:inherit;width:100%%;background:#22252b;color:#f3f2ef;border:1px solid #3c4048;border-radius:10px;padding:9px 11px;margin-top:4px}"
-    ".row{display:flex;gap:8px;align-items:center;margin-top:8px}.row input[type=text]{flex:1;margin:0}"
-    "button{font:inherit;border:0;border-radius:20px;padding:10px 14px;background:#252830;color:#f3f2ef;font-weight:600}"
-    "button.pri{background:#e5e9e6;color:#15171b;width:100%%;padding:13px;margin-top:12px}"
-    "button.on{background:%s;color:#15171b}label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}"
-    "</style><main><h1>%s</h1><p>%s</p>"
-    "<div class=card><div class=s>%s</div><input id=cod type=text value='%s' maxlength=12>"
-    "<label class=ck><input id=ac type=checkbox checked> %s</label>"
-    "<div class=row><button type=button id=mb>%s</button><button type=button class=pri id=send style='margin:0;flex:1'>%s</button></div>"
-    "<div id=msg class=s style='margin-top:8px'></div></div><div id=lst></div>"
-    "<script>const $=id=>document.getElementById(id);"
-    "let ch=%s,base=%s,resetSeq=%u,mb=0,orig=ch.map(c=>({...c}));"
-    "function mv(i,d){const j=i+d;if(j<0||j>=ch.length)return;const t=ch[i];ch[i]=ch[j];ch[j]=t;draw();}"
-    "function draw(){const el=$('lst');el.replaceChildren();ch.forEach((c,i)=>{const d=document.createElement('div');d.className='card';"
-    "const r1=document.createElement('div');r1.className='row';"
-    "const inp=document.createElement('input');inp.type='text';inp.value=c.n;inp.oninput=e=>{c.n=e.target.value;};"
-    "const hd=document.createElement('button');hd.type='button';hd.textContent=c.h?'%s':'%s';if(c.h)hd.className='on';hd.onclick=()=>{c.h=c.h?0:1;draw();};"
-    "const up=document.createElement('button');up.type='button';up.textContent='^';up.onclick=()=>mv(i,-1);"
-    "const dn=document.createElement('button');dn.type='button';dn.textContent='v';dn.onclick=()=>mv(i,1);"
-    "r1.append(inp,up,dn,hd);d.append(r1);el.append(d);});}"
-    "$('mb').onclick=()=>{mb=mb?0:1;$('mb').className=mb?'on':'';};"
-    "function resetedits(){ch=base.map(c=>({...c}));orig=ch.map(c=>({...c}));mb=0;$('mb').className='';draw();$('msg').textContent='%s';}"
-    "async function sync(){try{const r=await fetch(location.pathname+'/s');if(r.ok){const s=await r.json();if(typeof s.n==='number'&&s.n!==resetSeq){resetSeq=s.n;resetedits();return 1}}}catch(e){}return 0};setInterval(sync,1000);"
-    "$('send').onclick=async()=>{if(await sync())return;const reorder=ch.some((c,idx)=>!orig[idx]||orig[idx].id!==c.id);"
-    "const edits=ch.map((c,idx)=>{const o=orig.find(x=>x.id===c.id)||{},e={id:c.id};if(c.n!==o.n)e.nome=c.n;if(!!c.h!==!!o.h)e.oculto=c.h;if(reorder)e.ordem=idx;return e;}).filter(e=>Object.keys(e).length>1);"
-    "const payload={code:$('cod').value,auto_commit:$('ac').checked?1:0,make_beautiful:mb,reset_seq:resetSeq,edits};"
-    "try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({t:JSON.stringify(payload)})});"
-    "if(r.ok){orig=ch.map(c=>({...c}));$('msg').textContent='%s';}else $('msg').textContent='%s';}catch(e){$('msg').textContent='%s';}};draw();</script></main></html>",
-    acento_hex,
-    i18n("Editor no celular"),i18n("Editor de canais"),
-    i18n("Renomeie, oculte ou reordene canais desta TV."),
-    i18n("Código válido por 48h"),code,
-    i18n("Aplicar automaticamente na TV"),
-    i18n("Embelezar nomes"),i18n("Enviar para a TV"),
-    ch_json,base_json,gv_edremoto_reset_seq,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
-    i18n("Enviado; confirme o resultado na TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
-  celular_fechar();
-  celular_sessao_opcoes(48*3600,0);
-  celular_abrir_sessao("Editor remoto",ed_html);
-}
-static void gv_edremoto_abrir(void){
-  gv_edremoto_sessao(0);
-  CompDispositivo ds[4];int n=companion_dispositivos(ds,4);
-  gv_ed_nome[0]=0;
-  for(int i=0;i<n&&!gv_ed_nome[0];i++)if(ds[i].online&&ds[i].nome[0])snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s",ds[i].nome);
-  for(int i=0;i<n&&!gv_ed_nome[0];i++)if(ds[i].nome[0])snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s",ds[i].nome);
-  gv_ed_modo=GV_ED_QR;gv_ed_envio_ms=SDL_GetTicks();gv_ed_seq++;
-  gv_go("edremoto-tv");
-  focus=2942;
-}
-/* «Novo codigo» / «Tentar de novo»: outro codigo e outra sessao LAN; com
- * endereco, a folha volta ao QR (inclusive do aviso de codigo vencido). */
-static void gv_edremoto_novo(void){
-  gv_edremoto_sessao(1);
-  gv_ed_modo=GV_ED_QR;
-}
-static void gv_dvr_sheet(void){
-  gv_dim(0,.42f);
-  float x=gv_sheet_base(240,140,1440,800);
-  char motivo[192]="";
-  int sup=dvr_suportado(motivo,sizeof motivo);
-  gv_sheet_head(x,174,i18n("Gravações e DVR"),i18n(sup?"Agendamentos locais e cópias espelhadas em SMB na rede.":"Gerencie gravações agendadas e espelhamento SMB."));
-  if(!sup){
-    gfx_cor((GfxRect){x,290,1376,200},20.0f/200,.114f,.118f,.137f,1);
-    gfx_icone((GfxRect){x+28,322,36,36},"aj_triangle-alert",.95f,.6f,.43f,1);
-    gv_label(TXT_TITULO2,i18n("Indisponível nesta TV"),x+84,316,1200,0);
-    txt_bloco(TXT_ILHA_CORPO,motivo[0]?motivo:i18n("Gravação em segundo plano indisponível neste sistema."),170,173,181,x+84,376,1220,30,1,3);
-    gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,524,300,0,0);
-    return;
-  }
-  DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8);
-  DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8);
-  gv_label(TXT_TITULO2,i18n("Agendamentos"),x,286,620,0);
-  int na=nag>5?5:nag;
-  for(int i=0;i<na;i++){
-    char hi[12],hf[12],sub[220];
-    gv_hora(ag[i].ini,hi,sizeof hi);gv_hora(ag[i].fim,hf,sizeof hf);
-    const char *st=ag[i].estado==DVR_AG_GRAVANDO?"Gravando":ag[i].estado==DVR_AG_CONCLUIDO?"Concluído":ag[i].estado==DVR_AG_CANCELADO?"Cancelado":ag[i].estado==DVR_AG_ERRO?"Erro":"Agendado";
-    snprintf(sub,sizeof sub,"%s · %s–%s · %s",ag[i].canalNome,hi,hf,i18n(st));
-    gv_opt(2900+i,"aj_circle-dot",ag[i].titulo[0]?ag[i].titulo:ag[i].canalNome,sub,x,340+i*84,640,74);
-  }
-  if(!na)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação agendada."),x,348,640,1);
-  float rx=x+680;
-  gv_label(TXT_TITULO2,i18n("Gravações salvas"),rx,286,660,0);
-  int ngr=ng>4?4:ng;
-  for(int i=0;i<ngr;i++){
-    char sub[220];
-    double mb=(double)grav[i].bytes/(1024.0*1024.0);
-    const char *smbs=grav[i].smbEstado==DVR_SMB_ENVIADO?"SMB enviado":grav[i].smbEstado==DVR_SMB_PENDENTE?"SMB pendente":grav[i].smbEstado==DVR_SMB_ERRO?"Erro SMB":"Local";
-    snprintf(sub,sizeof sub,"%.1f MB · %s",mb,i18n(smbs));
-    gv_opt(2910+i,"aj_play",grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,sub,rx,340+i*96,520,84);
-    gv_button(2920+i,i18n("Apagar"),"aj_trash-2",rx+536,340+i*96+17,160,0,1);
-  }
-  if(!ngr)gv_label(TXT_ILHA_CORPO,i18n("Nenhuma gravação salva ainda."),rx,348,660,1);
-  gv_button(2930,i18n("Voltar"),"aj_arrow-left",x,852,300,0,0);
-}
 #include "guiav5_doca.inc"
+#include "guiav5_dvr_comp.inc"
+#include "guiav5_multiview.inc"
 #include "guiav5_vod21.inc"
 static void gv_draw_sheet(int err){
   if(gd_folha_ilha(screen)||!strcmp(screen,"numero"))gd_ilha_desenhar(screen);
@@ -4043,33 +3281,7 @@ static int gv_activate(void){
       }
     }
     return 1;}
-  if(!strcmp(screen,"dvr-lista")){
-    if(focus>=2900&&focus<2905){
-      DvrAgendamento ag[8];int nag=dvr_listar_agendados(ag,8),idx=focus-2900;
-      if(idx<nag&&(ag[idx].estado==DVR_AG_PENDENTE||ag[idx].estado==DVR_AG_GRAVANDO)){
-        int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
-        glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
-      }
-    }else if(focus>=2910&&focus<2914){
-      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2910;
-      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
-        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
-        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
-        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
-        dvr_play_pending=1;guia_fechar();g5ui_close();
-      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
-    }else if(focus>=2920&&focus<2924){
-      DvrGravacao grav[8];int ng=dvr_listar_gravacoes(grav,8),idx=focus-2920;
-      if(idx<ng){int ok=dvr_apagar_gravacao(grav[idx].id);glem_aviso_curto(i18n(ok?"Gravação apagada":"Não foi possível apagar"));}
-    }else gv_voltar();
-    return 1;}
-  if(!strcmp(screen,"edremoto-tv")){
-    if(focus==2940){int ok=edremoto_commit();gv_snap_force=1;glem_aviso_curto(i18n(ok?"Alterações aplicadas":"Sem alterações pendentes"));}
-    else if(focus==2941){char st[64];edremoto_descartar();snprintf(st,sizeof st,"{\"s\":\"reset\",\"n\":%u}",++gv_edremoto_reset_seq);celular_status(st);glem_aviso_curto(i18n("Alterações descartadas"));}
-    else if(focus==2942)gv_edremoto_novo();
-    else if(focus==GV_ED_ID_QR){gv_ed_modo=GV_ED_QR;focus=2942;}
-    else gv_voltar();
-    return 1;}
+  if(gv_dvr_comp_activate())return 1;
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
       if(focus==1936){gv_voltar();return 1;}
@@ -4277,6 +3489,7 @@ static void gv_point_focus(int id){
 }
 static int gv_event(SDL_Keycode k,int repeat){
   if(!gv_overlay()&&gd_doca_opcoes_sem_input())return 1;
+  if((!strcmp(screen,"dvr-lista")||!strcmp(screen,"edremoto-tv"))&&gv_dvr_comp_event(k,repeat))return 1;
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
   if(!strcmp(screen,"ajustes")&&gv_arrow(k)){gv_ajustes_move(k);return 1;}
   if(gv_side_open){
@@ -4461,16 +3674,7 @@ static void gv_tick(void){
     else if(SDL_GetTicks()-preview_since>=600&&strcmp(guia_preview_id(),c->id))guia_pedir_preview_id(c->id);
   }else{preview_focus[0]=0;preview_since=SDL_GetTicks();}
   if(gv_ok_desde&&!gv_ok_longo&&segurar_venceu(SDL_GetTicks(),gv_ok_desde,"guia")){gv_ok_longo=1;gv_ok_segurado();}
-  if(!strcmp(screen,"edremoto-tv")){
-    char data[CEL_CORPO_MAX+1];
-    if(celular_pegar(data,sizeof data)){
-      int auto_c=(int)js_num(data,NULL,"auto_commit",0)!=0;
-      int ok=(long)js_num(data,NULL,"reset_seq",-1)==(long)gv_edremoto_reset_seq&&edremoto_aplicar_lote(data,auto_c);
-      if(ok)gv_snap_force=1;
-      {char st[64];snprintf(st,sizeof st,"{\"s\":\"%s\",\"n\":%u}",ok?"ok":"err",gv_edremoto_reset_seq);celular_status(st);}
-      glem_aviso_curto(i18n(ok?(auto_c?"Alterações aplicadas":"Edições recebidas na fila"):"Código inválido ou sem alterações"));
-    }
-  }
+  gv_dvr_comp_tick();
   if(gv_numero[0]&&gv_numero_desde&&SDL_GetTicks()-gv_numero_desde>2000){
     gv_numero_confirmar();
   }

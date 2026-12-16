@@ -316,6 +316,14 @@ static int gs_dvr_esta_agendado(const char *cid, time_t ini) {
 #endif
 }
 
+static int gs_dvr_cancelar(const char *cid, time_t ini) {
+#if defined(NV_DVR_H) || (defined(__has_include) && __has_include("dvr.h"))
+  return dvr_cancelar(cid, ini);
+#else
+  return dvr_cancelar ? dvr_cancelar(cid, ini) : 0;
+#endif
+}
+
 static void gs_dvr_alternar(void) {
   char cid[128], cnome[160], motivo[120] = "";
   if (!gs_dvr_tem_api()) {
@@ -331,7 +339,7 @@ static void gs_dvr_alternar(void) {
     return;
   }
   if (gs_dvr_esta_agendado(cid, gs_selected.inicio)) {
-    int ok = dvr_cancelar ? dvr_cancelar(cid, gs_selected.inicio) : 0;
+    int ok = gs_dvr_cancelar(cid, gs_selected.inicio);
     glem_aviso_curto(i18n(ok ? "Gravação cancelada" : "Não foi possível salvar"));
   } else {
     time_t fim = gs_selected.fim > gs_selected.inicio ? gs_selected.fim : gs_selected.inicio + 7200;
