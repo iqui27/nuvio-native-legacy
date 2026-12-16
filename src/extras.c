@@ -563,7 +563,7 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
                      const char *chave, const char *idioma,
                      int datas, int trailers, int mais, const char *original) {
   char append[80] = "", langs[24] = "", extra[48] = "";
-  if (!serie && datas) snprintf(append, sizeof append, "release_dates");
+  if (datas) snprintf(append, sizeof append, "%s", serie ? "content_ratings" : "release_dates");
   if (trailers) {
     snprintf(append + strlen(append), sizeof append - strlen(append), "%svideos", append[0] ? "," : "");
     idiomasDeVideo(idioma, original, langs, sizeof langs);
@@ -578,6 +578,48 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
            "https://api.themoviedb.org/3", serie ? "tv" : "movie", idT,
            chave, idioma, append[0] ? "&append_to_response=" : "", append, extra);
 }
+
+// Classificacao etaria do append da ficha. Filme usa
+// release_dates.results[].release_dates[].certification; serie usa
+// content_ratings.results[].rating. Preferimos BR, depois US, depois a
+// primeira classificacao nao vazia — o mesmo criterio que o filme ja tinha.
+static void certTmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  const char *sec, *res;
+  char br[12] = "", us[12] = "", qq[12] = "";
+  if (dst && cap) dst[0] = 0;
+  if (!corpo || !dst || !cap) return;
+  sec = strstr(corpo, serie ? "\"content_ratings\"" : "\"release_dates\"");
+  sec = sec ? strchr(sec, '{') : NULL;
+  if (!sec) return;
+  res = js_array(sec, js_fim(sec), "results");
+  while (res) {
+    const char *rf = js_fim(res);
+    char pais[8] = "", c[12] = "";
+    js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
+    if (serie) js_texto(res, rf, "rating", c, sizeof c);
+    else {
+      const char *d = js_array(res, rf, "release_dates");
+      while (d && !c[0]) {
+        const char *df = js_fim(d);
+        js_texto(d, df, "certification", c, sizeof c);
+        d = js_prox(df);
+      }
+    }
+    if (c[0]) {
+      if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
+      else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
+      else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
+    }
+    res = js_prox(rf);
+  }
+  snprintf(dst, cap, "%s", br[0] ? br : us[0] ? us : qq);
+}
+
+#ifdef NUVIO_TRAILER_TEST
+void extras_teste_certificacao_tmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  certTmdb(corpo, serie, dst, cap);
+}
+#endif
 
 // /videos solto: o do hero (temporada 0 = da obra) e o recuo da ficha para a
 // temporada mais recente (/tv/<id>/season/<n>/videos).
@@ -1235,8 +1277,8 @@ static void *buscar(void *arg) {
   // Antes so o filme entrava aqui — a serie ficava sem os logos de rede, sem
   // "Mais como este" do TMDB e sem nada do append. O que muda por tipo: o
   // endpoint (movie x tv), o /find (movie_results x tv_results) e os extras
-  // do append (release_dates so existe em filme; em serie a classificacao e
-  // content_ratings, e ainda nao ha onde mostra-la — o Detalhes e so de filme).
+  // do append (release_dates no filme; content_ratings na serie — a linha de
+  // meta do Detalhe mostra a classificacao dos dois).
   if (parte != 0) {
     const char *chave = desc_chave_tmdb();
     long idCol = 0, idT = tmdbId, idLivro = 0;
@@ -1437,33 +1479,11 @@ static void *buscar(void *arg) {
           } }
         }
 
-        // Classificacao etaria: release_dates.results[] tem um bloco por pais,
-        // e cada bloco tem release_dates[] com `certification`. Preferimos BR;
-        // na falta, US; na falta das duas, a primeira nao-vazia que aparecer.
-        // Muitos paises trazem a chave com string VAZIA, e aceitar a primeira
-        // ocorrencia sem olhar o conteudo enchia o selo de nada.
-        if (!serie && ajustes_tmdb_datas())
-        { const char *res = js_array(corpo, fimC, "results");
-          char br[12] = "", us[12] = "", qq[12] = "";
-          while (res) {
-            const char *rf = js_fim(res);
-            char pais[8] = "", c[12] = "";
-            js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
-            { const char *d = js_array(res, rf, "release_dates");
-              while (d && !c[0]) {
-                const char *df = js_fim(d);
-                js_texto(d, df, "certification", c, sizeof c);
-                d = js_prox(df);
-              } }
-            if (c[0]) {
-              if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
-              else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
-              else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
-            }
-            res = js_prox(rf);
-          }
-          snprintf(fichaCert, sizeof fichaCert, "%s",
-                   br[0] ? br : us[0] ? us : qq); }
+        // Classificacao etaria: o filme usa release_dates e a serie usa
+        // content_ratings, ambos no MESMO corpo da ficha. Muitos paises trazem
+        // a chave vazia; o parser so aceita texto de verdade.
+        if (ajustes_tmdb_datas())
+          certTmdb(corpo, serie, fichaCert, sizeof fichaCert);
 
         // Trailers: videos.results[] (trailersDaFicha).
         if (ajustes_tmdb_trailers())

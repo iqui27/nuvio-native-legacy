@@ -264,6 +264,9 @@ int         extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap)
 int         extras_hero_trailer_idioma_preferido(const char *imdb);  // same, for the hero
 #ifdef NUVIO_TRAILER_TEST
 int         extras_hero_trailer_parse(const char *json, char *dst, unsigned cap);
+void        extras_teste_certificacao_tmdb(const char *corpo, int serie, char *dst, size_t cap);
+void        extras_teste_url_ficha(char *dst, unsigned cap, int serie, long id,
+                                   const char *idioma, int trailers);
 #endif
 
 // AGENDA DA SERIE — quando sai o proximo episodio, e a situacao da serie.
