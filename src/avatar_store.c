@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -47,7 +48,7 @@ typedef struct {
 } AvStoreSlot;
 
 static AvStoreSlot slots[CONTA_PERFIL_MAX];
-static unsigned cacheGeracao = 1;
+static atomic_uint cacheGeracao = ATOMIC_VAR_INIT(1);
 #endif
 
 static const char *contaAtual(void) {
@@ -202,9 +203,13 @@ static void destruirSlot(AvStoreSlot *slot, unsigned ctxAtual) {
 }
 
 static void invalidarSlot(int indice) {
+  // Esta função também é alcançada pelo fio de sync quando outro aparelho
+  // exclui um perfil. glDeleteTextures pertence ao fio dono do contexto; por
+  // isso aqui só avança a geração. avatar_store_textura varre e destrói os
+  // slots vencidos na próxima vez que a UI pedir qualquer avatar.
   if (!indiceValido(indice)) return;
-  unsigned ctx = gfx_ctx_geracao();
-  destruirSlot(&slots[indice - 1], ctx);
+  unsigned g = atomic_fetch_add_explicit(&cacheGeracao, 1, memory_order_acq_rel) + 1;
+  if (!g) atomic_fetch_add_explicit(&cacheGeracao, 1, memory_order_acq_rel);
 }
 #else
 static void invalidarSlot(int indice) { (void)indice; }
@@ -411,8 +416,8 @@ void avatar_store_invalidar(void) {
 #ifndef NV_AVATAR_STORE_SEM_GL
   unsigned ctx = gfx_ctx_geracao();
   for (int i = 0; i < CONTA_PERFIL_MAX; i++) destruirSlot(&slots[i], ctx);
-  cacheGeracao++;
-  if (!cacheGeracao) cacheGeracao = 1;
+  unsigned g = atomic_fetch_add_explicit(&cacheGeracao, 1, memory_order_acq_rel) + 1;
+  if (!g) atomic_store_explicit(&cacheGeracao, 1, memory_order_release);
 #endif
 }
 
@@ -429,19 +434,25 @@ GLuint avatar_store_textura(int indice) {
   char contaHex[17];
   calcularContaHex(contaHex);
   unsigned ctx = gfx_ctx_geracao();
-  AvStoreSlot *slot = &slots[indice - 1];
+  unsigned geracao = atomic_load_explicit(&cacheGeracao, memory_order_acquire);
 
-  if (slot->estado != 0) {
-    if (slot->ctxGeracao != ctx || slot->geracao != cacheGeracao ||
-        strcmp(slot->contaHex, contaHex) != 0) {
-      destruirSlot(slot, ctx);
-    } else {
-      return slot->estado == 1 ? slot->tex : 0u;
+  // A invalidação pode chegar do fio de sync. A varredura aqui mantém toda
+  // destruição GL no fio que já usa o contexto e também cobre slots de perfis
+  // removidos, que nunca seriam consultados de novo individualmente.
+  for (int i = 0; i < CONTA_PERFIL_MAX; i++) {
+    AvStoreSlot *velho = &slots[i];
+    if (velho->estado != 0 &&
+        (velho->ctxGeracao != ctx || velho->geracao != geracao ||
+         strcmp(velho->contaHex, contaHex) != 0)) {
+      destruirSlot(velho, ctx);
     }
   }
 
+  AvStoreSlot *slot = &slots[indice - 1];
+  if (slot->estado != 0) return slot->estado == 1 ? slot->tex : 0u;
+
   snprintf(slot->contaHex, sizeof slot->contaHex, "%s", contaHex);
-  slot->geracao = cacheGeracao;
+  slot->geracao = geracao;
   slot->ctxGeracao = ctx;
   slot->tex = 0u;
   slot->estado = -1;
