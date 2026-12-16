@@ -396,6 +396,39 @@ static void etapaDois(void) {
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
   assert(perfis_arranque_automatico_pronto() && !perfis_sem_escolha());
+
+  // A dispensa automática atravessa só a janela sem snapshot confirmado. Quando
+  // a lista completa volta com PIN no perfil lembrado, a pergunta reaparece; e
+  // o estado não fica preso depois dessa invalidação.
+  perfis_arranque_automatico_manter();
+  perfis_carregar_ativo();
+  assert(!perfis_pin_snapshot_confirmado());
+  assert(perfis_precisa_escolher() == 0);
+  respLocks = "[{\"profile_id\":1,\"pin_enabled\":false},"
+              "{\"profile_id\":2,\"pin_enabled\":true},"
+              "{\"profile_id\":3,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 1);
+  perfis_carregar_ativo();
+  assert(perfis_precisa_escolher() == 1);
+
+  // O mesmo vale para remoção: a janela de revalidação não transforma o perfil
+  // lembrado em escolha explícita nem mantém um ID que a conta confirmou fora.
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  assert(perfis_arranque_automatico_pronto());
+  perfis_arranque_automatico_manter();
+  perfis_carregar_ativo();
+  assert(perfis_precisa_escolher() == 0);
+  respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  assert(perfis_precisa_escolher() == 1);
+  perfis_carregar_ativo();
+  assert(perfis_precisa_escolher() == 1);
+
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
   perfis_lembrar_ultimo_configurar(0);
   assert(perfis_precisa_escolher() == 1);
 
@@ -407,7 +440,7 @@ static void etapaDois(void) {
   perfis_manter_ativo();
   assert(perfis_precisa_escolher() == 0);
   perfis_invalidar_sessao();              // janela real: novo sync zera o snapshot de PIN
-  assert(perfis_precisa_escolher() == 0); // a escolha automática confirmada não reabre a pergunta
+  assert(perfis_precisa_escolher() == 0); // a escolha manual confirmada não reabre a pergunta
   assert(perfis_ativo() == 2);            // manter nao troca ninguem
 
   // 5. Sair da conta leva a lista embora. Deixar o cache no aparelho faria a

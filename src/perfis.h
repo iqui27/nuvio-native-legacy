@@ -134,6 +134,10 @@ void perfis_lembrar_ultimo_configurar(int ligado);
 // existe e está destravado no snapshot de PIN confirmado. O "trocar de perfil"
 // explícito nunca satisfaz isto.
 int perfis_arranque_automatico_pronto(void);
+// Marca a dispensa automática já confirmada sem transformá-la em escolha
+// explícita: ela atravessa apenas a janela de revalidação do sync e volta a
+// exigir escolha se a lista confirmada remover ou proteger o perfil lembrado.
+void perfis_arranque_automatico_manter(void);
 
 // 1 quando o Voltar pode dispensar a tela sem escolha explicita: ha um perfil
 // gravado da sessao anterior E ele nao esta atras de um PIN. Sem esta segunda

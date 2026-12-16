@@ -50,6 +50,7 @@ extern void sensebyok_esquecer_tudo(void);
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
 static atomic_int pinEstadoConfirmado;
+static atomic_int arranqueAutomaticoMantido;
 static pthread_mutex_t sessaoTrava;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
 static void (*sessaoAntes)(void);
@@ -649,15 +650,24 @@ void perfis_definir_ativo(int indice) {
   servidores_perfil_trocou();
   escolhido = 1;
   gravado = 1;
+  atomic_store_explicit(&arranqueAutomaticoMantido, 0, memory_order_release);
   snprintf(linha, sizeof linha, "%d\n", indice);
   dados_gravar(ARQ_ATIVO, linha);
   printf("[perfis] perfil ativo: %d\n", indice);
   if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 
-void perfis_manter_ativo(void) { escolhido = 1; }
+void perfis_manter_ativo(void) {
+  escolhido = 1;
+  atomic_store_explicit(&arranqueAutomaticoMantido, 0, memory_order_release);
+}
+void perfis_arranque_automatico_manter(void) {
+  if (perfis_arranque_automatico_pronto())
+    atomic_store_explicit(&arranqueAutomaticoMantido, 1, memory_order_release);
+}
 void perfis_exigir_escolha(void) {
   escolhido = gravado = 0;
+  atomic_store_explicit(&arranqueAutomaticoMantido, 0, memory_order_release);
   trava_invalidar_autorizacoes();
   dados_apagar(ARQ_ATIVO);
 }
@@ -675,9 +685,16 @@ int perfis_arranque_automatico_pronto(void) {
 }
 
 int perfis_precisa_escolher(void) {
-  // Keep the session unconfirmed: a later server list that removes/locks the
-  // saved profile must still reopen the chooser. Explicit Switch profile uses
-  // perfis_sem_escolha(), so this opt-in cannot close that screen underneath it.
+  // A dispensa automática não é uma escolha explícita. Ela só atravessa a
+  // janela em que um novo sync ainda não confirmou as travas; quando a lista
+  // completa volta, o perfil lembrado é reavaliado e uma remoção/PIN reabre a
+  // pergunta. Explicit Switch profile uses perfis_sem_escolha(), so this
+  // opt-in cannot close that screen underneath it.
+  if (!escolhido && atomic_load_explicit(&arranqueAutomaticoMantido, memory_order_acquire)) {
+    if (!perfis_pin_snapshot_confirmado()) return 0;
+    if (!perfis_arranque_automatico_pronto())
+      atomic_store_explicit(&arranqueAutomaticoMantido, 0, memory_order_release);
+  }
   if (perfis_arranque_automatico_pronto()) return 0;
   return !escolhido && !perfis_sem_escolha();
 }
@@ -922,6 +939,7 @@ void perfis_esquecer(void) {
   pthread_mutex_unlock(&sessaoTrava);
   escolhido = 0;
   gravado = 0;
+  atomic_store_explicit(&arranqueAutomaticoMantido, 0, memory_order_release);
   dados_apagar(ARQ_ATIVO);
   // O cache da LISTA sai junto. Ele guarda os nomes das pessoas da conta
   // anterior e as URLs dos avatares delas — deixa-lo no aparelho faria a tela

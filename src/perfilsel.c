@@ -1554,10 +1554,10 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();
     if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
         (perfis_sem_escolha() || arranquePronto)) {
-      // A dispensa automática é a escolha desta sessão: o sync seguinte zera o
-      // snapshot de PIN enquanto busca os perfis, e sem isto a home reabriria
-      // a pergunta nessa janela mesmo com o perfil lembrado já confirmado.
-      if (arranquePronto) perfis_manter_ativo();
+      // A dispensa automática atravessa a revalidação seguinte sem virar
+      // escolha explícita: o sync zera o snapshot de PIN enquanto busca os
+      // perfis, mas a lista confirmada ainda pode remover/proteger o perfil.
+      if (arranquePronto) perfis_arranque_automatico_manter();
       concluido = 1;
     }
   }
