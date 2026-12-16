@@ -188,6 +188,14 @@ static int obraDeAssistindo(const char *p, const char *f, int anime,
 // ------------------------------------------------------------ leitores puros
 
 int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) {
+  return simkl_ler_playback_ids(json, dst, ids, NULL, max);
+}
+
+// Como simkl_ler_playback, mas guarda tambem o ids.simkl numerico de cada
+// obra pausada: e a prova de mesma obra quando outra ponta se apresenta so
+// com "simkl:NNN" — o imdb da chave nao bate, mas o anime e o mesmo.
+int simkl_ler_playback_ids(const char *json, CatItem *dst, long long *ids,
+                           long long *simklIds, int max) {
   const char *p;
   int n = 0;
   if (!json || !dst) return 0;
@@ -202,6 +210,14 @@ int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) 
     else if (objetoRaiz(p, f, "anime", &oi, &of)) serie = anime = 1;
     else continue;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) continue;
+    if (simklIds) {
+      const char *ii, *ifim;
+      long long sid = 0;
+      double sn;
+      if (objetoRaiz(oi, of, "ids", &ii, &ifim) && (sn = js_num(ii, ifim, "simkl", 0)) > 0)
+        sid = (long long)sn;
+      simklIds[n] = sid;
+    }
     if (serie) {
       int t = 0, e = 0;
       if (!objetoRaiz(p, f, "episode", &ei, &ef)) continue;
@@ -2474,7 +2490,8 @@ int simkl_continuar(CatItem *saida, int max) {
   if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
     free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
-  n = simkl_ler_playback(cPlay, saida, ids, max);
+  long long simklPausados[SMK_PLAY_MAX] = {0};
+  n = simkl_ler_playback_ids(cPlay, saida, ids, simklPausados, max);
   int nPausados = n;
   prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
   nP = prox && ajustes_cw_proximo() ? simkl_ler_assistindo(cAssist, prox, SMK_PLAY_MAX) : 0;
@@ -2527,7 +2544,16 @@ int simkl_continuar(CatItem *saida, int max) {
   }
   for (k = 0; k < nP; k++) {
     int ja = 0, alvo;
-    for (i = 0; i < n && !ja; i++) ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
+    long long simklCand = 0;
+    // A mesma obra pode se apresentar com namespaces diferentes nas pontas:
+    // o playback traz imdb (e o id numerico do Simkl em ids[]), a fatia traz
+    // so "simkl:NNN". O numero e prova exata de mesma obra — sem ele, a
+    // sugestao entrava duplicada ao lado do episodio pausado.
+    if (!strncmp(prox[k].imdb, "simkl:", 6)) simklCand = strtoll(prox[k].imdb + 6, NULL, 10);
+    for (i = 0; i < n && !ja; i++) {
+      ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
+      if (!ja && simklCand > 0 && i < nPausados && simklPausados[i] == simklCand) ja = 1;
+    }
     if (ja) {
       printf("[simkl] watching id=%s: dropped (already in resume row)\n", prox[k].imdb);
       continue;

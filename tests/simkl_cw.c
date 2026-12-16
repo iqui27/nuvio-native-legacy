@@ -169,7 +169,7 @@ static const char *PLAYBACK =
   "\"slug\":\"inception\",\"tmdb\":\"27205\",\"imdb\":\"tt1375666\"}}},"
   "{\"id\":125,\"progress\":30,\"paused_at\":\"2024-01-14T09:00:00Z\",\"type\":\"episode\","
   "\"episode\":{\"season\":1,\"number\":40,\"tvdb_season\":2,\"tvdb_number\":3},"
-  "\"anime\":{\"title\":\"Attack on Titan\",\"ids\":{\"mal\":16498,\"imdb\":\"tt2560140\"}}},"
+  "\"anime\":{\"title\":\"Attack on Titan\",\"ids\":{\"mal\":16498,\"simkl\":98765,\"imdb\":\"tt2560140\"}}},"
   "{\"id\":126,\"progress\":20,\"paused_at\":\"2024-01-13T09:00:00Z\",\"type\":\"episode\","
   "\"episode\":{\"season\":1,\"number\":7},"
   "\"anime\":{\"title\":\"So AniDB\",\"ids\":{\"mal\":1,\"imdb\":\"tt0000001\"}}},"
@@ -222,8 +222,9 @@ static const char *PTW_ANIME =
   "\"anime\":{\"title\":\"Cyberpunk\",\"ids\":{\"imdb\":\"tt12590266\"}}}]}";
 static const char *FEITO_ANIME = "{\"anime\":[]}";
 // Cenario de lotacao: a fatia pode ser trocada por uma resposta inflada.
-static const char *PTW_SERIES_OVR;
+static const char *PTW_SERIES_OVR, *PTW_ANIME_OVR;
 static const char *ptwSeriesAtiva(void) { return PTW_SERIES_OVR ? PTW_SERIES_OVR : PTW_SERIES; }
+static const char *ptwAnimeAtiva(void) { return PTW_ANIME_OVR ? PTW_ANIME_OVR : PTW_ANIME; }
 // Titles on hold, dropped, or shows completed: empty unless a test fills them.
 static const char *HOLD = "{}", *DROPPED = "{}", *FEITO_SERIES = "{}";
 static const char *WATCHED_HISTORY =
@@ -298,7 +299,7 @@ static char *bibliotecaFalsa(void) {
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { FEITO_SERIES, "completed" },
       { WATCHING, "watching" }, { ptwSeriesAtiva(), "plantowatch" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { WATCHING_ANIME, "watching" },
-      { PTW_ANIME, "plantowatch" }, { FEITO_ANIME, "completed" }, { WATCHED_HISTORY, NULL } },
+      { ptwAnimeAtiva(), "plantowatch" }, { FEITO_ANIME, "completed" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { PTW_FILMES, "plantowatch" },
       { WATCHED_HISTORY, NULL } } };
   size_t tam = 32;
@@ -515,7 +516,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   if (!strncmp(r, "/sync/all-items/anime/", 22)) {
     batidas[8]++;
     if (!strcmp(r, "/sync/all-items/anime/watching"))    return strdup(WATCHING_ANIME);
-    if (!strcmp(r, "/sync/all-items/anime/plantowatch")) return strdup(PTW_ANIME);
+    if (!strcmp(r, "/sync/all-items/anime/plantowatch")) return strdup(ptwAnimeAtiva());
     if (!strcmp(r, "/sync/all-items/anime/completed"))   return strdup(FEITO_ANIME);
   }
   batidas[7]++;
@@ -709,6 +710,38 @@ static void retomada(void) {
   assert(batidas[6] == 1 && !strcmp(ultimaRota, "/sync/playback/124"));
   assert(simkl_playback_remover("tt9999999") == 0);   // nao veio do Simkl
   OK("tirar da retomada: DELETE /sync/playback/124");
+}
+
+static void retomadaDupAlias(void) {
+  // Regressao pos-#714 (comentario do PR 1136): o playback de Attack on Titan
+  // traz imdb E simkl; o plantowatch traz SO o mesmo simkl — e o mesmo anime.
+  // Nao pode entrar duplicado: so o episodio pausado, com o progresso dele.
+  static const char *ptwAlias =
+    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    "\"next_to_watch\":\"S02E04\",\"anime\":{\"title\":\"Attack on Titan\","
+    "\"ids\":{\"simkl\":98765}}},"
+    // Controle: obra DISTINTA so com simkl tem de continuar entrando.
+    "{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-15T20:00:00Z\","
+    "\"next_to_watch\":\"S01E02\",\"anime\":{\"title\":\"Outra Obra\","
+    "\"ids\":{\"simkl\":55555}}}]}";
+  CatItem v[12];
+  int n, i, pausado = 0, dup = 0, outra = 0;
+  PTW_ANIME_OVR = ptwAlias;
+  memset(batidas, 0, sizeof batidas);
+  n = simkl_continuar(v, 12);
+  PTW_ANIME_OVR = NULL;
+  assert(n > 0 && n <= 12);
+  for (i = 0; i < n; i++) {
+    if (!strcmp(v[i].imdb, "tt2560140:2:3")) {
+      pausado++;
+      assert(v[i].progresso == 30); // o progresso real do pause sobrevive
+    }
+    if (!strncmp(v[i].imdb, "simkl:98765", 11)) dup++;
+    if (!strncmp(v[i].imdb, "simkl:55555", 11)) outra++;
+  }
+  assert(pausado == 1); // uma so entrada para o anime
+  assert(dup == 0);     // a sugestao duplicada nao entra
+  assert(outra == 1);   // obra distinta so com simkl segue entrando
 }
 
 static void retomadaCheia(void) {
@@ -1310,6 +1343,7 @@ int main(int argc, char **argv) {
   assert(deltaContado);
   OK("delta: the log counts the delta's items, a new one included");
   // Por ultimo: a resposta inflada fica no cache sem afetar os demais cenarios.
+  retomadaDupAlias();
   retomadaCheia();
   OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
   printf("simkl_cw: tudo ok\n");
