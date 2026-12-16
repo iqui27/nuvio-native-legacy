@@ -1716,8 +1716,27 @@ static int expIdx(void);
 static float expExtra(void);
 static float expExtraBloco(void);
 // Poe cada linha no lugar: secoes, filas, colunas.
+/* atualizacao 15/12 §3: a troca de estilo dissolve o layout antigo no novo
+   em 240 ms. montarLayout guarda a geometria de antes da troca. */
+typedef struct { float lx, ly, lw, lh; } SPGeo;
+static SPGeo *geoVelha;
+static int geoVelhaN, geoVelhaCap, geoVelhaEstilo = -1, layoutEstilo = -1;
+static Uint32 geoVelhaT0;
 static void montarLayout(void) {
   int estilo = sorg_estilo(), cols = 1, i, col = 0, fila = -1, gAnt = -999;
+  if (layoutEstilo >= 0 && layoutEstilo != estilo && nLinhas > 0 && !ajustes_animacoes_reduzidas()) {
+    if (nLinhas > geoVelhaCap) {
+      SPGeo *g = realloc(geoVelha, sizeof *g * (size_t)nLinhas);
+      if (g) { geoVelha = g; geoVelhaCap = nLinhas; }
+    }
+    if (nLinhas <= geoVelhaCap) {
+      for (i = 0; i < nLinhas; i++)
+        geoVelha[i] = (SPGeo){ linhas[i].lx, linhas[i].ly, linhas[i].lw, linhas[i].lh };
+      geoVelhaN = nLinhas; geoVelhaEstilo = layoutEstilo; geoVelhaT0 = SDL_GetTicks();
+      if (!geoVelhaT0) geoVelhaT0 = 1;
+    }
+  }
+  layoutEstilo = estilo;
   int catVazias = grupoAtual == SORG_GRUPO_CATEGORIA;
   int proximaCat = 0;   // categorias vazias entram na ordem, entre as cheias
   float w = SP_INTERNO, h = SP_LINHA_SALVO, passo = SP_PASSO, vao = 0.0f, y = 0.0f;
@@ -6389,7 +6408,15 @@ static void senseDesenharEnviar(GfxRect b, float a) {
 }
 /* D8-08 (G175v): ao voltar do painel, "Sua frase continua no campo." */
 static float senseDesenharNota(float x, float y, float w, float a) {
-  if (!senseFraseVoltou || !senseFrase[0]) return y;
+  /* atualizacao 15/12 §3: o aviso entra em 180 ms (reduzido: direto). */
+  static int vivo;
+  static Uint32 t0;
+  if (!senseFraseVoltou || !senseFrase[0]) { vivo = 0; return y; }
+  if (!vivo) { vivo = 1; t0 = SDL_GetTicks(); }
+  if (!ajustes_animacoes_reduzidas()) {
+    float u = (float)(SDL_GetTicks() - t0) / 180.0f;
+    if (u < 1.0f) a *= 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+  }
   { GfxRect n = { x, y + 12.0f, w, 40.0f };
     gfx_cor(n, 12.0f / n.h, 1, 1, 1, 0.05f * a);
     gfx_icone((GfxRect){ n.x + 14.0f, n.y + 10.0f, 20.0f, 20.0f }, "aj_corner-up-left", 0xC8 / 255.0f, 0xD0 / 255.0f, 0xE0 / 255.0f, a);
@@ -7617,15 +7644,28 @@ static void desenharPainel(Uint32 agora) {
     { int estilo = sorg_estilo();
       int ex = expIdx();
       int lista = estilo == SORG_ESTILO_LISTA;
-      /* atualizacao 15/12 §3: troca de estilo por dissolucao em 240 ms (o
-         layout novo nasce do fundo); reduzido: direto. */
-      static int estiloAnt = -1;
-      static Uint32 estiloT0;
+      /* atualizacao 15/12 §3: troca de estilo por dissolucao em 240 ms com
+         1-(1-t)^3: o layout antigo sai enquanto o novo entra. Foco logico ja
+         no alvo. Reduzido: direto (montarLayout nao guarda o antigo). */
       float aEst = 1.0f;
-      if (estiloAnt != estilo) { if (estiloAnt >= 0) estiloT0 = SDL_GetTicks(); estiloAnt = estilo; }
-      if (estiloT0 && !ajustes_animacoes_reduzidas()) {
-        float t = (float)(SDL_GetTicks() - estiloT0) / 240.0f;
-        if (t >= 1.0f) estiloT0 = 0; else aEst = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+      if (geoVelhaT0) {
+        float t = (float)(SDL_GetTicks() - geoVelhaT0) / 240.0f;
+        if (t >= 1.0f || ajustes_animacoes_reduzidas() || geoVelhaN != nLinhas) geoVelhaT0 = 0;
+        else aEst = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+      }
+      if (geoVelhaT0 && aEst < 1.0f) {
+        float av = a * (1.0f - aEst);
+        for (i = 0; i < nLinhas; i++) {
+          SPLinha guarda = linhas[i];
+          float cy = y + geoVelha[i].ly;
+          if (cy + geoVelha[i].lh < listaTopo() || cy > base) continue;
+          linhas[i].lx = geoVelha[i].lx; linhas[i].ly = geoVelha[i].ly;
+          linhas[i].lw = geoVelha[i].lw; linhas[i].lh = geoVelha[i].lh;
+          if (geoVelhaEstilo == SORG_ESTILO_GRADE) desenhaCelulaGrade(i, x, cy, av);
+          else if (geoVelhaEstilo == SORG_ESTILO_PAISAGEM) desenhaCelulaPaisagem(i, x, cy, av);
+          else { linhaDono = 1; desenhaLinha(i, x, cy, av); linhaDono = 0; }
+          linhas[i] = guarda;
+        }
       }
       float extra = ex >= 0 ? (lista ? expExtra() : expExtraBloco()) : 0.0f;
       for (i = 0; i < nLinhas; i++) {
