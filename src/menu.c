@@ -552,9 +552,9 @@ const char *menu_rotulo(int d) {
   return (d >= 0 && d < MENU_N) ? ROTULOS[d] : "";
 }
 
-// Confirma o destaque e recolhe. DIREITA tambem passa por aqui: no aparelho a
-// barra nao "cancela" ao sair pela direita — o item destacado e o que o usuario
-// esta olhando, e desfazer a escolha no caminho de volta seria surpresa.
+// Confirma o destaque e recolhe. Na TV, DIREITA nao passa por aqui (#750):
+// e o caminho de volta ao conteudo, inclusive quando o controle magico deixou
+// outra linha em destaque por acidente.
 static int tvPastaDoFoco(int foco);
 static int tvPastasTotal(const int **v);
 static int desktopStreaming;
@@ -683,9 +683,12 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
 
-  // Por cima da pagina do titulo, DIREITA e o caminho de volta para ela (dono,
-  // 03/10): escolher ali fecharia a pagina so por sair da barra.
-  if (k == SDLK_RIGHT && sobre) { menu_fechar(); return; }
+  // DIREITA devolve o foco ao conteudo sem escolher (#750). Por cima da
+  // pagina do titulo ja era assim; agora vale na barra comum da TV tambem.
+  // Apenas OK confirma a linha destacada. No desktop a seta mantem o atalho
+  // antigo de confirmar na barra comum, porque a navegacao principal ali e
+  // pointer-first.
+  if (k == SDLK_RIGHT && (sobre || !layout_desktop_ativo())) { menu_fechar(); return; }
   if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     escolher();
     if (conta && k != SDLK_RIGHT) contaSoltarOk = 1;

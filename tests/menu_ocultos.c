@@ -15,6 +15,13 @@ static void tecla(SDL_Keycode k) {
   e.key.keysym.sym = k;
   menu_evento(&e);
 }
+static void soltar(SDL_Keycode k) {
+  SDL_Event e;
+  SDL_memset(&e, 0, sizeof e);
+  e.type = SDL_KEYUP;
+  e.key.keysym.sym = k;
+  menu_evento(&e);
+}
 
 // Abre a barra, desce `n` vezes e confirma: devolve o destino escolhido.
 static int descer(int n) {
@@ -23,7 +30,7 @@ static int descer(int n) {
   menu_definir_destino(MENU_INICIO);
   menu_abrir();
   for (i = 0; i < n; i++) tecla(SDLK_DOWN);
-  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); soltar(SDLK_RETURN);   // Buscar confirma na soltura do OK
   return menu_destino();
 }
 
@@ -50,11 +57,11 @@ int main(void) {
   assert(descer(5) == MENU_AJUSTES);
   // Subindo a partir dos Ajustes tambem pula.
   menu_fechar(); menu_definir_destino(MENU_AJUSTES); menu_abrir();
-  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RIGHT);
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN);
   assert(menu_destino() == MENU_BIBLIOTECA);
   // Com o destino em vigor escondido, abrir a barra cai no Inicio.
   menu_fechar(); menu_definir_destino(MENU_GUIA); menu_abrir();
-  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
   assert(menu_destino() == MENU_INICIO);
 
   // MENU OVER A LAYER (the title page, owner 03/10): Right/Back only hand the
@@ -79,10 +86,11 @@ int main(void) {
   for (int i = 0; i < 200; i++) menu_atualizar(0.016f, 0);
   menu_abrir_sobre(0); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   assert(menu_escolheu() && menu_mudou_destino() && menu_destino() == MENU_EXPLORAR);
-  // A plain open keeps Right = choose.
+  // A plain open keeps Right = back to content without choosing (#750).
+  menu_fechar(); menu_definir_destino(MENU_INICIO);
   for (int i = 0; i < 200; i++) menu_atualizar(0.016f, 0);
   menu_abrir(); assert(!menu_sobre()); tecla(SDLK_RIGHT);
-  assert(menu_escolheu());
+  assert(!menu_aberto() && !menu_escolheu() && menu_destino() == MENU_INICIO);
 
   unlink(caminho);
   { char t[700]; snprintf(t, sizeof t, "%s/ajustes.tmp", dir); unlink(t);
