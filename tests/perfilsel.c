@@ -173,6 +173,8 @@ static int redeCaida;
 // Corrida determinística da sincronização atrasada: o fio 1 trava na segunda
 // RPC até a edição local publicar a lista nova.
 static int corridaAtiva, corridaTravado, corridaLiberar, corridaResultado = -1;
+static int corridaNovoLocks;
+static atomic_int corridaNovoResultado;
 static pthread_mutex_t corridaTrava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t corridaSinal = PTHREAD_COND_INITIALIZER;
 static __thread int corridaPapel;
@@ -206,7 +208,12 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
   const char *r = NULL;
   if (status) *status = 200;
   if (!strcmp(funcao, "get_sync_owner")) r = "\"441bf572-0000-4000-8000-000000000000\"";
-  else if (!strcmp(funcao, "sync_push_profiles")) r = "[]";
+  else if (!strcmp(funcao, "sync_push_profiles")) {
+    // A consulta atrasada continua retida mesmo depois do push. Assim a
+    // regressão exercita a ordem originalmente ruim: releitura da edição
+    // primeiro, resposta velha do sync só depois.
+    r = "[]";
+  }
   else if (!strcmp(funcao, "sync_pull_profiles")) {
     r = corridaAtiva && corridaPapel == 1 ? PERFIS_JSON : respPerfis;
   }
@@ -219,6 +226,12 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
       pthread_mutex_unlock(&corridaTrava);
       r = LOCKS_JSON;
     } else {
+      if (corridaAtiva && corridaPapel == 2) {
+        pthread_mutex_lock(&corridaTrava);
+        corridaNovoLocks = 1;
+        pthread_cond_broadcast(&corridaSinal);
+        pthread_mutex_unlock(&corridaTrava);
+      }
       r = respLocks;
     }
   }
@@ -253,6 +266,13 @@ static void corridaEsperarTravado(void) {
   assert(0 && "sync atrasado nao chegou a consulta de PINs");
 }
 
+static void *fioSyncNovo(void *arg) {
+  (void)arg;
+  corridaPapel = 2;
+  atomic_store(&corridaNovoResultado, perfis_puxar());
+  return NULL;
+}
+
 static void regressaoSyncAtrasadoNaoApagaAvatar(void) {
   PerfisPush push[CONTA_PERFIL_MAX];
   pthread_t fio;
@@ -284,6 +304,49 @@ static void regressaoSyncAtrasadoNaoApagaAvatar(void) {
   assert(perfis_n() == 4);
   for (int i = 0; i < avatarApagadosN; i++) assert(avatarApagados[i] != 4);
   puts("sync atrasado pos-criacao: avatar do perfil novo preservado");
+}
+
+static void regressaoPublicacaoSegueOrdem(void) {
+  pthread_t velho, novo;
+  respPerfis = PERFIS_JSON;
+  respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  corridaAtiva = 1;
+  corridaTravado = corridaLiberar = 0;
+  corridaNovoLocks = 0;
+  corridaResultado = -1;
+  atomic_store(&corridaNovoResultado, -1);
+  assert(pthread_create(&velho, NULL, fioSyncAtrasado, NULL) == 0);
+  corridaEsperarTravado();
+
+  respPerfis = COM_QUARTO_JSON;
+  respLocks = COM_QUARTO_LOCKS;
+  assert(pthread_create(&novo, NULL, fioSyncNovo, NULL) == 0);
+  for (int i = 0; i < 2000; i++) {
+    pthread_mutex_lock(&corridaTrava);
+    int pronto = corridaNovoLocks;
+    pthread_mutex_unlock(&corridaTrava);
+    if (pronto) break;
+    usleep(1000);
+    assert(i + 1 < 2000);
+  }
+  // O segundo pull já terminou a rede, mas não pode publicar antes do primeiro.
+  usleep(20000);
+  assert(atomic_load(&corridaNovoResultado) == -1);
+  assert(perfis_n() == 3);
+
+  pthread_mutex_lock(&corridaTrava);
+  corridaLiberar = 1;
+  pthread_cond_broadcast(&corridaSinal);
+  pthread_mutex_unlock(&corridaTrava);
+  assert(pthread_join(velho, NULL) == 0);
+  assert(pthread_join(novo, NULL) == 0);
+  corridaAtiva = 0;
+
+  assert(corridaResultado == 3);
+  assert(atomic_load(&corridaNovoResultado) == 4);
+  assert(perfis_n() == 4);
+  puts("sync concorrente: publicacao segue a ordem de inicio");
 }
 
 // -----------------------------------------------------------------------------
@@ -573,6 +636,7 @@ static void etapaDois(void) {
   assert(perfis_precisa_escolher() == 0);
 
   regressaoSyncAtrasadoNaoApagaAvatar();
+  regressaoPublicacaoSegueOrdem();
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
 

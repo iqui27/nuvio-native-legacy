@@ -349,14 +349,14 @@ static void testarCriacaoInfantil(void) {
   perfisedit_fechar();
   assert(!aberto);
   snprintf(pushResposta, sizeof pushResposta, "[{\"profile_index\":1,\"name\":\"Controle\"}]");
-  assert(perfis_puxar() == 1);
-  conferirControle();
-  char *cache = dados_ler("perfis.txt");
-  assert(cache && strstr(cache, "Controle"));
   pthread_mutex_lock(&stubTrava);
   pullRetido = 0;
   pthread_cond_signal(&sinalPull);
   pthread_mutex_unlock(&stubTrava);
+  assert(perfis_puxar() == 1);
+  conferirControle();
+  char *cache = dados_ler("perfis.txt");
+  assert(cache && strstr(cache, "Controle"));
   aguardarEditor();
   assert(perfis_sessao_atual(sessao) && !aberto);
   assert(pushTentativas == 1 && pullTentativas == 3);

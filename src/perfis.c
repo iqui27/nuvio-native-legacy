@@ -65,6 +65,13 @@ enum {
   ARRANQUE_AUTO_ESCOLHIDO = 3
 };
 static pthread_mutex_t sessaoTrava;
+typedef struct PullOrdem {
+  uint64_t mutacao;
+  struct PullOrdem *proximo;
+} PullOrdem;
+static pthread_mutex_t pullOrdemTrava;
+static pthread_cond_t pullOrdemSinal;
+static PullOrdem *pullFila;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
 static void (*sessaoAntes)(void);
 static void sessaoTravaIniciar(void) {
@@ -73,6 +80,8 @@ static void sessaoTravaIniciar(void) {
   pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&sessaoTrava, &attr);
   pthread_mutexattr_destroy(&attr);
+  pthread_mutex_init(&pullOrdemTrava, NULL);
+  pthread_cond_init(&pullOrdemSinal, NULL);
 }
 uint64_t perfis_sessao_geracao(void) {
   return atomic_load_explicit(&sessaoGeracao, memory_order_acquire);
@@ -173,7 +182,6 @@ typedef struct {
   int usarIdentidade;
   char usuario[80], jwt[3000];
   int legado;
-  uint64_t ordem;
   const atomic_uint *edicao;
   unsigned geracaoEdicao;
   pthread_mutex_t *travaEdicao;
@@ -375,14 +383,54 @@ static int pedidoTravar(const PedidoPerfis *p) {
   return p->usarIdentidade ? perfis_identidade_travar(p->identidade)
                            : perfis_sessao_travar(p->sessao);
 }
-static uint64_t consultaOrdem; // sob sessaoTrava: o pull periódico mais antigo que outro já iniciado não publica
-
 static void mutacaoAvancar(void) {
   uint64_t g = atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel) + 1;
   if (!g) atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel);
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pthread_mutex_lock(&pullOrdemTrava);
+  pthread_cond_broadcast(&pullOrdemSinal);
+  pthread_mutex_unlock(&pullOrdemTrava);
 }
 
-static int puxarPerfis(PedidoPerfis *pedido) {
+static void pullEntrarFila(PullOrdem *no) {
+  no->mutacao = atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
+  no->proximo = NULL;
+  pthread_mutex_lock(&pullOrdemTrava);
+  PullOrdem **fim = &pullFila;
+  while (*fim) fim = &(*fim)->proximo;
+  *fim = no;
+  pthread_mutex_unlock(&pullOrdemTrava);
+}
+
+static int pullInvalidado(const PullOrdem *no) {
+  return no->mutacao != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
+}
+
+static void pullAguardarVez(const PullOrdem *no) {
+  pthread_mutex_lock(&pullOrdemTrava);
+  for (;;) {
+    int esperar = 0;
+    for (PullOrdem *antes = pullFila; antes && antes != no; antes = antes->proximo) {
+      // Uma leitura que uma mutação local já invalidou nunca vai publicar;
+      // esperar por ela só acrescentaria latência ao envio do usuário.
+      if (!pullInvalidado(antes)) { esperar = 1; break; }
+    }
+    if (!esperar) break;
+    pthread_cond_wait(&pullOrdemSinal, &pullOrdemTrava);
+  }
+  pthread_mutex_unlock(&pullOrdemTrava);
+}
+
+static void pullSairFila(PullOrdem *no) {
+  pthread_mutex_lock(&pullOrdemTrava);
+  PullOrdem **atual = &pullFila;
+  while (*atual && *atual != no) atual = &(*atual)->proximo;
+  if (*atual) *atual = no->proximo;
+  pthread_cond_broadcast(&pullOrdemSinal);
+  pthread_mutex_unlock(&pullOrdemTrava);
+}
+
+static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   char *r;
   int st = 0;
   const char *p;
@@ -392,9 +440,7 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   int novos, publicarCache = 0, snapshotPins = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
-  mutacaoVista = atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
-  pedido->ordem = ++consultaOrdem;
-  if (!pedido->ordem) pedido->ordem = ++consultaOrdem;
+  mutacaoVista = ordemPull->mutacao;
   memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
   { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
@@ -530,16 +576,13 @@ static int puxarPerfis(PedidoPerfis *pedido) {
 
   publicarCache = 1;
 publicar:
+  // Publicações seguem a ordem de início das leituras, ainda que as respostas
+  // cheguem fora de ordem. Assim uma releitura do editor não é descartada por
+  // um sync posterior nem sobrescreve uma lista mais nova que ele já publicou.
+  pullAguardarVez(ordemPull);
   if (!pedidoTravar(pedido)) return 0;
   if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
-  // A releitura protegida pela edição é causalmente posterior ao push: sem
-  // esta exceção, um ciclo periódico iniciado depois a faria ser descartada e
-  // o editor voltaria a operar sobre a lista antiga. Pulls comuns continuam
-  // fora de ordem; mutações locais continuam invalidando qualquer leitura que
-  // já estava em voo.
-  int releituraEdicao = pedido->travaEdicao != NULL;
   if (!pedidoPerfisAtual(pedido) ||
-      (!releituraEdicao && pedido->ordem != consultaOrdem) ||
       mutacaoVista != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire)) {
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();
@@ -583,6 +626,15 @@ publicar:
       avatar_store_apagar_perfil(avataresOrfaos[i]);
 #endif
   if (sensesofa_reavaliar) sensesofa_reavaliar();
+  return quantidade;
+}
+
+static int puxarPerfis(PedidoPerfis *pedido) {
+  PullOrdem ordemPull;
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  pullEntrarFila(&ordemPull);
+  int quantidade = puxarPerfisInterno(pedido, &ordemPull);
+  pullSairFila(&ordemPull);
   return quantidade;
 }
 
