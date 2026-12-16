@@ -585,6 +585,11 @@ static void copiaCampo(const char *p, char *dst, size_t tam) {
  * estilo tambem, reescrevemos so o campo Text dos Dialogue: tags de override
  * ficam intactas, \N volta como \N, e um evento que era so anotacao SDH some.
  * Eventos de desenho sem texto visivel original nunca sao descartados aqui. */
+static int sdhTemPrefixo(const char *linha, const char *prefixo) {
+  while (*linha == ' ' || *linha == '\t') linha++;
+  return !strncasecmp(linha, prefixo, strlen(prefixo));
+}
+
 static int sdhVisivel(const char *s) {
   while (*s) {
     if (!isspace((unsigned char)*s)) return 1;
@@ -651,11 +656,11 @@ char *legenda_limpar_sdh_ass_documento(const char *corpo) {
     { char *q = strchr(linha, '\r'); if (q) *q = 0; }
     n = strlen(linha);
     if (linha[0] == '[') secao = !strncasecmp(linha, "[Events]", 8) ? 3 : 0;
-    if (secao == 3 && !strncasecmp(trim(linha), "Format:", 7)) {
+    if (secao == 3 && sdhTemPrefixo(linha, "Format:")) {
       int k = colunaDe(linha, "Text");
       if (k >= 0) cTexto = k;
     }
-    if (secao == 3 && !strncasecmp(trim(linha), "Dialogue:", 9)) {
+    if (secao == 3 && sdhTemPrefixo(linha, "Dialogue:")) {
       const char *pt = campoAss(linha, cTexto);
       if (pt) {
         int tinha = 0, restou = 0;

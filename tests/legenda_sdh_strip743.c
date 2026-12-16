@@ -109,6 +109,16 @@ int main(void) {
     free(doc);
   }
 
+  /* Espacos finais de metadados nao podem virar NUL no meio do documento. */
+  { static const char espacos[] =
+      "[Script Info]\n[Events]\nFormat: Start, End, Style, Text   \n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,Hello\n";
+    char *doc = legenda_limpar_sdh_ass_documento(espacos);
+    ok(doc && strstr(doc, "Format: Start") && strstr(doc, "Dialogue:") && strstr(doc, "Hello"),
+       "ASS com espacos finais preserva falas");
+    free(doc);
+  }
+
   /* O mesmo filtro vale para o texto simples extraido de Dialogue ASS. */
   { static const char ass[] =
       "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n"
