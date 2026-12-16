@@ -1152,6 +1152,29 @@ static void vitrineEndToEnd52(void) {
     assert(collection->nSources == 52 && source == 51);
     assert(!strcmp(fonteAtual()->catId, "catalog51"));
     assert(!strcmp(openedGenre, "Genero 51")); }
+
+  // Dois addons podem usar o mesmo type/catId na pasta. A abertura avulsa
+  // casou por base+type+id; a escolha da fonte tambem tem de usar a base,
+  // senao o catalogo da base B herda o genero da base A.
+  { static char jsDupe[40 * 280 + 2048];
+    char *wd = jsDupe;
+    wd += sprintf(wd, "{\"collections\":[{\"id\":\"e2e-dupe\",\"title\":\"C\",\"folders\":[{\"id\":\"dupe40\",\"title\":\"Dupe\",\"sources\":[");
+    for (int r = 0; r < 40; r++) {
+      const char *base = r == 0 ? "https://a-dupe.invalid" : r == 39 ? "https://b-dupe.invalid" : "https://filler.invalid";
+      const char *cat = r == 0 || r == 39 ? "same" : r == 1 ? "fill1" : "fillx";
+      char catId[32];
+      if (r > 1 && r < 39) snprintf(catId, sizeof catId, "fill%d", r);
+      else snprintf(catId, sizeof catId, "%s", cat);
+      wd += sprintf(wd, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"%s/manifest.json\",\"type\":\"series\",\"catalogId\":\"%s\",\"title\":\"D%d\",\"genre\":\"%s\"}",
+                    r ? "," : "", base, catId, r, r == 0 ? "Comedia errada" : r == 39 ? "Drama certo" : "Neutro");
+    }
+    wd += sprintf(wd, "]}]}]}");
+    assert(col_definir_json(jsDupe) == 1);
+    openedSources = 0; openedGenre[0] = 0;
+    vertudo_abrir("https://b-dupe.invalid", "series", "same", "Mesmo id");
+    assert(collection && collection->nSources == 40 && source == 39);
+    assert(!strcmp(fonteAtual()->catId, "same"));
+    assert(!strcmp(openedGenre, "Drama certo")); }
   printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
   vitCancelar();
   aberta = 0;

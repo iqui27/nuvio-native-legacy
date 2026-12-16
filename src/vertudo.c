@@ -867,7 +867,7 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   layEscolha=escolhaGravada(collection);semVitrineAuto=1;
   if(layEscolha==VT_LAY_VITRINE)layEscolha=VT_LAY_AUTO;   // "Ver tudo" e uma fileira so
   if(collection) {
-    for(int i=0;i<collection->nSources;i++)if(!strcmp(collection->sources[i].catId,catId)&&!strcmp(collection->sources[i].type,tipo)){source=tabCursor=i;break;}
+    for(int i=0;i<collection->nSources;i++)if(!strcmp(collection->sources[i].catId,catId)&&!strcmp(collection->sources[i].type,tipo)&&!strcmp(baseDaFonte(&collection->sources[i]),vtBase)){source=tabCursor=i;break;}
     snprintf(titulo,sizeof titulo,"%s",collection->title);
   }
   snprintf(catalogId,sizeof catalogId,"%s",catId);
@@ -2024,6 +2024,10 @@ static void vitAgrupar(int n) {
     }
 }
 
+#ifdef NV_TOUCH_UI
+static int vitLinhaCentroRolagem(void);
+#endif
+
 // Um passo da carga, por quadro: as fontes paralelas, as paginas do catalogo
 // unico e a releitura das fontes cujo addon ainda nao tinha endereco.
 static void vitCarregar(Uint32 agora) {
@@ -2071,7 +2075,11 @@ static void vitCarregar(Uint32 agora) {
   int antigas = vitN;
   vitN = novas;
   // A contiguous window maps to the fixed item buffer without collisions.
-  int inicio = vitFR > 2 ? vitFR - 2 : 0;
+  int linhaCarga = vitFR;
+#ifdef NV_TOUCH_UI
+  if (vitToqueY.livre) linhaCarga = vitLinhaCentroRolagem();
+#endif
+  int inicio = linhaCarga > 2 ? linhaCarga - 2 : 0;
   if (inicio + VIT_LIN_MAX > vitN) inicio = vitN > VIT_LIN_MAX ? vitN - VIT_LIN_MAX : 0;
   int fim = inicio + VIT_LIN_MAX;
   for (int r = 0; r < vitN; r++) if (r < inicio || r >= fim) {
@@ -2392,6 +2400,23 @@ static float vitPasso(void) {
   home_vitrine_medida(&w, &h, &p, &rot, vitRedonda());
   return VIT_TITULO_H + h + rot + 40.0f;
 }
+#ifdef NV_TOUCH_UI
+// Fileira mais proxima do centro da area visivel no rolamento livre. Serve
+// apenas para escolher a janela de carga; o foco restaurado ao final do gesto
+// continua preferindo uma fileira ja carregada.
+static int vitLinhaCentroRolagem(void) {
+  float w, h, passo, rot, melhor = 1e9f;
+  float centro = (NV_SHELF_TOP - 8.0f + NV_TELA_H) * .5f;
+  int linha = vitFR < vitN ? vitFR : 0;
+  home_vitrine_medida(&w, &h, &passo, &rot, vitRedonda());
+  (void)w; (void)passo; (void)rot;
+  for (int r = 0; r < vitN; r++) {
+    float d = fabsf(NV_SHELF_TOP + r * vitPasso() - vitScroll + VIT_TITULO_H + h * .5f - centro);
+    if (d < melhor) { melhor = d; linha = r; }
+  }
+  return linha;
+}
+#endif
 // Topo da primeira fileira: o do layout da Home (home_vitrine_topo).
 static float vitTopo(void) { return home_vitrine_topo(vitPasso()); }
 
