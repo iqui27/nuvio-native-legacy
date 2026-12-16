@@ -1364,7 +1364,7 @@ static float vtTopo(void) {
 }
 static int cursorInicial(void) {
   if (estiloAbas() == VT_AB_MENU) return cabN() - 1;   // o botao do catalogo
-  return nAbas() ? (source < nAbas() ? source : 0) : 0;
+  return nAbas() ? source : 0;
 }
 static void abasReiniciar(void) {
   ddAberto = ddCursor = 0; ddAnim = pgSlide = 0.0f; barraW = -1.0f;
@@ -3329,6 +3329,7 @@ static void linhaVistos(float x0, float cy, float a) {
 }
 
 static void themeHeader(float a,float x0) {
+  int totalAbas = nAbas();
   TxtLinha eyebrow=vtTelefone()
     ?txt_linha_corta(servidorAtivo ? TXT_V2_24 : TXT_HERO_META,servidorAtivo ? "Servidores pessoais" : rotuloGrupo(),197,202,211,255,vtCabecalhoLargura(x0,960))
     :txt_linha(servidorAtivo ? TXT_V2_24 : TXT_HERO_META,servidorAtivo ? "Servidores pessoais" : rotuloGrupo(),197,202,211,255);
@@ -3391,7 +3392,7 @@ static void themeHeader(float a,float x0) {
   }
   if(listaDePessoa()&&vcTotal>0&&!semFonte&&!desc_vertudo_erro()&&!vtTelefone()) linhaVistos(x0,cabCy,a);
   else if(!legendaOculta()){TxtLinha sub=txt_linha_corta(TXT_DET_META2,caption,196,202,213,255,vtTelefone()?fminf(960.0f,NV_TELA_W-x0-48.0f):760.0f);txt_desenhar_alpha(sub,x0,cabCy-sub.h*.5f,a);}
-  if(collection&&collection->nSources>1) {
+  if(collection&&totalAbas) {
     // ABAS NO PADRAO DO APP (19/09/2026, "deixar mais parecido com o restante").
     // Antes: pilula de 304x58 fixa com anel, sublinhado e escala no foco —
     // tres sinais que o resto do app ja abandonou (ver NV_COR_FOCO em
@@ -3407,8 +3408,7 @@ static void themeHeader(float a,float x0) {
     float textoW = vtTelefone() ? fminf(420.0f, W-PAD*2) : 420.0f;
     float larg[COL_SOURCE_MAX],pos[COL_SOURCE_MAX],px=0;
     static char rot[COL_SOURCE_MAX][180];
-    int nAbas=collection->nSources;
-    if(nAbas>COL_SOURCE_MAX)nAbas=COL_SOURCE_MAX;
+    int nAbas=totalAbas;
     abaRotulos(rot,nAbas);
     for(int i=0;i<nAbas;i++) {
       // Medida com a cor de repouso; a cor certa e reaplicada no desenho (o

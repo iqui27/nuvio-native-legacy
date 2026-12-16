@@ -1111,6 +1111,13 @@ static void vitrineEndToEnd52(void) {
   assert(tabCursor == cabN());
   int idx[COL_SOURCE_MAX], nSeries = abasDoTipo(1, idx);
   for (int i = 0; i < nSeries; i++) assert(idx[i] >= 0 && idx[i] < COL_SOURCE_MAX);
+  // Uma fonte aberta fora da faixa fixa nao mostra uma faixa que o D-pad nao
+  // consegue percorrer: desenho e entrada concordam em esconder as abas.
+  { int visivel = source;
+    source = 51;
+    assert(nAbas() == 0);
+    source = visivel;
+    assert(nAbas() == COL_SOURCE_MAX); }
   printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
   vitCancelar();
   aberta = 0;
