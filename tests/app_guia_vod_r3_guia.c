@@ -38,6 +38,27 @@ void r3g_cw_recomecar_movie(const char *id, const char *nome) {
   snprintf(v21_cw_menu.source, sizeof v21_cw_menu.source, "%s", inventory[0].source);
   v21_cw_menu_executar(1);
 }
+// Recomecar numa serie ainda sem episodios carregados: o menu entra na pagina,
+// mas nenhum playback existe nos quadros da carga.
+void r3g_cw_recomecar_series(const char *id, const char *nome, int t, int e) {
+  char cid[64];
+  r3g_ok_addon(id, nome, G5_SERIES, 0, 0);
+  playing = 0;
+  vod_size = 0; vod_rows = 0;
+  memset(&v21_cw_menu, 0, sizeof v21_cw_menu);
+  v21_cw_menu.ativo = 1; v21_cw_menu.pos = 0; v21_cw_menu.kind = G5_SERIES;
+  v21_cw_menu.t = t; v21_cw_menu.e = e;
+  v21_cw_menu.prof = profile; v21_cw_menu.ger = catalog_generation;
+  prog_content_id(cid, sizeof cid, id, NULL, NULL);
+  prog_chave(v21_cw_menu.chave, sizeof v21_cw_menu.chave, cid, t, e);
+  snprintf(v21_cw_menu.id, sizeof v21_cw_menu.id, "%s", inventory[0].id);
+  snprintf(v21_cw_menu.source, sizeof v21_cw_menu.source, "%s", inventory[0].source);
+  v21_cw_menu_executar(1);
+}
+void r3g_cw_episodio_pronto(const char *id, const char *nome, int t, int e) {
+  r3g_ok_addon(id, nome, G5_EPISODE, t, e);
+}
+int r3g_recomecar_pendente(void) { return v21_recomecar_pendente; }
 // O episodio de uma serie Xtream aberta pela pagina de episodios (episodes_mode).
 void r3g_ok_xtream_ep(const char *id, int t, int e) {
   r3g_ok_addon(id, e == 1 ? "Piloto" : "Segundo", G5_EPISODE, t, e);

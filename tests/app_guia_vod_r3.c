@@ -42,6 +42,9 @@ void r3g_ok_addon(const char *id, const char *nome, int kind, int t, int e);
 const char *r3g_fv_linha(void);
 void r3g_ok_xtream_ep(const char *id, int t, int e);
 void r3g_cw_recomecar_movie(const char *id, const char *nome);
+void r3g_cw_recomecar_series(const char *id, const char *nome, int t, int e);
+void r3g_cw_episodio_pronto(const char *id, const char *nome, int t, int e);
+int r3g_recomecar_pendente(void);
 void r3g_limpar_serie(void);
 
 static char pedido[96];
@@ -154,6 +157,25 @@ static void casoRecomecarCancelado(void) {
   stream_folha_evento(&key);
   CHECK(posicao(id, 0, 0) == 900.0,
         "R6 cancelar a Folha Fontes preserva o ponto salvo");
+}
+// A carga da temporada chama a entrada do Guia em varios quadros sem playback.
+// Essas consultas nao podem consumir Recomecar antes do episodio existir.
+static void casoRecomecarSerieCarga(void) {
+  const char *id = "tt999971";
+  reiniciar(); manual(1);
+  CHECK(cat_salvar_progresso_id(id, "series", 600.0, 3000.0, 1, 2, 1),
+        "R6 ponto S1E2 gravado antes de Recomecar na serie");
+  prog_invalidar();
+  r3g_cw_recomecar_series(id, "Serie Recomeco", 1, 2);
+  guiaVodEntrada();
+  CHECK(!player_aberto() && r3g_recomecar_pendente(),
+        "R6 consulta sem playback durante a carga preserva a intencao de Recomecar");
+  r3g_cw_episodio_pronto(id, "Episodio 2", 1, 2);
+  guiaVodEntrada();
+  CHECK(player_aberto() && player_sem_retomada() && player_recomeco_ativo() && !r3g_recomecar_pendente(),
+        "R6 episodio carregado consome Recomecar na abertura real do player");
+  CHECK(posicao(id, 1, 2) == 600.0,
+        "R6 Recomecar da serie nao apaga o ponto antes da fonte");
 }
 static void casoNomeEp(int temporada) {
   char m[160], id[32];
@@ -353,6 +375,7 @@ int main(void) {
   casoAddonEp("tt999998", G5_EPISODE, 1, 2, "par no item");
   casoPontoDisco();
   casoRecomecarCancelado();
+  casoRecomecarSerieCarga();
   casoNomeEp(1);
   casoNomeEp(0);
   casoHome();

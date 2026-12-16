@@ -2053,10 +2053,6 @@ int g5ui_play_recomecar(void){return v21_recomecar_agora;}
 static char v21_toca_alvo[64];
 const char *g5ui_play_alvo(void){return v21_toca_alvo;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
-  int recomecarPend=v21_recomecar_pendente;
-  char recomecarChave[sizeof v21_recomecar_chave];
-  snprintf(recomecarChave,sizeof recomecarChave,"%s",v21_recomecar_chave);
-  v21_recomecar_pendente=0;v21_recomecar_agora=0;v21_recomecar_chave[0]=0;
   if(dvr_play_pending){
     dvr_play_pending=0;
     if(!dvr_play_path[0]||access(dvr_play_path,R_OK)!=0)return 0;
@@ -2068,6 +2064,13 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
     return 1;
   }
   if(!playing||selected<0||selected>=count)return 0;playing=0;v21_toca_ok=0;v21_toca_alvo[0]=0;G5Item *it=&inventory[selected];if(!item_source_on(it)||restricted(it))return 0;
+  /* So uma tentativa real de reproducao consome o pedido. A consulta roda em
+   * todo quadro; limpar aqui em cima apagava Recomecar enquanto a temporada
+   * ainda carregava os episodios. */
+  int recomecarPend=v21_recomecar_pendente;
+  char recomecarChave[sizeof v21_recomecar_chave];
+  snprintf(recomecarChave,sizeof recomecarChave,"%s",v21_recomecar_chave);
+  v21_recomecar_pendente=0;v21_recomecar_agora=0;v21_recomecar_chave[0]=0;
   int addon=it->source[0]=='a'&&!it->url[0];
   if(addon){const char *base=guia_vod_origem(it->source);if(!base||!base[0])return 0;url[0]=0;}
   else if(it->url[0])snprintf(url,cap,"%s",it->url);else if(!xtream_vod_url(it->id,it->ext[0]?it->ext:"mp4",it->kind==G5_EPISODE,url,(unsigned)cap))return 0;
