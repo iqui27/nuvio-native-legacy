@@ -54,7 +54,8 @@ static atomic_int arranqueAutomaticoEstado;
 enum {
   ARRANQUE_AUTO_NENHUM = 0,
   ARRANQUE_AUTO_AGUARDA_INVALIDACAO = 1,
-  ARRANQUE_AUTO_AGUARDA_CONFIRMACAO = 2
+  ARRANQUE_AUTO_AGUARDA_CONFIRMACAO = 2,
+  ARRANQUE_AUTO_ESCOLHIDO = 3
 };
 static pthread_mutex_t sessaoTrava;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
@@ -377,10 +378,15 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
   memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
-  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
-    atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
-      ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire); }
+    if (!atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+        ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire)) {
+      esperado = ARRANQUE_AUTO_ESCOLHIDO;
+      atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+        ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire);
+    }
+  }
+  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   perfis_sessao_destravar();
 
   lerDono(pedido, novoDono);
@@ -517,13 +523,18 @@ publicar:
   snprintf(dono, sizeof dono, "%s", novoDono);
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
   { int esperado = ARRANQUE_AUTO_AGUARDA_CONFIRMACAO;
-    // Revalidação completa: a dispensa vira a escolha desta sessão. Antes
-    // disto ela é só uma janela de arranque, então PIN/remoção confirmados
-    // neste mesmo sync ainda reabrem a pergunta.
+    // Revalidação completa: a dispensa vira uma escolha automática desta
+    // sessão, sem virar escolha manual. Como `perfis_pode_dispensar()` aceita
+    // qualquer escolha já feita, a existência/proteção do perfil tem de ser
+    // medida diretamente aqui; senão uma remoção posterior continuaria usando
+    // o ID excluído. Uma escolha manual zera este estado antes deste ponto.
+    const ContaPerfil *ativoConfirmado = perfis_item_ativo();
+    int valido = snapshotPins && gravado && ativoConfirmado &&
+                 !perfis_acesso_protegido(ativoConfirmado);
     if (atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
-        ARRANQUE_AUTO_NENHUM, memory_order_acq_rel, memory_order_acquire) &&
-        snapshotPins && gravado && perfis_pode_dispensar())
-      escolhido = 1; }
+        valido ? ARRANQUE_AUTO_ESCOLHIDO : ARRANQUE_AUTO_NENHUM,
+        memory_order_acq_rel, memory_order_acquire))
+      escolhido = valido; }
   if (publicarCache) gravarCache();
   printf("[perfis] %d perfil(is), dono=%s, ativo=%d\n", n, dono, ativo);
   int quantidade = n;
@@ -701,14 +712,19 @@ int perfis_arranque_automatico_pronto(void) {
 }
 
 int perfis_precisa_escolher(void) {
-  // A dispensa automática atravessa a próxima revalidação sem virar escolha
-  // explícita antes da hora. O sync marca a janela ao zerar o snapshot de PIN;
-  // ao publicar a lista completa ele mesmo decide: perfil ainda livre vira a
-  // escolha desta sessão, PIN/remoção/falha de confirmação volta a perguntar.
-  // A preferência "lembrar" governa o próximo arranque, não interrompe esta
-  // sessão. Switch profile explícito não usa este estado.
-  if (!escolhido && atomic_load_explicit(&arranqueAutomaticoEstado, memory_order_acquire))
+  // A dispensa automática atravessa a revalidação sem virar escolha explícita
+  // antes da hora. Depois de confirmada ela continua sendo automática: segue
+  // valendo nesta sessão mesmo se a preferência for desligada, mas uma lista
+  // completa que remove ou protege o perfil volta a exigir escolha. Escolha
+  // manual zera este estado e preserva o comportamento já existente.
+  int arranque = atomic_load_explicit(&arranqueAutomaticoEstado, memory_order_acquire);
+  if (!escolhido && arranque && arranque != ARRANQUE_AUTO_ESCOLHIDO)
     return 0;
+  if (arranque == ARRANQUE_AUTO_ESCOLHIDO) {
+    const ContaPerfil *p = perfis_item_ativo();
+    if (!atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire)) return 0;
+    return !p || perfis_acesso_protegido(p);
+  }
   if (perfis_arranque_automatico_pronto()) return 0;
   return !escolhido && !perfis_sem_escolha();
 }

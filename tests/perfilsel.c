@@ -131,6 +131,13 @@ static const char *LOCKS_JSON =
   "{\"profile_id\":2,\"pin_enabled\":false},"
   "{\"profile_id\":3,\"pin_enabled\":true}]";
 
+static const char *SEM_ALVARO_JSON =
+  "[{\"profile_index\":1,\"name\":\"Henrique\",\"avatar_color_hex\":\"#1E88E5\",\"is_primary\":true},"
+  "{\"profile_index\":3,\"name\":\"Infantil\",\"avatar_color_hex\":\"#43A047\",\"is_primary\":false}]";
+static const char *SEM_ALVARO_LOCKS =
+  "[{\"profile_id\":1,\"pin_enabled\":false},"
+  "{\"profile_id\":3,\"pin_enabled\":true}]";
+
 static const char *UM_PERFIL_JSON =
   "[{\"profile_index\":1,\"name\":\"Sozinho\",\"avatar_color_hex\":\"#1E88E5\"}]";
 static const char *UM_LOCK_LIVRE = "[{\"profile_id\":1,\"pin_enabled\":false}]";
@@ -441,6 +448,17 @@ static void etapaDois(void) {
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0);
   perfis_lembrar_ultimo_configurar(1);
+
+  // A promoção não transforma a dispensa em escolha manual: se uma lista
+  // completa posterior confirma que o perfil lembrado saiu da conta, o sync
+  // volta a parar na escolha em vez de continuar usando o ID excluído.
+  respPerfis = SEM_ALVARO_JSON; respLocks = SEM_ALVARO_LOCKS;
+  assert(perfis_puxar() == 2);
+  assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
+  assert(perfis_precisa_escolher() == 1);
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 0);
 
   // 3. E ela abre com o cursor em quem estava, nao no primeiro da fila.
   assert(perfis_indice_sugerido() == 1);
