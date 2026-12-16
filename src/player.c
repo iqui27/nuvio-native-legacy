@@ -741,9 +741,22 @@ static void zerarAssistido(void) {
   snprintf(fonteSessao, sizeof fonteSessao, "%s", comVideo ? video_url_atual() : "");
   identidadeFonteAberta();
 }
+static int fonteProxyEq(const char *a, const char *b) {
+  const char *qa, *qb;
+  int proxy = (a && (!strncmp(a, "http://127.0.0.1:", 18) ||
+                       !strncmp(a, "http://localhost:", 17))) ||
+              (b && (!strncmp(b, "http://127.0.0.1:", 18) ||
+                       !strncmp(b, "http://localhost:", 17)));
+  if (!proxy) return a && b && !strcmp(a, b);
+  qa = strchr(a ? a : "", '?');
+  qb = strchr(b ? b : "", '?');
+  if (!a || !b) return 0;
+  return (size_t)(qa ? qa - a : strlen(a)) == (size_t)(qb ? qb - b : strlen(b)) &&
+         !strncmp(a, b, qa ? (size_t)(qa - a) : strlen(a));
+}
 static int fontePrincipal(void) {
   return comVideo && fonteSessao[0] && !trailer_aberto() &&
-         trailerSessao == trailer_geracao() && !strcmp(fonteSessao, video_url_atual());
+         trailerSessao == trailer_geracao() && fonteProxyEq(fonteSessao, video_url_atual());
 }
 static void medirAssistido(void);
 static double posLegenda(void) {
