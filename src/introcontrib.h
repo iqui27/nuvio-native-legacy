@@ -37,6 +37,8 @@ int  introcontrib_introdb_configurada(void);
 const char *introcontrib_introdb_mascarada(void);
 // Copia a chave efetiva para um POST. Nunca registrar o conteudo.
 int  introcontrib_introdb_chave(char *dst, size_t n);
+// SHA-256 hex da chave efetiva (65 bytes com NUL), para comparar dono sem gravar a chave.
+int  introcontrib_introdb_impressao(char *dst, size_t n);
 void introcontrib_introdb_testar(void);
 int  introcontrib_introdb_verificacao(void);
 

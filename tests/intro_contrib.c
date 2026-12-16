@@ -340,15 +340,36 @@ int main(void) {
     assert(nIcq == 1);
     assert(icq[0].p.iniMs == 20000 && icq[0].p.fimMs == 60000);
     assert(icq[0].destinos & ICQ_INTRODB);
+    assert(icq[0].introdbFp[0]);
     pthread_mutex_unlock(&icqTrava);
-    // Quando o transporte volta, a proxima passada conclui e remove a entrada.
+    { char *filaTxt = dados_ler("skip-contrib-fila.jsonl");
+      assert(filaTxt && strstr(filaTxt, "\"fp\":"));
+      assert(filaTxt && !strstr(filaTxt, "teste-local"));
+      free(filaTxt); }
+    // Trocar a chave antes da retentativa nao pode reatribuir a contribuicao:
+    // a entrada espera a credencial que existia quando foi confirmada.
+    introcontrib_definir_introdb_local("outra-chave-local");
     pthread_mutex_lock(&icqTrava);
     icq[0].proxima = time(NULL);
     icqGravar();
     pthread_mutex_unlock(&icqTrava);
     pthread_mutex_lock(&postsTrava);
-    postTransporte = 1; postStatusSeq[0] = 200; postStatusSeq[1] = 201; nStatusSeq = 2;
-    pthread_mutex_unlock(&postsTrava);
+    { int antesPosts = nPosts;
+      postTransporte = 1; postStatusSeq[0] = 200; postStatusSeq[1] = 201; nStatusSeq = 2;
+      pthread_mutex_unlock(&postsTrava);
+      icqIniciar();
+      usleep(120000);
+      pthread_mutex_lock(&postsTrava);
+      assert(nPosts == antesPosts);
+      pthread_mutex_unlock(&postsTrava);
+      assert(filaN() == 1);
+    }
+    // Com a chave original de volta, a proxima passada conclui e remove.
+    introcontrib_definir_introdb_local("teste-local");
+    pthread_mutex_lock(&icqTrava);
+    icq[0].proxima = time(NULL);
+    icqGravar();
+    pthread_mutex_unlock(&icqTrava);
     icqIniciar();
     esperar(filaN, 0, 500);
     assert(filaN() == 0);

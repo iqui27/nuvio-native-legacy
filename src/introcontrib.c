@@ -2,6 +2,7 @@
 #include "intro.h"
 #include "dados.h"
 #include "rede.h"
+#include "sha256.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -68,7 +69,22 @@ int introcontrib_introdb_chave(char *dst, size_t n) {
 }
 int introcontrib_introdb_configurada(void) {
   char k[128];
-  return introcontrib_introdb_chave(k, sizeof k);
+  int ok = introcontrib_introdb_chave(k, sizeof k);
+  memset(k, 0, sizeof k);
+  return ok;
+}
+int introcontrib_introdb_impressao(char *dst, size_t n) {
+  char chave[128];
+  unsigned char d[32];
+  Sha s;
+  if (!dst || n < 65 || !introcontrib_introdb_chave(chave, sizeof chave)) return 0;
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)chave, strlen(chave));
+  sha_fim(&s, d);
+  hex(d, 32, dst);
+  memset(chave, 0, sizeof chave);
+  memset(d, 0, sizeof d);
+  return 1;
 }
 const char *introcontrib_introdb_mascarada(void) {
   static char m[32];

@@ -1423,6 +1423,7 @@ typedef struct {
   unsigned destinos, feitos, tentativas;
   long mal;
   int malEp;
+  char introdbFp[65];   // SHA-256 da chave que existia na confirmacao; nunca a chave
   time_t criado, proxima;
 } ICQEntrada;
 static pthread_mutex_t icqTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -1463,10 +1464,10 @@ static void icqGravar(void) { // COM icqTrava
   for (int i = 0; i < nIcq; i++) {
     ICQEntrada *q = &icq[i];
     int k = snprintf(buf + usado, (size_t)ICQ_MAX * 420 + 1 - usado,
-      "{\"id\":\"%s\",\"tmdb\":%ld,\"t\":%d,\"e\":%d,\"imdbT\":%d,\"imdbE\":%d,\"tipo\":%d,\"ini\":%d,\"fim\":%d,\"dur\":%d,\"destinos\":%u,\"feitos\":%u,\"tent\":%u,\"mal\":%ld,\"malEp\":%d,\"criado\":%lld,\"proxima\":%lld}\n",
+      "{\"id\":\"%s\",\"tmdb\":%ld,\"t\":%d,\"e\":%d,\"imdbT\":%d,\"imdbE\":%d,\"tipo\":%d,\"ini\":%d,\"fim\":%d,\"dur\":%d,\"destinos\":%u,\"feitos\":%u,\"tent\":%u,\"mal\":%ld,\"malEp\":%d,\"fp\":\"%s\",\"criado\":%lld,\"proxima\":%lld}\n",
       q->p.imdb, q->p.tmdb, q->p.temporada, q->p.episodio, q->p.imdbT, q->p.imdbE,
       q->p.tipo, q->p.iniMs, q->p.fimMs, q->p.durMs, q->destinos, q->feitos, q->tentativas,
-      q->mal, q->malEp, (long long)q->criado, (long long)q->proxima);
+      q->mal, q->malEp, q->introdbFp, (long long)q->criado, (long long)q->proxima);
     if (k <= 0) break;
     usado += (size_t)k;
   }
@@ -1493,8 +1494,14 @@ static int icqLinha(char *linha, ICQEntrada *q) {
   q->tentativas = (unsigned)js_num(linha, fim, "tent", 0);
   q->mal = (long)js_num(linha, fim, "mal", 0);
   q->malEp = (int)js_num(linha, fim, "malEp", 0);
+  js_texto(linha, fim, "fp", q->introdbFp, sizeof q->introdbFp);
   q->criado = (time_t)js_num(linha, fim, "criado", 0);
   q->proxima = (time_t)js_num(linha, fim, "proxima", 0);
+  if (q->introdbFp[0]) {
+    size_t n = strlen(q->introdbFp);
+    if (n != 64) return 0;
+    for (size_t i = 0; i < n; i++) if (!isxdigit((unsigned char)q->introdbFp[i])) return 0;
+  }
   return q->p.tipo >= INTRO_ABERTURA && q->p.tipo <= INTRO_PREVIA &&
          q->p.iniMs >= 0 && (q->p.fimMs == 0 || q->p.fimMs > q->p.iniMs);
 }
@@ -1605,14 +1612,16 @@ static void *icqWorker(void *u) {
       malEp = q.malEp;
     }
 
-    char chave[128] = "";
+    char chave[128] = "", fpAtual[65] = "";
     int temChave = introcontrib_introdb_chave(chave, sizeof chave);
+    int temFp = introcontrib_introdb_impressao(fpAtual, sizeof fpAtual);
     unsigned mudou = 0;
     int st = 0, ra = 0, resp = 0;
     time_t prox = agora + ICQ_REDE_S;
 
     if ((q.destinos & ICQ_INTRODB) && !(q.feitos & ICQ_INTRODB)) {
-      if (!temChave) {
+      if (!temChave || !temFp || strcmp(fpAtual, q.introdbFp)) {
+        // Nunca usar a credencial de outro perfil/conta para uma confirmacao antiga.
         prox = agora + ICQ_AUTH_S;
       } else {
         char mapa[384], corpo[768];
@@ -1694,8 +1703,11 @@ static void icqIniciar(void) {
 }
 int intro_contrib_enviar(const IntroContribEnvio *p) {
   int ok = 0;
+  char introdbFp[65] = "";
+  int temIntrodb;
   if (!p || !icqIdSeguro(p->imdb) || p->tipo < INTRO_ABERTURA || p->tipo > INTRO_PREVIA ||
       p->iniMs < 0 || (p->fimMs != 0 && p->fimMs <= p->iniMs)) return 0;
+  temIntrodb = introcontrib_introdb_impressao(introdbFp, sizeof introdbFp);
   pthread_mutex_lock(&icqTrava);
   icqCarregar();
   for (int i = 0; i < nIcq; i++) if (icqMesma(&icq[i], p)) goto fim;
@@ -1705,7 +1717,10 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   }
   memset(&icq[nIcq], 0, sizeof icq[nIcq]);
   icq[nIcq].p = *p;
-  if (introcontrib_introdb_configurada()) icq[nIcq].destinos |= ICQ_INTRODB;
+  if (temIntrodb) {
+    snprintf(icq[nIcq].introdbFp, sizeof icq[nIcq].introdbFp, "%s", introdbFp);
+    icq[nIcq].destinos |= ICQ_INTRODB;
+  }
   if (icqTipoSuportaAniskip(p->tipo) && p->episodio > 0 &&
       (!strncmp(p->imdb, "mal:", 4) || !strncmp(p->imdb, "kitsu:", 6))) icq[nIcq].destinos |= ICQ_ANISKIP;
   if (!(icq[nIcq].destinos & ICQ_ANISKIP) && icqTipoSuportaAniskip(p->tipo) && p->episodio > 0) {
