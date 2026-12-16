@@ -51,6 +51,22 @@ int main(void) {
     focoTopo = 0;
     key(SDLK_LEFT, 0, 50, SDL_KEYDOWN); assert(focoTopo);
   }
-  puts("PASS: held Down/Up scroll across categories, clamp at edges; fresh presses retain navigation");
+  /* Trilha 1A: eventos com repeat=1 nunca disparam Back em serie nem confirmacoes na camada v5. */
+  g5ui_open("parental-pin");
+  {
+    SDL_Event e = {0};
+    e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; e.key.repeat = 1;
+    assert(g5ui_event(&e));
+    assert(g5ui_active()); /* Back com repeat=1 nao fecha PIN */
+    e.key.keysym.sym = SDLK_RETURN; e.key.repeat = 1;
+    assert(g5ui_event(&e));
+    assert(g5ui_active()); /* OK com repeat=1 nao confirma */
+    e.key.keysym.sym = SDLK_ESCAPE; e.key.repeat = 0;
+    assert(g5ui_event(&e));
+    e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_ESCAPE; e.key.repeat = 0;
+    g5ui_event(&e);
+  }
+  g5ui_close();
+  puts("PASS: held Down/Up scroll across categories, clamp at edges; fresh presses retain navigation; v5 repeat blocked");
   return 0;
 }

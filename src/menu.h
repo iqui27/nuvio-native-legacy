@@ -60,6 +60,7 @@ int menu_desktop_foco(void);
 #endif
 // Shared active-profile avatar, in the caller's coordinate layer.
 void menu_avatar(float x, float y, float size, float alpha);
+void menu_avatar_d21(float x, float y, float size, float alpha);
 
 // Desliza a barra para dentro E entrega o foco a ela. Chamar com o menu ja
 // aberto nao faz nada, entao e seguro ligar direto no ESQUERDA da home.

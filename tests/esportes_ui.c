@@ -16,9 +16,11 @@ void ilha_atividade(const char *t,float p) { (void)t;(void)p; }
 float anim_clamp(float v,float a,float b) { return fmaxf(a,fminf(v,b)); }
 void ponteiro_alvo_segurar(PonteiroFn f) { (void)f; }
 static unsigned rev=1;
-static int ligasProntas=1, visitasOcultas, qualidadeFundo, aparelhoFraco;
+static int ligasProntas=1, visitasOcultas, qualidadeFundo, aparelhoFraco, semSpoilerTeste, reduzidoTeste;
 int esportes_fundo_qualidade(void){return qualidadeFundo;}
 int esportes_fundo_definir_qualidade(int q){qualidadeFundo=q;rev++;return 1;}
+int ajustes_esportes_sem_spoiler(void){return semSpoilerTeste;}
+int ajustes_animacoes_reduzidas(void){return reduzidoTeste;}
 int memlog_android_fraco(void){return aparelhoFraco;}
 long memlog_livre_mb(void){return 4096;}
 int ptv_gpu_fraca_atual(void){return 0;}
@@ -133,8 +135,16 @@ int plrui_tinta(void) { return 245; }
 float ajustes_raio_poster_px(void) { return 20; }
 int ajustes_relogio_12h(void) { return 0; }
 int ajustes_idioma(void) { return IDIOMA_EN; }
+static char ultimoTexto[256];
+static int textosVistosPlacar, textosVistosTraco;
 TxtLinha txt_linha(TxtEstilo e,const char *s,int r,int g,int b,int a) {
-  (void)e;(void)r;(void)g;(void)b;(void)a;return (TxtLinha){0,(int)strlen(s)*12,24,0,0};
+  (void)e;(void)r;(void)g;(void)b;(void)a;
+  if(s){
+    snprintf(ultimoTexto,sizeof ultimoTexto,"%s",s);
+    if(!strcmp(s,"99")||!strcmp(s,"88"))textosVistosPlacar++;
+    if(!strcmp(s,"–"))textosVistosTraco++;
+  }
+  return (TxtLinha){0,(int)strlen(s?s:"")*12,24,0,0};
 }
 TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
   assert(w>0);TxtLinha t=txt_linha(e,s,r,g,b,a);if(t.w>w)t.w=(int)w;return t;
@@ -286,5 +296,40 @@ int main(void) {
   FonteCanal futuro={0};strcpy(futuro.id,"future");futuro.inicio=time(NULL)+3600;
   fontescanais_iniciar("Future");fontescanais_publicar(&futuro,1,0);assert(fontescanais_escolher(0,time(NULL)));
   perfilTeste++;assert(!esportesui_pediu_canal(id,sizeof id) && !fontescanais_estado()->ativo);
+  /* Instant modality tab switch via arrow key (0 ms, no OK required),
+   * spoiler masking on event cards, and identity-based Back restoration. */
+  for(int i=0;i<16;i++)habilitados[i]=1;
+  esportesui_fechar();esportesui_iniciar();
+  assert(pagina==ESP_TODOS && foco==FOCO_TODOS);
+  tecla(SDLK_RIGHT);
+  assert(pagina==ESP_LIGAS && modalidade==0 && foco==-FOCO_MODALIDADE-0);
+  tecla(SDLK_LEFT);
+  assert(pagina==ESP_TODOS && modalidade==-1 && foco==FOCO_TODOS);
+
+  EspEvento spEv=eTeste;
+  strcpy(spEv.participantes[0].pontos,"99");
+  strcpy(spEv.participantes[1].pontos,"88");
+  spEv.estado=2;
+  semSpoilerTeste=0;textosVistosPlacar=textosVistosTraco=0;
+  conteudoEvento(&spEv,(GfxRect){0,0,470,294});
+  assert(textosVistosPlacar>=2 && textosVistosTraco==0);
+  semSpoilerTeste=1;textosVistosPlacar=textosVistosTraco=0;
+  conteudoEvento(&spEv,(GfxRect){0,0,470,294});
+  assert(textosVistosPlacar==0 && textosVistosTraco>=2);
+  semSpoilerTeste=0;
+
+  /* Identity-based focus restoration on Back from ESP_DETALHE after reorder */
+  timesFavTeste=2;nFavTeste=2;
+  favTeste[0]=eTeste;strcpy(favTeste[0].id,"ev-a");
+  favTeste[1]=eTeste;strcpy(favTeste[1].id,"ev-b");
+  esportesui_fechar();esportesui_iniciar();
+  foco=FOCO_FAVORITO+1; /* focus on ev-b */
+  pointerDetalhe(foco,0);
+  assert(pagina==ESP_DETALHE && !strcmp(evento.id,"ev-b"));
+  /* Swap order of favorites while inside detail */
+  {EspEvento tmp=favTeste[0];favTeste[0]=favTeste[1];favTeste[1]=tmp;}
+  tecla(SDLK_ESCAPE);
+  assert(pagina==ESP_TODOS && foco==FOCO_FAVORITO+0); /* restored to ev-b at new index 0! */
+
   esportesui_fechar();puts("sports on-demand league cards, Back restoration, independent Favorites, touch/remote navigation and source handoff: passed");return 0;
 }

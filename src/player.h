@@ -511,6 +511,8 @@ const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);
 void player_shot_video(int sim);
+void player_shot_engasgos(Uint32 agora, int n);   // n engasgos nos ultimos 2 min
+void player_shot_quadro_cru(int sim);   // o quadro parado sem o escurecido do GFX_CARD
 void player_shot_furo_real(void);
 // Canal: a grade, o numero, quanto atras do ao vivo, o botao em foco e o
 // painel de Informacoes.

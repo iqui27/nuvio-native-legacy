@@ -1718,6 +1718,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   if ((float)l.w > maxW) l.w = (int)maxW;
   return l;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; (void)tr;
   return s ? (float)strlen(s) * 8.0f : 0.0f;

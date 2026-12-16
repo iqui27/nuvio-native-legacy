@@ -129,6 +129,114 @@ static void seed_fake_guide(void) {
   for (int i = 0; i < nCanais; i++) canais[i].epg = -1;
 }
 
+static void send_key_rep(SDL_Keycode key, SDL_EventType type, int repeat) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = type;
+  e.key.keysym.sym = key;
+  e.key.repeat = (Uint8)(repeat ? 1 : 0);
+  g5ui_event(&e);
+}
+
+static void press_key(SDL_Keycode key) {
+  send_key_rep(key, SDL_KEYDOWN, 0);
+  send_key_rep(key, SDL_KEYUP, 0);
+}
+
+static void test_dvr_t1c_sheets(const char *channel_id, const char *channel_name,
+                                const char *next_title, time_t next_ini, time_t next_fim) {
+  /* Cancel any prior schedule so both lists are empty -> D-02. */
+  dvr_cancelar(channel_id, next_ini);
+  dvr_reiniciar_estado();
+  CHECK(dvr_listar_agendados(NULL, 0) == 0 && dvr_listar_gravacoes(NULL, 0) == 0,
+        "D-02 precondition: scheduled and saved lists are both empty");
+
+  gv_go("dvr-lista");
+  gv_tick();
+  CHECK(!strcmp(screen, "dvr-lista") && focus == GV_DVR_ID_VOLTAR && !dvr_conf_ativo,
+        "D-02 empty state lands on Voltar ao Guia (2930)");
+  press_key(SDLK_DOWN);
+  CHECK(focus == GV_DVR_ID_VOLTAR, "D-02 arrows keep focus pinned on Voltar ao Guia");
+  press_enter();
+  CHECK(strcmp(screen, "dvr-lista") != 0, "D-02 Voltar ao Guia closes sheet");
+
+  /* Seed 2 real recordings + 1 scheduled item -> D-01 + delete confirmation. */
+  char grav_txt[1024];
+  snprintf(grav_txt, sizeof grav_txt,
+    "rec-a\t%s\t%s\tJornal da Noite\t/tmp/nuvio-dvr-a.ts\t\t%lld\t%lld\t524288000\t0\t0\t0\n"
+    "rec-b\t%s\t%s\tEsporte Total\t/tmp/nuvio-dvr-b.ts\t/smb/b.ts\t%lld\t%lld\t262144000\t0\t2\t0\n",
+    channel_id, channel_name, (long long)(next_ini - 7200), (long long)(next_ini - 3600),
+    channel_id, channel_name, (long long)(next_ini - 3600), (long long)(next_ini - 1800));
+  CHECK(dados_gravar("dvr-gravacoes.txt", grav_txt), "seed real dvr-gravacoes.txt fixture");
+  dvr_reiniciar_estado();
+  CHECK(dvr_agendar(channel_id, channel_name, next_title, next_ini, next_fim, 0),
+        "D-01 precondition: schedule future programme");
+  CHECK(dvr_listar_agendados(NULL, 0) == 1 && dvr_listar_gravacoes(NULL, 0) == 2,
+        "D-01 precondition: 1 scheduled and 2 saved recordings");
+
+  gv_go("dvr-lista");
+  gv_tick();
+  CHECK(focus == 2900, "D-01 arrival focuses first eligible scheduled cancel button (2900)");
+  press_key(SDLK_DOWN);
+  CHECK(focus == 2920, "D-01 Down from Cancelar preserves right column onto Apagar (2920)");
+  press_key(SDLK_DOWN);
+  CHECK(focus == 2921, "D-01 Down advances to second recording Apagar (2921)");
+  press_key(SDLK_LEFT);
+  CHECK(focus == 2911, "D-01 Left moves from Apagar to recording play row (2911)");
+  press_key(SDLK_UP);
+  CHECK(focus == 2910, "D-01 Up stays in recording column (2910)");
+  press_key(SDLK_RIGHT);
+  CHECK(focus == 2920, "D-01 Right returns to Apagar (2920)");
+
+  /* Mandatory explicit confirmation before deleting a recording. */
+  press_enter();
+  CHECK(dvr_conf_ativo && focus == GV_DVR_ID_CONF_CANCEL && dvr_listar_gravacoes(NULL, 0) == 2,
+        "DVR delete opens explicit confirmation with safe focus on Cancelar without deleting");
+
+  send_key_rep(SDLK_RETURN, SDL_KEYDOWN, 1); /* held OK repeat blocked */
+  CHECK(dvr_conf_ativo && focus == GV_DVR_ID_CONF_CANCEL && dvr_listar_gravacoes(NULL, 0) == 2,
+        "DVR delete confirmation ignores held OK repeat on Cancelar");
+
+  press_key(SDLK_RIGHT);
+  CHECK(focus == GV_DVR_ID_CONF_APAGAR, "DVR delete confirmation Right focuses Apagar (2929)");
+  send_key_rep(SDLK_RETURN, SDL_KEYDOWN, 1); /* held OK repeat blocked on Apagar */
+  CHECK(dvr_conf_ativo && dvr_listar_gravacoes(NULL, 0) == 2,
+        "DVR delete confirmation blocks held OK repeat on Apagar");
+
+  press_key(SDLK_ESCAPE);
+  CHECK(!dvr_conf_ativo && !strcmp(screen, "dvr-lista") && focus == 2920 &&
+        dvr_listar_gravacoes(NULL, 0) == 2,
+        "DVR delete confirmation Back cancels without deleting and keeps dvr-lista open");
+
+  press_enter();
+  CHECK(dvr_conf_ativo && focus == GV_DVR_ID_CONF_CANCEL, "reopen delete confirmation on Cancelar");
+  press_enter();
+  CHECK(!dvr_conf_ativo && focus == 2920 && dvr_listar_gravacoes(NULL, 0) == 2,
+        "DVR delete confirmation Cancelar aborts deletion and restores focus");
+
+  /* Confirm deletion once. */
+  press_enter();
+  press_key(SDLK_RIGHT);
+  CHECK(focus == GV_DVR_ID_CONF_APAGAR, "focus moves to Apagar for explicit confirmation");
+  press_enter();
+  CHECK(!dvr_conf_ativo && dvr_listar_gravacoes(NULL, 0) == 1 && focus == 2920,
+        "explicit confirmation deletes recording once and focuses next recording");
+
+  /* Delete final recording -> focus falls back to scheduled item (2900). */
+  press_enter();
+  press_key(SDLK_RIGHT);
+  press_enter();
+  CHECK(!dvr_conf_ativo && dvr_listar_gravacoes(NULL, 0) == 0 && focus == 2900,
+        "deleting last recording moves focus to remaining scheduled item");
+
+  /* Cancel last scheduled item -> transitions cleanly to D-02 (2930). */
+  press_enter();
+  CHECK(dvr_listar_agendados(NULL, 0) == 0 && focus == GV_DVR_ID_VOLTAR,
+        "cancelling last scheduled item transitions focus to D-02 Voltar ao Guia (2930)");
+  press_key(SDLK_ESCAPE);
+  CHECK(strcmp(screen, "dvr-lista") != 0, "Back closes D-02 back to guide");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   static char tmp_dir[] = "/tmp/nuvio-guide-dvr-scope-XXXXXX";
@@ -222,6 +330,8 @@ int main(void) {
   CHECK(future_scheduled, "selected future programme can be scheduled");
   printf("future-program DVR: cancelled=%d; scheduled_again=%d\n",
          future_cancelled, future_scheduled);
+
+  test_dvr_t1c_sheets(channel->id, channel->nome, next_title, next.ini, next.fim);
 
   SDL_Quit();
   return failures ? 1 : 0;

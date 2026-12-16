@@ -291,6 +291,7 @@ int main(void) {
   CGLDestroyPixelFormat(format);
   assert(CGLSetCurrentContext(contextGL) == kCGLNoError);
 #endif
+  epg_so_provedores(1);
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
   stagingZerar(); sTeto = 30000;
@@ -384,11 +385,13 @@ int main(void) {
   gv_grupo[0]=0;gv_go("opcoes");focus=5100;gv_activate();
   CHECK(!gv_grupo[0],"Options Live filter clears the filter");
   gv_snap_force=1;gv_snapshot();
-  /* Codex #983: Back mid-opening reverses from the island's current shape. */
-  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_passo(gv_folha_t,1);{float k0=gd_ilha_k;
-   gv_voltar();gd_ilha_passo(gv_sai_t,0);
-   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1,"Back mid-opening keeps the island shape");}
-  gv_sai_t=0;gv_sai[0]=0;
+  /* T5 / F05Ilha: Back mid-opening reverses from the island's current shape proportionally. */
+  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_est.t_ms=0.3*gd_ilha_est.dur_ms;gd_ilha_sync_est();
+  {float k0=gd_ilha_k;
+   gv_voltar();
+   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1&&fabs(gd_ilha_est.dur_ms-180.0*0.3)<0.5,
+         "Back mid-opening keeps the island shape");}
+  gv_sai_t=0;gv_sai[0]=0;memset(&gd_ilha_est,0,sizeof gd_ilha_est);
   /* Codex #983: Cards columns fit the dock width in portrait and on TV. */
   CHECK(gd_cart_cols((GfxRect){48,574,1824,458})==3,"TV dock keeps three category columns");
   CHECK(gd_cart_cols((GfxRect){48,574,984,458})<3,"narrow dock drops category columns");
@@ -570,26 +573,35 @@ int main(void) {
   snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
   {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
     "numeric shortcut reveals its channel inside Cards");}
-  /* Compact G-14 preview: the four remaining actions form one uninterrupted
-   * D-pad path and Back returns to the originating channel row. */
+  /* G-14 full 7-action channel sheet: all 7 actions form one uninterrupted
+   * D-pad path and Back returns to the originating channel row consuming long-OK KEYUP. */
   gv_off=gv_lin=gd_cart_lin=2;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
-  gv_ok_segurado();
-  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"compact channel menu opens on EPG action");
+  gv_ok_pressionado=1;gv_ok_longo=1;gv_ok_segurado();
+  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"G-14 channel menu opens on EPG action");
   num_focus=0;gv_folha_t=1;gv_screen();
   gv_event(SDLK_UP,0);
-  CHECK(focus==1920,"compact channel menu reaches favorite action");
+  CHECK(focus==1921,"G-14 channel menu reaches rename action");
+  gv_event(SDLK_UP,0);
+  CHECK(focus==1920,"G-14 channel menu reaches favorite action");
+  gv_event(SDLK_DOWN,0);gv_event(SDLK_DOWN,0);
+  CHECK(focus==1923,"G-14 channel menu returns to EPG action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1923,"compact channel menu returns to EPG action");
+  CHECK(focus==1924,"G-14 channel menu reaches logo action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1926,"compact channel menu reaches reminder action");
+  CHECK(focus==1925,"G-14 channel menu reaches folder action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1916,"compact channel menu reaches recording action");
+  CHECK(focus==1926,"G-14 channel menu reaches reminder action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1916,"compact channel menu stops after the fourth action");
+  CHECK(focus==1916,"G-14 channel menu reaches recording action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"G-14 channel menu stops after the seventh action");
   gv_event(SDLK_ESCAPE,0);
+  CHECK(gv_ok_solta_consumir==1,"Back from G-14 arms long-OK KEYUP consumption");
+  gv_tecla_solta(SDLK_RETURN);gv_ok_pressionado=0;
+  CHECK(gv_ok_solta_consumir==0,"long-OK KEYUP after closing G-14 is consumed");
   {GVCh *f=gv_canal_focado();
    CHECK(!strcmp(screen,"cartoes")&&gv_zone==6&&gd_cart_lado==1&&gd_cart_lin==2&&f&&!strcmp(f->id,"many-2"),
-    "Back from compact channel menu returns to the originating channel");}
+    "Back from G-14 channel menu returns to the originating channel");}
   query[0]=0;
   /* Review #983: a folha Opcoes nao pode parar na terceira fonte. */
   stagingZerar();sTeto=30000;char chave_d[LTV_CHAVE]="";
@@ -649,6 +661,7 @@ int main(void) {
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past two</title></programme>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed future</title></programme></tv>",
      ini,fim,curi,curf,nxi,nxf,fari,farf,p1i,p1f,p2i,p2f,mxi,mxf);
+   {Uint32 w0=SDL_GetTicks();while(epg_estado()==EPG_BAIXANDO&&SDL_GetTicks()-w0<5000){epg_passo();SDL_Delay(1);}}
    assert(epg_xml_processar(xml)==7);
    guia_epg_manual_definir("gap-late","","xml-late");
    guia_epg_manual_definir("gap-after","","xml-full");

@@ -116,6 +116,12 @@ typedef struct {
   int nCenas;
   const float *marcas;
   int nMarcas;
+  // Nuvio Sense (P3): engasgos do video nos ultimos `engasgosMin` minutos;
+  // a linha so aparece com 2 ou mais quando nao ha resumo explicito.
+  int engasgos, engasgosMin;
+  // A barra do OSD (capitulos, cortes, cenas), desenhada pelo player na
+  // largura `w` a partir de (x, y). NULL = sem barra customizada.
+  void (*barra)(float x, float y, float w, float a);
   int semIlha;
 } PausaoCena;
 
@@ -143,6 +149,11 @@ void pausao_fechar(void);
 // O item que o painel desenharia agora, ja conferido pelo titulo (-1 = nenhum).
 // Para teste (#190).
 int  pausao_indice(void);
+#ifdef NV_SHOT_HOOKS
+float pausao_shot_anim(void);   // 0..1 da entrada/saida (VM14)
+float pausao_shot_sobe(void);   // px que a ficha ainda tem a subir
+int   pausao_shot_acao(void);   // a acao em foco (0 = Retomar)
+#endif
 
 // --- Ganchos F11 Lote 2 (P3 + Sense D6 + P3-F10 sem Ilha + M5) ---------------
 // Consumidor one-shot: 1 quando OK/clique na Linha Nuvio Sense D6 pediu abrir

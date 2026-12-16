@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../src/lembrete.h"
+#include "../src/f05_mov.h"
 
 // Disco de mentira: o que dados_gravar escreveu, dados_ler devolve.
 static char arqNome[4][64], *arqCorpo[4];
@@ -92,6 +93,30 @@ int main(void) {
              (long long)ini, (long long)fim);
     m = lembrete_de_texto(buf);
     confere("linha quebrada no arquivo e pulada", m == 1 && !strcmp(lembrete_item(0)->canal, "c5")); }
+
+  // T10 (E-04): barra linear de 6 s e contagem arredondada para cima.
+  confere("T10 barra em t=0 ms vale 1.0", f05_t10_barra(0.0) == 1.0);
+  confere("T10 barra em t=2000 ms vale 2/3 (4 s restantes)",
+          f05_t10_barra(2000.0) > 0.666 && f05_t10_barra(2000.0) < 0.667);
+  confere("T10 barra em t=5999 ms ainda positiva", f05_t10_barra(5999.0) > 0.0);
+  confere("T10 barra em t=6000 ms zera", f05_t10_barra(6000.0) == 0.0);
+  confere("T10 segundos: 0->6, 2000->4, 5999->1, 6000->0",
+          f05_t10_segundos(0) == 6 && f05_t10_segundos(2000) == 4 &&
+          f05_t10_segundos(5999) == 1 && f05_t10_segundos(6000) == 0);
+
+  // Adiamento durante PIN/confirmacao: lembrete nao consumido e reavaliado ao liberar.
+  lembrete_esquecer_todos();
+  lembrete_carregar(1);
+  confere("marca jogo para teste de adiamento",
+          lembrete_alternar("sport:ev1", "ESPN", "Everton x Sevilla", "sports|soccer", ini, fim) == 1);
+  // Durante PIN, o chamador nao marca avisado; se o evento terminou antes de liberar, podar descarta.
+  confere("vence no horario sem marcar avisado ainda", lembrete_vencido(ini) == 0);
+  confere("ao liberar apos o fim do evento, podar descarta sem disparar",
+          lembrete_podar(fim) == 1 && lembrete_vencido(fim) < 0);
+  // Se ainda valido ao liberar (t < fim), segue elegivel.
+  lembrete_alternar("sport:ev2", "ESPN", "Jogo 2", "sports|soccer", ini, fim);
+  confere("ao liberar antes do fim, lembrete adiado reavalia valido",
+          lembrete_podar(ini + 10) == 0 && lembrete_vencido(ini + 10) == 0);
 
   lembrete_esquecer_todos();
   lembrete_carregar(1);
