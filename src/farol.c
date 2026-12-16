@@ -43,6 +43,7 @@
 #include "seguro.h"
 #include "perfilinfantil.h"
 #include "fileiras.h"
+#include "idcanal.h"
 #include "diario.h"
 #include "salvos.h"
 #include "perfis.h"
@@ -60,6 +61,18 @@
 extern __attribute__((weak)) void desc_recompor_farol(void);
 extern __attribute__((weak)) void desc_recompor_farol_agendar(void);
 #include <time.h>
+
+// Harnesses antigos de farol.c nem sempre ligam idcanal.c; no app as copias
+// fortes vencem estes pass-throughs. Sem a tabela, um ID longo lido do disco
+// simplesmente nao vira apelido utilizavel.
+__attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
+  (void)id; (void)dst; (void)n; return 0;
+}
+__attribute__((weak)) const char *idcanal_longo(const char *id, char *dst, size_t n) {
+  if (!dst || !n) return dst;
+  snprintf(dst, n, "%s", id ? id : "");
+  return dst;
+}
 
 // Prototipos locais (equivalente ao home_fileiras_na_tela): esses headers puxam
 // SDL2/GL e o Farol permanece puro nos fixtures sem video/UI.
@@ -2261,7 +2274,12 @@ static void usrCarregarSePrecisoLocked_(int perfil) {
           if (epT >= 0 && epE > 0) {
             dst->temporada = epT;
             dst->episodio = epE;
-            if (nc >= 10 && cols[9]) snprintf(dst->epVid, sizeof dst->epVid, "%s", cols[9]);
+            if (nc >= 10 && cols[9] &&
+                strncmp(cols[9], IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) {
+              size_t nvid = strlen(cols[9]);
+              if (nvid < sizeof dst->epVid) snprintf(dst->epVid, sizeof dst->epVid, "%s", cols[9]);
+              else (void)idcanal_curto(cols[9], dst->epVid, sizeof dst->epVid);
+            }
             if (nc >= 11 && cols[10]) snprintf(dst->epNome, sizeof dst->epNome, "%s", cols[10]);
           }
         }
@@ -2295,7 +2313,8 @@ static int usrGravarLocked_(void) {
     if (usrFil[k].ativa && usrFil[k].nItens > 0) ativos++;
   usrNomeArq_(nome, sizeof nome);
   if (!dados_gravar) return 0;
-  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS * (sizeof(FarolUsrItem) + 32)) + 64;
+  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS *
+                                 (sizeof(FarolUsrItem) + IDCANAL_LONGO_MAX + 32)) + 64;
   char *buf = malloc(cap);
   if (!buf) return 0;
   size_t u = (size_t)snprintf(buf, cap, "SEQ\t%u\n", usrSeq);
@@ -2313,11 +2332,17 @@ static int usrGravarLocked_(void) {
     for (int i = 0; i < usrFil[k].nItens; i++) {
       const FarolUsrItem *it = &usrFil[k].it[i];
       if (it->episodio > 0) {
+        // O apelido "~c:" e so um endereco na tabela da sessao. No disco vai o
+        // id externo inteiro; na releitura ele volta pela tabela para caber no
+        // epVid[64] sem perder a identidade publicada pelo addon.
+        char longo[IDCANAL_LONGO_MAX + 1];
+        const char *epVidDisco = idcanal_longo(it->epVid, longo, sizeof longo);
+        if (!strncmp(epVidDisco, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) epVidDisco = "";
         w = snprintf(buf + u, cap - u,
                      "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
                      it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
                      it->genero, it->meta, it->temporada, it->episodio,
-                     it->epVid, it->epNome);
+                     epVidDisco, it->epNome);
       } else {
         w = snprintf(buf + u, cap - u, "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
                      it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
