@@ -13915,6 +13915,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         char credJson[180];
         char chaveTmp[128] = "";
         if (introcontrib_introdb_chave(chaveTmp, sizeof chaveTmp)) {
+          int resAntigo;
+          credfio_resultado("introdb", &resAntigo);   // libera o slot da chave anterior
           snprintf(credJson, sizeof credJson, "{\"api_key\":\"%s\"}", chaveTmp);
           credfio_iniciar("introdb", credJson);
         }
