@@ -7230,7 +7230,9 @@ static void desenharPainel(Uint32 agora) {
     // Atualizacao 15/12 §1: painel solido, degrade 0 grau (de baixo para
     // cima) #0D1018 0% -> #101521 78% -> #151C2C 100%; de cima para baixo
     // fica #151C2C 0 -> #101521 22% -> #0D1018. Aro #FFFFFF1F (12,2%) 1 px.
-    { const float pos[3] = { 0.0f, 0.22f, 1.0f };
+    /* No vidro (D1-xxB, gy00G) o painel e a folha de vidro neutra, sem o
+       degrade azul-marinho do solido. */
+    if (!vid) { const float pos[3] = { 0.0f, 0.22f, 1.0f };
       unsigned al = (unsigned)(250.0f * as);
       const unsigned cor[3] = { 0x151C2C00u | al, 0x10152100u | al, 0x0D101800u | al };
       gfx_degrade(p, raioForma * p.h, 0, 3, pos, cor); }
