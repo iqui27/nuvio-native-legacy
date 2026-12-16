@@ -40,6 +40,10 @@ void vertudo_desenhar(Uint32 agora);
 // Indice no catalogo global do titulo que o dono abriu, ou -1. Consumido uma
 // vez: o roteador chama, abre o detalhe e a tela se fecha.
 int  vertudo_pediu_abrir(void);
+// Indice no catalogo global do titulo em que o dono acionou "Reproduzir" no
+// painel lateral (B8), ou -1. Consumido uma vez: o roteador abre e inicia a
+// reproducao.
+int  vertudo_pediu_reproduzir(void);
 // 1 uma vez: ESQUERDA na coluna 0 pediu a barra lateral (abre por cima).
 int  vertudo_pediu_menu(void);
 int  vertudo_pediu_relogio(void);
