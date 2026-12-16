@@ -17,7 +17,7 @@ if grep -nE '\b(printf|fprintf|puts|fputs|syslog|NSLog|__android_log|LOGD|nv_log
   exit 1
 fi
 
-flags=(-O1 -g -Isrc -DNV_MAPA_PURO -pthread -Wall -Wextra -Werror -Wno-deprecated-declarations)
+flags=(-std=gnu11 -O1 -g -Isrc -DNV_MAPA_PURO -pthread -Wall -Wextra -Werror -Wno-deprecated-declarations)
 if [ "${SANITIZE:-0}" = "1" ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
 fi
@@ -29,7 +29,9 @@ trap 'rm -rf "$bin" "$mapa_obj" "$dir"' EXIT
 
 # Compila src/mapa.c com -Wno-format-truncation (aviso pre-existente no legado),
 # mantendo -Wall -Wextra -Werror estritos nos modulos da Onda 3 e no teste.
-cc "${flags[@]}" -Wno-format-truncation -c src/mapa.c -o "$mapa_obj"
+mapa_flags=()
+if [[ $(cc --version) != *clang* ]]; then mapa_flags+=(-Wno-format-truncation); fi
+cc "${flags[@]}" "${mapa_flags[@]}" -c src/mapa.c -o "$mapa_obj"
 cc "${flags[@]}" tests/sense_sofa.c src/perfis.c src/admin.c src/perfilinfantil.c \
   src/js.c src/jsw.c src/sensepolitica.c src/sensesofa.c src/senseacao.c \
   src/farolacha.c src/farolgosto.c src/farolficha.c "$mapa_obj" -lm -o "$bin"

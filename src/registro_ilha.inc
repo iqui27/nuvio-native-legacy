@@ -1076,6 +1076,10 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
   GfxRect r = modal21_p5_destino_folha(MODAL21_FOLHA_W, 434.0f);
   float pad = 36.0f, x = r.x + pad, w = r.w - pad * 2.0f;
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;
+  AvisosEnvio env;
+  int st = (envFolhaFase == 0) ? 0 : avisos_envio_info(&env);
+  int estAtual = (envFolhaFase == 0) ? 0 : (st == 2 ? 2 : st == 3 ? 3 : 1);
+  float ca = rgTrocaAlfa(&envFolhaEstAnt, &envFolhaTrocaIni, &envFolhaTrocaAtiva, estAtual);
   rgZEnviar = ++rgZOrdemSeq;
 
   ponteiro_camada();
@@ -1090,9 +1094,9 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
     snprintf(linVal, sizeof linVal, i18n("%d · %.5s a %.5s"), nLidas, hIni, hFim);
 
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Enviar registro", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
-                       x, r.y + pad, 1.0f);
+                       x, r.y + pad, ca);
     txt_bloco(TXT_PAPEL_BODY, "Envia os últimos 10 minutos do registro do app para o suporte do Nuvio. Ele se apaga em 30 dias.",
-              GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 92.0f, w, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+              GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 92.0f, w, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * ca, 3);
 
     { float sy = r.y + 180.0f, rowH = 38.0f;
       struct { const char *k; const char *v; int bruto; } rows[3] = {
@@ -1106,68 +1110,65 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
         TxtLinha rv = rows[i].bruto
           ? txt_linha_corta_bruta(TXT_PAPEL_BODY, rows[i].v, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 180.0f)
           : txt_linha_corta(TXT_PAPEL_BODY, rows[i].v, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 180.0f);
-        txt_desenhar_alpha(rk, x, ry + (rowH - rk.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_55));
-        txt_desenhar_alpha(rv, x + 170.0f, ry + (rowH - rv.h) * 0.5f, 1.0f);
+        txt_desenhar_alpha(rk, x, ry + (rowH - rk.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_55) * ca);
+        txt_desenhar_alpha(rv, x + 170.0f, ry + (rowH - rv.h) * 0.5f, ca);
       }
     }
     { float bw = (w - MODAL21_BOTAO_GAP) * 0.5f;
       modal21_botao((GfxRect){ x, by, bw, MODAL21_BOTAO_H },
-                    "Agora não", NULL, envFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+                    "Agora não", NULL, envFolhaFoco == 0, MODAL21_BTN_NORMAL, ca);
       ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 0, 0);
       modal21_botao((GfxRect){ x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H },
-                    "Enviar registro", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+                    "Enviar registro", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, ca);
       ponteiro_alvo(x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 1, 0); }
     return;
   }
 
-  { AvisosEnvio env;
-    int st = avisos_envio_info(&env);
-    if (st == 2) {
-      char codTxt[64];
-      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Registro enviado", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
-                         x, r.y + pad, 1.0f);
-      snprintf(codTxt, sizeof codTxt, env.codigo[0] ? i18n("Código de suporte: %s") : i18n("O registro foi entregue ao suporte."), env.codigo);
-      txt_bloco_bruto(TXT_PAPEL_BODY, codTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f,
-                      GFX_TOK_A(NV_C_GLASS_FG_88), 3);
-      float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                               "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
-      ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
-    } else if (st == 3) {
-      int podeTentar = env.motivo != AVISOS_ENVIO_OFFLINE && env.motivo != AVISOS_ENVIO_INDISPONIVEL;
-      const char *msg = env.motivo == AVISOS_ENVIO_OFFLINE
-        ? "A TV está sem conexão com a internet no momento."
-        : "Não foi possível enviar o registro agora.";
-      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Não foi enviado", GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, w - 160.0f),
-                         x, r.y + pad, 1.0f);
-      txt_bloco(TXT_PAPEL_BODY, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f,
-                GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-      if (podeTentar) {
-        float bw = (w - MODAL21_BOTAO_GAP) * 0.5f;
-        modal21_botao((GfxRect){ x, by, bw, MODAL21_BOTAO_H },
-                      "Tentar de novo", "aj_refresh-cw", envFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
-        ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 0, 1);
-        modal21_botao((GfxRect){ x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H },
-                      "Fechar", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
-        ponteiro_alvo(x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 1, 1);
-      } else {
-        float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                                 "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
-        ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
-      }
+  if (st == 2) {
+    char codTxt[64];
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Registro enviado", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
+                       x, r.y + pad, ca);
+    snprintf(codTxt, sizeof codTxt, env.codigo[0] ? i18n("Código de suporte: %s") : i18n("O registro foi entregue ao suporte."), env.codigo);
+    txt_bloco_bruto(TXT_PAPEL_BODY, codTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f,
+                    GFX_TOK_A(NV_C_GLASS_FG_88) * ca, 3);
+    float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                             "Fechar", NULL, 1, MODAL21_BTN_NORMAL, ca);
+    ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
+  } else if (st == 3) {
+    int podeTentar = env.motivo != AVISOS_ENVIO_OFFLINE && env.motivo != AVISOS_ENVIO_INDISPONIVEL;
+    const char *msg = env.motivo == AVISOS_ENVIO_OFFLINE
+      ? "A TV está sem conexão com a internet no momento."
+      : "Não foi possível enviar o registro agora.";
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Não foi enviado", GFX_TOK_BYTES(NV_C_PRESSURE_CRIT), 255, w - 160.0f),
+                       x, r.y + pad, ca);
+    txt_bloco(TXT_PAPEL_BODY, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f,
+              GFX_TOK_A(NV_C_GLASS_FG_66) * ca, 3);
+    if (podeTentar) {
+      float bw = (w - MODAL21_BOTAO_GAP) * 0.5f;
+      modal21_botao((GfxRect){ x, by, bw, MODAL21_BOTAO_H },
+                    "Tentar de novo", "aj_refresh-cw", envFolhaFoco == 0, MODAL21_BTN_NORMAL, ca);
+      ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 0, 1);
+      modal21_botao((GfxRect){ x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H },
+                    "Fechar", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, ca);
+      ponteiro_alvo(x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 1, 1);
     } else {
-      float ar, ag, ab;
-      float t = ajustes_animacoes_reduzidas() ? 0.5f : fmodf((float)SDL_GetTicks() / 1400.0f, 1.0f);
-      ajustes_acento(&ar, &ag, &ab);
-      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Enviando o registro…", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
-                         x, r.y + pad, 1.0f);
-      txt_bloco(TXT_PAPEL_BODY, "Preparando e enviando os últimos minutos do registro.",
-                GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 2);
-      rgCorTok((GfxRect){ x, r.y + 196.0f, w, 6.0f }, 3.0f, NV_C_SURFACE, 1.0f);
-      gfx_cor((GfxRect){ x + (w - 140.0f) * t, r.y + 196.0f, 140.0f, 6.0f }, 0.5f, ar, ag, ab, 1.0f);
       float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                               "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+                               "Fechar", NULL, 1, MODAL21_BTN_NORMAL, ca);
       ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
     }
+  } else {
+    float ar, ag, ab;
+    float t = ajustes_animacoes_reduzidas() ? 0.5f : fmodf((float)SDL_GetTicks() / 1400.0f, 1.0f);
+    ajustes_acento(&ar, &ag, &ab);
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Enviando o registro…", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
+                       x, r.y + pad, ca);
+    txt_bloco(TXT_PAPEL_BODY, "Preparando e enviando os últimos minutos do registro.",
+              GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * ca, 2);
+    rgCorTok((GfxRect){ x, r.y + 196.0f, w, 6.0f }, 3.0f, NV_C_SURFACE, ca);
+    gfx_cor((GfxRect){ x + (w - 140.0f) * t, r.y + 196.0f, 140.0f, 6.0f }, 0.5f, ar, ag, ab, ca);
+    float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                             "Fechar", NULL, 1, MODAL21_BTN_NORMAL, ca);
+    ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
   }
 }
 
@@ -1199,6 +1200,9 @@ static void desenhaQrFolha(int mostrarRelogio) {
     }
   }
 
+  int qrEstAtual = ehNuvem ? (falhou ? 3 : (qrUrl ? 2 : 1)) : 0;
+  float ca = rgTrocaAlfa(&qrFolhaEstAnt, &qrFolhaTrocaIni, &qrFolhaTrocaAtiva, qrEstAtual);
+
   ponteiro_camada();
   rgTelaVeu();
   rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
@@ -1209,17 +1213,17 @@ static void desenhaQrFolha(int mostrarRelogio) {
   txt_bloco(TXT_PAPEL_BODY,
             ehNuvem ? "Abre o registro no seu celular. O link funciona por 72 horas."
                     : "Abre o registro na sua rede local enquanto este cartão estiver aberto.",
-            GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 88.0f, w, 26.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 2);
+            GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 88.0f, w, 26.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * ca, 2);
 
   if (qrUrl) {
-    celb_qr_desenhar_placa(qrUrl, qx, qy, qrLado, (float)NV_R_COMPACT, 1.0f);
+    celb_qr_desenhar_placa(qrUrl, qx, qy, qrLado, (float)NV_R_COMPACT, ca);
   } else {
-    rgWell((GfxRect){ qx, qy, qrLado, qrLado }, (float)NV_R_COMPACT, 1.0f);
+    rgWell((GfxRect){ qx, qy, qrLado, qrLado }, (float)NV_R_COMPACT, ca);
     const char *stTxt = qrFolhaNuvem
       ? (falhou ? "Link indisponível agora." : "Preparando link…")
       : "Sem rede local.";
     txt_bloco(TXT_PAPEL_CAPTION, stTxt, GFX_TOK_BYTES(NV_C_GLASS_FG),
-              qx + 18.0f, qy + 76.0f, qrLado - 36.0f, 22.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+              qx + 18.0f, qy + 76.0f, qrLado - 36.0f, 22.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * ca, 3);
   }
 
   { long bytesEst = nLidas > 0 ? (long)nLidas * 224L : 48L * 1024L;
@@ -1243,44 +1247,44 @@ static void desenhaQrFolha(int mostrarRelogio) {
     }
 
     txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, "Tamanho", GFX_TOK_BYTES(NV_C_GLASS_FG), 255),
-                       mx, qy + 28.0f, GFX_TOK_A(NV_C_GLASS_FG_55));
+                       mx, qy + 28.0f, GFX_TOK_A(NV_C_GLASS_FG_55) * ca);
     txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, tamLinha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, mw),
-                       mx, qy + 52.0f, 1.0f);
+                       mx, qy + 52.0f, ca);
 
     txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, "Expira", GFX_TOK_BYTES(NV_C_GLASS_FG), 255),
-                       mx, qy + 98.0f, GFX_TOK_A(NV_C_GLASS_FG_55));
+                       mx, qy + 98.0f, GFX_TOK_A(NV_C_GLASS_FG_55) * ca);
     txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, expLinha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, mw),
-                       mx, qy + 122.0f, 1.0f);
+                       mx, qy + 122.0f, ca);
 
     if (qrUrl) {
       const char *curta = !strncmp(qrUrl, "http://", 7) ? qrUrl + 7
                         : !strncmp(qrUrl, "https://", 8) ? qrUrl + 8 : qrUrl;
       txt_desenhar_alpha(txt_linha_corta_bruta(TXT_MONO13, curta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, mw),
-                         mx, qy + 166.0f, GFX_TOK_A(NV_C_GLASS_FG_45));
+                         mx, qy + 166.0f, GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
     }
   }
 
   if (falhou) {
     float bx = x;
     float bw0 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, ca);
     ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 0, 0);
     bx += bw0 + 12.0f;
     float bw1 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                              "Tentar de novo", "aj_refresh-cw", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+                              "Tentar de novo", "aj_refresh-cw", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, ca);
     ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 1, 0);
   } else if (podeNuvem) {
     float bx = x;
     float bw0 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, ca);
     ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 0, 0);
     bx += bw0 + 12.0f;
     float bw1 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                              "Link na nuvem", "aj_external-link", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+                              "Link na nuvem", "aj_external-link", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, ca);
     ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 1, 0);
   } else {
     float bw0 = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                              "Concluído", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+                              "Concluído", NULL, 1, MODAL21_BTN_NORMAL, ca);
     ponteiro_alvo(x, by, bw0, MODAL21_BOTAO_H, NULL, rgPontQrAtivar, 0, 0);
   }
 }

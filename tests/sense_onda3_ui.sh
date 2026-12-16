@@ -52,11 +52,16 @@ cc "${strict_flags[@]}" -c src/sensetv.c -o "$work/sensetv.o"
 cc "${strict_flags[@]}" -c src/sensesofa.c -o "$work/sensesofa.o"
 cc "${strict_flags[@]}" -c tests/sense_onda3_ui.c -o "$work/test.o"
 
+ccbin=cc
+source tests/fluxo09_c5_regressao_modal.sh
+compilar_modal_isolado "$work/modal21.o" modal21_botao_largura -- "${strict_flags[@]}"
+
 cc "${base_flags[@]}" \
   "$work/test.o" "$work/senseui.o" "$work/farolachaui.o" "$work/senseacao.o" \
   "$work/sensemix.o" "$work/sensepolitica.o" "$work/senseregras.o" \
   "$work/sensetv.o" "$work/sensesofa.o" \
-  src/farolacha.c src/faroltexto.c src/idioma.c src/js.c \
+  src/farolacha.c src/faroltexto.c src/idioma.c src/js.c src/farolilha.c \
+  -DC5_SENSE tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -pthread -lm -o "$work/sense_onda3_ui"
 
 "$work/sense_onda3_ui"

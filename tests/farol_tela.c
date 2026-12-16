@@ -147,7 +147,8 @@ int main(void) {
   CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_INICIO);
   CONFERE(resolver_foco() == resolverregra_sintoma_farol(0));   // sem faixa: o 1o cartao
   desenhar();
-  CONFERE(escreveu(FT_AJUDA_KICKER));
+  CONFERE(!escreveu(FT_AJUDA_KICKER));
+  CONFERE(escreveu("Diagnóstico"));
   CONFERE(escreveu(FT_NOME));
   CONFERE(escreveu(FT_SINTOMA_CORES));
   CONFERE(escreveu(FT_ACHAR_O_QUE_VER));
@@ -251,8 +252,8 @@ int main(void) {
   CONFERE(resolver_teste_veredito() == FAROL_C_REDE_FORA);
   desenhar();
   CONFERE(escreveu(FT_SONDANDO));                              // o painel ainda testa
-  CONFERE(escreveu(FT_A_CAUSA_ENCONTRADA));                    // o veredito passivo ja esta na tela
-  CONFERE(escreveu(FT_REDE_FORA_L1));
+  CONFERE(!escreveu(FT_A_CAUSA_ENCONTRADA));
+  CONFERE(!escreveu(FT_REDE_FORA_L1));
   CONFERE(escreveu(FT_NAO_TESTADO));                           // etapas seguintes ja exibem "nao testado"
   tecla(SDLK_LEFT); tecla(SDLK_DOWN);                          // setas nao mexem
   CONFERE(resolver_fase() == RESOLVER_FASE_CADEIA);
@@ -302,7 +303,7 @@ int main(void) {
   desenhar();
   CONFERE(escreveu(FT_TESTANDO));
   CONFERE(escreveu(FT_SONDANDO_FONTE));
-  CONFERE(escreveu(FT_A_CAUSA_ENCONTRADA));
+  CONFERE(!escreveu(FT_A_CAUSA_ENCONTRADA));
   tecla(SDLK_RETURN);                                          // OK nao fura a sonda
   CONFERE(resolver_fase() == RESOLVER_FASE_CADEIA);
   tecla(SDLK_ESCAPE);                                          // Voltar cancela NA HORA

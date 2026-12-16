@@ -61,7 +61,7 @@ static int ehSegurar(int modo, int pagina) {
 #endif
 #define OCIOSO_S 1.5f // Home quieta e desenhada antes de abrir sozinho
 
-static int aberto, pagina, prevPagina = -1, modoTeste = -1, secoTeste, compAberto = -1, automatico;
+static int aberto, pagina, modoTeste = -1, secoTeste, compAberto = -1, automatico;
 static float entrada, espera, tempo, ocioso, trocaMs = 160.0f, troca = 1.0f;
 static int compPedido; // ja mandou abrir o componente nesta dica
 
@@ -143,7 +143,7 @@ static void compFechar(int comp) {
   }
 }
 void dicascontrole_abrir(void) {
-  aberto = 1; automatico = 0; pagina = 0; prevPagina = -1;
+  aberto = 1; automatico = 0; pagina = 0;
   entrada = 0; tempo = 0; espera = 0;
   trocaMs = 160.0f; troca = 1.0f;
   compAberto = -1; compPedido = 0;
@@ -173,7 +173,7 @@ static void concluir(int a, int b) {
   (void)a; (void)b;
   if (!aberto) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
-  aberto = 0; automatico = 0; prevPagina = -1; trocaMs = 160.0f; troca = 1.0f;
+  aberto = 0; automatico = 0; trocaMs = 160.0f; troca = 1.0f;
   {
     char v[64];
     snprintf(v, sizeof v, "%s\n", NV_VERSAO);
@@ -185,15 +185,12 @@ static void ir(int p, int b) {
   (void)b;
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
+  pagina = p;
   if (ajustes_animacoes_reduzidas()) {
-    prevPagina = -1;
-    pagina = p;
     trocaMs = 160.0f;
     troca = 1.0f;
   } else {
-    prevPagina = pagina;
-    pagina = p;
-    trocaMs = (troca < 1.0f) ? (troca * 160.0f) : 0.0f;
+    if (troca >= 1.0f) trocaMs = 0.0f;
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
   }
   tempo = 0; compPedido = 0;
@@ -223,11 +220,9 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
-    prevPagina = -1;
   } else if (troca < 1.0f) {
     trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
-    if (troca >= 1.0f) prevPagina = -1;
   }
   if (!aberto) return;
   int m = dicascontrole_modo();
@@ -677,15 +672,8 @@ static void desenharPaisagem(int modo, int red, float t, float prensa, float ges
     txt_desenhar_alpha(pl, chip.x + 38.0f, chip.y + (chip.h - (float)pl.h) * 0.5f, a);
   }
 
-  /* Titulo e frase com T7b (160 ms) */
-  if (prevPagina >= 0 && prevPagina != pagina && troca < 1.0f) {
-    float aA = a * anim_clamp(2.0f * (1.0f - troca), 0.0f, 1.0f);
-    float aB = a * troca;
-    desenhaEditorialDica(prevPagina, colX, colW, aA);
-    desenhaEditorialDica(pagina, colX, colW, aB);
-  } else {
-    desenhaEditorialDica(pagina, colX, colW, a);
-  }
+  /* Titulo e frase com T7b (55% -> 100% em 160 ms, superficie unica) */
+  desenhaEditorialDica(pagina, colX, colW, a * troca);
 
   /* Lista das 4 dicas */
   for (int i = 0; i < 4; i++) {

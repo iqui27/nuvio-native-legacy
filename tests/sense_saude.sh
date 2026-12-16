@@ -24,7 +24,8 @@ if grep -nE '#include *[<"](SDL2/)?SDL' src/sensesaude.c src/sensesaude.h; then
   exit 1
 fi
 
-flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc -Itests -pthread -Wall -Wextra -Wno-deprecated-declarations -ffunction-sections -fdata-sections -Wl,--gc-sections)
+flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc -Itests -pthread -Wall -Wextra -Wno-deprecated-declarations -ffunction-sections -fdata-sections)
+link_flags=(-Wl,--gc-sections)
 if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists sdl2; then
   read -r -a sdk_flags <<< "$(pkg-config --cflags sdl2)"
   flags+=("${sdk_flags[@]}")
@@ -33,19 +34,26 @@ if [ "${SANITIZE:-0}" = "1" ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
 fi
 
+# Mantem a excecao do debrid apenas no GCC.
+debrid_flags=()
+cc_macros=$(cc -dM -E -x c /dev/null)
+if [[ $cc_macros == *'#define __GNUC__ '* && $cc_macros != *'#define __clang__ '* ]]; then
+  debrid_flags+=(-Wno-format-truncation)
+fi
+
 work="$(mktemp -d "$TMPDIR/nuvio-sense-saude.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/dados"
 
 cc "${flags[@]}" -Werror -c src/sensesaude.c -o "$work/sensesaude.w.o"
 cc "${flags[@]}" -Werror -c src/senseacao.c -o "$work/senseacao.w.o"
-cc "${flags[@]}" -Werror -Wno-format-truncation -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time -c src/debrid.c -o "$work/debrid.w.o"
+cc "${flags[@]}" -Werror "${debrid_flags[@]}" -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time -c src/debrid.c -o "$work/debrid.w.o"
 cc "${flags[@]}" -Werror -c tests/sense_saude.c -o "$work/sense_saude.w.o"
 rm -f "$work"/*.w.o
 
 # A fixture injeta latências exatas. A consulta automática do plano poderia
 # somar uma quarta amostra depois de trocar a chave do TorBox.
-cc "${flags[@]}" -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time \
+cc "${flags[@]}" "${link_flags[@]}" -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time \
   tests/sense_saude.c \
   src/sensesaude.c src/addonstats.c src/farolacao_addon.c \
   src/debrid.c src/farolanel.c src/stream_parse.c src/fontefiltro.c \
@@ -53,7 +61,7 @@ cc "${flags[@]}" -DDEBRID_TB_PLANO_SEM_FIO -Dtime=debrid_test_time \
   -lm -o "$work/sense-saude"
 NUVIO_DADOS="$work/dados" "$work/sense-saude"
 
-cc "${flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections \
+cc "${flags[@]}" "${link_flags[@]}" \
   tests/sense_saude_addons.c \
   src/sensesaude.c src/addonstats.c src/farolacao_addon.c \
   src/addonmodo.c src/js.c src/jsw.c src/watchstate.c src/fontefalha.c \

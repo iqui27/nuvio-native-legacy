@@ -2,8 +2,8 @@
 //
 // Abre direto ao segurar CH+ (ou via atalhos / IPC "sense"), mostra o palco
 // translúcido com aurora prismática, entrada por voz/teclado/chips e renderiza
-// blocos dinâmicos de Generative UI (texto, ficha, títulos, comparar e ações
-// imediatas com Desfazer em 1 clique).
+// blocos dinâmicos de Generative UI (texto, ficha, títulos e comparação).
+// Criar lista pede confirmação. A lista criada pode ser desfeita com um OK.
 // Sem armazenamento por thread; zero logs de frase, título, perfil ou token.
 #ifndef NV_SENSEUI_H
 #define NV_SENSEUI_H

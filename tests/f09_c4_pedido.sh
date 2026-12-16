@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f09-c4-pedido.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+flags=(-std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc)
+if [[ $(uname -s) == Linux ]]; then flags+=(-DNV_LINUX_DESKTOP); fi
+if [[ ${SANITIZE:-0} == 1 ]]; then
+  flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}"
+  export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
+fi
+read -r -a sdl_cflags <<< "$(pkg-config --cflags sdl2)"
+read -r -a sdl_libs <<< "$(pkg-config --libs sdl2)"
+"${CC:-cc}" "${flags[@]}" "${sdl_cflags[@]}" tests/f09_c4_pedido.c src/ponteiro.c \
+  src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c "${sdl_libs[@]}" -lm -o "$work/pedido"
+"$work/pedido"
+"${CC:-cc}" "${flags[@]}" "${sdl_cflags[@]}" tests/juntos_ui_onda0.c src/ponteiro.c \
+  "${sdl_libs[@]}" -lm -o "$work/onda0"
+"$work/onda0"
