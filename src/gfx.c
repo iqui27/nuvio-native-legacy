@@ -2293,7 +2293,11 @@ static void iconesEncerrar(void);
 static void vidLiberar(void);
 static int heroM6Falhou;
 
+static unsigned gfxCtxGen = 1u;
+unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
+
 void gfx_encerrar(void) {
+  gfxCtxGen++;
   gfx_mini_liberar(&warmAlvo);
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
@@ -2344,6 +2348,28 @@ void gfx_tex_esquecer(GLuint tex) {
   // O mesmo para a copia do brilho do foco (M6): o nome reciclado traria a
   // elipse da arte antiga.
   if (tex) briEsquecerFonte(tex);
+}
+
+GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba) {
+  GLuint t = 0;
+  if (w <= 0 || h <= 0 || !rgba) return 0;
+  glGenTextures(1, &t);
+  if (!t) return 0;
+  glBindTexture(GL_TEXTURE_2D, t);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  gfx_tex_esquecer(0);
+  return t;
+}
+
+void gfx_tex_rgba_destruir(GLuint tex) {
+  if (!tex) return;
+  gfx_tex_esquecer(tex);
+  glDeleteTextures(1, &tex);
 }
 
 int    gfx_n_text = 0;

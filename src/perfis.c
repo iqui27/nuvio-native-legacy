@@ -543,8 +543,10 @@ publicar:
   return quantidade;
 }
 
-int perfis_puxar_sessao(uint64_t sessao, const char *usuario, const char *jwt) {
-  PedidoPerfis pedido = { .sessao = sessao };
+int perfis_reler_edicao(uint64_t sessao, const char *usuario, const char *jwt,
+                        const atomic_uint *geracao, unsigned esperada, pthread_mutex_t *trava) {
+  PedidoPerfis pedido = { .sessao = sessao, .edicao = geracao,
+                          .geracaoEdicao = esperada, .travaEdicao = trava };
   if (!usuario || !*usuario || !jwt || !*jwt ||
       strlen(usuario) >= sizeof pedido.usuario || strlen(jwt) >= sizeof pedido.jwt) return 0;
   snprintf(pedido.usuario, sizeof pedido.usuario, "%s", usuario);
@@ -552,6 +554,9 @@ int perfis_puxar_sessao(uint64_t sessao, const char *usuario, const char *jwt) {
   int quantidade = puxarPerfis(&pedido);
   memset(pedido.jwt, 0, sizeof pedido.jwt);
   return quantidade;
+}
+int perfis_puxar_sessao(uint64_t sessao, const char *usuario, const char *jwt) {
+  return perfis_reler_edicao(sessao, usuario, jwt, NULL, 0, NULL);
 }
 int perfis_puxar(void) {
   PedidoPerfis pedido = { .sessao = perfis_sessao_geracao() };

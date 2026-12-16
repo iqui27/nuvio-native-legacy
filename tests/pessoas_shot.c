@@ -368,6 +368,21 @@ int main(int argc, char **argv) {
   semearBusca();j4_art_ready();
   j4_reopen=proof_reopen;
   j4_proof("friends",proof_reset,proof_focus,proof_step,proof_draw,proof_close);
+
+  /* Regressao: voltar a Buscar reusa so achados que ainda sao da busca.
+     Depois de Comunidade preencher o vetor compartilhado, a aba refaz a
+     pesquisa e mostra esqueleto — nunca a comunidade rotulada com o termo. */
+  semearBusca(); irPara(PG_LISTA); listaOrigem = 1; listaCarregando = 0; listaErro = 0;
+  opAtual = 0; socEstado = REC_SOC_NADA; socOp = 0;
+  trocarAba(ABA_BUSCA, SDL_GetTicks());
+  assert(opAtual == 0 && !listaCarregando && listaOrigem == 1);
+  achadosOrigem = 3; listaOrigem = 3;
+  opAtual = 0; socEstado = REC_SOC_NADA; socOp = 0;
+  trocarAba(ABA_BUSCA, SDL_GetTicks());
+  assert(opAtual == A_BUSCAR && listaOrigem == 1 && listaCarregando);
+  montar();
+  for (k = 0; k < nL; k++) assert(linhas[k].tipo != T_PESSOA);
+
   printf("pronto\n");
   return 0;
 }

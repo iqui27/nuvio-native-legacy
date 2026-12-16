@@ -141,10 +141,11 @@ typedef struct CompCmd {
 } CompCmd;
 
 typedef struct CompConfirmacao {
-  char celId[COMP_ID_MAX];
-  char celNome[COMP_NOME_MAX];
-  int  escopoCasa;
-  int  perfilDono;
+  char     celId[COMP_ID_MAX];
+  char     celNome[COMP_NOME_MAX];
+  int      escopoCasa;
+  int      perfilDono;
+  uint32_t parReqId;
 } CompConfirmacao;
 
 typedef struct CompPushPendente {
@@ -172,6 +173,7 @@ typedef struct CompMotor {
 
   CompPareamentoInfo par;
   uint32_t           parExpiraMs;
+  uint32_t           parReqId;
 
   int                temBusca;
   char               buscaPendente[COMP_CONSULTA_MAX];

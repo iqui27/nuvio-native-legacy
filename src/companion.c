@@ -640,9 +640,23 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
 
   if (strcmp(tipo, "parear_pendente") == 0) {
     char cId[COMP_ID_MAX] = {0}, cNome[COMP_NOME_MAX] = {0}, cEsc[16] = {0};
+    char cCod[COMP_CODIGO_MAX] = {0};
     int pDono, casa;
     CompConfirmacao cf;
     if (m->restrito) return 0;
+    // Teste #6: confirmacao atrasada durante renovacao (CRIANDO) ou codigo vencido
+    // (EXPIRADO) ou de outro codigo/parReqId deve ser descartada e nunca promover S-38.
+    if (m->par.estado == COMP_PAR_CRIANDO || m->par.estado == COMP_PAR_EXPIRADO)
+      return 0;
+    if (js_tem(ini, fim, "parReqId")) {
+      double rid = js_num(ini, fim, "parReqId", -1.0);
+      if (!(rid == rid) || rid < 1.0 || (uint32_t)rid != m->parReqId) return 0;
+    }
+    js_texto_raiz_em(ini, fim, "codigo", cCod, sizeof cCod);
+    if (cCod[0] && (m->par.estado != COMP_PAR_PRONTO && m->par.estado != COMP_PAR_PENDENTE))
+      return 0;
+    if (cCod[0] && m->par.codigo[0] && strcmp(cCod, m->par.codigo) != 0)
+      return 0;
     js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
     if (!cId[0]) return 0;
     js_texto_raiz_em(ini, fim, "nome", cNome, sizeof cNome);
@@ -651,8 +665,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     casa = (strcmp(cEsc, "casa") == 0) ? 1 : 0;
     desmarcar_revogado(m, cId);
 
-    if (m->par.estado == COMP_PAR_CRIANDO || m->par.estado == COMP_PAR_PRONTO ||
-        m->par.estado == COMP_PAR_PENDENTE) {
+    if (m->par.estado == COMP_PAR_PRONTO || m->par.estado == COMP_PAR_PENDENTE) {
       m->par.estado = COMP_PAR_PENDENTE;
       copiar_str(m->par.celId, sizeof m->par.celId, cId);
       copiar_str(m->par.celNome, sizeof m->par.celNome,
@@ -666,6 +679,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     copiar_str(cf.celNome, sizeof cf.celNome, cNome[0] ? cNome : i18n("Celular"));
     cf.escopoCasa = casa;
     cf.perfilDono = pDono;
+    cf.parReqId = m->parReqId;
     push_conf_motor(m, &cf);
     return 1;
   }
@@ -951,6 +965,7 @@ void comp_motor_tick_pareamento(CompMotor *m, uint32_t agora) {
     if (diff <= 0) {
       m->par.restanteS = 0;
       m->par.estado = COMP_PAR_EXPIRADO;
+      m->confN = 0;
       copiar_str(m->par.erro, sizeof m->par.erro,
                  i18n("Este código venceu antes do celular confirmar."));
     } else {
@@ -985,6 +1000,7 @@ typedef struct CompHttpReq {
   int        aceitar;
   int        escopoCasa;
   uint32_t   geracao;
+  uint32_t   parReqId;
 } CompHttpReq;
 
 typedef struct CompHttpResp {
@@ -996,6 +1012,7 @@ typedef struct CompHttpResp {
   int        aceitar;
   int        escopoCasa;
   uint32_t   geracao;
+  uint32_t   parReqId;
 } CompHttpResp;
 
 static struct {
@@ -1204,6 +1221,7 @@ static void *companion_worker(void *arg) {
       resp.aceitar = req.aceitar;
       resp.escopoCasa = req.escopoCasa;
       resp.geracao = req.geracao;
+      resp.parReqId = req.parReqId;
 
       if (req.auth[0]) cab[nc++] = req.auth;
       if (req.via[0]) cab[nc++] = req.via;
@@ -1426,7 +1444,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       break;
 
     case COMP_HTTP_PAREAR_INI:
-      if (G.motor.par.estado != COMP_PAR_CRIANDO) break;
+      if (G.motor.par.estado != COMP_PAR_CRIANDO || rr->parReqId != G.motor.parReqId) break;
       if (rr->status >= 200 && rr->status < 300 && c) {
         uint32_t expEpoch = (uint32_t)js_num(c, fim, "expira", 0.0);
         uint32_t durMs = 300000u;
@@ -1464,6 +1482,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       break;
 
     case COMP_HTTP_PAREAR_CONF:
+      if (rr->parReqId != 0u && rr->parReqId != G.motor.parReqId) break;
       if (rr->status >= 200 && rr->status < 300) {
         if (rr->aceitar) {
           definir_flag_ativo_locked(1);
@@ -1919,10 +1938,13 @@ int companion_iniciar_pareamento(int escopo) {
   G.motor.par.estado = COMP_PAR_CRIANDO;
   G.motor.par.escopoCasa = casa;
   G.motor.parExpiraMs = 0u;
+  G.motor.parReqId = (G.motor.parReqId + 1u) ? (G.motor.parReqId + 1u) : 1u;
+  G.motor.confN = 0;
 
   r.op = COMP_HTTP_PAREAR_INI;
   r.isPost = 1;
   r.escopoCasa = casa;
+  r.parReqId = G.motor.parReqId;
   snprintf(r.url, sizeof r.url, "%s/v1/companion/parear/iniciar", base);
 
   jsw_iniciar(&w);
@@ -1950,6 +1972,8 @@ void companion_cancelar_pareamento(void) {
   pthread_mutex_lock(&G.mtx);
   memset(&G.motor.par, 0, sizeof G.motor.par);
   G.motor.parExpiraMs = 0u;
+  G.motor.parReqId = (G.motor.parReqId + 1u) ? (G.motor.parReqId + 1u) : 1u;
+  G.motor.confN = 0;
   if (!G.flagAtivo && G.ws) {
     dws_fechar(G.ws);
     G.ws = NULL;
@@ -1991,6 +2015,7 @@ int companion_confirmar_pareamento(const char *celId, int aceitar) {
       r.isPost = 1;
       copiar_str(r.celId, sizeof r.celId, celId);
       r.aceitar = aceitar ? 1 : 0;
+      r.parReqId = G.motor.parReqId;
       snprintf(r.url, sizeof r.url, "%s/v1/companion/parear/confirmar", base);
       jsw_iniciar(&w);
       jsw_obj_ini(&w);

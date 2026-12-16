@@ -267,6 +267,11 @@ static int catordemCachePerfil = -1;
 // De qual perfil e o ciclo no ar, e o que ele deixou pendente. Ver
 // sync_iniciar (pedido com o fio vivo) e sync_passo (repeticao ao terminar).
 static int perfilDoCiclo, cicloInterrompido, pedidoComFioVivo;
+// «Tentar novamente» da escolha de perfil durante o carregamento: o pedido
+// chega com o primeiro fio ainda no ar e a lista continua vazia. O motivo
+// guarda a sessao que pediu e sobrevive a esse fio (ver sync_passo).
+static int pedidoSemListaComFioVivo;
+static NvPerfilSessao pedidoSemListaSessao;
 // De qual perfil e o ultimo ciclo COMPLETO aplicado em sync_passo (0 = nenhum
 // desde a ultima troca). Ver sync_perfil_pronto.
 static int perfilAplicado;
@@ -1715,8 +1720,16 @@ void sync_iniciar(void) {
   // sync_periodico, cinco minutos depois (o ciclo interrompido marca
   // SYNC_PRONTO e conta como `ultimoOk`). sync_passo decide, quando o fio
   // acabar, se precisa de outra volta.
-  if (fioVivo) { pedidoComFioVivo = 1; return; }
+  if (fioVivo) {
+    pedidoComFioVivo = 1;
+    if (!perfis_n()) {
+      pedidoSemListaComFioVivo = 1;
+      pedidoSemListaSessao = nv_perfil_sessao_ler();
+    }
+    return;
+  }
   pedidoComFioVivo = 0;
+  pedidoSemListaComFioVivo = 0;
   if (nuvem_freio_ativo()) return;
   ajustesDetectarMudancas();
   addonsPerfilCiclo = perfis_ativo_addons();
@@ -2168,8 +2181,14 @@ void sync_passo(unsigned agoraMs) {
   }
   if (pedidoComFioVivo) {
     pedidoComFioVivo = 0;
+    // O fio que acabou nao trouxe a lista: o pedido feito enquanto ele rodava
+    // e a unica segunda busca que a tela de escolha vai ter. Uma vez, e so se
+    // a mesma sessao continua sem perfis e logada.
+    int semLista = pedidoSemListaComFioVivo && !perfis_n() && sessao_logada() &&
+                   nv_perfil_sessao_atual(pedidoSemListaSessao);
+    pedidoSemListaComFioVivo = 0;
     if ((cicloInterrompido && !perfis_precisa_escolher()) ||
-        (!cicloInterrompido && perfilDoCiclo != perfis_ativo()))
+        (!cicloInterrompido && perfilDoCiclo != perfis_ativo()) || semLista)
       sync_iniciar();
   }
 }
@@ -2611,6 +2630,7 @@ void sync_esquecer_usuario(void) {
   foraHttp = usandoCopia = addonsFora = 0;
   copiaQuando = 0;
   pedidoComFioVivo = 0;
+  pedidoSemListaComFioVivo = 0;
   homeestado_esquecer();
   cf_esquecer();
   ov_esquecer();
