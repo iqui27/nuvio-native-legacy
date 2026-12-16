@@ -1069,8 +1069,15 @@ static int ponteiroEvento(const SDL_Event *e, void (*entregar)(const SDL_Event *
       if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) { dy = -dy; dx = -dx; }
       // Um passo por dente, com freio: o trackpad do Mac manda dezenas de
       // eventos por gesto e cada um viraria uma seta.
-      if (agora - rodaEm < PONT_RODA_MS) return 1;
       if (!dy && !dx) return 1;
+      // A rodinha e atividade da mao tanto quanto mover ou clicar. Sem isto o
+      // cursor dormia depois de quatro segundos rolando a Vitrine, embora a
+      // pessoa continuasse usando o controle (#658). Mesmo os dentes freados
+      // abaixo renovam a contagem.
+      ultimoMov = agora;
+      mouseInput = 1;
+      reaparecer();
+      if (agora - rodaEm < PONT_RODA_MS) return 1;
       rodaEm = agora;
       { SDL_Keycode k = dy > 0 ? SDLK_UP : dy < 0 ? SDLK_DOWN
                       : dx > 0 ? SDLK_RIGHT : SDLK_LEFT;
