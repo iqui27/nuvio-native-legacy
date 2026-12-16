@@ -70,39 +70,46 @@
 #include "farolacao_addon.h"
 #include "perfilinfantil.h"
 #include "seguro.h"
+#include "nv_tokens.h"
+#include "f06_mov.h"
+#include "descoberta.h"
+#include "progresso.h"
+#include "ilha.h"
+#include "ilhasalvar.h"
+#include "ilhaacao.h"
+#include "tirarremoto.h"
+#include "perfisessao.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <time.h>
 
-// Mesma pegada do painel "Sua atividade" que ele substitui (perfil.c desenhava
-// em x=1120, 776x1032): quem ja tinha o gesto na memoria muscular encontra a
-// camada no mesmo lugar, so com outro conteudo.
+extern int  tirarremoto_capturar(TirarRemotoPedido *, const char *) NV_PERFIL_OPCIONAL;
+extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *, int) NV_PERFIL_OPCIONAL;
+
+// Dock D1 (B7 Salvos): (1120, 40), largura 760, conteudo 696, recuo 32,
+// altura medida pelo conteudo ate o teto seguro y=1032 (NV_TELA_H - 48).
 #include "telefoneui.h"
 #define SP_X          (NV_TELA_W - SP_W - 40.0f)
 #define SP_W          telefoneui_largura(760.0f, NV_TELA_W, 40.0f)
-// A ILHA FLUTUA A NV_FOLHA_MARGEM das tres bordas e com o raio da folha de
-// Fontes (streams.c): as duas camadas da direita sao o mesmo objeto, e uma
-// colada no topo ao lado da outra solta leria como dois materiais.
 #define SP_Y          40.0f
-#define SP_H          (NV_TELA_H - 80.0f)
-#define SP_RAIO        36.0f
-// A GRAMATICA DO MOCKUP APROVADO ("Glass UI — ilha", tela 3; o CSS esta em
-// design/glass-ilha/glass-ilha.html), em px de 1080p e RELATIVA AO TOPO E A
-// ESQUERDA DO PAINEL — o mockup poe a ilha a 40 da borda e a folha de Fontes
-// real a 24, entao o que se copia e a distancia de dentro, nao a absoluta:
-//   Header order: labeled tabs first, then the kicker and selected tab title.
-//   Keep the sheet, row geometry and social destinations from the social merge.
-//   Back and LEFT at the edge close the sheet; no close button.
-//   lista      217 do topo; linhas de 26 a 26 das bordas, raio 22, 18/22 de
-//              recuo; secao 22 bold com um fio de 1 px a 8 % embaixo
-#define SP_PAD          48.0f   // do painel ao texto (26 da linha + 22 dela)
+#define SP_TETO_BASE  (NV_TELA_H - (float)NV_SP_TV_SAFE)
+#define SP_H_MAX      (SP_TETO_BASE - SP_Y)
+#define SP_H_MIN      280.0f
+#define SP_PAD_BASE   24.0f
+#define SP_H          SP_H_MAX
+#define SP_RAIO       ((float)NV_R_ISLAND)
+#define SP_RECUO      ((float)NV_SP_FLOW00_INSET)
+#define SP_PAD        SP_RECUO
 #define SP_INTERNO    (SP_W - SP_PAD * 2.0f)
-#define SP_LINHA_X      26.0f   // do painel a superficie da linha
+#define SP_LINHA_X    SP_RECUO
 #define SP_LINHA_W    (SP_W - SP_LINHA_X * 2.0f)
-#define SP_LINHA_PADX   22.0f
+#define SP_LINHA_PADX 16.0f
+#define SP_LINHA_INT_X (SP_LINHA_X + SP_LINHA_PADX)
+#define SP_LINHA_INT_W (SP_LINHA_W - SP_LINHA_PADX * 2.0f)
 #define SP_LINHA_RAIO   22.0f
 // Keep the summary and title below the top tab row.
 #define SP_KICK_Y      (SP_Y + 112.0f)
@@ -113,7 +120,7 @@
 // Keep all destinations and tab editing in the same navigation order.
 #define SP_ABAS_Y      (SP_Y + 40.0f)
 #define SP_ABAS_H        52.0f
-#define SP_ABAS_X       42.0f
+#define SP_ABAS_X       SP_RECUO
 // AR DO FOCO entre o recorte da lista e a primeira linha. A superficie da linha
 // focada comeca no `y` da linha, e a lista comecava exatamente no topo do
 // recorte: a primeira linha em foco — e qualquer linha que a rolagem alinhava
@@ -124,7 +131,7 @@
 // em 217 do topo do painel, onde o mockup poe a lista.
 #define SP_FOCO_AR      14.0f
 #define SP_LISTA_Y     (SP_Y + 225.0f - SP_FOCO_AR)
-#define SP_LISTA_BASE  (SP_Y + SP_H - 24.0f)
+#define SP_LISTA_BASE  (SP_Y + SP_H - SP_PAD_BASE)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
 // cartaz de 92x138 de antes fazia a aba Salvos parecer outra tela ao lado da
@@ -146,8 +153,8 @@
 #define SP_SECAO_TXT    27.0f   // a altura da linha de 22 px
 #define SP_SECAO_H     (SP_SECAO_AR + SP_SECAO_TXT + 10.0f + 1.0f + 6.0f)
 #define SP_SECAO_H1    (SP_SECAO_AR1 + SP_SECAO_TXT + 10.0f + 1.0f + 6.0f)
-#define SP_TEXTO_X    (SP_PAD + SP_POSTER_W + 21.0f)
-#define SP_TEXTO_W    (SP_INTERNO - SP_POSTER_W - 21.0f)
+#define SP_TEXTO_X    (SP_LINHA_INT_X + SP_POSTER_W + 21.0f)
+#define SP_TEXTO_W    (SP_LINHA_INT_W - SP_POSTER_W - 21.0f)
 // Barra de progresso do card de retomada: o trilho fino do mockup, com o que
 // FALTA ao lado ("T3E4 · 43 min restantes"), que e o dado que importa.
 #define SP_BARRA_W     168.0f
@@ -166,10 +173,10 @@
 #define SPI_FG_R 243
 #define SPI_FG_G 242
 #define SPI_FG_B 239
-// O VEU DA FOLHA DE FONTES (streams.c): 30 % sobre o vidro, 42 % no solido.
-// Era 58 %: a arte atras do painel apagava, e o vidro nao tinha o que mostrar
-// — no mockup o fundo continua vivo a esquerda da ilha.
-#define SP_VEU   (ajustes_vidro() ? 0.30f : 0.42f)
+// Veus B7: Vidro 42% sobre backdrop desfocado (24 px); Solido 85% sem blur.
+#define SP_VEU_VIDRO  0.42f
+#define SP_VEU_SOLIDO 0.85f
+#define SP_VEU   (ajustes_vidro() ? SP_VEU_VIDRO : SP_VEU_SOLIDO)
 // O RASTRO. A linha focada aqui e um bloco inteiro na cor de realce, e nao um
 // anel: com a mesma mola nos dois sentidos (95 % em 120 ms) e a tecla presa
 // descendo a ~10 linhas/s, duas ou tres linhas acima da focada ainda estavam
@@ -505,6 +512,85 @@ static float entrada, scrollY;
 // O MOVIMENTO e o da ilha (movimento.h). `entradaP` e a mola da abertura SEM
 // recorte (o repique e o "pulo" da forma); `entrada` e a mesma coisa em 0..1.
 static float entradaP, entradaV;
+// B0-M1.3 (Fluxo 06): entrada 280 ms (ENTRA06), saida 200 ms (SAI06), veu/blur
+// 200 ms linear; em movimento reduzido caixa/veu imediatos + fade 120 ms.
+#define SP_MOV_ENTRA_MS    280u
+#define SP_MOV_SAI_MS      200u
+#define SP_MOV_VEU_MS      200u
+#define SP_MOV_REDUZIDO_MS ((uint32_t)NV_MOTION_FADE_REDUCED_MS)
+#define SP_MOV_DESLIZE_PX  64.0f
+#define SP_MAIS_ENTRA_MS   160u
+#define SP_MAIS_SAI_MS     120u
+static int      movAtivo;
+static uint32_t movClock;
+static Uint32   movAgoraAnt;
+static int      movAgoraTem;
+static uint32_t movInicioMs;
+static uint32_t movTravaMs;
+static int      movReduzido;
+static Faixa06  movPainel;
+static Faixa06  movVeu;
+static int      okBloqAteSoltar;
+static int      faixaExpandida;
+static int      spUltimoVidro = -1;
+static int      spUltimoBlurUsado;
+static float    spUltimoVeuAlfa;
+
+// Menu "Mais" interno de Salvos (B7-07 / B7-08): sempre solido (0 blur) nos
+// dois materiais, 704x216 (3 itens) ou 704x152 (2 itens sem progresso),
+// ancorado sob o item real (invertendo acima se faltar espaco ate y=1032) e
+// com foco exclusivo em Categoria (zero 2o foco ativo atras).
+enum {
+  SP_MAIS_CATEGORIA = 0,
+  SP_MAIS_REMOVER,
+  SP_MAIS_TIRAR_CONT,
+  SP_MAIS_MAX
+};
+#define SP_MAIS_PAD_X   12.0f
+#define SP_MAIS_PAD_Y   16.0f
+#define SP_MAIS_ROW_H   ((float)NV_CTRL_H)
+#define SP_MAIS_GAP      8.0f
+#define SP_MAIS_PASSO   (SP_MAIS_ROW_H + SP_MAIS_GAP)
+#define SP_MAIS_ANC_GAP  8.0f
+#define SP_MAIS_RAIO    ((float)NV_R_CONTAINER)
+#define SP_MAIS_ROW_R   ((float)NV_R_CARD)
+static int      maisAberto;
+static int      maisFoco;
+static int      maisN;
+static int      maisAcoes[SP_MAIS_MAX];
+static int      maisItemIdx = -1;
+static int      maisInvertido;
+static char     maisImdb[24];
+static char     maisTitulo[160];
+static char     maisPoster[NV_ARTE_URL_MAX];
+static char     maisMeta[96];
+static int      maisSerie, maisNota, maisProgresso, maisTemp, maisEp, maisRestante;
+static Faixa06  maisFade;
+static float    maisAnim[SP_MAIS_MAX];
+static GfxRect  maisRectAtual;
+static int      maisSolidoUsado;
+
+static int spEntradaTravada(void) {
+  return movAtivo && aberto && (uint32_t)(movClock - movInicioMs) < movTravaMs;
+}
+static float spVeuFator(void) {
+  return movAtivo ? anim_clamp(valor06(movVeu, movClock), 0.0f, 1.0f) : entrada;
+}
+static int teclaOkHeldNow(void) {
+  int nKeys = 0;
+  const Uint8 *st = SDL_GetKeyboardState(&nKeys);
+  if (!st) return 0;
+  return (SDL_SCANCODE_RETURN < nKeys && st[SDL_SCANCODE_RETURN]) ||
+         (SDL_SCANCODE_KP_ENTER < nKeys && st[SDL_SCANCODE_KP_ENTER]) ||
+         (SDL_SCANCODE_SPACE < nKeys && st[SDL_SCANCODE_SPACE]);
+}
+static void maisFecharImediato(void) {
+  maisAberto = 0;
+  maisFade = (Faixa06){ 0.0f, 0.0f, movClock, 0u, LINEAR06 };
+  maisN = 0;
+}
+static float painelAltura(void);
+static float spPainelDx(void);
 // TROCA DE ABA (e de/para a folha Editar): `trocaT` vai de 0 a 1 na mola do
 // corpo; a lista entra deslizando do lado em que a aba nova esta (`trocaDir`),
 // o titulo antigo sai para o lado oposto e a pilula do seletor anda ate a aba
@@ -883,10 +969,26 @@ static void okSense(void) {
   sensePedidoArg = 0;
   aberto = 0;
 }
-int spainel_visivel(void) { return aberto || entrada > 0.002f; }
+int spainel_visivel(void) {
+  return aberto || entrada > 0.002f || (movAtivo && spVeuFator() > 0.002f);
+}
 
 // Resume the existing list after its title closes; retain tab, row and scroll.
-void spainel_voltar_titulo(void) { aberto = 1; okDesde = 0; }
+void spainel_voltar_titulo(void) {
+  aberto = 1;
+  okDesde = 0;
+  okBloqAteSoltar = teclaOkHeldNow();
+  if (movAtivo) {
+    int red = ajustes_animacoes_reduzidas();
+    movReduzido = red;
+    movInicioMs = movClock;
+    movTravaMs = red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS;
+    alvo06(&movPainel, movClock, 1.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS,
+           red ? LINEAR06 : ENTRA06);
+    if (red) movVeu = (Faixa06){ 1.0f, 1.0f, movClock, 0u, LINEAR06 };
+    else alvo06(&movVeu, movClock, 1.0f, SP_MOV_VEU_MS, LINEAR06);
+  }
+}
 
 const char *spainel_pediu_abrir(void) {
   if (!temPedido) return NULL;
@@ -1317,8 +1419,8 @@ static int abaExiste(int a) {
 // por aba, na ordem da faixa. Id de aba que o arquivo nao conhece (uma versao
 // futura acrescentou uma) entra no fim, ligada; id repetido ou invalido e
 // ignorado. O arquivo e por TV de proposito: perfil e quem decide, nao a conta.
-static int abaOrdem[SP_ABA_N] = { SP_ABA_SENSE, SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA };
-static unsigned char abaLiga[SP_ABA_N] = { 1, 1, 1, 1, 1, 1 };
+static int abaOrdem[SP_ABA_N] = { SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA, SP_ABA_SENSE };
+static unsigned char abaLiga[SP_ABA_N] = { 1, 1, 1, 1, 1, 0 };
 static int abaPerfil = -1;
 static const char *abasArquivo(void) {
   static char nome[40];
@@ -1328,10 +1430,13 @@ static const char *abasArquivo(void) {
 }
 static void abasPadrao(void) {
   static const int PADRAO[SP_ABA_N] = {
-    SP_ABA_SENSE, SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA
+    SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA, SP_ABA_SENSE
   };
   int i;
-  for (i = 0; i < SP_ABA_N; i++) { abaOrdem[i] = PADRAO[i]; abaLiga[i] = 1; }
+  for (i = 0; i < SP_ABA_N; i++) {
+    abaOrdem[i] = PADRAO[i];
+    abaLiga[PADRAO[i]] = (PADRAO[i] == SP_ABA_SENSE) ? 0 : 1;
+  }
 }
 static void abasCarregar(void) {
   int p = perfis_ativo(), n = 0, i;
@@ -1353,15 +1458,11 @@ static void abasCarregar(void) {
     abaOrdem[n++] = id;
     abaLiga[id] = on != 0;
   }
-  if (!visto[SP_ABA_SENSE]) {
-    if (n > 0 && n < SP_ABA_N) memmove(&abaOrdem[1], &abaOrdem[0], (size_t)n * sizeof abaOrdem[0]);
-    abaOrdem[0] = SP_ABA_SENSE;
-    abaLiga[SP_ABA_SENSE] = 1;
-    visto[SP_ABA_SENSE] = 1;
-    n++;
-  }
   for (i = 0; i < SP_ABA_N; i++)
-    if (!visto[i]) { abaOrdem[n++] = i; abaLiga[i] = 1; }
+    if (!visto[i]) {
+      abaOrdem[n++] = i;
+      abaLiga[i] = (i == SP_ABA_SENSE) ? 0 : 1;
+    }
   free(b);
 }
 static void abasGravar(void) {
@@ -1432,15 +1533,12 @@ static float listaTopo(void) {
   if (!temBarra()) return SP_LISTA_Y;
   return telefoneui_ativo() ? SP_OPC_Y + barraAltura() + 12 : SP_LISTA_Y + SP_OPC_EXTRA;
 }
+// Dock D1 (B7): sem rodape de atalhos legado; altura dinamica ate y=1032.
 static int temRodape(void) {
-  if (layout_desktop_ativo()) return 0;
-#ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) return 0;
-#endif
-  return 1;
+  return 0;
 }
 static float listaBase(void) {
-  return temRodape() ? (SP_Y + SP_H - 64.0f) : SP_LISTA_BASE;
+  return SP_Y + painelAltura() - (temRodape() ? 64.0f : SP_PAD_BASE);
 }
 
 // 1 enquanto a pergunta de primeira entrada esta na tela.
@@ -2156,6 +2254,8 @@ void spainel_recolher_para(int ok, float x, float y, float w, float h) {
 int spainel_da_ilha(void) { return deIlha && spainel_visivel(); }
 
 void spainel_abrir(void) {
+  int red;
+  float veuIni;
   if (aberto) return;
   deIlha = 0;
   aberto = 1;
@@ -2164,7 +2264,11 @@ void spainel_abrir(void) {
   memset(toqueSocial, 0, sizeof toqueSocial);
 #endif
   foco = 0; sugAberto = 0;
+  pedCol = 0; alcCol = -1;
   okDesde = 0;
+  okBloqAteSoltar = teclaOkHeldNow();
+  faixaExpandida = 0;
+  maisFecharImediato();
   menuId[0] = menuProximo[0] = 0;
   seguirId[0] = 0;
   pop = POP_NADA;
@@ -2175,6 +2279,20 @@ void spainel_abrir(void) {
   aba = SP_ABA_SALVOS;
   scrollY = 0.0f; velY = 0.0f;
   memset(animFoco, 0, sizeof animFoco);
+  // B0-M1.3: entrada 280 ms (ENTRA06) + veu/blur 200 ms linear; em reduzido
+  // posiciona caixa e veu de imediato e aplica fade de 120 ms.
+  red = ajustes_animacoes_reduzidas();
+  veuIni = movAtivo ? spVeuFator() : entrada;
+  if (entrada <= 0.002f) gfx_modal_blur_invalidar();
+  movAtivo = 1;
+  movReduzido = red;
+  movInicioMs = movClock;
+  movTravaMs = red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS;
+  movPainel = (Faixa06){ entrada, 1.0f, movClock,
+                         red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS,
+                         red ? LINEAR06 : ENTRA06 };
+  if (red) movVeu = (Faixa06){ 1.0f, 1.0f, movClock, 0u, LINEAR06 };
+  else movVeu = (Faixa06){ veuIni, 1.0f, movClock, SP_MOV_VEU_MS, LINEAR06 };
   // O INTERRUPTOR ABRE NO ESTADO, e nao deslizando ate ele. A resposta pode ter
   // sido reconciliada com o servidor (respondida em OUTRA TV) com o painel
   // fechado; sem isto a pessoa abriria o painel e veria a bola andar sozinha,
@@ -2187,20 +2305,32 @@ void spainel_abrir(void) {
   reconstruirSocial();
   reconstruirAgenda();
   reconstruirSense();
-  // A PRIMEIRA ABA DA FAIXA DO PERFIL, nao sempre Salvos.
+  // A PRIMEIRA ABA DA FAIXA DO PERFIL (Salvos por padrao).
   { int primeira = primeiraAba();
     if (primeira != SP_ABA_SALVOS) {
       trocarAba(primeira);
     }
     if (nVisiveis() == 0) foco = SP_FOCO_ABAS;
-    else if (primeira != SP_ABA_SALVOS) foco = 0;
+    else foco = 0;
+    faixaExpandida = 0;
   }
 }
 
 void spainel_fechar(void) {
+  int red = ajustes_animacoes_reduzidas();
   if (aberto && aba == SP_ABA_AVISOS) avisos_marcar_lidos();
+  maisFecharImediato();
   pop = POP_NADA;
   aberto = 0;
+  okDesde = 0;
+  faixaExpandida = 0;
+  movReduzido = red;
+  if (movAtivo) {
+    alvo06(&movPainel, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
+           red ? LINEAR06 : SAI06);
+    alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
+           LINEAR06);
+  }
 }
 
 // Altura ate o TOPO da linha `i`, contando o cabecalho de cada secao. Nao e
@@ -2405,35 +2535,16 @@ static void extraSocial(int k) {
   }
 }
 
-// Abre o menu do cartaz sobre a linha focada. A linha vira um CatItem com o
-// que o painel sabe dela; o menu troca pela copia do catalogo quando ela
-// existe (ver o modo painel em ctxmenu.c).
-static void abrirMenu(void) {
-  CatItem c;
-  const SPLinha *l;
+static void maisAbrir(int viaHold);
+
+// Abre o menu de opcoes da linha focada. Em Salvos (B7) abre o menu "Mais"
+// interno (sem acoplamento com ctxmenu.c); nas abas sociais/avisos mantem o
+// menu social ja existente.
+static void abrirMenuModo(int viaHold) {
   if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) { abrirMenuSocial(); return; }
   if (aba == SP_ABA_AVISOS) { abrirMenuAvisos(); return; }
   if (!linhaSeguravel()) return;
-  l = &linhas[foco];
-  memset(&c, 0, sizeof c);
-  snprintf(c.imdb, sizeof c.imdb, "%s", l->id);
-  snprintf(c.tipo, sizeof c.tipo, "%s", l->serie ? "series" : "movie");
-  snprintf(c.titulo, sizeof c.titulo, "%s", l->titulo);
-  snprintf(c.poster, sizeof c.poster, "%s", l->poster);
-  snprintf(c.meta, sizeof c.meta, "%s", l->meta);
-  c.nota = l->nota;
-  c.progresso = l->progresso;
-  c.temporada = l->temporada;
-  c.episodio = l->episodio;
-  c.restanteMin = l->restanteMin;
-  snprintf(menuId, sizeof menuId, "%s", l->id);
-  // O seguinte, ou o anterior quando a linha e a ultima: e para onde o foco
-  // vai se o titulo sair da lista.
-  menuProximo[0] = 0;
-  if (foco + 1 < nLinhas) snprintf(menuProximo, sizeof menuProximo, "%s", linhas[foco + 1].id);
-  else if (foco > 0) snprintf(menuProximo, sizeof menuProximo, "%s", linhas[foco - 1].id);
-  ctx_inline_pedir(1);
-  ctx_abrir_salvo(&c);
+  maisAbrir(viaHold);
 }
 
 // O toque curto de sempre: entrega o IMDb e fecha, app.c abre o titulo.
@@ -2692,10 +2803,284 @@ static void abrirEditar(void) {
   toquerol_limpar(&toqueEditar); toqueEditarOffset = 0;
 #endif
 }
+#define SPE_LIN_H 82.0f
+#define SPE_BTN   56.0f
+
+static float conteudoAltura(void) {
+  if (editando) {
+    int ids[SP_ABA_N], n = editIds(ids);
+    return 6.0f + (float)n * SPE_LIN_H + 18.0f + NV_CTRL_H;
+  }
+  if (aba == SP_ABA_SALVOS) {
+    float h;
+    if (nLinhas <= 0) return 320.0f;
+    h = alturaConteudo;
+    if (expIdx() >= 0) h += sorg_estilo() == SORG_ESTILO_LISTA ? expExtra() : expExtraBloco();
+    return h;
+  }
+  if (aba == SP_ABA_ATIVIDADE) {
+    if (nAtv <= 0) return 140.0f;
+    return topoDe(nAtv - 1) + SPA_H;
+  }
+  if (aba == SP_ABA_SOCIAL) {
+    if (nSocial <= 0) return 140.0f;
+    {
+      int last = nSocial - 1;
+      float h = topoDe(last);
+      float aLast = spsConta(social[last].tipo) ? SPS_H_CONTAS : socialAlt(last);
+      return h + aLast;
+    }
+  }
+  if (aba == SP_ABA_AVISOS) {
+    int n = avisos_lista_linhas();
+    if (n <= 0) return 120.0f;
+    return avisos_lista_y(n - 1, foco) + avisos_lista_altura_linha(n - 1, foco);
+  }
+  if (aba == SP_ABA_AGENDA) {
+    return topoDe(nAg) + SPS_H_ACAO;
+  }
+  if (aba == SP_ABA_SENSE) {
+    int nl = senseNLinhas();
+    if (nl <= 0) return 200.0f;
+    return topoDe(nl - 1) + senseAltLinha(nl - 1);
+  }
+  return 240.0f;
+}
+
+static float painelAltura(void) {
+  float topo = editando ? (SP_LISTA_Y + SP_FOCO_AR) : (listaTopo() + SP_FOCO_AR);
+  float h = (topo - SP_Y) + conteudoAltura() + SP_FOCO_AR + SP_PAD_BASE;
+  if (h < SP_H_MIN) h = SP_H_MIN;
+  if (h > SP_H_MAX) h = SP_H_MAX;
+  return h;
+}
+
+static float spPainelDx(void) {
+  if (deIlha) return 0.0f;
+  if (movAtivo) return movReduzido ? 0.0f : (1.0f - entrada) * SP_MOV_DESLIZE_PX;
+  return (1.0f - entrada) * (NV_TELA_W - SP_X);
+}
+
+typedef struct {
+  char imdb[64];
+  char chave[192];
+  int ocultar;
+  TirarRemotoPedido pedido;
+} SpTirarRemoto;
+
+static void *spFioTirarRemoto(void *u) {
+  SpTirarRemoto *tr = (SpTirarRemoto *)u;
+  if (tirarremoto_executar_pedido) tirarremoto_executar_pedido(&tr->pedido, tr->chave, tr->ocultar);
+  else tirarremoto_executar(tr->imdb, tr->chave, tr->ocultar);
+  memset(tr, 0, sizeof *tr);
+  free(tr);
+  return NULL;
+}
+
+static void spTirarRemotoEmFio(SpTirarRemoto *tr) {
+  pthread_t t;
+  if (!tr) return;
+  if (tirarremoto_capturar && !tirarremoto_capturar(&tr->pedido, tr->imdb)) { free(tr); return; }
+  if (pthread_create(&t, NULL, spFioTirarRemoto, tr) == 0) { pthread_detach(t); return; }
+  free(tr);
+}
+
+static const char *maisIcone(int acao) {
+  if (acao == SP_MAIS_CATEGORIA) return "aj_folder";
+  if (acao == SP_MAIS_REMOVER) return "aj_bookmark";
+  return "aj_x";
+}
+
+static const char *maisRotulo(int acao) {
+  if (acao == SP_MAIS_CATEGORIA) return i18n("Categoria");
+  if (acao == SP_MAIS_REMOVER) return i18n("Remover dos Salvos");
+  return i18n("Tirar de Continuar");
+}
+
+static void maisMontarCatItem(CatItem *c) {
+  int idx;
+  memset(c, 0, sizeof *c);
+  idx = maisImdb[0] ? cat_indice_por_imdb(maisImdb) : -1;
+  if (idx >= 0 && cat_item(idx)) {
+    *c = *cat_item(idx);
+    if (!c->titulo[0]) snprintf(c->titulo, sizeof c->titulo, "%s", maisTitulo);
+    if (!c->poster[0]) snprintf(c->poster, sizeof c->poster, "%s", maisPoster);
+    return;
+  }
+  snprintf(c->imdb, sizeof c->imdb, "%s", maisImdb);
+  snprintf(c->tipo, sizeof c->tipo, "%s", maisSerie ? "series" : "movie");
+  snprintf(c->titulo, sizeof c->titulo, "%s", maisTitulo);
+  snprintf(c->poster, sizeof c->poster, "%s", maisPoster);
+  snprintf(c->meta, sizeof c->meta, "%s", maisMeta);
+  c->nota = maisNota;
+  c->progresso = maisProgresso;
+  c->temporada = maisTemp;
+  c->episodio = maisEp;
+  c->restanteMin = maisRestante;
+}
+
+static GfxRect maisCalcularRect(float dx, int *outInvertido) {
+  float w = SP_W - 56.0f;
+  int n = maisN > 0 ? maisN : 2;
+  float h = SP_MAIS_PAD_Y * 2.0f + (float)n * SP_MAIS_ROW_H + (float)(n - 1) * SP_MAIS_GAP;
+  float x = SP_X + dx + (SP_W - w) * 0.5f;
+  float itemTop = listaTopo() + SP_FOCO_AR;
+  float itemH = SP_LINHA_SALVO;
+  float y;
+  int inv = 0;
+  if (maisItemIdx >= 0 && maisItemIdx < nLinhas) {
+    itemTop = listaTopo() + SP_FOCO_AR - scrollY + linhas[maisItemIdx].ly;
+    itemH = linhas[maisItemIdx].lh;
+    if (itemTop < listaTopo()) itemTop = listaTopo();
+    if (itemTop + itemH > listaBase()) itemTop = listaBase() - itemH;
+  }
+  y = itemTop + itemH + SP_MAIS_ANC_GAP;
+  if (y + h > SP_TETO_BASE) {
+    y = itemTop - SP_MAIS_ANC_GAP - h;
+    inv = 1;
+  }
+  if (y < SP_Y + 8.0f) y = SP_Y + 8.0f;
+  if (y + h > SP_TETO_BASE) y = SP_TETO_BASE - h;
+  if (outInvertido) *outInvertido = inv;
+  return (GfxRect){ x, y, w, h };
+}
+
+static void maisAbrir(int viaHold) {
+  const SPLinha *l;
+  int red = ajustes_animacoes_reduzidas();
+  if (!linhaSeguravel()) return;
+  l = &linhas[foco];
+  maisItemIdx = foco;
+  snprintf(maisImdb, sizeof maisImdb, "%s", l->id);
+  snprintf(maisTitulo, sizeof maisTitulo, "%s", l->titulo);
+  snprintf(maisPoster, sizeof maisPoster, "%s", l->poster);
+  snprintf(maisMeta, sizeof maisMeta, "%s", l->meta);
+  maisSerie = l->serie;
+  maisNota = l->nota;
+  maisProgresso = l->progresso;
+  maisTemp = l->temporada;
+  maisEp = l->episodio;
+  maisRestante = l->restanteMin;
+  snprintf(menuId, sizeof menuId, "%s", l->id);
+  menuProximo[0] = 0;
+  if (foco + 1 < nLinhas) snprintf(menuProximo, sizeof menuProximo, "%s", linhas[foco + 1].id);
+  else if (foco > 0) snprintf(menuProximo, sizeof menuProximo, "%s", linhas[foco - 1].id);
+
+  maisN = 0;
+  maisAcoes[maisN++] = SP_MAIS_CATEGORIA;
+  maisAcoes[maisN++] = SP_MAIS_REMOVER;
+  if (l->progresso > 0) maisAcoes[maisN++] = SP_MAIS_TIRAR_CONT;
+
+  maisFoco = 0;
+  maisAberto = 1;
+  maisSolidoUsado = 0;
+  memset(maisAnim, 0, sizeof maisAnim);
+  maisAnim[0] = 1.0f;
+  maisFade = (Faixa06){ 0.0f, 1.0f, movClock, red ? SP_MOV_REDUZIDO_MS : SP_MAIS_ENTRA_MS,
+                        red ? LINEAR06 : ENTRA06 };
+  maisRectAtual = maisCalcularRect(spPainelDx(), &maisInvertido);
+  if (viaHold) okBloqAteSoltar = 1;
+}
+
+static void maisFechar(void) {
+  int red = ajustes_animacoes_reduzidas();
+  if (!maisAberto) return;
+  maisAberto = 0;
+  alvo06(&maisFade, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MAIS_SAI_MS,
+         red ? LINEAR06 : SAI06);
+}
+
+static void maisExecutar(void) {
+  int acao;
+  if (!maisAberto || maisFoco < 0 || maisFoco >= maisN) return;
+  acao = maisAcoes[maisFoco];
+  if (acao == SP_MAIS_CATEGORIA) {
+    char alvoId[24];
+    snprintf(alvoId, sizeof alvoId, "%s", maisImdb);
+    maisFechar();
+    popAbrirMover(alvoId);
+    return;
+  }
+  if (acao == SP_MAIS_REMOVER) {
+    CatItem c;
+    int idx;
+    maisMontarCatItem(&c);
+    idx = c.imdb[0] ? cat_indice_por_imdb(c.imdb) : -1;
+    salvos_definir(&c, 0);
+    atividade_salvo(&c, 0);
+    (void)ilhasalvar_remoto_fila(&c, 0);
+    ilhasalvar_aviso(&c, 0);
+    if (idx >= 0) cat_definir_na_lista(idx, 0);
+    if (c.imdb[0]) cat_definir_na_lista_imdb(c.imdb, 0);
+    desc_remontar_fileiras();
+    maisFechar();
+    reconstruir();
+    return;
+  }
+  if (acao == SP_MAIS_TIRAR_CONT) {
+    CatItem c;
+    int idx, temp, ep;
+    SpTirarRemoto *tr;
+    maisMontarCatItem(&c);
+    idx = c.imdb[0] ? cat_indice_por_imdb(c.imdb) : -1;
+    temp = c.temporada ? c.temporada : maisTemp;
+    ep = c.episodio ? c.episodio : maisEp;
+    if (idx >= 0) cat_zerar_progresso(idx);
+    if (c.imdb[0]) {
+      cat_tirar_continuar(c.imdb);
+      (void)desc_tirar_continuar(c.imdb, temp, ep);
+      prog_marcar_removido(c.imdb);
+      prog_ocultar_continuar(c.imdb);
+      simkl_playback_remover(c.imdb);
+      tr = (SpTirarRemoto *)calloc(1, sizeof *tr);
+      if (tr) {
+        snprintf(tr->imdb, sizeof tr->imdb, "%s", c.imdb);
+        prog_chave(tr->chave, sizeof tr->chave, c.imdb, temp, ep);
+        tr->ocultar = 1;
+        spTirarRemotoEmFio(tr);
+      }
+    }
+    {
+      IlhaAcao a;
+      memset(&a, 0, sizeof a);
+      a.icone = "aj_x";
+      a.frase = i18n("Removido de Continuar assistindo");
+      a.titulo = c.titulo;
+      a.tipo = ILHA_INFO;
+      ilhaacao_feita(&a);
+    }
+    maisFechar();
+    reconstruir();
+  }
+}
+
+static void maisEvento(const SDL_Event *e) {
+  SDL_Keycode k;
+  if (!maisAberto || !e) return;
+  if (e->type == SDL_KEYUP) {
+    if (teclaOk(e->key.keysym.sym)) okBloqAteSoltar = 0;
+    return;
+  }
+  if (e->type != SDL_KEYDOWN) return;
+  k = e->key.keysym.sym;
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+      k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK ||
+      k == SDLK_LEFT || k == SDLK_MENU || k == SDLK_APPLICATION) {
+    maisFechar();
+    return;
+  }
+  if (k == SDLK_UP) { if (maisFoco > 0) maisFoco--; return; }
+  if (k == SDLK_DOWN) { if (maisFoco + 1 < maisN) maisFoco++; return; }
+  if (teclaOk(k)) {
+    if (e->key.repeat || okBloqAteSoltar) return;
+    maisExecutar();
+  }
+}
+
 static void fecharEditar(void) {
   trocaIniciar(-1);
   editando = 0;
-  foco = SP_FOCO_ABAS; editLapis = 1;
+  foco = SP_FOCO_ABAS; editLapis = 1; faixaExpandida = 1;
   // Se a aba aberta foi desligada, a faixa vai para uma que sobrou.
   if (!abaLigada(aba) && algumaLigada()) trocarAba(primeiraAba());
   editLapis = 1;
@@ -2737,6 +3122,7 @@ static void editarTecla(SDL_Keycode k) {
 static void trocarAbaDaLista(int d) {
   int antes = foco, nova = proximaAba(aba, d);
   trocarAba(nova);
+  faixaExpandida = 0;
   if (aba == nova && nVisiveis() > 0) foco = antes < nVisiveis() ? antes : 0;
 }
 void spainel_evento(const SDL_Event *e) {
@@ -2744,6 +3130,7 @@ void spainel_evento(const SDL_Event *e) {
   if (toquerol_navegacao(e)) { toquerol_limpar(&toquePainel); toquerol_limpar(&toquePop); toquerol_limpar(&toqueEditar); }
 #endif
   SDL_Keycode k;
+  int ehBack;
   if (!aberto) return;
   // O CARTAO "O QUE ACHOU?" de uma rec ("Ja assisti") e modal sobre o painel,
   // com o teclado dele por cima.
@@ -2751,30 +3138,64 @@ void spainel_evento(const SDL_Event *e) {
   // O teclado e a escolha aberta ficam POR CIMA da lista: a tecla e deles.
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (pop) { popEvento(e); return; }
+  if (maisAberto) { maisEvento(e); return; }
   // A SOLTURA DO OK numa linha de Salvos: curto abre o titulo, longo abre o
   // menu (se spainel_atualizar ainda nao o abriu no limiar — um quadro lento
   // ou um teste sem quadro). Soltura sem o KEYDOWN daqui nao e clique: e o OK
   // que fechou o menu do cartaz, ou o que abriu o painel por outra porta.
   if (e->type == SDL_KEYUP) {
-    if (okDesde && teclaOk(e->key.keysym.sym)) {
-      Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesde;
-      okDesde = 0;
-      if (dur >= NV_HOLD_MS) abrirMenu();
-      else abrirLinha();
+    if (teclaOk(e->key.keysym.sym)) {
+      if (okBloqAteSoltar) {
+        okBloqAteSoltar = 0;
+        okDesde = 0;
+        return;
+      }
+      if (spEntradaTravada()) {
+        okDesde = 0;
+        return;
+      }
+      if (okDesde) {
+        Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesde;
+        okDesde = 0;
+        if (dur >= NV_HOLD_MS) abrirMenuModo(0);
+        else abrirLinha();
+      }
     }
     return;
   }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  ehBack = (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+            k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK);
+  // B0-M1.3: Back no meio da abertura reverte limpo de imediato; demais teclas
+  // ficam travadas ate 280 ms (normal) / 120 ms (reduzido), bloqueando OK retido.
+  if (spEntradaTravada()) {
+    if (ehBack) { spainel_fechar(); return; }
+    if (teclaOk(k)) okBloqAteSoltar = 1;
+    return;
+  }
   if (editando) { editarTecla(k); return; }
   // Qualquer outra tecla no meio desfaz o gesto, como na home (observarHold).
   if (!teclaOk(k)) okDesde = 0;
-  // Mesmo conjunto de "voltar" que o menu lateral aceita, mais a ESQUERDA: o
-  // painel encosta na borda direita da tela, entao sair por ele e ir para a
-  // esquerda. E o gesto que perfil.c ja tinha nesta mesma posicao.
-  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
-      k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+  else if (okBloqAteSoltar) return;
+  // Ordem estrita de Back (1 camada por quadro): Mais -> Editar -> faixa
+  // expandida -> fechar Dock.
+  if (ehBack) {
+    if (faixaExpandida) {
+      faixaExpandida = 0;
+      editLapis = 0;
+      if (nVisiveis() > 0) foco = 0;
+      else if (temBarra()) foco = SP_FOCO_BARRA;
+      return;
+    }
     spainel_fechar(); return;
+  }
+  if (k == SDLK_MENU || k == SDLK_APPLICATION) {
+    if (!e->key.repeat && (linhaSeguravel() || linhaSocialSeguravel() || linhaAvisoSeguravel())) {
+      okDesde = 0;
+      abrirMenuModo(0);
+    }
+    return;
   }
   // ESQUERDA NA LINHA DE ABAS NAO FECHA SE HA PARA ONDE IR. Fora dela, e fora
   // da primeira aba, ela continua sendo "sair pela borda" — o gesto que
@@ -2864,6 +3285,7 @@ void spainel_evento(const SDL_Event *e) {
   if (k == SDLK_DOWN) {
     if (foco == SP_FOCO_ABAS) {
       editLapis = 0;
+      faixaExpandida = 0;
       if (temBarra()) { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
       else if (nVisiveis() > 0) foco = 0;
       return;
@@ -2882,16 +3304,20 @@ void spainel_evento(const SDL_Event *e) {
     // para lugar nenhum. Sem isto a unica forma de trocar de aba seria fechar
     // e reabrir o painel.
     // Sem abas a barra e o topo: CIMA para nela.
-    if (foco == SP_FOCO_BARRA) { if (temAbas()) foco = SP_FOCO_ABAS; return; }
+    if (foco == SP_FOCO_BARRA) { if (temAbas()) { foco = SP_FOCO_ABAS; faixaExpandida = 1; } return; }
     if (foco == SP_FOCO_ABAS) return;
     if (aba == SP_ABA_SALVOS && foco < nLinhas) {
       int v = celulaVizinha(foco, -1);
       if (v >= 0) { foco = v; return; }
       if (temBarra()) foco = SP_FOCO_BARRA;
-      else if (temAbas()) foco = SP_FOCO_ABAS;
+      else if (temAbas()) { foco = SP_FOCO_ABAS; faixaExpandida = 1; }
       return;
     }
-    if (foco == 0 && temAbas()) { foco = temBarra() ? SP_FOCO_BARRA : SP_FOCO_ABAS; return; }
+    if (foco == 0 && temAbas()) {
+      if (temBarra()) foco = SP_FOCO_BARRA;
+      else { foco = SP_FOCO_ABAS; faixaExpandida = 1; }
+      return;
+    }
     if (foco > 0) foco--;
     return;
   }
@@ -2954,19 +3380,46 @@ void spainel_evento(const SDL_Event *e) {
 void spainel_atualizar(float dt, Uint32 agora) {
   int i;
   float alvo, topo, base;
+  uint32_t passoMs = 0u;
+  if (dt > 0.0f) {
+    float msf = dt * 1000.0f;
+    if (msf > 2000.0f) msf = 2000.0f;
+    passoMs = (uint32_t)(msf + 0.5f);
+    if (passoMs == 0u) passoMs = 1u;
+  } else if (movAgoraTem) {
+    uint32_t d = (uint32_t)(agora - movAgoraAnt);
+    if (d <= 2000u) passoMs = d;
+  }
+  movAgoraAnt = agora;
+  movAgoraTem = 1;
+  movClock += passoMs;
+
   // A barra de "Segure OK" do menu do cartaz, centrada no painel enquanto ele e
   // dono do D-pad; fora dele, no centro da tela como sempre.
-  ctx_centro_dica(aberto && (aba == SP_ABA_SALVOS || aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL ||
-                             aba == SP_ABA_AVISOS ||
-                             aba == SP_ABA_AGENDA)
+  ctx_centro_dica(aberto && !maisAberto &&
+                  (aba == SP_ABA_SALVOS || aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL ||
+                   aba == SP_ABA_AVISOS || aba == SP_ABA_AGENDA)
                   ? SP_X + SP_W * 0.5f : -1.0f);
   reacao_painel_atualizar(dt, agora);
   if (!aberto && reacao_painel_aberta()) reacao_fechar();
-  if (!aberto) okDesde = 0;
-  if (!aberto && entrada < 0.002f) {
+  if (!aberto) {
+    okDesde = 0;
+    if (maisAberto) maisFecharImediato();
+    if (movAtivo && movPainel.ate > 0.5f) {
+      int red = ajustes_animacoes_reduzidas();
+      movReduzido = red;
+      alvo06(&movPainel, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
+             red ? LINEAR06 : SAI06);
+      alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
+             LINEAR06);
+    }
+  }
+  if (!aberto && entrada < 0.002f && (!movAtivo || spVeuFator() < 0.002f)) {
     if (entrada != 0.0f) entrada = 0.0f;
-    entradaP = entradaV = 0.0f; pilIni = 0; trocaT = 1.0f; trocaV = 0.0f;
-    deIlha = 0;
+    entradaP = entradaV = 0.0f; movAtivo = 0; pilIni = 0; trocaT = 1.0f; trocaV = 0.0f;
+    deIlha = 0; faixaExpandida = 0;
+    maisFecharImediato();
+    gfx_modal_blur_invalidar();
     return;
   }
   // O catalogo pode ter sido republicado com o painel aberto (a descoberta faz
@@ -2989,9 +3442,10 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (foco == SP_FOCO_BARRA && !temBarra()) foco = SP_FOCO_ABAS;
   if (barraFoco >= nChips()) barraFoco = nChips() - 1;
   // O LIMIAR DO OK LONGO, com o dedo ainda no botao (ver okDesde).
-  if (aberto && segurar_venceu(SDL_GetTicks(), okDesde, "salvos")) {
+  if (aberto && !maisAberto && !spEntradaTravada() &&
+      segurar_venceu(SDL_GetTicks(), okDesde, "salvos")) {
     okDesde = 0;
-    abrirMenu();
+    abrirMenuModo(1);
   }
   // A acao da linha social escolhida no menu ("Ja assisti", "Ver perfil"...).
   { int k = ctx_pediu_extra();
@@ -3005,7 +3459,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
   // O menu saiu e a lista ja remontou o que tinha de remontar: o foco volta a
   // ser por indice, como sempre.
-  if (menuId[0] && !ctx_aberto() && !listaVelha()) menuId[0] = menuProximo[0] = 0;
+  if (menuId[0] && !ctx_aberto() && !maisAberto && !listaVelha()) menuId[0] = menuProximo[0] = 0;
   // A LISTA SOCIAL TAMBEM MUDA COM O PAINEL ABERTO: o fio de recomenda.c sonda
   // a cada 60 s, e uma recomendacao que chega enquanto a aba esta na tela tem
   // de aparecer. A copia e barata (memcpy de ate 60 registros) e so acontece
@@ -3055,20 +3509,34 @@ void spainel_atualizar(float dt, Uint32 agora) {
     if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : 0;
   }
 
-  // A abertura e o fechamento na mola do modal da ilha (~0,7 s, repique curto).
-  entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
-  entrada = anim_clamp(entradaP, 0.0f, 1.0f);
+  // B0-M1.3 via Faixa06 (280 ms ENTRA06 / 200 ms SAI06 / 120 ms reduzido);
+  // mantem fallback da mola quando entrada foi armada diretamente em testes legados.
+  if (movAtivo) {
+    entrada = anim_clamp(valor06(movPainel, movClock), 0.0f, 1.0f);
+    entradaP = entrada;
+    entradaV = 0.0f;
+  } else {
+    entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
+    entrada = anim_clamp(entradaP, 0.0f, 1.0f);
+  }
   trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   if (pilIni) {
     pilX = mov_mola_assenta(&pilXv, pilX, pilAlvoX, dt, MOV_PILULA_W, MOV_PILULA_Z);
     pilW = mov_mola_assenta(&pilWv, pilW, pilAlvoW, dt, MOV_PILULA_W, MOV_PILULA_Z);
   }
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
-    float a = (aberto && i == foco) ? 1.0f : 0.0f;
+    float a = (aberto && !maisAberto && i == foco) ? 1.0f : 0.0f;
     animFoco[i] = ajustes_animacoes_reduzidas()
       ? a
       : anim_mola(animFoco[i], a, dt,
                   a > animFoco[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+  }
+  for (i = 0; i < SP_MAIS_MAX; i++) {
+    float a = (maisAberto && i == maisFoco) ? 1.0f : 0.0f;
+    maisAnim[i] = ajustes_animacoes_reduzidas()
+      ? a
+      : anim_mola(maisAnim[i], a, dt,
+                  a > maisAnim[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
   }
   // A BOLA DO INTERRUPTOR, na mesma mola do foco (NV_MOLA_FOCO, 95% em 120 ms):
   // as duas coisas acontecem no mesmo OK e tempos diferentes leriam como bug.
@@ -3083,7 +3551,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
     animSw = ajustes_animacoes_reduzidas()
            ? alvoSw : anim_mola(animSw, alvoSw, dt, NV_MOLA_FOCO); }
   for (i = 0; i < SPB_N; i++) {
-    float a = (aberto && foco == SP_FOCO_BARRA && i == barraFoco && !pop) ? 1.0f : 0.0f;
+    float a = (aberto && !maisAberto && foco == SP_FOCO_BARRA && i == barraFoco && !pop) ? 1.0f : 0.0f;
     animBarra[i] = ajustes_animacoes_reduzidas() ? a
       : anim_mola(animBarra[i], a, dt, a > animBarra[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
   }
@@ -3242,18 +3710,15 @@ static void superficieItem(GfxRect r, float raio, float f, float a) {
   if (v <= .001f || a <= .001f) return;
   if (gfx_foco_placa(r, raio, v, a)) return;
   if (ajustes_vidro()) {
-    gfx_cor(r, raio, 1, 1, 1, .12f * v * a);
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * v * a);
     return;
   }
-  // NO SOLIDO A LINHA FOCADA SOBE: #2b2d34 com a sombra curta do mockup
-  // (".row.foco" solido: 0 10px 30px a 40 %) e o fio claro de 1 px no topo
-  // ("inset 0 1px 0" a 6 %). Sem a sombra o degrau cinza sobre o cinza do
-  // painel e o unico sinal, e de longe ele some.
   gfx_rect((GfxRect){ r.x - 14.0f, r.y - 2.0f, r.w + 28.0f, r.h + 30.0f }, 0, GFX_SOMBRA,
-           1.0f, 0, 0, 0.5f, 0, 0, 0, .30f * v * a);
-  gfx_cor(r, raio, NV_COR_FOCO_RGB, v * a);
+           1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_BIBLIO_DEPTH), .30f * v * a);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), v * a);
   { float rp = raio * (r.h < r.w ? r.h : r.w);
-    gfx_cor((GfxRect){ r.x + rp, r.y, r.w - 2.0f * rp, 1.0f }, 0.0f, 1, 1, 1, .06f * v * a); }
+    gfx_cor((GfxRect){ r.x + rp, r.y, r.w - 2.0f * rp, 1.0f }, 0.0f,
+            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), .06f * v * a); }
 }
 
 // CAIXA DE AJUSTE (o interruptor de aparecer, nivel e nome): precisa de um
@@ -3524,18 +3989,18 @@ static void desenhaBlocoAberto(int i, float dx, float y, float a) {
 static void desenhaLinhaAberta(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
   float e = ctx_inline_t(), h = SP_LINHA_SALVO + expExtra();
-  float px = SP_X + dx + SP_PAD, lx = SP_X + dx + SP_LINHA_X;
+  float px = SP_X + dx + SP_LINHA_INT_X, lx = SP_X + dx + SP_LINHA_X;
   GfxRect poster = { px, y + SP_LINHA_PADY, SP_POSTER_W, SP_POSTER_H };
   GfxRect faixa = { lx + 18.0f, y + 18.0f, SP_LINHA_W - 36.0f, SP_FAIXA_H }, r, row;
   float ca = e < 0.6f ? 0.0f : (e - 0.6f) / 0.4f;
   r.x = poster.x + (faixa.x - poster.x) * e; r.y = poster.y + (faixa.y - poster.y) * e;
   r.w = poster.w + (faixa.w - poster.w) * e; r.h = poster.h + (faixa.h - poster.h) * e;
   row = linhaIlhaRet(dx, y, h);
-  superficieItem(row, SP_LINHA_RAIO / row.h, 1.0f, a);
+  superficieItem(row, SP_LINHA_RAIO / row.h, maisAberto ? 0.0f : 1.0f, a);
   // O titulo e o apoio da linha comum somem logo; a capa vira a faixa.
   if (e < 0.5f) {
     char meta[256];
-    TxtLinha t = txtIlha(TXT_ILHA_SUB, l->titulo, SP_INTERNO - SP_POSTER_W - 40.0f);
+    TxtLinha t = txtIlha(TXT_ILHA_SUB, l->titulo, SP_LINHA_INT_W - SP_POSTER_W - 21.0f);
     meta[0] = 0;
     txt_desenhar_alpha(t, SP_X + dx + SP_TEXTO_X, y + SP_LINHA_PADY + 8.0f, a * (1.0f - e * 2.0f));
     (void)meta;
@@ -3552,7 +4017,7 @@ static void desenhaLinhaAberta(int i, float dx, float y, float a) {
 // foco — em repouso a grade e so arte, que e o ponto do estilo.
 static void desenhaCelulaGrade(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
-  float f = animFoco[i], v = focoTexto(f);
+  float f = maisAberto ? 0.0f : animFoco[i], v = focoTexto(f);
   float x = SP_X + dx + SP_PAD + l->lx;
   int tf = ajustes_tinta_foco(), tf2 = ajustes_tinta_foco2();
   GfxRect poster = { x, y, l->lw, SPG_POSTER_H };
@@ -3576,7 +4041,7 @@ static void desenhaCelulaGrade(int i, float dx, float y, float a) {
 // senao tipo e ano.
 static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
-  float f = animFoco[i], v = focoTexto(f);
+  float f = maisAberto ? 0.0f : animFoco[i], v = focoTexto(f);
   float x = SP_X + dx + SP_PAD + l->lx;
   int tf = ajustes_tinta_foco(), tf2 = ajustes_tinta_foco2();
   char apoio[192];
@@ -3607,8 +4072,8 @@ static void desenhaLinhaAberta(int i, float dx, float y, float a);
 static void desenhaBlocoAberto(int i, float dx, float y, float a);
 static void desenhaLinha(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
-  float f = animFoco[i], v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = SP_X + dx + SP_TEXTO_X;
+  float f = maisAberto ? 0.0f : animFoco[i], v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = SP_X + dx + SP_TEXTO_X;
   char buf[192], meta[256];
   GfxRect poster = { px, y + SP_LINHA_PADY, SP_POSTER_W, SP_POSTER_H };
   if (i == expIdx()) {
@@ -3689,8 +4154,8 @@ static void desenhaLinha(int i, float dx, float y, float a) {
 // coincidindo por construcao e nao por sorte no dia em que algo entrar antes.
 static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint32 agora) {
   const RecItem *r = &recs[idx];
-  float f = (linha >= 0 && linha < SP_MAX) ? animFoco[linha] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP;
+  float f = (linha >= 0 && linha < SP_MAX && !maisAberto) ? animFoco[linha] : 0.0f, v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP;
   float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - SPI_CAPD_W - 18.0f - tx;
   char l2[256], l3[320], q[64], nota[24];
   int pct, te, ee, est;
@@ -3843,7 +4308,7 @@ static float abasLarguraModo(int todasContagens, int todosTextos) {
 // chip ou numa linha, o clique e o OK de sempre. So com o painel assentado
 // (spPont, em desenharPainel) e sem escolha, teclado ou edicao por cima.
 static int spPont;
-static int spPontVale(void) { return aberto && !pop && !tecladoPara && !editando && !ctx_aberto(); }
+static int spPontVale(void) { return aberto && !pop && !maisAberto && !tecladoPara && !editando && !ctx_aberto(); }
 #ifdef NV_TOUCH_UI
 /* The identity is stable across redraws, but a changed request, profile or
  * account state cannot inherit an older target's action. */
@@ -3946,13 +4411,13 @@ static void toquePopOk(int i, int b) { toquePopFocar(i, b); popOk(); }
 static void ponteiroAbasFoco(int i, int lapis) {
   (void)i;
   if (!spPontVale() || !temAbas() || (foco == SP_FOCO_ABAS && editLapis == lapis)) return;
-  foco = SP_FOCO_ABAS; editLapis = lapis;
+  foco = SP_FOCO_ABAS; editLapis = lapis; faixaExpandida = 1;
 }
 static void ponteiroAbaAbrir(int i, int b) {
   (void)b;
   if (!spPontVale() || !temAbas() || i < 0 || i >= SP_ABA_N || !abaNaFaixa(i)) return;
   if (i != aba) trocarAba(i);
-  foco = SP_FOCO_ABAS; editLapis = 0;
+  foco = SP_FOCO_ABAS; editLapis = 0; faixaExpandida = 1;
 }
 static void ponteiroLapisAbrir(int i, int b) {
   (void)i; (void)b;
@@ -3962,12 +4427,23 @@ static void ponteiroLapisAbrir(int i, int b) {
 static void ponteiroChip(int k, int b) {
   (void)b;
   if (!spPontVale() || !temBarra() || k < 0 || k >= nChips() || (foco == SP_FOCO_BARRA && barraFoco == k)) return;
-  foco = SP_FOCO_BARRA; barraFoco = k; editLapis = 0;
+  foco = SP_FOCO_BARRA; barraFoco = k; editLapis = 0; faixaExpandida = 0;
 }
 static void ponteiroLinhaAba(int i, int b) {
   (void)b;
   if (!spPontVale() || aba == SP_ABA_SALVOS || i < 0 || i >= nVisiveis() || i == foco) return;
-  foco = i; editLapis = 0;
+  foco = i; editLapis = 0; faixaExpandida = 0;
+}
+static void ponteiroMaisFoco(int i, int b) {
+  (void)b;
+  if (!maisAberto || i < 0 || i >= maisN) return;
+  maisFoco = i;
+}
+static void ponteiroMaisOk(int i, int b) {
+  (void)b;
+  if (!maisAberto || i < 0 || i >= maisN) return;
+  maisFoco = i;
+  maisExecutar();
 }
 
 // A FAIXA DE ABAS na linha do titulo, a direita dele: um seletor segmentado
@@ -3979,6 +4455,7 @@ static void ponteiroLinhaAba(int i, int b) {
 static void desenhaAbas(float dx, float a, float larguraDisp) {
   float ar, ag, ab, w0;
   int pos, todosTextos = 1, todas = 1;
+  int focoAbas = (!maisAberto && foco == SP_FOCO_ABAS);
   float x;
   if (abasLarguraModo(0, 1) > larguraDisp) todosTextos = 0;
   if (!todosTextos || abasLarguraModo(1, 1) > larguraDisp) todas = 0;
@@ -3986,8 +4463,8 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
   x = SP_X + dx + SP_ABAS_X;
   ajustes_acento(&ar, &ag, &ab);
   { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
-    if (ajustes_vidro()) gfx_cor(caixa, 0.5f, 1, 1, 1, .06f * a);
-    else gfx_cor(caixa, 0.5f, .113f, .118f, .137f, a); }
+    if (ajustes_vidro()) gfx_cor(caixa, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
+    else gfx_cor(caixa, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), a); }
   x += SP_SEG_PAD;
   { float xs = x;
     for (pos = 0; pos < SP_ABA_N; pos++) {
@@ -4001,12 +4478,12 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
         pilAlvoX = xs; pilAlvoW = w;
         if (!pilIni) { pilX = pilAlvoX; pilW = pilAlvoW; pilXv = pilWv = 0.0f; pilIni = 1; }
         p = (GfxRect){ pilX, SP_ABAS_Y + SP_SEG_PAD, pilW, SP_ABAS_H - SP_SEG_PAD * 2.0f };
-        if (foco == SP_FOCO_ABAS && !editLapis) {
+        if (focoAbas && !editLapis) {
           if (ajustes_vidro()) gfx_vidro_pilula_cheia(p, 0.5f, 1.0f, a);
           else { botao_luz(p, .55f, a); gfx_cor(p, 0.5f, ar, ag, ab, a); }
-        } else if (!gfx_foco_placa(p, 0.5f, 1.0f, a)) {
-          if (ajustes_vidro()) gfx_cor(p, 0.5f, 1, 1, 1, .14f * a);
-          else gfx_cor(p, 0.5f, .204f, .212f, .243f, a);
+        } else if (maisAberto || !gfx_foco_placa(p, 0.5f, 1.0f, a)) {
+          if (ajustes_vidro()) gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+          else gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), a);
         }
       }
       xs += w + SP_SEG_VAO;
@@ -4015,7 +4492,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int lapis = (pos == SP_ABA_N);
     int i = lapis ? -1 : abaOrdem[pos];
     int ativa = !lapis && i == aba;
-    int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
+    int focada = focoAbas && (lapis ? editLapis : (ativa && !editLapis));
     int cor = focada ? ajustes_tinta_foco() : 255;
     int mostraTxt = !lapis && (todosTextos || ativa);
     float alfaTxt = focada || ativa ? 1.0f : 0.55f;
@@ -4171,7 +4648,7 @@ static void desenhaBarra(float dx, float a) {
   for (k = 0; k < n; k++) {
     const char *cap, *val, *icone;
     char buf[24];
-    float f = animBarra[k], v = focoVisual(f), w, ix;
+    float f = maisAberto ? 0.0f : animBarra[k], v = focoVisual(f), w, ix;
     TxtLinha vr, vf;
     GfxRect r;
     chipTextos(k, &cap, &val, &icone, buf, sizeof buf);
@@ -4238,10 +4715,57 @@ static void desenhaBarra(float dx, float a) {
   }
 }
 
+// Menu "Mais" interno de Salvos (B7-07 / B7-08): sempre solido (0 blur) nos
+// dois materiais, 704x216 (3 itens) ou 704x152 (2 itens), foco exclusivo em
+// Categoria (sem 2o foco ativo atras) e ponteiro isolado por ponteiro_camada().
+static void desenhaMais(float a) {
+  float am, raioCaixa;
+  GfxRect caixa;
+  int i;
+  if (!maisAberto && valor06(maisFade, movClock) < 0.002f) return;
+  am = anim_clamp(valor06(maisFade, movClock), 0.0f, 1.0f) * a;
+  if (am < 0.002f) return;
+  if (maisAberto) ponteiro_camada();
+  caixa = maisCalcularRect(spPainelDx(), &maisInvertido);
+  maisRectAtual = caixa;
+  raioCaixa = (caixa.w < caixa.h ? caixa.w : caixa.h);
+  raioCaixa = raioCaixa > 1.0f ? SP_MAIS_RAIO / raioCaixa : 0.0f;
+  if (raioCaixa > 0.5f) raioCaixa = 0.5f;
+  gfx_sombra_sob((GfxRect){ caixa.x - 16.0f, caixa.y - 6.0f, caixa.w + 32.0f, caixa.h + 36.0f },
+                 1.0f, 0.0f, 0.5f, GFX_TOK_RGB(NV_C_BIBLIO_DEPTH), 0.55f * am,
+                 caixa, SP_MAIS_RAIO, am);
+  maisSolidoUsado = 1;
+  gfx_cor(caixa, raioCaixa, GFX_TOK_RGB(NV_C_GLASS_SOLID), am);
+  gfx_anel(caixa, raioCaixa, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * am);
+  for (i = 0; i < maisN; i++) {
+    float ry = caixa.y + SP_MAIS_PAD_Y + (float)i * SP_MAIS_PASSO;
+    GfxRect row = { caixa.x + SP_MAIS_PAD_X, ry, caixa.w - SP_MAIS_PAD_X * 2.0f, SP_MAIS_ROW_H };
+    float raioRow = row.h > 1.0f ? SP_MAIS_ROW_R / row.h : 0.0f;
+    float f = maisAberto ? maisAnim[i] : 0.0f;
+    float v = focoVisual(f);
+    const char *lbl = maisRotulo(maisAcoes[i]);
+    if (maisAberto && am > 0.9f)
+      ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroMaisFoco, ponteiroMaisOk, i, 0);
+    if (v > 0.001f)
+      gfx_cor(row, raioRow, GFX_TOK_RGB(NV_C_BIBLIO_ROW_SOLID), v * am);
+    gfx_icone((GfxRect){ row.x + 20.0f, row.y + (row.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+              maisIcone(maisAcoes[i]), GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (0.78f + 0.22f * v) * am);
+    {
+      float tw = row.w - 76.0f;
+      TxtLinha rep = txt_linha_corta(TXT_ILHA_ITEM, lbl, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
+      TxtLinha foc = txt_linha_corta(TXT_ILHA_NOME, lbl, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, tw);
+      txt_desenhar_alpha(rep, row.x + 56.0f, row.y + (row.h - (float)rep.h) * 0.5f,
+                         0.88f * (1.0f - v) * am);
+      txt_desenhar_alpha(foc, row.x + 56.0f, row.y + (row.h - (float)foc.h) * 0.5f,
+                         v * am);
+    }
+  }
+}
+
 // A ESCOLHA por cima do painel: um veu sobre a lista, a folha no centro do
 // painel com o titulo, a frase de apoio e as opcoes. A atual leva o "check".
 static void desenhaPop(float a) {
-  float e, h, w, x, y, topoL, janela;
+  float e, h, w, x, y, topoL, janela, ph, menorLado, raioP;
   int i, vis, algumIcone;
   if (!pop) return;
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
@@ -4257,14 +4781,20 @@ static void desenhaPop(float a) {
 #endif
   ponteiro_camada();   // a escolha aberta tem o teclado: a lista de tras nao vale
   e = anim_suave(popEntrada) * a;
+  ph = painelAltura();
+  menorLado = SP_W < ph ? SP_W : ph;
+  raioP = menorLado > 1.0f ? SP_RAIO / menorLado : 0.0f;
+  if (raioP > 0.5f) raioP = 0.5f;
   vis = popN < POP_VISIVEIS ? popN : POP_VISIVEIS;
   janela = (float)vis * (POP_LINHA_H + POP_LINHA_VAO) - POP_LINHA_VAO;
   topoL = popSub[0] ? 118.0f : 84.0f;
   w = SP_W - 80.0f;
   h = topoL + janela + 28.0f;
   x = SP_X + 40.0f;
-  y = SP_Y + (SP_H - h) * 0.42f + (1.0f - e) * 18.0f;
-  gfx_cor((GfxRect){ SP_X, SP_Y, SP_W, SP_H }, SP_RAIO / SP_W, 0.0f, 0.0f, 0.0f, 0.50f * e);
+  y = SP_Y + (ph - h) * 0.42f + (1.0f - e) * 18.0f;
+  if (y < SP_Y + 12.0f) y = SP_Y + 12.0f;
+  if (y + h > SP_TETO_BASE) y = SP_TETO_BASE - h;
+  gfx_cor((GfxRect){ SP_X, SP_Y, SP_W, ph }, raioP, 0.0f, 0.0f, 0.0f, 0.50f * e);
   // A ESCOLHA E UMA ILHA por cima da ilha do painel: o mesmo material, um
   // degrau mais clara no solido para se separar dele sem aro.
   { GfxRect r = { x, y, w, h };
@@ -4976,8 +5506,8 @@ static void desenhaConta(int i, float dx, float y, float alt, float a, Uint32 ag
 // sei", e a de quem esta olhando seria recusar.
 static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecSugestao *s = &sugs[idx];
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP;
+  float f = (i >= 0 && i < SP_MAX && !maisAberto) ? animFoco[i] : 0.0f, v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP;
   float fimLinha = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX;
   char origem[128];
   int tf = ajustes_tinta_foco();
@@ -5006,8 +5536,8 @@ static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 a
 // fora do foco as duas ficam em repouso.
 static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecPessoa *p = &peds[idx];
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP;
+  float f = (i >= 0 && i < SP_MAX && !maisAberto) ? animFoco[i] : 0.0f, v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP;
   float fimLinha = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX;
   const char *nome = p->apelido[0] ? p->apelido : (p->nome[0] ? p->nome : "?");
   const char *rot[2] = { i18n("Aceitar"), i18n("Recusar") };
@@ -5050,8 +5580,8 @@ static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint3
 // direita, a capa do titulo dele. Sem acao alem de abrir o perfil.
 static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecContato *c = &ctts[idx];
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP, alt = socialAlt(i);
+  float f = (i >= 0 && i < SP_MAX && !maisAberto) ? animFoco[i] : 0.0f, v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP, alt = socialAlt(i);
   float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - tx;
   const SvAmigo *am = (cttSv[idx] >= 0) ? socialvis_amigo(cttSv[idx]) : NULL;
   int vivo = am && am->agora && am->nTit > 0;
@@ -5121,8 +5651,8 @@ static void desenhaAtividadeVazia(float dx, float y0, float a) {
 // dentro nunca seria). Mesma superficie e mesmo foco das outras linhas.
 static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
   const SvEvento *e = socialvis_evento(i);
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPA_AV + SPI_AV_GAP;
+  float f = (i >= 0 && i < SP_MAX && !maisAberto) ? animFoco[i] : 0.0f, v = focoVisual(f);
+  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPA_AV + SPI_AV_GAP;
   float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - SPA_CAP_W - 18.0f - tx;
   char linha[220], ep[24], q[48], tit[220];
   if (!e) return;
@@ -5167,8 +5697,6 @@ static void desenhaAgendaVazia(float dx, float y, float a) {
 // A FOLHA DE EDITAR ABAS: uma linha por aba que existe, com o olho (liga e
 // desliga) e as setas de subir e descer. O foco e o de botao (pilula cheia no
 // acento); aba desligada fica a 40 %. Sem mola: a folha tem cinco linhas.
-#define SPE_LIN_H 82.0f
-#define SPE_BTN   56.0f
 #ifdef NV_TOUCH_UI
 static void toqueEditarFocar(int i, int b) { editLin = i; editCol = b; }
 static void toqueEditarOk(int i, int b) { toqueEditarFocar(i, b); editarAtivar(); }
@@ -5245,14 +5773,12 @@ static void desenhaVazio(float dx, float a) {
 // 1 = o veu ja esta no fundo (a copia parada foi pintada com ele).
 static int veuNoFundo;
 
-// O veu usa a rampa CRUA e o painel a suavizada, pelo mesmo motivo do menu
-// lateral: a medida da referencia para o escurecimento e uma reta, e um bloco
-// deste tamanho parando de vez no fim do percurso le como corte.
-// Tela REAL inteira: o veu vai tambem para a copia parada (spainel_fundo), que
-// e pintada fora da camada ampliada.
+// Veu em tela real inteira: usado para o modo Solido (85%, 0 blur), inclusive
+// dentro do snapshot de spainel_fundo.
 static void veuInteiro(void) {
+  float vf = spVeuFator();
   ESCALA_REAL_INI();
-  gfx_cor((GfxRect){ 0, 0, NV_LAYOUT_REAL_W, 1080.0f }, 0.0f, 0, 0, 0, SP_VEU * entrada);
+  gfx_cor((GfxRect){ 0, 0, NV_LAYOUT_REAL_W, 1080.0f }, 0.0f, 0.0f, 0.0f, 0.0f, SP_VEU_SOLIDO * vf);
   ESCALA_REAL_FIM();
 }
 
@@ -5297,7 +5823,7 @@ static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
 void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx) {
-  static int pronto, refeitas, faltou, tentativas, copiaPreta;
+  static int pronto, refeitas, faltou, tentativas, copiaPreta, prontoVidro = -1;
 #ifdef NV_TOUCH_UI
   static float fundoW, fundoH;
   static unsigned fundoGeracao;
@@ -5308,26 +5834,20 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
 #endif
   static unsigned revPronto;
   static Uint32 desde, pintadoEm;
-  int parado = podeParar && aberto && entrada >= 0.999f && gfx_snap_ok();
+  int vid = ajustes_vidro() != 0;
+  int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f && gfx_snap_ok();
   const char *motivo = "";
   if (!parado) { pronto = 0; refeitas = 0; faltou = 0; tentativas = 0; }
+  if (pronto && prontoVidro != vid) {
+    pronto = 0; tentativas = 0; refeitas = 0;
+    gfx_modal_blur_invalidar();
+    motivo = "material";
+  }
   // A copia saiu preta (ver gfx_snap_vazio): enquanto o painel estiver aberto
   // a home e desenhada direto, como antes do fundo parado.
   if (!aberto) copiaPreta = 0;
   if (copiaPreta) parado = 0;
   else if (rev != revPronto && pronto) {
-    // OS TEMPOS DE REPINTURA RECOMECAM A CADA REPUBLICACAO (relato do dono,
-    // 05/10, na TCL: a home continuou sumindo com o painel aberto). A home
-    // tem animacoes de ENTRADA presas ao relogio: a arte que chega esvanece
-    // por 220 ms (revela_arte) e a fileira nova sobe com atraso por coluna
-    // (revela_entra, ate ~1 s). A republicacao de um catalogo que ja estava
-    // aberto (Continuar assistindo refeito a cada 10 min, sync) pinta a copia
-    // NO QUADRO EM QUE ISSO COMECA: cartaz em opacidade 0, e `faltou` fica 0
-    // porque a textura existe. As tres repinturas de 0,4/1,5/4 s so valiam
-    // para a PRIMEIRA copia do painel; depois delas a copia ficava com a
-    // fileira apagada ate o painel fechar. Reproduzido em
-    // tests/spainel_fundo_tempo.sh (cartazes em branco no rodape da home
-    // depois de republicar, com faltou=0 na linha [spainel] abaixo).
     pronto = 0; tentativas = 0; refeitas = 0; motivo = "revisao";
   }
   else if (rev != revPronto) { pronto = 0; tentativas = 0; }
@@ -5344,7 +5864,9 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
-  veuNoFundo = parado;
+  // No modo Vidro o snap guarda o fundo limpo (sem veu assado) para o blur de
+  // 24 px + veu 42% rodar em desenharPainel de forma identica com podeParar=0/1.
+  veuNoFundo = parado && !vid;
   if (parado && pronto) { home_fileiras_vistas(SDL_GetTicks()); gfx_snap_desenhar(); return; }
   if (parado) {
     gfx_snap_comecar();
@@ -5355,9 +5877,6 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   { unsigned faltas0 = tex_n_falta;
     if (fundo) fundo(ctx);
     faltou = tex_n_falta != faltas0; }
-  // UMA LINHA POR REPINTURA (as de "arte faltando" podem ser 80 por
-  // republicacao: saem a primeira e a ultima). E o que diria quando e por que
-  // a copia da home de tras foi refeita e se saiu inteira (faltou=0).
   if (parado && motivo[0] && (motivo[0] != 'a' || motivo[1] != 'r' || tentativas == 1 ||
                               tentativas == SP_FUNDO_FALTA_MAX)) {
     printf("[spainel] fundo repintado: motivo=%s rev=%u faltou=%d por-tempo=%d tentativas=%d%s\n",
@@ -5367,7 +5886,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   }
   if (parado) {
     int mx = 0;
-    veuInteiro();
+    if (!vid) veuInteiro();
     gfx_sem_recorte();
     if (gfx_snap_vazio(&mx)) {
       copiaPreta = 1;
@@ -5379,10 +5898,12 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     fundoGeracao = gfx_snap_geracao();
 #endif
     if (copiaPreta) { veuNoFundo = 0; pronto = 0; if (fundo) fundo(ctx); return; }
+    if (vid) gfx_modal_blur_invalidar();
     gfx_snap_desenhar();
     if (!refeitas) desde = SDL_GetTicks();
     pintadoEm = SDL_GetTicks();
     pronto = 1;
+    prontoVidro = vid;
     revPronto = rev;
     fundosPintados++;
   }
@@ -5420,7 +5941,8 @@ void spainel_desenhar(Uint32 agora) {
 static void spainel_desenharCorpo_(Uint32 agora) {
   desenharPainel(agora);
   if (entrada < 0.002f) return;
-  // POR CIMA DE TUDO DO PAINEL: a escolha aberta e o teclado de nome.
+  // POR CIMA DE TUDO DO PAINEL: menu Mais interno, escolha aberta e teclado.
+  desenhaMais(entrada);
   desenhaPop(entrada);
   if (tecladoPara) teclado_desenhar(agora);
 }
@@ -5430,8 +5952,9 @@ static void spainel_desenharCorpo_(Uint32 agora) {
 // (abrir; segurado, o menu do cartaz).
 static void ponteiroTitulo(int i, int b) {
   (void)b;
-  if (!aberto || pop || tecladoPara || aba == SP_ABA_SOCIAL || editando || i < 0 || i >= nLinhas) return;
+  if (!aberto || pop || maisAberto || tecladoPara || aba == SP_ABA_SOCIAL || editando || i < 0 || i >= nLinhas) return;
   foco = i;
+  faixaExpandida = 0;
 }
 
 static void ponteiroSenseFoco(int linha, int col) {
@@ -5461,12 +5984,13 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
   };
   float y = listaTopo() + SP_FOCO_AR - scrollY;
+  float base = listaBase();
   float lx = SP_X + dx + SP_LINHA_X, wFull = SP_LINHA_W;
   int tf = ajustes_tinta_foco();
   float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
   int nl = senseNLinhas(), row = 0;
 
-  gfx_recorte(SP_X + dx, listaTopo(), SP_W, SP_LISTA_BASE - listaTopo());
+  gfx_recorte(SP_X + dx, listaTopo(), SP_W, base - listaTopo());
   (void)agora;
 
   // Row 0: Paired Gemini/Glass Sense hero action cards
@@ -5476,8 +6000,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       GfxRect r = { lx + (float)col * (cw + 12.0f), ry, cw, SPSENSE_HERO_H };
       int foc = (foco == 0 && senseHeroCol == col);
       float f = foc ? animFoco[0] : 0.0f;
-      if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
-        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+      if (r.y + r.h >= listaTopo() && r.y <= base) {
+        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), base,
                                         ponteiroSenseFoco, NULL, 0, col);
         if (ajustes_vidro()) gfx_cor(r, SP_LINHA_RAIO / r.h, 1, 1, 1, (col == 0 ? 0.09f : 0.06f) * a);
         else gfx_cor(r, SP_LINHA_RAIO / r.h, col == 0 ? 0.12f : 0.098f, col == 0 ? 0.135f : 0.102f, col == 0 ? 0.165f : 0.118f, a);
@@ -5517,8 +6041,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       GfxRect r = { cx, ry, chipW[c], SPSENSE_CHIP_H };
       int ativo = (senseChip == c), emFoco = (foco == 1 && senseChipCol == c);
       float f = emFoco ? animFoco[1] : 0.0f, v = focoVisual(f);
-      if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
-        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+      if (r.y + r.h >= listaTopo() && r.y <= base) {
+        if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), base,
                                         ponteiroSenseFoco, NULL, 1, c);
         if (ativo && !emFoco) {
           gfx_cor(r, 0.5f, 0.071f, 0.949f, 1.0f, 0.16f * a);
@@ -5553,8 +6077,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       else if (senseSaude[i].estado == SENSE_SAUDE_LENTO) anyLento = 1;
     }
     int problema = offline || nAdd <= 0 || nIso > 0 || debSem || hdrOff || anyFora || anyLento;
-    if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
-      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
+    if (r.y + r.h >= listaTopo() && r.y <= base) {
+      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), base,
                                       ponteiroSenseFoco, NULL, row, 0);
       superficieCaixa(r, SP_LINHA_RAIO / r.h, senseAnimFoco(row), a);
       float br = problema ? 0.98f : 0.25f, bg = problema ? 0.65f : 0.92f, bb = problema ? 0.28f : 0.62f;
@@ -5584,8 +6108,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       const SenseSaudeLinha *ln = &senseSaude[i];
       float ryS = y + senseAntes(row);
       GfxRect sr = { lx, ryS, wFull, SPSENSE_SERV_H };
-      if (sr.y + sr.h >= listaTopo() && sr.y <= SP_LISTA_BASE) {
-        if (spPont) ponteiro_alvo_faixa(sr.x, sr.y, sr.w, sr.h, listaTopo(), SP_LISTA_BASE,
+      if (sr.y + sr.h >= listaTopo() && sr.y <= base) {
+        if (spPont) ponteiro_alvo_faixa(sr.x, sr.y, sr.w, sr.h, listaTopo(), base,
                                         ponteiroSenseFoco, NULL, row, 0);
         float f = senseAnimFoco(row), v = focoVisual(f);
         superficieItem(sr, SP_LINHA_RAIO / sr.h, f, a);
@@ -5667,8 +6191,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       for (int c = 0; c < nb; c++) {
         GfxRect br = { bx, ry3, bws[c], SPSENSE_FOOT_H };
         float f = (foco == row && senseSaudeCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
-        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
-          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+        if (br.y + br.h >= listaTopo() && br.y <= base) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), base,
                                           ponteiroSenseFoco, NULL, row, c);
           botaoSup(br, 0.5f, f, a);
           float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
@@ -5695,8 +6219,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (sensePrecisaCalibrar()) {
       float ryC = y + senseAntes(row), vC = focoVisual(senseAnimFoco(row));
       GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
-      if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
-        if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), SP_LISTA_BASE,
+      if (cr.y + cr.h >= listaTopo() && cr.y <= base) {
+        if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), base,
                                         ponteiroSenseFoco, NULL, row, 0);
         superficieCaixa(cr, SP_LINHA_RAIO / cr.h, senseAnimFoco(row), a);
         gfx_icone((GfxRect){ cr.x + 22.0f, cr.y + (cr.h - 24.0f) * 0.5f, 24.0f, 24.0f },
@@ -5716,8 +6240,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
       float ry = y + senseAntes(row), v = focoVisual(animFoco[row]);
       GfxRect lr = { lx, ry, wFull, SPSENSE_PICK_H };
-      if (lr.y + lr.h >= listaTopo() && lr.y <= SP_LISTA_BASE) {
-        if (spPont) ponteiro_alvo_faixa(lr.x, lr.y, lr.w, lr.h, listaTopo(), SP_LISTA_BASE,
+      if (lr.y + lr.h >= listaTopo() && lr.y <= base) {
+        if (spPont) ponteiro_alvo_faixa(lr.x, lr.y, lr.w, lr.h, listaTopo(), base,
                                         ponteiroSenseFoco, NULL, row, 0);
         superficieItem(lr, SP_LINHA_RAIO / lr.h, animFoco[row], a);
         if (ci) {
@@ -5753,8 +6277,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         float bw = (float)tl.w + 70.0f;
         GfxRect br = { bx, ryf, bw, SPSENSE_FOOT_H };
         float f = (foco == row && (!podeCmp || senseFootCol == c)) ? animFoco[row] : 0.0f, v = focoVisual(f);
-        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
-          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+        if (br.y + br.h >= listaTopo() && br.y <= base) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), base,
                                           ponteiroSenseFoco, NULL, row, col);
           botaoSup(br, 0.5f, f, a);
           float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
@@ -5779,8 +6303,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         float bw = (float)tl.w + 70.0f;
         GfxRect br = { bx, rys, bw, SPSENSE_SOFA_H };
         float f = (foco == row && senseSofaCol == c) ? senseAnimFoco(row) : 0.0f, v = focoVisual(f);
-        if (br.y + br.h >= listaTopo() && br.y <= SP_LISTA_BASE) {
-          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), SP_LISTA_BASE,
+        if (br.y + br.h >= listaTopo() && br.y <= base) {
+          if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, listaTopo(), base,
                                           ponteiroSenseFoco, NULL, row, c);
           botaoSup(br, 0.5f, f, a);
           float ci = anim_mistura(0.85f * 243.0f / 255.0f, tinta, v);
@@ -5799,8 +6323,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   if (row < nl) {
     float ryg = y + senseAntes(row);
     GfxRect gr = { lx, ryg, wFull, SPSENSE_GOSTO_H };
-    if (gr.y + gr.h >= listaTopo() && gr.y <= SP_LISTA_BASE) {
-      if (spPont) ponteiro_alvo_faixa(gr.x, gr.y, gr.w, gr.h, listaTopo(), SP_LISTA_BASE,
+    if (gr.y + gr.h >= listaTopo() && gr.y <= base) {
+      if (spPont) ponteiro_alvo_faixa(gr.x, gr.y, gr.w, gr.h, listaTopo(), base,
                                       ponteiroSenseFoco, NULL, row, 0);
       superficieCaixa(gr, SP_LINHA_RAIO / gr.h, senseAnimFoco(row), a);
       gfx_icone((GfxRect){ gr.x + 22.0f, gr.y + (gr.h - 22.0f) * 0.5f, 22.0f, 22.0f },
@@ -5817,89 +6341,101 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   gfx_sem_recorte();
 }
 
-static void desenhaRodape(float xp, float a) {
-  const char *teclas[3], *rotulos[3];
-  int n = 0;
-  if (!temRodape() || a < 0.01f) return;
-  gfx_recorte(SP_X + xp, SP_Y, SP_W, SP_H);
-  gfx_cor((GfxRect){ SP_X + xp + SP_LINHA_X, SP_Y + SP_H - 54.0f, SP_LINHA_W, 1.0f },
-          0.0f, 1.0f, 1.0f, 1.0f, 0.08f * a);
-  if (editando || foco == SP_FOCO_ABAS || foco == SP_FOCO_BARRA) {
-    teclas[0] = "OK"; rotulos[0] = "Selecionar"; n = 1;
-  } else if (linhaSeguravel() || linhaSocialSeguravel() || linhaAvisoSeguravel()) {
-    teclas[0] = "OK"; rotulos[0] = "Abrir";
-    teclas[1] = "Segure OK"; rotulos[1] = "Opções";
-    n = 2;
-  } else if (nVisiveis() > 0) {
-    teclas[0] = "OK"; rotulos[0] = "Abrir"; n = 1;
-  }
-  teclas[n] = "Voltar"; rotulos[n] = "Fechar"; n++;
-  plrui_dicas(teclas, rotulos, n, SP_X + xp + SP_PAD, SP_Y + SP_H - 27.0f, 0, a);
-  gfx_sem_recorte();
-}
-
 static void desenharPainel(Uint32 agora) {
-  float a = entrada, x, y, xp, xl, al;
+  float a = entrada, vf = spVeuFator(), x, y, xp, xl, al;
+  float ph = painelAltura();
+  float menorLado = SP_W < ph ? SP_W : ph;
+  float raioForma = menorLado > 1.0f ? SP_RAIO / menorLado : 0.0f;
   int i;
+  const int vid = ajustes_vidro() != 0;
+  GLuint blurTex = 0;
   char buf[160];
-  GfxRect forma = { SP_X, SP_Y, SP_W, SP_H };
-  float raioForma = SP_RAIO / SP_W;
+  GfxRect forma = { SP_X, SP_Y, SP_W, ph };
+  if (raioForma > 0.5f) raioForma = 0.5f;
   morfOn = 0;
   spPont = 0;
-  if (entrada < 0.002f) return;
+  if (entrada < 0.002f && vf < 0.002f) return;
   spPont = entrada > 0.999f && trocaT >= 0.999f && spPontVale();
 
-  // Entra deslizando da BORDA DIREITA. `x` e o deslocamento: em a=0 o painel
-  // esta inteiro fora da tela.
-  x = (1.0f - a) * (NV_TELA_W - SP_X);
-  // ...ou NASCE DA ILHA: o retangulo vai da pilula (origem) ate o painel, o
-  // raio em pixels de meia altura da pilula ate o do painel, e o conteudo
-  // entra na segunda metade. Animacoes reduzidas: entrada ja e 0 ou 1 (anim.h).
+  // B0-M1.3: deslocamento +64->0 (0 imediato em movimento reduzido);
+  // ou morph a partir da ilha do relogio quando aberto por spainel_abrir_de().
+  x = spPainelDx();
   if (deIlha) {
     GfxRect o = (aberto || !destinoOk) ? origem : destino;
-    float e = entradaP < 0.0f ? 0.0f : entradaP;   // a mola ja tem o repique (movimento.h)
-    float rFim = raioForma * SP_H, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
+    float e = entradaP < 0.0f ? 0.0f : entradaP;
+    float rFim = SP_RAIO, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
+    float menorF;
     forma.x = o.x + (SP_X - o.x) * e;  forma.y = o.y + (SP_Y - o.y) * e;
-    forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (SP_H - o.h) * e;
-    raioForma = (rIni + (rFim - rIni) * ec) / (forma.h > 1.0f ? forma.h : 1.0f);
+    forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (ph - o.h) * e;
+    menorF = forma.w < forma.h ? forma.w : forma.h;
+    raioForma = menorF > 1.0f ? (rIni + (rFim - rIni) * ec) / menorF : 0.0f;
+    if (raioForma > 0.5f) raioForma = 0.5f;
     x = 0.0f;
     a = (entrada - 0.45f) / 0.55f;
     a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
     morfOn = entrada < 0.999f;
     morfR = forma;
   }
-  // Com o fundo parado o veu ja esta na copia (spainel_fundo).
-  //
-  // O VEU CONTINUA INTEIRO, e nao so em volta do painel. Tentei faixas em volta
-  // (o painel e 94 % opaco, o veu debaixo dele e quase todo desperdicio): a
-  // borda de todo gfx_cor e suavizada em ~0,6 % da ALTURA do retangulo, e numa
-  // faixa de tela inteira isso sao ~6 px de meio-veu colados no contorno do
-  // painel — um fio claro na comparacao pixel a pixel. Com o fundo parado o
-  // veu ja nao custa nada por quadro; o que sobra sao a entrada, a saida e o
-  // painel sobre outras telas.
-  if (!veuNoFundo) veuInteiro();
-  gfx_vidro_cobrir();   // the veil covers the home glass drawn before: the island frosts
-  // Painel flutuante escuro e neutro; o veu separa a camada do conteudo sem
-  // uma luz decorativa colorida competindo com posters e selos.
-  { GfxRect p = { SP_X + x, SP_Y, SP_W, SP_H };
+
+  // Material runtime (B7):
+  //   Vidro  -> blur 24 px + veu 42% em uma passada GFX_SNAP (fallback: 0 blur + veu 85%)
+  //   Solido -> 0 blur + veu 85% (ja assado no snap quando veuNoFundo=1)
+  if (vid) {
+    blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
+    if (blurTex) {
+      ESCALA_REAL_INI();
+      gfx_rect((GfxRect){ 0.0f, 0.0f, NV_LAYOUT_REAL_W, 1080.0f }, blurTex, GFX_SNAP,
+               SP_VEU_VIDRO, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, vf);
+      ESCALA_REAL_FIM();
+      spUltimoVidro = 1;
+      spUltimoBlurUsado = 1;
+      spUltimoVeuAlfa = SP_VEU_VIDRO * vf;
+    } else {
+      ESCALA_REAL_INI();
+      gfx_cor((GfxRect){ 0.0f, 0.0f, NV_LAYOUT_REAL_W, 1080.0f }, 0.0f,
+              0.0f, 0.0f, 0.0f, SP_VEU_SOLIDO * vf);
+      ESCALA_REAL_FIM();
+      spUltimoVidro = 1;
+      spUltimoBlurUsado = 0;
+      spUltimoVeuAlfa = SP_VEU_SOLIDO * vf;
+    }
+  } else {
+    if (!veuNoFundo) veuInteiro();
+    spUltimoVidro = 0;
+    spUltimoBlurUsado = 0;
+    spUltimoVeuAlfa = SP_VEU_SOLIDO * vf;
+  }
+  gfx_vidro_cobrir();
+  if (entrada < 0.002f) return;
+  if (aberto) ponteiro_camada();
+
+  // Superficie do Dock D1 (Vidro translucido com blur compartilhado ou Solido 0 blur).
+  { GfxRect p = { SP_X + x, SP_Y, SP_W, ph };
     float as = a;
-    const int vid = ajustes_vidro();
     if (deIlha) { p = forma; as = entrada > 0.08f ? 1.0f : entrada / 0.08f; }
-    // O PAINEL E UMA ILHA (Glass UI, mockup tela 3), no material da folha de
-    // Fontes: sombra curta, miolo de vidro (gfx_vidro_folha) ou solido e uma
-    // luz larga e fraca no canto de cima. Sem aro. Nascendo da pilula do
-    // relogio a forma e a mesma, so o retangulo muda.
-    gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
-                   0, 0, 0, .38f * as, p, raioForma * p.h, vid ? 0.0f : .98f * as);
-    if (vid) gfx_vidro_folha(p, raioForma, as);
-    else gfx_cor(p, raioForma, .071f, .075f, .086f, .98f * as);
-    if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
+    gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0.0f, 0.5f,
+                   GFX_TOK_RGB(NV_C_BIBLIO_DEPTH), 0.38f * as, p, SP_RAIO, vid ? 0.0f : as);
+    if (vid) {
+      if (blurTex) {
+        GLuint antFonte = gfx_vidro_fonte_fixa(blurTex);
+        gfx_vidro_folha(p, raioForma, as);
+        gfx_vidro_fonte_fixa(antFonte);
+      } else {
+        gfx_cor(p, raioForma, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * as);
+        if (ajustes_vidro_contorno())
+          gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * as);
+      }
+    } else {
+      gfx_cor(p, raioForma, GFX_TOK_RGB(NV_C_GLASS_SOLID), as);
+      gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_ISLAND_SOLID_STROKE),
+               GFX_TOK_A(NV_C_ISLAND_SOLID_STROKE) * as);
+    }
     if (!editando && aba == SP_ABA_SENSE) desenhaSenseAurora(p, raioForma, as, agora);
   }
 
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
   // desenha por cima do cabecalho e por baixo da borda inferior.
-  gfx_recorte(SP_X + x, SP_Y, SP_W, SP_H);
+  gfx_recorte(SP_X + x, SP_Y, SP_W, ph);
 
   // The localized summary and selected tab title sit below the tab row.
   // Translate the summary parts, not their joined text (see metaTexto).
@@ -5974,13 +6510,11 @@ static void desenharPainel(Uint32 agora) {
       txt_desenhar_alpha(t, SP_X + x + SP_PAD + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                          SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
     if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X); }
-  float aPainel = a;
   float base = listaBase();
   x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
   if (editando) {
     desenhaEditar(x, a);
     gfx_sem_recorte();
-    desenhaRodape(xp, aPainel);
     return;
   }
 #ifdef NV_TOUCH_UI
@@ -6223,7 +6757,9 @@ static void desenharPainel(Uint32 agora) {
         { GfxRect ra = lista ? linhaIlhaRet(x, cy, linhas[i].lh)
                              : (GfxRect){ SP_X + x + SP_PAD + linhas[i].lx, cy, linhas[i].lw, linhas[i].lh };
 #ifdef NV_TOUCH_UI
-          if (!telefoneui_ativo() || !ctx_inline_painel_ativo())
+          if (spPont && (!telefoneui_ativo() || !ctx_inline_painel_ativo()))
+#else
+          if (spPont)
 #endif
           ponteiro_alvo_faixa(ra.x, ra.y, ra.w, ra.h, listaTopo(), base, ponteiroTitulo, NULL, i, 0); }
         if (estilo == SORG_ESTILO_GRADE) desenhaCelulaGrade(i, x, cy, a);
@@ -6237,7 +6773,6 @@ static void desenharPainel(Uint32 agora) {
     }
     gfx_sem_recorte();
   }
-  desenhaRodape(xp, aPainel);
 }
 
 const char *spainel_foco_social(void) {
@@ -6280,7 +6815,7 @@ void spainel_lateral(float e, const char *kick, const char *titulo, SpLateralCor
   gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                  0, 0, 0, .38f * e, p, SP_RAIO / SP_W * p.h, vid ? 0.0f : .98f * e);
   if (vid) gfx_vidro_folha(p, SP_RAIO / SP_W, e);
-  else gfx_cor(p, SP_RAIO / SP_W, .071f, .075f, .086f, .98f * e);
+  else gfx_cor(p, SP_RAIO / SP_W, GFX_TOK_RGB(NV_C_GLASS_SOLID), e);
   if (!vid) gfx_luz_canto(p, SP_RAIO / SP_W, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * e);
   gfx_recorte(p.x, p.y, p.w, p.h);
   caixaAltaIlha(kick, SPI_FG_R, SPI_FG_G, SPI_FG_B, p.x + SP_PAD, SP_Y + 40.0f, e * 0.45f);
