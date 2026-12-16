@@ -2512,6 +2512,9 @@ void sync_trocar_perfil(int antes) {
   int pendente;
   ajustes_edicao_encerrar();   // 2.1: nunca trocar de perfil com a edicao de outro em curso
   if (antes <= 0 || antes == depois) { sync_reaplicar_ajustes(); return; }
+  // A chave de escrita do TheIntroDB pertence ao perfil que saiu. Sem limpar
+  // aqui, ela continuaria valendo na janela ate a credencial do perfil novo.
+  introcontrib_definir_introdb_conta("");
   ajustes_migrar_escopo();   // 2.1: no-op depois da primeira vez; antes de guardar o que sai
   // 1. O QUE SAI. Os valores na memoria ainda sao os dele: a troca acabou de
   //    acontecer e nada foi aplicado desde entao.
