@@ -62,7 +62,10 @@ void sensesofa_reavaliar(void) {}
 void senseregras_apagar_perfil(int perfil) { (void)perfil; }
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}
-void avatar_store_apagar_perfil(int perfil) { (void)perfil; }
+static int avatarApagados[CONTA_PERFIL_MAX], avatarApagadosN;
+void avatar_store_apagar_perfil(int perfil) {
+  if (avatarApagadosN < CONTA_PERFIL_MAX) avatarApagados[avatarApagadosN++] = perfil;
+}
 
 // --- pasta de dados de mentira ----------------------------------------------
 static const char *pasta(void) {
@@ -463,10 +466,12 @@ static void etapaDois(void) {
   // A promoção não transforma a dispensa em escolha manual: se uma lista
   // completa posterior confirma que o perfil lembrado saiu da conta, o sync
   // volta a parar na escolha em vez de continuar usando o ID excluído.
+  avatarApagadosN = 0;
   respPerfis = SEM_ALVARO_JSON; respLocks = SEM_ALVARO_LOCKS;
   assert(perfis_puxar() == 2);
   assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
   assert(perfis_precisa_escolher() == 1);
+  assert(avatarApagadosN == 1 && avatarApagados[0] == 2);
 
   // A mesma revalidação não depende da preferência continuar ligada: mesmo
   // quando resta apenas um perfil livre, um ID salvo que a conta confirmou

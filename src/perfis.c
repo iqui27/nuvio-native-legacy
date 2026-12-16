@@ -521,6 +521,14 @@ publicar:
     return 0;
   }
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
+  int avataresOrfaos[CONTA_PERFIL_MAX];
+  int nAvataresOrfaos = 0;
+  for (int i = 0; i < n; i++) {
+    int j = 0;
+    while (j < novos && tmp[j].indice != lista[i].indice) j++;
+    if (j == novos && nAvataresOrfaos < CONTA_PERFIL_MAX)
+      avataresOrfaos[nAvataresOrfaos++] = lista[i].indice;
+  }
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
@@ -541,6 +549,14 @@ publicar:
   int quantidade = n;
   if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
   perfis_sessao_destravar();
+#if defined(__GNUC__) || defined(__clang__)
+  // O avatar local é cache por índice, não parte da identidade sincronizada.
+  // Quando outra instalação confirma a exclusão, apagar o cache aqui impede
+  // que uma vaga reutilizada herde imagem/receita do perfil removido.
+  if (avatar_store_apagar_perfil)
+    for (int i = 0; i < nAvataresOrfaos; i++)
+      avatar_store_apagar_perfil(avataresOrfaos[i]);
+#endif
   if (sensesofa_reavaliar) sensesofa_reavaliar();
   return quantidade;
 }

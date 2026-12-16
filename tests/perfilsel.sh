@@ -54,10 +54,13 @@ NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests dois
 python3 - <<'PY'
 from pathlib import Path
 src = Path('src/perfilsel.c').read_text()
-pos = src.index('if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO')
+arranque = src.index('int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();')
+ramo_p8 = src.index('if (p8Ativo) {', arranque)
+assert arranque < ramo_p8
+cond_arranque = src[arranque:ramo_p8]
+assert 'perfis_arranque_automatico_manter();' in cond_arranque
+pos = src.index('if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO', ramo_p8)
 cond = src[pos:src.index('concluido = 1;', pos)]
-assert 'arranqueAutomatico && perfis_arranque_automatico_pronto' in src
-assert 'if (arranquePronto) perfis_arranque_automatico_manter();' in cond
 assert 'perfis_sem_escolha' in cond
 app = Path('src/app.c').read_text()
 troca = app[app.index('if (menu_pediu_trocar()'):]
