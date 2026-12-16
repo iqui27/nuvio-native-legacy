@@ -103,6 +103,7 @@ int main(void) {
   // Mas quando o historico confirma E3 concluido depois da pausa local, o
   // registro antigo nao ressuscita ao reabrir esse mesmo episodio.
   trakt_teste_registrar_visto(SERIE, 2, 3, local.lastWatchedMs + 1000);
+  trakt_teste_registrar_visto(SERIE, 2, 4, local.lastWatchedMs + 2000);
   player_abrir(1, NULL); player_definir_episodio(2, 3);
   assert(retomarPct == 0);
   player_encerrar();
