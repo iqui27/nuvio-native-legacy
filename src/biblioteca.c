@@ -1326,7 +1326,7 @@ static int estadoConectar(void) {
   return !temAberta && modo == MODO_COLECOES && nCelulas == 0 && !trakt_ativo();
 }
 enum { LISTA_VAZIA_NENHUMA, LISTA_VAZIA_MDB, LISTA_VAZIA_TRAKT, LISTA_VAZIA_SERVIDOR,
-       LISTA_VAZIA_BUSCA, LISTA_VAZIA_REPETIR, LISTA_VAZIA_FONTES };
+       LISTA_VAZIA_BUSCA, LISTA_VAZIA_REPETIR, LISTA_VAZIA_FONTES, LISTA_VAZIA_SEM_LISTAS };
 static int listaVazia(void) {
   if (!listasTv() || nCelulas || listasPedirEm || lst_carregando() || listaTab >= 3)
     return LISTA_VAZIA_NENHUMA;
@@ -1335,6 +1335,9 @@ static int listaVazia(void) {
   if (listaSemServidor(fonte)) return LISTA_VAZIA_SERVIDOR;
   if (estadoFalhou()) return LISTA_VAZIA_REPETIR;
   if (fonte == FONTE_PUB && listaBusca[0]) return LISTA_VAZIA_BUSCA;
+  // Trakt conectado e nada carregando: zero listas na conta. O estado vazio
+  // tem de oferecer criar a PRIMEIRA lista, nao so trocar de fonte (#1174 review).
+  if (fonte == FONTE_TRAKT && trakt_ativo()) return LISTA_VAZIA_SEM_LISTAS;
   return LISTA_VAZIA_FONTES;
 }
 static int estadoListaVazia(void) {
@@ -1673,6 +1676,10 @@ static int bibListaTvChips(int *out) {
   if (vz != LISTA_VAZIA_NENHUMA) {
     if (vz == LISTA_VAZIA_BUSCA) {
       if (out) out[n] = LCHIP_BUSCAR;
+      n++;
+    }
+    if (vz == LISTA_VAZIA_SEM_LISTAS) {
+      if (out) out[n] = LCHIP_NOVA;
       n++;
     }
     return n; // Vazios sem conta / sem servidor / erro: 0 chips (B3-03/04/10/11).
@@ -3536,6 +3543,11 @@ static void biblioteca_evento_(const SDL_Event *e) {
       else if (vazio == LISTA_VAZIA_MDB) pediuMdblist = 1;
       else if (vazio == LISTA_VAZIA_TRAKT) pediuTrakt = 1;
       else if (vazio == LISTA_VAZIA_BUSCA) abrirBuscaListas();
+      else if (vazio == LISTA_VAZIA_SEM_LISTAS) {
+        tecPara = TEC_NOVA;
+        teclado_abrir_f06("Nova lista", "Nome da lista", 60, ALFA_TEXTO, NULL);
+        teclado_aceitar_utf8(1);
+      }
       else if (vazio == LISTA_VAZIA_FONTES) { estadoFoco = 0; abrirOrigens(); }
       else if (estadoConectar()) pediuTrakt = 1;
       else if (estadoListaVazia() || estadoExplorarVazio()) pediuExplorar = 1;
@@ -5330,6 +5342,9 @@ static void desenhaVazio(void) {
     } else if (vazio == LISTA_VAZIA_BUSCA) {
       snprintf(causa, sizeof causa, i18n("Nenhuma lista pública encontrada para “%s”."), listaBusca);
       acao = "Buscar outro termo"; icone = iconeAcao = "aj_search";
+    } else if (vazio == LISTA_VAZIA_SEM_LISTAS) {
+      texto = i18n("Nenhuma lista nesta fonte.");
+      acao = "Nova lista"; icone = "aj_library"; iconeAcao = "aj_list-plus";
     } else if (vazio == LISTA_VAZIA_REPETIR) {
       texto = i18n(lst_aviso());
       acao = "Tentar novamente"; icone = "aj_wifi-off"; iconeAcao = "aj_rotate-cw";
