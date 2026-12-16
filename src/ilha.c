@@ -3252,29 +3252,29 @@ static void ilha_desenharCorpo_(Uint32 agora) {
        conteudo, para nao sobrar borda escura nas laterais. */
     /* I1-07 (YrPpl): o Feito fica na ilha padrao com a luz do glifo — verde
        $green 16,5 % e azul $sense-blue 12,1 % saindo da ponta esquerda. */
-    if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst == 5) {
-      float aS = camadaA * conteudoA * aPil;
-      gfx_luz_canto(R, raio, 40.0f, R.h * 0.5f, 150.0f, 0x3D / 255.0f, 0xDC / 255.0f, 0x84 / 255.0f, 0.165f * aS);
-      gfx_luz_canto(R, raio, 170.0f, R.h * 0.5f, 130.0f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.121f * aS);
-      /* A prancha exportada congela a luz do Sense na ilha: lilas
-         $sense-violet na metade direita e azul de volta na ponta (dono
-         15/12: seguir o tom da prancha). */
-      gfx_luz_canto(R, raio, R.w * 0.26f, R.h * 0.5f, R.w * 0.30f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.36f * aS);
-      gfx_luz_canto(R, raio, R.w * 0.62f, R.h * 0.5f, R.w * 0.28f, 0x8A / 255.0f, 0x3B / 255.0f, 1.0f, 0.40f * aS);
-      gfx_luz_canto(R, raio, R.w - 20.0f, R.h * 0.5f, 110.0f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.20f * aS);
-    } else
+    /* Atualizacao 15/12 §2: a luz da ilha vem dos materiais compartilhados.
+       Pensando (1) = fluido, phase 0, still so no reduzido. Pronto (2),
+       Erro (3) e Feito (5) = ilha-luz variant 0, state 1/3/2, still=1. As
+       luzes feitas a mao do Feito (gfx_luz_canto) sairam. Sem shader: o
+       degrade antigo parado, discreto. */
     if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst && senseEst != 4) {
       int red = ajustes_animacoes_reduzidas();
-      float pos[3] = { 0.0f, 0.5f, 1.0f };
       float aS = camadaA * conteudoA * aPil;
-      unsigned al = (unsigned)(0xF2 * (aS > 1.0f ? 1.0f : aS));
-      unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
       float rpx = raio <= 0.5f ? raio * R.h : raio;
-      gfx_degrade(R, rpx, 1, 3, pos, cor);
-      /* I2-01 (x5FexH): o Erro reduz a luz — metade, parada */
-      if (senseEst == 3) gfx_sense_fluxo(R, rpx, 0.0f, 2, 0.35f * aS);
-      else gfx_sense_fluxo(R, rpx, red ? 0.0f : (float)agora * 0.001f, 2, 0.70f * aS);
-      gfx_anel(R, raio, 1.0f, 1, 1, 1, 0.18f * aS);
+      int ok;
+      if (senseEst == 1) {
+        gfx_cor(R, raio, 0x0A / 255.0f, 0x10 / 255.0f, 0x1F / 255.0f, (0xEE / 255.0f) * aS);
+        ok = gfx_sense_material(R, rpx, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, aS);
+      } else {
+        float est = senseEst == 2 ? 1.0f : senseEst == 5 ? 2.0f : 3.0f;
+        ok = gfx_sense_material(R, rpx, GFX_SM_ILHA, 1.0f, est, 0, aS);
+      }
+      if (!ok) {
+        float pos[3] = { 0.0f, 0.5f, 1.0f };
+        unsigned al = (unsigned)(0xF2 * (aS > 1.0f ? 1.0f : aS));
+        unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
+        gfx_degrade(R, rpx, 1, 3, pos, cor);
+      }
     }
     desenharFocoRelogio(R, raio, camadaA);
     // AVISO CRITICO NA PILULA (mockup lote 5): a borda vermelha por dentro da
