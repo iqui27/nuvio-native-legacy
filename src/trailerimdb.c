@@ -284,6 +284,9 @@ static void *buscar(void *arg) {
     "Accept: application/json",
     "Content-Type: application/json",
     "Referer: https://www.imdb.com/",
+    // A API passou a responder 403 no CloudFront sem este nome. "nuvio" e a
+    // identificacao verdadeira do app, nao a do cliente web do IMDb.
+    "x-imdb-client-name: nuvio",
     NULL };
   Entrada *e;
   snprintf(imdb, sizeof imdb, "%s", (const char *)arg);
