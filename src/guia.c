@@ -453,6 +453,12 @@ static int sCatHashN;
 static int sGrupoHashN;
 static int sCatUlt = -1;
 
+static void sHashesInvalidar(void) {
+  free(sCatHash); sCatHash = NULL; sCatHashN = 0;
+  free(sGrupoHash); sGrupoHash = NULL; sGrupoHashN = 0;
+  sCatUlt = -1;
+}
+
 static void stagingZerar(void) {
   for (int i = 0; i < G_MAX_LTV; i++) {
     if (sCache[i]) fclose(sCache[i]);
@@ -471,8 +477,7 @@ static void stagingZerar(void) {
   free(sMixedVod);sMixedVod=NULL;sNMixedVod=0;
   free(sCanais); sCanais = NULL; sNCanais = sCapCanais = 0;
   free(sCats); sCats = NULL; sNCats = sCapCats = 0;
-  free(sCatHash); sCatHash = NULL; sCatHashN = 0;
-  free(sGrupoHash); sGrupoHash = NULL; sGrupoHashN = 0; sCatUlt = -1;
+  sHashesInvalidar();
   memset(sLtvF, 0, sizeof sLtvF); sNLtvF = 0;
   sPendentes = 0; sTextoSubstituido = 0;
 }
@@ -1658,6 +1663,7 @@ static GFonteStage fonteStageInicio(void) {
 }
 static void fonteStageDescartar(int f, GFonteStage inicio) {
   sNCanais=inicio.canais; sNCats=inicio.cats; sNMixedVod=inicio.mixed;
+  sHashesInvalidar();
   sNInventario=inicio.inventario; sNAlts=inicio.alts;
   sPendentes=inicio.pendentes; sFiltrados=inicio.filtrados; sCacheBytes=inicio.cacheBytes;
   if(sCache[f])fclose(sCache[f]);
@@ -2717,6 +2723,7 @@ static int compactarStaging(void) {
   fontesLtvSoltar(sLtvF, sNLtvF);
   memcpy(sLtvF, fontesNovas, sizeof sLtvF);
   ltv_arena_soltar(&sArena); sArena = texto;
+  sHashesInvalidar();
   return 1;
 falhou:
   free(mapa); free(cs); free(ct); free(as);
