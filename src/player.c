@@ -7698,7 +7698,9 @@ void player_evento(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       if (!e->key.repeat && contribBotao == 0) {
         int ok = intro_contrib_enviar(&contribPend);
-        player_toast(i18n(ok ? "Marcador na fila de envio" : "Este marcador já está na fila"), 2600);
+        player_toast(i18n(ok > 0 ? "Marcador na fila de envio" :
+                          ok == 0 ? "Este marcador já está na fila" :
+                          "Não foi possível agora. Tente novamente."), 2600);
       }
       contribDialogo = 0;
       return;
@@ -10916,7 +10918,9 @@ static void contribPonteiroAcao(int i, int b) {
   contribBotao = i ? 1 : 0;
   if (contribBotao == 0) {
     int ok = intro_contrib_enviar(&contribPend);
-    player_toast(i18n(ok ? "Marcador na fila de envio" : "Este marcador já está na fila"), 2600);
+    player_toast(i18n(ok > 0 ? "Marcador na fila de envio" :
+                      ok == 0 ? "Este marcador já está na fila" :
+                      "Não foi possível agora. Tente novamente."), 2600);
   }
   contribDialogo = 0;
 }

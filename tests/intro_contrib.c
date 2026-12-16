@@ -24,8 +24,10 @@ void dados_marcar_sujo(int leve) { (void)leve; }
 static void caminhoDados(char *d, size_t n, const char *name) {
   snprintf(d, n, "%s/%s", getenv("NUVIO_DADOS"), name);
 }
+static int dadosFalha;
 int dados_gravar(const char *nome, const char *conteudo) {
   char path[256]; FILE *f;
+  if (dadosFalha) return 0;
   caminhoDados(path, sizeof path, nome);
   f = fopen(path, "w");
   if (!f) return 0;
@@ -392,6 +394,20 @@ int main(void) {
     pthread_mutex_unlock(&icqTrava);
     icqIniciar();
     esperar(filaN, 0, 500);
+    assert(filaN() == 0);
+  }
+
+  // Falha de escrita da fila persistente nao pode virar confirmacao falsa:
+  // a API devolve -1 e a entrada nao permanece em memoria como se estivesse salva.
+  { IntroContribEnvio x;
+    memset(&x, 0, sizeof x);
+    snprintf(x.imdb, sizeof x.imdb, "tt2468101");
+    x.temporada = 1; x.episodio = 1; x.imdbT = 1; x.imdbE = 1;
+    x.tipo = INTRO_ABERTURA; x.iniMs = 10000; x.fimMs = 90000; x.durMs = 1420000;
+    introcontrib_definir_introdb_local("teste-local");
+    dadosFalha = 1;
+    assert(intro_contrib_enviar(&x) == -1);
+    dadosFalha = 0;
     assert(filaN() == 0);
   }
 

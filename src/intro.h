@@ -216,7 +216,8 @@ void intro_shot_rede(const IntroTrecho *v,int n,const IntroTrecho *lim,int nl); 
 #endif
 void intro_contrib_registrar(const char *imdb, int tipo, int iniMs, int fimMs);
 // Confirmacao real (#494): copia o trecho para a fila offline e envia em fio
-// proprio para TheIntroDB/AniSkip. 1 = entrou na fila; 0 = duplicado/invalido.
+// proprio para TheIntroDB/AniSkip. 1 = entrou na fila; 0 = duplicado/invalido;
+// -1 = a fila persistente nao pode ser gravada.
 int intro_contrib_enviar(const IntroContribEnvio *p);
 // 1 quando existe ao menos um destino plausivel neste momento (chave
 // TheIntroDB ou evidencia de anime para AniSkip). Nao resolve mapeamento.

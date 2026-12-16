@@ -1456,23 +1456,26 @@ static int icqProcurar(const IntroContribEnvio *p) {
   for (int i = 0; i < nIcq; i++) if (icqMesma(&icq[i], p)) return i;
   return -1;
 }
-static void icqGravar(void) { // COM icqTrava
-  char *buf = malloc((size_t)ICQ_MAX * 420 + 1);
+static int icqGravar(void) { // COM icqTrava
+  size_t cap = (size_t)ICQ_MAX * 512 + 1;
+  char *buf = malloc(cap);
   size_t usado = 0;
-  if (!buf) return;
+  int ok;
+  if (!buf) return 0;
   buf[0] = 0;
   for (int i = 0; i < nIcq; i++) {
     ICQEntrada *q = &icq[i];
-    int k = snprintf(buf + usado, (size_t)ICQ_MAX * 420 + 1 - usado,
+    int k = snprintf(buf + usado, cap - usado,
       "{\"id\":\"%s\",\"tmdb\":%ld,\"t\":%d,\"e\":%d,\"imdbT\":%d,\"imdbE\":%d,\"tipo\":%d,\"ini\":%d,\"fim\":%d,\"dur\":%d,\"destinos\":%u,\"feitos\":%u,\"tent\":%u,\"mal\":%ld,\"malEp\":%d,\"fp\":\"%s\",\"criado\":%lld,\"proxima\":%lld}\n",
       q->p.imdb, q->p.tmdb, q->p.temporada, q->p.episodio, q->p.imdbT, q->p.imdbE,
       q->p.tipo, q->p.iniMs, q->p.fimMs, q->p.durMs, q->destinos, q->feitos, q->tentativas,
       q->mal, q->malEp, q->introdbFp, (long long)q->criado, (long long)q->proxima);
-    if (k <= 0) break;
+    if (k <= 0 || (size_t)k >= cap - usado) { free(buf); return 0; }
     usado += (size_t)k;
   }
-  dados_gravar("skip-contrib-fila.jsonl", buf);
+  ok = dados_gravar("skip-contrib-fila.jsonl", buf);
   free(buf);
+  return ok;
 }
 static int icqLinha(char *linha, ICQEntrada *q) {
   const char *fim = linha + strlen(linha);
@@ -1709,7 +1712,11 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   pthread_mutex_lock(&icqTrava);
   icqCarregar();
   for (int i = 0; i < nIcq; i++) if (icqMesma(&icq[i], p)) goto fim;
+  ICQEntrada antiga;
+  int tinhaAntiga = 0;
   if (nIcq >= ICQ_MAX) {
+    antiga = icq[0];
+    tinhaAntiga = 1;
     memmove(&icq[0], &icq[1], (size_t)(ICQ_MAX - 1) * sizeof icq[0]);
     nIcq = ICQ_MAX - 1;
   }
@@ -1733,11 +1740,21 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   icq[nIcq].proxima = icq[nIcq].criado;
   nIcq++;
   icqSeq++;
-  icqGravar();
+  if (!icqGravar()) {
+    nIcq--;
+    memset(&icq[nIcq], 0, sizeof icq[nIcq]);
+    if (tinhaAntiga) {
+      memmove(&icq[1], &icq[0], (size_t)nIcq * sizeof icq[0]);
+      icq[0] = antiga;
+      nIcq++;
+    }
+    ok = -1;
+    goto fim;
+  }
   ok = 1;
 fim:
   pthread_mutex_unlock(&icqTrava);
-  if (ok) icqIniciar();
+  if (ok > 0) icqIniciar();
   return ok;
 }
 int intro_contrib_pode(const IntroContribEnvio *p) {
