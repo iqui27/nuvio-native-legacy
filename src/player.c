@@ -1397,30 +1397,40 @@ static void alvoStream(char *dst, unsigned tam);
 static void contribAoPular(int tipo, double fim, int manual) {
   const CatItem *ci = item();
   double ini = posSeg;
-  if (fim <= 0.0 && duracaoReal && duracaoSeg > ini) fim = duracaoSeg;
-  if (!ci || !ci->imdb[0] || !(fim > ini)) return;
+  if (!ci || !ci->imdb[0]) return;
   // Para a contribuicao vale o marcador inteiro, nao o restante que faltava
   // quando a pessoa apertou o botao: a API valida a duracao minima do trecho.
-  double iniMarcado = 0.0;
-  int tipoMarcado = 0;
-  if (intro_ativo_inicio(posSeg, &iniMarcado, NULL, &tipoMarcado) && tipoMarcado == tipo)
+  double iniMarcado = 0.0, fimMarcado = 0.0;
+  int tipoMarcado = 0, marcadorArquivo = 0, usarMarcador = 0;
+  if (intro_ativo_inicio(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado, &marcadorArquivo) &&
+      tipoMarcado == tipo) {
     ini = iniMarcado;
+    fim = fimMarcado;   // 0 e significativo: creditos/previa ate o fim da obra
+    usarMarcador = 1;
+  }
   double iniEnvio = ini, fimEnvio = fim;
   double durEnvio = duracaoReal && duracaoSeg > 1.0 ? duracaoSeg : duracaoCatalogo();
-  // Filmes/episodios em partes: posSeg e o relogio do arquivo tocando, mas o
-  // TheIntroDB endereca o titulo inteiro. Converte pela mesma projecao virtual
-  // usada para progresso/Trakt; sem sessao de partes os valores ficam como estao.
+  // Filmes/episodios em partes: posSeg e um marcador exato do arquivo usam o
+  // relogio da parte; um marcador da rede ja esta no relogio da obra inteira e
+  // nao pode ser deslocado de novo. A duracao enviada e sempre a da obra.
   { char alvo[64];
     double vi = 0.0, vf = 0.0, vd = 0.0, vd2 = 0.0;
+    double fimRelogio = fim > 0.0 ? fim : duracaoSeg;
     alvoStream(alvo, sizeof alvo);
     if (alvo[0] &&
         partes_virtual(alvo, ini, duracaoSeg, duracaoCatalogo(), &vi, &vd, NULL) &&
-        partes_virtual(alvo, fim, duracaoSeg, duracaoCatalogo(), &vf, &vd2, NULL)) {
-      iniEnvio = vi;
-      fimEnvio = vf;
+        partes_virtual(alvo, fimRelogio, duracaoSeg, duracaoCatalogo(), &vf, &vd2, NULL)) {
       durEnvio = vd;
+      if (!usarMarcador || marcadorArquivo) {
+        iniEnvio = vi;
+        fimEnvio = fim > 0.0 ? vf : vd;
+      } else if (fim <= 0.0) {
+        fimEnvio = vd;
+      }
     }
   }
+  if (fimEnvio <= 0.0 && durEnvio > iniEnvio) fimEnvio = durEnvio;
+  if (!(fimEnvio > iniEnvio)) return;
   intro_contrib_registrar(ci->imdb, tipo, (int)(iniEnvio * 1000.0), (int)(fimEnvio * 1000.0));
   if (!manual || !ajustes_intro_envio() || contribDialogo ||
       tipo < INTRO_ABERTURA || tipo > INTRO_PREVIA) return;

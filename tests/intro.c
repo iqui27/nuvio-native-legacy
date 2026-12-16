@@ -266,8 +266,14 @@ static void testarBackup(void){
   double fim;int tipo;
   assert(intro_auto_ativo(2910,&fim,&tipo)&&tipo==INTRO_CREDITOS&&fim==2960);
   assert(intro_auto_pular(tipo,fim,3000,0,0,1));
+  { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
+    assert(intro_ativo_inicio(25.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo));
+    assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==20.0&&arqAtivo==0); }
   IntroTrecho cap={30,90,INTRO_ABERTURA,0};intro_definir_capitulos(&cap,1);
   n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)->inicio==30);
+  { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
+    assert(intro_ativo_inicio(35.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo));
+    assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==30.0&&arqAtivo==1); }
 
   intro_pedir_ids("tt9900002",0,1,2,0,0);assert(esperar(3)==3);
   n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)->inicio==20);

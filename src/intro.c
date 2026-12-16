@@ -19,6 +19,9 @@
 
 static pthread_mutex_t trava=PTHREAD_MUTEX_INITIALIZER;
 static IntroTrecho trechos[8];static int nTrechos;static unsigned geracao;
+// trechoArquivo[i] = os tempos ja sao do arquivo tocando (capitulo/palpite ou
+// trecho da rede casado com capitulo); 0 = eixo da obra inteira vindo da rede.
+static unsigned char trechoArquivo[8];
 static IntroTrecho creditosLimitados[8];static int nCreditosLimitados;
 // O que a REDE trouxe (IntroDB/Anime-Skip/AniSkip/TheIntroDB), guardado a parte:
 // `trechos` e sempre rede + capitulos refeito por fundirCapitulos.
@@ -903,26 +906,41 @@ static int marcasForaMudaram(double antes){
 static void fundirCapitulos(void){
   int i,k,j=0,filme=temUltimo?ultimo.e<=0:ehFilme;
   unsigned long long usado=0;
+  memset(trechoArquivo,0,sizeof trechoArquivo);
   capForaFundido=capForaMascara();
   if(filme&&nRede>0){
     memcpy(trechos,rede,(size_t)nRede*sizeof *rede);nTrechos=nRede;
-    for(i=0;i<nTrechos;i++)casarComLog(&trechos[i],&usado);
+    for(i=0;i<nTrechos;i++){
+      casarComLog(&trechos[i],&usado);
+      trechoArquivo[i]=trechos[i].arquivo?1:0;
+    }
   }else{
     for(i=0;i<nRede;i++){
       int sub=0;
       for(k=0;k<nCapTr;k++)
         if(!capForaDoArquivo(&capTr[k])&&tipoDeCap(capTr[k].tipo)==tipoDeCap(rede[i].tipo))sub=1;
-      if(!sub){trechos[j]=rede[i];casarComLog(&trechos[j],&usado);j++;}
+      if(!sub){
+        trechos[j]=rede[i];
+        casarComLog(&trechos[j],&usado);
+        trechoArquivo[j]=trechos[j].arquivo?1:0;
+        j++;
+      }
     }
     nTrechos=j;
     for(k=0;k<nCapTr&&nTrechos<8;k++)
-      if(capTr[k].tipo!=INTRO_CREDITOS||!capForaDoArquivo(&capTr[k]))trechos[nTrechos++]=capTr[k];
+      if(capTr[k].tipo!=INTRO_CREDITOS||!capForaDoArquivo(&capTr[k])){
+        trechoArquivo[nTrechos]=1;
+        trechos[nTrechos++]=capTr[k];
+      }
     // Palpites por duracao (capitulos sem nome): anime, e so o tipo que falta.
     if(ehAnime())
       for(k=0;k<nCapPalp&&nTrechos<8;k++){
         int tem=0;
         for(i=0;i<nTrechos;i++)if(trechos[i].tipo==capPalp[k].tipo)tem=1;
-        if(!tem)trechos[nTrechos++]=capPalp[k];
+        if(!tem){
+          trechoArquivo[nTrechos]=1;
+          trechos[nTrechos++]=capPalp[k];
+        }
       }
   }
   verGer=geracao+1;   // forca valido() a reavaliar os vereditos por indice
@@ -1149,7 +1167,7 @@ static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
 int intro_ativo(double pos,double*fim,int*tipo){
   int ok;pthread_mutex_lock(&trava);ok=ativoInterno(pos,fim,tipo,0);pthread_mutex_unlock(&trava);return ok;
 }
-int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo){
+int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo){
   int ok = 0;
   pthread_mutex_lock(&trava);
   for (int i = 0; i < nTrechos; i++) {
@@ -1159,6 +1177,7 @@ int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo){
     if (inicio) *inicio = trechos[i].inicio;
     if (fim) *fim = trechos[i].fim;
     if (tipo) *tipo = trechos[i].tipo;
+    if (arquivo) *arquivo = trechoArquivo[i];
     ok = 1;
     break;
   }
