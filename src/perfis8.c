@@ -72,7 +72,8 @@ P8Action p8_key(P8 *s, P8Input in, P8Key key, bool repeat) {
     int old;
     bool was;
     if (!s) return P8_NONE;
-    if (s->entering || in.automatic || in.blocked ||
+    if (s->entering || in.automatic ||
+        (in.blocked && key != P8_OK) ||
         (repeat && (key == P8_OK || key == P8_BACK)))
         return P8_NONE;
     old = s->slot;

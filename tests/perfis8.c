@@ -273,10 +273,13 @@ static void test_privacy_generation_blocked_bitmask(void) {
     step_seconds(&s, in, 0.5f, 60.0f);
     assert(nearf(s.cinema, 1.0f, 1e-3f));
 
-    /* Blocked hides preview and blocks keys. */
+    /* Blocked hides preview and blocks navigation, but OK still reaches the
+       host: when only the PIN snapshot is missing, escolher() is the path that
+       asks for a fresh sync instead of trapping the remote forever. */
     in.blocked = true;
     assert(p8_key(&s, in, P8_RIGHT, false) == P8_NONE);
     assert(s.slot == 2);
+    assert(p8_key(&s, in, P8_OK, false) == P8_SELECT);
     p8_tick(&s, in, 1.0f / 60.0f);
     assert(s.preview == -1 && s.cinema == 0.0f && s.age == 0.0f);
 
