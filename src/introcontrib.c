@@ -73,18 +73,30 @@ int introcontrib_introdb_configurada(void) {
   memset(k, 0, sizeof k);
   return ok;
 }
-int introcontrib_introdb_impressao(char *dst, size_t n) {
-  char chave[128];
+static void impressaoDe(const char *chave, char *dst) {
   unsigned char d[32];
   Sha s;
-  if (!dst || n < 65 || !introcontrib_introdb_chave(chave, sizeof chave)) return 0;
   sha_ini(&s);
   sha_add(&s, (const unsigned char *)chave, strlen(chave));
   sha_fim(&s, d);
   hex(d, 32, dst);
-  memset(chave, 0, sizeof chave);
   memset(d, 0, sizeof d);
-  return 1;
+}
+int introcontrib_introdb_chave_impressao(char *chave, size_t nChave, char *fp, size_t nFp) {
+  int ok = 0;
+  if (!chave || !nChave || !fp || nFp < 65) return 0;
+  pthread_mutex_lock(&trava);
+  ok = chaveValida(chaveEfetiva());
+  if (ok) snprintf(chave, nChave, "%s", chaveEfetiva());
+  pthread_mutex_unlock(&trava);
+  if (ok) impressaoDe(chave, fp);
+  return ok;
+}
+int introcontrib_introdb_impressao(char *dst, size_t n) {
+  char chave[128];
+  int ok = introcontrib_introdb_chave_impressao(chave, sizeof chave, dst, n);
+  memset(chave, 0, sizeof chave);
+  return ok;
 }
 const char *introcontrib_introdb_mascarada(void) {
   static char m[32];

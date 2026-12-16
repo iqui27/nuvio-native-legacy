@@ -39,6 +39,8 @@ const char *introcontrib_introdb_mascarada(void);
 int  introcontrib_introdb_chave(char *dst, size_t n);
 // SHA-256 hex da chave efetiva (65 bytes com NUL), para comparar dono sem gravar a chave.
 int  introcontrib_introdb_impressao(char *dst, size_t n);
+// Copia chave e impressao da MESMA leitura atomica. Nunca registrar a chave.
+int  introcontrib_introdb_chave_impressao(char *chave, size_t nChave, char *fp, size_t nFp);
 void introcontrib_introdb_testar(void);
 int  introcontrib_introdb_verificacao(void);
 

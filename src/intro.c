@@ -1616,14 +1616,13 @@ static void *icqWorker(void *u) {
     }
 
     char chave[128] = "", fpAtual[65] = "";
-    int temChave = introcontrib_introdb_chave(chave, sizeof chave);
-    int temFp = introcontrib_introdb_impressao(fpAtual, sizeof fpAtual);
+    int temChave = introcontrib_introdb_chave_impressao(chave, sizeof chave, fpAtual, sizeof fpAtual);
     unsigned mudou = 0;
     int st = 0, ra = 0, resp = 0;
     time_t prox = agora + ICQ_REDE_S;
 
     if ((q.destinos & ICQ_INTRODB) && !(q.feitos & ICQ_INTRODB)) {
-      if (!temChave || !temFp || strcmp(fpAtual, q.introdbFp)) {
+      if (!temChave || strcmp(fpAtual, q.introdbFp)) {
         // Nunca usar a credencial de outro perfil/conta para uma confirmacao antiga.
         prox = agora + ICQ_AUTH_S;
       } else {
