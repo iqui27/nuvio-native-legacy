@@ -97,6 +97,15 @@ int main(void) {
     assert(stream_extrair("{\"streams\":[{\"url\":\"https://example.test/v\",\"title\":\"AIOStreams 2160p\",\"description\":\"11.1 GB  |   30.1 Mbps  |\\nSGF   \\n\xe2\x9a\x91 English | Spanish | German | Italian | French | Portuguese\\nSilo.S02E05.2160p.WEBMux.mkv\"}]}", "fixture", &v) == 1);
     assert(!strcmp(idiomaSelosDa(v), "EN/ES/DE+3"));
     free(v);
+    // A language-only last line may be used as the visible fallback row, but
+    // never as the filename key that deduplicates distinct addon sources.
+    Stream semArquivo = {0};
+    snprintf(semArquivo.audioIdiomas, sizeof semArquivo.audioIdiomas, "English,Portuguese");
+    snprintf(semArquivo.descricao, sizeof semArquivo.descricao, "2.1 GB\nEnglish | Portuguese");
+    assert(!strcmp(arquivoExibicaoDa(&semArquivo), "English | Portuguese"));
+    assert(!arquivoDa(&semArquivo)[0]);
+    snprintf(semArquivo.descricao, sizeof semArquivo.descricao, "2.1 GB\nMovie.2026.1080p.WEB-DL.x265.mkv");
+    assert(strstr(arquivoDa(&semArquivo), ".mkv"));
   }
   // Release labels without declared tracks: languages outside the fixed
   // filter options, subtitle scopes, generic dubs, transport text, codecs.

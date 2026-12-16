@@ -6168,11 +6168,9 @@ static const char *addonArquivoComparar(const char *nome) {
   }
   return nome;
 }
-static const char *arquivoDa(const Stream *s) {
+static const char *arquivoDescricaoDa(const Stream *s) {
   static char ult[2048];
   const char *p, *f;
-  if (s->arquivo[0]) return s->arquivo;
-  if (!logosDa(s, 0) && !selosPacoteVisiveis((Stream *)s) && strcmp(containerDa(s), "MP4") && !idiomaSelosDa(s)) return "";
   ult[0] = 0;
   for (p = s->descricao; *p; p = f + 1) {
     f = strchr(p, '\n');
@@ -6183,13 +6181,36 @@ static const char *arquivoDa(const Stream *s) {
   }
   return ult;
 }
+// A linha final da descricao nem sempre e arquivo: formatadores tambem a
+// usam para idiomas, tamanho ou grupo. Para deduplicar copias vale uma
+// extensao de video explicita; sem ela e mais seguro manter as fontes
+// separadas do que apagar fontes distintas pelo mesmo texto generico.
+static int arquivoParecido(const char *linha) {
+  static const char *const ext[] = {".mkv", ".mp4", ".avi", ".webm", ".m2ts", ".mov", ".wmv", ".ts", NULL};
+  char b[2048]; size_t n = 0;
+  for (; linha[n] && n + 1 < sizeof b; n++) b[n] = (char)tolower((unsigned char)linha[n]);
+  b[n] = 0;
+  for (int i = 0; ext[i]; i++) if (strstr(b, ext[i])) return 1;
+  return 0;
+}
+static const char *arquivoDa(const Stream *s) {
+  const char *ult;
+  if (s->arquivo[0]) return s->arquivo;
+  ult = arquivoDescricaoDa(s);
+  return arquivoParecido(ult) ? ult : "";
+}
+static const char *arquivoExibicaoDa(const Stream *s) {
+  if (s->arquivo[0]) return s->arquivo;
+  if (!logosDa(s, 0) && !selosPacoteVisiveis((Stream *)s) && strcmp(containerDa(s), "MP4") && !idiomaSelosDa(s)) return "";
+  return arquivoDescricaoDa(s);
+}
 // O nome que a linha em foco desenha. So some quando a fileira de logos ja
 // mostra a descricao INTEIRA com ele (sem logo, selo, MP4, idioma nem aviso
 // por cima; cabe sem reticencias). A largura e o txtW0 do desenho: coluna
 // da direita (legenda ate 318 + 22, ou o GB) e o rotulo de qualidade. Altura
 // e desenho perguntam aqui com a mesma largura aw.
 static const char *arquivoVisivel(const Stream *s, float aw) {
-  const char *arq = arquivoDa(s), *cmp = addonArquivoComparar(s->arquivo);
+  const char *arq = arquivoExibicaoDa(s), *cmp = addonArquivoComparar(s->arquivo);
   if (!s->arquivo[0] || !cmp[0] || !strstr(s->descricao, cmp) || logosDa(s, 0) ||
       selosPacoteVisiveis((Stream *)s) || !strcmp(containerDa(s), "MP4") || idiomaSelosDa(s) || s->naoVideo) return arq;
   char d[sizeof s->descricao], rs[16], fx[16], gb[24], pv[160]; int hd;
@@ -6214,7 +6235,7 @@ static const char *arquivoVisivel(const Stream *s, float aw) {
 static const char *arquivoFolha(const Stream *s, float aw) {
   (void)aw;
   static char d[2048];
-  snprintf(d, sizeof d, "%s", arquivoDa(s));
+  snprintf(d, sizeof d, "%s", arquivoExibicaoDa(s));
   for (char *p = d; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
   return d;
 }
