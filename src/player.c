@@ -7850,13 +7850,15 @@ void player_atualizar(float dt, Uint32 agora) {
         seekGeracao = fonteAcaoGeracao;
         seekAvisado = seekProtegido = 0;
       }
-      int impossivel = video_seek_desistiu() || seekprobe_resultado(video_url_atual()) == 1;
+      int recusou = video_seek_desistiu();
+      int aviso = recusou || seekprobe_resultado(video_url_atual()) == 1;
       // Um salto recusado nao e "Do inicio" escolhido pelo dono, mas vale a
       // mesma guarda: a sessao ficou antes do ponto antigo sem poder saltar,
-      // e sair cedo nao pode apagar uma retomada valida. Armar fora do aviso:
-      // a sonda pode ter mostrado o toast antes de o backend confirmar a recusa.
-      if (impossivel && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
-      if (impossivel && !seekAvisado) {
+      // e sair cedo nao pode apagar uma retomada valida. A sonda so avisa: um
+      // salto para dentro do buffer pode dar certo mesmo quando o host ignora
+      // Range. Armar fora do toast, porque ele pode ter saido antes da recusa.
+      if (recusou && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
+      if (aviso && !seekAvisado) {
         seekAvisado = 1;
         player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", 1);
       }

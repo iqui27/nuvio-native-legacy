@@ -698,6 +698,25 @@ int main(void) {
     seekRecusado = probeSemRange = 0;
   }
 
+  // A sonda sozinha nao prova recusa: num host que ainda nao informa a falha,
+  // um salto para dentro do buffer pode dar certo. Nesse caso a posicao real
+  // continua valendo; a guarda so entra quando o backend confirma a recusa.
+  assert(prog_gravar_local("tt90000715", 0, 0, 500, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000715"); strcpy(c.tipo, "movie"); c.progresso = 83;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 1;
+    player_abrir(0, fonte); quadro(); quadro();
+    seekRecusado = 0;
+    tocar(100, 1);
+    video_buscar(50); quadro();
+    assert(pos == 50);
+    player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000715", &r) && fabs(r.posSeg - 50) < 1.0);
+    probeSemRange = 0;
+  }
+
   puts("PASS: trailer, pausa, buffer e seek sem reproducao nao marcam; >= 90% pela posicao conclui (oficial)");
   return 0;
 }
