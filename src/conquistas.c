@@ -2613,4 +2613,3 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   f07_dip_passo(&t7Dip, dt);
   entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
-
