@@ -3697,6 +3697,11 @@ void video_buscar(double s) {
   // dos caminhos abaixo pularia a limpeza do fim e a reabertura velha (capa e
   // posicao seguradas) sobreviveria ao seek novo, confirmado e tudo.
   if (atomic_exchange(&terminou, 0)) fimConsumir();
+  // O alvo novo substitui qualquer EV_PRESO ainda nao bombeado — inclusive a
+  // retomada da Home. Sem esta zeragem na entrada, os retornos precoces abaixo
+  // (reconexao/retomada/primeiro quadro) deixavam o aviso velho ser consumido
+  // no quadro seguinte e reabriam o player na posicao anterior ao seek.
+  atomic_store(&playerPreso, -2);
   if (suspenso || retDesistiu) { retAlvo = s; retDe = "seek while suspended"; return; }
   if (retomando) {
     // O alvo da volta passa a ser este; com o seek dela ja enviado, outro exato.
