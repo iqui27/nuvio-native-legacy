@@ -8,7 +8,8 @@ from pathlib import Path
 p = Path('src/player.c').read_text()
 pos = p.index('stream_youtube_canon(url')
 bloco = p[p.rfind('\n', 0, pos - 500):pos + 260]
-assert '!juntos_ativo()' in bloco, 'handoff do YouTube sem guarda de Assistir Juntos'
+assert '!juntos_no_player()' in bloco, 'handoff do YouTube sem guarda de Assistir Juntos no player'
 assert 'quebraria a sessao sincronizada' in bloco
-print('PASS: YouTube externo bloqueado com Assistir Juntos ativo')
+assert 'reproducao individual segue' in bloco
+print('PASS: YouTube externo bloqueado so com Assistir Juntos no player')
 PY
