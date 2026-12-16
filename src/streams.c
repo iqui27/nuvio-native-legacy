@@ -6204,6 +6204,12 @@ static const char *arquivoExibicaoDa(const Stream *s) {
   if (!logosDa(s, 0) && !selosPacoteVisiveis((Stream *)s) && strcmp(containerDa(s), "MP4") && !idiomaSelosDa(s)) return "";
   return arquivoDescricaoDa(s);
 }
+// A fileira enxuta do Guia VOD nao desenha a descricao da fonte; nela a
+// ultima linha continua sendo a unica pista do arquivo quando o addon nao
+// manda behaviorHints.filename.
+static const char *arquivoGuiaDa(const Stream *s) {
+  return s->arquivo[0] ? s->arquivo : arquivoDescricaoDa(s);
+}
 // O nome que a linha em foco desenha. So some quando a fileira de logos ja
 // mostra a descricao INTEIRA com ele (sem logo, selo, MP4, idioma nem aviso
 // por cima; cabe sem reticencias). A largura e o txtW0 do desenho: coluna
@@ -9514,7 +9520,7 @@ static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
     if (au[0] && sx < lim - 40.0f)
       txt_desenhar_alpha(VOD_TXT(t16m, au, sr, sg, sb, lim - sx), sx, cy, sa * a); }
   cy += 19.0f + 4.0f;
-  { const char *arq = arquivoVisivel(s, tr - tx);
+  { const char *arq = arquivoGuiaDa(s);
     char d[512]; snprintf(d, sizeof d, "%s", arq ? arq : "");
     for (char *p = d; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
     if (d[0]) txt_desenhar_alpha(VOD_TXT(t16m, d, sr, sg, sb, tr - tx), tx, cy, sa * a); }
