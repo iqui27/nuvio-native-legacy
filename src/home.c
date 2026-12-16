@@ -2848,7 +2848,7 @@ static TipoFileira tipoDaEscolha(int t) {
 // Uma fileira, do jeito que a posicao a conhece. `scrollX` em INTEIRO de
 // proposito: sub-pixel de rolagem nao e informacao — e o que sobreviveu do
 // formato de texto que o arquivo tinha.
-typedef struct { char chave[192]; char itemId[64]; char itemTipo[8]; int coluna; int scrollX; } HomePos;
+typedef struct { char chave[192]; char itemId[64]; char itemTipo[16]; int coluna; int scrollX; } HomePos;
 
 // INSTANTANEO VIVO: tirado no comeco de sincronizarFileiras, devolvido no fim.
 // E o que conserta o defeito acima. static e nao pilha pelo mesmo motivo do

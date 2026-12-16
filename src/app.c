@@ -7265,7 +7265,7 @@ extern void cat_historico_definir_id(const char *imdb, const char *tipo, int vis
 static void marcarAssistidoSeSolicitado(void) {
   CatItem copia;
   const CatItem *c = &copia;
-  char id[64], tipo[8];
+  char id[64], tipo[16];
   int marcar, visto, serie;
   // O TITULO DO PEDIDO (id + tipo) E A INTENCAO DO GESTO (marcar/desmarcar),
   // COPIADOS: o catalogo pode ser republicado pelo fio da descoberta no meio
