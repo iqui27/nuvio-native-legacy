@@ -49,7 +49,6 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 // O caminho canonico de salvar mora na ilha/biblioteca; a Home nao pode
 // depender dele no link dos harnesses. Em producao estes modulos existem e o
 // botao da biblioteca usa exatamente a mesma gravacao local/remota do detalhe.
-extern __attribute__((weak)) int  biblioteca_na_lista(int i);
 extern __attribute__((weak)) void biblioteca_alternar_lista(int i);
 extern __attribute__((weak)) int  ilhasalvar_perguntar(const CatItem *ci, int entrar);
 extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int entrar);
@@ -693,6 +692,11 @@ static void heroRotuloPlay(const CatItem *ci, char *dst, size_t tam) {
     snprintf(dst, tam, i18n("%s T%d:E%d"), verbo, ci->temporada, ci->episodio);
   else snprintf(dst, tam, "%s", verbo);
 }
+static int heroNaListaAgora(const CatItem *ci, int fonte) {
+  if (!ci || fonte < 0 || fonte > 2) return 0;
+  if (ci->naLista && (ci->listaFontes & (1u << fonte))) return 1;
+  return ci->imdb[0] ? cat_imdb_na_lista_na_fonte(ci->imdb, fonte) : ci->naLista;
+}
 static int heroNaLista(const CatItem *ci) {
   static char idCache[64];
   static unsigned revCache;
@@ -707,8 +711,7 @@ static int heroNaLista(const CatItem *ci) {
   fonte = ajustes_fonte_biblioteca();
   if (okCache && revCache == rev && fonteCache == fonte && !strcmp(idCache, ci->imdb))
     return valorCache;
-  if (biblioteca_na_lista) valor = biblioteca_na_lista(heroAtual);
-  else valor = ci->imdb[0] ? cat_imdb_na_lista_fonte(ci->imdb) : ci->naLista;
+  valor = heroNaListaAgora(ci, fonte);
   snprintf(idCache, sizeof idCache, "%s", ci->imdb);
   revCache = rev; fonteCache = fonte; valorCache = valor; okCache = 1;
   return valor;
@@ -1801,9 +1804,9 @@ static const CatItem *cat_item_exato(int i) {
 static void heroAlternarLista(void) {
   const CatItem *c = cat_item_exato(heroAtual);
   int entrar;
-  if (!c || !biblioteca_na_lista || !ilhasalvar_perguntar || !ilhasalvar_executar)
+  if (!c || !ilhasalvar_perguntar || !ilhasalvar_executar)
     return;
-  entrar = !biblioteca_na_lista(heroAtual);
+  entrar = !heroNaListaAgora(c, ajustes_fonte_biblioteca());
   if (ilhasalvar_perguntar(c, entrar)) return;
   ilhasalvar_executar(c, entrar);
   if (biblioteca_alternar_lista) biblioteca_alternar_lista(heroAtual);
