@@ -8,7 +8,7 @@ TMPDIR="${TMPDIR%/}"
 set -eu
 cd "$(dirname "$0")/.."
 if [ "$(uname -s)" = Darwin ]; then
-  flags=(-Wl,-dead_strip)
+  flags=(-Wl,-dead_strip -Wl,-undefined,dynamic_lookup)
 else
   flags=(-Wl,--gc-sections -lm)
 fi
