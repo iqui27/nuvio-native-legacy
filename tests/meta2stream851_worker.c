@@ -60,10 +60,15 @@ int main(int argc, char **argv) {
   strcpy(addon[0].nome, "Ficticio");
   strcpy(addon[0].base, "https://fixture.invalid");
   addon[0].ativo = addon[0].fonte = 1;
-  // manifesto sintetico: recurso stream para todos os tipos, sem idPrefixes —
-  // o vid vem do proprio catalogo do addon, como no fluxo real.
+  // manifesto sintetico: recurso stream para todos os tipos; o vid vem do
+  // proprio catalogo do addon, como no fluxo real.
   strcpy(addon[0].streamTipos, "|series|movie|tv|");
-  addon[0].nStreamPref = 0;
+  // Prefixos declarados obrigam o worker a expandir o apelido antes de aceitar
+  // o addon; sem isso so o caso CNCVerse falharia mesmo com a URL correta.
+  strcpy(addon[0].streamPref[0], "cnc:");
+  strcpy(addon[0].streamPref[1], "kartoons:");
+  strcpy(addon[0].streamPref[2], "kitsu:");
+  addon[0].nStreamPref = 3;
   addons_definir_origem(addon[0].base);
 
   addons_buscar(vid, tipo);
