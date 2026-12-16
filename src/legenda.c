@@ -349,18 +349,29 @@ static void sdhNormalizarEspacos(char *s) {
   *w = 0;
 }
 
+/* Colchete/parentese de anotacao tambem pode quebrar de linha no meio. A
+ * retirada acontece no bloco inteiro antes da divisao em linhas; o teto de
+ * 192 bytes impede que um delimitador perdido apague uma cena inteira. */
+static void sdhTirarAnotacoesBloco(char *s) {
+  char *r = s, *w = s;
+  while (*r) {
+    if (*r == '[') {
+      char *f = strchr(r + 1, ']');
+      if (f && f - r - 1 <= 192 && !sdhExcecao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
+    }
+    if (*r == '(') {
+      char *f = strchr(r + 1, ')');
+      if (f && f - r - 1 <= 192 && sdhParenteseAnotacao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
+    }
+    *w++ = *r++;
+  }
+  *w = 0;
+}
+
 static void sdhLimparLinha(char *linha) {
   char *r = linha, *w = linha;
   while (*r) {
     if (sdhNota(r)) { r += 3; continue; }
-    if (*r == '[') {
-      char *f = strchr(r + 1, ']');
-      if (f && !sdhExcecao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
-    }
-    if (*r == '(') {
-      char *f = strchr(r + 1, ')');
-      if (f && sdhParenteseAnotacao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
-    }
     *w++ = *r++;
   }
   *w = 0;
@@ -460,6 +471,8 @@ void legenda_limpar_sdh_texto(char *s) {
   char *out, *p;
   int hifens = 0, completo = 1;
   if (!s || !*s) return;
+  len = strlen(s);
+  sdhTirarAnotacoesBloco(s);
   len = strlen(s);
   out = calloc(len + 1, 1);
   if (!out) return;

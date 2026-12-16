@@ -62,6 +62,9 @@ int main(void) {
   casoSrt("efeito minusculo conhecido", "(door creaks) Hello?", "Hello?");
   casoSrt("modo conhecido", "(whispering) Hello?", "Hello?");
   casoSrt("inline em colchetes", "Hello [footsteps] world.", "Hello world.");
+  casoSrt("colchete quebrado em duas linhas", "Hello [scene\nnoise] world.", "Hello world.");
+  casoSrt("parentese sonoro quebrado", "Hello (door\nslams) world.", "Hello world.");
+  casoSrt("parentese comum quebrado preserva", "I told you (last week\nthey left) already.", "I told you (last week\nthey left) already.");
   casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
   casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);
   casoSrt("parentese de dialogo preserva", "I told you (last week) to leave.", "I told you (last week) to leave.");
@@ -106,6 +109,16 @@ int main(void) {
       "Dialogue: 0:00:01.00,0:00:04.00,Default,A\x01" "B\n";
     char *doc = legenda_limpar_sdh_ass_documento(controle);
     ok(doc && strchr(doc, '\x01') && !strstr(doc, "A\\NB"), "byte de controle ASS nao expande");
+    free(doc);
+  }
+
+  /* No documento ASS, \N e quebra de verdade dentro da anotacao. */
+  { static const char assQuebrado[] =
+      "[Script Info]\n[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,Hello [SCENE\\NNOISE] world\n";
+    char *doc = legenda_limpar_sdh_ass_documento(assQuebrado);
+    ok(doc && strstr(doc, "Hello world") && !strstr(doc, "SCENE") && !strstr(doc, "NOISE"),
+       "ASS remove anotacao quebrada por \\N");
     free(doc);
   }
 
