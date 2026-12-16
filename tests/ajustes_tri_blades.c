@@ -75,6 +75,123 @@ static void verifyDepthsPhysical(float expectX0) {
   triIrSecoes(); settle();
 }
 
+static void movimento(void) {
+  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
+  valor[AJ_ANIM] = 0;
+  for (int hz = 30; hz <= 120; hz *= 2) {
+    triIniciar();
+    float dt = 1.0f / hz;
+    for (int i = 0; i < hz/10; ++i) triProfAvancar(1, dt, 0);
+    float antes = triProfF;
+    float esp = (1.0f - exp2f(-1.5625f)) / (1.0f - 0.03125f);
+    assert(fabsf(antes - esp) < .00001f);
+    triProfAvancar(0, 0, 0);
+    assert(triProfF == antes);
+    triProfAvancar(0, dt, 0);
+    assert(triProfF > 0 && triProfF < antes);
+    // Chegada continua sem salto final de 3.1% em 320 ms.
+    triIniciar();
+    int passos = (int)floorf(0.320f * hz);
+    for (int i = 0; i < passos; ++i) triProfAvancar(1, dt, 0);
+    float penult = triProfF;
+    triProfAvancar(1, dt, 0);
+    assert(triProfF == 1.0f && 1.0f - penult < 0.01f);
+    triProfAvancar(2, .32f, 0);
+    assert(triProfF == 2);
+    triProfAvancar(0, 0, 1);
+    assert(triProfF == 0);
+
+    ajMovReiniciar();
+    valor[AJ_ATMOS] = 1;
+    assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
+    valor[AJ_ATMOS] = 0;
+    for (int i = 0; i < hz/10; ++i) ajMovAtualizar(dt);
+    antes = aj2PilulaOn(AJ_ATMOS, 1);
+    assert(fabsf(antes - (1 - expf(-2.5f))) < .00001f);
+    valor[AJ_ATMOS] = 1;
+    ajMovAtualizar(dt);
+    assert(aj2PilulaOn(AJ_ATMOS, 0) < antes && aj2PilulaOn(AJ_ATMOS, 0) > 0);
+    valor[AJ_ANIM] = 1;
+    assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
+    valor[AJ_ANIM] = 0;
+  }
+  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 0);
+  triCenaTempo = triTempo(0, .055f, .22f, 0);
+  float peso = triCenaF = anim_suave(triCenaTempo);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
+  assert(fabsf(triCenaF + peso - 1) < .00001f && triCenaOp[1] == AJ_DV);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 1);
+  assert(triCenaF == 1 && triCenaSec[1] == -2);
+  triSheetModo = 1; triSheetOp = AJ_ATMOS;
+  triModalAvancar(1, .16f, 0);
+  assert(triModalTempo == .5f);
+  assert(fabsf(ajModalFundoOpacidade(1) - (0.16f + 0.84f * (1.0f - anim_suave(0.5f)))) < 1e-4f);
+  valor[AJ_ANIM] = 1;
+  assert(ajModalFundoOpacidade(1) == 0.16f);
+  valor[AJ_ANIM] = 0;
+  triSheetModo = 0; triSheetOp = -1;
+  triModalAvancar(0, .045f, 0);
+  assert(triModalTempo == .25f);
+  triModalAvancar(1, 0, 1);
+  assert(triModalTempo == 1);
+  ajModalSnap.tipo = AJ_MSNAP_CONF;
+  triModalAvancar(0, .09f, 0);
+  assert(fabsf(triModalTempo - .5f) < .0001f && ajModalSnap.tipo == AJ_MSNAP_CONF);
+  // Durante a saida de 180 ms (modal == 0), o fundo retorna suavemente sem piscar 16% -> 100%.
+  assert(fabsf(ajModalFundoOpacidade(0) - (0.16f + 0.84f * (1.0f - anim_suave(0.5f)))) < 1e-4f);
+  valor[AJ_ANIM] = 1;
+  assert(ajModalFundoOpacidade(0) == 1.0f);
+  valor[AJ_ANIM] = 0;
+  triModalAvancar(0, .09f, 0);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA && ajModalFundoOpacidade(0) == 1.0f);
+  triModalAvancar(1, 0, 1);
+  ajModalSnap.tipo = AJ_MSNAP_SHEET;
+  triModalAvancar(0, 0, 1);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA);
+
+  // Interruptor do Palco: acento do tema em on=1 e contraste WCAG >= 3:1 em todos os 12 temas
+  // (incluindo Grafite #a6abb2 e Branco #F4F2EE) + acentos medios dinamicos.
+  { int temaSalvo = valor[AJ_TEMA];
+    float tr[3], kn[3], ic[3], ar, ag, ab;
+    static const int temas[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21 };
+    for (size_t i = 0; i < sizeof temas / sizeof temas[0]; i++) {
+      valor[AJ_TEMA] = temas[i];
+      ajustes_acento(&ar, &ag, &ab);
+      float lumRel = triLumRel(ar, ag, ab);
+      // on = 0: trilho neutro, botao claro, icone escuro, contraste WCAG >= 3:1.
+      triInterruptorCores(0.0f, ar, ag, ab, tr, kn, ic);
+      float trL0 = 0.299f * tr[0] + 0.587f * tr[1] + 0.114f * tr[2];
+      float knL0 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL0 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - 0.27f) < 1e-4f && knL0 > 0.90f && icL0 < 0.35f && knL0 - trL0 > 0.55f);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+      // on = 1: trilho exatamente no acento do tema + contraste WCAG >= 3:1.
+      triInterruptorCores(1.0f, ar, ag, ab, tr, kn, ic);
+      float knL1 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL1 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - ar) < 1e-4f && fabsf(tr[1] - ag) < 1e-4f && fabsf(tr[2] - ab) < 1e-4f);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+      if (lumRel > 0.30f) {
+        assert(knL1 < 0.20f && icL1 > 0.80f);
+      } else {
+        assert(knL1 > 0.95f && icL1 < 0.35f && knL1 - icL1 > 0.60f);
+      }
+      if (temas[i] == 11 || temas[i] == 0) assert(knL1 < 0.20f && corviva_contraste(tr, kn) >= 3.0f);
+    }
+    // Fronteira dinamica "Da arte" em torno de L = 0.30 (cinzas medios 0.55..0.72).
+    static const float medios[] = { 0.55f, 0.58f, 0.60f, 0.66f, 0.72f };
+    for (size_t i = 0; i < sizeof medios / sizeof medios[0]; i++) {
+      float m = medios[i];
+      triInterruptorCores(1.0f, m, m, m, tr, kn, ic);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+    }
+    valor[AJ_TEMA] = temaSalvo;
+  }
+  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos;
+  triIniciar();
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -82,6 +199,7 @@ int main(void) {
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
+  movimento();
   gfx_escala_txt_definir(ajustes_escala_texto());
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
