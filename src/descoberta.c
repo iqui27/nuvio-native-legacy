@@ -8505,6 +8505,12 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   { char vidBruto[256] = "";
     js_texto_raiz_em(p, f, "id", vidBruto, sizeof vidBruto);
     if (strlen(vidBruto) >= sizeof e->vid) e->vidClipado = 1;
+    if (vidBruto[0]) {
+      unsigned long long h = 1469598103934665603ull;
+      const unsigned char *bc;
+      for (bc = (const unsigned char *)vidBruto; *bc; bc++) h = (h ^ *bc) * 1099511628211ull;
+      e->vidHash = h;
+    }
     // A copia final usa a MESMA leitura segura em UTF-8 de sempre: cortar por
     // byte solto partiria um caractere multibyte na fronteira e faria a mesma
     // duplicata identica sair diferente nas duas copias.
@@ -8559,10 +8565,18 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
           // Nada muda no id escolhido nem na deduplicacao — so se anota a
           // contradicao, para que nenhum formato seja inferido dela.
           // Duplicata identica (mesmo id) nao e contradicao.
-          { char vidDup[64] = "";
+          { char vidDup[256] = "";
             js_texto_raiz_em(p, f, "id", vidDup, sizeof vidDup);
-            if (vidDup[0] && eps[i].vid[0] && strcmp(vidDup, eps[i].vid))
-              eps[i].vidFormatoConflito = 1; }
+            // A comparacao e dos ORIGINAIS decodificados por hash: as copias
+            // clipadas nao distinguem "canonico de 63 bytes" de "mesmo
+            // prefixo + sufixo" nem "longo identico" de "longo diverso" — e
+            // o resultado nao pode depender de qual dos dois veio primeiro.
+            if (vidDup[0] && eps[i].vidHash) {
+              unsigned long long hd = 1469598103934665603ull;
+              const unsigned char *bd;
+              for (bd = (const unsigned char *)vidDup; *bd; bd++) hd = (hd ^ *bd) * 1099511628211ull;
+              if (hd != eps[i].vidHash) eps[i].vidFormatoConflito = 1;
+            } }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;
           } else if (!parAmbiguo[i] && eps[i].tvdbEp <= 0 && tvdb > 0)

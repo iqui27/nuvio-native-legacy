@@ -363,6 +363,50 @@ int main(void) {
       "{\"season\":1,\"episode\":5}]}}", b, b);
     fluxoCorpo("clipado mesma cara", b, corpo);
   }
+  // CRUZAMENTO: o MESMO par com canonico completo de 63 bytes e com o mesmo
+  // prefixo + SUFIXO — as copias clipadas sao iguais, mas os originais nao.
+  // Nas duas ordens a contradicao tem de derrubar a inferencia (ep1 e o
+  // irmao valido independente que daria o sinal). Controle: duplicata
+  // identica longa nao e contradicao.
+  { char b[80] = "kartoons:";
+    while (strlen(b) < 59) strcat(b, "x");
+    char corpo[2048];
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("cruz canonico 1o", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("cruz sufixo 1o", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("cruz longo identico", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"outrabase:z9\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b);
+    fluxoCorpo("outra base 2o", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"id\":\"outrabase:z9\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b);
+    fluxoCorpo("outra base 1o", b, corpo);
+  }
   // DUPLICATAS contraditorias nas duas ordens + controle identico
   fluxoCorpo("dup t:e primeiro", "kartoons:abc123", DUP_TE_PRIMEIRO);
   fluxoCorpo("dup abs primeiro", "kartoons:abc123", DUP_ABS_PRIMEIRO);

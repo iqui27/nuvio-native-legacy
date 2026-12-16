@@ -71,6 +71,13 @@ espera "dup identica"         "/stream/series/kartoons:abc123:1:5.json"
 # completo de 63 bytes vira evidencia (t:e); clipado com a mesma cara, nao
 espera "completo 63 bytes"      ":1:5.json"
 espera "clipado mesma cara"     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+# cruzamento: contradicao derruba a inferencia nas duas ordens e nas duas bases;
+# longo identico preserva o sinal do irmao valido
+espera "cruz canonico 1o"       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "cruz sufixo 1o"         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "cruz longo identico"    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:1:5.json"
+espera "outra base 2o"          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "outra base 1o"          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
 
 # assercao negativa: o clipado jamais pode sair no formato t:e
 linha_clip=$(printf '%s

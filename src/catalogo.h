@@ -242,6 +242,11 @@ typedef struct {
   // pelo buffer cheio. Id completo de exatamente 63 bytes NAO marca: cabe
   // inteiro e e evidencia normal.
   unsigned char vidClipado;
+  // FNV-1a 64 bits do id DECODIFICADO original, antes de qualquer corte —
+  // a unica comparacao de duplicata que distingue com certeza "canonico de
+  // 63 bytes" de "mesmo prefixo + sufixo", e "longo identico" de "longo
+  // diverso", quando as copias visiveis clipadas sao iguais. 0 = sem vid.
+  unsigned long long vidHash;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);
