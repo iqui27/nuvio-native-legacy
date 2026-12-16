@@ -7877,6 +7877,10 @@ static int heroTrailerSegurando(Uint32 agora) {
   }
   // Titulo que ja tocou nao vai abrir de novo: nao ha o que esperar.
   if (heroTrailerJaTocou(heroTrailerImdb)) return 0;
+  if (!heroTrailerTentado && heroTrailerDesde && trailerfonte_yt_local()) {
+    const char *ytId = heroTrailerYoutube(heroTrailerImdb);
+    if (ytId && !traileryt_respondeu(ytId)) return 1;
+  }
   return !heroTrailerTentado && heroTrailerDesde &&
          agora - heroTrailerDesde <= heroTrailerMaxEspera();
 }

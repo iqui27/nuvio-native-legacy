@@ -353,7 +353,8 @@ int main(void) {
   trailerfonte_definir_yt_local(1);
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
-  rc |= check("TPK: resposta tardia mantém a espera pelo dublado", !opened && openedCount == 0);
+  rc |= check("TPK: resposta tardia mantém a espera pelo dublado", !opened && openedCount == 0 &&
+              heroTrailerSegurando(start + NV_TRAILER_HERO_MAX_ESPERA_MS));
   ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_DASH;
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS + 1);
   rc |= check("TPK: resposta tardia abre o YouTube dublado", opened && strstr(lastSource, "127.0.0.1:8102/stream"));
