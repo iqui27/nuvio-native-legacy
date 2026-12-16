@@ -1271,6 +1271,154 @@ test("cofre de segredos: cadastro/rotacao/revogacao write-only jamais vazam o se
   assert.equal(redigido.identificacao_mascarada, "sk-...ccdd");
 });
 
+
+// ============================================================================
+// 6B. REGRESSOES DEVIN REVIEW R3: CONFIG INICIAL, COFRE, FALLBACK E SESSAO
+// ============================================================================
+
+test("[Review R3] primeiro save preserva provedor/modelo legado e fallback nao reusa chave primaria em outro provedor", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const env = envBase(DB, {
+    ADMIN_AMBIENTE: "dev",
+    FAROL_LLM_PROVEDOR: "anthropic",
+    FAROL_LLM_MODELO: "claude-regressao-1",
+  });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  const rCfg = await reqAdmin(env, "/admin/api/config/farol_busca", {
+    method: "PUT",
+    headers: authHeader,
+    body: {
+      ambiente: "dev",
+      timeout_ms: 5200,
+      provedor_fallback: "gemini",
+      modelo_fallback: "gemini-regressao-1",
+    },
+  });
+  assert.equal(rCfg.status, 200);
+
+  const rows = sqlite.prepare(
+    "SELECT recurso, provedor_primario, modelo_primario FROM ia_admin_config WHERE ambiente = 'dev'"
+  ).all();
+  assert.equal(rows.length, 5);
+  for (const row of rows) {
+    assert.equal(row.provedor_primario, "anthropic", `${row.recurso} nao pode virar OpenAI por padrao`);
+    assert.equal(row.modelo_primario, "claude-regressao-1", `${row.recurso} deve preservar o modelo legado`);
+  }
+
+  const semChaveFb = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(semChaveFb.ok, true);
+  assert.equal(semChaveFb.provedor, "anthropic");
+  assert.equal(semChaveFb.fallback, null, "fallback gemini sem chave dedicada nao pode herdar a chave anthropic primaria");
+
+  env.FAROL_LLM_FALLBACK_KEY = ["fallback", "gemini", "dedicado"].join("-");
+  const comChaveFb = await resolverConfigRuntime(env, "farol_busca");
+  assert.equal(comChaveFb.ok, true);
+  assert.equal(comChaveFb.fallback?.provedor, "gemini");
+  assert.equal(comChaveFb.fallback?.chave, env.FAROL_LLM_FALLBACK_KEY);
+});
+
+test("[Review R3] cofre rejeita duplicado/binding fora de IA e nao confirma rotacao Cloudflare sem persistencia", async (t) => {
+  const { sqlite, DB } = criarBanco(t);
+  const vault = new MemoryVaultAdapter();
+  const env = envBase(DB, { VAULT_ADAPTER: vault });
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const ref = "vault://dev/openai/primary";
+  const valorInicial = ["valor", "inicial", "cofre"].join("-");
+
+  const rCad = await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: ref, valor: valorInicial },
+  });
+  assert.equal(rCad.status, 201);
+
+  const rDup = await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: ref },
+  });
+  assert.equal(rDup.status, 409);
+  assert.equal(await vault.ler(ref), valorInicial, "cadastro duplicado nao pode sobrescrever o cofre");
+  const metaDup = sqlite.prepare("SELECT estado, versao FROM ia_segredo_ref WHERE ref_id = ?").get(ref);
+  assert.equal(metaDup.estado, "ativa");
+  assert.equal(metaDup.versao, 1);
+
+  const rTmdb = await reqAdmin(env, "/admin/api/chaves", {
+    method: "POST",
+    headers: authHeader,
+    body: { ref_id: "vault://dev/openai/tmdb-indevido", binding_env: "TMDB_KEY" },
+  });
+  assert.equal(rTmdb.status, 400);
+  assert.equal((await rTmdb.json()).erro, "binding_env invalido, reservado ou fora do escopo de IA");
+
+  const valorAntigoCf = ["valor", "antigo", "cloudflare"].join("-");
+  const valorNovoCf = ["valor", "novo", "cloudflare"].join("-");
+  const refCf = "vault://dev/openai/cloudflare";
+  sqlite.prepare(
+    "INSERT INTO ia_segredo_ref (ref_id, ambiente, provedor, slot, rotulo, estado, identificacao_mascarada, binding_env, versao, atualizado_em, atualizado_por, rotacionado_em) " +
+    "VALUES (?, 'dev', 'openai', 'cloudflare', 'Cloudflare teste', 'ativa', ?, 'IA_DEV_OPENAI_KEY', 1, 1, 'teste', NULL)"
+  ).run(refCf, mascararSegredo(valorAntigoCf));
+
+  const envCf = envBase(DB, {
+    VAULT_ADAPTER: undefined,
+    IA_DEV_OPENAI_KEY: valorAntigoCf,
+  });
+  const authCf = { authorization: `Bearer ${envCf.ADMIN_API_TOKEN}` };
+  const refCfEnc = encodeURIComponent(refCf);
+
+  const rRotCedo = await reqAdmin(envCf, `/admin/api/chaves/${refCfEnc}/rotacionar`, {
+    method: "PUT",
+    headers: authCf,
+    body: { valor: valorNovoCf },
+  });
+  assert.equal(rRotCedo.status, 409);
+  assert.equal((await rRotCedo.json()).erro, "rotacao_nao_persistida");
+  const metaCedo = sqlite.prepare("SELECT versao, estado, identificacao_mascarada FROM ia_segredo_ref WHERE ref_id = ?").get(refCf);
+  assert.equal(metaCedo.versao, 1);
+  assert.equal(metaCedo.estado, "ativa");
+  assert.equal(metaCedo.identificacao_mascarada, mascararSegredo(valorAntigoCf));
+
+  envCf.IA_DEV_OPENAI_KEY = valorNovoCf;
+  const rRotOk = await reqAdmin(envCf, `/admin/api/chaves/${refCfEnc}/rotacionar`, {
+    method: "PUT",
+    headers: authCf,
+    body: { valor: valorNovoCf },
+  });
+  assert.equal(rRotOk.status, 200);
+  const metaOk = sqlite.prepare("SELECT versao, estado, identificacao_mascarada FROM ia_segredo_ref WHERE ref_id = ?").get(refCf);
+  assert.equal(metaOk.versao, 2);
+  assert.equal(metaOk.estado, "ativa");
+  assert.equal(metaOk.identificacao_mascarada, mascararSegredo(valorNovoCf));
+});
+
+test("[Review R3] troca de token invalida cookies daquela role mesmo com segredo de cookie dedicado", async (t) => {
+  const { DB } = criarBanco(t);
+  const env = envBase(DB, {
+    ADMIN_COOKIE_SECRET: ["cookie", "secret", "teste"].join("-"),
+  });
+
+  const login = async (token, ator) => reqAdmin(env, "/admin/api/sessao", {
+    method: "POST",
+    body: { token, ator },
+  });
+  const cookieDe = async (resp) => (resp.headers.get("set-cookie") || "").split(";")[0];
+
+  const rLoginAdmin = await login(env.ADMIN_API_TOKEN, "admin-inicial");
+  assert.equal(rLoginAdmin.status, 200);
+  const cookieAdmin = await cookieDe(rLoginAdmin);
+  const rLoginViewer = await login(env.ADMIN_VIEWER_TOKEN, "viewer-inicial");
+  assert.equal(rLoginViewer.status, 200);
+  const cookieViewer = await cookieDe(rLoginViewer);
+
+  env.ADMIN_API_TOKEN = ["novo", "token", "admin"].join("-");
+  assert.equal((await reqAdmin(env, "/admin/api/sessao", { headers: { cookie: cookieAdmin } })).status, 401);
+  assert.equal((await reqAdmin(env, "/admin/api/sessao", { headers: { cookie: cookieViewer } })).status, 200);
+
+  env.ADMIN_VIEWER_TOKEN = ["novo", "token", "viewer"].join("-");
+  assert.equal((await reqAdmin(env, "/admin/api/sessao", { headers: { cookie: cookieViewer } })).status, 401);
+});
+
 // ============================================================================
 // 7. INVARIANTES IMUTAVEIS, TRADUCAO DESLIGADA POR PADRAO E CONSENTIMENTO
 // ============================================================================

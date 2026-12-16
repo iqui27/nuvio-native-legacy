@@ -32,6 +32,16 @@ export const ESTADOS_SEGREDO = Object.freeze([
 
 const ESTADOS_SET = new Set(ESTADOS_SEGREDO);
 
+const BINDINGS_IA_LEGADO_EXATOS = new Set([
+  "FAROL_LLM_KEY",
+  "FAROL_LLM_CHAVE",
+  "FAROL_LLM_FALLBACK_KEY",
+]);
+
+function bindingPertenceAoEscopoIa(binding) {
+  return binding.startsWith("IA_") || BINDINGS_IA_LEGADO_EXATOS.has(binding);
+}
+
 export function normalizarSegredoRef(entrada) {
   if (typeof entrada !== "string") return "";
   let s = entrada.trim();
@@ -84,8 +94,8 @@ export function validarBindingEnv(bindingEnv) {
   }
   if (typeof bindingEnv !== "string") return { ok: false, erro: "binding_env invalido" };
   const limpo = bindingEnv.trim();
-  if (!BINDING_ENV_RE.test(limpo) || BINDINGS_RESERVADOS.has(limpo)) {
-    return { ok: false, erro: "binding_env invalido ou reservado" };
+  if (!BINDING_ENV_RE.test(limpo) || BINDINGS_RESERVADOS.has(limpo) || !bindingPertenceAoEscopoIa(limpo)) {
+    return { ok: false, erro: "binding_env invalido, reservado ou fora do escopo de IA" };
   }
   return { ok: true, binding_env: limpo };
 }
@@ -117,7 +127,7 @@ export class CloudflareEnvSecretAdapter extends VaultAdapterBase {
   }
   async ler(refId, meta = {}) {
     const binding = meta?.binding_env || "";
-    if (binding && BINDING_ENV_RE.test(binding) && !BINDINGS_RESERVADOS.has(binding)) {
+    if (binding && BINDING_ENV_RE.test(binding) && !BINDINGS_RESERVADOS.has(binding) && bindingPertenceAoEscopoIa(binding)) {
       const val = this.#env?.[binding];
       if (typeof val === "string" && val.trim()) return val.trim();
     }
@@ -268,6 +278,16 @@ export async function cadastrarSegredo(env, payload, ator = "admin", ts = Math.f
     .trim()
     .slice(0, 80);
 
+  const existente = await buscarSegredoMeta(env, parsed.ref_id);
+  if (existente) {
+    return {
+      ok: false,
+      status: 409,
+      erro: "segredo_ja_existe",
+      detalhe: "A referencia ja existe; use a rota de rotacao para trocar valor, binding ou metadados sem quebrar recursos vinculados.",
+    };
+  }
+
   const valorBruto = typeof payload.valor === "string" ? payload.valor.trim()
     : typeof payload.segredo === "string" ? payload.segredo.trim()
     : typeof payload.chave === "string" ? payload.chave.trim()
@@ -310,34 +330,40 @@ export async function cadastrarSegredo(env, payload, ator = "admin", ts = Math.f
     estado = payload.estado;
   }
 
-  const existente = await buscarSegredoMeta(env, parsed.ref_id);
-  const versao = existente ? existente.versao + 1 : 1;
+  const versao = 1;
 
-  await env.DB.prepare(
-    "INSERT INTO ia_segredo_ref (ref_id, ambiente, provedor, slot, rotulo, estado, identificacao_mascarada, binding_env, versao, atualizado_em, atualizado_por, rotacionado_em) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-    "ON CONFLICT(ref_id) DO UPDATE SET " +
-    "rotulo = excluded.rotulo, estado = excluded.estado, " +
-    "identificacao_mascarada = CASE WHEN excluded.identificacao_mascarada <> '' THEN excluded.identificacao_mascarada ELSE ia_segredo_ref.identificacao_mascarada END, " +
-    "binding_env = CASE WHEN excluded.binding_env <> '' THEN excluded.binding_env ELSE ia_segredo_ref.binding_env END, " +
-    "versao = excluded.versao, atualizado_em = excluded.atualizado_em, atualizado_por = excluded.atualizado_por"
-  ).bind(
-    parsed.ref_id,
-    parsed.ambiente,
-    parsed.provedor,
-    parsed.slot,
-    rotulo,
-    estado,
-    mascara,
-    valBinding.binding_env,
-    versao,
-    ts,
-    ator,
-    existente ? ts : null
-  ).run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO ia_segredo_ref (ref_id, ambiente, provedor, slot, rotulo, estado, identificacao_mascarada, binding_env, versao, atualizado_em, atualizado_por, rotacionado_em) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(
+      parsed.ref_id,
+      parsed.ambiente,
+      parsed.provedor,
+      parsed.slot,
+      rotulo,
+      estado,
+      mascara,
+      valBinding.binding_env,
+      versao,
+      ts,
+      ator,
+      null
+    ).run();
+  } catch (err) {
+    if (/constraint|unique/i.test(String(err?.message || err))) {
+      return {
+        ok: false,
+        status: 409,
+        erro: "segredo_ja_existe",
+        detalhe: "A referencia ja existe; use a rota de rotacao para trocar valor, binding ou metadados sem quebrar recursos vinculados.",
+      };
+    }
+    throw err;
+  }
 
   const salvo = await buscarSegredoMeta(env, parsed.ref_id);
-  return { ok: true, status: existente ? 200 : 201, segredo: salvo };
+  return { ok: true, status: 201, segredo: salvo };
 }
 
 export async function rotacionarSegredo(env, refId, payload = {}, ator = "admin", ts = Math.floor(Date.now() / 1000)) {
@@ -374,9 +400,22 @@ export async function rotacionarSegredo(env, refId, payload = {}, ator = "admin"
     });
     if (!gr.ok) return { ok: false, status: 400, erro: gr.erro || "falha ao rotacionar no cofre" };
     mascara = gr.identificacao_mascarada || mascararSegredo(valorBruto);
-    novoEstado = gr.persistido_no_cofre || (valBinding.binding_env && env?.[valBinding.binding_env])
-      ? "ativa"
-      : "pendente";
+    if (gr.persistido_no_cofre) {
+      novoEstado = "ativa";
+    } else {
+      const resolvido = valBinding.binding_env
+        ? await adapter.ler(parsed.ref_id, { binding_env: valBinding.binding_env })
+        : null;
+      if (!resolvido || resolvido !== valorBruto) {
+        return {
+          ok: false,
+          status: 409,
+          erro: "rotacao_nao_persistida",
+          detalhe: "O adapter de Cloudflare Secrets e somente-leitura; aplique o novo valor com wrangler secret put antes de confirmar a rotacao.",
+        };
+      }
+      novoEstado = "ativa";
+    }
   } else if (valBinding.binding_env) {
     const resolvido = await adapter.ler(parsed.ref_id, { binding_env: valBinding.binding_env });
     if (resolvido) {

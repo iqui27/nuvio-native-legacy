@@ -107,10 +107,13 @@ export async function verificarConfiguracaoAuthAdmin(env) {
   return { ok: true, adminToken, viewerToken };
 }
 
-function segredoCookie(env) {
+function segredoCookie(env, role = "admin") {
   const dedicado = typeof env?.ADMIN_COOKIE_SECRET === "string" ? env.ADMIN_COOKIE_SECRET.trim() : "";
-  if (dedicado) return dedicado;
-  return "nuvio-admin-cookie-v1:" + String(env?.ADMIN_API_TOKEN || "").trim();
+  const base = dedicado || "nuvio-admin-cookie-v1";
+  const credencial = role === "viewer"
+    ? String(env?.ADMIN_VIEWER_TOKEN || "").trim()
+    : String(env?.ADMIN_API_TOKEN || "").trim();
+  return `${base}:${role}:${credencial}`;
 }
 
 async function assinarHmac(segredo, texto) {
@@ -135,7 +138,7 @@ export async function emitirCookieSessaoAdmin(env, {
   const expira_em = agora + SESSAO_TTL_SEG;
   const payload = { ator: atorLimpo, role, iat: agora, exp: expira_em };
   const corpoB64 = bytesParaBase64Url(ENC.encode(JSON.stringify(payload)));
-  const assinatura = await assinarHmac(segredoCookie(env), corpoB64);
+  const assinatura = await assinarHmac(segredoCookie(env, role), corpoB64);
   const valor = `${corpoB64}.${assinatura}`;
   const flags = [
     `${COOKIE_NOME}=${valor}`,
@@ -185,9 +188,6 @@ async function validarCookieSessao(env, cookieVal, agora) {
   const assinatura = cookieVal.slice(idx + 1);
   if (!corpoB64 || !assinatura) return null;
 
-  const esperada = await assinarHmac(segredoCookie(env), corpoB64);
-  if (!(await igualTempoConstante(assinatura, esperada))) return null;
-
   let payload;
   try {
     payload = JSON.parse(DEC.decode(base64UrlParaBytes(corpoB64)));
@@ -197,6 +197,9 @@ async function validarCookieSessao(env, cookieVal, agora) {
   if (!payload || typeof payload !== "object") return null;
   if (!Number.isInteger(payload.exp) || payload.exp <= agora) return null;
   if (typeof payload.role !== "string" || !["admin", "viewer", "tv"].includes(payload.role)) return null;
+
+  const esperada = await assinarHmac(segredoCookie(env, payload.role), corpoB64);
+  if (!(await igualTempoConstante(assinatura, esperada))) return null;
 
   return {
     ator: String(payload.ator || "admin").slice(0, 48),

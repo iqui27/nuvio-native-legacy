@@ -201,6 +201,28 @@ function defaultRowPara(ambiente, recurso) {
   };
 }
 
+function provedorModeloInicialPara(env, recurso) {
+  const d = CONFIG_PADRAO_RECURSO[recurso];
+  const pBruto = String(env?.FAROL_LLM_PROVEDOR || "").trim().toLowerCase();
+  const pLegado = pBruto === "google" ? "gemini" : pBruto === "openai-compatible" ? "openai" : pBruto;
+  const provedor = PROVEDORES_LLM_SET.has(pLegado) ? pLegado : d.provedor_primario;
+  const modeloEnv = String(env?.FAROL_LLM_MODELO || "").trim();
+  const modelo = /^[A-Za-z0-9._:/-]{1,96}$/.test(modeloEnv)
+    ? modeloEnv
+    : (PROVEDORES_LLM_SET.has(pLegado) ? MODELO_PADRAO_PROVEDOR[provedor] : d.modelo_primario);
+  return { provedor, modelo };
+}
+
+function defaultRowEfetivoPara(env, ambiente, recurso) {
+  const base = defaultRowPara(ambiente, recurso);
+  const inicial = provedorModeloInicialPara(env, recurso);
+  return {
+    ...base,
+    provedor_primario: inicial.provedor,
+    modelo_primario: inicial.modelo,
+  };
+}
+
 function normalizarRowDb(row, ambiente, recurso) {
   const base = defaultRowPara(ambiente, recurso);
   if (!row) return base;
@@ -229,7 +251,7 @@ export async function inicializarAmbienteConfig(env, ambiente, ator = "sistema",
   const amb = normalizarAmbiente(ambiente);
   if (!env?.DB) return [];
   for (const recurso of RECURSOS_IA) {
-    const d = defaultRowPara(amb, recurso);
+    const d = defaultRowEfetivoPara(env, amb, recurso);
     await env.DB.prepare(
       "INSERT OR IGNORE INTO ia_admin_config " +
       "(ambiente, recurso, habilitado, provedor_primario, modelo_primario, segredo_ref, " +
@@ -267,7 +289,7 @@ export async function obterConfigAmbiente(env, ambiente) {
     }
   }
 
-  const recursos = RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowPara(amb, rec));
+  const recursos = RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowEfetivoPara(env, amb, rec));
   return {
     ambiente: amb,
     inicializado: linhasPersistidas > 0,
@@ -347,7 +369,7 @@ export async function atualizarConfigRecurso(env, recurso, payload, ator = "admi
   } catch {
     atualRow = null;
   }
-  const atual = normalizarRowDb(atualRow, amb, rec);
+  const atual = atualRow ? normalizarRowDb(atualRow, amb, rec) : defaultRowEfetivoPara(env, amb, rec);
 
   let habilitado = atual.habilitado;
   if (payload.habilitado !== undefined) {
@@ -430,7 +452,7 @@ export async function atualizarConfigRecurso(env, recurso, payload, ator = "admi
   // recursos (em especial `traducao` desligada por padrao!) tambem existam.
   for (const rPadrao of RECURSOS_IA) {
     if (rPadrao === rec) continue;
-    const d = defaultRowPara(amb, rPadrao);
+    const d = defaultRowEfetivoPara(env, amb, rPadrao);
     await env.DB.prepare(
       "INSERT OR IGNORE INTO ia_admin_config " +
       "(ambiente, recurso, habilitado, provedor_primario, modelo_primario, segredo_ref, " +
@@ -697,7 +719,7 @@ export async function resolverConfigRuntime(env, recurso) {
       ? await resolverSegredoRuntime(env, cfg.segredo_fallback_ref)
       : (typeof env?.FAROL_LLM_FALLBACK_KEY === "string" && env.FAROL_LLM_FALLBACK_KEY.trim()
         ? env.FAROL_LLM_FALLBACK_KEY.trim()
-        : chavePrimaria);
+        : (cfg.provedor_fallback === cfg.provedor_primario ? chavePrimaria : ""));
     const urlFb = urlPadraoProvedor(cfg.provedor_fallback, modeloFb, env?.FAROL_LLM_FALLBACK_URL);
     if (chaveFb && urlFb) {
       fallback = {
