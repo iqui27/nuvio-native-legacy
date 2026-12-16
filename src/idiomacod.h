@@ -24,7 +24,8 @@ enum { IDIOMA_PT = 0, IDIOMA_EN = 1, IDIOMA_RO = 2, IDIOMA_UK = 3, IDIOMA_RU = 4
        IDIOMA_BG = 23, IDIOMA_EL = 24, IDIOMA_ID = 25, IDIOMA_VI = 26, IDIOMA_JA = 27,
        IDIOMA_ZHCN = 28, IDIOMA_ZHTW = 29,
        IDIOMA_AR = 30,
-       IDIOMA_N = 31 };
+       IDIOMA_CA = 31,
+       IDIOMA_N = 32 };
 
 // Codigo ISO 639-1 do idioma da interface ("pt", "en", "ro", "uk", "ru", "fr",
 // "de", "es", "it", "nl"... "ja", "zh"). O portugues europeu tambem e "pt", o
@@ -62,6 +63,7 @@ static inline const char *idioma_iso(int idioma) {
     case IDIOMA_JA: return "ja";
     case IDIOMA_ZHCN: case IDIOMA_ZHTW: return "zh";
     case IDIOMA_AR: return "ar";
+    case IDIOMA_CA: return "ca";
     default:        return "pt";   // IDIOMA_PT e IDIOMA_PTPT
   }
 }
@@ -158,6 +160,7 @@ static inline const char *idioma_mes_curto(int idioma, int m0) {
   static const char *ID[] = { "Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des" };
   static const char *VI[] = { "thg 1","thg 2","thg 3","thg 4","thg 5","thg 6","thg 7","thg 8","thg 9","thg 10","thg 11","thg 12" };
   static const char *AR[] = { "يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر" };
+  static const char *CA[] = { "gen","feb","març","abr","maig","juny","jul","ago","set","oct","nov","des" };
   static const char *CJK[] = { "1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月" };
   if (m0 < 0 || m0 > 11) return "";
   switch (idioma) {
@@ -189,6 +192,7 @@ static inline const char *idioma_mes_curto(int idioma, int m0) {
     case IDIOMA_VI: return VI[m0];
     case IDIOMA_JA: case IDIOMA_ZHCN: case IDIOMA_ZHTW: return CJK[m0];
     case IDIOMA_AR: return AR[m0];
+    case IDIOMA_CA: return CA[m0];
     default:        return PT[m0];
   }
 }

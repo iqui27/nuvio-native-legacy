@@ -658,9 +658,12 @@ IGNORAR = {
     "confirmada pelo relogio do pipeline", "enviado ao ExoPlayer",
     # mapa.c canonical genre aliases and legauto.c filename stopwords.
     "acción", "ação", "ciencia ficción", "com", "comédia", "fantasía",
-    # farolficha.c: rotulos de tipo que encabecam `genero` do CatItem —
-    # vocabulario de casamento (hash do nome), nunca texto desenhado.
-    "Película", "Seriál", "Émission de TV",
+    # farolficha.c/farolacha.c: rotulos de tipo que encabecam `genero` do
+    # CatItem — vocabulario de casamento (hash do nome), nunca texto desenhado.
+    "Película", "Pel·lícula", "Programa de televisió", "Seriál", "Sèrie", "Émission de TV",
+    # ajustes.c: nomes de idiomas ficam na propria lingua na lista de escolha,
+    # como "Français" e "Deutsch"; nao passam pela tabela de traducao.
+    "Català",
     # farolperfil.c: chaves do protocolo "[tv] k=v" do log TPK e enum JSON
     # (cliente.addons.tipos) — vocabulario de parser/schema, nunca tela.
     " tela=", "tela=", "catalogo",
@@ -1053,6 +1056,8 @@ IGNORAR = {
 IGNORAR_POR_ARQUIVO = {
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
+    # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
+    "src/noticias.c": {"pel·lícula"},
     # Marca do cache de fontes do MKV no disco (MARCA_FONTES), nunca tela.
     "src/mkvass.c": {"NVASS-FONTES-2\n"},
     # Local do pc no relatorio de queda (log e arquivo do crash), nunca tela.
