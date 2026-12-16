@@ -940,7 +940,7 @@ static float senseAntes(int i) {
         senseSaudeRows[i - 1].tipo == SPSR_SERVICO) return 16.0f;
     return 24.0f;
   }
-  if (senseSimples()) return i == 0 ? -14.0f : 24.0f;   /* o cartao e os filtros: mesmo ritmo */   /* spq0P: campo 69 abaixo das abas, 24 entre grupos */
+  if (senseSimples()) return i == 0 ? -12.0f : 24.0f;   /* o cartao e os filtros: mesmo ritmo */   /* spq0P: campo 69 abaixo das abas, 24 entre grupos */
   if (i == 0) return 90.0f;
   if (i == 1 || i == 2) return 18.0f;
   if (senseChip == SPSENSE_CH_SAUDE) return 12.0f;
@@ -6359,7 +6359,7 @@ static float senseFaseAgora(void) {
   float still = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
   return seed + (float)SDL_GetTicks() / 1000.0f * (1.0f - still) * 0.58f;
 }
-#define senseClipTopo (SP_Y + 110.0f)
+#define senseClipTopo (SP_Y + 86.0f)   /* 15/12: logo abaixo das abas (y35+50) */
 /* D8-07 (VkLgt): a frase digitada em branco, com o cursor quando o campo tem
  * foco; vazio mostra o convite. O Enviar acende so com frase. */
 static void senseDesenharFrase(GfxRect r, float tx, float maxW, float f, float a) {
@@ -7315,8 +7315,8 @@ static void desenharPainel(Uint32 agora) {
         // e o modo ("Only on this TV") 15/500 #C6CFE0 encostado nela.
         float cy = SP_ABAS_Y + 25.0f;
         TxtLinha ts = txt_linha(TXT_G30B, "Sense", 0xF6, 0xF7, 0xFB, 255);
-        senseMarca((GfxRect){ SP_X + x + 32.0f, cy - 15.5f, 31.0f, 31.0f }, ta);
-        txt_desenhar_alpha(ts, SP_X + x + 75.0f, cy - (float)ts.h * 0.5f, ta);
+        /* atualizacao 15/12 (spq0P/MCmkG): "Sense" 30/600 sem glifo, em x+32 */
+        txt_desenhar_alpha(ts, SP_X + x + 32.0f, cy - (float)ts.h * 0.5f, ta);
         if (senseOnde) {
           TxtLinha lo = txt_linha(TXT_M6_CAP_FORTE, senseOnde, 0xC6, 0xCF, 0xE0, 255);
           txt_desenhar_alpha(lo, SP_X + x + SP_W - 32.0f - abasLarguraD1() - 16.0f - (float)lo.w, cy - (float)lo.h * 0.5f, ta);
