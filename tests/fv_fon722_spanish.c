@@ -32,11 +32,9 @@ int main(void) {
     {"desc-castellano", "M", "es", "\"description\":\"Movie.2010.1080p.WEB-DL.Castellano.x264.mkv\"", 0, 1, 1},
     {"filename-castellano", "M", "es", "\"behaviorHints\":{\"filename\":\"Movie.2010.1080p.WEB-DL.Castellano.x264.mkv\"}", 0, 1, 1},
     {"title-espanol-ascii", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.Espanol.x264.mkv\"", 0, 1, 1},
-    // Current source gives UTF-8 "Español" in release text no evidence: the
-    // alias table has only ASCII "Espanol" and fontefiltro.c linguaPalavras
-    // splits words on ASCII isalnum. Characterized as-is; not a contract.
-    {"title-espanol-utf8", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.Espa\xC3\xB1ol.x264.mkv\"", 0, -1, 0},
-    {"title-bracket-espanol-utf8", "M", "es", "\"title\":\"Movie (2010) [Espa\xC3\xB1ol] 1080p WEB-DL x264\"", 0, -1, 0},
+    // UTF-8 "Español" folds to the same release alias as ASCII "Espanol".
+    {"title-espanol-utf8", "C", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.Espa\xC3\xB1ol.x264.mkv\"", 0, 1, 1},
+    {"title-bracket-espanol-utf8", "C", "es", "\"title\":\"Movie (2010) [Espa\xC3\xB1ol] 1080p WEB-DL x264\"", 0, 1, 1},
     // An explicit "Audio:" section is read as declared text (faixasCampoTexto).
     {"desc-audio-espanol-utf8", "M", "es", "\"description\":\"Audio: Espa\xC3\xB1ol\"", 0, 1, 1},
     {"title-spanish", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.Spanish.x264.mkv\"", 0, 1, 1},
@@ -51,8 +49,8 @@ int main(void) {
     // Declared non-es masks later Spanish text.
     {"declared-en-masks-es-code", "C", "es", "\"title\":\"Movie.1080p.es.mkv\",\"audioLanguages\":[\"en\"]", 0, 0, 0},
     {"declared-en-masks-castellano", "C", "es", "\"audioLanguages\":[\"en\"],\"title\":\"Movie.2010.1080p.WEB-DL.Castellano.x264.mkv\"", 0, 0, 0},
-    // Non-es release label masks parsed Spanish in the same title.
-    {"label-fr-masks-spanish", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.VFF.Spanish.x264.mkv\"", 0, 0, 0},
+    // A non-matching release label does not hide parsed Spanish in the same title.
+    {"label-fr-masks-spanish", "C", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.VFF.Spanish.x264.mkv\"", 0, 1, 1},
     // Latino: label alias maps to es; the filter keeps a separate Latino option.
     {"title-latino", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.Latino.x264.mkv\"", 0, 1, 1},
     {"title-latam", "M", "es", "\"title\":\"Movie.2010.1080p.WEB-DL.LATAM.x264.mkv\"", 0, 1, 1},
@@ -98,8 +96,8 @@ int main(void) {
     int e1 = evidenciaAudio(&s, "es");
     s.audioRotulos[0] = 0;
     int e2 = evidenciaAudio(&s, "es");
-    int ok = e1 == 0 && e2 == 1;
-    printf("%-4s S seeded-labels-fr-over-bits-es  evid=%d/0 then-without-labels evid=%d/1\n",
+    int ok = e1 == 1 && e2 == 1;
+    printf("%-4s S seeded-labels-fr-over-bits-es  evid=%d/1 then-without-labels evid=%d/1\n",
            ok ? "ok" : "FAIL", e1, e2);
     falhas += !ok;
   }
