@@ -2355,12 +2355,18 @@ static int retomadaRegistroPct(const CatItem *c, int t, int e) {
   prog_chave(chave, sizeof chave, c->imdb, serie ? t : 0, serie ? e : 0);
   if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg)
     return 0;
-  // Um card "a seguir" mais novo ja superou esta pausa (Trakt concluiu o
-  // episodio em outro aparelho): o disco antigo nao volta a oferecer retomada.
-  if (serie && c->progresso == 0 && e > 0 &&
-      (c->temporada > t || (c->temporada == t && c->episodio > e)) &&
-      c->retomadoMs > 0 && c->retomadoMs >= r.lastWatchedMs)
-    return 0;
+  // So a conclusao posterior do MESMO episodio apaga a pausa local: o card
+  // "a seguir" diz o proximo alvo da obra, nao prova que especiais ou episodios
+  // anteriores foram concluidos. Com TVDB confirmado na faixa, a identidade
+  // exata atravessa renumeracao de addon; sem ele vale o par T/E publicado.
+  if (serie) {
+    char base[48], idEp[64];
+    int tvdb;
+    prog_content_id(base, sizeof base, c->imdb, NULL, NULL);
+    snprintf(idEp, sizeof idEp, "%s:%d:%d", base, t, e);
+    tvdb = cat_episodio_tvdb_qualquer(idxAtual(), idEp, t, e);
+    if (trakt_cw_concluiu_tvdb(idEp, tvdb, r.lastWatchedMs)) return 0;
+  }
   pct = (int)(r.posSeg * 100.0 / r.durSeg);
   return pct > 0 && pct < ajustes_cw_concluido() ? pct : 0;
 }

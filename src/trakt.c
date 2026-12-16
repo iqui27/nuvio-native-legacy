@@ -648,6 +648,18 @@ int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs) {
 int trakt_cw_concluiu(const char *id, long long progressoMs) {
   return trakt_cw_concluiu_tvdb(id, 0, progressoMs);
 }
+#ifdef NV_TEST_TRAKT_HOOKS
+void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms) {
+  pthread_mutex_lock(&travaCred);
+  if (nUlt >= ultCap) {
+    int cap = ultCap ? ultCap * 2 : TK_ULT_MAX;
+    TkUltimo *novo = realloc(ult, sizeof *ult * (size_t)cap);
+    if (novo) { ult = novo; ultCap = cap; }
+  }
+  if (nUlt < ultCap) tk_ult_anotar(ult, &nUlt, ultCap, id, t, e, ms);
+  pthread_mutex_unlock(&travaCred);
+}
+#endif
 // OBRAS JA TENTADAS NO CINEMETA PARA A NOTA, nesta sessao (#243). Sem isto, quem
 // o Cinemeta nao da nota (ou que estoura o tempo) voltava a rede a cada refacao
 // da fileira. Tentou uma vez (achou, sem nota ou falhou), conta como satisfeito.

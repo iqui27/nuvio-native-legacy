@@ -88,14 +88,21 @@ int main(void) {
   assert(retomarPct == 33);
   player_encerrar();
 
-  // Mas um card A seguir mais novo (E4 a 0%, publicado quando E3 terminou no
-  // Trakt) supera a pausa local de E3: reabrir E3 nao ressuscita retomada velha.
+  // Um card A seguir mais novo (E4 a 0%) sozinho nao prova que E3 terminou:
+  // quem pulou para E4 sem concluir E3 continua podendo retomar E3 pelo Guia.
   ProgRegistro local;
   assert(prog_por_chave(SERIE "_s2e3", &local));
   CatItem seguinte = *cat_item(1);
   seguinte.temporada = 2; seguinte.episodio = 4; seguinte.progresso = 0;
   seguinte.retomadoMs = local.lastWatchedMs + 1000;
   cat_atualizar_item_sem_abas(1, &seguinte);
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
+
+  // Mas quando o historico confirma E3 concluido depois da pausa local, o
+  // registro antigo nao ressuscita ao reabrir esse mesmo episodio.
+  trakt_teste_registrar_visto(SERIE, 2, 3, local.lastWatchedMs + 1000);
   player_abrir(1, NULL); player_definir_episodio(2, 3);
   assert(retomarPct == 0);
   player_encerrar();

@@ -147,6 +147,9 @@ int trakt_e_a_seguir(const char *id);
 // Historico lido confirmou o mesmo episodio depois do progresso informado.
 int trakt_cw_concluiu(const char *id, long long progressoMs);
 int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs);
+#ifdef NV_TEST_TRAKT_HOOKS
+void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms);
+#endif
 // Oculta/reexibe a serie no progresso do Trakt (POST /users/hidden/progress_watched).
 // Sincrono, para fio de trabalho. 0 sem Trakt ou sem IMDb.
 int trakt_progresso_ocultar(const char *imdb, int ocultar);
