@@ -13,6 +13,8 @@
    O teto que sobra e de seguranca, nao de conta real. Quando ele e atingido a
    colecao INTEIRA fica de fora (nunca cortada no meio) e o log diz qual. */
 #define COL_MAX 2048
+/* Nao e mais o teto de fontes de uma pasta (#661): e o teto das estruturas
+   fixas de apresentacao/copia (abas da grade e pastas fixadas). */
 #define COL_SOURCE_MAX 32
 #define COL_FONTES_MAX 4096
 typedef struct {

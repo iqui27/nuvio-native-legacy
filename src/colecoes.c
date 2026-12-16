@@ -60,9 +60,11 @@ static void fecharSobras(void) {
   }
 }
 // Espaco para mais uma pasta inteira no fim de `novas`, com a folga zerada do
-// fim ja garantida. NULL so sem memoria. `fontes` e o total de fontes que a
-// pasta vai ler: a pasta nao tem teto proprio (#661), so a folga zerada do fim.
+// fim ja garantida. NULL sem memoria ou quando a pasta declarada ja passa do
+// teto global. `fontes` e o total de fontes que a pasta vai ler: a pasta nao
+// tem teto proprio (#661), so a folga zerada do fim.
 static ColSource *vagaFontesN(int fontes) {
+  if (fontes > COL_FONTES_MAX - nNovas) return NULL;
   if (fontes < COL_SOURCE_MAX) fontes = COL_SOURCE_MAX;
   if (nNovas + fontes + COL_SOURCE_MAX > capNovas) {
     int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;

@@ -642,6 +642,14 @@ static const char *baseDaFonte(const ColSource *s) {
   addons_base_por_id_copiar(s->addonId, base, sizeof base);
   return base;
 }
+// A faixa de abas da grade continua com o teto visual de COL_SOURCE_MAX
+// posicoes. Todo indice de aba e absoluto nessa faixa: contar por tipo sem
+// esse limite colocaria uma serie/filme de indice 40+ nos buffers de 32 (#661).
+static int abaFontesGrade(void) {
+  if (!collection) return 0;
+  return collection->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : collection->nSources;
+}
+
 static const char *mensagemSemFonte(const ColSource *s) {
   if (s && !strcmp(s->prov, "tmdb")) return i18n("O TMDB não está configurado nesta TV.");
   if (s && !strcmp(s->prov, "trakt")) return i18n("O Trakt não está configurado nesta TV.");
@@ -785,7 +793,7 @@ void vertudo_colecao(const ColFolder *folder) {
   // COMECAR NA PRIMEIRA FONTE QUE TEM ENDERECO, e nao teimosamente na fonte 0.
   // Numa pasta com varias abas e comum que so parte dos addons esteja instalada
   // aqui; abrir na aba morta faz a pasta inteira parecer vazia.
-  for (i = 0; i < folder->nSources; i++)
+  for (i = 0; i < abaFontesGrade(); i++)
     if (folder->sources[i].prov[0] || baseDaFonte(&folder->sources[i])[0])
       { source = tabCursor = i; break; }
   snprintf(titulo,sizeof titulo,"%s",folder->title);openSource();
@@ -1215,7 +1223,8 @@ static int vizinhoNaLinha(int n, int lin) {
 }
 // O botao "Exibição" mora na faixa das abas: cursor = nAbas.
 static int nAbas(void) {
-  return collection && collection->nSources > 1 && lay != VT_LAY_VITRINE ? collection->nSources : 0;
+  int total = abaFontesGrade();
+  return collection && collection->nSources > 1 && lay != VT_LAY_VITRINE && source < total ? total : 0;
 }
 
 // --- ESTILO DAS ABAS (#205, Ajustes > Home > "Estilo das abas") -----------------
@@ -1238,16 +1247,14 @@ static int estiloAbas(void) {
 static int abaSerie(int i) { return !strcmp(collection->sources[i].type, "series"); }
 // So ha primeiro nivel (Filmes/Séries) quando a colecao tem os dois tipos.
 static int doisTipos(void) {
-  int f = 0, s = 0;
-  for (int i = 0; collection && i < collection->nSources; i++) { if (abaSerie(i)) s = 1; else f = 1; }
+  int f = 0, s = 0, total = abaFontesGrade();
+  for (int i = 0; i < total; i++) { if (abaSerie(i)) s = 1; else f = 1; }
   return f && s;
 }
-// Os catalogos de um tipo (serie 0/1), em ordem; devolve quantos.
+// Os catalogos visiveis de um tipo (serie 0/1), em ordem; devolve quantos.
 static int abasDoTipo(int serie, int *idx) {
-  int n = 0;
-  // Todo chamador reserva idx[COL_SOURCE_MAX]: a faixa de abas mostra ate
-  // COL_SOURCE_MAX entradas, entao a contagem para no mesmo teto (#661).
-  for (int i = 0; collection && i < collection->nSources && n < COL_SOURCE_MAX; i++)
+  int n = 0, total = abaFontesGrade();
+  for (int i = 0; i < total; i++)
     if (abaSerie(i) == serie) idx[n++] = i;
   return n;
 }
@@ -1357,7 +1364,7 @@ static float vtTopo(void) {
 }
 static int cursorInicial(void) {
   if (estiloAbas() == VT_AB_MENU) return cabN() - 1;   // o botao do catalogo
-  return nAbas() ? source : 0;
+  return nAbas() ? (source < nAbas() ? source : 0) : 0;
 }
 static void abasReiniciar(void) {
   ddAberto = ddCursor = 0; ddAnim = pgSlide = 0.0f; barraW = -1.0f;
@@ -2235,7 +2242,7 @@ static int vitVoltarTudo(void) {
 }
 
 static int primeiraFonte(void) {
-  for (int i = 0; i < collection->nSources; i++)
+  for (int i = 0; i < abaFontesGrade(); i++)
     if (collection->sources[i].prov[0] || baseDaFonte(&collection->sources[i])[0]) return i;
   return 0;
 }

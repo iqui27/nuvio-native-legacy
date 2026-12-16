@@ -1050,7 +1050,7 @@ static void vitrineEndToEnd52(void) {
   char *w = js;
   w += sprintf(w, "{\"collections\":[{\"id\":\"e2e\",\"title\":\"C\",\"folders\":[{\"id\":\"big52\",\"title\":\"Tudo\",\"sources\":[");
   for (int r = 0; r < 52; r++)
-    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"movie\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\"}", r ? "," : "", r, r);
+    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"%s\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\"}", r ? "," : "", r < 40 ? "movie" : "series", r, r);
   w += sprintf(w, "]}]}]}");
   assert(col_definir_json(js) == 1);
   const ColFolder *f = col_folder(0);
@@ -1086,9 +1086,32 @@ static void vitrineEndToEnd52(void) {
   assert(vitFC == vitLin[51].n);            // a acao, depois do ultimo titulo
   vitEvento(SDLK_RETURN);
   assert(vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && source == 0);
   assert(!strcmp(vitTudoFonte.catId, "catalog51"));
+  assert(!strcmp(vitTudoFonte.type, "series"));
   assert(strstr(vitTudoNome, "Catalog 51") || strstr(titulo, "Catalog 51"));
-  printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened (cache bounded)\n");
+
+  // A troca de exibicao dentro do 52o catalogo continua na fonte isolada:
+  // nada de procurar o indice absoluto 51 na faixa de 32 abas da grade.
+  escolherExibicao(VT_LAY_MURAL);
+  assert(lay == VT_LAY_MURAL && vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && !strcmp(collection->sources[0].catId, "catalog51"));
+  escolherExibicao(VT_LAY_GRADE);
+  assert(lay == VT_LAY_GRADE && vitTudo && collection == &vitTudoPasta);
+  assert(collection->nSources == 1 && !strcmp(collection->sources[0].catId, "catalog51"));
+
+  // Voltar ao Showcase restaura a fileira do catalogo aberto; trocar para a
+  // grade da colecao recai numa aba visivel, dentro do teto fixo da faixa.
+  escolherExibicao(VT_LAY_VITRINE);
+  assert(lay == VT_LAY_VITRINE && !vitTudo && collection == f);
+  assert(vitFR == 51);
+  escolherExibicao(VT_LAY_GRADE);
+  assert(lay == VT_LAY_GRADE && collection == f);
+  assert(nAbas() == COL_SOURCE_MAX && source >= 0 && source < COL_SOURCE_MAX);
+  assert(tabCursor == cabN());
+  int idx[COL_SOURCE_MAX], nSeries = abasDoTipo(1, idx);
+  for (int i = 0; i < nSeries; i++) assert(idx[i] >= 0 && idx[i] < COL_SOURCE_MAX);
+  printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
   vitCancelar();
   aberta = 0;
 }
