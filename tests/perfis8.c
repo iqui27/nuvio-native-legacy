@@ -735,7 +735,7 @@ int main(void) {
 
     /* 4. Reduced mode stays static after initial render, updates on profile change. */
     in.reduced = true;
-    p8_tick(&s, in, 1.0f / 60.0f);
+    p8_tick(&s, in, 0.050f);
     p8_veu_desenhar(&s, 1, 1.0f);
     {
         int before = subImageCount;
@@ -752,10 +752,14 @@ int main(void) {
 
     /* 5. gfx_efeitos_minimos also keeps veil static when idle. */
     mockMinimos = 1;
+    p8_tick(&s, in, 0.050f);
     p8_veu_desenhar(&s, 0, 1.0f);
     {
         int before = subImageCount;
-        for (i = 0; i < 20; i++) p8_veu_desenhar(&s, 0, 1.0f);
+        for (i = 0; i < 20; i++) {
+            p8_tick(&s, in, 1.0f / 60.0f);
+            p8_veu_desenhar(&s, 0, 1.0f);
+        }
         assert(subImageCount == before);
     }
     mockMinimos = 0;
@@ -773,65 +777,125 @@ int main(void) {
     p8_veu_liberar();
     assert(destroyCount == 1);
 
-    /* 7. Strict >= 50 ms (<= 20 Hz) cadence under rapid focus/color jumps every frame at 60 Hz. */
+    /* 7. Strict 49.960 ms vs 50.000 ms boundary in ALL modes (normal, reduzido, minimos). */
     {
-        double uploadMs[16];
-        int nUp = 0;
-        int prevTot;
-        p8_init(&s, 0);
+        int modo;
+        for (modo = 0; modo < 3; modo++) {
+            int red = (modo == 1);
+            int before;
+            mockMinimos = (modo == 2);
+            in.reduced = red ? true : false;
+            p8_init(&s, 0);
+            if (!red) {
+                for (i = 0; i < 240; i++) p8_tick(&s, in, 1.0f / 60.0f);
+            } else {
+                p8_tick(&s, in, 1.0f / 60.0f);
+            }
+            mockCtxGen = (unsigned)(10 + modo);
+            p8_veu_desenhar(&s, red, 1.0f); /* criacao inicial (tex == 0) */
+
+            /* 49.960 ms depois (mesmo com salto brusco de foco/cor): 0 uploads! */
+            before = createCount + subImageCount;
+            p8_tick(&s, in, 0.04996f);
+            s.x = 0.90f;
+            s.rgb[0] = 245.0f; s.rgb[1] = 40.0f; s.rgb[2] = 20.0f;
+            p8_veu_desenhar(&s, red, 1.0f);
+            assert(createCount + subImageCount == before);
+
+            /* Novo intervalo limpo de exatamente 50.000 ms: DEVE fazer 1 upload! */
+            mockCtxGen = (unsigned)(20 + modo);
+            s.x = 0.10f;
+            s.rgb[0] = 15.0f; s.rgb[1] = 220.0f; s.rgb[2] = 240.0f;
+            p8_veu_desenhar(&s, red, 1.0f);
+            before = createCount + subImageCount;
+            p8_tick(&s, in, 0.050f);
+            s.x = 0.90f;
+            s.rgb[0] = 245.0f; s.rgb[1] = 40.0f; s.rgb[2] = 20.0f;
+            p8_veu_desenhar(&s, red, 1.0f);
+            assert(createCount + subImageCount == before + 1);
+            p8_veu_liberar();
+        }
+        mockMinimos = 0;
         in.reduced = false;
-        /* Settle past boot intro (t = 4.0s) so p8_key does not jump s.time. */
-        for (i = 0; i < 240; i++) p8_tick(&s, in, 1.0f / 60.0f);
+    }
 
-        mockCtxGen = 3u;
-        prevTot = createCount + subImageCount;
-        for (i = 0; i < 12; i++) {
-            int curTot;
-            p8_key(&s, in, (i & 1) ? P8_LEFT : P8_RIGHT, false);
-            p8_tick(&s, in, 1.0f / 60.0f);
-            /* Force large focus position and color jumps every single frame. */
-            s.x = (i & 1) ? 0.90f : 0.10f;
-            s.rgb[0] = (i & 1) ? 245.0f : 15.0f;
-            s.rgb[1] = (i & 1) ? 40.0f : 220.0f;
-            s.rgb[2] = (i & 1) ? 20.0f : 240.0f;
-            p8_veu_desenhar(&s, 0, 1.0f);
-            curTot = createCount + subImageCount;
-            if (curTot > prevTot) {
-                assert(nUp < 16);
-                uploadMs[nUp++] = (double)i * (1000.0 / 60.0);
-                prevTot = curTot;
-            }
-        }
-        assert(nUp >= 2 && nUp <= 5);
-        for (i = 1; i < nUp; i++) {
-            double gapMs = uploadMs[i] - uploadMs[i - 1];
-            assert(gapMs >= 50.0 - 1e-4);
-        }
+    /* 8. Strict >= 50 ms (<= 20 Hz) cadence under 12 consecutive focus/color jumps
+     *    at 60 Hz in ALL modes: normal, reduzido = 1, and gfx_efeitos_minimos() = 1. */
+    {
+        int modo;
+        for (modo = 0; modo < 3; modo++) {
+            int red = (modo == 1);
+            double uploadMs[32];
+            int nUp = 0;
+            int prevTot;
+            double lastColdMs = -1000.0;
 
-        /* Warm texture (already created): 12 more frames with jumps every frame. */
-        nUp = 0;
-        prevTot = createCount + subImageCount;
-        for (i = 0; i < 12; i++) {
-            int curTot;
-            p8_tick(&s, in, 1.0f / 60.0f);
-            s.x = (i & 1) ? 0.12f : 0.88f;
-            s.rgb[0] = (i & 1) ? 25.0f : 235.0f;
-            s.rgb[1] = (i & 1) ? 210.0f : 30.0f;
-            s.rgb[2] = (i & 1) ? 235.0f : 45.0f;
-            p8_veu_desenhar(&s, 0, 1.0f);
-            curTot = createCount + subImageCount;
-            if (curTot > prevTot) {
-                assert(nUp < 16);
-                uploadMs[nUp++] = (double)(12 + i) * (1000.0 / 60.0);
-                prevTot = curTot;
+            mockMinimos = (modo == 2);
+            in.reduced = red ? true : false;
+            p8_init(&s, 0);
+            if (!red) {
+                /* Settle past boot intro (t = 4.0s) so p8_key does not jump s.time. */
+                for (i = 0; i < 240; i++) p8_tick(&s, in, 1.0f / 60.0f);
+            } else {
+                p8_tick(&s, in, 1.0f / 60.0f);
             }
+
+            /* Cold texture (criacao inicial no quadro 0): 12 quadros com saltos a 60 Hz. */
+            mockCtxGen = (unsigned)(30 + modo);
+            prevTot = createCount + subImageCount;
+            for (i = 0; i < 12; i++) {
+                int curTot;
+                p8_key(&s, in, (i & 1) ? P8_LEFT : P8_RIGHT, false);
+                p8_tick(&s, in, 1.0f / 60.0f);
+                /* Force large focus position and color jumps every single frame. */
+                s.x = (i & 1) ? 0.90f : 0.10f;
+                s.rgb[0] = (i & 1) ? 245.0f : 15.0f;
+                s.rgb[1] = (i & 1) ? 40.0f : 220.0f;
+                s.rgb[2] = (i & 1) ? 20.0f : 240.0f;
+                p8_veu_desenhar(&s, red, 1.0f);
+                curTot = createCount + subImageCount;
+                if (curTot > prevTot) {
+                    assert(nUp < 32);
+                    uploadMs[nUp++] = (double)i * (1000.0 / 60.0);
+                    prevTot = curTot;
+                }
+            }
+            assert(nUp >= 2 && nUp <= 5);
+            for (i = 1; i < nUp; i++) {
+                double gapMs = uploadMs[i] - uploadMs[i - 1];
+                assert(gapMs >= 50.0 - 1e-4);
+            }
+            lastColdMs = uploadMs[nUp - 1];
+
+            /* Warm texture (already created): 12 more frames with jumps every frame. */
+            nUp = 0;
+            prevTot = createCount + subImageCount;
+            for (i = 0; i < 12; i++) {
+                int curTot;
+                p8_key(&s, in, (i & 1) ? P8_RIGHT : P8_LEFT, false);
+                p8_tick(&s, in, 1.0f / 60.0f);
+                s.x = (i & 1) ? 0.12f : 0.88f;
+                s.rgb[0] = (i & 1) ? 25.0f : 235.0f;
+                s.rgb[1] = (i & 1) ? 210.0f : 30.0f;
+                s.rgb[2] = (i & 1) ? 235.0f : 45.0f;
+                p8_veu_desenhar(&s, red, 1.0f);
+                curTot = createCount + subImageCount;
+                if (curTot > prevTot) {
+                    assert(nUp < 32);
+                    uploadMs[nUp++] = (double)(12 + i) * (1000.0 / 60.0);
+                    prevTot = curTot;
+                }
+            }
+            assert(nUp >= 2 && nUp <= 5);
+            assert(uploadMs[0] - lastColdMs >= 50.0 - 1e-4);
+            for (i = 1; i < nUp; i++) {
+                double gapMs = uploadMs[i] - uploadMs[i - 1];
+                assert(gapMs >= 50.0 - 1e-4);
+            }
+            p8_veu_liberar();
         }
-        assert(nUp >= 2 && nUp <= 5);
-        for (i = 1; i < nUp; i++) {
-            double gapMs = uploadMs[i] - uploadMs[i - 1];
-            assert(gapMs >= 50.0 - 1e-4);
-        }
-        p8_veu_liberar();
+        mockMinimos = 0;
+        in.reduced = false;
     }
 
     puts("p8_veu (GPU cadence/leak/safety): tudo ok");

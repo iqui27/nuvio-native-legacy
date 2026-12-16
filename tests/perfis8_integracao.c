@@ -194,6 +194,85 @@ static void tocarMobile(float lx, float ly, int w, int h) {
   assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
 }
 
+static void arrastarVerticalMobile(float lx, float yIni, float yFim, int passos, int w, int h) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_FINGERDOWN;
+  e.tfinger.touchId = 1;
+  e.tfinger.fingerId = 1;
+  e.tfinger.x = lx / (float)w;
+  e.tfinger.y = yIni / (float)h;
+  assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
+  for (int i = 1; i <= passos; i++) {
+    float t = (float)i / (float)passos;
+    float y = yIni + (yFim - yIni) * t;
+    e.type = SDL_FINGERMOTION;
+    e.tfinger.x = lx / (float)w;
+    e.tfinger.y = y / (float)h;
+    assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
+  }
+  e.type = SDL_FINGERUP;
+  e.tfinger.x = lx / (float)w;
+  e.tfinger.y = yFim / (float)h;
+  assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
+}
+
+static float srgbLinTeste(float c) {
+  return c <= 0.03928f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static float lumWcagTeste(uint32_t tok) {
+  float r = (float)((tok >> 24) & 255u) / 255.0f;
+  float g = (float)((tok >> 16) & 255u) / 255.0f;
+  float b = (float)((tok >>  8) & 255u) / 255.0f;
+  return 0.2126f * srgbLinTeste(r) + 0.7152f * srgbLinTeste(g) + 0.0722f * srgbLinTeste(b);
+}
+
+static float contrasteWcagTeste(uint32_t a, uint32_t b) {
+  float la = lumWcagTeste(a);
+  float lb = lumWcagTeste(b);
+  float hi = la >= lb ? la : lb;
+  float lo = la >= lb ? lb : la;
+  return (hi + 0.05f) / (lo + 0.05f);
+}
+
+static void verificarContrasteSwatchesWcag(void) {
+  static const struct { const char *nome; uint32_t tok; } swatches[15] = {
+    { "SKIN_0",   NV_C_AV_SKIN_0   },
+    { "SKIN_1",   NV_C_AV_SKIN_1   },
+    { "SKIN_2",   NV_C_AV_SKIN_2   },
+    { "SKIN_3",   NV_C_AV_SKIN_3   },
+    { "SKIN_4",   NV_C_AV_SKIN_4   },
+    { "HAIR_0",   NV_C_AV_HAIR_0   },
+    { "HAIR_1",   NV_C_AV_HAIR_1   },
+    { "HAIR_2",   NV_C_AV_HAIR_2   },
+    { "HAIR_3",   NV_C_AV_HAIR_3   },
+    { "HAIR_4",   NV_C_AV_HAIR_4   },
+    { "ACCENT_0", NV_C_AV_ACCENT_0 },
+    { "ACCENT_1", NV_C_AV_ACCENT_1 },
+    { "ACCENT_2", NV_C_AV_ACCENT_2 },
+    { "ACCENT_3", NV_C_AV_ACCENT_3 },
+    { "ACCENT_4", NV_C_AV_ACCENT_4 },
+  };
+  for (int i = 0; i < 15; i++) {
+    uint32_t esc = avatar_studio_cor_check(swatches[i].tok);
+    float cInk = contrasteWcagTeste(swatches[i].tok, NV_C_AV_STUDIO_SAVE_INK);
+    float cWht = contrasteWcagTeste(swatches[i].tok, NV_C_TEXT_PRIMARY);
+    float cEsc = contrasteWcagTeste(swatches[i].tok, esc);
+    assert(esc == NV_C_AV_STUDIO_SAVE_INK || esc == NV_C_TEXT_PRIMARY);
+    assert(cEsc >= (cInk >= cWht ? cInk : cWht) - 1e-4f);
+    assert(cEsc >= 4.5f);
+    if (swatches[i].tok == NV_C_AV_SKIN_3) {
+      assert(esc == NV_C_TEXT_PRIMARY);
+      assert(cEsc > 6.0f);
+    }
+    printf("wcag %-8s #%06X -> %-5s (%.2f:1 | ink=%.2f white=%.2f)\n",
+           swatches[i].nome, swatches[i].tok >> 8,
+           esc == NV_C_TEXT_PRIMARY ? "WHITE" : "INK", cEsc, cInk, cWht);
+  }
+  fflush(stdout);
+}
+
 static void salvarPng(const char *nome) {
   char caminho[1024];
   int n = snprintf(caminho, sizeof caminho, "%s/%s", saidaDir, nome);
@@ -263,6 +342,7 @@ int main(int argc, char **argv) {
   avatar_kit_dir(pastaArte);
 
   assert(layout_tv_ativo() == 1);
+  verificarContrasteSwatchesWcag();
 
   int nBg = snprintf(backdropCaminho, sizeof backdropCaminho, "%s/p8-cinema-bg.png", dados_dir());
   assert(nBg > 0 && nBg < (int)sizeof backdropCaminho);
@@ -405,6 +485,7 @@ int main(int argc, char **argv) {
   // 6. 06-p8-reduzido.png
   // =========================================================================
   anim_politica_reduzida = 1;
+  p8_veu_liberar();
   semear8Perfis();
   // Bomba textura em cache + 1o tick em movimento reduzido
   quadro(16u);
@@ -630,6 +711,96 @@ int main(int argc, char **argv) {
     tocarMobile(alvoCancelar.x + alvoCancelar.w * 0.5f, alvoCancelar.y + alvoCancelar.h * 0.5f, MOB_W, MOB_H);
     quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
     assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1);
+
+    // 10b. Rolagem vertical por toque no Studio em viewport mobile menor (1080x1500):
+    //      antes da rolagem Expressao fica abaixo do recorte; apos arrastar para cima,
+    //      as fileiras inferiores sobem para a area visivel e permitem tocar Expressao!
+    {
+      const int SM_W = 1080, SM_H = 1500;
+      GLuint smTex = 0, smFbo = 0;
+      glGenTextures(1, &smTex);
+      glBindTexture(GL_TEXTURE_2D, smTex);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SM_W, SM_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+      glGenFramebuffers(1, &smFbo);
+      glBindFramebuffer(GL_FRAMEBUFFER, smFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, smTex, 0);
+      assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+
+      assert(avatar_store_salvar(1, avatar_kit_exemplo(0)) == 0); // face = 0 (Sorriso)
+      layout_tela_definir(SM_W, SM_H);
+      gfx_tamanho_alvo(SM_W, SM_H);
+      ponteiro_teste_janela(SM_W, SM_H);
+
+      {
+        SDL_Event ev;
+        memset(&ev, 0, sizeof ev);
+        ev.type = SDL_KEYDOWN;
+        ev.key.keysym.sym = SDLK_RETURN;
+        perfilsel_evento(&ev);
+      }
+      for (int i = 0; i < 20; i++) quadroMobile(smFbo, SM_W, SM_H, 20u);
+      assert(avatar_studio_aberto() == 1);
+
+      // Antes da rolagem: Expressao (row 5) nao esta visivel; Acessorios (row 3) esta na metade inferior.
+      int faceAntes = 0, achouGearAntes = 0;
+      float gearYAntes = 0.0f;
+      nAlvos = ponteiro_teste_lista(&alvos);
+      for (int i = 0; i < nAlvos; i++) {
+        if (!alvos[i].focar) continue;
+        if (alvos[i].a == 5) faceAntes++;
+        if (alvos[i].a == 3 && alvos[i].b == 0) {
+          gearYAntes = alvos[i].y;
+          achouGearAntes = 1;
+        }
+      }
+      assert(faceAntes == 0);
+      assert(achouGearAntes == 1);
+
+      // Arraste vertical para cima dentro do corpo rolavel (y: 1120 -> 420).
+      arrastarVerticalMobile((float)SM_W * 0.5f, 1120.0f, 420.0f, 12, SM_W, SM_H);
+      for (int i = 0; i < 6; i++) quadroMobile(smFbo, SM_W, SM_H, 20u);
+
+      // Apos a rolagem: Acessorios subiu >= 200 px, Expressao (3 pilulas) apareceu e e tocavel.
+      int faceDepois = 0, achouGearDepois = 0, temFace2 = 0, temSmSalvar = 0;
+      float gearYDepois = 0.0f;
+      PonteiroAlvo alvoFace2 = {0}, alvoSmSalvar = {0};
+      nAlvos = ponteiro_teste_lista(&alvos);
+      for (int i = 0; i < nAlvos; i++) {
+        const PonteiroAlvo *al = &alvos[i];
+        if (!al->focar) continue;
+        if (al->a == 3 && al->b == 0) {
+          gearYDepois = al->y;
+          achouGearDepois = 1;
+        }
+        if (al->a == 5) {
+          assert(al->x >= 0.0f && al->x + al->w <= (float)SM_W + 0.01f);
+          assert(al->y >= 0.0f && al->y + al->h <= 1362.0f);
+          assert(al->h >= 48.0f);
+          faceDepois++;
+          if (al->b == 2) { alvoFace2 = *al; temFace2 = 1; }
+        }
+        if (al->a == 6 && al->b == 0) { alvoSmSalvar = *al; temSmSalvar = 1; }
+      }
+      assert(achouGearDepois == 1 && gearYDepois < gearYAntes - 200.0f);
+      assert(faceDepois == AVATAR_KIT_FACE_N && temFace2 && temSmSalvar);
+
+      // Toca Expressao -> Risada (face=2) e salva com Usar avatar.
+      tocarMobile(alvoFace2.x + alvoFace2.w * 0.5f, alvoFace2.y + alvoFace2.h * 0.5f, SM_W, SM_H);
+      quadroMobile(smFbo, SM_W, SM_H, 20u);
+      tocarMobile(alvoSmSalvar.x + alvoSmSalvar.w * 0.5f, alvoSmSalvar.y + alvoSmSalvar.h * 0.5f, SM_W, SM_H);
+      quadroMobile(smFbo, SM_W, SM_H, 20u);
+      assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1);
+      {
+        NvLook salvoScroll;
+        assert(avatar_store_carregar_receita(1, &salvoScroll) == 1);
+        assert(salvoScroll.face == 2);
+      }
+
+      glBindFramebuffer(GL_FRAMEBUFFER, shot.fbo);
+      glDeleteFramebuffers(1, &smFbo);
+      glDeleteTextures(1, &smTex);
+      assert(glGetError() == GL_NO_ERROR);
+    }
 
     // Restaura contexto TV e libera FBO mobile.
     layout_modo_definir(0);

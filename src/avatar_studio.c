@@ -13,6 +13,7 @@
 #include "teclavoltar.h"
 #include "text.h"
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -466,6 +467,30 @@ static int studioToqueRolar(const PonteiroRolagem *e) {
   return 0;
 }
 
+static float srgbLin(float c) {
+  return c <= 0.03928f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static float lumWcag(uint32_t tok) {
+  return 0.2126f * srgbLin(GFX_TOK_R(tok)) +
+         0.7152f * srgbLin(GFX_TOK_G(tok)) +
+         0.0722f * srgbLin(GFX_TOK_B(tok));
+}
+
+static float contrasteWcag(uint32_t a, uint32_t b) {
+  float la = lumWcag(a);
+  float lb = lumWcag(b);
+  float hi = la >= lb ? la : lb;
+  float lo = la >= lb ? lb : la;
+  return (hi + 0.05f) / (lo + 0.05f);
+}
+
+uint32_t avatar_studio_cor_check(uint32_t fundoTok) {
+  float cInk = contrasteWcag(fundoTok, NV_C_AV_STUDIO_SAVE_INK);
+  float cBranco = contrasteWcag(fundoTok, NV_C_TEXT_PRIMARY);
+  return (cInk >= cBranco) ? NV_C_AV_STUDIO_SAVE_INK : NV_C_TEXT_PRIMARY;
+}
+
 static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha,
                            float aTela, int emFaixa, float faixaY0, float faixaY1) {
   float f = animFoco[lin][col];
@@ -502,12 +527,8 @@ static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha,
       checkLado,
       checkLado
     };
-    float lum = 0.2126f * GFX_TOK_R(cor) +
-                0.7152f * GFX_TOK_G(cor) +
-                0.0722f * GFX_TOK_B(cor);
-    int claro = lum > 0.35f;
-    unsigned corChk = claro ? NV_C_AV_STUDIO_SAVE_INK : NV_C_TEXT_PRIMARY;
-    if (!claro) {
+    uint32_t corChk = avatar_studio_cor_check(cor);
+    if (corChk == NV_C_TEXT_PRIMARY) {
       GfxRect chkSombra = { chk.x, chk.y + 2.0f, chk.w, chk.h };
       gfx_icone(chkSombra, "aj_check", GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
                 GFX_TOK_A(NV_C_FLOW00_SHADOW) * alfaLinha);

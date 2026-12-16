@@ -21,6 +21,7 @@ typedef struct {
     int target;
     float landing;
     bool entering;
+    double clock; /* monotonic elapsed seconds (advances even in reduced/time-capped modes) */
 } P8;
 void p8_init(P8 *s, int active);
 P8Action p8_key(P8 *s, P8Input in, P8Key key, bool repeat);

@@ -19,12 +19,14 @@ else
   DEP_LIBS=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lz)
 fi
 
+CC="${CC:-cc}"
+
 FLAGS=(-std=c99 -O1 -g -Wall -Wextra -Werror -Isrc "${DEP_CFLAGS[@]}")
 if [ "${SANITIZE:-0}" = 1 ]; then
   FLAGS+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 
-cc "${FLAGS[@]}" src/avatar_kit.c tests/avatar_kit.c "${DEP_LIBS[@]}" -lm -o "$WORK/avatar_kit_test"
+"$CC" "${FLAGS[@]}" src/avatar_kit.c tests/avatar_kit.c "${DEP_LIBS[@]}" -lm -o "$WORK/avatar_kit_test"
 
 REF_DIR="${NUVIO_AVATAR_REF_DIR:-/home/ubuntu/nuvio-provas-oracle/perfis8-avatares/ref/avatar-kit/examples}"
 if [ ! -d "$REF_DIR" ]; then

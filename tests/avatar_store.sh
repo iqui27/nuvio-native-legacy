@@ -19,10 +19,12 @@ else
   DEP_LIBS=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lz)
 fi
 
+CC="${CC:-cc}"
+
 FLAGS=(-std=c99 -O1 -g -Wall -Wextra -Werror -DNV_AVATAR_STORE_SEM_GL -Isrc "${DEP_CFLAGS[@]}")
 if [ "${SANITIZE:-0}" = 1 ]; then
   FLAGS+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 
-cc "${FLAGS[@]}" src/avatar_kit.c src/avatar_store.c tests/avatar_store.c "${DEP_LIBS[@]}" -lm -o "$WORK/avatar_store_test"
+"$CC" "${FLAGS[@]}" src/avatar_kit.c src/avatar_store.c tests/avatar_store.c "${DEP_LIBS[@]}" -lm -o "$WORK/avatar_store_test"
 "$WORK/avatar_store_test" "$PWD/deploy/app/art" "$WORK"

@@ -125,6 +125,7 @@ void p8_tick(P8 *s, P8Input in, float seconds) {
     if (!s) return;
     if (s->slot < 0 || s->slot >= P8_COUNT) s->slot = 0;
     dt = isfinite(seconds) ? fminf(0.08f, fmaxf(seconds, 0.0f)) : 0.0f;
+    s->clock += (double)dt;
     if (!s->initialized || s->generation != in.generation || s->automatic != in.automatic) {
         hide(s);
         s->generation = in.generation;

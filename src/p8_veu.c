@@ -9,6 +9,7 @@
 #define P8_VEU_W 320
 #define P8_VEU_H 180
 #define P8_VEU_PART_N 40
+#define P8_VEU_INTERVALO_SEG 0.05 /* 50,000 ms estrito (<= 20 Hz) */
 
 static unsigned char veuBuf[P8_VEU_W * P8_VEU_H * 4];
 static GLuint veuTex;
@@ -17,8 +18,10 @@ static int veuTemQuadro;
 static int veuUltReduzido = -1;
 static int veuUltLeves = -1;
 static int veuUltMinimos = -1;
-static float veuUltTime;
-static float veuUltPhase;
+static double veuUltClock;
+static double veuAcumSeg;
+static float veuPrevTime;
+static float veuPrevPhase;
 static float veuUltX;
 static float veuUltRgb[3];
 
@@ -287,6 +290,7 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
     float ink[3];
     float maxRgbDiff;
     float aspAnt;
+    double clk;
     unsigned gen;
     int tw = 0, th = 0;
     int efLeves, efMinimos, estatico, redFlag, precisaPintar;
@@ -301,6 +305,10 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
     if (veuCtxGen != gen) {
         veuTex = 0;
         veuTemQuadro = 0;
+        veuUltClock = 0.0;
+        veuAcumSeg = 0.0;
+        veuPrevTime = 0.0f;
+        veuPrevPhase = 0.0f;
         veuCtxGen = gen;
     }
 
@@ -309,6 +317,7 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
     efMinimos = gfx_efeitos_minimos() != 0;
     estatico = redFlag || efMinimos;
 
+    clk = (isfinite(cena->clock) && cena->clock >= 0.0) ? cena->clock : 0.0;
     t = isfinite(cena->time) ? fmaxf(0.0f, cena->time) : 0.0f;
     p = isfinite(cena->phase) ? cena->phase : 0.0f;
     focusX = isfinite(cena->x) ? veu_clamp(cena->x, 0.0f, 1.0f) : 0.5f;
@@ -322,20 +331,43 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
         if (diff > maxRgbDiff) maxRgbDiff = diff;
     }
 
-    precisaPintar = !veuTemQuadro || !veuTex ||
-                    veuUltReduzido != redFlag ||
-                    veuUltLeves != efLeves ||
-                    veuUltMinimos != efMinimos;
-    if (!precisaPintar) {
-        if (estatico) {
-            if (fabsf(focusX - veuUltX) > 0.004f || maxRgbDiff > 1.5f)
+    /* Upload imediato apenas na criacao inicial (tex == 0) ou troca de contexto GL.
+     * Apos o primeiro quadro, TODOS os modos (normal, reduzido e efeitos minimos)
+     * obedecem estritamente >= 50,000 ms (<= 20 Hz) sem bypass. */
+    precisaPintar = 0;
+    if (!veuTemQuadro || !veuTex) {
+        precisaPintar = 1;
+    } else {
+        double dtObs = 0.0;
+        if (clk > veuUltClock) {
+            dtObs = clk - veuUltClock;
+        } else if (clk < veuUltClock) {
+            dtObs = clk;
+        } else if (clk == 0.0 && veuUltClock == 0.0) {
+            if (t > veuPrevTime && t < 3599.9f && (t - veuPrevTime) < 1.0f)
+                dtObs = (double)t - (double)veuPrevTime;
+            else if (p > veuPrevPhase)
+                dtObs = ((double)p - (double)veuPrevPhase) / 0.22;
+        }
+        if (!(dtObs > 0.0)) dtObs = 0.0;
+        veuUltClock = clk;
+        veuPrevTime = t;
+        veuPrevPhase = p;
+        veuAcumSeg += dtObs;
+        if (veuAcumSeg > 1.0) veuAcumSeg = 1.0;
+
+        if (veuAcumSeg >= P8_VEU_INTERVALO_SEG) {
+            int modoMudou = (veuUltReduzido != redFlag) ||
+                            (veuUltLeves != efLeves) ||
+                            (veuUltMinimos != efMinimos);
+            if (modoMudou) {
                 precisaPintar = 1;
-        } else {
-            float dtEst = (t >= veuUltTime && t < 3599.9f)
-                ? (t - veuUltTime)
-                : fabsf(p - veuUltPhase) / 0.22f;
-            if (t < veuUltTime || dtEst >= 0.04995f)
+            } else if (estatico) {
+                if (fabsf(focusX - veuUltX) > 0.004f || maxRgbDiff > 1.5f)
+                    precisaPintar = 1;
+            } else {
                 precisaPintar = 1;
+            }
         }
     }
 
@@ -353,11 +385,13 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
             gfx_tex_esquecer(0);
         }
         veuTemQuadro = 1;
+        veuAcumSeg = 0.0;
+        veuUltClock = clk;
+        veuPrevTime = t;
+        veuPrevPhase = p;
         veuUltReduzido = redFlag;
         veuUltLeves = efLeves;
         veuUltMinimos = efMinimos;
-        veuUltTime = t;
-        veuUltPhase = p;
         veuUltX = focusX;
         for (c = 0; c < 3; c++) veuUltRgb[c] = ink[c];
     }
@@ -381,6 +415,10 @@ void p8_veu_liberar(void) {
     }
     veuCtxGen = 0u;
     veuTemQuadro = 0;
+    veuUltClock = 0.0;
+    veuAcumSeg = 0.0;
+    veuPrevTime = 0.0f;
+    veuPrevPhase = 0.0f;
     veuUltReduzido = -1;
     veuUltLeves = -1;
     veuUltMinimos = -1;
