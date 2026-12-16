@@ -434,14 +434,16 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   char *r;
   int st = 0;
   const char *p;
-  ContaPerfil tmp[CONTA_PERFIL_MAX];
+  ContaPerfil tmp[CONTA_PERFIL_MAX], inicial[CONTA_PERFIL_MAX];
   char novoDono[64];
   uint64_t mutacaoVista;
   int novos, publicarCache = 0, snapshotPins = 0, listaDaRede = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
   mutacaoVista = ordemPull->mutacao;
-  memcpy(tmp, lista, sizeof tmp); novos = n;
+  memcpy(tmp, lista, sizeof tmp);
+  memcpy(inicial, lista, sizeof inicial);
+  novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
   { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
     if (!atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
@@ -588,10 +590,11 @@ publicar:
     perfis_sessao_destravar();
     return 0;
   }
-  if (!listaDaRede && (n != novos || memcmp(lista, tmp, sizeof lista) != 0)) {
+  if (!listaDaRede && (n != novos || memcmp(lista, inicial, sizeof lista) != 0)) {
     // Falha de rede ou lista vazia reutiliza `tmp` como cópia do estado local.
-    // Se outra leitura publicou enquanto esta estava em voo, essa cópia já é
-    // velha: republicá-la apagaria o perfil novo e ainda gravaria o cache velho.
+    // A confirmação de PINs pode alterar `tmp`; a obsolescência é medida contra
+    // `inicial`. Se outra leitura publicou enquanto esta estava em voo, essa
+    // cópia já é velha: republicá-la apagaria o perfil novo e gravaria cache velho.
     int quantidade = n;
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();

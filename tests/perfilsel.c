@@ -609,6 +609,17 @@ static void etapaDois(void) {
   assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
   assert(perfis_acao(2) == PERFIL_ACAO_PIN);
 
+  // Lista vazia não apaga o cache, mas também não pode descartar a confirmação
+  // válida dos PINs dessa cópia: o perfil livre continua acessível.
+  respPerfis = "[]";
+  respLocks = "[{\"profile_id\":1,\"pin_enabled\":false},"
+              "{\"profile_id\":2,\"pin_enabled\":true},"
+              "{\"profile_id\":3,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 3);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
+  respPerfis = NULL;
+  respLocks = NULL;
+
   // 2. A PERGUNTA VOLTA. Este e o defeito consertado: antes, perfil.txt ligava
   //    a bandeira de "ja escolheu" e a tela nunca mais aparecia.
   assert(perfis_ativo() == 2);
