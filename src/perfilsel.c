@@ -1802,6 +1802,11 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 && arranquePronto) {
       perfis_arranque_automatico_manter();
       if (p8Ativo) {
+        // A entrada automática pertence ao perfil lembrado, não ao cartão que
+        // recebeu foco enquanto o sync confirmava a lista.
+        selecionarSlot(perfis_indice_sugerido());
+        if (foco >= 0 && foco < P8_COUNT) p8Cena.slot = foco;
+        p8Cena.manage = false;
         p8EntradaIdentidade = perfis_identidade_geracao();
         p8IdentidadeVista = p8EntradaIdentidade;
         if (P8_TEM(p8_enter)) p8_enter(&p8Cena);

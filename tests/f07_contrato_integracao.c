@@ -942,11 +942,14 @@ int main(void) {
   gArranquePronto = 1; gArranqueManter = 0;
   p8Ativo = 0;
   memset(&p8Cena, 0, sizeof p8Cena);
+  foco = 3;
+  p8Cena.slot = 3;
   perfilsel_atualizar(0.016f, 21000u);
   CHECK(concluido == 1);
   CHECK(gArranqueManter == 1);
   CHECK(p8EntradaIdentidade != 0 && p8IdentidadeVista == p8EntradaIdentidade);
   CHECK(p8Cena.entering);
+  CHECK(foco == 0 && p8Cena.slot == 0);
   arranqueAutomatico = 0;
   p8Ativo = 0;
 
