@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-playinfo.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-out=/Volumes/ExternalSSD/tmp/rev/playinfo
+out="${1:-${NV_PLAYINFO_OUT:-${XDG_CACHE_HOME:-$HOME/.cache}/nuvio-rev/playinfo}}"
 mkdir -p "$out" "$work/data"
 # Public Blender trailer, decoded locally while the native panel stays on screen.
 # PLAYINFO_FRAMES can supply a predecoded RGB24 960x540 stream for offline runs.

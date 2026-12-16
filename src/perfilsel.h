@@ -23,6 +23,9 @@
 #include <SDL2/SDL.h>
 
 void perfilsel_iniciar(void);
+// Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
+// confirmado destravado. Não usar no "trocar de perfil" explícito.
+void perfilsel_iniciar_arranque(void);
 // Antes dos atalhos e modais de app_evento, inclusive depois de sair da tela.
 int  perfilsel_gesto(const SDL_Event *e, int ativo);
 void perfilsel_evento(const SDL_Event *e);

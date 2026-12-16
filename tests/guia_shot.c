@@ -248,15 +248,18 @@ static void semearGuia(void) {
     char u[200], ua[64], rf[64];
     assert(!guia_m3u_canal(canais[2].id, u, sizeof u, ua, sizeof ua, rf, sizeof rf));
     canais[2].id = "m3u:canaisabertos:0";
+    variantesMontar();
     assert(!guia_e_m3u(canais[2].id)); // Add-on IDs keep the add-on stream resolver.
     int tipoAntes = ltvF[canais[2].fonte].tipo;
     ltvF[canais[2].fonte].tipo = LTV_M3U;
     canais[2].id = "m3u:m1234abcd:0000beef"; canais[2].url = "http://exemplo.invalid/c.m3u8";
+    variantesMontar();
     canais[2].ua = "VLC/3.0"; canais[2].ref = "";
     assert(guia_e_m3u(canais[2].id) && guia_m3u_canal(canais[2].id, u, sizeof u, ua, sizeof ua, rf, sizeof rf));
     assert(!strcmp(u, "http://exemplo.invalid/c.m3u8") && !strcmp(ua, "VLC/3.0") && !rf[0]);
     ltvF[canais[2].fonte].tipo = tipoAntes;
-    canais[2].id = idAntes; canais[2].url = urlAntes; canais[2].ua = uaAntes; canais[2].ref = refAntes; }
+    canais[2].id = idAntes; canais[2].url = urlAntes; canais[2].ua = uaAntes; canais[2].ref = refAntes;
+    variantesMontar(); }
 }
 
 int main(int argc, char **argv) {

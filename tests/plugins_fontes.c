@@ -9,6 +9,8 @@
 #include "plugins.h"
 #include "pluginjs.h"
 #include "addons.h"
+#include "catalogo.h"
+#include "debrid.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,11 @@ const char *sessao_usuario(void) { return usuario; }
 const char *desc_chave_tmdb_reserva(void) { return ""; }
 static OrigemExtra origemReg;
 void addons_definir_origem_extra(OrigemExtra f, int (*a)(void)) { (void)a; origemReg = f; }
+void addons_definir_origem_extra_preparo(OrigemExtra f, const OrigemPreparoOps *ops) { (void)ops; origemReg = f; }
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) { (void)id; (void)tipo; (void)saida; return 0; }
+void debrid_contexto_capturar(DebridContexto *c) { if (c) memset(c, 0, sizeof *c); }
+void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
+void debrid_contexto_sair(void) {}
 static pthread_mutex_t dm = PTHREAD_MUTEX_INITIALIZER;
 static int gravar(const char *nome, const char *c) {
   char p[700]; FILE *f;

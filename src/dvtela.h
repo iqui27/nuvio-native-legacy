@@ -68,7 +68,13 @@ typedef struct {
 } DvtelaEstado;
 
 // Sem mudanca de passo por este tempo, a dica calma (nao e erro).
-#define DVT_DICA_MS 60000u
+#define DVT_DICA_MS        60000u
+// O OK que sobra do Play nao pode escolher HDR10: o botao so libera apos 800 ms.
+#define DVT_OK_ESPERA_MS     800u
+// Geometria P9b (Detalhada / HDR10): cartao 720 px, botao TpX3G 60 px, anel 110 deg reduzido.
+#define DVT_CARTAO_W       720.0f
+#define DVT_BOTAO_H         60.0f
+#define DVT_ANEL_REDUZ_DEG 110.0f
 
 void dvt_entrar(DvtelaEstado *e, Uint32 agora);
 // Um quadro. Devolve DVT_SAIDA_* quando a tela saiu NESTE quadro, 0 senao.
@@ -93,6 +99,10 @@ int  dvtela_evento(const SDL_Event *e, Uint32 agora);
 void dvtela_sair(int saida, Uint32 agora);
 const DvtelaEstado *dvtela_estado(void);
 int  dvtela_foco_botao(void);
+// 1 quando o botao "Tocar em HDR10" (P9b) ja cumpriu a trava de 800 ms.
+int  dvtela_ok_pronto(Uint32 agora);
+// Inicio normalizado (0..1) do arco de preparo: 1,2 s/volta no normal, 110 deg fixo no reduzido.
+float dvtela_anel_inicio(Uint32 agora, int reduzidas);
 // Linha do log "[dvtela] ..." (sem a URL; numero e nome do passo).
 const char *dvtela_nome_passo(int passo);
 const char *dvtela_nome_saida(int saida);

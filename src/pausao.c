@@ -4,11 +4,9 @@
 #include "gfx.h"
 #include "text.h"
 #include "sinopse.h"
-#include "farol.h"
-#include "faroltexto.h"
-extern __attribute__((weak)) int senseui_disponivel_pausa(void);
 #include "anim.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include "telefoneui.h"
 #include "idioma.h"
 #include "relogiofim.h"
@@ -29,6 +27,7 @@ extern __attribute__((weak)) int senseui_disponivel_pausa(void);
 #include "escala.h"
 #include "ponteiro.h"
 #include <ctype.h>
+#include <limits.h>
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -38,55 +37,50 @@ extern __attribute__((weak)) int senseui_disponivel_pausa(void);
 // pular na cara de quem so ajustou o volume.
 #define PAUSAO_ESPERA_MS  4000u
 
-// GLASS UI (mockup aprovado em 03/10, quadro "pausa"): o veu e um degrade da
-// ESQUERDA (sai o .34 da tela inteira), o titulo e o LOGO, o elenco ganha
-// rosto e a barra e a MESMA do OSD (plrui_barra), na margem de 96. A hora vai
-// para a pilula da ilha, que diz "Pausado". Tudo ancorado na base: o bloco
-// termina a 150 px dela.
+// P3 (Fluxo 11 Lote 2): duas colunas sobre o quadro pausado (obra + Sense D6 a
+// esquerda, comentario Trakt + elenco a direita), barra O6ZZHA em x96..1824 e
+// 5 acoes IXmfO de 48 px na base (rotulo so no foco). Sem divisor horizontal.
 #define PAUSAO_X          96.0f    // mesmo recuo do conteudo do player (PLR_MARGEM)
-#define PAUSAO_BASE      186.0f    // margem inferior da ficha (deixa respiro para a fileira de acoes)
-#define PAUSAO_ACOES_Y   (PAUSAO_BARRA_Y - 72.0f)
-#define PAUSAO_ACOES_H    44.0f
-#define PAUSAO_SENSE_W   728.0f    // V-20 (fNfB1): 96..824
-#define PAUSAO_SENSE_H    52.0f
-#define PAUSAO_LARG      900.0f    // largura da sinopse
-#define PAUSAO_LD_SIN     36.0f    // 23 px x 1,55
+#define PAUSAO_LARG      900.0f    // teto da coluna esquerda (sinopse e notas D39)
+#define PAUSAO_COL_DIR_X 1040.0f   // coluna direita (Trakt + elenco, x1040..1824)
+#define PAUSAO_LD_SIN     34.0f
 #define PAUSAO_SIN_LINHAS     3
-#define PAUSAO_CHIP_H     56.0f
+#define PAUSAO_SENSE_W   PAUSAO_SENSE_W_PX
+#define PAUSAO_SENSE_H   PAUSAO_SENSE_H_PX
+#define PAUSAO_SENSE_ORB  26.0f
+#define PAUSAO_ACOES_H   PAUSAO_ACOES_H_PX
+#define PAUSAO_ACOES_GAP  12.0f
+#define PAUSAO_BARRA_Y   (NV_TELA_H - 176.0f)   // 904 em 1080
+#define PAUSAO_ACOES_Y   (PAUSAO_BARRA_Y + 36.0f) // 940..988 em 1080 (piso <= 1032)
+#define PAUSAO_COL_BASE  (PAUSAO_BARRA_Y - 40.0f) // base das duas colunas acima da barra
 // NOTAS: todas as que o titulo tem (IMDb, TMDB, Rotten Tomatoes, Metacritic,
 // Letterboxd...), numa linha propria embaixo da meta, com vao de 40 entre elas
 // (a pagina do titulo usa 24; aqui o painel e mais calmo). Sem caber, cai a de
 // menor prioridade, nunca aperta.
 #define PAUSAO_NOTAS_H    34.0f
 #define PAUSAO_NOTAS_VAO  40.0f
-#define PAUSAO_BARRA_Y   (NV_TELA_H - 90.0f)   // 990 em 1080; tela virtual (escala.h)
 
-// Quantos nomes de elenco cabem: o que o CatItem guarda; o layout corta pela
-// largura da tela.
+// Quantos nomes de elenco cabem: o que o CatItem guarda; no layout P3 de 2
+// colunas exibimos ate 5 discos na coluna direita (x1040..1824).
 #define PAUSAO_ELENCO_MAX CAT_ELENCO_MAX
-// ELENCO e COMENTARIOS falam a lingua da pagina do titulo (detail.c: desenhaElenco
-// e desenhaComentarios): avatar redondo com nome e papel centralizados; cartao de
-// vidro com usuario, texto, e o rodape "9/10   17 curtidas" (mesmas cores, mesmas
-// fontes, mesmas frases do i18n). Os comentarios giram a cada 6,5 s com fade nas
-// pontas — sem interacao, o painel e so para olhar.
-#define PAUSAO_FOTO       112.0f
-#define PAUSAO_FOTO_VAO    38.0f
-#define PAUSAO_CARTA_H    (PAUSAO_FOTO + 10.0f + 26.0f + 24.0f)
-#define PAUSAO_COM_PAD     24.0f
+#define PAUSAO_ELENCO_VIS  5
+#define PAUSAO_FOTO       72.0f
+#define PAUSAO_CARTA_H    (PAUSAO_FOTO + 12.0f + 24.0f + 22.0f)
 #define PAUSAO_COM_LINHAS      2
-#define PAUSAO_COM_H      142.0f   // 24 + 2 x 30 + 12 + rodape 22 + 24
+#define PAUSAO_COM_H      138.0f
 #define PAUSAO_COM_MS    6500u
 #define PAUSAO_COM_FADE   350.0f
+#define PAUSAO_VEU_BORDA  520.0f
 
 static int    visivel;
-static float  anim;            // 0..1, a entrada por mola
+static float  anim;            // 0..1, entrada/saida (mola normal; fade linear 120 ms reduzido)
 static Uint32 desdeQuando;     // quando a condicao passou a valer; 0 = nao vale
 static Uint32 comT0;           // quando o painel subiu: relogio da rotacao dos comentarios
 static int    comProntos;      // havia comentarios quando o painel subiu (nao pula depois)
 static int    idxItem = -1;
 static char   idItem[64];      // o titulo de idxItem (#190; ver pausao.h)
 static char   epLinha[220];
-static int    epTemp, epEp;  // temporada/episodio em cena (0 = filme)
+static int    epTemp, epEp;    // temporada/episodio em cena (0 = filme)
 static char   epSinopse[420];  // sinopse do EPISODIO; vazia cai na da serie
 // TELA AMBIENTE (ambiente.h): a arte do titulo por baixo da ficha. `ambAlfa`
 // fica com o ultimo valor enquanto o painel sai, para a arte sair junto dele.
@@ -95,26 +89,53 @@ static float    ambAlfa;
 static int      ambOverride;   // 0 = automatico, 1 = forcar ambiente, -1 = forcar quadro
 
 enum { PAC_RETOMAR = 0, PAC_PERDI, PAC_MARCAR, PAC_CENAS, PAC_AMBIENTE, PAC_N };
-static int acaoLista[PAC_N], nAcoes, acaoIdx;
-static int comFoco, comManual = -1, comAtualVisivel, ultimoNCom;
-// V-20 (fluxo05) / S-26: a linha "Nuvio Sense" abaixo da sinopse. Foco proprio
-// entre o comentario (acima) e a fileira de acoes (abaixo). O texto de contexto
-// vem dos fatos do Farol (engasgos nos ultimos 5 min), lidos 1x por segundo.
-static int senseFoco, senseVisivel, senseParadas;
-static Uint32 senseLidoT;
-int pausao_sense_engasgos(void) { return senseParadas >= 2; }
-static int acaoPendente;
-static int nesteProntoSubida;
+static int   acaoLista[PAC_N], nAcoes, acaoIdx;
+static int   focoZona;         // PAUSAO_FOCO_ACOES / PAUSAO_FOCO_SENSE / PAUSAO_FOCO_COM
+static int   comManual = -1, comAtualVisivel, ultimoNCom;
+static int   comAntIdx = -1, comCurIdx = -1;
+static float comFade = 1.0f;   // 0..1 crossfade de 350 ms entre comentarios (auto e manual)
+static float acaoFoco[PAC_N];
+static float senseFocoA;
+static float comFocoA;
+static int   acaoPendente;
+static int   sensePedido;
+static int   focoBarraPedido;
+static int   nesteProntoSubida;
+static int   semIlhaModo;      // P3-F10 (F11-08): suprime plrilha_pedir("Pausado")
+static char  senseTexto[160];  // resumo de estado exibido na Linha Nuvio Sense D6
+static int   senseAlerta;      // 1 = estado de alerta (ponto ambar em destaque)
+
+static int pausaoReduzido(void) {
+  return ajustes_animacoes_reduzidas() || anim_politica_reduzida;
+}
+
+static float pausaoFadeLinear(float atual, float alvo, float dt, float durMs) {
+  float passo;
+  if (durMs <= 0.0f) return alvo;
+  if (dt <= 0.0f) return atual;
+  passo = dt * (1000.0f / durMs);
+  if (alvo > atual) { atual += passo; if (atual >= alvo - 1e-4f) atual = alvo; }
+  else              { atual -= passo; if (atual <= alvo + 1e-4f) atual = alvo; }
+  return atual;
+}
 
 static void painelResetInteracao(void) {
+  int i;
   acaoIdx = 0;
-  comFoco = 0; senseFoco = 0;
+  focoZona = PAUSAO_FOCO_ACOES;
   comManual = -1;
   comAtualVisivel = 0;
+  comAntIdx = -1;
+  comCurIdx = -1;
+  comFade = 1.0f;
   ultimoNCom = 0;
   ambOverride = 0;
   acaoPendente = 0;
+  sensePedido = 0;
   nesteProntoSubida = 0;
+  senseFocoA = 0.0f;
+  comFocoA = 0.0f;
+  for (i = 0; i < PAC_N; i++) acaoFoco[i] = (i == 0) ? 1.0f : 0.0f;
 }
 
 // See pausao.h. Clearing `desdeQuando` makes pausao_atualizar re-arm from NOW
@@ -138,18 +159,155 @@ void pausao_fechar(void) {
   idItem[0] = 0;
   epLinha[0] = 0;
   epSinopse[0] = 0;
+  focoBarraPedido = 0;
+  semIlhaModo = 0;
+  senseTexto[0] = 0;
+  senseAlerta = 0;
   painelResetInteracao();
   nAcoes = 0;
 }
 
 int pausao_indice(void) { return cat_indice_vivo(idxItem, idItem); }
 
+void pausao_definir_sem_ilha(int semIlha) { semIlhaModo = semIlha ? 1 : 0; }
+int  pausao_sem_ilha(void) { return semIlhaModo; }
+
+void pausao_definir_sense(const char *resumo, int alerta) {
+  snprintf(senseTexto, sizeof senseTexto, "%s", resumo ? resumo : "");
+  senseAlerta = alerta ? 1 : 0;
+}
+
+int pausao_sense_consumir(void) {
+  int p = sensePedido;
+  sensePedido = 0;
+  if (p && acaoPendente == PAUSAO_SENSE) acaoPendente = 0;
+  return p;
+}
+
+int pausao_focar_barra_consumir(void) {
+  int p = focoBarraPedido;
+  focoBarraPedido = 0;
+  return p;
+}
+
+int   pausao_foco_zona(void)     { return focoZona; }
+int   pausao_foco_acao_idx(void) { return acaoIdx; }
+float pausao_anim_alfa(void)     { return anim; }
+float pausao_anim_desloc(void)   { return pausaoReduzido() ? 0.0f : (1.0f - anim) * (float)NV_MOTION_ENTER_DY; }
+int   pausao_ambiente_ativo(void){ return ambAlfa > 0.5f; }
+int   pausao_com_indice(void)    { return comManual >= 0 ? comManual : comAtualVisivel; }
+
+void pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
+                                 int temAmbiente, int nCom) {
+  nAcoes = 0;
+  acaoLista[nAcoes++] = PAC_RETOMAR;
+  if (temPerdi)    acaoLista[nAcoes++] = PAC_PERDI;
+  if (temMarcar)   acaoLista[nAcoes++] = PAC_MARCAR;
+  if (nCenas > 0)  acaoLista[nAcoes++] = PAC_CENAS;
+  if (temAmbiente) acaoLista[nAcoes++] = PAC_AMBIENTE;
+  if (acaoIdx < 0) acaoIdx = 0;
+  if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
+  ultimoNCom = nCom > 0 ? nCom : 0;
+  comProntos = ultimoNCom > 0;
+  if (ultimoNCom <= 1 && focoZona == PAUSAO_FOCO_COM) focoZona = PAUSAO_FOCO_ACOES;
+}
+
+// Copia um unico codepoint UTF-8 de `src` para `dst` (com maiuscula ASCII).
+// Devolve quantos bytes foram gravados em `dst`.
+static size_t copiarCodepointMaiusc(const char *src, char *dst, size_t livre) {
+  unsigned char c0;
+  size_t len = 1, i;
+  if (!src || !src[0] || livre < 2) return 0;
+  c0 = (unsigned char)src[0];
+  if (c0 < 0x80) {
+    dst[0] = (c0 >= 'a' && c0 <= 'z') ? (char)(c0 - 32) : (char)c0;
+    dst[1] = 0;
+    return 1;
+  }
+  if ((c0 & 0xE0) == 0xC0) len = 2;
+  else if ((c0 & 0xF0) == 0xE0) len = 3;
+  else if ((c0 & 0xF8) == 0xF0) len = 4;
+  else return 0; // byte de continuacao orfao: ignora com seguranca
+  if (len + 1 > livre) return 0;
+  for (i = 1; i < len; i++) {
+    if (!src[i] || (((unsigned char)src[i] & 0xC0) != 0x80)) return 0;
+  }
+  memcpy(dst, src, len);
+  dst[len] = 0;
+  return len;
+}
+
+void pausao_iniciais(const char *nome, char *out, size_t cap) {
+  const char *p, *prim = NULL, *ult = NULL;
+  size_t pos = 0;
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  if (!nome || !nome[0]) return;
+  p = nome;
+  while (*p) {
+    while (*p && (unsigned char)*p <= ' ') p++;
+    if (!*p) break;
+    if (!prim) prim = p;
+    ult = p;
+    while (*p && (unsigned char)*p > ' ') p++;
+  }
+  if (!prim) return;
+  pos += copiarCodepointMaiusc(prim, out + pos, cap - pos);
+  if (ult && ult != prim && pos + 1 < cap) {
+    pos += copiarCodepointMaiusc(ult, out + pos, cap - pos);
+  }
+  out[pos] = 0;
+}
+
+static void iniciarTrocaComentario(int novo) {
+  if (novo == comCurIdx) return;
+  if (comCurIdx >= 0) comAntIdx = comCurIdx;
+  comCurIdx = novo;
+  comFade = pausaoReduzido() ? 1.0f : 0.0f;
+}
+
+static void normalizarLinhaEp(char *out, size_t cap, const char *linhaEp, int temporada, int episodio) {
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  if (!linhaEp || !linhaEp[0]) {
+    if (episodio > 0 && temporada >= 0) snprintf(out, cap, "T%d:E%d", temporada, episodio);
+    return;
+  }
+  // F11-07 (P3): normaliza prefixo legado "S01E04" / "S1E4" / "T1E4" para "T%d:E%d".
+  if ((linhaEp[0] == 'S' || linhaEp[0] == 's' || linhaEp[0] == 'T' || linhaEp[0] == 't') &&
+      linhaEp[1] >= '0' && linhaEp[1] <= '9') {
+    const char *p = linhaEp + 1;
+    int t = 0, e = 0, ok = 1;
+    while (*p >= '0' && *p <= '9') {
+      int d = *p - '0';
+      if (t > 99999 || t > (INT_MAX - d) / 10) { ok = 0; break; }
+      t = t * 10 + d; p++;
+    }
+    if (ok && *p == ':') p++;
+    if (ok && (*p == 'E' || *p == 'e') && p[1] >= '0' && p[1] <= '9') {
+      p++;
+      while (*p >= '0' && *p <= '9') {
+        int d = *p - '0';
+        if (e > 99999 || e > (INT_MAX - d) / 10) { ok = 0; break; }
+        e = e * 10 + d; p++;
+      }
+      if (ok && (!*p || *p == ' ' || *p == '-' || (unsigned char)*p == 0xC2)) {
+        snprintf(out, cap, "T%d:E%d%s", t, e, p);
+        return;
+      }
+    }
+  }
+  snprintf(out, cap, "%s", linhaEp);
+}
+
 void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
                       const char *imdb, int temporada, int episodio,
                       const char *linhaEp, const char *sinopseEp) {
+  int red = pausaoReduzido();
+  int i;
   idxItem = idx;
   snprintf(idItem, sizeof idItem, "%s", imdb ? imdb : "");
-  snprintf(epLinha, sizeof epLinha, "%s", linhaEp ? linhaEp : "");
+  normalizarLinhaEp(epLinha, sizeof epLinha, linhaEp, temporada, episodio);
   snprintf(epSinopse, sizeof epSinopse, "%s", sinopseEp ? sinopseEp : "");
   epTemp = temporada; epEp = episodio;
   // As notas tambem sao pedidas na espera (resumo por IMDb, cache e fio proprios).
@@ -194,9 +352,38 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     }
   }
 
-  anim = anim_mola(anim, visivel ? 1.0f : 0.0f, dt,
-                   visivel ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-  if (!visivel && anim < 0.004f) anim = 0.0f;
+  // M5 entrada/saida: normal = mola dt-invariante (TELA/DESFOCO); reduzido =
+  // fade linear 120 ms sem deslocamento (nunca corte seco).
+  if (red) {
+    anim = pausaoFadeLinear(anim, visivel ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+  } else {
+    anim = anim_mola(anim, visivel ? 1.0f : 0.0f, dt,
+                     visivel ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
+    if (!visivel && anim < 0.004f) anim = 0.0f;
+    if (visivel && anim > 0.996f) anim = 1.0f;
+  }
+
+  // Foco interno (acoes IXmfO, Linha Sense D6, Comentario Trakt): mola FOCO/DESFOCO
+  // no modo normal, corte em 1 quadro no reduzido (contrato M5).
+  { float alvoSense = (visivel && focoZona == PAUSAO_FOCO_SENSE) ? 1.0f : 0.0f;
+    float alvoCom   = (visivel && focoZona == PAUSAO_FOCO_COM)   ? 1.0f : 0.0f;
+    senseFocoA = red ? alvoSense
+                     : anim_mola(senseFocoA, alvoSense, dt,
+                                 alvoSense > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    comFocoA   = red ? alvoCom
+                     : anim_mola(comFocoA, alvoCom, dt,
+                                 alvoCom > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    for (i = 0; i < PAC_N; i++) {
+      float alvoA = (visivel && focoZona == PAUSAO_FOCO_ACOES && i == acaoIdx) ? 1.0f : 0.0f;
+      acaoFoco[i] = red ? alvoA
+                        : anim_mola(acaoFoco[i], alvoA, dt,
+                                    alvoA > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    } }
+
+  // Crossfade de 350 ms entre comentarios (automatico a cada 6500 ms e manual <-/->).
+  if (comFade < 1.0f) {
+    comFade = red ? 1.0f : pausaoFadeLinear(comFade, 1.0f, dt, PAUSAO_COM_FADE);
+  }
 
   // TELA AMBIENTE. A mesma url e o mesmo pedido da tela de carga do player
   // (tex_obter_hero(artehero_url)): no caso comum a textura ja esta no cache e
@@ -208,14 +395,15 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     int liga = ajustes_pausa_ambiente();
     if (ambOverride > 0) {
       GLuint t = (liga && arte && arte[0]) ? tex_obter_hero(arte) : 0;
-      ambAlfa = t ? anim_mola(ambAlfa, 1.0f, dt, NV_MOLA_FOCO)
-                  : anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
+      float alvo = t ? 1.0f : 0.0f;
+      ambAlfa = red ? alvo : anim_mola(ambAlfa, alvo, dt, t ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     } else if (ambOverride < 0) {
-      ambAlfa = anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
+      ambAlfa = red ? 0.0f : anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
       if (ambAlfa < 0.004f) ambAlfa = 0.0f;
     } else {
       GLuint t = ambiente_pedir(ms, liga, arte && arte[0]) ? tex_obter_hero(arte) : 0;
-      ambAlfa = ambiente_passo(&amb, agora, ms, liga, t != 0);
+      float aPasso = ambiente_passo(&amb, agora, ms, liga, t != 0);
+      ambAlfa = red ? (aPasso > 0.0f ? 1.0f : 0.0f) : aPasso;
     }
   } else {
     ambiente_zerar(&amb);
@@ -231,14 +419,18 @@ int pausao_visivel(void) { return visivel; }
 int pausao_consumir_acao(void) {
   int a = acaoPendente;
   acaoPendente = 0;
+  if (a == PAUSAO_SENSE) sensePedido = 0;
   return a;
 }
 
 static void passoComentario(int d) {
+  int base, novo;
   if (ultimoNCom <= 1) return;
-  int base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
-  comManual = (base + d + ultimoNCom) % ultimoNCom;
-  comFoco = 1;
+  base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
+  novo = (base + d + ultimoNCom) % ultimoNCom;
+  comManual = novo;
+  focoZona = PAUSAO_FOCO_COM;
+  iniciarTrocaComentario(novo);
 }
 
 int pausao_evento(const SDL_Event *e) {
@@ -257,74 +449,84 @@ int pausao_evento(const SDL_Event *e) {
     return PAUSAO_RETOMAR;
   }
 
-  if (senseFoco && (k == SDLK_LEFT || k == SDLK_RIGHT)) return PAUSAO_INTERNO;
-  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
-    int d = (k == SDLK_RIGHT) ? 1 : -1;
-    if (comFoco && ultimoNCom > 1) {
-      passoComentario(d);
-      return PAUSAO_INTERNO;
-    }
-    if (nAcoes > 1) {
-      int prox = acaoIdx + d;
-      if (prox >= 0 && prox < nAcoes) acaoIdx = prox;
-      return PAUSAO_INTERNO;
-    }
-    visivel = 0;
-    desdeQuando = 0;
-    painelResetInteracao();
-    return PAUSAO_CONSUMIU;
-  }
-
-  // Ordem visual de baixo para cima: acoes -> comentario -> Nuvio Sense.
-  if (k == SDLK_UP) {
-    if (senseFoco) return PAUSAO_INTERNO;
-    if (comFoco) { if (senseVisivel) { comFoco = 0; senseFoco = 1; } return PAUSAO_INTERNO; }
-    if (ultimoNCom > 1) {
-      comFoco = 1;
-      if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
-      return PAUSAO_INTERNO;
-    }
-    if (senseVisivel) senseFoco = 1;
+  // Modo Ambiente (F11-09): a pilula "Ver quadro" esta em foco; OK devolve o quadro P3.
+  if (ambAlfa > 0.5f && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
+    ambOverride = -1;
     return PAUSAO_INTERNO;
   }
 
-  if (k == SDLK_DOWN) {
-    if (senseFoco) {
-      senseFoco = 0;
-      if (ultimoNCom > 1) {
-        comFoco = 1;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = (k == SDLK_RIGHT) ? 1 : -1;
+    if (focoZona == PAUSAO_FOCO_COM) {
+      if (ultimoNCom > 1) passoComentario(d);
+      return PAUSAO_INTERNO;
+    }
+    if (focoZona == PAUSAO_FOCO_SENSE) {
+      if (d > 0 && ultimoNCom > 1) {
+        focoZona = PAUSAO_FOCO_COM;
         if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
       }
       return PAUSAO_INTERNO;
     }
-    if (comFoco) { comFoco = 0; return PAUSAO_INTERNO; }
+    // Fileira de 5 acoes IXmfO: presa nas extremidades (nunca derruba nem envolve).
+    if (nAcoes > 0) {
+      int prox = acaoIdx + d;
+      if (prox >= 0 && prox < nAcoes) acaoIdx = prox;
+    }
+    return PAUSAO_INTERNO;
+  }
+
+  if (k == SDLK_UP) {
+    if (focoZona == PAUSAO_FOCO_ACOES) {
+      int ac = (nAcoes > 0 && acaoIdx >= 0 && acaoIdx < nAcoes) ? acaoLista[acaoIdx] : PAC_RETOMAR;
+      int metadeDir = (ac == PAC_CENAS || ac == PAC_AMBIENTE || acaoIdx >= 3);
+      if (metadeDir && ultimoNCom > 1) {
+        focoZona = PAUSAO_FOCO_COM;
+        if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
+      } else {
+        focoZona = PAUSAO_FOCO_SENSE;
+      }
+    }
+    return PAUSAO_INTERNO;
+  }
+
+  if (k == SDLK_DOWN) {
+    if (focoZona == PAUSAO_FOCO_SENSE || focoZona == PAUSAO_FOCO_COM) {
+      focoZona = PAUSAO_FOCO_ACOES;
+      return PAUSAO_INTERNO;
+    }
+    // Seta Baixo das acoes derruba P3 (180 ms) e sinaliza focar a barra no OSD.
     visivel = 0;
     desdeQuando = 0;
     painelResetInteracao();
+    focoBarraPedido = 1;
     return PAUSAO_CONSUMIU;
   }
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    if (senseFoco) return e->key.repeat ? PAUSAO_INTERNO : PAUSAO_SENSE;
-    if (comFoco && ultimoNCom > 1) {
-      passoComentario(1);
+    if (focoZona == PAUSAO_FOCO_SENSE) {
+      sensePedido = 1;
+      return PAUSAO_SENSE;
+    }
+    if (focoZona == PAUSAO_FOCO_COM) {
+      if (ultimoNCom > 1) passoComentario(1);
       return PAUSAO_INTERNO;
     }
-    int ac = (nAcoes > 0 && acaoIdx >= 0 && acaoIdx < nAcoes) ? acaoLista[acaoIdx] : PAC_RETOMAR;
-    switch (ac) {
-      case PAC_PERDI:  return PAUSAO_PERDI;
-      case PAC_MARCAR: return PAUSAO_MARCAR_CENA;
-      case PAC_CENAS:  return PAUSAO_CENAS;
-      case PAC_AMBIENTE:
-        ambOverride = (ambAlfa > 0.5f) ? -1 : 1;
-        return PAUSAO_INTERNO;
-      case PAC_RETOMAR:
-      default:
-        visivel = 0;
-        desdeQuando = 0;
-        painelResetInteracao();
-        return PAUSAO_RETOMAR;
-    }
+    { int ac = (nAcoes > 0 && acaoIdx >= 0 && acaoIdx < nAcoes) ? acaoLista[acaoIdx] : PAC_RETOMAR;
+      switch (ac) {
+        case PAC_PERDI:  return PAUSAO_PERDI;
+        case PAC_MARCAR: return PAUSAO_MARCAR_CENA;
+        case PAC_CENAS:  return PAUSAO_CENAS;
+        case PAC_AMBIENTE:
+          ambOverride = (ambAlfa > 0.5f) ? -1 : 1;
+          return PAUSAO_INTERNO;
+        case PAC_RETOMAR:
+        default:
+          visivel = 0;
+          desdeQuando = 0;
+          painelResetInteracao();
+          return PAUSAO_RETOMAR;
+      } }
   }
 
   visivel = 0;
@@ -332,7 +534,7 @@ int pausao_evento(const SDL_Event *e) {
   painelResetInteracao();
 
   // Qualquer outra tecla (:22218): derruba o painel e devolve os controles. O
-  // relogio dos 5s recomeca sozinho no proximo `pausao_atualizar`, porque
+  // relogio dos 4s recomeca sozinho no proximo `pausao_atualizar`, porque
   // `desdeQuando` foi zerado — que e o `schedulePauseOverlay()` do web.
   return PAUSAO_CONSUMIU;
 }
@@ -340,19 +542,18 @@ int pausao_evento(const SDL_Event *e) {
 // O SELO "Pausado" (pilula de 56 px com o icone). Publico desde 29/09/2026: o
 // OSD do canal ao vivo pausado usa este mesmo selo, e nao um parecido.
 float pausao_selo(float x, float y, int direita, float a) {
-  TxtLinha lp = txt_linha(TXT_PLR_CORPO, i18n("Pausado"), 246, 247, 250, 255);
+  TxtLinha lp = txt_linha(TXT_PLR_CORPO, i18n("Pausado"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   float d = PAUSAO_SELO_H, pw = d + 18.0f + (float)lp.w + 26.0f;
   GfxRect pil, ic;
   if (direita) x -= pw;
   pil = (GfxRect){ x, y, pw, d };
   ic  = (GfxRect){ x + 8.0f, y + 8.0f, d - 16.0f, d - 16.0f };
   if (ajustes_vidro()) gfx_vidro_painel(pil, 0.5f, 0.55f, a);
-  else                 gfx_cor(pil, 0.5f, 1, 1, 1, 0.16f * a);
-  gfx_icone(ic, "pause", 0.96f, 0.96f, 0.96f, 0.94f * a);
+  else                 gfx_cor(pil, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.16f * a);
+  gfx_icone(ic, "pause", GFX_TOK_RGB(NV_C_GLASS_FG), 0.94f * a);
   txt_desenhar_alpha(lp, x + d + 6.0f, y + (d - (float)lp.h) * 0.5f, a);
   return pw;
 }
-
 
 // Os campos da meta do catalogo com o ponto de 4 px entre eles (21/400 a 66%).
 static float metaPontos(const char *meta, float x, float y, float maxW, float a) {
@@ -366,9 +567,10 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
     f = strstr(q, " \xc2\xb7 ");
     if (f) *f = 0;
     if (!*q) { q = f ? f + 4 : NULL; continue; }   // campo vazio: sem ponto solto
-    l = txt_linha(TXT_CAPTION2, q, 243, 242, 239, 168);
+    l = txt_linha(TXT_CAPTION2, q, GFX_TOK_BYTES(NV_C_GLASS_FG), 168);
     if (!prim) {
-      gfx_cor((GfxRect){ x + 10.0f, y + l.h * 0.5f - 2.0f, 4.0f, 4.0f }, 0.5f, 0.953f, 0.949f, 0.937f, 0.40f * a);
+      gfx_cor((GfxRect){ x + 10.0f, y + l.h * 0.5f - 2.0f, 4.0f, 4.0f }, 0.5f,
+              GFX_TOK_RGB(NV_C_GLASS_FG), 0.40f * a);
       x += 24.0f;
     }
     if (x + l.w > x0 + maxW) break;
@@ -380,20 +582,18 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
 }
 
 // PONTEIRO (#99): alvo de fundo na tela inteira para manter a ficha clicavel;
-// as pilulas de acao e setas de comentario registradas depois vencem nos pontos delas.
+// as pilulas de acao, linha Sense e setas de comentario registradas depois vencem.
 static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
-// Clique no fundo (fora de qualquer pilula): retomar, nao ativar o botao em
-// foco. Sem `ativar` proprio o clique vira um OK sintetico (ponteiro.c) e o
-// painel disparava a acao focada — "Marcar cena" em vez de voltar a tocar.
 static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
-static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; senseFoco = 0; } }
-static void ponteiroSenseFocar(int idx, int b) { (void)idx; (void)b; if (visivel) { senseFoco = 1; comFoco = 0; } }
-static void ponteiroSenseAtivar(int idx, int b) { (void)idx; (void)b; if (visivel) { senseFoco = 1; comFoco = 0; acaoPendente = PAUSAO_SENSE; } }
+static void ponteiroAcaoFocar(int idx, int b) {
+  (void)b;
+  if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; focoZona = PAUSAO_FOCO_ACOES; }
+}
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
   (void)b;
   if (!visivel || idx < 0 || idx >= nAcoes) return;
-  acaoIdx = idx; comFoco = 0;
+  acaoIdx = idx; focoZona = PAUSAO_FOCO_ACOES;
   ac = acaoLista[idx];
   switch (ac) {
     case PAC_AMBIENTE: ambOverride = (ambAlfa > 0.5f) ? -1 : 1; break;
@@ -404,7 +604,17 @@ static void ponteiroAcaoAtivar(int idx, int b) {
     default:           acaoPendente = PAUSAO_RETOMAR; break;
   }
 }
+static void ponteiroSenseFocar(int a, int b) { (void)a; (void)b; if (visivel) focoZona = PAUSAO_FOCO_SENSE; }
+static void ponteiroSenseAtivar(int a, int b) {
+  (void)a; (void)b;
+  if (!visivel) return;
+  focoZona = PAUSAO_FOCO_SENSE;
+  sensePedido = 1;
+  acaoPendente = PAUSAO_SENSE;
+}
+static void ponteiroComFocar(int a, int b) { (void)a; (void)b; if (visivel && ultimoNCom > 1) focoZona = PAUSAO_FOCO_COM; }
 static void ponteiroComPasso(int d, int b) { (void)b; if (visivel) passoComentario(d); }
+static void ponteiroVerQuadro(int a, int b) { (void)a; (void)b; if (visivel) ambOverride = -1; }
 
 static int nomesIguais(const char *a, const char *b) {
   while (*a && *b) {
@@ -421,6 +631,167 @@ typedef struct {
   int convidado;
 } PausaoPessoa;
 
+// Desenha a Linha Nuvio Sense D6 (uDcOk, 728 x 56 px): mantem superficie em
+// repouso (Vidro/Solido, zero hex literal), eleva brilho/aurora e escala 1.025
+// ao redor do centro no foco.
+static void desenharLinhaSense(float x, float y, float w, float a) {
+  float f = senseFocoA;
+  float esc = 1.0f + 0.025f * f;
+  float sw = w * esc, sh = PAUSAO_SENSE_H * esc;
+  float cx = x + w * 0.5f, cy = y + PAUSAO_SENSE_H * 0.5f;
+  GfxRect r = { cx - sw * 0.5f, cy - sh * 0.5f, sw, sh };
+  int vid = ajustes_vidro();
+  float orbX, orbY;
+  GfxRect orb;
+  const char *msg = senseTexto[0] ? senseTexto : i18n("Diagnóstico do Nuvio Sense");
+  TxtLinha lNome, lMsg;
+  float tx, maxMsgW;
+
+  if (a <= 0.004f) return;
+
+  // Sombra/brilho azul no foco ($sense-glow-focus).
+  if (f > 0.01f) {
+    gfx_rect((GfxRect){ r.x - 18.0f, r.y - 10.0f, r.w + 36.0f, r.h + 26.0f }, 0, GFX_SOMBRA,
+             1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.28f * f * a);
+  }
+
+  // Superficie em repouso + elevacao no foco (Vidro e Solido por tokens NV_C_*).
+  if (vid) {
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), (0.68f + 0.14f * f) * a);
+    if (f > 0.01f)
+      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * 0.58f * f * a);
+  } else {
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+    if (f > 0.01f)
+      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 0.90f * f * a);
+  }
+
+  // Aurora sutil em repouso, mais viva no foco (u_focus 0 -> 1.9).
+  { float au = (0.16f + 0.24f * f) * a;
+    gfx_luz_canto(r, 0.5f, 38.0f, r.h * 0.5f, 160.0f, GFX_TOK_RGB(NV_C_SENSE_BLUE), au);
+    gfx_luz_canto(r, 0.5f, r.w * 0.38f, r.h * 0.25f, 190.0f, GFX_TOK_RGB(NV_C_SENSE_VIOLET), au * 0.78f);
+    gfx_luz_canto(r, 0.5f, r.w * 0.78f, r.h * 0.75f, 170.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), au * 0.62f); }
+
+  // Fio sutil de borda (NV_C_STROKE_SOFT em repouso, mais claro no foco).
+  gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+           (GFX_TOK_A(NV_C_STROKE_SOFT) + 0.28f * f) * a);
+
+  // Gota Nuvio Sense 26 px + brilho suave.
+  orbX = r.x + 15.0f;
+  orbY = cy - PAUSAO_SENSE_ORB * 0.5f;
+  orb = (GfxRect){ orbX, orbY, PAUSAO_SENSE_ORB, PAUSAO_SENSE_ORB };
+  gfx_rect((GfxRect){ orb.x - 8.0f, orb.y - 8.0f, orb.w + 16.0f, orb.h + 16.0f }, 0, GFX_SOMBRA,
+           1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), (0.35f + 0.25f * f) * a);
+  gfx_cor(orb, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.94f * a);
+  gfx_luz_canto(orb, 0.5f, 7.0f, 7.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.85f * a);
+  gfx_luz_canto(orb, 0.5f, 20.0f, 20.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.76f * a);
+
+  // Nome "Nuvio Sense".
+  tx = orb.x + orb.w + 12.0f;
+  lNome = txt_linha(TXT_G19M, i18n("Nuvio Sense"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  txt_desenhar_alpha(lNome, tx, cy - (float)lNome.h * 0.5f, (0.94f + 0.06f * f) * a);
+  tx += (float)lNome.w + 12.0f;
+
+  // Ponto de estado (NV_C_AMBER / token warn).
+  { float dotD = 6.0f;
+    float glowA = senseAlerta ? 0.60f : 0.35f;
+    gfx_rect((GfxRect){ tx - 4.0f, cy - dotD * 0.5f - 4.0f, dotD + 8.0f, dotD + 8.0f }, 0, GFX_SOMBRA,
+             1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_AMBER), glowA * a);
+    gfx_cor((GfxRect){ tx, cy - dotD * 0.5f, dotD, dotD }, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
+    tx += dotD + 10.0f; }
+
+  // Texto de estado truncado antes do chevron.
+  maxMsgW = (r.x + r.w - 44.0f) - tx;
+  if (maxMsgW > 40.0f) {
+    lMsg = txt_linha_corta(TXT_CAPTION2, msg,
+                           GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, maxMsgW);
+    txt_desenhar_alpha(lMsg, tx, cy - (float)lMsg.h * 0.5f, (0.76f + 0.22f * f) * a);
+  }
+
+  // Chevron ">" a direita.
+  gfx_icone((GfxRect){ r.x + r.w - 34.0f, cy - 9.0f, 18.0f, 18.0f },
+            "pl_chevron-right", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (0.62f + 0.36f * f) * a);
+
+  if (visivel) {
+    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroSenseFocar, ponteiroSenseAtivar, 0, 0);
+  }
+}
+
+// Desenha UM comentario Trakt (fh5Fj) na coluna direita sem placa em repouso;
+// no foco, a placa $glass-fg-38 (x1020..1844) e as setas < > surgem sem mover
+// nenhuma quebra de linha.
+static void desenharTextoComentario(const PcComentario *cm, int idx, int nCom,
+                                    float x, float y, float w, float ca,
+                                    float focoA, float progresso) {
+  char cab[64], rodape[128], notaBuf[16], quote[PC_TEXTO + 16];
+  TxtLinha lCab, lNota = {0}, lRod;
+  float fA = focoA;
+  float yQuote = y + 32.0f;
+  float yRod = y + PAUSAO_COM_H - 22.0f;
+
+  if (!cm || ca <= 0.004f) return;
+
+  // Cabecalho: "Trakt · 2 de 6" + (< > no foco) a esquerda, "9/10" a direita.
+  { char idxBuf[32];
+    snprintf(idxBuf, sizeof idxBuf, i18n("%d de %d"), idx + 1, nCom);
+    snprintf(cab, sizeof cab, "%s \xc2\xb7 %s", i18n("Trakt"), idxBuf); }
+  lCab = txt_linha(TXT_CAPTION2, cab, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  txt_desenhar_alpha(lCab, x, y, ca * (0.66f + 0.32f * fA));
+
+  // Setas < > apenas no foco (sem deslocar texto ou quebras).
+  if (nCom > 1 && fA > 0.01f) {
+    float ax = x + (float)lCab.w + 12.0f;
+    float ay = y + ((float)lCab.h - 16.0f) * 0.5f;
+    GfxRect rAnt = { ax, ay, 16.0f, 16.0f };
+    GfxRect rProx = { ax + 22.0f, ay, 16.0f, 16.0f };
+    gfx_icone(rAnt, "pl_chevron-left", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ca * fA * 0.92f);
+    gfx_icone(rProx, "pl_chevron-right", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ca * fA * 0.92f);
+    if (visivel) {
+      ponteiro_alvo(rAnt.x - 6.0f, rAnt.y - 6.0f, rAnt.w + 12.0f, rAnt.h + 12.0f,
+                    ponteiroComFocar, ponteiroComPasso, -1, 0);
+      ponteiro_alvo(rProx.x - 6.0f, rProx.y - 6.0f, rProx.w + 12.0f, rProx.h + 12.0f,
+                    ponteiroComFocar, ponteiroComPasso, 1, 0);
+    }
+  }
+
+  if (cm->nota > 0) {
+    snprintf(notaBuf, sizeof notaBuf, "%d/10", cm->nota);
+    lNota = txt_linha(TXT_CAPTION2, notaBuf, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    txt_desenhar_alpha(lNota, x + w - (float)lNota.w, y, ca * (0.72f + 0.26f * fA));
+  }
+
+  // Citacao em 2 linhas fixas.
+  snprintf(quote, sizeof quote, "\xE2\x80\x9C%s\xE2\x80\x9D", cm->texto);
+  agendaui_sinopse(TXT_DET_META2, quote, x, yQuote, w, 32.0f,
+                   PAUSAO_COM_LINHAS, GFX_TOK_BYTES(NV_C_GLASS_FG), ca * 0.95f);
+
+  // Rodape: "marcus.l · 214 curtidas · PT" + barra de timer a direita.
+  { char curtBuf[48], langBuf[16] = "";
+    snprintf(curtBuf, sizeof curtBuf, i18n("%d curtidas"), cm->curtidas);
+    if (cm->lingua[0]) {
+      char tag[8];
+      size_t q;
+      for (q = 0; q < sizeof tag - 1 && cm->lingua[q]; q++)
+        tag[q] = (char)((cm->lingua[q] >= 'a' && cm->lingua[q] <= 'z') ? cm->lingua[q] - 32 : cm->lingua[q]);
+      tag[q] = 0;
+      snprintf(langBuf, sizeof langBuf, " \xc2\xb7 %s", tag);
+    }
+    snprintf(rodape, sizeof rodape, "%s \xc2\xb7 %s%s",
+             cm->autor[0] ? cm->autor : "Trakt", curtBuf, langBuf);
+    lRod = txt_linha_corta(TXT_CAPTION2, rodape, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, w - 120.0f);
+    txt_desenhar_alpha(lRod, x, yRod, ca * (0.62f + 0.34f * fA)); }
+
+  if (nCom > 1) {
+    float tw = 96.0f, th = 2.0f;
+    float tx = x + w - tw, ty = yRod + (float)lRod.h * 0.5f - th * 0.5f;
+    float p = anim_clamp(progresso, 0.0f, 1.0f);
+    gfx_cor((GfxRect){ tx, ty, tw, th }, 0.5f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+            GFX_TOK_A(NV_C_STROKE_SOFT) * ca);
+    if (tw * p > 1.0f)
+      gfx_cor((GfxRect){ tx, ty, tw * p, th }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.88f * ca);
+  }
+}
+
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
@@ -428,9 +799,12 @@ void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
   pausao_desenharCorpo_(agora, cena);
   ESCALA_FIM();
 }
+
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   const CatItem *c;
-  float a = anim, y, sobe, alt = 0.0f, hSin = 0.0f, hMeta = 0.0f, lw = 0.0f, lh = 0.0f;
+  float a = anim, sobe, altEsq = 0.0f, altDir = 0.0f, hSin = 0.0f, hMeta = 0.0f, lw = 0.0f, lh = 0.0f;
+  float panelA, ambA, colEsqW, colDirX, colDirW;
+  int duasColunas, semIlha;
   const char *marca, *sin;
   GLuint logo = 0;
   TxtLinha lEp = { 0 };
@@ -444,53 +818,129 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   if (visivel) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, ponteiroFicha, ponteiroFichaRetomar, 0, 0);
   // PELO TITULO, e nao so pelo indice (#190): uma troca de bloco entre o
   // pausao_atualizar e este desenho poe outro titulo na mesma posicao.
-  { int i = cat_indice_vivo(idxItem, idItem);
-    if (i < 0) return;
-    idxItem = i; }
+  { int idxVivo = cat_indice_vivo(idxItem, idItem);
+    if (idxVivo < 0) return;
+    idxItem = idxVivo; }
   c = cat_item(idxItem);
   if (!c) return;
 
-  // --- TELA AMBIENTE: a arte do titulo cobre o quadro congelado, PARADA (o
-  // movimento lento tremia na TV, ver descanso.c). Os veus de baixo sao os
-  // mesmos, entao a ficha le igual sobre o quadro ou sobre a arte.
-  if (ambAlfa > 0.004f && c->backdrop[0]) {
+  ambA = anim_clamp(ambAlfa, 0.0f, 1.0f);
+  panelA = a * (1.0f - ambA);
+  semIlha = semIlhaModo || (cena && cena->semIlha);
+
+  // --- TELA AMBIENTE: a arte do titulo cobre o quadro congelado, PARADA ------
+  if (ambA > 0.004f && c->backdrop[0]) {
     const char *arte = artehero_url(c);
     GLuint t = arte && arte[0] ? tex_obter_hero(arte) : 0;
     if (t) {
       gfx_tex_aspect_atual = tex_aspecto(arte);
       gfx_card_forcar_cover_atual = 1.0f;
-      gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, ambAlfa * a);
+      gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, ambA * a);
       gfx_card_forcar_cover_atual = 0.0f;
       gfx_tex_aspect_atual = 0.0f;
     }
   }
 
-  // --- VEUS: o degrade da esquerda (.78 -> 0 a 80%) e o leve de baixo, pelo
-  // shader com dither. A arte continua viva a direita.
-  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 2, 0.0f, 0.80f, 0.78f * a);
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
+  // --- VEUS P3 (sem divisor horizontal): veu de tela 30% Vidro / 42% Solido +
+  // veu de borda 520 px numa passada unica com dither (gfx_veu_css_base). -----
+  { int vid = ajustes_vidro();
+    unsigned veuTelaTok = vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    float baseA = GFX_TOK_A(veuTelaTok) * panelA;
+    float bordaH = ambA > 0.5f ? 360.0f : PAUSAO_VEU_BORDA;
+    float bordaFim = anim_clamp(bordaH / (NV_TELA_H > 1.0f ? NV_TELA_H : 1080.0f), 0.15f, 1.0f);
+    float bordaA = (ambA > 0.5f ? 0.68f : 0.85f) * a;
+    gfx_veu_css_base((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0,
+                     vid ? 1.15f : 0.90f, bordaFim, bordaA, baseA); }
 
-  // --- A PILULA DA ILHA diz "Pausado" (nao sobrescreve avisos ou paineis da ilha) ----
-  if (visivel && !(cena && cena->temAviso)) { PlrIlhaPedido p;
+  // --- A PILULA DA ILHA diz "Pausado" (suprimida em P3-F10 sem Ilha ou sem relogio) ---
+  if (visivel && !semIlha && ajustes_relogio_ligado() && !(cena && cena->temAviso)) {
+    PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
     p.icone = "pl_pause-f"; p.texto = i18n("Pausado");
-    plrilha_pedir(&p); }
+    plrilha_pedir(&p);
+  }
 
-  // --- FICHA: medida antes, ancorada na base -----------------------------------
+  // --- LOGO (usado tanto no P3 completo quanto no modo Ambiente) -------------
   marca = artehero_logo_sessao(c);
   logo = marca ? tex_obter_larg_qualquer(marca, 420) : 0;
   if (logo) {
     float ar = tex_aspecto(marca);
     lw = 420.0f; lh = ar > 0.0f ? lw / ar : 120.0f;
     if (lh > 120.0f) { lh = 120.0f; lw = lh * ar; }
-  } else lh = (float)txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, PAUSAO_LARG).h;
-  alt = 18.0f + 18.0f + lh;                         // kicker + vao + logo
-  if (epLinha[0]) {
-    lEp = txt_linha_corta(TXT_G30B, epLinha, 243, 242, 239, 255, PAUSAO_LARG);
-    temEp = 1;
-    alt += 20.0f + (float)lEp.h;
+  } else {
+    lh = (float)txt_linha_corta(TXT_TITULO2, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, PAUSAO_LARG).h;
   }
-  if (c->meta[0]) { hMeta = 25.0f; alt += 12.0f + hMeta; }
+
+  // --- MODO AMBIENTE (F11-09 · hcBxI): tela limpa + titulo base-esq + "Ver quadro" base-dir ---
+  if (ambA > 0.004f) {
+    float aa = a * ambA;
+    float yAmbBase = NV_TELA_H - 92.0f;
+    char infoAmb[280] = "";
+    char t1[24] = "", d[24] = "";
+    if (cena && cena->dur > 0.0f) {
+      plrui_tempo(t1, sizeof t1, cena->pos);
+      plrui_tempo(d, sizeof d, cena->dur);
+    }
+    if (epLinha[0] && t1[0]) snprintf(infoAmb, sizeof infoAmb, "%s \xc2\xb7 %s / %s", epLinha, t1, d);
+    else if (epLinha[0])     snprintf(infoAmb, sizeof infoAmb, "%s", epLinha);
+    else if (t1[0])          snprintf(infoAmb, sizeof infoAmb, "%s / %s", t1, d);
+
+    // Logo + linha ep/tempo no canto inferior esquerdo.
+    { float subH = infoAmb[0] ? 26.0f : 0.0f;
+      float ly = yAmbBase - subH - (subH > 0.0f ? 10.0f : 0.0f) - lh * 0.82f;
+      if (logo) {
+        gfx_rect((GfxRect){ PAUSAO_X, ly, lw * 0.82f, lh * 0.82f }, logo,
+                 tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0,
+                 GFX_TOK_RGB(NV_C_GLASS_FG), aa);
+      } else {
+        TxtLinha lt = txt_linha_corta(TXT_TITULO2, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, PAUSAO_LARG);
+        txt_desenhar_alpha(lt, PAUSAO_X, ly, aa);
+      }
+      if (infoAmb[0]) {
+        TxtLinha ls = txt_linha_corta(TXT_CAPTION2, infoAmb, GFX_TOK_BYTES(NV_C_GLASS_FG), 230, PAUSAO_LARG);
+        txt_desenhar_alpha(ls, PAUSAO_X, yAmbBase - (float)ls.h, aa);
+      } }
+
+    // Pilula IXmfO 48 px "Ver quadro" (foco alto contraste no canto inferior direito).
+    { const char *rot = i18n("Ver quadro");
+      TxtLinha tl = txt_linha(TXT_G20B, rot, GFX_TOK_BYTES(NV_C_GLASS_BG), 255);
+      float pw = 20.0f + 20.0f + 10.0f + (float)tl.w + 22.0f;
+      float px = NV_TELA_W - PAUSAO_X - pw;
+      float py = NV_TELA_H - 128.0f;
+      GfxRect rp = { px, py, pw, PAUSAO_ACOES_H };
+      gfx_rect((GfxRect){ rp.x - 16.0f, rp.y - 6.0f, rp.w + 32.0f, rp.h + 26.0f }, 0, GFX_SOMBRA,
+               1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), 0.65f * aa);
+      gfx_cor(rp, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), aa);
+      gfx_icone((GfxRect){ rp.x + 20.0f, rp.y + (PAUSAO_ACOES_H - 20.0f) * 0.5f, 20.0f, 20.0f },
+                "aj_eye", GFX_TOK_RGB(NV_C_GLASS_BG), aa);
+      txt_desenhar_alpha(tl, rp.x + 20.0f + 20.0f + 10.0f,
+                         rp.y + (PAUSAO_ACOES_H - (float)tl.h) * 0.5f, aa);
+      if (visivel && ambA > 0.5f) {
+        ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, NULL, ponteiroVerQuadro, 0, 0);
+      } }
+  }
+
+  // Lista de acoes sempre atualizada para navegacao.
+  nAcoes = 0;
+  acaoLista[nAcoes++] = PAC_RETOMAR;
+  if (cena && cena->temPerdi) acaoLista[nAcoes++] = PAC_PERDI;
+  if (cena && cena->temMarcar) acaoLista[nAcoes++] = PAC_MARCAR;
+  if (cena && cena->nCenas > 0) acaoLista[nAcoes++] = PAC_CENAS;
+  if (ajustes_pausa_ambiente() && c->backdrop[0]) acaoLista[nAcoes++] = PAC_AMBIENTE;
+  if (acaoIdx < 0) acaoIdx = 0;
+  if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
+
+  if (panelA <= 0.004f) return;
+
+  // --- LAYOUT P3 COMPLETO (2 colunas quando tela virtual >= 1500 px) ---------
+  duasColunas = (NV_TELA_W >= 1500.0f);
+  colEsqW = duasColunas ? (PAUSAO_COL_DIR_X - PAUSAO_X - 44.0f) : PAUSAO_LARG;
+  if (colEsqW > PAUSAO_LARG) colEsqW = PAUSAO_LARG;
+  if (colEsqW > NV_TELA_W - 2.0f * PAUSAO_X) colEsqW = NV_TELA_W - 2.0f * PAUSAO_X;
+  colDirX = PAUSAO_COL_DIR_X;
+  colDirW = NV_TELA_W - PAUSAO_X - colDirX;
+
+  // Notas D39 (bloco preservado para compatibilidade com tests/pausao_ratings.py).
   { int f, cru[EX_NFONTES];
     unsigned char querer[EX_NFONTES];
     float disp = PAUSAO_LARG;
@@ -524,15 +974,29 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     do {
       notasui_planejar(&notas, cru, disp, 0.0f, querer);
       disp -= 16.0f;
-    } while (notas.n > 0 && notasui_plano_largura(&notas, PAUSAO_NOTAS_VAO) > PAUSAO_LARG);
-    notasui_modo_icone(0);
-    if (notas.n > 0) alt += 14.0f + PAUSAO_NOTAS_H; }
+    } while (notas.n > 0 && notasui_plano_largura(&notas, PAUSAO_NOTAS_VAO) > colEsqW);
+    notasui_modo_icone(0); }
+
+  // Mede altura da coluna esquerda (ep/meta -> logo -> notas D39 -> sinopse -> Linha Sense D6).
+  if (epLinha[0]) {
+    lEp = txt_linha_corta(TXT_CAPTION2, epLinha, GFX_TOK_BYTES(NV_C_GLASS_FG), 210, colEsqW);
+    temEp = 1;
+    altEsq += (float)lEp.h + 10.0f;
+  } else if (c->meta[0]) {
+    hMeta = 24.0f;
+    altEsq += hMeta + 10.0f;
+  }
+  altEsq += lh;
+  if (notas.n > 0) altEsq += 14.0f + PAUSAO_NOTAS_H;
   sin = epSinopse[0] ? epSinopse : c->sinopse;
   if (sin[0]) {
     hSin = sinopse_bloco_corta(TXT_DET_META2, sin, 0, 0, 0, -1.0f, 0.0f,
-                           PAUSAO_LARG, PAUSAO_LD_SIN, 0.0f, PAUSAO_SIN_LINHAS);
-    alt += 16.0f + hSin;
+                               colEsqW, PAUSAO_LD_SIN, 0.0f, PAUSAO_SIN_LINHAS);
+    altEsq += 16.0f + hSin;
   }
+  altEsq += 20.0f + PAUSAO_SENSE_H; // Linha Nuvio Sense D6
+
+  // Elenco + convidados + comentarios Trakt (coluna direita).
   for (i = 0; i < c->nElenco && i < PAUSAO_ELENCO_MAX; i++) {
     if (!c->elenco[i].nome[0]) continue;
     pessoas[nPessoas].nome = c->elenco[i].nome;
@@ -558,304 +1022,252 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       temConvidado = 1;
     }
   }
-  temCast = nPessoas > 0 && ajustes_pausa_elenco();
-  nCom = comProntos ? pausacom_n() : 0;
+  temCast = nPessoas > 0 && ajustes_pausa_elenco() && duasColunas;
+  nCom = (comProntos && duasColunas) ? pausacom_n() : 0;
   ultimoNCom = nCom;
-  if (nCom <= 1) { comFoco = 0; comManual = -1; }
-  senseVisivel = senseui_disponivel_pausa ? senseui_disponivel_pausa() : 1;
-  if (!senseVisivel) senseFoco = 0;
-  if (senseVisivel) alt += 16.0f + PAUSAO_SENSE_H;
-  if (nCom > 0) alt += 16.0f + PAUSAO_COM_H;
-  if (temCast) alt += 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H;
-  // Escala de interface/texto grande encolhe a tela virtual (escala.h): a ficha
-  // REFLUI em vez de sair pelo topo — primeiro cai o comentario, depois o elenco.
-  { float teto = NV_TELA_H - PAUSAO_BASE - 24.0f;
-    if (alt > teto && nCom > 0) { alt -= 16.0f + PAUSAO_COM_H; nCom = 0; comFoco = 0; }
-    if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; } }
-
-  // Sobe 24px entrando. E o unico movimento do painel.
-  sobe = (1.0f - a) * 24.0f;
-  y = NV_TELA_H - PAUSAO_BASE - alt + sobe;
-
-  plrui_kicker("Você está assistindo", PAUSAO_X, y, 243, 242, 239, a * 0.62f);
-  y += 18.0f + 18.0f;
-  if (logo) {
-    gfx_rect((GfxRect){ PAUSAO_X, y, lw, lh }, logo,
-             tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, a);
-  } else txt_desenhar_alpha(txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, PAUSAO_LARG), PAUSAO_X, y, a);
-  y += lh;
-  if (temEp) { y += 20.0f; txt_desenhar_alpha(lEp, PAUSAO_X, y, a); y += lEp.h; }
-  if (hMeta > 0.0f) { y += 12.0f; metaPontos(c->meta, PAUSAO_X, y, PAUSAO_LARG, a); y += hMeta; }
-  if (notas.n > 0) {
-    y += 14.0f;
-    notasui_modo_icone(1);
-    notasui_desenhar_linha_vao(&notas, PAUSAO_X, y + PAUSAO_NOTAS_H * 0.5f, PAUSAO_NOTAS_VAO, a);
-    notasui_modo_icone(0);
-    y += PAUSAO_NOTAS_H;
+  if (nCom <= 1) {
+    if (focoZona == PAUSAO_FOCO_COM) focoZona = PAUSAO_FOCO_ACOES;
+    comManual = -1;
   }
-  if (hSin > 0.0f) {
-    y += 16.0f;
-    sinopse_bloco_corta(TXT_DET_META2, sin, 243, 242, 239, PAUSAO_X, y, PAUSAO_LARG,
-                    PAUSAO_LD_SIN, a * 0.78f, PAUSAO_SIN_LINHAS);
-    y += hSin;
-  }
+  if (nCom > 0) altDir += PAUSAO_COM_H;
+  if (temCast)  altDir += (nCom > 0 ? 28.0f : 0.0f) + 20.0f + 14.0f + PAUSAO_CARTA_H;
 
-  // NUVIO SENSE (V-20): pilula de 728 x 52 com o orbe, a marca, o contexto
-  // (ponto ambar quando ha engasgo) e o chevron. Foco = preenchimento claro;
-  // o aro so com Contorno do vidro (plrui_pilula_foco ja segue o ajuste).
-  if (senseVisivel) {
-    GfxRect sp;
-    char ctx[160];
-    int fo = visivel && senseFoco;
-    if (!senseLidoT || agora - senseLidoT > 1000u) {
-      FarolFatos ff;
-      memset(&ff, 0, sizeof ff);
-      farol_fatos_ler(&ff);
-      senseParadas = ff.paradas5min;
-      senseLidoT = agora ? agora : 1;
+  // Sobe 24 px entrando no modo normal; 0 px no modo reduzido (fade 120 ms).
+  sobe = pausaoReduzido() ? 0.0f : (1.0f - a) * (float)NV_MOTION_ENTER_DY;
+
+  // --- COLUNA ESQUERDA (x96, ancorada acima da barra) ------------------------
+  { float y = PAUSAO_COL_BASE - altEsq + sobe;
+    float senseW = PAUSAO_SENSE_W < colEsqW ? PAUSAO_SENSE_W : colEsqW;
+    if (y < 96.0f) y = 96.0f;
+
+    if (temEp) {
+      txt_desenhar_alpha(lEp, PAUSAO_X, y, panelA);
+      y += (float)lEp.h + 10.0f;
+    } else if (hMeta > 0.0f) {
+      metaPontos(c->meta, PAUSAO_X, y, colEsqW, panelA);
+      y += hMeta + 10.0f;
     }
-    if (senseParadas >= 2)
-      snprintf(ctx, sizeof ctx, i18n("A reprodução engasgou %d vezes em 5 minutos"), senseParadas);
-    else snprintf(ctx, sizeof ctx, "%s", i18n("Pergunte sobre este episódio"));
-    y += 16.0f;
-    sp = (GfxRect){ PAUSAO_X, y, PAUSAO_SENSE_W, PAUSAO_SENSE_H };
-    if (fo) plrui_pilula_foco(sp, a);
-    else {
-      gfx_cor(sp, 0.5f, 0x0E / 255.0f, 0x14 / 255.0f, 0x2A / 255.0f, 0.62f * a);
-      gfx_anel(sp, 0.5f, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.28f * a);
-    }
-    // Viva: a luz do Sense corre no pe da pilula (o mesmo veu de 12 px da
-    // escuta no relogio) e o orbe gira a cor. Reduzido: tudo parado.
-    { int red = ajustes_animacoes_reduzidas();
-      float fase = red ? 0.0f : (float)agora * 0.0011f;
-      GfxRect orbe = { sp.x + 18.0f, sp.y + (sp.h - 28.0f) * 0.5f, 28.0f, 28.0f };
-      gfx_sense_fluxo(sp, sp.h * 0.5f, fase, 3, (fo ? 0.55f : 0.42f) * a);
-      if (!gfx_sense_fluxo(orbe, 14.0f, fase * 2.2f, 1, a))
-        gfx_cor(orbe, 0.5f, 0.42f, 0.50f, 0.98f, a);
-      if (!red) {
-        float br = 0.5f + 0.5f * sinf((float)agora * 0.0035f);
-        gfx_anel(orbe, 0.5f, 1.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, (0.15f + 0.35f * br) * a);
-      } }
-    { int tinta = fo ? plrui_tinta() : 243;
-      TxtLinha lm = txt_linha(TXT_G21B, i18n(FT_SENSE_MARCA), tinta, tinta, tinta, 255);
-      float x = sp.x + 18.0f + 28.0f + 12.0f;
-      txt_desenhar_alpha(lm, x, sp.y + (sp.h - (float)lm.h) * 0.5f, a);
-      x += (float)lm.w + 14.0f;
-      if (senseParadas >= 2) {
-        gfx_cor((GfxRect){ x, sp.y + sp.h * 0.5f - 3.0f, 6.0f, 6.0f }, 0.5f, 0.98f, 0.66f, 0.25f, a);
-        x += 6.0f + 10.0f;
-      }
-      { TxtLinha lc = txt_linha_corta(TXT_G18R, ctx, tinta, tinta, tinta, 255, sp.x + sp.w - 52.0f - x);
-        txt_desenhar_alpha(lc, x, sp.y + (sp.h - (float)lc.h) * 0.5f, a * (fo ? 1.0f : 0.82f)); }
-      gfx_icone((GfxRect){ sp.x + sp.w - 38.0f, sp.y + (sp.h - 18.0f) * 0.5f, 18.0f, 18.0f },
-                "pl_chevron-right", tinta / 255.0f, tinta / 255.0f, tinta / 255.0f, a * 0.9f); }
-    if (visivel) ponteiro_alvo(sp.x, sp.y, sp.w, sp.h, ponteiroSenseFocar, ponteiroSenseAtivar, 0, 0);
-    y += PAUSAO_SENSE_H;
-  }
 
-  // COMENTARIO DO TRAKT: um por vez, o cartao tem altura fixa (duas linhas) para
-  // o painel nao pular a cada troca. Com mais de 1 comentario, permite navegar
-  // com CIMA -> ESQUERDA/DIREITA ou pelas setas do ponteiro.
-  if (nCom > 0) {
-    Uint32 t = agora - comT0;
-    int k = (comManual >= 0 && comManual < nCom) ? comManual : (int)((t / PAUSAO_COM_MS) % (Uint32)nCom);
-    float fase = (float)(t % PAUSAO_COM_MS), af = 1.0f;
-    PcComentario cm;
-    comAtualVisivel = k;
-    if (comManual < 0 && nCom > 1 && fase < PAUSAO_COM_FADE) af = fase / PAUSAO_COM_FADE;
-    else if (comManual < 0 && nCom > 1 && fase > (float)PAUSAO_COM_MS - PAUSAO_COM_FADE)
-      af = ((float)PAUSAO_COM_MS - fase) / PAUSAO_COM_FADE;
-    y += 16.0f;
-    if (comFoco) plrui_linha_foco((GfxRect){ PAUSAO_X, y, PAUSAO_LARG, PAUSAO_COM_H }, 20.0f, a);
-    else plrui_cartao((GfxRect){ PAUSAO_X, y, PAUSAO_LARG, PAUSAO_COM_H }, 20.0f, a);
-    if (pausacom_obter(k, &cm)) {
-      char rodape[64], autor[96];
-      float px = PAUSAO_X + PAUSAO_COM_PAD, larg = PAUSAO_LARG - 2.0f * PAUSAO_COM_PAD;
-      float disco = 44.0f, x0 = px + disco + 20.0f, tx = x0 + 28.0f, tw = larg - (tx - px) - 36.0f;
-      float ca = a * af;
+    if (logo) {
+      gfx_rect((GfxRect){ PAUSAO_X, y, lw, lh }, logo,
+               tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0,
+               GFX_TOK_RGB(NV_C_GLASS_FG), panelA);
+    } else {
+      txt_desenhar_alpha(txt_linha_corta(TXT_TITULO2, c->titulo,
+                                         GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, colEsqW),
+                         PAUSAO_X, y, panelA);
+    }
+    y += lh;
+
+    if (notas.n > 0) {
+      y += 14.0f;
       notasui_modo_icone(1);
-      notasui_marca(EX_TRAKT, px, y + PAUSAO_COM_H * 0.5f, disco, ca);   // o logotipo do Trakt
+      notasui_desenhar_linha_vao(&notas, PAUSAO_X, y + PAUSAO_NOTAS_H * 0.5f, PAUSAO_NOTAS_VAO, panelA);
       notasui_modo_icone(0);
-      { TxtLinha lq = txt_linha(TXT_TITULO3, "\xE2\x80\x9C", 132, 138, 150, 255);
-        txt_desenhar_alpha(lq, x0, y + PAUSAO_COM_PAD - 2.0f, ca * 0.9f); }
-      { TxtLinha lq = txt_linha(TXT_TITULO3, "\xE2\x80\x9D", 132, 138, 150, 255);
-        txt_desenhar_alpha(lq, px + larg - (float)lq.w, y + PAUSAO_COM_PAD + 26.0f, ca * 0.9f); }
-      agendaui_sinopse(TXT_DET_META2, cm.texto, tx, y + PAUSAO_COM_PAD, tw, 30.0f,
-                       PAUSAO_COM_LINHAS, 215, 219, 228, ca * 0.95f);
-      snprintf(autor, sizeof autor, "\xE2\x80\x94 %s", cm.autor);
-      if (cm.nota > 0) snprintf(rodape, sizeof rodape, i18n("%d/10   %d curtidas"), cm.nota, cm.curtidas);
-      else snprintf(rodape, sizeof rodape, i18n("%d curtidas"), cm.curtidas);
-      { TxtLinha la = txt_linha_corta(TXT_CAPTION2, autor, 190, 195, 205, 255, 280.0f);
-        TxtLinha lr = txt_linha(TXT_CAPTION2, rodape, 150, 156, 168, 255);
-        float yr = y + PAUSAO_COM_H - PAUSAO_COM_PAD - (float)lr.h, fx = x0, navW = 0.0f;
-        txt_desenhar_alpha(la, fx, yr, ca * 0.95f);
-        fx += (float)la.w + 18.0f;
-        if (cm.nota > 0) {
-          gfx_icone((GfxRect){ fx, yr + ((float)lr.h - 18.0f) * 0.5f, 18.0f, 18.0f }, "aj_star", 0.96f, 0.77f, 0.09f, ca);
-          fx += 24.0f;
-        }
-        txt_desenhar_alpha(lr, fx, yr, ca * 0.9f);
-        if (nCom > 1) navW = 24.0f + (float)nCom * 14.0f + 22.0f;
-        // Idioma do comentario quando difere do da interface: o texto e de uma
-        // pessoa e nao se traduz, mas se diz por que esta em outra lingua.
-        if (cm.lingua[0] && !coment_mesmo_idioma(cm.lingua, idioma_iso(ajustes_idioma()))) {
-          char tag[8]; size_t q;
-          for (q = 0; q < sizeof tag - 1 && cm.lingua[q]; q++)
-            tag[q] = (char)((cm.lingua[q] >= 'a' && cm.lingua[q] <= 'z') ? cm.lingua[q] - 32 : cm.lingua[q]);
-          tag[q] = 0;
-          { TxtLinha lt = txt_linha(TXT_CAPTION2, tag, 132, 138, 150, 255);
-            txt_desenhar_alpha(lt, px + larg - navW - (float)lt.w - (navW > 0.0f ? 8.0f : 0.0f), yr, ca * 0.9f); }
-        }
-        if (nCom > 1) {
-          float yc = yr + (float)lr.h * 0.5f;
-          float sxE = px + larg - navW, sxD = px + larg - 18.0f;
-          float dx0 = sxE + 24.0f;
-          GfxRect rAnt = { sxE, yc - 9.0f, 18.0f, 18.0f };
-          GfxRect rProx = { sxD, yc - 9.0f, 18.0f, 18.0f };
-          gfx_icone(rAnt, "pl_chevron-left", 0.95f, 0.95f, 0.97f, a * (comFoco ? 0.90f : 0.55f));
-          for (i = 0; i < nCom; i++)
-            gfx_cor((GfxRect){ dx0 + (float)i * 14.0f + 3.0f, yc - 4.0f, 8.0f, 8.0f },
-                    0.5f, .95f, .95f, .97f, a * (i == k ? 0.95f : 0.30f));
-          gfx_icone(rProx, "pl_chevron-right", 0.95f, 0.95f, 0.97f, a * (comFoco ? 0.90f : 0.55f));
-          if (visivel) {
-            ponteiro_alvo(rAnt.x - 6.0f, rAnt.y - 6.0f, rAnt.w + 12.0f, rAnt.h + 12.0f, NULL, ponteiroComPasso, -1, 0);
-            ponteiro_alvo(rProx.x - 6.0f, rProx.y - 6.0f, rProx.w + 12.0f, rProx.h + 12.0f, NULL, ponteiroComPasso, 1, 0);
-          }
-        } }
+      y += PAUSAO_NOTAS_H;
     }
-    y += PAUSAO_COM_H;
+    if (hSin > 0.0f) {
+      y += 16.0f;
+      sinopse_bloco_corta(TXT_DET_META2, sin, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                          PAUSAO_X, y, colEsqW, PAUSAO_LD_SIN, panelA * 0.80f, PAUSAO_SIN_LINHAS);
+      y += hSin;
+    }
+
+    // Linha Nuvio Sense D6 (uDcOk, 728 px, h = 56 px) abaixo da sinopse.
+    y += 20.0f;
+    desenharLinhaSense(PAUSAO_X, y, senseW, panelA); }
+
+  // --- COLUNA DIREITA (x1040..1824): Comentario Trakt + Elenco ---------------
+  if (duasColunas && (nCom > 0 || temCast)) {
+    float y = PAUSAO_COL_BASE - altDir + sobe;
+    if (y < 120.0f) y = 120.0f;
+
+    // COMENTARIO DO TRAKT (fh5Fj): sem placa em repouso; placa $glass-fg-38 em
+    // x1020..1844 + < > apenas no foco sem deslocar quebras; rotacao 6500 ms /
+    // crossfade 350 ms.
+    if (nCom > 0) {
+      Uint32 t = agora - comT0;
+      int k = (comManual >= 0 && comManual < nCom)
+              ? comManual
+              : (int)((t / PAUSAO_COM_MS) % (Uint32)nCom);
+      float prog = (comManual < 0 && nCom > 1)
+                   ? (float)(t % PAUSAO_COM_MS) / (float)PAUSAO_COM_MS
+                   : 1.0f;
+      PcComentario cmAtual, cmAnt;
+      comAtualVisivel = k;
+      if (comCurIdx < 0) { comCurIdx = k; comFade = 1.0f; }
+      else if (k != comCurIdx) iniciarTrocaComentario(k);
+
+      // Placa de foco expandida 20 px para fora (x1020..1844) sem mover texto.
+      if (comFocoA > 0.01f) {
+        GfxRect placa = { colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f };
+        float rPlaca = (float)NV_R_TILE / placa.h;
+        if (ajustes_vidro())
+          gfx_cor(placa, rPlaca, GFX_TOK_RGB(NV_C_GLASS_FG_38),
+                  GFX_TOK_A(NV_C_GLASS_FG_38) * 0.85f * comFocoA * panelA);
+        else
+          gfx_cor(placa, rPlaca, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS),
+                  0.92f * comFocoA * panelA);
+        gfx_anel(placa, rPlaca, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+                 GFX_TOK_A(NV_C_STROKE_SOFT) * comFocoA * panelA);
+      }
+
+      if (visivel && nCom > 1) {
+        ponteiro_alvo(colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f,
+                      ponteiroComFocar, NULL, 0, 0);
+      }
+
+      if (comFade < 0.99f && comAntIdx >= 0 && comAntIdx != comCurIdx &&
+          pausacom_obter(comAntIdx, &cmAnt)) {
+        desenharTextoComentario(&cmAnt, comAntIdx, nCom, colDirX, y, colDirW,
+                                panelA * (1.0f - comFade), comFocoA, prog);
+      }
+      if (pausacom_obter(k, &cmAtual)) {
+        desenharTextoComentario(&cmAtual, k, nCom, colDirX, y, colDirW,
+                                panelA * comFade, comFocoA, prog);
+      }
+      y += PAUSAO_COM_H + (temCast ? 28.0f : 0.0f);
+    }
+
+    // ELENCO (h2AjM5): 5 discos na coluna direita, iniciais de 2 letras (YV), nunca recebe foco.
+    if (temCast) {
+      int maxVis = nPessoas < PAUSAO_ELENCO_VIS ? nPessoas : PAUSAO_ELENCO_VIS;
+      float passo = colDirW / (float)PAUSAO_ELENCO_VIS;
+      float cw = passo - 12.0f;
+      plrui_kicker(temConvidado ? "Elenco + convidados deste episódio" : "Elenco",
+                   colDirX, y, GFX_TOK_BYTES(NV_C_GLASS_FG), panelA * 0.62f);
+      y += 20.0f + 14.0f;
+      for (i = 0; i < maxVis; i++) {
+        const char *nome = pessoas[i].nome, *foto = pessoas[i].foto, *papel = pessoas[i].papel;
+        float x = colDirX + (float)i * passo;
+        GfxRect av = { x, y, PAUSAO_FOTO, PAUSAO_FOTO };
+        GLuint tf;
+        if (!nome[0]) continue;
+        tf = foto[0] ? tex_obter_larg(foto, PAUSAO_FOTO) : 0;
+        if (tf) {
+          gfx_tex_aspect_atual = tex_aspecto(foto);
+          gfx_rect(av, tf, GFX_AVATAR, 0, 0, 0, 0.0f, 0, 0, 0, panelA);
+          gfx_tex_aspect_atual = 0.0f;
+        } else {
+          char ini[12] = {0};
+          if (ajustes_vidro())
+            gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.72f * panelA);
+          else
+            gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), panelA);
+          gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+                   GFX_TOK_A(NV_C_STROKE_SOFT) * 0.7f * panelA);
+          pausao_iniciais(nome, ini, sizeof ini);
+          { TxtLinha li = txt_linha(TXT_G22M, ini, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+            txt_desenhar_alpha(li, av.x + (av.w - (float)li.w) * 0.5f,
+                               av.y + (av.h - (float)li.h) * 0.5f, panelA * 0.90f); }
+        }
+        { TxtLinha ln = txt_linha_corta(TXT_G19M, nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw);
+          txt_desenhar_alpha(ln, x, y + PAUSAO_FOTO + 12.0f, panelA * 0.95f); }
+        if (papel && papel[0]) {
+          TxtLinha lp = txt_linha_corta(TXT_CAPTION2, papel,
+                                        GFX_TOK_BYTES(NV_C_GLASS_FG), 175, cw);
+          txt_desenhar_alpha(lp, x, y + PAUSAO_FOTO + 12.0f + 24.0f, panelA * 0.90f);
+        }
+      }
+    }
   }
 
-  // ELENCO + CONVIDADOS: avatar redondo (GFX_AVATAR), nome e papel/tag centralizados.
-  if (temCast) {
-    float x = PAUSAO_X;
-    y += 28.0f;
-    plrui_kicker(temConvidado ? "Elenco + convidados deste episódio" : "Elenco",
-                 PAUSAO_X, y, 243, 242, 239, a * 0.45f);
-    y += 18.0f + 14.0f;
-    for (i = 0; i < nPessoas; i++) {
-      const char *nome = pessoas[i].nome, *foto = pessoas[i].foto, *papel = pessoas[i].papel;
-      float cw = PAUSAO_FOTO + PAUSAO_FOTO_VAO - 6.0f;
-      GfxRect av = { x + (PAUSAO_FOTO + PAUSAO_FOTO_VAO - 6.0f - PAUSAO_FOTO) * 0.5f, y, PAUSAO_FOTO, PAUSAO_FOTO };
-      GLuint tf;
-      if (!nome[0]) continue;
-      if (x + cw > NV_TELA_W - PAUSAO_X) break;   // uma fileira so
-      tf = foto[0] ? tex_obter_larg(foto, PAUSAO_FOTO) : 0;
-      if (tf) {
-        gfx_tex_aspect_atual = tex_aspecto(foto);
-        gfx_rect(av, tf, GFX_AVATAR, 0, 0, 0, 0.0f, 0, 0, 0, a);
-        gfx_tex_aspect_atual = 0.0f;
-      } else {
-        char ini[5] = {0};
-        if (pessoas[i].convidado) gfx_cor(av, 0.5f, 0.125f, 0.141f, 0.196f, a);
-        else gfx_cor(av, 0.5f, 0.133f, 0.133f, 0.133f, a);
-        for (int q = 0; q < 4 && nome[q] && (unsigned char)nome[q] >= 0x20; q++) {
-          ini[q] = nome[q];
-          if ((nome[q] & 0xC0) != 0x80) { if (q) { ini[q] = 0; break; } }
-        }
-        { TxtLinha li = txt_linha(TXT_TITULO3, ini,
-                                  pessoas[i].convidado ? 215 : 210,
-                                  pessoas[i].convidado ? 224 : 212,
-                                  pessoas[i].convidado ? 245 : 220, 255);
-          txt_desenhar_alpha(li, av.x + (av.w - li.w) * 0.5f, av.y + (av.h - li.h) * 0.5f, a * 0.9f); }
-      }
-      { TxtLinha ln = txt_linha_corta(TXT_G19M, nome, 240, 240, 240, 255, cw);
-        txt_desenhar_alpha(ln, x + (cw - (float)ln.w) * 0.5f, y + PAUSAO_FOTO + 10.0f, a); }
-      if (papel && papel[0]) {
-        TxtLinha lp = txt_linha_corta(TXT_CAPTION2, papel,
-                                  pessoas[i].convidado ? 224 : 196,
-                                  pessoas[i].convidado ? 196 : 196,
-                                  pessoas[i].convidado ? 138 : 196, 255, cw);
-        txt_desenhar_alpha(lp, x + (cw - (float)lp.w) * 0.5f, y + PAUSAO_FOTO + 10.0f + 26.0f, a * 0.95f);
-      }
-      x += PAUSAO_FOTO + PAUSAO_FOTO_VAO;
-    }
+  // --- BARRA O6ZZHA (x96..1824, acima das acoes, sem foco no P3) -------------
+  if (cena && cena->dur > 0.0f) {
+    float yBarra = PAUSAO_BARRA_Y + sobe;
+    plrui_barra(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
+                cena->pos / cena->dur, 0.0f, 0, NULL, 0, panelA);
+    if (cena->marcas && cena->nMarcas > 0)
+      plrui_barra_marcas(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
+                         0, cena->marcas, cena->nMarcas, panelA);
   }
 
-  // --- FILEIRA DE ACOES DISCRETAS NA BASE DA FICHA ---------------------------
-  nAcoes = 0;
-  acaoLista[nAcoes++] = PAC_RETOMAR;
-  if (cena && cena->temPerdi) acaoLista[nAcoes++] = PAC_PERDI;
-  if (cena && cena->temMarcar) acaoLista[nAcoes++] = PAC_MARCAR;
-  if (cena && cena->nCenas > 0) acaoLista[nAcoes++] = PAC_CENAS;
-  if (ajustes_pausa_ambiente() && c->backdrop[0]) acaoLista[nAcoes++] = PAC_AMBIENTE;
-  if (acaoIdx < 0) acaoIdx = 0;
-  if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
-  { float ax = PAUSAO_X, maxAx = NV_TELA_W - PAUSAO_X - 280.0f;
+  // --- FILEIRA DE 5 ACOES IXmfO (48 px, rotulo SO no foco, repouso disco transparente) ---
+  { float ax = PAUSAO_X;
     float yA = PAUSAO_ACOES_Y + sobe;
-    // Fileira medida ANTES de desenhar: sem largura para os rotulos, todas as
-    // pilulas encolhem para so o icone em vez de cortar o rabo da lista — o
-    // botao cortado ficava fora da tela mas continuava na navegacao do
-    // controle, disparando uma acao invisivel e sumindo do toque.
-    char lbls[PAC_N][64];
-    const char *ics[PAC_N];
-    float pws[PAC_N], tot = 0.0f;
-    int soIcones;
     for (i = 0; i < nAcoes; i++) {
       int ac = acaoLista[i];
       const char *ic = "pl_play-f";
+      char lbl[64];
+      float f = anim_clamp(acaoFoco[i], 0.0f, 1.0f);
+      float txtW, wCheio, pw, cyB, ix;
+      GfxRect rp;
       switch (ac) {
         case PAC_PERDI:
           ic = "aj_sparkles";
-          snprintf(lbls[i], sizeof lbls[i], "%s", i18n("O que eu perdi?"));
+          snprintf(lbl, sizeof lbl, "%s", i18n("O que eu perdi?"));
           break;
         case PAC_MARCAR:
           ic = (cena && cena->cenaMarcada) ? "pl_star-f" : "pl_star";
-          snprintf(lbls[i], sizeof lbls[i], "%s", i18n((cena && cena->cenaMarcada) ? "Cena marcada" : "Marcar cena"));
+          snprintf(lbl, sizeof lbl, "%s", i18n((cena && cena->cenaMarcada) ? "Cena marcada" : "Marcar cena"));
           break;
         case PAC_CENAS:
           ic = "pl_bookmark";
-          snprintf(lbls[i], sizeof lbls[i], "%s (%d)", i18n("Cenas"), cena ? cena->nCenas : 0);
+          snprintf(lbl, sizeof lbl, "%s (%d)", i18n("Cenas"), cena ? cena->nCenas : 0);
           break;
         case PAC_AMBIENTE:
           ic = (ambAlfa > 0.5f) ? "aj_eye" : "aj_image";
-          snprintf(lbls[i], sizeof lbls[i], "%s", i18n(ambAlfa > 0.5f ? "Ver quadro" : "Ambiente"));
+          snprintf(lbl, sizeof lbl, "%s", i18n(ambAlfa > 0.5f ? "Ver quadro" : "Ambiente"));
           break;
         case PAC_RETOMAR:
         default:
           ic = "pl_play-f";
-          snprintf(lbls[i], sizeof lbls[i], "%s", i18n("Retomar"));
+          snprintf(lbl, sizeof lbl, "%s", i18n("Continuar"));
           break;
       }
-      ics[i] = ic;
-      pws[i] = 18.0f + 20.0f + 10.0f + (float)txt_linha(TXT_G19M, lbls[i], 0, 0, 0, 255).w + 20.0f;
-      tot += pws[i] + (i ? 12.0f : 0.0f);
-    }
-    soIcones = tot > maxAx - PAUSAO_X;
-    for (i = 0; i < nAcoes; i++) {
-      int ac = acaoLista[i], focado = visivel && !comFoco && !senseFoco && i == acaoIdx;
-      int tinta = focado ? plrui_tinta() : 243;
-      float pw = soIcones ? (18.0f + 20.0f + 18.0f) : pws[i];
-      GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };
-      if (focado) plrui_pilula_foco(rp, a);
-      else plrui_botao_repouso_video(rp, a);
-      { float ir = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.96f : tinta / 255.0f;
-        float ig = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.77f : tinta / 255.0f;
-        float ib = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.25f : tinta / 255.0f;
-        gfx_icone((GfxRect){ ax + (soIcones ? (pw - 20.0f) * 0.5f : 18.0f), yA + (PAUSAO_ACOES_H - 20.0f) * 0.5f, 20.0f, 20.0f },
-                  ics[i], ir, ig, ib, a * 0.95f); }
-      if (!soIcones) {
-        TxtLinha tl = txt_linha(TXT_G19M, lbls[i], tinta, tinta, tinta, 255);
-        txt_desenhar_alpha(tl, ax + 18.0f + 20.0f + 10.0f, yA + (PAUSAO_ACOES_H - (float)tl.h) * 0.5f, a);
+      txtW = (float)txt_largura(TXT_G20B, lbl);
+      wCheio = 18.0f + 20.0f + 10.0f + txtW + 22.0f;
+      pw = PAUSAO_ACOES_H + (wCheio - PAUSAO_ACOES_H) * f;
+      rp = (GfxRect){ ax, yA, pw, PAUSAO_ACOES_H };
+      cyB = yA + PAUSAO_ACOES_H * 0.5f;
+
+      // Foco = pilula clara ($cta-focus-base / NV_C_AC_GRAFITE) + sombra; repouso = transparente!
+      if (f > 0.02f) {
+        gfx_rect((GfxRect){ rp.x - 14.0f, rp.y - 4.0f, rp.w + 28.0f, rp.h + 22.0f }, 0, GFX_SOMBRA,
+                 1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), 0.55f * f * panelA);
+        gfx_cor(rp, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), panelA * f);
       }
+
+      // Icone: estrela de "Cena marcada" usa NV_C_AMBER em repouso; tinta escura no foco.
+      ix = ax + (PAUSAO_ACOES_H - 20.0f) * 0.5f + (18.0f - (PAUSAO_ACOES_H - 20.0f) * 0.5f) * f;
+      { float fgR = GFX_TOK_R(NV_C_GLASS_FG), fgG = GFX_TOK_G(NV_C_GLASS_FG), fgB = GFX_TOK_B(NV_C_GLASS_FG);
+        float inR = GFX_TOK_R(NV_C_GLASS_BG), inG = GFX_TOK_G(NV_C_GLASS_BG), inB = GFX_TOK_B(NV_C_GLASS_BG);
+        float ir, ig, ib;
+        if (ac == PAC_MARCAR && cena && cena->cenaMarcada) {
+          ir = anim_mistura(GFX_TOK_R(NV_C_AMBER), inR, f);
+          ig = anim_mistura(GFX_TOK_G(NV_C_AMBER), inG, f);
+          ib = anim_mistura(GFX_TOK_B(NV_C_AMBER), inB, f);
+        } else {
+          ir = anim_mistura(fgR, inR, f);
+          ig = anim_mistura(fgG, inG, f);
+          ib = anim_mistura(fgB, inB, f);
+        }
+        gfx_icone((GfxRect){ ix, cyB - 10.0f, 20.0f, 20.0f }, ic, ir, ig, ib,
+                  panelA * anim_mistura(0.82f, 0.98f, f)); }
+
+      // Rotulo somente quando focado (f > 0.05), recortado pela pilula em expansao.
+      if (f > 0.05f) {
+        TxtLinha tl = txt_linha(TXT_G20B, lbl, GFX_TOK_BYTES(NV_C_GLASS_BG), 255);
+        gfx_recorte(rp.x, rp.y, rp.w, rp.h);
+        txt_desenhar_alpha(tl, ix + 20.0f + 10.0f, cyB - (float)tl.h * 0.5f, panelA * f);
+        gfx_sem_recorte();
+      }
+
       if (visivel) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroAcaoFocar, ponteiroAcaoAtivar, i, 0);
-      ax += pw + 12.0f;
+      ax += pw + PAUSAO_ACOES_GAP;
     } }
 
-  // --- BARRA: a MESMA do OSD, com marcadores e tempo alinhado a direita ------
+  // --- TEMPO (18:42 / 57:10) alinhado a direita na linha das acoes -----------
   if (cena && cena->dur > 0.0f) {
     char t1[24], t2[32], d[24];
     plrui_tempo(t1, sizeof t1, cena->pos);
     plrui_tempo(d, sizeof d, cena->dur);
     snprintf(t2, sizeof t2, "/ %s", d);
-    plrui_barra(PAUSAO_X, PAUSAO_BARRA_Y, NV_TELA_W - 2.0f * PAUSAO_X, cena->pos / cena->dur, 0.0f, 0, NULL, 0, a);
-    if (cena->marcas && cena->nMarcas > 0)
-      plrui_barra_marcas(PAUSAO_X, PAUSAO_BARRA_Y, NV_TELA_W - 2.0f * PAUSAO_X, 0, cena->marcas, cena->nMarcas, a);
-    { TxtLinha l2 = txt_linha(TXT_ILHA_NOME, t2, 243, 242, 239, 128);
-      TxtLinha l1 = txt_linha(TXT_ILHA_NOME, t1, 243, 242, 239, 235);
-      float xr = NV_TELA_W - PAUSAO_X - l2.w;
+    { TxtLinha l2 = txt_linha(TXT_ILHA_NOME, t2, GFX_TOK_BYTES(NV_C_GLASS_FG), 140);
+      TxtLinha l1 = txt_linha(TXT_ILHA_NOME, t1, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 240);
+      float xr = NV_TELA_W - PAUSAO_X - (float)l2.w;
       float timeY = PAUSAO_ACOES_Y + sobe + (PAUSAO_ACOES_H - (float)l1.h) * 0.5f;
-      txt_desenhar_alpha(l2, xr, timeY, a);
-      txt_desenhar_alpha(l1, xr - 8.0f - l1.w, timeY, a); }
+      txt_desenhar_alpha(l2, xr, timeY, panelA);
+      txt_desenhar_alpha(l1, xr - 8.0f - (float)l1.w, timeY, panelA); }
   }
 }

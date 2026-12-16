@@ -79,12 +79,19 @@ BODY
 }
 '''.replace('BODY', body)
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
+jdk = list((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java'))
+brewjdk = Path('/opt/homebrew/Cellar/openjdk@17')
+if not jdk and brewjdk.exists():
+    jdk = sorted(brewjdk.glob('*/libexec/openjdk.jdk/Contents/Home/bin/java'))
+if not cache.exists() or not list(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar')) or not jdk:
+    print('tunneling_android: pulado — sem os jars do kotlin no cache do gradle ou JDK 17')
+    raise SystemExit(0)
 compiler = list(cache.glob('org.jetbrains.kotlin/*/2.0.21/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.intellij.deps/trove4j/*/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains/annotations/13.0/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/*.jar'))
 stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'))
-java = str(next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java')))
+java = str(jdk[0])
 with tempfile.TemporaryDirectory(prefix='nuvio-tunneling-jvm-', dir=os.environ.get('TMPDIR')) as tmp:
     tmp = Path(tmp)
     replay = tmp / 'Replay.kt'

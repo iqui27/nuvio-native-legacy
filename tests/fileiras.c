@@ -16,38 +16,25 @@
 #include <stdio.h>
 #include <string.h>
 
-// Dubles: o teste nao sobe dados.c nem toca disco. O caminho devolve NULL de
-// proposito — assim carregar() sai cedo e a lista comeca vazia, que e o estado
-// de quem nunca abriu o app.
+// Dubles de arquivo em $TMPDIR. O teste nao sobe dados.c, mas grava/le de
+// verdade porque fileiras.c agora recarrega o registro antes de cada mutacao.
 // A conta nao faz parte deste teste do registro. Sem retrato de addons,
 // a fronteira adia limpeza vinculada; os casos abaixo fornecem listas explicitas.
 unsigned addons_versao(void) { return 0; }
 int addons_travar_lista(unsigned versao, int perfil) { (void)versao; (void)perfil; return 0; }
 void addons_destravar_lista(void) {}
 
-static int usaArquivo;
 int dados_gravar(const char *nome, const char *conteudo) {
-  // COM ARQUIVO LIGADO, GRAVA DE VERDADE. Sem isto nao da para testar o par
-  // gravar/carregar: a escrita virava um no-op e a releitura devolvia sempre o
-  // arquivo anterior — um teste que passaria com a gravacao quebrada.
-  if (usaArquivo) {
-    char caminho[600];
-    FILE *f;
-    snprintf(caminho, sizeof caminho, "%s/%s", nvt_dir(), nome);
-    f = fopen(caminho, "w");
-    if (!f) return 0;
-    fputs(conteudo, f);
-    fclose(f);
-    return 1;
-  }
-  (void)nome; (void)conteudo; return 1;
+  char caminho[600];
+  FILE *f;
+  snprintf(caminho, sizeof caminho, "%s/%s", nvt_dir(), nome);
+  f = fopen(caminho, "w");
+  if (!f) return 0;
+  fputs(conteudo, f);
+  fclose(f);
+  return 1;
 }
-// NULL ate o teste da tabela cheia escrever o arquivo de verdade: linha lida
-// do disco nasce com vista=0, que e o que separa "morta" de "ainda nao montou"
-// no resgate de fileiras.c. Registrar pela API marcaria vista=1 e o teste
-// mediria outra coisa.
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
-  if (!usaArquivo) { (void)dst; (void)tam; (void)nome; return NULL; }
   snprintf(dst, tam, "%s/%s", nvt_dir(), nome);
   return dst;
 }
@@ -81,6 +68,10 @@ static void ordemDaHome(const char **saida) {
 int main(void) {
   const char *vista[N_HOME];
   int i;
+
+  remove(nvt("/fileirasui.txt"));
+  remove(nvt("/fileirasui-p1.txt"));
+  remove(nvt("/fileirasui-p2.txt"));
 
   // REGISTRO NA ORDEM ERRADA de proposito: e a ordem real do app, em que as
   // fileiras de catalogo entram pela descoberta e as fixas por home.c depois.
@@ -200,7 +191,7 @@ int main(void) {
       int npg = fil_estilo_linhas("addon_movie_formas", pg, FIL_TIPO_N), kpg;
       assert(FIL_TIPO_POSTER_GRANDE == 16 && FIL_TIPO_HEROI_DIVIDIDO == 17 &&
              FIL_TIPO_POSTER_GRANDE_P == 18 && FIL_TIPO_POSTER_GRANDE_G == 19 &&
-             FIL_TIPO_N == 20);
+             FIL_TIPO_RICO == 20 && FIL_TIPO_N == 21);
       for (kpg = 0; kpg < npg && pg[kpg].tipos[0] != FIL_TIPO_POSTER_GRANDE_P; kpg++);
       assert(kpg < npg && pg[kpg].n == 3 && pg[kpg].tipos[1] == FIL_TIPO_POSTER_GRANDE &&
              pg[kpg].tipos[2] == FIL_TIPO_POSTER_GRANDE_G);
@@ -230,7 +221,7 @@ int main(void) {
       int nl = fil_estilo_linhas("addon_movie_formas", l, FIL_TIPO_N);
       // 7 de antes + Linha do tempo, Cartaz com ficha, Palco, Redonda, a
       // fileira Herói (#205), o Pôster grande (14/10) e o Herói dividido (16/10).
-      assert(nl == 14);
+      assert(nl == 15);
       assert(l[7].tipos[0] == FIL_TIPO_LINHA_TEMPO && l[8].tipos[0] == FIL_TIPO_FICHA &&
              l[9].tipos[0] == FIL_TIPO_PALCO && l[10].tipos[0] == FIL_TIPO_REDONDA);
       // #205: a fileira Herói — um cartão só do tamanho da fileira.
@@ -239,6 +230,7 @@ int main(void) {
              !strcmp(l[12].rotulo, "Pôster grande"));
       assert(l[13].tipos[0] == FIL_TIPO_HEROI_DIVIDIDO &&
              !strcmp(l[13].rotulo, "Herói dividido"));
+      assert(l[14].tipos[0] == FIL_TIPO_RICO && !strcmp(l[14].rotulo, "Rico"));
       assert(!strcmp(l[2].rotulo, "Paisagem") && l[2].n == 3 &&
              l[2].tipos[0] == FIL_TIPO_SERVICO && l[2].tipos[2] == FIL_TIPO_DESTAQUE &&
              !strcmp(l[2].nomes[2], "Paisagem grande"));
@@ -493,7 +485,6 @@ int main(void) {
     for (j = 0; j < FIL_MAX; j++)
       fprintf(arq, "linha morta_%d\t0\t0\t1\tMorta %d\n", j, j);
     fclose(arq);
-    usaArquivo = 1;
     fil_teste_recarregar();
     assert(fil_n() == FIL_MAX);
     // Duas com escolha: uma desligada, uma com forma trocada. Nenhuma pode
@@ -537,7 +528,6 @@ int main(void) {
     for (j = 2; j < FIL_MAX; j++)
       fprintf(arq, "linha xp_%d\t0\t2\t1\tXperience %d\n", j, j);
     fclose(arq);
-    usaArquivo = 1;
     fil_teste_recarregar();
     assert(fil_n() == FIL_MAX);
     fil_registrar("canal_novo", "Canais", "addon", "tv", 12);
@@ -570,7 +560,6 @@ int main(void) {
       fprintf(arq, "linha %s_%d\t0\t0\t1\tFileira %d\n",
               j >= FIL_MAX - 3 ? "collection_g" : "cat", j, j);
     fclose(arq);
-    usaArquivo = 1;
     fil_teste_recarregar();
     assert(fil_n() == FIL_MAX);
     fil_registrar("addon_novo", "Novo", "addon", "movie", 5);
@@ -702,7 +691,6 @@ int main(void) {
   // fila, e a marca sobrevive ao recarregar antes da folha normalizar.
   fil_esquecer();
   { int j, achouVelha = 0, achouNova = 0;
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 3\nordem 0\n");
       fprintf(f, "linha v1\t0\t0\t1\t0\tV1\n");
@@ -725,8 +713,7 @@ int main(void) {
     for (j = 0; j < fil_n(); j++)
       if (!strcmp(fil_chave(j), "nv")) assert(!fil_linha_oculta(j) && fil_estado(j) == FIL_NA_FILA);
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  #358: linha antiga alem do limite segue Fora; marca e fila persistem");
 
   // PODA: catalogo de addon que sumiu da conta sai; o resto fica. A lista vem
@@ -736,7 +723,6 @@ int main(void) {
     const char *ids[] = { "addonvivo" }; const char *bases[] = { "https://vivo.example" };
     // Nada visto == tudo candidato; mas so catalogo de addon ausente cai.
     // Antes: simula linha lida do disco (vista=0) para o fantasma.
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 7\nordem 0\n");
       fprintf(f, "linha addonvivo_movie_top\t0\t0\t1\tTop\n");
@@ -755,8 +741,7 @@ int main(void) {
     // Chamar de novo nao tira mais nada.
     assert(fil_podar_catalogos(ids, bases, 1, 1) == 0);
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  poda: catalogo de addon removido sai, app e colecao ficam");
 
   // A PODA DO ARRANQUE NA C9 (24/09). O perfil 1 tem Meu Futebol, Pluto TV e
@@ -767,7 +752,6 @@ int main(void) {
   { const char *ids[] = { "org.stremio.opensubtitlesv3", "app.xperience", "com.akashitv" };
     const char *bases[] = { "https://os.example", "https://xp.example", "https://ak.example" };
     int j, achouPluto = 0, achouBinge = 0, achouFut = 0;
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 16\nordem 1\n");
       fprintf(f, "linha app.xperience_movie_top\t0\t0\t1\t0\tTop\n");
@@ -798,14 +782,13 @@ int main(void) {
     fil_definir_perfil(0); fil_definir_perfil(1);
     assert(fil_n() == 1);
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  poda: pacote e outro perfil preservam; remocao confirmada apaga escolhas");
 
   // ADDON NOVO (vaga garantida, cotacat.h): so o que este perfil nunca viu e
   // sobre o qual nao decidiu nada.
   fil_esquecer();
-  { usaArquivo = 1;
+  {
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 7\nordem 0\n");
       fprintf(f, "linha org.visto_movie_a\t0\t0\t1\t0\tJa visto\n");
@@ -828,8 +811,7 @@ int main(void) {
     // Prefixo parecido nao e o mesmo addon.
     assert(fil_addon_novo("org.nov", "https://nov.example"));
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  addon novo: so o nunca visto e sem escolha");
 
   // TABELA CHEIA: o que a home desenha TEM de caber na lista.
@@ -934,7 +916,6 @@ int main(void) {
   // FONTE DO DESTAQUE: sobrevive ao arquivo, e um arquivo escrito por uma
   // versao que nao a conhece continua valendo.
   fil_esquecer();
-  usaArquivo = 1;
   remove(nvt("/fileirasui.txt"));
   fil_teste_recarregar();
   assert(!strcmp(fil_hero_fonte(), ""));          // padrao: automatico
@@ -961,7 +942,6 @@ int main(void) {
   // do dono na C9: o perfil 2 abria com a ordem, o limite e o destaque do 1.
   // Perfil sem arquivo proprio que nao e o 1 comeca do padrao.
   fil_esquecer();
-  usaArquivo = 1;
   remove(nvt("/fileirasui-p1.txt"));
   remove(nvt("/fileirasui-p2.txt"));
   { FILE *f = fopen(nvt("/fileirasui.txt"), "w");
@@ -984,7 +964,6 @@ int main(void) {
   remove(nvt("/fileirasui-p1.txt"));
   remove(nvt("/fileirasui-p2.txt"));
   fil_definir_perfil(0);
-  usaArquivo = 0;
   puts("ok  fileirasui.txt antigo semeia so o perfil 1");
 
   // ISSUE #197 (UA55TU8200, Tizen 5.5): segurar a seta no "limite de
@@ -1078,7 +1057,6 @@ int main(void) {
     snprintf(conta[8], 160, "%s_movie_imdb_top_100", XP);
     for (j = 0; j < 9; j++) contaP[j] = conta[j];
     fil_esquecer();
-    usaArquivo = 1;
     f = fopen(nvt("/fileirasui.txt"), "w");
     assert(f);
     fputs("# Fileiras da Home\nlimite 12\nordem 1\n", f);
@@ -1138,8 +1116,7 @@ int main(void) {
       assert(strstr(buf, "migracao 197")); }
     assert(fil_migrar_197(conta, 1) == 0);
     fil_esquecer();
-    remove(nvt("/fileirasui.txt"));
-    usaArquivo = 0; }
+    remove(nvt("/fileirasui.txt")); }
   puts("ok  #197 limpeza: marca no arquivo; fora do padrao nao mexe");
 
   // A HOME LE O MESMO ESTADO DO EDITOR (fil_estado_chave). Limite 3, quatro
@@ -1171,7 +1148,6 @@ int main(void) {
     const char *ids[]   = { "addonvivo", "" };               // 2o: desligado, sem id
     const char *bases[] = { "https://vivo.example", "https://off.example" };
     const int ativos[]  = { 1, 0 };
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 3\nordem 1\n");
       // fantasma com escolha (forma = 2) ANTES das reais: sem o fix ele gasta
@@ -1213,8 +1189,7 @@ int main(void) {
       for (j = 0; j < fil_n(); j++) if (!strcmp(fil_chave(j), "addonmorto_movie_top"))
         assert(fil_linha_tipo(j) == FIL_TIPO_AUTO); }
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  #319: addon removido/desligado nao ocupa vaga da home e a poda nao fica adiada");
 
   // #545: A CATALOG NO MANIFEST DECLARES THIS SESSION (Bingecat's rotating
@@ -1224,7 +1199,6 @@ int main(void) {
   // dropped those as "queue" ("5 fileiras na tela ... 13 no catalogo").
   fil_esquecer();
   { const char *decl[] = { "vivo_movie_real1", "vivo_movie_real2", "vivo_movie_real3" };
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 3\nordem 1\n");
       fprintf(f, "linha vivo_movie_velha1\t0\t0\t1\tVelha1\n");
@@ -1254,8 +1228,7 @@ int main(void) {
     assert(fil_estado_chave("vivo_movie_velha1") == FIL_NA_HOME);
     assert(fil_estado_chave("vivo_movie_real3") == FIL_NA_FILA);
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  #545: catalogo que nenhum manifesto declara nao ocupa vaga da home");
 
   // #545: Explicit additions must regain quota priority while unavailable
@@ -1265,6 +1238,7 @@ int main(void) {
     const char *selected[] = { "vivo_movie_a", "vivo_movie_b", "vivo_movie_c", "vivo_movie_quota" };
     int count = full ? 3 : 2, state;
     fil_esquecer();
+    remove(nvt("/fileirasui-p1.txt"));
     fil_definir_perfil(1);
     fil_definir_limite(3);
     for (int k = 0; k < count; k++)
@@ -1311,7 +1285,6 @@ int main(void) {
     int ativos[] = { 1, 0 };   // addonmorto removido da conta
     char nomeLixo[FIL_CHAVE], tituloLixo[FIL_TITULO];
     int k, lixo = 0;
-    usaArquivo = 1;
     { FILE *f = fopen(nvt("/fileirasui-p1.txt"), "w");
       fprintf(f, "limite 16\n");
       fprintf(f, "linha addonvivo_movie_a\t0\t0\t1\tVivo A\n");
@@ -1352,8 +1325,7 @@ int main(void) {
     assert(lixo == 100);
     assert(fil_teste_achar("addonvivo_movie_a") >= 0);
     remove(nvt("/fileirasui-p1.txt"));
-    fil_definir_perfil(0);
-    usaArquivo = 0; }
+    fil_definir_perfil(0); }
   puts("ok  #365: catalogo intocado de addon removido sai da aba Fora da Home");
 
   // #504 (Tizen 6.0, 2.0.5): a mesma linha, mas VISTA nesta sessao — a
@@ -1461,7 +1433,6 @@ int main(void) {
     fil_registrar("cine_movie_top", "Featured", "Cinemeta", "movie", 5);
     fil_conta_reconciliar(chs, contaOff, nada, 1);
     for (k = 0; k < fil_n(); k++) if (!strcmp(fil_chave(k), "cine_movie_top")) i = k;
-    usaArquivo = 1;
     i = fil_adicionar(i, &est);                          // contra o desligado
     assert(est == FIL_NA_HOME);
     // reinicio: troca de perfil e volta rele o arquivo do disco
@@ -1470,8 +1441,7 @@ int main(void) {
     fil_registrar("cine_movie_top", "Featured", "Cinemeta", "movie", 5);
     fil_conta_reconciliar(chs, contaOff, nada, 1);
     assert(fil_estado_chave("cine_movie_top") == FIL_NA_HOME);
-    remove(nvt("/fileirasui.txt"));
-    usaArquivo = 0; }
+    remove(nvt("/fileirasui.txt")); }
   puts("ok  #360: add contra o desligado sobrevive ao restart (addvence no arquivo)");
   // #204: TABELA CHEIA DE CATALOGOS QUE NINGUEM DECLARA. Log MD8G2R: 768 linhas
   // velhas (auto-"Fora", oculta=1 sem visibilidade) e 60 catalogos novos do
@@ -1485,7 +1455,6 @@ int main(void) {
       int nd = 0, achouEsc = 0, achouTipo = 0, achouDecl = 0, nNovosOk = 0;
       FILE *arq;
       fil_esquecer();
-      usaArquivo = 1;
       fil_definir_perfil(0); fil_definir_perfil(1);
       arq = fopen(nvt("/fileirasui-p1.txt"), "w");
       assert(arq);
@@ -1533,12 +1502,10 @@ int main(void) {
         assert(vivos == nDecl && novos == nNovos && esc == 2); }
       remove(nvt("/fileirasui-p1.txt"));
       fil_definir_perfil(0);
-      usaArquivo = 0;
     } }
   puts("ok  #204: catalogo que nenhum addon declara sai antes de recusar o novo; escolha explicita fica");
 
   fil_esquecer();
-  usaArquivo = 1;
   fil_registrar("plex_1", "Films", "Plex", "movie", 3);
   assert(fil_definir_servidor("plex_1", 1, 1));
   assert(fil_servidor_ordem("plex_1") == 1 && fil_servidor_ocultar_vistos("plex_1"));
@@ -1546,7 +1513,7 @@ int main(void) {
   assert(fil_servidor_ordem("plex_1") == 1 && fil_servidor_ocultar_vistos("plex_1"));
   assert(!fil_servidor_ordem("emby_1") && !fil_servidor_ocultar_vistos("emby_1"));
   assert(!fil_definir_servidor("plex_1", 2, 0));
-  remove("/tmp/fileirasui.txt"); usaArquivo = 0;
+  remove("/tmp/fileirasui.txt");
   puts("ok server row order and hide-watched survive reload, isolated by key");
   // #659: fundo do Palco por fileira — herda o global, grava e relê do arquivo.
   fil_registrar("palco_cat", "Popular", "Cinemeta", "movie", 6);
@@ -1554,7 +1521,6 @@ int main(void) {
   assert(fil_definir_palco("palco_cat", PALCO_AURA) && fil_palco("palco_cat") == PALCO_AURA);
   assert(!fil_definir_palco("continue_watching", PALCO_PRETO));
   assert(fil_definir_palco("palco_cat", PALCO_PADRAO) && fil_palco("palco_cat") == PALCO_PADRAO);
-  usaArquivo = 1;
   fil_definir_perfil(1);
   assert(fil_definir_palco("palco_cat", PALCO_TRIPTICO));
   fil_teste_recarregar();
@@ -1562,7 +1528,6 @@ int main(void) {
   assert(fil_palco("palco_cat") == PALCO_TRIPTICO);
   remove(nvt("/fileirasui-p1.txt"));
   fil_definir_perfil(0);
-  usaArquivo = 0;
   puts("ok  #659: fundo do Palco por fileira persiste e respeita fileira fixa do app");
 
   {
@@ -1570,7 +1535,6 @@ int main(void) {
     const char *home[] = { conta[1], HOME_ASSISTIU_CHAVE, conta[2], conta[0] };
     int ordem[4];
     fil_esquecer();
-    usaArquivo = 1;
     fil_definir_perfil(1);
     assert(dados_gravar("fileirasui-p1.txt",
       "ordem 1\nlinha social_activity\t0\t0\t0\tAmigos\n"
@@ -1593,7 +1557,6 @@ int main(void) {
     assert(ordem[0] == 3 && ordem[1] == 1 && ordem[2] == 0 && ordem[3] == 2);
     remove(nvt("/fileirasui-p1.txt"));
     fil_definir_perfil(0);
-    usaArquivo = 0;
     puts("ok  fileira nova entra após Continuar e depois respeita a posição salva");
   }
 

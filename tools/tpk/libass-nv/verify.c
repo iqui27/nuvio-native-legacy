@@ -75,7 +75,7 @@ static double now_ms(void)
 }
 
 static int n_fonts, n_msgs;
-static unsigned faded_total;
+static unsigned faded_total, sign_dimmed_total;
 
 static void load_fonts(ASS_Library *lib, const char *dir)
 {
@@ -183,6 +183,27 @@ static int run_alpha(ASS_Library *lib, const char *file, int alpha, int noalpha,
     return 0;
 }
 
+/* Same, with every event's nv_sign forced to `sign` before rendering, the
+ * way the app writes its Signs & Songs classification (libass-nv 0004). */
+static int run_alpha_sign(ASS_Library *lib, const char *file, int alpha, int noalpha, Frame *out, int frames,
+                          unsigned *faded, int sign)
+{
+    ASS_Renderer *r = renderer(lib, 1);
+    if (!r) return -1;
+    ass_nv_set_dialogue_alpha(r, alpha);
+    ASS_Track *t = ass_read_file(lib, (char *) file, NULL);
+    if (!t) return -1;
+    for (int i = 0; i < t->n_events; i++)
+        t->events[i].nv_sign = sign;
+    for (int i = 0; i < frames; i++) {
+        ASS_Image *img = ass_render_frame(r, t, (long long) i * STEP_MS, NULL);
+        out[i] = noalpha ? hash_frame_noalpha(img, faded) : hash_frame(img);
+    }
+    ass_free_track(t);
+    ass_renderer_done(r);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage: verify <font dir> <file.ass>...\n"); return 2; }
@@ -234,13 +255,34 @@ int main(int argc, char **argv)
                    adiff ? "FAIL" : "identical", odiff ? "FAIL" : "yes", faded);
             diff += adiff + odiff;
             faded_total += faded;
+            /* nv_sign contract (libass-nv 0004): with every event a sign,
+             * alpha 127 must be byte-identical to the untouched 255 pass —
+             * nothing ever fades. With every event known dialogue, alpha 127
+             * must differ from 255 in the alpha byte only, even on the
+             * all-\pos and drawing samples the tag rule would have spared. */
+            static Frame s[MAX_FRAMES], w[MAX_FRAMES];
+            unsigned faded_s = 0, faded_w = 0;
+            int sdiff = 0, wdiff = 0;
+            if (run_alpha_sign(lib, argv[i], 127, 0, s, na, &faded_s, 1) ||
+                run_alpha_sign(lib, argv[i], 127, 1, w, na, &faded_w, -1)) {
+                printf("  nv_sign contract: FAIL to run\n"); bad = 1; continue;
+            }
+            for (int k = 0; k < na; k++) {
+                if (s[k].hash != e[k].hash || s[k].imgs != e[k].imgs) sdiff++;
+                if (w[k].hash != d[k].hash || w[k].imgs != d[k].imgs) wdiff++;
+            }
+            printf("  nv_sign: signs never fade: %s | dialogue fades tags and all, alpha only: %s | %u images dimmed\n",
+                   sdiff ? "FAIL" : "identical", wdiff ? "FAIL" : "yes", faded_w);
+            diff += sdiff + wdiff;
+            sign_dimmed_total += faded_w;
         }
         bad |= diff != 0;
     }
     printf("total C %.0f ms, NEON %.0f ms (x%.2f; emulated, not TV speed)\n", tc, tn, tn > 0 ? tc / tn : 0);
     if (!faded_total) { printf("no image was faded: the dialogue opacity check tested nothing\n"); bad = 1; }
+    if (!sign_dimmed_total) { printf("no image dimmed with every event dialogue: the nv_sign check tested nothing\n"); bad = 1; }
     printf(bad ? "RESULT: FAIL\n" : "RESULT: NEON engine (1 and 4 threads) bit-identical to C;"
-                 " dialogue opacity changes alpha only\n");
+                 " dialogue opacity changes alpha only; nv_sign signs never fade, dialogue fades all\n");
     ass_library_done(lib);
     return bad;
 }

@@ -21,7 +21,7 @@ static mpv_handle *player;
 static mpv_render_context *renderer;
 static GLuint texture, framebuffer;
 static int texW, texH, ready, active, failed, ended, played, paused, awaitingStart;
-static int width, height, nAudio, nSub, audio = -1, sub = -1, speed = 100, volume = 100;
+static int width, height, nAudio, nSub, audio = -1, sub = -1, speed = 100, volume = 100, audioDelayMs;
 static int dx, dy, dw = 1920, dh = 1080, sx, sy, sw, sh;
 static double position, duration, bufferEnd, pendingSeek = -1;
 static Uint64 sampleAt, bufferingAt;
@@ -243,6 +243,7 @@ int video_tocar(const char *url) {
   mpv_node node = {.u.list = &list, .format = MPV_FORMAT_NODE_ARRAY};
   if (!check(mpv_set_property_async(player, 0, "http-header-fields", MPV_FORMAT_NODE, &node))) return 0;
   set("pause", juntos_precarregando() ? "yes" : "no"); setNumber("volume", volume); setNumber("speed", video_taxa_efetiva() / 100.0);
+  setNumber("audio-delay", audioDelayMs / 1000.0);
   const char *cmd[] = {"loadfile", url, "replace", NULL};
   awaitingStart = 1;
   active = check(mpv_command_async(player, 0, cmd));
@@ -258,6 +259,7 @@ void video_bombear(void) {
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
       ready = 1; tracks();
       if (haveSubtitleStyle) video_legenda_estilo(&subtitleStyle);
+      if (audioDelayMs) setNumber("audio-delay", audioDelayMs / 1000.0);
       if (pendingSeek >= 0) { double target = pendingSeek; pendingSeek = -1; video_buscar(target); }
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       mpv_event_property *p=event->data;
@@ -471,6 +473,14 @@ int video_velocidade_atual(void) { return speed; }
 int video_velocidade_suportada(void) { return 1; }
 int video_velocidade_bloqueada(void) { return 0; }
 void video_velocidade_recusada(void) { video_velocidade(100); }
+int video_audio_atraso_suportado(void) { return 1; }
+int video_audio_atraso_obter(void) { return audioDelayMs; }
+void video_audio_atraso_definir(int ms) {
+  if (ms < -VIDEO_AUDIO_ATRASO_MAX_MS) ms = -VIDEO_AUDIO_ATRASO_MAX_MS;
+  if (ms > VIDEO_AUDIO_ATRASO_MAX_MS) ms = VIDEO_AUDIO_ATRASO_MAX_MS;
+  audioDelayMs = ms;
+  setNumber("audio-delay", audioDelayMs / 1000.0);
+}
 int video_largura(void) { return width; }
 int video_altura(void) { return height; }
 void video_estatisticas(VideoStats *s) { video_stats_vazio(s); if (active) s->bufferSeg=bufferEnd-position; }

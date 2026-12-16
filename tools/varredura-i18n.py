@@ -629,6 +629,8 @@ def dentro_chamada_busca_ux(ctx):
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
     "real-debrid.com", "alldebrid.com",
+    # stream_parse.c: hostnames comparados ao analisar externalUrl; nunca rotulos.
+    "youtube.com", "youtube-nocookie.com",
     # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
     "debrid-link.com", "easydebrid.com", "offcloud.com",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.
@@ -658,9 +660,12 @@ IGNORAR = {
     "confirmada pelo relogio do pipeline", "enviado ao ExoPlayer",
     # mapa.c canonical genre aliases and legauto.c filename stopwords.
     "acción", "ação", "ciencia ficción", "com", "comédia", "fantasía",
-    # farolficha.c: rotulos de tipo que encabecam `genero` do CatItem —
-    # vocabulario de casamento (hash do nome), nunca texto desenhado.
-    "Película", "Seriál", "Émission de TV",
+    # farolficha.c/farolacha.c: rotulos de tipo que encabecam `genero` do
+    # CatItem — vocabulario de casamento (hash do nome), nunca texto desenhado.
+    "Película", "Pel·lícula", "Programa de televisió", "Seriál", "Sèrie", "Émission de TV",
+    # ajustes.c: nomes de idiomas ficam na propria lingua na lista de escolha,
+    # como "Français" e "Deutsch"; nao passam pela tabela de traducao.
+    "Català",
     # farolperfil.c: chaves do protocolo "[tv] k=v" do log TPK e enum JSON
     # (cliente.addons.tipos) — vocabulario de parser/schema, nunca tela.
     " tela=", "tela=", "catalogo",
@@ -679,6 +684,12 @@ IGNORAR = {
     "event=momentum source=os state=handoff",
     # PR #567: motivos so de log ([fonte] lembrada / auto / link guardado).
     "lancamento sem grupo", "todos os add-ons permitidos responderam", "relogio para tras",
+    # fonteia.c: chaves do JSON e o caminho do endpoint do worker de IA —
+    # vocabulario de protocolo entre cliente e API, nunca texto de tela.
+    ',"temporada":%d,"episodio":%d', "%s/v1/ia/fontes",
+    # chave "titulo" do JSON de protocolo (fonteia/farolcompor): nome exigido
+    # pelo contrato da API, nunca rotulo desenhado.
+    ',"titulo":',
     # video_tpk.c: motivos de cartaoModo()/cartaoEncaixar(), so no log "[video] tpk cartao".
     "cover maior que o painel", "cover sem prova nesta familia", "recorte de fonte",
     # video_tpk.c: motivos de convIniciar/convSondar/convDesistir/convReabrir e o
@@ -704,6 +715,9 @@ IGNORAR = {
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil", "com",
     "acción", "ação", "comédia", "fantasía", "ciencia ficción",
     "%s/v1/diario?desde=%lld&limite=500",
+    # ialegenda.c: endpoints do worker montados sobre a base URL, mesma razao
+    # do diario acima — caminho de API, nunca texto de tela.
+    "%s/v1/ia/legenda", "%s/v1/ia/traduzir",
     "%d addons · %d progressos · %d vistos · %d na lista · %d coleções%s%s",
     "ação", "acción", "comédia", "fantasía", "ciencia ficción", "com", "das",
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil",
@@ -1044,6 +1058,8 @@ IGNORAR = {
 IGNORAR_POR_ARQUIVO = {
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
+    # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
+    "src/noticias.c": {"pel·lícula"},
     # Marca do cache de fontes do MKV no disco (MARCA_FONTES), nunca tela.
     "src/mkvass.c": {"NVASS-FONTES-2\n"},
     # Local do pc no relatorio de queda (log e arquivo do crash), nunca tela.

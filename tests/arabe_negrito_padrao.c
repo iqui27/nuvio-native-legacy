@@ -32,14 +32,15 @@ int main(void) {
     TxtLinha b = txt_linha_corta_enfase(TXT_DET_META, ar, 255, 255, 255, 255, 2000, fam, TXT_ENF_NEGRITO);
     printf("w normal=%d negrito=%d\n", n.w, b.w);
     CHECK(n.w > 0 && n.w == b.w); }
-  plainass_arabic_bold = 1;
+  /* #637: nada de peso forcado na troca de fonte — o negrito segue o ajuste
+   * (estilo) e o explicito do cue, como no latim. */
   { LegendaCue c = {0}; c.inicio = 1; c.fim = 2; snprintf(c.texto, sizeof c.texto, "%s", ar);
     char *d = plainass_document(&c, 1);
-    CHECK(d && strstr(d, "\\fnNoto Naskh Arabic\\b1")); free(d); }
-  plainass_arabic_bold = 0;
-  { LegendaCue c = {0}; c.inicio = 1; c.fim = 2; snprintf(c.texto, sizeof c.texto, "%s", ar);
+    CHECK(d && strstr(d, "\\fnNoto Naskh Arabic\\fscx150") && !strstr(d, "\\b1") && !strstr(d, "\\b\\fscx")); free(d); }
+  /* O <b> explicito do SRT vira \b1 inline no documento (antes se perdia). */
+  { LegendaCue c = {0}; c.inicio = 1; c.fim = 2; c.negrito = 1; snprintf(c.texto, sizeof c.texto, "%s", ar);
     char *d = plainass_document(&c, 1);
-    CHECK(d && !strstr(d, "\\b1")); free(d); }
+    CHECK(d && strstr(d, ",,{\\b1}")); free(d); }
   printf(falhas ? "FALHOU\n" : "OK\n");
   return falhas != 0;
 }

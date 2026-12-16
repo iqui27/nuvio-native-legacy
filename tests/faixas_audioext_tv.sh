@@ -10,9 +10,10 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 fi
 if [ "$(uname -s)" = Darwin ]; then GC="-Wl,-dead_strip"; else GC="-Wl,--gc-sections"; fi
-for variante in webos desktop; do
+for variante in webos desktop touch; do
   defs=""
   [ "$variante" = webos ] && defs="-DNV_WEBOS"
+  [ "$variante" = touch ] && defs="-DNV_TOUCH_UI"
   # shellcheck disable=SC2086
   ${CC:-cc} $SAN -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function \
     $defs -ffunction-sections -fdata-sections \
@@ -21,4 +22,4 @@ for variante in webos desktop; do
     $GC -pthread -lm -o "$TMP/test-$variante"
   "$TMP/test-$variante"
 done
-echo "faixas_audioext_tv: both sheets passed"
+echo "faixas_audioext_tv: webos, desktop and touch sheets passed"

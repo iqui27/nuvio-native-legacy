@@ -27,6 +27,10 @@ esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-farol-produtores-tv.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
+if [ "$(uname -s)" != Linux ]; then
+  echo "farol_produtores_tv: pulado — harness Linux-only (--wrap/--gc-sections/JNI linux)"
+  exit 0
+fi
 gc=(-ffunction-sections -fdata-sections -Wl,--gc-sections)
 sdl="$(sdl2-config --cflags)"
 jdk="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
@@ -54,7 +58,7 @@ farol="src/farolerro.c src/farolanel.c src/fontesonda.c"
 "$ccbin" "${flags[@]}" -Isrc $sdl "${gc[@]}" -DTEST_TPK -DNV_TPK -DNV_MKVFIX_SEM_REDE \
   -Wl,--allow-multiple-definition \
   tests/farol_produtores_tv.c tests/dts_tpk_stub.c src/mkvfix.c src/velocidade.c \
-  src/video_modo.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c \
+  src/video_modo.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/linguas.c \
   $farol -lpthread -lm $(sdl2-config --libs) -o "$work/tpk"
 "$work/tpk"
 
@@ -64,7 +68,7 @@ farol="src/farolerro.c src/farolanel.c src/fontesonda.c"
 "$ccbin" "${flags[@]}" -Isrc $sdl "${gc[@]}" -DTEST_TPK -DNV_TPK -DNV_TPK40 -DNV_MKVFIX_SEM_REDE \
   -Wl,--wrap=mkvfix_estado -Wl,--allow-multiple-definition \
   tests/farol_produtores_tv.c tests/dts_tpk_stub.c src/mkvfix.c src/velocidade.c \
-  src/video_modo.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c \
+  src/video_modo.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/linguas.c \
   $farol -lpthread -lm $(sdl2-config --libs) -o "$work/tpk40"
 "$work/tpk40"
 

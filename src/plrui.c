@@ -5,6 +5,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,11 +52,29 @@ void plrui_cartao(GfxRect r, float raioPx, float a) {
   else gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
 }
 
+// Token 0xRRGGBBAA com o alfa trocado por `a` (0..1): os tokens neutros de
+// nv_tokens.h entram nos degrades sem literal hex novo.
+static unsigned tokAlfa(unsigned c, float a) {
+  if (a < 0.0f) a = 0.0f;
+  if (a > 1.0f) a = 1.0f;
+  return (c & ~255u) | (unsigned)(a * 255.0f + 0.5f);
+}
+
+// Linha focada das folhas (P4a/P4b/P4c/Fontes): a placa do foco SEMPRE leva o
+// contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so tinta/check)
+// nunca se confunde com a FOCADA (placa + aro branco). O desktop (mouse/aro
+// de acento proprio, gfx_foco_placa) segue como antes.
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
-  if (gfx_foco_placa(r, raio, 1.0f, a)) return;
+  if (gfx_foco_placa(r, raio, 1.0f, a)) {
+    if (!layout_desktop_ativo())
+      gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    return;
+  }
   gfx_vidro_foco(r, raio, 1.0f, a);
+  if (!layout_desktop_ativo())
+    gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
 static void pilulaFoco(GfxRect r, float a, int video);
@@ -356,22 +375,26 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
 
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a) {
-  float ar, ag, ab, h = foco ? 10.0f : 6.0f, yy = foco ? y - 2.0f : y;
+  float h = foco ? 10.0f : 6.0f, yy = foco ? y - 2.0f : y;
   int i;
   if (a <= 0.002f) return;
   if (frac < 0.0f) frac = 0.0f;
   if (frac > 1.0f) frac = 1.0f;
-  ajustes_acento(&ar, &ag, &ab);
   gfx_cor((GfxRect){ x, yy, w, h }, 0.5f, 1, 1, 1, 0.20f * a);
   if (buf > frac + 0.002f) {
     if (buf > 1.0f) buf = 1.0f;
     gfx_cor((GfxRect){ x, yy, w * buf, h }, 0.5f, 1, 1, 1, 0.30f * a);
   }
+  // O6ZZHA: o progresso e um degrade branco-prata (prata neutro -> branco, tokens
+  // $text-secondary -> $text-primary), NAO o acento solido; a agulha branca
+  // marca a posicao e as marcas de capitulo (abaixo) ficam por cima.
   // Mesmo o primeiro pixel aparece: o raio 0,5 vale para qualquer largura >= h.
   if (w * frac > 0.5f) {
-    float fw = w * frac;
-    if (fw < h) gfx_cor((GfxRect){ x, yy, fw, h }, 0.0f, ar, ag, ab, a);
-    else gfx_cor((GfxRect){ x, yy, fw, h }, 0.5f, ar, ag, ab, a);
+    float fw = w * frac, pos[2] = { 0.0f, 1.0f };
+    unsigned cor[2];
+    cor[0] = tokAlfa(NV_C_TEXT_SECONDARY, a);
+    cor[1] = tokAlfa(NV_C_TEXT_PRIMARY, a);
+    gfx_degrade((GfxRect){ x, yy, fw, h }, fw < h ? fw * 0.5f : h * 0.5f, 1, 2, pos, cor);
   }
   for (i = 0; i < nCaps; i++)
     gfx_cor((GfxRect){ x + w * caps[i] - 1.5f, yy - 4.0f, 3.0f, h + 8.0f }, 0.5f, 1, 1, 1, 0.55f * a);
@@ -379,7 +402,11 @@ void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
     float cx = x + w * frac, cy = yy + h * 0.5f;
     gfx_rect((GfxRect){ cx - 26.0f, cy - 20.0f, 52.0f, 56.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
              0, 0, 0, 0.5f * a);
-    gfx_cor((GfxRect){ cx - 13.0f, cy - 13.0f, 26.0f, 26.0f }, 0.5f, 1, 1, 1, a);
+    gfx_cor((GfxRect){ cx - 13.0f, cy - 13.0f, 26.0f, 26.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+  } else if (w * frac > 0.5f) {
+    // Agulha branca: sem foco a barra fina ainda mostra onde esta a posicao.
+    float cx = x + w * frac;
+    gfx_cor((GfxRect){ cx - 1.5f, yy - 5.0f, 3.0f, h + 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
   }
 }
 
@@ -427,8 +454,8 @@ static void anelPontos(float cx, float cy, float d, int cinza, int sombra, Uint3
   float cr = 0.953f, cg = 0.949f, cb = 0.937f, rp = d / 14.0f, ra = d * 0.5f - 6.0f;
   int k, giro;
   if (!cinza && !sombra) ajustes_acento(&cr, &cg, &cb);   // solto: branco, o acento some em cena clara
-  // Gira por passos de 1/12 (o desenho do mockup e parado; aqui a cauda anda).
-  giro = ajustes_animacoes_reduzidas() ? 0 : (int)((agora / 83u) % 12u);
+  // Gira por passos de 1/12 (1,2 s/volta no normal; parado em ~110 deg no reduzido).
+  giro = (anim_politica_reduzida || ajustes_animacoes_reduzidas()) ? 4 : (int)((agora / 100u) % 12u);
   for (k = 0; k < 12; k++) {
     float ang = (k / 12.0f) * 6.2831853f;
     int idade = ((12 - k) + giro) % 12;
@@ -443,14 +470,37 @@ static void anelPontos(float cx, float cy, float d, int cinza, int sombra, Uint3
   }
 }
 
-void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
-  float cr, cg, cb, p;
-  ajustes_acento(&cr, &cg, &cb);
-  p = ajustes_animacoes_reduzidas() ? 1.0f
+// M11b (rebuffer): UM anel continuo de 56 px — trilho fraco + arco branco que
+// gira (1,2 s/volta), com sombra suave de 8 px a 35 %. Com animacoes reduzidas
+// o arco fica PARADO a 110 deg. Nada de pontos discretos nem veu atras.
+#define REBUF_D 56.0f
+#define REBUF_ESP 4.0f
+void plrui_anel_rebuffer(float cx, float cy, Uint32 agora, float a) {
+  GfxRect r = { cx - REBUF_D * 0.5f, cy - REBUF_D * 0.5f, REBUF_D, REBUF_D };
+  int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  float ini = red ? 110.0f / 360.0f : (float)(agora % 1200u) / 1200.0f;
+  if (a <= 0.002f) return;
+  gfx_rect((GfxRect){ r.x - 8.0f, r.y - 8.0f, r.w + 16.0f, r.h + 16.0f }, 0, GFX_SOMBRA,
+           1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), 0.35f * a);
+  gfx_anel(r, 0.5f, REBUF_ESP, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.22f * a);
+  gfx_arco(r, REBUF_ESP, ini, 0.28f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+}
+
+static void respiraCor(float cx, float cy, float d, Uint32 agora, float a, float cr, float cg, float cb) {
+  float p = (anim_politica_reduzida || ajustes_animacoes_reduzidas()) ? 1.0f
       : 0.70f + 0.30f * sinf((float)agora * (6.2831853f / 1200.0f));
   gfx_rect((GfxRect){ cx - d * 0.5f - 6.0f, cy - d * 0.5f - 6.0f, d + 12.0f, d + 12.0f }, 0,
            GFX_DISCO, 0, 0, 0, 0, cr, cg, cb, 0.22f * a * p);
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, cr, cg, cb, a);
+}
+void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
+  float cr, cg, cb;
+  ajustes_acento(&cr, &cg, &cb);
+  respiraCor(cx, cy, d, agora, a, cr, cg, cb);
+}
+// Mesmo ponto que respira, numa cor de token (0xRRGGBBAA): o estado "ok" do P6c-D.
+void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsigned tok) {
+  respiraCor(cx, cy, d, agora, a, GFX_TOK_RGB(tok));
 }
 
 void plrui_sep(float x, float yc, float a) {

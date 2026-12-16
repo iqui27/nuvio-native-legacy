@@ -100,6 +100,7 @@ static int ativo = 1, escolhido;
 static uint64_t geracaoSessao = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return ""; }
@@ -208,6 +209,8 @@ int  col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}

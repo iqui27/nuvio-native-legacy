@@ -17,6 +17,8 @@
 #include "addons.h"
 #include "plugins.h"
 #include "fontecache.h"
+#include "rede.h"
+#include "farolanel.h"
 #include "stub_perfisessao.h"
 
 // Provider discovery is tested in ondever_lookup.c. This isolated addon
@@ -27,6 +29,12 @@ void ondever_pedir(const char *id, int series, long tmdb) {
 
 int dados_gravar_leve(const char *nome, const char *conteudo) { (void)nome; (void)conteudo; return 1; }
 void sync_sujar_addons(const char *url) { (void)url; }
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
+void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *tok) {
+  (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
+}
 
 // ---------------------------------------------------------------- duble
 //

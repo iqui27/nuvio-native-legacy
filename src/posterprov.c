@@ -1,4 +1,5 @@
 #include "posterprov.h"
+#include "idbase.h"
 #include "rede.h"
 #include <pthread.h>
 #include <stdint.h>
@@ -507,13 +508,10 @@ int posterprov_ativo(void) {
 void posterprov_hook_estado(int (*fn)(const char *)) { hookEstado = fn; }
 void posterprov_hook_relogio(long (*fn)(void)) { hookRelogio = fn; }
 
-static uint32_t hash_item(const char *imdb, long tmdb, const char *tipo) {
+static uint32_t hash_url(const char *url) {
   uint32_t h = 2166136261u;
-  const char *p;
-  for (p = imdb ? imdb : ""; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
-  h = (h ^ '|') * 16777619u;
-  h = (h ^ (uint32_t)tmdb) * 16777619u;
-  for (p = tipo ? tipo : ""; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+  const unsigned char *p = (const unsigned char *)url;
+  while (*p) { h = (h ^ *p++) * 16777619u; }
   return h | 1u;                                  // 0 = vazio
 }
 
@@ -557,29 +555,49 @@ const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
   return posterprov_card_formato(NULL, imdb, tmdb, tipo, orig, 0);
 }
 
+// Cartaz e arte do TITULO, nunca do episodio: o mesmo item entra na busca como
+// "tt..." e em Continuar assistindo como "tt...:T:E". Sem esta normalizacao a
+// fileira pedia o poster do provedor e a outra caia no cartaz padrao (#708).
+static const char *idDoCartaz(const char *id, char *dst, size_t n) {
+  size_t base;
+  const char *sufixo;
+  if (!id || !dst || !n) return id;
+  base = idbase_len(id);
+  sufixo = id + base;
+  if (*sufixo != ':' || !idbase_sufixo_ep(sufixo, !idbase_e_imdb(id)) || base >= n) return id;
+  memcpy(dst, id, base);
+  dst[base] = 0;
+  return dst;
+}
+
 const char *posterprov_card_formato(const char *origem, const char *imdb, long tmdb,
                                     const char *tipo, const char *orig, int landscape) {
+  char idBase[96];
+  char url[PP_URL_MAX];
   uint32_t k;
   Slot *s;
   const char *r = orig;
+  imdb = idDoCartaz(imdb, idBase, sizeof idBase);
   if (cfg.prov == PP_DESLIGADO || posterprov_addon_vence(origem, orig)) return orig;
   pthread_mutex_lock(&trava);
   if (landscape && !modeloTemShape) { pthread_mutex_unlock(&trava); return orig; }
+  if (!montar_formato(&cfg, imdb, tmdb, tipo, landscape, url, sizeof url)) {
+    pthread_mutex_unlock(&trava);
+    return orig;
+  }
   if (disjuntorAte) {
     if (agora() < disjuntorAte) { pthread_mutex_unlock(&trava); return orig; }
     disjuntorAte = 0;                              // meia-abertura: tenta de novo
     seguidas = PP_SEGUIDAS_MAX - 1;                // uma falha reabre
   }
-  k = hash_item(imdb, tmdb, tipo) ^ (landscape ? 0x80000000u : 0);
+  k = hash_url(url);
   if (falhou_tem(k)) { pthread_mutex_unlock(&trava); return orig; }
-  // Mix high bits so the landscape bit selects a different slot.
   s = &slots[(k * 2654435761u) >> (32 - PP_SLOTS_BITS)];
-  if (s->chave != k) {
+  if (s->chave != k || strcmp(s->url, url)) {
     memset(s, 0, sizeof *s);
     s->chave = k;
-    if (!montar_formato(&cfg, imdb, tmdb, tipo, landscape, s->url, sizeof s->url)) s->url[0] = 0;
+    snprintf(s->url, sizeof s->url, "%s", url);
   }
-  if (!s->url[0]) { pthread_mutex_unlock(&trava); return orig; }   // provedor nao entende o item
   if (!s->ok && hookEstado) {
     int st = hookEstado(s->url);
     if (st < 0) {

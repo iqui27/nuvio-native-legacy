@@ -3,6 +3,7 @@
 #include "progresso.h"
 #include "catalogo.h"
 #include "idbase.h"
+#include "idcanal.h"
 #include "sessao.h"
 #include "perfis.h"
 #include "perfisessao.h"
@@ -17,6 +18,14 @@
 #include <string.h>
 #include <time.h>
 
+// Alguns harnesses ligam syncprog.c sem a tabela real; no build do app a
+// definicao forte de idcanal.c vence esta copia pass-through.
+__attribute__((weak)) const char *idcanal_longo(const char *id, char *dst, size_t n) {
+  if (!dst || !n) return dst;
+  snprintf(dst, n, "%s", id ? id : "");
+  return dst;
+}
+
 #define SP_MAX 240
 // O web nao sincroniza titulo com menos de um minuto (MIN_PROGRESS_SYNC_DURATION_MS).
 #define DUR_MINIMA_SEG 60.0
@@ -30,6 +39,25 @@ static int ok2xx(const char *r, int st) { return r && st >= 200 && st < 300; }
 static char *contaRpc(const SyncProgRemocao *, const char *, const char *, int *);
 static int pedidoContaAtual(const SyncProgRemocao *);
 
+
+// O catalogo pode devolver o apelido interno de um id longo. Para a conta so
+// vale o id externo inteiro; se a tabela da sessao nao expandir (ou o externo
+// nao couber no campo temporario do push), devolve vazio para o fallback
+// serie+temporada+episodio em vez de vazar "~c:" como identidade publica.
+static void videoIdCatalogoExterno(const char *contentId, int temporada, int episodio,
+                                   char *video, size_t cap) {
+  char longo[IDCANAL_LONGO_MAX + 1];
+  video[0] = 0;
+  if (!cat_id_stream_por_id(contentId, temporada, episodio, video, (unsigned)cap) || !video[0])
+    return;
+  if (strncmp(video, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) return;
+  idcanal_longo(video, longo, sizeof longo);
+  if (!strncmp(longo, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1) || strlen(longo) >= cap) {
+    video[0] = 0;
+    return;
+  }
+  snprintf(video, cap, "%s", longo);
+}
 
 // updated_at ganha de last_watched, como em rowFreshness do web. Numero pode
 // vir em segundos ou em ms (mapProgressRow trata os dois); texto e ISO.
@@ -175,14 +203,15 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
   jsw_arr_ini(&w);
   for (i = 0; i < n; i++) {
     const ProgRegistro *p = &pend[i];
-    char video[sizeof p->videoId + 24], base[sizeof p->contentId];
+    char video[IDCANAL_LONGO_MAX + 1], base[sizeof p->contentId];
     if (p->perfil != dono.perfil) continue;
     if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
     if (p->episodio > 0) {
       if (p->videoId[0]) snprintf(video, sizeof video, "%s", p->videoId);
       else {
-        if (!cat_id_stream_por_id(p->contentId, p->temporada, p->episodio,
-                                  video, sizeof video) || !video[0]) {
+        videoIdCatalogoExterno(p->contentId, p->temporada, p->episodio,
+                               video, sizeof video);
+        if (!video[0]) {
           if (idbase_e_imdb(p->contentId)) {
             snprintf(video, sizeof video, "%s:%d:%d", p->contentId, p->temporada, p->episodio);
           } else {

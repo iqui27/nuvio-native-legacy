@@ -1,8 +1,8 @@
 // Resolve o trailer de um titulo pelo caminho REAL do src (GraphQL do IMDb,
 // escolha por definicao, validade pela assinatura), com a rede TROCADA por um
-// duble de link: respostas sinteticas, nenhum byte sai do processo. O teste
-// tambem impede identificacao como cliente web de terceiros: a fixture jamais
-// exige x-imdb-client-name e falha se ele aparecer.
+// duble de link: respostas sinteticas, nenhum byte sai do processo. A fixture
+// reproduz a recusa atual do CloudFront: sem x-imdb-client-name ela devolve
+// 403; o nome precisa ser o proprio app, nunca o cliente web de terceiros.
 #include "../src/trailerimdb.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -32,7 +32,7 @@ int memlog_android_fraco(void) { return 0; }
 // que nao existe neste teste.
 enum { MODO_SUCESSO, MODO_AUSENTE, MODO_HTTP403, MODO_TRANSPORTE, MODO_ERR_GRAPHQL, MODO_INCOMPLETO, MODO_ILEGIVEL, MODO_SEM_TITULO, MODO_SEM_PLAYBACK, MODO_PLAYBACK_INCOMPLETO };
 static int modo = MODO_SUCESSO;
-static int fora = 0, identificacaoProibida = 0, pedidos = 0;
+static int fora = 0, clienteAusente = 0, clienteTerceiro = 0, pedidos = 0;
 static char corpoFixture[3000];
 
 static char *fixtureImdb(void) {
@@ -119,8 +119,18 @@ char *rede_baixar_st(const char *u, int t, const char *const *c, int *status) {
     printf("FALHOU: pedido fora da fixture: %.200s\n", u ? u : "(nula)");
     return NULL;
   }
-  for (i = 0; c && c[i]; i++)
-    if (!strncasecmp(c[i], "x-imdb-client-name:", 19)) identificacaoProibida++;
+  { int nomeNuvio = 0, nomeTerceiro = 0;
+    for (i = 0; c && c[i]; i++)
+      if (!strncasecmp(c[i], "x-imdb-client-name:", 19)) {
+        if (!strcasecmp(c[i], "x-imdb-client-name: nuvio")) nomeNuvio = 1;
+        else nomeTerceiro = 1;
+      }
+    if (!nomeNuvio) clienteAusente++;
+    if (nomeTerceiro) clienteTerceiro++;
+    if (!nomeNuvio || nomeTerceiro) {
+      if (status) *status = 403;
+      return strdup("fixture http error");
+    } }
   pedidos++;
   if (modo == MODO_TRANSPORTE) return NULL;
   if (modo == MODO_HTTP403) {
@@ -247,7 +257,8 @@ int main(int argc, char **argv) {
   printf("ok  transporte falho fica sem trailer\n");
   navegaSemRepetir(idTransporte, 1, "transporte");
 
-  if (identificacaoProibida) { printf("FALHOU: consulta usou x-imdb-client-name (%d)\n", identificacaoProibida); return 1; }
+  if (clienteAusente) { printf("FALHOU: consulta sem x-imdb-client-name: nuvio (%d)\n", clienteAusente); return 1; }
+  if (clienteTerceiro) { printf("FALHOU: consulta identificou cliente web de terceiros (%d)\n", clienteTerceiro); return 1; }
   if (fora) { printf("FALHOU: %d pedido(s) fora da fixture\n", fora); return 1; }
   printf("trailerimdb: tudo ok\n");
   return 0;

@@ -750,7 +750,7 @@ int   ajustes_perdi(void);
 const char *ajustes_perdi_chave(void);
 void ajustes_gemini_recarregar(void);   // gemini.txt mudou por outra tela (pecatv)
 int   ajustes_legenda_ass_peso(void);        // ASSPESO_* (asspeso.h): 0 Automatico, 1 Sempre completo, 2 Texto simples (local, fora do .tpk)
-int   ajustes_legenda_evitar_sdh(void);      // #743: 1 = auto-pick skips SDH/CC tracks (local, default off)
+int   ajustes_legenda_evitar_sdh(void);      // #743: 1 = auto-pick skips SDH/CC; parser strips SDH text if one is loaded
 int   ajustes_ass_motor(void);               // .tpk: 1 = motor novo de ASS (padrao), 0 = motor antigo
 int   ajustes_tb_pro(void);
 int   ajustes_leg_queimar(void);
