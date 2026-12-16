@@ -483,6 +483,9 @@ int video_dts_legenda_desenhar(double t,int d,float x,float y,float w,float h,fl
 }
 int video_legenda_ordinal_mkv(int i) { (void)i; return -1; }
 int video_mkv_sondado(void) { return 2; }
+// Cotos dos alvos sem EDID de TV (ver video.c): o desktop mpv nao tem sonda de
+// painel, entao o DTS responde como os demais nao-webOS.
+int video_tv_dts(void) { return 0; }
 void video_sondar_mkv_agora(void) {}
 int video_audio_nao_suportado(void) { return 0; }
 int video_seek_desistiu(void) { return 0; }
