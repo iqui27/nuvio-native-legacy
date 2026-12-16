@@ -44,12 +44,23 @@ int main(void) {
   { long i, bons = 0; for (i = 0; i + 188 <= n; i += 188) if (b[i] == 0x47) bons++;
     OK(bons == n / 188, "todo pacote alinhado em 188"); }
   free(b);
-  // TS continuo: 302 para a fonte
+  // TS CONTINUO (#302): retransmitido pelo proxy — 200 video/mp2t em vez do
+  // 302 antigo, e quando o servidor fecha a conexao no fim do arquivo o proxy
+  // reabre por dentro: o fluxo do player segue continuo, com o conteudo do
+  // arquivo recomecando (o servidor falso encerra ao fim de cada passagem).
   assert(proxyts_url("http://127.0.0.1:8765/live/u/p/101.ts", url, sizeof url));
-  { char cmd[300]; FILE *f; char r[512] = "";
-    snprintf(cmd, sizeof cmd, "curl -s -o /dev/null -w '%%{http_code} %%{redirect_url}' --max-time 5 '%s'", url);
-    f = popen(cmd, "r"); if (f) { fgets(r, sizeof r, f); pclose(f); }
-    OK(!strncmp(r, "302 http://127.0.0.1:8765/live/u/p/101.ts", 41), "TS continuo: 302 para a fonte"); }
+  n = baixar(url, 9, &b, cab, sizeof cab);
+  OK(strstr(cab, "200 OK") && strstr(cab, "video/mp2t") && !strstr(cab, "Content-Length"),
+     "TS continuo: 200 video/mp2t sem Content-Length (retransmitido, sem 302)");
+  OK(!proxyts_redirecionou(), "TS retransmitido nao marca redirecionamento");
+  printf("    TS continuo: %ld KB em 9 s (uma passagem do arquivo tem ~4,5 MB)\n", n / 1024);
+  OK(n > 6000000, "o fluxo passa de uma passagem inteira: a reconexao interna entregou");
+  OK(n > 376 && b[0] == 0x47 && b[188] == 0x47, "fluxo TS comeca alinhado em 188");
+  { long j, achou = 0; long trecho = 188 * 8;
+    for (j = 188 * 512; j + trecho <= n; j++)
+      if (!memcmp(b, b + j, trecho)) { achou = 1; break; }
+    OK(achou, "o comeco do arquivo reaparece no fluxo: o proxy reabriu a fonte"); }
+  free(b);
   // sessao velha: 404
   { char velha[200]; snprintf(velha, sizeof velha, "%s", url);
     assert(proxyts_url("http://127.0.0.1:8765/live/u/p/105.ts", url, sizeof url));
