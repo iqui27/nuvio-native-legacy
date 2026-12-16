@@ -995,7 +995,7 @@ typedef struct {
   // NV_ADDON_URL_MAX e nao 300: com 300 a base do Xperience (367) e a do Comet
   // (870) eram cortadas e a busca perguntava a outra URL, em silencio (#201).
   char base[NV_ADDON_URL_MAX];
-  char tipo[8];
+  char tipo[16];
   char id[96];
   char titulo[96];
   char addon[64];
@@ -1888,7 +1888,7 @@ typedef struct {
   char chave[192];      // homeCatalogKey:        <addonId>_<tipo>_<catalogoId>
   char desativar[352];  // homeCatalogDisableKey: <base>_<tipo>_<catalogoId>_<nome>
   char titulo[96];
-  char tipo[8];
+  char tipo[16];
   char id[96];
   char base[NV_ADDON_URL_MAX]; // copia propria; a declaracao sobrevive ao leitor
   // 1 quando o catalogo aceita BUSCA. O manifesto declara isso em
@@ -2568,7 +2568,7 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-static struct { char base[NV_ADDON_URL_MAX], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
+static struct { char base[NV_ADDON_URL_MAX], tipo[16], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
 #define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -2799,7 +2799,7 @@ static int prioCatalogo(const char *chave, const char *desativar,
 // registrar em fileiras.c DEPOIS dos candidatos (fil_registrar_se_couber). Se
 // entrassem antes, numa lista nova eles tomariam as primeiras posicoes ligadas
 // e a home da volta seguinte seria feita deles. So o fio da descoberta mexe.
-typedef struct { char chave[192], titulo[96], addon[64], tipo[8]; } ForaCota;
+typedef struct { char chave[192], titulo[96], addon[64], tipo[16]; } ForaCota;
 static ForaCota *foraCota;
 static int nForaCota, capForaCota;
 static void foraCotaGuardar(const Decl *d) {
@@ -2836,7 +2836,7 @@ static char *escolherPelaCota(const char *corpo, const char *fim,
   if (promovidos) *promovidos = 0;
   while (p) {
     const char *f = js_fim(p);
-    char tipo[8] = "", id[96] = "", nome[96] = "", chave[192], desativar[352];
+    char tipo[16] = "", id[96] = "", nome[96] = "", chave[192], desativar[352];
     js_texto_raiz_em(p, f, "type", tipo, sizeof tipo);
     js_texto_raiz_em(p, f, "id", id, sizeof id);
     js_texto_raiz_em(p, f, "name", nome, sizeof nome);
@@ -2893,7 +2893,7 @@ static int nManiFalhouVolta;
 // e desligado nos dois lugares.
 static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
                          int ativo, int *totalReal, int *promovidos, unsigned versao) {
-  char url[NV_ADDON_PEDIDO_MAX], addonId[96] = "", nome[96], tipo[8], id[96];
+  char url[NV_ADDON_PEDIDO_MAX], addonId[96] = "", nome[96], tipo[16], id[96];
   char origem[NV_ADDON_URL_MAX];
   char *corpo, *escolhido;
   const char *p, *fim;
@@ -3079,7 +3079,7 @@ int desc_catalogos_em_voo(void) { return CAT_FIOS; }
 
 typedef struct {
   const Decl *d;        // so para quem monta; o fio le as copias abaixo
-  char base[NV_ADDON_URL_MAX], tipo[8], id[96];
+  char base[NV_ADDON_URL_MAX], tipo[16], id[96];
   CatItem itens[MAX_POR_FILEIRA];
   CatItem *extras;      // #366: cauda crua opcional, so para fileira deficiente
   CatItem *primeira;    // resposta boa preservada enquanto o suplemento faz rede
@@ -10689,7 +10689,7 @@ static void vtIdPoe(int32_t *slots, const VtId *ids, int i) {
 #define VT_ADDON_BYTES_MAX (32u * 1024u * 1024u)
 static DescItemLista vtExtra[VT_MAX];   // paralela a vtItens; ver descoberta.h
 static int      vtN;
-static char     vtBase[NV_ADDON_URL_MAX], vtTipo[8], vtCat[96], vtGenre[96];
+static char     vtBase[NV_ADDON_URL_MAX], vtTipo[16], vtCat[96], vtGenre[96];
 static int      vtPagina, vtPaginaInicial, vtFim, vtFioVivo, vtErro, vtReplay, vtReload, vtPaginaMudou;
 static int      vtServidorTotal;
 static int      vtPagSemProgresso;   // paginas seguidas sem item novo (prov MDBList)
@@ -11338,7 +11338,7 @@ static void *fioVerTudo(void *u) {
   unsigned geracaoPaginas = 0;
   int paginas = 0;
   for (;;) {
-  char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[8], id[96], genre[96], encoded[290], *corpo;
+  char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[16], id[96], genre[96], encoded[290], *corpo;
   int raw=0, ocultos=0, skip, inicio, cap, prov, antes, status=0, reload; unsigned generation;
   ColSource fonte;
   pthread_mutex_lock(&vtTrava);
