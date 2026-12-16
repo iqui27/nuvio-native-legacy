@@ -133,7 +133,9 @@ static int spComKicker;
 // da linha focada. O recorte fica 12 px abaixo das abas, e o conteudo nasce
 // em 217 do topo do painel, onde o mockup poe a lista.
 #define SP_FOCO_AR      14.0f
-#define SP_LISTA_Y     (SP_Y + 142.0f - SP_FOCO_AR)   /* conteudo em y182 */
+/* atualizacao 15/12 §1 (FIqiM): sem kicker; chips em y152 (local 112),
+   conteudo em y222 (local 182). */
+#define SP_LISTA_Y     (SP_Y + 102.0f)
 // ALTURA PELO CONTEUDO (D1 ZaUJW, regra geral): cada aba mede onde o conteudo
 // termina (spFim/senseFim, sem a rolagem) e o painel fica com esse fim + 24,
 // piso 360 (624 em lista ou grade que rola), teto 992. spAltAtual anda ate o
@@ -156,10 +158,23 @@ static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float 
 #define SP_POSTER_W     64.0f   // vgCDw: 64x96
 #define SP_POSTER_H     96.0f
 #define SP_LINHA_PADY   10.0f   // vgCDw: linha de 116
-#define SP_LINHA_SALVO (SP_POSTER_H + SP_LINHA_PADY * 2.0f)
+/* atualizacao 15/12 §1 D2-01 (FIqiM kxpEt): linha 696 x 104, padding 10/14,
+   poster 56 x 84 r10, texto em x local 86, 8 entre linhas. Constantes
+   proprias: SP_POSTER_W/SP_BARRA_W seguem servindo os outros layouts. */
+#define SV_LINHA_H     104.0f
+#define SV_PAD_V        10.0f
+#define SV_PAD_H        14.0f
+#define SV_POSTER_W     56.0f
+#define SV_POSTER_H     84.0f
+#define SV_TEXTO_X      86.0f
+#define SV_BARRA_W     200.0f
+#define SV_BARRA_H       6.0f
+#define SV_SEC_H1       25.0f   /* "Continuar · 2" 16/500 + 8 ate a linha */
+#define SV_SEC_H        43.0f   /* + 18 de ar acima nas seguintes */
+#define SP_LINHA_SALVO SV_LINHA_H
 // As linhas se encostam, como no mockup: so uma tem superficie (a focada), e
 // o recuo de 18 de cada uma ja e o ar entre os textos.
-#define SP_PASSO       (SP_LINHA_SALVO + 24.0f)   /* vgCDw: 24 entre linhas */
+#define SP_PASSO       (SP_LINHA_SALVO + 8.0f)    /* FIqiM: 8 entre linhas */
 // ROTULO DE SECAO ("Hoje", "Continuar"): 22 bold em branco, 10 px ate um fio
 // de 1 px a 8 % de borda a borda da LINHA, e 6 px ate a primeira linha. Acima,
 // 6 px na primeira secao da lista e 22 nas outras (.sec do mockup, margem 6 e
@@ -1718,11 +1733,11 @@ static void montarLayout(void) {
       if (catVazias)
         for (; proximaCat < sorg_n_categorias() && proximaCat < g; proximaCat++) {
           novaSecao(y, proximaCat, 1);
-          y += (y <= 0.0f ? SP_SECAO_H1 : SP_SECAO_H) + SP_VAZIA_H;
+          y += (y <= 0.0f ? SV_SEC_H1 : SV_SEC_H) + SP_VAZIA_H;
         }
       if (catVazias && g < SORG_CAT_MAX) proximaCat = g + 1;
       novaSecao(y, g, 0);
-      y += y <= 0.0f ? SP_SECAO_H1 : SP_SECAO_H;
+      y += y <= 0.0f ? SV_SEC_H1 : SV_SEC_H;
       gAnt = g;
     }
     if (nSecoes > 0) secoes[nSecoes - 1].n++;
@@ -1738,7 +1753,7 @@ static void montarLayout(void) {
   if (catVazias)
     for (; proximaCat < sorg_n_categorias(); proximaCat++) {
       novaSecao(y, proximaCat, 1);
-      y += (y <= 0.0f ? SP_SECAO_H1 : SP_SECAO_H) + SP_VAZIA_H;
+      y += (y <= 0.0f ? SV_SEC_H1 : SV_SEC_H) + SP_VAZIA_H;
     }
   alturaConteudo = y;
 }
@@ -1914,7 +1929,8 @@ static int nVisiveis(void) {
 // e a lista, e empurra a lista SP_OPC_EXTRA para baixo so quando existe.
 #define SP_FOCO_BARRA  (-2)
 #define SP_OPC_Y     (SP_LISTA_Y + 10.0f)   /* vgCDw: chips em y178 */
-#define SP_OPC_H      NV_CTRL_H
+#define SP_INTERNO_D2 696.0f
+#define SP_OPC_H      44.0f   /* atualizacao 15/12 §1: chips de 44 */
 #define SP_OPC_EXTRA (SP_OPC_Y + SP_OPC_H + 12.0f - SP_LISTA_Y)
 static int temBarra(void);
 static float barraAltura(void);
@@ -2337,7 +2353,7 @@ static const char *ORDEM_LONGO[SORG_ORDEM_N] = {
   "Salvos mais antigos primeiro", "Salvos mais recentes primeiro", "Nome (A–Z)",
   "Ano (mais novo primeiro)", "Nota do IMDb", "Menos tempo restante" };
 static const char *GRUPO_CURTO[SORG_GRUPO_N] = {
-  "Progresso", "Tipo", "Categoria", "Nenhum" };
+  "Progresso", "Tipo", "Categoria", "Sem grupos" };
 static const char *GRUPO_LONGO[SORG_GRUPO_N] = {
   "Continuar e não começados", "Tipo: filmes, séries, coleções, canais",
   "Minhas categorias", "Sem agrupar" };
@@ -4177,7 +4193,7 @@ static void barraSobreArte(GfxRect arte, int progresso, float a) {
   GfxRect t = { arte.x + 10.0f, arte.y + arte.h - 14.0f, arte.w - 20.0f, 5.0f };
   GfxRect c = t;
   if (progresso <= 0) return;
-  ajustes_acento(&pr, &pg, &pb);
+  pr = 0xA4 / 255.0f; pg = 0xBB / 255.0f; pb = 1.0f;   /* 15/12: #A4BBFF, nunca o accent */
   c.w = t.w * p;
   if (ajustes_vidro()) gfx_vidro_chip(t, 0.5f, 0.55f, a);
   else gfx_cor(t, 0.5f, 0.0f, 0.0f, 0.0f, 0.55f * a);
@@ -4252,20 +4268,23 @@ static void desenhaLinhaAberta(int i, float dx, float y, float a) {
 
 // GRADE DE POSTERES: o cartaz e o titulo embaixo. A superficie so existe no
 // foco — em repouso a grade e so arte, que e o ponto do estilo.
+static void focoSombraD2(GfxRect r, float raio, float k) {
+  unsigned al = (unsigned)(0x70 * (k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k));
+  if (al) gfx_sombra_caixa(r, raio, 0.0f, 5.0f, 24.0f, 0x80ACFF00u | al);
+}
 static void desenhaCelulaGrade(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
   float f = animFoco[i];
   float x = SP_X + dx + SP_PAD + l->lx;
   GfxRect poster = { x, y, SPG_W, SPG_POSTER_H };
-  if (f > 0.01f) {
-    GfxRect r = { x - 10.0f, y - 10.0f, SPG_W + 20.0f, SPG_H + 20.0f };
-    superficieItem(r, 20.0f / r.h, f, a);
-  }
+  /* atualizacao 15/12 D2-02 (E5vOSP): foco = sombra #80ACFF70, y+5, blur
+     24, sem aro nem superficie. */
+  if (f > 0.01f) focoSombraD2(poster, 14.0f, focoVisual(f) * a);
   arteCelula(poster, l->poster, 14.0f / poster.h, a);
   gfx_anel(poster, 14.0f / poster.h, 1.0f, 1, 1, 1, 0.11f * a);
   barraSobreArte(poster, l->progresso, a);
   { TxtLinha t = txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPG_W);
-    txt_desenhar_alpha(t, x, y + SPG_POSTER_H + 10.0f, a); }
+    txt_desenhar_alpha(t, x, y + SPG_POSTER_H + 8.0f, a); }
 }
 
 // CARTOES PAISAGEM: a arte 16:9 do catalogo (o cartaz recortado quando ela
@@ -4277,18 +4296,15 @@ static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
   float x = SP_X + dx + SP_PAD + l->lx;
   char apoio[192];
   GfxRect img = { x, y, SPP_W, SPP_IMG_H };
-  if (f > 0.01f) {
-    GfxRect r = { x - 10.0f, y - 10.0f, SPP_W + 20.0f, SPP_H + 20.0f };
-    superficieItem(r, 20.0f / r.h, f, a);
-  }
+  if (f > 0.01f) focoSombraD2(img, 14.0f, focoVisual(f) * a);   /* A28yM4 */
   arteCelula(img, l->fundo[0] ? l->fundo : l->poster, 14.0f / img.h, a);
   gfx_anel(img, 14.0f / img.h, 1.0f, 1, 1, 1, 0.11f * a);
   barraSobreArte(img, l->progresso, a);
   if (l->progresso > 0 && l->txtRestante[0]) snprintf(apoio, sizeof apoio, "%s", l->txtRestante);
   else if (l->ano > 0) snprintf(apoio, sizeof apoio, "%s · %d", i18n(tipoRotulo(l)), l->ano);
   else snprintf(apoio, sizeof apoio, "%s", i18n(tipoRotulo(l)));
-  txt_desenhar_alpha(txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPP_W), x, y + 199.0f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, apoio, 0xC1, 0xCB, 0xD9, 255, SPP_W), x, y + 234.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPP_W), x, y + SPP_IMG_H + 5.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, apoio, 0xC1, 0xCB, 0xD9, 255, SPP_W), x, y + SPP_IMG_H + 40.0f, a);
 }
 
 // A LINHA DE SALVOS, na gramatica da ilha: o cartaz e a coisa (fica a
@@ -4303,63 +4319,55 @@ static void desenhaBlocoAberto(int i, float dx, float y, float a);
 static void desenhaLinha(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
   float f = animFoco[i], v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = SP_X + dx + SP_TEXTO_X;
+  float rx = SP_X + dx + SP_LINHA_X, tx = rx + SV_TEXTO_X, tw = SP_LINHA_W - SV_TEXTO_X - SV_PAD_H;
   char buf[192], meta[256];
-  GfxRect poster = { px, y + SP_LINHA_PADY, SP_POSTER_W, SP_POSTER_H };
+  GfxRect poster = { rx + SV_PAD_H, y + SV_PAD_V, SV_POSTER_W, SV_POSTER_H };
   if (i == expIdx() && !linhaDono) {
     desenhaLinhaAberta(i, dx, y, a);
     return;
   }
-  if (!linhaDono) { GfxRect r = linhaIlhaRet(dx, y, SP_LINHA_SALVO);
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a); }
+  /* D2-01: foco #2C3853 cheio, sem filete. */
+  if (!linhaDono && v > 0.001f)
+    gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
+            0x2C / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, v * a);
 
-  // PELA LARGURA DE DESENHO, e nao tex_obter: este decodificava cada cartaz a
-  // 640 de largura (~2,4 MB) para desenha-lo pequeno: 121 salvos rolados
-  // pedem ~290 MB a um cache de 300 (o log da C9 de 24/09, com o painel
-  // aberto, mostrava gpu-cache=221 269MB). tex_cache.h: "Prefira esta a
-  // tex_obter em qualquer arte de lista".
-  // Esqueleto VISIVEL (#2C2C2C) enquanto nao chega, o mesmo da home: um
-  // retangulo da cor do fundo le como card quebrado, nao como carregando.
+  // PELA LARGURA DE DESENHO, e nao tex_obter (ver tex_cache.h). Esqueleto
+  // visivel enquanto o cartaz nao chega.
   capaArte(poster, l->poster, 10.0f, a);
 
+  /* Em progresso com duracao confiavel: "T2 E4 · 22 min restantes" e o
+     trilho 200 x 6 (#FFFFFF24, preenchimento #A4BBFF, round(200 x pos/dur)).
+     Sem duracao, nem barra nem estimativa. */
+  int barra = l->progresso > 0 && l->progresso < 100 && l->restanteMin > 0;
   meta[0] = 0;
-  juntar(meta, sizeof meta, i18n(tipoRotulo(l)));
-  juntar(meta, sizeof meta, l->meta);
-  notaTexto(buf, sizeof buf, l->nota);
-  juntar(meta, sizeof meta, buf);
-  // A CATEGORIA DA PESSOA, quando a lista nao esta agrupada por ela: e a
-  // resposta visivel do "Mover para categoria" — sem ela, mover com a lista
-  // agrupada por progresso nao mudaria nada na tela.
-  if (l->cat && grupoAtual != SORG_GRUPO_CATEGORIA)
-    juntar(meta, sizeof meta, sorg_categoria_nome_id(l->cat));
-
-  { float ty = y + SP_LINHA_PADY + (SP_POSTER_H - 92.0f) * 0.5f;
-    nomeVerboEst(TXT_ILHA_NOME_L, l->titulo, NULL, tx, ty, SP_TEXTO_W / 0.6f, v, a);
-    txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB_L, meta, SP_TEXTO_W), tx, ty + 39.0f, a * 0.62f);
-    ty += 71.0f;
-    if (l->progresso > 0) {
-      // O TRILHO DA HOME em miniatura: branco a 18 % e o preenchimento no
-      // acento (e estado — o quanto falta). Ao lado, o que FALTA ("T3E4 · 43
-      // min restantes") a 62 %, e o ja visto, contexto, a 38 %.
-      float p = anim_clamp(l->progresso / 100.0f, 0.0f, 1.0f), pr, pg, pb;
-      float lx = tx + SP_BARRA_W + SP_BARRA_LABEL_GAP;
-      GfxRect trilho = { tx, ty + (21.0f - SP_BARRA_H) * 0.5f, SP_BARRA_W, SP_BARRA_H };
-      GfxRect cheio = trilho;
-      TxtLinha r = txtIlha(TXT_ILHA_HORA_L, l->txtRestante, SP_TEXTO_W - SP_BARRA_W - SP_BARRA_LABEL_GAP);
-      ajustes_acento(&pr, &pg, &pb);
-      cheio.w = trilho.w * p;
-      gfx_cor(trilho, 0.5f, 1.0f, 1.0f, 1.0f, 0.18f * a);
-      if (cheio.w > SP_BARRA_H) gfx_cor(cheio, 0.5f, pr, pg, pb, a);
-      txt_desenhar_alpha(r, lx, ty, a * 0.62f);
-      if (l->txtVisto[0] && lx + (float)r.w + 20.0f < tx + SP_TEXTO_W) {
-        snprintf(buf, sizeof buf, "\xc2\xb7 %s", l->txtVisto);
-        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA_L, buf, tx + SP_TEXTO_W - lx - (float)r.w - 7.0f),
-                           lx + (float)r.w + 7.0f, ty, a * 0.38f);
-      }
-    } else {
-      quandoTexto(buf, sizeof buf, l->quandoS);
-      if (buf[0]) txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA_L, buf, SP_TEXTO_W), tx, ty, a * 0.38f);
+  if (l->progresso > 0) {
+    if (l->temporada > 0 && l->episodio > 0 && l->restanteMin > 0)
+      snprintf(meta, sizeof meta, i18n("T%d E%d · %d min restantes"), l->temporada, l->episodio, l->restanteMin);
+    else if (l->temporada > 0 && l->episodio > 0)
+      snprintf(meta, sizeof meta, i18n("T%d E%d"), l->temporada, l->episodio);
+    else if (l->restanteMin > 0)
+      snprintf(meta, sizeof meta, i18n("%d min restantes"), l->restanteMin);
+  }
+  if (!meta[0]) {
+    juntar(meta, sizeof meta, i18n(tipoRotulo(l)));
+    juntar(meta, sizeof meta, l->meta);
+    if (l->cat && grupoAtual != SORG_GRUPO_CATEGORIA)
+      juntar(meta, sizeof meta, sorg_categoria_nome_id(l->cat));
+  }
+  { TxtLinha tt = txt_linha_corta(TXT_G21B, l->titulo, 0xF5, 0xF7, 0xFF, 255, tw);
+    TxtLinha tm = txt_linha_corta(TXT_M6_CAP, meta, 0xC1, 0xCB, 0xD9, 255, tw);
+    float bloco = (float)tt.h + 4.0f + (float)tm.h + (barra ? 8.0f + SV_BARRA_H : 0.0f);
+    float ty = y + (SV_LINHA_H - bloco) * 0.5f;
+    txt_desenhar_alpha(tt, tx, ty, a);
+    ty += (float)tt.h + 4.0f;
+    txt_desenhar_alpha(tm, tx, ty, a * 0.92f);
+    ty += (float)tm.h + 8.0f;
+    if (barra) {
+      float w = roundf(SV_BARRA_W * (float)l->progresso / 100.0f);
+      gfx_cor((GfxRect){ tx, ty, SV_BARRA_W, SV_BARRA_H }, 0.5f, 1, 1, 1, (0x24 / 255.0f) * a);
+      if (w >= SV_BARRA_H) gfx_cor((GfxRect){ tx, ty, w, SV_BARRA_H }, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
     } }
+  (void)buf;
 }
 
 // Uma linha da aba Social: cartaz, titulo, a CARA e o nome de quem mandou,
@@ -4704,7 +4712,8 @@ static float abaAtivaW(int cont) {
 }
 static float abasLarguraD1(void) {
   int n = abasD1N(), nv = 0;
-  float extra = (aba != SP_ABA_SENSE && contaDaAba(aba, &nv) > 0) ? abaAtivaW(contaDaAba(aba, &nv)) - D1_ITEM_W : 0.0f;
+  float extra = 0.0f;   /* sem contador na aba ativa (15/12) */
+  (void)nv;
   return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP + extra;
 }
 static void desenhaAbas(float dx, float a, float larguraDisp) {
@@ -4723,7 +4732,8 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int ativa = !lapis && i == aba;
     int focada = foco == SP_FOCO_ABAS && !focoTitulo && !editando && (lapis ? editLapis : (ativa && !editLapis));
     int abaCont = 0, novoC = 0;
-    if (ativa && i != SP_ABA_SENSE) abaCont = contaDaAba(i, &novoC);
+    /* atualizacao 15/12 (FIqiM/MCmkG): a aba ativa e so o icone, 44 x 40 */
+    (void)novoC;
     GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? abaAtivaW(abaCont) : D1_ITEM_W, D1_ITEM_H };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
@@ -4776,6 +4786,18 @@ static void chipTextos(int k, const char **cap, const char **val, const char **i
       break;
   }
 }
+/* atualizacao 15/12 §1 (IGnHx): o chip de uma linha mostra o valor atual
+   com icone e seta: Recentes, Sem grupos, Lista/Grade, Categorias. */
+static void chipD2(int k, const char **val, const char **icone) {
+  if (aba == SP_ABA_SOCIAL) { *val = SOCIAL_CURTO[sorg_social()]; *icone = "aj_arrow-up-down"; return; }
+  switch (k) {
+    case SPB_ORDEM:  *val = ORDEM_CURTO[sorg_ordem()]; *icone = "aj_arrow-up-down"; break;
+    case SPB_GRUPO:  *val = GRUPO_CURTO[sorg_grupo()]; *icone = "aj_layers"; break;
+    case SPB_ESTILO: *val = ESTILO_CURTO[sorg_estilo()];
+                     *icone = sorg_estilo() == SORG_ESTILO_LISTA ? "aj_list" : ESTILO_ICONE[sorg_estilo()]; break;
+    default:         *val = "Categorias"; *icone = "aj_folder"; break;
+  }
+}
 
 #ifdef NV_TOUCH_UI
 static float barraTelefone(GfxRect *rects) {
@@ -4808,7 +4830,58 @@ static float barraAltura(void) {
 // #24262c), o valor em 19 semibold a 85 % e o rotulo do que ele muda em
 // caixa alta pequena a 45 % por cima — "ORDENAR / Recentes". Foco = pilula
 // cheia no acento (botaoSup), como os chips da folha de Fontes.
+/* atualizacao 15/12 §1: faixa de chips D2. Altura 44, intervalo 10, chip =
+   14 + icone 20 + 8 + valor 18/500 + 8 + seta 16 + 14. Em excesso a faixa
+   rola para mostrar o chip focado inteiro; recorte sem fade sobre o rotulo. */
+static float barraRol;
+static float chipD2Largura(int k) {
+  const char *val, *icone;
+  chipD2(k, &val, &icone);
+  TxtLinha t = txt_linha(TXT_G18M, i18n(val), 255, 255, 255, 255);
+  return 80.0f + (float)t.w;
+}
+static void desenhaBarraD2(float dx, float a) {
+  int k, n = nChips();
+  float xs[SPB_N], ws[SPB_N], tot = 0.0f, alvo = barraRol;
+  for (k = 0; k < n; k++) { ws[k] = chipD2Largura(k); xs[k] = tot; tot += ws[k] + 10.0f; }
+  tot -= 10.0f;
+  if (tot <= SP_INTERNO_D2) alvo = 0.0f;
+  else if (barraFoco >= 0 && barraFoco < n) {
+    if (xs[barraFoco] + ws[barraFoco] - alvo > SP_INTERNO_D2) alvo = xs[barraFoco] + ws[barraFoco] - SP_INTERNO_D2;
+    if (xs[barraFoco] < alvo) alvo = xs[barraFoco];
+    if (alvo > tot - SP_INTERNO_D2) alvo = tot - SP_INTERNO_D2;
+  }
+  barraRol = ajustes_animacoes_reduzidas() ? alvo : barraRol + (alvo - barraRol) * 0.25f;
+  if (fabsf(alvo - barraRol) < 0.5f) barraRol = alvo;
+  float x0 = SP_X + dx + 32.0f;
+  GfxRecorteAnt rAnt = gfx_recorte_dentro(x0, SP_OPC_Y - 4.0f, SP_INTERNO_D2, SP_OPC_H + 8.0f);
+  for (k = 0; k < n; k++) {
+    const char *val, *icone;
+    float f = animBarra[k], v = focoVisual(f);
+    GfxRect r = { x0 + xs[k] - barraRol, SP_OPC_Y, ws[k], SP_OPC_H };
+    chipD2(k, &val, &icone);
+    if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroChip, NULL, k, 0);
+    if (k == barraFoco) popChipR = r;
+    /* repouso #FFFFFF0F com fio 8 %; foco #2C3853 fixo, sem accent do perfil */
+    gfx_cor(r, 0.5f, 1, 1, 1, 0.06f * a * (1.0f - v));
+    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.08f * a * (1.0f - v));
+    if (v > 0.001f) gfx_cor(r, 0.5f, 0x2C / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, v * a);
+    float ic = .85f * 243.0f / 255.0f + (1.0f - .85f * 243.0f / 255.0f) * v;
+    gfx_icone((GfxRect){ r.x + 14.0f, r.y + 12.0f, 20.0f, 20.0f }, icone, ic, ic, ic, a);
+    TxtLinha vr = txt_linha(TXT_G18M, i18n(val), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+    TxtLinha vf = txt_linha(TXT_G18M, i18n(val), 255, 255, 255, 255);
+    float ty = r.y + (r.h - (float)vr.h) * 0.5f;
+    txt_desenhar_alpha(vr, r.x + 42.0f, ty, a * 0.92f * (1.0f - v));
+    txt_desenhar_alpha(vf, r.x + 42.0f, ty, a * v);
+    gfx_icone((GfxRect){ r.x + r.w - 30.0f, r.y + 14.0f, 16.0f, 16.0f }, "aj_chevron-down", ic, ic, ic, a * 0.8f);
+  }
+  gfx_recorte_voltar(rAnt);
+}
 static void desenhaBarra(float dx, float a) {
+#ifdef NV_TOUCH_UI
+  if (!telefoneui_ativo())
+#endif
+  { desenhaBarraD2(dx, a); return; }
   float x = SP_X + dx + SP_PAD;
   int k, n = nChips(), tf = ajustes_tinta_foco();
   float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
@@ -7201,14 +7274,14 @@ static void desenharPainel(Uint32 agora) {
   // Topo UNICO em todas as abas (dono, 14/12/2026: a faixa nao pode mudar de
   // altura entre Sense e Salvos): a linha do resumo sempre existe — no Sense
   // ela leva o chip "Only on this TV", na edicao fica vazia.
-  spComKicker = 1;
+  spComKicker = 0;   /* atualizacao 15/12: topo sem kicker em todas as abas */
   xp = x;
   // A TROCA DE ABA (e de/para a folha Editar). `tt` e a mola do corpo, `ft` o
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
   { float tt = trocaT, ft = anim_clamp(tt / 0.55f, 0.0f, 1.0f);
-    caixaAltaIlha(buf, SPI_FG_R, SPI_FG_G, SPI_FG_B,
+    if (spComKicker) caixaAltaIlha(buf, SPI_FG_R, SPI_FG_G, SPI_FG_B,
                   SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
                   SP_KICK_Y, a * 0.85f * ft);   /* #A9B7C9 cheio (vgCDw) */
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
@@ -7248,6 +7321,11 @@ static void desenharPainel(Uint32 agora) {
           TxtLinha lo = txt_linha(TXT_M6_CAP_FORTE, senseOnde, 0xC6, 0xCF, 0xE0, 255);
           txt_desenhar_alpha(lo, SP_X + x + SP_W - 32.0f - abasLarguraD1() - 16.0f - (float)lo.w, cy - (float)lo.h * 0.5f, ta);
         }
+      } else if (!editando) {
+        /* atualizacao 15/12 §1: titulo 30 na linha das abas (FIqiM) */
+        TxtLinha t30 = txt_linha_corta(TXT_G30B, tituloAgora(), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, maxT);
+        txt_desenhar_alpha(t30, SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
+                           SP_ABAS_Y + 25.0f - (float)t30.h * 0.5f, ta);
       } else
       txt_desenhar_alpha(t, SP_X + x + 32.0f + tx + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                            SP_TIT_Y, ta); } }
@@ -7511,20 +7589,16 @@ static void desenharPainel(Uint32 agora) {
       float extras = exs >= 0 ? (sorg_estilo() == SORG_ESTILO_LISTA ? expExtra() : expExtraBloco()) : 0.0f;
       for (i = 0; i < nSecoes; i++) {
         float sy = y + secoes[i].y + (exs >= 0 && secoes[i].y > linhas[exs].ly ? extras : 0.0f);
-        float sa = secaoAlt(secoes[i].y <= 0.0f);
+        float sa = secoes[i].y <= 0.0f ? SV_SEC_H1 : SV_SEC_H;
         float sh = sa + (secoes[i].vazia ? SP_VAZIA_H : 0.0f);
         if (sy + sh < listaTopo() || sy > base) continue;
-        if (secoes[i].y > 0.0f) {
-          gfx_cor((GfxRect){ SP_X + x + SP_LINHA_X, sy + 6.0f, SP_LINHA_W, 1.0f },
-                  0.0f, 1.0f, 1.0f, 1.0f, 0.10f * a);
-        }
-        desenhaSecaoN(SP_X + x, sy, secoes[i].n, secoes[i].rot, a, secoes[i].y <= 0.0f);
-        if (grupoAtual == SORG_GRUPO_PROGRESSO && i == 0 && nCont > 0) {
-          float ar, ag, ab;
-          ajustes_acento(&ar, &ag, &ab);
-          gfx_cor((GfxRect){ SP_X + x + SP_LINHA_X, sy + SP_SECAO_AR1 + SP_SECAO_TXT + 10.0f, SP_LINHA_W, 1.0f },
-                  0.0f, ar, ag, ab, 0.35f * a);
-        }
+        /* atualizacao 15/12 (FIqiM): "Continuar · 2" em 16/500 #AEB6C6, sem
+           fios nem acento. */
+        { char rot[200];
+          if (secoes[i].n > 0) snprintf(rot, sizeof rot, "%s \xc2\xb7 %d", i18n(secoes[i].rot), secoes[i].n);
+          else snprintf(rot, sizeof rot, "%s", i18n(secoes[i].rot));
+          txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP, rot, 0xAE, 0xB6, 0xC6, 255, SP_INTERNO_D2),
+                             SP_X + x + 32.0f, sy + (secoes[i].y <= 0.0f ? 0.0f : 18.0f), a); }
         if (secoes[i].vazia) {
           TxtLinha t = txtIlha(TXT_ILHA_SUB,
               "Vazia. Segure OK num título e escolha \xe2\x80\x9cMover para categoria\xe2\x80\x9d.",

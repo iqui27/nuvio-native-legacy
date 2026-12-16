@@ -3372,9 +3372,9 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
       }
       if (perigo) { ir = 1.0f; ig = 0xB9 / 255.0f; ib = 0xB4 / 255.0f; tr = 0xFF; tg = 0xC6; tb = 0xC1; }
       if (f > 0.01f) {
-        // Foco do menu (qcrQ7): pilula clara #B5CBFF, aro #EEF4FF, tinta #101934.
-        gfx_cor(r, 16.0f / r.h, 0xB5 / 255.0f, 0xCB / 255.0f, 1.0f, f * a);
-        if (ajustes_vidro_contorno()) gfx_anel(r, 16.0f / r.h, 2.0f, 0xEE / 255.0f, 0xF4 / 255.0f, 1.0f, f * a);
+        // Foco do menu (atualizacao 15/12 D2-05 i7Rsy2/gy00G): #F5F8FF, raio
+        // 16, tinta escura #101934, sem contorno.
+        gfx_cor(r, 16.0f / r.h, 0xF5 / 255.0f, 0xF8 / 255.0f, 1.0f, f * a);
       }
       if (v > 0.5f) { ir = 0x10 / 255.0f; ig = 0x19 / 255.0f; ib = 0x34 / 255.0f; tr = 0x10; tg = 0x19; tb = 0x34; }
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
