@@ -615,7 +615,7 @@ static char *sdhLimparTextoAss(const char *pt, int *tinha, int *restou) {
     seg = malloc(n + 1);
     if (!seg) break;
     for (i = 0; i < n; i++) {
-      if (p[i] == '\\' && i + 1 < n && p[i + 1] == 'N') { seg[j++] = '\x01'; i++; }
+      if (p[i] == '\\' && i + 1 < n && p[i + 1] == 'N') { seg[j++] = '\n'; i++; }
       else seg[j++] = p[i];
     }
     seg[j] = 0;
@@ -623,7 +623,7 @@ static char *sdhLimparTextoAss(const char *pt, int *tinha, int *restou) {
     legenda_limpar_sdh_texto(seg);
     if (sdhVisivel(seg)) *restou = 1;
     for (i = 0; seg[i]; i++) {
-      if ((unsigned char)seg[i] == 0x01) { out[w++] = '\\'; out[w++] = 'N'; }
+      if (seg[i] == '\n') { out[w++] = '\\'; out[w++] = 'N'; }
       else out[w++] = seg[i];
     }
     free(seg);
@@ -639,7 +639,7 @@ char *legenda_limpar_sdh_ass_documento(const char *corpo) {
   int secao = 0, cTexto = 9;
   if (!corpo) return NULL;
   len = strlen(corpo);
-  cap = len + 1;
+  cap = len + 2;   /* a ultima linha pode ganhar o \n que faltava */
   out = malloc(cap);
   buf = strdup(corpo);
   if (!out || !buf) { free(out); free(buf); return NULL; }

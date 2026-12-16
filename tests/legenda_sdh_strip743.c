@@ -79,16 +79,33 @@ int main(void) {
       "[Script Info]\nPlayResX: 1920\n"
       "[V4+ Styles]\nFormat: Name\nStyle: Default\n"
       "[Events]\nFormat: Start, End, Style, Text\n"
-      "Dialogue: 0:00:01.00,0:00:04.00,Default,{\\pos(100,50)}JOHN: Hello.\\N[SCENE NOISE]\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,{\\pos(100,50)}JOHN: Hello.\\NHow are you?\n"
       "Dialogue: 0:00:04.00,0:00:05.00,Default,[DOG BARKING]\n"
       "Dialogue: 0:00:05.00,0:00:06.00,Default,\\u266a La la \\u266a\n"
       "Dialogue: 0:00:06.00,0:00:07.00,Default,{\\p1}m 0 0 l 10 10{\\p0}\n";
     char *doc = legenda_limpar_sdh_ass_documento(assDoc);
-    ok(doc && strstr(doc, "{\\pos(100,50)}Hello.\\N"), "documento ASS limpa e preserva posicao/\\N");
+    ok(doc && strstr(doc, "{\\pos(100,50)}Hello.\\NHow are you?"), "documento ASS limpa e preserva posicao/\\N");
     ok(doc && !strstr(doc, "JOHN: Hello"), "documento ASS remove rotulo");
     ok(doc && !strstr(doc, "DOG BARKING"), "documento ASS remove evento so de efeito");
     ok(doc && strstr(doc, "La la"), "documento ASS preserva letra de musica");
     ok(doc && strstr(doc, "{\\p1}m 0 0 l 10 10{\\p0}"), "documento ASS preserva desenho vetorial");
+    free(doc);
+  }
+
+  /* Regressao de memoria: sem \n final cabe no buffer, e um byte 0x01 do
+   * arquivo nao vira a sequencia de duas letras \N. */
+  { static const char semFim[] =
+      "[Script Info]\n[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,Hello";
+    char *doc = legenda_limpar_sdh_ass_documento(semFim);
+    ok(doc && strlen(doc) <= strlen(semFim) + 1 && strstr(doc, "Hello\n"), "ASS sem quebra final nao estoura");
+    free(doc);
+  }
+  { static const char controle[] =
+      "[Script Info]\n[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,A\x01" "B\n";
+    char *doc = legenda_limpar_sdh_ass_documento(controle);
+    ok(doc && strchr(doc, '\x01') && !strstr(doc, "A\\NB"), "byte de controle ASS nao expande");
     free(doc);
   }
 
