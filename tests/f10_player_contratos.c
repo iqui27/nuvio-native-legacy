@@ -1138,7 +1138,7 @@ int juntos_trava_bloqueado(char *imdb, size_t imdbCap, int *t, int *e,
   return 1;
 }
 void juntos_trava_pedir_licenca(void) { t_pedirLicCalls++; }
-int juntos_trava_pode_reproduzir(void) { return t_podeRepr; }
+int juntos_trava_pode_reproduzir(void) { return t_podeRepr || !t_travaBloq; }
 void juntos_trava_limpar(void) { t_limparCalls++; t_travaBloq = 0; }
 
 /* Stubs minimos de travaui.c (mesmo conjunto de tests/trava.c TESTE_TRAVAUI) */
@@ -1308,10 +1308,29 @@ int main(void) {
   assert(juntos_trava_bloqueado(NULL, 0, NULL, NULL, NULL, 0) == 0);
   assert(travaui_pediu_reproduzir(&outIdx, &outT, &outE) && outIdx == 0 && outT == 1 && outE == 4);
 
-  /* Voltar (3a acao ou ESC) em episodio ainda travado (T1E5) fecha sem liberar reproducao */
+  /* Voltar depois de pedir licenca NAO pode ser confundido com aprovacao:
+   * limpar a trava local deixa pode_reproduzir verdadeiro (nao ha bloqueio),
+   * mas o fecho animado nao libera o episodio. */
+  (void)travaui_pediu_reproduzir(&outIdx, &outT, &outE); /* consome liberacao anterior de T1E4 */
   t_travaBloq = 1;
   t_podeRepr = 0;
+  t_pedirLicCalls = 0;
   assert(travaui_abrir_espera_ep(0, 1, 5) && travaui_aberta());
+  send_key(SDLK_RETURN); /* pede licenca */
+  assert(t_pedirLicCalls == 1);
+  send_key(SDLK_ESCAPE); /* desiste antes da resposta */
+  {
+    int guard;
+    for (guard = 0; guard < 40; guard++)
+      travaui_atualizar(0.016f, 1200u + (Uint32)guard * 16u);
+  }
+  assert(!travaui_aberta());
+  assert(!travaui_pediu_reproduzir_fora(&outIdx, &outT, &outE));
+
+  /* 3a acao em episodio ainda travado (T1E6) fecha sem liberar reproducao */
+  t_travaBloq = 1;
+  t_podeRepr = 0;
+  assert(travaui_abrir_espera_ep(0, 1, 6) && travaui_aberta());
   send_key(SDLK_DOWN);
   send_key(SDLK_DOWN);
   send_key(SDLK_RETURN);

@@ -1492,7 +1492,7 @@ void travaui_atualizar(float dt, Uint32 agora) {
     for (c = 0; c < 16; c++)
       focoAnim[r][c] = anim_mola(focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f,
                                  dt, NV_MOLA_FOCO);
-  if (tela == TU_ESPERA && espModoF10 && licPedidaEsp &&
+  if (tela == TU_ESPERA && espModoF10 && !esp.fechando && licPedidaEsp &&
       f10_trava_license_allows_play(licPedidaEsp, juntos_trava_pode_reproduzir())) {
     juntos_trava_limpar();
     assistirMesmoAssim();
