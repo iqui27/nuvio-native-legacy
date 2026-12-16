@@ -2240,10 +2240,14 @@ static void *estacTomar(const char *url, void **multi, unsigned *ger) {
 // daquele fio. Seguro de qualquer fio; barato (nao toca em rede).
 void rede_zerar_cache(void) {
   int i;
-  __atomic_add_fetch(&redeGerCache, 1u, __ATOMIC_ACQ_REL);
 #if defined(NV_TPK) || defined(NV_WEBOS)
+  // ANTES de subir a geracao: um pedido nascido na janela contraria usaria o
+  // share velho (IP anterior) com carimbo da geracao nova e a conexao velha
+  // sobreviveria a reconexao. Assim, quem usa o share velho nasce na geracao
+  // velha e morre no proximo pegarHandle.
   dnsZerar();
 #endif
+  __atomic_add_fetch(&redeGerCache, 1u, __ATOMIC_ACQ_REL);
   pthread_mutex_lock(&estacTrava);
   for (i = 0; i < REDE_ESTAC_MAX; i++) {
     if (!estac[i].c) continue;
