@@ -429,8 +429,18 @@ static void etapaDois(void) {
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
+  assert(perfis_arranque_automatico_pronto());
+
+  // Desligar "lembrar" depois da dispensa automática não interrompe a sessão
+  // em curso: a próxima revalidação confirma o perfil e promove a dispensa a
+  // escolha desta sessão. A preferência volta a valer no próximo arranque.
+  perfis_arranque_automatico_manter();
   perfis_lembrar_ultimo_configurar(0);
-  assert(perfis_precisa_escolher() == 1);
+  assert(perfis_precisa_escolher() == 0);
+  perfis_carregar_ativo();
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 0);
+  perfis_lembrar_ultimo_configurar(1);
 
   // 3. E ela abre com o cursor em quem estava, nao no primeiro da fila.
   assert(perfis_indice_sugerido() == 1);
