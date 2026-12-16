@@ -249,6 +249,26 @@ int main(void) {
     x.durMs = 0;
     assert(!introcontrib_payload_aniskip(corpo, sizeof corpo, &x, sub, &tipo));
   }
+  // intro_contrib_pode antecipa a validacao dos dois destinos: sem duracao de
+  // episodio nao ha AniSkip, e um trecho curto demais nao habilita TheIntroDB.
+  { IntroContribEnvio x;
+    memset(&x, 0, sizeof x);
+    snprintf(x.imdb, sizeof x.imdb, "mal:5114");
+    x.temporada = 1; x.episodio = 1; x.imdbT = 1; x.imdbE = 1;
+    x.tipo = INTRO_ABERTURA; x.iniMs = 10000; x.fimMs = 90000;
+    assert(!intro_contrib_pode(&x));
+    x.durMs = 1420000;
+    assert(intro_contrib_pode(&x));
+    introcontrib_definir_introdb_local("teste-local");
+    snprintf(x.imdb, sizeof x.imdb, "tt1234567");
+    x.episodio = 2; x.imdbE = 2;
+    x.fimMs = x.iniMs + 4999;
+    assert(!intro_contrib_pode(&x));
+    x.fimMs = x.iniMs + 5000;
+    assert(intro_contrib_pode(&x));
+    introcontrib_definir_introdb_local("");
+  }
+
   // POST real monta JSON, Bearer, sem redirect e devolve status; aqui a rede e
   // a bancada, mas o pedido capturado e o contrato exato enviado ao transporte.
   { int st = 0, ra = 0;

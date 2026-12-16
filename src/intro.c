@@ -1742,13 +1742,22 @@ fim:
 }
 int intro_contrib_pode(const IntroContribEnvio *p) {
   int anime = 0;
+  char corpo[768];
   if (!p) return 0;
-  if (introcontrib_introdb_configurada()) return 1;
-  if (!strncmp(p->imdb, "mal:", 4) || !strncmp(p->imdb, "kitsu:", 6)) return 1;
-  pthread_mutex_lock(&trava);
-  anime = ehAnime() || animeDe(p->imdb, p->tmdb);
-  pthread_mutex_unlock(&trava);
-  return anime;
+  // A pergunta so aparece quando pelo menos um destino consegue montar um POST
+  // valido agora; caso contrario o worker descartaria depois da confirmacao.
+  if (introcontrib_introdb_configurada() &&
+      introcontrib_payload_introdb(corpo, sizeof corpo, p)) return 1;
+  if (!icqTipoSuportaAniskip(p->tipo) || p->episodio <= 0) return 0;
+  if (!strncmp(p->imdb, "mal:", 4) || !strncmp(p->imdb, "kitsu:", 6)) anime = 1;
+  else {
+    pthread_mutex_lock(&trava);
+    anime = ehAnime() || animeDe(p->imdb, p->tmdb);
+    pthread_mutex_unlock(&trava);
+  }
+  if (!anime) return 0;
+  return introcontrib_payload_aniskip(corpo, sizeof corpo, p,
+                                      "123e4567-e89b-42d3-a456-426614174000", NULL);
 }
 void intro_contrib_processar(void) {
   icqIniciar();
