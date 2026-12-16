@@ -2634,6 +2634,10 @@ static void sondaMkv(double pos) {
     int m;
     faixasNovas = 0;
     m = faixasmkv_aplicar(faixaAudio, nAudio, faixaLeg, nLeg, mkvFx, mkvN);
+    // #1178: texto que o player nao lista (o teto dele, medido nas 27
+    // primeiras de um MKV com 41, ou codec fora do demux) entra pelo
+    // cabecalho e o overlay do app desenha — o mesmo que a LG na #510.
+    nLeg = faixasmkv_acrescentar_texto(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
     // PGS: o player nao lista; entra no fim da lista, com o ordinal do arquivo.
     nLeg = faixasmkv_acrescentar_imagem(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
     if (legOcultas()) legendasDoArquivo();

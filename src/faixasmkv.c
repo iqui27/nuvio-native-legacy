@@ -285,7 +285,14 @@ static int acrescentarOverlay(VideoFaixa *leg, int nLeg, int max, const MkvFaixa
     if (fx[j].tipo != MKV_LEG) continue;
     ord++;
     if (!(texto ? faixasmkv_overlay(fx[j].codec, 1) : faixasmkv_imagem_overlay(fx[j].codec))) continue;
-    for (k = 0; k < nLeg; k++) if (leg[k].ordinalMkv == ord - 1 && !strcmp(leg[k].codec, fx[j].codec)) break;
+    // A faixa ja esta na lista quando o ordinal bate e o codec confirma — ou
+    // quando a linha do player ficou sem par no casamento (#1178: codec
+    // vazio) e o ordinal e a unica identidade que ela tem. Sem a codec
+    // vazia valendo como a mesma faixa, toda linha nao casada duplicava no
+    // menu: uma pela TV, uma pelo arquivo.
+    for (k = 0; k < nLeg; k++)
+      if (leg[k].ordinalMkv == ord - 1 &&
+          (!leg[k].codec[0] || !strcmp(leg[k].codec, fx[j].codec))) break;
     if (k < nLeg) continue;
     memset(&leg[nLeg], 0, sizeof leg[nLeg]);
     // Unique negative identities keep recovered tracks distinct in the selector.
