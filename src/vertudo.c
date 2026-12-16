@@ -649,6 +649,14 @@ static int abaFontesGrade(void) {
   if (!collection) return 0;
   return collection->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : collection->nSources;
 }
+// Uma sincronia pode encolher ou remover a pasta aberta. Fora da faixa valida
+// vale a fonte zerada — o mesmo comportamento que a folga tinha antes de uma
+// pasta poder passar de COL_SOURCE_MAX fontes (#661).
+static const ColSource *fonteAtual(void) {
+  static const ColSource vazia;
+  if (!collection || source < 0 || source >= collection->nSources) return &vazia;
+  return &collection->sources[source];
+}
 
 static const char *mensagemSemFonte(const ColSource *s) {
   if (s && !strcmp(s->prov, "tmdb")) return i18n("O TMDB não está configurado nesta TV.");
@@ -672,7 +680,7 @@ static int vitPaginaFonte(void);
 static void vitPedirMais(void);
 static void vitFocarLinha(int linha);
 static void openSource(void) {
-  const ColSource *s=&collection->sources[source];
+  const ColSource *s=fonteAtual();
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
   if (servidorAtivo) {
     servidorGeneroN = servidorGenero = servidorInicio = 0;
@@ -698,7 +706,7 @@ static void carregarFonte(void) {
     }
     return;
   }
-  const ColSource *s=&collection->sources[source];
+  const ColSource *s=fonteAtual();
   const char *base=vitTudo ? vitTudoBase : baseDaFonte(s);
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
 #ifdef NV_TOUCH_UI
@@ -837,14 +845,14 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   // sempre: a escolha de exibicao e coisa de colecao.
   resolverLayout();
   genAtivo = genN = genTemCustom = genPend = 0; genSel = -1;
-  if (collection) genCarregar(&collection->sources[source]);
+  if (collection) genCarregar(fonteAtual());
   else genCarregarBase(vtBase, vtTipo, catId, "");
   // O `genre` da fonte casada entra no pedido, como em carregarFonte: sem ele
   // a grade abria o catalogo SEM o filtro da colecao, e vtGenre="" fazia o
   // guardado valer para qualquer fonte do mesmo catalogo — todas as
   // categorias mostravam a mesma lista (#700).
   desc_vertudo_filtro_desde(base, tipo, catId,
-      genAtivo ? genPedido() : (collection ? collection->sources[source].genre : ""), 0);
+      genAtivo ? genPedido() : (collection ? fonteAtual()->genre : ""), 0);
 }
 
 void vertudo_servidores(const char *chave) {
@@ -1272,7 +1280,7 @@ static int genEhTodos(const char *g) {
 }
 static const char *genRotulo(void) {
   if (genSel == -2 && collection) {
-    const char *g = collection->sources[source].genre;
+    const char *g = fonteAtual()->genre;
     return genEhTodos(g) ? i18n("Todos") : desc_genero_pt(g);
   }
   if (genSel < 0 || genSel >= genN) return i18n("Todos");
@@ -1309,7 +1317,7 @@ static void genCarregar(const ColSource *s) {
   genCarregarBase(vitTudo ? vitTudoBase : baseDaFonte(s), s->type, s->catId, s->genre);
 }
 static const char *genPedido(void) {
-  if (genSel == -2 && collection) return collection->sources[source].genre;
+  if (genSel == -2 && collection) return fonteAtual()->genre;
   return genSel >= 0 && genSel < genN ? genOps[genSel] : "";
 }
 static int genProximoSel(int cur, int dir) {
@@ -1613,7 +1621,7 @@ static int vitTemVerTudo(int r) { return r >= 0 && r < vitN && vitLin[r].n > 0 &
 static int vitColunas(int r) { return vitLin[r].n + vitTemVerTudo(r); }
 static int vitPaginaFonte(void) {
   return lay == VT_LAY_VITRINE && vitMulti ? vitLin[source].pagina :
-         (collection->sources[source].prov[0] ? 1 : 0);
+         (fonteAtual()->prov[0] ? 1 : 0);
 }
 static int vitMaisLinha(void) {
   for (int r = 0; r < vitN; r++)
@@ -1808,7 +1816,7 @@ static void vitIniciar(void) {
     vitNomes();
     for (int r = 0; r < vitN; r++) vitLin[r].pagina = collection->sources[r].prov[0] ? 1 : 0;
   } else {
-    vitFontes[0] = collection->sources[source];
+    vitFontes[0] = *fonteAtual();
     snprintf(vitBases[0], sizeof vitBases[0], "%s", baseDaFonte(&vitFontes[0]));
     carregarFonte();
   }
@@ -1997,7 +2005,7 @@ static void vitCarregar(Uint32 agora) {
     // O catalogo traz 100 por pagina: pede mais ate haver o que agrupar.
     if (n > 0 && n < 300 && !desc_vertudo_carregando() && !desc_vertudo_fim() &&
         !desc_vertudo_erro()) desc_vertudo_mais();
-    if (semFonte && baseDaFonte(&collection->sources[source])[0]) vitIniciar();
+    if (semFonte && baseDaFonte(fonteAtual())[0]) vitIniciar();
     return;
   }
   if (!nv_perfil_sessao_atual(vitSessao)) {
@@ -2782,12 +2790,12 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     genAplicar(genSel);
   }
   if (!genAtivo && !servidorAtivo && lay != VT_LAY_VITRINE) {
-    if (collection) genCarregar(&collection->sources[source]);
+    if (collection) genCarregar(fonteAtual());
     else if (vtBase[0]) genCarregarBase(vtBase, vtTipo, catalogId, "");
     if (genAtivo && genObrigatorio) carregarFonte();
   }
   if (semFonte && collection && lay != VT_LAY_VITRINE) {
-    const ColSource *s = &collection->sources[source];
+    const ColSource *s = fonteAtual();
     if (baseDaFonte(s)[0]) openSource();
   }
   for (int i = 0; i < COL_SOURCE_MAX; i++) {

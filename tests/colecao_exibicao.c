@@ -1050,7 +1050,7 @@ static void vitrineEndToEnd52(void) {
   char *w = js;
   w += sprintf(w, "{\"collections\":[{\"id\":\"e2e\",\"title\":\"C\",\"folders\":[{\"id\":\"big52\",\"title\":\"Tudo\",\"sources\":[");
   for (int r = 0; r < 52; r++)
-    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"%s\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\"}", r ? "," : "", r < 40 ? "movie" : "series", r, r);
+    w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://e2e.invalid/manifest.json\",\"type\":\"%s\",\"catalogId\":\"catalog%d\",\"title\":\"Catalog %d\",\"genre\":\"Genero %d\"}", r ? "," : "", r < 40 ? "movie" : "series", r, r, r);
   w += sprintf(w, "]}]}]}");
   assert(col_definir_json(js) == 1);
   const ColFolder *f = col_folder(0);
@@ -1118,6 +1118,20 @@ static void vitrineEndToEnd52(void) {
     assert(nAbas() == 0);
     source = visivel;
     assert(nAbas() == COL_SOURCE_MAX); }
+  // Se a sincronia encolher/remover a pasta aberta, a fonte fora da faixa vale
+  // como vazia em vez de ler fora do vetor.
+  { ColFolder encolhida = *f;
+    encolhida.nSources = 20;
+    collection = &encolhida; source = 51;
+    assert(!fonteAtual()->catId[0] && !fonteAtual()->base[0]);
+    collection = f; }
+  // Abrir o mesmo catalogo avulso pela Home copia a pasta inteira: sem isso o
+  // indice 51 caia para a fonte zero e o filtro de genero ia errado.
+  openedSources = 0; openedGenre[0] = 0;
+  vertudo_abrir("https://e2e.invalid", "series", "catalog51", "Catalog 51");
+  assert(collection && collection->nSources == 52 && source == 51);
+  assert(!strcmp(fonteAtual()->catId, "catalog51"));
+  assert(!strcmp(openedGenre, "Genero 51"));
   printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
   vitCancelar();
   aberta = 0;

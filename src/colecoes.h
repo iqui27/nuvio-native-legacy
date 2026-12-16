@@ -61,10 +61,11 @@ typedef struct {
   int forma;
   /* AS FONTES NAO MORAM MAIS NA PASTA (#255): eram 32 x 1512 bytes embutidos
      em cada uma, para uma media de 2 fontes por pasta. `sources` aponta para o
-     bloco de fontes do conjunto (colecoes.c) e e valido para ler ate
-     COL_SOURCE_MAX posicoes — o bloco termina com essa folga zerada. Quem
-     monta uma pasta fora de colecoes.c (extras, a pasta sintetica do detalhe)
-     aponta para um vetor seu; col_extra_definir copia as fontes. */
+     bloco de fontes do conjunto (colecoes.c) e tem `nSources` posicoes validas —
+     sem teto proprio da pasta (#661). COL_SOURCE_MAX so dimensiona copias e
+     estruturas fixas de apresentacao. Quem monta uma pasta fora de colecoes.c
+     (extras, a pasta sintetica do detalhe) aponta para um vetor seu;
+     col_extra_definir copia as fontes. */
   ColSource *sources;
 } ColFolder;
 /* As tres formas do app web (collectionsStore.js, normalizePosterShape:

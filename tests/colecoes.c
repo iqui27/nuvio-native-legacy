@@ -293,11 +293,11 @@ int main(void) {
     puts("ok  nome da aba: titulo da conta, senao manifesto, nunca id cru"); }
 
   { int i; // #661: a pasta nao tem teto de fontes — 52 catalogos entram inteiros.
-    static char buf52[52 * 220 + 4096];
+    static char buf52[52 * 260 + 4096];
     char *w = buf52;
     w += sprintf(w, "{\"collections\":[{\"id\":\"c52\",\"title\":\"C\",\"folders\":[{\"id\":\"big\",\"title\":\"Vitrine\",\"sources\":[");
     for (i = 0; i < 52; i++)
-      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a%d/manifest.json\",\"type\":\"movie\",\"catalogId\":\"cat%d\",\"title\":\"Catalog %d\"}", i ? "," : "", i, i, i);
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a%d/manifest.json\",\"type\":\"movie\",\"catalogId\":\"cat%d\",\"title\":\"Catalog %d\",\"genre\":\"Genero %d\"}", i ? "," : "", i, i, i, i);
     w += sprintf(w, "]}]}]}");
     assert(col_definir_json(buf52) == 1);
     f = col_folder(0);
@@ -306,6 +306,10 @@ int main(void) {
       char esperado[16]; snprintf(esperado, sizeof esperado, "cat%d", i);
       assert(!strcmp(f->sources[i].catId, esperado));
     }
+    { const ColFolder *copia = col_por_catalogo("https://a51", "movie", "cat51");
+      assert(copia && copia->nSources == 52);
+      assert(!strcmp(copia->sources[51].catId, "cat51"));
+      assert(!strcmp(copia->sources[51].genre, "Genero 51")); }
     puts("ok  #661: 52 catalogos de uma pasta entram inteiros, sem teto"); }
 
   { int i; // #661, pacote: collections.json com 52 fontes entra inteiro.
@@ -378,6 +382,48 @@ int main(void) {
     assert(!strcmp(col_folder(127)->sources[31].catId, "f127c31"));
     free(big);
     puts("ok  #661 teto: exatamente COL_FONTES_MAX fontes entra, com a folga final"); }
+
+  { int i; // teto global: entradas invalidas nao gastam a vaga das validas.
+    size_t cap = (size_t)4094 * 125 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"quase\",\"title\":\"Quase\",\"folders\":[");
+    w += sprintf(w, "{\"id\":\"cheia\",\"title\":\"Cheia\",\"sources\":[");
+    for (i = 0; i < 4094; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"c%d\",\"title\":\"T\"}", i ? "," : "", i);
+    w += sprintf(w, "]},");
+    w += sprintf(w, "{\"id\":\"resto\",\"title\":\"Resto\",\"sources\":[");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo1\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"livre1\",\"title\":\"T\"},");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo2\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"livre2\",\"title\":\"T\"}");
+    w += sprintf(w, "]}]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 2);
+    assert(col_folder(0)->nSources == 4094 && col_folder(1)->nSources == 2);
+    assert(!strcmp(col_folder(1)->sources[0].catId, "livre1"));
+    assert(!strcmp(col_folder(1)->sources[1].catId, "livre2"));
+    free(big);
+    puts("ok  #661 teto: fontes invalidas nao expulsam validas que cabem"); }
+
+  { int i; // teto global estourado por fonte VALIDA: a colecao sai inteira.
+    size_t cap = (size_t)4095 * 125 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"estouro\",\"title\":\"Estouro\",\"folders\":[");
+    w += sprintf(w, "{\"id\":\"cheia\",\"title\":\"Cheia\",\"sources\":[");
+    for (i = 0; i < 4095; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"c%d\",\"title\":\"T\"}", i ? "," : "", i);
+    w += sprintf(w, "]},");
+    w += sprintf(w, "{\"id\":\"resto\",\"title\":\"Resto\",\"sources\":[");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"cabe\",\"title\":\"T\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"sobra\",\"title\":\"T\"}");
+    w += sprintf(w, "]}]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 0);
+    free(big);
+    puts("ok  #661 teto: fonte valida alem do limite derruba a colecao inteira"); }
 
   puts("colecoes: tudo ok");
   return 0;
