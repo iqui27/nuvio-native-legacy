@@ -793,7 +793,7 @@ void vertudo_colecao(const ColFolder *folder) {
   // COMECAR NA PRIMEIRA FONTE QUE TEM ENDERECO, e nao teimosamente na fonte 0.
   // Numa pasta com varias abas e comum que so parte dos addons esteja instalada
   // aqui; abrir na aba morta faz a pasta inteira parecer vazia.
-  for (i = 0; i < abaFontesGrade(); i++)
+  for (i = 0; i < folder->nSources; i++)
     if (folder->sources[i].prov[0] || baseDaFonte(&folder->sources[i])[0])
       { source = tabCursor = i; break; }
   snprintf(titulo,sizeof titulo,"%s",folder->title);openSource();
@@ -2242,7 +2242,7 @@ static int vitVoltarTudo(void) {
 }
 
 static int primeiraFonte(void) {
-  for (int i = 0; i < abaFontesGrade(); i++)
+  for (int i = 0; i < collection->nSources; i++)
     if (collection->sources[i].prov[0] || baseDaFonte(&collection->sources[i])[0]) return i;
   return 0;
 }
