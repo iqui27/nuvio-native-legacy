@@ -889,6 +889,7 @@ static void *buscar(void *arg) {
   pthread_mutex_unlock(&trava);
   definirSessaoDoFio(perfilSessao);
   if (!id[0] || !nv_perfil_sessao_atual(perfilSessao)) return NULL;
+  const int soTmdb = !strncmp(id, "tmdb:", 5);
 
   // O Trakt E OPCIONAL. Os blocos que dependem dele (vistos, nota Trakt,
   // comentarios, notas por episodio, related de sobra) rodam so quando ha
@@ -917,7 +918,7 @@ static void *buscar(void *arg) {
   // ("Retomar"/"Próximo"), entao era exatamente o ultimo a chegar e o primeiro
   // que o dono nota faltando.
   // --- episodios ja assistidos (so serie) ---
-  if (parte != 1 && serie && temTrakt) {
+  if (parte != 1 && serie && temTrakt && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/progress/watched", id);
     printf("[vistoep] %s: consulta trakt progress/watched\n", id);
@@ -1054,7 +1055,7 @@ static void *buscar(void *arg) {
   }
   // PERSONAL SERVER (#617): watched flags and resume positions for episodes,
   // same thread as Trakt — no extra round trip when the index is already warm.
-  if (parte != 1 && serie && ajustes_jellyfin_ligado()) {
+  if (parte != 1 && serie && !soTmdb && ajustes_jellyfin_ligado()) {
     SrvEp *srv = calloc(512, sizeof *srv);
     int k = srv ? servidores_episodios(id, srv, 512) : 0;
     if (k > 0) {
@@ -1121,7 +1122,7 @@ static void *buscar(void *arg) {
   if (!pedidoAindaAtual(id)) return NULL;
 
   // --- nota ---
-  if (parte != 1 && temTrakt) {
+  if (parte != 1 && temTrakt && !soTmdb) {
   snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s/ratings", tipo, id);
   corpo = rede_baixar_com(url, 12, cab);
   // Diagnostico: "notas=0/11" nao dizia se o Trakt nao respondeu ou respondeu
@@ -1150,7 +1151,7 @@ static void *buscar(void *arg) {
   }
 
   // --- status da serie (Trakt; o TMDB ja trouxe o seu na ficha) ---
-  if (parte != 1 && serie && temTrakt && pedidoAindaAtual(id)) {
+  if (parte != 1 && serie && temTrakt && !soTmdb && pedidoAindaAtual(id)) {
     snprintf(url,sizeof url,"https://api.trakt.tv/shows/%s?extended=full",id);
     corpo=rede_baixar_com(url,8,cab);
     if(corpo) {
@@ -1172,7 +1173,7 @@ static void *buscar(void *arg) {
   {
     char chaveMdb[sizeof mdbChave];
     int temMdbChave = extras_mdblist_chave(chaveMdb, sizeof chaveMdb);
-    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado()) {
+    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado() && !soTmdb) {
       char u[300];
       int status = 0, pedidas = 0, comNota = 0;
       snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
@@ -1202,14 +1203,14 @@ static void *buscar(void *arg) {
       if (parte != 0) {
         // Ate aqui um "notas=0/11" parecia igual com ou sem chave configurada.
         printf("[extras] %s: mdblist nao consultado (%s)\n", id,
-               !temMdbChave ? "sem chave" : "ajuste desligado");
+               !temMdbChave ? "sem chave" : soTmdb ? "id sem imdb" : "ajuste desligado");
       }
     }
   }
 
   // --- comentarios, os mais curtidos primeiro ---
   // Public like the episode reviews: the comments row must not need a linked account.
-  if (parte != 1 && (temTrakt || temChave)) {
+  if (parte != 1 && (temTrakt || temChave) && !soTmdb) {
   snprintf(url, sizeof url,
            "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, id,
            EX_COMENT_MAX);
@@ -1235,7 +1236,7 @@ static void *buscar(void *arg) {
   // basta para esta chamada, entao a condicao e "ha alguma credencial", e nao
   // "ha token". Com token o cabecalho continua sendo o completo — nao ha
   // motivo para pedir anonimamente quem esta logado.
-  if (parte != 1 && serie && (temTrakt || temChave)) {
+  if (parte != 1 && serie && (temTrakt || temChave) && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/seasons?extended=episodes,full", id);
     corpo = rede_baixar_com(url, 20, temTrakt ? cab : cabPub);
@@ -1288,7 +1289,7 @@ static void *buscar(void *arg) {
     // O id do TMDB so fica no catalogo DEPOIS do enriquecimento do elenco; na
     // PRIMEIRA abertura de um titulo ele ainda e 0, e a aba nao apareceria
     // justamente na visita em que o dono esta olhando. /find resolve na hora.
-    if (chave[0] && idT <= 0) {
+    if (chave[0] && idT <= 0 && !soTmdb) {
       snprintf(url, sizeof url,
                "https://api.themoviedb.org/3/find/%s?api_key=%s"
                "&external_source=imdb_id", id, chave);
@@ -1792,7 +1793,7 @@ static void *buscar(void *arg) {
 
   marco(parte == 0 ? "extras: parte trakt pronta" : parte == 1 ? "extras: parte tmdb pronta" : "extras: partes prontas");
   // As duas partes em serie (sem fio): os relacionados vem aqui mesmo.
-  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt);
+  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt && !soTmdb);
   return NULL;
 }
 
@@ -1918,7 +1919,7 @@ static void *lacoParte(void *arg) {
       pthread_mutex_unlock(&trava);
       { const char *cab[4]; char aut[200], chave[140];
         temTrakt = trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave); }
-      relacionadosEPublicar(id, serie, temTrakt);
+      relacionadosEPublicar(id, serie, temTrakt && strncmp(id, "tmdb:", 5) != 0);
       pthread_mutex_lock(&trava);
       if (g == gerPedida) fioVivo = 0;
     }
@@ -1966,6 +1967,21 @@ static void exrId(const char *imdb, char *dst, size_t cap) {
   memcpy(dst, imdb, n); dst[n] = 0;
 }
 
+static long tmdbIdNumerico(const char *imdb, long tmdbId) {
+  const char *p;
+  long v = 0;
+  int dig = 0;
+  if (tmdbId > 0) return tmdbId;
+  if (!imdb || strncmp(imdb, "tmdb:", 5)) return 0;
+  p = imdb + 5;
+  while (*p >= '0' && *p <= '9') {
+    if (v < 1000000000L) v = v * 10 + (*p - '0');
+    dig = 1;
+    p++;
+  }
+  return dig ? v : 0;
+}
+
 static void esquecerPedido(void) {
   pthread_mutex_lock(&trava);
   idPedido[0] = 0;
@@ -1977,7 +1993,15 @@ static void esquecerPedido(void) {
 void extras_pedir(const char *imdb, int serie, long tmdbId) {
   char id[24], audio[16];
   const char *dp;
-  if (!imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5)) { esquecerPedido(); return; }
+  int soTmdb;
+  long tmdbNumerico;
+  // Nem todo catalogo tem imdb: itens proprios e de alguns addons chegam com
+  // id vazio, "kitsu:"/"xperience:" ou "tmdb:<id>". Quando o catalogo ja sabe
+  // o id numerico do TMDB, ele basta para a ficha — Trakt/MDBList, que falam
+  // imdb, ficam fora deste pedido.
+  soTmdb = !imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5);
+  tmdbNumerico = soTmdb ? tmdbIdNumerico(imdb, tmdbId) : tmdbId;
+  if (soTmdb && (tmdbNumerico <= 0 || !desc_chave_tmdb()[0])) { esquecerPedido(); return; }
   // Sem nenhuma fonte online nao ha o que buscar: o Trakt alimenta vistos,
   // nota, comentarios e related de sobra; a chave TMDB alimenta ficha,
   // produtoras e "Mais como este"; o MDBList alimenta as notas por fonte.
@@ -1988,11 +2012,14 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
-  dp = strchr(imdb, ':');
-  if (dp) { size_t n = (size_t)(dp - imdb);
-            if (n >= sizeof id) n = sizeof id - 1;
-            memcpy(id, imdb, n); id[n] = 0; }
-  else snprintf(id, sizeof id, "%s", imdb);
+  if (soTmdb) snprintf(id, sizeof id, "tmdb:%ld", tmdbNumerico);
+  else {
+    dp = strchr(imdb, ':');
+    if (dp) { size_t n = (size_t)(dp - imdb);
+              if (n >= sizeof id) n = sizeof id - 1;
+              memcpy(id, imdb, n); id[n] = 0; }
+    else snprintf(id, sizeof id, "%s", imdb);
+  }
   imdb = id;
   extras_trailer_audio_idioma(audio, sizeof audio);
   pthread_mutex_lock(&trava);
@@ -2009,12 +2036,12 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   snprintf(audioPedido, sizeof audioPedido, "%s", audio);
   sessaoPedido = nv_perfil_sessao_ler();
   seriePedido = serie;
-  tmdbPedido = tmdbId;
+  tmdbPedido = tmdbNumerico;
   zerarPublicado();
   nEpProg = 0;
   snprintf(idEmCurso, sizeof idEmCurso, "%s", imdb);
   serieEmCurso = serie;
-  tmdbEmCurso = tmdbId;
+  tmdbEmCurso = tmdbNumerico;
   if (!fiosProntos) {
     pthread_t t;
     int k, ok = 1;
