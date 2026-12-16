@@ -124,16 +124,54 @@ static void aoSalvar(const CatItem *ci, int salvo) {
 
 // ------------------------------------------------------------ push: scrobble
 
+// O player chama SCR_EV_TOCANDO a cada quadro depois do limiar inicial — quem
+// decide se sai scrobble e a maquina de estados, a mesma do scrobble_decidir
+// do Trakt/Simkl: um start por reproducao, pause/stop so com start em pe e
+// dentro da faixa que o servidor aceita (1%..80% para pause; acima disso o
+// encerramento e stop). Sem isso cada quadro regravava a fila no disco e
+// reenviava start durante a mesma reproducao.
+static struct {
+  char id[64];
+  int ativo;
+} scr;
+
+// Aceita como pause: a faixa em que um pause faz sentido — abaixo de 1% ainda
+// nao ha nada assistido; a partir de 80% o encerramento certo e o stop.
+static int pausaAceita(double pct) { return pct >= 1.0 && pct < 80.0; }
+
 void mdbponte_scrobble(int evento, const char *id, const CatItem *ci,
                        double posSeg, double durSeg) {
   if (!temCredencial() || !id || !imdbValido(id)) return;
   if (!isfinite(posSeg) || !isfinite(durSeg) || durSeg < 120.0 || posSeg < 0.0) return;
+  double pct = posSeg / durSeg * 100.0;
+  int mesmo = !strcmp(scr.id, id);
   MdbOperacao op;
   switch (evento) {
-    case SCR_EV_TOCANDO: op = MDB_SCROBBLE_START; break;
-    case SCR_EV_PAUSOU:  op = MDB_SCROBBLE_PAUSE; break;
-    case SCR_EV_SAIU:    op = MDB_SCROBBLE_STOP; break;
-    case SCR_EV_PONTO:   op = MDB_SCROBBLE_PAUSE; break; // checkpoint = "estou aqui"
+    case SCR_EV_TOCANDO:
+      if (scr.ativo && mesmo) return;
+      snprintf(scr.id, sizeof scr.id, "%s", id);
+      scr.ativo = 1;
+      op = MDB_SCROBBLE_START;
+      break;
+    case SCR_EV_PONTO:
+      // Checkpoint: refresca o progresso do Now Watching — sai como start
+      // com o progresso novo, como o Trakt ja faz.
+      if (!scr.ativo || !mesmo || !pausaAceita(pct)) return;
+      op = MDB_SCROBBLE_START;
+      break;
+    case SCR_EV_PAUSOU:
+      if (!scr.ativo || !mesmo) return;
+      scr.ativo = 0;
+      if (!pausaAceita(pct)) return;
+      op = MDB_SCROBBLE_PAUSE;
+      break;
+    case SCR_EV_SAIU:
+      scr.ativo = 0;
+      snprintf(scr.id, sizeof scr.id, "%s", id);
+      if (pct >= 80.0) op = MDB_SCROBBLE_STOP;
+      else if (pausaAceita(pct)) op = MDB_SCROBBLE_PAUSE;
+      else return;
+      break;
     default: return;
   }
   char base[24];
@@ -156,21 +194,26 @@ void mdbponte_scrobble(int evento, const char *id, const CatItem *ci,
     if (ci && !strcmp(ci->tipo, "series")) return;
     e.midia = MDB_FILME;
   }
-  double frac = posSeg / durSeg;
-  if (frac < 0.0) frac = 0.0;
-  if (frac > 1.0) frac = 1.0;
-  e.progresso = (unsigned)(frac * 10000.0 + 0.5);
+  e.progresso = (unsigned)(pct * 100.0 + 0.5);
   enfileirar(&e);
 }
 
 // ---------------------------------------------------------- pull: aplicacao
 
+// Pagina ja recebida NAO vale depois de troca de perfil: sem esta trava os
+// vistos da conta anterior cairiam no catalogo do perfil novo. O episodio tem
+// o juiz de sessao do vistoep, mas o filme nao — entao a sessao e conferida
+// item a item nos tres aplicadores.
+static int sessaoVale(uint64_t sessao) {
+  return sessao && nv_perfil_sessao_ler() == sessao;
+}
+
 // Filmes: a mesma aplicacao aditiva do pull do Trakt (contalib.c) — entra
 // visto, nunca desmarca. Episodios passam pelo juiz de vistoep.
-static int aplicarFilmes(const AioJsonDoc *d, const AioJsonNode *arr) {
+static int aplicarFilmes(const AioJsonDoc *d, const AioJsonNode *arr, uint64_t sessao) {
   (void)d;
   int n = 0;
-  for (size_t i = 0; i < arr->u.arr.count; i++) {
+  for (size_t i = 0; i < arr->u.arr.count && sessaoVale(sessao); i++) {
     const AioJsonNode *item = aiojson_arr_get(arr, i);
     const AioJsonNode *movie = aiojson_obj_get(item, "movie");
     if (!movie) movie = item;
@@ -199,7 +242,7 @@ static void aplicarEpisodio(const char *imdb, int temporada, int episodio,
 // marcaria o titulo errado.
 static int aplicarShows(const AioJsonDoc *d, const AioJsonNode *arr, uint64_t sessao) {
   int n = 0;
-  for (size_t i = 0; i < arr->u.arr.count; i++) {
+  for (size_t i = 0; i < arr->u.arr.count && sessaoVale(sessao); i++) {
     const AioJsonNode *item = aiojson_arr_get(arr, i);
     const AioJsonNode *show = aiojson_obj_get(item, "show");
     if (!show) show = item;
@@ -210,7 +253,7 @@ static int aplicarShows(const AioJsonDoc *d, const AioJsonNode *arr, uint64_t se
     VistoFonte c = {0};
     const AioJsonNode *seasons = aiojson_obj_get(item, "seasons");
     if (seasons) {
-      for (size_t s = 0; s < seasons->u.arr.count; s++) {
+      for (size_t s = 0; s < seasons->u.arr.count && sessaoVale(sessao); s++) {
         const AioJsonNode *temp = aiojson_arr_get(seasons, s);
         int64_t numero = -1;
         aiojson_node_int64(d, aiojson_obj_get(temp, "number"), &numero);
@@ -235,7 +278,7 @@ static int aplicarShows(const AioJsonDoc *d, const AioJsonNode *arr, uint64_t se
 
 static int aplicarEpisodiosSolto(const AioJsonDoc *d, const AioJsonNode *arr, uint64_t sessao) {
   int n = 0;
-  for (size_t i = 0; i < arr->u.arr.count; i++) {
+  for (size_t i = 0; i < arr->u.arr.count && sessaoVale(sessao); i++) {
     const AioJsonNode *item = aiojson_arr_get(arr, i);
     const AioJsonNode *show = aiojson_obj_get(item, "show");
     if (!show) show = aiojson_obj_get(item, "episode");
@@ -271,7 +314,7 @@ static int aplicarPagina(const char *json, uint64_t sessao) {
     const AioJsonNode *movies = aiojson_obj_get(d.root, "movies");
     const AioJsonNode *shows = aiojson_obj_get(d.root, "shows");
     const AioJsonNode *eps = aiojson_obj_get(d.root, "episodes");
-    if (movies) n += aplicarFilmes(&d, movies);
+    if (movies) n += aplicarFilmes(&d, movies, sessao);
     if (shows) n += aplicarShows(&d, shows, sessao);
     if (eps) n += aplicarEpisodiosSolto(&d, eps, sessao);
   } else {
