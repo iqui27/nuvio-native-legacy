@@ -577,17 +577,18 @@ static void pxTs(PxConexao *c, const char *url, const char *cabs) {
     x.c = c;
     int st = 0, ok;
     long long bytes = 0;
-    char copia[512], alvo[1024];
-    const char *v[8];
+    char copia[512], resolvida[4096];
+    const char *v[8], *cabv, *alvo = url;
     snprintf(copia, sizeof copia, "%s", cabs ? cabs : "");
+    cabv = pxVetor(copia, v);
     // Re-resolve redirects on every reconnect; CDN URLs from the probe can expire.
-    if (!rede_url_final_cab(url, 8, pxVetor(copia, v), alvo, sizeof alvo, NULL))
-      snprintf(alvo, sizeof alvo, "%s", url);
+    // Keep the original URL on failure instead of truncating a long source URL.
+    if (rede_url_final_cab(url, 8, cabv, resolvida, sizeof resolvida, NULL)) alvo = resolvida;
     conexoes++;
     // Prazo total generoso: uma conexao sadia nao deve morrer de temporizador
     // a cada minuto; a queda real do painel chega por EOF/erro muito antes, e
     // o silencio de conexao morta e coberto pelo keepalive (15/5 s em rede.c).
-    ok = rede_baixar_fluxo(alvo, 8 * 3600, pxVetor(copia, v), pxTsCb, &x, 0, &st, &bytes);
+    ok = rede_baixar_fluxo(alvo, 8 * 3600, cabv, pxTsCb, &x, 0, &st, &bytes);
     if (!pxViva(c)) break;
     total += bytes;
     if (bytes > 0) {
