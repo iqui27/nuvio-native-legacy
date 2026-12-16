@@ -215,10 +215,32 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = "[]";
   }
   else if (!strcmp(funcao, "sync_pull_profiles")) {
-    r = corridaAtiva && corridaPapel == 1 ? PERFIS_JSON : respPerfis;
+    if (corridaAtiva && corridaPapel == 3) r = COM_QUARTO_JSON;
+    else if (corridaAtiva && corridaPapel == 4) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaNovoLocks = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      pthread_mutex_unlock(&corridaTrava);
+      if (status) *status = 503;
+      return strdup("{\"message\":\"indisponivel\"}");
+    }
+    else r = corridaAtiva && corridaPapel == 1 ? PERFIS_JSON : respPerfis;
   }
   else if (!strcmp(funcao, "sync_pull_profile_locks")) {
-    if (corridaAtiva && corridaPapel == 1) {
+    if (corridaAtiva && corridaPapel == 3) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaTravado = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      while (!corridaLiberar) pthread_cond_wait(&corridaSinal, &corridaTrava);
+      pthread_mutex_unlock(&corridaTrava);
+      r = COM_QUARTO_LOCKS;
+    } else if (corridaAtiva && corridaPapel == 4) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaNovoLocks = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      pthread_mutex_unlock(&corridaTrava);
+      r = LOCKS_JSON;
+    } else if (corridaAtiva && corridaPapel == 1) {
       pthread_mutex_lock(&corridaTrava);
       corridaTravado = 1;
       pthread_cond_broadcast(&corridaSinal);
@@ -306,6 +328,20 @@ static void regressaoSyncAtrasadoNaoApagaAvatar(void) {
   puts("sync atrasado pos-criacao: avatar do perfil novo preservado");
 }
 
+static void *fioReleituraEditor(void *arg) {
+  (void)arg;
+  corridaPapel = 3;
+  atomic_store(&corridaNovoResultado, perfis_puxar());
+  return NULL;
+}
+
+static void *fioSyncFalha(void *arg) {
+  (void)arg;
+  corridaPapel = 4;
+  corridaResultado = perfis_puxar();
+  return NULL;
+}
+
 static void regressaoPublicacaoSegueOrdem(void) {
   pthread_t velho, novo;
   respPerfis = PERFIS_JSON;
@@ -347,6 +383,53 @@ static void regressaoPublicacaoSegueOrdem(void) {
   assert(atomic_load(&corridaNovoResultado) == 4);
   assert(perfis_n() == 4);
   puts("sync concorrente: publicacao segue a ordem de inicio");
+}
+
+static void regressaoFalhaNaoRepublicaListaVelha(void) {
+  pthread_t editor, sync;
+  respPerfis = PERFIS_JSON;
+  respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  avatarApagadosN = 0;
+  corridaAtiva = 1;
+  corridaTravado = corridaLiberar = 0;
+  corridaNovoLocks = 0;
+  corridaResultado = -1;
+  atomic_store(&corridaNovoResultado, -1);
+  assert(pthread_create(&editor, NULL, fioReleituraEditor, NULL) == 0);
+  corridaEsperarTravado();
+
+  assert(pthread_create(&sync, NULL, fioSyncFalha, NULL) == 0);
+  for (int i = 0; i < 2000; i++) {
+    pthread_mutex_lock(&corridaTrava);
+    int pronto = corridaNovoLocks;
+    pthread_mutex_unlock(&corridaTrava);
+    if (pronto) break;
+    usleep(1000);
+    assert(i + 1 < 2000);
+  }
+  // O sync sem lista válida já terminou a rede, mas continua atrás da
+  // releitura do editor. Liberada primeiro, a releitura publica os 4 perfis.
+  usleep(20000);
+  assert(atomic_load(&corridaNovoResultado) == -1);
+  assert(perfis_n() == 3);
+
+  pthread_mutex_lock(&corridaTrava);
+  corridaLiberar = 1;
+  pthread_cond_broadcast(&corridaSinal);
+  pthread_mutex_unlock(&corridaTrava);
+  assert(pthread_join(editor, NULL) == 0);
+  assert(pthread_join(sync, NULL) == 0);
+  corridaAtiva = 0;
+
+  assert(atomic_load(&corridaNovoResultado) == 4);
+  assert(corridaResultado == 4);
+  assert(perfis_n() == 4);
+  char *cache = dados_ler("perfis.txt");
+  assert(cache && strstr(cache, "Novo"));
+  free(cache);
+  for (int i = 0; i < avatarApagadosN; i++) assert(avatarApagados[i] != 4);
+  puts("sync com falha apos edicao: lista anterior nao republicada");
 }
 
 // -----------------------------------------------------------------------------
@@ -637,6 +720,7 @@ static void etapaDois(void) {
 
   regressaoSyncAtrasadoNaoApagaAvatar();
   regressaoPublicacaoSegueOrdem();
+  regressaoFalhaNaoRepublicaListaVelha();
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
 

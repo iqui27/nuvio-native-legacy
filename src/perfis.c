@@ -437,7 +437,7 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   ContaPerfil tmp[CONTA_PERFIL_MAX];
   char novoDono[64];
   uint64_t mutacaoVista;
-  int novos, publicarCache = 0, snapshotPins = 0;
+  int novos, publicarCache = 0, snapshotPins = 0, listaDaRede = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
   mutacaoVista = ordemPull->mutacao;
@@ -522,7 +522,7 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
           && strcmp(b, "true") == 0; }
       recebidos++;
     }
-    if (recebidos > 0) { memcpy(tmp, recebida, sizeof tmp); novos = recebidos; }
+    if (recebidos > 0) { memcpy(tmp, recebida, sizeof tmp); novos = recebidos; listaDaRede = 1; }
   }
   free(r);
 
@@ -587,6 +587,15 @@ publicar:
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();
     return 0;
+  }
+  if (!listaDaRede && (n != novos || memcmp(lista, tmp, sizeof lista) != 0)) {
+    // Falha de rede ou lista vazia reutiliza `tmp` como cópia do estado local.
+    // Se outra leitura publicou enquanto esta estava em voo, essa cópia já é
+    // velha: republicá-la apagaria o perfil novo e ainda gravaria o cache velho.
+    int quantidade = n;
+    if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
+    perfis_sessao_destravar();
+    return quantidade;
   }
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
   int avataresOrfaos[CONTA_PERFIL_MAX];
