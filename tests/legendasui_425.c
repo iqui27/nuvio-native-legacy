@@ -161,8 +161,12 @@ int main(int argc, char **argv) {
   // 06/11: Off + the pt GROUP + the en GROUP + All. OK on a group opens its
   // sources; picking happens there. Rows 2.. of a source list are the sources.
   if (!strcmp(caso, "lista")) {
-    assert(nLinhasV == 4);
-    assert(linhas[0].tipo == LR_NENHUMA && linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA && linhas[3].tipo == LR_MAIS);
+    assert(nLinhasV == 10);
+    assert(linhas[0].tipo == LR_NENHUMA && linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA &&
+           linhas[3].tipo == LR_ATRASO && linhas[4].tipo == LR_SYNC &&
+           linhas[5].tipo == LR_SEGUNDA && linhas[6].tipo == LR_BUSCAR &&
+           linhas[7].tipo == LR_MAIS && linhas[8].tipo == LR_ESTILO &&
+           linhas[9].tipo == LR_AUDIO);
     // 06/11: from Recommended the row decides the slot: no "Usar como",
     // only Delay above the sources (main language rows pick the main).
     focar(1); tecla(SDLK_RETURN);
@@ -238,7 +242,7 @@ int main(int argc, char **argv) {
     char id[24], s2[96]; legendasui_id_addon(&add[1], id);
     snprintf(s2, sizeof s2, "s|g|%s", chaveIdioma("en"));
     snprintf(sec, sizeof sec, "%s", id); montarLinhas();
-    assert(nLinhasV == 4 && linhaDe(s2) >= 0);
+    assert(nLinhasV == 10 && linhaDe(s2) >= 0);
     int before = escolhidasExt; focarChave(s2); tecla(SDLK_RETURN);
     assert(escolhidasExt == before && !strcmp(sec, id) && ver && alvo == 1);
     tecla(SDLK_ESCAPE);
@@ -255,7 +259,8 @@ int main(int argc, char **argv) {
     ev.type = SDL_KEYUP; legendasui_evento(&ev);
     assert(!strcmp(escolhidaExtUrl, "https://h.invalid/3"));
 
-    // Temporary subtitle row ("Manter ligada"), PGS badge in Recommended view, and addon SDH badge.
+    // Temporary subtitle row ("Manter ligada"), PGS badge in language view, and addon SDH badge.
+    tecla(SDLK_ESCAPE); assert(!ver);
     sec[0] = 0;
     tempAtiva = 1; manteveTemp = 0; montarLinhas();
     assert(linhaDe("temp|manter") == 1);
@@ -265,13 +270,16 @@ int main(int argc, char **argv) {
     faixa(0, 3, "pt", "Português", "S_HDMV/PGS", 0);
     addon(0, "en", "OpenSubtitles", "Show.S01E01.SDH.srt", "https://h.invalid/sdh");
     montarLinhas();
-    { char sub[256];
-      int pi = linhaDe("rec|p");
-      assert(pi >= 0);
-      subDe("rec|p", sub, sizeof sub);
+    { char sub[256], gk[96], vk[96];
+      snprintf(gk, sizeof gk, "g|%s", chaveIdioma("pt"));
+      focarChave(gk); tecla(SDLK_RETURN); assert(ver);
+      snprintf(vk, sizeof vk, "v|%s", cand[0].id);
+      assert(linhaDe(vk) >= 0);
+      subDe(vk, sub, sizeof sub);
       assert(strstr(sub, "Imagem (PGS)") != NULL);
       assert(cand[nEmb + 0].tipo == LING_LEG_SDH);
-      assert(!strcmp(legendasui_tipo_rotulo(&cand[nEmb + 0]), "SDH")); }
+      assert(!strcmp(legendasui_tipo_rotulo(&cand[nEmb + 0]), "SDH"));
+      tecla(SDLK_ESCAPE); }
   }
   printf("legendasui_425: %s OK\n", caso);
   return 0;

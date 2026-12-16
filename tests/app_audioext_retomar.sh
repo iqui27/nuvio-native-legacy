@@ -40,7 +40,7 @@ case "${SANITIZE:-0}" in
 esac
 for tpk in 0 1; do
   def=(); [ "$tpk" = 1 ] && def=(-DNV_TPK)
-  "${CC:-cc}" "${flags[@]}" "${def[@]}" -Isrc -I"$work" -I/opt/homebrew/include $(sdl2-config --cflags) \
+  "${CC:-cc}" "${flags[@]}" ${def[@]+"${def[@]}"} -Isrc -I"$work" -I/opt/homebrew/include $(sdl2-config --cflags) \
     tests/app_audioext_retomar.c -o "$work/test$tpk"
   "$work/test$tpk"
 done

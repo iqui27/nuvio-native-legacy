@@ -21,10 +21,20 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 
+flags=()
+if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
+if [ "$(uname -s)" = Darwin ]; then
+  inc=(-Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  inc=(-Isrc $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib))
+  libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib) -ldl -pthread -lm)
+  flags+=(-DNV_LINUX_DESKTOP)
+fi
+
 compila() { # binario, defines extras
-  cc "${sources[@]}" tests/reacao.c -Isrc -o "$1" \
-    -O1 -g -DATIV_SEM_FIO ${2:+"$2"} -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/reacao.c "${inc[@]}" -o "$1" \
+    -O1 -g -DATIV_SEM_FIO ${2:+"$2"} "${libs[@]}" \
     -Wno-deprecated-declarations -Wno-macro-redefined
 }
 

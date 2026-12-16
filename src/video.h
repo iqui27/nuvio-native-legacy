@@ -681,6 +681,14 @@ void video_velocidade_recusada(void);
 // fluxo EAC3/AC3 que ele nao decodifica). A linha fica esmaecida com o motivo.
 int  video_velocidade_bloqueada(void);
 
+// Atraso do audio principal (F11-12, +-5000 ms, passo 50 ms).
+// Alvos sem suporte no pipeline devolvem 0 em suportado e ignoram definir.
+#define VIDEO_AUDIO_ATRASO_MAX_MS   5000
+#define VIDEO_AUDIO_ATRASO_PASSO_MS 50
+int  video_audio_atraso_suportado(void);
+int  video_audio_atraso_obter(void);
+void video_audio_atraso_definir(int ms);
+
 void video_encerrar(void);
 
 // SO NO MAC (capturas tests/*_shot.c): o coto do pipeline passa a responder o

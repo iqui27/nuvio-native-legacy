@@ -6,6 +6,8 @@
 #include "assrender.h"   // assrender_fios_ambiente (webOS, new subtitle engine)
 #include "swapint.h"
 #include "quadroc.h"
+#include "anim.h"
+#include "animdt.h"
 #include "streams.h"
 #ifdef NV_DTS_DEBUG
 #include "dts/dts_engine.h"
@@ -2452,6 +2454,10 @@ int main(int argc, char **argv) {
     // varios segundos e uma animacao daria um salto. Piso nao existe mais —
     // quadro curto tem de ser um dt curto.
     Uint64 cQuadro = SDL_GetPerformanceCounter();
+    { static Uint64 animQuadroUlt;
+      anim_dt_quadro = anim_dt_contador(cQuadro, animQuadroUlt, perFreq, 0.1f);
+      animQuadroUlt = cQuadro;
+      anim_quadro_id++; }
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
     perfTvFrame(agora, dtms);

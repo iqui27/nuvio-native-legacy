@@ -21,38 +21,39 @@ int legendaTemporariaTeste(int ligar, const char *idioma) {
 }
 
 static void testarLegendaNoCommit(void) {
+  Uint32 tk = SDL_GetTicks() + 1000u;
   comVideo = 1;
   tocando = retomandoSalto = scrubbing = 0;
   posicaoReal = posSeg = 100;
 
-  saltar(-1, 0);
+  saltar(-1, 0, tk += 200u);
   assert(posSeg == 90);
-  legTempQuadro(SDL_GetTicks());
+  legTempQuadro(tk);
   assert(!legendasLigadas && !legTemp.motivos);
-  saltar(1, 0);
+  saltar(1, 0, tk += 200u);
   terminarSalto();
-  legTempQuadro(SDL_GetTicks());
+  legTempQuadro(tk);
   assert(posicaoReal == 100 && !legendasLigadas);
 
-  saltar(-1, 0);
+  saltar(-1, 0, tk += 200u);
   posSeg = 50;
   terminarSalto();
-  legTempQuadro(SDL_GetTicks());
+  legTempQuadro(tk);
   assert(posicaoReal == 50 && !legendasLigadas);
 
-  saltar(-1, 0);
+  saltar(-1, 0, tk += 200u);
   terminarSalto();
-  legTempQuadro(SDL_GetTicks());
+  legTempQuadro(tk);
   assert(posicaoReal == 40 && legendasLigadas == 1 && legTemp.motivos == LEGTEMP_VOLTA);
-  saltar(1, 0);
+  saltar(1, 0, tk += 200u);
   terminarSalto();
   assert(posicaoReal == 50 && legendasDesligadas == 1 && !legTemp.motivos);
 
-  saltar(-1, 0);
+  saltar(-1, 0, tk += 200u);
   terminarSalto();
   assert(legTempPendente);
-  saltar(1, 0);
-  legTempQuadro(SDL_GetTicks());
+  saltar(1, 0, tk += 200u);
+  legTempQuadro(tk);
   assert(legTempPendente && legendasLigadas == 1);
   legTempMudoEm = SDL_GetTicks() + 500;
   player_voltar_a_esperar();
@@ -66,7 +67,8 @@ int main(void) {
   aberto = 1; entrada = 1; comVideo = tocando = 0;
   duracaoSeg = 1500; posSeg = 1450;
   scrubbing = 1; scrubDir = -1; scrubTocava = 0;
-  scrubSalto = (SaltoEst){.inicio = agora - 2000, .ultimaTecla = agora, .rep = 1};
+  gesto = (SeekGesto){ .ativo = 1, .dir = -1, .segurando = 1, .contadas = 3, .passo = 16.0f,
+                       .ultTecla = agora, .ultContada = agora };
   scrubUltimo = agora;
   creditosauto_zerar(&creditosAuto);
   intro_auto_marcar(INTRO_CREDITOS, 1460);
@@ -77,11 +79,16 @@ int main(void) {
   assert(intro_auto_ja(INTRO_CREDITOS, 1460));
   // Continuar avancando nao altera o destino do recuo.
   double ate = creditosAuto.fimBusca;
-  scrubDir = 1; scrubSalto.ultimaTecla = agora + 16; scrubUltimo = agora + 16;
+  scrubDir = 1; gesto.dir = 1; gesto.ultTecla = agora + 16; gesto.ultContada = agora + 16; scrubUltimo = agora + 16;
   player_atualizar(.05f, agora + 16);
   assert(creditosAuto.fimBusca == ate);
+  // F11-27 (M9): zero encolhimento/recuo do plano HW de video mesmo em posplay.
+  comVideo = 1;
+  encolhe = 1.0f; encolheAlvo = 1.0f; encolheT = 1.0f;
+  player_atualizar(.05f, agora + 32);
+  assert(encolheAlvo == 0.0f && encolhe == 1.0f && encolheT == 0.0f);
   testarLegendaNoCommit();
   SDL_Quit();
-  puts("player_recuo: recuo continuo confirmado; memoria unica de intro_auto preservada");
+  puts("player_recuo: recuo continuo confirmado; M9 zero encolhimento de video; memoria unica de intro_auto preservada");
   return 0;
 }
