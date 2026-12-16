@@ -184,8 +184,9 @@ object NvPlayer {
     @JvmStatic external fun nativeErro(geracao: Int, cod: Int, tipo: Int)
     // flags (#287): 1 = forcada (SELECTION_FLAG_FORCED), 2 = SDH
     // (ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND); nome = Format.label.
-    // mime/canais (#293): codec e canais da faixa de audio.
-    @JvmStatic external fun nativeFaixa(tipo: Int, idx: Int, lingua: String, flags: Int, nome: String, mime: String, canais: Int)
+    // mime/canais (#293): codec e canais da faixa de audio; mime tambem
+    // identifica ASS na legenda. trilhaMkv = Format.id/TrackNumber do Matroska.
+    @JvmStatic external fun nativeFaixa(tipo: Int, idx: Int, lingua: String, flags: Int, nome: String, mime: String, canais: Int, trilhaMkv: Int)
     @JvmStatic external fun nativeFaixasFim(selAudio: Int, selLeg: Int)
     @JvmStatic external fun nativeLegenda(texto: String, durMs: Int)
     @JvmStatic external fun nativeLive(): Boolean
@@ -2878,13 +2879,19 @@ object NvPlayer {
                 val (g, i) = par
                 if (sel < 0 && g.isTrackSelected(i)) sel = n
                 val fmt = g.getTrackFormat(i)
-                nativeFaixa(0, n, fmt.language ?: "", 0, "", fmt.sampleMimeType ?: "", fmt.channelCount.coerceAtLeast(0))
+                nativeFaixa(0, n, fmt.language ?: "", 0, "", fmt.sampleMimeType ?: "", fmt.channelCount.coerceAtLeast(0), -1)
             }
             for ((n, par) in l.withIndex()) {
                 val f = par.first.getTrackFormat(par.second)
                 val flags = (if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) 1 else 0) or
                     (if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) 2 else 0)
-                nativeFaixa(1, n, f.language ?: "", flags, f.label ?: "", "", 0)
+                val trilhaMkv = if (f.containerMimeType == MimeTypes.VIDEO_MATROSKA || f.containerMimeType == MimeTypes.VIDEO_WEBM)
+                    f.id?.toIntOrNull() ?: -1 else -1
+                // Media3 1.8 transcodifica legendas durante a extracao: sampleMimeType vira
+                // application/x-media3-cues e o MIME original (text/x-ssa) fica em codecs.
+                val mimeLeg = if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES && !f.codecs.isNullOrEmpty())
+                    f.codecs!! else f.sampleMimeType ?: ""
+                nativeFaixa(1, n, f.language ?: "", flags, f.label ?: "", mimeLeg, 0, trilhaMkv)
             }
             nativeFaixasFim(sel, -1)
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }

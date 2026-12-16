@@ -19,12 +19,13 @@
 //
 // Faixas: o Kotlin manda a lista depois que o player as conhece (nativeFaixa e
 // nativeFaixasFim) e o app escolhe por escolher(tipo, idx). Legenda EMBUTIDA de
-// texto: o Kotlin entrega os cues (nativeLegenda) e o app desenha. Legenda
-// EXTERNA (OpenSubtitles/addon) nem passa por aqui: legenda.c baixa e desenha.
+// texto simples: o Kotlin entrega os cues (nativeLegenda) e o app desenha. ASS
+// embutida em MKV sai do texto achatado do Media3 e vai ao mkvass/overlay.
+// Legenda EXTERNA (OpenSubtitles/addon) nem passa por aqui: legenda.c baixa e desenha.
 //
-// TODO: ASS com libass (NV_ASS_LIBASS nao esta definido nesta fase, entao a
-// sonda MKV segue "nao ha sonda", como no .tpk); capitulos do MKV para
-// video_creditos; passthrough fino de AC3/EAC3 por AudioCapabilities.
+// ASS embutido em MKV vai ao overlay pelo mkvass, usando o TrackNumber que
+// o Media3 expoe no Format.id; capitulos do MKV para video_creditos e
+// passthrough fino de AC3/EAC3 por AudioCapabilities continuam pendentes.
 #ifdef NV_ANDROID
 #include "marco.h"
 #include "nv_ticks.h"
@@ -840,7 +841,7 @@ static int nNovasA, nNovasL;
 // MUSIC_AND_SOUND (SDH); `nome` = Format.label (o Name da faixa do MKV).
 // `mime`/`canais` (#293): codec e canais da faixa de audio.
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv *env, jclass cls, jint tipo, jint idx, jstring lingua,
-                                                                       jint flags, jstring nome, jstring mime, jint canais) {
+                                                                       jint flags, jstring nome, jstring mime, jint canais, jint trilhaMkv) {
   VideoFaixa *f;
   char l[16], nm[48], mm[24], ai[40];
   (void)cls;
@@ -849,14 +850,20 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixa(JNIEnv
   if (tipo == 0) { if (nNovasA >= MAX_FAIXAS) return; f = &novasA[nNovasA++]; }
   else           { if (nNovasL >= MAX_FAIXAS) return; f = &novasL[nNovasL++]; }
   memset(f, 0, sizeof *f);
+  f->stream_index = f->stream_id = -1;
   f->numero = idx;
-  f->ordinalMkv = tipo ? idx : -1;
+  f->ordinalMkv = -1;   /* Android: ordinal fake nunca; a trilha real vai em stream_id. */
   if (strcmp(l, "und") && strcmp(l, "unknown") && strcmp(l, "zxx")) snprintf(f->idioma, sizeof f->idioma, "%s", l);
   if (f->idioma[0]) snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(f->idioma)));
   else snprintf(f->rotulo, sizeof f->rotulo, "%s %d", i18n(tipo ? "Legenda" : "Áudio"),
                 tipo ? nNovasL : nNovasA);
   if (tipo) {
     const char *r;
+    deJString(env, mime, mm, sizeof mm);
+    f->stream_id = trilhaMkv > 0 ? trilhaMkv : -1;
+    /* Media3 entrega texto simples como cue; ASS e o caso que precisa do
+     * documento original para posicao, simultaneidade e Signs & Songs. */
+    if (!strcmp(mm, "text/x-ssa")) snprintf(f->codec, sizeof f->codec, "S_TEXT/ASS");
     // O nome de exibicao nao passa pelo buffer curto usado pela classificacao.
     // deJString preserva UTF-8 completo, inclusive emoji, ate o limite do campo.
     deJString(env, nome, f->nome, sizeof f->nome);
@@ -1867,9 +1874,13 @@ int  video_n_legenda(void) { return nLeg; }
 const VideoFaixa *video_audio(int i) { return (i >= 0 && i < nAudio) ? &faixaAudio[i] : 0; }
 const VideoFaixa *video_legenda(int i) { return (i >= 0 && i < nLeg) ? &faixaLeg[i] : 0; }
 int  video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i].ordinalMkv : -1; }
-// "Nao ha sonda": sem libass (NV_ASS_LIBASS) a sonda de MKV nao serve a nada.
-// TODO quando o libass entrar: sonda real, como video.c.
-int  video_mkv_sondado(void) { return 2; }
+int  video_mkv_sondado(void) {
+  int i;
+  /* A sonda do Android nao le o arquivo de novo: o Format.id do Media3 ja e o
+   * TrackNumber do Matroska, guardado em stream_id pela publicacao das faixas. */
+  for (i = 0; i < nLeg; i++) if (faixaLeg[i].stream_id > 0) return 1;
+  return 2;
+}
 JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContentor(JNIEnv *env, jclass cls, jboolean pedirJa) {
   (void)env; (void)cls; (void)pedirJa;
   return -1.0f;

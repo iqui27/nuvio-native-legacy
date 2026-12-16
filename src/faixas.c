@@ -256,6 +256,11 @@ static int ehPgs(const VideoFaixa *f) {
 #endif
 }
 static int vaiOverlay(const VideoFaixa *f) {
+#ifdef NV_ANDROID
+  /* No Android o ordinal da lista nao identifica a TrackEntry: sem o
+   * TrackNumber vindo do Format.id, o mkvass colheria a faixa errada. */
+  if (!f || f->stream_id <= 0) return 0;
+#endif
   return f && (faixasmkv_overlay(f->codec, FX_TEXTO_OVERLAY) || ehPgs(f));
 }
 
@@ -271,12 +276,22 @@ static void overlayAssumir(int i, int ord) {
   int texto = f && f->numero >= 0 && !ehAss(f) && !ehPgs(f);
   // Texto: a TV segura a legenda enquanto a rede ainda nao entregou cues.
   video_escolher_legenda(texto ? i : -1);
+#ifdef NV_ANDROID
+  mkvass_iniciar(video_url_atual(), f->stream_id);
+#else
   mkvass_iniciar_ordinal(video_url_atual(), ord);
+#endif
   legOverlay = i;
   legOverlayFalhas = legOverlayRecusas = 0; legOverlayRetomar = 0;
   legOverlayTV = texto; legOverlayColhidos = 0;
-  printf("[legenda] faixa %d (%s, %s) -> app: ordinal %d; %s\n",
-         i, f ? f->rotulo : "?", f ? f->codec : "?", ord, texto ? "TV enquanto aguarda texto" : "legenda nativa desligada");
+  printf("[legenda] faixa %d (%s, %s) -> app: %s %d; %s\n",
+         i, f ? f->rotulo : "?", f ? f->codec : "?",
+#ifdef NV_ANDROID
+         "trilha", f ? f->stream_id : -1,
+#else
+         "ordinal", ord,
+#endif
+         texto ? "TV enquanto aguarda texto" : "legenda nativa desligada");
   fflush(stdout);
 }
 
@@ -1738,7 +1753,11 @@ static void escolherLegenda(int i) {
     int emb = video_n_legenda();
     const VideoFaixa *fe = (i >= 0 && i < emb) ? video_legenda(i) : NULL;
     int vaiAoApp = fe && vaiOverlay(fe) && i != legOverlayNoGo && video_url_atual()[0] &&
+#ifdef NV_ANDROID
+                   fe->stream_id > 0;
+#else
                    video_legenda_ordinal_mkv(i) >= 0;
+#endif
     // Qualquer escolha encerra a colheita anterior: o fio do mkvass nao pode
     // continuar entregando ao overlay uma faixa que a pessoa acabou de trocar.
     // MENOS quando a escolha vai ao overlay: mkvass_iniciar_ordinal ja troca a
