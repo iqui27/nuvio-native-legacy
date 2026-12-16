@@ -1007,6 +1007,15 @@ static void test_l09_l10_l11_l12_reconexao_e_fontes(void) {
   f10_sala_retorno_fontes(&ctx, 7500u);
   assert(ctx.focoSala.kind == F10_FK_ACTION &&
          ctx.focoSala.action_id == F10_ACT_ESCOLHER_FONTE);
+
+  /* Se a folha nasceu do player (sem superficie L-13), o retorno NAO reabre
+   * uma camada de sala invisivel para capturar os controles do player. */
+  f10_surf_reset(&ctx.surfFontes);
+  ctx.camada = F10_CAM_NADA;
+  ctx.camadaVisual = F10_CAM_NADA;
+  f10_sala_retorno_fontes(&ctx, 7600u);
+  assert(ctx.camada == F10_CAM_NADA);
+  assert(ctx.camadaVisual == F10_CAM_NADA);
   puts("PASS: test_l09_l10_l11_l12_reconexao_e_fontes");
 }
 

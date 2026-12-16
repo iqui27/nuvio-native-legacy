@@ -3476,7 +3476,7 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
 // nunca a menos do que a fila real usa. Sem consentimento nenhum byte sai;
 // sem medida de vazao o julgamento seria chute e a consulta nem sai.
 static void iaDisparo(int modo) {
-  int i, k;
+  int k;
   pthread_mutex_lock(&verTrava);
   // A invalidacao vem antes de qualquer saida: geracao nova aposenta o mapa
   // anterior mesmo em PRIMEIRA — nada de contexto velho esperando para valer.

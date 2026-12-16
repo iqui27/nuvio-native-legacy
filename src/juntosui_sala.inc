@@ -1183,11 +1183,17 @@ void f10_sala_fechar(F10UiCtx *ctx) {
 
 void f10_sala_retorno_fontes(F10UiCtx *ctx, uint64_t agoraMs) {
   const JsMotor *m;
+  int fontesDaSala;
   if (!ctx) return;
   ctx->agoraMs = agoraMs;
-  if (ctx->surfFontes.active) {
+  fontesDaSala = ctx->surfFontes.active;
+  if (fontesDaSala) {
     f10_surf_close(&ctx->surfFontes, agoraMs, f10s_reduzido(ctx));
   }
+  /* A folha também pode nascer do player. Nesse caminho não há superfície
+   * L-13 para fechar nem lobby para reabrir: devolver SALA aqui deixava um
+   * lobby invisível capturando OK/setas enquanto o player continuava desenhado. */
+  if (!fontesDaSala) return;
   ctx->camada = F10_CAM_SALA;
   ctx->camadaVisual = F10_CAM_SALA;
   m = juntos_motor();

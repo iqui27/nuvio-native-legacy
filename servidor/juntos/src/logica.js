@@ -17,8 +17,8 @@
 // "tv:<id>", "cel:<id>" ou "pessoa:<id>" (a TV e o celular da pessoa), e uma
 // lista de fechamentos { para, codigo, motivo }.
 
-export const REACOES = ["risada", "susto", "coracao", "palmas", "hein"];
-export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto"];
+export const REACOES = ["risada", "susto", "coracao", "palmas", "hein", "fogo", "festa", "curtir"];
+export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto", "que_cena", "volta_10s"];
 const ESTADOS_MEMBRO = new Set(["entrando", "procurando", "carregando", "pronto", "tocando",
   "pausado", "semfonte", "erro"]);
 const FONTE_TIPOS = new Set(["mesma", "parecida", "diferente", "nenhuma"]);
@@ -389,6 +389,31 @@ export class SalaLogica {
         // So o celular de alguem (QR repassado): a pessoa continua na sala.
         if (!ehAnf || typeof m.quem !== "string" || !s.membros[m.quem]) break;
         out.fechar.push({ para: "cel:" + m.quem, codigo: 4403, motivo: "expulso" });
+        break;
+      }
+      case "moderar": {
+        // Moderacao real da TV anfitria: remover libera a cadeira e fecha TV +
+        // celular da pessoa; passar o controle escolhe explicitamente o novo
+        // anfitriao (a transferencia automatica continua sendo so o fallback).
+        const alvo = typeof m.quem === "string" ? s.membros[m.quem] : null;
+        if (!ehAnf || cx.papel !== "tv" || !alvo || alvo.id === s.anf) break;
+        if (m.acao === "remover") {
+          delete s.membros[alvo.id];
+          delete s.aceitos[alvo.id];
+          this.tirarDaEspera(alvo.id, out, "");
+          out.envios.push({ para: "*", msg: { t: "aviso", k: "saiu", quem: alvo.id, nome: alvo.nome } });
+          out.fechar.push({ para: "pessoa:" + alvo.id, codigo: 4403, motivo: "removido" });
+          if (!Object.keys(s.membros).length) { this.encerrar("vazia", out); break; }
+          if (!Object.values(s.membros).some((x) => x.on)) s.vaziaDesde = t;
+          out.envios.push({ para: "*", msg: this.snapshot() });
+        } else if (m.acao === "anfitriao" && alvo.on) {
+          s.anf = alvo.id;
+          s.anfSaiu = 0;
+          out.envios.push({ para: "*", msg: { t: "aviso", k: "anfitriao", quem: alvo.id } });
+          for (const p of Object.values(s.pend))
+            out.envios.push({ para: "tv:" + alvo.id, msg: { t: "pedido", quem: { id: p.id, nome: p.nome, av: p.av } } });
+          out.envios.push({ para: "*", msg: this.snapshot() });
+        }
         break;
       }
       case "sair": {
