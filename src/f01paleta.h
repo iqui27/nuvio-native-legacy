@@ -5,6 +5,7 @@
 #define F01_PALETA_H
 #include <stdint.h>
 #include <math.h>
+#include "nv_tokens.h"
 
 typedef struct {
     uint32_t base, sombra, luz, botao;
@@ -73,7 +74,7 @@ static inline F01Paleta f01_paleta(float h) {
         {360,{0x13090D,0x401119,0xFF7778,0xFFC5C2}}
     };
     if (!(h>=0 && h<=360))
-        return (F01Paleta){0x0B0C0E,0x202127,0xAAB1BC,0xF3F2EF};
+        return (F01Paleta){(NV_C_GLASS_BG >> 8),(NV_C_SOLID_KEY >> 8),(NV_C_HOME21_C_AAB1BC >> 8),(NV_C_GLASS_FG >> 8)};
     int i=1;
     while (h>curva[i].grau) ++i;
     F01Paleta a=curva[i-1].p, b=curva[i].p;

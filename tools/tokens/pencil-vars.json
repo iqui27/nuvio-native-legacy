@@ -567,6 +567,554 @@
     "type": "number",
     "value": 520
   },
+  "home21-c-00000066": {
+    "type": "color",
+    "value": "#00000066"
+  },
+  "home21-c-00000077": {
+    "type": "color",
+    "value": "#00000077"
+  },
+  "home21-c-00000088": {
+    "type": "color",
+    "value": "#00000088"
+  },
+  "home21-c-000000aa": {
+    "type": "color",
+    "value": "#000000AA"
+  },
+  "home21-c-050914f9": {
+    "type": "color",
+    "value": "#050914F9"
+  },
+  "home21-c-060a13fc": {
+    "type": "color",
+    "value": "#060A13FC"
+  },
+  "home21-c-060b142b": {
+    "type": "color",
+    "value": "#060B142B"
+  },
+  "home21-c-060b1440": {
+    "type": "color",
+    "value": "#060B1440"
+  },
+  "home21-c-070a10fd": {
+    "type": "color",
+    "value": "#070A10FD"
+  },
+  "home21-c-070a11ff": {
+    "type": "color",
+    "value": "#070A11FF"
+  },
+  "home21-c-070b1666": {
+    "type": "color",
+    "value": "#070B1666"
+  },
+  "home21-c-080b10": {
+    "type": "color",
+    "value": "#080B10"
+  },
+  "home21-c-080b12": {
+    "type": "color",
+    "value": "#080B12"
+  },
+  "home21-c-080b1200": {
+    "type": "color",
+    "value": "#080B1200"
+  },
+  "home21-c-080b1230": {
+    "type": "color",
+    "value": "#080B1230"
+  },
+  "home21-c-080b12b0": {
+    "type": "color",
+    "value": "#080B12B0"
+  },
+  "home21-c-080d19": {
+    "type": "color",
+    "value": "#080D19"
+  },
+  "home21-c-09090d": {
+    "type": "color",
+    "value": "#09090D"
+  },
+  "home21-c-09112100": {
+    "type": "color",
+    "value": "#09112100"
+  },
+  "home21-c-0a0b0e": {
+    "type": "color",
+    "value": "#0A0B0E"
+  },
+  "home21-c-0a101f": {
+    "type": "color",
+    "value": "#0A101F"
+  },
+  "home21-c-0b0c0f": {
+    "type": "color",
+    "value": "#0B0C0F"
+  },
+  "home21-c-0b0d10": {
+    "type": "color",
+    "value": "#0B0D10"
+  },
+  "home21-c-0c101bff": {
+    "type": "color",
+    "value": "#0C101BFF"
+  },
+  "home21-c-0d0e11": {
+    "type": "color",
+    "value": "#0D0E11"
+  },
+  "home21-c-0e0f11": {
+    "type": "color",
+    "value": "#0E0F11"
+  },
+  "home21-c-0e1320": {
+    "type": "color",
+    "value": "#0E1320"
+  },
+  "home21-c-101520b0": {
+    "type": "color",
+    "value": "#101520B0"
+  },
+  "home21-c-101728": {
+    "type": "color",
+    "value": "#101728"
+  },
+  "home21-c-111d32": {
+    "type": "color",
+    "value": "#111D32"
+  },
+  "home21-c-121316": {
+    "type": "color",
+    "value": "#121316"
+  },
+  "home21-c-12192600": {
+    "type": "color",
+    "value": "#12192600"
+  },
+  "home21-c-121926ee": {
+    "type": "color",
+    "value": "#121926EE"
+  },
+  "home21-c-121926ff": {
+    "type": "color",
+    "value": "#121926FF"
+  },
+  "home21-c-131519": {
+    "type": "color",
+    "value": "#131519"
+  },
+  "home21-c-14161a": {
+    "type": "color",
+    "value": "#14161A"
+  },
+  "home21-c-14171d": {
+    "type": "color",
+    "value": "#14171D"
+  },
+  "home21-c-141b2bf2": {
+    "type": "color",
+    "value": "#141B2BF2"
+  },
+  "home21-c-161c29": {
+    "type": "color",
+    "value": "#161C29"
+  },
+  "home21-c-171a1f": {
+    "type": "color",
+    "value": "#171A1F"
+  },
+  "home21-c-171b23": {
+    "type": "color",
+    "value": "#171B23"
+  },
+  "home21-c-181a20": {
+    "type": "color",
+    "value": "#181A20"
+  },
+  "home21-c-191a1e": {
+    "type": "color",
+    "value": "#191A1E"
+  },
+  "home21-c-1a1a1f": {
+    "type": "color",
+    "value": "#1A1A1F"
+  },
+  "home21-c-1a2338": {
+    "type": "color",
+    "value": "#1A2338"
+  },
+  "home21-c-1a2647": {
+    "type": "color",
+    "value": "#1A2647"
+  },
+  "home21-c-1b2029": {
+    "type": "color",
+    "value": "#1B2029"
+  },
+  "home21-c-1b223a": {
+    "type": "color",
+    "value": "#1B223A"
+  },
+  "home21-c-1b2a40f2": {
+    "type": "color",
+    "value": "#1B2A40F2"
+  },
+  "home21-c-1c222e": {
+    "type": "color",
+    "value": "#1C222E"
+  },
+  "home21-c-1c263b": {
+    "type": "color",
+    "value": "#1C263B"
+  },
+  "home21-c-1d2534": {
+    "type": "color",
+    "value": "#1D2534"
+  },
+  "home21-c-202839ff": {
+    "type": "color",
+    "value": "#202839FF"
+  },
+  "home21-c-212429": {
+    "type": "color",
+    "value": "#212429"
+  },
+  "home21-c-212636": {
+    "type": "color",
+    "value": "#212636"
+  },
+  "home21-c-222b3d": {
+    "type": "color",
+    "value": "#222B3D"
+  },
+  "home21-c-223545": {
+    "type": "color",
+    "value": "#223545"
+  },
+  "home21-c-24252b": {
+    "type": "color",
+    "value": "#24252B"
+  },
+  "home21-c-24262b": {
+    "type": "color",
+    "value": "#24262B"
+  },
+  "home21-c-283345": {
+    "type": "color",
+    "value": "#283345"
+  },
+  "home21-c-29251f": {
+    "type": "color",
+    "value": "#29251F"
+  },
+  "home21-c-292b33": {
+    "type": "color",
+    "value": "#292B33"
+  },
+  "home21-c-292e38": {
+    "type": "color",
+    "value": "#292E38"
+  },
+  "home21-c-2a2f3d": {
+    "type": "color",
+    "value": "#2A2F3D"
+  },
+  "home21-c-2a3142": {
+    "type": "color",
+    "value": "#2A3142"
+  },
+  "home21-c-2b1f28": {
+    "type": "color",
+    "value": "#2B1F28"
+  },
+  "home21-c-2c3649": {
+    "type": "color",
+    "value": "#2C3649"
+  },
+  "home21-c-2c3853": {
+    "type": "color",
+    "value": "#2C3853"
+  },
+  "home21-c-2c3956": {
+    "type": "color",
+    "value": "#2C3956"
+  },
+  "home21-c-2d3853": {
+    "type": "color",
+    "value": "#2D3853"
+  },
+  "home21-c-2e3038": {
+    "type": "color",
+    "value": "#2E3038"
+  },
+  "home21-c-2e333b": {
+    "type": "color",
+    "value": "#2E333B"
+  },
+  "home21-c-2f3c61": {
+    "type": "color",
+    "value": "#2F3C61"
+  },
+  "home21-c-303237": {
+    "type": "color",
+    "value": "#303237"
+  },
+  "home21-c-30323a": {
+    "type": "color",
+    "value": "#30323A"
+  },
+  "home21-c-30456f": {
+    "type": "color",
+    "value": "#30456F"
+  },
+  "home21-c-393d47": {
+    "type": "color",
+    "value": "#393D47"
+  },
+  "home21-c-3a4056": {
+    "type": "color",
+    "value": "#3A4056"
+  },
+  "home21-c-3c3075": {
+    "type": "color",
+    "value": "#3C3075"
+  },
+  "home21-c-41434d": {
+    "type": "color",
+    "value": "#41434D"
+  },
+  "home21-c-425586": {
+    "type": "color",
+    "value": "#425586"
+  },
+  "home21-c-4cd973": {
+    "type": "color",
+    "value": "#4CD973"
+  },
+  "home21-c-514987": {
+    "type": "color",
+    "value": "#514987"
+  },
+  "home21-c-539ac1": {
+    "type": "color",
+    "value": "#539AC1"
+  },
+  "home21-c-5c80f2": {
+    "type": "color",
+    "value": "#5C80F2"
+  },
+  "home21-c-5fd3b0": {
+    "type": "color",
+    "value": "#5FD3B0"
+  },
+  "home21-c-62656d": {
+    "type": "color",
+    "value": "#62656D"
+  },
+  "home21-c-65718c": {
+    "type": "color",
+    "value": "#65718C"
+  },
+  "home21-c-738aff": {
+    "type": "color",
+    "value": "#738AFF"
+  },
+  "home21-c-76e0c8": {
+    "type": "color",
+    "value": "#76E0C8"
+  },
+  "home21-c-85c8f4": {
+    "type": "color",
+    "value": "#85C8F4"
+  },
+  "home21-c-8994a6ff": {
+    "type": "color",
+    "value": "#8994A6FF"
+  },
+  "home21-c-8c73ff": {
+    "type": "color",
+    "value": "#8C73FF"
+  },
+  "home21-c-8c919e": {
+    "type": "color",
+    "value": "#8C919E"
+  },
+  "home21-c-8fa6cc": {
+    "type": "color",
+    "value": "#8FA6CC"
+  },
+  "home21-c-8fb0f0": {
+    "type": "color",
+    "value": "#8FB0F0"
+  },
+  "home21-c-9fb2ff": {
+    "type": "color",
+    "value": "#9FB2FF"
+  },
+  "home21-c-a4bbff": {
+    "type": "color",
+    "value": "#A4BBFF"
+  },
+  "home21-c-a6beff": {
+    "type": "color",
+    "value": "#A6BEFF"
+  },
+  "home21-c-a7bbf7": {
+    "type": "color",
+    "value": "#A7BBF7"
+  },
+  "home21-c-a8c3ff": {
+    "type": "color",
+    "value": "#A8C3FF"
+  },
+  "home21-c-a8dbff": {
+    "type": "color",
+    "value": "#A8DBFF"
+  },
+  "home21-c-aab1bc": {
+    "type": "color",
+    "value": "#AAB1BC"
+  },
+  "home21-c-abc5ff": {
+    "type": "color",
+    "value": "#ABC5FF"
+  },
+  "home21-c-b5cbff": {
+    "type": "color",
+    "value": "#B5CBFF"
+  },
+  "home21-c-b79aff": {
+    "type": "color",
+    "value": "#B79AFF"
+  },
+  "home21-c-b8ccff": {
+    "type": "color",
+    "value": "#B8CCFF"
+  },
+  "home21-c-bcc5d3ff": {
+    "type": "color",
+    "value": "#BCC5D3FF"
+  },
+  "home21-c-bdd4ff": {
+    "type": "color",
+    "value": "#BDD4FF"
+  },
+  "home21-c-c7d6f5": {
+    "type": "color",
+    "value": "#C7D6F5"
+  },
+  "home21-c-c9d6ff": {
+    "type": "color",
+    "value": "#C9D6FF"
+  },
+  "home21-c-ccd9f2": {
+    "type": "color",
+    "value": "#CCD9F2"
+  },
+  "home21-c-d0ddf8": {
+    "type": "color",
+    "value": "#D0DDF8"
+  },
+  "home21-c-d0ddffff": {
+    "type": "color",
+    "value": "#D0DDFFFF"
+  },
+  "home21-c-dbdde0": {
+    "type": "color",
+    "value": "#DBDDE0"
+  },
+  "home21-c-e5edff": {
+    "type": "color",
+    "value": "#E5EDFF"
+  },
+  "home21-c-ebedf2": {
+    "type": "color",
+    "value": "#EBEDF2"
+  },
+  "home21-c-ebedf5": {
+    "type": "color",
+    "value": "#EBEDF5"
+  },
+  "home21-c-eef4ff": {
+    "type": "color",
+    "value": "#EEF4FF"
+  },
+  "home21-c-f0b860": {
+    "type": "color",
+    "value": "#F0B860"
+  },
+  "home21-c-f0f5ff": {
+    "type": "color",
+    "value": "#F0F5FF"
+  },
+  "home21-c-f2f2f0": {
+    "type": "color",
+    "value": "#F2F2F0"
+  },
+  "home21-c-f2f5ff": {
+    "type": "color",
+    "value": "#F2F5FF"
+  },
+  "home21-c-f2f6ff": {
+    "type": "color",
+    "value": "#F2F6FF"
+  },
+  "home21-c-f3c27a": {
+    "type": "color",
+    "value": "#F3C27A"
+  },
+  "home21-c-f3f6ffff": {
+    "type": "color",
+    "value": "#F3F6FFFF"
+  },
+  "home21-c-f4f5f7ff": {
+    "type": "color",
+    "value": "#F4F5F7FF"
+  },
+  "home21-c-f4f7ff": {
+    "type": "color",
+    "value": "#F4F7FF"
+  },
+  "home21-c-f5a3a3": {
+    "type": "color",
+    "value": "#F5A3A3"
+  },
+  "home21-c-f5f5f2": {
+    "type": "color",
+    "value": "#F5F5F2"
+  },
+  "home21-c-f5f8ff": {
+    "type": "color",
+    "value": "#F5F8FF"
+  },
+  "home21-c-f6f6fa": {
+    "type": "color",
+    "value": "#F6F6FA"
+  },
+  "home21-c-ffffff1c": {
+    "type": "color",
+    "value": "#FFFFFF1C"
+  },
+  "home21-c-ffffff2b": {
+    "type": "color",
+    "value": "#FFFFFF2B"
+  },
+  "home21-c-ffffff30": {
+    "type": "color",
+    "value": "#FFFFFF30"
+  },
+  "home21-c-ffffff55": {
+    "type": "color",
+    "value": "#FFFFFF55"
+  },
+  "home21-c-ffffffba": {
+    "type": "color",
+    "value": "#FFFFFFBA"
+  },
   "island-solid-fill": {
     "type": "color",
     "value": "#1F1F1FEB"

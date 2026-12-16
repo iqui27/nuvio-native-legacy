@@ -311,7 +311,7 @@ __attribute__((unused)) static void rotuloEspacado(const char *s, float x, float
 
 static void painel(GfxRect r, float raio, float a) {
   if (ajustes_vidro()) gfx_vidro_painel(r, raio, 0.55f, a);
-  else gfx_cor(r, raio, 0.14f, 0.15f, 0.17f, a);
+  else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_HOME21_C_24262B), a);
 }
 
 // Painel com foco: no vidro o miolo clareia por cima; sem vidro o anel e um
@@ -354,7 +354,7 @@ static void cartaz(const MapaObra *obra, GfxRect r, float f, float a) {
 static void seloVisto(GfxRect r, float a) {
   TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Visto"), 20, 20, 24, 255);
   GfxRect p = { r.x + 6.0f, r.y + 6.0f, l.w + 18.0f, l.h + 6.0f };
-  gfx_cor(p, 0.5f, 0.92f, 0.93f, 0.95f, 0.92f * a);
+  gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF2), 0.92f * a);
   txt_desenhar_alpha(l, p.x + 9.0f, p.y + 3.0f, a);
 }
 
@@ -1399,9 +1399,9 @@ static void exsvChipAcao(GfxRect r, const char *rotulo, int ehChave, const char 
   int tr = emFoco ? 0x10 : 0xF6, tg = emFoco ? 0x18 : 0xF7, tb = emFoco ? 0x27 : 0xFB;
   TxtLinha l = ehChave ? txt_linha(TXT_G21B, rotulo, tr, tg, tb, 255) : txt_linha_bruta(TXT_G21B, rotulo, tr, tg, tb, 255);
   if (emFoco) {
-    gfx_cor(r, 0.5f, 0xF2 / 255.0f, 0xF6 / 255.0f, 1.0f, a);
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), a);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.9f * a);
-  } else gfx_cor(r, 0.5f, 0x2A / 255.0f, 0x2F / 255.0f, 0x3D / 255.0f, 0.92f * a);
+  } else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2A2F3D), 0.92f * a);
   if (icone) {
     gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, icone, tr / 255.0f, tg / 255.0f, tb / 255.0f, a);
     txt_desenhar_alpha(l, r.x + 54.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
@@ -1416,7 +1416,7 @@ static float exsvChipLarg(const char *rot, int ehChave) {
  * linhas, a cor difusa da primeira capa (textura pequena ampliada) a 25 %. */
 static void exsvFundo(float e) {
   const CatItem *ci = exsvN() > 0 ? exsvItem(0) : NULL;
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08 / 255.0f, 0x0B / 255.0f, 0x12 / 255.0f, e);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_HOME21_C_080B12), e);
   if (!ci) return;
   if (exsvAtivo == EXSV_MIX && exsvN() > 7) {
     const char *url = posterprov_card(ci->imdb, ci->tmdb, ci->tipo, ci->poster);
@@ -1430,10 +1430,10 @@ static void exsvFundo(float e) {
       gfx_rect(ar, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 0.75f * e);
       gfx_tex_aspect_atual = 0.0f;
       { float pos[3] = { 0.0f, 0.45f, 1.0f };
-        unsigned cor[3] = { 0x080B12FFu, 0x080B12B0u, 0x080B1230u };
+        unsigned cor[3] = { NV_C_HOME21_C_080B12, NV_C_HOME21_C_080B12B0, NV_C_HOME21_C_080B1230 };
         gfx_degrade(ar, 0, 1, 3, pos, cor); }
       { float pos[2] = { 0.0f, 1.0f };
-        unsigned cor[2] = { 0x080B1200u, 0x080B12FFu };
+        unsigned cor[2] = { NV_C_HOME21_C_080B1200, NV_C_HOME21_C_080B12 };
         gfx_degrade((GfxRect){ ar.x, 300.0f, ar.w, 440.0f }, 0, 0, 2, pos, cor); }
     }
   }
@@ -1456,7 +1456,7 @@ static void exFundoArte(const char *url, float e) {
   static Uint32 tTroca;
   GLuint tNova, tVelha = 0;
   float u = 1.0f;
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08 / 255.0f, 0x0B / 255.0f, 0x12 / 255.0f, e);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_HOME21_C_080B12), e);
   tNova = url && url[0] ? tex_obter_larg(url, 1510.0f) : 0;
   if (tNova && strcmp(url, atual)) {
     snprintf(antes, sizeof antes, "%s", atual);
@@ -1472,10 +1472,10 @@ static void exFundoArte(const char *url, float e) {
   if (tNova) exFundoDesenhar(tNova, url, e * u);
   { GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
     { float pos[3] = { 0.0f, 0.45f, 1.0f };
-      unsigned cor[3] = { 0x080B12FFu, 0x080B12B0u, 0x080B1230u };
+      unsigned cor[3] = { NV_C_HOME21_C_080B12, NV_C_HOME21_C_080B12B0, NV_C_HOME21_C_080B1230 };
       gfx_degrade(ar, 0, 1, 3, pos, cor); }
     { float pos[2] = { 0.0f, 1.0f };
-      unsigned cor[2] = { 0x080B1200u, 0x080B12FFu };
+      unsigned cor[2] = { NV_C_HOME21_C_080B1200, NV_C_HOME21_C_080B12 };
       gfx_degrade((GfxRect){ ar.x, 300.0f, ar.w, 440.0f }, 0, 0, 2, pos, cor); } }
 }
 
@@ -1673,8 +1673,8 @@ static int exsvIndiceBarra(void) {
   return exsvAtivo == EXSV_MIX ? 5 : exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
 }
 static void exMarcaSense(GfxRect r, float a) {   /* X5: estrela branca no anel lilas */
-  gfx_cor(r, 0.5f, 0x1B / 255.0f, 0x22 / 255.0f, 0x3A / 255.0f, a);
-  gfx_anel(r, 0.5f, r.w * 0.09f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_1B223A), a);
+  gfx_anel(r, 0.5f, r.w * 0.09f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
   { float k = r.w * 0.52f;
     gfx_icone((GfxRect){ r.x + (r.w - k) * 0.5f, r.y + (r.h - k) * 0.5f, k, k }, "aj_sparkle", 1, 1, 1, a); }
 }
@@ -1782,7 +1782,7 @@ static void desenharDockSense(float x0) {
     TxtLinha tl = txt_linha(TXT_G21B, ROOTS[i], 0xF6, 0xF7, 0xFB, 255);
     float tx = pr.x + 24.0f;
     if (ICONS[i]) {
-      gfx_icone((GfxRect){ tx, pr.y + 18.0f, 20.0f, 20.0f }, ICONS[i], 0xF6 / 255.0f, 0xF7 / 255.0f, 0xFB / 255.0f, e);
+      gfx_icone((GfxRect){ tx, pr.y + 18.0f, 20.0f, 20.0f }, ICONS[i], GFX_HEXBYTE_F(0xF6), GFX_HEXBYTE_F(0xF7), GFX_HEXBYTE_F(0xFB), e);
       tx += 30.0f;
     }
     txt_desenhar_alpha(tl, tx, pr.y + (pr.h - (float)tl.h) * 0.5f, e);
@@ -1833,7 +1833,7 @@ static void desenharClimas(void) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClimas, NULL, i, 0);
     if (f > 0.01f) gfx_rect((GfxRect){ r.x - 30.0f, r.y - 10.0f, r.w + 60.0f, r.h + 60.0f }, 0,
                             GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.45f * f * a);
-    gfx_cor(r, rr, 0x0E / 255.0f, 0x13 / 255.0f, 0x20 / 255.0f, 0.94f * a);
+    gfx_cor(r, rr, GFX_TOK_RGB(NV_C_HOME21_C_0E1320), 0.94f * a);
     if (c->n > 0 && c->itens[0].fundo[0]) {
       GLuint t = tex_obter_larg(c->itens[0].fundo, 480.0f);
       if (t) {
@@ -1944,7 +1944,7 @@ static void desenharClima(void) {
     { TxtLinha b1 = txt_linha(TXT_EX_META, i18n("Explorar"), 0xA8, 0xB8, 0xE0, 255);
       TxtLinha b2 = txt_linha(TXT_EX_META, i18n("Climas"), 0xA8, 0xB8, 0xE0, 255);
       txt_desenhar_alpha(b1, x0, 24.0f, a);
-      gfx_icone((GfxRect){ x0 + (float)b1.w + 8.0f, 24.0f + ((float)b1.h - 14.0f) * 0.5f, 14.0f, 14.0f }, "aj_chevron-right", 0xA8 / 255.0f, 0xB8 / 255.0f, 0xE0 / 255.0f, a);
+      gfx_icone((GfxRect){ x0 + (float)b1.w + 8.0f, 24.0f + ((float)b1.h - 14.0f) * 0.5f, 14.0f, 14.0f }, "aj_chevron-right", GFX_HEXBYTE_F(0xA8), GFX_HEXBYTE_F(0xB8), GFX_HEXBYTE_F(0xE0), a);
       txt_desenhar_alpha(b2, x0 + (float)b1.w + 30.0f, 24.0f, a); } }
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
@@ -2017,7 +2017,7 @@ static void desenharTrilha(float a) {
     TxtLinha l_ = txt_linha_corta_bruta(TXT_EX_SUB, (txt), (ult) ? 0xF6 : 0xC8, (ult) ? 0xF7 : 0xD0, (ult) ? 0xFB : 0xE0, 255, 360.0f); \
     txt_desenhar_alpha(l_, x, 112.0f, a); x += (float)l_.w; \
     if (!(ult)) { gfx_icone((GfxRect){ x + 8.0f, 112.0f + ((float)l_.h - 14.0f) * 0.5f, 14.0f, 14.0f }, \
-                            "aj_chevron-right", 0xA8 / 255.0f, 0xB8 / 255.0f, 0xE0 / 255.0f, a); x += sep; } } while (0)
+                            "aj_chevron-right", GFX_HEXBYTE_F(0xA8), GFX_HEXBYTE_F(0xB8), GFX_HEXBYTE_F(0xE0), a); x += sep; } } while (0)
   if (ini > 0) TRILHA_PASSO("…", 0);
   else if (raiz[0]) TRILHA_PASSO(raiz, nTrilha == 0);
   for (i = ini; i < nTrilha; i++) {
@@ -2050,7 +2050,7 @@ static float telefoneTexto(const char *s, float x, float y, float w, float a, in
 static void telefoneVisto(GfxRect r,float a) {
   float h=telefoneTexto("Visto",0,0,r.w-36,0,20,20,24);
   GfxRect selo={r.x+6,r.y+6,r.w-12,h+12};
-  gfx_cor(selo,18/selo.h,.92f,.93f,.95f,.92f*a);
+  gfx_cor(selo,18/selo.h,GFX_TOK_RGB(NV_C_HOME21_C_EBEDF2),.92f*a);
   telefoneTexto("Visto",selo.x+12,selo.y+6,selo.w-24,a,20,20,24);
 }
 static void telefoneTrilha(char *s, size_t n) {
@@ -2298,8 +2298,8 @@ static void desenharVizTV(float a) {
     int ti = f > 0.5f ? 0x10 : 0xF6;
     TxtLinha l = txt_linha_bruta(TXT_G21B, rot, ti, ti + (f > 0.5f ? 0x08 : 1), ti + (f > 0.5f ? 0x17 : 5), 255);
     ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, ponteiroViz, NULL, -1, 0);
-    gfx_cor(bt, 0.5f, 0x2A / 255.0f + (0xF2 - 0x2A) / 255.0f * f, 0x2F / 255.0f + (0xF6 - 0x2F) / 255.0f * f,
-            0x3D / 255.0f + (0xFF - 0x3D) / 255.0f * f, 0.95f * a);
+    gfx_cor(bt, 0.5f, GFX_HEXBYTE_F(0x2A) + (0xF2 - 0x2A) / 255.0f * f, GFX_HEXBYTE_F(0x2F) + (0xF6 - 0x2F) / 255.0f * f,
+            GFX_HEXBYTE_F(0x3D) + (0xFF - 0x3D) / 255.0f * f, 0.95f * a);
     if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(bt, 0.5f, 3.0f, 2.0f, 1, 1, 1, f * a);
     txt_desenhar_alpha(l, bt.x + (bt.w - (float)l.w) * 0.5f, bt.y + (bt.h - (float)l.h) * 0.5f, a); }
 

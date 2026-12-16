@@ -337,6 +337,7 @@ typedef enum {
 #define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
 #define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
 #define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
+#define GFX_HEXBYTE_F(v) ((float)(v) / 255.0f)
 
 typedef struct {
   float x, y, w, h;

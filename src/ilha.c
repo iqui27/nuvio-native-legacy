@@ -1409,7 +1409,7 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   }
   if (v->vivo) {
     x += VAO;
-    gfx_cor((GfxRect){ x, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, 1.0f, 0.353f, 0.322f, a);
+    gfx_cor((GfxRect){ x, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, GFX_TOK_RGB(NV_C_V3_ERRO), a);
     x += PONTO_VIVO;
   }
   if (v->tecla) {
@@ -1464,7 +1464,7 @@ static void senseFeito(float x, float yc, float a) {
     GfxRect c = { x, yc - 20.0f, uw, 40.0f };
     /* $glass-seg 5,1 %; com a ilha focada (Cima ate ela) a capsula acende ($glass-seg-on) */
     gfx_cor(c, 0.5f, 1, 1, 1, (relogioFocado ? 0.141f : 0.051f) * a);
-    gfx_icone((GfxRect){ x + 12.0f, yc - 9.0f, 18.0f, 18.0f }, "aj_undo-2", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+    gfx_icone((GfxRect){ x + 12.0f, yc - 9.0f, 18.0f, 18.0f }, "aj_undo-2", GFX_HEXBYTE_F(0xF3), GFX_HEXBYTE_F(0xF2), GFX_HEXBYTE_F(0xEF), 0.878f * a);
     txt_desenhar_alpha(feitoUndo, x + 38.0f, yc - (float)feitoUndo.h * 0.5f, a);
     x += uw; }
   if (relogioQuer) gfx_cor((GfxRect){ x + 14.0f, yc - 10.0f, 1.0f, 20.0f }, 0.0f, 1, 1, 1, 0.078f * a);
@@ -1503,7 +1503,7 @@ static void senseGlifo(float x, float yc, float a) {
   { float d = 36.0f * s, o = (d - 32.0f) * 0.5f;
     GfxRect m = { x - o - 2.0f, yc - 18.0f - (d - 36.0f) * 0.5f, d, d };
     if (!gfx_sense_fluxo(m, 0.0f, 0.0f, 5, a)) {
-      gfx_cor(m, 0.5f, 0.36f, 0.50f, 0.95f, a);
+      gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5C80F2), a);
       gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a);
     } }
 }
@@ -1786,7 +1786,7 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
   if (qual == ILHA_ESTREIA)
     gfx_cor((GfxRect){ x + 12.0f, yc - 5.0f, 10.0f, 10.0f }, 0.5f, cr, cg, cb, a);
   else if (qual == ILHA_AMIGO)   // vermelho de "ao vivo", como no aviso
-    gfx_cor((GfxRect){ x + 12.0f, yc - 5.0f, 10.0f, 10.0f }, 0.5f, 1.0f, 0.353f, 0.322f, a);
+    gfx_cor((GfxRect){ x + 12.0f, yc - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_V3_ERRO), a);
   if (L.ds > 0.0f) desempenho_linha(DS_MINIMO, x + (qual != ILHA_VIVO ? 22.0f : 0.0f), yc, a);
   if (barra) {
     // A BARRA FINA vai sob o texto (nao sob a capa): ela mede o titulo.
@@ -2402,7 +2402,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
       for (i = 0; i < 3 && c->lista[i][0]; i++) {
         TxtLinha t = txt_linha_corta(TXT_CAPTION, c->lista[i], 190, 192, 198, 255, cw - 22.0f);
         if (vale) {
-          gfx_cor((GfxRect){ cx + 4.0f, y + 14.0f - 3.5f, 7.0f, 7.0f }, 0.5f, 0.95f, 0.95f, 0.94f, 0.40f * aa);
+          gfx_cor((GfxRect){ cx + 4.0f, y + 14.0f - 3.5f, 7.0f, 7.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F2F0), 0.40f * aa);
           txt_desenhar_alpha(t, cx + 22.0f, y + 14.0f - (float)t.h * 0.5f, aa);
         }
         y += 28.5f;
@@ -2606,7 +2606,7 @@ static void desenharModal(GfxRect m, float a) {
   }
   if (modalAtividade) {
     GfxRect box = {ax, ay, 120, 120};
-    gfx_cor(box, 0.22f, 0.14f, 0.15f, 0.17f, a);
+    gfx_cor(box, 0.22f, GFX_TOK_RGB(NV_C_HOME21_C_24262B), a);
     TxtLinha mark = txt_linha(TXT_TITULO3, "…", 190, 200, 220, 255);
     txt_desenhar_alpha(mark, ax + (120 - mark.w) * 0.5f, ay + 30, a);
     float tx = ax + 152, width = m.w - MD_PAD * 2 - 152;
@@ -2760,7 +2760,7 @@ static void desenharModal(GfxRect m, float a) {
       txt_desenhar_alpha(t, cx, sy, a);
     } else if (modalQual == ILHA_ESTREIA || modalQual == ILHA_AMIGO) {
       // O ponto: acento no episodio novo, vermelho de "agora" no amigo.
-      if (modalQual == ILHA_AMIGO) gfx_cor((GfxRect){ cx, sy + (float)t.h * 0.5f - 5.0f, 10.0f, 10.0f }, 0.5f, 1.0f, 0.353f, 0.322f, a);
+      if (modalQual == ILHA_AMIGO) gfx_cor((GfxRect){ cx, sy + (float)t.h * 0.5f - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_V3_ERRO), a);
       else gfx_cor((GfxRect){ cx, sy + (float)t.h * 0.5f - 5.0f, 10.0f, 10.0f }, 0.5f, cr, cg, cb, a);
       txt_desenhar_alpha(t, cx + 20.0f, sy, a);
     } else {
@@ -3312,7 +3312,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
-      else gfx_cor(R,raio,.045f,.047f,.058f,.96f*camadaA);
+      else gfx_cor(R,raio,GFX_TOK_RGB(NV_C_HOME21_C_0B0C0F),.96f*camadaA);
     } else if (repouso) gfx_chrome(R, raio, camadaA);
     else if (ajustes_vidro()) {
       int camAnt = gfx_vidro_camada;
@@ -3325,7 +3325,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
       gfx_vidro_camada = camAnt;
       // Minimum dark readability backing matching t21_ilha_folha (non-TV only).
-      if (!layout_tv_ativo() && tr > 0.01f) gfx_cor(R, raio, 0.055f, 0.059f, 0.071f, 0.91f * tr * camadaA);
+      if (!layout_tv_ativo() && tr > 0.01f) gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.91f * tr * camadaA);
     }
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas
@@ -3362,7 +3362,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float rpx = raio <= 0.5f ? raio * R.h : raio;
       int ok;
       if (senseEst == 1) {
-        gfx_cor(R, raio, 0x0A / 255.0f, 0x10 / 255.0f, 0x1F / 255.0f, (0xEE / 255.0f) * aS);
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_HOME21_C_0A101F), (GFX_HEXBYTE_F(0xEE)) * aS);
         ok = gfx_sense_material(R, rpx, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, aS);
       } else {
         float est = senseEst == 2 ? 1.0f : senseEst == 5 ? 2.0f : 3.0f;

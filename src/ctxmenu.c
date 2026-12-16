@@ -2377,7 +2377,7 @@ static void ilhaCtx(GfxRect p, float raioPx, float a) {
   }
   gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                  0, 0, 0, .42f * a, p, raioPx, .98f * a);
-  gfx_cor(p, raio, .071f, .075f, .086f, .98f * a);
+  gfx_cor(p, raio, GFX_TOK_RGB(NV_C_HOME21_C_121316), .98f * a);
   if (!vid) gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * a);
 }
 
@@ -2421,7 +2421,7 @@ static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f
     }
     else if (gfx_foco_placa(r, 0.5f, k, a)) { /* Shared accent plate. */ }
     else if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, .14f * k * a);
-    else gfx_cor(r, 0.5f, .19f, .195f, .215f, k * a);
+    else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_303237), k * a);
   }
   const float recuo = listaTv ? 16.0f : 20.0f;
   const float textoX = recuo + CTX_ICONE + (listaTv ? 16.0f : 18.0f);
@@ -2564,7 +2564,7 @@ static void desenhaTamanhos(GfxRect r, int i, float a) {
     letra[k] = 0;
     if (aberto && pagina == 1 && a > 0.5f)
       ponteiro_alvo(c.x, c.y, c.w, c.h, ponteiroEstFoco, ponteiroEstOk, i, j + 1);
-    if (esc) gfx_cor(c, 0.5f, 0.08f, 0.085f, 0.1f, 0.92f * a);
+    if (esc) gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_14161A), 0.92f * a);
     l = esc ? txt_linha(TXT_DET_BOTAO, letra, 243, 242, 239, 255)
             : txt_linha(TXT_DET_BOTAO, letra, 20, 22, 26, 255);
     txt_desenhar_alpha(l, c.x + (c.w - (float)l.w) * 0.5f, c.y + (c.h - (float)l.h) * 0.5f,
@@ -2580,7 +2580,7 @@ static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) 
   float lum = (0.72f + 0.28f * k) * a;
   float tx = r.x + 16.0f + EST_GLIFO + 12.0f;
   TxtLinha t;
-  if (k > 0.01f) gfx_cor(r, 0.5f, 0.96f, 0.96f, 0.95f, k * a);
+  if (k > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F5F5F2), k * a);
   if (tipo >= 0)
     estGlifo((GfxRect){ r.x + 16.0f, r.y + (r.h - EST_GLIFO) * 0.5f, EST_GLIFO, EST_GLIFO },
              tipo, tinta, lum);
@@ -3621,7 +3621,7 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
       float f = focoAnim[i], v = f > 0.5f ? 1.0f : 0.0f;
       int perigo = ops[i].acao == OP_LISTA && tituloSalvo(ci), seta = ops[i].acao == OP_P_ABRIR || ops[i].acao == OP_CATEGORIA;
       const char *icone = "aj_info";
-      float ir = 0xB9 / 255.0f, ig = 0xC9 / 255.0f, ib = 0xEA / 255.0f;
+      float ir = GFX_HEXBYTE_F(0xB9), ig = GFX_HEXBYTE_F(0xC9), ib = GFX_HEXBYTE_F(0xEA);
       int tr = 0xF1, tg = 0xF4, tb = 0xFA;
       switch (ops[i].acao) {
         case OP_P_ABRIR:         icone = "aj_play"; break;
@@ -3631,20 +3631,20 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
         case OP_TIRAR_CONTINUAR: icone = "aj_circle-minus"; break;
         default: break;
       }
-      if (perigo) { ir = 1.0f; ig = 0xB9 / 255.0f; ib = 0xB4 / 255.0f; tr = 0xFF; tg = 0xC6; tb = 0xC1; }
+      if (perigo) { ir = 1.0f; ig = GFX_HEXBYTE_F(0xB9); ib = GFX_HEXBYTE_F(0xB4); tr = 0xFF; tg = 0xC6; tb = 0xC1; }
       if (f > 0.01f) {
         // Foco do menu (atualizacao 15/12 D2-05 i7Rsy2/gy00G): #F5F8FF, raio
         // 16, tinta escura #101934, sem contorno.
-        gfx_cor(r, 16.0f / r.h, 0xF5 / 255.0f, 0xF8 / 255.0f, 1.0f, f * a);
+        gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F5F8FF), f * a);
       }
-      if (v > 0.5f) { ir = 0x10 / 255.0f; ig = 0x19 / 255.0f; ib = 0x34 / 255.0f; tr = 0x10; tg = 0x19; tb = 0x34; }
+      if (v > 0.5f) { ir = GFX_HEXBYTE_F(0x10); ig = GFX_HEXBYTE_F(0x19); ib = GFX_HEXBYTE_F(0x34); tr = 0x10; tg = 0x19; tb = 0x34; }
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
       gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.5f, 23.0f, 23.0f }, icone, ir, ig, ib, a);
       { TxtLinha t = txt_linha_corta(v > 0.5f ? TXT_G21B : TXT_HERO_META, i18n(pilulaRot(i, ci)), tr, tg, tb, 255, r.w - 61.0f - 50.0f);
         txt_desenhar_alpha(t, r.x + 61.0f, r.y + (r.h - (float)t.h) * 0.5f, a); }
       if (seta) gfx_icone((GfxRect){ r.x + r.w - 42.0f, r.y + 18.0f, 22.0f, 22.0f }, "aj_chevron-right",
-                          v > 0.5f ? 0x10 / 255.0f : 0xA1 / 255.0f, v > 0.5f ? 0x19 / 255.0f : 0xAE / 255.0f,
-                          v > 0.5f ? 0x34 / 255.0f : 0xC7 / 255.0f, a);
+                          v > 0.5f ? GFX_HEXBYTE_F(0x10) : GFX_HEXBYTE_F(0xA1), v > 0.5f ? GFX_HEXBYTE_F(0x19) : GFX_HEXBYTE_F(0xAE),
+                          v > 0.5f ? GFX_HEXBYTE_F(0x34) : GFX_HEXBYTE_F(0xC7), a);
     }
     return;
   }
@@ -3707,7 +3707,7 @@ static void desenhaPainelVertical(float a) {
   if (y + h > 1032.0f) y = ancoraPainel.y - 8.0f - h;
   if (y < 40.0f) y = 40.0f;
   gfx_rect((GfxRect){ x - 24.0f, y - 6.0f, 744.0f, h + 54.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, .36f * a);
-  gfx_cor((GfxRect){ x, y, 696.0f, h }, 26.0f / h, 0x1C / 255.0f, 0x22 / 255.0f, 0x2E / 255.0f, a);
+  gfx_cor((GfxRect){ x, y, 696.0f, h }, 26.0f / h, GFX_TOK_RGB(NV_C_HOME21_C_1C222E), a);
   gfx_anel((GfxRect){ x, y, 696.0f, h }, 26.0f / h, 1.0f, 1, 1, 1, 0.157f * a);
   if (ci && ci->titulo[0])
     txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, ci->titulo, 0xC1, 0xCB, 0xD9, 255, 640.0f), x + 24.0f, y + 16.0f, a);
@@ -3716,18 +3716,18 @@ static void desenhaPainelVertical(float a) {
     float f = focoAnim[i];
     int v = f > 0.5f, perigo = ops[i].acao == OP_LISTA && ci && tituloSalvo(ci);
     const char *icone = "aj_info";
-    float ir = 0xB9 / 255.0f, ig = 0xC9 / 255.0f, ib = 0xEA / 255.0f;
+    float ir = GFX_HEXBYTE_F(0xB9), ig = GFX_HEXBYTE_F(0xC9), ib = GFX_HEXBYTE_F(0xEA);
     int tr = 0xF1, tg = 0xF4, tb = 0xFA;
     if (ops[i].acao >= OP_EXTRA && ops[i].acao - OP_EXTRA < nExtras && extras[ops[i].acao - OP_EXTRA].icone)
       icone = extras[ops[i].acao - OP_EXTRA].icone;
     else if (ops[i].acao == OP_LISTA) icone = perigo ? "aj_bookmark-x" : "aj_bookmark";
     else if (ops[i].acao == OP_ASSISTIDO) icone = "aj_check-check";
-    if (perigo) { ir = 1.0f; ig = 0xB9 / 255.0f; ib = 0xB4 / 255.0f; tr = 0xFF; tg = 0xC6; tb = 0xC1; }
+    if (perigo) { ir = 1.0f; ig = GFX_HEXBYTE_F(0xB9); ib = GFX_HEXBYTE_F(0xB4); tr = 0xFF; tg = 0xC6; tb = 0xC1; }
     if (f > 0.01f) {
-      gfx_cor(r, 16.0f / r.h, 0xB5 / 255.0f, 0xCB / 255.0f, 1.0f, f * a);
-      if (ajustes_vidro_contorno()) gfx_anel(r, 16.0f / r.h, 2.0f, 0xEE / 255.0f, 0xF4 / 255.0f, 1.0f, f * a);
+      gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_B5CBFF), f * a);
+      if (ajustes_vidro_contorno()) gfx_anel(r, 16.0f / r.h, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_EEF4FF), f * a);
     }
-    if (v) { ir = 0x10 / 255.0f; ig = 0x19 / 255.0f; ib = 0x34 / 255.0f; tr = 0x10; tg = 0x19; tb = 0x34; }
+    if (v) { ir = GFX_HEXBYTE_F(0x10); ig = GFX_HEXBYTE_F(0x19); ib = GFX_HEXBYTE_F(0x34); tr = 0x10; tg = 0x19; tb = 0x34; }
     if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
     gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.5f, 23.0f, 23.0f }, icone, ir, ig, ib, a);
     txt_desenhar_alpha(txt_linha_corta(v ? TXT_G21B : TXT_HERO_META, i18n(ops[i].rot), tr, tg, tb, 255, r.w - 80.0f),
@@ -3927,12 +3927,12 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
     if (dicaCx >= 0.0f)
       gfx_cor((GfxRect){ cx - 250.0f, NV_TELA_H - 140.0f, 500.0f, 84.0f },
-              0.3f, 0.055f, 0.058f, 0.068f, 0.94f);
+              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
     txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f);
     gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f, 8.0f }, 4.0f, 0.18f, 0.2f, 0.23f, 0.96f);
+                       420.0f, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f);
     gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f * p, 8.0f }, 4.0f, 0.78f, 0.84f, 0.96f, 0.98f);
+                       420.0f * p, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f);
   }
   if (a < 0.01f) return;
   if (modoInline() && pagina == 0) return;   // a linha do painel se abre sozinha (salvospainel.c)

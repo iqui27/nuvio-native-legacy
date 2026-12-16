@@ -338,7 +338,7 @@ static const char *const O77_TIT[4] = { "Criar uma lista", "Lembrar mais tarde",
 static const char *const O77_FRASE[4] = { "Crie uma lista de ficção científica.", "Me lembre de assistir às 21h.",
                                           "Adicione uma fileira de suspense.", "Como ajusto as legendas?" };
 static const char *const O77_ICO[4] = { "aj_list-plus", "aj_bell", "aj_layout-panel-top", "aj_captions" };
-static const unsigned O77_COR[4] = { 0x9FB2FF, 0xF0B860, 0xB79AFF, 0x5FD3B0 };
+static const unsigned O77_COR[4] = { (NV_C_HOME21_C_9FB2FF >> 8), (NV_C_HOME21_C_F0B860 >> 8), (NV_C_HOME21_C_B79AFF >> 8), (NV_C_HOME21_C_5FD3B0 >> 8) };
 
 static const char *const MIX_CHIP_ROTS[SENSE_MIX_N] = {
   "Comédia",
@@ -2704,8 +2704,8 @@ static GLuint texturaPosterSense(const SenseTitulo *st, float largura) {
 // azul fixo do Sense com a estrela branca. Usada no campo e em Cancelar.
 static void marcaSense(GfxRect r, float a) {
   /* X5: estrela branca de 4 pontas num anel lilas */
-  gfx_cor(r, 0.5f, 0x1B / 255.0f, 0x22 / 255.0f, 0x3A / 255.0f, a);
-  gfx_anel(r, 0.5f, r.w * 0.09f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_1B223A), a);
+  gfx_anel(r, 0.5f, r.w * 0.09f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
   { float k = r.w * 0.52f;
     gfx_icone((GfxRect){ r.x + (r.w - k) * 0.5f, r.y + (r.h - k) * 0.5f, k, k }, "aj_sparkle", 1, 1, 1, a); }
 }
@@ -2713,7 +2713,7 @@ static void marcaSense(GfxRect r, float a) {
 static void focoSense(GfxRect r, float raio, float f, float a) {
   if (f <= 0.05f) return;
   if (ajustes_vidro_contorno()) gfx_anel(r, raio, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
-  else gfx_cor(r, raio, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+  else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_HOME21_C_30456F), f * a);
 }
 static int posterGradeDuas = 0;
 static int acaoTemPartSessao(const SenseBloco *bl);
@@ -2797,9 +2797,9 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
   (void)ar; (void)ag; (void)ab; (void)tintaAcento;
   float fo = foco > 1.0f ? 1.0f : (foco < 0.0f ? 0.0f : foco);
   float br0, bg0, bb0;
-  if (usarAcento) { br0 = 0xA4 / 255.0f; bg0 = 0xBB / 255.0f; bb0 = 1.0f; }
-  else { br0 = 0x1E / 255.0f; bg0 = 0x21 / 255.0f; bb0 = 0x30 / 255.0f; }
-  gfx_cor(r, rp, br0 + (0xF2 / 255.0f - br0) * fo, bg0 + (0xF6 / 255.0f - bg0) * fo, bb0 + (1.0f - bb0) * fo, a);
+  if (usarAcento) { br0 = GFX_HEXBYTE_F(0xA4); bg0 = GFX_HEXBYTE_F(0xBB); bb0 = 1.0f; }
+  else { br0 = GFX_HEXBYTE_F(0x1E); bg0 = GFX_HEXBYTE_F(0x21); bb0 = GFX_HEXBYTE_F(0x30); }
+  gfx_cor(r, rp, br0 + (GFX_HEXBYTE_F(0xF2) - br0) * fo, bg0 + (GFX_HEXBYTE_F(0xF6) - bg0) * fo, bb0 + (1.0f - bb0) * fo, a);
   if (fo > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(r, rp, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
 
   int tr, tg, tb;
@@ -2811,7 +2811,7 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
     float gx = r.x + 24.0f;
     /* X13: o anel do Sense (estrela em anel lilas), nao a faisca */
     { GfxRect ic = { gx, r.y + r.h * 0.5f - 10.0f, 20.0f, 20.0f };
-      gfx_anel(ic, 0.5f, 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+      gfx_anel(ic, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
       gfx_icone((GfxRect){ ic.x + 4.0f, ic.y + 4.0f, 12.0f, 12.0f }, "aj_sparkle",
                 (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a); }
     if (rotulo && rotulo[0]) {
@@ -2841,7 +2841,7 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
     if (icoS > 0.0f) {
       GfxRect ir = { sx, r.y + (r.h - icoS) * 0.5f, icoS, icoS };
       if (!strcmp(icone, "@sense")) {
-        gfx_anel(ir, 0.5f, 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+        gfx_anel(ir, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
         gfx_icone((GfxRect){ ir.x + 4.0f, ir.y + 4.0f, ir.w - 8.0f, ir.h - 8.0f }, "aj_sparkle",
                   (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a);
       } else gfx_icone(ir, icone, (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a);
@@ -2869,12 +2869,12 @@ static void desenharChromeDireita(float a) {
     primeiraInicialUtf8(nome, ini, "M");
     float d = 36.0f;   /* X7: 36, #3C3075 com fio #514987 */
     x -= d;
-    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 0x3C / 255.0f, 0x30 / 255.0f, 0x75 / 255.0f, a);
-    gfx_anel((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 1.0f, 0x51 / 255.0f, 0x49 / 255.0f, 0x87 / 255.0f, a);
+    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_3C3075), a);
+    gfx_anel((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_514987), a);
     TxtLinha ti = txt_linha_bruta(TXT_PAPEL_CAPTION, ini, 0xF3, 0xF2, 0xEF, 255);
     txt_desenhar_alpha(ti, x + (d - ti.w) * 0.5f, cy - ti.h * 0.5f, a);
     x -= 14.0f;
-    gfx_cor((GfxRect){ x, cy - 10.0f, 1.0f, 20.0f }, 0.0f, 0x28 / 255.0f, 0x33 / 255.0f, 0x45 / 255.0f, a);
+    gfx_cor((GfxRect){ x, cy - 10.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_283345), a);
     x -= 14.0f;
   }
   {
@@ -2898,7 +2898,7 @@ static void desenharChromeDireita(float a) {
   {
     float d = 48.0f;   /* X6: 48, #2C3649 */
     x -= d;
-    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 0x2C / 255.0f, 0x36 / 255.0f, 0x49 / 255.0f, a);
+    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2C3649), a);
     gfx_icone((GfxRect){ x + 15.0f, cy - 9.0f, 18.0f, 18.0f }, "aj_sliders-horizontal",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * a);
   }
@@ -2914,7 +2914,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
      nao o cinza dos chips. */
   /* X4: base #111D32 com a luz do Sense (degrade navy -> magenta -> azul e o
      fio de luz), sem borda. */
-  gfx_cor(r, rp, 0x11 / 255.0f, 0x1D / 255.0f, 0x32 / 255.0f, 0.96f * a);
+  gfx_cor(r, rp, GFX_TOK_RGB(NV_C_HOME21_C_111D32), 0.96f * a);
   /* atualizacao 15/12 §2: Pensando = fluido; nos alvos de voz o voice-rim
      (mode 0 repouso, 1 escuta, 2 processamento). still=1 no reduzido. */
   { float stl = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
@@ -3037,8 +3037,8 @@ static void anelFocoRedondo(GfxRect r, float f, float a) {
   // halo #30456F por fora. Nunca a cor do perfil.
   (void)ar; (void)ag; (void)ab;
   if (f <= 0.05f) return;
-  if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, f * a);
-  else gfx_anel_fora(r, 0.5f, 2.0f, 6.0f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+  if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, GFX_HEXBYTE_F(0xEA), GFX_HEXBYTE_F(0xF0), 1.0f, f * a);
+  else gfx_anel_fora(r, 0.5f, 2.0f, 6.0f, GFX_HEXBYTE_F(0x30), GFX_HEXBYTE_F(0x45), GFX_HEXBYTE_F(0x6F), f * a);
 }
 
 static int acaoTemPartSessao(const SenseBloco *bl) {
@@ -3112,7 +3112,7 @@ static void desenharCenaAcao(const SenseBloco *bl, float curY, float a) {
       /* WKvNe: trilho #3A4056 de 6 na largura do conteudo, lilas -> azul */
       float bw = SUI_CONT_W;
       GfxRect trilha = { SUI_X + SUI_PAD_X, curY + 120.0f, bw, 6.0f };
-      gfx_cor(trilha, 0.5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+      gfx_cor(trilha, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_3A4056), a);
       if (pct > 0) {
         GfxRect fill = { trilha.x, trilha.y, bw * (float)pct / 100.0f, 6.0f };
         float pos[2] = { 0.0f, 1.0f };
@@ -3214,7 +3214,7 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
     GLuint tex = st->poster[0] ? texturaPosterSense(st, post.w) : 0;
     if (f > 0.05f && !ajustes_vidro_contorno())
       gfx_cor((GfxRect){ post.x - 6.0f, post.y - 6.0f, post.w + 12.0f, post.h + 12.0f }, normR(20.0f, post.h + 12.0f),
-              0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+              GFX_TOK_RGB(NV_C_HOME21_C_30456F), f * a);
     if (tex) gfx_rect(post, tex, GFX_CARD, f, 0.0f, 0.0f, normR(16.0f, post.h), 1.0f, 1, 1, a);
     else gfx_cor(post, normR(16.0f, post.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.92f * a);
     /* O3-04..06 (SENSE.md 8): a marca e o ✓ branco de 24 no canto da capa;
@@ -3224,7 +3224,7 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
     if (sel) {
       GfxRect ck = { post.x + post.w - 32.0f, post.y + 8.0f, 24.0f, 24.0f };
       gfx_cor(ck, 0.5f, 1, 1, 1, a);
-      gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", 0x10 / 255.0f, 0x18 / 255.0f, 0x27 / 255.0f, a);
+      gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", GFX_HEXBYTE_F(0x10), GFX_HEXBYTE_F(0x18), GFX_HEXBYTE_F(0x27), a);
     }
     txt_bloco_corta_bruto(TXT_PAPEL_BODY, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
                           t->r.x, t->r.y + 244.0f, t->r.w, 25.0f, a, 2);
@@ -3347,7 +3347,7 @@ static void desenharCenaTv(float curY, float a) {
         : (42.0f + (float)nProp * 28.0f + 12.0f + SUIP_PILL_H + 18.0f);
       GfxRect box = { SUI_X + SUI_PAD_X, ry + 8.0f, SUI_CONT_W, bh };
       /* kMHPu: cartao #1C263B com luz azul no canto, raio 16 */
-      gfx_cor(box, normR(16.0f, box.h), 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
+      gfx_cor(box, normR(16.0f, box.h), GFX_TOK_RGB(NV_C_HOME21_C_1C263B), a);
       gfx_luz_canto(box, normR(16.0f, box.h), box.w, 0.0f, box.w * 0.6f, 0.24f, 0.34f, 0.62f, 0.25f * a);
       {
         // refs da TV: "Proposed package" antes de aplicar, "Package
@@ -3420,7 +3420,7 @@ static void desenharCenaMix(const SenseBloco *bl, float curY, float a) {
       int ativo = (m == mAtivo);
       if (ativo) {
         /* Ltnmh: o tipo ativo e o chip preenchido do azul-marinho do Sense */
-        gfx_cor(t->r, 0.5f, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+        gfx_cor(t->r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2F3C61), a);
         focoSense(t->r, 0.5f, f, a);
         TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY_L, MIX_CHIP_ROTS[m],
                                       GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.w - 28.0f);
@@ -3508,11 +3508,11 @@ static void desenharRelogioJanela(GfxRect r, int rotulo, float a) {
   float ox = r.x + r.w * 0.5f, oy = r.y + r.w * 0.5f, R = r.w * 0.5f;
   int jan = senseacao_janela_segundos() / 60, h = 21, m = 40;
   if (localtime_r(&t, &tmv)) { h = tmv.tm_hour; m = tmv.tm_min; }
-  gfx_cor((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, .5f, 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
-  gfx_arco((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, 8.0f, 0.0f, 1.0f, 0x27 / 255.0f, 0x33 / 255.0f, 0x4A / 255.0f, a);
+  gfx_cor((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1C263B), a);
+  gfx_arco((GfxRect){ ox - R, oy - R, 2 * R, 2 * R }, 8.0f, 0.0f, 1.0f, GFX_HEXBYTE_F(0x27), GFX_HEXBYTE_F(0x33), GFX_HEXBYTE_F(0x4A), a);
   for (int i = 0; i < 12; i++) {
     gfx_girar((float)i * 6.2831853f / 12.0f, ox, oy);
-    gfx_cor((GfxRect){ ox - 1.0f, oy - R + 14.0f, 2.0f, i % 3 ? 6.0f : 10.0f }, 0, 0.8f, 0.85f, 0.95f, a * (i % 3 ? 0.5f : 0.9f));
+    gfx_cor((GfxRect){ ox - 1.0f, oy - R + 14.0f, 2.0f, i % 3 ? 6.0f : 10.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_CCD9F2), a * (i % 3 ? 0.5f : 0.9f));
     gfx_sem_girar();
   }
   { float ini = ((float)(h % 12) + (float)m / 60.0f) / 12.0f, frac = (float)jan / 720.0f;
@@ -3535,7 +3535,7 @@ static void desenharRelogioJanela(GfxRect r, int rotulo, float a) {
 }
 static void dialPilula(GfxRect r, const char *rot, const char *tecla, int claro, float a) {
   float rr = .5f;
-  if (claro) gfx_cor(r, rr, 0xF0 / 255.0f, 0xF5 / 255.0f, 1.0f, a);
+  if (claro) gfx_cor(r, rr, GFX_TOK_RGB(NV_C_HOME21_C_F0F5FF), a);
   else gfx_cor(r, rr, 1, 1, 1, 0.094f * a);
   int ti = claro ? 0x10 : 0xF2;
   TxtLinha tl = txt_linha_bruta(TXT_M6_LABEL, rot, ti, claro ? 0x16 : 0xF6, claro ? 0x24 : 0xFF, 255);
@@ -3596,14 +3596,14 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     dialMostra = dialDe + ((float)dialMin - dialDe) * (1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u)); }
   GfxRect D = td->r;
   float ox = D.x + 224.0f, oy = D.y + 224.0f;
-  gfx_cor((GfxRect){ ox - 200.0f, oy - 200.0f, 400.0f, 400.0f }, .5f, 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
-  gfx_arco((GfxRect){ ox - 203.0f, oy - 203.0f, 406.0f, 406.0f }, 16.0f, 0.0f, 1.0f, 0x27 / 255.0f, 0x33 / 255.0f, 0x4A / 255.0f, a);
+  gfx_cor((GfxRect){ ox - 200.0f, oy - 200.0f, 400.0f, 400.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1C263B), a);
+  gfx_arco((GfxRect){ ox - 203.0f, oy - 203.0f, 406.0f, 406.0f }, 16.0f, 0.0f, 1.0f, GFX_HEXBYTE_F(0x27), GFX_HEXBYTE_F(0x33), GFX_HEXBYTE_F(0x4A), a);
   for (int i = 0; i < 60; i++) {
     int maior = i % 5 == 0;
     float w = maior ? 3.0f : 2.0f, h = maior ? 14.0f : 6.0f;
     gfx_girar((float)i * 6.2831853f / 60.0f, ox, oy);
-    if (maior) gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, 0xD0 / 255.0f, 0xDD / 255.0f, 0xF8 / 255.0f, a);
-    else gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, 0x65 / 255.0f, 0x71 / 255.0f, 0x8C / 255.0f, a);
+    if (maior) gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, GFX_TOK_RGB(NV_C_HOME21_C_D0DDF8), a);
+    else gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, GFX_TOK_RGB(NV_C_HOME21_C_65718C), a);
     gfx_sem_girar();
   }
   { float frac = dialMostra / 180.0f;
@@ -3620,7 +3620,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     float ang = frac * 6.2831853f;
     float px = ox + sinf(ang) * 195.0f, py = oy - cosf(ang) * 195.0f;
     gfx_cor((GfxRect){ px - 14.0f, py - 14.0f, 28.0f, 28.0f }, .5f, 1, 1, 1, a);
-    gfx_cor((GfxRect){ px - 6.0f, py - 6.0f, 12.0f, 12.0f }, .5f, 0x73 / 255.0f, 0x8A / 255.0f, 1.0f, a); }
+    gfx_cor((GfxRect){ px - 6.0f, py - 6.0f, 12.0f, 12.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_738AFF), a); }
   { char hb[16], ab[48], hm[16];
     snprintf(hb, sizeof hb, "%d:%02d", dialMin / 60, dialMin % 60);
     dialHora(dialMin, hm, sizeof hm);
@@ -3635,9 +3635,9 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     float am = dialMin <= 15 ? .32f : 1.0f, ap = dialMin >= 180 ? .32f : 1.0f;
     gfx_cor(m, .5f, 1, 1, 1, .094f * a * am);
     gfx_cor(p, .5f, 1, 1, 1, .094f * a * ap);
-    gfx_cor((GfxRect){ m.x + 21.0f, m.y + 28.0f, 16.0f, 2.0f }, 0, .95f, .96f, 1.0f, a * am);
-    gfx_cor((GfxRect){ p.x + 21.0f, p.y + 28.0f, 16.0f, 2.0f }, 0, .95f, .96f, 1.0f, a * ap);
-    gfx_cor((GfxRect){ p.x + 28.0f, p.y + 21.0f, 2.0f, 16.0f }, 0, .95f, .96f, 1.0f, a * ap); }
+    gfx_cor((GfxRect){ m.x + 21.0f, m.y + 28.0f, 16.0f, 2.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * am);
+    gfx_cor((GfxRect){ p.x + 21.0f, p.y + 28.0f, 16.0f, 2.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * ap);
+    gfx_cor((GfxRect){ p.x + 28.0f, p.y + 21.0f, 2.0f, 16.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * ap); }
 }
 
 static void desenharPassosGuia(const SenseBloco *bl, float cx, float base, float a) {
@@ -3647,7 +3647,7 @@ static void desenharPassosGuia(const SenseBloco *bl, float cx, float base, float
   /* xenpq/JJRj8: tracos 40 x 4 (vao 8): feitos lilas, o atual branco, futuros apagados; rotulo 22/500 */
   float x = cx;
   for (int i = 0; i < total; i++) {
-    if (i + 1 < passo) gfx_cor((GfxRect){ x, base, 40.0f, 4.0f }, .5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+    if (i + 1 < passo) gfx_cor((GfxRect){ x, base, 40.0f, 4.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
     else if (i + 1 == passo) gfx_cor((GfxRect){ x, base, 40.0f, 4.0f }, .5f, 1, 1, 1, a);
     else gfx_cor((GfxRect){ x, base, 40.0f, 4.0f }, .5f, 1, 1, 1, .22f * a);
     x += 48.0f;
@@ -3671,9 +3671,9 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
     if (t->tipo == TARG_PERGUNTA && k >= 0 && k < bl->nFatos) {
       float rp = normR(16.0f, t->r.h);
       int ti = f > 0.5f ? 0x10 : 0xF3;
-      { float r0 = 0x1B / 255.0f, g0 = 0x20 / 255.0f, b0 = 0x2B / 255.0f;
-        if (perguntaNovidade(bl)) { r0 = 0x2A / 255.0f; g0 = 0x2E / 255.0f; b0 = 0x3E / 255.0f; }   /* Ywqy5 */
-        gfx_cor(t->r, rp, r0 + (0xF2 / 255.0f - r0) * f, g0 + (0xF6 / 255.0f - g0) * f, b0 + (1.0f - b0) * f, a); }
+      { float r0 = GFX_HEXBYTE_F(0x1B), g0 = GFX_HEXBYTE_F(0x20), b0 = GFX_HEXBYTE_F(0x2B);
+        if (perguntaNovidade(bl)) { r0 = GFX_HEXBYTE_F(0x2A); g0 = GFX_HEXBYTE_F(0x2E); b0 = GFX_HEXBYTE_F(0x3E); }   /* Ywqy5 */
+        gfx_cor(t->r, rp, r0 + (GFX_HEXBYTE_F(0xF2) - r0) * f, g0 + (GFX_HEXBYTE_F(0xF6) - g0) * f, b0 + (1.0f - b0) * f, a); }
       if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(t->r, rp, 3.0f, 2.0f, 1, 1, 1, f * a);
       int nov = perguntaNovidade(bl);
       int largo = nov && t->r.w > 400.0f;   /* Tanto faz: icone a esquerda, texto ao lado */
@@ -3681,15 +3681,15 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
         float icr = 1, icg = 1, icb = 1;
         if (nov) {   /* Ywqy5: bussola azul, relogio ambar, embaralhar lilas */
           ic = k == 0 ? "aj_compass" : k == 1 ? "aj_rotate-ccw-clock" : "aj_shuffle";
-          if (k == 0) { icr = 0x8F / 255.0f; icg = 0xA8 / 255.0f; icb = 1.0f; }
-          else if (k == 1) { icr = 0xF0 / 255.0f; icg = 0xB8 / 255.0f; icb = 0x60 / 255.0f; }
-          else { icr = 0xB7 / 255.0f; icg = 0x9A / 255.0f; icb = 1.0f; }
+          if (k == 0) { icr = GFX_HEXBYTE_F(0x8F); icg = GFX_HEXBYTE_F(0xA8); icb = 1.0f; }
+          else if (k == 1) { icr = GFX_HEXBYTE_F(0xF0); icg = GFX_HEXBYTE_F(0xB8); icb = GFX_HEXBYTE_F(0x60); }
+          else { icr = GFX_HEXBYTE_F(0xB7); icg = GFX_HEXBYTE_F(0x9A); icb = 1.0f; }
         }
         float d = nov ? 44.0f : 40.0f;
         GfxRect cc = largo ? (GfxRect){ t->r.x + 22.0f, t->r.y + (t->r.h - d) * 0.5f, d, d }
                            : (GfxRect){ t->r.x + (nov ? 22.0f : 24.0f), t->r.y + (nov ? 22.0f : 24.0f), d, d };
         gfx_cor(cc, 0.5f, f > 0.5f ? 0.86f : 1.0f, f > 0.5f ? 0.89f : 1.0f, f > 0.5f ? 0.96f : 1.0f, (f > 0.5f ? 1.0f : (nov ? 0.12f : 0.08f)) * a);
-        if (nov && f > 0.5f) { icr = 0x2A / 255.0f; icg = 0x3A / 255.0f; icb = 0x70 / 255.0f; }
+        if (nov && f > 0.5f) { icr = GFX_HEXBYTE_F(0x2A); icg = GFX_HEXBYTE_F(0x3A); icb = GFX_HEXBYTE_F(0x70); }
         if (!nov) { icr = ti / 255.0f; icg = ti / 255.0f; icb = (ti + (f > 0.5f ? 0x17 : 0)) / 255.0f; }
         gfx_icone((GfxRect){ cc.x + (d - 22.0f) * 0.5f, cc.y + (d - 22.0f) * 0.5f, 22.0f, 22.0f }, ic ? ic : "aj_sparkle", icr, icg, icb, a); }
       { float tx = largo ? t->r.x + 100.0f : t->r.x + 24.0f;
@@ -3707,7 +3707,7 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
       if (guiaPasso(bl) == 1) {
         TxtLinha tv = txt_linha(TXT_HERO_META, i18n("Voltar para sair"), 0xC3, 0xCF, 0xE9, 255);
         float vx = t->r.x + t->r.w + 22.0f, vy = t->r.y + t->r.h * 0.5f;
-        gfx_icone((GfxRect){ vx, vy - 9.0f, 18.0f, 18.0f }, "aj_corner-up-left", 0xC3 / 255.0f, 0xCF / 255.0f, 0xE9 / 255.0f, a);
+        gfx_icone((GfxRect){ vx, vy - 9.0f, 18.0f, 18.0f }, "aj_corner-up-left", GFX_HEXBYTE_F(0xC3), GFX_HEXBYTE_F(0xCF), GFX_HEXBYTE_F(0xE9), a);
         txt_desenhar_alpha(tv, vx + 26.0f, vy - (float)tv.h * 0.5f, a);
       }
     }
@@ -3740,7 +3740,7 @@ static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
     for (int i = 0; i < total; i++) {
       float w = (i + 1 == passo) ? 40.0f : 24.0f;
       if (i < passo) gfx_cor((GfxRect){ dx, dashY, w, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * a);
-      else gfx_cor((GfxRect){ dx, dashY, w, 6.0f }, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a);
+      else gfx_cor((GfxRect){ dx, dashY, w, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), a);
       dx += w + 8.0f;
     }
     char passoBuf[64];
@@ -3756,7 +3756,7 @@ static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
     float rp = normR(24.0f, t->r.h);
     corTok(t->r, rp, tokChipBg(), mulSup(1.6f) * a);
     if (f > 0.05f) {
-      gfx_cor(t->r, rp, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
+      gfx_cor(t->r, rp, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), f * a);
       if (ajustes_vidro_contorno()) gfx_anel(t->r, rp, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
     }
     if (k >= 0 && k < bl->nFatos) {
@@ -3896,8 +3896,8 @@ static void desenharGraficoBuffer(GfxRect box, const int *vals, const int *pause
         { float d = bw + 6.0f;   /* pausa real: circulo laranja com II */
           GfxRect pc = { bx + bw * 0.5f - d * 0.5f, gy1 - d - 2.0f, d, d };
           gfx_cor(pc, 0.5f, GFX_TOK_RGB(NV_C_AMBER), 0.95f * a);
-          gfx_cor((GfxRect){ pc.x + d * 0.32f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, 0.1f, 0.1f, 0.12f, a);
-          gfx_cor((GfxRect){ pc.x + d * 0.58f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, 0.1f, 0.1f, 0.12f, a); }
+          gfx_cor((GfxRect){ pc.x + d * 0.32f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_1A1A1F), a);
+          gfx_cor((GfxRect){ pc.x + d * 0.58f, pc.y + d * 0.28f, 2.0f, d * 0.44f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_1A1A1F), a); }
       }
     }
   }
@@ -3974,7 +3974,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
   float left = SUI_X + SUI_PAD_X, top = curY + 46.0f;   /* a manchete de 46 mora acima */
   int evPct = 0, temEv = diagTemEvBuffer(bl, &evPct);
   int vals[30], pauses[30], nBars = diagChartBarras(bl, vals, pauses);
-  float cardBg[3] = { 0x1B / 255.0f, 0x20 / 255.0f, 0x2B / 255.0f };
+  float cardBg[3] = { GFX_HEXBYTE_F(0x1B), GFX_HEXBYTE_F(0x20), GFX_HEXBYTE_F(0x2B) };
   if (nBars > 0) {
     /* padeP: medidor 322 x 276 e o grafico ao lado, no mesmo cartao */
     GfxRect g = { left, top, 322.0f, 276.0f };
@@ -3984,7 +3984,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     gfx_cor(g, normR(16.0f, g.h), cardBg[0], cardBg[1], cardBg[2], a);
     gfx_cor(c, normR(16.0f, c.h), cardBg[0], cardBg[1], cardBg[2], a);
     { GfxRect arc = { g.x + 46.0f, g.y + 28.0f, 230.0f, 230.0f };
-      gfx_arco(arc, 14.0f, 0.75f, 0.5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+      gfx_arco(arc, 14.0f, 0.75f, 0.5f, GFX_HEXBYTE_F(0x3A), GFX_HEXBYTE_F(0x40), GFX_HEXBYTE_F(0x56), a);
       gfx_arco(arc, 14.0f, 0.75f, 0.5f * nivel, baixa ? 0.98f : 0.33f, baixa ? 0.62f : 0.86f, baixa ? 0.25f : 0.62f, a); }
     { TxtLinha tn = txt_linha(TXT_SENSE_HEROI, i18n(baixa ? "Baixa" : "Folgada"), baixa ? 0xFA : 0x4C, baixa ? 0x9E : 0xC3, baixa ? 0x40 : 0x8A, 255);
       txt_desenhar_alpha(tn, g.x + (g.w - (float)tn.w) * 0.5f, g.y + 150.0f, a);
@@ -4000,7 +4000,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
   } else {
     /* wQKcx: quadro de estado (sem sessao) */
     GfxRect q = { left, top, SUI_CONT_W, 114.0f };
-    gfx_cor(q, normR(16.0f, q.h), 0x22 / 255.0f, 0x2B / 255.0f, 0x3D / 255.0f, a);
+    gfx_cor(q, normR(16.0f, q.h), GFX_TOK_RGB(NV_C_HOME21_C_222B3D), a);
     gfx_cor((GfxRect){ q.x + 24.0f, q.y + 37.0f, 40.0f, 40.0f }, 0.5f, 1, 1, 1, 0.08f * a);
     gfx_icone((GfxRect){ q.x + 34.0f, q.y + 47.0f, 20.0f, 20.0f }, "aj_monitor", 1, 1, 1, a);
     txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_SECTION, bl->nFatos > 0 && bl->fatos[0][0][0] ? bl->fatos[0][0] : i18n("Nenhum vídeo tocando"),
@@ -4019,7 +4019,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     tok = diagCorNo(bl, n, &estNo);
     { GfxRect r = t->r;
       float rr = normR(16.0f, r.h);
-      gfx_cor(r, rr, cardBg[0] + (0xF2 / 255.0f - cardBg[0]) * f, cardBg[1] + (0xF6 / 255.0f - cardBg[1]) * f,
+      gfx_cor(r, rr, cardBg[0] + (GFX_HEXBYTE_F(0xF2) - cardBg[0]) * f, cardBg[1] + (GFX_HEXBYTE_F(0xF6) - cardBg[1]) * f,
               cardBg[2] + (1.0f - cardBg[2]) * f, a);
       if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(r, rr, 3.0f, 2.0f, 1, 1, 1, f * a);
       { int ti = f > 0.5f ? 0x10 : 0xF3, ts = f > 0.5f ? 0x3A : 0xA9;
@@ -4057,13 +4057,13 @@ static void sauBotao(int ti, const char *ico, int primaria, int icoDepois, float
   const SuiTarg *t = &S.targs[ti];
   GfxRect r = t->r;
   float f = S.animTarg[ti]; if (f < 0.0f) f = 0.0f; if (f > 1.0f) f = 1.0f;
-  float r0 = primaria ? 0xA4 / 255.0f : 1.0f, g0 = primaria ? 0xBB / 255.0f : 1.0f, b0 = 1.0f, a0 = primaria ? 1.0f : 0.051f;
+  float r0 = primaria ? GFX_HEXBYTE_F(0xA4) : 1.0f, g0 = primaria ? GFX_HEXBYTE_F(0xBB) : 1.0f, b0 = 1.0f, a0 = primaria ? 1.0f : 0.051f;
   /* yBL1F: repouso branco 5 % (primaria #A4BBFF, tinta #101934); foco #2D3853,
      aro #E5EDFF so com Contorno do vidro */
   gfx_cor(r, 0.5f, r0, g0, b0, a0 * a * (1.0f - f));
   if (f > 0.01f) {
-    gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
-    if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), f * a);
+    if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), f * a);
   }
   { int ink = primaria && f < 0.5f;
     int cr = ink ? 0x10 : 255, cg = ink ? 0x19 : 255, cb = ink ? 0x34 : 255;
@@ -4230,7 +4230,7 @@ static void desenharCenaRepouso(float a) {
       gfx_degrade(t->r, 18.0f, 1, 2, pos, cor); }
     gfx_luz_canto(t->r, 18.0f / t->r.h, t->r.w, t->r.h, t->r.w * 0.5f, cr, cg, cb, 0.10f * a);
     if (f > 0.01f) {
-      gfx_cor(t->r, 18.0f / t->r.h, 0xF2 / 255.0f, 0xF6 / 255.0f, 1.0f, f * a);
+      gfx_cor(t->r, 18.0f / t->r.h, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
       if (ajustes_vidro_contorno()) gfx_anel_fora(t->r, 18.0f / t->r.h, 3.0f, 2.0f, 1, 1, 1, f * a);
     }
     GfxRect cc = { t->r.x + 22.0f, t->r.y + (t->r.h - 44.0f) * 0.5f, 44.0f, 44.0f };
@@ -4271,7 +4271,7 @@ void senseui_desenhar(Uint32 agora) {
        no medidor); still=1 no reduzido. */
     (void)nivelSuave;
     if (!gfx_sense_material(c, c.h * 0.5f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
-      gfx_cor((GfxRect){ c.x + c.h * 0.5f, c.y + c.h - 9.0f, c.w - c.h, 4.0f }, 0.5f, 0.55f, 0.45f, 1.0f, 0.3f * a);
+      gfx_cor((GfxRect){ c.x + c.h * 0.5f, c.y + c.h - 9.0f, c.w - c.h, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a);
     return;
   }
 
@@ -4300,7 +4300,7 @@ void senseui_desenhar(Uint32 agora) {
     unsigned al = (unsigned)(0xF0 * (a < 0 ? 0 : a > 1 ? 1 : a));
     unsigned cor[3] = { 0x1B263700u | al, 0x161A2A00u | al, 0x0E121D00u | al };
     gfx_degrade(stage, sr * stage.h, 0, 3, pos, cor);
-    gfx_luz_canto(stage, sr, stage.w, 0.0f, stage.w * .55f, 0x1F / 255.0f, 0x2C / 255.0f, 0x44 / 255.0f, 0.35f * a); }
+    gfx_luz_canto(stage, sr, stage.w, 0.0f, stage.w * .55f, GFX_HEXBYTE_F(0x1F), GFX_HEXBYTE_F(0x2C), GFX_HEXBYTE_F(0x44), 0.35f * a); }
   // A luz do Sense e da escuta e do Pensando (SENSE.md 18); resposta pronta
   // e vidro liso como nas pranchas O1-03/O3 (RTtYK, tNHPB).
   if (stage.w < 1480 && (S.ouvindo || S.est == SENSE_EST_PENSANDO)) {
@@ -4315,7 +4315,7 @@ void senseui_desenhar(Uint32 agora) {
     int ok = gfx_sense_material(faixa,sr*stage.h,GFX_SM_SEDA,red ? 1.0f : 0.0f,0,0,a);
     S.dotDrawCalls = ok && (S.ouvindo || S.est == SENSE_EST_PENSANDO);
     if (!ok)
-      gfx_cor(faixa,sr*stage.h/faixa.h,.10f,.15f,.28f,.75f*a);
+      gfx_cor(faixa,sr*stage.h/faixa.h,GFX_TOK_RGB(NV_C_HOME21_C_1A2647),.75f*a);
   } else if (stage.w < 1480) {
     S.dotDrawCalls = 0;
     if (ajustes_vidro()) gfx_vidro_borda(stage,sr,a);
@@ -4382,7 +4382,7 @@ void senseui_desenhar(Uint32 agora) {
         GfxRect cr = { SUI_X + SUI_PAD_BASE, SUI_CONT_Y - 9.0f + (acaoDesloc(&S.resp.blocos[0]) < 0.0f ? -14.0f : 0.0f), cw, cw * 1.5f };   /* WKvNe: capa em y138 */
         GLuint tex = tex_obter_larg(st->poster, cr.w);
         if (tex) gfx_rect(cr, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, normR(10.0f, cr.h), 1.0f, 1, 1, a);
-        else gfx_cor(cr, normR(10.0f, cr.h), 0x1B / 255.0f, 0x22 / 255.0f, 0x3A / 255.0f, a);
+        else gfx_cor(cr, normR(10.0f, cr.h), GFX_TOK_RGB(NV_C_HOME21_C_1B223A), a);
       } }
     desenharTituloCena(tituloCena(), a);
     desenharPaginaAoLadoTitulo(a);
@@ -4436,7 +4436,7 @@ void senseui_desenhar(Uint32 agora) {
               if (mins > 0 && jan > 0) {
                 GfxRect tr = { t->r.x, t->r.y + t->r.h - 6.0f, t->r.w, 4.0f };
                 float fr = (float)mins / (float)jan;
-                gfx_cor(tr, .5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+                gfx_cor(tr, .5f, GFX_TOK_RGB(NV_C_HOME21_C_3A4056), a);
                 if (fr > 1.0f) fr = 1.0f;
                 { float pos[2] = { 0, 1 }; unsigned al = (unsigned)(255.0f * a);
                   unsigned cor[2] = { 0x54F5FF00u | al, 0xB79AFF00u | al };
@@ -4580,8 +4580,8 @@ void senseui_desenhar(Uint32 agora) {
           float sw = (bw - 4.0f * 8.0f) / 5.0f;
           for (int sg = 0; sg < 5; sg++) {
             GfxRect seg = { bx + (float)sg * (sw + 8.0f), by, sw, 6.0f };
-            if (sg < cnt5) gfx_cor(seg, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
-            else gfx_cor(seg, 0.5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
+            if (sg < cnt5) gfx_cor(seg, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
+            else gfx_cor(seg, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_3A4056), a);
           }
           char hintBuf[96];
           if (!pronto5)

@@ -1648,7 +1648,7 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
   // nao ha mais um cartao por cima do vazio; a arte nova entra quando chegar.
   // "Arte indisponível" (titulo sem arte nenhuma) continua sendo desenhado.
   if (esperando) return;
-  gfx_cor(bloco, 0.035f, 0.075f, 0.082f, 0.098f, alpha * 0.92f);
+  gfx_cor(bloco, 0.035f, GFX_TOK_RGB(NV_C_HOME21_C_131519), alpha * 0.92f);
   { TxtLinha t = txt_linha(TXT_HERO_META,
                             esperando ? "Carregando arte…" : "Arte indisponível",
                             185, 191, 204, 255);
@@ -2091,7 +2091,7 @@ static void desenhaFaixaAberta(const CatItem *ci, int r, float px, float py,
     cx -= bw;
     if (ajustes_vidro()) gfx_vidro_chip((GfxRect){ cx, cy, bw, ch }, 0.22f, 0.94f, a);
     else {
-      gfx_cor((GfxRect){ cx, cy, bw, ch }, 0.22f, 0.13f, 0.14f, 0.16f, 0.94f * a);
+      gfx_cor((GfxRect){ cx, cy, bw, ch }, 0.22f, GFX_TOK_RGB(NV_C_HOME21_C_212429), 0.94f * a);
       gfx_rect((GfxRect){ cx, cy, bw, ch }, 0, GFX_ANEL, 0, 0.006f, 0, 0.22f, 1, 1, 1, 0.35f * a);
     }
     txt_desenhar_alpha(l, cx + 11.0f, cy + (ch - l.h) * 0.5f, a);
@@ -6315,7 +6315,7 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
     x += wNota + (wNota > 0 ? gSelo : 0);
     if (wQualidade > 0) {
       plrui_material_plano((GfxRect){x,ySelo,wQualidade,hSelo},hSelo*.5f,a);
-      gfx_cor((GfxRect){x+retPt(4),yc-retPt(2),retPt(4),retPt(4)},.5f,.3f,.85f,.45f,a);
+      gfx_cor((GfxRect){x+retPt(4),yc-retPt(2),retPt(4),retPt(4)},.5f,GFX_TOK_RGB(NV_C_HOME21_C_4CD973),a);
       retEm(fP, eh);
       txt_desenhar_alpha(lq,(x+retPt(12))*kP,yc*kP-lq.h*.5f,a);
       gfx_escala_sair(eh);
@@ -6908,7 +6908,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         // fundo escuro liso. Nunca o retrato (nem o do pacote) ampliado.
         diretor_pedir(folder->title);
         art=diretor_hero(folder->title);
-        if (!art[0]) gfx_cor(r,0,0.035f,0.035f,0.05f,aArte);
+        if (!art[0]) gfx_cor(r,0,GFX_TOK_RGB(NV_C_HOME21_C_09090D),aArte);
       }
       if (!t && art[0]) t=tex_obter_hero(art);
       if (art[0]) corviva_definir(art, CORVIVA_HOME);
@@ -7496,7 +7496,7 @@ static void desenhaHero(Uint32 agora, float saida) {
             gfx_sombra_caixa(cap, 32.0f, 0.0f, 6.0f, 36.0f, homeluz_rgba(lc->luz, (unsigned)(0x59 * aBtn + 0.5f)));
             gfx_cor(cap, 0.5f, lc->botao[0], lc->botao[1], lc->botao[2], aBtn);
           } else {
-            gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)0x21 / 255.0f * aBtn);
+            gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn);
           }
           txt_desenhar_alpha(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, aBtn);
           float chx = cap.x + 54.0f + ll.w + 11.0f;
@@ -8518,7 +8518,7 @@ static void palcoUniao(int r, float cardY, float lw, float artH) {
   // cobre a metade do poster — e a emenda some.
   GfxRect uniao = { p.x - NV_PALCO_INFO_VAO - lw, p.y,
                     p.w + NV_PALCO_INFO_VAO + lw, p.h };
-  gfx_cor(uniao, 22.0f / uniao.h, 0.071f, 0.075f, 0.086f, 0.97f);
+  gfx_cor(uniao, 22.0f / uniao.h, GFX_TOK_RGB(NV_C_HOME21_C_121316), 0.97f);
 }
 // O holofote so acende com o foco NA fileira Palco (nem no destaque, nem em
 // outra fileira): fora dela o veu apaga e nada e desenhado.
@@ -8588,7 +8588,7 @@ static void desenhaFicha(const CatItem *it, const char *path, GLuint tex, float 
              0, GFX_SOMBRA, f, 0, 0, .07f, 0, 0, 0, .55f);
   }
   // DESIGN.md solid surface, even when the rest of the app uses glass.
-  gfx_cor(b, radius, .071f, .075f, .086f, 1);
+  gfx_cor(b, radius, GFX_TOK_RGB(NV_C_HOME21_C_121316), 1);
   GfxRect poster = {b.x, b.y, pw, b.h};
   gfx_tex_aspect_atual = path ? tex_aspecto(path) : 0;
   if (tex) gfx_rect(poster, tex, GFX_CARD, 0, 0, 0, radius, 1, 1, 1, artAlpha);
@@ -8780,7 +8780,7 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       // Sem o traco de decada (prancha j5dc5; dono, 14/12/2026).
       d = esta ? 18.0f : 10.0f;
       if ((float)c <= tempoCol[r] + 0.01f) gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, ar, ag, ab, 1.0f);
-      else gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, 0.55f, 0.57f, 0.62f, 1.0f);
+      else gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C919E), 1.0f);
       if (esta) gfx_rect((GfxRect){ x - 18.0f, yl - 18.0f, 36.0f, 36.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.35f);
       if (ano && (ano != anoAnt || esta)) {
         char s[8]; snprintf(s, sizeof s, "%d", ano);
@@ -8822,7 +8822,7 @@ static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, flo
   s *= gfx_poster_k();
   const float w = larguraDe(FILEIRA_TOP10) * (s / gfx_poster_k());
   const GfxRect painel = { px, py, w, h };
-  gfx_cor(painel, 18.0f / h, 0.071f, 0.075f, 0.086f, 0.94f);
+  gfx_cor(painel, 18.0f / h, GFX_TOK_RGB(NV_C_HOME21_C_121316), 0.94f);
   gfx_anel(painel, 18.0f / h, 1.0f, 1, 1, 1, 0.06f);
   int ini = coluna * 3, fim = ini + 3;
   if (fim > stackN) fim = stackN;
@@ -9511,7 +9511,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   }
   /* capa velha desconhecida depois da troca: o verso do cartao ate a nova virar */
   if (pose.novaCapaAlpha < 0.999f)
-    gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio / (k2.h > 1.0f ? k2.h : 1.0f), 0.13f, 0.15f, 0.21f,
+    gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio / (k2.h > 1.0f ? k2.h : 1.0f), GFX_TOK_RGB(NV_C_HOME21_C_212636),
             (1.0f - pose.novaCapaAlpha) * k->aArte);
   k2.aArte = k->aArte * pose.novaCapaAlpha;
   if (pose.rotDeg != 0.0f) gfx_girar(pose.rotDeg * 0.0174533f, k2.px + k2.w * 0.5f, k2.py + k2.h * 0.5f);
@@ -9649,7 +9649,7 @@ static void pintarCartaoBase(const CartaoFoco *k, float raio) {
                ponteiro_x()/gfx_escala()>=px && ponteiro_x()/gfx_escala()<px+w &&
                ponteiro_y()/gfx_escala()>=py && ponteiro_y()/gfx_escala()<py+h) {
               GfxRect more={px+w-48,py+h-48,40,40};
-              gfx_cor(more,.5f,.05f,.055f,.065f,.85f);
+              gfx_cor(more,.5f,GFX_TOK_RGB(NV_C_HOME21_C_0D0E11),.85f);
               gfx_icone((GfxRect){more.x+8,more.y+8,24,24},"aj_ellipsis",.95f,.95f,.96f,1);
               ponteiro_alvo(more.x,more.y,more.w,more.h,NULL,desktopCardMenu,r,c);
             }
@@ -9834,7 +9834,7 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     const float w = 22.0f + isz + 12.0f + tl->w + (nb[0] ? 18.0f + tn.w : 0.0f) + 22.0f;
     GfxRect p = { x0, y - 2.0f, w, ph };
     if (ajustes_vidro()) gfx_vidro_chip(p, 0.5f, 0.8f, 1.0f);
-    else gfx_cor(p, 0.5f, 0.09f, 0.10f, 0.12f, 0.84f);
+    else gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_171A1F), 0.84f);
     if (k > 0.01f) gfx_cor(p, 0.5f, ar, ag, ab, 0.16f * k);
     gfx_anel(p, 0.5f, 1.5f, 1, 1, 1, 0.10f);
     if (k > 0.01f) gfx_anel(p, 0.5f, 1.5f, ar, ag, ab, 0.60f * k);
@@ -10675,7 +10675,7 @@ static void home_desenhar_(Uint32 agora) {
           TxtLinha lv = txt_linha(TXT_HERO_META, i18n("vistos ocultos"), 238, 240, 245, 255);
           float py = y + (tl.h - lv.h) * .5f;
           gfx_cor((GfxRect){ chipX - 12.0f, py - 5.0f, lv.w + 24.0f, lv.h + 10.0f }, 0.5f,
-                  0.04f, 0.045f, 0.055f, 0.62f);
+                  GFX_TOK_RGB(NV_C_HOME21_C_0A0B0E), 0.62f);
           txt_desenhar(lv, chipX, py);
           chipX += lv.w + 30.0f;
         }
@@ -10731,7 +10731,7 @@ static void home_desenhar_(Uint32 agora) {
         // contador ao lado dele nas demais colunas.
         // A3hG4P/J04Sv3: no See all a pilula tambem aparece (dono, 14/12/2026).
         gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
-                0.04f, 0.045f, 0.055f, 0.62f);
+                GFX_TOK_RGB(NV_C_HOME21_C_0A0B0E), 0.62f);
         txt_desenhar(lp, px, py);
       }
       if (tipo == FILEIRA_SOCIAL) {
@@ -11146,9 +11146,9 @@ static void home_desenhar_(Uint32 agora) {
             float bw = w - NV_HOME_TEXT_GUTTER * 2.0f;
             GfxRect trilho = { bx, py + h - 12.0f, bw, 4.0f };
             if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, 1.0f);
-            else gfx_cor(trilho, 0.5f, 0.18f, 0.19f, 0.22f, 0.92f);
+            else gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E3038), 0.92f);
             gfx_cor((GfxRect){ bx, trilho.y, bw * okHold, trilho.h },
-                    0.5f, 0.92f, 0.93f, 0.96f, 1.0f);
+                    0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF5), 1.0f);
             TxtLinha dica = txt_linha(TXT_MINI,
                                       okHold >= 1.0f ? "Solte para abrir opções"
                                                      : "Segure para opções",
