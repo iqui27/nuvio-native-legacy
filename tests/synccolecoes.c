@@ -13,6 +13,7 @@
 #define colfileiras_sincronizar syncordem_colfileiras_stub
 #define colfileiras_receber syncordem_colfileiras_receber_stub
 #define colfileiras_receber_cache syncordem_colfileiras_receber_cache_stub
+#define colfileiras_receber_semente syncordem_colfileiras_receber_semente_stub
 #define colfileiras_perfil_vazio syncordem_colfileiras_perfil_vazio_stub
 #define colfileiras_contexto syncordem_colfileiras_contexto_stub
 #include "syncordem.c"
@@ -27,6 +28,7 @@
 #undef colfileiras_sincronizar
 #undef colfileiras_receber
 #undef colfileiras_receber_cache
+#undef colfileiras_receber_semente
 #undef colfileiras_perfil_vazio
 #undef colfileiras_contexto
 #include "colecoes.h"
@@ -38,6 +40,7 @@ void perfis_principal_teste(int indice);
 static int collectionsStatus = 200, outageBeforeCollections, seedNetwork;
 static const char *payload;
 static const char *object = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder\",\"title\":\"Remote\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
+static const char *emptyObject = "{\"collections_json\":{\"collections\":[]}}";
 static const char *object2 = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder-2\",\"title\":\"Remote 2\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
 int addons_n(void) { return 0; }
@@ -143,6 +146,9 @@ int main(int argc, char **argv) {
     assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
     col_esquecer_perfil();
     sync_abrir_sessao(1);
+    assert(col_n() == 0);
+    payload = "[]";
+    ciclo();
     folder("remote-folder");
     assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
     char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
@@ -161,11 +167,20 @@ int main(int argc, char **argv) {
   } else if (!strcmp(argv[1], "seed-named-primary")) {
     perfis_principal_teste(3);
     assert(contacache_gravar(CC_COLECOES, 3, sessao_usuario(), object));
-    col_esquecer_perfil();
-    sync_abrir_sessao(1);
+    payload = "[]";
+    ciclo();
     folder("remote-folder");
     char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, object)); free(copy);
+  } else if (!strcmp(argv[1], "seed-replace-own")) {
+    assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
+    payload = "[]";
+    ciclo();
+    folder("remote-folder");
+    payload = emptyObject;
+    ciclo();
+    assert(col_n() == 0);
+    assert(fil_estado_chave("https://fixture.example_movie_movies") == -1);
   } else if (!strcmp(argv[1], "seed-copy-once")) {
     assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object2));
     assert(contacache_gravar(CC_COLECOES_SEMEADA, 2, sessao_usuario(), object));
@@ -173,14 +188,13 @@ int main(int argc, char **argv) {
     sync_abrir_sessao(1);
     folder("remote-folder");
   } else if (!strcmp(argv[1], "empty-no-seed")) {
-    const char *empty = "{\"collections_json\":{\"collections\":[]}}";
     assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
-    assert(contacache_gravar(CC_COLECOES, 2, sessao_usuario(), empty));
+    assert(contacache_gravar(CC_COLECOES, 2, sessao_usuario(), emptyObject));
     col_esquecer_perfil();
     sync_abrir_sessao(1);
     assert(col_n() == 0);
     char *copy = contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL);
-    assert(copy && !strcmp(copy, empty)); free(copy);
+    assert(copy && !strcmp(copy, emptyObject)); free(copy);
   } else if (!strcmp(argv[1], "no-copy")) {
     assert(col_definir_json(object) == 1);
     collectionsStatus = 503; payload = NULL;
