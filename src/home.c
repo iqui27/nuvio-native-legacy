@@ -8208,7 +8208,9 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
         extras_trailer_audio_iso(lang);
         traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
         c.youtube = traileryt_url(ytId, &ytTipo);
-        c.youtubeRespondeu = traileryt_respondeu(ytId) || venceu;
+        // A late local response must keep the preferred-language trailer in
+        // the queue; `venceu` only bounds sources that can answer on their own.
+        c.youtubeRespondeu = traileryt_respondeu(ytId);
       } else {
         c.youtubeRespondeu = venceu;
       }
@@ -8220,7 +8222,9 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     // NV_TRAILER_CONTINUA_DETALHE (IMDb antes da Apple, para o trailer poder
     // continuar COM SOM na pagina do titulo; ver trailerfonte.h).
     d = trailerfonte_escolher_destaque(trailerfonte_ajuste(), trailerfonte_tizen(), &c, &u, &qual);
-    if (d == TRF_ESPERA && !venceu) goto trailer_hero_fim;
+    // A preferred local YouTube lookup has its own resolver timeout; never
+    // convert a still-pending dubbed result into the English fallback here.
+    if (d == TRF_ESPERA) goto trailer_hero_fim;
     if (d == TRF_ABRE && u) {
       // The source kind is diagnostic state, not proof it is the last source:
       // native TPK prefers IMDb, so its Apple fallback may still remain.

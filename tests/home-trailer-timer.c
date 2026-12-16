@@ -344,6 +344,19 @@ int main(void) {
   rc |= check("TPK: hero prefere o YouTube dublado resolvido",
               opened && strstr(lastSource, "127.0.0.1:8102/stream"));
   rc |= check("TPK: hero marca stream MP4 do resolver antes de abrir", videoMp4 == 1);
+
+  // A resolver response arriving after the hero budget still wins over the
+  // English fallback instead of being treated as a timeout.
+  resetState("tt0001033late");
+  appleReady = 1; imdbReady = 1;
+  youtubeReady = 1; youtubeIdioma = 1; ytLocalAnswered = 0;
+  trailerfonte_definir_yt_local(1);
+  home_trailer_passo(1, 0.016f, start);
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
+  rc |= check("TPK: resposta tardia mantém a espera pelo dublado", !opened && openedCount == 0);
+  ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_DASH;
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS + 1);
+  rc |= check("TPK: resposta tardia abre o YouTube dublado", opened && strstr(lastSource, "127.0.0.1:8102/stream"));
   trailerfonte_definir_yt_local(0);
 #endif
 
