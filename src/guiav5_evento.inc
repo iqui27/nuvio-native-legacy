@@ -576,9 +576,7 @@ static void gs_event_open_origem(const EspEvento *e, int open_details, int tab, 
 
   guia_carregar();
   epg_iniciar();
-  gs_watch_pending_id[0] = 0;
-  gs_watch_pending_name[0] = 0;
-  gs_watch_pending_close = 0;
+  gs_watch_clear_pending();
   gs_watch_step();
 
   /* gs_watch_active_id is synced strictly from real confirmed playback inside gs_watch_step(). */
@@ -1084,13 +1082,17 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
     float ry = c2.y + 74.0f + (float)p * 64.0f;
     char form[5];
     int nf = spoiler ? 0 : gs_team_recent_form(e->participantes[p].nome, form);
-    float badgesW = nf > 0 ? ((float)nf * 32.0f + (float)(nf - 1) * 8.0f + 16.0f) : 0.0f;
+    float badgesW = nf > 0 ? ((float)nf * 32.0f + (float)(nf - 1) * 8.0f + 16.0f)
+                           : (!spoiler ? 36.0f : 0.0f);
     gs_team(&e->participantes[p], sport, c2.x + 26.0f, ry, 40.0f);
     gs_tx(TXT_ILHA_CORPO, e->participantes[p].nome, NV_C_GLASS_FG,
           c2.x + 78.0f, ry + 8.0f, c2.w - 104.0f - badgesW);
     if (nf > 0) {
       float bx = c2.x + c2.w - 24.0f - ((float)nf * 32.0f + (float)(nf - 1) * 8.0f);
       gs_draw_form_badges(form, nf, bx, ry + 4.0f, 32.0f, 8.0f, 8.0f);
+    } else if (!spoiler) {
+      TxtLinha dash = txt_linha_bruta(TXT_ILHA_CORPO, "\xe2\x80\x94", GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
+      txt_desenhar_alpha(dash, c2.x + c2.w - 24.0f - (float)dash.w, ry + 8.0f, GFX_TOK_A(NV_C_GLASS_FG_55));
     }
   }
 

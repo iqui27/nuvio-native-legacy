@@ -29,8 +29,10 @@
 void f05pin_abrir_parental(void);
 void f05pin_abrir_desbloqueio(void);
 void f05pin_abrir_dvr_conf(void);
+int  f05pin_abrir_dvr_conf_real(void);
 void f05pin_fechar_dvr_conf(void);
-int f05pin_focus(void);
+int  f05pin_dvr_conf_ativo(void);
+int  f05pin_focus(void);
 const char *f05pin_valor(void);
 const char *f05pin_screen(void);
 
@@ -187,6 +189,122 @@ int main(void) {
   app_atualizar(0.016f, 21100u);
   CHECK(glem_cartao_aberto() && glem_autosintonia_contagem() && glem_teste_foco() == 1,
         "fechar parental-pin revalida e abre E-04 com foco seguro Ficar (1)");
+
+  /* Caso 3 (Codex R2 P2-1): confirmar exclusao DVR real com E-04 armado (prazo restante)
+   * chama glem_aviso_curto("Gravacao apagada") e NAO pode destruir o E-04 suspenso! */
+  {
+    char dvrDir[512], tsPath[576], gravTxt[1024];
+    int tunesAntes;
+    snprintf(dvrDir, sizeof dvrDir, "%s/dvr-fixture", dir);
+    dvr_definir_pasta(dvrDir);
+
+    /* 3a: Prazo restante durante o modal */
+    snprintf(tsPath, sizeof tsPath, "%s/rec-1.ts", dvrDir);
+    dvr_reiniciar_estado();
+    snprintf(gravTxt, sizeof gravTxt,
+             "rec-1\tch-bbc\tBBC One HD\tJogo Gravado 1\t%s\t\t1700000000\t1700003600\t1048576\t0\t0\t0\n",
+             tsPath);
+    dados_gravar("dvr-gravacoes.txt", gravTxt);
+    CHECK(dvr_listar_gravacoes(NULL, 0) == 1, "fixture DVR real carregada (rec-1)");
+
+    lembrete_esquecer_todos();
+    glem_abrir_sessao();
+    glem_definir_autosintonia(1);
+    tunesAntes = pinTunePediu;
+    CHECK(f05pin_abrir_dvr_conf_real() == 1 && f05pin_dvr_conf_ativo() == 1 &&
+          g5ui_camada_bloqueante() == 1 && f05pin_focus() == 2928,
+          "modal real de confirmacao DVR aberto em Cancelar (2928)");
+    glem_teste_autosintonia("Everton × Sevilla FC", "BBC One HD", "ch-bbc", 30000u);
+    app_atualizar(0.016f, 31000u);
+    CHECK(!glem_cartao_aberto() && !glem_autosintonia_contagem() && pinTunePediu == tunesAntes,
+          "E-04 suspenso com ~5 s restantes enquanto modal DVR esta aberto");
+
+    ev = makeKey(SDL_KEYDOWN, SDLK_RIGHT); app_evento(&ev);
+    ev = makeKey(SDL_KEYUP, SDLK_RIGHT);   app_evento(&ev);
+    CHECK(f05pin_focus() == 2929 && glem_teste_foco() == 1 && pinTunePediu == tunesAntes,
+          "-> no modal DVR vai para Apagar (2929) sem tocar no E-04");
+
+    ev = makeKey(SDL_KEYDOWN, SDLK_RETURN); app_evento(&ev);
+    ev = makeKey(SDL_KEYUP, SDLK_RETURN);   app_evento(&ev);
+    CHECK(f05pin_dvr_conf_ativo() == 0 && g5ui_camada_bloqueante() == 0 &&
+          dvr_listar_gravacoes(NULL, 0) == 0 && pinTunePediu == tunesAntes,
+          "OK em Apagar remove gravacao real, fecha modal e dispara aviso curto sem sintonia prematura");
+
+    app_atualizar(0.016f, 31100u);
+    CHECK(glem_cartao_aberto() == 1 && glem_autosintonia_contagem() == 1 && glem_teste_foco() == 1,
+          "P2-1 (prazo restante): no tick pos-modal, E-04 retoma integralmente apos glem_aviso_curto");
+    app_atualizar(0.016f, 36200u);
+    CHECK(!glem_cartao_aberto() && !glem_autosintonia_contagem() && pinTunePediu == tunesAntes + 1,
+          "P2-1 (prazo restante): contagem retomada conclui sintonia apos os 5 s restantes");
+
+    /* 3b: Prazo vencido durante o modal (tanto com >6 s passados no modal quanto ja vencido ao adiar) */
+    dvr_reiniciar_estado();
+    snprintf(gravTxt, sizeof gravTxt,
+             "rec-2\tch-bbc\tBBC One HD\tJogo Gravado 2\t%s\t\t1700000000\t1700003600\t2097152\t0\t0\t0\n",
+             tsPath);
+    dados_gravar("dvr-gravacoes.txt", gravTxt);
+    CHECK(dvr_listar_gravacoes(NULL, 0) == 1, "fixture DVR real carregada (rec-2)");
+
+    glem_abrir_sessao();
+    glem_definir_autosintonia(1);
+    tunesAntes = pinTunePediu;
+    CHECK(f05pin_abrir_dvr_conf_real() == 1 && g5ui_camada_bloqueante() == 1,
+          "modal real DVR aberto para caso prazo vencido");
+    glem_teste_autosintonia("Arsenal × Chelsea", "BBC One HD", "ch-bbc", 50000u);
+    /* Primeiro tick adiado ja com >=6 s vencidos (adiadoRestaMs == 1 ms) e mais 10 s sob o modal */
+    app_atualizar(0.016f, 57000u);
+    app_atualizar(0.016f, 67000u);
+    CHECK(!glem_cartao_aberto() && !glem_autosintonia_contagem() && pinTunePediu == tunesAntes,
+          "E-04 com prazo vencido sob modal DVR permanece suspenso com 0 sintonias");
+
+    ev = makeKey(SDL_KEYDOWN, SDLK_RIGHT);  app_evento(&ev);
+    ev = makeKey(SDL_KEYUP, SDLK_RIGHT);    app_evento(&ev);
+    ev = makeKey(SDL_KEYDOWN, SDLK_RETURN); app_evento(&ev);
+    ev = makeKey(SDL_KEYUP, SDLK_RETURN);   app_evento(&ev);
+    CHECK(f05pin_dvr_conf_ativo() == 0 && dvr_listar_gravacoes(NULL, 0) == 0 &&
+          pinTunePediu == tunesAntes,
+          "confirmacao DVR com E-04 vencido apaga gravacao e fecha modal");
+
+    app_atualizar(0.016f, 67100u);
+    CHECK(glem_cartao_aberto() == 1 && glem_autosintonia_contagem() == 1 && glem_teste_foco() == 1,
+          "P2-1 (prazo vencido): E-04 retoma no tick seguinte pos-modal");
+    app_atualizar(0.016f, 67120u);
+    CHECK(!glem_cartao_aberto() && !glem_autosintonia_contagem() && pinTunePediu == tunesAntes + 1,
+          "P2-1 (prazo vencido): sintonia preservada conclui imediatamente apos retomada");
+
+    /* 3c: Cancelar exclusao DVR continua preservando gravacao e retomando E-04 */
+    dvr_reiniciar_estado();
+    snprintf(gravTxt, sizeof gravTxt,
+             "rec-3\tch-bbc\tBBC One HD\tJogo Gravado 3\t%s\t\t1700000000\t1700003600\t1048576\t0\t0\t0\n",
+             tsPath);
+    dados_gravar("dvr-gravacoes.txt", gravTxt);
+    glem_abrir_sessao();
+    glem_definir_autosintonia(1);
+    tunesAntes = pinTunePediu;
+    CHECK(f05pin_abrir_dvr_conf_real() == 1 && f05pin_focus() == 2928,
+          "modal real DVR aberto para cancelamento");
+    glem_teste_autosintonia("Milan × Inter", "BBC One HD", "ch-bbc", 80000u);
+    app_atualizar(0.016f, 81000u);
+    ev = makeKey(SDL_KEYDOWN, SDLK_RETURN); app_evento(&ev); /* Cancelar */
+    ev = makeKey(SDL_KEYUP, SDLK_RETURN);   app_evento(&ev);
+    CHECK(f05pin_dvr_conf_ativo() == 0 && dvr_listar_gravacoes(NULL, 0) == 1 &&
+          pinTunePediu == tunesAntes,
+          "cancelar modal DVR mantem gravacao intacta");
+    app_atualizar(0.016f, 81100u);
+    CHECK(glem_cartao_aberto() == 1 && glem_autosintonia_contagem() == 1,
+          "cancelar modal DVR tambem retoma E-04 normalmente");
+
+    /* 3d: glem_aviso_curto() quando ocioso (modo == 0) preserva comportamento normal */
+    glem_abrir_sessao();
+    glem_aviso_curto("Aviso ocioso");
+    app_atualizar(0.016f, 90000u);
+    CHECK(!glem_cartao_aberto() && !glem_autosintonia_contagem(),
+          "glem_aviso_curto ocioso nao abre cartao interativo nem autosintonia");
+    ev = makeKey(SDL_KEYDOWN, SDLK_RETURN);
+    CHECK(glem_evento(&ev) == 0, "glem_aviso_curto ocioso nao consome OK");
+    ev = makeKey(SDL_KEYDOWN, SDLK_ESCAPE);
+    CHECK(glem_evento(&ev) == 0, "glem_aviso_curto ocioso nao consome ESC");
+  }
 
   if (falhas) {
     printf("f05_1b_pin_app: %d FALHA(S)\n", falhas);

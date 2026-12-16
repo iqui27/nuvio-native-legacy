@@ -29,6 +29,10 @@
 static int      modo, ultimoModo;
 static Uint32   desde, ultConferido;
 static float    avisoAnim;
+static int      curtoAtivo;
+static Uint32   curtoDesde;
+static float    curtoAnim;
+static char     curtoTexto[300];
 static F05Ilha  ilha;
 static int      ultimoReduzido;
 static int      foco;                 // 0 = Assistir/Assistir agora, 1 = Dispensar/Ficar neste canal
@@ -73,6 +77,7 @@ void glem_abrir_sessao(void) {
   memset(&aLemb, 0, sizeof aLemb);
   memset(&ilha, 0, sizeof ilha);
   desde = ultConferido = 0; avisoAnim = 0.0f;
+  curtoAtivo = 0; curtoDesde = 0; curtoAnim = 0.0f; curtoTexto[0] = 0;
   aCanal[0] = aNome[0] = aTitulo[0] = aBase[0] = aTexto[0] = 0;
   lembrete_carregar(perfis_ativo());
 }
@@ -106,6 +111,17 @@ static void fecharCartao(int reduzido) {
 }
 
 void glem_aviso_curto(const char *texto) {
+  if (modo == 1 || modo == 3) {
+    // Nunca sobrescreve nem limpa um lembrete interativo / E-04 armado (visivel ou adiado).
+    snprintf(curtoTexto, sizeof curtoTexto, "%s", texto ? texto : "");
+    curtoAtivo = curtoTexto[0] ? 1 : 0;
+    curtoDesde = 0;
+    return;
+  }
+  curtoAtivo = 0;
+  curtoDesde = 0;
+  curtoAnim = 0.0f;
+  curtoTexto[0] = 0;
   snprintf(aTexto, sizeof aTexto, "%s", texto ? texto : "");
   aCanal[0] = 0;
   aTemLemb = aEraEsporte = 0;
@@ -179,6 +195,11 @@ void glem_passo(float dt, Uint32 agora) {
     }
     if (modo == 2 && (Uint32)(agora - desde) > GLEM_CURTO_MS) modo = 0;
     avisoAnim = anim_mola(avisoAnim, modo == 2 ? 1.0f : 0.0f, 0.016f, NV_MOLA_TELA);
+    if (curtoAtivo) {
+      if (!curtoDesde) curtoDesde = agora ? agora : 1u;
+      else if ((Uint32)(agora - curtoDesde) > GLEM_CURTO_MS) curtoAtivo = 0;
+    }
+    curtoAnim = anim_mola(curtoAnim, curtoAtivo ? 1.0f : 0.0f, 0.016f, NV_MOLA_TELA);
     return;
   }
   if (adiado) {
@@ -238,6 +259,11 @@ void glem_passo(float dt, Uint32 agora) {
     f05_ilha_avancar(&ilha, dtMs);
   }
   avisoAnim = anim_mola(avisoAnim, modo == 2 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  if (curtoAtivo) {
+    if (!curtoDesde) curtoDesde = agora ? agora : 1u;
+    else if ((Uint32)(agora - curtoDesde) > GLEM_CURTO_MS) curtoAtivo = 0;
+  }
+  curtoAnim = anim_mola(curtoAnim, curtoAtivo ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
 
   // Perfil trocado: a lista e a do perfil novo.
   if (lembrete_perfil() != perfis_ativo()) lembrete_carregar(perfis_ativo());
@@ -444,9 +470,24 @@ void glem_desenhar(Uint32 agora) {
   ESCALA_FIM();
 }
 
+static void glemDesenharAvisoPill(const char *texto, float a, float yBase,
+                                  float ar, float ag, float ab) {
+  TxtLinha t = txt_linha_corta(TXT_BODY, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
+  float w = (float)t.w + 96.0f, h = 60.0f;
+  GfxRect r = { NV_TELA_W - NV_MARGEM_X - w, yBase - 16.0f * (1.0f - a), w, h };
+  int semAroAnt = gfx_vidro_sem_aro;
+  gfx_vidro_sem_aro = 1;
+  gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
+  gfx_vidro_sem_aro = semAroAnt;
+  gfx_icone((GfxRect){ r.x + 24.0f, r.y + (h - 24.0f) * 0.5f, 24.0f, 24.0f },
+            "aj_bell-ring", ar, ag, ab, a);
+  txt_desenhar_alpha(t, r.x + 64.0f, r.y + (h - (float)t.h) * 0.5f, a);
+}
+
 static void glem_desenharCorpo_(Uint32 agora) {
   float ar, ag, ab;
   Uint32 cur = agora ? agora : SDL_GetTicks();
+  int ilhaDesenhada = 0;
   ajustes_acento(&ar, &ag, &ab);
 
   // AVISO CURTO (modo 2, informativo — nunca toma o controle).
@@ -457,23 +498,13 @@ static void glem_desenharCorpo_(Uint32 agora) {
       modo = 0; avisoAnim = 0.0f; ultimoModo = 0;
       return;
     }
-    if (a < 0.01f) return;
-    { TxtLinha t = txt_linha_corta(TXT_BODY, aTexto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
-      float w = (float)t.w + 96.0f, h = 60.0f;
-      GfxRect r = { NV_TELA_W - NV_MARGEM_X - w, 44.0f - 16.0f * (1.0f - a), w, h };
-      int semAroAnt = gfx_vidro_sem_aro;
-      gfx_vidro_sem_aro = 1;
-      gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
-      gfx_vidro_sem_aro = semAroAnt;
-      gfx_icone((GfxRect){ r.x + 24.0f, r.y + (h - 24.0f) * 0.5f, 24.0f, 24.0f },
-                "aj_bell-ring", ar, ag, ab, a);
-      txt_desenhar_alpha(t, r.x + 64.0f, r.y + (h - (float)t.h) * 0.5f, a); }
+    if (a >= 0.01f) glemDesenharAvisoPill(aTexto, a, 44.0f, ar, ag, ab);
     return;
   }
 
   // ILHA E-04 / T10-PAAPc (modos 1 e 3): sem aro, relogio + avatar unicos.
-  if (adiado || !ilha.ativa) return;
-  { float frac = (float)f05_ilha_caixa_frac(&ilha);
+  if (!adiado && ilha.ativa) {
+    float frac = (float)f05_ilha_caixa_frac(&ilha);
     float shapeA = (float)f05_ilha_forma_alfa(&ilha);
     float contA = (float)f05_ilha_conteudo_alfa_atual(&ilha);
     int ativo = modo ? modo : ultimoModo;
@@ -495,7 +526,8 @@ static void glem_desenharCorpo_(Uint32 agora) {
     float avY = r.y + (hdrH - avSize) * 0.5f;
     float divX = avX - 12.0f;
     float hrX;
-    if (shapeA < 0.01f) return;
+    if (shapeA >= 0.01f) {
+      ilhaDesenhada = 1;
 
     semAroAnt = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
@@ -619,5 +651,18 @@ static void glem_desenharCorpo_(Uint32 agora) {
         glemDesenharBotao(bDir, rotDir, icDir, foco == idDir, contA); }
     }
 
-    gfx_recorte_voltar(clipAnt); }
+      gfx_recorte_voltar(clipAnt);
+    }
+  }
+
+  // Slot separado de aviso curto (preserva E-04/lembrete interativo intacto).
+  if (curtoAtivo || curtoAnim > 0.01f) {
+    if (curtoAtivo && !player_aberto() && !ilhaDesenhada) {
+      ilha_avisar("lembrete-curto", ILHA_ACENTO, "aj_bell-ring", curtoTexto, GLEM_CURTO_MS, 0);
+      curtoAtivo = 0; curtoAnim = 0.0f;
+    } else if (curtoAnim > 0.01f && curtoTexto[0]) {
+      float yBase = ilhaDesenhada ? (GLEM_E04_Y + GLEM_E04_H + 16.0f) : 44.0f;
+      glemDesenharAvisoPill(curtoTexto, curtoAnim, yBase, ar, ag, ab);
+    }
+  }
 }

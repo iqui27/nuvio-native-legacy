@@ -793,6 +793,164 @@ int main(void) {
           !strcmp(prefCid, gs_watch[1].id),
           "C-08 real player confirmation persists preferred channel");
 
+    /* 9b. Codex R2 P2-2: retry after prior failure MUST NOT be discarded by stale video_falhou() */
+    {
+      EspEvento lv2 = make_match("ev-c08-retry", "soccer", "eng.fa", "FA Cup", "Aston Villa", "Newcastle", "2", "1", 1, time(NULL) - 600, "BBC One HD");
+      char pref2[128] = "";
+      test_tune_ok = 1;
+      test_player_open = 1; test_player_mini = 0; test_player_loading = 0;
+      test_video_ready = 0; test_video_failed = 0; test_player_channel[0] = 0;
+      gs_watch_abrir(&lv2, (GfxRect){852.0f, 188.0f, 1020.0f, 416.0f});
+      CHECK(gs_watch_n >= 2, "P2-2 setup: C-08 lists >= 2 channels");
+      /* Confirm row 0 actively playing */
+      test_video_ready = 1; test_video_failed = 0;
+      snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[0].id);
+      frame_dt(16);
+      CHECK(!strcmp(gs_watch_active_id, gs_watch[0].id), "P2-2 setup: row 0 active");
+
+      /* Case 1: Attempt 1 on row 1 fails -> with video_falhou()==1 STILL active, select row 1 (retry) and press OK */
+      focus = 2041;
+      send_key(SDLK_RETURN);
+      test_video_ready = 0; test_video_failed = 1;
+      frame_dt(16);
+      CHECK(gs_watch_pending_id[0] == 0 && !strcmp(gs_watch_active_id, gs_watch[0].id),
+            "P2-2 setup: attempt 1 failed with video_falhou()==1 still active");
+
+      /* Select another channel (row 1) while video_falhou()==1 is STILL set from attempt 1 */
+      focus = 2041;
+      send_key(SDLK_RETURN);
+      CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+            !strcmp(gs_watch_pending_id, gs_watch[1].id) &&
+            gs_watch_pending_stale_fail == 1 &&
+            !strcmp(gs_watch_active_id, gs_watch[0].id),
+            "P2-2 case 1: retry with stale video_falhou()==1 preserves pending_id immediately after OK");
+      CHECK(!espcasar_resolver_canal_preferido(&lv2, pref2, sizeof pref2, NULL, 0, NULL, 0) ||
+            strcmp(pref2, gs_watch[1].id) != 0,
+            "P2-2 case 1: preference NOT persisted before player confirms retry");
+
+      /* Case 2: Player then confirms row 1 -> active updates, preference saved, C-08 closes */
+      test_video_failed = 0; test_video_ready = 1; test_player_loading = 0;
+      snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[1].id);
+      frame_dt(16);
+      CHECK(!strcmp(gs_watch_active_id, gs_watch[1].id) &&
+            gs_watch_pending_id[0] == 0 &&
+            gs_watch_pending_stale_fail == 0 &&
+            strcmp(screen, "esportes-onde-assistir") != 0,
+            "P2-2 case 2: player confirmation on retry activates channel and closes C-08");
+      CHECK(espcasar_resolver_canal_preferido(&lv2, pref2, sizeof pref2, NULL, 0, NULL, 0) &&
+            !strcmp(pref2, gs_watch[1].id),
+            "P2-2 case 2: player confirmation on retry persists preference");
+
+      /* Case 3: Retry after stale failure where player starts loading (falhou=0) then fails (falhou=1) */
+      EspEvento lv3 = make_match("ev-c08-retry3", "soccer", "eng.fa", "FA Cup", "Fulham", "Brighton", "2", "2", 1, time(NULL) - 500, "BBC One HD");
+      test_video_failed = 0; test_video_ready = 0; test_player_loading = 0; test_player_channel[0] = 0;
+      gs_watch_abrir(&lv3, (GfxRect){852.0f, 188.0f, 1020.0f, 416.0f});
+      test_video_ready = 1;
+      snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[0].id);
+      frame_dt(16);
+      CHECK(!strcmp(gs_watch_active_id, gs_watch[0].id), "P2-2 case 3 setup: row 0 active");
+
+      test_video_ready = 0; test_video_failed = 1; /* stale failure from prior attempt */
+      focus = 2041;
+      send_key(SDLK_RETURN);
+      CHECK(!strcmp(gs_watch_pending_id, gs_watch[1].id) && gs_watch_pending_stale_fail == 1,
+            "P2-2 case 3: retry starts with stale failure armed");
+      test_video_failed = 0; test_player_loading = 1;
+      frame_dt(16);
+      CHECK(!strcmp(gs_watch_pending_id, gs_watch[1].id) && gs_watch_pending_stale_fail == 0,
+            "P2-2 case 3: video_falhou()==0 clears stale_fail while keeping pending");
+      test_player_loading = 0; test_video_failed = 1;
+      frame_dt(16);
+      CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+            gs_watch_pending_id[0] == 0 &&
+            !strcmp(gs_watch_active_id, gs_watch[0].id) &&
+            focus == 2040,
+            "P2-2 case 3: subsequent real failure clears pending, preserves active & focus");
+      CHECK(!espcasar_resolver_canal_preferido(&lv3, pref2, sizeof pref2, NULL, 0, NULL, 0) ||
+            strcmp(pref2, gs_watch[1].id) != 0,
+            "P2-2 case 3: failed retry does NOT persist preference");
+
+      /* Case 4: Retry after failure on ch-a where stub immediately reports failure on ch-b */
+      test_video_failed = 1; test_video_ready = 0; test_player_loading = 0;
+      snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[0].id);
+      focus = 2041;
+      send_key(SDLK_RETURN);
+      CHECK(!strcmp(gs_watch_pending_id, gs_watch[1].id) && gs_watch_pending_stale_fail == 1,
+            "P2-2 case 4: retry from failed ch-a keeps pending ch-b while player still on ch-a");
+      snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[1].id);
+      frame_dt(16);
+      CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+            gs_watch_pending_id[0] == 0 &&
+            !strcmp(gs_watch_active_id, gs_watch[0].id) &&
+            focus == 2040,
+            "P2-2 case 4: immediate failure reported on new channel ch-b is detected");
+      CHECK(!espcasar_resolver_canal_preferido(&lv3, pref2, sizeof pref2, NULL, 0, NULL, 0) ||
+            strcmp(pref2, gs_watch[1].id) != 0,
+            "P2-2 case 4: immediate failure on ch-b does NOT persist preference");
+      send_key(SDLK_ESCAPE);
+    }
+
+    /* 9c. Codex R2 P2-3: gs_team_recent_form() NEVER fabricates V/E/D from standings */
+    {
+      char form[5];
+      int savedGsN = gs_n;
+      EspEvento savedGs[16];
+      int savedCopy = savedGsN < 16 ? savedGsN : 16;
+      memcpy(savedGs, gs_games, (size_t)savedCopy * sizeof(EspEvento));
+      int savedNEv = nEventos;
+      EspEvento *savedEv = eventos;
+
+      /* Re-seed standings explicitly (10G / 8V / 1E / 1D) with ZERO finished events */
+      nClassif = 1;
+      classifEstado = 1;
+      memset(classif, 0, sizeof classif);
+      classif[0] = (EspClassif){ .id = "liv", .nome = "Liverpool", .pos = 1, .jogos = 10, .vitorias = 8, .empates = 1, .derrotas = 1, .saldo = 13, .pontos = 25 };
+
+      /* Case 1: Standings has Liverpool 10G/8V/1E/1D, ZERO finished events -> must return 0 */
+      gs_n = 0;
+      eventos = NULL;
+      nEventos = 0;
+      CHECK(esportes_classificacao_n() == 1 && !strcmp(esportes_classificacao_item(0)->nome, "Liverpool") &&
+            esportes_classificacao_item(0)->jogos == 10 && esportes_classificacao_item(0)->vitorias == 8,
+            "P2-3 setup: standings fixture has Liverpool 10G/8V/1E/1D");
+      memset(form, 0, sizeof form);
+      int n0 = gs_team_recent_form("Liverpool", form);
+      CHECK(n0 == 0, "P2-3 case 1: standings-only (0 finished events) returns 0 (no fabricated badges)");
+
+      /* Case 2: 2 real finished events (added out of chronological order) + standings 10G -> exact 2 */
+      time_t baseT = 1700000000;
+      gs_games[0] = make_match("fin-2", "soccer", "eng.1", "Premier League", "Chelsea", "Liverpool", "2", "1", 2, baseT + 20000, "Sky Sports"); /* D */
+      gs_games[1] = make_match("fin-1", "soccer", "eng.1", "Premier League", "Liverpool", "Arsenal", "3", "0", 2, baseT + 10000, "Sky Sports"); /* V */
+      gs_games[2] = make_match("live-x", "soccer", "eng.1", "Premier League", "Liverpool", "Everton", "1", "0", 1, baseT + 30000, "Sky Sports"); /* live: ignored */
+      gs_games[3] = make_match("fin-bad", "soccer", "eng.1", "Premier League", "Liverpool", "Leeds", "", "0", 2, baseT + 40000, "Sky Sports"); /* missing score: ignored */
+      gs_n = 4;
+      memset(form, 0, sizeof form);
+      int n2 = gs_team_recent_form("Liverpool", form);
+      CHECK(n2 == 2 && form[0] == 'V' && form[1] == 'D',
+            "P2-3 case 2: 2 finished events + standings returns exact 2 chronological badges (VD)");
+
+      /* Case 3: 7 real finished events (plus duplicate ID) -> exact 5 most recent chronologically */
+      gs_games[0] = make_match("f1", "soccer", "eng.1", "Premier League", "Liverpool", "T1", "1", "0", 2, baseT + 1000, "Sky"); /* V (dropped) */
+      gs_games[1] = make_match("f2", "soccer", "eng.1", "Premier League", "Liverpool", "T2", "0", "2", 2, baseT + 2000, "Sky"); /* D (dropped) */
+      gs_games[2] = make_match("f5", "soccer", "eng.1", "Premier League", "T5", "Liverpool", "2", "2", 2, baseT + 5000, "Sky"); /* E (#3) */
+      gs_games[3] = make_match("f3", "soccer", "eng.1", "Premier League", "Liverpool", "T3", "2", "1", 2, baseT + 3000, "Sky"); /* V (#1) */
+      gs_games[4] = make_match("f7", "soccer", "eng.1", "Premier League", "T7", "Liverpool", "3", "1", 2, baseT + 7000, "Sky"); /* D (#5) */
+      gs_games[5] = make_match("f4", "soccer", "eng.1", "Premier League", "T4", "Liverpool", "1", "0", 2, baseT + 4000, "Sky"); /* D (#2) */
+      gs_games[6] = make_match("f6", "soccer", "eng.1", "Premier League", "Liverpool", "T6", "4", "0", 2, baseT + 6000, "Sky"); /* V (#4) */
+      gs_games[7] = make_match("f6", "soccer", "eng.1", "Premier League", "Liverpool", "T6", "0", "4", 2, baseT + 9000, "Sky"); /* dup id: ignored */
+      gs_n = 8;
+      memset(form, 0, sizeof form);
+      int n7 = gs_team_recent_form("Liverpool", form);
+      CHECK(n7 == 5 && form[0] == 'V' && form[1] == 'D' && form[2] == 'E' && form[3] == 'V' && form[4] == 'D',
+            "P2-3 case 3: 7 finished events returns exact 5 most recent chronologically (VDEVD)");
+
+      /* Restore fixture state */
+      memcpy(gs_games, savedGs, (size_t)savedCopy * sizeof(EspEvento));
+      gs_n = savedGsN;
+      eventos = savedEv;
+      nEventos = savedNEv;
+    }
+
     /* Reset player stubs for remaining tests */
     test_player_open = 0; test_player_mini = 0; test_player_loading = 0;
     test_video_ready = 0; test_video_failed = 0; test_player_channel[0] = 0;

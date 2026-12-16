@@ -126,8 +126,18 @@ static char gs_watch_active_id[128];
 static char gs_watch_pending_id[128];
 static char gs_watch_pending_name[200];
 static int gs_watch_pending_close;
+static int gs_watch_pending_stale_fail;
+static char gs_watch_pending_stale_id[128];
 static int gs_watch_keep_after_fail;
 static GfxRect gs_watch_preview_rect = {1152.0f, 324.0f, 720.0f, 405.0f};
+
+static void gs_watch_clear_pending(void) {
+  gs_watch_pending_id[0] = 0;
+  gs_watch_pending_name[0] = 0;
+  gs_watch_pending_close = 0;
+  gs_watch_pending_stale_fail = 0;
+  gs_watch_pending_stale_id[0] = 0;
+}
 
 /* E-05..E-07 Competition page + T7 transition state */
 static EspLiga gs_comp_league;
@@ -237,9 +247,7 @@ static void gs_reset(void) {
   gs_so_meus_times = 0;
   gs_watch_sheet_mode = 0;
   gs_watch_active_id[0] = 0;
-  gs_watch_pending_id[0] = 0;
-  gs_watch_pending_name[0] = 0;
-  gs_watch_pending_close = 0;
+  gs_watch_clear_pending();
   gs_watch_keep_after_fail = 0;
   memset(&gs_comp_league, 0, sizeof gs_comp_league);
   gs_comp_tab = 0;
@@ -331,9 +339,7 @@ static void gs_back_pop(void) {
     if (gv_overlay()) gv_voltar();
     if (!strcmp(screen, "esportes-ajustes")) gs_ajustes_ilha.ativa = 0;
     if (!strcmp(screen, "esportes-onde-assistir")) {
-      gs_watch_pending_id[0] = 0;
-      gs_watch_pending_name[0] = 0;
-      gs_watch_pending_close = 0;
+      gs_watch_clear_pending();
       gs_watch_keep_after_fail = 0;
     }
     gs_watch_sheet_mode = 0;
@@ -587,19 +593,26 @@ static int gs_team_recent_form(const char *teamNome, char out[5]) {
   if (!norm[0]) return 0;
 
   typedef struct { time_t ini; char res; } FormRec;
-  FormRec recs[32];
-  char seenIds[32][80];
+  FormRec recs[64];
+  char seenIds[64][80];
   int nr = 0, nSeen = 0;
 
   for (int pass = 0; pass < 2; pass++) {
     int total = pass == 0 ? gs_n : esportes_eventos_n();
-    for (int i = 0; i < total && nr < 32; i++) {
+    for (int i = 0; i < total && nr < 64; i++) {
       const EspEvento *g = pass == 0 ? &gs_games[i] : esportes_evento(i);
       if (!g || g->estado != 2 || g->nParticipantes < 2) continue;
       if (!g->participantes[0].pontos[0] || !g->participantes[1].pontos[0]) continue;
-      int dup = 0;
-      for (int s = 0; s < nSeen; s++) if (!strcmp(seenIds[s], g->id)) { dup = 1; break; }
-      if (dup) continue;
+      char *e0 = NULL, *e1 = NULL;
+      long p0 = strtol(g->participantes[0].pontos, &e0, 10);
+      long p1 = strtol(g->participantes[1].pontos, &e1, 10);
+      if (e0 == g->participantes[0].pontos || e1 == g->participantes[1].pontos) continue;
+      if (p0 < 0 || p1 < 0) continue;
+      if (g->id[0]) {
+        int dup = 0;
+        for (int s = 0; s < nSeen; s++) if (!strcmp(seenIds[s], g->id)) { dup = 1; break; }
+        if (dup) continue;
+      }
       int side = -1;
       for (int p = 0; p < 2; p++) {
         char pn[128] = "";
@@ -607,52 +620,27 @@ static int gs_team_recent_form(const char *teamNome, char out[5]) {
         if (pn[0] && !strcmp(pn, norm)) { side = p; break; }
       }
       if (side < 0) continue;
-      int myPts = atoi(g->participantes[side].pontos);
-      int opPts = atoi(g->participantes[1 - side].pontos);
+      long myPts = side == 0 ? p0 : p1;
+      long opPts = side == 0 ? p1 : p0;
       recs[nr].ini = g->inicio;
       recs[nr].res = myPts > opPts ? 'V' : (myPts < opPts ? 'D' : 'E');
       nr++;
-      if (nSeen < 32) snprintf(seenIds[nSeen++], sizeof seenIds[0], "%s", g->id);
+      if (g->id[0] && nSeen < 64) snprintf(seenIds[nSeen++], sizeof seenIds[0], "%s", g->id);
     }
   }
 
-  for (int i = 0; i < nr; i++) {
-    for (int j = i + 1; j < nr; j++) {
-      if (recs[j].ini < recs[i].ini) { FormRec t = recs[i]; recs[i] = recs[j]; recs[j] = t; }
+  for (int i = 1; i < nr; i++) {
+    FormRec key = recs[i];
+    int j = i - 1;
+    while (j >= 0 && recs[j].ini > key.ini) {
+      recs[j + 1] = recs[j];
+      j--;
     }
+    recs[j + 1] = key;
   }
   int start = nr > 5 ? nr - 5 : 0;
   int n = 0;
   for (int i = start; i < nr && n < 5; i++) out[n++] = recs[i].res;
-
-  if (n < 5) {
-    int nc = esportes_classificacao_n();
-    for (int i = 0; i < nc; i++) {
-      const EspClassif *it = esportes_classificacao_item(i);
-      if (!it || !it->nome[0] || it->jogos <= 0) continue;
-      char cn[128] = "";
-      busca_normalizar(it->nome, cn, sizeof cn);
-      if (!strcmp(cn, norm)) {
-        int need = 5 - n;
-        int w = (int)((it->vitorias * need + it->jogos / 2) / it->jogos);
-        int d = (int)((it->empates * need + it->jogos / 2) / it->jogos);
-        int l = need - w - d;
-        if (l < 0) { d += l; l = 0; }
-        if (d < 0) { w += d; d = 0; }
-        char tmp[5];
-        int k = 0;
-        while (k < need && (w > 0 || d > 0 || l > 0)) {
-          if (w > 0) { tmp[k++] = 'V'; w--; }
-          if (k < need && d > 0) { tmp[k++] = 'E'; d--; }
-          if (k < need && l > 0) { tmp[k++] = 'D'; l--; }
-        }
-        memmove(out + k, out, (size_t)n);
-        memcpy(out, tmp, (size_t)k);
-        n += k;
-        break;
-      }
-    }
-  }
   return n;
 }
 
@@ -715,26 +703,33 @@ static void gs_watch_sync_active(void) {
       espcasar_preferir_canal(&gs_selected, -1, gs_watch_pending_id, gs_watch_pending_name);
       gs_watch_revision = 0;
       int doClose = gs_watch_pending_close;
-      gs_watch_pending_id[0] = 0;
-      gs_watch_pending_name[0] = 0;
-      gs_watch_pending_close = 0;
+      gs_watch_clear_pending();
       gs_watch_keep_after_fail = 0;
       glem_aviso_curto(i18n("Canal vinculado"));
       if (doClose && !strcmp(screen, "esportes-onde-assistir")) gs_back();
       return;
     }
-    if (video_falhou()) {
-      gs_watch_pending_id[0] = 0;
-      gs_watch_pending_name[0] = 0;
-      gs_watch_pending_close = 0;
-      gs_watch_keep_after_fail = 1;
-      glem_aviso_curto(i18n("Não foi possível salvar"));
-      if (!strcmp(screen, "esportes-onde-assistir") && gs_watch_sheet_mode) {
-        gs_watch_restore_focus_active();
-      }
+    if (!video_falhou()) {
+      gs_watch_pending_stale_fail = 0;
+      gs_watch_pending_stale_id[0] = 0;
+      /* Enqueued / loading: preserve prior active channel until player confirms. */
       return;
     }
-    /* Enqueued / loading: preserve prior active channel until player confirms. */
+    if (gs_watch_pending_stale_fail) {
+      const char *cur = player_id_canal();
+      if (!(cur && cur[0] &&
+            gs_watch_id_match(cur, gs_watch_pending_id) &&
+            !gs_watch_id_match(cur, gs_watch_pending_stale_id))) {
+        /* Residual failure from previous attempt: keep new pending request alive. */
+        return;
+      }
+    }
+    gs_watch_clear_pending();
+    gs_watch_keep_after_fail = 1;
+    glem_aviso_curto(i18n("Não foi possível salvar"));
+    if (!strcmp(screen, "esportes-onde-assistir") && gs_watch_sheet_mode) {
+      gs_watch_restore_focus_active();
+    }
     return;
   }
 
@@ -763,9 +758,7 @@ static void gs_watch_abrir(const EspEvento *ev, GfxRect previewRect) {
   gs_watch_n = gs_watch_cursor = 0;
   gs_watch_revision = guia_busca_revisao();
   gs_watch_epg = epg_revisao();
-  gs_watch_pending_id[0] = 0;
-  gs_watch_pending_name[0] = 0;
-  gs_watch_pending_close = 0;
+  gs_watch_clear_pending();
   gs_watch_keep_after_fail = 0;
   gs_watch_step();
 
@@ -1408,6 +1401,7 @@ static void gs_comp_draw_stage_jogos(const int *tabIds, int nTab, int sport, int
         gs_team(&feat->participantes[p], sport, rx, curY, 32.0f);
         gs_tx(TXT_ILHA_CORPO, feat->participantes[p].nome, NV_C_GLASS_FG, rx + 42.0f, curY + 2.0f, rw - 42.0f);
         if (fCnt > 0) gs_draw_form_badges(fArr, fCnt, rx, curY + 40.0f, 34.0f, 10.0f, 17.0f);
+        else gs_tx(TXT_ILHA_SUB, "\xe2\x80\x94", NV_C_GLASS_FG_55, rx, curY + 44.0f, rw);
         curY += 92.0f;
       }
       gs_cor((GfxRect){rx, curY - 8.0f, rw, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
@@ -2698,9 +2692,7 @@ static int gs_activate(void) {
           gs_watch_id_match(playing, gs_watch[idx].id)) {
         snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", gs_watch[idx].id);
         espcasar_preferir_canal(&gs_selected, -1, gs_watch[idx].id, gs_watch[idx].name);
-        gs_watch_pending_id[0] = 0;
-        gs_watch_pending_name[0] = 0;
-        gs_watch_pending_close = 0;
+        gs_watch_clear_pending();
         gs_back();
         return 1;
       }
@@ -2710,13 +2702,14 @@ static int gs_activate(void) {
         snprintf(gs_watch_pending_id, sizeof gs_watch_pending_id, "%s", gs_watch[idx].id);
         snprintf(gs_watch_pending_name, sizeof gs_watch_pending_name, "%s", gs_watch[idx].name);
         gs_watch_pending_close = 1;
+        gs_watch_pending_stale_fail = video_falhou() ? 1 : 0;
+        snprintf(gs_watch_pending_stale_id, sizeof gs_watch_pending_stale_id, "%s",
+                 player_id_canal() ? player_id_canal() : "");
         gs_watch_keep_after_fail = 0;
         gs_watch_sync_active();
       } else {
         /* Enqueue failed: preserve previous active channel & restore focus to it. */
-        gs_watch_pending_id[0] = 0;
-        gs_watch_pending_name[0] = 0;
-        gs_watch_pending_close = 0;
+        gs_watch_clear_pending();
         glem_aviso_curto(i18n("Não foi possível salvar"));
         gs_watch_restore_focus_active();
       }
