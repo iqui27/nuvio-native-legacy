@@ -188,9 +188,11 @@ char *assrender_desmarcar_escrita(const char *txt, const char *ini, const char *
  * 03/12/2026: boxes in ASS/SSA): libass has no glyph fallback over in-memory
  * fonts, so a family that is not loaded becomes the default (Inter, no
  * Arabic). Walks the line with the font in effect: the style's, then each
- * \fn (empty \fn and \r go back to the style's). 1 = some Arabic letter is
- * under a family `tem` does not know. */
+ * \fn (empty \fn and bare \r go back to the style's; \rName asks
+ * `fonte_estilo` for that style's font). 1 = some Arabic letter is under a
+ * family `tem` does not know. */
 int assrender_arabe_sem_fonte(const char *txt, const char *estilo,
+                              const char *(*fonte_estilo)(const char *nome, void *u), void *uEstilo,
                               int (*tem)(const char *familia, void *u), void *u) {
   const unsigned char *p = (const unsigned char *)txt;
   size_t n = strlen(txt), i = 0;
@@ -210,8 +212,16 @@ int assrender_arabe_sem_fonte(const char *txt, const char *estilo,
           temAtual = -1; j = b; continue;
         }
         if (txt[j] == '\\' && j + 1 < fb && txt[j + 1] == 'r') {
-          snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
-          temAtual = -1;
+          size_t a = j + 2, b = a;
+          while (b < fb && txt[b] != '\\') b++;
+          if (b > a) {
+            char nome[160]; size_t k = b - a < sizeof nome - 1 ? b - a : sizeof nome - 1;
+            const char *f = NULL;
+            memcpy(nome, txt + a, k); nome[k] = 0;
+            if (fonte_estilo) f = fonte_estilo(nome, uEstilo);
+            snprintf(atual, sizeof atual, "%s", f ? f : "");
+          } else snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
+          temAtual = -1; j = b; continue;
         }
         j++;
       }
@@ -1074,6 +1084,22 @@ static char *ass_marcar_hebraico(const char *txt) {
 static char *ass_marcar_arabe(const char *txt) {
   return assrender_marcar_escrita(txt, assrender_eh_arabe, ASS_ARABE_INI, ASS_ARABE_FIM);
 }
+/* \rName resolver for ass_trilha_arabe: the user's style pick wins because
+ * ass_plain_style_locked applies it to every authored style; otherwise use
+ * the original authored style when available. */
+static const char *ass_fonte_estilo_nome(const char *nome, void *u) {
+  ASS_Track *t = (ASS_Track *)u;
+  int i;
+  if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) return plainApl.font;
+  if (authoredStyles) {
+    for (i = 0; i < authoredStyleCount; i++)
+      if (authoredStyles[i].Name && !strcmp(authoredStyles[i].Name, nome)) return authoredStyles[i].FontName;
+  }
+  for (i = 0; i < t->n_styles; i++)
+    if (t->styles[i].Name && !strcmp(t->styles[i].Name, nome)) return t->styles[i].FontName;
+  return NULL;
+}
+
 /* Authored ASS (not the plain RTL document, which picks its fonts itself).
  * Arabic: per line, only when its Arabic letters ask for a font that is not
  * loaded (community report 03/12/2026: boxes). An attached or user font the
@@ -1082,12 +1108,12 @@ static char *ass_marcar_arabe(const char *txt) {
  * with ANY attached font was never marked, so a style naming a font the file
  * does not carry (or an add-on .ass over an MKV with fonts) showed boxes.
  * "Loaded" means loaded WITH Arabic letters (ass_fam_juntar). The user's own
- * font replaces every style's font (player.c, PLAIN_ASS_FONT), so while it
- * is active it is the style font here: kept when it has Arabic, Noto Naskh
- * when not. A font picked in Subtitles > Style replaces them the same way
- * (the bundled families have no Arabic, so Noto Naskh). Each call first
- * removes this rule's own marks, so a line can be decided again when the
- * fonts change (ass_trilha_arabe_refazer_locked). */
+ * font replaces every style's font only through player.c's PLAIN_ASS_FONT
+ * override; merely registering the file must not hide the authored style.
+ * A font picked in Subtitles > Style replaces them the same way (the bundled
+ * families have no Arabic, so Noto Naskh). Each call first removes this
+ * rule's own marks, so a line can be decided again when the fonts change
+ * (ass_trilha_arabe_refazer_locked). */
 static void ass_trilha_arabe(ASS_Track *t, int de) {
   int i;
   for (i = de; i < t->n_events; i++) {
@@ -1096,11 +1122,10 @@ static void ass_trilha_arabe(ASS_Track *t, int de) {
     char *novo;
     if (!e->Text) continue;
     if ((novo = assrender_desmarcar_escrita(e->Text, ASS_ARABE_INI, ASS_ARABE_FIM))) { free(e->Text); e->Text = novo; }
-    if (assFonteRegistrada) estilo = assFamLocal.n ? assFamLocal.nomes[0] : "";
-    else if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) estilo = plainApl.font;
+    if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) estilo = plainApl.font;
     else if (e->Style >= 0 && e->Style < authoredStyleCount && authoredStyles) estilo = authoredStyles[e->Style].FontName;
     else if (e->Style >= 0 && e->Style < t->n_styles) estilo = t->styles[e->Style].FontName;
-    if (!assrender_arabe_sem_fonte(e->Text, estilo, ass_fam_tem, NULL)) continue;
+    if (!assrender_arabe_sem_fonte(e->Text, estilo, ass_fonte_estilo_nome, t, ass_fam_tem, NULL)) continue;
     if (!(novo = ass_marcar_arabe(e->Text))) continue;
     free(e->Text); e->Text = novo;
   }

@@ -128,6 +128,7 @@ char *assrender_desmarcar_escrita(const char *txt, const char *ini, const char *
 /* 1 = an Arabic letter of the line is under a font family `tem` says is not
  * loaded (the style's font, then each \fn; \fn alone and \r = the style's). */
 int  assrender_arabe_sem_fonte(const char *txt, const char *estilo,
+                               const char *(*fonte_estilo)(const char *nome, void *u), void *uEstilo,
                                int (*tem)(const char *familia, void *u), void *u);
 int  assrender_bytes_sao_fonte(const void *dados, size_t n);
 /* Le os arquivos de fonte de `dir` (so os que tem assinatura de fonte; o

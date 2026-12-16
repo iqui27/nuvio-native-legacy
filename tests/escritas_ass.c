@@ -15,6 +15,8 @@ static char *heb(const char *t) { return assrender_marcar_escrita(t, assrender_e
 static char *ara(const char *t) { return assrender_marcar_escrita(t, assrender_eh_arabe, "{\\fnA}", "{\\fn}"); }
 
 static int tem(const char *familia, void *u) { (void)u; return !strcmp(familia, "Adobe Arabic"); }
+static const char *semestilo(const char *nome, void *u) { (void)nome; (void)u; return NULL; }
+static const char *estiloalt(const char *nome, void *u) { (void)u; return !strcmp(nome, "Alt") ? "Adobe Arabic" : NULL; }
 
 int main(void) {
   char *m;
@@ -28,16 +30,18 @@ int main(void) {
   m = ara("\xd8"); assert(!m);                  // truncated UTF-8 is left alone
   /* Arabic under a font that is not loaded (community report 03/12/2026):
    * only "Adobe Arabic" is loaded here. */
-  assert(!assrender_arabe_sem_fonte(MARHABA, "Adobe Arabic", tem, NULL));       // the style's font is here
-  assert(assrender_arabe_sem_fonte(MARHABA, "Arial", tem, NULL));               // style font missing -> Inter
-  assert(!assrender_arabe_sem_fonte("Hello", "Arial", tem, NULL));              // no Arabic, nothing to do
-  assert(assrender_arabe_sem_fonte(MARHABA, NULL, tem, NULL));                  // unknown style
-  assert(!assrender_arabe_sem_fonte("{\\fnAdobe Arabic}" MARHABA, "Arial", tem, NULL));        // \fn to a loaded font
-  assert(assrender_arabe_sem_fonte("{\\fnArial\\b1}" MARHABA, "Adobe Arabic", tem, NULL));    // \fn to a missing one
-  assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\fn}" MARHABA, "Arial", tem, NULL)); // \fn alone = the style's
-  assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\r}" MARHABA, "Arial", tem, NULL));  // \r = the style's
-  assert(!assrender_arabe_sem_fonte("{\\fade(1,2)\\fs20}" MARHABA, "Adobe Arabic", tem, NULL)); // \fade/\fs are not \fn
-  assert(!assrender_arabe_sem_fonte("{\\fn" MARHABA, "Adobe Arabic", tem, NULL));            // unclosed block: ignored
+  assert(!assrender_arabe_sem_fonte(MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL));       // the style's font is here
+  assert(assrender_arabe_sem_fonte(MARHABA, "Arial", NULL, NULL, tem, NULL));               // style font missing -> Inter
+  assert(!assrender_arabe_sem_fonte("Hello", "Arial", NULL, NULL, tem, NULL));              // no Arabic, nothing to do
+  assert(assrender_arabe_sem_fonte(MARHABA, NULL, NULL, NULL, tem, NULL));                  // unknown style
+  assert(!assrender_arabe_sem_fonte("{\\fnAdobe Arabic}" MARHABA, "Arial", NULL, NULL, tem, NULL));        // \fn to a loaded font
+  assert(assrender_arabe_sem_fonte("{\\fnArial\\b1}" MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL));    // \fn to a missing one
+  assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\fn}" MARHABA, "Arial", NULL, NULL, tem, NULL)); // \fn alone = the style's
+  assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\r}" MARHABA, "Arial", NULL, NULL, tem, NULL));  // \r = the style's
+  assert(!assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Arial", estiloalt, NULL, tem, NULL));             // \rAlt resolves Alt
+  assert(assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Adobe Arabic", semestilo, NULL, tem, NULL));        // unknown/\r target loses Arabic
+  assert(!assrender_arabe_sem_fonte("{\\fade(1,2)\\fs20}" MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL)); // \fade/\fs are not \fn
+  assert(!assrender_arabe_sem_fonte("{\\fn" MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL));            // unclosed block: ignored
   /* Undo: a line decided again after the fonts change comes back as written. */
   { const char *orig = "{\\i1}" MARHABA " x " MARHABA;
     char *mk = assrender_marcar_escrita(orig, assrender_eh_arabe, "{\\fnA}", "{\\fn}"), *un;

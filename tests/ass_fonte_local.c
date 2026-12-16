@@ -176,6 +176,17 @@ int main(int argc,char **argv) {
     CHECK(current()==oracle(a,n,pickedMarked));
     style.overrides=0;pthread_mutex_lock(&assTrava);ass_plain_style_locked(&style);pthread_mutex_unlock(&assTrava);
     CHECK(current()==oracle(a,n,arabDoc)); }
+  /* An imported Arabic font that is merely registered does not replace the
+   * authored style while Subtitles > Style is off. The Arabic still has to
+   * fall back when the authored family is Latin-only. */
+  CHECK(assrender_fonte_local_transacao(argv[3],accept,NULL));
+  { char inactive[2400],inactiveStyle[2048],inactiveMarked[2400];
+    snprintf(inactiveStyle,sizeof inactiveStyle,header,face);size_t in=strlen(inactiveStyle);
+    snprintf(inactive,sizeof inactive,"%.*s العربية\n",(int)(in-1),inactiveStyle);
+    snprintf(inactiveMarked,sizeof inactiveMarked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(in-1),inactiveStyle);
+    CHECK(assrender_carregar(inactive,strlen(inactive),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,inactiveMarked)); }
+  CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));
   CHECK(assrender_fonte_local_transacao(path,accept,NULL));
   CHECK(assrender_carregar(doc,strlen(doc),1));ass_set_frame_size(assRenderer,640,360);CHECK(current()==variant);
   /* Cache OOM keeps the actual renderer intact and denies the commit callback. */
