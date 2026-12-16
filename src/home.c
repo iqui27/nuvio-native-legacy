@@ -185,9 +185,10 @@ typedef struct {
   // por fileira porque so as que vieram de catalogo de addon o tem.
   int verTudo;
   char base[NV_ADDON_URL_MAX], catId[96];   // a de CatFileira (addonurl.h)
-  // "movie" | "series" do CATALOGO. O `tipo` acima e a forma do card
-  // (retrato/deitado), que e outra coisa — nao da para deduzir um do outro.
-  char catTipo[8];
+  // Tipo do CATALOGO. O `tipo` acima e a forma do card (retrato/deitado),
+  // que e outra coisa — nao da para deduzir um do outro. 16 preserva tipos
+  // personalizados para o "Ver tudo" pedir o catalogo certo.
+  char catTipo[16];
   // Chave do catalogo desta fileira. Existe para o foco sobreviver a uma
   // republicacao: a descoberta agora publica a cada fileira que chega da rede,
   // e reencontrar por INDICE nao serve — uma fileira nova pode entrar no meio,

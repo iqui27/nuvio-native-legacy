@@ -10652,7 +10652,7 @@ static VtStore vtAddon;
  * uma tabela de enderecamento aberto para a posicao — varrer 14 mil itens com
  * strcmp por item era O(n^2) e travava a paginacao inteira na TV. vtNovaId faz
  * o mesmo para a lista em reconstrucao do recarregamento (item 3 da issue). */
-typedef struct { char id[64], tipo[8]; } VtId;
+typedef struct { char id[64], tipo[16]; } VtId;
 static VtId vtAddonId[VT_STORE_MAX];
 static VtId vtNovaId[VT_STORE_MAX];
 #define VT_ID_SLOTS VT_STORE_MAX

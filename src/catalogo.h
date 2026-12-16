@@ -148,7 +148,10 @@ typedef struct {
   // O cache em disco carrega sizeof(CatItem) no cabecalho e se invalida
   // sozinho com esta mudanca.
   char imdb[64];
-  char tipo[8];
+  // Tipo do item como o addon o publicou. 16 e nao 8: tipos de catalogo
+  // personalizados ("channels", "recommendr") tambem enderecam o /meta do
+  // proprio addon, e corta-los fazia o detalhe perguntar outro tipo.
+  char tipo[16];
   // Autoria do feed social, separada dos metadados do filme.
   char socialNome[96], socialSlug[128], socialAvatar[768], socialAcao[64];
   // Id do titulo no TMDB, quando a busca por imdb_id ja o resolveu (ver

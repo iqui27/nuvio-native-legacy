@@ -484,7 +484,7 @@ static int viewItem(int i,CatItem *out) {if (servidorAtivo) return i >= 0 && i <
 
 // O foco pertence ao titulo, nao ao indice: ocultar um filme pode trocar a
 // lista sem mudar seu tamanho. Chaves pequenas evitam guardar outro CatItem.
-typedef struct { char id[64], tipo[8]; long tmdb; } VtChave;
+typedef struct { char id[64], tipo[16]; long tmdb; } VtChave;
 static VtChave focoChave;
 static VtChave fluxoChaves[VT_UI_MAX];
 static int fluxoChavesN, fluxoPendente;

@@ -191,10 +191,10 @@ int main(void) {
   desc_vertudo_filtro(rec->base, rec->type, rec->catId, rec->genre); waitDone();
   assert(!desc_vertudo_erro() && desc_vertudo_n() == 1);
   assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
-  assert(desc_vertudo_item(0, &i) && !strcmp(i.imdb, "ttfixture"));
+  assert(desc_vertudo_item(0, &i) && !strcmp(i.imdb, "ttfixture") && !strcmp(i.tipo, "recommendr"));
   CatItem recInitial[1]; DescColecaoResultado recResult;
   assert(desc_colecao_inicial(rec, rec->base, nv_perfil_sessao_ler(), recInitial, 1, &recResult));
-  assert(!recResult.erro && recResult.n == 1 && !strcmp(recInitial[0].imdb, "ttfixture"));
+  assert(!recResult.erro && recResult.n == 1 && !strcmp(recInitial[0].imdb, "ttfixture") && !strcmp(recInitial[0].tipo, "recommendr"));
   assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
   assert(col_carregar("tests/fixtures/collections/new-tabs") == 1);
   folder = col_folder(0);
