@@ -77,6 +77,7 @@
 #include "arteescolha.h"
 #include "artereserva.h"
 #include "trailerapple.h"
+#include "traileryt.h"
 #include "home.h"
 #include "homeestado.h"
 #include "text.h"
@@ -1998,6 +1999,9 @@ int main(int argc, char **argv) {
   artehero_definir_escolha(arteesc_fundo, arteesc_logo);
   // Fonte "Apple TV" do destaque: a arte-chave que a busca do trailer traz.
   arte_fonte_definir_apple(trailerapple_arte);
+  // Local YouTube trailer resolver (Vetro trailer-resolver shard on port 8102).
+  traileryt_registrar();
+  traileryt_sondar();
   // A conta vem ANTES da UI: app_iniciar decide entre abrir na home e abrir no
   // login, e para decidir ele precisa saber se ha sessao gravada. (dados_iniciar
   // ja rodou la em cima, antes da janela — ver a nota do 4K.)
