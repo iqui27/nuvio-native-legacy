@@ -423,7 +423,7 @@ static int abrirConfirmacao(void) {
 static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT; }
 
 // --- 3 PERGUNTAS (d15-d21) -------------------------------------------------
-// Duracao (110/140/180 min), genero (os da base que sobram), epoca (desde
+// Duracao (100/110/140/180 min), genero (os da base que sobram), epoca (desde
 // 2000/2015/2020). Cada opcao so entra com ao menos um filme; o resultado e a
 // intersecao inclusiva das respostas ("Tanto faz" nao filtra). A base sao as
 // 12 Escolhas do Sense, como no Mix.
@@ -469,7 +469,8 @@ static int qConta(int k, int i, int *primeiro) {
 static void qRotulo(int k, char *dst, size_t cap) {
   dst[0] = 0;
   if (qFeito[k] == 2) { snprintf(dst, cap, "%s", i18n("Tanto faz")); return; }
-  if (k == 0) { char d[32]; duracaoTxt(qDur, d, sizeof d); snprintf(dst, cap, i18n("At\xc3\xa9 %s"), d); }
+  if (k == 0 && qDur == 100) snprintf(dst, cap, "%s", i18n("Curto para hoje"));
+  else if (k == 0) { char d[32]; duracaoTxt(qDur, d, sizeof d); snprintf(dst, cap, i18n("At\xc3\xa9 %s"), d); }
   else if (k == 1) snprintf(dst, cap, "%s", qGen);
   else snprintf(dst, cap, i18n("Desde %d"), qAno);
 }
@@ -520,8 +521,10 @@ static void qMudar(int i, int dir) {
 static void qPergunta(int k) {
   qIdx = k; qN = 0;
   if (k == 0) {
-    static const int D[3] = { 110, 140, 180 };
-    for (int i = 0; i < 3; i++) { qOpc[qN] = D[i]; if (qConta(0, qN, NULL) > 0) qN++; }
+    // 100 = «Curto para hoje» do A (dono, 15/12: entra no quiz do B), so com
+    // duracao conhecida e positiva, como as demais.
+    static const int D[4] = { 100, 110, 140, 180 };
+    for (int i = 0; i < 4; i++) { qOpc[qN] = D[i]; if (qConta(0, qN, NULL) > 0) qN++; }
   } else if (k == 1) {
     for (int j = 0; j < qBase.n && qN < PA_QOPC; j++) {
       const CatItem *c = itemDe(qBase.ids[j], NULL);

@@ -73,9 +73,9 @@ Pranchas em `images/explorar-jrbbs-agora` (72). Tudo verificado no app real numa
 
 Pendências para o dono:
 - (1) Resolvida: «Assistir» na ficha do B abre a página de título.
-- (2) Recomendação entregue em 15/12, esperando OK:
-  - Trazer «Fixar na Home» para o Mix.
-  - Trazer «Curto para hoje» (≤100 min) como opção do quiz.
+- (2) Recomendação aprovada pelo dono em 15/12 («ok»):
+  - Trazer «Fixar na Home» para o Mix — a fazer (fileira por perfil na Home, junto com O6-03 de `sensemix.c`).
+  - «Curto para hoje» (≤100 min) como opção do quiz — feito: 1:40 é a 1ª opção do relógio quando há filme; a trilha mostra «Curto para hoje». Verificado no app.
   - Deixar Climas fora.
   - Descartar vizinhança, «Ainda não vi», «Me surpreenda» e o quiz do A, que já são cobertos pelo B.
 
