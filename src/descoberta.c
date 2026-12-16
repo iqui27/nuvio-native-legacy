@@ -8505,7 +8505,10 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   { char vidBruto[256] = "";
     js_texto_raiz_em(p, f, "id", vidBruto, sizeof vidBruto);
     if (strlen(vidBruto) >= sizeof e->vid) e->vidClipado = 1;
-    snprintf(e->vid, sizeof e->vid, "%s", vidBruto); }
+    // A copia final usa a MESMA leitura segura em UTF-8 de sempre: cortar por
+    // byte solto partiria um caractere multibyte na fronteira e faria a mesma
+    // duplicata identica sair diferente nas duas copias.
+    js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid); }
   if (!nome[0]) js_texto_raiz_em(p, f, "title", nome, sizeof nome);
   if(cat_nome_episodio_arquivo(nome)) {
     char alternativo[1024] = "";
