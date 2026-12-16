@@ -30,6 +30,8 @@ void aiopair_close(void) { }
 int aiopair_state(char *s, size_t n) { if (n) s[0] = 0; return AIOPAIR_UNAVAILABLE; }
 int aiopair_expected_origin(char *o, size_t n) { snprintf(o, n, "%s", host); return o[0] != 0; }
 int aiopair_take(char *a, size_t n, char *o, size_t no) { (void)a; (void)n; (void)o; (void)no; return 0; }
+uint32_t aiopair_generation(void) { return 1u; }
+int aiopair_remaining_s(uint32_t agora) { (void)agora; return 270; }
 void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = .9f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { ajustes_acento(r, g, b); return .071f; }
 void plrui_material(GfxRect r, float radius, int modal, float a) { (void)r; (void)radius; (void)modal; (void)a; }
@@ -149,6 +151,8 @@ void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const
 }
 void teclado_mascarar(int v) { keyboardMasked = v; }
 void teclado_tipo(int tipo) { keyboardType = tipo; }
+void teclado_permitir_vazio(int permitir) { (void)permitir; }
+void teclado_segredo(int liga) { (void)liga; }
 int teclado_aberto(void) { return 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d, Uint32 a) { (void)d; (void)a; }
@@ -175,6 +179,8 @@ int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) retu
 void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; mockPhoneServer = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
@@ -453,6 +459,7 @@ int main(void) {
   assert(!strstr(capturedText, "pub.secret.invalid"));
 
   editState.statusCat->proxyForced = 1;
+  hub3Px.foco = HUB3_PX_ENABLED;
   capturedText[0] = 0; secoes();
   assert(strstr(capturedText, "proxy.forced"));
   foco = 0; acao(); assert(editReadBool("proxy.enabled", 0) == 1); // blocked!
@@ -498,11 +505,25 @@ int main(void) {
   assert(subModo == SUB_SAUDE_TESTE && reqHealth >= 1);
   aioui_evento(&esc); aioui_evento(&esc);
 
-  // 6. Community Safe Allowlisted Import (strips injected proxy secrets / services / parentConfig!)
+  // 6. Community Safe Allowlisted Import via HT-01/HT-02 preview modal (aio_template_merge strips injected proxy secrets / services / parentConfig and respects parentConfig inheritance!)
   foco = 1; acao(); waitWorker();
   assert(subModo == SUB_AV_COMMUNITY && reqCommunity == 1 && editState.communityList && editState.communityList->count == 2);
-  foco = 1; acao(); // import comm-safe
-  assert(editArrCount("appliedTemplates") == 1 && editArrCount("preferredLanguages") == 1);
+  foco = 1; acao(); // opens HT-01 preview modal without mutating draft yet
+  assert(hub4PerguntaAberta() && editArrCount("appliedTemplates") == 0);
+  {
+    SDL_Event evK = {0}; evK.type = SDL_KEYDOWN;
+    evK.key.keysym.sym = SDLK_RIGHT; aioui_evento(&evK);  /* Ver conflito */
+    evK.key.keysym.sym = SDLK_RETURN; aioui_evento(&evK); /* opens HT-02 for failover.timeout */
+    evK.key.keysym.sym = SDLK_RIGHT; aioui_evento(&evK);  /* Usar do template */
+    evK.key.keysym.sym = SDLK_RETURN; aioui_evento(&evK); /* returns to HT-01 preview */
+    evK.key.keysym.sym = SDLK_RETURN; aioui_evento(&evK); /* Aplicar ao rascunho */
+  }
+  assert(!hub4PerguntaAberta());
+  {
+    int64_t foMs = 0;
+    assert(editReadInt64("failover.timeout", &foMs, 0) && foMs == 11000);
+  }
+  assert(editArrCount("appliedTemplates") == 1 && editArrCount("preferredLanguages") == 0);
   assert(editState.draftJson && !strstr(editState.draftJson, "EVIL_PROXY_SECRET"));
   assert(!strstr(editState.draftJson, "EVIL_SVC_KEY") && !strstr(editState.draftJson, "EVIL_PARENT"));
   foco = 0; acao(); waitWorker(); // cycle category -> reloads formats
