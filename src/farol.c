@@ -2203,6 +2203,58 @@ void farol_fileiras_usuario_esquecer(void) {
   pthread_mutex_unlock(&travaUsr);
 }
 
+// escape percentual minimo do TSV: "%" precisa sair para a leitura ser
+// inversa exata; TAB/CR/LF precisam sair para nao virar campo/registro. So e
+// usado quando o id tem um desses separadores e a coluna extra "e" o marca.
+static int epVidHex(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+static int epVidSeparaTsv(const char *s) {
+  return s && strpbrk(s, "\t\r\n") != NULL;
+}
+static size_t epVidEscapeTam(const char *s) {
+  size_t n = 0;
+  for (; s && *s; s++) n += (*s == '%' || *s == '\t' || *s == '\r' || *s == '\n') ? 3 : 1;
+  return n;
+}
+static int epVidEscapar(const char *s, char *dst, size_t cap) {
+  static const char hex[] = "0123456789ABCDEF";
+  size_t u = 0;
+  if (!dst || !cap) return 0;
+  for (; s && *s; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == '%' || c == '\t' || c == '\r' || c == '\n') {
+      if (u + 3 >= cap) { dst[0] = 0; return 0; }
+      dst[u++] = '%'; dst[u++] = hex[c >> 4]; dst[u++] = hex[c & 15];
+    } else {
+      if (u + 1 >= cap) { dst[0] = 0; return 0; }
+      dst[u++] = (char)c;
+    }
+  }
+  dst[u] = 0;
+  return 1;
+}
+static int epVidDesescapar(const char *s, char *dst, size_t cap) {
+  size_t u = 0;
+  if (!dst || !cap) return 0;
+  for (; s && *s; s++) {
+    unsigned char c;
+    if (*s == '%') {
+      int hi = epVidHex(s[1]), lo = epVidHex(s[2]);
+      if (hi < 0 || lo < 0) { dst[0] = 0; return 0; }
+      c = (unsigned char)((hi << 4) | lo);
+      s += 2;
+    } else c = (unsigned char)*s;
+    if (u + 1 >= cap) { dst[0] = 0; return 0; }
+    dst[u++] = (char)c;
+  }
+  dst[u] = 0;
+  return 1;
+}
+
 static void usrCarregarSePrecisoLocked_(int perfil) {
   char dono[sizeof usrDono], nome[200], *txt, *p;
   int cur = -1;
@@ -2249,10 +2301,10 @@ static void usrCarregarSePrecisoLocked_(int perfil) {
       }
     } else if (!strncmp(p, "ITEM\t", 5) && cur >= 0 && usrFil[cur].nItens < FAROL_USR_FIL_ITENS) {
       FarolUsrItem *dst = &usrFil[cur].it[usrFil[cur].nItens];
-      char *cols[11] = {0};
+      char *cols[12] = {0};
       char *s = p + 5;
       int nc = 0;
-      while (nc < 11) {
+      while (nc < 12) {
         cols[nc++] = s;
         char *tb = strchr(s, '\t');
         if (!tb) break;
@@ -2276,9 +2328,17 @@ static void usrCarregarSePrecisoLocked_(int perfil) {
             dst->episodio = epE;
             if (nc >= 10 && cols[9] &&
                 strncmp(cols[9], IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) {
-              size_t nvid = strlen(cols[9]);
-              if (nvid < sizeof dst->epVid) snprintf(dst->epVid, sizeof dst->epVid, "%s", cols[9]);
-              else (void)idcanal_curto(cols[9], dst->epVid, sizeof dst->epVid);
+              char vidDisco[IDCANAL_LONGO_MAX + 1];
+              const char *vidLido = cols[9];
+              if (nc >= 12 && cols[11] && !strcmp(cols[11], "e")) {
+                if (!epVidDesescapar(cols[9], vidDisco, sizeof vidDisco)) vidLido = NULL;
+                else vidLido = vidDisco;
+              }
+              if (vidLido) {
+                size_t nvid = strlen(vidLido);
+                if (nvid < sizeof dst->epVid) snprintf(dst->epVid, sizeof dst->epVid, "%s", vidLido);
+                else (void)idcanal_curto(vidLido, dst->epVid, sizeof dst->epVid);
+              }
             }
             if (nc >= 11 && cols[10]) snprintf(dst->epNome, sizeof dst->epNome, "%s", cols[10]);
           }
@@ -2313,8 +2373,19 @@ static int usrGravarLocked_(void) {
     if (usrFil[k].ativa && usrFil[k].nItens > 0) ativos++;
   usrNomeArq_(nome, sizeof nome);
   if (!dados_gravar) return 0;
-  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS *
-                                 (sizeof(FarolUsrItem) + IDCANAL_LONGO_MAX + 32)) + 64;
+  size_t cap = (size_t)ativos * (384 + FAROL_USR_FIL_ITENS * (sizeof(FarolUsrItem) + 32)) + 64;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (!usrFil[k].ativa) continue;
+    for (int i = 0; i < usrFil[k].nItens; i++) {
+      const FarolUsrItem *it = &usrFil[k].it[i];
+      char longo[IDCANAL_LONGO_MAX + 1];
+      const char *ext;
+      if (!it->episodio) continue;
+      ext = idcanal_longo(it->epVid, longo, sizeof longo);
+      if (!strncmp(ext, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) continue;
+      cap += epVidEscapeTam(ext) + 2;
+    }
+  }
   char *buf = malloc(cap);
   if (!buf) return 0;
   size_t u = (size_t)snprintf(buf, cap, "SEQ\t%u\n", usrSeq);
@@ -2335,14 +2406,22 @@ static int usrGravarLocked_(void) {
         // O apelido "~c:" e so um endereco na tabela da sessao. No disco vai o
         // id externo inteiro; na releitura ele volta pela tabela para caber no
         // epVid[64] sem perder a identidade publicada pelo addon.
-        char longo[IDCANAL_LONGO_MAX + 1];
+        char longo[IDCANAL_LONGO_MAX + 1], escapado[3 * IDCANAL_LONGO_MAX + 1];
         const char *epVidDisco = idcanal_longo(it->epVid, longo, sizeof longo);
+        const char *marcaEscape = "";
         if (!strncmp(epVidDisco, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1)) epVidDisco = "";
+        if (epVidSeparaTsv(epVidDisco)) {
+          if (!epVidEscapar(epVidDisco, escapado, sizeof escapado)) epVidDisco = "";
+          else {
+            epVidDisco = escapado;
+            marcaEscape = "e";
+          }
+        }
         w = snprintf(buf + u, cap - u,
-                     "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+                     "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n",
                      it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,
                      it->genero, it->meta, it->temporada, it->episodio,
-                     epVidDisco, it->epNome);
+                     epVidDisco, it->epNome, marcaEscape);
       } else {
         w = snprintf(buf + u, cap - u, "ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
                      it->imdb, it->tipo, it->titulo, it->poster, it->backdrop,

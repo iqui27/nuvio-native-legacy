@@ -543,7 +543,8 @@ static int test_mix_apelido_id_longo_nao_persiste(void) {
   CatItem serie;
   preencherItem(&serie, "kitsu:41370", "series", "Anime Kitsu", "Ação", "2021", "12");
   carregarLoteSimples(&serie, 1);
-  const char *idLongo = "addon:012345678901234567890123456789012345678901234567890123456789";
+  const char *idLongo = "addon:01234567890123456789012345678901234567890123456789012345\tfim";
+  const char *idLongoDisco = "addon:01234567890123456789012345678901234567890123456789012345%09fim";
   FarolUsrItem itens[1];
   memset(itens, 0, sizeof itens);
   snprintf(itens[0].imdb, sizeof itens[0].imdb, "kitsu:41370");
@@ -562,10 +563,10 @@ static int test_mix_apelido_id_longo_nao_persiste(void) {
   for (int i = 0; i < 8; i++)
     if (s_arqs[i].usado && strstr(s_arqs[i].corpo, "ROW\t")) arq = i;
   char linhaDisco[256];
-  snprintf(linhaDisco, sizeof linhaDisco, "\t1\t5\t%s\tEpisódio longo\n", idLongo);
+  snprintf(linhaDisco, sizeof linhaDisco, "\t1\t5\t%s\tEpisódio longo\te\n", idLongoDisco);
   OK(arq >= 0 && strstr(s_arqs[arq].corpo, linhaDisco) &&
      !strstr(s_arqs[arq].corpo, IDCANAL_PREFIXO),
-     "gravação preserva o ID externo inteiro, nunca o apelido da sessão");
+     "gravação preserva o ID externo inteiro escapado, nunca o apelido da sessão");
 
   // Uma linha gravada por uma versão que ainda persistia o apelido também não
   // pode ressuscitar "~c:" depois do reinício: as coordenadas ficam, o id some.
@@ -600,8 +601,8 @@ static int test_mix_apelido_id_longo_nao_persiste(void) {
   // epVid volta a ser o apelido curto, mas agora registrado e expansível.
   snprintf(legado, sizeof legado,
            "SEQ\t1\nROW\t%s\tAtual\n"
-           "ITEM\tkitsu:41370\tseries\tAnime Kitsu\t\t\tAção\tmeta\t1\t5\t%s\tEpisódio longo\n",
-           chave, idLongo);
+           "ITEM\tkitsu:41370\tseries\tAnime Kitsu\t\t\tAção\tmeta\t1\t5\t%s\tEpisódio longo\te\n",
+           chave, idLongoDisco);
   OK(dados_gravar(nomeArq, legado), "injeta linha atual com ID externo inteiro");
   s_perfil = 2;
   (void)farol_fileira_usuario_n();
@@ -621,7 +622,7 @@ static int test_mix_apelido_id_longo_nao_persiste(void) {
   char expandido[IDCANAL_LONGO_MAX + 1];
   OK(ft == 1 && fe == 5 && fvid[0] &&
      !strcmp(idcanal_longo(fvid, expandido, sizeof expandido), idLongo),
-     "ID externo inteiro volta expansível depois do reinício");
+     "ID externo inteiro com separador volta expansível depois do reinício");
   return 0;
 }
 
