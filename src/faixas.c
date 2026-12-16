@@ -2085,14 +2085,22 @@ static void legendaPreDownload(void) {
     if (l) legenda_pre_baixar(l->url);
   }
 }
+// #777: copia dos rotulos de addon para a decisao regional. Estatico e um so
+// para a automatica e a temporaria: as duas rodam no fio principal, nunca uma
+// dentro da outra, e 16 KB por funcao na PILHA da TV (128 KB no fio da LG/
+// Tizen) pesava. Preenchido so com preferencia regional — sem ela o nome nao
+// entra na conta e o custo e zero.
+static char legAddRotulos[LEG_MAX][sizeof ((Legenda *)0)->rotulo];
+
 static void legendaAutomatica(Uint32 agora) {
   const char *emb[NV_FAIXA_MAX], *add[LEG_MAX], *audio, *pref;
+  const char *embRot[NV_FAIXA_MAX], *addRot[LEG_MAX];   // #777: regiao so no nome
   const VideoFaixa *fa;
   const CatItem *ci;
   const LegMem *mt;
   char tit[64], addIdiomas[LEG_MAX][sizeof ((Legenda *)0)->idioma];
   int tipos[NV_FAIXA_MAX], formatos[NV_FAIXA_MAX];
-  int nEmb, nAdd = 0, embFechado, addFechado = 1, i, r, soForcada, origem, forcadaAuto;
+  int nEmb, nAdd = 0, embFechado, addFechado = 1, i, r, soForcada, origem, forcadaAuto, regionalPref;
   Uint32 passou;
   if (!legAuto || aberta || !player_aberto() || !player_com_video()) return;
   // Canal ao vivo nao tem legenda de addon nem idioma no arquivo que valha.
@@ -2118,9 +2126,11 @@ static void legendaAutomatica(Uint32 agora) {
   // Faixa de LETREIROS/FORCADA nunca liga como a legenda inteira: nao traduz
   // o dialogo, e ligada pela preferencia parece legenda quebrada. #287: ela so
   // liga quando o AUDIO ja esta no idioma da legenda (ling_legenda_auto_tipo).
+  regionalPref = ling_prefere_regional(pref);
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
     emb[i] = f ? f->idioma : "";
+    embRot[i] = f ? (f->nome[0] ? f->nome : f->rotulo) : "";  // webOS: a sonda guarda o nome em nome, o rotulo da TV e so o idioma
 #ifdef NV_TB_QUEIMA
     // Burned in (tbburn.h): every burnable ASS track is out of Main's pick.
     if (video_tpk_leg_oculta(i)) emb[i] = "zxx";
@@ -2150,6 +2160,12 @@ static void legendaAutomatica(Uint32 agora) {
       const Legenda *l = addons_legenda(i);
       snprintf(addIdiomas[i], sizeof addIdiomas[i], "%s", l ? l->idioma : "");
       add[i] = addIdiomas[i];
+      // Copia como o idioma: a lista do addon pode mudar no fio de busca no
+      // meio da decisao, e um ponteiro solto leria o titulo anterior.
+      if (regionalPref) {
+        snprintf(legAddRotulos[i], sizeof legAddRotulos[i], "%s", l ? l->rotulo : "");
+        addRot[i] = legAddRotulos[i];
+      }
     }
   }
   if (passou >= FX_AUTO_FIM_MS) embFechado = addFechado = 1;
@@ -2216,8 +2232,10 @@ static void legendaAutomatica(Uint32 agora) {
       return;
     }
   }
-  r = ling_legenda_auto_fmt2(pref, audio, forcadaAuto, ajustes_legenda_evitar_sdh(),
-                             emb, tipos, formatos, nEmb, embFechado, add, nAdd, addFechado);
+  r = ling_legenda_auto_fmt3(pref, audio, forcadaAuto, ajustes_legenda_evitar_sdh(),
+                             emb, tipos, formatos, regionalPref ? embRot : NULL, nEmb, embFechado,
+                             add, regionalPref ? addRot : NULL, nAdd, addFechado,
+                             legauto_midia(video_url_atual()));
   if (ajustes_legenda_evitar_sdh() && r >= 0 && r < nEmb &&
       tipos[r] == LING_LEG_SDH)
     r = LING_AUTO_NADA;
@@ -4465,10 +4483,11 @@ static void faixas_desenharCorpo_(Uint32 agora) {
 // desligar (ligar = 0): so desliga a que ESTA funcao ligou e ninguem trocou.
 int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   const char *emb[NV_FAIXA_MAX], *add[LEG_MAX], *lista[3], *audio, *pref;
+  const char *embRot[NV_FAIXA_MAX], *addRot[LEG_MAX];   // #777: regiao so no nome
   const VideoFaixa *fa;
   const CatItem *ci;
   char tit[64], addIdiomas[LEG_MAX][sizeof ((Legenda *)0)->idioma];
-  int tipos[NV_FAIXA_MAX], nEmb, nAdd = 0, nl, i, k, r = LING_AUTO_NADA, origem, evitaSdh;
+  int tipos[NV_FAIXA_MAX], nEmb, nAdd = 0, nl, i, k, r = LING_AUTO_NADA, origem, evitaSdh, regionalPref;
   if (!ligar) {
     if (!legTempDona) return -1;
     legTempDona = 0; legTempDesde = 0;
@@ -4490,11 +4509,14 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
                             legmem_ultima(), &origem);
   if (!pref || !pref[0] || !strcasecmp(pref, "none")) pref = ling_legenda();
   nl = legtemp_idiomas(pref, idiomaApp, audio, lista);
+  regionalPref = 0;
+  for (k = 0; k < nl; k++) regionalPref |= ling_prefere_regional(lista[k]);
   nEmb = video_n_legenda();
   if (nEmb > NV_FAIXA_MAX) nEmb = NV_FAIXA_MAX;
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
     emb[i] = (!f || codecImagem(f->codec)) ? "" : f->idioma;
+    embRot[i] = f ? (f->nome[0] ? f->nome : f->rotulo) : "";  // webOS: a sonda guarda o nome em nome, o rotulo da TV e so o idioma
     tipos[i] = !f ? LING_LEG_COMUM : f->tipoLeg ? f->tipoLeg : f->letreiro ? LING_LEG_LETREIROS : LING_LEG_COMUM;
   }
   if (ci && ci->imdb[0]) {
@@ -4506,12 +4528,19 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
       int fora = !l || (evitaSdh && (ling_nome_sdh(l->arquivo) || ling_nome_sdh(l->rotulo)));
       snprintf(addIdiomas[i], sizeof addIdiomas[i], "%s", fora ? "" : l->idioma);
       add[i] = addIdiomas[i];
+      if (regionalPref) {
+        snprintf(legAddRotulos[i], sizeof legAddRotulos[i], "%s", l && !fora ? l->rotulo : "");
+        addRot[i] = legAddRotulos[i];
+      }
     }
   }
   // A legenda INTEIRA do idioma (forcadaAuto 0: com o som mudo a pessoa nao
   // ouve o dialogo, a forcada nao serve), com as listas como estao agora.
   for (k = 0; k < nl && r < 0; k++)
-    r = ling_legenda_auto_tipo2(lista[k], "", 0, evitaSdh, emb, tipos, nEmb, 1, add, nAdd, 1);
+    r = ling_legenda_auto_fmt3(lista[k], "", 0, evitaSdh, emb, tipos, NULL,
+                               regionalPref ? embRot : NULL, nEmb, 1,
+                               add, regionalPref ? addRot : NULL, nAdd, 1,
+                               legauto_midia(video_url_atual()));
   if (r < 0) {
     printf("[legenda] temporaria: nada a ligar (%d embutida(s), %d de addon)\n", nEmb, nAdd); fflush(stdout);
     // Busca de addons ainda aberta (a automatica espera reserva alem do SDH):
@@ -4519,6 +4548,28 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
     // fechada, senao o player aposenta o pedido e a faixa que chega durante
     // o replay nunca entra.
     return (legAuto && legAutoSemComum) ? 0 : -1;
+  }
+  // #777 + #1096: com a preferencia REGIONAL o nome entra na pontuacao do
+  // fmt3, e a reserva sem extras poderia vencer a especifica do video pelo
+  // nome — o fmt3 nao sabe o que e reserva. A temporaria aplica o fmt3
+  // direto, entao refaz o desempate de addon com a regra inteira do
+  // legauto_escolher, a mesma da automatica. Sem preferencia regional a
+  // ordem da lista ja protegia a especifica, e nada aqui muda.
+  if (regionalPref && r >= nEmb && nAdd > 1 && ling_prefere_regional(lista[k - 1])) {
+    Legenda *v = malloc(sizeof *v * LEG_MAX);
+    if (v) {
+      int nv = addons_legendas_copiar(v, nAdd, NULL, NULL);
+      int b = nv > 0 ? legauto_escolher(v, nv, lista[k - 1], legauto_midia(video_url_atual()), NULL, 0, 0) : -1;
+      if (b >= 0 && b < nv) {
+        const char *esc = v[b].url;
+        int z;
+        for (z = 0; z < nAdd; z++) {
+          const Legenda *l = addons_legenda(z);
+          if (l && !strcmp(l->url, esc)) { r = nEmb + z; break; }
+        }
+      }
+      free(v);
+    }
   }
   printf("[legenda] temporaria: liga %s %d ('%s')\n", r < nEmb ? "embutida" : "addon",
          r < nEmb ? r : r - nEmb, lista[k - 1]);
