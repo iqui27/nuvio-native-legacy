@@ -2485,23 +2485,33 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           int d1 = 0, d2 = 0, n1 = 0, n2 = 0;
           if (!irmao || !irmao->vid[0]) continue;
           if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
+          // Vid que enche o buffer pode ter sido CORTADO pelo parser no meio
+          // de um numero ou de um sufixo — a forma visivel nao e a publicada.
+          // Na duvida nao e evidencia nem conflito.
+          if (strlen(irmao->vid) >= sizeof irmao->vid - 1) continue;
           r = irmao->vid + lb + 1;
-          // Grafia canonica ou nada: zero a esquerda ("01:004") ou numero que
-          // nao cabe em int nao comprovam formato textual nenhum — o que o
-          // servidor espera pode ser a grafia exata, e na duvida o
-          // comportamento e o de sempre.
           { const char *q = r;
             while (*r >= '0' && *r <= '9') { if (d1 < 9) n1 = n1 * 10 + (*r - '0'); r++; d1++; }
-            if (d1 > 9 || (d1 > 1 && *q == '0')) { conflito = 1; break; } }
+            (void)q; }
           if (!d1) continue;                            // opaco: nao e sinal
           if (!*r) {
+            // Absoluto com grafia canonica: zero a esquerda ou estouro nao
+            // comprovam formato textual — ambiguo, nao e sinal nem conflito.
+            const char *q = irmao->vid + lb + 1;
+            if (d1 > 9 || (d1 > 1 && *q == '0')) continue;
             vistoabs = 1;
             if (vistote) conflito = 1;                  // misturou os dois formatos
           } else if (*r == ':') {
             const char *r2 = r + 1, *q2 = r2;
             while (*r2 >= '0' && *r2 <= '9') { if (d2 < 9) n2 = n2 * 10 + (*r2 - '0'); r2++; d2++; }
-            if (d2 > 9 || (d2 > 1 && *q2 == '0')) { conflito = 1; break; }
             if (d2 && !*r2) {
+              // A guarda de grafia so vale para cauda LIMPA: "<num>:<lixo>"
+              // ("1:004-extra") e ambiguo e nao derruba sinal valido de
+              // outro irmao. Com cauda limpa, zero a esquerda ou estouro
+              // nao comprovam formato — tambem ambiguo.
+              const char *q1 = irmao->vid + lb + 1;
+              if (d1 > 9 || d2 > 9 || (d1 > 1 && *q1 == '0') || (d2 > 1 && *q2 == '0'))
+                continue;
               // so comprova o formato se os numeros sao os das coordenadas
               // publicadas do proprio episodio; senao e ambiguo
               if (n1 == irmao->temporada && n2 == irmao->episodio) {
@@ -2516,6 +2526,11 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
         else if (!conflito && vistoabs) formato = 0;
         else formato = 0;   // sem sinal ou conflito: comportamento anterior
       }
+      // Id cortado e pior que nenhum: sem caber inteiro nao se devolve nada —
+      // um sufixo truncado ("...:1:10" virando "...:1:1") escolhe OUTRO episodio.
+      { int precisa = formato == 1 ? snprintf(NULL, 0, "%s:%d:%d", base, t, e)
+                                   : snprintf(NULL, 0, "%s:%d", base, e);
+        if ((unsigned)precisa >= tam) return 0; }
       if (formato == 1) snprintf(dst, tam, "%s:%d:%d", base, t, e);
       else snprintf(dst, tam, "%s:%d", base, e);
       return 1;

@@ -122,6 +122,40 @@ int main(void) {
     printf("11c numero irrepresentavel:%s\n", vid);
     assert(!strcmp(vid, "kartoons:abc123:5")); }
 
+  // 11d. SUFIXO OPACO com zeros ("1:004-extra") NAO derruba sinal valido de
+  // outro irmao — a cauda e lixo, ambiguo, nem sinal nem conflito.
+  { CatEp v[] = {ep(1, 4, "kartoons:abc123:1:4"), ep(1, 2, "kartoons:abc123:1:004-extra"), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 3);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11d sufixo opaco+zeros:   %s\n", vid);
+    assert(!strcmp(vid, "kartoons:abc123:1:5")); }
+
+  // 11e. VID CHEIO (63 chars = buffer do parser) pode estar cortado no meio do
+  // numero — nao e evidencia: comportamento anterior.
+  { char cheio[80]; strcpy(cheio, "kartoons:");
+    while (strlen(cheio) < 60) strcat(cheio, "x");
+    strcat(cheio, "1:4");   // exatamente 63+? ajusta abaixo
+    cheio[63] = 0;          // corta no tamanho maximo do buffer vid[64]
+    // garante que termina em algo que pareceria numero se cortado
+    CatEp v[] = {ep(1, 4, cheio), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 2);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11e vid cheio 63:         %s\n", vid);
+    assert(!strcmp(vid, "kartoons:abc123:5")); }
+
+  // 11f. TRUNCAMENTO: base longa demais para o buffer de destino — o fallback
+  // falha (0) em vez de devolver id cortado que escolheria outro episodio.
+  { CatEp v[] = {ep(1, 4, "kartoons:abc123:1:4"), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 2);
+    char curto[15];   // "kartoons:abc123:1:5" precisa de 20 bytes: nao cabe
+    int okc = cat_id_stream(0, 1, 5, curto, sizeof curto);
+    printf("11f buffer curto:         ok=%d vid='%s'\n", okc, okc ? curto : "-");
+    assert(!okc);   // sem caber inteiro nao se devolve nada — truncado escolheria outro ep
+    // e com buffer suficiente o mesmo caso continua funcionando
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    assert(!strcmp(vid, "kartoons:abc123:1:5"));
+  }
+
   // 12. IMDb inalterado; especial nao-imdb continua sem invencao; filme inteiro
   { titulo("tt1234567", NULL, 0);
     assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
