@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 read -r -a SDLF <<< "$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)"
 if [ "$(uname -s)" = Darwin ]; then
-  GC=(-Wl,-dead_strip)
+  GC=(-Wl,-dead_strip -Wl,-undefined,dynamic_lookup)
 else
   GC=(-Wl,--gc-sections)
 fi
