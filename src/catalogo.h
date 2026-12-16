@@ -232,6 +232,16 @@ typedef struct {
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
   CatServidorUserData servidorUserData;
   unsigned char filler, recap;
+  // O MESMO par (temporada, episodio) veio publicado mais de uma vez no /meta
+  // com ids DIFERENTES — o addon se contradiz e nenhum formato pode ser
+  // inferido a partir dai. So anotacao: o id explicito escolhido (o primeiro)
+  // e a deduplicacao nao mudam. Duplicata identica nao marca.
+  unsigned char vidFormatoConflito;
+  // O id original do /meta era MAIOR que vid[] e esta copia e um CORTE —
+  // medido no parser com o valor decodificado ainda inteiro, nao adivinhado
+  // pelo buffer cheio. Id completo de exatamente 63 bytes NAO marca: cabe
+  // inteiro e e evidencia normal.
+  unsigned char vidClipado;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);
