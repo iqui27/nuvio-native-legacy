@@ -35,7 +35,6 @@ char *dados_caminho(char *d, unsigned t, const char *n) { (void)d;(void)t;(void)
 int   dados_apagar(const char *n)     { (void)n; return 0; }
 const char *dados_dir(void)           { return nvt(""); }
 int xtream_e_id(const char *id) { (void)id; return 0; }
-int ajustes_guia_dias(void) { return 0; }
 int xtepg_faixa(const char *id, time_t de, time_t ate, EpgProg *out, int cap) {
   (void)id; (void)de; (void)ate; (void)out; (void)cap; return 0;
 }

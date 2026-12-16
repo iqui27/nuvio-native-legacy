@@ -8,9 +8,7 @@ source = Path('src/pausao.c').read_text()
 request = source.split('  // As notas tambem', 1)[1].split('  // Os comentarios', 1)[0]
 request = request[request.index('\n'):]
 ratings = source.split('  { int f, cru[EX_NFONTES];', 1)[1].split('    notasui_modo_icone(1);', 1)[0]
-# The extracted block measures against the real column width of the pause panel.
-col_w = next(line for line in source.splitlines() if line.startswith('#define P3_COL_W'))
-prelude = col_w + r'''
+prelude = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
