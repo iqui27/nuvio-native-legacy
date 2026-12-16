@@ -82,8 +82,15 @@ int dados_apagar(const char *nome) {
 }
 
 static void resetarArmazenamento(void) {
+  int perfil = s_perfil;
   memset(s_arqs, 0, sizeof s_arqs);
   s_falharGravacao = 0;
+  /* farol.c mantem as fileiras em cache por perfil; troca uma vez para
+     descartar o estado do teste anterior e volta com o armazenamento vazio. */
+  s_perfil = perfil + 1;
+  (void)farol_fileira_usuario_n();
+  s_perfil = perfil;
+  (void)farol_fileira_usuario_n();
 }
 
 // ---------------- stubs requeridos por catalogo.c / farol.c / senseacao.c ---
@@ -166,6 +173,30 @@ int video_faixa_dts(const VideoFaixa *f) { (void)f; return 0; }
 int video_tem_dolby_vision(void) { return 0; }
 const char *video_hdr(void) { return "none"; }
 int farolsonda_estado(FarolSonda *out) { if (out) memset(out, 0, sizeof *out); return 1; }
+void sensebyok_esquecer_tudo(void) {}
+int sensesofa_ativo(void) { return 0; }
+const char *sensesofa_explicacao(void) { return ""; }
+int sensesofa_politica_copiar(void *dst) { (void)dst; return 0; }
+int ajustes_cw_concluido(void) { return 0; }
+void desc_recompor_farol(void) {}
+void desc_recompor_farol_agendar(void) {}
+void faroldica_regras_atualizadas(void) {}
+int32_t farolgosto_peso(const FarolGosto *g, int dim, int32_t id, uint16_t dia) {
+  (void)g; (void)dim; (void)id; (void)dia; return 0;
+}
+uint16_t farolsinal_dia_atual(void) { return 0; }
+int farolsinal_pessoa_nome(int32_t id, char *dst, size_t cap) {
+  (void)id; if (dst && cap) dst[0] = 0; return 0;
+}
+int farolsinal_tema_nome(int32_t id, char *dst, size_t cap) {
+  (void)id; if (dst && cap) dst[0] = 0; return 0;
+}
+void ilhaacao_abrir_sessao(void) {}
+const char *ling_audio(void) { return "pt"; }
+const char *ling_audio_preferido(void) { return "pt"; }
+const char *mapa_tema_nome(const char *kw) { (void)kw; return ""; }
+int perfil_ajustes_travados(void) { return 0; }
+int perfil_infantil(int perfil) { (void)perfil; return 0; }
 const char *atualizacao_nova(void) { return ""; }
 void stream_farol_fatos(int *a, int *b, int *c, int *d, int *e, int *f,
                         int *g, int *h, int *i, int *j, int *k, int *l) {
@@ -536,6 +567,74 @@ static int test_farol_fixar_estrito_e_restart(void) {
   return 0;
 }
 
+static int test_farol_substituir_tag_atomica(void) {
+  resetarArmazenamento();
+  s_perfil = 1; s_conta = "conta-a"; s_infantil = 0; s_seguro = 0;
+
+  CatItem base[2];
+  preencherItem(&base[0], "ttmixa", "movie", "Mix A", "Drama", "2001", "12");
+  preencherItem(&base[1], "ttmixb", "movie", "Mix B", "Comédia", "2002", "12");
+  carregarLoteSimples(base, 2);
+
+  FarolUsrItem a[2], b[2];
+  memset(a, 0, sizeof a); memset(b, 0, sizeof b);
+  for (int i = 0; i < 2; i++) {
+    snprintf(a[i].imdb, sizeof a[i].imdb, "%s", base[i].imdb);
+    snprintf(a[i].tipo, sizeof a[i].tipo, "%s", base[i].tipo);
+    snprintf(a[i].titulo, sizeof a[i].titulo, "%s", base[i].titulo);
+    b[i] = a[i];
+  }
+  b[0] = a[1]; b[1] = a[0];
+  char idsA[2][64], idsB[2][64];
+  for (int i = 0; i < 2; i++) {
+    snprintf(idsA[i], sizeof idsA[i], "%s", a[i].imdb);
+    snprintf(idsB[i], sizeof idsB[i], "%s", b[i].imdb);
+  }
+
+  char chave[64] = "", chave2[64] = "";
+  OK(farol_fileira_usuario_gravar_tag("Mix surpresa", "mix-teste", a, 2,
+                                      chave, sizeof chave) == FAROL_USR_OK && chave[0],
+     "grava a primeira fileira da tag");
+  OK(farol_fileira_usuario_tag_confere_imdb("mix-teste", idsA, 2),
+     "tag confere com a grade inicial");
+  OK(farol_fileira_usuario_gravar_tag("Mix surpresa", "mix-teste", b, 2,
+                                      chave2, sizeof chave2) == FAROL_USR_OK &&
+     !strcmp(chave, chave2), "substituicao preserva a chave");
+  OK(farol_fileira_usuario_n() == 1, "substituicao nao duplica a fileira");
+  OK(farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2) &&
+     !farol_fileira_usuario_tag_confere_imdb("mix-teste", idsA, 2),
+     "tag passa a conferir com a grade nova");
+
+  char lidos[2][64];
+  memset(lidos, 0, sizeof lidos);
+  OK(cat_fileira_imdb(chave, lidos, 2, 64) == 2 &&
+     !strcmp(lidos[0], idsB[0]) && !strcmp(lidos[1], idsB[1]),
+     "catalogo mostra a grade substituida");
+
+  s_falharGravacao = 1;
+  OK(farol_fileira_usuario_gravar_tag("Mix surpresa", "mix-teste", a, 2,
+                                      chave2, sizeof chave2) == FAROL_USR_FALHA_GRAVAR,
+     "falha de gravacao recusa a substituicao");
+  OK(farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
+     "falha preserva a grade anterior no perfil");
+  memset(lidos, 0, sizeof lidos);
+  OK(cat_fileira_imdb(chave, lidos, 2, 64) == 2 &&
+     !strcmp(lidos[0], idsB[0]) && !strcmp(lidos[1], idsB[1]),
+     "falha preserva a grade anterior na Home");
+  s_falharGravacao = 0;
+
+  s_perfil = 2;
+  OK(!farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
+     "tag do perfil A nao confere no perfil B");
+  s_perfil = 1;
+  OK(farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
+     "tag volta a conferir no perfil A");
+  OK(farol_fileira_usuario_remover_tag("mix-teste") == 1 &&
+     !farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
+     "remover por tag tira a fileira certa");
+  return 0;
+}
+
 static int test_mix_apelido_id_longo_nao_persiste(void) {
   resetarArmazenamento();
   s_perfil = 1; s_conta = "conta-a"; s_infantil = 0; s_seguro = 0;
@@ -739,6 +838,7 @@ static int test_fixar_home_cheia(void) {
   return 0;
 }
 
+#ifndef TEST_FAROL_ONLY
 static int test_senseacao_mix_frases_e_fluxo(void) {
   resetarArmazenamento();
   s_perfil = 1; s_infantil = 0; s_seguro = 0;
@@ -799,6 +899,7 @@ static int test_senseacao_mix_frases_e_fluxo(void) {
   senseacao_encerrar();
   return 0;
 }
+#endif
 
 int main(void) {
   if (test_anos90_limites()) return 1;
@@ -806,11 +907,14 @@ int main(void) {
   if (test_singleton_e_esgotamento_sem_repeticao()) return 1;
   if (test_series_episodios_e_revalidacao()) return 1;
   if (test_farol_fixar_estrito_e_restart()) return 1;
+  if (test_farol_substituir_tag_atomica()) return 1;
   if (test_mix_apelido_id_longo_nao_persiste()) return 1;
   int falhas = test_fileira_janela_e_conta();
   falhas |= test_fixar_home_cheia();
   if (falhas) return 1;
+#ifndef TEST_FAROL_ONLY
   if (test_senseacao_mix_frases_e_fluxo()) return 1;
+#endif
   printf("sense_mixes: ok\n");
   return 0;
 }

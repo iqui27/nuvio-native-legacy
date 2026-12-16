@@ -9306,10 +9306,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (sNc >= 2) farolcompara_abrir_titulos(sComp, sNc, NULL, 0);
   }
   {
-    char sTela[48] = "";
+    char sTela[64] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
+      else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
+      else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
       else if (!strcmp(sTela, "gosto")) {   /* D8-09: Seu gosto */
         ajustes_abrir_no_gosto();
         if (tela == TELA_AJUSTES) ajustes_iniciar();

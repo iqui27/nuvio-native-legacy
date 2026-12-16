@@ -730,6 +730,8 @@ static time_t          senseSaudeUltTs;
 static SpSenseRow      senseSaudeRows[SPSENSE_SAUDE_MAX + 5];
 static int             senseSaudeRowsN;
 static int             senseSaudeAcoesRow = 3;
+static char            senseMudouChave[64];
+static int             senseMudouHdr;
 
 static SenseMov movimentoCartas = { .alvo = -1 };
 static Uint32 senseTrocaT;
@@ -788,6 +790,14 @@ static void reconstruirSenseSaude(void) {
      Sense mudou" com Desfazer. So as acoes recebem foco. */
   { int nOk = 0, nOut = 0;
     senseSaudeRowsN = 0;
+    senseMudouChave[0] = 0;
+    senseMudouHdr = 0;
+    for (int i = 0; i < senseSaudeN; i++)
+      if (senseSaude[i].origem == SENSE_SAUDE_ADDON && senseSaude[i].quarentena && senseSaude[i].chave[0]) {
+        snprintf(senseMudouChave, sizeof senseMudouChave, "%s", senseSaude[i].chave);
+        break;
+      }
+    if (!senseMudouChave[0] && farolacao_rede_hdr_desligado_ativo()) senseMudouHdr = 1;
     senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_HERO, -1, 56.0f };
     senseSaudeAcoesRow = senseSaudeRowsN;
     senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_RESUMO, -1, 187.0f };
@@ -967,13 +977,22 @@ static float senseAltLinha(int i) {
   return 65.0f;
 }
 
-static void senseDesfazerSaude(void) {
-  if (farolacao_rede_hdr_desligado_ativo()) (void)farolacao_rede_desfazer_hdr();
-  for (int i = 0; i < addons_n(); i++) {
-    char ch[ADDONSTATS_CHAVE_N];
-    if (addons_chave_estatistica(i, ch) && farolacao_addon_isolado(ch, NULL))
-      farolacao_addon_desfazer(ch);
+int spainel_sense_desfazer_saude_alvo(const char *chave, int hdr) {
+  /* O cartao descreve uma intervencao por vez. O alvo vem do cartao e e
+     revalidado aqui: uma quarentena nova nunca herda o Desfazer da anterior. */
+  if (chave && chave[0]) {
+    if (!farolacao_addon_isolado(chave, NULL)) return 0;
+    return farolacao_addon_desfazer(chave);
   }
+  if (hdr) {
+    if (!farolacao_rede_hdr_desligado_ativo()) return 0;
+    return farolacao_rede_desfazer_hdr();
+  }
+  return 0;
+}
+static void senseDesfazerSaude(void) {
+  if (senseMudouChave[0]) (void)spainel_sense_desfazer_saude_alvo(senseMudouChave, 0);
+  else if (senseMudouHdr) (void)spainel_sense_desfazer_saude_alvo(NULL, 1);
 }
 void spainel_sense_desfazer_saude(void) { senseDesfazerSaude(); }   /* D8-09: o Desfazer do painel */
 

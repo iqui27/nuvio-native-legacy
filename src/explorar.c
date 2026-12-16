@@ -842,9 +842,13 @@ static void eventoViz(SDL_Keycode k) {
   abrindo = 0;
 }
 
+// Para agora ainda e uma navegacao de TV/controle: no celular o Explorar
+// mantem a entrada por toque ja existente ate a tela ter alvos proprios.
+static int paraagoraHabilitado(void) { return !telefoneui_ativo(); }
+
 void explorar_evento(const SDL_Event *e) {
   pediuRelogio = 0;
-  if (paraagora_ativo()) {   /* dono 15/12: Para agora (B) e a entrada */
+  if (paraagoraHabilitado() && paraagora_ativo()) {   /* dono 15/12: Para agora (B) e a entrada */
     paraagora_evento(e);
     if (paraagora_pediu_relogio()) pediuRelogio = 1;
     if (paraagora_quer_sair()) sair = 1;
@@ -2362,7 +2366,7 @@ void explorar_iniciar(void) {
   trocarModo(MODO_CLIMAS);
   mapa_climas_pedir();
   if (mapa_climas_copiar(&climas, &climasRev)) climasCat = cat_revisao();
-  paraagora_iniciar();
+  if (paraagoraHabilitado()) paraagora_iniciar();
 }
 
 void explorar_abrir_titulo(const MapaObra *o) {
@@ -2469,7 +2473,7 @@ void explorar_encerrar(void) {
 }
 
 void explorar_atualizar(float dt, Uint32 agora) {
-  if (paraagora_ativo()) { paraagora_atualizar(dt, agora); return; }
+  if (paraagoraHabilitado() && paraagora_ativo()) { paraagora_atualizar(dt, agora); return; }
   int reduzida = ajustes_animacoes_reduzidas();
   (void)agora;
   if (farolconsentui_atualizar) farolconsentui_atualizar(dt);
@@ -2549,7 +2553,7 @@ void explorar_desenhar(Uint32 agora) {
   for (int i = 0; i < MAPA_VIZ_GRUPOS; i++) toqueVz[i].offset = NULL;
 #endif
   (void)agora;
-  if (paraagora_ativo()) { paraagora_desenhar(agora); return; }
+  if (paraagoraHabilitado() && paraagora_ativo()) { paraagora_desenhar(agora); return; }
   desenharFundo();
   if (modo == MODO_SENSE_ACHAR || modo == MODO_SENSE_ESCOLHA || modo == MODO_SENSE_VOZ) {
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.036f, 0.041f, 0.058f, 0.88f);
@@ -2573,7 +2577,7 @@ int explorar_quer_sair(void) {
 int explorar_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
-  if (paraagora_ativo() && paraagora_pediu_abrir(indice)) {
+  if (paraagoraHabilitado() && paraagora_ativo() && paraagora_pediu_abrir(indice)) {
     if (temporada) *temporada = 0;
     if (episodio) *episodio = 0;
     return 1;

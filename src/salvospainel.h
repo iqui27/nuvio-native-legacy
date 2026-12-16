@@ -100,6 +100,7 @@ int  spainel_pediu_sense(int *arg);
 // D8-07/08: a frase digitada no campo da aba Sense (fica ao voltar do painel).
 const char *spainel_sense_frase(void);
 void spainel_sense_desfazer_saude(void);
+int  spainel_sense_desfazer_saude_alvo(const char *chave, int hdr);
 int  spainel_sense_comparar_indices(int *catIndices, int max);
 
 // Para os testes: abre direto numa aba (0 Salvos, 1 Atividade, 2 Amigos,

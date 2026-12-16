@@ -419,14 +419,14 @@ static void mixNovoSorteio(void) {
 // sorteio troca a fileira pela grade nova; Tirar da Home a remove. O rotulo
 // e o aviso mudam juntos.
 #define PA_MIX_TAG "sense_usr_mix_agora"
-static char mixFixChave[64]; static int mixFixSorteio;
 static int mixFixado(void) {
-  return mixFixChave[0] && mixFixSorteio == sorteio && farol_fileira_usuario_ativa(mixFixChave);
+  return lista.modo == M_MIX && lista.n > 0 &&
+         farol_fileira_usuario_tag_confere_imdb(PA_MIX_TAG, lista.ids, lista.n);
 }
 static void mixFixar(void) {
   if (lista.modo != M_MIX || lista.n <= 0) return;
   if (mixFixado()) {
-    if (farol_fileira_usuario_remover(mixFixChave)) { mixFixChave[0] = 0; avisar(i18n("Tirado da Home.")); }
+    if (farol_fileira_usuario_remover_tag(PA_MIX_TAG)) avisar(i18n("Tirado da Home."));
     else avisar(i18n(FT_SENSE_FALHA_GRAVAR));
     return;
   }
@@ -444,14 +444,9 @@ static void mixFixar(void) {
     snprintf(it[n].meta, sizeof it[n].meta, "%s", c->meta);
     n++;
   }
-  char chave[64] = ""; int ja = 0;
-  int st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
-  if (st == FAROL_USR_OK && ja) {          // a fileira e de outro sorteio: troca
-    if (!farol_fileira_usuario_remover(chave)) st = FAROL_USR_FALHA_GRAVAR;
-    else st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
-  }
+  char chave[64] = "";
+  int st = farol_fileira_usuario_gravar_tag(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave);
   if (st == FAROL_USR_OK) {
-    snprintf(mixFixChave, sizeof mixFixChave, "%s", chave); mixFixSorteio = sorteio;
     avisar(i18n(FT_SENSE_MIX_FIXADO));
   } else if (st == FAROL_USR_CHEIA) avisar(i18n(FT_SENSE_MIX_HOME_CHEIA));
   else if (st == FAROL_USR_FALHA_GRAVAR) avisar(i18n(FT_SENSE_FALHA_GRAVAR));

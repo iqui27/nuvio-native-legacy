@@ -4980,7 +4980,7 @@ int senseacao_voltar_resposta(void) {
 }
 void senseacao_escolha5_guardar(void) {
   pthread_mutex_lock(&trava);
-  if (e5Ativo && e5SelN > 0) {
+  if (e5Ativo) {
     int i;
     for (i = 0; i < e5SelN; i++) {
       copiarTxt(e5Rasc[i].tipo, sizeof e5Rasc[0].tipo, e5Sel[i].tipo);

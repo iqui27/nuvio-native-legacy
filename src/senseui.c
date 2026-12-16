@@ -129,7 +129,7 @@ typedef struct {
   int           temPedComparar;
   int           pedCompararIdx[3];
   int           pedCompararN;
-  char          pedTela[48];
+  char          pedTela[64];
   char          frase[SENSE_FRASE_MAX];
   char          parcial[SENSE_FRASE_MAX];
   uint64_t      ultimaGenPronta;
@@ -1038,16 +1038,20 @@ static void sauManchete(char *head, size_t cap, char *sub, size_t capS) {
   if (nTot > 0) snprintf(sub, capS, i18n("%d de %d serviços respondem bem."), nOk, nTot);
   else sub[0] = 0;
 }
-static int sauMudou(char *corpo, size_t cap) {
+static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap) {
   corpo[0] = 0;
+  if (alvo && alvoCap) alvo[0] = 0;
   for (int i = 0; i < sauN && !corpo[0]; i++)
     if (sauLin[i].quarentena) {
       time_t fim = time(NULL) + (time_t)sauLin[i].restamS; struct tm tmF; char hf[16] = "";
       if (localtime_r(&fim, &tmF)) strftime(hf, sizeof hf, "%H:%M", &tmF);
       snprintf(corpo, cap, i18n("O Sense pausou %s até %s porque ele parou de responder. Desfaça para tentar de novo agora."), sauLin[i].nome, hf);
+      if (alvo && alvoCap && sauLin[i].chave[0]) snprintf(alvo, alvoCap, "saude-dfa:%s", sauLin[i].chave);
     }
-  if (!corpo[0] && farolacao_rede_hdr_desligado_ativo && farolacao_rede_hdr_desligado_ativo())
+  if (!corpo[0] && farolacao_rede_hdr_desligado_ativo && farolacao_rede_hdr_desligado_ativo()) {
     snprintf(corpo, cap, "%s", i18n("O Sense desligou o HDR para o vídeo não travar. Desfaça para ligar de novo."));
+    if (alvo && alvoCap) copiarTxtUi(alvo, alvoCap, "saude-dfhdr");
+  }
   return corpo[0] != 0;
 }
 static float sauHeadH(void) {
@@ -1063,7 +1067,7 @@ static void construirTargetsSaude(void) {
   int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total();
   int ini, fim, rowR = 1;
   float y, yAc, leftEnd, pagY;
-  char corpo[240];
+  char corpo[240], alvoDesfazer[64];
   sauN = senseacao_saude_linhas ? senseacao_saude_linhas(sauLin, 132) : 0;
   ini = pag * SAU_POR_PAG; fim = ini + SAU_POR_PAG; if (fim > sauN) fim = sauN;
   /* esquerda */
@@ -1074,12 +1078,13 @@ static void construirTargetsSaude(void) {
     addTargetId(TARG_ACAO_SEC, 1, 0, (GfxRect){ L, yAc, wd, 56.0f }, d, "saude-diag");
     addTargetId(TARG_ACAO_SEC, 1, 1, (GfxRect){ L + wd + 16.0f, yAc, wt, 56.0f }, t, "saude-tv"); }
   leftEnd = yAc + 56.0f;
-  if (sauMudou(corpo, sizeof corpo)) {
+  if (sauMudou(corpo, sizeof corpo, alvoDesfazer, sizeof alvoDesfazer)) {
     float ym = leftEnd + 85.0f;   /* 451 - 366 */
     float hb = txt_bloco_bruto(TXT_ILHA_SUB, corpo, 255, 255, 255, 0, 0, 640.0f, 23.0f, 0.0f, 3);
     float yb = ym + 37.0f + hb + 20.0f;
     const char *u = i18n(FT_ACAO_DESFAZER);
-    addTargetId(TARG_ACAO_SEC, 2, 2, (GfxRect){ L, yb, sauBotaoW(u, 1), 56.0f }, u, "saude-desfazer");
+    addTargetId(TARG_ACAO_SEC, 2, 2, (GfxRect){ L, yb, sauBotaoW(u, 1), 56.0f }, u,
+                alvoDesfazer[0] ? alvoDesfazer : "saude-desfazer");
     leftEnd = yb + 56.0f;
   }
   /* direita */
@@ -2042,7 +2047,8 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_ACAO_SEC && !strncmp(t->id, "saude-", 6)) {
     if (!strcmp(t->id, "saude-diag")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "diagnostico"); senseui_fechar(); }
     else if (!strcmp(t->id, "saude-gosto")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "gosto"); senseui_fechar(); }
-    else if (!strcmp(t->id, "saude-desfazer")) copiarTxtUi(S.pedTela, sizeof S.pedTela, "saude-desfazer");
+    else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8))
+      copiarTxtUi(S.pedTela, sizeof S.pedTela, t->id);
     else if (!strcmp(t->id, "saude-tv")) {
       int dock = daDock;
       SensePedidoLocal ped = { .tipo = SENSE_PED_AVALIAR_TV };
@@ -3946,10 +3952,10 @@ static void desenharCenaSaude(float a) {
     if (!strcmp(t->id, "saude-diag")) sauBotao(i, "aj_activity", 1, 0, a);
     else if (!strcmp(t->id, "saude-tv")) sauBotao(i, "aj_monitor", 0, 0, a);
     else if (!strcmp(t->id, "saude-gosto")) sauBotao(i, "aj_sparkles", 0, 0, a);
-    else if (!strcmp(t->id, "saude-desfazer")) {
+    else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8)) {
       /* "O que o Sense mudou": marca 18 + 21/500 88 %, corpo 19/400 branco */
       float ym = t->r.y - 20.0f;
-      float hb = txt_bloco_bruto(TXT_ILHA_SUB, sauMudou(corpo, sizeof corpo) ? corpo : "", 255, 255, 255, 0, 0, 640.0f, 23.0f, 0.0f, 3);
+      float hb = txt_bloco_bruto(TXT_ILHA_SUB, sauMudou(corpo, sizeof corpo, NULL, 0) ? corpo : "", 255, 255, 255, 0, 0, 640.0f, 23.0f, 0.0f, 3);
       ym -= hb + 37.0f;
       { GfxRect mk = { L, ym + 3.5f, 18.0f, 18.0f };
         if (!gfx_sense_fluxo(mk, 9.0f, 0.0f, 5, a)) marcaSense(mk, a); }
