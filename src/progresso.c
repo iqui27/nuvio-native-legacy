@@ -1,5 +1,6 @@
 #include "progresso.h"
 #include "idbase.h"
+#include "idcanal.h"
 #include "jfid.h"
 #include "dados.h"
 #include "perfis.h"
@@ -313,6 +314,17 @@ int prog_pendentes(ProgRegistro *saida, int max) {
 
 // ------------------------------------------------------------ escrita
 
+// videoId vai para a CONTA e precisa ser o id externo publicado. O apelido
+// interno de idcanal.c so existe na sessao; persisti-lo quebraria o sync e a
+// retomada depois do processo morrer. Ele cabe em 64 bytes justamente porque
+// o id externo nao cabe — entao aqui vale menos que o par serie+temporada+
+// episodio ja gravado na chave.
+static int videoIdExternoValido(const char *videoId, size_t cap) {
+  return videoId && *videoId &&
+         strncmp(videoId, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1) &&
+         strnlen(videoId, cap) < cap && !strpbrk(videoId, "\t\r\n");
+}
+
 static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
                                 double posSeg, double durSeg, int tocou,
                                 const char *videoId) {
@@ -328,9 +340,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   r.perfil = perfis_ativo();
   r.temporada = episodio > 0 ? temporada : 0;
   r.episodio  = episodio > 0 ? episodio : 0;
-  if (r.episodio > 0 && videoId && *videoId &&
-      strnlen(videoId, sizeof r.videoId) < sizeof r.videoId &&
-      !strpbrk(videoId, "\t\r\n"))
+  if (r.episodio > 0 && videoIdExternoValido(videoId, sizeof r.videoId))
     snprintf(r.videoId, sizeof r.videoId, "%s", videoId);
   snprintf(r.tipo, sizeof r.tipo, "%s", episodio > 0 ? "series" : "movie");
   prog_chave(r.chave, sizeof r.chave, r.contentId, r.temporada, r.episodio);
@@ -343,7 +353,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   carregar();
   i = achar(r.perfil, r.chave);
   if (i >= 0) {
-    if (!r.videoId[0] && regs[i].videoId[0])
+    if (!r.videoId[0] && videoIdExternoValido(regs[i].videoId, sizeof r.videoId))
       snprintf(r.videoId, sizeof r.videoId, "%s", regs[i].videoId);
     r.videoIdPendente = regs[i].videoIdPendente;
   } else {

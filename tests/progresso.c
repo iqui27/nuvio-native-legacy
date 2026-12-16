@@ -1,6 +1,7 @@
 // Testes do registro local de progresso. Sem rede, sem SDL, sem disco: dados_*
 // e perfis_ativo sao substituidos aqui por versoes em memoria.
 #include "progresso.h"
+#include "idcanal.h"
 #include <assert.h>
 #include <float.h>
 #include <limits.h>
@@ -108,6 +109,20 @@ static void idVideoComEspacosSobreviveAoDisco(void) {
   assert(prog_ler(r, 8) == 1);
   assert(!strcmp(r[0].videoId, "addon:episode id 5") && !r[0].videoIdPendente);
   puts("ok  ID publicado com espacos sobrevive ao disco");
+}
+
+static void apelidoInternoNaoViraVideoIdDaConta(void) {
+  ProgRegistro r[8];
+  const ProgRegistro *s;
+  zerar(NULL);
+  assert(prog_gravar_local_video("cnc:serie", 0, 1, 1432, 2640, -1,
+                                 IDCANAL_PREFIXO "0123456789abcdef"));
+  s = porChave("cnc:serie_s0e1");
+  assert(s && !s->videoId[0]);
+  assert(!strstr(arquivo, IDCANAL_PREFIXO));
+  prog_invalidar();
+  assert(prog_ler(r, 8) == 1 && !r[0].videoId[0]);
+  puts("ok  apelido interno de ID longo nao vira videoId da conta");
 }
 
 static void linhaV2SemTocouSobreviveAoDisco(void) {
@@ -333,6 +348,7 @@ int main(void) {
   migraFormatoAntigo();
   leCabecalhosCRLF();
   idVideoComEspacosSobreviveAoDisco();
+  apelidoInternoNaoViraVideoIdDaConta();
   linhaV2SemTocouSobreviveAoDisco();
   gravarLocalEhPendenteComHora();
   pendenteVenceServidor();

@@ -51,6 +51,14 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "artereserva.h"
 #include "artefontes.h"
 #include "idbase.h"
+#include "idcanal.h"
+// Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
+// tabela de ids longos. Nos builds reais src/idcanal.c forte vence esta
+// definicao fraca; sem ele o parser conserva o recorte legado em vez de
+// quebrar a ligacao de dezenas de harnesses antigos.
+__attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
+  (void)id; (void)dst; (void)n; return 0;
+}
 #include "cwfrente.h"
 #include "servidores.h"
 #include "plex.h"
@@ -8523,17 +8531,23 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   // quando o titulo nao e do IMDb. Addon que usa "title" no lugar de "name"
   // (o Kitsu) tambem tem o nome lido.
   // Mede o valor DECODIFICADO inteiro antes de copiar: so assim se distingue
-  // com certeza um id completo de 63 bytes de um maior cortado no mesmo
-  // prefixo — depois da copia os dois seriam indistinguishable.
+  // com certeza um id completo de 63 bytes de um maior no mesmo prefixo —
+  // depois da copia os dois seriam indistinguishable. O que passa de vid[]
+  // NAO e cortado: usa o mesmo apelido estavel dos ids longos de canal
+  // (idcanal.c), que addons.c expande de volta ao montar o /stream/.
   { char *vidCompleto = epVideoIdCompleto(p, f);
     if (vidCompleto) {
-      if (strlen(vidCompleto) >= sizeof e->vid) e->vidClipado = 1;
+      size_t nVid = strlen(vidCompleto);
+      if (nVid < sizeof e->vid) memcpy(e->vid, vidCompleto, nVid + 1);
+      else {
+        e->vidClipado = 1;
+        if (!idcanal_curto(vidCompleto, e->vid, sizeof e->vid))
+          // Sem lugar na tabela, a copia legada cortada ainda e melhor que
+          // perder o episodio inteiro — mas jamais e evidencia de formato.
+          js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+      }
       free(vidCompleto);
-    }
-    // A copia final usa a MESMA leitura segura em UTF-8 de sempre: cortar por
-    // byte solto partiria um caractere multibyte na fronteira e faria a mesma
-    // duplicata identica sair diferente nas duas copias.
-    js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid); }
+    } else js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid); }
   if (!nome[0]) js_texto_raiz_em(p, f, "title", nome, sizeof nome);
   if(cat_nome_episodio_arquivo(nome)) {
     char alternativo[1024] = "";

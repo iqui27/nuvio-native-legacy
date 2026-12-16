@@ -314,23 +314,36 @@ static const char *DUP_IDENTICA =
   "{\"id\":\"kartoons:abc123:1:4\",\"season\":1,\"episode\":4},"
   "{\"season\":1,\"episode\":5}]}}";
 
-static void fluxoCorpo(const char *rotulo, const char *idSerie, const char *corpo) {
+static void fluxoCorpoAlvo(const char *rotulo, const char *idSerie, const char *corpo,
+                           int temporada, int episodio, int minEps,
+                           const char *idLongoEsperado) {
   char vid[96];
   CatEp eps[8];
   CatItem c = {0};
   int n = parsearEpisodios(corpo, eps, 8);
-  assert(n >= 3);   // o parser de producao inclui o video sem id
+  assert(n >= minEps);
   snprintf(c.imdb, sizeof c.imdb, "%s", idSerie);
   snprintf(c.tipo, sizeof c.tipo, "series");
   snprintf(c.titulo, sizeof c.titulo, "Ficticio");
   cat_definir_tudo(&c, 1, NULL, 0);
   cat_definir_episodios(0, eps, n);
-  // o episodio 5 veio SEM id no meta — e ele que se toca
-  int ok = cat_id_stream(0, 1, 5, vid, sizeof vid);
+  int ok = cat_id_stream(0, temporada, episodio, vid, sizeof vid);
+  if (ok && idLongoEsperado) {
+    // No processo real parser e addons dividem a mesma tabela da sessao. A
+    // prova forte fica aqui: o vid guardado no catalogo precisa expandir de
+    // volta ao id publicado inteiro antes de qualquer transporte.
+    char longo[IDCANAL_LONGO_MAX + 1];
+    assert(!strcmp(idcanal_longo(vid, longo, sizeof longo), idLongoEsperado));
+  }
   // Saida em formato de contrato para o estagio 2: o vid REAL que a cadeia
   // /meta->catalogo produziu. Nenhuma URL e montada aqui — quem emite o
   // pedido e o worker de producao no estagio 2, capturado no transporte.
   printf("%s\t%s\n", rotulo, ok ? vid : "(vazio)");
+}
+
+static void fluxoCorpo(const char *rotulo, const char *idSerie, const char *corpo) {
+  // o episodio 5 veio SEM id no meta — e ele que se toca
+  fluxoCorpoAlvo(rotulo, idSerie, corpo, 1, 5, 3, NULL);
 }
 
 int main(void) {
@@ -344,6 +357,18 @@ int main(void) {
   fluxo("irmaos opacos", "kartoons:abc123", "x1", "y4");
   // ANIME: absoluto conhecido
   fluxo("anime", "kitsu:41370", "kitsu:41370:1", "kitsu:41370:4");
+  // CNCVERSE REAL (#851): Doraemon/Toonix publica o episodio com 64 bytes —
+  // um a mais que os 63 que cabem em CatEp.vid. O alvo interno pode ser um
+  // apelido curto, mas o pedido emitido no estagio 2 tem de trazer o id
+  // publicado inteiro, nunca o corte de 63 bytes.
+  { const char *serie = "cnc:VG9vbml4OjpodHRwczovL3Rvb25peC5ib25kL3Nob3cvZG9yYWVtb24=";
+    const char *ep = "cnc:VG9vbml4OjpodHRwczovL3Rvb25peC5ib25kL3Nob3cvZG9yYWVtb24vMC8x";
+    char corpo[1200];
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"Doraemon\",\"videos\":["
+      "{\"id\":\"%s\",\"season\":0,\"episode\":1,\"name\":\"Three Time Sticker / Copy Brain\"}"
+      "]}}", serie, ep);
+    fluxoCorpoAlvo("cnc explicito 64", serie, corpo, 0, 1, 1, ep); }
   // COMPLETO 63 bytes x CLIPADO com a mesma cara: base de 59 chars faz
   // "base:1:4" ter exatamente 63. O clipado traz um sufixo a mais no JSON —
   // a copia cortada tem a MESMA cara canonica, mas nao e evidencia.
