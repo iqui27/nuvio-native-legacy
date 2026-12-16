@@ -1345,7 +1345,9 @@ void travaui_evento(const SDL_Event *e) {
   if (!tela || e->type != SDL_KEYDOWN) return;
   if (tela == TU_ESPERA && esp.vivo) {
     if (esp.fechando) return;
-    if (!esp.mFeito) {
+    // A trava F10 usa a geometria estatica aprovada de P-23, nao a metamorfose
+    // S-05; sem alvo migrando nao ha porque segurar/filar o controle no pre-M.
+    if (!esp.mFeito && !espModoF10) {
       if (teclaVolta(e)) { esp.temFila = 0; fecharAnimado(); return; }
       esp.fila = e->key.keysym.sym;
       esp.temFila = 1;
