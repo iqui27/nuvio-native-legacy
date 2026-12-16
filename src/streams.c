@@ -91,7 +91,11 @@ static int navigationMove(SDL_Keycode);
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "nv_tokens.h"
+#include "juntos_mov.h"
 extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
+extern __attribute__((weak)) float f10_streams_sala_bloco_h(void);
+extern __attribute__((weak)) void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
+extern __attribute__((weak)) void f10_streams_sala_retornar_foco(void);
 static void streamsTok(uint32_t tok, float *r, float *g, float *b, float *a) {
   *r = ((tok >> 24) & 255) / 255.0f;
   *g = ((tok >> 16) & 255) / 255.0f;
@@ -774,7 +778,22 @@ int stream_folha_recarregar(void) { int r = recarregar; recarregar = 0; return r
 static int aberta = 0, foco = 0, escolha = -1;
 static int canaisFolha;
 static float alturaSalaAtual(void) {
-  return stream_folha_sala_h ? stream_folha_sala_h() : 0.0f;
+  if (stream_folha_sala_h) return stream_folha_sala_h();
+  if (f10_streams_sala_bloco_h) return f10_streams_sala_bloco_h();
+  return 0.0f;
+}
+static F10Surface f10SurfM1d;
+static int f10SurfM1dArmed = 0;
+static int f10SurfM1dEraAberta = 0;
+static Uint32 f10SurfM1dAgora = 0;
+static void f10SalaFecharM1d(Uint32 agora) {
+  if (!f10SurfM1dEraAberta) return;
+  f10SurfM1dEraAberta = 0;
+  f10SurfM1dArmed = 0;
+  if (f10SurfM1d.active) {
+    f10_surf_close(&f10SurfM1d, (uint64_t)agora, ajustes_animacoes_reduzidas());
+  }
+  if (f10_streams_sala_retornar_foco) f10_streams_sala_retornar_foco();
 }
 static int modoSalaF10(void) {
   return alturaSalaAtual() > 0.0f && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
@@ -6548,6 +6567,16 @@ void stream_folha_abrir(void) {
   montar(aut);
   foco = linhaDe(alvo);
   if (foco < 0) foco = 0;
+  if (modoSalaF10()) {
+    if (foco >= nOrdem || ordem[foco] < 0 || lista[ordem[foco]].naoVideo) {
+      for (int r = 0; r < nOrdem; r++) {
+        if (ordem[r] >= 0 && !lista[ordem[r]].naoVideo) { foco = r; break; }
+      }
+    }
+    f10_surf_reset(&f10SurfM1d);
+    f10SurfM1dArmed = 1;
+    f10SurfM1dEraAberta = 1;
+  }
   focoVisto = foco;
   montar(aut);
   rolagem = alvoRolagem(); velRol = 0;
@@ -7518,7 +7547,12 @@ void stream_folha_evento(const SDL_Event *e) {
   SDL_Keycode k=e->key.keysym.sym;
   if (recarregarFonteConfirmacao && k != recarregarFonteConfirmacao)
     recarregarFonteConfirmacao = 0;
-  if(k==SDLK_ESCAPE || k==SDLK_AC_BACK || k==SDLK_BACKSPACE || k==SDLK_DELETE) {aberta=0;return;}
+  if(k==SDLK_ESCAPE || k==SDLK_AC_BACK || k==SDLK_BACKSPACE || k==SDLK_DELETE ||
+     (int)e->key.keysym.scancode == NV_SCANCODE_BACK) {
+    aberta=0;
+    if (modoSalaF10()) f10SalaFecharM1d(f10SurfM1dAgora);
+    return;
+  }
   if(k==SDLK_r) {recarregar=1;return;}
   // Test build: BLUE (or F4) = "Use as audio" of the hold-OK menu on the
   // source in focus (fonteMarcarAudio). Only the webOS converter plays it.
@@ -7662,8 +7696,29 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
   focoDemorado(agora);
   if (canaisFolha) { canaisAtualizar(dt);return; }
   int nf;
-  if (aberta || anim > 0.001f) { medirCabecalho(); folhaGeometria(); }
-  anim=anim_mola(anim,aberta?1:0,dt,NV_MOLA_TELA);
+  f10SurfM1dAgora = agora;
+  if (aberta || anim > 0.001f || f10SurfM1d.active) { medirCabecalho(); folhaGeometria(); }
+  if (modoSalaF10()) {
+    const int red = ajustes_animacoes_reduzidas();
+    if (aberta && f10SurfM1dArmed) {
+      f10_surf_open(&f10SurfM1d, (uint64_t)agora);
+      f10SurfM1dArmed = 0;
+      f10SurfM1dEraAberta = 1;
+    } else if (!aberta && f10SurfM1dEraAberta) {
+      f10SalaFecharM1d(agora);
+    }
+    if (f10SurfM1d.active) {
+      F10Frame frM1d = f10_surf_eval(&f10SurfM1d, (uint64_t)agora, red);
+      anim = (float)frM1d.g;
+    } else if (!aberta) {
+      anim = 0.0f;
+    }
+  } else {
+    if (f10SurfM1dEraAberta && !aberta) f10SalaFecharM1d(agora);
+    f10_surf_reset(&f10SurfM1d);
+    f10SurfM1dArmed = 0;
+    anim=anim_mola(anim,aberta?1:0,dt,NV_MOLA_TELA);
+  }
   if(!aberta) {
     detAberto=0;
     if (ptAberto) partes_cancelar();
@@ -8621,7 +8676,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
   if (folhaDesktop() && !canaisFolha) { folhaDesktopDesenhar(agora); if (fmAnim > .01f) desenhaFonteMenu(0, NV_TELA_W, NV_TELA_W - 24, ponteiro_ativo() && fmAberto); return; }
   desktop_native_sources(NULL, 0, NULL, 0, 0, 0, 0, 0, 0);
 #endif
-  if(anim<.005f) return;
+  if(anim<.005f && !(modoSalaF10() && f10SurfM1d.active)) return;
   folhaGeometria();
   folhaAgora = agora;
   if (folhaIlha()) {
@@ -8643,26 +8698,48 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     return; // ilha_desenhar owns the surface, dim and closing.
   }
   if (modoSalaF10()) {
-    float x = 1112.0f + (1.0f - anim) * 808.0f;
-    float y = 31.0f, w = 760.0f, h = 1001.0f;
     const int vid = ajustes_vidro();
-    GfxRect corpo = { x, y, w, h };
-    streamsCorTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, anim);
-    gfx_sombra_caixa(corpo, 36.0f, 0.0f, 6.0f, 18.0f, streamsPackRGBA(0, 0, 0, (int)((vid ? 150 : 190) * anim)));
+    const int red = ajustes_animacoes_reduzidas();
+    F10Rect destF10 = f10_rect_fontes();
+    F10Frame frM1d;
+    F10M1dPose pose;
+    GfxRect corpo;
+    float gAlpha, bodyA;
+    (void)destF10;
+    f10SurfM1dAgora = agora;
+    if (f10SurfM1d.active) {
+      frM1d = f10_surf_eval(&f10SurfM1d, (uint64_t)agora, red);
+      if (aberta && anim >= 0.999f && frM1d.g < 0.01) {
+        frM1d = (F10Frame){ 1.0, 1.0, 1, 1 };
+      }
+    } else {
+      double g = f10_unit((double)anim);
+      double b = red ? g : f10_unit((g - 0.6) / 0.4);
+      frM1d = (F10Frame){ g, b, b >= (red ? 0.5 : 0.8), b >= (red ? 0.5 : 0.8) };
+    }
+    /* M1d: L-13 expande de 497 px para 1001 px (h = 497 + 504 * g) em 1112,31 . 760x1001. */
+    pose = f10_m1d_pose(frM1d, vid, red);
+    corpo = (GfxRect){ (float)pose.rect.x, (float)pose.rect.y, (float)pose.rect.w, (float)pose.rect.h };
+    gAlpha = (float)f10_unit(frM1d.g);
+    bodyA = (float)pose.body;
+    streamsCorTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
+                  vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, gAlpha);
+    gfx_sombra_caixa(corpo, 36.0f, 0.0f, 6.0f, 18.0f, streamsPackRGBA(0, 0, 0, (int)((vid ? 150 : 190) * gAlpha)));
     int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     if (vid) {
-      gfx_vidro_folha(corpo, 36.0f / h, anim);
-      streamsCorTok(corpo, 36.0f / h, NV_C_GLASS_ISLAND, anim);
-      gfx_luz_canto(corpo, 36.0f / h, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * anim);
+      gfx_vidro_folha(corpo, 36.0f / corpo.h, gAlpha);
+      streamsCorTok(corpo, 36.0f / corpo.h, NV_C_GLASS_ISLAND, gAlpha);
+      gfx_luz_canto(corpo, 36.0f / corpo.h, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * gAlpha);
     } else {
-      streamsCorTok(corpo, 36.0f / h, NV_C_GLASS_SOLID, anim);
-      gfx_luz_canto(corpo, 36.0f / h, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.04f * anim);
-      gfx_anel(corpo, 36.0f / h, 1.0f, 1.0f, 1.0f, 1.0f, 0.08f * anim);
+      streamsCorTok(corpo, 36.0f / corpo.h, NV_C_SOLID_SHEET_BG, gAlpha);
+      gfx_luz_canto(corpo, 36.0f / corpo.h, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.04f * gAlpha);
+      gfx_anel(corpo, 36.0f / corpo.h, 1.0f, 1.0f, 1.0f, 1.0f, 0.08f * gAlpha);
     }
     gfx_vidro_sem_aro = rim;
     GfxRecorteAnt clip = gfx_recorte_dentro(corpo.x, corpo.y, corpo.w, corpo.h);
-    corpoFolha(x, w, anim, agora, 0);
+    if (bodyA > 0.005f) corpoFolha(corpo.x, corpo.w, bodyA, agora, 0);
+    else if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(corpo.x + corpo.w - 22.0f, 43.0f, gAlpha);
     gfx_recorte_voltar(clip);
     return;
   }
@@ -9062,8 +9139,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       txt_bloco(TXT_HERO_META, dica, grupo==2?c:ai, grupo==2?c:(int)(ag*255),
                 grupo==2?c:(int)(ab*255), r.x+(incompatContar()?38.0f:24.0f), r.y+6.0f, r.w-48.0f, 28.0f, anim, 0);
     }
-    if (folhaSala > 0.0f)
-      stream_folha_sala_desenhar(lx-2.0f, FOLHA_ABAS_Y+oy+FOLHA_ABAS_H+6.0f+folhaDica, rw+4.0f, anim);
+    if (folhaSala > 0.0f) {
+      if (stream_folha_sala_desenhar) stream_folha_sala_desenhar(lx-2.0f, FOLHA_ABAS_Y+oy+FOLHA_ABAS_H+6.0f+folhaDica, rw+4.0f, anim);
+      else if (f10_streams_sala_bloco_desenhar) f10_streams_sala_bloco_desenhar(lx-2.0f, FOLHA_ABAS_Y+oy+FOLHA_ABAS_H+6.0f+folhaDica, rw+4.0f, anim);
+    }
   }
   // The list comes in from the side the new tab is on, fading up.
   const float animLista=anim, dxLista=trocaDir*28.0f*(1-trocaEase(agora));
@@ -9482,8 +9561,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       streamsCorTok((GfxRect){ lx + 692.0f, FOLHA_TOPO, 4.0f, listH }, 0.5f, NV_C_GLASS_DIVIDER, anim);
       streamsCorTok((GfxRect){ lx + 692.0f, thumbY, 4.0f, thumbH }, 0.5f, NV_C_GLASS_FG_38, anim);
     }
-    if (f10 && folhaSala > 0.0f && stream_folha_sala_desenhar)
-      stream_folha_sala_desenhar(lx, folhaBase + 14.0f, 696.0f, anim);
+    if (f10 && folhaSala > 0.0f) {
+      if (stream_folha_sala_desenhar) stream_folha_sala_desenhar(lx, folhaBase + 14.0f, 696.0f, anim);
+      else if (f10_streams_sala_bloco_desenhar) f10_streams_sala_bloco_desenhar(lx, folhaBase + 14.0f, 696.0f, anim);
+    }
     float footerY = 31.0f + 1001.0f - 78.0f;
     if (vod && temServidor()) {
       streamsCorTok((GfxRect){ lx, footerY - 38.0f, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, anim);
