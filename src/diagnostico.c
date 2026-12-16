@@ -542,7 +542,8 @@ static int curlDaFalha(void) {
 static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
                         long *bytes, int *w, int *h,
                         char *final, size_t nFinal, unsigned long long *hash,
-                        int *curlErro, int *httpErro, int *falhaResolve) {
+                        int *curlErro, int *httpErro, int *falhaResolve,
+                        char *falhaUrl, size_t nFalhaUrl) {
   char real[600];
   const char *alvo = url;
   Uint32 t0;
@@ -571,9 +572,10 @@ static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
   if (!corpo || n <= 0 || medida.status >= 400) {
     *curlErro = curlDaFalha();
     if (medida.status >= 400) *httpErro = medida.status;
-    // A url real que falhou no download fica registrada como no sucesso: a
-    // sonda TLS aponta para o servidor que de fato falhou (#1124).
-    if (final && nFinal) snprintf(final, nFinal, "%s", alvo);
+    // A url que falhou vai para um destino PROPRIO, nunca para `final`: o
+    // realUrl de um download que falhou nao pode entrar na comparacao de
+    // bytes/hash com o card (zeros iguais elegeriam uma arte que nao existe).
+    if (falhaUrl && nFalhaUrl) snprintf(falhaUrl, nFalhaUrl, "%s", alvo);
     free(corpo); return 0; }
   *bytes = n;
   ptv_dimensoes((const unsigned char *)corpo, n, w, h);
@@ -621,9 +623,10 @@ static void medirFontesDeArte(void) {
       if (atomic_load(&d.cancelado)) return;
       if (sessaoExpirada()) { d.coberturaParcial = 1; return; }
       { int curlE = 0, httpE = 0, foiResolve = 0;
+        char urlFalha[600]; urlFalha[0] = 0;
       if (medirUrlArte(d.fonteUrl[t][f], &rMs, &dMs, &b, &w, &h,
                        d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f],
-                       &curlE, &httpE, &foiResolve)) {
+                       &curlE, &httpE, &foiResolve, urlFalha, sizeof urlFalha)) {
         s->ok++;
         s->bytes += b;
         s->downloadOkMs += dMs;
@@ -631,18 +634,21 @@ static void medirFontesDeArte(void) {
         if (w > 0) { s->largura = w; s->altura = h; }
       } else {
         s->falhas++; s->falhaCurl = curlE; s->falhaHttp = httpE;
-        // Alvo da sonda TLS gravado NA falha (#1124): a resolucao aponta o
-        // host canonico da api; o download aponta a url real que falhou —
-        // nunca um endereco de outro titulo ou de um pedido que funcionou.
-        if (!d.sondaAlvo[0]) {
+        // Alvo da sonda TLS gravado NA falha de TRANSPORTE (#1124): um HTTP
+        // 404/401 prova por si so que o aperto TLS fechou — sondar esse host
+        // nao explica nada e roubaria a unica sonda do servidor cujo erro de
+        // transporte precisa ser lido. Resolucao aponta o host canonico da
+        // api; download aponta a url real que falhou — nunca um endereco de
+        // outro titulo ou de um pedido que funcionou.
+        if (curlE && !d.sondaAlvo[0]) {
           const char *nome = ptv_fonte_nome(f);
           if (foiResolve) {
             if (!strcmp(nome, "tmdb") || !strcmp(nome, "tmdb_outro"))
               snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.themoviedb.org/");
             else if (!strcmp(nome, "trakt"))
               snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.trakt.tv/");
-          } else if (d.realUrl[t][f][0] && !strncmp(d.realUrl[t][f], "https://", 8)) {
-            snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "%s", d.realUrl[t][f]);
+          } else if (urlFalha[0] && !strncmp(urlFalha, "https://", 8)) {
+            snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "%s", urlFalha);
           }
         }
       } }
@@ -662,7 +668,7 @@ static void medirFontesDeArte(void) {
       int curlE = 0, httpE = 0;
       if (medirUrlArte(d.cardUrl[t], &rMs, &dMs, &b, &w, &h,
                        d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0],
-                       &curlE, &httpE, NULL)) {
+                       &curlE, &httpE, NULL, NULL, 0)) {
         d.bytesArte[t][0] = b;
         card = 0;
       }
@@ -1098,7 +1104,7 @@ static int sugestaoWorker(void *arg) {
         long b;
         if (!u[0] || atomic_load(&d.cancelado)) continue;
         { int curlE = 0, httpE = 0;
-        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE, NULL)) m->prontas++;
+        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE, NULL, NULL, 0)) m->prontas++;
         else m->falhas++; }
         m->artesMs += rMs + dMs;
       }
