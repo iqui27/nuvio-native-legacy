@@ -144,6 +144,13 @@ static int segLivre(unsigned char c) {
   return isalnum(c) || c == '.' || c == '-' || c == '*' || c == '_';
 }
 
+static size_t tamSeg(const char *s) {
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  size_t n = 0;
+  for (; *p; p++) n += segLivre(*p) ? 1 : 3;
+  return n;
+}
+
 static int acrescentar(char *dst, size_t cap, size_t *n, const char *s) {
   size_t l = strlen(s);
   if (*n + l >= cap) return 0;
@@ -198,12 +205,12 @@ int aev_url(const char *base, const char *resource, const char *tipo,
   return w >= 0 && (size_t)w < n && dst[0];
 }
 
-void aev_videos_chunks(const char **ids, int n, int max,
-                       void (*cb)(const char *csv, int nNoLote, void *u), void *u) {
+static void videosChunks(const char **ids, int n, int max, size_t limiteCod,
+                         void (*cb)(const char *csv, int nNoLote, void *u), void *u) {
   size_t total = 1;
   char *csv;
   int i, j, noLote = 0;
-  size_t usado = 0;
+  size_t usado = 0, codificado = 0;
   if (!ids || n <= 0 || !cb) return;
   if (max <= 0) max = AEV_VIDEO_CHUNK;
   for (i = 0; i < n; i++) total += ids[i] ? strlen(ids[i]) + 1 : 0;
@@ -212,23 +219,36 @@ void aev_videos_chunks(const char **ids, int n, int max,
   csv[0] = 0;
   for (i = 0; i < n; i++) {
     int dup = 0;
-    size_t l;
+    size_t l, lc, precisa;
     if (!ids[i] || !ids[i][0]) continue;
     for (j = 0; j < i && !dup; j++) dup = ids[j] && !strcmp(ids[i], ids[j]);
     if (dup) continue;
-    if (noLote == max) {
-      cb(csv, noLote, u);
-      usado = noLote = 0;
-      csv[0] = 0;
-    }
     l = strlen(ids[i]);
+    lc = tamSeg(ids[i]);
+    // Na URL a virgula tambem e codificada (%2C). Um id grande demais para o
+    // orcamento conservador ainda entra sozinho: com uma base curta ele pode
+    // caber, e aev_url continua sendo a ultima guarda contra pedido cortado.
+    precisa = (noLote ? 3 : 0) + lc;
+    if (noLote && (noLote == max || codificado + precisa > limiteCod)) {
+      cb(csv, noLote, u);
+      usado = codificado = 0;
+      noLote = 0;
+      csv[0] = 0;
+      precisa = lc;
+    }
     if (usado) csv[usado++] = ',';
     memcpy(csv + usado, ids[i], l + 1);
     usado += l;
+    codificado += precisa;
     noLote++;
   }
   if (noLote) cb(csv, noLote, u);
   free(csv);
+}
+
+void aev_videos_chunks(const char **ids, int n, int max,
+                       void (*cb)(const char *csv, int nNoLote, void *u), void *u) {
+  videosChunks(ids, n, max, (size_t)-1, cb, u);
 }
 
 // ---- fila fire-and-forget por addon ----------------------------------------
@@ -468,9 +488,18 @@ static void loteVideos(const char *csv, int nNoLote, void *u) {
 void aev_library_videos_evento(int acao, const char *tipo, const char *id,
                                const char **videoIds, int nVideoIds) {
   AevLote l;
-  if (!acaoLibrary(acao)) return;
+  const char *nome = acaoLibrary(acao);
+  size_t fixa, orcamento;
+  if (!nome) return;
+  // rede_pedir copia a URL nao-expandida para 4096 bytes. A base pode ter
+  // NV_ADDON_URL_MAX-1, entao o lote e cortado pelo pior caso; com uma base
+  // real mais curta ele apenas sai em mais pedidos, nunca em uma URL cortada.
+  fixa = strlen("/library/") + tamSeg(tipo) + 1 + tamSeg(id) + 1 +
+         strlen("action=") + tamSeg(nome) + strlen("&videoId=") + strlen(".json");
+  orcamento = 4000 - (NV_ADDON_URL_MAX - 1);
+  orcamento = fixa < orcamento ? orcamento - fixa : 0;
   l.acao = acao; l.tipo = tipo; l.id = id;
-  aev_videos_chunks(videoIds, nVideoIds, AEV_VIDEO_CHUNK, loteVideos, &l);
+  videosChunks(videoIds, nVideoIds, AEV_VIDEO_CHUNK, orcamento, loteVideos, &l);
 }
 
 // ---- gestos locais ---------------------------------------------------------

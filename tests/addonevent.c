@@ -225,6 +225,26 @@ static void testeDespacho(void) {
     assert(esperarEnvios(antes + 1));
     assert(strstr(enviados[antes], "/library/series/tt0898266/action=libraryAdd.json") != NULL);
   }
+
+  // Ids longos sao repartidos tambem por tamanho codificado, nao so por 100:
+  // nenhuma URL capturada passa do limite de entrada de rede_pedir.
+  {
+    static char longos[20][AEV_ID_MAX];
+    const char *refs[20];
+    int i, z, antes = nEnv;
+    for (i = 0; i < 20; i++) {
+      memset(longos[i], ' ', AEV_ID_MAX - 1);
+      longos[i][0] = 't'; longos[i][1] = 't';
+      snprintf(longos[i] + AEV_ID_MAX - 8, 8, "%06d", i);
+      longos[i][AEV_ID_MAX - 1] = 0;
+      refs[i] = longos[i];
+    }
+    aev_library_videos_evento(AEV_LIBRARY_WATCHED, "series", "tt0898266", refs, 20);
+    assert(esperarEnvios(antes + 2));
+    for (z = antes; z < nEnv; z++) assert(strlen(enviados[z]) < 4000);
+    assert(nEnv - antes > 1);
+  }
+
 }
 
 int main(void) {
