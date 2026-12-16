@@ -132,7 +132,10 @@ static FnPos    hPosLida;
 typedef void (*FnEscolher)(int tipo, int idx);
 static FnEscolher hEscolher;
 
-#define MAX_FAIXAS 32
+// 64 desde a #1178: o player nativo para nas 27 legendas de um MKV com 41
+// (medido) e a recuperacao pelo cabecalho precisa de vaga para as que faltam —
+// com 32 o menu voltava a cortar a pt-BR do relato.
+#define MAX_FAIXAS 64
 static VideoFaixa faixaAudio[MAX_FAIXAS], faixaLeg[MAX_FAIXAS];
 static volatile int nAudio, nLeg, audioAtual, legAtual = -1;
 static SDL_mutex *travaLeg;
@@ -2630,16 +2633,18 @@ static void sondaMkv(double pos) {
     if (faixasNovas && (mkvN > 0 || dv.ativo) && faixasLidas) { faixasNovas = 0; montarListaConvertida(); }
     return;
   }
-  if (faixasNovas && mkvN > 0 && (nAudio || nLeg || faixasmkv_tem_imagem(mkvFx, mkvN))) {
+  if (faixasNovas && mkvN > 0 && (nAudio || nLeg || faixasmkv_tem_imagem(mkvFx, mkvN) || faixasmkv_tem_texto(mkvFx, mkvN))) {
     int m;
     faixasNovas = 0;
     m = faixasmkv_aplicar(faixaAudio, nAudio, faixaLeg, nLeg, mkvFx, mkvN);
+    // PGS: o player nao lista; entra no fim da lista, com o ordinal do arquivo.
+    // Antes do texto de proposito: num arquivo grande demais para a lista, as
+    // vagas restantes vao primeiro para quem nunca apareceria de outro jeito.
+    nLeg = faixasmkv_acrescentar_imagem(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
     // #1178: texto que o player nao lista (o teto dele, medido nas 27
     // primeiras de um MKV com 41, ou codec fora do demux) entra pelo
     // cabecalho e o overlay do app desenha — o mesmo que a LG na #510.
     nLeg = faixasmkv_acrescentar_texto(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
-    // PGS: o player nao lista; entra no fim da lista, com o ordinal do arquivo.
-    nLeg = faixasmkv_acrescentar_imagem(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
     if (legOcultas()) legendasDoArquivo();
     printf("[mkv] %d rotulo(s) de faixa vindos do cabecalho\n", m);
     fflush(stdout);
