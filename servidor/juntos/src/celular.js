@@ -16,7 +16,7 @@
 //
 // Textos: pt, en e es pelo idioma do navegador.
 
-const TEXTOS = {
+export const TEXTOS = {
   pt: {
     conectando: "Conectando…", caiu: "Conexão perdida. Tentando de novo…",
     fim: "A sessão terminou.", invalido: "Este QR já foi usado ou venceu. Peça um novo na TV.",
@@ -28,8 +28,10 @@ const TEXTOS = {
     pedirPausa: "Pedir pausa", soAnf: "Só {n} controla nesta sessão.", pedido: "Pedido enviado.",
     reacoes: "Reações", chat: "Mensagem", enviar: "Enviar",
     chatOff: "O chat está desligado para este perfil.", rapido: "Calma, um de cada vez.",
-    fr: { pausa_rapidinho: "Pausa rapidinho", volta_um_pouco: "Volta um pouco", legenda: "Legenda?", ja_volto: "Já volto" },
-    reac: { risada: "Risada", susto: "Susto", coracao: "Amei", palmas: "Palmas", hein: "Hã?" },
+    fr: { pausa_rapidinho: "Pausa rapidinho", volta_um_pouco: "Volta um pouco", legenda: "Legenda?", ja_volto: "Já volto",
+      que_cena: "Que cena!", volta_10s: "Volta 10 s?" },
+    reac: { risada: "Risada", susto: "Susto", coracao: "Amei", palmas: "Palmas", hein: "Hã?",
+      fogo: "Fogo", festa: "Festa", curtir: "Curtir" },
     aviso: { entrou: "{n} entrou", voltou: "{n} voltou", ausente: "{n} saiu por um momento", saiu: "{n} saiu",
       anfitriao: "Agora {n} controla", esperando: "Esperando {n}", seguindo: "{n} continua carregando. Seguindo sem {n}." },
     acao: { pausa: "{n} pausou", play: "{n} continuou", seek: "{n} pulou", proximo: "{n} foi para o próximo episódio",
@@ -46,8 +48,10 @@ const TEXTOS = {
     pedirPausa: "Ask to pause", soAnf: "Only {n} controls this session.", pedido: "Request sent.",
     reacoes: "Reactions", chat: "Message", enviar: "Send",
     chatOff: "Chat is turned off for this profile.", rapido: "Easy, one at a time.",
-    fr: { pausa_rapidinho: "Quick pause", volta_um_pouco: "Go back a bit", legenda: "Subtitles?", ja_volto: "Be right back" },
-    reac: { risada: "Laugh", susto: "Scared", coracao: "Love", palmas: "Clap", hein: "Huh?" },
+    fr: { pausa_rapidinho: "Quick pause", volta_um_pouco: "Go back a bit", legenda: "Subtitles?", ja_volto: "Be right back",
+      que_cena: "What a scene!", volta_10s: "Back 10 s?" },
+    reac: { risada: "Laugh", susto: "Scared", coracao: "Love", palmas: "Clap", hein: "Huh?",
+      fogo: "Fire", festa: "Party", curtir: "Like" },
     aviso: { entrou: "{n} joined", voltou: "{n} is back", ausente: "{n} stepped away", saiu: "{n} left",
       anfitriao: "{n} is in control now", esperando: "Waiting for {n}", seguindo: "{n} is still loading. Going on without them." },
     acao: { pausa: "{n} paused", play: "{n} resumed", seek: "{n} skipped", proximo: "{n} moved to the next episode",
@@ -64,8 +68,10 @@ const TEXTOS = {
     pedirPausa: "Pedir pausa", soAnf: "Solo {n} controla esta sesión.", pedido: "Pedido enviado.",
     reacoes: "Reacciones", chat: "Mensaje", enviar: "Enviar",
     chatOff: "El chat está apagado para este perfil.", rapido: "Calma, de a uno.",
-    fr: { pausa_rapidinho: "Pausa rapidito", volta_um_pouco: "Vuelve un poco", legenda: "¿Subtítulos?", ja_volto: "Ya vuelvo" },
-    reac: { risada: "Risa", susto: "Susto", coracao: "Me encanta", palmas: "Aplausos", hein: "¿Eh?" },
+    fr: { pausa_rapidinho: "Pausa rapidito", volta_um_pouco: "Vuelve un poco", legenda: "¿Subtítulos?", ja_volto: "Ya vuelvo",
+      que_cena: "¡Qué escena!", volta_10s: "¿Volver 10 s?" },
+    reac: { risada: "Risa", susto: "Susto", coracao: "Me encanta", palmas: "Aplausos", hein: "¿Eh?",
+      fogo: "Fuego", festa: "Fiesta", curtir: "Me gusta" },
     aviso: { entrou: "{n} entró", voltou: "{n} volvió", ausente: "{n} salió un momento", saiu: "{n} salió",
       anfitriao: "Ahora controla {n}", esperando: "Esperando a {n}", seguindo: "{n} sigue cargando. Seguimos sin {n}." },
     acao: { pausa: "{n} pausó", play: "{n} siguió", seek: "{n} saltó", proximo: "{n} pasó al siguiente episodio",
@@ -73,7 +79,7 @@ const TEXTOS = {
   },
 };
 
-// Icones das reacoes, no traco da Lucide; os mesmos cinco da TV. Sem emoji.
+// Icones das reacoes enviaveis pelo celular, no traco da Lucide. Sem emoji.
 const ICONES = {
   risada: '<circle cx="12" cy="12" r="10"/><path d="M8 13s1.5 3 4 3 4-3 4-3"/><path d="M8 9.5l1.5-1 1.5 1M13 9.5l1.5-1 1.5 1"/>',
   susto: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="16" r="2"/><circle cx="9" cy="9.5" r="1"/><circle cx="15" cy="9.5" r="1"/>',

@@ -1734,6 +1734,7 @@ static void trocarTela(Tela nova) {
   }
   ponteiro_ocultar();
   player_duck_conquista(0.0f);
+  juntosui_cancelar_pressao_foco();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -6427,7 +6428,8 @@ static int ilhaPilulaLivre(void) {
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
       !spot_aberto() && !teclado_aberto() && !celb_aberto() && !avisos_aberto() &&
       !ctx_aberto() && !faixas_aberta() && !episodios_aberto() &&
-      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta();
+      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta() &&
+      !juntosui_cobre_ilha();
 }
 static int relogioFocoPermitido(void) {
   if (!ajustes_relogio_ligado() || !ilhaPilulaLivre()) return 0;
@@ -6653,6 +6655,14 @@ static void abrirEstiloPaginaDetalhe(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
+  if ((e->type == SDL_WINDOWEVENT &&
+       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+        e->window.event == SDL_WINDOWEVENT_HIDDEN ||
+        e->window.event == SDL_WINDOWEVENT_MINIMIZED)) ||
+      e->type == SDL_APP_WILLENTERBACKGROUND) {
+    juntosui_cancelar_pressao_foco();
+  }
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
   // o KEYUP ou o aviso de perda de foco que soltam o gesto.
@@ -8444,30 +8454,75 @@ static void compTrocarAudio(const char *valor) {
 static int compPediuSala = 0;
 static Uint32 compPediuSalaEm = 0;
 static char compUltSalaUrl[200];
+static char compUltSalaId[40];
+static unsigned compUltSalaGen = 0u;
+static char compPediuSalaNome[COMP_NOME_MAX];
 
 static void compPassoSala(Uint32 agora) {
   if (!juntos_ativo() || !juntos_id()[0]) {
     compPediuSala = 0;
     compUltSalaUrl[0] = '\0';
+    compUltSalaId[0] = '\0';
+    compUltSalaGen = 0u;
+    compPediuSalaNome[0] = '\0';
     return;
   }
-  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u)
+  {
+    const char *sidAtual = juntos_id();
+    unsigned genAtual = juntos_sessao_gen();
+    if (strcmp(sidAtual, compUltSalaId) != 0 || genAtual != compUltSalaGen) {
+      compCopiar(compUltSalaId, sizeof compUltSalaId, sidAtual);
+      compUltSalaGen = genAtual;
+      compUltSalaUrl[0] = '\0';
+      compPediuSala = 0;
+      compPediuSalaNome[0] = '\0';
+    }
+  }
+  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u) {
     compPediuSala = 0;
+    compPediuSalaNome[0] = '\0';
+  }
 
   {
     const char *url = juntos_url_celular();
+    const char *bil = juntos_bilhete_celular();
     const char *sid = juntos_id();
-    if (url && url[0] && sid && sid[0] && strcmp(url, compUltSalaUrl) != 0) {
-      const char *p = strstr(url, sid);
-      if (p) {
-        const char *cod = p + strlen(sid);
-        if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
-          compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
-          if (companion_enviar_bilhete_sala(sid, cod) && compPediuSala) {
-            compPediuSala = 0;
-            ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
-                        i18n("Convite enviado ao celular."), 2500u, 0);
+    const char *chaveEnvio = (url && url[0]) ? url : bil;
+    const char *alvoNome = juntos_alvo_celular_nome();
+    if (chaveEnvio && chaveEnvio[0] && sid && sid[0] && strcmp(chaveEnvio, compUltSalaUrl) != 0) {
+      const char *cod = (bil && bil[0]) ? bil : NULL;
+      if (!cod && url && url[0]) {
+        const char *p = strstr(url, sid);
+        if (p) cod = p + strlen(sid);
+      }
+      if (cod && cod[0] && (compPediuSala || (alvoNome && alvoNome[0]) || companion_conectado_n() > 0)) {
+        char destNome[COMP_NOME_MAX];
+        unsigned sessGen = juntos_sessao_gen();
+        destNome[0] = '\0';
+        if (alvoNome && alvoNome[0]) {
+          compCopiar(destNome, sizeof destNome, alvoNome);
+        } else if (compPediuSalaNome[0]) {
+          compCopiar(destNome, sizeof destNome, compPediuSalaNome);
+        } else {
+          CompDispositivo ds[4];
+          int di, dn = companion_dispositivos(ds, 4);
+          for (di = 0; di < dn; di++) {
+            if (ds[di].online && ds[di].nome[0]) {
+              compCopiar(destNome, sizeof destNome, ds[di].nome);
+              break;
+            }
           }
+          if (!destNome[0] && dn > 0 && ds[0].nome[0]) {
+            compCopiar(destNome, sizeof destNome, ds[0].nome);
+          }
+        }
+        compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, chaveEnvio);
+        if (juntos_entregar_bilhete_celular(sid, sessGen, cod, destNome,
+                                            companion_enviar_bilhete_sala) && compPediuSala) {
+          compPediuSala = 0;
+          compPediuSalaNome[0] = '\0';
+          ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                      i18n("Convite enviado ao celular."), 2500u, 0);
         }
       }
     }
@@ -8612,6 +8667,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         compUltSalaUrl[0] = '\0';
         compPediuSala = 1;
         compPediuSalaEm = agora;
+        compCopiar(compPediuSalaNome, sizeof compPediuSalaNome, cmd->celNome);
         juntos_pedir_celular();
       }
       break;

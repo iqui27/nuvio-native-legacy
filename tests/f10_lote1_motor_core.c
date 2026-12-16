@@ -9,6 +9,16 @@
 static int discardedCalls = 0, closedCalls = 0, erroCalls = 0;
 static char lastErro[64];
 static Stream testStreams[2];
+static int fakeSendReturn = 1;
+static int fakeSendCalls = 0;
+static char fakeSentCodigo[64];
+
+static int fakeEnviarBilhete(const char *sid, const char *cod) {
+  (void)sid;
+  fakeSendCalls++;
+  snprintf(fakeSentCodigo, sizeof fakeSentCodigo, "%s", cod ? cod : "");
+  return fakeSendReturn;
+}
 
 int perfis_ativo(void) { return 1; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
@@ -33,6 +43,8 @@ void juntosui_sala_fechou(void) { closedCalls++; }
 void juntosui_sala_descartada(void) { discardedCalls++; }
 void juntosui_erro(const char *k) { erroCalls++; snprintf(lastErro, sizeof lastErro, "%s", k ? k : ""); }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
+void juntosui_convites_limpar(void) {}
+void juntosui_convite_confirmado(const char *id) { (void)id; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) { (void)s; (void)ms; (void)ic; (void)a; }
 int stream_n(void) { return 1; }
 const Stream *stream_item(int i) { return i == 0 ? &testStreams[0] : NULL; }
@@ -106,11 +118,31 @@ int main(void) {
   assert(juntos_conexao_caiu() == 0);
   assert(juntos_reconectando() == 1);
 
-  // 4. Non-lobby PLAYING reconnect timeout still exits gracefully with "caiu"
+  // 4. Playing reconnect timeout in player freezes in P-10/P-11 without zerar() (preserves room state)
+  //    and blocks duplicate juntos_tentar_reconectar() while retry is in flight.
   motor.sala.rel.estado = JSE_TOCANDO;
+  motor.sala.n = 2;
+  snprintf(motor.sala.m[0].id, sizeof motor.sala.m[0].id, "u-eu");
+  snprintf(motor.sala.m[1].id, sizeof motor.sala.m[1].id, "u-rafa");
+  foraDoPlayer = 0;
   caiuEm = 2000u;
   proxConexao = 0u;
   websocket(2000u + RECONECTA_TETO + 500u);
+  assert(juntos_ativo() == 1 && juntos_conexao_caiu() == 1 && juntos_reconectando() == 0);
+  assert(motor.sala.n == 2 && erroCalls == 0);
+  {
+    Uint32 genRetry = gen;
+    juntos_tentar_reconectar();
+    assert(gen == genRetry + 1u && juntos_conexao_caiu() == 0 && juntos_reconectar_em_voo() == 1);
+    /* Duplicate retry while request is already in flight must be ignored. */
+    juntos_tentar_reconectar();
+    assert(gen == genRetry + 1u);
+  }
+  // Background (outside player, foraDoPlayer == 1) timeout still exits cleanly with "caiu"
+  foraDoPlayer = 1;
+  caiuEm = 3000u;
+  proxConexao = 0u;
+  websocket(3000u + RECONECTA_TETO + 500u);
   assert(!juntos_ativo() && erroCalls == 1 && !strcmp(lastErro, "caiu"));
 
   // 5. urlCelularEm stamp & reset on pedir_celular
@@ -199,6 +231,51 @@ int main(void) {
   juntos_perfil_trocado();
   assert(closedCalls == 1);
 
-  puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12)");
+  // 8. [Codex P2-3] Confirmacao P-16 alimentada pelo envio real + descarte de sessao/sala antiga
+  {
+    char nomeConf[64] = "";
+    char sid1[40];
+    Uint32 gen1;
+    zerar();
+    fase = JF_DENTRO;
+    snprintf(salaId, sizeof salaId, "room-p16-a");
+    iniciarMotor();
+    temMotor = 1;
+    assert(juntos_pedir_celular_para("cel-ana", "Ana") == 1);
+    assert(!strcmp(juntos_alvo_celular_nome(), "Ana"));
+    snprintf(sid1, sizeof sid1, "%s", juntos_id());
+    gen1 = juntos_sessao_gen();
+
+    /* Envio real bem-sucedido confirma P-16 com o destinatario "Ana" */
+    fakeSendCalls = 0; fakeSendReturn = 1;
+    assert(juntos_entregar_bilhete_celular(sid1, gen1, "tok-ana-1", "Fallback", fakeEnviarBilhete) == 1);
+    assert(fakeSendCalls == 1 && !strcmp(fakeSentCodigo, "tok-ana-1"));
+    assert(juntos_celular_enviado_confirmado(nomeConf, sizeof nomeConf) == 1);
+    assert(!strcmp(nomeConf, "Ana"));
+    juntos_limpar_envio_celular();
+    assert(juntos_celular_enviado_confirmado(nomeConf, sizeof nomeConf) == 0);
+
+    /* Falha de transporte NAO confirma P-16 */
+    assert(juntos_pedir_celular_para("cel-ana", "Ana") == 1);
+    fakeSendCalls = 0; fakeSendReturn = 0;
+    assert(juntos_entregar_bilhete_celular(sid1, gen1, "tok-ana-2", "Fallback", fakeEnviarBilhete) == 0);
+    assert(juntos_celular_enviado_confirmado(nomeConf, sizeof nomeConf) == 0);
+
+    /* Troca de sala/sessao antes da entrega descarta resposta antiga (confirmed == 0) */
+    assert(juntos_pedir_celular_para("cel-ana", "Ana") == 1);
+    snprintf(sid1, sizeof sid1, "%s", juntos_id());
+    gen1 = juntos_sessao_gen();
+    zerar();
+    fase = JF_DENTRO;
+    snprintf(salaId, sizeof salaId, "room-p16-b");
+    iniciarMotor();
+    temMotor = 1;
+    fakeSendCalls = 0; fakeSendReturn = 1;
+    assert(juntos_entregar_bilhete_celular(sid1, gen1, "tok-velho", "Ana", fakeEnviarBilhete) == 0);
+    assert(fakeSendCalls == 0);
+    assert(juntos_celular_enviado_confirmado(nomeConf, sizeof nomeConf) == 0);
+  }
+
+  puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12 + Codex P2-3)");
   return 0;
 }

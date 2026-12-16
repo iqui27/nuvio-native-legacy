@@ -123,6 +123,13 @@ static int navigationMove(SDL_Keycode);
 #include "amigostitulo.h"
 #include "juntos.h"
 #include "juntosui.h"
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#ifndef NV_DETAIL_JUNTOSUI_WEAK
+#define NV_DETAIL_JUNTOSUI_WEAK
+__attribute__((weak)) int juntosui_aberta(void) { return 0; }
+__attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
+#endif
+#endif
 #include "companion.h"
 #include "companionui.h"
 #include "amigostitulo_ui.h"
@@ -417,6 +424,22 @@ static int pessoaColunas(void) {
 static int maisAcoes;
 static float acoesVis, acoesVel;
 static int acoesJuntos;
+// Fluxo 10 (D-01 / T39): preserva foco anterior do Detalhe ao voltar da sala descartada.
+static struct {
+  int ativo;
+  int nivel;
+  int botao;
+  int heroAcao;
+  int maisAcoes;
+  int fileira;
+  int coluna;
+  int focoVersao;
+  int focoTrava;
+  int focoAmigos;
+  int focoServidor;
+} f10RetFoco;
+static void f10SalvarFocoDetalhe(void);
+static void f10RestaurarFocoDetalheSeVoltou(void);
 static int topoVersao(void) { return ajustes_detalhe_topo() != 1; }
 static int topoPessoal(void) { return ajustes_detalhe_topo() != 0; }
 static VaiTocar vaiTocar;
@@ -2435,6 +2458,7 @@ void detail_abrir(const HomeItem *it) {
   int replacing = aberto && !saindo;
   if (!replacing) { nVolta = 0; voltando = 0; }
   maisAcoes = 0; acoesVis = acoesVel = 0; acoesJuntos = 0;
+  memset(&f10RetFoco, 0, sizeof f10RetFoco);
   int pos = -1, n = 0;
   // CARROSSEL: so quando a pagina NASCE de um cartaz de fileira da Dinamica
   // (o item aberto e o focado na home). Trocar de titulo por dentro (credito,
@@ -4272,6 +4296,7 @@ static void executarMais(int dm, int doMais) {
     travaui_abrir(cat_item(idx), idx);
   } else if (dm == DMAIS_JUNTOS) {
     int t = 0, e = 0;
+    f10SalvarFocoDetalhe();
     trailer_fechar();
     if (ehSerie()) episodioAlvo(&t, &e, NULL);
     juntosui_abrir_folha(idx, t, e);
@@ -4958,6 +4983,7 @@ static void detail_evento_(const SDL_Event *e) {
       } else if (acao == ACAO_JUNTOS) {
         // A folha "Assistir juntos" (juntosui) para o episodio do primario.
         int t0 = 0, e0 = 0, de = 0;
+        f10SalvarFocoDetalhe();
         trailer_fechar();
         if (ehSerie()) episodioAlvo(&t0, &e0, &de);
         juntosui_abrir_folha(idx, t0, e0);
@@ -5870,6 +5896,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     musicaui_atualizar(agora);
   } else musicaui_previa_sair();
   heroSpecConfirmacao();
+  f10RestaurarFocoDetalheSeVoltou();
   heroSpecManterFoco();
   // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
   { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm, 1); }
@@ -12165,12 +12192,58 @@ int detail_pediu_amigos(char *imdb, size_t tam) {
 int detail_fonte_servidor(void) { int p = fonteServidorPedida; fonteServidorPedida = -1; return p; }
 int detail_pediu_fontes(void)     { int v = pedFontes;     pedFontes = 0;     return v; }
 int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
+static void f10SalvarFocoDetalhe(void) {
+  int n = nBotoes();
+  f10RetFoco.ativo = 1;
+  f10RetFoco.nivel = nivel;
+  f10RetFoco.botao = botao;
+  f10RetFoco.heroAcao = (nivel == 0 && botao >= 0 && botao < n) ? acaoEm(botao) : -1;
+  f10RetFoco.maisAcoes = maisAcoes;
+  f10RetFoco.fileira = foco.fileira;
+  f10RetFoco.coluna = foco.coluna;
+  f10RetFoco.focoVersao = focoVersao;
+  f10RetFoco.focoTrava = focoTrava;
+  f10RetFoco.focoAmigos = focoAmigos;
+  f10RetFoco.focoServidor = focoServidor;
+}
+
+static void f10RestaurarFocoDetalheSeVoltou(void) {
+  int n, b;
+  if (!f10RetFoco.ativo || !aberto || saindo) return;
+  if (juntosui_aberta() || !juntosui_cobre_ilha()) return;
+  nivel = f10RetFoco.nivel;
+  maisAcoes = f10RetFoco.maisAcoes;
+  focoVersao = f10RetFoco.focoVersao;
+  focoTrava = f10RetFoco.focoTrava;
+  focoAmigos = f10RetFoco.focoAmigos;
+  focoServidor = f10RetFoco.focoServidor;
+  pediuRelogio = 0;
+  n = nBotoes();
+  if (f10RetFoco.heroAcao >= 0) {
+    int achou = -1;
+    for (b = 0; b < n; b++) {
+      if (acaoEm(b) == f10RetFoco.heroAcao) { achou = b; break; }
+    }
+    botao = achou >= 0 ? achou : (f10RetFoco.botao < n ? f10RetFoco.botao : (n > 0 ? n - 1 : 0));
+  } else {
+    botao = (f10RetFoco.botao >= 0 && f10RetFoco.botao < n) ? f10RetFoco.botao : (n > 0 ? n - 1 : 0);
+  }
+  if (f10RetFoco.fileira >= 0 && f10RetFoco.fileira < N_SECOES) {
+    int q = secaoN(f10RetFoco.fileira);
+    foco.fileira = f10RetFoco.fileira;
+    foco.coluna = (q > 0 && f10RetFoco.coluna >= 0)
+                ? (f10RetFoco.coluna < q ? f10RetFoco.coluna : q - 1)
+                : 0;
+  }
+  f10RetFoco.ativo = 0;
+}
+
 int detail_relogio_navegavel(void) {
   return aberto && !musicaui_visivel() && !saindo && !sinopse_aberta() && !corpoSobArte() &&
          !trailer_cheia() && !trocaarte_aberto() && !reacao_aberta() &&
          !amtui_aberta() && !detmais_aberto() && !episodios_menu_aberto() &&
          !lowerList && !studioBrowse &&
-         !trailerCinema.oculta;
+         !trailerCinema.oculta && !juntosui_cobre_ilha();
 }
 // O episodio travado com o pedido, se havia um card/menu por tras dele.
 // 0/0 = a folha e do titulo (hold no primario, botao "..."): sem trava.

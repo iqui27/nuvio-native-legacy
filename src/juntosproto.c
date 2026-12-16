@@ -81,6 +81,9 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   m->on = bool_(o, f, "on");
   m->alc = bool_(o, f, "alc");
   m->cel = bool_(o, f, "cel");
+  m->infantil = bool_(o, f, "infantil") || bool_(o, f, "inf") ||
+                ((int)js_num(o, f, "infantil", 0) != 0) ||
+                ((int)js_num(o, f, "inf", 0) != 0);
 }
 
 static void lerSala(const char *j, JsSala *s) {
@@ -90,6 +93,9 @@ static void lerSala(const char *j, JsSala *s) {
   s->seq = (int)js_num(j, NULL, "seq", 0);
   s->s = js_num(j, NULL, "s", 0);
   s->max = (int)js_num(j, NULL, "max", 5);
+  s->controleEm = js_num(j, NULL, "controleEm", 0);
+  js_texto(j, NULL, "proximoAnf", s->proximoAnf, sizeof s->proximoAnf);
+  if (!s->proximoAnf[0]) js_texto(j, NULL, "sucessor", s->proximoAnf, sizeof s->proximoAnf);
   js_texto(j, NULL, "controle", ctl, sizeof ctl);
   s->controleAnf = !strcmp(ctl, "anfitriao");
   if (r) {
@@ -105,6 +111,8 @@ static void lerSala(const char *j, JsSala *s) {
     s->delta = js_num(r, rf, "delta", 0);
     s->autoMs = js_num(r, rf, "auto", 0);
     s->prazo = js_num(r, rf, "prazo", 0);
+    if (s->controleEm <= 0) s->controleEm = js_num(r, rf, "controleEm", 0);
+    if (!s->proximoAnf[0]) js_texto(r, rf, "proximoAnf", s->proximoAnf, sizeof s->proximoAnf);
     a = js_array(r, rf, "esperando");
     while (a && *a == '"' && s->nEsperando < JSP_MEMBROS) {
       const char *q = a + 1;
@@ -187,6 +195,10 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
   else if (!strcmp(t, "celular")) {
     m->tipo = JSM_CELULAR;
     js_texto(j, NULL, "codigo", m->k, sizeof m->k);
+    {
+      double genVal = js_num(j, NULL, "gen", 0);
+      m->qrGen = genVal > 0 ? (unsigned)genVal : 0u;
+    }
   }
   return m->tipo;
 }
@@ -210,7 +222,7 @@ int jsp_estado(char *b, size_t n, const char *st, int pct, double pos, double du
 }
 
 int jsp_cmd(char *b, size_t n, const char *op, double pos, int seqBase, const char *ep, const char *valor) {
-  char p[48] = "", e[96] = "", v[48] = "", esc[72];
+  char p[48] = "", e[96] = "", v[96] = "", esc[72];
   if (pos >= 0) snprintf(p, sizeof p, ",\"pos\":%.3f", pos);
   if (ep && *ep) snprintf(e, sizeof e, ",\"ep\":\"%s\"", jsp_esc(esc, sizeof esc, ep));
   // "espera" vai como numero (10/20/60); "controle", como texto.
@@ -248,4 +260,12 @@ int jsp_impressao(char *b, size_t n, const JsImpressao *i) {
 
 int jsp_celular(char *b, size_t n, int chat) {
   return fim_(snprintf(b, n, "{\"t\":\"celular\",\"chat\":%d}", chat ? 1 : 0), n);
+}
+
+int jsp_moderar(char *b, size_t n, const char *acao, const char *quem) {
+  char a[32], q[JSP_ID * 2];
+  if (!acao || !quem || !quem[0]) return -1;
+  if (strcmp(acao, JSP_MOD_REMOVER) != 0 && strcmp(acao, JSP_MOD_ANFITRIAO) != 0) return -1;
+  return fim_(snprintf(b, n, "{\"t\":\"moderar\",\"acao\":\"%s\",\"quem\":\"%s\"}",
+                       jsp_esc(a, sizeof a, acao), jsp_esc(q, sizeof q, quem)), n);
 }

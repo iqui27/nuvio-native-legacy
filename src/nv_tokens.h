@@ -228,6 +228,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_FLOW00_TRANSPARENT         0x00000000u  // $flow00-transparent
 #define NV_C_FLOW00_VIGNETTE_EDGE       0x0B0B0CCCu  // $flow00-vignette-edge
 #define NV_C_FLOW00_VIGNETTE_OPEN       0x0B0B0C00u  // $flow00-vignette-open
+#define NV_C_FOCUS_ROW_BG               0xF2F7FCFFu  // $focus-row-bg
+#define NV_C_FOCUS_ROW_DETAIL           0x405267FFu  // $focus-row-detail
+#define NV_C_FOCUS_ROW_INK              0x101C28FFu  // $focus-row-ink
 #define NV_C_GLASS_BG                   0x0B0C0EFFu  // $glass-bg
 #define NV_C_GLASS_CHIP                 0xFFFFFF14u  // $glass-chip
 #define NV_C_GLASS_CTA_BASE             0x0B0D1266u  // $glass-cta-base
@@ -433,6 +436,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_PROFILE_PICKER_9           0xC0CA33FFu  // $profile-picker-9
 #define NV_C_QR_INK                     0x0B0B0CFFu  // $qr-ink
 #define NV_C_QR_PAPER                   0xFFFFFFFFu  // $qr-paper
+#define NV_C_REACTION_HEART             0xF34468FFu  // $reaction-heart
 #define NV_C_ROSE                       0xC0506AFFu  // $rose
 #define NV_C_SENSE_BLUE                 0x3D7BFFFFu  // $sense-blue
 #define NV_C_SENSE_CYAN                 0x12F2FFFFu  // $sense-cyan
@@ -442,9 +446,11 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_SOLID_CHIP                 0x24262CFFu  // $solid-chip
 #define NV_C_SOLID_INFO                 0x1B1C21FFu  // $solid-info
 #define NV_C_SOLID_KEY                  0x202127FFu  // $solid-key
+#define NV_C_SOLID_LOBBY_BG             0x181A1FFFu  // $solid-lobby-bg
 #define NV_C_SOLID_ROW_FOCUS            0x2B2D34FFu  // $solid-row-focus
 #define NV_C_SOLID_SEG                  0x1D1E23FFu  // $solid-seg
 #define NV_C_SOLID_SEG_ON               0x34363EFFu  // $solid-seg-on
+#define NV_C_SOLID_SHEET_BG             0x121316FFu  // $solid-sheet-bg
 #define NV_C_STATUS_GREEN               0x66DB8FFFu  // $status-green
 #define NV_C_STATUS_RED                 0xEE4D4DFFu  // $status-red
 #define NV_C_STATUS_RED_TINT            0xEE4D4D1Fu  // $status-red-tint
@@ -467,6 +473,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_V3_OK                      0x4CC38AFFu  // $v3-ok
 #define NV_C_V3_PANEL                   0x16161AFFu  // $v3-panel
 #define NV_C_V3_PANEL_2                 0x1C1C21FFu  // $v3-panel-2
+#define NV_C_VEU_MOMENTO_VIDRO          0x00000099u  // $veu-momento-vidro
 #define NV_C_VEU_PERGUNTA_VIDRO         0x00000073u  // $veu-pergunta-vidro
 #define NV_C_VEU_TELA_SOLIDO            0x0000006Bu  // $veu-tela-solido
 #define NV_C_VEU_TELA_VIDRO             0x0000004Du  // $veu-tela-vidro
