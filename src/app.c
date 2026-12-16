@@ -9613,8 +9613,15 @@ static void guiaTocarVod(const CatItem *origem, const char *url) {
   guiaTrava.ativa = 0;
   if (player_aberto() || player_retido()) player_encerrar();
   novaGeracaoFonte(); limparFontePendente(); limparFonteVOD();
+  int recomecar = g5ui_play_recomecar();
   player_abrir(index, NULL);
   if (ep) player_definir_episodio(t, e);
+  if (recomecar) {
+    int sT = 0, sE = 0;
+    player_recomecar();
+    player_episodio_atual(&sT, &sE);
+    inicioSessaoArmar(cat_item(index), sT, sE);
+  } else inicioSessaoSoltar("[outro pedido do Guia]");
   if (url[0]) { player_definir_fonte(url); return; }
   // O id do EPISODIO vai aos addons e carimba a lista (como buscarParaPlayerModo).
   alvo[0] = 0;

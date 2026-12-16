@@ -30,6 +30,9 @@ void g5ui_fontes_vod_fundo(void);
 /* O id do episodio de addon como publicado ("tmdb:1399:12:34") quando traz o
  * par T:E inteiro; "" nos demais. Vale ate o proximo g5ui_play. */
 const char *g5ui_play_alvo(void);
+/* 1 quando o item devolvido pelo ultimo g5ui_play nasceu de Recomecar no
+ * Continuar assistindo do Guia. O app aplica player_recomecar na abertura. */
+int g5ui_play_recomecar(void);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);

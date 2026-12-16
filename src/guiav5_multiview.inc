@@ -197,6 +197,11 @@ static void mv_topo(void){
   mv_pill(806,"aj_arrow-left",l2,1872.0f-w2,y,0);
   mv_pill(805,"aj_info",l1,1872.0f-w2-w1-12.0f,y,0);
 }
+static void mv_canal_player_id(const G5Item *it, char *dst, size_t cap){
+  if(!dst||!cap)return;
+  if(!it){dst[0]=0;return;}
+  snprintf(dst,cap,it->url[0]?"g5live:%s":!strcmp(it->source,"xtream")&&!strchr(it->id,':')?"xtream:%s":"%s",it->id);
+}
 static int mv_quick_audio_slot(int slot){
   if(slot<0||slot>=mode||!mv_items[slot].id[0]||restricted(&mv_items[slot]))return 0;
   if(slot!=mv_main)mv_main_prev=mv_main;
@@ -469,8 +474,11 @@ static void mv_tick(void){
     if(i==mv_main){
       if(g5_mv_ctl_abrir(&mvctl,i,agora))mv_main_req=1;
       if(player_mini_no_guia_ativo()&&video_pronto()){
-        g5_mv_ctl_pronto(&mvctl,i);
-        mv_main_prev=-1;
+        char pedido[64];mv_canal_player_id(&mv_items[i],pedido,sizeof pedido);
+        if(!strcmp(player_id_canal(),pedido)){
+          g5_mv_ctl_pronto(&mvctl,i);
+          mv_main_prev=-1;
+        }
       }
       if(player_mini_no_guia_ativo()&&!player_janela_animando(NULL,NULL,NULL,NULL)){
         GfxRect r=mv_frame_rect[i];

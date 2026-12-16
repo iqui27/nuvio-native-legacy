@@ -249,6 +249,7 @@ static void reset_vod_fixture(void) {
   vod_failed = 0; vod_lazy = 0; source_loaded = 1;
   query[0] = 0; catalog_group[0] = 0; vod_sidebar = 0; gv_side = 0; gv_side_open = 0;
   v21_cw_menu.ativo = 0; v21_origem_guia = 0; v21_origem_set = 0;
+  v21_recomecar_pendente = 0; v21_recomecar_agora = 0; v21_recomecar_chave[0] = 0;
   v21_vm5.ativo = 0; v21_vm5.baixo_pend = 0;
   v21_cena_reset(); v21_esq_zerar();
   pg_n = 0; gv_saida[0] = 0;
@@ -713,7 +714,7 @@ static void test_v10_and_v10b(void) {
         selected_season == 0 && v21_cw_t == 0 && v21_cw_e == 2,
         "V-10 + R3: Retomar abre serie exatamente em T0:E2 (nao T1)");
 
-  /* Volta ao catalogo, abre escolha no filme e testa Recomecar (remove progresso + toca). */
+  /* Volta ao catalogo, abre escolha no filme e testa Recomecar (ponto preservado ate tocar). */
   go("vod-filmes"); vod_filter();
   int movie_pos = -1;
   for (int p = 0; p < vod_layout[0].count; p++) {
@@ -729,8 +730,11 @@ static void test_v10_and_v10b(void) {
   char saved_k[48]; snprintf(saved_k, sizeof saved_k, "%s", v21_cw_menu.chave);
   send_key(SDLK_RETURN);
   ProgRegistro chk;
-  CHECK(playing == 1 && !prog_por_chave(saved_k, &chk),
-        "V-10: Recomecar apaga progresso local e inicia reproducao do filme");
+  CHECK(playing == 1 && prog_por_chave(saved_k, &chk) && chk.posSeg == 1500.0,
+        "V-10: Recomecar preserva o ponto local ao sair do menu");
+  CHECK(v21_recomecar_pendente && !strcmp(v21_recomecar_chave, saved_k),
+        "V-10: intencao de Recomecar acompanha o pedido ate a abertura do player");
+  v21_recomecar_pendente = 0; v21_recomecar_chave[0] = 0;
   playing = 0;
 }
 

@@ -80,6 +80,13 @@ int main(void) {
   remoto(2, 4, 40, cat_item(1)->retomadoMs - 1);
   assert(cat_item(0)->progresso == 70 && cat_item(1)->progresso == 70);
   assert(cat_item(2)->progresso == 0);
+
+  // Addon/Guia: a copia catalogada pode estar no progresso de E4 enquanto o
+  // perfil abre E3. Sem percentual exato no catalogo, o player usa o registro
+  // local de E3 em vez de comecar do zero.
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
   SDL_Quit();
   puts("cwinicio: PASS (remote-only episode, manual source, newest copy wins)");
 }

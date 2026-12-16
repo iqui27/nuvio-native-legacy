@@ -162,6 +162,7 @@ static int mv_conta(const char *key,XtreamConta *c);
 static void multiview_screen(void);
 static void mv_modal_draw(const char *s);
 static int mv_activate(int id);
+static void mv_canal_player_id(const G5Item *it, char *dst, size_t cap);
 static int mv_event_keyup(SDL_Keycode k);
 static int mv_event_keydown(SDL_Keycode k,int repeat);
 static int mv_event_arrow(SDL_Keycode k);
@@ -2042,11 +2043,20 @@ int g5ui_changed(void){int r=dirty;dirty=0;return r;}
  * (V-19) mostra este contexto mesmo depois que a guia sai da frente. */
 static G5Item v21_toca_tit,v21_toca_ep;
 static int v21_toca_ok,v21_toca_tem_ep;
+/* Intencao de Recomecar do cartao Continuar assistindo. Ela atravessa a
+ * escolha de fonte como intencao de sessao; nunca apaga o ponto antes disso. */
+static int v21_recomecar_pendente, v21_recomecar_agora;
+static char v21_recomecar_chave[48];
+int g5ui_play_recomecar(void){return v21_recomecar_agora;}
 /* O id do episodio como o addon o publicou ("tmdb:1399:12:34"), so quando traz
  * o par T:E inteiro; o app o usa como alvo da busca (T0 e 2+ digitos incluidos). */
 static char v21_toca_alvo[64];
 const char *g5ui_play_alvo(void){return v21_toca_alvo;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
+  int recomecarPend=v21_recomecar_pendente;
+  char recomecarChave[sizeof v21_recomecar_chave];
+  snprintf(recomecarChave,sizeof recomecarChave,"%s",v21_recomecar_chave);
+  v21_recomecar_pendente=0;v21_recomecar_agora=0;v21_recomecar_chave[0]=0;
   if(dvr_play_pending){
     dvr_play_pending=0;
     if(!dvr_play_path[0]||access(dvr_play_path,R_OK)!=0)return 0;
@@ -2090,7 +2100,14 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
     if(it->kind==G5_EPISODE){item->temporada=it->season;item->episodio=it->episode>0?it->episode:selected+1;
       snprintf(item->nomeEpisodio,sizeof item->nomeEpisodio,"%s",it->name);}
   }
-  snprintf(item->titulo,sizeof item->titulo,"%s",it->name);snprintf(item->tipo,sizeof item->tipo,"%s",it->kind==G5_SERIES||it->kind==G5_EPISODE||item->episodio>0?"series":"movie");snprintf(item->poster,sizeof item->poster,"%s",it->poster);return 1;
+  snprintf(item->titulo,sizeof item->titulo,"%s",it->name);snprintf(item->tipo,sizeof item->tipo,"%s",it->kind==G5_SERIES||it->kind==G5_EPISODE||item->episodio>0?"series":"movie");snprintf(item->poster,sizeof item->poster,"%s",it->poster);
+  if(recomecarPend&&recomecarChave[0]){
+    char chaveItem[48];
+    int epItem=!strcmp(item->tipo,"series")&&item->episodio>0;
+    prog_chave(chaveItem,sizeof chaveItem,item->imdb,epItem?item->temporada:0,epItem?item->episodio:0);
+    v21_recomecar_agora=!strcmp(chaveItem,recomecarChave);
+  }
+  return 1;
 }
 int g5ui_channel_allowed(const char *id,const char *name,const char *group,const char *source){
   if(source&&source[0]){char key[LTV_CHAVE];ltv_chave_fonte(LTV_ADDON,source,key,sizeof key);if(!ltv_fonte_ligada(key))return 0;}
@@ -2121,7 +2138,7 @@ int g5ui_multiview_channel(CatItem *item){
   if(mv_main<0||mv_main>3)return 0;
   G5Item *it=&mv_items[mv_main];if(!it->id[0]||restricted(it))return 0;
   memset(item,0,sizeof *item);
-  snprintf(item->imdb,sizeof item->imdb,it->url[0]?"g5live:%s":!strcmp(it->source,"xtream")&&!strchr(it->id,':')?"xtream:%s":"%s",it->id);
+  mv_canal_player_id(it,item->imdb,sizeof item->imdb);
   if(!strcmp(player_id_canal(),item->imdb))return 0;
   /* Capacity of the requested channel's own account; the main session it
    * replaces frees its connection when it belongs to that same account. */

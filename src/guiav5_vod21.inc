@@ -1219,6 +1219,7 @@ static void v21_serie_entrar(const char *de){
 }
 static void v21_serie_sair(const char *para){
   v21_cw_t=v21_cw_e=0;v21_serie_pend_ativo=0;
+  v21_recomecar_pendente=0;v21_recomecar_agora=0;v21_recomecar_chave[0]=0;
   if(v21_e_catalogo(para))v21_vm7_iniciar(0);else{v21_vm7_dir=1;v21_vm7_ms=v21_vm7_dur();}
 }
 /* Localiza o item por identidade estavel (source + id + kind) para que a
@@ -1280,7 +1281,10 @@ static void v21_cw_menu_executar(int recomecar){
   int i=v21_cw_achar_item(pos,source,id,kind);
   if(i<0||i>=count){focus=vod_item_focus(vod_return_focus);nav=-1;return;}
   if(restricted(&inventory[i])){select_item(i);return;}
-  if(recomecar&&chave[0])prog_remover(chave);
+  if(recomecar&&chave[0]){
+    v21_recomecar_pendente=1;v21_recomecar_agora=0;
+    snprintf(v21_recomecar_chave,sizeof v21_recomecar_chave,"%s",chave);
+  }
   if(inventory[i].kind==G5_SERIES){
     select_item(i);
     if(!strcmp(screen,"vod-serie-temporadas")&&e>0){

@@ -2343,6 +2343,21 @@ static int retomadaCatalogoPct(const CatItem *c, int t, int e) {
     return c->progresso;
   return 0;
 }
+// O registro local do MESMO episodio, quando a copia do catalogo aponta para
+// outro episodio (addon: a serie carrega o percentual de E1 e o Guia pediu E2).
+// O catalogo/Trakt mais novo continua primeiro; este e o ponto exato em disco.
+static int retomadaRegistroPct(const CatItem *c, int t, int e) {
+  ProgRegistro r;
+  char chave[48];
+  int serie, pct;
+  if (!c || canalSessao) return 0;
+  serie = !strcmp(c->tipo, "series");
+  prog_chave(chave, sizeof chave, c->imdb, serie ? t : 0, serie ? e : 0);
+  if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg)
+    return 0;
+  pct = (int)(r.posSeg * 100.0 / r.durSeg);
+  return pct > 0 && pct < ajustes_cw_concluido() ? pct : 0;
+}
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
@@ -2590,7 +2605,10 @@ void player_definir_episodio(int t, int e) {
   if (recomecoPedido && semRetomada && !sessaoRewatch) recomecoArmar();
   // !canalSessao: canal nao tem retomada, e se o indice ja foi remapeado o
   // "progresso" lido ali seria de outro titulo qualquer.
-  if (!semRetomada && retomadaCatalogoPct(c, t, e) > 0) retomarPct = c->progresso;
+  if (!semRetomada) {
+    int pct = retomadaCatalogoPct(c, t, e);
+    retomarPct = pct > 0 ? pct : retomadaRegistroPct(c, t, e);
+  }
   if (sessaoRewatch && c && !semRetomada) {
     int rt=0,re=0,rp=0;
     retomarPct = rewatch_parcial_de(c->imdb,&rt,&re,&rp) && rt==t && re==e ? rp : 0;

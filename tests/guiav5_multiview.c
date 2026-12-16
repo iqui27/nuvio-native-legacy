@@ -110,6 +110,45 @@ static void app_frame(void) {
   if (g5ui_multiview_channel(&it)) { main_requests++; player_marcar_canal(&it); }
 }
 
+/* Promotion refused by the account cap: a ready frame of the OLD main channel
+ * must not confirm the NEW one. The previous slot survives until the refusal. */
+static void mv_test_promocao_recusada(void) {
+  CatItem pc = {0};
+  snprintf(pc.imdb, sizeof pc.imdb, "%s", M1);
+  snprintf(pc.tipo, sizeof pc.tipo, "channel");
+  cat_definir(&pc, 1);
+  VideoSimulacao vs = {0};
+  vs.aceita = 1; vs.pronto = 1; vs.tocando = 1; vs.ativaAoTocar = 1; vs.duracao = 600.0;
+  video_simular(&vs);
+  player_abrir(0, "http://m3u.invalid/1.m3u8");
+  player_marcar_canal(&pc);
+  player_minimizar_para_guia(48, 128, 900, 506);
+  assert(player_mini_no_guia_ativo() && video_pronto() && !strcmp(player_id_canal(), M1));
+
+  g5ui_close(); g5ui_open("multiview-2");
+  assert(!pick(0, M1));
+  tick(1); app_frame(); tick(1);
+  assert(!pick(1, X2));
+  tick(1);
+
+  acc3_used = 1;
+  assert(mv_quick_audio_slot(1) && mv_main == 1 && mv_main_prev == 0);
+  tick(1);
+  assert(mv_main_prev == 0);
+  assert(mvctl.slot[1].estado == G5_MV_ABRINDO);
+  int before = main_requests;
+  app_frame();
+  assert(main_requests == before && !strcmp(screen, "multiview-limite"));
+  tick(1);
+  assert(mv_main == 0 && mv_main_prev == -1);
+
+  pg_tras();
+  acc3_used = 0;
+  player_encerrar();
+  video_simular(NULL);
+  g5ui_close();
+}
+
 static void mv_t1c_key(SDL_Keycode k, int repeat) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
@@ -353,6 +392,9 @@ int main(void) {
   for (int i = 0; i < 4; i++) assert(opens[i] == base[i]);
   assert(main_requests == base_main && opened[0] && opened[1]);
   assert(mv_disp[1] == G5_MV_TOCANDO && mv_disp[2] == G5_MV_TOCANDO);
+
+  /* Promocao recusada pela conta: a prontidao do canal antigo nao confirma o novo. */
+  mv_test_promocao_recusada();
 
   /* Fluxo 05 Trilha 1C: M-01..M-06, T8 normal/reduced, limits 1 vs N, single audio. */
   mv_t1c_test_fluxo05();
