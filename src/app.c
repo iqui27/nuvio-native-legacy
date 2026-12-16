@@ -5293,12 +5293,131 @@ static int mnMontar(MnFonte *f) {
   return f->n;
 }
 
+#include "f05_mov.h"
+#include "nv_tokens.h"
+
+typedef struct {
+  int gesto;
+  const char *icone;
+  char rotulo[80];
+} MnAcao;
+
+static char   mnSessId[64];
+static int    mnSessT, mnSessE, mnSessDurS;
+static int    mnOfertaPerfil = -1, mnOfertaCatIdx = -1, mnOfertaT, mnOfertaE;
+static int    mnOfertaEngolirUp;
+static Uint32 mnOfertaDesde, mnOfertaFechaEm;
+static int    mnOfertaFechando;
+static float  mnOfertaFechandoA;
+
+static double mnPosicaoAtual(double *durOut) {
+  float pd = player_duracao_seg(), pp = player_posicao_seg();
+  double dur = 0.0, pos = 0.0;
+  if (pd > 1.0f) {
+    dur = (double)pd;
+    pos = pp >= 1.0f ? (double)pp : (mnFracao > 0.005 ? mnFracao * dur : 0.0);
+    if (pos > dur) pos = dur;
+  } else if (mnSessDurS > 0) {
+    dur = (double)mnSessDurS;
+    pos = mnFracao > 0.005 ? mnFracao * dur : 0.0;
+  } else if (pp >= 1.0f) {
+    pos = (double)pp;
+  }
+  if (durOut) *durOut = dur;
+  return pos;
+}
+
+static int mnTemPosicaoValida(void) {
+  double dur = 0.0, pos = mnPosicaoAtual(&dur);
+  return (mnFracao > 0.005 && mnFracao <= MN_ENTRADA_MAX) || pos >= 1.0;
+}
+
+// Par ordenado por acao (D-07): retomada (MN_GESTO_DAQUI) sempre em primeiro
+// quando ha posicao valida; sem posicao valida, apenas "Assistir do inicio".
+static int mnMontarAcoes(MnAcao out[2]) {
+  int ep = mnOfertaE > 0 ? mnOfertaE : mnSessE;
+  if (mnTemPosicaoValida()) {
+    out[0].gesto = MN_GESTO_DAQUI;
+    out[0].icone = "pl_play-f";
+    if (ep > 0) snprintf(out[0].rotulo, sizeof out[0].rotulo, i18n("Retomar episódio %d"), ep);
+    else snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir daqui"));
+    out[1].gesto = MN_GESTO_DO_INICIO;
+    out[1].icone = "aj_skip-back";
+    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Assistir do início"));
+    return 2;
+  }
+  out[0].gesto = MN_GESTO_DO_INICIO;
+  out[0].icone = "aj_skip-back";
+  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir do início"));
+  return 1;
+}
+
+static float mnOfertaAlfaAtual(Uint32 agora) {
+  if (mnOferta) {
+    Uint32 dtMs = agora >= mnOfertaDesde ? agora - mnOfertaDesde : 0u;
+    return (float)f05_reduzido_alfa((double)dtMs);
+  }
+  if (mnOfertaFechando) {
+    Uint32 dtMs = agora >= mnOfertaFechaEm ? agora - mnOfertaFechaEm : 0u;
+    float a = mnOfertaFechandoA * (1.0f - (float)f05_reduzido_alfa((double)dtMs));
+    if (a <= 0.005f) { mnOfertaFechando = 0; return 0.0f; }
+    return a;
+  }
+  return 0.0f;
+}
+
+static void mnOfertaAbrir(Uint32 agora) {
+  int t = 0, ep = 0;
+  if (!player_minha_noite() || !player_passivo()) return;
+  player_episodio_atual(&t, &ep);
+  mnOfertaPerfil = perfis_ativo();
+  mnOfertaCatIdx = player_indice();
+  mnOfertaT = t > 0 ? t : mnSessT;
+  mnOfertaE = ep > 0 ? ep : mnSessE;
+  mnOferta = 1;
+  mnOfertaFoco = 0;
+  mnOfertaFechando = 0;
+  mnOfertaDesde = agora ? agora : SDL_GetTicks();
+}
+
+static void mnOfertaFechar(Uint32 agora) {
+  if (!mnOferta) return;
+  mnOfertaFechandoA = mnOfertaAlfaAtual(agora);
+  mnOferta = 0;
+  mnOfertaFechando = mnOfertaFechandoA > 0.01f;
+  mnOfertaFechaEm = agora ? agora : SDL_GetTicks();
+}
+
+static int mnOfertaIdentidadeValida(void) {
+  int t = 0, ep = 0;
+  if (!player_aberto() || !player_minha_noite() || !player_passivo()) return 0;
+  if (mnOfertaPerfil >= 0 && perfis_ativo() != mnOfertaPerfil) return 0;
+  if (mnOfertaCatIdx >= 0 && player_indice() != mnOfertaCatIdx) return 0;
+  player_episodio_atual(&t, &ep);
+  if ((t > 0 || ep > 0) && (mnOfertaT > 0 || mnOfertaE > 0) &&
+      (t != mnOfertaT || ep != mnOfertaE)) return 0;
+  if (mnSessId[0]) {
+    const CatItem *ci = cat_item(player_indice());
+    if (ci && ci->imdb[0] && strcmp(ci->imdb, mnSessId)) return 0;
+  }
+  return 1;
+}
+
+static void mnPonteiroFoco(int i, int b) {
+  MnAcao ac[2];
+  int n;
+  (void)b;
+  if (!mnOferta) return;
+  n = mnMontarAcoes(ac);
+  if (i >= 0 && i < n) mnOfertaFoco = i;
+}
+
 // Sintoniza a Minha noite. `de` e o canal de onde veio o zap (log). 1 = pediu.
 static int tocarMinhaNoite(const char *de) {
   MnFonte f;
   MnPrograma p;
   const MnEntrada *e;
-  int k;
+  int k, manterGuia;
   if (!mnMontar(&f) || !mn_programa(&f, time(NULL), mnFuso(), &p)) {
     glem_aviso_curto(i18n("Minha noite está vazia: comece um título ou salve algo na sua lista."));
     printf("[minhanoite] vazia: nada em andamento nem na lista (pedido de %s)\n", de ? de : "-");
@@ -5310,7 +5429,9 @@ static int tocarMinhaNoite(const char *de) {
   if (k < 0 || !perfilPermiteReproduzir(k)) return 0;
   zapMarcar(de, MN_ID);
   video_mv_parar_todos();
-  if (g5ui_active()) g5ui_close();
+  // Entrando pelo chip 1107 do Guia, preserva o estado do Guia para restaurar 1107 ao sair.
+  manterGuia = (tela == TELA_GUIA && de && !strcmp(de, "guia"));
+  if (g5ui_active() && !manterGuia) g5ui_close();
   if (player_aberto() || player_retido() || player_mini_ativo()) player_encerrar();
   if (detail_aberto()) detail_fechar();
   abrirPorIndice(k);
@@ -5319,6 +5440,10 @@ static int tocarMinhaNoite(const char *de) {
   cwTocarT = e->temporada; cwTocarE = e->episodio;
   mnArmado = 1; mnArmadoEm = SDL_GetTicks(); mnFracao = p.fracao;
   snprintf(mnTitulo, sizeof mnTitulo, "%s", e->titulo);
+  snprintf(mnSessId, sizeof mnSessId, "%s", e->id);
+  mnSessT = e->temporada;
+  mnSessE = e->episodio;
+  mnSessDurS = e->durSeg > 0 ? e->durSeg : (p.fim > p.ini ? (int)(p.fim - p.ini) : 0);
   detail_pedir_reproduzir();
   printf("[minhanoite] no ar: %s T%dE%d origem=%d bloco=%ld..%ld entrada=%.0f%% (%d titulos na grade)\n",
          e->id, e->temporada, e->episodio, e->origem, (long)p.ini, (long)p.fim,
@@ -5332,7 +5457,7 @@ void app_minha_noite(int oferta) {
   // "minhanoite:oferta": abre a folha do OK com a sessao no ar, mesmo quando
   // outra camada do player esta com o teclado (no Linux o video e de mentira e
   // a sessao para na tela de fonte).
-  if (oferta) { if (player_minha_noite() && player_passivo()) { mnOferta = 1; mnOfertaFoco = 0; } return; }
+  if (oferta) { mnOfertaAbrir(SDL_GetTicks()); return; }
   if (aguardandoFonte != 2) tocarMinhaNoite("porta");
 }
 
@@ -5342,7 +5467,8 @@ static void mnAoAbrirPlayer(int abrindoPassivo) {
   mnArmado = 0;
   if (!abrindoPassivo) return;
   player_passivo_abrir(mnFracao);
-  mnOferta = 0; mnOfertaFoco = 0; mnSintonizouEm = SDL_GetTicks();
+  mnOferta = 0; mnOfertaFoco = 0; mnOfertaFechando = 0; mnOfertaEngolirUp = 0;
+  mnSintonizouEm = SDL_GetTicks();
 }
 
 static int mnTeclaCanal(const SDL_Event *e) {
@@ -5357,6 +5483,13 @@ static int mnTeclaCanal(const SDL_Event *e) {
 static int mnEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int sc, ok, voltar;
+  if (e->type == SDL_KEYUP) {
+    k = e->key.keysym.sym; sc = e->key.keysym.scancode;
+    ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+    voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
+    if (mnOfertaEngolirUp && (ok || voltar)) { mnOfertaEngolirUp = 0; return 1; }
+    return mnOferta ? 1 : 0;
+  }
   if (e->type != SDL_KEYDOWN || !player_minha_noite()) return 0;
   k = e->key.keysym.sym; sc = e->key.keysym.scancode;
   if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP)     { if (!e->key.repeat) mnZapPedido = 1;  return 1; }
@@ -5366,65 +5499,132 @@ static int mnEvento(const SDL_Event *e) {
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
   if (!mnOferta) {
     // O OK oferece; nao decide nada sozinho, nem sequestra overlays do player.
-    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
+    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOfertaAbrir(SDL_GetTicks()); return 1; }
     return 0;
   }
-  if (k == SDLK_LEFT || k == SDLK_RIGHT) { mnOfertaFoco = k == SDLK_RIGHT; return 1; }
-  if (ok && !e->key.repeat) {
-    int gesto = mnOfertaFoco ? MN_GESTO_DAQUI : MN_GESTO_DO_INICIO;
-    if (mn_conta(1, gesto)) player_passivo_assumir(gesto == MN_GESTO_DO_INICIO);
-    mnOferta = 0;
-    return 1;
-  }
-  if (voltar) { mnOferta = 0; return 1; }
+  if (!mnOfertaIdentidadeValida()) { mnOfertaFechar(SDL_GetTicks()); return 1; }
+  { MnAcao ac[2];
+    int nAc = mnMontarAcoes(ac);
+    if (mnOfertaFoco < 0 || mnOfertaFoco >= nAc) mnOfertaFoco = 0;
+    if (k == SDLK_LEFT) { if (!e->key.repeat && mnOfertaFoco > 0) mnOfertaFoco--; return 1; }
+    if (k == SDLK_RIGHT) { if (!e->key.repeat && mnOfertaFoco + 1 < nAc) mnOfertaFoco++; return 1; }
+    if (ok) {
+      if (!e->key.repeat) {
+        mnOfertaEngolirUp = 1;
+        if (mnOfertaIdentidadeValida()) {
+          int gesto = ac[mnOfertaFoco].gesto;
+          if (mn_conta(1, gesto)) player_passivo_assumir(gesto == MN_GESTO_DO_INICIO);
+        }
+        mnOfertaFechar(SDL_GetTicks());
+      }
+      return 1;
+    }
+    if (voltar) {
+      if (!e->key.repeat) {
+        mnOfertaEngolirUp = 1;
+        mnOfertaFechar(SDL_GetTicks());
+      }
+      return 1;
+    } }
   return 1;   // a folha e modal
 }
 
-// Tokens da UI 2.0 (design/2.1/tv.css): tinta --fg #f3f2ef, rotulo mudo
-// #a3a19c e superficie neutra/quente, sem o azul fixo nem o fundo azulado.
-#define MN_TINTA 243, 242, 239
-#define MN_MUDO  163, 161, 156
-#define MN_SUPERFICIE .071f, .069f, .067f
-// Por cima do player: o aviso de sintonia e a folha do OK.
+// Por cima do player: o aviso de sintonia e a folha do OK (D-07).
 static void mnDesenhar(Uint32 agora) {
-  float a = 1.0f;
+  float a = 1.0f, oa;
   if (!player_visivel() || !player_minha_noite() || !player_passivo()) return;
-  if (mnOferta) {
-    const char *rot[2];
-    float w = 760.0f, h = 212.0f, x = (NV_TELA_W - w) * 0.5f, y = NV_TELA_H - h - 96.0f, bw, bx;
+  oa = mnOfertaAlfaAtual(agora);
+  if (mnOferta || oa > 0.005f) {
+    MnAcao ac[2];
+    int nAc = mnMontarAcoes(ac), i;
+    float w = 760.0f, h = 279.0f, x = 580.0f, y = 734.0f;
+    float ar, ag, ab, bx, by, maxBw, gap = 16.0f;
     GfxRect painel = { x, y, w, h };
+    GfxRect scrim = { 0.0f, 560.0f, NV_TELA_W, 520.0f };
+    char tit[140], apoio[128];
+    double dur = 0.0, pos = mnPosicaoAtual(&dur);
+    int semAroAnt;
     TxtLinha t1, t2;
-    int i;
-    rot[0] = i18n("Assistir do início"); rot[1] = i18n("Assistir daqui");
-    gfx_vidro_ou_solido(painel, 28.0f / h, GFX_VIDRO_DENS_MODAL, a, MN_SUPERFICIE, .98f);
-    t1 = txt_linha(TXT_CAPTION, i18n("Minha noite"), MN_MUDO, 255);
-    txt_desenhar_alpha(t1, x + 32.0f, y + 24.0f, a);
-    t2 = txt_linha_corta_bruta(TXT_HEADLINE, mnTitulo, MN_TINTA, 255, w - 64.0f);
-    txt_desenhar_alpha(t2, x + 32.0f, y + 24.0f + t1.h + 6.0f, a);
-    bw = (w - 64.0f - 16.0f) * 0.5f; bx = x + 32.0f;
-    for (i = 0; i < 2; i++) {
-      GfxRect b = { bx + i * (bw + 16.0f), y + h - 56.0f - 24.0f, bw, 56.0f };
+    if (mnOfertaFoco < 0 || mnOfertaFoco >= nAc) mnOfertaFoco = 0;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_veu_css(scrim, 0, 1.25f, 1.0f, 0.80f * oa);
+    semAroAnt = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    plrui_material(painel, (float)NV_R_PANEL_LG, 1, oa);
+    gfx_vidro_sem_aro = semAroAnt;
+    t1 = txt_linha(TXT_G18M, i18n("Minha noite"),
+                   (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
+    txt_desenhar_alpha(t1, x + 32.0f, y + 26.0f, oa);
+    if (mnOfertaT > 0 && mnOfertaE > 0) {
+      char epTxt[32];
+      snprintf(epTxt, sizeof epTxt, i18n("T%d E%d"), mnOfertaT, mnOfertaE);
+      snprintf(tit, sizeof tit, "%s \xc2\xb7 %s", mnTitulo, epTxt);
+    } else {
+      snprintf(tit, sizeof tit, "%s", mnTitulo);
+    }
+    t2 = txt_linha_corta_bruta(TXT_G30B, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
+    txt_desenhar_alpha(t2, x + 32.0f, y + 58.0f, oa);
+    apoio[0] = 0;
+    if (mnTemPosicaoValida()) {
+      char tPos[24], tFalta[48];
+      float frac = dur > 0.0 ? (float)f05_sat(pos / dur) : (float)f05_sat(mnFracao);
+      plrui_tempo(tPos, sizeof tPos, pos);
+      if (dur > pos + 30.0) {
+        int faltaMin = (int)((dur - pos + 30.0) / 60.0);
+        if (faltaMin < 1) faltaMin = 1;
+        snprintf(tFalta, sizeof tFalta, i18n("Faltam %d min"), faltaMin);
+        snprintf(apoio, sizeof apoio, "%s \xc2\xb7 %s", tPos, tFalta);
+      } else {
+        snprintf(apoio, sizeof apoio, "%s", tPos);
+      }
+      { TxtLinha tApoio = txt_linha_corta_bruta(TXT_G20M, apoio,
+                                                GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w - 64.0f);
+        txt_desenhar_alpha(tApoio, x + 32.0f, y + 106.0f, oa); }
+      plrui_trilho((GfxRect){ x + 32.0f, y + 146.0f, w - 64.0f, 5.0f }, frac,
+                   -1.0f, -1.0f, -1.0f, oa);
+    }
+    if (mnOferta && oa > 0.99f) ponteiro_camada();
+    bx = x + 32.0f;
+    by = y + h - 56.0f - 28.0f;
+    maxBw = nAc > 1 ? (w - 64.0f - gap) * 0.5f : (w - 64.0f);
+    for (i = 0; i < nAc; i++) {
       int foco = i == mnOfertaFoco;
-      TxtLinha t;
-      if (foco) plrui_pilula_foco(b, a); else plrui_botao_repouso(b, a);
-      t = txt_linha_corta_bruta(TXT_PG_ROTULO, rot[i], foco ? 16 : 243, foco ? 17 : 242,
-                                foco ? 20 : 239, 255, bw - 32.0f);
-      txt_desenhar_alpha(t, b.x + (b.w - t.w) * 0.5f, b.y + (b.h - t.h) * 0.5f, a);
+      int ink = foco ? plrui_tinta() : (int)((NV_C_GLASS_FG >> 24) & 255u);
+      float inkF = (float)ink / 255.0f;
+      TxtLinha t = txt_linha_corta_bruta(TXT_G21B, ac[i].rotulo, ink, ink, ink, 255,
+                                         maxBw - 74.0f);
+      float bw = (float)t.w + 76.0f;
+      float cx;
+      GfxRect b;
+      if (bw < 180.0f) bw = 180.0f;
+      if (bw > maxBw) bw = maxBw;
+      b = (GfxRect){ bx, by, bw, 56.0f };
+      if (mnOferta && oa > 0.99f) ponteiro_alvo(b.x, b.y, b.w, b.h, mnPonteiroFoco, NULL, i, 0);
+      if (foco) plrui_pilula_foco(b, oa); else plrui_botao_repouso(b, oa);
+      cx = b.x + (b.w - (20.0f + 10.0f + (float)t.w)) * 0.5f;
+      if (cx < b.x + 18.0f) cx = b.x + 18.0f;
+      gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
+                ac[i].icone, inkF, inkF, inkF, oa);
+      txt_desenhar_alpha(t, cx + 30.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
+      bx += bw + gap;
     }
     return;
   }
   // AVISO DE SINTONIA: 8 s dizendo que canal e este e o que o OK faz.
   if (agora - mnSintonizouEm < 8000) {
-    char linha[200];
+    MnAcao ac[2];
+    char linha[220];
     TxtLinha t;
     GfxRect r;
     Uint32 d = agora - mnSintonizouEm;
+    mnMontarAcoes(ac);
     a = d > 7400 ? (8000 - d) / 600.0f : 1.0f;
-    snprintf(linha, sizeof linha, "%s  \xc2\xb7  %s  \xc2\xb7  OK: %s", i18n("Minha noite"), mnTitulo,
-             i18n("Assistir do início"));
-    t = txt_linha_corta_bruta(TXT_PG_ROTULO, linha, MN_TINTA, 255, NV_TELA_W - 2.0f * 96.0f - 48.0f);
+    snprintf(linha, sizeof linha, "%s  \xc2\xb7  %s  \xc2\xb7  %s: %s",
+             i18n("Minha noite"), mnTitulo, i18n("OK"), ac[0].rotulo);
+    t = txt_linha_corta_bruta(TXT_PG_ROTULO, linha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                              NV_TELA_W - 2.0f * 96.0f - 48.0f);
     r = (GfxRect){ 96.0f, 64.0f, t.w + 48.0f, 56.0f };
-    gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, MN_SUPERFICIE, .92f);
+    gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.92f);
     txt_desenhar_alpha(t, r.x + 24.0f, r.y + (r.h - t.h) * 0.5f, a);
   }
 }
@@ -5436,6 +5636,7 @@ static void mnAtualizar(Uint32 agora) {
   zapMedir();
   if (mnArmado && SDL_GetTicks() - mnArmadoEm > 5000) mnArmado = 0;
   if (tela == TELA_GUIA && guia_pediu_minha_noite() && aguardandoFonte != 2) tocarMinhaNoite("guia");
+  if (mnOferta && !mnOfertaIdentidadeValida()) mnOfertaFechar(agora);
   if (mnZapPedido) {
     int dir = mnZapPedido;
     CatItem it;
@@ -5459,7 +5660,7 @@ static void mnAtualizar(Uint32 agora) {
   // Quem a zera e o proximo player_abrir.
   if (mnNoAr && !noAr && !player_aberto() && !mnArmado && detail_aberto()) detail_fechar();
   mnNoAr = noAr;
-  if (!noAr) mnOferta = 0;
+  if (!noAr) { mnOferta = 0; mnOfertaFechando = 0; mnOfertaEngolirUp = 0; }
   // ABRIR TOCANDO (Ajustes, desligado de fabrica): uma chance por abertura do
   // app, so com a Home parada e antes de a pessoa tocar no controle.
   if (!mnAbriu) {
@@ -12035,15 +12236,22 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     glem_canal_do_jogo(espcasar_canal);
     espcasar_passo(time(NULL));
-    glem_passo(dt, agora);
-    dvr_passo();
-    // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
-    if (aguardandoFonte != 2 && glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome,
-                                                     lbase, sizeof lbase) &&
-        guia_item_do_canal(lid, lnome, lbase, &it)) {
-      if (player_mini_ativo()) player_fechar_mini();
-      tocarCanal(&it);
-    }
+    { int adiar = travaui_aberta() || travaui_pin_ativo() || companionui_aberta() ||
+                  home_sair_modal_aberto() || rewatchui_confirmar_aberta() ||
+                  player_duracao_divergente_aberta();
+      glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
+      dvr_passo();
+      // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
+      if (!adiar && aguardandoFonte != 2 &&
+          glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {
+        if (guia_item_do_canal(lid, lnome, lbase, &it) && appLiveTvPermitida() &&
+            g5ui_check_channel(&it)) {
+          if (player_mini_ativo()) player_fechar_mini();
+          tocarCanal(&it);
+        } else {
+          glem_aviso_curto(i18n("Indisponível agora"));
+        }
+      } }
   }
   pipintro_atualizar(dt, agora);
   if(tela==TELA_SOCIAL) amigoperfil_atualizar(dt, agora);
