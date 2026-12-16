@@ -2768,14 +2768,18 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   /* X4: base #111D32 com a luz do Sense (degrade navy -> magenta -> azul e o
      fio de luz), sem borda. */
   gfx_cor(r, rp, 0x11 / 255.0f, 0x1D / 255.0f, 0x32 / 255.0f, 0.96f * a);
-  gfx_sense_fluxo(r, r.h * 0.5f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0004f, 2, 0.55f * a);
+  /* atualizacao 15/12 §2: Pensando = fluido; nos alvos de voz o voice-rim
+     (mode 0 repouso, 1 escuta, 2 processamento). still=1 no reduzido. */
+  { float stl = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
+    if (S.est == SENSE_EST_PENSANDO) gfx_sense_material(r, r.h * 0.5f, GFX_SM_FLUIDO, stl, 0, 0, a);
+    else gfx_sense_material(r, r.h * 0.5f, GFX_SM_RIM, stl, S.ouvindo ? 1.0f : 0.0f, 0, a); }
+  (void)agora;
   if (SUI_W == 1480)
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
   /* rfEqe: o campo em foco acende a propria luz do Sense (nao vira chapa
      azul); o aro claro so com Contorno do vidro. */
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
       S.targs[S.foco].tipo == TARG_INPUT) {
-    gfx_sense_fluxo(r, r.h * 0.5f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0004f, 2, 0.35f * a);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, rp, 3.0f, 2.0f, 1, 1, 1, 0.92f * a);
   }
 
@@ -4075,7 +4079,10 @@ void senseui_desenhar(Uint32 agora) {
     nivelSuave += (alvoN - nivelSuave) * (1.0f - expf(-dt / 0.12f));
     /* unHGa: a luz do Sense corre forte na base da pilula (ciano -> lilas),
      * sem apagar o relogio. */
-    if (!gfx_sense_fluxo(c, c.h * 0.5f, red ? 0.0f : (float)agora * 0.001f, 3, (0.6f + 0.3f * nivelSuave) * a))
+    /* atualizacao 15/12: O1-01 = fluido, sem reagir a voz (nivel fica so
+       no medidor); still=1 no reduzido. */
+    (void)nivelSuave;
+    if (!gfx_sense_material(c, c.h * 0.5f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
       gfx_cor((GfxRect){ c.x + c.h * 0.5f, c.y + c.h - 9.0f, c.w - c.h, 4.0f }, 0.5f, 0.55f, 0.45f, 1.0f, 0.3f * a);
     return;
   }
@@ -4105,9 +4112,11 @@ void senseui_desenhar(Uint32 agora) {
     float ritmo = S.ouvindo ? 1.65f : S.est == SENSE_EST_PENSANDO ? .85f : .45f;
     float nivel = !red && S.ouvindo && st_nivel ? anim_clamp(st_nivel(),0,1) : 0;
     GfxRect faixa = stage;
-    if (faixa.h > 106) faixa.h = 106;
-    float luz = S.ouvindo ? .84f + .16f*nivel : S.est == SENSE_EST_PENSANDO ? .66f : .38f;
-    int ok = gfx_sense_fluxo(faixa,sr*stage.h,red ? 0 : agora*.001f*ritmo,2,luz*a);
+    /* atualizacao 15/12: "Luz do Sense" 696x228 = seda field 0, sem ritmo
+       nem reacao a voz. */
+    if (faixa.h > 228) faixa.h = 228;
+    (void)ritmo; (void)nivel;
+    int ok = gfx_sense_material(faixa,sr*stage.h,GFX_SM_SEDA,red ? 1.0f : 0.0f,0,0,a);
     S.dotDrawCalls = ok && (S.ouvindo || S.est == SENSE_EST_PENSANDO);
     if (!ok)
       gfx_cor(faixa,sr*stage.h/faixa.h,.10f,.15f,.28f,.75f*a);
