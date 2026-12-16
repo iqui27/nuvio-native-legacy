@@ -1129,9 +1129,29 @@ static void vitrineEndToEnd52(void) {
   // indice 51 caia para a fonte zero e o filtro de genero ia errado.
   openedSources = 0; openedGenre[0] = 0;
   vertudo_abrir("https://e2e.invalid", "series", "catalog51", "Catalog 51");
+  const ColFolder *snap52 = col_por_catalogo("https://e2e.invalid", "series", "catalog51");
+  assert(snap52 && collection != snap52);
   assert(collection && collection->nSources == 52 && source == 51);
   assert(!strcmp(fonteAtual()->catId, "catalog51"));
   assert(!strcmp(openedGenre, "Genero 51"));
+
+  // Regressao do ponteiro solto: com o catalogo avulso aberto, uma remontagem
+  // da Home consulta uma pasta MAIOR e faz o snapshot por thread crescer. A tela
+  // tem de continuar na copia da pasta original, nao no bloco substituido.
+  { static char jsMaior[53 * 260 + 2048];
+    const ColFolder *copiaTela = collection;
+    char *wm = jsMaior;
+    wm += sprintf(wm, "{\"collections\":[{\"id\":\"e2e-maior\",\"title\":\"C\",\"folders\":[{\"id\":\"big53\",\"title\":\"Maior\",\"sources\":[");
+    for (int r = 0; r < 53; r++)
+      wm += sprintf(wm, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://maior.invalid/manifest.json\",\"type\":\"series\",\"catalogId\":\"bigcat%d\",\"title\":\"Big %d\",\"genre\":\"BigGen %d\"}", r ? "," : "", r, r, r);
+    wm += sprintf(wm, "]}]}]}");
+    assert(col_definir_json(jsMaior) == 1);
+    const ColFolder *snap = col_por_catalogo("https://maior.invalid", "series", "bigcat52");
+    assert(snap && snap->nSources == 53);
+    assert(collection == copiaTela);
+    assert(collection->nSources == 52 && source == 51);
+    assert(!strcmp(fonteAtual()->catId, "catalog51"));
+    assert(!strcmp(openedGenre, "Genero 51")); }
   printf("showcase e2e: parser -> 52 rows -> 52nd catalog opened, modes consistent (cache bounded)\n");
   vitCancelar();
   aberta = 0;

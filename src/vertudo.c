@@ -110,6 +110,38 @@ static int toqueNasAbas;
 #endif
 static char  titulo[96];
 static const ColFolder *collection;
+// col_por_catalogo devolve um snapshot por thread que a proxima consulta pode
+// substituir/realocar. A tela guarda a pasta por muitos quadros, entao a copia
+// dela fica aqui, no tamanho exato da pasta aberta.
+typedef struct { ColFolder f; ColSource s[]; } VtPastaCopia;
+static VtPastaCopia *pastaCopia;
+static void pastaCopiaSoltar(void) {
+  free(pastaCopia);
+  pastaCopia = NULL;
+}
+static void pastaExterna(const ColFolder *f) {
+  if (!pastaCopia || f != &pastaCopia->f) pastaCopiaSoltar();
+  collection = f;
+}
+static const ColFolder *pastaCopiaGuardar(const ColFolder *f) {
+  VtPastaCopia *nova = NULL;
+  if (f && f->sources && f->nSources > 0) {
+    size_t n = (size_t)f->nSources;
+    nova = malloc(sizeof *nova + sizeof(ColSource) * n);
+    if (nova) {
+      nova->f = *f;
+      memcpy(nova->s, f->sources, sizeof(ColSource) * n);
+      nova->f.sources = nova->s;
+    }
+  }
+  pastaCopiaSoltar();
+  pastaCopia = nova;
+  return nova ? &nova->f : NULL;
+}
+static void pastaFechar(void) {
+  pastaCopiaSoltar();
+  collection = NULL;
+}
 static ColFolder servidor;
 static ColSource servidorFontes[SRV_VISAO_MAX];
 static char servidorRaiz[96];
@@ -796,7 +828,7 @@ void vertudo_colecao(const ColFolder *folder) {
 #endif
   servidorAtivo=0; vtBase[0]=0; vtTipo[0]=0; tabAntesExib=-1; genPend=0;
   tabRol = 0.0f;   // a faixa renasce no logo, sem herdar a rolagem da pasta anterior
-  collection=folder;source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
+  pastaExterna(folder);source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
   pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();layEscolha=escolhaGravada(folder);semVitrineAuto=0;
   // COMECAR NA PRIMEIRA FONTE QUE TEM ENDERECO, e nao teimosamente na fonte 0.
   // Numa pasta com varias abas e comum que so parte dos addons esteja instalada
@@ -829,7 +861,7 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   snprintf(vtBase, sizeof vtBase, "%s", base ? base : "");
   snprintf(vtTipo, sizeof vtTipo, "%s", tipo ? tipo : "");
   snprintf(titulo, sizeof titulo, "%s", tit ? tit : "");
-  collection=col_por_catalogo(base,tipo,catId);
+  collection=pastaCopiaGuardar(col_por_catalogo(base,tipo,catId));
   limparFocoCatalogo();
   source=tabCursor=tabFocus=0;orderN=-1;celLay=-1;pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();
   layEscolha=escolhaGravada(collection);semVitrineAuto=1;
@@ -873,7 +905,7 @@ void vertudo_servidores(const char *chave) {
     snprintf(s->title, sizeof s->title, "%s", fils[i].titulo);
     if (chave && !strcmp(chave, fils[i].chave)) escolhido = i;
   }
-  collection = &servidor; timeline = ranked = 0;
+  pastaExterna(&servidor); timeline = ranked = 0;
   aberta = 1; pedAbrir = -1;
   memset(tabAnim, 0, sizeof tabAnim);
   snprintf(titulo, sizeof titulo, "%s", servidor.title);
@@ -889,7 +921,7 @@ void vertudo_servidores(const char *chave) {
 
 int vertudo_aberta(void) { return aberta; }
 int vertudo_foco(void) { return foco; }
-void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); aberta = 0; anim = 0.0f; pedRelogio = 0; }
+void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); pastaFechar(); aberta = 0; anim = 0.0f; pedRelogio = 0; }
 int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
 // ESQUERDA na coluna 0 da grade (ou na primeira aba da colecao): a barra
 // lateral abre POR CIMA da lista (dono, 03/10). Antes a coluna 0 voltava para
@@ -2009,7 +2041,7 @@ static void vitCarregar(Uint32 agora) {
     return;
   }
   if (!nv_perfil_sessao_atual(vitSessao)) {
-    vitCancelar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; return;
   }
   // A conta pode substituir o bloco de fontes enquanto a pasta esta aberta.
   // Reencontrar pela chave antes de ler fontes; os pedidos guardam copias.
@@ -2024,8 +2056,8 @@ static void vitCarregar(Uint32 agora) {
       col_chave_pasta(f, chave, sizeof chave);
       if (!strcmp(chave, vitColecaoChave)) { atual = f; break; }
     }
-    if (!atual) { vitCancelar(); aberta = 0; return; }
-    collection = atual; vitColecoesRev = revisao;
+    if (!atual) { vitCancelar(); pastaFechar(); aberta = 0; return; }
+    pastaExterna(atual); vitColecoesRev = revisao;
   }
   if (collection->nSources > vitLinCap) { vitIniciar(); return; }
   int novas = collection->nSources;
@@ -2213,7 +2245,7 @@ static int vitAbrirTudo(int r) {
 static int vitVoltarTudo(void) {
   if (!vitTudo) return 0;
   const ColFolder *f = vitTudoOrigem;
-  if (!nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return 1; }
+  if (!nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return 1; }
   int mudou = col_revisao() != vitColecoesRev;
   if (mudou) {
     f = NULL;
@@ -2225,8 +2257,10 @@ static int vitVoltarTudo(void) {
     }
   }
   vitTudo = 0; vitTudoTecla = 0;
-  if (!f || !f->nSources) { vitCancelar(); aberta = 0; return 1; }
-  collection = f; source = vitTudoFonteAntes < f->nSources ? vitTudoFonteAntes : 0;
+  if (!f || !f->nSources) { vitCancelar(); pastaFechar(); aberta = 0; return 1; }
+  if (pastaCopia && f == &pastaCopia->f) collection = f;
+  else pastaExterna(f);
+  source = vitTudoFonteAntes < f->nSources ? vitTudoFonteAntes : 0;
   layEscolha = vitTudoEscolha; semVitrineAuto = vitTudoSemAuto;
   resolverLayout(); celLay = orderN = -1; tabFocus = exibAberta = ddAberto = 0;
   snprintf(titulo, sizeof titulo, "%s", collection->title);
@@ -2572,7 +2606,7 @@ void vertudo_evento(const SDL_Event *e) {
   int n, k;
   pedRelogio = 0;
   if (!aberta) return;
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
   n = nItens();
   // O OK que abriu a grade termina aqui, sem ativar seu primeiro cartaz.
   if (vitTudoTecla && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) &&
@@ -2606,7 +2640,7 @@ void vertudo_evento(const SDL_Event *e) {
     if (ddAberto) { ddAberto = 0; return; }
     if (exibAberta) { exibAberta = 0; return; }
     if (vitVoltarTudo()) return;
-    vitCancelar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; return;
   }
   if (servidorAtivo && tabFocus == 2) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -2762,7 +2796,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   float alvo, maxY;
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
   servidorOrdenar();
   if (servidorAtivo && servidorN < 10 && !desc_vertudo_fim() && !desc_vertudo_erro())
     desc_vertudo_mais();
@@ -2782,7 +2816,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   // preenche sozinha quando o manifesto responde, em vez de exigir sair e
   // entrar de novo.
   if (servidorAtivo && (!ajustes_jellyfin_ligado() || !servidores_conectado())) {
-    aberta = 0;
+    pastaFechar(); aberta = 0;
     return;
   }
   if (genPend && (Sint32)(agora - genPendEm) >= 0) {
