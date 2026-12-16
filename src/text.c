@@ -665,6 +665,25 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 44, PESO_UI_600  },   // TXT_EX_TIT
   { 23, PESO_REGULAR },   // TXT_EX_SUB
   { 18, PESO_REGULAR },   // TXT_EX_META
+  { 36, PESO_UI_600  },   // TXT_PA_MARCA
+  { 22, PESO_MEDIUM  },   // TXT_PA_KICK
+  { 24, PESO_MEDIUM  },   // TXT_PA_META
+  { 26, PESO_REGULAR },   // TXT_PA_SIN
+  { 22, PESO_MEDIUM  },   // TXT_PA_BOT
+  { 22, PESO_BOLD    },   // TXT_PA_BOTF
+  { 30, PESO_UI_600  },   // TXT_PA_H2
+  { 21, PESO_REGULAR },   // TXT_PA_CONT
+  { 20, PESO_REGULAR },   // TXT_PA_DICA
+  { 18, PESO_UI_600  },   // TXT_PA_KBD
+  { 88, PESO_UI_600  },   // TXT_PA_TIT88
+  { 74, PESO_UI_600  },   // TXT_PA_TIT74
+  { 49, PESO_UI_600  },   // TXT_PA_TIT49
+  { 27, PESO_REGULAR },   // TXT_PA_FSIN
+  { 23, PESO_REGULAR },   // TXT_PA_RAZ
+  { 21, PESO_UI_600  },   // TXT_PA_RAZF
+  { 24, PESO_REGULAR },   // TXT_PA_TRILHA
+  { 39, PESO_UI_600  },   // TXT_PA_PAR
+  { 32, PESO_UI_600  },   // TXT_PA_FIO
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

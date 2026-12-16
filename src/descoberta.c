@@ -7919,6 +7919,104 @@ void desc_sinopse_hero(const int *idx, int n) {
   else pthread_detach(t);
 }
 
+// FICHA CURTA DO EXPLORAR (Para agora, explorar-c.md): direcao, generos,
+// duracao e sinopse dos titulos da fileira, do mesmo /meta da pagina do titulo
+// (com o cache dela), num fio proprio e um pedido por vez. So lacunas.
+static void fichaDe(CatItem *d, const char *corpo, int soVazios);
+static int fcIdx[HSIN_LOTE], fcN;
+static NvPerfilSessao fcSessao;
+static volatile int fcVivo, fcDeNovo;
+static pthread_mutex_t fcTrava = PTHREAD_MUTEX_INITIALIZER;
+static char fcFeito[64][24];
+static int fcNFeito;
+static int fcJa(const char *imdb) {
+  for (int i = 0; i < fcNFeito && i < 64; i++) if (!strcmp(fcFeito[i], imdb)) return 1;
+  return 0;
+}
+static int fcFalta(const CatItem *o) {
+  return o && o->imdb[0] && (!o->direcao[0] || !o->sinopse[0] || !strstr(o->meta, "min")
+                             || !strstr(o->genero, " \xc2\xb7 "));
+}
+static void *fioFichaCurta(void *u) {
+  (void)u;
+  for (;;) {
+    int lista[HSIN_LOTE], n;
+    pthread_mutex_lock(&fcTrava);
+    n = fcN; memcpy(lista, fcIdx, sizeof(int) * (size_t)n);
+    NvPerfilSessao sessao = fcSessao; fcDeNovo = 0;
+    pthread_mutex_unlock(&fcTrava);
+    if (!descSessaoVincular(sessao)) n = 0;
+    for (int k = 0; k < n; k++) {
+      CatItem *e = malloc(sizeof *e);
+      char id[24], chave[96], imdb[64];
+      const char *tipo;
+      if (!e) continue;
+      if (!cat_copiar_item(lista[k], e) || !fcFalta(e) || fcJa(e->imdb)
+          || !locChaveDoItem(e, id, sizeof id, &tipo)) { free(e); continue; }
+      snprintf(imdb, sizeof imdb, "%s", e->imdb);
+      desc_meta_chave(chave, sizeof chave, tipo, id);
+      char *corpo = metaCacheObter(chave);
+      int prov = -1;
+      if (!corpo) { corpo = metaprov_meta(tipo, id, 10, &prov); if (corpo) metaCacheGuardar(chave, corpo); }
+      pthread_mutex_lock(&fcTrava);
+      if (fcNFeito < 64) snprintf(fcFeito[fcNFeito++], 24, "%s", imdb);
+      pthread_mutex_unlock(&fcTrava);
+      if (corpo) {
+        char tit[160], sin[900];
+        tit[0] = sin[0] = 0;
+        if (!e->genero[0] || !strstr(e->genero, " \xc2\xb7 ")) e->genero[0] = 0;
+        fichaDe(e, corpo, 1);
+        if (!e->sinopse[0] && metaTextos(corpo, tit, sizeof tit, sin, sizeof sin) && sin[0])
+          snprintf(e->sinopse, sizeof e->sinopse, "%s", sin);
+        if (!strstr(e->meta, "min")) {
+          char rt[32] = "", ano[16] = "";
+          js_texto(corpo, NULL, "runtime", rt, sizeof rt);
+          js_texto(corpo, NULL, "releaseInfo", ano, sizeof ano);
+          if (rt[0]) {
+            if (ano[0]) snprintf(e->meta, sizeof e->meta, "%.15s \xc2\xb7 %.31s", ano, rt);
+            else if (e->meta[0]) { size_t l = strlen(e->meta); snprintf(e->meta + l, sizeof e->meta - l, " \xc2\xb7 %.31s", rt); }
+            else snprintf(e->meta, sizeof e->meta, "%.31s", rt);
+          }
+        }
+        free(corpo);
+        if (e->sinopse[0]) descCatSinopse(lista[k], imdb, e->sinopse, NULL);
+        DESC_PUBLICAR(cat_completar_ficha(lista[k], e));
+      }
+      free(e);
+      SDL_Delay(HSIN_PAUSA_MS);
+      pthread_mutex_lock(&fcTrava);
+      int mudou = fcDeNovo;
+      pthread_mutex_unlock(&fcTrava);
+      if (mudou) break;
+    }
+    pthread_mutex_lock(&fcTrava);
+    if (fcDeNovo) { pthread_mutex_unlock(&fcTrava); continue; }
+    fcVivo = 0;
+    pthread_mutex_unlock(&fcTrava);
+    return NULL;
+  }
+}
+void desc_ficha_curta(const int *idx, int n) {
+  pthread_t t;
+  int falta = 0;
+  if (!idx || n < 1) return;
+  if (n > HSIN_LOTE) n = HSIN_LOTE;
+  pthread_mutex_lock(&fcTrava);
+  for (int i = 0; i < n; i++) {
+    const CatItem *o = idx[i] >= 0 && idx[i] < cat_n() ? cat_item(idx[i]) : NULL;
+    if (fcFalta(o) && !fcJa(o->imdb)) { falta = 1; break; }
+  }
+  if (!falta) { pthread_mutex_unlock(&fcTrava); return; }
+  memcpy(fcIdx, idx, sizeof(int) * (size_t)n);
+  fcN = n;
+  fcSessao = nv_perfil_sessao_ler();
+  if (fcVivo) { fcDeNovo = 1; pthread_mutex_unlock(&fcTrava); return; }
+  fcVivo = 1;
+  pthread_mutex_unlock(&fcTrava);
+  if (pthread_create(&t, NULL, fioFichaCurta, NULL) != 0) fcVivo = 0;
+  else pthread_detach(t);
+}
+
 // Publica a parte critica antes de qualquer enriquecimento opcional. Assim a
 // fileira de episodios aparece depois da primeira resposta, sem esperar pelas
 // duas viagens ao TMDB usadas para foto e personagem do elenco.

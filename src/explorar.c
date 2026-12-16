@@ -24,6 +24,7 @@
 // nas outras telas; Voltar sobe um nivel (e, no topo, sai).
 #include "menu.h"
 #include "explorar.h"
+#include "paraagora.h"
 #include "mapa.h"
 #include "posterprov.h"
 #include "catalogo.h"
@@ -843,6 +844,12 @@ static void eventoViz(SDL_Keycode k) {
 
 void explorar_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (paraagora_ativo()) {   /* dono 15/12: Para agora (B) e a entrada */
+    paraagora_evento(e);
+    if (paraagora_pediu_relogio()) pediuRelogio = 1;
+    if (paraagora_quer_sair()) sair = 1;
+    return;
+  }
   if (!e || e->type != SDL_KEYDOWN) return;
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) {
@@ -2355,9 +2362,11 @@ void explorar_iniciar(void) {
   trocarModo(MODO_CLIMAS);
   mapa_climas_pedir();
   if (mapa_climas_copiar(&climas, &climasRev)) climasCat = cat_revisao();
+  paraagora_iniciar();
 }
 
 void explorar_abrir_titulo(const MapaObra *o) {
+  paraagora_encerrar();
   pediuRelogio = 0;
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) {
@@ -2377,6 +2386,7 @@ void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int tema
     explorar_abrir_titulo(o);
     return;
   }
+  paraagora_encerrar();
   pediuRelogio = 0;
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) { mapa_climas_pedir(); mapa_climas_copiar(&climas, &climasRev); }
@@ -2389,6 +2399,7 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
 }
 
 void explorar_abrir_sense(int modoSense, int arg) {
+  paraagora_encerrar();
   exDockFoco = (modoSense == EX_SENSE_PEDIR) ? 0
              : (modoSense == EX_SENSE_PERGUNTAS) ? 1
              : (modoSense == EX_SENSE_MIXES) ? 5
@@ -2419,6 +2430,7 @@ int explorar_resultados_ativos(void) { return exsvAtivo != EXSV_NADA; }
 /* F-04: OK na ilha com uma resposta de titulos pronta abre os resultados aqui;
  * a pilula da ilha (`origem`) vira a barra em 465 ms (F-04M). */
 void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRect origem) {
+  paraagora_encerrar();
   int i;
   exsvResN = 0;
   for (i = 0; i < n && exsvResN < EXSV_MAX; i++) {
@@ -2442,6 +2454,7 @@ void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRe
 }
 
 void explorar_encerrar(void) {
+  paraagora_encerrar();
   pediuRelogio = 0;
   pediuAbrir = 0;
   pediuEpT = 0;
@@ -2456,6 +2469,7 @@ void explorar_encerrar(void) {
 }
 
 void explorar_atualizar(float dt, Uint32 agora) {
+  if (paraagora_ativo()) { paraagora_atualizar(dt, agora); return; }
   int reduzida = ajustes_animacoes_reduzidas();
   (void)agora;
   if (farolconsentui_atualizar) farolconsentui_atualizar(dt);
@@ -2535,6 +2549,7 @@ void explorar_desenhar(Uint32 agora) {
   for (int i = 0; i < MAPA_VIZ_GRUPOS; i++) toqueVz[i].offset = NULL;
 #endif
   (void)agora;
+  if (paraagora_ativo()) { paraagora_desenhar(agora); return; }
   desenharFundo();
   if (modo == MODO_SENSE_ACHAR || modo == MODO_SENSE_ESCOLHA || modo == MODO_SENSE_VOZ) {
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.036f, 0.041f, 0.058f, 0.88f);

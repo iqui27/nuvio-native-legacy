@@ -243,6 +243,26 @@ typedef enum {
   TXT_EX_TIT,       // titulo dos resultados do Explorar (F-04/05)        44/600
   TXT_EX_SUB,       // complemento do titulo do Explorar                  23/400
   TXT_EX_META,      // metadado sob o cartaz do Explorar                  18/400
+  // EXPLORAR · PARA AGORA (explorar-c.md, cinema.css; dono 15/12: B e a base)
+  TXT_PA_MARCA,     // "Explorar" no topo                                 36/650
+  TXT_PA_KICK,      // linha acima do logo ("Direcao de ...")             22/550
+  TXT_PA_META,      // ano · duracao · genero                             24/500
+  TXT_PA_SIN,       // sinopse do destaque                                26/400
+  TXT_PA_BOT,       // rotulo de acao                                     22/500
+  TXT_PA_BOTF,      // rotulo de acao em foco                             22/700
+  TXT_PA_H2,        // titulo da fileira                                  30/570
+  TXT_PA_CONT,      // "1 de 12"                                          21/400
+  TXT_PA_DICA,      // rodape de teclas                                   20/400
+  TXT_PA_KBD,       // tecla do rodape                                    18/600
+  TXT_PA_TIT88,     // titulo da ficha (ate 13 letras)                    88/650
+  TXT_PA_TIT74,     // titulo da ficha (14 a 25 letras)                   74/650
+  TXT_PA_TIT49,     // titulo da ficha (mais de 25 letras)                49/650
+  TXT_PA_FSIN,      // texto da ficha                                     27/400
+  TXT_PA_RAZ,       // obra da razao da ficha                             23/400
+  TXT_PA_RAZF,      // "Tambem de ..." da razao                           21/570
+  TXT_PA_TRILHA,    // trilha e caminho                                   24/400
+  TXT_PA_PAR,       // titulo das obras da ponte                          39/650
+  TXT_PA_FIO,       // o que as obras da ponte compartilham               32/650
   TXT_NFONTES
 } TxtEstilo;
 

@@ -3005,6 +3005,29 @@ int cat_completar_sinopse(int i, const char *imdb, const char *sinopse,
   return ok;
 }
 
+// Ficha curta do Explorar: direcao, generos (quando o item so tem o rotulo do
+// tipo) e a meta com a duracao. So lacunas, identidade sob a mesma trava.
+int cat_completar_ficha(int i, const CatItem *c) {
+  if (!c || !c->imdb[0]) return 0;
+  int ok = 0;
+  catTravar();
+  if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, c->imdb) &&
+      !strcmp(itens[i].tipo, c->tipo)) {
+    if (!itens[i].direcao[0] && c->direcao[0]) {
+      snprintf(itens[i].direcao, sizeof itens[i].direcao, "%s", c->direcao); ok = 1;
+    }
+    if (!strstr(itens[i].genero, " \xc2\xb7 ") && c->genero[0] && strcmp(itens[i].genero, c->genero)) {
+      snprintf(itens[i].genero, sizeof itens[i].genero, "%s", c->genero); ok = 1;
+    }
+    if (!strstr(itens[i].meta, "min") && strstr(c->meta, "min")) {
+      snprintf(itens[i].meta, sizeof itens[i].meta, "%s", c->meta); ok = 1;
+    }
+    if (ok) mudou();
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
 // Campos basicos da pre-busca: so lacunas, com identidade sob a mesma trava.
 int cat_completar_basico(int i, const CatItem *c) {
   if (!c || !c->imdb[0]) return 0;

@@ -142,6 +142,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "biblioteca.h"
 #include "srvsetup.h"
 #include "explorar.h"
+#include "paraagora.h"
 #include "agendaui.h"
 #include "esportesui.h"
 #include "esportes.h"
@@ -8419,6 +8420,32 @@ static int  compResCmdNota10;
 static int  compResCmdSpoiler;
 static int  compDiaCmdTotal;
 
+// Salvar/remover da biblioteca com o aviso da ilha (companion e Explorar).
+static void salvarAlternarIndice(int idx) {
+  const CatItem *c = cat_item(idx);
+  if (!c) return;
+  {
+          int entrar = !biblioteca_na_lista(idx);
+          if (!ilhasalvar_perguntar(c, entrar)) {
+            biblioteca_alternar_lista(idx);
+            salvos_definir(c, entrar);
+            atividade_salvo(c, entrar);
+            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
+            cat_definir_na_lista(idx, entrar);
+            if (entrar && c->imdb[0]) {
+              if (ajustes_salvos_no_trakt() && trakt_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+              if (ajustes_salvos_no_simkl() && simkl_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+            }
+            ilhasalvar_aviso(c, entrar);
+            if (player_aberto() && !juntosui_cobre_tela())
+              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
+                              2500u, "aj_smartphone", 0);
+          }
+        }
+}
+
 static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
   if (!cmd || compRestritoAtual()) return;
   switch (cmd->tipo) {
@@ -8511,27 +8538,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         int idx = cmd->imdb[0] ? cat_indice_por_imdb(cmd->imdb)
                                : (detail_aberto() ? detail_indice()
                                                   : (player_aberto() ? player_indice() : -1));
-        const CatItem *c = cat_item(idx);
-        if (c) {
-          int entrar = !biblioteca_na_lista(idx);
-          if (!ilhasalvar_perguntar(c, entrar)) {
-            biblioteca_alternar_lista(idx);
-            salvos_definir(c, entrar);
-            atividade_salvo(c, entrar);
-            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
-            cat_definir_na_lista(idx, entrar);
-            if (entrar && c->imdb[0]) {
-              if (ajustes_salvos_no_trakt() && trakt_ativo())
-                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
-              if (ajustes_salvos_no_simkl() && simkl_ativo())
-                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
-            }
-            ilhasalvar_aviso(c, entrar);
-            if (player_aberto() && !juntosui_cobre_tela())
-              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
-                              2500u, "aj_smartphone", 0);
-          }
-        }
+        salvarAlternarIndice(idx);
       }
       break;
     case COMP_CMD_PEDIR_SALA:
@@ -10132,6 +10139,12 @@ void app_atualizar(float dt, Uint32 agora) {
         }
       }
     } }
+  // EXPLORAR · PARA AGORA: Salvar da ficha/destaque e as 3 perguntas.
+  if (tela == TELA_EXPLORAR) {
+    int paIdx;
+    if (paraagora_pediu_salvar(&paIdx)) { salvarAlternarIndice(paIdx); paraagora_salvo_mudou(); }
+    if (paraagora_pediu_perguntas() && app_central_pode()) senseui_perguntas_dock();
+  }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
   if (spainel_pediu_explorar()) {
     if (spainel_aberto()) spainel_fechar();
@@ -12054,7 +12067,8 @@ static void desenharAtrasDoPainel(void *ctx) {
     sidebarToqueRegistrar(0);
 #endif
     switch (tela) {
-      case TELA_EXPLORAR:   explorar_desenhar(agora);   break;
+      case TELA_EXPLORAR:   { float ix, iy, iw, ih; if (ilha_rect(&ix, &iy, &iw, &ih)) paraagora_ilha_x(ix); }
+                            explorar_desenhar(agora);   break;
       case TELA_GUIA:       guia_desenhar(agora);       break;
       case TELA_BUSCA:      busca_desenhar(agora);      break;
       case TELA_BIBLIOTECA: biblioteca_desenhar(agora); break;
@@ -12126,6 +12140,7 @@ static void desenharAtrasDoPainel(void *ctx) {
                  : tela == TELA_HOME ? home_topo_fracao()
                  : ajustes_menu_topo() ? -1.0f   // #461: a barra no topo fechada so mora na home
                  : (tela == TELA_EXPLORAR && explorar_resultados_ativos()) ? -1.0f   // F-04: a barra do Sense mora nesse canto
+                 : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                     tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
                     tela == TELA_PERFIL || tela == TELA_AJUSTES) ? 1.0f : -1.0f;
