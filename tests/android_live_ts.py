@@ -7,13 +7,28 @@ import zipfile
 
 root = Path(__file__).resolve().parent.parent
 cache = Path(os.environ.get('GRADLE_RO_DEP_CACHE') or Path.home() / '.gradle/caches') / 'modules-2/files-2.1'
-jdk = Path(os.environ['JAVA_HOME']) if os.environ.get('JAVA_HOME') else next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home'))
+if os.environ.get('JAVA_HOME'):
+    jdk = Path(os.environ['JAVA_HOME'])
+else:
+    cand = list((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home'))
+    if not cand:
+        cand = sorted(Path('/opt/homebrew/Cellar').glob('openjdk@17/*/libexec/openjdk.jdk/Contents/Home'))
+    if not cand or not (cand[0] / 'bin/java').exists():
+        print('android_live_ts: pulado — sem JDK 17 (JAVA_HOME, ~/.local/jdks ou homebrew)')
+        raise SystemExit(0)
+    jdk = cand[0]
 compiler = list(cache.glob('org.jetbrains.kotlin/*/2.0.21/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.intellij.deps/trove4j/*/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains/annotations/13.0/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/*.jar'))
-stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'))
+stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'), None)
+if stdlib is None:
+    print('android_live_ts: pulado — sem os jars do kotlin no cache do gradle')
+    raise SystemExit(0)
 sdk = Path(os.environ.get('ANDROID_HOME', str(Path.home() / 'Library/Android/sdk'))) / 'platforms/android-35/android.jar'
+if not sdk.exists():
+    print('android_live_ts: pulado — sem android.jar da platform 35 no SDK')
+    raise SystemExit(0)
 kt = root / 'android/app/src/main/java/space/nuvio/nativelegacy'
 test = root / 'android/app/src/test/java'
 with tempfile.TemporaryDirectory(prefix='nuvio-live-ts-') as directory:
