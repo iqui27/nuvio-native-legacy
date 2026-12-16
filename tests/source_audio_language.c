@@ -79,6 +79,23 @@ int main(void) {
     free(v); v = NULL;
     assert(stream_extrair("{\"streams\":[{\"url\":\"https://example.test/v\",\"title\":\"Subtitles: Spanish\"}]}", "fixture", &v) == 1);
     assert(!audioInferido(v, out, sizeof out) && linhasFaixas(v) == 1); /* subtitles only */
+    free(v); v = NULL;
+    // #785: declared addon languages also need a compact tag in the badge row,
+    // not only the wrapped "Áudio:" detail line. The legacy semantic label
+    // used by Farol/VaiTocar stays unchanged.
+    Stream compacto = {0};
+    snprintf(compacto.audioIdiomas, sizeof compacto.audioIdiomas, "pt-BR,English,eng,es-419");
+    assert(!strcmp(idiomaSelosDa(&compacto), "PT-BR/EN/LA"));
+    snprintf(compacto.audioIdiomas, sizeof compacto.audioIdiomas, "English");
+    assert(!strcmp(idiomaSelosDa(&compacto), "EN"));
+    assert(stream_idioma(&compacto) == NULL);
+    snprintf(compacto.audioIdiomas, sizeof compacto.audioIdiomas, "und");
+    assert(idiomaSelosDa(&compacto) == NULL);
+    assert(stream_extrair("{\"streams\":[{\"url\":\"https://example.test/v\",\"title\":\"AIOStreams 1080p\",\"description\":\"Movie.2026.1080p.WEB-DL.x265.mkv\\n\xf0\x9f\x8c\x90 English | Portuguese\"}]}", "fixture", &v) == 1);
+    assert(!strcmp(idiomaSelosDa(v), "EN/PT"));
+    free(v); v = NULL;
+    assert(stream_extrair("{\"streams\":[{\"url\":\"https://example.test/v\",\"title\":\"AIOStreams 2160p\",\"description\":\"11.1 GB  |   30.1 Mbps  |\\nSGF   \\n\xe2\x9a\x91 English | Spanish | German | Italian | French | Portuguese\\nSilo.S02E05.2160p.WEBMux.mkv\"}]}", "fixture", &v) == 1);
+    assert(!strcmp(idiomaSelosDa(v), "EN/ES/DE+3"));
     free(v);
   }
   // Release labels without declared tracks: languages outside the fixed

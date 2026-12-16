@@ -5760,6 +5760,59 @@ static const char *idiomaDa(const Stream *s) {
   if (temNoTexto(s, "legendado") || temNoTexto(s, "leg")) return "Legendado";
   return NULL;
 }
+// Rotulo compacto mostrado no MESMO lugar dos antigos "Dublado"/"Legendado".
+// O addon ja declara os idiomas em audioIdiomas (campo estruturado ou secao
+// rotulada lida pelo parser); sem eles, preserva os rotulos antigos. So os
+// tres primeiros cabem na fileira sem mudar layout; o resto vira "+N".
+static const char *idiomaSelosDa(const Stream *s) {
+  static char b[4][64];
+  static int giro;
+  char *out = b[__atomic_fetch_add(&giro, 1, __ATOMIC_RELAXED) & 3];
+  size_t usado = 0;
+  int mostrados = 0, extras = 0;
+  out[0] = 0;
+  if (!s || !s->audioIdiomas[0]) return idiomaDa(s);
+  const char *p = s->audioIdiomas;
+  const char *fim = p + strnlen(p, sizeof s->audioIdiomas);
+  while (p < fim) {
+    const char *f = memchr(p, ',', (size_t)(fim - p)), *ate = f ? f : fim;
+    char raw[160], codigo[32];
+    const char *cod = NULL, *selo;
+    while (p < ate && isspace((unsigned char)*p)) p++;
+    while (ate > p && isspace((unsigned char)ate[-1])) ate--;
+    size_t len = (size_t)(ate - p);
+    if (len && len < sizeof raw) {
+      memcpy(raw, p, len); raw[len] = 0;
+      if (len <= 3 && faixaIdiomaEtiqueta(raw, codigo, sizeof codigo)) cod = codigo;
+      if (!cod) cod = faixaIdiomaDoNome(raw);
+      if (!cod && faixaIdiomaEtiqueta(raw, codigo, sizeof codigo)) cod = codigo;
+    }
+    if (cod && (!faixaIdiomaInformado(raw, len) || !strcasecmp(cod, "mul"))) cod = NULL;
+    if (cod) {
+      selo = ling_selo(cod);
+      int repetido = 0;
+      for (const char *q = out; *q && !repetido;) {
+        const char *e = strchr(q, '/');
+        size_t n = e ? (size_t)(e - q) : strlen(q);
+        repetido = strlen(selo) == n && !strncasecmp(q, selo, n);
+        q = e ? e + 1 : q + n;
+      }
+      if (!repetido) {
+        size_t n = strlen(selo);
+        if (mostrados < 3 && usado + (mostrados ? 1 : 0) + n + 4 < sizeof b[0]) {
+          if (mostrados) out[usado++] = '/';
+          memcpy(out + usado, selo, n + 1);
+          usado += n;
+          mostrados++;
+        } else extras++;
+      }
+    }
+    p = f ? f + 1 : fim;
+  }
+  if (extras && usado + 3 < sizeof b[0])
+    snprintf(out + usado, sizeof b[0] - usado, "+%d", extras);
+  return out[0] ? out : idiomaDa(s);
+}
 // -1 = no audio-language evidence, 0 = evidence of other languages, 1 = match.
 // Declared tracks take precedence; otherwise the release classifier, which
 // excludes subtitle-only and URL text, and the codes it read in that text.
@@ -6119,7 +6172,7 @@ static const char *arquivoDa(const Stream *s) {
   static char ult[2048];
   const char *p, *f;
   if (s->arquivo[0]) return s->arquivo;
-  if (!logosDa(s, 0) && !selosPacoteVisiveis((Stream *)s) && strcmp(containerDa(s), "MP4") && !idiomaDa(s)) return "";
+  if (!logosDa(s, 0) && !selosPacoteVisiveis((Stream *)s) && strcmp(containerDa(s), "MP4") && !idiomaSelosDa(s)) return "";
   ult[0] = 0;
   for (p = s->descricao; *p; p = f + 1) {
     f = strchr(p, '\n');
@@ -6138,7 +6191,7 @@ static const char *arquivoDa(const Stream *s) {
 static const char *arquivoVisivel(const Stream *s, float aw) {
   const char *arq = arquivoDa(s), *cmp = addonArquivoComparar(s->arquivo);
   if (!s->arquivo[0] || !cmp[0] || !strstr(s->descricao, cmp) || logosDa(s, 0) ||
-      selosPacoteVisiveis((Stream *)s) || !strcmp(containerDa(s), "MP4") || idiomaDa(s) || s->naoVideo) return arq;
+      selosPacoteVisiveis((Stream *)s) || !strcmp(containerDa(s), "MP4") || idiomaSelosDa(s) || s->naoVideo) return arq;
   char d[sizeof s->descricao], rs[16], fx[16], gb[24], pv[160]; int hd;
   legendaProvedor(s, pv, sizeof pv);
   float col = fminf(txt_largura(TXT_PG_FIM, pv), 318) + 22;
@@ -10055,7 +10108,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         if (f10Hi) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim);
         else { int c=hi?255:(sel?180:130); txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim); } }
       if(ehMp4){ txt_desenhar_alpha(mp,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-mp.h)*.5f,anim); lw+=(lw>0?18:0)+mp.w; }
-      { const char *id=idiomaDa(s);
+      { const char *id=idiomaSelosDa(s);
         if(id){
           TxtLinha li = f10Hi ? txt_linha(TXT_HERO_META, id, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
                               : txt_linha(TXT_HERO_META, id, hi?255:(sel?230:190), hi?255:(sel?230:190), hi?255:(sel?230:190), 255);
