@@ -49,7 +49,7 @@ static int colDoPerfil(void) {
 // resposta de colecoes (propria ou semente) ja foi aplicada para esta geracao
 // de perfil. Uma resposta propria vazia conta como escolha do perfil.
 int colfileiras_perfil_vazio(void) {
-  return !respostaCol || geracaoCol != fil_perfil_geracao();
+  return !col_tem_conta() || !respostaCol || geracaoCol != fil_perfil_geracao();
 }
 
 void colfileiras_contexto(void) {
