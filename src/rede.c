@@ -1704,7 +1704,10 @@ static void cancelVigiaSoltar(CancelVigia *v, int ligado, void *c);
 // performV4 logo depois de hostDaUrl. v->multi NULL cai no easy perform.
 static int performV4(void *c, const char *url, CancelVigia *v);
 
-#ifdef NV_TPK
+// #1087: o cache de DNS compartilhado tambem vale na webOS, onde cada host
+// novo custava 2-5 s de resolver na TV; o caminho de plugins (rede_pedir)
+// nem passava por aqui (ver rede_pedido.inc).
+#if defined(NV_TPK) || defined(NV_WEBOS)
 static void *dnsShare;
 static pthread_mutex_t dnsTrava = PTHREAD_MUTEX_INITIALIZER;
 static void dnsLock(void *c, int data, int access, void *arg) {
@@ -2514,7 +2517,7 @@ static int destinoAnexoOk(const char *url) {
 }
 static void opcoesComuns(void *c, unsigned long prazoMs) {
   redePrazoAtualMs = prazoMs;
-#ifdef NV_TPK
+#if defined(NV_TPK) || defined(NV_WEBOS)
   if (dnsShare) curl_setopt(c, 10100 /* CURLOPT_SHARE */, dnsShare);
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
@@ -3140,7 +3143,7 @@ static int abrirReal(void) {
                   (v->features & (1 << 7)) ? "threaded" : "no (synchronous)",
                   v->age >= 1 && v->ares ? v->ares : "");
     else printf("[rede] curl_version_info indisponivel\n");
-#ifdef NV_TPK
+#if defined(NV_TPK) || defined(NV_WEBOS)
     prepararDns(h, v && v->age >= 1 ? v->ares : NULL);
 #endif
     fflush(stdout);

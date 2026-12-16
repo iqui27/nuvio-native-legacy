@@ -433,6 +433,19 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     PEDIDO_OPT(OPT_TIMEOUT_MS, (long)(c.prazo - agora));
     PEDIDO_OPT(OPT_CONNECTTIMEOUT_MS, (long)(c.prazo - agora));
     PEDIDO_OPT(OPT_NOSIGNAL, 1L);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+    /* #1087: este caminho (rede_pedir, usado pelos scrapers) nao passa por
+     * opcoesComuns e nunca herdou o cache de DNS compartilhado. Na webOS 11
+     * cada host novo custava 2-5 s de resolver e os curl 6/7 derrubavam o
+     * scan (medido na LG B4: ~30 falhas por scan sem isto, ~4 com). IPv4
+     * direto evita a tentativa v6 morta da TV; o cache de 10 min cobre os
+     * hosts repetidos dos proprios plugins. */
+    if (dnsShare) curl_setopt(curl, 10100 /* CURLOPT_SHARE */, dnsShare);
+    PEDIDO_OPT(92 /* CURLOPT_DNS_CACHE_TIMEOUT */, 600L);
+#endif
+#ifdef NV_WEBOS
+    PEDIDO_OPT(OPT_IPRESOLVE, 1L);
+#endif
     { /* #290: servidor pessoal so na propria origem (ver tls_pessoal em rede.h). */
       char aqui[300];
       int tlsAqui = 0, pessoal = p->tls_pessoal &&

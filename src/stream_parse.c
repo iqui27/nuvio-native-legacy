@@ -608,14 +608,18 @@ static const char *faixasRotuloTexto(const char *p, const char *fim, int *tipo) 
   if (p >= fim) return p;
   unsigned char c = (unsigned char)*p;
   if (c != 'a' && c != 'A' && c != 'l' && c != 'L' && c != 's' && c != 'S' &&
-      c != 'i' && c != 'I' && c != 'm' && c != 'M' && c != 0xC3) return p;
+      c != 'i' && c != 'I' && c != 'm' && c != 'M' && c != 'd' && c != 'D' &&
+      c != 0xC3) return p;
   static const struct { const char *rotulo; int tipo; } rotulos[] = {
     {"audio languages", 1}, {"audio language", 1}, {"audio", 1},
     {"languages", 1}, {"language", 1},
     {"idiomas", 1}, {"idioma", 1}, {"langs", 1}, {"lang", 1},
     {"subtitle languages", 2}, {"subtitle language", 2}, {"subtitles", 2},
     {"subtitle", 2}, {"subs", 2}, {"legendas", 2}, {"legenda", 2},
-    {"subtitulos", 2}, {"subtitulo", 2}
+    {"subtitulos", 2}, {"subtitulo", 2},
+    // Rotulos turcos (#1087): "Ses: 🇹🇷 / 🇬🇧 • Altyazı: 🇹🇷" abre a secao
+    // de audio/legendas; "dublaj" marca a faixa turca dublada.
+    {"ses", 1}, {"dublaj", 1}, {"altyazı", 2}, {"altyazi", 2}
   };
   for (unsigned k = 0; k < sizeof rotulos / sizeof *rotulos; k++) {
     size_t n = strlen(rotulos[k].rotulo);

@@ -30,14 +30,29 @@
 #define PJ_FETCH_FILA        64    // por runtime, esperando vaga (alem do voo)
 #define PJ_FETCH_TOTAL       300   // por execucao
 #define PJ_TIMERS_MAX        256
+// Fios do pool global de rede. 6 segurava o scan inteiro quando hosts mortos
+// prendiam cada fio pelos ~2 s do connect (curl 6/7): os scrapers vivos
+// entravam na fila atras deles e estouravam o proprio prazo de 5 s (#1087,
+// medido na LG B4 webOS 11: 24 fios, ~150-225 fontes por titulo na janela de
+// 50 s, contra ~97 com timeouts antes). Cada fio custa so a pilha de 512 KB.
+#if defined(__EMSCRIPTEN__)
 #define PJ_FIOS_REDE         6
+#else
+#define PJ_FIOS_REDE         24
+#endif
 
 // Orcamento global padrao por alvo. O WGT tem heap fixo de 256 MiB e malloc
 // que ABORTA (ABORTING_MALLOC, tools/tizen.sh): o teto aqui tem de pegar antes.
 #if defined(__EMSCRIPTEN__)
 #define PJ_HEAP_GLOBAL  (40u * 1024 * 1024)
 #define PJ_REDE_GLOBAL  (12u * 1024 * 1024)
-#elif defined(NV_WEBOS) || defined(NV_TPK40)
+#elif defined(NV_WEBOS)
+#define PJ_HEAP_GLOBAL  (64u * 1024 * 1024)
+// 48 MB na webOS (#1087): com 16 MB e 5 MB reservados por fetch so ~3 fetches
+// voavam de uma vez; com os 16 scrapers em paralelo da TV a fila virava
+// timeout. Medido na B4: memoria total estavel em ~125/240 MB.
+#define PJ_REDE_GLOBAL  (48u * 1024 * 1024)
+#elif defined(NV_TPK40)
 #define PJ_HEAP_GLOBAL  (64u * 1024 * 1024)
 #define PJ_REDE_GLOBAL  (16u * 1024 * 1024)
 #else
