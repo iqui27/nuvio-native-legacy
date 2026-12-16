@@ -276,15 +276,25 @@ void salvos_migracao_conta_feita(void) {
   dados_gravar(SALVOS_MIGRACAO, marca);
 }
 
-static void (*aoDefinir)(const CatItem *ci, int salvo);
-void salvos_ao_definir(void (*f)(const CatItem *ci, int salvo)) { aoDefinir = f; }
+// Multi-ouvinte como visto_ao_marcar: app.c (salvoParaConta), farolsinal e
+// mdbponte escutam ao mesmo tempo — antes era um slot so e o ultimo registro
+// calava os anteriores.
+#define SALVOS_OUVINTES 8
+static void (*aoDefinir[SALVOS_OUVINTES])(const CatItem *ci, int salvo);
+void salvos_ao_definir(void (*f)(const CatItem *ci, int salvo)) {
+  int i;
+  for (i = 0; i < SALVOS_OUVINTES; i++) if (aoDefinir[i] == f) return;
+  for (i = 0; i < SALVOS_OUVINTES; i++) if (!aoDefinir[i]) { aoDefinir[i] = f; return; }
+}
 
 static int definir(const CatItem *ci, int salvo, int gesto) {
   int k;
   if (!ci || !ci->imdb[0]) return 0;
   // O GESTO VAI PARA A CONTA mesmo quando a lista LOCAL nao muda: tirar um
   // titulo que so a conta tinha nao mexe em salvos.txt e tem de chegar la.
-  if (gesto && aoDefinir) aoDefinir(ci, salvo);
+  if (gesto)
+    for (int i = 0; i < SALVOS_OUVINTES; i++)
+      if (aoDefinir[i]) aoDefinir[i](ci, salvo);
   // Carregar sob demanda: se alguem salvar antes de salvos_iniciar (nao deveria,
   // mas o roteador tem muitos caminhos), gravar por cima de uma lista nao lida
   // APAGARIA o arquivo inteiro. Ler primeiro custa uma vez.

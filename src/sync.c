@@ -85,6 +85,7 @@ extern void sensebyok_esquecer_tudo(void);
 #include "cachearte.h"
 #include "extras.h"
 #include "mdblist_sync.h"
+#include "mdbponte.h"
 #include "arteescolha.h"
 #include "guia.h"
 #include "js.h"
@@ -2545,6 +2546,7 @@ void sync_trocar_perfil(int antes) {
 void sync_abrir_sessao(int antes) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   visto_iniciar();
+  mdbponte_iniciar();
   char *c;
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.

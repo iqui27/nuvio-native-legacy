@@ -152,6 +152,7 @@ static void avisarCascaAberto(int v) { (void)v; tex_pressao_reproducao(v); }
 #include "trakt.h"
 #include "simkl.h"
 #include "traktscrobble.h"
+#include "mdbponte.h"
 #include "perfisessao.h"
 extern int cat_episodios_finais(int, const char *) NV_PERFIL_OPCIONAL;
 extern int cat_episodio_tvdb(int, const char *, int, int) NV_PERFIL_OPCIONAL;
@@ -4904,6 +4905,7 @@ static void fecharSessao(int manter, int trocaFonte) {
       // Simkl (#459): mesmo scrobble, independente de o Trakt estar ligado.
       // Sem vinculo, id fora do IMDb ou guarda recusando: SCR_NADA.
       simklScr = trocaFonte || segura ? SCR_NADA : simkl_scrobble(SCR_EV_SAIU, id, pos, durG, assistidoSeg, assistiu);
+      if (!trocaFonte && !duracaoContradita && !segura) mdbponte_scrobble(SCR_EV_SAIU, id, ci, pos, durG);
       // "ASSISTIU" para os amigos, so quando CONCLUIU e so se ela ligou a
       // atividade (ou os "vistos recentemente" do perfil). Largar aos 8% nao
       // assistiu nada — e nao chega a lugar nenhum.
@@ -5139,6 +5141,7 @@ static void gravarProgressoParcial(int conta, const char *porque) {
     partesVirt(&sp, &sd, NULL);
     scrobbleTrakt(SCR_EV_PONTO, ci, sp, sd, assistidoSeg, 0);
     simkl_scrobble(SCR_EV_PONTO, id, sp, sd, assistidoSeg, 0);
+    mdbponte_scrobble(SCR_EV_PONTO, id, ci, sp, sd);
     parcialConta = 0;
   }
   parcialPos = posSeg;
@@ -8868,6 +8871,7 @@ void player_atualizar(float dt, Uint32 agora) {
           if (!recomecoSegura(sp, sd)) {
             scrobbleTrakt(SCR_EV_TOCANDO, cs, sp, sd, assistidoSeg, 0);
             simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
+            mdbponte_scrobble(SCR_EV_TOCANDO, id, cs, sp, sd);
           } }
         wsTocando();
       }
@@ -8892,6 +8896,7 @@ void player_atualizar(float dt, Uint32 agora) {
           if (!recomecoSegura(sp, sd)) {
             scrobbleTrakt(SCR_EV_PAUSOU, cs, sp, sd, assistidoSeg, 0);
             simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0);
+            mdbponte_scrobble(SCR_EV_PAUSOU, id, cs, sp, sd);
           } }
         if (!saindo) wsPausou();
         parcialPausa = 1;
