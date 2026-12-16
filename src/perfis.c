@@ -375,7 +375,7 @@ static int pedidoTravar(const PedidoPerfis *p) {
   return p->usarIdentidade ? perfis_identidade_travar(p->identidade)
                            : perfis_sessao_travar(p->sessao);
 }
-static uint64_t consultaOrdem; // sob sessaoTrava: a publicação mais antiga que outro pull já iniciado é descartada
+static uint64_t consultaOrdem; // sob sessaoTrava: o pull periódico mais antigo que outro já iniciado não publica
 
 static void mutacaoAvancar(void) {
   uint64_t g = atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel) + 1;
@@ -532,7 +532,14 @@ static int puxarPerfis(PedidoPerfis *pedido) {
 publicar:
   if (!pedidoTravar(pedido)) return 0;
   if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
-  if (!pedidoPerfisAtual(pedido) || pedido->ordem != consultaOrdem ||
+  // A releitura protegida pela edição é causalmente posterior ao push: sem
+  // esta exceção, um ciclo periódico iniciado depois a faria ser descartada e
+  // o editor voltaria a operar sobre a lista antiga. Pulls comuns continuam
+  // fora de ordem; mutações locais continuam invalidando qualquer leitura que
+  // já estava em voo.
+  int releituraEdicao = pedido->travaEdicao != NULL;
+  if (!pedidoPerfisAtual(pedido) ||
+      (!releituraEdicao && pedido->ordem != consultaOrdem) ||
       mutacaoVista != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire)) {
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();
