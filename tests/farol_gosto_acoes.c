@@ -164,36 +164,24 @@ static void esperarComparaFios(void) {
   assert(farolcompara_teste_esperar(3000));
 }
 
-// Seleciona uma opcao pelo rotulo dentro do menu de contexto aberto.
-static void selecionarCtxPorRotulo(const char *rot) {
-  int i, achou = -1;
-  for (i = 0; i < 16; i++) {
-    // Move para item i olhando ops[]? Usa navegacao D-pad e valida foco.
-    // Reabre no topo sempre que chama; ctxmenu nasce no foco 0.
-    break;
-  }
-  (void)rot; (void)achou;
+static void confirmarCtxAposDescer(int passos) {
+  for (int i = 0; i < passos; i++) teclaCtx(SDLK_DOWN, 0);
+  teclaCtx(SDLK_RETURN, 0);
 }
-#undef selecionarCtxPorRotulo
 
-// Como tests/ctxmenu_contract exige ops[] privado a ctxmenu.c, abrimos no
-// topo e contamos linhas conhecidas do nosso fixture ou navegamos verificando
-// o efeito; mas podemos checar se OP esta na ordem conhecida:
-// 0: Salvar na biblioteca, 1: Marcar como assistido, 2: Mais assim,
-// 3: Nao e para mim, 4: Comparar com... (quando Recomendar esta ligado!).
-// Quando Recomendar esta desligado:
-// 0: Salvar na biblioteca, 1: Marcar como assistido,
-// 2: Comparar com... ("Mais assim" e "Nao e para mim" ficam ocultos).
+// Na Home de TV, a abertura foca Ver detalhes. D-pad passa por Salvar e
+// Marcar como assistido antes de Descobrir. Os separadores nao recebem foco.
 static void testarCtxMenuGostoECompara(void) {
   FarolGosto g;
   int32_t pesoAntes, pesoDepois;
   int32_t genDrama;
   const char *v;
 
-  montarCatalogoComFarol();
   farol_recomendar_definir(1, NULL);
   farol_gosto_zerar(NULL);
   esperarFiosSinal();
+  montarCatalogoComFarol();
+  ctx_fileira("farol_gosto1", "Para você");
 
   // 1) "Mais assim": aplica +1.5 e anuncia "Anotado." 4s sem foco.
   assert(farolsinal_modelo(&g));
@@ -202,9 +190,7 @@ static void testarCtxMenuGostoECompara(void) {
   assert(pesoAntes == 0);
 
   abrirCtx(8); // item 0 da fileira farol_gosto1 ("Filme Um", Drama)
-  teclaCtx(SDLK_DOWN, 0); // 1: Marcar como assistido
-  teclaCtx(SDLK_DOWN, 0); // 2: Mais assim
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(3); // Mais assim
   assert(!ctx_aberto());
 
   esperarFiosSinal();
@@ -214,23 +200,28 @@ static void testarCtxMenuGostoECompara(void) {
   assert(ilha_tem("farol-gosto"));
   v = ilha_aviso_vez();
   assert(strcmp(v, "farol-gosto") == 0);
-  // 4s, sem foco: apos ~100ms ancora sem tecla central; aos 4500ms ja sumiu.
-  avancarIlha(100);
+  // Na TV, os 4s comecam quando a animacao ja deixou o aviso visivel.
+  int mostrado = 0;
+  for (int i = 0; i < 60 && !mostrado; i++) {
+    avancarIlha(16);
+    mostrado = ilha_mostrou("farol-gosto");
+  }
+  assert(mostrado);
   assert(!ilha_tecla_central());
+  avancarIlha(3999);
   assert(ilha_tem("farol-gosto"));
-  avancarIlha(4200);
+  avancarIlha(1);
   assert(!ilha_tem("farol-gosto"));
 
   // Quando Recomendar esta desligado, "Mais assim" e "Nao e para mim" saem do
-  // menu e sinal nao entra; menu passa a ter "Comparar com..." na pos 2.
+  // menu e sinal nao entra; "Comparar com..." e a primeira acao em Descobrir.
   farol_recomendar_definir(0, NULL);
   assert(!farolsinal_recomendar());
   assert(!farolContem("tt0000101")); // desligar removeu farol_gosto1 na hora!
   montarCatalogoComFarol();
-  abrirCtx(0);
-  teclaCtx(SDLK_DOWN, 0); // 1: Assistido
-  teclaCtx(SDLK_DOWN, 0); // 2: Comparar com... (Mais assim e Nao e para mim sumiram!)
-  teclaCtx(SDLK_RETURN, 0);
+  ctx_fileira("farol_gosto1", "Para você");
+  abrirCtx(8);
+  confirmarCtxAposDescer(3); // Comparar com...
   assert(ctx_comparar_contar() == 1);
   assert(farolsinal_modelo(&g));
   assert(farolgosto_recusado(&g, mapa_hash_titulo("tt0000101")) == 0);
@@ -242,10 +233,7 @@ static void testarCtxMenuGostoECompara(void) {
   ctx_fileira("farol_gosto1", "Para você");
   assert(farolContem("tt0000102"));
   abrirCtx(9); // "Filme Dois" em farol_gosto1
-  teclaCtx(SDLK_DOWN, 0); // 1: Assistido
-  teclaCtx(SDLK_DOWN, 0); // 2: Mais assim
-  teclaCtx(SDLK_DOWN, 0); // 3: Nao e para mim
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Nao e para mim
   assert(!ctx_aberto());
   assert(!farolContem("tt0000102")); // saiu de farol_gosto1 NA HORA!
   assert(farolContem("tt0000101"));  // os outros titulos da fileira ficaram!
@@ -263,10 +251,7 @@ static void testarCtxMenuGostoECompara(void) {
 
   // P2-2: farol_gosto_zerar e farol_recomendar_definir(0) limpam Desfazer pendente!
   abrirCtx(9);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Nao e para mim
   assert(ilhaacao_tem_desfazer() == 1);
   farol_gosto_zerar(NULL);
   assert(ilhaacao_tem_desfazer() == 0);
@@ -274,10 +259,7 @@ static void testarCtxMenuGostoECompara(void) {
 
   montarCatalogoComFarol();
   abrirCtx(9);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Nao e para mim
   assert(ilhaacao_tem_desfazer() == 1);
   farol_recomendar_definir(0, NULL);
   assert(ilhaacao_tem_desfazer() == 0);
@@ -291,10 +273,7 @@ static void testarCtxMenuGostoECompara(void) {
   // "Nao e para mim" disponivel tambem em "porque_assistiu".
   ctx_fileira("porque_assistiu", "Porque você assistiu");
   abrirCtx(0); // tt0000101
-  teclaCtx(SDLK_DOWN, 0); // 1: Assistido
-  teclaCtx(SDLK_DOWN, 0); // 2: Mais assim
-  teclaCtx(SDLK_DOWN, 0); // 3: Nao e para mim
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Nao e para mim
   assert(farolsinal_modelo(&g));
   assert(farolgosto_recusado(&g, mapa_hash_titulo("tt0000101")) == 1);
   ilhaacao_botao(1);
@@ -323,8 +302,7 @@ static void testarCtxMenuGostoECompara(void) {
     cat_definir_tudo(lote3, 25, fils3, 3);
     ctx_fileira("farol_gosto1", "Para você");
     abrirCtx(9);
-    teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-    teclaCtx(SDLK_RETURN, 0);
+    confirmarCtxAposDescer(4); // Nao e para mim
     assert(!farolContem("tt0000102"));
     ilhaacao_botao(1);
     assert(farolContem("tt0000102"));
@@ -346,37 +324,28 @@ static void testarCtxMenuGostoECompara(void) {
   ctx_fileira("populares", "Populares");
   ctx_comparar_limpar();
   abrirCtx(0); // tt0000101
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); // 3: Comparar com...
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Comparar com...
   assert(ctx_comparar_contar() == 1);
   assert(!farolcompara_aberto());
 
   // Repetido nao conta nem abre.
   abrirCtx(0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Comparar com...
   assert(ctx_comparar_contar() == 1);
   assert(!farolcompara_aberto());
 
   // 2o distinto -> abre P4 com 2 colunas.
   abrirCtx(1); // tt0000102
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Comparar com...
   assert(ctx_comparar_contar() == 2);
   assert(farolcompara_aberto());
   assert(farolcompara_n_colunas() == 2);
   farolcompara_fechar();
   esperarComparaFios();
 
-  // 3o distinto (serie tem OP_REWATCH em 2, sem Nao e para mim -> Comparar em 4) -> P4 com 3 colunas.
+  // 3o distinto -> P4 com 3 colunas. Serie tem Reassistir antes de Descobrir.
   abrirCtx(2); // tt0000103
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(5); // Comparar com...
   assert(ctx_comparar_contar() == 3);
   assert(farolcompara_aberto());
   assert(farolcompara_n_colunas() == 3);
@@ -385,14 +354,10 @@ static void testarCtxMenuGostoECompara(void) {
 
   // Cancelar comparacao limpa a selecao e permite recomecar.
   abrirCtx(0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0); // 4: Cancelar comparacao
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(5); // Cancelar comparacao
   assert(ctx_comparar_contar() == 0);
   abrirCtx(0); // re-seleciona 1 para validar limpeza no logout
-  teclaCtx(SDLK_DOWN, 0); teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Comparar com...
   assert(ctx_comparar_contar() == 1);
 
   // Troca de perfil / logout limpa a selecao.
@@ -571,14 +536,15 @@ static void testarAjustesEGostoUI(void) {
   // Key repeat no OK NAO pode fechar a folha; D-pad e Voltar fecham sem beco!
   teclaFgui(SDLK_DOWN, 0);
   teclaFgui(SDLK_UP, 0);
+  for (i = 0; i < 4; i++) teclaFgui(SDLK_DOWN, 0); // Generos -> Voltar
   teclaFgui(SDLK_RETURN, 1); // repeat == 1 -> ignorado!
   assert(farolgostoui_aberto());
   teclaFgui(SDLK_ESCAPE, 0); // Voltar fecha
   assert(farolgostoui_modo() == 0);
   farolgostoui_fechar();
 
-  // Folha "O que o Farol aprendeu" (P2-2): foco inicial visivel em Voltar (0),
-  // 1o OK fecha como antes, D-pad rola ate Uso sem beco e RETURN fecha.
+  // O foco inicial fica em Generos (0). Direita abre Uso e Esquerda retorna
+  // ao resumo. O D-pad alcanca Voltar no rodape a partir da lista.
   {
     FarolUsoContadores u;
     farolsinal_uso_cena(0);
@@ -588,20 +554,20 @@ static void testarAjustesEGostoUI(void) {
     farolgostoui_abrir_aprendeu();
     assert(farolgostoui_aberto() && farolgostoui_modo() == 1);
     assert(farolgostoui_foco() == 0);
-    teclaFgui(SDLK_RETURN, 0); // 1o OK fecha direto como antes
+    for (i = 0; i < 4; i++) teclaFgui(SDLK_DOWN, 0); // Generos -> Voltar
+    teclaFgui(SDLK_RETURN, 0);
     assert(farolgostoui_modo() == 0);
     farolgostoui_fechar();
 
     farolgostoui_abrir_aprendeu();
     assert(farolgostoui_aberto() && farolgostoui_modo() == 1);
     assert(farolgostoui_foco() == 0);
-    teclaFgui(SDLK_DOWN, 0);
-    teclaFgui(SDLK_DOWN, 0);
-    teclaFgui(SDLK_DOWN, 0);
+    teclaFgui(SDLK_RIGHT, 0); // Uso
+    teclaFgui(SDLK_LEFT, 0); // Resumo
     teclaFgui(SDLK_DOWN, 0);
     teclaFgui(SDLK_UP, 0);
-    teclaFgui(SDLK_DOWN, 0);
     assert(farolgostoui_foco() == 0);
+    for (i = 0; i < 4; i++) teclaFgui(SDLK_DOWN, 0); // Generos -> Voltar
     teclaFgui(SDLK_RETURN, 0);
     assert(farolgostoui_modo() == 0);
     farolgostoui_fechar();
@@ -702,18 +668,13 @@ static void testarTravaParental(void) {
 
   // Nenhuma mutacao funciona em ctxmenu
   abrirCtx(8); // "Filme Um"
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); // Mais assim
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(3); // Mais assim
   esperarFiosSinal();
   assert(farolsinal_modelo(&g));
   assert(farolgosto_peso(&g, FG_DIM_GENERO, mapa_hash_nome("Drama"), farolsinal_dia_atual()) == antes);
 
   abrirCtx(9); // "Filme Dois"
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0);
-  teclaCtx(SDLK_DOWN, 0); // Nao e para mim
-  teclaCtx(SDLK_RETURN, 0);
+  confirmarCtxAposDescer(4); // Nao e para mim
   esperarFiosSinal();
   assert(farolContem("tt0000102")); // nao removeu!
   assert(farolsinal_modelo(&g));

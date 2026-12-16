@@ -253,6 +253,7 @@ int  companion_dispositivos(CompDispositivo *out, int max);
 int  companion_revogar(const char *celId);
 
 /* Actions & Watch Together bridge */
+int  companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade);
 int  companion_chamar_celular(const char *celId, const char *motivo);
 int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel);
 

@@ -113,6 +113,10 @@ const SalvoItem *salvos_item(int i) {
   return (i >= 0 && i < nItens) ? &itens[i] : NULL;
 }
 int salvos_tem(const char *imdb) { return acharLocal(imdb) >= 0; }
+const char *salvos_tipo_de(const char *imdb) {
+  int k = acharLocal(imdb);
+  return k >= 0 ? itens[k].tipo : NULL;
+}
 
 // --- ARQUIVO ----------------------------------------------------------------
 //

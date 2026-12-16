@@ -19,6 +19,10 @@
 //   - Resposta do LLM fora do esquema -> 422 interno (`validarFiltroLlm`),
 //     caindo em busca por palavras no TMDB sem quebrar o pedido.
 
+import { executarLlm } from "./ia-cliente.js";
+import { ambienteRuntime, resolverConfigRuntime } from "./ia-config.js";
+import { registrarTelemetria } from "./ia-telemetria.js";
+
 export const FAROL_BUSCA_CORPO_MAX = 8 * 1024;
 export const FAROL_BUSCA_FRASE_MAX = 200;
 export const FAROL_BUSCA_IDS_MAX = 12;
@@ -394,80 +398,6 @@ function montarCargaUsuarioLlm(pedido) {
   return JSON.stringify(dado);
 }
 
-async function chamarLlm(cfg, pedido, fetchFn) {
-  const usuarioJson = montarCargaUsuarioLlm(pedido);
-  let headers, body;
-  if (cfg.provedor === "openai") {
-    headers = {
-      authorization: `Bearer ${cfg.chave}`,
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      temperature: 0,
-      max_tokens: 256,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: PROMPT_SISTEMA },
-        { role: "user", content: usuarioJson },
-      ],
-    });
-  } else if (cfg.provedor === "anthropic") {
-    headers = {
-      "x-api-key": cfg.chave,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      max_tokens: 256,
-      temperature: 0,
-      system: PROMPT_SISTEMA,
-      messages: [{ role: "user", content: usuarioJson }],
-    });
-  } else {
-    headers = {
-      "x-goog-api-key": cfg.chave,
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      systemInstruction: { parts: [{ text: PROMPT_SISTEMA }] },
-      contents: [{ role: "user", parts: [{ text: usuarioJson }] }],
-      generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 256,
-        responseMimeType: "application/json",
-      },
-    });
-  }
-
-  let r;
-  try {
-    r = await fetchFn(cfg.url, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(PRAZO_REDE_MS),
-    });
-  } catch {
-    return { ok: false, status: 502 };
-  }
-  if (!r?.ok) return { ok: false, status: 502 };
-  let d;
-  try { d = await r.json(); } catch { return { ok: false, status: 422 }; }
-
-  const texto = cfg.provedor === "openai"
-    ? d?.choices?.[0]?.message?.content
-    : cfg.provedor === "anthropic"
-      ? (d?.content?.find?.((b) => b?.type === "text")?.text ?? d?.content?.[0]?.text)
-      : d?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (typeof texto !== "string") return { ok: false, status: 422 };
-  return validarFiltroLlm(texto);
-}
-
 export async function tmdbGet(env, caminho, params, fetchFn) {
   const qs = new URLSearchParams({ ...params, api_key: env.TMDB_KEY });
   const r = await fetchFn(`${TMDB_BASE}${caminho}?${qs.toString()}`, {
@@ -731,12 +661,25 @@ async function executarFiltroTmdb(env, filtro, pedido, fetchFn) {
 }
 
 export async function rotaFarolBusca(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     if (!env?.FAROL_SAL) return erro("farol sem configuracao", 503);
     if (!env?.TMDB_KEY) return erro("sem chave do tmdb", 503);
-    const cfgLlm = configurarLlm(env);
-    if (!cfgLlm.ok) return erro(cfgLlm.erro, 503);
+    const cfgLlm = await resolverConfigRuntime(env, "farol_busca");
+    if (!cfgLlm.ok) {
+      registrarTelemetria(env, ctx, {
+        ts: agora(),
+        ambiente: cfgLlm.ambiente || ambienteRuntime(env),
+        recurso: "farol_busca",
+        provedor: cfgLlm.provedor || "nenhum",
+        modelo: cfgLlm.modelo || "indisponivel",
+        status: "erro",
+        erro_codigo: cfgLlm.erro_codigo || "desligado",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
+      return erro(cfgLlm.erro, 503);
+    }
 
     const infantilBanco = await perfilInfantilNoBanco(env, String(quem?.id || ""));
     const valPedido = validarPedidoBusca(corpo, infantilBanco);
@@ -767,10 +710,34 @@ export async function rotaFarolBusca(env, quem, corpo, h, limitar, fetchFn = glo
         continue;
       }
       await devolver([[chave, j]]);
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfgLlm.ambiente,
+        recurso: "farol_busca",
+        provedor: cfgLlm.provedor,
+        modelo: cfgLlm.modelo,
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
       return erro("limite diario", 429);
     }
 
-    const resLlm = await chamarLlm(cfgLlm, pedido, fetchFn);
+    const resLlm = await executarLlm({
+      env,
+      ctx,
+      cfg: cfgLlm,
+      recurso: "farol_busca",
+      sistema: PROMPT_SISTEMA,
+      usuario: montarCargaUsuarioLlm(pedido),
+      temperature: 0,
+      maxTokens: cfgLlm.modo === "admin" ? cfgLlm.max_tokens : 256,
+      jsonMode: true,
+      validar: (txt) => validarFiltroLlm(txt),
+      agora,
+      fetchFn,
+    });
     let filtro;
     let origem;
     let llm_status;
@@ -778,7 +745,7 @@ export async function rotaFarolBusca(env, quem, corpo, h, limitar, fetchFn = glo
 
     try {
       if (resLlm.ok) {
-        filtro = resLlm.filtro;
+        filtro = resLlm.validado.filtro;
         origem = "llm";
         llm_status = 200;
         candidatos = await executarFiltroTmdb(env, filtro, pedido, fetchFn);

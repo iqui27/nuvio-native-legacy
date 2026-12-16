@@ -1146,10 +1146,13 @@ int main(void) {
     for (k = 0; k < 4; k++) pthread_join(ts[k], NULL);
     pthread_join(tp, NULL);
     T_perfil = 1;
-    // nada travou, nada corrompeu: o modelo le e o estado esta inteiro
+    // O join encerra a troca de perfil da fixture. Carrega o perfil fixado
+    // antes de consultar o modelo pela API de leitura nao bloqueante.
+    farolsinal_iniciar();
     {
       FarolGosto g;
       OK(farolsinal_modelo(&g), "modelo pos-fios");
+      OK(g.perfil == 1, "perfil do modelo pos-fios");
     }
   }
 

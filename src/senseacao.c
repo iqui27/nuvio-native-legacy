@@ -1,6 +1,7 @@
 // NUVIO SENSE — motor de intencoes, Generative UI e acoes reversiveis (Onda 2).
 // Sem armazenamento por thread; zero logs de frase, titulo, perfil, URL ou token.
 #include "senseacao.h"
+#include "senseoverlay.h"
 #include "farolescolha.h"
 // O motor da escolha guiada e opcional no link (suites de teste do Sense).
 #pragma weak farolescolha_iniciar
@@ -70,6 +71,7 @@ extern __attribute__((weak)) const char *app_tela_nome(void);
 
 extern __attribute__((weak)) int salvos_tem(const char *imdb);
 extern __attribute__((weak)) int salvos_definir(const CatItem *ci, int salvo);
+extern __attribute__((weak)) const char *salvos_tipo_de(const char *imdb);
 extern __attribute__((weak)) int agenda_pode_lembrar(const char *imdb);
 extern __attribute__((weak)) int agenda_lembrete(const char *imdb);
 extern __attribute__((weak)) int agenda_alternar_lembrete(const char *imdb);
@@ -255,8 +257,10 @@ typedef struct {
   struct {
     char imdb[64];
     char titulo[120];
+    char tipo[8];
     int  eraSalvo;
     int  prevCatId;
+    int  catAplicada;
   } salvos[SENSE_UNDO_ITEMS];
   // lembrete
   char        lemCanal[80];
@@ -619,8 +623,8 @@ static void preencherSenseTituloDeCat(int idx, const CatItem *ci, const char *mo
   copiarTxt(out->poster, sizeof out->poster, ci->poster);
   copiarTxt(out->backdrop, sizeof out->backdrop, ci->backdrop);
   copiarTxt(out->sinopse, sizeof out->sinopse, ci->sinopse);
-  if (motivo && motivo[0]) copiarTxt(out->motivo, sizeof out->motivo, motivo);
-  else copiarTxt(out->motivo, sizeof out->motivo, ci->genero);
+  if (motivo && motivo[0]) copiarTxt(out->motivo, sizeof out->motivo, txtLoc(motivo));
+  else copiarTxt(out->motivo, sizeof out->motivo, txtLoc(ci->genero));
 }
 
 static int itemSeguroParaPerfil(const CatItem *ci) {
@@ -640,6 +644,60 @@ static int itemSeguroParaPerfil(const CatItem *ci) {
       return 0;
   }
   return 1;
+}
+
+static int tipoSerie(const char *t) {
+  return t && (!strcmp(t, "series") || !strcmp(t, "show"));
+}
+
+// Mesma obra pelo tipo: texto identico, ou os dois certos da mesma base
+// ("show" = "series"). Um tipo incerto ("anime") so casa com ele mesmo e vazio
+// vale "movie" (o arquivo legado de Salvos le coluna vazia como "movie").
+static int tipoCerto(const char *t) {
+  return t && (!strcmp(t, "movie") || !strcmp(t, "series") || !strcmp(t, "show"));
+}
+static int tiposMesmaObra(const char *a, const char *b) {
+  if (!a || !a[0]) a = "movie";
+  if (!b || !b[0]) b = "movie";
+  if (!strcmp(a, b)) return 1;
+  return tipoCerto(a) && tipoCerto(b) && tipoSerie(a) == tipoSerie(b);
+}
+
+// O titulo confirmado na previa pela identidade estavel (id + tipo), nunca pelo
+// indice: o catalogo pode ter sido trocado depois da previa e o indice antigo
+// hoje aponta para outro titulo. A copia tem de ser da mesma obra da previa,
+// inclusive sem tipo (cai na reconstrucao pela previa). 0 = nao ha copia valida.
+static int copiarTituloConfirmado(const SenseTitulo *st, CatItem *ci) {
+  int idx, ok;
+  if (!st || !st->imdb[0] || !ci) return 0;
+  if (cat_copiar_por_id) {
+    ok = cat_copiar_por_id(st->imdb, st->tipo, ci);
+  } else {
+    if (!cat_indice_por_imdb || !cat_copiar_item) return 0;
+    idx = cat_indice_por_imdb(st->imdb);
+    ok = idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb);
+  }
+  if (ok && st->tipo[0] && (!ci->tipo[0] || !tiposMesmaObra(ci->tipo, st->tipo))) ok = 0;
+  return ok;
+}
+
+// A linha ja salva (Salvos: uma por id base) e a mesma obra do tipo dado?
+// Sem a linha, ou sem salvos_tipo_de, nao ha o que confundir.
+static int linhaSalvaOutraObra(const char *imdb, const char *tipo) {
+  const char *salvo = salvos_tipo_de ? salvos_tipo_de(imdb) : NULL;
+  return salvo && !tiposMesmaObra(salvo, tipo);
+}
+
+// A linha atual ainda e a alteracao que o Sense fez: mesmo id, mesma obra e a
+// categoria que ele aplicou. Trocada ou editada depois, o Desfazer nao toca.
+static int linhaAindaDoSense(const char *imdb, const char *tipo, int catAplicada) {
+  if (salvos_tipo_de) {
+    const char *salvo = salvos_tipo_de(imdb);
+    if (!salvo || !tiposMesmaObra(salvo, tipo)) return 0;
+  } else if (salvos_tem && !salvos_tem(imdb)) {
+    return 0;
+  }
+  return !sorg_categoria_de || sorg_categoria_de(imdb) == catAplicada;
 }
 
 // ------------------------------------------------------ catalog matcher ------
@@ -948,7 +1006,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     if (temSofaExp)
       copiarTxt(mot, sizeof mot, sofaExp);
     else if (ci->nota > 0 && ci->genero[0])
-      snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, ci->genero);
+      snprintf(mot, sizeof mot, "%d%% · %.96s", ci->nota, txtLoc(ci->genero));
     else if (ci->genero[0])
       copiarTxt(mot, sizeof mot, ci->genero);
     else
@@ -2700,6 +2758,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   // 1. Classifica intencao com prioridade clara (mutacoes explicitas primeiro)
   ehLista = (temSubstr(norm, "cri") || temSubstr(norm, "nov") || temSubstr(norm, "faz") || temSubstr(norm, "adicion") || temSubstr(norm, "mont")) &&
             (temSubstr(norm, "lista") || temSubstr(norm, "categoria") || temSubstr(norm, "colecao"));
+  char listaLoc[SENSE_FRASE_MAX];
+  dobrarAscii(txtLoc(SENSE_LISTA_CHIP), listaLoc, sizeof listaLoc);
+  int listaDestes = !strcmp(norm, "criar lista com esses") ||
+                    !strcmp(norm, "crie uma lista com esses") || !strcmp(norm, listaLoc);
+  ehLista = ehLista || listaDestes || !strncmp(norm, "create a list of ", 17) ||
+            !strncmp(norm, "create a list called ", 21);
   ehLembrete = temSubstr(norm, "lembr") || temSubstr(norm, "lembrete") ||
                temSubstr(norm, "avise") || temSubstr(norm, "avisar") || temSubstr(norm, "remind");
   ehFileira = temSubstr(norm, "fileira") || temSubstr(norm, "prateleira") ||
@@ -2787,9 +2851,13 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   }
 
   if (ehLista) {
-    static const char *const MARCAS[] = { "lista de ", "lista ", "categoria de ", "categoria " };
+    static const char *const MARCAS[] = {
+      "lista de ", "lista ", "categoria de ", "categoria ", "list of ", "list called "
+    };
     char nome[48];
-    extrairNomeApos(limpa, norm, origOff, MARCAS, 4, nome, sizeof nome, txtLoc("Favoritos do Sense"));
+    if (listaDestes) copiarTxt(nome, sizeof nome, txtLoc(SENSE_LISTA_NOME));
+    else extrairNomeApos(limpa, norm, origOff, MARCAS, sizeof MARCAS / sizeof *MARCAS,
+                        nome, sizeof nome, txtLoc("Favoritos do Sense"));
     copiarTxt(out->intencao, sizeof out->intencao, "criar_lista");
     snprintf(out->fala, sizeof out->fala, txtLoc("Lista '%s' pronta nos seus Salvos."), nome);
 
@@ -2800,11 +2868,11 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, nome);
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, nome);
 
-    if ((temSubstr(norm, "esses") || temSubstr(norm, "essas")) && nLastTitulos > 0) {
+    if ((listaDestes || temSubstr(norm, "esses") || temSubstr(norm, "essas")) && nLastTitulos > 0) {
       for (int i = 0; i < nLastTitulos && ba->nTitulos < SENSE_TITULOS_MAX; i++)
         ba->titulos[ba->nTitulos++] = lastTitulos[i];
     } else {
-      ba->nTitulos = buscarNoCatalogo(nome, 4, soFilme, soSerie, 0, 1, ba->titulos);
+      ba->nTitulos = buscarNoCatalogo(nome, SENSE_TITULOS_MAX, soFilme, soSerie, 0, 1, ba->titulos);
       if (ba->nTitulos == 0 && nLastTitulos > 0) {
         for (int i = 0; i < nLastTitulos && ba->nTitulos < 4; i++)
           ba->titulos[ba->nTitulos++] = lastTitulos[i];
@@ -3140,7 +3208,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     else if (soCurto) copiarTxt(out->fala, sizeof out->fala, base);
     else snprintf(out->fala, sizeof out->fala, txtLoc("%d opções encontradas para \"%s\"."), bt->nTitulos, limpa);
     if (soCurto || semG) copiarTxt(bt->cabecalho, sizeof bt->cabecalho, out->fala);
-    adicionarSugestao(out, "Criar lista com esses");
+    adicionarSugestao(out, SENSE_LISTA_CHIP);
     adicionarSugestao(out, "Criar fileira na Home com esses");
     adicionarSugestao(out, "Comparar opções");
   } else {
@@ -3394,12 +3462,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
     int addCount = 0;
     for (int i = 0; i < nC && undoAtual.nSalvos < SENSE_UNDO_ITEMS; i++) {
       CatItem ci;
-      int idx = (cands[i].catIndice >= 0) ? cands[i].catIndice
-        : (cat_indice_por_imdb && cands[i].imdb[0] ? cat_indice_por_imdb(cands[i].imdb) : -1);
       memset(&ci, 0, sizeof ci);
-      if (idx >= 0 && cat_copiar_item && cat_copiar_item(idx, &ci)) {
+      if (copiarTituloConfirmado(&cands[i], &ci)) {
         // usa item completo do catalogo
       } else if (cands[i].imdb[0] && cands[i].titulo[0]) {
+        memset(&ci, 0, sizeof ci);
         copiarTxt(ci.imdb, sizeof ci.imdb, cands[i].imdb);
         copiarTxt(ci.tipo, sizeof ci.tipo, cands[i].tipo[0] ? cands[i].tipo : "movie");
         copiarTxt(ci.titulo, sizeof ci.titulo, cands[i].titulo);
@@ -3408,6 +3475,10 @@ int senseacao_executar_acao(SenseResposta *resp) {
         continue;
       }
 
+      // Salvos guarda uma linha por id base: com outra obra de mesmo id ja salva
+      // (filme x serie, anime x filme), confirmar moveria e contaria a dela. Fica
+      // onde esta: sem gesto, sem mover, sem contar e sem Desfazer.
+      if (linhaSalvaOutraObra(ci.imdb, ci.tipo)) continue;
       int eraS = salvos_tem ? salvos_tem(ci.imdb) : 0;
       int prevCat = sorg_categoria_de ? sorg_categoria_de(ci.imdb) : 0;
       if (salvos_definir) salvos_definir(&ci, 1);
@@ -3416,8 +3487,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
                 sizeof undoAtual.salvos[0].imdb, ci.imdb);
       copiarTxt(undoAtual.salvos[undoAtual.nSalvos].titulo,
                 sizeof undoAtual.salvos[0].titulo, ci.titulo);
+      copiarTxt(undoAtual.salvos[undoAtual.nSalvos].tipo,
+                sizeof undoAtual.salvos[0].tipo, ci.tipo[0] ? ci.tipo : "movie");
       undoAtual.salvos[undoAtual.nSalvos].eraSalvo = eraS;
       undoAtual.salvos[undoAtual.nSalvos].prevCatId = prevCat;
+      undoAtual.salvos[undoAtual.nSalvos].catAplicada = cid;
       undoAtual.nSalvos++;
       addCount++;
     }
@@ -3632,11 +3706,14 @@ int senseacao_desfazer(void) {
 
   if (u.tipo == SENSE_AC_CRIAR_LISTA) {
     for (int i = 0; i < u.nSalvos; i++) {
+      if (!linhaAindaDoSense(u.salvos[i].imdb, u.salvos[i].tipo, u.salvos[i].catAplicada))
+        continue;
       if (sorg_mover) sorg_mover(u.salvos[i].imdb, u.salvos[i].prevCatId);
       if (!u.salvos[i].eraSalvo && salvos_definir) {
         CatItem ci;
         memset(&ci, 0, sizeof ci);
         copiarTxt(ci.imdb, sizeof ci.imdb, u.salvos[i].imdb);
+        copiarTxt(ci.tipo, sizeof ci.tipo, u.salvos[i].tipo);
         copiarTxt(ci.titulo, sizeof ci.titulo, u.salvos[i].titulo);
         salvos_definir(&ci, 0);
       }
@@ -3718,6 +3795,8 @@ int senseacao_desfazer(void) {
     pthread_mutex_lock(&trava);
     respAtual.undoDesfeito = 1;
     respAtual.undoDisponivel = 0;
+    if (u.tipo == SENSE_AC_CRIAR_LISTA && respAtual.geracao == u.geracao)
+      copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc(SENSE_LISTA_DESFEITA));
     for (int i = 0; i < respAtual.nBlocos; i++) {
       if (respAtual.blocos[i].tipo == SENSE_B_ACAO) {
         respAtual.blocos[i].acaoDesfeita = 1;
@@ -3987,7 +4066,7 @@ static void executarByokWorker(SenseJob *j, int *canceladoOut, int *okServOut,
 static void *executarAssistente(void *u) {
   SenseJob *j = (SenseJob *)u;
   const char *cab[5];
-  int nc = 0, http = 0, cancelado = 0, okServ = 0;
+  int nc = 0, http = 0, cancelado = 0, okServ = 0, tentouServidor = 0, prazoEsgotado = 0;
   char *respCorpo = NULL;
   size_t respLen = 0;
   SenseResposta parsed;
@@ -4030,7 +4109,9 @@ static void *executarAssistente(void *u) {
           req.parar = jobParar;
           req.parar_usuario = j;
 
+          tentouServidor = 1;
           rede_pedir(&req, &res);
+          prazoEsgotado = res.erro == REDE_PRAZO;
           http = res.status;
           if (!jobCancelado(j) && res.erro == REDE_OK && http == 200 && res.corpo && res.n_corpo > 0) {
             respCorpo = res.corpo;
@@ -4093,7 +4174,16 @@ static void *executarAssistente(void *u) {
       } else {
         limparByokRespSemTrava();
       }
-      estadoAtual = SENSE_EST_PRONTO;
+      int semResultado = !strcmp(j->preLocal.intencao, "buscar") &&
+                         j->preLocal.nBlocos == 1 &&
+                         j->preLocal.blocos[0].tipo == SENSE_B_TEXTO;
+      estadoAtual = tentouServidor && !okServ && semResultado
+        ? SENSE_EST_ERRO : SENSE_EST_PRONTO;
+      if (estadoAtual == SENSE_EST_ERRO) {
+        memset(&respAtual, 0, sizeof respAtual);
+        respAtual.geracao = j->gen;
+        if (prazoEsgotado) copiarTxt(respAtual.intencao, sizeof respAtual.intencao, "prazo_servidor");
+      }
     }
     pthread_mutex_unlock(&trava);
   }
@@ -5979,13 +6069,10 @@ static void filtrarBlocosPorPolitica(SenseResposta *r) {
     int w = 0;
     for (int i = 0; i < bl->nTitulos; i++) {
       SenseTitulo *st = &bl->titulos[i];
-      int idx = st->catIndice;
-      if (idx < 0 && st->imdb[0]) idx = cat_indice_por_imdb(st->imdb);
-      if (idx >= 0) {
-        CatItem ci;
-        if (cat_copiar_item(idx, &ci) && !itemSeguroParaPerfil(&ci))
-          continue;
-      }
+      CatItem ci;
+      int achou = st->imdb[0] ? copiarTituloConfirmado(st, &ci)
+                              : st->catIndice >= 0 && cat_copiar_item(st->catIndice, &ci);
+      if (achou && !itemSeguroParaPerfil(&ci)) continue;
       if (w != i) bl->titulos[w] = *st;
       w++;
     }
@@ -6036,7 +6123,7 @@ static int revalidarByokNoCatalogo(SenseResposta *r, unsigned revEsperada) {
   return r->nBlocos > 0;
 }
 
-SenseEstado senseacao_estado(SenseResposta *out) {
+static SenseEstado lerEstado(SenseResposta *out, int overlay) {
   SenseEstado st;
   SenseResposta tmp;
   int executar = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
@@ -6074,6 +6161,7 @@ SenseEstado senseacao_estado(SenseResposta *out) {
       }
     }
   }
+  if (overlay && st == SENSE_EST_ERRO) tmp = respAtual;
   pthread_mutex_unlock(&trava);
 
   if (executar) {
@@ -6084,8 +6172,27 @@ SenseEstado senseacao_estado(SenseResposta *out) {
       aplicarAvisoFallbackByok(&tmp);
     }
     filtrarBlocosPorPolitica(&tmp);
-    senseacao_executar_acao(&tmp);
-    for (int i = 0; i < tmp.nBlocos; i++) {
+    int confirmaLista = 0;
+    for (int i = 0; overlay && i < tmp.nBlocos; i++) {
+      SenseBloco *bl = &tmp.blocos[i];
+      if (bl->tipo != SENSE_B_ACAO) continue;
+      if (bl->acaoTipo != SENSE_AC_CRIAR_LISTA || bl->acaoExecutada || bl->acaoDesfeita) break;
+      confirmaLista = !blocoTravadoParaMutacao(bl->acaoTipo);
+      if (confirmaLista && !bl->nTitulos) {
+        for (int b = 0; b < tmp.nBlocos && bl->nTitulos < SENSE_TITULOS_MAX; b++) {
+          if (tmp.blocos[b].tipo != SENSE_B_TITULOS) continue;
+          for (int t = 0; t < tmp.blocos[b].nTitulos && bl->nTitulos < SENSE_TITULOS_MAX; t++)
+            bl->titulos[bl->nTitulos++] = tmp.blocos[b].titulos[t];
+        }
+      }
+      if (confirmaLista) {
+        snprintf(tmp.fala, sizeof tmp.fala, txtLoc(SENSE_LISTA_PERGUNTA),
+                 bl->acaoAlvo[0] ? bl->acaoAlvo : "Sense");
+      }
+      break;
+    }
+    if (!confirmaLista) senseacao_executar_acao(&tmp);
+    for (int i = 0; !confirmaLista && i < tmp.nBlocos; i++) {
       const SenseBloco *bl = &tmp.blocos[i];
       if (bl->tipo != SENSE_B_ACAO) continue;
       if (!bl->acaoExecutada && !bl->acaoBloqueada && !bl->acaoDesfeita &&
@@ -6110,10 +6217,96 @@ SenseEstado senseacao_estado(SenseResposta *out) {
   }
 
   if (out) {
-    if (st == SENSE_EST_PRONTO) *out = tmp;
+    if (overlay && st == SENSE_EST_ERRO && !strcmp(tmp.intencao, "prazo_servidor")) {
+      tmp.nBlocos = 1;
+      snprintf(tmp.blocos[0].corpo, sizeof tmp.blocos[0].corpo,
+               "%s %s", txtLoc(SENSE_OVERLAY_PRAZO), txtLoc(SENSE_OVERLAY_FALHOU));
+    }
+    if (st == SENSE_EST_PRONTO || (overlay && st == SENSE_EST_ERRO)) *out = tmp;
     else memset(out, 0, sizeof *out);
   }
   return st;
+}
+
+SenseEstado senseacao_estado(SenseResposta *out) { return lerEstado(out, 0); }
+
+SenseEstado senseacao_overlay_estado(SenseResposta *out) { return lerEstado(out, 1); }
+
+// Chamadas pelo overlay no fio principal, assim como o executor e o undo.
+static SenseBloco *listaDaGeracao(uint64_t geracao) {
+  if (estadoAtual != SENSE_EST_PRONTO || respAtual.geracao != geracao) return NULL;
+  for (int b = 0; b < respAtual.nBlocos; b++) {
+    SenseBloco *bl = &respAtual.blocos[b];
+    if (bl->tipo == SENSE_B_ACAO)
+      return bl->acaoTipo == SENSE_AC_CRIAR_LISTA ? bl : NULL;
+  }
+  return NULL;
+}
+
+int senseacao_overlay_lista(uint64_t geracao, int criar) {
+  int perfil = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  SenseResposta pendente;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(perfil, sessao);
+  SenseBloco *lista = listaDaGeracao(geracao);
+  int pode = lista && !lista->acaoExecutada && !lista->acaoDesfeita && !lista->acaoBloqueada;
+  if (pode) {
+    if (criar) pendente = respAtual;
+    else {
+      lista->acaoDesfeita = 1;
+      copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc(SENSE_LISTA_DESFEITA));
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  if (!pode || !criar) return pode;
+
+  filtrarBlocosPorPolitica(&pendente);
+  int ok = senseacao_executar_acao(&pendente);
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(perfil, sessao);
+  lista = listaDaGeracao(geracao);
+  if (lista) {
+    respAtual = pendente;
+    if (ok || lista->acaoBloqueada)
+      copiarTxt(respAtual.fala, sizeof respAtual.fala, lista->acaoResumo);
+    else {
+      memset(&respAtual, 0, sizeof respAtual);
+      respAtual.geracao = geracao;
+      estadoAtual = SENSE_EST_ERRO;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int senseacao_overlay_resultados(uint64_t geracao) {
+  int perfil = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(perfil, sessao);
+  SenseBloco *lista = listaDaGeracao(geracao);
+  int ok = lista && lista->acaoDesfeita;
+  if (ok) {
+    int temResultados = 0;
+    for (int b = 0; b < respAtual.nBlocos; b++)
+      if (respAtual.blocos[b].tipo == SENSE_B_TITULOS && respAtual.blocos[b].nTitulos > 0)
+        temResultados = 1;
+    if (temResultados || !lista->nTitulos) {
+      int i = (int)(lista - respAtual.blocos);
+      respAtual.nBlocos--;
+      memmove(lista, lista + 1, (size_t)(respAtual.nBlocos - i) * sizeof *lista);
+    } else {
+      lista->tipo = SENSE_B_TITULOS;
+      copiarTxt(lista->cabecalho, sizeof lista->cabecalho, txtLoc("Sugestões no seu catálogo"));
+    }
+    copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc("Sugestões no seu catálogo"));
+    respAtual.temUndo = respAtual.undoDisponivel = respAtual.undoDesfeito = 0;
+    respAtual.undoResumo[0] = 0;
+    if (!respAtual.nBlocos) estadoAtual = SENSE_EST_LIVRE;
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
 }
 
 int senseacao_consumir_navegacao(char *destinoOut, size_t cap) {

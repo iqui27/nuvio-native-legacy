@@ -41,4 +41,19 @@ fi
 
 cc "${flags[@]}" tests/sense_acao.c "$work/senseacao.o" src/js.c src/idioma.c "${link[@]}" -lm -o "$work/teste"
 "$work/teste"
+
+# r4905933702: Salvos reais (src/salvos.c + src/salvosorg.c gravando em disco),
+# com cat_copiar_por_id e no fallback sem ele.
+for f in salvos salvosorg; do
+  cc "${flags[@]}" -Wno-error -c "src/$f.c" -o "$work/$f.o"
+done
+for variante in comid semid; do
+  extra=()
+  [ "$variante" = semid ] && extra+=(-DSENSE_ACAO_SEM_COPIAR_POR_ID)
+  mkdir -p "$work/salvos-$variante"
+  cc "${flags[@]}" -Wno-unused-function -Wno-unused-variable "${extra[@]}" \
+    tests/sense_acao_salvos.c "$work/senseacao.o" "$work/salvos.o" "$work/salvosorg.o" \
+    src/js.c src/idioma.c "${link[@]}" -lm -o "$work/teste-salvos-$variante"
+  SENSE_SALVOS_DIR="$work/salvos-$variante" "$work/teste-salvos-$variante"
+done
 echo "sense_acao: tudo ok (SANITIZE=${SANITIZE:-0})"

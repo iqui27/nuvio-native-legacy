@@ -81,11 +81,15 @@ base="http://127.0.0.1:$(cat "$work/port")"
 # 2. Teste logico + servidor HTTP + D-pad + GL texture lifecycle
 "$ccbin" "${flags[@]}" -I"$work" -Isrc -Itests \
   $(pkg-config --cflags sdl2 glesv2) \
-  tests/farol_vai.c src/farolenvioui.c src/farolenvio.c src/farolpacote.c \
+  -include tests/fluxo09_c5_regressao_vai.h -c tests/farol_vai.c -o "$work/vai-fixture.o"
+"$ccbin" "${flags[@]}" -DC5_VAI -I"$work" -Isrc -Itests \
+  $(pkg-config --cflags sdl2 glesv2) \
+  "$work/vai-fixture.o" src/farolenvioui.c src/farolenvio.c src/farolpacote.c \
   src/farolanel.c src/farolperfil.c src/farolredator.c src/farolerro.c \
   src/farolregra.c src/farol.c src/resolver.c src/resolverregra.c \
   src/fontesonda.c src/extplayer.c src/addonmodo.c \
-  src/qr.c src/rede.c src/redeurl.c src/regcodigo.c \
+  src/qr.c src/rede.c src/redeurl.c src/regcodigo.c src/layout.c \
+  tests/fluxo09_c5_regressao_stubs.c -Wl,--wrap=ajustes_acento_tinta \
   $(pkg-config --libs sdl2) -lm -lpthread -ldl -o "$work/vai"
 
 mkdir -p "$work/dados"
@@ -140,7 +144,7 @@ for name in ("vai-4-confirma.png", "vai-5-enviado.png", "vai-6-corrigido.png"):
     print(f"PNG ok: {name} ({w}x{h}, {len(data)} B)")
 PY
 else
-  echo "farol_vai: AVISO - GLES2/xvfb-run ausentes; capturas PNG puladas" >&2
+  echo "farol_vai: AVISO - capturas PNG desativadas ou GLES2/xvfb-run ausentes" >&2
 fi
 
 echo "farol_vai: tudo ok"

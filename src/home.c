@@ -187,9 +187,10 @@ typedef struct {
   // por fileira porque so as que vieram de catalogo de addon o tem.
   int verTudo;
   char base[NV_ADDON_URL_MAX], catId[96];   // a de CatFileira (addonurl.h)
-  // "movie" | "series" do CATALOGO. O `tipo` acima e a forma do card
-  // (retrato/deitado), que e outra coisa — nao da para deduzir um do outro.
-  char catTipo[8];
+  // Tipo do CATALOGO. O `tipo` acima e a forma do card (retrato/deitado),
+  // que e outra coisa — nao da para deduzir um do outro. 16 preserva tipos
+  // personalizados para o "Ver tudo" pedir o catalogo certo.
+  char catTipo[16];
   // Chave do catalogo desta fileira. Existe para o foco sobreviver a uma
   // republicacao: a descoberta agora publica a cada fileira que chega da rede,
   // e reencontrar por INDICE nao serve — uma fileira nova pode entrar no meio,
@@ -2860,7 +2861,7 @@ static TipoFileira tipoDaEscolha(int t) {
 // Uma fileira, do jeito que a posicao a conhece. `scrollX` em INTEIRO de
 // proposito: sub-pixel de rolagem nao e informacao — e o que sobreviveu do
 // formato de texto que o arquivo tinha.
-typedef struct { char chave[192]; char itemId[64]; char itemTipo[8]; int coluna; int scrollX; } HomePos;
+typedef struct { char chave[192]; char itemId[64]; char itemTipo[16]; int coluna; int scrollX; } HomePos;
 
 // INSTANTANEO VIVO: tirado no comeco de sincronizarFileiras, devolvido no fim.
 // E o que conserta o defeito acima. static e nao pilha pelo mesmo motivo do

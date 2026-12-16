@@ -36,6 +36,8 @@ typedef struct {
   const char   *l2Override;      // NULL = monta pela regra de honestidade
   unsigned      semente;         // 0 = gera semente automatica
   int           expandido;       // 0 = 3 cartazes (legado/Resolver), 1 = palco 12 + Refinar + Comparar
+  const char   *excluirImdb;     // NULL ou "" = nada; obra que nao pode voltar ao pool
+  const char   *excluirTipo;     // NULL ou "" = qualquer tipo com o mesmo id
 } FarolAchaAbrir;
 
 // Pedido completo com a identidade exibida do cartaz selecionado na Tela 7,

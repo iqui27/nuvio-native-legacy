@@ -36,6 +36,20 @@ static void detail_fechar_seco(void);
 
 #include "farol_resolver.c"
 
+// A parte funcional usa os dublês de desenho do resolver. O modo SHOT liga o GFX real.
+void gfx_material_tv(GfxRect r, float raio, int papel, float alfa) {
+  if (r.w <= 0.0f || r.h <= 0.0f || alfa <= 0.001f) return;
+  if (papel == GFX_MAT_FOCO) {
+    float cr, cg, cb;
+    ajustes_acento(&cr, &cg, &cb);
+    gfx_cor(r, raio, cr, cg, cb, alfa);
+  } else if (ajustes_vidro()) {
+    gfx_vidro_painel(r, raio, GFX_TOK_A(NV_C_GLASS_MODAL), alfa);
+  } else {
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_INFO), alfa);
+  }
+}
+
 #define CAT_CAP 64
 static CatItem  A_itens[CAT_CAP];
 static int      A_n;
@@ -291,19 +305,22 @@ static void varredura_fase(int esperados, int faseEsperada) {
   int vis[MAXF], nvis = 0, saida[MAXF] = { 0 };
   static unsigned char aresta[MAXF][MAXF];
   int i, j, k;
+  int achados = faseEsperada == RESOLVER_FASE_ACHAR;
   unsigned seed = 9191u;
   memset(aresta, 0, sizeof aresta);
-  vis[nvis++] = resolver_foco();
+  // O Resolver mapeia as ações do rodapé dos Achados para o mesmo ID.
+  vis[nvis++] = achados ? farolachaui_foco() : resolver_foco();
   for (int p = 0; p < PASSOS; p++) {
-    int antes = resolver_foco(), depois, a, b;
+    int antes = achados ? farolachaui_foco() : resolver_foco();
+    int depois, a, b;
     seed = seed * 1103515245u + 12345u;
     tecla(DIR[(seed >> 16) & 3]);
     if (!resolver_aberto() || resolver_fase() != faseEsperada) {
       CONFERE(!"seta mudou de fase ou fechou");
       return;
     }
-    depois = resolver_foco();
-    CONFERE(depois >= 0);
+    CONFERE(resolver_foco() >= 0);
+    depois = achados ? farolachaui_foco() : resolver_foco();
     for (b = 0; b < nvis && vis[b] != depois; b++) {}
     if (b == nvis && nvis < MAXF) vis[nvis++] = depois;
     for (a = 0; a < nvis && vis[a] != antes; a++) {}
@@ -349,6 +366,178 @@ static void seed_catalogo_completo(void) {
   // 2 itens em andamento (para FA_RETOMAR)
   add_cat("tt1000006", 106, "series", "obra_06", "Programa de TV · Crime", "2024 · 48 min", 82, 45, 1700000002000LL);
   add_cat("tt1000007", 107, "movie",  "obra_07", "Filme · Aventura", "2021 · 120 min", 79, 30, 1700000001000LL);
+}
+
+// SN04 sem fontes -> "Buscar outra opção" pelo despacho real do app.
+static void sn04_buscar_outra(void) {
+  ResolverFatos semSaida;
+  FarolFatos fxSem;
+  memset(&semSaida, 0, sizeof semSaida);
+  semSaida.addonsQtd = 3;
+  snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+  resolver_teste_fatos(&semSaida);
+  memset(&fxSem, 0, sizeof fxSem);
+  farolregra_fatos_iniciar(&fxSem);
+  fxSem.addonsQtd = 3;
+  fxSem.addonsMotivo = 1;
+  fxSem.addonsMudos = 0;
+  fxSem.vazaoMbps = 38;
+  resolver_teste_fatos_farol(&fxSem);
+  resolver_abrir_diagnostico();
+  resolver_teste_testar(RES_S_NAO_COMECA);
+  CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+  tecla_app(SDLK_RIGHT);
+  CONFERE(resolver_foco() == RESOLVER_B_SEC);
+  tecla_app(SDLK_RETURN);
+  CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+  CONFERE(farolachaui_tipo() == FA_NAO_VI);
+}
+
+// Abre o unico cartaz que sobrou e confere a obra (id + tipo).
+static void abre_unico(const char *rotulo, const char *imdb, const char *tipo) {
+  printf("  R3 %s: %d cartaz(es)\n", rotulo, farolachaui_n());
+  CONFERE(farolachaui_n() == 1);
+  A_rev++;
+  farolachaui_recarregar();
+  CONFERE(farolachaui_n() == 1);
+  tecla_app(SDLK_RETURN);
+  CONFERE(A_abriuN == 1 && A_detailAberto == 1);
+  printf("  R3 %s: abriu %s/%s (esperado %s/%s)\n", rotulo, A_abriuImdb, A_abriuTipo, imdb, tipo);
+  CONFERE(!strcmp(A_abriuImdb, imdb) && !strcmp(A_abriuTipo, tipo));
+  resolver_teste_fatos(NULL);
+  resolver_teste_fatos_farol(NULL);
+}
+
+// R4 (Astra, SN04 temporal): a busca de fontes publicada muda entre abrir o
+// diagnostico, escolher o sintoma e o botao. Estado controlado: o dublê de
+// addons_alvo_atual devolve id, tipo e motivo do MESMO resultado, e nada
+// quando outra busca esta no ar (c_ocupado).
+typedef struct { const char *id, *tipo; int ocupado; } R4Busca;
+static const char *r4_falhaMidia = "obra_a_tocada";
+
+static void r4_estado(const R4Busca *b) {
+  c_ocupado = b->ocupado;
+  c_alvoId[0] = c_alvoTipo[0] = c_motivo[0] = 0;
+  if (!b->id) return;
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", b->id);
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", b->tipo);
+  snprintf(c_motivo, sizeof c_motivo, "%s", "3 add-ons responderam: nenhum tem este título");
+}
+
+// `tituloTexto` = o titulo que a frase "consultados para ..." tem de citar; NULL
+// = sem titulo confiavel, texto neutro (nunca o do player). `proibido` = o
+// titulo que nao pode aparecer em lugar nenhum do quadro.
+static void r4_sn04(const char *rotulo, const R4Busca *antes, const R4Busca *depois,
+                    const char *esperadoId, const char *esperadoTipo,
+                    const char *tituloTexto, const char *proibido) {
+  int i;
+  ResolverFalha falhaAnterior;
+  ResolverFatos semSaida;
+  FarolFatos fxSem;
+  memset(&semSaida, 0, sizeof semSaida);
+  semSaida.addonsQtd = 3;
+  snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+  resolver_teste_fatos(&semSaida);
+  memset(&fxSem, 0, sizeof fxSem);
+  farolregra_fatos_iniciar(&fxSem);
+  fxSem.addonsQtd = 3;
+  fxSem.addonsMotivo = 1;
+  fxSem.vazaoMbps = 38;
+  resolver_teste_fatos_farol(&fxSem);
+  r4_estado(antes);
+  resolverregra_falha_registrar(RES_T_FONTE, "A fonte falhou", "Escolha outra fonte",
+                                r4_falhaMidia, (long)time(NULL));
+  CONFERE(resolverregra_falha_recente(&falhaAnterior, (long)time(NULL)));
+  resolver_abrir_diagnostico();
+  if (depois) r4_estado(depois);
+  resolver_teste_testar(RES_S_NAO_COMECA);
+  CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+  for (i = 0; i < 40; i++) desenhar();
+  CONFERE(escreveu("Nenhuma fonte respondeu para este título"));
+  if (tituloTexto) {
+    char frase[200];
+    snprintf(frase, sizeof frase, "consultados para %s e nenhum", tituloTexto);
+    CONFERE(escreveu(frase));
+  } else {
+    CONFERE(!escreveu("consultados para"));
+  }
+  if (proibido) CONFERE(!escreveu(proibido));
+  printf("  R4 %s: texto %s\n", rotulo, tituloTexto ? tituloTexto : "(neutro)");
+  tecla_app(SDLK_RIGHT);
+  CONFERE(resolver_foco() == RESOLVER_B_SEC);
+  tecla_app(SDLK_RETURN);
+  CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+  abre_unico(rotulo, esperadoId, esperadoTipo);
+  r4_estado(&(R4Busca){ NULL, NULL, 0 });
+}
+
+static void r4_sn04_todas(void) {
+  const R4Busca b = { "tt6100004", "movie", 0 }, bNoAr = { "tt6100004", "movie", 1 };
+  const R4Busca a = { "tt6100003", "movie", 0 }, nenhuma = { NULL, NULL, 0 };
+  const R4Busca bSerie = { "tmdb:4321:1:2", "show", 0 }, semB = { "tt6100099", "movie", 0 };
+
+  // 1) B publicado antes de abrir: sai B, A continua. Texto e escolha de B.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-1 B publicado antes de abrir", &b, NULL, "tt6100003", "movie",
+          "obra_b_sem_fonte", "obra_a_tocada");
+
+  // 2) Abre com B no ar (nada publicado); B publica antes do sintoma: sai B.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-2 abre durante B, B publica antes do sintoma", &bNoAr, &b, "tt6100003", "movie",
+          "obra_b_sem_fonte", "obra_a_tocada");
+
+  // 3) B substituida por A, que conclui antes de abrir: sai A, B continua.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-3 B substituida por A antes de abrir", &a, NULL, "tt6100004", "movie",
+          "obra_a_tocada", "obra_b_sem_fonte");
+
+  // 4) B publicado ao abrir; A publica antes do sintoma: sai A, B continua.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-4 B ao abrir, A antes do sintoma", &b, &a, "tt6100004", "movie",
+          "obra_a_tocada", "obra_b_sem_fonte");
+
+  // 5) Serie B tmdb:4321:1:2/show publicada depois de abrir: sai a serie, o
+  //    filme de mesmo id continua. O texto cita a serie, nao o player.
+  zera_tudo();
+  add_cat("tmdb:4321", 4321, "series", "obra_b_serie", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tmdb:4321", 4321, "movie", "obra_b_filme", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-5 serie B publicada depois de abrir", &nenhuma, &bSerie, "tmdb:4321", "movie",
+          "obra_b_serie", "obra_a_tocada");
+
+  // 6) B publicado sem estar no catalogo: sem titulo confiavel o texto e neutro
+  //    e nunca cita A (o player nem a falha anterior).
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-6 B fora do catalogo", &semB, NULL, "tt6100003", "movie", NULL, "obra_a_tocada");
+
+  // 7) Devin r4908567515: o player tocou "kitsu:41370" e a busca publicada e do
+  //    episodio unico "kitsu:41370:5": e a mesma obra (titulo do player) e o
+  //    anime que falhou nao volta como recomendacao.
+  {
+    const R4Busca ep = { "kitsu:41370:5", "series", 0 };
+    zera_tudo();
+    add_cat("kitsu:41370", 701, "series", "anime_do_player", "Anime · Acao", "2022 · 24 min", 88, 0, 0);
+    add_cat("kitsu:999", 702, "series", "anime_outro", "Anime · Acao", "2021 · 24 min", 84, 0, 0);
+    sim_abrir_tentativa("kitsu:41370", "series", "anime_do_player", 1, 5, NULL, 0);
+    r4_falhaMidia = "anime_do_player";
+    r4_sn04("R4-7 episodio unico kitsu:41370:5", &ep, NULL, "kitsu:999", "series",
+            "anime_do_player", "anime_outro");
+    r4_falhaMidia = "obra_a_tocada";
+  }
 }
 
 int main(void) {
@@ -403,7 +592,7 @@ int main(void) {
       CONFERE(farolachaui_n() > 0);
       CONFERE(resolver_foco() == RESOLVER_B_ACHAR_CURTO); // poster 0 em foco
       desenhar();
-      CONFERE(escreveu(farolacha_rotulo(INT_T[i])));
+      CONFERE(escreveu(INT_T[i] == FA_CURTO ? "Curtos para hoje" : farolacha_rotulo(INT_T[i])));
       CONFERE(!escreveu("4K"));
       tecla(SDLK_ESCAPE);
       CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_INICIO);
@@ -412,7 +601,7 @@ int main(void) {
   }
 
   // 3. Navegacao <= / => / Voltar para casos de 3, 2 e 1 resultados, e botao Voltar.
-  // Caso 3 resultados (FA_CURTO): 3 cartazes + Voltar = 4 focos.
+  // Caso 3 resultados (FA_CURTO): 3 cartazes, Outra seleção, Comparar e Voltar.
   zera_tudo();
   seed_catalogo_completo();
   resolver_abrir();
@@ -425,21 +614,24 @@ int main(void) {
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 2); // trava no ultimo
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 1);
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 0);
-  varredura_fase(4, RESOLVER_FASE_ACHAR);
-  // Desce para Voltar e confirma com OK.
+  varredura_fase(6, RESOLVER_FASE_ACHAR);
+  // Parte dos cartazes e atravessa o rodapé até Voltar.
+  tecla(SDLK_UP);
   tecla(SDLK_DOWN);
-  CONFERE(farolachaui_foco() == -1 && resolver_foco() == RESOLVER_B_ACHAR_VOLTAR);
+  tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+  tecla(SDLK_RIGHT);
+  CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR && resolver_foco() == RESOLVER_B_ACHAR_VOLTAR);
   tecla(SDLK_RETURN);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_CURTO);
 
-  // Caso 2 resultados (FA_RETOMAR): 2 cartazes + Voltar = 3 focos.
+  // Caso 2 resultados (FA_RETOMAR): 2 cartazes, Comparar e Voltar.
   ir_intencao(RESOLVER_B_ACHAR_RETOMAR);
   tecla(SDLK_RETURN);
   CONFERE(farolachaui_n() == 2);
   CONFERE(farolachaui_foco() == 0);
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 1);
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 1);
-  varredura_fase(3, RESOLVER_FASE_ACHAR);
+  varredura_fase(4, RESOLVER_FASE_ACHAR);
   tecla(SDLK_ESCAPE);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_RETOMAR);
 
@@ -453,6 +645,35 @@ int main(void) {
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 0);
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 0);
   varredura_fase(2, RESOLVER_FASE_ACHAR);
+
+  // SN08: ao restarem só três elegíveis, o foco sai de Outra seleção para Comparar.
+  {
+    zera_tudo();
+    seed_catalogo_completo();
+    resolver_abrir();
+    ir_intencao(RESOLVER_B_ACHAR_CURTO);
+    tecla(SDLK_RETURN);
+    desenhar();
+    CONFERE(farolachaui_n() == 3 && farolachaui_foco() == 0);
+    CONFERE(escreveu("Outra seleção"));
+    tecla(SDLK_DOWN);
+    int focoOutraSelecao = farolachaui_foco();
+    tecla(SDLK_RIGHT);
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+    tecla(SDLK_LEFT);
+    CONFERE(farolachaui_foco() == focoOutraSelecao);
+
+    A_n = 3; // preserva os três primeiros curtos do catálogo sintético
+    A_rev++;
+    desenhar();
+    CONFERE(farolachaui_revisao() == A_rev && farolachaui_n() == 3);
+    CONFERE(!escreveu("Outra seleção"));
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+    tecla(SDLK_RIGHT);
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
+    tecla(SDLK_RETURN);
+    CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_CURTO);
+  }
 
   // 4. OK num cartaz copia identidade completa e despacha via app.c antes de fechar o Farol.
   zera_tudo();
@@ -870,10 +1091,12 @@ int main(void) {
   tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == 1);
   tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == 2);
   tecla_app_repeat(SDLK_LEFT, 1);  CONFERE(farolachaui_foco() == 1);
-  tecla_app_repeat(SDLK_DOWN, 1);  CONFERE(farolachaui_foco() == -1);
+  tecla_app_repeat(SDLK_DOWN, 1);
+  tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+  tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
   // OK com repeat=1 em Voltar tambem e ignorado.
   tecla_app_repeat(SDLK_RETURN, 1);
-  CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_foco() == -1);
+  CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
   tecla_app_repeat(SDLK_UP, 1);    CONFERE(farolachaui_foco() == 1);
 
   // Repeat em OK apos troca de cartao NAO confirma o cartao substituto.
@@ -997,6 +1220,138 @@ int main(void) {
   CONFERE(resolver_fase() == RESOLVER_FASE_ENVIO && resolver_foco() == RESOLVER_B_PRONTO);
   tecla_repeat(SDLK_RETURN, 1);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO);
+
+  //     g) Devin r4906723142 (SN04): "Buscar outra opção" abre o Achar sem o
+  //        proprio titulo que ficou sem fontes (id + tipo estaveis), tambem
+  //        apos recarga; a outra obra segue alcancavel e abre no detalhe.
+  //        Pela intencao da Tela 1 (sem falha) as duas obras continuam.
+  {
+    ResolverFatos semSaida;
+    FarolFatos fxSem;
+    zera_tudo();
+    add_cat("tt6100001", 611, "movie", "obra_sem_fonte", "Filme · Drama", "2024 · 90 min", 88, 0, 0);
+    add_cat("tt6100002", 612, "movie", "obra_outra", "Filme · Drama", "2023 · 95 min", 84, 0, 0);
+    sim_abrir_tentativa("tt6100001", "movie", "obra_sem_fonte", 0, 0, NULL, 0);
+    memset(&semSaida, 0, sizeof semSaida);
+    semSaida.addonsQtd = 3;
+    snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+    resolver_teste_fatos(&semSaida);
+    memset(&fxSem, 0, sizeof fxSem);
+    farolregra_fatos_iniciar(&fxSem);
+    fxSem.addonsQtd = 3;
+    fxSem.addonsMotivo = 1;
+    fxSem.addonsMudos = 0;
+    fxSem.vazaoMbps = 38;
+    resolver_teste_fatos_farol(&fxSem);
+    resolver_abrir_diagnostico();
+    resolver_teste_testar(RES_S_NAO_COMECA);
+    CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+    tecla_app(SDLK_RIGHT);
+    CONFERE(resolver_foco() == RESOLVER_B_SEC);
+    tecla_app(SDLK_RETURN);
+    CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+    CONFERE(farolachaui_tipo() == FA_NAO_VI);
+    CONFERE(farolachaui_n() == 1);
+    A_rev++;
+    farolachaui_recarregar();
+    CONFERE(farolachaui_n() == 1);
+    tecla_app(SDLK_RETURN);
+    CONFERE(A_abriuN == 1 && A_detailAberto == 1);
+    CONFERE(!strcmp(A_abriuImdb, "tt6100002"));
+    resolver_teste_fatos(NULL);
+    resolver_teste_fatos_farol(NULL);
+
+    zera_tudo();
+    add_cat("tt6100001", 611, "movie", "obra_sem_fonte", "Filme · Drama", "2024 · 90 min", 88, 0, 0);
+    add_cat("tt6100002", 612, "movie", "obra_outra", "Filme · Drama", "2023 · 95 min", 84, 0, 0);
+    resolver_abrir();
+    ir_intencao(RESOLVER_B_ACHAR_NAO_VI);
+    tecla(SDLK_RETURN);
+    CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_n() == 2);
+  }
+
+  //     h) R3 r4906723142: a exclusao e pela mesma obra da descoberta
+  //        (farolacha_mesma_obra): id base sem ":<t>:<e>" nos dois sentidos e
+  //        "show" == "series"; o filme de mesmo id continua elegivel.
+  {
+    static const char *const CAT_SERIE[3]  = { "tt6100001",       "tt6100001:1:2", "tt6100001" };
+    static const char *const TIPO_SERIE[3] = { "series",          "series",        "show" };
+    static const char *const PLAYER_ID[3]  = { "tt6100001:1:2",   "tt6100001",     "tt6100001" };
+    for (i = 0; i < 3; i++) {
+      zera_tudo();
+      add_cat(CAT_SERIE[i], 611, TIPO_SERIE[i], "obra_serie", "Programa de TV · Drama", "2024 · 50 min", 88, 0, 0);
+      add_cat("tt6100001", 613, "movie", "obra_filme_mesmo_id", "Filme · Drama", "2022 · 99 min", 84, 0, 0);
+      sim_abrir_tentativa(PLAYER_ID[i], "series", "obra_serie", 1, 2, NULL, 0);
+      sn04_buscar_outra();
+      abre_unico(i == 0 ? "h1 catalogo tt6100001 x player tt6100001:1:2"
+                 : i == 1 ? "h2 catalogo tt6100001:1:2 x player tt6100001"
+                 : "h3 catalogo show x player series", "tt6100001", "movie");
+    }
+  }
+
+  //     i) Devin r4906723142 (adendo): o player guarda o Filme A, mas a busca
+  //        de fontes sem resultado foi a do Filme B na pagina de detalhe. Sai
+  //        B (a busca do veredito) e A continua elegivel.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tt6100004");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "movie");
+  sn04_buscar_outra();
+  abre_unico("i player=A tt6100003, busca sem fontes=B tt6100004", "tt6100003", "movie");
+
+  //     j) Serie da pagina de detalhe: addons pergunta "tt6100006:1:1" como
+  //        series; a serie sai e o filme de mesmo id segue.
+  zera_tudo();
+  add_cat("tt6100006", 661, "series", "obra_serie_detalhe", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tt6100006", 662, "movie", "obra_filme_detalhe", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tt6100006:1:1");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("j busca serie tt6100006:1:1", "tt6100006", "movie");
+
+  //     k) Devin r4908567515: a busca de fontes de um episodio unico com
+  //        provedor ("kitsu:41370:5", de cat_id_stream_locked) tem o mesmo id
+  //        base do catalogo ("kitsu:41370"); o anime que falhou nao volta, e
+  //        "tmdb:4321:1:2" continua separando serie e filme.
+  {
+    CatItem a, b;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    snprintf(a.tipo, sizeof a.tipo, "series");
+    snprintf(b.tipo, sizeof b.tipo, "series");
+    snprintf(a.imdb, sizeof a.imdb, "kitsu:41370");
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:41370:5");
+    CONFERE(farolacha_mesma_obra(&a, &b) && farolacha_mesma_obra(&b, &a));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:41370:1:5");
+    CONFERE(farolacha_mesma_obra(&a, &b) && farolacha_mesma_obra(&b, &a));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:413");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:999:5");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+    snprintf(a.imdb, sizeof a.imdb, "tmdb:4321");
+    snprintf(b.imdb, sizeof b.imdb, "tmdb:4321:1:2");
+    CONFERE(farolacha_mesma_obra(&a, &b));
+    snprintf(a.tipo, sizeof a.tipo, "movie");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+  }
+  zera_tudo();
+  add_cat("kitsu:41370", 701, "series", "anime_que_falhou", "Anime · Acao", "2022 · 24 min", 88, 0, 0);
+  add_cat("kitsu:999", 702, "series", "anime_outro", "Anime · Acao", "2021 · 24 min", 84, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "kitsu:41370:5");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("k1 busca kitsu:41370:5 x catalogo kitsu:41370", "kitsu:999", "series");
+  zera_tudo();
+  add_cat("tmdb:4321", 711, "series", "serie_tmdb", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tmdb:4321", 712, "movie", "filme_tmdb", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tmdb:4321:1:2");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("k2 busca tmdb:4321:1:2 series x filme tmdb:4321", "tmdb:4321", "movie");
+
+  r4_sn04_todas();
 
   // Modo vidro e animacoes ligadas (exercicio sem crashes).
   c_reduzidas = 0;

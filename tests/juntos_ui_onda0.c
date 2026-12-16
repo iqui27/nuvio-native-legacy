@@ -20,7 +20,7 @@ static JsMotor fakeMotor;
 static CatItem fakeCat = { .imdb = "tt1234567", .titulo = "Teste Filme", .tipo = "movie" };
 static SvAmigo fakeAmigo = { .id = "friend-1", .nome = "Ana" };
 
-static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0, acceptedOrder = -1, reactionCalls = 0;
+static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0;
 static int velvetSeen = 0, sessionHeaderSeen = 0, windowsPlatSeen = 0, sessaoSeen = 0;
 static int pauseReqCalls = 0, esperaValSet = 0, fakeControles = 0, fakeClockRect = 0;
 static float avatarXs[8], avatarWs[8], avatarYs[8], avatarHs[8];
@@ -33,7 +33,7 @@ static void checkRenderedText(const char *s) {
   if (!s) return;
   if (strstr(s, "Velvet")) velvetSeen++;
   if (!strcmp(s, "Sala em andamento")) sessionHeaderSeen++;
-  if (strstr(s, "Sessão") || strstr(s, "sessão")) sessaoSeen++;
+  if (camada != CAMADA_SAIR && (strstr(s, "Sessão") || strstr(s, "sessão"))) sessaoSeen++;
   if (strstr(s, "Windows")) windowsPlatSeen++;
 }
 
@@ -58,6 +58,12 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { (void)x; 
 void gfx_recorte_voltar(GfxRecorteAnt a) { (void)a; }
 void gfx_sem_recorte(void) {}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca; }
+void gfx_degrade(GfxRect r, float raio, int horiz, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raio; (void)horiz; (void)n; (void)pos; (void)cor;
+}
+void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
+  (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor;
+}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float p0, float p1, float p2, float p3, float cr, float cg, float cb, float ca) {
   (void)r; (void)tex; (void)modo; (void)p0; (void)p1; (void)p2; (void)p3; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -94,6 +100,7 @@ void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (vo
 void gfx_mini_liberar(GfxMini *m) { (void)m; }
 void gfx_tex_esquecer(GLuint t) { (void)t; }
 GLuint tex_obter(const char *u) { (void)u; return 0; }
+GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 GLuint tex_obter_hero(const char *u) { (void)u; return 0; }
 float tex_aspecto(const char *u) { (void)u; return 1.0f; }
 
@@ -205,6 +212,10 @@ void spainel_lateral_linha(GfxRect a, float y, float h, float f, float alpha) {
 }
 
 int player_aberto(void) { return fakePlayerAberto; }
+void player_juntos_pausar(int pausado) { (void)pausado; }
+int companion_conectado_n(void) { return 0; }
+int companion_dispositivos(CompDispositivo *out, int max) { (void)out; (void)max; return 0; }
+int companion_chamar_celular(const char *id, const char *acao) { (void)id; (void)acao; return 0; }
 int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;
@@ -220,6 +231,10 @@ const char *juntos_id(void) { return "room1"; }
 const char *juntos_codigo(void) { return "ABC123"; }
 int juntos_precisa_auth(void) { return 0; }
 const char *juntos_url_celular(void) { return ""; }
+Uint32 juntos_url_celular_em(void) { return 0; }
+int juntos_conexao_caiu(void) { return 0; }
+int juntos_reconectando(void) { return 0; }
+void juntos_tentar_reconectar(void) {}
 int juntos_sou_anfitriao(void) { return fakeHost; }
 int juntos_pode_controlar(void) { return fakeCanCtrl; }
 void juntos_preparar(const char *id, int t, int e, const char *tit, const char *pos, const char *const *c, int n, int so) {
@@ -246,6 +261,8 @@ void juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const
 }
 int juntos_banner(void) { return 1; }
 
+#ifndef F09_C4_PEDIDO
+static int acceptedOrder = -1, reactionCalls = 0;
 const JsMembro *jsm_membro(const JsMotor *m, const char *id) {
   (void)id; return m->sala.n ? &m->sala.m[0] : NULL;
 }
@@ -255,6 +272,7 @@ int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; r
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
 double jsm_pos_alvo(const JsMotor *m, double a) { (void)m; (void)a; return 0.0; }
 double jsr_servidor(const JsRelogio *r, double a) { (void)r; (void)a; return 0.0; }
+#endif
 
 int stream_folha_aberta(void) { return 0; }
 int stream_lista_do_alvo(const char *alvo) { (void)alvo; return 0; }
@@ -318,6 +336,7 @@ static void keyPress(SDL_Keycode sym) {
   juntosui_evento_sdl(&u);
 }
 
+#ifndef F09_C4_PEDIDO
 int main(void) {
   ponteiro_iniciar();
   mouseMove(100, 100); // Activate pointer mode before rendering targets.
@@ -396,17 +415,25 @@ int main(void) {
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "carregando");
   fakeMotor.sala.m[1].on = 1;
 
-  assert(!strcmp(plataformaFonte(&fakeMotor.sala.m[0]), "Windows"));
+  assert(!strcmp(plataformaFonte(0, &fakeMotor.sala.m[0]), "Windows"));
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakePlayerAberto = 1;
   juntosui_sala_abriu();
   renderFrame();
-  assert(velvetSeen == 0 && sessionHeaderSeen > 0);
+  assert(velvetSeen == 0 && navigationCount >= 4);
   mouseClick(100, 200); // Lobby shield blocks background click.
   assert(bgHits == 0 && camada == CAMADA_SALA);
-  // Click "Entrar com código" top-right button in lobby (at R - codigoW, T + 104).
-  mouseClick(1800, 120);
-  assert(bgHits == 0 && camada == CAMADA_CODIGO);
+  // "Entrar com código" agora passa pelos ajustes e pela confirmação de saída.
+  int ajustes = 0;
+  while (ajustes < navigationCount && navigationIds[ajustes] != 2) ajustes++;
+  assert(ajustes < navigationCount);
+  mouseClick(navigationRects[ajustes].x + 20, navigationRects[ajustes].y + 20);
+  assert(bgHits == 0 && camada == CAMADA_AJUSTES);
+  renderFrame();
+  mouseClick(1300, 390);
+  assert(bgHits == 0 && camada == CAMADA_SAIR_ENTRAR);
+  keyPress(SDLK_ESCAPE);
+  assert(camada == CAMADA_AJUSTES);
   keyPress(SDLK_ESCAPE);
   assert(camada == CAMADA_SALA);
 
@@ -424,15 +451,14 @@ int main(void) {
   mouseClick(100, 100); // Outside CAMADA_SAIR: returns cleanly without bgHit.
   assert(bgHits == 0 && camada == CAMADA_SALA);
 
-  snprintf(pedidoId, sizeof pedidoId, "guest-req");
-  snprintf(pedidoNome, sizeof pedidoNome, "Beto");
-  camada = CAMADA_PEDIDO;
+  JsEvento pedido = { .tipo = JSV_PEDIDO, .quem = "guest-req", .nome = "Beto" };
+  juntosui_evento(&pedido);
   renderFrame();
   mouseClick(100, 100); // Outside CAMADA_PEDIDO must NOT accept/decline or leak.
   assert(bgHits == 0 && camada == CAMADA_PEDIDO && acceptedOrder == -1);
   // Click "Aceitar" button inside modal (centered at (610,360,700,340), b0 at x=658..780, y=604..652).
   mouseClick(700, 625);
-  assert(bgHits == 0 && acceptedOrder == 1 && camada == CAMADA_NADA);
+  assert(bgHits == 0 && acceptedOrder == 1 && camada == CAMADA_SALA);
 
   // Reactions bar pointer isolation + click disc 0 (plrilha centers y=(1080-204)/2=438).
   lobbyAberto = 0;
@@ -448,6 +474,7 @@ int main(void) {
   // Sidebar panel (CAMADA_PAINEL): clicking outside closes, clicking row doesn't leak.
   abrirPainel();
   renderFrame();
+  assert(sessionHeaderSeen > 0);
   mouseClick(1200, 700); // Inside sidebar area (doesn't close).
   assert(bgHits == 0 && camada == CAMADA_PAINEL);
   mouseClick(100, 200); // Left outside sidebar closes cleanly without bg leak.
@@ -509,3 +536,4 @@ int main(void) {
   puts("PASS: juntos_ui_onda0 (convite player toast, abrir_codigo, Windows/no-Velvet, ponteiro_camada across all layers)");
   return 0;
 }
+#endif

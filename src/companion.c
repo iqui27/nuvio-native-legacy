@@ -2079,6 +2079,29 @@ int companion_revogar(const char *celId) {
   return 1;
 }
 
+// Prefere o aparelho em primeiro plano. Nunca divulga a URL da sala local.
+int companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade) {
+  CompDispositivo pares[COMP_MAX_DISPOSITIVOS];
+  int perfil = perfis_ativo(), melhor = -1, prioridade = 0;
+  if (!nome || !capacidade) return 0;
+  nome[0] = 0;
+  if (!G.iniciado || perfil <= 0 || perfil_infantil_ativo() || perfis_precisa_escolher()) return 0;
+  pthread_mutex_lock(&G.mtx);
+  int restrito = G.motor.restrito;
+  pthread_mutex_unlock(&G.mtx);
+  if (restrito) return 0;
+  int n = companion_dispositivos(pares, COMP_MAX_DISPOSITIVOS);
+  for (int i = 0; i < n; i++) {
+    const CompDispositivo *d = &pares[i];
+    if (!d->nome[0] || !d->celId[0] || (!d->escopoCasa && d->perfilDono != perfil)) continue;
+    int p = d->online && d->visivel ? 2 + d->emFoco : d->pushAtivo;
+    if (p > prioridade) { melhor = i; prioridade = p; }
+  }
+  if (melhor < 0 || !companion_chamar_celular(pares[melhor].celId, motivo)) return 0;
+  copiar_str(nome, capacidade, pares[melhor].nome);
+  return 1;
+}
+
 int companion_chamar_celular(const char *celId, const char *motivo) {
   const char *mot = motivo_seguro(motivo);
   char wsMsg[256];
@@ -2116,10 +2139,10 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     if (celId && celId[0]) copiar_str(r.celId, sizeof r.celId, celId);
     snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
     montar_corpo_push_locked(celId, mot, r.corpo, sizeof r.corpo);
-    enfileirar_http_locked(&r);
+    int enviado = enfileirar_http_locked(&r);
+    pthread_mutex_unlock(&G.mtx);
+    return enviado;
   }
-  pthread_mutex_unlock(&G.mtx);
-  return 1;
 }
 
 int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {

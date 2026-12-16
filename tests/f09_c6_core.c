@@ -200,7 +200,7 @@ static void testarV04C1ESaida(void) {
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
   assentarN20();
   assert(novidades20_saindo() == 1);
-  assert(novidades20_foco() == 0); /* Continuar */
+  assert(novidades20_foco() == 0); /* Ficar */
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
   assert(novidades20_foco() == 1); /* Sair assim mesmo */
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
@@ -210,7 +210,7 @@ static void testarV04C1ESaida(void) {
   enviarTecla(SDLK_LEFT, 0, novidades20_evento);
   assert(novidades20_foco() == 0);
 
-  /* OK on Continuar resumes guide */
+  /* OK on Ficar resumes guide */
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
   assentarN20();
   assert(novidades20_saindo() == 0 && novidades20_aberto() == 1);
@@ -243,16 +243,16 @@ static void testarT7aCrossfade(void) {
   novidades20_ir(11);
   assert(fabsf(novidades20_troca_alfa() - 1.0f) < 0.001f);
 
-  /* Trigger T7a V02 -> Resumo crossfade (160 ms) */
+  /* Trigger T7a V02 -> Resumo single-surface entry (55% -> 100% in 160 ms) */
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
   assert(novidades20_tela() == 12);
-  assert(novidades20_troca_alfa() < 0.01f);
+  assert(fabsf(novidades20_troca_alfa() - 0.55f) < 0.01f);
 
   novidades20_atualizar(0.080f, 3000u);
   float mid = novidades20_troca_alfa();
-  assert(mid > 0.45f && mid < 0.55f);
+  assert(fabsf(mid - 0.775f) < 0.01f);
 
-  /* Interrupt mid-crossfade to V03: preserves progress without resetting to 0 */
+  /* Interrupt mid-entry to V03: preserves progress without resetting */
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
   assert(novidades20_tela() == 13);
   assert(fabsf(novidades20_troca_alfa() - mid) < 0.01f);
@@ -260,16 +260,37 @@ static void testarT7aCrossfade(void) {
   novidades20_atualizar(0.100f, 3100u);
   assert(fabsf(novidades20_troca_alfa() - 1.0f) < 0.001f);
 
-  /* Reduced motion cuts immediately */
+  /* Reduced motion cuts immediately and disabling RM must not replay */
   valor[AJ_ANIM] = 1;
   enviarTecla(SDLK_LEFT, 0, novidades20_evento);
   assert(novidades20_tela() == 12);
   assert(fabsf(novidades20_troca_alfa() - 1.0f) < 0.001f);
   valor[AJ_ANIM] = 0;
+  novidades20_atualizar(0.016f, 3116u);
+  assert(fabsf(novidades20_troca_alfa() - 1.0f) < 0.001f);
+
+  /* Close non-RM guide cleanly */
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
   assentarN20();
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
+  assert(novidades20_tela_estado() == M21_FECHADO);
+
+  /* RM contract: MT (telaP5) dry cut 0 ms on open/close, P5 Pergunta (sairP5) 120 ms fade */
+  valor[AJ_ANIM] = 1;
+  novidades20_abrir(0);
+  assert(novidades20_tela_estado() == M21_ABERTO);
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assert(novidades20_saindo() == 1 && novidades20_sair_estado() == M21_ABRINDO);
+  novidades20_atualizar(0.060f, 3176u);
+  assert(novidades20_sair_estado() == M21_ABRINDO);
+  novidades20_atualizar(0.065f, 3241u);
+  assert(novidades20_sair_estado() == M21_ABERTO);
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_tela_estado() == M21_FECHADO);
+  valor[AJ_ANIM] = 0;
   assentarN20();
 
   printf("PASS: T7a 160 ms crossfade, mid-flight continuity, and reduced motion\n");
@@ -428,16 +449,19 @@ static void testarT7bDicasCrossfade(void) {
   assert(dicascontrole_troca_alfa() > 0.99f);
 
   enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
-  assert(dicascontrole_pagina() == 1 && dicascontrole_troca_alfa() < 0.01f);
+  assert(dicascontrole_pagina() == 1 && fabsf(dicascontrole_troca_alfa() - 0.55f) < 0.01f);
   dicascontrole_atualizar(0.080f, 12000u);
   float mid = dicascontrole_troca_alfa();
-  assert(mid > 0.45f && mid < 0.55f);
+  assert(fabsf(mid - 0.775f) < 0.01f);
   dicascontrole_atualizar(0.100f, 12100u);
   assert(dicascontrole_troca_alfa() > 0.99f);
 
   valor[AJ_ANIM] = 1;
   enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 2 && dicascontrole_troca_alfa() > 0.99f);
+  valor[AJ_ANIM] = 0;
+  dicascontrole_atualizar(0.016f, 12116u);
+  assert(dicascontrole_troca_alfa() > 0.99f);
 
   enviarTecla(SDLK_ESCAPE, 0, dicascontrole_evento);
   valor[AJ_ANIM] = 0;

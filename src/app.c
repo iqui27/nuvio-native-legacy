@@ -125,6 +125,9 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "farolcompara.h"
 #include "faroldica.h"
 #include "farolgostoui.h"
+#include "farolvozui.h"
+#include "farolconsentui.h"
+#include "farolenvioui.h"
 #include "ctxlista.h"
 #include "marco.h"
 #include <string.h>
@@ -6876,6 +6879,11 @@ void app_evento(const SDL_Event *e) {
       if (tela == TELA_AJUSTES) ajustes_iniciar();
       else trocarTela(TELA_AJUSTES);
       menu_definir_destino(MENU_AJUSTES);
+    } else if (rped == RESOLVER_PEDIU_DIAGNOSTICO || rped == RESOLVER_PEDIU_VELOCIDADE) {
+      menu_fechar();
+      diagDaHome = tela != TELA_AJUSTES;
+      if (rped == RESOLVER_PEDIU_VELOCIDADE) diagnostico_abrir_velocidade();
+      trocarTela(TELA_DIAGNOSTICO);
     } else if (rped == RESOLVER_PEDIU_DEBRID) {
       // FAROL: "Abrir a conta de cache"/"Reconectar pelo celular" — a tela/QR
       // de login do debrid que ja existe (AG_CONECTAR). So associa AM_DEBRID
@@ -7340,7 +7348,7 @@ extern void cat_historico_definir_id(const char *imdb, const char *tipo, int vis
 static void marcarAssistidoSeSolicitado(void) {
   CatItem copia;
   const CatItem *c = &copia;
-  char id[64], tipo[8];
+  char id[64], tipo[16];
   int marcar, visto, serie;
   // O TITULO DO PEDIDO (id + tipo) E A INTENCAO DO GESTO (marcar/desmarcar),
   // COPIADOS: o catalogo pode ser republicado pelo fio da descoberta no meio
@@ -8222,6 +8230,12 @@ static void companionPublicarEstado(void) {
     return;
   }
 
+  if (companionui_busca_ativa()) {
+    compCopiar(st.tela, sizeof st.tela, "busca");
+    compCopiar(st.consulta, sizeof st.consulta, companionui_busca_consulta());
+    companion_publicar_estado(&st);
+    return;
+  }
   if (player_aberto() && !juntosui_cobre_tela())
     compCopiar(st.tela, sizeof st.tela, "player");
   else if (juntos_ativo())
@@ -8484,6 +8498,12 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
       compTrocarAudio(cmd->valor);
       break;
     case COMP_CMD_ABRIR_BUSCA:
+      if (companionui_busca_comando(cmd->valor)) break;
+      /* Ao sair pelo QR, feche também a sessão local e a camada que a abriu. */
+      if (companionui_busca_folha()) {
+        if (resolver_aberto()) resolver_fechar();
+        else if (tela == TELA_EXPLORAR) explorar_encerrar();
+      }
       if (companionui_aberta()) companionui_fechar();
       if (central_aberta()) central_fechar();
       if (spainel_aberto()) spainel_fechar();
@@ -10279,6 +10299,7 @@ void app_atualizar(float dt, Uint32 agora) {
     saiuPorEsquerda = saiuPorCima = 0;
     ajustes_voltar_de_lista(0);
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+    salaui_retornar(SALAUI_FONTES);
   }
   if (tela == TELA_AJUSTES) {
     int buscaAjustes = ajustes_pediu_busca();
@@ -10304,7 +10325,8 @@ void app_atualizar(float dt, Uint32 agora) {
   // Os atalhos de tela do Guia de uso ("Abrir o Guia de TV" e cia.): a tela e
   // o item do menu, como se a pessoa tivesse ido pelo menu.
   guiaAtender();
-  if (tela == TELA_AJUSTES && ajustes_pediu_addons()) {
+  int destinoSala = salaui_pediu_ajustes();
+  if (destinoSala == SALAUI_FONTES || (tela == TELA_AJUSTES && ajustes_pediu_addons())) {
     addonsui_abrir();
     trocarTela(TELA_ADDONS);
   }
@@ -10318,7 +10340,7 @@ void app_atualizar(float dt, Uint32 agora) {
     pluginsui_abrir();
     trocarTela(TELA_PLUGINS);
   }
-  if (tela == TELA_AJUSTES && ajustes_pediu_diagnostico()) {
+  if (destinoSala == SALAUI_REDE || (tela == TELA_AJUSTES && ajustes_pediu_diagnostico())) {
     diagDaHome = 0;
     trocarTela(TELA_DIAGNOSTICO);
   }
@@ -10359,6 +10381,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Aberto pelo cartao da 1.4.2 (diagDaHome), o Voltar devolve a home, de
   // onde a pessoa veio.
   if (tela == TELA_DIAGNOSTICO && diagnostico_quer_sair()) {
+    salaui_retornar(SALAUI_REDE);
     if (diagDaHome) {
       trocarTela(TELA_HOME);
       menu_definir_destino(MENU_INICIO);
@@ -12004,6 +12027,8 @@ void app_atualizar(float dt, Uint32 agora) {
   dicascontrole_home_livre(app_home_recebe_teclas(), dt);
 #endif
   dicascontrole_atualizar(dt, agora);
+  salaui_verificar_destino(tela == TELA_ADDONS ? SALAUI_FONTES :
+                           tela == TELA_DIAGNOSTICO ? SALAUI_REDE : 0);
   salaui_atualizar(dt);
   telemetria_atualizar(dt, agora);
   recintro_atualizar(dt, agora);
@@ -12303,6 +12328,8 @@ static void desenharTelas(Uint32 agora) {
 // ilha nao passam por aqui — eles aparecem em qualquer tela fora do player.
 static int spotVeuPronto;   // o veu do Spotlight ja esta na copia congelada
 static int relogioCamadaAberta(void) {
+  if (salaui_aberta() || companionui_busca_folha() ||
+      farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo()) return 1;
   return sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
       novidades133_aberto() || novidades134_aberto() || novidades139_aberto() ||
@@ -12420,7 +12447,7 @@ void app_desenhar(Uint32 agora) {
     novidades202_desenhar(agora);
     return;
   }
-  if (resolver_aberto() && !registro_aberto() && !player_aberto()) {
+  if (resolver_aberto() && novidades180_aberto() && !registro_aberto() && !player_aberto()) {
     gfx_sem_recorte();
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
@@ -12572,7 +12599,15 @@ void app_desenhar(Uint32 agora) {
   if (!registro_aberto() && comecar_visivel()) comecar_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades201_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades202_desenhar(agora);
-  if (!registro_aberto()) resolver_desenhar(agora);        // so o esmaecer de saida
+  // O diagnostico recebe os eventos antes do Guia. Componha na mesma ordem
+  // visual, sobre a origem viva, inclusive enquanto o Guia termina a entrada.
+  if (!registro_aberto()) {
+    if (resolver_aberto()) {
+      gfx_sem_recorte();
+      ponteiro_camada();
+    }
+    resolver_desenhar(agora);
+  }
   if (!registro_aberto() && !player_aberto()) { CAMADA_SE(addonguia_aberto()); addonguia_desenhar(); }
   if (!registro_aberto()) novcartao_desenhar(agora);      // so o esmaecer de saida
   CAMADA_SE(telemetria_aberto());
@@ -12650,7 +12685,9 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
+    ilha_coberta(salaui_aberta() || companionui_busca_folha() ||
+                 farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo() ||
+                 spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||

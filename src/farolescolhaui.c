@@ -2,6 +2,7 @@
 // Ver farolescolhaui.h. Sem estado por fio (TLS), sem log de frase/titulo/perfil/token.
 #include "farolescolhaui.h"
 #include "farolacha.h"
+#include "farolcolecao.h"
 #include "farolcompara.h"
 #include "farolescolha_rede.h"
 #include "faroltexto.h"
@@ -741,6 +742,7 @@ static int okNoFoco(int *pediuSair) {
   }
   if (S.modo == FESCUI_PERGUNTA) {
     int passo = farolescolha_feitas(&S.motor), f = S.foco;
+    if (f == FESCUI_FOCO_PULAR) f = farolescolha_n_opcoes(&S.motor) - 1;
     if (!farolescolha_responder(&S.motor, f)) return 1;
     if (passo >= 0 && passo < FESC_PERG_MAX) S.escolhido[passo] = f;
     seguir(0);
@@ -856,6 +858,25 @@ int farolescolhaui_evento(const SDL_Event *e, int *pediuSair, int *pediuAbrir) {
   okVoltar = (S.modo == FESCUI_RESULTADO && S.foco == FESCUI_FOCO_VOLTAR);
   garantirResultado();
   n = nFocaveis();
+  if (S.modo == FESCUI_PERGUNTA && (k == SDLK_UP || k == SDLK_DOWN)) {
+    if (S.foco >= 0) {
+      if (k == SDLK_UP && S.foco > 0) S.foco--;
+      if (k == SDLK_DOWN && ++S.foco >= n) {
+        S.focoAntesVoltar = n - 1;
+        S.foco = FESCUI_FOCO_PULAR;
+      }
+    } else if (k == SDLK_UP && n > 0) {
+      S.foco = S.focoAntesVoltar >= 0 && S.focoAntesVoltar < n ? S.focoAntesVoltar : n - 1;
+    }
+    return 1;
+  }
+  if (S.modo == FESCUI_PERGUNTA && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (k == SDLK_RIGHT && S.foco == FESCUI_FOCO_PULAR) S.foco = FESCUI_FOCO_VOLTAR;
+    else if (k == SDLK_LEFT && S.foco == FESCUI_FOCO_VOLTAR) S.foco = FESCUI_FOCO_PULAR;
+    else if (k == SDLK_RIGHT && S.foco == FESCUI_FOCO_VOLTAR && podeUsarVoz()) S.foco = FESCUI_FOCO_VOZ;
+    else if (k == SDLK_LEFT && S.foco == FESCUI_FOCO_VOZ) S.foco = FESCUI_FOCO_VOLTAR;
+    return 1;
+  }
   if (k == SDLK_LEFT) {
     if (S.foco > 0) S.foco--;
     else if (S.foco == FESCUI_FOCO_VOZ) S.foco = FESCUI_FOCO_VOLTAR;
@@ -1045,7 +1066,7 @@ static void txt_em(TxtEstilo est, const char *s, float x, float y, float maxW,
 
 static void pt_foco(int id, int nada) {
   (void)nada;
-  if (id == FESCUI_FOCO_VOLTAR || id == FESCUI_FOCO_VOZ ||
+  if (id == FESCUI_FOCO_VOLTAR || id == FESCUI_FOCO_VOZ || id == FESCUI_FOCO_PULAR ||
       id == FESCUI_FOCO_CONFIRMAR || id == FESCUI_FOCO_ALT) {
     if (S.foco >= 0) S.focoAntesVoltar = S.foco;
     S.foco = id;
@@ -1054,11 +1075,6 @@ static void pt_foco(int id, int nada) {
   }
 }
 
-static void ponto_luz(float x, float y, float a) {
-  float r, g, b;
-  ajustes_acento(&r, &g, &b);
-  gfx_cor((GfxRect){ x, y, 10.0f, 10.0f }, 0.5f, r, g, b, a);
-}
 
 static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   float f = S.anim[i < FESC_OPC_MAX ? i : 0];
@@ -1106,37 +1122,69 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
 }
 
 static void desenha_pergunta(float ox, float oy, float a) {
-  int n = farolescolha_n_opcoes(&S.motor), i, perg = farolescolha_pergunta(&S.motor);
-  float w[FESC_OPC_MAX], total = 0.0f, x;
+  int n = farolescolha_n_opcoes(&S.motor), perg = farolescolha_pergunta(&S.motor);
+  int atual = farolescolha_passo(&S.motor), passos = farolescolha_de(&S.motor);
+  const float w = 880, row = 92, gap = 12;
+  GfxRect palco = {ox + (NV_TELA_W - NV_COLECAO_PALCO_W) / 2, oy + 122,
+                  NV_COLECAO_PALCO_W, 400 + n * (row + gap)};
+  float x = palco.x + (palco.w - w) / 2, y = palco.y + NV_COLECAO_CORPO_Y;
   char passo[48];
-
-  snprintf(passo, sizeof passo, i18n(FT_ESC_PASSO), farolescolha_passo(&S.motor),
-           farolescolha_de(&S.motor));
-  ponto_luz(ox + ESC_MARGEM, oy + 220.0f, a);
-  txt_em(TXT_V2_26, passo, ox + ESC_MARGEM + 22.0f, oy + 206.0f, 600.0f, 186, 192, 204, a);
-  txt_em(TXT_NOV_TITULO, i18n(farolescolha_pergunta_rotulo(perg)), ox + ESC_MARGEM,
-         oy + 128.0f, ESC_LARG, 248, 249, 252, a);
-
-  for (i = 0; i < n; i++) {
-    const char *rot = i18n(farolescolha_opcao_rotulo(perg, farolescolha_opcao(&S.motor, i)));
-    w[i] = botao_largura(rot, NULL, 1);
-    if (w[i] < ESC_PILULA_MIN) w[i] = ESC_PILULA_MIN;
-    total += w[i];
+  sense_palco(palco, i18n("Ajude-me a escolher o que assistir"), NULL, NULL, a);
+  snprintf(passo, sizeof passo, i18n(FT_ESC_PASSO), atual, passos);
+  TxtLinha progresso = colecao_linha(TXT_PAPEL_CAPTION_STRONG, passo, w / 3, NV_C_GLASS_FG_88);
+  txt_desenhar_alpha(progresso, x, y, GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+  if (passos > 0) {
+    float sx = x + progresso.w + 14, sw = (w - progresso.w - 14 - (passos - 1) * 10) / passos;
+    for (int i = 0; i < passos; i++)
+      colecao_cor((GfxRect){sx + i * (sw + 10), y + 12, sw, 3.5f}, 0.5f,
+                  i < atual ? NV_COLECAO_PAPEL : NV_C_GLASS_DIVIDER, a);
   }
-  total += (float)(n > 0 ? n - 1 : 0) * ESC_PILULA_GAP;
-  if (total > ESC_LARG && total > 0.0f) {   // nunca sai da grade: encolhe por igual
-    float k = (ESC_LARG - (float)(n - 1) * ESC_PILULA_GAP) /
-              (total - (float)(n - 1) * ESC_PILULA_GAP);
-    for (i = 0; i < n; i++) w[i] *= k;
-  }
-  x = ox + ESC_MARGEM;
-  for (i = 0; i < n; i++) {
-    const char *rot = i18n(farolescolha_opcao_rotulo(perg, farolescolha_opcao(&S.motor, i)));
-    GfxRect r = { x, oy + ESC_PILULA_Y, w[i], BOTAO_H_PRIMARIO };
-    botao_pilula(r, rot, NULL, S.anim[i], 1, 0, a);
+  y += 48;
+  const char *titulo = perg == FESC_HUMOR ? "Qual clima você quer hoje?" : farolescolha_pergunta_rotulo(perg);
+  colecao_titulos(x, y, w, i18n(titulo),
+    i18n("Responda a algumas perguntas rápidas para afinar as escolhas de hoje."), a);
+  y += 109;
+  for (int i = 0; i < n; i++, y += row + gap) {
+    int opc = farolescolha_opcao(&S.motor, i);
+    const char *rot = farolescolha_opcao_rotulo(perg, opc);
+    const char *icone = "aj_chevron-right", *meta = NULL;
+    if (perg == FESC_HUMOR && opc >= FESC_RIR && opc <= FESC_TENSAO) {
+      static const char *const ic[] = {"aj_smile", "aj_heart", "aj_zap"};
+      static const char *const desc[] = {"Comédias e filmes leves", "Dramas e histórias reais", "Suspenses e mistérios"};
+      icone = ic[opc];
+      meta = i18n(desc[opc]);
+      if (opc == FESC_EMOCIONAR) rot = "Para emocionar";
+    } else if (opc == farolescolha_tanto(perg)) {
+      icone = "aj_shuffle";
+      meta = i18n("Um pouco do que você gosta");
+    }
+    GfxRect r = {x, y, w, row};
+    if (i > 1 && S.foco != i && S.foco != i - 1) colecao_fio(x, y - 5, w, 1, a);
+    colecao_linha_opcao(r, S.foco == i, icone, i18n(rot), meta, 0, 1, a);
     ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, i, 0);
-    x += w[i] + ESC_PILULA_GAP;
   }
+  y = palco.y + palco.h - 96;
+  colecao_fio(x, y - 24, w, 1, a);
+  const char *pular = i18n("Pular pergunta"), *voltar = i18n(FT_ACAO_VOLTAR);
+  GfxRect r = {x, y, colecao_botao_largura(pular, "aj_skip-forward"), MODAL21_BOTAO_H};
+  colecao_botao(r, pular, "aj_skip-forward", S.foco == FESCUI_FOCO_PULAR, 1, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, FESCUI_FOCO_PULAR, 0);
+  r.x += r.w + NV_SP_BUTTONS;
+  r.w = colecao_botao_largura(voltar, "aj_arrow-left");
+  colecao_botao(r, voltar, "aj_arrow-left", S.foco == FESCUI_FOCO_VOLTAR, 0, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, FESCUI_FOCO_VOLTAR, 0);
+  if (podeUsarVoz()) {
+    const char *voz = i18n(rotuloEntrada(modoPrimario())), *ic = iconeEntrada(modoPrimario());
+    r.x += r.w + NV_SP_BUTTONS;
+    r.w = fminf(colecao_botao_largura(voz, ic), x + w - r.x);
+    if (r.w > 48) {
+      colecao_botao(r, voz, ic, S.foco == FESCUI_FOCO_VOZ, 0, a);
+      ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, FESCUI_FOCO_VOZ, 0);
+    }
+  }
+  if (!podeUsarVoz())
+    colecao_direita(TXT_PAPEL_CAPTION, i18n("Ou pergunte o que quiser na barra acima"),
+                     x + w, y + 17, x + w - r.x - r.w - 12, NV_C_GLASS_FG_45, a);
 }
 
 static void desenha_resultado(float ox, float oy, float a) {
@@ -1418,6 +1466,7 @@ void farolescolhaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
       S.modo != FESCUI_ESPERA && S.modo != FESCUI_AVISO)
     return;
   garantirResultado();
+  if (S.modo == FESCUI_PERGUNTA) { desenha_pergunta(ox, oy, alpha); return; }
   snprintf(kick, sizeof kick, "%s › %s", i18n(FT_NOME), i18n(FT_ACHAR_O_QUE_VER));
   txt_em(TXT_CAPTION, kick, ox + ESC_MARGEM, oy + 96.0f, 1500.0f, 150, 156, 168, alpha);
   if (S.modo == FESCUI_OUVINDO || S.modo == FESCUI_DIGITANDO ||
@@ -1426,8 +1475,7 @@ void farolescolhaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
     desenha_voz_estado(ox, oy, alpha);
     return;
   }
-  if (S.modo == FESCUI_PERGUNTA) desenha_pergunta(ox, oy, alpha);
-  else desenha_resultado(ox, oy, alpha);
+  desenha_resultado(ox, oy, alpha);
   rV = (GfxRect){ ox + ESC_MARGEM, oy + ESC_VOLTAR_Y, botao_largura(rotV, "aj_arrow-left", primario),
                   primario ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO };
   botao_pilula(rV, rotV, "aj_arrow-left", S.animVoltar, primario, 0, alpha);
