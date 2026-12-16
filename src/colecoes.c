@@ -75,8 +75,18 @@ static ColSource *vagaFontesN(int fontes) {
   }
   return novas + nNovas;
 }
+// Folga final do bloco. Nao conta fonte de pasta, entao tambem nao entra no
+// teto global: sem ela, um conjunto com exatamente COL_FONTES_MAX fontes seria
+// descartado ao fechar a montagem.
 static ColSource *vagaFontes(void) {
-  return vagaFontesN(COL_SOURCE_MAX);
+  if (nNovas + 2 * COL_SOURCE_MAX > capNovas) {
+    int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
+    while (cap < nNovas + 2 * COL_SOURCE_MAX) cap *= 2;
+    ColSource *n = realloc(novas, sizeof(ColSource) * (size_t)cap);
+    if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return NULL; }
+    novas = n; capNovas = cap;
+  }
+  return novas + nNovas;
 }
 // Entradas do vetor de fontes da pasta, antes de ler: so a contagem, sem
 // interpretar — cada entrada invalida (provedor desconhecido, campos faltando)

@@ -357,6 +357,28 @@ int main(void) {
     }
     puts("ok  #661 sync: 40+20 fontes do mesmo tipo em duas pastas, ordem intacta"); }
 
+  { int p, i; // teto global exato: 128 pastas x 32 fontes = COL_FONTES_MAX e entra.
+    size_t cap = (size_t)128 * 32 * 130 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"full\",\"title\":\"Full\",\"folders\":[");
+    for (p = 0; p < 128; p++) {
+      w += sprintf(w, "%s{\"id\":\"f%d\",\"title\":\"P%d\",\"sources\":[", p ? "," : "", p, p);
+      for (i = 0; i < 32; i++)
+        w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"f%dc%d\",\"title\":\"T\"}", i ? "," : "", p, i);
+      w += sprintf(w, "]}");
+    }
+    w += sprintf(w, "]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 128);
+    int fontes = 0;
+    for (p = 0; p < 128; p++) fontes += col_folder(p)->nSources;
+    assert(fontes == COL_FONTES_MAX);
+    assert(col_folder(127)->nSources == 32);
+    assert(!strcmp(col_folder(127)->sources[31].catId, "f127c31"));
+    free(big);
+    puts("ok  #661 teto: exatamente COL_FONTES_MAX fontes entra, com a folga final"); }
+
   puts("colecoes: tudo ok");
   return 0;
 }
