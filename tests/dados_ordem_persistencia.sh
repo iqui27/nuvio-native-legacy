@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-tmp="${TMPDIR:-/tmp}/nv-dados-ordem-$$"
-rm -rf "$tmp"
+# mktemp, nao caminho previsivel: outro usuario local nao pode plantar nada
+# no diretorio onde o executavel de teste e compilado e rodado.
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/nv-dados-ordem-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/appdir" "$tmp/temp/nuvio"
 
