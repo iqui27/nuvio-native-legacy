@@ -4397,9 +4397,13 @@ static int aevIdentidade(char tipo[16], char videoId[AEV_ID_MAX]) {
 }
 
 static void aevEmitir(int acao) {
-  long long posMs = isfinite(posSeg) && posSeg > 0.0f ? (long long)((double)posSeg * 1000.0) : 0;
-  long long durMs = isfinite(duracaoSeg) && duracaoSeg >= 120.0f ?
-                    (long long)((double)duracaoSeg * 1000.0) : 0;
+  // Filme em partes: o evento fala do titulo inteiro, como Trakt/Simkl; a
+  // posicao/duracao cruas sao so do arquivo que toca agora.
+  double ap = posSeg, ad = duracaoSeg;
+  long long posMs, durMs;
+  partesVirt(&ap, &ad, NULL);
+  posMs = isfinite(ap) && ap > 0.0 ? (long long)(ap * 1000.0) : 0;
+  durMs = isfinite(ad) && ad >= 120.0 ? (long long)(ad * 1000.0) : 0;
   aev_player_evento(acao, aevp.tipo, aevp.videoId, posMs, durMs);
 }
 
