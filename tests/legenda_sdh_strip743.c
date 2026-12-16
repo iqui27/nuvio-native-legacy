@@ -109,6 +109,15 @@ int main(void) {
     free(doc);
   }
 
+  /* Espaco do dialogo ao redor de uma tag de estilo nao some. */
+  { static const char estiloEsp[] =
+      "[Script Info]\n[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,Hello {\\i1}world{\\i0} again\n";
+    char *doc = legenda_limpar_sdh_ass_documento(estiloEsp);
+    ok(doc && strstr(doc, "Hello {\\i1}world{\\i0} again"), "ASS preserva espaco ao redor de estilo");
+    free(doc);
+  }
+
   /* Espacos finais de metadados nao podem virar NUL no meio do documento. */
   { static const char espacos[] =
       "[Script Info]\n[Events]\nFormat: Start, End, Style, Text   \n"

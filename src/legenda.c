@@ -625,7 +625,28 @@ static char *sdhLimparTextoAss(const char *pt, int *tinha, int *restou) {
     }
     seg[j] = 0;
     if (sdhVisivel(seg)) *tinha = 1;
-    legenda_limpar_sdh_texto(seg);
+    {
+      /* A limpeza apara as pontas de cada linha. Entre duas tags de estilo isso
+       * grudaria palavras ("Hello {\i1}world"), entao o espaco da borda do
+       * trecho volta depois do strip; trecho vazio nao ganha espaco nenhum. */
+      int espIni = seg[0] == ' ' || seg[0] == '\t';
+      size_t antes = strlen(seg);
+      int espFim = antes && (seg[antes - 1] == ' ' || seg[antes - 1] == '\t');
+      size_t depois;
+      legenda_limpar_sdh_texto(seg);
+      depois = strlen(seg);
+      if (depois) {
+        if (espIni && seg[0] != ' ' && seg[0] != '\t') {
+          memmove(seg + 1, seg, depois + 1);
+          seg[0] = ' ';
+          depois++;
+        }
+        if (espFim && seg[depois - 1] != ' ' && seg[depois - 1] != '\t') {
+          seg[depois++] = ' ';
+          seg[depois] = 0;
+        }
+      }
+    }
     if (sdhVisivel(seg)) *restou = 1;
     for (i = 0; seg[i]; i++) {
       if (seg[i] == '\n') { out[w++] = '\\'; out[w++] = 'N'; }
