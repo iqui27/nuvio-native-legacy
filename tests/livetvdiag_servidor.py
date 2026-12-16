@@ -84,14 +84,16 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
             self.wfile.write(corpo); return
         if p.startswith('/hlsc/'):
-            arq = os.path.join(DIR, p.lstrip('/'))
-            if not os.path.exists(arq):
+            rel = p.lstrip('/')
+            arq = os.path.normpath(os.path.join(DIR, rel))
+            if not arq.startswith(os.path.abspath(DIR) + os.sep) or not os.path.exists(arq):
                 self.send_response(404); self.end_headers(); return
             return mandar(self, arq, 'video/mp2t' if p.endswith('.ts') else 'application/octet-stream')
         if p.startswith('/vodsep/'):
-            rel = p[len('/vodsep/'):]
-            arq = os.path.join(DIR, 'hlss', rel)
-            if not os.path.exists(arq) or '..' in rel:
+            rel = p[len('/vodsep/'):].lstrip('/')
+            arq = os.path.normpath(os.path.join(DIR, 'hlss', rel))
+            base = os.path.normpath(os.path.join(DIR, 'hlss'))
+            if not arq.startswith(base + os.sep) or not os.path.exists(arq):
                 self.send_response(404); self.end_headers(); return
             if rel.endswith('.m3u8'):
                 # Toda referencia relativa (variantes no master, URI de
