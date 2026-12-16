@@ -197,6 +197,9 @@ async function validarCookieSessao(env, cookieVal, agora) {
   if (!payload || typeof payload !== "object") return null;
   if (!Number.isInteger(payload.exp) || payload.exp <= agora) return null;
   if (typeof payload.role !== "string" || !["admin", "viewer", "tv"].includes(payload.role)) return null;
+  const viewerToken = typeof env?.ADMIN_VIEWER_TOKEN === "string" ? env.ADMIN_VIEWER_TOKEN.trim() : "";
+  const cookieDedicado = typeof env?.ADMIN_COOKIE_SECRET === "string" ? env.ADMIN_COOKIE_SECRET.trim() : "";
+  if (payload.role === "viewer" && !viewerToken && !cookieDedicado) return null;
 
   const esperada = await assinarHmac(segredoCookie(env, payload.role), corpoB64);
   if (!(await igualTempoConstante(assinatura, esperada))) return null;

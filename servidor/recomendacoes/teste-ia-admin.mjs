@@ -1417,6 +1417,16 @@ test("[Review R3] troca de token invalida cookies daquela role mesmo com segredo
 
   env.ADMIN_VIEWER_TOKEN = ["novo", "token", "viewer"].join("-");
   assert.equal((await reqAdmin(env, "/admin/api/sessao", { headers: { cookie: cookieViewer } })).status, 401);
+
+  const envSemViewer = envBase(DB);
+  delete envSemViewer.ADMIN_VIEWER_TOKEN;
+  delete envSemViewer.ADMIN_COOKIE_SECRET;
+  const forjado = await emitirCookieSessaoAdmin(envSemViewer, { role: "viewer", ator: "forjado" });
+  assert.equal(
+    (await reqAdmin(envSemViewer, "/admin/api/sessao", { headers: { cookie: `nuvio_admin_sess=${forjado.valor}` } })).status,
+    401,
+    "sem token viewer nem segredo dedicado, cookie viewer com chave publica nao pode ser aceito"
+  );
 });
 
 // ============================================================================
