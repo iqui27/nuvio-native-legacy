@@ -146,18 +146,38 @@ int main(int argc,char **argv) {
   assBytesFontesVistas = ASS_FONTES_TETO_BYTES;
   CHECK(assrender_adicionar_fonte("rollover.ttf",extra,extraN));
   CHECK(assrender_fonte_local_ativa(path));CHECK(current()==variant);
-  // Untagged Arabic requires the normal system fallback for the selected
-  // Latin-only fixture. An authored inline font must still resolve attachments.
-  char mixed[2400];size_t docN=strlen(doc);
+  // Untagged Arabic under the selected Latin-only fixture: the font is loaded
+  // but has no Arabic, so the run is sent to Noto Naskh (community report
+  // 03/12/2026: boxes on TVs without a system fallback). An authored inline
+  // font must still resolve attachments.
+  char mixed[2400],marked[2400];size_t docN=strlen(doc);
   snprintf(mixed,sizeof mixed,"%.*s العربية\n",(int)(docN-1),doc);
+  snprintf(marked,sizeof marked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(docN-1),doc);
   CHECK(assrender_atualizar(mixed,strlen(mixed),1));
-  int resolutions=assResolucaoFonte;
-  CHECK(current()==oracle(b,n,mixed));CHECK(assResolucaoFonte>resolutions);
+  CHECK(current()==oracle(b,n,marked));
   snprintf(mixed,sizeof mixed,"%.*s {\\fn%s}العربية\n",(int)(docN-1),doc,extraName);
   CHECK(assrender_atualizar(mixed,strlen(mixed),1));CHECK(current()==oracle(b,n,mixed));
   CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));CHECK(current()==oracle(a,n,mixed));
   CHECK(assrender_fonte_local_transacao(path,accept,NULL));CHECK(current()==oracle(b,n,mixed));
   CHECK(assrender_atualizar(doc,strlen(doc),1));CHECK(current()==variant);
+  /* The file's style names its attached Arabic font; a Latin font picked in
+   * Subtitles > Style replaces it (report 03/12/2026: boxes whatever font was
+   * picked). The Arabic goes to Noto Naskh, and back when the pick is undone. */
+  CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));
+  { char arabDoc[2400],arabStyle[2048],picked[2048],pickedMarked[2400];
+    snprintf(arabStyle,sizeof arabStyle,header,extraName);size_t sn=strlen(arabStyle);
+    snprintf(arabDoc,sizeof arabDoc,"%.*s العربية\n",(int)(sn-1),arabStyle);
+    snprintf(picked,sizeof picked,header,face);size_t pn=strlen(picked);
+    snprintf(pickedMarked,sizeof pickedMarked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(pn-1),picked);
+    CHECK(assrender_carregar(arabDoc,strlen(arabDoc),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,arabDoc));
+    snprintf(style.font,sizeof style.font,"%s",face);style.overrides=PLAIN_ASS_FONT;
+    pthread_mutex_lock(&assTrava);ass_plain_style_locked(&style);pthread_mutex_unlock(&assTrava);
+    CHECK(current()==oracle(a,n,pickedMarked));
+    style.overrides=0;pthread_mutex_lock(&assTrava);ass_plain_style_locked(&style);pthread_mutex_unlock(&assTrava);
+    CHECK(current()==oracle(a,n,arabDoc)); }
+  CHECK(assrender_fonte_local_transacao(path,accept,NULL));
+  CHECK(assrender_carregar(doc,strlen(doc),1));ass_set_frame_size(assRenderer,640,360);CHECK(current()==variant);
   /* Cache OOM keeps the actual renderer intact and denies the commit callback. */
   failSize=n;CHECK(assrender_adicionar_fonte("another.ttf",a,n));CHECK(!assAtuaisCompletas&&assBytesAtuais==0);
   int prior=commits;CHECK(!assrender_fonte_local_transacao(NULL,accept,NULL));CHECK(commits==prior);CHECK(current()==variant);

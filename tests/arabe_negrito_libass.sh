@@ -10,7 +10,7 @@ if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists libass; then
   echo "arabe_negrito_libass: libass ausente (teste ignorado)"
 else
   cc -DNV_ASS_LIBASS -include tests/ass_pisca_gl.h -Isrc tests/arabe_negrito_libass.c \
-    src/assperf.c src/asspeso.c src/assfios.c src/plainass.c src/bidi.c \
+    src/assperf.c src/asspeso.c src/assfios.c src/plainass.c src/bidi.c src/fontefamilias.c \
     -o "${TMPDIR:-/tmp}/nuvio-arabe-negrito-libass" \
     $(pkg-config --cflags --libs libass fribidi) -lm -lpthread
   "${TMPDIR:-/tmp}/nuvio-arabe-negrito-libass"

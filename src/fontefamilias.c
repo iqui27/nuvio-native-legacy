@@ -107,19 +107,22 @@ static unsigned u16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1];
 static unsigned long u32(const unsigned char *p) {
   return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
 }
+/* `tam` bytes from `off` fit in a file of `n` bytes? Without `off + tam`: on
+ * a 32-bit TV a huge offset from the font wraps past zero and passes. */
+static int cabe(size_t n, size_t off, size_t tam) { return off <= n && tam <= n - off; }
 
 static int face(const unsigned char *d, size_t n, size_t off, void (*cb)(const char *, void *), void *u) {
   unsigned nt, i, fmt, cont, base;
   size_t tab = 0, tamTab = 0;
   int lidos = 0;
-  if (off + 12 > n) return 0;
+  if (!cabe(n, off, 12)) return 0;
   nt = u16(d + off + 4);
-  if (off + 12 + (size_t)nt * 16 > n) return 0;
+  if (!cabe(n, off + 12, (size_t)nt * 16)) return 0;
   for (i = 0; i < nt; i++) {
     const unsigned char *r = d + off + 12 + (size_t)i * 16;
     if (!memcmp(r, "name", 4)) { tab = u32(r + 8); tamTab = u32(r + 12); break; }
   }
-  if (!tamTab || tab + 6 > n || tab + tamTab > n) return 0;
+  if (!tamTab || !cabe(n, tab, 6) || !cabe(n, tab, tamTab)) return 0;
   fmt = u16(d + tab); cont = u16(d + tab + 2); base = u16(d + tab + 4);
   (void)fmt;
   if (6 + (size_t)cont * 12 > tamTab) return 0;
@@ -158,6 +161,83 @@ int fontefam_nomes(const unsigned char *d, size_t n, void (*cb)(const char *nome
     return lidos;
   }
   if (u32(d) == 0x00010000ul || !memcmp(d, "OTTO", 4) || !memcmp(d, "true", 4) || !memcmp(d, "typ1", 4))
+    return face(d, n, 0, cb, u);
+  return 0;
+}
+
+/* ---- a tabela 'cmap': a face tem a letra `cp`? (formatos 4 e 12) ---- */
+static int cmapTem(const unsigned char *d, size_t n, size_t sub, unsigned long cp) {
+  unsigned fmt;
+  if (!cabe(n, sub, 4)) return 0;
+  fmt = u16(d + sub);
+  if (fmt == 4) {
+    size_t len = u16(d + sub + 2), segX2, i, ends, starts, deltas, ros;
+    if (!cabe(n, sub, len) || len < 16 || cp > 0xFFFF) return 0;
+    segX2 = u16(d + sub + 6);
+    ends = sub + 14; starts = ends + segX2 + 2; deltas = starts + segX2; ros = deltas + segX2;
+    if (ros + segX2 > sub + len) return 0;
+    for (i = 0; i < segX2; i += 2) {
+      unsigned fim = u16(d + ends + i), ini = u16(d + starts + i), delta = u16(d + deltas + i), ro = u16(d + ros + i);
+      if (cp > fim) continue;
+      if (cp < ini) return 0;
+      if (!ro) return ((cp + delta) & 0xFFFF) != 0;
+      { size_t g = ros + i + ro + 2 * (cp - ini);
+        if (!cabe(sub + len, g, 2)) return 0;
+        return u16(d + g) != 0; }
+    }
+    return 0;
+  }
+  if (fmt == 12) {
+    unsigned long len, ng, i;
+    if (!cabe(n, sub, 16)) return 0;
+    len = u32(d + sub + 4);
+    if (!cabe(n, sub, len) || len < 16) return 0;
+    ng = u32(d + sub + 12);
+    if (ng > (len - 16) / 12) return 0;
+    for (i = 0; i < ng; i++) {
+      const unsigned char *g = d + sub + 16 + i * 12;
+      unsigned long ini = u32(g), fim = u32(g + 4);
+      if (cp >= ini && cp <= fim) return u32(g + 8) + (cp - ini) != 0;
+    }
+  }
+  return 0;
+}
+static int faceTem(const unsigned char *d, size_t n, size_t off, unsigned long cp) {
+  unsigned nt, i, ns;
+  size_t tab = 0;
+  if (!cabe(n, off, 12)) return 0;
+  nt = u16(d + off + 4);
+  if (!cabe(n, off + 12, (size_t)nt * 16)) return 0;
+  for (i = 0; i < nt; i++) {
+    const unsigned char *r = d + off + 12 + (size_t)i * 16;
+    if (!memcmp(r, "cmap", 4)) { tab = u32(r + 8); break; }
+  }
+  if (!tab || !cabe(n, tab, 4)) return 0;
+  ns = u16(d + tab + 2);
+  if (!cabe(n, tab + 4, (size_t)ns * 8)) return 0;
+  for (i = 0; i < ns; i++) {   // Unicode subtables: platform 0, or Windows (3) 1 / 10
+    const unsigned char *r = d + tab + 4 + (size_t)i * 8;
+    unsigned plat = u16(r), enc = u16(r + 2);
+    size_t sub = u32(r + 4);
+    if (plat != 0 && !(plat == 3 && (enc == 1 || enc == 10))) continue;
+    if (sub > n - tab) continue;   // tab + sub would wrap on 32-bit
+    if (cmapTem(d, n, tab + sub, cp)) return 1;
+  }
+  return 0;
+}
+
+int fontefam_nomes_com(const unsigned char *d, size_t n, unsigned long cp,
+                       void (*cb)(const char *nome, void *u), void *u) {
+  int lidos = 0;
+  if (!d || n < 12) return 0;
+  if (!memcmp(d, "ttcf", 4)) {
+    unsigned long nf = u32(d + 8), i;
+    if (nf > 256 || 12 + nf * 4 > n) return 0;
+    for (i = 0; i < nf; i++)
+      if (faceTem(d, n, u32(d + 12 + i * 4), cp)) lidos += face(d, n, u32(d + 12 + i * 4), cb, u);
+    return lidos;
+  }
+  if ((u32(d) == 0x00010000ul || !memcmp(d, "OTTO", 4) || !memcmp(d, "true", 4)) && faceTem(d, n, 0, cp))
     return face(d, n, 0, cb, u);
   return 0;
 }
