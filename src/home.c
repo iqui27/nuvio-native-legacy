@@ -873,37 +873,12 @@ static float cartaoTrailerAlpha(int item, Uint32 agora) {
 // Proporcao minima (largura/altura) do cartaz que recebe o trailer: o 4:3
 // (1,33) entra, o 2:3 em pe (0,67) nao.
 #define NV_CARTAO_TRAILER_ASP 1.2f
-// UM TRAILER POR TITULO NA SESSAO (dono, 30/09: "toca uma vez e pronto"). O
-// hero abria o trailer de novo toda vez que o foco voltava ao mesmo titulo, para
-// sempre. Agora, depois que o trailer de um titulo TOCOU (o `playing` chegou),
-// o titulo entra neste conjunto e nao toca sozinho outra vez: a volta mostra a
-// arte e o logo parados. Fica so na memoria — reabrir o app zera. Cresce conforme
-// necessario; em falha de alocacao, bloqueia novos autoplays em vez de esquecer
-// titulo ja tocado e viola a regra por sessao.
-static char (*heroTrailerTocou)[24];
-static size_t heroTrailerTocouN, heroTrailerTocouCap;
-static int heroTrailerMemoriaFalhou;
-static int heroTrailerJaTocou(const char *imdb) {
-  size_t i;
-  if (!imdb || !imdb[0]) return 0;
-  for (i = 0; i < heroTrailerTocouN; i++)
-    if (!strcmp(heroTrailerTocou[i], imdb)) return 1;
-  return 0;
-}
-static void heroTrailerMarcarTocou(const char *imdb) {
-  char (*novo)[24];
-  size_t cap;
-  if (!imdb || !imdb[0] || heroTrailerJaTocou(imdb) || heroTrailerMemoriaFalhou) return;
-  if (heroTrailerTocouN == heroTrailerTocouCap) {
-    cap = heroTrailerTocouCap ? heroTrailerTocouCap * 2 : 32;
-    novo = realloc(heroTrailerTocou, cap * sizeof *novo);
-    if (!novo) { heroTrailerMemoriaFalhou = 1; return; }
-    heroTrailerTocou = novo;
-    heroTrailerTocouCap = cap;
-  }
-  snprintf(heroTrailerTocou[heroTrailerTocouN], sizeof heroTrailerTocou[0], "%s", imdb);
-  heroTrailerTocouN++;
-}
+// UMA TENTATIVA POR PARADA DE FOCO (#353). Se o trailer acaba ou falha
+// enquanto o mesmo titulo continua parado no destaque, heroTrailerTentado
+// impede o loop imediato. Trocar de titulo/foco zera esse estado; voltar ao
+// titulo e uma parada nova, entao o trailer pode tocar de novo. Nao ha uma
+// lista de titulos ja tocados na sessao — foi ela que prendeu a volta vista
+// no relato.
 // ROTACAO AUTOMATICA DO DESTAQUE. Ela roda so quando TODAS valem (home_atualizar):
 //   1. nenhum detalhe/player por cima (heroOculto: o relogio e rearmado na volta);
 //   2. o foco NAO esta num cartaz das fileiras (ali o hero segue o cartaz);
@@ -7875,8 +7850,6 @@ static int heroTrailerSegurando(Uint32 agora) {
     if (heroTrailerPreparandoAte &&
         (Sint32)(heroTrailerPreparandoAte - agora) >= 0) return 1;
   }
-  // Titulo que ja tocou nao vai abrir de novo: nao ha o que esperar.
-  if (heroTrailerJaTocou(heroTrailerImdb)) return 0;
   if (!heroTrailerTentado && heroTrailerDesde && trailerfonte_yt_local()) {
     const char *ytId = heroTrailerYoutube(heroTrailerImdb);
     if (ytId && !traileryt_respondeu(ytId)) return 1;
@@ -8100,10 +8073,6 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     heroTrailerPreparandoAte = 0; heroTrailerFonte = 0; heroTrailerAppleFalhou = 0;
     heroTrailerFalhas = 0;heroTrailerQual = 0;
     heroTrailerFade = 0.0f; heroTrailerNoCartao = 0;
-    // Ja tocou nesta sessao: nem consulta/reconsulta fonte para um autoplay
-    // que nao vai acontecer. Tambem libera a rotacao se o conjunto ficou sem memoria.
-    heroTrailerTentado = heroTrailerMemoriaFalhou || heroTrailerJaTocou(ci->imdb);
-    if (heroTrailerTentado) goto trailer_hero_fim;
     traileryt_sondar();
     trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0);
     if (trailerfonte_tizen() || trailerfonte_yt_local()) {
@@ -8153,8 +8122,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
   }
   decorrido = agora - heroTrailerDesde;
   if (pronto && ci && ci->imdb[0] && heroTrailerItem == itemAtual &&
-      !trailer_aberto() && !heroTrailerTentado && !heroTrailerMemoriaFalhou &&
-      !heroTrailerJaTocou(ci->imdb) &&
+      !trailer_aberto() && !heroTrailerTentado &&
       (!destCartao || cartaoTrailerServe) &&   // No card: em pe, so todo aberto
       agora - heroTrailerDesde >= heroTrailerEspera()) {
     // A ORDEM e a do ajuste "Fonte do trailer" (trailerfonte.h). Automatico:
@@ -8288,8 +8256,6 @@ trailer_hero_fim:
     heroTrailerFade = anim_mola(heroTrailerFade, alvo, dt, NV_MOLA_SCROLL);
     // Android fraco: card moving = no hole at all (a fade would leave the video plane still while the card moves).
     if (alvo == 0.0f && heroTrailerNoCartao && !cartaoAssentado(agora)) heroTrailerFade = 0.0f;
-    // O `playing` chegou: este titulo ja teve o seu trailer (ver heroTrailerTocou).
-    if (alvo > 0.5f) heroTrailerMarcarTocou(heroTrailerImdb);
     // MODO CINEMA: so com o trailer do DESTAQUE tocando (foco no hero). No do
     // cartaz em foco as fileiras sao o assunto — Tela cheia (e No card) tocam
     // com a Home no lugar, como no 2.0.4 (#509: o modo cinema do cartaz, que
@@ -11697,8 +11663,6 @@ void home_abrir_sessao(void) {
   heroTrailerTentado = heroTrailerFonte = heroTrailerAppleFalhou = heroTrailerQual = 0;
   heroTrailerFalhas = 0; heroTrailerFade = 0.0f;
   heroTrailerNoCartao = cartaoTrailerPode = cartaoTrailerServe = 0;
-  free(heroTrailerTocou); heroTrailerTocou = NULL;
-  heroTrailerTocouN = heroTrailerTocouCap = 0; heroTrailerMemoriaFalhou = 0;
   trailercinema_zerar(&heroCinema);
   dinColArte[0] = 0; dinColAlfa = 0.0f; dinUlt = 0;
   dinArteVista[0] = dinArteAssentada[0] = 0; dinVistaDesde = 0;
