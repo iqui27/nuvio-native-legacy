@@ -35,6 +35,7 @@
 static int collectionsStatus = 200, outageBeforeCollections;
 static const char *payload;
 static const char *object = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder\",\"title\":\"Remote\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
+static const char *object2 = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder-2\",\"title\":\"Remote 2\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
 const char *addons_base_por_id(const char *id) { (void)id; return ""; }
 int addons_n(void) { return 0; }
 int addons_base_desligada(const char *b) { (void)b; return 0; }   // 203-desligados
@@ -130,6 +131,30 @@ int main(int argc, char **argv) {
     col_esquecer_perfil(); assert(col_n() == 0);
     collectionsStatus = 503; payload = NULL; outageBeforeCollections = 1;
     ciclo(); assert(col_n() == 0);
+  } else if (!strcmp(argv[1], "seed-primary")) {
+    assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
+    assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
+    col_esquecer_perfil();
+    sync_abrir_sessao(1);
+    folder("remote-folder");
+    assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
+    char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
+    assert(copy && !strcmp(copy, object)); free(copy);
+  } else if (!strcmp(argv[1], "seed-copy-once")) {
+    assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object2));
+    assert(contacache_gravar(CC_COLECOES_SEMEADA, 2, sessao_usuario(), object));
+    col_esquecer_perfil();
+    sync_abrir_sessao(1);
+    folder("remote-folder");
+  } else if (!strcmp(argv[1], "empty-no-seed")) {
+    const char *empty = "{\"collections_json\":{\"collections\":[]}}";
+    assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
+    assert(contacache_gravar(CC_COLECOES, 2, sessao_usuario(), empty));
+    col_esquecer_perfil();
+    sync_abrir_sessao(1);
+    assert(col_n() == 0);
+    char *copy = contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL);
+    assert(copy && !strcmp(copy, empty)); free(copy);
   } else if (!strcmp(argv[1], "no-copy")) {
     assert(col_definir_json(object) == 1);
     collectionsStatus = 503; payload = NULL;
