@@ -22,7 +22,7 @@ flags="-std=gnu11 -O1 -g -pthread -Isrc -ffunction-sections -fdata-sections -DNV
 cc $flags tests/meta2stream851_worker.c src/idcanal.c src/js.c src/jsw.c src/watchstate.c src/addonstats.c src/fontefalha.c src/addonmodo.c tests/farol_ev_stub.c -o "$work/worker" -lpthread
 
 rodar() {  # $1 = catalogo.c a usar, $2 = rotulo; imprime "caso<TAB>pedido-emitido"
-  cc $flags "$1" src/cwordem.c tests/meta2stream851.c src/cotacat.c src/js.c src/metaprov.c src/colecoes.c src/redeurl.c src/catordem.c src/metaep.c tests/discovery_boundary_stub.c -o "$work/cadeia" -lpthread 2>/dev/null
+  cc $flags "$1" src/cwordem.c tests/meta2stream851.c src/cotacat.c src/js.c src/metaprov.c src/colecoes.c src/redeurl.c src/catordem.c src/metaep.c src/idcanal.c tests/discovery_boundary_stub.c -o "$work/cadeia" -lpthread 2>/dev/null
   "$work/cadeia" 2>/dev/null | grep "	" | while IFS="$(printf '\t')" read -r caso vid; do
     if [ "$vid" = "(vazio)" ]; then
       printf '%s\t%s\n' "$caso" "(sem pedido)"
@@ -64,6 +64,8 @@ espera "irmao absoluto"     "/stream/series/cnc:toon99:5.json"
 espera "irmao incoerente"   "/stream/series/kartoons:abc123:5.json"
 espera "irmaos opacos"      "/stream/series/kartoons:abc123:5.json"
 espera "anime"              "/stream/series/kitsu:41370:5.json"
+# ID explicito real do CNCVerse/Toonix (64 bytes): nunca sai cortado nem como apelido interno
+espera "cnc explicito 64"   "/stream/series/cnc:VG9vbml4OjpodHRwczovL3Rvb25peC5ib25kL3Nob3cvZG9yYWVtb24vMC8x.json"
 # duplicata contraditoria (as duas ordens) -> formato antigo; identica -> sinal vale
 espera "dup t:e primeiro"     "/stream/series/kartoons:abc123:5.json"
 espera "dup abs primeiro"     "/stream/series/kartoons:abc123:5.json"

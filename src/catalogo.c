@@ -2492,9 +2492,9 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           if (irmao->vidFormatoConflito) { conflito = 1; break; }
           if (!irmao->vid[0]) continue;
           if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
-          // Vid CORTADO pelo parser (medido com o valor original ainda
-          // inteiro) pode terminar no meio de um numero ou de um sufixo — a
-          // forma visivel nao e a publicada. Nao e evidencia nem conflito.
+          // Vid original maior que o buffer (medido com o valor ainda
+          // inteiro) vira apelido — ou, sem tabela, corte. Nos dois casos a
+          // forma visivel nao e a publicada: nao e evidencia nem conflito.
           // Id completo de 63 bytes tem vidClipado limpo e vale normalmente.
           if (irmao->vidClipado) continue;
           r = irmao->vid + lb + 1;
