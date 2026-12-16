@@ -9,6 +9,8 @@
 //      destacada — a pagina fecha pelo menu_escolheu().
 //   3. na linha do destino ATUAL, DIREITA tambem so recolhe: sem escolha
 //      silenciosa e sem navegar.
+//   4. no layout Dinamica (sidebar estilo Apple TV), DIREITA tambem so
+//      recolhe depois de descer para Buscar.
 //
 //   bash tests/menu_direita.sh
 #include "ajustes.h"
@@ -93,6 +95,20 @@ int main(void) {
   assert(!menu_aberto() && menu_escolheu() && menu_mudou_destino());
   assert(menu_destino() == MENU_EXPLORAR);
   puts("ok por cima da pagina: direita devolve o foco, OK abre a janela");
+
+  // 4. No layout Dinamica (a barra lateral estilo Apple TV) a mesma regra
+  //    vale: descer uma vez cai em Buscar e DIREITA ainda so devolve o foco.
+  f = fopen(caminho, "a"); assert(f);
+  fputs("homeLayoutLocal 2\n", f);
+  fclose(f);
+  ajustes_dir(dir);
+  menu_iniciar();
+  menu_abrir();
+  tecla(SDLK_DOWN);                    // Buscar na ordem da Dinamica
+  tecla(SDLK_RIGHT);
+  assert(!menu_aberto() && !menu_escolheu() && !menu_mudou_destino());
+  assert(menu_destino() == MENU_INICIO);
+  puts("ok dinamica: direita recolhe sem abrir Buscar");
 
   unlink(caminho);
   { char t[700]; snprintf(t, sizeof t, "%s/ajustes.tmp", dir); unlink(t);
