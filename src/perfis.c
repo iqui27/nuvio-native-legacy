@@ -670,11 +670,15 @@ int perfis_sem_escolha(void) {
   return 0;
 }
 
+int perfis_arranque_automatico_pronto(void) {
+  return !escolhido && lembrarUltimo && gravado && perfis_pode_dispensar();
+}
+
 int perfis_precisa_escolher(void) {
   // Keep the session unconfirmed: a later server list that removes/locks the
   // saved profile must still reopen the chooser. Explicit Switch profile uses
   // perfis_sem_escolha(), so this opt-in cannot close that screen underneath it.
-  if (!escolhido && lembrarUltimo && gravado && perfis_pode_dispensar()) return 0;
+  if (perfis_arranque_automatico_pronto()) return 0;
   return !escolhido && !perfis_sem_escolha();
 }
 

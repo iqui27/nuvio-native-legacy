@@ -375,6 +375,7 @@ static void etapaDois(void) {
   // profile, and it does not change the explicit chooser's list policy.
   perfis_lembrar_ultimo_configurar(1);
   assert(perfis_precisa_escolher() == 1 && perfis_ativo() == 2);
+  assert(!perfis_arranque_automatico_pronto()); // O cache do PIN não prova nada.
   assert(perfis_sem_escolha() == 0); // Switch profile still stays open.
   perfis_lembrar_ultimo_configurar(0);
   assert(perfis_precisa_escolher() == 1);
@@ -385,13 +386,16 @@ static void etapaDois(void) {
               "{\"profile_id\":3,\"pin_enabled\":true}]";
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 1 && !perfis_pode_dispensar());
+  assert(!perfis_arranque_automatico_pronto()); // Perfil gravado com PIN não abre sozinho.
   respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
   assert(perfis_puxar() == 1);
   assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
   assert(perfis_precisa_escolher() == 1 && !perfis_sem_escolha());
+  assert(!perfis_arranque_automatico_pronto()); // Perfil gravado removido não abre sozinho.
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
+  assert(perfis_arranque_automatico_pronto() && !perfis_sem_escolha());
   perfis_lembrar_ultimo_configurar(0);
   assert(perfis_precisa_escolher() == 1);
 

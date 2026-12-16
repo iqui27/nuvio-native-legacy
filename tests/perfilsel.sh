@@ -51,4 +51,18 @@ cc ${flags[@]+"${flags[@]}"} src/perfis.c src/admin.c src/js.c src/jsw.c src/ilh
 DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests dois
+python3 - <<'PY'
+from pathlib import Path
+src = Path('src/perfilsel.c').read_text()
+pos = src.index('if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO')
+cond = src[pos:src.index('concluido = 1;', pos)]
+assert 'arranqueAutomatico && perfis_arranque_automatico_pronto' in cond
+assert 'perfis_sem_escolha' in cond
+app = Path('src/app.c').read_text()
+troca = app[app.index('if (menu_pediu_trocar()'):]
+troca = troca[:troca.index('return;', troca.index('perfilsel_iniciar();'))]
+assert 'perfilsel_iniciar();' in troca and 'perfilsel_iniciar_arranque' not in troca
+assert app.count('perfilsel_iniciar_arranque()') == 2
+print('perfilsel arranque automatico: condicao ligada')
+PY
 echo "perfilsel: tudo ok"

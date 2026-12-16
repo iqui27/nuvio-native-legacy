@@ -129,6 +129,11 @@ int  perfis_sem_escolha(void);
 // unlocked saved profile at startup. Never confirms a PIN or suppresses an
 // explicit Switch profile request.
 void perfis_lembrar_ultimo_configurar(int ligado);
+// 1 apenas enquanto a abertura automática do arranque é elegível: nenhuma
+// escolha foi feita nesta sessão, o opt-in está ligado e o perfil gravado
+// existe e está destravado no snapshot de PIN confirmado. O "trocar de perfil"
+// explícito nunca satisfaz isto.
+int perfis_arranque_automatico_pronto(void);
 
 // 1 quando o Voltar pode dispensar a tela sem escolha explicita: ha um perfil
 // gravado da sessao anterior E ele nao esta atras de um PIN. Sem esta segunda

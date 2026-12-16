@@ -174,6 +174,10 @@ static float muralLuzTempo;
 
 static int foco;
 static int concluido, sair, repetir;
+// 1 somente na abertura de arranque que ainda pode dispensar sozinha o perfil
+// lembrado. Toda reinicialização zera: um "trocar de perfil" explícito nunca
+// herda essa dispensa automática.
+static int arranqueAutomatico;
 // 2.1: a fileira ganhou um cartao "+" e o rodape ganhou dois botoes —
 // "Adicionar perfil" e "Gerenciar perfis" (perfisedit.c). `fase` separa a
 // fileira (0) dos botoes (1): BAIXO desce, CIMA volta, e o D-pad continua
@@ -998,6 +1002,7 @@ void perfilsel_iniciar(void) {
   psToqueX = 0.0f; psToqueLivre = 0;
 #endif
   concluido = sair = repetir = 0;
+  arranqueAutomatico = 0;
   preparando = 0;
   pinDe = pinVisivel = -1;
   pinInvalidar();
@@ -1048,6 +1053,11 @@ void perfilsel_iniciar(void) {
   memcpy(muralLuzInicio, muralLuzAlvo, sizeof muralLuzInicio);
   memcpy(muralLuzAlvoAnterior, muralLuzAlvo, sizeof muralLuzAlvoAnterior);
   muralLuzTempo = 0.30f;
+}
+
+void perfilsel_iniciar_arranque(void) {
+  perfilsel_iniciar();
+  arranqueAutomatico = 1;
 }
 
 static void *fioVerificar(void *u) {
@@ -1531,15 +1541,18 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   if (estadoSync() == SYNC_RODANDO && perfis_n() == 0) return;
   // Terminado o ciclo, "nenhum ou um destravado" e resposta de verdade: seguir
   // direto. Um erro de rede nunca equivale a "uma conta sem perfis", entao so
-  // com SYNC_PRONTO. A pergunta e perfis_sem_escolha() e nao
-  // perfis_precisa_escolher(): esta tela tambem e aberta DE PROPOSITO pelo
-  // "trocar de perfil" do menu, e ali a bandeira de sessao ja esta ligada — a
-  // tela se fecharia sozinha no quadro seguinte.
+  // com SYNC_PRONTO. A pergunta e perfis_sem_escolha() — ou o arranque
+  // automatico confirmado — e nao perfis_precisa_escolher(): esta tela tambem
+  // e aberta DE PROPOSITO pelo "trocar de perfil" do menu, e ali a bandeira de
+  // sessao ja esta ligada; arranqueAutomatico so vale na abertura da sessao e
+  // perfis_arranque_automatico_pronto() exige que nenhuma escolha tenha sido
+  // feita nela.
   // O MODAL ABERTO SEGURA A TELA: dispensa-la por cima dele fecharia a
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
-  if (!perfisedit_aberto() &&
-      estadoSync() == SYNC_PRONTO && perfis_sem_escolha() && pinDe < 0) concluido = 1;
+  if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
+      (perfis_sem_escolha() ||
+       (arranqueAutomatico && perfis_arranque_automatico_pronto()))) concluido = 1;
 }
 
 void perfilsel_preparar(int ligado, Uint32 agora) {
