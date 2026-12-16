@@ -5862,7 +5862,7 @@ static void seekAgora(double segundos) {
   if (proxyts_e_url(urlAtual) && proxyts_vod_ativo()) {
     char su[1024];
     if (proxyts_vod_seek_url(segundos, su, sizeof su)) {
-      { char m[64]; snprintf(m, sizeof m, "seek VOD para %ds: sessao nova do proxy", (int)segundos); marco(m); }
+      printf("[video] seek VOD para %ds: sessao nova do proxy\n", (int)segundos); fflush(stdout);
       tocarInternoInicio(su, 0, 0);
     }
     return;
