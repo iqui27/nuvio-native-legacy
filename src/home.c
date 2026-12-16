@@ -7837,7 +7837,6 @@ static void desenhaAtalhos(int r, float y) {
 }
 
 static const char *heroTrailerYoutube(const char *imdb) {
-#ifdef __EMSCRIPTEN__
   size_t j, tam;
   if (!extras_hero_trailer_obter(imdb, heroTrailerYoutubeId,
                                  sizeof heroTrailerYoutubeId)) return NULL;
@@ -7849,10 +7848,6 @@ static const char *heroTrailerYoutube(const char *imdb) {
           (heroTrailerYoutubeId[j] >= '0' && heroTrailerYoutubeId[j] <= '9') ||
           heroTrailerYoutubeId[j] == '_' || heroTrailerYoutubeId[j] == '-')) return NULL;
   return heroTrailerYoutubeId;
-#else
-  (void)imdb;
-#endif
-  return NULL;
 }
 
 // O carrossel compartilha o mesmo contrato do pedido de trailer: espera
@@ -7882,6 +7877,10 @@ static int heroTrailerSegurando(Uint32 agora) {
   }
   // Titulo que ja tocou nao vai abrir de novo: nao ha o que esperar.
   if (heroTrailerJaTocou(heroTrailerImdb)) return 0;
+  if (!heroTrailerTentado && heroTrailerDesde && trailerfonte_yt_local()) {
+    const char *ytId = heroTrailerYoutube(heroTrailerImdb);
+    if (ytId && !traileryt_respondeu(ytId)) return 1;
+  }
   return !heroTrailerTentado && heroTrailerDesde &&
          agora - heroTrailerDesde <= heroTrailerMaxEspera();
 }
@@ -8176,6 +8175,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     TrailerDecisao d;
     const char *u = NULL;
     int qual = 0, venceu = decorrido >= heroTrailerMaxEspera();
+    int ytTipo = TRYT_TIPO_DESCONHECIDO;
     memset(&c, 0, sizeof c);
     c.apple = trailerapple_url(ci->imdb);
     c.appleIdiomaPreferido = trailerapple_idioma_preferido(ci->imdb);
@@ -8211,8 +8211,10 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
         char lang[16] = "";
         extras_trailer_audio_iso(lang);
         traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
-        c.youtube = traileryt_url(ytId, NULL);
-        c.youtubeRespondeu = traileryt_respondeu(ytId) || venceu;
+        c.youtube = traileryt_url(ytId, &ytTipo);
+        // A late local response must keep the preferred-language trailer in
+        // the queue; `venceu` only bounds sources that can answer on their own.
+        c.youtubeRespondeu = traileryt_respondeu(ytId);
       } else {
         c.youtubeRespondeu = venceu;
       }
@@ -8224,7 +8226,9 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     // NV_TRAILER_CONTINUA_DETALHE (IMDb antes da Apple, para o trailer poder
     // continuar COM SOM na pagina do titulo; ver trailerfonte.h).
     d = trailerfonte_escolher_destaque(trailerfonte_ajuste(), trailerfonte_tizen(), &c, &u, &qual);
-    if (d == TRF_ESPERA && !venceu) goto trailer_hero_fim;
+    // A preferred local YouTube lookup has its own resolver timeout; never
+    // convert a still-pending dubbed result into the English fallback here.
+    if (d == TRF_ESPERA) goto trailer_hero_fim;
     if (d == TRF_ABRE && u) {
       // The source kind is diagnostic state, not proof it is the last source:
       // native TPK prefers IMDb, so its Apple fallback may still remain.
@@ -8237,6 +8241,12 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
       // (.wgt) trailer_abrir forca mudo de qualquer jeito.
       heroTrailerNoCartao = destCartao;
       trailer_no_cartao(destCartao);
+#ifndef __EMSCRIPTEN__
+      video_definir_cabecalhos(NULL);
+      video_definir_dv(0);
+      video_definir_mp4(qual == TRF_IMDB ||
+                        (qual == TRF_YOUTUBE && ytTipo == TRYT_TIPO_MP4));
+#endif
       trailer_abrir_preview_home(u, destCartao ? cartaoVideoRect(cartaoTrailerRect) : heroArteRect,
                                  ajustes_trailer_som(), 0);
       trailer_marcar_dono(TRAILER_DONO_HOME, ci->imdb);

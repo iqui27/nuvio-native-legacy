@@ -160,6 +160,33 @@ int extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap) {
 static int youtubeIdioma;
 int extras_hero_trailer_idioma_preferido(const char *imdb) { (void)imdb; return youtubeIdioma; }
 
+// Local YouTube resolver boundary (#1033): deterministic, already answered.
+static int ytLocalAnswered;
+static int ytLocalTipo;
+static int videoMp4;
+static char ytLocalPedido[16];
+static const char ytLocalUrl[] = "http://127.0.0.1:8102/stream?token=teste";
+void traileryt_sondar(void) {}
+void traileryt_pedir(const char *ytId, const char *lang, int maxHeight) {
+  (void)lang; (void)maxHeight;
+  if (ytId) snprintf(ytLocalPedido, sizeof ytLocalPedido, "%s", ytId);
+}
+const char *traileryt_url(const char *ytId, int *tipo) {
+  if (tipo) *tipo = ytLocalTipo;
+  if (!ytLocalAnswered || !ytId || strcmp(ytId, ytLocalPedido)) return NULL;
+  return ytLocalUrl;
+}
+int traileryt_respondeu(const char *ytId) {
+  (void)ytId;
+  return ytLocalAnswered;
+}
+void traileryt_falhou_url(const char *url) { (void)url; }
+void extras_trailer_audio_iso(char *dst) { if (dst) snprintf(dst, 16, "pt"); }
+int ajustes_trailer_qualidade(void) { return 720; }
+void video_definir_cabecalhos(const char *cabs) { (void)cabs; }
+void video_definir_dv(int dv) { (void)dv; }
+void video_definir_mp4(int ehMp4) { videoMp4 = ehMp4; }
+
 static int check(const char *name, int ok) {
   if (!ok) { fprintf(stderr, "FALHOU: %s\n", name); return 1; }
   printf("ok %s\n", name);
@@ -201,7 +228,9 @@ static void resetState(const char *id) {
   appleOpenFails = 0;
   imdbOpenFails = 0;layoutSetting = HOME_LAYOUT_PADRAO;
   youtubeReady = 0; youtubeIdioma = 0;
+  ytLocalAnswered = 0; ytLocalTipo = TRYT_TIPO_DESCONHECIDO; videoMp4 = -1; ytLocalPedido[0] = 0;
   imdbReady = 0; imdbAnswered = 1;
+  trailerfonte_definir_yt_local(0);
   trailerfonte_definir_imdb_tizen(1);
   trailerfonte_definir_imdb_primeiro_destaque(0); /* baseline LG/WGT order */
   opened = 0;
@@ -298,6 +327,38 @@ int main(void) {
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
   rc |= check("audio do trailer: TMDB mudo cai na Apple no fim da janela", opened && strstr(lastSource, "apple"));
+#endif
+
+#ifndef __EMSCRIPTEN__
+  // #1033: the native TPK hero must hand the preferred-language TMDB YouTube
+  // id to the local resolver; before the fix heroTrailerYoutube() was still
+  // Emscripten-only, so Apple/IMDb always won even with the resolver ready.
+  resetState("tt0001033");
+  appleReady = 1; imdbReady = 1;
+  youtubeReady = 1; youtubeIdioma = 1; ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_MP4;
+  trailerfonte_definir_yt_local(1);
+  home_trailer_passo(1, 0.016f, start);
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("TPK: id dublado do TMDB chega ao resolver local",
+              !strcmp(ytLocalPedido, "dQw4w9WgXcQ"));
+  rc |= check("TPK: hero prefere o YouTube dublado resolvido",
+              opened && strstr(lastSource, "127.0.0.1:8102/stream"));
+  rc |= check("TPK: hero marca stream MP4 do resolver antes de abrir", videoMp4 == 1);
+
+  // A resolver response arriving after the hero budget still wins over the
+  // English fallback instead of being treated as a timeout.
+  resetState("tt0001033late");
+  appleReady = 1; imdbReady = 1;
+  youtubeReady = 1; youtubeIdioma = 1; ytLocalAnswered = 0;
+  trailerfonte_definir_yt_local(1);
+  home_trailer_passo(1, 0.016f, start);
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS);
+  rc |= check("TPK: resposta tardia mantém a espera pelo dublado", !opened && openedCount == 0 &&
+              heroTrailerSegurando(start + NV_TRAILER_HERO_MAX_ESPERA_MS));
+  ytLocalAnswered = 1; ytLocalTipo = TRYT_TIPO_DASH;
+  home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_MAX_ESPERA_MS + 1);
+  rc |= check("TPK: resposta tardia abre o YouTube dublado", opened && strstr(lastSource, "127.0.0.1:8102/stream"));
+  trailerfonte_definir_yt_local(0);
 #endif
 
   // A source which never reaches playing gets its own preparation window.
