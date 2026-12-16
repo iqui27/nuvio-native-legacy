@@ -101,19 +101,31 @@ static int igualSemCaixa(const char *a, const char *b) {
 // entrar idioma novo o rotulo vira um genero A MAIS, nunca um a menos.
 static int ehRotuloTipo(const char *seg) {
   static const char *T[] = {
-    "Filme", "Movie", "Film", "Filmas", "Película", "Phim", "Ταινία",
+    "Filme", "Movie", "Film", "Filmas", "Película", "Pel·lícula", "Phim", "Ταινία",
     "Филм", "Фильм", "Фільм", "فيلم", "映画", "电影", "電影",
-    "Programa de TV", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
+    "Programa de TV", "Programa de televisió", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
     "Serial", "Serial TV", "Serialas", "Serie", "Serie TV", "Serija",
     "Seriál", "Sorozat", "TV-Sendung", "TV-program", "Tv-program",
     "Émission de TV", "Σειρά", "Сериал", "Телепередача", "Телепрограма",
     "برنامج تلفزيوني", "テレビ番組", "电视节目", "電視節目",
-    "Série", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
+    "Série", "Sèrie", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
   };
   size_t i;
   for (i = 0; i < sizeof T / sizeof T[0]; i++)
     if (igualSemCaixa(seg, T[i])) return 1;
   return 0;
+}
+
+// Como em mapa.c: o ponto medio so e separador com espaco dos dois lados;
+// em catala ele faz parte da palavra "Pel·lícula".
+static char *sepGeneroRotulo(char *p) {
+  char *ini = p;
+  for (; p && *p; p++)
+    if ((unsigned char)p[0] == 0xc2 && (unsigned char)p[1] == 0xb7 &&
+        p != ini && p[2] && (p[-1] == ' ' || p[-1] == '\t') &&
+        (p[2] == ' ' || p[2] == '\t'))
+      return p;
+  return NULL;
 }
 
 int farolficha_ler_item(const CatItem *ci, FarolFicha *f) {
@@ -131,7 +143,7 @@ int farolficha_ler_item(const CatItem *ci, FarolFicha *f) {
   // nome vira mapa_hash_nome — a convencao de id negativo da reserva local.
   snprintf(buf, sizeof buf, "%s", ci->genero);
   for (p = buf; p && *p && f->nGenero < FAROL_FICHA_GEN; ) {
-    char *sep = strstr(p, "\xc2\xb7"), *tok;
+    char *sep = sepGeneroRotulo(p), *tok;
     if (sep) *sep = 0;
     tok = p;
     while (*tok == ' ') tok++;

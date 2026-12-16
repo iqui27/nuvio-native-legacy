@@ -658,9 +658,9 @@ IGNORAR = {
     "confirmada pelo relogio do pipeline", "enviado ao ExoPlayer",
     # mapa.c canonical genre aliases and legauto.c filename stopwords.
     "acción", "ação", "ciencia ficción", "com", "comédia", "fantasía",
-    # farolficha.c: rotulos de tipo que encabecam `genero` do CatItem —
-    # vocabulario de casamento (hash do nome), nunca texto desenhado.
-    "Película", "Seriál", "Émission de TV",
+    # farolficha.c/farolacha.c: rotulos de tipo que encabecam `genero` do
+    # CatItem — vocabulario de casamento (hash do nome), nunca texto desenhado.
+    "Película", "Pel·lícula", "Programa de televisió", "Seriál", "Sèrie", "Émission de TV",
     # ajustes.c: nomes de idiomas ficam na propria lingua na lista de escolha,
     # como "Français" e "Deutsch"; nao passam pela tabela de traducao.
     "Català",

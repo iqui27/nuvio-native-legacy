@@ -10435,7 +10435,7 @@
   T("Sábado · 5 jogos", "Dissabte · 5 partits"),
   T("Sábado · 8 jogos", "Dissabte · 8 partits"),
   T("Sálvia", "Sàlvia"),
-  T("Série", "Programa de televisió"),
+  T("Série", "Sèrie"),
   T("Série cancelada", "Espectacle cancel·lat"),
   T("Série cancelada · último episódio em %s", "Programa cancel·lat · darrer episodi a %s"),
   T("Série completa", "Sèrie completa"),
