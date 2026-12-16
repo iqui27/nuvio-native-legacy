@@ -62,6 +62,51 @@ int main(void) {
   // Idempotente: rodar de novo sobre a lista cheia nao acrescenta nada.
   assert(faixasmkv_acrescentar_texto(leg, n, 8, fx, 6) == n);
 
+  // Linha do player sem par e com ordinal DESLOCADO (a TV omitiu uma faixa
+  // antes dela): o idioma contradiz, entao nao e a mesma faixa — a omitida
+  // nao pode ser descartada como duplicada dela.
+  {
+    MkvFaixa fx2[] = {
+      {.tipo=1, .codec="V_MPEG4/ISO/AVC"},
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="eng"},   // ordinal 0, a TV nao lista
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="spa"},   // ordinal 1, a TV lista como idx 0
+      {.tipo=17, .codec="S_TEXT/UTF8", .idioma="fra"}   // ordinal 2, a TV nao lista
+    };
+    memset(leg, 0, sizeof leg);
+    leg[0].numero = 0; leg[0].ordinalMkv = 0;  // idx da TV, deslocado: vale pela spa (ordinal 1)
+    snprintf(leg[0].idioma, sizeof leg[0].idioma, "spa");
+    n = faixasmkv_acrescentar_texto(leg, 1, 8, fx2, 4);
+    // eng entra — e a omitida do cenario, o que importa: sem a guarda de
+    // idioma ela era descartada como duplicada da linha deslocada. spa
+    // duplica (o ordinal guardado na linha nao tem como apontar para ela;
+    // cosmético, as duas entradas tocam a mesma faixa). fra entra.
+    assert(n == 4);
+    assert(!strcmp(leg[1].idioma, "eng") && leg[1].ordinalMkv == 0);
+    assert(!strcmp(leg[2].idioma, "spa") && leg[2].ordinalMkv == 1);
+    assert(!strcmp(leg[3].idioma, "fra") && leg[3].ordinalMkv == 2);
+  }
+
+  // Cenario principal do relato, sem deslocamento: a TV lista o comeco e o
+  // ordinal da linha sem par e exato. Nada duplica.
+  {
+    MkvFaixa fx3[] = {
+      {.tipo=1, .codec="V_MPEG4/ISO/AVC"},
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="eng"},
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="eng", .nome="SDH"},
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="pt-BR"},
+      {.tipo=17, .codec="S_TEXT/ASS", .idioma="spa"}
+    };
+    memset(leg, 0, sizeof leg);
+    // TV listou as 3 primeiras; as duas eng ficaram sem par (idioma nao unico).
+    for (int q = 0; q < 3; q++) {
+      leg[q].numero = q; leg[q].ordinalMkv = q;
+      snprintf(leg[q].idioma, sizeof leg[q].idioma, "%s", fx3[q + 1].idioma);
+    }
+    n = faixasmkv_acrescentar_texto(leg, 3, 8, fx3, 5);
+    assert(n == 4);
+    assert(!strcmp(leg[3].idioma, "spa") && leg[3].ordinalMkv == 3);
+  }
+
   printf("tpk_legenda_embutida_1178: ok\n");
   return 0;
 }
