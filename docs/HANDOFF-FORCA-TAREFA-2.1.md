@@ -18,15 +18,15 @@ Documento de continuidade para o próximo agente. Base de referência: `integrac
 | #756 | Encerramento autorizado como corrigida na 2.1, prova e limites em [comentário](https://github.com/iqui27/nuvio-native-legacy/issues/756#issuecomment-7754739119). |
 | #789 | Encerramento autorizado como corrigida na 2.1, com prova de paginação — catálogos de ~14 mil/7,6 mil itens cabem no teto e no orçamento de memória — em [comentário](https://github.com/iqui27/nuvio-native-legacy/issues/789#issuecomment-7754739110). |
 | #843 | Encerramento autorizado como corrigida na 2.1: validada no app oficial em emulador Android TV, em [comentário](https://github.com/iqui27/nuvio-native-legacy/issues/843#issuecomment-7754739142). |
-| #870 | Fechada sem comentário após provas comparativas: 2.0.8 falha e 2.1 passa em anime e Subtitle Sync; sem afirmar validação em TV. |
-| #1096 | Fechada sem comentário após as mesmas provas comparativas (2.0.8 falha / 2.1 passa); sem afirmar validação em TV. |
+| #870 | Fechada sem comentário após prova comparativa do caso de anime em italiano: 2.0.8 falha e 2.1 passa; sem afirmar validação em TV. |
+| #1096 | Fechada sem comentário após prova comparativa da prioridade das 6 legendas específicas sobre 7 genéricas: 2.0.8 falha e 2.1 passa; sem afirmar validação em TV. |
 
 ## PRs já integrados na 2.1 que importam para o próximo agente
 
 | PR | O que entrou |
 |---|---|
 | #1109 | Operações de IA no worker — fontes, legendas e afins passam pelo servidor. |
-| #1114 | Escolha de fontes pela API do worker de IA sem custar um milissegundo do play. |
+| #1114 | Escolha de fontes pela API do worker de IA — o teste no emulador demonstrou que o vídeo começa sem aguardar a API atrasada ou indisponível; o custo exato não foi medido. |
 | #1115 | Cliente assíncrono do worker de IA para legendas. |
 | #1111 | Legendas priorizadas com dados do arquivo (série que endereça a classe da #1096). |
 | #1112 | libass-nv 0004 no .tpk — nv_sign honra classificação de sinais. |
@@ -258,7 +258,6 @@ Legenda de estado: **aberta** (sem correção em curso) · **em correção** (PR
 - **PR #1140** (arranque por link, #810): em revisão; validação completa pendente.
 - **PR #1142** (Showcase/52 catálogos, #711): em revisão visual independente; falta controle real e Samsung AU7000.
 - **#851**: aberta aguardando prova nos addons reais após a #1132 integrada.
-- **Duplicação de anime na retomada do Simkl** (apontada após a #1136): correção em PR separado.
 
 ## Próxima fila recomendada
 
