@@ -577,14 +577,17 @@ static void pxTs(PxConexao *c, const char *url, const char *cabs) {
     x.c = c;
     int st = 0, ok;
     long long bytes = 0;
-    char copia[512];
+    char copia[512], alvo[1024];
     const char *v[8];
     snprintf(copia, sizeof copia, "%s", cabs ? cabs : "");
+    // Re-resolve redirects on every reconnect; CDN URLs from the probe can expire.
+    if (!rede_url_final_cab(url, 8, pxVetor(copia, v), alvo, sizeof alvo, NULL))
+      snprintf(alvo, sizeof alvo, "%s", url);
     conexoes++;
     // Prazo total generoso: uma conexao sadia nao deve morrer de temporizador
     // a cada minuto; a queda real do painel chega por EOF/erro muito antes, e
     // o silencio de conexao morta e coberto pelo keepalive (15/5 s em rede.c).
-    ok = rede_baixar_fluxo(url, 8 * 3600, pxVetor(copia, v), pxTsCb, &x, 0, &st, &bytes);
+    ok = rede_baixar_fluxo(alvo, 8 * 3600, pxVetor(copia, v), pxTsCb, &x, 0, &st, &bytes);
     if (!pxViva(c)) break;
     total += bytes;
     if (bytes > 0) {
@@ -880,7 +883,7 @@ static void *pxAtender(void *u) {
         // TS CONTINUO (#302): retransmitido pelo proxy, que reabre a conexao
         // por dentro quando o painel corta (~30 s no Xtream) em vez de mandar
         // o player direto a fonte e deixar cada queda virar fim de stream.
-        c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs, 1);
+        c->fluxo = pxFluxoPegar(c, c->fonte, cabs, 1);
         if (c->fluxo) {
           printf("[proxy-ts] sessao %u: a fonte e TS continuo; retransmitindo com reconexao interna\n",
                  c->sessao);
