@@ -30,37 +30,90 @@ static inline size_t nv_hdr10plus_start(const uint8_t *p, size_t n, size_t at, s
   return n;
 }
 
+static inline int nv_hdr10plus_rbsp(const uint8_t *nal, size_t n, uint8_t *rbsp, size_t cap, size_t *rn) {
+  size_t w = 0;
+  int zeros = 0;
+  if (n < 2) return -1;
+  for (size_t i = 2; i < n; i++) {
+    uint8_t b = nal[i];
+    if (b == 0x03 && zeros >= 2) {
+      zeros = 0;   /* emulation_prevention_three_byte is not RBSP payload */
+      continue;
+    }
+    zeros = b == 0 ? zeros + 1 : 0;
+    if (w >= cap) return -1;
+    rbsp[w++] = b;
+  }
+  *rn = w;
+  return 0;
+}
+
+static inline int nv_hdr10plus_sei_number(uint8_t *out, size_t cap, size_t *w, unsigned v) {
+  while (v >= 255) {
+    if (*w >= cap) return -1;
+    out[(*w)++] = 255;
+    v -= 255;
+  }
+  if (*w >= cap) return -1;
+  out[(*w)++] = (uint8_t)v;
+  return 0;
+}
+
+static inline int nv_hdr10plus_escape(const uint8_t *rbsp, size_t n, uint8_t *out, size_t cap, size_t *wn) {
+  size_t w = 0;
+  int zeros = 0;
+  for (size_t i = 0; i < n; i++) {
+    uint8_t b = rbsp[i];
+    if (zeros == 2 && b <= 3) {
+      if (w >= cap) return -1;
+      out[w++] = 0x03;
+      zeros = 0;
+    }
+    if (w >= cap) return -1;
+    out[w++] = b;
+    zeros = b == 0 ? zeros + 1 : 0;
+  }
+  *wn = w;
+  return 0;
+}
+
 static inline int nv_hdr10plus_sei(const uint8_t *nal, size_t n, uint8_t *out, size_t cap, size_t *w) {
-  size_t o = 2, used = 0;
-  if (n < 3 || cap < 2) return -1;
-  while (o + 1 < n) {
+  uint8_t clean[65536];
+  uint8_t *rbsp = out;   /* caller scratch; the logical RBSP is never larger than the escaped input */
+  size_t rn = 0, used = 0, o = 0;
+  if (n < 3 || cap < 3 || nv_hdr10plus_rbsp(nal, n, rbsp, cap, &rn) < 0) return -1;
+  while (o + 1 < rn) {
     unsigned pt = 0, ps = 0, b;
     do {
-      if (o >= n) return -1;
-      b = nal[o++];
+      if (o >= rn) return -1;
+      b = rbsp[o++];
       pt += b;
     } while (b == 255);
     do {
-      if (o >= n) return -1;
-      b = nal[o++];
+      if (o >= rn) return -1;
+      b = rbsp[o++];
       ps += b;
     } while (b == 255);
     if (!ps) continue;
-    if (o + ps > n) return -1;
-    if (pt == 4 && nv_hdr10plus_t35(nal + o, ps)) { o += ps; continue; }
-    if (used + 4 + ps > cap) return -1;
-    if (!used) { out[0] = nal[0]; out[1] = nal[1]; used = 2; }
-    if (pt >= 255) { out[used++] = 255; out[used++] = (uint8_t)(pt - 255); }
-    else out[used++] = (uint8_t)pt;
-    if (ps >= 255) { out[used++] = 255; out[used++] = (uint8_t)(ps - 255); }
-    else out[used++] = (uint8_t)ps;
-    memcpy(out + used, nal + o, ps);
+    if (ps > rn - o) return -1;
+    if (pt == 4 && nv_hdr10plus_t35(rbsp + o, ps)) { o += ps; continue; }
+    if (nv_hdr10plus_sei_number(clean, sizeof clean, &used, pt) < 0 ||
+        nv_hdr10plus_sei_number(clean, sizeof clean, &used, ps) < 0 ||
+        ps > sizeof clean - used) return -1;
+    memcpy(clean + used, rbsp + o, ps);
     used += ps;
     o += ps;
   }
   if (!used) { *w = 0; return 0; }
-  out[used++] = 0x80;
-  *w = used;
+  /* Keep a present trailing byte, or supply the canonical one for encoders
+   * that omit it; message removal is not allowed to corrupt RBSP alignment. */
+  if (used >= sizeof clean) return -1;
+  clean[used++] = o < rn ? rbsp[o] : 0x80;
+  if (cap < 2) return -1;
+  out[0] = nal[0]; out[1] = nal[1];
+  size_t escaped = 0;
+  if (nv_hdr10plus_escape(clean, used, out + 2, cap - 2, &escaped) < 0) return -1;
+  *w = escaped + 2;
   return 0;
 }
 

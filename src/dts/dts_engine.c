@@ -17,7 +17,9 @@
 #include <time.h>
 #include <pthread.h>
 struct DtsEngine;
-/* #605: strip HDR10+ dynamic SEI from HEVC (play as HDR10). Default off. */
+/* #605: manual HDR10+ dynamic-SEI strip. #645 also strips it whenever this
+ * engine outputs Dolby Vision: HDR10+ has no use there and can win the TV's
+ * hybrid DV+HDR10+ mode selection. */
 static volatile int g_hdr10p_strip;
 void dts_engine_set_hdr10p_strip(int on) { g_hdr10p_strip = on ? 1 : 0; }
 #include "hdr10plus.h"
@@ -306,7 +308,7 @@ struct DtsEngine {
   int allow_mp4, mp4_p8_compat_verified, hdr10_base;
   NvMp4Pair *mp4;
 #endif
-  int hdr10p_strip;            /* #605: HEVC HDR10+ SEI removal snapshot at open */
+  int hdr10p_strip;            /* manual #605 snapshot at open; DV output strips regardless (#645) */
   uint8_t *hdr10p_buffer;
   unsigned hdr10p_capacity;
   AVFrame *decoded, *encoded;
@@ -5625,7 +5627,7 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     if(result==1 && (f->kind==DTS_AUDIO || f->kind==DTS_VIDEO))
       __atomic_store_n(&e->range_live,1,__ATOMIC_RELAXED);
     if(result!=1 || f->kind!=DTS_VIDEO) break;
-    if(e->hdr10p_strip && !strcmp(e->info.video_codec,"hevc")) {
+    if((e->hdr10p_strip || (e->dv && e->info.dovi_profile)) && !strcmp(e->info.video_codec,"hevc")) {
       size_t size=0;
       /* Fail-soft like the Samsung remux: a packet the filter cannot rewrite
        * reaches the TV as it is, never a session error. */

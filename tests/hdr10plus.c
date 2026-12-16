@@ -72,6 +72,28 @@ int main(void) {
   e = cat(exp, want, wn, 1);
   assert(w == e && !memcmp(out, exp, e));
 
+  /* 2b. Emulation prevention inside the HDR10+ payload counts against the
+   *    logical RBSP payload size, not the physical byte count. The following
+   *    static HDR10 message must still be found and preserved. */
+  const uint8_t epb_logical[] = { 0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0xAA, 0xBB, 0x00, 0x00, 0x01 };
+  const uint8_t epb_physical[] = { 0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0xAA, 0xBB, 0x00, 0x00, 0x03, 0x01 };
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof epb_logical;
+  memcpy(two + tn, epb_physical, sizeof epb_physical); tn += sizeof epb_physical;
+  two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
+  memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 0x80;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
+  memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
   /* 3. SEI NAL with only non-HDR10+ content: untouched (payload bytes kept,
    *    start code normalized to 4 bytes like the rest of the packet). */
   tn = 0;

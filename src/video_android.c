@@ -1167,6 +1167,11 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeStereoDo
   return ajustes_android_estereo();
 }
 
+JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeHdr10pStrip(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  return ajustes_hdr10p_strip();
+}
+
 JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeBarrasPretas(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
   return barraspretas_ativo();

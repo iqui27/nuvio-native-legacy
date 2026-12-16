@@ -1998,10 +1998,11 @@ static int emitVideo(DtsRemuxGen *g, int target, DtsRemuxStats *st, char *err, s
       }
       /* nn <= 0: left as is; the muxer's own filter converts it, as before */
     }
-    /* #605: HDR10+ dynamic SEI out of the HEVC the TV decodes. Annex-B only
+    /* #605/#645: HDR10+ dynamic SEI out of the HEVC the TV decodes, manually
+     * or whenever this remux converts P7 to Dolby Vision 8.1. Annex-B only
      * (dts_remux_hevc_annexb above or the Matroska source itself); a packet
      * the filters could not rewrite is left untouched, like hevcFix. */
-    if (atomic_load(&gHdr10pStrip) && g->src->vpar->codec_id == AV_CODEC_ID_HEVC &&
+    if ((atomic_load(&gHdr10pStrip) || g->src->dv7) && g->src->vpar->codec_id == AV_CODEC_ID_HEVC &&
         p->size >= 4 && !p->data[0] && !p->data[1] && (p->data[2] == 1 || (!p->data[2] && p->data[3] == 1))) {
       uint8_t *nb = NULL;
       int nn = dts_remux_hdr10p_annexb(p->data, p->size, &nb);
