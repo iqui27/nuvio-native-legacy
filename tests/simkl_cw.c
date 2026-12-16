@@ -221,6 +221,9 @@ static const char *PTW_ANIME =
   "\"last_watched_at\":\"2026-10-14T20:00:00Z\","
   "\"anime\":{\"title\":\"Cyberpunk\",\"ids\":{\"imdb\":\"tt12590266\"}}}]}";
 static const char *FEITO_ANIME = "{\"anime\":[]}";
+// Cenario de lotacao: a fatia pode ser trocada por uma resposta inflada.
+static const char *PTW_SERIES_OVR;
+static const char *ptwSeriesAtiva(void) { return PTW_SERIES_OVR ? PTW_SERIES_OVR : PTW_SERIES; }
 // Titles on hold, dropped, or shows completed: empty unless a test fills them.
 static const char *HOLD = "{}", *DROPPED = "{}", *FEITO_SERIES = "{}";
 static const char *WATCHED_HISTORY =
@@ -293,7 +296,7 @@ static char *bibliotecaFalsa(void) {
   // a test puts a title there to move it out of watching.
   struct { const char *corpo, *estado; } fontes[3][8] = {
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { FEITO_SERIES, "completed" },
-      { WATCHING, "watching" }, { PTW_SERIES, "plantowatch" }, { WATCHED_HISTORY, NULL } },
+      { WATCHING, "watching" }, { ptwSeriesAtiva(), "plantowatch" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { WATCHING_ANIME, "watching" },
       { PTW_ANIME, "plantowatch" }, { FEITO_ANIME, "completed" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { PTW_FILMES, "plantowatch" },
@@ -507,7 +510,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   }
   if (!strcmp(r, "/sync/all-items/shows/watching"))     { batidas[2]++; return strdup(WATCHING); }
   if (!strcmp(r, "/sync/all-items/movies/plantowatch")) { batidas[3]++; return strdup(PTW_FILMES); }
-  if (!strcmp(r, "/sync/all-items/shows/plantowatch"))  { batidas[4]++; return strdup(PTW_SERIES); }
+  if (!strcmp(r, "/sync/all-items/shows/plantowatch"))  { batidas[4]++; return strdup(ptwSeriesAtiva()); }
   // Anime e um terceiro tipo: /anime/<estado>, raiz "anime".
   if (!strncmp(r, "/sync/all-items/anime/", 22)) {
     batidas[8]++;
@@ -706,6 +709,35 @@ static void retomada(void) {
   assert(batidas[6] == 1 && !strcmp(ultimaRota, "/sync/playback/124"));
   assert(simkl_playback_remover("tt9999999") == 0);   // nao veio do Simkl
   OK("tirar da retomada: DELETE /sync/playback/124");
+}
+
+static void retomadaCheia(void) {
+  // Achado da revisao: 64 (= SMK_PLAY_MAX) nunca-iniciados VALIDOS na frente nao
+  // podem impedir quem tem historico de entrar — com o filtro dentro do
+  // parse, eles nao consomem slot nem teto.
+  static char grande[64 * 200 + 512];
+  CatItem v[12];
+  int n, i, profundo = 0, nunca = 0;
+  char *w = grande;
+  w += sprintf(w, "{\"shows\":[");
+  for (i = 0; i < 64; i++) // SMK_PLAY_MAX: teto interno de simkl.c
+    w += sprintf(w, "%s{\"status\":\"plantowatch\",\"next_to_watch\":\"S01E01\","
+      "\"show\":{\"title\":\"Nunca%d\",\"ids\":{\"imdb\":\"tt77%04d\"}}}",
+      i ? "," : "", i, 100 + i);
+  sprintf(w, ",{\"status\":\"plantowatch\",\"next_to_watch\":\"S02E01\","
+    "\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    "\"show\":{\"title\":\"Profundo\",\"ids\":{\"imdb\":\"tt12590299\"}}}]}");
+  PTW_SERIES_OVR = grande;
+  memset(batidas, 0, sizeof batidas);
+  n = simkl_continuar(v, 12);
+  PTW_SERIES_OVR = NULL;
+  assert(n > 0 && n <= 12);
+  for (i = 0; i < n; i++) {
+    profundo += !strcmp(v[i].imdb, "tt12590299:2:1");
+    nunca += !strncmp(v[i].imdb, "tt77", 4);
+  }
+  assert(profundo == 1); // o titulo com historico no fundo da fatia entra
+  assert(nunca == 0);    // e nenhum nunca-iniciado vem junto
 }
 
 static void maisMenos(void) {
@@ -1277,6 +1309,9 @@ int main(int argc, char **argv) {
   OK("o token nunca aparece no stdout do modulo");
   assert(deltaContado);
   OK("delta: the log counts the delta's items, a new one included");
+  // Por ultimo: a resposta inflada fica no cache sem afetar os demais cenarios.
+  retomadaCheia();
+  OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
   printf("simkl_cw: tudo ok\n");
   return 0;
 }
