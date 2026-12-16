@@ -64,6 +64,10 @@ espera "irmao absoluto"     "/stream/series/cnc:toon99:5.json"
 espera "irmao incoerente"   "/stream/series/kartoons:abc123:5.json"
 espera "irmaos opacos"      "/stream/series/kartoons:abc123:5.json"
 espera "anime"              "/stream/series/kitsu:41370:5.json"
+# duplicata contraditoria (as duas ordens) -> formato antigo; identica -> sinal vale
+espera "dup t:e primeiro"     "/stream/series/kartoons:abc123:5.json"
+espera "dup abs primeiro"     "/stream/series/kartoons:abc123:5.json"
+espera "dup identica"         "/stream/series/kartoons:abc123:1:5.json"
 
 # --- a base limpa NAO pode satisfazer a assercao central: sensibilidade ---
 linha_base=$(printf '%s\n' "$out_base" | grep "^cartoon irmaos t:e	")
@@ -74,6 +78,12 @@ case "$linha_base" in
     printf 'sensibilidade ok: base emite o formato antigo, head o corrigido\n' ;;
   *)
     printf 'FALHA base inesperada: %s\n' "$linha_base"; falha=1 ;;
+esac
+# controle: a duplicata identica tambem separa as revisoes (base: antigo)
+linha_dup=$(printf '%s\n' "$out_base" | grep "^dup identica	")
+case "$linha_dup" in
+  *"/stream/series/kartoons:abc123:5.json") : ;;
+  *) printf 'FALHA controle dup identica na base: %s\n' "$linha_dup"; falha=1 ;;
 esac
 
 [ "$falha" = 0 ] && printf 'PASS meta2stream851\n' || { printf 'FAIL meta2stream851\n'; exit 1; }

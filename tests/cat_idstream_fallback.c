@@ -28,6 +28,11 @@ static CatEp ep(int t, int e, const char *vid) {
   if (vid) snprintf(x.vid, sizeof x.vid, "%s", vid);
   return x;
 }
+static CatEp ep2(int t, int e, const char *vid) {
+  CatEp x = ep(t, e, vid);
+  x.vidFormatoConflito = 1;
+  return x;
+}
 
 int main(void) {
   char vid[96];
@@ -155,6 +160,15 @@ int main(void) {
     assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
     assert(!strcmp(vid, "kartoons:abc123:1:5"));
   }
+
+  // 11g. CONTRADICAO publicada no mesmo par (o parser marca vidFormatoConflito):
+  // o irmao contraditorio derruba a inferencia — comportamento anterior,
+  // mesmo havendo OUTRO irmao coerente.
+  { CatEp v[] = {ep(1, 4, "kartoons:abc123:1:4"), ep2(1, 2, "kartoons:abc123:1:2"), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 3);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11g par contraditorio:    %s\n", vid);
+    assert(!strcmp(vid, "kartoons:abc123:5")); }
 
   // 12. IMDb inalterado; especial nao-imdb continua sem invencao; filme inteiro
   { titulo("tt1234567", NULL, 0);

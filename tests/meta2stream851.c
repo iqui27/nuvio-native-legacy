@@ -284,13 +284,42 @@ static const char *META_JSON =
   "{\"season\":1,\"episode\":5,\"name\":\"Ep5 sem id\"}"
   "]}}";
 
+static void fluxoCorpo(const char *rotulo, const char *idSerie, const char *corpo);
 static void fluxo(const char *rotulo, const char *idSerie, const char *vid1, const char *vid4) {
-  char corpo[2048], vid[96];
+  char corpo[2048];
+  snprintf(corpo, sizeof corpo, META_JSON, idSerie, vid1, vid4);
+  fluxoCorpo(rotulo, idSerie, corpo);
+}
+
+// Duplicatas do MESMO par em formatos diferentes — nas duas ordens — e
+// controle de duplicata identica. O ep4 e o publicado duas vezes; o ep5
+// (sem id) e o que se toca. Irmao ep1 da o sinal coerente "t:e".
+static const char *DUP_TE_PRIMEIRO =
+  "{\"meta\":{\"id\":\"kartoons:abc123\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+  "{\"id\":\"kartoons:abc123:1:1\",\"season\":1,\"episode\":1},"
+  "{\"id\":\"kartoons:abc123:1:4\",\"season\":1,\"episode\":4},"
+  "{\"id\":\"kartoons:abc123:4\",\"season\":1,\"episode\":4},"
+  "{\"season\":1,\"episode\":5}]}}";
+static const char *DUP_ABS_PRIMEIRO =
+  "{\"meta\":{\"id\":\"kartoons:abc123\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+  "{\"id\":\"kartoons:abc123:1:1\",\"season\":1,\"episode\":1},"
+  "{\"id\":\"kartoons:abc123:4\",\"season\":1,\"episode\":4},"
+  "{\"id\":\"kartoons:abc123:1:4\",\"season\":1,\"episode\":4},"
+  "{\"season\":1,\"episode\":5}]}}";
+// controle: duplicata IDENTICA nao e contradicao — o sinal t:e vale
+static const char *DUP_IDENTICA =
+  "{\"meta\":{\"id\":\"kartoons:abc123\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+  "{\"id\":\"kartoons:abc123:1:1\",\"season\":1,\"episode\":1},"
+  "{\"id\":\"kartoons:abc123:1:4\",\"season\":1,\"episode\":4},"
+  "{\"id\":\"kartoons:abc123:1:4\",\"season\":1,\"episode\":4},"
+  "{\"season\":1,\"episode\":5}]}}";
+
+static void fluxoCorpo(const char *rotulo, const char *idSerie, const char *corpo) {
+  char vid[96];
   CatEp eps[8];
   CatItem c = {0};
-  snprintf(corpo, sizeof corpo, META_JSON, idSerie, vid1, vid4);
   int n = parsearEpisodios(corpo, eps, 8);
-  assert(n == 3);   // o parser de producao inclui o video sem id
+  assert(n >= 3);   // o parser de producao inclui o video sem id
   snprintf(c.imdb, sizeof c.imdb, "%s", idSerie);
   snprintf(c.tipo, sizeof c.tipo, "series");
   snprintf(c.titulo, sizeof c.titulo, "Ficticio");
@@ -315,5 +344,9 @@ int main(void) {
   fluxo("irmaos opacos", "kartoons:abc123", "x1", "y4");
   // ANIME: absoluto conhecido
   fluxo("anime", "kitsu:41370", "kitsu:41370:1", "kitsu:41370:4");
+  // DUPLICATAS contraditorias nas duas ordens + controle identico
+  fluxoCorpo("dup t:e primeiro", "kartoons:abc123", DUP_TE_PRIMEIRO);
+  fluxoCorpo("dup abs primeiro", "kartoons:abc123", DUP_ABS_PRIMEIRO);
+  fluxoCorpo("dup identica", "kartoons:abc123", DUP_IDENTICA);
   return 0;
 }

@@ -8546,6 +8546,14 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
     if (t >= 0 && !novo)
       for (int i = 0; i < n; i++)
         if (eps[i].temporada == t && eps[i].episodio == ne) {
+          // Duplicata com id DIFERENTE: o addon se contradiz para este par.
+          // Nada muda no id escolhido nem na deduplicacao — so se anota a
+          // contradicao, para que nenhum formato seja inferido dela.
+          // Duplicata identica (mesmo id) nao e contradicao.
+          { char vidDup[64] = "";
+            js_texto_raiz_em(p, f, "id", vidDup, sizeof vidDup);
+            if (vidDup[0] && eps[i].vid[0] && strcmp(vidDup, eps[i].vid))
+              eps[i].vidFormatoConflito = 1; }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;
           } else if (!parAmbiguo[i] && eps[i].tvdbEp <= 0 && tvdb > 0)

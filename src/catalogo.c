@@ -2485,6 +2485,9 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           int d1 = 0, d2 = 0, n1 = 0, n2 = 0;
           if (!irmao || !irmao->vid[0]) continue;
           if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
+          // O par veio publicado com ids contraditorios: o addon nao e fonte
+          // inequivoca de formato — conflito, comportamento de sempre.
+          if (irmao->vidFormatoConflito) { conflito = 1; break; }
           // Vid que enche o buffer pode ter sido CORTADO pelo parser no meio
           // de um numero ou de um sufixo — a forma visivel nao e a publicada.
           // Na duvida nao e evidencia nem conflito.
