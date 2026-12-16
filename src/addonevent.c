@@ -156,7 +156,9 @@ static int acrescentarSeg(char *dst, size_t cap, size_t *n, const char *s) {
   static const char HEX[] = "0123456789ABCDEF";
   const unsigned char *p = (const unsigned char *)(s ? s : "");
   for (; *p; p++) {
-    if (*n + (segLivre(*p) || *p == ' ' ? 1 : 3) >= cap) return 0;
+    // Espaco tambem vira tres bytes (%20); reservar um aqui transbordava o
+    // caminho quando o texto acabava perto do fim do buffer.
+    if (*n + (segLivre(*p) ? 1 : 3) >= cap) return 0;
     if (segLivre(*p)) dst[(*n)++] = (char)*p;
     else if (*p == ' ') { dst[(*n)++] = '%'; dst[(*n)++] = '2'; dst[(*n)++] = '0'; }
     else {
