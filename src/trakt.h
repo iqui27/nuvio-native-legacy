@@ -187,7 +187,8 @@ int  trakt_lista(const char *qual, CatItem *saida, int max);
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
 // antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
 // retornam um valor negativo.
-enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2,
+       TRAKT_LISTA_DESATUALIZADA = -3 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400

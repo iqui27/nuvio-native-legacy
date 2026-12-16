@@ -2732,7 +2732,14 @@ static int listaNucleo(const char *qual, CatItem **pv, int *cap, int cresce,
   }
   if (pag) *pag = paginas;
   if (total) *total = visto;
-  return historicoPedidoAtual(pedido) ? n : 0;
+  // GERACAO VELHA NAO E LISTA VAZIA (#639). Se a credencial/perfil/mapa virou
+  // no meio da leitura, esta resposta nao e autoridade nenhuma — devolver 0
+  // aqui era lido pelo chamador como "a conta esta vazia": a fileira da
+  // watchlist sumia inteira ate a proxima leitura boa, e os titulos da
+  // biblioteca "sumiam e voltavam sozinhos". Falha como qualquer outra: o
+  // chamador cai na copia guardada da sessao (o padrao de "series vistas"
+  // acima, que mantem a lista anterior).
+  return historicoPedidoAtual(pedido) ? n : TRAKT_LISTA_DESATUALIZADA;
 }
 
 static void listaLog(const char *qual, int n, int total, int paginas, int max) {
