@@ -33,7 +33,7 @@ else
   read -r -a sdk_cflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
   read -r -a sdk_libs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
   cflags+=("${sdk_cflags[@]}")
-  libs=("${sdk_libs[@]}" -pthread -lm -ldl)
+  libs=("${sdk_libs[@]}" -Wl,--wrap=time -pthread -lm -ldl)
 fi
 
 obj_dir="${F05_SHOT_OBJ_CACHE:-$work/obj}"

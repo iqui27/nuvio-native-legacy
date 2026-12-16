@@ -6768,6 +6768,12 @@ static void abrirEstiloPaginaDetalhe(void) {
   menu_definir_destino(MENU_AJUSTES);
 }
 
+static int appLembreteAdiado(void) {
+  return travaui_aberta() || travaui_pin_ativo() || g5ui_camada_bloqueante() ||
+         companionui_aberta() || home_sair_modal_aberto() ||
+         rewatchui_confirmar_aberta() || player_duracao_divergente_aberta();
+}
+
 void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
@@ -6955,7 +6961,9 @@ void app_evento(const SDL_Event *e) {
   if (avisos_evento(e)) return;
   // O CARTAO DO LEMBRETE DE PROGRAMA, em qualquer tela: com ele de pe as
   // setas laterais, o OK e o Voltar sao dele (ver guialembrete.h).
-  if (glem_evento(e)) return;
+  // Durante PIN/confirmacao (trava ou Guia), o lembrete fica adiado e nunca
+  // rouba teclas da camada bloqueante.
+  if (!appLembreteAdiado() && glem_evento(e)) return;
   // O CARTAO DO CELULAR (celbotao.h), aberto de qualquer campo de texto: come
   // o teclado todo ate fechar.
   if (pecatv_evento(e)) return;
@@ -12236,9 +12244,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     glem_canal_do_jogo(espcasar_canal);
     espcasar_passo(time(NULL));
-    { int adiar = travaui_aberta() || travaui_pin_ativo() || companionui_aberta() ||
-                  home_sair_modal_aberto() || rewatchui_confirmar_aberta() ||
-                  player_duracao_divergente_aberta();
+    { int adiar = appLembreteAdiado();
       glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
       dvr_passo();
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
@@ -12905,9 +12911,9 @@ void app_desenhar(Uint32 agora) {
     conquistas_aviso_desenhar();
   }
   // O cartao do lembrete fica acima do player e da tela: e um aviso com hora.
-  CAMADA_SE(glem_cartao_aberto());
+  CAMADA_SE(!appLembreteAdiado() && glem_cartao_aberto());
   if (!registro_aberto() && sessao_logada() && tela != TELA_LOGIN &&
-      tela != TELA_ESCOLHA_PERFIL)
+      tela != TELA_ESCOLHA_PERFIL && !appLembreteAdiado())
     glem_desenhar(agora);
   CAMADA_SE(recenviar_aberto());
   if (!registro_aberto()) recenviar_desenhar(agora);

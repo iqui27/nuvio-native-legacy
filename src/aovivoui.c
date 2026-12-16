@@ -89,7 +89,7 @@ static const char *icone(int b) {
     case AV_B_RECARREGAR: return "pl_rotate-ccw";
     case AV_B_FONTE: return "pl_layers";
     case AV_B_AOVIVO: return "aj_radio";
-    case AV_B_VOLTAR30: return "aj_skip-back";
+    case AV_B_VOLTAR30: return "pl_rotate-ccw";
     case AV_B_ASPECTO: return "pl_ratio";
     case AV_B_ULTIMO: return "pl_chevron-left";
     default: return NULL;

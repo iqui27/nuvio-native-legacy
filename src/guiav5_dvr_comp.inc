@@ -307,6 +307,7 @@ static void dvr_fmt_bytes(unsigned long long bytes,char *out,size_t cap){
   if((double)bytes>=gb)snprintf(out,cap,"%.1f GB",(double)bytes/gb);
   else if((double)bytes>=10.0*mb)snprintf(out,cap,"%.0f MB",(double)bytes/mb);
   else snprintf(out,cap,"%.1f MB",(double)bytes/mb);
+  plrui_decimal(out);
 }
 static void dvr_fmt_espaco_par(unsigned long long livre,unsigned long long total,char *out,size_t cap){
   const double gb=1024.0*1024.0*1024.0,mb=1024.0*1024.0;
@@ -318,6 +319,8 @@ static void dvr_fmt_espaco_par(unsigned long long livre,unsigned long long total
     snprintf(sl,sizeof sl,"%.0f MB",(double)livre/mb);
     snprintf(st,sizeof st,"%.0f MB",(double)total/mb);
   }
+  plrui_decimal(sl);
+  plrui_decimal(st);
   snprintf(out,cap,i18n("%s livres de %s"),sl,st);
 }
 /* Espaco em disco real da pasta DVR; 0 se volume ausente (nunca inferir). */

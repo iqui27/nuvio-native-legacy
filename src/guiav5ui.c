@@ -3370,6 +3370,8 @@ static void gv_go(const char *name){
   }else{
     if(strcmp(gv_pagina,name))gv_pag_t=0;
     snprintf(gv_pagina,sizeof gv_pagina,"%s",name);gv_npilha=0;
+    gd_ilha_est.ativa=0;gd_ilha_est.abrindo=0;gv_sai[0]=0;gv_sai_t=0;
+    gd_folha_troca_reset();gd_ilha_troca=0;
   }
   go(name);
   if(!strcmp(name,"opcoes")){gv_ok_desde=0;gd_aj_rolar=gd_aj_rolar_v=0;memset(gd_op_h,0,sizeof gd_op_h);gd_op_fim=0;
@@ -3384,7 +3386,7 @@ static void gv_go(const char *name){
     toquerol_limpar(&gv_aj_touch);
 #endif
   }
-  focus=!strcmp(name,"ajustes")?1940:-1;
+  focus=!strcmp(name,"ajustes")?1940:!strcmp(name,"opcoes")?5100:-1;
   if((gv_zone==5||gv_zone==4)&&!gv_overlay_nome(name))focus=f0;   /* a tab keeps its focus */
   if(!strcmp(name,"dock"))gv_zone=1;
   if(!strcmp(name,"categorias"))gv_side_enter();
@@ -3409,9 +3411,12 @@ static void gv_abrir(const char *name){
     gv_folha_t=0;gv_folha_t_ult=0;gv_veu_raw=0;gd_folha_troca_reset();gd_ilha_troca=0;
     if(gv_ilha_nome(name)){f05_ilha_iniciar_abrir(&gd_ilha_est,gv_reduzir_movimento());gd_ilha_sync_est();}
     if(!strcmp(name,"ajustes")){gv_aj_sub=0;gv_gfolha.ok=0;focus=1940;}
+    else if(!strcmp(name,"opcoes")){focus=5100;}
     return;
   }
   snprintf(gv_pagina,sizeof gv_pagina,"%s",name);
+  gd_ilha_est.ativa=0;gd_ilha_est.abrindo=0;gv_sai[0]=0;gv_sai_t=0;
+  gd_folha_troca_reset();gd_ilha_troca=0;
   gv_pag_t=0;gv_tdesl=0;gv_tfoc=0;gv_tmin=0;gv_pfoco=-1;gv_side_t=0;gd_lado_red_t=0;gd_lado_alfa=0;gd_lado_dx=0;
   gv_zone=!strcmp(name,"cartoes")?6:0;gv_side_open=0;gv_exit_armed=0;gv_prev_trava[0]=0;
   focus=-1;   /* o foco da tela anterior nao vira pilula: OK na linha sintoniza */
@@ -4118,4 +4123,14 @@ static void gv_tick(void){
   if(gv_numero[0]&&gv_numero_desde&&SDL_GetTicks()-gv_numero_desde>=GD_IRCANAL_MS){
     gv_numero_confirmar();
   }
+}
+
+/* Camada bloqueante (PIN parental ou confirmacao explicita no Guia):
+ * enquanto ativa, o lembrete E-04 e adiado e nao intercepta teclado. */
+int g5ui_camada_bloqueante(void){
+  if(!g5ui_active())return 0;
+  if(!strcmp(screen,"parental-pin")||!strcmp(screen,"parental-desbloqueio"))return 1;
+  if(!strcmp(screen,"dvr-lista")&&dvr_conf_ativo)return 1;
+  if(!strcmp(screen,"fontes-gerenciar")&&sources_remove>=0)return 1;
+  return 0;
 }

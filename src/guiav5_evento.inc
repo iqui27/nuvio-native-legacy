@@ -537,6 +537,7 @@ static void gs_watch_step(void) {
       gs_watch_add(id, name, base, logo, confirmed);
     }
   }
+  gs_watch_sync_active();
 }
 
 static void gs_event_open_origem(const EspEvento *e, int open_details, int tab, int origin_kind, GfxRect origin_rect) {
@@ -575,18 +576,20 @@ static void gs_event_open_origem(const EspEvento *e, int open_details, int tab, 
 
   guia_carregar();
   epg_iniciar();
+  gs_watch_pending_id[0] = 0;
+  gs_watch_pending_name[0] = 0;
+  gs_watch_pending_close = 0;
   gs_watch_step();
 
-  /* Track active channel for C-08 check mark and shared video detection. */
-  char cid[128] = "";
-  if (espcasar_resolver_canal_preferido(e, cid, sizeof cid, NULL, 0, NULL, 0)) {
-    snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", cid);
-  } else if (gs_watch_n > 0) {
-    snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", gs_watch[0].id);
-  } else {
-    gs_watch_active_id[0] = 0;
+  /* gs_watch_active_id is synced strictly from real confirmed playback inside gs_watch_step(). */
+  char targetCid[128] = "";
+  if (gs_watch_active_id[0]) {
+    snprintf(targetCid, sizeof targetCid, "%s", gs_watch_active_id);
+  } else if (!espcasar_resolver_canal_preferido(e, targetCid, sizeof targetCid, NULL, 0, NULL, 0) &&
+             gs_watch_n > 0) {
+    snprintf(targetCid, sizeof targetCid, "%s", gs_watch[0].id);
   }
-  gs_mc_mesma_fonte = (prevCh[0] && gs_watch_active_id[0] && !strcmp(prevCh, gs_watch_active_id)) ? 1 : 0;
+  gs_mc_mesma_fonte = (prevCh[0] && targetCid[0] && gs_watch_id_match(prevCh, targetCid)) ? 1 : 0;
 
   int sp = gs_sport_id(e->modalidade);
   if (sp >= 0 && e->ligaId[0]) {
@@ -1027,7 +1030,7 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, 
                  i18n(j == 0 ? "Principal" : "Alternativa"),
                  i18n(gs_watch[j].confirmed ? "Confirmado na grade" : "Emissora oficial"));
         gs_tx(TXT_ILHA_SUB, desc, NV_C_GLASS_FG_66, x + 34.0f, ry + 28.0f, w - 180.0f);
-        int isAct = gs_watch_active_id[0] ? !strcmp(gs_watch[j].id, gs_watch_active_id) : (j == 0);
+        int isAct = gs_watch_active_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_active_id) : 0;
         if (isAct) {
           TxtLinha al = txt_linha_bruta(TXT_ILHA_SUB, i18n("Em exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
           txt_desenhar(al, x + w - (float)al.w, ry + 14.0f);
@@ -1071,7 +1074,7 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
   gs_tx(TXT_ILHA_CORPO, gs_kickoff[0] ? gs_kickoff : "–", NV_C_GLASS_FG_88, c1.x + 26.0f, c1.y + 72.0f, c1.w - 52.0f);
   gs_tx(TXT_ILHA_SUB, gs_venue[0] ? gs_venue : i18n("Horário local"), NV_C_GLASS_FG_66, c1.x + 26.0f, c1.y + 114.0f, c1.w - 52.0f);
 
-  /* Card 2: Teams / recent form summary */
+  /* Card 2: Teams / recent form chronological V/E/D badges (P2-09) */
   GfxRect c2 = {mx + cw + gap, cy, cw, ch};
   gs_cor(c2, (float)NV_R_CONTAINER, NV_C_GLASS_SOLID, 0.92f);
   gs_anel(c2, (float)NV_R_CONTAINER, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
@@ -1079,12 +1082,19 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
   gs_tx(TXT_ILHA_CORPO, i18n("Resultados"), NV_C_GLASS_FG_88, c2.x + 54.0f, c2.y + 24.0f, c2.w - 78.0f);
   for (int p = 0; p < e->nParticipantes && p < 2; p++) {
     float ry = c2.y + 74.0f + (float)p * 64.0f;
+    char form[5];
+    int nf = spoiler ? 0 : gs_team_recent_form(e->participantes[p].nome, form);
+    float badgesW = nf > 0 ? ((float)nf * 32.0f + (float)(nf - 1) * 8.0f + 16.0f) : 0.0f;
     gs_team(&e->participantes[p], sport, c2.x + 26.0f, ry, 40.0f);
-    gs_tx(TXT_ILHA_CORPO, e->participantes[p].nome, NV_C_GLASS_FG, c2.x + 78.0f, ry + 8.0f, c2.w - 110.0f);
+    gs_tx(TXT_ILHA_CORPO, e->participantes[p].nome, NV_C_GLASS_FG,
+          c2.x + 78.0f, ry + 8.0f, c2.w - 104.0f - badgesW);
+    if (nf > 0) {
+      float bx = c2.x + c2.w - 24.0f - ((float)nf * 32.0f + (float)(nf - 1) * 8.0f);
+      gs_draw_form_badges(form, nf, bx, ry + 4.0f, 32.0f, 8.0f, 8.0f);
+    }
   }
-  (void)spoiler;
 
-  /* Card 3: Where to watch */
+  /* Card 3: Where to watch (non-duplicate action button label, P3-13) */
   GfxRect c3 = {mx + (cw + gap) * 2.0f, cy, cw, ch};
   gs_cor(c3, (float)NV_R_CONTAINER, NV_C_GLASS_SOLID, 0.92f);
   gs_anel(c3, (float)NV_R_CONTAINER, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
@@ -1096,7 +1106,9 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
     const char *chTxt = hasC ? dnome : (e->nEmissoras ? e->emissoras[0] : i18n("Nenhum canal encontrado para este evento"));
     gs_tx(TXT_ILHA_NOME, chTxt, NV_C_GLASS_FG, c3.x + 26.0f, c3.y + 64.0f, c3.w - 52.0f);
     if (interactive && alpha > 0.7f) {
-      gs_sheet_btn(2095, i18n("Onde assistir"), "aj_tv", c3.x + 26.0f, c3.y + 148.0f, 224.0f, 0);
+      const char *chBtn = i18n("Trocar canal");
+      float bwCh = fmaxf(196.0f, gs_sheet_btn_w(chBtn, "aj_tv"));
+      gs_sheet_btn(2095, chBtn, "aj_tv", c3.x + 26.0f, c3.y + 148.0f, bwCh, 0);
     }
   }
   gfx_opacidade_grupo = og;
@@ -1164,9 +1176,16 @@ static void gs_event_draw(void) {
     if (t > 0.3f) copyW = fminf(copyW, 820.0f * sx);
 
     char boundId[128], boundNome[160];
+    const char *actNome = NULL;
+    if (gs_watch_active_id[0]) {
+      for (int j = 0; j < gs_watch_n; j++) {
+        if (gs_watch_id_match(gs_watch[j].id, gs_watch_active_id)) { actNome = gs_watch[j].name; break; }
+      }
+    }
     int hasBound = espcasar_resolver_canal_preferido(e, boundId, sizeof boundId,
                                                      boundNome, sizeof boundNome, NULL, 0);
-    const char *srcLabel = hasBound ? boundNome
+    const char *srcLabel = actNome ? actNome
+                          : hasBound ? boundNome
                           : gs_watch_n ? gs_watch[0].name
                           : e->nEmissoras ? e->emissoras[0] : "";
     const char *stFallback = e->estado == 1 ? i18n("Ao vivo")
@@ -1249,45 +1268,60 @@ static void gs_event_draw(void) {
       gfx_opacidade_grupo = ogDet;
     }
 
-    /* Action buttons along bottom of glass card (C-01, C-02..05, C-06, C-07) */
+    /* Action buttons along bottom of glass card (C-01, C-02..05, C-06, C-07)
+     * Dynamic text-measured widths prevent truncation (F05-P1-10) and collapsed live C-01
+     * wraps secondary actions onto Row 2 so ZERO button collides with x=720 video (F05-P0-03)! */
     float actY = my + botY - 82.0f;
     float ax = copyX;
     float gap = 12.0f * sx;
     int isOpen = (gs_mc_fase == GS_MC_T0B) || (gs_mc_fase == GS_MC_T12 && gs_morph_rampa.alvo == 1);
+    const char *detTxt = i18n(isOpen ? "Recolher" : "Detalhes");
+    const char *detIc = isOpen ? "aj_chevron-up" : "aj_chevron-down";
+    const char *folTxt = i18n(gs_follow_state && gs_follow_state(e) ? "Seguindo" : "Seguir");
     if (e->estado == 2) {
       /* C-07 Finished: NO Follow, NO Remind, NO Watch Live -> Details / Close only */
-      gs_sheet_btn(2094, i18n(isOpen ? "Recolher" : "Detalhes"),
-                   isOpen ? "aj_chevron-up" : "aj_chevron-down", ax, actY, 178.0f * sx, 0);
+      float bwDet = fmaxf(164.0f, gs_sheet_btn_w(detTxt, detIc));
+      gs_sheet_btn(2094, detTxt, detIc, ax, actY, bwDet, 0);
     } else if (e->estado == 0 && e->inicio > time(NULL)) {
-      /* C-06 Future: Lembrar-me -> Assistir (when valid) -> Seguir -> Detalhes */
-      gs_sheet_btn(2088, i18n(gs_event_reminder_idx(e) >= 0 ? "Lembrete ativo" : "Lembrar-me"),
-                   "aj_bell", ax, actY, 186.0f * sx, 0);
-      ax += 186.0f * sx + gap;
+      /* C-06 Future: Lembrar-me -> Assistir (when valid) -> Seguir -> Detalhes (fits cleanly left of x=852) */
+      const char *remTxt = i18n(gs_event_reminder_idx(e) >= 0 ? "Lembrete ativo" : "Lembrar-me");
+      float bwRem = fmaxf(184.0f, gs_sheet_btn_w(remTxt, "aj_bell"));
+      float bwPlay = fmaxf(142.0f, gs_sheet_btn_w(i18n("Assistir"), "pl_play-f"));
+      float bwFol = fmaxf(132.0f, gs_sheet_btn_w(folTxt, "aj_star"));
+      float bwDet = fmaxf(152.0f, gs_sheet_btn_w(detTxt, detIc));
+      gs_sheet_btn(2088, remTxt, "aj_bell", ax, actY, bwRem, 0);
+      ax += bwRem + gap;
       if (gs_watch_n > 0) {
-        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, actY, 152.0f * sx, 0);
-        ax += 152.0f * sx + gap;
+        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, actY, bwPlay, 0);
+        ax += bwPlay + gap;
       }
       if (gs_follow_action) {
-        gs_sheet_btn(2089, i18n(gs_follow_state && gs_follow_state(e) ? "Seguindo" : "Seguir"),
-                     "aj_star", ax, actY, 154.0f * sx, 0);
-        ax += 154.0f * sx + gap;
+        gs_sheet_btn(2089, folTxt, "aj_star", ax, actY, bwFol, 0);
+        ax += bwFol + gap;
       }
-      gs_sheet_btn(2094, i18n(isOpen ? "Recolher" : "Detalhes"),
-                   isOpen ? "aj_chevron-up" : "aj_chevron-down", ax, actY, 174.0f * sx, 0);
+      gs_sheet_btn(2094, detTxt, detIc, ax, actY, bwDet, 0);
     } else {
       /* C-01 / C-02..05 Live: Assistir -> Recolher/Detalhes -> Onde assistir -> Seguir */
+      float bwPlay = fmaxf(148.0f, gs_sheet_btn_w(i18n("Assistir"), "pl_play-f"));
+      float bwDet = fmaxf(160.0f, gs_sheet_btn_w(detTxt, detIc));
+      float bwWatch = fmaxf(198.0f, gs_sheet_btn_w(i18n("Onde assistir"), "aj_tv"));
+      float bwFol = fmaxf(136.0f, gs_sheet_btn_w(folTxt, "aj_star"));
+      int twoRows = (!isOpen && t < 0.25f);
+      float row1Y = twoRows ? (actY - 62.0f) : actY;
       if (gs_watch_n > 0) {
-        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, actY, 156.0f * sx, 0);
-        ax += 156.0f * sx + gap;
+        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, row1Y, bwPlay, 0);
+        ax += bwPlay + gap;
       }
-      gs_sheet_btn(2094, i18n(isOpen ? "Recolher" : "Detalhes"),
-                   isOpen ? "aj_chevron-up" : "aj_chevron-down", ax, actY, 174.0f * sx, 0);
-      ax += 174.0f * sx + gap;
-      gs_sheet_btn(2095, i18n("Onde assistir"), "aj_tv", ax, actY, 206.0f * sx, 0);
-      ax += 206.0f * sx + gap;
+      gs_sheet_btn(2094, detTxt, detIc, ax, row1Y, bwDet, 0);
+      if (twoRows) {
+        ax = copyX;
+      } else {
+        ax += bwDet + gap;
+      }
+      gs_sheet_btn(2095, i18n("Onde assistir"), "aj_tv", ax, actY, bwWatch, 0);
+      ax += bwWatch + gap;
       if (gs_follow_action && e->estado <= 1) {
-        gs_sheet_btn(2089, i18n(gs_follow_state && gs_follow_state(e) ? "Seguindo" : "Seguir"),
-                     "aj_star", ax, actY, 150.0f * sx, 0);
+        gs_sheet_btn(2089, folTxt, "aj_star", ax, actY, bwFol, 0);
       }
     }
   }

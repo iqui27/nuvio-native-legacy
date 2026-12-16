@@ -560,11 +560,11 @@ static void glem_desenharCorpo_(Uint32 agora) {
         }
         if (autoModo) {
           int seg = f05_t10_segundos((int)elapsed);
-          char cnt[24];
+          char cnt[48];
           TxtLinha tc;
-          snprintf(cnt, sizeof cnt, i18n("%d s"), seg);
-          tc = txt_linha(TXT_G18M, cnt, (int)(ar * 255.0f), (int)(ag * 255.0f),
-                         (int)(ab * 255.0f), 255);
+          snprintf(cnt, sizeof cnt, i18n("A seguir em %d s"), seg);
+          tc = txt_linha_bruta(TXT_G18M, cnt, (int)(ar * 255.0f), (int)(ag * 255.0f),
+                               (int)(ab * 255.0f), 255);
           txt_desenhar_alpha(tc, xIn + wIn - (float)tc.w, yBlk + 20.0f, contA);
           txtMaxW -= (float)tc.w + 16.0f;
         }
@@ -577,15 +577,15 @@ static void glem_desenharCorpo_(Uint32 agora) {
             char pref[180];
             TxtLinha tLiga, tCanal;
             float canalMax;
-            snprintf(pref, sizeof pref, "%s \xc2\xb7 ", ev->liga);
+            snprintf(pref, sizeof pref, "%s \xc2\xb7", ev->liga);
             tLiga = txt_linha_corta_bruta(TXT_G18R, pref, GFX_TOK_BYTES(NV_C_GLASS_MUT),
                                           255, txtMaxW * 0.62f);
             txt_desenhar_alpha(tLiga, txtX, yBlk + 38.0f, contA);
-            canalMax = txtMaxW - (float)tLiga.w;
+            canalMax = txtMaxW - (float)tLiga.w - 8.0f;
             if (canalMax > 24.0f) {
               tCanal = txt_linha_corta_bruta(TXT_G18M, aNome, (int)(ar * 255.0f),
                                              (int)(ag * 255.0f), (int)(ab * 255.0f), 255, canalMax);
-              txt_desenhar_alpha(tCanal, txtX + (float)tLiga.w, yBlk + 38.0f, contA);
+              txt_desenhar_alpha(tCanal, txtX + (float)tLiga.w + 8.0f, yBlk + 38.0f, contA);
             }
           } else if (aNome[0]) {
             TxtLinha tSub = txt_linha_corta_bruta(TXT_G18R, aNome, GFX_TOK_BYTES(NV_C_GLASS_MUT),

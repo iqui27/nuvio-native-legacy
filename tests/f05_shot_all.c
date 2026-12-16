@@ -225,9 +225,42 @@ __attribute__((weak)) void ajustes_definir_guia_transparente(int v) { shot_trans
 #undef buscar
 #undef ordem
 
+#include "player.h"
+#include "video.h"
+static int shot_c08_play_on = 0;
+static char shot_c08_play_id[128] = "";
+static int shot_player_aberto_fn(void) { return shot_c08_play_on ? 1 : player_aberto(); }
+static int shot_player_mini_fn(void) { return shot_c08_play_on ? 1 : player_mini_no_guia_ativo(); }
+static int shot_player_carregando_fn(void) { return shot_c08_play_on ? 0 : player_carregando(); }
+static const char *shot_player_id_canal_fn(void) { return shot_c08_play_on ? shot_c08_play_id : player_id_canal(); }
+static int shot_video_pronto_fn(void) { return shot_c08_play_on ? 1 : video_pronto(); }
+static int shot_video_falhou_fn(void) { return shot_c08_play_on ? 0 : video_falhou(); }
+
+#define player_aberto shot_player_aberto_fn
+#define player_mini_no_guia_ativo shot_player_mini_fn
+#define player_carregando shot_player_carregando_fn
+#define player_id_canal shot_player_id_canal_fn
+#define video_pronto shot_video_pronto_fn
+#define video_falhou shot_video_falhou_fn
 #include "../src/guiav5ui.c"
+#undef player_aberto
+#undef player_mini_no_guia_ativo
+#undef player_carregando
+#undef player_id_canal
+#undef video_pronto
+#undef video_falhou
 
 #undef time
+#if !defined(__APPLE__)
+extern time_t __real_time(time_t *t);
+time_t __wrap_time(time_t *t) {
+  if (shot_agora) {
+    if (t) *t = shot_agora;
+    return shot_agora;
+  }
+  return __real_time(t);
+}
+#endif
 #undef epg_casar
 #undef epg_fonte_estado
 #undef pthread_create
@@ -576,19 +609,19 @@ static void semear_guia(int com_epg, int tres_fontes) {
     }
   }
 
-  nLtvF = tres_fontes ? 3 : 1;
+  (void)tres_fontes;
+  /* G-15: 1 provedor real; gd_saude_montar() acrescenta EPG publico (iptv-org) e Manual sem duplicar (F05-P1-03). */
+  nLtvF = 1;
   memset(ltvF, 0, sizeof ltvF);
-  static const char *fn[3] = {"Nuvio Prime IPTV", "EPG Público (iptv-org)", "Manual"};
-  for (int f = 0; f < nLtvF; f++) {
-    ltvF[f].tipo = LTV_M3U;
-    ltvF[f].base = "fixture";
-    ltvF[f].saude = LTV_SAUDE_OK;
-    snprintf(ltvF[f].chave, sizeof ltvF[f].chave, "fixture%d", f);
-    snprintf(ltvF[f].nome, sizeof ltvF[f].nome, "%s", fn[f]);
-    ltvF[f].nCanais = f == 0 ? 1419 : f == 1 ? 1419 : 12;
-    ltvF[f].epgCom = f == 0 ? 1392 : f == 1 ? 88 : 12;
-    ltvF[f].atualizada = (long long)(shot_agora - 4 * 60);
-  }
+  ltvF[0].tipo = LTV_M3U;
+  ltvF[0].base = "fixture";
+  ltvF[0].saude = LTV_SAUDE_OK;
+  snprintf(ltvF[0].chave, sizeof ltvF[0].chave, "fixture0");
+  snprintf(ltvF[0].nome, sizeof ltvF[0].nome, "Nuvio Prime IPTV");
+  ltvF[0].nCanais = 1419;
+  ltvF[0].epgCom = com_epg ? 1392 : 0;
+  ltvF[0].atualizada = (long long)(shot_agora - 4 * 60);
+  cobFeita = com_epg ? 1 : 0;
   fontesOk = cacheLido = 1;
   perfilPrefs = perfis_ativo();
   estado = G_PRONTO;
@@ -598,6 +631,7 @@ static void semear_guia(int com_epg, int tres_fontes) {
 
 static void base_guia(const char *pagina) {
   g5ui_open(pagina);
+  gd_ilha_est.ativa = 0; gd_ilha_est.abrindo = 0; gd_caps.ok = 0;
   gv_npilha = 0; gv_sai[0] = 0; gv_sai_t = 0;
   gv_side_open = 0; gv_side = 0; gv_side_t = 0;
   gd_doca_alta = 0; gd_doca_p = 0; gd_doca_fade = 1;
@@ -748,7 +782,7 @@ static void semear_esportes(void) {
   snprintf(catalogo[2].liga.nome, sizeof catalogo[2].liga.nome, "NBA");
   snprintf(catalogo[2].liga.logo, sizeof catalogo[2].liga.logo, "%s", art_team[3]);
 
-  catalogo[3].modalidade = 3;
+  catalogo[3].modalidade = 7;
   snprintf(catalogo[3].liga.id, sizeof catalogo[3].liga.id, "f1");
   snprintf(catalogo[3].liga.nome, sizeof catalogo[3].liga.nome, "Formula 1");
   snprintf(catalogo[3].liga.logo, sizeof catalogo[3].liga.logo, "%s", art_team[4]);
@@ -791,17 +825,18 @@ static void semear_esportes(void) {
   rowCache[2] = (EspRowCache){.linha = 2, .n = 1, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(1, sizeof *eventos)};
   memcpy(rowCache[2].eventos, &eventos[5], 1 * sizeof *eventos);
 
-  nClassif = 4;
+  nClassif = 5;
   classifEstado = 1;
   classifModalidade = 0;
-  snprintf(classifLiga, sizeof classifLiga, "eng.1");
+  snprintf(classifLiga, sizeof classifLiga, "eng.fa");
   classifIdioma = ajustes_idioma();
   classifDesde = now;
   memset(classif, 0, sizeof classif);
-  classif[0] = (EspClassif){ .id = "liv", .nome = "Liverpool", .pos = 1, .jogos = 10, .vitorias = 8, .empates = 1, .derrotas = 1, .saldo = 15, .pontos = 25 };
-  classif[1] = (EspClassif){ .id = "ars", .nome = "Arsenal",   .pos = 2, .jogos = 10, .vitorias = 7, .empates = 2, .derrotas = 1, .saldo = 12, .pontos = 23 };
-  classif[2] = (EspClassif){ .id = "che", .nome = "Chelsea",   .pos = 3, .jogos = 10, .vitorias = 6, .empates = 2, .derrotas = 2, .saldo =  9, .pontos = 20 };
-  classif[3] = (EspClassif){ .id = "eve", .nome = "Everton",   .pos = 4, .jogos = 10, .vitorias = 5, .empates = 3, .derrotas = 2, .saldo =  5, .pontos = 18 };
+  classif[0] = (EspClassif){ .id = "liv", .nome = "Liverpool",  .pos = 1, .jogos = 10, .vitorias = 8, .empates = 1, .derrotas = 1, .saldo = 15, .pontos = 25 };
+  classif[1] = (EspClassif){ .id = "ars", .nome = "Arsenal",    .pos = 2, .jogos = 10, .vitorias = 7, .empates = 2, .derrotas = 1, .saldo = 12, .pontos = 23 };
+  classif[2] = (EspClassif){ .id = "che", .nome = "Chelsea",    .pos = 3, .jogos = 10, .vitorias = 6, .empates = 2, .derrotas = 2, .saldo =  9, .pontos = 20 };
+  classif[3] = (EspClassif){ .id = "eve", .nome = "Everton",    .pos = 4, .jogos = 10, .vitorias = 5, .empates = 3, .derrotas = 2, .saldo =  5, .pontos = 18 };
+  classif[4] = (EspClassif){ .id = "sev", .nome = "Sevilla FC", .pos = 5, .jogos = 10, .vitorias = 5, .empates = 2, .derrotas = 3, .saldo =  4, .pontos = 17 };
 
   nStats = 5;
   statsModalidade = 0;
@@ -1058,6 +1093,7 @@ int main(int argc, char **argv) {
   gd_vivo_fixture = 1;
 
   semear_guia(1, 0);
+  semear_dvr(1);
   semear_esportes();
   semear_vod();
   prog_definir_relogio(shot_prog_relogio);
@@ -1066,11 +1102,21 @@ int main(int argc, char **argv) {
    * 1. GUIA & DOCA (G-01, G-02, G-04, G-07, G-08, G-10, G-11, G-14, G-15)
    * ========================================================================= */
   if (quer("G-01")) { base_guia("grade"); captura_guia(w, dir, "G-01", 40); }
-  if (quer("G-02")) { base_guia("cartoes"); gv_zone = 6; gd_cart_lado = 0; gv_card = 2; captura_guia(w, dir, "G-02", 40); }
+  if (quer("G-02")) {
+    /* G-02 (hRnRR): Grade com doca alta (y=147) e foco na celula ao vivo (F05-P0-01). */
+    base_guia("grade");
+    gd_doca_alta = 1;
+    gd_doca_p = 1.0f;
+    gd_doca_rampa.p = 1.0;
+    gd_doca_rampa.alvo = 1;
+    gv_zone = 0;
+    gv_lin = 0;
+    captura_guia(w, dir, "G-02", 40);
+  }
   if (quer("G-04")) {
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5101);
+    abre_folha("opcoes", 5100);
     captura_guia(w, dir, "G-04", 45);
   }
   if (quer("G-07")) {
@@ -1149,19 +1195,17 @@ int main(int argc, char **argv) {
     osd.epg.progresso = 33.0f / 65.0f;
 
     if (quer("D-05")) {
-      osd.pausado = 0;
+      /* D-05 (GB1bq): sessao pausada com selo Pausado e foco em Retomar (F05-P1-04). */
+      osd.pausado = 1;
       osd.atrasoS = 134;
       osd.janelaS = 1800;
       osd.tsUsbEstado = 1;
-      osd.nBotoes = 7;
+      osd.nBotoes = 4;
       osd.botoes[0] = AV_B_PAUSA;
       osd.botoes[1] = AV_B_VOLTAR30;
       osd.botoes[2] = AV_B_AOVIVO;
       osd.botoes[3] = AV_B_GUIA;
-      osd.botoes[4] = AV_B_FAV;
-      osd.botoes[5] = AV_B_AUDIO;
-      osd.botoes[6] = AV_B_INFO;
-      osd.foco = 1;
+      osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
         glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
@@ -1173,16 +1217,16 @@ int main(int argc, char **argv) {
       }
     }
     if (quer("D-06")) {
+      /* D-06 (K5fgf): sem USB, exibe Pausar, Guia, Canal +, Canal - (P2-03). */
       osd.pausado = 0;
       osd.atrasoS = 0;
       osd.janelaS = 0;
       osd.tsUsbEstado = 2; /* Sem USB: icone aj_usb + aviso padronizado */
-      osd.nBotoes = 5;
+      osd.nBotoes = 4;
       osd.botoes[0] = AV_B_PAUSA;
       osd.botoes[1] = AV_B_GUIA;
-      osd.botoes[2] = AV_B_FAV;
-      osd.botoes[3] = AV_B_AUDIO;
-      osd.botoes[4] = AV_B_INFO;
+      osd.botoes[2] = AV_B_PROX;
+      osd.botoes[3] = AV_B_ANT;
       osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
@@ -1214,7 +1258,7 @@ int main(int argc, char **argv) {
     glem_teste_autosintonia("Everton × Sevilla FC", "BBC One HD", "c103", t0);
     assert(glem_cartao_aberto() && glem_teste_foco() == 1);
     for (int f = 1; f <= 30; f++) {
-      Uint32 cur = t0 + (Uint32)(f * 66);
+      Uint32 cur = t0 + (Uint32)(f == 30 ? 2000 : f * 66);
       glem_passo(0.016f, cur);
       SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
       glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
@@ -1230,8 +1274,20 @@ int main(int argc, char **argv) {
    * 3. MULTIVIEW, DVR & COMPANION (M-01..03, M-06, D-01, D-01-confirm, D-02, D-04a, D-04c)
    * ========================================================================= */
   if (quer("M-01")) { semear_multiview(2); captura_guia(w, dir, "M-01", 35); }
-  if (quer("M-02")) { semear_multiview(3); captura_guia(w, dir, "M-02", 35); }
-  if (quer("M-03")) { semear_multiview(4); captura_guia(w, dir, "M-03", 35); }
+  if (quer("M-02")) {
+    /* M-02 (AiYeE): foco no quadro B (1) enquanto audio segue no quadro A (0) (P2-04). */
+    semear_multiview(3);
+    mv_main = 0;
+    focus = 1;
+    captura_guia(w, dir, "M-02", 35);
+  }
+  if (quer("M-03")) {
+    /* M-03 (yRNV4): foco + audio no quadro C (2) (P2-04). */
+    semear_multiview(4);
+    mv_main = 2;
+    focus = 2;
+    captura_guia(w, dir, "M-03", 35);
+  }
   if (quer("M-06")) {
     semear_multiview(3);
     mv_target = 1;
@@ -1331,12 +1387,14 @@ int main(int argc, char **argv) {
   }
   if (quer("E-03")) {
     semear_esportes();
+    gs_definir_sem_spoiler(1); /* wzUDl: Ocultar placares = Sim (P2-06) */
     g5ui_open("esportes-ligas");
     for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
     focus = 2002;
     gv_event(SDLK_RETURN, 0); /* abre E-03 T5 */
     captura_guia(w, dir, "E-03", 55);
     gv_event(SDLK_ESCAPE, 0);
+    gs_definir_sem_spoiler(0);
   }
   if (quer("C-01") || quer("C-03")) {
     semear_esportes();
@@ -1354,6 +1412,8 @@ int main(int argc, char **argv) {
       gv_event(SDLK_DOWN, 0);  /* Resumo (2090) */
       gv_event(SDLK_RIGHT, 0); /* Estatisticas (2091) - instantaneo 0ms */
       assert(focus == 2091 && gs_tab == 1);
+      gv_event(SDLK_DOWN, 0);  /* QEfKv: foca ^ Recolher (2094) na aba Estatisticas (P2-08) */
+      assert(focus == 2094 && gs_tab == 1);
       captura_guia(w, dir, "C-03", 20);
     }
   }
@@ -1366,21 +1426,27 @@ int main(int argc, char **argv) {
     captura_guia(w, dir, "C-06", 45);
   }
   if (quer("C-08")) {
+    /* C-08 (ZimJT): aberto sobre Match Center (previa 852,188,1020,416), com canal
+     * realmente confirmado no player pelo caminho real de Codex P2 (F05-P1-11). */
     semear_esportes();
     g5ui_open("esportes-ligas");
-    focus = 2070;
-    gv_event(SDLK_RETURN, 0);
-    focus = 3240;
-    gv_event(SDLK_RETURN, 0);
-    for (int f = 0; f < 45; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(8); }
-    focus = 3130; /* Onde assistir a esquerda da previa intacta */
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    gs_event_open_origem(&eventos[1], 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
+    for (int s = 0; s < 6; s++) gs_watch_step();
+    for (int f = 0; f < 20; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    if (gs_watch_n > 0) {
+      shot_c08_play_on = 1;
+      snprintf(shot_c08_play_id, sizeof shot_c08_play_id, "%s", gs_watch[0].id);
+    }
+    focus = 2095; /* Trocar canal -> abre C-08 sobre Match Center */
     gv_event(SDLK_RETURN, 0);
     for (int s = 0; s < 6; s++) gs_watch_step();
-    if (gs_watch_n > 0) {
-      snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", gs_watch[0].id);
-      focus = 3300;
-    }
+    assert(!strcmp(screen, "esportes-onde-assistir") && gs_watch_n > 0 &&
+           !strcmp(gs_watch_active_id, gs_watch[0].id));
+    focus = 2040;
     captura_guia(w, dir, "C-08", 40);
+    shot_c08_play_on = 0;
+    shot_c08_play_id[0] = 0;
   }
 
   /* =========================================================================
@@ -1468,7 +1534,7 @@ int main(int argc, char **argv) {
     ajustes_definir_vidro(0);
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5101);
+    abre_folha("opcoes", 5100);
     captura_guia(w, dir, "G-04-solido", 45);
     ajustes_definir_vidro(1);
   }
@@ -1478,7 +1544,7 @@ int main(int argc, char **argv) {
     assert(gv_reduzir_movimento() == 1);
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5101);
+    abre_folha("opcoes", 5100);
     captura_guia(w, dir, "F05-REDUZIDO", 20);
     anim_politica_reduzida = 0;
   }

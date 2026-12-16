@@ -93,8 +93,9 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
   gs_preview_desenhar(heroR, e, sport, 1.0f, radPx, 1, 0, 0);
   {
     GfxRecorteAnt ant = gfx_recorte_dentro(heroR.x, heroR.y, heroR.w, heroR.h);
-    gs_cor((GfxRect){heroR.x, heroR.y, heroR.w * 0.62f, heroR.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_90, 0.88f);
-    gs_cor((GfxRect){heroR.x, heroR.y + heroR.h * 0.45f, heroR.w, heroR.h * 0.55f}, 0.0f, NV_C_FLOW00_TITLE_SCRIM, 0.78f);
+    /* Smooth horizontal + bottom gradient transition between dark left half and stadium art (P2-05). */
+    gfx_veu_css(heroR, 2, 0.0f, 0.78f, 0.96f);
+    gfx_veu_css(heroR, 0, 0.0f, 0.58f, 0.72f);
     gfx_recorte_voltar(ant);
   }
   gs_anel(heroR, radPx, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.85f);
@@ -139,12 +140,15 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
     gs_tx(TXT_ILHA_TITULO, e->nome, NV_C_GLASS_FG, cx, ty + 20.0f, heroR.w * 0.68f);
   }
 
-  /* Hero CTA row: 2060 Assistir ao vivo (default focus) + 2061 Detalhes (T0) */
+  /* Hero CTA row: 2060 Assistir ao vivo (default focus) + 2061 Detalhes (T0, dynamic widths) */
   if (interactive) {
     float by = heroR.y + heroR.h - 90.0f;
-    gv_button(2060, i18n("Assistir ao vivo"), "pl_play-f", cx, by, 232.0f, 0, 0);
+    const char *tPlay = i18n("Assistir ao vivo"), *tDet = i18n("Detalhes");
+    float bwPlay = fmaxf(232.0f, gs_pill_btn_w(tPlay, "pl_play-f"));
+    float bwDet = fmaxf(182.0f, gs_pill_btn_w(tDet, "aj_arrow-up-right"));
+    gv_button(2060, tPlay, "pl_play-f", cx, by, bwPlay, 0, 0);
     ponteiro_alvo_segurar(gs_hub_hold);
-    gv_button(2061, i18n("Detalhes"), "aj_arrow-up-right", cx + 246.0f, by, 182.0f, 0, 0);
+    gv_button(2061, tDet, "aj_arrow-up-right", cx + bwPlay + 14.0f, by, bwDet, 0, 0);
     ponteiro_alvo_segurar(gs_hub_hold);
   }
   gfx_opacidade_grupo = og;
@@ -175,14 +179,25 @@ static void gs_hub_draw_inner(int draw_hero) {
     gs_hub_hero_select(focus - 3000);
   }
 
-  /* 1. Subheader row (y=130..186): Esportes + Ao vivo e a seguir + 5 pills */
+  /* 1. Subheader row (y=130..186): Esportes + Ao vivo e a seguir + 5 dynamic-width pills (F05-P1-06) */
   {
     float subY = 132.0f;
-    gs_tx(TXT_TITULO2, i18n("Esportes"), NV_C_GLASS_FG, GV_MX, subY, 220.0f);
-    gs_tx(TXT_ILHA_CORPO, i18n("Ao vivo e a seguir"), NV_C_GLASS_FG_66, GV_MX + 190.0f * sx, subY + 10.0f, 340.0f);
+    const char *titTxt = i18n("Esportes");
+    TxtLinha tlTit = txt_linha_bruta(TXT_ILHA_TITULO, titTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar(tlTit, GV_MX, subY + 2.0f);
+    gs_tx(TXT_ILHA_CORPO, i18n("Ao vivo e a seguir"), NV_C_GLASS_FG_66,
+          GV_MX + (float)tlTit.w + 20.0f, subY + 12.0f, 360.0f);
 
-    float bwAgenda = 228.0f * sx, bwFiltros = 138.0f * sx, bwTimes = 186.0f * sx;
-    float bwLigas = 236.0f * sx, bwBuscar = 146.0f * sx;
+    const char *tBuscar = query[0] ? query : i18n("Buscar");
+    const char *tLigas = i18n("Ligas e esportes");
+    const char *tTimes = i18n("Meus times");
+    const char *tFiltros = i18n("Filtros");
+    const char *tAgenda = i18n("Agenda completa");
+    float bwBuscar = fminf(260.0f, fmaxf(136.0f, gs_pill_btn_w(tBuscar, "aj_search")));
+    float bwLigas = fmaxf(210.0f, gs_pill_btn_w(tLigas, "aj_rows-3"));
+    float bwTimes = fmaxf(170.0f, gs_pill_btn_w(tTimes, "aj_star"));
+    float bwFiltros = fmaxf(130.0f, gs_pill_btn_w(tFiltros, "aj_sliders-horizontal"));
+    float bwAgenda = fmaxf(210.0f, gs_pill_btn_w(tAgenda, "aj_calendar-clock"));
     float gap = 12.0f * sx;
     float rx = GV_MX + GV_MW;
     float xAgenda = rx - bwAgenda;
@@ -191,11 +206,11 @@ static void gs_hub_draw_inner(int draw_hero) {
     float xLigas = xTimes - gap - bwLigas;
     float xBuscar = xLigas - gap - bwBuscar;
 
-    gv_button(2021, query[0] ? query : i18n("Buscar"), "aj_search", xBuscar, subY - 2.0f, bwBuscar, query[0] != 0, 1);
-    gv_button(2010, i18n("Ligas e esportes"), "aj_rows-3", xLigas, subY - 2.0f, bwLigas, gs_hub_league[0] != 0 || gs_sport >= 0, 1);
-    gv_button(2001, i18n("Meus times"), "aj_star", xTimes, subY - 2.0f, bwTimes, gs_so_meus_times, 1);
-    gv_button(2002, i18n("Filtros"), "aj_sliders-horizontal", xFiltros, subY - 2.0f, bwFiltros, spoiler || gs_so_meus_times, 1);
-    gv_button(2003, i18n("Agenda completa"), "aj_calendar-clock", xAgenda, subY - 2.0f, bwAgenda, 0, 1);
+    gv_button(2021, tBuscar, "aj_search", xBuscar, subY - 2.0f, bwBuscar, query[0] != 0, 1);
+    gv_button(2010, tLigas, "aj_rows-3", xLigas, subY - 2.0f, bwLigas, gs_hub_league[0] != 0 || gs_sport >= 0, 1);
+    gv_button(2001, tTimes, "aj_star", xTimes, subY - 2.0f, bwTimes, gs_so_meus_times, 1);
+    gv_button(2002, tFiltros, "aj_sliders-horizontal", xFiltros, subY - 2.0f, bwFiltros, spoiler || gs_so_meus_times, 1);
+    gv_button(2003, tAgenda, "aj_calendar-clock", xAgenda, subY - 2.0f, bwAgenda, 0, 1);
   }
 
   /* 2. Hero (48, 208, 1196, 496) + Agenda column (1268, 208, 604, 496) */
@@ -357,7 +372,7 @@ static void gs_hub_draw_inner(int draw_hero) {
       }
       char sub[80];
       if (liveC > 0) snprintf(sub, sizeof sub, "%d %s", liveC, i18n("ao vivo"));
-      else if (cnt > 0) snprintf(sub, sizeof sub, "%d %s", cnt, i18n("eventos"));
+      else if (cnt > 0) snprintf(sub, sizeof sub, "%d %s", cnt, i18n(cnt == 1 ? "partida" : "partidas"));
       else snprintf(sub, sizeof sub, "%s", i18n("Ligas"));
 
       gs_tx(TXT_ILHA_NOME, i18n(mod->nome), NV_C_GLASS_FG, r.x + 54.0f, r.y + ch - 80.0f, cw - 76.0f);

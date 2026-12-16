@@ -423,6 +423,16 @@ static int gd_doca_opcoes_oculta(void){
   for(int i=0;i<gv_npilha;i++)if(!strcmp(gv_pilha[i].nome,"opcoes"))return 1;
   return 0;
 }
+static int gd_doca_folha_t5_esconde(const char *s){
+  return !strcmp(s,"busca-tv")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
+    ||!strcmp(s,"epg-saude")||!strcmp(s,"dvr-lista");
+}
+static int gd_doca_t5_oculta_visual(void){
+  if(!layout_tv_ativo()||!strncmp(gv_pagina,"esportes-",9))return 0;
+  if(gd_doca_folha_t5_esconde(screen))return 1;
+  for(int i=0;i<gv_npilha;i++)if(gd_doca_folha_t5_esconde(gv_pilha[i].nome))return 1;
+  return 0;
+}
 
 static float gd_doca_opcoes_curva(float t,int ocultar,int reduzido){
   if(t>=1)return ocultar?0:1;
@@ -1113,7 +1123,12 @@ static void gd_pagina(int folha_fechando){
    * a dock permanece em opacidade 1.0 no movimento reduzido (G-02). */
   if(!gd_vazio())gd_heroi(gd_heroi_alfa());
   float alfa=gd_doca_opcoes.alfa;
-  if(alfa<=0)return;
+  if(gd_doca_t5_oculta_visual()){
+    float k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
+    if(k<=0.0f)k=gv_folha_t;
+    alfa*=fmaxf(0.0f,1.0f-k);
+  }
+  if(alfa<=0.002f)return;
   GfxRect d=gd_doca();
   int movendo=gd_doca_opcoes_movendo();
   if(movendo&&!gd_doca_opcoes.reduzido)d.y+=24*(1-alfa);
@@ -1156,6 +1171,7 @@ static char gd_folha_ant[48];
 static double gd_folha_troca_ms;
 static int gd_ilha_aberta(void){
   return gd_ilha_est.ativa||gd_folha_ilha(screen)||!strcmp(screen,"numero")
+    ||gs_ilha_aberta()
     ||(gv_sai_t>0&&gv_sai[0]&&(gd_folha_ilha(gv_sai)||!strcmp(gv_sai,"numero")));
 }
 static void gd_ilha_sync_est(void){
@@ -1461,9 +1477,18 @@ static void gd_saude_montar(void){
   gd_epg_resumo(NULL,&tot,&pv,&pu,&ma);
   gd_saude_total=0;
   int n_prov=0;GuiaFonteSaude f={0};
-  for(int i=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i))n_prov++;
+  for(int i=0;guia_fonte_saude(i,&f);i++){
+    if(!guia_fonte_ligada(i))continue;
+    char norm[128]="";
+    if(f.nome&&f.nome[0])busca_normalizar(f.nome,norm,sizeof norm);
+    if(strstr(norm,"iptv-org")||strstr(norm,"epg publico")||!strcmp(norm,"manual"))continue;
+    n_prov++;
+  }
   for(int i=0;guia_fonte_saude(i,&f)&&gd_saude_total<GD_SAUDE_MAX-2;i++){
     if(n_prov>0&&!guia_fonte_ligada(i))continue;
+    char norm[128]="";
+    if(f.nome&&f.nome[0])busca_normalizar(f.nome,norm,sizeof norm);
+    if(strstr(norm,"iptv-org")||strstr(norm,"epg publico")||!strcmp(norm,"manual"))continue;
     GdSaudeItem *it=&gd_saude_itens[gd_saude_total++];
     memset(it,0,sizeof *it);it->tipo=0;it->fonte_idx=i;
     it->falha_ou_cache=(f.saude==LTV_SAUDE_FORA||f.deCache);

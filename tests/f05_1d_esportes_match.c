@@ -18,12 +18,25 @@ static int test_dvr_ok = 1;
 static int test_tune_ok = 1;
 static int test_tune_calls = 0;
 static char test_last_tuned[128];
+static int test_player_open = 0;
+static int test_player_mini = 0;
+static int test_player_loading = 0;
+static int test_video_ready = 0;
+static int test_video_failed = 0;
+static char test_player_channel[128];
 static int test_vidro_calls = 0;
 static int test_scrim_hits_preview = 0;
 static GfxRect test_watch_preview_guard = {0};
 static int test_watch_preview_guard_on = 0;
 static GfxRect test_last_comp_preview = {0};
 static int test_last_comp_preview_seen = 0;
+
+static int test_player_aberto_fn(void) { return test_player_open; }
+static int test_player_mini_fn(void) { return test_player_mini; }
+static int test_player_carregando_fn(void) { return test_player_loading; }
+static int test_video_pronto_fn(void) { return test_video_ready; }
+static int test_video_falhou_fn(void) { return test_video_failed; }
+static const char *test_player_id_canal_fn(void) { return test_player_channel; }
 
 static int test_dvr_suportado(char *motivo, size_t cap) {
   if (!test_dvr_ok && motivo && cap) snprintf(motivo, cap, "Indisponível nesta TV");
@@ -149,7 +162,19 @@ static char *category_fixture(const char *, const char *, const char *, const ch
 #ifndef GUIAV5_UNDER_TEST
 #define GUIAV5_UNDER_TEST "../src/guiav5ui.c"
 #endif
+#define player_aberto test_player_aberto_fn
+#define player_mini_no_guia_ativo test_player_mini_fn
+#define player_carregando test_player_carregando_fn
+#define player_id_canal test_player_id_canal_fn
+#define video_pronto test_video_pronto_fn
+#define video_falhou test_video_falhou_fn
 #include GUIAV5_UNDER_TEST
+#undef player_aberto
+#undef player_mini_no_guia_ativo
+#undef player_carregando
+#undef player_id_canal
+#undef video_pronto
+#undef video_falhou
 #undef xtream_consultar
 #undef dvr_suportado
 #undef guia_pedir_canal_id
@@ -269,7 +294,7 @@ static void seed_sports_fixture(void) {
   snprintf(catalogo[2].liga.id, sizeof catalogo[2].liga.id, "nba");
   snprintf(catalogo[2].liga.nome, sizeof catalogo[2].liga.nome, "NBA");
 
-  catalogo[3].modalidade = 3;
+  catalogo[3].modalidade = 7;
   snprintf(catalogo[3].liga.id, sizeof catalogo[3].liga.id, "f1");
   snprintf(catalogo[3].liga.nome, sizeof catalogo[3].liga.nome, "Formula 1");
 
@@ -679,11 +704,20 @@ int main(void) {
     send_key(SDLK_ESCAPE);
   }
 
-  /* 9. C-08 Where to Watch: solid panel (68,160,760,519), no veil on preview, check only on tune success */
+  /* 9. C-08 Where to Watch (Codex P2): active check strictly decoupled from focus & pending!
+   *    - player_open == 0 -> gs_watch_active_id == "" (no check mark)
+   *    - enqueued tune -> pending only (NOT active, pref NOT saved yet)
+   *    - enqueue fail or async video_falhou -> preserves prior active & focus, no pref change
+   *    - real player confirmation -> marks check on confirmed channel, saves pref, closes C-08 */
   {
     EspEvento lv = make_match("ev-c08", "soccer", "eng.fa", "FA Cup", "Everton", "Sevilla", "1", "0", 1, time(NULL) - 1200, "BBC One HD");
+    char prefCid[128] = "";
+    test_player_open = 0; test_player_mini = 0; test_player_loading = 0;
+    test_video_ready = 0; test_video_failed = 0; test_player_channel[0] = 0;
     gs_watch_abrir(&lv, (GfxRect){852.0f, 188.0f, 1020.0f, 416.0f});
     CHECK(!strcmp(screen, "esportes-onde-assistir") && gs_watch_n >= 2, "C-08 lists multiple channels");
+    CHECK(gs_watch_active_id[0] == 0 && gs_watch_pending_id[0] == 0,
+          "C-08 with player_open==0 paints NO active checkmark (active_id empty)");
     frame_dt(16);
     {
       GfxRect r0 = {0};
@@ -691,20 +725,77 @@ int main(void) {
             r0.y >= 160.0f && r0.y + r0.h <= 160.0f + 519.0f,
             "C-08 rows fit inside solid panel (68,160,760,519) left of preview");
     }
-    char prevActive[128];
-    snprintf(prevActive, sizeof prevActive, "%s", gs_watch_active_id);
-    /* Failed tune must NOT update active checkmark and must restore focus to prior channel */
+
+    /* Enqueue tune while player still loading: pending only, NOT active, pref NOT saved yet */
+    test_tune_ok = 1;
+    test_player_open = 1; test_player_loading = 1; test_video_ready = 0; test_video_failed = 0;
+    focus = 2041;
+    send_key(SDLK_RETURN);
+    CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+          !strcmp(gs_watch_pending_id, gs_watch[1].id) &&
+          gs_watch_active_id[0] == 0,
+          "C-08 enqueued tune stays pending (NOT confirmed active before player confirms)");
+    CHECK(!espcasar_resolver_canal_preferido(&lv, prefCid, sizeof prefCid, NULL, 0, NULL, 0) ||
+          strcmp(prefCid, gs_watch[1].id) != 0,
+          "C-08 pending tune does NOT prematurely persist preferred channel");
+
+    /* Async failure while tuning from no active channel: clears pending, stays open, active still empty */
+    test_player_loading = 0; test_video_failed = 1;
+    frame_dt(16);
+    CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+          gs_watch_pending_id[0] == 0 && gs_watch_active_id[0] == 0,
+          "C-08 async tune failure clears pending and leaves active empty");
+
+    /* Now confirm channel 0 is actively playing in player */
+    test_video_failed = 0; test_video_ready = 1; test_player_open = 1; test_player_loading = 0;
+    snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[0].id);
+    frame_dt(16);
+    CHECK(!strcmp(gs_watch_active_id, gs_watch[0].id),
+          "C-08 reflects confirmed active channel from real playback");
+
+    /* Failed enqueue on row 1 preserves prior active channel (row 0) & restores focus to 2040 */
     test_tune_ok = 0;
     focus = 2041;
     send_key(SDLK_RETURN);
-    CHECK(!strcmp(screen, "esportes-onde-assistir") && !strcmp(gs_watch_active_id, prevActive) && focus == 2040,
-          "C-08 failed tune preserves active check and restores focus to previous channel");
-    /* Confirmed tune updates active check and closes */
+    CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+          !strcmp(gs_watch_active_id, gs_watch[0].id) &&
+          gs_watch_pending_id[0] == 0 && focus == 2040,
+          "C-08 failed enqueue preserves active check and restores focus to previous channel");
+
+    /* Async failure while switching from row 0 -> row 1 preserves prior active (row 0) & focus */
     test_tune_ok = 1;
     focus = 2041;
     send_key(SDLK_RETURN);
-    CHECK(!strcmp(gs_watch_active_id, gs_watch[1].id) && strcmp(screen, "esportes-onde-assistir") != 0,
-          "C-08 confirmed tune updates check mark and closes cleanly");
+    CHECK(!strcmp(gs_watch_pending_id, gs_watch[1].id) && !strcmp(gs_watch_active_id, gs_watch[0].id),
+          "C-08 switch request keeps previous active check until new channel confirms");
+    test_video_failed = 1; test_video_ready = 0;
+    frame_dt(16);
+    CHECK(!strcmp(screen, "esportes-onde-assistir") &&
+          gs_watch_pending_id[0] == 0 &&
+          !strcmp(gs_watch_active_id, gs_watch[0].id) &&
+          focus == 2040,
+          "C-08 async switch failure preserves prior active channel and restores focus");
+
+    /* Real player confirmation on row 1 marks check, persists preference, and closes C-08 */
+    test_video_failed = 0; test_player_loading = 1; test_video_ready = 0;
+    focus = 2041;
+    send_key(SDLK_RETURN);
+    CHECK(!strcmp(gs_watch_pending_id, gs_watch[1].id) && strcmp(gs_watch_active_id, gs_watch[1].id) != 0,
+          "C-08 second tune request waits for real player confirmation");
+    test_player_loading = 0; test_video_ready = 1;
+    snprintf(test_player_channel, sizeof test_player_channel, "%s", gs_watch[1].id);
+    frame_dt(16);
+    CHECK(!strcmp(gs_watch_active_id, gs_watch[1].id) &&
+          gs_watch_pending_id[0] == 0 &&
+          strcmp(screen, "esportes-onde-assistir") != 0,
+          "C-08 real player confirmation updates check mark and closes cleanly");
+    CHECK(espcasar_resolver_canal_preferido(&lv, prefCid, sizeof prefCid, NULL, 0, NULL, 0) &&
+          !strcmp(prefCid, gs_watch[1].id),
+          "C-08 real player confirmation persists preferred channel");
+
+    /* Reset player stubs for remaining tests */
+    test_player_open = 0; test_player_mini = 0; test_player_loading = 0;
+    test_video_ready = 0; test_video_failed = 0; test_player_channel[0] = 0;
   }
 
   /* 10. Reduced motion (immediate box snap + 120ms fade) & Solid mode (0 blur calls) */
