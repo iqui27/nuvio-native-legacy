@@ -1400,23 +1400,24 @@ static void contribAoPular(int tipo, double fim, int manual) {
   if (!ci || !ci->imdb[0]) return;
   // Para a contribuicao vale o marcador inteiro, nao o restante que faltava
   // quando a pessoa apertou o botao: a API valida a duracao minima do trecho.
-  double iniMarcado = 0.0, fimMarcado = 0.0;
+  double iniMarcado = 0.0, fimMarcado = 0.0, fimBrutoMarcado = 0.0;
   int tipoMarcado = 0, marcadorArquivo = 0, fimMarcadorArquivo = 0, usarMarcador = 0;
   if (intro_ativo_inicio(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado,
-                         &marcadorArquivo, &fimMarcadorArquivo) &&
+                         &marcadorArquivo, &fimMarcadorArquivo, &fimBrutoMarcado) &&
       tipoMarcado == tipo) {
     ini = iniMarcado;
     fim = fimMarcado;   // 0 e significativo: creditos/previa ate o fim da obra
     usarMarcador = 1;
   }
-  double iniEnvio = ini, fimEnvio = fim;
+  double iniEnvio = ini, fimEnvio = fim, fimBrutoEnvio = usarMarcador ? fimBrutoMarcado : fim;
   double durEnvio = duracaoReal && duracaoSeg > 1.0 ? duracaoSeg : duracaoCatalogo();
   // Filmes/episodios em partes: posSeg e um marcador exato do arquivo usam o
   // relogio da parte; um marcador da rede ja esta no relogio da obra inteira e
   // nao pode ser deslocado de novo. A duracao enviada e sempre a da obra.
   { char alvo[64];
-    double vi = 0.0, vf = 0.0, vd = 0.0, vd2 = 0.0;
+    double vi = 0.0, vf = 0.0, vd = 0.0, vd2 = 0.0, vb = 0.0, vd3 = 0.0;
     double fimRelogio = fim > 0.0 ? fim : duracaoSeg;
+    double fimBrutoRelogio = fimBrutoMarcado > 0.0 ? fimBrutoMarcado : duracaoSeg;
     alvoStream(alvo, sizeof alvo);
     if (alvo[0] &&
         partes_virtual(alvo, ini, duracaoSeg, duracaoCatalogo(), &vi, &vd, NULL) &&
@@ -1433,8 +1434,19 @@ static void contribAoPular(int tipo, double fim, int manual) {
         // Ja no relogio da obra inteira, fim 0 e o fim da obra.
         fimEnvio = vd;
       }
+      if (usarMarcador &&
+          partes_virtual(alvo, fimBrutoRelogio, duracaoSeg, duracaoCatalogo(), &vb, &vd3, NULL)) {
+        if (marcadorArquivo) fimBrutoEnvio = vb;
+        else if (fimBrutoMarcado <= 0.0) fimBrutoEnvio = vd3;
+      }
     }
   }
+  // O limite emprestado da previa pode ter sido escolhido comparando relogios
+  // diferentes. Projetado, ele nao pode terminar antes do inicio dos creditos;
+  // nesse caso a previa nao e um limite valido e vale o fim do proprio marcador.
+  if (usarMarcador && (fimMarcado != fimBrutoMarcado || fimMarcadorArquivo != marcadorArquivo) &&
+      !(fimEnvio > iniEnvio))
+    fimEnvio = fimBrutoEnvio;
   if (fimEnvio <= 0.0 && durEnvio > iniEnvio) fimEnvio = durEnvio;
   if (!(fimEnvio > iniEnvio)) return;
   intro_contrib_registrar(ci->imdb, tipo, (int)(iniEnvio * 1000.0), (int)(fimEnvio * 1000.0));

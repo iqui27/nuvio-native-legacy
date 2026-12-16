@@ -267,12 +267,12 @@ static void testarBackup(void){
   assert(intro_auto_ativo(2910,&fim,&tipo)&&tipo==INTRO_CREDITOS&&fim==2960);
   assert(intro_auto_pular(tipo,fim,3000,0,0,1));
   { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
-    assert(intro_ativo_inicio(25.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL));
+    assert(intro_ativo_inicio(25.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL,NULL));
     assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==20.0&&arqAtivo==0); }
   IntroTrecho cap={30,90,INTRO_ABERTURA,0};intro_definir_capitulos(&cap,1);
   n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)->inicio==30);
   { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
-    assert(intro_ativo_inicio(35.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL));
+    assert(intro_ativo_inicio(35.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL,NULL));
     assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==30.0&&arqAtivo==1); }
 
   intro_pedir_ids("tt9900002",0,1,2,0,0);assert(esperar(3)==3);
@@ -822,16 +822,16 @@ int main(int argc,char **argv) {
     { IntroTrecho t[2] = {{1300.0, 0.0, INTRO_CREDITOS, 0}, {1410.0, 0.0, INTRO_PREVIA, 0}};
       double ini0 = 0, fim0 = 0; int tp0 = 0, arq0 = -1;
       intro_shot_definir(t, 2); intro_definir_duracao(1440.0, 0);
-      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, NULL));
+      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, NULL, NULL));
       assert(tp0 == INTRO_CREDITOS && mesmoSeg(ini0, 1300.0) && mesmoSeg(fim0, 1410.0)); }
     { static const double pm[] = {0.0, 1410.0};
       IntroTrecho t[2] = {{1300.0, 0.0, INTRO_CREDITOS, 0}, {1412.0, 0.0, INTRO_PREVIA, 0}};
-      double ini0 = 0, fim0 = 0; int tp0 = 0, arq0 = -1, fimArq0 = -1;
+      double ini0 = 0, fim0 = 0, cru0 = -1.0; int tp0 = 0, arq0 = -1, fimArq0 = -1;
       intro_definir_capitulos_marcas(pm, 2);
       intro_shot_rede(t, 2, NULL, 0); intro_definir_duracao(1440.0, 0);
-      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, &fimArq0));
+      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, &fimArq0, &cru0));
       assert(tp0 == INTRO_CREDITOS && mesmoSeg(ini0, 1300.0) && mesmoSeg(fim0, 1410.0));
-      assert(arq0 == 0 && fimArq0 == 1);
+      assert(arq0 == 0 && fimArq0 == 1 && cru0 == 0.0);
       intro_definir_capitulos_marcas(NULL, 0); }
     // Sobra sem nada dizendo o que e (AniSkip, 42 s): na duvida e cena (gag de
     // 30 s existe). So nome ou fonte faz dela uma previa.

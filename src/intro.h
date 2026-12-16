@@ -79,7 +79,7 @@ void intro_desligar(void);
 int  intro_ativo(double posSeg,double *fim,int *tipo);
 // Mesmo trecho ativo, com o inicio real do marcador (para contribuicao).
 // `arquivo`/`fimArquivo` 1 = tempo do arquivo tocando; 0 = tempo da obra inteira vindo da rede.
-int  intro_ativo_inicio(double posSeg,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo);
+int  intro_ativo_inicio(double posSeg,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo,double *fimMarcador);
 // CENA DEPOIS DOS CREDITOS (feat/mkv-chapter-segments, followingPostCreditsScene
 // do Nuvio TV): 1 quando o ultimo trecho de creditos ACEITO e seguido por uma
 // cena — explicita (INTRO_POS_CREDITOS: capitulo "Post-Credits" ou IntroDB

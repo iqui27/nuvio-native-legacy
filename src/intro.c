@@ -1173,7 +1173,7 @@ static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
 int intro_ativo(double pos,double*fim,int*tipo){
   int ok;pthread_mutex_lock(&trava);ok=ativoInterno(pos,fim,tipo,0);pthread_mutex_unlock(&trava);return ok;
 }
-int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo){
+int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo,double *fimMarcador){
   int ok = 0;
   pthread_mutex_lock(&trava);
   for (int i = 0; i < nTrechos; i++) {
@@ -1182,6 +1182,7 @@ int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arqu
     if (!dentro || !valido(i) || trechos[i].tipo == INTRO_PREVIA || trechos[i].tipo == INTRO_POS_CREDITOS) continue;
     if (inicio) *inicio = trechos[i].inicio;
     if (fim) *fim = fimPuloFonte(i, fimArquivo);   // o mesmo limite que o pulo preserva (previa/cena)
+    if (fimMarcador) *fimMarcador = trechos[i].fim;
     if (tipo) *tipo = trechos[i].tipo;
     if (arquivo) *arquivo = trechoArquivo[i];
     ok = 1;
