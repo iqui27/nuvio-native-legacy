@@ -441,6 +441,18 @@ static void fltGravar(void) {
 }
 
 // --- staging ---------------------------------------------------------------------
+// Indice transitório das categorias de staging. Uma lista grande costuma
+// intercalar grupos; lembrar só o último grupo fazia cada canal varrer milhares
+// de nomes já vistos. A tabela vive só durante a carga e verifica fonte+nome
+// antes de aceitar uma entrada.
+#define S_CAT_HASH_CAP 65536
+#define S_CAT_HASH_MIN 128
+static int *sCatHash;
+static int *sGrupoHash;
+static int sCatHashN;
+static int sGrupoHashN;
+static int sCatUlt = -1;
+
 static void stagingZerar(void) {
   for (int i = 0; i < G_MAX_LTV; i++) {
     if (sCache[i]) fclose(sCache[i]);
@@ -459,6 +471,8 @@ static void stagingZerar(void) {
   free(sMixedVod);sMixedVod=NULL;sNMixedVod=0;
   free(sCanais); sCanais = NULL; sNCanais = sCapCanais = 0;
   free(sCats); sCats = NULL; sNCats = sCapCats = 0;
+  free(sCatHash); sCatHash = NULL; sCatHashN = 0;
+  free(sGrupoHash); sGrupoHash = NULL; sGrupoHashN = 0; sCatUlt = -1;
   memset(sLtvF, 0, sizeof sLtvF); sNLtvF = 0;
   sPendentes = 0; sTextoSubstituido = 0;
 }
@@ -493,11 +507,47 @@ static int sFonte(int tipo, const char *ref, const char *nome, const char *base)
   return sFonteChave(ch, tipo, nome, base);
 }
 
+static uint64_t sCatChave(int f, const char *nome) {
+  uint64_t h = 1469598103934665603ULL;
+  const unsigned char *p;
+  h = (h ^ (unsigned)f) * 1099511628211ULL;
+  for (p = (const unsigned char *)(nome ? nome : ""); *p; p++)
+    h = (h ^ *p) * 1099511628211ULL;
+  return h ? h : 1;
+}
+
+static void sGrupoHashInserir(int f, int i) {
+  unsigned slot;
+  if (!sGrupoHash || sGrupoHashN >= S_CAT_HASH_CAP) return;
+  slot = (unsigned)sCatChave(f, sLtvF[f].gi[i].nome) & (S_CAT_HASH_CAP - 1);
+  while (sGrupoHash[slot]) slot = (slot + 1) & (S_CAT_HASH_CAP - 1);
+  sGrupoHash[slot] = ((f + 1) << 20) | (i + 1);
+  sGrupoHashN++;
+}
+
+static int sGrupoHashPronto(void) {
+  if (sGrupoHash) return 1;
+  sGrupoHash = calloc(S_CAT_HASH_CAP, sizeof *sGrupoHash);
+  if (!sGrupoHash) return 0;
+  for (int f = 0; f < sNLtvF; f++)
+    for (int i = 0; i < sLtvF[f].ngi; i++) sGrupoHashInserir(f, i);
+  return 1;
+}
+
 // Grupo (com a contagem do que a fonte ofereceu) na lista completa da fonte.
 static int sGrupoInfo(int f, const char *nome, int somar) {
   GFonteLtv *F = &sLtvF[f];
-  int i;
-  for (i = F->ngi - 1; i >= 0; i--) if (!strcmp(F->gi[i].nome, nome)) break;
+  int i = -1;
+  if ((sGrupoHash || F->ngi >= S_CAT_HASH_MIN) && sGrupoHashPronto() && sGrupoHashN < S_CAT_HASH_CAP) {
+    unsigned slot = (unsigned)sCatChave(f, nome) & (S_CAT_HASH_CAP - 1);
+    while (sGrupoHash[slot]) {
+      int v = sGrupoHash[slot], ef = (v >> 20) - 1, ei = (v & 0xfffff) - 1;
+      if (ef == f && ei >= 0 && ei < F->ngi && !strcmp(F->gi[ei].nome, nome)) { i = ei; break; }
+      slot = (slot + 1) & (S_CAT_HASH_CAP - 1);
+    }
+  } else {
+    for (i = F->ngi - 1; i >= 0; i--) if (!strcmp(F->gi[i].nome, nome)) break;
+  }
   if (i < 0) {
     GGrupoInfo *no;
     if (F->ngi % 64 == 0) {
@@ -508,19 +558,52 @@ static int sGrupoInfo(int f, const char *nome, int somar) {
     i = F->ngi++;
     F->gi[i].nome = ltv_dup(&sArena, nome);
     F->gi[i].n = F->gi[i].nInventario = 0; F->gi[i].entra = 1;
+    if (sGrupoHash) sGrupoHashInserir(f, i);
   }
   F->gi[i].n += somar;
   return i;
 }
 
-// Grupo retido (linha do guia) da fonte `f`. A ultima consulta fica lembrada:
-// canais do mesmo grupo vem em sequencia em toda lista medida.
+static void sCatHashInserir(int i) {
+  unsigned slot;
+  if (!sCatHash || sCatHashN >= S_CAT_HASH_CAP) return;
+  slot = (unsigned)sCatChave(sCats[i].fonte, sCats[i].nome) & (S_CAT_HASH_CAP - 1);
+  while (sCatHash[slot]) slot = (slot + 1) & (S_CAT_HASH_CAP - 1);
+  sCatHash[slot] = i + 1;
+  sCatHashN++;
+}
+
+static int sCatHashPronto(void) {
+  if (sCatHash) return 1;
+  sCatHash = calloc(S_CAT_HASH_CAP, sizeof *sCatHash);
+  if (!sCatHash) return 0;
+  for (int i = 0; i < sNCats; i++) sCatHashInserir(i);
+  return 1;
+}
+
+static int sCatExiste(int f, const char *nome) {
+  if ((sCatHash || sNCats >= S_CAT_HASH_MIN) && sCatHashPronto() && sCatHashN < S_CAT_HASH_CAP) {
+    unsigned slot = (unsigned)sCatChave(f, nome) & (S_CAT_HASH_CAP - 1);
+    while (sCatHash[slot]) {
+      int i = sCatHash[slot] - 1;
+      if (sCats[i].fonte == f && !strcmp(sCats[i].nome, nome)) return i;
+      slot = (slot + 1) & (S_CAT_HASH_CAP - 1);
+    }
+    return -1;
+  }
+  for (int i = sNCats - 1; i >= 0; i--)
+    if (sCats[i].fonte == f && !strcmp(sCats[i].nome, nome)) return i;
+  return -1;
+}
+
+// Grupo retido (linha do guia) da fonte `f`. A ultima consulta continua
+// lembrada para listas agrupadas; a tabela cobre listas que intercalam grupos.
 static int sCatDe(int f, const char *nome) {
-  static int ult = -1;
-  int i;
-  if (ult >= 0 && ult < sNCats && sCats[ult].fonte == f && !strcmp(sCats[ult].nome, nome)) return ult;
-  for (i = sNCats - 1; i >= 0; i--)
-    if (sCats[i].fonte == f && !strcmp(sCats[i].nome, nome)) return ult = i;
+  int i, indice = -1;
+  if (sCatUlt >= 0 && sCatUlt < sNCats && sCats[sCatUlt].fonte == f &&
+      !strcmp(sCats[sCatUlt].nome, nome)) return sCatUlt;
+  indice = sCatExiste(f, nome);
+  if (indice >= 0) return sCatUlt = indice;
   if (sNCats >= sCapCats) {
     int cap = sCapCats ? sCapCats * 2 : 128;
     GCat *no = realloc(sCats, sizeof *no * (size_t)cap);
@@ -531,7 +614,8 @@ static int sCatDe(int f, const char *nome) {
   sCats[i].nome = ltv_dup(&sArena, nome);
   sCats[i].fonte = (short)f;
   sCats[i].ordem = sLtvF[f].nGrupos++;
-  return ult = i;
+  if (sCatHash) sCatHashInserir(i);
+  return sCatUlt = i;
 }
 
 static int sCanalPorId(int f, const char *id) {
@@ -661,13 +745,9 @@ static int sCanalAdd(int f, const GCru *c) {
   }
   // Stable rows cannot free slots later. Keep scanning for inventory and filters.
   if (quem != GF_TROCA && sFltLive.modo != GF_PREFERIR_4K && !ajustes_livetv_sugerir()) {
-    int nc = 0, found = 0;
-    for (int i = 0; i < sNCats; i++) {
-      nc++;
-      if (sCats[i].fonte == f && !strcmp(sCats[i].nome, grupo)) found = 1;
-    }
+    int found = sCatExiste(f, grupo) >= 0;
     if (sNCanais >= sTeto ||
-        (!found && nc >= G_CATEGORIAS_MAX)) {
+        (!found && sNCats >= G_CATEGORIAS_MAX)) {
       sLtvF[f].cortada = 1; return 0;
     }
   }
@@ -1537,6 +1617,9 @@ static int sCotaCompleta(void) {
   int nc = 0, n = 0, visiveis[G_CATEGORIAS_MAX];
   if (sInventarioCat[0]) return sInventarioMais;
   if (sFltLive.modo != GF_TODAS || sFltLive.nCat || sFltLive.nCan || sPendentes || sCategoriasTemOcultas()) return 0;
+  // The scan can only reach the ceiling after that many candidates exist;
+  // checking it here avoids quadratic work on large interleaved lists.
+  if (sNCanais < sTeto) return 0;
   for (int i = 0; i < sNCanais; i++) {
     const GCanal *g = &sCanais[i];
     int j;
