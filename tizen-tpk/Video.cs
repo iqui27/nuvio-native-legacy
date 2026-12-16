@@ -155,7 +155,7 @@ namespace NuvioTpk
 
         VideoWindowMetrics windowMetrics = new VideoWindowMetrics();
         Player player;
-        int sessao, playerSessao;
+        int sessao, playerSessao, velAudioGer;
         volatile int posMs;
         // So uma leitura real do firmware (GetPlayPosition) conta aqui: o alvo
         // que o ack do SetPlayPositionAsync grava em posMs NAO e leitura. -1
@@ -339,9 +339,37 @@ namespace NuvioTpk
             float v = Math.Max(25, Math.Min(400, centesimos)) / 100f;
             try
             {
-                player.SetPlaybackRate(v);
+                Player p = player;
+                int minha = Volatile.Read(ref sessao);
+                int ger = Interlocked.Increment(ref velAudioGer);
+                FioVideo f = Volatile.Read(ref fio);
+                p.SetPlaybackRate(v);
                 Log("velocidade " + v.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ok");
                 NvVid.Evento(EV_VELOCIDADE, centesimos, 1);
+                // #745: em Tizen a TV pode aceitar a taxa e deixar a faixa de
+                // audio muda ate ela ser escolhida de novo. O setter de
+                // PlayerTrackInfo.Selected sempre faz a chamada nativa, mesmo
+                // para o mesmo indice; repetir a faixa atual reproduz o
+                // contorno confirmado pelo relator sem trocar idioma. Espera
+                // curta para o firmware aplicar a taxa antes da reescolha.
+                if (centesimos != 100 && p != null && f != null)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(350);
+                        f.Post(_ =>
+                        {
+                            if (ger != Volatile.Read(ref velAudioGer) || minha != Volatile.Read(ref sessao) || player != p || playerSessao != minha) return;
+                            try
+                            {
+                                int sel = p.AudioTrackInfo.Selected;
+                                p.AudioTrackInfo.Selected = sel;
+                                Log("velocidade: audio " + sel + " reescolhido");
+                            }
+                            catch (Exception e) { Log("velocidade: reescolha de audio: " + e.GetType().Name + " " + e.Message); }
+                        }, null);
+                    });
+                }
             }
             catch (Exception e)
             {
