@@ -1709,6 +1709,9 @@ static int performV4(void *c, const char *url, CancelVigia *v);
 // nem passava por aqui (ver rede_pedido.inc).
 #if defined(NV_TPK) || defined(NV_WEBOS)
 static void *dnsShare;
+static void *(*dnsShareInit)(void);
+static int (*dnsShareOpt)(void *, int, ...);
+static int (*dnsShareCleanup)(void *);
 static pthread_mutex_t dnsTrava = PTHREAD_MUTEX_INITIALIZER;
 static void dnsLock(void *c, int data, int access, void *arg) {
   (void)c; (void)data; (void)access; (void)arg;
@@ -1733,13 +1736,31 @@ static void prepararDns(void *h, const char *ares) {
   *(void **)(&option) = dlsym(h, "curl_share_setopt");
   *(void **)(&cleanup) = dlsym(h, "curl_share_cleanup");
   if (!init || !option || !cleanup || !(s = init())) return;
+  dnsShareInit = init; dnsShareOpt = option; dnsShareCleanup = cleanup;
   /* CURLSHOPT_LOCKFUNC/UNLOCKFUNC/SHARE; CURL_LOCK_DATA_DNS only.
      Process-lifetime cache survives failed handles and worker exits.
      Connections and TLS sessions remain private to each worker. */
   if (option(s, 3, dnsLock) || option(s, 4, dnsUnlock) || option(s, 1, 3)) {
     cleanup(s); return;
   }
-  dnsShare = s;
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
+}
+// FAROL (#1087): o share de DNS e process-lifetime, entao a geracao do pool
+// nao o alcancava — depois de "Reconectar a rede" os plugins seguiam com o
+// IP velho. A libcurl nao esvazia um share: a invalidacao e trocar por um
+// objeto novo. O velho pode estar preso a uma transferencia em curso e nao
+// ha como saber quando solta; o Farol e raro, entao ele fica retido ate o
+// fim do processo em vez de arriscar destruir memoria em uso.
+static void dnsZerar(void) {
+  void *s;
+  if (!dnsShareInit || !dnsShareOpt || !dnsShareCleanup ||
+      !__atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE)) return;
+  if (!(s = dnsShareInit()) ||
+      dnsShareOpt(s, 3, dnsLock) || dnsShareOpt(s, 4, dnsUnlock) || dnsShareOpt(s, 1, 3)) {
+    if (s) dnsShareCleanup(s);
+    return;
+  }
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
 }
 #endif
 
@@ -2220,6 +2241,9 @@ static void *estacTomar(const char *url, void **multi, unsigned *ger) {
 void rede_zerar_cache(void) {
   int i;
   __atomic_add_fetch(&redeGerCache, 1u, __ATOMIC_ACQ_REL);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  dnsZerar();
+#endif
   pthread_mutex_lock(&estacTrava);
   for (i = 0; i < REDE_ESTAC_MAX; i++) {
     if (!estac[i].c) continue;
@@ -2518,7 +2542,8 @@ static int destinoAnexoOk(const char *url) {
 static void opcoesComuns(void *c, unsigned long prazoMs) {
   redePrazoAtualMs = prazoMs;
 #if defined(NV_TPK) || defined(NV_WEBOS)
-  if (dnsShare) curl_setopt(c, 10100 /* CURLOPT_SHARE */, dnsShare);
+  { void *sh = __atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE);
+    if (sh) curl_setopt(c, 10100 /* CURLOPT_SHARE */, sh); }
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
   curl_setopt(c, OPT_CONNECTTIMEOUT_MS, (long)conexaoMs(prazoMs));

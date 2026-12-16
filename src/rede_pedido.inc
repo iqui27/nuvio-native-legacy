@@ -440,7 +440,8 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
      * scan (medido na LG B4: ~30 falhas por scan sem isto, ~4 com). IPv4
      * direto evita a tentativa v6 morta da TV; o cache de 10 min cobre os
      * hosts repetidos dos proprios plugins. */
-    if (dnsShare) curl_setopt(curl, 10100 /* CURLOPT_SHARE */, dnsShare);
+    { void *sh = __atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE);
+      if (sh) curl_setopt(curl, 10100 /* CURLOPT_SHARE */, sh); }
     PEDIDO_OPT(92 /* CURLOPT_DNS_CACHE_TIMEOUT */, 600L);
 #endif
 #ifdef NV_WEBOS
