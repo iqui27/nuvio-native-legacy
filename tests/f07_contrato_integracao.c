@@ -272,6 +272,9 @@ int dados_apagar(const char *n) {
 }
 Uint32 SDL_GetTicks(void) { return 1000u; }
 int perfis_ativo(void) { return gPerfil; }
+uint64_t perfis_sessao_geracao(void) { return 1u; }
+int perfis_sessao_atual(uint64_t g) { return g == 1u; }
+void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; }
 int sessao_logada(void) { return 0; }
 int trakt_ativo(void) { return 0; }
 int trakt_aguardando(void) { return 0; }
@@ -844,6 +847,8 @@ uint64_t perfis_identidade_geracao(void) { return 1u; }
 int perfis_identidade_atual(uint64_t g) { return g == 1u; }
 uint64_t perfis_sessao_geracao(void) { return 1u; }
 int perfis_sessao_atual(uint64_t g) { return g == 1u; }
+int perfis_arranque_automatico_pronto(void) { return 0; }
+void perfis_arranque_automatico_manter(void) {}
 int perfis_indice_livre(void) { return 3; }
 int sessao_logada(void) { return gLogado; }
 SyncEstado sync_estado(void) { return gSyncSt; }

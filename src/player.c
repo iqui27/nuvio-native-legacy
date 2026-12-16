@@ -3569,6 +3569,10 @@ int player_concluiu_assistido(void) {
   if (!fontePrincipal() || !duracaoReal || esperandoFonte || erroFonte || video_falhou()) return 0;
   if (!isfinite(posSeg) || !isfinite(duracaoSeg) || duracaoSeg <= 1.0f) return 0;
   if (assistidoSeg < PLR_PROVA_MIN_S) return 0;
+  // Numa fonte em partes o fim de um arquivo intermediario e so a fronteira
+  // para a proxima parte; o filme inteiro so conclui na ultima (fecharSessao).
+  { double vp, vd; int ultima = 1;
+    if (partesVirt(&vp, &vd, &ultima) && !ultima) return 0; }
   double base = baseDur > 0.0 ? basePos : duracaoSeg * basePct / 100.0;
   if (!baseTocou || (baseDur > 0.0 && fabs(baseDur - duracaoSeg) > fmax(5.0, duracaoSeg * 0.02))) base = 0.0;
   double cred = credEfetivo();

@@ -47,6 +47,8 @@ void servidores_perfil_trocou(void) {}
 void plugins_perfil_mudou(void) {}
 void trava_invalidar_autorizacoes(void) {}
 void audiomem_definir_perfil(int p) { (void)p; }
+void senseregras_apagar_perfil(int p) { (void)p; }
+void sensesofa_reavaliar(void) {}
 
 // --- pasta de dados de mentira (o mesmo molde do tests/perfilsel.c) ----------
 static const char *pasta(void) {

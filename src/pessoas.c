@@ -561,7 +561,16 @@ static void trocarAba(int novaAba, Uint32 agora) {
   confirmando = -1;
   aviso[0] = 0;
   if (novaAba == ABA_BUSCA) {
-    if (ultimaBusca[0]) { irPara(PG_LISTA); listaOrigem = 1; }
+    if (ultimaBusca[0]) {
+      // Os achados sao compartilhados pelas abas. Reusar a lista so quando ela
+      // ainda e a resposta desta busca; depois de Comunidade/Gosto, pedir de
+      // novo em vez de rotular outra lista com o termo salvo.
+      if (listaOrigem == 1 && !listaErro &&
+          (listaCarregando || recomenda_achados_origem() == 1)) {
+        listaOrigem = 1;
+        irPara(PG_LISTA);
+      } else pedirLista(1, agora);
+    }
     else { irPara(PG_MENU); abaAtiva = ABA_BUSCA; }
   } else if (novaAba == ABA_CODIGO) {
     abaAtiva = ABA_CODIGO;
