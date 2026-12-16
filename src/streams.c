@@ -6186,7 +6186,7 @@ static const char *arquivoDescricaoDa(const Stream *s) {
 // extensao de video explicita; sem ela e mais seguro manter as fontes
 // separadas do que apagar fontes distintas pelo mesmo texto generico.
 static int arquivoParecido(const char *linha) {
-  static const char *const ext[] = {".mkv", ".mp4", ".avi", ".webm", ".m2ts", ".mov", ".wmv", ".ts", NULL};
+  static const char *const ext[] = {".mkv", ".mp4", ".m4v", ".avi", ".webm", ".m2ts", ".mov", ".wmv", ".ts", NULL};
   char b[2048]; size_t n = 0;
   for (; linha[n] && n + 1 < sizeof b; n++) b[n] = (char)tolower((unsigned char)linha[n]);
   b[n] = 0;

@@ -106,6 +106,8 @@ int main(void) {
     assert(!arquivoDa(&semArquivo)[0]);
     snprintf(semArquivo.descricao, sizeof semArquivo.descricao, "2.1 GB\nMovie.2026.1080p.WEB-DL.x265.mkv");
     assert(strstr(arquivoDa(&semArquivo), ".mkv"));
+    snprintf(semArquivo.descricao, sizeof semArquivo.descricao, "2.1 GB\nMovie.2026.1080p.WEB-DL.x264.m4v");
+    assert(strstr(arquivoDa(&semArquivo), ".m4v"));
   }
   // Release labels without declared tracks: languages outside the fixed
   // filter options, subtitle scopes, generic dubs, transport text, codecs.
