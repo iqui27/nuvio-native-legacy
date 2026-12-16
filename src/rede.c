@@ -3584,16 +3584,21 @@ char *rede_baixar(const char *url, int segundos) {
 // CORPO CORTADO FICA (#92): um 206 que fecha antes do Content-Length (curl 18,
 // ou 56 no meio do corpo) devolve o que veio, com o codigo em *erro. So quem
 // sabe pedir o resto (o laco) liga isto; o resto do modulo segue igual.
-static char *trechoUmaVez(const char *url, int segundos, long long ini, long long fim,
+static char *trechoUmaVez(const char *url, int segundos, const char *const *extras,
+                          long long ini, long long fim,
                           long *tam, int *status, int *erro,
                           char *final, unsigned tamFinal) {
   char faixa[80];
-  const char *cab[2];
+  const char *cab[12];
   char *r;
-  int st = 0;
+  int st = 0, nc = 0, i;
   if (final && tamFinal) final[0] = 0;
   snprintf(faixa, sizeof faixa, "Range: bytes=%lld-%lld", ini, fim);
-  cab[0] = faixa; cab[1] = NULL;
+  if (extras) for (i = 0; extras[i] && nc < 10; i++) {
+    if (!strncasecmp(extras[i], "Range:", 6)) continue;
+    cab[nc++] = extras[i];
+  }
+  cab[nc++] = faixa; cab[nc] = NULL;
   redeCurlLocal = 0;
   rede_teto = (long)(fim - ini + 1);
   redeFinalDst = final; redeFinalTam = final ? tamFinal : 0;
@@ -5745,14 +5750,21 @@ static void corteAprender(const char *url, long veio) {
   }
 }
 
-static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+static char *trechoStBruto(const char *url, int segundos, const char *const *cabecalhos,
+                            long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal, int *dentro);
 char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal) {
+  return rede_baixar_trecho_st_cab(url, segundos, NULL, ini, fim, tam, status, erro, final, tamFinal);
+}
+char *rede_baixar_trecho_st_cab(const char *url, int segundos, const char *const *cabecalhos,
+                                long long ini, long long fim,
+                                long *tam, int *status, int *erro,
+                                char *final, unsigned tamFinal) {
   int dentro = 0;
-  char *b = trechoStBruto(url, segundos, ini, fim, tam, status, erro, final, tamFinal, &dentro);
+  char *b = trechoStBruto(url, segundos, cabecalhos, ini, fim, tam, status, erro, final, tamFinal, &dentro);
   debridSair(dentro);
   return b;
 }
@@ -5768,7 +5780,8 @@ static int stPortao(const char *u, unsigned long t0, unsigned long prazo, int *d
   *dentro = d;
   return 0;
 }
-static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+static char *trechoStBruto(const char *url, int segundos, const char *const *cabecalhos,
+                            long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal, int *dentro) {
   unsigned long t0 = redeAgoraMs(),
@@ -5802,7 +5815,7 @@ static char *trechoStBruto(const char *url, int segundos, long long ini, long lo
     }
   }
   if (url && (e = stPortao(url, t0, prazo, dentro)) != 0) { if (erro) *erro = e; return NULL; }
-  if (!url || pedido <= 0) return trechoUmaVez(url, segundos, ini, fim, tam, status, erro, final, tamFinal);
+  if (!url || pedido <= 0) return trechoUmaVez(url, segundos, cabecalhos, ini, fim, tam, status, erro, final, tamFinal);
   snprintf(atual, sizeof atual, "%s", url);
   for (;;) {
     long long a = ini + veio, b = fim; long n = 0, teto = rede_corte_host(atual);
@@ -5816,7 +5829,7 @@ static char *trechoStBruto(const char *url, int segundos, long long ini, long lo
       seg = (int)((prazo - gasto + 999UL) / 1000UL);
     }
     if ((e = stPortao(atual, t0, prazo, dentro)) != 0) goto falhou;
-    r = trechoUmaVez(atual, seg, a, b, &n, &st, &e, fin, sizeof fin);
+    r = trechoUmaVez(atual, seg, cabecalhos, a, b, &n, &st, &e, fin, sizeof fin);
     pedacos++;
     aprenderVia(atual, fin);
     if (pedacos == 1 && final && tamFinal) snprintf(final, tamFinal, "%s", fin);

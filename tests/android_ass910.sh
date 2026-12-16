@@ -62,3 +62,9 @@ cc -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_
   -o "$DIR/test" -lz -lm
 mkdir "$DIR/dados"
 NUVIO_DADOS="$DIR/dados" "$DIR/test" "$DIR/ass910.mkv"
+cc -DNV_ANDROID -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_mkv.c \
+  src/mkvass.c src/fontefamilias.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c \
+  tests/mkvass_i18n.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c \
+  -o "$DIR/test-android" -lz -lm
+mkdir "$DIR/dados-android"
+NUVIO_DADOS="$DIR/dados-android" "$DIR/test-android" "$DIR/ass910.mkv"

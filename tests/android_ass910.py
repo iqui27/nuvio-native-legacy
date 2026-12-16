@@ -47,4 +47,11 @@ ok('mkvass_iniciar(video_url_atual(), f->stream_id);' in trecho,
 ok('mkvass_iniciar_ordinal(video_url_atual(), ord);' in trecho,
    "caminho por ordinal continua fora do Android")
 
+rede = (raiz / "src/rede.c").read_text()
+mkvass = (raiz / "src/mkvass.c").read_text()
+ok('rede_baixar_trecho_st_cab' in rede and 'strncasecmp(extras[i], "Range:", 6)' in rede,
+   "Range com cabeçalhos preserva o intervalo pedido")
+ok('video_cabecalhos()' in mkvass and 'rede_baixar_trecho_st_cab' in mkvass,
+   "mkvass Android manda os cabeçalhos da fonte")
+
 sys.exit(1 if falhas else 0)
