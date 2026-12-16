@@ -2355,6 +2355,12 @@ static int retomadaRegistroPct(const CatItem *c, int t, int e) {
   prog_chave(chave, sizeof chave, c->imdb, serie ? t : 0, serie ? e : 0);
   if (!prog_por_chave(chave, &r) || r.durSeg <= 1.0 || r.posSeg <= 0.0 || r.posSeg >= r.durSeg)
     return 0;
+  // Um card "a seguir" mais novo ja superou esta pausa (Trakt concluiu o
+  // episodio em outro aparelho): o disco antigo nao volta a oferecer retomada.
+  if (serie && c->progresso == 0 && e > 0 &&
+      (c->temporada > t || (c->temporada == t && c->episodio > e)) &&
+      c->retomadoMs > 0 && c->retomadoMs >= r.lastWatchedMs)
+    return 0;
   pct = (int)(r.posSeg * 100.0 / r.durSeg);
   return pct > 0 && pct < ajustes_cw_concluido() ? pct : 0;
 }

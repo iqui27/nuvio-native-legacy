@@ -87,6 +87,18 @@ int main(void) {
   player_abrir(1, NULL); player_definir_episodio(2, 3);
   assert(retomarPct == 33);
   player_encerrar();
+
+  // Mas um card A seguir mais novo (E4 a 0%, publicado quando E3 terminou no
+  // Trakt) supera a pausa local de E3: reabrir E3 nao ressuscita retomada velha.
+  ProgRegistro local;
+  assert(prog_por_chave(SERIE "_s2e3", &local));
+  CatItem seguinte = *cat_item(1);
+  seguinte.temporada = 2; seguinte.episodio = 4; seguinte.progresso = 0;
+  seguinte.retomadoMs = local.lastWatchedMs + 1000;
+  cat_atualizar_item_sem_abas(1, &seguinte);
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 0);
+  player_encerrar();
   SDL_Quit();
   puts("cwinicio: PASS (remote-only episode, manual source, newest copy wins)");
 }
