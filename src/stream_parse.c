@@ -1312,6 +1312,68 @@ static int ponteUsenet(const char *sd, const char *bh, const Stream *s, const ch
   return usenet ? STREAM_USENET_GENERICA : STREAM_USENET_NENHUMA;
 }
 
+// YouTube ids use the same alphabet as the trailer player. The parser only
+// accepts the canonical page forms as a fallback target; arbitrary externalUrl
+// cards remain hidden.
+static int youtubeIdValido(const char *id) {
+  size_t n = strlen(id);
+  if (n < 6 || n > 20) return 0;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)id[i];
+    if (!isalnum(c) && c != '-' && c != '_') return 0;
+  }
+  return 1;
+}
+static int youtubeGuardarId(const char *ini, const char *fim, char *dst, unsigned tam) {
+  size_t n;
+  if (!ini || !fim || fim <= ini || !tam) return 0;
+  n = (size_t)(fim - ini);
+  if (!n || n >= tam) return 0;
+  memcpy(dst, ini, n); dst[n] = 0;
+  return youtubeIdValido(dst);
+}
+static int youtubeHostCasa(const char *host, size_t n, const char *dominio) {
+  size_t nd = strlen(dominio);
+  if (n == nd) return !strncasecmp(host, dominio, n);
+  return n > nd + 1 && host[n - nd - 1] == '.' &&
+         !strncasecmp(host + n - nd, dominio, nd);
+}
+static int youtubeExternoId(const char *url, char *dst, unsigned tam) {
+  const char *h = url, *he, *path;
+  size_t hn;
+  int curto;
+  if (!strncasecmp(url, "http://", 7)) h += 7;
+  else if (!strncasecmp(url, "https://", 8)) h += 8;
+  else return 0;
+  he = h + strcspn(h, "/?#");
+  hn = (size_t)(he - h);
+  curto = youtubeHostCasa(h, hn, "youtu.be");
+  if (!curto && !youtubeHostCasa(h, hn, "youtube.com") &&
+      !youtubeHostCasa(h, hn, "youtube-nocookie.com")) return 0;
+  if (*he != '/') return 0;
+  path = he;
+  if (curto) {
+    const char *ini = path + 1, *fim = ini + strcspn(ini, "/?#");
+    return youtubeGuardarId(ini, fim, dst, tam);
+  }
+  { static const char *const prefixos[] = {"/shorts/", "/embed/", "/live/"};
+    for (size_t i = 0; i < sizeof prefixos / sizeof *prefixos; i++) {
+      size_t np = strlen(prefixos[i]);
+      if (!strncasecmp(path, prefixos[i], np)) {
+        const char *ini = path + np, *fim = ini + strcspn(ini, "/?#");
+        return youtubeGuardarId(ini, fim, dst, tam);
+      }
+    }
+  }
+  if (strncasecmp(path, "/watch", 6) || (path[6] != '?' && path[6] != '&')) return 0;
+  for (const char *q = path + 6; *q && *q != '#'; q++)
+    if ((*q == '?' || *q == '&') && q[1] == 'v' && q[2] == '=') {
+      const char *ini = q + 3, *fim = ini + strcspn(ini, "&#");
+      return youtubeGuardarId(ini, fim, dst, tam);
+    }
+  return 0;
+}
+
 int stream_extrair(const char *json, const char *provedor, Stream **saida) {
   const char *p, *fim;
   int n = 0, cap = 0;
@@ -1401,6 +1463,15 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       // torrent na conta TorBox (partes.h). Nao vira infoHash.
       if (!js_texto(p, fim, "infoHash", s.hashTorrent, sizeof s.hashTorrent) && cr)
         js_texto(cr, fim, "infoHash", s.hashTorrent, sizeof s.hashTorrent);
+    }
+    if (!s.infoHash[0] && !s.nzbUrl[0] && !s.url[0]) {
+      char yt[64] = "", externo[4096] = "";
+      js_texto_raiz_em(p, fim, "ytId", yt, sizeof yt);
+      if (!youtubeIdValido(yt) &&
+          js_texto_raiz_em(p, fim, "externalUrl", externo, sizeof externo))
+        youtubeExternoId(externo, yt, sizeof yt);
+      if (youtubeIdValido(yt))
+        snprintf(s.url, sizeof s.url, "https://www.youtube.com/watch?v=%s", yt);
     }
     if (s.infoHash[0] || s.nzbUrl[0] || !strncmp(s.url, "http", 4)) {
       textoRaizLinhas(p, fim, "name", s.rotulo, sizeof s.rotulo);
