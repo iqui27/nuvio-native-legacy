@@ -365,7 +365,7 @@ static float scrubPicoVel, scrubMaiorSalto;
 // the OLD position. Copying it into posSeg made the bar slide back to where
 // the video was, and a press in that window scrubbed from the old spot. While
 // `vooAtivo` the bar, the clock and a new scrub use the target instead.
-static int    vooAtivo, vooTentativas;
+static int    vooAtivo, vooTentativas, vooDesistiu;
 static double vooAlvo;
 static Uint32 vooDesde, vooLivreEm, vooRetryEm;
 static unsigned vooFalhas, vooGer;
@@ -404,7 +404,12 @@ static int truehdVisto, truehdTrack=-1;
 static int   idx = 0;
 // UI-thread ownership of this exact player source/session.
 static unsigned fonteAcaoGeracao;
-static void fonteAcaoInvalidar(void) { if (!++fonteAcaoGeracao) ++fonteAcaoGeracao; }
+static void fonteAcaoInvalidar(void) {
+  if (!++fonteAcaoGeracao) ++fonteAcaoGeracao;
+#ifdef NV_TPK
+  vooDesistiu = 0;
+#endif
+}
 #define PLR_SCR_TOCOU_S 5.0f   // #179: reproducao continua antes do /scrobble/start
 // Reproducao real minima para a SAIDA gravar o ponto (ver `prova`). Nao e o
 // limiar do start: um seek logo depois de abrir nao pode custar o ponto.
@@ -6534,6 +6539,7 @@ static void vooPasso(Uint32 agora) {
              NV_SEEK_MAX + 1, video_pos());
       fflush(stdout);
       player_toast_ex("Seek failed", 3500u, "pl_triangle-alert", 1);
+      vooDesistiu = 1;
       vooAtivo = 0; vooRetryEm = 0;
       return;
     }
@@ -6551,6 +6557,7 @@ static void vooPasso(Uint32 agora) {
       printf("[seek] gave up waiting: no confirmation in %u ms, staying at %.1f\n", VOO_PRAZO_MS, video_pos());
       fflush(stdout);
       player_toast_ex("Seek failed", 3500u, "pl_triangle-alert", 1);
+      vooDesistiu = 1;
       vooAtivo = 0;
     }
     return;
@@ -7851,6 +7858,9 @@ void player_atualizar(float dt, Uint32 agora) {
         seekAvisado = seekProtegido = 0;
       }
       int recusou = video_seek_desistiu();
+#ifdef NV_TPK
+      recusou = recusou || vooDesistiu;
+#endif
       int aviso = recusou || seekprobe_resultado(video_url_atual()) == 1;
       // Um salto recusado nao e "Do inicio" escolhido pelo dono, mas vale a
       // mesma guarda: a sessao ficou antes do ponto antigo sem poder saltar,
