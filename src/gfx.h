@@ -967,6 +967,10 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
 // 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
 int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// Fluxo 01 luz ambiente: degrade radial eliptico (ate 3 paradas 0xRRGGBBAA);
+// centro e semi-eixos em fracao do retangulo, y para baixo.
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor);
 // ATUALIZACAO 15/12 (fluxo04/atualizacao-15-12): os cinco materiais do Sense,
 // porte literal dos .glsl. mat: GFX_SM_SEDA (veu; p1 = field), GFX_SM_FLUIDO
 // (campo e Pensando; p1 = phase, periodo 5,6 s), GFX_SM_RIM (entrada de voz;

@@ -274,6 +274,7 @@ typedef enum {
   TXT_PA_GEN,       // genero do leque                                    46/620
   TXT_PA_LIM,       // "Desde"                                            29/550
   TXT_PA_Q25,       // contagem e fim no relogio                          25/500
+  TXT_LUZ_BTN,      // "Ver título" da Dinamica (luz ambiente F01)       25/700
   TXT_NFONTES
 } TxtEstilo;
 

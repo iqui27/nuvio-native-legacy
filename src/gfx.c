@@ -1909,6 +1909,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
   "  float t = clamp(uPar.x > 0.5 ? vUv.x : vUv.y, 0.0, 1.0);\n"
+  "  if (uPar.y > 0.5) t = clamp(length((vUv - uG4c3.xy) / uG4c3.zw), 0.0, 1.0);\n"
   "  vec4 c = uG4c0;\n"
   "#ifdef NV_DITHER_BAYER\n"
   "  if (t > uG4p.x) c = mix(uG4c0, uG4c1, clamp((t - uG4p.x) / max(uG4p.y - uG4p.x, 0.0001), 0.0, 1.0));\n"
@@ -7082,6 +7083,24 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
     }
   }
   gfx_rect(r, 0, GFX_GRAD4, 0.0f, horizontal ? 1.0f : 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+// Fluxo 01 · luz ambiente (piloto B): degrade radial eliptico de ate 3
+// paradas. Centro (cx,cy) e semi-eixos (rx,ry) em fracao do retangulo `r`
+// (vUv, y para baixo). t = clamp(|(uv - c) / raio|, 0, 1). A geometria vai
+// em uG4c3; a 4a parada nao existe (uG4p.w > 1).
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  if (n < 1 || !pos || !cor || r.w <= 0.0f || r.h <= 0.0f || rx <= 0.0f || ry <= 0.0f ||
+      !progM6(GFX_GRAD4)) return;
+  if (n > 3) n = 3;
+  for (int i = 0; i < 3; i++) {
+    corRgba(cor[i < n ? i : n - 1], gfxG4c[i]);
+    gfxG4p[i] = i < n ? pos[i] : 1.0f + (float)i;
+  }
+  gfxG4p[3] = 4.0f;
+  gfxG4c[3][0] = cx; gfxG4c[3][1] = cy; gfxG4c[3][2] = rx; gfxG4c[3][3] = ry;
+  gfx_rect(r, 0, GFX_GRAD4, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,

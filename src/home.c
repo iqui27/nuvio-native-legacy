@@ -3,6 +3,7 @@
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
 // infraestrutura nativa cuida de cache assíncrono, foco e transições.
 #include "home.h"
+#include "homeluz.h"
 #include "homeassistiu.h"
 #include "buscanorm.h"
 #include "menu.h"
@@ -5702,8 +5703,11 @@ static HeroCopyLayout heroCopyTelefone(float base, float *hSin, int hasMeta,
 #define HERO_PONTOS_MAX 12
 static float heroPontosPos = -1.0f;
 static Uint32 heroPontosT;
+// LUZ B: marca ativa 30x7 na luz da paleta (o resto da prancha MM6l2 igual).
+static const float *pontosLuz;
 static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
-  const float d = 6.0f, gap = 8.0f, larga = 22.0f, seta = 22.0f, folga = 14.0f;   /* prancha MM6l2 (14/12/2026) */
+  const float d = 6.0f, gap = 8.0f, seta = 22.0f, folga = 14.0f;   /* prancha MM6l2 (14/12/2026) */
+  const float larga = pontosLuz ? 30.0f : 22.0f, alta = pontosLuz ? 7.0f : d;
   Uint32 agora = SDL_GetTicks();
   float dt = heroPontosT ? (float)(agora - heroPontosT) / 1000.0f : 0.0f;
   int m, ini, i;
@@ -5727,12 +5731,14 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
   gfx_icone((GfxRect){ xDir - seta, yc - seta * 0.5f, seta, seta }, "pl_chevron-right",
             1.0f, 1.0f, 1.0f, 0.55f * a);
   float dr, dg, db; botao_cor_foco(&dr, &dg, &db);
+  if (pontosLuz) { dr = pontosLuz[0]; dg = pontosLuz[1]; db = pontosLuz[2]; }
   for (i = 0; i < m; i++) {
     float k = 1.0f - fabsf((float)(ini + i) - heroPontosPos);
-    float pw;
+    float pw, ph;
     if (k < 0.0f) k = 0.0f;
     pw = d + (larga - d) * k;
-    gfx_cor((GfxRect){ x, yc - d * 0.5f, pw, d }, 0.5f,
+    ph = d + (alta - d) * k;
+    gfx_cor((GfxRect){ x, yc - ph * 0.5f, pw, ph }, 0.5f,
             1.0f + (dr - 1.0f) * k, 1.0f + (dg - 1.0f) * k, 1.0f + (db - 1.0f) * k,
             (0.34f + 0.61f * k) * a);
     x += pw + gap;
@@ -6465,6 +6471,17 @@ static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
 // O veu do destaque dos layouts novos (GFX_VITRINE), `h` = altura da arte. Na
 // Dinamica o veu de baixo comeca no MESMO y absoluto que tinha com a arte de
 // 780 (0,38 x 780): o texto le igual, e a arte segue escurecendo ate a base.
+// LUZ AMBIENTE B (Fluxo 01, 15/12/2026): a Dinamica na TV, sem M6, desenha a
+// arte em cover e os veus/luz da paleta da arte (homeluz.c) por cima, no lugar
+// das rampas do GFX_VITRINE. Moderna, Padrao, mobile e desktop ficam como estao.
+static int luzB(int lay) {
+#ifdef NV_TOUCH_UI
+  (void)lay;
+  return 0;
+#else
+  return lay == HOME_LAYOUT_DINAMICA && !layout_desktop_ativo() && !m6_ativo();
+#endif
+}
 static void heroVeuLayout(int lay, float h) {
   vitVeu = 0.92f; vitDissolve = 1.0f; vitRaio = 0.0f;
   vitAncora = lay == HOME_LAYOUT_PADRAO ? 0.30f : 0.28f;
@@ -6731,6 +6748,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     // inteiro na tela le como arrasto, e ele ja nao e o assunto da tela.
     aVis = anim_clamp(1.0f + dinY / 320.0f, 0.0f, 1.0f);
     heroVeuLayout(lay, r.h);
+    if (luzB(lay)) modoHero = GFX_ARTE_M6;   // cover puro; os veus B vem depois
     logoH = NV_DIN_LOGO_H; sinW = 760.0f;
     btnH = NV_HERO_BOTAO_COMPACTO_H; btnGap = 22.0f;
   }
@@ -7258,6 +7276,12 @@ static void desenhaHero(Uint32 agora, float saida) {
   if (aTrailer > 0.0f && (modoHero == GFX_HERO || modoHero == GFX_HERO_CHEIO))
     gfx_rect(r, 0, modoHero, 0, 1.0f, 0, 0.0f, 0, 0, 0, aTrailer);
   gfx_tex_aspect_atual = 0.0f;
+  // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
+  // o trailer, como as rampas de #290), antes de qualquer texto.
+  if (luzB(lay)) {
+    homeluz_alvo(arteA, agora);
+    homeluz_fundo(r, 0.0f, 0.0f, aArte);
+  }
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {
     // Os veus valem tambem sobre o trailer (sao as rampas dele, #290).
@@ -7453,6 +7477,40 @@ static void desenhaHero(Uint32 agora, float saida) {
         }
 #endif
 
+        // LUZ B: capsula 254x64 r32 sem contorno. Em foco, o botao e a tinta
+        // da paleta da arte e a sombra na luz (35, y+6, blur 36); em repouso,
+        // branco 21 e texto branco. Rotulo 25/700 em (54,17), chevron 28x28
+        // em (175,18), 11 de vao; traducao longa alarga mantendo as margens.
+        if (luzB(lay)) {
+          const HomeLuzCor *lc = homeluz_cor();
+          const float *tinta = btnFoco ? lc->base : NULL;
+          TxtLinha ll = btnFoco
+              ? txt_linha(TXT_LUZ_BTN, rot, (int)(tinta[0] * 255.0f + 0.5f),
+                          (int)(tinta[1] * 255.0f + 0.5f), (int)(tinta[2] * 255.0f + 0.5f), 255)
+              : txt_linha(TXT_LUZ_BTN, rot, 255, 255, 255, 255);
+          float lw = 54.0f + ll.w + 11.0f + 28.0f + 51.0f;
+          GfxRect cap = { x, by, lw > 254.0f ? lw : 254.0f, 64.0f };
+          if (btnFoco) {
+            gfx_sombra_caixa(cap, 32.0f, 0.0f, 6.0f, 36.0f, homeluz_rgba(lc->luz, (unsigned)(0x59 * aBtn + 0.5f)));
+            gfx_cor(cap, 0.5f, lc->botao[0], lc->botao[1], lc->botao[2], aBtn);
+          } else {
+            gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)0x21 / 255.0f * aBtn);
+          }
+          txt_desenhar_alpha(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, aBtn);
+          float chx = cap.x + 54.0f + ll.w + 11.0f;
+          if (btnFoco) gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right",
+                                 tinta[0], tinta[1], tinta[2], aBtn);
+          else gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right",
+                         1.0f, 1.0f, 1.0f, aBtn);
+          if (btnFoco) {
+            int p = heroPosDe(heroIntencao());
+            pontosLuz = lc->luz;
+            // A prancha pede y 1000, mas ali a fileira que espia (2.0.8) poe o
+            // contador dela: os pontos ficam na altura do botao, como antes.
+            desenhaPontosHero(NV_TELA_W - homeConteudoX(), cap.y + cap.h * 0.5f, n, p < 0 ? 0 : p, aBtn);
+            pontosLuz = NULL;
+          }
+        } else {
         // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
         if (btnFoco) {
@@ -7474,6 +7532,7 @@ static void desenhaHero(Uint32 agora, float saida) {
           int p = heroPosDe(heroIntencao());
           desenhaPontosHero(homeRetratoTelefone() ? homeConteudoDireita() : NV_TELA_W - homeConteudoX(), by + bh * 0.5f,
                             n, p < 0 ? 0 : p, aBtn);
+        }
         }
       }
 
