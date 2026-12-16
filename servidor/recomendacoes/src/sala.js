@@ -248,9 +248,13 @@ async function convidar(env, quem, sala, lista, t, limitar) {
     if (await env.DB.prepare("SELECT 1 FROM sala_infantil WHERE pessoa = ?").bind(para).first()
         && !(await conhecido(env, para, quem.id))) continue;
     if (!(await limitar(env, `convite:${quem.id}`, 30, 3600, t))) break;
-    await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
       .bind(sala, para, quem.id, t).run();
-    ok.push(para);
+    if ((ins.meta?.changes || 0) > 0) { ok.push(para); continue; }
+    // Uma linha pendente ja e um convite vivo e pode ser confirmada de novo;
+    // uma recusada/aceita continua decidida e nunca vira falso "Convidado".
+    const atual = await env.DB.prepare("SELECT estado FROM convite WHERE sala = ? AND para = ?").bind(sala, para).first();
+    if (atual?.estado === 0) ok.push(para);
   }
   return ok;
 }

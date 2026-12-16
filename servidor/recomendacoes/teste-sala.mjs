@@ -244,3 +244,28 @@ test("convidar consulta o anfitrião atual no nuvio-juntos após transferência"
   const down = await api("tok-b", "POST", "/v1/sala/convidar", { id: s.id, convidados: ["nuvio:ccc"] });
   assert.equal(down.status, 503, "sem fonte autoritativa não finge convite enviado");
 });
+
+test("reconvite após recusa não volta como confirmado; pendente vivo continua confirmável", async (t) => {
+  const { api, amigos, sqlite } = cenario(t);
+  amigos("nuvio:aaa", "nuvio:bbb");
+  amigos("nuvio:aaa", "nuvio:ccc");
+  amigos("nuvio:aaa", "nuvio:eee");
+  amigos("nuvio:bbb", "nuvio:ccc");
+  amigos("nuvio:bbb", "nuvio:eee");
+  const s = (await api("tok-a", "POST", "/v1/sala", { ...NOVA, convidados: ["nuvio:bbb", "nuvio:ccc", "nuvio:eee"] })).body;
+  assert.deepEqual(s.convidados, ["nuvio:bbb", "nuvio:ccc", "nuvio:eee"]);
+  await api("tok-c", "POST", "/v1/sala/recusar", { id: s.id });
+  assert.equal((await api("tok-b", "POST", "/v1/sala/entrar", { id: s.id })).status, 200);
+
+  globalThis.fetch = async (u) => {
+    const url = new URL(String(u));
+    assert.equal(url.pathname, "/interno/anfitriao");
+    return Response.json({ sala: s.id, anfitriao: "nuvio:bbb" });
+  };
+
+  const r = await api("tok-b", "POST", "/v1/sala/convidar", { id: s.id, convidados: ["nuvio:ccc", "nuvio:eee"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.convidados, ["nuvio:eee"], "recusa continua decidida; pendente vivo pode ser reconfirmado");
+  assert.equal(sqlite.prepare("SELECT estado FROM convite WHERE sala = ? AND para = 'nuvio:ccc'").get(s.id).estado, 2);
+  assert.equal((await api("tok-c", "GET", "/v1/sala/convites")).body.convites.length, 0);
+});

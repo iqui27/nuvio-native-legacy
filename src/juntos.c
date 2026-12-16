@@ -175,6 +175,9 @@ static char bilheteCelular[32];
 static char compAlvoCelId[64], compAlvoCelNome[64], compAlvoSalaId[40], compConfirmadoNome[64];
 static unsigned compAlvoSessGen;
 static int compEnvioConfirmado;
+// Convites adicionados depois do POST /v1/sala so saem quando o primeiro
+// retrato autoritativo do websocket confirmar esta TV como anfitria.
+static int convitesAguardamRetrato;
 static Uint32 urlCelularEm;
 static unsigned qrGen = 1u;
 static int lobbyCaiu;
@@ -415,6 +418,7 @@ static void zerar(void) {
   compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
   compAlvoSessGen = 0u;
   compEnvioConfirmado = 0;
+  convitesAguardamRetrato = 0;
   urlCelularEm = 0;
   qrGen++;
   if (qrGen == 0u) qrGen = 1u;
@@ -556,12 +560,14 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
 int juntos_convidar(const char *const *conv, int n) {
   char corpo[1600], e[200];
   int i, k;
-  // No server room yet (preparing, or POST /v1/sala in flight): queue; criarSala
-  // or the OP_CRIAR reply sends them.
-  if (!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) {
+  // No server room yet (preparing, POST /v1/sala in flight, or websocket
+  // snapshot still pending): queue locally. The server rightly treats the
+  // Durable Object as authoritative, so sending before that first snapshot can
+  // be rejected as a room without a host.
+  if ((!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) || convitesAguardamRetrato) {
     if (prep.n + n > JUNTOS_CONVIDADOS_MAX) return 0;
     for (i = 0; i < n; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
-    printf("[juntos] lobby: %d invite(s) queued until the room opens\n", n);
+    printf("[juntos] lobby: %d invite(s) queued until host confirmation\n", n);
     return 1;
   }
   if (!salaId[0] || !n) return 0;
@@ -572,6 +578,19 @@ int juntos_convidar(const char *const *conv, int n) {
   snprintf(corpo + k, sizeof corpo - (size_t)k, "]}");
   pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0);
   return 1;
+}
+
+static void despacharConvitesConfirmados(void) {
+  const char *mais[JUNTOS_CONVIDADOS_MAX];
+  int n;
+  if (!convitesAguardamRetrato || !motor.temSala || !jsm_sou_anfitriao(&motor)) return;
+  convitesAguardamRetrato = 0;
+  n = prep.n - prep.enviados;
+  if (n <= 0) return;
+  if (n > JUNTOS_CONVIDADOS_MAX) n = JUNTOS_CONVIDADOS_MAX;
+  for (int i = 0; i < n; i++) mais[i] = prep.conv[prep.enviados + i];
+  if (juntos_convidar(mais, n)) prep.enviados += n;
+  printf("[juntos] lobby: host snapshot confirmed; %d queued invite(s) sent\n", n);
 }
 
 void juntos_entrar_id(const char *id) {
@@ -878,12 +897,9 @@ static void resposta(Resp *r) {
       // resposta do servidor; a criacao devolve os amigos realmente aceitos.
       juntosui_convites_limpar();
       confirmarConvidados(r->txt);
-      if (prep.n > prep.enviados) {   // invited while the room was being created
-        const char *mais[JUNTOS_CONVIDADOS_MAX];
-        for (int i = prep.enviados; i < prep.n; i++) mais[i - prep.enviados] = prep.conv[i];
-        juntos_convidar(mais, prep.n - prep.enviados);
-        prep.enviados = prep.n;
-      }
+      // Additional invites stay queued until the first authoritative websocket
+      // snapshot confirms this TV as host in the Durable Object.
+      convitesAguardamRetrato = 1;
       // Keep the prepared host until the first WebSocket room snapshot.
       jsm_fonte(&motor, "mesma");
       jsm_estado_app(&motor, "carregando", 0);
@@ -1035,6 +1051,7 @@ static void websocket(Uint32 agora) {
     jsm_receber(&motor, m, agoraLocal());
     free(m);
   }
+  despacharConvitesConfirmados();
   if (motor.temSala && prep.espera && prep.espera != 20 && jsm_sou_anfitriao(&motor) &&
       motor.sala.espera != prep.espera) {
     jsm_espera(&motor, prep.espera);
