@@ -39,7 +39,9 @@ int main(void) {
   assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\fn}" MARHABA, "Arial", NULL, NULL, tem, NULL)); // \fn alone = the style's
   assert(assrender_arabe_sem_fonte("{\\fnAdobe Arabic}x{\\r}" MARHABA, "Arial", NULL, NULL, tem, NULL));  // \r = the style's
   assert(!assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Arial", estiloalt, NULL, tem, NULL));             // \rAlt resolves Alt
-  assert(assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Adobe Arabic", semestilo, NULL, tem, NULL));        // unknown/\r target loses Arabic
+  assert(!assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Adobe Arabic", semestilo, NULL, tem, NULL));       // unknown \rAlt = the event style
+  assert(assrender_arabe_sem_fonte("{\\rAlt}" MARHABA, "Arial", semestilo, NULL, tem, NULL));              // same fallback, missing line font
+  assert(!assrender_arabe_sem_fonte("{\\rAlt }" MARHABA, "Arial", estiloalt, NULL, tem, NULL));            // trailing blanks ignored
   assert(!assrender_arabe_sem_fonte("{\\fade(1,2)\\fs20}" MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL)); // \fade/\fs are not \fn
   assert(!assrender_arabe_sem_fonte("{\\fn" MARHABA, "Adobe Arabic", NULL, NULL, tem, NULL));            // unclosed block: ignored
   /* Undo: a line decided again after the fonts change comes back as written. */

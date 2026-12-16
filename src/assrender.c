@@ -214,12 +214,14 @@ int assrender_arabe_sem_fonte(const char *txt, const char *estilo,
         if (txt[j] == '\\' && j + 1 < fb && txt[j + 1] == 'r') {
           size_t a = j + 2, b = a;
           while (b < fb && txt[b] != '\\') b++;
+          if (b == fb) while (b > a && (txt[b - 1] == ' ' || txt[b - 1] == '\t')) b--;
           if (b > a) {
             char nome[160]; size_t k = b - a < sizeof nome - 1 ? b - a : sizeof nome - 1;
             const char *f = NULL;
             memcpy(nome, txt + a, k); nome[k] = 0;
             if (fonte_estilo) f = fonte_estilo(nome, uEstilo);
-            snprintf(atual, sizeof atual, "%s", f ? f : "");
+            /* libass: an unknown \rName falls back to the event's own style. */
+            snprintf(atual, sizeof atual, "%s", f ? f : estilo ? estilo : "");
           } else snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
           temAtual = -1; j = b; continue;
         }
@@ -1092,10 +1094,10 @@ static const char *ass_fonte_estilo_nome(const char *nome, void *u) {
   int i;
   if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) return plainApl.font;
   if (authoredStyles) {
-    for (i = 0; i < authoredStyleCount; i++)
+    for (i = authoredStyleCount - 1; i >= 0; i--)
       if (authoredStyles[i].Name && !strcmp(authoredStyles[i].Name, nome)) return authoredStyles[i].FontName;
   }
-  for (i = 0; i < t->n_styles; i++)
+  for (i = t->n_styles - 1; i >= 0; i--)
     if (t->styles[i].Name && !strcmp(t->styles[i].Name, nome)) return t->styles[i].FontName;
   return NULL;
 }

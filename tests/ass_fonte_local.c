@@ -187,6 +187,19 @@ int main(int argc,char **argv) {
     CHECK(assrender_carregar(inactive,strlen(inactive),1));ass_set_frame_size(assRenderer,640,360);
     CHECK(current()==oracle(a,n,inactiveMarked)); }
   CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));
+  /* libass has an internal Default before the file's styles, but \rDefault
+   * looks backward and finds the file's own Default first. Here that style
+   * names the attached Arabic font, so no Noto Naskh mark should appear. */
+  { char resetDoc[4096];
+    snprintf(resetDoc,sizeof resetDoc,
+      "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n"
+      "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+      "Style: Default,%s,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\n"
+      "Style: Sign,%s,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\n"
+      "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+      "Dialogue: 0,0:00:00.00,0:00:09.00,Sign,,0,0,0,,{\\rDefault}العربية\n",extraName,face);
+    CHECK(assrender_carregar(resetDoc,strlen(resetDoc),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,resetDoc)); }
   CHECK(assrender_fonte_local_transacao(path,accept,NULL));
   CHECK(assrender_carregar(doc,strlen(doc),1));ass_set_frame_size(assRenderer,640,360);CHECK(current()==variant);
   /* Cache OOM keeps the actual renderer intact and denies the commit callback. */
