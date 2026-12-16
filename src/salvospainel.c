@@ -94,7 +94,7 @@
 // colada no topo ao lado da outra solta leria como dois materiais.
 #define SP_Y          40.0f
 #define SP_H          992.0f   /* D1: teto em y1032 (992) */
-#define SP_RAIO        32.0f   /* MCmkG: raio 32 */
+#define SP_RAIO        38.0f   /* atualizacao 15/12 §1: raio 38 */
 // A GRAMATICA DO MOCKUP APROVADO ("Glass UI — ilha", tela 3; o CSS esta em
 // design/glass-ilha/glass-ilha.html), em px de 1080p e RELATIVA AO TOPO E A
 // ESQUERDA DO PAINEL — o mockup poe a ilha a 40 da borda e a folha de Fontes
@@ -7071,7 +7071,7 @@ static void desenharPainel(Uint32 agora) {
   int i;
   char buf[160];
   GfxRect forma = { SP_X, SP_Y, SP_W, spAltura() };
-  float raioForma = SP_RAIO / spAltura();   /* fracao da ALTURA: 32 px exatos */
+  float raioForma = SP_RAIO / spAltura();   /* fracao da ALTURA: SP_RAIO px exatos */
   morfOn = 0;
   spPont = 0;
   if (entrada < 0.002f) return;
@@ -7120,13 +7120,14 @@ static void desenharPainel(Uint32 agora) {
     gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, .38f * as, p, raioForma * p.h, vid ? 0.0f : .98f * as);
     if (vid) gfx_vidro_folha(p, raioForma, as);
-    // Dock da prancha (MCmkG z3RDO): degrade 180 graus #1C2129 -> #14171D (38%)
-    // -> #101217, quase opaco, e aro branco de 1 px a 14%.
-    { const float pos[3] = { 0.0f, 0.38f, 1.0f };
+    // Atualizacao 15/12 §1: painel solido, degrade 0 grau (de baixo para
+    // cima) #0D1018 0% -> #101521 78% -> #151C2C 100%; de cima para baixo
+    // fica #151C2C 0 -> #101521 22% -> #0D1018. Aro #FFFFFF1F (12,2%) 1 px.
+    { const float pos[3] = { 0.0f, 0.22f, 1.0f };
       unsigned al = (unsigned)(250.0f * as);
-      const unsigned cor[3] = { 0x1C212900u | al, 0x14171D00u | al, 0x10121700u | al };
+      const unsigned cor[3] = { 0x151C2C00u | al, 0x10152100u | al, 0x0D101800u | al };
       gfx_degrade(p, raioForma * p.h, 0, 3, pos, cor); }
-    gfx_anel(p, raioForma, 1.0f, 1, 1, 1, 0.14f * as);
+    gfx_anel(p, raioForma, 1.0f, 1, 1, 1, (0x1F / 255.0f) * as);
     // D8 NEYGp (iImCL): na aba Sense, o fluxo de luz no topo do painel
     // (760x340, field 0), recortado pelo raio; mesma fase do campo.
     /* atualizacao 15/12 §2: veu = seda field 0, 760x300 no topo, sob o
