@@ -371,18 +371,18 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
     "hum", "humming", "buzz", "buzzing", "click", "clicks", "typing", "inhales", "exhales"
   };
   char t[192];
-  size_t i, letras = 0, minusculas = 0;
+  size_t i, fim;
   if (!n || sdhExcecao(s, n)) return 0;
   if (n >= sizeof t) n = sizeof t - 1;
   memcpy(t, s, n); t[n] = 0;
   sdhTirarParesInternos(t);
   n = strlen(t);
-  for (i = 0; i < n; i++)
-    if (isalpha((unsigned char)t[i])) { letras++; if (islower((unsigned char)t[i])) minusculas++; }
-  if (letras >= 2 && !minusculas) {
-    size_t j;
-    for (j = 0; j < n; j++) if (isspace((unsigned char)t[j])) return 1;
-  }
+  fim = n;
+  while (fim && isspace((unsigned char)t[fim - 1])) fim--;
+  /* Pergunta/exclamacao entre parenteses e fala ou reacao dita, nao a forma
+   * nominal dos efeitos SDH. Maiusculas sozinhas tambem nao bastam: pessoas
+   * gritam falas inteiras. O nome do som precisa estar na lista abaixo. */
+  if (fim && (t[fim - 1] == '?' || t[fim - 1] == '!')) return 0;
   sdhMin(t);
   {
     int pessoa = sdhPrimeiraPalavraPessoa(t);

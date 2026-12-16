@@ -73,6 +73,10 @@ int main(void) {
   casoSrt("fala externa com efeito aninhado", "(Wait (door slams) for me.)", "(Wait for me.)");
   casoSrt("acao em terceira pessoa", "(She sighs) Then spoke.", "Then spoke.");
   casoSrt("fala possessiva menciona telefone", "(Her old phone is in the drawer)", "(Her old phone is in the drawer)");
+  casoSrt("grito de dialogo preserva", "(I (door slams) KNOW!)", "(I KNOW!)");
+  casoSrt("pergunta com riso preserva", "(You laugh?) Now?", "(You laugh?) Now?");
+  casoSrt("grito SDH continua saindo", "(SCREAMING) Help!", "Help!");
+  casoSrt("efeito em maiusculas continua saindo", "(GLASS SHATTERING) Run.", "Run.");
   casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
   casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);
   casoSrt("parentese de dialogo preserva", "I told you (last week) to leave.", "I told you (last week) to leave.");
