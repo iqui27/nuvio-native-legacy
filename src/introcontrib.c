@@ -53,7 +53,7 @@ void introcontrib_definir_introdb_conta(const char *txt) {
   chaveLimpar(nova, sizeof nova, txt);
   pthread_mutex_lock(&trava);
   snprintf(chaveConta, sizeof chaveConta, "%s", nova);
-  if (!chaveLocal[0]) { verEstado = ICV_NAO_TESTADA; verGer++; }
+  if (!chaveLocal[0]) { verEstado = ICV_NAO_TESTADA; verGer++; verFio = 0; }
   pthread_mutex_unlock(&trava);
   memset(nova, 0, sizeof nova);
 }
