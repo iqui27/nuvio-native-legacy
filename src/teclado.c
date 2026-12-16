@@ -1544,6 +1544,7 @@ static void teclado_evento_(const SDL_Event *e) {
 #endif
   if (modoF06) {
     if (fechandoF06 || !aberto) return;
+    if (st_evento(e)) return;   // teclado nativo do sistema: mesma entrega por sistexto
     if (e->type == SDL_TEXTINPUT) {
       if (f06TravaAtiva) return;
       char f[TECLADO_LONGO + 1];
@@ -1570,6 +1571,11 @@ static void teclado_evento_(const SDL_Event *e) {
       if (n > 0) n = (int)busca_apagar_antes(texto, (size_t)n, &cursorApp);
       return;
     }
+#ifdef NV_TOUCH_UI
+    // Interface movel (o desenho mostra tePhoneDesenhar, nao a grade F06):
+    // navegacao e OK seguem o fluxo do teclado nativo, como no modo padrao.
+    if (teTelefoneIme() && tePhoneEvento(e)) return;
+#endif
     if (k == SDLK_UP || k == SDLK_DOWN) { teF06MoverVertical(k == SDLK_UP ? -1 : 1); return; }
     if (k == SDLK_LEFT)  { eixoGrade = -1.0f; if (coluna > 0) coluna--; return; }
     if (k == SDLK_RIGHT) { eixoGrade = -1.0f; if (coluna + 1 < teF06Cols(fileira)) coluna++; return; }
@@ -1703,6 +1709,17 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
           ? alvo : anim_mola(focoAnim[f][c], alvo, dt, NV_MOLA_FOCO);
       }
     }
+#ifdef NV_TOUCH_UI
+    // O celular mostra a interface movel mesmo no modo F06: sem esta leitura o
+    // valor digitado no editor nativo nunca chega ao campo (#1174 review).
+    // definirDoSistema ja aplica o alfabeto e o teto de caracteres do campo.
+    if (aberto && teTelefoneIme()) {
+      char t[TECLADO_LONGO + 1];
+      int valorRecebido = 0;
+      st_ler_valor(ST_TECLADO, t, sizeof t, &valorRecebido);
+      if (valorRecebido) definirDoSistema(t);
+    }
+#endif
     return;
   }
   if (aberto) {
