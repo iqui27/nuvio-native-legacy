@@ -4,6 +4,9 @@ Documento de continuidade para outra conta/agente continuar sem depender do chat
 
 > Atualização de continuidade (16/12/2026): desde a auditoria acima, `integracao/2.1` avançou para **`1fb2fcf0932c0e1d4975c25307e3fe68afa2ab42`** com a PR [#1118](https://github.com/iqui27/nuvio-native-legacy/pull/1118) integrada por merge commit. A linha atual já inclui Fluxo 09/Companion, Fluxo 06/Biblioteca, Hub AIOStreams, os reparos de Detail/Extras/vistoep e o Fluxo 07 (Perfil, Diário, Jornadas, Conquistas, Social/Juntos e Gestão de Perfis). A PR #1118 também corrigiu dois achados de revisão: filme em partes só conclui na última parte e a aba Buscar não reutiliza pessoas de outra aba. Esta nota registra a continuidade operacional; ela não revalida o inventário de issues nem substitui uma auditoria completa da nova ponta.
 
+
+> Atualização de continuidade (16/12/2026, fim de tarde): a PR [#1181](https://github.com/iqui27/nuvio-native-legacy/pull/1181) foi integrada (`b871718ef`) com a retransmissão do TS contínuo de Live TV pelo proxy e reconexão interna (#302), mais o stub fraco Mach-O de `roteiro_sem_rede` em `src/rede.c` que reativou as bancadas host no macOS (incluindo `tests/dts_tpk_servidor.sh`). Evidência comentada nas issues #302, #736 e #648, separando host de emulador/TV; as três permanecem abertas por dependerem de validação em dispositivo.
+
 ## Resumo executivo
 
 - O recorte desta rodada tem **149 issues triadas**: as 147 ainda abertas depois dos 6 encerramentos anteriores (#697, #756, #789, #843, #870, #1096) mais as novas #1124 e #1125.
