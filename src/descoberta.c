@@ -8591,11 +8591,21 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
             // copias clipadas ou hashes de buffer fixo nao distinguem
             // "canonico de 63 bytes" de "mesmo prefixo + sufixo", nem ids que
             // so divergem depois do byte 255 — e o resultado nao pode
-            // depender de qual dos dois veio primeiro.
+            // depender de qual dos dois veio primeiro. Duplicata sem id NAO e
+            // contradicao (publicacao incompleta, nao divergente) — mas o
+            // primeiro id NAO VAZIO vira a referencia da comparacao, senao
+            // entradas posteriores divergentes entre si passariam sem cotejo
+            // quando a primeira publicacao do par veio vazia.
             if (vidDup) {
-              if (vidDup[0] && vidCrus && vidCrus[i] && vidCrus[i][0] && strcmp(vidDup, vidCrus[i]))
-                eps[i].vidFormatoConflito = 1;
-              free(vidDup);
+              if (vidDup[0] && vidCrus) {
+                if (vidCrus[i] && vidCrus[i][0]) {
+                  if (strcmp(vidDup, vidCrus[i])) eps[i].vidFormatoConflito = 1;
+                  free(vidDup);
+                } else {
+                  free(vidCrus[i]);
+                  vidCrus[i] = vidDup;   // referencia adotiva: nao altera o id explicito
+                }
+              } else free(vidDup);
             } }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;

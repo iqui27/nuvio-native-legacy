@@ -82,6 +82,10 @@ espera "outra base 1o"          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 espera "byte255 diverge 1o"      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
 espera "byte255 diverge 2o"      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
 espera "byte255 identico"        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:1:5.json"
+# vazio primeiro: contradicao X x Y conta nas duas ordens; identico nao
+espera "vazio1o canon depois suf" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "vazio1o suf depois canon" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+espera "vazio1o identico"        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:1:5.json"
 
 # assercao negativa: o clipado jamais pode sair no formato t:e
 linha_clip=$(printf '%s

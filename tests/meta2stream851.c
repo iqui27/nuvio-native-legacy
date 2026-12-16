@@ -441,6 +441,37 @@ int main(void) {
       "{\"season\":1,\"episode\":5}]}}", b, b, longo1, longo1);
     fluxoCorpo("byte255 identico", b, corpo);
   }
+  // VAZIO PRIMEIRO: o par vem primeiro SEM id e depois com ids divergentes —
+  // a contradicao X x Y existe mesmo assim e nao pode depender da ordem.
+  // Controle: vazio primeiro com duplicata identica NAO e contradicao.
+  { char b[80] = "kartoons:";
+    while (strlen(b) < 59) strcat(b, "x");
+    char corpo[2048];
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("vazio1o canon depois suf", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4SUFIXO\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("vazio1o suf depois canon", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1},"
+      "{\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b, b, b);
+    fluxoCorpo("vazio1o identico", b, corpo);
+  }
   // DUPLICATAS contraditorias nas duas ordens + controle identico
   fluxoCorpo("dup t:e primeiro", "kartoons:abc123", DUP_TE_PRIMEIRO);
   fluxoCorpo("dup abs primeiro", "kartoons:abc123", DUP_ABS_PRIMEIRO);

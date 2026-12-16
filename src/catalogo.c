@@ -2483,12 +2483,14 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           const CatEp *irmao = cat_episodio(idx2, j);
           const char *r;
           int d1 = 0, d2 = 0, n1 = 0, n2 = 0;
-          if (!irmao || !irmao->vid[0]) continue;
+          if (!irmao) continue;
           // O par veio publicado com ids contraditorios: o addon nao e fonte
           // inequivoca de formato — conflito, comportamento de sempre. A
-          // contradicao vale ANTES do filtro de prefixo: se so a copia da
-          // outra base ficou no par, o resultado nao pode depender da ordem.
+          // contradicao vale ANTES do filtro de prefixo e mesmo quando a
+          // copia mantida ficou vazia: se ela escondesse o conflito, o
+          // resultado dependeria da ordem das publicacoes.
           if (irmao->vidFormatoConflito) { conflito = 1; break; }
+          if (!irmao->vid[0]) continue;
           if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
           // Vid CORTADO pelo parser (medido com o valor original ainda
           // inteiro) pode terminar no meio de um numero ou de um sufixo — a
