@@ -51,6 +51,11 @@ extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
 
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
+// Versão local das mutações de perfil. Uma consulta que começou antes de um
+// push/delete local não pode publicar a lista antiga depois dele: isso tanto
+// reverteria a interface quanto faria a limpeza de avatares confundir um
+// perfil recém-criado com um perfil excluído.
+static _Atomic uint64_t mutacaoGeracao = 1;
 static atomic_int pinEstadoConfirmado;
 static atomic_int arranqueAutomaticoEstado;
 enum {
@@ -168,6 +173,7 @@ typedef struct {
   int usarIdentidade;
   char usuario[80], jwt[3000];
   int legado;
+  uint64_t ordem;
   const atomic_uint *edicao;
   unsigned geracaoEdicao;
   pthread_mutex_t *travaEdicao;
@@ -369,15 +375,26 @@ static int pedidoTravar(const PedidoPerfis *p) {
   return p->usarIdentidade ? perfis_identidade_travar(p->identidade)
                            : perfis_sessao_travar(p->sessao);
 }
+static uint64_t consultaOrdem; // sob sessaoTrava: a publicação mais antiga que outro pull já iniciado é descartada
+
+static void mutacaoAvancar(void) {
+  uint64_t g = atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel) + 1;
+  if (!g) atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel);
+}
+
 static int puxarPerfis(PedidoPerfis *pedido) {
   char *r;
   int st = 0;
   const char *p;
   ContaPerfil tmp[CONTA_PERFIL_MAX];
   char novoDono[64];
+  uint64_t mutacaoVista;
   int novos, publicarCache = 0, snapshotPins = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
+  mutacaoVista = atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
+  pedido->ordem = ++consultaOrdem;
+  if (!pedido->ordem) pedido->ordem = ++consultaOrdem;
   memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
   { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
@@ -515,7 +532,8 @@ static int puxarPerfis(PedidoPerfis *pedido) {
 publicar:
   if (!pedidoTravar(pedido)) return 0;
   if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
-  if (!pedidoPerfisAtual(pedido)) {
+  if (!pedidoPerfisAtual(pedido) || pedido->ordem != consultaOrdem ||
+      mutacaoVista != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire)) {
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();
     return 0;
@@ -931,6 +949,9 @@ int perfis_push_lista(const PerfisPush *l, int nl) {
   char *r;
   int st = 0, ok;
   if (!perfis_push_corpo(l, nl, corpo, sizeof corpo)) return -1;
+  // Avançar antes do envio invalida consultas que já estavam em voo. Se o push
+  // falhar, o custo é apenas descartar uma resposta potencialmente velha.
+  mutacaoAvancar();
   r = sessao_rpc("sync_push_profiles", corpo, &st);
   ok = r && st >= 200 && st < 300;
   free(r);
@@ -946,6 +967,7 @@ int perfis_remover(int indice) {
   jsw_obj_ini(&w);
   jsw_ci(&w, "p_profile_id", indice);
   jsw_obj_fim(&w);
+  mutacaoAvancar();
   r = sessao_rpc("sync_delete_profile_data", jsw_texto_final(&w), &st);
   jsw_livre(&w);
   ok = r && st >= 200 && st < 300;
@@ -969,6 +991,7 @@ int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *j
   snprintf(pedido.usuario, sizeof pedido.usuario, "%s", usuario);
   snprintf(pedido.jwt, sizeof pedido.jwt, "%s", jwt);
   int st;
+  mutacaoAvancar();
   char *r = rpcPerfisCorpo(&pedido, rpc, corpo, &st);
   int ok = r && st >= 200 && st < 300;
   free(r);
