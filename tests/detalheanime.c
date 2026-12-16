@@ -631,10 +631,11 @@ int main(void) {
     assert(!strcmp(cat_item(0)->titulo, "Jobless Reincarnation"));
     puts("ok  #176: sem a preferencia e em ingles o Cinemeta segue mandando");
 
-    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo): #794 mudou o
-    //    contrato — titulo, sinopse, generos, nome e sinopse dos episodios vem
-    //    do addon, e a lista NAO volta ao Cinemeta nem para completar o still
-    //    que o addon nao tem. A URL do addon nao vai ao log.
+    // 9) COM "Prefere a ficha do addon" (ajustes_meta_externo) e episodios de
+    //    verdade no addon: desde #794 a lista e o texto dos episodios sao so do
+    //    addon. Em particular, still/data vazios NAO caem num fallback de outra
+    //    numeracao — a regressao de anime da #747. A URL do addon nao vai ao
+    //    log (o teste so ve o nome, "addon").
     limparCacheMeta();
     fakeMetaExterno = 1;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
@@ -642,18 +643,19 @@ int main(void) {
     assert(cat_n_episodios(0) == 3);
     e = cat_episodio(0, 0);
     assert(!strcmp(e->nome, "Перший епізод") && !strcmp(e->sinopse, "Опис 1"));
-    assert(e->thumb[0] == 0);                            /* #794: sem complemento do Cinemeta */
+    assert(!e->thumb[0] && !e->dataIso[0]);               /* sem fallback fora do addon */
     e = cat_episodio(0, 2);
     assert(e->temporada == 2 && !strcmp(e->nome, "Третій епізод"));
     assert(!strcmp(cat_item(0)->titulo, "Реінкарнація безробітного"));
     assert(strstr(cat_item(0)->sinopse, "Тридцятичотирирічний"));
     assert(strstr(cat_item(0)->genero, "Анімація"));
-    assert(cat_item(0)->nElenco == 0);                    /* #794: elenco do Cinemeta nao entra */
+    assert(cat_item(0)->nElenco == 0);                    /* ficha exclusiva do addon (#794) */
     assert(cat_item(0)->nTemporadas == 2);
     puts("ok  #176: com a preferencia, titulo/sinopse/generos/episodios saem do addon");
 
-    // 10) Addon com MENOS episodios: com a preferencia ligada, #794 mantem a
-    //     lista inteira do addon — inclusive menor — sem voltar ao Cinemeta.
+    // 10) Addon com MENOS episodios tambem e exclusivo quando a preferencia
+    //     esta ligada: melhor mostrar so os dois episodios reais do addon que
+    //     completar o terceiro com um par de outra numeracao/provedor (#794/#747).
     limparCacheMeta();
     addonResp = UK2;
     catalogoCom("tt13293588", "series", "Jobless Reincarnation");
@@ -661,7 +663,7 @@ int main(void) {
     assert(cat_n_episodios(0) == 2);
     assert(!strcmp(cat_episodio(0, 0)->nome, "Перший епізод"));
     assert(!strcmp(cat_episodio(0, 1)->sinopse, "Опис 2"));
-    puts("ok  #794: addon preferido com menos episodios segue inteiro, sem Cinemeta");
+    puts("ok  #794: addon preferido com menos episodios nao recebe fallback de outra numeracao");
 
     // 11) Addon sem resposta valida ("meta":null) nao apaga o texto do Cinemeta.
     limparCacheMeta();
