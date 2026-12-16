@@ -6211,16 +6211,18 @@ static const char *arquivoExibicaoDa(const Stream *s) {
 // e desenho perguntam aqui com a mesma largura aw.
 static const char *arquivoVisivel(const Stream *s, float aw) {
   const char *arq = arquivoExibicaoDa(s), *cmp = addonArquivoComparar(s->arquivo);
+  const char *id = idiomaSelosDa(s);
   if (!s->arquivo[0] || !cmp[0] || !strstr(s->descricao, cmp) || logosDa(s, 0) ||
-      selosPacoteVisiveis((Stream *)s) || !strcmp(containerDa(s), "MP4") || idiomaSelosDa(s) || s->naoVideo) return arq;
+      selosPacoteVisiveis((Stream *)s) || !strcmp(containerDa(s), "MP4") || s->naoVideo) return arq;
   char d[sizeof s->descricao], rs[16], fx[16], gb[24], pv[160]; int hd;
   legendaProvedor(s, pv, sizeof pv);
   float col = fminf(txt_largura(TXT_PG_FIM, pv), 318) + 22;
   if (formatarGBFonte(s, gb, sizeof gb)) {
     col = fmaxf(col, txt_largura(TXT_CW_TITULO, gb) + 6 + txt_largura(TXT_PG_FIM, "GB")); }
   rotuloQualidade(s, rs, sizeof rs, fx, sizeof fx, &hd);
+  float idiomaW = id ? txt_largura(TXT_HERO_META, id) + 18 : 0;
   float w = aw - col - 28 - txt_largura(TXT_HERO_META, rs) -
-            (fx[0] ? txt_largura(TXT_HERO_META, "·") + txt_largura(TXT_HERO_META, fx) : 0) - 44;
+            (fx[0] ? txt_largura(TXT_HERO_META, "·") + txt_largura(TXT_HERO_META, fx) : 0) - 44 - idiomaW;
   snprintf(d, sizeof d, "%s", s->descricao);
   for (char *p = d; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
   int dw = txt_largura(TXT_PG_FIM, d);
@@ -10112,6 +10114,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         mpW=mp.w+18;
       }
       const char *id=idiomaSelosDa(s);
+      TxtLinha li = {0};
+      if(id){
+        li = f10Hi ? txt_linha(TXT_HERO_META, id, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
+                   : txt_linha(TXT_HERO_META, id, hi?255:(sel?230:190), hi?255:(sel?230:190), hi?255:(sel?230:190), 255);
+      }
       if(selosPacoteVisiveis((Stream *)s)) {
         lw=desenharSelosPacote(s,tx0,cy,txtW0-mpW,FOLHA_SELO_H,
                                ajustes_selos_coloridos() && selospacote_ativo()<0?anim*(sel?1.0f:.85f):anim,t,1);
@@ -10124,15 +10131,18 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         : (ajustes_selos_coloridos()
            ? badges_desenhar_selos(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,anim*(sel?1.0f:.85f))
            : badges_desenhar_tom(logos,tx0,cy,txtW0-mpW,FOLHA_SELO_H,t,t,t,anim));
-      else if(!ehMp4 && !id){ char d[sizeof s->descricao];
+      else if(!ehMp4){ char d[sizeof s->descricao];
         snprintf(d,sizeof d,"%s",s->descricao);
         for(char *p=d;*p;p++)if((unsigned char)*p<32)*p=' ';
-        if (f10Hi) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim);
-        else { int c=hi?255:(sel?180:130); txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim); } }
+        float descW=txtW0;
+        if(id && li.w+18<txtW0) descW-=li.w+18;
+        int c=hi?255:(sel?180:130);
+        TxtLinha ld = f10Hi ? txt_linha_corta(TXT_PG_FIM,d,GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL),255,descW)
+                            : txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,descW);
+        txt_desenhar_alpha(ld,tx0,cy+(FOLHA_SELO_H-26)*.5f,anim);
+        lw=ld.w; }
       if(ehMp4){ txt_desenhar_alpha(mp,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-mp.h)*.5f,anim); lw+=(lw>0?18:0)+mp.w; }
       if(id){
-        TxtLinha li = f10Hi ? txt_linha(TXT_HERO_META, id, GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
-                            : txt_linha(TXT_HERO_META, id, hi?255:(sel?230:190), hi?255:(sel?230:190), hi?255:(sel?230:190), 255);
         if(lw+18+li.w<=txtW0){ txt_desenhar_alpha(li,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-li.h)*.5f,anim); lw+=(lw>0?18:0)+li.w; } }
       if(s->naoVideo){
         TxtLinha ln = f10Hi ? txt_linha(TXT_HERO_META, "Não é vídeo", GFX_TOK_BYTES(NV_C_FOCUS_ROW_DETAIL), 255)
