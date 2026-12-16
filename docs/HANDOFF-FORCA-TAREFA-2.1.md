@@ -2,6 +2,8 @@
 
 Documento de continuidade para outra conta/agente continuar sem depender do chat anterior. Base verificada por `git fetch` e `git ls-remote` em 16/12/2026: `integracao/2.1` em **`a48b9a54aad0c860a141bfff6461d2dd01e6363b`**. O estado das issues foi conferido individualmente no GitHub; os commits das PRs foram conferidos no `git log --first-parent` da ponta acima.
 
+> Atualização de continuidade (16/12/2026): desde a auditoria acima, `integracao/2.1` avançou para **`1fb2fcf0932c0e1d4975c25307e3fe68afa2ab42`** com a PR [#1118](https://github.com/iqui27/nuvio-native-legacy/pull/1118) integrada por merge commit. A linha atual já inclui Fluxo 09/Companion, Fluxo 06/Biblioteca, Hub AIOStreams, os reparos de Detail/Extras/vistoep e o Fluxo 07 (Perfil, Diário, Jornadas, Conquistas, Social/Juntos e Gestão de Perfis). A PR #1118 também corrigiu dois achados de revisão: filme em partes só conclui na última parte e a aba Buscar não reutiliza pessoas de outra aba. Esta nota registra a continuidade operacional; ela não revalida o inventário de issues nem substitui uma auditoria completa da nova ponta.
+
 ## Resumo executivo
 
 - O recorte desta rodada tem **149 issues triadas**: as 147 ainda abertas depois dos 6 encerramentos anteriores (#697, #756, #789, #843, #870, #1096) mais as novas #1124 e #1125.
