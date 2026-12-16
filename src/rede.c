@@ -1704,8 +1704,14 @@ static void cancelVigiaSoltar(CancelVigia *v, int ligado, void *c);
 // performV4 logo depois de hostDaUrl. v->multi NULL cai no easy perform.
 static int performV4(void *c, const char *url, CancelVigia *v);
 
-#ifdef NV_TPK
+// #1087: o cache de DNS compartilhado tambem vale na webOS, onde cada host
+// novo custava 2-5 s de resolver na TV; o caminho de plugins (rede_pedir)
+// nem passava por aqui (ver rede_pedido.inc).
+#if defined(NV_TPK) || defined(NV_WEBOS)
 static void *dnsShare;
+static void *(*dnsShareInit)(void);
+static int (*dnsShareOpt)(void *, int, ...);
+static int (*dnsShareCleanup)(void *);
 static pthread_mutex_t dnsTrava = PTHREAD_MUTEX_INITIALIZER;
 static void dnsLock(void *c, int data, int access, void *arg) {
   (void)c; (void)data; (void)access; (void)arg;
@@ -1730,13 +1736,31 @@ static void prepararDns(void *h, const char *ares) {
   *(void **)(&option) = dlsym(h, "curl_share_setopt");
   *(void **)(&cleanup) = dlsym(h, "curl_share_cleanup");
   if (!init || !option || !cleanup || !(s = init())) return;
+  dnsShareInit = init; dnsShareOpt = option; dnsShareCleanup = cleanup;
   /* CURLSHOPT_LOCKFUNC/UNLOCKFUNC/SHARE; CURL_LOCK_DATA_DNS only.
      Process-lifetime cache survives failed handles and worker exits.
      Connections and TLS sessions remain private to each worker. */
   if (option(s, 3, dnsLock) || option(s, 4, dnsUnlock) || option(s, 1, 3)) {
     cleanup(s); return;
   }
-  dnsShare = s;
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
+}
+// FAROL (#1087): o share de DNS e process-lifetime, entao a geracao do pool
+// nao o alcancava — depois de "Reconectar a rede" os plugins seguiam com o
+// IP velho. A libcurl nao esvazia um share: a invalidacao e trocar por um
+// objeto novo. O velho pode estar preso a uma transferencia em curso e nao
+// ha como saber quando solta; o Farol e raro, entao ele fica retido ate o
+// fim do processo em vez de arriscar destruir memoria em uso.
+static void dnsZerar(void) {
+  void *s;
+  if (!dnsShareInit || !dnsShareOpt || !dnsShareCleanup ||
+      !__atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE)) return;
+  if (!(s = dnsShareInit()) ||
+      dnsShareOpt(s, 3, dnsLock) || dnsShareOpt(s, 4, dnsUnlock) || dnsShareOpt(s, 1, 3)) {
+    if (s) dnsShareCleanup(s);
+    return;
+  }
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
 }
 #endif
 
@@ -2223,6 +2247,13 @@ static void *estacTomar(const char *url, void **multi, unsigned *ger) {
 // daquele fio. Seguro de qualquer fio; barato (nao toca em rede).
 void rede_zerar_cache(void) {
   int i;
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  // ANTES de subir a geracao: um pedido nascido na janela contraria usaria o
+  // share velho (IP anterior) com carimbo da geracao nova e a conexao velha
+  // sobreviveria a reconexao. Assim, quem usa o share velho nasce na geracao
+  // velha e morre no proximo pegarHandle.
+  dnsZerar();
+#endif
   __atomic_add_fetch(&redeGerCache, 1u, __ATOMIC_ACQ_REL);
   pthread_mutex_lock(&estacTrava);
   for (i = 0; i < REDE_ESTAC_MAX; i++) {
@@ -2521,8 +2552,9 @@ static int destinoAnexoOk(const char *url) {
 }
 static void opcoesComuns(void *c, unsigned long prazoMs) {
   redePrazoAtualMs = prazoMs;
-#ifdef NV_TPK
-  if (dnsShare) curl_setopt(c, 10100 /* CURLOPT_SHARE */, dnsShare);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  { void *sh = __atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE);
+    if (sh) curl_setopt(c, 10100 /* CURLOPT_SHARE */, sh); }
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
   curl_setopt(c, OPT_CONNECTTIMEOUT_MS, (long)conexaoMs(prazoMs));
@@ -3147,7 +3179,7 @@ static int abrirReal(void) {
                   (v->features & (1 << 7)) ? "threaded" : "no (synchronous)",
                   v->age >= 1 && v->ares ? v->ares : "");
     else printf("[rede] curl_version_info indisponivel\n");
-#ifdef NV_TPK
+#if defined(NV_TPK) || defined(NV_WEBOS)
     prepararDns(h, v && v->age >= 1 ? v->ares : NULL);
 #endif
     fflush(stdout);
