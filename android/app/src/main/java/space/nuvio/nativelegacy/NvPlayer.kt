@@ -96,6 +96,7 @@ object NvPlayer {
     private const val EV_SUPERFICIE_ESTAVEL = 10
     private const val EV_LIVE_RECOVERY = 11
     private const val EV_LIVE_SEGMENT = 12
+    private const val EV_SEEK_DESISTIU = 13
 
     private const val TELA_W = 1920   // coordenadas de layout do app
     private const val TELA_H = 1080
@@ -132,6 +133,7 @@ object NvPlayer {
     private var fracaoAtual = 0
     private var fracaoPendente = 0
     private var geracaoNative = 0
+    private var retomadaSemRangeAvisada = false
     @Volatile private var limitedNext = false
     private var limitedSession = false
     @JvmStatic fun limitedConnections(on: Int) { limitedNext = on != 0 }
@@ -390,6 +392,20 @@ object NvPlayer {
     private fun confirmarRetomada(geracao: Int, aceita: Boolean) {
         if (geracao != 0) try { nativeRetomada(geracao, if (aceita) 1 else 0) }
         catch (e: UnsatisfiedLinkError) { Log.w(TAG, "retomada sem lib: $e") }
+    }
+
+    // O ponto exato vai na abertura antes de o servidor revelar que ignora
+    // Range. Quando a timeline mostra que essa sessao nao pode buscar, corrige
+    // o ack antes do EV_PRONTO: o C tenta o seek de retomada, recebe a recusa
+    // e protege o progresso antigo em vez de grava-la sobre o zero.
+    private fun avisarRetomadaSemRange(p: ExoPlayer, minha: Int) {
+        if (pronto || retomadaSemRangeAvisada || !atual(minha)) return
+        if (inicioAtualMs <= 0 && fracaoAtual <= 0) return
+        if (recursosAtuais?.semRange?.visto != true || p.isCurrentMediaItemSeekable) return
+        retomadaSemRangeAvisada = true
+        Log.w(TAG, "[player] retomada sem Range: sessao nao buscavel; ponto salvo protegido")
+        confirmarRetomada(geracaoNative, false)
+        ev(EV_SEEK_DESISTIU, geracaoNative, inicioAtualMs / 1000)
     }
 
     // #345: uploaded app logs do not include Kotlin's logcat diagnostics.
@@ -1333,6 +1349,7 @@ object NvPlayer {
                 // nao barrar o seek de uma fonte normal antes da timeline chegar.
                 if (recursosAtuais?.semRange?.visto == true && !p.isCurrentMediaItemSeekable) {
                     Log.i(TAG, "[seek-audit] ignored targetMs=$target beforeMs=${p.currentPosition}: source ignores Range, not seekable")
+                    ev(EV_SEEK_DESISTIU, geracaoNative, (target / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                     return@post
                 }
                 thumbnailSeekAtMs = SystemClock.elapsedRealtime()
@@ -1792,6 +1809,7 @@ object NvPlayer {
         geracaoNative = geracao
         fracaoAtual = if (inicioMs > 0) 0 else fracao
         fracaoPendente = 0
+        retomadaSemRangeAvisada = false
         abriuEm = SystemClock.elapsedRealtime()
         if (!reabrindo) { retentou = false; preferirFfmpegAudio = false }
         try {
@@ -2492,6 +2510,7 @@ object NvPlayer {
             when (state) {
                 Player.STATE_BUFFERING -> ev(EV_BUFFER, 0)
                 Player.STATE_READY -> {
+                    avisarRetomadaSemRange(p, minha)
                     if (live.ready()) Log.i(TAG, "[live] janela recuperada na mesma sessao=$minha")
                     ev(EV_BUFFER, 100)
                     Log.i(TAG, "[speed] ready parameters=${p.playbackParameters.speed} pcm=${recursosAtuais?.velocidadePcm}; awaiting native clock measurement")
@@ -2552,7 +2571,7 @@ object NvPlayer {
                 liveSegmentMs = segmentMs
                 ev(EV_LIVE_SEGMENT, segmentMs, geracaoNative)
             }
-            if (!pronto) { aplicarFracao(p); return }
+            if (!pronto) { aplicarFracao(p); avisarRetomadaSemRange(p, minha); return }
             val d = duracaoMs(p)
             if (d != duracaoEnviada) { duracaoEnviada = d; ev(EV_PRONTO, d) }   // so a duracao muda
         }

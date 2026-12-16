@@ -78,7 +78,7 @@ int nv_test_clock_gettime(clockid_t id, struct timespec *ts) {
 
 // Pipeline falso: pos e dur sob controle total do teste.
 static double dur, pos, creditos;
-static int ativo, pausado, buffer, terminou, nBuscas, nAberturas;
+static int ativo, pausado, buffer, terminou, nBuscas, nAberturas, seekRecusado, seekDesistiu;
 static char urlAtual[4096];
 int video_tocar(const char *url) {
   nAberturas++;
@@ -87,7 +87,8 @@ int video_tocar(const char *url) {
 }
 void video_parar(void) { ativo = 0; }
 void video_pausar(int p) { pausado = p; }
-void video_buscar(double p) { nBuscas++; pos = p; }
+void video_buscar(double p) { nBuscas++; if (!seekRecusado) pos = p; }
+int video_seek_desistiu(void) { return seekDesistiu; }
 int video_pausa_confirmada(void) { return pausado; }
 int video_tocando(void) { return ativo && !pausado; }
 unsigned video_bufferando_ms(void) { return (unsigned)buffer; }
@@ -103,6 +104,14 @@ static const char *const fonte = "https://example.invalid/teste.mp4";
 int video_iniciar_auto(void) { return 1; }
 double video_creditos(void) { return creditos; }
 double video_creditos_nomeado(void) { return creditos; }
+
+// A sonda HTTP real fica fora do teste; o cenario controla a resposta como o
+// backend falso controla o seek.
+static int probeSemRange;
+void seekprobe_iniciar(const char *url, const char *headers) { (void)url; (void)headers; }
+int seekprobe_resultado(const char *url) {
+  return url ? probeSemRange : -1;
+}
 
 // OS DESTINOS, virados contadores pelo renome do .sh. A marcacao de vistos
 // parte daqui (fecharSessao) para o Trakt (scrobble stop) e para o
@@ -604,6 +613,7 @@ int main(void) {
   { ProgRegistro r;
     player_shot_buscando(1); quadro();
     pos = 1364; player_shot_buscando(0);
+    SDL_Delay(3001);   // a gravacao real espera 3 s sem nova tecla depois do seek
     for (int i = 0; i < 20; i++) quadro();   // 0,32 s: debounce ainda armado
     assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
     for (int i = 0; i < 40; i++) quadro();   // passou dos 0,7 s
@@ -647,6 +657,65 @@ int main(void) {
   player_encerrar();
 
   testarRestartReload();
+
+  // #713/LAT-ADD: o backend recusa a retomada numa fonte sem Range e o video
+  // segue do zero. Sem a guarda, sair aos 100 s substitui o ponto valido de
+  // 40%; com ela o ponto antigo so cede depois de ultrapassado de verdade.
+  assert(prog_gravar_local("tt90000713", 0, 0, 240, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000713"); strcpy(c.tipo, "movie"); c.progresso = 40;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0;
+    int buscas0 = nBuscas;
+    player_abrir(0, fonte); quadro(); quadro();
+    assert(nBuscas > buscas0 && pos == 0);
+    seekDesistiu = 1; quadro();
+    tocar(100, 1); player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 240) < 1.0);
+
+    pos = 0; seekDesistiu = 0;
+    player_abrir(0, fonte); quadro();
+    seekDesistiu = 1; quadro();
+    tocar(250, 1); player_encerrar();
+    assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 250) < 1.0);
+    seekRecusado = seekDesistiu = 0;
+  }
+
+  // A sonda pode avisar primeiro; isso nao pode impedir a protecao quando o
+  // salto se mostra impossivel na mesma sessao.
+  assert(prog_gravar_local("tt90000714", 0, 0, 240, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000714"); strcpy(c.tipo, "movie"); c.progresso = 40;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 0;
+    player_abrir(0, fonte); quadro(); quadro();
+    probeSemRange = 1; quadro();
+    seekDesistiu = 1; quadro();
+    tocar(100, 1); player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000714", &r) && fabs(r.posSeg - 240) < 1.0);
+    seekRecusado = probeSemRange = 0;
+  }
+
+  // A sonda sozinha nao prova recusa: num host que ainda nao informa a falha,
+  // um salto para dentro do buffer pode dar certo. Nesse caso a posicao real
+  // continua valendo; a guarda so entra quando o backend confirma a recusa.
+  assert(prog_gravar_local("tt90000715", 0, 0, 500, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000715"); strcpy(c.tipo, "movie"); c.progresso = 83;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 1;
+    player_abrir(0, fonte); quadro(); quadro();
+    seekRecusado = 0;
+    tocar(100, 1);
+    video_buscar(50); quadro();
+    assert(pos == 50);
+    player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000715", &r) && fabs(r.posSeg - 50) < 1.0);
+    probeSemRange = 0;
+  }
 
   puts("PASS: trailer, pausa, buffer e seek sem reproducao nao marcam; >= 90% pela posicao conclui (oficial)");
   return 0;
