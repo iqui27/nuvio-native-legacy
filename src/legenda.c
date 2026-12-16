@@ -313,7 +313,7 @@ static int sdhIndicePalavra(const char *texto, const char *palavra) {
 }
 
 static int sdhPrimeiraPalavraPessoa(const char *texto) {
-  static const char *pessoas[] = { "i", "you", "he", "she", "we", "they", "it" };
+  static const char *pessoas[] = { "i", "you", "he", "she", "we", "they", "it", "me", "him", "her", "us", "them", "my", "your", "his", "our", "their" };
   char primeira[16];
   size_t n = 0, i;
   while (*texto && !isalpha((unsigned char)*texto)) texto++;
@@ -324,6 +324,38 @@ static int sdhPrimeiraPalavraPessoa(const char *texto) {
   for (i = 0; i < sizeof pessoas / sizeof *pessoas; i++)
     if (!strcmp(primeira, pessoas[i])) return 1;
   return 0;
+}
+
+static int sdhContarPalavras(const char *texto) {
+  int n = 0;
+  while (*texto) {
+    while (*texto && !isalpha((unsigned char)*texto)) texto++;
+    if (!*texto) break;
+    n++;
+    while (*texto && isalpha((unsigned char)*texto)) texto++;
+  }
+  return n;
+}
+
+/* So para classificar o par externo: some os pares internos. Assim o efeito
+ * de "(Wait (door slams) for me.)" nao transforma a fala externa em efeito,
+ * enquanto "(music playing (faintly))" continua sendo so musica. */
+static void sdhTirarParesInternos(char *t) {
+  char *r = t, *w = t;
+  while (*r) {
+    if (*r == '(') {
+      int profundo = 1;
+      size_t j = 1;
+      while (r[j] && profundo) {
+        if (r[j] == '(') profundo++;
+        else if (r[j] == ')') profundo--;
+        j++;
+      }
+      if (!profundo) { r += j; continue; }
+    }
+    *w++ = *r++;
+  }
+  *w = 0;
 }
 
 static int sdhParenteseAnotacao(const char *s, size_t n) {
@@ -343,6 +375,8 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
   if (!n || sdhExcecao(s, n)) return 0;
   if (n >= sizeof t) n = sizeof t - 1;
   memcpy(t, s, n); t[n] = 0;
+  sdhTirarParesInternos(t);
+  n = strlen(t);
   for (i = 0; i < n; i++)
     if (isalpha((unsigned char)t[i])) { letras++; if (islower((unsigned char)t[i])) minusculas++; }
   if (letras >= 2 && !minusculas) {
@@ -350,9 +384,15 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
     for (j = 0; j < n; j++) if (isspace((unsigned char)t[j])) return 1;
   }
   sdhMin(t);
-  if (!sdhPrimeiraPalavraPessoa(t)) for (i = 0; i < sizeof som / sizeof *som; i++) {
-    int indice = sdhIndicePalavra(t, som[i]);
-    if (indice >= 0 && indice <= 2) return 1;
+  {
+    int pessoa = sdhPrimeiraPalavraPessoa(t);
+    int palavras = sdhContarPalavras(t);
+    for (i = 0; i < sizeof som / sizeof *som; i++) {
+      int indice = sdhIndicePalavra(t, som[i]);
+      /* Pronome + verbo de som em duas palavras e acao legenda ("she sighs");
+       * em frase maior, o pronome indica fala parentetica ("we heard thunder"). */
+      if (indice >= 0 && indice <= 2 && (!pessoa || palavras <= 2)) return 1;
+    }
   }
   return 0;
 }

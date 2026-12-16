@@ -70,6 +70,9 @@ int main(void) {
   casoSrt("som com dois qualificadores", "Then (the front door slams) loudly.", "Then loudly.");
   casoSrt("dialogo com som na segunda pessoa", "(we heard thunder) before sleeping.", "(we heard thunder) before sleeping.");
   casoSrt("anotacao sonora aninhada", "(music playing (faintly)) Hello.", "Hello.");
+  casoSrt("fala externa com efeito aninhado", "(Wait (door slams) for me.)", "(Wait for me.)");
+  casoSrt("acao em terceira pessoa", "(She sighs) Then spoke.", "Then spoke.");
+  casoSrt("fala possessiva menciona telefone", "(Her old phone is in the drawer)", "(Her old phone is in the drawer)");
   casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
   casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);
   casoSrt("parentese de dialogo preserva", "I told you (last week) to leave.", "I told you (last week) to leave.");
