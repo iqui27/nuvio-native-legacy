@@ -353,9 +353,11 @@ test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais
 
   // Insere 20 eventos deterministicos com latencias 100..2000ms (passo 100) distribuidos nos 5 recursos.
   const recursos = ["farol_busca", "farol_assistente", "selecao_fontes", "escolha_legendas", "traducao"];
+  const inicioDiaUtc = Math.floor(agora / 86400) * 86400;
+  const passoSeg = Math.max(1, Math.min(60, Math.floor(Math.max(0, agora - inicioDiaUtc) / 22)));
   for (let i = 1; i <= 20; i++) {
     await gravarTelemetriaDireta(env, {
-      ts: agora - (21 - i) * 60,
+      ts: Math.max(inicioDiaUtc, agora - (21 - i) * passoSeg),
       ambiente: "dev",
       recurso: recursos[(i - 1) % 5],
       provedor: "openai",
