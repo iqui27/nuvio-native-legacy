@@ -1,8 +1,8 @@
 #!/bin/bash
 export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
-# Ordem das fileiras da home. Sem SDL, sem rede e sem disco: fileiras.c so fala
-# com dados_gravar/dados_ler, e o teste os substitui por dubles.
+# Ordem das fileiras da home. Sem SDL e sem rede; os dubles de dados_gravar/
+# dados_ler usam arquivos em TMPDIR porque a producao recarrega antes de mutar.
 set -eu
 cd "$(dirname "$0")/.."
 flags=()
