@@ -222,6 +222,7 @@ static int vtTelefone(void) {
   return telefoneui_ativo();
 }
 static float vtEscala(void) { return vtTelefone() ? gfx_escala_ui() : gfx_escala_txt(); }
+static float vitAnc(float v) { return v / vtEscala(); }
 /* Keep measurements valid outside drawing too (focus, gestures and menus). */
 #undef NV_TELA_W
 #undef NV_TELA_H
@@ -2613,6 +2614,47 @@ static int vitInicioJanelaToque(void) {
 // Topo da primeira fileira: o do layout da Home (home_vitrine_topo).
 static float vitTopo(void) { return home_vitrine_topo(vitPasso()); }
 
+// Altura visivel de uma fileira, sem o vao de 40 px ate a seguinte.
+static float vitConteudoH(void) {
+  float w, h, passo, rot;
+  home_vitrine_medida(&w, &h, &passo, &rot, vitRedonda());
+  return VIT_TITULO_H + h + rot;
+}
+
+// Rolagem vertical da Vitrine. Na Dinamica a primeira fileira continua na
+// embocadura de sempre para apresentar o destaque; ao descer, a fileira em
+// foco centra titulo+cartazes como na Home Dinamica (#711), presa nos extremos.
+static float vitAlvoRolagem(void) {
+  float pas = vitPasso();
+  int r = vitFR;
+  if (r < 0) r = 0;
+  if (r >= vitN) r = vitN - 1;
+  if (home_vitrine_layout() != HOME_LAYOUT_DINAMICA || r <= 0 || vitN <= 0)
+    return r > 0 ? (float)r * pas : 0.0f;
+  float conteudo = vitConteudoH();
+  float alvo = vitTopo() + (float)r * pas + conteudo * 0.5f - vitAnc(NV_DIN_CENTRO_FIL);
+  float baseUltima = vitTopo() + (float)(vitN - 1) * pas + conteudo;
+  float maximo = baseUltima - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE));
+  if (alvo > maximo) alvo = maximo;
+  if (alvo < 0.0f) alvo = 0.0f;
+  return alvo;
+}
+
+// O texto do destaque sai no primeiro trecho da rolagem Dinamica; a arte fica
+// como pano de fundo, entao as fileiras centradas nao disputam com logo/meta.
+static float vitHeroTextoVisivel(void) {
+  if (home_vitrine_layout() != HOME_LAYOUT_DINAMICA) return 1.0f;
+  return 1.0f - anim_suave(anim_clamp(vitScroll / 320.0f, 0.0f, 1.0f));
+}
+
+// As fileiras centradas podem subir ate logo abaixo do cabecalho fixo. Nos
+// outros layouts o corte continua rente a posicao inicial da primeira fileira.
+static float vitCorteTopo(float topo) {
+  if (home_vitrine_layout() == HOME_LAYOUT_DINAMICA)
+    return cabCy + NV_CTRL_H * 0.5f + 8.0f;
+  return topo - 8.0f;
+}
+
 #ifdef NV_TOUCH_UI
 static float vitToqueMaxY(void) {
   return fmaxf(0.0f, NV_SHELF_TOP + vitN * vitPasso() - NV_TELA_H + 48.0f);
@@ -2646,7 +2688,7 @@ static void vitAtualizar(float dt, Uint32 agora) {
       if (vitHeroEntra >= 1.0f) { vitHeroEntra = 1.0f; vitHeroAnt = -1; }
     } }
   home_vitrine_medida(&w, &h, &passo, &rot, vitRedonda());
-  alvo = (float)vitFR * vitPasso();
+  alvo = vitAlvoRolagem();
 #ifdef NV_TOUCH_UI
   if (!vtTelefone()) {
     toquerol_limpar(&vitToqueY);
@@ -4399,17 +4441,20 @@ static void vitDesenhar(float a, float x0) {
   // O bloco do destaque comeca abaixo do cabecalho (anel e legenda descem ate
   // ~34 px do centro da linha), com folga: logo largo, alto ou nome em texto.
   cabCy = NV_ILHA_Y + NV_ILHA_H + 14.0f + NV_CTRL_H * 0.5f;
-  if (hero) vitHeroTopo = home_vitrine_texto(hero, topo, cabCy + 34.0f + VIT_CAB_FOLGA, a);
+  float textoHero = vitHeroTextoVisivel();
+  if (hero && textoHero > 0.004f)
+    vitHeroTopo = home_vitrine_texto(hero, topo, cabCy + 34.0f + VIT_CAB_FOLGA, a * textoHero);
 
-  // As fileiras, recortadas abaixo do texto do destaque.
-  gfx_recorte(0.0f, topo - 8.0f, NV_TELA_W, NV_TELA_H - topo + 8.0f);
+  // As fileiras, recortadas abaixo do texto do destaque ou do cabecalho.
+  float corteTopo = vitCorteTopo(topo);
+  gfx_recorte(0.0f, corteTopo, NV_TELA_W, NV_TELA_H - corteTopo);
   for (int r = 0; r < vitN; r++) {
     float y = topo + r * pas - vitScroll, cy = y + VIT_TITULO_H;
     float ac = a * (r == vitFR ? 1.0f : 0.78f);
     VitLin *l = &vitLin[r];
     TxtLinha tt;
     if (y > NV_TELA_H) break;
-    if (y + pas < topo - 8.0f) continue;
+    if (y + pas < corteTopo) continue;
     tt = txt_linha_corta(TXT_ROW_TITULO, l->nome[0] ? l->nome : "—", 245, 246, 249, 255, 900);
     txt_desenhar_alpha(tt, x0, y, ac);
     if (l->n > 0) {
@@ -4461,8 +4506,8 @@ static void vitDesenhar(float a, float x0) {
               r * VIT_ITENS + c, vitPonteiroGeracao);
         }
 #endif
-        if (!vtTelefone() && right > left && base.y + base.h > topo - 8.0f && base.y < NV_TELA_H)
-          vitRegistraAlvoTv(r, c, left, right, base.y, base.y + base.h, topo - 8.0f);
+        if (!vtTelefone() && right > left && base.y + base.h > corteTopo && base.y < NV_TELA_H)
+          vitRegistraAlvoTv(r, c, left, right, base.y, base.y + base.h, corteTopo);
       }
     } else if (l->estado == VIT_VAZIA || l->estado == VIT_PRONTA ||
                (vitLin[r].mais && !vitLin[r].n)) {

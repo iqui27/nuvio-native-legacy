@@ -397,6 +397,55 @@ static void vitrineTvPonteiro(void) {
   puts("vitrine_tv_ponteiro: ok");
 }
 
+static void vitrineGeometriaHome(void) {
+  // 10. VITRINE NO LAYOUT DA HOME (13/10): o destaque e as fileiras seguem a
+  // Moderna, o Padrao (fileiras rente ao banner) e a Dinamica (arte inteira;
+  // a primeira fileira apresenta o destaque no pe e, ao descer, o foco centra).
+  int L;
+  for (L = HOME_LAYOUT_MODERNA; L < HOME_LAYOUT_N; L++) {
+    char cam[700]; FILE *f;
+    snprintf(cam, sizeof cam, "%s/ajustes.txt", dados_dir());
+    f = fopen(cam, "w"); assert(f);
+    fprintf(f, "homeLayoutLocal %d\n", L); fclose(f);
+    ajustes_dir(dados_dir());
+    assert(ajustes_home_layout() == L && home_vitrine_layout() == L);
+    if (L == HOME_LAYOUT_MODERNA) assert(vitTopo() == NV_SHELF_TOP);
+    if (L == HOME_LAYOUT_PADRAO) assert(vitTopo() == NV_PAD_TOPO_FIL);
+    if (L == HOME_LAYOUT_DINAMICA) assert(vitTopo() > NV_SHELF_TOP && vitTopo() + vitPasso() == NV_TELA_H);
+
+    // #711: fora da Dinamica a rolagem continua ancorando a fileira em foco no
+    // topo aprovado. Na Dinamica a primeira fileira apresenta o destaque no pe;
+    // ao descer, titulo+cartazes ficam centrados como na Home Dinamica, com a
+    // ultima fileira presa pela folga da base.
+    { int nAntes = vitN, frAntes = vitFR;
+      float scrollAntes = vitScroll, pas = vitPasso(), conteudo = vitConteudoH();
+      vitN = 12;
+      if (L == HOME_LAYOUT_DINAMICA) {
+        vitFR = 0;
+        assert(vitAlvoRolagem() == 0.0f);
+        vitFR = 4;
+        float alvo = vitAlvoRolagem();
+        float centro = vitTopo() + 4.0f * pas + conteudo * 0.5f - alvo;
+        assert(fabsf(centro - vitAnc(NV_DIN_CENTRO_FIL)) < 0.51f);
+        vitScroll = alvo;
+        assert(vitHeroTextoVisivel() < 0.01f);
+        vitFR = 11;
+        alvo = vitAlvoRolagem();
+        float base = vitTopo() + 11.0f * pas + conteudo - alvo;
+        assert(fabsf(base - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE))) < 0.51f);
+        assert(vitCorteTopo(vitTopo()) < vitTopo() - 8.0f);
+      } else {
+        vitFR = 4;
+        assert(fabsf(vitAlvoRolagem() - 4.0f * pas) < 0.01f);
+        assert(vitHeroTextoVisivel() == 1.0f);
+        assert(vitCorteTopo(vitTopo()) == vitTopo() - 8.0f);
+      }
+      vitN = nAntes; vitFR = frAntes; vitScroll = scrollAntes;
+    }
+  }
+
+}
+
 static void vitrineAllCatalogs(void);
 static void vitrineEndToEnd52(void);
 int main(int argc, char **argv) {
@@ -439,6 +488,7 @@ int main(int argc, char **argv) {
   }
   if (argc > 1 && !strcmp(argv[1], "catalogs")) { vitrineAllCatalogs(); vitrineEndToEnd52(); return 0; }
   if (argc > 1 && !strcmp(argv[1], "tvptr")) { vitrineTvPonteiro(); return 0; }
+  if (argc > 1 && !strcmp(argv[1], "geometry")) { vitrineGeometriaHome(); puts("vitrine_geometry711: ok"); return 0; }
 
   // 1. AUTOMATICO = exatamente o que a 2.0.3 mostra: Grade para tudo, so o
   // Diretor na Linha do tempo (a 2.0.3 ja fazia). Ranking, Saga, Decadas, Mural
@@ -762,20 +812,8 @@ int main(int argc, char **argv) {
   assert(celY[3] - celY[1] - celH[1] >= 28.0f - 0.01f);
   assert(fabsf(celH[0] - (celH[1] * 2.0f + VT_GAP_X)) < 0.01f);   // grande = dois pequenos + vao
 
-  // 10. VITRINE NO LAYOUT DA HOME (13/10): o destaque e as fileiras seguem a
-  // Moderna, o Padrao (fileiras rente ao banner) e a Dinamica (arte inteira,
-  // a fileira em foco no pe da tela).
-  for (L = HOME_LAYOUT_MODERNA; L < HOME_LAYOUT_N; L++) {
-    char cam[700]; FILE *f;
-    snprintf(cam, sizeof cam, "%s/ajustes.txt", dados_dir());
-    f = fopen(cam, "w"); assert(f);
-    fprintf(f, "homeLayoutLocal %d\n", L); fclose(f);
-    ajustes_dir(dados_dir());
-    assert(ajustes_home_layout() == L && home_vitrine_layout() == L);
-    if (L == HOME_LAYOUT_MODERNA) assert(vitTopo() == NV_SHELF_TOP);
-    if (L == HOME_LAYOUT_PADRAO) assert(vitTopo() == NV_PAD_TOPO_FIL);
-    if (L == HOME_LAYOUT_DINAMICA) assert(vitTopo() > NV_SHELF_TOP && vitTopo() + vitPasso() == NV_TELA_H);
-  }
+  // 10. VITRINE NO LAYOUT DA HOME (#711).
+  vitrineGeometriaHome();
 
   // 11. LINHA DO TEMPO ANIMADA (13/10): o ano em foco cresce pela mola e a
   // linha se preenche ate ele; com animacao reduzida tudo chega num quadro.
