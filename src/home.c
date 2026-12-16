@@ -694,9 +694,24 @@ static void heroRotuloPlay(const CatItem *ci, char *dst, size_t tam) {
   else snprintf(dst, tam, "%s", verbo);
 }
 static int heroNaLista(const CatItem *ci) {
+  static char idCache[64];
+  static unsigned revCache;
+  static int fonteCache, valorCache, okCache;
+  unsigned rev;
+  int fonte, valor;
   if (!ci) return 0;
-  if (biblioteca_na_lista) return biblioteca_na_lista(heroAtual);
-  return ci->imdb[0] ? cat_imdb_na_lista_fonte(ci->imdb) : ci->naLista;
+  // A consulta titulo-aware varre o catalogo inteiro quando o titulo NAO esta
+  // salvo. O rotulo e desenhado a cada quadro, entao o retrato fica por id +
+  // revisao de itens (marca de lista sobe essa revisao) + fonte escolhida.
+  rev = cat_revisao_itens();
+  fonte = ajustes_fonte_biblioteca();
+  if (okCache && revCache == rev && fonteCache == fonte && !strcmp(idCache, ci->imdb))
+    return valorCache;
+  if (biblioteca_na_lista) valor = biblioteca_na_lista(heroAtual);
+  else valor = ci->imdb[0] ? cat_imdb_na_lista_fonte(ci->imdb) : ci->naLista;
+  snprintf(idCache, sizeof idCache, "%s", ci->imdb);
+  revCache = rev; fonteCache = fonte; valorCache = valor; okCache = 1;
+  return valor;
 }
 static void heroRotuloLista(const CatItem *ci, char *dst, size_t tam) {
   if (dst && tam) snprintf(dst, tam, "%s", i18n(heroNaLista(ci) ? "Salvo" : "Salvar"));
