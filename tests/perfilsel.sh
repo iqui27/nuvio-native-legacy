@@ -62,6 +62,10 @@ assert 'perfis_arranque_automatico_manter();' in cond_arranque
 pos = src.index('if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO', ramo_p8)
 cond = src[pos:src.index('concluido = 1;', pos)]
 assert 'perfis_sem_escolha' in cond
+ed = Path('src/perfisedit.c').read_text()
+novo = ed.index('if (!remover && alvo < 0)')
+atribuicao = ed.index('t->lista[slot].indice = pexNovoIndice;', novo)
+assert ed.index('avatar_store_apagar_perfil(pexNovoIndice)', novo) < atribuicao
 app = Path('src/app.c').read_text()
 troca = app[app.index('if (menu_pediu_trocar()'):]
 troca = troca[:troca.index('return;', troca.index('perfilsel_iniciar();'))]

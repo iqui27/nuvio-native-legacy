@@ -368,10 +368,10 @@ static void salvar(const char *nome, const char *cor, int remover) {
   if (!remover && alvo < 0) {
     // Reserve a proteção na vaga livre antes do envio. Mesmo se a leitura
     // falhar ou o editor fechar, o próximo sync já encontrará a marca local.
-    // A vaga livre pode ter sido de um perfil removido: as regras e o tempo
-    // do dia ficam por índice, e o perfil novo não herda nenhum dos dois. A
-    // limpeza é feita só aqui, na atribuição da vaga; reconciliar a criação
-    // depois (OK no erro) apenas relê a lista e nunca mexe nas regras.
+    // A vaga livre pode ter sido de um perfil removido: regras, tempo do dia
+    // e avatar local ficam por índice, e o perfil novo não herda nenhum dos
+    // três. A limpeza é feita só aqui, na atribuição da vaga; reconciliar a
+    // criação depois (OK no erro) apenas relê a lista e nunca mexe neles.
     slot = t->n;
     if (slot < CONTA_PERFIL_MAX) pexNovoIndice = vagaDaLista(t->lista, t->n);
     pexReservaInfantil = pexNovoIndice && novoInfantil && !perfil_infantil(pexNovoIndice);
@@ -382,6 +382,7 @@ static void salvar(const char *nome, const char *cor, int remover) {
       est = PEX_ERRO;
       return;
     }
+    if (PEX_TEM(avatar_store_apagar_perfil)) avatar_store_apagar_perfil(pexNovoIndice);
     t->lista[slot].indice = pexNovoIndice;
     t->n++;
   }
