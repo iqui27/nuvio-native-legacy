@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <stdint.h>
 #ifdef NV_ANDROID
 #include <sys/system_properties.h>
 #endif
@@ -61,7 +62,17 @@ typedef struct {
   float ditherAtual;
   float altAtual, margemAtual, leveAtual;  // o ultimo valor enviado: so chama o GL se mudar
   float telaAtual[2];       // o uTela enviado (muda so dentro de uma miniatura)
+  unsigned cacheIni;
+  float reflexoAtual, bordaAtual, vazaAtual, forcarCoverAtual, veuTelaAtual;
+  float acentoAtual[3], fundoAtual[3], veuAtual[4], heroiVeuAtual[4];
+  float gradAtual[9], regAtual[12];
 } Programa;
+enum {
+  PCACHE_REFLEXO = 1u, PCACHE_FORCAR_COVER = 2u, PCACHE_VEU_TELA = 4u,
+  PCACHE_HEROI_VEU = 8u, PCACHE_BORDA = 16u, PCACHE_VEU = 32u,
+  PCACHE_FUNDO = 64u, PCACHE_ACENTO = 128u, PCACHE_GRAD = 256u,
+  PCACHE_REG = 512u, PCACHE_VAZA = 1024u
+};
 static Programa progs[GFX_NMODOS];
 static Programa progsB3Off[2];
 static int progsB3OffFalhou[2];
@@ -2115,6 +2126,15 @@ static GLuint compila(GLenum tipo, const char *src) {
 static GLuint vsProg;
 static GLuint quadVbo = 0;
 static GLuint loteProg = 0, loteVbo = 0;
+static float loteTelaAnt[2] = { -1.0f, -1.0f }, loteGAnt[4] = { -1.0f, 0.0f, 0.0f, 0.0f };
+static float loteCorAnt[4] = { -1.0f, 0.0f, 0.0f, 0.0f }, loteFocoAnt = -1.0f;
+static int loteUniformesProntos;
+static void loteCacheLimpar(void) {
+  loteTelaAnt[0] = loteTelaAnt[1] = loteGAnt[0] = loteCorAnt[0] = -1.0f;
+  loteFocoAnt = -1.0f;
+  loteUniformesProntos = 0;
+}
+
 static GLint loteTela = -1, loteGiro = -1, loteTex = -1, loteCor = -1, loteFoco = -1;
 static int loteFalhou = 0;
 static int gfxVtex;
@@ -2199,6 +2219,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->margemAtual = 0.0f;   // o default de um uniform recem-linkado e 0
   dst->leveAtual = 0.0f;
   dst->ditherAtual = -1.0f;
+  dst->cacheIni = 0;
   glUseProgram(p);
   glUniform2f(dst->tela, NV_TELA_W, NV_TELA_H);
   // O default de um uniform recem-linkado e 0: o pedaco tem de nascer inteiro.
@@ -2559,6 +2580,7 @@ static unsigned vidroHash, vidroHashModal;
 #define VID_NSLOTS 8
 static unsigned vidroSlotHash[VID_NSLOTS];
 static int vidroSlotValido[VID_NSLOTS], vidroSlot, vidroRecapturou;
+static int ultimoVeto = -1, vetoEmTransicao, vetoParaB;
 static int vidroSlotRecap[VID_NSLOTS];
 static float vidroRecapBox[4];
 // Conservative texture dependencies: collisions only cause extra captures.
@@ -2635,17 +2657,44 @@ static int vidroFundoModo(GfxRect r, GfxModo m) {
   }
   return 0;
 }
+// Os hashes do vidro so sao comparados dentro da sessao: palavra a palavra,
+// nao byte a byte. O desenho e o mesmo; cada iteracao cobre quatro bytes.
+static unsigned vidroSoma32(unsigned h, uint32_t u) {
+  h ^= u;
+  h *= 16777619u;
+  return h ^ (h >> 13);
+}
+static unsigned vidroSomaBuf32(unsigned h, const void *p, size_t n) {
+  const unsigned char *b = p;
+  while (n >= 4) {
+    uint32_t u;
+    memcpy(&u, b, sizeof u);
+    h = vidroSoma32(h, u);
+    b += 4; n -= 4;
+  }
+  while (n--) h = (h ^ *b++) * 16777619u;
+  return h;
+}
 static void vidroSomaPar(const void *p, const void *modal, size_t n) {
   const unsigned char *b = p, *m = modal;
+  while (n >= 4) {
+    uint32_t u, v;
+    memcpy(&u, b, sizeof u); memcpy(&v, m, sizeof v);
+    vidroHash = vidroSoma32(vidroHash, u);
+    vidroHashModal = vidroSoma32(vidroHashModal, v);
+    b += 4; m += 4; n -= 4;
+  }
   while (n--) {
     vidroHash = (vidroHash ^ *b++) * 16777619u;
     vidroHashModal = (vidroHashModal ^ *m++) * 16777619u;
   }
 }
-static void vidroSoma(const void *p, size_t n) { vidroSomaPar(p, p, n); }
+static void vidroSoma(const void *p, size_t n) {
+  vidroHash = vidroSomaBuf32(vidroHash, p, n);
+  vidroHashModal = vidroSomaBuf32(vidroHashModal, p, n);
+}
 static void vidroBackdropSoma(const void *p, size_t n) {
-  const unsigned char *b = p;
-  while (n--) vidBackdropScreenHash = (vidBackdropScreenHash ^ *b++) * 16777619u;
+  vidBackdropScreenHash = vidroSomaBuf32(vidBackdropScreenHash, p, n);
 }
 static void vidroQuant(float *dst, const float *src, int n) {
   int i;
@@ -2675,8 +2724,7 @@ static void vidroBackdropSomaQ(const float *src, int n) {
   }
 }
 static void vidroSomaBuf(unsigned *h, const void *p, size_t n) {
-  const unsigned char *b = p;
-  while (n--) *h = (*h ^ *b++) * 16777619u;
+  *h = vidroSomaBuf32(*h, p, n);
 }
 static void vidroSomaBufQ(unsigned *h, const float *src, int n) {
   float q[16];
@@ -2760,11 +2808,19 @@ static void vidroEsquecerFonte(GLuint tex) {
   for (int i = 0; i < VID_NSLOTS; i++)
     if (vidroSlotDep[i][word] & bit) vidroSlotValido[i] = 0;
 }
+static int vidroFrost(void);
+static int vidroColetaConfigAtiva(void) {
+  if (vetoEmTransicao) return 1;   // o crossfade A/B ainda pode ler o fundo retido
+  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosMinimos;
+}
+static int vidroColetaAtiva(void) { return vidroColetaConfigAtiva() && !foscoBloq; }
+// Sem frost possivel o vidro sai chapado e nenhuma captura reusa estes hashes.
+// Nao coletar nada aqui e invisivel; ao religar, gfx_novo_quadro invalida o cache.
 // Todo desenho do quadro, ja em layout de tela (r depois de GFX_TR_RECT e da
 // escala): entra no hash, e o que cai na tela entra na caixa vidroDesde.
 static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
                          float raio, float cr, float cg, float cb, float ca, int comAmbLigado) {
-  if (assandoAmb || assandoCanal) return;
+  if (assandoAmb || assandoCanal || !vidroColetaAtiva()) return;
   const Programa *P = &progs[modo];
   const int optB2 = gpun_opt_b2();
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
@@ -3003,7 +3059,6 @@ static void vidroFuro(GfxRect r) {
   f[0] = r.x; f[1] = r.y; f[2] = r.x + r.w; f[3] = r.y + r.h;
 }
 static void vidroAplicar(Programa *P, GfxRect r);
-static int ultimoVeto = -1, vetoEmTransicao, vetoParaB;
 static Uint32 trocaVetoMs;
 static int a5OffArq = -1;
 
@@ -3067,6 +3122,13 @@ void gfx_novo_quadro(void) {
       if (dt >= 120u) vetoEmTransicao = 0;
       else vetoCf = vetoParaB ? (float)dt / 120.0f : 1.0f - (float)dt / 120.0f;
     }
+  }
+  if (!vidroColetaConfigAtiva()) {
+    // O primeiro quadro com frost de volta recaptura do framebuffer atual;
+    // nenhum slot aprendido enquanto ele estava desligado pode ressurgir.
+    gfx_vidro_sujar();
+    memset(vidroLeCur, 0, sizeof vidroLeCur);
+    vidroNRegCur = vidroNModalRegCur = 0;
   }
   gfx_n_text = 0;
   gfx_n_rect = gfx_n_prog = gfx_n_bind = gfx_n_outros = 0;
@@ -3664,8 +3726,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (P->foco >= 0)   glUniform1f(P->foco, foco);
   // #410: o especular da arte tambem obedece a Reflexo/Profundidade.
   // uFoco continua inteiro: contraste e rebordo nao sao intensidade de reflexo.
-  if (P->reflexo >= 0)
-    glUniform1f(P->reflexo, ajustes_profundidade() ? ajustes_profundidade_brilho() : 0.0f);
+  if (P->reflexo >= 0) {
+    float v = ajustes_profundidade() ? ajustes_profundidade_brilho() : 0.0f;
+    if (!(P->cacheIni & PCACHE_REFLEXO) || P->reflexoAtual != v) {
+      glUniform1f(P->reflexo, v);
+      P->reflexoAtual = v; P->cacheIni |= PCACHE_REFLEXO;
+    }
+  }
   if (P->par >= 0)    glUniform2f(P->par, parx, pary);
   if (P->raio >= 0)   glUniform1f(P->raio, raio);
   if (P->peso >= 0 && parx < 0) glUniform3f(P->peso, -parx, pary, raio);
@@ -3675,39 +3742,75 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     const float *j = modo == GFX_TEXTURA ? txUv : gfx_janela_atual;
     glUniform4f(P->jan, j[0], j[1], j[2], j[3]);
   }
-  if (P->forcarCover >= 0) glUniform1f(P->forcarCover, gfx_card_forcar_cover_atual);
-  if (P->veuTela >= 0)     glUniform1f(P->veuTela, gfx_card_veu_tela_atual);
-  if (P->heroiVeu >= 0) glUniform4fv(P->heroiVeu, 1, gfx_card_heroi_veu_atual);
-  if (P->borda >= 0)  glUniform1f(P->borda, (layout_desktop_ativo() || layout_tv_ativo()) ? 0 : gfx_borda_foco_atual);
+  if (P->forcarCover >= 0 && (!(P->cacheIni & PCACHE_FORCAR_COVER) || P->forcarCoverAtual != gfx_card_forcar_cover_atual)) {
+    glUniform1f(P->forcarCover, gfx_card_forcar_cover_atual);
+    P->forcarCoverAtual = gfx_card_forcar_cover_atual; P->cacheIni |= PCACHE_FORCAR_COVER;
+  }
+  if (P->veuTela >= 0 && (!(P->cacheIni & PCACHE_VEU_TELA) || P->veuTelaAtual != gfx_card_veu_tela_atual)) {
+    glUniform1f(P->veuTela, gfx_card_veu_tela_atual);
+    P->veuTelaAtual = gfx_card_veu_tela_atual; P->cacheIni |= PCACHE_VEU_TELA;
+  }
+  if (P->heroiVeu >= 0 && (!(P->cacheIni & PCACHE_HEROI_VEU) || memcmp(P->heroiVeuAtual, gfx_card_heroi_veu_atual, sizeof P->heroiVeuAtual))) {
+    glUniform4fv(P->heroiVeu, 1, gfx_card_heroi_veu_atual);
+    memcpy(P->heroiVeuAtual, gfx_card_heroi_veu_atual, sizeof P->heroiVeuAtual); P->cacheIni |= PCACHE_HEROI_VEU;
+  }
+  if (P->borda >= 0) {
+    float v = (layout_desktop_ativo() || layout_tv_ativo()) ? 0.0f : gfx_borda_foco_atual;
+    if (!(P->cacheIni & PCACHE_BORDA) || P->bordaAtual != v) {
+      glUniform1f(P->borda, v);
+      P->bordaAtual = v; P->cacheIni |= PCACHE_BORDA;
+    }
+  }
   if (P->varre >= 0)  glUniform1f(P->varre, gfx_varre_atual);
   // Depois da arte (gfx_veu_na_arte) a lista so serve para gfx_veu_base pular
   // os mesmos veus: nenhum outro GFX_CARD do card (miniatura) ganha veu.
   if (P->veu >= 0) {
     static const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    glUniform4fv(P->veu, 1, gfx_veu_na_arte ? zero : gfx_veu_card_atual);
+    const float *v = gfx_veu_na_arte ? zero : gfx_veu_card_atual;
+    if (!(P->cacheIni & PCACHE_VEU) || memcmp(P->veuAtual, v, sizeof P->veuAtual)) {
+      glUniform4fv(P->veu, 1, v);
+      memcpy(P->veuAtual, v, sizeof P->veuAtual); P->cacheIni |= PCACHE_VEU;
+    }
   }
   if (P->desl >= 0)   glUniform1f(P->desl, gfx_desliza_atual);
   // So os tres modos de rampa declaram uFundo: e uma chamada por destaque ou
   // fundo de detalhe desenhado, nao por retangulo.
-  if (P->fundo >= 0)  glUniform3f(P->fundo, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B);
+  if (P->fundo >= 0) {
+    float fundo[3] = { NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+    if (!(P->cacheIni & PCACHE_FUNDO) || memcmp(P->fundoAtual, fundo, sizeof P->fundoAtual)) {
+      glUniform3f(P->fundo, fundo[0], fundo[1], fundo[2]);
+      memcpy(P->fundoAtual, fundo, sizeof P->fundoAtual); P->cacheIni |= PCACHE_FUNDO;
+    }
+  }
   if (P->acento >= 0) {
-    float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
-    glUniform3f(P->acento, ar, ag, ab);
+    float v[3]; ajustes_acento(&v[0], &v[1], &v[2]);
+    if (!(P->cacheIni & PCACHE_ACENTO) || memcmp(P->acentoAtual, v, sizeof P->acentoAtual)) {
+      glUniform3f(P->acento, v[0], v[1], v[2]);
+      memcpy(P->acentoAtual, v, sizeof P->acentoAtual); P->cacheIni |= PCACHE_ACENTO;
+    }
   }
   // Cor viva: so os modos que declaram (degrade, luz, rampas) pagam a chamada.
-  if (P->grad0 >= 0) {
+  if (P->grad0 >= 0 && (!(P->cacheIni & PCACHE_GRAD) || memcmp(P->gradAtual, nv_grad_viva, sizeof P->gradAtual))) {
     glUniform3fv(P->grad0, 1, nv_grad_viva[0]);
     glUniform3fv(P->grad1, 1, nv_grad_viva[1]);
     glUniform3fv(P->grad2, 1, nv_grad_viva[2]);
+    memcpy(P->gradAtual, nv_grad_viva, sizeof P->gradAtual); P->cacheIni |= PCACHE_GRAD;
   }
   if (P->tempo >= 0)  glUniform1f(P->tempo, nv_tempo_viva);
-  if (P->reg0 >= 0) {
+  if (P->reg0 >= 0 && (!(P->cacheIni & PCACHE_REG) || memcmp(P->regAtual, nv_ambiente_viva, sizeof P->regAtual))) {
     glUniform3fv(P->reg0, 1, nv_ambiente_viva[0]);
     glUniform3fv(P->reg1, 1, nv_ambiente_viva[1]);
     glUniform3fv(P->reg2, 1, nv_ambiente_viva[2]);
     glUniform3fv(P->reg3, 1, nv_ambiente_viva[3]);
+    memcpy(P->regAtual, nv_ambiente_viva, sizeof P->regAtual); P->cacheIni |= PCACHE_REG;
   }
-  if (P->vaza >= 0)   glUniform1f(P->vaza, nv_ambiente_forca > 0.001f ? 1.0f : 0.0f);
+  if (P->vaza >= 0) {
+    float v = nv_ambiente_forca > 0.001f ? 1.0f : 0.0f;
+    if (!(P->cacheIni & PCACHE_VAZA) || P->vazaAtual != v) {
+      glUniform1f(P->vaza, v);
+      P->vazaAtual = v; P->cacheIni |= PCACHE_VAZA;
+    }
+  }
   if (P->din >= 0)    glUniform4f(P->din, din[0], din[1], din[2], din[3]);
   if (P->g4p >= 0) {
     for (int i = 0; i < 4; i++) if (P->g4c[i] >= 0) glUniform4fv(P->g4c[i], 1, gfxG4c[i]);
@@ -3886,6 +3989,7 @@ static int loteMontar(void) {
   glUseProgram(p);
   glUniform1i(loteTex, 0);
   progAtual = -1;
+  loteCacheLimpar();
   if (!loteVbo) glGenBuffers(1, &loteVbo);
   return 1;
 }
@@ -3909,10 +4013,17 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
   if (ambPendente) gfx_ambiente_descarregar();
   if (!loteMontar()) return 0;
 
-  unsigned qh = 2166136261u;
-  for (int i = 0; i < nQuads; i++) {
-    const unsigned char *bp = (const unsigned char *)&quads[i];
-    for (size_t k = 0; k < sizeof quads[i]; k++) qh = (qh ^ bp[k]) * 16777619u;
+  unsigned qh = 0;
+  if (vidroColetaAtiva()) {
+    qh = 2166136261u;
+    for (int i = 0; i < nQuads; i++) {
+      const float *fp = &quads[i].x;
+      for (size_t k = 0; k < sizeof quads[i] / sizeof(float); k++) {
+        uint32_t u;
+        memcpy(&u, fp + k, sizeof u);
+        qh = (qh ^ u) * 16777619u;
+      }
+    }
   }
   gfx_n_rect++;
   gfx_n_text++;
@@ -3936,10 +4047,15 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     if (blendLigado) gfx_fill_gpu_mist += ag;
   }
 
-  glUseProgram(loteProg);
-  progAtual = -1;
-  gfx_n_prog++;
-  glUniform2f(loteTela, uTelaW, uTelaH);
+  if (progAtual != -2) {
+    glUseProgram(loteProg);
+    progAtual = -2;
+    gfx_n_prog++;
+  }
+  if (!loteUniformesProntos || loteTelaAnt[0] != uTelaW || loteTelaAnt[1] != uTelaH) {
+    glUniform2f(loteTela, uTelaW, uTelaH);
+    loteTelaAnt[0] = uTelaW; loteTelaAnt[1] = uTelaH;
+  }
   {
     float g[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
     if (giroOn) {
@@ -3947,10 +4063,21 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
       g[0] = cosf(giroLayout[0]); g[1] = sinf(giroLayout[0]);
       g[2] = giroLayout[1] * e;   g[3] = giroLayout[2] * e;
     }
-    glUniform4f(loteGiro, g[0], g[1], g[2], g[3]);
+    if (!loteUniformesProntos || memcmp(loteGAnt, g, sizeof g)) {
+      glUniform4f(loteGiro, g[0], g[1], g[2], g[3]);
+      memcpy(loteGAnt, g, sizeof g);
+    }
   }
-  glUniform4f(loteCor, cr, cg, cb, ca * gfx_opacidade_grupo);
-  glUniform1f(loteFoco, foco);
+  { float cor[4] = { cr, cg, cb, ca * gfx_opacidade_grupo };
+    if (!loteUniformesProntos || memcmp(loteCorAnt, cor, sizeof cor)) {
+      glUniform4f(loteCor, cor[0], cor[1], cor[2], cor[3]);
+      memcpy(loteCorAnt, cor, sizeof cor);
+    }
+    if (!loteUniformesProntos || loteFocoAnt != foco) {
+      glUniform1f(loteFoco, foco);
+      loteFocoAnt = foco;
+    }
+    loteUniformesProntos = 1; }
   if (tex != texAtual) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);

@@ -1173,6 +1173,34 @@ static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void
 }
 #endif
 
+// Rajadas de mousemotion viram so a posicao mais nova antes do proximo quadro:
+// as intermediarias nunca chegariam a um pixel visivel. Eventos de outro tipo
+// seguem na ordem, guardados em `pendente`.
+static int proximoEvento(SDL_Event *e) {
+  static SDL_Event pendente;
+  static int temPendente;
+  if (roteiro_evento(e)) return 1;
+  if (temPendente) {
+    *e = pendente;
+    temPendente = 0;
+    return 1;
+  }
+  if (!SDL_PollEvent(e)) return 0;
+  if (e->type != SDL_MOUSEMOTION) return 1;
+  for (;;) {
+    SDL_Event prox;
+    if (!SDL_PollEvent(&prox)) break;
+    if (prox.type == SDL_MOUSEMOTION &&
+        prox.motion.windowID == e->motion.windowID &&
+        prox.motion.which == e->motion.which &&
+        prox.motion.state == e->motion.state) { *e = prox; continue; }
+    pendente = prox;
+    temPendente = 1;
+    break;
+  }
+  return 1;
+}
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -2203,7 +2231,7 @@ int main(int argc, char **argv) {
     passo_quadro();
     NV_PASSO("eventos");
     roteiro_quadro();
-    while (roteiro_evento(&e) || SDL_PollEvent(&e)) {
+    while (proximoEvento(&e)) {
       NV_PASSO("evento (tecla/janela)");
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {
