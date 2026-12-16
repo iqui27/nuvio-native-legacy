@@ -211,6 +211,27 @@ int main(int argc, char **argv) {
     ciclo();
     assert(col_n() == 0);
     assert(!contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL));
+  } else if (!strcmp(argv[1], "recupera979")) {
+    // 1. resposta cheia: a fileira da colecao entra na home.
+    ciclo();
+    folder("remote-folder");
+    assert(fil_estado_chave("collection_account-group") == FIL_NA_HOME);
+    // 2. resposta valida vazia: escolha legitima da conta, fileira sai.
+    payload = emptyObject;
+    ciclo();
+    assert(col_n() == 0);
+    assert(fil_estado_chave("collection_account-group") == -1);
+    // 3. resposta cheia de novo (a conta se recuperou/reenviou): a fileira
+    //    volta — e volta PARA A HOME, nao para o fim da fila nem escondida.
+    payload = object;
+    ciclo();
+    folder("remote-folder");
+    int estado = fil_estado_chave("collection_account-group");
+    if (estado != FIL_NA_HOME) {
+      fprintf(stderr, "recupera979: fileira voltou com estado %d (esperado FIL_NA_HOME=%d)\n",
+              estado, FIL_NA_HOME);
+      assert(estado == FIL_NA_HOME);
+    }
   } else if (!strcmp(argv[1], "no-copy")) {
     assert(col_definir_json(object) == 1);
     collectionsStatus = 503; payload = NULL;

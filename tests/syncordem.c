@@ -573,3 +573,7 @@ int main(int argc, char **argv) {
 void psparede_esquecer(void) {}
 
 __attribute__((weak)) int addons_perfil_da_lista(void) { return 0; }
+
+// sync.c chama no arranque da sessao desde a ponte MDBList (#720/#762); o
+// harness nao liga a ponte real, como faz com os demais subsistemas de conta.
+void mdbponte_iniciar(void) {}
