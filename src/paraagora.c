@@ -20,6 +20,8 @@
 #include "nv_tokens.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "farol.h"
+#include "faroltexto.h"
 #include "ilha.h"
 #include <math.h>
 #include <time.h>
@@ -412,6 +414,50 @@ static void mixNovoSorteio(void) {
   status[0] = 0;
 }
 
+// FIXAR NA HOME (do A, dono 15/12): grava a grade do sorteio atual como uma
+// fileira do perfil (farol, uma por tag). Fixar de novo depois de outro
+// sorteio troca a fileira pela grade nova; Tirar da Home a remove. O rotulo
+// e o aviso mudam juntos.
+#define PA_MIX_TAG "sense_usr_mix_agora"
+static char mixFixChave[64]; static int mixFixSorteio;
+static int mixFixado(void) {
+  return mixFixChave[0] && mixFixSorteio == sorteio && farol_fileira_usuario_ativa(mixFixChave);
+}
+static void mixFixar(void) {
+  if (lista.modo != M_MIX || lista.n <= 0) return;
+  if (mixFixado()) {
+    if (farol_fileira_usuario_remover(mixFixChave)) { mixFixChave[0] = 0; avisar(i18n("Tirado da Home.")); }
+    else avisar(i18n(FT_SENSE_FALHA_GRAVAR));
+    return;
+  }
+  FarolUsrItem it[FAROL_USR_FIL_ITENS]; int n = 0;
+  memset(it, 0, sizeof it);
+  for (int i = 0; i < lista.n && n < FAROL_USR_FIL_ITENS; i++) {
+    const CatItem *c = itemDe(lista.ids[i], NULL);
+    if (!c) continue;
+    snprintf(it[n].imdb, sizeof it[n].imdb, "%s", c->imdb);
+    snprintf(it[n].tipo, sizeof it[n].tipo, "%s", c->tipo);
+    snprintf(it[n].titulo, sizeof it[n].titulo, "%s", c->titulo);
+    snprintf(it[n].poster, sizeof it[n].poster, "%s", c->poster);
+    snprintf(it[n].backdrop, sizeof it[n].backdrop, "%s", c->backdrop);
+    snprintf(it[n].genero, sizeof it[n].genero, "%s", c->genero);
+    snprintf(it[n].meta, sizeof it[n].meta, "%s", c->meta);
+    n++;
+  }
+  char chave[64] = ""; int ja = 0;
+  int st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
+  if (st == FAROL_USR_OK && ja) {          // a fileira e de outro sorteio: troca
+    if (!farol_fileira_usuario_remover(chave)) st = FAROL_USR_FALHA_GRAVAR;
+    else st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
+  }
+  if (st == FAROL_USR_OK) {
+    snprintf(mixFixChave, sizeof mixFixChave, "%s", chave); mixFixSorteio = sorteio;
+    avisar(i18n(FT_SENSE_MIX_FIXADO));
+  } else if (st == FAROL_USR_CHEIA) avisar(i18n(FT_SENSE_MIX_HOME_CHEIA));
+  else if (st == FAROL_USR_FALHA_GRAVAR) avisar(i18n(FT_SENSE_FALHA_GRAVAR));
+  else avisar(i18n("N\xc3\xa3o foi poss\xc3\xadvel fixar."));
+}
+
 // OK nos 6 s depois de salvar/sortear: abre a confirmacao (Desfazer) da ilha.
 static int abrirConfirmacao(void) {
   if (!desfazerAte || SDL_TICKS_PASSED(SDL_GetTicks(), desfazerAte)) return 0;
@@ -696,7 +742,8 @@ void paraagora_evento(const SDL_Event *e) {
     return;
   }
   int mix = lista.modo == M_MIX;
-  if (mix || lista.modo == M_PERGUNTAS) nAcoes = 3;
+  if (lista.modo == M_PERGUNTAS) nAcoes = 3;
+  if (mix) nAcoes = 4;                    // + Fixar na Home
   if (lista.modo == M_PERGUNTAS && lista.n == 0 && area != F_NAV) {   // resultado vazio: so Rever
     area = F_ACAO; acaoFoco = 2;
     if (k == SDLK_UP) { area = F_NAV; navFoco = M_PERGUNTAS; }
@@ -731,6 +778,7 @@ void paraagora_evento(const SDL_Event *e) {
     } else if (ehOk(k)) {
       if (acaoFoco == 0) abrirFicha(1);
       else if (acaoFoco == 1) { int idx; if (atual(&idx)) pedirSalvar(idx); }
+      else if (mix && acaoFoco == 3) mixFixar();
       else if (mix) mixNovoSorteio();
       else if (lista.modo == M_PERGUNTAS) qRever();
     }
@@ -1331,15 +1379,30 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
       linha(TXT_PA_FIO, nb, sx, cy, 0xF3F2EFFFu, a); sx += textoW(TXT_PA_FIO, nb) + 12.0f;
       linha(TXT_PA_META, nn == 1 ? i18n("novidade") : i18n("novidades"), sx, cy, 0xF3F2EFFFu, a);
     } }
-  // Acoes: Ver ficha, Salvar/Salvo, Sortear novamente (folga 21)
-  { int salvo = ehSalvo(c);
-    const char *rot[3] = { i18n("Ver ficha"), salvo ? i18n("Salvo") : i18n("Salvar"), i18n("Sortear novamente") };
-    const char *ic[3] = { "aj_info", salvo ? "aj_check" : "aj_bookmark", "aj_shuffle" };
+  // Acoes: Ver ficha, Salvar/Salvo, Sortear novamente, Fixar na Home (folga 21).
+  // A quarta so com o rotulo quando cabe antes da grade; senao, so o pino
+  // num botao redondo de 60 (o rotulo vai no aviso ao acionar).
+  { int salvo = ehSalvo(c), fix = mixFixado();
+    const char *rot[4] = { i18n("Ver ficha"), salvo ? i18n("Salvo") : i18n("Salvar"), i18n("Sortear novamente"),
+                           fix ? i18n("Tirar da Home") : i18n("Fixar na Home") };
+    const char *ic[4] = { "aj_info", salvo ? "aj_check" : "aj_bookmark", "aj_shuffle", fix ? "aj_pin-off" : "aj_pin" };
     float bx = x;
     botaoFolga = 21.0f;
-    for (int i = 0; i < 3; i++) {
+    float soma = 0.0f;
+    for (int i = 0; i < 4; i++) soma += botaoLarg(ic[i], rot[i], area == F_ACAO && acaoFoco == i) + 12.0f;
+    int cabe = x + soma - 12.0f <= PA_MIX_X - 40.0f;
+    for (int i = 0; i < 4; i++) {
       float ba = (i == 2 && lista.n <= 1) ? 0.45f : 1.0f;   // 1 filme: sem novo sorteio
-      bx += botao(bx, 513.0f + y, ic[i], rot[i], area == F_ACAO && acaoFoco == i && vista == V_INICIO, a * ba) + 12.0f;
+      int f = area == F_ACAO && acaoFoco == i && vista == V_INICIO;
+      if (i == 3 && !cabe) {
+        GfxRect r = { bx, 513.0f + y, 60.0f, 60.0f };
+        if (f) { gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, 0x00000066u); cor(r, 0.5f, 0xF4F5F7FFu, a); }
+        else { if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a); cor(r, 0.5f, 0xFFFFFF14u, a); }
+        float cr, cg, cb, ca; corHex(f ? 0x0B0C0EFFu : 0xF3F2EFFFu, &cr, &cg, &cb, &ca);
+        gfx_icone((GfxRect){ bx + 19.0f, 513.0f + y + 19.0f, 22.0f, 22.0f }, ic[3], cr, cg, cb, a);
+        continue;
+      }
+      bx += botao(bx, 513.0f + y, ic[i], rot[i], f, a * ba) + 12.0f;
     }
     botaoFolga = 32.0f; }
   (void)idx;
