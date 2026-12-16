@@ -7846,6 +7846,10 @@ void player_atualizar(float dt, Uint32 agora) {
     if (!comVideo) seekAvisado = 0;
     else if (!seekAvisado && (video_seek_desistiu() || seekprobe_resultado(video_url_atual()) == 1)) {
       seekAvisado = 1;
+      // Uma retomada recusada pelo pipeline nao e "Do inicio" escolhido pelo
+      // dono, mas vale a mesma guarda: a sessao comecou antes do ponto antigo
+      // sem poder saltar, e sair cedo nao pode apagar a retomada valida.
+      if (video_seek_desistiu()) recomecoArmar();
       player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", 1);
     }
   }
