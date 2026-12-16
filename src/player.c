@@ -743,10 +743,12 @@ static void zerarAssistido(void) {
 }
 static int fonteProxyEq(const char *a, const char *b) {
   const char *qa, *qb;
-  int proxy = (a && (!strncmp(a, "http://127.0.0.1:", 18) ||
-                       !strncmp(a, "http://localhost:", 17))) ||
-              (b && (!strncmp(b, "http://127.0.0.1:", 18) ||
-                       !strncmp(b, "http://localhost:", 17)));
+  /* sizeof...-1: com o comprimento literal a strncmp comparava o '\0' do
+   * prefixo com o primeiro digito da porta e o proxy nunca era detectado. */
+  int proxy = (a && (!strncmp(a, "http://127.0.0.1:", sizeof "http://127.0.0.1:" - 1) ||
+                       !strncmp(a, "http://localhost:", sizeof "http://localhost:" - 1))) ||
+              (b && (!strncmp(b, "http://127.0.0.1:", sizeof "http://127.0.0.1:" - 1) ||
+                       !strncmp(b, "http://localhost:", sizeof "http://localhost:" - 1)));
   if (!proxy) return a && b && !strcmp(a, b);
   qa = strchr(a ? a : "", '?');
   qb = strchr(b ? b : "", '?');
