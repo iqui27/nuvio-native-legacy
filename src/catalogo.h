@@ -237,6 +237,11 @@ typedef struct {
   // inferido a partir dai. So anotacao: o id explicito escolhido (o primeiro)
   // e a deduplicacao nao mudam. Duplicata identica nao marca.
   unsigned char vidFormatoConflito;
+  // O id original do /meta era MAIOR que vid[] e esta copia e um CORTE —
+  // medido no parser com o valor decodificado ainda inteiro, nao adivinhado
+  // pelo buffer cheio. Id completo de exatamente 63 bytes NAO marca: cabe
+  // inteiro e e evidencia normal.
+  unsigned char vidClipado;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);

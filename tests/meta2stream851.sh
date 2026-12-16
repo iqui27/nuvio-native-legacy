@@ -68,6 +68,18 @@ espera "anime"              "/stream/series/kitsu:41370:5.json"
 espera "dup t:e primeiro"     "/stream/series/kartoons:abc123:5.json"
 espera "dup abs primeiro"     "/stream/series/kartoons:abc123:5.json"
 espera "dup identica"         "/stream/series/kartoons:abc123:1:5.json"
+# completo de 63 bytes vira evidencia (t:e); clipado com a mesma cara, nao
+espera "completo 63 bytes"      ":1:5.json"
+espera "clipado mesma cara"     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5.json"
+
+# assercao negativa: o clipado jamais pode sair no formato t:e
+linha_clip=$(printf '%s
+' "$out_head" | grep "^clipado mesma cara	")
+case "$linha_clip" in
+  *":1:5.json") printf 'FALHA head: clipado virou evidencia: %s
+' "$linha_clip"; falha=1 ;;
+  *) : ;;
+esac
 
 # --- a base limpa NAO pode satisfazer a assercao central: sensibilidade ---
 linha_base=$(printf '%s\n' "$out_base" | grep "^cartoon irmaos t:e	")

@@ -135,18 +135,35 @@ int main(void) {
     printf("11d sufixo opaco+zeros:   %s\n", vid);
     assert(!strcmp(vid, "kartoons:abc123:1:5")); }
 
-  // 11e. VID CHEIO (63 chars = buffer do parser) pode estar cortado no meio do
-  // numero — nao e evidencia: comportamento anterior.
-  { char cheio[80]; strcpy(cheio, "kartoons:");
-    while (strlen(cheio) < 60) strcat(cheio, "x");
-    strcat(cheio, "1:4");   // exatamente 63+? ajusta abaixo
-    cheio[63] = 0;          // corta no tamanho maximo do buffer vid[64]
-    // garante que termina em algo que pareceria numero se cortado
-    CatEp v[] = {ep(1, 4, cheio), ep(1, 5, NULL)};
-    titulo("kartoons:abc123", v, 2);
+  // 11e. ID COMPLETO de 63 bytes (sem clipagem — vidClipado limpo) E evidencia
+  // normal: cabe inteiro no buffer. A serie precisa de base longa para o vid
+  // canonico chegar a 63 chars.
+  { char base59[80] = "kartoons:";
+    while (strlen(base59) < 59) strcat(base59, "x");   // base de 59 chars
+    char completo[80];
+    snprintf(completo, sizeof completo, "%s:1:4", base59);   // 63 chars exatos
+    assert(strlen(completo) == 63);
+    CatEp v[] = {ep(1, 4, completo), ep(1, 5, NULL)};
+    titulo(base59, v, 2);
     assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
-    printf("11e vid cheio 63:         %s\n", vid);
-    assert(!strcmp(vid, "kartoons:abc123:5")); }
+    printf("11e completo 63 bytes:    %s\n", vid);
+    char esperado[80]; snprintf(esperado, sizeof esperado, "%s:1:5", base59);
+    assert(!strcmp(vid, esperado)); }
+
+  // 11e2. VID CLIPADO (vidClipado=1 — o parser mediu o original maior) nao e
+  // evidencia nem conflito: comportamento anterior, mesmo com cara canonica.
+  { char base59[80] = "kartoons:";
+    while (strlen(base59) < 59) strcat(base59, "x");
+    char cortado[80];
+    snprintf(cortado, sizeof cortado, "%s:1:4", base59);   // cara canonica...
+    CatEp c1 = ep(1, 4, cortado);
+    c1.vidClipado = 1;                                     // ...mas e um corte
+    CatEp v[] = {c1, ep(1, 5, NULL)};
+    titulo(base59, v, 2);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11e2 clipado com cara:    %s\n", vid);
+    char esperado2[80]; snprintf(esperado2, sizeof esperado2, "%s:5", base59);
+    assert(!strcmp(vid, esperado2)); }
 
   // 11f. TRUNCAMENTO: base longa demais para o buffer de destino — o fallback
   // falha (0) em vez de devolver id cortado que escolheria outro episodio.

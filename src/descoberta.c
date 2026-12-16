@@ -8499,7 +8499,13 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   // O id do video (cat_id_stream): e ele que se manda aos addons de fonte
   // quando o titulo nao e do IMDb. Addon que usa "title" no lugar de "name"
   // (o Kitsu) tambem tem o nome lido.
-  js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+  // Mede o valor DECODIFICADO inteiro antes de copiar: so assim se distingue
+  // com certeza um id completo de 63 bytes de um maior cortado no mesmo
+  // prefixo — depois da copia os dois seriam indistinguishable.
+  { char vidBruto[256] = "";
+    js_texto_raiz_em(p, f, "id", vidBruto, sizeof vidBruto);
+    if (strlen(vidBruto) >= sizeof e->vid) e->vidClipado = 1;
+    snprintf(e->vid, sizeof e->vid, "%s", vidBruto); }
   if (!nome[0]) js_texto_raiz_em(p, f, "title", nome, sizeof nome);
   if(cat_nome_episodio_arquivo(nome)) {
     char alternativo[1024] = "";

@@ -2488,10 +2488,11 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           // O par veio publicado com ids contraditorios: o addon nao e fonte
           // inequivoca de formato — conflito, comportamento de sempre.
           if (irmao->vidFormatoConflito) { conflito = 1; break; }
-          // Vid que enche o buffer pode ter sido CORTADO pelo parser no meio
-          // de um numero ou de um sufixo — a forma visivel nao e a publicada.
-          // Na duvida nao e evidencia nem conflito.
-          if (strlen(irmao->vid) >= sizeof irmao->vid - 1) continue;
+          // Vid CORTADO pelo parser (medido com o valor original ainda
+          // inteiro) pode terminar no meio de um numero ou de um sufixo — a
+          // forma visivel nao e a publicada. Nao e evidencia nem conflito.
+          // Id completo de 63 bytes tem vidClipado limpo e vale normalmente.
+          if (irmao->vidClipado) continue;
           r = irmao->vid + lb + 1;
           { const char *q = r;
             while (*r >= '0' && *r <= '9') { if (d1 < 9) n1 = n1 * 10 + (*r - '0'); r++; d1++; }

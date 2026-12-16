@@ -344,6 +344,25 @@ int main(void) {
   fluxo("irmaos opacos", "kartoons:abc123", "x1", "y4");
   // ANIME: absoluto conhecido
   fluxo("anime", "kitsu:41370", "kitsu:41370:1", "kitsu:41370:4");
+  // COMPLETO 63 bytes x CLIPADO com a mesma cara: base de 59 chars faz
+  // "base:1:4" ter exatamente 63. O clipado traz um sufixo a mais no JSON —
+  // a copia cortada tem a MESMA cara canonica, mas nao e evidencia.
+  { char b[80] = "kartoons:";
+    while (strlen(b) < 59) strcat(b, "x");
+    char corpo[2048];
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b);
+    fluxoCorpo("completo 63 bytes", b, corpo);
+    snprintf(corpo, sizeof corpo,
+      "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"F\",\"videos\":["
+      "{\"season\":1,\"episode\":1},"
+      "{\"id\":\"%s:1:4SUFIXO-LONGO-CORTADO\",\"season\":1,\"episode\":4},"
+      "{\"season\":1,\"episode\":5}]}}", b, b);
+    fluxoCorpo("clipado mesma cara", b, corpo);
+  }
   // DUPLICATAS contraditorias nas duas ordens + controle identico
   fluxoCorpo("dup t:e primeiro", "kartoons:abc123", DUP_TE_PRIMEIRO);
   fluxoCorpo("dup abs primeiro", "kartoons:abc123", DUP_ABS_PRIMEIRO);
