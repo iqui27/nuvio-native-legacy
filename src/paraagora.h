@@ -23,12 +23,15 @@ void paraagora_desenhar(Uint32 agora);
 int  paraagora_quer_sair(void);
 int  paraagora_pediu_relogio(void);
 int  paraagora_pediu_salvar(int *catIdx);
-int  paraagora_pediu_perguntas(void);
 // O app avisa quando um salvar terminou (para a marca na capa e a contagem).
 void paraagora_salvo_mudou(void);
 // Foco voltou da ilha do relogio.
 void paraagora_foco_do_relogio(void);
 // Borda esquerda do botao de movimento (a ilha mora a direita dele).
 void paraagora_ilha_x(float xIlha);
+
+// Botao/tecla da ilha num aviso posto pelo Para agora (chave "pa:..."):
+// "N filmes Â· OK Abrir" reabre o resultado das 3 perguntas.
+void paraagora_ilha_acao(const char *chave, int botao);
 
 #endif

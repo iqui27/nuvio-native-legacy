@@ -268,6 +268,12 @@ typedef enum {
   TXT_PA_CAP,       // nome sob a capa do Mix                             22/600
   TXT_PA_RUN,       // genero · duracao sob a capa do Mix                 18/450
   TXT_PA_NOVO,      // selo "Novo" do Mix                                 18/700
+  TXT_PA_Q,         // pergunta das 3 perguntas                           62/650
+  TXT_PA_DIAL,      // duracao no relogio                                 108/650
+  TXT_PA_ANO,       // ano da 3a pergunta                                 186/650
+  TXT_PA_GEN,       // genero do leque                                    46/620
+  TXT_PA_LIM,       // "Desde"                                            29/550
+  TXT_PA_Q25,       // contagem e fim no relogio                          25/500
   TXT_NFONTES
 } TxtEstilo;
 

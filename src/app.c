@@ -10143,7 +10143,6 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_EXPLORAR) {
     int paIdx;
     if (paraagora_pediu_salvar(&paIdx)) { salvarAlternarIndice(paIdx); paraagora_salvo_mudou(); }
-    if (paraagora_pediu_perguntas() && app_central_pode()) senseui_perguntas_dock();
   }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
   if (spainel_pediu_explorar()) {

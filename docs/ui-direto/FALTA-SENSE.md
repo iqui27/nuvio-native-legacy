@@ -55,7 +55,23 @@ Legenda:
 | F-01 Fileira renovada, F-02 Desfazer na ilha, F-03 Fileira restaurada | Não feito |
 | F-04, F-05, F-06, F-08, F-10, F-11, F-14, F-15, F-16, F-18, F-19, F-20, F-21, F-23, F-27, F-28 | Cena de teste |
 | F-07 Carregando, F-09 Clima vazio, F-12 Cruzando, F-13 Sem vizinhos, F-17 Filtro vazio | Código feito, sem captura |
-| F-22 Três perguntas, F-24 Tempo, F-25 Clima, F-26 Formato, F-29 Refazer | Usa o overlay O7; não conferido contra estas pranchas |
+| F-22 Três perguntas, F-24 Tempo, F-25 Clima, F-26 Formato, F-29 Refazer | Design A; o Explorar agora abre no B (ver seção Para agora). Clima/Formato do A ficam para a decisão do dono |
+
+## Explorar · Para agora (B, explorar-c.md — decisão do dono 15/12: B é a base)
+Pranchas em `images/explorar-jrbbs-agora` (72). Tudo verificado no app real numa cópia dos dados (`semrede` antes de salvar), por sobreposição com as pranchas.
+
+| Estados | Situação |
+|---|---|
+| a0–a11 Destaque, b0–b11 Ficha, c0–c11 Conexões | Verificado (posições batem com a0/b0/c0). Ano, duração, gênero e sinopse vêm da ficha curta (enriquecimento a cada 2 s); o 1º item pode aparecer sem ano/duração nos primeiros segundos. |
+| d0 Ver ficha, d1 Salvar, d3 Filme salvo, d4 Foco no pôster, d5 Salvamento desfeito | Verificado: selo de salvo na capa, rodapé «Salvo neste dispositivo», OK nos 6 s = «Abrir confirmação» (modal da ilha com Desfazer), «Ação desfeita». O critério de salvo é o do «+» do app (marca + destino de Ajustes). |
+| d2 Salvos vazios, d6 Seus salvos, d7 Remover, d8 Removido, d9 Remoção desfeita | Verificado: vazio fica no menu com «Use Salvar na ficha para começar.»; remover tira da lista; Desfazer devolve. Aba «Salvos · N». |
+| d10 Ajustes de movimento, d11 Movimento reduzido, d12 Menu | Verificado: rodapé «Reduzir movimento» / «Movimento reduzido». |
+| d15–d21 3 perguntas (duração 110/140/180, leque de gêneros, ano 2000/2015/2020), resultado, ilha «N filmes · OK Abrir», Rever respostas | Verificado. Substitui o dock O7 provisório. Opções sem filme não aparecem; resultado vazio mostra «Nenhum filme combina» e só Rever respostas. |
+| d22–d28 Mix surpresa (4 × 2, Sorteio N, Novo, Sortear novamente, ilha «Mix sorteado», Desfazer → «Mix anterior restaurado») | Verificado. O fundo desfocado é a arte em textura pequena ampliada (sem blur de verdade). |
+| d13/d14, d29, e0–e5 Trilha longa, fim da trilha, Retomar trilha | Código feito (fim da trilha mostra «Retomar trilha»; sem conexões fora de trilha mostra «Sem conexões» apagado); falta roteiro com a trilha de 3 níveis. |
+| ← na borda esquerda abre a barra lateral; volta do foco da ilha | Não feito |
+
+Pendências para o dono: (1) não há como tocar o filme nem abrir a página de título a partir da ficha do B; (2) quais peças só do A (climas, «Ainda não vi», «Curto para hoje», «Me surpreenda», Mix com «Fixar na Home», Home 01–03) entram no B.
 
 ## S · Ajustes, diagnóstico e pausa (20)
 S-02, S-03, S-04, S-05, S-13..S-28 — **Não feito** (nenhum).
