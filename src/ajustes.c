@@ -8151,7 +8151,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DV7:
     case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
-    case AJ_HDR10P_STRIP:   /* o caminho de conversao e desta TV */
+    case AJ_HDR10P_STRIP:   /* renderer ou conversao local desta TV */
     case AJ_HIST_CONTA: case AJ_SOCIAL: /* por perfil desta TV (perfilLocal); o web nao tem */
     case AJ_TAM_MAX: case AJ_TAM_MIN: /* o web nao tem a faixa de tamanho */
     case AJ_ESPACO_FILEIRAS: case AJ_ESPACO_TITULOS: /* o web nao tem espacamento */
@@ -9003,7 +9003,7 @@ static int foraDestaPlataforma(int op) {
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
   if (op == AJ_PROF_BORDA || (op >= AJ_PROF_COBERTURA && op <= AJ_PROF_TRAILERS)) return 1;
-#if !defined(NV_TPK) && !defined(NV_WEBOS)
+#if !defined(NV_TPK) && !defined(NV_WEBOS) && !defined(NV_ANDROID)
   if (op == AJ_HDR10P_STRIP) return 1;
 #endif
 #if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
@@ -9921,7 +9921,12 @@ static int inativa(int op) {
     // e nao cria nem apaga pasta no volume).
     case AJ_P2P_DESTINO: return !p2pmotor_disponivel() || p2pEndereco[0] || !p2pmotor_usb_presente();
     case AJ_DTS_AC3:     return !dtsConversaoExiste();
-    case AJ_HDR10P_STRIP: return !dtsConversaoExiste();
+    case AJ_HDR10P_STRIP:
+#ifdef NV_ANDROID
+      return 0;   // o renderer Media3 desta TV filtra o HEVC diretamente
+#else
+      return !dtsConversaoExiste();
+#endif
     case AJ_SENSE_BYOK_PROVEDOR:
       return perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo());
     case AJ_SENSE_BYOK_CHAVE:
@@ -10814,7 +10819,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DV7: return "Converte MKV Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
     case AJ_DV_AUDIO: return "Experimental: converte o áudio do Dolby Vision. Pode perder surround e Atmos. Vale no próximo vídeo.";
     case AJ_DV7_MAPPING: return "Experimental: na conversão de Dolby Vision perfil 7, preserva as curvas de mapeamento originais do RPU em vez de reescrevê-las para 8.1 padrão. A camada de melhoria continua descartada. Vale a partir do próximo vídeo.";
-    case AJ_HDR10P_STRIP: return "Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC convertidos pelo app (LG com conversão de DTS ou Dolby Vision em MKV, Samsung com conversão de DTS): o vídeo toca como HDR10 comum. Para TVs que travam ou apagam com HDR10+. O HDR10 estático (cores e brilho) continua. Não afeta o Android TV. Vale a partir do próximo vídeo.";
+    case AJ_HDR10P_STRIP: return "Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC: no Android TV o app limpa a entrada do decodificador; na LG e na Samsung vale nos vídeos convertidos pelo app. No caminho Dolby Vision da LG a remoção é automática. Sem HDR10+ a TV não entra nesse modo; o HDR10 estático (cores e brilho) continua. Vale a partir do próximo vídeo.";
     case AJ_CW_RETIDO_TAMBEM: return "Quando o título está na ilha ou em Retomar agora, mostra também na fileira Continuar assistindo.";
     case AJ_EP_TAMANHO: return "Pequeno, Médio (padrão) ou Grande. Só vale no layout Moderno, na página de séries. Vale só nesta TV.";
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";

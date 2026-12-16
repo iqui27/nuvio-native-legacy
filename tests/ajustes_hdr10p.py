@@ -21,7 +21,7 @@ def confere(ok, msg):
     falhas += 0 if ok else 1
 
 
-# 1. The option: own enum slot, own saved key, Off by default, hidden on Android.
+# 1. The option: own enum slot, own saved key, Off by default, visible on the TV decoder paths.
 confere('AJ_HDR10P_STRIP, // #605' in src, 'enum: AJ_HDR10P_STRIP (append-only slot)')
 confere(re.search(r'"hdr10pStripLocal",\n', src) is not None, 'saves as hdr10pStripLocal (device-local)')
 confere('int ajustes_hdr10p_strip(void) { return lig(AJ_HDR10P_STRIP); }' in src,
@@ -29,24 +29,32 @@ confere('int ajustes_hdr10p_strip(void) { return lig(AJ_HDR10P_STRIP); }' in src
 padrao = (ROOT / 'src/ajustes_ux_padrao.inc').read_text()
 confere('#605: strip HDR10+ dynamic metadata: Desligado' in padrao, 'default: Desligado (off)')
 tela = (ROOT / 'src/ajustes_ux_tela.inc').read_text()
-confere(re.search(r'#if defined\(NV_TPK\) \|\| defined\(NV_WEBOS\)\n      OPC\(AJ_HDR10P_STRIP\),\n#endif', tela)
-        is not None, 'row shows on Tizen (.tpk) and webOS builds')
-confere('#if defined(NV_TPK) || defined(NV_WEBOS)\n  if (op == AJ_HDR10P_STRIP) return 1;\n#endif' in src,
-        'hidden everywhere else (Android TV has no hook in the ExoPlayer path)')
+confere(re.search(r'#if defined\(NV_TPK\) \|\| defined\(NV_WEBOS\) \|\| defined\(NV_ANDROID\)\n      OPCA\(AJ_HDR10P_STRIP\),\n#endif', tela)
+        is not None, 'row shows on Tizen (.tpk), webOS and Android TV builds')
+confere('#if !defined(NV_TPK) && !defined(NV_WEBOS) && !defined(NV_ANDROID)\n  if (op == AJ_HDR10P_STRIP) return 1;\n#endif' in src,
+        'hidden only where none of the supported TV decoder paths exists')
+confere('#ifdef NV_ANDROID\n      return 0;   // o renderer Media3 desta TV filtra o HEVC diretamente\n#else\n      return !dtsConversaoExiste();\n#endif' in src,
+        'Android stays active: the Media3 renderer strips decoder input directly')
 
-# 2. Both decoder paths ask for the strip.
+# 2. All three decoder paths ask for the strip.
 video = (ROOT / 'src/video.c').read_text()
 confere('dts_engine_set_hdr10p_strip(ajustes_hdr10p_strip());        // #605' in video,
-        'webOS: the DTS/DV session snapshots the setting')
+        'webOS: the DTS/DV session snapshots the manual setting')
 tpk = (ROOT / 'src/video_tpk.c').read_text()
 confere('dts_remux_set_hdr10p_strip(ajustes_hdr10p_strip());   // #605' in tpk,
         'Tizen: the remux session snapshots the setting')
+android = (ROOT / 'src/video_android.c').read_text()
+confere('return ajustes_hdr10p_strip();' in android and 'nativeHdr10pStrip' in android,
+        'Android: the Kotlin renderer reads the setting through JNI')
+player = (ROOT / 'android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt').read_text()
+confere('Hdr10PlusVideoRenderer' in player and 'nativeHdr10pStrip()' in player,
+        'Android: Media3 uses the selective HEVC HDR10+ renderer')
 
 # 3. The filter runs only where the packet is really Annex-B HEVC.
 engine = (ROOT / 'src/dts/dts_engine.c').read_text()
-confere('e->hdr10p_strip && !strcmp(e->info.video_codec,"hevc")' in engine, 'webOS: HEVC-only strip')
+confere('(e->hdr10p_strip || (e->dv && e->info.dovi_profile)) && !strcmp(e->info.video_codec,"hevc")' in engine, 'webOS: HEVC-only strip, automatic whenever the engine outputs Dolby Vision')
 remux = (ROOT / 'src/dts/dts_remux.c').read_text()
-confere('atomic_load(&gHdr10pStrip) && g->src->vpar->codec_id == AV_CODEC_ID_HEVC' in remux, 'Tizen: HEVC-only strip')
+confere('atomic_load(&gHdr10pStrip) || g->src->dv7' in remux and 'AV_CODEC_ID_HEVC' in remux, 'Tizen: HEVC-only strip, automatic in P7 conversion')
 
 # 4. The C row value -> delivery mapping, compiled from the real code.
 c = r'''

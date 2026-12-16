@@ -178,6 +178,7 @@ object NvPlayer {
     @JvmStatic external fun nativeLimitedStatus(): Int
     @JvmStatic external fun nativeTunneling(): Boolean
     @JvmStatic external fun nativeStereoDownmix(): Boolean
+    @JvmStatic external fun nativeHdr10pStrip(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
     @JvmStatic external fun nativeAfr(): Int
     @JvmStatic external fun nativeEvento(tipo: Int, a: Int, b: Int)
@@ -1693,6 +1694,38 @@ object NvPlayer {
             // Prefer FFmpeg only on the single retry after an audio decoder failure.
             // F06 tap is at the sink input; F07 gain stays in its processors.
             r.renderizadores = object : androidx.media3.exoplayer.DefaultRenderersFactory(act) {
+                override fun buildVideoRenderers(
+                    context: Context,
+                    extensionRendererMode: Int,
+                    mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                    enableDecoderFallback: Boolean,
+                    eventHandler: Handler,
+                    eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                    allowedVideoJoiningTimeMs: Long,
+                    out: java.util.ArrayList<Renderer>
+                ) {
+                    super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector,
+                        enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+                    val renderer = Hdr10PlusVideoRenderer(
+                        androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(context)
+                            .setCodecAdapterFactory(codecAdapterFactory)
+                            .setMediaCodecSelector(mediaCodecSelector)
+                            .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                            .setEnableDecoderFallback(enableDecoderFallback)
+                            .setEventHandler(eventHandler)
+                            .setEventListener(eventListener)
+                            .setMaxDroppedFramesToNotify(
+                                androidx.media3.exoplayer.DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+                        { nativeHdr10pStrip() })
+                    for (i in out.indices) {
+                        if (out[i] is androidx.media3.exoplayer.video.MediaCodecVideoRenderer) {
+                            out[i] = renderer
+                            return
+                        }
+                    }
+                    out.add(0, renderer)
+                }
+
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
                                             enableAudioTrackPlaybackParams: Boolean): AudioSink {
                     // Sonic needs integer PCM; float output bypasses audio processors.

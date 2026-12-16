@@ -10044,7 +10044,7 @@
   T("Remove o PIN de 4 dígitos do perfil em uso após confirmar o PIN do administrador desta TV (4–8 dígitos).", "確認這台電視的管理員 PIN（4–8 位數字）後，移除目前個人檔案的 4 位 PIN。"),
   T("Remove o repositório desta TV e da sua conta. Remover o último deixa a lista vazia também na conta.", "從此電視和你的帳戶中移除該儲存庫。移除最後一個後，帳戶中的清單也會變空。"),
   T("Remove o servidor e o acesso salvos para este perfil.", "移除此個人檔案儲存的伺服器和存取資訊。"),
-  T("Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC convertidos pelo app (LG com conversão de DTS ou Dolby Vision em MKV, Samsung com conversão de DTS): o vídeo toca como HDR10 comum. Para TVs que travam ou apagam com HDR10+. O HDR10 estático (cores e brilho) continua. Não afeta o Android TV. Vale a partir do próximo vídeo.", "從應用程式轉換的HEVC影片（LG 的 DTS 或 MKV 內 Dolby Vision 轉換、Samsung 的 DTS 轉換）中移除 HDR10+ 動態中繼資料：影片以普通 HDR10 播放。適用於播放 HDR10+ 時當機或黑屏的電視。靜態 HDR10（色彩與亮度）保留。不影響 Android TV。從下一部影片開始生效。"),
+  T("Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC: no Android TV o app limpa a entrada do decodificador; na LG e na Samsung vale nos vídeos convertidos pelo app. No caminho Dolby Vision da LG a remoção é automática. Sem HDR10+ a TV não entra nesse modo; o HDR10 estático (cores e brilho) continua. Vale a partir do próximo vídeo.", "從 HEVC 影片移除 HDR10+ 動態中繼資料：在 Android TV 上，應用程式會清理解碼器輸入；在 LG 與 Samsung 上，適用於應用程式轉換的影片。在 LG 的 Dolby Vision 路徑中會自動移除。沒有 HDR10+ 時，電視不會進入該模式；靜態 HDR10（顏色與亮度）會保留。自下一部影片起生效。"),
   T("Remove prefixos de operadora e siglas técnicas (como BR |, FHD, 4K e H265) apenas na exibição do Guia de TV. A busca e o EPG continuam usando o nome original.", "僅在電視指南顯示中移除業者前綴和技術標籤（如 BR |、FHD、4K 和 H265）。搜尋和 EPG 仍會使用原名稱。"),
   T("Removendo da biblioteca...", "正在從媒體庫中移除..."),
   T("Removendo dos Salvos...", "正在從「已儲存」中移除..."),

@@ -19,6 +19,13 @@ static size_t sei(uint8_t *o, unsigned type, const uint8_t *payload, size_t n) {
   return w;
 }
 
+static size_t lp(uint8_t *dst, const uint8_t *nal, size_t n) {
+  dst[0] = (uint8_t)(n >> 24); dst[1] = (uint8_t)(n >> 16);
+  dst[2] = (uint8_t)(n >> 8); dst[3] = (uint8_t)n;
+  memcpy(dst + 4, nal, n);
+  return 4 + n;
+}
+
 static size_t cat(uint8_t *dst, const uint8_t *nal, size_t n, int prefix4) {
   size_t w = 0;
   if (prefix4) { dst[0] = 0; dst[1] = 0; dst[2] = 0; dst[3] = 1; w = 4; }
@@ -68,6 +75,64 @@ int main(void) {
   want[wn++] = 39 << 1; want[wn++] = 1;
   want[wn++] = 137; want[wn++] = (uint8_t)sizeof mdm;
   memcpy(want + wn, mdm, sizeof mdm); wn += sizeof mdm;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
+  /* 2b. Emulation prevention inside the HDR10+ payload counts against the
+   *    logical RBSP payload size, not the physical byte count. The following
+   *    static HDR10 message must still be found and preserved. */
+  const uint8_t epb_logical[] = { 0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0xAA, 0xBB, 0x00, 0x00, 0x01 };
+  const uint8_t epb_physical[] = { 0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0xAA, 0xBB, 0x00, 0x00, 0x03, 0x01 };
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof epb_logical;
+  memcpy(two + tn, epb_physical, sizeof epb_physical); tn += sizeof epb_physical;
+  two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
+  memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 0x80;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
+  memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
+  /* 2c. Zero padding after rbsp_trailing_bits is not a replacement trailing
+   *    byte. Preserved static HDR10 must still end in 0x80. */
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof hdr10p;
+  memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
+  two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
+  memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 0x80; two[tn++] = 0; two[tn++] = 0;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
+  memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
+  /* 2d. Zero-length control SEI is meaningful and must survive HDR10+ removal:
+   *    HEVC no_display is payload type 135 with an empty payload. */
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof hdr10p;
+  memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
+  two[tn++] = 135; two[tn++] = 0;
+  two[tn++] = 0x80;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 135; want[wn++] = 0;
   want[wn++] = 0x80;
   e = cat(exp, want, wn, 1);
   assert(w == e && !memcmp(out, exp, e));
@@ -136,7 +201,34 @@ int main(void) {
   n += cat(in + n, vcl, sizeof vcl, 4);
   assert(nv_hdr10plus_annexb(in, n, out, 4, &w) < 0);
 
-  /* 9. Same T.35 with country_code_extension: also HDR10+. */
+  /* 9a. Length-prefixed HEVC keeps length framing while dropping HDR10+. */
+  sn = sei(nal, 4, hdr10p, sizeof hdr10p);
+  n = lp(in, nal, sn);
+  n += lp(in + n, vcl, sizeof vcl);
+  assert(!nv_hdr10plus_lengths(in, n, 4, out, sizeof out, &w));
+  e = lp(exp, vcl, sizeof vcl);
+  assert(w == e && !memcmp(out, exp, e));
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof hdr10p;
+  memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
+  two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
+  memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 135; two[tn++] = 0;
+  two[tn++] = 0x80;
+  n = lp(in, two, tn);
+  assert(!nv_hdr10plus_lengths(in, n, 4, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
+  memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 135; want[wn++] = 0;
+  want[wn++] = 0x80;
+  e = lp(exp, want, wn);
+  assert(w == e && !memcmp(out, exp, e));
+  assert(nv_hdr10plus_lengths(in, 3, 4, out, sizeof out, &w) < 0);
+
+  /* 9b. Same T.35 with country_code_extension: also HDR10+. */
   const uint8_t ext[] = { 0xB5, 0xFF, 0x07, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01 };
   assert(nv_hdr10plus_t35(ext, sizeof ext));
   const uint8_t short_[] = { 0xB5, 0x00, 0x3C };
