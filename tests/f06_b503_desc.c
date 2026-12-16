@@ -204,10 +204,47 @@ static void testSerializacaoETransporte(void) {
   assert(lstesc_nota(777L, 55L, raw) == 0);
   assert(envCalls == 0);
 
-  // 5. Invalid UTF-8 rejected cleanly
-  const char badUtf8[] = { 'o', 'k', (char)0xC3, '\0' };
-  assert(lstesc_corpo_descricao(buf, sizeof buf, badUtf8) == 0);
-  assert(lstesc_corpo_nota(buf, sizeof buf, badUtf8) == 0);
+  // 5. Invalid UTF-8 rejected cleanly (truncated, overlong, UTF-16 surrogates, > U+10FFFF)
+  {
+    const char badTrunc[]     = { 'o', 'k', (char)0xC3, '\0' };
+    const char badOverlong2[] = { (char)0xC0, (char)0xAF, '\0' };
+    const char badOverlong3[] = { (char)0xE0, (char)0x80, (char)0x80, '\0' };
+    const char badOverlong4[] = { (char)0xF0, (char)0x80, (char)0x80, (char)0x80, '\0' };
+    const char badSurrLo[]    = { (char)0xED, (char)0xA0, (char)0x80, '\0' };
+    const char badSurrHi[]    = { (char)0xED, (char)0xBF, (char)0xBF, '\0' };
+    const char badAboveMax[]  = { (char)0xF4, (char)0x90, (char)0x80, (char)0x80, '\0' };
+    const char badLoneCont[]  = { (char)0x80, '\0' };
+    const char badF5[]        = { (char)0xF5, (char)0x80, (char)0x80, (char)0x80, '\0' };
+    const char *const invalidos[] = {
+      badTrunc, badOverlong2, badOverlong3, badOverlong4,
+      badSurrLo, badSurrHi, badAboveMax, badLoneCont, badF5
+    };
+    for (size_t k = 0; k < sizeof invalidos / sizeof invalidos[0]; k++) {
+      assert(lstesc_corpo_descricao(buf, sizeof buf, invalidos[k]) == 0);
+      assert(lstesc_corpo_nota(buf, sizeof buf, invalidos[k]) == 0);
+      assert(lstesc_corpo_criar(buf, sizeof buf, "Lista", invalidos[k], 1) == 0);
+      assert(lstesc_corpo_criar(buf, sizeof buf, invalidos[k], "", 1) == 0);
+      assert(lstesc_corpo_renomear(buf, sizeof buf, invalidos[k]) == 0);
+    }
+    // Valid boundary codepoints U+D7FF (ED 9F BF), U+E000 (EE 80 80), U+10FFFF (F4 8F BF BF) MUST pass!
+    const char validBounds[] = {
+      (char)0xED, (char)0x9F, (char)0xBF,
+      (char)0xEE, (char)0x80, (char)0x80,
+      (char)0xF4, (char)0x8F, (char)0xBF, (char)0xBF, '\0'
+    };
+    assert(lstesc_corpo_descricao(buf, sizeof buf, validBounds) == 1);
+    assert(lstesc_corpo_nota(buf, sizeof buf, validBounds) == 1);
+
+    // listas.c BSS side table strips overlong/surrogate/>U+10FFFF while preserving valid ASCII around them
+    const char mixedBad[] = {
+      'A', (char)0xE0, (char)0x80, (char)0x80,
+      'B', (char)0xED, (char)0xA0, (char)0x80,
+      'C', (char)0xF4, (char)0x90, (char)0x80, (char)0x80, 'D', '\0'
+    };
+    lst_descricao_atualizar(1009L, mixedBad);
+    assert(lst_descricao_completa(1009L, parsed, sizeof parsed) == 1);
+    assert(strcmp(parsed, "ABCD") == 0);
+  }
 
   // 6. Buffer overflow / excessive escape expansion rejected cleanly without silent truncation:
   //    a) 500 emoji into small 512-byte buffer -> must return 0

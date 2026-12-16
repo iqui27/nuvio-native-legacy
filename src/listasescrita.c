@@ -18,11 +18,25 @@
 
 static int utf8SeqTam(const unsigned char *s) {
   unsigned char c = s[0];
+  if (c == 0) return 0;
   if (c < 0x80) return 1;
-  if (c >= 0xC2 && c < 0xE0 && (s[1] & 0xC0) == 0x80) return 2;
-  if (c >= 0xE0 && c < 0xF0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) return 3;
-  if (c >= 0xF0 && c < 0xF5 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80 &&
-      (s[3] & 0xC0) == 0x80) return 4;
+  if (c >= 0xC2 && c <= 0xDF)
+    return (s[1] >= 0x80 && s[1] <= 0xBF) ? 2 : 0;
+  if (c == 0xE0)
+    return (s[1] >= 0xA0 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF))
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xED)
+    return (s[1] >= 0x80 && s[1] <= 0x9F && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xF0)
+    return (s[1] >= 0x90 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c >= 0xF1 && c <= 0xF3)
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c == 0xF4)
+    return (s[1] >= 0x80 && s[1] <= 0x8F && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
   return 0;
 }
 
@@ -61,11 +75,11 @@ size_t lstesc_json_texto(char *dst, size_t n, const char *s) {
       s++;
     } else if (c >= 0x80) {
       int l = utf8SeqTam((const unsigned char *)s);
-      size_t step = l > 0 ? (size_t)l : 1u;
-      if (k + step + 1 > n) break;
-      memcpy(dst + k, s, step);
-      k += step;
-      s += step;
+      if (l <= 0) { s++; continue; }
+      if (k + (size_t)l + 1 > n) break;
+      memcpy(dst + k, s, (size_t)l);
+      k += (size_t)l;
+      s += (size_t)l;
     } else {
       if (k + 2 > n) break;
       dst[k++] = (char)c;
@@ -96,6 +110,8 @@ static int aspas(char *dst, size_t n, size_t k, const char *s) {
 int lstesc_corpo_criar(char *dst, size_t n, const char *nome, const char *desc, int privada) {
   int k, m, ok = 1;
   if (!dst || !n || !nome || !*nome) return 0;
+  contarCodepointsUtf8(nome, &ok);
+  if (!ok) return 0;
   if (desc && (contarCodepointsUtf8(desc, &ok) > LST_DESC_CHARS_MAX || !ok)) return 0;
   k = snprintf(dst, n, "{\"name\":");
   if (k < 0 || (size_t)k >= n) return 0;
@@ -139,8 +155,10 @@ int lstesc_corpo_privacidade(char *dst, size_t n, int privada) {
 }
 
 int lstesc_corpo_renomear(char *dst, size_t n, const char *nome) {
-  int k;
+  int k, ok = 1;
   if (!nome || !*nome || !dst || n < 10) return 0;
+  contarCodepointsUtf8(nome, &ok);
+  if (!ok) return 0;
   k = snprintf(dst, n, "{\"name\":");
   if (k < 0 || (size_t)k >= n) return 0;
   if ((k = aspas(dst, n, (size_t)k, nome)) < 0 || (size_t)k + 2 > n) return 0;

@@ -7370,6 +7370,8 @@ static void trocaDeTituloSeSolicitada(void) {
     // encerra o player antes; este faz o mesmo.
     // Pedido de um MENU (segurar OK numa lista): o titulo chegou, abre o menu.
     if (novo >= 0 && ctxlista_tomar(novo)) novo = -1;
+    // Pedido de "Reproduzir" em item tmdb: do Ver tudo (B8): preserva intencao.
+    if (novo >= 0 && vertudo_tomar_titulo_tmdb(novo)) novo = -1;
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
       if (podeAbrirPorIndice(c)) {

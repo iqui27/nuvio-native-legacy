@@ -433,11 +433,53 @@ static void testB408OptionsToDeleteAndStaleProfile(void) {
   puts("  [ok] B4-08 Options -> B4-10 transition & stale cross-profile response discarded");
 }
 
+static void sendWindowEvent(Uint8 winEv) {
+  SDL_Event e = {0};
+  e.type = SDL_WINDOWEVENT;
+  e.window.event = winEv;
+  biblioteca_evento(&e);
+}
+
+static void testFocusLostUnlocksModal06(void) {
+  const Uint8 evs[3] = {
+    SDL_WINDOWEVENT_FOCUS_LOST,
+    SDL_WINDOWEVENT_HIDDEN,
+    SDL_WINDOWEVENT_MINIMIZED
+  };
+  for (int i = 0; i < 3; i++) {
+    resetModaisTest();
+    const LstLista *privL = lst_lista(0);
+    assert(privL && privL->privada == 1 && privL->traktId == 101);
+
+    // Abrir Compartilhar com OK fisico pressionado -> modal06.travado == 1.
+    modal06OkFisico = 1;
+    abrirCompartilharLista(privL, 0);
+    assert(modal06Ativo == 1 && modal06.tela == PRIVADA06 && modal06.travado == 1);
+
+    // Avancar 250 ms (janela de entrada 200 ms encerrada, mas tecla fisica ainda presa).
+    step(250);
+    // Janela perde foco / esconde / minimiza (KEYUP ocorre fora da janela e nunca chega).
+    sendWindowEvent(evs[i]);
+    assert(spyPrivCalls == 0 && modal06.pendente == SEM06);
+    assert(modal06OkFisico == 0 && okBloqueadoCamada == 0 && modal06.travado == 0);
+
+    // Volta o foco, move para "Tornar publica" e pressiona OK UMA unica vez -> 1 escrita!
+    sendWindowEvent(SDL_WINDOWEVENT_FOCUS_GAINED);
+    keyPress(SDLK_RIGHT);
+    assert(modal06.secundario == 1);
+    keyPress(SDLK_RETURN);
+    assert(spyPrivCalls == 1 && spyPrivListaId == 101 && spyPrivNova == 0);
+    assert(modal06.pendente == PUBLICAR06);
+  }
+  puts("  [ok] FOCUS_LOST/HIDDEN/MINIMIZED unlocks modal06.travado (0 writes on loss, 1 write on 1st OK)");
+}
+
 int main(void) {
   puts("[f06_b4_modais]");
   testB409AndB411PrivacyAndQrSafety();
   testB410DeleteLockAndVizinho();
   testB408OptionsToDeleteAndStaleProfile();
+  testFocusLostUnlocksModal06();
   puts("PASS f06_b4_modais");
   return 0;
 }

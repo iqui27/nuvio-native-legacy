@@ -62,11 +62,25 @@ static unsigned descVez;
 
 static int utf8SeqTam(const unsigned char *s) {
   unsigned char c = s[0];
+  if (c == 0) return 0;
   if (c < 0x80) return 1;
-  if (c >= 0xC2 && c < 0xE0 && (s[1] & 0xC0) == 0x80) return 2;
-  if (c >= 0xE0 && c < 0xF0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) return 3;
-  if (c >= 0xF0 && c < 0xF5 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80 &&
-      (s[3] & 0xC0) == 0x80) return 4;
+  if (c >= 0xC2 && c <= 0xDF)
+    return (s[1] >= 0x80 && s[1] <= 0xBF) ? 2 : 0;
+  if (c == 0xE0)
+    return (s[1] >= 0xA0 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF))
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xED)
+    return (s[1] >= 0x80 && s[1] <= 0x9F && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xF0)
+    return (s[1] >= 0x90 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c >= 0xF1 && c <= 0xF3)
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c == 0xF4)
+    return (s[1] >= 0x80 && s[1] <= 0x8F && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
   return 0;
 }
 

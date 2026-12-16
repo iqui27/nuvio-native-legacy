@@ -608,12 +608,29 @@ int teclado_teste_camada(int cam, int cx) {
 
 void teclado_aceitar_utf8(int liga) { aceitaUtf8 = liga != 0; }
 
-// Tamanho da sequencia UTF-8 VALIDA que comeca em s (2 a 4), ou 0.
+// Tamanho da sequencia UTF-8 VALIDA (RFC-3629 estrito) que comeca em s (1 a 4), ou 0.
 static int utf8Tam(const unsigned char *s) {
-  int l = s[0] >= 0xF0 && s[0] < 0xF5 ? 4 : s[0] >= 0xE0 ? 3 : s[0] >= 0xC2 && s[0] < 0xE0 ? 2 : 0, i;
-  if (s[0] >= 0xF5) l = 0;
-  for (i = 1; i < l; i++) if ((s[i] & 0xC0) != 0x80) return 0;
-  return l;
+  unsigned char c = s[0];
+  if (c == 0) return 0;
+  if (c < 0x80) return 1;
+  if (c >= 0xC2 && c <= 0xDF)
+    return (s[1] >= 0x80 && s[1] <= 0xBF) ? 2 : 0;
+  if (c == 0xE0)
+    return (s[1] >= 0xA0 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF))
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xED)
+    return (s[1] >= 0x80 && s[1] <= 0x9F && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xF0)
+    return (s[1] >= 0x90 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c >= 0xF1 && c <= 0xF3)
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c == 0xF4)
+    return (s[1] >= 0x80 && s[1] <= 0x8F && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  return 0;
 }
 // Maior prefixo de s[0..n) que nao termina no meio de um caractere UTF-8.
 static int utf8Inteiro(const char *s, int n) {
@@ -621,19 +638,19 @@ static int utf8Inteiro(const char *s, int n) {
   while (k > 0 && ((unsigned char)s[k - 1] & 0xC0) == 0x80 && n - k < 3) k--;
   if (k > 0 && (unsigned char)s[k - 1] >= 0xC0) {
     int l = utf8Tam((const unsigned char *)s + k - 1);
-    if (!l || k - 1 + l > n) return k - 1;   // sequencia cortada: fica de fora
+    if (!l || k - 1 + l > n) return k - 1;   // sequencia cortada ou invalida: fica de fora
   }
   return n;
 }
 static int teContarChars(const char *s);
 // Trunca `s` in-place para no maximo `maxBytes` bytes e (se `maxChars > 0`)
-// `maxChars` codepoints UTF-8, sem nunca partir uma sequencia multibyte.
+// `maxChars` codepoints UTF-8, descartando qualquer byte/sequencia invalida.
 static int teTruncarUtf8(char *s, int maxBytes, int maxChars) {
   int out = 0, chars = 0;
   const unsigned char *p = (const unsigned char *)s;
   if (!s || maxBytes < 0) return 0;
   while (*p) {
-    int l = *p < 0x80 ? 1 : utf8Tam(p);
+    int l = utf8Tam(p);
     if (!l) { p++; continue; }
     if (maxChars > 0 && chars >= maxChars) break;
     if (out + l > maxBytes) break;
@@ -1159,14 +1176,18 @@ static int teF06TemTexto(const char *s) {
 }
 
 static int tePodeInserirTexto(const char *s) {
-  int addBytes, addChars;
-  if (!s || !*s) return 0;
-  addBytes = (int)strlen(s);
-  if (n + addBytes > maxN) return 0;
-  if (maxCharsN > 0) {
-    addChars = teContarChars(s);
-    if (teContarChars(texto) + addChars > maxCharsN) return 0;
+  int addBytes = 0, addChars = 0;
+  const unsigned char *p = (const unsigned char *)s;
+  if (!p || !*p) return 0;
+  while (*p) {
+    int l = utf8Tam(p);
+    if (!l) return 0;
+    addBytes += l;
+    addChars++;
+    p += l;
   }
+  if (n + addBytes > maxN) return 0;
+  if (maxCharsN > 0 && teContarChars(texto) + addChars > maxCharsN) return 0;
   return 1;
 }
 
@@ -1798,8 +1819,12 @@ static float teCaps(const char *s, float x, float y, float ew, float a) {
 }
 static int teContarChars(const char *s) {
   int c = 0;
-  for (const unsigned char *p = (const unsigned char *)s; p && *p; p++)
-    if ((*p & 0xC0) != 0x80) c++;
+  const unsigned char *p = (const unsigned char *)s;
+  while (p && *p) {
+    int l = utf8Tam(p);
+    if (l > 0) { c++; p += l; }
+    else p++;
+  }
   return c;
 }
 
@@ -2661,12 +2686,41 @@ static void teF06Desenhar(Uint32 agora) {
     } else {
       livre = campo.w - 2.0f * padX;
     }
-    if (n > 0) valLinha = txt_linha_bruta(estCampo, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float desloc = fmaxf(0.0f, valLinha.w - livre + (float)NV_SP_IN_BADGE);
+    float maxVisW = fmaxf(24.0f, livre - (float)NV_SP_IN_BADGE);
+    if (n > 0) {
+      TxtFamilia fam = txt_fonte_interface();
+      int largTotal = txt_largura_familia(estCampo, texto, fam);
+      if ((float)largTotal <= maxVisW) {
+        valLinha = txt_linha_bruta(estCampo, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      } else {
+        /* Alinhar rolagem horizontal a fronteira inteira de glifo UTF-8 com "…"
+           para nunca fatiar o 1o caractere ao meio na borda esquerda (P2-06). */
+        static int pos[TECLADO_LONGO + 1];
+        static char visBuf[TECLADO_LONGO + 8];
+        int nPos = 0, bi = 0;
+        while (bi < n && nPos < TECLADO_LONGO) {
+          int l = utf8Tam((const unsigned char *)texto + bi);
+          pos[nPos++] = bi;
+          bi += l > 0 ? l : 1;
+        }
+        int lo = 0, hi = nPos;
+        while (lo < hi) {
+          int mid = lo + (hi - lo) / 2;
+          int off = mid < nPos ? pos[mid] : n;
+          snprintf(visBuf, sizeof visBuf, "\xE2\x80\xA6%s", texto + off);
+          if ((float)txt_largura_familia(estCampo, visBuf, fam) <= maxVisW) hi = mid;
+          else lo = mid + 1;
+        }
+        int off = lo < nPos ? pos[lo] : n;
+        while (off < n && texto[off] == ' ') off++;
+        snprintf(visBuf, sizeof visBuf, "\xE2\x80\xA6%s", texto + off);
+        valLinha = txt_linha_bruta(estCampo, visBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      }
+    }
     gfx_recorte(tx, campo.y, livre, campo.h);
     if (n > 0) {
-      txt_desenhar_alpha(valLinha, tx - desloc, campo.y + (campo.h - valLinha.h) * 0.5f, p);
-      cursorX = tx - desloc + valLinha.w + 2.0f;
+      txt_desenhar_alpha(valLinha, tx, campo.y + (campo.h - valLinha.h) * 0.5f, p);
+      cursorX = tx + valLinha.w + 2.0f;
     }
     {
       float op = red ? 0.95f : ((agora / 530u) % 2u ? 0.35f : 0.95f);

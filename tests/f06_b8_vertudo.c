@@ -278,7 +278,17 @@ const char *desc_genero_pt(const char *g) { return g ? g : ""; }
 const char *desc_nome_catalogo(const char *base, const char *tipo, const char *id) {
   (void)base; (void)tipo; (void)id; return "";
 }
-void desc_pedir_titulo_tmdb(long tmdbId, const char *tipo) { (void)tmdbId; (void)tipo; }
+static uint64_t stub_sessao = 1u;
+static int stub_tmdb_pedidos = 0;
+static long stub_tmdb_ultimo_id = 0;
+static char stub_tmdb_ultimo_tipo[16];
+uint64_t perfis_sessao_geracao(void) { return stub_sessao; }
+int perfis_sessao_atual(uint64_t g) { return g == stub_sessao; }
+void desc_pedir_titulo_tmdb(long tmdbId, const char *tipo) {
+  stub_tmdb_pedidos++;
+  stub_tmdb_ultimo_id = tmdbId;
+  snprintf(stub_tmdb_ultimo_tipo, sizeof stub_tmdb_ultimo_tipo, "%s", tipo ? tipo : "");
+}
 int desc_vertudo_carregando(void) { return stub_desc_carregando; }
 int desc_vertudo_erro(void) { return stub_desc_erro; }
 void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *catId,
@@ -1167,10 +1177,103 @@ static void teste_acoes_rotulos_e_retorno(void) {
   aberta = 0;
 }
 
+static void teste_reproduzir_tmdb_intencao(void) {
+  resetar_fixtures();
+  stub_sessao = 1u;
+  stub_tmdb_pedidos = 0;
+  stub_tmdb_ultimo_id = 0;
+  stub_tmdb_ultimo_tipo[0] = 0;
+  montar_itens_teste(6, "movie");
+  snprintf(stub_desc_itens[0].imdb, sizeof stub_desc_itens[0].imdb, "tmdb:550");
+  snprintf(stub_desc_itens[0].tipo, sizeof stub_desc_itens[0].tipo, "movie");
+  snprintf(stub_desc_itens[0].titulo, sizeof stub_desc_itens[0].titulo, "Clube da Luta");
+
+  vertudo_abrir("https://cinemeta.example", "movie", "popular", "Popular");
+  anim = 1.0f;
+  assert(atualizarGrade() == 6);
+  foco = 0;
+  panAcaoFoco = 1;
+  panAcao = VT_PAN_ACAO_PLAY;
+
+  /* 1) Acionar Reproduzir em tmdb:550 -> dispara resolucao TMDB e guarda intencao. */
+  enviar_tecla(SDLK_RETURN);
+  assert(stub_tmdb_pedidos == 1 && stub_tmdb_ultimo_id == 550 &&
+         !strcmp(stub_tmdb_ultimo_tipo, "movie"));
+  assert(vertudo_pediu_reproduzir() == -1);
+  assert(vertudo_pediu_abrir() == -1);
+
+  /* Resposta de outro TMDB ou sem TMDB nao consome a intencao pendente. */
+  CatItem outro = {0};
+  snprintf(outro.imdb, sizeof outro.imdb, "tt0000999");
+  snprintf(outro.tipo, sizeof outro.tipo, "movie");
+  snprintf(outro.titulo, sizeof outro.titulo, "Outro");
+  outro.tmdb = 999;
+  int idxOutro = cat_acrescentar(&outro);
+  assert(idxOutro >= 0);
+  assert(vertudo_tomar_titulo_tmdb(idxOutro) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+
+  /* Resolucao correta de tmdb:550 -> arma vertudo_pediu_reproduzir() (consumo unico). */
+  CatItem resolvido = {0};
+  snprintf(resolvido.imdb, sizeof resolvido.imdb, "tt0137523");
+  snprintf(resolvido.tipo, sizeof resolvido.tipo, "movie");
+  snprintf(resolvido.titulo, sizeof resolvido.titulo, "Clube da Luta");
+  resolvido.tmdb = 550;
+  int idx550 = cat_acrescentar(&resolvido);
+  assert(idx550 >= 0);
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 1);
+  assert(vertudo_pediu_reproduzir() == idx550);
+  assert(vertudo_pediu_reproduzir() == -1); /* consumo unico */
+  assert(vertudo_pediu_abrir() == -1);
+  /* Reenvio tardio/duplicado apos consumo nao dispara de novo. */
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+
+  /* 2) Clicar Detalhes em tmdb:550 NAO dispara reproducao e cancela intencao pendente anterior. */
+  panAcao = VT_PAN_ACAO_PLAY;
+  enviar_tecla(SDLK_RETURN);
+  assert(stub_tmdb_pedidos == 2);
+  panAcao = VT_PAN_ACAO_DETALHES;
+  enviar_tecla(SDLK_RETURN);
+  assert(stub_tmdb_pedidos == 3);
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+
+  /* 3) Fechar / trocar de tela antes da resposta descarta a intencao pendente. */
+  panAcao = VT_PAN_ACAO_PLAY;
+  enviar_tecla(SDLK_RETURN);
+  assert(stub_tmdb_pedidos == 4);
+  enviar_tecla(SDLK_ESCAPE);
+  assert(!vertudo_aberta());
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+
+  /* Mesmo se reabrir outra tela antes da resposta antiga chegar, geracao descarta. */
+  vertudo_abrir("https://cinemeta.example", "movie", "popular", "Popular");
+  anim = 1.0f;
+  atualizarGrade();
+  foco = 0; panAcaoFoco = 1; panAcao = VT_PAN_ACAO_PLAY;
+  enviar_tecla(SDLK_RETURN);
+  vertudo_abrir("https://cinemeta.example", "movie", "top", "Top");
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+
+  /* 4) Trocar sessao de perfil antes da resposta descarta a intencao pendente. */
+  anim = 1.0f;
+  atualizarGrade();
+  foco = 0; panAcaoFoco = 1; panAcao = VT_PAN_ACAO_PLAY;
+  enviar_tecla(SDLK_RETURN);
+  stub_sessao++;
+  assert(vertudo_tomar_titulo_tmdb(idx550) == 0);
+  assert(vertudo_pediu_reproduzir() == -1);
+  vertudo_fechar_seco();
+}
+
 int main(void) {
   teste_geometria_e_clamp_parcial();
   teste_b8_m1_e_descarte_download();
   teste_acoes_rotulos_e_retorno();
-  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno)");
+  teste_reproduzir_tmdb_intencao();
+  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play)");
   return 0;
 }

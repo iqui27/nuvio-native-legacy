@@ -364,6 +364,70 @@ static void testValidacaoHonesta(void) {
   puts("  [ok] honest validation (rejects empty/spaces on required, allows clearing optional)");
 }
 
+static void testUtf8EstritoRfc3629(void) {
+  anim_politica_reduzida = 1;
+  const char badOverlong3[] = { 'a', (char)0xE0, (char)0x80, (char)0x80, 'b', '\0' };
+  const char badOverlong4[] = { 'c', (char)0xF0, (char)0x80, (char)0x80, (char)0x80, 'd', '\0' };
+  const char badSurrLo[]    = { 'e', (char)0xED, (char)0xA0, (char)0x80, 'f', '\0' };
+  const char badSurrHi[]    = { 'g', (char)0xED, (char)0xBF, (char)0xBF, 'h', '\0' };
+  const char badAboveMax[]  = { 'i', (char)0xF4, (char)0x90, (char)0x80, (char)0x80, 'j', '\0' };
+
+  // 1) Initial value containing overlong / surrogates / >U+10FFFF must NEVER preserve bad bytes!
+  teclado_abrir_f06("Descrição", "Até 500 caracteres", 500, NULL, badSurrLo);
+  tick(10, 0.016f);
+  assert(strcmp(teclado_texto(), "ef") == 0);
+  assert(utf8Valido(teclado_texto()));
+
+  teclado_abrir_f06("Descrição", "Até 500 caracteres", 500, NULL, badOverlong3);
+  tick(10, 0.016f);
+  assert(strcmp(teclado_texto(), "ab") == 0);
+  assert(utf8Valido(teclado_texto()));
+
+  teclado_abrir_f06("Descrição", "Até 500 caracteres", 500, NULL, badAboveMax);
+  tick(10, 0.016f);
+  assert(strcmp(teclado_texto(), "ij") == 0);
+  assert(utf8Valido(teclado_texto()));
+
+  // 2) Live SDL_TEXTINPUT with invalid sequences strips bad bytes while keeping valid text
+  teclado_abrir_f06("Descrição", "Até 500 caracteres", 500, NULL, "");
+  tick(10, 0.016f);
+  textIn(badOverlong3);
+  textIn(badOverlong4);
+  textIn(badSurrLo);
+  textIn(badSurrHi);
+  textIn(badAboveMax);
+  assert(strcmp(teclado_texto(), "abcdefghij") == 0);
+  assert(utf8Valido(teclado_texto()));
+
+  // Pure invalid sequences insert 0 bytes
+  const char pureBad1[] = { (char)0xE0, (char)0x80, (char)0x80, '\0' };
+  const char pureBad2[] = { (char)0xED, (char)0xA0, (char)0x80, '\0' };
+  const char pureBad3[] = { (char)0xED, (char)0xBF, (char)0xBF, '\0' };
+  const char pureBad4[] = { (char)0xF0, (char)0x80, (char)0x80, (char)0x80, '\0' };
+  const char pureBad5[] = { (char)0xF4, (char)0x90, (char)0x80, (char)0x80, '\0' };
+  textIn(pureBad1);
+  textIn(pureBad2);
+  textIn(pureBad3);
+  textIn(pureBad4);
+  textIn(pureBad5);
+  assert(strcmp(teclado_texto(), "abcdefghij") == 0);
+
+  // Valid boundary codepoints U+D7FF, U+E000, U+10FFFF are accepted
+  const char validBounds[] = {
+    (char)0xED, (char)0x9F, (char)0xBF,
+    (char)0xEE, (char)0x80, (char)0x80,
+    (char)0xF4, (char)0x8F, (char)0xBF, (char)0xBF, '\0'
+  };
+  textIn(validBounds);
+  assert(teContarChars(teclado_texto()) == 13);
+  assert(utf8Valido(teclado_texto()));
+
+  keyDown(SDLK_ESCAPE, 0);
+  tick(10, 0.016f);
+  anim_politica_reduzida = 0;
+  puts("  [ok] strict RFC-3629 UTF-8 rejects overlong, surrogates, and > U+10FFFF");
+}
+
 int main(void) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
@@ -377,6 +441,7 @@ int main(void) {
   testNavegacaoCentroHorizontal();
   testLimite500Utf8();
   testValidacaoHonesta();
+  testUtf8EstritoRfc3629();
 
   puts("f06_b5_teclado: PASS");
   return 0;

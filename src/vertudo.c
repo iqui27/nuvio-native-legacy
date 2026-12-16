@@ -103,6 +103,19 @@ static float vtCardAltura(void);
 #define VT_PAN_ART_H (330.0f / gfx_escala_txt())
 #define VT_PAN_ART_W (220.0f / gfx_escala_txt())
 static int   aberta, foco, pedAbrir = -1, pedReproduzir = -1;
+typedef struct {
+  int            ativo;
+  long           tmdbId;
+  char           tipo[8];
+  unsigned       geracao;
+  NvPerfilSessao sessao;
+} VtReproduzirTmdb;
+static VtReproduzirTmdb reproduzirPendente;
+static unsigned reproduzirGeracao;
+static void vtLimparReproduzirPendente(void) {
+  memset(&reproduzirPendente, 0, sizeof reproduzirPendente);
+  reproduzirGeracao++;
+}
 static int pedRelogio;
 static int panAcaoFoco, panAcao;
 enum { VT_PAN_ACAO_PLAY = 0, VT_PAN_ACAO_DETALHES, VT_PAN_ACAO_SALVAR, VT_PAN_ACOES_N };
@@ -769,6 +782,7 @@ static void vitPedirMais(void);
 static void vitFocarLinha(int linha);
 static void openSource(void) {
   const ColSource *s=fonteAtual();
+  vtLimparReproduzirPendente();
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
   if (servidorAtivo) {
     servidorGeneroN = servidorGenero = servidorInicio = 0;
@@ -984,6 +998,30 @@ int vertudo_foco(void) { return foco; }
 void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); pastaFechar(); aberta = 0; anim = 0.0f; pedRelogio = 0; pedAbrir = -1; pedReproduzir = -1; vtB8LimparEstado(); }
 int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
 int vertudo_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = -1; return v; }
+int vertudo_tomar_titulo_tmdb(int idx) {
+  const CatItem *c;
+  int casaId = 0;
+  if (!reproduzirPendente.ativo) return 0;
+  if (!aberta || !nv_perfil_sessao_atual(reproduzirPendente.sessao) ||
+      reproduzirPendente.geracao != reproduzirGeracao) {
+    vtLimparReproduzirPendente();
+    return 0;
+  }
+  if (idx < 0) return 0;
+  c = cat_item(idx);
+  if (!c) return 0;
+  if (reproduzirPendente.tipo[0] && c->tipo[0] &&
+      strcmp(c->tipo, reproduzirPendente.tipo) != 0)
+    return 0;
+  if (c->tmdb == reproduzirPendente.tmdbId)
+    casaId = 1;
+  else if (!strncmp(c->imdb, "tmdb:", 5) && atol(c->imdb + 5) == reproduzirPendente.tmdbId)
+    casaId = 1;
+  if (!casaId) return 0;
+  vtLimparReproduzirPendente();
+  pedReproduzir = idx;
+  return 1;
+}
 // ESQUERDA na coluna 0 da grade (ou na primeira aba da colecao): a barra
 // lateral abre POR CIMA da lista (dono, 03/10). Antes a coluna 0 voltava para
 // o ultimo da linha de cima. app.c le no mesmo evento.
@@ -2125,7 +2163,7 @@ static void vitCarregar(Uint32 agora) {
     return;
   }
   if (!nv_perfil_sessao_atual(vitSessao)) {
-    vitCancelar(); pastaFechar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return;
   }
   // A conta pode substituir o bloco de fontes enquanto a pasta esta aberta.
   // Reencontrar pela chave antes de ler fontes; os pedidos guardam copias.
@@ -2140,7 +2178,7 @@ static void vitCarregar(Uint32 agora) {
       col_chave_pasta(f, chave, sizeof chave);
       if (!strcmp(chave, vitColecaoChave)) { atual = f; break; }
     }
-    if (!atual) { vitCancelar(); pastaFechar(); aberta = 0; return; }
+    if (!atual) { vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return; }
     pastaExterna(atual); vitColecoesRev = revisao;
   }
   if (collection->nSources > vitLinCap) { vitIniciar(); return; }
@@ -2265,6 +2303,7 @@ static void vitCarregar(Uint32 agora) {
 // tela de titulo possa abri-lo por indice, que e como todo o app trabalha.
 static void abrirItem(const CatItem *src) {
   CatItem it = *src;
+  vtLimparReproduzirPendente();
   if (servidorAtivo && (!strcmp(it.tipo, "group") || !strcmp(it.tipo, "list"))) {
     char tag[JFID_TAG + 1], item[JFID_ITEM + 1], chave[96];
     const char *pre = !strncmp(catalogId, "plex_", 5) ? "plex_" : !strncmp(catalogId, "emby_", 5) ? "emby_" : "jellyfin_";
@@ -2309,8 +2348,18 @@ static void reproduzirItem(const CatItem *src) {
     abrirItem(&it);
     return;
   }
+  vtLimparReproduzirPendente();
   if (!strncmp(it.imdb, "tmdb:", 5)) {
-    desc_pedir_titulo_tmdb(atol(it.imdb + 5), !strcmp(it.tipo, "series") ? "tv" : "movie");
+    long tmdbId = atol(it.imdb + 5);
+    if (tmdbId > 0) {
+      const char *tipoNorm = !strcmp(it.tipo, "series") ? "series" : "movie";
+      reproduzirPendente.ativo = 1;
+      reproduzirPendente.tmdbId = tmdbId;
+      snprintf(reproduzirPendente.tipo, sizeof reproduzirPendente.tipo, "%s", tipoNorm);
+      reproduzirPendente.geracao = reproduzirGeracao;
+      reproduzirPendente.sessao = nv_perfil_sessao_ler();
+      desc_pedir_titulo_tmdb(tmdbId, !strcmp(tipoNorm, "series") ? "tv" : "movie");
+    }
     return;
   }
   {
@@ -2784,7 +2833,7 @@ void vertudo_evento(const SDL_Event *e) {
   int n, k;
   pedRelogio = 0;
   if (!aberta) return;
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return; }
   n = nItens();
   // O OK que abriu a grade termina aqui, sem ativar seu primeiro cartaz.
   if (vitTudoTecla && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) &&
@@ -2819,7 +2868,7 @@ void vertudo_evento(const SDL_Event *e) {
     if (exibAberta) { exibAberta = 0; return; }
     if (vitVoltarTudo()) return;
     panAcaoFoco = 0; panAcao = 0;
-    vitCancelar(); pastaFechar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return;
   }
   if (panAcaoFoco && (!vtB8Ativo() || n < 1)) { panAcaoFoco = 0; panAcao = 0; }
   if (panAcaoFoco) {
@@ -3009,7 +3058,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   float alvo, maxY;
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return; }
   servidorOrdenar();
   if (servidorAtivo && servidorN < 10 && !desc_vertudo_fim() && !desc_vertudo_erro())
     desc_vertudo_mais();
@@ -3030,6 +3079,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   // entrar de novo.
   if (servidorAtivo && (!ajustes_jellyfin_ligado() || !servidores_conectado())) {
     pastaFechar(); aberta = 0;
+  vtLimparReproduzirPendente();
     return;
   }
   if (genPend && (Sint32)(agora - genPendEm) >= 0) {
@@ -4671,6 +4721,7 @@ static void vtB8LimparEstado(void) {
   panAcaoFoco = 0;
   panAcao = 0;
   genRol = 0.0f;
+  vtLimparReproduzirPendente();
   vtFocoFaixasLimpar();
   vtPainelZerar();
 }
@@ -4841,6 +4892,7 @@ static void ponteiroVoltar(int a, int b) {
   panAcaoFoco = 0; panAcao = 0;
   vitCancelar();
   aberta = 0;
+  vtLimparReproduzirPendente();
 }
 
 static void ponteiroGeneroChipHover(int sel, int b) {
@@ -5126,6 +5178,7 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
 
 static void vtB8DesenharPainelArte(GfxRect artBox, const CatItem *it, float a,
                                    float artEsc, float raioPx) {
+  (void)artEsc;
   if (!it || a <= 0.005f) return;
   const char *url = it->backdrop[0] ? it->backdrop : artePoster(it);
   GLuint tex = url[0] ? tex_obter_hero(url) : 0;
@@ -5133,12 +5186,8 @@ static void vtB8DesenharPainelArte(GfxRect artBox, const CatItem *it, float a,
     gfx_cor(artBox, raioPx / artBox.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
     return;
   }
-  GfxRect dst = artBox;
-  if (artEsc > 1.0005f) {
-    float nw = artBox.w * artEsc, nh = artBox.h * artEsc;
-    dst = (GfxRect){ artBox.x - (nw - artBox.w) * 0.5f, artBox.y - (nh - artBox.h) * 0.5f, nw, nh };
-  }
-  gfx_arte_cover(dst, tex, tex_aspecto(url), raioPx, 1, a);
+  /* Preserva cantos superiores arredondados r=28 dentro de artBox (P2-08). */
+  gfx_arte_cover(artBox, tex, tex_aspecto(url), raioPx, 1, a);
 }
 
 static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) {

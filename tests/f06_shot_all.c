@@ -72,6 +72,8 @@ static int g_ag_n = 0;
 static int g_ag_ver = 1;
 
 static int g_lst_intercept = 0;
+static int g_lst_itens_carregando = 0;
+static int g_avisos_congelar = 0;
 
 int __real_trakt_ativo(void);
 int __wrap_trakt_ativo(void) { return g_trakt_ativo; }
@@ -130,6 +132,19 @@ void __wrap_desc_vertudo_fonte_desde(const ColSource *s, int pagina) {
 void __real_desc_vertudo_mais(void);
 void __wrap_desc_vertudo_mais(void) {
   if (!g_vt_ativo) __real_desc_vertudo_mais();
+}
+int __real_desc_genero_opcoes(const char *base, const char *tipo, const char *id,
+                              char (*out)[128], int max);
+int __wrap_desc_genero_opcoes(const char *base, const char *tipo, const char *id,
+                              char (*out)[128], int max) {
+  if (!g_vt_ativo) return __real_desc_genero_opcoes(base, tipo, id, out, max);
+  static const char *const GEN_FX[] = {
+    "Ficção Científica", "Drama", "Ação", "Suspense", "Aventura", "Crime"
+  };
+  int n = (int)(sizeof GEN_FX / sizeof GEN_FX[0]);
+  if (n > max) n = max;
+  for (int i = 0; i < n; i++) snprintf(out[i], 128, "%s", GEN_FX[i]);
+  return n;
 }
 
 int __real_recomenda_ativo(void);
@@ -204,6 +219,16 @@ void __real_lst_buscar(const char *termo);
 void __wrap_lst_buscar(const char *termo) {
   if (g_lst_intercept) return;
   __real_lst_buscar(termo);
+}
+int __real_lst_itens_carregando(void);
+int __wrap_lst_itens_carregando(void) {
+  if (g_lst_itens_carregando) return 1;
+  return __real_lst_itens_carregando();
+}
+void __real_avisos_marcar_lidos(void);
+void __wrap_avisos_marcar_lidos(void) {
+  if (g_avisos_congelar) return;
+  __real_avisos_marcar_lidos();
 }
 
 /* --------------------------------------------------------------------------
@@ -391,19 +416,18 @@ static void capturarBib(const char *nome, int quadros, int comCtx, int comTec) {
   }
 }
 
-static void desenharHomeFundo(void *ctx) {
+static void desenharBibFundo(void *ctx) {
   Uint32 agora = *(const Uint32 *)ctx;
-  home_desenhar(agora);
+  biblioteca_desenhar(agora);
 }
 
 static void capturarSalvos(const char *nome, int quadros) {
   for (int i = 0; i < quadros; i++) {
     g_clock += 16u;
-    home_painel_aberto(spainel_aberto());
-    home_atualizar(1.0f / 60.0f, g_clock);
+    biblioteca_atualizar(1.0f / 60.0f, g_clock);
     spainel_atualizar(1.0f / 60.0f, g_clock);
     quadroInicio();
-    spainel_fundo(1, cat_revisao(), desenharHomeFundo, &g_clock);
+    spainel_fundo(1, cat_revisao(), desenharBibFundo, &g_clock);
     spainel_desenhar(g_clock);
     if (i == quadros - 1) salvarPng(nome);
     quadroFim();
@@ -469,7 +493,7 @@ static void semearListasTrakt(void) {
       "   \"item_count\":12,\"likes\":18,\"user\":{\"username\":\"curador\",\"ids\":{\"slug\":\"curador\"}},"
       "   \"ids\":{\"trakt\":101,\"slug\":\"fim-de-semana\"}},"
       "  {\"name\":\"Clássicos Sci-Fi\",\"description\":\"Obras marcantes do gênero para revisitar sempre.\",\"privacy\":\"public\","
-      "   \"item_count\":24,\"likes\":92,\"user\":{\"username\":\"curador\",\"ids\":{\"slug\":\"curador\"}},"
+      "   \"item_count\":12,\"likes\":92,\"user\":{\"username\":\"curador\",\"ids\":{\"slug\":\"curador\"}},"
       "   \"ids\":{\"trakt\":202,\"slug\":\"classicos-scifi\"}},"
       "  {\"name\":\"Noite de Suspense\",\"description\":\"Thrillers intensos com fotografia sombria.\",\"privacy\":\"private\","
       "   \"item_count\":9,\"likes\":7,\"user\":{\"username\":\"curador\",\"ids\":{\"slug\":\"curador\"}},"
@@ -610,8 +634,8 @@ static void semearSocialEAgenda(void) {
   ev[3].pct = -1; ev[3].restanteMin = -1; ev[3].quando = agora - 170000;
   socialvis_definir_feed(ev, 4);
 
-  /* Avisos (B7-04). */
-  avisos_idioma_definido("pt-BR", "Idioma definido pela sua conta · mudar em Ajustes");
+  /* Avisos (B7-04): 1 aviso nao-lido para altura compacta (~378 px, ref MhNS2)
+     congelado para paridade identica entre B7-04-vidro e B7-04-solido. */
   avisos_modo_seguro("f06-aviso-1", "Sincronização concluída",
                      "Sua biblioteca e suas listas do Trakt foram atualizadas com sucesso.");
 
@@ -740,23 +764,22 @@ int main(int argc, char **argv) {
   capturarBib("F06-REDUZIDO", 20, 0, 0);
   g_reduzido = 0;
 
-  /* B6-01: Menu de contexto do cartaz na Biblioteca (sempre solido, veu 42%, "Mais assim" focado). */
-  {
-    const CatItem *ci = cat_item(1);
-    assert(ci);
-    ctx_abrir_cartaz_bib(1, (GfxRect){ 336.0f, 260.0f, 224.0f, 336.0f }, ci->poster);
-    capturarBib("B6-01", 30, 1, 0);
-    ctx_abrir_sessao();
-    rodarBib(4, 0, 0);
-  }
+  /* B6-01: Menu de contexto do cartaz na Biblioteca (sempre solido, veu 42%, "Mais assim" focado).
+     Abre via tecla Menu real sobre o cartaz focado em col 0 (P1-06: arte, retangulo e titulo 1:1). */
+  teclaBib(SDLK_LEFT); /* volta para col 0 = Interestelar */
+  rodarBib(16, 0, 0);
+  teclaBib(SDLK_MENU);
+  capturarBib("B6-01", 30, 1, 0);
+  ctx_abrir_sessao();
+  rodarBib(4, 0, 0);
 
-  /* B2-01: Painel de Origens ancorado na pilula a direita do trilho de modos (sobre grade 7-col). */
+  /* B2-01: Chip "Ordem" focado em $accent com ciclo de valores (ref wzcEb, CAPTURE-MAP B2-01). */
   abrirBibLimpa();
-  for (int i = 0; i < 6; i++) teclaBib(SDLK_RIGHT); /* Modos -> pilula "Todas" */
-  teclaBib(SDLK_RETURN); /* abre painel de Origens por cima da grade */
+  teclaBib(SDLK_DOWN);  /* Modos -> Filtros (Tipo) */
+  teclaBib(SDLK_RIGHT); /* Tipo -> Genero */
+  teclaBib(SDLK_RIGHT); /* Genero -> Ordem */
+  teclaBib(SDLK_RETURN); /* cicla "Adicionados por ultimo" -> "Titulo: A a Z" */
   capturarBib("B2-01", 30, 0, 0);
-  teclaBib(SDLK_ESCAPE);
-  rodarBib(12, 0, 0);
 
   /* B1-03: Em andamento em grade 7-colunas (barra de progresso 6 px). */
   abrirBibLimpa();
@@ -784,12 +807,16 @@ int main(int argc, char **argv) {
     salvos_esquecer();
     cat_definir_tudo(&vazioTmp, 0, &filVazia, 0);
 
-    /* B1-05: Para ver vazio (Explorar titulos). */
+    /* B1-05: Colecoes vazia sem Trakt (ref BLanG: 0 chips + botao "Conectar Trakt"). */
     g_trakt_ativo = 0;
     g_wl_estado = DESC_WATCHLIST_INATIVA;
     abrirBibLimpa();
-    teclaBib(SDLK_DOWN);
-    teclaBib(SDLK_DOWN); /* foca botao Explorar titulos */
+    teclaBib(SDLK_RIGHT); /* Em andamento */
+    teclaBib(SDLK_RIGHT); /* Assistidos */
+    teclaBib(SDLK_RIGHT); /* Colecoes */
+    teclaBib(SDLK_RETURN);
+    rodarBib(24, 0, 0);
+    teclaBib(SDLK_DOWN); /* foca botao Conectar Trakt (0 chips) */
     capturarBib("B1-05", 28, 0, 0);
 
     /* B9-01: Carregando watchlist Trakt (skeleton 7-col, sem "0" cru). */
@@ -845,12 +872,13 @@ int main(int argc, char **argv) {
   }
   capturarBib("B3-01", 32, 0, 0);
 
-  /* B4-03: Menu de contexto do cartao de lista (solido, sobre B3-01). */
+  /* B4-03: Menu de contexto do cartao de lista carregando (sMz9n: barra de meta + 6 esqueletos 70x105). */
   {
-    const LstLista *l0 = lst_lista(0);
-    assert(l0);
-    ctx_abrir_lista(l0, (GfxRect){ 120.0f, 270.0f, 402.0f, 260.0f }, NULL);
+    semearItensListaAberta(0);
+    g_lst_itens_carregando = 1;
+    teclaBib(SDLK_MENU);
     capturarBib("B4-03", 30, 1, 0);
+    g_lst_itens_carregando = 0;
     ctx_abrir_sessao();
     rodarBib(4, 0, 0);
   }
@@ -920,16 +948,11 @@ int main(int argc, char **argv) {
   }
   capturarBib("B4-01", 28, 0, 0);
 
-  /* B4-07: Menu do item dentro da lista (kicker "Na lista · Fim de semana", foco em "Abrir"). */
-  {
-    CatItem it0;
-    preencherCatItem(&it0, &FX_TITULOS[0]);
-    ctx_abrir_item_lista(&it0, "Fim de semana", (GfxRect){ 120.0f, 260.0f, 224.0f, 336.0f },
-                         it0.poster, 1);
-    capturarBib("B4-07", 30, 1, 0);
-    ctx_abrir_sessao();
-    rodarBib(4, 0, 0);
-  }
+  /* B4-07: Menu do item dentro da lista (kicker "Na lista · Fim de semana", foco em "Abrir", sem escala 1.08x). */
+  teclaBib(SDLK_MENU);
+  capturarBib("B4-07", 30, 1, 0);
+  ctx_abrir_sessao();
+  rodarBib(4, 0, 0);
 
   /* B5-03: Teclado opaco largo de descricao (500 codepoints UTF-8, contador N / 500). */
   teclado_abrir_f06("Descrição da lista", "Conte sobre esta lista", TECLADO_F06_CHARS_MAX, NULL,
@@ -1021,7 +1044,7 @@ int main(int argc, char **argv) {
   teclaBib(SDLK_ESCAPE);
   rodarBib(20, 0, 0);
 
-  /* B4-02: Lista aberta VAZIA ("Esta lista ainda não tem títulos." + "Explorar títulos"). */
+  /* B4-02: Lista aberta VAZIA ("Lista Nova" com 0 titulos + subtitulo 2 linhas + "Explorar titulos"). */
   semearListasTrakt();
   semearItensListaAberta(0);
   abrirBibLimpa();
@@ -1033,6 +1056,7 @@ int main(int argc, char **argv) {
     while (fil < 2) { teclaBib(SDLK_DOWN); biblioteca_teste_foco(&fil, &col, &ac); }
     while (fil > 2) { teclaBib(SDLK_UP); biblioteca_teste_foco(&fil, &col, &ac); }
     while (col > 0) { teclaBib(SDLK_LEFT); biblioteca_teste_foco(&fil, &col, &ac); }
+    teclaBib(SDLK_DOWN); /* fileira 3, col 0 = card 4 ("Lista Nova", item_count: 0) */
     teclaBib(SDLK_RETURN);
     rodarBib(40, 0, 0);
     teclaBib(SDLK_DOWN); /* foca botao Explorar titulos */
@@ -1040,21 +1064,23 @@ int main(int argc, char **argv) {
   capturarBib("B4-02", 28, 0, 0);
 
   /* =========================================================================
-   * LOTE 4A: B7 Salvos Dock D1 — 6 pares Vidro / Solido
+   * LOTE 4A: B7 Salvos Dock D1 — 6 pares Vidro / Solido sobre fundo Biblioteca
    *          (B7-01 Salvos, B7-02 Atividade, B7-03 Amigos, B7-04 Avisos,
    *           B7-05 Agenda, B7-07 Menu Mais aberto solido com foco em Categoria)
    * ========================================================================= */
   semearCatalogoCompleto();
   semearSocialEAgenda();
-  home_iniciar("deploy/app/art");
-  /* Aquece a Home com texturas prontas para o fundo do Dock D1. */
-  for (int i = 0; i < 24; i++) {
-    g_clock += 16u;
-    home_atualizar(1.0f / 60.0f, g_clock);
-    quadroInicio();
-    home_desenhar(g_clock);
-    quadroFim();
-  }
+  g_avisos_congelar = 1;
+  g_trakt_ativo = 1;
+  g_wl_estado = DESC_WATCHLIST_OK;
+  /* Aquece a Biblioteca em Linhas (ref sySwz..v7Tbk) para o fundo do Dock D1. */
+  abrirBibLimpa();
+  teclaBib(SDLK_DOWN);
+  for (int i = 0; i < 6; i++) teclaBib(SDLK_RIGHT);
+  teclaBib(SDLK_RETURN);
+  rodarBib(24, 0, 0);
+  teclaBib(SDLK_DOWN);
+  rodarBib(12, 0, 0);
 
   static const struct { int aba; const char *cod; } B7_ABAS[] = {
     { 0, "B7-01" }, /* Salvos */
@@ -1080,11 +1106,10 @@ int main(int argc, char **argv) {
       spainel_ir_aba(0); /* Salvos, foco na linha 0 */
       for (int k = 0; k < 24; k++) {
         g_clock += 16u;
-        home_painel_aberto(1);
-        home_atualizar(1.0f / 60.0f, g_clock);
+        biblioteca_atualizar(1.0f / 60.0f, g_clock);
         spainel_atualizar(1.0f / 60.0f, g_clock);
         quadroInicio();
-        spainel_fundo(1, cat_revisao(), desenharHomeFundo, &g_clock);
+        spainel_fundo(1, cat_revisao(), desenharBibFundo, &g_clock);
         spainel_desenhar(g_clock);
         quadroFim();
       }
@@ -1099,6 +1124,14 @@ int main(int argc, char **argv) {
       spainel_atualizar(1.0f / 60.0f, g_clock);
     }
   }
+  g_avisos_congelar = 0;
+  /* Restaura vista Cartazes na preferencia gravada. */
+  abrirBibLimpa();
+  teclaBib(SDLK_DOWN);
+  for (int i = 0; i < 6; i++) teclaBib(SDLK_RIGHT);
+  teclaBib(SDLK_LEFT);
+  teclaBib(SDLK_RETURN);
+  rodarBib(12, 0, 0);
 
   /* =========================================================================
    * LOTE 4B: B8 Ver Tudo (B8-01 fileira sem "COLECAO" + B8-02 colecao + painel Play/Details/+)

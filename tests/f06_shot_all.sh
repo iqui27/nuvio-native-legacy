@@ -110,6 +110,9 @@ wraps=(
   -Wl,--wrap=lst_pedir
   -Wl,--wrap=lst_abrir
   -Wl,--wrap=lst_buscar
+  -Wl,--wrap=lst_itens_carregando
+  -Wl,--wrap=desc_genero_opcoes
+  -Wl,--wrap=avisos_marcar_lidos
 )
 
 objs=()

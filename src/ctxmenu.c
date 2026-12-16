@@ -1085,7 +1085,7 @@ void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
   listaCompartilhar = listaOpcoes = 0;
   listaAncora = ancora;
   listaDesenharOrigem = desenharOrigem;
-  listaAbertaEm = SDL_GetTicks();
+  listaAbertaEm = 0u;
   listaQuadro = listaMetaEm = 0;
   memset(listaCapasEm, 0, sizeof listaCapasEm);
   listaMostrouEsqueleto = 0;
@@ -3239,7 +3239,7 @@ static float listaRevelacao(Uint32 chegou, Uint32 duracao) {
   return anim_clamp((float)(listaQuadro - chegou) / (float)duracao, 0.0f, 1.0f);
 }
 
-static void desenhaLista(float a) {
+static void desenhaLista(float a, Uint32 agora) {
   const LstLista *l = &lista;
   const char *arte = arteDaLista(l);
   char mix[96], quem[160], kick[96];
@@ -3259,9 +3259,11 @@ static void desenhaLista(float a) {
   const float capaW = tv ? 70.0f
     : (CTXL_W - 2.0f * (pad + 20.0f) - (CTXL_CAPAS - 1) * CTXL_CAPA_GAP) / CTXL_CAPAS;
   if (transicao && aberto) {
-    listaQuadro = SDL_GetTicks() - listaAbertaEm + 1;
+    Uint32 rel = agora ? agora : SDL_GetTicks();
+    if (!listaAbertaEm) listaAbertaEm = rel;
+    listaQuadro = (rel >= listaAbertaEm ? rel - listaAbertaEm : 0u) + 1u;
     if (!carregando && !listaMetaEm) listaMetaEm = listaQuadro;
-    if (carregando && !listaMetaEm && listaQuadro > 150) listaMostrouEsqueleto = 1;
+    if (carregando && !listaMetaEm && listaQuadro > 150u) listaMostrouEsqueleto = 1;
   }
   const float capaH = capaW * 1.5f;
 
@@ -3395,8 +3397,9 @@ static void desenhaLista(float a) {
       if (aberto && !listaCapasEm[i]) listaCapasEm[i] = listaQuadro;
       capaA = listaRevelacao(listaCapasEm[i], capaMs);
     }
-    int vaga = u || carregando || i == 0 || lst_itens_n() > i;
-    if (vaga && capaA < 1.0f && (!transicao || listaMostrouEsqueleto)) {
+    int vaga = u || carregando || i == 0 || lst_itens_n() > i || l->itens > i;
+    int mostrarPlaceholder = !transicao || listaMostrouEsqueleto || (!carregando && !t && l->itens > i);
+    if (vaga && capaA < 1.0f && mostrarPlaceholder) {
       if (tv) corHomeCtx(r, 10.0f, NV_C_BIBLIO_LOAD, (1.0f - capaA) * a);
       else gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B,
                    (1.0f - capaA) * a);
@@ -3768,7 +3771,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   if (a < 0.01f) return;
   if (modoInline() && pagina == 0) return;   // a linha do painel se abre sozinha (salvospainel.c)
   if (pagina == 1) { desenhaEstilos(a); return; }
-  if (doLista) { if (doFil) desenhaFil(a); else desenhaLista(a); return; }
+  if (doLista) { if (doFil) desenhaFil(a); else desenhaLista(a, agora); return; }
   ci = itemAtual();
   if (!ci) return;
   if (pagina == 2) { desenhaConfirmar(ci, a); return; }

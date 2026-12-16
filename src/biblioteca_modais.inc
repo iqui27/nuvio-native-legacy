@@ -298,12 +298,22 @@ static void desenhaQrPrivadoIlustrativo(GfxRect box, float a) {
             bibCorB(NV_C_GLASS_FG), a);
 }
 
+static int modalListaTotal(const LstLista *l) {
+  if (!l) return 0;
+  if (temAberta && aberta.fonte == l->fonte && aberta.traktId == l->traktId &&
+      !lst_itens_carregando() && !lst_itens_erro()) {
+    return lst_itens_n();
+  }
+  return l->itens >= 0 ? l->itens : 0;
+}
+
 static void desenhaModalKicker(GfxRect card, const LstLista *l, int comPriv, float x, float y, float maxW, float a) {
   char kick[160];
-  if (l->itens == 1)
+  int total = modalListaTotal(l);
+  if (total == 1)
     snprintf(kick, sizeof kick, i18n("Lista do Trakt · %d título"), 1);
-  else if (l->itens > 1)
-    snprintf(kick, sizeof kick, i18n("Lista do Trakt · %d títulos"), l->itens);
+  else if (total > 1)
+    snprintf(kick, sizeof kick, i18n("Lista do Trakt · %d títulos"), total);
   else
     snprintf(kick, sizeof kick, "%s", i18n("Lista do Trakt"));
   if (comPriv) {
@@ -338,10 +348,9 @@ static void desenhaSeloPrivacidade(GfxRect card, int privada, float a) {
 static void desenhaCapasCompartilhar(GfxRect card, float x, float y, float a) {
   char urls[6][512];
   int nUrls = 0;
-  int total = modalLista.itens >= 0 ? modalLista.itens : 0;
+  int total = modalListaTotal(&modalLista);
   if (temAberta && aberta.fonte == LST_TRAKT && aberta.traktId == modalLista.traktId) {
     int nIt = lst_itens_n();
-    if (nIt > total) total = nIt;
     for (int i = 0; i < nIt && nUrls < 6; i++) {
       CatItem it;
       if (lst_item(i, &it) && it.poster[0])
@@ -621,10 +630,20 @@ static void desenhaConfirmApagar(Uint32 agora) {
   {
     char urls[3][512];
     int nUrls = 0;
-    LstPrevia pv;
-    if (lst_previa(&modalLista, &pv)) {
-      for (int i = 0; i < pv.n && nUrls < 3; i++)
-        if (pv.poster[i][0]) snprintf(urls[nUrls++], sizeof urls[0], "%s", pv.poster[i]);
+    if (temAberta && aberta.fonte == LST_TRAKT && aberta.traktId == modalLista.traktId) {
+      int nIt = lst_itens_n();
+      for (int i = 0; i < nIt && nUrls < 3; i++) {
+        CatItem it;
+        if (lst_item(i, &it) && it.poster[0])
+          snprintf(urls[nUrls++], sizeof urls[0], "%s", it.poster);
+      }
+    }
+    if (nUrls < 3) {
+      LstPrevia pv;
+      if (lst_previa(&modalLista, &pv)) {
+        for (int i = 0; i < pv.n && nUrls < 3; i++)
+          if (pv.poster[i][0]) snprintf(urls[nUrls++], sizeof urls[0], "%s", pv.poster[i]);
+      }
     }
     for (int i = 0; i < 4 && nUrls < 3; i++)
       if (modalLista.capas[i][0]) snprintf(urls[nUrls++], sizeof urls[0], "%s", modalLista.capas[i]);

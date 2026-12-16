@@ -111,15 +111,17 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 #define SP_LINHA_INT_X (SP_LINHA_X + SP_LINHA_PADX)
 #define SP_LINHA_INT_W (SP_LINHA_W - SP_LINHA_PADX * 2.0f)
 #define SP_LINHA_RAIO   22.0f
-// Keep the summary and title below the top tab row.
-#define SP_KICK_Y      (SP_Y + 112.0f)
-#define SP_TIT_Y       (SP_Y + 138.0f)
+// Dock D1 (B7, sySwz/MhNS2): cabecalho compacto em 1 linha — resumo no topo,
+// titulo da aba a esquerda e faixa compacta de icones das abas a direita em
+// (1424..1848, 90, h=48), reduzindo a altura do cabeçalho para ~108 px.
+#define SP_KICK_Y      (SP_Y + 26.0f)
+#define SP_TIT_Y       (SP_Y + 54.0f)
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
 // (recomenda_ativo); sem ele o painel e exatamente o que era, sem uma linha a
 // mais de cromo para uma funcao que nao existe naquele pacote.
 // Keep all destinations and tab editing in the same navigation order.
-#define SP_ABAS_Y      (SP_Y + 40.0f)
-#define SP_ABAS_H        52.0f
+#define SP_ABAS_Y      (SP_Y + 50.0f)
+#define SP_ABAS_H        48.0f
 #define SP_ABAS_X       SP_RECUO
 // AR DO FOCO entre o recorte da lista e a primeira linha. A superficie da linha
 // focada comeca no `y` da linha, e a lista comecava exatamente no topo do
@@ -127,10 +129,9 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 // ao topo — saia com a borda de cima reta, sem os cantos (foto do dono, 01/10,
 // aba Social com vidro; medido no tests/spainel_foco_shot). O conteudo comeca
 // SP_FOCO_AR abaixo do recorte e a rolagem guarda o mesmo ar em cima e embaixo
-// da linha focada. O recorte fica 12 px abaixo das abas, e o conteudo nasce
-// em 217 do topo do painel, onde o mockup poe a lista.
+// da linha focada.
 #define SP_FOCO_AR      14.0f
-#define SP_LISTA_Y     (SP_Y + 225.0f - SP_FOCO_AR)
+#define SP_LISTA_Y     (SP_Y + 122.0f - SP_FOCO_AR)
 #define SP_LISTA_BASE  (SP_Y + SP_H - SP_PAD_BASE)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
@@ -4155,20 +4156,18 @@ static void desenhaLinha(int i, float dx, float y, float a) {
 static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint32 agora) {
   const RecItem *r = &recs[idx];
   float f = (linha >= 0 && linha < SP_MAX && !maisAberto) ? animFoco[linha] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP;
+  float dotPad = !r->visto ? 8.0f : 0.0f;
+  float px = SP_X + dx + SP_LINHA_INT_X + dotPad, tx = px + SPI_AV + SPI_AV_GAP;
   float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - SPI_CAPD_W - 18.0f - tx;
   char l2[256], l3[320], q[64], nota[24];
   int pct, te, ee, est;
   { GfxRect c = linhaIlhaRet(dx, y, SPI_H);
     superficieItem(c, SP_LINHA_RAIO / c.h, f, a); }
-  // "NAO LIDA" E UM PONTO DE ACENTO no recuo esquerdo da linha, e nao mais a
-  // barra de 6x138 de fora: com a linha na gramatica do mockup (rosto a
-  // esquerda, sem cartaz alto) a barra virava um traco solto. O ponto de 8 px
-  // mora nos 22 de recuo, antes do rosto, e e estado — por isso no acento.
+  // "NAO LIDA" E UM PONTO DE ACENTO com folga visivel antes do avatar (B7-03).
   if (!r->visto) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor((GfxRect){ SP_X + dx + SP_LINHA_X + 7.0f, y + SPI_H * 0.5f - 4.0f, 8.0f, 8.0f },
+    gfx_cor((GfxRect){ SP_X + dx + SP_LINHA_X + 6.0f, y + SPI_H * 0.5f - 3.5f, 7.0f, 7.0f },
             0.5f, ar, ag, ab, a);
   }
   // O MESMO ROSTO DA ATIVIDADE: quem mandou e o que distingue uma linha da
@@ -4234,11 +4233,11 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
 // Era rotulo solto com um traco de acento embaixo da aba aberta: lia como
 // texto, nao como controle, e o traco gastava o acento num estado que a
 // superficie ja diz.
-#define SP_SEG_PAD   5.0f
+#define SP_SEG_PAD   4.0f
 #define SP_SEG_VAO   4.0f
-#define SP_SEG_ICO  26.0f   // o icone Lucide da aba
-#define SP_SEG_PX   12.0f   // recuo lateral de cada segmento
-#define SP_SEG_NUM   8.0f
+#define SP_SEG_ICO  20.0f   // o icone Lucide da aba (compacto D1)
+#define SP_SEG_PX   11.0f   // recuo lateral de cada segmento
+#define SP_SEG_NUM   6.0f
 static const char *rotuloAba(int i) {
   return i == SP_ABA_SENSE ? "Sense"
        : i == SP_ABA_SALVOS ? "Salvos" : i == SP_ABA_ATIVIDADE ? "Atividade"
@@ -4295,7 +4294,7 @@ static float abasLarguraModo(int todasContagens, int todosTextos) {
     TxtLinha n;
     int id = abaOrdem[i];
     if (!abaNaFaixa(id)) continue;
-    w += segLarguraModo(id, &n, 255, todasContagens || id == aba, todosTextos || id == aba) + SP_SEG_VAO;
+    w += segLarguraModo(id, &n, 255, todasContagens || id == aba, todosTextos) + SP_SEG_VAO;
   }
   return w;
 }
@@ -4454,13 +4453,14 @@ static void ponteiroMaisOk(int i, int b) {
 // proposito: a cor faz parte da chave do cache de linhas de text.c.
 static void desenhaAbas(float dx, float a, float larguraDisp) {
   float ar, ag, ab, w0;
-  int pos, todosTextos = 1, todas = 1;
+  int pos, todosTextos = 0, todas = 1;
   int focoAbas = (!maisAberto && foco == SP_FOCO_ABAS);
   float x;
-  if (abasLarguraModo(0, 1) > larguraDisp) todosTextos = 0;
-  if (!todosTextos || abasLarguraModo(1, 1) > larguraDisp) todas = 0;
+  if (abasLarguraModo(1, 0) > larguraDisp) todas = 0;
   w0 = abasLarguraModo(todas, todosTextos);
-  x = SP_X + dx + SP_ABAS_X;
+  /* Dock D1 (sySwz/MhNS2): faixa compacta de icones alinhada a direita do titulo. */
+  x = SP_X + dx + SP_W - SP_RECUO - w0;
+  if (x < SP_X + dx + SP_ABAS_X) x = SP_X + dx + SP_ABAS_X;
   ajustes_acento(&ar, &ag, &ab);
   { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
     if (ajustes_vidro()) gfx_cor(caixa, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
@@ -4472,7 +4472,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
       TxtLinha num;
       float w;
       if (!abaNaFaixa(i)) continue;
-      w = segLarguraModo(i, &num, 255, todas || i == aba, todosTextos || i == aba);
+      w = segLarguraModo(i, &num, 255, todas || i == aba, todosTextos);
       if (i == aba) {
         GfxRect p;
         pilAlvoX = xs; pilAlvoW = w;
@@ -4494,7 +4494,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int ativa = !lapis && i == aba;
     int focada = focoAbas && (lapis ? editLapis : (ativa && !editLapis));
     int cor = focada ? ajustes_tinta_foco() : 255;
-    int mostraTxt = !lapis && (todosTextos || ativa);
+    int mostraTxt = !lapis && todosTextos;
     float alfaTxt = focada || ativa ? 1.0f : 0.55f;
     TxtLinha num;
     float w, ic, baseW = 0.0f;
@@ -4736,7 +4736,7 @@ static void desenhaMais(float a) {
                  caixa, SP_MAIS_RAIO, am);
   maisSolidoUsado = 1;
   gfx_cor(caixa, raioCaixa, GFX_TOK_RGB(NV_C_GLASS_SOLID), am);
-  gfx_anel(caixa, raioCaixa, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * am);
+  gfx_anel(caixa, raioCaixa, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * am);
   for (i = 0; i < maisN; i++) {
     float ry = caixa.y + SP_MAIS_PAD_Y + (float)i * SP_MAIS_PASSO;
     GfxRect row = { caixa.x + SP_MAIS_PAD_X, ry, caixa.w - SP_MAIS_PAD_X * 2.0f, SP_MAIS_ROW_H };
@@ -5537,7 +5537,7 @@ static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 a
 static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecPessoa *p = &peds[idx];
   float f = (i >= 0 && i < SP_MAX && !maisAberto) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_LINHA_INT_X, tx = px + SPI_AV + SPI_AV_GAP;
+  float px = SP_X + dx + SP_LINHA_INT_X + 10.0f, tx = px + SPI_AV + SPI_AV_GAP;
   float fimLinha = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX;
   const char *nome = p->apelido[0] ? p->apelido : (p->nome[0] ? p->nome : "?");
   const char *rot[2] = { i18n("Aceitar"), i18n("Recusar") };
@@ -5553,7 +5553,8 @@ static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint3
     ajustes_acento(&ar, &ag, &ab);
     gfx_cor(r, SP_LINHA_RAIO / r.h, ar, ag, ab, 0.13f * a);
     superficieItem(r, SP_LINHA_RAIO / r.h, f, a);
-    gfx_cor((GfxRect){ r.x + 7.0f, r.y + 22.0f, 4.0f, r.h - 44.0f }, 0.5f, ar, ag, ab, a); }
+    { float bh = r.h - 44.0f;
+      gfx_cor((GfxRect){ r.x + 10.0f, r.y + 22.0f, 4.0f, bh }, 2.0f / bh, ar, ag, ab, a); } }
   rostoIlha((GfxRect){ px, y + (SPS_H_SUG - SPI_AV) * 0.5f, SPI_AV, SPI_AV },
             p->avatar, nome, p->pub, 0, a, agora);
   for (k = 1; k >= 0; k--) {
@@ -6508,7 +6509,10 @@ static void desenharPainel(Uint32 agora) {
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
   // Reuse the same localized title for the incoming and outgoing animation.
-  { float maxT = SP_INTERNO;
+  { float abasDisp = SP_INTERNO - 210.0f;
+    float wAbas = (temAbas() && !editando)
+      ? abasLarguraModo(abasLarguraModo(1, 0) <= abasDisp ? 1 : 0, 0) : 0.0f;
+    float maxT = (temAbas() && !editando) ? fmaxf(140.0f, SP_INTERNO - wAbas - 16.0f) : SP_INTERNO;
     TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO,
                                  tituloAgora(),
                                  SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, editando ? SP_INTERNO : maxT);
@@ -6521,7 +6525,7 @@ static void desenharPainel(Uint32 agora) {
       }
       txt_desenhar_alpha(t, SP_X + x + SP_PAD + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                          SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
-    if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X); }
+    if (temAbas() && !editando) desenhaAbas(x, a, abasDisp); }
   float base = listaBase();
   x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
   if (editando) {
