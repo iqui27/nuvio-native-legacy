@@ -13,6 +13,7 @@ static void key(SDL_Keycode code){
 }
 
 int main(void){
+  epg_so_provedores(1);
   assert(SDL_Init(SDL_INIT_TIMER)==0);dados_iniciar(getenv("NUVIO_DADOS"));context();
   stagingZerar();sTeto=30000;
   for(int i=0;i<2;i++){
@@ -76,11 +77,24 @@ int main(void){
   key(SDLK_ESCAPE);CHECK(gv_zone==5&&focus==1104,"tabs Back retraces actions");
   key(SDLK_ESCAPE);CHECK(gv_zone==1,"actions Back retraces pins");
   key(SDLK_ESCAPE);CHECK(gv_zone==0,"pins Back retraces grid");
-  /* Dock height toggle (T4): low dock (451, >=4 rows) <-> high dock (147, >=7 rows). */
-  key(SDLK_t);gd_doca_p=1.0f;
+  /* Header candidate vs active page (1100..1103): arrows move candidate only, Down cancels, OK confirms. */
+  gv_zone=5;focus=1100;
+  key(SDLK_RIGHT);CHECK(!strcmp(screen,"grade")&&focus==1101&&gd_cab_pagina_ativa()==0&&gd_cab_candidato()==1,
+        "header Right moves candidate without changing active page");
+  key(SDLK_RIGHT);key(SDLK_RIGHT);key(SDLK_RIGHT);
+  CHECK(focus==1103&&gd_cab_candidato()==3&&!strcmp(screen,"grade"),"header tabs clamp at 1103");
+  key(SDLK_DOWN);CHECK(!strcmp(screen,"grade")&&focus==1104&&gd_cab_candidato()==-1,
+        "header Down cancels candidacy and enters current page");
+  /* Dock height toggle (T4): low dock (451, >=4 rows) <-> high dock (147, >=7 rows) + 65 ms curve & row clamp. */
+  gv_zone=0;gv_top=0;gv_lin=0;gd_doca_alta=0;gd_doca_p=0;
+  f05_rampa_iniciar(&gd_doca_rampa,0.0,0,F05_DUR_MORF_MS);
+  key(SDLK_t);gd_doca_passo(0.065f);
+  CHECK(gd_doca_alta==1&&fabsf(gd_doca().y-299.0674f)<0.05f,"T4 65 ms ramp matches f05_t4_dock_y(B(p))");
+  gd_doca_p=1.0f;
   CHECK(gd_doca_alta==1&&gd_doca().y==GD_TOPO_ALTA&&gd_vis(gd_doca())>=7,"high dock geometry expands grid");
-  key(SDLK_t);gd_doca_p=0.0f;
-  CHECK(gd_doca_alta==0&&gd_doca().y==GD_TOPO_BAIXA,"low dock geometry restores");
+  gv_lin=6;key(SDLK_t);gd_doca_p=0.0f;
+  CHECK(gd_doca_alta==0&&gd_doca().y==GD_TOPO_BAIXA&&gv_lin==3,"low dock geometry restores and clamps row outside clip");
+  gv_lin=0;
   /* Source filtering and EPG health via Options sheet. */
   gv_zone=5;focus=1105;gv_activate();
   CHECK(!strcmp(screen,"opcoes")&&focus==5100,"Options pill opens Options sheet");
