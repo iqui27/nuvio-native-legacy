@@ -2655,7 +2655,12 @@ static void sondaMkv(double pos) {
       for (i = 0; i < nAudio; i++)
         if (!strcmp(faixaAudio[i].rotulo, cv.rotuloVolta)) { video_escolher_audio(i); break; }
       acrescentarRecusadas();
-    } else {
+    } else if (nAudio > 0) {
+      // Sem audio nativo na lista a ordem NAO roda: na primeira leitura do
+      // #165 ela pode estar vazia so por corrida (a releitura vem em ~2 s) e
+      // decidir com as DTS/TrueHD acrescentadas reabriria convertido um video
+      // que tem audio tocavel no idioma preferido. Video sem audio nenhum
+      // nao perde nada: nao ha o que ordenar.
       acrescentarRecusadas();
       // Rotulos e idiomas do cabecalho e as DTS/TrueHD no menu: a ordem do audio.
       if (!reconFaixasPend) escolherAudioPreferido();
