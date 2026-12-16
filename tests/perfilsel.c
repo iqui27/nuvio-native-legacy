@@ -20,6 +20,7 @@
 //
 //   tests/perfilsel.sh
 #include "perfis.h"
+#include "admin.h"
 #include "ilha.h"
 #include "ilhaacao.h"
 #include <assert.h>
@@ -447,6 +448,15 @@ static void etapaDois(void) {
   perfis_carregar_ativo();
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0);
+
+  // A escolha automática confirmada não é uma escolha manual. Se o titular
+  // cria um PIN local para esse mesmo perfil durante a sessão, o Voltar não
+  // pode virar a chave da fechadura: a pergunta volta e a dispensa é recusada.
+  assert(admin_perfil_pin_definir(2, "1234"));
+  assert(perfis_precisa_escolher() == 1);
+  assert(!perfis_pode_dispensar());
+  admin_perfil_pin_remover(2);
+  assert(perfis_precisa_escolher() == 0);
   perfis_lembrar_ultimo_configurar(1);
 
   // A promoção não transforma a dispensa em escolha manual: se uma lista
@@ -456,6 +466,17 @@ static void etapaDois(void) {
   assert(perfis_puxar() == 2);
   assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
   assert(perfis_precisa_escolher() == 1);
+
+  // A mesma revalidação não depende da preferência continuar ligada: mesmo
+  // quando resta apenas um perfil livre, um ID salvo que a conta confirmou
+  // fora não pode seguir sendo usado como se fosse o sobrevivente.
+  perfis_lembrar_ultimo_configurar(0);
+  respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
+  assert(perfis_precisa_escolher() == 1);
+  assert(!perfis_sem_escolha());
+  perfis_lembrar_ultimo_configurar(1);
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0);

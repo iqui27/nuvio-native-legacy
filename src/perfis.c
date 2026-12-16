@@ -524,17 +524,16 @@ publicar:
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
   { int esperado = ARRANQUE_AUTO_AGUARDA_CONFIRMACAO;
     // Revalidação completa: a dispensa vira uma escolha automática desta
-    // sessão, sem virar escolha manual. Como `perfis_pode_dispensar()` aceita
-    // qualquer escolha já feita, a existência/proteção do perfil tem de ser
-    // medida diretamente aqui; senão uma remoção posterior continuaria usando
-    // o ID excluído. Uma escolha manual zera este estado antes deste ponto.
+    // sessão, mas nunca a escolha manual representada por `escolhido`. Senão
+    // um PIN local adicionado depois continuaria dispensável pelo Voltar sem
+    // nenhuma verificação. Existência/proteção são medidas diretamente aqui;
+    // uma escolha manual zera este estado antes deste ponto.
     const ContaPerfil *ativoConfirmado = perfis_item_ativo();
     int valido = snapshotPins && gravado && ativoConfirmado &&
                  !perfis_acesso_protegido(ativoConfirmado);
-    if (atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+    atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
         valido ? ARRANQUE_AUTO_ESCOLHIDO : ARRANQUE_AUTO_NENHUM,
-        memory_order_acq_rel, memory_order_acquire))
-      escolhido = valido; }
+        memory_order_acq_rel, memory_order_acquire); }
   if (publicarCache) gravarCache();
   printf("[perfis] %d perfil(is), dono=%s, ativo=%d\n", n, dono, ativo);
   int quantidade = n;
@@ -703,7 +702,7 @@ int perfis_sem_escolha(void) {
   if (perfil_regra_tempo(0)) return 0;
   if (n <= 0) return atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire);
   if (n == 1) return !perfis_acesso_protegido(&lista[0]) &&
-      !(lembrarUltimo && gravado && !perfis_item_ativo());
+      !(gravado && !perfis_item_ativo());
   return 0;
 }
 
