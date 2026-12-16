@@ -106,10 +106,11 @@ static inline int nv_hdr10plus_sei(const uint8_t *nal, size_t n, uint8_t *out, s
     o += ps;
   }
   if (!used) { *w = 0; return 0; }
-  /* Keep a present trailing byte, or supply the canonical one for encoders
-   * that omit it; message removal is not allowed to corrupt RBSP alignment. */
+  /* SEI messages are byte-aligned, so the trailing bits are exactly 0x80.
+   * Zero padding can follow them in the physical NAL; copying that first zero
+   * as the trailing byte would invalidate every preserved metadata message. */
   if (used >= sizeof clean) return -1;
-  clean[used++] = o < rn ? rbsp[o] : 0x80;
+  clean[used++] = 0x80;
   if (cap < 2) return -1;
   out[0] = nal[0]; out[1] = nal[1];
   size_t escaped = 0;

@@ -101,6 +101,25 @@ int main(void) {
   e = cat(exp, want, wn, 1);
   assert(w == e && !memcmp(out, exp, e));
 
+  /* 2c. Zero padding after rbsp_trailing_bits is not a replacement trailing
+   *    byte. Preserved static HDR10 must still end in 0x80. */
+  tn = 0;
+  two[tn++] = 39 << 1; two[tn++] = 1;
+  two[tn++] = 4; two[tn++] = (uint8_t)sizeof hdr10p;
+  memcpy(two + tn, hdr10p, sizeof hdr10p); tn += sizeof hdr10p;
+  two[tn++] = 144; two[tn++] = (uint8_t)sizeof cll;
+  memcpy(two + tn, cll, sizeof cll); tn += sizeof cll;
+  two[tn++] = 0x80; two[tn++] = 0; two[tn++] = 0;
+  n = cat(in, two, tn, 1);
+  assert(!nv_hdr10plus_annexb(in, n, out, sizeof out, &w));
+  wn = 0;
+  want[wn++] = 39 << 1; want[wn++] = 1;
+  want[wn++] = 144; want[wn++] = (uint8_t)sizeof cll;
+  memcpy(want + wn, cll, sizeof cll); wn += sizeof cll;
+  want[wn++] = 0x80;
+  e = cat(exp, want, wn, 1);
+  assert(w == e && !memcmp(out, exp, e));
+
   /* 3. SEI NAL with only non-HDR10+ content: untouched (payload bytes kept,
    *    start code normalized to 4 bytes like the rest of the packet). */
   tn = 0;
