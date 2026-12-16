@@ -12108,9 +12108,18 @@ static void *buscarTitulo(void *arg) {
     if (sobTmdb > 0) {
       int j;
       sobTraduzirTmdb(sobTmdb, tipo, id, sizeof id);
-      // Ja temos? Entao e so abrir.
+      // Ja temos? Entao e so abrir (preservando o tmdbId para matching de origem).
       j = sobTipo[0] ? sobIndiceDoTipo(id) : cat_indice_por_imdb_tipo(id, tipo);
-      if (j >= 0) { achou = j; break; }
+      if (j >= 0) {
+        const CatItem *ej = cat_item(j);
+        if (ej && ej->tmdb <= 0) {
+          CatItem upd = *ej;
+          upd.tmdb = sobTmdb;
+          cat_atualizar_item(j, &upd);
+        }
+        achou = j;
+        break;
+      }
       // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
       // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
       // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
@@ -12137,6 +12146,7 @@ static void *buscarTitulo(void *arg) {
         // vazio, e sem ele o titulo entraria no catalogo sem chave e nao
         // poderia ser reaberto nem casar com progresso.
         if (!it.imdb[0]) snprintf(it.imdb, sizeof it.imdb, "%s", id);
+        if (sobTmdb > 0 && it.tmdb <= 0) it.tmdb = sobTmdb;
         achou = descCatAcrescentar(&it);
       } }
     free(corpo);

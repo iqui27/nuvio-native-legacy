@@ -22,6 +22,10 @@ int  biblioteca_quer_sair(void);   // 1 quando o Back deve fechar a tela
 int  biblioteca_pediu_relogio(void);
 // OK em "Connect Trakt" no vazio de Colecoes: o app abre Ajustes no Trakt.
 int  biblioteca_pediu_trakt(void);
+// OK em "Connect MDBList" no vazio de Listas (B3-03): o app abre Ajustes no MDBList.
+int  biblioteca_pediu_mdblist(void);
+// OK em "Explorar títulos" na lista vazia (B4-02): o app abre a tela Explorar.
+int  biblioteca_pediu_explorar(void);
 void biblioteca_encerrar(void);
 // Headless navigation checks: actual row/column and selected action.
 void biblioteca_teste_foco(int *fileira, int *coluna, int *acao);

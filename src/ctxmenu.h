@@ -131,6 +131,25 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B6-01): menu de contexto do cartaz na Biblioteca — sempre solido
+// ($glass-solid), veu 42%, ordem fixa com "Mais assim" focado e "Remover dos
+// Salvos" por ultimo.
+void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B4-07): menu de contexto do titulo dentro de uma lista aberta —
+// sempre solido ($glass-solid), veu 42%, kicker "Na lista · <listaNome>",
+// foco inicial neutro em "Abrir". Com `podeEditar == 0` (lista de terceiros ou
+// somente leitura), omite as acoes de escrita (mover, nota, remover).
+enum {
+  CTX_ITEM_LISTA_NADA = 0,
+  CTX_ITEM_LISTA_ABRIR,
+  CTX_ITEM_LISTA_MOVER,
+  CTX_ITEM_LISTA_NOTA,
+  CTX_ITEM_LISTA_REMOVER
+};
+void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                          GfxRect cartaz, const char *arte, int podeEditar);
+// Consome e devolve uma vez a acao escolhida em B4-07 (CTX_ITEM_LISTA_*).
+int  ctx_pediu_item_lista_acao(void);
 // So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
 // listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
 // da linha do menu: Trakt vinculado, filme ou serie com IMDb.
