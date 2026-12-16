@@ -1,4 +1,5 @@
 // Included by the existing offline detail-page rendering harness.
+#include "gpunivel.h"
 static int trakt_checks(void) {
   const char *mode = getenv("NUVIO_TRAKT_CHECK");
   int failures = 0;
