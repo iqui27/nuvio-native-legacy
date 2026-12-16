@@ -6354,6 +6354,42 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   gfx_sem_recorte();
 }
 
+static void spDesenhaFadeInferior(float xp, float base, float ph, float a, int vid, int usaBlur) {
+  float topo = listaTopo();
+  float maxAlt = base - topo;
+  float sobra = topo + SP_FOCO_AR - scrollY + conteudoAltura() - base;
+  if (morfOn || sobra <= 1.0f || a <= 0.002f || maxAlt <= 1.0f) return;
+  float alt = 44.0f;
+  if (alt > maxAlt) alt = maxAlt;
+  float k = anim_clamp(sobra / 8.0f, 0.0f, 1.0f) * a;
+  unsigned tok = (vid && !usaBlur) ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID;
+  unsigned rgb = tok & (~0u << 8);
+  const float stops[] = { 0.0f, 0.35f, 0.75f, 0.96f };
+  unsigned a1 = (unsigned)(0.35f * k * 255.0f + 0.5f);
+  unsigned a2 = (unsigned)(0.75f * k * 255.0f + 0.5f);
+  unsigned a3 = (unsigned)(1.00f * k * 255.0f + 0.5f);
+  if (a1 > 255u) a1 = 255u;
+  if (a2 > 255u) a2 = 255u;
+  if (a3 > 255u) a3 = 255u;
+  const unsigned cores[] = { rgb, rgb | a1, rgb | a2, rgb | a3 };
+  gfx_recorte(SP_X + xp, topo, SP_W, maxAlt);
+  gfx_degrade((GfxRect){ SP_X + xp + 6.0f, base - alt, SP_W - 12.0f, alt + 1.0f },
+              0.0f, 0, 4, stops, cores);
+  gfx_sem_recorte();
+  if (vid && usaBlur) {
+    float folga = (SP_Y + ph - 6.0f) - base;
+    if (folga > 10.0f) folga = 10.0f;
+    if (folga > 1.0f) {
+      const float fpos[] = { 0.0f, 1.0f };
+      const unsigned fcor[] = { rgb | a3, rgb };
+      gfx_recorte(SP_X + xp, base, SP_W, folga);
+      gfx_degrade((GfxRect){ SP_X + xp + 6.0f, base, SP_W - 12.0f, folga },
+                  0.0f, 0, 2, fpos, fcor);
+      gfx_sem_recorte();
+    }
+  }
+}
+
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, y, xp, xl, al;
   float ph = painelAltura();
@@ -6543,10 +6579,7 @@ static void desenharPainel(Uint32 agora) {
 
   if (aba == SP_ABA_SENSE) {
     desenhaSense(x, a, agora);
-    return;
-  }
-
-  if (aba == SP_ABA_ATIVIDADE) {
+  } else if (aba == SP_ABA_ATIVIDADE) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
     y = listaTopo() + SP_FOCO_AR - scrollY;
     if (nAtv == 0) desenhaAtividadeVazia(x, y, a);
@@ -6789,6 +6822,7 @@ static void desenharPainel(Uint32 agora) {
     }
     gfx_sem_recorte();
   }
+  spDesenhaFadeInferior(xp, base, ph, a, vid, blurTex != 0);
 }
 
 const char *spainel_foco_social(void) {

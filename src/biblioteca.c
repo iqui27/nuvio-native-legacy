@@ -3186,15 +3186,19 @@ static void okNaCelula(int i) {
 static void desenhaOrigemMenuLista(const LstLista *l, float a);
 static GfxRect ctxListaOrigem;
 static float ctxListaOrigemFoco;
+static int ctxListaMenuAtivo;
 static void menuNaCelula(int i) {
   if (i < 0 || i >= nCelulas || edModo != ED_NADA) return;
 #ifdef NV_TPK
   if (torboxAba()) return;
 #endif
+  ctxListaMenuAtivo = 0;
   if (estado() == EST_LISTAS) {
     const LstLista *l = lst_lista(i);
     if (l) {
       GfxRect ancora = {0};
+      ctxListaOrigem = (GfxRect){0};
+      ctxListaOrigemFoco = 0.0f;
       if (listasTv() && !modoLinha()) {
         for (int j = 0; j < nVistaAtual; j++) {
           const BibTransitionCell *cell = &vistaAtual[j];
@@ -3210,6 +3214,7 @@ static void menuNaCelula(int i) {
       }
       ctxListaIdx = i;
       ctx_abrir_lista(l, ancora, ancora.w > 0.0f ? desenhaOrigemMenuLista : NULL);
+      ctxListaMenuAtivo = (ctx_aberto() && ancora.w > 0.0f) ? 1 : 0;
     }
     return;
   }
@@ -6292,11 +6297,18 @@ static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float
                      arte.x, y + titulo.h + 2.0f, BIB_FG66 * a);
 }
 
+static int bibListaMenuAncorada(int i) {
+  if (!ctx_aberto()) { ctxListaMenuAtivo = 0; return 0; }
+  return ctxListaMenuAtivo && listasTv() && !modoLinha() &&
+         i == ctxListaIdx && ctxListaOrigem.w > 0.0f;
+}
+
 // O cartão que abriu o menu continua visível sobre o véu da grade.
 static void desenhaOrigemMenuLista(const LstLista *l, float a) {
-  if (!listasTv()) return;
+  if (!listasTv() || !ctx_aberto()) return;
+  (void)a;
   TXT_INI();
-  desenhaCartaoListaTv(l, ctxListaIdx, ctxListaOrigem, ctxListaOrigemFoco, a);
+  desenhaCartaoListaTv(l, ctxListaIdx, ctxListaOrigem, ctxListaOrigemFoco, 1.0f);
   TXT_FIM();
 }
 static void desenhaCartaoLista(const LstLista *l, int indice, GfxRect r, float f, float a) {
@@ -7950,7 +7962,8 @@ static void biblioteca_desenhar_(Uint32 agora) {
             if (i == celulaEmFoco()) barraHold((GfxRect){ bibX(), ty, bibW(), alturaLinha() }, ac);
           } else {
             GfxRect rc = { bibX() + c * passoC, ty, larguraCartaoLista(), alturaLinha() };
-            desenhaCartaoLista(l, i, rc, f, ac);
+            if (!bibListaMenuAncorada(i))
+              desenhaCartaoLista(l, i, rc, f, ac);
             if (i == celulaEmFoco()) barraHold(rc, ac);
           }
           continue;
