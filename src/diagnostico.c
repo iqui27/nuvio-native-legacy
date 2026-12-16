@@ -203,6 +203,7 @@ typedef struct {
   // sondaEstado: 0 nao rodou (sem falha https), 1 rodou, -1 indisponivel.
   int sondaEstado;
   int sondaR[3];
+  char sondaAlvo[512];   // so memoria de trabalho; NUNCA vai ao relatorio
   // Passes pelo cache de texturas.
   DiagArte arte[DIAG_MAX_ARTES];
   int nArte;
@@ -541,7 +542,7 @@ static int curlDaFalha(void) {
 static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
                         long *bytes, int *w, int *h,
                         char *final, size_t nFinal, unsigned long long *hash,
-                        int *curlErro, int *httpErro) {
+                        int *curlErro, int *httpErro, int *falhaResolve) {
   char real[600];
   const char *alvo = url;
   Uint32 t0;
@@ -549,13 +550,20 @@ static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
   char *corpo;
   RedeMedida medida;
   RedeControle controle = controleDiagnostico(DIAG_ASSET_MAX);
+  int transporte = 0;
   *resolveMs = *downloadMs = 0; *bytes = 0; *w = *h = 0;
   *curlErro = *httpErro = 0;
+  if (falhaResolve) *falhaResolve = 0;
   if (!url || !*url) return 0;
   t0 = SDL_GetTicks();
-  { int r = arte_fonte_resolver(url, real, sizeof real);
+  { int r = arte_fonte_resolver_transporte(url, real, sizeof real, &transporte);
     *resolveMs = (int)(SDL_GetTicks() - t0);
-    if (r < 0) { *curlErro = curlDaFalha(); return 0; }
+    if (r < 0) {
+      // Sem transporte o erro curl do fio e de um pedido anterior (#1124):
+      // cache negativo de "sem arte" nao e falha desta fonte na rede.
+      if (transporte) *curlErro = curlDaFalha();
+      if (falhaResolve) *falhaResolve = 1;
+      return 0; }
     if (r > 0) alvo = real; }
   corpo = rede_baixar_bin_medido_controle(alvo, DIAG_TIMEOUT_S, NULL, &controle, &n, &medida);
   *downloadMs = (int)medida.ms;
@@ -563,6 +571,9 @@ static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
   if (!corpo || n <= 0 || medida.status >= 400) {
     *curlErro = curlDaFalha();
     if (medida.status >= 400) *httpErro = medida.status;
+    // A url real que falhou no download fica registrada como no sucesso: a
+    // sonda TLS aponta para o servidor que de fato falhou (#1124).
+    if (final && nFinal) snprintf(final, nFinal, "%s", alvo);
     free(corpo); return 0; }
   *bytes = n;
   ptv_dimensoes((const unsigned char *)corpo, n, w, h);
@@ -609,16 +620,32 @@ static void medirFontesDeArte(void) {
       if (!d.fonteUrl[t][f][0]) continue;
       if (atomic_load(&d.cancelado)) return;
       if (sessaoExpirada()) { d.coberturaParcial = 1; return; }
-      { int curlE = 0, httpE = 0;
+      { int curlE = 0, httpE = 0, foiResolve = 0;
       if (medirUrlArte(d.fonteUrl[t][f], &rMs, &dMs, &b, &w, &h,
                        d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f],
-                       &curlE, &httpE)) {
+                       &curlE, &httpE, &foiResolve)) {
         s->ok++;
         s->bytes += b;
         s->downloadOkMs += dMs;
         d.bytesArte[t][f] = b;
         if (w > 0) { s->largura = w; s->altura = h; }
-      } else { s->falhas++; s->falhaCurl = curlE; s->falhaHttp = httpE; } }
+      } else {
+        s->falhas++; s->falhaCurl = curlE; s->falhaHttp = httpE;
+        // Alvo da sonda TLS gravado NA falha (#1124): a resolucao aponta o
+        // host canonico da api; o download aponta a url real que falhou —
+        // nunca um endereco de outro titulo ou de um pedido que funcionou.
+        if (!d.sondaAlvo[0]) {
+          const char *nome = ptv_fonte_nome(f);
+          if (foiResolve) {
+            if (!strcmp(nome, "tmdb") || !strcmp(nome, "tmdb_outro"))
+              snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.themoviedb.org/");
+            else if (!strcmp(nome, "trakt"))
+              snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.trakt.tv/");
+          } else if (d.realUrl[t][f][0] && !strncmp(d.realUrl[t][f], "https://", 8)) {
+            snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "%s", d.realUrl[t][f]);
+          }
+        }
+      } }
       s->resolveMs += rMs;
       s->downloadMs += dMs;
       if (dMs > s->downloadPiorMs) s->downloadPiorMs = dMs;
@@ -635,7 +662,7 @@ static void medirFontesDeArte(void) {
       int curlE = 0, httpE = 0;
       if (medirUrlArte(d.cardUrl[t], &rMs, &dMs, &b, &w, &h,
                        d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0],
-                       &curlE, &httpE)) {
+                       &curlE, &httpE, NULL)) {
         d.bytesArte[t][0] = b;
         card = 0;
       }
@@ -655,39 +682,15 @@ static void medirFontesDeArte(void) {
 // de mao em si nao fecha" (cifra/versao/SNI — mexer no CA nao ajuda) de "o
 // aperto fecha e a cadeia e rejeitada" (falta raiz). So numeros vao ao
 // relatorio; a url fica no log local, como no login.
-static void sondaTlsRodar(const char *u) {
-  int r = rede_sonda_tls(u, d.sondaR);
-  d.sondaEstado = r < 0 ? -1 : 1;
-}
 static void sondaTlsDasFalhas(void) {
-  int t, f;
   d.sondaEstado = 0;
   d.sondaR[0] = d.sondaR[1] = d.sondaR[2] = -1;
-  // Prioridade 1: a fonte de arte depende de API (TMDB, Trakt) e a falha
-  // costuma ser na RESOLUCAO da url virtual — antes de existir url real para
-  // sondar. A sonda e CONNECT_ONLY: so o host importa, e o host canonico da
-  // api e o alvo exato do aperto de mao que falhou.
-  for (f = 1; f < PTV_N_FONTES; f++) {
-    const char *nome;
-    if (!d.fonte[f].falhas) continue;
-    nome = ptv_fonte_nome(f);
-    if (!strcmp(nome, "tmdb") || !strcmp(nome, "tmdb_outro")) {
-      sondaTlsRodar("https://api.themoviedb.org/"); return; }
-    if (!strcmp(nome, "trakt")) {
-      sondaTlsRodar("https://api.trakt.tv/"); return; }
-  }
-  // Prioridade 2: o primeiro alvo https direto que falhou (imagem de CDN,
-  // metahub, fanart etc).
-  for (t = 0; t < d.nTitulo; t++) {
-    for (f = 1; f < PTV_N_FONTES; f++) {
-      const char *u;
-      if (!d.fonteUrl[t][f][0] || !d.fonte[f].falhas) continue;
-      u = d.realUrl[t][f][0] ? d.realUrl[t][f] : d.fonteUrl[t][f];
-      if (strncmp(u, "https://", 8)) continue;
-      sondaTlsRodar(u);
-      return;
-    }
-  }
+  // O alvo foi gravado na propria falha (medirFontesDeArte): a sonda testa o
+  // MESMO servidor que falhou — a api canonica quando a falha foi na
+  // resolucao da url virtual, a url real quando foi no download.
+  if (!d.sondaAlvo[0]) return;
+  { int r = rede_sonda_tls(d.sondaAlvo, d.sondaR);
+    d.sondaEstado = r < 0 ? -1 : 1; }
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,7 +1098,7 @@ static int sugestaoWorker(void *arg) {
         long b;
         if (!u[0] || atomic_load(&d.cancelado)) continue;
         { int curlE = 0, httpE = 0;
-        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE)) m->prontas++;
+        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE, NULL)) m->prontas++;
         else m->falhas++; }
         m->artesMs += rMs + dMs;
       }

@@ -1035,16 +1035,23 @@ static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
   else snprintf(chave, n, "%s/%s", p->fonte, p->id);
 }
 
-int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+// `transporte` (opcional) recebe 1 quando a resolucao TENTOU rede (a falha e
+// de transporte/HTTP e o erro curl do fio e dela) e 0 quando terminou sem
+// rede nenhuma — cache negativo de "este titulo nao tem arte" ou fonte sem
+// consulta — caso em que o erro curl do fio e de um pedido anterior e nao
+// pode ser atribuido a esta fonte (#1124).
+int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
   int r = lerPedido(url, &p);
+  if (transporte) *transporte = 0;
   if (r == 0) return 0;
   if (r < 0 || !saida || tam < 80) return -1;
   chavePedido(&p, chave, sizeof chave);
   r = arfLer(chave, valor, sizeof valor);
   if (r < 0) return -1;
   if (r == 0) {
+    if (transporte) *transporte = 1;
     r = arfConsultar(&p, valor, sizeof valor);
     if (r == -2) return -1;
     // A tmdb ja grava as duas celulas (padrao e outro) por conta propria.
@@ -1054,6 +1061,10 @@ int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
     fflush(stdout);
   }
   return montarFinal(&p, valor, saida, tam) ? 1 : -1;
+}
+
+int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+  return arte_fonte_resolver_transporte(url, saida, tam, NULL);
 }
 
 int arte_fonte_resolvida(const char *url, char *saida, size_t tam) {
