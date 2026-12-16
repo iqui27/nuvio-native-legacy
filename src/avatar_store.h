@@ -1,4 +1,4 @@
-// Persistencia local atomica de avatares v1 (PNG 512x512 + receita v1)
+// Persistencia local transacional de avatares (PNG 512x512 versionado + receita v1/v2)
 // chaveada por conta + indice estavel do perfil, com cache de textura GL na TV.
 // Contrato: nunca grava caminho local nem base64 em ContaPerfil.avatarUrl.
 #ifndef NV_AVATAR_STORE_H
@@ -20,10 +20,10 @@ GLuint avatar_store_textura(int indice);
 // 1 quando existe PNG local valido no disco para (conta atual, indice).
 int avatar_store_existe(int indice);
 
-// Carrega a receita v1 ("v1 s c h g a f") do perfil. Devolve 1 se valida, 0 senao.
+// Carrega a receita v1/v2 do perfil. Devolve 1 se valida, 0 senao.
 int avatar_store_carregar_receita(int indice, NvLook *out);
 
-// Compõe o avatar v1, grava PNG + receita de forma atomica e invalida o slot GL.
+// Compõe o avatar, publica o par PNG/receita pela receita atomica e invalida o slot GL.
 // Retorna 0 em sucesso ou -1 em erro, preservando arquivos anteriores em falha.
 int avatar_store_salvar(int indice, NvLook look);
 

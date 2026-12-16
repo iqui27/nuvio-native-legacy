@@ -182,7 +182,8 @@ int main(int argc, char **argv) {
   EXIGIR(avatar_store_caminho_receita(1, txtA, sizeof txtA) == 1, "caminho txtA");
   size_t txtLen = 0;
   unsigned char *txtBytes = lerArquivo(txtA, &txtLen);
-  EXIGIR(txtBytes != NULL && strcmp((char *)txtBytes, "v1 1 0 3 3 0 1\n") == 0,
+  EXIGIR(txtBytes != NULL && strncmp((char *)txtBytes, "v2 1 0 3 3 0 1 ", 15) == 0 &&
+         strlen((char *)txtBytes) == 15 + 16 + 1,
          "conteudo de receita inesperado: '%s'", txtBytes ? (char *)txtBytes : "(null)");
   free(txtBytes);
 
@@ -190,18 +191,19 @@ int main(int argc, char **argv) {
   EXIGIR(ref0 != NULL && compararSuperficieComPng(ref0, pngA) == 0,
          "PNG gravado em disco difere do compositor");
   SDL_FreeSurface(ref0);
-  printf("ok  salvamento atomico (.png + receita v1) e reload bit-exato\n");
+  printf("ok  publicacao transacional (.png versionado + receita v2) e reload bit-exato\n");
 
   // 2. Sobrescrita atomica com novo look.
   NvLook l2 = avatar_kit_exemplo(2);
   EXIGIR(avatar_store_salvar(1, l2) == 0, "sobrescrever perfil 1 falhou");
   EXIGIR(avatar_store_carregar_receita(1, &lido) == 1 && looksIguais(lido, l2),
          "receita sobrescrita nao atualizou");
+  EXIGIR(avatar_store_caminho_png(1, pngA, sizeof pngA) == 1, "caminho pngA v2 sobrescrito");
   SDL_Surface *ref2 = avatar_kit_compor(dirArte, l2);
   EXIGIR(ref2 != NULL && compararSuperficieComPng(ref2, pngA) == 0,
          "PNG sobrescrito difere do novo look");
   SDL_FreeSurface(ref2);
-  printf("ok  sobrescrita atomica atualiza PNG e receita v1\n");
+  printf("ok  sobrescrita transacional atualiza PNG versionado e receita v2\n");
 
   // 3. Isolamento entre contas (contaA vs contaB).
   avatar_store_definir_conta_teste("conta-uuid-B");
@@ -334,7 +336,21 @@ int main(int argc, char **argv) {
     EXIGIR(avatar_store_existe(5) == 0, "PNG orfao de perfil novo permaneceu apos falha da receita");
     EXIGIR(avatar_store_carregar_receita(5, &lido) == 0, "receita de perfil novo nao deveria existir");
     EXIGIR(contarTemporarios(dirTmp) == 0, "sobrou .tmp/.bak apos rollback de perfil novo");
-    printf("ok  rollback transacional PNG+receita em dados_gravar (existente e novo)\n");
+    printf("ok  falha antes do commit preserva o par PNG+receita anterior (existente e novo)\n");
+  }
+
+  // 6d. A receita v2 é o ponteiro transacional: uma receita que menciona um PNG
+  //     inexistente não pode cair no PNG legado/órfão de mesmo índice.
+  {
+    NvLook l8 = avatar_kit_exemplo(0);
+    EXIGIR(avatar_store_salvar(7, l8) == 0, "salvar perfil 7 para ponteiro quebrado falhou");
+    char txtPtr[1024], pngPtr[1024];
+    EXIGIR(avatar_store_caminho_receita(7, txtPtr, sizeof txtPtr) == 1, "caminho txtPtr");
+    EXIGIR(avatar_store_caminho_png(7, pngPtr, sizeof pngPtr) == 1, "caminho pngPtr");
+    EXIGIR(remove(pngPtr) == 0, "remove pngPtr falhou");
+    EXIGIR(avatar_store_existe(7) == 0, "receita v2 sem PNG versionado caiu em PNG orfao");
+    avatar_store_apagar_perfil(7);
+    printf("ok  receita v2 sem o PNG versionado não exibe avatar inconsistente\n");
   }
 
   avatar_store_apagar_perfil(2);
@@ -378,7 +394,7 @@ int main(int argc, char **argv) {
     free(depoisBytes);
     remove(dummy);
     rmdir(txtTx);
-    printf("ok  rollback transacional PNG+receita no caminho dirTeste\n");
+    printf("ok  falha antes do commit preserva par anterior no caminho dirTeste\n");
   }
 
   // 7. Receitas corrompidas e indices invalidos.

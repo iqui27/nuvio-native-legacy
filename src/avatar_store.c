@@ -1,4 +1,4 @@
-// Persistencia atomica de avatares v1 + cache GL por slot de perfil (<= 8).
+// Persistencia transacional de avatares v1/v2 + cache GL por slot de perfil (<= 8).
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 
 #ifdef _WIN32
 #include <io.h>
@@ -104,43 +105,71 @@ static int renomearAtomico(const char *origem, const char *destino) {
 #endif
 }
 
-static int copiarArquivoAtomico(const char *origem, const char *destino) {
-  FILE *in = fopen(origem, "rb");
-  if (!in) return -1;
-  FILE *out = fopen(destino, "wb");
-  if (!out) {
-    fclose(in);
-    return -1;
+static int tokenValido(const char *token) {
+  if (!token) return 0;
+  for (int i = 0; i < 16; i++) {
+    char c = token[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0;
   }
+  return token[16] == '\0';
+}
+
+static int montarNomeArquivoVersao(int indice, const char *token, char *dst, size_t tam) {
+  if (!indiceValido(indice) || !tokenValido(token) || !dst || tam == 0) return 0;
+  char contaHex[17];
+  calcularContaHex(contaHex);
+  int n = snprintf(dst, tam, "avatar-v1-%s-p%d-%s.png", contaHex, indice, token);
+  return n > 0 && (size_t)n < tam;
+}
+
+static int montarCaminhoArquivoVersao(int indice, const char *token, char *dst, size_t tam) {
+  const char *base = dirBaseAtual();
+  char nome[128];
+  if (!base[0] || !montarNomeArquivoVersao(indice, token, nome, sizeof nome)) return 0;
+  int n = snprintf(dst, tam, "%s/%s", base, nome);
+  return n > 0 && (size_t)n < tam;
+}
+
+static int hashArquivo(const char *caminho, char out[17]) {
+  FILE *f = fopen(caminho, "rb");
+  if (!f) return 0;
+  uint64_t h = 14695981039346656037ULL;
   unsigned char buf[4096];
   int ok = 1;
   for (;;) {
-    size_t lidos = fread(buf, 1, sizeof buf, in);
-    if (lidos > 0 && fwrite(buf, 1, lidos, out) != lidos) {
-      ok = 0;
+    size_t n = fread(buf, 1, sizeof buf, f);
+    for (size_t i = 0; i < n; i++) {
+      h ^= (uint64_t)buf[i];
+      h *= 1099511628211ULL;
+    }
+    if (n < sizeof buf) {
+      if (ferror(f)) ok = 0;
       break;
     }
-    if (lidos < sizeof buf) {
-      if (ferror(in)) ok = 0;
-      break;
-    }
   }
-  fclose(in);
-  if (ok) ok = (fflush(out) == 0);
-#ifdef _WIN32
-  if (ok) ok = (_commit(_fileno(out)) == 0);
-#elif !defined(__EMSCRIPTEN__)
-  if (ok) {
-    int fd = fileno(out);
-    ok = (fd >= 0 && fsync(fd) == 0);
-  }
-#endif
-  if (fclose(out) != 0) ok = 0;
-  if (!ok) {
-    remove(destino);
-    return -1;
-  }
+  if (fclose(f) != 0) ok = 0;
+  if (!ok) return 0;
+  snprintf(out, 17, "%016" PRIx64, h);
+  return 1;
+}
+
+static int sincronizarPastaArquivo(const char *caminho) {
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+  (void)caminho;
   return 0;
+#else
+  char copia[1100];
+  int n = snprintf(copia, sizeof copia, "%s", caminho ? caminho : "");
+  if (n <= 0 || (size_t)n >= sizeof copia) return -1;
+  char *barra = strrchr(copia, '/');
+  if (barra) *barra = '\0';
+  else snprintf(copia, sizeof copia, ".");
+  int fd = open(copia[0] ? copia : "/", O_RDONLY);
+  if (fd < 0) return -1;
+  int ok = fsync(fd);
+  if (close(fd) != 0) ok = -1;
+  return ok;
+#endif
 }
 
 static int prepararTextoAtomico(const char *tmp, const char *conteudo) {
@@ -193,23 +222,29 @@ void avatar_store_definir_conta_teste(const char *conta) {
   avatar_store_invalidar();
 }
 
-int avatar_store_caminho_png(int indice, char *dst, size_t tam) {
-  return montarCaminhoArquivo(indice, "png", dst, tam);
+static int analisarReceita(const char *buf, NvLook *out, char token[17]) {
+  NvLook v;
+  int lido = 0;
+  if (sscanf(buf, "v1 %d %d %d %d %d %d %n",
+             &v.skin, &v.cut, &v.hair, &v.gear, &v.accent, &v.face, &lido) == 6) {
+    if (lido <= 0 || buf[lido] != '\0' || !avatar_kit_valido(v)) return 0;
+    if (out) *out = v;
+    if (token) token[0] = '\0';
+    return 1;
+  }
+
+  char tok[32];
+  lido = 0;
+  if (sscanf(buf, "v2 %d %d %d %d %d %d %31s %n",
+             &v.skin, &v.cut, &v.hair, &v.gear, &v.accent, &v.face, tok, &lido) != 7)
+    return 0;
+  if (lido <= 0 || buf[lido] != '\0' || !avatar_kit_valido(v) || !tokenValido(tok)) return 0;
+  if (out) *out = v;
+  if (token) snprintf(token, 17, "%s", tok);
+  return 1;
 }
 
-int avatar_store_caminho_receita(int indice, char *dst, size_t tam) {
-  return montarCaminhoArquivo(indice, "txt", dst, tam);
-}
-
-int avatar_store_existe(int indice) {
-  char caminho[1024];
-  struct stat st;
-  if (!montarCaminhoArquivo(indice, "png", caminho, sizeof caminho)) return 0;
-  if (stat(caminho, &st) != 0) return 0;
-  return S_ISREG(st.st_mode) && st.st_size > 0;
-}
-
-int avatar_store_carregar_receita(int indice, NvLook *out) {
+static int carregarReceitaInterno(int indice, NvLook *out, char token[17]) {
   char caminho[1024];
   if (!montarCaminhoArquivo(indice, "txt", caminho, sizeof caminho)) return 0;
   FILE *f = fopen(caminho, "rb");
@@ -220,15 +255,35 @@ int avatar_store_carregar_receita(int indice, NvLook *out) {
   fclose(f);
   if (err || n == 0) return 0;
   buf[n] = 0;
-  NvLook v;
-  int lido = 0;
-  if (sscanf(buf, "v1 %d %d %d %d %d %d %n",
-             &v.skin, &v.cut, &v.hair, &v.gear, &v.accent, &v.face, &lido) != 6)
-    return 0;
-  if (lido <= 0 || buf[lido] != '\0') return 0;
-  if (!avatar_kit_valido(v)) return 0;
-  if (out) *out = v;
-  return 1;
+  return analisarReceita(buf, out, token);
+}
+
+static int caminhoPngEfetivo(int indice, char *dst, size_t tam) {
+  NvLook look;
+  char token[17];
+  if (!carregarReceitaInterno(indice, &look, token)) return 0;
+  if (token[0]) return montarCaminhoArquivoVersao(indice, token, dst, tam);
+  return montarCaminhoArquivo(indice, "png", dst, tam);
+}
+
+int avatar_store_caminho_png(int indice, char *dst, size_t tam) {
+  return caminhoPngEfetivo(indice, dst, tam);
+}
+
+int avatar_store_caminho_receita(int indice, char *dst, size_t tam) {
+  return montarCaminhoArquivo(indice, "txt", dst, tam);
+}
+
+int avatar_store_existe(int indice) {
+  char caminho[1024];
+  struct stat st;
+  if (!caminhoPngEfetivo(indice, caminho, sizeof caminho)) return 0;
+  if (stat(caminho, &st) != 0) return 0;
+  return S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+int avatar_store_carregar_receita(int indice, NvLook *out) {
+  return carregarReceitaInterno(indice, out, NULL);
 }
 
 int avatar_store_salvar(int indice, NvLook look) {
@@ -236,8 +291,8 @@ int avatar_store_salvar(int indice, NvLook look) {
   char nomeTxt[96];
   char caminhoTxt[1024];
   char caminhoPng[1024];
+  char caminhoPngVersao[1024];
   char tmpPng[1088];
-  char bakPng[1088];
   char tmpTxt[1088];
   if (!montarNomeArquivo(indice, "txt", nomeTxt, sizeof nomeTxt)) return -1;
   if (!montarCaminhoArquivo(indice, "txt", caminhoTxt, sizeof caminhoTxt)) return -1;
@@ -245,74 +300,72 @@ int avatar_store_salvar(int indice, NvLook look) {
 
   unsigned s = ++seqTmp;
   int tn = snprintf(tmpPng, sizeof tmpPng, "%s.tmp.%u", caminhoPng, s);
-  int bn = snprintf(bakPng, sizeof bakPng, "%s.bak.%u", caminhoPng, s);
   int xn = snprintf(tmpTxt, sizeof tmpTxt, "%s.tmp.%u", caminhoTxt, s);
   if (tn < 0 || (size_t)tn >= sizeof tmpPng ||
-      bn < 0 || (size_t)bn >= sizeof bakPng ||
       xn < 0 || (size_t)xn >= sizeof tmpTxt) return -1;
 
-  char receita[64];
-  snprintf(receita, sizeof receita, "v1 %d %d %d %d %d %d\n",
-           look.skin, look.cut, look.hair, look.gear, look.accent, look.face);
+  NvLook lookAnterior;
+  char tokenAnterior[17] = "";
+  (void)carregarReceitaInterno(indice, &lookAnterior, tokenAnterior);
 
   SDL_Surface *surf = avatar_kit_compor(NULL, look);
   if (!surf) return -1;
 
   int usarDirTeste = dirTeste[0] != 0;
-  int tinhaPng = 0;
   if (!usarDirTeste) dados_fs_travar();
 
-  struct stat st;
-  if (stat(caminhoPng, &st) == 0 && S_ISREG(st.st_mode)) tinhaPng = 1;
-
+  char tokenNovo[17] = "";
   int rc = avatar_kit_salvar_png(surf, tmpPng);
-  if (rc == 0 && usarDirTeste) {
-    if (prepararTextoAtomico(tmpTxt, receita) != 0) {
-      remove(tmpPng);
-      rc = -1;
-    }
-  }
-  if (rc == 0 && tinhaPng) {
-    if (copiarArquivoAtomico(caminhoPng, bakPng) != 0) {
-      remove(tmpPng);
-      if (usarDirTeste) remove(tmpTxt);
-      rc = -1;
-    }
-  }
+  if (rc == 0 && !hashArquivo(tmpPng, tokenNovo)) rc = -1;
+  if (rc == 0 && !montarCaminhoArquivoVersao(indice, tokenNovo,
+                                             caminhoPngVersao, sizeof caminhoPngVersao)) rc = -1;
   if (rc == 0) {
-    if (renomearAtomico(tmpPng, caminhoPng) != 0) {
-      remove(tmpPng);
-      if (usarDirTeste) remove(tmpTxt);
-      if (tinhaPng) remove(bakPng);
+    if (renomearAtomico(tmpPng, caminhoPngVersao) != 0 ||
+        sincronizarPastaArquivo(caminhoPngVersao) != 0) {
       rc = -1;
     }
   }
+  if (rc != 0) remove(tmpPng);
   if (!usarDirTeste) dados_fs_liberar();
   SDL_FreeSurface(surf);
   if (rc != 0) return -1;
 
+  char receita[96];
+  snprintf(receita, sizeof receita, "v2 %d %d %d %d %d %d %s\n",
+           look.skin, look.cut, look.hair, look.gear, look.accent, look.face, tokenNovo);
+
   int receitaOk = 0;
   if (usarDirTeste) {
-    receitaOk = (renomearAtomico(tmpTxt, caminhoTxt) == 0);
-    if (!receitaOk) remove(tmpTxt);
+    if (prepararTextoAtomico(tmpTxt, receita) == 0 &&
+        renomearAtomico(tmpTxt, caminhoTxt) == 0 &&
+        sincronizarPastaArquivo(caminhoTxt) == 0) {
+      receitaOk = 1;
+    } else {
+      remove(tmpTxt);
+    }
   } else {
     receitaOk = (dados_gravar(nomeTxt, receita) != 0);
   }
 
   if (!receitaOk) {
-    if (!usarDirTeste) dados_fs_travar();
-    if (tinhaPng) {
-      if (renomearAtomico(bakPng, caminhoPng) != 0) remove(bakPng);
-    } else {
-      remove(caminhoPng);
-    }
-    if (!usarDirTeste) dados_fs_liberar();
+    // Nunca remover a versão nova aqui: uma fsync/rename ambíguo pode já ter
+    // publicado a receita. Se não publicou, o PNG órfão é inertemente ignorado
+    // porque a receita antiga continua sendo o único ponteiro de leitura.
     invalidarSlot(indice);
     return -1;
   }
 
   if (!usarDirTeste) dados_fs_travar();
-  if (tinhaPng) remove(bakPng);
+  int removeu = 0;
+  if (tokenAnterior[0] && strcmp(tokenAnterior, tokenNovo) != 0) {
+    char caminhoAntigo[1024];
+    if (montarCaminhoArquivoVersao(indice, tokenAnterior, caminhoAntigo, sizeof caminhoAntigo))
+      removeu |= (remove(caminhoAntigo) == 0);
+  }
+  // O PNG sem sufixo é só o formato legado da receita v1. Depois do commit v2
+  // ele deixa de ser fonte de verdade e é removido para não mascarar o par.
+  removeu |= (remove(caminhoPng) == 0);
+  if (removeu) (void)sincronizarPastaArquivo(caminhoPng);
   if (!usarDirTeste) dados_marcar_sujo(0);
   if (!usarDirTeste) dados_fs_liberar();
 
@@ -327,9 +380,19 @@ void avatar_store_apagar_perfil(int indice) {
   char caminhoPng[1024];
   int usarDirTeste = dirTeste[0] != 0;
 
+  NvLook look;
+  char token[17] = "";
+  int temReceita = carregarReceitaInterno(indice, &look, token);
+
   if (montarCaminhoArquivo(indice, "png", caminhoPng, sizeof caminhoPng)) {
     if (!usarDirTeste) dados_fs_travar();
     int apagou = remove(caminhoPng) == 0;
+    if (temReceita && token[0]) {
+      char caminhoVersao[1024];
+      if (montarCaminhoArquivoVersao(indice, token, caminhoVersao, sizeof caminhoVersao))
+        apagou |= (remove(caminhoVersao) == 0);
+    }
+    if (apagou) (void)sincronizarPastaArquivo(caminhoPng);
     if (apagou && !usarDirTeste) dados_marcar_sujo(0);
     if (!usarDirTeste) dados_fs_liberar();
   }
@@ -384,7 +447,7 @@ GLuint avatar_store_textura(int indice) {
   slot->estado = -1;
 
   char caminho[1024];
-  if (!montarCaminhoArquivo(indice, "png", caminho, sizeof caminho)) return 0u;
+  if (!caminhoPngEfetivo(indice, caminho, sizeof caminho)) return 0u;
   SDL_RWops *rw = SDL_RWFromFile(caminho, "rb");
   if (!rw) return 0u;
   SDL_Surface *raw = IMG_Load_RW(rw, 1);
