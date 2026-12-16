@@ -111,6 +111,10 @@ static void testarAcoesHeroTv(void) {
   assert(ajustes_shot_valor("heroSectionEnabled", 0));
   assert(heroAcoesTv());
   heroAcao = HERO_ACAO_PLAY;
+  ponteiroHeroAcao(HERO_ACAO_LISTA, 0);
+  assert(heroAcao == HERO_ACAO_LISTA && focoHero);
+  ponteiroHeroAcao(HERO_ACAO_PLAY, 0);
+  assert(heroAcao == HERO_ACAO_PLAY);
   teclaHero(SDL_KEYDOWN, SDLK_RIGHT);
   assert(heroAcao == HERO_ACAO_LISTA);
   teclaHero(SDL_KEYDOWN, SDLK_LEFT);

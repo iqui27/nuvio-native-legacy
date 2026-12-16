@@ -654,6 +654,11 @@ static int focoHero = 1;
 // continuam sendo as setas do carrossel/menu, entao nenhum gesto antigo some.
 enum { HERO_ACAO_PLAY, HERO_ACAO_LISTA };
 static int heroAcao = HERO_ACAO_PLAY;
+// Retangulos reais das duas acoes neste quadro. O alvo amplo do destaque e
+// registrado depois do desenho; estes ficam por cima dele para que o clique do
+// Magic Remote primeiro foque a acao sob o cursor.
+static GfxRect heroAcaoAlvo[2];
+static int heroAcaoAlvoOk[2];
 // Quando a ultima tecla foi vista. O carrossel do destaque so anda depois de o
 // controle ficar QUIETO: com o destaque em foco ha um contador na tela ("3 / 10")
 // e uma arte que a pessoa escolheu — trocar por baixo dela a cada sete segundos
@@ -5918,6 +5923,11 @@ static void heroBotaoLuzDesenhar(GfxRect cap, const char *rot, const char *icone
     else gfx_icone(ig, icone, foco ? tinta[0] : 1.0f, foco ? tinta[1] : 1.0f,
                    foco ? tinta[2] : 1.0f, a); }
 }
+static void heroAcaoAlvoDefinir(int acao, GfxRect r, int ok) {
+  if (acao < 0 || acao > HERO_ACAO_LISTA) return;
+  heroAcaoAlvo[acao] = r;
+  heroAcaoAlvoOk[acao] = ok && r.w > 0.0f && r.h > 0.0f;
+}
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float base, int lay, int cheio, float logoH,
                              float sinW, int sinLinhas, float aTexto,
@@ -7407,6 +7417,17 @@ static void desenhaHero(Uint32 agora, float saida) {
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
       GLuint tl = u ? tex_obter_logo_larg(u, 380.0f) : 0;
       if (tl && tex_aspecto(u) > 0.0f) { h.logo = tl; h.logoAsp = tex_aspecto(u); h.logoEscuro = tex_marca_escura(u); } }
+    if (heroAcoesTv() && !h.semBotao && aT > 0.25f) {
+      const float botaoH = NV_HERO_BOTAO_COMPACTO_H;
+      const float yBotao = h.base - botaoH;
+      GfxRect bp = { M6_X, yBotao, heroBotaoLargura(rotPlay, botaoH, h.playIcone), botaoH };
+      heroAcaoAlvoDefinir(HERO_ACAO_PLAY, bp, 1);
+      if (h.rotuloLista && h.rotuloLista[0]) {
+        GfxRect bls = { bp.x + bp.w + BOTAO_GAP, yBotao,
+                        heroBotaoLargura(rotLista, botaoH, 0), botaoH };
+        heroAcaoAlvoDefinir(HERO_ACAO_LISTA, bls, 1);
+      }
+    }
     m6_hero_coluna(&h);
     { int p = heroPosDe(heroIntencao());
       m6_pager(heroNLista(), p < 0 ? 0 : p, aT, m6_dinamica() ? 470.0f + r.y : 488.0f); }
@@ -7582,11 +7603,13 @@ static void desenhaHero(Uint32 agora, float saida) {
           heroBotaoLuzDesenhar(cap, rot, iconePlay ? NULL : "pl_chevron-right",
                                btnFoco && (!acoesTv || heroAcao == HERO_ACAO_PLAY),
                                aBtn, lc, iconePlay);
+          heroAcaoAlvoDefinir(HERO_ACAO_PLAY, cap, aBtn > 0.25f);
           if (rotLista) {
             GfxRect capLista = { cap.x + cap.w + BOTAO_GAP, by,
                                  heroBotaoLuzLargura(rotLista), 64.0f };
             heroBotaoLuzDesenhar(capLista, rotLista, heroNaLista(ci) ? "check" : "mais",
                                  focoHero && heroAcao == HERO_ACAO_LISTA, aBtn, lc, 0);
+            heroAcaoAlvoDefinir(HERO_ACAO_LISTA, capLista, aBtn > 0.25f);
           }
           if (btnFoco) {
             int p = heroPosDe(heroIntencao());
@@ -7601,9 +7624,12 @@ static void desenhaHero(Uint32 agora, float saida) {
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
         heroBotaoDesenhar(bt, rot, btnFoco && (!acoesTv || heroAcao == HERO_ACAO_PLAY),
                           aBtn, iconePlay);
-        if (rotLista)
+        heroAcaoAlvoDefinir(HERO_ACAO_PLAY, bt, aBtn > 0.25f);
+        if (rotLista) {
           heroBotaoDesenhar(bl, rotLista, focoHero && heroAcao == HERO_ACAO_LISTA,
                             aBtn, 0);
+          heroAcaoAlvoDefinir(HERO_ACAO_LISTA, bl, aBtn > 0.25f);
+        }
 
         // PONTOS DE PAGINA no lugar do "1 / 10" (dono, 06/10): no canto
         // direito, na altura do botao. Esquerda/direita do controle continuam
@@ -7675,6 +7701,11 @@ static void ponteiroHero(int a, int b) {
   focoHero = 1;
   heroUltTecla = SDL_GetTicks();
   sairPerguntadoEm = 0;
+}
+static void ponteiroHeroAcao(int acao, int b) {
+  (void)b;
+  ponteiroHero(0, 0);
+  if (acao == HERO_ACAO_PLAY || acao == HERO_ACAO_LISTA) heroAcao = acao;
 }
 #ifdef NV_TOUCH_UI
 static int ponteiroSocialFileira;
@@ -10461,6 +10492,7 @@ static void home_desenhar_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   memset(retAlvoOk, 0, sizeof retAlvoOk);
 #endif
+  memset(heroAcaoAlvoOk, 0, sizeof heroAcaoAlvoOk);
   if (querHero) {
     gfx_opacidade_grupo = !layout_desktop_ativo() && palcoFundoModo == PALCO_ATUAL ? palcoFundoAlpha : 1.0f;
     desenhaHero(agora, pd);
@@ -10486,6 +10518,12 @@ static void home_desenhar_(Uint32 agora) {
                     ponteiroHero,
 #endif
                     NULL, 0, 0);
+    if (heroAcoesTv())
+      for (int i = 0; i < 2; i++)
+        if (heroAcaoAlvoOk[i])
+          ponteiro_alvo(heroAcaoAlvo[i].x, heroAcaoAlvo[i].y,
+                        heroAcaoAlvo[i].w, heroAcaoAlvo[i].h,
+                        ponteiroHeroAcao, NULL, i, 0);
 #ifdef NV_TOUCH_UI
     // Os botoes do destaque em pe ficam por cima do alvo amplo dele.
     for (int i = 0; i < RET_N; i++)
