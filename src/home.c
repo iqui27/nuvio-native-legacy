@@ -675,7 +675,7 @@ static Uint32 heroUltTecla;
 // HERO_LISTA_MAX e so a capacidade do vetor.
 static int heroListaN(void) { return ajustes_hero_lista(); }
 static int heroAtual = 0, heroAnterior = 0;
-static int heroAcoesTv(void) { return layout_tv_ativo(); }
+static int heroAcoesTv(void) { return layout_tv_ativo() && ajustes_hero_ligado(); }
 static int heroTocarDireto(const CatItem *ci) {
   return ci && (strcmp(ci->tipo, "series") || ci->episodio > 0);
 }

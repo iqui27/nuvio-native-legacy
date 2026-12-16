@@ -102,6 +102,15 @@ static void testarAcoesHeroTv(void) {
   assert(!strcmp(rot, "Ver título"));
 
   assert(heroAcoesTv());
+  assert(ajustes_shot_valor("heroSectionEnabled", 1));
+  assert(!heroAcoesTv());
+  heroAcao = HERO_ACAO_LISTA;
+  chamouSalvos = chamouAtividade = chamouRemoto = chamouBiblioteca = chamouAviso = 0;
+  okHero();
+  assert(home_pediu_abrir() == 1 && chamouSalvos == 0 && chamouBiblioteca == 0);
+  assert(ajustes_shot_valor("heroSectionEnabled", 0));
+  assert(heroAcoesTv());
+  heroAcao = HERO_ACAO_PLAY;
   teclaHero(SDL_KEYDOWN, SDLK_RIGHT);
   assert(heroAcao == HERO_ACAO_LISTA);
   teclaHero(SDL_KEYDOWN, SDLK_LEFT);
