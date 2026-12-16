@@ -278,6 +278,13 @@ char *rede_baixar_trecho(const char *url, int segundos, long ini, long fim,
 char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal);
+/* Igual a rede_baixar_trecho_st, com os cabecalhos exigidos pela fonte
+ * (behaviorHints do addon). Um cabecalho Range do chamador nunca substitui o
+ * intervalo pedido aqui. */
+char *rede_baixar_trecho_st_cab(const char *url, int segundos, const char *const *cabecalhos,
+                                long long ini, long long fim,
+                                long *tam, int *status, int *erro,
+                                char *final, unsigned tamFinal);
 
 // Teto de pedido aprendido para o host de `url` (esquema, host e porta), em
 // bytes; 0 = o host nunca cortou um Range nesta sessao. Um host que corta e

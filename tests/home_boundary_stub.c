@@ -13,6 +13,8 @@ __attribute__((weak)) float gfx_escala_txt(void) { return 1.0f; }
 __attribute__((weak)) float gfx_escala_tela_txt(void) { return 1.0f; }
 __attribute__((weak)) float gfx_escala_txt_entrar(void) { return scale; }
 __attribute__((weak)) float gfx_poster_k(void) { return 1.0f; }
+__attribute__((weak)) int layout_modo_mobile(void) { return 0; }
+__attribute__((weak)) int sensesofa_ativo(void) { return 0; }
 __attribute__((weak)) unsigned addons_versao(void) { return 0; }
 __attribute__((weak)) int contalib_tem_conta(void) { return 0; }
 __attribute__((weak)) int trakt_ativo(void) { return 0; }
@@ -94,3 +96,24 @@ __attribute__((weak)) int desc_catalogos_fora(void) { return 0; }
 // O OK da Home marca de onde o cartaz saiu (farolsinal.c, fora destes fixtures).
 #include "farolsinal.h"
 __attribute__((weak)) void farolsinal_origem(const CatItem *ci, int origem) { (void)ci; (void)origem; }
+
+// Local YouTube trailer resolver boundary (traileryt.c / trailerfonte.c).
+#include "traileryt.h"
+__attribute__((weak)) int  trailerfonte_yt_local(void) { return 0; }
+__attribute__((weak)) void traileryt_sondar(void) {}
+__attribute__((weak)) void traileryt_pedir(const char *ytId, const char *lang, int maxHeight) {
+  (void)ytId; (void)lang; (void)maxHeight;
+}
+__attribute__((weak)) const char *traileryt_url(const char *ytId, int *tipo) {
+  (void)ytId; if (tipo) *tipo = TRYT_TIPO_DESCONHECIDO; return NULL;
+}
+__attribute__((weak)) int  traileryt_respondeu(const char *ytId) { (void)ytId; return 1; }
+__attribute__((weak)) void traileryt_falhou_url(const char *url) { (void)url; }
+__attribute__((weak)) void extras_trailer_audio_iso(char *dst) { if (dst) dst[0] = 0; }
+__attribute__((weak)) void extras_hero_trailer_pedir(const char *imdb, int serie, long tmdbId) {
+  (void)imdb; (void)serie; (void)tmdbId;
+}
+__attribute__((weak)) int  extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap) {
+  (void)imdb; if (dst && cap) dst[0] = 0; return 0;
+}
+__attribute__((weak)) int  extras_hero_trailer_idioma_preferido(const char *imdb) { (void)imdb; return 0; }

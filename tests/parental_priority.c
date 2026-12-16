@@ -61,6 +61,12 @@ int main(void) {
   video.duracao = 7200; video.pos = 30;
   video_simular(&video);
 
+  // Pure F11-17/18 guide contract: 520 px width, 6 s window, <= 45 s admission.
+  assert(PLRGUIA_LARG_PX == 520.0f);
+  assert(PLRGUIA_JANELA_MS == 6000u && PLRGUIA_ADMISSAO_MS == 45000u);
+  assert(plrguia_admitir(45000u, 4) && !plrguia_admitir(45001u, 4) && !plrguia_admitir(0u, 0));
+  assert(plrguia_ativa(5999u) && !plrguia_ativa(6000u));
+
   // Ordinary requests cannot replace the guide in either submission order.
   opening();
   PlrIlhaPedido ordinary = {0}; ordinary.texto = "Ordinary"; ordinary.aberta = 1;
@@ -108,7 +114,7 @@ int main(void) {
   temPed = 0;
   erroFonte = 1;
   now += 20; player_desenhar(now);
-  assert(temPed && ped.corpo == corpoErro && !ped.baixa);
+  assert((temCen && cen.corpo == corpoErro && !temPed) || (temPed && ped.corpo == corpoErro && !ped.baixa));
   plrilha_desenhar(now); assert(!plrilha_baixa_visivel());
 
   // A covering layer also pauses the guide, even before its first visible frame.

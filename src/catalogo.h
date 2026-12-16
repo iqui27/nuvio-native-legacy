@@ -213,10 +213,11 @@ typedef struct {
   // episodios.txt e texto, campo a campo — ambos leem o que sabem ler.
   int  nota;
   int  notaImdb;       // Episode IMDb rating x10; 0 = unknown, separate from TMDB.
-  // O ID DO VIDEO como o /meta o publicou ("kitsu:41370:5", "tt123:1:2"). E com
-  // ele que se pede fonte (/stream/series/<id>.json): o addon de anime tem id
-  // proprio por episodio, e montar "<titulo>:<T>:<E>" na mao so acerta no IMDb.
-  // Vazio = o meta nao trouxe; ver cat_id_stream.
+  // O ID DO VIDEO como o /meta o publicou quando cabe ("kitsu:41370:5",
+  // "tt123:1:2"); acima de 63 bytes vira o apelido estavel de idcanal.c. E com
+  // ele que se pede fonte (/stream/series/<id>.json): addons.c expande o
+  // apelido de volta ao id publicado antes de montar a URL. Vazio = o meta
+  // nao trouxe; ver cat_id_stream.
   char vid[64];
   // O MESMO EPISODIO NO TMDB (2.0.3): id da serie e o par temporada/episodio
   // que casou em /tv/<id>/season/<n> (desc_tmdb_notas_temporada_ex). 0 = o
@@ -232,6 +233,18 @@ typedef struct {
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
   CatServidorUserData servidorUserData;
   unsigned char filler, recap;
+  // O MESMO par (temporada, episodio) veio publicado mais de uma vez no /meta
+  // com ids DIFERENTES — o addon se contradiz e nenhum formato pode ser
+  // inferido a partir dai. So anotacao: o id explicito escolhido (o primeiro)
+  // e a deduplicacao nao mudam. Duplicata identica nao marca.
+  unsigned char vidFormatoConflito;
+  // O id original do /meta era MAIOR que vid[] — medido no parser com o
+  // valor decodificado ainda inteiro, nao adivinhado pelo buffer cheio. A
+  // copia visivel NAO e o id publicado: normalmente e o apelido estavel de
+  // idcanal.c, que addons.c expande no /stream/ (so vira corte legado se a
+  // tabela falhar). Id completo de exatamente 63 bytes NAO marca: cabe
+  // inteiro e e evidencia normal.
+  unsigned char vidClipado;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);

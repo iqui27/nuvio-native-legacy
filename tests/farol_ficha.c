@@ -265,6 +265,11 @@ static void testarGeneroDoisFormatos(void) {
   assert(farolficha_ler_item(&ci, &f) == 1);
   assert(f.nGenero == 1 && f.genero[0] == (int32_t)mapa_hash_nome("Drama"));
 
+  // Catala: o ponto medio de "Pel·lícula" e letra interna, nao separador.
+  snprintf(ci.genero, sizeof ci.genero, "Pel·lícula \xc2\xb7 Crime");
+  assert(farolficha_ler_item(&ci, &f) == 1);
+  assert(f.nGenero == 1 && f.genero[0] == (int32_t)mapa_hash_nome("Crime"));
+
   // Rotulo sozinho (o Trakt grava assim na watchlist): nenhum genero.
   snprintf(ci.genero, sizeof ci.genero, "Programa de TV");
   assert(farolficha_ler_item(&ci, &f) == 1);

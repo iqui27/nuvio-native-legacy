@@ -100,8 +100,8 @@ int main(void) {
 
   abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
   pronto = 1; ack = -1; quadro(); quadro();
-  assert(buscas == 1 && fabs(posicao - 612) < .01); player_encerrar();
-  puts("ok preparacao recusada recua a um seek normal");
+  assert(buscas == 1 && fabs(posicao - 612.345) < .0001); player_encerrar();
+  puts("ok preparacao recusada recua a um seek exato em segundos");
 
   n = buscas;
   // O fio de "Continuar assistindo" (catalogo.c) refaz a fileira sozinho depois

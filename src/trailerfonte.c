@@ -24,6 +24,22 @@ static int imdbTizen = -1;   // -1: o que a build diz (NV_REC_URL)
 void trailerfonte_definir_imdb_tizen(int sim) { imdbTizen = sim ? 1 : 0; }
 int  trailerfonte_imdb_tizen(void) { return imdbTizen >= 0 ? imdbTizen : NV_REC_URL[0] != 0; }
 
+static int ytLocal = 0;
+void trailerfonte_definir_yt_local(int sim) {
+#if defined(_MSC_VER)
+  ytLocal = sim ? 1 : 0;
+#else
+  __atomic_store_n(&ytLocal, sim ? 1 : 0, __ATOMIC_RELEASE);
+#endif
+}
+int  trailerfonte_yt_local(void) {
+#if defined(_MSC_VER)
+  return ytLocal;
+#else
+  return __atomic_load_n(&ytLocal, __ATOMIC_ACQUIRE);
+#endif
+}
+
 static int existe(int fonte, int tizen) {
   switch (fonte) {
     case TRF_APPLE:   return 1;
@@ -37,7 +53,7 @@ static int existe(int fonte, int tizen) {
 #if defined(NV_VIDAA) && !defined(NV_UM_FIO)
       return 0;  // mt build: YouTube iframe falha com COEP isolado
 #else
-      return tizen;  // Tizen e VIDAA st: YouTube habilitado
+      return tizen || trailerfonte_yt_local();  // Tizen/VIDAA st ou resolver local nativo
 #endif
     default:          return 0;
   }
@@ -118,7 +134,10 @@ static TrailerDecisao escolherNaOrdem(const int *ordem, int n, const TrailerCand
   if (n > 1 && c->youtubeIdiomaPreferido)
     for (i = 0; i < n; i++) if (ordem[i] == TRF_YOUTUBE) {
       if (c->youtubeIdiomaPreferido < 0) return TRF_ESPERA;
-      if (!c->youtube || !c->youtube[0]) break;
+      if (!c->youtube || !c->youtube[0]) {
+        if (!c->youtubeRespondeu) return TRF_ESPERA;
+        break;
+      }
       if (url) *url = c->youtube;
       if (qual) *qual = TRF_YOUTUBE;
       return TRF_ABRE;

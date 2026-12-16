@@ -88,6 +88,28 @@ static int proximoTeste = 1;
 int ajustes_cw_proximo(void) { return proximoTeste; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }
+// Esta bancada nao exercita a importacao de notas do Farol; sem o modulo,
+// a sincronizacao opcional fica desligada sem esconder o fluxo de CW/testado.
+int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                               unsigned long long contaSig,
+                               char *cursorOut, size_t cursorCap,
+                               int *completoOut) {
+  (void)perfil; (void)origem; (void)contaSig; (void)cursorOut; (void)cursorCap; (void)completoOut;
+  return 0;
+}
+int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                              const FarolNotaSync *itens, int n) {
+  (void)perfil; (void)sessao; (void)itens; (void)n;
+  return 1;
+}
+int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                 FarolNotaOrigem origem,
+                                 unsigned long long contaSig,
+                                 const char *cursor, int completo) {
+  (void)perfil; (void)sessao; (void)origem; (void)contaSig; (void)cursor; (void)completo;
+  return 1;
+}
+void farol_gosto_atualizado_fundo(void) {}
 static const char *tokenAtual = "";
 const char *simklauth_token(void) { return tokenAtual; }
 int simklauth_token_perfil(int perfil, char *dst, size_t tam) {
@@ -169,7 +191,7 @@ static const char *PLAYBACK =
   "\"slug\":\"inception\",\"tmdb\":\"27205\",\"imdb\":\"tt1375666\"}}},"
   "{\"id\":125,\"progress\":30,\"paused_at\":\"2024-01-14T09:00:00Z\",\"type\":\"episode\","
   "\"episode\":{\"season\":1,\"number\":40,\"tvdb_season\":2,\"tvdb_number\":3},"
-  "\"anime\":{\"title\":\"Attack on Titan\",\"ids\":{\"mal\":16498,\"imdb\":\"tt2560140\"}}},"
+  "\"anime\":{\"title\":\"Attack on Titan\",\"ids\":{\"mal\":16498,\"simkl\":98765,\"imdb\":\"tt2560140\"}}},"
   "{\"id\":126,\"progress\":20,\"paused_at\":\"2024-01-13T09:00:00Z\",\"type\":\"episode\","
   "\"episode\":{\"season\":1,\"number\":7},"
   "\"anime\":{\"title\":\"So AniDB\",\"ids\":{\"mal\":1,\"imdb\":\"tt0000001\"}}},"
@@ -214,8 +236,17 @@ static const char *PTW_SERIES =
 static const char *PTW_ANIME =
   "{\"anime\":[{\"status\":\"plantowatch\","
   "\"anime\":{\"title\":\"Frieren\",\"year\":2023,"
-  "\"ids\":{\"mal\":52991,\"imdb\":\"tt22248376\"}}}]}";
+  "\"ids\":{\"mal\":52991,\"imdb\":\"tt22248376\"}}},"
+  // #714: Cyberpunk em Plan to Watch MAS com a T1 vista — historico no
+  // proprio titulo (last_watched_at) e T2E1 como next_to_watch.
+  "{\"status\":\"plantowatch\",\"next_to_watch\":\"S02E01\","
+  "\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+  "\"anime\":{\"title\":\"Cyberpunk\",\"ids\":{\"imdb\":\"tt12590266\"}}}]}";
 static const char *FEITO_ANIME = "{\"anime\":[]}";
+// Cenario de lotacao: a fatia pode ser trocada por uma resposta inflada.
+static const char *PTW_SERIES_OVR, *PTW_ANIME_OVR;
+static const char *ptwSeriesAtiva(void) { return PTW_SERIES_OVR ? PTW_SERIES_OVR : PTW_SERIES; }
+static const char *ptwAnimeAtiva(void) { return PTW_ANIME_OVR ? PTW_ANIME_OVR : PTW_ANIME; }
 // Titles on hold, dropped, or shows completed: empty unless a test fills them.
 static const char *HOLD = "{}", *DROPPED = "{}", *FEITO_SERIES = "{}";
 static const char *WATCHED_HISTORY =
@@ -288,9 +319,9 @@ static char *bibliotecaFalsa(void) {
   // a test puts a title there to move it out of watching.
   struct { const char *corpo, *estado; } fontes[3][8] = {
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { FEITO_SERIES, "completed" },
-      { WATCHING, "watching" }, { PTW_SERIES, "plantowatch" }, { WATCHED_HISTORY, NULL } },
+      { WATCHING, "watching" }, { ptwSeriesAtiva(), "plantowatch" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { WATCHING_ANIME, "watching" },
-      { PTW_ANIME, "plantowatch" }, { FEITO_ANIME, "completed" }, { WATCHED_HISTORY, NULL } },
+      { ptwAnimeAtiva(), "plantowatch" }, { FEITO_ANIME, "completed" }, { WATCHED_HISTORY, NULL } },
     { { HOLD, "hold" }, { DROPPED, "dropped" }, { PTW_FILMES, "plantowatch" },
       { WATCHED_HISTORY, NULL } } };
   size_t tam = 32;
@@ -502,12 +533,12 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   }
   if (!strcmp(r, "/sync/all-items/shows/watching"))     { batidas[2]++; return strdup(WATCHING); }
   if (!strcmp(r, "/sync/all-items/movies/plantowatch")) { batidas[3]++; return strdup(PTW_FILMES); }
-  if (!strcmp(r, "/sync/all-items/shows/plantowatch"))  { batidas[4]++; return strdup(PTW_SERIES); }
+  if (!strcmp(r, "/sync/all-items/shows/plantowatch"))  { batidas[4]++; return strdup(ptwSeriesAtiva()); }
   // Anime e um terceiro tipo: /anime/<estado>, raiz "anime".
   if (!strncmp(r, "/sync/all-items/anime/", 22)) {
     batidas[8]++;
     if (!strcmp(r, "/sync/all-items/anime/watching"))    return strdup(WATCHING_ANIME);
-    if (!strcmp(r, "/sync/all-items/anime/plantowatch")) return strdup(PTW_ANIME);
+    if (!strcmp(r, "/sync/all-items/anime/plantowatch")) return strdup(ptwAnimeAtiva());
     if (!strcmp(r, "/sync/all-items/anime/completed"))   return strdup(FEITO_ANIME);
   }
   batidas[7]++;
@@ -632,7 +663,7 @@ static void leitores(void) {
   n = simkl_ler_plantowatch(PTW_SERIES, 1, v, 12);
   assert(n == 2 && !strcmp(v[0].imdb, "tt2788316") && !strcmp(v[0].tipo, "series"));
   n = simkl_ler_plantowatch(PTW_ANIME, 1, v, 12);
-  assert(n == 1 && !strcmp(v[0].imdb, "tt22248376") && !strcmp(v[0].tipo, "series"));
+  assert(n == 2 && !strcmp(v[0].imdb, "tt22248376") && !strcmp(v[0].tipo, "series"));
   OK("plantowatch: filmes, series e anime com naLista");
 }
 
@@ -643,16 +674,21 @@ static void retomada(void) {
   n = simkl_continuar(v, 12);
   // 3 pausados + Frieren (anime) + Severance (a seguir). Breaking Bad do
   // watching NAO entra de novo: a serie ja esta pausada no S01E05.
-  assert(n == 6);
-  int frieren = 0, severance = 0, paused = 0;
+  assert(n == 7);
+  int frieren = 0, severance = 0, paused = 0, cyber = 0, shogun = 0;
   for (i = 0; i < n; i++) {
     assert(strncmp(v[i].imdb, "tt0903747:1:6", 13));
     if (i) assert(v[i - 1].retomadoMs >= v[i].retomadoMs);
     frieren += !strcmp(v[i].imdb, "tt22248376:3:4") && !strcmp(v[i].tipo, "series");
     severance += !strcmp(v[i].imdb, "tt11280740:2:3");
     paused += !strcmp(v[i].imdb, "tt1375666");
+    cyber += !strcmp(v[i].imdb, "tt12590266:2:1");
+    shogun += !strncmp(v[i].imdb, "tt2788316", 9);
   }
   assert(frieren == 1 && severance == 1 && paused == 1);
+  // #714: plantowatch COM historico entra no episodio certo (T2E1); SEM
+  // historico (Shogun) continua fora da retomada.
+  assert(cyber == 1 && shogun == 0);
   assert(simkl_e_a_seguir("tt22248376:3:4"));
   assert(simkl_e_a_seguir("tt11280740:2:3"));
   assert(!simkl_e_a_seguir("tt1375666"));
@@ -665,14 +701,14 @@ static void retomada(void) {
 
   // Atividades iguais: nada de playback nem biblioteca de novo.
   n = simkl_continuar(v, 12);
-  assert(n == 6 && batidas[0] == 2 && batidas[1] == 1 && batidas[9] == 1);
+  assert(n == 7 && batidas[0] == 2 && batidas[1] == 1 && batidas[9] == 1);
   // Atividade nova: a biblioteca e o playback de novo.
   // The fake answers the date_from delta with its whole library (batidas[9]
   // counts it too), whose items have no Simkl ID and repeat across lists:
   // the merge cannot tell them apart, so the library is downloaded again.
   snprintf(atividades, sizeof atividades, "{\"all\":\"2024-01-21T00:00:00Z\"}");
   n = simkl_continuar(v, 12);
-  assert(n == 6 && batidas[0] == 3 && batidas[1] == 2 && batidas[10] == 1 && batidas[9] == 3);
+  assert(n == 7 && batidas[0] == 3 && batidas[1] == 2 && batidas[10] == 1 && batidas[9] == 3);
   assert(batidas[2] == 0 && batidas[8] == 0);
   OK("retomada: /sync/activities igual nao baixa a biblioteca de novo");
 
@@ -696,6 +732,67 @@ static void retomada(void) {
   assert(batidas[6] == 1 && !strcmp(ultimaRota, "/sync/playback/124"));
   assert(simkl_playback_remover("tt9999999") == 0);   // nao veio do Simkl
   OK("tirar da retomada: DELETE /sync/playback/124");
+}
+
+static void retomadaDupAlias(void) {
+  // Regressao pos-#714 (comentario do PR 1136): o playback de Attack on Titan
+  // traz imdb E simkl; o plantowatch traz SO o mesmo simkl — e o mesmo anime.
+  // Nao pode entrar duplicado: so o episodio pausado, com o progresso dele.
+  static const char *ptwAlias =
+    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    "\"next_to_watch\":\"S02E04\",\"anime\":{\"title\":\"Attack on Titan\","
+    "\"ids\":{\"simkl\":98765}}},"
+    // Controle: obra DISTINTA so com simkl tem de continuar entrando.
+    "{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-15T20:00:00Z\","
+    "\"next_to_watch\":\"S01E02\",\"anime\":{\"title\":\"Outra Obra\","
+    "\"ids\":{\"simkl\":55555}}}]}";
+  CatItem v[12];
+  int n, i, pausado = 0, dup = 0, outra = 0;
+  PTW_ANIME_OVR = ptwAlias;
+  memset(batidas, 0, sizeof batidas);
+  n = simkl_continuar(v, 12);
+  PTW_ANIME_OVR = NULL;
+  assert(n > 0 && n <= 12);
+  for (i = 0; i < n; i++) {
+    if (!strcmp(v[i].imdb, "tt2560140:2:3")) {
+      pausado++;
+      assert(v[i].progresso == 30); // o progresso real do pause sobrevive
+    }
+    if (!strncmp(v[i].imdb, "simkl:98765", 11)) dup++;
+    if (!strncmp(v[i].imdb, "simkl:55555", 11)) outra++;
+  }
+  assert(pausado == 1); // uma so entrada para o anime
+  assert(dup == 0);     // a sugestao duplicada nao entra
+  assert(outra == 1);   // obra distinta so com simkl segue entrando
+}
+
+static void retomadaCheia(void) {
+  // Achado da revisao: 64 (= SMK_PLAY_MAX) nunca-iniciados VALIDOS na frente nao
+  // podem impedir quem tem historico de entrar — com o filtro dentro do
+  // parse, eles nao consomem slot nem teto.
+  static char grande[64 * 200 + 512];
+  CatItem v[12];
+  int n, i, profundo = 0, nunca = 0;
+  char *w = grande;
+  w += sprintf(w, "{\"shows\":[");
+  for (i = 0; i < 64; i++) // SMK_PLAY_MAX: teto interno de simkl.c
+    w += sprintf(w, "%s{\"status\":\"plantowatch\",\"next_to_watch\":\"S01E01\","
+      "\"show\":{\"title\":\"Nunca%d\",\"ids\":{\"imdb\":\"tt77%04d\"}}}",
+      i ? "," : "", i, 100 + i);
+  sprintf(w, ",{\"status\":\"plantowatch\",\"next_to_watch\":\"S02E01\","
+    "\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    "\"show\":{\"title\":\"Profundo\",\"ids\":{\"imdb\":\"tt12590299\"}}}]}");
+  PTW_SERIES_OVR = grande;
+  memset(batidas, 0, sizeof batidas);
+  n = simkl_continuar(v, 12);
+  PTW_SERIES_OVR = NULL;
+  assert(n > 0 && n <= 12);
+  for (i = 0; i < n; i++) {
+    profundo += !strcmp(v[i].imdb, "tt12590299:2:1");
+    nunca += !strncmp(v[i].imdb, "tt77", 4);
+  }
+  assert(profundo == 1); // o titulo com historico no fundo da fatia entra
+  assert(nunca == 0);    // e nenhum nunca-iniciado vem junto
 }
 
 static void maisMenos(void) {
@@ -734,9 +831,9 @@ static void maisMenos(void) {
 
   // O Plan to Watch lido da rede alimenta a guarda do "-".
   memset(batidas, 0, sizeof batidas);
-  // Dune + Shogun + Repetido. Frieren (anime) tem o MESMO imdb de Repetido:
-  // baixado, mas entra uma vez so.
-  assert(simkl_plantowatch(v, 12) == 3);
+  // Dune + Shogun + Repetido + Cyberpunk. Frieren (anime) tem o MESMO imdb de
+  // Repetido: baixado, mas entra uma vez so.
+  assert(simkl_plantowatch(v, 12) == 4);
   // From the library: no movies/shows/anime plantowatch request.
   assert(batidas[3] == 0 && batidas[4] == 0 && batidas[8] == 0);
   assert(v[0].naLista && v[1].naLista && v[2].naLista);
@@ -1267,6 +1364,10 @@ int main(int argc, char **argv) {
   OK("o token nunca aparece no stdout do modulo");
   assert(deltaContado);
   OK("delta: the log counts the delta's items, a new one included");
+  // Por ultimo: a resposta inflada fica no cache sem afetar os demais cenarios.
+  retomadaDupAlias();
+  retomadaCheia();
+  OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
   printf("simkl_cw: tudo ok\n");
   return 0;
 }

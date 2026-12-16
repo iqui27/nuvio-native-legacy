@@ -51,6 +51,14 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "artereserva.h"
 #include "artefontes.h"
 #include "idbase.h"
+#include "idcanal.h"
+// Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
+// tabela de ids longos. Nos builds reais src/idcanal.c forte vence esta
+// definicao fraca; sem ele o parser conserva o recorte legado em vez de
+// quebrar a ligacao de dezenas de harnesses antigos.
+__attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
+  (void)id; (void)dst; (void)n; return 0;
+}
 #include "cwfrente.h"
 #include "servidores.h"
 #include "plex.h"
@@ -8487,6 +8495,29 @@ static int metaArquivosCompativeis(const char *arquivos, const char *catalogo) {
 // (parsearEpisodios) e a recomposicao de uma temporada (parsearUmaTemporada)
 // publicarem os mesmos campos — era o caminho reduzido que derrubava vid e o
 // resto ao completar uma aba (#787).
+// O id do video INTEIRO, decodificado, sem limite fixo: o buffer e
+// dimensionado pelo proprio span do valor no JSON (os escapes so encolhem),
+// entao nada se perde nem no byte 255 nem adiante. NULL = sem id ou sem memoria.
+static char *epVideoIdCompleto(const char *p, const char *f) {
+  const char *v = js_valor_raiz_em(p, f, "id");
+  const char *ve;
+  char *buf;
+  size_t cap;
+  if (!v || *v != '"') return NULL;
+  // fim do texto JSON: fecha na aspa nao escapada (js_fim nao serve para
+  // valor string solto)
+  for (ve = v + 1; *ve; ve++) {
+    if (*ve == '\\') { if (ve[1]) ve++; continue; }
+    if (*ve == '"') { ve++; break; }
+  }
+  if (ve <= v + 1) return NULL;
+  cap = (size_t)(ve - v) + 2;
+  buf = malloc(cap);
+  if (!buf) return NULL;
+  if (!js_texto_raiz_em(p, f, "id", buf, cap)) { free(buf); return NULL; }
+  return buf;
+}
+
 static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   char d[24] = "";
   { double rating = js_num(p, f, "imdbRating", 0.0);
@@ -8499,7 +8530,24 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   // O id do video (cat_id_stream): e ele que se manda aos addons de fonte
   // quando o titulo nao e do IMDb. Addon que usa "title" no lugar de "name"
   // (o Kitsu) tambem tem o nome lido.
-  js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+  // Mede o valor DECODIFICADO inteiro antes de copiar: so assim se distingue
+  // com certeza um id completo de 63 bytes de um maior no mesmo prefixo —
+  // depois da copia os dois seriam indistinguishable. O que passa de vid[]
+  // NAO e cortado: usa o mesmo apelido estavel dos ids longos de canal
+  // (idcanal.c), que addons.c expande de volta ao montar o /stream/.
+  { char *vidCompleto = epVideoIdCompleto(p, f);
+    if (vidCompleto) {
+      size_t nVid = strlen(vidCompleto);
+      if (nVid < sizeof e->vid) memcpy(e->vid, vidCompleto, nVid + 1);
+      else {
+        e->vidClipado = 1;
+        if (!idcanal_curto(vidCompleto, e->vid, sizeof e->vid))
+          // Sem lugar na tabela, a copia legada cortada ainda e melhor que
+          // perder o episodio inteiro — mas jamais e evidencia de formato.
+          js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+      }
+      free(vidCompleto);
+    } else js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid); }
   if (!nome[0]) js_texto_raiz_em(p, f, "title", nome, sizeof nome);
   if(cat_nome_episodio_arquivo(nome)) {
     char alternativo[1024] = "";
@@ -8532,9 +8580,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
   const char *p = metaContarEpisodios(corpo, NULL) ? js_array(corpo, NULL, "videos") : NULL;
   EpSet set = { 0 };
   if (!eps || max <= 0) return 0;
+  char **vidCrus;
   parAmbiguo = malloc((size_t)max * 2);
   if (!parAmbiguo) return 0;
   memset(parAmbiguo, 0, (size_t)max * 2);
+  vidCrus = calloc((size_t)max, sizeof *vidCrus);   // ids originais completos por episodio
   while (p) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
@@ -8546,6 +8596,31 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
     if (t >= 0 && !novo)
       for (int i = 0; i < n; i++)
         if (eps[i].temporada == t && eps[i].episodio == ne) {
+          // Duplicata com id DIFERENTE: o addon se contradiz para este par.
+          // Nada muda no id escolhido nem na deduplicacao — so se anota a
+          // contradicao, para que nenhum formato seja inferido dela.
+          // Duplicata identica (mesmo id) nao e contradicao.
+          { char *vidDup = epVideoIdCompleto(p, f);
+            // A comparacao e EXATA, dos originais decodificados completos:
+            // copias clipadas ou hashes de buffer fixo nao distinguem
+            // "canonico de 63 bytes" de "mesmo prefixo + sufixo", nem ids que
+            // so divergem depois do byte 255 — e o resultado nao pode
+            // depender de qual dos dois veio primeiro. Duplicata sem id NAO e
+            // contradicao (publicacao incompleta, nao divergente) — mas o
+            // primeiro id NAO VAZIO vira a referencia da comparacao, senao
+            // entradas posteriores divergentes entre si passariam sem cotejo
+            // quando a primeira publicacao do par veio vazia.
+            if (vidDup) {
+              if (vidDup[0] && vidCrus) {
+                if (vidCrus[i] && vidCrus[i][0]) {
+                  if (strcmp(vidDup, vidCrus[i])) eps[i].vidFormatoConflito = 1;
+                  free(vidDup);
+                } else {
+                  free(vidCrus[i]);
+                  vidCrus[i] = vidDup;   // referencia adotiva: nao altera o id explicito
+                }
+              } else free(vidDup);
+            } }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;
           } else if (!parAmbiguo[i] && eps[i].tvdbEp <= 0 && tvdb > 0)
@@ -8562,6 +8637,7 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       e->episodio = ne;
       e->tvdbEp = tvdb;
       epVideoPreencher(e, p, f);
+      if (vidCrus) vidCrus[n] = epVideoIdCompleto(p, f);
       n++;
     }
     p = js_prox(f);
@@ -8602,6 +8678,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       w++;
     }
     n = w;
+  }
+  if (vidCrus) {
+    int kc;
+    for (kc = 0; kc < max; kc++) free(vidCrus[kc]);
+    free(vidCrus);
   }
   free(parAmbiguo);
   return n;

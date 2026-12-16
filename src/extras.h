@@ -247,6 +247,9 @@ int extras_trailer_metadados(int i, int *oficial, int *temporada);
 const char *extras_trailer_miniatura(int i);
 // Abre o trailer no app nativo (browser/YouTube). Sem retorno.
 void        extras_trailer_abrir(int i);
+// Abre uma URL canonica do YouTube no app/navegador da plataforma. Devolve 1
+// quando o pedido foi entregue fora; 0 quando esta plataforma nao tem saida.
+int         extras_youtube_abrir_url(const char *url);
 
 // Busca somente `videos` do TMDB para o trailer do hero. Esta fila e separada
 // dos extras da pagina de detalhe: trocar o destaque nao limpa creditos,

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "rewatch.h"
+#include "farol.h"
 #define NV_DUBLE_SESSAO
 #include "perfisessao.h"
 __attribute__((weak)) int rewatch_n_ativas(void) { return 0; }
@@ -43,3 +44,12 @@ __attribute__((weak)) char *rede_baixar_st(const char *u,int t,const char *const
 // MDBList (#762): sem extras.c no fixture, a chave nunca existe — desc_colecao_inicial
 // trata como lista nao pronta, como num aparelho sem a chave configurada.
 __attribute__((weak)) int extras_mdblist_chave(char *dst, unsigned n) { (void)dst;(void)n;return 0; }
+// Fixtures de descoberta nao montam o Farol; a ausencia dele nao pode impedir
+// a regra de catalogo/Continuar assistindo que esta sob teste.
+__attribute__((weak)) int farol_ativo(void) { return 0; }
+__attribute__((weak)) unsigned farol_selo(void) { return 0; }
+__attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave) { (void)chave; return 0; }
+__attribute__((weak)) void farol_home_fileiras(CatItem *lote, int *n, int cap,
+                                               CatFileira *fils, int *nFils, int capFils) {
+  (void)lote; (void)n; (void)cap; (void)fils; (void)nFils; (void)capFils;
+}

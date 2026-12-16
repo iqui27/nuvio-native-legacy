@@ -277,6 +277,8 @@ static NvPerfilSessao pedidoSemListaSessao;
 static int perfilAplicado;
 static char *colBlob;       // sync_pull_collections, lido por colecoes.c no fio principal
 static int colBlobFresco;
+static int colBlobSemente;
+static int colVazioNoInicio;
 static int   temColBlob;
 // sync_pull_library e sync_pull_watched_items, crus, lidos por contalib.c no
 // fio principal. Guardar o corpo em vez de contar e o conserto deste issue: as
@@ -1289,14 +1291,111 @@ static int puxarCatHome(const char *corpo) {
   return 1;
 }
 
+// Resposta RPC sem nenhuma linha (`[]`), nao uma linha com collections_json
+// vazio. So a primeira autoriza herdar do principal; a segunda e uma escolha
+// explicita do proprio perfil.
+static int jsonArrayVazio(const char *s) {
+  if (!s) return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  if (*s++ != '[') return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  if (*s++ != ']') return 0;
+  while (*s && (unsigned char)*s <= ' ') s++;
+  return *s == 0;
+}
+
+// Copia herdada ja confirmada/semeada antes. Em falha de rede ela pode ser
+// lida, mas uma copia nova do principal nao pode ser criada: sem resposta do
+// perfil nao se sabe se ele realmente nao tem linha na conta.
+static char *sementeColecoesGuardada(int perfil, int principal, const char *usuario) {
+  char *seed;
+  if (perfil == principal) return NULL;
+  seed = contacache_ler(CC_COLECOES_SEMEADA, perfil, usuario, NULL);
+  if (seed && col_resposta_valida(seed)) return seed;
+  free(seed);
+  return NULL;
+}
+
+// Semente feita da ultima resposta do principal nesta TV. A superficie
+// separada impede que a copia local se passe por uma resposta da conta deste
+// perfil.
+static char *sementeColecoesLocal(int perfil, int principal, const char *usuario) {
+  char *seed = sementeColecoesGuardada(perfil, principal, usuario);
+  if (seed || perfil == principal) return seed;
+  seed = contacache_ler(CC_COLECOES, principal, usuario, NULL);
+  if (!seed || !col_resposta_valida(seed)) { free(seed); return NULL; }
+  if (contacache_gravar_geracao(CC_COLECOES_SEMEADA, perfil, usuario, seed,
+                                copiaGeracaoDoCiclo))
+    printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfil, principal);
+  return seed;
+}
+
+// Ultimo recurso da primeira entrada numa TV nova: o perfil escolhido nao tem
+// linha na conta e ainda nao existe copia local do principal. Puxa o principal
+// sem transformar essa resposta em resposta do secundario.
+static char *sementeColecoesRede(int principal, const char *usuario) {
+  char corpo[160];
+  char *seed = NULL;
+  int n, st;
+  snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", principal);
+  n = puxarBlob("sync_pull_collections", corpo, &seed);
+  st = ultimoSt;
+  if (n < 0 || st < 200 || st >= 300 || !seed || !col_resposta_valida(seed)) {
+    free(seed);
+    return NULL;
+  }
+  contacache_gravar_geracao(CC_COLECOES, principal, usuario, seed,
+                            copiaGeracaoDoCiclo);
+  return seed;
+}
+
 static void puxarSoLeitura(void) {
   char corpo[160];
   int perfil = perfis_ativo();
 
+  int principal = perfis_principal();
   snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", perfil);
   cColecoes = puxarBlob("sync_pull_collections", corpo, &colBlob);
   colBlobFresco = cColecoes >= 0 && ultimoSt >= 200 && ultimoSt < 300;
-  cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
+  colBlobSemente = 0;
+  int semLinha = colBlobFresco && cColecoes == 0 && perfil != principal &&
+                 jsonArrayVazio(colBlob);
+  int stAtivo = ultimoSt;
+  if (semLinha) {
+    // A RPC sem linha nao e uma resposta do perfil. Se ja ha colecoes na
+    // memoria, conserva a tela como antes; se a memoria esta vazia (primeira
+    // entrada nesta TV), usa a copia herdada uma unica vez.
+    free(colBlob);
+    colBlob = NULL;
+    cColecoes = 0;
+    if (colVazioNoInicio) {
+      char *seed = sementeColecoesLocal(perfil, principal, usuarioDoCiclo);
+      if (!seed && perfilDoCicloAtual()) {
+        seed = sementeColecoesRede(principal, usuarioDoCiclo);
+        if (seed && contacache_gravar_geracao(CC_COLECOES_SEMEADA, perfil, usuarioDoCiclo,
+                                              seed, copiaGeracaoDoCiclo))
+          printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfil, principal);
+        ultimoSt = stAtivo;
+      }
+      if (seed && perfilDoCicloAtual()) {
+        colBlob = seed;
+        cColecoes = 1;
+        colBlobFresco = 0;
+        colBlobSemente = 1;
+      } else free(seed);
+    }
+  } else {
+    cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
+    if (cColecoes < 0 && contacache_falha_transitoria(ultimoSt)) {
+      char *seed = sementeColecoesGuardada(perfil, principal, usuarioDoCiclo);
+      if (seed) {
+        free(colBlob);
+        colBlob = seed;
+        cColecoes = 1;
+        colBlobSemente = 1;
+      }
+    }
+  }
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
 
@@ -1352,7 +1451,17 @@ static void puxarSoLeitura(void) {
 static void soLeituraDaCopia(int st) {
   int perfil = perfis_ativo();
   colBlobFresco = 0;
+  colBlobSemente = 0;
   cColecoes = copiaBlob(CC_COLECOES, perfil, st, &colBlob);
+  if (cColecoes < 0) {
+    char *seed = sementeColecoesGuardada(perfil, perfis_principal(), usuarioDoCiclo);
+    if (seed) {
+      free(colBlob);
+      colBlob = seed;
+      cColecoes = 1;
+      colBlobSemente = 1;
+    }
+  }
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
   cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibBlob);
@@ -1626,6 +1735,7 @@ void sync_iniciar(void) {
   addonsPerfilCiclo = perfis_ativo_addons();
   cicloInterrompido = 0;
   perfilDoCiclo = perfis_ativo();
+  colVazioNoInicio = colfileiras_perfil_vazio();
   copiaGeracaoDoCiclo = contacache_geracao();
   sessaoDoCiclo = nv_perfil_sessao_ler();
   if (!sessao_identidade_local_copiar(usuarioDoCiclo, sizeof usuarioDoCiclo,
@@ -1721,10 +1831,11 @@ static int aplicarEstruturaDaConta(int medir) {
   if (medir) spMarcar(SP_ORDEM);
   if (temColBlob && colBlob) {
     unsigned antes = col_revisao();
-    if (colBlobFresco) colfileiras_receber(colBlob);
+    if (colBlobSemente) colfileiras_receber_semente(colBlob);
+    else if (colBlobFresco) colfileiras_receber(colBlob);
     else colfileiras_receber_cache(colBlob);
     if (antes != col_revisao()) mudou = 1;
-    free(colBlob); colBlob = NULL; temColBlob = 0;
+    free(colBlob); colBlob = NULL; temColBlob = 0; colBlobSemente = 0;
   }
   if (medir) spMarcar(SP_COLECOES);
   // Publish account additions, removals and visibility while Settings is open;
@@ -1815,7 +1926,7 @@ void sync_passo(unsigned agoraMs) {
     temTraktRem = 0; traktTok[0] = 0;
     temTmdb = temMdb = temDebridRem = temAnimeskip = 0;
     free(catHomeBlob); catHomeBlob = NULL; temCatHomeBlob = 0;
-    free(colBlob);     colBlob = NULL;     temColBlob = 0;
+    free(colBlob);     colBlob = NULL;     temColBlob = 0; colBlobSemente = 0;
     free(bibBlob);     bibBlob = NULL;     temBibBlob = 0;
     free(vistosBlob);  vistosBlob = NULL;  temVistosBlob = 0;
     temAjustesBlob = 0;
@@ -2463,8 +2574,18 @@ void sync_abrir_sessao(int antes) {
   if (c) { if (contalib_n() == 0) contalib_ler_biblioteca(c); free(c); }
   c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
-  c = contacache_ler(CC_COLECOES, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { colfileiras_receber_cache(c); free(c); }
+  int perfilColecoes = perfis_ativo();
+  c = contacache_ler(CC_COLECOES, perfilColecoes, sessao_usuario(), NULL);
+  int semente = 0;
+  if (!c) {
+    c = sementeColecoesGuardada(perfilColecoes, perfis_principal(), sessao_usuario());
+    semente = c != NULL;
+  }
+  if (c) {
+    if (semente) colfileiras_receber_semente(c);
+    else colfileiras_receber_cache(c);
+    free(c);
+  }
   contapend_aplicar_local();
 }
 
@@ -2598,7 +2719,7 @@ void sync_esquecer_usuario(void) {
   // catHomeBlob que ja era liberado. Um ciclo que terminou logo antes do logout
   // deixava as colecoes da conta anterior esperando o proximo sync_passo, que
   // as aplicaria na sessao seguinte.
-  free(colBlob);    colBlob = NULL;    temColBlob = 0;
+  free(colBlob);    colBlob = NULL;    temColBlob = 0; colBlobSemente = 0;
   addons_esquecer();
   plugins_esquecer();
   desc_esquecer();   // solta a cache de manifestos da conta que saiu

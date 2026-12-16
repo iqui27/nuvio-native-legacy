@@ -131,6 +131,22 @@ double trailer_posicao(void);
 // cartao (-1 = nao e). trailer_definir_fonte: quem abriu pelo caminho direto.
 int  trailer_fonte_tocando(char *nome, size_t n, int *k);
 void trailer_definir_fonte(int fonte, const char *nome, int k);
+
+// Optional local YouTube trailer resolver hook (e.g. Vetro trailer-resolver on
+// port 8102). Registered once by main.c so standalone trailer.c tests do not
+// have to link traileryt.c or extras.c.
+typedef struct {
+  int         (*disponivel)(void);
+  const char *(*yt_id)(int k, int *preferido, const char **nome, int *carregando);
+  void        (*pedir)(const char *ytId);
+  const char *(*url)(const char *ytId, int *ehMp4);
+  int         (*respondeu)(const char *ytId);
+  void        (*falhou_url)(const char *url);
+} TrailerYtLocal;
+void trailer_definir_yt_local(const TrailerYtLocal *yt);
+// Resolve and play YouTube trailer card `k` in fullscreen via the local
+// resolver. Returns 1 if playback or async resolution started; 0 otherwise.
+int  trailer_abrir_yt_local(int k, GfxRect r, int som);
 #ifdef NV_SHOT_HOOKS
 void trailer_shot_pausado(int sim);
 #endif

@@ -61,6 +61,12 @@ int  video_retomada_inicial_estado(void);
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
 #endif
+#ifdef NV_WEBOS
+// webOS: exact seconds are sent in the load as transmission.playTime.start
+// (milliseconds). Percent-only account resume cannot become an absolute time
+// before the duration is known and keeps the settled-pipeline seek fallback.
+int  video_tocar_retomada(const char *url, double segundos, double pct);
+#endif
 #ifdef NV_ANDROID
 // Fonte preparada na pagina do titulo: player pausado, sem imagem, audio ou
 // eventos da sessao de reproducao. Token identifica o dono; zero cancela todos.
@@ -674,6 +680,14 @@ void video_velocidade_recusada(void);
 // passthrough para o receptor (Android: o ExoPlayer nao muda o tempo de um
 // fluxo EAC3/AC3 que ele nao decodifica). A linha fica esmaecida com o motivo.
 int  video_velocidade_bloqueada(void);
+
+// Atraso do audio principal (F11-12, +-5000 ms, passo 50 ms).
+// Alvos sem suporte no pipeline devolvem 0 em suportado e ignoram definir.
+#define VIDEO_AUDIO_ATRASO_MAX_MS   5000
+#define VIDEO_AUDIO_ATRASO_PASSO_MS 50
+int  video_audio_atraso_suportado(void);
+int  video_audio_atraso_obter(void);
+void video_audio_atraso_definir(int ms);
 
 void video_encerrar(void);
 

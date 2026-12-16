@@ -85,6 +85,12 @@ void reacao_desenhar(Uint32 agora, float baseY);
 // Fecha sem responder (a pendencia, se houve pergunta, fica). Titulo novo.
 void reacao_fechar(void);
 int  reacao_aberta(void);
+// F11-28 (P5c): Folha 640 px nascendo da Ilha (aberta por Cima de P5b).
+// Pausa a contagem e escurece P5b a 55% enquanto ativa; pos-voto exibe Salvo + Desfazer (4 s).
+#define REACAO_P5C_SALVO_MS 4000u
+int  reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio);
+int  reacao_p5c_ativa(void);
+int  reacao_p5c_salvo_ativo(void);
 
 // --- pagina do titulo ----------------------------------------------------------
 // 1 quando ha pergunta pendente para `ci` (e o ajuste esta ligado).

@@ -15,6 +15,24 @@
 //   7. #287: audio no idioma da ultima escolha -> so a forcada;
 //   8. a memoria e do PERFIL e sobrevive a releitura do arquivo.
 // Na e5b54bc4 (antes do conserto) o passo 1 ja falha: nada e ligado.
+
+// ---- stubs de bancada: IA do worker (modulo #1115) — fora do escopo deste harness
+#include "../src/ialegenda.h"
+int ialegenda_ativo(void) { return 0; }
+int ialegenda_desempate_pedir(const char *c, const char *i, const IaLegCandidata *v, int n) {
+  (void)c; (void)i; (void)v; (void)n; return 0;
+}
+int ialegenda_desempate_estado(unsigned *g) { if (g) *g = 0; return IALEG_DESOCUPADO; }
+int ialegenda_desempate_resultado(unsigned g, char out[][24], int max) {
+  (void)g; (void)out; (void)max; return 0;
+}
+void ialegenda_desempate_cancelar(void) {}
+int farolconsent_llm_ativo(void) { return 0; }
+void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+void ialegtrad_encerrar(void) {}
+void ialegtrad_invalidar(void) {}
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
+double video_pos(void) { return 0; }   // posicao parada: o driver de traducao nem arma
 #include "../src/faixas.c"
 #if __has_include("../src/legmemoria.c")
 #include "../src/legmemoria.c"
@@ -44,7 +62,9 @@ int mkvass_estado(void) { return 0; }
 int mkvass_varredura(void) { return 0; }
 void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
+int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #ifndef LEG_PRE_REAL
+const char *legenda_idioma(const char *idioma, const char *arquivo) { (void)arquivo; return idioma; }
 void legenda_desligar(void) {}
 unsigned legenda_carregar_idioma(const char *u, const char *i, LegendaBaixada p, void *ctx) {
   (void)u; (void)i; (void)p; (void)ctx; return 1;
@@ -77,8 +97,10 @@ int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste te
 static Legenda adds[2];
 static int nAdds;
 int addons_n_legendas(void) { return nAdds; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { return i >= 0 && i < nAdds ? &adds[i] : NULL; }
 int addons_legendas_prontas(void) { return 1; }
+int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 1; return nAdds; }
 int addons_legendas_copiar(Legenda *v, int max, unsigned *a, int *b) {
   int i; (void)a; (void)b;
   for (i = 0; i < nAdds && i < max; i++) v[i] = adds[i];

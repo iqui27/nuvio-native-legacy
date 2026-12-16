@@ -6,6 +6,7 @@
 #include <unistd.h>
 static const char *fixtureDirectory;
 // Unrelated Settings catalog boundaries; no accounts, external fonts or IPTV.
+int modonoite_capacidade(void){return 0;}
 int iptv_contas(IptvConta *out,int cap){(void)out;(void)cap;return 0;}
 int legfontes_n(void){return 0;}
 int legfontes_selecionada(int slot){(void)slot;return -1;}

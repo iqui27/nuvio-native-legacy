@@ -1,4 +1,22 @@
 // #421: a escolha real mantem a TV durante a colheita; ASS nao muda.
+
+// ---- stubs de bancada: IA do worker (modulo #1115) — fora do escopo deste harness
+#include "../src/ialegenda.h"
+int ialegenda_ativo(void) { return 0; }
+int ialegenda_desempate_pedir(const char *c, const char *i, const IaLegCandidata *v, int n) {
+  (void)c; (void)i; (void)v; (void)n; return 0;
+}
+int ialegenda_desempate_estado(unsigned *g) { if (g) *g = 0; return IALEG_DESOCUPADO; }
+int ialegenda_desempate_resultado(unsigned g, char out[][24], int max) {
+  (void)g; (void)out; (void)max; return 0;
+}
+void ialegenda_desempate_cancelar(void) {}
+int farolconsent_llm_ativo(void) { return 0; }
+void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+void ialegtrad_encerrar(void) {}
+void ialegtrad_invalidar(void) {}
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
+double video_pos(void) { return 0; }   // posicao parada: o driver de traducao nem arma
 #include "../src/faixas.c"
 #include <assert.h>
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
@@ -38,6 +56,7 @@ const CatItem *cat_item(int i) { (void)i; return NULL; }
 int addons_n_legendas(void) { return 0; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }
 int addons_legendas_prontas(void) { return 0; }
+int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 0; return 0; }
 int addons_legendas_copiar(Legenda *dst, int max, unsigned *g, int *p) { (void)dst; (void)max; (void)g; (void)p; return 0; }
 int ajustes_legenda_forcada_auto(void) { return 0; }
 void legenda_desligar(void) {}

@@ -340,8 +340,11 @@ void audioext_perfil(const char *chave) {
   if (perfilAtual[0] || urlMarca[0] || memo.ativo) {
     printf("[ext-audio] profile changed: mark and series memory forgotten\n"); fflush(stdout);
   }
+  // The player polls this generation to retire the previous profile's live donor.
+  int reabrir = tocando || carregando || pendente;
   snprintf(perfilAtual, sizeof perfilAtual, "%s", c);
   audioext_limpar();
+  if (reabrir) pedidoGeracao++;
   memo.ativo = 0;
 }
 void audioext_memoria_descarregar(void) { if (serSujo) serGravarAgora(); }

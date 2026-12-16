@@ -50,6 +50,13 @@ extern void sensebyok_esquecer_tudo(void);
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
 static atomic_int pinEstadoConfirmado;
+static atomic_int arranqueAutomaticoEstado;
+enum {
+  ARRANQUE_AUTO_NENHUM = 0,
+  ARRANQUE_AUTO_AGUARDA_INVALIDACAO = 1,
+  ARRANQUE_AUTO_AGUARDA_CONFIRMACAO = 2,
+  ARRANQUE_AUTO_ESCOLHIDO = 3
+};
 static pthread_mutex_t sessaoTrava;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
 static void (*sessaoAntes)(void);
@@ -371,6 +378,14 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
   memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
+  { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
+    if (!atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+        ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire)) {
+      esperado = ARRANQUE_AUTO_ESCOLHIDO;
+      atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+        ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire);
+    }
+  }
   atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   perfis_sessao_destravar();
 
@@ -507,6 +522,18 @@ publicar:
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
+  { int esperado = ARRANQUE_AUTO_AGUARDA_CONFIRMACAO;
+    // Revalidação completa: a dispensa vira uma escolha automática desta
+    // sessão, mas nunca a escolha manual representada por `escolhido`. Senão
+    // um PIN local adicionado depois continuaria dispensável pelo Voltar sem
+    // nenhuma verificação. Existência/proteção são medidas diretamente aqui;
+    // uma escolha manual zera este estado antes deste ponto.
+    const ContaPerfil *ativoConfirmado = perfis_item_ativo();
+    int valido = snapshotPins && gravado && ativoConfirmado &&
+                 !perfis_acesso_protegido(ativoConfirmado);
+    atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
+        valido ? ARRANQUE_AUTO_ESCOLHIDO : ARRANQUE_AUTO_NENHUM,
+        memory_order_acq_rel, memory_order_acquire); }
   if (publicarCache) gravarCache();
   printf("[perfis] %d perfil(is), dono=%s, ativo=%d\n", n, dono, ativo);
   int quantidade = n;
@@ -654,15 +681,24 @@ void perfis_definir_ativo(int indice) {
   servidores_perfil_trocou();
   escolhido = 1;
   gravado = 1;
+  atomic_store_explicit(&arranqueAutomaticoEstado, ARRANQUE_AUTO_NENHUM, memory_order_release);
   snprintf(linha, sizeof linha, "%d\n", indice);
   dados_gravar(ARQ_ATIVO, linha);
   printf("[perfis] perfil ativo: %d\n", indice);
   if (sensesofa_reavaliar) sensesofa_reavaliar();
 }
 
-void perfis_manter_ativo(void) { escolhido = 1; }
+void perfis_manter_ativo(void) {
+  escolhido = 1;
+  atomic_store_explicit(&arranqueAutomaticoEstado, ARRANQUE_AUTO_NENHUM, memory_order_release);
+}
+void perfis_arranque_automatico_manter(void) {
+  if (perfis_arranque_automatico_pronto())
+    atomic_store_explicit(&arranqueAutomaticoEstado, ARRANQUE_AUTO_AGUARDA_INVALIDACAO, memory_order_release);
+}
 void perfis_exigir_escolha(void) {
   escolhido = gravado = 0;
+  atomic_store_explicit(&arranqueAutomaticoEstado, ARRANQUE_AUTO_NENHUM, memory_order_release);
   trava_invalidar_autorizacoes();
   dados_apagar(ARQ_ATIVO);
 }
@@ -671,15 +707,29 @@ int perfis_sem_escolha(void) {
   if (perfil_regra_tempo(0)) return 0;
   if (n <= 0) return atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire);
   if (n == 1) return !perfis_acesso_protegido(&lista[0]) &&
-      !(lembrarUltimo && gravado && !perfis_item_ativo());
+      !(gravado && !perfis_item_ativo());
   return 0;
 }
 
+int perfis_arranque_automatico_pronto(void) {
+  return !escolhido && lembrarUltimo && gravado && perfis_pode_dispensar();
+}
+
 int perfis_precisa_escolher(void) {
-  // Keep the session unconfirmed: a later server list that removes/locks the
-  // saved profile must still reopen the chooser. Explicit Switch profile uses
-  // perfis_sem_escolha(), so this opt-in cannot close that screen underneath it.
-  if (!escolhido && lembrarUltimo && gravado && perfis_pode_dispensar()) return 0;
+  // A dispensa automática atravessa a revalidação sem virar escolha explícita
+  // antes da hora. Depois de confirmada ela continua sendo automática: segue
+  // valendo nesta sessão mesmo se a preferência for desligada, mas uma lista
+  // completa que remove ou protege o perfil volta a exigir escolha. Escolha
+  // manual zera este estado e preserva o comportamento já existente.
+  int arranque = atomic_load_explicit(&arranqueAutomaticoEstado, memory_order_acquire);
+  if (!escolhido && arranque && arranque != ARRANQUE_AUTO_ESCOLHIDO)
+    return 0;
+  if (arranque == ARRANQUE_AUTO_ESCOLHIDO) {
+    const ContaPerfil *p = perfis_item_ativo();
+    if (!atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire)) return 0;
+    return !p || perfis_acesso_protegido(p);
+  }
+  if (perfis_arranque_automatico_pronto()) return 0;
   return !escolhido && !perfis_sem_escolha();
 }
 
@@ -923,6 +973,7 @@ void perfis_esquecer(void) {
   pthread_mutex_unlock(&sessaoTrava);
   escolhido = 0;
   gravado = 0;
+  atomic_store_explicit(&arranqueAutomaticoEstado, ARRANQUE_AUTO_NENHUM, memory_order_release);
   dados_apagar(ARQ_ATIVO);
   // O cache da LISTA sai junto. Ele guarda os nomes das pessoas da conta
   // anterior e as URLs dos avatares delas — deixa-lo no aparelho faria a tela

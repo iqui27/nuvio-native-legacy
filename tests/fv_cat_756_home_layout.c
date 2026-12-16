@@ -73,6 +73,9 @@ unsigned addons_versao(void) { return 0; }
 int     addons_perfil_da_lista(void) { return 0; }
 int     addons_travar_lista(unsigned v, int p) { (void)v; (void)p; return 0; }
 void    addons_destravar_lista(void) {}
+// home.c faz a mesma leitura opcional do Sense; sem este dublê o ld do Mach-O
+// falha antes de a bancada da #756 rodar.
+int     sensesofa_ativo(void) { return 0; }
 
 // LAYOUT E DESTAQUE DO TESTE. home.c le os dois por estes acessores; trocados
 // aqui por variaveis, sem arrastar o disco e os idiomas de ajustes.c para o

@@ -99,7 +99,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_TRAILER_ASPECTO: return "aj_maximize-2";
     case AJ_DET_VEU: return "aj_file-text";
     case AJ_DET_DATA_CHEIA: return "aj_file-text";
-    case AJ_DET_BLUR_NAO_VISTOS: return "aj_file-text";
+    case AJ_DET_BLUR_NAO_VISTOS: return "aj_eye-off";
+    case AJ_DET_PROG_TRILHA: return "aj_activity";
+    case AJ_PAGINA_ESTILO: return "aj_layout-dashboard";
     case AJ_NT_IMDB: return "aj_star";
     case AJ_NT_TOMATES: return "aj_star";
     case AJ_NT_AUDIENCIA: return "aj_star";
@@ -238,7 +240,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_INTERFACE_MODO: return "aj_smartphone";
     case AJ_AVANCADAS: return "aj_eye";
     case AJ_LOGO_TRAILER: return "aj_eye-off";
-    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: return "aj_audio-lines";
+    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: return "aj_audio-lines";
+    case AJ_LEG_SYNC_AUDIO_MOVEL: return "aj_smartphone";
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA: case AJ_LEG_CONTORNO_COR: return "aj_captions";
     case AJ_LEG_QUEIMAR: return "aj_captions";
     case AJ_ICONE_APP: return "aj_image-plus";
@@ -260,7 +263,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_AUDIO:
     case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3: return "aj_audio-lines";
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
-    case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: return "aj_audio-lines";
+    case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_AUTO: return "aj_audio-lines";
+    case AJ_EXT_AUDIO_COPIAS: return "aj_layers";
+    case AJ_EXT_AUDIO_ORDEM: return "aj_arrow-up-down";
     case AJ_EXT_AUDIO_CACHE: return "aj_database";
     case AJ_EXT_AUDIO_GRANDE: return "aj_info";
     case AJ_EXT_AUDIO_MODO: return "aj_download";
