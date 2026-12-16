@@ -1081,6 +1081,43 @@ static void vitrineEndToEnd52(void) {
   }
   // Selecao do 52o catalogo: seta ate a acao "Ver tudo" da fileira 51 e OK.
   assert(vitFR == 51);
+#ifdef NV_TOUCH_UI
+  // Regressao da revisao: no rolamento livre vertical do celular a janela de
+  // carga cobre as fileiras que ainda intersectam o recorte. Em retrato, a
+  // fileira 7 continua parcialmente visivel quando a 10 esta no centro; mesmo
+  // tres acima do centro, ela nao pode ser reciclada.
+  { float tw, th, tp, trot, pas, topoT, limiteT, centroT, y7;
+    layout_tela_definir(390, 844); layout_modo_definir(1);
+    vitFR = 7; vitFC = 0;
+    { Uint32 end = SDL_GetTicks() + 3000;
+      while (!vitLin[7].n) {
+        vitCarregar(shotNow += 16); vitProjetar();
+        assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+      } }
+    assert(vitLin[7].brutoN > 0);
+    vitFR = 0;
+    home_vitrine_medida(&tw, &th, &tp, &trot, vitRedonda());
+    (void)tw; (void)tp; (void)trot;
+    pas = vitPasso(); topoT = vitTopo(); limiteT = topoT - 8.0f;
+    centroT = (limiteT + NV_TELA_H) * .5f;
+    vitScroll = topoT + 10 * pas + VIT_TITULO_H + th * .5f - centroT;
+    y7 = topoT + 7 * pas - vitScroll;
+    assert(y7 <= NV_TELA_H && y7 + pas >= limiteT);
+    vitToqueY.livre = 1;
+    { int iniT = vitInicioJanelaToque();
+      assert(iniT <= 7 && 7 < iniT + VIT_LIN_MAX); }
+    vitCarregar(shotNow += 16);
+    assert(vitLin[7].brutoN > 0);
+    vitToqueY.livre = 0;
+    layout_tela_definir(1920, 1080); layout_modo_definir(0);
+    vitFR = 51; vitFC = vitColLemb[51];
+    vitScroll = 51 * vitPasso(); vitScrollV = 0.0f;
+    { Uint32 end = SDL_GetTicks() + 3000;
+      while (!vitLin[51].n) {
+        vitCarregar(shotNow += 16); vitProjetar();
+        assert((Sint32)(end - SDL_GetTicks()) > 0); usleep(1000);
+      } } }
+#endif
   int guarda = 0;
   while (vitFC < vitColunas(51) - 1 && guarda++ < 40) vitEvento(SDLK_RIGHT);
   assert(vitFC == vitLin[51].n);            // a acao, depois do ultimo titulo

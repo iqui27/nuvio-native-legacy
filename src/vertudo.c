@@ -2025,7 +2025,7 @@ static void vitAgrupar(int n) {
 }
 
 #ifdef NV_TOUCH_UI
-static int vitLinhaCentroRolagem(void);
+static int vitInicioJanelaToque(void);
 #endif
 
 // Um passo da carga, por quadro: as fontes paralelas, as paginas do catalogo
@@ -2075,11 +2075,10 @@ static void vitCarregar(Uint32 agora) {
   int antigas = vitN;
   vitN = novas;
   // A contiguous window maps to the fixed item buffer without collisions.
-  int linhaCarga = vitFR;
+  int inicio = vitFR > 2 ? vitFR - 2 : 0;
 #ifdef NV_TOUCH_UI
-  if (vitToqueY.livre) linhaCarga = vitLinhaCentroRolagem();
+  if (vitToqueY.livre) inicio = vitInicioJanelaToque();
 #endif
-  int inicio = linhaCarga > 2 ? linhaCarga - 2 : 0;
   if (inicio + VIT_LIN_MAX > vitN) inicio = vitN > VIT_LIN_MAX ? vitN - VIT_LIN_MAX : 0;
   int fim = inicio + VIT_LIN_MAX;
   for (int r = 0; r < vitN; r++) if (r < inicio || r >= fim) {
@@ -2401,20 +2400,27 @@ static float vitPasso(void) {
   return VIT_TITULO_H + h + rot + 40.0f;
 }
 #ifdef NV_TOUCH_UI
-// Fileira mais proxima do centro da area visivel no rolamento livre. Serve
-// apenas para escolher a janela de carga; o foco restaurado ao final do gesto
-// continua preferindo uma fileira ja carregada.
-static int vitLinhaCentroRolagem(void) {
-  float w, h, passo, rot, melhor = 1e9f;
-  float centro = (NV_SHELF_TOP - 8.0f + NV_TELA_H) * .5f;
-  int linha = vitFR < vitN ? vitFR : 0;
-  home_vitrine_medida(&w, &h, &passo, &rot, vitRedonda());
-  (void)w; (void)passo; (void)rot;
+static float vitTopo(void);
+// Inicio da janela de carga no rolamento livre. Usa a mesma intersecao do
+// desenho — topo real, passo e limites da tela — para nunca descartar uma
+// fileira ainda visivel so porque ela ficou tres posicoes acima do centro.
+static int vitInicioJanelaToque(void) {
+  float pas = vitPasso(), topo = vitTopo(), limite = topo - 8.0f;
+  int primeiro = -1, ultimo = -1;
   for (int r = 0; r < vitN; r++) {
-    float d = fabsf(NV_SHELF_TOP + r * vitPasso() - vitScroll + VIT_TITULO_H + h * .5f - centro);
-    if (d < melhor) { melhor = d; linha = r; }
+    float y = topo + r * pas - vitScroll;
+    if (y > NV_TELA_H) break;
+    if (y + pas < limite) continue;
+    if (primeiro < 0) primeiro = r;
+    ultimo = r;
   }
-  return linha;
+  if (primeiro < 0) return vitFR < vitN ? vitFR : 0;
+  int inicio = primeiro > 0 ? primeiro - 1 : 0;
+  int minimo = ultimo - VIT_LIN_MAX + 1;   // cobre ate a ultima fileira visivel
+  int maximo = vitN > VIT_LIN_MAX ? vitN - VIT_LIN_MAX : 0;
+  if (inicio < minimo) inicio = minimo;
+  if (inicio > maximo) inicio = maximo;
+  return inicio < 0 ? 0 : inicio;
 }
 #endif
 // Topo da primeira fileira: o do layout da Home (home_vitrine_topo).
