@@ -2091,6 +2091,13 @@ static void v4VigiaPegar(void *c, CancelVigia *v) {
 // redirecionamento que a libcurl segue internamente herda a familia desta
 // tentativa, como sempre.
 extern int roteiro_sem_rede(void) __attribute__((weak));
+#if defined(__APPLE__)
+// Mach-O nao liga extern fraco indefinido (o ELF sim): um stub fraco que vale
+// "sem roteiro offline" deixa as bancadas linkarem rede.c sozinho no macOS;
+// nos alvos do app a definicao forte (ilhasinais.c/app.c) vence na ligacao.
+int roteiro_sem_rede(void) __attribute__((weak));
+int roteiro_sem_rede(void) { return 0; }
+#endif
 #define RT_SEM_REDE() (roteiro_sem_rede && roteiro_sem_rede())
 static int performV4Interno(void *c, const char *url, CancelVigia *v) {
   CancelVigia local;

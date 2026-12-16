@@ -249,6 +249,7 @@ struct PxFluxo {
   time_t semLeitorDesde;
   char lista[4096];
   char cabs[512];                   // os do addon, para playlist e segmentos
+  int tsContinuo;                   // 1 = fonte MPEG-TS continua retransmitida (#302), 0 = playlist HLS
   TsDisco *disco;                   // timeshift local; NULL = so o buffer em memoria
   PxConexao produtor;
 };
@@ -515,9 +516,108 @@ fim:
   fflush(stdout);
 }
 
+// TS CONTINUO RETRANSMITIDO (#302). O painel Xtream costuma fechar a conexao
+// a cada ~30 s; antes o proxy mandava o player direto a fonte (302) e cada
+// queda virava fim de stream visivel — pausa, aviso de reconexao e, em parte
+// dos aparelhos, dessincronia de audio/video na reabertura. Aqui a conexao e
+// refeita DENTRO do proxy: o player recebe um fluxo continuo so, e a janela
+// sem bytes da reconexao (uma lerpa de TCP/TLS) cabe no ring de 16 MiB — para
+// live basta, porque o fluxo nao tem posicao a perder. Desiste de vez depois
+// de PX_SEM_NOVO_S sem byte nenhum (fonte morta): o fluxo encerra, o player
+// ve o fim e o watchdog de canal decide como antes.
+typedef struct {
+  PxConexao *c;
+  long long bytes;          // entregues nesta conexao
+  unsigned char resto[188]; // cauda nao alinhada do pedaco anterior
+  size_t nResto;
+} PxTsCtx;
+
+// O fluxo entregue ao player fica alinhado a pacote inteiro mesmo quando o
+// servidor fecha no meio de um: a cauda parcial de cada pedaco e costurada no
+// seguinte, e o resto de menos de 188 bytes de uma conexao que acabou e
+// descartado — a proxima comeca de um fluxo novo, alinhado por natureza.
+static int pxTsCb(const char *dados, size_t n, void *u) {
+  PxTsCtx *x = u;
+  if (!pxViva(x->c) || __atomic_load_n(&x->c->cancelar, __ATOMIC_ACQUIRE)) return 0;
+  while (n) {
+    if (x->nResto) {
+      // Fecha o pacote que ficou pela metade antes de entregar direto.
+      size_t faltam = 188 - x->nResto, usar = n < faltam ? n : faltam;
+      memcpy(x->resto + x->nResto, dados, usar);
+      x->nResto += usar; dados += usar; n -= usar;
+      if (x->nResto < 188) return 1;
+      if (!pxEntregar(x->c, x->resto, 188)) return 0;
+      x->bytes += 188;
+      x->nResto = 0;
+      continue;
+    }
+    {
+      size_t enviar = n / 188 * 188;
+      if (enviar) {
+        if (!pxEntregar(x->c, dados, enviar)) return 0;
+        x->bytes += (long long)enviar;
+        dados += enviar; n -= enviar;
+      }
+      if (n) {   // cauda parcial espera o proximo pedaco
+        memcpy(x->resto, dados, n);
+        x->nResto = n;
+        n = 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static void pxTs(PxConexao *c, const char *url, const char *cabs) {
+  time_t t0 = time(NULL), desdeBytes = time(NULL);
+  long long total = 0;
+  int conexoes = 0, quedas = 0;
+  while (pxViva(c)) {
+    PxTsCtx x = { 0 };
+    x.c = c;
+    int st = 0, ok;
+    long long bytes = 0;
+    char copia[512];
+    const char *v[8];
+    snprintf(copia, sizeof copia, "%s", cabs ? cabs : "");
+    conexoes++;
+    // Prazo total generoso: uma conexao sadia nao deve morrer de temporizador
+    // a cada minuto; a queda real do painel chega por EOF/erro muito antes, e
+    // o silencio de conexao morta e coberto pelo keepalive (15/5 s em rede.c).
+    ok = rede_baixar_fluxo(url, 8 * 3600, pxVetor(copia, v), pxTsCb, &x, 0, &st, &bytes);
+    if (!pxViva(c)) break;
+    total += bytes;
+    if (bytes > 0) {
+      desdeBytes = time(NULL);
+      quedas++;
+      if (quedas <= 3 || quedas % 20 == 0) {
+        printf("[proxy-ts] sessao %u: TS cortado com %lld KB nesta conexao (HTTP %d): reabrindo\n",
+               c->sessao, bytes / 1024, st);
+        fflush(stdout);
+      }
+      pxDormir(c, 200);
+      continue;
+    }
+    // NADA veio: fonte recusando ou rede fora. Algumas tentativas rapidas e
+    // depois uma por segundo; passando de PX_SEM_NOVO_S sem byte, encerra.
+    if (time(NULL) - desdeBytes > PX_SEM_NOVO_S) {
+      printf("[proxy-ts] sessao %u: %d s sem byte da fonte TS (HTTP %d): fim\n",
+             c->sessao, PX_SEM_NOVO_S, st);
+      fflush(stdout);
+      break;
+    }
+    (void)ok;
+    pxDormir(c, 1000);
+  }
+  printf("[proxy-ts] sessao %u TS encerrada: %d conexao(oes), %lld KB em %ld s\n",
+         c->sessao, conexoes, total / 1024, (long)(time(NULL) - t0));
+  fflush(stdout);
+}
+
 static void *pxProduzir(void *u) {
   PxFluxo *f = u;
-  pxHls(&f->produtor, f->lista, f->cabs);
+  if (f->tsContinuo) pxTs(&f->produtor, f->lista, f->cabs);
+  else pxHls(&f->produtor, f->lista, f->cabs);
   pthread_mutex_lock(&f->trava);
   f->encerrado = 1; pthread_cond_broadcast(&f->chegou);
   pthread_mutex_unlock(&f->trava);
@@ -525,7 +625,7 @@ static void *pxProduzir(void *u) {
   return NULL;
 }
 
-static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) {
+static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs, int tsContinuo) {
   PxFluxo *f;
   pthread_t t;
   pthread_mutex_lock(&trava);
@@ -551,7 +651,11 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     f->produtor.s = -1; f->produtor.sessao = c->sessao; f->produtor.fluxo = f;
     snprintf(f->lista, sizeof f->lista, "%s", lista);
     snprintf(f->cabs, sizeof f->cabs, "%s", cabs ? cabs : "");
-    if (tsDir[0]) {
+    f->tsContinuo = tsContinuo;
+    // Timeshift em disco continua so na ingestao HLS: os pedacos do TS
+    // continuo nao chegam alinhados a pacote nem a segmento, e o leitor do
+    // disco espera PAT/PMT na frente de cada trecho gravado.
+    if (tsDir[0] && !tsContinuo) {
       f->disco = tsd_abrir(tsDir, 0);
       if (f->disco) printf("[proxy-ts] timeshift: gravando ate %llu MB no disco\n",
                            (unsigned long long)(f->disco->ix.teto >> 20));
@@ -568,7 +672,15 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     f->refs++;
     pthread_mutex_lock(&f->trava);
     f->leitores++; f->semLeitorDesde = 0;
-    c->pos = c->atrasS < 0 ? pxCursorRecente(f) : pxCursorInicio(f);
+    if (f->tsContinuo) {
+      // TS continuo nao tem fronteira de segmento: um leitor novo entra
+      // perto da ponta viva (o decoder ressincroniza no proximo 0x47 e nas
+      // tabelas, que o fluxo repete o tempo todo), nao no buffer inteiro
+      // atrasado.
+      uint64_t atras = 512 * 1024 / 188 * 188;
+      c->pos = f->fim - f->inicio > atras ? f->fim - atras : f->inicio;
+    } else
+      c->pos = c->atrasS < 0 ? pxCursorRecente(f) : pxCursorInicio(f);
     c->proteger = c->atrasS <= 0;   // leitor do disco nao segura o produtor
     c->proxima = f->clientes; f->clientes = c;
     pthread_mutex_unlock(&f->trava);
@@ -720,7 +832,7 @@ static void *pxAtender(void *u) {
     printf("[proxy-ts] sessao %u: GET (Range %s)\n", c->sessao, range);
     fflush(stdout); }
   // Uma conexao da mesma sessao usa a ingestao que ja esta em andamento.
-  c->fluxo = pxFluxoPegar(c, NULL, NULL);
+  c->fluxo = pxFluxoPegar(c, NULL, NULL, 0);
   if (c->fluxo) {
     if (c->atrasS > 0 && c->fluxo->disco && tsd_janela_ms(c->fluxo->disco, pxAgoraMs()) > 0) {
       printf("[proxy-ts] sessao %u: GET do timeshift, %d s atras\n", c->sessao, c->atrasS);
@@ -756,18 +868,33 @@ static void *pxAtender(void *u) {
       b = rede_baixar_trecho_st(c->fonte, 8, 0, 65535, &n, &st, &er, fin, sizeof fin);
     if (b && n >= 7 && !strncmp(b, "#EXTM3U", 7) && (!st || (st >= 200 && st < 300))) {
       free(b);
-      c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs);
+      c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs, 0);
       if (c->fluxo) {
         printf("[proxy-ts] sessao %u: a fonte e playlist HLS; entregando TS continuo\n", c->sessao);
         fflush(stdout); pxServirFluxo(c);
       }
     } else {
-      // TS CONTINUO (ou qualquer outra coisa): o player vai direto a fonte,
-      // como antes do proxy. O 302 nao custa nada ao caminho que ja tocava.
       int ts = b && n > 376 && pxInicio((unsigned char *)b, n) >= 0;
       free(b);
+      if (ts) {
+        // TS CONTINUO (#302): retransmitido pelo proxy, que reabre a conexao
+        // por dentro quando o painel corta (~30 s no Xtream) em vez de mandar
+        // o player direto a fonte e deixar cada queda virar fim de stream.
+        c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs, 1);
+        if (c->fluxo) {
+          printf("[proxy-ts] sessao %u: a fonte e TS continuo; retransmitindo com reconexao interna\n",
+                 c->sessao);
+          fflush(stdout);
+          pxServirFluxo(c);
+          goto sair;
+        }
+        // Sem fluxo (memoria/fio): cai no 302 de sempre, o caminho anterior.
+      }
+      // QUALQUER OUTRA COISA (ou o fluxo TS nao subiu): o player vai direto
+      // a fonte, como antes do proxy. O 302 nao custa nada ao caminho que
+      // ja tocava.
       printf("[proxy-ts] sessao %u: a fonte %s (HTTP %d, %ld B): redirecionando o player\n",
-             c->sessao, ts ? "ja e TS continuo" : "nao e playlist", st, n);
+             c->sessao, ts ? "nao subiu em fluxo" : "nao e playlist", st, n);
       atomic_store(&sessaoRedirecionada, c->sessao);
       fflush(stdout);
       static const char redirFmt[] = "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
