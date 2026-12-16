@@ -102,26 +102,51 @@ int main(int argc, char **argv) {
     // Aplicacao remota de sync (gesto=0) nao passa por aqui: o ouvinte so ve
     // gestos por desenho do salvos.c — nada a testar nesse sentido.
 
-    // 5. Scrobbles do player: start no episodio, pause no checkpoint, stop no filme.
+    // Drena o bloco de vistos+watchlist antes dos scrobbles: scrobbles da
+    // mesma midia coalescem na fila (o mais novo substitui os pendentes, por
+    // desenho), entao cada passo do scrobble drena separado.
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    printf("[mdbponte-teste] vistos e watchlist drenados\n");
+
+    // 5. Scrobbles do player seguindo a maquina de estados (mesma do Trakt):
+    //    um start por reproducao; repeticao quadro a quadro NAO sai de novo.
     CatItem ci = {0};
     snprintf(ci.imdb, sizeof ci.imdb, "%s", "tt0903747");
     snprintf(ci.tipo, sizeof ci.tipo, "%s", "series");
     ci.tmdb = 1399;
-    // Midias diferentes de proposito: scrobbles da mesma midia coalescem na
-    // fila do backend (o mais novo substitui os pendentes, por desenho).
-    mdbponte_scrobble(SCR_EV_TOCANDO, "tt0903747:2:3", &ci, 125.0, 2500.0);
-    mdbponte_scrobble(SCR_EV_PONTO, "tt0903747:2:4", &ci, 1100.5, 2500.0);
-    mdbponte_scrobble(SCR_EV_PAUSOU, "tt0903747:2:5", &ci, 1100.5, 2500.0);
-    // Duracao suspeita/curta nao sai (guarda interna).
-    mdbponte_scrobble(SCR_EV_SAIU, "tt0903747:2:3", &ci, 10.0, 60.0);
+    mdbponte_scrobble(SCR_EV_TOCANDO, "tt0903747:2:3", &ci, 125.0, 2500.0);   // 5%
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // O player chama TOCANCO a cada quadro: repetido, nada novo enfileira.
+    mdbponte_scrobble(SCR_EV_TOCANDO, "tt0903747:2:3", &ci, 130.0, 2500.0);
+    mdbponte_scrobble(SCR_EV_TOCANDO, "tt0903747:2:3", &ci, 135.0, 2500.0);
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Checkpoint na mesma midia: refresca o progresso (sai como start).
+    mdbponte_scrobble(SCR_EV_PONTO, "tt0903747:2:3", &ci, 1100.5, 2500.0);    // 44.02%
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Checkpoint de midia diferente sem start em pe: ignorado.
+    mdbponte_scrobble(SCR_EV_PONTO, "tt0903747:2:9", &ci, 1100.5, 2500.0);
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Pausa na midia ativa.
+    mdbponte_scrobble(SCR_EV_PAUSOU, "tt0903747:2:3", &ci, 1250.0, 2500.0);   // 50%
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Pausa repetida sem start em pe: ignorada.
+    mdbponte_scrobble(SCR_EV_PAUSOU, "tt0903747:2:3", &ci, 1250.0, 2500.0);
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Filme: start e stop de conclusao (90% >= 80%).
     CatItem fm = {0};
     snprintf(fm.imdb, sizeof fm.imdb, "%s", "tt0111161");
     snprintf(fm.tipo, sizeof fm.tipo, "%s", "movie");
     fm.tmdb = 278;
-    mdbponte_scrobble(SCR_EV_SAIU, "tt0111161", &fm, 4500.0, 5000.0);
-    // Sem credencial geracao nenhuma: id invalido nao enfileira.
+    mdbponte_scrobble(SCR_EV_TOCANDO, "tt0111161", &fm, 500.0, 5000.0);       // 10%
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    mdbponte_scrobble(SCR_EV_SAIU, "tt0111161", &fm, 4500.0, 5000.0);         // 90% -> stop
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Saida cedo demais (<1%): nada sai.
+    mdbponte_scrobble(SCR_EV_SAIU, "tt0111161", &fm, 20.0, 5000.0);
+    assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
+    // Duracao suspeita/curta nao sai (guarda interna); id invalido tambem nao.
+    mdbponte_scrobble(SCR_EV_SAIU, "tt0903747:2:3", &ci, 10.0, 60.0);
     mdbponte_scrobble(SCR_EV_TOCANDO, "xx-invalid", &fm, 100.0, 5000.0);
-
     assert(mdbponte_teste_drenar() == (int)MDB_VAZIO);
     printf("[mdbponte-teste] gestos drenados\n");
 

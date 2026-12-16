@@ -120,14 +120,15 @@ esperadas = [
     '/watchlist/items/add',   # filme salvo
     '/watchlist/items/add',   # serie salva (id de episodio virou o do titulo)
     '/watchlist/items/remove',# filme tirado
-    '/scrobble/start',        # T2E3 comecou
-    '/scrobble/pause',        # T2E4 checkpoint
-    '/scrobble/pause',        # T2E5 pausou
+    '/scrobble/start',        # T2E3 comecou (5%)
+    '/scrobble/start',        # T2E3 checkpoint (44.02%) — repeticao quadro a quadro NAO saiu
+    '/scrobble/pause',        # T2E3 pausou (50%)
+    '/scrobble/start',        # filme comecou (10%)
     '/scrobble/stop',         # filme parou aos 90%
 ]
 assert rotas == esperadas, f"ordem/rotas divergem: {rotas}"
 
-filme, ep3, ep4, rem, wl1, wl2, wl3, start, ponto, pausa, stop = [l['body'] for l in linhas]
+filme, ep3, ep4, rem, wl1, wl2, wl3, start, ponto, pausa, startf, stop = [l['body'] for l in linhas]
 
 # watchlist: filmes/series com os ids certos; serie com o id do TITULO
 assert wl1['movies'][0]['ids']['imdb'] == 'tt0111161', wl1
@@ -151,23 +152,29 @@ for corpo, num in ((ep3, 3), (ep4, 4)):
 assert rem['shows' if 'shows' in rem else 'movies'][0]['ids']['imdb'] == 'tt0111161'
 assert 'watched_at' not in json.dumps(rem)
 
-# 5. start no episodio: show + season/episode + progresso 5%
+# 8. start no episodio: show + season/episode + progresso 5%
 assert start['show']['ids']['imdb'] == 'tt0903747'
 assert start['show']['season'] == 2 and start['show']['episode'] == 3
-assert start['progress'] == 5.0 or str(start['progress']) == '5.0', start
+assert abs(float(start['progress']) - 5.0) < 0.005, start
 assert start['app_name'] == 'Nuvio'
 
-# 6/7. checkpoint e pausa: 1100.5/2500 = 44.02%
-for corpo, epn in ((ponto, 4), (pausa, 5)):
-    assert corpo['show']['episode'] == epn
-    assert abs(float(corpo['progress']) - 44.02) < 0.005, corpo
+# 9. checkpoint na mesma midia sai como start com o progresso novo (44.02%);
+#    as repeticoes quadro a quadro do SCR_EV_TOCANDO nao viraram POST algum.
+assert ponto['show']['season'] == 2 and ponto['show']['episode'] == 3
+assert abs(float(ponto['progress']) - 44.02) < 0.005, ponto
 
-# 8. stop do filme aos 90%
+# 10. pausa na mesma midia aos 50%
+assert pausa['show']['episode'] == 3
+assert abs(float(pausa['progress']) - 50.0) < 0.005, pausa
+
+# 11/12. start do filme aos 10% e stop de conclusao aos 90%
+assert startf['movie']['ids']['imdb'] == 'tt0111161'
+assert abs(float(startf['progress']) - 10.0) < 0.005, startf
 assert stop['movie']['ids']['imdb'] == 'tt0111161'
 assert 'season' not in stop['movie']
 assert abs(float(stop['progress']) - 90.0) < 0.005, stop
 
-print('posts conferidos: 11/11 no formato e na ordem')
+print('posts conferidos: 12/12 no formato e na ordem')
 PY
 
 echo "PASS mdbponte"
