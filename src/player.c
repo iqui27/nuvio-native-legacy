@@ -1401,8 +1401,9 @@ static void contribAoPular(int tipo, double fim, int manual) {
   // Para a contribuicao vale o marcador inteiro, nao o restante que faltava
   // quando a pessoa apertou o botao: a API valida a duracao minima do trecho.
   double iniMarcado = 0.0, fimMarcado = 0.0;
-  int tipoMarcado = 0, marcadorArquivo = 0, usarMarcador = 0;
-  if (intro_ativo_inicio(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado, &marcadorArquivo) &&
+  int tipoMarcado = 0, marcadorArquivo = 0, fimMarcadorArquivo = 0, usarMarcador = 0;
+  if (intro_ativo_inicio(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado,
+                         &marcadorArquivo, &fimMarcadorArquivo) &&
       tipoMarcado == tipo) {
     ini = iniMarcado;
     fim = fimMarcado;   // 0 e significativo: creditos/previa ate o fim da obra
@@ -1423,6 +1424,8 @@ static void contribAoPular(int tipo, double fim, int manual) {
       durEnvio = vd;
       if (!usarMarcador || marcadorArquivo) {
         iniEnvio = vi;
+      }
+      if (!usarMarcador || fimMarcadorArquivo) {
         // fim 0 no relogio do arquivo e o fim DESTA parte (`vf`, calculado
         // com duracaoSeg), nao o fim das partes seguintes.
         fimEnvio = vf;

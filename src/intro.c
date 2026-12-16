@@ -1120,14 +1120,20 @@ static double fimEmendado(int i){
 static int cenaBotaoLigado=0;
 void intro_cena_botao_definir(int ligado){pthread_mutex_lock(&trava);cenaBotaoLigado=!!ligado;pthread_mutex_unlock(&trava);}
 
-static double fimPulo(int i){
+static double fimPuloFonte(int i,int *arquivo){
   double f=trechos[i].fim;
-  if(trechos[i].tipo!=INTRO_CREDITOS)return f;
-  for(int k=0;k<nTrechos;k++)
-    if(trechos[k].tipo==INTRO_PREVIA&&trechos[k].inicio>trechos[i].inicio+1.0&&
-       (f<=0.0||trechos[k].inicio<f-1.0)&&valido(k))f=trechos[k].inicio;
+  int arq=trechoArquivo[i];
+  if(trechos[i].tipo==INTRO_CREDITOS)
+    for(int k=0;k<nTrechos;k++)
+      if(trechos[k].tipo==INTRO_PREVIA&&trechos[k].inicio>trechos[i].inicio+1.0&&
+         (f<=0.0||trechos[k].inicio<f-1.0)&&valido(k)){
+        f=trechos[k].inicio;
+        arq=trechoArquivo[k];
+      }
+  if(arquivo)*arquivo=arq;
   return f;
 }
+static double fimPulo(int i){return fimPuloFonte(i,NULL);}
 
 // Chamar com a trava: manual e automatico compartilham a escolha/janela.
 static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
@@ -1167,7 +1173,7 @@ static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
 int intro_ativo(double pos,double*fim,int*tipo){
   int ok;pthread_mutex_lock(&trava);ok=ativoInterno(pos,fim,tipo,0);pthread_mutex_unlock(&trava);return ok;
 }
-int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo){
+int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo){
   int ok = 0;
   pthread_mutex_lock(&trava);
   for (int i = 0; i < nTrechos; i++) {
@@ -1175,7 +1181,7 @@ int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arqu
                                       : (pos >= trechos[i].inicio);
     if (!dentro || !valido(i) || trechos[i].tipo == INTRO_PREVIA || trechos[i].tipo == INTRO_POS_CREDITOS) continue;
     if (inicio) *inicio = trechos[i].inicio;
-    if (fim) *fim = fimPulo(i);   // o mesmo limite que o pulo preserva (previa/cena)
+    if (fim) *fim = fimPuloFonte(i, fimArquivo);   // o mesmo limite que o pulo preserva (previa/cena)
     if (tipo) *tipo = trechos[i].tipo;
     if (arquivo) *arquivo = trechoArquivo[i];
     ok = 1;
