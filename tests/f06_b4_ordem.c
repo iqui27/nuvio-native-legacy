@@ -20,6 +20,12 @@
 #define trakt_recusada       spy_trakt_recusada
 #define ajustes_animacoes_reduzidas spy_reduzido
 #define lst_itens_carregando spy_lst_itens_carregando
+#define lst_ordem_aplicar    spy_lst_ordem_aplicar
+#define lst_descricao_completa spy_lst_descricao_completa
+#define teclado_abrir_f06    spy_teclado_abrir_f06
+#define ctx_abrir_cartaz_bib spy_ctx_abrir_cartaz_bib
+#define ctx_abrir_item_lista spy_ctx_abrir_item_lista
+#define ctx_pediu_item_lista_acao spy_ctx_pediu_item_lista_acao
 
 static int spyPerfil = 1;
 static int spyTrakt = 1;
@@ -72,30 +78,30 @@ int spy_lstesc_consumir(void) {
   return est;
 }
 
-// Strong implementations for Onda 0.5 / Trilha 1C symbols in this TU.
-void lst_ordem_aplicar(const long *ids, int n) {
+// Spy implementations for Onda 0.5 / Trilha 1C symbols in this TU.
+void spy_lst_ordem_aplicar(const long *ids, int n) {
   spyAplicarCalls++;
   spyAplicarN = n;
   if (n > 0 && n <= LST_ITENS_MAX)
     memcpy(spyAplicarIds, ids, (size_t)n * sizeof(long));
 }
-int lst_descricao_completa(long traktId, char *dst, size_t n) {
+int spy_lst_descricao_completa(long traktId, char *dst, size_t n) {
   (void)traktId;
   if (dst && n) dst[0] = 0;
   return 0;
 }
-void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
-                       const char *alfabeto, const char *inicial) {
+void spy_teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
+                           const char *alfabeto, const char *inicial) {
   (void)titulo; (void)dica; (void)maxChars; (void)alfabeto; (void)inicial;
 }
-void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
+void spy_ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
   (void)indice; (void)r; (void)arte;
 }
-void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
-                          GfxRect cartaz, const char *arte, int podeEditar) {
+void spy_ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                              GfxRect cartaz, const char *arte, int podeEditar) {
   (void)item; (void)listaNome; (void)cartaz; (void)arte; (void)podeEditar;
 }
-int ctx_pediu_item_lista_acao(void) { return 0; }
+int spy_ctx_pediu_item_lista_acao(void) { return 0; }
 
 #include "../src/biblioteca.c"
 

@@ -24,6 +24,12 @@
 #define lst_pedir          spy_lst_pedir
 #define lst_minhas_pedir   spy_lst_minhas_pedir
 #define lst_carregando     spy_lst_carregando
+#define lst_ordem_aplicar  spy_lst_ordem_aplicar
+#define lst_descricao_completa spy_lst_descricao_completa
+#define teclado_abrir_f06  spy_teclado_abrir_f06
+#define ctx_abrir_cartaz_bib spy_ctx_abrir_cartaz_bib
+#define ctx_abrir_item_lista spy_ctx_abrir_item_lista
+#define ctx_pediu_item_lista_acao spy_ctx_pediu_item_lista_acao
 
 static int spyPerfil = 1;
 static int spyTrakt = 1;
@@ -103,24 +109,24 @@ int spy_lstesc_consumir(void) {
   return est;
 }
 
-void lst_ordem_aplicar(const long *ids, int n) { (void)ids; (void)n; }
-int lst_descricao_completa(long traktId, char *dst, size_t n) {
+void spy_lst_ordem_aplicar(const long *ids, int n) { (void)ids; (void)n; }
+int spy_lst_descricao_completa(long traktId, char *dst, size_t n) {
   (void)traktId;
   if (dst && n) dst[0] = 0;
   return 0;
 }
-void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
-                       const char *alfabeto, const char *inicial) {
+void spy_teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
+                           const char *alfabeto, const char *inicial) {
   (void)titulo; (void)dica; (void)maxChars; (void)alfabeto; (void)inicial;
 }
-void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
+void spy_ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
   (void)indice; (void)r; (void)arte;
 }
-void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
-                          GfxRect cartaz, const char *arte, int podeEditar) {
+void spy_ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                              GfxRect cartaz, const char *arte, int podeEditar) {
   (void)item; (void)listaNome; (void)cartaz; (void)arte; (void)podeEditar;
 }
-int ctx_pediu_item_lista_acao(void) { return 0; }
+int spy_ctx_pediu_item_lista_acao(void) { return 0; }
 
 #include "../src/biblioteca.c"
 

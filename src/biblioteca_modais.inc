@@ -45,6 +45,7 @@ static void bibModal06Invalidar(void) {
   modal06UrlDuvida = 0;
   modal06ErroMsg[0] = 0;
   urlLista[0] = 0;
+  okBloqueadoCamada = 0;
   memset(&modal06, 0, sizeof modal06);
   bibModal06SincronizarLegado();
 }

@@ -5824,20 +5824,29 @@ static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
 void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx) {
   static int pronto, refeitas, faltou, tentativas, copiaPreta, prontoVidro = -1;
+  static unsigned fundoGeracao;
 #ifdef NV_TOUCH_UI
   static float fundoW, fundoH;
-  static unsigned fundoGeracao;
-  if (fundoW != NV_LAYOUT_REAL_W || fundoH != NV_LAYOUT_REAL_H || fundoGeracao != gfx_snap_geracao()) {
+  if (fundoW != NV_LAYOUT_REAL_W || fundoH != NV_LAYOUT_REAL_H) {
+    if (pronto) gfx_modal_blur_invalidar();
     pronto = refeitas = faltou = tentativas = copiaPreta = 0;
     fundoW = NV_LAYOUT_REAL_W; fundoH = NV_LAYOUT_REAL_H;
   }
 #endif
+  if (pronto && fundoGeracao != gfx_snap_geracao()) {
+    pronto = refeitas = faltou = tentativas = copiaPreta = 0;
+    gfx_modal_blur_invalidar();
+  }
   static unsigned revPronto;
   static Uint32 desde, pintadoEm;
   int vid = ajustes_vidro() != 0;
-  int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f && gfx_snap_ok();
+  int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f &&
+               gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
-  if (!parado) { pronto = 0; refeitas = 0; faltou = 0; tentativas = 0; }
+  if (!parado) {
+    if (pronto && vid) gfx_modal_blur_invalidar();
+    pronto = 0; refeitas = 0; faltou = 0; tentativas = 0;
+  }
   if (pronto && prontoVidro != vid) {
     pronto = 0; tentativas = 0; refeitas = 0;
     gfx_modal_blur_invalidar();
@@ -5894,10 +5903,13 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
       fflush(stdout);
     }
     gfx_snap_terminar();
-#ifdef NV_TOUCH_UI
     fundoGeracao = gfx_snap_geracao();
-#endif
-    if (copiaPreta) { veuNoFundo = 0; pronto = 0; if (fundo) fundo(ctx); return; }
+    if (copiaPreta) {
+      veuNoFundo = 0; pronto = 0;
+      if (vid) gfx_modal_blur_invalidar();
+      if (fundo) fundo(ctx);
+      return;
+    }
     if (vid) gfx_modal_blur_invalidar();
     gfx_snap_desenhar();
     if (!refeitas) desde = SDL_GetTicks();

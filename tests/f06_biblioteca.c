@@ -26,6 +26,12 @@
 #define desc_watchlist_estado       spy_desc_watchlist_estado
 #define segurar_venceu              spy_segurar_venceu
 #define prog_por_chave              spy_prog_por_chave
+#define lst_ordem_aplicar           spy_lst_ordem_aplicar
+#define lst_descricao_completa      spy_lst_descricao_completa
+#define teclado_abrir_f06           spy_teclado_abrir_f06
+#define ctx_abrir_cartaz_bib        spy_ctx_abrir_cartaz_bib
+#define ctx_abrir_item_lista        spy_ctx_abrir_item_lista
+#define ctx_pediu_item_lista_acao   spy_ctx_pediu_item_lista_acao
 
 static int spyPerfil = 1;
 static int spyTrakt = 1;
@@ -78,33 +84,33 @@ int spy_prog_por_chave(const char *chave, ProgRegistro *saida) {
   return 1;
 }
 
-void lst_ordem_aplicar(const long *ids, int n) { (void)ids; (void)n; }
-int lst_descricao_completa(long traktId, char *dst, size_t n) {
+void spy_lst_ordem_aplicar(const long *ids, int n) { (void)ids; (void)n; }
+int spy_lst_descricao_completa(long traktId, char *dst, size_t n) {
   (void)traktId;
   spyDescCompletaCalls++;
   if (!dst || !n || !spyDescCompletaTexto[0]) return 0;
   snprintf(dst, n, "%s", spyDescCompletaTexto);
   return 1;
 }
-void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
-                       const char *alfabeto, const char *inicial) {
+void spy_teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
+                           const char *alfabeto, const char *inicial) {
   (void)titulo; (void)dica; (void)alfabeto;
   spyTecF06Calls++;
   spyTecF06Max = maxChars;
   snprintf(spyTecF06Ini, sizeof spyTecF06Ini, "%s", inicial ? inicial : "");
 }
-void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
+void spy_ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte) {
   (void)r; (void)arte;
   spyCtxBibCalls++;
   spyCtxBibIdx = indice;
 }
-void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
-                          GfxRect cartaz, const char *arte, int podeEditar) {
+void spy_ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                              GfxRect cartaz, const char *arte, int podeEditar) {
   (void)item; (void)listaNome; (void)cartaz; (void)arte;
   spyCtxItemCalls++;
   spyCtxItemPodeEditar = podeEditar;
 }
-int ctx_pediu_item_lista_acao(void) {
+int spy_ctx_pediu_item_lista_acao(void) {
   int a = spyCtxItemAcao;
   spyCtxItemAcao = 0;
   return a;

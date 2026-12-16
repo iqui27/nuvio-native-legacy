@@ -2322,6 +2322,13 @@ void biblioteca_retomar(void) {
     }
     animVista = 1.0f; vistaMs = 1000.0f;
     ondaArmada = 0;
+  } else if (modo == MODO_LISTAS && !temAberta && nCelulas == 0) {
+    if ((fonte == FONTE_MDBLIST && extras_mdblist_tem_chave()) ||
+        (fonte == FONTE_TRAKT && trakt_ativo() && !trakt_recusada())) {
+      pedirFonte();
+    }
+    remapear(1);
+    if (estadoFoco && !estadoAcionavel()) estadoFoco = 0;
   }
 }
 
@@ -3432,7 +3439,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
         okBloqueadoCamada = modal06OkFisico;
       } else if ((okk == SDLK_RETURN || okk == SDLK_KP_ENTER || okk == SDLK_SPACE) && !e->key.repeat) {
         executarOpcaoLista(opcoesListaSel);
-        if (!opcoesLista) okBloqueadoCamada = modal06OkFisico;
+        if (!opcoesLista && !modal06Ativo) okBloqueadoCamada = modal06OkFisico;
       }
     }
     return;
