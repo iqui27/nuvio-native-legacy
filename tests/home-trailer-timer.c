@@ -215,8 +215,6 @@ static void resetState(const char *id) {
   heroTrailerAppleFalhou = 0;
   heroTrailerFalhas = 0;heroTrailerQual = 0;
   heroTrailerFade = 0.0f;
-  heroTrailerTocouN = 0;   // cada caso reinicia a memoria da sessao no teste
-  heroTrailerMemoriaFalhou = 0;
   trailerSetting = 1;
   heroEnabled = 1;
   posterSetting = 0;
@@ -244,8 +242,9 @@ int main(void) {
   const Uint32 start = 100;
   int rc = 0;
 
-  // UM TRAILER POR TITULO NA SESSAO (dono, 30/09). Tocou (o `playing` chegou),
-  // o foco sai do destaque e volta: a arte fica, o trailer nao recomeca.
+  // UMA TENTATIVA POR PARADA DE FOCO (#353). Depois de tocar, o mesmo titulo
+  // parado no destaque nao entra em loop; ao sair para outro titulo e voltar,
+  // a volta e uma parada nova e o trailer toca outra vez.
   resetState("tt0000080");
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
@@ -253,46 +252,34 @@ int main(void) {
   rc |= check("primeira vez: o trailer abre", opened && openedCount == 1);
   playing = 1;
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS + 1);
-  rc |= check("tocando marca o titulo como ja tocado", heroTrailerJaTocou("tt0000080"));
   rc |= check("tocando ainda segura a rotacao", heroTrailerSegurando(start + NV_TRAILER_HERO_ESPERA_MS + 1));
-  home_trailer_passo(0, 0.016f, start + 5000);   // o foco saiu do destaque: fecha
-  rc |= check("saiu de cena: fecha o trailer", !opened);
-  focoHero = 1;
-  sourceRequests = 0;
-  home_trailer_passo(1, 0.016f, start + 6000);
-  home_trailer_passo(1, 0.016f, start + 6000 + NV_TRAILER_HERO_MAX_ESPERA_MS + NV_TRAILER_HERO_ESPERA_MS);
-  rc |= check("voltou ao mesmo titulo: nao toca de novo", !opened && openedCount == 1);
-  rc |= check("titulo ja tocado nao consulta fontes novamente", sourceRequests == 0);
-  rc |= check("titulo ja tocado nao segura a rotacao", !heroTrailerSegurando(start + 6000 + NV_TRAILER_HERO_ESPERA_MS));
-  // Outro titulo continua tocando normalmente.
+  opened = 0; playing = 0;   // como trailer_atualizar faz quando o video termina
+  home_trailer_passo(1, 0.016f, start + 5000);
+  home_trailer_passo(1, 0.016f, start + 5000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("terminou no mesmo titulo: nao entra em loop", !opened && openedCount == 1);
   snprintf(item.imdb, sizeof item.imdb, "%s", "tt0000081");
-  home_trailer_passo(1, 0.016f, start + 20000);
-  home_trailer_passo(1, 0.016f, start + 20000 + NV_TRAILER_HERO_ESPERA_MS);
+  home_trailer_passo(1, 0.016f, start + 9000);
+  home_trailer_passo(1, 0.016f, start + 9000 + NV_TRAILER_HERO_ESPERA_MS);
   rc |= check("outro titulo ainda toca", opened && openedCount == 2);
-  // Trailer que abriu mas NUNCA tocou (sem `playing`) nao conta como tocado.
+  playing = 1;
+  snprintf(item.imdb, sizeof item.imdb, "%s", "tt0000080");
+  home_trailer_passo(1, 0.016f, start + 14000);
+  home_trailer_passo(1, 0.016f, start + 14000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("voltou ao titulo depois de outro: toca de novo", opened && openedCount == 3);
+  // Voltar direto para a home sem outro titulo tambem encerra a parada: a arte
+  // fecha na saida e a proxima visita pode pedir/tocar de novo.
   resetState("tt0000082");
   appleReady = 1;
   home_trailer_passo(1, 0.016f, start);
   home_trailer_passo(1, 0.016f, start + NV_TRAILER_HERO_ESPERA_MS);
-  rc |= check("abriu sem tocar: nao marca", opened && !heroTrailerJaTocou("tt0000082"));
-
-  // Um catalogo longo nao pode expulsar titulo ja tocado da memoria da sessao.
-  heroTrailerMarcarTocou("tt-session-old");
-  for (int i = 0; i < 160; i++) {
-    char id[24];
-    snprintf(id, sizeof id, "tt-session-%07d", i);
-    heroTrailerMarcarTocou(id);
-  }
-  rc |= check("played title stays blocked beyond 96 titles",
-              heroTrailerJaTocou("tt-session-old"));
-
-  resetState("tt0000083");
-  heroTrailerMemoriaFalhou = 1;
-  sourceRequests = 0;
-  home_trailer_passo(1, 0.016f, start);
-  rc |= check("sem memoria: nao consulta fonte nem prende rotacao",
-              sourceRequests == 0 && !heroTrailerSegurando(start + 1));
-
+  rc |= check("segunda cena: primeira reproducao abre", opened && openedCount == 1);
+  playing = 1;
+  home_trailer_passo(0, 0.016f, start + 5000);
+  rc |= check("saiu de cena: fecha o trailer", !opened);
+  focoHero = 1;
+  home_trailer_passo(1, 0.016f, start + 6000);
+  home_trailer_passo(1, 0.016f, start + 6000 + NV_TRAILER_HERO_ESPERA_MS);
+  rc |= check("voltou depois de sair da home: toca de novo", opened && openedCount == 2);
   // Apple is ready and opens, but fails before playback. The next source on
   // Samsung is IMDb (#136) and it is attempted exactly once. YouTube, even
   // with an id in hand, never opens in the hero: its iframe costs ~1 s of main

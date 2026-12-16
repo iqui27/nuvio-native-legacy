@@ -275,7 +275,7 @@ check('hero loga a desistencia de cada fonte', /\[trailer\] hero: sem playing em
 // regra e so segura enquanto a janela da Apple nao venceu.
 check('hero nao abre a proxima fonte antes de a Apple responder',
   /c\.appleRespondeu = trailerapple_respondeu\(ci->imdb\) \|\| venceu;/.test(home) &&
-  /if \(d == TRF_ESPERA && !venceu\) goto trailer_hero_fim;/.test(home) &&
+  /if \(d == TRF_ESPERA\) goto trailer_hero_fim;/.test(home) &&
   /venceu = decorrido >= heroTrailerMaxEspera\(\)/.test(home));
 check('hero e detalhe escolhem pela regra do ajuste "Fonte do trailer"',
   // O destaque usa a variante _destaque (no .tpk o IMDb vem antes, para o
