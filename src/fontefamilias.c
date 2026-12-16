@@ -174,6 +174,7 @@ static int cmapTem(const unsigned char *d, size_t n, size_t sub, unsigned long c
     size_t len = u16(d + sub + 2), segX2, i, ends, starts, deltas, ros;
     if (!cabe(n, sub, len) || len < 16 || cp > 0xFFFF) return 0;
     segX2 = u16(d + sub + 6);
+    if (segX2 & 1) return 0;   // uint16 arrays: an odd byte count would end mid-word
     ends = sub + 14; starts = ends + segX2 + 2; deltas = starts + segX2; ros = deltas + segX2;
     if (ros + segX2 > sub + len) return 0;
     for (i = 0; i < segX2; i += 2) {
