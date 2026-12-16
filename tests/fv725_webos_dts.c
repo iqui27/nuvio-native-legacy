@@ -56,6 +56,9 @@ int ajustes_tamanho_max_gb(void) { return 0; }
 int ajustes_tamanho_min_gb(void) { return 0; }
 int addons_n(void) { return 0; }
 int debrid_ativo(void) { return 0; }
+void debrid_dica_fonte(const char *infoHash, int fileIdx, const char *arquivo, const char *fontes) {
+  (void)infoHash; (void)fileIdx; (void)arquivo; (void)fontes;
+}
 int p2p_ativo(void) { return 0; }
 int ajustes_fonte_texto_addon(void) { return 0; }
 int fonteregra_ordem_rank(const char *nome) { (void)nome; return 0; }
