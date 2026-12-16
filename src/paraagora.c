@@ -60,6 +60,7 @@ static int ativo, vista, area, navFoco, acaoFoco, fichaFoco;
 static PaNivel lista;
 static PaNivel pilha[PA_PILHA];
 static int nPilha;
+static int pediuAbrir, pediuAbrirIdx;
 static int sair, pediuRelogio, pediuSalvar, pediuSalvarIdx, pediuPerguntas;
 static int reduzLocal;
 static unsigned revLista;           // cat_revisao() da montagem
@@ -676,10 +677,12 @@ void paraagora_evento(const SDL_Event *e) {
     qTemResultado = 0; ilha_retirar("pa:resultado");
   }
   if (vista == V_FICHA) {
-    if (k == SDLK_LEFT && fichaFoco > 0) fichaFoco--;
+    if (k == SDLK_LEFT && fichaFoco > -1) fichaFoco--;
     else if (k == SDLK_RIGHT && fichaFoco < 2) fichaFoco++;
     else if (ehOk(k)) {
-      if (fichaFoco == 0) {
+      if (fichaFoco == -1) {                   // Assistir: a pagina do titulo (dono, 15/12)
+        int idx; if (atual(&idx) && idx >= 0) { pediuAbrir = 1; pediuAbrirIdx = idx; }
+      } else if (fichaFoco == 0) {
         int idx; const CatItem *c = atual(&idx);
         if (c && conexoesDe(c->imdb) > 0) entrarConexoes();
         else if (nPilha > 0) voltar();          // fim da trilha: Retomar trilha
@@ -750,7 +753,7 @@ void paraagora_evento(const SDL_Event *e) {
 void paraagora_iniciar(void) {
   ativo = 1;
   vista = V_INICIO; area = F_CAPA; navFoco = 0; acaoFoco = 0; fichaFoco = 0;
-  nPilha = 0; sair = pediuRelogio = pediuSalvar = pediuPerguntas = 0;
+  nPilha = 0; pediuAbrir = 0; sair = pediuRelogio = pediuSalvar = pediuPerguntas = 0;
   tempo = 0.0f; cenaUrl[0] = cenaAntes[0] = 0; cenaT0 = 0;
   fichaT0 = voltaT0 = 0; paginaT0 = 0;
   status[0] = 0; statusT0 = 0; desfazerAte = 0; vigia.ate = 0;
@@ -764,6 +767,12 @@ void paraagora_encerrar(void) { ativo = 0; }
 int  paraagora_ativo(void) { return ativo; }
 int  paraagora_quer_sair(void) { int v = sair; sair = 0; return v; }
 int  paraagora_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
+int  paraagora_pediu_abrir(int *idx) {
+  if (!pediuAbrir) return 0;
+  pediuAbrir = 0;
+  if (idx) *idx = pediuAbrirIdx;
+  return 1;
+}
 int  paraagora_pediu_salvar(int *idx) {
   if (!pediuSalvar) return 0;
   pediuSalvar = 0;
@@ -1838,6 +1847,8 @@ static void ficha(float a) {
   else if (nPilha > 0) snprintf(vc, sizeof vc, "%s", i18n("Retomar trilha"));
   else snprintf(vc, sizeof vc, "%s", i18n("Sem conex\xc3\xb5\x65s"));
   float bx = x;
+  // Assistir (pedido do dono, 15/12): abre a pagina do titulo, onde o Play esta.
+  bx += botao(bx, 741.0f + dy, "aj_play", i18n("Assistir"), fichaFoco == -1, a * al) + 12.0f;
   bx += botao(bx, 741.0f + dy, nc > 0 || semNada ? "aj_link" : "aj_arrow-left", vc, fichaFoco == 0,
               a * al * (semNada ? 0.45f : 1.0f)) + 12.0f;
   bx += botao(bx, 741.0f + dy, ehSalvo(c) ? "aj_check" : "aj_bookmark",

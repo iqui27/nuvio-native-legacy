@@ -2573,6 +2573,11 @@ int explorar_quer_sair(void) {
 int explorar_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
+  if (paraagora_ativo() && paraagora_pediu_abrir(indice)) {
+    if (temporada) *temporada = 0;
+    if (episodio) *episodio = 0;
+    return 1;
+  }
   if (!pediuAbrir) return 0;
   pediuAbrir = 0;
   if (indice) *indice = pediuIndice;

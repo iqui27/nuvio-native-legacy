@@ -34,4 +34,7 @@ void paraagora_ilha_x(float xIlha);
 // "N filmes Â· OK Abrir" reabre o resultado das 3 perguntas.
 void paraagora_ilha_acao(const char *chave, int botao);
 
+// "Assistir" da ficha: o indice do catalogo a abrir na pagina do titulo.
+int  paraagora_pediu_abrir(int *idx);
+
 #endif
