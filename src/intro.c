@@ -1663,11 +1663,9 @@ static void *icqWorker(void *u) {
         } else {
           mudou |= ICQ_ANISKIP;
         }
-      } else {
-        // Mapeamento ainda ausente: pode aparecer quando o indice Fribb ou o
-        // Simkl responder. Nao vira erro permanente antes do prazo da fila.
-        if (prox > agora + ICQ_REDE_S) prox = agora + ICQ_REDE_S;
       }
+      // Sem mapeamento a fila espera o passo ja calculado; encurtar esse prazo
+      // aqui atropelaria um Retry-After maior pedido pelo TheIntroDB.
     }
 
     pthread_mutex_lock(&icqTrava);
