@@ -13,6 +13,8 @@ __attribute__((weak)) float gfx_escala_txt(void) { return 1.0f; }
 __attribute__((weak)) float gfx_escala_tela_txt(void) { return 1.0f; }
 __attribute__((weak)) float gfx_escala_txt_entrar(void) { return scale; }
 __attribute__((weak)) float gfx_poster_k(void) { return 1.0f; }
+__attribute__((weak)) int layout_modo_mobile(void) { return 0; }
+__attribute__((weak)) int sensesofa_ativo(void) { return 0; }
 __attribute__((weak)) unsigned addons_versao(void) { return 0; }
 __attribute__((weak)) int contalib_tem_conta(void) { return 0; }
 __attribute__((weak)) int trakt_ativo(void) { return 0; }
