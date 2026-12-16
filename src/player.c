@@ -1442,11 +1442,14 @@ static void contribAoPular(int tipo, double fim, int manual) {
     }
   }
   // O limite emprestado da previa pode ter sido escolhido comparando relogios
-  // diferentes. Projetado, ele nao pode terminar antes do inicio dos creditos;
-  // nesse caso a previa nao e um limite valido e vale o fim do proprio marcador.
+  // diferentes. Projetado, ele nao pode terminar antes do inicio dos creditos.
+  // Se o proprio marcador tem fim explicito, esse fim ainda e confiavel; se vai
+  // ate o fim, nao ha como separar a previa e enviar seria dado errado.
   if (usarMarcador && (fimMarcado != fimBrutoMarcado || fimMarcadorArquivo != marcadorArquivo) &&
-      !(fimEnvio > iniEnvio))
+      !(fimEnvio > iniEnvio)) {
+    if (fimBrutoMarcado <= 0.0) return;
     fimEnvio = fimBrutoEnvio;
+  }
   if (fimEnvio <= 0.0 && durEnvio > iniEnvio) fimEnvio = durEnvio;
   if (!(fimEnvio > iniEnvio)) return;
   intro_contrib_registrar(ci->imdb, tipo, (int)(iniEnvio * 1000.0), (int)(fimEnvio * 1000.0));
