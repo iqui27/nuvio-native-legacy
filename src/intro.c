@@ -1175,7 +1175,7 @@ int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arqu
                                       : (pos >= trechos[i].inicio);
     if (!dentro || !valido(i) || trechos[i].tipo == INTRO_PREVIA || trechos[i].tipo == INTRO_POS_CREDITOS) continue;
     if (inicio) *inicio = trechos[i].inicio;
-    if (fim) *fim = trechos[i].fim;
+    if (fim) *fim = fimPulo(i);   // o mesmo limite que o pulo preserva (previa/cena)
     if (tipo) *tipo = trechos[i].tipo;
     if (arquivo) *arquivo = trechoArquivo[i];
     ok = 1;

@@ -1423,8 +1423,11 @@ static void contribAoPular(int tipo, double fim, int manual) {
       durEnvio = vd;
       if (!usarMarcador || marcadorArquivo) {
         iniEnvio = vi;
-        fimEnvio = fim > 0.0 ? vf : vd;
+        // fim 0 no relogio do arquivo e o fim DESTA parte (`vf`, calculado
+        // com duracaoSeg), nao o fim das partes seguintes.
+        fimEnvio = vf;
       } else if (fim <= 0.0) {
+        // Ja no relogio da obra inteira, fim 0 e o fim da obra.
         fimEnvio = vd;
       }
     }

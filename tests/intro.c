@@ -819,6 +819,11 @@ int main(int argc,char **argv) {
       intro_shot_definir(t, 2); intro_definir_duracao(1440.0, 0);
       assert(intro_cena_pos(1440.0, &a0, &b0, &ex) && mesmoSeg(a0, 1380.0) && mesmoSeg(b0, 1410.0) && !ex);
       assert(intro_botao(1310.0, 9100.0, 0, 0, &fim, &tipo) && tipo == INTRO_CREDITOS && mesmoSeg(fim, 1380.0)); }
+    { IntroTrecho t[2] = {{1300.0, 0.0, INTRO_CREDITOS, 0}, {1410.0, 0.0, INTRO_PREVIA, 0}};
+      double ini0 = 0, fim0 = 0; int tp0 = 0, arq0 = -1;
+      intro_shot_definir(t, 2); intro_definir_duracao(1440.0, 0);
+      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0));
+      assert(tp0 == INTRO_CREDITOS && mesmoSeg(ini0, 1300.0) && mesmoSeg(fim0, 1410.0)); }
     // Sobra sem nada dizendo o que e (AniSkip, 42 s): na duvida e cena (gag de
     // 30 s existe). So nome ou fonte faz dela uma previa.
     { IntroTrecho t[1] = {{1320.0, 1410.0, INTRO_CREDITOS, 1}};
