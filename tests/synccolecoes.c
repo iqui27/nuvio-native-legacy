@@ -172,6 +172,18 @@ int main(int argc, char **argv) {
     folder("remote-folder");
     char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, object)); free(copy);
+  } else if (!strcmp(argv[1], "seed-pinned-extra")) {
+    ColFolder extra;
+    memset(&extra, 0, sizeof extra);
+    snprintf(extra.id, sizeof extra.id, "%s", "pinned-list");
+    snprintf(extra.title, sizeof extra.title, "%s", "Pinned");
+    assert(col_extra_definir(&extra, 1) >= 0);
+    assert(col_n() == 1);
+    assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
+    payload = "[]";
+    ciclo();
+    assert(col_n() == 2 && col_folder(0));
+    assert(!strcmp(col_folder(0)->id, "remote-folder"));
   } else if (!strcmp(argv[1], "seed-replace-own")) {
     assert(contacache_gravar(CC_COLECOES, 1, sessao_usuario(), object));
     payload = "[]";
@@ -195,6 +207,10 @@ int main(int argc, char **argv) {
     assert(col_n() == 0);
     char *copy = contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, emptyObject)); free(copy);
+    payload = "[]";
+    ciclo();
+    assert(col_n() == 0);
+    assert(!contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL));
   } else if (!strcmp(argv[1], "no-copy")) {
     assert(col_definir_json(object) == 1);
     collectionsStatus = 503; payload = NULL;

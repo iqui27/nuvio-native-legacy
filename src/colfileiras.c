@@ -40,12 +40,16 @@ static int chaveFonte(const ColSource *s, char *dst) {
 // bottom"). A snapshot from another profile is now ignored until it is replaced.
 static unsigned geracaoCol;
 static int sementeCol;
+static int respostaCol;
 static int colDoPerfil(void) {
   return !col_tem_conta() || geracaoCol == fil_perfil_geracao();
 }
 
+// Pastas extras/fixadas nao contam: a heranca so e dispensada depois que uma
+// resposta de colecoes (propria ou semente) ja foi aplicada para esta geracao
+// de perfil. Uma resposta propria vazia conta como escolha do perfil.
 int colfileiras_perfil_vazio(void) {
-  return col_n() == 0 || !colDoPerfil();
+  return !respostaCol || geracaoCol != fil_perfil_geracao();
 }
 
 void colfileiras_contexto(void) {
@@ -88,10 +92,12 @@ static int receber(const char *json, int fresco, int semente) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
+  int valida = col_resposta_valida(json);
   int r = fresco ? col_definir_json(json) : col_definir_json_cache(json);
   if (col_tem_conta()) {
     geracaoCol = fil_perfil_geracao();
     sementeCol = semente;
+    if (valida) respostaCol = 1;
   }
   // A resposta nova pode resolver os pinos que o snapshot anterior deixou
   // pendentes. Faz isso antes que a poda de addons remova a ultima fonte.
