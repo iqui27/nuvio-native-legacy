@@ -11,6 +11,12 @@ Documento de continuidade para outra conta/agente continuar sem depender do chat
 - Não há autorização para release, deploy, instalação em TV ou declaração de correção baseada apenas em bancada.
 - Este documento não contém segredos, tokens, credenciais, dados pessoais, códigos de log nem dependência de patches privados.
 
+## Atualização 16/12 — PR #1106 (Home 2.1)
+
+- A branch `ui/codigo-direto` foi atualizada por merge sobre `origin/integracao/2.1` `c56c43c4f`, depois das integrações #1120/#1138/#1175. O conflito estrutural do consentimento foi resolvido a favor da consolidação mais nova do Fluxo 09; a Home/Sense 2.1 preservou o redesign da PR e recebeu o overlay de erro/confirmação da base.
+- A varredura i18n diferencial ficou em zero; as 30 tabelas foram sincronizadas (`13209 entradas x 30 idiomas`), com inglês e árabe preenchidos nas novas linhas da PR.
+- Validação local nesta etapa: `tests/sense_mixes_farol.sh` com `SANITIZE=1` passou; compilação estrita dos objetos Sense passou; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` (o WARN é o audit hexadecimal já esperado do diff visual).
+
 ## Leitura obrigatória antes de trabalhar
 
 1. `.devin/rules/integracao-21.md` e `REVIEW.md`.
