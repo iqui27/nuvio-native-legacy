@@ -80,6 +80,7 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 
 int  perfis_ativo(void)          { return 1; }
 int  perfis_ativo_addons(void)   { return 1; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 1; }
 int  perfis_precisa_escolher(void) { return 0; }
 const char *perfis_dono(void)    { return "dono-a"; }

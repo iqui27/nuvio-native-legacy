@@ -31,6 +31,7 @@
 #include "fileiras.h"
 #include "contacache.h"
 #include <assert.h>
+void perfis_principal_teste(int indice);
 
 static int collectionsStatus = 200, outageBeforeCollections;
 static const char *payload;
@@ -138,6 +139,14 @@ int main(int argc, char **argv) {
     sync_abrir_sessao(1);
     folder("remote-folder");
     assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
+    char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
+    assert(copy && !strcmp(copy, object)); free(copy);
+  } else if (!strcmp(argv[1], "seed-named-primary")) {
+    perfis_principal_teste(3);
+    assert(contacache_gravar(CC_COLECOES, 3, sessao_usuario(), object));
+    col_esquecer_perfil();
+    sync_abrir_sessao(1);
+    folder("remote-folder");
     char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, object)); free(copy);
   } else if (!strcmp(argv[1], "seed-copy-once")) {

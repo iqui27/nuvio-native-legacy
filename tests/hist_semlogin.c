@@ -100,6 +100,7 @@ static int ativo = 1, escolhido;
 static uint64_t geracaoSessao = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return ""; }

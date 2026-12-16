@@ -2446,7 +2446,8 @@ void sync_abrir_sessao(int antes) {
   if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
   int perfilColecoes = perfis_ativo();
   c = contacache_ler(CC_COLECOES, perfilColecoes, sessao_usuario(), NULL);
-  if (!c && perfilColecoes != 1) {
+  int principalColecoes = perfis_principal();
+  if (!c && perfilColecoes != principalColecoes) {
     // O cliente oficial semeia um perfil secundario novo com as colecoes do
     // principal. A RPC nao devolve essa copia (perfil sem linha vem como
     // array vazio). A copia herdada fica fora do cache da conta para nao se
@@ -2454,9 +2455,9 @@ void sync_abrir_sessao(int antes) {
     // ela volta a vencer.
     c = contacache_ler(CC_COLECOES_SEMEADA, perfilColecoes, sessao_usuario(), NULL);
     if (!c) {
-      c = contacache_ler(CC_COLECOES, 1, sessao_usuario(), NULL);
+      c = contacache_ler(CC_COLECOES, principalColecoes, sessao_usuario(), NULL);
       if (c && contacache_gravar(CC_COLECOES_SEMEADA, perfilColecoes, sessao_usuario(), c))
-        printf("[sync] colecoes: perfil %d herdou a copia do perfil 1\n", perfilColecoes);
+        printf("[sync] colecoes: perfil %d herdou a copia do perfil %d\n", perfilColecoes, principalColecoes);
     }
   }
   if (c) { colfileiras_receber_cache(c); free(c); }
