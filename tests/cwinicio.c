@@ -100,10 +100,23 @@ int main(void) {
   assert(retomarPct == 33);
   player_encerrar();
 
-  // Mas quando o historico confirma E3 concluido depois da pausa local, o
-  // registro antigo nao ressuscita ao reabrir esse mesmo episodio.
-  trakt_teste_registrar_visto(SERIE, 2, 3, local.lastWatchedMs + 1000);
-  trakt_teste_registrar_visto(SERIE, 2, 4, local.lastWatchedMs + 2000);
+  // Numeracao igual nao basta quando a identidade TVDB conhecida diverge:
+  // a conclusao do E3 456 do Trakt nao apaga a pausa do E3 123 do catalogo.
+  CatEp eps2[2] = {0};
+  eps2[0].temporada = 2; eps2[0].episodio = 3; eps2[0].tvdbEp = 123;
+  eps2[1].temporada = 2; eps2[1].episodio = 4; eps2[1].tvdbEp = 124;
+  cat_definir_episodios(1, eps2, 2);
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 3, local.lastWatchedMs + 1000, 456);
+  assert(!trakt_cw_concluiu(SERIE ":2:3", local.lastWatchedMs));
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
+
+  // Mas quando o historico confirma o E3 exato depois da pausa local — mesmo
+  // com E4 concluido depois dele — o registro antigo nao ressuscita.
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 3, local.lastWatchedMs + 1500, 123);
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 4, local.lastWatchedMs + 2000, 124);
+  assert(trakt_cw_concluiu(SERIE ":2:3", local.lastWatchedMs));
   player_abrir(1, NULL); player_definir_episodio(2, 3);
   assert(retomarPct == 0);
   player_encerrar();

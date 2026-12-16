@@ -642,8 +642,10 @@ static void epvisto_anotar(TkEpVisto *v, int *n, int max, const char *imdb,
   if (!imdb || !imdb[0] || e <= 0 || ms <= 0) return;
   for (i = 0; i < *n; i++) {
     if (strcmp(v[i].imdb, imdb)) continue;
-    if ((tvdbEp > 0 && v[i].tvdbEp > 0 && v[i].tvdbEp == tvdbEp) ||
-        (v[i].temporada == t && v[i].episodio == e)) {
+    int mesmo = (tvdbEp > 0 && v[i].tvdbEp > 0)
+        ? v[i].tvdbEp == tvdbEp
+        : v[i].temporada == t && v[i].episodio == e;
+    if (mesmo) {
       if (ms > v[i].quandoMs) {
         v[i].quandoMs = ms;
         if (tvdbEp > 0) v[i].tvdbEp = tvdbEp;
@@ -688,10 +690,16 @@ int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs) {
   return concluiu;
 }
 int trakt_cw_concluiu(const char *id, long long progressoMs) {
-  return trakt_cw_concluiu_tvdb(id, 0, progressoMs);
+  const char *sep = id ? strchr(id, ':') : NULL;
+  int t = 0, e = 0, tvdb = 0;
+  if (sep && sscanf(sep + 1, "%d:%d", &t, &e) == 2) {
+    int indice = cat_indice_titulo(id, -1);
+    if (indice >= 0) tvdb = cat_episodio_tvdb_qualquer(indice, id, t, e);
+  }
+  return trakt_cw_concluiu_tvdb(id, tvdb, progressoMs);
 }
 #ifdef NV_TEST_TRAKT_HOOKS
-void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms) {
+void trakt_teste_registrar_visto_tvdb(const char *id, int t, int e, long long ms, int tvdbEp) {
   pthread_mutex_lock(&travaCred);
   if (nUlt >= ultCap) {
     int cap = ultCap ? ultCap * 2 : TK_ULT_MAX;
@@ -699,8 +707,11 @@ void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms) {
     if (novo) { ult = novo; ultCap = cap; }
   }
   if (nUlt < ultCap) tk_ult_anotar(ult, &nUlt, ultCap, id, t, e, ms);
-  epvisto_anotar(epVistos, &nEpVistos, TK_EPVISTO_MAX, id, t, e, ms, 0);
+  epvisto_anotar(epVistos, &nEpVistos, TK_EPVISTO_MAX, id, t, e, ms, tvdbEp);
   pthread_mutex_unlock(&travaCred);
+}
+void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms) {
+  trakt_teste_registrar_visto_tvdb(id, t, e, ms, 0);
 }
 #endif
 // OBRAS JA TENTADAS NO CINEMETA PARA A NOTA, nesta sessao (#243). Sem isto, quem
