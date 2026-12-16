@@ -275,7 +275,7 @@ static void enviarGet(const char *url) {
   memset(&r, 0, sizeof r);
   p.url = url;
   p.prazo_ms = 10000;
-  p.seguir = 1;   // como o cliente HTTP do upstream, que segue redirects do proprio addon
+  p.seguir = 0;   // redirect absoluto poderia sair da origem autorizada; fire-and-forget nao precisa segui-lo
   p.max_bytes = 1024;
   p.max_cabecalhos = 1024;
   ok = rede_pedir(&p, &r);

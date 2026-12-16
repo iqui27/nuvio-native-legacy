@@ -40,7 +40,7 @@ int ws_base_segura(const char *base) {
 
 static pthread_mutex_t envTrava = PTHREAD_MUTEX_INITIALIZER;
 static char enviados[16][6144];
-static int metodoGet[16], semCorpo[16];
+static int metodoGet[16], semCorpo[16], semRedirect[16];
 static int nEnv;
 
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
@@ -49,6 +49,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     snprintf(enviados[nEnv], sizeof enviados[0], "%s", p->url);
     metodoGet[nEnv] = p->metodo == NULL;
     semCorpo[nEnv] = p->corpo == NULL && p->n_corpo == 0;
+    semRedirect[nEnv] = p->seguir == 0;
     nEnv++;
   }
   pthread_mutex_unlock(&envTrava);
@@ -168,6 +169,7 @@ static void testeDespacho(void) {
     }
     assert(iA >= 0 && iO >= 0);   // ordenacao garantida e por addon, nao entre addons
     assert(metodoGet[iA] && metodoGet[iO] && semCorpo[iA] && semCorpo[iO]);
+    assert(semRedirect[iA] && semRedirect[iO]);
   }
 
   aev_player_evento(AEV_PLAYER_STOP, "series", "tt0108778", 64000, 1465319);
