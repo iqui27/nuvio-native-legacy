@@ -6449,11 +6449,12 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 0);
     /* vzlyD/d6AEN "Input · repouso": fora do foco o campo e vidro da ilha
      * (#0E0F12 80 % + fio 7,8 %); com o foco acende a luz do Sense (field 1). */
-    gfx_cor(r, 0.5f, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.8f * a * (1.0f - f));
-    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.078f * a * (1.0f - f));
-    if (f > 0.01f && !gfx_sense_fluxo(r, 28.0f, senseFaseAgora(), 1, a * f))
+    /* atualizacao 15/12 §2: campo = #0A101FEE r32 + fluido (phase 0, 5,6 s,
+     * sem reinicio na tecla), sem contorno no foco; o foco so sobe a luz. */
+    gfx_cor(r, 0.5f, 0x0A / 255.0f, 0x10 / 255.0f, 0x1F / 255.0f, (0xEE / 255.0f) * a);
+    if (!gfx_sense_material(r, 32.0f < r.h * 0.5f ? 32.0f : r.h * 0.5f, GFX_SM_FLUIDO,
+                            ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, a * (0.72f + 0.28f * f)))
       gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a * f);
-    if (f > 0.01f) spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
     if (!senseFrase[0]) gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.0f, 22.0f, 22.0f }, "aj_mic", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
     senseDesenharFrase(r, r.x + (senseFrase[0] ? 20.0f : 54.0f), r.w - 54.0f - 64.0f, f, a);
     senseDesenharEnviar((GfxRect){ r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 40.0f }, a);
@@ -6468,8 +6469,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       if (r.y + r.h >= senseClipTopo && r.y <= SP_LISTA_BASE) {
         if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, col);
         if (col == 0) {
-          float fase = senseFaseAgora();
-          if (!gfx_sense_fluxo(r, 32.0f, fase, 1, a * (0.55f + 0.45f * f))) gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, a);
+          gfx_cor(r, 0.5f, 0x0A / 255.0f, 0x10 / 255.0f, 0x1F / 255.0f, (0xEE / 255.0f) * a);
+          if (!gfx_sense_material(r, 32.0f, GFX_SM_FLUIDO, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f,
+                                  0, 0, a * (0.72f + 0.28f * f)))
+            gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, a);
           if (!senseFrase[0]) gfx_icone((GfxRect){ r.x + 24.0f, r.y + 21.0f, 22.0f, 22.0f }, "aj_mic", 0xB6 / 255.0f, 0xC9 / 255.0f, 1.0f, a);
           if (senseFrase[0]) {   /* VkLgt: digitando, sem microfone */
             senseDesenharFrase(r, r.x + 24.0f, r.w - 24.0f - 64.0f, f, a);
@@ -7126,8 +7129,15 @@ static void desenharPainel(Uint32 agora) {
     gfx_anel(p, raioForma, 1.0f, 1, 1, 1, 0.14f * as);
     // D8 NEYGp (iImCL): na aba Sense, o fluxo de luz no topo do painel
     // (760x340, field 0), recortado pelo raio; mesma fase do campo.
-    if (aba == SP_ABA_SENSE && !editando)
-      gfx_sense_fluxo((GfxRect){ p.x, p.y, p.w, 340.0f < p.h ? 340.0f : p.h }, raioForma * p.h, senseFaseAgora(), 0, as);
+    /* atualizacao 15/12 §2: veu = seda field 0, 760x300 no topo, sob o
+     * conteudo. Opacidade por aba: D8 1; D2-D4 0,38; Atividade/Amigos/Avisos
+     * (D1-10..12) 1; D7 Agenda nunca automatico. still=1 no reduzido. */
+    { float opVeu = aba == SP_ABA_SENSE ? 1.0f : aba == SP_ABA_SALVOS ? 0.38f
+                  : aba == SP_ABA_AGENDA ? 0.0f : 1.0f;
+      if (editando) opVeu = 0.0f;
+      if (opVeu > 0.0f)
+        gfx_sense_material((GfxRect){ p.x, p.y, p.w, 300.0f < p.h ? 300.0f : p.h }, raioForma * p.h,
+                           GFX_SM_SEDA, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, as * opVeu); }
     if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
     (void)desenhaSenseAurora;   /* D8-11: painel azul-marinho liso, sem aurora */

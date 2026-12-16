@@ -967,6 +967,16 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
 // 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
 int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// ATUALIZACAO 15/12 (fluxo04/atualizacao-15-12): os cinco materiais do Sense,
+// porte literal dos .glsl. mat: GFX_SM_SEDA (veu; p1 = field), GFX_SM_FLUIDO
+// (campo e Pensando; p1 = phase, periodo 5,6 s), GFX_SM_RIM (entrada de voz;
+// p1 = mode 0/1/2), GFX_SM_ILHA (luz da ilha; p1 = state 1 Pronto, 2 Feito,
+// 3 Erro; p2 = variant), GFX_SM_VEU (palco da abertura I1-03; p1 = state).
+// `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
+// shader (use fundo solido e luz estatica).
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU };
+int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
+float gfx_sense_relogio(void);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
