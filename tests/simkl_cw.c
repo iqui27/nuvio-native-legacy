@@ -214,7 +214,12 @@ static const char *PTW_SERIES =
 static const char *PTW_ANIME =
   "{\"anime\":[{\"status\":\"plantowatch\","
   "\"anime\":{\"title\":\"Frieren\",\"year\":2023,"
-  "\"ids\":{\"mal\":52991,\"imdb\":\"tt22248376\"}}}]}";
+  "\"ids\":{\"mal\":52991,\"imdb\":\"tt22248376\"}}},"
+  // #714: Cyberpunk em Plan to Watch MAS com a T1 vista — historico no
+  // proprio titulo (last_watched_at) e T2E1 como next_to_watch.
+  "{\"status\":\"plantowatch\",\"next_to_watch\":\"S02E01\","
+  "\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+  "\"anime\":{\"title\":\"Cyberpunk\",\"ids\":{\"imdb\":\"tt12590266\"}}}]}";
 static const char *FEITO_ANIME = "{\"anime\":[]}";
 // Titles on hold, dropped, or shows completed: empty unless a test fills them.
 static const char *HOLD = "{}", *DROPPED = "{}", *FEITO_SERIES = "{}";
@@ -632,7 +637,7 @@ static void leitores(void) {
   n = simkl_ler_plantowatch(PTW_SERIES, 1, v, 12);
   assert(n == 2 && !strcmp(v[0].imdb, "tt2788316") && !strcmp(v[0].tipo, "series"));
   n = simkl_ler_plantowatch(PTW_ANIME, 1, v, 12);
-  assert(n == 1 && !strcmp(v[0].imdb, "tt22248376") && !strcmp(v[0].tipo, "series"));
+  assert(n == 2 && !strcmp(v[0].imdb, "tt22248376") && !strcmp(v[0].tipo, "series"));
   OK("plantowatch: filmes, series e anime com naLista");
 }
 
@@ -643,16 +648,21 @@ static void retomada(void) {
   n = simkl_continuar(v, 12);
   // 3 pausados + Frieren (anime) + Severance (a seguir). Breaking Bad do
   // watching NAO entra de novo: a serie ja esta pausada no S01E05.
-  assert(n == 6);
-  int frieren = 0, severance = 0, paused = 0;
+  assert(n == 7);
+  int frieren = 0, severance = 0, paused = 0, cyber = 0, shogun = 0;
   for (i = 0; i < n; i++) {
     assert(strncmp(v[i].imdb, "tt0903747:1:6", 13));
     if (i) assert(v[i - 1].retomadoMs >= v[i].retomadoMs);
     frieren += !strcmp(v[i].imdb, "tt22248376:3:4") && !strcmp(v[i].tipo, "series");
     severance += !strcmp(v[i].imdb, "tt11280740:2:3");
     paused += !strcmp(v[i].imdb, "tt1375666");
+    cyber += !strcmp(v[i].imdb, "tt12590266:2:1");
+    shogun += !strncmp(v[i].imdb, "tt2788316", 9);
   }
   assert(frieren == 1 && severance == 1 && paused == 1);
+  // #714: plantowatch COM historico entra no episodio certo (T2E1); SEM
+  // historico (Shogun) continua fora da retomada.
+  assert(cyber == 1 && shogun == 0);
   assert(simkl_e_a_seguir("tt22248376:3:4"));
   assert(simkl_e_a_seguir("tt11280740:2:3"));
   assert(!simkl_e_a_seguir("tt1375666"));
@@ -665,14 +675,14 @@ static void retomada(void) {
 
   // Atividades iguais: nada de playback nem biblioteca de novo.
   n = simkl_continuar(v, 12);
-  assert(n == 6 && batidas[0] == 2 && batidas[1] == 1 && batidas[9] == 1);
+  assert(n == 7 && batidas[0] == 2 && batidas[1] == 1 && batidas[9] == 1);
   // Atividade nova: a biblioteca e o playback de novo.
   // The fake answers the date_from delta with its whole library (batidas[9]
   // counts it too), whose items have no Simkl ID and repeat across lists:
   // the merge cannot tell them apart, so the library is downloaded again.
   snprintf(atividades, sizeof atividades, "{\"all\":\"2024-01-21T00:00:00Z\"}");
   n = simkl_continuar(v, 12);
-  assert(n == 6 && batidas[0] == 3 && batidas[1] == 2 && batidas[10] == 1 && batidas[9] == 3);
+  assert(n == 7 && batidas[0] == 3 && batidas[1] == 2 && batidas[10] == 1 && batidas[9] == 3);
   assert(batidas[2] == 0 && batidas[8] == 0);
   OK("retomada: /sync/activities igual nao baixa a biblioteca de novo");
 
@@ -734,9 +744,9 @@ static void maisMenos(void) {
 
   // O Plan to Watch lido da rede alimenta a guarda do "-".
   memset(batidas, 0, sizeof batidas);
-  // Dune + Shogun + Repetido. Frieren (anime) tem o MESMO imdb de Repetido:
-  // baixado, mas entra uma vez so.
-  assert(simkl_plantowatch(v, 12) == 3);
+  // Dune + Shogun + Repetido + Cyberpunk. Frieren (anime) tem o MESMO imdb de
+  // Repetido: baixado, mas entra uma vez so.
+  assert(simkl_plantowatch(v, 12) == 4);
   // From the library: no movies/shows/anime plantowatch request.
   assert(batidas[3] == 0 && batidas[4] == 0 && batidas[8] == 0);
   assert(v[0].naLista && v[1].naLista && v[2].naLista);
