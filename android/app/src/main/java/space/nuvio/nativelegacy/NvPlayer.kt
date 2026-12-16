@@ -1334,7 +1334,7 @@ object NvPlayer {
                 // nao barrar o seek de uma fonte normal antes da timeline chegar.
                 if (recursosAtuais?.semRange?.visto == true && !p.isCurrentMediaItemSeekable) {
                     Log.i(TAG, "[seek-audit] ignored targetMs=$target beforeMs=${p.currentPosition}: source ignores Range, not seekable")
-                    ev(EV_SEEK_DESISTIU, sessao, (target / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                    ev(EV_SEEK_DESISTIU, geracaoNative, (target / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                     return@post
                 }
                 thumbnailSeekAtMs = SystemClock.elapsedRealtime()
