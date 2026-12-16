@@ -738,6 +738,8 @@ int ilha_modal_abrir(void) {
 }
 
 static void abrirModalAviso(const char *chave, const IlhaModal *modal);
+static int abrirDoAviso(void);
+int ilha_aviso_abrir(void) { return abrirDoAviso(); }
 
 // O AVISO NA TELA ABRE O SEU MODAL (AZUL/CH+ ou o clique): a pilula cresce
 // dele e, em geral, o aviso sai da fila — respondido, ele nao volta quando o

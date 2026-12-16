@@ -294,6 +294,10 @@ int  ilha_cartao_na_tela(void);
 
 // O MODAL. Abrir pega o cartao que a pilula mostra; Voltar recolhe para ela.
 int  ilha_modal_abrir(void);
+// Abre o modal do aviso que a pilula mostra agora (o mesmo do AZUL/OK nela):
+// a tela que acabou de postar a acao pede a confirmacao com Desfazer pelo OK
+// dela (Explorar Para agora: "OK Abrir confirmacao" nos 6 s). 0 = sem aviso.
+int  ilha_aviso_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
 int  ilha_modal_teste_foco(void);

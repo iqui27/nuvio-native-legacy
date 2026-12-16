@@ -263,6 +263,11 @@ typedef enum {
   TXT_PA_TRILHA,    // trilha e caminho                                   24/400
   TXT_PA_PAR,       // titulo das obras da ponte                          39/650
   TXT_PA_FIO,       // o que as obras da ponte compartilham               32/650
+  TXT_PA_MIX,       // "Mix surpresa"                                     84/650
+  TXT_PA_ESC,       // titulo do "Filme em foco" do Mix sem logo          37/650
+  TXT_PA_CAP,       // nome sob a capa do Mix                             22/600
+  TXT_PA_RUN,       // genero · duracao sob a capa do Mix                 18/450
+  TXT_PA_NOVO,      // selo "Novo" do Mix                                 18/700
   TXT_NFONTES
 } TxtEstilo;
 
