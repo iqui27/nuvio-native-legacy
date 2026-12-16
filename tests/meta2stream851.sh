@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prova /meta -> /stream do caso misto (#851) com assercoes duras, em duas
-# revisoes: a arvore de trabalho (com o patch) e o commit-pai (sem o patch,
-# extraido do proprio historico local — sem remoto, sem alteracoes soltas).
+# revisoes: a arvore de trabalho (com o patch) e a base explicita
+# 5e1a886ff (integracao/2.1 anterior ao patch), fixada no script.
 #
 # Estagio 1: JSON /meta sintetico -> parsearEpisodios (producao) -> catalogo
 #            (producao) -> cat_id_stream -> vid do episodio sem id.
@@ -41,8 +41,12 @@ conferir() {  # $1 = saida de rodar, $2.. = pares caso=url-esperada via stdin aq
 out_head=$(rodar src/catalogo.c head)
 printf '%s\n' "$out_head" | sed 's/^/head: /'
 
-# --- base limpa: commit-pai do patch, do proprio historico local ---
-git show HEAD~1:src/catalogo.c > "$work/catalogo_base.c" 2>/dev/null || git show HEAD^:src/catalogo.c > "$work/catalogo_base.c"
+# --- base limpa: revisao explicita ANTERIOR ao patch, fixada no teste ---
+# Nao se usa HEAD^: depois do merge ou de commits empilhados o pai pode ja
+# conter a correcao e a comparacao ficaria cega. A base e o SHA da
+# integracao/2.1 em que o patch foi escrito.
+BASE_SHA=5e1a886ffac8c27c37b543a8d6dea5b05dd27583
+git show "$BASE_SHA":src/catalogo.c > "$work/catalogo_base.c"
 out_base=$(rodar "$work/catalogo_base.c" base)
 printf '%s\n' "$out_base" | sed 's/^/base: /'
 
