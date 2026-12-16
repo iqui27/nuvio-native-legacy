@@ -386,15 +386,16 @@ int main(void) {
       pthread_mutex_unlock(&postsTrava);
       assert(filaN() == 1);
     }
-    // Com a chave original de volta, a proxima passada conclui e remove.
-    introcontrib_definir_introdb_local("teste-local");
-    pthread_mutex_lock(&icqTrava);
-    icq[0].proxima = time(NULL);
-    icqGravar();
-    pthread_mutex_unlock(&icqTrava);
-    icqIniciar();
+    // Confirmar o mesmo marcador depois de trocar a chave nao e duplicata
+    // inutil: a reconfirmacao explicita reatribui a entrada a chave nova.
+    assert(intro_contrib_enviar(&x) == 1);
     esperar(filaN, 0, 500);
     assert(filaN() == 0);
+    pthread_mutex_lock(&postsTrava);
+    assert(nPosts >= 3);
+    assert(!strcmp(posts[nPosts - 2].auth, "outra-chave-local"));
+    assert(!strcmp(posts[nPosts - 1].auth, "outra-chave-local"));
+    pthread_mutex_unlock(&postsTrava);
   }
 
   // Falha de escrita da fila persistente nao pode virar confirmacao falsa:

@@ -1710,7 +1710,26 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   temIntrodb = introcontrib_introdb_impressao(introdbFp, sizeof introdbFp);
   pthread_mutex_lock(&icqTrava);
   icqCarregar();
-  for (int i = 0; i < nIcq; i++) if (icqMesma(&icq[i], p)) goto fim;
+  for (int i = 0; i < nIcq; i++) if (icqMesma(&icq[i], p)) {
+    // Confirmar de novo com outra chave e uma reconfirmacao explicita: a
+    // entrada espera a credencial nova em vez de bloquear para sempre na antiga.
+    // Nao reabre um destino ja concluido — isso duplicaria o POST no servico.
+    if (temIntrodb && strcmp(icq[i].introdbFp, introdbFp) &&
+        !(icq[i].feitos & ICQ_INTRODB)) {
+      ICQEntrada antes = icq[i];
+      time_t agora = time(NULL);
+      snprintf(icq[i].introdbFp, sizeof icq[i].introdbFp, "%s", introdbFp);
+      icq[i].destinos |= ICQ_INTRODB;
+      icq[i].tentativas = 0;
+      icq[i].criado = agora;
+      icq[i].proxima = agora;
+      if (!icqGravar()) {
+        icq[i] = antes;
+        ok = -1;
+      } else ok = 1;
+    }
+    goto fim;
+  }
   ICQEntrada antiga;
   int tinhaAntiga = 0;
   if (nIcq >= ICQ_MAX) {
