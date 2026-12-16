@@ -105,6 +105,14 @@ int video_iniciar_auto(void) { return 1; }
 double video_creditos(void) { return creditos; }
 double video_creditos_nomeado(void) { return creditos; }
 
+// A sonda HTTP real fica fora do teste; o cenario controla a resposta como o
+// backend falso controla o seek.
+static int probeSemRange;
+void seekprobe_iniciar(const char *url, const char *headers) { (void)url; (void)headers; }
+int seekprobe_resultado(const char *url) {
+  return url ? probeSemRange : -1;
+}
+
 // OS DESTINOS, virados contadores pelo renome do .sh. A marcacao de vistos
 // parte daqui (fecharSessao) para o Trakt (scrobble stop) e para o
 // Simkl/conta (visto_titulo) — nenhuma rede aqui, so a contagem.
@@ -672,6 +680,22 @@ int main(void) {
     tocar(250, 1); player_encerrar();
     assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 250) < 1.0);
     seekRecusado = seekDesistiu = 0;
+  }
+
+  // A sonda pode avisar primeiro; isso nao pode impedir a protecao quando o
+  // salto se mostra impossivel na mesma sessao.
+  assert(prog_gravar_local("tt90000714", 0, 0, 240, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000714"); strcpy(c.tipo, "movie"); c.progresso = 40;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 0;
+    player_abrir(0, fonte); quadro(); quadro();
+    probeSemRange = 1; quadro();
+    seekDesistiu = 1; quadro();
+    tocar(100, 1); player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000714", &r) && fabs(r.posSeg - 240) < 1.0);
+    seekRecusado = probeSemRange = 0;
   }
 
   puts("PASS: trailer, pausa, buffer e seek sem reproducao nao marcam; >= 90% pela posicao conclui (oficial)");

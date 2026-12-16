@@ -7842,15 +7842,24 @@ void player_atualizar(float dt, Uint32 agora) {
   }
   // SEEK RECUSADO 3x pelo pipeline (webOS "seek Failure"): a fonte segue de
   // onde esta; um aviso por sessao em vez de pular o link.
-  { static int seekAvisado;
-    if (!comVideo) seekAvisado = 0;
-    else if (!seekAvisado && (video_seek_desistiu() || seekprobe_resultado(video_url_atual()) == 1)) {
-      seekAvisado = 1;
-      // Uma retomada recusada pelo pipeline nao e "Do inicio" escolhido pelo
-      // dono, mas vale a mesma guarda: a sessao comecou antes do ponto antigo
-      // sem poder saltar, e sair cedo nao pode apagar a retomada valida.
-      if (video_seek_desistiu()) recomecoArmar();
-      player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", 1);
+  { static int seekAvisado, seekProtegido;
+    static unsigned seekGeracao;
+    if (!comVideo) seekAvisado = seekProtegido = 0;
+    else {
+      if (seekGeracao != fonteAcaoGeracao) {
+        seekGeracao = fonteAcaoGeracao;
+        seekAvisado = seekProtegido = 0;
+      }
+      int impossivel = video_seek_desistiu() || seekprobe_resultado(video_url_atual()) == 1;
+      // Um salto recusado nao e "Do inicio" escolhido pelo dono, mas vale a
+      // mesma guarda: a sessao ficou antes do ponto antigo sem poder saltar,
+      // e sair cedo nao pode apagar uma retomada valida. Armar fora do aviso:
+      // a sonda pode ter mostrado o toast antes de o backend confirmar a recusa.
+      if (impossivel && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
+      if (impossivel && !seekAvisado) {
+        seekAvisado = 1;
+        player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", 1);
+      }
     }
   }
   // F07: the seek cache turned itself off (no free space at open, or the disk
