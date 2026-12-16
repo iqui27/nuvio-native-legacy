@@ -361,14 +361,6 @@ static unsigned tokInfoBg(void) {
   return ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO;
 }
 
-static unsigned tokRowFocusBg(void) {
-  return ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS;
-}
-
-static unsigned tokSegOnBg(void) {
-  return ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON;
-}
-
 static unsigned tokBorda(void) {
   return ajustes_vidro() ? NV_C_GLASS_DIVIDER : NV_C_ISLAND_SOLID_STROKE;
 }
