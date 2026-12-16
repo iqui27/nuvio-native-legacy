@@ -3970,8 +3970,10 @@ void player_definir_fonte(const char *url) {
   // ytId chegam aqui canonizadas pelo parser; nas plataformas com ponte elas
   // vao ao app/navegador de YouTube e o player interno sai em vez de fingir
   // um load que nunca toca. Sem ponte, cai no fluxo interno/erro de sempre.
+  // Em Assistir Juntos nao ha handoff: sair para um app fora do player
+  // quebraria a sessao sincronizada sem avisar a sala.
   { char ytcanon[128];
-    if (stream_youtube_canon(url, ytcanon, sizeof ytcanon) &&
+    if (!juntos_ativo() && stream_youtube_canon(url, ytcanon, sizeof ytcanon) &&
         extras_youtube_abrir_url(ytcanon)) {
       saindo = 1;
       pediuSair = 1;
