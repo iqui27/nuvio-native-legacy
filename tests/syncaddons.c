@@ -292,6 +292,7 @@ unsigned col_revisao(void) { return 0; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }   // real one forwards the blob to colecoes.c
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 void desc_repetir_silencioso(void) {}
 void desc_repetir(void) {}

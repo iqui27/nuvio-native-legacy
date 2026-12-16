@@ -13,6 +13,7 @@
 #define colfileiras_sincronizar syncordem_colfileiras_stub
 #define colfileiras_receber syncordem_colfileiras_receber_stub
 #define colfileiras_receber_cache syncordem_colfileiras_receber_cache_stub
+#define colfileiras_perfil_vazio syncordem_colfileiras_perfil_vazio_stub
 #define colfileiras_contexto syncordem_colfileiras_contexto_stub
 #include "syncordem.c"
 #undef main
@@ -26,6 +27,7 @@
 #undef colfileiras_sincronizar
 #undef colfileiras_receber
 #undef colfileiras_receber_cache
+#undef colfileiras_perfil_vazio
 #undef colfileiras_contexto
 #include "colecoes.h"
 #include "fileiras.h"
@@ -33,7 +35,7 @@
 #include <assert.h>
 void perfis_principal_teste(int indice);
 
-static int collectionsStatus = 200, outageBeforeCollections;
+static int collectionsStatus = 200, outageBeforeCollections, seedNetwork;
 static const char *payload;
 static const char *object = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder\",\"title\":\"Remote\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
 static const char *object2 = "{\"collections_json\":{\"collections\":[{\"id\":\"account-group\",\"title\":\"Account\",\"folders\":[{\"id\":\"remote-folder-2\",\"title\":\"Remote 2\",\"sources\":[{\"addonBaseUrl\":\"https://fixture.example\",\"type\":\"movie\",\"catalogId\":\"movies\"}]}]}]}}";
@@ -58,6 +60,10 @@ char *dados_caminho(char *dst, unsigned n, const char *nome) {
 }
 char *sessao_rpc(const char *funcao, const char *corpo, int *status) {
   if (!strcmp(funcao, "sync_pull_collections")) {
+    if (seedNetwork) {
+      *status = 200;
+      return strdup(strstr(corpo, "\"p_profile_id\":1}") ? object : "[]");
+    }
     *status = collectionsStatus;
     return payload ? strdup(payload) : NULL;
   }
@@ -140,6 +146,17 @@ int main(int argc, char **argv) {
     folder("remote-folder");
     assert(!contacache_ler(CC_COLECOES, 2, sessao_usuario(), NULL));
     char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
+    assert(copy && !strcmp(copy, object)); free(copy);
+  } else if (!strcmp(argv[1], "seed-network-primary")) {
+    seedNetwork = 1;
+    col_esquecer_perfil();
+    sync_abrir_sessao(1);
+    assert(col_n() == 0);
+    ciclo();
+    folder("remote-folder");
+    char *copy = contacache_ler(CC_COLECOES_SEMEADA, 2, sessao_usuario(), NULL);
+    assert(copy && !strcmp(copy, object)); free(copy);
+    copy = contacache_ler(CC_COLECOES, 1, sessao_usuario(), NULL);
     assert(copy && !strcmp(copy, object)); free(copy);
   } else if (!strcmp(argv[1], "seed-named-primary")) {
     perfis_principal_teste(3);

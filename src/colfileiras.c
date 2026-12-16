@@ -43,6 +43,10 @@ static int colDoPerfil(void) {
   return !col_tem_conta() || geracaoCol == fil_perfil_geracao();
 }
 
+int colfileiras_perfil_vazio(void) {
+  return col_n() == 0 || !colDoPerfil();
+}
+
 void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
