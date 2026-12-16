@@ -6189,7 +6189,7 @@ int app_iniciar(const char *dirArte) {
       tela = TELA_ESCOLHA_PERFIL;
       perfilAntes = perfis_ativo();
       arranque_etapa("app_iniciar/perfilsel_iniciar");
-      perfilsel_iniciar();
+      perfilsel_iniciar_arranque();
     } else {
       // NO CHOOSER = THE CHOICE IS ALREADY MADE (#228). A restored session
       // with one profile never passed through perfilsel, so its `concluido`
@@ -7477,7 +7477,7 @@ extern void cat_historico_definir_id(const char *imdb, const char *tipo, int vis
 static void marcarAssistidoSeSolicitado(void) {
   CatItem copia;
   const CatItem *c = &copia;
-  char id[64], tipo[8];
+  char id[64], tipo[16];
   int marcar, visto, serie;
   // O TITULO DO PEDIDO (id + tipo) E A INTENCAO DO GESTO (marcar/desmarcar),
   // COPIADOS: o catalogo pode ser republicado pelo fio da descoberta no meio
@@ -9831,7 +9831,7 @@ void app_atualizar(float dt, Uint32 agora) {
     player_descartar_retido();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
-    perfilsel_iniciar();
+    perfilsel_iniciar_arranque();
     return;
   }
   // AVISO DE PRIMEIRA EXECUCAO, e AQUI e nao antes.
@@ -11746,6 +11746,12 @@ void app_atualizar(float dt, Uint32 agora) {
     idBaseDoTitulo(base, sizeof base);
     stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
     nomeParaFolha(); stream_folha_abrir();
+  }
+  if (player_pediu_sense() && player_aberto()) {
+    senseui_abrir(0);
+  }
+  if (senseui_aberto() && player_aberto()) {
+    pausao_activity();
   }
   if (aguardandoFonte != 2 && player_aberto() && player_pediu_farol_acao) {
     int fa = player_pediu_farol_acao();

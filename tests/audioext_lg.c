@@ -53,7 +53,8 @@ static DtsPlaybackStatus status;
 static DtsPlayback *dublePartida(const char *url, const char *headers, int audio_stream,
                                  double position, int paused, const char *window,
                                  int webos_major, const DtsTrack *selected, int ordinal,
-                                 int count) {
+                                 int count, int ordinal_confirmed, int subtype_exact) {
+  (void)count; (void)ordinal_confirmed; (void)subtype_exact;
   (void)url; (void)headers; (void)window; (void)webos_major;
   partidas++;
   partidaPos = position; partidaPausa = paused;
@@ -287,7 +288,8 @@ int main(void) {
       snprintf(ent[i].idiomas[0], sizeof ent[i].idiomas[0], "pl");
     }
     ent[0].codec = AEXT_DTS; ent[1].codec = AEXT_AAC;
-    int nc = audioext_candidatos(ent, 2, "pl", "", 0, ajustes_dts_desligado(), ling_casa, cand, 4);
+    AudioExtOpcoes op = { .pref1 = "pl", .semDts = ajustes_dts_desligado(), .casa = ling_casa };
+    int nc = audioext_lista(ent, 2, &op, cand, 4);
     assert(nc == 1 && cand[0].indice == 1);
     // Own selected track is DTS, an AAC donor with a chosen track: the donor
     // converter opens; Off reaches the engine as donor-DTS refusal only.

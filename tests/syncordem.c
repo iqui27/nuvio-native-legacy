@@ -84,13 +84,15 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 // Mesma semantica de perfis.c: `ativo` nasce do perfil.txt, `escolhido` e de
 // sessao, a pergunta vale enquanto nao houver escolha nesta sessao.
 
-static int ativo = 1, escolhido;
+static int ativo = 1, escolhido, principal = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return principal; }
+void perfis_principal_teste(int indice) { principal = indice; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return "dono-a"; }
-void perfis_esquecer(void)       { ativo = 1; escolhido = 0; }
+void perfis_esquecer(void)       { ativo = 1; escolhido = 0; principal = 1; }
 // Sem lista de verdade: sync_trocar_perfil cai no perfil 1 como principal.
 const ContaPerfil *perfis_item(int i) { (void)i; return NULL; }
 // Ajustes por perfil (ajustes.c) e a arte escolhida (arteescolha.c) nao entram
@@ -281,6 +283,8 @@ int col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int colfileiras_receber(const char *j) { return col_definir_json(j); }
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }

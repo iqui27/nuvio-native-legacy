@@ -134,12 +134,13 @@ int main(int argc, char **argv) {
   quadros(120);
   assert(pausao_visivel());
   snprintf(nome, sizeof nome, "%s-ambiente.bmp", saida); salvar(nome);
-  // A arte do harness e a mesma que o player sem video ja desenha, entao o
-  // quadro salvo nao muda: a prova e a contagem de desenhos, um a mais (a arte
-  // em tela cheia) com o ajuste ligado e nenhum com ele desligado.
+  // Em F11-09 (P3-Amb), o modo Ambiente entra limpo (arte + titulo base-esq +
+  // pilula "Ver quadro" base-dir), reduzindo os desenhos frente a ficha P3 completa;
+  // com o ajuste desligado, o painel completo permanece inalterado.
   { int antes = gfx_n_rect, nAmb; quadros(1); nAmb = gfx_n_rect - antes;
     printf("desenhos gfx: painel %d, ambiente %d\n", nPainel, nAmb);
-    assert(nAmb == nPainel + (getenv("NUVIO_SHOT_SEM_AMBIENTE") ? 0 : 1)); }
+    if (getenv("NUVIO_SHOT_SEM_AMBIENTE")) assert(nAmb == nPainel);
+    else assert(pausao_ambiente_ativo() && nAmb > 0 && nAmb != nPainel); }
   puts("player_pausa_shot: ok");
   return 0;
 }

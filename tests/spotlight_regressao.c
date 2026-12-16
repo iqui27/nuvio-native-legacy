@@ -309,6 +309,17 @@ int main(void) {
   check(!strcmp(topoId(), serie.imdb), "biblioteca local sem resposta remota");
   quant[1] = 1;
 
+  // Live/channel catalog entries are their own Spotlight group, never title
+  // results. Custom plural types used to enter here once CatItem preserved them.
+  CatItem canalLongo = item("ttCanalLongo", "channels", "2024", 0);
+  rem[0][0] = canalLongo;
+  quant[0] = 1; quant[1] = 0;
+  cat_definir_tudo(&serie, 1, NULL, 0);
+  montar();
+  check(!visivelId("ttCanalLongo"), "tipo channels nao entra nos resultados de titulos");
+  rem[0][0] = item("tt2015", "movie", "2015", 89);
+  quant[0] = 3; quant[1] = 1;
+
   strcpy(serie.titulo, "Silo extra");
   strcpy(rem[1][0].titulo, "Silo extra");
   cat_definir_tudo(&serie, 1, &cw, 1); montar();

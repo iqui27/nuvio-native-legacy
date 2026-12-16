@@ -49,14 +49,26 @@ char *rede_baixar_st(const char *url, int seconds, const char *const *headers, i
 int main(int argc, char **argv) {
   assert(argc == 3);   // <vid> <tipo>
   const char *vid = argv[1], *tipo = argv[2];
+  // O estagio 1 roda noutro processo, mas a tabela de ids longos e da sessao.
+  // Recria aqui o registro deterministico do caso CNCVerse real: no aparelho
+  // parser e worker vivem no MESMO processo. Se argv trouxer o apelido errado
+  // (ou o corte legado), a URL emitida continua errada e a assercao falha.
+  { char apelido[64];
+    assert(idcanal_curto("cnc:VG9vbml4OjpodHRwczovL3Rvb25peC5ib25kL3Nob3cvZG9yYWVtb24vMC8x",
+                         apelido, sizeof apelido)); }
   nAddon = 1; memset(addon, 0, sizeof addon);
   strcpy(addon[0].nome, "Ficticio");
   strcpy(addon[0].base, "https://fixture.invalid");
   addon[0].ativo = addon[0].fonte = 1;
-  // manifesto sintetico: recurso stream para todos os tipos, sem idPrefixes —
-  // o vid vem do proprio catalogo do addon, como no fluxo real.
+  // manifesto sintetico: recurso stream para todos os tipos; o vid vem do
+  // proprio catalogo do addon, como no fluxo real.
   strcpy(addon[0].streamTipos, "|series|movie|tv|");
-  addon[0].nStreamPref = 0;
+  // Prefixos declarados obrigam o worker a expandir o apelido antes de aceitar
+  // o addon; sem isso so o caso CNCVerse falharia mesmo com a URL correta.
+  strcpy(addon[0].streamPref[0], "cnc:");
+  strcpy(addon[0].streamPref[1], "kartoons:");
+  strcpy(addon[0].streamPref[2], "kitsu:");
+  addon[0].nStreamPref = 3;
   addons_definir_origem(addon[0].base);
 
   addons_buscar(vid, tipo);

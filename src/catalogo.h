@@ -148,7 +148,10 @@ typedef struct {
   // O cache em disco carrega sizeof(CatItem) no cabecalho e se invalida
   // sozinho com esta mudanca.
   char imdb[64];
-  char tipo[8];
+  // Tipo do item como o addon o publicou. 16 e nao 8: tipos de catalogo
+  // personalizados ("channels", "recommendr") tambem enderecam o /meta do
+  // proprio addon, e corta-los fazia o detalhe perguntar outro tipo.
+  char tipo[16];
   // Autoria do feed social, separada dos metadados do filme.
   char socialNome[96], socialSlug[128], socialAvatar[768], socialAcao[64];
   // Id do titulo no TMDB, quando a busca por imdb_id ja o resolveu (ver
@@ -213,10 +216,11 @@ typedef struct {
   // episodios.txt e texto, campo a campo — ambos leem o que sabem ler.
   int  nota;
   int  notaImdb;       // Episode IMDb rating x10; 0 = unknown, separate from TMDB.
-  // O ID DO VIDEO como o /meta o publicou ("kitsu:41370:5", "tt123:1:2"). E com
-  // ele que se pede fonte (/stream/series/<id>.json): o addon de anime tem id
-  // proprio por episodio, e montar "<titulo>:<T>:<E>" na mao so acerta no IMDb.
-  // Vazio = o meta nao trouxe; ver cat_id_stream.
+  // O ID DO VIDEO como o /meta o publicou quando cabe ("kitsu:41370:5",
+  // "tt123:1:2"); acima de 63 bytes vira o apelido estavel de idcanal.c. E com
+  // ele que se pede fonte (/stream/series/<id>.json): addons.c expande o
+  // apelido de volta ao id publicado antes de montar a URL. Vazio = o meta
+  // nao trouxe; ver cat_id_stream.
   char vid[64];
   // O MESMO EPISODIO NO TMDB (2.0.3): id da serie e o par temporada/episodio
   // que casou em /tv/<id>/season/<n> (desc_tmdb_notas_temporada_ex). 0 = o
@@ -237,9 +241,11 @@ typedef struct {
   // inferido a partir dai. So anotacao: o id explicito escolhido (o primeiro)
   // e a deduplicacao nao mudam. Duplicata identica nao marca.
   unsigned char vidFormatoConflito;
-  // O id original do /meta era MAIOR que vid[] e esta copia e um CORTE —
-  // medido no parser com o valor decodificado ainda inteiro, nao adivinhado
-  // pelo buffer cheio. Id completo de exatamente 63 bytes NAO marca: cabe
+  // O id original do /meta era MAIOR que vid[] — medido no parser com o
+  // valor decodificado ainda inteiro, nao adivinhado pelo buffer cheio. A
+  // copia visivel NAO e o id publicado: normalmente e o apelido estavel de
+  // idcanal.c, que addons.c expande no /stream/ (so vira corte legado se a
+  // tabela falhar). Id completo de exatamente 63 bytes NAO marca: cabe
   // inteiro e e evidencia normal.
   unsigned char vidClipado;
 } CatEp;

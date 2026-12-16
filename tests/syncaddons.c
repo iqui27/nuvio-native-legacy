@@ -87,6 +87,7 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 
 int  perfis_ativo(void)          { return 1; }
 int  perfis_ativo_addons(void)   { return 1; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 1; }
 int  perfis_precisa_escolher(void) { return 0; }
 const char *perfis_dono(void)    { return "dono-a"; }
@@ -291,6 +292,8 @@ unsigned col_revisao(void) { return 0; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }   // real one forwards the blob to colecoes.c
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 void desc_repetir_silencioso(void) {}
 void desc_repetir(void) {}

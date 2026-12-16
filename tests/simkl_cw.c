@@ -88,6 +88,28 @@ static int proximoTeste = 1;
 int ajustes_cw_proximo(void) { return proximoTeste; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }
+// Esta bancada nao exercita a importacao de notas do Farol; sem o modulo,
+// a sincronizacao opcional fica desligada sem esconder o fluxo de CW/testado.
+int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                               unsigned long long contaSig,
+                               char *cursorOut, size_t cursorCap,
+                               int *completoOut) {
+  (void)perfil; (void)origem; (void)contaSig; (void)cursorOut; (void)cursorCap; (void)completoOut;
+  return 0;
+}
+int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                              const FarolNotaSync *itens, int n) {
+  (void)perfil; (void)sessao; (void)itens; (void)n;
+  return 1;
+}
+int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                 FarolNotaOrigem origem,
+                                 unsigned long long contaSig,
+                                 const char *cursor, int completo) {
+  (void)perfil; (void)sessao; (void)origem; (void)contaSig; (void)cursor; (void)completo;
+  return 1;
+}
+void farol_gosto_atualizado_fundo(void) {}
 static const char *tokenAtual = "";
 const char *simklauth_token(void) { return tokenAtual; }
 int simklauth_token_perfil(int perfil, char *dst, size_t tam) {

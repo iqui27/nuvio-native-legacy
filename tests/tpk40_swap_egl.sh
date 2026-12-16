@@ -42,6 +42,7 @@ class Host
     public bool fim, rodando = true, primeiroQuadro, teclasReservadas;
     public int Swaps, InvalidSwaps;
     public bool FirstFrameLogged;
+    public long ultimoUpdateTs;
     void ReservaTeclasMidia() { teclasReservadas = true; }
     void Etapa(string s) { if (s == "ok first-frame") FirstFrameLogged = true; }
     int eglSwapBuffers(IntPtr display, IntPtr surface)

@@ -2887,7 +2887,9 @@ struct ArmFontes {
 // 1 = o /stream do addon declara este prefixo; 0 = declara outros; -1 = nao disse.
 static int streamAceita(const AddonPedido *a, const char *id) {
   int k;
+  char longo[IDCANAL_LONGO_MAX + 1];
   if (a->nStreamPref <= 0) return -1;
+  id = idcanal_longo(id, longo, sizeof longo);
   for (k = 0; k < a->nStreamPref; k++) {
     size_t l = strlen(a->streamPref[k]);
     if (l && !strncmp(id, a->streamPref[k], l)) return 1;

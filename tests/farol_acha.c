@@ -12,6 +12,7 @@
 #include "farolacha.h"
 #include "cacavisto.h"
 #include "faroltexto.h"
+#include "sensepolitica.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -87,6 +88,20 @@ int cacavisto_filme(const char *imdb, long tmdb, long long *quando) {
     if (tmdb > 0 && V_tmdbs[i] > 0 && tmdb == V_tmdbs[i]) return 1;
   }
   return 0;
+}
+
+// Politica vazia: o modulo real e opcional/fraco no app; estes stubs deixam o
+// teste linkar no macOS sem ativar filtro, bonus nem ordem de sofa.
+void sensepolitica_atual(SensePoliticaSnap *snap) { memset(snap, 0, sizeof *snap); }
+int sensepolitica_permite(const SensePolitica *p, const CatItem *ci) {
+  (void)p; (void)ci; return 1;
+}
+int sensepolitica_bonus(const SensePolitica *p, const CatItem *ci) {
+  (void)p; (void)ci; return 0;
+}
+int sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *itens,
+                               int *indices, int n) {
+  (void)p; (void)itens; (void)indices; (void)n; return 0;
 }
 
 static void t1_nao_vi_nunca_devolve_visto(void) {
@@ -412,6 +427,11 @@ static void t7_genero_e_rotulos(void) {
   assert(n == 3);
   assert(farolacha_genero_comum(out, n, rev, gen, sizeof gen) == 0);
   assert(gen[0] == '\0');
+
+  // Catala: o ponto medio de "Pel·lícula" nao cria o genero falso "lícula".
+  (void)addItem("tt0000804", "movie", "obra_804", "Pel·lícula · Suspense", "2025 · 90 min", 80);
+  assert(farolacha_listar_genero(FA_CURTO, 100, "lícula", out, 3, 12u, &rev) == 0);
+  assert(farolacha_listar_genero(FA_CURTO, 100, "Suspense", out, 3, 12u, &rev) == 3);
 
   assert(!strcmp(farolacha_rotulo(FA_CURTO),    FT_INTENCAO_CURTO));
   assert(!strcmp(farolacha_rotulo(FA_NAO_VI),   FT_INTENCAO_NAO_VI));

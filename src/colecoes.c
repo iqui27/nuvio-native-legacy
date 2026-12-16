@@ -59,8 +59,29 @@ static void fecharSobras(void) {
     PASTA(i).nSources = 0;
   }
 }
-// Espaco para mais uma pasta inteira no fim de `novas`, com a folga zerada do
-// fim ja garantida. NULL so sem memoria.
+// Espaco para mais uma pasta no fim de `novas`, com a folga zerada do fim ja
+// garantida. `fontes` e o total declarado; `capFontes` recebe quantas fontes
+// validas ainda cabem no teto global. Como entradas invalidas sao compactadas,
+// uma declaracao maior que a vaga nao descarta a pasta: so uma fonte valida
+// a mais estoura a colecao (#661). NULL so sem memoria.
+static ColSource *vagaFontesN(int fontes, int *capFontes) {
+  int cabem = COL_FONTES_MAX - nNovas;
+  if (cabem < 0) cabem = 0;
+  int limite = fontes < cabem ? fontes : cabem;
+  if (capFontes) *capFontes = limite;
+  int reserva = limite < COL_SOURCE_MAX ? COL_SOURCE_MAX : limite;
+  if (nNovas + reserva + COL_SOURCE_MAX > capNovas) {
+    int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
+    while (cap < nNovas + reserva + COL_SOURCE_MAX) cap *= 2;
+    ColSource *n = realloc(novas, sizeof(ColSource) * (size_t)cap);
+    if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return NULL; }
+    novas = n; capNovas = cap;
+  }
+  return novas + nNovas;
+}
+// Folga final do bloco. Nao conta fonte de pasta, entao tambem nao entra no
+// teto global: sem ela, um conjunto com exatamente COL_FONTES_MAX fontes seria
+// descartado ao fechar a montagem.
 static ColSource *vagaFontes(void) {
   if (nNovas + 2 * COL_SOURCE_MAX > capNovas) {
     int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
@@ -70,6 +91,18 @@ static ColSource *vagaFontes(void) {
     novas = n; capNovas = cap;
   }
   return novas + nNovas;
+}
+// Entradas do vetor de fontes da pasta, antes de ler: so a contagem, sem
+// interpretar — cada entrada invalida (provedor desconhecido, campos faltando)
+// simplesmente nao entra, e a reserva sai sobrando.
+static int contarFontes(const char *src) {
+  int n = 0;
+  for (const char *s = src, *se = NULL; s; s = js_prox(se)) { se = js_fim(s); n++; }
+  return n;
+}
+static void entrarFonte(ColFolder *v, int cap, int *estourou) {
+  if (v->nSources < cap) v->nSources++;
+  else *estourou = 1;
 }
 static void comecarMontagem(void) {
   free(novas); novas = NULL; nNovas = capNovas = 0;
@@ -565,8 +598,9 @@ pronto:
 }
 
 // A copia entregue a descoberta leva as fontes JUNTO: a pasta so aponta para o
-// bloco do conjunto, e o proximo sync o libera.
-typedef struct { ColFolder f; ColSource s[COL_SOURCE_MAX]; } ColCopia;
+// bloco do conjunto, e o proximo sync o libera. O vetor e flexivel porque uma
+// pasta nao tem mais teto proprio de fontes (#661).
+typedef struct { ColFolder f; int cap; ColSource s[]; } ColCopia;
 // Per-thread snapshot on the heap (pthread key, freed on thread exit). A
 // `static __thread ColCopia` (~52 KB) inflated PT_TLS for every thread, and
 // Tizen 4/5's manual ELF loader cannot initialize compiler TLS at all (#317).
@@ -574,13 +608,17 @@ static pthread_key_t colCopiaKey;
 static pthread_once_t colCopiaOnce = PTHREAD_ONCE_INIT;
 static int colCopiaKeyOk;
 static void colCopiaCriar(void) { colCopiaKeyOk = pthread_key_create(&colCopiaKey, free) == 0; }
-static ColCopia *colCopiaDoFio(void) {
+static ColCopia *colCopiaDoFio(int fontes) {
   pthread_once(&colCopiaOnce, colCopiaCriar);
   if (!colCopiaKeyOk) return NULL;
   ColCopia *p = pthread_getspecific(colCopiaKey);
-  if (!p) {
-    p = calloc(1, sizeof *p);
-    if (p && pthread_setspecific(colCopiaKey, p)) { free(p); p = NULL; }
+  int cap = fontes < COL_SOURCE_MAX ? COL_SOURCE_MAX : fontes;
+  if (!p || p->cap < cap) {
+    ColCopia *n = realloc(p, sizeof *n + sizeof(ColSource) * (size_t)cap);
+    if (!n) return NULL;
+    n->cap = cap;
+    if (pthread_setspecific(colCopiaKey, n)) { free(n); return NULL; }
+    p = n;
   }
   return p;
 }
@@ -592,8 +630,6 @@ const ColFolder *col_por_catalogo(const char *base,const char *type,const char *
   // Discovery runs concurrently with main-thread account sync. Never let it
   // observe the cleared/partially parsed builder or keep a pointer that sync
   // can replace after the lock is released.
-  ColCopia *copiaP = colCopiaDoFio();
-  if (!copiaP) return NULL;
 #define copia (*copiaP)
   const ColFolder *resultado = NULL;
   pthread_mutex_lock(&colTrava);
@@ -603,9 +639,11 @@ const ColFolder *col_por_catalogo(const char *base,const char *type,const char *
       const ColSource *v=&PASTA(i).sources[s];
       const char *b = v->base[0] ? v->base : addons_base_por_id(v->addonId);
       if(!strcmp(b,base)&&!strcmp(v->type,type)&&!strcmp(v->catId,id)) {
-        int ns = fontesValidas(&PASTA(i));
+        int ns = PASTA(i).nSources < 0 ? 0 : PASTA(i).nSources;
+        ColCopia *copiaP = colCopiaDoFio(ns);
+        if (!copiaP) goto pronto;
         copia.f = PASTA(i);
-        memcpy(copia.s, PASTA(i).sources, sizeof(ColSource) * (size_t)ns);
+        if (ns) memcpy(copia.s, PASTA(i).sources, sizeof(ColSource) * (size_t)ns);
         copia.f.sources = copia.s; copia.f.nSources = ns;
         resolverBases(&copia.f); resultado = &copia.f; goto pronto;
       }
@@ -647,8 +685,9 @@ static int carregarPacote(const char *dir) {
     const char *end=js_fim(g);char group[64],groupId[64]="";js_texto(g,end,"title",group,sizeof group);js_texto(g,end,"id",groupId,sizeof groupId);
     for(const char *p=js_array(g,end,"folders");p&&vagaPasta(count);p=js_prox(js_fim(p))) {
       const char *pe=js_fim(p);ColFolder *v=&PASTA(count);memset(v,0,sizeof *v);
-      if(!(v->sources=vagaFontes()))break;
-      memset(v->sources,0,sizeof(ColSource)*COL_SOURCE_MAX);
+      const char *src=js_array(p,pe,"sources");
+      int capFontes=0, estourouFontes=0;
+      if(!(v->sources=vagaFontesN(contarFontes(src),&capFontes)))break;
       snprintf(v->group,sizeof v->group,"%s",group);snprintf(v->groupId,sizeof v->groupId,"%s",groupId);
       js_texto(p,pe,"id",v->id,sizeof v->id);js_texto(p,pe,"title",v->title,sizeof v->title);
       js_texto(p,pe,"cover",v->cover,sizeof v->cover);js_texto(p,pe,"hero",v->hero,sizeof v->hero);js_texto(p,pe,"logo",v->logo,sizeof v->logo);
@@ -672,14 +711,16 @@ static int carregarPacote(const char *dir) {
         snprintf(v->detailHero,sizeof v->detailHero,"%s",cinematicDetail);
         v->editorial=2;
       }
-      for(const char *s=js_array(p,pe,"sources");s&&v->nSources<COL_SOURCE_MAX;s=js_prox(js_fim(s))) {
-        const char *se=js_fim(s);ColSource *a=&v->sources[v->nSources];
+      for(const char *s=src;s;s=js_prox(js_fim(s))) {
+        const char *se=js_fim(s);ColSource rascunho, *a=v->nSources<capFontes?&v->sources[v->nSources]:&rascunho;
+        memset(a,0,sizeof *a);
         js_texto(s,se,"title",a->title,sizeof a->title);lerBase(s,se,"base",a,v->title);
         js_texto(s,se,"type",a->type,sizeof a->type);js_texto(s,se,"catId",a->catId,sizeof a->catId);js_texto(s,se,"genre",a->genre,sizeof a->genre);
-        if(a->base[0]&&a->type[0]&&a->catId[0])v->nSources++;
+        if(a->base[0]&&a->type[0]&&a->catId[0])entrarFonte(v,capFontes,&estourouFontes);
       }
       v->local=1;
-      if(v->nSources&&v->title[0]){nNovas+=v->nSources;count++;}
+      if(estourouFontes)printf("[colecoes] pacote: pasta \"%s\" acima do teto global de fontes\n",v->title);
+      if(v->nSources&&v->title[0]&&!estourouFontes){nNovas+=v->nSources;count++;}
     }
   }free(body);fecharMontagem();aplicarExtras();return count;
 }
@@ -743,7 +784,10 @@ static int lerColecaoWeb(const char *c, const char *ce) {
   for (const char *p = js_array(c, ce, "folders"), *pe = NULL; p; p = js_prox(pe)) {
     if (!vagaPasta(count)) return 0;
     pe = js_fim(p); ColFolder *v = &PASTA(count); memset(v, 0, sizeof *v);
-    if (!(v->sources = vagaFontes())) return 0;
+    const char *src = js_array(p, pe, "sources");
+    if (!src) src = js_array(p, pe, "catalogSources");
+    int capFontes = 0, estourouFontes = 0;
+    if (!(v->sources = vagaFontesN(contarFontes(src), &capFontes))) return 0;
     snprintf(v->group, sizeof v->group, "%s", group);
     snprintf(v->groupId, sizeof v->groupId, "%s", groupId);
     js_texto_raiz_em(p, pe, "id", v->id, sizeof v->id); js_texto_raiz_em(p, pe, "title", v->title, sizeof v->title);
@@ -775,10 +819,9 @@ static int lerColecaoWeb(const char *c, const char *ce) {
       v->forma = col_forma_texto(forma); }
     { char b[8];
       if (js_bruto(p, pe, "focusGifEnabled", b, sizeof b) && strstr(b, "false")) v->focusGif[0] = 0; }
-    const char *src = js_array(p, pe, "sources");
-    if (!src) src = js_array(p, pe, "catalogSources");
-    for (const char *s = src, *se = NULL; s && v->nSources < COL_SOURCE_MAX; s = js_prox(se)) {
-      se = js_fim(s); ColSource *a = &v->sources[v->nSources]; char prov[16] = "";
+    for (const char *s = src, *se = NULL; s; s = js_prox(se)) {
+      se = js_fim(s); ColSource rascunho, *a = v->nSources < capFontes ? &v->sources[v->nSources] : &rascunho;
+      char prov[16] = "";
       memset(a, 0, sizeof *a);
       js_texto(s, se, "provider", prov, sizeof prov);
       // Fontes nao-addon (issue #44): o editor do site grava provider "tmdb"
@@ -797,7 +840,7 @@ static int lerColecaoWeb(const char *c, const char *ce) {
         js_bruto(s, se, "filters", a->filtros, sizeof a->filtros);
         if (!a->title[0])
           snprintf(a->title, sizeof a->title, "%s", a->tmdbTipo[0] ? a->tmdbTipo : "TMDB");
-        snprintf(a->prov, sizeof a->prov, "tmdb"); v->nSources++; continue;
+        snprintf(a->prov, sizeof a->prov, "tmdb"); entrarFonte(v, capFontes, &estourouFontes); continue;
       }
       if (!strcasecmp(prov, "trakt")) {
         js_texto(s, se, "title", a->title, sizeof a->title);
@@ -807,7 +850,7 @@ static int lerColecaoWeb(const char *c, const char *ce) {
         js_texto(s, se, "sortHow", a->ordem, sizeof a->ordem);
         if (!a->title[0]) snprintf(a->title, sizeof a->title, "Lista Trakt");
         if (a->traktLista <= 0) { fPulProvedor++; continue; }
-        snprintf(a->prov, sizeof a->prov, "trakt"); v->nSources++; continue;
+        snprintf(a->prov, sizeof a->prov, "trakt"); entrarFonte(v, capFontes, &estourouFontes); continue;
       }
       if (prov[0] && strcasecmp(prov, "addon")) { fPulProvedor++; continue; }
       if (!lerBase(s, se, "addonBaseUrl", a, v->title)) lerBase(s, se, "addon_base_url", a, v->title);
@@ -821,8 +864,9 @@ static int lerColecaoWeb(const char *c, const char *ce) {
       js_texto(s, se, "genre", a->genre, sizeof a->genre);
       if (!strcmp(a->genre, "None")) a->genre[0] = 0;
       // Sem base MAS com addonId entra: a base chega quando a sonda ler o manifesto.
-      if ((a->base[0] || a->addonId[0]) && a->type[0] && a->catId[0]) v->nSources++;
+      if ((a->base[0] || a->addonId[0]) && a->type[0] && a->catId[0]) entrarFonte(v, capFontes, &estourouFontes);
     }
+    if (estourouFontes) return 0;
     if (v->nSources && v->title[0]) {
       if (nNovas + v->nSources > COL_FONTES_MAX) return 0;
       nNovas += v->nSources; count++;

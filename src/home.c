@@ -126,6 +126,7 @@ int video_registro_negado(void); /* video.h: motivo do trailer bloqueado */
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "traileryt.h"
 #include "ponteiro.h"
 #include "menu.h"
 static void navigationTarget(float,float,float,float,PonteiroFn,PonteiroFn,int,int);
@@ -184,9 +185,10 @@ typedef struct {
   // por fileira porque so as que vieram de catalogo de addon o tem.
   int verTudo;
   char base[NV_ADDON_URL_MAX], catId[96];   // a de CatFileira (addonurl.h)
-  // "movie" | "series" do CATALOGO. O `tipo` acima e a forma do card
-  // (retrato/deitado), que e outra coisa — nao da para deduzir um do outro.
-  char catTipo[8];
+  // Tipo do CATALOGO. O `tipo` acima e a forma do card (retrato/deitado),
+  // que e outra coisa — nao da para deduzir um do outro. 16 preserva tipos
+  // personalizados para o "Ver tudo" pedir o catalogo certo.
+  char catTipo[16];
   // Chave do catalogo desta fileira. Existe para o foco sobreviver a uma
   // republicacao: a descoberta agora publica a cada fileira que chega da rede,
   // e reencontrar por INDICE nao serve — uma fileira nova pode entrar no meio,
@@ -2846,7 +2848,7 @@ static TipoFileira tipoDaEscolha(int t) {
 // Uma fileira, do jeito que a posicao a conhece. `scrollX` em INTEIRO de
 // proposito: sub-pixel de rolagem nao e informacao — e o que sobreviveu do
 // formato de texto que o arquivo tinha.
-typedef struct { char chave[192]; char itemId[64]; char itemTipo[8]; int coluna; int scrollX; } HomePos;
+typedef struct { char chave[192]; char itemId[64]; char itemTipo[16]; int coluna; int scrollX; } HomePos;
 
 // INSTANTANEO VIVO: tirado no comeco de sincronizarFileiras, devolvido no fim.
 // E o que conserta o defeito acima. static e nao pilha pelo mesmo motivo do
@@ -7768,7 +7770,9 @@ static void heroTrailerVetoLog(void) {
 static int heroTrailerDepois(int qual) {
   unsigned falhas = heroTrailerFalhas;
   if (qual > 0 && qual <= TRF_YOUTUBE) falhas |= 1u << qual;
-  if (trailerfonte_ajuste() == TRF_AUTO && (falhas & (1u << TRF_APPLE))) {
+  if (trailerfonte_ajuste() == TRF_AUTO &&
+      ((falhas & (1u << TRF_APPLE)) ||
+       (trailerfonte_yt_local() && (falhas & (1u << TRF_YOUTUBE))))) {
     int ordem[3], n = trailerfonte_ordem_destaque(TRF_AUTO, trailerfonte_tizen(), ordem);
     for (int i = 0; i < n; i++)
       if (!(falhas & (1u << ordem[i]))) return ordem[i];
@@ -7945,29 +7949,28 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     // que nao vai acontecer. Tambem libera a rotacao se o conjunto ficou sem memoria.
     heroTrailerTentado = heroTrailerMemoriaFalhou || heroTrailerJaTocou(ci->imdb);
     if (heroTrailerTentado) goto trailer_hero_fim;
+    traileryt_sondar();
     trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0);
-#ifdef __EMSCRIPTEN__
-    // A consulta do hero e so /videos; extras_pedir (ficha, creditos,
-    // relacionados e imagens) continua reservado para a pagina de detalhe.
-    extras_hero_trailer_pedir(ci->imdb,
-                              ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
-                              ci->tmdb);
-#endif
+    if (trailerfonte_tizen() || trailerfonte_yt_local()) {
+      // A consulta do hero e so /videos; extras_pedir (ficha, creditos,
+      // relacionados e imagens) continua reservado para a pagina de detalhe.
+      extras_hero_trailer_pedir(ci->imdb,
+                                ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
+                                ci->tmdb);
+    }
     // O IMDb exige Referer, que navegador nenhum deixa por (e o CORS dele so
     // aceita imdb.com): na Samsung so pelo servico de recomendacoes (#136).
     if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
   } else {
     decorrido = agora - heroTrailerDesde;
-#ifdef __EMSCRIPTEN__
     // O worker tem uma janela de retry própria. Chamar aqui é barato e
     // idempotente enquanto a mesma fonte ainda pode chegar; depois de uma
     // falha transitória, o cooldown deixa a mesma obra tentar de novo sem
     // depender de uma troca de destaque.
-    if (!heroTrailerTentado)
+    if (!heroTrailerTentado && (trailerfonte_tizen() || trailerfonte_yt_local()))
       extras_hero_trailer_pedir(ci->imdb,
                                 ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0,
                                 ci->tmdb);
-#endif
     // Um elemento que ficou em buffering nao pode congelar a home. Fechar
     // aqui tambem invalida a fonte antiga antes de a proxima arte entrar.
     if (trailer_aberto() && !trailer_tocando() && heroTrailerPreparandoAte &&
@@ -8044,7 +8047,22 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     if (heroTrailerFalhas & (1u << TRF_YOUTUBE)) { c.youtube = NULL; c.youtubeIdiomaPreferido = 0; }
     c.youtubeRespondeu = 1;
 #else
-    c.youtubeRespondeu = venceu;
+    if (trailerfonte_yt_local() && !(heroTrailerFalhas & (1u << TRF_YOUTUBE))) {
+      const char *ytId = heroTrailerYoutube(ci->imdb);
+      c.youtubeIdiomaPreferido = extras_hero_trailer_idioma_preferido(ci->imdb);
+      if (c.youtubeIdiomaPreferido < 0 && venceu) c.youtubeIdiomaPreferido = 0;
+      if (ytId) {
+        char lang[16] = "";
+        extras_trailer_audio_iso(lang);
+        traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
+        c.youtube = traileryt_url(ytId, NULL);
+        c.youtubeRespondeu = traileryt_respondeu(ytId) || venceu;
+      } else {
+        c.youtubeRespondeu = venceu;
+      }
+    } else {
+      c.youtubeRespondeu = venceu;
+    }
 #endif
     // _destaque: igual a trailerfonte_escolher, salvo no .tpk com
     // NV_TRAILER_CONTINUA_DETALHE (IMDb antes da Apple, para o trailer poder

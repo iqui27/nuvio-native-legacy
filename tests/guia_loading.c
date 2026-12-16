@@ -8,6 +8,9 @@ int addons_n(void){return 0;}
 const char *addons_base(int i){(void)i;return "";}
 const char *addons_nome(int i){(void)i;return "";}
 char *dados_caminho(char *out,unsigned n,const char *nome){(void)out;(void)n;(void)nome;return NULL;}
+char *dados_ler(const char *nome){(void)nome;return NULL;}
+int dados_gravar(const char *nome,const char *s){(void)nome;(void)s;return 1;}
+int iptv_contas(IptvConta *out,int n){(void)out;(void)n;return 0;}
 int xtream_fonte_configurado(unsigned id){(void)id;return 1;}
 int stalker_fonte_configurado(unsigned id){(void)id;return 1;}
 int xtream_fonte_estado(unsigned id,int *http){(void)id;*http=200;return XT_OK;}

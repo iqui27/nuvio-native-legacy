@@ -381,3 +381,17 @@ void pausacom_relogio_teste(long long (*ms)(void)) {
   relogioTeste = ms;
   pthread_mutex_unlock(&trava);
 }
+
+void pausacom_definir_teste(const PcComentario *lista, int n) {
+  pthread_mutex_lock(&trava);
+  if (!lista || n <= 0) {
+    nItens = 0;
+  } else {
+    if (n > PC_MAX) n = PC_MAX;
+    memcpy(itens, lista, sizeof(PcComentario) * (size_t)n);
+    nItens = n;
+  }
+  mudou = 0;
+  geracao++;
+  pthread_mutex_unlock(&trava);
+}

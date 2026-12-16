@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Contrato da fonte IMDb na #844: nada de identificacao como cliente web de
-# terceiros, recusa HTTP fora do cache de ausencia e autoplay Home/detail sem
-# inventar alternativa nao autorizada. O comportamento de rede fica no teste
-# com dubles em tests/trailerimdb.c.
+# Contrato da fonte IMDb na #844: a API exige x-imdb-client-name, mas o nome
+# enviado e o do proprio app — nunca o cliente web de terceiros. Recusa HTTP
+# fica fora do cache de ausencia e o autoplay Home/detail nao inventa
+# alternativa nao autorizada. O comportamento de rede fica no teste com dubles
+# em tests/trailerimdb.c.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if grep -R -n 'x-imdb-client-name' src/trailerimdb.c; then
-  echo 'contrato imdb: identificacao de cliente web proibida presente' >&2
+grep -q 'x-imdb-client-name: nuvio' src/trailerimdb.c
+if grep -R -n 'x-imdb-client-name: imdb' src/trailerimdb.c; then
+  echo 'contrato imdb: identificacao de cliente web de terceiros presente' >&2
   exit 1
 fi
 grep -q 'rede_baixar_st(consulta, 15, cabs, &statusHttp)' src/trailerimdb.c

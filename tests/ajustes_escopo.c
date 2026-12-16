@@ -530,7 +530,9 @@ static void filtrosCiclo(void) {
   assert(ffForma == 1.0f && ffFocoA[0] == 1.0f);
   ffEvento(SDLK_DOWN); ffAtualizar(dt);
   assert(ffFocoA[1] > 0.0f && ffFocoA[1] < 1.0f && ffFocoA[0] < 1.0f);
-  ffEvento(SDLK_RETURN); assert(ffCategoria == FONTEFILTRO_QUALIDADE);
+  // Cache ocupa a linha 0 e Resolucao a 1; Qualidade e a segunda descida.
+  ffEvento(SDLK_DOWN); ffEvento(SDLK_RETURN);
+  assert(ffCategoria == FONTEFILTRO_QUALIDADE);
   ffAtualizar(dt); assert(ffCatA > 0.0f && ffCatA < 1.0f && ffFocoA[0] == 1.0f);
   ffEvento(SDLK_ESCAPE); assert(ffCategoria == -1 && frAberta == 6);
   ffEvento(SDLK_ESCAPE); assert(!frAberta && ffFechando);

@@ -110,6 +110,38 @@ static int toqueNasAbas;
 #endif
 static char  titulo[96];
 static const ColFolder *collection;
+// col_por_catalogo devolve um snapshot por thread que a proxima consulta pode
+// substituir/realocar. A tela guarda a pasta por muitos quadros, entao a copia
+// dela fica aqui, no tamanho exato da pasta aberta.
+typedef struct { ColFolder f; ColSource s[]; } VtPastaCopia;
+static VtPastaCopia *pastaCopia;
+static void pastaCopiaSoltar(void) {
+  free(pastaCopia);
+  pastaCopia = NULL;
+}
+static void pastaExterna(const ColFolder *f) {
+  if (!pastaCopia || f != &pastaCopia->f) pastaCopiaSoltar();
+  collection = f;
+}
+static const ColFolder *pastaCopiaGuardar(const ColFolder *f) {
+  VtPastaCopia *nova = NULL;
+  if (f && f->sources && f->nSources > 0) {
+    size_t n = (size_t)f->nSources;
+    nova = malloc(sizeof *nova + sizeof(ColSource) * n);
+    if (nova) {
+      nova->f = *f;
+      memcpy(nova->s, f->sources, sizeof(ColSource) * n);
+      nova->f.sources = nova->s;
+    }
+  }
+  pastaCopiaSoltar();
+  pastaCopia = nova;
+  return nova ? &nova->f : NULL;
+}
+static void pastaFechar(void) {
+  pastaCopiaSoltar();
+  collection = NULL;
+}
 static ColFolder servidor;
 static ColSource servidorFontes[SRV_VISAO_MAX];
 static char servidorRaiz[96];
@@ -452,7 +484,7 @@ static int viewItem(int i,CatItem *out) {if (servidorAtivo) return i >= 0 && i <
 
 // O foco pertence ao titulo, nao ao indice: ocultar um filme pode trocar a
 // lista sem mudar seu tamanho. Chaves pequenas evitam guardar outro CatItem.
-typedef struct { char id[64], tipo[8]; long tmdb; } VtChave;
+typedef struct { char id[64], tipo[16]; long tmdb; } VtChave;
 static VtChave focoChave;
 static VtChave fluxoChaves[VT_UI_MAX];
 static int fluxoChavesN, fluxoPendente;
@@ -642,6 +674,22 @@ static const char *baseDaFonte(const ColSource *s) {
   addons_base_por_id_copiar(s->addonId, base, sizeof base);
   return base;
 }
+// A faixa de abas da grade continua com o teto visual de COL_SOURCE_MAX
+// posicoes. Todo indice de aba e absoluto nessa faixa: contar por tipo sem
+// esse limite colocaria uma serie/filme de indice 40+ nos buffers de 32 (#661).
+static int abaFontesGrade(void) {
+  if (!collection) return 0;
+  return collection->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : collection->nSources;
+}
+// Uma sincronia pode encolher ou remover a pasta aberta. Fora da faixa valida
+// vale a fonte zerada — o mesmo comportamento que a folga tinha antes de uma
+// pasta poder passar de COL_SOURCE_MAX fontes (#661).
+static const ColSource *fonteAtual(void) {
+  static const ColSource vazia;
+  if (!collection || source < 0 || source >= collection->nSources) return &vazia;
+  return &collection->sources[source];
+}
+
 static const char *mensagemSemFonte(const ColSource *s) {
   if (s && !strcmp(s->prov, "tmdb")) return i18n("O TMDB não está configurado nesta TV.");
   if (s && !strcmp(s->prov, "trakt")) return i18n("O Trakt não está configurado nesta TV.");
@@ -664,7 +712,7 @@ static int vitPaginaFonte(void);
 static void vitPedirMais(void);
 static void vitFocarLinha(int linha);
 static void openSource(void) {
-  const ColSource *s=&collection->sources[source];
+  const ColSource *s=fonteAtual();
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
   if (servidorAtivo) {
     servidorGeneroN = servidorGenero = servidorInicio = 0;
@@ -690,7 +738,7 @@ static void carregarFonte(void) {
     }
     return;
   }
-  const ColSource *s=&collection->sources[source];
+  const ColSource *s=fonteAtual();
   const char *base=vitTudo ? vitTudoBase : baseDaFonte(s);
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
 #ifdef NV_TOUCH_UI
@@ -780,7 +828,7 @@ void vertudo_colecao(const ColFolder *folder) {
 #endif
   servidorAtivo=0; vtBase[0]=0; vtTipo[0]=0; tabAntesExib=-1; genPend=0;
   tabRol = 0.0f;   // a faixa renasce no logo, sem herdar a rolagem da pasta anterior
-  collection=folder;source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
+  pastaExterna(folder);source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
   pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();layEscolha=escolhaGravada(folder);semVitrineAuto=0;
   // COMECAR NA PRIMEIRA FONTE QUE TEM ENDERECO, e nao teimosamente na fonte 0.
   // Numa pasta com varias abas e comum que so parte dos addons esteja instalada
@@ -813,13 +861,13 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   snprintf(vtBase, sizeof vtBase, "%s", base ? base : "");
   snprintf(vtTipo, sizeof vtTipo, "%s", tipo ? tipo : "");
   snprintf(titulo, sizeof titulo, "%s", tit ? tit : "");
-  collection=col_por_catalogo(base,tipo,catId);
+  collection=pastaCopiaGuardar(col_por_catalogo(base,tipo,catId));
   limparFocoCatalogo();
   source=tabCursor=tabFocus=0;orderN=-1;celLay=-1;pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();
   layEscolha=escolhaGravada(collection);semVitrineAuto=1;
   if(layEscolha==VT_LAY_VITRINE)layEscolha=VT_LAY_AUTO;   // "Ver tudo" e uma fileira so
   if(collection) {
-    for(int i=0;i<collection->nSources;i++)if(!strcmp(collection->sources[i].catId,catId)&&!strcmp(collection->sources[i].type,tipo)){source=tabCursor=i;break;}
+    for(int i=0;i<collection->nSources;i++)if(!strcmp(collection->sources[i].catId,catId)&&!strcmp(collection->sources[i].type,tipo)&&!strcmp(baseDaFonte(&collection->sources[i]),vtBase)){source=tabCursor=i;break;}
     snprintf(titulo,sizeof titulo,"%s",collection->title);
   }
   snprintf(catalogId,sizeof catalogId,"%s",catId);
@@ -829,14 +877,14 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   // sempre: a escolha de exibicao e coisa de colecao.
   resolverLayout();
   genAtivo = genN = genTemCustom = genPend = 0; genSel = -1;
-  if (collection) genCarregar(&collection->sources[source]);
+  if (collection) genCarregar(fonteAtual());
   else genCarregarBase(vtBase, vtTipo, catId, "");
   // O `genre` da fonte casada entra no pedido, como em carregarFonte: sem ele
   // a grade abria o catalogo SEM o filtro da colecao, e vtGenre="" fazia o
   // guardado valer para qualquer fonte do mesmo catalogo — todas as
   // categorias mostravam a mesma lista (#700).
   desc_vertudo_filtro_desde(base, tipo, catId,
-      genAtivo ? genPedido() : (collection ? collection->sources[source].genre : ""), 0);
+      genAtivo ? genPedido() : (collection ? fonteAtual()->genre : ""), 0);
 }
 
 void vertudo_servidores(const char *chave) {
@@ -857,7 +905,7 @@ void vertudo_servidores(const char *chave) {
     snprintf(s->title, sizeof s->title, "%s", fils[i].titulo);
     if (chave && !strcmp(chave, fils[i].chave)) escolhido = i;
   }
-  collection = &servidor; timeline = ranked = 0;
+  pastaExterna(&servidor); timeline = ranked = 0;
   aberta = 1; pedAbrir = -1;
   memset(tabAnim, 0, sizeof tabAnim);
   snprintf(titulo, sizeof titulo, "%s", servidor.title);
@@ -873,7 +921,7 @@ void vertudo_servidores(const char *chave) {
 
 int vertudo_aberta(void) { return aberta; }
 int vertudo_foco(void) { return foco; }
-void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); aberta = 0; anim = 0.0f; pedRelogio = 0; }
+void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); pastaFechar(); aberta = 0; anim = 0.0f; pedRelogio = 0; }
 int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
 // ESQUERDA na coluna 0 da grade (ou na primeira aba da colecao): a barra
 // lateral abre POR CIMA da lista (dono, 03/10). Antes a coluna 0 voltava para
@@ -1215,7 +1263,8 @@ static int vizinhoNaLinha(int n, int lin) {
 }
 // O botao "Exibição" mora na faixa das abas: cursor = nAbas.
 static int nAbas(void) {
-  return collection && collection->nSources > 1 && lay != VT_LAY_VITRINE ? collection->nSources : 0;
+  int total = abaFontesGrade();
+  return collection && collection->nSources > 1 && lay != VT_LAY_VITRINE && source < total ? total : 0;
 }
 
 // --- ESTILO DAS ABAS (#205, Ajustes > Home > "Estilo das abas") -----------------
@@ -1238,14 +1287,15 @@ static int estiloAbas(void) {
 static int abaSerie(int i) { return !strcmp(collection->sources[i].type, "series"); }
 // So ha primeiro nivel (Filmes/Séries) quando a colecao tem os dois tipos.
 static int doisTipos(void) {
-  int f = 0, s = 0;
-  for (int i = 0; collection && i < collection->nSources; i++) { if (abaSerie(i)) s = 1; else f = 1; }
+  int f = 0, s = 0, total = abaFontesGrade();
+  for (int i = 0; i < total; i++) { if (abaSerie(i)) s = 1; else f = 1; }
   return f && s;
 }
-// Os catalogos de um tipo (serie 0/1), em ordem; devolve quantos.
+// Os catalogos visiveis de um tipo (serie 0/1), em ordem; devolve quantos.
 static int abasDoTipo(int serie, int *idx) {
-  int n = 0;
-  for (int i = 0; collection && i < collection->nSources; i++) if (abaSerie(i) == serie) idx[n++] = i;
+  int n = 0, total = abaFontesGrade();
+  for (int i = 0; i < total; i++)
+    if (abaSerie(i) == serie) idx[n++] = i;
   return n;
 }
 // Quantas posicoes de cursor ha antes do botao "Exibição".
@@ -1262,7 +1312,7 @@ static int genEhTodos(const char *g) {
 }
 static const char *genRotulo(void) {
   if (genSel == -2 && collection) {
-    const char *g = collection->sources[source].genre;
+    const char *g = fonteAtual()->genre;
     return genEhTodos(g) ? i18n("Todos") : desc_genero_pt(g);
   }
   if (genSel < 0 || genSel >= genN) return i18n("Todos");
@@ -1299,7 +1349,7 @@ static void genCarregar(const ColSource *s) {
   genCarregarBase(vitTudo ? vitTudoBase : baseDaFonte(s), s->type, s->catId, s->genre);
 }
 static const char *genPedido(void) {
-  if (genSel == -2 && collection) return collection->sources[source].genre;
+  if (genSel == -2 && collection) return fonteAtual()->genre;
   return genSel >= 0 && genSel < genN ? genOps[genSel] : "";
 }
 static int genProximoSel(int cur, int dir) {
@@ -1603,7 +1653,7 @@ static int vitTemVerTudo(int r) { return r >= 0 && r < vitN && vitLin[r].n > 0 &
 static int vitColunas(int r) { return vitLin[r].n + vitTemVerTudo(r); }
 static int vitPaginaFonte(void) {
   return lay == VT_LAY_VITRINE && vitMulti ? vitLin[source].pagina :
-         (collection->sources[source].prov[0] ? 1 : 0);
+         (fonteAtual()->prov[0] ? 1 : 0);
 }
 static int vitMaisLinha(void) {
   for (int r = 0; r < vitN; r++)
@@ -1798,7 +1848,7 @@ static void vitIniciar(void) {
     vitNomes();
     for (int r = 0; r < vitN; r++) vitLin[r].pagina = collection->sources[r].prov[0] ? 1 : 0;
   } else {
-    vitFontes[0] = collection->sources[source];
+    vitFontes[0] = *fonteAtual();
     snprintf(vitBases[0], sizeof vitBases[0], "%s", baseDaFonte(&vitFontes[0]));
     carregarFonte();
   }
@@ -1974,6 +2024,10 @@ static void vitAgrupar(int n) {
     }
 }
 
+#ifdef NV_TOUCH_UI
+static int vitInicioJanelaToque(void);
+#endif
+
 // Um passo da carga, por quadro: as fontes paralelas, as paginas do catalogo
 // unico e a releitura das fontes cujo addon ainda nao tinha endereco.
 static void vitCarregar(Uint32 agora) {
@@ -1987,11 +2041,11 @@ static void vitCarregar(Uint32 agora) {
     // O catalogo traz 100 por pagina: pede mais ate haver o que agrupar.
     if (n > 0 && n < 300 && !desc_vertudo_carregando() && !desc_vertudo_fim() &&
         !desc_vertudo_erro()) desc_vertudo_mais();
-    if (semFonte && baseDaFonte(&collection->sources[source])[0]) vitIniciar();
+    if (semFonte && baseDaFonte(fonteAtual())[0]) vitIniciar();
     return;
   }
   if (!nv_perfil_sessao_atual(vitSessao)) {
-    vitCancelar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; return;
   }
   // A conta pode substituir o bloco de fontes enquanto a pasta esta aberta.
   // Reencontrar pela chave antes de ler fontes; os pedidos guardam copias.
@@ -2006,8 +2060,8 @@ static void vitCarregar(Uint32 agora) {
       col_chave_pasta(f, chave, sizeof chave);
       if (!strcmp(chave, vitColecaoChave)) { atual = f; break; }
     }
-    if (!atual) { vitCancelar(); aberta = 0; return; }
-    collection = atual; vitColecoesRev = revisao;
+    if (!atual) { vitCancelar(); pastaFechar(); aberta = 0; return; }
+    pastaExterna(atual); vitColecoesRev = revisao;
   }
   if (collection->nSources > vitLinCap) { vitIniciar(); return; }
   int novas = collection->nSources;
@@ -2022,6 +2076,9 @@ static void vitCarregar(Uint32 agora) {
   vitN = novas;
   // A contiguous window maps to the fixed item buffer without collisions.
   int inicio = vitFR > 2 ? vitFR - 2 : 0;
+#ifdef NV_TOUCH_UI
+  if (vitToqueY.livre) inicio = vitInicioJanelaToque();
+#endif
   if (inicio + VIT_LIN_MAX > vitN) inicio = vitN > VIT_LIN_MAX ? vitN - VIT_LIN_MAX : 0;
   int fim = inicio + VIT_LIN_MAX;
   for (int r = 0; r < vitN; r++) if (r < inicio || r >= fim) {
@@ -2195,7 +2252,7 @@ static int vitAbrirTudo(int r) {
 static int vitVoltarTudo(void) {
   if (!vitTudo) return 0;
   const ColFolder *f = vitTudoOrigem;
-  if (!nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return 1; }
+  if (!nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return 1; }
   int mudou = col_revisao() != vitColecoesRev;
   if (mudou) {
     f = NULL;
@@ -2207,8 +2264,10 @@ static int vitVoltarTudo(void) {
     }
   }
   vitTudo = 0; vitTudoTecla = 0;
-  if (!f || !f->nSources) { vitCancelar(); aberta = 0; return 1; }
-  collection = f; source = vitTudoFonteAntes < f->nSources ? vitTudoFonteAntes : 0;
+  if (!f || !f->nSources) { vitCancelar(); pastaFechar(); aberta = 0; return 1; }
+  if (pastaCopia && f == &pastaCopia->f) collection = f;
+  else pastaExterna(f);
+  source = vitTudoFonteAntes < f->nSources ? vitTudoFonteAntes : 0;
   layEscolha = vitTudoEscolha; semVitrineAuto = vitTudoSemAuto;
   resolverLayout(); celLay = orderN = -1; tabFocus = exibAberta = ddAberto = 0;
   snprintf(titulo, sizeof titulo, "%s", collection->title);
@@ -2340,6 +2399,30 @@ static float vitPasso(void) {
   home_vitrine_medida(&w, &h, &p, &rot, vitRedonda());
   return VIT_TITULO_H + h + rot + 40.0f;
 }
+#ifdef NV_TOUCH_UI
+static float vitTopo(void);
+// Inicio da janela de carga no rolamento livre. Usa a mesma intersecao do
+// desenho — topo real, passo e limites da tela — para nunca descartar uma
+// fileira ainda visivel so porque ela ficou tres posicoes acima do centro.
+static int vitInicioJanelaToque(void) {
+  float pas = vitPasso(), topo = vitTopo(), limite = topo - 8.0f;
+  int primeiro = -1, ultimo = -1;
+  for (int r = 0; r < vitN; r++) {
+    float y = topo + r * pas - vitScroll;
+    if (y > NV_TELA_H) break;
+    if (y + pas < limite) continue;
+    if (primeiro < 0) primeiro = r;
+    ultimo = r;
+  }
+  if (primeiro < 0) return vitFR < vitN ? vitFR : 0;
+  int inicio = primeiro > 0 ? primeiro - 1 : 0;
+  int minimo = ultimo - VIT_LIN_MAX + 1;   // cobre ate a ultima fileira visivel
+  int maximo = vitN > VIT_LIN_MAX ? vitN - VIT_LIN_MAX : 0;
+  if (inicio < minimo) inicio = minimo;
+  if (inicio > maximo) inicio = maximo;
+  return inicio < 0 ? 0 : inicio;
+}
+#endif
 // Topo da primeira fileira: o do layout da Home (home_vitrine_topo).
 static float vitTopo(void) { return home_vitrine_topo(vitPasso()); }
 
@@ -2554,7 +2637,7 @@ void vertudo_evento(const SDL_Event *e) {
   int n, k;
   pedRelogio = 0;
   if (!aberta) return;
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
   n = nItens();
   // O OK que abriu a grade termina aqui, sem ativar seu primeiro cartaz.
   if (vitTudoTecla && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) &&
@@ -2588,7 +2671,7 @@ void vertudo_evento(const SDL_Event *e) {
     if (ddAberto) { ddAberto = 0; return; }
     if (exibAberta) { exibAberta = 0; return; }
     if (vitVoltarTudo()) return;
-    vitCancelar(); aberta = 0; return;
+    vitCancelar(); pastaFechar(); aberta = 0; return;
   }
   if (servidorAtivo && tabFocus == 2) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -2744,7 +2827,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   float alvo, maxY;
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; return; }
   servidorOrdenar();
   if (servidorAtivo && servidorN < 10 && !desc_vertudo_fim() && !desc_vertudo_erro())
     desc_vertudo_mais();
@@ -2764,7 +2847,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   // preenche sozinha quando o manifesto responde, em vez de exigir sair e
   // entrar de novo.
   if (servidorAtivo && (!ajustes_jellyfin_ligado() || !servidores_conectado())) {
-    aberta = 0;
+    pastaFechar(); aberta = 0;
     return;
   }
   if (genPend && (Sint32)(agora - genPendEm) >= 0) {
@@ -2772,12 +2855,12 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     genAplicar(genSel);
   }
   if (!genAtivo && !servidorAtivo && lay != VT_LAY_VITRINE) {
-    if (collection) genCarregar(&collection->sources[source]);
+    if (collection) genCarregar(fonteAtual());
     else if (vtBase[0]) genCarregarBase(vtBase, vtTipo, catalogId, "");
     if (genAtivo && genObrigatorio) carregarFonte();
   }
   if (semFonte && collection && lay != VT_LAY_VITRINE) {
-    const ColSource *s = &collection->sources[source];
+    const ColSource *s = fonteAtual();
     if (baseDaFonte(s)[0]) openSource();
   }
   for (int i = 0; i < COL_SOURCE_MAX; i++) {
@@ -3319,6 +3402,7 @@ static void linhaVistos(float x0, float cy, float a) {
 }
 
 static void themeHeader(float a,float x0) {
+  int totalAbas = nAbas();
   TxtLinha eyebrow=vtTelefone()
     ?txt_linha_corta(servidorAtivo ? TXT_V2_24 : TXT_HERO_META,servidorAtivo ? "Servidores pessoais" : rotuloGrupo(),197,202,211,255,vtCabecalhoLargura(x0,960))
     :txt_linha(servidorAtivo ? TXT_V2_24 : TXT_HERO_META,servidorAtivo ? "Servidores pessoais" : rotuloGrupo(),197,202,211,255);
@@ -3381,7 +3465,7 @@ static void themeHeader(float a,float x0) {
   }
   if(listaDePessoa()&&vcTotal>0&&!semFonte&&!desc_vertudo_erro()&&!vtTelefone()) linhaVistos(x0,cabCy,a);
   else if(!legendaOculta()){TxtLinha sub=txt_linha_corta(TXT_DET_META2,caption,196,202,213,255,vtTelefone()?fminf(960.0f,NV_TELA_W-x0-48.0f):760.0f);txt_desenhar_alpha(sub,x0,cabCy-sub.h*.5f,a);}
-  if(collection&&collection->nSources>1) {
+  if(collection&&totalAbas) {
     // ABAS NO PADRAO DO APP (19/09/2026, "deixar mais parecido com o restante").
     // Antes: pilula de 304x58 fixa com anel, sublinhado e escala no foco —
     // tres sinais que o resto do app ja abandonou (ver NV_COR_FOCO em
@@ -3397,8 +3481,7 @@ static void themeHeader(float a,float x0) {
     float textoW = vtTelefone() ? fminf(420.0f, W-PAD*2) : 420.0f;
     float larg[COL_SOURCE_MAX],pos[COL_SOURCE_MAX],px=0;
     static char rot[COL_SOURCE_MAX][180];
-    int nAbas=collection->nSources;
-    if(nAbas>COL_SOURCE_MAX)nAbas=COL_SOURCE_MAX;
+    int nAbas=totalAbas;
     abaRotulos(rot,nAbas);
     for(int i=0;i<nAbas;i++) {
       // Medida com a cor de repouso; a cor certa e reaplicada no desenho (o

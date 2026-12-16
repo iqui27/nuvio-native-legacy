@@ -38,7 +38,7 @@ static float triU(float px) { float s = ajustes_tamanho_ajustes(); return s > 0.
 #define TRI_P_H         (NV_VTELA_H - triU(148.0f))
 static int triBladeLayout(void);
 static float triBladeLargura(void) { return triBladeLayout() ? triU(500.0f) : TRI_P_COL; }
-// triProfF (a profundidade animada, mola NV_MOLA_TELA) e o estado em
+// triProfF (a profundidade animada em 320 ms) e o estado em
 // ajustes_tri.inc, incluido antes deste arquivo: enxergamos direto.
 
 static float triPalcoX0Phys(void) {
@@ -1399,6 +1399,22 @@ static int triCenaHome(int sec, int op) {
 // op -2: indice. Cada secao usa sua cena gerada no corte largo do estagio;
 // cartaz de filme nao explica categorias como Reproducao ou Conta.
 static int triCenaChave(int sec, int op) { return op == -2 ? 3000 + sec : triCenaHome(sec, op) ? -100 : op >= 0 ? op : 2000 + sec; }
+static void triCenaEscolher(int sec, int op, int red) {
+  // No maximo duas cenas. Ao inverter, trocar os papeis preserva os pesos.
+  int pedido = triCenaChave(sec, op);
+  if (red || triCenaSec[0] == -2) {
+    triCenaSec[1] = -2;
+    triCenaTempo = triCenaF = 1;
+  } else if (pedido != triCenaChave(triCenaSec[0], triCenaOp[0])) {
+    int volta = triCenaSec[1] != -2 && pedido == triCenaChave(triCenaSec[1], triCenaOp[1]);
+    if (volta || triCenaF >= 0.5f) {
+      triCenaSec[1] = triCenaSec[0]; triCenaOp[1] = triCenaOp[0];
+    }
+    triCenaTempo = volta ? 1.0f - triCenaTempo : 0.0f;
+    triCenaF = anim_suave(triCenaTempo);
+  }
+  triCenaSec[0] = sec; triCenaOp[0] = op;
+}
 static float triCenaPintar(int sec, int op, float x, float y, float w) {
   int salvo = op >= 0 ? valor[op] : 0;
   float h;
@@ -1430,12 +1446,7 @@ static void triEstagio(void) {
     else if (triTopico(focoItem)) topico = focoItem;
     else naMais = TELA[focoItem].tipo == IT_MAIS;
   }
-  // A CENA: trocou, cruza pela mola (sem deslocar no modo reduzido).
-  if (triCenaChave(triCenaSec[0], triCenaOp[0]) != triCenaChave(sec, op) || triCenaSec[0] == -2) {
-    if (red) { triCenaSec[1] = -2; triCenaF = 1.0f; }
-    else if (triCenaSec[0] != -2) { triCenaSec[1] = triCenaSec[0]; triCenaOp[1] = triCenaOp[0]; triCenaF = 0.0f; }
-    triCenaSec[0] = sec; triCenaOp[0] = op;
-  }
+  triCenaEscolher(sec, op, red);
   gfx_rect((GfxRect){ p.x - 10.0f, p.y + 8.0f, p.w + 20.0f, p.h + 40.0f }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.45f * g0);
   { float sw = sh > p.h ? p.h * 16.0f / 9.0f : w;
     float sx = p.x + (p.w - sw) * 0.5f;
@@ -1448,23 +1459,21 @@ static void triEstagio(void) {
       gfx_luz_canto(p, r, p.w * 0.08f, p.h * 1.15f, p.h * 0.9f, 0.45f, 0.55f, 0.75f, 0.05f * g0);
     }
     GfxRecorteAnt ra = gfx_recorte_dentro(p.x, p.y, p.w, p.h);
-    float cx = p.x + p.w * 0.5f, cy = p.y + p.h * 0.5f, F = red ? 1.0f : triCenaF;
-    if (!red && F < 0.999f && triCenaSec[1] != -2) {
+    float F = red ? 1.0f : triCenaF;
+    if (F < 1.0f && triCenaSec[1] != -2) {
       gfx_opacidade_grupo = g0 * (1.0f - F);
-      gfx_transformar(cx, cy, 1.0f + 0.03f * F, -18.0f * F, 0.0f);
       triCenaPintar(triCenaSec[1], triCenaOp[1], sx, sy, sw);
-      gfx_sem_transformar();
     }
-    gfx_opacidade_grupo = g0 * (F < 0.999f ? F : 1.0f);
-    if (!red && F < 0.999f) gfx_transformar(cx, cy, 1.04f - 0.04f * F, 28.0f * (1.0f - F), 0.0f);
-    triCenaPintar(sec, op, sx, sy, sw);
-    if (!red && F < 0.999f) gfx_sem_transformar();
+    if (F > 0.0f) {
+      gfx_opacidade_grupo = g0 * F;
+      triCenaPintar(sec, op, sx, sy, sw);
+    }
     gfx_opacidade_grupo = g0;
     gfx_recorte_voltar(ra); }
-  // A LEGENDA sobe 22 px a cada troca de foco (mola de tela).
+  // A legenda acompanha a entrada de 220 ms, sem deslocar no reduzido.
   chave = indice ? -1000 - (parental ? 99 : sec) : focoItem * 4 + (uxEditor == 1);
-  if (chave != triLegChave) { if (red) triLegF = 1.0f; else if (triLegChave != -1) triLegF = 0.0f; triLegChave = chave; }
-  ld = red ? 0.0f : 22.0f * (1.0f - triLegF); la = red ? 1.0f : triLegF;
+  if (chave != triLegChave) { triLegTempo = triLegF = (red || triLegChave == -1) ? 1.0f : 0.0f; triLegChave = chave; }
+  ld = red ? 0.0f : 8.0f * (1.0f - triLegF); la = red ? 1.0f : triLegF;
   y = p.y + p.h + 34.0f;
   kick[0] = ajuda[0] = 0;
   if (indice) {
@@ -1647,7 +1656,7 @@ static void triPalcoDesenhar(int modal, float g0) {
   int alvoDono = -2, temAlvo;
   if (red) {
     triProfF = (float)n;
-    triCenaF = triLegF = triFatoF = triRolF = 1.0f;
+    triCenaTempo = triLegTempo = triCenaF = triLegF = triFatoF = triRolF = 1.0f;
     triAjudaOp = triEditorBlade() ? uxOp : -1;
     triAjudaF = triEditorBlade() ? 0.0f : 1.0f;
   }
@@ -1658,12 +1667,8 @@ static void triPalcoDesenhar(int modal, float g0) {
   if (temAlvo) {
     triSupAlvo[0] = alvoR.x; triSupAlvo[1] = alvoR.y; triSupAlvo[2] = alvoR.w; triSupAlvo[3] = alvoR.h;
     triSupTem = 1; triSupDonoAlvo = alvoDono;
-    if (red || !triSupInit) {
-      int j;
-      for (j = 0; j < 4; j++) triSup[j] = alvoR.x * (j == 0) + alvoR.y * (j == 1) + alvoR.w * (j == 2) + alvoR.h * (j == 3);
-      triSupDono = alvoDono; triSupCruza = 0; triSupA = 1.0f; triSupInit = 1;
-    }
-  } else if (red) {
+    triSupA = 1.0f;
+  } else {
     triSupTem = 0; triSupA = 0.0f;
   }
 
@@ -1696,16 +1701,17 @@ static void triPalcoDesenhar(int modal, float g0) {
   }
   gfx_opacidade_grupo = g0;
 
-  // 3. UMA PLACA DE FOCO (recortada ao corredor na travessia, ao viewport em repouso)
-  if (triSupA > 0.01f) {
+  // O recorte e a posicao usam a mesma geometria que recebe o OK (no mesmo
+  // quadro da tecla, sem mola atrasada), pelos tokens de foco de vidro/solido.
+  if (temAlvo && alvoR.h > 0.0f) {
     GfxRect corridor = { g.corridorL, TRI_P_TOPO, fmaxf(0.0f, g.stackRight - g.corridorL), TRI_P_H };
-    GfxRect cr = (!red && triSupCruza) || !temAlvo ? corridor : triClipInter(alvoClip, corridor);
+    GfxRect cr = triClipInter(alvoClip, corridor);
     if (cr.w > 1.0f && cr.h > 1.0f) {
       GfxRecorteAnt ra = gfx_recorte_dentro(cr.x, cr.y, cr.w, cr.h);
       int m0 = ajFocoMudo, fc0 = ajFocoCompart;
       ajFocoMudo = 0; ajFocoCompart = 0;
       gfx_opacidade_grupo = g0;
-      ajFocoLinha((GfxRect){ triSup[0], triSup[1], triSup[2], triSup[3] }, 20.0f, triSupA, 1.0f);
+      ajFocoLinha(alvoR, 20.0f, 1.0f, 1.0f);
       ajFocoMudo = m0; ajFocoCompart = fc0;
       gfx_recorte_voltar(ra);
     }
@@ -1849,6 +1855,7 @@ static void triRodape(void) {
 }
 static void triDesenhar(void) {
   int modal = ajModalAberto();
+  float fundoOp = ajModalFundoOpacidade(modal);
   float g0;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
@@ -1856,7 +1863,7 @@ static void triDesenhar(void) {
 #endif
   ajFundo();
   if (filAberta) return;   // a folha de fileiras ocupa a tela (desenhada depois)
-  if (modal) gfx_opacidade_grupo = 0.16f;
+  if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   triCabecalho();
   if (!triBladeLayout() && (!ajRetrato() || (focoIndice && !triUtil))) triIlhaSecoes();

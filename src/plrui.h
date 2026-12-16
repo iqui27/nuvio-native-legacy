@@ -99,10 +99,13 @@ void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);
 // Anel de 12 pontos do carregamento, centrado em (cx, cy), diametro `d`.
 // `cinza` = 1 pinta em branco 70% (o Seekr esperando), senao no acento.
 void plrui_anel_solto(float cx, float cy, float d, Uint32 agora, float a);
+// M11b: anel continuo de 56 px do rebuffer (arco branco, sombra 8 px a 35 %).
+void plrui_anel_rebuffer(float cx, float cy, Uint32 agora, float a);
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a);
 
 // O ponto que respira (atividade): 10 px no acento com o halo de 6 a 22%.
 void plrui_respira(float cx, float cy, float d, Uint32 agora, float a);
+void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsigned tok);
 
 // Separador vertical da pilula (1 x 22, branco 18%).
 void plrui_sep(float x, float yc, float a);

@@ -2598,40 +2598,36 @@ static void (*tpkYoutube)(const char *url);
 __attribute__((visibility("default")))
 void nv_tpk_youtube_registrar(void (*f)(const char *url)) { tpkYoutube = f; }
 #endif
-void extras_trailer_abrir(int i) {
-  const char *yt = extras_trailer_yt(i);
-  if (!yt[0]) return;
-  char url[128];
-  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+int extras_youtube_abrir_url(const char *url) {
+  if (!url || !*url) return 0;
 #ifdef NV_VIDAA
   printf("[extras] youtube externo indisponivel no VIDAA\n");
   fflush(stdout);
+  return 0;
 #elif defined(NV_TPK)
-  // SAMSUNG .tpk: o trailer no idioma da pessoa (TMDB) e um id do YouTube,
-  // que o plano de video nao toca. Em vez de cair no ingles ou ficar sem
-  // trailer, entrega ao app do YouTube da TV pela ponte do host
-  // (nv_tpk_youtube_registrar -> Apps.cs, AppControl VIEW). Sem a ponte
-  // (host antigo) fica o registro, como antes.
-  if (tpkYoutube) tpkYoutube(url);
-  else {
-    printf("[trailer] extras_trailer_abrir sem lancador de YouTube neste host (%s)\n", url);
-    fflush(stdout);
-  }
+  // SAMSUNG .tpk: o plano de video nao toca a pagina do YouTube. O host .NET
+  // entrega o watch ao app do YouTube da TV por AppControl VIEW; sem a ponte
+  // (host antigo) fica o registro e o chamador pode cair no erro de sempre.
+  if (tpkYoutube) { tpkYoutube(url); return 1; }
+  printf("[extras] youtube externo sem lancador neste host (%s)\n", url);
+  fflush(stdout);
+  return 0;
 #elif defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
   // SAMSUNG .wgt (e Android, por ora; TODO Intent ACTION_VIEW): NAO abre
   // nada fora (#136). No wgt o window.open trocava a propria pagina do app
   // pelo youtube.com/watch — o video tocava, mas o Voltar nao tinha mais o
-  // Nuvio para onde voltar. O trailer da Samsung toca dentro do app
-  // (detail.c, SEC_TRAILERS); chegar aqui e defeito de quem chamou, e fica
-  // no registro.
-  printf("[trailer] extras_trailer_abrir na Samsung ignorado (%s)\n", url);
+  // Nuvio para onde voltar.
+  printf("[extras] youtube externo ignorado nesta plataforma (%s)\n", url);
   fflush(stdout);
+  return 0;
 #elif defined(NV_LINUX_DESKTOP) || defined(NV_IOS) || defined(_WIN32)
   SDL_OpenURL(url);
+  return 1;
 #elif defined(__APPLE__)
   char cmd[160];
   snprintf(cmd, sizeof cmd, "open '%s'", url);
   system(cmd);
+  return 1;
 #else
   // webOS: luna-send lanca o navegador com a URL. O app roda como root e
   // /usr/bin/luna-send e acessivel dentro do jail.
@@ -2641,7 +2637,16 @@ void extras_trailer_abrir(int i) {
     "'{\"id\":\"com.webos.app.browser\",\"params\":{\"target\":\"%s\"}}'",
     url);
   system(cmd);
+  return 1;
 #endif
+}
+
+void extras_trailer_abrir(int i) {
+  const char *yt = extras_trailer_yt(i);
+  if (!yt[0]) return;
+  char url[128];
+  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+  (void)extras_youtube_abrir_url(url);
 }
 
 const char *extras_colecao_nome(void) { return colNome; }

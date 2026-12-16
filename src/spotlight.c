@@ -75,6 +75,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <strings.h>
 
 // --- Geometria (1920x1080) ----------------------------------------------------
 // AS MEDIDAS SAO AS DO MOCKUP "ilha" tela 6 (dono, 02/10: "o mockup ta bem
@@ -459,6 +460,15 @@ static int candCmp(const void *a, const void *b) {
 static int tituloDoUsuario(const CatItem *ci) {
   return ci->naLista || ci->naColecao || ci->progresso > 0 || ci->retomadoMs > 0;
 }
+// Canais ao vivo tem grupo proprio no Spotlight; os tipos declarados por addons
+// de lista nao disputam as vagas de filmes e series.
+static int tipoCanal(const char *tipo) {
+  static const char *const tipos[] = { "channel", "tv", "channels", "live", "iptv", NULL };
+  int i;
+  if (!tipo) return 0;
+  for (i = 0; tipos[i]; i++) if (!strcasecmp(tipo, tipos[i])) return 1;
+  return 0;
+}
 static void montarTitulos(const char *alvo) {
   int nAlvos = desc_busca_n_alvos(), capacidade = 64 + nAlvos * DESC_BUSCA_POR_ALVO;
   Cand c[capacidade];
@@ -479,7 +489,7 @@ static void montarTitulos(const char *alvo) {
         int idx, k, dup = 0;
         // Sem ID, cada montagem reinseriria o resultado e mudaria a revisao.
         if (!desc_busca_alvo_item(a, i, &it) || !it.imdb[0] ||
-            !perfil_regra_busca(it.classificacao)) continue;
+            tipoCanal(it.tipo) || !perfil_regra_busca(it.classificacao)) continue;
         idx = cat_indice_por_imdb(it.imdb);
         if (idx >= 0) for (k = 0; k < nc; k++) if (c[k].idx == idx) { dup = 1; break; }
         if (dup) continue;
@@ -520,7 +530,7 @@ static void montarTitulos(const char *alvo) {
       int idx = cf ? cf->ini + i : i;
       const CatItem *ci = cat_item(idx);
       int p, k, bonus, dup = 0;
-      if (!ci || !strcmp(ci->tipo, "channel") ||
+      if (!ci || tipoCanal(ci->tipo) ||
           !perfil_regra_busca(ci->classificacao)) continue;
       if (!cf && !tituloDoUsuario(ci)) continue;
       bonus = tituloDoUsuario(ci) || (cf && !strcmp(cf->chave, "continue_watching")) ? 15 : 5;

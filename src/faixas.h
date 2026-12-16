@@ -85,4 +85,6 @@ const char *faixas_legenda_marca(int i);
 // Notes the playing file's own audio language (audioext_idioma_principal),
 // not while another version plays.
 void faixas_idioma_principal_atualizar(void);
+// Short label of the active audio track for the Subtitles sheet ("Mais -> Audio >").
+const char *faixas_audio_resumo(void);
 #endif
