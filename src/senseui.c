@@ -829,7 +829,7 @@ int senseui_voltou_dock(void) {
 }
 // O1 <-> I1 (SENSE.md 18): quanto dura a transicao corrente do overlay.
 // Reabrir da pilula 480 ms; recolher o pedido na pilula 360 ms; fechar uma
-// resposta 240 ms; reduzido dissolve em 200 ms.
+// resposta 240 ms; reduzido dissolve em 200 ms (I1/I2: 120 ms, 15/12).
 static float duracaoA = .24f;
 static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
@@ -2379,7 +2379,9 @@ void senseui_atualizar(float dt, Uint32 agora) {
   float alvoA = S.aberta ? 1.0f : 0.0f;
   // Progresso linear no tempo (relogio do quadro); a curva entra no desenho.
   // Interromper parte do valor atual, sem enfileirar.
-  { float step = dt / (red ? .20f : duracaoA);
+  /* atualizacao 15/12 §3: no reduzido, I1/I2 (recolher na ilha 360 /
+     reabrir dela 480) dissolvem em 120 ms; o resto segue nos 200 ms. */
+  { float step = dt / (red ? (duracaoA > .25f ? .12f : .20f) : duracaoA);
     (void)alvoA;
     if (S.aberta) { S.alpha += step; if (S.alpha > 1.0f) S.alpha = 1.0f; }
     else { S.alpha -= step; if (S.alpha < 0.0f) S.alpha = 0.0f; } }

@@ -1598,12 +1598,9 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
          degrade azul -> lilas -> azul do Sense com a luz correndo e o fio claro */
       if (senseEst && senseEst != 4) {
         int red = ajustes_animacoes_reduzidas();
-        /* Pensando: a fileira de pontos que respira no pe (sense-island-wave-v1) */
-        if (senseEst == 1) {
-          GfxRect w = { r.x + r.h * 0.5f, r.y + r.h - 16.0f, r.w - r.h, 16.0f };
-          gfx_sense_fluxo(w, 0.0f, red ? 0.0f : (float)agora * 0.001f, 6, a);
-          (void)red;
-        }
+        /* atualizacao 15/12 I1-01 (IDRAT): na Pensando so a luz inferior do
+           fluido corre; a fileira de pontos (island-wave) saiu da ilha. */
+        (void)red;
       }
       if (!relogioQuer && senseEst) {
         if (senseEst == 4) sensePrefixo(r.x + (r.w - 32.0f) * 0.5f, yc, a);
@@ -3034,6 +3031,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   }
 
   alvoH = alvo == M_RELOGIO ? (clockSettings && !layout_tv_ativo() ? 56 : NV_ILHA_H) : NV_ILHA_H_ABERTA;
+  /* atualizacao 15/12 jRBBS: relogio em repouso 60; com atividade do Sense
+     (Pensando, Pronto, Erro, Feito) 64. */
+  if (alvo == M_RELOGIO && senseEst && senseEst != 4) alvoH = NV_ILHA_H_ABERTA;
   if (alvo == M_AVISO && avisoV2(&cur)) alvoH = V2_AV_H;
   if (alvo == M_ATIVIDADE && atvV2 && !(layout_tv_ativo() && clockSettings && !atvIcone[0])) alvoH = V2_ATV_H;
   if (alvo == M_CARTAO) { LinhasCartao L; alvoW = PAD_E + PAD_D + larguraCartao(&cartoes[cartaoVez], cartaoVez, &L); }

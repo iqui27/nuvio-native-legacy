@@ -3662,10 +3662,17 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (aberto && ctx_pediu_abrir_painel()) abrirLinha();
   // A altura da Dock segue o conteudo (D1): ~240 ms ate assentar; na abertura
   // (o painel ainda nascendo) e no modo reduzido vai direto ao alvo.
-  { float ha = spAlturaAlvo();
-    if (entrada < 0.35f || ajustes_animacoes_reduzidas()) spAltAtual = ha;
-    else spAltAtual += (ha - spAltAtual) * (1.0f - expf(-dt * 18.0f));
-    if (fabsf(ha - spAltAtual) < 0.5f) spAltAtual = ha; }
+  /* atualizacao 15/12 §3: 240 ms com 1-(1-t)^3; alvo novo no meio parte do
+     valor corrente (sem enfileirar). Reduzido: quadro final. */
+  { static float altDe, altPara = -1.0f, altT = 1.0f;
+    float ha = spAlturaAlvo();
+    if (entrada < 0.35f || ajustes_animacoes_reduzidas()) { spAltAtual = altDe = altPara = ha; altT = 1.0f; }
+    else {
+      if (fabsf(ha - altPara) > 0.25f) { altDe = spAltAtual; altPara = ha; altT = 0.0f; }
+      altT += dt / 0.24f;
+      if (altT >= 1.0f) { altT = 1.0f; spAltAtual = altPara; }
+      else { float u = 1.0f - altT; spAltAtual = altDe + (altPara - altDe) * (1.0f - u * u * u); }
+    } }
   // A barra de "Segure OK" do menu do cartaz, centrada no painel enquanto ele e
   // dono do D-pad; fora dele, no centro da tela como sempre.
   ctx_centro_dica(aberto && (aba == SP_ABA_SALVOS || aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL ||
@@ -7610,6 +7617,16 @@ static void desenharPainel(Uint32 agora) {
     { int estilo = sorg_estilo();
       int ex = expIdx();
       int lista = estilo == SORG_ESTILO_LISTA;
+      /* atualizacao 15/12 §3: troca de estilo por dissolucao em 240 ms (o
+         layout novo nasce do fundo); reduzido: direto. */
+      static int estiloAnt = -1;
+      static Uint32 estiloT0;
+      float aEst = 1.0f;
+      if (estiloAnt != estilo) { if (estiloAnt >= 0) estiloT0 = SDL_GetTicks(); estiloAnt = estilo; }
+      if (estiloT0 && !ajustes_animacoes_reduzidas()) {
+        float t = (float)(SDL_GetTicks() - estiloT0) / 240.0f;
+        if (t >= 1.0f) estiloT0 = 0; else aEst = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+      }
       float extra = ex >= 0 ? (lista ? expExtra() : expExtraBloco()) : 0.0f;
       for (i = 0; i < nLinhas; i++) {
         float cy = y + linhas[i].ly +
@@ -7625,7 +7642,7 @@ static void desenharPainel(Uint32 agora) {
 #endif
           ponteiro_alvo_faixa(ra.x, ra.y, ra.w, ra.h, listaTopo(), base, ponteiroTitulo, NULL, i, 0); }
         // Com o menu aberto (D2-05) os outros cartoes ficam a 66 %.
-        { float ai = (ex >= 0 && i != ex) ? a * (1.0f - 0.34f * ctx_inline_t()) : a;
+        { float ai = ((ex >= 0 && i != ex) ? a * (1.0f - 0.34f * ctx_inline_t()) : a) * aEst;
         if (estilo == SORG_ESTILO_GRADE) desenhaCelulaGrade(i, x, cy, ai);
         else if (estilo == SORG_ESTILO_PAISAGEM) desenhaCelulaPaisagem(i, x, cy, ai);
         else desenhaLinha(i, x, cy, ai); }
