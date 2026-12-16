@@ -87,6 +87,10 @@ int ling_nota_regional(const char *cod, const char *rotulo, const char *pref);
  * nome do arquivo de release. */
 int ling_nota_regional_midia(const char *cod, const char *rotulo, const char *pref, const char *midia);
 int ling_regioes_rotulo_exceto(const char *rotulo, const char *midia);
+/* 1 quando o rotulo traz QUALQUER palavra de regiao da familia da preferencia
+ * (mesmo contraditoria), descontado o nome do video: a pista existe e manda —
+ * vazio de pista e que deixa olhar o nome do arquivo da legenda (#777). */
+int ling_rotulo_prova_regiao(const char *rotulo, const char *pref, const char *midia);
 
 // Preferencias em vigor. Devolvem "" quando nao ha preferencia (sem filtro) e
 // "none" quando a pessoa pediu explicitamente NENHUMA legenda.

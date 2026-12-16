@@ -315,7 +315,11 @@ static int temForaDaMidia(const char *rot, const char *midia, const char *palavr
   return rotuloTem(rot, palavra) && !(midia && rotuloTem(midia, palavra));
 }
 
-static int regioesDe(const char *rotulo, const char *midia) {
+/* Bits crus, sem a neutralizacao do conflito: distinguem "sem pista nenhuma"
+ * de "pista contraditoria" — o conflito e metadado (fica neutro), a ausencia
+ * e o vazio que deixa olhar o nome do arquivo (#777, independencia dos
+ * rotulos de addon). */
+static int regioesCrusDe(const char *rotulo, const char *midia) {
   int m = 0;
   if (!rotulo || !*rotulo) return 0;
   if (temForaDaMidia(rotulo, midia, "latino") || temForaDaMidia(rotulo, midia, "latam") ||
@@ -325,9 +329,21 @@ static int regioesDe(const char *rotulo, const char *midia) {
       temForaDaMidia(rotulo, midia, "espaÑa")) m |= LING_REG_CAST;
   if (temForaDaMidia(rotulo, midia, "brasil") || temForaDaMidia(rotulo, midia, "brazil")) m |= LING_REG_BR;
   if (temForaDaMidia(rotulo, midia, "portugal")) m |= LING_REG_PT;
+  return m;
+}
+
+static int regioesDe(const char *rotulo, const char *midia) {
+  int m = regioesCrusDe(rotulo, midia);
   if ((m & LING_REG_LATAM) && (m & LING_REG_CAST)) m &= ~(LING_REG_LATAM | LING_REG_CAST);
   if ((m & LING_REG_BR) && (m & LING_REG_PT)) m &= ~(LING_REG_BR | LING_REG_PT);
   return m;
+}
+
+/* A mascara da familia da preferencia regional: latino x castelhano ou
+ * brasil x portugal. \'\'\'l\'\'\' e \'\'\'c\'\'\' na espanhola, \'\'\'b\'\'\' e \'\'\'p\'\'\' na portuguesa. */
+static int famMaskDeRegiao(int regiaoPref) {
+  return (regiaoPref == 'l' || regiaoPref == 'c') ? (LING_REG_LATAM | LING_REG_CAST)
+                                                  : (LING_REG_BR | LING_REG_PT);
 }
 
 int ling_regioes_rotulo(const char *rotulo) {
@@ -336,6 +352,11 @@ int ling_regioes_rotulo(const char *rotulo) {
 
 int ling_regioes_rotulo_exceto(const char *rotulo, const char *midia) {
   return regioesDe(rotulo, midia);
+}
+
+int ling_rotulo_prova_regiao(const char *rotulo, const char *pref, const char *midia) {
+  if (!ling_prefere_regional(pref)) return 0;
+  return (regioesCrusDe(rotulo, midia) & famMaskDeRegiao(ling_regiao_pref(pref))) != 0;
 }
 
 int ling_regiao_rotulo(const char *rotulo) {
@@ -379,8 +400,7 @@ static int notaComRegioes(int a, int r, int regiaoPref) {
   if (a != 2 || !regiaoPref) return a * 4;
   /* So a familia pedida responde: pista de outra familia nem ajuda nem
    * contradiz, e conflito dentro da familia ja saiu neutro de regioesDe. */
-  famMask = (regiaoPref == 'l' || regiaoPref == 'c') ? (LING_REG_LATAM | LING_REG_CAST)
-                                                     : (LING_REG_BR | LING_REG_PT);
+  famMask = famMaskDeRegiao(regiaoPref);
   prefBit = (regiaoPref == 'l') ? LING_REG_LATAM : (regiaoPref == 'c') ? LING_REG_CAST
             : (regiaoPref == 'b') ? LING_REG_BR : LING_REG_PT;
   r &= famMask;
@@ -739,8 +759,10 @@ static int fmtDe(const int *fmtEmb, int i) { return fmtEmb ? fmtEmb[i] : LING_FM
 // `fmt` (2.0.9): so faixas daquele LING_FMT_*; -1 = qualquer formato.
 static int melhorLegendaEmbTipo(const char *const *emb, const char *const *rotEmb,
                                 const int *tipoEmb, const int *fmtEmb, int nEmb,
-                                const char *pref, int forca, int tipo, int sdh, int evitaSdh, int fmt) {
+                                const char *pref, int forca, int tipo, int sdh, int evitaSdh, int fmt,
+                                int *empatou) {
   int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
+  if (empatou) *empatou = 0;
   for (i = 0; i < nEmb; i++) {
     int t = tipoEmb ? tipoEmb[i] : LING_LEG_COMUM;
     if (tipo >= 0) {
@@ -753,9 +775,25 @@ static int melhorLegendaEmbTipo(const char *const *emb, const char *const *rotEm
     if (fmt >= 0 && fmtDe(fmtEmb, i) != fmt) continue;
     if (!emb[i] || !emb[i][0] || ling_casa_forca(emb[i], pref) != forca) continue;
     a = regional ? ling_nota_regional(emb[i], rotEmb ? rotEmb[i] : NULL, pref) : 1;
-    if (a > nota) { nota = a; melhor = i; }
+    if (a > nota) { nota = a; melhor = i; if (empatou) *empatou = 0; }
+    else if (a == nota && empatou) *empatou = 1;
   }
   return melhor;
+}
+
+/* Empate neutro de familia generica com a sonda do MKV aberta (#777): duas
+ * faixas "spa" sem regiao no nome ainda empatam pela ordem, mas a sonda pode
+ * trazer os nomes e desempatar — decidir agora fecha a escolha errada na
+ * automatica. So conta o empate entre genericas SEM pista regional (afinidade
+ * 2, ajuste neutro): faixa exata, rotulo contraditorio ou regiao ja lida nao
+ * melhoram com a sonda. */
+static int esperaSondaRegional(const char *const *emb, const char *const *rotEmb,
+                               const char *pref, int r, int empatou) {
+  int famMask;
+  if (!empatou || r < 0 || !rotEmb || !ling_prefere_regional(pref)) return 0;
+  if (ling_afinidade(emb[r], pref) != 2) return 0;
+  famMask = famMaskDeRegiao(ling_regiao_pref(pref));
+  return (regioesDe(rotEmb[r], NULL) & famMask) == 0;
 }
 
 int ling_legenda_auto(const char *pref,
@@ -851,7 +889,7 @@ int ling_legenda_auto_fmt3(const char *pref, const char *audio, int forcadaAuto,
         for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
           int r;
           if (ordem[passo].soAss ? fmt != LING_FMT_ASS : fmt == LING_FMT_ASS) continue;
-          r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, ordem[passo].tipo, 0, 0, fmt);
+          r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, ordem[passo].tipo, 0, 0, fmt, NULL);
           if (r >= 0) return r;
         }
     // A forcada pode estar numa faixa cujo tipo ainda nao chegou (sonda do MKV).
@@ -862,7 +900,13 @@ int ling_legenda_auto_fmt3(const char *pref, const char *audio, int forcadaAuto,
   for (passo = 0; passo < 2; passo++)
     for (forca = 1; forca >= 0; forca--)
       for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
-        int r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, -1, passo, evitaSdh, fmt);
+        int empatou = 0;
+        int r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, -1, passo, evitaSdh, fmt, &empatou);
+        // #777: com a sonda aberta, o empate neutro de generica espera os
+        // nomes — o embFechado do chamador vira 1 no teto de espera e a
+        // decisao sai pela ordem, como antes, se os nomes nunca chegarem.
+        if (r >= 0 && !embFechado && esperaSondaRegional(emb, rotEmb, pref, r, empatou))
+          return LING_AUTO_ESPERA;
         if (r >= 0) return r;
       }
   if (!embFechado) return LING_AUTO_ESPERA;

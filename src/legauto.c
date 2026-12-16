@@ -141,7 +141,7 @@ int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midi
     // NOME desempata — rotulo do addon primeiro; vazio, o nome do arquivo.
     // Descontado o que tambem esta no nome do video: titulo do filme e marca
     // de audio do release nao sao a variante da legenda.
-    { const char *rot = v[i].rotulo[0] ? v[i].rotulo : v[i].arquivo;
+    { const char *rot = ling_rotulo_prova_regiao(v[i].rotulo, pref, midia) ? v[i].rotulo : v[i].arquivo;
       s = (long)ling_nota_regional_midia(v[i].idioma, rot, pref, midia) * 1000 + (long)pesoRel * 10 + (v[i].arquivo[0] ? 1 : 0); }
     if (lembrada && legsync_hash_url(v[i].url) == lembrada) s += 100000;
     if (s > ms) { ms = s; melhor = i; }

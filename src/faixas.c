@@ -2130,7 +2130,7 @@ static void legendaAutomatica(Uint32 agora) {
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
     emb[i] = f ? f->idioma : "";
-    embRot[i] = f ? f->rotulo : "";
+    embRot[i] = f ? (f->nome[0] ? f->nome : f->rotulo) : "";  // webOS: a sonda guarda o nome em nome, o rotulo da TV e so o idioma
 #ifdef NV_TB_QUEIMA
     // Burned in (tbburn.h): every burnable ASS track is out of Main's pick.
     if (video_tpk_leg_oculta(i)) emb[i] = "zxx";
@@ -4516,7 +4516,7 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   for (i = 0; i < nEmb; i++) {
     const VideoFaixa *f = video_legenda(i);
     emb[i] = (!f || codecImagem(f->codec)) ? "" : f->idioma;
-    embRot[i] = f ? f->rotulo : "";
+    embRot[i] = f ? (f->nome[0] ? f->nome : f->rotulo) : "";  // webOS: a sonda guarda o nome em nome, o rotulo da TV e so o idioma
     tipos[i] = !f ? LING_LEG_COMUM : f->tipoLeg ? f->tipoLeg : f->letreiro ? LING_LEG_LETREIROS : LING_LEG_COMUM;
   }
   if (ci && ci->imdb[0]) {
@@ -4555,7 +4555,7 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   // direto, entao refaz o desempate de addon com a regra inteira do
   // legauto_escolher, a mesma da automatica. Sem preferencia regional a
   // ordem da lista ja protegia a especifica, e nada aqui muda.
-  if (regionalPref && r >= nEmb && nAdd > 1) {
+  if (regionalPref && r >= nEmb && nAdd > 1 && ling_prefere_regional(lista[k - 1])) {
     Legenda *v = malloc(sizeof *v * LEG_MAX);
     if (v) {
       int nv = addons_legendas_copiar(v, nAdd, NULL, NULL);

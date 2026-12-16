@@ -71,7 +71,8 @@ int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
 int video_legenda_atual(void) { return ativa; }
 int video_legenda_ordinal_mkv(int i) { (void)i; return -1; }
-int video_mkv_sondado(void) { return 1; }
+static int sondado = 1;
+int video_mkv_sondado(void) { return sondado; }
 void video_sondar_mkv_agora(void) {}
 const char *video_url_atual(void) { return urlVideo; }
 void video_velocidade(int centesimos) { (void)centesimos; }
@@ -95,6 +96,12 @@ static void faixa(int i, const char *idioma, const char *rotulo) {
   snprintf(emb[i].idioma, sizeof emb[i].idioma, "%s", idioma);
   snprintf(emb[i].rotulo, sizeof emb[i].rotulo, "%s", rotulo);
   emb[i].tipoLeg = LING_LEG_COMUM;
+}
+
+// webOS: a TV monta o rotulo so do idioma; o nome original do MKV vai em nome.
+static void faixaNome(int i, const char *idioma, const char *rotulo, const char *nome) {
+  faixa(i, idioma, rotulo);
+  snprintf(emb[i].nome, sizeof emb[i].nome, "%s", nome);
 }
 
 static void addLeg(int i, const char *idioma, const char *rotulo, const char *arq, const char *url, int extras) {
@@ -235,6 +242,69 @@ int main(void) {
     urlVideo = "Movie.2020.1080p.WEB-GRP.mkv";
     cenarioTemp("temporaria #1096 reserva latina", "es-419", -1, "http://x/especifica.srt");
     urlVideo = "";
+    nAdds = salvoN; nEmb = salvoEmb; }
+
+  /* ---- webOS: regiao so no NOME da sonda, rotulo da TV generico ---- */
+  { int salvoN = nAdds, salvoEmb = nEmb;
+    nAdds = 0; titulo.imdb[0] = 0; nEmb = 2;
+    faixaNome(0, "spa", "Espanhol", "Espanhol [Castellano]");
+    faixaNome(1, "spa", "Espanhol", "Espanhol [Latinoamerica]");
+    cenario("webOS nome es-419 [Castellano,Latino]", "es-419", 1);
+    cenario("webOS nome es-es [Castellano,Latino]", "es-es", 0);
+    cenarioTemp("webOS nome temporaria es-419", "es-419", 1, NULL);
+    faixaNome(0, "spa", "Espanhol", "Espanhol [Latinoamerica]");
+    faixaNome(1, "spa", "Espanhol", "Espanhol [Castellano]");
+    cenario("webOS nome es-419 invertido", "es-419", 0);
+    nAdds = salvoN; nEmb = salvoEmb; }
+
+  /* ---- sonda pendente: empate neutro de generica ESPERA os nomes ---- */
+  { int salvoN = nAdds, salvoEmb = nEmb;
+    nAdds = 0; titulo.imdb[0] = 0; nEmb = 2;
+    faixaNome(0, "spa", "Espanhol", "Espanhol [Castellano]");
+    faixaNome(1, "spa", "Espanhol", "Espanhol [Latinoamerica]");
+    // Na webOS antes da sonda o nome ainda nao chegou: simular rotulo generico
+    // sem nome nenhum — o empate e cego e a decisao tem de esperar.
+    emb[0].nome[0] = 0; emb[1].nome[0] = 0;
+    sondado = 0;
+    ativa = -1; urlExterna[0] = 0;
+    legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0;
+    prefAtual = "es-419";
+    legendaAutomatica(5000);
+    if (ativa != -1) {
+      fprintf(stderr, "FALHA sonda pendente: decidiu %d antes dos nomes\n", ativa);
+      falhas++;
+    } else printf("ok    sonda pendente espera os nomes -> indecisa\n");
+    // A sonda volta com os nomes: a latino vence na segunda chamada.
+    emb[0].nome[0] = 0; emb[1].nome[0] = 0;
+    snprintf(emb[0].nome, sizeof emb[0].nome, "Espanhol [Castellano]");
+    snprintf(emb[1].nome, sizeof emb[1].nome, "Espanhol [Latinoamerica]");
+    sondado = 1;
+    legendaAutomatica(5000);
+    if (ativa != 1) {
+      fprintf(stderr, "FALHA sonda voltada es-419: preferia 1, ligou %d\n", ativa);
+      falhas++;
+    } else printf("ok    sonda voltada es-419 -> 1\n");
+    sondado = 1;
+    nAdds = salvoN; nEmb = salvoEmb; }
+
+  /* ---- independencia dos rotulos de addon: rotulo "Synced" sem pista,
+   * a regiao mora no NOME DO ARQUIVO da legenda ---- */
+  { int salvoN = nAdds, salvoEmb = nEmb;
+    nEmb = 0; nAdds = 2;
+    snprintf(titulo.imdb, sizeof titulo.imdb, "tt0000001");
+    addLeg(0, "spa", "Synced", "Show.S01.1080p.WEB", "http://x/neutra2.srt", 1);
+    addLeg(1, "spa", "Synced", "Show.S01.Latino.1080p.WEB", "http://x/latina2.srt", 1);
+    cenarioAddon("addon rotulo sync es-419", "es-419", "http://x/latina2.srt");
+    cenarioAddon("addon rotulo sync es-es", "es-es", "http://x/neutra2.srt");
+    nAdds = salvoN; nEmb = salvoEmb; }
+
+  /* ---- fallback nao regional NAO reordena: eng primeiro, en depois ---- */
+  { int salvoN = nAdds, salvoEmb = nEmb;
+    nEmb = 0; nAdds = 2;
+    snprintf(titulo.imdb, sizeof titulo.imdb, "tt0000001");
+    addLeg(0, "eng", "English", "Show.S01.1080p.WEB", "http://x/eng.srt", 1);
+    addLeg(1, "en", "English", "Show.S01.1080p.WEB", "http://x/en.srt", 1);
+    cenarioTemp("temporaria fallback ingles mantem a primeira", "es-419", -1, "http://x/eng.srt");
     nAdds = salvoN; nEmb = salvoEmb; }
 
   if (falhas) { fprintf(stderr, "legenda_auto_regional: %d falha(s)\n", falhas); return 1; }
