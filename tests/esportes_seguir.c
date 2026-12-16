@@ -141,6 +141,19 @@ int main(int argc,char **argv){
     generation++;esportes_abrir_sessao();assert(!esportes_segue_evento(&e));
     e.participantes[0].id[0]=0;assert(!esportes_seguir_time(&e,0,1));
     e.id[0]=0;assert(!esportes_seguir_jogo(&e,1));
+    /* Same game ID across distinct competitions must stay isolated by identity. */
+    {
+      EspEvento a=game(), b=game();
+      strcpy(b.ligaId,"eng.fa"); strcpy(b.liga,"FA Cup");
+      assert(esportes_seguir_jogo(&a,1));
+      assert(esportes_segue_jogo(&a) && !esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&b,1));
+      assert(esportes_segue_jogo(&a) && esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&a,0));
+      assert(!esportes_segue_jogo(&a) && esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&b,0));
+      assert(!esportes_segue_jogo(&b));
+    }
     EspParticipante teams[4];
     const char *json="{\"sports\":[{\"leagues\":[{\"teams\":[{\"team\":{\"id\":\"fla\",\"displayName\":\"Flamengo\"}},{\"team\":{\"id\":\"pal\",\"displayName\":\"Palmeiras\"}}]}]}]}";
     assert(esportes_times_ler(json,teams,4)==2&&!strcmp(teams[1].nome,"Palmeiras"));
