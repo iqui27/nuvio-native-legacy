@@ -5185,6 +5185,8 @@ void player_preparar_retencao(void) {
 // Keep source ownership, real-duration and watched-proof guards.
 #define PLR_PARCIAL_INTERVALO_S 30.0f
 #define PLR_PARCIAL_SEEK_S 0.7f
+// O mesmo atraso vale para saltos de cena, que nao passam pelo scrubbing.
+static float parcialSeek;
 #define PLR_PARCIAL_LIMIAR_S 5.0
 static void gravarProgressoParcial(int conta, const char *porque) {
   atualizarIdentidade();
@@ -7424,6 +7426,7 @@ static void cenasPular(const MarcaCena *m) {
       if (partes_barra_achar(alvo, duracaoSeg, &k, &p)) {
         if (k != partes_sessao_indice()) {
           pedSaltoK = k; pedSaltoPos = p;
+          parcialSeek = PLR_PARCIAL_SEEK_S;
           posSeg = posVis = anim_clamp((float)(alvo - off), 0.0f, duracaoSeg);
           posVisV = 0.0f; posVisSolto = 0;
           marcacena_tempo(m->seg, t, sizeof t);
@@ -7444,6 +7447,7 @@ static void cenasPular(const MarcaCena *m) {
   posVisSolto = 0;
   if (comVideo) {
     legTempBusca(de, alvo);
+    parcialSeek = PLR_PARCIAL_SEEK_S;
     buscarUsuario(alvo);
   }
   marcacena_tempo(m->seg, t, sizeof t);
@@ -8943,7 +8947,7 @@ void player_atualizar(float dt, Uint32 agora) {
              !saindo && !erroFonte && !esperandoFonte && !ehCanal() &&
              duracaoSeg >= 120.0f &&
              (partesAtiva() || !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo()));   // PRONTO do trailer (129 s) nao e deste titulo
-    static float tocouS, parcialSeek;
+    static float tocouS;
     static int scrubAnterior;
     const CatItem *cs = item();
     if (cs && (jfid_e(cs->imdb) || !identidadeValida())) cs = NULL;
