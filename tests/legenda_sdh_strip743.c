@@ -1,0 +1,112 @@
+// #743: strip real do texto SDH quando "Evitar legendas SDH" esta ligado.
+// A bancada cobre remocao e falsos positivos sem rede nem SDL.
+#include "legenda.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
+char *rede_baixar(const char *url, int segundos) { (void)url; (void)segundos; return NULL; }
+char *rede_baixar_bin(const char *url, int segundos, long *n) { (void)url; (void)segundos; (void)n; return NULL; }
+const char *i18n(const char *s) { return s; }
+
+static int evitar;
+int ajustes_legenda_evitar_sdh(void) { return evitar; }
+
+static int falhas;
+static void ok(int cond, const char *rotulo) {
+  printf("%s %s\n", cond ? "ok  " : "FALHA", rotulo);
+  if (!cond) falhas++;
+}
+
+static LegendaCue *extrai(const char *texto, int *n) {
+  static char corpo[2048];
+  LegendaCue *v = NULL;
+  snprintf(corpo, sizeof corpo, "1\n00:00:01,000 --> 00:00:04,000\n%s\n\n", texto);
+  *n = legenda_extrair_srt(corpo, &v);
+  return v;
+}
+
+static void casoSrt(const char *rotulo, const char *entrada, const char *saida) {
+  int n = 0;
+  LegendaCue *v = extrai(entrada, &n);
+  char desc[512];
+  if (saida) {
+    snprintf(desc, sizeof desc, "%s", rotulo);
+    ok(n == 1 && !strcmp(v[0].texto, saida), desc);
+    if (!(n == 1 && !strcmp(v[0].texto, saida)))
+      fprintf(stderr, "  esperava [%s], veio n=%d [%s]\n", saida, n, n ? v[0].texto : "");
+  } else {
+    ok(n == 0, rotulo);
+    if (n) fprintf(stderr, "  esperava bloco descartado, veio [%s]\n", v[0].texto);
+  }
+  free(v);
+}
+
+int main(void) {
+  int n = 0;
+  LegendaCue *v;
+
+  evitar = 0;
+  casoSrt("desligado preserva SDH", "JOHN: Hello.\n[SCENE NOISE]", "JOHN: Hello.\n[SCENE NOISE]");
+
+  evitar = 1;
+  casoSrt("rotulo de falante maiusculo", "JOHN: Hello.", "Hello.");
+  casoSrt("rotulo de falante nome proprio", "Mary: Hello.", "Hello.");
+  casoSrt("rotulo com duas palavras", "MRS. SMITH: Hello.", "Hello.");
+  casoSrt("dois falantes preservam hifens", "- JOHN: Hi.\n- MARY: Bye.", "- Hi.\n- Bye.");
+  casoSrt("hifen solto sai", "- JOHN: Hi.", "Hi.");
+  casoSrt("marcador closed caption", ">> JOHN: Hello.", "Hello.");
+  casoSrt("efeito em colchetes some", "[SCENE NOISE]", NULL);
+  casoSrt("efeito em parenteses maiusculo some", "(DOOR SLAMS)", NULL);
+  casoSrt("efeito minusculo conhecido", "(door creaks) Hello?", "Hello?");
+  casoSrt("modo conhecido", "(whispering) Hello?", "Hello?");
+  casoSrt("inline em colchetes", "Hello [footsteps] world.", "Hello world.");
+  casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
+  casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);
+  casoSrt("parentese de dialogo preserva", "I told you (last week) to leave.", "I told you (last week) to leave.");
+  casoSrt("sic nao e efeito", "I read it [sic].", "I read it [sic].");
+  casoSrt("nota de discurso nao e falante", "Note: the doors open at seven.", "Note: the doors open at seven.");
+  casoSrt("hora nao e falante", "12:34 is when it happened.", "12:34 is when it happened.");
+  casoSrt("inicial solta nao e falante", "A: maybe not a speaker.", "A: maybe not a speaker.");
+  casoSrt("discurso comum nao e falante", "Well: that is not a caption.", "Well: that is not a caption.");
+  casoSrt("parentese comum preserva", "The (borrowed) book is mine.", "The (borrowed) book is mine.");
+  casoSrt("sigla em parenteses preserva", "He works for the (FBI) now.", "He works for the (FBI) now.");
+  casoSrt("grito maiusculo de uma palavra", "(SCREAMING) Help!", "Help!");
+
+  /* O documento que vai ao libass preserva tags/posicao e recebe o mesmo strip. */
+  { static const char assDoc[] =
+      "[Script Info]\nPlayResX: 1920\n"
+      "[V4+ Styles]\nFormat: Name\nStyle: Default\n"
+      "[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,{\\pos(100,50)}JOHN: Hello.\\N[SCENE NOISE]\n"
+      "Dialogue: 0:00:04.00,0:00:05.00,Default,[DOG BARKING]\n"
+      "Dialogue: 0:00:05.00,0:00:06.00,Default,\\u266a La la \\u266a\n"
+      "Dialogue: 0:00:06.00,0:00:07.00,Default,{\\p1}m 0 0 l 10 10{\\p0}\n";
+    char *doc = legenda_limpar_sdh_ass_documento(assDoc);
+    ok(doc && strstr(doc, "{\\pos(100,50)}Hello.\\N"), "documento ASS limpa e preserva posicao/\\N");
+    ok(doc && !strstr(doc, "JOHN: Hello"), "documento ASS remove rotulo");
+    ok(doc && !strstr(doc, "DOG BARKING"), "documento ASS remove evento so de efeito");
+    ok(doc && strstr(doc, "La la"), "documento ASS preserva letra de musica");
+    ok(doc && strstr(doc, "{\\p1}m 0 0 l 10 10{\\p0}"), "documento ASS preserva desenho vetorial");
+    free(doc);
+  }
+
+  /* O mesmo filtro vale para o texto simples extraido de Dialogue ASS. */
+  { static const char ass[] =
+      "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n"
+      "[V4+ Styles]\nFormat: Name, PrimaryColour, Bold, Italic, Alignment\n"
+      "Style: Default,&H00FFFFFF,0,0,2\n"
+      "[Events]\nFormat: Start, End, Style, Text\n"
+      "Dialogue: 0:00:01.00,0:00:04.00,Default,JOHN: Hello.\\N[SCENE NOISE]\n";
+    n = legenda_extrair_ass(ass, &v);
+    ok(n == 1 && !strcmp(v[0].texto, "Hello."), "ASS Dialogue tem strip");
+    if (!(n == 1 && !strcmp(v[0].texto, "Hello.")) && n)
+      fprintf(stderr, "  ASS veio [%s]\n", v[0].texto);
+    free(v);
+  }
+
+  if (falhas) { fprintf(stderr, "legenda_sdh_strip743: %d falha(s)\n", falhas); return 1; }
+  printf("legenda_sdh_strip743: ok\n");
+  return 0;
+}
