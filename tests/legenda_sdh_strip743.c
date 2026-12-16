@@ -76,6 +76,7 @@ int main(void) {
   casoSrt("grito de dialogo preserva", "(I (door slams) KNOW!)", "(I KNOW!)");
   casoSrt("pergunta com riso preserva", "(You laugh?) Now?", "(You laugh?) Now?");
   casoSrt("grito SDH continua saindo", "(SCREAMING) Help!", "Help!");
+  casoSrt("aplauso como clapping sai", "(AUDIENCE CLAPPING) Nice.", "Nice.");
   casoSrt("efeito em maiusculas continua saindo", "(GLASS SHATTERING) Run.", "Run.");
   casoSrt("notas saem e a letra fica", "♪ La la la ♪", "La la la");
   casoSrt("linha so de notas cai", "♪ ♫ ♪", NULL);

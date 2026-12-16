@@ -364,7 +364,7 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
     "bell", "ringing", "alarm", "gun", "gunshot", "shot", "shots", "explosion", "thunder",
     "laugh", "laughing", "laughter", "sigh", "sighs", "gasp", "gasps", "scream", "screaming",
     "cry", "crying", "cough", "coughing", "sneeze", "knock", "knocking", "applause",
-    "cheer", "cheering", "chatter", "whisper", "whispering", "indistinct", "muffled",
+    "cheer", "cheering", "clapping", "chatter", "whisper", "whispering", "indistinct", "muffled",
     "distant", "engine", "siren", "dog", "bark", "barking", "bird", "birds", "water",
     "rain", "wind", "crowd", "glass", "shattering", "crash", "crashing", "clang",
     "clatter", "thud", "bang", "boom", "static", "radio", "television", "beeping",
