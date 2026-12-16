@@ -22,6 +22,7 @@ Documento de continuidade para outra conta/agente continuar sem depender do chat
 - As 30 tabelas i18n foram sincronizadas novamente (`13502 entradas x 30 idiomas`), incluindo as linhas novas do Hub AIOStreams. O contrato estático de navegação foi ajustado para a composição dinâmica aprovada da Home 2.1.
 - Validação local da integração nova: `tests/f06_b7_salvos.sh`, `tests/f06_core.sh`, `tests/f06_b6_ctx.sh`, `tests/nav21_contract.py` e `tests/sense_mixes_farol.sh` com `SANITIZE=1` passaram; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` sobre `02cca6de0` (o WARN continua sendo o audit hexadecimal esperado do diff visual).
 - O gate separado `tools/tokens/check-diff-cores.py` foi fechado sem alterar cores: as cores fixas novas passaram a tokens `NV_C_*` gerados em `src/nv_tokens.h`; bytes isolados usados em interpolação/condicionais passaram pela conversão explícita `GFX_HEXBYTE_F`. `tests/f06_b7_salvos.sh`, `tests/nav21_contract.py`, `tests/sense_mixes_farol.sh` com `SANITIZE=1`, `gen-nv-tokens.py --check`, `check-diff-cores.py` e os gates portáteis completos passaram depois dessa tokenização.
+- A base avançou para `40914bb33` com o Fluxo 07 antes do merge; a branch absorveu esse pacote por merge limpo, mantendo a tokenização e os achados anteriores fechados. A validação pós-Fluxo 07 está registrada no commit de integração/CI da PR.
 
 ## Leitura obrigatória antes de trabalhar
 
