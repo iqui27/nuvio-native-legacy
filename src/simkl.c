@@ -265,7 +265,7 @@ static int animeAbsoluto(const char *id, int absoluto, int *t, int *e) {
   return ok;
 }
 
-int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
+static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico) {
   // O Simkl guarda anime num terceiro tipo: /sync/all-items/anime/<estado>
   // devolve a raiz "anime" e o objeto interno tambem se chama "anime".
   static const char *vetores[] = { "shows", "anime" };
@@ -334,6 +334,13 @@ int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
     // (ult[].quandoMs): e ele que diz quando a pessoa mexeu nesta serie.
     if (js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando))
       d->retomadoMs = js_ms_iso(quando);
+    // Fatias lidas "so com historico" (plantowatch): quem nunca foi visto no
+    // proprio titulo nao ocupa slot nem conta no teto — senao uma fatia
+    // cheia de nunca-iniciados truncaria os validos ainda dentro do parse.
+    if (soComHistorico && !d->retomadoMs) {
+      printf("[simkl] plantowatch id=%s: skipped (sem historico no titulo)\n", imdb);
+      continue;
+    }
     n++;
     if (k == 1) {
       animeKept++;
@@ -348,6 +355,10 @@ watchingDropped:
   printf("[simkl] anime watching: %d entries, %d candidates, %d dropped\n",
          animeEntries, animeKept, animeEntries - animeKept);
   return n;
+}
+
+int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
+  return lerAssistindoImpl(json, dst, max, 0);
 }
 
 static int contarListaGerada(const char *json, const char *lista) {
@@ -2451,9 +2462,17 @@ int simkl_continuar(CatItem *saida, int max) {
   // Anime e um TERCEIRO tipo no Simkl. Sem esta lista, nenhum anime aparece
   // no Continuar assistindo.
   cAnime = bibLista(lib, "anime", "watching");
+  // #714: paridade com o Nuvio oficial — o "a seguir" nasce do HISTORICO do
+  // titulo, nao do estado da lista. Uma serie em Plan to Watch com episodios
+  // ja vistos (a temporada anterior, por exemplo) tem o mesmo direito ao
+  // proximo episodio que uma em watching; as fatias entram abaixo com esse
+  // filtro. Sem historico no proprio titulo, nada muda: quem nunca comecou
+  // fica fora da retomada, como sempre.
+  char *cPtwS = bibLista(lib, "shows", "plantowatch");
+  char *cPtwA = bibLista(lib, "anime", "plantowatch");
   free(ativ); free(lib);
   if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
-    free(cPlay); free(cAssist); free(cAnime); return 0;
+    free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
   n = simkl_ler_playback(cPlay, saida, ids, max);
   int nPausados = n;
@@ -2475,6 +2494,36 @@ int simkl_continuar(CatItem *saida, int max) {
       }
     }
     nP += nA;
+    // Plan to Watch semeado por historico: entra so com last_watched_at no
+    // proprio titulo (retomadoMs > 0 — a prova de que a pessoa ja viu algo
+    // DELE, nao de outro). Titulo nunca iniciado nao tem esse campo e segue
+    // fora. O dedup por serie vale para os dois lados: quem ja esta em
+    // watching ou pausado nao se repete nem tem progresso sobreposto.
+    if (cPtwS || cPtwA) {
+      // Cada fatia le no PROPRIO buffer com o filtro de historico DENTRO do
+      // parse (modo so-com-historico): nunca-iniciados nao consomem slot nem
+      // teto, e uma fatia nao pode deixar a outra de fora.
+      CatItem *ptwS = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
+      CatItem *ptwA = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
+      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1) : 0;
+      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1) : 0;
+      int fatia, total = nS + nA2;
+      for (fatia = 0; fatia < 2 && nP < SMK_PLAY_MAX; fatia++) {
+        CatItem *ptw = fatia ? ptwA : ptwS;
+        int nF = fatia ? nA2 : nS;
+        for (k = 0; k < nF && nP < SMK_PLAY_MAX; k++) {
+          int j, ja = 0;
+          for (j = 0; j < nP && !ja; j++) ja = mesmaSerie(prox[j].imdb, ptw[k].imdb);
+          if (ja) {
+            printf("[simkl] plantowatch id=%s: dropped (duplicate)\n", ptw[k].imdb);
+            continue;
+          }
+          prox[nP++] = ptw[k];
+        }
+      }
+      (void)total;
+      free(ptwS); free(ptwA);
+    }
   }
   for (k = 0; k < nP; k++) {
     int ja = 0, alvo;
@@ -2499,7 +2548,7 @@ int simkl_continuar(CatItem *saida, int max) {
     if (nProxLocal < SMK_PLAY_MAX)
       snprintf(proxLocal[nProxLocal++], sizeof proxLocal[0], "%s", prox[k].imdb);
   }
-  free(prox); free(cPlay); free(cAssist); free(cAnime);
+  free(prox); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA);
   if (!pedidoTravar(pedido)) return 0;
   nPlay = 0;
   for (i = 0; i < nPausados; i++)
