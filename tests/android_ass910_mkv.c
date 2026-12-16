@@ -17,6 +17,7 @@ void nv_android_cache_touch(const char *p) { (void)p; }
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <unistd.h>
 #include <math.h>
 
 static const char *arquivo;
@@ -31,12 +32,15 @@ const char *rede_url_publica(const char *url, char *dst, unsigned tam) {
 }
 long rede_corte_host(const char *url) { (void)url; return 0; }
 int rede_resto_recusado(void) { return 0; }
-const char *video_cabecalhos(void) {
-  return "Referer: https://addon.test/fonte\nUser-Agent: NuvioAss910\n";
-}
+static char cabecalhosAtuais[256] = "Referer: https://addon.test/fonte\nUser-Agent: NuvioAss910\n";
+static volatile int liberarRanges;
+const char *video_cabecalhos(void) { return cabecalhosAtuais; }
 static char *lerTrecho(const char *url, int s, long long ini, long long fim, long *tam,
                        int *status, int *erro, char *final, unsigned tamFinal) {
   FILE *f; char *p; long n;
+#ifdef NV_ANDROID
+  while (!liberarRanges) usleep(1000);
+#endif
   (void)s; *tam = 0;
   if (status) *status = 0;
   if (erro) *erro = 0;
@@ -99,6 +103,9 @@ int main(int argc, char **argv) {
   /* A chamada e por TrackNumber. A faixa 3 e uma legenda errada anterior no
    * arquivo; se o indice da lista do Media3 virar ordinal, ela aparece aqui. */
   mkvass_iniciar(esperado, 6);
+  snprintf(cabecalhosAtuais, sizeof cabecalhosAtuais,
+           "Referer: https://outra-fonte.test/\nUser-Agent: FonteTrocada\n");
+  liberarRanges = 1;
   esperarCompleto();
   n = legenda_cues(1.60, 0, cue, LEGENDA_SIMULTANEAS);
   assert(n == 2);

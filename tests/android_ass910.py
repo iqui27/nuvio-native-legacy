@@ -53,5 +53,8 @@ ok('rede_baixar_trecho_st_cab' in rede and 'strncasecmp(extras[i], "Range:", 6)'
    "Range com cabeçalhos preserva o intervalo pedido")
 ok('video_cabecalhos()' in mkvass and 'rede_baixar_trecho_st_cab' in mkvass,
    "mkvass Android manda os cabeçalhos da fonte")
+ok('snprintf(f->cabecalhos' in mkvass and 'snprintf(j->cabecalhos' in mkvass and
+   'cabecalhosFonte' in mkvass,
+   "cabeçalhos ficam congelados por geração")
 
 sys.exit(1 if falhas else 0)
