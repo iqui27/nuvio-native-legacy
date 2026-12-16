@@ -9,8 +9,8 @@
 //     devolve o foco ao conteudo, e quem decide sair continua sendo a home.
 //
 // O ciclo no aparelho: o foco esta na primeira coluna de uma fileira, o usuario
-// aperta ESQUERDA, a barra desliza da borda e ganha o foco. DIREITA ou OK
-// escolhe o destino e devolve o foco ao conteudo.
+// aperta ESQUERDA, a barra desliza da borda e ganha o foco. DIREITA devolve
+// o foco ao conteudo sem escolher; OK confirma o destino destacado (#750).
 #ifndef NV_MENU_H
 #define NV_MENU_H
 #include <SDL2/SDL.h>
