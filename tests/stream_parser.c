@@ -183,6 +183,17 @@ int main(int argc, char **argv) {
   assert(!strcmp(v[3].url,"https://example.invalid/direct.mp4"));
   assert(!strcmp(v[4].infoHash,"abc") && !v[4].url[0]);
   free(v);
+  assert(stream_youtube_url("https://www.youtube.com/watch?v=YyIvdYbJEhg"));
+  assert(stream_youtube_url("https://youtu.be/dQw4w9WgXcQ"));
+  assert(stream_youtube_url("https://www.youtube.com/shorts/aqz-KE-bpKQ"));
+  assert(stream_youtube_url("https://www.youtube-nocookie.com/embed/YyIvdYbJEhg"));
+  assert(!stream_youtube_url("https://example.invalid/watch?v=YyIvdYbJEhg"));
+  assert(!stream_youtube_url("https://www.youtube.com/watch?v=bad space"));
+  assert(!stream_youtube_url("https://www.youtube.com/"));
+  { char canon[128];
+    assert(stream_youtube_canon("https://youtu.be/dQw4w9WgXcQ?si=abc%27", canon, sizeof canon));
+    assert(!strcmp(canon, "https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert(!stream_youtube_canon("https://example.invalid/watch?v=YyIvdYbJEhg", canon, sizeof canon)); }
   // #205: as buscas por stream nao podem varrer a resposta inteira. Com os
   // strstr soltos, 3000 fontes mistas custavam ~750 ms aqui (quadratico);
   // limitadas ao proprio objeto caem para ~100 ms. O teto de 500 ms passa com

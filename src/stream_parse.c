@@ -1374,6 +1374,17 @@ static int youtubeExternoId(const char *url, char *dst, unsigned tam) {
   return 0;
 }
 
+int stream_youtube_canon(const char *url, char *dst, unsigned tam) {
+  char id[64];
+  if (!url || !dst || !tam || !youtubeExternoId(url, id, sizeof id)) return 0;
+  return snprintf(dst, tam, "https://www.youtube.com/watch?v=%s", id) < (int)tam;
+}
+
+int stream_youtube_url(const char *url) {
+  char canon[128];
+  return stream_youtube_canon(url, canon, sizeof canon);
+}
+
 int stream_extrair(const char *json, const char *provedor, Stream **saida) {
   const char *p, *fim;
   int n = 0, cap = 0;
