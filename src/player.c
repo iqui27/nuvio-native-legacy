@@ -30,6 +30,7 @@
 #include "player.h"
 #include "guialembrete.h"
 #include "app.h"
+#include "addonevent.h"
 #include "addonguia.h"
 #include "juntos.h"
 #include "juntos_regras.h"
@@ -4373,6 +4374,87 @@ static void wsParou(int played, int duracaoBoa) {
   ws.estado = 0;
 }
 
+// EVENTOS STREMIO "player" (#1081). Paralelo ao watch_state, mas sem a
+// restricao de IMDb: o endereco e o videoId publicado do episodio (Kitsu,
+// TMDB, ids opacos de addon), que e o que o resource player espera. Estado:
+// 0 fora, 1 tocando (start enviado), 2 pausado.
+static struct { int estado; char tipo[16]; char videoId[AEV_ID_MAX]; } aevp;
+
+static int aevIdentidade(char tipo[16], char videoId[AEV_ID_MAX]) {
+  const CatItem *c = item();
+  if (!c || !c->imdb[0] || jfid_e(c->imdb) || ehCanal()) return 0;
+  if (epT >= 0 && epE > 0) {
+    if (!cat_id_stream(idxAtual(), epT, epE, videoId, AEV_ID_MAX) || !videoId[0] || jfid_e(videoId)) return 0;
+    snprintf(tipo, 16, "%s", c->tipo[0] ? c->tipo : "series");
+    return 1;
+  }
+  if (epE <= 0 && strlen(c->imdb) < AEV_ID_MAX) {
+    snprintf(videoId, AEV_ID_MAX, "%s", c->imdb);
+    snprintf(tipo, 16, "%s", c->tipo[0] ? c->tipo : "movie");
+    return 1;
+  }
+  return 0;
+}
+
+static void aevEmitir(int acao) {
+  long long posMs = isfinite(posSeg) && posSeg > 0.0f ? (long long)((double)posSeg * 1000.0) : 0;
+  long long durMs = isfinite(duracaoSeg) && duracaoSeg >= 120.0f ?
+                    (long long)((double)duracaoSeg * 1000.0) : 0;
+  aev_player_evento(acao, aevp.tipo, aevp.videoId, posMs, durMs);
+}
+
+static int aevMesma(void) {
+  char tipo[16], videoId[AEV_ID_MAX];
+  return aevIdentidade(tipo, videoId) && !strcmp(tipo, aevp.tipo) && !strcmp(videoId, aevp.videoId);
+}
+
+static void aevTocando(void) {
+  char tipo[16], videoId[AEV_ID_MAX];
+  int valido = aevIdentidade(tipo, videoId) &&
+               !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo());
+  if (aevp.estado == 0) {
+    if (!valido) return;
+    snprintf(aevp.tipo, sizeof aevp.tipo, "%s", tipo);
+    snprintf(aevp.videoId, sizeof aevp.videoId, "%s", videoId);
+    aevp.estado = 1;
+    aevEmitir(AEV_PLAYER_START);
+    return;
+  }
+  if (!aevMesma()) {
+    aevEmitir(AEV_PLAYER_STOP);
+    aevp.estado = 0;
+    if (!valido) return;
+    snprintf(aevp.tipo, sizeof aevp.tipo, "%s", tipo);
+    snprintf(aevp.videoId, sizeof aevp.videoId, "%s", videoId);
+  }
+  if (aevp.estado == 2) {
+    aevp.estado = 1;
+    aevEmitir(AEV_PLAYER_START);
+  } else if (aevp.estado == 0) {
+    aevp.estado = 1;
+    aevEmitir(AEV_PLAYER_START);
+  }
+}
+
+static void aevPausou(void) {
+  if (aevp.estado != 1 || !aevMesma()) return;
+  aevp.estado = 2;
+  aevEmitir(AEV_PLAYER_PAUSE);
+}
+
+static void aevParou(void) {
+  if (aevp.estado > 0) aevEmitir(AEV_PLAYER_STOP);
+  aevp.estado = 0;
+  aevp.tipo[0] = aevp.videoId[0] = 0;
+}
+
+// Depois de um seek assentar, o protocolo reenvia a acao vigente com o tempo
+// novo — start tocando, pause pausado — em vez de inventar um evento "seek".
+static void aevReemitir(void) {
+  if (aevp.estado == 1) aevEmitir(AEV_PLAYER_START);
+  else if (aevp.estado == 2) aevEmitir(AEV_PLAYER_PAUSE);
+}
+
 // O ALVO DO STREAM desta sessao, no formato que app.c usa para pedir fontes
 // (alvoPlayer): "tt1" no filme, o id do episodio na serie.
 static void alvoStream(char *dst, unsigned tam) {
@@ -4973,7 +5055,10 @@ static void fecharSessao(int manter, int trocaFonte) {
     // comecou agora nao entrava ate a proxima volta.
     desc_refazer_continuar();
   }
-  if (!jaRetido) wsParou(!duracaoErrada && prova && assistiu, !duracaoErrada);
+  if (!jaRetido) {
+    wsParou(!duracaoErrada && prova && assistiu, !duracaoErrada);
+    aevParou();
+  }
   if (!jaRetido && comVideo && !ehCanal() && (!prova || !assistiu)) {
     printf("[visto] encerramento player pos=%.3f dur=%.3f assistido=%.3fs fonte=%d prova=%d id=%s T%dE%d\n",
            (double)posSeg, (double)duracaoSeg, assistidoSeg, fontePrincipal(), prova,
@@ -8874,6 +8959,7 @@ void player_atualizar(float dt, Uint32 agora) {
             mdbponte_scrobble(SCR_EV_TOCANDO, id, cs, sp, sd);
           } }
         wsTocando();
+        aevTocando();
       }
       parcialRelogio += dt;
       parcialConta += dt;
@@ -8898,7 +8984,7 @@ void player_atualizar(float dt, Uint32 agora) {
             simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0);
             mdbponte_scrobble(SCR_EV_PAUSOU, id, cs, sp, sd);
           } }
-        if (!saindo) wsPausou();
+        if (!saindo) { wsPausou(); aevPausou(); }
         parcialPausa = 1;
       }
       tocouS = 0.0f;
@@ -8932,6 +9018,7 @@ void player_atualizar(float dt, Uint32 agora) {
       NV_PASSO("player: progress save after a seek");
       gravarProgressoParcial(1, "seek");
       NV_PASSO("player: after the progress save");
+      aevReemitir();
       { double ms = (double)(SDL_GetPerformanceCounter() - g0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
         if (ms >= 50.0) { printf("[seek] progress save took %.0f ms (main thread)\n", ms); fflush(stdout); } }
       } } }

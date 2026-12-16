@@ -114,6 +114,7 @@
 #include "seguro.h"
 #include "video.h"
 #include "addons.h"
+#include "addonevent.h"
 #include "watchstate_envio.h"
 #include "ajustes.h"
 #include "perfiltv.h"
@@ -2056,6 +2057,7 @@ int main(int argc, char **argv) {
   addons_carregar(dirArte);
   provnota_registrar();   // provedores de nota: replay do diario acha destinos desde o arranque
   wsenvio_iniciar();   // retoma o diario mesmo sem nova reproducao
+  aev_iniciar();       // eventos Stremio player/library: ouvintes dos gestos locais
   // Plugins Nuvio (F09, desligados por padrao): estado da conta+perfil e a
   // ligacao como mais uma origem da busca de fontes.
   plugins_iniciar();
