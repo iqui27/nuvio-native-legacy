@@ -2,7 +2,7 @@
 # #735: offline focused-name regression, PNGs and weak-TV GL proof.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=/Volumes/ExternalSSD/tmp/rev/fontenome
+out="${1:-${NV_FONTENOME_OUT:-${TMPDIR:-/tmp}/rev/fontenome}}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nv-fontenome.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out" "$work/data" "$work/obj"
