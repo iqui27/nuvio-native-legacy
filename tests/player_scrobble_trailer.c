@@ -45,8 +45,11 @@ static void multipart_scrobble(void) {
   arquivos[0].bytes = arquivos[1].bytes = 1000;
   arquivos[0].id = 1; arquivos[1].id = 2;
   lista.estado = PARTES_PRONTO; lista.n = 2; lista.arq = arquivos;
-  ao_vivo("tt22687804", 3200);
+  // Na abertura real a sessao de partes ja existe quando o pipeline informa
+  // a duracao do arquivo; sem ela o player interpreta 3200 s contra 6360 s do
+  // catalogo como fonte divergente e pausa para a pergunta.
   partes_sessao_iniciar("tt22687804", &lista, 1);
+  ao_vivo("tt22687804", 3200);
   tocar_dt(5.2);
   assert(partes_conta_virtual(&lista, 1, pos, dur, 6360, &vp, &vd));
   assert(nTk[SCR_EV_TOCANDO] && nSk[SCR_EV_TOCANDO]);
@@ -63,6 +66,33 @@ static void multipart_scrobble(void) {
   assert(fabs(durTk[SCR_EV_SAIU] - vd) < 1.0);
   assert(fabs(durSk[SCR_EV_SAIU] - vd) < 1.0);
   partes_sessao_parar("fixture done");
+}
+// O gatilho em memoria da Celebracao nao pode marcar o filme no fim de uma
+// parte intermediaria; so a ultima parte conclui (a regra da saida do player).
+static void multipart_conclusion_gate(void) {
+  ParteArq arquivos[2] = {{0}};
+  PartesLista lista = {0};
+  arquivos[0].bytes = arquivos[1].bytes = 1000;
+  arquivos[0].id = 1; arquivos[1].id = 2;
+  lista.estado = PARTES_PRONTO; lista.n = 2; lista.arq = arquivos;
+
+  for (int parte = 0; parte < 2; parte++) {
+    char imdb[24];
+    snprintf(imdb, sizeof imdb, "tt2268781%d", parte);
+    CatItem c = {0};
+    strcpy(c.titulo, "Fixture"); strcpy(c.imdb, imdb); strcpy(c.tipo, "movie");
+    strcpy(c.meta, "5 min");
+    cat_definir(&c, 1);
+    partes_sessao_iniciar(imdb, &lista, parte);
+    dur = 150; pos = 0; creditos = 0;
+    player_abrir(0, NULL); player_definir_fonte(fonte); quadro(); quadro();
+    for (int i = 0; i < 140; i++) { agoraMono += 1; pos += 1; quadro(); }
+    quadro();
+    if (!parte) assert(!player_concluiu_assistido());
+    else assert(player_concluiu_assistido());
+    player_encerrar();
+    partes_sessao_parar("fixture done");
+  }
 }
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
@@ -103,6 +133,7 @@ int main(void) {
   assert(nTk[SCR_EV_PAUSOU] == 0 && nSk[SCR_EV_PAUSOU] == 0);
 
   multipart_scrobble();
+  multipart_conclusion_gate();
 
   puts("ok");
   return 0;

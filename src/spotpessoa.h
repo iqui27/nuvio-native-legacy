@@ -21,6 +21,7 @@
 #define SPP_MAX       5
 #define SPP_ESPERA_MS 350u
 #define SPP_MIN_CP    3       // codepoints antes de perguntar
+#define SPP_FALHOU    (-2)
 
 typedef struct {
   long tmdb;
@@ -40,7 +41,8 @@ int  spotpessoa_extrair(const char *json, SpotPessoa *out, int max);
 void spotpessoa_pedir(const char *termo, unsigned agora);
 // Dispara o pedido quando o texto assentou. Chamar a cada quadro.
 void spotpessoa_atualizar(unsigned agora);
-// Quantas pessoas ha para `termo`; -1 quando ainda nao ha resposta.
+// Quantas pessoas ha para `termo`, -1 enquanto pendente ou SPP_FALHOU.
+// Uma falha vale apenas ate mudar o termo normalizado, inclusive ao limpar.
 int  spotpessoa_n(const char *termo);
 int  spotpessoa_item(const char *termo, int i, SpotPessoa *out);
 // Muda quando chega resposta nova: o Spotlight remonta.

@@ -36,7 +36,8 @@ for nome in episodios episodios_garantir episodios_carregando episodios_pendente
 done
 cc "${flags[@]}" "${renomes[@]}" -c src/descoberta.c -o "$dir/descoberta.o"
 # Relogio controlado so no player: nao intercepta libc/SDL/sanitizadores.
-cc "${flags[@]}" -DNV_SHOT_HOOKS -Dclock_gettime=nv_test_clock_gettime -c src/player.c -o "$dir/player.o"
+cc "${flags[@]}" -DNV_SHOT_HOOKS -Dclock_gettime=nv_test_clock_gettime \
+  -DSDL_GetTicks=nv_test_ticks -c src/player.c -o "$dir/player.o"
 cc "${flags[@]}" -Drede_pedir=nv_base_rede_pedir -c src/rede.c -o "$dir/rede.o"
 sources=()
 for source in src/*.c src/dts/*.c; do

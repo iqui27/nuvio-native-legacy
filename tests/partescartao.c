@@ -31,6 +31,7 @@ float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 float gfx_escala_ui(void) { return 1.0f; }
 void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = 1.0f; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
 TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float w) {
   TxtLinha l = { 0, 0, 20, 0, 0 };
   (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;

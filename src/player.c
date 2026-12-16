@@ -3547,7 +3547,45 @@ void player_abrir(int indiceCatalogo, const char *url) {
 int player_aberto(void)    { return aberto; }
 int player_visivel(void)   { return aberto && !juntosui_escolhendo_filme(); }
 int player_quer_sair(void) { return pediuSair; }
-void player_sair(void) { if (aberto) { saindo = 1; pediuSair = 1; } }
+static int conquistaDuckAtivo;
+
+void player_duck_conquista(float db) {
+  if (db < -0.05f) {
+    if (!player_visivel() || player_eh_canal()) return;
+    int pct = (int)lroundf(100.0f * powf(10.0f, db / 20.0f));
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    video_volume(pct);
+    conquistaDuckAtivo = 1;
+  } else if (conquistaDuckAtivo) {
+    video_volume(100);
+    conquistaDuckAtivo = 0;
+  }
+}
+
+static double credEfetivo(void);
+
+int player_concluiu_assistido(void) {
+  if (!fontePrincipal() || !duracaoReal || esperandoFonte || erroFonte || video_falhou()) return 0;
+  if (!isfinite(posSeg) || !isfinite(duracaoSeg) || duracaoSeg <= 1.0f) return 0;
+  if (assistidoSeg < PLR_PROVA_MIN_S) return 0;
+  // Numa fonte em partes o fim de um arquivo intermediario e so a fronteira
+  // para a proxima parte; o filme inteiro so conclui na ultima (fecharSessao).
+  { double vp, vd; int ultima = 1;
+    if (partesVirt(&vp, &vd, &ultima) && !ultima) return 0; }
+  double base = baseDur > 0.0 ? basePos : duracaoSeg * basePct / 100.0;
+  if (!baseTocou || (baseDur > 0.0 && fabs(baseDur - duracaoSeg) > fmax(5.0, duracaoSeg * 0.02))) base = 0.0;
+  double cred = credEfetivo();
+  if (cred > 1.0 && cred - duracaoSeg > intro_creditos_janela(duracaoSeg)) return 0;
+  int chegou = 0;
+  int fim = (posSeg >= duracaoSeg * 0.95f) || player_regra_concluiu(posSeg, duracaoSeg, cred);
+  return player_regra_visto(base, assistidoSeg, posSeg, fim, &chegou);
+}
+
+void player_sair(void) {
+  player_duck_conquista(0.0f);
+  if (aberto) { saindo = 1; pediuSair = 1; }
+}
 
 // --- PRE-BUSCA LATERAL DA LEGENDA ------------------------------------------
 // O pipeline abre imediatamente; mkvass colhe pelo playhead em fio proprio.
@@ -4901,6 +4939,7 @@ static void fecharSessao(int manter, int trocaFonte) {
 }
 
 void player_encerrar(void) {
+  player_duck_conquista(0.0f);
   // O filtro temporario das acoes de fonte do Farol vale para ESTA reproducao.
   // player_encerrar_fonte (troca de fonte da mesma reproducao) o conserva.
   if (farolacao_fonte_encerrar) farolacao_fonte_encerrar();
