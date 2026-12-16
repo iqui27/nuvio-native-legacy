@@ -86,16 +86,16 @@ Verificado no app real numa cópia dos dados (`semrede`), comparando com as `ref
 |---|---|
 | Materiais (seda, fluido, rim, ilha-luz, véu-i1) num programa só, `gfx_sense_material` | Feito. Véu da Dock em seda 760×300: D8 = 1; Salvos = 0,38; Atividade, Avisos e Amigos = 0,32; Agenda sem véu. Campo D8 e Ask Sense em fluido sobre #0A101FEE, sem aro. Overlay: Pensando em fluido, demais estados em voice-rim (escuta = mode 1); palco em seda 228. Nada reage à voz. |
 | I1-01 / I1-02 / I2-01 ilha | Pensando: só a luz inferior (fileira de pontos removida). Pronto: luz gelo (state 1). Erro: neutra (state 3). Feito: state 2; as luzes feitas à mão saíram. Altura 64 com atividade, 60 em repouso. Borda direita em 1856. Sem avatar porque o relógio do perfil está sem avatar; largura medida pelo texto. |
-| I1-07 Feito ↑ Desfazer, I1-02 armar na pressão | Roteamento anterior mantido; sem roteiro novo de prova. |
+| I1-07 Feito ↑ Desfazer, I1-02 armar na pressão | Armar na pressão e confirmar na soltura existe (`app.c`, `relogioFoco.okArmado`). Feito ↑ Desfazer sem prova no app: o roteiro não chegou ao estado Feito (Voltar após «Criar lista» saiu para outra tela). |
 | Painel | Degradê #151C2C → #101521 (22%) → #0D1018, aro 12%, raio 38, topo sem kicker. Título 30 na linha das abas; aba ativa só com ícone, 44×40. |
 | D2-01 FIqiM | Verificado. Linha 104, pôster 56×84, título 21/600, meta 16/500. Trilho 200×6 #FFFFFF24 com preenchimento #A4BBFF, só com duração confiável. Seções «Continuar · N» em 16/500. |
 | D3 / IGnHx chips | Verificado. Chip de uma linha 44 com valor atual, ícone e seta, gap 10. A faixa rola no excesso. Foco #2C3853 fixo, sem accent do perfil. |
 | D2-02 E5vOSP / D2-03 A28yM4 | Verificado na grade. Foco por sombra #80ACFF70 (y+5, blur 24), sem superfície. Título a 8; paisagem a 5. Barra sobre a arte em #A4BBFF. |
-| D2-05 i7Rsy2 | Verificado: OK longo abre o menu com Abrir em foco (#F5F8FF, sem contorno) e Voltar devolve a linha. D2-05B em vidro não foi fotografado. |
+| D2-05 i7Rsy2 / D2-05B gy00G | Verificado: OK longo abre o menu com Abrir em foco (#F5F8FF, sem contorno) e Voltar devolve a linha. No vidro o painel agora é só a folha neutra, sem o degradê do sólido (antes ficava igual ao sólido). No Mac o vidro vem vetado pelo nível de GPU; a foto saiu com `NUVIO_SHOT_VIDRO_QUAL=2`. |
 | D2-06 ↓ para linha incompleta | Já coberto por `celulaVizinha` (coluna mais próxima). |
 | D8 spq0P / MCmkG / D8-15/16 | Verificado. «Sense» sem glifo. Campo padrão a 69 das abas. Filtros com sublinhado e seta. Cartão de três capas. Explicação: 23:08 + 86 min = 00:34; Voltar recolhe antes de sair; ← chega a Watch. |
-| Saúde G82tr/x9v8Q (rolagem 851/1146/295) | Não remedido nesta rodada. |
-| Movimento | Altura da Dock: 240 ms com `1−(1−t)³`. Troca de estilo: dissolve de entrada em 240 ms (o layout antigo não é desenhado em cruzamento). Reduzido: I1/I2 em 120 ms, o resto em 200. Explicação 160 e outra sugestão 200 já existiam. Aviso 180 e campo → voz 420/320 não remedidos. |
+| Saúde G82tr/x9v8Q | Verificado: rola até o fim («O que o Sense mudou» com Desfazer), faixa fixa, sem paginação. Os números exatos 851/1146/295 dependem dos dados (cópia offline tem outros serviços). |
+| Movimento | Altura da Dock: 240 ms com `1−(1−t)³`. Troca de estilo: dissolve de entrada em 240 ms (o layout antigo não é desenhado em cruzamento). Reduzido: I1/I2 em 120 ms, o resto em 200. Explicação 160 e outra sugestão 200 já existiam. Troca de estilo agora em cruzamento real de 240 ms (o antigo sai enquanto o novo entra; conferido por log de quadro). Aviso «Sua frase continua no campo» entra em 180 ms. Campo → voz 420/320 já existia em `sense_movimento.h`. |
 | Testes | `sense_acao`, `sense_tv`, `sense_byok` e `sense_logout` passam. `salvospainel` passa. `salvos_segurar` tem 18 falhas, iguais às do commit base 1b4f30507 (não é regressão). `salvostabs.sh` quebra no próprio script (variável `proof_source`). |
 
 ## S · Ajustes, diagnóstico e pausa (20)
