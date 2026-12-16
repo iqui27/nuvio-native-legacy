@@ -116,6 +116,9 @@ static void testarAcoesHeroTv(void) {
   assert(heroAcao == HERO_ACAO_LISTA && focoHero);
   ponteiroHeroAcao(HERO_ACAO_PLAY, 0);
   assert(heroAcao == HERO_ACAO_PLAY);
+  ponteiroHeroAcao(HERO_ACAO_LISTA, 0);
+  ponteiroHero(0, 0);
+  assert(heroAcao == HERO_ACAO_PLAY);
   teclaHero(SDL_KEYDOWN, SDLK_RIGHT);
   assert(heroAcao == HERO_ACAO_LISTA);
   teclaHero(SDL_KEYDOWN, SDLK_LEFT);

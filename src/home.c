@@ -7699,6 +7699,7 @@ static void ponteiroHero(int a, int b) {
   if (layout_desktop_ativo() && ponteiro_mouse()) toqueLivreY=1;
 #endif
   focoHero = 1;
+  heroAcao = HERO_ACAO_PLAY;
   heroUltTecla = SDL_GetTicks();
   sairPerguntadoEm = 0;
 }
