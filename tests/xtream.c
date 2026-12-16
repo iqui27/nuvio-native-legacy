@@ -37,6 +37,7 @@ static char ultimaPedida[4000];   // o endereco que a rede recebeu de fato
 static char ultimoCorpo[1200];    // o corpo do POST ao proxy (Tizen)
 static int ultimoPost;
 static int ultimoPrazo;
+static int viuUaPainel;  // #995: User-Agent de player no pedido direto ao painel
 #include <pthread.h>
 #include <errno.h>
 static pthread_mutex_t request_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -82,7 +83,9 @@ static char *responder(const char *url);
 // para o log e a tela saberem se foi 401, 403, 458, 429 ou pagina HTML.
 char *rede_baixar_st(const char *url, int segundos, const char *const *cab, int *status) {
   if(concurrent)return concurrent_response(url,segundos,status);
-  ultimoPrazo=segundos; (void)cab;
+  ultimoPrazo=segundos;
+  if (cab) { int i; for (i = 0; cab[i]; i++)
+    if (!strcmp(cab[i], "User-Agent: VLC/3.0.20 LibVLC/3.0.20")) viuUaPainel = 1; }
   ultimoPost = 0;
   snprintf(ultimaPedida, sizeof ultimaPedida, "%s", url);
   snprintf(ultimaUrl, sizeof ultimaUrl, "%s", url);
@@ -229,6 +232,11 @@ int main(void) {
   assert(!strcmp(c[1].id, "xtream:202") && !strcmp(c[1].categoria, "Not\xc3\xad" "cias"));
   assert(!strcmp(c[2].id, "xtream:404") && !strcmp(c[2].categoria, "Outros"));
   assert(strstr(ultimaUrl, "username=joao%40x&password=s%26nha%201&action=get_live_streams"));
+#ifndef NV_XTREAM_PROXY_TESTE
+  // #995: o caminho direto fala com o painel com UA de player, como o proxy
+  // da Samsung ja fazia — painel atras de WAF recusa o UA desconhecido.
+  assert(viuUaPainel);
+#endif
   puts("ok  canais: id numero ou texto, categoria por id, sem categoria = Outros");
 #ifdef NV_XTREAM_PROXY_TESTE
   // Tizen: painel http vai pelo worker, com a url INTEIRA escapada num
