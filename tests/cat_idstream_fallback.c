@@ -107,6 +107,21 @@ int main(void) {
     printf("11 base abreviada:        %s\n", vid);
     assert(!strcmp(vid, "kartoons:abc123:5")); }
 
+  // 11b. GRAFIA NAO CANONICA: "01:004" tem zeros a esquerda — o que o servidor
+  // espera pode ser a grafia exata; nao e evidencia do formato textual.
+  { CatEp v[] = {ep(1, 4, "kartoons:abc123:01:004"), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 2);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11b zeros a esquerda:     %s\n", vid);
+    assert(!strcmp(vid, "kartoons:abc123:5")); }
+
+  // 11c. NUMERO NAO REPRESENTAVEL: estoura int — ambiguo, comportamento anterior
+  { CatEp v[] = {ep(1, 4, "kartoons:abc123:999999999999:1"), ep(1, 5, NULL)};
+    titulo("kartoons:abc123", v, 2);
+    assert(cat_id_stream(0, 1, 5, vid, sizeof vid));
+    printf("11c numero irrepresentavel:%s\n", vid);
+    assert(!strcmp(vid, "kartoons:abc123:5")); }
+
   // 12. IMDb inalterado; especial nao-imdb continua sem invencao; filme inteiro
   { titulo("tt1234567", NULL, 0);
     assert(cat_id_stream(0, 1, 5, vid, sizeof vid));

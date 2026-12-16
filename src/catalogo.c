@@ -2486,14 +2486,21 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
           if (!irmao || !irmao->vid[0]) continue;
           if (strncmp(irmao->vid, base, lb) || irmao->vid[lb] != ':') continue;
           r = irmao->vid + lb + 1;
-          while (*r >= '0' && *r <= '9') { n1 = n1 * 10 + (*r - '0'); r++; d1++; }
+          // Grafia canonica ou nada: zero a esquerda ("01:004") ou numero que
+          // nao cabe em int nao comprovam formato textual nenhum — o que o
+          // servidor espera pode ser a grafia exata, e na duvida o
+          // comportamento e o de sempre.
+          { const char *q = r;
+            while (*r >= '0' && *r <= '9') { if (d1 < 9) n1 = n1 * 10 + (*r - '0'); r++; d1++; }
+            if (d1 > 9 || (d1 > 1 && *q == '0')) { conflito = 1; break; } }
           if (!d1) continue;                            // opaco: nao e sinal
           if (!*r) {
             vistoabs = 1;
             if (vistote) conflito = 1;                  // misturou os dois formatos
           } else if (*r == ':') {
-            const char *r2 = r + 1;
-            while (*r2 >= '0' && *r2 <= '9') { n2 = n2 * 10 + (*r2 - '0'); r2++; d2++; }
+            const char *r2 = r + 1, *q2 = r2;
+            while (*r2 >= '0' && *r2 <= '9') { if (d2 < 9) n2 = n2 * 10 + (*r2 - '0'); r2++; d2++; }
+            if (d2 > 9 || (d2 > 1 && *q2 == '0')) { conflito = 1; break; }
             if (d2 && !*r2) {
               // so comprova o formato se os numeros sao os das coordenadas
               // publicadas do proprio episodio; senao e ambiguo

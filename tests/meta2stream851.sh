@@ -1,24 +1,75 @@
-#!/bin/bash
-# /meta sintetico -> parser de producao -> cat_id_stream -> pedido /stream,
-# antes e depois do patch do fallback (issue #851, caso misto).
-set -eu
+#!/bin/sh
+# Prova /meta -> /stream do caso misto (#851) com assercoes duras, em duas
+# revisoes: a arvore de trabalho (com o patch) e o commit-pai (sem o patch,
+# extraido do proprio historico local — sem remoto, sem alteracoes soltas).
+#
+# Estagio 1: JSON /meta sintetico -> parsearEpisodios (producao) -> catalogo
+#            (producao) -> cat_id_stream -> vid do episodio sem id.
+# Estagio 2: o vid alimenta o worker de producao (fioFontes em addons.c); o
+#            pedido e capturado no dobro de transporte local — nenhuma URL e
+#            montada pelo teste.
+#
+# O teste FALHA na base limpa e PASSA no head: as assercoes abaixo so valem
+# para o comportamento corrigido.
+set -e
 cd "$(dirname "$0")/.."
-export TMPDIR="${TMPDIR:-/tmp}"
-work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-meta2stream.XXXXXX")
+work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-flags=(-O1 -g -Isrc -I/usr/include/SDL2 -Wall -Wno-deprecated-declarations -Wno-macro-redefined)
-compilar() {
-  cc ${flags[@]+"${flags[@]}"} "$1" src/cwordem.c tests/meta2stream851.c src/cotacat.c \
-    src/js.c src/metaprov.c src/colecoes.c src/redeurl.c src/catordem.c \
-    src/metaep.c tests/discovery_boundary_stub.c \
-    -o "$2" -ffunction-sections -fdata-sections -Wl,--gc-sections 2>>"$work/build.log"
+
+flags="-std=gnu11 -O1 -g -pthread -Isrc -ffunction-sections -fdata-sections -DNV_TPK -I/usr/include/SDL2 -include src/tpk.h -Wl,--gc-sections"
+
+# estagio 2 nao depende do catalogo: compila uma vez so
+cc $flags tests/meta2stream851_worker.c src/idcanal.c src/js.c src/jsw.c src/watchstate.c src/addonstats.c src/fontefalha.c src/addonmodo.c tests/farol_ev_stub.c -o "$work/worker" -lpthread
+
+rodar() {  # $1 = catalogo.c a usar, $2 = rotulo; imprime "caso<TAB>pedido-emitido"
+  cc $flags "$1" src/cwordem.c tests/meta2stream851.c src/cotacat.c src/js.c src/metaprov.c src/colecoes.c src/redeurl.c src/catordem.c src/metaep.c tests/discovery_boundary_stub.c -o "$work/cadeia" -lpthread 2>/dev/null
+  "$work/cadeia" 2>/dev/null | grep "	" | while IFS="$(printf '\t')" read -r caso vid; do
+    if [ "$vid" = "(vazio)" ]; then
+      printf '%s\t%s\n' "$caso" "(sem pedido)"
+    else
+      pedido=$("$work/worker" "$vid" series 2>/dev/null | grep '^https://')
+      printf '%s\t%s\n' "$caso" "$pedido"
+    fi
+  done
 }
-# DEPOIS: catalogo.c da arvore (com o patch)
-compilar src/catalogo.c "$work/depois"
-# ANTES: catalogo.c do HEAD (sem o patch), copiado para compilar o mesmo simbolo
-git show HEAD:src/catalogo.c > "$work/catalogo_antes.c" 2>/dev/null || git show iqui/integracao/2.1:src/catalogo.c > "$work/catalogo_antes.c"
-compilar "$work/catalogo_antes.c" "$work/antes" || { echo "build antes falhou — ver $work/build.log"; exit 1; }
-echo "== ANTES (sem patch) =="
-"$work/antes" 2>/dev/null | grep -v perf
-echo "== DEPOIS (com patch) =="
-"$work/depois" 2>/dev/null | grep -v perf
+
+conferir() {  # $1 = saida de rodar, $2.. = pares caso=url-esperada via stdin aqui nao; uso: conferir "$out" "$esperado_file"
+  :
+}
+
+# --- head (arvore de trabalho) ---
+out_head=$(rodar src/catalogo.c head)
+printf '%s\n' "$out_head" | sed 's/^/head: /'
+
+# --- base limpa: commit-pai do patch, do proprio historico local ---
+git show HEAD~1:src/catalogo.c > "$work/catalogo_base.c" 2>/dev/null || git show HEAD^:src/catalogo.c > "$work/catalogo_base.c"
+out_base=$(rodar "$work/catalogo_base.c" base)
+printf '%s\n' "$out_base" | sed 's/^/base: /'
+
+# --- assercoes duras no head ---
+falha=0
+espera() {  # $1 caso, $2 sufixo de URL esperado
+  linha=$(printf '%s\n' "$out_head" | grep "^$1	")
+  case "$linha" in
+    *"$2") : ;;
+    *) printf 'FALHA head: %s — esperava ...%s, veio: %s\n' "$1" "$2" "$linha"; falha=1 ;;
+  esac
+}
+espera "cartoon irmaos t:e" "/stream/series/kartoons:abc123:1:5.json"
+espera "irmao absoluto"     "/stream/series/cnc:toon99:5.json"
+espera "irmao incoerente"   "/stream/series/kartoons:abc123:5.json"
+espera "irmaos opacos"      "/stream/series/kartoons:abc123:5.json"
+espera "anime"              "/stream/series/kitsu:41370:5.json"
+
+# --- a base limpa NAO pode satisfazer a assercao central: sensibilidade ---
+linha_base=$(printf '%s\n' "$out_base" | grep "^cartoon irmaos t:e	")
+case "$linha_base" in
+  *"/stream/series/kartoons:abc123:1:5.json")
+    printf 'FALHA sensibilidade: base limpa emitiu o formato corrigido\n'; falha=1 ;;
+  *"/stream/series/kartoons:abc123:5.json")
+    printf 'sensibilidade ok: base emite o formato antigo, head o corrigido\n' ;;
+  *)
+    printf 'FALHA base inesperada: %s\n' "$linha_base"; falha=1 ;;
+esac
+
+[ "$falha" = 0 ] && printf 'PASS meta2stream851\n' || { printf 'FAIL meta2stream851\n'; exit 1; }

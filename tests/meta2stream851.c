@@ -88,7 +88,7 @@ int homeestado_contexto_valido(void) { return 0; }
 int homeestado_tem_fileira(const char *chave) { (void)chave; return 0; }
 int homeestado_ordem_fileira(const char *chave) { (void)chave; return -1; }
 int homeestado_salvar_se_geracao(const CatFileira *f, int n, unsigned g) {
-  (void)f; (void)n; return g == 1;
+  (void)f;  return g == 1;
 }
 int homeestado_identidade_geracao(unsigned g, char *d, unsigned z, int *p) {
   if (g != 1) return 0;
@@ -132,14 +132,14 @@ int   fil_lista_e_deste_perfil(int p)       { (void)p; return 1; }
 unsigned fil_perfil_geracao(void)          { return 0; }
 FilPassada fil_passada_ler(void)          { FilPassada p = {0, 0}; return p; }
 int   fil_passada_valida(const FilPassada *p) { (void)p; return 1; }
-void  fil_registrar_de(const FilPassada *p, const char *c, const char *t, const char *a, const char *k, int n) { (void)p; (void)c; (void)t; (void)a; (void)k; (void)n; }
+void  fil_registrar_de(const FilPassada *p, const char *c, const char *t, const char *a, const char *k, int n) { (void)p; (void)c; (void)t; (void)a; (void)k;  }
 void  fil_registrar_se_couber_de(const FilPassada *p, const char *c, const char *t, const char *a, const char *k) { (void)p; (void)c; (void)t; (void)a; (void)k; }
 int   fil_podar_catalogos(const char *const *ids, const char *const *bases, int n,
                           int perfilDaLista) {
-  (void)ids; (void)bases; (void)n; (void)perfilDaLista; return 0; }
-int fil_marcar_declaradas(const char *const *chaves, int n, int perfilDaLista) { (void)chaves; (void)n; (void)perfilDaLista; return 0; }
+  (void)ids; (void)bases;  (void)perfilDaLista; return 0; }
+int fil_marcar_declaradas(const char *const *chaves, int n, int perfilDaLista) { (void)chaves;  (void)perfilDaLista; return 0; }
 int fil_marcar_sem_addon(const char *const *ids, const char *const *bases, const int *ativos, int n, int perfilDaLista) {
-  (void)ids; (void)bases; (void)ativos; (void)n; (void)perfilDaLista; return 0;
+  (void)ids; (void)bases; (void)ativos;  (void)perfilDaLista; return 0;
 }
 int   fil_addon_novo(const char *id, const char *base) { (void)id; (void)base; return 0; }
 int   addons_perfil_da_lista(void)         { return 0; }
@@ -153,7 +153,7 @@ const char *fil_hero_fonte(void) { return ""; }
 // Dubles da escolha da cota (#126): nada escolhido na TV, e o registro dos
 // catalogos fora da cota nao interessa a este teste.
 int fil_escolhida(const char *c) { (void)c; return -1; }
-int fil_migrar_197(const char *const *c, int n) { (void)c; (void)n; return 0; }
+int fil_migrar_197(const char *const *c, int n) { (void)c;  return 0; }
 void fil_registrar_se_couber(const char *c, const char *t, const char *a,
                              const char *tp) { (void)c; (void)t; (void)a; (void)tp; }
 void  fil_registrar(const char *c, const char *t, const char *a,
@@ -164,7 +164,7 @@ int   fil_tem_ordem(void)                  { return 0; }
 int   fil_unir(const char *const *c, int n, int *s, int m) {
   int i; (void)c; for (i = 0; i < n && i < m; i++) s[i] = i; return i;
 }
-void  marco(const char *n)                 { (void)n; }
+void  marco(const char *n)                 {  }
 void  prog_chave(char *d, unsigned n, const char *c, int t, int e) {
   (void)c; (void)t; (void)e; if (n) d[0] = 0;
 }
@@ -189,7 +189,7 @@ int   simkl_continuar(CatItem *s, int m)   { (void)s; (void)m; return 0; }
 int   simkl_e_a_seguir(const char *id)     { (void)id; return 0; }
 int   simkl_plantowatch(CatItem *s, int m) { (void)s; (void)m; return 0; }
 int   ajustes_salvos_no_simkl(void)        { return 0; }
-int   trakt_enfeitar_lote(CatItem *s, int n) { (void)s; (void)n; return 0; }
+int   trakt_enfeitar_lote(CatItem *s, int n) { (void)s;  return 0; }
 int trakt_enfeitar_lote_sessao(CatItem *s, int n, uint64_t sessao) {
   (void)sessao; return trakt_enfeitar_lote(s, n);
 }
@@ -277,7 +277,6 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster) {
 // /meta SINTETICO -> parsearEpisodios -> catalogo -> cat_id_stream -> /stream.
 // Nada e injetado: o JSON passa pelo parser de producao (descoberta.c inteiro
 // por #include) e o pedido e montado com as mesmas funcoes do worker real.
-#include "addonurl.h"
 static const char *META_JSON =
   "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"Ficticio\",\"videos\":["
   "{\"id\":\"%s\",\"season\":1,\"episode\":1,\"name\":\"Ep1\"},"
@@ -286,11 +285,12 @@ static const char *META_JSON =
   "]}}";
 
 static void fluxo(const char *rotulo, const char *idSerie, const char *vid1, const char *vid4) {
-  char corpo[2048], vid[96], idUrl[300], url[640];
+  char corpo[2048], vid[96];
   CatEp eps[8];
   CatItem c = {0};
   snprintf(corpo, sizeof corpo, META_JSON, idSerie, vid1, vid4);
   int n = parsearEpisodios(corpo, eps, 8);
+  assert(n == 3);   // o parser de producao inclui o video sem id
   snprintf(c.imdb, sizeof c.imdb, "%s", idSerie);
   snprintf(c.tipo, sizeof c.tipo, "series");
   snprintf(c.titulo, sizeof c.titulo, "Ficticio");
@@ -298,12 +298,10 @@ static void fluxo(const char *rotulo, const char *idSerie, const char *vid1, con
   cat_definir_episodios(0, eps, n);
   // o episodio 5 veio SEM id no meta — e ele que se toca
   int ok = cat_id_stream(0, 1, 5, vid, sizeof vid);
-  const char *pedido = "(nenhum)";
-  if (ok && nv_addon_id(idUrl, sizeof idUrl, vid)) {
-    nv_addon_url(url, sizeof url, "https://fixture.invalid", "/stream/%s/%s.json", "series", idUrl);
-    pedido = url;
-  }
-  printf("%-30s n=%d vid='%s' PEDIDO: %s\n", rotulo, n, ok ? vid : "(vazio)", pedido);
+  // Saida em formato de contrato para o estagio 2: o vid REAL que a cadeia
+  // /meta->catalogo produziu. Nenhuma URL e montada aqui — quem emite o
+  // pedido e o worker de producao no estagio 2, capturado no transporte.
+  printf("%s\t%s\n", rotulo, ok ? vid : "(vazio)");
 }
 
 int main(void) {
