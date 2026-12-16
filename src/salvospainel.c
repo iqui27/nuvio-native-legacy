@@ -7130,10 +7130,11 @@ static void desenharPainel(Uint32 agora) {
     // D8 NEYGp (iImCL): na aba Sense, o fluxo de luz no topo do painel
     // (760x340, field 0), recortado pelo raio; mesma fase do campo.
     /* atualizacao 15/12 §2: veu = seda field 0, 760x300 no topo, sob o
-     * conteudo. Opacidade por aba: D8 1; D2-D4 0,38; Atividade/Amigos/Avisos
-     * (D1-10..12) 1; D7 Agenda nunca automatico. still=1 no reduzido. */
+     * conteudo. Opacidade por aba: D8 1; D2-D4 (Salvos) 0,38; D5-D6
+     * (Atividade, Avisos, Amigos) 0,32; D7 Agenda nunca automatico.
+     * still=1 no reduzido. */
     { float opVeu = aba == SP_ABA_SENSE ? 1.0f : aba == SP_ABA_SALVOS ? 0.38f
-                  : aba == SP_ABA_AGENDA ? 0.0f : 1.0f;
+                  : aba == SP_ABA_AGENDA ? 0.0f : 0.32f;
       if (editando) opVeu = 0.0f;
       if (opVeu > 0.0f)
         gfx_sense_material((GfxRect){ p.x, p.y, p.w, 300.0f < p.h ? 300.0f : p.h }, raioForma * p.h,
