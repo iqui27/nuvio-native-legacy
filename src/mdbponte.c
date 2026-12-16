@@ -144,6 +144,10 @@ void mdbponte_scrobble(int evento, const char *id, const CatItem *ci,
   if (!temCredencial() || !id || !imdbValido(id)) return;
   if (!isfinite(posSeg) || !isfinite(durSeg) || durSeg < 120.0 || posSeg < 0.0) return;
   double pct = posSeg / durSeg * 100.0;
+  // Posicao alem da duracao (metadado de duracao ruim) nao invalida o
+  // scrobble: o teto do servidor e 100%, nao um erro.
+  if (pct > 100.0) pct = 100.0;
+  if (pct < 0.0) pct = 0.0;
   int mesmo = !strcmp(scr.id, id);
   MdbOperacao op;
   switch (evento) {
@@ -183,19 +187,25 @@ void mdbponte_scrobble(int evento, const char *id, const CatItem *ci,
   // Episodio numerado: "tt123:T:E", a mesma forma que o player passa ao Simkl.
   int t = 0, ep = 0;
   const char *dois = strchr(id, ':');
-  if (dois && sscanf(dois + 1, "%d:%d", &t, &ep) == 2 && ep > 0) {
+  int numerado = dois && sscanf(dois + 1, "%d:%d", &t, &ep) == 2 && ep > 0;
+  if (!numerado && ci && !strcmp(ci->tipo, "series")) {
+    // Scrobble de serie sem episodio numerado nao existe no MDBList (o backend
+    // so aceita MDB_FILME/MDB_EPISODIO em scrobble): sem par T:E nao ha o que
+    // enfileirar — o visto da conclusao vai pelo gesto, nao pelo scrobble.
+    if (op == MDB_SCROBBLE_START) scr.ativo = 0;   // nada saiu: nao trava a reproducao
+    return;
+  }
+  if (numerado) {
     e.midia = MDB_EPISODIO;
     e.temporada = t;
     e.episodio = ep;
   } else {
-    // Scrobble de serie sem episodio numerado nao existe no MDBList (o backend
-    // so aceita MDB_FILME/MDB_EPISODIO em scrobble): sem par T:E nao ha o que
-    // enfileirar — o visto da conclusao vai pelo gesto, nao pelo scrobble.
-    if (ci && !strcmp(ci->tipo, "series")) return;
     e.midia = MDB_FILME;
   }
   e.progresso = (unsigned)(pct * 100.0 + 0.5);
-  enfileirar(&e);
+  // Fila cheia/erro no start: desfaz o "ativo" para o proximo quadro tentar
+  // de novo — gravar so acontece quando ha vaga, entao a retentativa e barata.
+  if (!enfileirar(&e) && op == MDB_SCROBBLE_START) scr.ativo = 0;
 }
 
 // ---------------------------------------------------------- pull: aplicacao
