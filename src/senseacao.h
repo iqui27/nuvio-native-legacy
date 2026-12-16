@@ -142,12 +142,17 @@ void        senseacao_cancelar(void);
 void        senseacao_limpar(void);
 
 uint64_t    senseacao_pedir(const char *frase);
+// Janela de tempo informada nesta sessao (segundos; 0 = nenhuma ou invalida
+// para o perfil/sessao atuais). So uma frase explicita a define (D8-13).
+int  senseacao_janela_segundos(void);
+void senseacao_janela_definir(int segundos);
 uint64_t    senseacao_pedir_local(SensePedidoLocal pedido);
 void        senseacao_resolver_local(const char *frase, SenseResposta *out);
 SenseEstado senseacao_estado(SenseResposta *out);
 
 int         senseacao_pagina_atual(void);
 int         senseacao_pagina_total(void);
+void        senseacao_saude_atualizar(void);   /* D8-09: refaz a lista apos Desfazer */
 int         senseacao_pagina_mover(int delta);
 int         senseacao_retomar_addon(const char *chave);
 
@@ -158,6 +163,11 @@ int         senseacao_escolha5_selecionado(const char *tipo, const char *imdb);
 int         senseacao_escolha5_alternar(const char *tipo, const char *imdb);
 int         senseacao_escolha5_concluir(void);
 void        senseacao_escolha5_descartar(void);
+// Guarda as marcas atuais como rascunho do perfil (antes de fechar).
+void        senseacao_escolha5_guardar(void);
+// O1-05: volta a resposta Pronta que antecedeu o pedido atual (mesmo perfil e
+// sessao). 0 = nao ha resposta para voltar (o overlay fecha).
+int         senseacao_voltar_resposta(void);
 
 // Fluxo interativo "Quem esta no sofa?" e "Noite em familia" (Onda 3 C).
 int         senseacao_sofa_ativo(void);
@@ -210,4 +220,6 @@ int         senseacao_parsear_resposta(const char *json, size_t len, SenseRespos
 void        senseacao_teste_rede_desligada(int off);
 void        senseacao_teste_relogio(long long (*fn)(void));
 
+// O7: ha resposta da escolha guiada para desfazer com Voltar.
+int senseacao_guiada_pode_voltar(void);
 #endif

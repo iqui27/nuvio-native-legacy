@@ -428,9 +428,9 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
       perfilsel_atualizar(1.0f / 60.0f, 2000u + (Uint32)(i * 16));
       perfilsel_desenhar(2000u + (Uint32)(i * 16));
       if (i == 44) {
-        /* Focused key "5" in C2 640px top-right Folha: x=[1504..1600], y=[311..391] */
+        /* G-03/G-06: circular 96 px keys, 114 px pitch. Focused "5" centered at (960, 702). */
         unsigned char paper[3], minGlyph[3] = { 255, 255, 255 }, focOut[3], restOut[3];
-        px(1516, 326, paper);
+        px(930, 702, paper);
         int expR = (int)((NV_C_OSK_FOCUS_PAPER >> 24) & 255u);
         int expG = (int)((NV_C_OSK_FOCUS_PAPER >> 16) & 255u);
         int expB = (int)((NV_C_OSK_FOCUS_PAPER >> 8) & 255u);
@@ -438,8 +438,8 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
                abs((int)paper[1] - expG) <= 8 &&
                abs((int)paper[2] - expB) <= 8);
 
-        for (int gy = 336; gy <= 366; gy++) {
-          for (int gx = 1542; gx <= 1564; gx++) {
+        for (int gy = 687; gy <= 717; gy++) {
+          for (int gx = 949; gx <= 971; gx++) {
             unsigned char c[3];
             px(gx, gy, c);
             if ((int)c[0] + (int)c[1] + (int)c[2] <
@@ -451,8 +451,8 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
         assert(minGlyph[0] < 95 && minGlyph[1] < 95 && minGlyph[2] < 95);
 
         /* Zero external glow/halo 6 px above key "5" vs symmetric spot above rest key "4" */
-        px(1552, 305, focOut);
-        px(1444, 305, restOut);
+        px(960, 648, focOut);
+        px(846, 648, restOut);
         assert(abs((int)focOut[0] - (int)restOut[0]) <= 5 &&
                abs((int)focOut[1] - (int)restOut[1]) <= 5 &&
                abs((int)focOut[2] - (int)restOut[2]) <= 5);
@@ -461,7 +461,7 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
       SDL_GL_SwapWindow(win);
     }
   }
-  /* Focus aj_delete (index 11: right -> down -> down from "5"): x=[1612..1708], y=[495..575] */
+  /* G-03/G-06: aj_delete centered at (1074, 930), index 11 (right -> down -> down from "5"). */
   valor[AJ_VIDRO] = 0;
   SDL_Keycode nav[3] = { SDLK_RIGHT, SDLK_DOWN, SDLK_DOWN };
   for (int n = 0; n < 3; n++) {
@@ -477,15 +477,15 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
     perfilsel_desenhar(3000u + (Uint32)(i * 16));
     if (i == 44) {
       unsigned char paper[3], minDel[3] = { 255, 255, 255 };
-      px(1622, 507, paper);
+      px(1044, 930, paper);
       int expR = (int)((NV_C_OSK_FOCUS_PAPER >> 24) & 255u);
       int expG = (int)((NV_C_OSK_FOCUS_PAPER >> 16) & 255u);
       int expB = (int)((NV_C_OSK_FOCUS_PAPER >> 8) & 255u);
       assert(abs((int)paper[0] - expR) <= 8 &&
              abs((int)paper[1] - expG) <= 8 &&
              abs((int)paper[2] - expB) <= 8);
-      for (int gy = 513; gy <= 557; gy++) {
-        for (int gx = 1638; gx <= 1682; gx++) {
+      for (int gy = 908; gy <= 952; gy++) {
+        for (int gx = 1052; gx <= 1096; gx++) {
           unsigned char c[3];
           px(gx, gy, c);
           if ((int)c[0] + (int)c[1] + (int)c[2] <

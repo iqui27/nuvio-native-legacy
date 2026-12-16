@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { limitar } from "./src/amigos.js";
+import { resetarLimitesTaxaParaTeste } from "./src/ia-cliente.js";
 import {
   rotaIaFontes,
   rotaIaLegenda,
@@ -25,8 +26,12 @@ const MIGRACOES = [
 ];
 
 function criarBanco(t) {
+  resetarLimitesTaxaParaTeste();
   const sqlite = new DatabaseSync(":memory:");
-  t.after(() => sqlite.close());
+  t.after(() => {
+    resetarLimitesTaxaParaTeste();
+    sqlite.close();
+  });
   for (const m of MIGRACOES) {
     for (const cmd of readFileSync(new URL(m, import.meta.url), "utf8").split(/;\s*\n/)) {
       const c = cmd.replace(/^\s*--.*$/gm, "").trim();
@@ -34,6 +39,14 @@ function criarBanco(t) {
       try { sqlite.exec(c); } catch (e) { if (!/duplicate column/.test(String(e.message))) throw e; }
     }
   }
+  // Invariante: traducao nasce desligada por padrao ate liberacao explicita em ia_admin_config.
+  // Os testes de rotaIaTraduzir abaixo exercitam o fluxo apos liberacao explicita no ambiente padrao.
+  sqlite.prepare(
+    "INSERT OR REPLACE INTO ia_admin_config " +
+    "(ambiente, recurso, habilitado, provedor_primario, modelo_primario, segredo_ref, " +
+    "provedor_fallback, modelo_fallback, segredo_fallback_ref, limite_rpm, limite_tpm, max_tokens, timeout_ms, atualizado_em, atualizado_por) " +
+    "VALUES ('prod', 'traducao', 1, 'openai', 'gpt-4o-mini', '', '', '', '', 120, 240000, 2000, 4500, 1, 'teste')"
+  ).run();
   // Adaptador com o minimo da interface D1 que as rotas usam.
   const DB = {
     prepare(sql) {

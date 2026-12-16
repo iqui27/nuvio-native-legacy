@@ -94,6 +94,18 @@ __attribute__((weak)) int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
   return 0;
 }
 #endif
+#ifndef NV_F10_PLRILHA_SUPRIME_WEAK
+#define NV_F10_PLRILHA_SUPRIME_WEAK
+__attribute__((weak)) int juntosui_suprime_plrilha_player(void) { return 0; }
+#endif
+#ifndef NV_F10_PLRILHA_ANEL_WEAK
+#define NV_F10_PLRILHA_ANEL_WEAK
+__attribute__((weak)) double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut) {
+  (void)agoraMs;
+  if (alphaOut) *alphaOut = 0.0;
+  return 0.0;
+}
+#endif
 #endif
 
 static PlrPilConteudo pilAtual, pilSaindo;
@@ -349,13 +361,14 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   return w;
 }
 
-static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrPilConteudo *out) {
+static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd,
+                                int compactoAnel, PlrPilConteudo *out) {
   char h[16], fim[RELOGIO_FIM_MAX];
   JuntosIlhaResumo jr;
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
-  if (juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
+  if (!compactoAnel && juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
     int nv = jr.nVisiveis > 3 ? 3 : jr.nVisiveis;
     out->ativa = 1;
     out->salaAtiva = 1;
@@ -661,10 +674,14 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (prevVolta && !temPed && ajustes_relogio_ligado()) horaAte = agora + HORA_SEGURA_MS;
   prevVolta = temPed && ped.w > 0.0f && ped.voltaRelogio;
   if (temPed || !ajustes_relogio_ligado()) horaAte = 0;
-  liveP0 = !escondida && !temPed && !corpo && relA <= 0.01f && p0RelA <= 0.01f &&
+  double ringA = 0.0;
+  double ringFill = juntosui_anel_carga_player(0u, &ringA);
+  int anelAtivo = (ringFill > 0.001 && ringA > 0.001);
+  liveP0 = !escondida && !temPed && !corpo && !anelAtivo && relA <= 0.01f && p0RelA <= 0.01f &&
            liveCanal && player_visivel() && !player_carregando() &&
            !player_fonte_falhou() && !player_quer_sair() && ajustes_relogio_ligado();
   quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f || liveP0 ||
+                        anelAtivo ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
 
@@ -685,7 +702,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       alvoH = PLRILHA_PAAPC_H;
     } else {
       // Keep P0 at 173 px with only clock + avatar unless OSD/toast supplies left content.
-      capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), &novoPil);
+      capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
       leftW = larguraEsquerdaD21(&novoPil);
       alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
       if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
@@ -772,11 +789,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (!corpo && corpoA < 0.02f) { corpoA = 0.0f; temUlt = 0; } }
   textoA = anim_mola(textoA, 1.0f, dt, NV_MOLA_TELA);
 
-  baixaVisivel = !escondida && temPed && ped.baixa;
-  { int sup = suprimida, esc = escondida;
+  { int supF10 = juntosui_suprime_plrilha_player();
+    int sup = suprimida || supF10, esc = escondida;
+    baixaVisivel = !escondida && !sup && temPed && ped.baixa;
     temPed = 0; relA = 0.0f; p0RelA = 0.0f; escondida = 0; suprimida = 0;
-    // Suprimida (Opcoes / P3-F10 sem Ilha), escondida, ou sem pilula nem corpo
-    // (M11b, P6a, P8, P5a sozinho): zero residuo recortado no canto direito.
+    // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
+    // escondida, ou sem pilula nem corpo (M11b, P6a, P8, P5a sozinho):
+    // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
     if (sup || esc || (temCen && !quer) || (!quer && !(temUlt && corpoA > 0.01f) && !red)) {
       ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0;
       return;

@@ -1059,9 +1059,9 @@ static void cartaoDesenhar(void) {
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.70f * a);
   // Mantem a luz ambiente do cartao para dar profundidade sem tornar o estado
   // de foco da acao um bloco saturado.
-  gfx_vidro_ou_solido((GfxRect){ x, y, W, H }, 28.0f / H, GFX_VIDRO_DENS_MODAL, a, 0.055f, 0.058f, 0.068f, 0.94f);
+  gfx_vidro_ou_solido((GfxRect){ x, y, W, H }, 28.0f / H, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
   if (!ajustes_vidro()) gfx_luz_canto((GfxRect){ x, y, W, H }, 28.0f / H, W * 0.05f, -W * 0.15f, W * 0.5f, ar, ag, ab, 0.22f * a);
-  gfx_cor((GfxRect){ x + 56.0f, y + 56.0f, 56.0f, 56.0f }, 0.5f, 0.16f, 0.17f, 0.20f, a);
+  gfx_cor((GfxRect){ x + 56.0f, y + 56.0f, 56.0f, 56.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_292B33), a);
   gfx_icone((GfxRect){ x + 69.0f, y + 69.0f, 30.0f, 30.0f }, "fluxo", 0.62f, 0.80f, 0.96f, a);
   { TxtLinha t = txt_linha(TXT_TITULO3, i18n("O app fechou sozinho"), 246, 247, 252, 255);
     txt_desenhar_alpha(t, x + 136.0f, y + 52.0f, a); }
@@ -1569,12 +1569,36 @@ static float alturaAvisoF(int i, int focado) {
   return h < 92.0f ? 92.0f : h;
 }
 static float alturaAviso(int i) { return alturaAvisoF(i, 0); }
+// ESTILO DA DOCK (Fluxo 04 D5-05 PkOVv + D1-12 cfdZk): fora do foco a linha e
+// compacta (68, passo 76: disco de 48 #2F3C61, titulo 21/600, apoio 16/500
+// #C1CBD9, X num disco de 48); a linha em foco abre no cartao do D1-12 (texto
+// 19/400 em ate duas linhas e a linha de acao 17/600 #A4BBFF + 17/500). No
+// fim, "Dispensar todos" numa pilula de 56, 24 abaixo. `dockCol` 1 = o foco
+// esta no X (Dir no aviso, D5-06).
+static int dockEstilo, dockCol, dockConf;
+void avisos_lista_estilo_dock(int on, int colX) { dockEstilo = on; dockCol = colX; }
+// D5-07: confirmacao de "Dispensar todos" no lugar da pilula (0 = fechada,
+// 1 = foco em Cancelar, 2 = foco em Dispensar todos).
+void avisos_lista_confirmar(int estado) { dockConf = estado; }
+static float alturaDockF(int i, int focado) {
+  const Aviso *av = &itens[i];
+  if (!focado) return 76.0f;
+  { float h = 20.0f + 28.0f + 10.0f + 21.0f + 20.0f + 8.0f;
+    if (av->texto[0]) h += ((float)txt_largura(TXT_ILHA_SUB, av->texto) > 540.0f ? 46.0f : 23.0f) + 10.0f;
+    return h; }
+}
 // "DISPENSAR TODOS": a ultima linha da lista, so quando ha o que dispensar.
 #define AVL_TODOS_H 84.0f
 int avisos_lista_linhas(void) { int k; pthread_mutex_lock(&trava); k = n ? n + 1 : 0; pthread_mutex_unlock(&trava); return k; }
 float avisos_lista_altura_linha(int linha, int focoLinha) {
   float h = AVL_ROW;
   pthread_mutex_lock(&trava);
+  if (dockEstilo) {
+    h = (linha >= 0 && linha < n) ? alturaDockF(linha, linha == focoLinha && !dockConf)
+      : (linha == n && n > 0) ? (dockConf ? 200.0f : 80.0f) : 0.0f;
+    pthread_mutex_unlock(&trava);
+    return h;
+  }
   if (linha == focoLinha && ehCanalExpansivel(linha)) h = alturaCanalFoco;
   else if (linha >= 0 && linha < n) h = alturaAvisoF(linha, linha == focoLinha);
   else if (linha == n && n > 0) h = AVL_TODOS_H;
@@ -1591,9 +1615,9 @@ float avisos_lista_altura(void) {
   pthread_mutex_lock(&trava);
   { float h = 0.0f;
     int i;
-    for (i = 0; i < n; i++) h += alturaAviso(i);
+    for (i = 0; i < n; i++) h += dockEstilo ? alturaDockF(i, 0) : alturaAviso(i);
     if (n == 0) h = 60.0f;
-    else h += AVL_TODOS_H;
+    else h += dockEstilo ? (dockConf ? 200.0f : 80.0f) - 8.0f : AVL_TODOS_H;
     pthread_mutex_unlock(&trava); return h; }
 }
 int avisos_lista_n(void) { int k; pthread_mutex_lock(&trava); k = n; pthread_mutex_unlock(&trava); return k; }
@@ -1604,9 +1628,137 @@ void avisos_lista_desenhar(float x, float y0, float w, float a, int focoLinha) {
 // PONTEIRO (#99): com `focar`, cada linha (e "Dispensar todos", indice n)
 // vira alvo recortado a [clipY0, clipY1). O focar e de QUEM HOSPEDA a lista:
 // o foco e dele (a central ou a aba Avisos de Salvos).
+static const char *iconeDock(int tipo) {
+  switch (tipo) {
+    case AV_REC:    return "aj_bookmark";
+    case AV_AGENDA: return "aj_tv";
+    case AV_UPDATE: return "aj_download";
+    case AV_CRASH:  return "aj_triangle-alert";
+    case AV_PEDIDO: return "aj_users";
+    case AV_CANAL:  return "aj_megaphone";
+    default:        return "aj_bell";
+  }
+}
+static void desenharDock(float x, float y, float w, float a, int focoLinha,
+                         void (*focar)(int, int), float clipY0, float clipY1) {
+  int i;
+  if (n == 0) {
+    TxtLinha t = txt_linha(TXT_ILHA_SUB, i18n("Nada por enquanto."), 0xC1, 0xCB, 0xD9, 255);
+    txt_desenhar_alpha(t, x, y, a);
+    return;
+  }
+  { float aLista = dockConf ? a * 0.45f : a;
+  for (i = 0; i < n; i++) {
+    const Aviso *av = &itens[i];
+    int f = (i == focoLinha) && !dockConf, crash = av->tipo == AV_CRASH;
+    float a = aLista;
+    float h = alturaDockF(i, f) - 8.0f;
+    GfxRect row = { x, y, w, h };
+    GfxRect xb = { x + w - 62.0f, y + 10.0f, 48.0f, 48.0f };
+    const char *acao = NULL;
+    if (focar) ponteiro_alvo_faixa(x, y, w, h, clipY0, clipY1, focar, NULL, i, 0);
+    if (f && !dockCol) {
+      gfx_cor(row, (f ? 18.0f : 16.0f) / h, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), a);
+      if (ajustes_vidro_contorno()) gfx_anel(row, 18.0f / h, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), a);
+    } else if (f) gfx_cor(row, 18.0f / h, 1, 1, 1, 0.047f * a);
+    if (!f) {
+      GfxRect d = { x + 14.0f, y + 10.0f, 48.0f, 48.0f };
+      gfx_cor(d, 0.5f, crash ? GFX_HEXBYTE_F(0x42) : GFX_HEXBYTE_F(0x2F), crash ? GFX_HEXBYTE_F(0x36) : GFX_HEXBYTE_F(0x3C),
+              crash ? GFX_HEXBYTE_F(0x2D) : GFX_HEXBYTE_F(0x61), a);
+      if (!crash) gfx_anel(d, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.208f * a);
+      gfx_icone((GfxRect){ d.x + 13.0f, d.y + 13.0f, 22.0f, 22.0f }, iconeDock(av->tipo),
+                crash ? 1.0f : 1.0f, crash ? GFX_HEXBYTE_F(0xD0) : 1.0f, crash ? GFX_HEXBYTE_F(0x9C) : 1.0f, a);
+      { TxtLinha t = txt_linha_corta(TXT_G21B, av->titulo, 255, 255, 255, 255, 540.0f);
+        TxtLinha s2 = txt_linha_corta(TXT_M6_CAP_FORTE, av->texto, 0xC1, 0xCB, 0xD9, 255, 540.0f);
+        txt_desenhar_alpha(t, x + 78.0f, y + 10.0f, a);
+        if (av->texto[0]) txt_desenhar_alpha(s2, x + 78.0f, y + 39.0f, a); }
+    } else {
+      // O cartao do D1-12: disco de 46 em +20, texto em +82, acao embaixo.
+      GfxRect d = { x + 20.0f, y + 20.0f, 46.0f, 46.0f };
+      float ty = y + 20.0f;
+      gfx_cor(d, 0.5f, crash ? GFX_HEXBYTE_F(0x42) : GFX_HEXBYTE_F(0x2F), crash ? GFX_HEXBYTE_F(0x36) : GFX_HEXBYTE_F(0x3C),
+              crash ? GFX_HEXBYTE_F(0x2D) : GFX_HEXBYTE_F(0x61), a);
+      gfx_icone((GfxRect){ d.x + 11.5f, d.y + 11.5f, 23.0f, 23.0f }, iconeDock(av->tipo),
+                1.0f, crash ? GFX_HEXBYTE_F(0xD0) : 1.0f, crash ? GFX_HEXBYTE_F(0x9C) : 1.0f, a);
+      { TxtLinha t = txt_linha_corta(TXT_PAPEL_T22B, av->titulo, 0xF6, 0xF6, 0xFA, 255, 520.0f);
+        txt_desenhar_alpha(t, x + 82.0f, ty, a); }
+      ty += 38.0f;
+      if (av->texto[0]) ty += txt_bloco(TXT_ILHA_SUB, av->texto, 0xB9, 0xBB, 0xC5, x + 82.0f, ty, 520.0f, 23.0f, a, 2) + 10.0f;
+      switch (av->tipo) {
+        case AV_REC:    acao = i18n("OK abre Salvos"); break;
+        case AV_PEDIDO: acao = i18n("OK abre Amigos para aceitar"); break;
+        case AV_AGENDA: acao = i18n("OK abre o título"); break;
+        case AV_UPDATE: acao = i18n("OK abre a atualização"); break;
+        case AV_CRASH:  acao = envioEstado == 1 ? i18n("Enviando…") : envioEstado == 2 ? i18n("Registro enviado. Obrigado.")
+                             : envioEstado == 3 ? i18n("Não foi possível enviar. OK tenta de novo.") : i18n("OK envia o registro"); break;
+        default: break;
+      }
+      { float ax = x + 82.0f;
+        char resto[120];
+        if (acao) { TxtLinha ta = txt_linha(TXT_LOG_18B, acao, 0xA4, 0xBB, 0xFF, 255);
+                    txt_desenhar_alpha(ta, ax, ty, a); ax += (float)ta.w + 8.0f; }
+        snprintf(resto, sizeof resto, acao ? "\xc2\xb7  %s" : "%s", i18n("Segure OK para dispensar"));
+        { TxtLinha tr = txt_linha(TXT_G18M, resto, 0xB9, 0xBB, 0xC5, 255);
+          txt_desenhar_alpha(tr, ax, ty, a); } }
+      xb.y = y + 20.0f;
+    }
+    // O X de dispensar (D5-05/06): disco de 48 branco 5,1 %; com o foco nele,
+    // #2D3853 e aro claro.
+    if (f && dockCol) {
+      gfx_cor(xb, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), a);
+      if (ajustes_vidro_contorno()) gfx_anel(xb, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), a);
+    } else gfx_cor(xb, 0.5f, 1, 1, 1, 0.051f * a);
+    gfx_icone((GfxRect){ xb.x + 14.0f, xb.y + 14.0f, 20.0f, 20.0f }, "aj_x", 1, 1, 1, a);
+    y += h + 8.0f;
+  } }
+  if (dockConf) {
+    // D5-07 (iPrQm): cartao 696x176 (raio 32, #2F3C61, aro #A4BBFF 21 %) 24
+    // abaixo da lista; pergunta 21/500, apoio 19/400 #C1CBD9 e as pilulas
+    // Cancelar (foco inicial) e Dispensar todos.
+    GfxRect c = { x, y + 16.0f, w, 176.0f };
+    char q[96];
+    gfx_cor(c, 32.0f / c.h, GFX_TOK_RGB(NV_C_HOME21_C_2F3C61), a);
+    gfx_anel(c, 32.0f / c.h, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.208f * a);
+    snprintf(q, sizeof q, i18n("Dispensar os %d avisos?"), n);
+    txt_desenhar_alpha(txt_linha(TXT_HERO_META, q, 255, 255, 255, 255), c.x + 24.0f, c.y + 24.0f, a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, i18n("Eles somem desta TV. Avisos novos continuam chegando."), 0xC1, 0xCB, 0xD9, 255, c.w - 48.0f),
+                       c.x + 24.0f, c.y + 61.0f, a);
+    { int k;
+      float bx = c.x + 24.0f;
+      for (k = 0; k < 2; k++) {
+        TxtLinha t = txt_linha(TXT_HERO_META, i18n(k == 0 ? "Cancelar" : "Dispensar todos"), 255, 255, 255, 255);
+        float ix = k == 0 ? 0.0f : 30.0f;
+        GfxRect r = { bx, c.y + 96.0f, 24.0f + ix + (float)t.w + 24.0f, 56.0f };
+        int f = dockConf == k + 1;
+        if (f) { gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), a);
+                 if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), a); }
+        else gfx_cor(r, 0.5f, 1, 1, 1, 0.051f * a);
+        if (k == 1) gfx_icone((GfxRect){ r.x + 24.0f, r.y + 18.0f, 20.0f, 20.0f }, "aj_check-check", 1, 1, 1, a);
+        txt_desenhar_alpha(t, r.x + 24.0f + ix, r.y + (r.h - (float)t.h) * 0.5f, a);
+        if (focar) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, clipY0, clipY1, focar, NULL, n, k + 1);
+        bx += r.w + 12.0f;
+      } }
+    return;
+  }
+  { int f = focoLinha == n;
+    TxtLinha t = txt_linha(TXT_G21B, i18n("Dispensar todos"), 255, 255, 255, 255);
+    GfxRect r = { x, y + 16.0f, 54.0f + (float)t.w + 24.0f, 56.0f };
+    if (focar) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, clipY0, clipY1, focar, NULL, n, 0);
+    if (f) { gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), a);
+             if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), a); }
+    else gfx_cor(r, 0.5f, 1, 1, 1, 0.051f * a);
+    gfx_icone((GfxRect){ r.x + 24.0f, r.y + 18.0f, 20.0f, 20.0f }, "aj_check-check", 1, 1, 1, a);
+    txt_desenhar_alpha(t, r.x + 54.0f, r.y + (r.h - (float)t.h) * 0.5f, a); }
+}
 void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinha,
                                void (*focar)(int, int), float clipY0, float clipY1) {
   float ar, ag, ab;
+  if (dockEstilo) {
+    pthread_mutex_lock(&trava);
+    desenharDock(x, y0, w, a, focoLinha, focar, clipY0, clipY1);
+    pthread_mutex_unlock(&trava);
+    return;
+  }
   int i;
   const float fr = 243.0f / 255.0f, fg = 242.0f / 255.0f, fb = 239.0f / 255.0f;
   ajustes_acento(&ar, &ag, &ab);
@@ -1638,7 +1790,7 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
     }
     // O disco do icone: branco a 8 % (o ".dsc" do mockup), o icone a 85 %.
     if (ajustes_vidro()) gfx_cor((GfxRect){ x + AVL_PADX, y + 18.0f, 52.0f, 52.0f }, 0.5f, 1, 1, 1, .08f * a);
-    else gfx_cor((GfxRect){ x + AVL_PADX, y + 18.0f, 52.0f, 52.0f }, 0.5f, .141f, .149f, .173f, a);
+    else gfx_cor((GfxRect){ x + AVL_PADX, y + 18.0f, 52.0f, 52.0f }, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
     gfx_icone((GfxRect){ x + AVL_PADX + 13.0f, y + 31.0f, 26.0f, 26.0f }, icone(av->tipo),
               fr * .85f, fg * .85f, fb * .85f, a);
     // NOVO = um ponto na cor de acento colado ao icone, e nao uma pilula com
@@ -1689,7 +1841,7 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
       else gfx_cor(row, 22.0f / row.h, NV_COR_FOCO_RGB, a);
     }
     if (ajustes_vidro()) gfx_cor((GfxRect){ x + AVL_PADX, y + 16.0f, 52.0f, 52.0f }, 0.5f, 1, 1, 1, .08f * a);
-    else gfx_cor((GfxRect){ x + AVL_PADX, y + 16.0f, 52.0f, 52.0f }, 0.5f, .141f, .149f, .173f, a);
+    else gfx_cor((GfxRect){ x + AVL_PADX, y + 16.0f, 52.0f, 52.0f }, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
     gfx_icone((GfxRect){ x + AVL_PADX + 13.0f, y + 29.0f, 26.0f, 26.0f }, "aj_x",
               fr * .85f, fg * .85f, fb * .85f, a);
     { TxtLinha t = txt_linha_corta(TXT_ILHA_NOME, i18n("Dispensar todos"), 243, 242, 239, 255,
@@ -1861,7 +2013,7 @@ static void avisos_desenharCorpo_(Uint32 agora) {
   // a nova superficie tonal sem retirar a profundidade aprovada da camada.
   { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
     GfxRect p = { AVP_X + dx, 24.0f, AVP_W, NV_TELA_H - 48.0f };
-    gfx_vidro_ou_solido(p, 28.0f / AVP_W, GFX_VIDRO_DENS_MODAL, a, 0.055f, 0.058f, 0.068f, 0.94f);
+    gfx_vidro_ou_solido(p, 28.0f / AVP_W, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
     if (!ajustes_vidro()) gfx_luz_canto(p, 28.0f / AVP_W, AVP_W * 0.9f, -AVP_W * 0.1f, AVP_W * 0.65f, ar, ag, ab, 0.22f * a); }
   { TxtLinha t = txt_linha(TXT_HEADLINE, i18n("Avisos"), 240, 242, 248, 255);
     txt_desenhar_alpha(t, AVP_X + dx + AVP_MARG, 64.0f, a); }

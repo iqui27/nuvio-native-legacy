@@ -2600,6 +2600,104 @@ int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
   return FAROL_USR_OK;
 }
 
+int farol_fileira_usuario_gravar_tag(const char *titulo, const char *mixTag,
+                                      const FarolUsrItem *itens, int n,
+                                      char *chaveOut, size_t chaveCap) {
+  int slot = -1, substitui = 0;
+  unsigned seqAntes;
+  FarolUsrFil nova, anterior;
+  if (chaveOut && chaveCap) chaveOut[0] = 0;
+  if (!mixTag || !mixTag[0] || seguro_perfil_ativo() ||
+      !usrPrepararLinha_(titulo, mixTag, itens, n, &nova))
+    return FAROL_USR_INVALIDO;
+
+  if (!usrTravar_()) return FAROL_USR_INVALIDO;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (usrFil[k].ativa && usrFil[k].nItens > 0 && !strcmp(usrFil[k].mixTag, mixTag)) {
+      slot = k;
+      substitui = 1;
+      break;
+    }
+  }
+  if (!substitui) {
+    for (int k = 0; k < FAROL_USR_FIL_MAX; k++)
+      if (!usrFil[k].ativa) { slot = k; break; }
+    if (slot < 0) {
+      usrDestravar_();
+      return FAROL_USR_CHEIA;
+    }
+    seqAntes = usrSeq;
+    snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
+  } else {
+    anterior = usrFil[slot];
+    snprintf(nova.chave, sizeof nova.chave, "%s", anterior.chave);
+    seqAntes = usrSeq;
+  }
+
+  /* Publicar antes de trocar o estado evita a janela "sem fileira" da
+     exclusao intermediaria. Se a gravacao falhar, a versao anterior volta
+     ao arquivo e ao catalogo. */
+  int publicou = usrPublicarCatalogo_(&nova);
+  if (!publicou) {
+    usrSeq = seqAntes;
+    usrDestravar_();
+    return FAROL_USR_CHEIA;
+  }
+  usrFil[slot] = nova;
+  if (!usrGravarLocked_()) {
+    usrSeq = seqAntes;
+    if (substitui) {
+      usrFil[slot] = anterior;
+      (void)usrPublicarCatalogo_(&anterior);
+    } else {
+      memset(&usrFil[slot], 0, sizeof usrFil[slot]);
+      if (cat_remover_fileira_chave) cat_remover_fileira_chave(nova.chave);
+    }
+    usrDestravar_();
+    return FAROL_USR_FALHA_GRAVAR;
+  }
+
+  if (chaveOut && chaveCap) snprintf(chaveOut, chaveCap, "%s", nova.chave);
+  usrFixarEpisodiosRow_(&nova);
+  usrDestravar_();
+  return FAROL_USR_OK;
+}
+
+int farol_fileira_usuario_tag_confere_imdb(const char *mixTag,
+                                            const char ids[][64], int n) {
+  int ok = 0;
+  if (!mixTag || !mixTag[0] || !ids || n < 1 || seguro_perfil_ativo() || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX && !ok; k++) {
+    if (!usrFil[k].ativa || usrFil[k].nItens != n || strcmp(usrFil[k].mixTag, mixTag) ||
+        fil_oculta(usrFil[k].chave))
+      continue;
+    ok = 1;
+    for (int i = 0; i < n; i++)
+      if (strcmp(usrFil[k].it[i].imdb, ids[i])) { ok = 0; break; }
+  }
+  usrDestravar_();
+  return ok;
+}
+
+int farol_fileira_usuario_remover_tag(const char *mixTag) {
+  int ok = 0;
+  if (!mixTag || !mixTag[0] || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (!usrFil[k].ativa || strcmp(usrFil[k].mixTag, mixTag)) continue;
+    usrFil[k].ativa = 0;
+    if (!usrGravarLocked_()) {
+      usrFil[k].ativa = 1;
+      break;
+    }
+    if (cat_remover_fileira_chave) cat_remover_fileira_chave(usrFil[k].chave);
+    else if (cat_desfixar_episodio_fileira) cat_desfixar_episodio_fileira(usrFil[k].chave);
+    ok = 1;
+    break;
+  }
+  usrDestravar_();
+  return ok;
+}
+
 int farol_fileira_usuario_remover(const char *chave) {
   if (!chave || !chave[0] || !usrTravar_()) return 0;
   for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {

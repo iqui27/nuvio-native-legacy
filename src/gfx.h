@@ -337,6 +337,7 @@ typedef enum {
 #define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
 #define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
 #define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
+#define GFX_HEXBYTE_F(v) ((float)(v) / 255.0f)
 
 typedef struct {
   float x, y, w, h;
@@ -583,6 +584,9 @@ void gfx_encerrar(void);
 // repetidos. Quem binda ou destroi textura POR FORA dele precisa avisar:
 // passe o nome destruido, ou 0 para "esqueca tudo" (apos um upload).
 void gfx_tex_esquecer(GLuint tex);
+GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba);
+void   gfx_tex_rgba_destruir(GLuint tex);
+unsigned gfx_ctx_geracao(void);
 
 // Desenha um retangulo. `foco` 0..1 controla especular/sombra; `parx/pary`
 // so deslocam a luz; a arte nunca e cortada nem deslocada (#176); `raio` em fracao do menor lado.
@@ -960,6 +964,27 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 0 = de cima para baixo (rotation 180 do Pencil), 1 = da esquerda para a
 // direita (rotation 270). `raioPx` em pixels de layout (0 = canto vivo). Antes
 // da primeira parada vale a cor dela; depois da ultima, a da ultima.
+// Fluxo 04 D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1).
+// `fase` = seed + segundos*(1-still)*0.58; field 0 = cabecalho, 1 = campo
+// opaco, 2 = luz translucida (sem base), 3 = faixa de 12 px da escuta na pilula,
+// 4 = pigmento do botao do Explorar (sense-explore-button-v4; fase = 1,48 x s),
+// 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
+// 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// Fluxo 01 luz ambiente: degrade radial eliptico (ate 3 paradas 0xRRGGBBAA);
+// centro e semi-eixos em fracao do retangulo, y para baixo.
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor);
+// ATUALIZACAO 15/12 (fluxo04/atualizacao-15-12): os cinco materiais do Sense,
+// porte literal dos .glsl. mat: GFX_SM_SEDA (veu; p1 = field), GFX_SM_FLUIDO
+// (campo e Pensando; p1 = phase, periodo 5,6 s), GFX_SM_RIM (entrada de voz;
+// p1 = mode 0/1/2), GFX_SM_ILHA (luz da ilha; p1 = state 1 Pronto, 2 Feito,
+// 3 Erro; p2 = variant), GFX_SM_VEU (palco da abertura I1-03; p1 = state).
+// `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
+// shader (use fundo solido e luz estatica).
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU };
+int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
+float gfx_sense_relogio(void);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o

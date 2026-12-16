@@ -40,6 +40,15 @@ void vertudo_desenhar(Uint32 agora);
 // Indice no catalogo global do titulo que o dono abriu, ou -1. Consumido uma
 // vez: o roteador chama, abre o detalhe e a tela se fecha.
 int  vertudo_pediu_abrir(void);
+// Indice no catalogo global do titulo em que o dono acionou "Reproduzir" no
+// painel lateral (B8), ou -1. Consumido uma vez: o roteador abre e inicia a
+// reproducao.
+int  vertudo_pediu_reproduzir(void);
+// Consome a resolucao de um titulo pedido via TMDB ("tmdb:<id>") pelo botao
+// "Reproduzir" do painel lateral (B8). Devolve 1 quando a resposta corresponde
+// ao pedido pendente desta geracao/sessao (armando vertudo_pediu_reproduzir()
+// para consumo unico), ou 0 para o fluxo normal (ex.: "Detalhes").
+int  vertudo_tomar_titulo_tmdb(int idx);
 // 1 uma vez: ESQUERDA na coluna 0 pediu a barra lateral (abre por cima).
 int  vertudo_pediu_menu(void);
 int  vertudo_pediu_relogio(void);

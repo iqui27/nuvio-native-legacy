@@ -236,6 +236,45 @@ typedef enum {
   TXT_PAPEL_T28M,   // titulo de cartao rico da vitrine                    28/500
   TXT_PAPEL_T22B,   // titulo forte de cartao rico                         22/700
   TXT_PAPEL_T16B,   // selo/meta forte minusculo                           16/700
+  TXT_SENSE_DIAL,   // hora do mostrador de tempo do Sense (O7-01)       80/500
+  TXT_SENSE_TIT,    // manchete das respostas do Sense (O1..O7)          34/500
+  TXT_SENSE_HEROI,  // titulo de obra/diagnostico do Sense (O3, O7-04)   46/500
+  TXT_SENSE_GUIA,   // pergunta da escolha guiada (O7-01/02)             50/500
+  TXT_EX_TIT,       // titulo dos resultados do Explorar (F-04/05)        44/600
+  TXT_EX_SUB,       // complemento do titulo do Explorar                  23/400
+  TXT_EX_META,      // metadado sob o cartaz do Explorar                  18/400
+  // EXPLORAR · PARA AGORA (explorar-c.md, cinema.css; dono 15/12: B e a base)
+  TXT_PA_MARCA,     // "Explorar" no topo                                 36/650
+  TXT_PA_KICK,      // linha acima do logo ("Direcao de ...")             22/550
+  TXT_PA_META,      // ano · duracao · genero                             24/500
+  TXT_PA_SIN,       // sinopse do destaque                                26/400
+  TXT_PA_BOT,       // rotulo de acao                                     22/500
+  TXT_PA_BOTF,      // rotulo de acao em foco                             22/700
+  TXT_PA_H2,        // titulo da fileira                                  30/570
+  TXT_PA_CONT,      // "1 de 12"                                          21/400
+  TXT_PA_DICA,      // rodape de teclas                                   20/400
+  TXT_PA_KBD,       // tecla do rodape                                    18/600
+  TXT_PA_TIT88,     // titulo da ficha (ate 13 letras)                    88/650
+  TXT_PA_TIT74,     // titulo da ficha (14 a 25 letras)                   74/650
+  TXT_PA_TIT49,     // titulo da ficha (mais de 25 letras)                49/650
+  TXT_PA_FSIN,      // texto da ficha                                     27/400
+  TXT_PA_RAZ,       // obra da razao da ficha                             23/400
+  TXT_PA_RAZF,      // "Tambem de ..." da razao                           21/570
+  TXT_PA_TRILHA,    // trilha e caminho                                   24/400
+  TXT_PA_PAR,       // titulo das obras da ponte                          39/650
+  TXT_PA_FIO,       // o que as obras da ponte compartilham               32/650
+  TXT_PA_MIX,       // "Mix surpresa"                                     84/650
+  TXT_PA_ESC,       // titulo do "Filme em foco" do Mix sem logo          37/650
+  TXT_PA_CAP,       // nome sob a capa do Mix                             22/600
+  TXT_PA_RUN,       // genero · duracao sob a capa do Mix                 18/450
+  TXT_PA_NOVO,      // selo "Novo" do Mix                                 18/700
+  TXT_PA_Q,         // pergunta das 3 perguntas                           62/650
+  TXT_PA_DIAL,      // duracao no relogio                                 108/650
+  TXT_PA_ANO,       // ano da 3a pergunta                                 186/650
+  TXT_PA_GEN,       // genero do leque                                    46/620
+  TXT_PA_LIM,       // "Desde"                                            29/550
+  TXT_PA_Q25,       // contagem e fim no relogio                          25/500
+  TXT_LUZ_BTN,      // "Ver título" da Dinamica (luz ambiente F01)       25/700
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a

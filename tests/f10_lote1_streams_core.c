@@ -461,20 +461,21 @@ static void test_f06_f09_contrast_and_solid_focus(void) {
     int foundFocusFill = 0;
     for (int i = 0; i < nRectDraws; i++) {
       if (rectDraws[i].r.w > 600.0f && rectDraws[i].r.h > 80.0f &&
-          fabsf(rectDraws[i].cr - 243.0f / 255.0f) < 0.01f &&
-          fabsf(rectDraws[i].cg - 242.0f / 255.0f) < 0.01f &&
-          fabsf(rectDraws[i].cb - 239.0f / 255.0f) < 0.01f &&
-          fabsf(rectDraws[i].ca - 97.0f / 255.0f) < 0.02f) {
+          fabsf(rectDraws[i].cr - 242.0f / 255.0f) < 0.01f &&
+          fabsf(rectDraws[i].cg - 247.0f / 255.0f) < 0.01f &&
+          fabsf(rectDraws[i].cb - 252.0f / 255.0f) < 0.01f &&
+          rectDraws[i].ca >= 0.95f) {
         foundFocusFill = 1;
         break;
       }
     }
+    /* P1-03: foco do card L-13 em #F2F7FC (NV_C_FOCUS_ROW_BG) + texto escuro #101C28/#405267 */
     assert(foundFocusFill == 1);
-    assert(hasTextSubRGB("Severance.S02E04.1080p.Remux.mkv", 255, 255, 255));
-    assert(hasTextSubRGB("GB", 255, 255, 255));
-    assert(hasTextSubRGB("Torrentio", 255, 255, 255));
-    assert(hasTextSubRGB("Áudio:", 255, 255, 255));
-    assert(hasTextSubRGB("Melhor para esta TV", 255, 255, 255));
+    assert(hasTextSubRGB("Severance.S02E04.1080p.Remux.mkv", 64, 82, 103));
+    assert(hasTextSubRGB("GB", 64, 82, 103));
+    assert(hasTextSubRGB("Torrentio", 64, 82, 103));
+    assert(hasTextSubRGB("Áudio:", 64, 82, 103));
+    assert(hasTextSubRGB("Melhor para esta TV", 64, 82, 103));
     assert(txtBadAlpha == 0);
   }
   stream_folha_sala_h = NULL;

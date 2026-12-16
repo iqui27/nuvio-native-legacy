@@ -13,10 +13,52 @@
 #include <string.h>
 #include <unistd.h>
 
+#define LSTESC_CORPO_MAX      4096
+#define LSTESC_NOTA_CORPO_MAX 2048
+
+static int utf8SeqTam(const unsigned char *s) {
+  unsigned char c = s[0];
+  if (c == 0) return 0;
+  if (c < 0x80) return 1;
+  if (c >= 0xC2 && c <= 0xDF)
+    return (s[1] >= 0x80 && s[1] <= 0xBF) ? 2 : 0;
+  if (c == 0xE0)
+    return (s[1] >= 0xA0 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF))
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xED)
+    return (s[1] >= 0x80 && s[1] <= 0x9F && s[2] >= 0x80 && s[2] <= 0xBF) ? 3 : 0;
+  if (c == 0xF0)
+    return (s[1] >= 0x90 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c >= 0xF1 && c <= 0xF3)
+    return (s[1] >= 0x80 && s[1] <= 0xBF && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  if (c == 0xF4)
+    return (s[1] >= 0x80 && s[1] <= 0x8F && s[2] >= 0x80 && s[2] <= 0xBF &&
+            s[3] >= 0x80 && s[3] <= 0xBF) ? 4 : 0;
+  return 0;
+}
+
+static int contarCodepointsUtf8(const char *s, int *validoOut) {
+  int count = 0, valido = 1;
+  const unsigned char *p = (const unsigned char *)s;
+  if (validoOut) *validoOut = 1;
+  if (!p) return 0;
+  while (*p) {
+    int l = utf8SeqTam(p);
+    if (!l) { valido = 0; l = 1; }
+    p += l;
+    count++;
+  }
+  if (validoOut) *validoOut = valido;
+  return count;
+}
+
 size_t lstesc_json_texto(char *dst, size_t n, const char *s) {
   size_t k = 0;
-  if (!n) return 0;
-  for (; s && *s; s++) {
+  if (!dst || !n) return 0;
+  for (; s && *s; ) {
     unsigned char c = (unsigned char)*s;
     const char *e = NULL;
     char u[8];
@@ -30,9 +72,18 @@ size_t lstesc_json_texto(char *dst, size_t n, const char *s) {
       size_t m = strlen(e);
       if (k + m + 1 > n) break;
       memcpy(dst + k, e, m); k += m;
+      s++;
+    } else if (c >= 0x80) {
+      int l = utf8SeqTam((const unsigned char *)s);
+      if (l <= 0) { s++; continue; }
+      if (k + (size_t)l + 1 > n) break;
+      memcpy(dst + k, s, (size_t)l);
+      k += (size_t)l;
+      s += (size_t)l;
     } else {
       if (k + 2 > n) break;
       dst[k++] = (char)c;
+      s++;
     }
   }
   dst[k] = 0;
@@ -42,7 +93,7 @@ size_t lstesc_json_texto(char *dst, size_t n, const char *s) {
 // Texto escapado entre aspas em `dst+k`, devolve o novo k ou -1 se nao coube.
 static int aspas(char *dst, size_t n, size_t k, const char *s) {
   size_t m;
-  if (k + 3 > n) return -1;
+  if (!dst || n < 3 || k > n - 3) return -1;
   dst[k++] = '"';
   m = lstesc_json_texto(dst + k, n - k - 1, s);
   // Cortou no meio? Entao nao coube: um corpo truncado grava lixo no Trakt.
@@ -57,26 +108,40 @@ static int aspas(char *dst, size_t n, size_t k, const char *s) {
 }
 
 int lstesc_corpo_criar(char *dst, size_t n, const char *nome, const char *desc, int privada) {
-  int k;
-  if (!nome || !*nome) return 0;
+  int k, m, ok = 1;
+  if (!dst || !n || !nome || !*nome) return 0;
+  contarCodepointsUtf8(nome, &ok);
+  if (!ok) return 0;
+  if (desc && (contarCodepointsUtf8(desc, &ok) > LST_DESC_CHARS_MAX || !ok)) return 0;
   k = snprintf(dst, n, "{\"name\":");
+  if (k < 0 || (size_t)k >= n) return 0;
   if ((k = aspas(dst, n, (size_t)k, nome)) < 0) return 0;
-  k += snprintf(dst + k, n - (size_t)k, ",\"description\":");
+  m = snprintf(dst + k, n - (size_t)k, ",\"description\":");
+  if (m < 0 || (size_t)k + (size_t)m >= n) return 0;
+  k += m;
   if ((k = aspas(dst, n, (size_t)k, desc ? desc : "")) < 0) return 0;
-  if ((size_t)k + 40 > n) return 0;
-  snprintf(dst + k, n - (size_t)k, ",\"privacy\":\"%s\"}", privada ? "private" : "public");
+  m = snprintf(dst + k, n - (size_t)k, ",\"privacy\":\"%s\"}", privada ? "private" : "public");
+  if (m < 0 || (size_t)k + (size_t)m >= n) return 0;
   return 1;
 }
 
 int lstesc_corpo_descricao(char *dst, size_t n, const char *desc) {
-  int k = snprintf(dst, n, "{\"description\":");
+  int k, ok = 1;
+  if (!dst || !n) return 0;
+  if (desc && (contarCodepointsUtf8(desc, &ok) > LST_DESC_CHARS_MAX || !ok)) return 0;
+  k = snprintf(dst, n, "{\"description\":");
+  if (k < 0 || (size_t)k >= n) return 0;
   if ((k = aspas(dst, n, (size_t)k, desc ? desc : "")) < 0 || (size_t)k + 2 > n) return 0;
   dst[k] = '}'; dst[k + 1] = 0;
   return 1;
 }
 
 int lstesc_corpo_nota(char *dst, size_t n, const char *nota) {
-  int k = snprintf(dst, n, "{\"notes\":");
+  int k, ok = 1;
+  if (!dst || !n) return 0;
+  if (nota && (contarCodepointsUtf8(nota, &ok) > LST_DESC_CHARS_MAX || !ok)) return 0;
+  k = snprintf(dst, n, "{\"notes\":");
+  if (k < 0 || (size_t)k >= n) return 0;
   if ((k = aspas(dst, n, (size_t)k, nota ? nota : "")) < 0 || (size_t)k + 2 > n) return 0;
   dst[k] = '}'; dst[k + 1] = 0;
   return 1;
@@ -90,9 +155,12 @@ int lstesc_corpo_privacidade(char *dst, size_t n, int privada) {
 }
 
 int lstesc_corpo_renomear(char *dst, size_t n, const char *nome) {
-  int k;
+  int k, ok = 1;
   if (!nome || !*nome || !dst || n < 10) return 0;
+  contarCodepointsUtf8(nome, &ok);
+  if (!ok) return 0;
   k = snprintf(dst, n, "{\"name\":");
+  if (k < 0 || (size_t)k >= n) return 0;
   if ((k = aspas(dst, n, (size_t)k, nome)) < 0 || (size_t)k + 2 > n) return 0;
   dst[k] = '}'; dst[k + 1] = 0;
   return 1;
@@ -101,7 +169,7 @@ int lstesc_corpo_renomear(char *dst, size_t n, const char *nome) {
 int lstesc_corpo_item(char *dst, size_t n, const char *imdb, const char *tipo, const char *nota) {
   char id[40];
   int k;
-  if (!imdb || imdb[0] != 't') return 0;
+  if (!dst || !n || !imdb || imdb[0] != 't') return 0;
   { const char *dp = strchr(imdb, ':');   // "tt123:1:2" -> "tt123"
     size_t m = dp ? (size_t)(dp - imdb) : strlen(imdb);
     if (m >= sizeof id) return 0;
@@ -110,7 +178,11 @@ int lstesc_corpo_item(char *dst, size_t n, const char *imdb, const char *tipo, c
                tipo && !strcmp(tipo, "series") ? "shows" : "movies", id);
   if (k < 0 || (size_t)k >= n) return 0;
   if (nota && *nota) {
-    k += snprintf(dst + k, n - (size_t)k, ",\"notes\":");
+    int ok = 1, m;
+    if (contarCodepointsUtf8(nota, &ok) > LST_DESC_CHARS_MAX || !ok) return 0;
+    m = snprintf(dst + k, n - (size_t)k, ",\"notes\":");
+    if (m < 0 || (size_t)k + (size_t)m >= n) return 0;
+    k += m;
     if ((k = aspas(dst, n, (size_t)k, nota)) < 0) return 0;
   }
   if ((size_t)k + 4 > n) return 0;
@@ -120,9 +192,11 @@ int lstesc_corpo_item(char *dst, size_t n, const char *imdb, const char *tipo, c
 
 int lstesc_corpo_ordem(char *dst, size_t n, const long *ids, int k) {
   size_t o;
-  int i;
-  if (!ids || k < 1) return 0;
-  o = (size_t)snprintf(dst, n, "{\"rank\":[");
+  int i, init;
+  if (!dst || n < 12 || !ids || k < 1) return 0;
+  init = snprintf(dst, n, "{\"rank\":[");
+  if (init < 0 || (size_t)init >= n) return 0;
+  o = (size_t)init;
   for (i = 0; i < k; i++) {
     int m;
     if (ids[i] <= 0 || o >= n) return 0;
@@ -140,7 +214,7 @@ typedef struct {
   int qual;
   long listaId;
   char metodo[8], url[120];
-  char corpo[2400];   // ate ~200 ids na ordem; o nome/nota cabem folgados
+  char corpo[LSTESC_CORPO_MAX]; // alocado em heap via calloc (0 bytes na stack)
 } Envio;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
@@ -229,6 +303,8 @@ static void *fio(void *u) {
 static int disparar(int qual, long listaId, const char *metodo, const char *url, const char *corpo) {
   Envio *e;
   pthread_t f;
+  size_t lenCorpo = corpo ? strlen(corpo) : 0;
+  if (lenCorpo >= LSTESC_CORPO_MAX) return 0;
   if (!envioTeste) { const char *cab[4]; char a[200], c[140];
     if (!trakt_cabecalhos(cab, a, sizeof a, c, sizeof c)) return 0; }
   pthread_mutex_lock(&trava);
@@ -238,7 +314,8 @@ static int disparar(int qual, long listaId, const char *metodo, const char *url,
   e->qual = qual; e->listaId = listaId;
   snprintf(e->metodo, sizeof e->metodo, "%s", metodo);
   snprintf(e->url, sizeof e->url, "%s", url);
-  snprintf(e->corpo, sizeof e->corpo, "%s", corpo);
+  if (lenCorpo > 0) memcpy(e->corpo, corpo, lenCorpo);
+  e->corpo[lenCorpo] = 0;
   vivo = 1; estado = LSTESC_PENDENTE; ultimo = qual; ultimoId = listaId;
   pthread_mutex_unlock(&trava);
   if (pthread_create(&f, NULL, fio, e) != 0) {
@@ -251,41 +328,69 @@ static int disparar(int qual, long listaId, const char *metodo, const char *url,
 }
 
 int lstesc_criar(const char *nome, const char *desc, int privada) {
-  char c[1200];
-  if (!lstesc_corpo_criar(c, sizeof c, nome, desc, privada)) return 0;
-  return disparar(LSTESC_CRIAR, 0, "POST", "https://api.trakt.tv/users/me/lists", c);
+  char *c = (char *)malloc(LSTESC_CORPO_MAX);
+  int ok;
+  if (!c) return 0;
+  ok = lstesc_corpo_criar(c, LSTESC_CORPO_MAX, nome, desc, privada) &&
+       disparar(LSTESC_CRIAR, 0, "POST", "https://api.trakt.tv/users/me/lists", c);
+  free(c);
+  return ok;
 }
 
 int lstesc_descricao(long id, const char *desc) {
-  char c[900], u[100];
-  if (id <= 0 || !lstesc_corpo_descricao(c, sizeof c, desc)) return 0;
+  char *c, u[100];
+  int ok;
+  if (id <= 0) return 0;
+  c = (char *)malloc(LSTESC_CORPO_MAX);
+  if (!c) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld", id);
-  return disparar(LSTESC_DESCRICAO, id, "PUT", u, c);
+  ok = lstesc_corpo_descricao(c, LSTESC_CORPO_MAX, desc) &&
+       disparar(LSTESC_DESCRICAO, id, "PUT", u, c);
+  free(c);
+  return ok;
 }
 
 int lstesc_adicionar(long id, const char *imdb, const char *tipo, const char *nota) {
-  char c[900], u[100];
-  if (id <= 0 || !lstesc_corpo_item(c, sizeof c, imdb, tipo, nota)) return 0;
+  char *c, u[100];
+  int ok;
+  if (id <= 0) return 0;
+  c = (char *)malloc(LSTESC_NOTA_CORPO_MAX);
+  if (!c) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items", id);
-  return disparar(LSTESC_ADICIONAR, id, "POST", u, c);
+  ok = lstesc_corpo_item(c, LSTESC_NOTA_CORPO_MAX, imdb, tipo, nota) &&
+       disparar(LSTESC_ADICIONAR, id, "POST", u, c);
+  free(c);
+  return ok;
 }
 
 int lstesc_ordenar(long id, const long *itemIds, int k) {
-  char c[2400], u[100];
-  if (id <= 0 || !lstesc_corpo_ordem(c, sizeof c, itemIds, k)) return 0;
+  char *c, u[100];
+  int ok;
+  if (id <= 0) return 0;
+  c = (char *)malloc(LSTESC_CORPO_MAX);
+  if (!c) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items/reorder", id);
-  return disparar(LSTESC_ORDENAR, id, "POST", u, c);
+  ok = lstesc_corpo_ordem(c, LSTESC_CORPO_MAX, itemIds, k) &&
+       disparar(LSTESC_ORDENAR, id, "POST", u, c);
+  free(c);
+  return ok;
 }
 
 int lstesc_nota(long id, long itemId, const char *nota) {
-  char c[900], u[120];
-  if (id <= 0 || itemId <= 0 || !lstesc_corpo_nota(c, sizeof c, nota)) return 0;
+  char *c, u[120];
+  int ok;
+  if (id <= 0 || itemId <= 0) return 0;
+  c = (char *)malloc(LSTESC_NOTA_CORPO_MAX);
+  if (!c) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items/%ld", id, itemId);
-  return disparar(LSTESC_NOTA, id, "PUT", u, c);
+  ok = lstesc_corpo_nota(c, LSTESC_NOTA_CORPO_MAX, nota) &&
+       disparar(LSTESC_NOTA, id, "PUT", u, c);
+  free(c);
+  return ok;
 }
 
 int lstesc_remover_item(long id, const char *imdb, const char *tipo) {
-  char c[900], u[120];
+  char c[256], u[120];
   if (id <= 0 || !lstesc_corpo_item(c, sizeof c, imdb, tipo, NULL)) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld/items/remove", id);
   return disparar(LSTESC_REMOVER_ITEM, id, "POST", u, c);
@@ -299,10 +404,16 @@ int lstesc_privacidade(long id, int privada) {
 }
 
 int lstesc_renomear(long id, const char *nome) {
-  char c[400], u[100];
-  if (id <= 0 || !lstesc_corpo_renomear(c, sizeof c, nome)) return 0;
+  char *c, u[100];
+  int ok;
+  if (id <= 0) return 0;
+  c = (char *)malloc(LSTESC_NOTA_CORPO_MAX);
+  if (!c) return 0;
   snprintf(u, sizeof u, "https://api.trakt.tv/users/me/lists/%ld", id);
-  return disparar(LSTESC_RENOMEAR, id, "PUT", u, c);
+  ok = lstesc_corpo_renomear(c, LSTESC_NOTA_CORPO_MAX, nome) &&
+       disparar(LSTESC_RENOMEAR, id, "PUT", u, c);
+  free(c);
+  return ok;
 }
 
 int lstesc_apagar(long id) {

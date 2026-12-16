@@ -167,7 +167,7 @@ static const Cap CAP[N20_NCAP] = {
 
 // ------------------------------------------------------------------ estado
 static int aberto, decidido, novo, pedido, essencial, devForcado = -1;
-static int lista[N20_NCAP + 3], nLista, idx, prevIdx = -1;
+static int lista[N20_NCAP + 3], nLista, idx;
 static int est[N20_NCAP];
 static int focoHero, focoCap, focoFim, saindo, focoSair;
 static float entrada, troca = 1.0f, trocaMs = 160.0f;
@@ -1030,15 +1030,12 @@ static void irPara(int i) {
   if (i < 0) i = 0;
   if (i >= nLista) i = nLista - 1;
   if (i == idx) return;
+  idx = i;
   if (ajustes_animacoes_reduzidas()) {
-    prevIdx = -1;
-    idx = i;
     trocaMs = 160.0f;
     troca = 1.0f;
   } else {
-    prevIdx = idx;
-    idx = i;
-    trocaMs = (troca < 1.0f) ? (troca * 160.0f) : 0.0f;
+    if (troca >= 1.0f) trocaMs = 0.0f;
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
   }
   focoFim = 0;
@@ -1081,7 +1078,6 @@ int  novidades20_disponivel(int c, int item) {
 void novidades20_ir(int t) {
   if (t >= 0 && t < nLista) {
     idx = t;
-    prevIdx = -1;
     trocaMs = 160.0f;
     troca = 1.0f;
     focoFim = 0;
@@ -1115,7 +1111,6 @@ void novidades20_abrir(int n) {
   novo = n ? 1 : 0;
   essencial = 0;
   idx = 0;
-  prevIdx = -1;
   montarLista();
   idx = 0;
   memset(est, 0, sizeof est);
@@ -1124,18 +1119,7 @@ void novidades20_abrir(int n) {
   trocaMs = 160.0f;
   troca = 1.0f;
   memset(&sairP5, 0, sizeof sairP5);
-  if (ajustes_animacoes_reduzidas()) {
-    telaP5.estado = M21_ABERTO;
-    telaP5.p = 1.0f;
-    telaP5.veuA = 1.0f;
-    telaP5.alfaConteudo = 1.0f;
-    telaP5.formaA = 1.0f;
-    telaP5.curRect = telaP5.destino;
-    telaP5.curRaio = 0.0f;
-    entrada = 1.0f;
-  } else {
-    entrada = 0.0f;
-  }
+  entrada = telaP5.alfaConteudo;
 #ifdef NV_TOUCH_UI
   telefonecartao_limpar(&n20Telefone);
 #endif
@@ -1200,15 +1184,6 @@ static void abrirSair(void) {
   saindo = 1;
   focoSair = 0;
   sairBlurCapturado = 0;
-  if (ajustes_animacoes_reduzidas()) {
-    sairP5.estado = M21_ABERTO;
-    sairP5.p = 1.0f;
-    sairP5.veuA = 1.0f;
-    sairP5.alfaConteudo = 1.0f;
-    sairP5.formaA = 1.0f;
-    sairP5.curRect = dest;
-    sairP5.curRaio = (float)NV_R_ISLAND;
-  }
 }
 
 static void fecharSair(void) {
@@ -1450,14 +1425,12 @@ void novidades20_atualizar(float dt, Uint32 agora) {
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
-    prevIdx = -1;
     miniCruza = 1.0f;
     return;
   }
   if (troca < 1.0f) {
     trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
-    if (troca >= 1.0f) prevIdx = -1;
   }
   if (miniCruza < 1.0f) {
     miniCruza += dt / 0.16f;
@@ -2102,7 +2075,7 @@ static void dialogo(void) {
 
     float bw = (pw - MODAL21_BOTAO_GAP) * 0.5f;
     float by = d.y + d.h - 44.0f - MODAL21_BOTAO_H;
-    static const char *const R[2] = { "Continuar", "Sair assim mesmo" };
+    static const char *const R[2] = { "Ficar", "Sair assim mesmo" };
     for (int i = 0; i < 2; i++) {
       float bx = px + (float)i * (bw + MODAL21_BOTAO_GAP);
       modal21_botao((GfxRect){ bx, by, bw, MODAL21_BOTAO_H },
@@ -2240,7 +2213,7 @@ static void n20DesenharTelefone(void) {
   n20TelefoneConteudo(n20Telefone.corpo.x, n20Telefone.corpo.y - n20Telefone.offset, n20Telefone.corpo.w, a);
   gfx_sem_recorte();
   if (saindo) {
-    static const char *const R[2] = { "Continuar", "Sair assim mesmo" };
+    static const char *const R[2] = { "Ficar", "Sair assim mesmo" };
     for (int i = 0; i < 2; i++) telefonecartao_botao(&n20Telefone, i, R[i], focoSair == i, ptSairFoco, ptSairOk, 0, a);
   } else if (t == N20_HERO) {
     static const char *const R[3] = { "Começar o guia", "Só o que muda", "Ver depois" };
@@ -2301,11 +2274,8 @@ void novidades20_desenhar(Uint32 agora) {
     int recortado = (telaP5.estado != M21_ABERTO);
     GfxRecorteAnt rec = { 0 };
     if (recortado) rec = modal21_p5_recorte_iniciar(&telaP5);
-    if (prevIdx >= 0 && prevIdx < nLista && troca < 1.0f) {
-      float aA = a * anim_clamp(2.0f * (1.0f - troca), 0.0f, 1.0f);
-      float aB = a * troca;
-      desenharTelaIdx(prevIdx, aA, 1, 1);
-      desenharTelaIdx(idx, aB, 1, 0);
+    if (troca < 1.0f) {
+      desenharTelaIdx(idx, a * troca, 1, 0);
       if (!sairVis) desenhaRelogioAvatarEm(1850.0f, 66.0f, a);
     } else {
       desenharTelaIdx(idx, a, sairVis, 0);

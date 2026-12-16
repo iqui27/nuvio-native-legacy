@@ -1463,8 +1463,10 @@ void atualizacao_atualizar(float dt, Uint32 agora) {
       foco = focoInicialEstado(est);
     }
     if (aberto || atP5.estado != M21_FECHADO) {
+      int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
       int uv = uEstadoVisual(est, etapaDe(est, passo));
-      if (estVisualAnt >= 0 && uv != estVisualAnt) crossfadeMs = 0.0f;
+      if (estVisualAnt >= 0 && uv != estVisualAnt)
+        crossfadeMs = red ? (float)AT_CROSSFADE_MS : 0.0f;
       estVisualAnt = uv;
       if (atP5.estado == M21_ABERTO) {
         float alt = alturaFolhaF03(est, pct);
@@ -1499,7 +1501,9 @@ void atualizacao_atualizar(float dt, Uint32 agora) {
   }
   if (dt > 0.05f) dt = 0.05f;
   modal21_p5_atualizar(&atP5, dt);
-  if (crossfadeMs < (float)AT_CROSSFADE_MS) {
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+    crossfadeMs = (float)AT_CROSSFADE_MS;
+  } else if (crossfadeMs < (float)AT_CROSSFADE_MS) {
     crossfadeMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     if (crossfadeMs > (float)AT_CROSSFADE_MS) crossfadeMs = (float)AT_CROSSFADE_MS;
   }
@@ -1658,7 +1662,7 @@ void atualizacao_desenhar(Uint32 agora) {
 
   int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   float cfA = modal21_crossfade(crossfadeMs, (float)AT_CROSSFADE_MS, red);
-  float visA = ca * (0.35f + 0.65f * cfA);
+  float visA = ca * cfA;
 
   const char *ver = tagNova[0] ? tagNova : NV_VERSAO;
   float x = box.x + AT_PADX;

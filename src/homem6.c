@@ -5,6 +5,7 @@
 // a capa do Rico vai de 256 a 276, o logo nao cresce), entao o desenho
 // interpola entre as duas pela mola do foco em vez de escalar o repouso.
 #include "homem6.h"
+#include "botoes.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
@@ -13,6 +14,7 @@
 #include "text.h"
 #include "anos.h"
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef NV_TOUCH_UI
@@ -79,6 +81,10 @@ static void veu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsig
 
 // --- quando o M6 vale --------------------------------------------------------
 int m6_ativo(void) {
+  // EXPERIMENTO (dono, 14/12/2026): Home volta a abrir como na 2.0.8 (hero
+  // grande, fileiras empurram a hero). A M6 fica desligada enquanto
+  // comparamos ao vivo.
+  if (getenv("NUVIO_M6") == NULL) return 0;
   // Desktop e telefone tem as proprias composicoes; o M6 e da TV (10 pes).
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_TOUCH_UI
@@ -1097,7 +1103,7 @@ void m6_hero_coluna(const M6Hero *h) {
   // Reserva as duas linhas mesmo durante a chegada da sinopse. A troca
   // de item, logo ou foco nao desloca nenhuma das linhas da coluna.
   const float gap = 16.0f, logoH = 120.0f, metaH = 27.0f, notaH = 23.0f;
-  const float botaoH = 56.0f, sinH = 56.0f;
+  const float botaoH = NV_HERO_BOTAO_COMPACTO_H, sinH = 56.0f;
   const float yBotao = h->base - botaoH;
   const float ySin = (h->semBotao ? h->base : yBotao - gap) - sinH;
   float y = ySin - notaH - metaH - logoH - 3.0f * gap;
@@ -1129,25 +1135,20 @@ void m6_hero_coluna(const M6Hero *h) {
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
               canalI(NV_C_GLASS_FG_88, 8), x, ySin, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
   if (h->semBotao) return;
-  // View title: pilula 269x56 $glass-chip em repouso; em foco (ORRNq) $accent + $accent-ink + $accent-glow.
-  GfxRect bt = { x, yBotao, 269.0f, botaoH };
+  // View title como na 2.0.8: a MESMA pilula primaria do resto do app
+  // (botao_superficie + TXT_DET_BOTAO), largura pelo rotulo + 38 px de cada
+  // lado e altura NV_HERO_BOTAO_COMPACTO_H. Nada de tamanho fixo copiado da
+  // prancha (dono, 14/12/2026).
+  const char *rot = i18n("Ver título");
+  TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
+  GfxRect bt = { x, yBotao, (float)lb.w + 38.0f * 2, botaoH };
   if (h->focoBotao) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    unsigned glowA = (unsigned)((float)(NV_C_ACCENT_GLOW & 255u) * a + 0.5f);
-    unsigned glow = ((unsigned)(ar * 255.0f + 0.5f) << 24) |
-                    ((unsigned)(ag * 255.0f + 0.5f) << 16) |
-                    ((unsigned)(ab * 255.0f + 0.5f) << 8) | glowA;
-    gfx_sombra_caixa(bt, NV_R_PILL, 0.0f, (float)NV_SP_BUTTONS, (float)NV_SP_COLUMNS, glow);
-    gfx_cor(bt, 0.5f, ar, ag, ab, a);
-    unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
-    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), ink);
-    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+    int tb = botao_superficie(bt, 1.0f, a);
+    lb = txt_linha(TXT_DET_BOTAO, rot, tb, tb, tb, 255);
   } else {
-    corTok(bt, NV_R_PILL, NV_C_GLASS_CHIP, a);
-    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
-    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+    gfx_vidro_folha(bt, 0.5f, a);
   }
+  txt_desenhar_alpha(lb, bt.x + (bt.w - (float)lb.w) * 0.5f, bt.y + (bt.h - (float)lb.h) * 0.5f, a);
 }
 
 static M6SocialPonte m6Social;

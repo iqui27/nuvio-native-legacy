@@ -783,7 +783,7 @@ typedef enum {
   AJ_MENU_CARTAZ,      // Device-local, append-only: 0 On (default, enriched card), 1 Off (side list only).
   AJ_TITULO_FIL,       // #205: titulo das fileiras da Home, 0 Classico, 1 Ilha, 2 Editorial, 3 Acento; local, append-only
   AJ_VIDRO_QUALIDADE,  // glass quality: 0 Automatica (frost + governor), 1 Desempenho (smoked, no blur), 2 Alta (frost); local, append-only
-  AJ_FUNDO_DIN,        // #205: fundo da Dinamica, 0 = Cinza, 1 = Cor, 2 = Imersivo, 3 = Cinza escuro; local, append-only
+  AJ_FUNDO_DIN,        // #205: fundo da Dinamica, 0 = Cinza, 1 = Cor, 2 = Imersivo, 3 = Cinza escuro, 4 = Brilho; local, append-only
   AJ_FUNDO_DIN_COR,    // #205: a cor do fundo "Cor" (indice de FUNDO_DIN_TEMA); local, append-only
   AJ_ESCALA_TEXTO,     // text and component scale (gfx.h): 85/90/100/110/120/130%, default 100%; local, append-only
   // MEMORIA DA FONTE (dono, 15-16/10/2026). Prefer Binge Group (a escolha a
@@ -1075,7 +1075,7 @@ static const char *V_TITULO_FIL[] = { "Clássico", "Ilha", "Editorial", "Acento"
 static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
-static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro" };
+static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
 // matiz. Sem o Branco (o fundo e escuro) e sem os dinamicos. Os nomes sao os
 // de V_TEMA, ja traduzidos; o indice gravado e o desta lista (append-only).
@@ -2205,7 +2205,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Menu de contexto enriquecido", V_LIGA, 2),              // local: menuCartazLocal
   ESC("Título das fileiras", V_TITULO_FIL, 4),   // local: rowTitleStyleLocal
   ESC("Qualidade do vidro", V_VIDRO_QUALIDADE, 3),   // local: vidroQualidadeLocal
-  ESC("Fundo da Dinâmica", V_FUNDO_DIN, 4),                  // local: fundoDinamicaLocal
+  ESC("Fundo da Dinâmica", V_FUNDO_DIN, 5),                  // local: fundoDinamicaLocal
   ESC("Cor do fundo", V_FUNDO_DIN_COR, 17),                  // local: fundoDinamicaCorLocal
   ESC("Escala de texto e componentes", V_ESCALA_TEXTO, 6),   // local: escalaTextoLocal
   ESC("Preferir o mesmo grupo de fonte", V_LIGA, 2),          // local: fonteGrupoLocal
@@ -3151,6 +3151,15 @@ static int valor[] = {
   1, /* Sort like the addons: Off */
   1, /* Sincronia por audio em rede movel: Off */
 };
+// S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
+// mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
+// o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
+// tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
+static struct { int ativo, depois; time_t quando; } ajSenseMarca[AJ_N];
+static int ajSenseMarcaValor(int op) {
+  return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
+}
+
 static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
   0,
@@ -3453,7 +3462,7 @@ static void triFocar(int op);
 static void triIniciar(void);
 // Pedido do cartao de novidades ("Experimentar a cor viva"): a proxima
 // abertura pousa na linha da cor, dentro de Aparencia (ver ajustes_iniciar).
-static int abrirNaCor, abrirNaFonte, abrirNoLayout, abrirNoVidro, abrirNoTrakt, abrirNaEspera, abrirFileiras, abrirNoGosto;
+static int abrirNaCor, abrirNaFonte, abrirNoLayout, abrirNoVidro, abrirNoTrakt, abrirNaEspera, abrirFileiras, abrirNoGosto, abrirNaPermissao;
 void ajustes_abrir_na_cor(void) { abrirNaCor = 1; }
 void ajustes_abrir_na_fonte(void) { abrirNaFonte = 1; }
 void ajustes_abrir_fileiras(void) { abrirFileiras = 1; }
@@ -3461,6 +3470,8 @@ void ajustes_abrir_no_layout(void) { abrirNoLayout = 1; }
 void ajustes_abrir_no_vidro(void) { abrirNoVidro = 1; }
 void ajustes_abrir_no_trakt(void) { abrirNoTrakt = 1; }
 void ajustes_abrir_no_gosto(void) { abrirNoGosto = 1; ajustes_abrir_opcao(AJ_FAROL_RECOMENDAR); }
+/* D8-02: "Rever permissao" cai no item "So nesta TV" do mesmo painel. */
+void ajustes_abrir_na_permissao_sense(void) { abrirNaPermissao = 1; ajustes_abrir_opcao(AJ_FAROL_LLM_SO_ESTA_TV); }
 void ajustes_abrir_no_estilo_pagina(void) { ajustes_abrir_opcao(AJ_PAGINA_ESTILO); }
 void ajustes_abrir_na_espera_fonte(void) { abrirNaEspera = 1; }
 static int abrirNoGuia, guiaDaNovidades, pediuNovidades;
@@ -3704,6 +3715,7 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
+void ajustes_abrir_no_simkl(void) { ajustes_abrir_opcao(AJ_SIMKL); }
 
 
 // Rotulo da fonte do destaque (fil_hero_fonte). Definida junto da folha de
@@ -4230,15 +4242,13 @@ int ajustes_nota_fonte(int pos) {
   return notaFontes[0] < 0 ? nf_na_posicao_ord(pos, valor[AJ_NT_ORDEM] == 1) : notaFontes[pos];
 }
 int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v <= 2 ? v : 1; }
-float ajustes_escala_texto(void) {
-  static const float F[] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
-  int v = valor[AJ_ESCALA_TEXTO];
-  return v >= 0 && v < 6 ? F[v] : 1.0f;
-}
-float ajustes_tamanho_ui(void) {
-  int v = valor[AJ_TAMANHO_UI];
-  return ui_size_choice(v, v == UI_SIZE_AUTO ? tamanhoUiAutomatico() : 1.0f);
-}
+// SEM ESCALA (dono, 14/12/2026): "temos que tirar a escala de todo app". A
+// interface e o texto sao desenhados sempre a 100%; o Tamanho da interface
+// (inclusive o Automatico pelo tamanho do painel) e a Escala do texto saem
+// dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
+// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
+float ajustes_escala_texto(void) { return 1.0f; }
+float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {
@@ -4255,9 +4265,9 @@ static float ajEscalaBase(void) {
 #ifdef AJUSTES_TESTE
   if (ajEscalaTestePct) return ajEscalaTestePct / 100.0f;
 #endif
-  float s = v >= 0 && v < 3 ? F[v] : 1.0f;
-  if (gfx_escala_ui_base() < 1) s *= gfx_escala_ui_base();
-  return s;
+  // Sem escala de usuario (dono, 14/12/2026): o painel de Ajustes fica a 100%.
+  (void)F; (void)v;
+  return 1.0f;
 }
 float ajustes_tamanho_ajustes(void) {
   float s = ajEscalaBase() * gfx_escala_txt();
@@ -4593,7 +4603,7 @@ const char *ajustes_palco_fundo_rotulo(int modo) {
 int ajustes_titulo_fil(void) { int v = valor[AJ_TITULO_FIL]; return v >= 0 && v <= 3 ? v : 0; }
 int ajustes_abertura_estilo(void) { return valor[AJ_ABERTURA_ESTILO] == 1; }   // 0 Centro (A3), 1 Canto (B3)
 int ajustes_menu_cartaz_simples(void) { return valor[AJ_MENU_CARTAZ] == 1; }
-int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 3 ? v : 0; }
+int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 4 ? v : 0; }
 void ajustes_fundo_din_cor(float rgb[3]) {
   int v = valor[AJ_FUNDO_DIN_COR];
   if (v < 0 || v >= FUNDO_DIN_N_COR) v = FUNDO_DIN_COR_PADRAO;   // arquivo de outra versao
@@ -9150,6 +9160,7 @@ int ajustes_iniciar(void) {
   if (abrirNoVidro) { abrirNoVidro = 0; focarOpcao(AJ_VIDRO); }
   if (abrirNoTrakt) { abrirNoTrakt = 0; focarOpcao(AJ_TRAKT); }
   if (abrirNoGosto) { abrirNoGosto = 0; focarOpcao(AJ_FAROL_RECOMENDAR); }
+  if (abrirNaPermissao) { abrirNaPermissao = 0; focarOpcao(AJ_FAROL_LLM_SO_ESTA_TV); }
   // #202: o OK da explicacao de espera na ilha do player cai na linha que manda
   // nela, dentro de Fontes e addons > Escolha da fonte.
   if (abrirNaEspera) { abrirNaEspera = 0; focarOpcao(AJ_FONTE_PRAZO); }
@@ -10116,6 +10127,7 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
+    if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026) */
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
@@ -10808,7 +10820,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";
     case AJ_TELA_ABERTURA: return "Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.";
     case AJ_TITULO_FIL: return "Como o título de cada fileira da Home aparece. Clássico (padrão): só o texto. Ilha: numa pílula de vidro. Editorial: com uma linha de categoria acima. Acento: com um ponto de destaque. Vale só nesta TV.";
-    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza (padrão): o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo.";
+    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza (padrão): o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo. Brilho: quase preto com um brilho da cor da arte atrás das fileiras.";
     case AJ_PALCO_FUNDO: return "Palco na Moderna e na Dinâmica (Apple TV), com artes de fundo, nunca o cartaz. Cortina (padrão): arte à direita com o logo; Aura: arte desfocada; Tríptico: três artes; Monumento: arte no tom do app; Preto: só cartazes e ficha; Como está: destaque completo; Só arte: sem texto no topo. Sem arte de fundo, usa Preto. Só neste aparelho.";
     case AJ_FUNDO_DIN_COR: return "A cor do fundo da Dinâmica, escurecida para o texto continuar legível. Vale só nesta TV.";
     case AJ_ABERTURA_ESTILO: return "Como a tela de abertura se organiza. Centro (padrão): o logo no meio e o anel de progresso embaixo dele. Canto: o logo no canto inferior esquerdo, com o anel pequeno embaixo dele. Vale só nesta TV.";
@@ -10969,6 +10981,21 @@ static const char *ajudaOpcaoTv(int op) {
 static const char *ajudaOpcao(int op) {
   const char *base = ajudaOpcaoBase(op);
   static char b[2048];
+  { int m = ajSenseMarcaValor(op);
+    if (m == 1) {
+      char hm[16] = "";
+      struct tm tmv;
+      time_t q = ajSenseMarca[op].quando;
+      if (localtime_r(&q, &tmv)) strftime(hm, sizeof hm, "%H:%M", &tmv);
+      snprintf(b, sizeof b, "%s\n", i18n(base));
+      snprintf(b + strlen(b), sizeof b - strlen(b), i18n("O Sense mudou este valor em «Avaliar TV», hoje às %s."), hm);
+      return b;
+    }
+    if (m == 2) {
+      snprintf(b, sizeof b, "%s\n%s", i18n(base),
+               i18n("Você mudou este valor depois do Sense. «Desfazer tudo» não volta este ajuste."));
+      return b;
+    } }
   // O endereco da pagina vai junto da ajuda, ao vivo (muda com o IP da TV).
   if (op == AJ_LOG_REDE && logrede_url()[0]) {
     snprintf(b, sizeof b, "%s\n%s", i18n(base), logrede_url());
@@ -14164,7 +14191,7 @@ static void desenhaSuperficie(GfxRect r, float raio, float f, float a) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (ar > 0.97f && ag > 0.97f && ab > 0.97f) { ar = 0.933f; ag = 0.949f; ab = 0.98f; }
-  gfx_cor(r, raio, 0.090f, 0.106f, 0.137f, a);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_HOME21_C_171B23), a);
   if (f > 0.01f) {
     gfx_cor(r, raio, ar, ag, ab, f * a);
     gfx_anel_fora(r, raio, 4, 2, 0.82f, 0.87f, 0.98f, f * a);
@@ -14187,7 +14214,7 @@ static void desenhaInterruptor(float xDir, float y, float h, int ligado,
   if (ligado) {
     int ct;
     if (emFoco) { float c = tf / 255.0f; gfx_cor(pill, 0.5f, c, c, c, a); ct = tf > 128 ? 20 : 240; }
-    else        { gfx_cor(pill, 0.5f, 0.86f, 0.865f, 0.88f, a); ct = 20; }
+    else        { gfx_cor(pill, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_DBDDE0), a); ct = 20; }
     t = txt_linha(TXT_CAPTION, i18n("Ligado"), ct, ct, ct, 255);
   } else {
     float c = emFoco ? tf / 255.0f : 0.72f;
@@ -14286,6 +14313,12 @@ static void desenhaLinha(int item, float y, float f, float dx, float aPag) {
         txt_desenhar_alpha(chv, xDir - chv.w,
                            vy + (val.h - chv.h) * 0.5f - 2.0f, aTexto);
       desenhaValorLinha(val, fv, valorDir - val.w, y, vy, cv, aTexto);
+      // S-19: a marca do Sense antes do valor que o pacote aplicou.
+      if (ajSenseMarcaValor(op) == 1) {
+        GfxRect mk = { valorDir - val.w - 26.0f, y + (AJ_LINHA_H - 16.0f) * 0.5f, 16.0f, 16.0f };
+        if (!gfx_sense_fluxo(mk, 8.0f, 2.0f, 1, aTexto))
+          gfx_cor(mk, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), aTexto);
+      }
     }
   }
 
@@ -14294,7 +14327,7 @@ static void desenhaLinha(int item, float y, float f, float dx, float aPag) {
   txt_desenhar_alpha(rot, linha.x + AJ_PAD, y + (AJ_LINHA_H - rot.h) * 0.5f, aTexto);
   if (uxDiferente(op) && rot.w + cauda + AJ_PAD * 2 + 48 < linha.w) {
     gfx_cor((GfxRect){linha.x + AJ_PAD + rot.w + 12, y + AJ_LINHA_H * 0.5f - 3, 6, 6},
-            0.5f, 0.56f, 0.65f, 0.80f, aTexto);
+            0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8FA6CC), aTexto);
   }
   // A MARCA AO LADO DO TITULO: "Dolby Vision" e "Dolby Atmos" mostram o logo
   // que a opcao liga. Fica depois do texto, centrada na linha, e so entra se
@@ -14405,7 +14438,7 @@ static void desenhaIndice(void) {
   int j;
   for (j = 0; j < nSecoes + 2; j++) {
     if (j == 2) {
-      gfx_cor((GfxRect){AJ_IDX_X + 14, y + 6, AJ_IDX_W - 28, 1}, 0, 0.16f, 0.18f, 0.22f, 1);
+      gfx_cor((GfxRect){AJ_IDX_X + 14, y + 6, AJ_IDX_W - 28, 1}, 0, GFX_TOK_RGB(NV_C_HOME21_C_292E38), 1);
       y += 24;
     }
     int selecionado = j == uxIndice, foco = selecionado && focoIndice;
@@ -14414,7 +14447,7 @@ static void desenhaIndice(void) {
     GfxRect r = { AJ_IDX_X, y, AJ_IDX_W, AJ_IDX_H };
     float c = foco ? (focoEscuro() ? 0.10f : 1.0f) : selecionado ? 0.94f : 0.67f;
     if (foco) desenhaSuperficie(r, 0.20f, 1, 1);
-    else if (selecionado) gfx_cor(r, 0.20f, 0.114f, 0.145f, 0.204f, 1);
+    else if (selecionado) gfx_cor(r, 0.20f, GFX_TOK_RGB(NV_C_HOME21_C_1D2534), 1);
     gfx_icone((GfxRect){r.x + 14, y + 13, 28, 28}, icone, c, c, c, 1);
     TxtLinha t = txt_linha_corta(TXT_CAPTION, titulo, (int)(c * 255), (int)(c * 255), (int)(c * 255), 255, r.w - 66);
     txt_desenhar(t, r.x + 54, y + (r.h - t.h) * 0.5f);
@@ -15694,6 +15727,12 @@ static int ajSenseTransacao(const AjSensePacote *p, int desfazer) {
   if (!gravarArquivoVetor(cand)) return 0;
 
   memcpy(valor, cand, sizeof valor);
+  for (i = 0; i < p->n; i++) {
+    int ajIdx = ajSenseOpParaAj(p->itens[i].op, NULL);
+    ajSenseMarca[ajIdx].ativo = !desfazer;
+    ajSenseMarca[ajIdx].depois = p->itens[i].depois;
+    ajSenseMarca[ajIdx].quando = time(NULL);
+  }
   ajSenseGen++;
   dados_marcar_sujo(0);
   ajOrigem = AJLOG_AJUSTES;

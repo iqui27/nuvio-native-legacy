@@ -12,6 +12,9 @@ import {
   perfilInfantilNoBanco,
   tmdbGet,
 } from "./farol-busca.js";
+import { executarLlm } from "./ia-cliente.js";
+import { ambienteRuntime, resolverConfigRuntime } from "./ia-config.js";
+import { registrarTelemetria } from "./ia-telemetria.js";
 
 export const FAROL_ASSISTENTE_CORPO_MAX = 12 * 1024;
 export const FAROL_ASSISTENTE_FRASE_MAX = 240;
@@ -751,67 +754,8 @@ async function enriquecerBlocosTmdb(env, resp, pedido, fetchFn) {
   return resp;
 }
 
-async function chamarLlmAssistente(cfg, pedido, fetchFn) {
-  const carga = JSON.stringify({
-    frase: pedido.frase,
-    idioma: pedido.idioma,
-    tela: pedido.tela,
-    titulo_atual: pedido.tituloAtual,
-    generos: pedido.generos,
-    historico: pedido.historico,
-    listas: pedido.listas,
-    ...(pedido.restricoes ? { restricoes: pedido.restricoes } : {}),
-  });
-  let headers, body;
-  if (cfg.provedor === "openai") {
-    headers = { authorization: `Bearer ${cfg.chave}`, "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      temperature: 0.2,
-      max_tokens: 700,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: PROMPT_SISTEMA },
-        { role: "user", content: carga },
-      ],
-    });
-  } else if (cfg.provedor === "anthropic") {
-    headers = { "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      max_tokens: 700,
-      temperature: 0.2,
-      system: PROMPT_SISTEMA,
-      messages: [{ role: "user", content: carga }],
-    });
-  } else {
-    headers = { "x-goog-api-key": cfg.chave, "content-type": "application/json", "user-agent": UA };
-    body = JSON.stringify({
-      systemInstruction: { parts: [{ text: PROMPT_SISTEMA }] },
-      contents: [{ role: "user", parts: [{ text: carga }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 700, responseMimeType: "application/json" },
-    });
-  }
-  let r;
-  try {
-    r = await fetchFn(cfg.url, { method: "POST", headers, body, signal: AbortSignal.timeout(PRAZO_REDE_MS) });
-  } catch {
-    return { ok: false, status: 502 };
-  }
-  if (!r?.ok) return { ok: false, status: 502 };
-  let d;
-  try { d = await r.json(); } catch { return { ok: false, status: 422 }; }
-  const txt = cfg.provedor === "openai"
-    ? d?.choices?.[0]?.message?.content
-    : cfg.provedor === "anthropic"
-      ? (d?.content?.find?.((b) => b?.type === "text")?.text ?? d?.content?.[0]?.text)
-      : d?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (typeof txt !== "string") return { ok: false, status: 422 };
-  return validarRespostaAssistente(txt, pedido.infantil);
-}
-
 export async function rotaFarolAssistente(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     if (!env?.FAROL_SAL) return erro("farol sem configuracao", 503);
     const infantilBanco = await perfilInfantilNoBanco(env, String(quem?.id || ""));
@@ -842,6 +786,17 @@ export async function rotaFarolAssistente(env, quem, corpo, h, limitar, fetchFn 
       const j = Math.floor(t / jan);
       if (await limitar(env, chave, max, jan, t)) { debitos.push([chave, j]); continue; }
       await devolver([[chave, j]]);
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: ambienteRuntime(env),
+        recurso: "farol_assistente",
+        provedor: "nenhum",
+        modelo: "cota",
+        status: "erro",
+        erro_codigo: "cota_excedida",
+        latencia_ms: 0,
+        unit_type: "none",
+      });
       return erro("limite diario", 429);
     }
 
@@ -849,16 +804,55 @@ export async function rotaFarolAssistente(env, quem, corpo, h, limitar, fetchFn 
     let origem = "local";
     let llm_status = !bloqueiaLlm && llmLigado(env) ? 503 : 200;
     let payload = null;
-    const cfg = configurarLlm(env);
+    const cfg = await resolverConfigRuntime(env, "farol_assistente");
+    const inicioLocalMs = Date.now();
     if (!bloqueiaLlm && cfg.ok) {
-      const res = await chamarLlmAssistente(cfg, pedido, fetchFn);
+      const carga = JSON.stringify({
+        frase: pedido.frase,
+        idioma: pedido.idioma,
+        tela: pedido.tela,
+        titulo_atual: pedido.tituloAtual,
+        generos: pedido.generos,
+        historico: pedido.historico,
+        listas: pedido.listas,
+        ...(pedido.restricoes ? { restricoes: pedido.restricoes } : {}),
+      });
+      const res = await executarLlm({
+        env,
+        ctx,
+        cfg,
+        recurso: "farol_assistente",
+        sistema: PROMPT_SISTEMA,
+        usuario: carga,
+        temperature: 0.2,
+        maxTokens: cfg.modo === "admin" ? cfg.max_tokens : 700,
+        jsonMode: true,
+        validar: (txt) => validarRespostaAssistente(txt, pedido.infantil),
+        agora,
+        fetchFn,
+      });
       llm_status = res.status;
       if (res.ok) {
         origem = "llm";
-        payload = res.dados;
+        payload = res.validado.dados;
       }
     }
-    if (!payload) payload = responderLocalAssistente(pedido);
+    if (!payload) {
+      payload = responderLocalAssistente(pedido);
+      registrarTelemetria(env, ctx, {
+        ts: t,
+        ambiente: cfg.ambiente || ambienteRuntime(env),
+        recurso: "farol_assistente",
+        provedor: "local",
+        modelo: "regras-locais",
+        status: bloqueiaLlm ? "ok" : "fallback",
+        erro_codigo: null,
+        latencia_ms: Math.max(0, Date.now() - inicioLocalMs),
+        cache_hit: 0,
+        fallback_used: bloqueiaLlm ? 0 : 1,
+        unit_type: "none",
+      });
+    }
     const final = await enriquecerBlocosTmdb(env, payload, pedido, fetchFn);
     return json({ ok: 1, origem, llm_status, ...final });
   } catch {

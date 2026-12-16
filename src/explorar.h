@@ -7,6 +7,7 @@
 
 #include <SDL2/SDL.h>
 #include "mapa.h"
+#include "gfx.h"
 
 void explorar_iniciar(void);
 // Comeca a toca no titulo `o` (o circular "Explorar" da pagina do titulo).
@@ -30,6 +31,12 @@ void explorar_desenhar(Uint32 agora);
 // Flags de navegacao no mesmo contrato das outras telas: a leitura consome o
 // pedido, evitando reabrir o detalhe ou a barra lateral em todos os quadros.
 int explorar_quer_sair(void);
+// F-04/F-05: os resultados do Sense tem a barra no topo (48,48); a pilula do
+// menu nao aparece por cima deles.
+int explorar_resultados_ativos(void);
+// F-04: abre a resposta de titulos pronta na ilha como resultado do Explorar;
+// `origem` e a pilula da ilha (vira a barra em 465 ms).
+void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRect origem);
 int explorar_pediu_relogio(void);
 int explorar_pediu_abrir(int *indice);
 int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio);

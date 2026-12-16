@@ -187,6 +187,9 @@ int  ilha_esperando(void);
 #define ILHA_ACAO_CHAVE "acao-aviso"
 void ilha_acao(const char *icone, const char *texto, int tipo, const char *poster,
                const GfxRect *de, const IlhaModal *modal);
+// Prazo do PROXIMO ilha_acao em ms (0 = os 6 s de sempre); vale uma vez.
+// Sense F-02: a fileira renovada fica 10 s com o Desfazer.
+void ilha_acao_prazo(unsigned ms);
 
 // ATIVIDADE em andamento: chame A CADA QUADRO enquanto durar; sem renovacao
 // por ~0,4 s ela sai sozinha. `progresso` de 0 a 1, ou < 0 quando nao ha numero.
@@ -244,6 +247,9 @@ void ilha_ancorar(float x, float y, int daDireita);
 // Aplica a escolha de Ajustes (Posicao do relogio) ao quadro: chamar antes de
 // ilha_desenhar. `guia` = 1 na tela do Guia (titulo a esquerda: vai a direita).
 void ilha_posicionar(int guia);
+// O retangulo do relogio em repouso (sem mudar o estado da ilha): destino do
+// recolhimento da Dock no Ask Sense e caixa da escuta compacta.
+GfxRect ilha_relogio_repouso(void);
 
 void ilha_desenhar(Uint32 agora);
 // Material sólido da Ilha de TV. Raio em fração da altura e expansão de 0 a 1.
@@ -288,6 +294,10 @@ int  ilha_cartao_na_tela(void);
 
 // O MODAL. Abrir pega o cartao que a pilula mostra; Voltar recolhe para ela.
 int  ilha_modal_abrir(void);
+// Abre o modal do aviso que a pilula mostra agora (o mesmo do AZUL/OK nela):
+// a tela que acabou de postar a acao pede a confirmacao com Desfazer pelo OK
+// dela (Explorar Para agora: "OK Abrir confirmacao" nos 6 s). 0 = sem aviso.
+int  ilha_aviso_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
 int  ilha_modal_teste_foco(void);

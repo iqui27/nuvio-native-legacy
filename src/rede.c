@@ -2090,8 +2090,11 @@ static void v4VigiaPegar(void *c, CancelVigia *v) {
 // performTmdb/performTmdbCv. A marca e do host DO URL DO PEDIDO: um
 // redirecionamento que a libcurl segue internamente herda a familia desta
 // tentativa, como sempre.
+extern int roteiro_sem_rede(void) __attribute__((weak));
+#define RT_SEM_REDE() (roteiro_sem_rede && roteiro_sem_rede())
 static int performV4Interno(void *c, const char *url, CancelVigia *v) {
   CancelVigia local;
+  if (RT_SEM_REDE()) return 7; /* CURLE_COULDNT_CONNECT: roteiro "semrede" */
   unsigned long t0 = redeAgoraMs();
   unsigned long agora, prazoMs = redePrazoAtualMs;
   int r, marcado = v4Marcado(url, t0);
@@ -4640,7 +4643,7 @@ RedeTls *rede_tls_abrir(const char *url, int segundos) {
   /* CONNECT_ONLY nao passa pelo multi/vigia: performTmdb removeria a easy
      antes do CURLINFO_LASTSOCKET, e o curl_easy_send/recv do websocket
      precisam dela associada a conexao que o CONNECT_ONLY abriu. */
-  r = tmdbFallback(c, curl_perform(c), url, NULL);
+  r = tmdbFallback(c, RT_SEM_REDE() ? 7 : curl_perform(c), url, NULL);
 #ifdef _WIN32
   if (r == 0 && curl_getinfo) {
     if (curl_getinfo(c, INFO_ACTIVESOCKET, &sock) != 0) sock = INVALID_SOCKET;
@@ -4764,7 +4767,7 @@ int rede_sonda_tls(const char *url) {
       curl_setopt(c, OPT_SSL_VERIFYHOST, (long)2);
       if (i == 0 && discordCa[0]) curl_setopt(c, OPT_CAINFO, discordCa);
     }
-    r[i] = curl_perform(c);
+    r[i] = RT_SEM_REDE() ? 7 : curl_perform(c);
     curl_cleanup(c);
   }
   { char seg[120];

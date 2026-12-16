@@ -218,7 +218,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
 
       novidades20_ir_animado(3);
       novidades20_mini_renders_zerar();
-      desenharCenaNovidades(win, 4, NULL, NULL, vidro);
+      desenharCenaNovidades(win, 12, NULL, NULL, vidro);
       novidades20_mini_renders_zerar();
       desenharCenaNovidades(win, 6, NULL, NULL, vidro);
       assert(novidades20_mini_renders() == 0);
@@ -266,7 +266,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
       ilha_coberta(novidades20_visivel());
       ilha_desenhar(gAg);
       novidades20_atualizar(0.080f, gAg);
-      assert(novidades20_troca_alfa() > 0.45f && novidades20_troca_alfa() < 0.55f);
+      assert(novidades20_troca_alfa() > 0.72f && novidades20_troca_alfa() < 0.83f);
       novidades20_desenhar(gAg);
       ponteiro_desenhar();
       assert(gfx_modal_blur_passadas <= 2);

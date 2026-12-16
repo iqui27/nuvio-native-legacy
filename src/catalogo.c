@@ -1786,6 +1786,7 @@ void cat_apontar_episodio(int indice, int temporada, int episodio) {
 static void aplicarUm(int indice, double posSeg, double durSeg, int temporada, int episodio) {
   itens[indice].progresso = (int)(100.0 * posSeg / durSeg);
   itens[indice].restanteMin = (int)((durSeg - posSeg) / 60.0 + 0.5);
+  itens[indice].restanteSeg = (int)((durSeg - posSeg) + 0.999);
   apontarEpisodio(indice, temporada, episodio);
 }
 
@@ -1908,6 +1909,7 @@ static void apontarEm(CatItem *v, int i, int temporada, int episodio) {
 static void aplicarUmEm(CatItem *v, int i, double posSeg, double durSeg, int temporada, int episodio) {
   v[i].progresso = (int)(100.0 * posSeg / durSeg);
   v[i].restanteMin = (int)((durSeg - posSeg) / 60.0 + 0.5);
+  v[i].restanteSeg = (int)((durSeg - posSeg) + 0.999);
   apontarEm(v, i, temporada, episodio);
 }
 
@@ -1973,6 +1975,7 @@ static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
     if (melhor < 0) continue;
     v[j].progresso   = v[melhor].progresso;
     v[j].restanteMin = v[melhor].restanteMin;
+    v[j].restanteSeg = v[melhor].restanteSeg;
     v[j].retomadoMs  = v[melhor].retomadoMs;
     apontarEm(v, j, v[melhor].temporada, v[melhor].episodio);
     v[j].tvdbEp = v[melhor].tvdbEp;
@@ -2213,6 +2216,7 @@ static void zerarUm(int indice) {
   // a linha "T1, E8 · 16 min" desenhada sobre um card sem barra.
   itens[indice].progresso   = 0;
   itens[indice].restanteMin = 0;
+  itens[indice].restanteSeg = 0;
   itens[indice].temporada   = 0;
   itens[indice].episodio    = 0;
   mudou();
@@ -3076,6 +3080,29 @@ int cat_completar_sinopse(int i, const char *imdb, const char *sinopse,
       snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
     mudou();
     ok = 1;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
+// Ficha curta do Explorar: direcao, generos (quando o item so tem o rotulo do
+// tipo) e a meta com a duracao. So lacunas, identidade sob a mesma trava.
+int cat_completar_ficha(int i, const CatItem *c) {
+  if (!c || !c->imdb[0]) return 0;
+  int ok = 0;
+  catTravar();
+  if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, c->imdb) &&
+      !strcmp(itens[i].tipo, c->tipo)) {
+    if (!itens[i].direcao[0] && c->direcao[0]) {
+      snprintf(itens[i].direcao, sizeof itens[i].direcao, "%s", c->direcao); ok = 1;
+    }
+    if (!strstr(itens[i].genero, " \xc2\xb7 ") && c->genero[0] && strcmp(itens[i].genero, c->genero)) {
+      snprintf(itens[i].genero, sizeof itens[i].genero, "%s", c->genero); ok = 1;
+    }
+    if (!strstr(itens[i].meta, "min") && strstr(c->meta, "min")) {
+      snprintf(itens[i].meta, sizeof itens[i].meta, "%s", c->meta); ok = 1;
+    }
+    if (ok) mudou();
   }
   pthread_mutex_unlock(&pubTrava);
   return ok;

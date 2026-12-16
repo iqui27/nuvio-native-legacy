@@ -75,6 +75,9 @@ typedef struct {
   int juntaAssistido;
 } CtxExtra;
 void ctx_abrir_social(const CatItem *titulo, const CtxExtra *extras, int n);
+// A linha da Dock dona do menu social (Atividade/Avisos): o menu vertical
+// nasce 8 abaixo dela. Rect vazio (w 0) volta ao menu de sempre.
+void ctx_painel_ancora(GfxRect r);
 int  ctx_pediu_extra(void);
 // A LINHA EXPANDIDA DO PAINEL DE SALVOS (dono, 06/10): o menu da lista de Salvos
 // nao flutua — a linha em foco se abre DENTRO do painel (acordeao). ctx_inline_t
@@ -84,6 +87,8 @@ int  ctx_pediu_extra(void);
 // a meta, notas, sinopse e as pilulas de acao, tudo com o alfa `a`.
 // ctx_inline_pedir(1) ANTES de ctx_abrir_salvo liga o modo (so a lista em linhas).
 void  ctx_inline_pedir(int on);
+// 1 (uma vez) quando o "Abrir" das acoes em linha da Dock foi escolhido.
+int   ctx_pediu_abrir_painel(void);
 float ctx_inline_t(void);
 float ctx_estilo_t(void);   // 0..1: abertura da pagina de estilos
 float ctx_inline_altura(float w, float faixaH);
@@ -126,6 +131,25 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B6-01): menu de contexto do cartaz na Biblioteca — sempre solido
+// ($glass-solid), veu 42%, ordem fixa com "Mais assim" focado e "Remover dos
+// Salvos" por ultimo.
+void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B4-07): menu de contexto do titulo dentro de uma lista aberta —
+// sempre solido ($glass-solid), veu 42%, kicker "Na lista · <listaNome>",
+// foco inicial neutro em "Abrir". Com `podeEditar == 0` (lista de terceiros ou
+// somente leitura), omite as acoes de escrita (mover, nota, remover).
+enum {
+  CTX_ITEM_LISTA_NADA = 0,
+  CTX_ITEM_LISTA_ABRIR,
+  CTX_ITEM_LISTA_MOVER,
+  CTX_ITEM_LISTA_NOTA,
+  CTX_ITEM_LISTA_REMOVER
+};
+void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                          GfxRect cartaz, const char *arte, int podeEditar);
+// Consome e devolve uma vez a acao escolhida em B4-07 (CTX_ITEM_LISTA_*).
+int  ctx_pediu_item_lista_acao(void);
 // So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
 // listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
 // da linha do menu: Trakt vinculado, filme ou serie com IMDb.

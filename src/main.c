@@ -21,6 +21,7 @@
 #include "sdlcompat.h"
 #include <SDL2/SDL_image.h>
 #include "gl_compat.h"
+#include "roteiro.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/heap.h>
@@ -2021,6 +2022,7 @@ int main(int argc, char **argv) {
   NV_ETAPA("app_iniciar");
   arranque_etapa("app_iniciar");
   if (!app_iniciar(dirArte)) return 1;
+  roteiro_iniciar();
   arranque_etapa("app_iniciar ok");
   NV_ETAPA("addons/catalogo");
   // Cor viva: a paleta da ultima cena volta ANTES do primeiro quadro, entao
@@ -2171,7 +2173,7 @@ int main(int argc, char **argv) {
 #ifdef NV_TOUCH_UI
   int viewportModo = layout_modo_mobile();
 #endif
-  while (!app_quer_sair()
+  while (!app_quer_sair() && !roteiro_quer_sair()
 #ifdef NV_SINAL_TERMINAR
          && !sinalTerminou
 #endif
@@ -2200,7 +2202,8 @@ int main(int argc, char **argv) {
     // continua desenhada por baixo, mas nao deve reagir ao D-pad.
     passo_quadro();
     NV_PASSO("eventos");
-    while (SDL_PollEvent(&e)) {
+    roteiro_quadro();
+    while (roteiro_evento(&e) || SDL_PollEvent(&e)) {
       NV_PASSO("evento (tecla/janela)");
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {
@@ -2750,6 +2753,7 @@ int main(int argc, char **argv) {
     } else
 #endif
     {
+      roteiro_antes_swap(win);
       SDL_GL_SwapWindow(win);
 #ifdef NV_DESKTOP_MPV
       video_desktop_swap();

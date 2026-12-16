@@ -680,6 +680,44 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_MEDIUM  },   // TXT_PAPEL_T28M
   { 22, PESO_BOLD    },   // TXT_PAPEL_T22B
   { 16, PESO_BOLD    },   // TXT_PAPEL_T16B
+  { 80, PESO_MEDIUM  },   // TXT_SENSE_DIAL
+  { 34, PESO_UI_600  },   // TXT_SENSE_TIT (refs: 600)
+  { 46, PESO_UI_600  },   // TXT_SENSE_HEROI (WKvNe: 46/600)
+  { 50, PESO_UI_600  },   // TXT_SENSE_GUIA (refs: 600)
+  { 44, PESO_UI_600  },   // TXT_EX_TIT
+  { 23, PESO_REGULAR },   // TXT_EX_SUB
+  { 18, PESO_REGULAR },   // TXT_EX_META
+  { 36, PESO_UI_600  },   // TXT_PA_MARCA
+  { 22, PESO_MEDIUM  },   // TXT_PA_KICK
+  { 24, PESO_MEDIUM  },   // TXT_PA_META
+  { 26, PESO_REGULAR },   // TXT_PA_SIN
+  { 22, PESO_MEDIUM  },   // TXT_PA_BOT
+  { 22, PESO_BOLD    },   // TXT_PA_BOTF
+  { 30, PESO_UI_600  },   // TXT_PA_H2
+  { 21, PESO_REGULAR },   // TXT_PA_CONT
+  { 20, PESO_REGULAR },   // TXT_PA_DICA
+  { 18, PESO_UI_600  },   // TXT_PA_KBD
+  { 88, PESO_UI_600  },   // TXT_PA_TIT88
+  { 74, PESO_UI_600  },   // TXT_PA_TIT74
+  { 49, PESO_UI_600  },   // TXT_PA_TIT49
+  { 27, PESO_REGULAR },   // TXT_PA_FSIN
+  { 23, PESO_REGULAR },   // TXT_PA_RAZ
+  { 21, PESO_UI_600  },   // TXT_PA_RAZF
+  { 24, PESO_REGULAR },   // TXT_PA_TRILHA
+  { 39, PESO_UI_600  },   // TXT_PA_PAR
+  { 32, PESO_UI_600  },   // TXT_PA_FIO
+  { 84, PESO_UI_600  },   // TXT_PA_MIX
+  { 37, PESO_UI_600  },   // TXT_PA_ESC
+  { 22, PESO_UI_600  },   // TXT_PA_CAP
+  { 18, PESO_REGULAR },   // TXT_PA_RUN
+  { 18, PESO_BOLD    },   // TXT_PA_NOVO
+  { 62, PESO_UI_600  },   // TXT_PA_Q
+  { 108, PESO_UI_600 },   // TXT_PA_DIAL
+  { 186, PESO_UI_600 },   // TXT_PA_ANO
+  { 46, PESO_UI_600  },   // TXT_PA_GEN
+  { 29, PESO_MEDIUM  },   // TXT_PA_LIM
+  { 25, PESO_MEDIUM  },   // TXT_PA_Q25
+  { 25, PESO_BOLD    },   // TXT_LUZ_BTN
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B

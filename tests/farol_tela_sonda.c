@@ -1,7 +1,7 @@
 // Prova dirigida real ligando src/resolver.c + src/farol.c + src/farolsonda.c
 // com transporte simulado (rede_pedir):
 //   - OK na tela de Inicio dispara farolsonda_iniciar() (pedidos == 1, texto_testando == 1)
-//   - selo e 2 linhas do veredito passivo ja aparecem durante Sondando
+//   - Sondando exibe apenas o progresso; selo e 2 linhas de debrid ficam no Veredito
 //   - Voltar chama farolsonda_cancelar()
 //   - fechar+reabrir enquanto o fio cancelado termina nao herda "testando…"
 #define FAROL_RESOLVER_SEM_MAIN
@@ -114,9 +114,8 @@ static int esperar_sonda_pronta(FarolSonda *out) {
 int main(void) {
   FarolSonda s;
 
-  // 1. OK no Inicio dispara farolsonda_iniciar(), mostra "testando…" E o
-  //    selo + 2 linhas do veredito passivo durante Sondando, e avanca ao
-  //    Veredito quando a sonda termina.
+  // 1. OK no Inicio dispara farolsonda_iniciar() e mostra "testando…".
+  //    O selo e as duas linhas de debrid so aparecem no Veredito.
   zerar();
   c_reduzidas = 0;
   c_streamAtual = 0;
@@ -136,9 +135,9 @@ int main(void) {
     int texto_testando = escreveu(FT_TESTANDO);
     CONFERE(texto_testando == 1);
     CONFERE(escreveu(FT_SONDANDO_FONTE));
-    CONFERE(escreveu(FT_A_CAUSA_ENCONTRADA));
-    CONFERE(escreveu(FT_DEBRID_DESCONECTOU_L1));
-    CONFERE(escreveu(FT_DEBRID_DESCONECTOU_L2));
+    CONFERE(!escreveu(FT_A_CAUSA_ENCONTRADA));
+    CONFERE(!escreveu(FT_DEBRID_DESCONECTOU_L1));
+    CONFERE(!escreveu(FT_DEBRID_DESCONECTOU_L2));
   }
   pthread_mutex_lock(&t_trava);
   CONFERE(t_pedidos == 1);
@@ -154,6 +153,12 @@ int main(void) {
   CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
   CONFERE(resolver_foco() == RESOLVER_B_PRINC);
   CONFERE(resolver_teste_prim() == FAROL_A_RECONECTAR_DEBRID);
+  desenhar();
+  CONFERE(!escreveu(FT_TESTANDO));
+  CONFERE(!escreveu(FT_SONDANDO_FONTE));
+  CONFERE(escreveu(FT_A_CAUSA_ENCONTRADA));
+  CONFERE(escreveu(FT_DEBRID_DESCONECTOU_L1));
+  CONFERE(escreveu(FT_DEBRID_DESCONECTOU_L2));
 
   // 2. Voltar cancela farolsonda_iniciar; fechar e reabrir enquanto o fio
   //    cancelado ainda esta terminando NAO herda "testando…".

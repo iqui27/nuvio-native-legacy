@@ -59,7 +59,20 @@ unsigned sensesaude_prazo_ref_ms(void) {
   return p > 0 ? (unsigned)p : 5000u;
 }
 
+#ifdef NV_SHOT_HOOKS
+static const SenseSaudeLinha *shotSaude; static int shotSaudeN = -1;
+void sensesaude_shot_linhas(const SenseSaudeLinha *l, int n) { shotSaude = l; shotSaudeN = n; }
+#endif
+
 int sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao) {
+#ifdef NV_SHOT_HOOKS
+  if (shotSaudeN >= 0) {
+    int n = shotSaudeN < max ? shotSaudeN : max;
+    for (int i = 0; out && i < n; i++) out[i] = shotSaude[i];
+    if (revisao) *revisao = 0x5a5au + (unsigned)n;
+    return n;
+  }
+#endif
   AddonSaudeRef refs[ADDONS_MAX];
   int nRefs = 0, total = 0;
   unsigned limiteMs = sensesaude_prazo_ref_ms();

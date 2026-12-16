@@ -22,6 +22,10 @@ void spainel_abrir(void);
 void spainel_desktop_preview_categoria(void);
 #endif
 void spainel_fechar(void);
+int spainel_pediu_simkl(void);
+void spainel_recolher_sense(void);
+float spainel_revelar_sense(void);
+void spainel_retomar_sense(void);
 // Restore the same tab, row and scroll after closing a title opened here.
 void spainel_voltar_titulo(void);
 // NASCER DA ILHA (ilha.h, com o relogio na tela): o painel abre crescendo do
@@ -66,11 +70,14 @@ int  spainel_n_continuar(void);
 // o id no catalogo e abre o detalhe e o roteador (app.c) — o painel nao conhece
 // nem detail.c nem a descoberta, exatamente como perfil.c nao conhecia.
 const char *spainel_pediu_abrir(void);
+int spainel_pediu_retomar(int *t, int *e);
 // OK na linha de um amigo (aba Amigos): o id da pessoa, uma vez, para app.c
 // abrir o perfil (amigoperfil.h). O painel ja fechou.
 int spainel_pediu_perfil(char *id, size_t tam);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
+// 1 (uma vez) quando o vazio de Salvos pediu "Abrir o Explorar" (D4-05).
+int spainel_pediu_explorar(void);
 // 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
 int spainel_pediu_grupo(void);
 
@@ -85,10 +92,15 @@ enum {
   SP_SENSE_AVALIAR_TV,
   SP_SENSE_ESCOLHA5,
   SP_SENSE_SOFA,
-  SP_SENSE_FAMILIA
+  SP_SENSE_FAMILIA,
+  SP_SENSE_FRASE      // D8-07: frase digitada no campo (spainel_sense_frase)
 };
 void spainel_abrir_sense(void);
 int  spainel_pediu_sense(int *arg);
+// D8-07/08: a frase digitada no campo da aba Sense (fica ao voltar do painel).
+const char *spainel_sense_frase(void);
+void spainel_sense_desfazer_saude(void);
+int  spainel_sense_desfazer_saude_alvo(const char *chave, int hdr);
 int  spainel_sense_comparar_indices(int *catIndices, int max);
 
 // Para os testes: abre direto numa aba (0 Salvos, 1 Atividade, 2 Amigos,

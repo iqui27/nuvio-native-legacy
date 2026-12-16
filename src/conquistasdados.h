@@ -20,6 +20,13 @@ void cqd_atualizar_local(void);
 // Chamar ANTES de substituir a posicao de retomada desta sessao.
 void cqd_concluir_local(const char *id);
 
+// Fotografa o contexto no fio principal. O worker usa apenas essa copia e o
+// disco. Quem criou a copia libera com free() depois do join.
+typedef struct CqdLocal CqdLocal;
+CqdLocal *cqd_local_fotografar(const char *id);
+void cqd_local_atualizar(const CqdLocal *local);
+int cqd_local_ativo(const CqdLocal *local);
+
 // ---- Fonte: nosso servidor (ambar). Hoje nenhuma entrega nada.
 // Raridade anonima de um emblema, em partes de mil; -1 = nao se sabe.
 int  cqd_raridade(const char *chave);

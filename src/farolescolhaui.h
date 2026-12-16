@@ -12,7 +12,7 @@
 // "1 de 3" (FT_ESC_PASSO), a pergunta e 2 a 4 pilulas grandes numa linha; o
 // botao Voltar embaixo.
 //
-// D-PAD (4.5). ←/→ entre as opcoes; ↓ vai ao Voltar e ↑ volta a opcao; OK
+// D-PAD. ↑/↓ entre as opções e a barra de ações; ←/→ entre as ações; OK
 // responde (OK com key.repeat != 0 e ignorado: segurar o OK nunca responde
 // duas perguntas); Voltar desfaz a ultima resposta com o foco na opcao que a
 // pessoa tinha escolhido; Voltar na 1a pergunta pede a saida (pediuSair) e o
@@ -49,6 +49,7 @@
 #define FESCUI_FOCO_VOZ       (-2)
 #define FESCUI_FOCO_CONFIRMAR (-3)
 #define FESCUI_FOCO_ALT       (-4)
+#define FESCUI_FOCO_PULAR     (-5)
 
 void farolescolhaui_reset(void);
 void farolescolhaui_fechar(void);
@@ -56,6 +57,8 @@ void farolescolhaui_fechar(void);
 // candidatos ou nada que divida). Depois de abrir, confira
 // farolescolhaui_pediu_fechar (o P4 pode ter aberto direto).
 void farolescolhaui_abrir(void);
+// Candidatos e contexto para o motor da escolha guiada do overlay do Sense.
+int  farolescolhaui_candidatos(FarolEscCand *out, int *catIdx, int max, FarolEscCtx *ctx);
 // Gancho do #54: pre-responde por ids ("tempo", "t45"). So antes da 1a
 // resposta da pessoa. 1 = aceita.
 int  farolescolhaui_pre_responder(const char *perguntaId, const char *opcaoId);

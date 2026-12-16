@@ -141,10 +141,11 @@ typedef struct CompCmd {
 } CompCmd;
 
 typedef struct CompConfirmacao {
-  char celId[COMP_ID_MAX];
-  char celNome[COMP_NOME_MAX];
-  int  escopoCasa;
-  int  perfilDono;
+  char     celId[COMP_ID_MAX];
+  char     celNome[COMP_NOME_MAX];
+  int      escopoCasa;
+  int      perfilDono;
+  uint32_t parReqId;
 } CompConfirmacao;
 
 typedef struct CompPushPendente {
@@ -172,6 +173,7 @@ typedef struct CompMotor {
 
   CompPareamentoInfo par;
   uint32_t           parExpiraMs;
+  uint32_t           parReqId;
 
   int                temBusca;
   char               buscaPendente[COMP_CONSULTA_MAX];
@@ -253,6 +255,7 @@ int  companion_dispositivos(CompDispositivo *out, int max);
 int  companion_revogar(const char *celId);
 
 /* Actions & Watch Together bridge */
+int  companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade);
 int  companion_chamar_celular(const char *celId, const char *motivo);
 int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel);
 

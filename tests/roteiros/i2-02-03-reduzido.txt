@@ -1,0 +1,31 @@
+lento 25000
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+tecla VOLTAR
+espera 3000
+tecla VOLTAR
+espera 4000
+tecla BAIXO
+espera 800
+foto i202-a
+espera 1500
+foto i202-b
+tecla CIMA
+espera 800
+espera 16000
+foto i203-pronto
+tecla OK
+espera 300
+foto i203-ok
+espera 2000
+foto i203-aberto
+sair

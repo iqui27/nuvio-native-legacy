@@ -150,7 +150,14 @@ int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
 // Mantem os headers do SDK macOS; seleciona so a implementacao nativa real.
 #undef __APPLE__
 #include "../src/trailer.c"
-static void quadro(void) { player_atualizar(.016f, SDL_GetTicks()); }
+// Os outros testes que incluem esta fixture usam o relogio real da SDL.
+enum { QUADRO_MS = 16 };
+static Uint32 ticks;
+Uint32 nv_test_ticks(void) { return ticks ? ticks : SDL_GetTicks(); }
+static void quadro(void) {
+  if (ticks) ticks += QUADRO_MS;
+  player_atualizar(QUADRO_MS / 1000.0f, nv_test_ticks());
+}
 
 // Abre, assiste `p` segundos de reproducao real com o pipeline informando `d`
 // de duracao (a do trailer, quando e o veneno), e sai — o momento em que
@@ -208,9 +215,17 @@ static void testarRestartReload(void) {
       actionKey(SDL_KEYUP, SDLK_PAUSE, 0);
     }
     assert(pausado == pause);
-    // The first transport action after movie Play is Restart, reached normally.
-    actionKey(SDL_KEYDOWN, SDLK_RIGHT, 0);
-    actionKey(SDL_KEYUP, SDLK_RIGHT, 0);
+    // Play -> Legendas -> Fontes -> Opcoes -> Assistir do comeco.
+    player_shot_estado(nv_test_ticks(), pos, dur, !pause, 0, 0, 0);
+    for (int i = 0; i < 3; i++) {
+      actionKey(SDL_KEYDOWN, SDLK_RIGHT, 0);
+      actionKey(SDL_KEYUP, SDLK_RIGHT, 0);
+    }
+    actionKey(SDL_KEYDOWN, SDLK_RETURN, 0);
+    actionKey(SDL_KEYUP, SDLK_RETURN, 0);
+    for (int i = 0; i < 30; i++) quadro();
+    actionKey(SDL_KEYDOWN, SDLK_DOWN, 0);
+    actionKey(SDL_KEYUP, SDLK_DOWN, 0);
     int seeks = nBuscas, opens = nAberturas;
     actionKey(SDL_KEYDOWN, SDLK_RETURN, 0);
     assert(nBuscas == seeks + 1 && pos == 0);
@@ -241,6 +256,7 @@ static void testarRestartReload(void) {
 }
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
+  ticks = 1;
 
   // Feed real: historico e progresso locais, sem cqregra_registrar no teste.
   cat_historico_definir_id("tt0018578", "movie", 1);
@@ -605,18 +621,23 @@ int main(void) {
 
   puts("PASS: trailer, seek, pausa e buffer nao marcam; reproducao real grava progresso e visto");
   // CONTINUAR ASSISTINDO DURANTE A SESSAO (o relato: ~16% assistidos, seek
-  // ate ~94%). Antes o ponto so ia para o registro na SAIDA; agora vai ~0,7 s
-  // depois de soltar o seek (scheduleProgressSyncAfterSeek do oficial) e ao
-  // pausar — sem esperar o Voltar.
+  // ate ~94%). A gravacao espera 3 s desde a ultima tecla e o fim do buffer.
   sessao("tt90000030", 0, 1449);
   tocar(232, 1);
   { ProgRegistro r;
+    Uint32 ultimoScrub = ticks;
     player_shot_buscando(1); quadro();
     pos = 1364; player_shot_buscando(0);
     SDL_Delay(3001);   // a gravacao real espera 3 s sem nova tecla depois do seek
     for (int i = 0; i < 20; i++) quadro();   // 0,32 s: debounce ainda armado
     assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
-    for (int i = 0; i < 40; i++) quadro();   // passou dos 0,7 s
+    while (ticks - ultimoScrub + QUADRO_MS < 3000) quadro();
+    assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
+    buffer = 1;
+    for (int i = 0; i < 10; i++) quadro();   // passou de 3 s, ainda em buffer
+    assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
+    buffer = 0;
+    for (int i = 0; i < 10; i++) quadro();   // inclui a proxima tentativa (0,1 s)
     assert(prog_por_chave("tt90000030", &r) && fabs(r.posSeg - 1364) < 1.0);
     // Pausa grava o ponto (>= 5 s depois do ultimo).
     tocar(10, 1);

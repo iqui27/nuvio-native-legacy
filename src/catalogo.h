@@ -117,6 +117,7 @@ typedef struct {
   // in their provider's numbering; this field is only a proven bridge.
   int  tvdbEp;
   int  restanteMin;
+  int  restanteSeg;      // exato (D8-13 compara a janela do Sense em segundos)
   char nomeEpisodio[120]; // titulo do episodio em andamento, nunca nome do arquivo
   // Temporadas que a serie tem, na ordem. Sai do campo `videos` do Cinemeta,
   // buscado quando o titulo abre. 0 = ainda nao se sabe (ou e filme), e as
@@ -374,6 +375,7 @@ int  cat_blocos_aposentados(void);
 void cat_dir_gravacao(const char *dir);
 
 int cat_indice_por_imdb(const char *imdb);
+int cat_completar_ficha(int i, const CatItem *c);
 // Copia independente por id base + tipo, sob a trava dos publicadores.
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.

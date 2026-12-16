@@ -190,6 +190,11 @@ def chamada_aberta(ctx):
     return pilha[-1][:3] if pilha else None
 
 
+def dentro_de_txtloc(ctx):
+    """O literal está em qualquer argumento de txtLoc, inclusive após um ternário."""
+    return any(nome == "txtLoc" for nome, _abertura, _virgulas, _agrupamento in pilha_parenteses(ctx))
+
+
 def dentro_de_chamada_formato(ctx):
     return any(indice_formato(nome) is not None
                for nome, _abertura, _virgulas, _agrupamento in pilha_parenteses(ctx))
@@ -1082,6 +1087,8 @@ IGNORAR_POR_ARQUIVO = {
         "colecao", "nao abre", "nao toca", "sem som", "tela preta", "ir para",
         "voltar para", "o que e", "o que faz", "para que serve", "central de controle",
         "fala sobre", "fale sobre", "conta sobre", "nota de", "sobre o filme", "sobre a serie",
+        # Aliases normalizados da entrada e campos JSON internos: nunca são rótulo desenhado.
+        "titulo", "documentário", "ficção", "saude da tv", "how do i",
     },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.
@@ -1336,7 +1343,7 @@ def varrer():
             pencil = arq.name.startswith(("ajustes_tri", "ajustes_presets", "ajustes_parental"))
             if pencil and (s.startswith(("aj_", "pl_")) or s.endswith((".inc", ".txt", ".h")) or s in ("%s", "%ld MB", "%dx%d", "%s → %s", "−", "+") or s.startswith(("name=", "%95[", "%s%d"))):
                 continue
-            sense_loc = rel == "src/senseacao.c" and RE_SENSE_LOC.search(ctx) is not None
+            sense_loc = rel == "src/senseacao.c" and dentro_de_txtloc(ctx)
             direto = (pencil or RE_DESENHO.search(ctx) is not None
                       or RE_I18N.search(ctx) is not None or sense_loc)
             if (not direto and comandos_sense

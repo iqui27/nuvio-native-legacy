@@ -49,6 +49,25 @@ function enderecos(env) {
   return { ws: base.replace(/^http/, "ws") + "/ws", web: base + "/j/" };
 }
 
+// O D1 lembra quem criou a sala, mas o controle pode ter passado dentro do
+// Durable Object. Convite e uma acao do anfitriao ATUAL: pergunta ao worker
+// autoritativo com um bilhete interno curto, assinado pelo segredo compartilhado.
+async function anfitriaoAtual(env, sala, t) {
+  const prova = await assinar(env.SALA_SEGREDO, {
+    sala, pessoa: "nuvio-recomendacoes", papel: "anfitriao", tipo: "anfitriao_atual",
+    exp: t + 30, n: nonce(),
+  });
+  try {
+    const r = await fetch(juntosBase(env) + "/interno/anfitriao?s=" + encodeURIComponent(sala) +
+      "&b=" + encodeURIComponent(prova));
+    if (!r.ok) return "";
+    const j = await r.json();
+    return j && j.sala === sala && typeof j.anfitriao === "string" && j.anfitriao.length <= 128 ? j.anfitriao : "";
+  } catch {
+    return "";
+  }
+}
+
 async function marcarInfantil(env, quem, inf, t) {
   if (inf) await env.DB.prepare("INSERT INTO sala_infantil (pessoa, visto) VALUES (?, ?) " +
     "ON CONFLICT(pessoa) DO UPDATE SET visto = excluded.visto").bind(quem.id, t).run();
@@ -122,7 +141,10 @@ export async function rotaSala(rota, metodo, env, quem, corpo, url, h, limitar) 
 
   if (rota === "/v1/sala/convidar" && metodo === "POST") {
     const s = await salaViva(env, "id", String(corpo?.id || ""), t);
-    if (!s || s.anfitriao !== quem.id) return erro("sala desconhecida", 404);
+    if (!s) return erro("sala desconhecida", 404);
+    const anfAtual = await anfitriaoAtual(env, s.id, t);
+    if (!anfAtual) return erro("juntos indisponivel", 503);
+    if (anfAtual !== quem.id) return erro("sala desconhecida", 404);
     const convidados = await convidar(env, quem, s.id, Array.isArray(corpo?.convidados) ? corpo.convidados : [], t, limitar);
     return json({ convidados });
   }
@@ -226,9 +248,13 @@ async function convidar(env, quem, sala, lista, t, limitar) {
     if (await env.DB.prepare("SELECT 1 FROM sala_infantil WHERE pessoa = ?").bind(para).first()
         && !(await conhecido(env, para, quem.id))) continue;
     if (!(await limitar(env, `convite:${quem.id}`, 30, 3600, t))) break;
-    await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
       .bind(sala, para, quem.id, t).run();
-    ok.push(para);
+    if ((ins.meta?.changes || 0) > 0) { ok.push(para); continue; }
+    // Uma linha pendente ja e um convite vivo e pode ser confirmada de novo;
+    // uma recusada/aceita continua decidida e nunca vira falso "Convidado".
+    const atual = await env.DB.prepare("SELECT estado FROM convite WHERE sala = ? AND para = ?").bind(sala, para).first();
+    if (atual?.estado === 0) ok.push(para);
   }
   return ok;
 }

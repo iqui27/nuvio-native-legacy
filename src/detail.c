@@ -123,6 +123,13 @@ static int navigationMove(SDL_Keycode);
 #include "amigostitulo.h"
 #include "juntos.h"
 #include "juntosui.h"
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#ifndef NV_DETAIL_JUNTOSUI_WEAK
+#define NV_DETAIL_JUNTOSUI_WEAK
+__attribute__((weak)) int juntosui_aberta(void) { return 0; }
+__attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
+#endif
+#endif
 #include "companion.h"
 #include "companionui.h"
 #include "amigostitulo_ui.h"
@@ -417,6 +424,22 @@ static int pessoaColunas(void) {
 static int maisAcoes;
 static float acoesVis, acoesVel;
 static int acoesJuntos;
+// Fluxo 10 (D-01 / T39): preserva foco anterior do Detalhe ao voltar da sala descartada.
+static struct {
+  int ativo;
+  int nivel;
+  int botao;
+  int heroAcao;
+  int maisAcoes;
+  int fileira;
+  int coluna;
+  int focoVersao;
+  int focoTrava;
+  int focoAmigos;
+  int focoServidor;
+} f10RetFoco;
+static void f10SalvarFocoDetalhe(void);
+static void f10RestaurarFocoDetalheSeVoltou(void);
 static int topoVersao(void) { return ajustes_detalhe_topo() != 1; }
 static int topoPessoal(void) { return ajustes_detalhe_topo() != 0; }
 static VaiTocar vaiTocar;
@@ -1885,6 +1908,14 @@ static const char *generoDe(int i) {
   const CatItem *c = cat_item(i);
   return (c && c->genero[0]) ? c->genero : NULL;
 }
+// A ficha do TMDB chega depois do catalogo e vale para o titulo aberto; quando
+// ela ainda nao chegou, o rascunho do catalogo/servidor ja pode trazer a
+// classificacao. Vazio continua significando "desconhecida", nunca inventada.
+static const char *classificacaoDe(const CatItem *ci) {
+  const char *cert = extras_ficha_classificacao();
+  if (cert && cert[0]) return cert;
+  return (ci && ci->classificacao[0]) ? ci->classificacao : "";
+}
 // Vazio quando nao se sabe. A lista de reserva que ficava aqui carimbava
 // "2025 · 1 h 54 min" num titulo cujo metadado ainda nao chegou — ano e duracao
 // INVENTADOS, na linha de meta do hero, ao lado de dados verdadeiros.
@@ -2427,6 +2458,7 @@ void detail_abrir(const HomeItem *it) {
   int replacing = aberto && !saindo;
   if (!replacing) { nVolta = 0; voltando = 0; }
   maisAcoes = 0; acoesVis = acoesVel = 0; acoesJuntos = 0;
+  memset(&f10RetFoco, 0, sizeof f10RetFoco);
   int pos = -1, n = 0;
   // CARROSSEL: so quando a pagina NASCE de um cartaz de fileira da Dinamica
   // (o item aberto e o focado na home). Trocar de titulo por dentro (credito,
@@ -4264,6 +4296,7 @@ static void executarMais(int dm, int doMais) {
     travaui_abrir(cat_item(idx), idx);
   } else if (dm == DMAIS_JUNTOS) {
     int t = 0, e = 0;
+    f10SalvarFocoDetalhe();
     trailer_fechar();
     if (ehSerie()) episodioAlvo(&t, &e, NULL);
     juntosui_abrir_folha(idx, t, e);
@@ -4950,6 +4983,7 @@ static void detail_evento_(const SDL_Event *e) {
       } else if (acao == ACAO_JUNTOS) {
         // A folha "Assistir juntos" (juntosui) para o episodio do primario.
         int t0 = 0, e0 = 0, de = 0;
+        f10SalvarFocoDetalhe();
         trailer_fechar();
         if (ehSerie()) episodioAlvo(&t0, &e0, &de);
         juntosui_abrir_folha(idx, t0, e0);
@@ -5862,6 +5896,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     musicaui_atualizar(agora);
   } else musicaui_previa_sair();
   heroSpecConfirmacao();
+  f10RestaurarFocoDetalheSeVoltou();
   heroSpecManterFoco();
   // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
   { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm, 1); }
@@ -7230,6 +7265,13 @@ static float retMeta1(const CatItem *ci, const char *ano, const char *dur,
     txt_desenhar_alpha(l, x, yc - l.h * 0.5f, aa);
     x += l.w; algo = 1;
   }
+  { const char *cert = classificacaoDe(ci);
+    if (cert[0]) {
+      if (algo) { desenhaPonto(x + (NV_DETW2_SEP*0.4f), yc, 0.502f, aa); x += pontoW; }
+      if (desenha) x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, aa);
+      else x += badge_largura(cert);
+      algo = 1;
+    } }
   { unsigned char q[EX_NFONTES] = {0}; NotasPlano plano;
     q[EX_IMDB] = (unsigned char)ajustes_nota_titulo(EX_IMDB);
     q[EX_TOMATOES] = (unsigned char)ajustes_nota_titulo(EX_TOMATOES);
@@ -7464,7 +7506,7 @@ static void heroSpec(float a, float desloc) {
     if (tex) { d.logo = tex; d.logoAspecto = tex_aspecto(arq); d.logoMarca = tex_marca_escura(arq); }
   }
   d.titulo = tituloDe(idx);
-  // Meta: generos (sem o tipo), ano e temporadas.
+  // Meta: generos (sem o tipo), ano, temporadas e classificacao indicativa.
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   meta[0] = 0;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
@@ -7500,6 +7542,11 @@ static void heroSpec(float a, float desloc) {
     }
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
+  { const char *cert = classificacaoDe(ci);
+    size_t usado = strlen(meta), sep = usado ? strlen(" · ") : 0;
+    size_t precisa = strlen(cert) + sep + 1;
+    if (cert[0] && precisa <= sizeof meta - usado)
+      snprintf(meta + usado, sizeof meta - usado, "%s%s", usado ? " · " : "", cert); }
   d.meta = meta;
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
@@ -8565,6 +8612,13 @@ static void heroWeb(float a, float desloc) {
         x += lf.w;
       }
     }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
+                    x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
+        x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, a);
+        algo = 1;
+      } }
     // NOTAS DA LINHA: as fontes que a pessoa escolheu em Ajustes > Notas no
     // titulo, cada uma com a marca e a escala do proprio site (IMDb 7,8;
     // Rotten Tomatoes 87%; Metacritic num quadrado colorido). De fabrica sao as
@@ -8637,10 +8691,11 @@ static void heroWeb(float a, float desloc) {
     snprintf(heading, sizeof heading, "%s · %s · %s", ano, generoDe(idx), dur);
     plrui_kicker(heading, NV_DETW2_X, yAcoes - 96 - srvTitleH, 163, 167, 175, a);
     float mx = NV_DETW2_X, my = yMeta1;
-    if (ci && ci->classificacao[0]) {
-      TxtLinha age = txt_linha(TXT_CAPTION2, ci->classificacao, 179, 182, 188, 255);
-      txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
-    }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        TxtLinha age = txt_linha(TXT_CAPTION2, cert, 179, 182, 188, 255);
+        txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
+      } }
     if (vaiTocar.tem && !strcmp(vaiTocar.res, "4K")) marca_formato(FMT_4K, mx, my, 24, 1, 1, 1, a);
   }
   if (detalheRetrato()) gfx_sem_recorte();
@@ -12137,12 +12192,58 @@ int detail_pediu_amigos(char *imdb, size_t tam) {
 int detail_fonte_servidor(void) { int p = fonteServidorPedida; fonteServidorPedida = -1; return p; }
 int detail_pediu_fontes(void)     { int v = pedFontes;     pedFontes = 0;     return v; }
 int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
+static void f10SalvarFocoDetalhe(void) {
+  int n = nBotoes();
+  f10RetFoco.ativo = 1;
+  f10RetFoco.nivel = nivel;
+  f10RetFoco.botao = botao;
+  f10RetFoco.heroAcao = (nivel == 0 && botao >= 0 && botao < n) ? acaoEm(botao) : -1;
+  f10RetFoco.maisAcoes = maisAcoes;
+  f10RetFoco.fileira = foco.fileira;
+  f10RetFoco.coluna = foco.coluna;
+  f10RetFoco.focoVersao = focoVersao;
+  f10RetFoco.focoTrava = focoTrava;
+  f10RetFoco.focoAmigos = focoAmigos;
+  f10RetFoco.focoServidor = focoServidor;
+}
+
+static void f10RestaurarFocoDetalheSeVoltou(void) {
+  int n, b;
+  if (!f10RetFoco.ativo || !aberto || saindo) return;
+  if (juntosui_aberta() || !juntosui_cobre_ilha()) return;
+  nivel = f10RetFoco.nivel;
+  maisAcoes = f10RetFoco.maisAcoes;
+  focoVersao = f10RetFoco.focoVersao;
+  focoTrava = f10RetFoco.focoTrava;
+  focoAmigos = f10RetFoco.focoAmigos;
+  focoServidor = f10RetFoco.focoServidor;
+  pediuRelogio = 0;
+  n = nBotoes();
+  if (f10RetFoco.heroAcao >= 0) {
+    int achou = -1;
+    for (b = 0; b < n; b++) {
+      if (acaoEm(b) == f10RetFoco.heroAcao) { achou = b; break; }
+    }
+    botao = achou >= 0 ? achou : (f10RetFoco.botao < n ? f10RetFoco.botao : (n > 0 ? n - 1 : 0));
+  } else {
+    botao = (f10RetFoco.botao >= 0 && f10RetFoco.botao < n) ? f10RetFoco.botao : (n > 0 ? n - 1 : 0);
+  }
+  if (f10RetFoco.fileira >= 0 && f10RetFoco.fileira < N_SECOES) {
+    int q = secaoN(f10RetFoco.fileira);
+    foco.fileira = f10RetFoco.fileira;
+    foco.coluna = (q > 0 && f10RetFoco.coluna >= 0)
+                ? (f10RetFoco.coluna < q ? f10RetFoco.coluna : q - 1)
+                : 0;
+  }
+  f10RetFoco.ativo = 0;
+}
+
 int detail_relogio_navegavel(void) {
   return aberto && !musicaui_visivel() && !saindo && !sinopse_aberta() && !corpoSobArte() &&
          !trailer_cheia() && !trocaarte_aberto() && !reacao_aberta() &&
          !amtui_aberta() && !detmais_aberto() && !episodios_menu_aberto() &&
          !lowerList && !studioBrowse &&
-         !trailerCinema.oculta;
+         !trailerCinema.oculta && !juntosui_cobre_ilha();
 }
 // O episodio travado com o pedido, se havia um card/menu por tras dele.
 // 0/0 = a folha e do titulo (hold no primario, botao "..."): sem trava.

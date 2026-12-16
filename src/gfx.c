@@ -1911,6 +1911,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
   "  float t = clamp(uPar.x > 0.5 ? vUv.x : vUv.y, 0.0, 1.0);\n"
+  "  if (uPar.y > 0.5) t = clamp(length((vUv - uG4c3.xy) / uG4c3.zw), 0.0, 1.0);\n"
   "  vec4 c = uG4c0;\n"
   "#ifdef NV_DITHER_BAYER\n"
   "  if (t > uG4p.x) c = mix(uG4c0, uG4c1, clamp((t - uG4p.x) / max(uG4p.y - uG4p.x, 0.0001), 0.0, 1.0));\n"
@@ -2294,7 +2295,11 @@ static void iconesEncerrar(void);
 static void vidLiberar(void);
 static int heroM6Falhou;
 
+static unsigned gfxCtxGen = 1u;
+unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
+
 void gfx_encerrar(void) {
+  gfxCtxGen++;
   gfx_mini_liberar(&warmAlvo);
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
@@ -2345,6 +2350,28 @@ void gfx_tex_esquecer(GLuint tex) {
   // O mesmo para a copia do brilho do foco (M6): o nome reciclado traria a
   // elipse da arte antiga.
   if (tex) briEsquecerFonte(tex);
+}
+
+GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba) {
+  GLuint t = 0;
+  if (w <= 0 || h <= 0 || !rgba) return 0;
+  glGenTextures(1, &t);
+  if (!t) return 0;
+  glBindTexture(GL_TEXTURE_2D, t);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  gfx_tex_esquecer(0);
+  return t;
+}
+
+void gfx_tex_rgba_destruir(GLuint tex) {
+  if (!tex) return;
+  gfx_tex_esquecer(tex);
+  glDeleteTextures(1, &tex);
 }
 
 int    gfx_n_text = 0;
@@ -3973,6 +4000,366 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     }
   }
 
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+  return 1;
+}
+
+// --- FLUXO 04 · D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1)
+// Porte do shader da prancha (NEYGp/shaders/sense-personal-stream-v1.glsl):
+// o UV vem do proprio retangulo (v = 0 no topo, o "y = 1 - uv.y" do canvas),
+// nao do gl_FragCoord, e um canto arredondado em pixels recorta a forma.
+// field 0 = cabecalho (cor com alfa); 1 = preenchimento opaco do campo.
+static GLuint fluxoProg, fluxoVbo;
+static GLint fluxoTela, fluxoTam, fluxoRaio, fluxoT, fluxoField, fluxoAlfa;
+static int fluxoFalhou;
+static const char *FLUXO_VS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "attribute vec2 aPos;\nattribute vec2 aUv;\nvarying vec2 vUv;\n"
+  "uniform vec2 uTela;\n"
+  "void main(){ vUv = aUv; gl_Position = vec4(aPos.x/uTela.x*2.0-1.0, 1.0-aPos.y/uTela.y*2.0, 0.0, 1.0); }\n";
+static const char *FLUXO_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\n"
+  "uniform vec2 uTam;\nuniform float uRaio;\nuniform float uT;\nuniform float uField;\nuniform float uAlfa;\n"
+  "void main(){\n"
+  "float x=vUv.x,y=vUv.y,t=uT;\n"
+  "vec2 p=vUv*uTam; vec2 q=abs(p-uTam*0.5)-(uTam*0.5-vec2(uRaio));\n"
+  "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRaio; float m=clamp(0.5-sd,0.0,1.0);\n"
+  "if(uField>5.5){\n"
+  "vec2 pw=(vec2(x,1.0-y)-.5)*vec2(526.,16.); float k=floor(pw.x/8.+.5); float xx=k*8.; float u=xx/263.;\n"
+  "float fd=1.-smoothstep(.66,.94,abs(u)); float pu=.5+.5*cos(6.2831853*t/3.2-6.*u);\n"
+  "float yy=1.7*sin(8.*u-1.963495*t)*fd; float rr=.8+.75*pu; float dd=length(vec2(pw.x-xx,pw.y-yy));\n"
+  "float ed=max(.55,263./uTam.x); float co=1.-smoothstep(rr-ed,rr+ed,dd); float li=exp(-.017*(pw.y-yy)*(pw.y-yy));\n"
+  "vec3 ti=mix(vec3(.41,.53,1.),vec3(.77,.85,1.),.26+.65*pu); float al=fd*(co*(.42+.52*pu)+li*.085);\n"
+  "gl_FragColor=vec4(ti,min(1.,al)*uAlfa); return;}\n"
+  "if(uField>4.5){\n"
+  "vec2 p=(vec2(x,1.0-y)-.5)*2.; vec2 q=abs(p); float d=length(q-vec2(1.01))-1.; d=max(d,length(p)-.898);\n"
+  "float aa=2.6/uTam.y; float a=1.-smoothstep(-aa,aa,d); float h=.16*exp(-3.7*dot(p,p));\n"
+  "vec3 col=mix(vec3(.41,.51,1.),vec3(.83,.93,1.),clamp(.56+.42*p.y-.34*p.x,0.,1.));\n"
+  "gl_FragColor=vec4(col,(a+h*(1.-a))*uAlfa); return;}\n"
+  "if(uField>3.5){\n"
+  "vec2 uv=vec2(x,1.0-y)-.5; float s=t;\n"
+  "uv.x+=.14*sin(4.6*uv.y+s)+.07*cos(5.*uv.x-s*.76);\n"
+  "uv.y+=.21*sin(4.5*uv.x-s*.87)+.11*cos(3.9*uv.y+s);\n"
+  "float z=4.6*uv.x+1.45*uv.y+s+.76*sin(3.6*uv.y-s*.66);\n"
+  "vec3 bl=vec3(.15,.38,1.),sk=vec3(.05,.82,.96),ir=vec3(.58,.27,1.),pk=vec3(1.,.26,.63);\n"
+  "vec3 pg=mix(bl,ir,.5+.5*sin(z));\n"
+  "pg=mix(pg,pk,.94*smoothstep(-.78,1.,cos(z+.85*sin(s*.65))));\n"
+  "pg=mix(pg,sk,.98*smoothstep(-.74,1.,sin(z-1.28+.54*cos(s*.7))));\n"
+  "float li=.77+.29*smoothstep(.17,.5,abs(y-.5));\n"
+  "vec3 ti=pg*li+vec3(.028,.018,.067);\n"
+  "float lu=dot(ti,vec3(.213,.715,.072));\n"
+  "ti*=mix(min(1.,.39/max(.001,lu)),1.,smoothstep(.18,.46,abs(y-.5)));\n"
+  "gl_FragColor=vec4(ti,m*uAlfa); return;}\n"
+  "if(uField>1.5){\n"
+  "float k=x*6.283185; float w=.5+.5*sin(t*.63-k*.75);\n"
+  "vec3 hue=mix(vec3(.19,.56,1.),vec3(.53,.32,1.),.5+.5*sin(k-t*.61));\n"
+  "hue=mix(hue,vec3(1.,.32,.71),pow(.5+.5*cos(k*1.36-t*.7),3.)*.92);\n"
+  "hue=mix(hue,vec3(.14,.88,.99),pow(.5+.5*sin(k*.88+t*.6),4.));\n"
+  "float d=abs(y-.78-.07*sin(k*1.25+t)-.06*cos(k*2.-t*.87));\n"
+  "float e=abs(y-.76-.085*cos(k*.96-t*.67)-.03*sin(k*2.4+t));\n"
+  "float silk=.38*exp(-24.*d)+.24*exp(-15.*e)+.33*exp(-7.*d)+.28*exp(-6.*e)+.21*exp(-92.*d)+.1*exp(-68.*e);\n"
+  "float mask=smoothstep(0.,.15,x)*(1.-smoothstep(.78,1.,x))*(1.-smoothstep(.84,1.,y))*smoothstep(.52,.77,y);\n"
+  "float lz=clamp(mask*silk*(.55+.45*w),0.,1.);\n"
+  "if(uField<2.5){ gl_FragColor=vec4(hue+.065*vec3(.8,.9,1.),lz*m*uAlfa); return; }\n"
+  "float py=p.y, cy=uTam.y-7.0;\n"
+  "float o1=2.0*sin(k*.9+t*.8), o2=2.0*cos(k*1.3-t*.7);\n"
+  "float b1=exp(-pow((py-cy-o1)/3.2,2.)), b2=exp(-pow((py-cy-o2)/4.4,2.))*.7;\n"
+  "float ponta=smoothstep(0.,.12,x)*(1.-smoothstep(.88,1.,x));\n"
+  "float faixa=step(uTam.y-12.0,py)*ponta*clamp(b1+b2,0.,1.);\n"
+  "gl_FragColor=vec4(hue,faixa*m*uAlfa); return;}\n"
+  "float z=5.4*x+1.4*sin(4.*y+.72*t)+.95*sin(3.*x-t)+t*.58;\n"
+  "vec3 blue=vec3(.18,.47,1.),mint=vec3(.09,.89,1.),pink=vec3(1.,.29,.65),iris=vec3(.61,.36,1.);\n"
+  "vec3 col=mix(blue,iris,.5+.5*cos(z));\n"
+  "col=mix(col,mint,.85*smoothstep(.02,1.,sin(z+.36*cos(t))));\n"
+  "col=mix(col,pink,.91*smoothstep(.18,1.,sin(z-2.99)));\n"
+  "if(uField>.5){\n"
+  "float r=x*4.6+1.15*sin(3.3*y+1.45*t)+.62*cos(4.3*x-t)-1.5*t;\n"
+  "col=mix(blue,iris,.5+.5*sin(r));\n"
+  "col=mix(col,mint,.8*smoothstep(-.3,1.,cos(r+.7)));\n"
+  "col=mix(col,pink,.83*smoothstep(-.1,1.,cos(r-2.45)));\n"
+  "float k=.36+.23*smoothstep(.24,.52,abs(y-.5))+.16*x*x;\n"
+  "gl_FragColor=vec4(vec3(.038,.052,.136)+col*k,m*uAlfa);\n"
+  "}else{\n"
+  "float a=.48+.10*sin(7.*x+t)+.075*cos(x*9.-.85*t);\n"
+  "float b=.46+.15*sin(x*6.-t*.72)+.045*sin(x*13.+t);\n"
+  "float f=0.;\n"
+  "for(int i=0;i<12;i++){ float kk=float(i)/11.; float line=mix(a,b,kk)+.035*sin(kk*3.14)*sin(x*10.+t);\n"
+  "  float d=abs(y-line); f+=.078*exp(-d*164.)+.025*exp(-d*21.); }\n"
+  "float g=exp(-abs(y-a)*6.5)*.19;\n"
+  "float al=(g+f)*smoothstep(.42,.86,x)+.10*(1.-y);\n"
+  "al=clamp(al,0.,.94)*(1.-smoothstep(.75,1.,y));\n"
+  "gl_FragColor=vec4(col,al*m*uAlfa);\n"
+  "}\n}\n";
+static int fluxoMontar(void) {
+  if (fluxoProg) return 1;
+  if (fluxoFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, FLUXO_FS);
+  GLuint p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link fluxo sense: %s\n", log);
+    glDeleteProgram(p);
+    fluxoFalhou = 1;
+    return 0;
+  }
+  fluxoProg = p;
+  fluxoTela = glGetUniformLocation(p, "uTela");
+  fluxoTam = glGetUniformLocation(p, "uTam");
+  fluxoRaio = glGetUniformLocation(p, "uRaio");
+  fluxoT = glGetUniformLocation(p, "uT");
+  fluxoField = glGetUniformLocation(p, "uField");
+  fluxoAlfa = glGetUniformLocation(p, "uAlfa");
+  progAtual = -1;
+  if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  return 1;
+}
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a) {
+  float raio = raioPx;
+  if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raio *= escAtiva; }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  if (!fluxoMontar()) return 0;
+  gfx_n_rect++;
+  glUseProgram(fluxoProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  glUniform2f(fluxoTela, uTelaW, uTelaH);
+  glUniform2f(fluxoTam, r.w, r.h);
+  glUniform1f(fluxoRaio, raio);
+  glUniform1f(fluxoT, fase);
+  glUniform1f(fluxoField, (float)field);
+  glUniform1f(fluxoAlfa, a * gfx_opacidade_grupo);
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  { float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    GLfloat v[24] = { x0, y0, 0, 0,  x1, y0, 1, 0,  x0, y1, 0, 1,
+                      x1, y0, 1, 0,  x1, y1, 1, 1,  x0, y1, 0, 1 };
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6); }
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+  return 1;
+}
+
+// --- FLUXO 04 · atualizacao 15/12: os cinco materiais do Sense -------------
+// Porte literal de atualizacao-15-12/shaders/*.glsl. O UV e o do retangulo
+// (o gl_FragCoord local do arquivo, com y de baixo para cima), `res` o tamanho
+// do retangulo; a saida vem pre-multiplicada no arquivo e aqui sai dividida
+// pelo alfa para a mistura SRC_ALPHA do app (mesmo pixel final).
+static GLuint smatProg;
+static GLint smatTela, smatRes, smatRaio, smatClock, smatStill, smatP1, smatP2, smatMat, smatAlfa;
+static int smatFalhou;
+static const char *SMAT_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\nuniform vec2 res;\nuniform float clockTime,still,uP1,uP2,uMat,uRaio,uAlfa;\n"
+  "float smM;\n"
+  "#define SM_SAIDA(c,a) vec4((c)/max((a),1e-4),clamp((a),0.0,1.0)*smM*uAlfa)\n"
+  "float soft_seda(float d,float width){float v=d/width;return exp(-v*v);}\n"
+  "float soft_fluido(float v){return exp(-v*v);}\n"
+  "float bell_ilha(float d){return exp(-d*d);}\n"
+  "void m_seda(){\n"
+  "float field=uP1;\n"
+  "vec2 uv=vec2(vUv.x,1.0-vUv.y);\n"
+  " float x=uv.x,y=1.-uv.y,t=clockTime*(1.-still)*.27;\n"
+  " float a=.46+.103*sin(6.4*x+t)+.049*cos(10.*x-.74*t);\n"
+  " float b=.47+.14*sin(6.8*x-.83*t+.8)+.035*cos(11.*x+t);\n"
+  " float u=x+.095*sin(t+2.2*y)+.045*sin(7.*x-.61*t);\n"
+  " vec3 cyan=vec3(.08,.79,1.),blue=vec3(.16,.38,.99),violet=vec3(.58,.29,1.),rose=vec3(.99,.24,.62);\n"
+  " vec3 color=mix(blue,violet,smoothstep(.05,.44,u));\n"
+  " color=mix(color,rose,.9*soft_seda(u-.66,.16));\n"
+  " color=mix(color,cyan,smoothstep(.71,1.04,u));\n"
+  " float drape=soft_seda(y-a,.15)*.21+soft_seda(y-b,.082)*.17+soft_seda(y-a,.024)*.115;\n"
+  " float alpha=(.18*soft_seda(y-.18,.46)+drape*smoothstep(.34,.86,x))*(1.-smoothstep(.62,.98,y));\n"
+  " if(field>.5){\n"
+  "  float wave=.5+.32*sin(5.*x+t)+.14*sin(7.*x-.8*t);\n"
+  "  color=mix(cyan,violet,smoothstep(-.05,.42,u));\n"
+  "  color=mix(color,rose,.73*soft_seda(u-.75,.24));\n"
+  "  alpha=.21+.14*soft_seda(y-wave,.4)+.13*abs(y*2.-1.)+.06*x;\n"
+  " }\n"
+  " gl_FragColor=SM_SAIDA(color*alpha,alpha);\n"
+  "}\n"
+  "void m_fluido(){\n"
+  "float phase=uP1;\n"
+  "vec2 uv=vec2(vUv.x,1.0-vUv.y);\n"
+  " float x=uv.x,y=uv.y;\n"
+  " float t=6.2831853*(phase+(1.-still)*clockTime/5.6);\n"
+  " float mask=1.-smoothstep(.43,.63,x);\n"
+  " float flow=10.5*x-t;\n"
+  " float lift=.5+.5*cos(flow);\n"
+  " float height=.13+.21*lift+.045*sin(17.*x-2.*t);\n"
+  " float fold=.05+.085*lift+.04*sin(14.*x-t+.9);\n"
+  " float s=x+.093*sin(t+1.8*y)+.032*cos(flow+2.*y);\n"
+  " vec3 hue=mix(vec3(.22,.82,1.),vec3(.19,.40,1.),smoothstep(.015,.23,s));\n"
+  " hue=mix(hue,vec3(.61,.36,1.),smoothstep(.19,.39,s));\n"
+  " hue=mix(hue,vec3(1.,.36,.68),.82*soft_fluido((s-.475)/.095));\n"
+  " float halo=.17*soft_fluido((x-.085)/.14)*soft_fluido((y-.4)/.56);\n"
+  " float veil=(.34+.21*lift)*soft_fluido(y/height)+.25*soft_fluido((y-fold)/.088)+.14*soft_fluido(y/.04);\n"
+  " float a=mask*min(.93,.065+halo+veil);\n"
+  " gl_FragColor=SM_SAIDA(hue*a,a);\n"
+  "}\n"
+  "void m_rim(){\n"
+  "float mode=uP1;\n"
+  "vec2 uv=vec2(vUv.x,1.0-vUv.y);\n"
+  " float t=clockTime*.52*(1.-still);\n"
+  " vec2 p=(uv-.5)*res/res.y;\n"
+  " p.x-=clamp(p.x,-.5*(res.x/res.y-1.),.5*(res.x/res.y-1.));\n"
+  " float d=(.5-length(p))*64.;\n"
+  " float edge=1.-smoothstep(.8,1.8,d);\n"
+  " float phase=uv.x*5.3+uv.y*.86+t;\n"
+  " float u=.5+.5*cos(phase);\n"
+  " vec3 hue=mix(vec3(.21,.82,1.),vec3(.57,.41,1.),smoothstep(.02,.58,u));\n"
+  " hue=mix(hue,vec3(1.,.34,.72),smoothstep(.58,1.,u));\n"
+  " float a=edge*(.46+.36*pow(.5+.5*sin(phase*1.6-t*.4),3.));\n"
+  " if(mode>.5){\n"
+  "  float wave=.5+.26*sin(uv.x*5.6-1.7*t)+.12*cos(uv.x*8.+t);\n"
+  "  float v=uv.y-wave;\n"
+  "  float wash=.16+.22*exp(-8.*v*v)+.075*uv.x;\n"
+  "  if(mode<1.5)wash*=.72+.28*cos(1.9*t-3.*uv.x);\n"
+  "  a=max(a,wash);\n"
+  " }\n"
+  " gl_FragColor=SM_SAIDA(hue*a,a);\n"
+  "}\n"
+  "void m_ilha(){\n"
+  "float state=uP1,variant=uP2;\n"
+  "vec2 uv=vec2(vUv.x,1.0-vUv.y);\n"
+  " float t=clockTime*.52*(1.-still);\n"
+  " float x=uv.x,y=uv.y;\n"
+  " float w=res.x/res.y;\n"
+  " vec2 p=(uv-.5)*vec2(w,1.);\n"
+  " p.x-=clamp(p.x,.5-.5*w,.5*w-.5);\n"
+  " float d=max(0.,.5-length(p));\n"
+  " float u=x+.072*sin(t+2.*y)+.038*sin(8.*x-t);\n"
+  " vec3 ice=vec3(.28,.84,1.),blue=vec3(.19,.42,1.),lilac=vec3(.59,.40,1.),pink=vec3(1.,.39,.67);\n"
+  " vec3 col=mix(ice,blue,smoothstep(.01,.22,u));\n"
+  " col=mix(col,lilac,smoothstep(.21,.44,u));\n"
+  " col=mix(col,pink,.85*bell_ilha((u-.52)/.089));\n"
+  " float mask=1.-smoothstep(.42,.65,x);\n"
+  " float wave=.13+.063*sin(10.*x-t)+.045*cos(16.*x+t);\n"
+  " float amplitude=.73+.22*sin(9.*x-t);\n"
+  " float a=(.14+.46*bell_ilha(y/(wave+.16))+.31*bell_ilha(d/.047)*(1.-y))*amplitude+.14*bell_ilha((x-.09)/.15);\n"
+  " if(variant>.5)a=(.22+.52*bell_ilha((y-.5)/.48))*bell_ilha((x-.075)/(.14+.03*sin(t)))+.06;\n"
+  " if(variant>1.5)a=.88*bell_ilha(d/.035)+.23*bell_ilha(d/.145)+.045;\n"
+  " if(state>.5){col=mix(ice,blue,smoothstep(0.,.44,x));a=.11+.25*bell_ilha((x-.075)/.126)+.29*bell_ilha(d/.055)*(1.-y);}\n"
+  " if(state>1.5){col=vec3(.06,.85,.73);a=.23*bell_ilha((x-.072)/.135)+.085*bell_ilha(y/.25);}\n"
+  " if(state>2.5){col=vec3(.55,.65,.79);a=.095*bell_ilha((x-.1)/.23);}\n"
+  " a*=mask;\n"
+  " gl_FragColor=SM_SAIDA(col*a,a);\n"
+  "}\n"
+  "void m_veu(){\n"
+  "float state=uP1;\n"
+  "vec2 uv=vec2(vUv.x,1.0-vUv.y);\n"
+  " float t=clockTime*0.64*(1.-still);\n"
+  " float x=uv.x, y=uv.y;\n"
+  " float u=x+.085*sin(t+2.3*y)+.036*cos(4.4*x-.73*t);\n"
+  " float crest=.46+.29*sin(6.25*x-t)+.09*cos(10.*x+.7*t);\n"
+  " float fold=exp(-9.*pow(abs(y-crest),2.));\n"
+  " float edge=exp(-42.*pow(abs(y-crest-.09),2.));\n"
+  " vec3 aqua=vec3(.08,.75,.94), indigo=vec3(.43,.28,.99), berry=vec3(.96,.22,.64);\n"
+  " vec3 hue=mix(aqua,indigo,smoothstep(.02,.45,u));\n"
+  " hue=mix(hue,berry,smoothstep(.31,.71,u));\n"
+  " if(state>1.5)hue=mix(vec3(.03,.85,.69),indigo,smoothstep(0.,.75,u));\n"
+  " if(state>2.5)hue=vec3(.38,.49,.72);\n"
+  " float fade=1.-smoothstep(.43,1.,x);\n"
+  " float alpha=(.16+.25*fold+.07*edge+.06*abs(2.*y-1.))*(.12+.88*fade);\n"
+  " if(state>.5)alpha*=.76;\n"
+  " if(state>2.5)alpha*=.42;\n"
+  " gl_FragColor=SM_SAIDA(hue*alpha,alpha);\n"
+  "}\n"
+  "void main(){\n"
+  "vec2 p=vUv*res; vec2 q=abs(p-res*0.5)-(res*0.5-vec2(uRaio));\n"
+  "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRaio; smM=clamp(0.5-sd,0.0,1.0);\n"
+  "if(uMat<0.5)m_seda(); else if(uMat<1.5)m_fluido(); else if(uMat<2.5)m_rim(); else if(uMat<3.5)m_ilha(); else m_veu();\n"
+  "}\n";
+
+float gfx_sense_relogio(void) {
+  // Relogio visivel compartilhado (segundos, monotonico); volta a cada ~70 min
+  // para o float do shader nao perder precisao.
+  return (float)(SDL_GetTicks() & 0x3FFFFFu) / 1000.0f;
+}
+int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a) {
+  float raio = raioPx;
+  if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
+  if (!smatProg && !smatFalhou) {
+    GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS);
+    GLuint fs = compila(GL_FRAGMENT_SHADER, SMAT_FS);
+    GLuint p = glCreateProgram();
+    GLint ok = 0;
+    glAttachShader(p, vs); glAttachShader(p, fs);
+    glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+    linkOcorreu = 1;
+    glLinkProgram(p);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    glDeleteShader(vs); glDeleteShader(fs);
+    if (!ok) {
+      char log[700];
+      glGetProgramInfoLog(p, 700, NULL, log);
+      printf("gfx link materiais sense: %s\n", log);
+      glDeleteProgram(p);
+      smatFalhou = 1;
+    } else {
+      smatProg = p;
+      smatTela = glGetUniformLocation(p, "uTela");
+      smatRes = glGetUniformLocation(p, "res");
+      smatRaio = glGetUniformLocation(p, "uRaio");
+      smatClock = glGetUniformLocation(p, "clockTime");
+      smatStill = glGetUniformLocation(p, "still");
+      smatP1 = glGetUniformLocation(p, "uP1");
+      smatP2 = glGetUniformLocation(p, "uP2");
+      smatMat = glGetUniformLocation(p, "uMat");
+      smatAlfa = glGetUniformLocation(p, "uAlfa");
+      progAtual = -1;
+      if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+    }
+  }
+  if (!smatProg) return 0;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raio *= escAtiva; }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  gfx_n_rect++;
+  glUseProgram(smatProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  glUniform2f(smatTela, uTelaW, uTelaH);
+  glUniform2f(smatRes, r.w, r.h);
+  glUniform1f(smatRaio, raio);
+  glUniform1f(smatClock, gfx_sense_relogio());
+  glUniform1f(smatStill, still);
+  glUniform1f(smatP1, p1);
+  glUniform1f(smatP2, p2);
+  glUniform1f(smatMat, (float)mat);
+  glUniform1f(smatAlfa, a * gfx_opacidade_grupo);
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  { float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    GLfloat v[24] = { x0, y0, 0, 0,  x1, y0, 1, 0,  x0, y1, 0, 1,
+                      x1, y0, 1, 0,  x1, y1, 1, 1,  x0, y1, 0, 1 };
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6); }
   glDisableVertexAttribArray(1);
   glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
@@ -6724,6 +7111,24 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
     }
   }
   gfx_rect(r, 0, GFX_GRAD4, 0.0f, horizontal ? 1.0f : 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+// Fluxo 01 · luz ambiente (piloto B): degrade radial eliptico de ate 3
+// paradas. Centro (cx,cy) e semi-eixos (rx,ry) em fracao do retangulo `r`
+// (vUv, y para baixo). t = clamp(|(uv - c) / raio|, 0, 1). A geometria vai
+// em uG4c3; a 4a parada nao existe (uG4p.w > 1).
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  if (n < 1 || !pos || !cor || r.w <= 0.0f || r.h <= 0.0f || rx <= 0.0f || ry <= 0.0f ||
+      !progM6(GFX_GRAD4)) return;
+  if (n > 3) n = 3;
+  for (int i = 0; i < 3; i++) {
+    corRgba(cor[i < n ? i : n - 1], gfxG4c[i]);
+    gfxG4p[i] = i < n ? pos[i] : 1.0f + (float)i;
+  }
+  gfxG4p[3] = 4.0f;
+  gfxG4c[3][0] = cx; gfxG4c[3][1] = cy; gfxG4c[3][2] = rx; gfxG4c[3][3] = ry;
+  gfx_rect(r, 0, GFX_GRAD4, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,

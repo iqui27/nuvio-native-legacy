@@ -235,7 +235,16 @@ int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
   m->reduzida = reduzida ? 1 : 0;
   m->esperandoSolturaAbrir = viaOk ? 1 : 0;
   m->estado = M21_ABRINDO;
-  if (m->reduzida) {
+  if (m->reduzida && forma == MODAL21_FORMA_TELA) {
+    m->estado = M21_ABERTO;
+    m->durMs = 0.0f;
+    m->curRect = destino;
+    m->curRaio = rDestino;
+    m->p = 1.0f;
+    m->formaA = 1.0f;
+    m->veuA = 1.0f;
+    m->alfaConteudo = 1.0f;
+  } else if (m->reduzida) {
     m->durMs = (float)NV_MOTION_FADE_REDUCED_MS;
     m->curRect = destino;
     m->curRaio = rDestino;
@@ -265,7 +274,10 @@ int modal21_p5_fechar(Modal21P5 *m) {
   m->revFormaA = m->formaA;
   m->revP = m->p;
   m->quadrosLentosSeguidos = 0;
-  if (m->reduzida) {
+  if (m->reduzida && m->forma == MODAL21_FORMA_TELA) {
+    m->snapFechando = 1;
+    m->durMs = 0.0f;
+  } else if (m->reduzida) {
     float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
     m->snapFechando = 1;
     m->revAlfa = baseA;
@@ -532,9 +544,9 @@ void modal21_p5_recorte_encerrar(GfxRecorteAnt ant) {
 }
 
 float modal21_crossfade(float tMs, float durMs, int reduzida) {
-  if (reduzida) return tMs > 0.0f ? 1.0f : 0.0f;
-  if (durMs <= 0.0f) return 1.0f;
-  return anim_clamp(tMs / durMs, 0.0f, 1.0f);
+  if (reduzida || durMs <= 0.0f) return 1.0f;
+  float u = anim_clamp(tMs / durMs, 0.0f, 1.0f);
+  return 0.55f + 0.45f * u;
 }
 
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
@@ -597,6 +609,5 @@ float modal21_pulso(Uint32 agora, int reduzida) {
   if (reduzida) return 0.66f;
   float periodo = (float)NV_MOTION_BREATHE_MS;
   float fase = fmodf((float)agora, periodo) / periodo;
-  float s = 0.5f - 0.5f * cosf(fase * 6.2831853f);
-  return 0.45f + 0.55f * s;
+  return 0.725f + 0.275f * cosf(fase * 6.2831853f);
 }

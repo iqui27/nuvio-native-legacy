@@ -45,9 +45,9 @@ SVG="$DIR/lucide"
 # fileiras. O menu do cartaz (ctxmenu.c) usa info/library/eye/eye-off/users/
 # x/rows-3/folders, o traco do mockup "ilha" tela 7.
 NOMES="
-circle-play file-text folders house
+circle-play columns-2 pin-off file-text folders house
 images info layout-dashboard monitor-cog palette panel-top plug puzzle
-rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle
+rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle undo-2
 rotate-cw x library eye eye-off users
 clock triangle-alert tv-minimal-play calendar download wifi-off wifi link-2-off
 cloud megaphone bookmark music
@@ -60,7 +60,7 @@ panel-left list-x bell audio-lines layers type sliders-horizontal book-open user
 alarm-clock badge-check captions chart-column chevrons-down circle-check circle-dot compass droplet feather film funnel globe image image-plus inbox key key-round layout-list life-buoy link list-ordered list-video loader log-in map maximize-2 menu message-square monitor-play mouse-pointer move-horizontal pause picture-in-picture-2 play quote send server settings-2 shield sparkle stethoscope telescope thumbs-up unlink wand sparkles corner-up-left book-open-text
 pipette blend spotlight paint-roller
 trophy crosshair circle contrast hexagon ribbon
-lock lock-open
+lock lock-open lock-keyhole corner-down-left bell-ring bookmark-x folder-input circle-minus folder cloud-off circle-help step-forward circle-slash chevron-left
 ellipsis
 hard-drive volume-2 volume-x package tag radio-tower newspaper
 tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
@@ -68,8 +68,9 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
-folder search-x image-off clock-3 calendar-range list-checks
-usb bell-ring monitor-x calendar-clock calendar-plus skip-back arrow-up-right columns-2 layout-panel-left
+image-off file-pen
+search-x clock-3 calendar-range list-checks
+usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel-left
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

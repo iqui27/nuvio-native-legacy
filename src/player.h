@@ -246,6 +246,7 @@ int  player_pediu_faixas(void);   // CIMA no player abre audio/legendas
 int  player_carregando(void);
 // Exposto para regressao de D-pad: BAIXO na fileira deve fechar a barra.
 int  player_controles_visiveis(void);
+int  player_opcoes_aberta(void);
 int  player_overlay_ativo(void);
 // Idem, para #121: foco na barra de tempo e a posicao que ela mostra.
 int   player_foco_na_barra(void);
@@ -340,6 +341,10 @@ int  player_quer_sair(void);  // 1 assim que o Back foi apertado
 void player_encerrar(void);
 // 1 uma vez se a ultima saida marcou o titulo como visto (aviso das Conquistas).
 int player_saiu_visto(void);
+// 1 se a sessao atual atingiu o criterio real de conclusao assistida (nao mero seek).
+int player_concluiu_assistido(void);
+// Duck de audio (-12 dB -> 0 dB) da celebracao Platina (Decisao #6).
+void player_duck_conquista(float db);
 // Manual source replacement saves resume position without marking watched.
 void player_encerrar_fonte(void);
 // VOD na ilha: pausa antecipada durante a saida, conserva somente com ack,

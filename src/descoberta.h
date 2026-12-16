@@ -374,6 +374,9 @@ void desc_localizar_indices(const int *idx, int n);
 // /meta do detalhe, em fio proprio e um pedido por vez. Quem falha segue sem
 // sinopse, com a falha no log. Ver o bloco em descoberta.c.
 void desc_sinopse_hero(const int *idx, int n);
+// Direcao, generos, duracao e sinopse dos titulos do Explorar (Para agora),
+// do mesmo /meta da pagina do titulo, em fio proprio. So lacunas.
+void desc_ficha_curta(const int *idx, int n);
 // Texto e arte localizados ja conhecidos (memoria + loc-texto.txt) aplicados ao
 // catalogo que veio do cache, sem rede (#213). Devolve quantos mudaram.
 int desc_localizar_catalogo_cache(void);

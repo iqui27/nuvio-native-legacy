@@ -2,6 +2,8 @@
 
 Documento de continuidade para outra conta/agente continuar sem depender do chat anterior. Base verificada por `git fetch` e `git ls-remote` em 16/12/2026: `integracao/2.1` em **`a48b9a54aad0c860a141bfff6461d2dd01e6363b`**. O estado das issues foi conferido individualmente no GitHub; os commits das PRs foram conferidos no `git log --first-parent` da ponta acima.
 
+> Atualização de continuidade (16/12/2026): desde a auditoria acima, `integracao/2.1` avançou para **`1fb2fcf0932c0e1d4975c25307e3fe68afa2ab42`** com a PR [#1118](https://github.com/iqui27/nuvio-native-legacy/pull/1118) integrada por merge commit. A linha atual já inclui Fluxo 09/Companion, Fluxo 06/Biblioteca, Hub AIOStreams, os reparos de Detail/Extras/vistoep e o Fluxo 07 (Perfil, Diário, Jornadas, Conquistas, Social/Juntos e Gestão de Perfis). A PR #1118 também corrigiu dois achados de revisão: filme em partes só conclui na última parte e a aba Buscar não reutiliza pessoas de outra aba. Esta nota registra a continuidade operacional; ela não revalida o inventário de issues nem substitui uma auditoria completa da nova ponta.
+
 ## Resumo executivo
 
 - O recorte desta rodada tem **149 issues triadas**: as 147 ainda abertas depois dos 6 encerramentos anteriores (#697, #756, #789, #843, #870, #1096) mais as novas #1124 e #1125.
@@ -10,6 +12,17 @@ Documento de continuidade para outra conta/agente continuar sem depender do chat
 - A auditoria P1–P4 está fechada no sentido de triagem: toda issue aberta tem classificação primária **(a)**, **(b)** ou **(c)** no inventário. Isso não significa correção concluída nem autorização de fechamento.
 - Não há autorização para release, deploy, instalação em TV ou declaração de correção baseada apenas em bancada.
 - Este documento não contém segredos, tokens, credenciais, dados pessoais, códigos de log nem dependência de patches privados.
+
+## Atualização 16/12 — PR #1106 (Home 2.1)
+
+- A branch `ui/codigo-direto` foi atualizada por merge sobre `origin/integracao/2.1` `c56c43c4f`, depois das integrações #1120/#1138/#1175. O conflito estrutural do consentimento foi resolvido a favor da consolidação mais nova do Fluxo 09; a Home/Sense 2.1 preservou o redesign da PR e recebeu o overlay de erro/confirmação da base.
+- A varredura i18n diferencial ficou em zero; as 30 tabelas foram sincronizadas (`13209 entradas x 30 idiomas`), com inglês e árabe preenchidos nas novas linhas da PR.
+- Validação local nesta etapa: `tests/sense_mixes_farol.sh` com `SANITIZE=1` passou; compilação estrita dos objetos Sense passou; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` (o WARN é o audit hexadecimal já esperado do diff visual).
+- A branch foi atualizada de novo por merge sobre `origin/integracao/2.1` `85b0fa0fb` e depois `02cca6de0`, absorvendo o Fluxo 06/Biblioteca e o Hub AIOStreams sem perder o visual aprovado da Home 2.1. No Dock, a integração combina a geometria/altura dinâmica e o movimento B0-M1.3 da base com o material e a composição da prancha; o menu “Mais” interno do Fluxo 06 ficou funcional.
+- As 30 tabelas i18n foram sincronizadas novamente (`13502 entradas x 30 idiomas`), incluindo as linhas novas do Hub AIOStreams. O contrato estático de navegação foi ajustado para a composição dinâmica aprovada da Home 2.1.
+- Validação local da integração nova: `tests/f06_b7_salvos.sh`, `tests/f06_core.sh`, `tests/f06_b6_ctx.sh`, `tests/nav21_contract.py` e `tests/sense_mixes_farol.sh` com `SANITIZE=1` passaram; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` sobre `02cca6de0` (o WARN continua sendo o audit hexadecimal esperado do diff visual).
+- O gate separado `tools/tokens/check-diff-cores.py` foi fechado sem alterar cores: as cores fixas novas passaram a tokens `NV_C_*` gerados em `src/nv_tokens.h`; bytes isolados usados em interpolação/condicionais passaram pela conversão explícita `GFX_HEXBYTE_F`. `tests/f06_b7_salvos.sh`, `tests/nav21_contract.py`, `tests/sense_mixes_farol.sh` com `SANITIZE=1`, `gen-nv-tokens.py --check`, `check-diff-cores.py` e os gates portáteis completos passaram depois dessa tokenização.
+- A base avançou para `40914bb33` com o Fluxo 07 antes do merge; a branch absorveu esse pacote por merge limpo, mantendo a tokenização e os achados anteriores fechados. A validação pós-Fluxo 07 está registrada no commit de integração/CI da PR.
 
 ## Leitura obrigatória antes de trabalhar
 

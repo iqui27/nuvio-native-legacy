@@ -14,7 +14,7 @@ for screen in biblioteca comecar conquistas filmo; do
   case "$screen" in
     biblioteca) origin='return paginaX();';;
     comecar) origin='origem(); return ox + MARGEM;';;
-    conquistas) origin='origem(); return ox + MG;';;
+    conquistas) origin='return r_card(0).x;';;
     # Filmography grid tab: the History tab keeps the mock's 120 px (db0f8404a).
     filmo) origin='int a = aba; aba = 1; float r = paginaX() + 72; aba = a; return r;';;
   esac

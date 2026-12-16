@@ -1,0 +1,27 @@
+frio
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+foto d803-aberta
+tecla BAIXO
+espera 300
+tecla BAIXO
+espera 600
+foto d803-foco
+tecla OK
+espera 1800
+foto d803-escolha5
+tecla VOLTAR
+espera 3000
+foto d803-volta
+tecla DIR
+espera 500
+foto d803-depois-foco
+tecla OK
+espera 1500
+foto d803-depois
+sair

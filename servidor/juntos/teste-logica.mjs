@@ -363,3 +363,44 @@ test("ola: aceita plataforma windows", () => {
   assert.equal(m.plat, "windows");
   assert.equal(ultimaSala(out).membros.find((it) => it.id === "r").plat, "windows");
 });
+
+
+test("catalogo novo da regua: fogo, festa, curtir, que_cena e volta_10s chegam a sala", () => {
+  const x = tres();
+  for (const k of ["fogo", "festa", "curtir"]) {
+    const out = x.l.mensagem(tv("h"), { t: "reacao", k });
+    assert.deepEqual(msgs(out, "reacao", "*"), [{ t: "reacao", de: "h", k }]);
+    x.andar(LIMITES.reacaoMs + 1);
+  }
+  for (const k of ["que_cena", "volta_10s"]) {
+    const out = x.l.mensagem(tv("r"), { t: "frase", k });
+    assert.deepEqual(msgs(out, "frase", "*"), [{ t: "frase", de: "r", k }]);
+    x.andar(LIMITES.reacaoMs + 1);
+  }
+});
+
+test("moderar: anfitriao passa controle ao alvo e remove membro com TV e celular", () => {
+  const x = tres();
+  const pas = x.l.mensagem(tv("h"), { t: "moderar", acao: "anfitriao", quem: "r" });
+  assert.equal(x.l.s.anf, "r");
+  assert.deepEqual(msgs(pas, "aviso", "*")[0], { t: "aviso", k: "anfitriao", quem: "r" });
+  assert.equal(ultimaSala(pas).membros.find((m) => m.id === "r").anf, true);
+  assert.equal(ultimaSala(pas).membros.find((m) => m.id === "h").anf, false);
+
+  // Quem deixou de ser anfitriao nao modera mais.
+  const neg = x.l.mensagem(tv("h"), { t: "moderar", acao: "remover", quem: "f" });
+  assert.equal(neg.envios.length, 0);
+  assert.ok(x.l.s.membros.f);
+
+  const rem = x.l.mensagem(tv("r"), { t: "moderar", acao: "remover", quem: "f" });
+  assert.ok(!x.l.s.membros.f);
+  assert.deepEqual(msgs(rem, "aviso", "*")[0], { t: "aviso", k: "saiu", quem: "f", nome: "F" });
+  assert.ok(rem.fechar.some((f) => f.para === "pessoa:f" && f.codigo === 4403 && f.motivo === "removido"));
+  assert.ok(!ultimaSala(rem).membros.some((m) => m.id === "f"));
+
+  // O anfitriao nao remove a si mesmo nem passa controle para ausente.
+  assert.equal(x.l.mensagem(tv("r"), { t: "moderar", acao: "remover", quem: "r" }).envios.length, 0);
+  x.l.desconectar(tv("h"));
+  assert.equal(x.l.mensagem(tv("r"), { t: "moderar", acao: "anfitriao", quem: "h" }).envios.length, 0);
+  assert.equal(x.l.s.anf, "r");
+});

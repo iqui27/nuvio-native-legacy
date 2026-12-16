@@ -85,6 +85,16 @@ enum { TECLADO_TIPO_TEXTO = 0, TECLADO_TIPO_EMAIL, TECLADO_TIPO_SENHA };
 void teclado_tipo(int tipo);
 void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
                           const char *alfabeto, const char *inicial);
+// Fluxo 06 (B5): teclado opaco largo (1200x605, campo 1200x84, acentos 60 px,
+// foco inicial na tecla 'd', 220/160/120 ms) com limite por codepoints UTF-8
+// (ate TECLADO_F06_CHARS_MAX = 500 codepoints e teto fisico TECLADO_LONGO = 2047 bytes).
+#define TECLADO_F06_CHARS_MAX 500
+void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
+                       const char *alfabeto, const char *inicial);
+// Opt-in apos abrir: impoe teto em codepoints UTF-8 (0 = modo legado em bytes),
+// respeitando sempre o teto fisico de TECLADO_LONGO (2047 bytes).
+void teclado_limite_caracteres(int maxChars);
+int  teclado_f06_ativo(void);
 void teclado_perfis_abrir(const char *nome, int max, int criando);
 int teclado_credencial_ime(void);
 int teclado_fluxo00_ativo(void);

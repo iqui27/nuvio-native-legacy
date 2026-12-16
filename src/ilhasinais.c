@@ -45,6 +45,7 @@ int ajustes_farol_avisos(void);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "paraagora.h"
 
 #define SONDA_MS 2000u
 // "Sincronizando a conta…" so depois de 3 s rodando (mockup): o ciclo normal
@@ -109,6 +110,7 @@ static void acoes(void) {
   if (!b) return;
   if (!strncmp(chave, "av:", 3)) { avisos_ilha_acao(chave, b); return; }
   if (!strcmp(chave, ILHA_ACAO_CHAVE)) { ilhaacao_botao(b); return; }
+  if (!strncmp(chave, "pa:", 3)) { paraagora_ilha_acao(chave, b); return; }
   if (!strncmp(chave, "salvar:", 7)) { ilhasalvar_acao(chave, b); return; }
 #ifdef NV_ANDROID
   if (!strncmp(chave, "extplayer:", 10)) { extplayer_acao(chave, b); return; }
@@ -438,10 +440,14 @@ void ilhasinais_perfil_trocado(void) {
 }
 
 // --- rede e addons -----------------------------------------------------------------
+extern int roteiro_sem_rede(void) __attribute__((weak));
 static void rede(void) {
 #ifdef NV_SHOT_HOOKS
   if (getenv("NUVIO_UI_PREVIEW")) return;
 #endif
+  /* Roteiro "semrede" (prova numa copia de dados): a queda e de proposito;
+     o aviso cobriria a ilha que se quer fotografar. */
+  if (roteiro_sem_rede && roteiro_sem_rede()) return;
   static unsigned visto;
   unsigned s = rede_saude_seq();
   if (s == visto) return;

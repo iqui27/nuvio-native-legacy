@@ -880,6 +880,18 @@ int main(void) {
   n = companion_dispositivos(disps, 4);
   assert(n == 1 && strcmp(disps[0].celId, "cel1") == 0);
 
+  // Companion-first respeita o perfil ativo, inclusive com um celular online.
+  mkPerfilAtivo = 1;
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":1,\"visivel\":1}]}");
+  companion_atualizar(4450u);
+  assert(!companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !buf[0]);
+  mkPerfilAtivo = 2;
+  assert(companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !strcmp(buf, "Jo"));
+  mkInfantil = 1;
+  assert(!companion_convidar_perfil(COMP_MOTIVO_BUSCA, buf, sizeof buf) && !buf[0]);
+  mkInfantil = mkPerfilAtivo = 0;
+
   /* 6. Chamar via WS -> push_resultado(dispararPush: 1) -> falls back to POST /push/chamar! */
   assert(companion_chamar_celular("cel1", "chamar_busca") == 1);
   assert(mkHttpPushCnt == 0);
@@ -1102,6 +1114,38 @@ int main(void) {
   return 0;
 }
 
+#elif defined(TESTE_BUSCA)
+
+#include "../src/companionui.c"
+
+static FarolVozEstado estadoVoz = FV_QR;
+FarolVozEstado farolvozui_estado(void) { return estadoVoz; }
+
+int main(void) {
+  strcpy(buscaVoz.nome, "Alex");
+  assert(companionui_busca_comando("Arrival"));
+  assert(companionui_busca_comando(""));
+  assert(!strcmp(companionui_busca_consulta(), "Arrival"));
+
+  /* O nome ainda existe durante a transição de E03a para o QR. */
+  buscaVoz.qr = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.nome[0] = 0;
+  assert(!companionui_busca_comando(""));
+  assert(!strcmp(buscaVoz.texto, "Arrival"));
+
+  buscaVoz.qr = 0;
+  assert(!companionui_busca_comando("Duna"));
+  strcpy(buscaVoz.nome, "Alex");
+  buscaVoz.saindo = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.saindo = 0;
+  estadoVoz = FV_INATIVO;
+  assert(!companionui_busca_comando("Duna"));
+  puts("companion_busca: ok");
+  return 0;
+}
+
 #elif defined(TESTE_UI)
 
 #include "../src/companionui.h"
@@ -1178,7 +1222,7 @@ int companion_perfil_atual_nome(char *dst, size_t n) { (void)dst; (void)n; retur
 int companion_carregando_dispositivos(void) { return 0; }
 
 /* UI module stubs */
-int anim_politica_reduzida = 0;
+/* anim_politica_reduzida: o weak de anim.h basta (companionui.h inclui anim.h). */
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
@@ -1216,6 +1260,15 @@ void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float 
 }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
+/* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
+int gfx_vidro_camada;
+int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+GLuint gfx_modal_blur_obter(void) { return 7; }
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { (void)tex; return 0; }
+void gfx_vidro_cobrir(void) {}
+void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+void gfx_sem_recorte(void) {}
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.55f; *b = 0.95f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.45f; *g = 0.72f; *b = 1.0f; }
 const char *i18n(const char *s) {
@@ -1295,7 +1348,7 @@ int main(void) {
   assert(companionui_aberta() == 1);
   companionui_atualizar(0.5f, 100u);
   companionui_desenhar(100u);
-  assert(uiScrimAlpha > 0.65f && uiScrimAlpha <= 0.73f);
+  assert(uiScrimAlpha > 0.25f && uiScrimAlpha <= 0.31f); /* veu de folha 30% (Vidro) */
   assert(uiClockOverlap == 0);
   assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
 
@@ -1321,6 +1374,8 @@ int main(void) {
   snprintf(uiPar.celNome, sizeof uiPar.celNome, "%s", "Pixel de Teste");
   companionui_atualizar(0.016f, 250u);
   companionui_desenhar(250u);
+  companionui_atualizar(0.2f, 260u);   /* T8: passa o marco M = 80 ms */
+  companionui_atualizar(0.016f, 270u);
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
   assert(uiConfirmadoAceitar == 1);
