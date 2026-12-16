@@ -294,16 +294,22 @@ static void sdhMin(char *s) {
   for (; *s; s++) *s = (char)tolower((unsigned char)*s);
 }
 
-static int sdhPalavra(const char *texto, const char *palavra) {
+/* Indice da palavra (0, 1, 2...) no texto ja minúsculo; -1 quando ausente.
+ * Em anotacao SDH o som costuma abrir o trecho ("door creaks", "loud thunder");
+ * exigir isso evita apagar fala parentetica que so menciona uma porta no fim. */
+static int sdhIndicePalavra(const char *texto, const char *palavra) {
   size_t n = strlen(palavra);
+  int indice = 0;
   const char *p = texto;
-  while ((p = strstr(p, palavra)) != NULL) {
-    int antes = p == texto || !isalpha((unsigned char)p[-1]);
-    int depois = !isalpha((unsigned char)p[n]);
-    if (antes && depois) return 1;
-    p++;
+  while (*p) {
+    const char *ini;
+    while (*p && !isalpha((unsigned char)*p)) p++;
+    ini = p;
+    while (*p && isalpha((unsigned char)*p)) p++;
+    if ((size_t)(p - ini) == n && !strncmp(ini, palavra, n)) return indice;
+    if (p > ini) indice++;
   }
-  return 0;
+  return -1;
 }
 
 static int sdhParenteseAnotacao(const char *s, size_t n) {
@@ -330,8 +336,10 @@ static int sdhParenteseAnotacao(const char *s, size_t n) {
     for (j = 0; j < n; j++) if (isspace((unsigned char)t[j])) return 1;
   }
   sdhMin(t);
-  for (i = 0; i < sizeof som / sizeof *som; i++)
-    if (sdhPalavra(t, som[i])) return 1;
+  for (i = 0; i < sizeof som / sizeof *som; i++) {
+    int indice = sdhIndicePalavra(t, som[i]);
+    if (indice >= 0 && indice <= 1) return 1;
+  }
   return 0;
 }
 
@@ -352,16 +360,25 @@ static void sdhNormalizarEspacos(char *s) {
 /* Colchete/parentese de anotacao tambem pode quebrar de linha no meio. A
  * retirada acontece no bloco inteiro antes da divisao em linhas; o teto de
  * 192 bytes impede que um delimitador perdido apague uma cena inteira. */
+static char *sdhFechaDelimitador(char *ini, char abre, char fecha) {
+  int i;
+  for (i = 1; ini[i] && i <= 192; i++) {
+    if (ini[i] == abre) return NULL;   /* outro par começa: o primeiro ficou aberto */
+    if (ini[i] == fecha) return ini + i;
+  }
+  return NULL;
+}
+
 static void sdhTirarAnotacoesBloco(char *s) {
   char *r = s, *w = s;
   while (*r) {
     if (*r == '[') {
-      char *f = strchr(r + 1, ']');
-      if (f && f - r - 1 <= 192 && !sdhExcecao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
+      char *f = sdhFechaDelimitador(r, '[', ']');
+      if (f && !sdhExcecao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
     }
     if (*r == '(') {
-      char *f = strchr(r + 1, ')');
-      if (f && f - r - 1 <= 192 && sdhParenteseAnotacao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
+      char *f = sdhFechaDelimitador(r, '(', ')');
+      if (f && sdhParenteseAnotacao(r + 1, (size_t)(f - r - 1))) { r = f + 1; continue; }
     }
     *w++ = *r++;
   }
