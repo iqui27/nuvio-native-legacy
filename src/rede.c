@@ -4165,12 +4165,17 @@ char *rede_apagar(const char *url, int segundos, const char *const *cab,
 typedef struct {
   int (*cb)(const char *, size_t, void *);
   void *u;
+  void *curl;
   long long n, max;
   int cortou, limitou;
 } Fluxo;
 static size_t receberFluxo(void *dados, size_t tam, size_t qtd, void *u) {
   Fluxo *f = u;
   size_t bytes;
+  long http = 0;
+  if (curl_getinfo && f->curl) curl_getinfo(f->curl, INFO_RESPONSE_CODE, &http);
+  // Never publish an HTTP error body as media.
+  if (http && (http < 200 || http >= 300)) return 0;
   if (tam && qtd > SIZE_MAX / tam) return 0;
   bytes = tam * qtd;
   if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
@@ -4195,7 +4200,7 @@ int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
   redeCancelouLocal = 0;
   memset(&f, 0, sizeof f);
   f.cb = cb; f.u = u; f.max = maxBytes;
-  c = pegarHandle(url);
+  f.curl = c = pegarHandle(url);
   if (!c) return 0;
   curl_setopt(c, OPT_URL, url);
   curl_setopt(c, OPT_WRITEFUNCTION, receberFluxo);
@@ -4203,6 +4208,9 @@ int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
   curl_setopt(c, OPT_FOLLOWLOCATION, (long)1);
   prazoMs = (unsigned long)(segundos > 0 ? segundos : 60) * 1000UL;
   opcoesComuns(c, prazoMs);
+  // An idle live-TV reconnect must not remain open for the full stream limit.
+  curl_setopt(c, 19 /* CURLOPT_LOW_SPEED_LIMIT */, 1L);
+  curl_setopt(c, 20 /* CURLOPT_LOW_SPEED_TIME */, 40L);
   ligarVigia(c, &vigia, prazoMs);
   cvOn = cancelVigiaLigar(c, &cv);
   curl_setopt(c, OPT_ACCEPT_ENCODING, "");
