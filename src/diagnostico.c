@@ -198,6 +198,11 @@ typedef struct {
   unsigned long long hashArte[DIAG_MAX_TITULOS][PTV_N_FONTES];
   long bytesArte[DIAG_MAX_TITULOS][PTV_N_FONTES];
   int fontesMs;
+  // SONDA TLS no primeiro alvo https que falhou (#1124): os tres resultados
+  // curl de rede_sonda_tls (bundle/sistema/semca) — so numeros, nunca url.
+  // sondaEstado: 0 nao rodou (sem falha https), 1 rodou, -1 indisponivel.
+  int sondaEstado;
+  int sondaR[3];
   // Passes pelo cache de texturas.
   DiagArte arte[DIAG_MAX_ARTES];
   int nArte;
@@ -520,13 +525,23 @@ static void medirAsset(const char *url) {
   free(corpo);
 }
 
+// Classe de erro da ultima falha de rede no fio corrente (#1124): o numero
+// curl do "curl N" de rede_ultimo_erro (0 quando o pedido completou e a
+// falha e de HTTP — o status vai em falhaHttp). Nada de texto: so numeros.
+static int curlDaFalha(void) {
+  int n = 0;
+  const char *e = rede_ultimo_erro();
+  if (e && sscanf(e, "curl %d", &n) == 1) return n;
+  return 0;
+}
 // UMA ARTE DE UMA FONTE: resolucao (so url virtual: TMDB /find ou Trakt
 // /search/imdb, sem cache — e o custo que o fio de rede do tex_cache paga uma
 // vez por titulo) e download, com bytes e o tamanho lido do cabecalho.
 // Fora do fio de desenho: so rede e aritmetica.
 static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
                         long *bytes, int *w, int *h,
-                        char *final, size_t nFinal, unsigned long long *hash) {
+                        char *final, size_t nFinal, unsigned long long *hash,
+                        int *curlErro, int *httpErro) {
   char real[600];
   const char *alvo = url;
   Uint32 t0;
@@ -535,16 +550,20 @@ static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
   RedeMedida medida;
   RedeControle controle = controleDiagnostico(DIAG_ASSET_MAX);
   *resolveMs = *downloadMs = 0; *bytes = 0; *w = *h = 0;
+  *curlErro = *httpErro = 0;
   if (!url || !*url) return 0;
   t0 = SDL_GetTicks();
   { int r = arte_fonte_resolver(url, real, sizeof real);
     *resolveMs = (int)(SDL_GetTicks() - t0);
-    if (r < 0) return 0;
+    if (r < 0) { *curlErro = curlDaFalha(); return 0; }
     if (r > 0) alvo = real; }
   corpo = rede_baixar_bin_medido_controle(alvo, DIAG_TIMEOUT_S, NULL, &controle, &n, &medida);
   *downloadMs = (int)medida.ms;
   if (medida.cancelado) atomic_store(&d.cancelado, 1);
-  if (!corpo || n <= 0 || medida.status >= 400) { free(corpo); return 0; }
+  if (!corpo || n <= 0 || medida.status >= 400) {
+    *curlErro = curlDaFalha();
+    if (medida.status >= 400) *httpErro = medida.status;
+    free(corpo); return 0; }
   *bytes = n;
   ptv_dimensoes((const unsigned char *)corpo, n, w, h);
   if (final && nFinal) snprintf(final, nFinal, "%s", alvo);
@@ -590,14 +609,16 @@ static void medirFontesDeArte(void) {
       if (!d.fonteUrl[t][f][0]) continue;
       if (atomic_load(&d.cancelado)) return;
       if (sessaoExpirada()) { d.coberturaParcial = 1; return; }
+      { int curlE = 0, httpE = 0;
       if (medirUrlArte(d.fonteUrl[t][f], &rMs, &dMs, &b, &w, &h,
-                       d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f])) {
+                       d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f],
+                       &curlE, &httpE)) {
         s->ok++;
         s->bytes += b;
         s->downloadOkMs += dMs;
         d.bytesArte[t][f] = b;
         if (w > 0) { s->largura = w; s->altura = h; }
-      } else s->falhas++;
+      } else { s->falhas++; s->falhaCurl = curlE; s->falhaHttp = httpE; } }
       s->resolveMs += rMs;
       s->downloadMs += dMs;
       if (dMs > s->downloadPiorMs) s->downloadPiorMs = dMs;
@@ -611,8 +632,10 @@ static void medirFontesDeArte(void) {
       // fora dos tempos por fonte, na celula 0 (nenhuma fonte usa o 0).
       int rMs, dMs, w, h;
       long b;
+      int curlE = 0, httpE = 0;
       if (medirUrlArte(d.cardUrl[t], &rMs, &dMs, &b, &w, &h,
-                       d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0])) {
+                       d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0],
+                       &curlE, &httpE)) {
         d.bytesArte[t][0] = b;
         card = 0;
       }
@@ -622,6 +645,48 @@ static void medirFontesDeArte(void) {
       if (f != card && d.realUrl[t][f][0] && mesmaArte(t, f, card)) d.fonte[f].iguais++;
     // A fonte que E o card conta como igual a ele, por definicao.
     if (card > 0) d.fonte[card].iguais++;
+  }
+}
+
+// SONDA TLS DAS FALHAS (#1124). Quando alguma fonte de arte falha num alvo
+// https, a sonda de tres vias (bundle Mozilla do pacote / store de fabrica /
+// sem verificar) roda UMA vez no primeiro alvo que falhou — no fio do
+// diagnostico, como as medidas. A leitura dos tres codigos separa "o aperto
+// de mao em si nao fecha" (cifra/versao/SNI — mexer no CA nao ajuda) de "o
+// aperto fecha e a cadeia e rejeitada" (falta raiz). So numeros vao ao
+// relatorio; a url fica no log local, como no login.
+static void sondaTlsRodar(const char *u) {
+  int r = rede_sonda_tls(u, d.sondaR);
+  d.sondaEstado = r < 0 ? -1 : 1;
+}
+static void sondaTlsDasFalhas(void) {
+  int t, f;
+  d.sondaEstado = 0;
+  d.sondaR[0] = d.sondaR[1] = d.sondaR[2] = -1;
+  // Prioridade 1: a fonte de arte depende de API (TMDB, Trakt) e a falha
+  // costuma ser na RESOLUCAO da url virtual — antes de existir url real para
+  // sondar. A sonda e CONNECT_ONLY: so o host importa, e o host canonico da
+  // api e o alvo exato do aperto de mao que falhou.
+  for (f = 1; f < PTV_N_FONTES; f++) {
+    const char *nome;
+    if (!d.fonte[f].falhas) continue;
+    nome = ptv_fonte_nome(f);
+    if (!strcmp(nome, "tmdb") || !strcmp(nome, "tmdb_outro")) {
+      sondaTlsRodar("https://api.themoviedb.org/"); return; }
+    if (!strcmp(nome, "trakt")) {
+      sondaTlsRodar("https://api.trakt.tv/"); return; }
+  }
+  // Prioridade 2: o primeiro alvo https direto que falhou (imagem de CDN,
+  // metahub, fanart etc).
+  for (t = 0; t < d.nTitulo; t++) {
+    for (f = 1; f < PTV_N_FONTES; f++) {
+      const char *u;
+      if (!d.fonteUrl[t][f][0] || !d.fonte[f].falhas) continue;
+      u = d.realUrl[t][f][0] ? d.realUrl[t][f] : d.fonteUrl[t][f];
+      if (strncmp(u, "https://", 8)) continue;
+      sondaTlsRodar(u);
+      return;
+    }
   }
 }
 
@@ -1029,8 +1094,9 @@ static int sugestaoWorker(void *arg) {
         int rMs, dMs, w, h;
         long b;
         if (!u[0] || atomic_load(&d.cancelado)) continue;
-        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL)) m->prontas++;
-        else m->falhas++;
+        { int curlE = 0, httpE = 0;
+        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE)) m->prontas++;
+        else m->falhas++; }
         m->artesMs += rMs + dMs;
       }
     }
@@ -1152,11 +1218,15 @@ static void montarRelatorio(void) {
     // leem assim); download_medio_ms (so os que deram certo) e
     // download_pior_ms (um pedido) vao no fim, para um prazo estourado nao se
     // esconder na soma. -1 = nenhum download deu certo.
-    ACRESCENTA("arte_fonte=%s|ok=%d|falhas=%d|resolve_ms=%d|download_ms=%d|bytes=%ld|largura=%d|altura=%d|iguais=%d|igual_ao_card=%d|download_medio_ms=%d|download_pior_ms=%d\n",
+    ACRESCENTA("arte_fonte=%s|ok=%d|falhas=%d|resolve_ms=%d|download_ms=%d|bytes=%ld|largura=%d|altura=%d|iguais=%d|igual_ao_card=%d|download_medio_ms=%d|download_pior_ms=%d|erro_curl=%d|erro_http=%d\n",
                ptv_fonte_nome(i), f->ok, f->falhas, f->resolveMs, f->downloadMs,
                f->bytes, f->largura, f->altura, f->iguais, f->iguais > 0,
-               f->ok > 0 ? f->downloadOkMs / f->ok : -1, f->downloadPiorMs);
+               f->ok > 0 ? f->downloadOkMs / f->ok : -1, f->downloadPiorMs,
+               f->falhaCurl, f->falhaHttp);
   }
+  if (d.sondaEstado == 1)
+    ACRESCENTA("sonda_tls=bundle:%d|sistema:%d|semca:%d\n", d.sondaR[0], d.sondaR[1], d.sondaR[2]);
+  else if (d.sondaEstado == -1) ACRESCENTA("sonda_tls=indisponivel\n");
   if (d.sugEstado == DS_PROPOSTA)
     ACRESCENTA("sugestao_destaque=alvo:%s|diferente:%d|lenta:%s|ms_lenta=%d|base:%s|ms_base=%d|motivo:%s\n",
                ptv_fonte_nome(d.sug.alvo > 0 ? d.sug.alvo : d.sug.fonte), d.sug.diferente,
@@ -1324,6 +1394,7 @@ static int diagnosticoWorker(void *arg) {
   if (!atomic_load(&d.cancelado)) {
     atomic_store(&d.fase, 2);
     medirFontesDeArte();
+    sondaTlsDasFalhas();
   }
   // Passa a vez ao fio de desenho (passes pelo cache e comparacao) e espera.
   atomic_store(&d.sondasProntas, 1);

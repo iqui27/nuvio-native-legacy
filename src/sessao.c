@@ -273,7 +273,7 @@ static void anexarTransporte(char *dst, unsigned tam, int st) {
 #if defined(NV_WEBOS) && !defined(__EMSCRIPTEN__)
 static void *sondaLoginFio(void *u) {
   char *alvo = (char *)u;
-  if (alvo) { rede_sonda_tls(alvo); free(alvo); }
+  if (alvo) { rede_sonda_tls(alvo, NULL); free(alvo); }
   return NULL;
 }
 #endif

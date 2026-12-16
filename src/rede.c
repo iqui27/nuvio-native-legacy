@@ -4794,7 +4794,7 @@ void rede_tls_fechar(RedeTls *t) {
 // .ipk nao trouxe o PEM" de "o PEM nao cobre a cadeia do servidor".
 // Nao vai a tela nem muda comportamento: e so o log, para o relato que chega
 // sem in-app. Uma so chamada por tentativa de login com TLS; quem chama regula.
-int rede_sonda_tls(const char *url) {
+int rede_sonda_tls(const char *url, int r3[3]) {
   static const int N = 3;
   const char *rotulo[3] = { "bundle", "sistema", "semca" };
   int r[3], i, base;
@@ -4827,6 +4827,7 @@ int rede_sonda_tls(const char *url) {
            rede_url_publica(url, seg, sizeof seg),
            rotulo[0], r[0], rotulo[1], r[1], rotulo[2], r[2]);
     fflush(stdout); }
+  if (r3) { r3[0] = r[0]; r3[1] = r[1]; r3[2] = r[2]; }
   // Resumo: 0 = o aperto de mao em si falhou nas duas (cifra/SNI/rede);
   // 1 = fecha sem verificar mas nao com CA (cadeia/certificado);
   // 2 = fecha verificando (o problema do login e outro ou transitorio).
@@ -5578,7 +5579,7 @@ int rede_fluxo64_tls(const char *u, const char *h, int64_t s, int (*sk)(void *, 
                      int64_t *t, int *st, volatile int *c, char *f, int *x, long ms, int64_t *b) {
   return rede_fluxo64(u,h,s,sk,o,t,st,c,f,x,ms,b);
 }
-int rede_sonda_tls(const char *url) { (void)url; return -1; }
+int rede_sonda_tls(const char *url, int r3[3]) { (void)url; if (r3) r3[0] = r3[1] = r3[2] = -1; return -1; }
 char *rede_baixar_trecho64_vigiado(const char *u,const char *h,int64_t s,int64_t e,
  long *n,int64_t *t,int *st,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled) {
  (void)urgent;(void)idle;if(stalled)*stalled=0;

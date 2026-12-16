@@ -149,6 +149,11 @@ typedef struct {
   // downloadPiorMs e o pior pedido sozinho, com ou sem sucesso.
   int downloadOkMs;
   int downloadPiorMs;
+  // Classe da ultima falha (#1124): o codigo curl numerico (6 DNS, 7 conexao,
+  // 28 prazo, 35 aperto TLS, 60 cadeia) e o status HTTP quando o pedido em si
+  // completou (>= 400). Zeros = nenhuma falha medida. So numeros vao ao
+  // relatorio — nunca url nem host.
+  int falhaCurl, falhaHttp;
 } PtvFonte;
 
 // Nome curto para o relatorio ("catalog", "metahub", "tmdb", "trakt",
