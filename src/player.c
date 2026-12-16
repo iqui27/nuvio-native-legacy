@@ -3554,6 +3554,10 @@ void player_abrir(int indiceCatalogo, const char *url) {
       farolFonteRegistrar(url, video_cabecalhos()[0] != 0);
       const char *u = directcache_preparar(url, video_cabecalhos(), dc, sizeof dc);
       avTsArmar(ehCanal() && !mini && !miniGuia);
+      // #1087: a fonte VOD entra no proxy com os SEUS cabecalhos — sem isto o
+      // proxy herdaria os do canal de Live TV anterior (e os vazaria a outro
+      // provedor). Canais ficam fora: a rota do guia ja define os seus.
+      if (!ehCanal()) proxyts_definir_cabecalhos(video_cabecalhos());
       comVideo = video_tocar(proxyts_resolver(u, px, sizeof px));
     } else comVideo = 0; }
   zerarAssistido();
@@ -3845,6 +3849,7 @@ static void tocarFonteInterno(const char *url) {
   { char px[96], dc[NV_MEDIA_URL_MAX];
     const char *playUrl = url && *url ? directcache_preparar(url, video_cabecalhos(), dc, sizeof dc) : url;
     avTsArmar(ehCanal() && !mini && !miniGuia);
+    if (!ehCanal()) proxyts_definir_cabecalhos(video_cabecalhos());   // #1087: idem a abertura acima
 #ifdef NV_ANDROID
     double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
     // P8 (F11-25): o video ja abre NA POSICAO SALVA mesmo quando a pergunta

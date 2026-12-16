@@ -34,6 +34,7 @@
 #include "velocidade.h"
 #include "cacheboost.h"
 #include "moviebuffer.h"
+#include "proxyts.h"
 #include "memlog.h"
 #include "dts/dts_playback.h"
 #ifdef NV_WEBOS_HLS_TEST
@@ -2183,7 +2184,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   { double v = numeroDe(p, "\"currentTime\":");
     if (v >= 0) {
       bufferandoClock(v / 1000.0);
-      posSeg = posNativa = v / 1000.0;
+      // #1087: no VOD do proxy o filme comeca no segmento do ponto de entrada;
+      // o relogio do uMS anda a partir dali e o deslocamento repoe o inicio.
+      posSeg = posNativa = v / 1000.0 + proxyts_vod_deslocamento();
       pthread_mutex_lock(&travaAmostra);
       posAmostra = posSeg;
       posAmostraEm = nv_ticks64();
@@ -2204,8 +2207,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         fflush(stdout);
       }
     } }
-  { double v = numeroDe(p, "\"duration\":");
-    if (v >= 0) durSeg = v / 1000.0; }
+  { double v = numeroDe(p, "\"duration\":"), dv = proxyts_vod_duracao();
+    if (dv > 0) durSeg = dv;   // #1087: a duracao de verdade vem da playlist
+    else if (v >= 0) durSeg = v / 1000.0; }
   ack_publicar();
   return 1;
 }
@@ -4644,6 +4648,17 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
         cacheboost_buffer_mb(nativePreset,memlog_livre_mb()),
         bufferedUrl,sizeof bufferedUrl));
   if(ownBuffer)loadUrl=bufferedUrl;
+  // #1087: com a fonte no proxy o ponto de entrada e a propria sessao — o TS
+  // continuo nao aceita playTime nem seek; a ingestao comeca no segmento que
+  // cobre o instante salvo (o filme entra na borda anterior).
+  if (proxyts_e_url(loadUrl) && isfinite(inicioSeg) && inicioSeg > 1.0 &&
+      inicioSeg < LLONG_MAX / 1000.0) {
+    char su[1024];
+    if (proxyts_vod_seek_url(inicioSeg, su, sizeof su)) {
+      snprintf(bufferedUrl, sizeof bufferedUrl, "%s", su);
+      loadUrl = bufferedUrl; inicioSeg = 0;
+    }
+  }
   { char hh[1408];
     montarTransmissao(hh, sizeof hh, inicioSeg);
     if (tbq_url_player() && !strcmp(url, tbq_url_player())) hh[0] = 0;   // TorBox's playlist: no add-on headers
@@ -5841,6 +5856,17 @@ static void seekAgora(double segundos) {
   if (dtsSessao) { dts_playback_seek(dtsSessao, segundos); return; }
 
   if (!ligado || !midia[0]) return;
+  // #1087: o TS do proxy nao tem fim, e "seek" no uMS nao anda nele. Buscar no
+  // VOD e abrir a sessao do proxy no segmento que cobre o alvo — o filme
+  // recomeca na borda anterior e o relogio repoe o deslocamento.
+  if (proxyts_e_url(urlAtual) && proxyts_vod_ativo()) {
+    char su[1024];
+    if (proxyts_vod_seek_url(segundos, su, sizeof su)) {
+      printf("[video] seek VOD para %ds: sessao nova do proxy\n", (int)segundos); fflush(stdout);
+      tocarInternoInicio(su, 0, 0);
+    }
+    return;
+  }
   tbq_buscar(segundos);   // the subtitle clock on TorBox's burned stream
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"position\":%d}",
            midia, (int)(segundos * 1000.0));
