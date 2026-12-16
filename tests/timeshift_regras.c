@@ -1,5 +1,6 @@
 // tests/timeshift_regras.sh: a conta do timeshift local (src/timeshift_regras.h).
 #include "../src/timeshift_regras.h"
+#include "../src/f05_mov.h"
 #include <stdio.h>
 #include <stdlib.h>
 static int falhas;
@@ -64,9 +65,29 @@ int main(void) {
   OK(tem && fora == 0 && off_id == TSR_SEG_MAX && x->n == TSR_SEG_MAX && tsr_inicio(x) == 188,
      "indice cheio descarta o id 0");
 
-  // passo do botao
+  // passo do botao e paridade T9 (f05_t9_salto_30s / f05_t9_cursor)
   OK(tsr_voltar(0, 100) == 30 && tsr_voltar(60, 100) == 90 && tsr_voltar(90, 100) == 90, "voltar 30 s ate a janela");
   OK(tsr_voltar(0, 20) == 0, "janela menor que o passo: nao volta");
+  { const int bufs[] = { 0, 10, 29, 30, 59, 60, 65, 89, 90, 120 };
+    const int atrs[] = { 0, 9, 10, 29, 30, 45, 60, 90 };
+    int bi, ai, par = 1;
+    for (bi = 0; bi < (int)(sizeof bufs / sizeof bufs[0]); bi++) {
+      int cap = bufs[bi] - (bufs[bi] % 30);
+      for (ai = 0; ai < (int)(sizeof atrs / sizeof atrs[0]); ai++) {
+        if (atrs[ai] <= cap &&
+            tsr_voltar(atrs[ai], bufs[bi]) != f05_t9_salto_30s(atrs[ai], bufs[bi])) par = 0;
+        if (atrs[ai] >= cap && f05_t9_salto_30s(atrs[ai], bufs[bi]) != atrs[ai]) par = 0;
+      }
+    }
+    OK(par, "T9: tsr_voltar coincide com f05_t9_salto_30s dentro do teto e nunca reduz atraso"); }
+  OK(f05_t9_salto_30s(0, 29) == 0 && f05_t9_salto_30s(0, 30) == 30 &&
+     f05_t9_salto_30s(30, 59) == 30 && f05_t9_salto_30s(30, 60) == 60,
+     "T9: fronteiras 29/30/59/60 s");
+  OK(f05_t9_cursor(0.5, 0.0, 3600.0) == 0.5 &&
+     f05_t9_cursor(0.5, 1800.0, 3600.0) == 0.0 &&
+     f05_t9_cursor(0.1, 900.0, 3600.0) == 0.0 &&
+     f05_t9_cursor(0.5, 30.0, 0.0) < 0.0,
+     "T9: cursor ao vivo, atrasado, limite 0 e duracao invalida");
   free(x);
   printf(falhas ? "\n%d FALHA(S)\n" : "\ntimeshift_regras: tudo certo\n", falhas);
   return falhas ? 1 : 0;
