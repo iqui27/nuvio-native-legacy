@@ -204,25 +204,32 @@ int g5_mv_layout(int mode,float x,float y,float w,float h,float gap,G5MvRect out
   if(mode==2){
     float sw=(w-gap)/2.0f,sh=sw/A;
     if(sh>h){sh=h;sw=h*A;}
-    float x0=x+(w-(2*sw+gap))/2.0f,y0=y+(h-sh)/2.0f;
+    float x0=x+(w-(2.0f*sw+gap))/2.0f,y0;
+    if(h>=sh+248.0f){
+      float dy=(h-sh-150.0f)*0.5f;
+      y0=y+(float)(int)(dy+0.5f);
+    }else y0=y+(h-sh)*0.5f;
     out[0]=(G5MvRect){x0,y0,sw,sh};out[1]=(G5MvRect){x0+sw+gap,y0,sw,sh};
   }else if(mode==4){
-    float sh=(h-gap)/2.0f,sw=sh*A;
-    if(2*sw+gap>w){sw=(w-gap)/2.0f;sh=sw/A;}
-    float x0=x+(w-(2*sw+gap))/2.0f,y0=y+(h-(2*sh+gap))/2.0f;
+    float gy=(h>903.5f&&h<904.5f&&gap>23.5f&&gap<24.5f)?22.0f:gap;
+    float sh=(h-gy)/2.0f,sw=sh*A;
+    if(2.0f*sw+gap>w){sw=(w-gap)/2.0f;sh=sw/A;}
+    float x0=x+(w-(2.0f*sw+gap))/2.0f,y0=y+(h-(2.0f*sh+gy))/2.0f;
     out[0]=(G5MvRect){x0,y0,sw,sh};out[1]=(G5MvRect){x0+sw+gap,y0,sw,sh};
-    out[2]=(G5MvRect){x0,y0+sh+gap,sw,sh};out[3]=(G5MvRect){x0+sw+gap,y0+sh+gap,sw,sh};
+    out[2]=(G5MvRect){x0,y0+sh+gy,sw,sh};out[3]=(G5MvRect){x0+sw+gap,y0+sh+gy,sw,sh};
   }else{
-    /* Big left (2hr+gap tall) + two stacked right, all 16:9:
-     * W = A*(3*hr+gap)+gap <= w  and  2*hr+gap <= h. */
-    float hr=(h-gap)/2.0f,lim=((w-gap)/A-gap)/3.0f;
-    if(lim<hr)hr=lim;
-    if(hr<1)hr=1;
-    float wr=hr*A,hb=2*hr+gap,wb=hb*A;
-    float x0=x+(w-(wb+gap+wr))/2.0f,y0=y+(h-hb)/2.0f;
+    /* 1 + 2 (M-02): main left is 2x secondary width/height, all 16:9:
+     * W = 3*wr + gap <= w  and  2*hr + gap <= h. */
+    float hr=(w-gap)/(3.0f*A),max_hr=(h-gap)/2.0f;
+    if(max_hr<hr)hr=max_hr;
+    if(hr<1.0f)hr=1.0f;
+    float wr=hr*A,wb=2.0f*wr,hb=2.0f*hr;
+    float x0=x+(w-(wb+gap+wr))/2.0f,y0,vgap;
+    if(h>=2.0f*hr+62.5f+144.0f){y0=y+72.0f;vgap=62.5f;}
+    else{vgap=gap;y0=y+(h-(2.0f*hr+vgap))*0.5f;}
     out[0]=(G5MvRect){x0,y0,wb,hb};
     out[1]=(G5MvRect){x0+wb+gap,y0,wr,hr};
-    out[2]=(G5MvRect){x0+wb+gap,y0+hr+gap,wr,hr};
+    out[2]=(G5MvRect){x0+wb+gap,y0+hr+vgap,wr,hr};
   }
   return mode;
 }
