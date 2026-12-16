@@ -75,6 +75,7 @@ extern void sensebyok_esquecer_tudo(void);
 #include "ajustes.h"
 #include "idioma.h"
 #include "segfontes.h"
+#include "introcontrib.h"
 #include "catordem.h"
 #include "catordemcache.h"
 #include "contacache.h"
@@ -190,8 +191,8 @@ static char tmdbKey[120], mdbKey[120];
 static int  temTmdb, temMdb;
 // Client ID do Anime-Skip da conta (credential_json.client_id, como o Nuvio TV:
 // ProviderCredentialIds.ANIMESKIP). O ajuste digitado nesta TV vence (segfontes).
-static char animeskipId[96];
-static int  temAnimeskip;
+static char animeskipId[96], introdbKey[128];
+static int  temAnimeskip, temIntrodb;
 static DebridConta debridDoCiclo;
 static int temDebridRem;
 
@@ -811,6 +812,8 @@ static void puxarCredenciais(void) {
   // A resposta do perfil tambem pode remover a chave previamente aplicada.
   mdbKey[0] = 0;
   temMdb = 1;
+  introdbKey[0] = 0;
+  temIntrodb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -839,6 +842,9 @@ static void puxarCredenciais(void) {
     else if (!strcmp(prov, "animeskip")) {
       if (js_texto(cred, cred + strlen(cred), "client_id", animeskipId, sizeof animeskipId))
         temAnimeskip = 1;
+    }
+    else if (!strcmp(prov, "introdb")) {
+      js_texto(cred, cred + strlen(cred), "api_key", introdbKey, sizeof introdbKey);
     }
     else if (!strncmp(prov, "debrid:", 7)) {
       // A chave solta serve para resolver torrent sem url (debrid.c). Quem tem
@@ -1997,6 +2003,7 @@ void sync_passo(unsigned agoraMs) {
   }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
   if (temAnimeskip) { segfontes_animeskip_id_conta(animeskipId); temAnimeskip = 0; }
+  if (temIntrodb)  { introcontrib_definir_introdb_conta(introdbKey); temIntrodb = 0; memset(introdbKey, 0, sizeof introdbKey); }
   if (temMdb) {
     if (perfilDoCicloAtual() && nv_perfil_sessao_travar(sessaoDoCiclo)) {
       unsigned long long ger = mdblist_sync_contexto(usuarioDoCiclo, perfilDoCiclo, sessaoDoCiclo);
@@ -2761,6 +2768,8 @@ void sync_esquecer_usuario(void) {
   memset(tmdbKey, 0, sizeof tmdbKey); temTmdb = 0;
   memset(mdbKey, 0, sizeof mdbKey);   temMdb = 0;
   memset(animeskipId, 0, sizeof animeskipId); temAnimeskip = 0;
+  memset(introdbKey, 0, sizeof introdbKey); temIntrodb = 0;
+  introcontrib_definir_introdb_conta("");
   segfontes_animeskip_id_conta("");
   cVistos = cBiblio = cColecoes = 0;
   temAjustesPerfil = temCatHome = 0;

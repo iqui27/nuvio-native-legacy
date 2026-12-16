@@ -39,6 +39,36 @@ char *dados_caminho(char *dst,unsigned cap,const char *nome) {
 void dados_fs_travar(void){}
 void dados_fs_liberar(void){}
 void dados_marcar_sujo(int leve){(void)leve;}
+int dados_gravar(const char *nome, const char *conteudo) {
+  char path[NVT_MAX]; FILE *f;
+  if (!dados_caminho(path, sizeof path, nome)) return 0;
+  f = fopen(path, "w");
+  if (!f) return 0;
+  fputs(conteudo ? conteudo : "", f);
+  fclose(f);
+  return 1;
+}
+char *dados_ler(const char *nome) {
+  char path[NVT_MAX]; FILE *f; long n; char *buf;
+  if (!dados_caminho(path, sizeof path, nome)) return NULL;
+  f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+  buf = malloc((size_t)n + 1);
+  assert(buf);
+  assert(fread(buf, 1, (size_t)n, f) == (size_t)n);
+  buf[n] = 0;
+  fclose(f);
+  return buf;
+}
+int dados_apagar(const char *nome) {
+  char path[NVT_MAX];
+  if (!dados_caminho(path, sizeof path, nome)) return 0;
+  return remove(path) == 0;
+}
+void dados_uuid(char *dst, unsigned n) {
+  snprintf(dst, n, "123e4567-e89b-42d3-a456-426614174000");
+}
 static int fakeBuscar(const char *,char **,int *);
 // Simkl desligado (client_id vazio) em todo o teste, menos no caso que o liga.
 #include "../src/segfontes.h"

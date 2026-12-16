@@ -578,6 +578,9 @@ static int skipAnimAtivo = 0, erroAnimAtivo = 0, retomarAnimAtivo = 0;
 static Uint32 rebufMostrouEm = 0;
 static int retomarDialogo = 0, retomarBotao = 0, retomarPerguntado = 0;
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
+static int contribDialogo = 0, contribBotao = 1;
+static IntroContribEnvio contribPend;
+static Uint32 contribDesde = 0;
 static Uint32 capFocoDesde = 0;
 static int capUltSel = -1;
 static unsigned char capTexConhecido[MKV_MAX_CAPS];
@@ -816,16 +819,6 @@ static double puloDestino(double fim) { return fim > 0.0 ? fim + .25 : duracaoSe
 static const CatItem *item(void);
 // "O que eu perdi?": zera cartao, pedido e historico (fim/troca de sessao).
 static void perdiResetarSessao(void);
-// #494: diario local de marcadores pulados (AniSkip / TheIntroDB, futuro).
-// `ini` e a posicao onde o trecho comecou a ser pulado (posSeg antes do seek);
-// `intro_botao_visivel` devolve o FIM do marcador, nao o inicio — reutiliza-lo
-// como saida aqui zerava a linha inteira (fimMs <= iniMs descarta).
-static void contribAoPular(int tipo, double fim) {
-  const CatItem *ci = item();
-  double ini = posSeg;
-  if (!ci || !ci->imdb[0] || !(fim > ini)) return;
-  intro_contrib_registrar(ci->imdb, tipo, (int)(ini * 1000.0), (int)(fim * 1000.0));
-}
 // O PULO OFICIAL do app (botao e automatico) conta como tocado: pular a
 // abertura de um episodio curto nao pode custar o visto (#205). Seek manual nao.
 // So credita e move posSeg; quem chama faz a busca (usuario ou automatica).
@@ -1393,6 +1386,52 @@ static long tmdbDoTocando(int *tt, int *te) {
     }
   }
   return 0;
+}
+
+// #494: diario local de marcadores pulados (AniSkip / TheIntroDB).
+// `ini` e a posicao onde o trecho comecou a ser pulado (posSeg antes do seek);
+// `intro_botao_visivel` devolve o FIM do marcador, nao o inicio — reutiliza-lo
+// como saida aqui zerava a linha inteira (fimMs <= iniMs descarta).
+static void contribAoPular(int tipo, double fim, int manual) {
+  const CatItem *ci = item();
+  double ini = posSeg;
+  if (fim <= 0.0 && duracaoReal && duracaoSeg > ini) fim = duracaoSeg;
+  if (!ci || !ci->imdb[0] || !(fim > ini)) return;
+  // Para a contribuicao vale o marcador inteiro, nao o restante que faltava
+  // quando a pessoa apertou o botao: a API valida a duracao minima do trecho.
+  double iniMarcado = 0.0;
+  int tipoMarcado = 0;
+  if (intro_ativo_inicio(posSeg, &iniMarcado, NULL, &tipoMarcado) && tipoMarcado == tipo)
+    ini = iniMarcado;
+  intro_contrib_registrar(ci->imdb, tipo, (int)(ini * 1000.0), (int)(fim * 1000.0));
+  if (!manual || !ajustes_intro_envio() || contribDialogo ||
+      tipo < INTRO_ABERTURA || tipo > INTRO_PREVIA) return;
+  memset(&contribPend, 0, sizeof contribPend);
+  // O id do catalogo pode embutir o episodio ("tt1:1:2", "kitsu:12:5").
+  // Para anime o prefixo faz parte do id; o corte e no SEGUNDO ':'.
+  int animeId = !strncmp(ci->imdb, "kitsu:", 6) || !strncmp(ci->imdb, "mal:", 4);
+  const char *c0 = animeId ? strchr(ci->imdb, ':') + 1 : ci->imdb;
+  int nId = (int)(c0 - ci->imdb) + (int)strcspn(c0, ":");
+  if (nId >= (int)sizeof contribPend.imdb) nId = (int)sizeof contribPend.imdb - 1;
+  memcpy(contribPend.imdb, ci->imdb, (size_t)nId);
+  int tt = 0, te = 0;
+  contribPend.tmdb = tmdbDoTocando(&tt, &te);
+  contribPend.temporada = tt > 0 || te > 0 ? tt : epT;
+  contribPend.episodio = tt > 0 || te > 0 ? te : epE;
+  contribPend.imdbT = epT;
+  contribPend.imdbE = epE;
+  contribPend.tipo = tipo;
+  contribPend.iniMs = (int)(ini * 1000.0);
+  contribPend.fimMs = (int)(fim * 1000.0);
+  // AniSkip exige episodeLength e o TheIntroDB a usa para reconhecer o
+  // corte. A duracao real do pipeline vence; a minutagem do catalogo e a
+  // aproximacao documentada quando o pipeline ainda nao respondeu.
+  double durEnvio = duracaoReal && duracaoSeg > 1.0 ? duracaoSeg : duracaoCatalogo();
+  contribPend.durMs = durEnvio > 1.0 ? (int)(durEnvio * 1000.0) : 0;
+  if (!intro_contrib_pode(&contribPend)) return;
+  contribDialogo = 1;
+  contribBotao = 1;   // a resposta segura e o foco inicial: nao enviar por acidente
+  contribDesde = SDL_GetTicks();
 }
 static double retomarSeg;
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
@@ -2158,7 +2197,7 @@ static void erroFonteSemFailover(void) {
   esperandoFonte = 0; erroFonte = 1; visivel = 0; tocando = 0; soBarra = 0;
   erroBotao = 0;
   erroAnim = 0.0f; erroCurva = (PlrCurvaAnim){0}; erroAnimAtivo = 0;
-  retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0;
+  retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
   erroFarolAcao = FAROL_A_NENHUMA;
   pedFarolAcao = 0;
   atomic_fetch_add(&erroSondaGer, 1);
@@ -4204,7 +4243,7 @@ void player_voltar_a_esperar(void) {
   retomadaAplicada = 0; inicioImagem = 0; prontoAnel = 0;
   // Fonte descartada com a pergunta P8 no ar: ela morre junto (a proxima fonte abre
   // direto no ponto, sem repetir a pergunta que ja foi feita).
-  retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0;
+  retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
 }
 
 // Consome o pedido de abrir a folha de faixas: quem le, zera.
@@ -7653,6 +7692,23 @@ void player_evento(const SDL_Event *e) {
   if (e->key.repeat && confirmacaoTransporteRetida &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
 
+  if (contribDialogo && !ehCanal()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) { contribBotao = 0; return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { contribBotao = 1; return; }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+      if (!e->key.repeat && contribBotao == 0) {
+        int ok = intro_contrib_enviar(&contribPend);
+        player_toast(i18n(ok ? "Marcador na fila de envio" : "Este marcador já está na fila"), 2600);
+      }
+      contribDialogo = 0;
+      return;
+    }
+    if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
+      contribDialogo = 0;
+      return;
+    }
+    return;
+  }
   if (retomarDialogo && !erroFonte && !ehCanal()) {
     if (k == SDLK_LEFT || k == SDLK_UP) { retomarBotao = 0; return; }
     if (k == SDLK_RIGHT || k == SDLK_DOWN) { retomarBotao = 1; return; }
@@ -7946,7 +8002,7 @@ void player_evento(const SDL_Event *e) {
       { double fim; int tp = 0;
         if (trechoPulavel(&fim) && (!skipAnimAtivo || skipAnim > 0.5f)) {
           { intro_botao_visivel(NULL,&tp);if(tp==INTRO_CREDITOS)player_aprender_creditos(); }
-          contribAoPular(tp,fim);
+          contribAoPular(tp,fim,1);
           pularTrecho(puloDestino(fim));if(comVideo)buscarUsuario(posSeg);return; } }
 #ifdef NV_TB_QUEIMA
       // "Burn-in ready: press OK to switch" (owner 19/11/2026, a re-added
@@ -8017,7 +8073,7 @@ void player_evento(const SDL_Event *e) {
     double fim;
     if (!trechoPulavel(&fim)) skipFoco = 0;          // o trecho acabou por baixo do foco
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      { int tp=0;intro_botao_visivel(NULL,&tp);contribAoPular(tp,fim); }
+      { int tp=0;intro_botao_visivel(NULL,&tp);contribAoPular(tp,fim,1); }
       pularTrecho(puloDestino(fim)); if (comVideo) buscarUsuario(posSeg);
       skipFoco = 0; acordar(); return;
     } else if (k == SDLK_DOWN) { skipFoco = 0; acordar(); return; }
@@ -9086,7 +9142,7 @@ void player_atualizar(float dt, Uint32 agora) {
                          ajustes_pular_creditos() && !creditosAuto.fonteMudou) &&
         !intro_auto_ja(tipoT, fimT)) {
       intro_auto_marcar(tipoT, fimT);
-      contribAoPular(tipoT,fimT);
+      contribAoPular(tipoT,fimT,0);
       pularTrecho(tipoT == INTRO_CREDITOS ? fimT : puloDestino(fimT));
       creditosauto_buscar(&creditosAuto, posSeg);
       video_buscar(posSeg);
@@ -9248,6 +9304,7 @@ void player_atualizar(float dt, Uint32 agora) {
     if (!querRebuf && rebufAnim <= 0.005f) rebufMostrouEm = 0;
     erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
     retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red); }
+  if (contribDialogo && SDL_GetTicks() - contribDesde > 12000u) contribDialogo = 0;
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
   // comportamento original, com o painel ocupando o rodape sozinho, so que
@@ -10837,6 +10894,50 @@ static void corpoRetomar(GfxRect r, float a, void *u) {
   }
 }
 
+static void contribTextoCorpo(char *dst, size_t cap) {
+  char aStr[24], bStr[24];
+  plrui_tempo(aStr, sizeof aStr, contribPend.iniMs / 1000.0f);
+  plrui_tempo(bStr, sizeof bStr, contribPend.fimMs / 1000.0f);
+  snprintf(dst, cap, i18n("Enviar o trecho de %s a %s para melhorar os marcadores de outros espectadores? Os tempos e o episódio podem ir ao TheIntroDB e, em anime, ao AniSkip."), aStr, bStr);
+}
+static float alturaContrib(void) {
+  TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
+  char msg[360];
+  float w = telefoneui_largura(840, NV_VTELA_W, 96);
+  contribTextoCorpo(msg, sizeof msg);
+  float h = 32.0f + fmaxf(36.0f, (float)t.h) + 18.0f;
+  h += txt_bloco_corta(TXT_ILHA_TEXTO, msg, 0, 0, 0, 0, 0, w - 72.0f, 30.0f, 0.0f, 3);
+  return h + 28.0f + 60.0f + 34.0f;
+}
+static void contribPonteiroFocar(int i, int b) { (void)b; if (i == 0 || i == 1) contribBotao = i; }
+static void contribPonteiroAcao(int i, int b) {
+  (void)b;
+  if (!contribDialogo) return;
+  contribBotao = i ? 1 : 0;
+  if (contribBotao == 0) {
+    int ok = intro_contrib_enviar(&contribPend);
+    player_toast(i18n(ok ? "Marcador na fila de envio" : "Este marcador já está na fila"), 2600);
+  }
+  contribDialogo = 0;
+}
+static void corpoContrib(GfxRect r, float a, void *u) {
+  float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 32.0f;
+  char msg[360];
+  static const char *const ROT[2] = { "Enviar", "Agora não" };
+  float gap = 16.0f, bw = (w - gap) * 0.5f;
+  (void)u;
+  contribTextoCorpo(msg, sizeof msg);
+  perguntaCabecalhoW1WJJ(r, "Enviar este marcador?", a, &y);
+  y += txt_bloco_corta(TXT_ILHA_TEXTO, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  y += 28.0f;
+  for (int i = 0; i < 2; i++) {
+    GfxRect b = { x + (float)i * (bw + gap), y, bw, 60.0f };
+    perguntaBotaoW1WJJ(b, ROT[i], NULL, contribBotao == i, a);
+    if (a > 0.99f && contribDialogo && !ehCanal())
+      ponteiro_alvo(b.x, b.y, b.w, b.h, contribPonteiroFocar, contribPonteiroAcao, i, 0);
+  }
+}
+
 static void corpoDurFonte(GfxRect r, float a, void *u) {
   float x = r.x + 28, y = r.y + 12;
   float w = plrui_botao_video(x, y, durFonteManter ? "Manter esta fonte (OK)" : "Tentar próxima fonte (OK)",
@@ -11585,6 +11686,21 @@ void player_desenhar(Uint32 agora) {
       pd.corpo = corpoRetomar;
       plrilha_pedir(&pd);
     }
+  }
+
+  if (contribDialogo && !ehCanal() && !addonguia_aberto()) {
+    PlrIlhaPedido pd;
+    unsigned veuTok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    float w = telefoneui_largura(840, NV_VTELA_W, 96), h = alturaContrib();
+    gfx_cor(tela, 0, 0, 0, 0, GFX_TOK_A(veuTok) * entrada);
+    memset(&pd, 0, sizeof pd);
+    pd.centro = 1;
+    pd.modal = 1;
+    pd.w = w;
+    pd.h = h;
+    pd.destino = (GfxRect){ (NV_VTELA_W - w) * 0.5f, 398.0f, w, h };
+    pd.corpo = corpoContrib;
+    plrilha_pedir(&pd);
   }
 
   if (nesteAberto && (epT != nesteT || epE != nesteE || !aberto || saindo)) nesteAberto = 0;
