@@ -56,6 +56,10 @@ void juntosui_sala_fechou(void) {}
 static char lastRoomError[32];
 void juntosui_erro(const char *k) { snprintf(lastRoomError, sizeof lastRoomError, "%s", k); roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
+static int convitesLimpos, nConvitesConfirmados;
+static char conviteConfirmado[96];
+void juntosui_convites_limpar(void) { convitesLimpos++; nConvitesConfirmados = 0; conviteConfirmado[0] = 0; }
+void juntosui_convite_confirmado(const char *id) { nConvitesConfirmados++; snprintf(conviteConfirmado, sizeof conviteConfirmado, "%s", id ? id : ""); }
 void atividade_junto(const char *a, const char *b, const char *c, const char *d, int t, int e, int s) { (void)a; (void)b; (void)c; (void)d; (void)t; (void)e; (void)s; }
 DiscordWs *dws_abrir(const char *u) { (void)u; return socketPending ? (DiscordWs *)&socketPending : NULL; }
 void dws_fechar(DiscordWs *w) { (void)w; }
@@ -169,6 +173,14 @@ int main(void) {
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
   resposta(&created);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
+  char inviteReply[] = "{\"convidados\":[\"friend1\"]}";
+  Resp invited = { .tipo = OP_CONVIDAR, .status = 200, .txt = inviteReply };
+  resposta(&invited);
+  assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
+  Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
+  int confirmadosAntes = nConvitesConfirmados;
+  resposta(&inviteDenied);
+  assert(nConvitesConfirmados == confirmadosAntes);
 #ifdef JUNTOS_TCL
   fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;
   juntos_passo(10004);

@@ -426,6 +426,20 @@ static void avisoForaPlayer(const char *chave, const char *textoTxt, const char 
   }
 }
 
+void juntosui_convites_limpar(void) {
+  int i;
+  f10GarantirInit();
+  for (i = 0; i < f10.nAmigos; i++) f10.amigos[i].marcado = 0;
+}
+
+void juntosui_convite_confirmado(const char *id) {
+  int i;
+  if (!id || !id[0]) return;
+  f10GarantirInit();
+  for (i = 0; i < f10.nAmigos; i++)
+    if (!strcmp(f10.amigos[i].id, id)) f10.amigos[i].marcado = 1;
+}
+
 // --- convite (ilha externa / toast) ------------------------------------------------------------
 void juntosui_convite(const JuntosConvite *c) {
   static IlhaModal m;

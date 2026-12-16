@@ -1641,7 +1641,9 @@ static void f10s_executar_convite_ok(F10UiCtx *ctx, const JsMotor *m, uint64_t a
     }
     {
       const char *lista[1] = { ctx->amigos[fi].id };
-      if (juntos_convidar(lista, 1)) ctx->amigos[fi].marcado = 1;
+      /* Sem otimismo: o servidor pode recusar (por exemplo, controle ja foi
+       * transferido). A resposta OP_CONVIDAR marca somente os aceitos. */
+      (void)juntos_convidar(lista, 1);
     }
   }
 }

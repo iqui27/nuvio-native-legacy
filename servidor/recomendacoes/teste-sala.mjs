@@ -208,3 +208,39 @@ test("feed: 'assistiram juntos' vira uma linha com os outros; quem tem alcance 0
   assert.deepEqual(nomes, ["Fabi", "Rafa"]);
   assert.ok(!JSON.stringify(f.body).includes("Estranho"), "alcance 0 nao aparece");
 });
+
+test("convidar consulta o anfitrião atual no nuvio-juntos após transferência", async (t) => {
+  const { api, amigos, sqlite } = cenario(t);
+  amigos("nuvio:aaa", "nuvio:bbb");
+  amigos("nuvio:bbb", "nuvio:ccc");
+  const s = (await api("tok-a", "POST", "/v1/sala", { ...NOVA, convidados: ["nuvio:bbb"] })).body;
+  assert.equal((await api("tok-b", "POST", "/v1/sala/entrar", { id: s.id })).status, 200);
+
+  let anfitriaoAtual = "nuvio:aaa";
+  let chamadas = 0;
+  globalThis.fetch = async (u) => {
+    const url = new URL(String(u));
+    assert.equal(url.origin, "https://juntos.test");
+    assert.equal(url.pathname, "/interno/anfitriao");
+    assert.equal(url.searchParams.get("s"), s.id);
+    const prova = await conferir([SEGREDO], url.searchParams.get("b"), agoraS());
+    assert.ok(prova, "consulta interna sem bilhete válido");
+    assert.equal(prova.tipo, "anfitriao_atual");
+    assert.equal(prova.sala, s.id);
+    chamadas++;
+    return Response.json({ sala: s.id, anfitriao: anfitriaoAtual });
+  };
+
+  assert.equal((await api("tok-b", "POST", "/v1/sala/convidar", { id: s.id, convidados: ["nuvio:ccc"] })).status, 404,
+    "quem criou a sala no D1 ainda é a Ana; Bia não pode convidar antes da transferência");
+  anfitriaoAtual = "nuvio:bbb";
+  const r = await api("tok-b", "POST", "/v1/sala/convidar", { id: s.id, convidados: ["nuvio:ccc"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.convidados, ["nuvio:ccc"]);
+  assert.equal(sqlite.prepare("SELECT de FROM convite WHERE sala = ? AND para = 'nuvio:ccc'").get(s.id).de, "nuvio:bbb");
+  assert.ok(chamadas >= 2);
+
+  globalThis.fetch = async () => { throw new Error("juntos fora"); };
+  const down = await api("tok-b", "POST", "/v1/sala/convidar", { id: s.id, convidados: ["nuvio:ccc"] });
+  assert.equal(down.status, 503, "sem fonte autoritativa não finge convite enviado");
+});

@@ -829,6 +829,26 @@ static void pedirAbrir(const char *ep, const char *titulo, const char *poster) {
   salaDurConferida = 0;
 }
 
+static const char *fimCadeiaJson(const char *p) {
+  if (!p || *p != '"') return p;
+  for (p++; *p; p++) {
+    if (*p == '\\' && p[1]) p++;
+    else if (*p == '"') return p + 1;
+  }
+  return p;
+}
+
+static void confirmarConvidados(const char *txt) {
+  const char *p = js_array(txt, NULL, "convidados");
+  while (p) {
+    char id[JSP_ID] = "";
+    const char *f = fimCadeiaJson(p);
+    js_cadeia(p, id, sizeof id);
+    if (id[0]) juntosui_convite_confirmado(id);
+    p = js_prox(f);
+  }
+}
+
 static void resposta(Resp *r) {
   int ok = r->txt && r->status >= 200 && r->status < 300;
   switch (r->tipo) {
@@ -854,6 +874,10 @@ static void resposta(Resp *r) {
       js_texto(r->txt, NULL, "codigo", codigo, sizeof codigo);
       js_texto(r->txt, NULL, "bilhete", bilhete, sizeof bilhete);
       lerEnderecos(r->txt);
+      // A marcacao na folha so passa a significar "convidado" depois da
+      // resposta do servidor; a criacao devolve os amigos realmente aceitos.
+      juntosui_convites_limpar();
+      confirmarConvidados(r->txt);
       if (prep.n > prep.enviados) {   // invited while the room was being created
         const char *mais[JUNTOS_CONVIDADOS_MAX];
         for (int i = prep.enviados; i < prep.n; i++) mais[i - prep.enviados] = prep.conv[i];
@@ -913,6 +937,7 @@ static void resposta(Resp *r) {
     }
     case OP_CONVIDAR:
       printf("[juntos] invite: request completed status=%d\n", r->status);
+      if (ok) confirmarConvidados(r->txt);
       break;
     case OP_CONVITES:
       buscandoConvites = 0;

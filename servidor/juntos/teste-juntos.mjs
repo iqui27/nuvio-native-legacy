@@ -243,3 +243,31 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   await zumbi.esperar((m) => m.t === "erro" && m.k === "fim");
   for (const p of [h, r2, c2, d, zumbi]) p.fechar();
 });
+
+test("consulta interna devolve o anfitrião atual após passar o controle", async () => {
+  const sala = novaSala();
+  const interno = async () => assinar(SEGREDO, { sala, pessoa: "nuvio-recomendacoes", papel: "anfitriao",
+    tipo: "anfitriao_atual", exp: Math.floor(Date.now() / 1000) + 30, n: "int" + ++nn });
+  const consultar = async (b) => fetch(`${BASE}/interno/anfitriao?s=${sala}&b=${encodeURIComponent(b)}`);
+
+  const h = await new Par("h-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao",
+    { cfg: { ep: "tt1160419", titulo: "Duna" } }));
+  await h.esperar((m) => m.t === "sala");
+  const r = await new Par("r-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "r", "convidado"));
+  await r.esperar((m) => m.t === "sala");
+
+  let res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "h" });
+
+  // Bilhete comum de TV, sem o tipo interno, não abre a consulta.
+  res = await consultar(await bilhete(sala, "h", "anfitriao"));
+  assert.equal(res.status, 401);
+
+  h.mandar({ t: "moderar", acao: "anfitriao", quem: "r" });
+  await h.esperar((m) => m.t === "aviso" && m.k === "anfitriao" && m.quem === "r");
+  res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "r" });
+  h.fechar(); r.fechar();
+});

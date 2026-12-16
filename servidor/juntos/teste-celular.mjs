@@ -103,3 +103,12 @@ test("replay do histórico só exibe mensagens ainda não recebidas", () => {
   p.socket().receber({ t: "historico", itens: [anterior, { ...anterior, id: 2 }] });
   assert.equal(p.mensagens(), 2);
 });
+
+test("todas as reações e frases do protocolo têm texto legível nos três idiomas", async () => {
+  const { TEXTOS } = await import("./src/celular.js");
+  const { REACOES, FRASES } = await import("./src/logica.js");
+  for (const lang of ["pt", "en", "es"]) {
+    for (const k of REACOES) assert.ok(TEXTOS[lang].reac[k], `${lang}: reação sem texto: ${k}`);
+    for (const k of FRASES) assert.ok(TEXTOS[lang].fr[k], `${lang}: frase sem texto: ${k}`);
+  }
+});

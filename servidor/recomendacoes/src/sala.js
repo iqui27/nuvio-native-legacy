@@ -49,6 +49,25 @@ function enderecos(env) {
   return { ws: base.replace(/^http/, "ws") + "/ws", web: base + "/j/" };
 }
 
+// O D1 lembra quem criou a sala, mas o controle pode ter passado dentro do
+// Durable Object. Convite e uma acao do anfitriao ATUAL: pergunta ao worker
+// autoritativo com um bilhete interno curto, assinado pelo segredo compartilhado.
+async function anfitriaoAtual(env, sala, t) {
+  const prova = await assinar(env.SALA_SEGREDO, {
+    sala, pessoa: "nuvio-recomendacoes", papel: "anfitriao", tipo: "anfitriao_atual",
+    exp: t + 30, n: nonce(),
+  });
+  try {
+    const r = await fetch(juntosBase(env) + "/interno/anfitriao?s=" + encodeURIComponent(sala) +
+      "&b=" + encodeURIComponent(prova));
+    if (!r.ok) return "";
+    const j = await r.json();
+    return j && j.sala === sala && typeof j.anfitriao === "string" && j.anfitriao.length <= 128 ? j.anfitriao : "";
+  } catch {
+    return "";
+  }
+}
+
 async function marcarInfantil(env, quem, inf, t) {
   if (inf) await env.DB.prepare("INSERT INTO sala_infantil (pessoa, visto) VALUES (?, ?) " +
     "ON CONFLICT(pessoa) DO UPDATE SET visto = excluded.visto").bind(quem.id, t).run();
@@ -122,7 +141,10 @@ export async function rotaSala(rota, metodo, env, quem, corpo, url, h, limitar) 
 
   if (rota === "/v1/sala/convidar" && metodo === "POST") {
     const s = await salaViva(env, "id", String(corpo?.id || ""), t);
-    if (!s || s.anfitriao !== quem.id) return erro("sala desconhecida", 404);
+    if (!s) return erro("sala desconhecida", 404);
+    const anfAtual = await anfitriaoAtual(env, s.id, t);
+    if (!anfAtual) return erro("juntos indisponivel", 503);
+    if (anfAtual !== quem.id) return erro("sala desconhecida", 404);
     const convidados = await convidar(env, quem, s.id, Array.isArray(corpo?.convidados) ? corpo.convidados : [], t, limitar);
     return json({ convidados });
   }

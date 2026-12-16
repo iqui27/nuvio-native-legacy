@@ -19,6 +19,7 @@
 //   GET /g/:codigo               PWA Nuvio Companion direto no grupo com codigo de 6 digitos
 //   GET /c/manifest.webmanifest  manifest PWA
 //   GET /c/sw.js                 Service Worker (Web Push)
+//   GET /interno/anfitriao?s=<sala>&b=<bilhete interno>  anfitriao atual (para nuvio-recomendacoes)
 //   GET /saude
 //
 // Publicar SO por tools/juntos-publicar.sh. Segredo: SALA_SEGREDO (o mesmo
@@ -37,6 +38,19 @@ export default {
     const url = new URL(req.url);
     const rota = url.pathname;
     if (rota === "/saude") return Response.json({ ok: 1, t: Date.now() }, { headers: SEM_CACHE });
+
+    // Consulta interna do nuvio-recomendacoes: o Durable Object e a fonte
+    // autoritativa do anfitriao atual depois de uma transferencia de controle.
+    // O bilhete e assinado com o segredo compartilhado e marcado como
+    // `tipo: "anfitriao_atual"`; ele nao autoriza entrar nem controlar a sala.
+    if (rota === "/interno/anfitriao" && req.method === "GET") {
+      const sala = url.searchParams.get("s") || "";
+      if (!/^[0-9a-f]{32}$/.test(sala)) return new Response("sala", { status: 400 });
+      const c = await conferir([env.SALA_SEGREDO, env.SALA_SEGREDO_ANTIGO], url.searchParams.get("b"), Math.floor(Date.now() / 1000));
+      if (!c || c.sala !== sala || c.tipo !== "anfitriao_atual") return new Response("bilhete", { status: 401 });
+      const stub = env.SALA.get(env.SALA.idFromName(sala));
+      return stub.fetch(new Request("https://juntos.local/anfitriao"));
+    }
 
     if (rota === "/ws") {
       if ((req.headers.get("upgrade") || "").toLowerCase() !== "websocket")
