@@ -88,10 +88,6 @@ static uint64_t f10AgoraMs(void) {
   return nv_ticks64();
 }
 
-static Uint32 f10AgoraTick32(void) {
-  return relogioIniciado ? agoraUlt : SDL_GetTicks();
-}
-
 static int travaAbertaSegura(void) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
   return travaui_aberta ? travaui_aberta() : 0;
@@ -499,7 +495,7 @@ static void responderPedido(int aceitar) {
   foco = focoSala;
   // A entrada pode chegar antes da atualização do quadro que encerra o prazo.
   if (m && juntos_sou_anfitriao())
-    jsm_aceitar((JsMotor *)m, pedidoId, aceitar && !SDL_TICKS_PASSED(f10AgoraTick32(), pedidoAte));
+    jsm_aceitar((JsMotor *)m, pedidoId, aceitar && !SDL_TICKS_PASSED(SDL_GetTicks(), pedidoAte));
 }
 
 // --- eventos da sala (de juntos.c) -------------------------------------------------------------
@@ -522,7 +518,7 @@ void juntosui_evento(const JsEvento *e) {
       snprintf(pedidoId, sizeof pedidoId, "%s", e->quem);
       snprintf(pedidoNome, sizeof pedidoNome, "%s", e->nome[0] ? e->nome : "?");
       snprintf(pedidoAv, sizeof pedidoAv, "%s", e->txt);
-      pedidoAte = f10AgoraTick32() + PEDIDO_PRAZO_MS;
+      pedidoAte = SDL_GetTicks() + PEDIDO_PRAZO_MS;
       f10.camada = F10_CAM_PEDIDO;
       f10.camadaVisual = F10_CAM_PEDIDO;
       foco = 1;

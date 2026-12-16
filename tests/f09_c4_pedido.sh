@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f09-c4-pedido.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-flags=(-std=gnu11 -Wall -Wextra -Werror -O1 -g -Isrc)
+flags=(-std=gnu11 -Wall -Wextra -Werror -Wno-format-truncation -Wno-unused-parameter -O1 -g -Isrc)
 if [[ $(uname -s) == Linux ]]; then flags+=(-DNV_LINUX_DESKTOP); fi
 if [[ ${SANITIZE:-0} == 1 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)

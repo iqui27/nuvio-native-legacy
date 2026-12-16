@@ -36,6 +36,7 @@ static char fakeUrlCelular[200];
 static Uint32 fakeUrlCelularEm = 0;
 static int fakeCaiu = 0, fakeReconectando = 0;
 static Uint32 fakeClock = 1000;
+Uint32 SDL_GetTicks(void) { return fakeClock; }
 static JsMotor fakeMotor;
 static CatItem fakeCats[2] = {
   { .imdb = "tt11280740", .titulo = "Severance", .tipo = "series", .poster = "poster1.jpg", .backdrop = "hero1.jpg" },
@@ -595,8 +596,21 @@ static void test_l13_f09_pedido_and_hooks(void) {
   f10_streams_sala_bloco_desenhar(1144.0f, 750.0f, 696.0f, 1.0f);
   assert(hasText("Escolha uma fonte para começar") && hasText("Samsung · Tizen"));
   f10.retornarFocoEscolherFonte = 1;
+  f10_surf_open(&f10.surfFontes, f10AgoraMs());
   f10_streams_sala_retornar_foco();
+  assert(f10.camada == F10_CAM_SALA);
   assert(f10.focoSala.action_id == F10_ACT_ESCOLHER_FONTE);
+  // Fontes aberto direto pelo player nao pertence ao lobby: o retorno nao reabre
+  // uma camada invisivel nem captura os controles do player.
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(25, 16);
+  f10.camada = F10_CAM_NADA;
+  f10.camadaVisual = F10_CAM_NADA;
+  f10_surf_reset(&f10.surfFontes);
+  f10.retornarFocoEscolherFonte = 1;
+  f10_streams_sala_retornar_foco();
+  assert(f10.camada == F10_CAM_NADA && f10.camadaVisual == F10_CAM_NADA);
 
   // F09 CAMADA_PEDIDO: safe focus 1 (Recusar), Back rejects, 30s timeout auto-rejects
   resetFixture();

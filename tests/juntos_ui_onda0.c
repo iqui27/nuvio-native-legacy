@@ -21,7 +21,10 @@ static JsMotor fakeMotor;
 static CatItem fakeCat = { .imdb = "tt1234567", .titulo = "Teste Filme", .tipo = "movie" };
 static SvAmigo fakeAmigo = { .id = "friend-1", .nome = "Ana" };
 
-static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0, acceptedOrder = -1, reactionCalls = 0;
+static int toastCalls = 0, ilhaCalls = 0, codeEnters = 0;
+#ifndef F09_C4_PEDIDO
+static int acceptedOrder = -1, reactionCalls = 0;
+#endif
 static int velvetSeen = 0, salaHeaderSeen = 0, sessaoSeen = 0;
 static int pauseReqCalls = 0, esperaValSet = 0, fakeClockRect = 0;
 static int bgHits = 0, pedidoRendered = 0;
@@ -287,6 +290,7 @@ void juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const
 }
 int juntos_banner(void) { return 1; }
 
+#ifndef F09_C4_PEDIDO
 const JsMembro *jsm_membro(const JsMotor *m, const char *id) {
   if (!m || !id) return NULL;
   for (int i = 0; i < m->sala.n; i++) if (!strcmp(m->sala.m[i].id, id)) return &m->sala.m[i];
@@ -309,6 +313,7 @@ int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; r
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
 double jsm_pos_alvo(const JsMotor *m, double a) { (void)m; (void)a; return 0.0; }
 double jsr_servidor(const JsRelogio *r, double a) { (void)r; (void)a; return 0.0; }
+#endif
 
 int stream_folha_aberta(void) { return 0; }
 int stream_lista_do_alvo(const char *alvo) { (void)alvo; return 0; }
@@ -333,6 +338,7 @@ static void deliver(const SDL_Event *e) { juntosui_evento_sdl(e); }
 static void bgCallback(int a, int b) { (void)a; (void)b; bgHits++; }
 
 static Uint32 uiClock = 1000;
+static Uint32 uiClockHook(void) { return uiClock; }
 static void renderFrame(void) {
   uiClock += 16;
   pedIlhaFn = NULL;
@@ -371,8 +377,10 @@ static void keyPress(SDL_Keycode sym) {
   juntosui_evento_sdl(&u);
 }
 
+#ifndef F09_C4_PEDIDO
 int main(void) {
   ponteiro_iniciar();
+  ponteiro_teste_relogio(uiClockHook);
   mouseMove(100, 100);
 
   // 1. Invite toast works while player_aberto() == 1 even when juntos_no_player() == 0.
@@ -528,6 +536,9 @@ int main(void) {
   juntosui_abrir_regua_player();
   for (int i = 0; i < 25; i++) renderFrame();
   assert(f10.camada == F10_CAM_REACOES);
+  // Reacordar o ponteiro no alvo: os 25 quadros de animacao excedem o sono do cursor.
+  mouseMove(740, 71);
+  renderFrame();
   // Click reaction item 0 (heart pill at x=684..772, y=43..99) via real ponteiro.c!
   mouseClick(740, 71);
   assert(reactionCalls == 1);
@@ -535,6 +546,8 @@ int main(void) {
   juntosui_perguntar_sair();
   for (int i = 0; i < 25; i++) renderFrame();
   assert(f10.camada == F10_CAM_SAIR);
+  mouseMove(750, 612);
+  renderFrame();
   mouseClick(750, 612);
   assert(bgHits == 0 && f10.camada == F10_CAM_NADA);
 
@@ -736,3 +749,4 @@ int main(void) {
   puts("PASS: juntos_ui_onda0 (convite player toast, abrir_codigo, Windows/no-Velvet, F09 pedido, 15/12 layers & ponteiro_camada)");
   return 0;
 }
+#endif
