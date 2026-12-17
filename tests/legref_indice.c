@@ -5,6 +5,9 @@
 //   3. a engine casa uma referencia com fim ESTIMADO (LEGENDA_DOC_FIM_ESTIMADO).
 //   bash tests/legref_indice.sh        SANITIZE=1
 #include "autosync.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "legref.h"
 #include "rede.h"
 #include <assert.h>

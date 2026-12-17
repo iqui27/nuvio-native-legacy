@@ -14,7 +14,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 # removido.
 python3 tests/mkvass_pgs_fixture.py "$DIR"
 SRC="src/mkvass.c src/pgs_mkv_restore.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c src/fontefamilias.c tests/mkvass_i18n.c src/assrender.c src/assperf.c src/asspeso.c src/assfios.c src/dados.c"
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs.c $SRC -lz -lm -o "$DIR/test"
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs.c $SRC -lz -lm -o "$DIR/test"
 mkdir "$DIR/dados"
 for modo in plain zlib strip plain-scan zlib-scan strip-scan; do
   echo "== PGS $modo"
@@ -32,7 +32,7 @@ assert fixture.count(block) == 1
 fixture = fixture.replace(block, block + "*5")
 exec(compile(fixture, "fixture-pgs-paced", "exec"))
 PY
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs_reliability.c $SRC -lz -lm -o "$DIR/reliability"
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs_reliability.c $SRC -lz -lm -o "$DIR/reliability"
 for scenario in sparse empty malformed badzlib truncated nocues http paced; do
   file="$scenario"; [ "$scenario" != http ] || file=sparse
   [ "$scenario" != paced ] || file=paced/sparse
@@ -40,7 +40,7 @@ for scenario in sparse empty malformed badzlib truncated nocues http paced; do
   NUVIO_DADOS="$DIR/dados" "$DIR/reliability" "$DIR/$file.mkv" "$scenario"
 done
 
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wno-deprecated-declarations -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs_http.c $SRC src/rede.c src/redeurl.c -lz -lpthread -ldl -lm -o "$DIR/http"
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wno-deprecated-declarations -DMKVASS_PGS_SCAN_MS=50 tests/mkvass_pgs_http.c $SRC src/rede.c src/redeurl.c -lz -lpthread -ldl -lm -o "$DIR/http"
 python3 tests/servidor_range.py "$DIR" > "$DIR/server.log" 2>&1 &
 SRV=$!
 for ((i=0; i<100; i++)); do
@@ -87,5 +87,5 @@ fixture = fixture.replace(
     "for kind in ('sparse',):")
 exec(compile(fixture, "fixture-pgs-budget", "exec"))
 PY
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra tests/mkvass_pgs_budget.c $SRC -lz -lm -o "$DIR/budget"
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra tests/mkvass_pgs_budget.c $SRC -lz -lm -o "$DIR/budget"
 NUVIO_DADOS="$DIR/dados" "$DIR/budget" "$DIR/budget-fixture/sparse.mkv"

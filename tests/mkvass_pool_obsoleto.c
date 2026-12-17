@@ -2,6 +2,9 @@
 // pre-buscas e fontes anexadas da fonte anterior atrasavam a fonte nova.
 #include "../src/mkvass.c"
 #include <assert.h>
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 const char *i18n(const char *text) { return text; }
 
 static int baixados;
