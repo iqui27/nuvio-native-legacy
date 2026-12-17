@@ -9532,6 +9532,107 @@ static void temporadasDoCorpo(const char *corpo, TempsPub *tp) {
   free(set.v);
 }
 
+// Mapa temporario de pares (temporada, episodio) para a mescla estavel. As
+// duas consultas originais eram lineares e, numa grade longa reordenada,
+// custavam meia lista por episodio. A tabela so acelera a procura: primeiro
+// indice repetido, presenca da grade antiga e fallback sem memoria seguem as
+// mesmas regras da varredura.
+typedef struct {
+  unsigned cap;
+  unsigned long long *chave;
+  unsigned *valor;
+  unsigned char *mem;
+} EpParMapa;
+
+#define EP_PAR_VELHO  (1u << 31)
+#define EP_PAR_FONTE  (EP_PAR_VELHO - 1u)
+
+static unsigned long long epParChave(int t, int e) {
+  return ((unsigned long long)(unsigned)t << 32) | (unsigned)e;
+}
+
+static unsigned epParHash(unsigned long long k) {
+  k ^= k >> 33;
+  k *= 0xff51afd7ed558ccdULL;
+  k ^= k >> 33;
+  return (unsigned)k;
+}
+
+static unsigned epParCasa(const EpParMapa *m, unsigned long long k) {
+  unsigned i = epParHash(k) & (m->cap - 1);
+  while (m->valor[i] && m->chave[i] != k) i = (i + 1) & (m->cap - 1);
+  return i;
+}
+
+static void epParMapaLibertar(EpParMapa *m) {
+  if (!m) return;
+  free(m->mem);
+  memset(m, 0, sizeof *m);
+}
+
+// Valor: bit alto = o par entrou pela grade antiga visivel; bits baixos =
+// primeiro indice da fonte nova + 1. Uma so sondagem responde as duas regras.
+static int epParMapaMontar(EpParMapa *m, const CatEp *eps, int n, int antigos) {
+  unsigned cap = 16, total = (unsigned)n + (unsigned)antigos;
+  size_t bytes;
+  if (!m || n < 0 || antigos < 0 || total < 1) return 0;
+  memset(m, 0, sizeof *m);
+  // Uma casa vazia basta para terminar a sondagem. Com o teto de 10 mil
+  // pares unidos a maior carga possivel fica em ~61% (16K casas, 192 KiB);
+  // reservar 2x por lado custaria o dobro disso.
+  while (cap <= total && cap < 32768) cap *= 2;
+  if (cap <= total) return 0;
+  bytes = (size_t)cap * (sizeof(unsigned long long) + sizeof(unsigned));
+  m->mem = calloc(1, bytes);
+  if (!m->mem) return 0;
+  m->cap = cap;
+  m->chave = (unsigned long long *)m->mem;
+  m->valor = (unsigned *)(m->mem + (size_t)cap * sizeof(unsigned long long));
+  for (int j = 0; j < n; j++) {
+    unsigned long long k = epParChave(eps[j].temporada, eps[j].episodio);
+    unsigned i = epParCasa(m, k);
+    if (!m->valor[i]) {
+      m->chave[i] = k;
+      m->valor[i] = (unsigned)(j + 1);
+    }
+  }
+  return 1;
+}
+
+static int epParFonte(const EpParMapa *m, int t, int e) {
+  unsigned v = m->valor[epParCasa(m, epParChave(t, e))];
+  return (int)(v & EP_PAR_FONTE) - 1;
+}
+
+static int epParTemVelho(const EpParMapa *m, int t, int e) {
+  return (m->valor[epParCasa(m, epParChave(t, e))] & EP_PAR_VELHO) != 0;
+}
+
+static void epParMarcarVelho(EpParMapa *m, int t, int e) {
+  unsigned long long k = epParChave(t, e);
+  unsigned i = epParCasa(m, k);
+  if (!m->valor[i]) m->chave[i] = k;
+  m->valor[i] |= EP_PAR_VELHO;
+}
+
+// Proximo bit ligado em [de, n). A consulta varre bytes de um bitset em vez
+// de reler ate 5000 EpRef por passada da rearranjacao.
+static int epBitProximo(const unsigned char *bits, int n, int de) {
+  while (de < n) {
+    int byte = de >> 3;
+    unsigned char b = bits[byte] & (unsigned char)(0xffu << (de & 7));
+    if (b) {
+      for (int bit = de & 7; bit < 8; bit++)
+        if (b & (unsigned char)(1u << bit)) {
+          int r = (byte << 3) + bit;
+          return r < n ? r : -1;
+        }
+    }
+    de = (byte + 1) << 3;
+  }
+  return -1;
+}
+
 // Preserve the visible order using compact references into the old catalog and
 // the new array. Materialize the references in place; one saved episode breaks
 // cycles when two or more source slots must exchange places.
@@ -9542,48 +9643,83 @@ static int mesclarEstavel(CatEp *eps, int n, int cap, int item, int antigos) {
   if (cap < (antigos + n < VIDEOS_MAX ? antigos + n : VIDEOS_MAX)) return 0;
   v = calloc((size_t)cap, sizeof *v);
   if (!v) return 0;
-  for (int i = 0; i < antigos && k < VIDEOS_MAX; i++) {
-    const CatEp *e = cat_episodio(item, i);
-    int j;
-    if (!e) continue;
-    for (j = 0; j < n; j++)
-      if (e->temporada == eps[j].temporada && e->episodio == eps[j].episodio) break;
-    v[k].origem = j < n ? j : -i - 1;
-    v[k].t = e->temporada; v[k].e = e->episodio; k++;
-  }
-  // ponytail: pair lookup is O(n²), bounded to 5000; index if it becomes slow.
-  for (int j = 0; j < n && k < VIDEOS_MAX; j++) {
-    int i;
-    for (i = 0; i < k; i++)
-      if (v[i].t == eps[j].temporada && v[i].e == eps[j].episodio) break;
-    if (i == k) {
-      v[k].origem = j; v[k].t = eps[j].temporada; v[k].e = eps[j].episodio; k++;
+  { EpParMapa ix = {0};
+    int temIx = epParMapaMontar(&ix, eps, n, antigos);
+    for (int i = 0; i < antigos && k < VIDEOS_MAX; i++) {
+      const CatEp *e = cat_episodio(item, i);
+      int j;
+      if (!e) continue;
+      if (temIx) {
+        j = epParFonte(&ix, e->temporada, e->episodio);
+        if (j < 0 || j >= n) j = n;
+        epParMarcarVelho(&ix, e->temporada, e->episodio);
+      } else {
+        for (j = 0; j < n; j++)
+          if (e->temporada == eps[j].temporada && e->episodio == eps[j].episodio) break;
+      }
+      v[k].origem = j < n ? j : -i - 1;
+      v[k].t = e->temporada; v[k].e = e->episodio; k++;
     }
+    for (int j = 0; j < n && k < VIDEOS_MAX; j++) {
+      int i, presente;
+      if (temIx) {
+        int primeiro = epParFonte(&ix, eps[j].temporada, eps[j].episodio);
+        presente = epParTemVelho(&ix, eps[j].temporada, eps[j].episodio) ||
+                   (primeiro >= 0 && primeiro < j);
+        i = presente ? 0 : k;
+      } else {
+        for (i = 0; i < k; i++)
+          if (v[i].t == eps[j].temporada && v[i].e == eps[j].episodio) break;
+      }
+      if (i == k) {
+        v[k].origem = j; v[k].t = eps[j].temporada; v[k].e = eps[j].episodio; k++;
+      }
+    }
+    epParMapaLibertar(&ix);
   }
   for (int i = 0; i < k; i++) if (v[i].origem >= 0) v[v[i].origem].refs++;
-  restantes = k;
-  while (restantes) {
-    int progresso = 0;
-    for (int i = 0; i < k; i++) if (!v[i].pronto && (v[i].refs == 0 || v[i].origem == i)) {
-      int origem = v[i].origem;
-      int eraSalvo = origem >= 0 && origem == salvo;
-      if (origem < 0) {
-        const CatEp *e = cat_episodio(item, -origem - 1);
-        if (!e) { free(v); return 0; }
-        eps[i] = *e;
-      } else if (origem == salvo) {
-        eps[i] = reserva;
-        if (!--refsSalvas) salvo = -1;
-      } else if (origem != i) eps[i] = eps[origem];
-      if (origem >= 0 && !eraSalvo) v[origem].refs--;
-      v[i].pronto = 1; restantes--; progresso = 1;
-    }
-    if (!progresso) {
-      int i;
-      if (salvo >= 0) { free(v); return 0; }
-      for (i = 0; i < k && (v[i].pronto || !v[i].refs); i++) {}
-      if (i == k || i >= n) { free(v); return 0; }
-      reserva = eps[i]; salvo = i; refsSalvas = v[i].refs; v[i].refs = 0;
+  // A mesma ordem da varredura repetida, sem o custo quadratico: o bitset
+  // guarda as vagas prontas e `epBitProximo` continua a varredura exatamente
+  // onde ela parou. Uma vaga que fica pronta atras do cursor espera a proxima
+  // passada, como no laco original; uma a frente entra na mesma passada.
+  { unsigned char filaBits[(VIDEOS_MAX + 7) / 8] = {0};
+    int pos = 0, progresso = 0;
+    for (int i = 0; i < k; i++)
+      if (v[i].refs == 0 || v[i].origem == i)
+        filaBits[i >> 3] |= (unsigned char)(1u << (i & 7));
+    restantes = k;
+    while (restantes) {
+      int i = epBitProximo(filaBits, k, pos);
+      if (i < 0) {
+        if (progresso) { progresso = 0; pos = 0; continue; }
+        if (salvo >= 0) { free(v); return 0; }
+        for (i = 0; i < k && (v[i].pronto || !v[i].refs); i++) {}
+        if (i == k || i >= n) { free(v); return 0; }
+        reserva = eps[i]; salvo = i; refsSalvas = v[i].refs; v[i].refs = 0;
+        filaBits[i >> 3] |= (unsigned char)(1u << (i & 7));
+        pos = 0;
+        continue;
+      }
+      filaBits[i >> 3] &= (unsigned char)~(1u << (i & 7));
+      if (!v[i].pronto && (v[i].refs == 0 || v[i].origem == i)) {
+        int origem = v[i].origem;
+        int eraSalvo = origem >= 0 && origem == salvo;
+        if (origem < 0) {
+          const CatEp *e = cat_episodio(item, -origem - 1);
+          if (!e) { free(v); return 0; }
+          eps[i] = *e;
+        } else if (origem == salvo) {
+          eps[i] = reserva;
+          if (!--refsSalvas) salvo = -1;
+        } else if (origem != i) eps[i] = eps[origem];
+        if (origem >= 0 && !eraSalvo) {
+          v[origem].refs--;
+          if (!v[origem].refs && origem < k)
+            filaBits[origem >> 3] |= (unsigned char)(1u << (origem & 7));
+        }
+        v[i].pronto = 1; restantes--; progresso = 1;
+      }
+      pos = i + 1;
     }
   }
   free(v);
