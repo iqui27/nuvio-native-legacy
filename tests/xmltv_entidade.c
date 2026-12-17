@@ -41,10 +41,17 @@ static void caso(const char *in) {
 }
 
 int main(void) {
-  // surrogates em decimal e hex, nas duas bordas e no meio da faixa
+  // surrogates em decimal e hex viram U+FFFD — valido, e nao colapsa o id
+  // malformado no id de outro canal (devin review #1262)
   caso("&#xD800;"); caso("&#xDFFF;"); caso("&#xDBFF;"); caso("&#xDC00;");
   caso("&#55296;"); caso("&#57343;");
   caso("a&#xD800;b&#xDFFF;c");
+  {
+    char b[64];
+    snprintf(b, sizeof b, "abc&#xD800;");
+    xmltv_desentidade(b);
+    assert(!strcmp(b, "abc\xEF\xBF\xBD"));   // U+FFFD, nunca "abc" colapsado
+  }
   // entidades validas continuam decodificando
   {
     char b[64];
@@ -63,6 +70,6 @@ int main(void) {
     xmltv_desentidade(b);
     assert(!strcmp(b, "Jornal Nacional \xC3\xA9 20h"));
   }
-  puts("xmltv_entidade: PASS (surrogate descartado, validas intactas, UTF-8 sempre valido)");
+  puts("xmltv_entidade: PASS (surrogate vira U+FFFD, validas intactas, UTF-8 sempre valido)");
   return 0;
 }
