@@ -74,8 +74,8 @@
 }
 @end
 
-char *nv_host_http_limit_cancel(const char *verbo, const char *url, const char *cabs,
-                         const char *corpo, int prazoMs, size_t maxBytes,
+char *nv_host_http_limit_cancel_bin(const char *verbo, const char *url, const char *cabs,
+                         const void *corpo, size_t n_corpo, int prazoMs, size_t maxBytes,
                          int (*parar)(void *), void *context,
                          int *status, int *retryAfter, long *n, char *erro, size_t nErro) {
   if (status) *status = 0;
@@ -97,7 +97,7 @@ char *nv_host_http_limit_cancel(const char *verbo, const char *url, const char *
       if (k.length) [req setValue:v forHTTPHeaderField:k];
     }
   }
-  if (corpo) req.HTTPBody = [NSData dataWithBytes:corpo length:strlen(corpo)];
+  if (corpo) req.HTTPBody = [NSData dataWithBytes:corpo length:n_corpo];
   NuvioHTTPReceiver *receiver = [NuvioHTTPReceiver new];
   receiver->limit = MIN(maxBytes, (size_t)LONG_MAX - 1);
   receiver->done = dispatch_semaphore_create(0);
@@ -135,6 +135,15 @@ char *nv_host_http_limit_cancel(const char *verbo, const char *url, const char *
   receiver->body[receiver->length] = 0;
   if (n) *n = (long)receiver->length;
   return receiver->body;
+}
+
+char *nv_host_http_limit_cancel(const char *verbo, const char *url, const char *cabs,
+                         const char *corpo, int prazoMs, size_t maxBytes,
+                         int (*parar)(void *), void *context,
+                         int *status, int *retryAfter, long *n, char *erro, size_t nErro) {
+  return nv_host_http_limit_cancel_bin(verbo, url, cabs, corpo, corpo ? strlen(corpo) : 0,
+                                       prazoMs, maxBytes, parar, context,
+                                       status, retryAfter, n, erro, nErro);
 }
 
 char *nv_host_http_limit(const char *verbo, const char *url, const char *cabs,
