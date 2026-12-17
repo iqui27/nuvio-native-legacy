@@ -1372,9 +1372,98 @@ static void cbRetrato(const char *url, GfxRect r, float raio, float a) {
 // novo sobe de 400 ms em diante. Reduzido: troca por opacidade.
 static int   cbElDe = -1;
 static float cbElT = 10.0f;
+// ---- Mais como este focavel (CF-14 ZhZ2N, CS-07 IVoHb; M-16 n9uN7) ---------
+// No filme o trilho fica pendurado na Colecao; na serie (e no filme sem saga)
+// no Elenco (decisao 22 do dono, 17/12/2026). ↓ no botao recolhe a secao e o
+// trilho sobe; ← → escolhem; OK abre; ↑ volta ao botao; ↓ no trilho segue
+// para a proxima secao. A placa de vidro com nome e ano so no cartaz em foco.
+#define CB_REL_MAX 24
+static int   cbRelZona, cbRelFoco;
+static float cbRelRec, cbRelRecV, cbRelX, cbRelXV, cbRelPlaca, cbRelPlacaV;
+static int cbRelN(void) { int n = extras_n_relacionados(); return n > CB_REL_MAX ? CB_REL_MAX : n; }
+static int cbRelHost(int s) {
+  return cbRelN() > 0 && (s == CB_COL || (s == CB_ELENCO && !cbTem(CB_COL)));
+}
+static void cbAbrirRelacionado(int i) {
+  const char *id = extras_relacionado_imdb(i);
+  if (!id) return;
+  if (!strncmp(id, "tmdb:", 5))
+    desc_pedir_titulo_semente("", atol(id + 5), ehSerie() ? "tv" : "movie", extras_relacionado_titulo(i),
+                              extras_relacionado_ano(i), extras_relacionado_poster(i));
+  else {
+    int alvo = id[0] ? cat_indice_por_imdb(id) : -1;
+    if (alvo >= 0) pedAbrir = alvo;
+    else if (id[0]) desc_pedir_titulo_semente(id, 0, ehSerie() ? "series" : "movie", extras_relacionado_titulo(i),
+                                              extras_relacionado_ano(i), extras_relacionado_poster(i));
+  }
+}
+// ↑ ↓ na secao que leva o trilho. 1 = a tecla ficou aqui.
+static int cbRelVertical(int s, SDL_Keycode k) {
+  if (!cbRelHost(s)) { cbRelZona = 0; return 0; }
+  if (k == SDLK_DOWN) {
+    if (!cbRelZona) { cbRelZona = 1; return 1; }
+    cbRelZona = 0;   // sai para a proxima secao; volta aberta
+    return 0;
+  }
+  if (k == SDLK_UP && cbRelZona) { cbRelZona = 0; return 1; }
+  return 0;
+}
+static int cbRelTecla(SDL_Keycode k, int ok) {
+  int n = cbRelN();
+  if (cbRelFoco >= n) cbRelFoco = n ? n - 1 : 0;
+  if (k == SDLK_LEFT) { if (cbRelFoco > 0) { cbRelFoco--; return 1; } return 0; }
+  if (k == SDLK_RIGHT) { if (cbRelFoco + 1 < n) { cbRelFoco++; return 1; } return 0; }
+  if (ok == 2 && n) { cbAbrirRelacionado(cbRelFoco); return 1; }
+  return ok ? 1 : 0;
+}
+// O recolhimento da secao (0 aberta, 1 trilho em foco).
+static float cbRelPasso(void) {
+  float alvo = cbRelZona ? 1.0f : 0.0f;
+  if (anim_politica_reduzida) { cbRelRec = alvo; cbRelRecV = 0.0f; }
+  else cbRelRec = anim_mola2(&cbRelRecV, cbRelRec, alvo, cbDt, NV_MOTION_GLIDE_W);
+  if (fabsf(cbRelRec - alvo) < 0.002f) cbRelRec = alvo;
+  return anim_clamp(cbRelRec, 0, 1);
+}
+// O trilho: cabeca em `y`, cartazes 200x300 54 abaixo, passo 224.
+static void cbRelTrilho(float y, float rec, float a) {
+  int n = cbRelN(), i;
+  float maxX = (float)n * 224.0f - 24.0f - (1800.0f - 120.0f), alvo, pl;
+  if (n < 1 || a <= 0.002f || y > NV_TELA_H) return;
+  if (maxX < 0) maxX = 0;
+  alvo = cbRelZona ? fminf((float)cbRelFoco * 224.0f, maxX) : 0.0f;
+  pl = (float)cbRelFoco * 224.0f;
+  if (anim_politica_reduzida) { cbRelX = alvo; cbRelPlaca = pl; }
+  else {
+    cbRelX = anim_mola2(&cbRelXV, cbRelX, alvo, cbDt, NV_MOTION_GLIDE_W);
+    cbRelPlaca = anim_mola2(&cbRelPlacaV, cbRelPlaca, pl, cbDt, NV_MOTION_GLIDE_W);
+  }
+  cbTexto(TXT_CB_28B, i18n("Mais como este"), NV_C_GLASS_FG, 120.0f, y, a);
+  // Placa de vidro do foco: por baixo do cartaz, com o nome e o ano.
+  if (rec > 0.01f && cbRelFoco < n) {
+    const char *an = extras_relacionado_ano(cbRelFoco);
+    float px = 120.0f + cbRelPlaca - cbRelX, h, ac = a * rec;
+    GfxRect pr;
+    h = txt_bloco_corta_bruto(TXT_CB_28B, extras_relacionado_titulo(cbRelFoco), GFX_TOK_BYTES(NV_C_GLASS_FG),
+                              px, 0, 200.0f, 31.0f, 0.0f, 2);
+    pr = (GfxRect){ px - 12.0f, y + 42.0f, 224.0f, 12.0f + 300.0f + 14.0f + h + (an && an[0] ? 34.0f : 0.0f) + 14.0f };
+    gfx_cor(pr, (float)NV_R_CARD / pr.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ac);
+    txt_bloco_corta_bruto(TXT_CB_28B, extras_relacionado_titulo(cbRelFoco), GFX_TOK_BYTES(NV_C_GLASS_FG),
+                          px, y + 54.0f + 314.0f, 200.0f, 31.0f, ac, 2);
+    if (an && an[0]) cbTexto(TXT_CB_26M, an, NV_C_GLASS_FG_62, px, y + 54.0f + 318.0f + h, ac);
+  }
+  for (i = 0; i < n; i++) {
+    GfxRect r = { 120.0f + 224.0f * (float)i - cbRelX, y + 54.0f, 200.0f, 300.0f };
+    const char *po = extras_relacionado_poster(i);
+    float e = anim_politica_reduzida ? 1.0f : 1.0f;
+    if (r.x > NV_TELA_W || r.x + r.w < 0) continue;
+    cartazColecao(r, po ? po : "", a * e);
+  }
+}
+
 static int cbElTecla(SDL_Keycode k, int ok) {
   const CatItem *ci = cat_item(idx);
   int n = ci ? ci->nElenco : 0;
+  if (cbRelZona) return cbRelTecla(k, ok);
   if (k == SDLK_LEFT && cbElFoco > 0) { cbElDe = cbElFoco--; cbElT = 0.0f; return 1; }
   if (k == SDLK_RIGHT && cbElFoco + 1 < n) { cbElDe = cbElFoco++; cbElT = 0.0f; return 1; }
   if (ok == 2 && ci && cbElFoco < n) {
@@ -1407,9 +1496,12 @@ static void cbElenco(float a) {
   static const GfxRect FOCO = { 120.0f, 206.0f, 420.0f, 630.0f }, FILA = { 1280.0f, 476.0f, 240.0f, 360.0f };
   const CatItem *ci = cat_item(idx);
   int n = ci ? ci->nElenco : 0, i, red = anim_politica_reduzida;
-  float t, sai, ent;
+  float t, sai, ent, rec, a0 = a;
   if (n < 1) return;
   if (cbElFoco >= n) cbElFoco = n - 1;
+  // CS-07: com o trilho em foco o Elenco recolhe e o trilho sobe.
+  rec = cbRelHost(CB_ELENCO) ? cbRelPasso() : 0.0f;
+  a *= 1.0f - rec;
   t = (cbElT += cbDt);
   if (cbElDe < 0 || cbElDe >= n) t = 10.0f;
   if (red) {
@@ -1465,6 +1557,27 @@ static void cbElenco(float a) {
     cbCapsula(b, NV_C_GLASS_SEG_ON, a);
     cbIcone("aj_clapperboard", b.x + 22.0f, b.y + 16.0f, 32.0f, NV_C_GLASS_FG, a);
     cbTexto(TXT_CB_28B, i18n("Filmografia"), NV_C_GLASS_FG, b.x + 66.0f, b.y + 15.0f, a); }
+  if (!cbRelHost(CB_ELENCO)) return;
+  // Recolhido: "Elenco principal · N pessoas", "Elenco", Ver elenco e dois
+  // retratos no canto (o da pessoa em foco na frente).
+  if (rec > 0.002f) {
+    float ar = a0 * rec, dy = (1.0f - rec) * NV_MOTION_ENTER_DY, x = 120.0f;
+    char lin[64];
+    for (i = 1; i >= 0; i--) {
+      int p = cbElFoco + i;
+      float w = 180.0f * (i ? 0.833f : 1.0f), h = w * 1.5f;
+      GfxRect r = { 1620.0f - (i ? 130.0f : 0.0f), 140.0f + (270.0f - h), w, h };
+      if (p >= n) continue;
+      cbRetrato(ci->elenco[p].foto, r, (float)NV_R_CARD, ar * (i ? 0.85f : 1.0f));
+    }
+    x += cbTexto(TXT_CB_28M, i18n(ehSerie() ? "Elenco principal" : "Elenco"), NV_C_GLASS_FG_88, x, 160.0f + dy, ar);
+    x += cbSep(TXT_CB_28M, x, 160.0f + dy, ar);
+    snprintf(lin, sizeof lin, i18n("%d pessoas"), n);
+    cbTexto(TXT_CB_28M, lin, NV_C_GLASS_FG_88, x, 160.0f + dy, ar);
+    cbTexto(TXT_CB_40B, i18n("Elenco"), NV_C_GLASS_FG, 120.0f, 200.0f + dy, ar);
+    cbAcao(120.0f, 284.0f + dy, "aj_users", i18n("Ver elenco"), 0, 1.0f, ar);
+  }
+  cbRelTrilho(anim_mistura(1120.0f, 452.0f, rec), rec, a0);
 }
 
 // ---- Colecao (CF-12 XI03p) -------------------------------------------------
@@ -1475,16 +1588,17 @@ static void cbElenco(float a) {
 // este (SEC_RELACIONADOS).
 #define CB_COL_LINHAS 4
 static int cbColTecla(SDL_Keycode k, int ok) {
-  (void)k;
+  if (cbRelZona) return cbRelTecla(k, ok);
   if (ok == 2) { abrirListaColecao(); return 1; }
   return ok ? 1 : 0;
 }
 static void cbColecao(float a) {
   const CatItem *ci = cat_item(idx);
   int n = extras_n_colecao(), atual = parteAtualColecao(), i, nl;
-  float y = 300.0f, x;
+  float y, x, rec = cbRelPasso(), lk = 1.0f - rec, fs = anim_mistura(1.0f, 0.5f, rec);
   char lin[160];
   if (!ci || n < 2) return;
+  y = anim_mistura(300.0f, 160.0f, rec);
   // O leque: o deste titulo na frente (360 x 540, base em 666), os outros
   // atras, do mais perto ao mais longe, 260 a esquerda e 17 % menores cada.
   { int ordem[4], no = 0, d;
@@ -1501,12 +1615,15 @@ static void cbColecao(float a) {
       for (j = 1; j <= i; j++) px -= 260.0f * powf(0.833f, (float)(j - 1));
       { GfxRect r = { px, 666.0f - h, w, h };
         const char *po = extras_colecao_poster(ordem[i]);
+        // Recolhida (CF-14): o leque vai para o canto, na metade.
+        r.x = 1800.0f + (r.x - 1800.0f) * fs; r.y = 126.0f + (r.y - 126.0f) * fs + 14.0f * rec;
+        r.w *= fs; r.h *= fs;
         gfx_sombra_caixa(r, (float)NV_R_CARD, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
         cartazColecao(r, po ? cbUrlTam(po, "w500") : "", a);
         // Andamento no cartaz deste titulo.
         if (ordem[i] == atual && ci->progresso > 0 && ci->progresso < 100) {
           float ar, ag, ab;
-          GfxRect tr = { r.x + 22.0f, r.y + r.h - 30.0f, r.w - 44.0f, 6.0f }, fe = tr;
+          GfxRect tr = { r.x + 22.0f * fs, r.y + r.h - 30.0f * fs, r.w - 44.0f * fs, 6.0f }, fe = tr;
           ajustes_acento(&ar, &ag, &ab);
           gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
           fe.w = tr.w * (float)ci->progresso / 100.0f;
@@ -1526,14 +1643,18 @@ static void cbColecao(float a) {
       x += cbSep(TXT_CB_28M, x, y, a);
       cbTexto(TXT_CB_28M, lin, NV_C_GLASS_FG_88, x, y, a);
     } }
+  // O nome: 68 aberta, 40 recolhida (cruzam enquanto sobem).
   { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000.0f);
-    txt_desenhar_alpha(l, 120.0f, 346.0f, a); }
-  // As partes.
-  y = 449.0f; x = 120.0f;
+    if (lk > 0.002f) txt_desenhar_alpha(l, 120.0f, anim_mistura(346.0f, 186.0f, rec), a * lk);
+    l = txt_linha_corta_bruta(TXT_CB_40B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000.0f);
+    if (rec > 0.002f) txt_desenhar_alpha(l, 120.0f, anim_mistura(372.0f, 200.0f, rec), a * rec); }
+  // As partes: somem quando a secao recolhe.
+  { float a0 = a; a *= lk;
+  y = 449.0f - 120.0f * rec; x = 120.0f;
   x += cbTexto(TXT_CB_26M, i18n("Nesta coleção"), NV_C_GLASS_FG_62, x, y, a);
   x += cbSep(TXT_CB_26M, x, y, a);
   cbTexto(TXT_CB_26M, i18n("ordem de lançamento"), NV_C_GLASS_FG_62, x, y, a);
-  y = 486.0f;
+  y = 486.0f - 120.0f * rec;
   nl = n < CB_COL_LINHAS ? n : CB_COL_LINHAS;
   { int ini = 0;   // a janela de 4 segura o titulo aberto
     if (atual >= nl) ini = atual - nl + 1;
@@ -1558,17 +1679,198 @@ static void cbColecao(float a) {
       }
       y += 47.0f;
     } }
-  cbAcao(120.0f, y + 22.0f, "aj_layers", i18n("Ver coleção"), 1, 1.0f, a);
-  // Mais como este espiando no pe.
-  if (extras_n_relacionados() > 0) {
-    int nr = extras_n_relacionados();
-    cbTexto(TXT_CB_28B, i18n("Mais como este"), NV_C_GLASS_FG, 120.0f, 780.0f, a);
-    for (i = 0; i < nr && i < 8; i++) {
-      GfxRect r = { 120.0f + 224.0f * (float)i, 834.0f, 200.0f, 300.0f };
-      const char *po = extras_relacionado_poster(i);
-      cartazColecao(r, po ? po : "", a);
+  a = a0; }
+  cbAcao(120.0f, anim_mistura(y + 120.0f * rec + 22.0f, 284.0f, rec), "aj_layers", i18n("Ver coleção"), !cbRelZona, 1.0f, a);
+  // Mais como este: espia no pe; com o foco, sobe para 452 (CF-14).
+  cbRelTrilho(anim_mistura(780.0f, 452.0f, rec), rec, a);
+}
+
+
+// ---- Lista da saga (CF-13 OFHVl; M-16 n9uN7, protótipo L2jolW) ---------------
+// Sobre a pagina: "← Colecao", a capa, o nome, os chips e a sinopse da saga a
+// esquerda; as partes em ordem de lancamento a direita, a em foco numa placa
+// de vidro com a sinopse inteira. Na abertura os cartazes do leque voam ate
+// as linhas (decisao 27 do dono, 17/12/2026), os textos entram um a um e a
+// placa por ultimo. ↑ ↓ sem dar a volta; OK abre o titulo (no aberto, so fecha).
+#define CB_LS_X     706.0f
+#define CB_LS_Y0    200.0f
+#define CB_LS_PASSO 236.0f
+static int   cbLsEra;                 // a lista estava aberta no quadro anterior
+static float cbLsT = 10.0f, cbLsVoo, cbLsVooV, cbLsPl, cbLsPlV, cbLsRol, cbLsRolV;
+static AnimBorda cbLsBorda;
+// Onde a parte `p` esta no leque da Colecao (aberta); 0 = fora do leque.
+static int cbLequeRect(int p, GfxRect *out) {
+  int n = extras_n_colecao(), atual = parteAtualColecao(), ordem[4], no = 0, d, i;
+  if (atual >= 0) ordem[no++] = atual;
+  for (d = 1; d < n && no < 4; d++) {
+    if (atual - d >= 0 && no < 4) ordem[no++] = atual - d;
+    if (atual + d < n && atual >= 0 && no < 4) ordem[no++] = atual + d;
+  }
+  if (atual < 0) for (i = 1; i < n && no < 4; i++) ordem[no++] = i;
+  for (i = 0; i < no; i++) {
+    if (ordem[i] != p) continue;
+    { float esc = powf(0.833f, (float)i), w = 360.0f * esc, h = w * 1.5f, px = 1440.0f;
+      int j;
+      for (j = 1; j <= i; j++) px -= 260.0f * powf(0.833f, (float)(j - 1));
+      *out = (GfxRect){ px, 666.0f - h, w, h }; }
+    return 1;
+  }
+  return 0;
+}
+static int cbListaTecla(const SDL_Event *e) {
+  int n = extras_n_colecao(), k;
+  if (e->type != SDL_KEYDOWN) return 1;
+  k = e->key.keysym.sym;
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+      e->key.keysym.scancode == NV_SCANCODE_BACK) { colListaAberta = 0; return 1; }
+  if (k == SDLK_DOWN) { if (colListaFoco + 1 < n) colListaFoco++; else anim_borda_bater(&cbLsBorda, (float)NV_MOTION_SHAKE_PX); }
+  else if (k == SDLK_UP) { if (colListaFoco > 0) colListaFoco--; else anim_borda_bater(&cbLsBorda, -(float)NV_MOTION_SHAKE_PX); }
+  else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) abrirParteColecao();
+  return 1;
+}
+static void cbListaLinha(int i, int atual, float y, int foco, float e, float a) {
+  const char *an = extras_colecao_ano(i);
+  char meta[160], t[48];
+  float x = CB_LS_X + 168.0f, ty = y + 24.0f + (1.0f - e) * NV_MOTION_ENTER_DY, ae = a * e, mx;
+  if (ae <= 0.002f) return;
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_40B, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 680.0f);
+    txt_desenhar_alpha(l, x, ty, ae);
+    if (i == atual) {
+      const char *aq = i18n("Você está aqui");
+      GfxRect b = { x + (float)l.w + 16.0f, ty + 8.0f, cbTextoLarg(TXT_CB_26B, aq) + 24.0f, 38.0f };
+      cbCapsula(b, NV_C_GLASS_CHIP, ae);
+      cbTexto(TXT_CB_26B, aq, NV_C_GLASS_FG, b.x + 12.0f, b.y + 5.0f, ae);
+    } }
+  meta[0] = 0; mx = x;
+  if (an && an[0]) mx += cbTexto(TXT_CB_28M, an, NV_C_GLASS_FG_88, mx, ty + 54.0f, ae);
+  if (extras_colecao_nota(i) > 0) {
+    snprintf(t, sizeof t, "TMDB %d,%d", extras_colecao_nota(i) / 10, extras_colecao_nota(i) % 10);
+    if (mx > x) mx += cbSep(TXT_CB_28M, mx, ty + 54.0f, ae);
+    mx += cbTexto(TXT_CB_28M, t, NV_C_GLASS_FG_88, mx, ty + 54.0f, ae);
+  }
+  if (extras_colecao_min(i) > 0) {
+    duracaoEspacada(extras_colecao_min(i), t, sizeof t);
+    if (mx > x) mx += cbSep(TXT_CB_28M, mx, ty + 54.0f, ae);
+    mx += cbTexto(TXT_CB_28M, t, NV_C_GLASS_FG_88, mx, ty + 54.0f, ae);
+  }
+  // O titulo aberto em andamento: onde parou.
+  if (i == atual) {
+    const CatItem *ci = cat_item(idx);
+    if (ci && ci->progresso > 0 && ci->progresso < 100 && filmeMinTotal() > 0) {
+      int tot = filmeMinTotal(), pos = tot * ci->progresso / 100;
+      duracaoEspacada(pos, t, sizeof t);
+      snprintf(meta, sizeof meta, i18n("Parou em %s"), t);
+      mx += cbSep(TXT_CB_28M, mx, ty + 54.0f, ae);
+      cbTexto(TXT_CB_28M, meta, NV_C_GLASS_FG_62, mx, ty + 54.0f, ae);
     }
   }
+  { const char *sp = extras_colecao_sinopse_parte(i);
+    if (sp && sp[0])
+      txt_bloco_corta_bruto(TXT_CB_26R, sp, GFX_TOK_BYTES(foco ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62), x, ty + 96.0f,
+                            880.0f, 32.0f, ae * GFX_TOK_A(foco ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62), foco ? 3 : 1); }
+}
+static void cbListaSaga(float a0) {
+  int n = extras_n_colecao(), atual = parteAtualColecao(), i, red = anim_politica_reduzida;
+  float ent = anim_clamp(colListaEntrada, 0, 1), a, fundo, vis, dy = 0.0f;
+  char lin[64];
+  if (n < 1) return;
+  if (colListaAberta && !cbLsEra) { cbLsT = 0.0f; cbLsVoo = 0.0f; cbLsVooV = 0.0f; cbLsPl = (float)colListaFoco; cbLsPlV = 0.0f; cbLsRol = 0.0f; }
+  cbLsEra = colListaAberta;
+  cbLsT += cbDt;
+  if (anim_borda_passo(&cbLsBorda, cbDt, red)) dy = cbLsBorda.x;
+  // Abrindo, o tempo manda; fechando, a mola da pagina (colListaEntrada).
+  vis = colListaAberta ? 1.0f : ent;
+  if (vis <= 0.002f) return;
+  a = a0 * vis;
+  fundo = red ? anim_clamp(cbLsT * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0, 1) : anim_clamp(cbLsT * 1000.0f / NV_MOTION_EXIT_MS, 0, 1);
+  if (red) { cbLsVoo = 1.0f; cbLsPl = (float)colListaFoco; }
+  else {
+    cbLsVoo = anim_mola2(&cbLsVooV, cbLsVoo, 1.0f, cbDt, NV_MOTION_GLIDE_W);
+    cbLsPl = anim_mola2(&cbLsPlV, cbLsPl, (float)colListaFoco, cbDt, NV_MOTION_GLIDE_W);
+  }
+  { float alvo = colListaFoco > 2 ? (float)(colListaFoco - 2) * CB_LS_PASSO : 0.0f;
+    cbLsRol = red ? alvo : anim_mola2(&cbLsRolV, cbLsRol, alvo, cbDt, NV_MOTION_GLIDE_W); }
+  // Fundo: escuro, a arte da colecao de textura e a cor do cartaz em foco
+  // vindo da esquerda (cruza em $motion-veil-k).
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_BG), a * fundo);
+  { const char *f = cbUrlTam(extras_colecao_fundo(), "w1280");
+    GLuint t = f && f[0] ? tex_obter_larg(f, 1280) : 0;
+    if (t) { gfx_tex_aspect_atual = tex_aspecto(f);
+      gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_CARD, 0, 0, 0, 0, 0, 0, 0, a * fundo * 0.16f);
+      gfx_tex_aspect_atual = 0.0f; } }
+  { static float cr = 0.3f, cg = 0.3f, cbb = 0.3f;
+    const char *po = extras_colecao_poster(colListaFoco);
+    CorvivaPaleta p;
+    float k = red ? 1.0f : 1.0f - expf(-NV_MOTION_VEIL_K * cbDt);
+    if (po && po[0]) { tex_publicar_paleta(cbUrlTam(po, "w342"));
+      if (corviva_paleta(cbUrlTam(po, "w342"), &p) && p.ok) {
+        cr += (p.acento[0] - cr) * k; cg += (p.acento[1] - cg) * k; cbb += (p.acento[2] - cbb) * k; } }
+    { float pos[3] = { 0, 0.4f, 1 };
+      unsigned c0 = ((unsigned)(cr * 255) << 24) | ((unsigned)(cg * 255) << 16) | ((unsigned)(cbb * 255) << 8);
+      unsigned cor[3] = { c0 | (unsigned)(90 * a * fundo), c0 | (unsigned)(24 * a * fundo), c0 };
+      gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 3, pos, cor); } }
+  // "← Colecao" no lugar do logo e do menu.
+  cbIcone("aj_arrow-left", 120.0f, 46.0f, 30.0f, NV_C_GLASS_FG, a * fundo);
+  cbTexto(TXT_CB_28B, i18n("Coleção"), NV_C_GLASS_FG, 164.0f, 46.0f, a * fundo);
+  // Esquerda: capa, nome, chips, sinopse.
+  { float e = red ? fundo : anim_atraso(cbLsT - 0.30f, 0, NV_MOTION_STAGGER_LG_MS, 400.0f), ae = a * e, y, x;
+    float d2 = (1.0f - e) * NV_MOTION_ENTER_DY;
+    const char *capa = extras_colecao_capa();
+    cartazColecao((GfxRect){ 120.0f, 140.0f + d2, 240.0f, 360.0f }, capa && capa[0] ? cbUrlTam(capa, "w342") : "", ae);
+    y = 540.0f + d2;
+    y += txt_bloco_corta_bruto(TXT_CB_40B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y, 520.0f, 54.0f, ae, 2) + 18.0f;
+    x = 120.0f;
+    snprintf(lin, sizeof lin, i18n("%d filmes"), n);
+    { GfxRect b = { x, y, cbTextoLarg(TXT_CB_26M, lin) + 28.0f, 40.0f };
+      cbCapsula(b, NV_C_GLASS_CHIP, ae); cbTexto(TXT_CB_26M, lin, NV_C_GLASS_FG, b.x + 14.0f, b.y + 5.0f, ae); x += b.w + 12.0f; }
+    { const char *a0s = extras_colecao_ano(0), *a1s = NULL;
+      for (i = n - 1; i >= 0 && !(a1s && a1s[0]); i--) a1s = extras_colecao_ano(i);
+      if (a0s && a0s[0]) {
+        if (a1s && a1s[0] && strcmp(a0s, a1s)) snprintf(lin, sizeof lin, "%s – %s", a0s, a1s); else snprintf(lin, sizeof lin, "%s", a0s);
+        GfxRect b = { x, y, cbTextoLarg(TXT_CB_26M, lin) + 28.0f, 40.0f };
+        cbCapsula(b, NV_C_GLASS_CHIP, ae); cbTexto(TXT_CB_26M, lin, NV_C_GLASS_FG, b.x + 14.0f, b.y + 5.0f, ae);
+      } }
+    y += 64.0f;
+    if (extras_colecao_sinopse()[0])
+      txt_bloco_corta_bruto(TXT_CB_26R, extras_colecao_sinopse(), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 120.0f, y, 520.0f, 32.0f,
+                            ae * GFX_TOK_A(NV_C_GLASS_FG_88), 8); }
+  // Direita: as partes.
+  cbTexto(TXT_CB_26M, i18n("Ordem de lançamento"), NV_C_GLASS_FG_62, CB_LS_X + 20.0f, 150.0f, a * fundo);
+  if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
+  gfx_recorte(0, 190.0f, NV_TELA_W, 760.0f);
+  // A placa do foco, por ultimo na cascata, desliza entre as linhas.
+  { float e = red ? fundo : anim_atraso(cbLsT - 0.30f, n + 1, NV_MOTION_STAGGER_LG_MS, 400.0f);
+    GfxRect pl = { CB_LS_X, CB_LS_Y0 + cbLsPl * CB_LS_PASSO - cbLsRol, 1100.0f, CB_LS_PASSO - 14.0f };
+    gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a * e);
+    cbIcone("aj_chevron-right", pl.x + pl.w - 56.0f, pl.y + pl.h * 0.5f - 16.0f, 32.0f, NV_C_GLASS_FG, a * e); }
+  for (i = 0; i < n; i++) {
+    float y = CB_LS_Y0 + (float)i * CB_LS_PASSO - cbLsRol, e;
+    GfxRect fim = { CB_LS_X + 20.0f, y + 24.0f, 120.0f, 180.0f }, r = fim, ini;
+    const char *po = extras_colecao_poster(i);
+    if (y > 950.0f || y + CB_LS_PASSO < 190.0f) continue;
+    e = red ? fundo : anim_atraso(cbLsT - 0.30f, i + 1, NV_MOTION_STAGGER_LG_MS, 400.0f);
+    // O voo: do leque ate a linha (quem nao esta no leque so aparece).
+    if (colListaAberta && cbLequeRect(i, &ini) && cbLsVoo < 0.999f) {
+      r.x = anim_mistura(ini.x, fim.x, cbLsVoo); r.y = anim_mistura(ini.y, fim.y, cbLsVoo);
+      r.w = anim_mistura(ini.w, fim.w, cbLsVoo); r.h = anim_mistura(ini.h, fim.h, cbLsVoo);
+      gfx_sem_recorte();
+      cartazColecao(r, po ? cbUrlTam(po, "w342") : "", a);
+      gfx_recorte(0, 190.0f, NV_TELA_W, 760.0f);
+    } else cartazColecao(r, po ? cbUrlTam(po, "w342") : "", a * (cbLequeRect(i, &ini) ? 1.0f : e));
+    cbListaLinha(i, atual, y, i == colListaFoco, e, a);
+  }
+  gfx_sem_recorte();
+  if (dy != 0.0f) gfx_sem_transformar();
+  // Dicas do pe.
+  { float e = red ? fundo : anim_atraso(cbLsT - 0.30f, n + 2, NV_MOTION_STAGGER_LG_MS, 400.0f), x = CB_LS_X + 20.0f, y = 980.0f, ae = a * e;
+    cbIcone("aj_arrow-up-down", x, y + 1.0f, 28.0f, NV_C_GLASS_FG_88, ae); x += 36.0f;
+    x += cbTexto(TXT_CB_26M, i18n("Escolher filme"), NV_C_GLASS_FG_62, x, y, ae);
+    x += cbSep(TXT_CB_26M, x, y, ae);
+    x += cbTexto(TXT_CB_26B, "OK", NV_C_GLASS_FG_88, x, y, ae) + 10.0f;
+    x += cbTexto(TXT_CB_26M, i18n("Ver detalhes"), NV_C_GLASS_FG_62, x, y, ae);
+    x += cbSep(TXT_CB_26M, x, y, ae);
+    x += cbTexto(TXT_CB_26B, i18n("Voltar"), NV_C_GLASS_FG_88, x, y, ae) + 10.0f;
+    cbTexto(TXT_CB_26M, i18n("Coleção"), NV_C_GLASS_FG_62, x, y, ae); }
 }
 
 // ---- Trailers (CB-08 Ptpe3, CB-09 WkeG7, CB-10 xdqPY; M-05 uA8AD, M-06 Mh5JU)
@@ -2430,6 +2732,7 @@ static void cbZerarSecoes(void) {
   cbCiFoco = cbCiAcao = 0; cbCiDe = -1; cbCiT = 10.0f;
   cbDeOrigem = 0; cbDeOT = 10.0f; cbDeAfunda = 0.0f;
   memset(cbPeY, 0, sizeof cbPeY);
+  cbRelZona = cbRelFoco = 0; cbRelRec = cbRelRecV = cbRelX = cbRelXV = 0.0f;
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
 }
 static float cbDescer(int s) {
@@ -2507,8 +2810,8 @@ static void cbDesenhar(void) {
     cbConteudo(s, a, cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
   }
-  cbLogo(a);
-  cbMenu(a, dt);
+  cbLogo(a * (1.0f - colListaEntrada));
+  cbMenu(a * (1.0f - colListaEntrada), dt);
   // Colecao com o trilho Mais como este no pe (CF-12): o trilho ja diz o que vem.
   if (!(s == CB_COL && extras_n_relacionados() > 0)) cbDica(cbProximaNome(), a);
 }
@@ -2543,6 +2846,7 @@ static void cbEntrar(void) {
 }
 static void cbVoltarHero(void) {
   cbTrFechar();
+  cbRelZona = 0;
   if (foco.fileira == SEC_MUSICAS) foco.fileira = SEC_DETALHES;
   cbDe = cbAt;
   cbAt = 0;
@@ -2578,6 +2882,7 @@ static int cbEvento(const SDL_Event *e) {
   }
   cbUltTecla = SDL_GetTicks();
   if (cbVoltar(k, e)) { cbVoltarHero(); return 1; }
+  if ((k == SDLK_UP || k == SDLK_DOWN) && cbRelVertical(s, k)) return 1;
   if (k == SDLK_UP) {
     if (cbAt <= 1) cbVoltarHero(); else cbIrPara(cbAt - 1);
     return 1;

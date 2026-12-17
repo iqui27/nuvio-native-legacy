@@ -10259,6 +10259,7 @@ static void abrirParteColecao(void) {
 
 static void eventoListaColecao(const SDL_Event *e) {
   int n = extras_n_colecao(), k;
+  if (cbAtivo() && cbListaTecla(e)) return;
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
@@ -11953,7 +11954,7 @@ static void detail_desenhar_(Uint32 agora) {
       cbDicaHero(a2 * (1.0f - cbVis) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
     cbDesenhar();
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
-    if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }
+    if (colListaAberta || colListaEntrada > .005f) { ponteiro_camada(); cbListaSaga(s); }   // CB-12 · CF-13
     if (episodios_menu_aberto()) ponteiro_camada();
     if (lowerList || lowerEnter>.005f) desenhaLowerList(s);
     if (studioBrowse && vertudo_aberta()) { ponteiro_camada(); vertudo_desenhar(agora); }
