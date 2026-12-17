@@ -7426,6 +7426,43 @@ static int locLerEx(const char *chave, char *tit, size_t nt, char *sin, size_t n
   return achou;
 }
 
+// Leitura de arranque quando os toggles mudaram: a chave inteira nao casa,
+// mas cada campo ainda pode ser seguro. Campo gravado com o toggle ligado so
+// volta quando ele continua ligado; campo gravado com ele desligado nao pode
+// ser TMDB, entao tambem serve com ele ligado. Assim desligar so a arte nao
+// joga fora o texto, e desligar so o texto nao joga fora a arte.
+static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, size_t ns,
+                         char *logo, size_t nl, char *fundo, size_t nf) {
+  size_t base = strlen(chave);
+  int i, achei = 0, basAt = ajustes_tmdb_basico(), artAt = ajustes_tmdb_arte();
+  if (base < 2) return 0;
+  base -= 2;   // sem os dois digitos finais; a '/' antes deles entra no prefixo
+  tit[0] = sin[0] = 0;
+  if (logo && nl) logo[0] = 0;
+  if (fundo && nf) fundo[0] = 0;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++) {
+    const char *k = locCache[i].chave;
+    int basGrav, artGrav;
+    if (!locCache[i].ok || strncmp(k, chave, base) ||
+        k[base] < '0' || k[base] > '1' || k[base + 1] < '0' || k[base + 1] > '1' ||
+        k[base + 2]) continue;
+    basGrav = k[base] - '0';
+    artGrav = k[base + 1] - '0';
+    if ((basAt || !basGrav)) {
+      if (!tit[0] && locCache[i].titulo[0]) { snprintf(tit, nt, "%s", locCache[i].titulo); achei = 1; }
+      if (!sin[0] && locCache[i].sinopse[0]) { snprintf(sin, ns, "%s", locCache[i].sinopse); achei = 1; }
+    }
+    if ((artAt || !artGrav)) {
+      if (logo && nl && !logo[0] && locCache[i].logo[0]) { snprintf(logo, nl, "%s", locCache[i].logo); achei = 1; }
+      if (fundo && nf && !fundo[0] && locCache[i].fundo[0]) { snprintf(fundo, nf, "%s", locCache[i].fundo); achei = 1; }
+    }
+    if (tit[0] && sin[0] && (!logo || !nl || logo[0]) && (!fundo || !nf || fundo[0])) break;
+  }
+  pthread_mutex_unlock(&locTrava);
+  return achei;
+}
+
 static void locGuardar(const char *chave, const char *tit, const char *sin,
                        const char *logo, const char *fundo, int ok) {
   int i, vaga = -1;
@@ -7723,24 +7760,31 @@ static void locDetalheGuardar(const char *tituloAntes, const char *sinopseAntes,
 // (o card deitado e o destaque leem dali); o fundo do addon tambem fica como
 // backdropCatalogo, que e a "arte do catalogo" para a fonte escolhida.
 // O que o cache sabe do item (sem rede); 0 = nada.
-static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
-                            char *logo, size_t nl, char *fundo, size_t nf) {
-  char id[24], chave[64];
-  const char *tipo;
+static int locValoresTipo(const char *tipo, const char *id, char *tit, size_t nt,
+                          char *sin, size_t ns, char *logo, size_t nl,
+                          char *fundo, size_t nf) {
+  char chave[64];
   int ok = 0;
-  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
-  locLerDisco();
   locChave(chave, sizeof chave, tipo, id);
   if (locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok)
+    return 1;
+  return locLerParcial(chave, tit, nt, sin, ns, logo, nl, fundo, nf);
+}
+
+static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
+                            char *logo, size_t nl, char *fundo, size_t nf) {
+  char id[24];
+  const char *tipo;
+  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
+  locLerDisco();
+  if (locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf))
     return 1;
   // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
   // locChaveDoItem, mas a ficha pode ter provado filme e gravado sob movie.
   // So esse caso procura o outro tipo: em movie/series exatos uma traducao do
   // tipo oposto seria outro titulo com o mesmo IMDb, nao uma boa reserva.
-  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series")) {
-    locChave(chave, sizeof chave, "movie", id);
-    return locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok;
-  }
+  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
+    return locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
   return 0;
 }
 static int aplicarLocItem(CatItem *c) {

@@ -86,6 +86,27 @@ int main(void) {
   assert(desc_localizar_catalogo_cache() == 0);
   assert(!strcmp(cat_item(0)->titulo, "Movie Without Cast"));
   assert(!strcmp(cat_item(0)->sinopse, "English plot."));
+
+  // So a arte foi desligada: o texto gravado continua valendo; o logo nao.
+  fakeTmdbBasico = 1;
+  fakeTmdbArte = 0;
+  limparLoc();
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف عربي للفيلم."));
+  assert(!strcmp(cat_item(0)->logo,
+                "https://images.metahub.space/logo/medium/tt0000178/img"));
+
+  // So o texto foi desligado: o logo gravado continua valendo; o texto nao.
+  fakeTmdbBasico = 0;
+  fakeTmdbArte = 1;
+  limparLoc();
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(!strcmp(cat_item(0)->titulo, "Movie Without Cast"));
+  assert(!strcmp(cat_item(0)->sinopse, "English plot."));
+  assert(!strcmp(cat_item(0)->logo, "https://image.tmdb.org/t/p/w500/ar.png"));
   fakeTmdbBasico = 1;
   fakeTmdbArte = 1;
 
