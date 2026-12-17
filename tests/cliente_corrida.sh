@@ -30,7 +30,7 @@ if [ "$(uname -s)" = Darwin ]; then
   wrap=
 fi
 "$ccbin" "${flags[@]}" "$linker" $wrap \
-  tests/cliente_corrida.c src/addons.c src/addonmodo.c src/fontefalha.c \
+  tests/cliente_corrida.c src/addons.c src/addonevent.c src/addonmodo.c src/fontefalha.c \
   src/farolanel.c src/js.c src/idcanal.c src/watchstate.c src/dados.c \
   -o "$dir/teste"
 env FAROL_TESTE_BARREIRA=1 NUVIO_DADOS="$dir/dados" HOME="$dir/dados" \

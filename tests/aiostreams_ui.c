@@ -258,6 +258,22 @@ static void waitWorker(void) {
     SDL_Delay(1);
   }
 }
+// HUB-4 interpos modais de confirmacao no commit do REVISAR ("Aplicar agora"
+// e "Confirmar sobrescrita" sao botoes do hub4Pergunta). Estes helpers dirigem
+// o modal como o controle da TV faria; o fluxo de PUT/conflict/undo do
+// produto e o mesmo — so a navegacao mudou.
+static void confirmaModalPerg(void) {
+  SDL_Event ev; memset(&ev,0,sizeof ev);
+  ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_RETURN;
+  aioui_evento(&ev);
+}
+static void navegaModalPerg(int n) {
+  for(int i=0;i<n;i++) {
+    SDL_Event ev; memset(&ev,0,sizeof ev);
+    ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_DOWN;
+    aioui_evento(&ev);
+  }
+}
 static int mockDisableSessions, mockSearchDenied, sessionScopeHeaders;
 int rede_pedir(const RedePedido *p,RedeResposta *r) {
   memset(r,0,sizeof *r); r->status=200; r->erro=REDE_OK;
@@ -1302,7 +1318,9 @@ int main(void) {
   mudar(FONTES); foco=0; acao();
   assert(editPendingCount()==1 && editState.cachedDiffN==1);
   mudar(REVISAR); lateral=0; down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(!lateral);
-  foco=0; acao(); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
+  foco=0; acao(); // abre o modal "Aplicar mudancas?"
+  confirmaModalPerg(); // botao 0 = Aplicar agora
+  waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(mockServerUserPut==1 && !editState.hasConflict && editPendingCount()==0);
   assert(strstr(mockServerRaw,"\"enabled\":false") && strstr(mockServerRaw,"9007199254740993"));
   mudar(FILTROS); regraSelecionada=-1; foco=0; acao();
@@ -1311,9 +1329,10 @@ int main(void) {
   assert(!strstr(editState.cachedDiffs[0].after, "TOP_SECRET"));
   mockConflictMode=1;
   mudar(REVISAR); foco=0; acao();
+  confirmaModalPerg(); // Aplicar agora -> envio detecta o conflito
   waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(editState.hasConflict);
-  foco=1; acao(); // Confirm overwrite
+  navegaModalPerg(1); confirmaModalPerg(); // Confirm overwrite (botao 1 do modal de conflito)
   waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(mockServerUserPut==2 && !editState.hasConflict && editPendingCount()==0);
   assert(editUndoAvailable(SDL_GetTicks()) && strstr(mockServerRaw, "9007199254740993") && strstr(mockServerRaw, "\"excludeUncached\":true"));
