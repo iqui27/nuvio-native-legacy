@@ -180,7 +180,10 @@ void desc_abrir_sessao(void) {}
 void desc_sessao_passo(void) {}
 int  desc_sessao_preparada(void) { return 1; }
 const char *desc_genero_pt(const char *s) { return s; }
-#include "plugins.h"
+// Retrato minimo de plugins.h, sem puxar streams.h/SDL para um harness de sync.
+#define TEST_PLUG_REPOS_MAX 24
+typedef struct { char url[600]; char nome[96]; int ativo; char tipo[24]; } PlugRepo;
+typedef struct { PlugRepo lista[TEST_PLUG_REPOS_MAX]; int n; unsigned rev, geracao; int pendente; } PlugRetrato;
 void plugins_retrato(PlugRetrato *r) { memset(r, 0, sizeof *r); }
 int  plugins_confirmar(unsigned rev, unsigned geracao) { (void)rev; (void)geracao; return 0; }
 int  plugins_definir_da_conta(const PlugRepo *l, int n, unsigned g) { (void)l; (void)n; (void)g; return 0; }
