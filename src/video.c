@@ -30,6 +30,7 @@
 #include "faixasmkv.h"
 #include "js.h"
 #include "lsregistro.h"
+#include "lunaapp.h"
 #include "rede.h"
 #include "velocidade.h"
 #include "cacheboost.h"
@@ -2524,72 +2525,11 @@ static void ack_publicar(void) {
 // e o hub so o deixa falar com o uMS. Medido na 43UQ70 (webOS 22, 25/11/2026):
 // tvpower, applicationManager e surfacemanager respondem "Not permitted to
 // send to ..." por ele, e o screensaver da TV subia no meio do filme (~3-5 min
-// sem tecla) tomando o foco e quebrando a legenda desenhada pelo app. O
-// libhelpers da LG (o mesmo que a SDL usa no arranque, "[HLunaServiceBridge]")
-// tem handles registrados com o ID do app; pelo publico (pub=1) o
-// registerScreenSaverRequest respondeu subscribed:true, o pedido "Active"
-// chegou e o ack:false segurou o screensaver. Layout do contexto: o do
-// SDL-webOS/Kodi (24 bytes no ARM).
-typedef struct NvHCtx {
-  int (*cb)(void *sh, void *msg, struct NvHCtx *ctx);
-  void *u;
-  void *reservado;
-  int multiple;
-  int pub;
-  unsigned long token;
-} NvHCtx;
-typedef struct { void (*cb)(const char *, void *); void *ctx; } NvAppPedido;
-static int (*hCall)(const char *, const char *, NvHCtx *);
-static const char *(*hMsg)(void *);
-static void helperIniciar(void) {
-  void *lib = dlopen("libhelpers.so.2", RTLD_NOW);
-  if (lib) {
-    *(void **)(&hCall) = dlsym(lib, "HLunaServiceCall");
-    *(void **)(&hMsg) = dlsym(lib, "HLunaServiceMessage");
-  }
-  if (!hCall || !hMsg) {
-    hCall = NULL;
-    printf("[video] libhelpers indisponivel: luna pelo handle do app desligada\n");
-    fflush(stdout);
-  }
-}
-static int helperPronto(void) {
-  static pthread_once_t once = PTHREAD_ONCE_INIT;
-  pthread_once(&once, helperIniciar);
-  return hCall != NULL;
-}
-static int appResposta(void *sh, void *msg, NvHCtx *c) {
-  NvAppPedido *p;
-  if (!c) return 1;
-  p = c->u;
-  (void)sh;
-  if (p && p->cb) p->cb(hMsg(msg), p->ctx);
-  return 1;
-}
-static int lunaApp(const char *uri, const char *carga,
-                   void (*cb)(const char *, void *), void *ctx, int multiple) {
-  NvHCtx *c;
-  NvAppPedido *p;
-  int r;
-  if (!helperPronto()) return 0;
-  c = calloc(1, sizeof *c);
-  p = calloc(1, sizeof *p);
-  if (!c || !p) { free(c); free(p); return 0; }
-  p->cb = cb; p->ctx = ctx;
-  c->cb = appResposta; c->u = p; c->pub = 1; c->multiple = multiple;
-  r = hCall(uri, carga, c);
-  if (r != 0) {
-    printf("[video] luna (app) %s falhou: %d\n", uri, r);
-    fflush(stdout);
-    free(c); free(p);
-    return 0;
-  }
-  // Contexto vivo de proposito: o libhelpers guarda o ponteiro ate a resposta
-  // (e para sempre na assinatura). Chamadas raras; o vazamento e de bytes.
-  return 1;
-}
+// sem tecla) tomando o foco e quebrando a legenda desenhada pelo app. A posse
+// dos contextos fica em lunaapp.c: assinatura cancelada/reutilizada e resposta
+// unica liberada, sem acumular um HContext novo por ciclo de reproducao.
 int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
-  return lunaApp(uri, carga, cb, ctx, 0);
+  return nv_lunaapp_chamar(uri, carga, cb, ctx);
 }
 
 static int respostaProtetorOk(const char *p) {
@@ -2658,8 +2598,8 @@ static void pedidoScreensaver(const char *p, int peloApp) {
          !!(e & ACK_FIM), !!(e & ACK_ERRO));
   fflush(stdout);
   if (peloApp)
-    lunaApp("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
-            b, NULL, NULL, 0);
+    nv_lunaapp_chamar("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
+            b, NULL, NULL);
   else
     lsChamar("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
              b, NULL, NULL, "responseScreenSaverRequest", NULL);
@@ -2709,13 +2649,14 @@ static void protegerScreensaver(void) {
       __atomic_load_n(&protetorPendente, __ATOMIC_ACQUIRE)) return;
   if (!ligado || __atomic_load_n(&encerrando, __ATOMIC_ACQUIRE)) return;
   if (!lsreg_pode_tentar(&protetorReg, SDL_GetTicks(), 1)) return;
+  nv_lunaapp_cancelar_assinatura();   // tentativa recusada/velha nao segue no servico
   esmaecer_protetor_publicador(ack_publicar);
   g = __atomic_add_fetch(&protetorGeracao, 1, __ATOMIC_ACQ_REL);
   __atomic_store_n(&protetorPendente, 1, __ATOMIC_RELEASE);
   if (!__atomic_load_n(&protetorAppRecusado, __ATOMIC_ACQUIRE) &&
-      lunaApp("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
+      nv_lunaapp_assinar("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
               "{\"subscribe\":true,\"clientName\":\"" NV_APP_ID "\"}",
-              aoHubScreensaverApp, (void *)(uintptr_t)g, 1)) return;
+              aoHubScreensaverApp, (void *)(uintptr_t)g)) return;
   if (bus && lsChamar("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
                       "{\"subscribe\":true,\"clientName\":\"" NV_APP_ID "\"}",
                       aoHubScreensaver, (void *)(uintptr_t)g,
@@ -6705,6 +6646,7 @@ static int encerrarLaco(void *l) {
 void video_encerrar(void) {
   if (!ligado) return;
   __atomic_add_fetch(&protetorGeracao, 1, __ATOMIC_ACQ_REL);
+  nv_lunaapp_cancelar_assinatura();
   __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&protetorLigado, 0, __ATOMIC_RELEASE);
   video_parar();
