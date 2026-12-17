@@ -64,6 +64,7 @@ PORTABLE_C_TESTS = [
     ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
     ("test-hist-semlogin", "tests/hist_semlogin.sh"),
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
+    ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
