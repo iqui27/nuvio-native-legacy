@@ -207,6 +207,28 @@ int main(void) {
       if (e.type == texto_sistema_evento() && e.user.code == TS_EV_ERRO) nErro++;
     OK(nErro == 1 && !texto_sistema_aberto(), "webOS 26: 180q sem OSK fecha a sessao com erro");
     OK(texto_sistema_disponivel() == 0, "webOS 26: IME fica condenado e o app assume");
+
+    // Relato da #642: webOS TV 11.1 e o webOS 26 de marketing. O nyx entrega
+    // major 11, entao este e o numero que a regressao tem de reconhecer.
+    nErro = 0;
+    texto_sistema_teste_reset();
+    tMajor = 11;
+    texto_sistema_abrir("x", 0);
+    for (i = 0; i < 181; i++) texto_sistema_quadro();
+    while (SDL_PollEvent(&e))
+      if (e.type == texto_sistema_evento() && e.user.code == TS_EV_ERRO) nErro++;
+    OK(nErro == 1 && !texto_sistema_aberto(), "webOS 11 (=26): 180q sem OSK fecha a sessao com erro");
+    OK(texto_sistema_disponivel() == 0, "webOS 11 (=26): IME fica condenado e o app assume");
+
+    nErro = 0;
+    texto_sistema_teste_reset();
+    tMajor = 25;
+    texto_sistema_abrir("x", 0);
+    for (i = 0; i < 181; i++) texto_sistema_quadro();
+    while (SDL_PollEvent(&e))
+      if (e.type == texto_sistema_evento() && e.user.code == TS_EV_ERRO) nErro++;
+    OK(nErro == 1 && !texto_sistema_aberto(), "webOS 25: 180q sem OSK fecha so a sessao");
+    OK(texto_sistema_disponivel() == TS_TECLADO, "webOS 25: IME nao fica condenado");
     texto_sistema_teste_reset();
   }
 
