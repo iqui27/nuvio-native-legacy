@@ -8,7 +8,6 @@
 #include "botoes.h"
 #include "ajustes.h"
 #include "idioma.h"
-#include "detail.h"
 #include "layout.h"
 #include "nv_tokens.h"
 #include "tex_cache.h"
@@ -1098,30 +1097,6 @@ static void seloImdbHero(float x, float y, int nota10, float a) {
 }
 
 // --- hero fixo ----------------------------------------------------------------
-static float m6HeroBotaoLargura(const char *rot, float h, int iconePlay) {
-  float s = h / NV_DETW2_BTN_H;
-  float iw = iconePlay ? NV_DETW2_BTN_ICONE_W * s : 0.0f;
-  float gi = iconePlay ? NV_DETW2_BTN_GAPI * s : 0.0f;
-  TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
-  return (float)lb.w + NV_DETW2_BTN_PADX * 2.0f + iw + gi;
-}
-static void m6HeroBotaoDesenhar(GfxRect bt, const char *rot, int foco, float a, int iconePlay) {
-  unsigned tinta = GFX_CINZA_RGB(245);
-  float s = bt.h / NV_DETW2_BTN_H;
-  float iw = iconePlay ? NV_DETW2_BTN_ICONE_W * s : 0.0f;
-  float ih = iconePlay ? NV_DETW2_BTN_ICONE_H * s : 0.0f;
-  float gi = iconePlay ? NV_DETW2_BTN_GAPI * s : 0.0f;
-  TxtLinha lb;
-  float x;
-  if (foco) tinta = botao_superficie_rgb(bt, 1.0f, a);
-  else gfx_vidro_folha(bt, 0.5f, a);
-  lb = txt_linha(TXT_DET_BOTAO, rot, GFX_RGB_BYTES(tinta), 255);
-  x = bt.x + (bt.w - (iw + gi + (float)lb.w)) * 0.5f;
-  if (iconePlay)
-    gfx_rect((GfxRect){ x, bt.y + (bt.h - ih) * 0.5f, iw, ih }, 0, GFX_PLAY,
-             0, 0, 0, 0.0f, GFX_RGB_NORMALIZADO(tinta), a);
-  txt_desenhar_alpha(lb, x + iw + gi, bt.y + (bt.h - (float)lb.h) * 0.5f, a);
-}
 void m6_hero_coluna(const M6Hero *h) {
   if (!h || h->alfa <= 0.003f) return;
   float a = h->alfa, x = M6_X;
@@ -1160,21 +1135,20 @@ void m6_hero_coluna(const M6Hero *h) {
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
               canalI(NV_C_GLASS_FG_88, 8), x, ySin, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
   if (h->semBotao) return;
-  // Mesma pilula primaria do resto do app (botao_superficie + TXT_DET_BOTAO),
-  // largura pelo rotulo e altura NV_HERO_BOTAO_COMPACTO_H. Na TV o rotulo de
-  // reproducao ganha o triangulo do Play e a acao da biblioteca fica ao lado,
-  // com o foco restrito a uma das duas (#797); fora dela os campos NULL deixam
-  // a pilula antiga de "Ver título" intacta.
-  const char *rot = h->rotuloPlay ? h->rotuloPlay : i18n("Ver título");
-  float bw = m6HeroBotaoLargura(rot, botaoH, h->rotuloPlay ? h->playIcone : 0);
-  GfxRect bt = { x, yBotao, bw, botaoH };
-  m6HeroBotaoDesenhar(bt, rot, h->focoBotao && h->acaoFoco == 0, a,
-                      h->rotuloPlay ? h->playIcone : 0);
-  if (h->rotuloLista && h->rotuloLista[0]) {
-    float bwLista = m6HeroBotaoLargura(h->rotuloLista, botaoH, 0);
-    GfxRect bl = { bt.x + bt.w + BOTAO_GAP, yBotao, bwLista, botaoH };
-    m6HeroBotaoDesenhar(bl, h->rotuloLista, h->focoBotao && h->acaoFoco == 1, a, 0);
+  // View title como na 2.0.8: a MESMA pilula primaria do resto do app
+  // (botao_superficie + TXT_DET_BOTAO), largura pelo rotulo + 38 px de cada
+  // lado e altura NV_HERO_BOTAO_COMPACTO_H. Nada de tamanho fixo copiado da
+  // prancha (dono, 14/12/2026).
+  const char *rot = i18n("Ver título");
+  TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
+  GfxRect bt = { x, yBotao, (float)lb.w + 38.0f * 2, botaoH };
+  if (h->focoBotao) {
+    int tb = botao_superficie(bt, 1.0f, a);
+    lb = txt_linha(TXT_DET_BOTAO, rot, tb, tb, tb, 255);
+  } else {
+    gfx_vidro_folha(bt, 0.5f, a);
   }
+  txt_desenhar_alpha(lb, bt.x + (bt.w - (float)lb.w) * 0.5f, bt.y + (bt.h - (float)lb.h) * 0.5f, a);
 }
 
 static M6SocialPonte m6Social;
