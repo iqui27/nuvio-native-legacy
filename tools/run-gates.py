@@ -69,6 +69,14 @@ PORTABLE_C_TESTS = [
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
     ("test-colordem-bench", "tests/colordem_bench.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
+    # Regressoes eternizadas nas rodadas #1262-#1273 (custo total medido no
+    # host: ~7 s) — transporte/retry do login, XMLTV hostil, overflow de
+    # distribuicao de episodios, traversal de dados e esquemas de URL.
+    ("test-login418", "tests/login418.sh"),
+    ("test-xmltv-entidade", "tests/xmltv_entidade.sh"),
+    ("test-epdist-overflow", "tests/epdist_overflow.sh"),
+    ("test-dados-traversal", "tests/dados_traversal.sh"),
+    ("test-rede-esquemas", "tests/rede_esquemas.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
