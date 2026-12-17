@@ -57,6 +57,7 @@ PORTABLE_C_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
     ("test-idiomas-printf", "tests/idiomas_printf.sh"),
     ("test-plataforma-ifdefs", "tests/plataforma_ifdefs.sh"),
+    ("test-persistencia-abort", "tests/persistencia_abort.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
