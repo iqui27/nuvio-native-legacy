@@ -120,6 +120,17 @@ static void pxJuntar(const char *base, const char *rel, char *dst, size_t n) {
   snprintf(dst, n, "%.*s/%s", (int)barra, base, rel);
 }
 
+// Distancia de altura sem estouro de sinal (TASK-256): a altura vem do
+// RESOLUTION= da playlist — texto de servidor externo, sem teto. Uma playlist
+// hostil com "1920x-2147483648" estourava "altura - alvo" (INT_MIN - 1080) e
+// caia no abs(INT_MIN) — UB duplo sob UBSan. Saturar vale: so importa se esta
+// mais perto ou mais longe do alvo, e o saturado e sempre o mais longe.
+static int pxDifAltura(int altura, int alvo) {
+  long long d = (long long)altura - (long long)alvo;
+  if (d < 0) return d < -2147483647LL ? 2147483647 : (int)-d;
+  return d > 2147483647LL ? 2147483647 : (int)d;
+}
+
 // Parse a media/master playlist. Automatic uses the highest variant; an
 // explicit resolution uses the nearest height. Re-read settings on each open.
 static int pxLer(const char *texto, const char *base, PxLista *l) {
@@ -148,7 +159,7 @@ static int pxLer(const char *texto, const char *base, PxLista *l) {
     }
     else if (linha[0] && linha[0] != '#') {
       if (proximaEhVariante) {
-        int dif = abs(altura - alvo);
+        int dif = pxDifAltura(altura, alvo);
         if (!l->mestre || (alvo ? dif < melhorDif :
             altura > melhorAltura || (altura == melhorAltura && banda > melhorBanda))) {
           melhorAltura = altura; melhorBanda = banda; melhorDif = dif;
@@ -436,7 +447,7 @@ static int pxMestreEscolher(const char *texto, const char *base,
       proximaEhVariante = 1;
     }
     else if (linha[0] && linha[0] != '#' && proximaEhVariante) {
-      int dif = abs(altura - alvo);
+      int dif = pxDifAltura(altura, alvo);
       if (!achei || (alvo ? dif < melhorDif :
           altura > melhorAltura || (altura == melhorAltura && banda > melhorBanda))) {
         melhorAltura = altura; melhorBanda = banda; melhorDif = dif;
