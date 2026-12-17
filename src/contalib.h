@@ -115,6 +115,10 @@ int contalib_ler_biblioteca(const char *json);
 // Idem para `sync_pull_watched_items`, com a mesma recusa de lista vazia.
 int contalib_ler_vistos(const char *json);
 
+// Quantos itens guardados continuam presentes no snapshot cru da biblioteca.
+// So contagem para o registro de sync; nao altera estado nem aceita/responde
+// nada sobre a lista.
+int contalib_mantidos_contar(const char *json);
 int contalib_n(void);
 const ContaLibItem *contalib_item(int i);   // NULL fora da faixa
 int contalib_n_vistos(void);
