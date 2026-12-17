@@ -512,7 +512,16 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
 // So a MEMORIA do item (barra, minutos restantes, episodio em andamento), sem
 // tocar em arquivo. E o que o sync usa para o que veio da conta — a decisao de
 // gravar ou nao ja foi tomada em progresso.c.
+typedef struct {
+  const char *imdb, *tipo;
+  double posSeg, durSeg;
+  int temporada, episodio;
+} CatProgressoAplicacao;
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio);
+// Resolve id+tipo e aplica cada evento na ordem do lote, sob uma trava atomica.
+// Devolve quantos ids foram encontrados no catalogo (mesmo com duracao invalida,
+// como na contagem antiga de syncprog).
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd);
 
 // O item passa a apontar para outro episodio, sem mexer em progresso. Pos-play
 // usa ao pular para o proximo: e dele que sai o rotulo do player.
