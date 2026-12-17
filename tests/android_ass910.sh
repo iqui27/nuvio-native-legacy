@@ -56,13 +56,13 @@ cues = el(0x1c53bb6b,b''.join(
     for t,r in zip((1250,1300),rel)))
 out.write_bytes(el(0x1a45dfa3,el(0x4282,b'matroska')) + el(0x18538067,sh+tr+cluster+cues+el(0xec,b'\0'*512)))
 PY
-cc -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_mkv.c \
+cc -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_mkv.c \
   src/mkvass.c src/fontefamilias.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c \
   tests/mkvass_i18n.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c \
   -o "$DIR/test" -lz -lm
 mkdir "$DIR/dados"
 NUVIO_DADOS="$DIR/dados" "$DIR/test" "$DIR/ass910.mkv"
-cc -DNV_ANDROID -Isrc -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_mkv.c \
+cc -DNV_ANDROID -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra -DMKVASS_RANGES_POR_SEG=1000 tests/android_ass910_mkv.c \
   src/mkvass.c src/fontefamilias.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c \
   tests/mkvass_i18n.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c \
   -o "$DIR/test-android" -lz -lm
