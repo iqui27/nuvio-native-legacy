@@ -518,7 +518,7 @@ static void desenharCb(Uint32 agora) {
   if (ui.qrT > 0.001f && ui.qr) {
     float e = (float)NV_MOTION_SHEET_SCALE + (1.0f - (float)NV_MOTION_SHEET_SCALE) * ui.qrT;
     GfxRect q = { CB_CAPA.x + CB_CAPA.w * (1 - e) * 0.5f, CB_CAPA.y + CB_CAPA.h * (1 - e) * 0.5f, CB_CAPA.w * e, CB_CAPA.h * e };
-    gfx_cor(q, (float)NV_R_CARD / q.h, .953f, .949f, .937f, ui.qrT * c);
+    gfx_cor(q, (float)NV_R_CARD / q.h, GFX_TOK_RGB(NV_C_GLASS_FG), ui.qrT * c);
     gfx_rect((GfxRect){ q.x + q.w * 0.09f, q.y + q.h * 0.09f, q.w * 0.82f, q.h * 0.82f }, ui.qr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, ui.qrT * c);
   }
   // Coluna da capa: selo e legenda.
