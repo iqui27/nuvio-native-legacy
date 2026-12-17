@@ -2551,6 +2551,10 @@ void sync_trocar_perfil(int antes) {
   PRONTO_PUBLICAR(estruturaAplicada, 0);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   syncprog_esquecer();
+  // The catalog in memory belongs to the profile that just left. Until the
+  // destination cache/discovery publishes, an empty catalog is safer than
+  // showing rows and embedded credentials of the previous profile.
+  desc_esquecer_catalogo_perfil();
 }
 
 void sync_abrir_sessao(int antes) {

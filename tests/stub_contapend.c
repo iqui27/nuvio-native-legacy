@@ -75,6 +75,7 @@ WEAK void extras_abrir_sessao(void) {}
 WEAK void desc_sessao_preparada(void) {}
 WEAK void desc_sessao_passo(void) {}
 WEAK void desc_abrir_sessao(void) {}
+WEAK void desc_esquecer_catalogo_perfil(void) {}
 WEAK void debrid_conta_iniciar(DebridConta *c) { (void)c; }
 WEAK void debrid_conta_definir(DebridConta *c, const char *s, const char *k) { (void)c; (void)s; (void)k; }
 WEAK int debrid_aplicar_chaves_conta(const DebridConta *c, uint64_t s) { (void)c; (void)s; return 0; }
