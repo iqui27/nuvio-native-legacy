@@ -36,6 +36,27 @@ int assrender_bytes_sao_fonte(const void *dados, size_t n) {
          !memcmp(p, "typ1", 4) || !memcmp(p, "ttcf", 4);
 }
 
+int assrender_gravar_arquivo_atomico(const char *caminho, const void *dados, size_t n) {
+  char *tmp;
+  FILE *f;
+  int ok;
+  size_t tam;
+  if (!caminho || !caminho[0] || (!dados && n)) return 0;
+  tam = strlen(caminho);
+  tmp = malloc(tam + 5);
+  if (!tmp) return 0;
+  snprintf(tmp, tam + 5, "%s.tmp", caminho);
+  f = fopen(tmp, "wb");
+  if (!f) { free(tmp); return 0; }
+  ok = fwrite(dados, 1, n, f) == n;
+  if (ok) ok = fflush(f) == 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok && rename(tmp, caminho) != 0) ok = 0;
+  if (!ok) remove(tmp);
+  free(tmp);
+  return ok;
+}
+
 int assrender_ler_pasta_fontes(const char *dir,
                                void (*cb)(const char *nome, const void *dados,
                                           size_t tam, void *u),
@@ -4332,8 +4353,8 @@ int assrender_carregar(const char *corpo, size_t tamanho, unsigned geracao) {
 static void ass_garantir_naskh(void) {
   static int pronto, tentativas;
   const char *arte = getenv("NUVIO_TPK_ARTE"), *v;
-  char caminho[700], pasta[640], url[320], tmp[720];
-  char *buf; long n = 0; FILE *f;
+  char caminho[700], pasta[640], url[320];
+  char *buf; long n = 0;
   if (pronto || tentativas >= 1) return;
   if (arte && arte[0]) {
     snprintf(caminho, sizeof caminho, "%s/../fonts/NotoNaskhArabic-Regular.ttf", arte);
@@ -4353,23 +4374,16 @@ static void ass_garantir_naskh(void) {
       fprintf(stderr, "[libass] NotoNaskhArabic-Regular nao veio da tag v%s (%ld bytes)\n", NV_VERSAO, buf ? n : -1L);
       free(buf); goto falhou;
     }
-    snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-    f = fopen(tmp, "wb");
-    if (!f || fwrite(buf, 1, (size_t)n, f) != (size_t)n) { if (f) fclose(f); free(buf); remove(tmp); goto falhou; }
-    fclose(f); free(buf);
-    if (rename(tmp, caminho) != 0) { remove(tmp); goto falhou; }
+    if (!assrender_gravar_arquivo_atomico(caminho, buf, (size_t)n)) { free(buf); goto falhou; }
+    free(buf);
     fprintf(stderr, "[libass] NotoNaskhArabic-Regular baixada da tag v%s (%ld bytes)\n", NV_VERSAO, n);
     /* Negrito real (#335), de cortesia: sem ele o libass cai no "sem negrito"
      * para trilhas com arabe, que e o comportamento antigo seguro. */
     snprintf(url, sizeof url, "https://raw.githubusercontent.com/iqui27/nuvio-native-legacy/v%s/deploy/app/fonts/NotoNaskhArabic-Bold.ttf", AT_FONTE_TAG);
     snprintf(caminho, sizeof caminho, "%s/NotoNaskhArabic-Bold.ttf", pasta);
     buf = rede_baixar_bin(url, 20, &n);
-    if (buf && n > 100000 && n < 400000 && assrender_bytes_sao_fonte((const unsigned char *)buf, 4)) {
-      snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-      f = fopen(tmp, "wb");
-      if (f && fwrite(buf, 1, (size_t)n, f) == (size_t)n) { fclose(f); if (rename(tmp, caminho)) remove(tmp); }
-      else { if (f) fclose(f); remove(tmp); }
-    }
+    if (buf && n > 100000 && n < 400000 && assrender_bytes_sao_fonte((const unsigned char *)buf, 4))
+      assrender_gravar_arquivo_atomico(caminho, buf, (size_t)n);
     free(buf);
   }
   pronto = 1;
