@@ -7,10 +7,8 @@
 //   D-pad:   uma varredura de setas alcanca todo alvo do hub, e o foco nunca cai
 //            fora da lista de alvos do quadro;
 //   Voltar:  detalhe -> hub, familias -> hub, hub fecha;
-//   aviso:   armar nao mexe no foco, setas e OK passam direto, so o Voltar e
-//            dele (com debounce da rajada), e some depois de mostrado;
-//   Perfil:  de cada secao a seta para cima chega ao botao Conquistas, OK pede a
-//            tela, baixo volta, esquerda sai.
+//   aviso:   passivo, deixa passar inclusive Voltar e expira sozinho;
+//   Perfil:  a porta Jornadas pede a tela uma vez, mesmo sem dados do tracker.
 //
 // ONDE ESCREVE. dados_dir() tem de ser a pasta descartavel que
 // tests/conquistas_shot.sh exporta (NUVIO_DADOS); fora dela o teste recusa rodar.
@@ -40,8 +38,7 @@
 static GLuint fbo, fboTex;
 static void proof_reset(void) {
   conquistas_teste_esquecer(); conquistas_abrir();
-  SDL_Event e={0}; e.type=SDL_KEYDOWN; e.key.keysym.sym=SDLK_DOWN;
-  conquistas_evento(&e); assert(conquistas_foco() >= 100);
+  assert(!strcmp(conquistas_foco_chave(), "conq:emblema:trilhas/trilha:noir"));
 }
 static void proof_focus(void) { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=SDLK_RIGHT;conquistas_evento(&e); }
 static void proof_close(void) { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=SDLK_ESCAPE;conquistas_evento(&e); }
@@ -70,7 +67,8 @@ static void trilha_voltar(void) {
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
   trilhas_evento(&e);
-  SDL_Delay(300);
+  e.type = SDL_KEYUP;
+  trilhas_evento(&e);
 }
 
 static void quadro(float dt) {
@@ -201,11 +199,25 @@ static void varrer_hub(void) {
     tecla(T[(x >> 16) & 3]);
     assert(conquistas_vista() == CONQUISTAS_VISTA_HUB);
     assert(no_quadro(conquistas_foco()));
+    const char *chave = conquistas_foco_chave();
+    assert(chave[0] && !strstr(chave, "mapa") && !strstr(chave, "decada:"));
     for (i = 0; i < n; i++) if (ids[i] == conquistas_foco()) vistos[i] = 1;
   }
   for (i = 0; i < n; i++) {
     if (!vistos[i]) { printf("FALHA: varredura D-pad nunca chegou ao alvo %d\n", ids[i]); exit(1); }
   }
+}
+
+// Percorre o hub por eventos, sem depender da posicao dos cartoes na ordenacao.
+static void focar_hub(const char *chave) {
+  static const SDL_Keycode setas[] = { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
+  unsigned x = 555;
+  for (int i = 0; i < 800 && strcmp(conquistas_foco_chave(), chave); i++) {
+    x = x * 1103515245u + 12345u;
+    tecla(setas[(x >> 16) & 3]);
+  }
+  assert(!strcmp(conquistas_foco_chave(), chave));
+  assert(no_quadro(conquistas_foco()));
 }
 
 // ---------------------------------------------------------------- Perfil
@@ -258,31 +270,28 @@ static void perfil_abrir_com_dados(void) {
 }
 
 static void regras_perfil(const char *prefixo) {
-  // Direitas antes da seta para cima: 0 = calendario, 31 = fim do calendario
-  // (destaques), 60 = tudo que houver a direita (amigos).
-  static const int DIREITAS[3] = { 0, 31, 60 };
-  int s, i;
+  // Diario, Travas e Celulares dao acesso a Jornadas pelas setas laterais.
+  static const int direitas[] = { 0, 2, 3 };
   perfil_iniciar();
-  for (s = 0; s < 3; s++) {
+  for (int s = 0; s < 3; s++) {
     perfil_abrir_com_dados();
+    assert(!strcmp(perfil_foco_chave(), "porta:diario"));
+    for (int i = 0; i < direitas[s]; i++) perfil_tecla(SDLK_RIGHT);
     assert(!perfil_foco_conquistas());
-    for (i = 0; i < DIREITAS[s]; i++) perfil_tecla(SDLK_RIGHT);
-    for (i = 0; i < 8 && !perfil_foco_conquistas(); i++) perfil_tecla(SDLK_UP);
-    if (!perfil_foco_conquistas()) { printf("FALHA: seta para cima nao chega ao botao Conquistas (secao %d)\n", s); exit(1); }
-    // Baixo volta a secao de onde veio.
+    if (!direitas[s]) perfil_tecla(SDLK_RIGHT);
+    for (int i = direitas[s]; i > 1; i--) perfil_tecla(SDLK_LEFT);
+    assert(!strcmp(perfil_foco_chave(), "porta:jornadas"));
+    perfil_tecla(SDLK_UP);
+    assert(!perfil_foco_conquistas());
     perfil_tecla(SDLK_DOWN);
-    assert(!perfil_foco_conquistas());
-    // OK pede a tela, uma vez so.
-    for (i = 0; i < 8 && !perfil_foco_conquistas(); i++) perfil_tecla(SDLK_UP);
     assert(perfil_foco_conquistas());
-    assert(!perfil_pediu_conquistas());
+    assert(!perfil_pediu_caca());
     perfil_tecla(SDLK_RETURN);
-    assert(perfil_pediu_conquistas());
-    assert(!perfil_pediu_conquistas());
-    // Left visits Hunt before leaving the header.
+    assert(perfil_pediu_caca());
+    assert(!perfil_pediu_caca());
     assert(!perfil_quer_sair());
     perfil_tecla(SDLK_LEFT);
-    assert(!perfil_foco_conquistas() && !perfil_quer_sair());
+    assert(!strcmp(perfil_foco_chave(), "porta:diario") && !perfil_quer_sair());
     perfil_tecla(SDLK_LEFT);
     assert(perfil_quer_sair());
   }
@@ -294,22 +303,28 @@ static void regras_perfil(const char *prefixo) {
       perfil_definir_dados(NULL);
       perfil_abrir();
       perfil_definir_estado(estados[j], NULL);
-      perfil_tecla(SDLK_UP);
+      int tentar = estados[j] == PERFIL_ESTADO_PRIVADO || estados[j] == PERFIL_ESTADO_INDISPONIVEL;
+      if (tentar) {
+        assert(!strcmp(perfil_foco_chave(), "perfil:tentar"));
+        perfil_tecla(SDLK_DOWN);
+      }
+      assert(!strcmp(perfil_foco_chave(), "porta:diario"));
+      perfil_tecla(SDLK_RIGHT);
       assert(perfil_foco_conquistas());
       perfil_tecla(SDLK_RETURN);
-      assert(perfil_pediu_conquistas() && !perfil_pediu_atualizar());
-      // Down opens profile controls without tracker data; reopen the summary
-      // to exercise its retry action independently of that newer page.
+      assert(perfil_pediu_caca() && !perfil_pediu_atualizar());
+      if (tentar) {
+        perfil_tecla(SDLK_UP);
+        perfil_tecla(SDLK_RETURN);
+        assert(perfil_pediu_atualizar() && !perfil_pediu_atualizar());
+      }
       perfil_tecla(SDLK_ESCAPE);
       assert(!perfil_aberto());
-      perfil_abrir();
-      perfil_tecla(SDLK_RETURN);
-      assert(perfil_pediu_atualizar() == (estados[j] != PERFIL_ESTADO_CARREGANDO));
     }
   }
-  // Captura com o botao em foco.
+  // Captura com a porta Jornadas em foco.
   perfil_abrir_com_dados();
-  for (i = 0; i < 8 && !perfil_foco_conquistas(); i++) perfil_tecla(SDLK_UP);
+  perfil_tecla(SDLK_RIGHT);
   assert(perfil_foco_conquistas());
   perfil_quadros(90);
   SDL_Delay(400);
@@ -323,8 +338,7 @@ int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   SDL_Window *w;
   SDL_GLContext gl;
-  int i, ids[64];
-  GfxRect rs[64];
+  int i;
   SDL_Event e;
   FILE *f;
   char caminho[700];
@@ -348,7 +362,12 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef __APPLE__
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   w = SDL_CreateWindow("conquistas-shot", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(w);
   gl = SDL_GL_CreateContext(w);
@@ -409,8 +428,7 @@ int main(int argc, char **argv) {
   varrer_hub();
   conquistas_teste_esquecer();
   conquistas_abrir();
-  tecla(SDLK_DOWN);   // do primeiro filtro ao primeiro cartao
-  assert(conquistas_foco() >= 100);
+  assert(!strcmp(conquistas_foco_chave(), "conq:emblema:trilhas/trilha:noir"));
   captura(prefixo, "hub", 60);
   // Hub cards on the shared material, glass off and on, then the neutral focus
   // spring moving one card right (0/50/100/150/250 ms, factory glass).
@@ -434,22 +452,18 @@ int main(int argc, char **argv) {
   // ---- Aba "Em andamento" (so o que ainda falta).
   conquistas_teste_esquecer();
   conquistas_abrir();
-  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  focar_hub("conq:filtro:andamento");
   tecla(SDLK_RETURN);
-  adiantar(2);   // o filtro refaz no quadro
-  assert(conquistas_aba() == 2);
-  assert(conquistas_filtradas() > 0 && conquistas_filtradas() < 9);
+  adiantar(2);
+  assert(conquistas_aba() == A_ANDAMENTO);
+  assert(conquistas_filtradas() == 7);
   conferir_layout("hub-andamento");
   captura(prefixo, "andamento", 30);
 
   // ---- Familias: abre pelo botao do topo, Voltar volta ao hub.
   conquistas_teste_esquecer();
   conquistas_abrir();
-  // O botao fica no topo, a direita: anda ate ele pelas setas (semente fixa).
-  { unsigned long x = 777;
-    static const SDL_Keycode T[4] = { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
-    for (i = 0; i < 400 && conquistas_foco() != 2; i++) { x = x * 1103515245UL + 12345UL; tecla(T[(x >> 16) & 3]); }
-    assert(conquistas_foco() == 2); }   // B_FAMS
+  focar_hub("conq:familias");
   tecla(SDLK_RETURN);
   assert(conquistas_vista() == CONQUISTAS_VISTA_FAMILIAS);
   conferir_layout("familias");
@@ -461,14 +475,15 @@ int main(int argc, char **argv) {
   // ---- Detalhe: OK num cartao, cinco niveis; Voltar volta ao mesmo cartao.
   conquistas_teste_esquecer();
   conquistas_abrir();
-  tecla(SDLK_DOWN);
-  { int antes = conquistas_foco();
+  { const char *antes = "conq:emblema:trilhas/trilha:noir";
+    assert(!strcmp(conquistas_foco_chave(), antes));
     tecla(SDLK_RETURN);
     assert(conquistas_vista() == CONQUISTAS_VISTA_DETALHE);
+    assert(!strcmp(conquistas_foco_chave(), "conq:sair"));
     conferir_layout("detalhe");
     captura(prefixo, "detalhe", 30);
     voltar();
-    assert(conquistas_vista() == CONQUISTAS_VISTA_HUB && conquistas_foco() == antes);
+    assert(conquistas_vista() == CONQUISTAS_VISTA_HUB && !strcmp(conquistas_foco_chave(), antes));
     // Sheet-open motion strip: 0/50/100/150/250/400 ms after OK, glass on.
     ajustes_definir_vidro(1);
     adiantar(40);
@@ -526,19 +541,18 @@ int main(int argc, char **argv) {
   e.key.keysym.sym = SDLK_RETURN;
   assert(!conquistas_aviso_evento(&e));
   assert(conquistas_aviso_aberto());
-  // Voltar: o aviso fecha e consome a tecla, a soltura e a rajada logo depois.
-  e.key.keysym.sym = SDLK_ESCAPE;
-  assert(conquistas_aviso_evento(&e));
+  // Voltar, soltura e repeticao imediata pertencem ao app. O aviso expira sozinho.
+  e.key.keysym.sym = SDLK_AC_BACK;
+  assert(!conquistas_aviso_evento(&e));
+  e.type = SDL_KEYUP;
+  assert(!conquistas_aviso_evento(&e));
+  e.type = SDL_KEYDOWN;
+  assert(!conquistas_aviso_evento(&e));
+  e.key.repeat = 1;
+  assert(!conquistas_aviso_evento(&e));
+  assert(conquistas_aviso_aberto());
+  conquistas_atualizar(6.0f, SDL_GetTicks());
   assert(!conquistas_aviso_aberto());
-  e.type = SDL_KEYUP;
-  assert(conquistas_aviso_evento(&e));
-  e.type = SDL_KEYDOWN;
-  assert(conquistas_aviso_evento(&e));    // rajada: ainda dele
-  SDL_Delay(300);
-  e.type = SDL_KEYUP;
-  conquistas_aviso_evento(&e);
-  e.type = SDL_KEYDOWN;
-  assert(!conquistas_aviso_evento(&e));   // passou o debounce: Voltar e do app
   conquistas_aviso_armar();               // ja mostrado: nao repete
   assert(!conquistas_aviso_aberto());
   // Varios de uma vez: um aviso so, agrupado.
@@ -552,13 +566,14 @@ int main(int argc, char **argv) {
   // O aviso nao mexe no foco da tela aberta.
   conquistas_teste_esquecer();
   conquistas_abrir();
-  tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
-  { int foco = conquistas_foco();
+  tecla(SDLK_RIGHT);
+  { char foco[192];
+    snprintf(foco, sizeof foco, "%s", conquistas_foco_chave());
     subir("trilha:noir", 12);
     conquistas_aviso_armar();
-    assert(conquistas_aviso_aberto() && conquistas_foco() == foco && conquistas_aberto());
+    assert(conquistas_aviso_aberto() && !strcmp(conquistas_foco_chave(), foco) && conquistas_aberto());
     tecla(SDLK_DOWN);
-    assert(conquistas_aviso_aberto()); }    // seta mexe a tela, o aviso fica
+    assert(conquistas_aviso_aberto() && strcmp(conquistas_foco_chave(), foco)); }
   // Aviso oculto pela tela nao captura o primeiro Voltar.
   memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
   assert(!conquistas_aviso_evento(&e));
@@ -574,7 +589,6 @@ int main(int argc, char **argv) {
   assert(!conquistas_aberto());
   conquistas_aviso_fechar();
   conquistas_teste_esquecer();
-  (void)ids; (void)rs;
 
   // ---- Trilha (2.1): abrir, progresso real do historico, retomada e
   // caminho contextual. Sem historico a trilha nao inventa nada.
@@ -602,10 +616,7 @@ int main(int argc, char **argv) {
     conquistas_teste_esquecer();
     conquistas_abrir();
     adiantar(2);
-    { unsigned long x = 999;
-      static const SDL_Keycode T[4] = { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
-      for (i = 0; i < 600 && conquistas_foco() != 4; i++) { x = x * 1103515245UL + 12345UL; tecla(T[(x >> 16) & 3]); } }
-    assert(conquistas_foco() == 4);   // B_RETOMAR
+    focar_hub("conq:retomar");
     tecla(SDLK_RETURN);
     assert(trilhas_aberta() && trilhas_passo() == 2);
     trilha_voltar();
@@ -615,15 +626,10 @@ int main(int argc, char **argv) {
     conquistas_teste_esquecer();
     conquistas_abrir();
     adiantar(2);
-    { unsigned long x = 555;
-      static const SDL_Keycode T[4] = { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
-      for (i = 0; i < 600 && conquistas_foco() != 109; i++) { x = x * 1103515245UL + 12345UL; tecla(T[(x >> 16) & 3]); } }
-    assert(conquistas_foco() == 109);   // C_CARD0 + 9: o Oscar e o 10o cartao
+    focar_hub("conq:emblema:premios/trilha:oscar-melhor-filme");
     tecla(SDLK_RETURN);
     assert(conquistas_vista() == CONQUISTAS_VISTA_DETALHE);
-    assert(conquistas_foco() == 5);   // B_FECHAR, integration sheet default
-    tecla(SDLK_DOWN);
-    assert(conquistas_foco() == 6);   // B_DET_TRILHA
+    assert(!strcmp(conquistas_foco_chave(), "conq:emblema:premios/trilha:oscar-melhor-filme/ir"));
     tecla(SDLK_RETURN);
     assert(trilhas_aberta());
     trilha_voltar();
@@ -634,7 +640,7 @@ int main(int argc, char **argv) {
     // Every step remains visible while navigating the entire catalog.
     SDL_Event te = {0}; te.type = SDL_KEYDOWN; te.key.keysym.sym = SDLK_RIGHT;
     for (int j = 0; j < 97; j++) trilhas_evento(&te);
-    assert(trilhas_passo() == 97 && trilhas_primeiro_visivel() == 90);
+    assert(trilhas_passo() == 97 && trilhas_primeiro_visivel() == 91);
     captura(prefixo, "trilha-final", 30);
     te.key.keysym.sym = SDLK_RETURN; trilhas_evento(&te);
     CqPasso pedido;
@@ -657,7 +663,7 @@ int main(int argc, char **argv) {
     trilhas_teste_esquecer();
   }
 
-  // ---- Perfil: o botao do cabecalho.
+  // ---- Perfil: porta Jornadas.
   regras_perfil(prefixo);
 
   tex_encerrar(); txt_encerrar(); gfx_encerrar();

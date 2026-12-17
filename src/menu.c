@@ -59,6 +59,8 @@ static void desktopRestaurar(void) {
 #include "ponteiro.h"
 #include "home.h"
 #include "colecoes.h"
+#include "sessao.h"
+#include "nv_tokens.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <math.h>
@@ -245,6 +247,12 @@ static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // botao (menu_atualizar), como o menu do cartaz.
 static int    buscaOk, buscaLongo, pediuSpot;
 static Uint32 buscaDesde;
+// SUA CONTA (Fluxo 07 G-18, Q48C6): OK no rodape abre um painel pequeno por
+// cima da tela, ancorado no canto do perfil, com Trocar de perfil (foco
+// inicial), Perfil e Stats e Ajustes. Back volta ao rodape da barra.
+enum { CONTA_TROCAR, CONTA_PERFIL, CONTA_AJUSTES, CONTA_N };
+static int   conta = 0, contaLinha = 0, contaSoltarOk = 0;
+static float contaAbre = 0.0f;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
 static int  tvAtivo(void);
@@ -504,8 +512,9 @@ void menu_abrir(void) {
   pediuRelogio = 0;
   buscaOk = buscaLongo = 0;
   sobre = semRail = 0;   // abertura comum; menu_abrir_sobre liga depois
+  conta = 0;
 }
-void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; linha = destino; }
+void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; conta = 0; linha = destino; }
 void menu_abrir_sobre(int semRailFixa) {
   if (aberto) return;
   menu_abrir();
@@ -551,7 +560,14 @@ static void escolher(void) {
     return;
   }
   if (linha == MENU_RODAPE) {
-    // O rodape nao troca de destino: ele pede a tela de escolha de perfil.
+    // Sua conta (G-18) pertence à barra lateral da TV.
+    if (!topo() && layout_tv_ativo()) {
+      escolheu = 0;
+      conta = 1;
+      contaLinha = CONTA_TROCAR;
+      contaSoltarOk = 0;
+      return;
+    }
     pediuTrocar = 1;
     aberto = 0;
     linha = destino;
@@ -583,8 +599,41 @@ int menu_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p;
 int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 
+static int contaMostra(int i) { return i != CONTA_PERFIL || mostra(MENU_PERFIL); }
+static void contaAtivar(void) {
+  conta = 0;
+  if (contaLinha == CONTA_TROCAR) {
+    escolheu = 1;
+    pediuTrocar = 1;
+    aberto = 0;
+    linha = destino;
+    return;
+  }
+  linha = contaLinha == CONTA_PERFIL ? MENU_PERFIL : MENU_AJUSTES;
+  escolher();
+}
+static void contaEvento(SDL_Keycode k) {
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+      k == SDLK_DELETE || k == SDLK_LEFT) {
+    conta = 0;
+    linha = MENU_RODAPE;
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!contaSoltarOk) contaAtivar();
+    return;
+  }
+  if (k == SDLK_DOWN || k == SDLK_UP) {
+    int j = contaLinha + (k == SDLK_DOWN ? 1 : -1);
+    while (j >= 0 && j < CONTA_N && !contaMostra(j)) j += k == SDLK_DOWN ? 1 : -1;
+    if (j >= 0 && j < CONTA_N) contaLinha = j;
+  }
+}
+
 void menu_evento(const SDL_Event *e) {
   if (!aberto) return;
+  if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER))
+    contaSoltarOk = 0;
   if (e->type == SDL_KEYUP && buscaOk &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     int longo = buscaLongo;
@@ -600,6 +649,7 @@ void menu_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k = e->key.keysym.sym;
   menuEntradaEm = SDL_GetTicks();
+  if (conta) { contaEvento(k); return; }
   // OK em Buscar so arma; a repeticao do firmware (OK segurado manda KEYDOWNs
   // separados) nao rearma.
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && linha == MENU_BUSCAR) {
@@ -625,7 +675,11 @@ void menu_evento(const SDL_Event *e) {
   // Por cima da pagina do titulo, DIREITA e o caminho de volta para ela (dono,
   // 03/10): escolher ali fecharia a pagina so por sair da barra.
   if (k == SDLK_RIGHT && sobre) { menu_fechar(); return; }
-  if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) { escolher(); return; }
+  if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    escolher();
+    if (conta && k != SDLK_RIGHT) contaSoltarOk = 1;
+    return;
+  }
   if (tvAtivo() || layout_desktop_ativo()) {
     // Ordem da barra da Apple TV: cabecalho (perfil), Buscar, Inicio, ...
     int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista), p = 0, i;
@@ -650,6 +704,12 @@ void menu_evento(const SDL_Event *e) {
 }
 
 void menu_atualizar(float dt, Uint32 agora) {
+  if (!aberto) conta = 0;
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+    contaAbre = conta ? 1.0f : 0.0f;
+  } else {
+    contaAbre = anim_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_FOCO : NV_MOLA_MENU_DESFOCO);
+  }
   if (buscaOk && !buscaLongo && aberto && segurar_venceu(agora, buscaDesde ? buscaDesde : 1, "menu busca")) {
     buscaLongo = 1;
     pediuSpot = 1;   // o Spotlight abre por cima de tudo: nao fecha a camada
@@ -846,13 +906,128 @@ float menu_barra_borda(void) {
 static void menu_desenharCorpo_(Uint32 agora);
 // Camada ampliada no fator fixo do menu (NV_MENU_ESCALA): o corpo desenha na
 // tela virtual dele.
+static void contaTok(uint32_t c, float *r, float *g, float *b, float *a) {
+  *r = (float)((c >> 24) & 255u) / 255.0f;
+  *g = (float)((c >> 16) & 255u) / 255.0f;
+  *b = (float)((c >> 8) & 255u) / 255.0f;
+  *a = (float)(c & 255u) / 255.0f;
+}
+static void contaClique(int i, int b) {
+  (void)b;
+  if (!conta || i < 0 || i >= CONTA_N || !contaMostra(i)) return;
+  contaLinha = i;
+  contaSoltarOk = 0;
+  contaAtivar();
+}
+static void contaFora(int i, int b) {
+  (void)i; (void)b;
+  if (!conta) return;
+  conta = 0;
+  linha = MENU_RODAPE;
+}
+static void contaFocoLinha(GfxRect r, float a) {
+  float raio = (float)NV_R_CARD / r.h;
+  if (gfx_foco_placa(r, raio, 1.0f, a)) return;
+  if (ajustes_vidro()) { gfx_cor(r, raio, 1, 1, 1, .14f * a); return; }
+  gfx_cor(r, raio, NV_COR_FOCO_RGB, a);
+}
+// SUA CONTA (G-18): medidas da prancha Q48C6 em px da tela do conteudo.
+// Painel 400x354 em (48, 120), cabecalho com avatar 56, tres linhas de 72 com
+// passo 78. O veu de fundo cobre a tela inteira: o foco da tela de tras some
+// sob ele enquanto o painel tem o input.
+static void contaDesenhar(float a) {
+  const ContaPerfil *p = perfis_item_ativo();
+  const char *rot[CONTA_N] = { i18n("Trocar de perfil"), i18n("Perfil e Stats"), i18n("Ajustes") };
+  static const char *const ICO[CONTA_N] = { "aj_users", "aj_chart-column", "aj_settings" };
+  float tw = NV_LAYOUT_REAL_W / gfx_escala(), th = NV_LAYOUT_REAL_H / gfx_escala();
+  float vr, vg, vb, va, y = 120.0f + 8.0f * (1.0f - a);
+  int vidro = ajustes_vidro(), k = 0;
+  GfxRect painel = { 48.0f, y, 400.0f, 354.0f };
+  GfxRect av = { 76.0f, y + 28.0f, 56.0f, 56.0f };
+  float raio = (float)NV_R_PANEL_LG / painel.h;
+
+  contaTok(vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, &vr, &vg, &vb, &va);
+  gfx_cor((GfxRect){ 0, 0, tw, th }, 0.0f, vr, vg, vb, va * a);
+  gfx_luz_canto((GfxRect){ 0, 0, tw, th }, 0.0f, -600.0f, th * 0.5f, tw, 0, 0, 0, NV_MENU_VEU * a);
+  if (conta) {
+    ponteiro_alvo(0, 0, tw, th, NULL, contaFora, 0, 0);
+    ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
+  }
+
+  { float b = 40.0f, dy = 14.0f;
+    GfxRect s = { painel.x - b, painel.y + dy - b, painel.w + 2.0f * b, painel.h + 2.0f * b };
+    gfx_sombra_sob(s, 1.0f, b * 1.41f * gfx_escala(), ((float)NV_R_PANEL_LG + b) / s.h,
+                   0, 0, 0, (vidro ? 0.36f : 0.45f) * a, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : a); }
+  if (vidro) {
+    gfx_vidro_camada = 1;
+    gfx_vidro_material(painel, raio, .86f, a);
+    gfx_vidro_camada = 0;
+  } else {
+    float sr, sg, sb, sa;
+    contaTok(NV_C_SOLID_INFO, &sr, &sg, &sb, &sa);
+    gfx_cor(painel, raio, sr, sg, sb, sa * a);
+  }
+
+  { GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
+    if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
+      gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else if (!p || !p->nome[0]) {
+      gfx_cor(av, 0.5f, 1, 1, 1, a * 0.10f);
+      gfx_icone((GfxRect){ av.x + av.w * 0.25f, av.y + av.h * 0.25f, av.w * 0.5f, av.h * 0.5f },
+                "mt_perfil", 0.85f, 0.85f, 0.87f, a);
+    } else {
+      float cr, cg, cb;
+      char ini[4];
+      corAvatar(p->corHex, &cr, &cg, &cb);
+      gfx_cor(av, 0.5f, cr, cg, cb, a);
+      inicialDe(p->nome, ini, sizeof ini);
+      { TxtLinha l = txt_linha(TXT_BODY, ini, 255, 255, 255, 255);
+        txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, a); }
+    } }
+  { TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p && p->nome[0] ? p->nome : i18n("Sua conta"),
+                                          243, 242, 239, 255, 280.0f);
+    TxtLinha sub = txt_linha_corta_bruta(TXT_CAPTION2, sessao_logada() ? i18n("Conta Nuvio") : i18n("Sua conta"),
+                                         243, 242, 239, 255, 280.0f);
+    float alto = nome.h + 2.0f + sub.h, y0 = av.y + (av.h - alto) * 0.5f;
+    txt_desenhar_alpha(nome, 146.0f, y0, a);
+    txt_desenhar_alpha(sub, 146.0f, y0 + nome.h + 2.0f, a * 0.62f); }
+
+  for (int i = 0; i < CONTA_N; i++) {
+    GfxRect r;
+    float cy;
+    if (!contaMostra(i)) continue;
+    r = (GfxRect){ 68.0f, y + 106.0f + (float)k++ * 78.0f, 360.0f, 72.0f };
+    cy = r.y + r.h * 0.5f;
+    if (conta && i == contaLinha) contaFocoLinha(r, a);
+    gfx_icone((GfxRect){ 93.0f, cy - 12.0f, 24.0f, 24.0f }, ICO[i],
+              NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_BODY, rot[i], 255, 255, 255, 255, r.w - 86.0f);
+      txt_desenhar_tom(l, 134.0f, cy - l.h * 0.5f, NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a); }
+    if (conta) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, contaClique, i, 0);
+  }
+}
+
+#ifdef NV_SHOT_HOOKS
+const char *menu_teste_foco_chave(void) {
+  static const char *const CH[CONTA_N] = { "menu:switch-profile", "menu:profile", "menu:settings" };
+  if (aberto && conta) return CH[contaLinha];
+  if (aberto && linha == MENU_RODAPE) return "menu:account";
+  return aberto ? "menu:row" : "";
+}
+#endif
+
 void menu_desenhar(Uint32 agora) {
   /* Settings owns the Pencil rail; the expanded menu keeps its normal shell. */
   if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
   float ant = gfx_escala();
-  gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
-  menu_desenharCorpo_(agora);
-  gfx_escala_sair(ant);
+  if (!conta) {
+    gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
+    menu_desenharCorpo_(agora);
+    gfx_escala_sair(ant);
+  }
+  if (contaAbre > 0.01f) contaDesenhar(contaAbre > 1.0f ? 1.0f : contaAbre);
 }
 static void menu_desenharCorpo_(Uint32 agora) {
 #ifdef NV_TOUCH_UI

@@ -36,13 +36,32 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
 // So o id do titulo. "tt123:2:8" e "tt123" tem de casar: o primeiro e o formato
 // que CatItem.imdb carrega num item de "Continuar assistindo", e quem chama
-// daqui nem sempre sabe qual dos dois tem na mao.
+// daqui nem sempre sabe qual dos dois tem na mao. O corte vale so para o
+// sufixo numerico de episodio: "tmdb:123" e "kitsu:12" sao ids inteiros de
+// titulo, nao temporadas/episodios — cortar no primeiro ':' fundiria series
+// diferentes do mesmo provedor.
 static void base(const char *origem, char *dst, size_t tam) {
-  size_t k = 0;
+  size_t k;
+  const char *ult, *sep, *p;
   if (!dst || !tam) return;
   dst[0] = 0;
   if (!origem) return;
-  while (origem[k] && origem[k] != ':' && k + 1 < tam) { dst[k] = origem[k]; k++; }
+  k = strlen(origem);
+  ult = strrchr(origem, ':');
+  if (ult && ult[1] >= '0' && ult[1] <= '9') {
+    for (p = ult + 1; *p >= '0' && *p <= '9'; p++) {}
+    if (!*p) {
+      sep = ult;
+      while (sep > origem && sep[-1] >= '0' && sep[-1] <= '9') sep--;
+      if (sep > origem && sep[-1] == ':' && sep < ult) {
+        size_t tituloN = (size_t)(sep - 1 - origem);
+        if (!strncmp(origem, "tt", 2) || memchr(origem, ':', tituloN))
+          k = tituloN;
+      }
+    }
+  }
+  if (k >= tam) k = tam - 1;
+  memcpy(dst, origem, k);
   dst[k] = 0;
 }
 

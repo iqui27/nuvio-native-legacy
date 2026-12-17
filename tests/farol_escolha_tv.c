@@ -161,10 +161,19 @@ static void abrirP5(void) {
   CHECK(farolescolhaui_modo() == FESCUI_PERGUNTA);
 }
 
+// Ordem da C5: as opcoes, depois Pular -> Voltar -> Voz (farol_escolha_rede).
+static void focarVoltarPergunta(void) {
+  int n = farolescolha_n_opcoes(farolescolhaui_motor());
+  CHECK(farolescolhaui_modo() == FESCUI_PERGUNTA && farolescolhaui_foco() == 0);
+  for (int i = 0; i < n; i++) tecla(SDLK_DOWN);
+  CHECK(farolescolhaui_foco() == FESCUI_FOCO_PULAR);
+  tecla(SDLK_RIGHT);
+  CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+}
+
 static void focarEntrada(void) {
   CHECK(farolescolhaui_voz_visivel() == 1);
-  tecla(SDLK_DOWN);
-  CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+  focarVoltarPergunta();
   tecla(SDLK_RIGHT);
   CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOZ);
 }
@@ -549,7 +558,7 @@ static void provaModosDesligados(const char *base) {
   configurarAppAutorizado(url);
   abrirP5();
   CHECK(farolescolhaui_voz_visivel() == 0);
-  tecla(SDLK_DOWN);
+  focarVoltarPergunta();
   tecla(SDLK_RIGHT);
   CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
   limparTudo();
@@ -1094,6 +1103,8 @@ static void provaGl(const char *dir, const char *base) {
   configurarAppAutorizado(url);
   st_teste_ligar(0);
   farolescolhaui_teste_modos(0, 0, 1);
+  // As capturas GL levam segundos: o QR nao pode vencer no meio da prova.
+  celular_teste_validade_s(60);
 
   abrirP5();
   capturar(dir, "esc55-pergunta", px, W, H);
@@ -1168,6 +1179,7 @@ static void provaGl(const char *dir, const char *base) {
   capturar(dir, "esc55-aviso", px, W, H);
 
   limparTudo();
+  celular_teste_validade_s(0);
   free(px);
   tex_encerrar();
   txt_encerrar();

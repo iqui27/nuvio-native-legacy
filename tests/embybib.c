@@ -1,9 +1,21 @@
 // Shared parser fixtures: both server shapes, sidecars, extraction and item identity.
 #include "jellyfin.h"
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static void acrescentar(char *dst, size_t cap, size_t *off, const char *fmt, ...) {
+  assert(*off < cap);
+  size_t resto = cap - *off;
+  va_list ap;
+  va_start(ap, fmt);
+  int n = vsnprintf(dst + *off, resto, fmt, ap);
+  va_end(ap);
+  assert(n >= 0 && (size_t)n < resto);
+  *off += (size_t)n;
+}
 void testarEmbyBib(void) {
   const char *body = "{\"Type\":\"Episode\",\"ProviderIds\":{\"Imdb\":\"tt1234567\",\"Tmdb\":\"42\"},\"ParentIndexNumber\":2,\"IndexNumber\":3,\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":[{\"Type\":\"Audio\",\"Index\":1},{\"Type\":\"Subtitle\",\"Index\":2,\"Codec\":\"subrip\",\"Language\":\"por\",\"DisplayTitle\":\"Portuguese\"},{\"Type\":\"Subtitle\",\"Index\":5,\"Codec\":\"ass\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"/private/Show.en.ass\"},{\"Type\":\"Subtitle\",\"Index\":6,\"Codec\":\"srt\",\"IsExternal\":true,\"Path\":\"/private/Show.srt\"},{\"Type\":\"Subtitle\",\"Index\":7,\"Codec\":\"pgssub\"}]}]}";
   Legenda *subs = calloc(LEG_MAX, sizeof *subs); assert(subs);
@@ -27,21 +39,21 @@ void testarEmbyBib(void) {
     c.tipo = JF_TIPO_EMBY;
     strcpy(c.base, "http://fixture.invalid/media");
     strcpy(c.token, "fixture-secret");
-    size_t cap = 16384;
+    size_t cap = 1024 + ((size_t)LEG_MAX + 16) * 256;
     char *big = malloc(cap);
     assert(big);
-    int off = snprintf(big, cap, "{\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":[");
-    for (int i = 0; i < 40; i++) {
-      off += snprintf(big + off, cap - (size_t)off,
-                      "%s{\"Type\":\"Subtitle\",\"Index\":%d,\"Codec\":\"%s\",\"IsExternal\":false,\"Language\":\"eng\"}",
-                      i ? "," : "", 2 + i, i == 0 ? "SubRip" : i == 1 ? "VTT" : "subrip");
+    size_t off = 0;
+    acrescentar(big, cap, &off, "{\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":[");
+    for (int i = 0; i < LEG_MAX + 4; i++) {
+      acrescentar(big, cap, &off,
+                  "%s{\"Type\":\"Subtitle\",\"Index\":%d,\"Codec\":\"%s\",\"IsExternal\":false,\"Language\":\"eng\"}",
+                  i ? "," : "", 100 + i, i == 0 ? "SubRip" : i == 1 ? "VTT" : "subrip");
     }
-    off += snprintf(big + off, cap - (size_t)off,
-                    ",{\"Type\":\"Subtitle\",\"Index\":42,\"Codec\":\"SRT\",\"IsExternal\":true,\"Language\":\"por\",\"Path\":\"/private/folder/Movie.pt.srt\"}"
-                    ",{\"Type\":\"Subtitle\",\"Index\":43,\"Codec\":\"ASS\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"C:\\\\media\\\\Movie.en.ass\"}"
-                    "]}]}");
-    assert(off > 0 && (size_t)off < cap);
-    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, (size_t)off, subs, LEG_MAX) == LEG_MAX);
+    acrescentar(big, cap, &off,
+                ",{\"Type\":\"Subtitle\",\"Index\":42,\"Codec\":\"SRT\",\"IsExternal\":true,\"Language\":\"por\",\"Path\":\"/private/folder/Movie.pt.srt\"}"
+                ",{\"Type\":\"Subtitle\",\"Index\":43,\"Codec\":\"ASS\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"C:\\\\media\\\\Movie.en.ass\"}"
+                "]}]}");
+    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, off, subs, LEG_MAX) == LEG_MAX);
     assert(strstr(subs[LEG_MAX - 2].url, "/emby/Videos/1001/mediasource_1001/Subtitles/42/Stream.srt"));
     assert(!strcmp(subs[LEG_MAX - 2].arquivo, "Movie.pt.srt"));
     assert(strstr(subs[LEG_MAX - 1].url, "/emby/Videos/1001/mediasource_1001/Subtitles/43/Stream.ass"));
@@ -56,24 +68,29 @@ void testarEmbyBib(void) {
     c.tipo = JF_TIPO_EMBY;
     strcpy(c.base, "http://fixture.invalid/media");
     strcpy(c.token, "fixture-secret");
-    size_t cap = 16384;
+    size_t cap = 1024 + ((size_t)LEG_MAX + 16) * 256;
     char *big = malloc(cap);
     assert(big);
-    int off = snprintf(big, cap,
-                       "{\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":["
-                       "{\"Type\":\"Subtitle\",\"Index\":2,\"Codec\":\"srt\",\"IsExternal\":false,\"Language\":\"eng\"},"
-                       "{\"Type\":\"Subtitle\",\"Index\":3,\"Codec\":\"srt\",\"IsExternal\":false,\"Language\":\"por\"}");
-    for (int i = 0; i < 40; i++) {
-      off += snprintf(big + off, cap - (size_t)off,
-                      ",{\"Type\":\"Subtitle\",\"Index\":%d,\"Codec\":\"srt\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"/private/folder/Ext_%02d.srt\"}",
-                      10 + i, i);
+    size_t off = 0;
+    acrescentar(big, cap, &off,
+                "{\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":["
+                "{\"Type\":\"Subtitle\",\"Index\":2,\"Codec\":\"srt\",\"IsExternal\":false,\"Language\":\"eng\"},"
+                "{\"Type\":\"Subtitle\",\"Index\":3,\"Codec\":\"srt\",\"IsExternal\":false,\"Language\":\"por\"}");
+    for (int i = 0; i < LEG_MAX + 8; i++) {
+      acrescentar(big, cap, &off,
+                  ",{\"Type\":\"Subtitle\",\"Index\":%d,\"Codec\":\"srt\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"/private/folder/Ext_%02d.srt\"}",
+                  10 + i, i);
     }
-    off += snprintf(big + off, cap - (size_t)off, "]}]}");
-    assert(off > 0 && (size_t)off < cap);
+    acrescentar(big, cap, &off, "]}]}");
     memset(subs, 0, sizeof(Legenda) * LEG_MAX);
-    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, (size_t)off, subs, LEG_MAX) == LEG_MAX);
+    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, off, subs, LEG_MAX) == LEG_MAX);
     assert(!strcmp(subs[0].arquivo, "Ext_00.srt") && strstr(subs[0].url, "/Subtitles/10/Stream.srt"));
-    assert(!strcmp(subs[LEG_MAX - 1].arquivo, "Ext_35.srt") && strstr(subs[LEG_MAX - 1].url, "/Subtitles/45/Stream.srt"));
+    char ultimo[32], trecho[64];
+    int nUltimo = snprintf(ultimo, sizeof ultimo, "Ext_%02d.srt", LEG_MAX - 1);
+    int nTrecho = snprintf(trecho, sizeof trecho, "/Subtitles/%d/Stream.srt", 10 + LEG_MAX - 1);
+    assert(nUltimo > 0 && (size_t)nUltimo < sizeof ultimo);
+    assert(nTrecho > 0 && (size_t)nTrecho < sizeof trecho);
+    assert(!strcmp(subs[LEG_MAX - 1].arquivo, ultimo) && strstr(subs[LEG_MAX - 1].url, trecho));
     for (int i = 0; i < LEG_MAX; i++) assert(!strncmp(subs[i].arquivo, "Ext_", 4));
     free(big);
 

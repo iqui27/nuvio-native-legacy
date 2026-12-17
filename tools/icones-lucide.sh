@@ -70,6 +70,7 @@ mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
 skip-back list-music copy-plus circle-user
 cake map-pin id-card drama
+image-off file-pen
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

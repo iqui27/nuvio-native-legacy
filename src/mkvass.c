@@ -529,6 +529,7 @@ typedef struct {
   MkvassPreparo *dono;
   unsigned g;
   char     url[sizeof S.url];
+  char     cabecalhos[2048];  // fonte desta geracao; nunca relida depois (Android)
   int      faixa;
   Off      segIni;         // onde comecam os dados do Segment
   unsigned long escala;    // TimestampScale (ns por unidade)
@@ -782,6 +783,35 @@ static void esperarVez(void) {
   pthread_mutex_unlock(&vezTrava);
 }
 
+// Lê um trecho da MESMA fonte do vídeo. No Android o addon pode exigir
+// Referer/User-Agent/Origin (behaviorHints): o Media3 recebe esses cabeçalhos,
+// então a leitura lateral do mkvass precisa mandar os mesmos ou o CDN responde
+// 403 para um arquivo que o player abre normalmente.
+static char *baixarTrechoFonte(const char *url, const char *cabecalhosFonte,
+                               int segundos, long long ini, long long fim,
+                               long *tam, int *status, int *erro,
+                               char *final, unsigned tamFinal) {
+#ifdef NV_ANDROID
+  const char *c = cabecalhosFonte;
+  if (c && *c) {
+    char copia[2048];
+    const char *vetor[10];
+    char *l, *ctx = NULL;
+    int nc = 0;
+    snprintf(copia, sizeof copia, "%s", c);
+    for (l = strtok_r(copia, "\n", &ctx); l && nc < 9; l = strtok_r(NULL, "\n", &ctx)) {
+      size_t z = strlen(l);
+      while (z && (l[z - 1] == '\r' || l[z - 1] == ' ')) l[--z] = 0;
+      if (z) vetor[nc++] = l;
+    }
+    vetor[nc] = NULL;
+    return rede_baixar_trecho_st_cab(url, segundos, nc ? vetor : NULL, ini, fim,
+                                     tam, status, erro, final, tamFinal);
+  }
+#endif
+  return rede_baixar_trecho_st(url, segundos, ini, fim, tam, status, erro, final, tamFinal);
+}
+
 // --- pool de Ranges ----------------------------------------------------------
 //
 // Fios fixos, vivos a sessao inteira: cada um guarda o seu handle da libcurl
@@ -790,6 +820,7 @@ static void esperarVez(void) {
 typedef struct Job {
   MkvassPreparo *dono;
   char url[sizeof estadoInicial.url];
+  char cabecalhos[2048];
   Off  ini; long n;
   unsigned char *r; long tam, ms;
   int st, erro;               // HTTP e libcurl da resposta (ver rede_baixar_trecho_st)
@@ -853,7 +884,7 @@ static void *poolFio(void *u) {
     t = agoraMs();
     j->tam = 0; j->st = j->erro = 0;
     atomic_fetch_add(&mkvRedeVoo, 1); atomic_fetch_add(&mkvRedePedidos, 1);
-    j->r = (unsigned char *)rede_baixar_trecho_st(j->url, prazoDe(j->n), j->ini, j->ini + j->n - 1,
+    j->r = (unsigned char *)baixarTrechoFonte(j->url, j->cabecalhos, prazoDe(j->n), j->ini, j->ini + j->n - 1,
                                                   &j->tam, &j->st, &j->erro, NULL, 0);
     atomic_fetch_sub(&mkvRedeVoo, 1);
     if (j->r) atomic_fetch_add(&mkvRedeBytes, (long long)j->tam);
@@ -877,6 +908,7 @@ static Job *submeter(Fio *f, Off ini, long n) {
   if (!j) return NULL;
   j->dono = reterEstado(estadoDoFio(f));
   snprintf(j->url, sizeof j->url, "%s", f->url);
+  snprintf(j->cabecalhos, sizeof j->cabecalhos, "%s", f->cabecalhos);
   j->ini = ini; j->n = n; j->g = f->g; j->semTeto = foraDoTeto(f);
   pthread_mutex_lock(&PT);
   while (poolFios < MKVASS_PARALELOS) {
@@ -1106,7 +1138,7 @@ static unsigned char *range(Fio *f, Off ini, long n, long *tam) {
   *tam = 0;
   t = agoraMs();
   atomic_fetch_add(&mkvRedeVoo, 1); atomic_fetch_add(&mkvRedePedidos, 1);
-  r = rede_baixar_trecho_st(f->url, prazoDe(n), ini, ini + n - 1, tam, &st, &erro,
+  r = baixarTrechoFonte(f->url, f->cabecalhos, prazoDe(n), ini, ini + n - 1, tam, &st, &erro,
                             pedirFinal ? fin : NULL, sizeof fin);
   atomic_fetch_sub(&mkvRedeVoo, 1);
   if (r) atomic_fetch_add(&mkvRedeBytes, (long long)*tam);
@@ -5006,6 +5038,12 @@ static int iniciarFioDe(MkvassPreparo *s, const char *url, int numeroFaixa, int 
   f->dono = reterEstado(s);
   snprintf(f->url, sizeof f->url, "%s", url);
   snprintf(f->urlOrig, sizeof f->urlOrig, "%s", url);
+#ifdef NV_ANDROID
+  /* A fonte pode mudar enquanto esta leitura lateral continua. Os cabecalhos
+   * sao copiados na abertura desta geracao; reler video_cabecalhos() em cada
+   * Range mandaria a credencial da fonte nova ao servidor da fonte antiga. */
+  snprintf(f->cabecalhos, sizeof f->cabecalhos, "%s", video_cabecalhos());
+#endif
   f->faixa = numeroFaixa;
   f->legG = legenda_geracao();
   f->herdar = herdar;

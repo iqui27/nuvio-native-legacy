@@ -171,13 +171,21 @@ strict_objs=()
 for f in src/farolvozui.c src/farolbusca.c src/farolbuscaparse.c \
          src/resolver.c src/farolachaui.c tests/farol_voz.c; do
   o="$work/$(echo "$f" | tr / _).o"
-  "$ccbin" "${flags[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
+  render=()
+  # Habilita o renderer real da Folha somente neste módulo, com GL simulado.
+  [ "$f" != src/farolvozui.c ] || render=(-DNV_VOZ_TELA_SHOT)
+  "$ccbin" "${flags[@]}" "${render[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
     -I"$work" -Isrc -Itests $sdl_cf -c "$f" -o "$o"
   strict_objs+=("$o")
 done
 
 "$ccbin" "${flags_base[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
   -I"$work" -Isrc -Itests $sdl_cf -c src/extplayer.c -o "$work/extplayer.o"
+
+source tests/fluxo09_c5_regressao_modal.sh
+compilar_modal_isolado "$work/modal21.o" modal21_botao_largura modal21_botao \
+  modal21_cabecalho modal21_crossfade modal21_pulso -- \
+  "${flags[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS -Isrc $sdl_cf
 
 "$ccbin" "${flags_base[@]}" -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
   "${strict_objs[@]}" "$work/extplayer.o" \
@@ -186,6 +194,7 @@ done
   src/farolerro.c src/farolanel.c src/fontesonda.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c src/sistexto.c src/entrada_texto.c \
   src/rede.c src/redeurl.c \
+  src/aiojson.c src/qr.c -DC5_VOZ_CORE tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -I"$work" -Isrc -Itests $sdl_cf \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) "${link_dl[@]+"${link_dl[@]}"}" -lm \
   -Wl,--wrap=SDL_GetTicks \

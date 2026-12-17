@@ -16,6 +16,7 @@ char *dados_caminho(char *d, unsigned n, const char *name) {
   snprintf(d, n, "%s/%s", getenv("NUVIO_DADOS"), name);
   return d;
 }
+double video_creditos(void) { return 0.0; }  // stub forte: capmkv declara fraco e o linker macOS nao zera
 const char *dados_dir(void) { return getenv("NUVIO_DADOS"); }
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}

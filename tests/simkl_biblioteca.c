@@ -340,12 +340,14 @@ int main(void) {
     bibEsperar();
     simkl_esquecer();
     free(bibTexto); bibTexto = NULL;
-    assert(simkl_plantowatch(v, 12) == 3);
+    // 4: a massa compartilhada de simkl_cw ganhou Cyberpunk (#714) — presente
+    // na listagem Plan to Watch independentemente de entrar ou nao no CW.
+    assert(simkl_plantowatch(v, 12) == 4);
     assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
-    assert(simkl_plantowatch(v, 3) == 3);
+    assert(simkl_plantowatch(v, 3) == 3); // com teto 3, ainda corta em 3
     assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
     assert(simkl_plantowatch_remocao_provada("tt1160419"));
-    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch(v, 12) == 4);
     assert(simkl_plantowatch_conclusivo());
 
     r = bibListaEx("{\"shows\":[{\"status\":\"plantowatch\",\"show\":{}},"
@@ -361,7 +363,7 @@ int main(void) {
     bibEsperar();
     simkl_esquecer();
     atividadesFalham = 1;
-    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch(v, 12) == 4);
     assert(simkl_plantowatch_pronto() && !simkl_plantowatch_conclusivo());
     assert(simkl_na_plantowatch("tt1160419"));
     assert(simkl_lista_tipo("tt1160419", "movie", 0) == 0);
@@ -369,7 +371,7 @@ int main(void) {
     pthread_mutex_lock(&trava);
     bibTentarApos = 0;
     pthread_mutex_unlock(&trava);
-    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch(v, 12) == 4);
     assert(simkl_plantowatch_conclusivo());
     bibEsperar();
     simkl_esquecer(); }

@@ -419,14 +419,14 @@ static void mixNovoSorteio(void) {
 // sorteio troca a fileira pela grade nova; Tirar da Home a remove. O rotulo
 // e o aviso mudam juntos.
 #define PA_MIX_TAG "sense_usr_mix_agora"
-static char mixFixChave[64]; static int mixFixSorteio;
 static int mixFixado(void) {
-  return mixFixChave[0] && mixFixSorteio == sorteio && farol_fileira_usuario_ativa(mixFixChave);
+  return lista.modo == M_MIX && lista.n > 0 &&
+         farol_fileira_usuario_tag_confere_imdb(PA_MIX_TAG, lista.ids, lista.n);
 }
 static void mixFixar(void) {
   if (lista.modo != M_MIX || lista.n <= 0) return;
   if (mixFixado()) {
-    if (farol_fileira_usuario_remover(mixFixChave)) { mixFixChave[0] = 0; avisar(i18n("Tirado da Home.")); }
+    if (farol_fileira_usuario_remover_tag(PA_MIX_TAG)) avisar(i18n("Tirado da Home."));
     else avisar(i18n(FT_SENSE_FALHA_GRAVAR));
     return;
   }
@@ -444,14 +444,9 @@ static void mixFixar(void) {
     snprintf(it[n].meta, sizeof it[n].meta, "%s", c->meta);
     n++;
   }
-  char chave[64] = ""; int ja = 0;
-  int st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
-  if (st == FAROL_USR_OK && ja) {          // a fileira e de outro sorteio: troca
-    if (!farol_fileira_usuario_remover(chave)) st = FAROL_USR_FALHA_GRAVAR;
-    else st = farol_fileira_usuario_criar_estrito(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave, &ja);
-  }
+  char chave[64] = "";
+  int st = farol_fileira_usuario_gravar_tag(i18n("Mix surpresa"), PA_MIX_TAG, it, n, chave, sizeof chave);
   if (st == FAROL_USR_OK) {
-    snprintf(mixFixChave, sizeof mixFixChave, "%s", chave); mixFixSorteio = sorteio;
     avisar(i18n(FT_SENSE_MIX_FIXADO));
   } else if (st == FAROL_USR_CHEIA) avisar(i18n(FT_SENSE_MIX_HOME_CHEIA));
   else if (st == FAROL_USR_FALHA_GRAVAR) avisar(i18n(FT_SENSE_FALHA_GRAVAR));
@@ -952,7 +947,7 @@ static void cor(GfxRect r, float raio, unsigned c, float a) {
 
 static void imagem(const char *url, GfxRect r, float raio, float a, float larg) {
   GLuint t = url && url[0] ? tex_obter_larg(url, larg) : 0;
-  if (!t) { cor(r, raio, 0x202839FFu, a); return; }
+  if (!t) { cor(r, raio, NV_C_HOME21_C_202839FF, a); return; }
   gfx_tex_aspect_atual = tex_aspecto(url);
   gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 1, 1, 1, a);
   gfx_tex_aspect_atual = 0.0f;
@@ -1007,7 +1002,7 @@ static void sombras(const float noite[3], float luz, float a) {
     unsigned c[4] = { 0x030610BAu, 0x03061019u, 0x070A1100u, 0x070A11DFu };
     for (int i = 0; i < 4; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(t, 0, 0, 4, pos, c);
-    cor((GfxRect){ 0, 864.0f, 1920.0f, 216.0f }, 0, 0x070A11FFu, a); }
+    cor((GfxRect){ 0, 864.0f, 1920.0f, 216.0f }, 0, NV_C_HOME21_C_070A11FF, a); }
   gfx_luz_canto(t, 0, 1920.0f * 0.12f, 1080.0f * 0.65f, 900.0f, noite[0], noite[1], noite[2], luz * a);
 }
 
@@ -1034,12 +1029,12 @@ static float botao(float x, float y, const char *icone, const char *rot, int foc
   float w = botaoLarg(icone, rot, foco);
   GfxRect r = { x, y, w, 60.0f };
   if (foco) {
-    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, 0x00000066u);
-    cor(r, 0.5f, 0xF4F5F7FFu, a);
+    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, NV_C_HOME21_C_00000066);
+    cor(r, 0.5f, NV_C_HOME21_C_F4F5F7FF, a);
   } else {
     if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
-    cor(r, 0.5f, 0xFFFFFF14u, a);
-    cor((GfxRect){ x + 30.0f, y, w - 60.0f, 1.0f }, 0, 0xFFFFFF1Au, a);
+    cor(r, 0.5f, NV_C_GLASS_CHIP, a);
+    cor((GfxRect){ x + 30.0f, y, w - 60.0f, 1.0f }, 0, NV_C_GLASS_HIGHLIGHT, a);
   }
   unsigned c = foco ? 0x0B0C0EFFu : 0xF3F2EFFFu;
   float cx = x + botaoFolga;
@@ -1055,7 +1050,7 @@ static float botao(float x, float y, const char *icone, const char *rot, int foc
 static void kbd(float *x, float cy, const char *icone1, const char *icone2, const char *txt, const char *rot, float a) {
   float w = 20.0f + (icone1 ? 16.0f : 0) + (icone2 ? 22.0f : 0) + (txt ? textoW(TXT_PA_KBD, txt) : 0);
   GfxRect r = { *x, cy - 15.0f, w, 30.0f };
-  cor(r, 8.0f / 30.0f, 0xFFFFFF12u, a);
+  cor(r, 8.0f / 30.0f, NV_C_GLASS_KEY, a);
   gfx_anel(r, 8.0f / 30.0f, 1.0f, 1, 1, 1, 0.10f * a);
   float ix = *x + 10.0f;
   if (icone1) { gfx_icone((GfxRect){ ix, cy - 8.0f, 16.0f, 16.0f }, icone1, 1, 1, 1, a); ix += 16.0f; }
@@ -1114,14 +1109,14 @@ static void cabecalho(int comMenu, float a) {
     unsigned c[3] = { 0x303646DEu, 0x191F2EDBu, 0x161B29DFu };
     for (int i = 0; i < 3; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(p, 32.0f, 0, 3, pos, c); }
-  cor((GfxRect){ p.x + 32.0f, p.y, p.w - 64.0f, 1.0f }, 0, 0xFFFFFF1Au, a);
+  cor((GfxRect){ p.x + 32.0f, p.y, p.w - 64.0f, 1.0f }, 0, NV_C_GLASS_HIGHLIGHT, a);
   float x = p.x + 5.0f;
   int atualModo = lista.modo == M_CONEX ? M_TODOS : lista.modo;
   for (int i = 0; i < 4; i++) {
     GfxRect b = { x, p.y + 4.0f, larg[i], 56.0f };
     int foco = area == F_NAV && navFoco == i && vista == V_INICIO;
-    if (foco) cor(b, 0.5f, 0xF4F5F7FFu, a);
-    else if (i == atualModo) cor(b, 0.5f, 0xFFFFFF24u, a);
+    if (foco) cor(b, 0.5f, NV_C_HOME21_C_F4F5F7FF, a);
+    else if (i == atualModo) cor(b, 0.5f, NV_C_EO_GLASS_STROKE, a);
     float ix = b.x + (larg[i] > 60.0f ? 24.0f : 18.0f);
     unsigned c = foco ? 0x0B0C0EFFu : 0xF3F2EFFFu;
     float cr, cg, cb, ca; corHex(c, &cr, &cg, &cb, &ca);
@@ -1136,17 +1131,17 @@ static void cabecalho(int comMenu, float a) {
   // Movimento: disco de vidro a esquerda da ilha do relogio.
   GfxRect m = { xIlha - 17.0f - 56.0f, 34.0f, 56.0f, 56.0f };
   int mf = area == F_NAV && navFoco == 4 && vista == V_INICIO;
-  if (mf) cor(m, 0.5f, 0xF4F5F7FFu, a);
-  else { if (ajustes_vidro()) gfx_vidro_chip(m, 0.5f, 0.0f, a); cor(m, 0.5f, 0x0E0F12CCu, a); }
-  if (reduzLocal) gfx_anel(m, 0.5f, 2.0f, 0.66f, 0.86f, 1.0f, a);
-  { unsigned c = mf ? 0x0B0C0EFFu : 0xF3F2EFFFu; float cr, cg, cb, ca; corHex(c, &cr, &cg, &cb, &ca);
+  if (mf) cor(m, 0.5f, NV_C_HOME21_C_F4F5F7FF, a);
+  else { if (ajustes_vidro()) gfx_vidro_chip(m, 0.5f, 0.0f, a); cor(m, 0.5f, NV_C_GLASS_ISLAND, a); }
+  if (reduzLocal) gfx_anel(m, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_HOME21_C_A8DBFF), a);
+  { unsigned c = mf ? NV_C_GLASS_BG : NV_C_GLASS_FG; float cr, cg, cb, ca; corHex(c, &cr, &cg, &cb, &ca);
     gfx_icone((GfxRect){ m.x + 17.0f, m.y + 17.0f, 22.0f, 22.0f }, "aj_sliders-horizontal", cr, cg, cb, a); }
 }
 
 static void capa(const CatItem *c, GfxRect r, int sel, int ativa, float a) {
   float raio = 19.0f / r.w;
   if (sel) {
-    gfx_sombra_caixa(r, 19.0f, 0, 12.0f, 32.0f, 0x00000066u);
+    gfx_sombra_caixa(r, 19.0f, 0, 12.0f, 32.0f, NV_C_HOME21_C_00000066);
     GfxRect anel = { r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f };
     cor(anel, 23.0f / anel.w, 0xFFFFFFFFu, a);
   }
@@ -1155,7 +1150,7 @@ static void capa(const CatItem *c, GfxRect r, int sel, int ativa, float a) {
   if (ehSalvo(c)) {
     GfxRect st = { r.x + r.w - 9.0f - 40.0f, r.y + 9.0f, 40.0f, 37.0f };
     if (ajustes_vidro()) gfx_vidro_chip(st, 12.0f / 37.0f, 0.0f, a);
-    cor(st, 12.0f / 37.0f, 0x0E0F12CCu, a);
+    cor(st, 12.0f / 37.0f, NV_C_GLASS_ISLAND, a);
     gfx_icone((GfxRect){ st.x + 9.0f, st.y + 7.5f, 22.0f, 22.0f }, "aj_check", 1, 1, 1, a);
   }
 }
@@ -1168,7 +1163,7 @@ static void fileira(const char *titulo, float topo, float a, int esconderAtual) 
   float bx = PA_DIR - 122.0f;
   float tw = textoW(TXT_PA_CONT, cont);
   linha(TXT_PA_CONT, cont, bx - 16.0f - tw, cy, 0xDFE6F0FFu, a);
-  cor((GfxRect){ bx, cy - 2.0f, 122.0f, 4.0f }, 0.5f, 0xFFFFFF2Bu, a);
+  cor((GfxRect){ bx, cy - 2.0f, 122.0f, 4.0f }, 0.5f, NV_C_HOME21_C_FFFFFF2B, a);
   float tom[3], noite[3]; tomDe(atual(NULL), tom, noite);
   if (lista.n) gfx_cor((GfxRect){ bx, cy - 2.0f, 122.0f * (lista.pos + 1) / lista.n, 4.0f }, 0.5f, tom[0], tom[1], tom[2], a);
   float y = topo + 42.0f + 29.0f;
@@ -1215,7 +1210,7 @@ static void destaque(const CatItem *c, float a, float dy) {
   partes[np++] = c->titulo; if (ano[0]) partes[np++] = ano;
   if (dur[0]) partes[np++] = dur; if (gen[0]) partes[np++] = gen;
   for (int i = 0; i < np; i++) {
-    if (i) { cor((GfxRect){ x + 19.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, 0xBCC5D3FFu, a); x += 43.0f; }
+    if (i) { cor((GfxRect){ x + 19.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, NV_C_HOME21_C_BCC5D3FF, a); x += 43.0f; }
     x += linhaCorta(TXT_PA_META, partes[i], x, cy, 600.0f, 0xE4E8EFFFu, a);
   }
   snprintf(meta, sizeof meta, "%s", c->sinopse);
@@ -1258,7 +1253,7 @@ static void ponte(float a) {
   for (int k = 0; k < 2; k++) {
     const CatItem *c = lado[k];
     GfxRect img = { k == 0 ? PA_X : PA_DIR - 208.0f, y, 208.0f, 312.0f };
-    gfx_sombra_caixa(img, 17.0f, 0, 12.0f, 40.0f, 0x00000077u);
+    gfx_sombra_caixa(img, 17.0f, 0, 12.0f, 40.0f, NV_C_HOME21_C_00000077);
     imagem(capaUrl(c), img, 17.0f / 208.0f, a, 220.0f);
     char l1[64] = "", dur[32];
     duracaoTxt(minutosDe(c), dur, sizeof dur);
@@ -1329,7 +1324,7 @@ static void metaPontos(TxtEstilo e, const char **partes, int np, float x, float 
   int feitas = 0;
   for (int i = 0; i < np; i++) {
     if (!partes[i] || !partes[i][0]) continue;
-    if (feitas++) { cor((GfxRect){ x + 19.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, 0xBCC5D3FFu, a); x += 43.0f; }
+    if (feitas++) { cor((GfxRect){ x + 19.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, NV_C_HOME21_C_BCC5D3FF, a); x += 43.0f; }
     x += linhaCorta(e, partes[i], x, cy, 600.0f, 0xE4E8EFFFu, a);
   }
 }
@@ -1348,7 +1343,7 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
   gfx_sense_fluxo((GfxRect){ x + 1.0f, 175.0f + y, 34.0f, 34.0f }, 17.0f, 0.0f, 5, a);
   float w = textoW(TXT_PA_H2, i18n("Sense"));
   linha(TXT_PA_H2, i18n("Sense"), x + 49.0f, 192.0f + y, 0xF3F2EFFFu, a);
-  cor((GfxRect){ x + 49.0f + w + 17.0f, 180.0f + y, 1.0f, 24.0f }, 0, 0xFFFFFF40u, a);
+  cor((GfxRect){ x + 49.0f + w + 17.0f, 180.0f + y, 1.0f, 24.0f }, 0, NV_C_FLOW00_PROGRESS_TRACK, a);
   char sr[40];
   snprintf(sr, sizeof sr, i18n("Sorteio %d"), sorteio);
   linha(TXT_PA_BOT, sr, x + 49.0f + w + 35.0f, 192.0f + y, 0xF3F2EFA8u, a);
@@ -1374,7 +1369,7 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
     linha(TXT_PA_META, gl, sx, cy, 0xF3F2EFFFu, a); sx += textoW(TXT_PA_META, gl);
     int nn = mixNovidades();
     if (sorteio > 1 && nn > 0) {
-      cor((GfxRect){ sx + 20.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, 0x8994A6FFu, a); sx += 45.0f;
+      cor((GfxRect){ sx + 20.0f, cy - 2.5f, 5.0f, 5.0f }, 0.5f, NV_C_HOME21_C_8994A6FF, a); sx += 45.0f;
       snprintf(nb, sizeof nb, "%d", nn);
       linha(TXT_PA_FIO, nb, sx, cy, 0xF3F2EFFFu, a); sx += textoW(TXT_PA_FIO, nb) + 12.0f;
       linha(TXT_PA_META, nn == 1 ? i18n("novidade") : i18n("novidades"), sx, cy, 0xF3F2EFFFu, a);
@@ -1396,9 +1391,9 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
       int f = area == F_ACAO && acaoFoco == i && vista == V_INICIO;
       if (i == 3 && !cabe) {
         GfxRect r = { bx, 513.0f + y, 60.0f, 60.0f };
-        if (f) { gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, 0x00000066u); cor(r, 0.5f, 0xF4F5F7FFu, a); }
-        else { if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a); cor(r, 0.5f, 0xFFFFFF14u, a); }
-        float cr, cg, cb, ca; corHex(f ? 0x0B0C0EFFu : 0xF3F2EFFFu, &cr, &cg, &cb, &ca);
+        if (f) { gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, NV_C_HOME21_C_00000066); cor(r, 0.5f, NV_C_HOME21_C_F4F5F7FF, a); }
+        else { if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a); cor(r, 0.5f, NV_C_GLASS_CHIP, a); }
+        float cr, cg, cb, ca; corHex(f ? NV_C_GLASS_BG : NV_C_GLASS_FG, &cr, &cg, &cb, &ca);
         gfx_icone((GfxRect){ bx + 19.0f, 513.0f + y + 19.0f, 22.0f, 22.0f }, ic[3], cr, cg, cb, a);
         continue;
       }
@@ -1407,7 +1402,7 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
     botaoFolga = 32.0f; }
   (void)idx;
   // Filme em foco
-  cor((GfxRect){ x, 627.0f + y, 630.0f, 1.0f }, 0, 0xFFFFFF30u, a);
+  cor((GfxRect){ x, 627.0f + y, 630.0f, 1.0f }, 0, NV_C_HOME21_C_FFFFFF30, a);
   linha(TXT_PA_CAP, i18n("Filme em foco"), x, 666.0f + y, 0xF3F2EFFFu, a);
   if (c) {
     float my;
@@ -1442,7 +1437,7 @@ static void mixTela(const CatItem *c, int idx, float a, float dy, int voando) {
       float nw = textoW(TXT_PA_NOVO, i18n("Novo")) + 24.0f;
       GfxRect nr = { r.x + 10.0f, r.y + 10.0f, nw, 32.0f };
       if (ajustes_vidro()) gfx_vidro_chip(nr, 8.0f / 32.0f, 0.0f, a);
-      cor(nr, 8.0f / 32.0f, 0x0E0F12CCu, a);
+      cor(nr, 8.0f / 32.0f, NV_C_GLASS_ISLAND, a);
       linha(TXT_PA_NOVO, i18n("Novo"), nr.x + 12.0f, nr.y + 16.0f, 0xF3F2EFFFu, a);
     }
     if (!k) continue;
@@ -1516,10 +1511,10 @@ static void qAcoes(float cx, float cy, float a) {
 
 static void qSeta(float cx, float cy, float d, int esq, int claro, float a) {
   GfxRect r = { cx - d * 0.5f, cy - d * 0.5f, d, d };
-  cor(r, 0.5f, claro ? 0xF3F6FFFFu : 0xFFFFFF1Cu, a);
-  float k = claro ? 0x10 / 255.0f : 1.0f;
+  cor(r, 0.5f, claro ? NV_C_HOME21_C_F3F6FFFF : NV_C_HOME21_C_FFFFFF1C, a);
+  float k = claro ? GFX_HEXBYTE_F(0x10) : 1.0f;
   gfx_icone((GfxRect){ cx - 15.0f, cy - 15.0f, 30.0f, 30.0f }, esq ? "aj_chevron-left" : "aj_chevron-right",
-            k, claro ? 0x14 / 255.0f : 1.0f, claro ? 0x1D / 255.0f : 1.0f, a);
+            k, claro ? GFX_HEXBYTE_F(0x14) : 1.0f, claro ? GFX_HEXBYTE_F(0x1D) : 1.0f, a);
 }
 
 // Digitos que deslizam (290 ms, 108% da celula) quando a opcao muda.
@@ -1559,22 +1554,22 @@ static void qRelogio(float cx, float cy, int contagem, float a) {
     if (u >= 1.0f) qArcT0 = 0;
   }
   GfxRect fundo = { cx - 219.5f, cy - 219.5f, 439.0f, 439.0f };
-  cor(fundo, 0.5f, 0x101520B0u, a);
+  cor(fundo, 0.5f, NV_C_HOME21_C_101520B0, a);
   gfx_anel(fundo, 0.5f, 9.0f, 1, 1, 1, 0.19f * a);
   for (int i = 0; i < 60; i++) {           // marcas: a cada 5 maior
     int g = i % 5 == 0;
     float w = g ? 4.0f : 2.0f, h = g ? 18.0f : 8.0f;
     gfx_girar((float)i * 6.0f * 3.14159265f / 180.0f, cx, cy);
-    cor((GfxRect){ cx - w * 0.5f, cy - 194.0f, w, h }, 0, g ? 0xFFFFFFBAu : 0xFFFFFF55u, a);
+    cor((GfxRect){ cx - w * 0.5f, cy - 194.0f, w, h }, 0, g ? NV_C_HOME21_C_FFFFFFBA : NV_C_HOME21_C_FFFFFF55, a);
     gfx_sem_girar();
   }
   gfx_arco((GfxRect){ cx - 220.0f, cy - 220.0f, 440.0f, 440.0f }, 10.0f, 0.0f, v / 180.0f,
-           0xC6 / 255.0f, 0xD6 / 255.0f, 1.0f, a);
+           GFX_HEXBYTE_F(0xC6), GFX_HEXBYTE_F(0xD6), 1.0f, a);
   float ang = v * 2.0f * 3.14159265f / 180.0f;
   float hx = cx + 215.0f * sinf(ang), hy = cy - 215.0f * cosf(ang);
   GfxRect m = { hx - 14.0f, hy - 14.0f, 28.0f, 28.0f };
   cor(m, 0.5f, 0xFFFFFFFFu, a);
-  gfx_anel(m, 0.5f, 4.0f, 0xA7 / 255.0f, 0xBB / 255.0f, 0xF7 / 255.0f, a);
+  gfx_anel(m, 0.5f, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_A7BBF7), a);
   char t[48];
   snprintf(t, sizeof t, contagem == 1 ? i18n("%d filme") : i18n("%d filmes"), contagem);
   float w = textoW(TXT_PA_Q25, t);
@@ -1623,13 +1618,13 @@ static void qLeque(float cx, float cy, float a) {
     if (i == qSel && qFoco == 0 && d < 0.5f)
       cor((GfxRect){ x - 10.0f, y - 10.0f, w + 20.0f, h + 20.0f }, 28.0f / (h + 20.0f), 0xFFFFFFFFu, a);
     if (i == qSel && qFoco == 0 && d < 0.5f)
-      cor((GfxRect){ x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f }, 23.0f / (h + 10.0f), 0x080B12FFu, a);
-    gfx_sombra_caixa(r, 18.0f, 0, 20.0f, 36.0f, 0x00000088u);
+      cor((GfxRect){ x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f }, 23.0f / (h + 10.0f), NV_C_HOME21_C_080B12, a);
+    gfx_sombra_caixa(r, 18.0f, 0, 20.0f, 36.0f, NV_C_HOME21_C_00000088);
     const char *url = capaUrl(f);
     GLuint t = url && url[0] ? tex_obter_larg(url, 240.0f) : 0;
     if (t) { gfx_tex_aspect_atual = tex_aspecto(url);
              gfx_rect(r, t, GFX_CARD, 0, 0, 0, 18.0f / w, luz, luz, luz, a); gfx_tex_aspect_atual = 0.0f; }
-    else cor(r, 18.0f / w, 0x202839FFu, a);
+    else cor(r, 18.0f / w, NV_C_HOME21_C_202839FF, a);
     gfx_sem_girar();
   }
   int claro = qFoco == 0;
@@ -1649,10 +1644,10 @@ static void qPassos(float y, float a) {
   float x = PA_X;
   const char *nomes[3] = { i18n("Dura\xc3\xa7\xc3\xa3o"), i18n("G\xc3\xaanero"), i18n("\xc3\x89poca") };
   for (int k = 0; k < 3; k++) {
-    if (k) { cor((GfxRect){ x + 11.0f, y - 1.0f, 54.0f, 2.0f }, 0, 0xFFFFFF40u, a); x += 76.0f; }
+    if (k) { cor((GfxRect){ x + 11.0f, y - 1.0f, 54.0f, 2.0f }, 0, NV_C_FLOW00_PROGRESS_TRACK, a); x += 76.0f; }
     int ativo_ = k == qIdx, feito = k < qIdx;
     GfxRect b = { x, y - 18.0f, 36.0f, 36.0f };
-    cor(b, 0.5f, ativo_ ? 0xD0DDFFFFu : 0xFFFFFF18u, a);
+    cor(b, 0.5f, ativo_ ? NV_C_HOME21_C_D0DDFFFF : NV_C_BIBLIO_LIGHT, a);
     if (feito) gfx_icone((GfxRect){ x + 7.0f, y - 11.0f, 22.0f, 22.0f }, "aj_check", 1, 1, 1, a);
     else { char nb[4]; snprintf(nb, sizeof nb, "%d", k + 1);
            float w = textoW(TXT_PA_KBD, nb);
@@ -1744,10 +1739,10 @@ static void quizTela(float a) {
 static void qResumo(float a) {
   GfxRect p = { 1920.0f - 85.0f - 495.0f, 185.0f, 495.0f, 64.0f + 27.0f + 3.0f * 52.0f };
   if (ajustes_vidro()) gfx_vidro_painel(p, 32.0f / p.h, 0.55f, a);
-  cor(p, 32.0f / p.h, 0x0E0F12CCu, a);
+  cor(p, 32.0f / p.h, NV_C_GLASS_ISLAND, a);
   gfx_anel(p, 32.0f / p.h, 1.0f, 1, 1, 1, 0.10f * a);
   float x = p.x + 36.0f, y = p.y + 32.0f + 13.0f;
-  gfx_icone((GfxRect){ x, y - 11.0f, 22.0f, 22.0f }, "aj_sparkle", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, a);
+  gfx_icone((GfxRect){ x, y - 11.0f, 22.0f, 22.0f }, "aj_sparkle", GFX_HEXBYTE_F(0xF3), GFX_HEXBYTE_F(0xF2), GFX_HEXBYTE_F(0xEF), a);
   linha(TXT_PA_KICK, i18n("Suas respostas"), x + 32.0f, y, 0xF3F2EFFFu, a);
   const char *nomes[3] = { i18n("Dura\xc3\xa7\xc3\xa3o"), i18n("G\xc3\xaanero"), i18n("\xc3\x89poca") };
   int f0[3]; memcpy(f0, qFeito, sizeof f0);
@@ -1844,7 +1839,7 @@ static void ficha(float a) {
     cr.x = vooDe.x + (vooPara.x - vooDe.x) * e; cr.y = vooDe.y + (vooPara.y - vooDe.y) * e;
     cr.w = vooDe.w + (vooPara.w - vooDe.w) * e; cr.h = vooDe.h + (vooPara.h - vooDe.h) * e;
   }
-  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, 0x000000AAu);
+  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, NV_C_HOME21_C_000000AA);
   imagem(capaUrl(c), cr, 22.0f / cr.w, a, 440.0f);
   // Historia
   float x = 585.0f, y = 163.0f, dy, al;
@@ -1892,7 +1887,7 @@ static void ficha(float a) {
       const CatItem *k = itemDe(cx.ids[i], NULL);
       if (!k || ligacao(c, k) != lg) continue;
       GfxRect r = { fx - 15.0f + nCl * 42.0f, ry, 57.0f, 85.0f };
-      cor((GfxRect){ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, 11.0f / 61.0f, 0x0C101BFFu, a * al);
+      cor((GfxRect){ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, 11.0f / 61.0f, NV_C_HOME21_C_0C101BFF, a * al);
       imagem(capaUrl(k), r, 9.0f / 57.0f, a * al, 80.0f);
       nCl++;
     }
@@ -1940,7 +1935,7 @@ static void ficha(float a) {
 void paraagora_desenhar(Uint32 agora) {
   (void)agora;
   if (!ativo) return;
-  cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, 0x080B12FFu, 1.0f);
+  cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, NV_C_HOME21_C_080B12, 1.0f);
   if (vista == V_QUIZ) { quizTela(1.0f); return; }
   if (vista == V_FICHA) { ficha(1.0f); return; }
   inicio(1.0f);

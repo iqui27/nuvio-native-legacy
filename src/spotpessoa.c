@@ -26,6 +26,7 @@ static char querido[SPP_TERMO];     // o que o campo tem agora (normalizado)
 static unsigned queridoDesde;
 static char emVoo[SPP_TERMO];
 static int  fioVivo, disparos;
+static int  termoMudou, falhou;
 static char *(*baixarTeste)(const char *url);
 
 // --- leitura ------------------------------------------------------------------
@@ -104,6 +105,16 @@ static void codificar(const char *s, char *dst, size_t cap) {
   dst[z] = 0;
 }
 
+// Com a trava. Uma falha antiga nao bloqueia uma nova edicao do mesmo termo.
+static void concluir(int erro) {
+  if (erro && !termoMudou) {
+    falhou = 1;
+    geracao++;
+  }
+  emVoo[0] = 0;
+  fioVivo = 0;
+}
+
 static void *fio(void *arg) {
   char termo[SPP_TERMO], url[700], enc[300], *corpo;
   const char *chave = desc_chave_tmdb();
@@ -131,8 +142,7 @@ static void *fio(void *arg) {
     r->uso = ++relogioUso;
     geracao++;
   }
-  emVoo[0] = 0;
-  fioVivo = 0;
+  concluir(n < 0);
   pthread_mutex_unlock(&trava);
   printf("[spotlight] pessoas tmdb: %d\n", n);
   fflush(stdout);
@@ -143,27 +153,31 @@ void spotpessoa_pedir(const char *termo, unsigned agora) {
   char t[SPP_TERMO];
   busca_normalizar(termo ? termo : "", t, sizeof t);
   pthread_mutex_lock(&trava);
-  if (strcmp(t, querido)) { snprintf(querido, sizeof querido, "%s", t); queridoDesde = agora; }
+  if (strcmp(t, querido)) {
+    snprintf(querido, sizeof querido, "%s", t);
+    queridoDesde = agora;
+    termoMudou = 1;
+    falhou = 0;
+  }
   pthread_mutex_unlock(&trava);
 }
 
 void spotpessoa_atualizar(unsigned agora) {
   pthread_t t;
   pthread_mutex_lock(&trava);
-  if (fioVivo || busca_codepoints(querido) < SPP_MIN_CP || agora - queridoDesde < SPP_ESPERA_MS ||
+  if (fioVivo || falhou || busca_codepoints(querido) < SPP_MIN_CP || agora - queridoDesde < SPP_ESPERA_MS ||
       achar(querido) || (!desc_chave_tmdb()[0] && !baixarTeste)) {
     pthread_mutex_unlock(&trava);
     return;
   }
   snprintf(emVoo, sizeof emVoo, "%s", querido);
+  termoMudou = 0;
   fioVivo = 1;
   disparos++;
   pthread_mutex_unlock(&trava);
   if (pthread_create(&t, NULL, fio, NULL) != 0) {
     pthread_mutex_lock(&trava);
-    fioVivo = 0; emVoo[0] = 0;
-    // sem fio: a mesma espera antes de tentar de novo, nao um pedido por quadro
-    queridoDesde = agora;
+    concluir(1);
     pthread_mutex_unlock(&trava);
   } else pthread_detach(t);
 }
@@ -176,6 +190,7 @@ int spotpessoa_n(const char *termo) {
   pthread_mutex_lock(&trava);
   r = achar(t);
   n = r ? r->n : -1;
+  if (!r && falhou && !strcmp(t, querido)) n = SPP_FALHOU;
   if (r) r->uso = ++relogioUso;
   pthread_mutex_unlock(&trava);
   return n;

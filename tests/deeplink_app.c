@@ -34,6 +34,18 @@ static int detail_aberto(void) { return detail; }
 static void detail_fechar_seco(void) { detail = 0; }
 static int spainel_aberto(void) { return 0; }
 static void spainel_fechar(void) {}
+static int ctx_aberto(void) { return 0; }
+static void ctx_abrir_sessao(void) {}
+static int menu_aberto(void) { return 0; }
+static void menu_fechar(void) {}
+static int vertudo_aberta(void) { return 0; }
+static void vertudo_fechar_seco(void) {}
+static int spot_aberto(void) { return 0; }
+static void spot_fechar(void) {}
+static int farolcompara_aberto(void) { return 0; }
+static void farolcompara_fechar(void) {}
+static int resolver_aberto(void) { return 0; }
+static void resolver_fechar(void) {}
 static void trocarTela(int t) { (void)t; }
 static void menu_definir_destino(int t) { (void)t; }
 static void busca_definir_consulta(const char *s) { (void)s; }
@@ -115,5 +127,17 @@ int main(int argc, char **argv) {
     assert(requested == (series ? 1 : 2) && imdbPedido == 1);
     items[1].tipo = "series";
   }
+
+  // Cold start: a link posted while the profile chooser is up stays queued and
+  // is delivered when that screen closes. This exercises the real dispatch body.
+  deeplink_postar("nuvio-legacy://play/movie/603");
+  count = 3; opened = -1; played = requested = detail = busy = 0;
+  tela = TELA_ESCOLHA_PERFIL;
+  dispatch();
+  assert(opened == -1 && played == 0 && requested == 0);
+  tela = TELA_BUSCA;
+  dispatch();
+  assert(opened == 2 && played == 1);
+  assert(!deeplink_pegar(&replacement));
   return 0;
 }

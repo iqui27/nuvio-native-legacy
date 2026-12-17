@@ -6,6 +6,8 @@
 #include "assrender.h"   // assrender_fios_ambiente (webOS, new subtitle engine)
 #include "swapint.h"
 #include "quadroc.h"
+#include "anim.h"
+#include "animdt.h"
 #include "streams.h"
 #ifdef NV_DTS_DEBUG
 #include "dts/dts_engine.h"
@@ -78,6 +80,7 @@
 #include "arteescolha.h"
 #include "artereserva.h"
 #include "trailerapple.h"
+#include "traileryt.h"
 #include "home.h"
 #include "homeestado.h"
 #include "text.h"
@@ -1999,6 +2002,9 @@ int main(int argc, char **argv) {
   artehero_definir_escolha(arteesc_fundo, arteesc_logo);
   // Fonte "Apple TV" do destaque: a arte-chave que a busca do trailer traz.
   arte_fonte_definir_apple(trailerapple_arte);
+  // Local YouTube trailer resolver (Vetro trailer-resolver shard on port 8102).
+  traileryt_registrar();
+  traileryt_sondar();
   // A conta vem ANTES da UI: app_iniciar decide entre abrir na home e abrir no
   // login, e para decidir ele precisa saber se ha sessao gravada. (dados_iniciar
   // ja rodou la em cima, antes da janela — ver a nota do 4K.)
@@ -2451,6 +2457,10 @@ int main(int argc, char **argv) {
     // varios segundos e uma animacao daria um salto. Piso nao existe mais —
     // quadro curto tem de ser um dt curto.
     Uint64 cQuadro = SDL_GetPerformanceCounter();
+    { static Uint64 animQuadroUlt;
+      anim_dt_quadro = anim_dt_contador(cQuadro, animQuadroUlt, perFreq, 0.1f);
+      animQuadroUlt = cQuadro;
+      anim_quadro_id++; }
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
     perfTvFrame(agora, dtms);

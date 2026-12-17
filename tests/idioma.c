@@ -14,6 +14,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "comentordem.h"
+#include "fluxo09_c5_idioma_casos.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -74,18 +75,32 @@ static void varredura(void) {
   size_t i, k, n = sizeof CHAVES / sizeof *CHAVES;
   // Todos menos o portugues (que devolve a propria chave): o ingles e os 28 de tabela.
   for (k = 1; k < IDIOMA_N; k++) {
+    size_t aliases = 0;
     lg = (int)k;
     for (i = 0; i < n; i++) {
       const char *r = i18n(CHAVES[i].pt);
       char mk[128], mr[128];
       if (!r) { printf("FALHOU: idioma %d sem traducao de \"%s\"\n", lg, CHAVES[i].pt); falhas++; continue; }
       if (!*r) r = CHAVES[i].en;   // untranslated table rows use English
-      if (lg == IDIOMA_EN && strcmp(r, CHAVES[i].en) != 0) {
-        printf("FALHOU: en de \"%s\" -> \"%s\"\n", CHAVES[i].pt, r); falhas++; }
+      const char *esperado = lg == IDIOMA_EN ? CHAVES[i].en : NULL;
+      if (strstr(CHAVES[i].pt, "Farol")) {
+        for (size_t j = 0; j < sizeof casos / sizeof *casos; j++) {
+          if (strcmp(CHAVES[i].pt, casos[j].legado)) continue;
+          aliases++;
+          esperado = i18n(casos[j].pt);
+          break;
+        }
+      }
+      if (esperado && strcmp(r, esperado) != 0) {
+        printf("FALHOU: idioma %d de \"%s\" -> \"%s\"\n", lg, CHAVES[i].pt, r); falhas++; }
       marcadores(CHAVES[i].pt, mk, sizeof mk); marcadores(r, mr, sizeof mr);
       if (strcmp(mk, mr) != 0 || quebras(CHAVES[i].pt) != quebras(r)) {
         printf("FALHOU: marcadores/quebras de \"%s\" no idioma %d: \"%s\"\n", CHAVES[i].pt, lg, r); falhas++; }
       if (falhas > 30) return;
+    }
+    if (aliases != 22) {
+      printf("FALHOU: %zu aliases no idioma %d\n", aliases, lg);
+      falhas++;
     }
   }
 }
@@ -384,7 +399,7 @@ int main(void) {
   // Codigo ISO do idioma da interface (compara com o `language` do Trakt).
   { static const char *ISO[] = { "pt", "en", "ro", "uk", "ru", "fr", "de", "es",
       "it", "nl", "pl", "tr", "pt", "sv", "da", "no", "cs", "sk", "sl", "hu", "lt",
-      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar" };
+      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar", "ca" };
     _Static_assert(sizeof ISO / sizeof *ISO == IDIOMA_N, "um ISO por IDIOMA_*");
     int i;
     for (i = 0; i < IDIOMA_N; i++)

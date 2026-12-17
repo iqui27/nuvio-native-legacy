@@ -337,6 +337,7 @@ typedef enum {
 #define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
 #define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
 #define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
+#define GFX_HEXBYTE_F(v) ((float)(v) / 255.0f)
 
 typedef struct {
   float x, y, w, h;
@@ -583,6 +584,9 @@ void gfx_encerrar(void);
 // repetidos. Quem binda ou destroi textura POR FORA dele precisa avisar:
 // passe o nome destruido, ou 0 para "esqueca tudo" (apos um upload).
 void gfx_tex_esquecer(GLuint tex);
+GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba);
+void   gfx_tex_rgba_destruir(GLuint tex);
+unsigned gfx_ctx_geracao(void);
 
 // Desenha um retangulo. `foco` 0..1 controla especular/sombra; `parx/pary`
 // so deslocam a luz; a arte nunca e cortada nem deslocada (#176); `raio` em fracao do menor lado.

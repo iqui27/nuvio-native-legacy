@@ -86,8 +86,18 @@ void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, siz
 // Posicao confiavel para preparar o Android: registro com duracao conhecida,
 // coerente com o percentual escolhido. Zero mantem a retomada normal depois
 // da duracao real; metadados/reservas nao servem para converter percentual.
+#define PLAYER_RETOMAR_MIN_SEG 120.0
 double player_regra_retomada_inicial(double posSalva, double durSalva,
                                      int percentual, int concluido);
+// F11-25 (P8): exibe Pergunta W1WJJ ("Retomar" / "Do inicio") somente quando
+// assistido > 2:00 (> 120 s) e antes de "concluido", respeitando reassistida,
+// Minha Noite, partes e Assistir Juntos. <= 120 s inicia direto do comeco.
+int player_regra_perguntar_retomar(double posSalva, double durSalva,
+                                   int percentual, int concluido,
+                                   int semRetomada, int passiva,
+                                   int partes, int juntos);
+int  player_retomar_pergunta_aberta(void);
+void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.
 int player_precarregar_fonte(int indiceCatalogo, int temporada, int episodio,
@@ -104,6 +114,7 @@ void player_aprender_creditos(void);
 int player_indice(void);
 const char *player_linha_episodio(void);
 int player_pediu_fontes(void);
+int player_pediu_sense(void);
 // FAROL (#21): acao do botao primario do cartao de erro delegada ao app
 // (debrid, enviar registro, tentar de novo). Devolve FAROL_A_* ou 0 e zera.
 int player_pediu_farol_acao(void);
@@ -329,6 +340,10 @@ int  player_quer_sair(void);  // 1 assim que o Back foi apertado
 void player_encerrar(void);
 // 1 uma vez se a ultima saida marcou o titulo como visto (aviso das Conquistas).
 int player_saiu_visto(void);
+// 1 se a sessao atual atingiu o criterio real de conclusao assistida (nao mero seek).
+int player_concluiu_assistido(void);
+// Duck de audio (-12 dB -> 0 dB) da celebracao Platina (Decisao #6).
+void player_duck_conquista(float db);
 // Manual source replacement saves resume position without marking watched.
 void player_encerrar_fonte(void);
 // VOD na ilha: pausa antecipada durante a saida, conserva somente com ack,

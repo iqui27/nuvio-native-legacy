@@ -41,6 +41,11 @@
 #define LST_FIX_MAX  24
 // Context-menu batch size. Simkl list storage grows with its full response.
 #define LST_ITENS_MAX 120
+// Limite completo da descricao no Trakt (B5-03): LstLista.descricao[192] fica
+// intacto para nao estourar a pilha de 128 KB em TV; o texto completo vive em
+// tabela lateral dedicada em listas.c (500 codepoints UTF-8 <= 2000 bytes + '\0').
+#define LST_DESC_CHARS_MAX 500
+#define LST_DESC_BYTES_MAX 2001
 
 typedef enum { LST_TRAKT = 0, LST_SIMKL, LST_NUVIO, LST_SERVIDOR, LST_MDB, LST_FONTE_N } LstFonte;
 
@@ -138,6 +143,9 @@ int  lst_n_fixadas(void);
 const LstLista *lst_lista(int i);
 // Espelha uma descricao confirmada pelo Trakt nas tabelas em memoria.
 void lst_descricao_atualizar(long traktId, const char *descricao);
+// Copia a descricao completa (ate LST_DESC_CHARS_MAX codepoints UTF-8) da
+// tabela lateral Trakt para `dst`. Devolve 1 quando encontrada, 0 se ausente.
+int  lst_descricao_completa(long traktId, char *dst, size_t n);
 void lst_nome_atualizar(long traktId, const char *titulo);
 void lst_privacidade_atualizar(long traktId, int privada);
 void lst_remover_local(long traktId);
@@ -187,6 +195,9 @@ int  lst_ordem_mover(int de, int para);
 // Os ids das ENTRADAS (DescItemLista.itemId) na ordem que a tela mostra, para
 // lstesc_ordenar. 0 quando algum item nao tem id ou nao cabe em `max`.
 int  lst_ordem_ids(long *ids, int max);
+// Aplica na UI a permutacao completa de `ids` (DescItemLista.itemId) sem
+// enviar a rede: usado pela reordenacao transacional (Ordem06) em B4-06.
+void lst_ordem_aplicar(const long *ids, int n);
 // https://trakt.tv/users/<autor>/lists/<slug>; 0 quando a lista e privada, nao e
 // do Trakt ou faltam os slugs.
 int  lst_url_publica(const LstLista *l, char *dst, size_t n);

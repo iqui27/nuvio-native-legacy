@@ -21,6 +21,8 @@ static int mockEnvio(const char *metodo, const char *url, const char *corpo, cha
   return envStatus;
 }
 
+static Uint32 testClockMs = 1000u;
+
 static void keyEvRep(Uint32 type, SDL_Keycode sym, Uint8 repeat) {
   SDL_Event e = {0};
   e.type = type;
@@ -33,6 +35,11 @@ static void keyEv(Uint32 type, SDL_Keycode sym) {
   keyEvRep(type, sym, 0);
 }
 
+static void keyPress(SDL_Keycode sym) {
+  keyEv(SDL_KEYDOWN, sym);
+  keyEv(SDL_KEYUP, sym);
+}
+
 static void ctxKey(Uint32 type, SDL_Keycode sym) {
   SDL_Event e = {0};
   e.type = type;
@@ -41,7 +48,19 @@ static void ctxKey(Uint32 type, SDL_Keycode sym) {
 }
 
 static void tickBib(int steps) {
-  for (int i = 0; i < steps; i++) biblioteca_atualizar(1.0f / 60.0f, 1000u + (Uint32)i * 16u);
+  for (int i = 0; i < steps; i++) {
+    testClockMs += 16u;
+    biblioteca_atualizar(1.0f / 60.0f, testClockMs);
+  }
+}
+
+static void advanceMs(Uint32 ms) {
+  Uint32 alvo = testClockMs + ms;
+  while (testClockMs < alvo) {
+    Uint32 passo = (alvo - testClockMs) > 16u ? 16u : (alvo - testClockMs);
+    testClockMs += passo;
+    biblioteca_atualizar((float)passo / 1000.0f, testClockMs);
+  }
 }
 
 static void seedMockItems(void) {
@@ -157,7 +176,7 @@ static void testShareAndOptionsModals(void) {
   temAberta = 0;
   remapear(0);
 
-  // Open Share via ctxmenu on private list #0 (bQDPy)
+  // Open Share via ctxmenu on private list #0 (bQDPy / Modal06)
   ctxListaIdx = 0;
   ctx_abrir_lista(lst_lista(0), (GfxRect){0, 0, 100, 100}, NULL);
   ctxKey(SDL_KEYUP, SDLK_RETURN);
@@ -166,12 +185,22 @@ static void testShareAndOptionsModals(void) {
   tickBib(2);
   assert(compartilha == 1 && compartilhaPrivada == 1 && compartilhaSel == 0);
 
-  // Pressing Esc/Cancel leaves list private with 0 requests
+  // Modal06 200 ms entry lock: <200 ms blocks Right and OK (0 requests, stays open)
   envCalls = 0;
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
-  assert(compartilha == 0 && envCalls == 0);
+  advanceMs(100);
+  keyPress(SDLK_RIGHT);
+  assert(compartilha == 1 && compartilhaSel == 0);
+  keyPress(SDLK_RETURN);
+  assert(compartilha == 1 && envCalls == 0);
 
-  // Reopen Share -> Right (Make public) -> OK -> transitions automatically to QR modal (E5XM14)
+  // >=200 ms unlocks: OK on safe Cancel closes modal with 0 requests
+  advanceMs(120);
+  keyPress(SDLK_RETURN);
+  assert(compartilha == 0 && envCalls == 0);
+  advanceMs(180);
+  assert(!modal06Ativo);
+
+  // Reopen Share -> verify <200 ms lock -> wait >=200 ms -> Right (Make public) -> OK -> QR modal (E5XM14)
   ctxListaIdx = 0;
   ctx_abrir_lista(lst_lista(0), (GfxRect){0, 0, 100, 100}, NULL);
   ctxKey(SDL_KEYUP, SDLK_RETURN);
@@ -179,42 +208,59 @@ static void testShareAndOptionsModals(void) {
   ctxKey(SDL_KEYDOWN, SDLK_RETURN);
   tickBib(2);
   assert(compartilha == 1 && compartilhaPrivada == 1 && compartilhaSel == 0);
-  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
+  advanceMs(80);
+  keyPress(SDLK_RIGHT);
+  assert(compartilhaSel == 0);
+  advanceMs(140);
+  keyPress(SDLK_RIGHT);
   assert(compartilhaSel == 1);
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
-  assert(compartilha == 0 && compartilhaAposPub == 1 && escrevendo == 1);
+  keyPress(SDLK_RETURN);
+  assert(compartilha == 1 && modal06.pendente == PUBLICAR06 && escrevendo == 1);
+  assert(urlLista[0] == 0);
   lstesc_teste_esperar();
   assert(envCalls == 1 && strcmp(envMetodo, "PUT") == 0);
   assert(strcmp(envUrl, "https://api.trakt.tv/users/me/lists/101") == 0);
   assert(strcmp(envCorpo, "{\"privacy\":\"public\"}") == 0);
   tickBib(2);
-  assert(compartilha == 1 && compartilhaPrivada == 0);
+  assert(compartilha == 1 && compartilhaPrivada == 0 && compartilhaSel == 0);
   assert(strcmp(urlLista, "https://trakt.tv/lists/101") == 0);
   assert(lst_lista(0) && lst_lista(0)->privada == 0);
-  // F06L2-05: QR modal E5XM14 must ignore D-pad arrows and repeat Enter, closing only on OK/Back.
-  keyEv(SDL_KEYDOWN, SDLK_UP);
+  // F06L2-05 + Modal06: <200 ms blocks OK after transition; UP/DOWN/repeat Enter ignored;
+  // after >=200 ms, OK on Close (sel==0) and Back/Esc close cleanly.
+  advanceMs(80);
+  keyPress(SDLK_RETURN);
   assert(compartilha == 1);
-  keyEv(SDL_KEYDOWN, SDLK_DOWN);
+  advanceMs(140);
+  keyPress(SDLK_UP);
   assert(compartilha == 1);
-  keyEv(SDL_KEYDOWN, SDLK_LEFT);
+  keyPress(SDLK_DOWN);
   assert(compartilha == 1);
-  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
-  assert(compartilha == 1);
+  keyPress(SDLK_LEFT);
+  assert(compartilha == 1 && compartilhaSel == 0);
+  keyPress(SDLK_RIGHT);
+  assert(compartilha == 1 && compartilhaSel == 1);
+  keyPress(SDLK_LEFT);
+  assert(compartilha == 1 && compartilhaSel == 0);
   keyEvRep(SDL_KEYDOWN, SDLK_RETURN, 1);
   assert(compartilha == 1);
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
+  keyPress(SDLK_RETURN);
   assert(compartilha == 0);
+  advanceMs(180);
+  assert(!modal06Ativo);
   abrirCompartilharLista(lst_lista(0), 0);
   assert(compartilha == 1 && compartilhaPrivada == 0);
-  keyEv(SDL_KEYDOWN, SDLK_LEFT);
-  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
+  advanceMs(220);
+  keyPress(SDLK_LEFT);
+  keyPress(SDLK_RIGHT);
   assert(compartilha == 1);
-  keyEv(SDL_KEYDOWN, SDLK_ESCAPE);
+  keyPress(SDLK_ESCAPE);
   assert(compartilha == 0);
+  advanceMs(180);
   abrirCompartilharLista(lst_lista(0), 0);
   assert(compartilha == 1 && compartilhaPrivada == 0);
-  keyEv(SDL_KEYDOWN, SDLK_AC_BACK);
+  keyPress(SDLK_AC_BACK);
   assert(compartilha == 0);
+  advanceMs(180);
 
   // Open List Options (j8erx) directly from grid (!temAberta)
   envCalls = 0;
@@ -273,32 +319,48 @@ static void testShareAndOptionsModals(void) {
   fecharAberta();
   assert(!temAberta);
 
-  // Option 4: Delete opens Xg8i9 with Cancel focused by default (sel == 0)
+  // Option 4: Delete opens Xg8i9 (Modal06 EXCLUIR06) with Cancel focused by default (sel == 0)
   LstLista alvo = *lst_lista(0);
   lst_alternar_fixada(&alvo);
   assert(lst_fixada(&alvo));
   abrirOpcoesLista(lst_lista(0), 0);
-  for (int i = 0; i < 4; i++) keyEv(SDL_KEYDOWN, SDLK_DOWN);
+  for (int i = 0; i < 4; i++) keyPress(SDLK_DOWN);
   assert(opcoesListaSel == 4);
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
+  keyPress(SDLK_RETURN);
   assert(opcoesLista == 0 && apagarConfirm == 1 && apagarConfirmSel == 0);
   int callsBeforeCancel = envCalls;
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
+  // Destructive 200 ms lock: <200 ms blocks Right and OK
+  advanceMs(100);
+  keyPress(SDLK_RIGHT);
+  assert(apagarConfirm == 1 && apagarConfirmSel == 0);
+  keyPress(SDLK_RETURN);
+  assert(apagarConfirm == 1 && envCalls == callsBeforeCancel);
+  // >=200 ms unlocks Cancel -> closes with 0 DELETE calls
+  advanceMs(120);
+  keyPress(SDLK_RETURN);
   assert(apagarConfirm == 0 && envCalls == callsBeforeCancel);
+  advanceMs(180);
+  assert(!modal06Ativo);
 
-  // Confirm delete (RIGHT -> OK)
+  // Confirm delete: <200 ms blocked -> wait >=200 ms -> RIGHT -> OK -> DELETE
   abrirConfirmApagar(lst_lista(0), 0);
   assert(apagarConfirm == 1 && apagarConfirmSel == 0);
-  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
+  advanceMs(100);
+  keyPress(SDLK_RIGHT);
+  assert(apagarConfirmSel == 0);
+  advanceMs(120);
+  keyPress(SDLK_RIGHT);
   assert(apagarConfirmSel == 1);
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
-  assert(apagarConfirm == 0 && escrevendo == 1);
+  keyPress(SDLK_RETURN);
+  assert(apagarConfirm == 1 && modal06.pendente == APAGAR06 && escrevendo == 1);
   lstesc_teste_esperar();
   assert(strcmp(envMetodo, "DELETE") == 0);
   assert(strcmp(envUrl, "https://api.trakt.tv/users/me/lists/101") == 0);
   trakt_esquecer();
   tickBib(2);
-  assert(lst_n() == 0 && !lst_fixada(&alvo));
+  assert(apagarConfirm == 0);
+  advanceMs(180);
+  assert(!modal06Ativo && lst_n() == 0 && !lst_fixada(&alvo));
   puts("  [ok] bQDPy -> E5XM14, j8erx, and Xg8i9 modals");
 }
 
@@ -329,22 +391,31 @@ static void testDevinRegressions(void) {
   keyEv(SDL_KEYDOWN, SDLK_UP);
   assert(estadoFoco == 1 && foco.fileira == BIB_FIL_MODO);
 
-  // Devin Bug 3: ponteiroPicker("Buscar") while estadoFoco == 1 clears estadoFoco
+  // Devin Bug 3: B3-03 disconnected MDBList exposes 0 chips; on actionable empty
+  // search (LISTA_VAZIA_BUSCA), ponteiroPicker("Buscar") while estadoFoco == 1 clears estadoFoco.
   bibWatchlist = DESC_WATCHLIST_INATIVA;
+  listasPedirEm = 0;
   modo = MODO_LISTAS;
   fonte = FONTE_MDBLIST;
+  lst_pedir(LST_MDB);
   nCelulas = 0;
   totalModo = 0;
   remapear(0);
+  assert(bibNPicks() == 0);
+  fonte = FONTE_PUB;
+  snprintf(listaBusca, sizeof listaBusca, "nada-existe");
+  remapear(0);
+  assert(listaVazia() == LISTA_VAZIA_BUSCA && bibNPicks() == 1);
   estadoFoco = 1;
   foco.fileira = BIB_FIL_PICK;
   pickSel = 0;
-  ponteiroPicker(BIB_N_LISTA_TAB, 0);
-  assert(estadoFoco == 0 && pickSel == BIB_N_LISTA_TAB);
-  keyEv(SDL_KEYDOWN, SDLK_RETURN);
+  ponteiroPicker(0, 0);
+  assert(estadoFoco == 0 && pickSel == 0);
+  keyPress(SDLK_RETURN);
   assert(teclado_aberto() && tecPara == TEC_BUSCA);
-  keyEv(SDL_KEYDOWN, SDLK_ESCAPE);
+  keyPress(SDLK_ESCAPE);
   assert(!teclado_aberto());
+  listaBusca[0] = 0;
   puts("  [ok] Devin Review Bug 1 & Bug 3 regressions");
 }
 
@@ -382,7 +453,11 @@ static void testPolishRegressions(void) {
   // F06L2-04: ponteiroAcao and ponteiroCont clear estadoFoco.
   modo = MODO_LISTAS;
   temAberta = 1;
+  memset(&aberta, 0, sizeof aberta);
   aberta.fonte = LST_TRAKT;
+  aberta.propria = 1;
+  aberta.privada = 0;
+  abertaPropria = 1;
   estadoFoco = 1;
   ponteiroAcao(0, 0);
   assert(estadoFoco == 0 && foco.fileira == 0 && foco.coluna == 0 && focoCont == 0);
@@ -390,6 +465,7 @@ static void testPolishRegressions(void) {
   ponteiroCont(0, 0);
   assert(estadoFoco == 0 && foco.fileira == 0 && focoCont == 1);
   temAberta = 0;
+  abertaPropria = 0;
   estadoFoco = 0;
   puts("  [ok] F06L2-03 & F06L2-04 polish regressions");
 }

@@ -58,6 +58,8 @@ void aiopair_close(void) {}
 int aiopair_state(char *s, size_t n) { if (n) s[0] = 0; return AIOPAIR_WAITING; }
 int aiopair_expected_origin(char *o, size_t n) { snprintf(o, n, "%s", host); return o[0] != 0; }
 int aiopair_take(char *a, size_t n, char *o, size_t no) { (void)a; (void)n; (void)o; (void)no; return 0; }
+uint32_t aiopair_generation(void) { return 1u; }
+int aiopair_remaining_s(uint32_t agora) { (void)agora; return 270; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.851f; *g = 0.247f; *b = 0.710f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { ajustes_acento(r, g, b); return 0.071f; }
 void plrui_material(GfxRect r, float radius, int modal, float a) { (void)r; (void)radius; (void)modal; (void)a; }
@@ -137,6 +139,8 @@ float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, 
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 #undef ponteiro_alvo
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int b) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)b; }
 int stream_n(void) { return 0; }
@@ -180,6 +184,8 @@ const char *i18n(const char *s) { return s; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) { (void)t; (void)d; (void)m; (void)a; (void)i; }
 void teclado_mascarar(int v) { (void)v; }
 void teclado_tipo(int tipo) { (void)tipo; }
+void teclado_permitir_vazio(int permitir) { (void)permitir; }
+void teclado_segredo(int liga) { (void)liga; }
 int teclado_aberto(void) { return 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d, Uint32 a) { (void)d; (void)a; }
@@ -413,13 +419,10 @@ static void testR1Regressions(void) {
   snprintf(s.resultado[0].nome, sizeof s.resultado[0].nome, "MediaFusion 58 GB"); s.resultado[0].decisao = 2; s.resultado[0].rank = 1;
   s.resultado[1].decisao = 4;
 
-  // C1: hubTxtBruta and txtCor bake opaque alpha=255 in surface & pass modulated float alpha to txt_desenhar_alpha
+  // C1: hubTxtBruta bakes opaque alpha=255 in surface & passes modulated float alpha to txt_desenhar_alpha
   mockLocalFilter = 1;
   lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, NV_C_TEXT_PRIMARY, 0.25f, 0);
-  assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
-  lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
-  txtCor(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, aioTexto, 0.25f, 0);
   assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
 
   // C2 + C6: SAUDE monotonic IDs 0..3+histCount & PT date/metrics wording

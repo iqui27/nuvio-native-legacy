@@ -19,9 +19,9 @@ static const int PLATAFORMA[] = {
   AJ_BUFFER_NATIVE_CONNECTIONS, AJ_BUFFER_CONVERSION_CONNECTIONS, AJ_BUFFER_DADOS,
   AJ_RAM_OVERLAY, AJ_RAM_VERDE, AJ_BUFFER_RAM_REDUZ,  // webOS buffer/RAM diagnostics
   AJ_TV_HOME, AJ_PLAYER_EXTERNO, AJ_PLAYER_ANIME,     // Android (#501)
-  AJ_FONTE_PRECARREGAR, AJ_LEG_SYNC_AUDIO, AJ_LIMPAR_CACHE, AJ_TUNNELING, AJ_AFR, // Android
+  AJ_FONTE_PRECARREGAR, AJ_LEG_SYNC_AUDIO, AJ_LEG_SYNC_AUDIO_MOVEL, AJ_LIMPAR_CACHE, AJ_TUNNELING, AJ_AFR, // Android
   AJ_TRAILER_AUDIO,                                   // web (YouTube id)
-  AJ_TRAILER_ZOOM_TPK, AJ_AUDIO_OFFSET,               // .tpk
+  AJ_TRAILER_ZOOM_TPK, AJ_AUDIO_OFFSET, AJ_LEG_QUEIMAR,               // .tpk
   AJ_MIC_BUSCA,                                       // .tpk 6+ and .wgt
   AJ_LEG_ASS_PESO,                                       // libass builds
   AJ_MINIATURA_RES,                                   // Android, .tpk and webOS (#456)

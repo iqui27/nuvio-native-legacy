@@ -8,10 +8,26 @@
 // (SDL_GetTicks) UMA vez no arranque e o teste injetar um relogio falso.
 
 #include "farolanel.h"
+#include "senserede.h"
+#include "streamfit.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>
+
+// O anel também é ligado sozinho nas suítes de eventos e de player.
+// No ELF o extern fraco fica nulo sem o streamfit.c; no Mach-O símbolo
+// indefinido não liga, então vão stubs fracos que a definição forte cobre.
+#if defined(__APPLE__)
+__attribute__((weak)) uint64_t streamfit_agora_ms(void) { return 0; }
+__attribute__((weak)) void streamfit_foto(StreamfitFoto *out, uint64_t agora) {
+  (void)agora;
+  if (out) memset(out, 0, sizeof(*out));
+}
+#else
+extern __attribute__((weak)) uint64_t streamfit_agora_ms(void);
+extern __attribute__((weak)) void streamfit_foto(StreamfitFoto *out, uint64_t agora);
+#endif
 
 _Static_assert(sizeof(FarolEvento) <= 64, "FarolEvento tem de caber em 64 B");
 
@@ -20,6 +36,10 @@ static FarolEvento anel[FAROL_ANEL_N];
 static int esc;                  // slot da proxima gravacao
 static int qtd;                  // slots validos (0..FAROL_ANEL_N)
 static uint64_t seqTotal;        // contagem monotonica de eventos gravados
+
+// A rotação por outros eventos do Farol não encurta a série de paradas.
+static uint32_t redeParadas[FAROL_ANEL_N];
+static unsigned escParada, qtdParadas;
 
 static uint32_t agoraMsInterno(void) {
   struct timespec ts;
@@ -82,6 +102,11 @@ void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *t
   e->a = a;
   e->b = b;
   farolanel_token(tok, e->tok);
+  if (ev == FE_PARADO) {
+    redeParadas[escParada] = e->t_ms;
+    escParada = (escParada + 1) % FAROL_ANEL_N;
+    if (qtdParadas < FAROL_ANEL_N) qtdParadas++;
+  }
   esc = (esc + 1) % FAROL_ANEL_N;
   if (qtd < FAROL_ANEL_N) qtd++;
   seqTotal++;
@@ -160,10 +185,97 @@ int farolanel_contar(int ev, uint32_t janela_ms, uint32_t agora) {
   return n;
 }
 
+enum { REDE_BARRAS = 24, REDE_BARRA_MS = 5000,
+       REDE_JANELA_MS = REDE_BARRAS * REDE_BARRA_MS,
+       REDE_AMOSTRAS = REDE_JANELA_MS / 1000 + 1 };
+
+// Só o fio principal lê e grava as medianas. Guardar o instante medido
+// preserva observações que o Streamfit substitui, sem repetir a última taxa
+// em cada barra. Um slot por segundo, incluindo os dois extremos da janela.
+static struct {
+  uint64_t parede, rede;
+  uint32_t ultimoPasso;
+  struct { uint64_t quando; int kbps; } amostras[REDE_AMOSTRAS];
+} redeSense;
+
+static void redeAmostrar(uint32_t agora) {
+  if (!streamfit_agora_ms || !streamfit_foto) return;
+  if (redeSense.parede && agora - redeSense.ultimoPasso < REDE_BARRA_MS) return;
+
+  uint64_t parede = streamfit_agora_ms();
+  if (!parede) return;
+  StreamfitFoto foto;
+  streamfit_foto(&foto, parede);
+  if (foto.rede != redeSense.rede || parede < redeSense.parede)
+    memset(redeSense.amostras, 0, sizeof redeSense.amostras);
+  redeSense.parede = parede;
+  redeSense.rede = foto.rede;
+  redeSense.ultimoPasso = agora;
+
+  for (int i = 0; i < foto.n; i++) {
+    const StreamfitHost *h = &foto.hosts[i];
+    if (h->medidaMs > parede || parede - h->medidaMs > REDE_JANELA_MS) continue;
+    unsigned slot = (h->medidaMs / 1000) % REDE_AMOSTRAS;
+    if (h->medidaMs > redeSense.amostras[slot].quando ||
+        (h->medidaMs == redeSense.amostras[slot].quando &&
+         h->medianaKbps > redeSense.amostras[slot].kbps)) {
+      redeSense.amostras[slot].quando = h->medidaMs;
+      redeSense.amostras[slot].kbps = h->medianaKbps;
+    }
+  }
+}
+
+void sense_rede_passo(void) {
+  redeAmostrar(farolanel_agora_ms());
+}
+
+static unsigned redeBarra(unsigned desdeInicio) {
+  unsigned barra = desdeInicio / REDE_BARRA_MS;
+  return barra < REDE_BARRAS ? barra : REDE_BARRAS - 1;
+}
+
+void sense_rede_ler(SenseRede *out) {
+  if (!out) return;
+  *out = (SenseRede){.primeiroMs = -1};
+  uint32_t agora = farolanel_agora_ms();
+  redeAmostrar(agora);
+
+  // Streamfit usa relógio civil; as paradas usam o relógio monotônico do anel.
+  // Cada instante é convertido em idade apenas na respectiva base de tempo.
+  uint64_t parede = streamfit_agora_ms ? streamfit_agora_ms() : 0;
+  uint64_t escolhido[REDE_BARRAS] = {0};
+  if (parede && parede >= redeSense.parede) {
+    for (unsigned i = 0; i < REDE_AMOSTRAS; i++) {
+      uint64_t quando = redeSense.amostras[i].quando;
+      if (!quando || quando > parede || parede - quando > REDE_JANELA_MS) continue;
+      unsigned barra = redeBarra(REDE_JANELA_MS - (unsigned)(parede - quando));
+      if (quando <= escolhido[barra]) continue;
+      escolhido[barra] = quando;
+      out->mbps[barra] = (redeSense.amostras[i].kbps + 500) / 1000;
+    }
+  }
+
+  pthread_mutex_lock(&trava);
+  for (unsigned i = 0; i < qtdParadas; i++) {
+    unsigned slot = (escParada + FAROL_ANEL_N - qtdParadas + i) % FAROL_ANEL_N;
+    uint32_t idade = agora - redeParadas[slot];
+    if (idade > REDE_JANELA_MS) continue;
+    int desdeInicio = REDE_JANELA_MS - (int)idade;
+    out->pausas[redeBarra((unsigned)desdeInicio)]++;
+    out->paradas++;
+    if (out->primeiroMs < 0 || desdeInicio < out->primeiroMs)
+      out->primeiroMs = desdeInicio;
+  }
+  pthread_mutex_unlock(&trava);
+}
+
 void farolanel_zerar(void) {
   pthread_mutex_lock(&trava);
   memset(anel, 0, sizeof anel);
   esc = 0;
   qtd = 0;
+  memset(redeParadas, 0, sizeof redeParadas);
+  escParada = 0;
+  qtdParadas = 0;
   pthread_mutex_unlock(&trava);
 }

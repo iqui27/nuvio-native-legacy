@@ -51,6 +51,14 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "artereserva.h"
 #include "artefontes.h"
 #include "idbase.h"
+#include "idcanal.h"
+// Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
+// tabela de ids longos. Nos builds reais src/idcanal.c forte vence esta
+// definicao fraca; sem ele o parser conserva o recorte legado em vez de
+// quebrar a ligacao de dezenas de harnesses antigos.
+__attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
+  (void)id; (void)dst; (void)n; return 0;
+}
 #include "cwfrente.h"
 #include "servidores.h"
 #include "plex.h"
@@ -987,7 +995,7 @@ typedef struct {
   // NV_ADDON_URL_MAX e nao 300: com 300 a base do Xperience (367) e a do Comet
   // (870) eram cortadas e a busca perguntava a outra URL, em silencio (#201).
   char base[NV_ADDON_URL_MAX];
-  char tipo[8];
+  char tipo[16];
   char id[96];
   char titulo[96];
   char addon[64];
@@ -1880,7 +1888,7 @@ typedef struct {
   char chave[192];      // homeCatalogKey:        <addonId>_<tipo>_<catalogoId>
   char desativar[352];  // homeCatalogDisableKey: <base>_<tipo>_<catalogoId>_<nome>
   char titulo[96];
-  char tipo[8];
+  char tipo[16];
   char id[96];
   char base[NV_ADDON_URL_MAX]; // copia propria; a declaracao sobrevive ao leitor
   // 1 quando o catalogo aceita BUSCA. O manifesto declara isso em
@@ -2560,7 +2568,7 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-static struct { char base[NV_ADDON_URL_MAX], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
+static struct { char base[NV_ADDON_URL_MAX], tipo[16], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
 #define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -2791,7 +2799,7 @@ static int prioCatalogo(const char *chave, const char *desativar,
 // registrar em fileiras.c DEPOIS dos candidatos (fil_registrar_se_couber). Se
 // entrassem antes, numa lista nova eles tomariam as primeiras posicoes ligadas
 // e a home da volta seguinte seria feita deles. So o fio da descoberta mexe.
-typedef struct { char chave[192], titulo[96], addon[64], tipo[8]; } ForaCota;
+typedef struct { char chave[192], titulo[96], addon[64], tipo[16]; } ForaCota;
 static ForaCota *foraCota;
 static int nForaCota, capForaCota;
 static void foraCotaGuardar(const Decl *d) {
@@ -2828,7 +2836,7 @@ static char *escolherPelaCota(const char *corpo, const char *fim,
   if (promovidos) *promovidos = 0;
   while (p) {
     const char *f = js_fim(p);
-    char tipo[8] = "", id[96] = "", nome[96] = "", chave[192], desativar[352];
+    char tipo[16] = "", id[96] = "", nome[96] = "", chave[192], desativar[352];
     js_texto_raiz_em(p, f, "type", tipo, sizeof tipo);
     js_texto_raiz_em(p, f, "id", id, sizeof id);
     js_texto_raiz_em(p, f, "name", nome, sizeof nome);
@@ -2885,7 +2893,7 @@ static int nManiFalhouVolta;
 // e desligado nos dois lugares.
 static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
                          int ativo, int *totalReal, int *promovidos, unsigned versao) {
-  char url[NV_ADDON_PEDIDO_MAX], addonId[96] = "", nome[96], tipo[8], id[96];
+  char url[NV_ADDON_PEDIDO_MAX], addonId[96] = "", nome[96], tipo[16], id[96];
   char origem[NV_ADDON_URL_MAX];
   char *corpo, *escolhido;
   const char *p, *fim;
@@ -3071,7 +3079,7 @@ int desc_catalogos_em_voo(void) { return CAT_FIOS; }
 
 typedef struct {
   const Decl *d;        // so para quem monta; o fio le as copias abaixo
-  char base[NV_ADDON_URL_MAX], tipo[8], id[96];
+  char base[NV_ADDON_URL_MAX], tipo[16], id[96];
   CatItem itens[MAX_POR_FILEIRA];
   CatItem *extras;      // #366: cauda crua opcional, so para fileira deficiente
   CatItem *primeira;    // resposta boa preservada enquanto o suplemento faz rede
@@ -8585,6 +8593,29 @@ static int metaArquivosCompativeis(const char *arquivos, const char *catalogo) {
 // (parsearEpisodios) e a recomposicao de uma temporada (parsearUmaTemporada)
 // publicarem os mesmos campos — era o caminho reduzido que derrubava vid e o
 // resto ao completar uma aba (#787).
+// O id do video INTEIRO, decodificado, sem limite fixo: o buffer e
+// dimensionado pelo proprio span do valor no JSON (os escapes so encolhem),
+// entao nada se perde nem no byte 255 nem adiante. NULL = sem id ou sem memoria.
+static char *epVideoIdCompleto(const char *p, const char *f) {
+  const char *v = js_valor_raiz_em(p, f, "id");
+  const char *ve;
+  char *buf;
+  size_t cap;
+  if (!v || *v != '"') return NULL;
+  // fim do texto JSON: fecha na aspa nao escapada (js_fim nao serve para
+  // valor string solto)
+  for (ve = v + 1; *ve; ve++) {
+    if (*ve == '\\') { if (ve[1]) ve++; continue; }
+    if (*ve == '"') { ve++; break; }
+  }
+  if (ve <= v + 1) return NULL;
+  cap = (size_t)(ve - v) + 2;
+  buf = malloc(cap);
+  if (!buf) return NULL;
+  if (!js_texto_raiz_em(p, f, "id", buf, cap)) { free(buf); return NULL; }
+  return buf;
+}
+
 static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   char d[24] = "";
   { double rating = js_num(p, f, "imdbRating", 0.0);
@@ -8597,7 +8628,24 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   // O id do video (cat_id_stream): e ele que se manda aos addons de fonte
   // quando o titulo nao e do IMDb. Addon que usa "title" no lugar de "name"
   // (o Kitsu) tambem tem o nome lido.
-  js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+  // Mede o valor DECODIFICADO inteiro antes de copiar: so assim se distingue
+  // com certeza um id completo de 63 bytes de um maior no mesmo prefixo —
+  // depois da copia os dois seriam indistinguishable. O que passa de vid[]
+  // NAO e cortado: usa o mesmo apelido estavel dos ids longos de canal
+  // (idcanal.c), que addons.c expande de volta ao montar o /stream/.
+  { char *vidCompleto = epVideoIdCompleto(p, f);
+    if (vidCompleto) {
+      size_t nVid = strlen(vidCompleto);
+      if (nVid < sizeof e->vid) memcpy(e->vid, vidCompleto, nVid + 1);
+      else {
+        e->vidClipado = 1;
+        if (!idcanal_curto(vidCompleto, e->vid, sizeof e->vid))
+          // Sem lugar na tabela, a copia legada cortada ainda e melhor que
+          // perder o episodio inteiro — mas jamais e evidencia de formato.
+          js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid);
+      }
+      free(vidCompleto);
+    } else js_texto_raiz_em(p, f, "id", e->vid, sizeof e->vid); }
   if (!nome[0]) js_texto_raiz_em(p, f, "title", nome, sizeof nome);
   if(cat_nome_episodio_arquivo(nome)) {
     char alternativo[1024] = "";
@@ -8630,9 +8678,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
   const char *p = metaContarEpisodios(corpo, NULL) ? js_array(corpo, NULL, "videos") : NULL;
   EpSet set = { 0 };
   if (!eps || max <= 0) return 0;
+  char **vidCrus;
   parAmbiguo = malloc((size_t)max * 2);
   if (!parAmbiguo) return 0;
   memset(parAmbiguo, 0, (size_t)max * 2);
+  vidCrus = calloc((size_t)max, sizeof *vidCrus);   // ids originais completos por episodio
   while (p) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
@@ -8644,6 +8694,31 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
     if (t >= 0 && !novo)
       for (int i = 0; i < n; i++)
         if (eps[i].temporada == t && eps[i].episodio == ne) {
+          // Duplicata com id DIFERENTE: o addon se contradiz para este par.
+          // Nada muda no id escolhido nem na deduplicacao — so se anota a
+          // contradicao, para que nenhum formato seja inferido dela.
+          // Duplicata identica (mesmo id) nao e contradicao.
+          { char *vidDup = epVideoIdCompleto(p, f);
+            // A comparacao e EXATA, dos originais decodificados completos:
+            // copias clipadas ou hashes de buffer fixo nao distinguem
+            // "canonico de 63 bytes" de "mesmo prefixo + sufixo", nem ids que
+            // so divergem depois do byte 255 — e o resultado nao pode
+            // depender de qual dos dois veio primeiro. Duplicata sem id NAO e
+            // contradicao (publicacao incompleta, nao divergente) — mas o
+            // primeiro id NAO VAZIO vira a referencia da comparacao, senao
+            // entradas posteriores divergentes entre si passariam sem cotejo
+            // quando a primeira publicacao do par veio vazia.
+            if (vidDup) {
+              if (vidDup[0] && vidCrus) {
+                if (vidCrus[i] && vidCrus[i][0]) {
+                  if (strcmp(vidDup, vidCrus[i])) eps[i].vidFormatoConflito = 1;
+                  free(vidDup);
+                } else {
+                  free(vidCrus[i]);
+                  vidCrus[i] = vidDup;   // referencia adotiva: nao altera o id explicito
+                }
+              } else free(vidDup);
+            } }
           if (!parAmbiguo[i] && eps[i].tvdbEp > 0 && tvdb > 0 && eps[i].tvdbEp != tvdb) {
             eps[i].tvdbEp = 0; parAmbiguo[i] = 1;
           } else if (!parAmbiguo[i] && eps[i].tvdbEp <= 0 && tvdb > 0)
@@ -8660,6 +8735,7 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       e->episodio = ne;
       e->tvdbEp = tvdb;
       epVideoPreencher(e, p, f);
+      if (vidCrus) vidCrus[n] = epVideoIdCompleto(p, f);
       n++;
     }
     p = js_prox(f);
@@ -8700,6 +8776,11 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       w++;
     }
     n = w;
+  }
+  if (vidCrus) {
+    int kc;
+    for (kc = 0; kc < max; kc++) free(vidCrus[kc]);
+    free(vidCrus);
   }
   free(parAmbiguo);
   return n;
@@ -10669,7 +10750,7 @@ static VtStore vtAddon;
  * uma tabela de enderecamento aberto para a posicao — varrer 14 mil itens com
  * strcmp por item era O(n^2) e travava a paginacao inteira na TV. vtNovaId faz
  * o mesmo para a lista em reconstrucao do recarregamento (item 3 da issue). */
-typedef struct { char id[64], tipo[8]; } VtId;
+typedef struct { char id[64], tipo[16]; } VtId;
 static VtId vtAddonId[VT_STORE_MAX];
 static VtId vtNovaId[VT_STORE_MAX];
 #define VT_ID_SLOTS VT_STORE_MAX
@@ -10706,7 +10787,7 @@ static void vtIdPoe(int32_t *slots, const VtId *ids, int i) {
 #define VT_ADDON_BYTES_MAX (32u * 1024u * 1024u)
 static DescItemLista vtExtra[VT_MAX];   // paralela a vtItens; ver descoberta.h
 static int      vtN;
-static char     vtBase[NV_ADDON_URL_MAX], vtTipo[8], vtCat[96], vtGenre[96];
+static char     vtBase[NV_ADDON_URL_MAX], vtTipo[16], vtCat[96], vtGenre[96];
 static int      vtPagina, vtPaginaInicial, vtFim, vtFioVivo, vtErro, vtReplay, vtReload, vtPaginaMudou;
 static int      vtServidorTotal;
 static int      vtPagSemProgresso;   // paginas seguidas sem item novo (prov MDBList)
@@ -11355,7 +11436,7 @@ static void *fioVerTudo(void *u) {
   unsigned geracaoPaginas = 0;
   int paginas = 0;
   for (;;) {
-  char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[8], id[96], genre[96], encoded[290], *corpo;
+  char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[16], id[96], genre[96], encoded[290], *corpo;
   int raw=0, ocultos=0, skip, inicio, cap, prov, antes, status=0, reload; unsigned generation;
   ColSource fonte;
   pthread_mutex_lock(&vtTrava);
@@ -12027,9 +12108,18 @@ static void *buscarTitulo(void *arg) {
     if (sobTmdb > 0) {
       int j;
       sobTraduzirTmdb(sobTmdb, tipo, id, sizeof id);
-      // Ja temos? Entao e so abrir.
+      // Ja temos? Entao e so abrir (preservando o tmdbId para matching de origem).
       j = sobTipo[0] ? sobIndiceDoTipo(id) : cat_indice_por_imdb_tipo(id, tipo);
-      if (j >= 0) { achou = j; break; }
+      if (j >= 0) {
+        const CatItem *ej = cat_item(j);
+        if (ej && ej->tmdb <= 0) {
+          CatItem upd = *ej;
+          upd.tmdb = sobTmdb;
+          cat_atualizar_item(j, &upd);
+        }
+        achou = j;
+        break;
+      }
       // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
       // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
       // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
@@ -12056,6 +12146,7 @@ static void *buscarTitulo(void *arg) {
         // vazio, e sem ele o titulo entraria no catalogo sem chave e nao
         // poderia ser reaberto nem casar com progresso.
         if (!it.imdb[0]) snprintf(it.imdb, sizeof it.imdb, "%s", id);
+        if (sobTmdb > 0 && it.tmdb <= 0) it.tmdb = sobTmdb;
         achou = descCatAcrescentar(&it);
       } }
     free(corpo);

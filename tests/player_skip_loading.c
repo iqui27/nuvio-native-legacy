@@ -26,10 +26,21 @@ static int intro_botao(double pos, double now, int osd, int focus, double *end, 
   if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
   return cachedVisible;
 }
+static int intro_botao_config(double pos, double now, int osd, int focus, double *end, int *type,
+                              int mi, int mr, int mc, int mcena) {
+  (void)now; (void)osd; (void)focus; (void)mi; (void)mr; (void)mc; (void)mcena;
+  cachedVisible = pos >= markerStart && pos < markerEnd;
+  if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
+  return cachedVisible;
+}
 static int intro_botao_visivel(double *end, int *type) {
   if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
   return cachedVisible;
 }
+static int ajustes_show_skip_intro(void) { return 1; }
+static int ajustes_show_skip_recap(void) { return 1; }
+static int ajustes_show_skip_credits(void) { return 1; }
+static int ajustes_show_skip_cena(void) { return 1; }
 #include "decision.c"
 static void check(int expected) {
   // Stale visibility from the previous playing frame must not accept OK/focus.

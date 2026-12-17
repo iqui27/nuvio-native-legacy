@@ -68,6 +68,29 @@ void ling_normalizar(const char *raw, char *out, unsigned tam);
 const char *ling_selo(const char *cod);
 int ling_afinidade(const char *cod, const char *pref);
 int ling_prefere_regional(const char *pref);
+#define LING_REG_LATAM 1
+#define LING_REG_CAST  2
+#define LING_REG_BR    4
+#define LING_REG_PT    8
+int ling_regioes_rotulo(const char *rotulo);
+int ling_regiao_rotulo(const char *rotulo);
+int ling_regiao_pref(const char *pref);
+/* Afinidade x4 com o desempate regional do NOME da faixa (#777): a mesma regra
+ * do audio valendo para qualquer escolha — etiqueta exata acima do nome certo,
+ * nome certo acima da familia neutra, neutra acima do nome contraditorio,
+ * etiqueta regional errada no fundo. Sem variante regional na preferencia, a
+ * afinidade crua. */
+int ling_nota_regional(const char *cod, const char *rotulo, const char *pref);
+/* A mesma, descontando as palavras de regiao que tambem estao no NOME DO
+ * VIDEO que toca: ai elas sao o titulo do filme ou a marca de audio do
+ * release, nao a variante da legenda. Para o rotulo de addon, que carrega o
+ * nome do arquivo de release. */
+int ling_nota_regional_midia(const char *cod, const char *rotulo, const char *pref, const char *midia);
+int ling_regioes_rotulo_exceto(const char *rotulo, const char *midia);
+/* 1 quando o rotulo traz QUALQUER palavra de regiao da familia da preferencia
+ * (mesmo contraditoria), descontado o nome do video: a pista existe e manda —
+ * vazio de pista e que deixa olhar o nome do arquivo da legenda (#777). */
+int ling_rotulo_prova_regiao(const char *rotulo, const char *pref, const char *midia);
 
 // Preferencias em vigor. Devolvem "" quando nao ha preferencia (sem filtro) e
 // "none" quando a pessoa pediu explicitamente NENHUMA legenda.
@@ -186,5 +209,17 @@ int ling_legenda_auto_fmt(const char *pref, const char *audio, int forcadaAuto,
                           const char *const *emb, const int *tipoEmb, const int *fmtEmb,
                           int nEmb, int embFechado,
                           const char *const *add, int nAdd, int addFechado);
+// fmt3 (#777): o NOME de cada faixa (`rotEmb` embutidas, `rotAdd` addons;
+// NULL = sem nomes, a decisao do fmt2). Com preferencia regional e etiqueta
+// generica, o nome desempata a regiao como no audio. `midia` e o nome do
+// video que toca: nas legendas de addon, palavra de regiao que tambem esta
+// nele e titulo do filme ou marca do release, nao a variante (NULL = sem
+// desconto, como na embutida cujo titulo nao carrega release).
+int ling_legenda_auto_fmt3(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                           const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                           const char *const *rotEmb,
+                           int nEmb, int embFechado,
+                           const char *const *add, const char *const *rotAdd, int nAdd, int addFechado,
+                           const char *midia);
 
 #endif

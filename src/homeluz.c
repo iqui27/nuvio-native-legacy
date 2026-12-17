@@ -7,7 +7,7 @@
 #include <string.h>
 
 // Neutro do pacote: arte sem cor confiavel (matiz -1) ou sem contraste.
-static const F01Paleta NEUTRO = {0x0B0C0E, 0x202127, 0xAAB1BC, 0xF3F2EF};
+static const F01Paleta NEUTRO = {(NV_C_GLASS_BG >> 8), (NV_C_SOLID_KEY >> 8), (NV_C_HOME21_C_AAB1BC >> 8), (NV_C_GLASS_FG >> 8)};
 
 // CACHE POR IDENTIDADE DA ARTE. So entra paleta CALCULADA: tex_cores que
 // devolve 0 (a arte ainda nao decodificou) nao e neutro, e tentar de novo no

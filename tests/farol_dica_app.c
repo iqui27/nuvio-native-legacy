@@ -217,6 +217,7 @@ void vertudo_abrir(const char *a, const char *b, const char *c, const char *d) {
 void vertudo_colecao(const ColFolder *f) { (void)f; }
 int vertudo_aberta(void) { return 0; }
 void vertudo_fechar_seco(void) {}
+int vertudo_tomar_titulo_tmdb(int n) { (void)n; return 0; }
 int homevazio_ativo(int n) { return n <= 0; }
 int homevazio_evento(const SDL_Event *e) { (void)e; return 0; }
 void cachearte_limpar_referencias_grupo(int g) { (void)g; }

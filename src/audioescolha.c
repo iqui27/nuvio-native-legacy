@@ -140,9 +140,30 @@ static int parecenca(const AudioCand *c, const AudioLembrada *m) {
 static int noIdioma(const AudioCand *c, int n, const char *pref) {
   int i, melhor = -1, nota = 0, dtsMelhor = -1, dtsNota = 0, a;
   int regional = ling_prefere_regional(pref);
+  int regiaoPref = regional ? ling_regiao_pref(pref) : 0;
   for (i = 0; i < n; i++) {
     if (!c[i].pode || !c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, pref)) continue;
     a = regional ? ling_afinidade(c[i].idioma, pref) : 1;
+    /* #777: etiqueta generica nao separa a regiao — o NOME da faixa desempata
+     * ("Latino" x "Castellano"). Escala x4: a regiao certa no nome fica acima
+     * da familia sem pista e abaixo da etiqueta exata; nome contraditorio
+     * fica abaixo de quem nao diz nada; a etiqueta da regiao errada continua
+     * no fundo — a etiqueta e autoridade, o nome so refine a generica. */
+    if (regional && a == 2 && regiaoPref) {
+      /* So a familia pedida responde: pista de outra familia nem ajuda nem
+       * contradiz ("Brasil" em faixa spa nao diz nada de es-419 x es-ES), e
+       * pistas misturadas guardam o que cada familia disser ("Latino /
+       * Portugal" e latina para o espanhol e portuguesa para o portugues).
+       * Conflito dentro da familia ja saiu neutro de ling_regioes_rotulo. */
+      int famMask = (regiaoPref == 'l' || regiaoPref == 'c') ? (LING_REG_LATAM | LING_REG_CAST)
+                                                             : (LING_REG_BR | LING_REG_PT);
+      int prefBit = (regiaoPref == 'l') ? LING_REG_LATAM : (regiaoPref == 'c') ? LING_REG_CAST
+                    : (regiaoPref == 'b') ? LING_REG_BR : LING_REG_PT;
+      int r = ling_regioes_rotulo(c[i].rotulo) & famMask;
+      a = a * 4 + ((r & prefBit) ? 2 : r ? 0 : 1);
+    } else if (regional) {
+      a = a * 4;
+    }
     if (!c[i].dts) {
       if (a > nota) { nota = a; melhor = i; }
     } else if (a > dtsNota) {

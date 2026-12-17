@@ -12,7 +12,7 @@
 // "1 de 3" (FT_ESC_PASSO), a pergunta e 2 a 4 pilulas grandes numa linha; o
 // botao Voltar embaixo.
 //
-// D-PAD (4.5). ←/→ entre as opcoes; ↓ vai ao Voltar e ↑ volta a opcao; OK
+// D-PAD. ↑/↓ entre as opções e a barra de ações; ←/→ entre as ações; OK
 // responde (OK com key.repeat != 0 e ignorado: segurar o OK nunca responde
 // duas perguntas); Voltar desfaz a ultima resposta com o foco na opcao que a
 // pessoa tinha escolhido; Voltar na 1a pergunta pede a saida (pediuSair) e o
@@ -49,6 +49,7 @@
 #define FESCUI_FOCO_VOZ       (-2)
 #define FESCUI_FOCO_CONFIRMAR (-3)
 #define FESCUI_FOCO_ALT       (-4)
+#define FESCUI_FOCO_PULAR     (-5)
 
 void farolescolhaui_reset(void);
 void farolescolhaui_fechar(void);

@@ -11,8 +11,10 @@ static int marcou;
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int visto_destinos(void) { return 0; }
 int visto_titulo(const char *id, const char *tipo, const int *temps, int n, int visto, int destinos) {
-  (void)temps; (void)n; (void)destinos;
-  assert(id && !strcmp(tipo, "movie")); marcou += visto; return 1;
+  assert(id && !strcmp(id, "tt0020629") && !strcmp(tipo, "movie"));
+  assert(!temps && !n && !destinos && visto);
+  marcou++;
+  return 1;
 }
 static void tecla_trilha(SDL_Keycode k) {
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
@@ -32,6 +34,14 @@ int main(void) {
   tecla_trilha(SDLK_UP); assert(trilhas_foco()==2);
   tecla_trilha(SDLK_UP); assert(trilhas_foco()==2);
   tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==3);
+  tecla_trilha(SDLK_RETURN);
+  char chave[CQ_CHAVE_MAX + 1];
+  assert(!trilhas_aberta() && trilhas_pediu_conquistas(chave, sizeof chave));
+  assert(!strcmp(chave, "trilha:oscar-melhor-filme"));
+  assert(!trilhas_pediu_conquistas(chave, sizeof chave));
+  assert(conquistas_abrir_trilha(chave));
+  tecla_trilha(SDLK_UP);
+  tecla_trilha(SDLK_RIGHT);
   tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==2);
   tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==1);
   tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_DOWN); assert(trilhas_foco()==100);
@@ -64,7 +74,7 @@ int main(void) {
   trilhas_voltar_do_titulo();
   tecla_trilha(SDLK_ESCAPE);
   // International trail uses the same durable completion ledger.
-  const CqTrilha *internacional = cqd_trilha(1);
+  const CqTrilha *internacional = cqd_trilha_buscar("oscar-filme-internacional");
   assert(internacional && internacional->n == 71);
   cqd_concluir_local(internacional->p[0].imdb);
   assert(conquistas_abrir_trilha(internacional->id));

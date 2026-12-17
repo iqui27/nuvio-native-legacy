@@ -422,6 +422,7 @@ static int  nEstudio;
 static long tmdbEmCurso;
 
 static char idPedido[24], idEmCurso[24], audioPedido[16];
+static int datasPedido;
 static NvPerfilSessao sessaoPedido;
 static pthread_key_t sessaoDoFio;
 static pthread_once_t sessaoDoFioUma = PTHREAD_ONCE_INIT;
@@ -599,8 +600,7 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
                      const char *chave, const char *idioma,
                      int datas, int trailers, int mais, const char *original) {
   char append[80] = "", langs[24] = "", extra[48] = "";
-  // Serie: a classificacao vem de content_ratings (Cinema B · Detalhes).
-  if (datas) snprintf(append, sizeof append, serie ? "content_ratings" : "release_dates");
+  if (datas) snprintf(append, sizeof append, "%s", serie ? "content_ratings" : "release_dates");
   if (trailers) {
     snprintf(append + strlen(append), sizeof append - strlen(append), "%svideos", append[0] ? "," : "");
     idiomasDeVideo(idioma, original, langs, sizeof langs);
@@ -615,6 +615,48 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
            "https://api.themoviedb.org/3", serie ? "tv" : "movie", idT,
            chave, idioma, append[0] ? "&append_to_response=" : "", append, extra);
 }
+
+// Classificacao etaria do append da ficha. Filme usa
+// release_dates.results[].release_dates[].certification; serie usa
+// content_ratings.results[].rating. Preferimos BR, depois US, depois a
+// primeira classificacao nao vazia — o mesmo criterio que o filme ja tinha.
+static void certTmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  const char *sec, *res;
+  char br[12] = "", us[12] = "", qq[12] = "";
+  if (dst && cap) dst[0] = 0;
+  if (!corpo || !dst || !cap) return;
+  sec = strstr(corpo, serie ? "\"content_ratings\"" : "\"release_dates\"");
+  sec = sec ? strchr(sec, '{') : NULL;
+  if (!sec) return;
+  res = js_array(sec, js_fim(sec), "results");
+  while (res) {
+    const char *rf = js_fim(res);
+    char pais[8] = "", c[12] = "";
+    js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
+    if (serie) js_texto(res, rf, "rating", c, sizeof c);
+    else {
+      const char *d = js_array(res, rf, "release_dates");
+      while (d && !c[0]) {
+        const char *df = js_fim(d);
+        js_texto(d, df, "certification", c, sizeof c);
+        d = js_prox(df);
+      }
+    }
+    if (c[0]) {
+      if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
+      else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
+      else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
+    }
+    res = js_prox(rf);
+  }
+  snprintf(dst, cap, "%s", br[0] ? br : us[0] ? us : qq);
+}
+
+#ifdef NUVIO_TRAILER_TEST
+void extras_teste_certificacao_tmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  certTmdb(corpo, serie, dst, cap);
+}
+#endif
 
 // /videos solto: o do hero (temporada 0 = da obra) e o recuo da ficha para a
 // temporada mais recente (/tv/<id>/season/<n>/videos).
@@ -885,6 +927,7 @@ static void *buscar(void *arg) {
   pthread_mutex_unlock(&trava);
   definirSessaoDoFio(perfilSessao);
   if (!id[0] || !nv_perfil_sessao_atual(perfilSessao)) return NULL;
+  const int soTmdb = !strncmp(id, "tmdb:", 5);
 
   // O Trakt E OPCIONAL. Os blocos que dependem dele (vistos, nota Trakt,
   // comentarios, notas por episodio, related de sobra) rodam so quando ha
@@ -913,7 +956,7 @@ static void *buscar(void *arg) {
   // ("Retomar"/"Próximo"), entao era exatamente o ultimo a chegar e o primeiro
   // que o dono nota faltando.
   // --- episodios ja assistidos (so serie) ---
-  if (parte != 1 && serie && temTrakt) {
+  if (parte != 1 && serie && temTrakt && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/progress/watched", id);
     printf("[vistoep] %s: consulta trakt progress/watched\n", id);
@@ -1050,7 +1093,7 @@ static void *buscar(void *arg) {
   }
   // PERSONAL SERVER (#617): watched flags and resume positions for episodes,
   // same thread as Trakt — no extra round trip when the index is already warm.
-  if (parte != 1 && serie && ajustes_jellyfin_ligado()) {
+  if (parte != 1 && serie && !soTmdb && ajustes_jellyfin_ligado()) {
     SrvEp *srv = calloc(512, sizeof *srv);
     int k = srv ? servidores_episodios(id, srv, 512) : 0;
     if (k > 0) {
@@ -1117,7 +1160,7 @@ static void *buscar(void *arg) {
   if (!pedidoAindaAtual(id)) return NULL;
 
   // --- nota ---
-  if (parte != 1 && temTrakt) {
+  if (parte != 1 && temTrakt && !soTmdb) {
   snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s/ratings", tipo, id);
   corpo = rede_baixar_com(url, 12, cab);
   // Diagnostico: "notas=0/11" nao dizia se o Trakt nao respondeu ou respondeu
@@ -1146,7 +1189,7 @@ static void *buscar(void *arg) {
   }
 
   // --- status da serie (Trakt; o TMDB ja trouxe o seu na ficha) ---
-  if (parte != 1 && serie && temTrakt && pedidoAindaAtual(id)) {
+  if (parte != 1 && serie && temTrakt && !soTmdb && pedidoAindaAtual(id)) {
     snprintf(url,sizeof url,"https://api.trakt.tv/shows/%s?extended=full",id);
     corpo=rede_baixar_com(url,8,cab);
     if(corpo) {
@@ -1168,7 +1211,7 @@ static void *buscar(void *arg) {
   {
     char chaveMdb[sizeof mdbChave];
     int temMdbChave = extras_mdblist_chave(chaveMdb, sizeof chaveMdb);
-    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado()) {
+    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado() && !soTmdb) {
       char u[300];
       int status = 0, pedidas = 0, comNota = 0;
       snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
@@ -1198,14 +1241,14 @@ static void *buscar(void *arg) {
       if (parte != 0) {
         // Ate aqui um "notas=0/11" parecia igual com ou sem chave configurada.
         printf("[extras] %s: mdblist nao consultado (%s)\n", id,
-               !temMdbChave ? "sem chave" : "ajuste desligado");
+               !temMdbChave ? "sem chave" : soTmdb ? "id sem imdb" : "ajuste desligado");
       }
     }
   }
 
   // --- comentarios, os mais curtidos primeiro ---
   // Public like the episode reviews: the comments row must not need a linked account.
-  if (parte != 1 && (temTrakt || temChave)) {
+  if (parte != 1 && (temTrakt || temChave) && !soTmdb) {
   snprintf(url, sizeof url,
            "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, id,
            EX_COMENT_MAX);
@@ -1231,7 +1274,7 @@ static void *buscar(void *arg) {
   // basta para esta chamada, entao a condicao e "ha alguma credencial", e nao
   // "ha token". Com token o cabecalho continua sendo o completo — nao ha
   // motivo para pedir anonimamente quem esta logado.
-  if (parte != 1 && serie && (temTrakt || temChave)) {
+  if (parte != 1 && serie && (temTrakt || temChave) && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/seasons?extended=episodes,full", id);
     corpo = rede_baixar_com(url, 20, temTrakt ? cab : cabPub);
@@ -1273,8 +1316,8 @@ static void *buscar(void *arg) {
   // Antes so o filme entrava aqui — a serie ficava sem os logos de rede, sem
   // "Mais como este" do TMDB e sem nada do append. O que muda por tipo: o
   // endpoint (movie x tv), o /find (movie_results x tv_results) e os extras
-  // do append (release_dates so existe em filme; em serie a classificacao e
-  // content_ratings, e ainda nao ha onde mostra-la — o Detalhes e so de filme).
+  // do append (release_dates no filme; content_ratings na serie — a linha de
+  // meta do Detalhe mostra a classificacao dos dois).
   if (parte != 0) {
     const char *chave = desc_chave_tmdb();
     long idCol = 0, idT = tmdbId, idLivro = 0;
@@ -1284,7 +1327,7 @@ static void *buscar(void *arg) {
     // O id do TMDB so fica no catalogo DEPOIS do enriquecimento do elenco; na
     // PRIMEIRA abertura de um titulo ele ainda e 0, e a aba nao apareceria
     // justamente na visita em que o dono esta olhando. /find resolve na hora.
-    if (chave[0] && idT <= 0) {
+    if (chave[0] && idT <= 0 && !soTmdb) {
       snprintf(url, sizeof url,
                "https://api.themoviedb.org/3/find/%s?api_key=%s"
                "&external_source=imdb_id", id, chave);
@@ -1473,58 +1516,13 @@ static void *buscar(void *arg) {
         fichaPaisesLer(corpo, fimC);
         }
 
-        // Serie: content_ratings.results[] = { iso_3166_1, rating }. Mesma
-        // preferencia do filme (BR, US, a primeira nao-vazia). Procura pelo
-        // bloco: "results" solto tambem e o de recommendations.
-        if (serie && ajustes_tmdb_datas())
-        { const char *cr = strstr(corpo, "\"content_ratings\"");
-          const char *res;
-          char br[12] = "", us[12] = "", qq[12] = "", qp[4] = "";
-          if (cr) cr = strchr(cr, '{');
-          res = cr ? js_array(cr, js_fim(cr), "results") : NULL;
-          for (; res; res = js_prox(js_fim(res))) {
-            const char *rf = js_fim(res);
-            char pais[8] = "", c[12] = "";
-            js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
-            js_texto(res, rf, "rating", c, sizeof c);
-            if (!c[0]) continue;
-            if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
-            else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
-            else if (!qq[0]) { snprintf(qq, sizeof qq, "%s", c); snprintf(qp, sizeof qp, "%.2s", pais); }
-          }
-          // Buffer proprio: extras_ficha_classificacao segue so de filme (o
-          // perfil infantil le ela; mudar a serie la e outra decisao).
-          snprintf(fichaCertTv, sizeof fichaCertTv, "%s", br[0] ? br : us[0] ? us : qq);
-          snprintf(fichaCertPais, sizeof fichaCertPais, "%s", br[0] ? "BR" : us[0] ? "US" : qp); }
-
-        // Classificacao etaria: release_dates.results[] tem um bloco por pais,
-        // e cada bloco tem release_dates[] com `certification`. Preferimos BR;
-        // na falta, US; na falta das duas, a primeira nao-vazia que aparecer.
-        // Muitos paises trazem a chave com string VAZIA, e aceitar a primeira
-        // ocorrencia sem olhar o conteudo enchia o selo de nada.
-        if (!serie && ajustes_tmdb_datas())
-        { const char *res = js_array(corpo, fimC, "results");
-          char br[12] = "", us[12] = "", qq[12] = "";
-          while (res) {
-            const char *rf = js_fim(res);
-            char pais[8] = "", c[12] = "";
-            js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
-            { const char *d = js_array(res, rf, "release_dates");
-              while (d && !c[0]) {
-                const char *df = js_fim(d);
-                js_texto(d, df, "certification", c, sizeof c);
-                d = js_prox(df);
-              } }
-            if (c[0]) {
-              if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
-              else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
-              else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
-            }
-            res = js_prox(rf);
-          }
-          snprintf(fichaCert, sizeof fichaCert, "%s",
-                   br[0] ? br : us[0] ? us : qq);
-          snprintf(fichaCertPais, sizeof fichaCertPais, "%s", br[0] ? "BR" : us[0] ? "US" : ""); }
+        // Classificacao etaria: o filme usa release_dates e a serie usa
+        // content_ratings, ambos no MESMO corpo da ficha. Muitos paises trazem
+        // a chave vazia; o parser so aceita texto de verdade.
+        if (ajustes_tmdb_datas())
+          certTmdb(corpo, serie, fichaCert, sizeof fichaCert);
+        // Cinema B · Detalhes le a da serie neste buffer.
+        if (serie) snprintf(fichaCertTv, sizeof fichaCertTv, "%s", fichaCert);
 
         // Trailers: videos.results[] (trailersDaFicha).
         if (ajustes_tmdb_trailers())
@@ -1848,7 +1846,7 @@ static void *buscar(void *arg) {
 
   marco(parte == 0 ? "extras: parte trakt pronta" : parte == 1 ? "extras: parte tmdb pronta" : "extras: partes prontas");
   // As duas partes em serie (sem fio): os relacionados vem aqui mesmo.
-  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt);
+  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt && !soTmdb);
   return NULL;
 }
 
@@ -1974,7 +1972,7 @@ static void *lacoParte(void *arg) {
       pthread_mutex_unlock(&trava);
       { const char *cab[4]; char aut[200], chave[140];
         temTrakt = trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave); }
-      relacionadosEPublicar(id, serie, temTrakt);
+      relacionadosEPublicar(id, serie, temTrakt && strncmp(id, "tmdb:", 5) != 0);
       pthread_mutex_lock(&trava);
       if (g == gerPedida) fioVivo = 0;
     }
@@ -2024,6 +2022,21 @@ static void exrId(const char *imdb, char *dst, size_t cap) {
   memcpy(dst, imdb, n); dst[n] = 0;
 }
 
+static long tmdbIdNumerico(const char *imdb, long tmdbId) {
+  const char *p;
+  long v = 0;
+  int dig = 0;
+  if (tmdbId > 0) return tmdbId;
+  if (!imdb || strncmp(imdb, "tmdb:", 5)) return 0;
+  p = imdb + 5;
+  while (*p >= '0' && *p <= '9') {
+    if (v < 1000000000L) v = v * 10 + (*p - '0');
+    dig = 1;
+    p++;
+  }
+  return dig ? v : 0;
+}
+
 static void esquecerPedido(void) {
   pthread_mutex_lock(&trava);
   idPedido[0] = 0;
@@ -2035,7 +2048,15 @@ static void esquecerPedido(void) {
 void extras_pedir(const char *imdb, int serie, long tmdbId) {
   char id[24], audio[16];
   const char *dp;
-  if (!imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5)) { esquecerPedido(); return; }
+  int soTmdb, datas;
+  long tmdbNumerico;
+  // Nem todo catalogo tem imdb: itens proprios e de alguns addons chegam com
+  // id vazio, "kitsu:"/"xperience:" ou "tmdb:<id>". Quando o catalogo ja sabe
+  // o id numerico do TMDB, ele basta para a ficha — Trakt/MDBList, que falam
+  // imdb, ficam fora deste pedido.
+  soTmdb = !imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5);
+  tmdbNumerico = soTmdb ? tmdbIdNumerico(imdb, tmdbId) : tmdbId;
+  if (soTmdb && (tmdbNumerico <= 0 || !desc_chave_tmdb()[0])) { esquecerPedido(); return; }
   // Sem nenhuma fonte online nao ha o que buscar: o Trakt alimenta vistos,
   // nota, comentarios e related de sobra; a chave TMDB alimenta ficha,
   // produtoras e "Mais como este"; o MDBList alimenta as notas por fonte.
@@ -2046,33 +2067,39 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
-  dp = strchr(imdb, ':');
-  if (dp) { size_t n = (size_t)(dp - imdb);
-            if (n >= sizeof id) n = sizeof id - 1;
-            memcpy(id, imdb, n); id[n] = 0; }
-  else snprintf(id, sizeof id, "%s", imdb);
+  if (soTmdb) snprintf(id, sizeof id, "tmdb:%ld", tmdbNumerico);
+  else {
+    dp = strchr(imdb, ':');
+    if (dp) { size_t n = (size_t)(dp - imdb);
+              if (n >= sizeof id) n = sizeof id - 1;
+              memcpy(id, imdb, n); id[n] = 0; }
+    else snprintf(id, sizeof id, "%s", imdb);
+  }
   imdb = id;
   extras_trailer_audio_idioma(audio, sizeof audio);
+  datas = ajustes_tmdb_datas();
   pthread_mutex_lock(&trava);
   // Mesmo id com OUTRO tipo e outro pedido: um titulo de tipo incerto
   // ("anime") abre como filme e o /meta o resolve como serie — ai os extras
   // tem de ser refeitos por /tv e /shows (detail.c repede).
   if (!strcmp(idPedido, imdb) && seriePedido == serie &&
-      !strcmp(audioPedido, audio) && nv_perfil_sessao_atual(sessaoPedido)) {
+      !strcmp(audioPedido, audio) && datasPedido == datas &&
+      nv_perfil_sessao_atual(sessaoPedido)) {
     printf("[vistoep] %s: extras reutilizados; fio=%d pronto=%d; sem nova consulta\n",
            imdb, fioVivo, progressoPronto);
     fflush(stdout);
     pthread_mutex_unlock(&trava); return; }
   snprintf(idPedido, sizeof idPedido, "%s", imdb);
   snprintf(audioPedido, sizeof audioPedido, "%s", audio);
+  datasPedido = datas;
   sessaoPedido = nv_perfil_sessao_ler();
   seriePedido = serie;
-  tmdbPedido = tmdbId;
+  tmdbPedido = tmdbNumerico;
   zerarPublicado();
   nEpProg = 0;
   snprintf(idEmCurso, sizeof idEmCurso, "%s", imdb);
   serieEmCurso = serie;
-  tmdbEmCurso = tmdbId;
+  tmdbEmCurso = tmdbNumerico;
   if (!fiosProntos) {
     pthread_t t;
     int k, ok = 1;
@@ -2690,40 +2717,36 @@ static void (*tpkYoutube)(const char *url);
 __attribute__((visibility("default")))
 void nv_tpk_youtube_registrar(void (*f)(const char *url)) { tpkYoutube = f; }
 #endif
-void extras_trailer_abrir(int i) {
-  const char *yt = extras_trailer_yt(i);
-  if (!yt[0]) return;
-  char url[128];
-  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+int extras_youtube_abrir_url(const char *url) {
+  if (!url || !*url) return 0;
 #ifdef NV_VIDAA
   printf("[extras] youtube externo indisponivel no VIDAA\n");
   fflush(stdout);
+  return 0;
 #elif defined(NV_TPK)
-  // SAMSUNG .tpk: o trailer no idioma da pessoa (TMDB) e um id do YouTube,
-  // que o plano de video nao toca. Em vez de cair no ingles ou ficar sem
-  // trailer, entrega ao app do YouTube da TV pela ponte do host
-  // (nv_tpk_youtube_registrar -> Apps.cs, AppControl VIEW). Sem a ponte
-  // (host antigo) fica o registro, como antes.
-  if (tpkYoutube) tpkYoutube(url);
-  else {
-    printf("[trailer] extras_trailer_abrir sem lancador de YouTube neste host (%s)\n", url);
-    fflush(stdout);
-  }
+  // SAMSUNG .tpk: o plano de video nao toca a pagina do YouTube. O host .NET
+  // entrega o watch ao app do YouTube da TV por AppControl VIEW; sem a ponte
+  // (host antigo) fica o registro e o chamador pode cair no erro de sempre.
+  if (tpkYoutube) { tpkYoutube(url); return 1; }
+  printf("[extras] youtube externo sem lancador neste host (%s)\n", url);
+  fflush(stdout);
+  return 0;
 #elif defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
   // SAMSUNG .wgt (e Android, por ora; TODO Intent ACTION_VIEW): NAO abre
   // nada fora (#136). No wgt o window.open trocava a propria pagina do app
   // pelo youtube.com/watch — o video tocava, mas o Voltar nao tinha mais o
-  // Nuvio para onde voltar. O trailer da Samsung toca dentro do app
-  // (detail.c, SEC_TRAILERS); chegar aqui e defeito de quem chamou, e fica
-  // no registro.
-  printf("[trailer] extras_trailer_abrir na Samsung ignorado (%s)\n", url);
+  // Nuvio para onde voltar.
+  printf("[extras] youtube externo ignorado nesta plataforma (%s)\n", url);
   fflush(stdout);
+  return 0;
 #elif defined(NV_LINUX_DESKTOP) || defined(NV_IOS) || defined(_WIN32)
   SDL_OpenURL(url);
+  return 1;
 #elif defined(__APPLE__)
   char cmd[160];
   snprintf(cmd, sizeof cmd, "open '%s'", url);
   system(cmd);
+  return 1;
 #else
   // webOS: luna-send lanca o navegador com a URL. O app roda como root e
   // /usr/bin/luna-send e acessivel dentro do jail.
@@ -2733,7 +2756,16 @@ void extras_trailer_abrir(int i) {
     "'{\"id\":\"com.webos.app.browser\",\"params\":{\"target\":\"%s\"}}'",
     url);
   system(cmd);
+  return 1;
 #endif
+}
+
+void extras_trailer_abrir(int i) {
+  const char *yt = extras_trailer_yt(i);
+  if (!yt[0]) return;
+  char url[128];
+  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+  (void)extras_youtube_abrir_url(url);
 }
 
 const char *extras_colecao_nome(void) { return colNome; }

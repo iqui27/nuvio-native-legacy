@@ -74,6 +74,13 @@ int  travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *cic
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);
 
 int  travaui_aberta(void);
+// 1 enquanto a Pergunta S-05 fecha (180 ms x g0): o input deve ser descartado,
+// nao repassado a tela de baixo (ligar em app.c junto de travaui_aberta()).
+int  travaui_transicao_ativa(void);
+// 1 enquanto a Pergunta S-05 vive (abre/aberta/fecha): app.c cobre a Ilha-relogio (relogio unico).
+int  travaui_cobre_ilha(void);
+// "Adicionar pessoas" do estado vazio sem par (S-01), consumido uma vez.
+int  travaui_pediu_pessoas(void);
 int  travaui_pin_ativo(void);
 void travaui_evento(const SDL_Event *e);
 void travaui_atualizar(float dt, Uint32 agora);

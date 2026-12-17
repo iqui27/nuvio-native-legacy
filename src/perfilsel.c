@@ -8,6 +8,7 @@
 #include "tex_cache.h"
 #include "gif.h"
 #include "anim.h"
+#include "f07_motion.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "sessao.h"
@@ -17,10 +18,10 @@
 #include "ponteiro.h"
 #include "plrui.h"
 #include "perfilcont.h"
+#include "perfilinfantil.h"
 #include "perfisedit.h"
 #include "perfis_ui.h"
 #include "modal21.h"
-#include "modal21_topo.h"
 #include "revela.h"
 #include "okgesto.h"
 #include "teclavoltar.h"
@@ -42,29 +43,18 @@
 // BAIXO ficam livres — e e por isso que o teclado do PIN pode nascer embaixo
 // sem disputar tecla com nada.
 //
-// Geometria das pranchas m03om. As coordenadas verticais da fileira
-// seguem o bloco de titulo e o espaco reservado para a previa.
-#define PS_AV_MAX       224.0f
+// Fluxo 07 G-01. A coluna inclui o respiro do anel de foco.
+#define PS_AV_MAX       184.0f
 #define PS_AV_CHEIO     168.0f
 #define PS_GAP_CHEIO     36.0f
-#define PS_GAP_PERFIS    56.0f
-#define PS_TITULO_Y     173.0f
-#define PS_TITULO_MODAL 231.0f
-#define PS_TITULO_CHEIO 259.0f
-#define PS_TITULO_ESPERA 386.5f
-#define PS_TITULO_PREPARO 145.5f
-#define PS_FILA_DY      216.0f
-#define PS_FILA_CHEIO_DY 160.0f
+#define PS_GAP_PERFIS    92.0f
+#define PS_TITULO_Y     236.0f
+#define PS_FILA_Y       468.0f  // centro dos discos
+#define PS_CARGA_SAIDA_MS 8000u
 #define PS_NOME_GAP ((float)NV_SP_ITEMS)
-#define PS_SELO_GAP ((float)NV_SP_ITEMS)
-#define PS_ILHA_H        59.0f
-#define PS_MANAGE_PREPARO_Y 704.5f
-#define PS_MANAGE_PREPARO_OP 0.35f
-#define PS_ADD_ICONE     72.0f
-// "CONTINUAR" SOB CADA AVATAR (2.0.3, variante D2; RENOVADO NA 2.1): era um
-// bloco pequeno — capa 2:3, fio de 2 px — e o dono o chamou de "meio xoxo".
-// Agora e o cartao DEITADO que a Home ensinou (ver PS_CONT_W abaixo). Os
-// avatares continuam sendo o protagonista; nada de cartao/material por baixo.
+#define PS_ILHA_H        56.0f
+#define PS_ADD_ICONE     56.0f
+
 #define PS_CONT_APAGADO  0.50f  // opacidade sem foco
 // 2.1: o cartao "continuar" de cada perfil e o mesmo CARTAO DEITADO da Home
 // (continuar.c, 419x236): capa em cover, veu na base, titulo, T/E e a barra de
@@ -72,7 +62,6 @@
 // a capa 62x93 e o fio de 2 px liam como legenda, nao como um lugar para
 // continuar. O deitado da Home e a linguagem que a pessoa ja conhece.
 #define PS_CONT_W      228.0f
-#define PS_CONT_NOME_GAP ((float)NV_SP_ITEMS)  // base do nome -> topo do cartao
 #define PS_CONT_H      128.0f   // ~16:9, como o cartao da Home
 #define PS_CONT_RAIO    ((float)NV_R_COMPACT / PS_CONT_H)  // raio relativo (o shader mede pela altura)
 #define PS_CONT_PAD     NV_SP_ITEMS   // o NV_CW_PAD da Home
@@ -86,7 +75,8 @@
 // mesmo tex_cache, no mesmo bucket de largura do cartaz vertical da Home.
 // Catalogo vazio deixa os pontos e o fundo aparecerem imediatamente; as capas
 // entram so quando o catalogo e a textura compartilhada estiverem prontos.
-#define PS_MURAL_MAX       9
+#define PS_MURAL_COLUNAS   9
+#define PS_MURAL_MAX      (4 * PS_MURAL_COLUNAS)
 #define PS_MURAL_CARD_W_A 216.0f
 #define PS_MURAL_CARD_H_A 324.0f
 #define PS_MURAL_CARD_W_B 240.0f
@@ -97,7 +87,7 @@
 #define PS_MURAL_RAIO    0.080f
 
 typedef struct {
-  char url[512];
+  char url[NV_ARTE_URL_MAX];
   float fase;
 } PSMuralCapa;
 
@@ -122,7 +112,7 @@ static int muralN;
 typedef struct {
   int tem;
   PerfilCont c;
-  char meta[96];       // "T2 · E5 · 23 min" / "Filme · 47 min", ja traduzido
+  char meta[224];       // "T2 · E5 · 23 min" / "Filme · 47 min", ja traduzido
   GLuint tex;          // so e consultada no update
 } PSCont;
 static PSCont contCard[CONTA_PERFIL_MAX];
@@ -156,24 +146,31 @@ static float muralLuzTempo;
 #define PS_PIN_MAX       8
 #define PS_PIN_LEN       4
 #define PS_TECLA        96.0f
-#define PS_TECLA_H      80.0f
-#define PS_TECLA_GAP    NV_SP_BUTTONS
+#define PS_TECLA_GAP    18.0f
 #define PS_TECLA_COLS       3
 #define PS_TECLA_LINS       4
 #define PS_PIN_VAZIO        9   // no key: focus never lands here
 #define PS_PIN_ZERO        10
 #define PS_PIN_APAGAR      11
-#define PS_PIN_CANCELAR    12   // rodape: Cancelar
-#define PS_PIN_MOSTRAR     13   // rodape: Mostrar / Ocultar
-#define PS_PIN_PRONTO      14   // rodape: Pronto (habilitado com 4 digitos)
 #define PS_PIN_INICIO       4   // "5", the middle of the pad
-#define PS_PONTO        18.0f    // diametro do ponto que mascara um digito
-#define PS_PONTO_PASSO  34.0f
+#define PS_PONTO        22.0f    // diametro do ponto que mascara um digito
+#define PS_PONTO_PASSO  40.0f
 #define PS_PIN_TREMOR_S 0.40f
 #define PS_PIN_TREMOR_RAD_S 50.0f
 
-static int foco;
+// O índice é só a posição de desenho. A chave de um perfil é profile_index,
+// que sobrevive à reordenação da lista. O tile de criação tem chave própria.
+enum { PS_SEM_PERFIL = 0, PS_ADICIONAR = -1 };
+static int foco, chavePerfil;
+static int perfilNosSlots[CONTA_PERFIL_MAX];
+static Uint32 cargaDesde;
+static int aguardandoLista, cargaDemorada, loginFocado;
 static int concluido, sair, repetir;
+static uint64_t saidaSessao;
+// 1 somente na abertura de arranque que ainda pode dispensar sozinha o perfil
+// lembrado. Toda reinicialização zera: um "trocar de perfil" explícito nunca
+// herda essa dispensa automática.
+static int arranqueAutomatico;
 // 2.1: a fileira ganhou um cartao "+" e o rodape ganhou dois botoes —
 // "Adicionar perfil" e "Gerenciar perfis" (perfisedit.c). `fase` separa a
 // fileira (0) dos botoes (1): BAIXO desce, CIMA volta, e o D-pad continua
@@ -223,13 +220,8 @@ static int paredePendente;
 
 // Estado do PIN: -1 = nenhum perfil pedindo PIN.
 static char pin[PS_PIN_MAX + 1];
-static int pinFoco;              // indice na grade 3x4 + rodape; ver PS_PIN_*
-static int pinErrado, pinRede, pinTentativas, pinMostrar;
-
-static int pinProntoAtivo(void) { return (int)strlen(pin) >= PS_PIN_LEN; }
-static int pinEhRodape(int f) {
-  return f == PS_PIN_CANCELAR || f == PS_PIN_MOSTRAR || f == PS_PIN_PRONTO;
-}
+static int pinFoco;
+static int pinErrado, pinRede;
 #ifdef AJUSTES_TESTE
 static int pinStubAtivo;
 static ContaPerfil pinStubPerfil;
@@ -249,7 +241,7 @@ static Uint32 previaDesde;
 static struct { float x, v; } previaY[CONTA_PERFIL_MAX];
 static float previaOp[CONTA_PERFIL_MAX];
 typedef struct { unsigned geracao; int indice; uint64_t sessao; char valor[PS_PIN_MAX + 1]; } PinTarefa;
-static uint64_t pinSessao;
+static uint64_t pinIdentidade, pinSessao;
 #ifdef AJUSTES_TESTE
 static int pinAdiarTeste;
 static int psSyncTeste = -1;
@@ -295,18 +287,22 @@ static void corLegivel(float *r, float *g, float *b);
 
 static void muralRecriar(void) {
   unsigned rev = cat_revisao();
-  PSMuralCapa anteriores[PS_MURAL_MAX];
+  // Na TV, a cópia das 36 URLs completas não cabe na pilha de desenho.
+  static PSMuralCapa anteriores[PS_MURAL_MAX];
   float fades[PS_MURAL_MAX];
   int anteriorN = muralN, total, i, mesmoConjunto;
-  if (muralRevisao == rev) return;
-  memcpy(anteriores, muralCapas, sizeof anteriores);
+  static int limiteAnterior;
+  int limite = ajustes_ps_fundo() == PS_FUNDO_FILMES && !layout_desktop_ativo() ? PS_MURAL_MAX : PS_MURAL_COLUNAS;
+  if (muralRevisao == rev && limiteAnterior == limite) return;
+  limiteAnterior = limite;
+  memcpy(anteriores, muralCapas, anteriorN * sizeof anteriores[0]);
   memcpy(fades, muralFade, sizeof fades);
   muralRevisao = rev;
   muralN = 0;
   memset(muralTexturas, 0, sizeof muralTexturas);
   memset(muralFade, 0, sizeof muralFade);
   total = cat_n();
-  for (i = 0; i < total && muralN < PS_MURAL_MAX; i++) {
+  for (i = 0; i < total && muralN < limite; i++) {
     const CatItem *item = cat_item(i);
     if (!item || !item->poster[0] || muralTemUrl(item->poster)) continue;
     snprintf(muralCapas[muralN].url, sizeof muralCapas[muralN].url, "%s",
@@ -660,20 +656,11 @@ static int rodapeVisivel(void) {
 // --- FUNDOS NOVOS (2.0): Filmes, Luz, Projetor (psestilos.h) -----------------
 // Keep the selected background when automatic GPU adaptation changes effects.
 // psestilos already omits decorative light and extra veils on lighter tiers.
-static float tituloY(void) {
-  if (!perfis_n()) return PS_TITULO_ESPERA;
-  if (preparando) return PS_TITULO_PREPARO;
-  if (pinDe >= 0 || perfisedit_aberto()) return PS_TITULO_MODAL;
-  return nFila() == CONTA_PERFIL_MAX && !podeAdicionar() ? PS_TITULO_CHEIO : PS_TITULO_Y;
-}
-
 static float filaY(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return NV_TELA_H * (352.0f / 900.0f);
 #endif
-  if (preparando) return tituloY() + PS_FILA_CHEIO_DY + NV_SP_FLOW00_QR_COLUMNS;
-  return tituloY() + (nFila() == CONTA_PERFIL_MAX || pinDe >= 0 || perfisedit_aberto()
-                      ? PS_FILA_CHEIO_DY : PS_FILA_DY);
+  return PS_FILA_Y - diametro(nFila()) * 0.5f;
 }
 
 static int modoFundo(void) {
@@ -708,6 +695,8 @@ static void contMontar(PSCont *k) {
   else snprintf(tempo, sizeof tempo, i18n("%d min"), mi);
   if (c->serie && c->t > 0 && c->e > 0)
     snprintf(k->meta, sizeof k->meta, i18n("T%d \xc2\xb7 E%d \xc2\xb7 %s"), c->t, c->e, tempo);
+  else if (!layout_desktop_ativo() && c->titulo[0])
+    snprintf(k->meta, sizeof k->meta, i18n("%s · %s"), c->titulo, tempo);
   else snprintf(k->meta, sizeof k->meta, i18n("Filme \xc2\xb7 %s"), tempo);
 }
 
@@ -727,15 +716,17 @@ static void contAtualizar(void) {
     contN = m;
     contQuer = quer;
   }
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+  if (!layout_desktop_ativo()) return;
   // A fila usa a mesma textura do cache de arte. Uma trava local ou de conta
   // vale mesmo quando chegou depois de o cartão entrar no cache.
   for (i = 0; i < m && i < CONTA_PERFIL_MAX; i++)
     contCard[i].tex = perfis_acao(i) == PERFIL_ACAO_ENTRAR && contCard[i].tem && contCard[i].c.poster[0]
       ? tex_obter_larg(contCard[i].c.poster, PS_CONT_W) : 0;
+#endif
 }
 
-// Altura do bloco, para o alvo de toque.
-static float contAltura(void) { return PS_CONT_H; }
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
 
 static float contAvisoY(float yTopo) { return yTopo + PS_CONT_PAD; }
 
@@ -749,6 +740,8 @@ static float contAlturaComAviso(float yTopo, float rodapeY) {
   if (ch < minH) ch = minH;
   return ch;
 }
+
+#endif
 
 // Desenha o cartao do perfil i centrado em cx, com o topo em yTopo. `f` e o foco
 // (0..1): apagado a PS_CONT_APAGADO sem foco, cheio com foco. `larg` e a largura
@@ -767,6 +760,7 @@ static void travaAvisoDesenhar(const char *aviso, float cx, float y, float af, f
   txt_desenhar_alpha(l, lx + ic + gap, y, 0.90f * af);
 }
 
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
 static void contDesenhar(int i, float cx, float yTopo, float f, float a, float larg,
                          int nada, float rodapeY) {
   const PSCont *k = &contCard[i];
@@ -830,6 +824,8 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   if (k->c.travaAviso[0])
     travaAvisoDesenhar(k->c.travaAviso, cx, contAvisoY(yTopo), af, larg);
 }
+
+#endif
 
 // --- AMBIENTE DO PERFIL (2.0, variante A) ------------------------------------
 //
@@ -958,7 +954,7 @@ static void pinInvalidar(void) {
   atomic_store(&resultadoPin, 0);
   pthread_mutex_unlock(&pinTrava);
   verificando = 0;
-  pinMostrar = 0;
+  memset(pinPontos, 0, sizeof pinPontos);
   memset(pin, 0, sizeof pin);
 }
 
@@ -991,6 +987,59 @@ static void previaAtualizar(float dt, Uint32 agora, int reduzida) {
   }
 }
 
+static void selecionarSlot(int slot) {
+  const ContaPerfil *p = perfis_item(slot);
+  foco = slot;
+  chavePerfil = p ? p->indice : (podeAdicionar() && slot == perfis_n() ? PS_ADICIONAR : PS_SEM_PERFIL);
+}
+
+static void restaurarPerfil(void) {
+  int m = perfis_n(), encontrado = -1;
+  for (int i = 0; i < CONTA_PERFIL_MAX; i++) {
+    const ContaPerfil *p = i < m ? perfis_item(i) : NULL;
+    int id = p ? p->indice : PS_SEM_PERFIL;
+    if (p && id == chavePerfil) encontrado = i;
+    if (perfilNosSlots[i] != id) {
+      perfilNosSlots[i] = id;
+      contN = -1;
+      previaCandidata = previaAtual = -1;
+      previaOp[i] = 0;
+      previaY[i].x = previaY[i].v = 0;
+      avUrl[i][0] = 0;
+      avRevela[i] = (RevelaArte){0};
+      if (i == foco) gifReset();
+    }
+  }
+  if (pinDe >= 0) {
+#ifdef AJUSTES_TESTE
+    if (pinStubAtivo) return;
+#endif
+    if (encontrado < 0 || !perfis_identidade_atual(pinIdentidade)) {
+      pinInvalidar();
+      pinVisivel = pinDe = -1;
+    } else pinVisivel = pinDe = encontrado;
+  }
+  if (encontrado >= 0) foco = encontrado;
+  else if (chavePerfil == PS_ADICIONAR && podeAdicionar()) foco = m;
+  else if (m) selecionarSlot(chavePerfil == PS_SEM_PERFIL ? perfis_indice_sugerido() : (foco < m ? foco : m - 1));
+  else { foco = 0; fase = 0; }
+}
+
+static int semConta(void) {
+#ifdef AJUSTES_TESTE
+  if (psSyncTeste >= 0) return psSyncTeste == SYNC_PARADO;
+#endif
+  return !sessao_logada();
+}
+
+static int cargaComSaida(void) {
+  return semConta() || estadoSync() == SYNC_FALHOU || cargaDemorada;
+}
+
+static int acaoDaCarga(void) {
+  return semConta() || loginFocado;
+}
+
 void perfilsel_iniciar(void) {
   int i;
   gifReset();
@@ -998,6 +1047,7 @@ void perfilsel_iniciar(void) {
   psToqueX = 0.0f; psToqueLivre = 0;
 #endif
   concluido = sair = repetir = 0;
+  arranqueAutomatico = 0;
   preparando = 0;
   pinDe = pinVisivel = -1;
   pinInvalidar();
@@ -1005,7 +1055,7 @@ void perfilsel_iniciar(void) {
   pinFoco = PS_PIN_INICIO;
   pinErrado = 0;
   pinRede = 0;
-  pinTentativas = 0;
+  aguardandoLista = cargaDemorada = loginFocado = 0;
 #ifdef AJUSTES_TESTE
   pinStubAtivo = 0;
 #endif
@@ -1036,7 +1086,9 @@ void perfilsel_iniciar(void) {
   previaDesde = 0;
   // O cursor nasce no perfil ativo. A regra vive em perfis.c porque e ela que
   // um teste sem SDL consegue provar.
-  foco = perfis_indice_sugerido();
+  memset(perfilNosSlots, 0, sizeof perfilNosSlots);
+  selecionarSlot(perfis_indice_sugerido());
+  restaurarPerfil();
   contN = -1;
   ambAtual = ambAnt = -1; ambT = 1.0f; ambAtualPronto = 0;
   paredePendente = !perfis_pin_snapshot_confirmado();
@@ -1048,6 +1100,11 @@ void perfilsel_iniciar(void) {
   memcpy(muralLuzInicio, muralLuzAlvo, sizeof muralLuzInicio);
   memcpy(muralLuzAlvoAnterior, muralLuzAlvo, sizeof muralLuzAlvoAnterior);
   muralLuzTempo = 0.30f;
+}
+
+void perfilsel_iniciar_arranque(void) {
+  perfilsel_iniciar();
+  arranqueAutomatico = 1;
 }
 
 static void *fioVerificar(void *u) {
@@ -1076,7 +1133,8 @@ static void escolher(int i) {
   switch (perfis_acao(i)) {
     case PERFIL_ACAO_PIN:
       pinInvalidar();
-      pinDe = pinVisivel = i; pinFoco = PS_PIN_INICIO; pinErrado = pinRede = 0; pinTentativas = 0;
+      pinDe = pinVisivel = i; pinFoco = PS_PIN_INICIO; pinErrado = pinRede = 0;
+      pinIdentidade = perfis_identidade_geracao();
       pinTremor = 0;
       pinRevela = (RevelaArte){0};
       pinBorda = pinBordaY = (AnimBorda){0};
@@ -1100,12 +1158,15 @@ static void escolher(int i) {
 static void pinVerificar(void) {
   PinTarefa *t;
   const ContaPerfil *p = perfis_item(pinDe);
-  if (!pin[0]) return;
+  if (strlen(pin) != PS_PIN_LEN) return;
+  pinSessao = perfis_sessao_geracao();
   t = malloc(sizeof *t);
-  if (!t || !p) { free(t); pinRede = 1; memset(pin, 0, sizeof pin); return; }
+  if (!t || !p || p->indice != chavePerfil || !perfis_identidade_atual(pinIdentidade)) {
+    free(t); pinInvalidar(); pinRede = 1; return;
+  }
   t->geracao = atomic_load(&pinGeracao);
   t->indice = pinIndice = p->indice;
-  t->sessao = pinSessao = perfis_sessao_geracao();
+  t->sessao = pinSessao;
   snprintf(t->valor, sizeof t->valor, "%s", pin);
   verificando = 1;
   pinErrado = pinRede = 0;
@@ -1114,7 +1175,7 @@ static void pinVerificar(void) {
   if (pinAdiarTeste) { memset(t->valor, 0, sizeof t->valor); free(t); return; }
 #endif
   if (pthread_create(&fioPin, NULL, fioVerificar, t) == 0) pthread_detach(fioPin);
-  else { memset(t->valor, 0, sizeof t->valor); free(t); verificando = 0; pinRede = 1; memset(pin, 0, sizeof pin); }
+  else { memset(t->valor, 0, sizeof t->valor); free(t); pinInvalidar(); pinRede = 1; }
 }
 
 // One digit, from the pad or the remote's number keys. The 4th one verifies.
@@ -1130,6 +1191,29 @@ static int digitoDaTecla(SDL_Keycode k) {
   if (k >= SDLK_0 && k <= SDLK_9) return (int)(k - SDLK_0);
   if (k >= SDLK_KP_1 && k <= SDLK_KP_9) return (int)(k - SDLK_KP_1) + 1;
   return k == SDLK_KP_0 ? 0 : -1;
+}
+
+// Sair do PIN por toque (iOS esconde o Voltar nativo no seletor): num gesto só
+// invalida a verificação em voo, apaga o que foi digitado e volta ao seletor,
+// sem escolher nem autenticar ninguém.
+static void pinCancelarToque(int a, int b) {
+  (void)a; (void)b;
+  if (pinDe < 0 || preparando) return;
+  pinInvalidar();
+  pinErrado = pinRede = 0;
+  pinDe = -1;
+}
+
+// «Voltar» em pílula, só no layout mobile com tela de toque: na TV (controle,
+// Magic Remote, Android TV) nada é desenhado nem registrado.
+static void desenharVoltarToque(float a, PonteiroFn ativar) {
+  if (!perfis_ui_voltar_toque_ativo() || gfx_transformado()) return;
+  const char *rotulo = i18n("Voltar");
+  GfxRect r = { NV_SP_TV_SAFE + nv_inset_e, NV_SP_TV_SAFE + nv_inset_t,
+                modal21_botao_largura(rotulo, "aj_arrow-left"), PS_ILHA_H };
+  perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+  modal21_botao(r, rotulo, "aj_arrow-left", 0, MODAL21_BTN_NORMAL, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
 }
 
 static void eventoPin(SDL_Keycode k) {
@@ -1150,56 +1234,28 @@ static void eventoPin(SDL_Keycode k) {
   if (digito >= 0) { pinDigito(digito); return; }
   if (k == SDLK_BACKSPACE) { if (pin[0]) { pin[strlen(pin) - 1] = 0; pinErrado = pinRede = 0; } return; }
   if (k == SDLK_LEFT) {
-    if (pinEhRodape(pinFoco)) {
-      if (pinFoco == PS_PIN_PRONTO) pinFoco = PS_PIN_MOSTRAR;
-      else if (pinFoco == PS_PIN_MOSTRAR) pinFoco = PS_PIN_CANCELAR;
-      else anim_borda_bater(&pinBorda, -NV_MOTION_SHAKE_PX);
-      return;
-    }
     if (pinFoco % PS_TECLA_COLS > 0 && pinFoco - 1 != PS_PIN_VAZIO) pinFoco--;
     else anim_borda_bater(&pinBorda, -NV_MOTION_SHAKE_PX);
     return;
   }
   if (k == SDLK_RIGHT) {
-    if (pinEhRodape(pinFoco)) {
-      if (pinFoco == PS_PIN_CANCELAR) pinFoco = PS_PIN_MOSTRAR;
-      else if (pinFoco == PS_PIN_MOSTRAR && pinProntoAtivo()) pinFoco = PS_PIN_PRONTO;
-      else anim_borda_bater(&pinBorda, NV_MOTION_SHAKE_PX);
-      return;
-    }
     if (pinFoco % PS_TECLA_COLS < PS_TECLA_COLS - 1) pinFoco++;
     else anim_borda_bater(&pinBorda, NV_MOTION_SHAKE_PX);
     return;
   }
   if (k == SDLK_UP) {
-    if (pinEhRodape(pinFoco)) {
-      pinFoco = (pinFoco == PS_PIN_PRONTO) ? PS_PIN_APAGAR : PS_PIN_ZERO;
-      return;
-    }
     if (pinFoco >= PS_TECLA_COLS) pinFoco -= PS_TECLA_COLS;
     else anim_borda_bater(&pinBordaY, -NV_MOTION_SHAKE_PX);
     return;
   }
   if (k == SDLK_DOWN)  {
-    if (pinEhRodape(pinFoco)) {
-      anim_borda_bater(&pinBordaY, NV_MOTION_SHAKE_PX);
-      return;
-    }
     if (pinFoco + PS_TECLA_COLS < PS_TECLA_COLS * PS_TECLA_LINS) {
       pinFoco += PS_TECLA_COLS;
       if (pinFoco == PS_PIN_VAZIO) pinFoco = PS_PIN_ZERO;   // "7" goes down to "0"
-    } else {
-      pinFoco = (pinFoco == PS_PIN_APAGAR)
-        ? (pinProntoAtivo() ? PS_PIN_PRONTO : PS_PIN_MOSTRAR)
-        : PS_PIN_CANCELAR;
-    }
+    } else anim_borda_bater(&pinBordaY, NV_MOTION_SHAKE_PX);
     return;
   }
   if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return;
-
-  if (pinFoco == PS_PIN_CANCELAR) { pinInvalidar(); pinDe = -1; return; }
-  if (pinFoco == PS_PIN_MOSTRAR) { pinMostrar = !pinMostrar; return; }
-  if (pinFoco == PS_PIN_PRONTO) { if (pinProntoAtivo()) pinVerificar(); return; }
   if (pinFoco == PS_PIN_APAGAR) { if (pin[0]) pin[strlen(pin) - 1] = 0; return; }
   if (pinFoco == PS_PIN_VAZIO) return;
   pinDigito(pinFoco == PS_PIN_ZERO ? 0 : pinFoco + 1);
@@ -1211,14 +1267,14 @@ static void perfilFocar(int slot, int indice) {
 #ifdef NV_TOUCH_UI
     psToqueLivre = 0;
 #endif
-    foco = slot;
+    selecionarSlot(slot);
     fase = 0;
   }
 }
 static void perfilAtivar(int slot, int indice) {
   const ContaPerfil *p = perfis_item(slot);
   if (!preparando && pinDe < 0 && p && p->indice == indice) {
-    foco = slot;
+    selecionarSlot(slot);
     fase = 0;
     escolher(slot);
   }
@@ -1229,20 +1285,35 @@ static void pinFocar(int tecla, int b) {
       tecla >= 0 && tecla < PS_TECLA_COLS * PS_TECLA_LINS && tecla != PS_PIN_VAZIO)
     pinFoco = tecla;
 }
+static void cargaFocar(int login, int b) {
+  (void)b;
+  if (!perfis_n() && cargaComSaida()) loginFocado = login;
+}
+
 static void perfisRetentar(int a, int b) {
   (void)a; (void)b;
-  if (!preparando && !perfis_n() && estadoSync() == SYNC_FALHOU) repetir = 1;
+  if (preparando || perfis_n() || (!cargaDemorada && estadoSync() != SYNC_FALHOU)) return;
+  repetir = 1;
+  aguardandoLista = cargaDemorada = loginFocado = 0;
+}
+
+static void voltarLogin(int a, int b) {
+  (void)a; (void)b;
+  if (preparando || perfis_n() || !cargaComSaida()) return;
+  pinInvalidar();
+  saidaSessao = perfis_sessao_geracao();
+  sair = -1;
 }
 
 // O "+" da fileira e os dois botoes do rodape, para o toque.
 static void tileFocar(int a, int b) {
   (void)b;
-  if (!preparando && pinDe < 0 && a == perfis_n()) { foco = a; fase = 0; }
+  if (!preparando && pinDe < 0 && a == perfis_n()) { selecionarSlot(a); fase = 0; }
 }
 static void tileAtivar(int a, int b) {
   (void)b;
   if (!preparando && pinDe < 0 && a == perfis_n() && podeAdicionar()) {
-    foco = a;
+    selecionarSlot(a);
     fase = 0;
     perfisedit_abrir(1);
   }
@@ -1294,10 +1365,15 @@ void perfilsel_evento(const SDL_Event *e) {
   // teclado.c dele incluido) — o mesmo molde de biblioteca.c e ajustes.c.
   if (perfisedit_aberto()) { perfisedit_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
+  int estavaNoPin = pinDe >= 0;
+  int anterior = chavePerfil;
+  restaurarPerfil();
+  // A tecla ainda era do perfil removido, inclusive se o PIN acabou de fechar.
+  if ((estavaNoPin && pinDe < 0) || (anterior != chavePerfil && !fase)) return;
 #ifdef NV_TOUCH_UI
   if (psToqueLivre && psToquePasso > 0.0f && m > 0) {
     foco = (int)((psToqueX + (NV_TELA_W - 2.0f * NV_MARGEM_X) * 0.35f) / psToquePasso);
-    if (foco >= nFila()) foco = nFila() - 1;
+    selecionarSlot(foco >= nFila() ? nFila() - 1 : foco);
   }
   psToqueLivre = 0;
 #endif
@@ -1309,11 +1385,21 @@ void perfilsel_evento(const SDL_Event *e) {
       (pinDe >= 0 && digitoDaTecla(k) >= 0))) return;
   if (pinDe >= 0) { eventoPin(nv_tecla_voltar(e) ? SDLK_ESCAPE : k); return; }
 
+  if (!m) {
+    if (!cargaComSaida()) return;
+    if (nv_tecla_voltar(e)) {
+      // Com sessão ativa, atraso ou falha de rede exigem OK em Voltar ao login.
+      if (!semConta()) cargaFocar(1, 0);
+      else voltarLogin(0, 0);
+    }
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) cargaFocar(k == SDLK_RIGHT, 0);
+    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (acaoDaCarga()) voltarLogin(0, 0);
+      else perfisRetentar(0, 0);
+    }
+    return;
+  }
   if (nv_tecla_voltar(e)) { pinInvalidar(); sair = 1; return; }
-  // Com a lista na tela, o OK escolhe. Sem ela (rede caida), o OK e a unica
-  // acao que faz sentido: tentar de novo.
-  if (m == 0 && estadoSync() == SYNC_FALHOU &&
-      (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { repetir = 1; return; }
   total = nFila();
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   int rodapeDuplo = layout_desktop_ativo();
@@ -1331,10 +1417,10 @@ void perfilsel_evento(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_RIGHT) {
-    if (foco < total - 1) foco++;
+    if (foco < total - 1) selecionarSlot(foco + 1);
     else anim_borda_bater(&perfilBorda, NV_MOTION_SHAKE_PX);
   } else if (k == SDLK_LEFT) {
-    if (foco > 0) foco--;
+    if (foco > 0) selecionarSlot(foco - 1);
     else anim_borda_bater(&perfilBorda, -NV_MOTION_SHAKE_PX);
   }
   else if (k == SDLK_DOWN) {
@@ -1346,10 +1432,26 @@ void perfilsel_evento(const SDL_Event *e) {
   }
 }
 
+// T11 Gerenciar perfis (G-01 <-> G-08): a fileira do seletor desliza 138 px em 320 ms expo
+// (reduzido: 120 ms de fade, sem deslizar) enquanto o Gerenciar abre por cima; na volta o
+// mesmo relogio corre ao contrario e a fileira reentra.
+static float t11Ms;
+
 void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
   float dtCru = dt;
-  (void)agora;
+  restaurarPerfil();
+  if (perfis_n() || semConta() || estadoSync() == SYNC_FALHOU) {
+    aguardandoLista = cargaDemorada = 0;
+    if (perfis_n()) loginFocado = 0;
+  } else {
+    if (!aguardandoLista) {
+      aguardandoLista = 1;
+      cargaDesde = agora;
+      loginFocado = 0;
+    }
+    cargaDemorada = agora - cargaDesde >= PS_CARGA_SAIDA_MS;
+  }
 
   if (!perfis_pin_snapshot_confirmado()) paredePendente = 1;
   else if (paredePendente) {
@@ -1361,6 +1463,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // a mola dele e o fio da rede tem de andar mesmo com a tela "segurando"
   // (SYNC_RODANDO, lista vazia).
   if (perfisedit_aberto()) perfisedit_atualizar(dt, agora);
+  { float passo = f07_dt(dtCru) * 1000.0f, topo = reduzida ? F07_REDUZIDO_MS : 320.0f;
+    t11Ms = perfisedit_aberto() ? fminf(topo, t11Ms + passo) : fmaxf(0.0f, t11Ms - passo); }
 
   // Medir antes do limite para detectar lentidao real. Um intervalo longo e
   // uma pausa/resume, nao pressao sustentada; ele limpa o acumulador.
@@ -1423,7 +1527,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   muralAtualizarAlvosLuz();
   { PSCena cena;
     int modo = modoFundo();
-    if (modo == PS_FUNDO_FILMES || modo == PS_FUNDO_LUZ || modo == PS_FUNDO_PROJETOR) {
+    if ((modo == PS_FUNDO_FILMES && layout_desktop_ativo()) || modo == PS_FUNDO_LUZ || modo == PS_FUNDO_PROJETOR) {
       montarCena(&cena, reduzida);
       psestilos_atualizar(dt, &cena, modo);
     } else if (modo == PS_FUNDO_ARTE) {
@@ -1498,23 +1602,14 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
         perfis_definir_ativo(p->indice);
         concluido = 1;
       }
-    } else if (resultado == -2) {
-      pinRede = 1;
-      memset(pin, 0, sizeof pin);
     } else {
-      pinErrado = 1;
-      pinTentativas++;
-      memset(pin, 0, sizeof pin);
-      pinTremor = reduzida ? 0.0f : PS_PIN_TREMOR_S;
+      pinInvalidar();
+      pinRede = resultado == -2;
+      pinErrado = !pinRede;
+      pinTremor = pinErrado && !reduzida ? PS_PIN_TREMOR_S : 0.0f;
     }
   }
   }
-  // O foco clampa na FILEIRA inteira (perfis + o "+"), e o rodape so volta
-  // a aparecer quando a fileira existe.
-  { int total = nFila();
-    if (foco >= total) foco = total > 0 ? total - 1 : 0; }
-  if (perfis_n() <= 0) fase = 0;
-
   // NAO concluir enquanto o ciclo que BUSCA os perfis ainda esta rodando E a
   // lista ainda esta vazia.
   //
@@ -1528,18 +1623,29 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // Com o cache em disco a lista costuma existir no primeiro quadro, e ai a
   // tela ja e util enquanto o ciclo confirma — por isso a guarda olha tambem o
   // perfis_n(), e nao so o estado do sync.
-  if (estadoSync() == SYNC_RODANDO && perfis_n() == 0) return;
+  if (!perfis_n() && (semConta() || estadoSync() == SYNC_RODANDO)) return;
   // Terminado o ciclo, "nenhum ou um destravado" e resposta de verdade: seguir
   // direto. Um erro de rede nunca equivale a "uma conta sem perfis", entao so
-  // com SYNC_PRONTO. A pergunta e perfis_sem_escolha() e nao
-  // perfis_precisa_escolher(): esta tela tambem e aberta DE PROPOSITO pelo
-  // "trocar de perfil" do menu, e ali a bandeira de sessao ja esta ligada — a
-  // tela se fecharia sozinha no quadro seguinte.
+  // com SYNC_PRONTO. A pergunta e perfis_sem_escolha() — ou o arranque
+  // automatico confirmado — e nao perfis_precisa_escolher(): esta tela tambem
+  // e aberta DE PROPOSITO pelo "trocar de perfil" do menu, e ali a bandeira de
+  // sessao ja esta ligada; arranqueAutomatico so vale na abertura da sessao e
+  // perfis_arranque_automatico_pronto() exige que nenhuma escolha tenha sido
+  // feita nela.
   // O MODAL ABERTO SEGURA A TELA: dispensa-la por cima dele fecharia a
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
-  if (!perfisedit_aberto() &&
-      estadoSync() == SYNC_PRONTO && perfis_sem_escolha() && pinDe < 0) concluido = 1;
+  {
+    int arranquePronto = arranqueAutomatico && perfis_arranque_automatico_pronto();
+    if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
+        (perfis_sem_escolha() || arranquePronto)) {
+      // A dispensa automática atravessa a revalidação seguinte sem virar
+      // escolha explícita: o sync zera o snapshot de PIN enquanto busca os
+      // perfis, mas a lista confirmada ainda pode remover/proteger o perfil.
+      if (arranquePronto) perfis_arranque_automatico_manter();
+      concluido = 1;
+    }
+  }
 }
 
 void perfilsel_preparar(int ligado, Uint32 agora) {
@@ -1552,7 +1658,12 @@ void perfilsel_preparar(int ligado, Uint32 agora) {
 }
 int perfilsel_preparando(void) { return preparando; }
 
-int perfilsel_quer_sair(void) { int v=sair; sair=0; return v; }
+int perfilsel_quer_sair(void) {
+  int destino = sair;
+  sair = 0;
+  if (destino < 0 && !perfis_sessao_atual(saidaSessao)) return 0;
+  return destino;
+}
 int perfilsel_pediu_repetir(void) { int v=repetir; repetir=0; return v; }
 void perfilsel_continuar_ativo(void) {
   // O Voltar so chega aqui depois de perfis_pode_dispensar(): ha um perfil
@@ -1609,9 +1720,7 @@ static GLuint texturaAvatar(GfxRect a, const ContaPerfil *p, int focado) {
 }
 
 static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int focado, float a, Uint32 agora) {
-  float raio = slot < 0 ? NV_R_CONTAINER : NV_R_ISLAND;
-  float ar, ag, ab;
-  ajustes_acento(&ar, &ag, &ab);
+  float raio = r.h * 0.5f;
   GLuint foto = texturaAvatar(r, p, focado);
   RevelaArte *revela = slot < 0 ? &pinRevela : &avRevela[slot];
   if (slot >= 0 && strcmp(avUrl[slot], p->avatarUrl)) {
@@ -1624,28 +1733,22 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     fotoOp = fminf(1.0f, (float)(agora - revela->chegou) / NV_MOTION_FADE_REDUCED_MS);
     if (fotoOp >= 1.0f) *revela = (RevelaArte){0};
   } else fotoOp = revela_arte(revela, foto != 0, agora);
-  if (f > 0.01f) perfis_ui_brilho(r, raio, NV_SP_COLUMNS, NV_SP_FLOW00_CAPTION, f * a);
   if (fotoOp < 1.0f) {
-    unsigned base = ajustes_vidro() ? NV_C_SURFACE_ACTIVE : NV_C_SOLID_SEG_ON;
-    perfis_ui_cor(r, raio, base, a);
-    if (slot < 0) {
-      float cr = 0.0f, cg = 0.0f, cb = 0.0f;
-      if (!corDe(p->corHex, &cr, &cg, &cb)) {
-        cr = GFX_TOK_R(NV_C_AVATAR_VIOLET);
-        cg = GFX_TOK_G(NV_C_AVATAR_VIOLET);
-        cb = GFX_TOK_B(NV_C_AVATAR_VIOLET);
-      }
+    float cr, cg, cb;
+    unsigned cor = NV_C_AVATAR_VIOLET;
+    if (corDe(p->corHex, &cr, &cg, &cb)) {
       corLegivel(&cr, &cg, &cb);
-      gfx_cor(r, raio / r.h, cr, cg, cb, (1.0f - fotoOp) * a);
-    } else if (f > 0.01f) {
-      gfx_cor(r, raio / r.h, ar, ag, ab, f * (1.0f - fotoOp) * a);
+      cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
     }
+    float op = (1 - fotoOp) * a;
+    const float pos[] = {0, 1};
+    unsigned cores[] = { (cor & ~255u) | (unsigned)(242 * op), (cor & ~255u) | (unsigned)(140 * op) };
+    gfx_degrade(r, raio, 0, 2, pos, cores);
+    gfx_anel(r, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
     char ini[8];
     inicialDe(p->nome, ini, sizeof ini);
-    unsigned tinta = slot < 0 ? (NV_C_TEXT_PRIMARY >> 8)
-                   : (f > 0.5f ? ajustes_tinta_sobre_acento() : (NV_C_GLASS_FG >> 8));
-    TxtEstilo estilo = slot < 0 ? PERFIS_TXT(STAT) : TXT_PAPEL_FLOW00_INITIAL;
-    perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_RGB_BYTES(tinta), 255), r, a * (1 - fotoOp));
+    TxtEstilo estilo = slot < 0 ? PERFIS_TXT(HERO) : TXT_PAPEL_FLOW00_INITIAL;
+    perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
   }
   if (fotoOp > 0.0f) {
     gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
@@ -1653,9 +1756,10 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     gfx_rect(r, foto, GFX_CARD, 0, 0, 0, raio / r.h, 0, 0, 0, fotoOp * a);
     gfx_card_forcar_cover_atual = 0;
     gfx_tex_aspect_atual = 0;
-    if (f > 0.01f)
-      gfx_anel_fora(r, raio / r.h, NV_BORDER_FLOW00_PHOTO, NV_FOCUS_RING_W, ar, ag, ab, fotoOp * f * a);
   }
+  if (f > 0.01f)
+    gfx_anel_fora(r, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
+                  GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
 }
 
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
@@ -1705,20 +1809,6 @@ static void textoCentro(TxtEstilo estilo, const char *texto, float y, unsigned c
   txt_desenhar_alpha(t, (NV_TELA_W - t.w) * 0.5f, y, GFX_TOK_A(cor) * a);
 }
 
-static void pinFooterPtr(int id, int b) {
-  (void)b;
-  if (pinDe < 0 || verificando || preparando) return;
-  if (id == PS_PIN_CANCELAR) { pinInvalidar(); pinDe = -1; }
-  else if (id == PS_PIN_MOSTRAR) { pinFoco = PS_PIN_MOSTRAR; pinMostrar = !pinMostrar; }
-  else if (id == PS_PIN_PRONTO && pinProntoAtivo()) { pinFoco = PS_PIN_PRONTO; pinVerificar(); }
-}
-static void pinFooterFoco(int id, int b) {
-  (void)b;
-  if (pinDe < 0 || verificando || preparando) return;
-  if (id == PS_PIN_PRONTO && !pinProntoAtivo()) return;
-  if (pinEhRodape(id)) pinFoco = id;
-}
-
 static void desenhaPin(Uint32 agora) {
   static const char *const teclas[] = { "1","2","3", "4","5","6", "7","8","9", "","0","" };
   const ContaPerfil *p = perfis_item(pinVisivel);
@@ -1726,157 +1816,103 @@ static void desenhaPin(Uint32 agora) {
   if (!p && pinStubAtivo) p = &pinStubPerfil;
 #endif
   if (!p) return;
-  float a = pinCartao;
-  float w = MODAL21_FOLHA_W;
-  float altura = 692.0f;
-  GfxRect painel = {
-    NV_TELA_W - MODAL21_FOLHA_MARGEM - w,
-    MODAL21_FOLHA_TOPO,
-    w,
-    altura
-  };
-  float pad = 32.0f;
-  float cx = painel.x + w * 0.5f;
-  int erro = pinErrado || pinRede;
-  size_t n = strlen(pin);
-  char statusBuf[128];
-
+  float a = anim_clamp(pinCartao, 0, 1);
+  float cx = NV_TELA_W * 0.5f;
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+  // O seletor nativo continua desenhado atrás do PIN.
+  if (layout_desktop_ativo())
+    perfis_ui_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, NV_C_BG, animPin);
+#endif
   if (pinDe >= 0) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+    if (!preparando) desenharVoltarToque(a, pinCancelarToque);
   }
-  int red = ajustes_animacoes_reduzidas();
-  int animando = !red && a < 0.999f;
-  if (animando) {
-    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, animPin);
-    gfx_transformar(cx, painel.y + altura * 0.5f, anim_mistura(NV_MOTION_SHEET_SCALE, 1, a),
-                    0, (1 - a) * NV_MOTION_ENTER_DY);
-    if (ajustes_vidro()) perfis_ui_painel(painel, a);
-    else gfx_material_tv(painel, (float)NV_R_ISLAND_MODAL / painel.h, GFX_MAT_MODAL, a);
-  } else {
-    modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, painel, (float)NV_R_ISLAND_MODAL, a);
-  }
-
-  float y = modal21_cabecalho_relogio(painel, pad, painel.y + pad, i18n("PIN do perfil"), a);
-
-  // Linha do perfil + estado fixo (sem pular teclado entre F01 e F02).
-  {
-    const float av = 44.0f;
-    tilePerfil((GfxRect){ painel.x + pad, y, av, av }, p, -1, 0, 1, a, agora);
-    float tx = painel.x + pad + av + 14.0f;
-    float tw = painel.w - pad * 2.0f - av - 14.0f;
-    TxtLinha nm = txt_linha_corta_bruta(TXT_PAPEL_LABEL, p->nome[0] ? p->nome : i18n("Perfil"),
-                                        GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
-    txt_desenhar_alpha(nm, tx, y - 2.0f, a);
-    const char *status = i18n("PIN · 4 dígitos");
-    if (verificando) status = i18n("verificando…");
-    else if (pinRede) status = i18n("Sem conexão. Tente novamente.");
-    else if (pinErrado) {
-      int tent = pinTentativas > 0 ? pinTentativas : 1;
-      if (tent == 1)
-        snprintf(statusBuf, sizeof statusBuf, "%s", i18n("PIN incorreto · 1 tentativa"));
-      else
-        snprintf(statusBuf, sizeof statusBuf, i18n("PIN incorreto · %d tentativas"), tent);
-      status = statusBuf;
-    }
-    TxtLinha st = txt_linha_corta_bruta(TXT_PAPEL_BODY, status,
-                                        GFX_TOK_BYTES(erro ? NV_C_STATUS_RED : NV_C_GLASS_FG),
-                                        255, tw);
-    txt_desenhar_alpha(st, tx, y + 23.0f, (erro ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
-  }
-
+  char titulo[256];
+  snprintf(titulo, sizeof titulo, i18n("PIN de %s"), p->nome);
+  tilePerfil((GfxRect){cx - 66, 176, 132, 132}, p, -1, 0, 1, a, agora);
+  textoCentro(PERFIS_TXT(DISPLAY), titulo, 338, NV_C_GLASS_FG, a);
   float px = cx - ((PS_PIN_LEN - 1) * PS_PONTO_PASSO + PS_PONTO) * 0.5f;
-  if (pinTremor > 0.0f)
-    px += sinf((PS_PIN_TREMOR_S - pinTremor) * PS_PIN_TREMOR_RAD_S) *
-          NV_MOTION_SHAKE_PX * (pinTremor / PS_PIN_TREMOR_S);
-  float dotsY = y + 66.0f;
+  if (pinTremor > 0.0f)                       // T6: sin(50 t) * 18 * (1 - t/0,4), 400 ms
+    px += f07_shake_x(PS_PIN_TREMOR_S - pinTremor);
   for (int i = 0; i < PS_PIN_LEN; i++) {
-    GfxRect r = { px + i * PS_PONTO_PASSO, dotsY, PS_PONTO, PS_PONTO };
-    if (pinMostrar && i < (int)n) {
-      char dg[2] = { pin[i], 0 };
-      TxtLinha dl = txt_linha_bruta(TXT_PAPEL_LABEL, dg,
-                                    GFX_TOK_BYTES(erro ? NV_C_STATUS_RED : NV_C_GLASS_FG), 255);
-      perfis_ui_texto(dl, r, a);
-    } else {
-      if (erro) gfx_arco(r, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_STATUS_RED), a);
-      else {
-        perfis_ui_cor(r, PS_PONTO * 0.5f, NV_C_GLASS_FG_32, a);
-        perfis_ui_cor(r, PS_PONTO * 0.5f, NV_C_GLASS_FG, pinPontos[i] * a);
-      }
-    }
+    GfxRect ponto = { px + i * PS_PONTO_PASSO, 434, PS_PONTO, PS_PONTO };
+    perfis_ui_cor(ponto, PS_PONTO * 0.5f, NV_C_SURFACE_ACTIVE, a);
+    perfis_ui_cor(ponto, PS_PONTO * 0.5f, NV_C_GLASS_FG, pinPontos[i] * a);
   }
-
-  float teclaW = fminf(PS_TECLA, (w - 2 * pad - 2 * PS_TECLA_GAP) / 3);
-  float gx = cx - (3 * teclaW + 2 * PS_TECLA_GAP) * 0.5f;
-  float gy = dotsY + 38.0f;
+  if (verificando) textoCentro(PERFIS_TXT(BODY), i18n("verificando…"), 480, NV_C_GLASS_FG_88, a);
+  else if (pinErrado || pinRede) {
+    const char *msg = i18n(pinRede ? "Sem conexão. Tente novamente." : "PIN incorreto");
+    TxtLinha aviso = txt_linha_corta_bruta(PERFIS_TXT(BODY), msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                           NV_TELA_W - 2 * NV_SP_TV_SAFE - NV_SP_FLOW00_INSET);
+    float x = cx - (aviso.w + NV_SP_FLOW00_INSET) * 0.5f;
+    perfis_ui_icone((GfxRect){x, 480 + (aviso.h - NV_TXT_LABEL_SIZE) * 0.5f, NV_TXT_LABEL_SIZE, NV_TXT_LABEL_SIZE},
+                    pinRede ? "aj_wifi-off" : "aj_circle-alert", pinRede ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED, a);
+    txt_desenhar_alpha(aviso, x + NV_SP_FLOW00_INSET, 480, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+  }
+  float passo = PS_TECLA + PS_TECLA_GAP;
   for (int i = 0; i < PS_TECLA_COLS * PS_TECLA_LINS; i++) {
     if (i == PS_PIN_VAZIO) continue;
-    int f = i == pinFoco;
-    GfxRect r = { gx + (i % PS_TECLA_COLS) * (teclaW + PS_TECLA_GAP),
-                  gy + (i / PS_TECLA_COLS) * (PS_TECLA_H + PS_TECLA_GAP),
-                  teclaW, PS_TECLA_H };
+    int f = i == pinFoco && !verificando;
+    GfxRect r = { cx - PS_TECLA * 0.5f + (i % PS_TECLA_COLS - 1) * passo,
+                  540 + (i / PS_TECLA_COLS) * passo, PS_TECLA, PS_TECLA };
     if (f) { r.x += pinBorda.x; r.y += pinBordaY.x; }
     float op = a * (verificando ? 0.35f : 1.0f);
-    // D31: foco em papel #F8F6F8 e tinta #18151A, zero halo e zero acento.
-    perfis_ui_cor(r, NV_R_TILE,
-                  f ? NV_C_OSK_FOCUS_PAPER : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY), op);
-    // Fusao: visual Material da #1032; guardas funcionais do fluxo00 — sem alvo
-    // de ponteiro quando nao ha digito (pinDe < 0) nem durante a transformacao.
+    // D31: tecla focada no acento do tema com tinta de contraste.
+    unsigned tinta = f ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
+    if (f) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(r, 0.5f, ar, ag, ab, op);
+    } else {
+      perfis_ui_cor(r, PS_TECLA * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY, op);
+    }
     if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado())
       ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, i, pinDe);
     if (i == PS_PIN_APAGAR) {
-      const float lado = NV_TXT_SECTION_SIZE;
+      const float lado = NV_TXT_TITLE_SIZE;
       perfis_ui_icone((GfxRect){ r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado },
-                       "aj_delete", f ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG, op);
+                      "aj_delete", tinta, op);
     } else {
-      TxtLinha rot = txt_linha_bruta(f ? TXT_PAPEL_OSK_GLYPH_FOCUS : TXT_PAPEL_OSK_GLYPH, teclas[i],
-                                     GFX_TOK_BYTES(f ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG), 255);
-      perfis_ui_texto(rot, r, op);
+      perfis_ui_texto(txt_linha_bruta(PERFIS_TXT(TITLE), teclas[i], GFX_TOK_BYTES(tinta), 255), r, op);
     }
   }
-  // Rodape PIN: Cancelar | Mostrar/Ocultar | Pronto (sem dicas [INSTR]).
-  {
-    const char *rCancel = i18n("Cancelar");
-    const char *rMostrar = i18n(pinMostrar ? "Ocultar" : "Mostrar");
-    const char *rPronto = i18n("Pronto");
-    float areaW = w - 2.0f * pad;
-    float natW[3] = {
-      modal21_botao_largura(rCancel, NULL),
-      modal21_botao_largura(rMostrar, NULL),
-      modal21_botao_largura(rPronto, NULL)
-    };
-    float outW[3] = { natW[0], natW[1], natW[2] };
-    modal21_botoes_dividir(areaW, 3, natW, outW);
-    float by = gy + 4.0f * PS_TECLA_H + 3.0f * PS_TECLA_GAP + 20.0f;
-    float bx = painel.x + pad;
-    const int ids[3] = { PS_PIN_CANCELAR, PS_PIN_MOSTRAR, PS_PIN_PRONTO };
-    const char *rots[3] = { rCancel, rMostrar, rPronto };
-    int prontoAtivo = pinProntoAtivo();
-    if (!prontoAtivo && pinFoco == PS_PIN_PRONTO) pinFoco = PS_PIN_MOSTRAR;
-    for (int i = 0; i < 3; i++) {
-      int est = (ids[i] == PS_PIN_PRONTO && !prontoAtivo) ? MODAL21_BTN_DESABILITADO : MODAL21_BTN_NORMAL;
-      GfxRect cb = { bx, by, outW[i], MODAL21_BOTAO_H };
-      modal21_botao(cb, rots[i], NULL, pinFoco == ids[i], est, a);
-      if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado() && est != MODAL21_BTN_DESABILITADO)
-        ponteiro_alvo(cb.x, cb.y, cb.w, cb.h, pinFooterFoco, pinFooterPtr, ids[i], 0);
-      bx += outW[i] + MODAL21_BOTAO_GAP;
-    }
-  }
-  if (animando) gfx_sem_transformar();
 }
 
-static void statusPerfil(Uint32 agora, float y, const char *msg, int erro, float a) {
-  float cx = NV_TELA_W * 0.5f;
-  float iconeY = y + NV_SP_FLOW00_QR_COLUMNS;
-  if (erro) {
-    const float lado = NV_SP_FLOW00_PANEL;
-    GfxRect alvo = { cx - lado * 0.5f, iconeY, lado, lado };
-    perfis_ui_icone(alvo, "aj_circle-alert", NV_C_STATUS_RED, a);
-    ponteiro_alvo(cx - 260, alvo.y, 520, 116, NULL, perfisRetentar, 0, 0);
-  } else perfis_ui_spinner(cx, iconeY, agora, ajustes_animacoes_reduzidas(), a);
-  textoCentro(PERFIS_TXT(BODY_L_STRONG), msg, y + 120,
-              erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
+static void estadoLista(Uint32 agora, float a) {
+  int login = semConta(), erro = estadoSync() == SYNC_FALHOU;
+  if (login) {
+    textoCentro(PERFIS_TXT(BODY), i18n("Os perfis moram na conta Nuvio. Entre para escolher quem está assistindo."),
+                330, NV_C_GLASS_FG_66, a);
+  } else {
+    float passo = erro ? 240 : 276;
+    for (int i = 0; i < 4; i++) {
+      float cx = NV_TELA_W * 0.5f + (i - 1.5f) * passo;
+      GfxRect disco = {cx - PS_AV_MAX * 0.5f, 360, PS_AV_MAX, PS_AV_MAX};
+      perfis_ui_cor(disco, PS_AV_MAX * 0.5f, erro ? NV_C_GLASS_INFO : NV_C_GLASS_CHIP, a);
+      if (!erro) perfis_ui_cor((GfxRect){cx - 48, 564, 96, 18}, 9, NV_C_GLASS_CHIP, a);
+    }
+    if (!cargaComSaida()) {
+      perfis_ui_spinner(NV_TELA_W * 0.5f, 700, agora, ajustes_animacoes_reduzidas(), a);
+      return;
+    }
+    textoCentro(PERFIS_TXT(TITLE), i18n(erro ? "Não foi possível carregar os perfis" :
+                "Os perfis estão demorando para chegar"), erro ? 620 : 700, NV_C_GLASS_FG, a);
+    if (erro) textoCentro(PERFIS_TXT(BODY), i18n("Confira a conexão da TV."), 675, NV_C_GLASS_FG_66, a);
+  }
+  const char *nomes[] = {i18n("Tentar novamente"), i18n(login ? "Entrar" : "Voltar ao login")};
+  const char *icones[] = {"aj_refresh-cw", login ? "aj_log-in" : "aj_log-out"};
+  float w[] = {modal21_botao_largura(nomes[0], icones[0]), modal21_botao_largura(nomes[1], icones[1])};
+  float x = (NV_TELA_W - w[1] - (login ? 0 : w[0] + NV_SP_BUTTONS)) * 0.5f;
+  for (int i = login; i < 2; i++) {
+    GfxRect r = {x, login ? 386 : erro ? 732 : 764, w[i], PS_ILHA_H};
+    int focado = acaoDaCarga() == i;
+    if (!focado)
+      perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, cargaFocar, i ? voltarLogin : perfisRetentar, i, 0);
+    x += r.w + NV_SP_BUTTONS;
+  }
 }
 
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
@@ -1885,33 +1921,24 @@ static void statusPerfil(Uint32 agora, float y, const char *msg, int erro, float
 
 static void desenharSeletor(Uint32 agora, float a, float subida) {
   int m = perfis_n(), total = nFila();
-  int modal = pinDe >= 0 || perfisedit_aberto();
-  float topo = tituloY() + subida;
   float cx = NV_TELA_W * 0.5f;
-  login_logo_desenhar(a);
-  const char *kicker = i18n("BEM-VINDO DE VOLTA");
-  float kw = txt_tracking(PERFIS_TXT(LABEL_S), kicker, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                          -1, topo, 0, NV_TRACKING_FLOW00_KICKER);
-  txt_tracking(PERFIS_TXT(LABEL_S), kicker, GFX_TOK_BYTES(NV_C_GLASS_FG),
-               cx - kw * 0.5f, topo, 0.66f * a, NV_TRACKING_FLOW00_KICKER);
-  textoCentro(PERFIS_TXT(HERO), i18n("Quem está assistindo?"), topo + 34, NV_C_GLASS_FG, a);
-  const char *subtitulo = i18n(teclado_aberto() ? "Escolha seu perfil para continuar" :
-                               "Cada perfil tem sua própria lista e seu progresso.");
-  if (!teclado_aberto() && !perfis_pin_snapshot_confirmado())
-    subtitulo = i18n(estadoSync() == SYNC_RODANDO ? "Carregando os perfis da sua conta…" :
-                     "Não foi possível carregar. OK para tentar novamente.");
-  textoCentro(PERFIS_TXT(BODY_L), subtitulo, topo + 109, NV_C_GLASS_FG_66, a);
-  if (!m) {
-    int erro = estadoSync() == SYNC_FALHOU;
-    statusPerfil(agora, topo + PS_FILA_CHEIO_DY, i18n(erro ?
-                 "Não foi possível carregar os perfis. OK: tentar novamente" :
-                 "Carregando os perfis da sua conta…"), erro, a);
+  if (preparando) {
+    const ContaPerfil *p = perfis_item(foco);
+    if (p) tilePerfil((GfxRect){cx - 108, 300, 216, 216}, p, foco, 0, 1, a, agora);
+    textoCentro(PERFIS_TXT(TITLE), i18n("Preparando o perfil…"), 544, NV_C_GLASS_FG, a);
+    int ativo = ajustes_animacoes_reduzidas() ? 0 : (agora / 320) % 3;
+    for (int i = 0; i < 3; i++) {
+      GfxRect ponto = {cx - 5 + (i - 1) * NV_SP_FLOW00_COMPACT, 606, 10, 10};
+      perfis_ui_cor(ponto, 5, NV_C_GLASS_FG, a * (ativo == i ? 1 : 0.35f));
+    }
     return;
   }
-
+  textoCentro(PERFIS_TXT(DISPLAY), i18n(!m && semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
+              PS_TITULO_Y + subida, NV_C_GLASS_FG, a);
+  if (!m) { estadoLista(agora, a); return; }
   float d = diametro(total), gap = vaoDe(total, d);
   float y = filaY();
-  float rodapeY = y + d + ((modal || total == CONTA_PERFIL_MAX) ? 175.0f : 235.0f);
+  float rodapeY = 856.0f + subida;
   float largura = total * d + (total - 1) * gap;
   float x = (NV_TELA_W - largura) * 0.5f;
 #ifdef NV_TOUCH_UI
@@ -1925,72 +1952,74 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     }
     x = NV_MARGEM_X - psToqueX;
     psToqueRegiao = (GfxRect){ NV_MARGEM_X, y - NV_SP_COLUMNS, NV_TELA_W - 2 * NV_MARGEM_X, 430 };
-    if (!preparando && !modal) ponteiro_rolagem(psToqueRolar);
+    if (pinDe < 0) ponteiro_rolagem(psToqueRolar);
   }
 #endif
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   for (int i = 0; i < total; i++) {
     const ContaPerfil *p = i < m ? perfis_item(i) : NULL;
-    int escolhido = preparando && p && i == foco;
-    float f = modal || preparando ? 0 : p ? animFoco[i] : animTile;
-    float lado = d * (1 + (NV_FOCUS_SCALE - 1) * (escolhido ? 1 : f));
+    float f = p ? animFoco[i] : animTile;
+    float lado = d * (1 + 16 / PS_AV_MAX * f);
     float coluna = x + i * (d + gap) + d * 0.5f;
     float entra = perfilGlide(i + 1);
-    float op = (preparando && i != foco ? 0.4f : 1) * (ajustes_animacoes_reduzidas() ? a : entra);
-    GfxRect av = { coluna - lado * 0.5f, y + (1 - entra) * NV_MOTION_ENTER_DY, lado, lado };
+    float op = ajustes_animacoes_reduzidas() ? a : fminf(a, entra);
+    GfxRect av = { coluna - lado * 0.5f, y + (d - lado) * 0.5f + (1 - entra) * NV_MOTION_ENTER_DY, lado, lado };
     if (i == foco) av.x += perfilBorda.x;
-    if (p) tilePerfil(av, p, i, f, i == foco && !modal, op, agora);
+    if (p) tilePerfil(av, p, i, f, i == foco, op, agora);
     else {
-      unsigned material = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-      if (f > 0.5f) {
-        perfis_ui_brilho(av, NV_R_ISLAND, NV_SP_COLUMNS, NV_SP_FLOW00_CAPTION, f * op);
-        gfx_cor(av, (float)NV_R_ISLAND / av.h, ar, ag, ab, op);
-      } else perfis_ui_cor(av, NV_R_ISLAND, material, op);
-      float ladoIcone = PS_ADD_ICONE;
-      unsigned tinta = f > 0.5f ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG_66;
-      perfis_ui_icone((GfxRect){ av.x + (av.w - ladoIcone) * 0.5f, av.y + (av.h - ladoIcone) * 0.5f,
-                                 ladoIcone, ladoIcone }, "aj_plus", tinta, op);
+      perfis_ui_cor(av, lado * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
+      gfx_anel(av, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
+      if (f > 0.01f) gfx_anel_fora(av, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
+                                   GFX_TOK_RGB(NV_C_GLASS_FG), f * op);
+      perfis_ui_icone((GfxRect){av.x + (av.w - PS_ADD_ICONE) * 0.5f, av.y + (av.h - PS_ADD_ICONE) * 0.5f,
+                                PS_ADD_ICONE, PS_ADD_ICONE}, "aj_plus", NV_C_GLASS_FG_88, op);
     }
-    int nomeEmDestaque = escolhido || (!modal && !preparando && i == foco && !fase);
-    TxtEstilo estilo = nomeEmDestaque ? TXT_PAPEL_ROW_FOCUS : TXT_PAPEL_ROW;
-    unsigned tinta = NV_C_GLASS_FG;
-    TxtLinha nome = txt_linha_corta_bruta(estilo, p ? p->nome : i18n("Adicionar perfil"),
-                                         GFX_TOK_BYTES(tinta), 255, d + gap - NV_SP_IN_BADGE);
-    float ny = av.y + lado + PS_NOME_GAP;
-    txt_desenhar_alpha(nome, coluna - nome.w * 0.5f, ny, op * (0.66f + 0.34f * f));
-    if (!preparando && !modal) {
-      float alt = av.h + PS_NOME_GAP + nome.h +
-                  (p ? PS_CONT_NOME_GAP + contAltura() : 0);
-      if (rodapeVisivel() && av.y + alt > rodapeY - NV_SP_ITEMS)
-        alt = rodapeY - NV_SP_ITEMS - av.y;
-      if (alt < av.h) alt = av.h;
-      ponteiro_alvo(av.x, av.y, av.w, alt,
+    if (p && perfil_infantil(p->indice)) {
+      TxtLinha kids = txt_linha_bruta(PERFIS_TXT(MIN), i18n("Infantil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      GfxRect selo = {av.x + lado * 0.7f, av.y + lado * 0.75f, kids.w + NV_SP_FLOW00_COMPACT, 32};
+      perfis_ui_cor(selo, NV_R_BADGE, NV_C_GLASS_SOLID, op);
+      perfis_ui_texto(kids, selo, op);
+    }
+    float limite = d + gap - NV_SP_IN_BADGE;
+    TxtLinha nome = txt_linha_corta_bruta(PERFIS_TXT(BODY_L), p ? p->nome : i18n("Adicionar"),
+                                          GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
+    float ny = y + d + NV_SP_FLOW00_INSET + (1 - entra) * NV_MOTION_ENTER_DY;
+    txt_desenhar_alpha(nome, coluna - nome.w * 0.5f, ny, op);
+    float metaY = ny + nome.h + PS_NOME_GAP;
+    if (pinDe < 0)
+      ponteiro_alvo(av.x, av.y, av.w, metaY + NV_SP_FLOW00_ROW - av.y,
                     p ? perfilFocar : tileFocar, p ? perfilAtivar : tileAtivar, i, p ? p->indice : 0);
+    if (!p) continue;
+    if (perfis_acesso_protegido(p)) {
+      perfis_ui_selo_pin(coluna, metaY, 0, op);
+      continue;
     }
-    if (p && perfis_acesso_protegido(p)) {
-      perfis_ui_selo_pin(coluna, ny + nome.h + PS_SELO_GAP, 0, op);
-    } else if (p && contQuer && !modal && !preparando && !p->temPin && perfis_acao(i) == PERFIL_ACAO_ENTRAR) {
-      float dy = ajustes_animacoes_reduzidas() ? 0 : (1 - previaY[i].x) * (NV_MOTION_ENTER_DY * 0.5f);
-      if (contCard[i].tem || (total < CONTA_PERFIL_MAX && previaOp[i] > 0.01f))
-        contDesenhar(i, coluna, ny + nome.h + PS_CONT_NOME_GAP + dy * previaOp[i], previaOp[i], op,
-                    d + gap, previaAtual == i && previaOp[i] > 0.01f, rodapeY);
-    } else if (p && !modal && !preparando && !perfis_acesso_protegido(p) && contCard[i].c.travaAviso[0]) {
-      float af = op * (PS_CONT_APAGADO + (1.0f - PS_CONT_APAGADO) * (f > 1.0f ? 1.0f : f));
-      travaAvisoDesenhar(contCard[i].c.travaAviso, coluna, ny + nome.h + PS_SELO_GAP, af, d + gap);
+    if (contQuer && perfis_acao(i) == PERFIL_ACAO_ENTRAR) {
+      const PSCont *k = &contCard[i];
+      const char *meta = k->tem ? k->meta : i18n("Nada a continuar");
+      float ic = k->tem ? NV_TXT_MIN_SIZE + NV_SP_ICON_LABEL : 0;
+      TxtLinha l = txt_linha_corta_bruta(PERFIS_TXT(CAPTION), meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite - ic);
+      float lx = coluna - (l.w + ic) * 0.5f;
+      if (k->tem) perfis_ui_icone((GfxRect){lx, metaY + (l.h - NV_TXT_MIN_SIZE) * 0.5f, NV_TXT_MIN_SIZE, NV_TXT_MIN_SIZE},
+                                  "aj_play", NV_C_GLASS_FG_66, op);
+      float opMeta = GFX_TOK_A(NV_C_GLASS_FG_66) + previaOp[i] *
+                     (GFX_TOK_A(NV_C_GLASS_FG_88) - GFX_TOK_A(NV_C_GLASS_FG_66));
+      txt_desenhar_alpha(l, lx + ic, metaY, op * opMeta);
+      metaY += l.h + NV_SP_ICON_LABEL;
     }
+    travaAvisoDesenhar(contCard[i].c.travaAviso, coluna, metaY, op, limite);
   }
-  if (preparando || rodapeVisivel()) {
-    float f = modal || preparando ? 0 : animBotao[1];
+  if (rodapeVisivel()) {
+    float f = animBotao[1];
     float entra = perfilGlide(total + 1);
-    float op = (preparando ? PS_MANAGE_PREPARO_OP : 1) * (ajustes_animacoes_reduzidas() ? a : entra);
-    unsigned tinta = f > 0.5f ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG_66;
+    float op = ajustes_animacoes_reduzidas() ? a : fminf(a, entra);
+    unsigned tinta = f > 0.5f ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG;
     const float icone = NV_TXT_LABEL_SIZE;
-    TxtLinha rot = txt_linha_corta_bruta(PERFIS_TXT(LABEL), i18n("Gerenciar perfis"), GFX_TOK_BYTES(tinta),
+    TxtLinha rot = txt_linha_corta_bruta(PERFIS_TXT(BODY_L), i18n("Gerenciar perfis"), GFX_TOK_BYTES(tinta),
                                         255, NV_TELA_W - 4 * NV_SP_TV_SAFE);
     float w = rot.w + icone + NV_SP_BUTTONS + 2 * NV_SP_FLOW00_ROW;
-    float ry = preparando ? PS_MANAGE_PREPARO_Y + subida : rodapeY;
-    GfxRect r = { cx - w * 0.5f, ry + (1 - entra) * NV_MOTION_ENTER_DY, w, PS_ILHA_H };
+    GfxRect r = { cx - w * 0.5f, rodapeY + (1 - entra) * NV_MOTION_ENTER_DY, w, PS_ILHA_H };
     if (f > 0.5f) {
       perfis_ui_brilho(r, r.h * 0.5f, NV_SP_FLOW00_IME, NV_TXT_LABEL_S_SIZE, f * op);
       gfx_cor(r, 0.5f, ar, ag, ab, op);
@@ -1999,9 +2028,61 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                     "aj_pencil", tinta, op);
     txt_desenhar_alpha(rot, r.x + NV_SP_FLOW00_ROW + icone + NV_SP_BUTTONS, r.y + (r.h - rot.h) * 0.5f,
                        op * GFX_TOK_A(tinta));
-    if (!modal && !preparando) ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, botaoAtivar, 1, 0);
+    if (pinDe < 0) ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, botaoAtivar, 1, 0);
   }
-  if (preparando) statusPerfil(agora, 787.5f + subida, i18n("Preparando o perfil…"), 0, a);
+
+}
+
+#ifdef AJUSTES_TESTE
+static int muralRaioTeste;
+int perfilsel_lote4_teste_mural(int *raio) {
+  int prontas = 0;
+  for (int i = 0; i < muralN; i++) {
+    if (muralTexturas[i] && muralFade[i] >= 1.0f) prontas++;
+  }
+  *raio = muralRaioTeste;
+  return prontas;
+}
+#endif
+
+static void muralSeletor(float a) {
+#ifdef AJUSTES_TESTE
+  muralRaioTeste = 0;
+#endif
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  perfis_ui_cor(tela, 0, NV_C_BG, 1);
+  for (int i = 0; i < PS_MURAL_MAX && muralN; i++) {
+    int pos = i % muralN;
+    if (!muralTexturas[pos]) continue;
+    GfxRect capa = {-40 + (i % PS_MURAL_COLUNAS) * 230, -40 + (i / PS_MURAL_COLUNAS) * 300, 210, 280};
+    gfx_tex_aspect_atual = tex_aspecto(muralCapas[pos].url);
+    gfx_rect(capa, muralTexturas[pos], GFX_CARD, 0, 0, 0, NV_R_COMPACT / capa.h,
+             1, 1, 1, 0.5f * a * muralFade[pos]);
+  }
+  gfx_tex_aspect_atual = 0;
+  if (ajustes_vidro() && !gfx_efeitos_leves() && !gfx_efeitos_minimos()) {
+    GLuint blur = gfx_modal_blur_obter();
+    if (blur) {
+      // A textura do modal é reusada mesmo quando muda o conteúdo. Só gerar
+      // a cópia com raio final depois que o mural estabilizar entre quadros.
+      static unsigned revisao;
+      static char chave[48];
+      GLuint fundo = 0;
+      if (gfx_modal_blur_capturas)
+        snprintf(chave, sizeof chave, "perfilsel-mural-%u", ++revisao);
+      else if (chave[0])
+        // O modal já aplicou o primeiro filtro. A redução para 96×54
+        // complementa a suavização, com metade do raio na última passada.
+        fundo = gfx_desfocado_tela(blur, chave, NV_BLUR_SURFACE * 0.5f);
+#ifdef AJUSTES_TESTE
+      if (fundo) muralRaioTeste = NV_BLUR_SURFACE / 2;
+#endif
+      gfx_rect(tela, fundo ? fundo : blur, GFX_SNAP, 0, fundo ? 2 : 0, 1, 0, 0, 0, 0, 1);
+    }
+  }
+  const float pos[] = {0, 1};
+  const unsigned cores[] = { (NV_C_BG & ~255u) | 179u, (NV_C_BG & ~255u) | 242u };
+  gfx_degrade(tela, 0, 0, 2, pos, cores);
 }
 
 void perfilsel_desenhar(Uint32 agora) {
@@ -2011,7 +2092,9 @@ void perfilsel_desenhar(Uint32 agora) {
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
 
-  if (modo == PS_FUNDO_FILMES || modo == PS_FUNDO_LUZ || modo == PS_FUNDO_PROJETOR) {
+  if (modo == PS_FUNDO_FILMES && !layout_desktop_ativo()) {
+    muralSeletor(a);
+  } else if (modo == PS_FUNDO_FILMES || modo == PS_FUNDO_LUZ || modo == PS_FUNDO_PROJETOR) {
     PSCena cena;
     montarCena(&cena, reduzida);
     psestilos_desenhar(&cena, modo, a);
@@ -2022,13 +2105,32 @@ void perfilsel_desenhar(Uint32 agora) {
     else if (modo != PS_FUNDO_LISTRAS) muralDesenhar(a, reduzida);
   }
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
-  if (layout_desktop_ativo()) psDesktopDesenhar(agora, a, subida);
-  else
+  if (layout_desktop_ativo()) {
+    if (!perfis_n() && cargaComSaida()) {
+      desktop_native_profile_text(i18n(semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
+                                  NV_TELA_W * 0.5f, PS_TITULO_Y + subida, 56, 1, 1, a);
+      estadoLista(agora, a);
+    } else psDesktopDesenhar(agora, a, subida);
+  } else
 #endif
   {
-    desenharSeletor(agora, a, subida);
-    if (pinCartao > 0.004f) desenhaPin(agora);
-    if (perfisedit_aberto()) perfisedit_desenhar(agora);
+    if (perfisedit_aberto() || t11Ms > 0.5f) {
+      // T11: so a fileira se move (-138 px, expo); Add/Continuar/rodape somem em 60-220 ms.
+      float dx = f07_t11_dx(t11Ms, reduzida);
+      float al = f07_t11_alfa(t11Ms, reduzida, perfisedit_aberto());
+      if (al > 0.003f && !preparando) {
+        if (dx > 0.05f) gfx_transformar(0.0f, 0.0f, 1.0f, -dx, 0.0f);
+        desenharSeletor(agora, a * al, subida);
+        if (dx > 0.05f) gfx_sem_transformar();
+      }
+      if (perfisedit_aberto()) perfisedit_desenhar(agora);
+    }
+    else if (!preparando && (pinDe >= 0 || (pinVisivel >= 0 && pinCartao > 0.004f))) {
+      float transicao = anim_clamp(pinCartao, 0, 1);
+      if (transicao < 0.996f) desenharSeletor(agora, a * (1 - transicao), subida);
+      desenhaPin(agora);
+    }
+    else desenharSeletor(agora, a, subida);
   }
   ajustes_acento_entrada(acentoAnterior);
 }
@@ -2039,6 +2141,10 @@ void perfilsel_lote4_teste_pin(int resultado) { atomic_store(&resultadoPin, resu
 void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos) {
   *slot = foco;
   *camada = preparando || (!perfis_n() && !pinStubAtivo) ? -1 : pinDe >= 0 ? 2 : fase;
+  if (!preparando && !perfis_n() && !pinStubAtivo && cargaComSaida()) {
+    *camada = 3;
+    *slot = acaoDaCarga();
+  }
   *tecla = verificando ? -1 : pinFoco;
   *previa = previaAtual;
   *digitos = (int)strlen(pin);
@@ -2070,10 +2176,11 @@ void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errad
   animPin = pinCartao = 1.0f;
   pinErrado = errado ? 1 : 0;
   pinRede = 0;
-  pinTentativas = tentativas > 0 ? tentativas : 0;
-  pinFoco = (teclaFoco >= 0 && teclaFoco <= PS_PIN_PRONTO && teclaFoco != PS_PIN_VAZIO) ? teclaFoco : PS_PIN_INICIO;
+  (void)tentativas;
+  pinFoco = (teclaFoco >= 0 && teclaFoco <= PS_PIN_APAGAR && teclaFoco != PS_PIN_VAZIO) ? teclaFoco : PS_PIN_INICIO;
   memset(pin, 0, sizeof pin);
   int nd = digitosPreenchidos < 0 ? 0 : digitosPreenchidos > PS_PIN_LEN ? PS_PIN_LEN : digitosPreenchidos;
+  if (errado) nd = 0;
   for (int i = 0; i < nd; i++) pin[i] = '1';
   for (int i = 0; i < PS_PIN_LEN; i++) pinPontos[i] = i < nd ? 1.0f : 0.0f;
 }

@@ -135,6 +135,12 @@ int  farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
                                          const FarolUsrItem *itens, int n,
                                          char *chaveOut, size_t chaveCap,
                                          int *jaExistiaOut);
+int  farol_fileira_usuario_gravar_tag(const char *titulo, const char *mixTag,
+                                      const FarolUsrItem *itens, int n,
+                                      char *chaveOut, size_t chaveCap);
+int  farol_fileira_usuario_tag_confere_imdb(const char *mixTag,
+                                            const char ids[][64], int n);
+int  farol_fileira_usuario_remover_tag(const char *mixTag);
 int  farol_fileira_usuario_remover(const char *chave);
 int  farol_fileira_usuario_n(void);
 void farol_fileiras_usuario_esquecer(void);

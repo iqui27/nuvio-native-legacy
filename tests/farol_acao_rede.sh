@@ -61,7 +61,7 @@ PY
 grep -q "static void selHtipo" src/video.c
 grep -q "selHtipo(htipo" src/video.c
 grep -q "montarVideoData(vd, sizeof vd" src/video.c
-grep -q "tocarInterno(url, !semDVForcado)" src/video.c
+grep -q "tocarInternoInicio(url, !semDVForcado, inicioSeg)" src/video.c
 
 cat > "$work/farol_htipo_probe.c" <<'EOF'
 #include <assert.h>

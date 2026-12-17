@@ -44,6 +44,7 @@ uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == 0; }
 int perfis_sessao_travar(uint64_t geracao) { (void)geracao; return 1; }
 void perfis_sessao_destravar(void) {}
+int perfis_ativo(void) { return 0; }
 int addons_base_desligada(const char *base) { (void)base; return 0; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *v) { (void)n; (void)v; return 1; }

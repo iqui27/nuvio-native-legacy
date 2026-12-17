@@ -2,6 +2,7 @@
 """Native-URI cache: real HTTP, all budgets, seek/concurrent clients/fallback."""
 import concurrent.futures,http.server,pathlib,re,select,ssl,subprocess,sys,threading,time,urllib.request,urllib.error
 requests=[]
+served_bytes=0
 leaks=[]
 origin_stalled=threading.Event()
 release_stall=threading.Event()
@@ -14,6 +15,7 @@ class Origin(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(self,*a): pass
     def do_GET(self):
+        global served_bytes
         requests.append((self.path,self.headers.get('Range')))
         if self.path=='/downgrade':
             self.send_response(307);self.send_header('Location',origin+'/bare');self.send_header('Content-Length','0');self.end_headers();return
@@ -59,6 +61,11 @@ class Origin(http.server.BaseHTTPRequestHandler):
                 if magic and at<len(magic):body[:len(magic)-at]=magic[at:]
                 if self.path=='/opaque' and at==0:body=body[1:]
                 self.wfile.write(body)
+                served_bytes+=len(body)
+                # A controlled slow origin makes resume preloading measurable:
+                # about 16 MiB/s, without changing any other fixture path.
+                if self.path=='/throttled':
+                    self.wfile.flush();time.sleep(.004)
                 if self.path=='/stall-after-start' and not bounded and start==0:
                     self.wfile.flush();origin_stalled.set();release_stall.wait(20);return
                 if self.path=='/broken' and not bounded:
@@ -76,9 +83,11 @@ tls=Server(('127.0.0.1',0),Origin)
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(sys.argv[2],sys.argv[3])
 tls.socket=context.wrap_socket(tls.socket,server_side=True)
 threading.Thread(target=tls.serve_forever,daemon=True).start()
-def daemon(path,mib,secure=False):
+def daemon(path,mib,secure=False,direct=False):
     source=(f'https://localhost:{tls.server_port}' if secure else origin)+path
-    p=subprocess.Popen([sys.argv[1],source,str(mib),sys.argv[2]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    args=[sys.argv[1],source,str(mib),sys.argv[2]]
+    if direct:args.append('1')
+    p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     while True:
         line=p.stdout.readline();assert line,p.poll()
         if line.startswith('URL '):return p,line.strip()[4:]
@@ -149,6 +158,75 @@ if mode in ('all','stalled-preempt'):
             close(p);release_stall.set()
     print('PASS distant and near-forward replacements interrupt stalled origin; cached metadata reuses it',flush=True)
     if mode=='stalled-preempt':sys.exit(0)
+if mode=='cold-bench':
+    # Cold-open cost of the startup validation reset: first byte and the first
+    # MiB at byte zero on the same controlled origin used by the resume bench.
+    p,url=daemon('/throttled',64)
+    try:
+        begun=time.monotonic()
+        with urllib.request.urlopen(urllib.request.Request(url,headers={'Range':'bytes=0-1048575'}),timeout=15) as f:
+            assert f.status==206
+            first=f.read(1)
+            first_ms=(time.monotonic()-begun)*1000.0
+            assert first==content(0,1)
+            rest=f.read()
+            assert len(rest)==1048575
+        mib_ms=(time.monotonic()-begun)*1000.0
+    finally:close(p)
+    print(f'COLD-BENCH firstByteMs={first_ms:.1f} firstMiBMs={mib_ms:.1f}',flush=True)
+    print('PASS cold bench',flush=True)
+    sys.exit(0)
+if mode=='resume-bench':
+    target=300*1024*1024
+    def first_byte_ms(url,pos):
+        begun=time.monotonic()
+        with urllib.request.urlopen(urllib.request.Request(url,headers={'Range':f'bytes={pos}-{pos+1023}'}),timeout=15) as f:
+            assert f.status==206
+            assert f.read(1)==content(pos,1)
+        return (time.monotonic()-begun)*1000.0
+    # Direct-start shape: the player's first media request is already at the
+    # resume target. The 256-byte startup probe remains, but no beginning
+    # read-ahead is started before the target stream.
+    p,url=daemon('/throttled',64,direct=True)
+    try:
+        served_bytes=0
+        time.sleep(.25)
+        direct_open_bytes=served_bytes
+        start_len=len(requests)
+        direct_ms=first_byte_ms(url,target)
+        direct_requests=requests[start_len:]
+    finally:
+        close(p)
+        time.sleep(.1)  # let the abandoned target connection hit broken pipe
+    # Settled-pipeline seek shape: the player buffers at zero for 250 ms,
+    # then seeks. The proxy must abandon that read-ahead and answer at target.
+    p,url=daemon('/throttled',64)
+    try:
+        served_bytes=0
+        start_len=len(requests)
+        status,h,b=request(url,0,1023)
+        assert status==206 and b==content(0,1024)
+        time.sleep(.25)
+        before_seek_bytes=served_bytes
+        begun=time.monotonic()
+        with urllib.request.urlopen(urllib.request.Request(url,headers={'Range':f'bytes={target}-{target+1023}'}),timeout=15) as f:
+            assert f.status==206 and f.read(1)==content(target,1)
+        seek_ms=(time.monotonic()-begun)*1000.0
+        baseline_ms=250.0+seek_ms
+        baseline_requests=requests[start_len:]
+    finally:close(p)
+    gain=baseline_ms-direct_ms
+    print(f'RESUME-BENCH directMs={direct_ms:.1f} settledMs={baseline_ms:.1f} gainMs={gain:.1f} legacyZeroBytes250ms={before_seek_bytes} directZeroBytes250ms={direct_open_bytes}',flush=True)
+    print('RESUME-BENCH directRanges='+','.join(str(r[1]) for r in direct_requests[:4]),flush=True)
+    print('RESUME-BENCH settledRanges='+','.join(str(r[1]) for r in baseline_requests[:6]),flush=True)
+    target_req=('/throttled',f'bytes={target}-')
+    assert direct_requests==[target_req], direct_requests
+    assert baseline_requests and baseline_requests[0]==target_req, baseline_requests
+    assert direct_open_bytes<256*1024, 'direct-start cache kept reading byte zero during open'
+    assert before_seek_bytes>=1024*1024, 'slow origin did not expose beginning read-ahead'
+    assert gain>75.0, 'direct target did not beat the settled seek meaningfully'
+    print('PASS resume bench: target-first avoids beginning read-ahead and reaches the target sooner',flush=True)
+    sys.exit(0)
 for mib in [64,128,256]:
     p,url=daemon('/movie.mkv',mib)
     try:

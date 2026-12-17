@@ -307,6 +307,9 @@ long memlog_livre_mb(void) { return -1; }
 int moviebuffer_url(const char *s, const char *h, int m, char *o, size_t n) {
   (void)s; (void)h; (void)m; (void)o; (void)n; return 0;
 }
+int moviebuffer_url_inicio(const char *s, const char *h, int m, char *o, size_t n, int direct) {
+  (void)direct; return moviebuffer_url(s,h,m,o,n);
+}
 void moviebuffer_stop(void) {}
 const char *rede_url_publica(const char *u, char *d, unsigned t) { (void)d; (void)t; return u; }
 void vel_log(int c, const char *e) { (void)c; (void)e; }

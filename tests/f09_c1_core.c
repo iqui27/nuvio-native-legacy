@@ -310,16 +310,34 @@ static void testarP5(void) {
   modal21_p5_atualizar(&m, 0.040f);
   assert(m.estado == M21_FECHADO);
 
-  /* Reduced Motion (120 ms linear fade, no geometry morph) */
+  /* Reduced Motion: Pergunta & Folha keep 120 ms linear fade, no geometry morph */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_FOLHA, orig, orig.h * 0.5f,
                           modal21_p5_destino_folha(640.0f, 920.0f), NV_R_ISLAND, 1, 0, 1) == 1);
-  assert(m.durMs == 120.0f && fabsf(m.curRect.w - 640.0f) < 0.1f);
+  assert(m.estado == M21_ABRINDO && m.durMs == 120.0f && fabsf(m.curRect.w - 640.0f) < 0.1f);
   modal21_p5_atualizar(&m, 0.060f);
   assert(fabsf(m.alfaConteudo - 0.5f) < 0.02f);
   assert(modal21_p5_fechar(&m) == 1);
   assert(fabsf(m.durMs - 60.0f) < 2.0f);
   modal21_p5_atualizar(&m, 0.065f);
   assert(m.estado == M21_FECHADO);
+
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
+                          dest, NV_R_ISLAND, 1, 0, 1) == 1);
+  assert(m.estado == M21_ABRINDO && m.durMs == 120.0f && fabsf(m.curRect.x - dest.x) < 0.1f);
+  modal21_p5_atualizar(&m, 0.060f);
+  assert(fabsf(m.alfaConteudo - 0.5f) < 0.02f);
+  modal21_p5_atualizar(&m, 0.060f);
+  assert(m.estado == M21_ABERTO && fabsf(m.alfaConteudo - 1.0f) < 1e-4f);
+  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHANDO && fabsf(m.durMs - 120.0f) < 0.1f);
+  modal21_p5_atualizar(&m, 0.120f);
+  assert(m.estado == M21_FECHADO);
+
+  /* MT (MODAL21_FORMA_TELA) in Reduced Motion: dry cut (0 ms) on open and close */
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_TELA, orig, orig.h * 0.5f,
+                          (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 0, 1) == 1);
+  assert(m.estado == M21_ABERTO && m.durMs == 0.0f && fabsf(m.alfaConteudo - 1.0f) < 1e-4f);
+  assert(fabsf(m.formaA - 1.0f) < 1e-4f && fabsf(m.curRect.w - NV_TELA_W) < 0.1f);
+  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHADO && m.durMs == 0.0f);
 
   /* Tela morph (500 ms) + Blur budget Glass vs Solido + Veil tokens */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_TELA, orig, orig.h * 0.5f,
@@ -386,11 +404,16 @@ static void testarP5(void) {
   assert(modal21_p5_evento(&m, &focoLost, &act, &back) == 0);
   assert(!m.esperandoSolturaAbrir && !m.okBloqueadoAntesAlfa1);
 
-  /* Crossfade & breathing pulse */
-  assert(fabsf(modal21_crossfade(80.0f, 160.0f, 0) - 0.5f) < 1e-4f);
+  /* T1-T7b single-surface linear entry (55% -> 100% in 160 ms, instant cut in RM) & A6 breathing pulse */
+  assert(fabsf(modal21_crossfade(0.0f, 160.0f, 0) - 0.55f) < 1e-4f);
+  assert(fabsf(modal21_crossfade(80.0f, 160.0f, 0) - 0.775f) < 1e-4f);
+  assert(fabsf(modal21_crossfade(160.0f, 160.0f, 0) - 1.0f) < 1e-4f);
+  assert(fabsf(modal21_crossfade(0.0f, 160.0f, 1) - 1.0f) < 1e-4f);
   assert(fabsf(modal21_crossfade(1.0f, 160.0f, 1) - 1.0f) < 1e-4f);
-  assert(fabsf(modal21_pulso(0u, 0) - 0.45f) < 1e-4f);
-  assert(fabsf(modal21_pulso(1000u, 0) - 1.0f) < 1e-4f);
+  assert(fabsf(modal21_pulso(0u, 0) - 1.0f) < 1e-4f);
+  assert(fabsf(modal21_pulso(500u, 0) - 0.725f) < 1e-4f);
+  assert(fabsf(modal21_pulso(1000u, 0) - 0.45f) < 1e-4f);
+  assert(fabsf(modal21_pulso(2000u, 0) - 1.0f) < 1e-4f);
   assert(fabsf(modal21_pulso(500u, 1) - 0.66f) < 1e-4f);
 }
 

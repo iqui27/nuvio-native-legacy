@@ -50,6 +50,7 @@
 #ifndef NV_PAUSAO_H
 #define NV_PAUSAO_H
 #include <SDL2/SDL.h>
+#include <stddef.h>
 
 // O que `pausao_evento` devolve. O modulo nao mexe na reproducao: quem pausa e
 // retoma continua sendo o player, senao passariam a existir dois donos do
@@ -61,7 +62,16 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
        PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
        PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
        PAUSAO_INTERNO = 6,     // tratado dentro do painel (mantem o painel de pe)
-       PAUSAO_SENSE = 7 };     // V-20/S-26: abre o Nuvio Sense sobre a pausa   // tratado dentro do painel (mantem o painel de pe)
+       PAUSAO_SENSE = 7 };     // abre Palco Nuvio Sense (M6b) mantendo a pausa
+
+// Zonas de foco espacial dentro do painel P3 (contrato M5).
+enum { PAUSAO_FOCO_ACOES = 0,
+       PAUSAO_FOCO_SENSE = 1,
+       PAUSAO_FOCO_COM   = 2 };
+
+#define PAUSAO_ACOES_H_PX 48.0f
+#define PAUSAO_SENSE_W_PX 728.0f
+#define PAUSAO_SENSE_H_PX 56.0f
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
@@ -90,9 +100,6 @@ void pausao_dispensar(void);
 
 // So chame com o painel de pe. Ver o enum acima.
 int  pausao_evento(const SDL_Event *e);
-// V-20: 1 = havia engasgos recentes quando o painel montou a linha do Sense
-// (o player abre a pergunta de diagnostico em vez do Sense vazio).
-int  pausao_sense_engasgos(void);
 // Acao disparada por ponteiro/toque nas pilulas do painel (retorna 0 ou PAUSAO_*).
 int  pausao_consumir_acao(void);
 
@@ -109,6 +116,7 @@ typedef struct {
   int nCenas;
   const float *marcas;
   int nMarcas;
+  int semIlha;
 } PausaoCena;
 
 // O painel e uma CAMADA DE TELA CHEIA (1920x1080 em unidades de layout, seja
@@ -135,5 +143,32 @@ void pausao_fechar(void);
 // O item que o painel desenharia agora, ja conferido pelo titulo (-1 = nenhum).
 // Para teste (#190).
 int  pausao_indice(void);
+
+// --- Ganchos F11 Lote 2 (P3 + Sense D6 + P3-F10 sem Ilha + M5) ---------------
+// Consumidor one-shot: 1 quando OK/clique na Linha Nuvio Sense D6 pediu abrir
+// o Palco Sense (M6b, 1480 px em x392/y31 via senseui_abrir).
+int  pausao_sense_consumir(void);
+// Consumidor one-shot: 1 quando Seta Baixo na fileira de acoes derrubou o P3
+// pedindo para focar a barra de progresso no OSD.
+int  pausao_focar_barra_consumir(void);
+// Modo P3-F10 (F11-08): 1 suprime plrilha_pedir("Pausado") para composicao limpa
+// sob a Ilha viva de Assistir Juntos.
+void pausao_definir_sem_ilha(int semIlha);
+int  pausao_sem_ilha(void);
+// Texto de estado e alerta (ponto ambar) da Linha Nuvio Sense D6.
+void pausao_definir_sense(const char *resumo, int alerta);
+// Extrai iniciais de 2 letras seguras em UTF-8 (1a do primeiro + 1a do ultimo
+// nome; ex.: "Yul Vazquez" -> "YV").
+void pausao_iniciais(const char *nome, char *out, size_t cap);
+
+// Inspecao/preparo para testes unitarios (sem precisar de GL).
+int   pausao_foco_zona(void);
+int   pausao_foco_acao_idx(void);
+float pausao_anim_alfa(void);
+float pausao_anim_desloc(void);
+int   pausao_ambiente_ativo(void);
+int   pausao_com_indice(void);
+void  pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
+                                  int temAmbiente, int nCom);
 
 #endif

@@ -1366,7 +1366,7 @@ static const char *V_IDIOMA[]    = { "Automático", "Português", "English", "Ro
                                      "Magyar", "Lietuvių", "Bosanski", "Srpski", "Български", "Ελληνικά",
                                      "Bahasa Indonesia", "Tiếng Việt", "日本語", "简体中文", "繁體中文",
                                      // IDIOMA_AR: text.c junta as letras (bidi.c) na fonte arabe.
-                                     "العربية" };
+                                     "العربية", "Català" };
 static const char *V_ANIM[]      = { "Completas", "Reduzidas", "Automático" };
 static const char *V_FONTE_UI[]  = { "Inter", "LG Display", "Droid Sans",
                                      "Montserrat", "Roboto",
@@ -1515,10 +1515,12 @@ static const char *V_TMDB_LING[] = {
   "العربية",
   // Official NuvioTV 9f17e8bf: TmdbMetadataService.normalizeTmdbLanguage
   // maps the account's es-419 to es-MX before sending TMDB requests.
-  "Espanhol (América Latina)"
+  "Espanhol (América Latina)",
+  // Entra no fim para nao mover os indices gravados dos idiomas anteriores.
+  "Català"
 };
-_Static_assert(sizeof V_TMDB_LING / sizeof *V_TMDB_LING == 34,
-               "V_TMDB_LING casa com ESC(..., 34), W_TMDB_LING e L[] de ajustes_tmdb_idioma");
+_Static_assert(sizeof V_TMDB_LING / sizeof *V_TMDB_LING == 35,
+               "V_TMDB_LING casa com ESC(..., 35), W_TMDB_LING e L[] de ajustes_tmdb_idioma");
 _Static_assert(sizeof V_IDIOMA / sizeof *V_IDIOMA == IDIOMA_N + 1,
                "V_IDIOMA: \"Automático\" e um rotulo por IDIOMA_* de idiomacod.h");
 // Preenchido em rotulosDeIdioma(), no arranque: os nomes saem de linguas.c em
@@ -1912,7 +1914,7 @@ static const Opcao OPCOES[AJ_N] = {
   // nativo sempre enriqueceu por ele — nascer desligado apagaria elenco com
   // foto, ficha e trailers de quem ja usa o app sem nunca ter visto o ajuste.
   ESC("TMDB",                       V_LIGA, 2),   // tmdb_enabled
-  ESC("Idioma dos metadados",       V_TMDB_LING, 34), // tmdb_language
+  ESC("Idioma dos metadados",       V_TMDB_LING, 35), // tmdb_language
   ESC("Arte localizada",            V_LIGA, 2),   // tmdb_use_artwork
   ESC("Título e sinopse",           V_LIGA, 2),   // tmdb_use_basic_info
   ESC("Ficha técnica",              V_LIGA, 2),   // tmdb_use_details
@@ -5546,7 +5548,7 @@ const char *ajustes_tmdb_idioma(void) {
     "ja-JP", "ko-KR", "zh-CN", "ro-RO", "uk-UA", "ru-RU",
     "nl-NL", "pl-PL", "tr-TR", "sv-SE", "da-DK", "nb-NO", "cs-CZ", "sk-SK",
     "sl-SI", "hu-HU", "lt-LT", "bs-BA", "sr-RS", "bg-BG", "el-GR", "id-ID",
-    "vi-VN", "zh-TW", "ar-SA", "es-MX"
+    "vi-VN", "zh-TW", "ar-SA", "es-MX", "ca-ES"
   };
   int v = valor[AJ_TMDB_IDIOMA];
   if (v < 0 || v >= (int)(sizeof L / sizeof *L)) v = 0;
@@ -5584,6 +5586,7 @@ const char *ajustes_tmdb_idioma(void) {
       case IDIOMA_ZHCN: return "zh-CN";
       case IDIOMA_ZHTW: return "zh-TW";
       case IDIOMA_AR: return "ar-SA";
+      case IDIOMA_CA: return "ca-ES";
       default:        return "pt-BR";
     }
   }
@@ -5674,7 +5677,7 @@ static const char *W_TMDB_LING[] = {
   "interface", "pt", "en", "es", "fr", "de", "it", "pt-pt", "ja", "ko", "zh",
   "ro", "uk", "ru",
   "nl", "pl", "tr", "sv", "da", "no", "cs", "sk", "sl", "hu", "lt", "bs", "sr",
-  "bg", "el", "id", "vi", "zh-tw", "ar", "es-419", NULL
+  "bg", "el", "id", "vi", "zh-tw", "ar", "es-419", "ca", NULL
 };
 
 // Indice de W_TMDB_LING para o texto da conta: exato, senao pela base antes do
@@ -14193,7 +14196,7 @@ static void desenhaSuperficie(GfxRect r, float raio, float f, float a) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (ar > 0.97f && ag > 0.97f && ab > 0.97f) { ar = 0.933f; ag = 0.949f; ab = 0.98f; }
-  gfx_cor(r, raio, 0.090f, 0.106f, 0.137f, a);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_HOME21_C_171B23), a);
   if (f > 0.01f) {
     gfx_cor(r, raio, ar, ag, ab, f * a);
     gfx_anel_fora(r, raio, 4, 2, 0.82f, 0.87f, 0.98f, f * a);
@@ -14216,7 +14219,7 @@ static void desenhaInterruptor(float xDir, float y, float h, int ligado,
   if (ligado) {
     int ct;
     if (emFoco) { float c = tf / 255.0f; gfx_cor(pill, 0.5f, c, c, c, a); ct = tf > 128 ? 20 : 240; }
-    else        { gfx_cor(pill, 0.5f, 0.86f, 0.865f, 0.88f, a); ct = 20; }
+    else        { gfx_cor(pill, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_DBDDE0), a); ct = 20; }
     t = txt_linha(TXT_CAPTION, i18n("Ligado"), ct, ct, ct, 255);
   } else {
     float c = emFoco ? tf / 255.0f : 0.72f;
@@ -14319,7 +14322,7 @@ static void desenhaLinha(int item, float y, float f, float dx, float aPag) {
       if (ajSenseMarcaValor(op) == 1) {
         GfxRect mk = { valorDir - val.w - 26.0f, y + (AJ_LINHA_H - 16.0f) * 0.5f, 16.0f, 16.0f };
         if (!gfx_sense_fluxo(mk, 8.0f, 2.0f, 1, aTexto))
-          gfx_cor(mk, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, aTexto);
+          gfx_cor(mk, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), aTexto);
       }
     }
   }
@@ -14329,7 +14332,7 @@ static void desenhaLinha(int item, float y, float f, float dx, float aPag) {
   txt_desenhar_alpha(rot, linha.x + AJ_PAD, y + (AJ_LINHA_H - rot.h) * 0.5f, aTexto);
   if (uxDiferente(op) && rot.w + cauda + AJ_PAD * 2 + 48 < linha.w) {
     gfx_cor((GfxRect){linha.x + AJ_PAD + rot.w + 12, y + AJ_LINHA_H * 0.5f - 3, 6, 6},
-            0.5f, 0.56f, 0.65f, 0.80f, aTexto);
+            0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8FA6CC), aTexto);
   }
   // A MARCA AO LADO DO TITULO: "Dolby Vision" e "Dolby Atmos" mostram o logo
   // que a opcao liga. Fica depois do texto, centrada na linha, e so entra se
@@ -14440,7 +14443,7 @@ static void desenhaIndice(void) {
   int j;
   for (j = 0; j < nSecoes + 2; j++) {
     if (j == 2) {
-      gfx_cor((GfxRect){AJ_IDX_X + 14, y + 6, AJ_IDX_W - 28, 1}, 0, 0.16f, 0.18f, 0.22f, 1);
+      gfx_cor((GfxRect){AJ_IDX_X + 14, y + 6, AJ_IDX_W - 28, 1}, 0, GFX_TOK_RGB(NV_C_HOME21_C_292E38), 1);
       y += 24;
     }
     int selecionado = j == uxIndice, foco = selecionado && focoIndice;
@@ -14449,7 +14452,7 @@ static void desenhaIndice(void) {
     GfxRect r = { AJ_IDX_X, y, AJ_IDX_W, AJ_IDX_H };
     float c = foco ? (focoEscuro() ? 0.10f : 1.0f) : selecionado ? 0.94f : 0.67f;
     if (foco) desenhaSuperficie(r, 0.20f, 1, 1);
-    else if (selecionado) gfx_cor(r, 0.20f, 0.114f, 0.145f, 0.204f, 1);
+    else if (selecionado) gfx_cor(r, 0.20f, GFX_TOK_RGB(NV_C_HOME21_C_1D2534), 1);
     gfx_icone((GfxRect){r.x + 14, y + 13, 28, 28}, icone, c, c, c, 1);
     TxtLinha t = txt_linha_corta(TXT_CAPTION, titulo, (int)(c * 255), (int)(c * 255), (int)(c * 255), 255, r.w - 66);
     txt_desenhar(t, r.x + 54, y + (r.h - t.h) * 0.5f);

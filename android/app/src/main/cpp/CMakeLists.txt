@@ -176,7 +176,7 @@ endif()
 # libass hybrid (tools/android/libass.sh): the .tpk's subtitle engine
 # (NV_ASS_LIBASS + NV_ASS_NOVO). libass and HarfBuzz were compiled against
 # SDL2_ttf's vendored FreeType headers and take their FT_* symbols from that
-# same target here: one FreeType in libmain.so. Empty = text cues only.
+# same target here: one FreeType in libmain.so. Empty = the overlay's own ASS parser.
 if(NUVIO_LIBASS)
   set(ASS_PREFIX "${NUVIO_LIBASS}/${ANDROID_ABI}/libass")
   if(NOT EXISTS "${ASS_PREFIX}/lib/libass.a")

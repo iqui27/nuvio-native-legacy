@@ -60,6 +60,7 @@ static TituloTempo detalheTempo;
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "traileryt.h"
 #ifdef NV_TRAILERIO
 #include "trailerio.h"
 #endif
@@ -233,7 +234,11 @@ static GfxRect heroAcaoRect(float *x, float *cy, float w, float h) {
 // juntas, ver irParaTemporada), 24 nao cobre nem uma serie media: da terceira
 // temporada em diante os episodios sumiam do foco e a aba de temporada nao
 // achava para onde ir.
-#define N_ITENS    240
+// 240 TAMBEM FICOU CURTO: a fileira hoje mostra uma temporada so, mas novela
+// diaria passa de 240 episodios numa temporada ("Plus belle la vie" tem 250) e
+// anime longo vem numa temporada so (Detective Conan passa de 1100). O que
+// passava do teto sumia da fileira, embora o progresso o contasse.
+#define N_ITENS    2048
 // SEIS secoes, mas nenhum titulo usa as seis: serie acende as quatro primeiras
 // e filme acende as tres ultimas. As que nao valem para o tipo devolvem 0 em
 // secaoN, e focus_mover PULA fileira vazia — entao a ordem do enum ja entrega a
@@ -454,7 +459,7 @@ static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFonte
 // Marcar como ASSISTIDO. Separado de pedMarcar, que e "adicionar a lista".
 static int  pedAssistido = 0;
 static char pedAssistidoId[24];
-static char pedAssistidoTipo[8];   // o tipo do titulo do pedido (com o id)
+static char pedAssistidoTipo[16];  // o tipo do titulo do pedido (com o id)
 // A INTENCAO do pedido, fixada no gesto: 1 marcar, 0 desmarcar. O roteador
 // aplica ESTE valor (idempotente), nunca o inverso do estado que ele relê:
 // uma sincronizacao do historico entre o OK e o roteador nao vira Mark em Unmark.
@@ -471,7 +476,7 @@ static int okTecla = 0, okAcaoArmada = -1;
 // indice da pagina apontar no KEYUP (o catalogo pode ser republicado no meio).
 // A tecla cancelada (outra tecla com o OK descido) e engolida no despacho
 // comum, app_evento, antes de qualquer camada (detail_ok_tecla_armada).
-typedef struct { int tem, temEp, t, e; char imdb[64], tipo[8]; } HeroAlvo;
+typedef struct { int tem, temEp, t, e; char imdb[64], tipo[16]; } HeroAlvo;
 static HeroAlvo okAlvo;
 static int okBloqueadoEntrada;
 static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
@@ -601,6 +606,10 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
+static int    trailerYtFalhou = 0;
+static int    trailerAutoQual = 0;
+#endif
 static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
@@ -736,10 +745,32 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   if (k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) c.youtube = extras_trailer_yt(k);
   else if (extras_n_trailers() > 0 && extras_trailer_yt(0)[0]) { k = 0; c.youtube = extras_trailer_yt(0); }
   c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(k);
-#else
-  (void)k;
-#endif
   c.youtubeRespondeu = !extras_carregando();
+#else
+  if (trailerfonte_yt_local() && !trailerYtFalhou) {
+    int ytIdx = k;
+    const char *ytId = NULL;
+    if (ytIdx >= 0 && ytIdx < extras_n_trailers() && extras_trailer_yt(ytIdx)[0])
+      ytId = extras_trailer_yt(ytIdx);
+    else if (extras_n_trailers() > 0 && extras_trailer_yt(0)[0]) {
+      ytIdx = 0;
+      ytId = extras_trailer_yt(0);
+    }
+    c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(ytIdx >= 0 ? ytIdx : 0);
+    if (ytId) {
+      char lang[16] = "";
+      extras_trailer_audio_iso(lang);
+      traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
+      c.youtube = traileryt_url(ytId, NULL);
+      c.youtubeRespondeu = !extras_carregando() && traileryt_respondeu(ytId);
+    } else {
+      c.youtubeRespondeu = !extras_carregando();
+    }
+  } else {
+    (void)k;
+    c.youtubeRespondeu = 1;
+  }
+#endif
   d = cheia ? trailerfonte_escolher_cheia(aj, tz, trailerfonte_com_som(tz), &c, &u, &q)
             : trailerfonte_escolher(aj, tz, &c, &u, &q);
   if (d == TRF_ABRE) {
@@ -759,7 +790,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
     printf("[trailer] detalhe: sem trailer (ajuste %d, apple %s, imdb %s, youtube %s)\n", aj,
            c.apple ? "tem" : c.appleRespondeu ? "sem" : "?",
            tz && !trailerfonte_imdb_tizen() ? "n/a" : c.imdb ? "tem" : c.imdbRespondeu ? "sem" : "?",
-           !tz ? "n/a" : c.youtube ? "tem" : "sem");
+           !tz && !trailerfonte_yt_local() ? "n/a" : c.youtube ? "tem" : c.youtubeRespondeu ? "sem" : "?");
     fflush(stdout);
   }
   return NULL;
@@ -1201,19 +1232,55 @@ static const char *cabecalhoDe(int r) {
 // temporadas a fileira mostrava doze cards seguidos e passar de T1E4 para a
 // direita caia em T2E1 sem que a aba dissesse nada. A aba virava enfeite.
 //
+// O INDICE DA TEMPORADA EM EXIBICAO, refeito so quando algo muda.
+//
+// Contar e mapear a temporada varria o catalogo inteiro, com a trava dos
+// episodios a cada um, e isso era chamado varias vezes por QUADRO: numa
+// temporada de 1200 episodios davam ~48 mil leituras por quadro. A chave abaixo
+// e tudo o que muda a resposta (cat_versao_episodios sobe a cada escrita).
+static struct {
+  int valido, idx, alvo, comTemps, n, q;
+  unsigned versao, revisao;
+  int temNota;                // algum episodio da SERIE tem nota
+  int notaTmdb, notaImdb;     // algum da TEMPORADA tem nota dessa fonte
+  int mapa[CAT_EP_MAX];       // coluna -> indice absoluto
+} epLista;
+static void epListaAtualizar(void) {
+  const CatItem *ci = cat_item(idx);
+  int comTemps = ci && ci->nTemporadas > 0;
+  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i;
+  unsigned versao = cat_versao_episodios(), revisao = cat_revisao();
+  if (epLista.valido && epLista.idx == idx && epLista.alvo == alvo &&
+      epLista.comTemps == comTemps && epLista.n == n &&
+      epLista.versao == versao && epLista.revisao == revisao) return;
+  epLista.valido = 1; epLista.idx = idx; epLista.alvo = alvo;
+  epLista.comTemps = comTemps; epLista.n = n;
+  epLista.versao = versao; epLista.revisao = revisao;
+  epLista.q = epLista.temNota = epLista.notaTmdb = epLista.notaImdb = 0;
+  for (i = 0; i < n && i < CAT_EP_MAX; i++) {
+    const CatEp *e = cat_episodio(idx, i);
+    if (!e) continue;
+    if (e->nota > 0) epLista.temNota = 1;
+    if (e->temporada == alvo) {
+      if (e->nota) epLista.notaTmdb = 1;
+      if (e->notaImdb) epLista.notaImdb = 1;
+    }
+    // Sem lista de temporadas nao ha filtro possivel: a fileira e a lista crua.
+    if (!comTemps || e->temporada == alvo) epLista.mapa[epLista.q++] = i;
+  }
+}
+
+static int notasCatDisponiveis(void) {
+  epListaAtualizar();
+  return epLista.temNota;
+}
+
 // COLUNA E RELATIVA, cat_episodio() e ABSOLUTO. Todo mundo que le a fileira
 // passa por epAbsoluto(); quem conta, por epVisiveis().
 static int epAbsoluto(int c) {
-  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, j = 0;
   if (c < 0) return -1;
-  // Sem lista de temporadas nao ha filtro possivel: a fileira e a lista crua.
-  { const CatItem *ci = cat_item(idx);
-    if (!ci || ci->nTemporadas < 1) return c < n ? c : -1; }
-  for (i = 0; i < n; i++) {
-    const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo && j++ == c) return i;
-  }
-  return -1;
+  epListaAtualizar();
+  return c < epLista.q ? epLista.mapa[c] : -1;
 }
 
 // Sem retomada, especiais nao mudam o primeiro episodio regular oferecido.
@@ -1230,15 +1297,8 @@ static const CatEp *primeiroEpRegular(void) {
 
 
 static int epVisiveis(void) {
-  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, q = 0;
-  if (n < 1) return 0;
-  { const CatItem *ci = cat_item(idx);
-    if (!ci || ci->nTemporadas < 1) return n; }
-  for (i = 0; i < n; i++) {
-    const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo) q++;
-  }
-  return q;
+  epListaAtualizar();
+  return epLista.q;
 }
 
 // Trocar de aba agora REINICIA a fileira, porque ela passou a mostrar outra
@@ -1639,13 +1699,7 @@ static int notasCatNota(int t, int i) {
   const CatEp *e = notasCatPorNumero(num, ep);
   return e ? e->nota : 0;
 }
-static int notasCatDisponiveis(void) {
-  for (int k = 0; k < cat_n_episodios(idx); k++) {
-    const CatEp *ep = cat_episodio(idx, k);
-    if (ep && ep->nota > 0) return 1;
-  }
-  return 0;
-}
+static int notasCatDisponiveis(void);
 static const NotasSecao *notasDados(void) {
   static NotasSecao s;
   int i;
@@ -1830,6 +1884,14 @@ static const char *tituloDe(int i) {
 static const char *generoDe(int i) {
   const CatItem *c = cat_item(i);
   return (c && c->genero[0]) ? c->genero : NULL;
+}
+// A ficha do TMDB chega depois do catalogo e vale para o titulo aberto; quando
+// ela ainda nao chegou, o rascunho do catalogo/servidor ja pode trazer a
+// classificacao. Vazio continua significando "desconhecida", nunca inventada.
+static const char *classificacaoDe(const CatItem *ci) {
+  const char *cert = extras_ficha_classificacao();
+  if (cert && cert[0]) return cert;
+  return (ci && ci->classificacao[0]) ? ci->classificacao : "";
 }
 // Vazio quando nao se sabe. A lista de reserva que ficava aqui carimbava
 // "2025 · 1 h 54 min" num titulo cujo metadado ainda nao chegou — ano e duracao
@@ -2102,7 +2164,11 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
+  trailerDesde = 0; trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
+  trailerYtFalhou = 0; trailerAutoQual = 0;
+#endif
+  trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
@@ -2175,6 +2241,7 @@ static void abrirInterno(const HomeItem *it) {
     // recomendacoes (a API exige Referer, que o navegador nao deixa por, e o
     // CORS dela so aceita imdb.com — #136).
     if (trailer_suportado() && ci && ci->imdb[0]) {
+      traileryt_sondar();
       trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ehSerie());
       if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
     }
@@ -2451,7 +2518,11 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
+  trailerDesde = 0; trailerTentado = 0;
+#ifndef __EMSCRIPTEN__
+  trailerYtFalhou = 0; trailerAutoQual = 0;
+#endif
+  trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 
 // A janela do cartao em cena NESTE quadro: cartao <-> tela cheia (cartao) e
@@ -3129,12 +3200,10 @@ static int rolagemNota(int c) {
 }
 
 static int rolagemTemNotasEp(void) {
-  int t = temporadaEm(temporada), n = cat_n_episodios(idx);
-  for (int i=0; i<n; i++) {
-    const CatEp *ep=cat_episodio(idx,i);
-    if (ep && ep->temporada==t && ((ep->nota && ajustes_nota_episodio(EX_TMDB)) ||
-        (ep->notaImdb && ajustes_nota_episodio(EX_IMDB)))) return 1;
-  }
+  int t = temporadaEm(temporada);
+  epListaAtualizar();
+  if ((epLista.notaTmdb && ajustes_nota_episodio(EX_TMDB)) ||
+      (epLista.notaImdb && ajustes_nota_episodio(EX_IMDB))) return 1;
   if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
       !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int fonte = notasExtraTemp(t);
@@ -3648,6 +3717,20 @@ static void trailerCheioFonte(int fonte, int k) {
   trailer_definir_fonte(fonte, nome, fonte == TRF_YOUTUBE ? k : -1);
 }
 static void tocarTrailerCheio(int k) {
+#ifndef __EMSCRIPTEN__
+  // Specific trailer card k > 0 in SEC_TRAILERS: play that card's YouTube video
+  // directly via the local Vetro resolver when active, rather than title trailer 0.
+  if (k > 0 && trailer_suportado() && trailerfonte_yt_local() &&
+      k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
+    GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+      trailerTentado = 1;
+      trailerCartaoPend = k;
+      (void)trailer_sem_fonte();
+      return;
+    }
+  }
+#endif
 #ifdef NV_TRAILERIO
   const int ajuste = trailerfonte_ajuste();
   if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
@@ -3690,6 +3773,17 @@ static void tocarTrailerCheio(int k) {
     trailerCheioFonte(TRF_YOUTUBE, k);
   }
 #else
+  else if (trailer_suportado() && trailerfonte_yt_local() &&
+           k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
+    GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+      trailerTentado = 1;
+      trailerCartaoPend = k;
+      (void)trailer_sem_fonte();
+    } else {
+      extras_trailer_abrir(k);
+    }
+  }
   else extras_trailer_abrir(k);
 #endif
 }
@@ -5614,8 +5708,10 @@ static float larguraItem(int r, int c) {
 static float xItem(int r, int c) {
   if (r == SEC_NOTAS) return NV_DETP_X + notaX(c);
   float x = NV_DETP_X;
+  // Cards de passo fixo: multiplicar. Somar um a um tornava o desenho
+  // quadratico numa temporada longa.
+  if (r == SEC_EPISODIOS) return c > 0 ? x + (float)c * epCardPasso() : x;
   for (int k = 0; k < c; k++) {
-    if (r == SEC_EPISODIOS) { x += epCardPasso(); continue; }
     if (r == SEC_ELENCO)    { x += NV_DETP_EL_PASSO; continue; }
     if (r == SEC_COLECAO) { x+=COL_CARD_W; continue; }
     if (r == SEC_TRAILERS)  { x += NV_DETF_TR_PASSO;  continue; }
@@ -5834,7 +5930,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   else
 #endif
   lowerScroll=anim_mola2(&lowerScrollVel,lowerScroll,lowerTarget,dt,NV_MOLA2_SCROLL);
-  for (int i=0;i<N_ITENS;i++) lowerFocus[i]=anim_mola(lowerFocus[i],i==lowerCursor ? 1 : 0,dt,NV_MOLA_FOCO);
+  for (int i=0;i<N_ITENS;i++) {
+    if (i!=lowerCursor && lowerFocus[i]==0.0f) continue;
+    lowerFocus[i]=anim_mola(lowerFocus[i],i==lowerCursor ? 1 : 0,dt,NV_MOLA_FOCO);
+    if (i!=lowerCursor && lowerFocus[i]<0.001f) lowerFocus[i]=0.0f;
+  }
   if (studioBrowse && !vertudo_aberta()) studioBrowse=0;
   if (lowerList==1 && lowerCursor>=lowerCount()-2 && lowerFeed() && extras_comentarios_ep_tem_mais())
     extras_comentarios_ep_mais();
@@ -5937,9 +6037,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
   // teclado fecha.
-#if defined(NV_TRAILERIO) && !defined(__EMSCRIPTEN__)
-  // The native search (Apple TV, IMDb, Trailerio) found nothing: the card's
-  // YouTube trailer opens, as it did before that search existed.
+#ifndef __EMSCRIPTEN__
+  // The native search (Apple TV, IMDb, Trailerio, or local YouTube resolver)
+  // found nothing: the card's YouTube trailer opens via platform fallback.
   if (trailerCartaoPend >= 0 && !trailer_aberto()) {
     int k = trailerCartaoPend;
     trailerCartaoPend = -1;
@@ -5982,11 +6082,20 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         trailerDublado = qual == TRF_YOUTUBE;
         trailerEtapaCheia = 0;
         trailerPrazo = agora + NV_TRAILER_PREPARA_MS;
+#else
+        trailerAutoQual = qual;
 #endif
       }
     }
 #ifdef __EMSCRIPTEN__
     if (!saindo) trailerEscada(agora, topo);
+#else
+    if (!saindo && topo && !trailer_aberto() && trailer_falhou() &&
+        trailerAutoQual == TRF_YOUTUBE && !trailerYtFalhou) {
+      trailerYtFalhou = 1;
+      trailerAutoQual = 0;
+      trailerTentado = 0;
+    }
 #endif
     // trailer_mostra_video: no .tpk a arte fica ate o recorte do zoom
     // assentar (#178); na LG e no .wgt e sempre 1.
@@ -6349,8 +6458,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     int n = secaoN(r);
     for (int c = 0; c < n && c < N_ITENS; c++) {
       float alvo = (nivel >= 1 && !rolagemTransitando() && focus_indice(&foco, r, c)) ? 1.0f : 0.0f;
+      if (alvo == 0.0f && animFoco[r][c] == 0.0f) continue;
       animFoco[r][c]=anim_politica_reduzida ? alvo : anim_mola(animFoco[r][c],alvo,dt,
         heroSpecAtivo() ? NV_MOTION_FOCUS_K : alvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      // A mola so se aproxima de zero: encosta, para o atalho acima valer.
+      if (alvo == 0.0f && animFoco[r][c] < 0.001f) animFoco[r][c] = 0.0f;
     }
   }
   for (int r = 0; r < N_SECOES; r++) {
@@ -7178,6 +7290,13 @@ static float retMeta1(const CatItem *ci, const char *ano, const char *dur,
     txt_desenhar_alpha(l, x, yc - l.h * 0.5f, aa);
     x += l.w; algo = 1;
   }
+  { const char *cert = classificacaoDe(ci);
+    if (cert[0]) {
+      if (algo) { desenhaPonto(x + (NV_DETW2_SEP*0.4f), yc, 0.502f, aa); x += pontoW; }
+      if (desenha) x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, aa);
+      else x += badge_largura(cert);
+      algo = 1;
+    } }
   { unsigned char q[EX_NFONTES] = {0}; NotasPlano plano;
     q[EX_IMDB] = (unsigned char)ajustes_nota_titulo(EX_IMDB);
     q[EX_TOMATOES] = (unsigned char)ajustes_nota_titulo(EX_TOMATOES);
@@ -7412,7 +7531,7 @@ static void heroSpec(float a, float desloc) {
     if (tex) { d.logo = tex; d.logoAspecto = tex_aspecto(arq); d.logoMarca = tex_marca_escura(arq); }
   }
   d.titulo = tituloDe(idx);
-  // Meta: generos (sem o tipo), ano e temporadas.
+  // Meta: generos (sem o tipo), ano, temporadas e classificacao indicativa.
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   meta[0] = 0;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
@@ -7453,6 +7572,11 @@ static void heroSpec(float a, float desloc) {
     duracaoEspacada(filmeMinTotal(), q, sizeof q);
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
+  { const char *cert = classificacaoDe(ci);
+    size_t usado = strlen(meta), sep = usado ? strlen(" · ") : 0;
+    size_t precisa = strlen(cert) + sep + 1;
+    if (cert[0] && precisa <= sizeof meta - usado)
+      snprintf(meta + usado, sizeof meta - usado, "%s%s", usado ? " · " : "", cert); }
   d.meta = meta;
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
@@ -8540,6 +8664,13 @@ static void heroWeb(float a, float desloc) {
         x += lf.w;
       }
     }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
+                    x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
+        x += badge_desenhar(x, yc - BADGE_H * 0.5f, cert, BADGE_NEUTRO, a);
+        algo = 1;
+      } }
     // NOTAS DA LINHA: as fontes que a pessoa escolheu em Ajustes > Notas no
     // titulo, cada uma com a marca e a escala do proprio site (IMDb 7,8;
     // Rotten Tomatoes 87%; Metacritic num quadrado colorido). De fabrica sao as
@@ -8612,10 +8743,11 @@ static void heroWeb(float a, float desloc) {
     snprintf(heading, sizeof heading, "%s · %s · %s", ano, generoDe(idx), dur);
     plrui_kicker(heading, NV_DETW2_X, yAcoes - 96 - srvTitleH, 163, 167, 175, a);
     float mx = NV_DETW2_X, my = yMeta1;
-    if (ci && ci->classificacao[0]) {
-      TxtLinha age = txt_linha(TXT_CAPTION2, ci->classificacao, 179, 182, 188, 255);
-      txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
-    }
+    { const char *cert = classificacaoDe(ci);
+      if (cert[0]) {
+        TxtLinha age = txt_linha(TXT_CAPTION2, cert, 179, 182, 188, 255);
+        txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
+      } }
     if (vaiTocar.tem && !strcmp(vaiTocar.res, "4K")) marca_formato(FMT_4K, mx, my, 24, 1, 1, 1, a);
   }
   if (detalheRetrato()) gfx_sem_recorte();

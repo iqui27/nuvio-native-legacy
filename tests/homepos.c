@@ -313,13 +313,16 @@ int main(void) {
     { CatItem t = itens[17]; itens[17] = itens[18]; itens[18] = t; }
     cat_definir_tudo(itens, 48, ontem, 6);
     sincronizarFileiras();
-    // The See More tile has no catalogue item identity.
-    foco.coluna = fileiras[alvo].n;
-    posCapturar();
-    assert(!posAchar(posViva, nPosViva, "pos_3")->itemId[0]);
-    filsAplicadas = -1;
-    sincronizarFileiras();
-    assert(foco.coluna == fileiras[alvo].n);
+    // The See More tile has no catalogue item identity. Ranked rows suppress
+    // that synthetic tile, so this part only applies when the row exposes it.
+    if (fileiras[alvo].verTudo) {
+      foco.coluna = fileiras[alvo].n;
+      posCapturar();
+      assert(!posAchar(posViva, nPosViva, "pos_3")->itemId[0]);
+      filsAplicadas = -1;
+      sincronizarFileiras();
+      assert(foco.coluna == fileiras[alvo].n);
+    }
   }
 
   free(itens);

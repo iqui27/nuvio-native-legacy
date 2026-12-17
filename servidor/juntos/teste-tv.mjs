@@ -677,35 +677,7 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
   assert.equal(enviosPara(rej, "tv", "cmd").length, 0);
 });
 
-test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local CSV/ZIP e validacoes", async () => {
-  // Rota /g sem codigo tambem funciona e inicia no modo grupo
-  const rG0 = respostaCompanion(
-    new Request("https://juntos.test/g"),
-    new URL("https://juntos.test/g"),
-    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
-  );
-  assert.equal(rG0.status, 200);
-  assert.match(await rG0.text(), /const MODO_INICIAL = "grupo"/);
-
-  const rG = respostaCompanion(
-    new Request("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
-    new URL("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
-    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
-  );
-  assert.equal(rG.status, 200);
-  const cspG = rG.headers.get("content-security-policy");
-  assert.match(cspG, /connect-src 'self' wss: ws: https:\/\/nuvio-recomendacoes\.henriquef29\.workers\.dev http:\/\/127\.0\.0\.1:8788/);
-
-  const htmlG = await rG.text();
-  const match = htmlG.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(match);
-
-  // Zero jargao tecnico na copy visivel (TEXTOS + SW + HTML)
-  const jargaoRe = /(Durable Object|TV DO|RFC\s*4180|RFC\s*8291|RFC\s*8292|TAGS_EN|Onda\s*5|\bD1\b|hibern[aá]vel|gen #)/i;
-  assert.equal(jargaoRe.test(htmlG), false);
-  assert.equal(/\bDO\b/.test(htmlG), false);
-
-  // Executa as funcoes puras reais do <script> da PWA em sandbox VM
+function contextoCompanion(script, serviceWorker) {
   const stubEl = () => ({
     value: "", textContent: "", innerHTML: "", style: {}, disabled: false,
     setAttribute() {}, focus() {}, addEventListener() {}, querySelectorAll() { return []; },
@@ -734,7 +706,7 @@ test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local C
       visibilityState: "visible",
     },
     window: {},
-    navigator: { language: "pt-BR", userAgent: "Node" },
+    navigator: { language: "pt-BR", userAgent: "Node", serviceWorker },
     location: { origin: "https://juntos.test", host: "juntos.test", protocol: "https:" },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -745,8 +717,95 @@ test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local C
     CSS: { escape: (x) => x },
   };
   vm.createContext(ctx);
-  vm.runInContext(match[1], ctx);
+  vm.runInContext(script, ctx);
+  return ctx;
+}
 
+test("Companion: clicar no push de busca volta ao controle e foca o teclado", async () => {
+  let receberMensagem;
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1], {
+    addEventListener(tipo, fn) { if (tipo === "message") receberMensagem = fn; },
+  });
+  const app = ctx.document.createElement();
+  let focos = 0;
+  ctx.document.getElementById = (id) => {
+    if (id === "app") return app;
+    if (id === "query" && app.innerHTML.includes('id="query"')) return { focus() { focos++; } };
+    return null;
+  };
+  const st = vm.runInContext("st", ctx);
+  st.cred = { celId: "cel-1" };
+  st.snap = { status: "ativo", tvOnline: 1, estado: { tela: "busca" } };
+
+  const eventos = {};
+  let dados, janelaAberta, refocos = 0;
+  const aba = {
+    url: "https://juntos.test/g",
+    postMessage(data) { receberMensagem({ data }); },
+    focus() { refocos++; },
+  };
+  const clients = { matchAll: async () => [aba], openWindow(url) { janelaAberta = url; } };
+  vm.runInNewContext(swCompanion(), { URL, self: {
+    clients,
+    addEventListener(tipo, fn) { eventos[tipo] = fn; },
+    registration: { showNotification(_, opcoes) { dados = opcoes.data; } },
+  } });
+  async function clicar(motivo, url = "/c") {
+    let espera;
+    function waitUntil(p) { espera = p; }
+    eventos.push({ data: { json: () => ({ motivo, url }) }, waitUntil });
+    await espera;
+    eventos.notificationclick({ notification: { data: dados, close() {} }, waitUntil });
+    await espera;
+  }
+  for (const tab of ["grupo", "resenha", "letterboxd"]) {
+    st.tab = tab;
+    await clicar("chamar_busca");
+    assert.equal(st.tab, "controle");
+    assert.match(app.innerHTML, /id="query"/);
+  }
+  assert.equal(focos, 3);
+  assert.equal(refocos, 3);
+  assert.equal(janelaAberta, undefined);
+  st.tab = "grupo";
+  await clicar("desconhecido");
+  assert.equal(st.tab, "grupo");
+  await clicar("chamar_grupo", "/c#votacao");
+  assert.match(app.innerHTML, /id="votacaoLocal"/);
+  clients.matchAll = async () => [];
+  await clicar("chamar_busca");
+  assert.equal(janelaAberta, "/c");
+});
+
+test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local CSV/ZIP e validacoes", async () => {
+  // Rota /g sem codigo tambem funciona e inicia no modo grupo
+  const rG0 = respostaCompanion(
+    new Request("https://juntos.test/g"),
+    new URL("https://juntos.test/g"),
+    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
+  );
+  assert.equal(rG0.status, 200);
+  assert.match(await rG0.text(), /const MODO_INICIAL = "grupo"/);
+
+  const rG = respostaCompanion(
+    new Request("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
+    new URL("https://juntos.test/g/619482?api=http://127.0.0.1:8788"),
+    { REC_URL: "https://nuvio-recomendacoes.henriquef29.workers.dev" }
+  );
+  assert.equal(rG.status, 200);
+  const cspG = rG.headers.get("content-security-policy");
+  assert.match(cspG, /connect-src 'self' wss: ws: https:\/\/nuvio-recomendacoes\.henriquef29\.workers\.dev http:\/\/127\.0\.0\.1:8788/);
+
+  const htmlG = await rG.text();
+  const match = htmlG.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(match);
+
+  // Zero jargao tecnico na copy visivel (TEXTOS + SW + HTML)
+  const jargaoRe = /(Durable Object|TV DO|RFC\s*4180|RFC\s*8291|RFC\s*8292|TAGS_EN|Onda\s*5|\bD1\b|hibern[aá]vel|gen #)/i;
+  assert.equal(jargaoRe.test(htmlG), false);
+  assert.equal(/\bDO\b/.test(htmlG), false);
+
+  const ctx = contextoCompanion(match[1]);
   // Valida ausencia de termo "Worker" nos TEXTOS localizados PT/EN/ES
   const textosPwa = vm.runInContext("TEXTOS", ctx);
   for (const langObj of Object.values(textosPwa)) {
@@ -793,7 +852,7 @@ test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local C
   await assert.rejects(() => ctx.lerZipLocal(zipBytes), (e) => e && e.codigo === "sem_suporte");
 
   // Valida renderizacao em modo grupo e limite de 3 tags + 200 palavras Trakt
-  const appEl = stubEl();
+  const appEl = ctx.document.createElement();
   ctx.document.getElementById = (id) => (id === "app" ? appEl : null);
   vm.runInContext("st.tab = 'grupo'; render();", ctx);
   assert.match(appEl.innerHTML, /619 482/);

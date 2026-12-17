@@ -39,6 +39,27 @@ int fonteparalela_soltando(const int *fila, int n, int k, FonteVerificar verific
                            FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
                            void (*soltarU)(void *u));
 
+// A MESMA, com PRIORIDADE VIVA na varredura: a cada rodada de decisao o scan
+// pergunta a prio(prioU, k) a ordem de preferencia das posicoes (permutacao de
+// 0..k-1; NULL = a ordem da fila, com a varredura de sempre). Quando ha ordem,
+// ela rege a preferencia ENTRE AS QUE JA SERVEM — e nunca a espera: vence a
+// primeira que serve na ordem informada no momento em que existir uma, e uma
+// pendente promovida jamais segura a decisao (senao a recomendacao estaria
+// acrescentando espera a uma decisao local que ja era possivel). A resposta
+// do worker de IA que chega no meio da corrida passa a valer na mesma hora,
+// sem nenhum fio a mais e sem esperar nada alem do que a corrida sempre
+// esperou. O retorno da prio tem de valer ate a chamada seguinte.
+// *pinPos (saida, se nao NULL): posicao que mantem a SEMANTICA LOCAL de
+// preferencia explicita do usuario (a preferida pregada) — se estiver
+// verificando, a decisao espera por ela como a corrida sempre esperou pela
+// primeira da fila; servindo, vence; falhando, o resto segue a ordem
+// informada. -1 = nenhuma. Sem isso, a ordem do worker rege so a preferencia
+// entre as que ja servem.
+typedef const int *(*FontePrio)(void *u, int k, int *pinPos);
+int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar verificar,
+                                FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltarU)(void *u), FontePrio prio, void *prioU);
+
 // Quantas das primeiras da fila entram na conferencia conjunta: o PREFIXO de
 // fila[] (ate `max`) em que pronta(fila[i]) e verdadeiro — fontes ja em cache no
 // debrid. A primeira que nao esta pronta corta a corrida: dai em diante tudo e

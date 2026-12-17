@@ -139,19 +139,19 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
       perfilsel_desenhar(gAgora);
     }
     unsigned char pap[3], ink[3], above5[3], above4[3];
-    px(1516, 326, pap);
+    px(930, 702, pap);
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     ink[0] = ink[1] = ink[2] = 255;
-    for (int gy = 340; gy <= 368; gy++) {
-      for (int gx = 1542; gx <= 1564; gx++) {
+    for (int gy = 687; gy <= 717; gy++) {
+      for (int gx = 949; gx <= 971; gx++) {
         unsigned char c[3];
         px(gx, gy, c);
         if ((int)c[0] + c[1] + c[2] < (int)ink[0] + ink[1] + ink[2]) memcpy(ink, c, 3);
       }
     }
     assert(ink[0] < 90 && ink[1] < 90 && ink[2] < 90);
-    px(1552, 309, above5);
-    px(1442, 309, above4);
+    px(960, 648, above5);
+    px(846, 648, above4);
     assert(abs((int)above5[0] - (int)above4[0]) <= 12);
     snprintf(nome, sizeof nome, "f01_pin_%s", suf);
     salvarPng(dir, nome);
@@ -165,7 +165,7 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
       perfilsel_teste_f01_f02("Ana", 4, 1, 2, 4);
       perfilsel_desenhar(gAgora);
     }
-    px(1516, 326, pap);
+    px(930, 702, pap);
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     snprintf(nome, sizeof nome, "f02_pin_erro_%s", suf);
     salvarPng(dir, nome);

@@ -674,7 +674,7 @@ static float rolagemBotoes(float h) {
   float top = (float)(foco / CC_COLS) * passo;
   float maxR = fmaxf(0, (float)linhasBotoes() * passo - CC_GAP - h);
   float alvo = anim_clamp(top - (h - CC_BOTAO_H) * 0.5f, 0, maxR);
-  float r = anim_mola(rolaBotoes, alvo, quadroDt, 12.0f);
+  float r = anim_mola(rolaBotoes, alvo, quadroDt, NV_MOLA_SCROLL);
   return anim_clamp(r, fmaxf(0, top + CC_BOTAO_H - h), fminf(top, maxR));
 }
 

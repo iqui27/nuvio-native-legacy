@@ -37,23 +37,24 @@ static int triUtilLinhaVolta;      // e a linha dela (o preset escolhido)
 static int triSecaoDeixada = -1;   // a secao de onde ← saiu: → volta a mesma linha; outra entra na 1.ª
 static int triLinha, triAcao;      // linha e acao (pilulas) da rota utilitaria
 static int triTrocarPerfil;        // "Trocar de perfil" pedido na folha do perfil
-static float triProfF;             // a profundidade ANIMADA (0..3, mola de tela)
+static float triProfF;             // a profundidade ANIMADA (0..3, 320 ms)
 static int triBladeLayout(void);   // ajustes_tri_desenho.inc: o layout Palco esta ativo
 static int triEditorLargo(int op); // idem: editores que tomam o palco (nao viram blade)
 // PALCO: a pilha de blades lida do estado (triPilha) e o que cada nivel mostrou
 // por ultimo: um nivel que fecha continua desenhado (o "fantasma") enquanto a
-// mola da profundidade o leva embora. triPgT = segundos desde que o nivel abriu
+// curva de profundidade o leva embora. triPgT = segundos desde que o nivel abriu
 // (a entrada escalonada das linhas).
 enum { TRI_PG_SEC = 1, TRI_PG_SUB, TRI_PG_ED, TRI_PG_UTIL };
 static int triPgTipo[4], triPgVal[4], triPgSec[4], triPgChamador[4], triPgPend[4], triPgVivos;
 static float triPgT[4];
 static float triPgRol[4];   // each list blade's own scroll (the deepest list level owns the live scrollY)
-// A SUPERFICIE DE FOCO unica do Palco: o desenho informa o retangulo da linha
-// em foco (triSupAlvo), triAtualizar leva a superficie ate la com a mola. Ela
-// atravessa blades (abrir/fechar) sem pular.
-static float triSup[4], triSupAlvo[4], triSupA;
-static int triSupTem, triSupDono = -2, triSupDonoAlvo = -2, triSupCruza, triSupInit;
-// O estagio: cena atual e a anterior (cruzamento por mola), a legenda que sobe
+// A placa pertence ao destino desde o quadro da tecla. A profundidade
+// continua animada, mas nao ha uma segunda mola atras da linha.
+static float triSupAlvo[4], triSupA;
+static int triSupTem, triSupDonoAlvo = -2;
+static int triProfDestino;
+static float triProfTempo;
+// O estagio: cena atual e a anterior (cruzamento em 220 ms), a legenda que sobe
 // e os fatos que rolam quando o valor muda.
 static int triCenaSec[2] = { -2, -2 }, triCenaOp[2] = { -2, -2 }, triLegChave = -1, triFatoChave = -1;
 static float triCenaF = 1.0f, triLegF = 1.0f, triFatoF = 1.0f;
@@ -65,10 +66,44 @@ static float triRolF = 1.0f;
 static float triAjudaF = 1.0f;
 static int triAjudaOp = -1;
 static void triPalcoSonda(void);   // ajustes_tri_desenho.inc: target rect on frame 1
-// O interruptor da linha em foco: mola com um pouco de passagem (o botao
-// passa do ponto e volta), so desenho.
-static int triChaveOp = -1;
-static float triChaveP, triChaveV;
+// Progresso linear separado do alfa para inverter A -> B -> A sem salto.
+static float triCenaTempo = 1, triLegTempo = 1;
+static float triTempo(float t, float dt, float segundos, int red) {
+  return red ? 1.0f : fminf(1.0f, t + fmaxf(dt, 0.0f) / segundos);
+}
+// A folha perde a entrada ao fechar. Durante a saida de 180 ms o cartao
+// faz fade a partir de uma captura leve, sem ler estado zerado nem alvos.
+static float triModalTempo;
+static int triModalVisivel(void);
+static void ajModalSnapLimpar(void);
+static void triModalAvancar(int aberto, float dt, int red) {
+  triModalTempo = aberto ? triTempo(triModalTempo, dt, .320f, red)
+                         : 1 - triTempo(1 - triModalTempo, dt, .180f, red);
+  if (!aberto && triModalTempo <= 0.0f) ajModalSnapLimpar();
+}
+
+static float triProfCurva(float t) {
+  return (1.0f - exp2f(-5.0f * t / 0.320f)) / (1.0f - 0.03125f);
+}
+
+static void triProfAvancar(int destino, float dt, int red) {
+  if (destino != triProfDestino) {
+    triProfDestino = destino;
+    triProfTempo = 0;
+  }
+  if (triProfF == destino) return;
+  dt = fmaxf(dt, 0.0f);
+  float t0 = triProfTempo;
+  triProfTempo += dt;
+  // p(t) = (1 - 2^(-5t/320ms)) / (1 - 2^-5): chega exato em 1.0 em 320 ms
+  // (zero salto final), invariante a 30/60/120 Hz e reversivel sem salto >= 90 px.
+  if (red || triProfTempo >= 0.320f - 1e-6f) triProfF = (float)destino;
+  else if (dt > 0) {
+    float p0 = triProfCurva(t0), p1 = triProfCurva(triProfTempo);
+    if (1.0f - p0 <= 1e-6f) triProfF = (float)destino;
+    else triProfF += (destino - triProfF) * (p1 - p0) / (1.0f - p0);
+  }
+}
 // The focused row's long label (de, ru, hu...): 0 fits, 1 wraps to two lines
 // (the row grows with the focus spring), 2 marquee (not even two lines fit).
 static unsigned char ajRotModo[AJ_N_TELA];
@@ -121,8 +156,14 @@ static void triIniciar(void) {
   triSecFoco = secAtual; triSecaoDeixada = -1;
   triProfF = 0.0f; triPgVivos = 0;
   for (k = 0; k < 4; k++) { triPgTipo[k] = triPgVal[k] = triPgSec[k] = triPgPend[k] = 0; triPgChamador[k] = -1; triPgRol[k] = 0.0f; triPgT[k] = 0.0f; }
-  triSupA = 0.0f; triSupTem = 0; triSupInit = 0; triSupDono = triSupDonoAlvo = -2; triSupCruza = 0;
+  triProfDestino = 0; triProfTempo = 0;
+  triSupA = 0; triSupTem = 0; triSupDonoAlvo = -2;
+  triCenaSec[0] = triCenaSec[1] = triCenaOp[0] = triCenaOp[1] = -2;
+  triLegChave = triFatoChave = triRolOp = -1;
+  triCenaTempo = triCenaF = triLegTempo = triLegF = triFatoF = triRolF = 1;
   triAjudaF = 1.0f; triAjudaOp = -1;
+  triModalTempo = 0;
+  ajModalSnapLimpar();
   triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   triSegCancelar();
@@ -565,9 +606,8 @@ static void triAtualizar(float dt) {
   triSecRolY = red ? triSecRolYAlvo : anim_mola(triSecRolY, triSecRolYAlvo, dt, NV_MOLA_FOCO);
   if (triUtil != triUtilVisto) { triUtilVisto = triUtil; triUtilA = 0.0f; }
   triUtilA = red ? 1.0f : anim_rampa(triUtilA, 1.0f, dt, 220.0f);
-  { int t[4], v[4], p[4], n = triPilha(t, v, p), k;   // o Palco: a pilha desliza com a mola de tela simetrica
-    float alvo = (float)n;
-    triProfF = red ? alvo : anim_mola(triProfF, alvo, dt, NV_MOLA_TELA);
+  { int t[4], v[4], p[4], n = triPilha(t, v, p), k;
+    triProfAvancar(n, dt, red);
     for (k = 0; k < 4; k++) {
       if (k < n) {
         int secK = t[k] == TRI_PG_UTIL ? 0 : secAtual;
@@ -586,21 +626,13 @@ static void triAtualizar(float dt) {
     }
     if (n > triPgVivos) triPgVivos = n;
     while (triPgVivos > n && (red || triProfF - (float)(triPgVivos - 1) <= 0.005f)) triPgVivos--; }
-  // A superficie de foco: dentro de uma lista ela anda com a mola do foco; ao
-  // trocar de blade (abrir, fechar, menu -> lista) atravessa com a de tela.
   if (triBladeLayout()) triPalcoSonda();
-  if (triSupTem) {
-    int k;
-    if (triSupDonoAlvo != triSupDono) { triSupCruza = triSupA > 0.05f && !red && triSupInit; triSupDono = triSupDonoAlvo; }
-    if (!triSupInit || triSupA < 0.02f || red) { for (k = 0; k < 4; k++) triSup[k] = triSupAlvo[k]; triSupCruza = 0; triSupInit = 1; }
-    else for (k = 0; k < 4; k++) triSup[k] = anim_mola(triSup[k], triSupAlvo[k], dt, triSupCruza ? NV_MOLA_TELA : NV_MOLA_FOCO);
-    if (triSupCruza && fabsf(triSup[0] - triSupAlvo[0]) < 2.0f && fabsf(triSup[1] - triSupAlvo[1]) < 2.0f) triSupCruza = 0;
-  }
-  triSupA = red ? (float)triSupTem : (!triSupInit && triSupTem ? 1.0f : anim_mola(triSupA, triSupTem ? 1.0f : 0.0f, dt, NV_MOLA_FOCO));
+  triSupA = (float)triSupTem;
   triSupTem = 0;
-  // O estagio: cena, legenda e fatos sobem/cruzam com a mola de tela.
-  triCenaF = red ? 1.0f : anim_mola(triCenaF, 1.0f, dt, NV_MOLA_TELA);
-  triLegF = red ? 1.0f : anim_mola(triLegF, 1.0f, dt, NV_MOLA_TELA);
+  triCenaTempo = triTempo(triCenaTempo, dt, 0.220f, red);
+  triLegTempo = triTempo(triLegTempo, dt, 0.220f, red);
+  triCenaF = anim_suave(triCenaTempo);
+  triLegF = anim_suave(triLegTempo);
   triFatoF = red ? 1.0f : anim_mola(triFatoF, 1.0f, dt, NV_MOLA_TELA);
   triRolF = red ? 1.0f : anim_mola(triRolF, 1.0f, dt, NV_MOLA_TELA * 1.6f);
   { int edBlade = triEditorBlade();
@@ -608,17 +640,8 @@ static void triAtualizar(float dt) {
     float alvo = edBlade ? 0.0f : 1.0f;
     triAjudaF = red ? alvo : anim_mola(triAjudaF, alvo, dt, NV_MOLA_TELA);
     if (!edBlade && triAjudaF >= 0.999f) triAjudaOp = -1; }
-  // O botao do interruptor: mola subamortecida (zeta 0,45), passa ~20% e volta.
-  if (triChaveOp >= 0 && triChaveOp < AJ_N) {
-    float alvo = lig(triChaveOp) ? 1.0f : 0.0f, w = 26.0f, h = fminf(dt, 0.05f) / 4.0f;
-    int s;
-    if (red) { triChaveP = alvo; triChaveV = 0.0f; }
-    else for (s = 0; s < 4; s++) {
-      triChaveV += (w * w * (alvo - triChaveP) - 2.0f * 0.45f * w * triChaveV) * h;
-      triChaveP += triChaveV * h;
-    }
-  }
   ajRotT += dt;
+  triModalAvancar(triModalVisivel(), dt, red);
   ajMovAtualizar(dt);
   ajCenaTrocaAtualizar(dt);
 }

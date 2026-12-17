@@ -12,13 +12,6 @@ int debrid_tb_link(int usenet, int item, int file, char *dst, unsigned n) {
 int ajustes_audio_offset_ms(void) { return 0; }
 void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 const char *i18n(const char *s) { return s; }
-const char *ling_nome(const char *s) { return s; }
-const char *ling_audio(void) { return ""; }
-const char *ling_audio2(void) { return ""; }
-const char *ling_original(void) { return ""; }
-int ling_casa(const char *a, const char *b) { (void)a;(void)b;return 0; }
-const char *ling_do_nome(const char *s) { (void)s;return NULL; }
-int ling_letreiro(const char *s,int n) { (void)s;(void)n;return 0; }
 void mkvass_aceitar_texto(int s) { (void)s; }
 void mkvass_aceitar_imagem(int s) { (void)s; }
 int mkvass_cabecalho(const char *u,unsigned char **b,long *n) { (void)u;(void)b;(void)n;return 0; }
@@ -28,8 +21,6 @@ void mkv_geracao_avancar(_Atomic unsigned *g) { if (g) ++*g; }
 void rede_lateral(int s) { (void)s; }
 void capmkv_iniciar(const char *s) { (void)s; }
 void capmkv_zerar(void) {}
-int ling_tipo_legenda(const char *s,int f,int d) { (void)s;(void)f;(void)d;return 0; }
-const char *ling_tipo_legenda_rotulo(int t) { (void)t;return ""; }
 static int aberturas, paradas, posicao, busca, pausa;
 // Evento que o host emite durante o proprio hAbrir: 9 = EV_PRESO tardio da
 // sessao velha; 5 = descarte recusado (EV_ERRO -3), n vezes.

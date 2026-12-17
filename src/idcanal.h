@@ -12,8 +12,12 @@
 // O id inteiro fica aqui, numa tabela da sessao, e o resto do app carrega um
 // apelido curto e estavel ("~c:" + 16 hex do FNV-1a), que cabe em qualquer
 // buffer de 64. So quem monta a URL do /stream/ (addons.c) expande de volta.
+// O mesmo mecanismo serve aos ids explicitos de episodio que passam de 63
+// bytes (CNCVerse/Toonix publica casos de 64); por ser so da sessao, o
+// apelido nunca pode virar videoId persistido/sincronizado da conta.
 #define IDCANAL_CURTO_MAX 63    // cabe em CatItem.imdb[64]
 #define IDCANAL_LONGO_MAX 1024  // id maior que isto o addon nao devia mandar
+#define IDCANAL_PREFIXO "~c:"   // reservado: nunca e id externo persistivel
 
 // Id que cabe fica como esta. Id longo e registrado e `dst` recebe o apelido.
 // 0 se o id e vazio, passa de IDCANAL_LONGO_MAX, `dst` nao comporta o apelido

@@ -20,6 +20,7 @@ int nv_test_clock_gettime(clockid_t id, struct timespec *ts) {
 int perfis_ativo(void) { return perfil; }
 const char *sessao_usuario(void) { return conta; }
 int ajustes_conquistas(void) { return 1; }
+int ajustes_cw_concluido(void) { return 90; }
 int ajustes_idioma_ingles(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_fonte_biblioteca(void) { return 0; }

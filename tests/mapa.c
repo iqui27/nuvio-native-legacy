@@ -440,6 +440,16 @@ static void testarClimas(void) {
   assert(mapa_clima_n_kw(9) == 3 && !strcmp(mapa_clima_kw(9, 0), "supernatural") && !mapa_clima_kw(9, 3));
 }
 
+static void testarGeneroCatala(void) {
+  MapaEtiqueta gen[MAPA_GEN_MAX];
+  int n = 0;
+  mapa_generos_locais("Pel·lícula · Drama", gen, &n, MAPA_GEN_MAX);
+  assert(n == 1 && !strcmp(gen[0].nome, "Drama"));
+  n = 0;
+  mapa_generos_locais("Pel·lícula  ·  Drama  ·  Crime", gen, &n, MAPA_GEN_MAX);
+  assert(n == 2 && !strcmp(gen[0].nome, "Drama") && !strcmp(gen[1].nome, "Crime"));
+}
+
 int main(void) {
   static MapaSemente s[3];
   static MapaCreditos cred[1];
@@ -511,6 +521,7 @@ int main(void) {
 
   testarVizinhanca();
   testarClimas();
+  testarGeneroCatala();
 
   puts("mapa: ok");
   return 0;
