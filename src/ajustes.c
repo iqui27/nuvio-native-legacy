@@ -6823,8 +6823,9 @@ void ajustes_dir(const char *dir) {
     if (sscanf(linha, "%63s %d", chave, &v) != 2) continue;
     if (!strcmp(chave, "notaTituloOrdem")) { valor[AJ_NT_ORDEM] = v == 1; continue; }
     // Estilo de pagina de antes de 17/12/2026 (0 Orbita, 1 Abas, 2 Palco,
-    // 3 Vitrine): Orbita continua Orbita, o resto vira Vitrine.
-    if (!strcmp(chave, "paginaEstiloLocal")) { valor[AJ_PAGINA_ESTILO] = v == 0; continue; }
+    // 3 Vitrine): ignorado. Orbita era so o padrao antigo; todo mundo abre na
+    // Vitrine (Cinema B), o padrao novo (dono, 17/12/2026).
+    if (!strcmp(chave, "paginaEstiloLocal")) continue;
     // O idioma nao passa pelo laco: o numero do disco e um IDIOMA_*, e o
     // indice da lista da tela e outro (ver "IDIOMA AUTOMATICO").
     if (!strcmp(chave, "idioma")) {
