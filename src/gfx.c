@@ -2017,7 +2017,10 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec4 t = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0));\n"
   "  float ta = uPar.x > 0.5 ? t.a : 1.0;\n"
   "  if (ta <= 0.002) discard;\n"
-  "  gl_FragColor = vec4(t.rgb, uCor.a * m * ta);\n"
+  // uFoco = quanto da cor sai (Cinema B: episodio a ver e o que falta no
+  // Progresso em preto e branco). 0 = a arte como e.
+  "  vec3 c = mix(t.rgb, vec3(dot(t.rgb, vec3(0.299, 0.587, 0.114))), clamp(uFoco, 0.0, 1.0));\n"
+  "  gl_FragColor = vec4(c, uCor.a * m * ta);\n"
   "}\n",
   [GFX_AREA_GRAFICO] =
   "void main(){\n"
@@ -7434,13 +7437,16 @@ void gfx_logo(GfxRect r, GLuint tex, float a) {
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 1.0f, 0.0f, 0.0f, 1, 1, 1, a);
 }
-void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a) {
+void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a) {
   if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f || !progM6(GFX_ARTE_M6)) return;
   float raio = raioPx > 0.0f ? raioPx / r.h : 0.0f;
   if (raio > 0.5f) raio = 0.5f;
   gfx_tex_aspect_atual = texAsp;
-  gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, soTopo ? 1.0f : 0.0f, raio, 1, 1, 1, a);
+  gfx_rect(r, tex, GFX_ARTE_M6, pb, 0.0f, soTopo ? 1.0f : 0.0f, raio, 1, 1, 1, a);
   gfx_tex_aspect_atual = 0.0f;
+}
+void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a) {
+  gfx_arte_cover_pb(r, tex, texAsp, raioPx, soTopo, 0.0f, a);
 }
 
 static int optTokEq(const char *a, size_t n, const char *b) {

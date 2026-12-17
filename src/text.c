@@ -704,6 +704,9 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_BOLD    },   // TXT_CB_28B
   { 40, PESO_REGULAR },   // TXT_CB_40L
   { 68, PESO_BOLD    },   // TXT_CB_68B
+  { 80, PESO_BOLD    },   // TXT_CB_80B
+  { 144, PESO_BOLD   },   // TXT_CB_144B
+  { 144, PESO_FINO   },   // TXT_CB_144F (sem o arquivo fino, Regular)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

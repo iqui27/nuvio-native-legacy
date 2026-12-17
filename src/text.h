@@ -286,6 +286,9 @@ typedef enum {
   TXT_CB_28B,       // rotulos fortes, temporada atual                    28/700
   TXT_CB_40L,       // sinopse do episodio, trechos (200 -> Regular)      40/400
   TXT_CB_68B,       // titulo do episodio em foco                         68/700
+  TXT_CB_80B,       // unidade dos numeros grandes ("%", "h")             80/700
+  TXT_CB_144B,      // numero grande do Progresso ("5h51")                144/700
+  TXT_CB_144F,      // percentual do Progresso ("65"), numeral fino       144/100
   TXT_NFONTES
 } TxtEstilo;
 

@@ -91,7 +91,12 @@ static int cbTem(int s) {
   switch (s) {
     case CB_EPI:    return ehSerie() && secaoN(SEC_EPISODIOS) > 0;
     case CB_PROG: {
-      if (ehSerie()) { int v = 0, t = 0; extras_progresso_serie(&v, &t); return t > 0 && v > 0; }
+      // Serie: algum episodio visto ou um comecado (o ponto salvo ja conta).
+      if (ehSerie()) {
+        int v = 0, t = 0;
+        extras_progresso_serie(&v, &t);
+        return (t > 0 && v > 0) || (ci->progresso > 0 && ci->temporada > 0);
+      }
       return ci->progresso > 0;
     }
     case CB_AVAL:   return 1;
@@ -185,7 +190,6 @@ static const CbDeg CB_V_RESEN = { 7, { 0, .2f, .34f, .5f, .68f, .94f, 1 },
 static const CbDeg CB_V_SOBRE = { 5, { 0, .2f, .7f, .9f, 1 }, { CB_S65, CB_S00, CB_S00, CB_S90, CB_SBG } };
 static const CbDeg CB_V_DET   = { 5, { 0, .2f, .72f, .92f, 1 }, { CB_S65, CB_S00, CB_S00, CB_S90, CB_SBG } };
 static const CbDeg CB_V_ELENCO= { 4, { 0, .5f, .9f, 1 }, { CB_S90, CB_S90, CB_SBG, CB_SBG } };
-static const CbDeg CB_V_PROG  = { 2, { 0, 1 }, { CB_S65, CB_S65 } };
 // Horizontais (da esquerda) e de base (de baixo para cima, ja virados).
 static const CbDeg CB_H_SOBRE = { 5, { 0, .3f, .46f, .66f, 1 }, { CB_S90, CB_S90, CB_S65, CB_S00, CB_S00 } };
 static const CbDeg CB_H_CIT   = { 4, { 0, .26f, .44f, 1 }, { CB_S90, CB_S65, CB_S00, CB_S00 } };
@@ -242,7 +246,7 @@ static void cbDegradeBase(const CbDeg *d, float a) {
 static void cbVeus(int s, float a) {
   switch (s) {
     case CB_EPI:    cbDegrade(&CB_V_EPI, 0, a); cbDegradeBase(&CB_B_EPI, a); break;
-    case CB_PROG:   cbDegrade(&CB_V_PROG, 0, a); break;
+    case CB_PROG:   break;   // os veus dele vem com a arte dividida (cbProgresso)
     case CB_AVAL: case CB_TRAIL:
                     cbDegrade(&CB_V_AVAL, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
     case CB_RESEN:  cbDegrade(&CB_V_RESEN, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
@@ -408,10 +412,564 @@ static void cbDicaHero(float a) {
 }
 
 // ---- conteudo das secoes (lotes CB-2 a CB-6) -------------------------------
-static const char *cbArteEpisodio(void) { return NULL; }
+static float cbDt;   // passo do quadro, posto por cbDesenhar
+
+// Peca de linha: texto bruto com a cor do token, devolve a largura.
+static float cbTexto(TxtEstilo est, const char *s, unsigned cor, float x, float y, float a) {
+  TxtLinha l;
+  if (!s || !s[0]) return 0.0f;
+  l = txt_linha_bruta(est, s, GFX_TOK_BYTES(cor), 255);
+  if (a > 0.002f) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
+  return (float)l.w;
+}
+static float cbTextoLarg(TxtEstilo est, const char *s) { return s && s[0] ? (float)txt_largura(est, s) : 0.0f; }
+static void cbIcone(const char *nome, float x, float y, float t, unsigned cor, float a) {
+  if (a > 0.002f) gfx_icone((GfxRect){ x, y, t, t }, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+// " · " entre pecas de uma linha: 16 de cada lado, o ponto em $glass-fg-62.
+static float cbSep(TxtEstilo est, float x, float y, float a) {
+  return 16.0f + cbTexto(est, "·", NV_C_GLASS_FG_62, x + 16.0f, y, a) + 16.0f;
+}
+// "8h58", "54 min".
+static void cbDuracao(int min, char *dst, size_t n) {
+  if (min >= 60) snprintf(dst, n, "%dh%02d", min / 60, min % 60);
+  else snprintf(dst, n, i18n("%d min"), min);
+}
+// A mesma foto do TMDB em outro tamanho (w300 da lista -> w780 do cartao em
+// foco, w1280 do fundo). Outra origem passa como veio.
+static const char *cbUrlTam(const char *u, const char *tam) {
+  static char buf[6][512];
+  static int k;
+  const char *p, *barra;
+  char *o;
+  if (!u || !u[0] || !(p = strstr(u, "image.tmdb.org/t/p/"))) return u;
+  p += strlen("image.tmdb.org/t/p/");
+  if (!(barra = strchr(p, '/'))) return u;
+  o = buf[k++ % 6];
+  snprintf(o, sizeof buf[0], "%.*s%s%s", (int)(p - u), u, tam, barra);
+  return o;
+}
+
+// ---- Episodios (CB-02 a7mk1, CB-03 EZdGK; M-02 R7Szqb) ----------------------
+// A tira: o cartao em foco 640 x 360 na margem, o texto dele ao lado e os
+// vizinhos 300 x 169; o anterior e o seguinte do seguinte espiam a 40 %. O
+// episodio a ver sai em preto e branco. ← → andam um episodio; nas pontas da
+// temporada passam para a vizinha; nas pontas da serie batem.
+#define CB_EP_TEMP_Y   320.0f
+#define CB_EP_TXT_X    792.0f
+#define CB_EP_META_Y   611.0f
+#define CB_EP_TIT_Y    657.0f
+#define CB_EP_SIN_Y    784.0f
+#define CB_EP_SIN_W    1320.0f
+#define CB_EP_SIN_LEAD 48.0f
+static const float CB_EP_SX[6] = { -528, -204, 120, 1464, 1788, 2112 };
+static const float CB_EP_SO[6] = { 0, 0.4f, 1, 1, 0.4f, 0 };
+static int   cbEpCol = -1, cbEpTxtDe = -1;
+static float cbEpPos, cbEpPosV, cbEpTempo, cbEpTxtSai;
+
+static const CatEp *cbEp(int c) {
+  return c >= 0 && c < epVisiveis() ? cat_episodio(idx, epAbsoluto(c)) : NULL;
+}
+static int cbEpVisto(const CatEp *e) {
+  const CatItem *ci = cat_item(idx);
+  return e && ci && vistoep_estado(ci->imdb, e->temporada, e->episodio) == 1;
+}
+// Percentual do ponto salvo NESTE episodio; 0 = sem ponto.
+static int cbEpPct(const CatEp *e) {
+  const CatItem *ci = cat_item(idx);
+  if (!e || !ci || ci->progresso <= 0 || ci->progresso >= ajustes_cw_concluido()) return 0;
+  return ci->temporada == e->temporada && ci->episodio == e->episodio ? ci->progresso : 0;
+}
+static void cbEpSincronizar(void) {
+  int n = epVisiveis();
+  if (cbEpCol < 0 || cbEpCol >= n) {
+    cbEpCol = foco.colunaLembrada[SEC_EPISODIOS];
+    if (cbEpCol < 0 || cbEpCol >= n) cbEpCol = 0;
+    cbEpPos = (float)cbEpCol; cbEpPosV = 0.0f;
+  }
+  if (cbSecao() == CB_EPI && nivel) {
+    foco.fileira = SEC_EPISODIOS;
+    foco.coluna = cbEpCol;
+    foco.colunaLembrada[SEC_EPISODIOS] = cbEpCol;
+    epAncora = cbEpCol;
+  }
+}
+static const char *cbArteEpisodio(void) {
+  const CatEp *e;
+  cbEpSincronizar();
+  e = cbEp(cbEpCol);
+  return e && e->thumb[0] ? cbUrlTam(e->thumb, "w1280") : NULL;
+}
+static void cbEpTrocar(int col) {
+  if (col == cbEpCol) return;
+  cbEpTxtDe = cbEpCol;
+  cbEpTxtSai = 1.0f;
+  cbEpCol = col;
+  cbEpTempo = 0.0f;
+  cbEpSincronizar();
+}
+static void cbTemporadaNome(int k, char *dst, size_t n) {
+  int t = temporadaEm(k);
+  if (t == 0) snprintf(dst, n, "%s", i18n("Especiais"));
+  else snprintf(dst, n, i18n("Temporada %d"), t);
+}
+static int cbEpTecla(SDL_Keycode k) {
+  const CatItem *ci = cat_item(idx);
+  int n = epVisiveis(), nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1;
+  if (k == SDLK_RIGHT) {
+    if (cbEpCol + 1 < n) { cbEpTrocar(cbEpCol + 1); return 1; }
+    if (temporada + 1 < nt) {
+      temporada++; epAncora = 0;
+      cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
+      cbEpCol = 0; cbEpPos = -1.0f; cbEpPosV = 0.0f; cbEpTempo = 0.0f;
+      cbEpSincronizar();
+      return 1;
+    }
+    return 0;
+  }
+  if (k == SDLK_LEFT) {
+    if (cbEpCol > 0) { cbEpTrocar(cbEpCol - 1); return 1; }
+    if (temporada > 0) {
+      temporada--; epAncora = 0;
+      cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
+      cbEpCol = epVisiveis() - 1; if (cbEpCol < 0) cbEpCol = 0;
+      cbEpPos = (float)cbEpCol + 1.0f; cbEpPosV = 0.0f; cbEpTempo = 0.0f;
+      cbEpSincronizar();
+      return 1;
+    }
+    return 0;
+  }
+  return 0;
+}
+
+// Posicao, tamanho e opacidade de um cartao a `d` colunas do foco (fracao =
+// no meio do deslize: os cartoes trocam de tamanho junto com a tira).
+static void cbEpSlot(float d, GfxRect *r, float *op, float *grande) {
+  float f = d + 2.0f, t, x, w, o;
+  int i;
+  if (f < 0.0f) f = 0.0f;
+  if (f > 5.0f) f = 5.0f;
+  i = (int)f; if (i > 4) i = 4;
+  t = f - (float)i;
+  x = anim_mistura(CB_EP_SX[i], CB_EP_SX[i + 1], t);
+  o = anim_mistura(CB_EP_SO[i], CB_EP_SO[i + 1], t);
+  { float g = anim_clamp(1.0f - fabsf(d), 0.0f, 1.0f);
+    w = anim_mistura(300.0f, 640.0f, g);
+    *grande = g;
+    *r = (GfxRect){ x, anim_mistura(493.0f, 390.0f, g), w, w * 9.0f / 16.0f }; }
+  *op = o;
+}
+static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
+  float pos[3] = { 0.0f, 0.62f, 1.0f };
+  unsigned cor[3] = { cbAlfa(CB_S00, a), cbAlfa(CB_S65, a), cbAlfa(CB_S65, a) };
+  int pct = cbEpPct(e), min = minutosDe(e->duracao);
+  const char *rot = pct > 0 ? i18n("Continuar") : cbEpVisto(e) ? i18n("Assistir de novo") : i18n("Assistir");
+  GfxRect cap, faixa = { c.x, c.y + c.h * 0.5f, c.w, c.h * 0.5f };
+  float tx, ty = c.y + c.h - 68.0f;
+  char tempo[32] = "";
+  if (a <= 0.002f) return;
+  gfx_degrade(faixa, (float)NV_R_CONTAINER, 0, 3, pos, cor);
+  cap = (GfxRect){ c.x + 24.0f, c.y + c.h - 78.0f, 56.0f + cbTextoLarg(TXT_CB_26B, rot) + 26.0f, 52.0f };
+  cbCapsula(cap, NV_C_GLASS_SEG_ON, a);
+  cbIcone("aj_play", cap.x + 18.0f, cap.y + 12.0f, 28.0f, NV_C_GLASS_FG, a);
+  cbTexto(TXT_CB_26B, rot, NV_C_GLASS_FG, cap.x + 56.0f, cap.y + 10.0f, a);
+  if (pct > 0 && min > 0) cbDuracao((min * (100 - pct) + 99) / 100, tempo, sizeof tempo);
+  else if (min > 0) cbDuracao(min, tempo, sizeof tempo);
+  if (!tempo[0]) return;
+  tx = c.x + c.w - 23.0f - cbTextoLarg(TXT_CB_26M, tempo);
+  cbTexto(TXT_CB_26M, tempo, NV_C_GLASS_FG_88, tx, ty, a);
+  cbIcone("aj_clock", tx - 36.0f, ty + 2.0f, 28.0f, NV_C_GLASS_FG_88, a);
+  if (pct > 0) {
+    float bx = cap.x + cap.w + 22.0f, bw = tx - 36.0f - 14.0f - bx;
+    if (bw > 24.0f) {
+      float ar, ag, ab;
+      GfxRect tr = { bx, ty + 12.0f, bw, 8.0f };
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * a);
+      tr.w = bw * (float)pct / 100.0f;
+      gfx_cor(tr, 0.5f, ar, ag, ab, a);
+    }
+  }
+}
+static void cbEpCartao(int col, float d, float a) {
+  const CatEp *e = cbEp(col);
+  GfxRect r;
+  float op, g, al, pb, raio;
+  GLuint tex = 0;
+  const char *url;
+  if (!e) return;
+  cbEpSlot(d, &r, &op, &g);
+  al = a * op;
+  if (al <= 0.002f || r.x > NV_TELA_W || r.x + r.w < 0) return;
+  raio = anim_mistura((float)NV_R_CARD, (float)NV_R_CONTAINER, g);
+  pb = cbEpVisto(e) || cbEpPct(e) > 0 ? 0.0f : 1.0f - g;
+  if (g > 0.01f) gfx_sombra_caixa(r, raio, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, al * g));
+  url = e->thumb[0] ? cbUrlTam(e->thumb, g > 0.3f ? "w780" : "w300") : NULL;
+  if (url && !tex_falhou(url)) tex = tex_obter(url);
+  if (!tex && url && g > 0.3f) {   // o w780 ainda nao chegou: o w300 enquanto isso
+    const char *pq = cbUrlTam(e->thumb, "w300");
+    if (!tex_falhou(pq)) { tex = tex_obter(pq); if (tex) url = pq; }
+  }
+  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al);
+  else {
+    cbCapsula(r, NV_C_GLASS_CHIP, al);
+    txt_bloco_corta_bruto(TXT_CB_26X, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
+                          r.w - 40.0f, 31.0f, al, 2);
+  }
+  if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
+}
+// "Episodio 4 · ⏱ 54 min · TMDB 8,1" e o titulo, ao lado do cartao em foco.
+static void cbEpTexto(int col, float a, float tEntra) {
+  const CatEp *e = cbEp(col);
+  char num[48], dur[32] = "", nota[16] = "";
+  float x = CB_EP_TXT_X, y, e0, e1;
+  int min;
+  if (!e || a <= 0.002f) return;
+  e0 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 0, NV_MOTION_STAGGER_LG_MS, 400.0f);
+  e1 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 1, NV_MOTION_STAGGER_LG_MS, 400.0f);
+  y = CB_EP_META_Y + (1.0f - e0) * NV_MOTION_ENTER_DY;
+  snprintf(num, sizeof num, i18n("Episódio %d"), e->episodio);
+  x += cbTexto(TXT_CB_28B, num, NV_C_GLASS_FG_88, x, y, a * e0);
+  min = minutosDe(e->duracao);
+  if (min > 0) {
+    cbDuracao(min, dur, sizeof dur);
+    x += cbSep(TXT_CB_28B, x, y, a * e0);
+    cbIcone("aj_clock", x, y + 2.0f, 30.0f, NV_C_GLASS_FG_66, a * e0);
+    x += 38.0f + cbTexto(TXT_CB_28B, dur, NV_C_GLASS_FG_88, x + 38.0f, y, a * e0);
+  }
+  if (e->nota > 0) {
+    GfxRect selo;
+    snprintf(nota, sizeof nota, "%d,%d", e->nota / 10, e->nota % 10);
+    x += cbSep(TXT_CB_28B, x, y, a * e0);
+    // Sem o arquivo da marca do TMDB no app: a pilula com o nome (CINEMA-B.md).
+    selo = (GfxRect){ x, y - 2.0f, 16.0f + cbTextoLarg(TXT_G16B, "TMDB"), 38.0f };
+    cbCapsula(selo, NV_C_GLASS_CHIP, a * e0);
+    cbTexto(TXT_G16B, "TMDB", NV_C_GLASS_FG_88, selo.x + 8.0f, selo.y + 9.0f, a * e0);
+    cbTexto(TXT_CB_28B, nota, NV_C_GLASS_FG, selo.x + selo.w + 10.0f, y, a * e0);
+  }
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
+    txt_desenhar_alpha(l, CB_EP_TXT_X, CB_EP_TIT_Y + (1.0f - e1) * NV_MOTION_ENTER_DY, a * e1); }
+}
+// Legenda do vizinho da direita: "Cavalo de Troia" / "Episodio 5 · ⏱ 50 min".
+static void cbEpLegenda(int col, GfxRect r, float a) {
+  const CatEp *e = cbEp(col);
+  char lin[64], dur[32];
+  float x = r.x, y = r.y + r.h + 16.0f;
+  int min;
+  if (!e || a <= 0.002f) return;
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_26X, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w);
+    txt_desenhar_alpha(l, x, y, a); }
+  y += 35.0f;
+  snprintf(lin, sizeof lin, i18n("Episódio %d"), e->episodio);
+  x += cbTexto(TXT_CB_26M, lin, NV_C_GLASS_FG_88, x, y, a);
+  if ((min = minutosDe(e->duracao)) > 0) {
+    cbDuracao(min, dur, sizeof dur);
+    x += cbSep(TXT_CB_26M, x, y, a);
+    cbIcone("aj_clock", x, y + 2.0f, 26.0f, NV_C_GLASS_FG_66, a);
+    cbTexto(TXT_CB_26M, dur, NV_C_GLASS_FG_88, x + 34.0f, y, a);
+  }
+}
+// "6 de fevereiro de 2025" -> ano "2025" e "6 de fevereiro".
+static void cbEpData(const CatEp *e, char *ano, size_t na, char *dia, size_t nd) {
+  size_t n = strlen(e->data);
+  ano[0] = dia[0] = 0;
+  if (n >= 4 && isdigit((unsigned char)e->data[n - 1]) && isdigit((unsigned char)e->data[n - 4])) {
+    snprintf(ano, na, "%s", e->data + n - 4);
+    n -= 4;
+    while (n > 0 && e->data[n - 1] == ' ') n--;
+    if (n >= 3 && !strncmp(e->data + n - 3, " de", 3)) n -= 3;
+    while (n > 0 && (e->data[n - 1] == ' ' || e->data[n - 1] == ',')) n--;
+    snprintf(dia, nd, "%.*s", (int)n, e->data);
+  } else snprintf(dia, nd, "%s", e->data);
+}
+static int cbEpFuturo(const CatEp *e) {
+  char hoje[16];
+  time_t t = time(NULL);
+  struct tm tmv;
+  if (!e->dataIso[0]) return 0;
+  localtime_r(&t, &tmv);
+  strftime(hoje, sizeof hoje, "%Y-%m-%d", &tmv);
+  return strncmp(e->dataIso, hoje, 10) > 0;
+}
+// A sinopse embaixo, depois de o foco parar ($motion-dwell-ms): CB-02. Antes
+// disso o estado e o CB-03 (area vazia). Sem sinopse no catalogo, vazia.
+static void cbEpSinopse(int col, float a) {
+  const CatEp *e = cbEp(col);
+  char ano[8], dia[48], lin[96];
+  float x = 120.0f, y, k;
+  float espera = (NV_MOTION_EXIT_MS + 570.0f + NV_MOTION_DWELL_MS) / 1000.0f;
+  if (!e || a <= 0.002f) return;
+  k = anim_politica_reduzida ? anim_rampa(0, 1, cbEpTempo - espera, NV_MOTION_FADE_REDUCED_MS)
+                             : anim_rampa(0, 1, cbEpTempo - espera, 350.0f);
+  if (cbEpTempo < espera || k <= 0.002f) return;
+  y = CB_EP_SIN_Y + (1.0f - k) * NV_MOTION_ENTER_DY;
+  cbEpData(e, ano, sizeof ano, dia, sizeof dia);
+  if (ano[0]) {
+    x += cbTexto(TXT_CB_26B, ano, NV_C_GLASS_FG_88, x, y, a * k);
+    if (dia[0]) x += cbSep(TXT_CB_26B, x, y, a * k);
+  }
+  if (dia[0]) {
+    snprintf(lin, sizeof lin, cbEpFuturo(e) ? i18n("estreia em %s") : i18n("estreou em %s"), dia);
+    cbIcone("aj_calendar", x, y + 2.0f, 26.0f, NV_C_GLASS_FG_66, a * k);
+    cbTexto(TXT_CB_26M, lin, NV_C_GLASS_FG_88, x + 34.0f, y, a * k);
+  }
+  if (e->sinopse[0])
+    txt_bloco_corta_bruto(TXT_CB_40L, e->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 39.0f,
+                          CB_EP_SIN_W, CB_EP_SIN_LEAD, a * k, 2);
+}
+// "‹ Temporada 1   Temporada 2" e "10 episodios · ⏱ 8h58".
+static void cbEpTemporadas(float a) {
+  const CatItem *ci = cat_item(idx);
+  char nome[48], tot[48], dur[32];
+  float x = 120.0f, y = CB_EP_TEMP_Y;
+  int n = epVisiveis(), c, min = 0;
+  if (ci && ci->nTemporadas > 1 && temporada > 0) {
+    cbIcone("aj_chevron-left", x, y + 3.0f, 28.0f, NV_C_GLASS_FG_62, a);
+    cbTemporadaNome(temporada - 1, nome, sizeof nome);
+    x += 32.0f + cbTexto(TXT_CB_28B, nome, NV_C_GLASS_FG_62, x + 32.0f, y, a) + 24.0f;
+  }
+  cbTemporadaNome(temporada, nome, sizeof nome);
+  cbTexto(TXT_CB_28B, nome, NV_C_GLASS_FG, x, y, a);
+  for (c = 0; c < n; c++) { const CatEp *e = cbEp(c); if (e) min += minutosDe(e->duracao); }
+  snprintf(tot, sizeof tot, n == 1 ? i18n("%d episódio") : i18n("%d episódios"), n);
+  x = 1800.0f;
+  if (min > 0) {
+    cbDuracao(min, dur, sizeof dur);
+    x -= cbTextoLarg(TXT_CB_28M, dur);
+    cbTexto(TXT_CB_28M, dur, NV_C_GLASS_FG_88, x, y, a);
+    x -= 38.0f;
+    cbIcone("aj_clock", x, y + 2.0f, 30.0f, NV_C_GLASS_FG_66, a);
+    x -= 16.0f + cbTextoLarg(TXT_CB_28B, "·") + 16.0f;
+    cbSep(TXT_CB_28B, x, y, a);
+  }
+  x -= cbTextoLarg(TXT_CB_28M, tot);
+  cbTexto(TXT_CB_28M, tot, NV_C_GLASS_FG_88, x, y, a);
+}
+static void cbEpisodios(float a) {
+  int c, c0;
+  cbEpSincronizar();
+  if (epVisiveis() < 1) return;
+  cbEpTempo += cbDt;
+  cbEpPos = anim_mola2(&cbEpPosV, cbEpPos, (float)cbEpCol, cbDt, NV_MOTION_GLIDE_W);
+  if (fabsf(cbEpPos - (float)cbEpCol) < 0.002f && fabsf(cbEpPosV) < 0.01f) cbEpPos = (float)cbEpCol;
+  cbEpTemporadas(a);
+  c0 = (int)floorf(cbEpPos);
+  // Os pequenos primeiro: o grande e a sombra dele por cima.
+  for (c = c0 - 2; c <= c0 + 4; c++) if (fabsf((float)c - cbEpPos) >= 0.5f) cbEpCartao(c, (float)c - cbEpPos, a);
+  for (c = c0 - 1; c <= c0 + 2; c++) if (fabsf((float)c - cbEpPos) < 0.5f) cbEpCartao(c, (float)c - cbEpPos, a);
+  { GfxRect r; float op, g;
+    cbEpSlot((float)(cbEpCol + 1) - cbEpPos, &r, &op, &g);
+    cbEpLegenda(cbEpCol + 1, r, a * anim_clamp(1.0f - fabsf((float)(cbEpCol + 1) - cbEpPos - 1.0f) * 2.0f, 0, 1)); }
+  // O texto que sai some em $motion-exit-ms; o novo entra em cascata.
+  if (cbEpTxtSai > 0.0f && cbEpTxtDe >= 0) {
+    cbEpTxtSai = anim_politica_reduzida ? 0.0f : anim_rampa(cbEpTxtSai, 0.0f, cbDt, NV_MOTION_EXIT_MS);
+    cbEpTexto(cbEpTxtDe, a * cbEpTxtSai, -1.0f);
+  } else {
+    cbEpTxtSai = 0.0f;
+    cbEpTexto(cbEpCol, a, cbEpTempo - NV_MOTION_EXIT_MS / 1000.0f);
+  }
+  cbEpSinopse(cbEpCol, a);
+}
+
+// ---- Progresso (CB-04 gKbVc) -----------------------------------------------
+// Leitura, sem foco: a arte do titulo em cor ate o ponto onde a pessoa esta e
+// sem cor no que falta; quanto da serie foi visto (por tempo), quanto falta,
+// onde parou e a regua com um segmento por episodio.
+#define CB_PR_REGUA_Y  930.0f
+#define CB_PR_ROT_Y    878.0f
+#define CB_PR_NUM_Y    640.0f
+#define CB_PR_LEG_Y    792.0f
+#define CB_PR_VAO      6.0f
+#define CB_PR_MAX      400
+typedef struct {
+  int n, min[CB_PR_MAX], visto[CB_PR_MAX], temp[CB_PR_MAX], abs[CB_PR_MAX];
+  int total, vistoMin, faltaEp, atual, atualPct;
+} CbProg;
+static void cbProgDados(CbProg *p) {
+  int i, n = cat_n_episodios(idx), soma = 0, conhecidos = 0, media;
+  memset(p, 0, sizeof *p);
+  p->atual = -1;
+  for (i = 0; i < n && p->n < CB_PR_MAX; i++) {
+    const CatEp *e = cat_episodio(idx, i);
+    if (!e || e->temporada <= 0) continue;   // especiais fora da conta
+    p->abs[p->n] = i;
+    p->temp[p->n] = e->temporada;
+    p->min[p->n] = minutosDe(e->duracao);
+    p->visto[p->n] = cbEpVisto(e);
+    if (p->min[p->n] > 0) { soma += p->min[p->n]; conhecidos++; }
+    if (p->atual < 0 && cbEpPct(e) > 0) { p->atual = p->n; p->atualPct = cbEpPct(e); }
+    p->n++;
+  }
+  media = conhecidos ? soma / conhecidos : 45;
+  for (i = 0; i < p->n; i++) {
+    if (p->min[i] <= 0) p->min[i] = media;
+    p->total += p->min[i];
+    if (p->visto[i] && i != p->atual) p->vistoMin += p->min[i];
+    else { p->faltaEp++; }
+  }
+  if (p->atual >= 0) p->vistoMin += p->min[p->atual] * p->atualPct / 100;
+  if (p->atual < 0)   // sem ponto salvo: o proximo a ver
+    for (i = 0; i < p->n; i++) if (!p->visto[i]) { p->atual = i; break; }
+}
+// x da regua onde a pessoa esta (o marcador e a divisa).
+static float cbProgX(const CbProg *p, float *segX, float *segW) {
+  float escala, x = 120.0f, mx = 1800.0f;
+  int i;
+  escala = p->total > 0 ? (1680.0f - CB_PR_VAO * (float)(p->n - 1)) / (float)p->total : 0.0f;
+  for (i = 0; i < p->n; i++) {
+    segX[i] = x; segW[i] = (float)p->min[i] * escala;
+    x += segW[i] + CB_PR_VAO;
+  }
+  if (p->atual >= 0) mx = segX[p->atual] + segW[p->atual] * (float)p->atualPct / 100.0f;
+  return mx;
+}
+static void cbProgFundo(float divisa, float a) {
+  const char *u = arteDe(idx);
+  GLuint tex = u && !tex_falhou(u) ? tex_obter_hero(u) : 0;
+  GfxRect arte = { -80.0f, -10.0f, 2000.0f, 1125.0f };
+  if (!tex) return;
+  gfx_recorte(divisa, 0, NV_TELA_W - divisa, NV_TELA_H);
+  gfx_arte_cover_pb(arte, tex, tex_aspecto(u), 0.0f, 0, 1.0f, a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(CB_S65), GFX_TOK_A(CB_S65) * a);
+  gfx_sem_recorte();
+  gfx_recorte(0, 0, divisa, NV_TELA_H);
+  gfx_arte_cover_pb(arte, tex, tex_aspecto(u), 0.0f, 0, 0.0f, a);
+  gfx_sem_recorte();
+}
+static const CbDeg CB_V_PROG2 = { 7, { 0, .2f, .54f, .72f, .84f, .95f, 1 },
+                                  { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
+static const CbDeg CB_B_PROG  = { 3, { 0, .5f, 1 }, { CB_S00, CB_S65, CB_S90 } };
+static void cbProgresso(float a) {
+  static CbProg p;
+  static float segX[CB_PR_MAX], segW[CB_PR_MAX];
+  float mx, ar, ag, ab;
+  int i;
+  char s1[64], s2[96];
+  cbProgDados(&p);
+  if (p.n < 1) return;
+  mx = cbProgX(&p, segX, segW);
+  ajustes_acento(&ar, &ag, &ab);
+  cbProgFundo(mx, a);
+  cbDegrade(&CB_V_PROG2, 0, a);
+  cbDegradeBase(&CB_B_PROG, a);
+  // Divisa "voce esta aqui".
+  { float pos[3] = { 0.0f, 0.3f, 1.0f };
+    unsigned cor[3] = { cbAlfa(NV_C_GLASS_FG_32, a), cbAlfa(NV_C_GLASS_FG, a), cbAlfa(NV_C_GLASS_FG, a) };
+    gfx_degrade((GfxRect){ mx - 2.0f, 132.0f, 4.0f, 802.0f }, 0.0f, 0, 3, pos, cor); }
+  // Os numeros: visto a esquerda da divisa, o que falta a direita.
+  { int pct = p.total > 0 ? (p.vistoMin * 100 + p.total / 2) / p.total : 0;
+    int falta = p.total - p.vistoMin;
+    char num[16], h[16], m[16];
+    float wJa, wFa, xJa, xFa, wl;
+    snprintf(num, sizeof num, "%d", pct);
+    wJa = cbTextoLarg(TXT_CB_144F, num) + 4.0f + cbTextoLarg(TXT_CB_80B, "%");
+    snprintf(s1, sizeof s1, "%s", i18n("da série assistida"));
+    wl = cbTextoLarg(TXT_CB_28M, s1);
+    if (wl > wJa) wJa = wl;
+    if (falta < 0) falta = 0;
+    snprintf(h, sizeof h, "%d", falta / 60);
+    snprintf(m, sizeof m, falta >= 60 ? "%02d" : "%d", falta % 60);
+    wFa = (falta >= 60 ? cbTextoLarg(TXT_CB_144B, h) + 2.0f + cbTextoLarg(TXT_CB_80B, "h") + 2.0f : 0.0f) +
+          cbTextoLarg(TXT_CB_144B, m) + (falta >= 60 ? 0.0f : 4.0f + cbTextoLarg(TXT_CB_80B, "min"));
+    snprintf(s2, sizeof s2, p.faltaEp == 1 ? i18n("para terminar   ·   %d episódio") : i18n("para terminar   ·   %d episódios"),
+             p.faltaEp);
+    wl = cbTextoLarg(TXT_CB_28M, s2);
+    if (wl > wFa) wFa = wl;
+    xJa = mx - 36.0f;
+    if (xJa - wJa < 652.0f) xJa = 652.0f + wJa;
+    xFa = mx + 36.0f;
+    if (xFa < xJa + 72.0f) xFa = xJa + 72.0f;
+    if (xFa + wFa > 1800.0f) { float d = xFa + wFa - 1800.0f; xFa -= d; xJa -= d; }
+    { float x = xJa - cbTextoLarg(TXT_CB_80B, "%");
+      cbTexto(TXT_CB_80B, "%", NV_C_GLASS_FG_88, x, CB_PR_NUM_Y + 55.0f, a);
+      x -= 4.0f + cbTextoLarg(TXT_CB_144F, num);
+      cbTexto(TXT_CB_144F, num, NV_C_GLASS_FG, x, CB_PR_NUM_Y, a);
+      cbTexto(TXT_CB_28M, s1, NV_C_GLASS_FG, xJa - cbTextoLarg(TXT_CB_28M, s1), CB_PR_LEG_Y, a); }
+    { float x = xFa;
+      if (falta >= 60) {
+        x += cbTexto(TXT_CB_144B, h, NV_C_GLASS_FG, x, CB_PR_NUM_Y, a) + 2.0f;
+        x += cbTexto(TXT_CB_80B, "h", NV_C_GLASS_FG_88, x, CB_PR_NUM_Y + 55.0f, a) + 2.0f;
+        cbTexto(TXT_CB_144B, m, NV_C_GLASS_FG, x, CB_PR_NUM_Y, a);
+      } else {
+        x += cbTexto(TXT_CB_144B, m, NV_C_GLASS_FG, x, CB_PR_NUM_Y, a) + 4.0f;
+        cbTexto(TXT_CB_80B, "min", NV_C_GLASS_FG_88, x, CB_PR_NUM_Y + 55.0f, a);
+      }
+      cbTexto(TXT_CB_28M, s2, NV_C_GLASS_FG, xFa, CB_PR_LEG_Y, a); } }
+  // Onde parou.
+  if (p.atual >= 0) {
+    const CatEp *e = cat_episodio(idx, p.abs[p.atual]);
+    if (e) {
+      int min = p.min[p.atual];
+      snprintf(s1, sizeof s1, i18n("Temporada %d   ·   Episódio %d"), e->temporada, e->episodio);
+      cbTexto(TXT_CB_26B, s1, NV_C_GLASS_FG_88, 120.0f, 665.0f, a);
+      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 492.0f);
+        txt_desenhar_alpha(l, 120.0f, 706.0f, a); }
+      if (p.atualPct > 0) {
+        int ss = min * 60 * p.atualPct / 100, resta = (min * (100 - p.atualPct) + 99) / 100;
+        char pt[16];
+        if (ss >= 3600) snprintf(pt, sizeof pt, "%d:%02d:%02d", ss / 3600, ss / 60 % 60, ss % 60);
+        else snprintf(pt, sizeof pt, "%d:%02d", ss / 60, ss % 60);
+        snprintf(s2, sizeof s2, i18n("Parou em %s   ·   %d min restantes"), pt, resta);
+      } else cbDuracao(min, s2, sizeof s2);
+      cbIcone("aj_clock", 120.0f, 795.0f, 30.0f, NV_C_GLASS_FG, a);
+      cbTexto(TXT_CB_26B, s2, NV_C_GLASS_FG, 158.0f, 795.0f, a);
+    }
+  }
+  // A regua: um segmento por episodio, largura pela duracao.
+  { float fimRot = 0.0f, xTot;
+    char tot[48], dur[32];
+    snprintf(tot, sizeof tot, p.n == 1 ? i18n("%d episódio") : i18n("%d episódios"), p.n);
+    cbDuracao(p.total, dur, sizeof dur);
+    xTot = 1800.0f - cbTextoLarg(TXT_CB_26M, dur) - 36.0f - 41.0f - cbTextoLarg(TXT_CB_26M, tot);
+    { float x = xTot;
+      x += cbTexto(TXT_CB_26M, tot, NV_C_GLASS_FG_88, x, CB_PR_ROT_Y, a);
+      x += cbSep(TXT_CB_26M, x, CB_PR_ROT_Y, a);
+      cbIcone("aj_clock", x, CB_PR_ROT_Y + 1.0f, 28.0f, NV_C_GLASS_FG_66, a);
+      cbTexto(TXT_CB_26M, dur, NV_C_GLASS_FG_88, x + 36.0f, CB_PR_ROT_Y, a); }
+    for (i = 0; i < p.n; i++) {
+      GfxRect sg = { segX[i], CB_PR_REGUA_Y, segW[i], 8.0f };
+      if (i == 0 || p.temp[i] != p.temp[i - 1]) {
+        int j, completa = 1;
+        char nome[48];
+        for (j = i; j < p.n && p.temp[j] == p.temp[i]; j++) if (!p.visto[j] || j == p.atual) completa = 0;
+        snprintf(nome, sizeof nome, i18n("Temporada %d"), p.temp[i]);
+        { float w = cbTextoLarg(TXT_CB_26B, nome) + (completa ? 34.0f : 0.0f);
+          if (segX[i] >= fimRot + 24.0f && segX[i] + w < xTot - 24.0f) {
+            cbTexto(TXT_CB_26B, nome, NV_C_GLASS_FG, segX[i], CB_PR_ROT_Y, a);
+            if (completa) cbIcone("aj_check", segX[i] + w - 26.0f, CB_PR_ROT_Y + 2.0f, 26.0f, NV_C_GLASS_FG_88, a);
+            fimRot = segX[i] + w;
+          } }
+      }
+      if (i == p.atual) {
+        sg.y -= 2.0f; sg.h = 12.0f;
+        gfx_cor(sg, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * a);
+        sg.w = segW[i] * (float)p.atualPct / 100.0f;
+        if (sg.w > 0.5f) gfx_cor(sg, 0.5f, ar, ag, ab, a);
+      } else if (p.visto[i]) gfx_cor(sg, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+      else gfx_cor(sg, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+    }
+    { GfxRect mk = { mx - 12.0f, CB_PR_REGUA_Y - 8.0f, 24.0f, 24.0f };
+      gfx_sombra_caixa(mk, 12.0f, 0.0f, 4.0f, 12.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
+      gfx_cor(mk, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a); } }
+}
+
 static const char *cbArteTrailer(void) { return NULL; }
-static void cbConteudo(int s, float a, float t) { (void)s; (void)a; (void)t; }
-static int cbTeclaSecao(int s, SDL_Keycode k, int ok) { (void)s; (void)k; (void)ok; return 0; }
+static void cbConteudo(int s, float a, float t) {
+  (void)t;
+  switch (s) {
+    case CB_EPI:  cbEpisodios(a); break;
+    case CB_PROG: cbProgresso(a); break;
+    default: break;
+  }
+}
+// Devolve 1 quando a secao usou a tecla. `ok`: 1 desceu, 2 subiu.
+static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
+  (void)ok;
+  switch (s) {
+    case CB_EPI: return cbEpTecla(k);
+    default: return 0;
+  }
+}
 
 // ---- quadro -----------------------------------------------------------------
 static void cbDesenhar(void) {
@@ -421,6 +979,7 @@ static void cbDesenhar(void) {
   float a, dx = 0.0f;
   if (dt > 0.1f) dt = 0.1f;
   cbQuadroEm = agora;
+  cbDt = dt;
   cbConferirTitulo();
   cbMontar();
   cbVis = anim_politica_reduzida ? anim_rampa(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_FADE_REDUCED_MS)
@@ -459,6 +1018,10 @@ static void cbIrPara(int pos) {
   cbSaida = cbDe > 0 ? 1.0f : 0.0f;
   cbRelogio = 0.0f;
   cbUltTecla = SDL_GetTicks();
+  // Episodios usa o foco da pagina (OK, segurar OK, comentarios do episodio
+  // seguem foco.fileira); as outras secoes deixam a fileira fora da tira.
+  if (cbSecao() == CB_EPI) { cbEpTempo = 0.0f; cbEpTxtSai = 0.0f; cbEpTxtDe = -1; cbEpSincronizar(); }
+  else if (foco.fileira == SEC_EPISODIOS) foco.fileira = SEC_DETALHES;
 }
 static void cbEntrar(void) {
   cbConferirTitulo();
@@ -494,6 +1057,8 @@ static int cbEvento(const SDL_Event *e) {
   }
   s = cbSecao();
   if (s < 0) { cbVoltarHero(); return 1; }
+  // OK no episodio e o da pagina: tocar, segurar para o menu, revelar.
+  if (s == CB_EPI && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { cbEpSincronizar(); return 0; }
   if (e->type == SDL_KEYUP) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) cbTeclaSecao(s, k, 2);
     return 1;

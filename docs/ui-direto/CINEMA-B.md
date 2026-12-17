@@ -10,7 +10,7 @@ seções no topo, ações em vidro. Código: `src/cinemab.inc` (incluído por `d
 | Lote | Estado | Prova (roteiro, Ruptura tt11280740, pt) |
 |---|---|---|
 | CB-1 Estrutura e menu | feito | hero CB-01, ↓ abre Episódios, menu janela de 5 com setas, recolhe após 2 s, dica «⌄ próxima» no pé (some em Detalhes), ↑ na primeira e Voltar → hero, arte própria por seção |
-| CB-2 Episódios e Progresso | a fazer | |
+| CB-2 Episódios e Progresso | feito | tira com o cartão 640 em foco e vizinhos 300 (a ver em P&B por shader), ←→ com mola e troca de temporada nas pontas, texto sai e entra em cascata, sinopse depois de `$motion-dwell-ms` (CB-03 → CB-02), OK pelo caminho da página; Progresso com arte em cor até a divisa e P&B no resto, % por tempo, o que falta, onde parou e a régua por episódio (Ruptura toda vista; Mentalist T1E2 começado) |
 | CB-3 Avaliações/Sobre/Elenco | a fazer | |
 | CB-4 Trailers | a fazer | |
 | CB-5 Música | a fazer | |
@@ -35,6 +35,9 @@ a troca só começa com a textura nova pronta.
 
 - Selo IMDb amarelo na meta do hero; a prancha mostra selo TMDB neutro.
 - Peso 200 (sinopse 40/200) não tem arquivo de fonte: sai Regular.
+- Selo TMDB do episódio: o app não tem o arquivo da marca; sai uma pílula de vidro com «TMDB».
+- Progresso com 0 %: a divisa cai na margem e cruza o bloco «onde parou» (a prancha só tem 65 %).
+- Logo com folga no arquivo (ex.: The Mentalist, aspecto 2,5) sai pequeno no cabeçalho, como já sai no hero.
 - Logo do cabeçalho: mesma caixa (altura 36, contain em 356); a prancha usou um
   arquivo de logo com folga interna, por isso lá parece menor (188×30 × 217×36).
 - Tokens `$motion-dwell-ms`, `-preview-wait-ms`, `-menu-rest-ms`, `-osd-ms` e
