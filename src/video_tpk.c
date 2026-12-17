@@ -83,6 +83,7 @@ static atomic_uint hostSessao;
 static atomic_int fimSessaoVelha;
 static void hostInvalidar(void) {
   pthread_mutex_lock(&hostTrava); hostGer = hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
+  hostAberturaEm = 0;
 }
 // A abertura com geracao; hostAbrir (abaixo) poe o ponto da volta (#781).
 static void hostAbrirGer(const char *url, const char *cab) {
