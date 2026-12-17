@@ -24,6 +24,7 @@ cc ${flags[@]+"${flags[@]}"} -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declar
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   src/catalogo.c tests/catbatch_bench.c -o "$outfb" -lpthread
 "$out" fuzz
+"$out" identidade
 "$outfb" fallback
 if [ "${SANITIZE:-0}" != 1 ]; then
   "$out" bench

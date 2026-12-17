@@ -358,6 +358,31 @@ static int fuzz(void) {
   return 0;
 }
 
+// Regressao deterministica da nao-transitividade de idbase_mesmo: a base
+// "tt100" casa com dois episodios, mas os episodios nao casam entre si. A
+// primeira copia encontrada muda o conjunto marcado e a ordem tem de ser a da
+// varredura antiga.
+static int identidade(void) {
+  CatItem base[8];
+  const char *ids[3] = { "tt100", "tt100:2:2", "kitsu:7" };
+  memset(base, 0, sizeof base);
+  snprintf(base[0].imdb, sizeof base[0].imdb, "tt100:1:1");
+  snprintf(base[1].imdb, sizeof base[1].imdb, "tt100");
+  snprintf(base[2].imdb, sizeof base[2].imdb, "tt100:2:2");
+  snprintf(base[3].imdb, sizeof base[3].imdb, "kitsu:7:1");
+  snprintf(base[4].imdb, sizeof base[4].imdb, "kitsu:7");
+  snprintf(base[5].imdb, sizeof base[5].imdb, "kitsu:7:2");
+  snprintf(base[6].imdb, sizeof base[6].imdb, "abc");
+  snprintf(base[7].imdb, sizeof base[7].imdb, "abc:1");
+  for (int i = 0; i < 8; i++) snprintf(base[i].titulo, sizeof base[i].titulo, "T%d", i);
+  if (!compararFuzz(base, 8, ids, 3, OP_LISTA, 1, CAT_FONTE_NUVIO, -1)) {
+    fprintf(stderr, "catbatch identidade: ids com episodio divergiram\n");
+    return 1;
+  }
+  printf("catbatch identidade: PASS ids com episodio\n");
+  return 0;
+}
+
 static int fallback(void) {
   enum { N = 36, Q = 24 };
   CatItem base[N];
@@ -389,6 +414,7 @@ static int fallback(void) {
 int main(int argc, char **argv) {
   const char *modo = argc > 1 ? argv[1] : "tudo";
   if (!strcmp(modo, "fallback")) return fallback();
+  if (!strcmp(modo, "identidade")) return identidade();
   if (!strcmp(modo, "fuzz")) return fuzz();
   if (!strcmp(modo, "bench")) {
     int erro = 0;
