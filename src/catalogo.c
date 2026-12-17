@@ -3275,6 +3275,25 @@ int cat_elenco_tmdb(int i, const char *imdb, const char *tipo,
   return ok;
 }
 
+// Propagacao atomica da retomada vista num servidor pessoal. O indice veio de
+// uma consulta anterior; revalidar id e teto sob a mesma trava impede que uma
+// reconstrucao do catalogo no meio despeje o progresso no titulo errado.
+int cat_propagar_retomada(int i, const char *imdb, long long retomadoMs, int progresso) {
+  int ok = 0;
+  if (!imdb || !imdb[0]) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  if (itens && i >= 0 && i < n && mesmoTitulo(itens[i].imdb, imdb) &&
+      retomadoMs > itens[i].retomadoMs) {
+    itens[i].retomadoMs = retomadoMs;
+    itens[i].progresso = progresso;
+    mudou();
+    ok = 1;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
 // O indice so e valido se ainda aponta ao titulo da resposta. Copiar a
 // resposta antes da trava tambem aceita um item pertencente ao bloco atual.
 void cat_atualizar_item(int i, const CatItem *item) {

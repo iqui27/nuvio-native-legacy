@@ -91,13 +91,7 @@ int srvcatalogo_compactar_novos(CatItem *items, int n) {
 // Mesma regra de atualizacao que a mescla da Biblioteca fazia item a item:
 // o progresso do servidor so substitui o catalogo quando a retomada e mais nova.
 static void srvBibliotecaExistente(int existing, const CatItem *item) {
-  const CatItem *old = cat_item(existing);
-  if (old && item->retomadoMs > old->retomadoMs) {
-    CatItem updated = *old;
-    updated.retomadoMs = item->retomadoMs;
-    updated.progresso = item->progresso;
-    cat_atualizar_item(existing, &updated);
-  }
+  cat_propagar_retomada(existing, item->imdb, item->retomadoMs, item->progresso);
 }
 
 int srvcatalogo_mesclar_biblioteca(CatItem *items, int n) {
