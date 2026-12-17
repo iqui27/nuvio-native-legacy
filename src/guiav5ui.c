@@ -327,7 +327,7 @@ static void context(void){
   if(b){js_texto(b,NULL,"group",rules.blocked_group,sizeof rules.blocked_group);js_texto(b,NULL,"channel",rules.blocked_channel,sizeof rules.blocked_channel);
     const char *r=js_array(b,NULL,"groups");while(r&&rules.group_count<G5_RULES_MAX){js_cadeia(r,rules.blocked_groups[rules.group_count++],64);r=js_prox(js_fim(r));}
     r=js_array(b,NULL,"channels");while(r&&rules.channel_count<G5_RULES_MAX){js_cadeia(r,rules.blocked_channels[rules.channel_count++],80);r=js_prox(js_fim(r));}
-    rules.hide_adult=js_num(b,NULL,"adult",1)!=0;rules.max_age=(int)js_num(b,NULL,"age",18);
+    rules.hide_adult=js_num(b,NULL,"adult",1)!=0;rules.max_age=js_int(b,NULL,"age",18);
     rules.ask_unrated=js_num(b,NULL,"unrated",0)!=0;rules.hide_locked=js_num(b,NULL,"hide",0)!=0;rules.kids=js_num(b,NULL,"kids",0)!=0;free(b);}
   filename(file,sizeof file,"source");b=dados_ler(file);
   if(b){committed=1;js_texto_linhas(b,NULL,"file",draft.file,sizeof draft.file);js_texto(b,NULL,"playlist",draft.playlist,sizeof draft.playlist);js_texto(b,NULL,"xmltv",draft.xmltv,sizeof draft.xmltv);
@@ -1993,11 +1993,11 @@ void g5ui_update(void){
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3)){
     char data[CEL_CORPO_MAX+1];
     if(celular_pegar(data,sizeof data)){
-      int pstep=(int)js_num(data,NULL,"step",0);
+      int pstep=js_int(data,NULL,"step",0);
       if(atomic_load(&busy))erase(data,sizeof data);
       else if(pstep==3&&phone_stage==3){erase(data,sizeof data);gv_voltar();}
       if(pstep==0||pstep==1){
-        draft.type=(int)js_num(data,NULL,"type",0);js_texto(data,NULL,"name",draft.name,sizeof draft.name);js_texto(data,NULL,"server",draft.server,sizeof draft.server);js_texto(data,NULL,"user",draft.user,sizeof draft.user);js_texto(data,NULL,"password",draft.password,sizeof draft.password);
+        draft.type=js_int(data,NULL,"type",0);js_texto(data,NULL,"name",draft.name,sizeof draft.name);js_texto(data,NULL,"server",draft.server,sizeof draft.server);js_texto(data,NULL,"user",draft.user,sizeof draft.user);js_texto(data,NULL,"password",draft.password,sizeof draft.password);
         js_texto(data,NULL,"playlist",draft.playlist,sizeof draft.playlist);
       }
       char file[3100]="";js_texto_linhas(data,NULL,"file",file,sizeof file);

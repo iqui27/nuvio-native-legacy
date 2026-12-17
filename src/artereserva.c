@@ -137,7 +137,7 @@ int arte_reserva_episodios(const char *imdb, const char *corpo) {
   for (p = js_array(corpo, NULL, "videos"); p && n < AEP_MAX; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     char d[32] = "";
-    int t = (int)js_num(p, f, "season", -1), e = (int)js_num(p, f, "episode", -1);
+    int t = js_int(p, f, "season", -1), e = js_int(p, f, "episode", -1);
     if (t <= 0 || e <= 0 || t > 65535 || e > 65535) continue;
     js_texto(p, f, "released", d, sizeof d);
     tmp[n].temp = (uint16_t)t; tmp[n].ep = (uint16_t)e; tmp[n].dia = (int32_t)diaCivil(d);
@@ -253,7 +253,7 @@ static int tmdbTemporadas(const char *chave, const char *id, long idTv, int *num
   valor[0] = 0;
   for (p = js_array(resp, NULL, "seasons"); p && n < AR_TEMPS; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
-    int a = (int)js_num(p, f, "season_number", -1), b = (int)js_num(p, f, "episode_count", 0);
+    int a = js_int(p, f, "season_number", -1), b = js_int(p, f, "episode_count", 0);
     size_t L = strlen(valor);
     if (a <= 0 || b <= 0) continue;
     num[n] = a; cnt[n] = b; n++;

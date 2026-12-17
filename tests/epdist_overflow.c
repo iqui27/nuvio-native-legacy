@@ -45,6 +45,24 @@ int main(void) {
     volatile long long a2 = x2 < 0 ? -x2 : x2;
     if (a1 != 2147483649LL || a2 != 2147483648LL) { printf("FALHOU: distancia errada\n"); falhas++; } }
 
+  // TASK-258 (finding da revisao da #1281): epNumCmp/epParCmp tambem
+  // subtraem inteiros de JSON hostil — extremos nao podem estourar nem
+  // inverter a ordem (a montagem aqui e o red/green: na base, INT_MAX -
+  // INT_MIN aborta sob UBSan; no fix, a ordem sai correta).
+  { CatEp x, y;
+    memset(&x, 0, sizeof x); memset(&y, 0, sizeof y);
+    x.episodio = INT_MAX; y.episodio = INT_MIN;
+    if (epNumCmp(&x, &y) <= 0) { printf("FALHOU: epNumCmp inverteu nos extremos\n"); falhas++; }
+    if (epNumCmp(&y, &x) >= 0) { printf("FALHOU: epNumCmp inverteu nos extremos\n"); falhas++; }
+    x.temporada = INT_MAX; y.temporada = INT_MIN;
+    if (epParCmp(&x, &y) <= 0) { printf("FALHOU: epParCmp inverteu nos extremos\n"); falhas++; }
+    if (epParCmp(&y, &x) >= 0) { printf("FALHOU: epParCmp inverteu nos extremos\n"); falhas++; }
+    // normais preservados
+    x.temporada = 2; x.episodio = 3; y.temporada = 2; y.episodio = 4;
+    if (epNumCmp(&x, &y) >= 0 || epParCmp(&x, &y) >= 0) { printf("FALHOU: ordem normal quebrou\n"); falhas++; }
+    x.temporada = 1; y.temporada = 2;
+    if (epParCmp(&x, &y) >= 0) { printf("FALHOU: ordem de temporada quebrou\n"); falhas++; } }
+
   if (falhas) { printf("%d FALHAS\n", falhas); return 1; }
   puts("epdist overflow: PASS");
   return 0;

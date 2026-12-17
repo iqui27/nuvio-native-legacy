@@ -1217,13 +1217,13 @@ static int tmdbLer(AgBusca *b, const char *corpo) {
     const char *nulo = strstr(bl, "null");
     if (o && (!nulo || nulo > o)) {
       const char *of = js_fim(o);
-      b->temp = (int)js_num(o, of, "season_number", 0.0);
-      b->ep   = (int)js_num(o, of, "episode_number", 0.0);
+      b->temp = js_int(o, of, "season_number", 0.0);
+      b->ep   = js_int(o, of, "episode_number", 0.0);
       js_texto(o, of, "air_date", b->dataProx, sizeof b->dataProx);
       js_texto(o, of, "name", b->nomeEp, sizeof b->nomeEp);
       js_texto(o, of, "overview", b->sinopse, sizeof b->sinopse);
       js_texto(o, of, "episode_type", b->tipoEp, sizeof b->tipoEp);
-      b->duracao = (int)js_num(o, of, "runtime", 0.0);
+      b->duracao = js_int(o, of, "runtime", 0.0);
       // O STILL do episodio, quando o TMDB ja tem (raro antes de ir ao ar).
       { char sp[200] = "";
         js_texto(o, of, "still_path", sp, sizeof sp);
@@ -1243,10 +1243,10 @@ static int tmdbLer(AgBusca *b, const char *corpo) {
       // e o que se pode dizer delas com verdade e o episodio que JA foi ao ar.
       if (!b->sinopse[0]) js_texto(o, of, "overview", b->sinopse, sizeof b->sinopse);
       if (!b->tipoEp[0])  js_texto(o, of, "episode_type", b->tipoEp, sizeof b->tipoEp);
-      if (b->duracao <= 0) b->duracao = (int)js_num(o, of, "runtime", 0.0);
+      if (b->duracao <= 0) b->duracao = js_int(o, of, "runtime", 0.0);
     }
   }
-  b->temporadas = (int)js_num(corpo, fim, "number_of_seasons", 0.0);
+  b->temporadas = js_int(corpo, fim, "number_of_seasons", 0.0);
   // A REDE e a primeira de networks[]. Uma serie pode ter varias (coproducao),
   // e a primeira e a que o TMDB trata como principal — e a mesma que a fileira
   // de logos da tela de titulo desenha primeiro. js_texto_raiz_em e nao
@@ -1365,13 +1365,13 @@ static int traktEpisodio(const char *imdb, const char *qual, const char *const *
   // Chaves da RAIZ: "title" e "overview" nao aparecem aninhados neste corpo
   // (so `ids` e objeto), mas js_texto_raiz_em custa o mesmo e nao depende
   // disso continuar verdade.
-  *temp = (int)js_num(c, fim, "season", 0.0);
-  *ep   = (int)js_num(c, fim, "number", 0.0);
+  *temp = js_int(c, fim, "season", 0.0);
+  *ep   = js_int(c, fim, "number", 0.0);
   if (nome)    js_texto_raiz_em(c, fim, "title", nome, tNome);
   if (sinopse) js_texto_raiz_em(c, fim, "overview", sinopse, tSin);
   js_texto_raiz_em(c, fim, "episode_type", tipoCru, sizeof tipoCru);
   if (tipo) tipoDoTrakt(tipoCru, tipo, tTipo);
-  if (duracao) *duracao = (int)js_num(c, fim, "runtime", 0.0);
+  if (duracao) *duracao = js_int(c, fim, "runtime", 0.0);
   js_texto_raiz_em(c, fim, "first_aired", cru, sizeof cru);
   diaLocalDeUtc(cru, data, tData);
   free(c);
@@ -1477,8 +1477,8 @@ static int cinemetaLer(AgBusca *b, const char *corpo, const char *hoje) {
   for (v = js_array(m, fim, "videos"); v && v < fim; ) {
     const char *vf = js_fim(v);
     char rel[40] = "", dia[12];
-    int t = (int)js_num(v, vf, "season", 0.0);
-    int e = (int)js_num(v, vf, "episode", 0.0);
+    int t = js_int(v, vf, "season", 0.0);
+    int e = js_int(v, vf, "episode", 0.0);
     if (t > maxT) maxT = t;
     js_texto_raiz_em(v, vf, "released", rel, sizeof rel);
     if (t > 0 && ehIso(rel) && ehIso(hoje)) {
@@ -1708,8 +1708,8 @@ static int lerVideos(const char *corpo, AgEp *saida, int max) {
     char rel[40] = "";
     AgEp e;
     memset(&e, 0, sizeof e);
-    e.temporada = (int)js_num(v, vf, "season", 0.0);
-    e.episodio  = (int)js_num(v, vf, "episode", 0.0);
+    e.temporada = js_int(v, vf, "season", 0.0);
+    e.episodio  = js_int(v, vf, "episode", 0.0);
     js_texto_raiz_em(v, vf, "released", rel, sizeof rel);
     // O DIA do `released`, e nao o instante convertido: ver a nota de
     // cinemetaLer — o horario do Cinemeta e fixo por serie e nao e a exibicao.

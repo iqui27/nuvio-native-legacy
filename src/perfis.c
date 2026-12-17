@@ -550,10 +550,10 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
     }
     for (p = js_raiz_array(r); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
-      int idx = (int)js_num(p, f, "profile_id", 0);
+      int idx = js_int(p, f, "profile_id", 0);
       char b[16];
       int i, travado, pinValido;
-      if (!idx) idx = (int)js_num(p, f, "profile_index", 0);
+      if (!idx) idx = js_int(p, f, "profile_index", 0);
       // MEDIDO: esta RPC devolve UMA LINHA POR PERFIL, com `pin_enabled` false
       // quando nao ha PIN — nao e uma lista so dos travados. Marcar todo perfil
       // que aparece aqui trancava TODOS eles, e como nenhum tem PIN nenhuma

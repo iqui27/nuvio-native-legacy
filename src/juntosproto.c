@@ -51,11 +51,11 @@ void jsp_ler_impressao(const char *ini, const char *fim, JsImpressao *i) {
   if (!o) return;
   f = js_fim(o);
   js_texto(o, f, "hash", i->hash, sizeof i->hash);
-  i->idx = (int)js_num(o, f, "idx", -1);
+  i->idx = js_int(o, f, "idx", -1);
   i->bytes = (long long)js_num(o, f, "bytes", 0);
   js_texto(o, f, "arquivo", i->arquivo, sizeof i->arquivo);
   js_texto(o, f, "binge", i->binge, sizeof i->binge);
-  i->altura = (int)js_num(o, f, "altura", 0);
+  i->altura = js_int(o, f, "altura", 0);
   i->durMs = (long long)js_num(o, f, "durMs", 0);
   js_texto(o, f, "rotulo", i->rotulo, sizeof i->rotulo);
 }
@@ -67,12 +67,12 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   js_texto(o, f, "nome", m->nome, sizeof m->nome);
   js_texto(o, f, "av", m->av, sizeof m->av);
   js_texto(o, f, "st", m->st, sizeof m->st);
-  m->pct = (int)js_num(o, f, "pct", 0);
-  m->stats = (int)js_num(o, f, "stats", 0);
+  m->pct = js_int(o, f, "pct", 0);
+  m->stats = js_int(o, f, "stats", 0);
   m->rtt = js_num(o, f, "rtt", 0);
   m->offset = js_num(o, f, "offset", 0);
   m->drift = js_num(o, f, "drift", 0);
-  m->altura = (int)js_num(o, f, "altura", 0);
+  m->altura = js_int(o, f, "altura", 0);
   js_texto(o, f, "nivel", nv, sizeof nv);
   m->nivel = nv[0] == 'A' || nv[0] == 'B' ? nv[0] : 0;
   js_texto(o, f, "plat", m->plat, sizeof m->plat);
@@ -82,17 +82,17 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   m->alc = bool_(o, f, "alc");
   m->cel = bool_(o, f, "cel");
   m->infantil = bool_(o, f, "infantil") || bool_(o, f, "inf") ||
-                ((int)js_num(o, f, "infantil", 0) != 0) ||
-                ((int)js_num(o, f, "inf", 0) != 0);
+                (js_int(o, f, "infantil", 0) != 0) ||
+                (js_int(o, f, "inf", 0) != 0);
 }
 
 static void lerSala(const char *j, JsSala *s) {
   const char *r = objeto(j, NULL, "rel"), *rf, *a, *cfg, *cf;
   char est[16] = "", ctl[16] = "";
   memset(s, 0, sizeof *s);
-  s->seq = (int)js_num(j, NULL, "seq", 0);
+  s->seq = js_int(j, NULL, "seq", 0);
   s->s = js_num(j, NULL, "s", 0);
-  s->max = (int)js_num(j, NULL, "max", 5);
+  s->max = js_int(j, NULL, "max", 5);
   s->controleEm = js_num(j, NULL, "controleEm", 0);
   js_texto(j, NULL, "proximoAnf", s->proximoAnf, sizeof s->proximoAnf);
   if (!s->proximoAnf[0]) js_texto(j, NULL, "sucessor", s->proximoAnf, sizeof s->proximoAnf);
@@ -136,7 +136,7 @@ static void lerSala(const char *j, JsSala *s) {
     js_texto(cfg, cf, "titulo", s->titulo, sizeof s->titulo);
     js_texto(cfg, cf, "poster", s->poster, sizeof s->poster);
     js_texto(cfg, cf, "codigo", s->codigo, sizeof s->codigo);
-    s->espera = (int)js_num(cfg, cf, "espera", 20);
+    s->espera = js_int(cfg, cf, "espera", 20);
     jsp_ler_impressao(cfg, cf, &s->imp);
   }
 }
@@ -160,7 +160,7 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
     js_texto(j, NULL, "k", m->k, sizeof m->k);
     js_texto(j, NULL, "quem", m->quem, sizeof m->quem);
     js_texto(j, NULL, "nome", m->nome, sizeof m->nome);
-    m->prazo = (int)js_num(j, NULL, "prazo", 0);
+    m->prazo = js_int(j, NULL, "prazo", 0);
   } else if (!strcmp(t, "reacao") || !strcmp(t, "frase")) {
     m->tipo = t[0] == 'r' ? JSM_REACAO : JSM_FRASE;
     js_texto(j, NULL, "k", m->k, sizeof m->k);
@@ -189,7 +189,7 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
   } else if (!strcmp(t, "fim")) {
     m->tipo = JSM_FIM;
     js_texto(j, NULL, "motivo", m->k, sizeof m->k);
-    m->dur = (int)js_num(j, NULL, "dur", 0);
+    m->dur = js_int(j, NULL, "dur", 0);
   } else if (!strcmp(t, "aguardando")) m->tipo = JSM_AGUARDANDO;
   else if (!strcmp(t, "aceito")) m->tipo = JSM_ACEITO;
   else if (!strcmp(t, "celular")) {

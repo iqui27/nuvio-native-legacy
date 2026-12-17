@@ -154,7 +154,7 @@ int caca_ler_filmes(const char *json, CacaFilme *dst, int max) {
     // escrito a mao pode mandar a data.
     if (js_texto(p, fim, "data", data, sizeof data)) f.data = caca_data(data);
     else if ((d = js_num(p, fim, "data", -1.0)) > 0) f.data = (long)d;
-    f.classe = (int)js_num(p, fim, "classe", 0.0);
+    f.classe = js_int(p, fim, "classe", 0.0);
     if (f.classe < CACA_LONGA || f.classe > CACA_TV) f.classe = CACA_LONGA;
     if (strncmp(f.imdb, "tt", 2)) f.imdb[0] = 0;
     if ((f.tmdb > 0 || f.imdb[0]) && !(f.tmdb > 0 && jaTem(dst, n, f.tmdb))) dst[n++] = f;

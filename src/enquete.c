@@ -145,7 +145,7 @@ static int lerCorpo(const char *r, Resp *out) {
   int i;
   memset(&out->e, 0, sizeof out->e);
   if (!r || !js_tem(r, NULL, "optout")) return 0;
-  out->optout = (int)js_num(r, NULL, "optout", 0.0) ? 1 : 0;
+  out->optout = js_int(r, NULL, "optout", 0.0) ? 1 : 0;
   o = strstr(r, "\"enquete\"");
   if (!o) return 1;
   o += 9;
@@ -156,12 +156,12 @@ static int lerCorpo(const char *r, Resp *out) {
   js_texto_raiz_em(o, fim, "pergunta", out->e.pergunta, sizeof out->e.pergunta);
   js_texto_raiz_em(o, fim, "arte", out->e.arte, sizeof out->e.arte);
   out->e.fim = (long long)js_num(o, fim, "fim", 0.0);
-  out->e.voto = (int)js_num(o, fim, "voto", 0.0);
+  out->e.voto = js_int(o, fim, "voto", 0.0);
   a = js_array(o, fim, "opcoes");
   while (a && *a == '{' && out->e.n < 3) {
     const char *f = js_fim(a);
     int k = out->e.n;
-    out->e.idx[k] = (int)js_num(a, f, "idx", (double)(k + 1));
+    out->e.idx[k] = js_int(a, f, "idx", (double)(k + 1));
     js_texto(a, f, "texto", out->e.texto[k], sizeof out->e.texto[k]);
     out->e.n++;
     a = js_prox(f);
@@ -173,11 +173,11 @@ static int lerCorpo(const char *r, Resp *out) {
     out->e.temResultado = 1;
     while (a && *a == '{') {
       const char *f = js_fim(a);
-      int idx = (int)js_num(a, f, "idx", 0.0), v = (int)js_num(a, f, "votos", 0.0);
+      int idx = js_int(a, f, "idx", 0.0), v = js_int(a, f, "votos", 0.0);
       for (i = 0; i < out->e.n; i++) if (out->e.idx[i] == idx) out->e.votos[i] = v;
       a = js_prox(f);
     }
-    out->e.total = (int)js_num(o, fim, "total", 0.0);
+    out->e.total = js_int(o, fim, "total", 0.0);
   }
   return 1;
 }
@@ -209,7 +209,7 @@ static void executar(const Op *op) {
   if (txt && st >= 200 && st < 300) {
     if (op->tipo == OP_OPTOUT) r.ok = js_tem(txt, NULL, "optout");
     else r.ok = lerCorpo(txt, &r);
-    if (op->tipo == OP_OPTOUT) r.optout = (int)js_num(txt, NULL, "optout", 0.0) ? 1 : 0;
+    if (op->tipo == OP_OPTOUT) r.optout = js_int(txt, NULL, "optout", 0.0) ? 1 : 0;
   }
   free(txt);
   if (op->tipo == OP_OPTOUT && r.ok && op->gen == gen) {

@@ -112,7 +112,7 @@ static void lerObraLista(const char *p, const char *f, MapaObra *o, long *gen, i
     js_texto(p, f, "overview", sin, sizeof sin);
     copiaLimpa(o->sinopse, sizeof o->sinopse, sin); }
   o->nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
-  o->votos = (int)js_num(p, f, "vote_count", 0.0);
+  o->votos = js_int(p, f, "vote_count", 0.0);
   if (gen && nGen) {
     // js_array so entrega elementos objeto/texto; genre_ids e de numeros.
     const char *g = valorRaiz(p, f, "genre_ids");
