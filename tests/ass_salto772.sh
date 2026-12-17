@@ -6,7 +6,7 @@ TMPDIR="${TMPDIR%/}"
 # tests/ass_salto772.c.
 #   [A] src/relogio.c: saltos +2/+5/+50/-57 s a 1x/1,5x/2x, engasgo >= 0,25 s
 #       sem nova posicao (r->saida nao volta) e dois Relogios independentes.
-#   [B] src/assrender.c (com libass): o salto visto na posicao do VIDEO
+#   [B] src/assrender.c src/fontefamilias.c (com libass): o salto visto na posicao do VIDEO
 #       (assrender_posicao_video) derruba o quadro/pedido do instante velho
 #       mesmo com o relogio da legenda parado.
 #   [C] sonda sol-f64r2 incorporada: 24 quadros com o relogio parado na
