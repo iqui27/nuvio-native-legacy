@@ -158,6 +158,42 @@ int main(void) {
   assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
   puts("ok  tipo incerto resolvido como filme tambem sobrevive ao reinicio");
 
+  // TMDB com titulo mas sem overview: o addon preferido completa a sinopse na
+  // ficha. A atualizacao do Continuar nao pode gravar essa sinopse como vazia.
+  limparCacheMeta();
+  limparLoc();
+  fakeMetaExterno = 1;
+  addonMeta = 1;
+  addonTipo = "/movie/";
+  addonResp = "{\"meta\":{\"id\":\"tt0000179\",\"type\":\"movie\","
+              "\"name\":\"عنوان الإضافة\",\"description\":\"وصف الإضافة الكامل.\",\"videos\":[]}}";
+  tmdbFilme = "{\"id\":278,\"title\":\"عنوان TMDB فقط\",\"overview\":\"\"}";
+  rota("v3-cinemeta.strem.io/meta/movie/tt0000179.json",
+       "{\"meta\":{\"id\":\"tt0000179\",\"type\":\"movie\",\"name\":\"Partial Movie\",\"videos\":[]}}");
+  snprintf(tmdbChave, sizeof tmdbChave, "%s", "0123456789abcdef0123456789abcdef");
+  memset(&original, 0, sizeof original);
+  snprintf(original.imdb, sizeof original.imdb, "tt0000179");
+  snprintf(original.tipo, sizeof original.tipo, "movie");
+  snprintf(original.titulo, sizeof original.titulo, "The Shawshank Redemption");
+  original.poster[0] = 'x';
+  cat_definir_tudo(&original, 1, NULL, 0);
+  abrir();
+  assert(!strcmp(cat_item(0)->titulo, "عنوان TMDB فقط"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة الكامل."));
+  { char lt[160], ls[900], ll[512], lf[512];
+    assert(localizarTexto("movie", "tt0000179", lt, sizeof lt, ls, sizeof ls,
+                          ll, sizeof ll, lf, sizeof lf));
+    assert(!strcmp(lt, "عنوان TMDB فقط"));
+    assert(!strcmp(ls, "وصف الإضافة الكامل.")); }
+  limparLoc();
+  nPedidos = 0;
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(nPedidos == 0);
+  assert(!strcmp(cat_item(0)->titulo, "عنوان TMDB فقط"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة الكامل."));
+  puts("ok  atualizacao parcial do Continuar nao apaga a sinopse do addon");
+
   puts("localizar_restart: PASS");
   desc_loc_apagar();
   rmdir(dir);

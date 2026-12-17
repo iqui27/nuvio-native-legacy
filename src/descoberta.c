@@ -7625,7 +7625,16 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
   } else {
     ok = textoDoTmdb(tipo, id, tit, nt, sin, ns,
                      naoIng ? logoTmdb : NULL, sizeof logoTmdb);
-    if (!tit[0] && !sin[0]) ok = textoDoAddon(tipo, id, tit, nt, sin, ns, NULL);
+    // TMDB parcial (titulo sem overview, por exemplo) nao derruba a sinopse:
+    // o addon completa so o campo que ficou vazio, sem tomar o titulo traduzido.
+    if (!tit[0] || !sin[0]) {
+      char tA[160], sA[900];
+      if (textoDoAddon(tipo, id, tA, sizeof tA, sA, sizeof sA, NULL)) {
+        if (!tit[0]) snprintf(tit, nt, "%s", tA);
+        if (!sin[0]) snprintf(sin, ns, "%s", sA);
+        ok = 1;
+      }
+    }
   }
   if (arteDoAddon(tipo, id, logo, nl, fundo, nf)) ok = 1;
   if (!logo[0] && logoTmdb[0]) { snprintf(logo, nl, "%s", logoTmdb); ok = 1; }
