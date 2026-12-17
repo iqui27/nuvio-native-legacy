@@ -332,7 +332,45 @@ static void idFuzz(char *dst, size_t tam, unsigned x, int catN) {
   }
 }
 
+// Regressao da revisao: um indice de consulta em lote pode ficar velho se o
+// catalogo for reconstruido antes da propagacao. O titulo que passou a ocupar
+// esse indice nao pode herdar a retomada do id consultado.
+static int regressaoRetomadaIndiceVelho(void) {
+  CatItem antes[2], depois[2];
+  const CatItem *deslocado;
+  long long retomadoAntes;
+  int progressoAntes, escrito, idx;
+  memset(antes, 0, sizeof antes);
+  memset(depois, 0, sizeof depois);
+  snprintf(antes[0].imdb, sizeof antes[0].imdb, "tt0000001");
+  snprintf(antes[0].tipo, sizeof antes[0].tipo, "movie");
+  snprintf(antes[1].imdb, sizeof antes[1].imdb, "tt0000002");
+  snprintf(antes[1].tipo, sizeof antes[1].tipo, "movie");
+  cat_definir_tudo(antes, 2, NULL, 0);
+  idx = cat_indice_por_imdb("tt0000001");
+  snprintf(depois[0].imdb, sizeof depois[0].imdb, "tt0000002");
+  snprintf(depois[0].tipo, sizeof depois[0].tipo, "movie");
+  snprintf(depois[1].imdb, sizeof depois[1].imdb, "tt0000001");
+  snprintf(depois[1].tipo, sizeof depois[1].tipo, "movie");
+  depois[0].retomadoMs = 1700000000000LL;
+  depois[0].progresso = 33;
+  cat_definir_tudo(depois, 2, NULL, 0);
+  deslocado = cat_item(0);
+  retomadoAntes = deslocado->retomadoMs;
+  progressoAntes = deslocado->progresso;
+  escrito = cat_propagar_retomada(idx, "tt0000001", 1700000001000LL, 88);
+  deslocado = cat_item(0);
+  if (idx != 0 || escrito || strcmp(deslocado->imdb, "tt0000002") ||
+      deslocado->retomadoMs != retomadoAntes || deslocado->progresso != progressoAntes) {
+    printf("srvcat regressao retomada: FAIL idx=%d escrito=%d\n", idx, escrito);
+    return 1;
+  }
+  puts("srvcat regressao retomada: PASS");
+  return 0;
+}
+
 static int fuzz(void) {
+  if (regressaoRetomadaIndiceVelho()) return 1;
   rndState = 0x9e3779b9u;
   for (int caso = 0; caso < 500; caso++) {
     int nCat = 1 + (int)(rnd() % 173);
