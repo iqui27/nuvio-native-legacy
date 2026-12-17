@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
   assert(video_tocar_posicao("https://example.invalid/fallback.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0; ausente = 1;
-  assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar_posicao("https://example.invalid/legado.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1);
@@ -182,7 +182,7 @@ int main(int argc, char **argv) {
   assert(chamadasPosicao == posicoes);
   // StreamFit (F03): with the current shell, a start at 0 also goes through
   // abrirPosicao so Kotlin learns the generation; resume state stays -1.
-  ausente = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausente = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar("https://example.invalid/zero.mp4"));
   assert(chamadasPosicao == posicoes + 1 && chamadasNormais == normais && recebidoMs == 0);
@@ -215,12 +215,12 @@ int main(int argc, char **argv) {
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0;
   // Casca sem abrirRetomada: abrirPosicao em 0, estado -1, seek tardio.
-  ausenteFracao = 1; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 1; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   fracoes = chamadasFracao; posicoes = chamadasPosicao;
   assert(video_tocar_retomada("https://example.invalid/casca.mkv", 0, 34));
   assert(chamadasFracao == fracoes && chamadasPosicao == posicoes + 1 && recebidoMs == 0);
   assert(video_retomada_inicial_estado() == -1);
-  ausenteFracao = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   puts("ok percentual na abertura, segundos vencem, invalido e casca antiga recuam");
   // #409 R2: mesmos codigos Media3 em audio/video/desconhecido. So video
   // pode alimentar o bloqueio por codec nos dois caminhos do automatico.

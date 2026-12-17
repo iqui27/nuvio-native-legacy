@@ -133,7 +133,7 @@ int main(void) {
   ligarReservaAudio();
   assert(!backendTeste);
   assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
-  assert(resolverMetodos(&env));
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));
 #else
   assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
 #endif
@@ -325,7 +325,7 @@ int main(void) {
   }
   // An older Kotlin shell without cache()/ganho()/buffer(): open still works.
   semCache = 1;
-  assert(resolverMetodos(&env));
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));
   registro[0] = 0;
   cacheboost_backend_cache(256);
   assert(video_tocar_posicao("https://example.invalid/legado.mkv", 0));
