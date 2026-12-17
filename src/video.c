@@ -379,6 +379,10 @@ static double inicioNaCargaSeg;
 // tinha escolhido a dele, via a escolha ser desfeita sozinha. `-1` = nao ha o
 // que restaurar.
 static int   audioAoCarregar = -1, legAoCarregar = -1;
+// O sourceInfo e o loadCompleted nao tem ordem garantida. So depois de um
+// sourceInfo com a chave de audio a lista vale como definitiva; antes disso a
+// restauracao fica pendente em vez de morrer num loadCompleted cedo.
+static int   audioInfoVisto;
 // Definida bem abaixo; usada na leitura do sourceInfo para aplicar o idioma
 // de audio preferido assim que as faixas aparecem.
 void video_escolher_audio(int i);
@@ -870,6 +874,24 @@ static int       semDVForcado;
 // quadro e reprocessar o JSON no desenho seria desperdicio.
 static VideoFaixa faixaAudio[NV_FAIXA_MAX], faixaLeg[NV_FAIXA_MAX];
 static int nAudio, nLeg, audioAtual, legAtual = -1;
+
+// 1 = restaurada, 0 = ainda esperando a lista, -1 = a lista definitiva nao
+// tem mais a posicao guardada (a preferencia normal pode decidir).
+static int audioRestaurarPendente(void) {
+  int a = audioAoCarregar;
+  if (a < 0 || !audioInfoVisto) return 0;
+  if (a >= nAudio) {
+    printf("[video] audio salvo %d fora da lista nova (%d): preferencia normal\n", a + 1, nAudio);
+    fflush(stdout);
+    audioAoCarregar = -1;
+    return -1;
+  }
+  audioAoCarregar = -1;
+  printf("[video] audio salvo restaurado: faixa %d de %d\n", a + 1, nAudio);
+  fflush(stdout);
+  video_escolher_audio(a);
+  return 1;
+}
 
 // Afirmacao de DV da fonte escolhida. Setada por video_definir_dv ANTES do
 // tocar, porque o video_tocar zera vidDV ao comecar uma sessao nova.
@@ -1613,6 +1635,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       q = strstr(p, "\"trickable\":");
       srcTrickable = q ? (strncmp(q + 12, "true", 4) == 0) : -1; }
     const char *q;
+    int audioInfoAgora = js_tem(p, NULL, "audioTrackInfo");
     nAudio = nLeg = 0;
     vidAtmos = 0;
     // Empty strings/arrays mean no tracks. Stay inside each track array so
@@ -1643,6 +1666,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
       nAudio = hlsTracksCount;
       audioAtual = hlsSelected;
+      audioInfoAgora = 1;
       q = NULL;
     }
 #endif
@@ -1764,7 +1788,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     }
     printf("[video] faixas: audio=%d legenda=%d atmos=%d\n", nAudio, nLeg, vidAtmos);
     fflush(stdout);
+    if (audioInfoAgora) audioInfoVisto = 1;
 
+    int nativoPendente = dtsNativePending;
     if (dtsNativePending) {
       int match = -1, matches = 0;
       for (int i = 0; i < nAudio; i++) {
@@ -1784,6 +1810,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         return 1;
       }
     }
+
+    int audioRestaurado = !nativoPendente && audioRestaurarPendente() == 1;
 
     // A ORDEM DO AUDIO (audioescolha.h): a escolhida a mao nesta reproducao, o
     // idioma preferido, o segundo, o original; em cada idioma a que nao e
@@ -1812,7 +1840,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         // (pipeline morto) e sobrescreve-lo aqui apagaria a faixa que a
         // pessoa tinha escolhido antes da queda. O sourceInfo chega com o
         // pipeline ja carregado, entao o selectTrack vale agora.
-        if (audioAoCarregar < 0) video_escolher_audio(k);
+        if (!audioRestaurado && audioAoCarregar < 0) video_escolher_audio(k);
       }
     }
 
@@ -1927,10 +1955,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     inicioNaCargaSeg = 0.0;
     // ORDEM: faixas primeiro, posicao depois. Trocar de faixa reinicia o
     // decode no pipeline; fazer isso DEPOIS do seek jogaria a posicao fora.
-    if (audioAoCarregar >= 0) {
-      int a2 = audioAoCarregar; audioAoCarregar = -1;
-      video_escolher_audio(a2);
-    }
+    if (audioAoCarregar >= 0) audioRestaurarPendente();
     if (legUrlAoCarregar[0]) {
       char u[1024];
       snprintf(u, sizeof u, "%s", legUrlAoCarregar);
@@ -4522,6 +4547,7 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
   velEnviada = 100;   // pipeline novo nasce em 1x; video_bombear reaplica
   bufferandoDesde = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; vidAtmos = 0;
+  audioInfoVisto = 0;
   legUrlAtual[0] = 0; mkvPendente = 0;
   snprintf(vidHdr, sizeof vidHdr, "none");
   memset(&vidInfo, 0, sizeof vidInfo);
