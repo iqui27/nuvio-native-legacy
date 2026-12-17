@@ -7395,7 +7395,11 @@ static int locProx;
 static pthread_mutex_t locTrava = PTHREAD_MUTEX_INITIALIZER;
 
 static void locChave(char *dst, size_t n, const char *tipo, const char *id) {
-  snprintf(dst, n, "%s/%s/%s/%d", tipo, id, desc_tmdb_idioma(), ajustes_meta_externo());
+  // Texto e arte do TMDB sao escolhas separadas. Sem elas na chave, uma
+  // traducao gravada com a opcao ligada continuava voltando do disco depois
+  // de a pessoa desliga-la (#1212).
+  snprintf(dst, n, "%s/%s/%s/%d/%d%d", tipo, id, desc_tmdb_idioma(),
+           ajustes_meta_externo(), ajustes_tmdb_basico(), ajustes_tmdb_arte());
 }
 
 // 1 = achou entrada valida; *ok diz se ha texto. Entrada negativa vencida = 0.

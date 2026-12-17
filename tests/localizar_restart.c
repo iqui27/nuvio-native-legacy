@@ -48,7 +48,7 @@ int main(void) {
   original.poster[0] = 'x';
   // Entrada anterior do Continuar com fundo proprio: a fusao da ficha nao
   // pode apagar essa arte ao acrescentar titulo/sinopse/logo.
-  locGuardar("movie/tt0000178/ar-SA/0", "", "", "",
+  locGuardar("movie/tt0000178/ar-SA/0/11", "", "", "",
              "https://img.test/fundo-cw.jpg", 1);
   cat_definir_tudo(&original, 1, NULL, 0);
   abrir();
@@ -76,6 +76,18 @@ int main(void) {
   assert(!strcmp(cat_item(0)->sinopse, "وصف عربي للفيلم."));
   assert(!strcmp(cat_item(0)->logo, "https://image.tmdb.org/t/p/w500/ar.png"));
   assert(!strcmp(cat_item(0)->backdrop, "https://img.test/fundo-cw.jpg"));
+
+  // Desligou "Titulo e sinopse"/"Arte localizada" depois de abrir a ficha:
+  // a mesma entrada nao pode voltar do disco no reinicio seguinte.
+  fakeTmdbBasico = 0;
+  fakeTmdbArte = 0;
+  limparLoc();
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 0);
+  assert(!strcmp(cat_item(0)->titulo, "Movie Without Cast"));
+  assert(!strcmp(cat_item(0)->sinopse, "English plot."));
+  fakeTmdbBasico = 1;
+  fakeTmdbArte = 1;
 
   // A ficha localizada do addon tambem entra: sem TMDB, o texto ja e trocado
   // antes da cauda de arte e a diferenca contra o catalogo em ingles basta.
