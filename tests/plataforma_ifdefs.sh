@@ -102,4 +102,38 @@ else
   echo "streams desktop: SDL2 ausente; so contrato textual"
 fi
 
+python3 - <<'PY'
+import re
+from pathlib import Path
+
+env = Path('tools/env.sh').read_text(encoding='utf-8')
+keys = list(dict.fromkeys(re.findall(r'-D(NV_[A-Z0-9_]+)=', env)))
+assert 'NV_LOGLINK_TOKEN' in keys, 'ferramenta de ambiente sem NV_LOGLINK_TOKEN'
+
+def cmake_keys(path):
+    txt = Path(path).read_text(encoding='utf-8')
+    m = re.search(r'set\(NV_KEYS([^)]*)\)', txt, re.S)
+    assert m, f'{path}: lista NV_KEYS nao achada'
+    return re.findall(r'NV_[A-Z0-9_]+', m.group(1))
+
+def shell_key_loop(path):
+    txt = Path(path).read_text(encoding='utf-8')
+    m = re.search(r'for k in\s+((?:NV_[A-Z0-9_]+|[\\\n\r\t ])+?); do', txt)
+    assert m, f'{path}: laco de chaves nao achado'
+    return re.findall(r'NV_[A-Z0-9_]+', m.group(1))
+
+alvos = {
+    'android': ('android/app/src/main/cpp/CMakeLists.txt', cmake_keys),
+    'ios': ('ios/CMakeLists.txt', cmake_keys),
+    'tpk': ('tools/tpk.sh', shell_key_loop),
+    'webos': ('tools/arm.sh', shell_key_loop),
+}
+for nome, (path, ler) in alvos.items():
+    achadas = ler(path)
+    faltam = sorted(set(keys) - set(achadas))
+    extras = sorted(set(achadas) - set(keys))
+    assert not faltam and not extras, f'{nome}: chaves divergentes; faltam={faltam} extras={extras}'
+print('chaves NV_*: android/ios/tpk/webos cobrem as 13 chaves de tools/env.sh')
+PY
+
 echo "plataforma ifdefs: tudo ok"
