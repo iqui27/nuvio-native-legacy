@@ -43,6 +43,7 @@ a troca só começa com a textura nova pronta.
 
 ## Divergências conhecidas
 
+- Sobre, Ficha e Citações mais baixos que as pranchas (pedido do dono, 17/12/2026): o pé do bloco de texto fica em y 904, logo acima da dica de baixo. Sobre e Ficha medem a altura do bloco e descem o que falta; Citações tem as âncoras 64 px abaixo (botões terminam em 900).
 - Selo IMDb amarelo na meta do hero; a prancha mostra selo TMDB neutro.
 - Peso 200 (sinopse 40/200) não tem arquivo de fonte: sai Regular.
 - Selo TMDB do episódio: o app não tem o arquivo da marca; sai uma pílula de vidro com «TMDB».

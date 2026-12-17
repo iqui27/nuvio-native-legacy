@@ -76,6 +76,11 @@ static char  cbArte[512], cbArteAnt[512];
 static float cbArteT = 1.0f;
 
 static void cbZerarSecoes(void);   // o foco de cada secao, ao trocar de titulo
+// Pe do bloco de texto (Sobre, Ficha): o quadro anterior mede, o seguinte
+// desce o bloco ate CB_PE_Y. Dono, 17/12/2026: o texto estava alto demais
+// nessas paginas, com o vao vazio ate a dica de baixo.
+#define CB_PE_Y 904.0f
+static float cbPeY[CB_NSEC];
 
 static int cbAtivo(void) {
 #ifdef NV_TOUCH_UI
@@ -1285,7 +1290,9 @@ static void cbSobreFilme(const CatItem *ci, float y, const char *musAlbum, float
       gfx_anel(b, (float)NV_R_BADGE / b.h, 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG_88), a);
       cbTexto(TXT_CB_26X, cl, NV_C_GLASS_FG, b.x + (b.w - cbTextoLarg(TXT_CB_26X, cl)) * 0.5f, y + 3.0f, a);
     }
+    y += 44.0f;
   }
+  cbPeY[CB_SOBRE] = y;
 }
 static void cbSobre(float a) {
   const CatItem *ci = cat_item(idx);
@@ -1361,6 +1368,7 @@ static void cbSobre(float a) {
     const char *val[4] = { criador, ci->direcao, musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "", periodo };
     int i;
     for (i = 0; i < 4; i++) if (val[i] && val[i][0]) cbSobreLinha(ico[i], rot[i], val[i], &y, a); }
+  cbPeY[CB_SOBRE] = y - 6.0f;
 }
 
 // ---- Elenco (CB-07 DdBCd) ---------------------------------------------------
@@ -2211,14 +2219,14 @@ static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   // Fala longa: o corpo de trecho (40), sem passar de cinco linhas.
   h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 700.0f, lh, 0.0f, 3);
   if (strlen(buf) > 90) { est = TXT_CB_40L; lh = 52.0f; h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 860.0f, lh, 0.0f, 6); }
-  topo = 652.0f - h;
+  topo = 716.0f - h;
   snprintf(lin, sizeof lin, i18n("Citação %d de %d"), i + 1, n);
   cbIcone("aj_quote", 120.0f, topo - 57.0f + (1.0f - e0) * dy, 32.0f, NV_C_GLASS_FG_88, a * e0);
   cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, 162.0f, topo - 58.0f + (1.0f - e0) * dy, a * e0);
   txt_bloco_corta_bruto(est, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, topo + (1.0f - e1) * dy,
                         est == TXT_CB_80M ? 700.0f : 860.0f, lh, a * e1, est == TXT_CB_80M ? 3 : 6);
   if (quem && quem[0]) {
-    float x = 120.0f, y = 676.0f + (1.0f - e2) * dy;
+    float x = 120.0f, y = 740.0f + (1.0f - e2) * dy;
     if (ator >= 0 && ci->elenco[ator].foto[0]) {
       cbRetrato(ci->elenco[ator].foto, (GfxRect){ x, y, 72.0f, 72.0f }, 36.0f, a * e2);
       x += 88.0f;
@@ -2248,8 +2256,8 @@ static void cbCitacoes(float a) {
   if (t < 1.0f && cbCiDe >= 0 && cbCiDe < n && sai > 0.002f) cbCiFala(cbCiDe, n, 1, 1, 1, a * sai);
   cbCiFala(cbCiFoco, n, e0, e1, e2, a);
   { float x = 120.0f;
-    x += cbAcao(x, 772.0f, "aj_play", i18n("Ver a cena"), cbCiAcao == 0, 1.0f, a) + 16.0f;
-    cbAcao(x, 772.0f, "aj_bookmark", i18n("Salvar fala"), cbCiAcao == 1, 1.0f, a); }
+    x += cbAcao(x, 836.0f, "aj_play", i18n("Ver a cena"), cbCiAcao == 0, 1.0f, a) + 16.0f;
+    cbAcao(x, 836.0f, "aj_bookmark", i18n("Salvar fala"), cbCiAcao == 1, 1.0f, a); }
 }
 
 // ---- Detalhes (CB-16 ftH4Y, CB-17 g3AyG8; M-10 PYVEk) ------------------------
@@ -2424,6 +2432,7 @@ static void cbDetalhes(float a, float t) {
   rot = i18n(cbDeOrigem ? "Ocultar origem" : "Origem dos dados");
   cbAcao(120.0f, y + (1.0f - e) * dy, "aj_database", rot, 1,
          1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * cbDeAfunda, a * e);
+  cbPeY[CB_DET] = y + 64.0f;
   #undef CB_DE_E
 }
 
@@ -2436,7 +2445,11 @@ static void cbZerarSecoes(void) {
   cbReFoco = cbReAcao = 0; cbReDe = -1; cbReT = 10.0f; cbReX = cbReXV = 0.0f;
   cbCiFoco = cbCiAcao = 0; cbCiDe = -1; cbCiT = 10.0f;
   cbDeOrigem = 0; cbDeOT = 10.0f; cbDeAfunda = 0.0f;
+  memset(cbPeY, 0, sizeof cbPeY);
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
+}
+static float cbDescer(int s) {
+  return (s == CB_SOBRE || s == CB_DET) && cbPeY[s] > 0.0f && cbPeY[s] < CB_PE_Y ? CB_PE_Y - cbPeY[s] : 0.0f;
 }
 static void cbConteudo(int s, float a, float t) {
   switch (s) {
@@ -2497,14 +2510,18 @@ static void cbDesenhar(void) {
   if (anim_borda_passo(&cbBorda, dt, anim_politica_reduzida)) dx = cbBorda.x;
   // O que sai some antes de o novo entrar ($motion-exit-ms).
   if (cbSaida > 0.0f && cbDe > 0 && cbDe <= cbN && cbLista[cbDe] != s) {
+    float dy = cbDescer(cbLista[cbDe]);
     cbSaida = anim_rampa(cbSaida, 0.0f, dt, NV_MOTION_EXIT_MS);
+    if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
     cbConteudo(cbLista[cbDe], a * cbSaida, 10.0f);
+    if (dy != 0.0f) gfx_sem_transformar();
   } else {
     cbSaida = 0.0f;
     cbRelogio += dt;
-    if (dx != 0.0f) gfx_transformar(0, 0, 1, dx, 0);   // sacode na horizontal (borda de ← →)
+    float dy = cbDescer(s);   // Sobre e Ficha: o pe do bloco em CB_PE_Y
+    if (dx != 0.0f || dy != 0.0f) gfx_transformar(0, 0, 1, dx, dy);   // sacode na horizontal (borda de ← →)
     cbConteudo(s, a, cbRelogio);
-    if (dx != 0.0f) gfx_sem_transformar();
+    if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
   }
   cbLogo(a);
   cbMenu(a, dt);
