@@ -13,7 +13,7 @@ trap 'rm -rf "$DIR"' EXIT
 # -I/opt/homebrew/include abaixo so existe no Mac); os cabecalhos minimos
 # preservam o teste de distribuicao sem fingir validacao de UI — mesmo
 # padrao do hist_semlogin.sh.
-mkdir -p "$DIR/include/SDL2"
+mkdir -p "$DIR/include/SDL2" "$DIR/include/GLES2"
 cat > "$DIR/include/SDL2/SDL_stdinc.h" <<'SDL'
 #include <stdint.h>
 typedef uint32_t Uint32;
@@ -29,10 +29,23 @@ typedef struct SDL_Surface SDL_Surface;
 void SDL_Delay(Uint32);
 Uint64 SDL_GetTicks(void);
 SDL
+cat > "$DIR/include/GLES2/gl2.h" <<'GLES'
+typedef unsigned int GLenum;
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef int GLsizei;
+typedef unsigned char GLboolean;
+typedef float GLfloat;
+typedef void GLvoid;
+typedef char GLchar;
+typedef ptrdiff_t GLsizeiptr;
+void glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+void glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
+GLES
 flags=(-ffunction-sections -fdata-sections)
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip); else flags+=(-Wl,--gc-sections); fi
 if [ "${SANITIZE:-1}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all); fi
-cc -O1 -g -std=gnu11 -w -Isrc -I"$DIR/include" -I/opt/homebrew/include \
+cc -O1 -g -std=gnu11 -w -DNV_GLES_NO_MAC -Isrc -I"$DIR/include" -I/opt/homebrew/include \
   tests/epdist_overflow.c -lz -lm -lpthread \
   "${flags[@]}" -o "$DIR/teste"
 ASAN_OPTIONS=detect_leaks=0 "$DIR/teste"
