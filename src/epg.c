@@ -842,12 +842,18 @@ static long arquivoIdade(const char *nome) {
 // gravar o XML aberto (~10x o gzip) derrubava o FPS. Abrir o gzip de novo e
 // barato e agora e em fluxo (xmltv.c): o XML aberto nunca existe inteiro.
 static int gravarBin(const char *nome, const char *nomeTs, const char *gz, long n) {
-  char cam[640], tbuf[24]; FILE *f;
+  char cam[640], tmp[660], tbuf[24]; FILE *f;
   int ok = 0;
   if (!dados_caminho(cam, sizeof cam, nome)) return 0;
+  snprintf(tmp, sizeof tmp, "%s.tmp", cam);
   dados_fs_travar();
-  f = fopen(cam, "wb");
-  if (f) { ok = fwrite(gz, 1, (size_t)n, f) == (size_t)n; ok = (fclose(f) == 0) && ok; }
+  f = fopen(tmp, "wb");
+  if (f) {
+    ok = fwrite(gz, 1, (size_t)n, f) == (size_t)n;
+    ok = (fclose(f) == 0) && ok;
+    if (ok && rename(tmp, cam) != 0) ok = 0;
+    if (!ok) remove(tmp);
+  }
   dados_fs_liberar();
   if (!ok) return 0;
   snprintf(tbuf, sizeof tbuf, "%ld", (long)time(NULL));

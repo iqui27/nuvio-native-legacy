@@ -97,15 +97,22 @@ static int lerDisco(Entrada *e) {
   return 1;
 }
 static void gravarDisco(const Entrada *e) {
-  char c[600];
+  char c[600], tmp[620];
   FILE *f;
-  int i;
+  int i, ok = 0;
   caminhoDisco(e->imdb, c, sizeof c);
-  if (!c[0] || !(f = fopen(c, "w"))) return;
-  fprintf(f, "%ld %s\n", e->expira, e->nome);
-  for (i = 0; i < e->n; i++) fprintf(f, "%d %s\n", e->alt[i], e->url[i]);
-  fclose(f);
-  dados_marcar_sujo(1);   // IDBFS (Samsung): cache re-obtivel, descarga leve
+  if (!c[0]) return;
+  snprintf(tmp, sizeof tmp, "%s.tmp", c);
+  f = fopen(tmp, "w");
+  if (f) {
+    fprintf(f, "%ld %s\n", e->expira, e->nome);
+    for (i = 0; i < e->n; i++) fprintf(f, "%d %s\n", e->alt[i], e->url[i]);
+    ok = !ferror(f);
+    if (fclose(f)) ok = 0;
+    if (ok && rename(tmp, c)) ok = 0;
+    if (!ok) remove(tmp);
+  }
+  if (ok) dados_marcar_sujo(1);   // IDBFS (Samsung): cache re-obtivel, descarga leve
 }
 
 static int valido(const Entrada *e) {
