@@ -12,22 +12,6 @@
 // conteudo de cada secao entra nos lotes CB-2 a CB-6.
 #include "cbartes.h"
 
-// Tokens novos do Fluxo02.pen (pendencia 3, 16/12/2026) ainda sem o cabecalho
-// gerado: a curadoria leva para componentes2.lib.pen e o gerador escreve
-// NV_MOTION_*_MS. Ate la, os mesmos valores.
-#ifndef NV_MOTION_DWELL_MS
-#define NV_MOTION_DWELL_MS 500
-#endif
-#ifndef NV_MOTION_PREVIEW_WAIT_MS
-#define NV_MOTION_PREVIEW_WAIT_MS 1500
-#endif
-#ifndef NV_MOTION_MENU_REST_MS
-#define NV_MOTION_MENU_REST_MS 2000
-#endif
-#ifndef NV_MOTION_OSD_MS
-#define NV_MOTION_OSD_MS 2500
-#endif
-
 enum { CB_EPI, CB_PROG, CB_AVAL, CB_SOBRE, CB_ELENCO, CB_COL, CB_TRAIL, CB_MUSICA, CB_RESEN, CB_CIT,
        CB_DET, CB_NSEC };
 static const char *const CB_NOME[CB_NSEC] = {

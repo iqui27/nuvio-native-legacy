@@ -71,6 +71,10 @@
     "type": "color",
     "value": "#FFFFFF"
   },
+  "accent-title": {
+    "type": "color",
+    "value": "#2D7CA4"
+  },
   "addon-cyan": {
     "type": "color",
     "value": "#1B8FB8"
@@ -579,6 +583,10 @@
     "type": "number",
     "value": 2000
   },
+  "motion-dwell-ms": {
+    "type": "number",
+    "value": 500
+  },
   "motion-enter-dy": {
     "type": "number",
     "value": 24
@@ -614,6 +622,18 @@
   "motion-island-pill-z": {
     "type": "number",
     "value": 0.72
+  },
+  "motion-menu-rest-ms": {
+    "type": "number",
+    "value": 2000
+  },
+  "motion-osd-ms": {
+    "type": "number",
+    "value": 2500
+  },
+  "motion-preview-wait-ms": {
+    "type": "number",
+    "value": 1500
   },
   "motion-shake-px": {
     "type": "number",

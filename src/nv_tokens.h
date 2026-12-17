@@ -102,6 +102,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_LEADING_FLOW00_TIGHT         1.3f  // $leading-flow00-tight
 #define NV_MOTION_BOOT_PANEL_MS         1000  // $motion-boot-panel-ms
 #define NV_MOTION_BREATHE_MS            2000  // $motion-breathe-ms
+#define NV_MOTION_DWELL_MS              500  // $motion-dwell-ms
 #define NV_MOTION_ENTER_DY              24  // $motion-enter-dy
 #define NV_MOTION_EXIT_MS               180  // $motion-exit-ms
 #define NV_MOTION_FADE_REDUCED_MS       120  // $motion-fade-reduced-ms
@@ -111,6 +112,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_MOTION_ISLAND_MODAL_Z        0.8f  // $motion-island-modal-z
 #define NV_MOTION_ISLAND_PILL_W         10  // $motion-island-pill-w
 #define NV_MOTION_ISLAND_PILL_Z         0.72f  // $motion-island-pill-z
+#define NV_MOTION_MENU_REST_MS          2000  // $motion-menu-rest-ms
+#define NV_MOTION_OSD_MS                2500  // $motion-osd-ms
+#define NV_MOTION_PREVIEW_WAIT_MS       1500  // $motion-preview-wait-ms
 #define NV_MOTION_SHAKE_PX              12  // $motion-shake-px
 #define NV_MOTION_SHEET_SCALE           0.96f  // $motion-sheet-scale
 #define NV_MOTION_STAGGER_LG_MS         70  // $motion-stagger-lg-ms
@@ -165,6 +169,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_ACCENT_BLOOM               0xD93FB52Eu  // $accent-bloom
 #define NV_C_ACCENT_GLOW                0xD93FB559u  // $accent-glow
 #define NV_C_ACCENT_INK                 0xFFFFFFFFu  // $accent-ink
+#define NV_C_ACCENT_TITLE               0x2D7CA4FFu  // $accent-title
 #define NV_C_ADDON_CYAN                 0x1B8FB8FFu  // $addon-cyan
 #define NV_C_ADDON_GREEN                0x4C9A4CFFu  // $addon-green
 #define NV_C_ADDON_INDIGO               0x5B6BD6FFu  // $addon-indigo
