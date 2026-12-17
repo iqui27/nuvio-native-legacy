@@ -13,12 +13,14 @@ flags=(-ffunction-sections -fdata-sections)
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip -Wl,-undefined,dynamic_lookup); else flags+=(-Wl,--gc-sections); fi
 sdl=(-L/opt/homebrew/lib -lSDL2)
 case "${SANITIZE:-0}" in
-  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer)
-    # Nada destas unidades usa simbolo da SDL; sob TSan o dyld do macOS
-    # enforcada no inicializador dela antes do main, entao o link some.
-    sdl=() ;;
+  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer) ;;
   1) flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
 esac
+if [ "${SANITIZE:-0}" != 0 ]; then
+  # Nada destas unidades usa simbolo da SDL; sob TSan/ASan o dyld do macOS
+  # enforcada no inicializador dela antes do main, entao o link some.
+  sdl=()
+fi
 if [ "${TPK:-0}" = 1 ]; then flags+=(-DNV_TPK); fi
 command -v ffmpeg >/dev/null || { echo "sem ffmpeg: pulado"; exit 0; }
 M=$(mktemp -d ${TMPDIR:-/tmp}/nuvio-proxyts.XXXXXX)
