@@ -150,6 +150,7 @@ static void cbConferirTitulo(void) {
 // outras seis: os fundos sem texto do TMDB, na ordem, sem repetir o do hero;
 // sem fundos bastantes, repete a do hero.
 static const char *cbArteEpisodio(void);
+static int cbVoltar(SDL_Keycode k, const SDL_Event *e);
 static const char *cbArteTrailer(void);
 static const char *cbArteUrl(int s) {
   const char *hero = arteDe(idx);
@@ -264,6 +265,7 @@ static void cbVeus(int s, float a) {
 // Fundo da secao: $bg-neutral, a arte que sai e a que entra por opacidade
 // ($motion-veil-k). A troca so comeca com a textura nova pronta; ate la fica
 // a anterior (cinema-b.md · Artes, carga e memoria).
+static float cbTrFade;   // previa do trailer na tela (secao Trailers)
 static void cbFundo(int s, float a, float dt) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   const char *alvo = cbArteUrl(s);
@@ -285,6 +287,12 @@ static void cbFundo(int s, float a, float dt) {
   if (cbArte[0]) tn = tex_obter_hero(cbArte);
   if (ta) dethero_fundo(ta, tex_aspecto(cbArteAnt), a);
   if (tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (ta ? cbArteT : 1.0f));
+  // Previa do trailer tocando atras da pagina: o furo, e a arte se apaga por
+  // cima dele; os veus continuam por cima, com alfa (como no hero).
+  if (s == CB_TRAIL && cbTrFade > 0.005f) {
+    gfx_furo(tela);
+    if (cbTrFade < 0.995f && tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (1.0f - cbTrFade));
+  }
 }
 
 // A arte da secao vizinha ja pedida: a troca de secao nao espera o download
@@ -1267,12 +1275,300 @@ static void cbElenco(float a) {
     cbTexto(TXT_CB_28B, i18n("Filmografia"), NV_C_GLASS_FG, b.x + 66.0f, b.y + 15.0f, a); }
 }
 
+// ---- Trailers (CB-08 Ptpe3, CB-09 WkeG7, CB-10 xdqPY; M-05 uA8AD, M-06 Mh5JU)
+// Fundo: a miniatura do video em foco. Com o foco parado
+// $motion-preview-wait-ms, a previa toca MUDA atras da pagina (o furo, como o
+// trailer do hero) e entra "Previa sem som" com a linha de andamento. OK em
+// "Assistir com som" leva o MESMO video para a tela cheia com som:
+// trailer_abrir com a mesma fonte so troca volume e modo, nao reinicia.
+// Voltar na tela cheia devolve a previa muda e a pagina.
+// Onde o cartao nao tem video proprio tocavel (LG, Android, .tpk: a fonte e a
+// do TITULO, Apple/IMDb/Trailerio), so o primeiro tem previa; nos outros fica
+// a arte, sem aviso (CB-09 · sem video tocavel). OK neles segue o caminho de
+// sempre da pagina (tocarTrailerCheio).
+#define CB_TR_FILA_X   1040.0f
+#define CB_TR_FILA_Y   634.0f
+#define CB_TR_PASSO    384.0f
+#define CB_TR_ESPERA   (0.75f + NV_MOTION_PREVIEW_WAIT_MS / 1000.0f)   // fila assenta, depois a espera
+static int    cbTrFoco, cbTrTxtDe = -1, cbTrDono, cbTrTentou, cbTrQual;
+static float  cbTrPos, cbTrPosV, cbTrTempo, cbTrTxtSai, cbTrAviso, cbTrOsd, cbTrBarra, cbTrBarraV, cbTrVolta = 1.0f;
+static char   cbTrUrl[512];
+static Uint32 cbTrCheiaEm, cbTrCheiaQuadro;
+
+static const char *cbArteTrailer(void) {
+  const char *u;
+  if (cbTrFoco >= extras_n_trailers()) cbTrFoco = 0;
+  static char grande[300];
+  const char *p;
+  u = extras_trailer_miniatura(cbTrFoco);
+  if (!u || !u[0]) return NULL;
+  // O fundo pede a miniatura grande do YouTube (1280); sem ela, a de 480.
+  if ((p = strstr(u, "hqdefault")) != NULL) {
+    snprintf(grande, sizeof grande, "%.*smaxresdefault%s", (int)(p - u), u, p + 9);
+    if (!tex_falhou(grande)) return grande;
+  }
+  return u;
+}
+// A fonte tocavel do video k, ou NULL (fica a arte).
+static const char *cbTrFonte(int k, int *qual) {
+  const char *u = NULL;
+  *qual = TRF_YOUTUBE;
+  if (!trailer_suportado() || k < 0 || k >= extras_n_trailers()) return NULL;
+#ifdef __EMSCRIPTEN__
+  if (k > 0) return extras_trailer_yt(k)[0] ? extras_trailer_yt(k) : NULL;
+#endif
+  if (k == 0) u = trailerFonte(0, qual, 0);
+#if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
+  // So com o trailer falso dos testes (sem ele trailer_suportado e 0 aqui).
+  if (!u && extras_trailer_yt(k)[0]) { u = extras_trailer_yt(k); *qual = TRF_YOUTUBE; }
+#endif
+  return u;
+}
+// A previa e do Cinema B enquanto a secao Trailers esta na tela: a regra do
+// detalhe que fecha todo trailer fora do topo nao vale para ela.
+static int cbTrPrevia(void) {
+  return cbAtivo() && cbTrDono && nivel && cbSecao() == CB_TRAIL;
+}
+static void cbTrFechar(void) {
+  if (cbTrDono && trailer_aberto()) trailer_fechar();
+  cbTrDono = 0; cbTrUrl[0] = 0; cbTrAviso = 0.0f;
+}
+static void cbTrAbrir(const char *u, int qual, int som, int cheia) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  trailer_abrir(u, tela, som, cheia);
+  if (!trailer_aberto()) return;
+  if (u != cbTrUrl) snprintf(cbTrUrl, sizeof cbTrUrl, "%s", u);
+  cbTrDono = 1; cbTrQual = qual;
+  trailerCheioFonte(qual, cbTrFoco);
+}
+static int cbTrTecla(SDL_Keycode k, int ok) {
+  int n = extras_n_trailers();
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int novo = cbTrFoco + (k == SDLK_RIGHT ? 1 : -1);
+    if (novo < 0 || novo >= n) return 0;
+    // Trocar de video apaga o aviso na hora (CB-08).
+    cbTrFechar();
+    cbTrTxtDe = cbTrFoco; cbTrTxtSai = 1.0f;
+    cbTrFoco = novo; cbTrTempo = 0.0f; cbTrTentou = 0;
+    return 1;
+  }
+  if (ok == 2) {
+    // "Assistir com som": o video que ja toca vai para a tela cheia.
+    if (cbTrDono && trailer_aberto() && !trailer_cheia() && cbTrUrl[0]) cbTrAbrir(cbTrUrl, cbTrQual, 1, 1);
+    else {
+      int q;
+      const char *u = cbTrFonte(cbTrFoco, &q);
+      if (u) cbTrAbrir(u, q, 1, 1);
+      else { cbTrFechar(); tocarTrailerCheio(cbTrFoco); }
+    }
+    cbTrCheiaEm = SDL_GetTicks(); cbTrCheiaQuadro = 0;
+    cbTrOsd = 0.0f; cbTrBarra = 0.0f; cbTrBarraV = 0.0f;
+    return 1;
+  }
+  return ok ? 1 : 0;
+}
+// Voltar na tela cheia que saiu da previa: o video volta mudo atras da
+// pagina, sem reiniciar, e o foco fica em Assistir com som (CB-10).
+static int cbTrVoltarCheia(const SDL_Event *e) {
+  if (!cbAtivo() || !cbTrDono || !cbTrUrl[0] || !trailer_cheia() || e->type != SDL_KEYDOWN) return 0;
+  if (!cbVoltar(e->key.keysym.sym, e)) return 0;
+  cbTrAbrir(cbTrUrl, cbTrQual, 0, 0);
+  cbTrVolta = anim_politica_reduzida ? 1.0f : 0.0f;
+  return 1;
+}
+// Por quadro, com a secao na tela: a previa abre depois da espera e some se o
+// video parar (fim, erro): fica a arte.
+static void cbTrPasso(void) {
+  int tocando;
+  cbTrTempo += cbDt;
+  if (cbTrDono && !trailer_aberto()) { cbTrDono = 0; cbTrUrl[0] = 0; cbTrTentou = 1; }
+  if (!cbTrDono && !cbTrTentou && cbTrTempo >= CB_TR_ESPERA && !anim_politica_reduzida && ajustes_trailer_auto()) {
+    int q;
+    const char *u = cbTrFonte(cbTrFoco, &q);
+    cbTrTentou = 1;
+    if (u) cbTrAbrir(u, q, 0, 0);
+  }
+  tocando = cbTrDono && trailer_aberto() && !trailer_cheia() && trailer_tocando() && trailer_mostra_video();
+  cbTrFade = anim_politica_reduzida ? anim_rampa(cbTrFade, tocando ? 1.0f : 0.0f, cbDt, NV_MOTION_FADE_REDUCED_MS)
+                                    : anim_mola(cbTrFade, tocando ? 1.0f : 0.0f, cbDt, NV_MOTION_VEIL_K);
+  if (!tocando) cbTrAviso = 0.0f;
+  else cbTrAviso = anim_rampa(cbTrAviso, 1.0f, cbDt, 350.0f);
+  cbTrVolta = anim_rampa(cbTrVolta, 1.0f, cbDt, 400.0f);
+}
+static void cbTrTipo(int k, const char **ico, const char **rot) {
+  int of = 0, tp = 0;
+  switch (extras_trailer_metadados(k, &of, &tp)) {
+    case EX_VIDEO_TEASER:  *rot = i18n("Teaser"); break;
+    case EX_VIDEO_TRAILER: *rot = i18n("Trailer"); break;
+    default:               *rot = i18n("Vídeo"); break;
+  }
+  *ico = "aj_clapperboard";
+}
+// Tipo, ano e posicao; o nome; e as acoes. `aCap`/`escCap`: a capsula afunda e
+// some na ida para a tela cheia (M-06).
+static void cbTrTexto(int k, float a, float tEntra, float aCap, float escCap) {
+  const char *ico, *rot;
+  char lin[32];
+  float x = 120.0f, y, e0, e1, e2;
+  int n = extras_n_trailers(), ano = extras_trailer_ano(k);
+  if (k < 0 || k >= n || a <= 0.002f) return;
+  e0 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 0, NV_MOTION_STAGGER_LG_MS, 350.0f);
+  e1 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 1, NV_MOTION_STAGGER_LG_MS, 350.0f);
+  e2 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 2, NV_MOTION_STAGGER_LG_MS, 350.0f);
+  y = 625.0f + (1.0f - e0) * NV_MOTION_ENTER_DY;
+  cbTrTipo(k, &ico, &rot);
+  cbIcone(ico, x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a * e0);
+  x += 42.0f + cbTexto(TXT_CB_28B, rot, NV_C_GLASS_FG_88, x + 42.0f, y, a * e0) + 24.0f;
+  if (ano > 0) {
+    snprintf(lin, sizeof lin, "%d", ano);
+    cbIcone("aj_calendar", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a * e0);
+    x += 42.0f + cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, x + 42.0f, y, a * e0) + 24.0f;
+  }
+  snprintf(lin, sizeof lin, i18n("%d de %d"), k + 1, n);
+  cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_62, x, y, a * e0);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, extras_trailer_nome(k), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 860.0f);
+    txt_desenhar_alpha(l, 120.0f, 669.0f + (1.0f - e1) * NV_MOTION_ENTER_DY, a * e1); }
+  // Assistir com som: a capsula de vidro em foco.
+  { const char *r = i18n("Assistir com som");
+    float w = 64.0f + cbTextoLarg(TXT_CB_28B, r) + 30.0f, h = 64.0f, s = escCap;
+    GfxRect b = { 120.0f + w * (1.0f - s) * 0.5f, 772.0f + (1.0f - e2) * NV_MOTION_ENTER_DY + h * (1.0f - s) * 0.5f, w * s, h * s };
+    float ac = a * e2 * aCap;
+    if (ac > 0.002f) {
+      cbCapsula(b, NV_C_GLASS_SEG_ON, ac);
+      cbIcone("aj_play", b.x + 20.0f * s, b.y + 15.0f * s, 34.0f * s, NV_C_GLASS_FG, ac);
+      if (s > 0.995f) cbTexto(TXT_CB_28B, r, NV_C_GLASS_FG, b.x + 64.0f, b.y + 15.0f, ac);
+    }
+  }
+}
+// "Previa sem som" e a linha de andamento (CB-09), so com a previa tocando.
+static void cbTrAvisoDesenhar(float a) {
+  float e = cbTrAviso, x = 471.0f, y = 780.0f + (1.0f - e) * NV_MOTION_ENTER_DY, f = 0.0f;
+  double d = video_duracao();
+  if (a * e <= 0.002f) return;
+  cbIcone("aj_volume-x", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a * e);
+  cbTexto(TXT_CB_28B, i18n("Prévia sem som"), NV_C_GLASS_FG_88, x + 42.0f, y, a * e);
+  if (d > 0.5) f = anim_clamp((float)(video_pos() / d), 0.0f, 1.0f);
+  gfx_cor((GfxRect){ x, y + 44.0f, 256.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * a * e);
+  if (f > 0.0f) gfx_cor((GfxRect){ x, y + 44.0f, fmaxf(4.0f, 256.0f * f), 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a * e);
+}
+// "A seguir": os tres seguintes, 360 x 202, apagando para a direita.
+static void cbTrFila(float a) {
+  int n = extras_n_trailers(), i;
+  float aRot = a * anim_clamp(1.0f - fabsf(cbTrPos - (float)cbTrFoco) * 2.0f, 0.0f, 1.0f);
+  if (cbTrFoco + 1 < n) cbTexto(TXT_CB_28B, i18n("A seguir"), NV_C_GLASS_FG_88, CB_TR_FILA_X, 586.0f, aRot);
+  for (i = cbTrFoco; i < n && i <= cbTrFoco + 4; i++) {
+    static const float OP[4] = { 1.0f, 0.85f, 0.6f, 0.0f };
+    float d = (float)i - cbTrPos - 1.0f, x = CB_TR_FILA_X + d * CB_TR_PASSO, op;
+    const char *u = extras_trailer_miniatura(i);
+    GLuint tex = u && u[0] && !tex_falhou(u) ? tex_obter(u) : 0;
+    GfxRect r = { x, CB_TR_FILA_Y, 360.0f, 202.0f };
+    int q = (int)floorf(d);
+    if (d < -1.0f || x > NV_TELA_W) continue;
+    if (d < 0.0f) op = 1.0f + d;   // o que sai da fila para o foco apaga
+    else { float t = d - (float)q; op = anim_mistura(OP[q > 3 ? 3 : q], OP[q + 1 > 3 ? 3 : q + 1], t); }
+    if (op * a <= 0.002f) continue;
+    if (tex) gfx_arte_cover(r, tex, tex_aspecto(u), (float)NV_R_CARD, 0, a * op);
+    else cbCapsula(r, NV_C_GLASS_CHIP, a * op);
+    txt_bloco_corta_bruto(TXT_CB_28B, extras_trailer_nome(i), GFX_TOK_BYTES(d < 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88),
+                          x, 852.0f, 360.0f, 35.0f, a * op, 2);
+  }
+}
+// Partes da pagina com alfas proprios: na ida para a tela cheia saem em
+// cascata (M-06) — fila, texto, capsula.
+static void cbTrailersPartes(float aFila, float aTexto, float aCap, float escCap) {
+  float tE = cbTrTempo - NV_MOTION_EXIT_MS / 1000.0f;
+  cbTrFila(aFila);
+  if (cbTrTxtSai > 0.0f && cbTrTxtDe >= 0) {
+    cbTrTxtSai = anim_politica_reduzida ? 0.0f : anim_rampa(cbTrTxtSai, 0.0f, cbDt, NV_MOTION_EXIT_MS);
+    cbTrTexto(cbTrTxtDe, aTexto * cbTrTxtSai, -1.0f, 1.0f, 1.0f);
+  } else {
+    cbTrTxtSai = 0.0f;
+    cbTrTexto(cbTrFoco, aTexto, tE, aCap, escCap);
+    cbTrAvisoDesenhar(aTexto);
+  }
+}
+static void cbTrailers(float a) {
+  float v = cbTrVolta;
+  if (extras_n_trailers() < 1) return;
+  if (cbTrFoco >= extras_n_trailers()) cbTrFoco = 0;
+  cbTrPos = anim_mola2(&cbTrPosV, cbTrPos, (float)cbTrFoco, cbDt, NV_MOTION_GLIDE_W);
+  if (fabsf(cbTrPos - (float)cbTrFoco) < 0.002f && fabsf(cbTrPosV) < 0.01f) cbTrPos = (float)cbTrFoco;
+  cbTrailersPartes(a * anim_atraso(v * 0.495f, 1, NV_MOTION_STAGGER_MS, NV_MOTION_EXIT_MS),
+                   a * anim_atraso(v * 0.495f, 2, NV_MOTION_STAGGER_MS, NV_MOTION_EXIT_MS), 1.0f, 1.0f);
+}
+// CB-10: a tela cheia. Nos primeiros ~900 ms a pagina sai por cima do video
+// (cascata, veus abrindo, a capsula afunda) e a linha de andamento desce e
+// vira a barra do player; os controles ficam $motion-osd-ms e somem.
+static int cbTrailerCheia(void) {
+  Uint32 agora = SDL_GetTicks();
+  float dt, t, aOsd, sai, ent;
+  GfxRect barra;
+  double d = video_duracao();
+  float f = 0.0f;
+  if (!cbAtivo() || !cbTrDono) return 0;
+  dt = cbTrCheiaQuadro ? (float)(agora - cbTrCheiaQuadro) / 1000.0f : 0.0f;
+  if (dt > 0.1f) dt = 0.1f;
+  cbTrCheiaQuadro = agora;
+  cbDt = dt;
+  t = (float)(agora - cbTrCheiaEm) / 1000.0f;
+  // A pagina sai: topo, fila e titulo em cascata; veus abrem.
+  if (!anim_politica_reduzida && t < 0.9f) {
+    float veu = 1.0f - anim_clamp(t / 0.9f, 0.0f, 1.0f);
+    veu = veu * veu;
+    cbVeus(CB_TRAIL, veu);
+    { float aTopo = 1.0f - anim_atraso(t, 0, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
+      float aFila = 1.0f - anim_atraso(t, 1, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
+      float aTxt  = 1.0f - anim_atraso(t, 2, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
+      float afunda = anim_clamp((t - 0.135f) / 0.315f, 0.0f, 1.0f);
+      cbTrAviso = 0.0f;
+      cbTrailersPartes(aFila, aTxt, 1.0f - afunda, 1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * fminf(afunda * 2.0f, 1.0f));
+      cbLogo(aTopo); cbMenu(aTopo, dt); cbDica(cbProximaNome(), aTopo); }
+  }
+  // Controles: entram 495-900 ms, ficam $motion-osd-ms, saem em $motion-exit-ms.
+  { int vis = (agora - cbTrCheiaEm) < (Uint32)(900 + NV_MOTION_OSD_MS) || trailer_osd_visivel();
+    if (vis && t >= 0.495f) cbTrOsd = anim_rampa(cbTrOsd, 1.0f, dt, 405.0f);
+    else if (!vis) cbTrOsd = anim_rampa(cbTrOsd, 0.0f, dt, NV_MOTION_EXIT_MS); }
+  aOsd = cbTrOsd;
+  // A linha da previa desce e vira a barra (90-900 ms, mola).
+  if (t >= 0.09f) cbTrBarra = anim_mola2(&cbTrBarraV, cbTrBarra, 1.0f, dt, NV_MOTION_GLIDE_W);
+  ent = anim_politica_reduzida ? 1.0f : anim_clamp(cbTrBarra, 0.0f, 1.2f);
+  sai = anim_clamp(ent, 0.0f, 1.0f);
+  barra = (GfxRect){ anim_mistura(471.0f, 120.0f, ent), anim_mistura(824.0f, 996.0f, ent),
+                     anim_mistura(256.0f, 1680.0f, ent), anim_mistura(4.0f, 8.0f, sai) };
+  {
+    float aBar = t < 0.9f ? 1.0f : aOsd;
+    float ab = aOsd;
+    if (aBar > 0.002f) {
+      { float pos[2] = { 0.0f, 1.0f };
+        unsigned cor[2] = { cbAlfa(CB_S00, aBar), cbAlfa(CB_S65, aBar) };
+        gfx_degrade((GfxRect){ 0, 780.0f, NV_TELA_W, 300.0f }, 0, 0, 2, pos, cor); }
+      if (d > 0.5) f = anim_clamp((float)(trailer_posicao() / d), 0.0f, 1.0f);
+      gfx_cor(barra, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * aBar);
+      if (f > 0.0f) gfx_cor((GfxRect){ barra.x, barra.y, fmaxf(barra.h, barra.w * f), barra.h }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), aBar);
+      if (sai > 0.98f) gfx_cor((GfxRect){ barra.x + barra.w * f - 11.0f, barra.y + barra.h * 0.5f - 11.0f, 22.0f, 22.0f },
+                               0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), aBar);
+    }
+    if (ab > 0.002f) {
+      float dy = (1.0f - ab) * NV_MOTION_ENTER_DY;
+      const char *som = trailer_com_som() ? i18n("Com som") : i18n("Sem som");
+      float ws = cbTextoLarg(TXT_CB_28B, som);
+      cbIcone("aj_clapperboard", 120.0f, 931.0f + dy, 32.0f, NV_C_GLASS_FG, ab);
+      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, extras_trailer_nome(cbTrFoco), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
+        txt_desenhar_alpha(l, 162.0f, 930.0f + dy, ab); }
+      cbIcone(trailer_com_som() ? "aj_volume-2" : "aj_volume-x", 1800.0f - ws - 42.0f, 931.0f + dy, 32.0f, NV_C_GLASS_FG, ab);
+      cbTexto(TXT_CB_28B, som, NV_C_GLASS_FG, 1800.0f - ws, 930.0f + dy, ab);
+    }
+  }
+  return 1;
+}
+
 static void cbZerarSecoes(void) {
   cbEpCol = -1; cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
   cbReaFoco = -1; memset(cbReaW, 0, sizeof cbReaW); memset(cbReaRot, 0, sizeof cbReaRot);
   cbElFoco = 0; cbElPos = cbElPosV = 0.0f;
+  cbTrFechar();
+  cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
 }
-static const char *cbArteTrailer(void) { return NULL; }
 static void cbConteudo(int s, float a, float t) {
   (void)t;
   switch (s) {
@@ -1281,6 +1577,7 @@ static void cbConteudo(int s, float a, float t) {
     case CB_AVAL: cbAvaliacoes(a); break;
     case CB_SOBRE: cbSobre(a); break;
     case CB_ELENCO: cbElenco(a); break;
+    case CB_TRAIL: cbTrailers(a); break;
     default: break;
   }
 }
@@ -1290,6 +1587,7 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
     case CB_EPI: return cbEpTecla(k);
     case CB_AVAL: return cbReaTecla(k, ok);
     case CB_ELENCO: return cbElTecla(k, ok);
+    case CB_TRAIL: return cbTrTecla(k, ok);
     default: return 0;
   }
 }
@@ -1313,6 +1611,8 @@ static void cbDesenhar(void) {
   if (s < 0 && cbDe >= 0 && cbDe <= cbN) s = cbLista[cbDe];   // voltando ao hero
   if (s < 0) return;
   a = cbVis;
+  if (s == CB_TRAIL && cbSecao() == CB_TRAIL) cbTrPasso();
+  else if (cbTrDono && !trailer_cheia()) cbTrFechar();
   cbPreCarregar();
   cbFundo(s, a, dt);
   cbVeus(s, a);
@@ -1336,6 +1636,8 @@ static void cbDesenhar(void) {
 // ---- teclas -----------------------------------------------------------------
 static void cbIrPara(int pos) {
   if (pos == cbAt) return;
+  cbTrFechar();
+  cbTrTempo = 0.0f; cbTrTentou = 0;
   cbDe = cbAt;
   cbAt = pos;
   cbSaida = cbDe > 0 ? 1.0f : 0.0f;
@@ -1355,6 +1657,7 @@ static void cbEntrar(void) {
   nivel = 1;
 }
 static void cbVoltarHero(void) {
+  cbTrFechar();
   cbDe = cbAt;
   cbAt = 0;
   nivel = 0;

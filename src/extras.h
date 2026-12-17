@@ -241,6 +241,8 @@ int extras_trailer_idioma_preferido(int i);  // 1 in the chosen non-English audi
 const char *extras_trailer_nome(int i);      // "Official Trailer"
 enum { EX_VIDEO_SEM_TIPO, EX_VIDEO_TRAILER, EX_VIDEO_TEASER };
 int extras_trailer_metadados(int i, int *oficial, int *temporada);
+// Ano de publicacao do video no TMDB (published_at); 0 quando nao veio.
+int extras_trailer_ano(int i);
 // URL da miniatura. Previsivel a partir do id, sem chamada de API — e o mesmo
 // caminho que o web usa (metaDetailsScreen.js:5728). Passe direto a tex_obter:
 // o cache de texturas baixa e guarda qualquer URL sozinho.

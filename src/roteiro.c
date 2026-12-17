@@ -22,6 +22,7 @@
 //   trocaperfil           (o "Trocar de perfil" do menu; tela e PIN de sempre)
 //   falha                 (com lento: o pedido termina em Erro, rede e local falharam)
 //   abrir stremio:///detail/series/tt11280740   (o link do sistema: abre o titulo)
+//   trfalso 1                                   (trailer falso tocando: prova a previa no Mac; 0 sem imagem, -1 desliga)
 //   sair
 // Sem NUVIO_ROTEIRO nada disto roda.
 #include "roteiro.h"
@@ -53,6 +54,7 @@ int roteiro_sense_falha(void) { return rtFalha; }
 int roteiro_pediu_trocar_perfil(void) { int v = rtTrocaPerfil; rtTrocaPerfil = 0; return v; }
 void app_roteiro_tocar(const char *url) __attribute__((weak));
 void deeplink_postar(const char *url) __attribute__((weak));
+void trailer_teste_falso(int tocando) __attribute__((weak));
 /* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
    macOS (SIGSEGV dentro do SDL); main.c le esta fila antes do SDL_PollEvent */
 static SDL_Event fila[256];
@@ -183,6 +185,9 @@ void roteiro_quadro(void) {
     else if (!strcmp(p->cmd, "semrede")) { rtSemRede = 1; }
     else if (!strcmp(p->cmd, "trocaperfil")) { rtTrocaPerfil = 1; }
     else if (!strcmp(p->cmd, "falha")) { rtFalha = 1; }   /* com lento: o pedido acaba em Erro */
+    else if (!strcmp(p->cmd, "trfalso")) {
+      if (trailer_teste_falso) trailer_teste_falso(atoi(p->arg));
+    }
     else if (!strcmp(p->cmd, "abrir")) {   /* mesmo caminho do link do sistema (deeplink.c) */
       if (deeplink_postar) deeplink_postar(p->arg);
     }

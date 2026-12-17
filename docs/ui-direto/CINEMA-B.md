@@ -12,7 +12,7 @@ seções no topo, ações em vidro. Código: `src/cinemab.inc` (incluído por `d
 | CB-1 Estrutura e menu | feito | hero CB-01, ↓ abre Episódios, menu janela de 5 com setas, recolhe após 2 s, dica «⌄ próxima» no pé (some em Detalhes), ↑ na primeira e Voltar → hero, arte própria por seção |
 | CB-2 Episódios e Progresso | feito | tira com o cartão 640 em foco e vizinhos 300 (a ver em P&B por shader), ←→ com mola e troca de temporada nas pontas, texto sai e entra em cascata, sinopse depois de `$motion-dwell-ms` (CB-03 → CB-02), OK pelo caminho da página; Progresso com arte em cor até a divisa e P&B no resto, % por tempo, o que falta, onde parou e a régua por episódio (Ruptura toda vista; Mentalist T1E2 começado) |
 | CB-3 Avaliações/Sobre/Elenco | feito | Avaliações: reações em pílula de vidro (a em foco abre com `anim_expande`, OK no soltar grava; sino = lembrete da agenda), média das fontes, marcas com nota no formato de cada fonte (IMDb 8,6 · RT 95% · MC 85 · TMDB 8,3) e barras crítica × público; Sobre: gêneros, sinopse, selo do provedor (ícone opaco sai como arte), classificação e ficha com ícones; Elenco: retrato 420×630, «N de M», papel, Filmografia (OK abre a pessoa) e fila de 3 |
-| CB-4 Trailers | a fazer | |
+| CB-4 Trailers | feito | fundo = miniatura grande do vídeo em foco (YouTube maxres, reserva hq); tipo, ano (`published_at` do TMDB, `extras_trailer_ano`), «N de M», nome e «Assistir com som»; fila «A seguir» com mola; ←→ apaga o aviso na hora; com o foco parado `$motion-preview-wait-ms` a prévia toca muda atrás da página (furo) com «Prévia sem som» e andamento; OK leva o mesmo vídeo à tela cheia com som sem reiniciar (`trailer_abrir` com a mesma fonte); CB-10 com saída em cascata, linha que vira barra, controles por `$motion-osd-ms`; Voltar devolve a prévia muda. Provado no Mac com `trfalso 1` no roteiro |
 | CB-5 Música | a fazer | |
 | CB-6 Resenhas/Citações/Detalhes | a fazer | |
 | CB-7 Ações do Hero e menu «…» | a fazer | |
@@ -37,6 +37,9 @@ a troca só começa com a textura nova pronta.
 - Peso 200 (sinopse 40/200) não tem arquivo de fonte: sai Regular.
 - Selo TMDB do episódio: o app não tem o arquivo da marca; sai uma pílula de vidro com «TMDB».
 - Progresso com 0 %: a divisa cai na margem e cruza o bloco «onde parou» (a prancha só tem 65 %).
+- Prévia do trailer segue o ajuste «Trailer automático» da página: desligado (como está na conta do dono), não há prévia; fica a miniatura e OK abre a tela cheia.
+- LG, Android e .tpk: a fonte tocável é a do título (Apple, IMDb, Trailerio), não a de cada cartão; só o 1º vídeo tem prévia e tela cheia no app. Nos outros fica a arte, sem aviso, e OK segue o caminho de sempre da página (navegador na LG). No .wgt cada cartão toca o próprio YouTube.
+- A miniatura do YouTube traz texto da arte (logo, selo do canal); é a regra «Trailers: a miniatura do vídeo em foco».
 - Sobre sem tagline: o app não tem o dado; a sinopse sobe para o lugar.
 - Elenco sem «N episódios»: o app não tem episódios por ator.
 - Logo com folga no arquivo (ex.: The Mentalist, aspecto 2,5) sai pequeno no cabeçalho, como já sai no hero.

@@ -4581,6 +4581,8 @@ static void detail_evento_(const SDL_Event *e) {
   // TRAILER EM TELA CHEIA come o teclado: OK pausa, Voltar fecha. O autoplay
   // no fundo nao passa por aqui — ele nao tem teclado, a pagina continua a
   // dela, e qualquer coisa que tire a pagina do topo o fecha (detail_atualizar).
+  // Cinema B: Voltar na tela cheia que saiu da previa devolve a previa muda.
+  if (cbTrVoltarCheia(e)) return;
   if (trailer_cheia() && trailer_evento(e)) return;
   // "TROCAR ARTE" COME TUDO enquanto aberta (#142): e a coisa mais recente na
   // tela, e o Voltar dela fecha so ela.
@@ -5930,7 +5932,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
                !(carro && cartao > 0.01f && ajustes_animacoes_reduzidas());
     if (!detail_assentado() || !topo) { if (!trailer_cheia()) trailerDesde = 0; }
     else if (!trailerDesde) trailerDesde = agora;
-    if (trailer_aberto() && !trailer_cheia() && !topo) trailer_fechar();
+    // A previa da secao Trailers do Cinema B toca fora do topo de proposito.
+    if (trailer_aberto() && !trailer_cheia() && !topo && !cbTrPrevia()) trailer_fechar();
     if (saindo && trailer_aberto()) trailer_fechar();
     if (!trailer_aberto() && !trailerTentado && trailerDesde && topo &&
         agora - trailerDesde >= NV_TRAILER_ESPERA_MS &&
@@ -5959,7 +5962,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // assentar (#178); na LG e no .wgt e sempre 1.
     { float alvo = (trailer_aberto() && trailer_tocando() && trailer_mostra_video()) ? 1.0f : 0.0f;
       // No cartao o bloco de texto fica: o modo cinema e da tela cheia.
-      int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f);
+      // A previa da secao Trailers do Cinema B nao esconde nada nem come tecla.
+      int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f) && !cbTrPrevia();
       trailerFade = anim_mola(trailerFade, alvo, dt, NV_MOLA_SCROLL);
       trailercinema_passo(&trailerCinema, toca, dt, ajustes_animacoes_reduzidas()); }
   }
@@ -11770,9 +11774,11 @@ static void detail_desenhar_(Uint32 agora) {
     if (trailer_mostra_video()) gfx_furo(tela);
     else gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
     { const CatItem *ct = cat_item(idx);
+      // Cinema B (CB-10): a moldura da secao Trailers, quando o video veio dela.
+      if (cbTrailerCheia()) {}
       // Hero [spec] (ZnzeM): a moldura nova, com a busca de 10 s nas dicas,
       // em todo alvo nativo (webOS incluso: a moldura mede pela tela ativa).
-      if (heroSpecAtivo()) {
+      else if (heroSpecAtivo()) {
         if (trailer_osd_visivel()) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";

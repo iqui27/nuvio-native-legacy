@@ -346,7 +346,7 @@ static int  fichaDur;
 // runtime do filme antes da ficha tecnica existir.
 static char agStatus[32], agDataProx[16], agDataUlt[16], agNomeEp[120];
 static int  agTemp, agEp;
-static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada; } trailer[EX_TRAILER_MAX];
+static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada, ano; } trailer[EX_TRAILER_MAX];
 static int  nTrailer;
 // O hero precisa de um trailer antes de a pessoa abrir a pagina de detalhe,
 // mas carregar `extras_pedir` inteiro nesse ponto faria creditos, ficha,
@@ -714,6 +714,7 @@ static void publicarTrailers(const VideoTmdb *vt, int nv, int temporada) {
     trailer[k].tipo = vt[k].tipo;
     trailer[k].oficial = vt[k].oficial;
     trailer[k].temporada = temporada;
+    trailer[k].ano = atoi(vt[k].pub);   // "2022-02-03T..." -> 2022 (0 sem data)
     snprintf(trailer[k].yt,   sizeof trailer[k].yt,   "%s", vt[k].yt);
     snprintf(trailer[k].nome, sizeof trailer[k].nome, "%s", vt[k].nome);
     snprintf(trailer[k].mini, sizeof trailer[k].mini,
@@ -2328,6 +2329,13 @@ void extras_ficha_creditos(const char *imdb, char *criador, size_t nc, char *per
   pthread_mutex_unlock(&trava);
 }
 
+int extras_trailer_ano(int i) {
+  int a;
+  pthread_mutex_lock(&trava);
+  a = (i >= 0 && i < nTrailer) ? trailer[i].ano : 0;
+  pthread_mutex_unlock(&trava);
+  return a;
+}
 int extras_trailer_metadados(int i, int *oficial, int *temporada) {
   pthread_mutex_lock(&trava);
   int tem = i>=0 && i<nTrailer;
