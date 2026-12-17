@@ -9080,14 +9080,18 @@ static int epTempResidente(int item, int temporada) {
   return c;
 }
 
+// Comparacao sem subtracao (TASK-258): temporada/episodio vem do JSON do
+// servidor sem teto — valores extremos (INT_MAX/INT_MIN) estouravam a
+// subtracao do comparador, a mesma classe do corte de temporadas (#1273).
+static int intCmp(int x, int y) { return (x > y) - (x < y); }
 static int epNumCmp(const void *a, const void *b) {
   const CatEp *x = a, *y = b;
-  return x->episodio - y->episodio;
+  return intCmp(x->episodio, y->episodio);
 }
 static int epParCmp(const void *a, const void *b) {
   const CatEp *x = a, *y = b;
-  if (x->temporada != y->temporada) return x->temporada - y->temporada;
-  return x->episodio - y->episodio;
+  if (x->temporada != y->temporada) return intCmp(x->temporada, y->temporada);
+  return intCmp(x->episodio, y->episodio);
 }
 
 static int parsearUmaTemporada(const char *corpo, int temporada, CatEp *eps, int max) {
