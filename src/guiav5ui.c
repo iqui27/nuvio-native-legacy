@@ -1,4 +1,5 @@
 /* Approved Guide v5, native renderer. No network work in drawing. */
+#include "ilha.h"
 #include "guiav5ui.h"
 #include "xtream.h"
 #include "perfis.h"
