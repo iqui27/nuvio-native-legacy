@@ -383,6 +383,10 @@ static int   audioAoCarregar = -1, legAoCarregar = -1;
 // sourceInfo com a chave de audio a lista vale como definitiva; antes disso a
 // restauracao fica pendente em vez de morrer num loadCompleted cedo.
 static int   audioInfoVisto;
+// Se o loadCompleted ja aplicou a posicao antes da lista de audio chegar, o
+// selectTrack tardio reinicia o decode e pode jogar esse ponto fora. Guarda o
+// alvo para manda-lo de novo depois da troca. `-1` = nada pendente.
+static double audioPosDepoisSeg = -1.0;
 // Definida bem abaixo; usada na leitura do sourceInfo para aplicar o idioma
 // de audio preferido assim que as faixas aparecem.
 void video_escolher_audio(int i);
@@ -884,12 +888,21 @@ static int audioRestaurarPendente(void) {
     printf("[video] audio salvo %d fora da lista nova (%d): preferencia normal\n", a + 1, nAudio);
     fflush(stdout);
     audioAoCarregar = -1;
+    audioPosDepoisSeg = -1.0;
     return -1;
   }
   audioAoCarregar = -1;
   printf("[video] audio salvo restaurado: faixa %d de %d\n", a + 1, nAudio);
   fflush(stdout);
   video_escolher_audio(a);
+  if (audioPosDepoisSeg >= 0.0) {
+    double alvo = audioPosDepoisSeg;
+    audioPosDepoisSeg = -1.0;
+    printf("[video] posicao reaplicada depois do audio tardio: %.1f s\n", alvo);
+    fflush(stdout);
+    seekAlvo = alvo;
+    seekAgora(alvo);
+  }
   return 1;
 }
 
@@ -1983,6 +1996,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         printf("[video] retomada na carga confirmada em %.1f s\n", alvo);
         fflush(stdout);
       }
+      if (audioAoCarregar >= 0) audioPosDepoisSeg = alvo;
     } else if (posAoCarregar > 1.0) {
       double alvo = posAoCarregar, entrada = dvEntradaSeg;
       posAoCarregar = 0.0;
@@ -1995,6 +2009,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         printf("[video] retomada na carga confirmada em %.1f s\n", alvo);
         fflush(stdout);
       }
+      if (audioAoCarregar >= 0) audioPosDepoisSeg = alvo;
       dvEntradaSeg = entrada;   // recarga interna: o ponto de partida nao muda
 #ifdef NV_WEBOS_HLS_TEST
       if (hlsAtivo()) { seekEm = 0; seekAgora(alvo); hls.resumeSent = 1; }
@@ -4547,7 +4562,7 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
   velEnviada = 100;   // pipeline novo nasce em 1x; video_bombear reaplica
   bufferandoDesde = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; vidAtmos = 0;
-  audioInfoVisto = 0;
+  audioInfoVisto = 0; audioPosDepoisSeg = -1.0;
   legUrlAtual[0] = 0; mkvPendente = 0;
   snprintf(vidHdr, sizeof vidHdr, "none");
   memset(&vidInfo, 0, sizeof vidInfo);
