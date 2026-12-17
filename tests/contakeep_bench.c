@@ -238,6 +238,8 @@ static int fuzz(void) {
   return 0;
 }
 
+#define CLB_TETO_TESTE_LINHAS 2001
+
 static int fallback(void) {
   char *velho = NULL, *novo = NULL;
   int esperado, ok = 1, pontos = 0;
@@ -254,6 +256,22 @@ static int fallback(void) {
              ponto, obtido, esperado);
       ok = 0;
     }
+  }
+  free(velho);
+  free(novo);
+  contalib_esquecer();
+  if (!ok) return 1;
+
+  // A linha 2001 ultrapassa o teto documentado de quatro paginas e obriga o
+  // percurso linear mesmo sem falha de malloc; a resposta continua exata.
+  velho = jsonFixo(10, 10, 900000);
+  novo = jsonFixo(CLB_TETO_TESTE_LINHAS, 10, 1000000);
+  if (!velho || !novo || semearConta(velho) != 10 ||
+      contalib_mantidos_contar(novo) != mantidosReferencia(novo)) {
+    puts("contakeep teto linear: FAIL");
+    ok = 0;
+  } else {
+    puts("contakeep teto linear: PASS 2001 linhas");
   }
   free(velho);
   free(novo);
