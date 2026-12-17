@@ -74,7 +74,7 @@
 // app assume (texto_sistema_disponivel -> 0) e o IME nao e chamado de novo.
 // O mesmo vale para o teclado que nunca aparece (180 quadros sem OSK).
 #if defined(NV_WEBOS) || defined(NV_TEXTO_SDL_TESTE)
-static sigjmp_buf saltaIme;
+static __thread sigjmp_buf saltaIme;
 // Armado POR FIO: um sinal em outro fio nunca pode saltar para a pilha deste
 // fio (o saltaIme e daqui); a falha alheia cai no tratador anterior (queda.c).
 static __thread volatile sig_atomic_t imeArmado;
@@ -105,12 +105,15 @@ static void notaQueda(void) {
 // O timeout de 180 quadros so condena o IME no webOS 26 (onde ele morre de
 // verdade). Nas versoes antigas o teclado pode so demorar: a sessao cai para
 // o teclado do app desta vez, mas TS_TECLADO volta a ser oferecido depois.
+// webOS 26 aparece como 11.x no nyx/os_info (webOS TV 11.1, relato da #642)
+// ou como o numero de marketing 26. O 25/10.x e mais antigo nao entra.
+static int imeSemOskMajorMata(int v) { return v == 11 || v >= 26; }
 static int imeSemOskMata(void) {
 #ifdef NV_TEXTO_SDL_TESTE
   extern int texto_teste_webos_major(void);
-  return texto_teste_webos_major() >= 26;
+  return imeSemOskMajorMata(texto_teste_webos_major());
 #else
-  return nv_webos_major() >= 26;
+  return imeSemOskMajorMata(nv_webos_major());
 #endif
 }
 static int sdlImeVazio(void (*fn)(void)) {
