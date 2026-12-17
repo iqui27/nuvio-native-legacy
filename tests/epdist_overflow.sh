@@ -8,10 +8,31 @@ set -eu
 cd "$(dirname "$0")/.."
 DIR=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-epdist.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
+# SDL/GLES entram apenas por descoberta.c -> ajustes.h, que este harness nao
+# usa em runtime. O runner portatil nao instala esses dev packages (e o
+# -I/opt/homebrew/include abaixo so existe no Mac); os cabecalhos minimos
+# preservam o teste de distribuicao sem fingir validacao de UI — mesmo
+# padrao do hist_semlogin.sh.
+mkdir -p "$DIR/include/SDL2"
+cat > "$DIR/include/SDL2/SDL_stdinc.h" <<'SDL'
+#include <stdint.h>
+typedef uint32_t Uint32;
+typedef uint64_t Uint64;
+typedef int32_t Sint32;
+typedef int64_t Sint64;
+typedef uint8_t Uint8;
+SDL
+cat > "$DIR/include/SDL2/SDL.h" <<'SDL'
+#include <SDL2/SDL_stdinc.h>
+typedef union SDL_Event SDL_Event;
+typedef struct SDL_Surface SDL_Surface;
+void SDL_Delay(Uint32);
+Uint64 SDL_GetTicks(void);
+SDL
 flags=(-ffunction-sections -fdata-sections)
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip); else flags+=(-Wl,--gc-sections); fi
 if [ "${SANITIZE:-1}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all); fi
-cc -O1 -g -std=gnu11 -w -Isrc -I/opt/homebrew/include \
+cc -O1 -g -std=gnu11 -w -Isrc -I"$DIR/include" -I/opt/homebrew/include \
   tests/epdist_overflow.c -lz -lm -lpthread \
   "${flags[@]}" -o "$DIR/teste"
 ASAN_OPTIONS=detect_leaks=0 "$DIR/teste"
