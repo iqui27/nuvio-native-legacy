@@ -47,10 +47,21 @@ static int ocultarUmLista(const char *id, long long ms) {
 // O app chama salvos_remover_remoto ao tirar um titulo do snapshot; aqui a
 // chamada e contada para provar quando o espelho local e poupado.
 static int removidosSalvos, removeuTituloAntigo;
+#define REMOVIDOS_TESTE_MAX 1024
+static char removidosTeste[REMOVIDOS_TESTE_MAX][24];
 void salvos_remover_remoto(const char *id) {
+  if (removidosSalvos < REMOVIDOS_TESTE_MAX)
+    snprintf(removidosTeste[removidosSalvos], sizeof removidosTeste[removidosSalvos], "%s", id);
   removidosSalvos++;
   if (!strcmp(id, "tt1000000")) removeuTituloAntigo++;
 }
+// Introspecao para benchmarks diferenciais que compilam este fixture com o
+// main renomeado; os testes acima continuam usando so os contadores estaticos.
+int testSalvosRemovidosN(void) { return removidosSalvos; }
+const char *testSalvosRemovido(int i) {
+  return i >= 0 && i < removidosSalvos && i < REMOVIDOS_TESTE_MAX ? removidosTeste[i] : "";
+}
+void testSalvosRemovidosZerar(void) { removidosSalvos = 0; removeuTituloAntigo = 0; }
 static int falhas;
 
 static void confere(const char *o_que, int obtido, int esperado) {
