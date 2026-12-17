@@ -2645,8 +2645,11 @@ static void aoHubScreensaverApp(const char *p, void *u) {
 static void protegerScreensaver(void) {
   unsigned g;
   int codigo = 0;
-  if (__atomic_load_n(&protetorLigado, __ATOMIC_ACQUIRE) ||
-      __atomic_load_n(&protetorPendente, __ATOMIC_ACQUIRE)) return;
+  /* Pendencia primeiro: a confirmacao grava ligado=1 antes de pendente=0.
+   * Ler ligado antes podia atravessar esse par exato e cancelar uma assinatura
+   * que acabava de ficar valida. */
+  if (__atomic_load_n(&protetorPendente, __ATOMIC_ACQUIRE) ||
+      __atomic_load_n(&protetorLigado, __ATOMIC_ACQUIRE)) return;
   if (!ligado || __atomic_load_n(&encerrando, __ATOMIC_ACQUIRE)) return;
   if (!lsreg_pode_tentar(&protetorReg, SDL_GetTicks(), 1)) return;
   nv_lunaapp_cancelar_assinatura();   // tentativa recusada/velha nao segue no servico
