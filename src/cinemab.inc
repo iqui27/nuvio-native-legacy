@@ -2812,8 +2812,8 @@ static void cbDesenhar(void) {
   }
   cbLogo(a * (1.0f - colListaEntrada));
   cbMenu(a * (1.0f - colListaEntrada), dt);
-  // Colecao com o trilho Mais como este no pe (CF-12): o trilho ja diz o que vem.
-  if (!(s == CB_COL && extras_n_relacionados() > 0)) cbDica(cbProximaNome(), a);
+  // Colecao ou Elenco com o trilho Mais como este no pe (CF-12, CS-07): o trilho ja diz o que vem.
+  if (!cbRelHost(s)) cbDica(cbProximaNome(), a);
 }
 
 // ---- teclas -----------------------------------------------------------------
