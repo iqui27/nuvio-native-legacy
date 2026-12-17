@@ -1,4 +1,5 @@
 #include "trailer.h"
+#include "tick32.h"
 #include "plrui.h"
 #include "text.h"
 #include "layout.h"
@@ -482,9 +483,12 @@ static void nativoAplicar(void) {
 #endif
     if (!reaplicarAte) { reaplicarAte = SDL_GetTicks() + 6000; reaplicarEm = SDL_GetTicks() + 1500; }
   }
-  if (reaplicarAte && SDL_GetTicks() >= reaplicarEm) {
-    if (SDL_GetTicks() >= reaplicarAte) reaplicarAte = 0;
-    else { reaplicarEm = SDL_GetTicks() + 1500; video_recorte_reaplicar(); }
+  if (reaplicarAte) {
+    Uint32 agoraTick = SDL_GetTicks();
+    if (nv_tick32_venceu(agoraTick, reaplicarEm)) {
+      if (nv_tick32_venceu(agoraTick, reaplicarAte)) reaplicarAte = 0;
+      else { reaplicarEm = agoraTick + 1500; video_recorte_reaplicar(); }
+    }
   }
 }
 #endif

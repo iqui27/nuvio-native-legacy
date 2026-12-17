@@ -1,4 +1,5 @@
 #include "tex_cache.h"
+#include "tick32.h"
 #include "marco.h"
 #include "gif.h"
 #include <dirent.h>
@@ -4275,7 +4276,7 @@ static GLuint tex_obter_limite(const char *caminho, int limite, int urgente,
     // `< 4` e nao `< 3`: quatro tentativas no total, que e o que a tabela de
     // recuo sempre descreveu. O prazo de 60 s deixa de ser codigo morto e o
     // slot volta a ser reciclavel.
-    if (itens[i].falhas < 4 && SDL_GetTicks() >= itens[i].tentarEm) {
+    if (itens[i].falhas < 4 && nv_tick32_venceu(SDL_GetTicks(), itens[i].tentarEm)) {
       itens[i].estado = PENDENTE;
       itens[i].uso = ++relogio;
       if (itens[i].localDireto) {

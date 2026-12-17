@@ -19,6 +19,7 @@
 #include "horafmt.h"
 #include "app_id.h"
 #include "atualizacao.h"
+#include "tick32.h"
 #include "ilha.h"
 #include "dados.h"
 #include "rede.h"
@@ -823,7 +824,7 @@ static int fioInstalar(void *arg) {
   // Teto de 8 minutos: sao ~36 MB numa TV, e passar disso e sinal de que a
   // resposta nao vem mais. Sem teto o fio ficaria vivo para sempre.
   { Uint32 ate = SDL_GetTicks() + 8 * 60 * 1000;
-    while (SDL_GetTicks() < ate) {
+    while (!nv_tick32_venceu(SDL_GetTicks(), ate)) {
       FILE *f = fopen(AT_LOG_INST, "rb");
       SDL_Delay(300);
       if (!f) continue;
