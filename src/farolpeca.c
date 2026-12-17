@@ -186,7 +186,9 @@ static int fp_arr_prox(FpIt *it, const char **vi, const char **vf) {
 // fechado com o delimitador certo. A semantica (chaves, tipos,
 // duplicatas) fica para a leitura por esquema.
 static int fp_json_ok(const char *p, const char *fim) {
-  unsigned char ctx[FAROL_CENA_MAX / 8];   // um bit por nivel aberto
+  // Zerado: ler lixo de pilha antes de escrever o bit do nivel e UB mesmo
+  // quando so o bit-alvo importa (clang --analyze, core.uninitialized).
+  unsigned char ctx[FAROL_CENA_MAX / 8] = {0};   // um bit por nivel aberto
   int dep = 0;
   int est = 0;   // 0 valor; 1 chave ou '}'; 2 elemento ou ']';
                  // 3 depois de valor; 4 chave depois de ','

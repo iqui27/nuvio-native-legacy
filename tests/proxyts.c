@@ -151,6 +151,20 @@ int main(void) {
   free(b);
   proxyts_parar();
 
+  // TS CONTINUO de addon com cabecalho: o vetor "Nome: valor" tem de atravessar
+  // o pxTs inteiro — sonda, resolucao de redirect e cada reconexao do fluxo —
+  // ou o CDN falso responde 403 e o player cairia no 302 direto.
+  assert(proxyts_url("http://127.0.0.1:8765/addon/ts.ts", url, sizeof url));
+  n = baixar(url, 8, &b, cab, sizeof cab);
+  OK(strstr(cab, "200 OK") && strstr(cab, "video/mp2t") && !strstr(cab, "Content-Length"),
+     "TS continuo com cabecalho: 200 video/mp2t (retransmitido, sem 302)");
+  OK(!proxyts_redirecionou(), "TS continuo com cabecalho: nao redirecionou");
+  OK(n > 3000000 && n > 376 && b[0] == 0x47 && b[188] == 0x47,
+     "TS continuo com cabecalho: fluxo alinhado passa de uma passagem");
+  free(b);
+  proxyts_parar();
+  proxyts_definir_cabecalhos("");
+
   // VOD (#1087): playlist com ENDLIST vai inteira, do comeco, e a sessao tem
   // duracao e deslocamento zero. O fim da playlist e o fim do fluxo: o curl
   // termina antes do --max-time.

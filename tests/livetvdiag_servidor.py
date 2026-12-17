@@ -71,6 +71,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
                 self.wfile.write(corpo); return
             if p.startswith('/addon/v/seg'): return mandar(self, os.path.join(DIR, 'hls', p[len('/addon/v/'):]), 'video/mp2t')
+            if p == '/addon/ts.ts': return mandar(self, os.path.join(DIR, 'h264.ts'), 'video/mp2t')
         # VOD (#1087): playlists COM ENDLIST. /vod.m3u8 em claro, /vodc.m3u8
         # com AES-128 (os segmentos de hls/ nao sao cifrados — os cifrados
         # ficam em hlsc/), /vodsep/master.m3u8 com o audio em playlist

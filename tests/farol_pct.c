@@ -45,6 +45,31 @@ int main(void) {
     CHECK(fp_modelo_args(FP_MODELOS[i].lit) <= FAROL_ARGS);
   }
   printf("farol_pct: %zu frases conferidas\n", (size_t)FP_MODELOS_N);
+
+  // fp_json_ok: o bit por nivel (0 = '{', 1 = '[') tem de reconhecer
+  // aninhamento alternado profundo e recusar delimitador trocado. Antes do
+  // contexto zerado, a leitura de lixo de pilha era UB (clang --analyze).
+  {
+    static char bom[4096], mau[4096];
+    size_t nb = 0, nm = 0;
+    int niveis = 300;
+    for (int i = 0; i < niveis; i++) {
+      memcpy(bom + nb, "{\"a\":[", 6); nb += 6;
+      memcpy(mau + nm, "{\"a\":[", 6); nm += 6;
+    }
+    bom[nb++] = '1'; mau[nm++] = '1';
+    for (int i = 0; i < niveis; i++) {
+      memcpy(bom + nb, "]}", 2); nb += 2;
+      // fecha na ordem invertida: '}' onde devia ser ']' e vice-versa
+      memcpy(mau + nm, "}]", 2); nm += 2;
+    }
+    bom[nb] = 0; mau[nm] = 0;
+    CHECK(fp_json_ok(bom, bom + nb) == 1);
+    CHECK(fp_json_ok(mau, mau + nm) == 0);
+    CHECK(fp_json_ok(bom, bom + nb - 1) == 0);   // truncado: falta um '}'
+    printf("farol_pct: fp_json_ok profundo (%d niveis) ok\n", niveis);
+  }
+
   if (t_falhas) { printf("farol_pct: %d FALHAS\n", t_falhas); return 1; }
   printf("farol_pct: tudo ok\n");
   return 0;
