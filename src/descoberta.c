@@ -7637,10 +7637,12 @@ static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin
                              const char *logo, int titMudou, int sinMudou,
                              int logoMudou) {
   char tituloF[160], sinopseF[900], logoF[512], fundoF[512];
-  int i, vaga = -1, tinha = 0, igual;
+  int i, vaga = -1, achou = 0, tinha = 0, igual;
   pthread_mutex_lock(&locTrava);
   for (i = 0; i < LOC_N; i++)
-    if (!strcmp(locCache[i].chave, chave)) { vaga = i; tinha = locCache[i].ok; break; }
+    if (!strcmp(locCache[i].chave, chave)) {
+      vaga = i; achou = 1; tinha = locCache[i].ok; break;
+    }
   if (vaga < 0) { vaga = locProx; locProx = (locProx + 1) % LOC_N; }
   if (tinha) {
     snprintf(tituloF, sizeof tituloF, "%s",
@@ -7667,7 +7669,11 @@ static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin
     snprintf(locCache[vaga].logo, sizeof locCache[vaga].logo, "%s", logoF);
     snprintf(locCache[vaga].fundo, sizeof locCache[vaga].fundo, "%s", fundoF);
     locCache[vaga].ok = 1;
-    locCache[vaga].doDisco = 0;
+    // Entrada criada pela ficha e parcial (sem a arte completa do addon do
+    // Continuar): vale para pintar no arranque, mas a rede ainda refaz uma vez
+    // como se tivesse vindo do disco. Entrada ja resolvida pela rede conserva
+    // o selo dela.
+    locCache[vaga].doDisco = achou ? locCache[vaga].doDisco : 1;
     locCache[vaga].quando = (long)time(NULL);
   }
   pthread_mutex_unlock(&locTrava);

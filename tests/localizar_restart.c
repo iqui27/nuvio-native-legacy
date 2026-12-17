@@ -87,7 +87,8 @@ int main(void) {
   addonTipo = "/movie/";
   addonResp = "{\"meta\":{\"id\":\"tt0111161\",\"type\":\"movie\","
               "\"name\":\"فيلم الإضافة\",\"description\":\"وصف الإضافة.\","
-              "\"logo\":\"https://img.test/addon-ar-logo.png\",\"videos\":[]}}";
+              "\"logo\":\"https://img.test/addon-ar-logo.png\","
+              "\"background\":\"https://img.test/addon-fundo.jpg\",\"videos\":[]}}";
   memset(&original, 0, sizeof original);
   snprintf(original.imdb, sizeof original.imdb, "tt0111161");
   snprintf(original.tipo, sizeof original.tipo, "movie");
@@ -97,6 +98,13 @@ int main(void) {
   abrir();
   assert(!strcmp(cat_item(0)->titulo, "فيلم الإضافة"));
   assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة."));
+  // Na MESMA sessao a entrada criada pela ficha nao finge ser a resposta
+  // completa do Continuar: a proxima localizacao ainda busca a arte do addon.
+  { char lt[160], ls[900], ll[512], lf[512];
+    nPedidos = 0;
+    assert(localizarTexto("movie", "tt0111161", lt, sizeof lt, ls, sizeof ls,
+                          ll, sizeof ll, lf, sizeof lf));
+    assert(!strcmp(lf, "https://img.test/addon-fundo.jpg")); }
   limparLoc();
   nPedidos = 0;
   cat_definir_tudo(&original, 1, NULL, 0);
