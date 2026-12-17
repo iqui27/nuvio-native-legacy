@@ -63,6 +63,7 @@ PORTABLE_C_TESTS = [
     ("test-parsers-adversarial", "tests/parsers_adversarial.sh"),
     ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
     ("test-hist-semlogin", "tests/hist_semlogin.sh"),
+    ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [

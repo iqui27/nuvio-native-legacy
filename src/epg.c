@@ -31,6 +31,7 @@
 #include "perfisessao.h"
 #include "iptvid.h"
 #include <stdatomic.h>
+#include <stdint.h>
 #include "xmltv.h"
 #include "rede.h"
 #include "dados.h"
@@ -945,28 +946,45 @@ static void hashUrl(const char *u, char *dst, size_t tam) {
   snprintf(dst, tam, "%016llx", h);
 }
 
-// Monta a copia interna (com os vetores ordenados e sem repeticao).
-static void extraMontar(EpgExtraInt *e, const char *chave, const char *url,
-                        const char *const *ids, int nIds, const char *const *nomes, int nNomes) {
+// Monta a copia interna (com os vetores ordenados e sem repeticao). O filtro
+// e atomico: sem memoria para qualquer pedaco, a fonte inteira fica de fora.
+// Aceitar tudo por um filtro incompleto faria a carga crescer justo no OOM; um
+// vetor com buraco NULL derrubaria o bsearch da filtragem.
+static int extraMontar(EpgExtraInt *e, const char *chave, const char *url,
+                       const char *const *ids, int nIds, const char *const *nomes, int nNomes) {
   int i, w;
   memset(e, 0, sizeof *e);
   snprintf(e->chave, sizeof e->chave, "%s", chave ? chave : "");
   e->url = strdup(url ? url : "");
-  if (nIds > 0 && (e->ids = malloc(sizeof(char *) * (size_t)nIds)) != NULL)
+  if (!e->url) goto falha;
+  if (nIds > 0) {
+    if ((size_t)nIds > SIZE_MAX / sizeof(char *)) goto falha;
+    e->ids = malloc(sizeof(char *) * (size_t)nIds);
+    if (!e->ids) goto falha;
     for (i = 0; i < nIds; i++)
       if (ids[i] && ids[i][0]) {
         char low[160];
         minusc(ids[i], low, sizeof low);
-        if ((e->ids[e->nIds] = strdup(low)) != NULL) e->nIds++;
+        e->ids[e->nIds] = strdup(low);
+        if (!e->ids[e->nIds]) goto falha;
+        e->nIds++;
       }
-  if (nNomes > 0 && (e->nomes = malloc(sizeof(char *) * (size_t)nNomes * 2)) != NULL)
+  }
+  if (nNomes > 0) {
+    if ((size_t)nNomes > SIZE_MAX / (2 * sizeof(char *))) goto falha;
+    e->nomes = malloc((size_t)nNomes * 2 * sizeof(char *));
+    if (!e->nomes) goto falha;
     for (i = 0; i < nNomes; i++) {
       char k[96]; int curta;
       if (!nomes[i] || !nomes[i][0]) continue;
       for (curta = 0; curta < 2; curta++)
-        if (normChave(nomes[i], k, sizeof k, curta, NULL, 0) && k[0] &&
-            (e->nomes[e->nNomes] = strdup(k)) != NULL) e->nNomes++;
+        if (normChave(nomes[i], k, sizeof k, curta, NULL, 0) && k[0]) {
+          e->nomes[e->nNomes] = strdup(k);
+          if (!e->nomes[e->nNomes]) goto falha;
+          e->nNomes++;
+        }
     }
+  }
   if (e->nIds) qsort(e->ids, (size_t)e->nIds, sizeof(char *), cmpStr);
   if (e->nNomes) qsort(e->nomes, (size_t)e->nNomes, sizeof(char *), cmpStr);
   for (i = 1, w = e->nIds ? 1 : 0; i < e->nIds; i++)
@@ -978,6 +996,47 @@ static void extraMontar(EpgExtraInt *e, const char *chave, const char *url,
   e->hFiltro = 2166136261UL;
   for (i = 0; i < e->nIds; i++) e->hFiltro = hashTexto(e->hFiltro, e->ids[i]);
   for (i = 0; i < e->nNomes; i++) e->hFiltro = hashTexto(e->hFiltro, e->nomes[i]);
+  return 1;
+falha:
+  extraSoltar(e);
+  return 0;
+}
+
+// Copia profunda dos vetores ja normalizados, mantendo o hash calculado quando
+// o filtro entrou. Como em extraMontar, qualquer falha descarta a fonte inteira.
+static int extraCopiar(EpgExtraInt *e, const EpgExtraInt *fonte) {
+  int i;
+  memset(e, 0, sizeof *e);
+  snprintf(e->chave, sizeof e->chave, "%.23s", fonte->chave);
+  e->url = strdup(fonte->url ? fonte->url : "");
+  if (!e->url) goto falha;
+  if (fonte->nIds > 0) {
+    if ((size_t)fonte->nIds > SIZE_MAX / sizeof(char *)) goto falha;
+    e->ids = malloc(sizeof(char *) * (size_t)fonte->nIds);
+    if (!e->ids) goto falha;
+    for (i = 0; i < fonte->nIds; i++) {
+      if (!fonte->ids[i]) goto falha;
+      e->ids[e->nIds] = strdup(fonte->ids[i]);
+      if (!e->ids[e->nIds]) goto falha;
+      e->nIds++;
+    }
+  }
+  if (fonte->nNomes > 0) {
+    if ((size_t)fonte->nNomes > SIZE_MAX / sizeof(char *)) goto falha;
+    e->nomes = malloc(sizeof(char *) * (size_t)fonte->nNomes);
+    if (!e->nomes) goto falha;
+    for (i = 0; i < fonte->nNomes; i++) {
+      if (!fonte->nomes[i]) goto falha;
+      e->nomes[e->nNomes] = strdup(fonte->nomes[i]);
+      if (!e->nomes[e->nNomes]) goto falha;
+      e->nNomes++;
+    }
+  }
+  e->hFiltro = fonte->hFiltro;
+  return 1;
+falha:
+  extraSoltar(e);
+  return 0;
 }
 
 void epg_extras_definir(const EpgExtra *v, int n) {
@@ -986,7 +1045,7 @@ void epg_extras_definir(const EpgExtra *v, int n) {
   if (n > EPG_MAX_EXTRAS) n = EPG_MAX_EXTRAS;
   for (i = 0; i < n; i++)
     if (v[i].url && v[i].url[0])
-      extraMontar(&novo[k++], v[i].chave, v[i].url, v[i].ids, v[i].nIds, v[i].nomes, v[i].nNomes);
+      if (extraMontar(&novo[k], v[i].chave, v[i].url, v[i].ids, v[i].nIds, v[i].nomes, v[i].nNomes)) k++;
   pthread_mutex_lock(&trava);
   mudou = k != nExtras;
   for (i = 0; !mudou && i < k; i++)
@@ -1218,28 +1277,20 @@ static void *fioEpg(void *u) {
     for (nArq = 0; nArq < nFontesArq; nArq++) snprintf(arq[nArq], sizeof arq[0], "%s", fontesArq[nArq]);
   }
   // Copia profunda: o fio do guia pode trocar a lista durante a carga.
-  for (i = 0; i < nExtras && nx < EPG_MAX_EXTRAS; i++) {
-    const char **ids = (const char **)extras[i].ids, **nms = (const char **)extras[i].nomes;
-    extraMontar(&copia[nx++], extras[i].chave, extras[i].url, NULL, 0, NULL, 0);
-    // os vetores ja estao normalizados: copia direta
-    copia[nx - 1].ids = malloc(sizeof(char *) * (size_t)(extras[i].nIds ? extras[i].nIds : 1));
-    copia[nx - 1].nomes = malloc(sizeof(char *) * (size_t)(extras[i].nNomes ? extras[i].nNomes : 1));
-    if (copia[nx - 1].ids) { int k; for (k = 0; k < extras[i].nIds; k++) copia[nx - 1].ids[copia[nx - 1].nIds++] = strdup(ids[k]); }
-    if (copia[nx - 1].nomes) { int k; for (k = 0; k < extras[i].nNomes; k++) copia[nx - 1].nomes[copia[nx - 1].nNomes++] = strdup(nms[k]); }
-    copia[nx - 1].hFiltro = extras[i].hFiltro;
-  }
+  for (i = 0; i < nExtras && nx < EPG_MAX_EXTRAS; i++)
+    if (extraCopiar(&copia[nx], &extras[i])) nx++;
   if (legadoUrl[0] && nx < EPG_MAX_EXTRAS) {
     int k, tem = 0;
     for (k = 0; k < nx; k++) if (!strcmp(copia[k].chave, "xt")) tem = 1;
     if (!tem) {
       const char **ids = malloc(sizeof(char *) * (size_t)(nLegadoIds ? nLegadoIds : 1));
       if (ids) for (k = 0; k < nLegadoIds; k++) ids[k] = legadoIds[k];
-      extraMontar(&copia[nx++], "xt", legadoUrl, ids, ids ? nLegadoIds : 0, NULL, 0);
+      if (extraMontar(&copia[nx], "xt", legadoUrl, ids, ids ? nLegadoIds : 0, NULL, 0)) nx++;
       free(ids);
     }
   }
   if (legadoM3uUrl[0] && nx < EPG_MAX_EXTRAS)
-    extraMontar(&copia[nx++], "ma00000000", legadoM3uUrl, NULL, 0, NULL, 0);
+    if (extraMontar(&copia[nx], "ma00000000", legadoM3uUrl, NULL, 0, NULL, 0)) nx++;
   for (i = 0; i < nx; i++) {
     char janela[16];
     // O hash cobre a janela efetiva completa (passado + futuro) e o perfil:
