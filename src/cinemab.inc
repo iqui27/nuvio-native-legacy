@@ -28,11 +28,15 @@
 #define NV_MOTION_OSD_MS 2500
 #endif
 
-enum { CB_EPI, CB_PROG, CB_AVAL, CB_SOBRE, CB_ELENCO, CB_TRAIL, CB_MUSICA, CB_RESEN, CB_CIT,
+enum { CB_EPI, CB_PROG, CB_AVAL, CB_SOBRE, CB_ELENCO, CB_COL, CB_TRAIL, CB_MUSICA, CB_RESEN, CB_CIT,
        CB_DET, CB_NSEC };
 static const char *const CB_NOME[CB_NSEC] = {
-  "Episódios", "Progresso", "Avaliações", "Sobre", "Elenco", "Trailers", "Música",
+  "Episódios", "Progresso", "Avaliações", "Sobre", "Elenco", "Coleção", "Trailers", "Música",
   "Resenhas", "Citações", "Detalhes" };
+static int parteAtualColecao(void);
+static const char *cbUrlTam(const char *u, const char *tam);
+static float cbAcao(float x, float y, const char *ico, const char *rot, int foco, float esc, float a);
+static void cartazColecao(GfxRect r, const char *po, float a);
 
 // ---- medidas das pranchas (CB-02 a7mk1, CB-18 I8mxJ) ----------------------
 #define CB_MARGEM      120.0f
@@ -104,6 +108,8 @@ static int cbTem(int s) {
     case CB_AVAL:   return 1;
     case CB_SOBRE:  { const char *s0 = sinopseDe(idx); return s0 && s0[0]; }
     case CB_ELENCO: return ci->nElenco > 0;
+    // Filme numa colecao com mais de uma parte (CF-12; SEC_COLECAO).
+    case CB_COL:    return !ehSerie() && extras_n_colecao() > 1 && !extras_colecao_do_autor();
     case CB_TRAIL:  return extras_n_trailers() > 0;
     case CB_MUSICA: return secaoN(SEC_MUSICAS) > 0;
     case CB_RESEN:  return extras_n_comentarios() > 0;
@@ -160,6 +166,10 @@ static const char *cbArteUrl(int s) {
     case CB_EPI:    { const char *u = cbArteEpisodio(); return u ? u : hero; }
     case CB_TRAIL:  { const char *u = cbArteTrailer(); return u ? u : hero; }
     case CB_MUSICA: return NULL;
+    case CB_COL: {  // o fundo da propria colecao; sem ele, o proximo da fila
+      const char *u = extras_colecao_fundo();
+      if (u && u[0]) return cbUrlTam(u, "w1280");
+      ordem = 6; break; }
     case CB_AVAL:   ordem = 0; break;
     case CB_SOBRE:  ordem = 1; break;
     case CB_ELENCO: ordem = 2; break;
@@ -258,6 +268,7 @@ static void cbVeus(int s, float a) {
     case CB_RESEN:  cbDegrade(&CB_V_RESEN, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
     case CB_SOBRE:  cbDegrade(&CB_V_SOBRE, 0, a); cbDegrade(&CB_H_SOBRE, 1, a); break;
     case CB_ELENCO: cbDegrade(&CB_V_ELENCO, 0, a); break;
+    case CB_COL:    cbDegrade(&CB_V_AVAL, 0, a); cbDegrade(&CB_H_SOBRE, 1, a); break;
     case CB_MUSICA: cbDegrade(&CB_V_MUS, 0, a); cbDegrade(&CB_H_MUS, 1, a); break;
     case CB_CIT:    cbDegrade(&CB_V_AVAL, 0, a); cbDegrade(&CB_H_CIT, 1, a); break;
     case CB_DET:    cbDegrade(&CB_V_DET, 0, a); cbDegrade(&CB_H_DET, 1, a); break;
@@ -1128,8 +1139,9 @@ static void cbAvaliacoes(float a, float t) {
       x += cbSep(TXT_CB_26B, x, y, a);
     }
   }
-  if (nota > 0) snprintf(est, sizeof est, i18n("sua reação: %s"), i18n(CB_REA_ROT[dethero_nota_item(nota)]));
-  else snprintf(est, sizeof est, "%s", i18n("você ainda não avaliou"));
+  // Abrindo a linha (filme, sem nota de episodio: CF-03) o estado vai em maiuscula.
+  if (nota > 0) snprintf(est, sizeof est, i18n(x <= 120.5f ? "Sua reação: %s" : "sua reação: %s"), i18n(CB_REA_ROT[dethero_nota_item(nota)]));
+  else snprintf(est, sizeof est, "%s", i18n(x <= 120.5f ? "Você ainda não avaliou" : "você ainda não avaliou"));
   cbTexto(TXT_CB_26B, est, NV_C_GLASS_FG_88, x, y, a);
   cbTexto(TXT_CB_68B, i18n("O que você achou?"), NV_C_GLASS_FG, 120.0f, 727.0f, a);
   // Reacoes: o focado abre (largura primeiro, rotulo depois: anim_expande).
@@ -1229,11 +1241,58 @@ static void cbAvaliacoes(float a, float t) {
 // Coluna de leitura: generos, a sinopse inteira, rede e classificacao, e a
 // equipe (criacao, direcao, musica, exibicao). Sem foco proprio: e leitura.
 // O app nao tem a frase da serie (tagline do TMDB): sem ela, a sinopse sobe.
+// "5 de out. de 2017": a data curta do Cinema B (CF-04, CF-19).
+static void cbDataCurta(const char *iso, char *dst, size_t n) {
+  static const char *const MES[12] = { "jan.", "fev.", "mar.", "abr.", "maio", "jun.",
+                                       "jul.", "ago.", "set.", "out.", "nov.", "dez." };
+  int ano = 0, mes = 0, dia = 0;
+  dst[0] = 0;
+  if (!iso || sscanf(iso, "%d-%d-%d", &ano, &mes, &dia) < 1 || ano <= 0) return;
+  if (mes >= 1 && mes <= 12 && dia >= 1) snprintf(dst, n, i18n("%d de %s de %d"), dia, i18n(MES[mes - 1]), ano);
+  else snprintf(dst, n, "%d", ano);
+}
+static void cbSobreLinha(const char *ico, const char *rot, const char *val, float *y, float a) {
+  TxtLinha l;
+  cbIcone(ico, 120.0f, *y + 2.0f, 32.0f, NV_C_GLASS_FG_62, a);
+  cbTexto(TXT_CB_28M, i18n(rot), NV_C_GLASS_FG_62, 168.0f, *y + 2.0f, a);
+  l = txt_linha_corta_bruta(TXT_CB_28B, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 816.0f);
+  txt_desenhar_alpha(l, 324.0f, *y + 2.0f, a);
+  *y += 50.0f;
+}
+// Filme (CF-04): Direcao, Roteiro, Musica e Estreia com a duracao e a
+// classificacao no selo de contorno.
+static void cbSobreFilme(const CatItem *ci, float y, const char *musAlbum, float a) {
+  const char *mus = extras_ficha_musica()[0] ? extras_ficha_musica() : musAlbum;
+  char dt[48], dur[32];
+  if (ci->direcao[0]) cbSobreLinha("aj_clapperboard", "Direção", ci->direcao, &y, a);
+  if (extras_ficha_roteiro()[0]) cbSobreLinha("aj_pencil", "Roteiro", extras_ficha_roteiro(), &y, a);
+  if (mus && mus[0]) cbSobreLinha("aj_music", "Música", mus, &y, a);
+  cbDataCurta(extras_ficha_lancamento(), dt, sizeof dt);
+  if (!dt[0] && strlen(ci->meta) >= 4 && strspn(ci->meta, "0123456789") == 4) snprintf(dt, sizeof dt, "%.4s", ci->meta);
+  dur[0] = 0;
+  if (filmeMinTotal() > 0) duracaoEspacada(filmeMinTotal(), dur, sizeof dur);
+  if (dt[0] || dur[0]) {
+    const char *cl = extras_ficha_classificacao()[0] ? extras_ficha_classificacao() : ci->classificacao;
+    float x = 324.0f;
+    cbIcone("aj_calendar", 120.0f, y + 2.0f, 32.0f, NV_C_GLASS_FG_62, a);
+    cbTexto(TXT_CB_28M, i18n("Estreia"), NV_C_GLASS_FG_62, 168.0f, y + 2.0f, a);
+    if (dt[0]) x += cbTexto(TXT_CB_28B, dt, NV_C_GLASS_FG, x, y + 2.0f, a);
+    if (dt[0] && dur[0]) x += cbSep(TXT_CB_28B, x, y + 2.0f, a);
+    if (dur[0]) x += cbTexto(TXT_CB_28B, dur, NV_C_GLASS_FG, x, y + 2.0f, a);
+    if (cl && cl[0]) {
+      float w = cbTextoLarg(TXT_CB_26X, cl) + 17.0f;
+      GfxRect b = { x + 18.0f, y - 2.0f, w < 44.0f ? 44.0f : w, 42.0f };
+      gfx_anel(b, (float)NV_R_BADGE / b.h, 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG_88), a);
+      cbTexto(TXT_CB_26X, cl, NV_C_GLASS_FG, b.x + (b.w - cbTextoLarg(TXT_CB_26X, cl)) * 0.5f, y + 3.0f, a);
+    }
+  }
+}
 static void cbSobre(float a) {
   const CatItem *ci = cat_item(idx);
   char gen[200], criador[192] = "", periodo[24] = "";
   const char *sin = sinopseDe(idx);
-  float y = 167.0f;
+  float y = ehSerie() ? 167.0f : 212.0f, larg = ehSerie() ? 820.0f : 1080.0f;
+  const char *frase = extras_ficha_frase();
   static MusAlbum mus;
   if (!ci) return;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL, *ini = g ? g : "";
@@ -1249,12 +1308,21 @@ static void cbSobre(float a) {
     }
     snprintf(gen, sizeof gen, "%s", ini); }
   if (gen[0]) { cbTexto(TXT_CB_28B, gen, NV_C_GLASS_FG_88, 120.0f, y, a); y += 46.0f; }
+  // A frase do titulo (tagline do TMDB): 68 na serie (CB-06), 40 corrida no
+  // filme (CF-04), que tem a coluna larga.
+  if (frase && frase[0]) {
+    TxtLinha l = txt_linha_corta_bruta(ehSerie() ? TXT_CB_68B : TXT_CB_40B, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                       ehSerie() ? 820.0f : 1400.0f);
+    txt_desenhar_alpha(l, 120.0f, y, a);
+    y += ehSerie() ? 81.0f : 72.0f;
+  }
   if (sin && sin[0]) {
-    float h = txt_bloco_corta_bruto(TXT_CB_34R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 12.0f, 820.0f, 46.0f, a, 6);
+    float h = txt_bloco_corta_bruto(TXT_CB_34R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 12.0f, larg, 46.0f, a, 6);
     y += 12.0f + h + 15.0f;
   }
-  // Rede (a marca em tinta escura sobre $glass-fg-88) e classificacao.
-  { float x = 130.0f;
+  // Rede (a marca em tinta escura sobre $glass-fg-88) e classificacao. O
+  // filme nao tem rede: a classificacao vai na linha da Estreia (CF-04).
+  if (ehSerie()) { float x = 130.0f;
     int teve = 0;
     if (ci->provLogo[0] && !tex_falhou(ci->provLogo)) {
       GLuint tex = tex_obter(ci->provLogo);
@@ -1285,21 +1353,14 @@ static void cbSobre(float a) {
       teve = 1;
     }
     if (teve) y += 77.0f; }
+  if (!ehSerie()) { cbSobreFilme(ci, y, musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "", a); return; }
   extras_ficha_creditos(ci->imdb, criador, sizeof criador, periodo, sizeof periodo);
   if (!periodo[0] && strlen(ci->meta) >= 4 && strspn(ci->meta, "0123456789") == 4) snprintf(periodo, sizeof periodo, "%.4s", ci->meta);
-  { const char *rot[4] = { ehSerie() ? "Criação" : "Roteiro", "Direção", "Música", ehSerie() ? "Exibição" : "Lançamento" };
+  { const char *rot[4] = { "Criação", "Direção", "Música", "Exibição" };
     const char *ico[4] = { "aj_pencil", "aj_clapperboard", "aj_music", "aj_calendar" };
     const char *val[4] = { criador, ci->direcao, musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "", periodo };
     int i;
-    if (!ehSerie()) val[0] = "";   // o roteiro do filme nao chega pela ficha
-    for (i = 0; i < 4; i++) if (val[i] && val[i][0]) {
-      TxtLinha l;
-      cbIcone(ico[i], 120.0f, y + 2.0f, 32.0f, NV_C_GLASS_FG_62, a);
-      cbTexto(TXT_CB_28M, i18n(rot[i]), NV_C_GLASS_FG_62, 168.0f, y + 2.0f, a);
-      l = txt_linha_corta_bruta(TXT_CB_28B, val[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 616.0f);
-      txt_desenhar_alpha(l, 324.0f, y + 2.0f, a);
-      y += 50.0f;
-    } }
+    for (i = 0; i < 4; i++) if (val[i] && val[i][0]) cbSobreLinha(ico[i], rot[i], val[i], &y, a); }
 }
 
 // ---- Elenco (CB-07 DdBCd) ---------------------------------------------------
@@ -1333,12 +1394,19 @@ static int cbElTecla(SDL_Keycode k, int ok) {
 static void cbElTexto(const CatItem *ci, int i, int n, float dy, float a) {
   char lin[96];
   if (a <= 0.002f) return;
-  snprintf(lin, sizeof lin, i18n("Elenco principal   ·   %d de %d"), i + 1, n);
+  // Serie: "Elenco principal"; filme (CF-05): "Elenco".
+  snprintf(lin, sizeof lin, ehSerie() ? i18n("Elenco principal   ·   %d de %d") : i18n("Elenco   ·   %d de %d"), i + 1, n);
   cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, 596.0f, 511.0f + dy, a);
   { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, ci->elenco[i].nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
     txt_desenhar_alpha(l, 596.0f, 557.0f + dy, a); }
   if (ci->elenco[i].papel[0]) {
-    snprintf(lin, sizeof lin, i18n("como %s"), ci->elenco[i].papel);
+    // O TMDB as vezes manda o papel entre aspas simples ('K'): sai sem elas.
+    { const char *pp = ci->elenco[i].papel;
+      size_t ln = strlen(pp);
+      char pl[64];
+      if (ln >= 3 && pp[0] == '\'' && pp[ln - 1] == '\'') snprintf(pl, sizeof pl, "%.*s", (int)(ln - 2), pp + 1);
+      else snprintf(pl, sizeof pl, "%s", pp);
+      snprintf(lin, sizeof lin, i18n("como %s"), pl); }
     { TxtLinha l = txt_linha_corta_bruta(TXT_CB_40L, lin, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
       txt_desenhar_alpha(l, 596.0f, 642.0f + dy, a); }
   }
@@ -1405,6 +1473,110 @@ static void cbElenco(float a) {
     cbCapsula(b, NV_C_GLASS_SEG_ON, a);
     cbIcone("aj_clapperboard", b.x + 22.0f, b.y + 16.0f, 32.0f, NV_C_GLASS_FG, a);
     cbTexto(TXT_CB_28B, i18n("Filmografia"), NV_C_GLASS_FG, b.x + 66.0f, b.y + 15.0f, a); }
+}
+
+// ---- Colecao (CF-12 XI03p) -------------------------------------------------
+// O filme numa saga: "Colecao · N filmes · anos", o nome, as partes em ordem
+// de lancamento (ano, titulo, duracao; "Voce esta aqui" no titulo aberto) e
+// Ver colecao, que abre a lista da saga. A direita o leque de cartazes, o
+// deste titulo na frente com o andamento. Embaixo espia o trilho Mais como
+// este (SEC_RELACIONADOS).
+#define CB_COL_LINHAS 4
+static int cbColTecla(SDL_Keycode k, int ok) {
+  (void)k;
+  if (ok == 2) { abrirListaColecao(); return 1; }
+  return ok ? 1 : 0;
+}
+static void cbColecao(float a) {
+  const CatItem *ci = cat_item(idx);
+  int n = extras_n_colecao(), atual = parteAtualColecao(), i, nl;
+  float y = 300.0f, x;
+  char lin[160];
+  if (!ci || n < 2) return;
+  // O leque: o deste titulo na frente (360 x 540, base em 666), os outros
+  // atras, do mais perto ao mais longe, 260 a esquerda e 17 % menores cada.
+  { int ordem[4], no = 0, d;
+    if (atual >= 0) ordem[no++] = atual;
+    for (d = 1; d < n && no < 4; d++) {
+      if (atual - d >= 0 && no < 4) ordem[no++] = atual - d;
+      if (atual + d < n && atual >= 0 && no < 4) ordem[no++] = atual + d;
+    }
+    if (atual < 0) for (i = 1; i < n && no < 4; i++) ordem[no++] = i;
+    for (i = no - 1; i >= 0; i--) {
+      float esc = powf(0.833f, (float)i), w = 360.0f * esc, h = w * 1.5f;
+      float px = 1440.0f;
+      int j;
+      for (j = 1; j <= i; j++) px -= 260.0f * powf(0.833f, (float)(j - 1));
+      { GfxRect r = { px, 666.0f - h, w, h };
+        const char *po = extras_colecao_poster(ordem[i]);
+        gfx_sombra_caixa(r, (float)NV_R_CARD, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
+        cartazColecao(r, po ? cbUrlTam(po, "w500") : "", a);
+        // Andamento no cartaz deste titulo.
+        if (ordem[i] == atual && ci->progresso > 0 && ci->progresso < 100) {
+          float ar, ag, ab;
+          GfxRect tr = { r.x + 22.0f, r.y + r.h - 30.0f, r.w - 44.0f, 6.0f }, fe = tr;
+          ajustes_acento(&ar, &ag, &ab);
+          gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+          fe.w = tr.w * (float)ci->progresso / 100.0f;
+          gfx_cor(fe, 0.5f, ar, ag, ab, a);
+        } } } }
+  // Kicker e nome.
+  x = 120.0f;
+  x += cbTexto(TXT_CB_28M, i18n("Coleção"), NV_C_GLASS_FG_88, x, y, a);
+  x += cbSep(TXT_CB_28M, x, y, a);
+  snprintf(lin, sizeof lin, i18n("%d filmes"), n);
+  x += cbTexto(TXT_CB_28M, lin, NV_C_GLASS_FG_88, x, y, a);
+  { const char *a0 = extras_colecao_ano(0), *a1 = NULL;
+    for (i = n - 1; i >= 0 && !(a1 && a1[0]); i--) a1 = extras_colecao_ano(i);
+    if (a0 && a0[0]) {
+      if (a1 && a1[0] && strcmp(a0, a1)) snprintf(lin, sizeof lin, "%s – %s", a0, a1);
+      else snprintf(lin, sizeof lin, "%s", a0);
+      x += cbSep(TXT_CB_28M, x, y, a);
+      cbTexto(TXT_CB_28M, lin, NV_C_GLASS_FG_88, x, y, a);
+    } }
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000.0f);
+    txt_desenhar_alpha(l, 120.0f, 346.0f, a); }
+  // As partes.
+  y = 449.0f; x = 120.0f;
+  x += cbTexto(TXT_CB_26M, i18n("Nesta coleção"), NV_C_GLASS_FG_62, x, y, a);
+  x += cbSep(TXT_CB_26M, x, y, a);
+  cbTexto(TXT_CB_26M, i18n("ordem de lançamento"), NV_C_GLASS_FG_62, x, y, a);
+  y = 486.0f;
+  nl = n < CB_COL_LINHAS ? n : CB_COL_LINHAS;
+  { int ini = 0;   // a janela de 4 segura o titulo aberto
+    if (atual >= nl) ini = atual - nl + 1;
+    for (i = ini; i < ini + nl; i++) {
+      const char *an = extras_colecao_ano(i);
+      x = 120.0f;
+      cbTexto(TXT_CB_28R, an && an[0] ? an : i18n("Sem data"), NV_C_GLASS_FG_62, x, y, a);
+      x = 212.0f;
+      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28M, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 700.0f);
+        txt_desenhar_alpha(l, x, y, a);
+        x += (float)l.w + 22.0f; }
+      if (extras_colecao_min(i) > 0) {
+        char dur[32];
+        duracaoEspacada(extras_colecao_min(i), dur, sizeof dur);
+        x += cbTexto(TXT_CB_28R, dur, NV_C_GLASS_FG_62, x, y, a) + 22.0f;
+      }
+      if (i == atual) {
+        const char *aq = i18n("Você está aqui");
+        GfxRect b = { x, y - 6.0f, cbTextoLarg(TXT_CB_26B, aq) + 32.0f, 42.0f };
+        cbCapsula(b, NV_C_GLASS_CHIP, a);
+        cbTexto(TXT_CB_26B, aq, NV_C_GLASS_FG, b.x + 16.0f, y + 1.0f, a);
+      }
+      y += 47.0f;
+    } }
+  cbAcao(120.0f, y + 22.0f, "aj_layers", i18n("Ver coleção"), 1, 1.0f, a);
+  // Mais como este espiando no pe.
+  if (extras_n_relacionados() > 0) {
+    int nr = extras_n_relacionados();
+    cbTexto(TXT_CB_28B, i18n("Mais como este"), NV_C_GLASS_FG, 120.0f, 780.0f, a);
+    for (i = 0; i < nr && i < 8; i++) {
+      GfxRect r = { 120.0f + 224.0f * (float)i, 834.0f, 200.0f, 300.0f };
+      const char *po = extras_relacionado_poster(i);
+      cartazColecao(r, po ? po : "", a);
+    }
+  }
 }
 
 // ---- Trailers (CB-08 Ptpe3, CB-09 WkeG7, CB-10 xdqPY; M-05 uA8AD, M-06 Mh5JU)
@@ -2014,7 +2186,13 @@ static int cbCiAtor(const char *quem) {
   int k;
   size_t n = quem ? strlen(quem) : 0;
   if (!ci || !n) return -1;
-  for (k = 0; k < ci->nElenco; k++) if (!strcmp(quem, ci->elenco[k].papel)) return k;
+  // O papel pode vir entre aspas simples no TMDB ('K').
+  for (k = 0; k < ci->nElenco; k++) {
+    const char *p = ci->elenco[k].papel;
+    size_t lp = strlen(p);
+    if (lp >= 3 && p[0] == '\'' && p[lp - 1] == '\'') { p++; lp -= 2; }
+    if (lp == n && !strncmp(p, quem, n)) return k;
+  }
   // "Mark" na pagina, "Mark Scout" no elenco.
   for (k = 0; k < ci->nElenco; k++)
     if (!strncmp(ci->elenco[k].papel, quem, n) && (ci->elenco[k].papel[n] == ' ' || !ci->elenco[k].papel[n])) return k;
@@ -2093,6 +2271,19 @@ static int cbDeRede(void) {
   for (i = 0; i < n; i++) if (extras_estudio_rede(i)) return i;
   return -1;
 }
+// "US$ 150 milhões", "US$ 1,2 bilhão": valores do TMDB, que sao em dolar.
+static void cbDinheiro(double v, char *dst, size_t n) {
+  dst[0] = 0;
+  if (v < 1000.0) return;
+  if (v >= 1e9) {
+    int d = (int)(v / 1e8 + 0.5);   // decimos de bilhao
+    if (d % 10) snprintf(dst, n, i18n(d < 20 ? "US$ %d,%d bilhão" : "US$ %d,%d bilhões"), d / 10, d % 10);
+    else snprintf(dst, n, i18n(d < 20 ? "US$ %d bilhão" : "US$ %d bilhões"), d / 10);
+  } else if (v >= 1e6) {
+    int m = (int)(v / 1e6 + 0.5);
+    snprintf(dst, n, i18n(m < 2 ? "US$ %d milhão" : "US$ %d milhões"), m);
+  } else snprintf(dst, n, i18n("US$ %d mil"), (int)(v / 1e3 + 0.5));
+}
 static int cbDeLinhas(CbDeLinha *l) {
   const CatItem *ci = cat_item(idx);
   int n = 0, serie = ehSerie();
@@ -2101,11 +2292,12 @@ static int cbDeLinhas(CbDeLinha *l) {
       snprintf(l[n].val, sizeof l[n].val, "%s", (v)); snprintf(l[n].fonte, sizeof l[n].fonte, "%s", (f)); \
       l[n].canal = 0; n++; } } while (0)
   if (!ci) return 0;
-  desc_data_extenso(extras_ficha_lancamento(), tmp, sizeof tmp);
+  if (serie) desc_data_extenso(extras_ficha_lancamento(), tmp, sizeof tmp);
+  else cbDataCurta(extras_ficha_lancamento(), tmp, sizeof tmp);   // CF-19: "5 de out. de 2017"
   CB_DE_POE("Estreia", tmp, "TMDB");
   if (serie) { desc_data_extenso(extras_agenda_data_ultimo(), tmp, sizeof tmp);
     CB_DE_POE("Episódio mais recente", tmp, "TMDB"); }
-  { const char *st = extras_ficha_status()[0] ? extras_ficha_status() : extras_agenda_status();
+  if (serie) { const char *st = extras_ficha_status()[0] ? extras_ficha_status() : extras_agenda_status();
     const char *ch = desc_status_chave(st, serie);
     CB_DE_POE("Situação", ch ? i18n(ch) : st, "TMDB"); }
   if (serie) {
@@ -2123,7 +2315,7 @@ static int cbDeLinhas(CbDeLinha *l) {
       CB_DE_POE("Duração média", tmp, "Cinemeta"); }
   } else {
     tmp[0] = 0;
-    if (extras_ficha_duracao() > 0) cbDuracao(extras_ficha_duracao(), tmp, sizeof tmp);
+    if (extras_ficha_duracao() > 0) duracaoEspacada(extras_ficha_duracao(), tmp, sizeof tmp);
     CB_DE_POE("Duração", tmp, "TMDB");
   }
   // Classificacao: a do TMDB (BR, senao US), senao a do catalogo.
@@ -2142,8 +2334,16 @@ static int cbDeLinhas(CbDeLinha *l) {
     else snprintf(fonte, sizeof fonte, "%s", i18n(f));
     CB_DE_POE("Classificação", tmp, fonte); }
   desc_pais_txt(extras_ficha_paises(), tmp, sizeof tmp);
-  CB_DE_POE("País", tmp, "TMDB");
+  CB_DE_POE(strchr(tmp, ',') ? "Países" : "País", tmp, "TMDB");
   if (extras_idioma_original()[0]) CB_DE_POE("Idioma original", i18n(ling_nome(extras_idioma_original())), "TMDB");
+  // Filme (CF-19): orcamento, bilheteria e a colecao.
+  if (!serie) {
+    cbDinheiro(extras_ficha_orcamento(), tmp, sizeof tmp);
+    CB_DE_POE("Orçamento", tmp, "TMDB");
+    cbDinheiro(extras_ficha_bilheteria(), tmp, sizeof tmp);
+    CB_DE_POE("Bilheteria", tmp, "TMDB");
+    if (extras_n_colecao() > 1 && !extras_colecao_do_autor()) CB_DE_POE("Coleção", extras_colecao_nome(), "TMDB");
+  }
   if (serie && cbDeRede() >= 0) { CB_DE_POE("Canal", extras_estudio_nome(cbDeRede()), "TMDB"); if (n) l[n - 1].canal = 1; }
   #undef CB_DE_POE
   return n;
@@ -2245,6 +2445,7 @@ static void cbConteudo(int s, float a, float t) {
     case CB_AVAL: cbAvaliacoes(a, t); break;
     case CB_SOBRE: cbSobre(a); break;
     case CB_ELENCO: cbElenco(a); break;
+    case CB_COL: cbColecao(a); break;
     case CB_TRAIL: cbTrailers(a); break;
     case CB_MUSICA: cbMusica(a); break;
     case CB_RESEN: cbResenhas(a); break;
@@ -2259,6 +2460,7 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
     case CB_EPI: return cbEpTecla(k);
     case CB_AVAL: return cbReaTecla(k, ok);
     case CB_ELENCO: return cbElTecla(k, ok);
+    case CB_COL: return cbColTecla(k, ok);
     case CB_TRAIL: return cbTrTecla(k, ok);
     case CB_MUSICA: return cbMuTecla(k, ok);
     case CB_RESEN: return cbReTecla(k, ok);
@@ -2306,7 +2508,8 @@ static void cbDesenhar(void) {
   }
   cbLogo(a);
   cbMenu(a, dt);
-  cbDica(cbProximaNome(), a);
+  // Colecao com o trilho Mais como este no pe (CF-12): o trilho ja diz o que vem.
+  if (!(s == CB_COL && extras_n_relacionados() > 0)) cbDica(cbProximaNome(), a);
 }
 
 // ---- teclas -----------------------------------------------------------------

@@ -150,6 +150,13 @@ int  extras_ep_nota_tmdb(int t, int i);
 // trazem so o id do TMDB, entao abrir uma delas passa pelo mesmo caminho do
 // credito de um ator (desc_pedir_titulo_tmdb).
 #define EX_COL_MAX 12
+// Cinema B: frase (tagline), roteiro, musica, orcamento e bilheteria (US$,
+// 0 = o TMDB nao informa). Roteiro/musica/valores so do filme.
+const char *extras_ficha_frase(void);
+const char *extras_ficha_roteiro(void);
+const char *extras_ficha_musica(void);
+double      extras_ficha_orcamento(void);
+double      extras_ficha_bilheteria(void);
 const char *extras_colecao_nome(void);
 // Book author (TMDB crew Novel/Book/Author), "" when unknown; and whether the
 // collection row lists that author's adaptations (colecao_nome = the author).
@@ -169,6 +176,7 @@ const char *extras_colecao_sinopse(void);
 const char *extras_colecao_poster(int i);
 const char *extras_colecao_sinopse_parte(int i);
 int  extras_colecao_nota(int i);
+int  extras_colecao_min(int i);   // duracao em minutos; 0 = nao se sabe
 
 // PRODUTORAS E REDES, para a fileira de logos da pagina de detalhe — no web e
 // o renderCompanySections ("Production"/"Network"). Vem do corpo principal

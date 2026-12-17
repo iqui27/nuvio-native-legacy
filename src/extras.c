@@ -362,6 +362,20 @@ static char fichaCriadores[192], fichaPeriodo[24];
 // deducao nao existe aqui.
 static char fichaIdiomaOrig[8], fichaTituloOrig[160];
 static int  fichaDur;
+// Cinema B (CF-04, CF-19): a frase do titulo (tagline), roteiro e musica dos
+// creditos, orcamento e bilheteria. Mesmo corpo /movie/<id> (credits ja vem
+// junto); a serie so le a frase.
+static char fichaFrase[200], fichaRoteiro[160], fichaMusica[160];
+static double fichaOrcamento, fichaBilheteria;
+// Junta nomes distintos ("A, B, C") ate `max`.
+static void fichaJuntarNome(char *dst, size_t cap, const char *nm, int max) {
+  int n = 0;
+  const char *q;
+  if (!nm[0] || strstr(dst, nm)) return;
+  for (q = dst; *q; q++) if (*q == ',') n++;
+  if (dst[0] && n + 1 >= max) return;
+  snprintf(dst + strlen(dst), cap - strlen(dst), "%s%s", dst[0] ? ", " : "", nm);
+}
 // AGENDA DA SERIE — proximo episodio e situacao, do MESMO corpo /tv/<id>.
 // Ver agenda.h para o porque de nao ser o Trakt. Os campos sempre estiveram
 // neste corpo; o parse antigo os jogava fora, como jogava fora status e
@@ -395,7 +409,7 @@ static pthread_mutex_t heroTrailerTrava = PTHREAD_MUTEX_INITIALIZER;
 // continua sendo idempotente e nao repete a viagem.
 #define HERO_TRAILER_RETRY_S 30
 static struct { char titulo[120], ano[8], poster[160], sinopse[420]; long tmdb;
-                int nota; } col[EX_COL_MAX];
+                int nota; int min; } col[EX_COL_MAX];   // min: duracao (Cinema B CF-12), 0 = nao se sabe
 static int  nCol;
 // PRODUTORAS E REDES, para a fileira de logos da pagina de detalhe. No web sao
 // duas secoes ("Production", "Network"); aqui viram uma so lista — a rede vem
@@ -1432,8 +1446,22 @@ static void *buscar(void *arg) {
 
         // --- ficha tecnica. A serie le so os paises (Cinema B · Detalhes,
         // CB-16): status, estreia e duracao dela vem da agenda e do Cinemeta.
+        if (ajustes_tmdb_ficha()) js_texto_raiz_em(corpo, fimC, "tagline", fichaFrase, sizeof fichaFrase);
         if (serie && ajustes_tmdb_ficha()) fichaPaisesLer(corpo, fimC);
         if (!serie && ajustes_tmdb_ficha()) {
+        fichaOrcamento = js_num(corpo, fimC, "budget", 0.0);
+        fichaBilheteria = js_num(corpo, fimC, "revenue", 0.0);
+        { const char *b = strstr(corpo, "\"credits\"");
+          b = b ? strchr(b, '{') : NULL;
+          for (const char *c = b ? js_array(b, js_fim(b), "crew") : NULL; c; c = js_prox(js_fim(c))) {
+            char job[40] = "", nm[64] = "";
+            js_texto(c, js_fim(c), "job", job, sizeof job);
+            if (strcmp(job, "Screenplay") && strcmp(job, "Writer") && strcmp(job, "Original Music Composer") && strcmp(job, "Music"))
+              continue;
+            js_texto(c, js_fim(c), "name", nm, sizeof nm);
+            if (job[0] == 'S' || job[0] == 'W') fichaJuntarNome(fichaRoteiro, sizeof fichaRoteiro, nm, 3);
+            else fichaJuntarNome(fichaMusica, sizeof fichaMusica, nm, 3);
+          } }
         js_texto(corpo, fimC, "status", fichaStatus, sizeof fichaStatus);
         js_texto(corpo, fimC, "release_date", fichaLanc, sizeof fichaLanc);
         fichaDur = (int)js_num(corpo, fimC, "runtime", 0.0);
@@ -1728,7 +1756,7 @@ static void *buscar(void *arg) {
       else break;
       corpo = rede_baixar(url, 15);
       if (corpo) {
-        struct ColAch { char t[120], a[8], d[16], po[160], sin[420]; long id; int nota; }
+        struct ColAch { char t[120], a[8], d[16], po[160], sin[420]; long id; int nota, min; }
             ach[EX_COL_MAX];
         char capa[160] = "", fundo[160] = "", sinC[600] = "", cam[96];
         int nc = 0;
@@ -1755,6 +1783,7 @@ static void *buscar(void *arg) {
           if (strlen(ach[nc].d) >= 4) { memcpy(ach[nc].a, ach[nc].d, 4); ach[nc].a[4] = 0; }
           ach[nc].id = (long)js_num(p, f, "id", 0.0);
           ach[nc].nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
+          ach[nc].min = 0;
           cam[0] = 0;
           js_texto(p, f, "poster_path", cam, sizeof cam);
           if (cam[0] == '/')
@@ -1779,6 +1808,19 @@ static void *buscar(void *arg) {
             }
             ach[j2] = v;
           } }
+        // Duracao de cada parte (Cinema B CF-12: "1982  Blade Runner  1 h 57 min").
+        // /collection nao traz runtime: uma /movie/<id> curta por parte, so as
+        // 8 primeiras; a deste titulo ja veio na ficha.
+        if (!doAutor) {
+          int k;
+          for (k = 0; k < nc && k < 8; k++) {
+            char *cb;
+            if (ach[k].id == idT && fichaDur > 0) { ach[k].min = fichaDur; continue; }
+            snprintf(url, sizeof url, "%s/movie/%ld?api_key=%s", "https://api.themoviedb.org/3", ach[k].id, chave);
+            cb = rede_baixar(url, 10);
+            if (cb) { ach[k].min = (int)js_num(cb, NULL, "runtime", 0.0); free(cb); }
+          }
+        }
         pthread_mutex_lock(&trava);
         if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
           int k;
@@ -1794,6 +1836,7 @@ static void *buscar(void *arg) {
             snprintf(col[k].sinopse, sizeof col[k].sinopse, "%s", ach[k].sin);
             col[k].tmdb = ach[k].id;
             col[k].nota = ach[k].nota;
+            col[k].min = ach[k].min;
           }
           nCol = nc;
         }
@@ -1950,6 +1993,8 @@ static void zerarPublicado(void) {
   fichaCriadores[0] = fichaPeriodo[0] = 0;
   fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = fichaCertPais[0] = fichaCertTv[0] = 0;
   fichaIdiomaOrig[0] = fichaTituloOrig[0] = 0;
+  fichaFrase[0] = fichaRoteiro[0] = fichaMusica[0] = 0;
+  fichaOrcamento = fichaBilheteria = 0.0;
   agStatus[0] = agDataProx[0] = agDataUlt[0] = agNomeEp[0] = 0;
   agTemp = agEp = 0;
   memset(vistos, 0, sizeof vistos);
@@ -2392,6 +2437,11 @@ const char *extras_ficha_classificacao_serie(void) { return fichaCertTv; }
 const char *extras_ficha_classificacao(void) { return fichaCert; }
 const char *extras_ficha_lancamento(void)    { return fichaLanc; }
 const char *extras_ficha_digital(void)       { return fichaDigital; }
+const char *extras_ficha_frase(void)         { return fichaFrase; }
+const char *extras_ficha_roteiro(void)       { return fichaRoteiro; }
+const char *extras_ficha_musica(void)        { return fichaMusica; }
+double      extras_ficha_orcamento(void)     { return fichaOrcamento; }
+double      extras_ficha_bilheteria(void)    { return fichaBilheteria; }
 
 int extras_n_trailers(void) {
   pthread_mutex_lock(&trava);
@@ -2707,6 +2757,7 @@ const char *extras_colecao_sinopse_parte(int i) {
   return (i >= 0 && i < nCol) ? col[i].sinopse : "";
 }
 int extras_colecao_nota(int i) { return (i >= 0 && i < nCol) ? col[i].nota : 0; }
+int extras_colecao_min(int i) { return (i >= 0 && i < nCol) ? col[i].min : 0; }
 
 // PRODUTORAS/REDES — ver a declaracao de `estudio` la em cima.
 int extras_n_estudios(void) { return nEstudio; }
