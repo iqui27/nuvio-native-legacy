@@ -51,6 +51,7 @@ static int arqDiscoTem(const char *dst);
 #include <stdint.h>
 #include "cachearte.h"
 #include "artefalta.h"
+#include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
