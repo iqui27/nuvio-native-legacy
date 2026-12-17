@@ -218,7 +218,7 @@ static void playerPronto(void) {
 static int perto(double a, double b) { return a > b - 0.01 && a < b + 0.01; }
 
 // --- the fake cdnlink ---------------------------------------------------------
-static int resolveOk = 1, nResolve, recenteSim, validadeMs = 150 * 60 * 1000;
+static int resolveOk = 1, nResolve, recenteSim, validadeMs = 150 * 60 * 1000, resolverDelayMs = 20;
 static const char *cachedUrl = "https://cdn.test/checked";
 static int fOrigem(const char *u) { return u && !strncmp(u, "http", 4) && !strstr(u, "127.0.0.1") && !strstr(u, ".m3u8") && !strstr(u, "tb-cdn.st"); }
 static int fRecente(const char *o, const char *cab, unsigned maxMs, char *d, unsigned t, unsigned *idade) {
@@ -229,7 +229,7 @@ static int fRecente(const char *o, const char *cab, unsigned maxMs, char *d, uns
 static int fResolver(const char *o, const char *c, int s, char *d, unsigned t, unsigned *ms) {
   (void)o; (void)c; (void)s; (void)ms;
   nResolve++;
-  SDL_Delay(20);
+  SDL_Delay((unsigned)resolverDelayMs);
   if (!resolveOk) { d[0] = 0; return 0; }
   snprintf(d, t, "https://cdn.test/fresh%d", nResolve);
   return 1;
@@ -354,6 +354,19 @@ int main(void) {
   video_parar();
 
   video_tpk_cdn_ganchos(&g);
+
+#ifdef NV_TPK40
+  // The automatic opening deadline includes CDN resolution time, so the
+  // silent-open fallback does too: a slow resolve must not consume the whole
+  // budget before the relay gets its first chance.
+  hiddenHeader(); hiddenMkv = 1; recenteSim = 0; resolveOk = 1; resolverDelayMs = 320;
+  nAbriu = 0; video_definir_reconexao(1); video_definir_cabecalhos("");
+  video_tocar("https://addon.test/cdn.mkv");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1"), "CDN wait counts toward silent relay");
+  video_parar(); resolverDelayMs = 20; hiddenMkv = 0;
+#endif
 
   // Both CDN open paths must keep only destination-safe headers.
   const char *headers = "Cookie: session=secret\naUtHoRiZaTiOn: Bearer secret\nX-Api-Key: secret\nUser-Agent: fixture\nAccept: video/*\n";

@@ -1153,6 +1153,7 @@ static struct {
   int usado;         // o player desta sessao recebeu o link do CDN
   Uint32 em;         // quando esse link foi resolvido (relogio SDL)
   int avisouVelho;
+  Uint32 esperaMs;     // quanto a abertura atual esperou a resolucao do CDN
   int arquivo, usenet, item, file;
 } cdn;
 static atomic_uint cdnGer, cdnFeitoGer;
@@ -1206,7 +1207,7 @@ static int cdnAbrir(void) {
   unsigned idade = 0;
   CdnPedido *p;
   pthread_t t;
-  cdn.pend = 0; cdn.usado = 0; cdn.avisouVelho = 0;
+  cdn.pend = 0; cdn.usado = 0; cdn.avisouVelho = 0; cdn.esperaMs = 0;
   atomic_fetch_add(&cdnGer, 1);
   // So filme/episodio (reconPermitida = !canal) e so link http(s) de fora.
   if (!reconPermitida || (!cdn.arquivo &&
@@ -1243,6 +1244,7 @@ static void cdnBombear(void) {
     ok = cdnOk;
     memcpy(fim, cdnFinal, sizeof fim);
     pthread_mutex_unlock(&cdnTrava);
+    cdn.esperaMs = SDL_GetTicks() - cdn.pediuEm;
     cdn.pend = 0;
     if (!ativo || parado || !hAbrir) return;
     if (ok) {
@@ -1254,6 +1256,7 @@ static void cdnBombear(void) {
   if (SDL_GetTicks() - cdn.pediuEm > (CDNLINK_PRAZO_S + 3) * 1000u) {
     printf("[fonte-cdn] no answer in %d s: the player gets the add-on link\n", CDNLINK_PRAZO_S + 3);
     fflush(stdout);
+    cdn.esperaMs = SDL_GetTicks() - cdn.pediuEm;
     cdn.pend = 0;
     atomic_fetch_add(&cdnGer, 1);   // o fio atrasado descarta o que achar
     if (ativo && !parado && hAbrir) abrirHost(urlAtual, cabecalhos);
@@ -3427,15 +3430,17 @@ void video_bombear(void) {
 #ifdef NV_TPK40
   // Tizen 4 a vezes nao emite erro nenhum num HTTPS que o player nao consegue
   // abrir; a fonte morre no prazo generico do app como "nao respondeu". Sem
-  // trilhas nem buffer depois de TPK_RELAY_SILENCA_MS, usa o mesmo relay TLS
-  // da falha de prepare, so na primeira abertura da fonte (quem ja tocou
+  // trilhas nem buffer depois de TPK_RELAY_SILENCA_MS — contando a espera do
+  // CDN, porque o prazo de abertura do app tambem a conta — usa o mesmo relay
+  // TLS da falha de prepare, so na primeira abertura da fonte (quem ja tocou
   // segue a reconexao propria). Trilha publicada ou buffer conta como resposta
   // (a regra curta do app tambem) e segue esperando o player direto.
+  Uint32 silencioMs = hostAberturaEm ? SDL_GetTicks() - hostAberturaEm + cdn.esperaMs : 0;
   if (!erroGer && !reconErroPend && !reconIniciou && !recon.tentativa && relayTlsPode() && !pronto && !falhou &&
-      !strstr(hostUrl, ".m3u8") && hostAberturaEm && SDL_GetTicks() - hostAberturaEm >= TPK_RELAY_SILENCA_MS &&
+      !strstr(hostUrl, ".m3u8") && silencioMs >= TPK_RELAY_SILENCA_MS &&
       !faixasLidas && nAudio <= 0 && nLeg <= 0 && bufPct <= 0) {
-    printf("[video] tpk40: HTTPS silent for %u ms after open: trying the local TLS relay\n",
-           (unsigned)(SDL_GetTicks() - hostAberturaEm));
+    printf("[video] tpk40: HTTPS without an answer for %u ms (CDN wait included): trying the local TLS relay\n",
+           (unsigned)silencioMs);
     fflush(stdout);
     relayTlsIniciar();
   }
