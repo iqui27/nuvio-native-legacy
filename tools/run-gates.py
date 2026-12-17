@@ -62,6 +62,7 @@ PORTABLE_C_TESTS = [
     ("test-ass-fonte-disco", "tests/ass_fonte_disco.sh"),
     ("test-parsers-adversarial", "tests/parsers_adversarial.sh"),
     ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
+    ("test-hist-semlogin", "tests/hist_semlogin.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
