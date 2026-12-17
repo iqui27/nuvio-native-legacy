@@ -802,7 +802,18 @@ void dados_sincronizar(void) {
 }
 
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
+  // CONFINAMENTO (TASK-238): nome e um NOME DE ARQUIVO, nunca um caminho.
+  // A validacao existia so no diario de lote (loteCaminhos) — o caminho
+  // avulso montava "%s/%s" direto, e dados_gravar("../x") escrevia FORA do
+  // diretorio de dados (reproduzido em probe com HOME controlado). Hoje
+  // nenhum chamador passa separadores — os nomes sao literais, inteiros ou
+  // hex — entao a rejeicao aqui nao quebra nada legitimo e impede que um
+  // chamador futuro (ou um fluxo de dados externo que escape da validacao
+  // a montante) transforme isso em path traversal.
   if (!dir[0] || !nome || !*nome) return NULL;
+  if (strpbrk(nome, "/\\") || !strcmp(nome, ".") || !strcmp(nome, "..")) return NULL;
+  { const unsigned char *p = (const unsigned char *)nome;
+    for (; *p; p++) if (*p < 32 || *p == 127) return NULL; }
   const char *base = dir;
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) base = nv_android_cache_dir();
