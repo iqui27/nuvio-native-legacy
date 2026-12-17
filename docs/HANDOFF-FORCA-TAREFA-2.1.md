@@ -1,8 +1,8 @@
 # Handoff da força-tarefa — Nuvio 2.1
 
-Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 13:10 UTC**: `origin/integracao/2.1` em **`29cf402cb` (ponta; SHA completo no `git log`).**
+Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 17:55 UTC**: `origin/integracao/2.1` em **`b5fa35aff` (ponta; SHA completo no `git log`).**
 
-Neste recorte: **3 commits no primeiro pai** desde a referência anterior `2147b5174` (lote pós-#1261: #1262 e #1263, mais o handoff #1261 já na referência anterior). **PRs abertas em `iqui27/nuvio-native-legacy`: 0 — fila histórica 100% drenada (auditoria hunk-por-hunk da TASK-217: nada não portado fora do T3). Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
+Neste recorte: **lote completo #1265–#1281 integrado** — todas as PRs mergeadas, fila zerada, nenhuma PR aberta. **Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
 
 ## Regras de ouro — não negociáveis
 
@@ -26,7 +26,31 @@ Neste recorte: **3 commits no primeiro pai** desde a referência anterior `2147b
    ```
    Em macOS, usar `--layer all` no mesmo padrão. Não chamar skip Darwin de validação macOS.
 
-## Lote novo desde a referência do handoff anterior (ponta `2147b5174`)
+## Lote novo #1265–#1281 (ponta `b5fa35aff`)
+
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `b5fa35aff`. #1268, #1275 e #1280 integraram como commits diretos (sem merge commit); #1281 entrou na ponta dentro da cadeia de merge do #1272 — verificado por `git merge-base --is-ancestor`.
+
+| PR | Integração na ponta | Resultado verificado |
+|---|---|---|
+| [#1265](https://github.com/iqui27/nuvio-native-legacy/pull/1265) | merge `3563394b3` | MKV (TASK-232): realinhamento de pós-créditos não ressuscita capítulo recusado — bug real com red/green. |
+| [#1266](https://github.com/iqui27/nuvio-native-legacy/pull/1266) | merge `81caa09a9` | Perf lowspec (TASK-220). Validação de bancada/host, não física. |
+| [#1267](https://github.com/iqui27/nuvio-native-legacy/pull/1267) | merge `3e038c000` | Rede (TASK-235): esquema da URL inicial restrito a HTTP(S) em todo pedido curl — fecha redirect para esquemas exóticos. |
+| [#1268](https://github.com/iqui27/nuvio-native-legacy/pull/1268) | `1cf1b6bf9` (commit direto) | Tests (TASK-236): reativa `login418` — pedido por geração, backoff fatiado e stub de sessão. |
+| [#1269](https://github.com/iqui27/nuvio-native-legacy/pull/1269) | merge `8c1b91cac` | Dados (TASK-238): confinamento de nomes de arquivo — path traversal para fora do diretório de dados fechado. |
+| [#1270](https://github.com/iqui27/nuvio-native-legacy/pull/1270) | merge `f05adb816` | TPK/webOS (TASK-196): vazamento de contextos `lunaApp` corrigido com harness de regressão (`lunaapp_vida`). |
+| [#1271](https://github.com/iqui27/nuvio-native-legacy/pull/1271) | merge `0e7912fe0` | Perf lowspec (TASK-237). Validação de bancada/host, não física. |
+| [#1272](https://github.com/iqui27/nuvio-native-legacy/pull/1272) | merge `8737eed95` + `f59c9ac2e` | **Cinema B Fluxo 02: 96 strings traduzidas nos 30 idiomas.** Pendência aberta: prova em TV física e captura de «Seguindo» — não validado em hardware. |
+| [#1273](https://github.com/iqui27/nuvio-native-legacy/pull/1273) | merge `00b2488d1` | Descoberta (TASK-243): distância de temporada sem signed overflow — `INT_MIN`/`INT_MAX` de `ParentIndexNumber` hostil estourava `base - alvo`, `-x` e o comparador do qsort; reproduzido sob UBSan, fix em 64 bits + comparador sem subtração. |
+| [#1274](https://github.com/iqui27/nuvio-native-legacy/pull/1274) | merge `0536951ad` | Perf lowspec — 14ª rodada (TASK-242). Validação de bancada/host, não física. |
+| [#1275](https://github.com/iqui27/nuvio-native-legacy/pull/1275) | `110b8afe4` + `1e2d35c0b` + `17f147089` (commits diretos) | CI/gates (TASK-247): **5 regressões portáteis das rodadas #1262–#1273 conectadas ao gate** + auditoria de workflows; stubs SDL2/GLES2 mínimos tornam o harness `epdist` reproduzível no Linux sem dev packages. |
+| [#1276](https://github.com/iqui27/nuvio-native-legacy/pull/1276) | merge `d40e55979` | Worker (TASK-249): tokens `DIAG_TOKEN`/`LOGLINK_TOKEN` comparados em tempo constante (`igualTempoConstante`, SHA-256+XOR) — timing leak fechado; `teste-enquete` reparado (token JWT-shaped); drift `lunaapp_vida` (sentinelas em estáticas). |
+| [#1277](https://github.com/iqui27/nuvio-native-legacy/pull/1277) | merge `19fbbfb78` | Perf lowspec — 15ª rodada (TASK-250): `watch_state`. Validação de bancada/host, não física. |
+| [#1278](https://github.com/iqui27/nuvio-native-legacy/pull/1278) | merge `0b9735af6` | Proxyts HLS (TASK-256): distância de altura sem signed overflow — `RESOLUTION=1920x-2147483648` hostil estourava `altura - alvo` (`INT_MIN - 1080`) nos dois caminhos de escolha de variante; reproduzido sob UBSan, fix 64 bits saturado. Fuzz 60k em m3u/HLS/MPEG-TS limpo. |
+| [#1279](https://github.com/iqui27/nuvio-native-legacy/pull/1279) | merge `794f0e4eb` | Perf — 16ª rodada (TASK-254): `vistoep` indexa episódios por chave — importação/sincronização do histórico sem varredura linear por episódio (teto `VE_MAX` 8000). |
+| [#1280](https://github.com/iqui27/nuvio-native-legacy/pull/1280) | `b5fa35aff` (commit direto, ponta) | Música (TASK-257): saneamento da conversão double→int de dur/ano/n em JSON hostil + fuzz eternizado (`musica_hostil`, 30k). |
+| [#1281](https://github.com/iqui27/nuvio-native-legacy/pull/1281) | merge `d8e25792e` | **`js_int` saturado em 255 sites/43 arquivos fora do T3** (TASK-258): `(int)js_num(...)` com `1e300` hostil é float-cast-overflow reproduzido sob UBSan; fix centralizado com faixa real bit a bit idêntica. Revisão: comparadores `epNumCmp`/`epParCmp` sem subtração (red/green: base aborta `2147483647 - -2147483648`). |
+
+## Histórico: lote #1262–#1263 (referência anterior)
 
 Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `29cf402cb`.
 
@@ -91,7 +115,17 @@ Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `c22194be3`
 
 As auditorias desta rodada fecharam **sem nenhum bug de produto reproduzido**; ficam registradas aqui para ninguém refazer o trabalho:
 
-**Rodada pós-#1261 (9 auditorias — total 24 limpas, ponta `29cf402cb` e anteriores imediatas):**
+**Rodada pós-#1263 (7 auditorias — total 31 limpas, ponta `b5fa35aff` e anteriores imediatas):**
+
+- **TASK-245 — `snprintf`/`sscanf`/`strncpy` fora do T3:** truncamentos e terminações auditados limpos, sem bug reproduzível.
+- **TASK-246 — ctype/`realloc`/shifts/`abs(INT_MIN)`:** 116 chamadas ctype inventariadas (padrão dominante já `unsigned char`/`int` de decode UTF-8; único caso real marginal sem impacto comprovável nas libcs alvo); 9 sites de realloc todos no idioma seguro `nv = realloc(v, ...)`; shifts/abs em domínios limitados. Sem PR.
+- **TASK-248 — legendas SRT/ASS/charset/BOM:** **32.000 iterações de fuzz** sob ASan/UBSan nos parsers reais — timestamps extremos, tags hostis, `\p` gigante, BOM/UTF-16 truncado, surrogates — zero. PGS/gzip já cobertos nas TASKs 229/226.
+- **TASK-251 — Worker `servidor/tv/` + `/v1/proxy` + `nuvio-juntos`:** SSRF fechado e verificado empiricamente em Node (formas hex/octal/decimal/trailing-dot de IPv4 normalizam antes do crivo `ipv4Reservado`; redirects re-crivados a cada salto; IPv6 literal rejeitado); open-proxy/tetos/injeção de headers limpos; bilhetes HMAC com verify de plataforma constant-time; testes 30/30 + VIDAA verdes.
+- **TASK-252 — camada nativa Android (fora do escopo da #1254):** manifest/componentes/deep-links/FileProvider limpos; zero receivers/display-listeners para vazar; ExoPlayer com listeners removidos antes do release; 122 sites `ExceptionCheck`/`ExceptionClear` nas bordas JNI; design self-kill em `onDestroy` torna leak pós-destroy impossível por construção.
+- **TASK-253 — nativos Tizen/webOS (fora o `lunaApp` da #1270):** harnesses `lunaapp_vida`/`rede_tpk728_lifecycle`/`canal_tpk_eof` verdes; invalidação por contador de geração end-to-end no TPK; FDs/threads pareados; manifests consistentes. Dois harnesses impossíveis na VM por toolchain ausente (emcc/libavformat) — lacuna de ambiente documentada.
+- **TASK-255 — clientes C Debrid/Trakt/Simkl/MDBList/TMDB/AIOStreams/addons:** **50.000 iterações de fuzz** — `aiojson` 30k (surrogates, unicode escapado malformado, `1e999`, 300 níveis, dup keys) + splices 20k — zero. `urlenc` bounded, truncamento de `Authorization` aritmeticamente impossível, 401/403/429 sem retry inútil.
+
+**Rodada pós-#1261 (9 auditorias — ponta `29cf402cb` e anteriores imediatas):**
 
 - **TASK-222 — proxyHeaders/URLs relativas/HLS:** CRLF impossível por construção nas duas vias (controles literais rejeitados no decode do addon; escapes JSON nunca desescapados), gigantes bounded 96/320/512, `//evil.com` nunca vira cross-host, redirects endurecidos na #1238. HLS já coberto pelos 12.336 casos da TASK-174.
 - **TASK-223 — SRT/VTT/ASS:** probe hostil sob ASan/UBSan — overflow de horas, negativos, invertidos, lixo no meio, BOM+CRLF: cada cue patológico cai isolado; `entidade` in-place linear (escrita ≤ leitura, tags abertas sem loop nem quadrática); busca binária com janela bounded pela maior duração. Amplia os 12.727 casos da TASK-174.
@@ -285,13 +319,16 @@ Classificação primária conferida contra títulos/comentários atuais da API. 
 1. **Não reabrir frentes já integradas.** Primeiro verificar a tabela acima e os comentários exatos na issue.
 2. **Pendência absorvida:** o `hub_aiostreams_lote1` já foi adaptado na #1235 — não repetir. Tratar o `NSAlert` SDL2+ASan do macOS como artefato de ambiente até prova contrária.
 3. **Prioridade real de destrave:** publicar/validar builds físicas só com autorização. Uma build 2.1 em LG webOS, Samsung Tizen e Android TV destrava a maior parte das 35 issues do grupo A.
-4. **Sem hardware, escolher trabalho seguro:** a fila de hardening/auditoria grande está esgotada nesta rodada (TSan/LSan/ASan/fuzz/estática/persistência, escape/encoding/concorrência/caches/protocolos/entrada, sandbox JS, FDs e os fuzzers ampliados — todos concluídos limpos). Restam: os ~18 harnesses include-sdl2 triviais e ~61 de link-drift em camadas profundas documentados na TASK-168 (curadoria de stubs, não mecânico — ver #1251/#1255 como modelo do padrão de reparo), performance medida por bancada e documentação — sem tocar T3 e sem mudar visual. Commitar os drivers de fuzz das TASK-174/ampliação como regressão permanente é opção barata se o dono quiser.
-5. **Roadmap grande deve ser decomposto antes de implementar:** RTL (#260/#806), acessibilidade (#850), USB read-through (#764), Android guarda-chuva (#845), porte Apple/macOS/iOS/PC/VIDAA.
-6. **#315/#736/#1000/#702 não viram patch especulativo.** Exigem hardware, dados ou decisão técnica específica registrada na issue.
+4. **Sem hardware, escolher trabalho seguro:** a fila de hardening/auditoria grande está esgotada (TSan/LSan/ASan/fuzz/estática/persistência, escape/encoding/concorrência/caches/protocolos/entrada, sandbox JS, FDs, ctype/realloc/shifts, legendas, clientes C de serviços, pipeline HLS/MPEG-TS e a classe aritmética de dados externos — todos concluídos; ver tabelas de auditorias limpas). Restam: os ~18 harnesses include-sdl2 triviais e ~61 de link-drift em camadas profundas documentados na TASK-168 (curadoria de stubs, não mecânico — ver #1251/#1255 como modelo do padrão de reparo), performance medida por bancada e documentação — sem tocar T3 e sem mudar visual.
+5. **Candidato real medido na TASK-259:** `guia_canais_recentes()` em `src/guia.c` — 64 recentes × 30.000 canais = **~11,3 ms por chamada** na varredura linear, pronto para reaproveitar o índice `canalIndice` de `guia_variantes.inc`. Perf medida com repro antes/depois, sem mudar comportamento.
+6. **Pendência de deploy (T3/dono):** confirmação do deploy do Worker `servidor/recomendacoes` + Painel Administrativo Web da PR #1138 encaminhado ao T3 — migração D1 `migracao-028-ia-admin.sql`, secrets dedicados e `wrangler deploy`. Não fazer deploy real sem autorização explícita.
+7. **Provas em TV física pendentes:** Cinema B Fluxo 02 (#1272 — captura de «Seguindo») e todo o restante que depende de Tizen/webOS/Android TV reais; host/harness nunca é validação física.
+8. **Roadmap grande deve ser decomposto antes de implementar:** RTL (#260/#806), acessibilidade (#850), USB read-through (#764), Android guarda-chuva (#845), porte Apple/macOS/iOS/PC/VIDAA.
+9. **#315/#736/#1000/#702 não viram patch especulativo.** Exigem hardware, dados ou decisão técnica específica registrada na issue.
 
 ## Referências rápidas
 
 - [Branch `integracao/2.1`](https://github.com/iqui27/nuvio-native-legacy/tree/integracao/2.1)
 - Nenhuma PR aberta no recorte
 - Lotes anteriores: [#1216](https://github.com/iqui27/nuvio-native-legacy/pull/1216)–[#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230), [#1232](https://github.com/iqui27/nuvio-native-legacy/pull/1232)–[#1240](https://github.com/iqui27/nuvio-native-legacy/pull/1240) e [#1241](https://github.com/iqui27/nuvio-native-legacy/pull/1241)–[#1246](https://github.com/iqui27/nuvio-native-legacy/pull/1246)
-- Lote atual: [#1250](https://github.com/iqui27/nuvio-native-legacy/pull/1250), [#1251](https://github.com/iqui27/nuvio-native-legacy/pull/1251), [#1252](https://github.com/iqui27/nuvio-native-legacy/pull/1252), [#1253](https://github.com/iqui27/nuvio-native-legacy/pull/1253), [#1254](https://github.com/iqui27/nuvio-native-legacy/pull/1254), [#1255](https://github.com/iqui27/nuvio-native-legacy/pull/1255)
+- Lote atual: [#1265](https://github.com/iqui27/nuvio-native-legacy/pull/1265)–[#1281](https://github.com/iqui27/nuvio-native-legacy/pull/1281) (tabela acima com SHAs); lotes imediatamente anteriores: [#1250](https://github.com/iqui27/nuvio-native-legacy/pull/1250)–[#1263](https://github.com/iqui27/nuvio-native-legacy/pull/1263)
