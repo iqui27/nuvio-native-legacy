@@ -789,6 +789,8 @@ static struct {
   // Legendas de texto escondidas da TV (mkvfix.h): a abertura espera a sonda
   // quando o cabecalho ja mostrou ASS/SSA; senao, uma reabertura cedo.
   int esperando, esperaFallback; Uint32 esperaDesde;
+  int esperaSilencio;      // sonda do relay corre em paralelo ao player direto
+  int silencioErro;        // erro direto segurado enquanto essa sonda corre
   int reabriuLeg;
   int relayTentou;
   Uint32 ligouEm;        // ultima reabertura pelo servidor local (mfLigar)
@@ -1386,10 +1388,11 @@ static void mfBombear(void) {
   if (mf.esperando) {
     char u[256];
     int fallback = mf.esperaFallback;
+    int silencio = mf.esperaSilencio, erroDireto = mf.silencioErro;
     e = mkvfix_estado();
     if (e == MKVFIX_SONDANDO && SDL_GetTicks() - mf.esperaDesde <
         (fallback ? MF_RELAY_ESPERA_MS : MF_ESPERA_MS)) return;
-    mf.esperando = mf.esperaFallback = 0;
+    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0;
     if (!ativo || parado || !hAbrir) return;
     if ((mkvfix_ocultas() > 0 || mkvfix_relay()) && mkvfix_url(u, sizeof u)) {
       mf.ativo = 1;
@@ -1399,10 +1402,16 @@ static void mfBombear(void) {
       fflush(stdout);
       abrirHost(u, "");
     } else if (fallback) {
-      printf("[mkvfix] fallback relay unavailable or timed out\n");
-      fflush(stdout);
       mkvfix_parar();
-      nv_tpk_video_evento(EV_ERRO, -1, 0);
+      if (silencio && !erroDireto) {
+        mf.sondou = 0;   // o direto segue aberto: a sonda comum ainda vale se ele tocar
+        printf("[mkvfix] silent relay unavailable or timed out; the direct player keeps waiting\n");
+        fflush(stdout);
+      } else {
+        printf("[mkvfix] fallback relay unavailable or timed out\n");
+        fflush(stdout);
+        nv_tpk_video_evento(EV_ERRO, erroDireto ? erroDireto : -1, 0);
+      }
     } else {
       printf("[mkvfix] %s: opening the file directly\n",
              e == MKVFIX_SONDANDO ? "no answer from the check in time" : "nothing hidden");
@@ -3372,15 +3381,18 @@ static int relayTlsPode(void) {
          !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
          !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost");
 }
-static void relayTlsIniciar(void) {
+static void relayTlsIniciar(int paralelo) {
   mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
+  mf.esperaSilencio = paralelo; mf.silencioErro = 0;
   snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
   snprintf(mfEspCab, sizeof mfEspCab, "%s", hostCab);
   mkvfix_sondar_relay_tls(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL,
                            cdn.arquivo ? cdn.usenet : 0, cdn.arquivo ? cdn.item : 0,
                            cdn.arquivo ? cdn.file : 0);
-  hostInvalidar();
-  hostPararTroca();
+  if (!paralelo) {
+    hostInvalidar();
+    hostPararTroca();
+  }
 }
 #endif
 
@@ -3418,11 +3430,15 @@ void video_bombear(void) {
   pthread_mutex_unlock(&hostTrava);
   if (erroGer) {
 #ifdef NV_TPK40
-    if (erroPreparo && relayTlsPode()) {
+    if (mf.esperando && mf.esperaFallback && mf.esperaSilencio) {
+      mf.silencioErro = erroCod ? erroCod : -1;
+      printf("[video] tpk40: direct HTTPS error %d while the relay probe runs; waiting for the probe\n", erroCod);
+      fflush(stdout);
+    } else if (erroPreparo && relayTlsPode()) {
       // Este ramo desvia do EV_ERRO para tentar o relay TLS: a falha do
       // prepare conta uma vez aqui, com o codigo nativo da ErroGeracao.
       farolprod_erro(FP_TIZEN_TPK, NULL, erroCod, 0);
-      relayTlsIniciar();
+      relayTlsIniciar(0);
     } else
 #endif
       nv_tpk_video_evento(EV_ERRO, erroCod, 0);
@@ -3442,7 +3458,18 @@ void video_bombear(void) {
     printf("[video] tpk40: HTTPS without an answer for %u ms (CDN wait included): trying the local TLS relay\n",
            (unsigned)silencioMs);
     fflush(stdout);
-    relayTlsIniciar();
+    relayTlsIniciar(1);
+  }
+  // A sonda silenciosa e paralela: qualquer sinal do player direto cancela o
+  // relay e preserva a abertura que respondeu. Sem esse sinal o relay so
+  // substitui o player quando a sonda provar o arquivo; se nao provar, o
+  // direto segue esperando em vez de morrer por antecedencia.
+  if (mf.esperaSilencio && mf.esperando &&
+      (pronto || faixasLidas || nAudio > 0 || nLeg > 0 || bufPct > 0)) {
+    printf("[video] tpk40: direct HTTPS answered during the relay probe; keeping the direct player\n");
+    fflush(stdout);
+    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0; mf.sondou = 0;
+    mkvfix_parar();
   }
 #endif
   iniBombear();
