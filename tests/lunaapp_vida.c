@@ -49,6 +49,11 @@ static int fakeCall(const char *uri, const char *carga, NvHCtx *ctx) {
   return 0;
 }
 static const char *fakeMsg(void *m) { return (const char *)m; }
+// Literais de string NAO servem de sentinela comparada direto: fundir ou
+// nao duas ocorrencias e unspecified (clang -Werror,-Wstring-compare). O
+// endereco unico mora nestas estaticas — e o que o fluxo de ctx opaco mede.
+static void *sentUma = (void *)"usuario-uma";
+static void *sentGer1 = (void *)"geracao-1";
 static int fakeUnreg(NvHCtx *ctx) {
   assert(ctx == ctxSub);
   cancelamentos++;
@@ -57,7 +62,7 @@ static int fakeUnreg(NvHCtx *ctx) {
 static void cbUma(const char *p, void *ctx) {
   respostasUma++;
   ultimaUma = p;
-  assert(ctx == (void *)"usuario-uma");
+  assert(ctx == sentUma);
 }
 static void cbSub(const char *p, void *ctx) {
   respostasSub++;
@@ -72,16 +77,16 @@ int main(void) {
   assert(chamadasSemCallback == 1);
   assert(alocVivos == 0);   // responseScreenSaverRequest nao vaza um par por evento
 
-  assert(nv_lunaapp_chamar("uma", "{}", cbUma, (void *)"usuario-uma"));
+  assert(nv_lunaapp_chamar("uma", "{}", cbUma, sentUma));
   assert(alocVivos == 1 && ctxUma);
   ctxUma->cb(NULL, (void *)"carga-uma", ctxUma);
   assert(respostasUma == 1 && ultimaUma && !strcmp(ultimaUma, "carga-uma"));
   assert(alocVivos == 0);   // a resposta unica libera contexto e pedido
 
-  assert(nv_lunaapp_assinar("sub", "{}", cbSub, (void *)"geracao-1"));
+  assert(nv_lunaapp_assinar("sub", "{}", cbSub, sentGer1));
   assert(ctxSub && alocVivos == 0);   // assinatura reutiliza armazenamento estatico
   ctxSub->cb(NULL, (void *)"ativa", ctxSub);
-  assert(respostasSub == 1 && ctxSubUsuario == (void *)"geracao-1");
+  assert(respostasSub == 1 && ctxSubUsuario == sentGer1);
   nv_lunaapp_cancelar_assinatura();
   assert(cancelamentos == 1);
 
