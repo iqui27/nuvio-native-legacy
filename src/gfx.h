@@ -1005,6 +1005,8 @@ void gfx_brilho_encerrar(void);
 extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
+// O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
 void gfx_logo(GfxRect r, GLuint tex, float a);
 // Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou

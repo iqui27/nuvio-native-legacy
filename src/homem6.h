@@ -174,12 +174,7 @@ typedef struct {
   const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
   int semNota;           // o ajuste das notas desligado: sem o selo IMDb
   int semBotao;          // M5 Moderna em foco na fileira social: sem View title
-  int focoBotao;         // o foco esta no hero (acao principal)
-  // TV: acoes do hero (#797). NULL preserva a pilula antiga "Ver título" sem a
-  // segunda acao (harnesses e plataformas fora da TV). `acaoFoco` usa os
-  // mesmos valores HERO_ACAO_* de home.c: 0 reproducao, 1 biblioteca.
-  const char *rotuloPlay, *rotuloLista;
-  int playIcone, acaoFoco;
+  int focoBotao;         // o foco esta no hero (View title)
   float alfa, base;      // limite inferior da coluna, antes do cabecalho
 } M6Hero;
 void m6_hero_coluna(const M6Hero *h);

@@ -136,6 +136,12 @@ static int            donoPeso[TXT_FAMILIA_N][3];
 static int            familiaCarregada[TXT_FAMILIA_N];
 static int            familiaTentada[TXT_FAMILIA_N];
 static char           caminhoPeso[TXT_FAMILIA_N][3][512];
+// SemiBold e Light (PESO_SEMI, PESO_LEVE): so a Inter tem; lidos na primeira
+// vez que um estilo os pede, vivos ate liberarFamilia.
+static char           caminhoExtra[TXT_FAMILIA_N][2][512];
+static unsigned char *bytesExtra[TXT_FAMILIA_N][2];
+static size_t         tamExtra[TXT_FAMILIA_N][2];
+static int            extraTentado[TXT_FAMILIA_N][2];
 // O RWops de cada estilo. Guardado porque abrimos com freesrc=0 (o buffer e
 // compartilhado, a fonte nao pode fecha-lo) e alguem tem de fechar em
 // txt_encerrar.
@@ -431,12 +437,22 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
        PESO_FINO,
+       // SemiBold (600) e Light (300) da Inter, decisao do dono em 17/12/2026:
+       // as pranchas do DS 2.1 usam 600 e 200/300, e o 600 saindo Bold e o
+       // 200/300 saindo Regular engrossavam a tela inteira. So a Inter tem os
+       // arquivos (a JetBrains Sans so o SemiBold); nas outras familias (e sem
+       // o arquivo) caem no Bold e no Regular, como antes. Lidos so quando um
+       // estilo pede.
+       PESO_SEMI, PESO_LEVE,
+
        // O CORTE DE TEXTO da Inter (fonts/Inter-*.ttf), so nos papeis TXT_VOD_*:
        // as pranchas do VOD usam a Inter de texto, nao a Display. Com outra
        // familia escolhida (ou sem o arquivo) vale o peso da familia (pesoBase).
        PESO_TXT_R, PESO_TXT_M, PESO_TXT_S, PESO_TXT_B };
 // Peso da familia para quem nao tem o corte de texto: 600 e 700 viram Bold.
 static int pesoBase(int peso) {
+  if (peso == PESO_SEMI) return PESO_BOLD;
+  if (peso == PESO_LEVE) return PESO_REGULAR;
   if (peso == PESO_TXT_R) return PESO_REGULAR;
   if (peso == PESO_TXT_M) return PESO_MEDIUM;
   if (peso == PESO_TXT_S || peso == PESO_TXT_B) return PESO_BOLD;
@@ -445,9 +461,10 @@ static int pesoBase(int peso) {
 #define PESO_UI_400 PESO_REGULAR
 #define PESO_UI_500 PESO_MEDIUM
 #define PESO_UI_700 PESO_BOLD
-// 600 e 800 sobre o escuro: Bold, pela regra optica acima (a Inter embarcada
-// nao tem SemiBold). Todo 600 do M6 e texto claro sobre arte ou vidro escuro.
-#define PESO_UI_600 PESO_BOLD
+// 600: o SemiBold de verdade (desde 17/12/2026, ver PESO_SEMI). Os estilos
+// antigos que escreveram PESO_BOLD/PESO_MEDIUM direto pela regra optica acima
+// continuam como estao; quem passa por PESO_UI(600) ganha o 600 da prancha.
+#define PESO_UI_600 PESO_SEMI
 #define PESO_UI_800 PESO_BOLD
 #define PESO_UI(peso) PESO_UI_(peso)
 #define PESO_UI_(peso) PESO_UI_##peso
@@ -718,6 +735,24 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 29, PESO_MEDIUM  },   // TXT_PA_LIM
   { 25, PESO_MEDIUM  },   // TXT_PA_Q25
   { 25, PESO_BOLD    },   // TXT_LUZ_BTN
+  { 26, PESO_REGULAR },   // TXT_CB_26R
+  { 26, PESO_MEDIUM  },   // TXT_CB_26M
+  { 26, PESO_UI_600  },   // TXT_CB_26B
+  { 26, PESO_BOLD    },   // TXT_CB_26X
+  { 28, PESO_MEDIUM  },   // TXT_CB_28M
+  { 28, PESO_UI_600  },   // TXT_CB_28B (a spec: 125 textos 28/600, 19 em 700)
+  { 28, PESO_REGULAR },   // TXT_CB_28R
+  { 34, PESO_LEVE    },   // TXT_CB_34R (300)
+  { 40, PESO_LEVE    },   // TXT_CB_40L (200 -> Light, o arquivo mais fino)
+  { 40, PESO_BOLD    },   // TXT_CB_40B
+  { 68, PESO_BOLD    },   // TXT_CB_68B
+  { 80, PESO_BOLD    },   // TXT_CB_80B
+  { 80, PESO_MEDIUM  },   // TXT_CB_80M
+  { 144, PESO_BOLD   },   // TXT_CB_144B
+  { 144, PESO_FINO   },   // TXT_CB_144F (sem o arquivo fino, Regular)
+  { 22, PESO_UI_600  },   // TXT_CB_22B
+  { 28, PESO_UI_600  },   // TXT_CB_28S
+  { 28, PESO_BOLD    },   // TXT_CB_28X
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -1569,14 +1604,33 @@ static void liberarFamilia(TxtFamilia familia) {
     tamPeso[familia][p] = 0;
     donoPeso[familia][p] = 0;
   }
+  for (int e = 0; e < 2; e++) {
+    free(bytesExtra[familia][e]);
+    bytesExtra[familia][e] = NULL;
+    tamExtra[familia][e] = 0;
+    extraTentado[familia][e] = 0;
+  }
   familiaCarregada[familia] = 0;
 }
 
 // Cada família lê só seus três arquivos, e só quando uma linha passa a usar
 // aquela família. As dezenas de TTF_Font por tamanho são abertas sobre os
 // mesmos buffers em memória; a TV não relê cada arquivo para cada estilo.
+// Os bytes do peso de um estilo: os tres da familia, a mono/o fino (um
+// arquivo em toda familia), o SemiBold/Light da Display (decisao do dono em
+// 17/12/2026) ou o corte de texto da Inter (VOD). Sem o arquivo, cai no peso
+// da familia; *peso sai com o peso que de fato vale.
 static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t *tam) {
-  if (*peso >= PESO_MONO_R && *peso <= PESO_FINO) {
+  if (*peso == PESO_SEMI || *peso == PESO_LEVE) {
+    int e = *peso == PESO_LEVE;
+    if (!extraTentado[familia][e] && caminhoExtra[familia][e][0]) {
+      extraTentado[familia][e] = 1;
+      bytesExtra[familia][e] = lerTudo(caminhoExtra[familia][e], &tamExtra[familia][e]);
+      if (!bytesExtra[familia][e]) printf("fonte indisponivel: %s\n", caminhoExtra[familia][e]);
+    }
+    if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return 1; }
+    *peso = pesoBase(*peso);
+  } else if (*peso >= PESO_MONO_R && *peso <= PESO_FINO) {
     int m = *peso - PESO_MONO_R;
     if (!monoTentada[m]) {
       monoTentada[m] = 1;
@@ -1763,6 +1817,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][2], 512, "%sfonts/InterDisplay-Bold.ttf", base);
+  snprintf(caminhoExtra[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-SemiBold.ttf", base);
+  snprintf(caminhoExtra[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Light.ttf", base);
   snprintf(caminhoTexto[0], 512, "%sfonts/Inter-Regular.ttf", base);
   snprintf(caminhoTexto[1], 512, "%sfonts/Inter-Medium.ttf", base);
   snprintf(caminhoTexto[2], 512, "%sfonts/Inter-SemiBold.ttf", base);
@@ -1780,6 +1836,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][0], 512, "%sfonts/JetBrainsSans-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][1], 512, "%sfonts/JetBrainsSans-SemiBold.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][2], 512, "%sfonts/JetBrainsSans-Bold.ttf", base);
+  // O 600 da JetBrains Sans e o SemiBold dela (o mesmo arquivo do peso do meio).
+  snprintf(caminhoExtra[TXT_FAMILIA_JETBRAINS][0], 512, "%sfonts/JetBrainsSans-SemiBold.ttf", base);
   snprintf(caminhoMono[0], 512, "%sfonts/JetBrainsMonoNL-Regular.ttf", base);
   snprintf(caminhoMono[1], 512, "%sfonts/JetBrainsMonoNL-SemiBold.ttf", base);
   snprintf(caminhoMono[2], 512, "%sfonts/Montserrat-ExtraLight-Relogio.ttf", base);
@@ -3438,6 +3496,29 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   if (alpha > 0.5f) estatvivo_teste_texto(r);
 #endif
   txt_desenhar_rect(l, r, cr, cg, cb, alpha);
+}
+
+// TITULO QUE NAO CABE ENCOLHE (pedido do dono, 17/12/2026): a linha inteira
+// e desenhada menor ate caber em `maxW`, no maximo ate `kMin` do corpo; so
+// abaixo disso corta com reticencias. A base da linha fica no lugar (o
+// titulo encolhe para cima). Devolve a largura desenhada.
+float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y,
+                     float maxW, float kMin, float alpha) {
+  TxtLinha l;
+  float k = 1.0f, w, h;
+  if (!s || !s[0]) return 0.0f;
+  l = txt_linha_bruta(estilo, s, r, g, b, 255);
+  if ((float)l.w > maxW && l.w > 0) {
+    k = maxW / (float)l.w;
+    if (k < kMin) { k = kMin; l = txt_linha_corta_bruta(estilo, s, r, g, b, 255, maxW / kMin); }
+  }
+  if (k >= 0.999f) { txt_desenhar_alpha(l, x, y, alpha); return (float)l.w; }
+  if (!l.tex || alpha <= 0.0f) return (float)l.w * k;
+  camadaAtualizar();
+  w = (float)l.w; h = (float)l.h;
+  if (camada && l.pw > 0) { w = (float)l.pw / ESC_T; h = (float)l.ph / ESC_T; }
+  txt_desenhar_rect(l, (GfxRect){ x, y + h * (1.0f - k) * 0.8f, w * k, h * k }, 1, 1, 1, alpha);
+  return (float)l.w * k;
 }
 
 void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {

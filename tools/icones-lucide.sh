@@ -68,6 +68,8 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
+list-music copy-plus circle-user
+cake map-pin id-card drama
 image-off file-pen
 search-x clock-3 calendar-range list-checks
 usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel-left
@@ -80,6 +82,10 @@ usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
+# A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
+# Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
+# a autora da resenha em Resenhas (CB-14). O "skip-back"
+# (Anterior da Musica) ja vem na linha do Fluxo 05.
 # A linha "usb bell-ring ..." e do FLUXO 05 completo (Onda 0, 16/12): pendrive
 # timeshift (D-06), lembrete (E-04), limite de decodificador (M-04/05), agenda
 # e agendamentos (D-01/E-01), voltar 30s (D-05), abrir detalhe e layouts.

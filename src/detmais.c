@@ -49,6 +49,16 @@ static int linhas[DMAIS_N];
 static float vis, visV, content, contentV, focoAnim[DMAIS_N];
 static GfxRect origem;
 static int temOrigem;
+// Cinema B (CB-22): estilo, tempo desde que as linhas comecaram a entrar
+// (cascata) e a linha do foco que desliza (em linhas, a partir de `rol`).
+#define DM_CB_W     520.0f
+#define DM_CB_TOPO   67.0f   // a caixa sobe ate aqui (abaixo do cabecalho)
+#define DM_CB_ICONE  28.0f
+#define DM_CB_ROTULO 66.0f   // rotulo a 66 da borda da linha
+#define DM_CB_SETA   24.0f
+static int estiloCb;
+static float cbT, cbFocoY = -1.0f;
+void detmais_estilo_cb(int on) { estiloCb = on; }
 static Uint32 tickAnt;
 #ifdef NV_SHOT_HOOKS
 // Capturas: a mola da superficie parada num ponto (F77sU, 50%); < 0 solta.
@@ -62,6 +72,7 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
   aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
+  cbT = 0.0f; cbFocoY = -1.0f;
   for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
@@ -145,6 +156,8 @@ const char *detmais_icone(int acao) {
 static float alturaMenu(void) {
   float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
   float maxH = NV_TELA_H - DM_BORDA * 2.0f;
+  // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero); o resto rola.
+  if (estiloCb && temOrigem) maxH = origem.y + origem.h - DM_CB_TOPO;
   return h < maxH ? h : maxH;
 }
 static int linhasVisiveis(void) {
@@ -202,6 +215,15 @@ int detmais_evento(const SDL_Event *e) {
 GfxRect detmais_caixa(GfxRect anc) {
   GfxRect r;
   float h = alturaMenu();
+  if (estiloCb) {
+    // CB-22: presa embaixo a esquerda no "...", cresce para cima e para a direita.
+    r.w = DM_CB_W; r.h = h;
+    r.x = anc.x;
+    if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
+    r.y = anc.y + anc.h - h;
+    if (r.y < DM_CB_TOPO) r.y = DM_CB_TOPO;
+    return r;
+  }
   r.w = DM_W; r.h = h;
   r.x = anc.x;
   if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
@@ -216,6 +238,66 @@ static void ptrFocar(int a, int b) { (void)b; if (aberto && a >= 0 && a < n) { f
 static void ptrFora(int a, int b) { (void)a; (void)b; detmais_fechar(); }
 
 static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado);
+
+// Grupos da prancha CB-22, separados por $glass-divider: tocar e marcar;
+// informacoes e recomendacoes; personalizacao.
+static int grupoCb(int acao) {
+  switch (acao) {
+    case DMAIS_SINOPSE: case DMAIS_EXPLORAR: case DMAIS_RECOMENDAR: case DMAIS_TRILHA:
+    case DMAIS_MAIS_ASSIM: case DMAIS_NAO_PARA_MIM: case DMAIS_COMPARAR: case DMAIS_RESENHA_CELULAR:
+    case DMAIS_NOTA: case DMAIS_TRAILER: return 1;
+    case DMAIS_ARTE: case DMAIS_ESTILO: case DMAIS_TRAVAR: return 2;
+    default: return 0;
+  }
+}
+// As linhas do Cinema B: foco $accent-title com $accent-ink que desliza;
+// icone 28 em $glass-fg-62, rotulo 28/600; "›" nas que abrem opcoes; as
+// linhas entram em cascata ($motion-stagger-ms) depois de a caixa assentar.
+static void linhasCb(GfxRect fim, float pc) {
+  int i, visLinhas = linhasVisiveis();
+  TxtEstilo est = txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_LABEL_WEIGHT);
+  TxtEstilo estV = txt_papel(NV_TXT_NUM_SIZE, NV_TXT_LABEL_WEIGHT);
+  float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
+  focoVisivel();
+  gfx_recorte(fim.x, fim.y, fim.w, fim.h);
+  if (aberto) {
+    float ar, ag, ab;
+    GfxRect h = { lx, fim.y + DM_PAD + cbFocoY * (DM_LINHA + DM_GAP), lw, DM_LINHA };
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(h, 0.5f, ar, ag, ab, pc);
+  }
+  for (i = rol; i < n && i < rol + visLinhas; i++) {
+    int acao = linhas[i], k = i - rol;
+    GfxRect l = { lx, fim.y + DM_PAD + (float)k * (DM_LINHA + DM_GAP), lw, DM_LINHA };
+    float ra = pc * (ajustes_animacoes_reduzidas() ? 1.0f
+                     : anim_atraso(cbT, k, (float)NV_MOTION_STAGGER_MS, 300.0f));
+    int f = aberto && i == foco;
+    unsigned corI = f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62, corT = f ? NV_C_ACCENT_INK : NV_C_GLASS_FG;
+    float direita = l.x + l.w - 20.0f;
+    TxtLinha t;
+    if (k > 0 && grupoCb(acao) != grupoCb(linhas[i - 1]))
+      gfx_cor((GfxRect){ l.x + 20.0f, l.y - 3.0f, l.w - 40.0f, 2.0f }, 0,
+              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
+    if (ra <= 0.002f) continue;
+    gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
+              detmais_icone(acao), GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
+    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO) {
+      gfx_icone((GfxRect){ direita - DM_CB_SETA, l.y + (l.h - DM_CB_SETA) * 0.5f, DM_CB_SETA, DM_CB_SETA },
+                "aj_chevron-right", GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
+      direita -= DM_CB_SETA + 18.0f;
+    }
+    if (acao == DMAIS_ESTILO) {
+      TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), GFX_TOK_BYTES(f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62), 255);
+      direita -= (float)v.w;
+      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra);
+      direita -= 18.0f;
+    }
+    t = txt_linha_corta(est, i18n(detmais_rotulo(acao)), GFX_TOK_BYTES(corT), 255, direita - (l.x + DM_CB_ROTULO));
+    txt_desenhar_alpha(t, l.x + DM_CB_ROTULO, l.y + (l.h - t.h) * 0.5f, ra);
+    if (detmais_pronto()) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
+  }
+  gfx_sem_recorte();
+}
 
 void detmais_desenhar(GfxRect anc, float a) {
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
@@ -256,6 +338,12 @@ void detmais_avancar(float dt) {
   // O conteudo so entra com a superficie assentada (> .96): parada antes, nada.
   if (shotMola >= 0.0f) { vis = shotMola; visV = 0; if (vis <= .96f) content = contentV = 0; }
 #endif
+  // Cinema B: a cascata conta do momento em que o conteudo comeca a entrar;
+  // o foco desliza de uma linha a outra ($motion-focus-k).
+  if (aberto && vis > .96f) cbT += dt;
+  { float alvo = (float)(foco - rol);
+    if (cbFocoY < 0.0f || ajustes_animacoes_reduzidas()) cbFocoY = alvo;
+    else cbFocoY = anim_mola(cbFocoY, alvo, dt, (float)NV_MOTION_FOCUS_K); }
   for (i = 0; i < DMAIS_N; i++) {
     float alvo = aberto && i == foco ? 1.0f : 0.0f;
     focoAnim[i] = ajustes_animacoes_reduzidas() ? alvo
@@ -312,6 +400,8 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
   // a caixa final, e o raio vai de meia altura ate o da ilha. O conteudo so
   // entra na segunda metade, quando ja ha lugar para ele.
   fim = detmais_caixa(anc);
+  // Movimento reduzido no Cinema B: a caixa aparece pronta, so por opacidade.
+  if (estiloCb && ajustes_animacoes_reduzidas()) { a *= p; p = 1.0f; }
   r.x = anc.x + (fim.x - anc.x) * p;
   r.y = anc.y + (fim.y - anc.y) * p;
   r.w = anc.w + (fim.w - anc.w) * p;
@@ -334,6 +424,7 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
               "aj_ellipsis", GFX_TOK_RGB(NV_C_GLASS_FG), pill * a);
   }
   if (pc <= 0.002f) return;
+  if (estiloCb) { linhasCb(fim, pc); return; }
   gfx_recorte(r.x, r.y, r.w, r.h);
   { int visLinhas = linhasVisiveis();
   focoVisivel();

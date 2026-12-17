@@ -275,6 +275,26 @@ typedef enum {
   TXT_PA_LIM,       // "Desde"                                            29/550
   TXT_PA_Q25,       // contagem e fim no relogio                          25/500
   TXT_LUZ_BTN,      // "Ver título" da Dinamica (luz ambiente F01)       25/700
+  // CINEMA B (Fluxo 02, cinema-b.md): os pares das pranchas CB/CF/CS. O 600
+  // sai no SemiBold e o 200/300 no Light da Inter (desde 17/12/2026).
+  TXT_CB_26R,       // sinopse do hero, valores                           26/400
+  TXT_CB_26M,       // meta, tempo restante, legendas                     26/500
+  TXT_CB_26B,       // menu de secoes, rotulos, acoes                     26/600
+  TXT_CB_26X,       // primario do hero ("Continuar T2:E4")               26/700
+  TXT_CB_28M,       // linhas de contexto ("10 episodios")                28/500
+  TXT_CB_28B,       // rotulos, acoes, abas, capsulas ($txt-label-weight) 28/600
+  TXT_CB_28R,       // corpo L (album, duracoes da Musica)                28/400
+  TXT_CB_34R,       // sinopse inteira em Sobre (300 -> Regular)           34/400
+  TXT_CB_40L,       // sinopse do episodio, trechos (200 -> Regular)      40/400
+  TXT_CB_40B,       // nota de cada fonte em Avaliacoes                   40/700
+  TXT_CB_68B,       // titulo do episodio em foco                         68/700
+  TXT_CB_80B,       // unidade dos numeros grandes ("%", "h")             80/700
+  TXT_CB_80M,       // fala em destaque em Citacoes (CB-15)               80/500
+  TXT_CB_144B,      // numero grande do Progresso ("5h51")                144/700
+  TXT_CB_144F,      // percentual do Progresso ("65"), numeral fino       144/100
+  TXT_CB_22B,       // rotulos da regua da carreira ($txt-label)          22/600
+  TXT_CB_28S,       // Seguir e Cacar no cabecalho da pessoa              28/600
+  TXT_CB_28X,       // linha do episodio, faixa atual ($txt-title-weight) 28/700
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
@@ -460,6 +480,10 @@ TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
 void txt_teste_italico_proprio(int ligado);
 #endif
 // Clip provider content verbatim, without treating it as a translation key.
+// Desenha `s` inteira, encolhida ate caber em maxW (no minimo kMin do corpo;
+// abaixo, corta com reticencias). Devolve a largura desenhada.
+float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y,
+                     float maxW, float kMin, float alpha);
 TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
                                int b, int a, float maxW);
 

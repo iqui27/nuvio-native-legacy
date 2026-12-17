@@ -36,6 +36,8 @@ typedef struct {
   int  talk;               // genero Talk/News/Reality
   char poster[160];
   char imdb[16];
+  int  nota;               // vote_average x 10 (Cinema B: "TMDB 7,6"); 0 = sem
+  char fundo[160];         // backdrop do titulo (fundo da Historia no Cinema B)
 } FmBruto;
 
 // Um titulo da pessoa, com os papeis dela ja somados.
@@ -50,6 +52,8 @@ typedef struct {
   char com[FM_COM_MAX][40];   // colegas de elenco (parcerias e quiz)
   int  nKw;
   char kw[FM_KW_MAX][40];     // temas do TMDB; o quiz filtra spoiler na hora
+  int  nota;                  // vote_average x 10; 0 = sem
+  char fundo[160];            // backdrop (w1280); vazio = sem
 } FmCredito;
 
 // Junta por (tipo, id do TMDB). `hoje` = "AAAA-MM-DD". Devolve quantos titulos.

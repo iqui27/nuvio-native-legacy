@@ -31,6 +31,7 @@ typedef struct {
   const char *etiqueta[DET_HERO_N];  // o que a acao em foco diz, ja traduzido
   int salvo;              // ja esta na Watchlist: o "+" vira o check
   const char *progresso;  // "S2:E2 · The Afterhours · 22m left"; NULL = sem linha
+  const char *progressoDir; // CINEMA B: "27 min restantes", alinhado ao fim do trilho
   float progressoPct;     // 0..1; < 0 = sem trilho
   const char *chipEp;     // STAGE (iqYfG): "S2:E2 · 22m left" na pilula grudada
                           // no primario; a largura entra na medida da linha
@@ -38,10 +39,9 @@ typedef struct {
   float foco[DET_HERO_N]; // 0..1, quanto cada acao esta em foco (anima)
   int focoEtiqueta;       // DET_HERO_* cuja etiqueta aparece; -1 = nenhuma
   int maisOculto;         // a ilha More nasceu do circular: ele nao se desenha
-  int vitrine;            // SHOWCASE (pWA1G): coluna ancorada no topo (x 96,
-                          // y 190), logo 812x156, sinopse ENTRE a meta e as
-                          // acoes (640 de largura, corpo-l, entrelinha 31),
-                          // trilho 448. 0 = a coluna de base da srj7l.
+  int vitrine;            // CINEMA B (CB-01 OtT0u): a coluna da srj7l a 26 px,
+                          // logo 640x106 em y 478, trilho 760x8, sinopse de 3
+                          // linhas no fim. 0 = a coluna de base da srj7l.
 } DetHeroDados;
 
 typedef struct {

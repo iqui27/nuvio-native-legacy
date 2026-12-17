@@ -61,6 +61,11 @@ void detmais_desenhar(GfxRect ancora, float a);
 // harness do lote (tests/fluxo02_lote1_shot.c) chama direto para F77sU (50%)
 // e YZKiZ (assentado).
 void detmais_pintar(GfxRect ancora, float a, float p, float pc);
+// CINEMA B (fluxo 02, CB-21/CB-22, M-12): a caixa de 520 nasce do "..." presa
+// embaixo a esquerda e sobe ate o cabecalho (y 67); linhas de 28 com divisores
+// entre os grupos, foco $accent-title que desliza, linhas em cascata. Quem
+// desenha liga a cada quadro (detail: cbAtivo()).
+void detmais_estilo_cb(int on);
 // Rotulo ja traduzido da linha DMAIS_FONTES ("Sources for S2:E2"). Vazio volta
 // a "Fontes". Quem abre a ilha (detail.c) define antes de detmais_abrir.
 void detmais_definir_fontes(const char *rotulo);

@@ -11425,6 +11425,60 @@ static const char *tmdbMontarUrl(const ColSource *f, int pagina,
   }
 }
 
+// ---- total de titulos do estudio (Cinema B · CF-19, CS-08) -----------------
+// «Alcon Entertainment · 46 títulos»: a pagina 1 do mesmo discover do «ver
+// tudo» traz total_results. Um pedido por estudio; o laco de desenho so le.
+#define EST_TOT_MAX 32
+static struct { long id; int tipo, total; } estTot[EST_TOT_MAX];
+static int nEstTot;
+static SDL_mutex *estTotMx;
+typedef struct { long id; int tipo; } EstTotPedido;
+static int fioEstTotal(void *arg) {
+  EstTotPedido p = *(EstTotPedido *)arg;
+  ColSource f;
+  char url[2048];
+  int total = 0, i;
+  free(arg);
+  memset(&f, 0, sizeof f);
+  snprintf(f.prov, sizeof f.prov, "tmdb");
+  snprintf(f.tmdbTipo, sizeof f.tmdbTipo, "%s", (p.tipo & 1) ? "NETWORK" : "COMPANY");
+  snprintf(f.midia, sizeof f.midia, "%s", (p.tipo & 2) ? "TV" : "MOVIE");
+  f.tmdbId = p.id;
+  if (tmdbMontarUrl(&f, 1, url, sizeof url)) {
+    char *corpo = rede_baixar(url, 12);
+    if (corpo) {
+      const char *t = strstr(corpo, "\"total_results\"");
+      if (t && (t = strchr(t, ':'))) total = atoi(t + 1);
+      free(corpo);
+    }
+  }
+  SDL_LockMutex(estTotMx);
+  for (i = 0; i < nEstTot; i++)
+    if (estTot[i].id == p.id && estTot[i].tipo == p.tipo) { estTot[i].total = total; break; }
+  SDL_UnlockMutex(estTotMx);
+  return 0;
+}
+int desc_estudio_total(long tmdbId, int rede, int serie) {
+  int tipo = (rede ? 1 : 0) | ((rede || serie) ? 2 : 0), i, r = -1;
+  if (tmdbId <= 0) return 0;
+  if (!estTotMx) estTotMx = SDL_CreateMutex();
+  if (!estTotMx) return 0;
+  SDL_LockMutex(estTotMx);
+  for (i = 0; i < nEstTot; i++)
+    if (estTot[i].id == tmdbId && estTot[i].tipo == tipo) { r = estTot[i].total; break; }
+  if (i == nEstTot) {
+    EstTotPedido *p = malloc(sizeof *p);
+    SDL_Thread *th = NULL;
+    if (nEstTot == EST_TOT_MAX) { memmove(estTot, estTot + 1, sizeof estTot[0] * (EST_TOT_MAX - 1)); nEstTot--; }
+    estTot[nEstTot].id = tmdbId; estTot[nEstTot].tipo = tipo; estTot[nEstTot].total = -1; nEstTot++;
+    if (p) { p->id = tmdbId; p->tipo = tipo; th = SDL_CreateThread(fioEstTotal, "nv-est-total", p); }
+    if (th) SDL_DetachThread(th);
+    else { free(p); estTot[nEstTot - 1].total = 0; r = 0; }
+  }
+  SDL_UnlockMutex(estTotMx);
+  return r;
+}
+
 // A Vitrine tem varias fontes ao mesmo tempo; o carregador de abas abaixo
 // continua com a sua unica lista. Somente ids da pagina sao guardados aqui:
 // 72 KiB no teto, em vez de outro vetor de mil CatItems por fio.

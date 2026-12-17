@@ -150,6 +150,13 @@ int  extras_ep_nota_tmdb(int t, int i);
 // trazem so o id do TMDB, entao abrir uma delas passa pelo mesmo caminho do
 // credito de um ator (desc_pedir_titulo_tmdb).
 #define EX_COL_MAX 12
+// Cinema B: frase (tagline), roteiro, musica, orcamento e bilheteria (US$,
+// 0 = o TMDB nao informa). Roteiro/musica/valores so do filme.
+const char *extras_ficha_frase(void);
+const char *extras_ficha_roteiro(void);
+const char *extras_ficha_musica(void);
+double      extras_ficha_orcamento(void);
+double      extras_ficha_bilheteria(void);
 const char *extras_colecao_nome(void);
 // Book author (TMDB crew Novel/Book/Author), "" when unknown; and whether the
 // collection row lists that author's adaptations (colecao_nome = the author).
@@ -169,6 +176,7 @@ const char *extras_colecao_sinopse(void);
 const char *extras_colecao_poster(int i);
 const char *extras_colecao_sinopse_parte(int i);
 int  extras_colecao_nota(int i);
+int  extras_colecao_min(int i);   // duracao em minutos; 0 = nao se sabe
 
 // PRODUTORAS E REDES, para a fileira de logos da pagina de detalhe — no web e
 // o renderCompanySections ("Production"/"Network"). Vem do corpo principal
@@ -223,6 +231,8 @@ const char *extras_ficha_status(void);          // "Released", "Post Production"
 int         extras_ficha_duracao(void);         // minutos; 0 = nao ha
 const char *extras_ficha_paises(void);          // "United States of America, Canada"
 const char *extras_ficha_classificacao(void);   // "R", "PG-13", "14"
+const char *extras_ficha_classificacao_pais(void); // "BR", "US" ou "" (outro pais)
+const char *extras_ficha_classificacao_serie(void); // content_ratings da serie ("16", "TV-MA")
 const char *extras_ficha_digital(void);         // earliest announced digital release, ISO or empty
 const char *extras_ficha_lancamento(void);      // "2026-01-15"
 void extras_ficha_creditos(const char *id, char *criador, size_t nc, char *periodo, size_t np);
@@ -241,6 +251,8 @@ int extras_trailer_idioma_preferido(int i);  // 1 in the chosen non-English audi
 const char *extras_trailer_nome(int i);      // "Official Trailer"
 enum { EX_VIDEO_SEM_TIPO, EX_VIDEO_TRAILER, EX_VIDEO_TEASER };
 int extras_trailer_metadados(int i, int *oficial, int *temporada);
+// Ano de publicacao do video no TMDB (published_at); 0 quando nao veio.
+int extras_trailer_ano(int i);
 // URL da miniatura. Previsivel a partir do id, sem chamada de API — e o mesmo
 // caminho que o web usa (metaDetailsScreen.js:5728). Passe direto a tex_obter:
 // o cache de texturas baixa e guarda qualquer URL sozinho.
