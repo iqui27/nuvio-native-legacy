@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <limits.h>
+#include <errno.h>
 
 #define SEEKR_SPRITES "https://sprites.seekr.tv"
 
@@ -42,19 +45,29 @@ int seekr_url_lookup(char *dst, size_t tam, const char *imdb, int t, int e,
 
 // "01:02:03.456" ou "02:03.456" em ms; -1 quando nao e um tempo.
 static long tempoMs(const char *s, const char **fim) {
-  long partes[3] = {0, 0, 0}; int n = 0; double seg = 0;
+  double partes[2] = {0, 0}; int n = 0; double seg = 0;
   const char *p = s;
+  long double total;
   while (*p == ' ' || *p == '\t') p++;
   for (;;) {
     char *q; double v = strtod(p, &q);
-    if (q == p) return -1;
-    if (*q == ':' && n < 2) { partes[n++] = (long)v; p = q + 1; continue; }
+    if (q == p || !isfinite(v) || v < 0) return -1;
+    if (*q == ':' && n < 2) { partes[n++] = v; p = q + 1; continue; }
     seg = v; p = q; break;
   }
   if (fim) *fim = p;
-  if (n == 2) return partes[0] * 3600000L + partes[1] * 60000L + (long)(seg * 1000.0 + 0.5);
-  if (n == 1) return partes[0] * 60000L + (long)(seg * 1000.0 + 0.5);
-  return -1;
+  if (n == 2) total = ((long double)partes[0] * 3600.0L + (long double)partes[1] * 60.0L + (long double)seg) * 1000.0L;
+  else if (n == 1) total = ((long double)partes[0] * 60.0L + (long double)seg) * 1000.0L;
+  else return -1;
+  /* Compara com a potencia de dois acima de LONG_MAX, nao com LONG_MAX
+   * convertido: no Apple Silicon long double=double e essa conversao ja
+   * arredonda para 2^63, deixando passar exatamente o valor indefinido. */
+#if LONG_MAX > 2147483647L
+  if (!isfinite(total) || total < 0 || total + 0.5L >= 0x1p63L) return -1;
+#else
+  if (!isfinite(total) || total < 0 || total + 0.5L >= 0x1p31L) return -1;
+#endif
+  return (long)(total + 0.5L);
 }
 
 static int cmpCue(const void *a, const void *b) {
@@ -118,6 +131,21 @@ static int folhaIdx(SeekrVtt *v, const char *url, size_t n, int *cap, const char
   return v->nFolhas++;
 }
 
+// Le um inteiro decimal sem sinal ate INT_MAX. strtol trata overflow por
+// saturacao+ERANGE; zeros a esquerda nao consomem o limite de digitos util.
+static int inteiroXywh(const char **pp, int *out) {
+  const char *p = *pp;
+  char *q;
+  long v;
+  if (*p < '0' || *p > '9') return 0;
+  errno = 0;
+  v = strtol(p, &q, 10);
+  if (q == p || errno == ERANGE || v > INT_MAX) return 0;
+  *out = (int)v;
+  *pp = q;
+  return 1;
+}
+
 // A URL absoluta comeca na origem `o` (esquema://host[:porta]) seguida de "/".
 static int naOrigem(const char *url, size_t n, const char *o) {
   size_t k = strlen(o);
@@ -162,8 +190,12 @@ static int lerVtt(const char *vtt, const char *base, int modo, SeekrVtt *out) {
       for (r = cfim; r > c; r--) if (r[-1] == '#') { hash = r - 1; break; }
       if (a >= 0 && b > a && hash && !strncmp(hash, "#xywh=", 6)) {
         int x, y, w, h;
-        if (sscanf(hash + 6, "%d,%d,%d,%d", &x, &y, &w, &h) == 4 &&
-            x >= 0 && y >= 0 && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+        const char *np = hash + 6;
+        if (inteiroXywh(&np, &x) && *np == ',' &&
+            (np++, inteiroXywh(&np, &y)) && *np == ',' &&
+            (np++, inteiroXywh(&np, &w)) && *np == ',' &&
+            (np++, inteiroXywh(&np, &h)) &&
+            w > 0 && h > 0 && w <= 4096 && h <= 4096) {
           long rot = -1;
           int f;
           if (modo == 1) {
