@@ -1194,7 +1194,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   float lead = LG_CAIXA(TITLE, LG_LEAD_AUTO);
   float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 2) : 0.0f;
+                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   float h2 = extra2 ? paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
                                 extra2, NV_C_GLASS_MUT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
@@ -1209,7 +1209,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   if (extra1) {
     yy += (float)NV_SP_IN_BADGE;
     yy += paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 2);
+                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 3);
   }
   if (extra2) {
     yy += (float)NV_SP_IN_BADGE;
