@@ -395,24 +395,42 @@ int contalib_ler_biblioteca(const char *json) {
     proximosRetidos = calloc((size_t)(nItens + nRetidos), sizeof *proximosRetidos);
     if (!proximosRetidos) { free(novo); return -1; }
   }
-  for (i = 0; i < nItens + nRetidos; i++) {
-    const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
-    for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
-    if (j < k) continue;
-    p = NULL;
-    if (fora > 0) {
-      for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
-        char id[24];
-        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
-            !strcmp(id, antigo)) break;
+  {
+    ClbIds idsTodas;
+    int temIdsTodas = 0;
+    // Sem este conjunto, cada antigo fora do recorte relia o corpo inteiro do
+    // snapshot para saber se ainda existia fora do teto. Com 500 antigos e
+    // quatro paginas isso chega a 1 milhao de relances por ciclo. O conjunto
+    // tem o mesmo teto de CLB_IDS_LINHAS_MAX; fora dele, ou sem memoria, o
+    // percurso linear original abaixo continua sendo a resposta.
+    if (fora > 0 && nItens + nRetidos > 0) temIdsTodas = clbIdsMontar(&idsTodas, json);
+    for (i = 0; i < nItens + nRetidos; i++) {
+      const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
+      for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
+      if (j < k) continue;
+      int presenteForaDoTeto = 0;
+      if (fora > 0) {
+        if (temIdsTodas) {
+          presenteForaDoTeto = clbIdsTem(&idsTodas, antigo);
+        } else {
+          for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+            char id[24];
+            if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
+                !strcmp(id, antigo)) {
+              presenteForaDoTeto = 1;
+              break;
+            }
+          }
+        }
       }
+      if (presenteForaDoTeto || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
+        snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
+        continue;
+      }
+      cat_remover_conta(antigo);
+      if (salvos_remover_remoto) salvos_remover_remoto(antigo);
     }
-    if (p || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
-      snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
-      continue;
-    }
-    cat_remover_conta(antigo);
-    if (salvos_remover_remoto) salvos_remover_remoto(antigo);
+    if (temIdsTodas) clbIdsLibertar(&idsTodas);
   }
   free(retidos);
   retidos = proximosRetidos;
