@@ -3468,7 +3468,8 @@ void video_bombear(void) {
       (pronto || faixasLidas || nAudio > 0 || nLeg > 0 || bufPct > 0)) {
     printf("[video] tpk40: direct HTTPS answered during the relay probe; keeping the direct player\n");
     fflush(stdout);
-    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0; mf.sondou = 0;
+    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0;
+    mf.sondou = 0; mf.relayTentou = 0;   // cancelada antes de concluir: nao conta como tentativa
     mkvfix_parar();
   }
 #endif

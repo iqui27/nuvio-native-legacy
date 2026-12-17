@@ -339,6 +339,16 @@ int main(void) {
   while (SDL_GetTicks() - silentStart < 900) bombear(1);
   ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "direct answer cancels silent relay probe");
   video_parar();
+  nAbriu = 0; video_definir_reconexao(1); slowProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 390) bombear(1);
+  nv_tpk_video_evento(7, 40, 0);
+  bombear(2);
+  nv_tpk_video_erro_geracao(hostGen, -1, 1);
+  esperarAbrir(2);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1") && !video_falhou(), "prepare error after partial buffer still reaches relay");
+  video_parar();
   nAbriu = 0; video_definir_reconexao(1); refuseEveryProbe = 1;
   video_tocar("https://nexus.tb-cdn.st/direct");
   silentStart = SDL_GetTicks();
