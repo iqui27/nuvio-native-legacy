@@ -39,7 +39,16 @@ int main(void) {
   ok(!dados_gravar("../escape1.txt", "x"), "../ rejeitado na gravacao");
   ok(!dados_gravar("../../escape2.txt", "x"), "../../ rejeitado");
   ok(!dados_gravar("/tmp/abs-nao-pode.txt", "x"), "caminho absoluto rejeitado");
-  ok(!dados_gravar("subdir/x.txt", "x"), "subdiretorio rejeitado");
+  // subdiretorio legitimo e aceito pela validacao (quem usa cria o dir —
+  // atualizacao/ e tendencia/ ja fazem isso); o que nao pode e escapar.
+  { char dst[600];
+    ok(dados_caminho(dst, sizeof dst, "atualizacao/Nuvio-2.0.8.apk") != NULL,
+       "subdiretorio de atualizacao aceito (chamador legitimo)");
+    ok(dados_caminho(dst, sizeof dst, "tendencia/hoje.txt") != NULL,
+       "subdiretorio de tendencia aceito (chamador legitimo)");
+    ok(!dados_caminho(dst, sizeof dst, "a/../b"), "componente .. no meio rejeitado");
+    ok(!dados_caminho(dst, sizeof dst, "a//b"), "componente vazio rejeitado");
+    ok(!dados_caminho(dst, sizeof dst, "/abs/x"), "barra inicial rejeitada"); }
   ok(!dados_gravar("a\\b.txt", "x"), "barra invertida rejeitada");
   ok(!dados_gravar(".", "x") && !dados_gravar("..", "x"), ". e .. rejeitados");
   ok(!dados_gravar("com\x01" "controle.txt", "x"), "caractere de controle rejeitado");

@@ -810,10 +810,22 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   // hex — entao a rejeicao aqui nao quebra nada legitimo e impede que um
   // chamador futuro (ou um fluxo de dados externo que escape da validacao
   // a montante) transforme isso em path traversal.
-  if (!dir[0] || !nome || !*nome) return NULL;
-  if (strpbrk(nome, "/\\") || !strcmp(nome, ".") || !strcmp(nome, "..")) return NULL;
-  { const unsigned char *p = (const unsigned char *)nome;
-    for (; *p; p++) if (*p < 32 || *p == 127) return NULL; }
+  if (!dir[0] || !nome || !*nome || nome[0] == '/') return NULL;
+  // Subdiretorios de primeiro nivel sao legitimos (atualizacao/, tendencia/):
+  // a validacao e por COMPONENTE — nenhum pode ser vazio, "." ou "..", e
+  // barra invertida/controles nunca valem (Windows trata \ como separador).
+  { const char *p = nome, *comp = nome;
+    for (;; p++) {
+      if (*p != '/' && *p) continue;
+      { size_t n = (size_t)(p - comp);
+        if (!n || (n == 1 && comp[0] == '.') ||
+            (n == 2 && comp[0] == '.' && comp[1] == '.')) return NULL; }
+      if (!*p) break;
+      comp = p + 1;
+    }
+    for (p = nome; *p; p++)
+      if ((unsigned char)*p < 32 || (unsigned char)*p == 127 || *p == '\\') return NULL;
+  }
   const char *base = dir;
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) base = nv_android_cache_dir();
