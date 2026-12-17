@@ -100,6 +100,14 @@ int main(void) {
     ok("Czech casa cs", ling_casa(c, "cs"));
     ling_normalizar("ces", c, sizeof c);
     ok("ces fica ces e casa cs", !strcmp(c, "ces") && ling_casa(c, "cs"));
+    ling_normalizar("es-419", c, sizeof c);
+    ok("es-419 normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "LA"));
+    ling_normalizar("es-MX", c, sizeof c);
+    ok("es-MX normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "LA"));
+    ling_normalizar("es-ES", c, sizeof c);
+    ok("es-ES normalizado casa es", ling_casa(c, "es") && !strcmp(ling_selo(c), "ES"));
+    ling_normalizar("Castellano", c, sizeof c);
+    ok("Castellano vira spa", !strcmp(c, "spa") && ling_casa(c, "es"));
     ling_normalizar("pt-BR", c, sizeof c);
     ok("pt-BR normalizado casa pt", ling_casa(c, "pt") && !strcmp(ling_selo(c), "PT-BR"));
   }
