@@ -142,7 +142,12 @@ def printf_scan(b):
             continue
         token = m.group(0)
         if m.group(3) == b"%":
-            escapes += 1
+            # O escape literal e somente "%%" pelado. "%5%" ou "%-%" nao
+            # imprimem porcentagem na libc: sao formato indefinido.
+            if token == b"%%":
+                escapes += 1
+            else:
+                invalidos.append(token)
         else:
             achados.append((token, b" " in m.group(1)))
         i = m.end()

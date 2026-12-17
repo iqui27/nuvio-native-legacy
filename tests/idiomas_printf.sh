@@ -21,6 +21,8 @@ assert scan("%d%%")[:3] == (True, [b"%d"], 1)
 assert scan("%%%d") == scan("%d%%")
 assert scan("%d")[:3] != scan("%d%%")[:3]
 assert scan("%d%")[3] == [b"%"]
+assert scan("%d%5%")[3] == [b"%5%"]
+assert scan("%d%-%")[3] == [b"%-%"]
 assert scan("%1$s")[3] == [b"%1$s"]
 assert scan("%n")[3] == [b"%n"]
 # Prosa com porcentagem não vira formato sozinha; numa linha que já é
