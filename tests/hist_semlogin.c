@@ -309,6 +309,9 @@ void rewatch_esquecer(void) {}
 void segfontes_animeskip_id_conta(const char *id) { (void)id; }
 void psparede_esquecer(void) {}
 __attribute__((weak)) int addons_perfil_da_lista(void) { return 0; }
+// Teto de "concluido" do continuar-assistindo com o padrao da grade (90):
+// a prova e de persistencia sem login, nao da leitura dos ajustes.
+int ajustes_cw_concluido(void) { return 90; }
 
 // Salvos sem migracao pendente (o modulo tem teste proprio).
 struct SalvoItem;
