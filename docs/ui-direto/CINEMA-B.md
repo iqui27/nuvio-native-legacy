@@ -71,6 +71,5 @@ a troca só começa com a textura nova pronta.
 - Logo do cabeçalho: mesma caixa (altura 36, contain em 356); a prancha usou um
   arquivo de logo com folga interna, por isso lá parece menor (188×30 × 217×36).
 - Tokens `$motion-dwell-ms`, `-preview-wait-ms`, `-menu-rest-ms`, `-osd-ms` e
-  `$accent-title` ainda sem o cabeçalho gerado: `#ifndef` com os mesmos valores
-  em `cinemab.inc` até a curadoria levar à lib.
+  `$accent-title` já vêm de `nv_tokens.h` (export da lib de 17/12).
 - CB-12: a placa do trilho não mostra a nota «TMDB 7,5» da prancha; os relacionados não trazem nota, só o ano.
