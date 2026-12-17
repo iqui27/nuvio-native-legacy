@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int falhas;
 static void ok(int cond, const char *o) {
@@ -18,8 +19,10 @@ static void ok(int cond, const char *o) {
 }
 
 int main(void) {
-  const char *canario = "/tmp/nuvio-rede-esquemas-canario.txt";
-  FILE *f = fopen(canario, "w");
+  char canario[] = "/tmp/nuvio-rede-esquemas-XXXXXX";
+  int fd = mkstemp(canario);   // caminho exclusivo — nada de sobrescrever arquivo alheio
+  assert(fd >= 0);
+  FILE *f = fdopen(fd, "w");
   assert(f && fputs("CANARIO-NAO-PODE-VAZAR", f) > 0 && !fclose(f));
 
   printf("esquemas perigosos na camada de rede\n");
