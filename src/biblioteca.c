@@ -64,6 +64,7 @@
 #include "menu.h"
 #include "biblioteca.h"
 #include "buscanorm.h"
+#include "ordemtitulo.h"
 #include "desktop_native.h"
 #include "botoes.h"
 #include "teclavoltar.h"
@@ -1544,6 +1545,16 @@ static const char *tituloFiltro(int v) {
   }
   s = salvos_item(-v - 1); return s ? s->titulo : "";
 }
+_Static_assert(sizeof ((CatItem *)0)->titulo == ORDEMTITULO_TEXTO_MAX,
+               "ordemtitulo acompanha CatItem");
+_Static_assert(sizeof ((SalvoItem *)0)->titulo == ORDEMTITULO_TEXTO_MAX,
+               "ordemtitulo acompanha SalvoItem");
+_Static_assert(sizeof ((TraktVisto *)0)->titulo == ORDEMTITULO_TEXTO_MAX,
+               "ordemtitulo acompanha TraktVisto");
+static const char *tituloFiltroCtx(int v, void *ctx) {
+  (void)ctx;
+  return tituloFiltro(v);
+}
 static const char *metaFiltro(int v) {
   const CatItem *c; const SalvoItem *s;
   if (v >= 0) { c = cat_item(v); return c ? c->meta : ""; }
@@ -2092,19 +2103,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     memcpy(filtro, tmpF, (size_t)nFiltro * sizeof filtro[0]);
   } else if (ordem != ORD_ADICIONADOS) {
     if (ordem == ORD_TITULO) {
-      for (int i = 1; i < nFiltro; i++) {
-        int v = filtro[i], j = i - 1;
-        char titulo[sizeof ((CatItem *)0)->titulo];
-        busca_normalizar(tituloFiltro(v), titulo, sizeof titulo);
-        while (j >= 0) {
-          char outroTitulo[sizeof titulo];
-          busca_normalizar(tituloFiltro(filtro[j]), outroTitulo, sizeof outroTitulo);
-          if (strcmp(outroTitulo, titulo) <= 0) break;
-          filtro[j + 1] = filtro[j];
-          j--;
-        }
-        filtro[j + 1] = v;
-      }
+      ordemtitulo_estavel(filtro, nFiltro, tituloFiltroCtx, NULL);
     } else {
       static BibOrdem chaves[BIB_FILTRO_MAX];
       for (int i = 0; i < nFiltro; i++) {
