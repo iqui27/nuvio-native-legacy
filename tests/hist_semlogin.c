@@ -226,6 +226,7 @@ int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
 void contalib_esquecer(void) {}
 int  contalib_n(void) { return 0; }
+int  contalib_mantidos_contar(const char *json) { (void)json; return 0; }
 const void *contalib_item(int i) { (void)i; return NULL; }
 int  contalib_ler_biblioteca(const char *j) { (void)j; return 0; }
 int  contalib_ler_vistos(const char *j) { (void)j; return 0; }
