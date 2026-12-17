@@ -27,23 +27,27 @@
 //  - GET/HEAD sem auth de proposito: e o link que a pessoa manda por fora;
 //    expiracao conferida no GET (nao confia so no TTL do KV), no-store;
 //  - nada aqui registra URL ou token de link em console.
+import { igualTempoConstante } from "./admin-auth.js";
+
 const CORPO_MAX = 2 * 1024 * 1024;
 const TTL_S = 72 * 3600;
 const TOKEN_RX = /^[0-9a-f]{32}$/;
 const LIM_IP = 6;
 const LIM_DIA = 100;
 
-export function loglinkAutorizado(req, env) {
+export async function loglinkAutorizado(req, env) {
   const aut = req.headers.get("authorization") || "";
   const tok = aut.startsWith("Bearer ") ? aut.slice(7).trim() : "";
-  if (!env.LOGLINK_TOKEN || !tok || tok !== env.LOGLINK_TOKEN) return false;
-  return true;
+  // Comparacao em tempo constante, o mesmo padrao do painel admin
+  // (igualTempoConstante): `!==` vaza o prefixo correto pelo tempo de resposta.
+  if (!env.LOGLINK_TOKEN || !tok) return false;
+  return igualTempoConstante(tok, env.LOGLINK_TOKEN);
 }
 
 export async function rotaLoglinkPost(req, env, erro, json, limitar) {
   if (!env.LOGS || !env.DB || !env.LOGLINK_TOKEN) return erro("servico indisponivel", 503);
   if (env.DIAG_TOKEN && env.LOGLINK_TOKEN === env.DIAG_TOKEN) return erro("servico indisponivel", 503);
-  if (!loglinkAutorizado(req, env)) return erro("nao autenticado", 401);
+  if (!(await loglinkAutorizado(req, env))) return erro("nao autenticado", 401);
   const declarado = Number(req.headers.get("content-length") || 0);
   if (declarado > CORPO_MAX) return erro("corpo grande", 413);
   const t = Math.floor(Date.now() / 1000);
