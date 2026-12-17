@@ -58,6 +58,8 @@ PORTABLE_C_TESTS = [
     ("test-idiomas-printf", "tests/idiomas_printf.sh"),
     ("test-plataforma-ifdefs", "tests/plataforma_ifdefs.sh"),
     ("test-persistencia-abort", "tests/persistencia_abort.sh"),
+    ("test-dvr-corrompido", "tests/dvr_corrompido.sh"),
+    ("test-ass-fonte-disco", "tests/ass_fonte_disco.sh"),
     ("test-parsers-adversarial", "tests/parsers_adversarial.sh"),
     ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),

@@ -543,7 +543,8 @@ static void carregarDados(void) {
     while (agTotal < DVR_MAX_AG && fgets(linha, sizeof linha, f)) {
       char *nl = strpbrk(linha, "\r\n"); if (nl) *nl = 0;
       char *c[8];
-      if (dividirCampos(linha, c, 8) >= 7) {
+      int campos = dividirCampos(linha, c, 8);
+      if (campos >= 7) {
         DvrAgendamento *a = &agLista[agTotal++];
         memset(a, 0, sizeof *a);
         snprintf(a->canalId, sizeof a->canalId, "%s", c[0]);
@@ -554,7 +555,7 @@ static void carregarDados(void) {
         a->manterN = atoi(c[5]);
         a->estado = atoi(c[6]);
         if (a->estado == DVR_AG_GRAVANDO) a->estado = DVR_AG_PENDENTE; // recovered after restart
-        if (c[7]) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
+        if (campos >= 8) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
       }
     }
     fclose(f);
