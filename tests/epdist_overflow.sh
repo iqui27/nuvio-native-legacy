@@ -26,8 +26,15 @@ cat > "$DIR/include/SDL2/SDL.h" <<'SDL'
 #include <SDL2/SDL_stdinc.h>
 typedef union SDL_Event SDL_Event;
 typedef struct SDL_Surface SDL_Surface;
+typedef struct SDL_mutex SDL_mutex;
+typedef struct SDL_Thread SDL_Thread;
 void SDL_Delay(Uint32);
 Uint64 SDL_GetTicks(void);
+SDL_mutex *SDL_CreateMutex(void);
+void SDL_LockMutex(SDL_mutex *);
+void SDL_UnlockMutex(SDL_mutex *);
+SDL_Thread *SDL_CreateThread(int (*)(void *), const char *, void *);
+void SDL_DetachThread(SDL_Thread *);
 SDL
 cat > "$DIR/include/GLES2/gl2.h" <<'GLES'
 typedef unsigned int GLenum;
