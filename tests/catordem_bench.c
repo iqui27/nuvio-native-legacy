@@ -160,6 +160,17 @@ static int fuzz(void) {
     digerirEstado(&h, "estado");
     digerirUniao(&h, caso);
   }
+  // Caso dirigido de truncamento: a extensao entra primeiro e o prefixo curto
+  // depois. A dedupe tem de enxergar o texto realmente gravado, como na base.
+  { char curta[CATORD_CHAVE], ext[CATORD_CHAVE + 8], blob[600];
+    memset(curta, 'a', CATORD_CHAVE - 1);
+    curta[CATORD_CHAVE - 1] = 0;
+    snprintf(ext, sizeof ext, "%sx", curta);
+    snprintf(blob, sizeof blob, "{\"catalog_order_keys\":[\"%s\",\"%s\"]}", ext, curta);
+    catordem_esquecer();
+    h = dint(h, catordem_ler(blob));
+    digerirEstado(&h, "truncamento");
+    digerirUniao(&h, 999); }
   printf("catordem fuzz digest=%016" PRIx64 "\n", h);
   return 0;
 }

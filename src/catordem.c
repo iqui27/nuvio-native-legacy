@@ -97,7 +97,7 @@ static unsigned hashChave(const char *s) {
 // uma resposta unica fazia mais de dois milhoes de strcmp por lista no fio do
 // sync. As cabecas ficam na propria bancada para publicar de forma atomica.
 static void addOrdem(const char *chave) {
-  unsigned h, x, k;
+  unsigned h, hi, x, k;
   if (!chave || !chave[0]) return;
   h = hashChave(chave) & (CATORD_HASH - 1u);
   for (x = alvo->ordCab[h]; x != CATORD_VAZIO; x = alvo->ordProx[x])
@@ -105,12 +105,16 @@ static void addOrdem(const char *chave) {
   if (nOrdem >= CATORD_MAX) { nAlem++; return; }
   k = (unsigned)nOrdem;
   snprintf(ordem[nOrdem++], CATORD_CHAVE, "%s", chave);
-  alvo->ordProx[k] = alvo->ordCab[h];
-  alvo->ordCab[h] = (uint16_t)k;
+  // A procura usa a chave recebida, como o strcmp antigo; a insercao usa o
+  // texto realmente gravado. Sem isso uma extensao truncada entrava num balde
+  // e a chave curta equivalente procurava em outro.
+  hi = hashChave(ordem[k]) & (CATORD_HASH - 1u);
+  alvo->ordProx[k] = alvo->ordCab[hi];
+  alvo->ordCab[hi] = (uint16_t)k;
 }
 
 static void addOculto(const char *chave) {
-  unsigned h, x, k;
+  unsigned h, hi, x, k;
   if (!chave || !chave[0]) return;
   h = hashChave(chave) & (CATORD_HASH - 1u);
   for (x = alvo->ocuCab[h]; x != CATORD_VAZIO; x = alvo->ocuProx[x])
@@ -118,8 +122,9 @@ static void addOculto(const char *chave) {
   if (nOcultos >= CATORD_MAX) { nAlem++; return; }
   k = (unsigned)nOcultos;
   snprintf(ocultos[nOcultos++], CATORD_DESL, "%s", chave);
-  alvo->ocuProx[k] = alvo->ocuCab[h];
-  alvo->ocuCab[h] = (uint16_t)k;
+  hi = hashChave(ocultos[k]) & (CATORD_HASH - 1u);
+  alvo->ocuProx[k] = alvo->ocuCab[hi];
+  alvo->ocuCab[hi] = (uint16_t)k;
 }
 
 // syncItemKey() do web: colecao vira `collection_<id>`, catalogo vira

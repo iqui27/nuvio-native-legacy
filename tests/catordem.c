@@ -185,6 +185,18 @@ int main(void) {
     confere("repeated empty does not rebuild", catordem_ler("{\"items\":[]}"), 0);
   }
 
+  {
+    char curta[CATORD_CHAVE], ext[CATORD_CHAVE + 8], blob[600];
+    memset(curta, 'a', CATORD_CHAVE - 1);
+    curta[CATORD_CHAVE - 1] = 0;
+    snprintf(ext, sizeof ext, "%sx", curta);
+    snprintf(blob, sizeof blob, "{\"catalog_order_keys\":[\"%s\",\"%s\"]}", ext, curta);
+    catordem_esquecer();
+    confere("ordem legada com extensao truncada e aceita", catordem_ler(blob), 1);
+    confere("prefixo curto depois da extensao continua deduplicado", catordem_n(), 1);
+    confereTexto("a posicao guardada e o prefixo truncado", catordem_chave(0), curta);
+  }
+
   printf("\nlogout esquece a ordem da conta anterior:\n");
   catordem_esquecer();
   confere("sem ordem depois de esquecer", catordem_tem_ordem(), 0);
