@@ -1,8 +1,8 @@
 # Handoff da força-tarefa — Nuvio 2.1
 
-Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 12:18 UTC**: `origin/integracao/2.1` em **`2147b5174` (ponta; SHA completo no `git log`).**
+Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 13:10 UTC**: `origin/integracao/2.1` em **`29cf402cb` (ponta; SHA completo no `git log`).**
 
-Neste recorte: **5 commits no primeiro pai** desde a referência anterior `7fba5dcd6` (lote pós-#1256: #1257, #1258, #1259 e #1260, mais o handoff #1256 já na referência anterior). **PRs abertas em `iqui27/nuvio-native-legacy`: 0 — fila histórica 100% drenada (auditoria hunk-por-hunk da TASK-217: nada não portado fora do T3). Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
+Neste recorte: **3 commits no primeiro pai** desde a referência anterior `2147b5174` (lote pós-#1261: #1262 e #1263, mais o handoff #1261 já na referência anterior). **PRs abertas em `iqui27/nuvio-native-legacy`: 0 — fila histórica 100% drenada (auditoria hunk-por-hunk da TASK-217: nada não portado fora do T3). Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
 
 ## Regras de ouro — não negociáveis
 
@@ -26,7 +26,16 @@ Neste recorte: **5 commits no primeiro pai** desde a referência anterior `7fba5
    ```
    Em macOS, usar `--layer all` no mesmo padrão. Não chamar skip Darwin de validação macOS.
 
-## Lote novo desde a referência do handoff anterior (ponta `7fba5dcd6`)
+## Lote novo desde a referência do handoff anterior (ponta `2147b5174`)
+
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `29cf402cb`.
+
+| PR | Integração na ponta | Resultado verificado |
+|---|---|---|
+| [#1262](https://github.com/iqui27/nuvio-native-legacy/pull/1262) | merge `e0cf761ff` | XMLTV (TASK-219): surrogate vira U+FFFD em vez de silêncio — id malformado não colapsa em outro canal; **60.000 casos de fuzz** sob ASan/UBSan limpos. Validação de bancada/host, não física. |
+| [#1263](https://github.com/iqui27/nuvio-native-legacy/pull/1263) | `29cf402cb` | TASK-225: portabilidade macOS do harness `diario_exportacao` — o link com `-g` emite `.dSYM` ao lado do binário e derrubava a asserção de conjunto exato de arquivos (invisível no Linux do CI). Red reproduzido, green normal+ASan no padrão `recresp.sh`/`reacao.sh`. Auditoria sync/backup/diário/pareamento limpa: snapshot parcial nunca substitui a última cópia boa, exportação CSV com defesa de injeção de fórmula de planilha, pareamento com validade conferida em double antes do cast. |
+
+## Histórico: lote #1257–#1260 (referência anterior)
 
 Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `2147b5174`.
 
@@ -81,6 +90,18 @@ Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `c22194be3`
 ## Auditorias concluídas 100% limpas — sem PR por não haver bug
 
 As auditorias desta rodada fecharam **sem nenhum bug de produto reproduzido**; ficam registradas aqui para ninguém refazer o trabalho:
+
+**Rodada pós-#1261 (9 auditorias — total 24 limpas, ponta `29cf402cb` e anteriores imediatas):**
+
+- **TASK-222 — proxyHeaders/URLs relativas/HLS:** CRLF impossível por construção nas duas vias (controles literais rejeitados no decode do addon; escapes JSON nunca desescapados), gigantes bounded 96/320/512, `//evil.com` nunca vira cross-host, redirects endurecidos na #1238. HLS já coberto pelos 12.336 casos da TASK-174.
+- **TASK-223 — SRT/VTT/ASS:** probe hostil sob ASan/UBSan — overflow de horas, negativos, invertidos, lixo no meio, BOM+CRLF: cada cue patológico cai isolado; `entidade` in-place linear (escrita ≤ leitura, tags abertas sem loop nem quadrática); busca binária com janela bounded pela maior duração. Amplia os 12.727 casos da TASK-174.
+- **TASK-224 — manifests Stremio/magnet/Debrid/Jellyfin/Plex (sessão paralela):** **70.000 casos de fuzz** sob ASan/UBSan — zero crash/OOB/UB/leak.
+- **TASK-226 — gzip/Base64/Hex/QR/JSON (sessão paralela):** **44.000 casos** — gzip/zlib bombs com teto de descompressão, Base64/Hex truncados, QR hostil — zero.
+- **TASK-227 — parsers de release/metadados de stream:** **4.000 releases hostis** (tokens gigantes, `99999999999999999999GB`, NaN/Inf, seeders absurdos) — 3.428 extraídas sem crash/UB, linear 4,2 ms/caso; `tamanhoMB()` com guarda `isfinite && < LONG_MAX`, `bytesExatos()` com pré-checagem de overflow, comparadores lexicográficos transitivos.
+- **TASK-228 — Trakt/Simkl/MDBList/TMDB/Cinemeta/RPDB:** IDs externos sempre percent-encoded por segmento de path, paginação com três proteções, `js_ms_iso` com contagem exata de dígitos e validação de calendário, OAuth sem segredo em log.
+- **TASK-229 — MKV/EBML + PGS/VobSub/DVBSub (sessão paralela):** **42.000 casos de fuzz** sob ASan/UBSan — zero.
+- **TASK-230 — layout de texto/wrap/truncamento/atlas de glifos:** terminação do wrap provada por construção (progresso ≥ 1 byte por iteração), truncamento com reticências UTF-8-aware em dois níveis (nunca corta multibyte), nenhuma divisão por `largura_max`, teardown do atlas sem UAF (tag+slot+identidade), invalidação integral em troca de idioma/escala.
+- **TASK-231 — animações/molas/vidro/blur/accent:** `anim_dt_contador` nunca produz NaN nem salto (freq zero→0, relógio não-monotônico→0, suspend/resume→clamp), mola2 em forma fechada com `dt` clampado a 50 ms, 34 guardas de dimensão no gfx.c com divisor estruturalmente ≥ 1, accent fallback `#c93c87` confirmado (nunca branco).
 
 **Rodada pós-#1256 (15 auditorias, ponta `2147b5174` e anteriores imediatas):**
 
@@ -163,7 +184,7 @@ Estas são frentes de coordenação, não autorização para editar arquivos res
 - **Triagem do Lote 2.1 / hardening:** entregou na rodada pós-#1249: #1250 (wrap de ticks 49,7 dias), #1251 (speed_room artefato), #1253 (camada Apple limpa + contrato religado) e #1255 (curadoria dos 3 harnesses Android), além das auditorias limpas TASK-173/178/179/183/184/185/187 e das novas TASK de sandbox QuickJS, fuzz ampliado (41.176 casos) e vazamento de FDs — todas sem bug de produto. Não tem PR aberta no recorte.
 - **Frente Android JNI (TASK-195):** entregou #1254 — fix real de vazamento de GlobalRef JNI na falha de `resolverMetodos` da casca antiga; restante da ponte auditado limpo.
 - **Frente perf lowspec (TASK-191):** entregou #1252 — mescla da Biblioteca −99,5% / ~190× no Android offline com propagação atômica de retomada, zero mudança visual.
-- **Frentes em curso neste momento (sem PR aberta ainda):** TASK-196 (auditoria Tizen TPK + webOS IPK), TASK-219 (auditoria/fuzz XMLTV/M3U/Xtream/DVR) e TASK-220 (12ª rodada de otimização fora do T3). Coordenar antes de tocar nos mesmos arquivos. Encerradas nesta rodada: 10ª rodada perf (#1257), portabilidade 32-bit (TASK-200, limpa) e 11ª rodada perf (#1259).
+- **Frentes em curso neste momento (sem PR aberta ainda):** TASK-196 (auditoria Tizen TPK + webOS IPK), TASK-220 (12ª rodada de otimização fora do T3) e TASK-232 (máquina de estados do player/seek/capítulos/skip-intro). Coordenar antes de tocar nos mesmos arquivos. Encerradas nesta rodada: XMLTV/M3U/Xtream/DVR (TASK-219, entregou #1262), sync/backup/diário/pareamento (TASK-225, entregou #1263), manifests/Base64/gzip (TASK-224/226, limpas), release/streams (TASK-227, limpa), APIs externas (TASK-228, limpa), MKV/EBML/PGS (TASK-229, limpa), texto/atlas (TASK-230, limpa) e animações/vidro (TASK-231, limpa).
 - **Nuvio Catalog Test:** catálogo, addons, persistência/localização e análise estática; entregou #1217, #1226 e a perf de catálogo #1239. Não tem PR aberta no recorte.
 - **Revisão Visual Nuvio 2.1:** performance/visual/host-macOS; entregou #1216, #1220, #1223, #1229 e #1233. Não tem PR aberta no recorte.
 - **Nota de ambiente (permanente):** o artefato de host macOS em que binários SDL2+ASan/TSan abrem `NSAlert` ou travam no dyld antes do `main` segue caracterizado como ambiente, não produto.
