@@ -10,8 +10,17 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   [[ "$source" != src/main.c && "$source" != src/streams.c ]] && sources+=("$source")
 done
-cc "${sources[@]}" tests/fontes_formatter.c -Isrc -o "$FF_DIR/test" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
+libs=()
+if [ "$(uname -s)" = Darwin ]; then
+  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs+=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  # Linux: SDL/OpenGL saem do pkg-config do sistema.
+  read -r -a sdk <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a sdklibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  flags+=("${sdk[@]}")
+  libs+=("${sdklibs[@]}" -lz -lGL -lm -lpthread -ldl)
+fi
+cc "${sources[@]}" tests/fontes_formatter.c -o "$FF_DIR/test" "${flags[@]}" "${libs[@]}"
 NUVIO_DADOS="$FF_DIR" "$FF_DIR/test" "$@"
