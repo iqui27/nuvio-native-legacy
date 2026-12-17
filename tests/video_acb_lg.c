@@ -384,6 +384,19 @@ int main(void) {
   assert(audioAoCarregar==-1 && audioAtual==1);
   assert(native_audio_calls==1 && native_audio_index==1);
   assert(native_seek_calls==1 && native_seek_ms==1800000);
+  /* A seek the user makes before the late list wins over replaying the reload
+   * target after selectTrack. */
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
+  recarregarPausa=0;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(native_seek_calls==1 && native_seek_ms==1800000 && audioPosDepoisSeg==1800.0);
+  video_buscar(1900.0);
+  assert(audioPosDepoisSeg==-1.0);
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  seekEm=seekEnvEm=seekRetryEm=0;
   audioAoCarregar=-1;ligado=0;midia[0]=0;nAudio=0;native_audio_calls=0;native_seek_calls=0;lsCall=NULL;
 
   /* OLED A1: LG rejects DTS and returns an empty string, followed by a video

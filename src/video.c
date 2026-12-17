@@ -5865,6 +5865,9 @@ void video_volume(int pct) {
 #define SEEK_REPOUSO_MS 350
 
 void video_buscar(double segundos) {
+  // Um seek mais novo (do dono ou de outra recuperacao) vence a reaplicacao
+  // pendente do ponto anterior a uma troca tardia de audio.
+  audioPosDepoisSeg = -1.0;
   if (fundoSusp || (fundoRet && !dtsSessao && !midia[0])) {
     // Sem pipeline (fora da tela, ou o load da volta ainda sem mediaId): o
     // seek vira o ponto da volta.
