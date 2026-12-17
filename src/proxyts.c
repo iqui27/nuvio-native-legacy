@@ -1387,7 +1387,8 @@ static void pxTs(PxConexao *c, const char *url, const char *cabs) {
     int st = 0, ok;
     long long bytes = 0;
     char copia[512], resolvida[4096];
-    const char *v[8], *cabv, *alvo = url;
+    const char *v[8], *alvo = url;
+    const char *const *cabv;
     snprintf(copia, sizeof copia, "%s", cabs ? cabs : "");
     cabv = pxVetor(copia, v);
     // Re-resolve redirects on every reconnect; CDN URLs from the probe can expire.
