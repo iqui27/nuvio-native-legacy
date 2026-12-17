@@ -97,6 +97,7 @@ void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int
 }
 static void tocar(int faixa, int shuffle) {
   if (!ui.suporta) return;
+  if (faixa < -1 || faixa >= ui.a.n || (faixa >= 0 && !ui.a.faixa[faixa].previa[0])) return;
   // A previa em curso ja e nossa: parar o backend aqui libera a troca de
   // faixa; ui.pendente espera a parada assincrona antes de abrir a proxima URL.
   int propria = ui.p.ativa;
@@ -232,6 +233,7 @@ GLuint musicaui_campo(int vaga, const char *capa, GfxRect campo, GfxRect brilho,
 // Apple Music (troca a capa pelo QR); faixas 5.. ; Voltar tira o QR e, de
 // novo, fecha (o foco volta a Ver faixas: quem abriu sabe).
 static void tocarDesde(int k) {
+  if (k < 0 || k >= ui.a.n || !ui.a.faixa[k].previa[0]) return;
   tocar(-1, 0);
   if (ui.p.ativa) {
     int i;
