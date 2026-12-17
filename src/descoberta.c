@@ -9134,11 +9134,14 @@ static int epCorpoTempEpisodios(int item, int temporada) {
 // Distancia da temporada pedida, para o despejo por teto: sai primeiro quem
 // esta mais longe; no empate, quem aparece mais tarde na lista (a cauda, como
 // no corte antigo). Par pequeno para nao arrastar CatEp de ~1,2 KB no qsort.
-typedef struct { int dist, idx; } EpDist;
+typedef struct { long long dist; int idx; } EpDist;
 static int epDistCmp(const void *a, const void *b) {
   const EpDist *x = a, *y = b;
-  if (x->dist != y->dist) return y->dist - x->dist;
-  return y->idx - x->idx;
+  // Sem subtracao: a temporada vem do JSON do servidor sem teto (TASK-243) e
+  // "y->dist - x->dist" estourava com dist extremos (UBSan: INT_MAX - INT_MIN).
+  if (x->dist != y->dist) return x->dist < y->dist ? 1 : -1;
+  if (x->idx != y->idx) return x->idx < y->idx ? 1 : -1;
+  return 0;
 }
 
 static int appendTemporadaCorpo(int item, int temporada) {
@@ -9177,7 +9180,9 @@ static int appendTemporadaCorpo(int item, int temporada) {
     EpDist *d = malloc((size_t)k * sizeof *d);
     if (d) {
       for (i = 0; i < k; i++) {
-        int x = base[i].temporada - temporada;
+        // 64 bits: temporada hostil (INT_MIN/INT_MAX) nao estoura a distancia
+        // nem a negacao — em int, base - alvo e -x ja eram UB antes do qsort.
+        long long x = (long long)base[i].temporada - temporada;
         d[i].dist = x < 0 ? -x : x;
         d[i].idx = i;
       }
@@ -9190,9 +9195,9 @@ static int appendTemporadaCorpo(int item, int temporada) {
     } else {
       for (i = 1; i < k; i++) {
         CatEp t2 = base[i];
-        int d2 = t2.temporada - temporada; if (d2 < 0) d2 = -d2;
+        long long d2 = (long long)t2.temporada - temporada; if (d2 < 0) d2 = -d2;
         for (j = i - 1; j >= 0; j--) {
-          int dx = base[j].temporada - temporada; if (dx < 0) dx = -dx;
+          long long dx = (long long)base[j].temporada - temporada; if (dx < 0) dx = -dx;
           if (dx <= d2) break;
           base[j + 1] = base[j];
         }
