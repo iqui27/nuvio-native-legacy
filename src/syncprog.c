@@ -358,6 +358,7 @@ int syncprog_empurrar(void) {
 
 int syncprog_aplicar(int *casaram) {
   int i, aceitos = 0, noCatalogo = 0, perfil = perfis_ativo();
+  CatProgressoAplicacao aplicacoes[SP_MAX];
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (casaram) *casaram = 0;
   if (!nv_perfil_sessao_travar(sessao)) return 0;
@@ -368,14 +369,15 @@ int syncprog_aplicar(int *casaram) {
     // mudar enquanto a RPC esta em voo ou antes deste consumo no fio principal.
     if (caixa[i].perfil != perfil) continue;
     if (!prog_aplicar_remoto(&caixa[i])) continue;
+    aplicacoes[aceitos].imdb = caixa[i].contentId;
+    aplicacoes[aceitos].tipo = caixa[i].tipo;
+    aplicacoes[aceitos].posSeg = caixa[i].posSeg;
+    aplicacoes[aceitos].durSeg = caixa[i].durSeg;
+    aplicacoes[aceitos].temporada = caixa[i].temporada;
+    aplicacoes[aceitos].episodio = caixa[i].episodio;
     aceitos++;
-    { int idx = cat_indice_por_imdb_tipo(caixa[i].contentId, caixa[i].tipo);
-      if (idx >= 0) {
-        cat_aplicar_progresso(idx, caixa[i].posSeg, caixa[i].durSeg,
-                              caixa[i].temporada, caixa[i].episodio);
-        noCatalogo++;
-      } }
   }
+  if (aceitos) noCatalogo = cat_aplicar_progresso_lote(aplicacoes, aceitos);
   if (nCaixa)
     printf("[sync] progresso: %d linhas, %d aceitas, %d no catalogo\n", nCaixa, aceitos, noCatalogo);
   nCaixa = 0;

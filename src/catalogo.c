@@ -2074,6 +2074,56 @@ static int tituloIterProximo(CatTituloIter *it) {
   return j;
 }
 
+// Resolve e aplica um lote de progresso remoto sob a mesma trava. Cada evento
+// continua na ordem de entrada e o criterio de copia e o mesmo de
+// cat_aplicar_progresso; o indice temporario so evita reler o catalogo inteiro
+// para procurar o titulo e as copias. Resolver e aplicar juntos tambem impede
+// que uma republicacao no meio transforme o indice em apontador para outro
+// titulo. Sem memoria para o indice, o fallback reproduz a sequencia antiga.
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
+  CatTituloIndice ix;
+  int k, encontrados = 0, temIx;
+  if (!v || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  temIx = tituloIndiceMontar(&ix, itens, n);
+  if (!temIx) {
+    pthread_mutex_unlock(&pubTrava);
+    for (k = 0; k < qtd; k++) {
+      int indice = cat_indice_por_imdb_tipo(v[k].imdb, v[k].tipo);
+      if (indice < 0) continue;
+      cat_aplicar_progresso(indice, v[k].posSeg, v[k].durSeg,
+                            v[k].temporada, v[k].episodio);
+      encontrados++;
+    }
+    return encontrados;
+  }
+  for (k = 0; k < qtd; k++) {
+    CatTituloIter it;
+    int indice = -1, j;
+    if (!v[k].imdb || !v[k].imdb[0] || !tipo_certo(v[k].tipo) || !itens || n < 1) continue;
+    tituloIterInicio(&it, itens, n, &ix, v[k].imdb);
+    while ((j = tituloIterProximo(&it)) >= 0)
+      if (tipo_certo(itens[j].tipo) &&
+          !strcmp(tipo_base(itens[j].tipo), tipo_base(v[k].tipo)) &&
+          mesmoTitulo(itens[j].imdb, v[k].imdb)) { indice = j; break; }
+    if (indice < 0) continue;
+    encontrados++;
+    if (v[k].durSeg <= 1.0) continue;
+    aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+    tituloIterInicio(&it, itens, n, &ix, itens[indice].imdb);
+    while ((j = tituloIterProximo(&it)) >= 0)
+      if (mesmaCopia(indice, j)) {
+        aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+        itens[j].retomadoMs = itens[indice].retomadoMs;
+      }
+    mudou();
+  }
+  tituloIndiceLibertar(&ix);
+  pthread_mutex_unlock(&pubTrava);
+  return encontrados;
+}
+
 static void espalharEm(CatItem *v, int m, const unsigned char *origem,
                        const CatTituloIndice *ix) {
   int i, j, nf = 0;
