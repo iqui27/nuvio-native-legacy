@@ -11,7 +11,17 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/data" "$work/obj" "$work/src"
 san=(-fsanitize=undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
 flags=(-DNV_SHOT_HOOKS -DNV_ADDON_LAYOUT_TEST -Isrc -O1 -g "${san[@]}"
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-deprecated-declarations -Wno-macro-redefined)
+  -Wno-deprecated-declarations -Wno-macro-redefined)
+libs=()
+if [ "$(uname -s)" = Darwin ]; then
+  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs+=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  read -r -a sdk <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a sdklibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  flags+=("${sdk[@]}")
+  libs+=("${sdklibs[@]}" -lz -lGL -lm -lpthread -ldl)
+fi
 test_src=tests/fontes_lote_e.c
 if [ "${1:-}" = --mutant ]; then
   sed 's/if (row < 0 || row >= nOrdem || ordem\[row\] < 0 || ordem\[row\] >= n) continue;/if (0) continue;/' \
@@ -27,11 +37,14 @@ for source in src/*.c src/dts/*.c; do
 done
 printf '%s\n' "${sources[@]}" "$test_src" |
   xargs -P 8 -I{} sh -c 'cc "$@" -c "$0" -o "$NV_OBJ/$(basename "$0").o"' '{}' "${flags[@]}"
-cc "${san[@]}" "$work/obj/"*.o -o "$work/test" -L/opt/homebrew/lib \
-  -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+cc "${san[@]}" "$work/obj/"*.o -o "$work/test" "${libs[@]}"
 # Bounded run (fio1-pilha.sh convention; macOS has no coreutils timeout): a
 # startup hang dies by SIGALRM instead of stalling the job. env sets DYLD_*
 # after SIP strips them from the protected perl/env binaries.
-perl -e 'alarm shift; exec @ARGV' 300 env DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib \
-  MALLOC_PROTECT_BEFORE=1 MALLOC_STRICT_SIZE=1 \
-  NUVIO_DADOS="$work/data" NUVIO_TESTE_DIR="$work/data" "$work/test"
+if [ "$(uname -s)" = Darwin ]; then
+  perl -e 'alarm shift; exec @ARGV' 300 env DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib \
+    MALLOC_PROTECT_BEFORE=1 MALLOC_STRICT_SIZE=1 \
+    NUVIO_DADOS="$work/data" NUVIO_TESTE_DIR="$work/data" "$work/test"
+else
+  timeout 300 env NUVIO_DADOS="$work/data" NUVIO_TESTE_DIR="$work/data" "$work/test"
+fi
