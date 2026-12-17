@@ -439,9 +439,14 @@ int cat_mesclar_listas(const CatItem *v, int qtd);
 // Update effective-source membership on every copy of the indexed title.
 // Keep unrelated remote sources; items without an ID update only this index.
 void cat_definir_na_lista(int i, int naLista);
+// Lote equivalente a cat_indice_por_imdb + cat_definir_na_lista por id, sob
+// uma so trava de publicacao. `primeiros` (opcional) recebe o indice ou -1.
+int  cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros);
 void cat_remover_conta(const char *imdb);
 // naLista=1 e acende o bit `fonte` (CAT_FONTE_*) do item i.
 void cat_marcar_fonte(int i, int fonte);
+// Lote equivalente a cat_indice_por_imdb + cat_marcar_fonte por id.
+int  cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros);
 // Idem em todas as copias do titulo; devolve quantas mudaram.
 int  cat_marcar_fonte_imdb(const char *imdb, int fonte);
 // Por TITULO, em todas as copias do catalogo (ver catalogo.c).

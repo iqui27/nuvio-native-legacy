@@ -3017,9 +3017,7 @@ static void definir_na_lista(int i, int naLista) {
   definir_na_lista_fonte(i, naLista, ajustes_fonte_biblioteca());
 }
 
-void cat_marcar_fonte(int i, int fonte) {
-  CAT_TESTE_ANTES_TRAVA();
-  catTravar();
+static void marcarFonteLocked(int i, int fonte) {
   if (itens && n > 0 && i >= 0 && i < n &&
       (!itens[i].naLista || (itens[i].fontes & fonte) != fonte)) {
     itens[i].naLista = 1;
@@ -3029,7 +3027,49 @@ void cat_marcar_fonte(int i, int fonte) {
                            ((fonte & CAT_FONTE_SIMKL) ? 4u : 0u);
     mudou();
   }
+}
+
+void cat_marcar_fonte(int i, int fonte) {
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  marcarFonteLocked(i, fonte);
   pthread_mutex_unlock(&pubTrava);
+}
+
+// Primeiro item que cat_indice_por_imdb acharia. O iterador do indice
+// temporario so escolhe candidatos; `mesmoTitulo` continua sendo a regra.
+static int tituloPrimeiroLocked(const CatTituloIndice *ix, const char *id) {
+  CatTituloIter it;
+  int j;
+  if (!id || !id[0] || !itens || n < 1) return -1;
+  tituloIterInicio(&it, itens, n, ix, id);
+  while ((j = tituloIterProximo(&it)) >= 0)
+    if (itens[j].imdb[0] && mesmoTitulo(itens[j].imdb, id)) return j;
+  return -1;
+}
+
+// Lote usado pela reconciliacao de Salvos/conta. Antes cada id fazia uma
+// varredura inteira para achar a primeira copia e, no caso de Salvos, outra
+// para marcar as copias da obra: 2000 salvos x 8000 itens no Android liam
+// centenas de MB de CatItem por republicacao. O indice e montado uma vez sob
+// a trava; sem memoria, o iterador cai na varredura linear com a mesma saida.
+int cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros) {
+  CatTituloIndice ix;
+  int k, achados = 0, temIx;
+  if (!ids || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  temIx = tituloIndiceMontar(&ix, itens, n);
+  for (k = 0; k < qtd; k++) {
+    int primeiro = tituloPrimeiroLocked(temIx ? &ix : NULL, ids[k]);
+    if (primeiros) primeiros[k] = primeiro;
+    if (primeiro < 0) continue;
+    marcarFonteLocked(primeiro, fonte);
+    achados++;
+  }
+  if (temIx) tituloIndiceLibertar(&ix);
+  pthread_mutex_unlock(&pubTrava);
+  return achados;
 }
 
 // Por titulo, como cat_definir_na_lista_imdb: o servico confirmou o salvo e
@@ -3082,6 +3122,36 @@ void cat_definir_na_lista(int i, int naLista) {
         definir_na_lista(j, naLista);
   }
   pthread_mutex_unlock(&pubTrava);
+}
+
+// Mesma sequencia de cat_indice_por_imdb + cat_definir_na_lista para cada id,
+// com uma so trava e uma so montagem do indice temporario. `primeiros[k]`
+// recebe a primeira copia encontrada (ou -1), porque Salvos reconcilia pelo
+// ultimo indice tocado. A segunda iteracao usa o id EXATO dessa primeira
+// copia, preservando inclusive os casos patologicos de ids com episodio em
+// que idbase_mesmo nao e transitivo.
+int cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros) {
+  CatTituloIndice ix;
+  int k, achados = 0, temIx;
+  if (!ids || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  temIx = tituloIndiceMontar(&ix, itens, n);
+  for (k = 0; k < qtd; k++) {
+    int primeiro = tituloPrimeiroLocked(temIx ? &ix : NULL, ids[k]);
+    CatTituloIter it;
+    int j;
+    if (primeiros) primeiros[k] = primeiro;
+    if (primeiro < 0) continue;
+    achados++;
+    tituloIterInicio(&it, itens, n, temIx ? &ix : NULL, itens[primeiro].imdb);
+    while ((j = tituloIterProximo(&it)) >= 0)
+      if (j == primeiro || (itens[primeiro].imdb[0] && mesmoTitulo(itens[j].imdb, itens[primeiro].imdb)))
+        definir_na_lista(j, naLista);
+  }
+  if (temIx) tituloIndiceLibertar(&ix);
+  pthread_mutex_unlock(&pubTrava);
+  return achados;
 }
 
 // Um mesmo titulo vive em varias fileiras. A contagem, o ponteiro e cada

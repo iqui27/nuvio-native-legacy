@@ -428,14 +428,43 @@ int contalib_aplicar_catalogo(void) {
   if (cat_n() < 1) return 0;
 
   memset(faltam, 0, sizeof faltam);
-  for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
-    int k;
-    // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
-    // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
-    if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
-    k = cat_indice_por_imdb(itens[i].id);
-    if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
-    else { faltam[i] = 1; nFaltam++; }
+  // O indice do lote percorre o catalogo inteiro; com poucos itens a
+  // busca linear antiga pode parar cedo e sai mais barata.
+  {
+    int qtd = nItens < CONTALIB_MAX ? nItens : CONTALIB_MAX;
+    const char **ids = qtd >= 8 ? malloc((size_t)qtd * sizeof *ids) : NULL;
+    int *primeiros = qtd >= 8 ? malloc((size_t)qtd * sizeof *primeiros) : NULL;
+    int *origem = qtd >= 8 ? malloc((size_t)qtd * sizeof *origem) : NULL;
+    if (ids && primeiros && origem) {
+      int nVisiveis = 0;
+      for (i = 0; i < qtd; i++) {
+        // Tirado nesta TV e ainda nao refletido na conta: a linha remota nao
+        // re-marca, senao o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        ids[nVisiveis] = itens[i].id;
+        origem[nVisiveis] = i;
+        nVisiveis++;
+      }
+      cat_marcar_fonte_lote(ids, nVisiveis, CAT_FONTE_NUVIO, primeiros);
+      for (i = 0; i < nVisiveis; i++) {
+        int k = primeiros[i];
+        if (k >= 0) { marcados++; ultimo = k; }
+        else { faltam[origem[i]] = 1; nFaltam++; }
+      }
+    } else {
+      for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
+        int k;
+        // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
+        // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        k = cat_indice_por_imdb(itens[i].id);
+        if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
+        else { faltam[i] = 1; nFaltam++; }
+      }
+    }
+    free(ids);
+    free(primeiros);
+    free(origem);
   }
 
   if (nFaltam > 0) {

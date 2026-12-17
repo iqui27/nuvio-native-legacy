@@ -112,6 +112,15 @@ void cat_remover_conta(const char *id) {
 void cat_marcar_fonte(int i, int fonte) {
   if (i >= 0 && i < catN) { cat[i].naLista = 1; cat[i].fontes |= fonte; }
 }
+int cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros) {
+  int achados = 0;
+  for (int k = 0; k < qtd; k++) {
+    int i = cat_indice_por_imdb(ids[k]);
+    if (primeiros) primeiros[k] = i;
+    if (i >= 0) { cat_marcar_fonte(i, fonte); achados++; }
+  }
+  return achados;
+}
 
 int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
   int k;
