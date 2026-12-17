@@ -375,7 +375,7 @@ void estatvivo_atualizar(Uint32 agora) {
   EvEntrada in;
   const Stream *s;
   time_t t;
-  struct tm *lt;
+  struct tm ltm; struct tm *lt;
   unsigned long hu;
 #ifdef ESTATVIVO_TESTE
   if (teste) return;
@@ -404,7 +404,7 @@ void estatvivo_atualizar(Uint32 agora) {
   s = stream_item(stream_atual());
   in.taxaKbps = s ? ev_taxa_arquivo(s->tamanhoBytes, s->tamanhoMB, video_duracao()) : 0;
   t = time(NULL);
-  lt = localtime(&t);
+  lt = localtime_r(&t, &ltm);
   ev_amostra(&est, agora, &in, lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
   if (aberto || fixado) montarTela(in.taxaKbps);
 }

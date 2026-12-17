@@ -2115,7 +2115,7 @@ static void desenhaDesfazer(float a, int interativo) {
 // ---------------------------------------------------------------- S-05 (T-04 r3)
 static void relogioTexto(char *d, size_t n) {
   time_t t = time(NULL);
-  struct tm *tmv = localtime(&t);
+  struct tm ltmv; struct tm *tmv = localtime_r(&t, &ltmv);
   if (tmv) snprintf(d, n, "%02d:%02d", tmv->tm_hour, tmv->tm_min);
   else snprintf(d, n, "--:--");
 }

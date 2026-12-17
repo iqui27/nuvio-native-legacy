@@ -2547,7 +2547,7 @@ static void perfilGenerosJson(PerfilDados *d, const char *b, const char *f) {
 
 int trakt_perfil(PerfilDados *d) {
   const char *cab[4]; char aut[200],chave[140],url[360],*corpo;
-  time_t agora=time(NULL); struct tm tmv=*localtime(&agora);
+  time_t agora=time(NULL); struct tm tmv; if(!localtime_r(&agora,&tmv)) memset(&tmv,0,sizeof tmv);
   char inicio[48]; int diasNoMes;
   PerfilDestaque *ranking;
   int nRanking = 0;

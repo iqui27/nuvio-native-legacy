@@ -9625,9 +9625,9 @@ static const char *textoLeitura(int op) {
       if (a == XA_DESATIVADA) return i18n("desativada pelo provedor");
       if (c.expira > 0) {
         time_t t = (time_t)c.expira;
-        struct tm *m = localtime(&t);
+        struct tm tmv; struct tm *m = localtime_r(&t, &tmv);
         char d[16];
-        strftime(d, sizeof d, "%d/%m/%Y", m);
+        if (m) strftime(d, sizeof d, "%d/%m/%Y", m); else d[0]=0;
         if (c.maxConexoes > 0)
           snprintf(bufConta, sizeof bufConta, i18n("ativa até %s · %d de %d telas"), d, c.conexoes, c.maxConexoes);
         else snprintf(bufConta, sizeof bufConta, i18n("ativa até %s"), d);
