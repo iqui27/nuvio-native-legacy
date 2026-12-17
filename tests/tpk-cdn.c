@@ -487,14 +487,15 @@ int main(void) {
   // the only two the player forwards, stay direct.
   hiddenHeader(); hiddenMkv = 1; expiredProbe = 0; expiredStatus = 0; slowProbe = 0;
   nAbriu = 0;
-  __atomic_store_n(&probeTemReferer, 0, __ATOMIC_SEQ_CST);
-  __atomic_store_n(&probeTemUA, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&probeHasReferer, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&probeHasUA, 0, __ATOMIC_SEQ_CST);
   video_definir_cabecalhos("Referer: https://addon.example/\nUser-Agent: AddonPlayer\n");
   video_definir_reconexao(1);
   video_tocar("https://nexus.tb-cdn.st/direct");
   esperarAbrir(1);
   ok(nAbriu == 1 && strstr(ultUrl, "127.0.0.1"), "#648: unsupported add-on header opens through relay");
-  ok(__atomic_load_n(&probeTemReferer, __ATOMIC_SEQ_CST) && __atomic_load_n(&probeTemUA, __ATOMIC_SEQ_CST),
+  ok(mkvfix_relay(), "#648: local open is the header relay");
+  ok(__atomic_load_n(&probeHasReferer, __ATOMIC_SEQ_CST) && __atomic_load_n(&probeHasUA, __ATOMIC_SEQ_CST),
      "#648: relay probe carries the add-on headers");
   video_parar();
   hiddenMkv = 0;
