@@ -126,7 +126,7 @@ static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
   // Um id que nao e "tt..." nao serve a ninguem aqui: metahub, Cinemeta e os
   // addons indexam pelo IMDb. Recusar na leitura evita um card sem arte.
   if (imdb[0] != 't' || imdb[1] != 't') { imdb[0] = 0; return 0; }
-  { int ano = (int)js_num(oi, of, "year", 0.0);
+  { int ano = js_int(oi, of, "year", 0.0);
     if (ano > 1800) snprintf(d->meta, sizeof d->meta, "%d", ano); }
   return 1;
 }
@@ -225,12 +225,12 @@ int simkl_ler_playback_ids(const char *json, CatItem *dst, long long *ids,
       // AniDB episode numbers (season, number) and TVDB numbers (tvdb_season,
       // tvdb_number)". O resto do app fala TVDB; o AniDB poria o card no
       // episodio errado — pior que nao mostrar.
-      t = (int)js_num(ei, ef, "tvdb_season", -1.0);
-      e = (int)js_num(ei, ef, "tvdb_number", 0.0);
+      t = js_int(ei, ef, "tvdb_season", -1.0);
+      e = js_int(ei, ef, "tvdb_number", 0.0);
       if (!anime && (t < 0 || e <= 0)) {
-        t = (int)js_num(ei, ef, "season", -1.0);
-        e = (int)js_num(ei, ef, "episode", 0.0);
-        if (e <= 0) e = (int)js_num(ei, ef, "number", 0.0);
+        t = js_int(ei, ef, "season", -1.0);
+        e = js_int(ei, ef, "episode", 0.0);
+        if (e <= 0) e = js_int(ei, ef, "number", 0.0);
       }
       if (t < 0 || e <= 0) continue;
       d->temporada = t;
@@ -768,7 +768,7 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
         (filme || strcmp(lista, "anime") || !objetoRaiz(p, f, "anime", &obra, &obraFim)))
       continue;
     js_texto_raiz_em(obra, obraFim, "title", titulo, sizeof titulo);
-    runtime = (int)js_num(obra, obraFim, "runtime", 0);
+    runtime = js_int(obra, obraFim, "runtime", 0);
     if (objetoRaiz(obra, obraFim, "ids", &ids, &idsFim))
       js_texto(ids, idsFim, "imdb", imdb, sizeof imdb);
     if (imdbValido(imdb)) {
@@ -789,18 +789,18 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
       int anime = !strcmp(lista, "anime"), unica = anime ? animeTemporadaUnica(p, f) : 0;
       for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
         const char *sf = js_fim(s), *e;
-        int temporada = (int)js_num(s, sf, "number", 0);
+        int temporada = js_int(s, sf, "number", 0);
         for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
           const char *ef = js_fim(e), *tv, *tvf;
-          int episodio = (int)js_num(e, ef, "number", 0);
-          int duracao = (int)js_num(e, ef, "runtime", runtime);
+          int episodio = js_int(e, ef, "number", 0);
+          int duracao = js_int(e, ef, "runtime", runtime);
           int t = temporada, ep = episodio;
           if (anime && temporada <= 1) {
             t = -1;
             if (unica && objetoRaiz(e, ef, "tvdb", &tv, &tvf) &&
-                (int)js_num(tv, tvf, "season", 0) > 0 && (int)js_num(tv, tvf, "episode", 0) > 0) {
-              t = (int)js_num(tv, tvf, "season", 0);
-              ep = (int)js_num(tv, tvf, "episode", 0);
+                js_int(tv, tvf, "season", 0) > 0 && js_int(tv, tvf, "episode", 0) > 0) {
+              t = js_int(tv, tvf, "season", 0);
+              ep = js_int(tv, tvf, "episode", 0);
             }
           }
           quando[0] = 0;
@@ -1002,12 +1002,12 @@ static void vistosTipo(const char *json, const char *lista, int filme,
       snprintf(v.tipo, sizeof v.tipo, "series");
       for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
         const char *sf = js_fim(s), *e;
-        int temporada = (int)js_num(s, sf, "number", 0);
+        int temporada = js_int(s, sf, "number", 0);
         for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
           const char *ef = js_fim(e);
           quando[0] = 0;
           js_texto_raiz_em(e, ef, "watched_at", quando, sizeof quando);
-          v.temporada = temporada; v.episodio = (int)js_num(e, ef, "number", 0);
+          v.temporada = temporada; v.episodio = js_int(e, ef, "number", 0);
           v.quando = vistoEpoch(quando);
           if (v.quando) vistoAdd(dst, n, max, &v); else semData++;
         }

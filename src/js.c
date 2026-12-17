@@ -256,7 +256,7 @@ int js_videos_temporadas_falsas(const char *corpo) {
   int temporadas[5], n = 0;
   while (v) {
     const char *f = js_fim(v);
-    int t = (int)js_num(v, f, "season", 0);
+    int t = js_int(v, f, "season", 0);
     if (t > 0) {
       char d[40] = "";
       int i;

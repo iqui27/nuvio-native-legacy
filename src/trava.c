@@ -1135,9 +1135,9 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       js_texto(mm, mf, "av", atmp, sizeof atmp);
       limpo(m->nome, sizeof m->nome, ntmp);
       limpo(m->avatar, sizeof m->avatar, atmp);
-      m->estado = (int)js_num(mm, mf, "estado", TRAVA_DENTRO);
-      m->t = (int)js_num(mm, mf, "t", 0);
-      m->e = (int)js_num(mm, mf, "e", 0);
+      m->estado = js_int(mm, mf, "estado", TRAVA_DENTRO);
+      m->t = js_int(mm, mf, "t", 0);
+      m->e = js_int(mm, mf, "e", 0);
       m->em = (long long)js_num(mm, mf, "em", 0);
       if (m->pessoa[0]) t->n++;
       mm = js_prox(mf);
@@ -1151,7 +1151,7 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       js_texto(ll, lf, "de", l->de, sizeof l->de);
       js_texto(ll, lf, "ep", l->ep, sizeof l->ep);
       l->criado = (long long)js_num(ll, lf, "criado", 0);
-      l->resposta = (int)js_num(ll, lf, "resposta", -1);
+      l->resposta = js_int(ll, lf, "resposta", -1);
       if (l->de[0] && l->ep[0]) t->nLic++;
       ll = js_prox(lf);
     }

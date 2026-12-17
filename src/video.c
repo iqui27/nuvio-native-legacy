@@ -1713,7 +1713,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
             cod[k] = 0;
           } }
         snprintf(f->codec, sizeof f->codec, "%s", cod);
-        f->canais = (int)js_num(o, fo, "channels", 0);
+        f->canais = js_int(o, fo, "channels", 0);
         { const char *m = strstr(o, "\"immersive\":\"");
           if (m && (!fo || m < fo)) {
             size_t k = 0; m += 13;

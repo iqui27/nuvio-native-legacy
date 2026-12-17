@@ -8528,14 +8528,14 @@ int desc_tmdb_notas_temporada_ex(const char *json, CatEp *eps, int n,
   p = js_array(json, NULL, "episodes");
   while (p) {
     const char *f = js_fim(p);
-    int num = (int)js_num(p, f, "episode_number", -1);
+    int num = js_int(p, f, "episode_number", -1);
     if (num >= 0) {
       for (i = 0; i < n; i++)
         if (eps[i].temporada == temporada && eps[i].episodio == num) {
           double v = js_num(p, f, "vote_average", 0.0);
           char sin[sizeof eps[i].sinopse], nome[sizeof eps[i].nome];
           int mudou = 0, soVazio = (textos & DESC_EPT_SO_VAZIO) != 0;
-          int runtime = (int)js_num(p, f, "runtime", 0);
+          int runtime = js_int(p, f, "runtime", 0);
           // O TMDB TEM ESTE PAR: e o numero que o TheIntroDB entende sem
           // remapear (2.0.3). Nao conta em `feitos` (nao e texto novo).
           eps[i].tmdbT = temporada; eps[i].tmdbE = num;
@@ -8600,7 +8600,7 @@ void desc_meta_chave(char *dst, size_t n, const char *tipo, const char *id) {
 // Temporada 0 e uma temporada real (especiais), com o seu proprio episodio.
 // Sem numero de episodio, zero nao prova que isto seja uma lista de serie.
 static int videoTemporada(const char *p, const char *f) {
-  int t = (int)js_num(p, f, "season", -1);
+  int t = js_int(p, f, "season", -1);
   if (t < 0 && js_num(p, f, "episode", -1) > 0) t = 1;
   if (t == 0 && js_num(p, f, "episode", 0) <= 0) return -1;
   return t;
@@ -8682,7 +8682,7 @@ static int metaContarEpisodios(const char *corpo, int *brutos) {
     const char *f = js_fim(v);
     int t = videoTemporada(v, f);
     if (t >= 0) {
-      int e = (int)js_num(v, f, "episode", 0);
+      int e = js_int(v, f, "episode", 0);
       b++;
       if (e <= 0 || epSetNovo(&set, t, e)) n++;
     }
@@ -8724,7 +8724,7 @@ static int metaArquivosCompativeis(const char *arquivos, const char *catalogo) {
     const char *v = js_array(corpos[i], NULL, "videos");
     while (v) {
       const char *f = js_fim(v);
-      int t = videoTemporada(v, f), e = (int)js_num(v, f, "episode", 0);
+      int t = videoTemporada(v, f), e = js_int(v, f, "episode", 0);
       if (t >= 0) {
         unsigned antes = temps[i].n;
         if (epSetNovo(&temps[i], t, 0) && temps[i].n == antes) ok = 0;
@@ -8822,7 +8822,7 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   js_texto(p, f, "runtime", e->duracao, sizeof e->duracao);
   metaprov_duracao(e->duracao, sizeof e->duracao);   // "25min" -> "25 min"
   if (!e->duracao[0]) {
-    int runtime = (int)js_num(p, f, "runtime", 0);
+    int runtime = js_int(p, f, "runtime", 0);
     if (runtime > 0 && runtime < 1440)
       snprintf(e->duracao, sizeof e->duracao, "%d min", runtime);
   }
@@ -8847,7 +8847,7 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
   while (p) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
-    int ne = t >= 0 ? (int)js_num(p, f, "episode", 0) : 0;
+    int ne = t >= 0 ? js_int(p, f, "episode", 0) : 0;
     int tvdb = metaep_tvdb_video(p, f);
     int novo = t >= 0 && (ne <= 0 || epSetNovo(&set, t, ne));
     // Duplicate files for one displayed episode can disagree about identity.
@@ -9001,7 +9001,7 @@ static void mesclarEpisodiosJson(CatEp *base, int nb, const char *corpo, int mod
   for (p = js_array(corpo, NULL, "videos"); p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
-    int e = t >= 0 ? (int)js_num(p, f, "episode", 0) : 0;
+    int e = t >= 0 ? js_int(p, f, "episode", 0) : 0;
     if (t >= 0 && (e <= 0 || epSetNovo(&set, t, e)) && n < cap) {
       v[n] = (struct EpSobre){p, f, t, e, n}; n++;
     }
@@ -9028,7 +9028,7 @@ static void mesclarEpisodiosJson(CatEp *base, int nb, const char *corpo, int mod
       js_texto(s->p, s->f, "runtime", e.duracao, sizeof e.duracao);
       metaprov_duracao(e.duracao, sizeof e.duracao);
       if (!e.duracao[0]) {
-        int runtime = (int)js_num(s->p, s->f, "runtime", 0);
+        int runtime = js_int(s->p, s->f, "runtime", 0);
         if (runtime > 0 && runtime < 1440) snprintf(e.duracao, sizeof e.duracao, "%d min", runtime);
       }
       js_texto(s->p, s->f, "released", e.dataIso, sizeof e.dataIso);
@@ -9097,7 +9097,7 @@ static int parsearUmaTemporada(const char *corpo, int temporada, CatEp *eps, int
   for (p = js_array(corpo, NULL, "videos"); p && n < max; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
-    int ne = t >= 0 ? (int)js_num(p, f, "episode", 0) : 0;
+    int ne = t >= 0 ? js_int(p, f, "episode", 0) : 0;
     if (t != temporada || ne <= 0) continue;
     CatEp *e = &eps[n++];
     memset(e, 0, sizeof *e);
@@ -9121,7 +9121,7 @@ static int epCorpoTempEpisodios(int item, int temporada) {
   for (p = js_array(epCorpoCache, NULL, "videos"); p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
-    int e = t >= 0 ? (int)js_num(p, f, "episode", 0) : 0;
+    int e = t >= 0 ? js_int(p, f, "episode", 0) : 0;
     if (t == temporada && e > 0) n++;
     // O teto e o mesmo da lista publicada: acima dele a contagem so infla a
     // alocacao e o excesso do despejo — lia alem de d[] e a aba ficava vazia
@@ -9405,13 +9405,13 @@ static void tmdbGuardarTexto(TmdbEtapa *etapa, unsigned *offset, const char *tex
   etapa->nTextos = precisa; etapa->textosVivos += n - antigo;
 }
 static void tmdbEtapaProcessarUm(TmdbEtapa *etapa, const char *p, const char *f, int temporada, int textos) {
-  int num = (int)js_num(p, f, "episode_number", -1), i;
+  int num = js_int(p, f, "episode_number", -1), i;
   for (i = 0; i < etapa->n; i++)
     if (num >= 0 && etapa->chaves[i].temporada == temporada && etapa->chaves[i].episodio == num) break;
   if (i < etapa->n) {
     TmdbPatch *patch = tmdbPatch(etapa, i);
     int vazio = (textos & DESC_EPT_SO_VAZIO) != 0;
-    int runtime = (int)js_num(p, f, "runtime", 0);
+    int runtime = js_int(p, f, "runtime", 0);
     double nota = js_num(p, f, "vote_average", 0.0);
     char nome[sizeof(((CatEp *)0)->nome)], sinopse[sizeof(((CatEp *)0)->sinopse)];
     patch->presente = 1;
@@ -9524,7 +9524,7 @@ static void temporadasDoCorpo(const char *corpo, TempsPub *tp) {
   for (p = js_array(corpo, NULL, "videos"); p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     int t = videoTemporada(p, f);
-    int e = t >= 0 ? (int)js_num(p, f, "episode", 0) : 0;
+    int e = t >= 0 ? js_int(p, f, "episode", 0) : 0;
     if (t < 0 || e <= 0 || !epSetNovo(&set, t, e)) continue;
     int j, k;
     for (j = 0; j < tp->n && tp->t[j] > 0 && (t == 0 || tp->t[j] < t); j++) {}

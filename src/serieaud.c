@@ -216,8 +216,8 @@ static int lerStats(const char *corpo, SaEp *d) {
   if (w < 0.0) return 0;
   d->watchers    = (long)w;
   d->plays       = (long)js_num(corpo, NULL, "plays", 0.0);
-  d->comentarios = (int)js_num(corpo, NULL, "comments", 0.0);
-  d->votos       = (int)js_num(corpo, NULL, "votes", 0.0);
+  d->comentarios = js_int(corpo, NULL, "comments", 0.0);
+  d->votos       = js_int(corpo, NULL, "votes", 0.0);
   d->tem         = 1;
   return 1;
 }

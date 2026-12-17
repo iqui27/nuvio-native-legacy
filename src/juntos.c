@@ -944,7 +944,7 @@ static void resposta(Resp *r) {
         snprintf(motor.sala.titulo, sizeof motor.sala.titulo, "%s", tit);
         snprintf(motor.sala.poster, sizeof motor.sala.poster, "%s", pos);
         jsm_estado_app(&motor, "procurando", 0);
-        if ((int)js_num(r->txt, NULL, "pend", 0)) fase = JF_AGUARDANDO;
+        if (js_int(r->txt, NULL, "pend", 0)) fase = JF_AGUARDANDO;
         else if (ep[0]) pedirAbrir(ep, tit, pos);
         juntosui_sala_abriu();
       }

@@ -599,10 +599,10 @@ static int lerListaTrakt(const char *p, const char *f, LstLista *d, char *descBu
   js_texto_raiz_em(p, f, "updated_at", d->atualizada, sizeof d->atualizada);
   { char pv[16] = "";
     d->privada = js_texto_raiz_em(p, f, "privacy", pv, sizeof pv) && strcmp(pv, "public") ? 1 : 0; }
-  d->comentarios = (int)js_num(p, f, "comment_count", -1.0);
-  d->itens    = (int)js_num(p, f, "item_count", -1.0);
-  d->curtidas = (int)js_num(p, f, "likes", -1.0);
-  if (d->curtidas < 0) d->curtidas = (int)js_num(p, f, "like_count", -1.0);
+  d->comentarios = js_int(p, f, "comment_count", -1.0);
+  d->itens    = js_int(p, f, "item_count", -1.0);
+  d->curtidas = js_int(p, f, "likes", -1.0);
+  if (d->curtidas < 0) d->curtidas = js_int(p, f, "like_count", -1.0);
   // TIPO DE MIDIA: a lista do Trakt mistura filme e serie, e /lists/<id>/items
   // pede UM tipo por vez (e assim que descoberta.c ja monta a URL). O padrao e
   // filme e a tela oferece a troca — inventar "ambos" aqui seria prometer o que
@@ -981,7 +981,7 @@ int lst_ler_simkl_itens(const char *json, int serie, CatItem *dst, int max) {
     if (!d->titulo[0]) continue;
     snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
     snprintf(d->tipo, sizeof d->tipo, "%s", serie ? "series" : "movie");
-    { int ano = (int)js_num(oi, of, "year", 0.0);
+    { int ano = js_int(oi, of, "year", 0.0);
       if (ano > 1800) snprintf(d->meta, sizeof d->meta, "%d", ano); }
     n++;
   }

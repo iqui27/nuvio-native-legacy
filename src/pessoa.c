@@ -183,9 +183,9 @@ static int linhas(const char *corpo, const char *chave, int papel, FmBruto *b, i
       js_texto(p, f, "media_type", tipo, sizeof tipo);
       r->tv = !strcmp(tipo, "tv");
       r->tmdb = (long)js_num(p, f, "id", 0.0);
-      r->ordem = (int)js_num(p, f, "order", 99);
-      r->votos = (int)js_num(p, f, "vote_count", 0);
-      r->eps = (int)js_num(p, f, "episode_count", 0);
+      r->ordem = js_int(p, f, "order", 99);
+      r->votos = js_int(p, f, "vote_count", 0);
+      r->eps = js_int(p, f, "episode_count", 0);
       r->talk = temNumero(p, f, "genre_ids", talk, 3);
       if (js_texto(p, f, "poster_path", caminho, sizeof caminho) && caminho[0] == '/') {
 #ifdef NV_DESKTOP_UI

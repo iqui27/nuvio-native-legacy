@@ -1105,7 +1105,7 @@ static int resolverRD(const char *infoHash, int fileIdx, char *url, unsigned n,
     int v = falha(SRD, "info", st, r); free(r); return v;
   }
   el = escolherArquivo(files, fileIdx, "path", "bytes", arquivo);
-  id = el ? (int)js_num(el, js_fim(el), "id", -1) : -1;
+  id = el ? js_int(el, js_fim(el), "id", -1) : -1;
   free(r);
   if (id < 0) { printf("[debrid] torrent sem video utilizavel\n"); return 0; }
 
@@ -1123,7 +1123,7 @@ static int resolverRD(const char *infoHash, int fileIdx, char *url, unsigned n,
   for (tent = 0; tent < 3 && !link[0]; tent++) {
     snprintf(rota, sizeof rota, "torrents/info/%s", tid);
     r = get_auth(RD, rota, SRD, &st);
-    if (ok2xx(r, st) && pct) *pct = (int)js_num(r, NULL, "progress", -1);
+    if (ok2xx(r, st) && pct) *pct = js_int(r, NULL, "progress", -1);
     if (ok2xx(r, st) && js_texto(r, NULL, "status", status, sizeof status)
         && !strcmp(status, "downloaded") && (links = js_array(r, NULL, "links"))
         && *links == '"') {
@@ -1247,9 +1247,9 @@ static int tbDoPainel(const char *h, int fileIdx, const char *arquivo, int tidVi
       char hh[64] = "";
       if (js_texto_raiz_em(el, js_fim(el), "hash", hh, sizeof hh) && !strcasecmp(hh, h)) {
         const char *files = js_array(el, js_fim(el), "files"), *f;
-        tid = (int)js_num(el, js_fim(el), "id", -1);
+        tid = js_int(el, js_fim(el), "id", -1);
         if (files && (f = escolherArquivo(files, fileIdx, "name", "size", arquivo)) != NULL)
-          fid = (int)js_num(f, js_fim(f), "id", -1);
+          fid = js_int(f, js_fim(f), "id", -1);
         break;
       }
     }
@@ -1296,7 +1296,7 @@ criar:
   magnetMontar(h, fileIdx, infoHash, magnet, sizeof magnet);
   dicaDe(infoHash, fileIdx, arquivo, sizeof arquivo, NULL, 0);
   r = tb_criar(magnet, !baixar, &st);
-  tid = ok2xx(r, st) ? (int)js_num(r, NULL, "torrent_id", -1) : -1;
+  tid = ok2xx(r, st) ? js_int(r, NULL, "torrent_id", -1) : -1;
   // O 403 DO REGISTRO 1541 SAI AQUI. A linha continua comecando por
   // "TorBox createtorrent: HTTP" (o que se procura no D1), agora com o corpo.
   //
@@ -1346,7 +1346,7 @@ criar:
         }
         if ((files = js_array(r, NULL, "files"))
             && (el = escolherArquivo(files, fileIdx, "name", "size", arquivo)) != NULL)
-          fid = (int)js_num(el, js_fim(el), "id", -1);
+          fid = js_int(el, js_fim(el), "id", -1);
       } else if (r) {
         int v = falha(STB, "mylist", st, r); free(r);
         if (!baixar && v == 0 && tbDoPainel(h, fileIdx, arquivo, tid, "the new item's file list failed", url, n)) return 1;
@@ -1659,7 +1659,7 @@ static int resolverAD(const char *infoHash, int fileIdx, char *url, unsigned n,
     int sc0 = -1; double baixado = 0;
     snprintf(corpo, sizeof corpo, "id=%s", id);
     r = adPost("v4.1/magnet/status", corpo, &st);
-    if (adOk(r, st)) { sc0 = (int)js_num(r, NULL, "statusCode", -1); baixado = js_num(r, NULL, "downloaded", 0); }
+    if (adOk(r, st)) { sc0 = js_int(r, NULL, "statusCode", -1); baixado = js_num(r, NULL, "downloaded", 0); }
     free(r);
     if (sc0 >= 0 && sc0 <= 1 && baixado <= 0) adDescartar(id);
     printf("[debrid] AllDebrid: %s fora de cache\n", infoHash);
@@ -1673,7 +1673,7 @@ static int resolverAD(const char *infoHash, int fileIdx, char *url, unsigned n,
     snprintf(corpo, sizeof corpo, "id=%s", id);
     r = adPost("v4.1/magnet/status", corpo, &st);
     if (!adOk(r, st)) { int v = falha(SAD, "status", st, r); free(r); return v; }
-    sc = (int)js_num(r, NULL, "statusCode", -1);
+    sc = js_int(r, NULL, "statusCode", -1);
     if (pct) {
       double tam = js_num(r, NULL, "size", 0), bx = js_num(r, NULL, "downloaded", 0);
       *pct = tam > 0 ? (int)(bx * 100.0 / tam) : -1;
@@ -2210,7 +2210,7 @@ int debrid_tb_adicionar_com_chave(const char *hash, const char *chaveTb) {
   hashMin(h, sizeof h, hash);
   snprintf(magnet, sizeof magnet, "magnet:?xt=urn:btih:%s", h);
   r = tbCriarCom(chaveTb, magnet, 1, &st);
-  tid = ok2xx(r, st) ? (int)js_num(r, NULL, "torrent_id", -1) : -1;
+  tid = ok2xx(r, st) ? js_int(r, NULL, "torrent_id", -1) : -1;
   if (tid < 0) printf("[partes] TorBox createtorrent (so em cache): HTTP %d\n", st);
   free(r);
   return tid;
@@ -2481,7 +2481,7 @@ static int adListar(ContaItem **v, int *n) {
     double i = js_num(p, f, "id", -1);
     if (i < 0 || !js_texto(p, f, "hash", h, sizeof h)) continue;
     snprintf(id, sizeof id, "%.0f", i);
-    contaListaAdd(v, n, &cap, h, id, (int)js_num(p, f, "statusCode", -1) == 4);
+    contaListaAdd(v, n, &cap, h, id, js_int(p, f, "statusCode", -1) == 4);
   }
   free(r);
   return 1;
