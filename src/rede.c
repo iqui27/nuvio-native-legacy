@@ -267,7 +267,12 @@ static int vigiarParadaFio(void *u, long long dlTotal, long long dlAgora,
 #else
 #define pararFio() 0
 #endif
-static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
+// A bandeira de cancelamento mora no chamador (PxConexao do proxyts, sonda
+// do audioext, medida do diagnostico) e e escrita por OUTRO fio com
+// __atomic_store_n. Le-la crua aqui era data race de verdade — o TSan aponta o
+// par em vigiar/redeParou x proxyts_url_t no harness do proxyts.
+static int redeCancelLer(volatile int *p) { return p && __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static int redeParou(void){return redeCancelLer(redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
 static unsigned long redeAgoraMs(void);
 
 static long redeLimiteAtual(void) {
@@ -1113,7 +1118,7 @@ static char *pedir2(const char *metodo, const char *url, int segundos, const cha
     printf("[rede] falhou em %s\n", rede_url_publica(url, seg, sizeof seg));
     return NULL; }
 
-  if (redeCancelLocal && *redeCancelLocal) {
+  if (redeCancelLer(redeCancelLocal)) {
     redeCancelouLocal = 1;
     free(corpoResp);
     return NULL;
@@ -1452,7 +1457,7 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
     unsigned long a = redeAgoraMs(), dt;
     int st = 0, n, k, reps;
     char fin[NV_MEDIA_URL_MAX];
-    if (cancelado && *cancelado) { if (res) res->cancelado = 1; break; }
+    if (redeCancelLer(cancelado)) { if (res) res->cancelado = 1; break; }
     fin[0] = 0;
     n = nv_http_contar(atual, cabs, (double)pos, (double)(pos + pedaco - 1), &st,
                        fin, (int)sizeof fin, (int)(janela - gasto));
@@ -1481,7 +1486,7 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
   if (res) {
     res->bytes = total;
     res->ms = gasto;
-    if (cancelado && *cancelado) res->cancelado = 1;
+    if (redeCancelLer(cancelado)) res->cancelado = 1;
   }
   if (res && res->cancelado) return 0;
   return nSeg;
@@ -3974,7 +3979,7 @@ static size_t receberSonda(void *dados, size_t tam, size_t qtd, void *u) {
   size_t bytes;
   (void)dados;
   if (tam && qtd > SIZE_MAX / tam) return 0;
-  if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
+  if (redeCancelLer(redeCancelLocal)) { redeCancelouLocal = 1; return 0; }
   bytes = tam * qtd;
   if (bytes > 64 - s->n) { s->n = 64; s->limitado = 1; return 0; }
   s->n += bytes;
@@ -4212,7 +4217,7 @@ static size_t receberFluxo(void *dados, size_t tam, size_t qtd, void *u) {
   if (http >= 300) return 0;
   if (tam && qtd > SIZE_MAX / tam) return 0;
   bytes = tam * qtd;
-  if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
+  if (redeCancelLer(redeCancelLocal)) { redeCancelouLocal = 1; return 0; }
   if (f->max > 0 && f->n + (long long)bytes > f->max) { f->limitou = 1; return 0; }
   f->n += (long long)bytes;
   if (bytes && !f->cb((const char *)dados, bytes, f->u)) { f->cortou = 1; return 0; }
@@ -4457,7 +4462,7 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
   unsigned long agora = redeAgoraMs(), el;
   (void)dados;
   if (c->status >= 400) return 0;
-  if (c->cancel && *c->cancel) { c->cancelou = 1; return 0; }
+  if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 0; }
   if (!c->t0) c->t0 = agora;
   el = agora - c->t0;
   if (el >= c->janelaMs) { c->porJanela = 1; return 0; }
@@ -4472,7 +4477,7 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
 static int contadorVigia(void *u, long long dt, long long dn, long long ut, long long un) {
   Contador *c = (Contador *)u;
   (void)dt; (void)dn; (void)ut; (void)un;
-  if (c->cancel && *c->cancel) { c->cancelou = 1; return 1; }
+  if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 1; }
   if (c->t0 && redeAgoraMs() - c->t0 >= c->janelaMs) { c->porJanela = 1; return 1; }
   // Nenhum byte de corpo dentro do prazo: fonte parada, desiste.
   if (!c->t0 && c->espera && redeAgoraMs() - c->pedido >= c->espera) { c->porEspera = 1; return 1; }
@@ -5154,7 +5159,7 @@ static int debridEntrar(const char *url, volatile int *cancel, unsigned long pra
   t0 = redeAgoraMs();
   while (pthread_mutex_trylock(&debridTrava)) {
     struct timespec d = { 0, 50L * 1000000L };
-    if ((cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) || (redeCancelLocal && *redeCancelLocal)) return -1;
+    if ((cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) || (redeCancelLer(redeCancelLocal))) return -1;
     if (redeAgoraMs() - t0 >= prazoMs) return -2;
     nanosleep(&d, NULL);
   }

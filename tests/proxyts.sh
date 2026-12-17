@@ -3,10 +3,22 @@ export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
 # Proxy de TS da Live TV (src/proxyts.c) contra o servidor Xtream falso do
 # diagnostico. Precisa de python3, ffmpeg e curl.
+#   SANITIZE=thread bash tests/proxyts.sh  (TSan: regressao da corrida do
+#   cancelamento — o proxy escreve a bandeira por __atomic_store_n de outro
+#   fio enquanto a rede a le; uma leitura crua aborta o teste)
+#   SANITIZE=1      bash tests/proxyts.sh  (ASan/UBSan)
 set -eu
 cd "$(dirname "$0")/.."
 flags=(-ffunction-sections -fdata-sections)
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip -Wl,-undefined,dynamic_lookup); else flags+=(-Wl,--gc-sections); fi
+sdl=(-L/opt/homebrew/lib -lSDL2)
+case "${SANITIZE:-0}" in
+  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer)
+    # Nada destas unidades usa simbolo da SDL; sob TSan o dyld do macOS
+    # enforcada no inicializador dela antes do main, entao o link some.
+    sdl=() ;;
+  1) flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
+esac
 if [ "${TPK:-0}" = 1 ]; then flags+=(-DNV_TPK); fi
 command -v ffmpeg >/dev/null || { echo "sem ffmpeg: pulado"; exit 0; }
 M=$(mktemp -d ${TMPDIR:-/tmp}/nuvio-proxyts.XXXXXX)
@@ -36,5 +48,5 @@ python3 "$M/servidor.py" 8765 & SRV=$!
 trap 'kill $SRV 2>/dev/null; rm -rf "$M"' EXIT
 sleep 0.5
 cc ${flags[@]+"${flags[@]}"} -Wall src/rede.c src/redeurl.c src/stream_parse.c src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c src/js.c src/badges.c tests/proxyts.c -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lz -o "${TMPDIR:-/tmp}/nuvio-proxyts" -Wno-deprecated-declarations
+  ${sdl[@]+"${sdl[@]}"} -lz -o "${TMPDIR:-/tmp}/nuvio-proxyts" -Wno-deprecated-declarations
 "${TMPDIR:-/tmp}/nuvio-proxyts"
