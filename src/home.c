@@ -6466,15 +6466,14 @@ static void heroTrailerAtualizaRect(GfxRect r, float saida) {
       trailer_aberto() && !trailer_cheia() && trailer_dono() == TRAILER_DONO_HOME)
     trailer_rect(r);
 }
+#endif
 static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
-  if (!telefoneui_ativo() && !layout_desktop_ativo()) return;
   float primeira = topoFileiras() - scrollY;
   if (homeRetratoTelefone() && (r.x < homeConteudoX() || r.x + r.w > homeConteudoDireita())) return;
   if (saida <= 0.001f && cin <= 0.005f && alpha > 0.25f &&
       r.y >= 132.0f && r.y + r.h <= fminf(NV_TELA_H, primeira - 24.0f))
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroHero, NULL, 0, 0);
 }
-#endif
 // O veu do destaque dos layouts novos (GFX_VITRINE), `h` = altura da arte. Na
 // Dinamica o veu de baixo comeca no MESMO y absoluto que tinha com a arte de
 // 780 (0,38 x 780): o texto le igual, e a arte segue escurecendo ate a base.
@@ -7466,10 +7465,10 @@ static void desenhaHero(Uint32 agora, float saida) {
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
         float by = actionY;
         GfxRect bt = { x, by, bw, bh };
-#ifdef NV_TOUCH_UI
         // O botao pode ficar abaixo do alvo amplo do destaque. Seu proprio
-        // retangulo mantem o toque correto, sem cobrir a primeira fileira.
+        // retangulo mantem toque e Magic Remote corretos, sem cobrir a primeira fileira.
         alvoAcaoHero(bt, saida, cin, aBtn);
+#ifdef NV_TOUCH_UI
         if (layout_desktop_ativo()) {
           retSoAbre = !ci || (!strcmp(ci->tipo, "series") && ci->episodio <= 0);
           retAlvo[RET_PLAY] = bt; retAlvoOk[RET_PLAY] = aBtn > .3f;

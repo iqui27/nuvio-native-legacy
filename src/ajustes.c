@@ -6781,6 +6781,7 @@ void ajustes_dir(const char *dir) {
 #endif
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
+    int paginaEstiloAntigo = -1, viuPaginaEstilo = 0;
     int capAntigo = -1, viuCapTipos = 0;
     int amigosEstiloVersao = 0, amigosEstiloCru = -1;
     amigosEstiloPrevia = -1;
@@ -6823,8 +6824,8 @@ void ajustes_dir(const char *dir) {
     if (sscanf(linha, "%63s %d", chave, &v) != 2) continue;
     if (!strcmp(chave, "notaTituloOrdem")) { valor[AJ_NT_ORDEM] = v == 1; continue; }
     // Estilo de pagina de antes de 17/12/2026 (0 Orbita, 1 Abas, 2 Palco,
-    // 3 Vitrine): Orbita continua Orbita, o resto vira Vitrine.
-    if (!strcmp(chave, "paginaEstiloLocal")) { valor[AJ_PAGINA_ESTILO] = v == 0; continue; }
+    // 3 Vitrine): Orbita continua Orbita, o resto vira Vitrine. A chave nova vence.
+    if (!strcmp(chave, "paginaEstiloLocal")) { paginaEstiloAntigo = v; continue; }
     // O idioma nao passa pelo laco: o numero do disco e um IDIOMA_*, e o
     // indice da lista da tela e outro (ver "IDIOMA AUTOMATICO").
     if (!strcmp(chave, "idioma")) {
@@ -6892,6 +6893,7 @@ void ajustes_dir(const char *dir) {
       if (i == AJ_RESOLUCAO) viuRes = 1;
       if (i == AJ_FONTE_PRAZO) viuEspera = 1;
       if (i == AJ_FOCO_TRAILER) viuFoco = 1;
+      if (i == AJ_PAGINA_ESTILO) viuPaginaEstilo = 1;
       if (i == AJ_LEG_LINGUA) viuLingua[0] = 1;
       if (i == AJ_LEG_LINGUA2) viuLingua[1] = 1;
       if (i == AJ_AUD_LINGUA) viuLingua[2] = 1;
@@ -6926,6 +6928,7 @@ void ajustes_dir(const char *dir) {
     valor[AJ_LEG2_TAMANHO] = p ? 1 + (p - TXT_LEG_PCT_MIN) / 10 : 0;
   }
   if (!viuMedidor && medidorAntigo >= 0) valor[AJ_MEDIDOR] = medidorAntigo == 0 ? 3 : 0;
+  if (!viuPaginaEstilo && paginaEstiloAntigo >= 0) valor[AJ_PAGINA_ESTILO] = paginaEstiloAntigo == 0;
   if (!viuRes && resAntiga >= 0) {
     valor[AJ_RESOLUCAO] = res_migrar(resAntiga);
     printf("[ajustes] resolucao da interface: resolucao_ui %d -> resolucaoUi %d\n", resAntiga, valor[AJ_RESOLUCAO]);
@@ -8484,7 +8487,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   nomePerfil(nome, sizeof nome, perfil);
   t = dados_ler(nome);
   if (!t) return 0;
-  int focoAntigo = -1, leg2OpacidadeAntiga = -1;
+  int focoAntigo = -1, leg2OpacidadeAntiga = -1, paginaEstiloAntigo = -1;
   int amigosVersao = 0, amigosCru = -1, escalaVersao = 0;
   // Missing V2 means this profile still carries the old mute default.
   v[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
@@ -8501,7 +8504,9 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
       escalaVersao = x;
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "legenda2OpacidadeLocal")) {
       if (x >= 0 && x <= 4) leg2OpacidadeAntiga = x;
-    } else if (sscanf(l, "%63s %d", chave, &x) == 2)
+    } else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "paginaEstiloLocal"))
+      paginaEstiloAntigo = x;
+    else if (sscanf(l, "%63s %d", chave, &x) == 2)
       for (i = 0; i < AJ_N; i++) {
         if (!dePerfil(i) || strcmp(CHAVE[i], chave)) continue;
         if (i == AJ_VIDRO_CONTORNO && x == 2) x = 1;
@@ -8520,6 +8525,10 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   if (!tem[AJ_LEG2_OPACIDADE] && leg2OpacidadeAntiga >= 0) {
     v[AJ_LEG2_OPACIDADE] = leg_opacidade_secundaria_migrar(leg2OpacidadeAntiga);
     tem[AJ_LEG2_OPACIDADE] = 1;
+  }
+  if (!tem[AJ_PAGINA_ESTILO] && paginaEstiloAntigo >= 0) {
+    v[AJ_PAGINA_ESTILO] = paginaEstiloAntigo == 0;
+    tem[AJ_PAGINA_ESTILO] = 1;
   }
   if (tem[AJ_AMIGOS_ESTILO] && amigosVersao < 1 && amigosCru >= 0)
     v[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosCru);

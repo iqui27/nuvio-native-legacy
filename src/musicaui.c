@@ -97,10 +97,14 @@ void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int
 }
 static void tocar(int faixa, int shuffle) {
   if (!ui.suporta) return;
-  if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
+  // A previa em curso ja e nossa: parar o backend aqui libera a troca de
+  // faixa; ui.pendente espera a parada assincrona antes de abrir a proxima URL.
+  int propria = ui.p.ativa;
+  if (propria) { video_parar(); video_volume(ui.som ? 100 : 0); }
+  else if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
   if (trailer_aberto()) { ui.som = trailer_com_som(); trailer_fechar(); }
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
-  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
+  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.pausado = 0; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
 int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;

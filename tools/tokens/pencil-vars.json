@@ -471,9 +471,17 @@
     "type": "color",
     "value": "#FFFFFF59"
   },
+  "flow00-hero-scrim-35": {
+    "type": "color",
+    "value": "#0808095A"
+  },
   "flow00-hero-scrim-65": {
     "type": "color",
     "value": "#080809A6"
+  },
+  "flow00-hero-scrim-70": {
+    "type": "color",
+    "value": "#080809B0"
   },
   "flow00-hero-scrim-90": {
     "type": "color",

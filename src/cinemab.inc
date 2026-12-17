@@ -120,8 +120,12 @@ static void cbMontar(void) {
   }
   if (cbAt > cbN) cbAt = cbN;
 }
+static int cbVoltaSecPendente = -2;
+static void cbPrepararVolta(int sec) { cbVoltaSecPendente = sec; }
 static void cbReiniciar(void) {
   const CatItem *ci = cat_item(idx);
+  int voltaSec = cbVoltaSecPendente;
+  cbVoltaSecPendente = -2;
   memset(cbFoco, 0, sizeof cbFoco);
   cbZerarSecoes();
   cbAt = 0; cbDe = -1; cbVis = 0.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
@@ -129,6 +133,12 @@ static void cbReiniciar(void) {
   cbArte[0] = cbArteAnt[0] = 0; cbArteT = 1.0f;
   memset(&cbBorda, 0, sizeof cbBorda);
   if (ci) cbartes_pedir(ci, arteDe(idx));
+  if (voltaSec >= 0) {
+    int pos, achou = 0;
+    cbMontar();
+    for (pos = 1; pos <= cbN; pos++) if (cbLista[pos] == voltaSec) { cbAt = pos; achou = 1; break; }
+    if (!achou && cbN >= 1) cbAt = 1;
+  }
 }
 static void cbConferirTitulo(void) {
   const CatItem *ci = cat_item(idx);
@@ -179,10 +189,10 @@ static const char *cbArteUrl(int s) {
 // Os veus de cada prancha. Rotacao do Pencil: 180 = de cima para baixo, 0 =
 // de baixo para cima, 270 = da esquerda para a direita. Paradas em
 // $flow00-hero-scrim-65 (A6), -90 (E6), aberto (00) e $bg-neutral (FF).
-#define CB_S65  0x080809A6u
-#define CB_S90  0x080809E6u
-#define CB_S00  0x08080900u
-#define CB_SBG  0x080809FFu
+#define CB_S65  NV_C_FLOW00_HERO_SCRIM_65
+#define CB_S90  NV_C_FLOW00_HERO_SCRIM_90
+#define CB_S00  NV_C_FLOW00_HERO_SCRIM_OPEN
+#define CB_SBG  NV_C_BG_NEUTRAL
 typedef struct { int n; float p[7]; unsigned c[7]; } CbDeg;
 static const CbDeg CB_V_EPI   = { 7, { 0, .14f, .26f, .35f, .44f, .79f, .89f },
                                   { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
@@ -514,7 +524,7 @@ static const char *cbArteEpisodio(void) {
   const CatEp *e;
   cbEpSincronizar();
   e = cbEp(cbEpCol);
-  return e && e->thumb[0] ? cbUrlTam(e->thumb, "w1280") : NULL;
+  return e && !epOculto(e) && e->thumb[0] ? cbUrlTam(e->thumb, "w1280") : NULL;
 }
 static void cbEpTrocar(int col) {
   if (col == cbEpCol) return;
@@ -626,10 +636,15 @@ static void cbEpCartao(int col, float d, float a) {
     const char *pq = cbUrlTam(e->thumb, "w300");
     if (!tex_falhou(pq)) { tex = tex_obter(pq); if (tex) url = pq; }
   }
+  if (tex && epOculto(e)) {
+    GLuint tb = gfx_desfocado(tex, url);
+    if (tb) tex = tb;
+    else tex = 0;
+  }
   if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al);
   else {
     cbCapsula(r, NV_C_GLASS_CHIP, al);
-    txt_bloco_corta_bruto(TXT_CB_26X, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
+    txt_bloco_corta_bruto(TXT_CB_26X, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
                           r.w - 40.0f, 31.0f, al, 2);
   }
   if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
@@ -663,7 +678,7 @@ static void cbEpTexto(int col, float a, float tEntra) {
     cbTexto(TXT_G16B, "TMDB", NV_C_GLASS_FG_88, selo.x + 8.0f, selo.y + 9.0f, a * e0);
     cbTexto(TXT_CB_28X, nota, NV_C_GLASS_FG, selo.x + selo.w + 10.0f, y, a * e0);
   }
-  { txt_cabe_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), CB_EP_TXT_X, CB_EP_TIT_Y + (1.0f - e1) * NV_MOTION_ENTER_DY, 640.0f, 0.6f, a * e1); }
+  { txt_cabe_bruta(TXT_CB_68B, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), CB_EP_TXT_X, CB_EP_TIT_Y + (1.0f - e1) * NV_MOTION_ENTER_DY, 640.0f, 0.6f, a * e1); }
 }
 // Legenda do vizinho da direita: "Cavalo de Troia" / "Episodio 5 · ⏱ 50 min".
 static void cbEpLegenda(int col, GfxRect r, float a) {
@@ -672,7 +687,7 @@ static void cbEpLegenda(int col, GfxRect r, float a) {
   float x = r.x, y = r.y + r.h + 16.0f;
   int min;
   if (!e || a <= 0.002f) return;
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_26X, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_26X, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w);
     txt_desenhar_alpha(l, x, y, a); }
   y += 35.0f;
   snprintf(lin, sizeof lin, i18n("Episódio %d"), e->episodio);
@@ -728,9 +743,10 @@ static void cbEpSinopse(int col, float a) {
     cbIcone("aj_calendar", x, y + 2.0f, 26.0f, NV_C_GLASS_FG_66, a * k);
     cbTexto(TXT_CB_26M, lin, NV_C_GLASS_FG_88, x + 34.0f, y, a * k);
   }
-  if (e->sinopse[0])
-    txt_bloco_corta_bruto(TXT_CB_40L, e->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 39.0f,
-                          CB_EP_SIN_W, CB_EP_SIN_LEAD, a * k, 2);
+  { const char *sin = epOculto(e) ? i18n("Segure OK para revelar") : e->sinopse;
+    if (sin[0])
+      txt_bloco_corta_bruto(TXT_CB_40L, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 39.0f,
+                            CB_EP_SIN_W, CB_EP_SIN_LEAD, a * k, 2); }
 }
 // "‹ Temporada 1   Temporada 2" e "10 episodios · ⏱ 8h58".
 static void cbEpTemporadas(float a) {
