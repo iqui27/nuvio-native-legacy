@@ -1954,19 +1954,141 @@ static int origemCabe(const CatItem *v, const unsigned char *origem, int fonte, 
   if (!origem || origem[fonte] != ORIGEM_FILME) return 1;
   return !v[alvo].tipo[0] || !strcmp(v[alvo].tipo, "movie");
 }
-static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
-  int i, j, k, nf = 0, *fontes;
+
+// Indice temporario por id-base para a reaplicacao de progresso. O caminho
+// antigo comparava cada registro do disco com cada item do catalogo
+// (480 x ate 8000 ids no Android, duas vezes por publicacao). A tabela so
+// escolhe candidatos; `mesmoTitulo` continua decidindo a identidade, entao a
+// ordem e o resultado ficam os mesmos e qualquer falta de memoria cai no
+// percurso linear original.
+typedef struct {
+  int nBaldes;
+  uint16_t *head;
+  uint16_t *next;
+  unsigned char *mem;
+} CatTituloIndice;
+
+// Fora do IMDb, um id sem nenhum ':' nao tem o "<prefixo>:<id>" esperado.
+// idbase_mesmo ainda pode casa-lo pelo sufixo numerico generico ("abc" com
+// "abc:1"), quando a chave indexada dos dois lados seria diferente. Esse caso
+// patologico usa a varredura linear para preservar a saida exata.
+static int tituloSemPrefixoIndexavel(const char *id) {
+  return id && id[0] && !idbase_e_imdb(id) && !strchr(id, ':');
+}
+
+static unsigned tituloHash(const char *s, size_t len) {
+  unsigned h = 2166136261u;
+  for (size_t i = 0; i < len; i++) {
+    h ^= (unsigned char)s[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
+static void tituloIndiceLibertar(CatTituloIndice *ix) {
+  if (!ix) return;
+  free(ix->mem);
+  memset(ix, 0, sizeof *ix);
+}
+
+static int tituloIndiceMontar(CatTituloIndice *ix, const CatItem *v, int m) {
+  size_t bytes;
+  if (!ix || !v || m < 1 || m >= UINT16_MAX) return 0;
+  memset(ix, 0, sizeof *ix);
+  ix->nBaldes = 16;
+  while (ix->nBaldes < m && ix->nBaldes < 32768) ix->nBaldes *= 2;
+  bytes = (size_t)ix->nBaldes * sizeof(uint16_t) + (size_t)m * sizeof(uint16_t);
+  ix->mem = malloc(bytes);
+  if (!ix->mem) return 0;
+  ix->head = (uint16_t *)ix->mem;
+  ix->next = (uint16_t *)(ix->mem + (size_t)ix->nBaldes * sizeof(uint16_t));
+  for (int i = 0; i < ix->nBaldes; i++) ix->head[i] = UINT16_MAX;
+  // Insercao de tras para frente: a lista de cada balde sai em ordem crescente
+  // de item, exatamente como a varredura linear original.
+  for (int i = m - 1; i >= 0; i--) {
+    size_t len;
+    ix->next[i] = UINT16_MAX;
+    if (!v[i].imdb[0]) continue;
+    len = idbase_len(v[i].imdb);
+    // Id fora do formato esperado (comecando em ':' ou longo demais) e raro,
+    // mas pode casar pela regra generica de idbase_mesmo sem compartilhar a
+    // chave indexada. Nesse caso o percurso linear original e o unico filtro
+    // que preserva todos os cantos byte a byte.
+    if (!len || len > 255 || tituloSemPrefixoIndexavel(v[i].imdb)) {
+      free(ix->mem);
+      memset(ix, 0, sizeof *ix);
+      return 0;
+    }
+    unsigned b = tituloHash(v[i].imdb, len) & (unsigned)(ix->nBaldes - 1);
+    ix->next[i] = ix->head[b];
+    ix->head[b] = (uint16_t)i;
+  }
+  return 1;
+}
+
+typedef struct {
+  const CatItem *v;
+  const CatTituloIndice *ix;
+  const char *id;
+  size_t len;
+  int m;
+  int j;
+} CatTituloIter;
+
+static void tituloIterInicio(CatTituloIter *it, const CatItem *v, int m,
+                             const CatTituloIndice *ix, const char *id) {
+  memset(it, 0, sizeof *it);
+  it->v = v;
+  it->ix = ix;
+  it->id = id;
+  it->m = m;
+  it->len = idbase_len(id);
+  if (!ix || !it->len || it->len > 255 || tituloSemPrefixoIndexavel(id)) {
+    it->ix = NULL;
+    it->j = 0;
+    return;
+  }
+  {
+    unsigned b = tituloHash(id, it->len) & (unsigned)(ix->nBaldes - 1);
+    it->j = ix->head[b] == UINT16_MAX ? -1 : (int)ix->head[b];
+  }
+}
+
+// Devolve o proximo indice candidato na ordem original. Sem indice, percorre
+// o vetor inteiro como o codigo anterior; com indice, percorre apenas o balde
+// do prefixo-base. Colisoes de hash podem sair aqui: o teste final de
+// identidade continua no chamador, como na varredura original.
+static int tituloIterProximo(CatTituloIter *it) {
+  if (!it->ix) return it->j < it->m ? it->j++ : -1;
+  while (it->j >= 0) {
+    int j = it->j;
+    it->j = it->ix->next[j] == UINT16_MAX ? -1 : (int)it->ix->next[j];
+    return j;
+  }
+  return -1;
+}
+
+static void espalharEm(CatItem *v, int m, const unsigned char *origem,
+                       const CatTituloIndice *ix) {
+  int i, j, nf = 0;
+  unsigned char *ehFonte;
   for (i = 0; i < m; i++) if (v[i].progresso > 0 && v[i].imdb[0]) nf++;
-  if (!nf || !(fontes = malloc(sizeof(int) * (size_t)nf))) return;
-  for (i = 0, k = 0; i < m && k < nf; i++)
-    if (v[i].progresso > 0 && v[i].imdb[0] && !removidoVence(&v[i], NULL)) fontes[k++] = i;
-  nf = k;
+  if (!nf) return;
+  ehFonte = calloc(((size_t)m + 7) / 8, 1);
+  if (!ehFonte) return;
+  for (i = 0, nf = 0; i < m; i++)
+    if (v[i].progresso > 0 && v[i].imdb[0] && !removidoVence(&v[i], NULL)) {
+      ehFonte[i >> 3] |= (unsigned char)(1u << (i & 7));
+      nf++;
+    }
   for (j = 0; j < m && nf; j++) {
+    CatTituloIter it;
     int melhor = -1;
     if (!v[j].imdb[0]) continue;
-    for (k = 0; k < nf; k++) {
-      i = fontes[k];
-      if (!mesmaCopiaEm(v, i, j) || !origemCabe(v, origem, i, j)) continue;
+    tituloIterInicio(&it, v, m, ix, v[j].imdb);
+    while ((i = tituloIterProximo(&it)) >= 0) {
+      if (!(ehFonte[i >> 3] & (unsigned char)(1u << (i & 7))) ||
+          !mesmaCopiaEm(v, i, j) || !origemCabe(v, origem, i, j)) continue;
       if (aSeguirAdiante(&v[j], v[i].temporada, v[i].episodio, v[i].retomadoMs,
                          v[i].progresso)) continue;
       if (v[j].progresso > 0 && v[i].retomadoMs <= v[j].retomadoMs) continue;
@@ -1980,7 +2102,7 @@ static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
     apontarEm(v, j, v[melhor].temporada, v[melhor].episodio);
     v[j].tvdbEp = v[melhor].tvdbEp;
   }
-  free(fontes);
+  free(ehFonte);
 }
 
 // Fora de trava: prog_ler tem a dele. NULL com *k = 0 se nao ha nada (ou sem
@@ -1999,22 +2121,32 @@ static ProgRegistro *lerProgresso(int *k) {
 static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k) {
   char *tocado;
   unsigned char *origem;
+  CatTituloIndice ix;
+  const CatTituloIndice *pix;
   int i, aplicados = 0;
   if (!v || m < 1) return 0;
-  if (k < 1 || !regs) { espalharEm(v, m, NULL); return 0; }
+  pix = tituloIndiceMontar(&ix, v, m) ? &ix : NULL;
+  if (k < 1 || !regs) {
+    espalharEm(v, m, NULL, pix);
+    tituloIndiceLibertar(&ix);
+    return 0;
+  }
   tocado = calloc((size_t)m, 1);
-  if (!tocado) return 0;
+  if (!tocado) { tituloIndiceLibertar(&ix); return 0; }
   origem = calloc((size_t)m, 1);
-  if (!origem) { free(tocado); return 0; }
+  if (!origem) { free(tocado); tituloIndiceLibertar(&ix); return 0; }
   for (i = 0; i < k; i++) {
+    CatTituloIter it;
     int j, maisNova = 0;
     // O instante decide pela OBRA, nao por copia: se alguma copia (o card do
     // Trakt) e mais nova que este registro, nenhuma copia recebe o registro —
     // espalharEm, no fim, da a todas o estado da mais nova.
-    for (j = 0; j < m; j++)
+    tituloIterInicio(&it, v, m, pix, regs[i].contentId);
+    while ((j = tituloIterProximo(&it)) >= 0)
       if (v[j].imdb[0] && mesmoTitulo(v[j].imdb, regs[i].contentId) &&
           v[j].retomadoMs > 0 && v[j].retomadoMs > regs[i].lastWatchedMs) maisNova = 1;
-    for (j = 0; j < m; j++) {
+    tituloIterInicio(&it, v, m, pix, regs[i].contentId);
+    while ((j = tituloIterProximo(&it)) >= 0) {
       if (tocado[j] || !v[j].imdb[0] || !mesmoTitulo(v[j].imdb, regs[i].contentId)) continue;
       // O REGISTRO DO FILME (sem T/E) so vai a card de filme: o card "anime"
       // (ou serie) de mesmo id nunca e normalizado para filme. Card sem tipo
@@ -2045,8 +2177,9 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
     }
   }
   free(tocado);
-  espalharEm(v, m, origem);
+  espalharEm(v, m, origem, pix);
   free(origem);
+  tituloIndiceLibertar(&ix);
   return aplicados;
 }
 
