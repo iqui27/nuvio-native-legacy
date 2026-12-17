@@ -7307,9 +7307,12 @@ enum { PST_OK = 0, PST_TOKEN_RUIM, PST_INST_RUIM, PST_EXTRA_RUIM, PST_CHAVE_RUIM
 static int pstAviso;
 
 static const char *pstCodigoLingua(void) {
-  static const char *L[] = { "pt", "en", "ro", "uk", "ru", "fr", "de", "es" };
-  int i = ajustes_idioma();
-  return (i >= 0 && i < 8) ? L[i] : "pt";
+  // idioma_iso cobre TODOS os idiomas da interface. A tabela local de oito
+  // que havia aqui caia no "pt" do fim para os 24 idiomas de 2026-09 —
+  // italiano, holandes, japones... — e o provedor de poster recebia lang=pt
+  // com o app em outra lingua: posters em portugues na interface alheia
+  // (#634).
+  return idioma_iso(ajustes_idioma());
 }
 // Copia sem estourar `n` (e sem o aviso de truncamento do snprintf).
 static void pstCopia(char *dst, size_t n, const char *src) {
