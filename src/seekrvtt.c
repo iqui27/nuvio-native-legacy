@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include <errno.h>
 
 #define SEEKR_SPRITES "https://sprites.seekr.tv"
 
@@ -123,6 +124,21 @@ static int folhaIdx(SeekrVtt *v, const char *url, size_t n, int *cap, const char
   return v->nFolhas++;
 }
 
+// Le um inteiro decimal sem sinal ate INT_MAX. strtol trata overflow por
+// saturacao+ERANGE; zeros a esquerda nao consomem o limite de digitos util.
+static int inteiroXywh(const char **pp, int *out) {
+  const char *p = *pp;
+  char *q;
+  long v;
+  if (*p < '0' || *p > '9') return 0;
+  errno = 0;
+  v = strtol(p, &q, 10);
+  if (q == p || errno == ERANGE || v > INT_MAX) return 0;
+  *out = (int)v;
+  *pp = q;
+  return 1;
+}
+
 // A URL absoluta comeca na origem `o` (esquema://host[:porta]) seguida de "/".
 static int naOrigem(const char *url, size_t n, const char *o) {
   size_t k = strlen(o);
@@ -167,8 +183,12 @@ static int lerVtt(const char *vtt, const char *base, int modo, SeekrVtt *out) {
       for (r = cfim; r > c; r--) if (r[-1] == '#') { hash = r - 1; break; }
       if (a >= 0 && b > a && hash && !strncmp(hash, "#xywh=", 6)) {
         int x, y, w, h;
-        if (sscanf(hash + 6, "%6d,%6d,%6d,%6d", &x, &y, &w, &h) == 4 &&
-            x >= 0 && y >= 0 && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+        const char *np = hash + 6;
+        if (inteiroXywh(&np, &x) && *np == ',' &&
+            (np++, inteiroXywh(&np, &y)) && *np == ',' &&
+            (np++, inteiroXywh(&np, &w)) && *np == ',' &&
+            (np++, inteiroXywh(&np, &h)) &&
+            w > 0 && h > 0 && w <= 4096 && h <= 4096) {
           long rot = -1;
           int f;
           if (modo == 1) {

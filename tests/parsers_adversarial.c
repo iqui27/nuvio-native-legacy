@@ -254,6 +254,16 @@ static void vttCasos(void) {
     }
     seekr_vtt_liberar(&v);
   }
+  {
+    // Zeros a esquerda sao digitos validos e nao podem derrubar o recorte.
+    const char *zeros =
+      "WEBVTT\n\n00:00.000 --> 00:01.000\n"
+      "https://sprites.seekr.tv/a.jpg#xywh=0000000,000001,000320,000180\n";
+    SeekrVtt v;
+    assert(seekr_vtt_ler(zeros, &v) == 1);
+    assert(v.cues[0].x == 0 && v.cues[0].y == 1 && v.cues[0].w == 320 && v.cues[0].h == 180);
+    seekr_vtt_liberar(&v);
+  }
 }
 
 static void jsonCasos(void) {
