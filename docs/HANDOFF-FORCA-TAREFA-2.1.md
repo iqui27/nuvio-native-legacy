@@ -1,8 +1,8 @@
 # Handoff da força-tarefa — Nuvio 2.1
 
-Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 07:34 UTC**: `origin/integracao/2.1` em **`c22194be3` (ponta; SHA completo no `git log`).**
+Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 09:11 UTC**: `origin/integracao/2.1` em **`198a7f719` (ponta; SHA completo no `git log`).**
 
-Neste recorte: **16 commits no primeiro pai** desde a referência anterior `8d275cede` (que por sua vez cobriu os 25 commits da rodada #1216–#1230). **PRs abertas em `iqui27/nuvio-native-legacy`: 0. Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
+Neste recorte: **7 commits no primeiro pai** desde a referência anterior `c22194be3` (6 de trabalho + o handoff anterior; a rodada anterior cobriu os 16 commits do lote #1232–#1240). **PRs abertas em `iqui27/nuvio-native-legacy`: 0. Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
 
 ## Regras de ouro — não negociáveis
 
@@ -26,7 +26,19 @@ Neste recorte: **16 commits no primeiro pai** desde a referência anterior `8d27
    ```
    Em macOS, usar `--layer all` no mesmo padrão. Não chamar skip Darwin de validação macOS.
 
-## Lote novo desde a referência da #1231
+## Lote novo desde a referência do handoff anterior (ponta `c22194be3`)
+
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `198a7f719`.
+
+| PR | Integração na ponta | Resultado verificado |
+|---|---|---|
+| [#1241](https://github.com/iqui27/nuvio-native-legacy/pull/1241) | `2ca3d2af8` (+`9c0e9535d`, `c1f3c3fe4`, `4af5b9f8d`) | Isolamento de perfis (TASK-175): `sync_trocar_perfil()` descarta o catálogo publicado pelo perfil que saiu antes da abertura do destino — antes o catálogo de um perfil vazava na troca real. Red reproduzido na base nas duas direções (2→1 e 1→2); regressão `hist_semlogin` ampliada PASS, inclusive `SANITIZE=1`; gates portáteis `PASS=16 WARN=0 SKIP=0 FAIL=0`. Dois harnesses portados para rodar sem SDL. Sem T3, sem mudança visual. Validação de host, não física. |
+| [#1243](https://github.com/iqui27/nuvio-native-legacy/pull/1243) | `6871b653d` | Test-only: porta o `detect_leaks` do `dvr_corrompido` — inexistente no ASan do macOS — mantendo a prova de leak onde o sanitizer suporta. |
+| [#1244](https://github.com/iqui27/nuvio-native-legacy/pull/1244) | `d4eb6d344` + `691375c39` | Perf lowspec (TASK-176): cache de categorias sugeridas da Live TV (`livecat.c`) ganha índice hash de endereçamento aberto — antes cada consulta varria até 3.000 entradas com `strcmp`, canal a canal na carga do guia. Bancada reproduzível `tests/livecat_bench.sh`: carga de 3.000 nomes **12,18 ms → 0,14 ms (−98,9%, ~87×)** e 2.000 consultas com variantes **9,17 ms → 0,86 ms (−90,6%, ~10,7×)**, digests idênticos nos dois. Índice com teto fixo de 16 KiB; se o malloc falhar cai no percurso linear com a mesma saída. Gates portáteis `PASS=16 FAIL=0` (WARN só de disco) e macOS registrados na PR. |
+| [#1245](https://github.com/iqui27/nuvio-native-legacy/pull/1245) | `294b1564d` | Tempo reentrante (TASK-180): elimina `localtime`/`gmtime`/`strtok` não-reentrantes do core — estado estático compartilhado entre fios substituído pelas variantes `_r`/seguras. Sem mudança de comportamento observável. |
+| [#1246](https://github.com/iqui27/nuvio-native-legacy/pull/1246) | `198a7f719` (+`930e098b5`) | OOM (TASK-181): cópia dos filtros de grades extras de EPG tornada atômica sob falha de alocação. Red reproduzido na base `294b1564`: injeção de falha de `strdup` terminava em `SIGSEGV` (rc=139) — um `strdup` negado virava NULL no vetor ordenado e o `bsearch` da filtragem dereferenciava no fio do EPG. Green: `tests/epg_extra_oom` normal e `SANITIZE=1` PASS; regressão registrada nos gates portáteis (`PASS=17 WARN=0 SKIP=0 FAIL=0`). Sem SDL/GLES, sem `detect_leaks` no Darwin. |
+
+## Histórico: lote #1232–#1240 (referência anterior)
 
 Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `c22194be3`.
 
@@ -44,7 +56,19 @@ Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `c22194be3`
 
 ## Auditorias concluídas 100% limpas — sem PR por não haver bug
 
-Três auditorias grandes desta rodada fecharam **sem nenhum bug de produto reproduzido**; ficam registradas aqui para ninguém refazer o trabalho:
+As auditorias desta rodada fecharam **sem nenhum bug de produto reproduzido**; ficam registradas aqui para ninguém refazer o trabalho:
+
+**Rodada pós-#1246 (7 auditorias, ponta `198a7f719` e anteriores imediatas):**
+
+- **TASK-173 — escape JSON / percent-encoding de URL / truncamento UTF-8:** escritor `jsw` validado empiricamente com round-trip exato de 9 entradas hostis (aspas, barras, controles `0x01-0x1f`, PT-BR, árabe, emoji) pelo próprio leitor `js.c`; escapers consistentes em todo caminho com string de usuário (sync/atividade/recomenda/juntos/enquete/guiav5ui); `farolredator` sem tipo de texto livre (whitelist de schema é o escape); encoders RFC-3986 byte-level corretos em busca TMDB/Trakt/metaprov/peca/Stremio e credenciais Xtream nos 3 pontos (senha com `&`/`#`/`=` não quebra); truncamento UTF-8 consciente de fronteira de codepoint em `frasePrimeira`, `lerTextoEm2`, `bidi` e `farolbuscaparse`.
+- **TASK-178 — libcurl timeouts/retries/backoff/cancelamento/cleanup:** `opcoesComuns` aplica timeout total+conexão universais com NOSIGNAL/TCP_KEEPALIVE; o único caminho sem teto total é streaming contínuo deliberado com watchdog de stall; 429 com teto em todos os módulos; cache negativo IPv4 com TTL; retry loops periféricos todos com cap; `curl_slist` criado/liberado por hop sem vazamento; multi/easy lifecycle correto no cancelamento. Verificação empírica: `rede_parada`/`rede_reuso`/`rede_pedido`/`d1_775_cancel` rc=0.
+- **TASK-179 — seleção automática áudio/legenda, retomada/próximo episódio, fallback de fontes:** variantes regionais pt-BR×pt-PT e es-419×es-ES resolvidas por `ling_afinidade` com desempate por nome de faixa (#777); memória exata por título > similaridade > cascata de preferências; especiais S00 não avançam série; âncora absoluta de anime só quando afirmada; posição de retomada clamped; `fontefalha` com registro de links tentados e tetos — URL descartada nunca repete, loop infinito impossível. Empírico: `posplay`/`posplay_recuo`/`fontefalha`/`legenda2` rc=0.
+- **TASK-183 — caches de disco/eviction/TTL/.tmp órfãos/sanitização:** cache de arte com teto dinâmico proporcional ao espaço livre (statvfs por gravação), piso, reserva de 128 MB, eviction LRU com histerese e retry ENOSPC; EPG com TTL de 12 h e tetos por plataforma; sistema de lote atômico com diário/journal e recuperação de crash com flock + identidade de inode; varredura de órfãos de contas removidas; nomes de arquivo hash+extensão validada — path traversal impossível por construção. Empírico: `cachearte-native` PASS.
+- **TASK-184 — protocolos Stremio/Trakt/MDBList/Simkl/Debrid:** encerrada limpa, sem bug reproduzível.
+- **TASK-185 — trava de perfis/PIN/IME/D-pad:** PIN verificado no servidor, nunca armazenado nem logado; desbloqueio com escopo por geração+identidade+sessão (aprovação tardia descartada); Back/cancelamento incrementa geração e zera o PIN — sem bypass; backspace UTF-8 por codepoint nos dois editores; `teclavoltar` unificado. Empírico: `buscanorm`/`busca_teclado`/`ajustes_pin_conta`/`teclavoltar` rc=0.
+- **TASK-187 — encoding de legendas/fontes não-latinas/cues:** conversão UTF-16 LE/BE com surrogates e truncamento seguros validada sob ASan+UBSan com probe hostil (8/8 cenários UTF-8 válido, zero crash); heurística cirílico×árabe CP1251/1256 + grego/turco explícitos; fallback de fonte por escrito (tailandês/hebraico/árabe) com overrides ASS; cues reordenados por qsort, sobreposição por busca binária com janela de maior duração, troca de faixa por contador de geração. Empírico: `legenda2`/`legenda_arabe751`/`legenda_atraso_sinal`/`legenda_auto_regional`/`legenda_ass` rc=0.
+
+**Rodada anterior (ponta `c22194be3`):**
 
 - **TASK-167 — LeakSanitizer e descritores de arquivo:** estáveis em 9 ciclos longos + 47 harnesses, sem crescimento de leak/descritor. Nota: o ASan do macOS não suporta `detect_leaks`; a validação LSan foi feita onde suportado.
 - **TASK-168 — varredura completa de 794/794 harnesses de host:** zero bugs de produto. 233 passaram de primeira; as 560 falhas foram classificadas: 253 timeouts (142 shots de app inteiro em GL por software + artefato ASan+SDL2 `dllinit`→`NSAlert` do host macOS), 87 com caminhos fixos do dono (`/Volumes/ExternalSSD`, `/home/ubuntu`), ~61 drift de link em camadas profundas (sense/sync/servidores — stub neutro esvaziaria a prova), ~18 include-sdl2 triviais restantes, 10 SDK ausente (JDK/Gradle/GLES), 9 asserts — todos drift de contrato frente a redesigns deliberados (ajustes, biblioteca agrupada, kit/merge) ou mortos por reorganização. Achado operacional: `timeout` matando o `cc` no meio da compilação do `idioma.c` (44 MB/objeto) vaza `idioma-XXXXXX.o` em `/tmp` — foi o que encheu o disco na TASK-154. Pendência de investigação dedicada: `android_speed_room` religa mas segfaulta no backend Android shimado após "NvPlayer indisponivel" — separar drift de JNI-fake de bug real.
@@ -76,22 +100,22 @@ A #1215 foi fechada sem merge porque o conteúdo entrou direto/fast-forward em `
 
 ## PRs abertas — inventário vivo
 
-Consulta às 2026-12-17 07:34 UTC em `iqui27/nuvio-native-legacy`: **0 PRs abertas** — nem mesmo a deste handoff ainda existia no momento da consulta. Todas as PRs de trabalho da rodada foram mergeadas.
+Consulta às 2026-12-17 09:11 UTC em `iqui27/nuvio-native-legacy`: **0 PRs abertas** — nem mesmo a deste handoff ainda existia no momento da consulta. Todas as PRs de trabalho da rodada foram mergeadas.
 
 | PR | Estado | Dono/frente | O que é |
 |---|---|---|---|
 | — | — | — | Nenhuma PR aberta no recorte. |
 
-A [#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) foi mergeada em fast-forward às **2026-12-17 05:32:19 UTC** como `8d275cede`; desde então mais 16 commits de primeiro pai entraram (lote #1232–#1240 acima). Referências antigas a #1019/#1161/#1211 estão obsoletas: #1019 já foi mergeada, #1161 foi fechada sem merge e #1211 foi mergeada.
+A [#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) foi mergeada em fast-forward às **2026-12-17 05:32:19 UTC** como `8d275cede`; desde então entraram o lote #1232–#1240 (16 commits) e o lote #1241–#1246 (6 commits de trabalho). Referências antigas a #1019/#1161/#1211 estão obsoletas: #1019 já foi mergeada, #1161 foi fechada sem merge e #1211 foi mergeada.
 
 ## Frentes paralelas em andamento
 
 Estas são frentes de coordenação, não autorização para editar arquivos reservados:
 
-- **Triagem do Lote 2.1:** harnesses, auditoria de issues e qualidade; mergeou #1230, #1232, #1235 e #1238 nesta rodada e concluiu as auditorias TASK-166/168/174 limpas. A pendência do `hub_aiostreams_lote1` **está resolvida** (#1235). O artefato de host macOS em que binários SDL2+ASan abrem `NSAlert` antes do `main` segue caracterizado como ambiente, não produto.
-- **Nuvio Catalog Test:** catálogo, addons, persistência/localização e análise estática; entregou #1217, #1226 e a perf de catálogo #1239 nesta rodada. Não tem PR aberta no recorte.
-- **Revisão Visual Nuvio 2.1:** performance/visual/host-macOS; entregou #1216, #1220, #1223, #1229 e #1233 nesta rodada. Não tem PR aberta no recorte.
-- **Linha de hardening da força-tarefa:** entregou #1219, #1221, #1224, #1227, #1228, #1234 (TSan), #1236 (build), #1237 (UBSan) e #1240 (resiliência a disco) nesta rodada, além das auditorias limpas TASK-163 (TSan) e TASK-167 (LSan). Não tem PR aberta no recorte.
+- **Triagem do Lote 2.1:** harnesses, auditoria de issues e qualidade; concluiu as auditorias limpas TASK-173, TASK-178, TASK-179, TASK-183, TASK-185 e TASK-187 na rodada pós-#1246. A pendência do `hub_aiostreams_lote1` **está resolvida** (#1235). O artefato de host macOS em que binários SDL2+ASan/TSan abrem `NSAlert` ou travam no dyld antes do `main` segue caracterizado como ambiente, não produto.
+- **Nuvio Catalog Test:** catálogo, addons, persistência/localização e análise estática; entregou #1217, #1226 e a perf de catálogo #1239. Não tem PR aberta no recorte.
+- **Revisão Visual Nuvio 2.1:** performance/visual/host-macOS; entregou #1216, #1220, #1223, #1229 e #1233. Não tem PR aberta no recorte.
+- **Linha de hardening da força-tarefa:** entregou #1219, #1221, #1224, #1227, #1228, #1234 (TSan), #1236 (build), #1237 (UBSan) e #1240 (resiliência a disco), além das auditorias limpas TASK-163 (TSan) e TASK-167 (LSan). Na rodada pós-#1246: #1241 (isolamento de perfis), #1243 (teste), #1244 (perf livecat), #1245 (tempo reentrante) e #1246 (OOM EPG), mais a auditoria limpa TASK-184 (protocolos). Não tem PR aberta no recorte.
 
 ## Separação honesta de validação
 
@@ -100,7 +124,7 @@ Estas são frentes de coordenação, não autorização para editar arquivos res
 - Gates portáteis repetidamente `FAIL=0` nas PRs acima; na #1228 o resultado foi `PASS=12 WARN=0 SKIP=0 FAIL=0`.
 - Harnesses reativados: 17 de addons no lote #1218 e 64 de host nas #1222/#1225, com sanitizers onde suportado.
 - Varredura TASK-151: zero achados de memória/UB/leak nos 82 harnesses core registrados.
-- Sanitizers na rodada: TSan concluído (TASK-163, com a race real de cancelamento corrigida na #1234), LSan concluído limpo (TASK-167), ASan/UBSan em fuzz de 32.110 casos limpo (TASK-174) e varredura de 794 harnesses completa (TASK-168).
+- Sanitizers na rodada: TSan concluído (TASK-163, com a race real de cancelamento corrigida na #1234), LSan concluído limpo (TASK-167), ASan/UBSan em fuzz de 32.110 casos limpo (TASK-174) e varredura de 794 harnesses completa (TASK-168). Na rodada pós-#1246, as auditorias TASK-173/178/179/183/184/185/187 fecharam limpas com probes e harnesses dedicados (detalhes na seção de auditorias).
 - Persistência interrompida, parsers adversariais, bancadas de performance e análise estática foram validados em host, incluindo ASan/UBSan quando indicado.
 - Compilações/sintaxe por plataforma em Linux são apenas verificação estática/host.
 
@@ -189,7 +213,7 @@ Classificação primária conferida contra títulos/comentários atuais da API. 
 1. **Não reabrir frentes já integradas.** Primeiro verificar a tabela acima e os comentários exatos na issue.
 2. **Pendência absorvida:** o `hub_aiostreams_lote1` já foi adaptado na #1235 — não repetir. Tratar o `NSAlert` SDL2+ASan do macOS como artefato de ambiente até prova contrária.
 3. **Prioridade real de destrave:** publicar/validar builds físicas só com autorização. Uma build 2.1 em LG webOS, Samsung Tizen e Android TV destrava a maior parte das 35 issues do grupo A.
-4. **Sem hardware, escolher trabalho seguro:** a fila de hardening/auditoria grande está esgotada nesta rodada (TSan/LSan/ASan/fuzz/estática/persistência todos concluídos). Restam: os ~18 harnesses include-sdl2 triviais e ~61 de link-drift em camadas profundas documentados na TASK-168 (curadoria de stubs, não mecânico), a investigação dedicada do segfault do `android_speed_room`, performance medida por bancada e documentação — sem tocar T3 e sem mudar visual. Commitar os drivers de fuzz da TASK-174 como regressão permanente é opção barata se o dono quiser.
+4. **Sem hardware, escolher trabalho seguro:** a fila de hardening/auditoria grande está esgotada nesta rodada (TSan/LSan/ASan/fuzz/estática/persistência, escape/encoding/concorrência/caches/protocolos/entrada todos concluídos — inclusive as 7 auditorias limpas pós-#1246). Restam: os ~18 harnesses include-sdl2 triviais e ~61 de link-drift em camadas profundas documentados na TASK-168 (curadoria de stubs, não mecânico), a investigação dedicada do segfault do `android_speed_room`, performance medida por bancada e documentação — sem tocar T3 e sem mudar visual. Commitar os drivers de fuzz da TASK-174 como regressão permanente é opção barata se o dono quiser.
 5. **Roadmap grande deve ser decomposto antes de implementar:** RTL (#260/#806), acessibilidade (#850), USB read-through (#764), Android guarda-chuva (#845), porte Apple/macOS/iOS/PC/VIDAA.
 6. **#315/#736/#1000/#702 não viram patch especulativo.** Exigem hardware, dados ou decisão técnica específica registrada na issue.
 
@@ -197,5 +221,5 @@ Classificação primária conferida contra títulos/comentários atuais da API. 
 
 - [Branch `integracao/2.1`](https://github.com/iqui27/nuvio-native-legacy/tree/integracao/2.1)
 - Nenhuma PR aberta no recorte
-- Lote anterior: [#1216](https://github.com/iqui27/nuvio-native-legacy/pull/1216)–[#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230)
-- Lote atual: [#1232](https://github.com/iqui27/nuvio-native-legacy/pull/1232), [#1233](https://github.com/iqui27/nuvio-native-legacy/pull/1233), [#1234](https://github.com/iqui27/nuvio-native-legacy/pull/1234), [#1235](https://github.com/iqui27/nuvio-native-legacy/pull/1235), [#1236](https://github.com/iqui27/nuvio-native-legacy/pull/1236), [#1237](https://github.com/iqui27/nuvio-native-legacy/pull/1237), [#1238](https://github.com/iqui27/nuvio-native-legacy/pull/1238), [#1239](https://github.com/iqui27/nuvio-native-legacy/pull/1239), [#1240](https://github.com/iqui27/nuvio-native-legacy/pull/1240)
+- Lotes anteriores: [#1216](https://github.com/iqui27/nuvio-native-legacy/pull/1216)–[#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) e [#1232](https://github.com/iqui27/nuvio-native-legacy/pull/1232)–[#1240](https://github.com/iqui27/nuvio-native-legacy/pull/1240)
+- Lote atual: [#1241](https://github.com/iqui27/nuvio-native-legacy/pull/1241), [#1243](https://github.com/iqui27/nuvio-native-legacy/pull/1243), [#1244](https://github.com/iqui27/nuvio-native-legacy/pull/1244), [#1245](https://github.com/iqui27/nuvio-native-legacy/pull/1245), [#1246](https://github.com/iqui27/nuvio-native-legacy/pull/1246)
