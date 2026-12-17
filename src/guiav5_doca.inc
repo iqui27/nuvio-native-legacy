@@ -261,7 +261,10 @@ static GfxRect gd_capsula(void){
 }
 static int gd_ilha_aberta(void);
 static void gd_capsula_desenhar(void){
-  if(gd_ilha_aberta())return;   /* uma so capsula visivel */
+  /* Uma so capsula visivel: com aviso ou atividade na ilha global (que pinta
+   * no mesmo canto) a de repouso sai, senao o aviso passava por cima do
+   * relogio (dono, 17/12/2026). */
+  if(gd_ilha_aberta()||ilha_ocupada())return;
   GfxRect r=gd_capsula();float raio=r.h*.5f;
   /* Sombra (0, 6, 18) e superficie D21 do player (plrilha), com o contorno $stroke-soft. */
   gfx_sombra_sob((GfxRect){r.x-12,r.y-2,r.w+24,r.h+24},1,0,.5f,GFX_TOK_RGB(NV_C_FLOW00_SHADOW),.42f,r,raio,1);
