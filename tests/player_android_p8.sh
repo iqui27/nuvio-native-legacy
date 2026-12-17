@@ -28,8 +28,15 @@ for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falh
 done
 mkdir -p "$dir/objs"
 cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o" &
+NV_P8_OBJDIR="$dir/objs"
+export NV_P8_OBJDIR
+printf '%s\0' "${flags[@]}" ${pure[@]+"${pure[@]}"} > "$dir/flags"
 printf "%s\n" src/*.c src/dts/*.c | grep -vE "^src/(main|player|video)\.c$" | \
-  xargs -P "${NJOBS:-8}" -I {} bash -c "cc ${flags[*]@Q} ${pure[*]@Q} -c {} -o $dir/objs/\$(echo {} | tr / _).o"
+  xargs -P "${NJOBS:-8}" -n 1 bash -c '
+    f=(); while IFS= read -r -d "" x; do f+=("$x"); done < "$1"
+    src="$2"
+    cc "${f[@]}" -c "$src" -o "$NV_P8_OBJDIR/$(echo "$src" | tr / _).o"
+  ' _ "$dir/flags"
 wait
 
 for plat in ANDROID WEBOS; do
