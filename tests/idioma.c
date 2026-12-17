@@ -56,12 +56,17 @@ static void marcadores(const char *s, char *out, size_t cap) {
     if (*s != '%' || (s > inicio && s[-1] >= '0' && s[-1] <= '9')) { s++; continue; }
     if (s[1] == '%') { s += 2; continue; }
     // flags, largura, precisao e tamanho; so conta se terminar numa conversao
-    // (um "50%" solto no fim de "Escuro 50%" nao e marcador).
+    // (um "50%" solto no fim de "Escuro 50%" nao e marcador). Largura e
+    // precisao podem ser `*` — "%.*s" consome um int a mais antes do char *.
     p = s + 1;
-    while (*p && strchr("-+ #0", *p)) p++;
-    while (*p >= '0' && *p <= '9') p++;
-    if (*p == '.') { p++; while (*p >= '0' && *p <= '9') p++; }
-    while (*p && strchr("hlzjt", *p)) p++;
+    while (*p && strchr("-+ #0'", *p)) p++;
+    if (*p == '*') p++; else while (*p >= '0' && *p <= '9') p++;
+    if (*p == '.') {
+      p++;
+      if (*p == '*') p++; else while (*p >= '0' && *p <= '9') p++;
+    }
+    if ((p[0] == 'h' && p[1] == 'h') || (p[0] == 'l' && p[1] == 'l')) p += 2;
+    else if (*p && strchr("hlzjtL", *p)) p++;
     if (*p && strchr("diouxXeEfgGcsp", *p) && o + (size_t)(p - s) + 3 < cap) {
       memcpy(out + o, s, (size_t)(p - s) + 1); o += (size_t)(p - s) + 1; out[o++] = ';';
       s = p + 1;
@@ -422,6 +427,14 @@ int main(void) {
     if (k != 1 || strcmp(v[0].u, "u2")) { printf("FALHOU: coment_ordenar ru\n"); falhas++; }
     if (!coment_mesmo_idioma("pt-br", "pt") || coment_mesmo_idioma("en", "pt")) {
       printf("FALHOU: coment_mesmo_idioma\n"); falhas++; } }
+
+  // O proprio extrator entende precisao dinamica e tamanho longo: %.*s e
+  // %lld nao podem passar como "sem marcador" nem virar %s/%d comum.
+  { char m[64];
+    marcadores("%.*s/…", m, sizeof m);
+    if (strcmp(m, "%.*s;")) { printf("FALHOU: marcador dinamico %%.*s -> %s\n", m); falhas++; }
+    marcadores("%lld", m, sizeof m);
+    if (strcmp(m, "%lld;")) { printf("FALHOU: marcador %%lld -> %s\n", m); falhas++; } }
 
   // A tabela inteira, em cada idioma.
   varredura();

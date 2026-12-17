@@ -55,6 +55,7 @@ PLAN_BARRIER_CHECKS = frozenset({"tokens-check", "galeria-check"})
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
+    ("test-idiomas-printf", "tests/idiomas_printf.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
