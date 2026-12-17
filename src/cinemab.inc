@@ -2233,7 +2233,8 @@ static int cbEvento(const SDL_Event *e) {
   cbMontar();
   if (nivel == 0) {
     // Baixo em qualquer acao do hero abre a primeira secao (CB-01).
-    if (e->type == SDL_KEYDOWN && k == SDLK_DOWN && cbN >= 1) { cbEntrar(); return 1; }
+    // No cartao do carrossel (CB-23) o primeiro Baixo so estica o cartao.
+    if (e->type == SDL_KEYDOWN && k == SDLK_DOWN && cbN >= 1 && !(carro && !carCheia)) { cbEntrar(); return 1; }
     return 0;
   }
   s = cbSecao();

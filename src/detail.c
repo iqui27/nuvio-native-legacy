@@ -3539,7 +3539,11 @@ static int heroSpecAtivo(void) {
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile()) return 0;
 #endif
-  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && (!carro || carCheia);
+  // CINEMA B (CB-23): no estilo Vitrine o cartao do carrossel ja e o Hero
+  // (a coluna dentro da janela, 120 = DHV_X); o ajuste e lido direto porque paginaEstilo()
+  // depende desta funcao.
+  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() &&
+         (!carro || carCheia || ajustes_pagina_estilo() == PAGINA_ESTILO_VITRINE);
 }
 // OS ESTILOS DE PAGINA (Fluxo 02, Lote 5 · P-01 Kfdu2): Orbit (0) e a base —
 // tudo nela ja existe. Tabs (1), Stage (2) e Showcase (3) entram so com o que
@@ -5194,12 +5198,19 @@ static void detail_evento_(const SDL_Event *e) {
     focoVersao = 0; focoTrava = 0; focoServidor = -1; focoAmigos = 0;
     if (faroldetalhe_focado()) faroldetalhe_focar(0);
     if (k == SDLK_UP) { if (!e->key.repeat && detail_relogio_navegavel()) pediuRelogio = 1; return; }
-    if (k == SDLK_RIGHT) { botao = det_mover(botao, nBotoes(), 1); return; }
+    // CB-23 · cartao do carrossel: passando da ponta da linha, o titulo
+    // vizinho da fileira; Baixo so estica o cartao ate o Hero (M-13).
+    if (k == SDLK_RIGHT) {
+      if (carro && !carCheia && botao >= nBotoes() - 1) { carPasso(1); return; }
+      botao = det_mover(botao, nBotoes(), 1); return;
+    }
     if (k == SDLK_LEFT) {
       if (botao > 0) botao = det_mover(botao, nBotoes(), -1);
-      else pediuMenu = 1;
+      else if (carro && !carCheia && carPos > 0) carPasso(-1);
+      else if (!(carro && !carCheia)) pediuMenu = 1;
       return;
     }
+    if (k == SDLK_DOWN && carro && !carCheia) { carCheia = 1; return; }
     if (k != SDLK_DOWN) return;
     sincronizarEpisodioPadrao();
     epEscolhido = 1;
@@ -7501,19 +7512,20 @@ static void heroSpec(float a, float desloc) {
       d.foco[heroSpecAcao(acaoEm(b))] = focoBotao(b, nivel == 0 && !relogio && botao == b);
     d.focoEtiqueta = nivel == 0 && !relogio ? heroSpecAcao(acaoEm(botao)) : -1; }
   d.maisOculto = detmais_visivel() >= .003f;
-  { int move = desloc != 0.0f && !gfx_transformado();
-    if (move) gfx_transformar(0, 0, 1, 0, desloc);
-    // STAGE: o bloco do hero senta DENTRO da moldura (x 160 contra 120) — o
-    // deslocamento horizontal e constante e entra na mesma transformacao.
-    float dxPalco = estiloPalco() ? 40.0f : 0.0f;
-    int moveX = dxPalco != 0.0f && !gfx_transformado();
-    if (moveX) gfx_transformar(0, 0, 1, dxPalco, 0);
+  { // STAGE: o bloco do hero senta DENTRO da moldura (x 160 contra 120).
+    // CB-23/24 · cartao do carrossel: a coluna segue heroDx (o voo, a tira
+    // de titulos e a mola do texto carTxt, ja com os 72 da borda do cartao;
+    // o desloc ja traz os 64 que ela sobe). heroDx conta a coluna antiga em
+    // 96; a do Hero e 120 (DHV_X). Uma transformacao so.
+    float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (120.0f - 96.0f) * carTxt : 0.0f);
+    int move = (dx != 0.0f || desloc != 0.0f) && !gfx_transformado();
+    if (move) gfx_transformar(0, 0, 1, dx, desloc);
     dethero_desenhar(&d, a, &heroSpecSaida);
-    if (moveX) gfx_sem_transformar();
     if (move) gfx_sem_transformar(); }
   for (b = 0; b < DET_HERO_N; b++) {
     heroSpecSaida.botao[b].y += desloc;
     if (estiloPalco()) heroSpecSaida.botao[b].x += 40.0f;
+    if (carro) heroSpecSaida.botao[b].x += heroDx - (120.0f - 96.0f) * carTxt;
   }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
   if (a > 0.3f)
@@ -11902,7 +11914,10 @@ static void detail_desenhar_(Uint32 agora) {
   if (corpoSobArte()) return;
   // Cinema B: uma secao por tela por cima do hero; as camadas modais seguem.
   if (cbAtivo()) {
-    if (!nivel && cbVis < 0.999f) cbDicaHero(a2 * (1.0f - cbVis));
+    // CB-24: no carrossel a dica de Episodios so entra no fim da abertura
+    // (de 60 % da janela em diante).
+    if (!nivel && cbVis < 0.999f)
+      cbDicaHero(a2 * (1.0f - cbVis) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
     cbDesenhar();
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }
