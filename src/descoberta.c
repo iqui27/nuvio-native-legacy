@@ -7435,6 +7435,9 @@ static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, siz
                          char *logo, size_t nl, char *fundo, size_t nf) {
   size_t base = strlen(chave);
   int i, achei = 0, basAt = ajustes_tmdb_basico(), artAt = ajustes_tmdb_arte();
+  int bTit = -1, bSin = -1, bLogo = -1, bFundo = -1;
+  int sTit = 0, sSin = 0, sLogo = 0, sFundo = 0;
+  long qTit = 0, qSin = 0, qLogo = 0, qFundo = 0;
   if (base < 2) return 0;
   base -= 2;   // sem os dois digitos finais; a '/' antes deles entra no prefixo
   tit[0] = sin[0] = 0;
@@ -7443,22 +7446,37 @@ static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, siz
   pthread_mutex_lock(&locTrava);
   for (i = 0; i < LOC_N; i++) {
     const char *k = locCache[i].chave;
-    int basGrav, artGrav;
+    int basGrav, artGrav, pTxt, pArt;
     if (!locCache[i].ok || strncmp(k, chave, base) ||
         k[base] < '0' || k[base] > '1' || k[base + 1] < '0' || k[base + 1] > '1' ||
         k[base + 2]) continue;
     basGrav = k[base] - '0';
     artGrav = k[base + 1] - '0';
-    if ((basAt || !basGrav)) {
-      if (!tit[0] && locCache[i].titulo[0]) { snprintf(tit, nt, "%s", locCache[i].titulo); achei = 1; }
-      if (!sin[0] && locCache[i].sinopse[0]) { snprintf(sin, ns, "%s", locCache[i].sinopse); achei = 1; }
+    // 0 = proibido pelo toggle atual; 1 = compativel porque foi gravado sem
+    // TMDB; 2 = gravado com o toggle igual ao atual e tem prioridade.
+    pTxt = !basAt && basGrav ? 0 : basAt == basGrav ? 2 : 1;
+    pArt = !artAt && artGrav ? 0 : artAt == artGrav ? 2 : 1;
+    if (pTxt && locCache[i].titulo[0] &&
+        (pTxt > sTit || (pTxt == sTit && locCache[i].quando > qTit))) {
+      bTit = i; sTit = pTxt; qTit = locCache[i].quando;
     }
-    if ((artAt || !artGrav)) {
-      if (logo && nl && !logo[0] && locCache[i].logo[0]) { snprintf(logo, nl, "%s", locCache[i].logo); achei = 1; }
-      if (fundo && nf && !fundo[0] && locCache[i].fundo[0]) { snprintf(fundo, nf, "%s", locCache[i].fundo); achei = 1; }
+    if (pTxt && locCache[i].sinopse[0] &&
+        (pTxt > sSin || (pTxt == sSin && locCache[i].quando > qSin))) {
+      bSin = i; sSin = pTxt; qSin = locCache[i].quando;
     }
-    if (tit[0] && sin[0] && (!logo || !nl || logo[0]) && (!fundo || !nf || fundo[0])) break;
+    if (pArt && locCache[i].logo[0] &&
+        (pArt > sLogo || (pArt == sLogo && locCache[i].quando > qLogo))) {
+      bLogo = i; sLogo = pArt; qLogo = locCache[i].quando;
+    }
+    if (pArt && locCache[i].fundo[0] &&
+        (pArt > sFundo || (pArt == sFundo && locCache[i].quando > qFundo))) {
+      bFundo = i; sFundo = pArt; qFundo = locCache[i].quando;
+    }
   }
+  if (bTit >= 0) { snprintf(tit, nt, "%s", locCache[bTit].titulo); achei = 1; }
+  if (bSin >= 0) { snprintf(sin, ns, "%s", locCache[bSin].sinopse); achei = 1; }
+  if (logo && nl && bLogo >= 0) { snprintf(logo, nl, "%s", locCache[bLogo].logo); achei = 1; }
+  if (fundo && nf && bFundo >= 0) { snprintf(fundo, nf, "%s", locCache[bFundo].fundo); achei = 1; }
   pthread_mutex_unlock(&locTrava);
   return achei;
 }

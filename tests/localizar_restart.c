@@ -107,6 +107,20 @@ int main(void) {
   assert(!strcmp(cat_item(0)->titulo, "Movie Without Cast"));
   assert(!strcmp(cat_item(0)->sinopse, "English plot."));
   assert(!strcmp(cat_item(0)->logo, "https://image.tmdb.org/t/p/w500/ar.png"));
+
+  // Com so a arte desligada, a traducao gravada com o texto ligado tem
+  // prioridade sobre um texto de addon gravado quando o texto estava desligado.
+  fakeTmdbBasico = 1;
+  fakeTmdbArte = 0;
+  limparLoc();
+  locGuardar("movie/tt0000178/ar-SA/0/01", "عنوان الإضافة", "وصف الإضافة.",
+             "", "", 1);
+  locGuardar("movie/tt0000178/ar-SA/0/11", "عنوان TMDB", "وصف TMDB.",
+             "", "", 1);
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(!strcmp(cat_item(0)->titulo, "عنوان TMDB"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف TMDB."));
   fakeTmdbBasico = 1;
   fakeTmdbArte = 1;
 
