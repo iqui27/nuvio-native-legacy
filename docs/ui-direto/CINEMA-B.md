@@ -11,7 +11,7 @@ seções no topo, ações em vidro. Código: `src/cinemab.inc` (incluído por `d
 |---|---|---|
 | CB-1 Estrutura e menu | feito | hero CB-01, ↓ abre Episódios, menu janela de 5 com setas, recolhe após 2 s, dica «⌄ próxima» no pé (some em Detalhes), ↑ na primeira e Voltar → hero, arte própria por seção |
 | CB-2 Episódios e Progresso | feito | tira com o cartão 640 em foco e vizinhos 300 (a ver em P&B por shader), ←→ com mola e troca de temporada nas pontas, texto sai e entra em cascata, sinopse depois de `$motion-dwell-ms` (CB-03 → CB-02), OK pelo caminho da página; Progresso com arte em cor até a divisa e P&B no resto, % por tempo, o que falta, onde parou e a régua por episódio (Ruptura toda vista; Mentalist T1E2 começado) |
-| CB-3 Avaliações/Sobre/Elenco | a fazer | |
+| CB-3 Avaliações/Sobre/Elenco | feito | Avaliações: reações em pílula de vidro (a em foco abre com `anim_expande`, OK no soltar grava; sino = lembrete da agenda), média das fontes, marcas com nota no formato de cada fonte (IMDb 8,6 · RT 95% · MC 85 · TMDB 8,3) e barras crítica × público; Sobre: gêneros, sinopse, selo do provedor (ícone opaco sai como arte), classificação e ficha com ícones; Elenco: retrato 420×630, «N de M», papel, Filmografia (OK abre a pessoa) e fila de 3 |
 | CB-4 Trailers | a fazer | |
 | CB-5 Música | a fazer | |
 | CB-6 Resenhas/Citações/Detalhes | a fazer | |
@@ -37,6 +37,8 @@ a troca só começa com a textura nova pronta.
 - Peso 200 (sinopse 40/200) não tem arquivo de fonte: sai Regular.
 - Selo TMDB do episódio: o app não tem o arquivo da marca; sai uma pílula de vidro com «TMDB».
 - Progresso com 0 %: a divisa cai na margem e cruza o bloco «onde parou» (a prancha só tem 65 %).
+- Sobre sem tagline: o app não tem o dado; a sinopse sobe para o lugar.
+- Elenco sem «N episódios»: o app não tem episódios por ator.
 - Logo com folga no arquivo (ex.: The Mentalist, aspecto 2,5) sai pequeno no cabeçalho, como já sai no hero.
 - Logo do cabeçalho: mesma caixa (altura 36, contain em 356); a prancha usou um
   arquivo de logo com folga interna, por isso lá parece menor (188×30 × 217×36).
