@@ -67,15 +67,17 @@ static void cbZerarSecoes(void);   // o foco de cada secao, ao trocar de titulo
 static float cbPeY[CB_NSEC];
 
 static int cbAtivo(void) {
+  // O APK do Android sai com NV_TOUCH_UI (o mesmo pacote serve TV e celular):
+  // so o modo celular fica de fora. Antes era "#ifdef NV_TOUCH_UI return 0" e
+  // a TCL nunca abria o Cinema B (dono, 17/12/2026).
 #ifdef NV_TOUCH_UI
-  return 0;
-#else
+  if (layout_modo_mobile()) return 0;
+#endif
   if (!heroSpecAtivo() || !estiloVitrine()) return 0;
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 0;
 #endif
   return 1;
-#endif
 }
 static int cbSecao(void) { return cbAt > 0 && cbAt <= cbN ? cbLista[cbAt] : -1; }
 
