@@ -312,14 +312,13 @@ static void pedidoAioCapturarSetCookie(const char *escopo, const char *url,
 static int pedidoHostParar(void *context) { return pedidoParar((PedidoCtx *)context); }
 static int pedidoHost(PedidoCtx *c, RedeResposta *r) {
   const RedePedido *p = c->p;
-  char erro[200], *cabs = NULL, *corpo = NULL, escopo[96], cookieCab[600];
+  char erro[200], *cabs = NULL, escopo[96], cookieCab[600];
   size_t n = 1;
   unsigned k;
   int st = 0, retry = 0, temEscopo, temCookie = 0;
   long bytes = 0;
   if (p->receber_corpo || p->janela_corpo_ms || p->intervalo || (p->sonda && !p->seguir) ||
-      p->mesmo_host || p->tls_pessoal || p->ca_arquivo ||
-      (p->n_corpo && strnlen((const char *)p->corpo, p->n_corpo) != p->n_corpo)) {
+      p->mesmo_host || p->tls_pessoal || p->ca_arquivo) {
     r->erro = REDE_INDISPONIVEL; return 0;
   }
   temEscopo = pedidoAioExtrairEscopo(p->cabecalhos, escopo, sizeof escopo, &temCookie);
@@ -338,14 +337,11 @@ static int pedidoHost(PedidoCtx *c, RedeResposta *r) {
     strcat(cabs, p->cabecalhos[k]); strcat(cabs, "\n");
   }
   if (cookieCab[0]) { strcat(cabs, cookieCab); strcat(cabs, "\n"); memset(cookieCab, 0, sizeof cookieCab); }
-  if (p->n_corpo && !(corpo = strndup((const char *)p->corpo, p->n_corpo))) {
-    free(cabs); r->erro = REDE_MEMORIA; return 0;
-  }
-  if (pedidoParar(c)) { memset(cabs, 0, n); free(cabs); free(corpo); return 0; }
-  r->corpo = nv_host_http_limit_cancel(p->metodo ? p->metodo : "GET", p->url, cabs, corpo,
-                          (int)(c->prazo - pedidoAgoraMs()), c->tetoCorpo,
+  if (pedidoParar(c)) { memset(cabs, 0, n); free(cabs); return 0; }
+  r->corpo = nv_host_http_limit_cancel_bin(p->metodo ? p->metodo : "GET", p->url, cabs,
+                          p->corpo, p->n_corpo, (int)(c->prazo - pedidoAgoraMs()), c->tetoCorpo,
                           pedidoHostParar, c, &st, &retry, &bytes, erro, sizeof erro);
-  memset(cabs, 0, n); free(cabs); free(corpo);
+  memset(cabs, 0, n); free(cabs);
   r->status = st; r->retry_after_s = retry;
   if (pedidoParar(c)) { free(r->corpo); r->corpo = NULL; return 0; }
   if (!r->corpo) { r->erro = bytes == -1 ? REDE_LIMITE_CORPO : REDE_TRANSPORTE; return 0; }

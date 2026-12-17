@@ -41,6 +41,16 @@ int main(int argc, char **argv) {
       printf("%s redirect %s\n", ok ? "PASS" : "FAIL", path.UTF8String);
       failures += !ok; free(body);
     }
+    {
+      const unsigned char gz[] = { 0x1f, 0x8b, 0x00, 0x61, 0x00, 0x62, 0xff };
+      NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%s/echo-bin", argv[1]];
+      int status; long n; char error[200];
+      char *body = nv_host_http_limit_cancel_bin("POST", url.UTF8String, NULL,
+          gz, sizeof gz, 2000, 8192, NULL, NULL, &status, NULL, &n, error, sizeof error);
+      BOOL ok = body && status == 200 && !strcmp(body, "7|1f8b00610062ff");
+      printf("%s binary POST keeps embedded NUL bytes\n", ok ? "PASS" : "FAIL");
+      failures += !ok; free(body);
+    }
     for (int cancel = 0; cancel < 2; cancel++) {
       NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%s/%s", argv[1], cancel ? "idle" : "trickle"];
       NSTimeInterval start = NSDate.timeIntervalSinceReferenceDate;
