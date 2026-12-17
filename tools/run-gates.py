@@ -67,6 +67,7 @@ PORTABLE_C_TESTS = [
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
     ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
+    ("test-colordem-bench", "tests/colordem_bench.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
