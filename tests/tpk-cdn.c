@@ -338,6 +338,12 @@ int main(void) {
   while (SDL_GetTicks() - silentStart < 500) bombear(1);
   ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "published tracks prevent silent relay");
   video_parar();
+  nAbriu = 0; video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/live.m3u8");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "silent HLS never uses byte relay");
+  video_parar();
   hiddenMkv = 0; nAbriu = 0;
 #endif
 

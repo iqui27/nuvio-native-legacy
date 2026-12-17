@@ -3432,7 +3432,7 @@ void video_bombear(void) {
   // segue a reconexao propria). Trilha publicada ou buffer conta como resposta
   // (a regra curta do app tambem) e segue esperando o player direto.
   if (!erroGer && !reconErroPend && !reconIniciou && !recon.tentativa && relayTlsPode() && !pronto && !falhou &&
-      hostAberturaEm && SDL_GetTicks() - hostAberturaEm >= TPK_RELAY_SILENCA_MS &&
+      !strstr(hostUrl, ".m3u8") && hostAberturaEm && SDL_GetTicks() - hostAberturaEm >= TPK_RELAY_SILENCA_MS &&
       !faixasLidas && nAudio <= 0 && nLeg <= 0 && bufPct <= 0) {
     printf("[video] tpk40: HTTPS silent for %u ms after open: trying the local TLS relay\n",
            (unsigned)(SDL_GetTicks() - hostAberturaEm));
