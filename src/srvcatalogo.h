@@ -9,4 +9,9 @@
 // percurso linear anterior com a mesma saida.
 int srvcatalogo_compactar_novos(CatItem *items, int n);
 
+// Variante da mescla da Biblioteca: ignora grupos/listas/entradas sem IMDb,
+// propaga retomada/progresso mais novos para titulos ja catalogados e devolve
+// a contagem compactada dos titulos novos. Mesma saida do percurso linear.
+int srvcatalogo_mesclar_biblioteca(CatItem *items, int n);
+
 #endif
