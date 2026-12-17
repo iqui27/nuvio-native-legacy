@@ -1,0 +1,114 @@
+// Reinicio com metadados localizados (#1212): abrir o detalhe em um idioma nao
+// ingles traduz o item na memoria, mas o cache do catalogo continua sendo o da
+// rede (ingles). Sem gravar esse texto/arte no cache localizado, a Home volta
+// em ingles a cada abertura ate o detalhe ser aberto de novo.
+//
+//   bash tests/localizar_restart.sh
+#define main detalheanime_main
+#include "detalheanime.c"
+#undef main
+
+void nv_cat_teste_antes_trava(void) {}
+
+static void limparLoc(void) {
+  memset(locCache, 0, sizeof locCache);
+  locProx = 0;
+  __atomic_store_n(&locDiscoLido, 0, __ATOMIC_RELEASE);
+}
+
+int main(void) {
+  char dir[NVT_MAX], arq[700];
+  CatItem original;
+  nvt_set(dir, sizeof dir, "/nuvio-loc-restart-XXXXXX");
+  assert(mkdtemp(dir));
+  fakeDados = dir;
+  fakePerfil = 1;
+  fakeMetaExterno = 0;
+  fakeSoCinemeta = 0;
+  fakeIdioma = "ar-SA";
+  fakeTmdbBasico = 1;
+  fakeTmdbArte = 1;
+  fakeTmdbElenco = 0;
+  nFake = 0; nRotas = 0; addonMeta = 0; addonResp = NULL;
+  limparCacheMeta();
+  limparLoc();
+  desc_tmdb_definir("0123456789abcdef0123456789abcdef");
+  tmdbFind = "{\"movie_results\":[{\"id\":278}]}";
+  tmdbFilme =
+    "{\"id\":278,\"title\":\"فيلم الاختبار\",\"overview\":\"وصف عربي للفيلم.\","
+    "\"images\":{\"logos\":[{\"iso_639_1\":\"ar\",\"file_path\":\"/ar.png\"}]}}";
+
+  memset(&original, 0, sizeof original);
+  snprintf(original.imdb, sizeof original.imdb, "tt0000178");
+  snprintf(original.tipo, sizeof original.tipo, "movie");
+  snprintf(original.titulo, sizeof original.titulo, "Movie Without Cast");
+  snprintf(original.sinopse, sizeof original.sinopse, "English plot.");
+  snprintf(original.logo, sizeof original.logo,
+           "https://images.metahub.space/logo/medium/tt0000178/img");
+  original.poster[0] = 'x';
+  // Entrada anterior do Continuar com fundo proprio: a fusao da ficha nao
+  // pode apagar essa arte ao acrescentar titulo/sinopse/logo.
+  locGuardar("movie/tt0000178/ar-SA/0", "", "", "",
+             "https://img.test/fundo-cw.jpg", 1);
+  cat_definir_tudo(&original, 1, NULL, 0);
+  abrir();
+
+  assert(pediu("language=ar-SA"));
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف عربي للفيلم."));
+  assert(!strcmp(cat_item(0)->logo, "https://image.tmdb.org/t/p/w500/ar.png"));
+  snprintf(arq, sizeof arq, "%s/loc-texto.txt", dir);
+  FILE *f = fopen(arq, "r");
+  if (!f) {
+    fputs("FALHOU: detalhe localizado nao foi para loc-texto.txt\n", stderr);
+    return 1;
+  }
+  fclose(f);
+
+  // Nova abertura: memoria de trabalho zerada, catalogo lido do cache em
+  // ingles e nenhuma rede. O texto/arte localizados precisam pintar já aqui.
+  limparLoc();
+  nPedidos = 0;
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(nPedidos == 0);
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف عربي للفيلم."));
+  assert(!strcmp(cat_item(0)->logo, "https://image.tmdb.org/t/p/w500/ar.png"));
+  assert(!strcmp(cat_item(0)->backdrop, "https://img.test/fundo-cw.jpg"));
+
+  // A ficha localizada do addon tambem entra: sem TMDB, o texto ja e trocado
+  // antes da cauda de arte e a diferenca contra o catalogo em ingles basta.
+  limparCacheMeta();
+  limparLoc();
+  tmdbChave[0] = 0;
+  fakeMetaExterno = 1;
+  addonMeta = 1;
+  addonTipo = "/movie/";
+  addonResp = "{\"meta\":{\"id\":\"tt0111161\",\"type\":\"movie\","
+              "\"name\":\"فيلم الإضافة\",\"description\":\"وصف الإضافة.\","
+              "\"logo\":\"https://img.test/addon-ar-logo.png\",\"videos\":[]}}";
+  memset(&original, 0, sizeof original);
+  snprintf(original.imdb, sizeof original.imdb, "tt0111161");
+  snprintf(original.tipo, sizeof original.tipo, "movie");
+  snprintf(original.titulo, sizeof original.titulo, "The Shawshank Redemption");
+  original.poster[0] = 'x';
+  cat_definir_tudo(&original, 1, NULL, 0);
+  abrir();
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الإضافة"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة."));
+  limparLoc();
+  nPedidos = 0;
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(nPedidos == 0);
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الإضافة"));
+  assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة."));
+  puts("ok  ficha localizada do addon tambem sobrevive ao reinicio");
+
+  puts("localizar_restart: PASS");
+  desc_loc_apagar();
+  rmdir(dir);
+  fakeDados = "";
+  return 0;
+}

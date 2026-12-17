@@ -7629,6 +7629,76 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
   return ok;
 }
 
+// Grava atomica da ficha no cache localizado: so campos que a ficha trocou
+// substituem; os outros preservam o que ja estava na entrada. Sem esta fusao
+// sob a mesma trava, a cauda do detalhe podia apagar o fundo/arte que o fio do
+// Continuar gravou entre a leitura e a escrita.
+static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin,
+                             const char *logo, int titMudou, int sinMudou,
+                             int logoMudou) {
+  char tituloF[160], sinopseF[900], logoF[512], fundoF[512];
+  int i, vaga = -1, tinha = 0, igual;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++)
+    if (!strcmp(locCache[i].chave, chave)) { vaga = i; tinha = locCache[i].ok; break; }
+  if (vaga < 0) { vaga = locProx; locProx = (locProx + 1) % LOC_N; }
+  if (tinha) {
+    snprintf(tituloF, sizeof tituloF, "%s",
+             titMudou || !locCache[vaga].titulo[0] ? tit : locCache[vaga].titulo);
+    snprintf(sinopseF, sizeof sinopseF, "%s",
+             sinMudou || !locCache[vaga].sinopse[0] ? sin : locCache[vaga].sinopse);
+    snprintf(logoF, sizeof logoF, "%s",
+             logoMudou || !locCache[vaga].logo[0] ? logo : locCache[vaga].logo);
+    snprintf(fundoF, sizeof fundoF, "%s", locCache[vaga].fundo);
+  } else {
+    snprintf(tituloF, sizeof tituloF, "%s", tit);
+    snprintf(sinopseF, sizeof sinopseF, "%s", sin);
+    snprintf(logoF, sizeof logoF, "%s", logo);
+    fundoF[0] = 0;
+  }
+  igual = tinha && !strcmp(tituloF, locCache[vaga].titulo) &&
+          !strcmp(sinopseF, locCache[vaga].sinopse) &&
+          !strcmp(logoF, locCache[vaga].logo) &&
+          !strcmp(fundoF, locCache[vaga].fundo);
+  if (!igual) {
+    snprintf(locCache[vaga].chave, sizeof locCache[vaga].chave, "%s", chave);
+    snprintf(locCache[vaga].titulo, sizeof locCache[vaga].titulo, "%s", tituloF);
+    snprintf(locCache[vaga].sinopse, sizeof locCache[vaga].sinopse, "%s", sinopseF);
+    snprintf(locCache[vaga].logo, sizeof locCache[vaga].logo, "%s", logoF);
+    snprintf(locCache[vaga].fundo, sizeof locCache[vaga].fundo, "%s", fundoF);
+    locCache[vaga].ok = 1;
+    locCache[vaga].doDisco = 0;
+    locCache[vaga].quando = (long)time(NULL);
+  }
+  pthread_mutex_unlock(&locTrava);
+  return !igual;
+}
+
+// A ficha aberta tambem alimenta o cache localizado. O catalogo em disco e
+// gravado quando a REDE monta a Home; o titulo/sinopse/logo que a ficha traduz
+// depois disso ficavam so na memoria, e a proxima abertura voltava ao ingles
+// do cache do catalogo (#1212). Compara com o item do catalogo, nao so com a
+// cauda do TMDB: uma ficha localizada de addon ja pode ter trocado o texto
+// antes dela.
+static void locDetalheGuardar(const char *tituloAntes, const char *sinopseAntes,
+                              const char *logoAntes, const CatItem *depois) {
+  char id[24], chave[64];
+  const char *tipo;
+  int titMudou, sinMudou, logoMudou;
+  if (!ajustes_meta_externo() && !idiomaNaoIngles()) return;
+  if (!tituloAntes || !sinopseAntes || !logoAntes || !depois) return;
+  titMudou = strcmp(tituloAntes, depois->titulo) != 0;
+  sinMudou = strcmp(sinopseAntes, depois->sinopse) != 0;
+  logoMudou = strcmp(logoAntes, depois->logo) != 0;
+  if (!titMudou && !sinMudou && !logoMudou) return;
+  if (!locChaveDoItem(depois, id, sizeof id, &tipo)) return;
+  locLerDisco();
+  locChave(chave, sizeof chave, tipo, id);
+  if (locGuardarDetalhe(chave, depois->titulo, depois->sinopse, depois->logo,
+                        titMudou, sinMudou, logoMudou))
+    locSalvarDisco();
+}
+
 // Aplica ao item o que o cache ja sabe (sem rede). Campo vazio nao apaga.
 // A arte so troca a do proprio item: logo e fundo vao para `logo`/`backdrop`
 // (o card deitado e o destaque leem dali); o fundo do addon tambem fica como
@@ -10474,7 +10544,11 @@ static void *buscarEps(void *u) {
   // novo para cada uma seria tres viagens ao mesmo lugar.
   {
     CatItem edit = *it;
+    char tituloAntes[160], sinopseAntes[900], logoAntes[512];
     int manter = (externo || viaCatalogo) ? DESC_MANTER_ELENCO : 0;
+    snprintf(tituloAntes, sizeof tituloAntes, "%s", edit.titulo);
+    snprintf(sinopseAntes, sizeof sinopseAntes, "%s", edit.sinopse);
+    snprintf(logoAntes, sizeof logoAntes, "%s", edit.logo);
     desc_meta_elenco(corpo, &edit, 0);
     // GENEROS, NOTA E PAIS. Vinham so do CATALOGO, e o catalogo do Cinemeta nao
     // traz nenhum dos tres: a linha de meta ficava com o TIPO ("Programa de TV")
@@ -10627,6 +10701,8 @@ static void *buscarEps(void *u) {
     alvoItem = epPublicacaoIniciar(alvoItem);
     if (alvoItem >= 0) descCatAtualizar(cat_atualizar_item_sem_abas, alvoItem, &edit);
     pthread_mutex_unlock(&epPedidoTrava);
+    if (descSessaoAtual())
+      locDetalheGuardar(tituloAntes, sinopseAntes, logoAntes, &edit);
     printf("[desc] %s: %d atores, dir='%s', %d temporadas\n",
            edit.titulo, edit.nElenco, edit.direcao, edit.nTemporadas);
     fflush(stdout);
