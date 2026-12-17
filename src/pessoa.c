@@ -185,6 +185,10 @@ static int linhas(const char *corpo, const char *chave, int papel, FmBruto *b, i
       r->tmdb = (long)js_num(p, f, "id", 0.0);
       r->ordem = (int)js_num(p, f, "order", 99);
       r->votos = (int)js_num(p, f, "vote_count", 0);
+      r->nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
+      if (js_texto(p, f, "backdrop_path", caminho, sizeof caminho) && caminho[0] == '/')
+        snprintf(r->fundo, sizeof r->fundo, "https://image.tmdb.org/t/p/w1280%s", caminho);
+      caminho[0] = 0;
       r->eps = (int)js_num(p, f, "episode_count", 0);
       r->talk = temNumero(p, f, "genre_ids", talk, 3);
       if (js_texto(p, f, "poster_path", caminho, sizeof caminho) && caminho[0] == '/') {

@@ -4504,6 +4504,7 @@ static int vitrinePtrFoco;
 static float vitrineDx;
 // Cinema B: o estilo Vitrine em secoes de tela inteira (cinema-b.md).
 #include "cinemab.inc"
+int detail_cinema_b(void) { return cbAtivo(); }
 
 static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
