@@ -127,7 +127,12 @@ int streamfitdur_formatar_min(double seg, char *out, size_t n) {
   if (!out || !n) return 0;
   out[0] = 0;
   if (!durFinitaPos(seg)) return 0;
-  mins = (int)((seg + 30.0) / 60.0);
+  // Duvida de duracao pode chegar enorme (container corrompido reporta
+  // duracao absurda): o cast double->int fora de faixa e UB — o UBSan aponta
+  // com 1e300. A tela so precisa de um numero; satura no teto do int.
+  { double dm = (seg + 30.0) / 60.0;
+    if (dm > 2147483647.0) dm = 2147483647.0;
+    mins = (int)dm; }
   if (mins < 1) mins = 1;
   if (mins < 60) w = snprintf(out, n, "%d min", mins);
   else w = snprintf(out, n, "%dh %02dmin", mins / 60, mins % 60);
