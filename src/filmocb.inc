@@ -442,7 +442,7 @@ static void fcTituloTexto(const FdFicha *d, int idx, float a, float dy) {
     fcTexto(TXT_G16B, "TMDB", NV_C_GLASS_FG_88, selo.x + 8.0f, selo.y + 9.0f, a);
     fcTexto(TXT_CB_28B, b, NV_C_GLASS_FG, selo.x + selo.w + 10.0f, y, a);
   }
-  fcTextoCorta(TXT_CB_68B, c->titulo, NV_C_GLASS_FG, FC_TXT_X, 452.0f + dy, FC_FILA_X - FC_TXT_X - 40.0f, a);
+  txt_cabe_bruta(TXT_CB_68B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), FC_TXT_X, 452.0f + dy, FC_FILA_X - FC_TXT_X - 40.0f, 0.6f, a);
   if (c->personagem[0] && (c->papeis & FM_ATUA)) {
     char per[FM_PAP];
     fm_personagem(c, per, sizeof per);
@@ -526,7 +526,7 @@ static void fcHistoria(const FdFicha *d, float a) {
     fm_rotulo(c, p, sizeof p, i18n);
     if (c->ano > 0) snprintf(b, sizeof b, "%d · %s", c->ano, p); else snprintf(b, sizeof b, "%s", p);
     fcTextoCorta(TXT_CB_26M, b, NV_C_GLASS_FG_62, x, 758.0f, 240.0f, al);
-    txt_bloco_corta_bruto(TXT_CB_28B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 790.0f, 240.0f, 34.0f, al, 2);
+    txt_bloco_corta_bruto(TXT_CB_28X, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 790.0f, 240.0f, 34.0f, al, 2);
   }
   // Pe: "Voce viu" e os papeis, o capitulo a direita, a regua embaixo.
   { float x = 120.0f, y = 878.0f, cx, total = 0, larg[5];
@@ -783,7 +783,7 @@ static void fcGrade(const FdFicha *d, float a) {
     }
     fm_rotulo(c, p, sizeof p, i18n);
     fcTextoCorta(TXT_CB_26M, p, NV_C_GLASS_FG_88, rr.x, rr.y + FC_GR_H + 16.0f, FC_GR_W, a * e);
-    h = txt_bloco_corta_bruto(TXT_CB_28B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), rr.x, rr.y + FC_GR_H + 46.0f,
+    h = txt_bloco_corta_bruto(TXT_CB_28X, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), rr.x, rr.y + FC_GR_H + 46.0f,
                               FC_GR_W, 31.0f, a * e, 2);
     fm_personagem(c, per, sizeof per);
     if (c->ano > 0 && per[0]) snprintf(b, sizeof b, "%d   ·   %s", c->ano, per);
@@ -796,13 +796,22 @@ static void fcGrade(const FdFicha *d, float a) {
 }
 
 // ---- Sobre (CF-10, CS-05) ---------------------------------------------------
-static float fcLinhaIcone(const char *ico, const char *s, float y, float a) {
-  float h;
+// No estilo do Sobre do detalhe (cbSobreLinha): icone e rotulo em FG_62
+// 28/500, valor em FG 28/600 numa coluna alinhada (decisao do dono 17/12:
+// antes era tudo «Rotulo: valor» na mesma cor e peso).
+static const char *const FC_FATO_ROT[] = { "Nascimento", "Naturalidade", "Outros nomes", "Mais votados" };
+static float fcFatoValX(void) {
+  float w = 0.0f;
+  for (int i = 0; i < 4; i++) { float l = fcLarg(TXT_CB_28M, i18n(FC_FATO_ROT[i])); if (l > w) w = l; }
+  return 626.0f + w + 28.0f;
+}
+static float fcLinhaIcone(const char *ico, int rot, const char *s, float y, float a) {
+  float h, vx = fcFatoValX();
   if (!s || !s[0]) return y;
-  fcIcone(ico, 578.0f, y + 2.0f, 30.0f, NV_C_GLASS_FG_88, a);
-  h = txt_bloco_corta_bruto(TXT_CB_28M, s, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 620.0f, y, 660.0f, 31.0f,
-                            a * GFX_TOK_A(NV_C_GLASS_FG_88), 2);
-  return y + h + 15.0f;
+  fcIcone(ico, 578.0f, y + 2.0f, 30.0f, NV_C_GLASS_FG_62, a);
+  fcTexto(TXT_CB_28M, i18n(FC_FATO_ROT[rot]), NV_C_GLASS_FG_62, 626.0f, y, a);
+  h = txt_bloco_corta_bruto(TXT_CB_28B, s, GFX_TOK_BYTES(NV_C_GLASS_FG), vx, y, 1280.0f - vx, 36.0f, a, 2);
+  return y + (h > 36.0f ? h : 36.0f) + 14.0f;
 }
 static float fcKicker(const char *s1, const char *s2, float x, float y, float a) {
   x += fcTexto(TXT_CB_26M, s1, NV_C_GLASS_FG_62, x, y, a);
@@ -847,13 +856,13 @@ static void fcSobre(const FdFicha *d, float a) {
       if (pessoa_morte()[0]) sscanf(pessoa_morte(), "%d-%d-%d", &ey, &em, &ed);
       desc_data_extenso(pessoa_nascimento(), nasc, sizeof nasc);
       if (sscanf(pessoa_nascimento(), "%d-%d-%d", &ya, &m, &dd) == 3)
-        snprintf(s, sizeof s, i18n("Nascimento: %s · %d anos"), nasc, ey - ya - (em < m || (em == m && ed < dd)));
+        snprintf(s, sizeof s, i18n("%s · %d anos"), nasc, ey - ya - (em < m || (em == m && ed < dd)));
       else snprintf(s, sizeof s, "%s", nasc);
       if (pessoa_morte()[0]) { desc_data_extenso(pessoa_morte(), t, sizeof t); snprintf(s + strlen(s), sizeof s - strlen(s), " – %s", t); }
     }
-    y = fcLinhaIcone("aj_cake", s, y, aa);
-    y = fcLinhaIcone("aj_map-pin", pessoa_lugar(), y, aa);
-    if (pessoa_outros()[0]) { snprintf(s, sizeof s, i18n("Outros nomes: %s"), pessoa_outros()); y = fcLinhaIcone("aj_id-card", s, y, aa); }
+    y = fcLinhaIcone("aj_cake", 0, s, y, aa);
+    y = fcLinhaIcone("aj_map-pin", 1, pessoa_lugar(), y, aa);
+    if (pessoa_outros()[0]) y = fcLinhaIcone("aj_id-card", 2, pessoa_outros(), y, aa);
     // «Mais votados: a · b» (a mesma fonte da linha da ficha 2.1).
     { int top[2] = { -1, -1 };
       for (int i = 0; i < d->n; i++) {
@@ -862,9 +871,9 @@ static void fcSobre(const FdFicha *d, float a) {
         else if (top[1] < 0 || d->c[i].votos > d->c[top[1]].votos) top[1] = i;
       }
       if (top[0] >= 0) {
-        snprintf(s, sizeof s, "%s: %s%s%s", i18n("Mais votados"), d->c[top[0]].titulo, top[1] >= 0 ? " · " : "",
+        snprintf(s, sizeof s, "%s%s%s", d->c[top[0]].titulo, top[1] >= 0 ? " · " : "",
                  top[1] >= 0 ? d->c[top[1]].titulo : "");
-        y = fcLinhaIcone("aj_chart-column", s, y, aa);
+        y = fcLinhaIcone("aj_chart-column", 3, s, y, aa);
       } }
   }
   // Coluna da direita: parcerias, premios, familia. Bloco sem dado some.
@@ -1010,7 +1019,7 @@ static void fcConquistas(const FdFicha *d, float a) {
           gfx_cor(tb, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * aa2);
           tb.w *= anim_clamp(v, 0, 1); if (tb.w > 0.5f) gfx_cor(tb, 0.5f, ar, ag, ab, aa2);
         }
-        fcTextoCorta(TXT_CB_40B, c->titulo, NV_C_GLASS_FG, 328.0f, yy + 50.0f, 460.0f, aa2);
+        txt_cabe_bruta(TXT_CB_40B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 328.0f, yy + 50.0f, 460.0f, 0.75f, aa2);
         fm_rotulo(c, p, sizeof p, i18n);
         fm_personagem(c, per, sizeof per);
         { float x = 328.0f;

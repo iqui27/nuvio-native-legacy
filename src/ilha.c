@@ -1625,7 +1625,9 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     }
     desempenho_linha(dsMostra, x + (float)t1.w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f), yc, a);
     if (clockProfile) {
-      gfx_cor((GfxRect){x+cw-60,yc-20,1,40},0,1,1,1,.14f*a);
+      // O divisor no meio do vao de 18 entre a hora e o avatar (cw reserva
+      // 18 + 36). Estava em cw-60, 6 px DENTRO do texto da hora.
+      gfx_cor((GfxRect){x+cw-36-9.5f,yc-20,1,40},0,1,1,1,.14f*a);
       menu_avatar(x + cw - 36, yc - 18, 36, a);
     }
     if (bh > 0.0f) desempenho_corpo(dsMostra, (GfxRect){ r.x, r.y + NV_ILHA_H, r.w, r.h - NV_ILHA_H }, a);

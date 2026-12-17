@@ -645,26 +645,25 @@ static void cbEpTexto(int col, float a, float tEntra) {
   e1 = tEntra < 0 ? 1.0f : anim_atraso(tEntra, 1, NV_MOTION_STAGGER_LG_MS, 400.0f);
   y = CB_EP_META_Y + (1.0f - e0) * NV_MOTION_ENTER_DY;
   snprintf(num, sizeof num, i18n("Episódio %d"), e->episodio);
-  x += cbTexto(TXT_CB_28B, num, NV_C_GLASS_FG_88, x, y, a * e0);
+  x += cbTexto(TXT_CB_28X, num, NV_C_GLASS_FG_88, x, y, a * e0);
   min = minutosDe(e->duracao);
   if (min > 0) {
     cbDuracao(min, dur, sizeof dur);
-    x += cbSep(TXT_CB_28B, x, y, a * e0);
+    x += cbSep(TXT_CB_28X, x, y, a * e0);
     cbIcone("aj_clock", x, y + 2.0f, 30.0f, NV_C_GLASS_FG_66, a * e0);
-    x += 38.0f + cbTexto(TXT_CB_28B, dur, NV_C_GLASS_FG_88, x + 38.0f, y, a * e0);
+    x += 38.0f + cbTexto(TXT_CB_28X, dur, NV_C_GLASS_FG_88, x + 38.0f, y, a * e0);
   }
   if (e->nota > 0) {
     GfxRect selo;
     snprintf(nota, sizeof nota, "%d,%d", e->nota / 10, e->nota % 10);
-    x += cbSep(TXT_CB_28B, x, y, a * e0);
+    x += cbSep(TXT_CB_28X, x, y, a * e0);
     // Sem o arquivo da marca do TMDB no app: a pilula com o nome (CINEMA-B.md).
     selo = (GfxRect){ x, y - 2.0f, 16.0f + cbTextoLarg(TXT_G16B, "TMDB"), 38.0f };
     cbCapsula(selo, NV_C_GLASS_CHIP, a * e0);
     cbTexto(TXT_G16B, "TMDB", NV_C_GLASS_FG_88, selo.x + 8.0f, selo.y + 9.0f, a * e0);
-    cbTexto(TXT_CB_28B, nota, NV_C_GLASS_FG, selo.x + selo.w + 10.0f, y, a * e0);
+    cbTexto(TXT_CB_28X, nota, NV_C_GLASS_FG, selo.x + selo.w + 10.0f, y, a * e0);
   }
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
-    txt_desenhar_alpha(l, CB_EP_TXT_X, CB_EP_TIT_Y + (1.0f - e1) * NV_MOTION_ENTER_DY, a * e1); }
+  { txt_cabe_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), CB_EP_TXT_X, CB_EP_TIT_Y + (1.0f - e1) * NV_MOTION_ENTER_DY, 640.0f, 0.6f, a * e1); }
 }
 // Legenda do vizinho da direita: "Cavalo de Troia" / "Episodio 5 · ⏱ 50 min".
 static void cbEpLegenda(int col, GfxRect r, float a) {
@@ -917,8 +916,7 @@ static void cbProgFilme(float a) {
   // Onde parou.
   cbTexto(TXT_CB_28M, i18n("Você parou em"), NV_C_GLASS_FG_88, 120.0f, 665.0f, a);
   duracaoEspacada(visto, tmp, sizeof tmp);
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, tmp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
-    txt_desenhar_alpha(l, 120.0f, 706.0f, a); }
+  { txt_cabe_bruta(TXT_CB_68B, tmp, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, 706.0f, 560.0f, 0.6f, a); }
   { char dur[48], h[16], fim[64];
     time_t t2 = time(NULL) + (time_t)resta * 60;
     struct tm lf;
@@ -985,8 +983,7 @@ static void cbProgresso(float a) {
       int min = p.min[p.atual];
       snprintf(s1, sizeof s1, i18n("Temporada %d   ·   Episódio %d"), e->temporada, e->episodio);
       cbTexto(TXT_CB_26B, s1, NV_C_GLASS_FG_88, 120.0f, 665.0f, a);
-      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 492.0f);
-        txt_desenhar_alpha(l, 120.0f, 706.0f, a); }
+      { txt_cabe_bruta(TXT_CB_68B, e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, 706.0f, 492.0f, 0.6f, a); }
       if (p.atualPct > 0) {
         int ss = min * 60 * p.atualPct / 100, resta = (min * (100 - p.atualPct) + 99) / 100;
         char pt[16];
@@ -1488,8 +1485,7 @@ static void cbElTexto(const CatItem *ci, int i, int n, float dy, float a) {
   // Serie: "Elenco principal"; filme (CF-05): "Elenco".
   snprintf(lin, sizeof lin, ehSerie() ? i18n("Elenco principal   ·   %d de %d") : i18n("Elenco   ·   %d de %d"), i + 1, n);
   cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, 596.0f, 511.0f + dy, a);
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, ci->elenco[i].nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
-    txt_desenhar_alpha(l, 596.0f, 557.0f + dy, a); }
+  { txt_cabe_bruta(TXT_CB_68B, ci->elenco[i].nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 596.0f, 557.0f + dy, 640.0f, 0.6f, a); }
   if (ci->elenco[i].papel[0]) {
     // O TMDB as vezes manda o papel entre aspas simples ('K'): sai sem elas.
     { const char *pp = ci->elenco[i].papel;
@@ -1654,10 +1650,10 @@ static void cbColecao(float a) {
       cbTexto(TXT_CB_28M, lin, NV_C_GLASS_FG_88, x, y, a);
     } }
   // O nome: 68 aberta, 40 recolhida (cruzam enquanto sobem).
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000.0f);
-    if (lk > 0.002f) txt_desenhar_alpha(l, 120.0f, anim_mistura(346.0f, 186.0f, rec), a * lk);
-    l = txt_linha_corta_bruta(TXT_CB_40B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000.0f);
-    if (rec > 0.002f) txt_desenhar_alpha(l, 120.0f, anim_mistura(372.0f, 200.0f, rec), a * rec); }
+  { if (lk > 0.002f) txt_cabe_bruta(TXT_CB_68B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f,
+                                    anim_mistura(346.0f, 186.0f, rec), 1000.0f, 0.6f, a * lk);
+    if (rec > 0.002f) txt_cabe_bruta(TXT_CB_40B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f,
+                                     anim_mistura(372.0f, 200.0f, rec), 1000.0f, 0.75f, a * rec); }
   // As partes: somem quando a secao recolhe.
   { float a0 = a; a *= lk;
   y = 449.0f - 120.0f * rec; x = 120.0f;
@@ -1743,11 +1739,10 @@ static void cbListaLinha(int i, int atual, float y, int foco, float e, float a) 
   char meta[160], t[48];
   float x = CB_LS_X + 168.0f, ty = y + 24.0f + (1.0f - e) * NV_MOTION_ENTER_DY, ae = a * e, mx;
   if (ae <= 0.002f) return;
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_40B, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 680.0f);
-    txt_desenhar_alpha(l, x, ty, ae);
+  { float lw = txt_cabe_bruta(TXT_CB_40B, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), x, ty, 680.0f, 0.75f, ae);
     if (i == atual) {
       const char *aq = i18n("Você está aqui");
-      GfxRect b = { x + (float)l.w + 16.0f, ty + 8.0f, cbTextoLarg(TXT_CB_26B, aq) + 24.0f, 38.0f };
+      GfxRect b = { x + lw + 16.0f, ty + 8.0f, cbTextoLarg(TXT_CB_26B, aq) + 24.0f, 38.0f };
       cbCapsula(b, NV_C_GLASS_CHIP, ae);
       cbTexto(TXT_CB_26B, aq, NV_C_GLASS_FG, b.x + 12.0f, b.y + 5.0f, ae);
     } }
@@ -2034,8 +2029,7 @@ static void cbTrTexto(int k, float a, float tEntra, float aCap, float escCap) {
   }
   snprintf(lin, sizeof lin, i18n("%d de %d"), k + 1, n);
   cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_62, x, y, a * e0);
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, extras_trailer_nome(k), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 860.0f);
-    txt_desenhar_alpha(l, 120.0f, 669.0f + (1.0f - e1) * NV_MOTION_ENTER_DY, a * e1); }
+  { txt_cabe_bruta(TXT_CB_68B, extras_trailer_nome(k), GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, 669.0f + (1.0f - e1) * NV_MOTION_ENTER_DY, 860.0f, 0.6f, a * e1); }
   // Assistir com som: a capsula de vidro em foco.
   { const char *r = i18n("Assistir com som");
     float w = 64.0f + cbTextoLarg(TXT_CB_28B, r) + 30.0f, h = 64.0f, s = escCap;
@@ -2282,8 +2276,7 @@ static void cbMusica(float a) {
   { const char *art = al.faixa[cbMuFaixa].artista[0] ? al.faixa[cbMuFaixa].artista : al.artista;
     TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, art, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, 1369.0f - x);
     txt_desenhar_alpha(l, x, 581.0f, a * GFX_TOK_A(NV_C_GLASS_FG_62)); }
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, al.faixa[cbMuFaixa].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 713.0f);
-    txt_desenhar_alpha(l, 656.0f, 625.0f, a); }
+  { txt_cabe_bruta(TXT_CB_68B, al.faixa[cbMuFaixa].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 656.0f, 625.0f, 713.0f, 0.6f, a); }
   cbIcone("aj_circle-dot", 656.0f, 707.0f, 32.0f, NV_C_GLASS_FG_88, a);
   { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28R, al.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 671.0f);
     txt_desenhar_alpha(l, 698.0f, 706.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
@@ -2314,7 +2307,7 @@ static void cbMusica(float a) {
     cbTexto(TXT_CB_28R, num, NV_C_GLASS_FG_62, 1440.0f, y, ai);
     if (seg > 0) { snprintf(d, sizeof d, "%d:%02d", seg / 60, seg % 60); wd = cbTextoLarg(TXT_CB_28R, d);
                    cbTexto(TXT_CB_28R, d, NV_C_GLASS_FG_62, 1800.0f - wd, y, ai); }
-    { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, al.faixa[k].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1800.0f - wd - 16.0f - 1488.0f);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28X, al.faixa[k].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1800.0f - wd - 16.0f - 1488.0f);
       txt_desenhar_alpha(l, 1488.0f, y, ai); }
   }
   // Andamento da previa: tempo, onda, "Previa · 0:30".
