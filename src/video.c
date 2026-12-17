@@ -898,6 +898,11 @@ static int audioRestaurarPendente(void) {
   if (audioPosDepoisSeg >= 0.0) {
     double alvo = audioPosDepoisSeg;
     audioPosDepoisSeg = -1.0;
+    // Se o seek da recarga ainda estava agendado, ele e substituido por este:
+    // o selectTrack acabou de sair e a posicao precisa ir depois dele, uma
+    // unica vez.
+    if (seekEm && fabs(seekAlvo - alvo) < 0.5) seekEm = 0;
+    if (seekRetryEm && fabs(seekAlvo - alvo) < 0.5) seekRetryEm = 0;
     printf("[video] posicao reaplicada depois do audio tardio: %.1f s\n", alvo);
     fflush(stdout);
     seekAlvo = alvo;

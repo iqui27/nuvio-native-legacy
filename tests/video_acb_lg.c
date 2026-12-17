@@ -374,6 +374,18 @@ int main(void) {
   assert(native_audio_calls==1 && native_audio_index==1);
   assert(native_seek_calls==2 && native_seek_ms==1800000);
   assert(audioPosDepoisSeg==-1.0);
+  /* When the reload seek is only scheduled, the late selectTrack cancels that
+   * timer and sends the same command once, after the track change. */
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
+  recarregarPausa=-1;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  seekEm=seekEnvEm=seekRetryEm=0;seekAlvo=0.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(native_seek_calls==0 && seekEm && seekAlvo==1800.0);
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  assert(!seekEm && !seekRetryEm && audioPosDepoisSeg==-1.0);
   /* The ordering that already worked (list first, loadCompleted second) still
    * selects the same row once, not twice, and does not repeat the seek. */
   nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
