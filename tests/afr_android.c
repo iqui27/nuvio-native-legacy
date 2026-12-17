@@ -15,13 +15,22 @@ int main(void) {
 #ifdef NV_ANDROID
   assert(ajustes_afr());
   assert(!foraDestaPlataforma(AJ_AFR));
-  int row = -1, decoder = -1, tunnel = -1;
+  // Invariante real do redesign em blocos (ajustes_ux_tela.inc): o trio de
+  // hardware de tela do Android — AFR, tunneling e barras pretas — fica lado a
+  // lado nessa ordem no bloco "Som e vídeo desta TV", DEPOIS das opções de som
+  // (o decodificador DTS abre o bloco). O contrato antigo (AFR colada no
+  // decoder) é da tela plana anterior ao redesign; o que a UX preserva é o
+  // trio adjacente, que é o que se compara lado a lado no sofá.
+  int row = -1, decoder = -1, tunnel = -1, barras = -1;
   for (int i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].op == AJ_AFR) row = i;
     if (TELA[i].op == AJ_DTS_AC3) decoder = i;
     if (TELA[i].op == AJ_TUNNELING) tunnel = i;
+    if (TELA[i].op == AJ_BARRAS_PRETAS) barras = i;
   }
-  assert(row == decoder + 1 && tunnel == row + 1);
+  assert(row >= 0 && decoder >= 0 && tunnel >= 0 && barras >= 0);
+  assert(tunnel == row + 1 && barras == tunnel + 1);
+  assert(row > decoder);
 #else
   assert(!ajustes_afr());
   assert(foraDestaPlataforma(AJ_AFR));
