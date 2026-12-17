@@ -270,10 +270,31 @@ static void anexarTransporte(char *dst, unsigned tam, int st) {
   }
 }
 
+// O RESULTADO DA SONDA TLS NA TELA (#737). A sonda ja rodava no fio ao lado
+// do login com curl 35, mas o resultado ia so para o log — e quem nao entra
+// no app nao tem como enviar log nenhum (o mantenedor da #737 abriu mao do
+// codigo de 6 letras por isso). Os tres numeros ficam publicados aqui para a
+// vista de erro do QR mostrar: uma foto da tela carrega a mesma evidencia do
+// log (bundle/sistema/semca, a ordem de rede_sonda_tls). Pronto zera quando a
+// sonda sai de novo, para resultado velho nunca pintar em falha nova.
+static volatile int sondaTlsPronto;
+static int sondaTlsPub[3];
+int sessao_sonda_tls(int r3[3]) {
+  if (!r3 || !__atomic_load_n(&sondaTlsPronto, __ATOMIC_ACQUIRE)) return 0;
+  r3[0] = sondaTlsPub[0]; r3[1] = sondaTlsPub[1]; r3[2] = sondaTlsPub[2];
+  return 1;
+}
+
 #if defined(NV_WEBOS) && !defined(__EMSCRIPTEN__)
 static void *sondaLoginFio(void *u) {
   char *alvo = (char *)u;
-  if (alvo) { rede_sonda_tls(alvo, NULL); free(alvo); }
+  if (alvo) {
+    int r3[3] = { -1, -1, -1 };
+    rede_sonda_tls(alvo, r3);
+    sondaTlsPub[0] = r3[0]; sondaTlsPub[1] = r3[1]; sondaTlsPub[2] = r3[2];
+    __atomic_store_n(&sondaTlsPronto, 1, __ATOMIC_RELEASE);
+    free(alvo);
+  }
   return NULL;
 }
 #endif
@@ -325,6 +346,7 @@ static char *loginPost(const char *etapa, const char *path, const char *body,
         char *alvo = malloc(900);
         if (alvo) {
           pthread_t th;
+          __atomic_store_n(&sondaTlsPronto, 0, __ATOMIC_RELEASE);
           snprintf(alvo, 900, "%s/auth/v1/token", nuvem_url());
           if (!pthread_create(&th, NULL, sondaLoginFio, alvo)) pthread_detach(th);
           else free(alvo);
