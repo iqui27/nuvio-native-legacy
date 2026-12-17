@@ -56,6 +56,15 @@ int mus_pagina(int atual, int faixas, int direcao) {
   return nova < 0 ? 0 : (nova > ultima ? ultima : nova);
 }
 
+// JSON hostil do Worker (ou cache envenenado) pode trazer numeros fora da
+// faixa do int — 1e18, NaN, Inf. A conversao direta double->int e UB puro
+// (UBSan: "outside the range of representable values"); fora de faixa vale
+// como ausente, o mesmo destino do numero malformado.
+static int numInt(double v, int padrao) {
+  if (!(v >= -2147483648.0 && v <= 2147483647.0)) return padrao;
+  return (int)v;
+}
+
 int mus_interpretar(const char *json, MusAlbum *out) {
   const char *a, *fim, *p;
   memset(out, 0, sizeof *out);
@@ -70,13 +79,13 @@ int mus_interpretar(const char *json, MusAlbum *out) {
   js_texto(a, fim, "capa", out->capa, sizeof out->capa);
   js_texto(a, fim, "apple", out->apple, sizeof out->apple);
   js_texto(a, fim, "deezer", out->deezer, sizeof out->deezer);
-  out->ano = (int)js_num(a, fim, "ano", 0);
+  out->ano = numInt(js_num(a, fim, "ano", 0), 0);
   if (!out->titulo[0]) return 0;
   for (p = js_array(json, NULL, "faixas"); p && out->n < MUS_FAIXAS_MAX; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     int k = out->n;
     if (!f) break;
-    out->faixa[k].n = (int)js_num(p, f, "n", k + 1);
+    out->faixa[k].n = numInt(js_num(p, f, "n", k + 1), k + 1);
     js_texto(p, f, "titulo", out->faixa[k].titulo, sizeof out->faixa[k].titulo);
     js_texto(p, f, "artista", out->faixa[k].artista, sizeof out->faixa[k].artista);
     js_texto(p, f, "arte", out->faixa[k].arte, sizeof out->faixa[k].arte);
@@ -85,7 +94,7 @@ int mus_interpretar(const char *json, MusAlbum *out) {
         && out->faixa[k].arte[0]!='/'
 #endif
        ) out->faixa[k].arte[0]=0;
-    out->faixa[k].dur = (int)js_num(p, f, "dur", 0);
+    out->faixa[k].dur = numInt(js_num(p, f, "dur", 0), 0);
     js_texto(p, f, "previa", out->faixa[k].previa, sizeof out->faixa[k].previa);
     if (strncmp(out->faixa[k].previa, "https://", 8)) out->faixa[k].previa[0] = 0;
     if (out->faixa[k].titulo[0]) out->n++;

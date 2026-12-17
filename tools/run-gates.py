@@ -77,6 +77,7 @@ PORTABLE_C_TESTS = [
     ("test-epdist-overflow", "tests/epdist_overflow.sh"),
     ("test-dados-traversal", "tests/dados_traversal.sh"),
     ("test-rede-esquemas", "tests/rede_esquemas.sh"),
+    ("test-musica-hostil", "tests/musica_hostil.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
