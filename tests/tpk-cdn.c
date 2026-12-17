@@ -482,6 +482,31 @@ int main(void) {
   mkvfix_parar();
   hiddenMkv = 0;
 
+  // #648, both .tpk generations: a movie/episode source whose add-on headers
+  // the Tizen player cannot send starts through the local relay. UA+Cookie,
+  // the only two the player forwards, stay direct.
+  hiddenHeader(); hiddenMkv = 1; expiredProbe = 0; expiredStatus = 0; slowProbe = 0;
+  nAbriu = 0;
+  __atomic_store_n(&probeTemReferer, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&probeTemUA, 0, __ATOMIC_SEQ_CST);
+  video_definir_cabecalhos("Referer: https://addon.example/\nUser-Agent: AddonPlayer\n");
+  video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  esperarAbrir(1);
+  ok(nAbriu == 1 && strstr(ultUrl, "127.0.0.1"), "#648: unsupported add-on header opens through relay");
+  ok(__atomic_load_n(&probeTemReferer, __ATOMIC_SEQ_CST) && __atomic_load_n(&probeTemUA, __ATOMIC_SEQ_CST),
+     "#648: relay probe carries the add-on headers");
+  video_parar();
+  hiddenMkv = 0;
+  nAbriu = 0;
+  video_definir_cabecalhos("User-Agent: AddonPlayer\nCookie: session=fixture\n");
+  video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  esperarAbrir(1);
+  ok(nAbriu == 1 && !strcmp(ultUrl, "https://nexus.tb-cdn.st/direct"), "#648: UA+Cookie source stays direct");
+  video_parar();
+  video_definir_cabecalhos("");
+
   // RESOLVED IN A THREAD: nothing opens until the CDN link is known.
   nAbriu = 0; nResolve = 0;
   video_definir_reconexao(1);
