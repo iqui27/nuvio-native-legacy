@@ -109,7 +109,15 @@ static int cbTem(int s) {
   }
   return 0;
 }
-// A lista muda quando um dado chega: o foco fica na MESMA secao.
+static int cbVoltaSecPendente = -2;
+static int cbPosSecao(int sec) {
+  int pos;
+  for (pos = 1; pos <= cbN; pos++) if (cbLista[pos] == sec) return pos;
+  return 0;
+}
+// A lista muda quando um dado chega: o foco fica na MESMA secao. A volta de
+// um titulo aninhado espera a secao de origem existir de novo; Coleção e
+// trilhos dependentes de dados podem chegar um quadro depois.
 static void cbMontar(void) {
   int cur = cbSecao(), s, k = 0;
   cbLista[k++] = -1;
@@ -120,9 +128,15 @@ static void cbMontar(void) {
     for (s = 1; s <= cbN; s++) if (cbLista[s] == cur) { cbAt = s; achou = 1; break; }
     if (!achou && cbAt > cbN) cbAt = cbN;
   }
+  if (cbVoltaSecPendente >= 0) {
+    int pos = cbPosSecao(cbVoltaSecPendente);
+    if (pos) {
+      cbAt = pos; cbDe = -1; cbSaida = 0.0f; cbRelogio = 0.0f;
+      cbVoltaSecPendente = -2;
+    }
+  }
   if (cbAt > cbN) cbAt = cbN;
 }
-static int cbVoltaSecPendente = -2;
 static void cbPrepararVolta(int sec) { cbVoltaSecPendente = sec; }
 static void cbReiniciar(void) {
   const CatItem *ci = cat_item(idx);
@@ -136,10 +150,9 @@ static void cbReiniciar(void) {
   memset(&cbBorda, 0, sizeof cbBorda);
   if (ci) cbartes_pedir(ci, arteDe(idx));
   if (voltaSec >= 0) {
-    int pos, achou = 0;
+    cbVoltaSecPendente = voltaSec;
     cbMontar();
-    for (pos = 1; pos <= cbN; pos++) if (cbLista[pos] == voltaSec) { cbAt = pos; achou = 1; break; }
-    if (!achou && cbN >= 1) cbAt = 1;
+    if (cbVoltaSecPendente >= 0 && cbN >= 1) cbAt = 1;
   }
 }
 static void cbConferirTitulo(void) {
@@ -2964,6 +2977,7 @@ static void cbDesenhar(void) {
 // ---- teclas -----------------------------------------------------------------
 static void cbIrPara(int pos) {
   if (pos == cbAt) return;
+  cbVoltaSecPendente = -2;
   cbTrFechar();
   cbTrTempo = 0.0f; cbTrTentou = 0;
   cbDe = cbAt;
@@ -2990,6 +3004,7 @@ static void cbEntrar(void) {
   nivel = 1;
 }
 static void cbVoltarHero(void) {
+  cbVoltaSecPendente = -2;
   cbTrFechar();
   cbRelZona = 0;
   if (foco.fileira == SEC_MUSICAS) foco.fileira = SEC_DETALHES;
