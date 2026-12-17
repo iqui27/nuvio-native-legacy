@@ -408,19 +408,22 @@ int contalib_ler_biblioteca(const char *json) {
       const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
       for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
       if (j < k) continue;
-      p = NULL;
+      int presenteForaDoTeto = 0;
       if (fora > 0) {
         if (temIdsTodas) {
-          if (clbIdsTem(&idsTodas, antigo)) p = json;
+          presenteForaDoTeto = clbIdsTem(&idsTodas, antigo);
         } else {
           for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
             char id[24];
             if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
-                !strcmp(id, antigo)) break;
+                !strcmp(id, antigo)) {
+              presenteForaDoTeto = 1;
+              break;
+            }
           }
         }
       }
-      if (p || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
+      if (presenteForaDoTeto || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
         snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
         continue;
       }
