@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

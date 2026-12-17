@@ -1,6 +1,9 @@
 // Exercise the app's actual memory callback with the embedded reader state.
 #include "../src/mkvass.c"
 #include <assert.h>
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 
 char *rede_baixar(const char *u, int s) { (void)u; (void)s; return NULL; }
 char *rede_baixar_bin(const char *u, int s, long *n) { (void)u; (void)s; (void)n; return NULL; }

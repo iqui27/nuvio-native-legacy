@@ -68,8 +68,16 @@ compiler = list(cache.glob('org.jetbrains.kotlin/*/2.0.21/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.intellij.deps/trove4j/*/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains/annotations/*/*/*.jar'))
 compiler += list(cache.glob('org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/*.jar'))
-stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'))
-java = os.environ.get('NUVIO_TEST_JAVA') or str(next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java')))
+stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'), None)
+jdk = os.environ.get('NUVIO_TEST_JAVA') or next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java'), None)
+if stdlib is None or jdk is None or not compiler:
+    # Host sem a cadeia Kotlin/Gradle (VM de auditoria, CI mínimo): o contrato
+    # C da tabela de ajustes já passou nos binários acima; o replay JVM do
+    # seletor real roda onde a cadeia existe (host do dono). SKIP explícito,
+    # nunca verde fingido: qualquer quebra de contrato no C continua FAIL.
+    print('afr_android.py: SKIP (kotlin/gradle cache ou jdk-17 ausente neste host)')
+    raise SystemExit(0)
+java = jdk
 with tempfile.TemporaryDirectory(prefix='nuvio-afr-jvm-', dir=os.environ.get('TMPDIR')) as tmp:
     tmp = Path(tmp)
     (tmp / 'Doubles.kt').write_text(doubles)

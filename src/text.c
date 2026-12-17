@@ -156,6 +156,12 @@ static char           caminhoMono[3][512];
 static unsigned char *bytesMono[3];
 static size_t         tamMono[3];
 static int            monoTentada[3];
+// O corte de texto da Inter (PESO_TXT_*): quatro arquivos, lidos sob demanda
+// na primeira abertura de um papel TXT_VOD_* com a Inter, vivos ate txt_encerrar.
+static char           caminhoTexto[4][512];
+static unsigned char *bytesTexto[4];
+static size_t         tamTexto[4];
+static int            textoTentado[4];
 
 // Le o arquivo inteiro para um buffer novo. NULL se nao abrir.
 static unsigned char *lerTudo(const char *caminho, size_t *tam) {
@@ -175,6 +181,11 @@ static unsigned char *lerTudo(const char *caminho, size_t *tam) {
   *tam = (size_t)n;
   return b;
 }
+
+// Os bytes de um peso na familia. A mono e o fino sao os mesmos em toda
+// familia (sem o arquivo, o Regular/Bold dela); o corte de texto so vale com a
+// Inter (sem o arquivo, a Display). `*peso` volta com o peso efetivo.
+static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t *tam);
 // Pesos de fontes legadas que não têm três faces reais usam síntese. Fontes
 // novas e Inter carregam as faces reais, uma família por vez e sob demanda.
 #define TXT_LEG_N (TXT_LEG_300 - TXT_LEG_50 + 1)
@@ -432,7 +443,21 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // arquivos (a JetBrains Sans so o SemiBold); nas outras familias (e sem
        // o arquivo) caem no Bold e no Regular, como antes. Lidos so quando um
        // estilo pede.
-       PESO_SEMI, PESO_LEVE };
+       PESO_SEMI, PESO_LEVE,
+
+       // O CORTE DE TEXTO da Inter (fonts/Inter-*.ttf), so nos papeis TXT_VOD_*:
+       // as pranchas do VOD usam a Inter de texto, nao a Display. Com outra
+       // familia escolhida (ou sem o arquivo) vale o peso da familia (pesoBase).
+       PESO_TXT_R, PESO_TXT_M, PESO_TXT_S, PESO_TXT_B };
+// Peso da familia para quem nao tem o corte de texto: 600 e 700 viram Bold.
+static int pesoBase(int peso) {
+  if (peso == PESO_SEMI) return PESO_BOLD;
+  if (peso == PESO_LEVE) return PESO_REGULAR;
+  if (peso == PESO_TXT_R) return PESO_REGULAR;
+  if (peso == PESO_TXT_M) return PESO_MEDIUM;
+  if (peso == PESO_TXT_S || peso == PESO_TXT_B) return PESO_BOLD;
+  return peso;
+}
 #define PESO_UI_400 PESO_REGULAR
 #define PESO_UI_500 PESO_MEDIUM
 #define PESO_UI_700 PESO_BOLD
@@ -728,6 +753,43 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_UI_600  },   // TXT_CB_22B
   { 28, PESO_UI_600  },   // TXT_CB_28S
   { 28, PESO_BOLD    },   // TXT_CB_28X
+  { 60, PESO_TXT_B },   // TXT_VOD_60B
+  { 58, PESO_TXT_B },   // TXT_VOD_58B
+  { 28, PESO_TXT_B },   // TXT_VOD_28B
+  { 26, PESO_TXT_B },   // TXT_VOD_26B
+  { 22, PESO_TXT_B },   // TXT_VOD_22B
+  { 22, PESO_TXT_S },   // TXT_VOD_22S
+  { 22, PESO_TXT_M },   // TXT_VOD_22M
+  { 21, PESO_TXT_R },   // TXT_VOD_21R
+  { 20, PESO_TXT_R },   // TXT_VOD_20R
+  { 19, PESO_TXT_S },   // TXT_VOD_19S
+  { 19, PESO_TXT_M },   // TXT_VOD_19M
+  { 18, PESO_TXT_B },   // TXT_VOD_18B
+  { 18, PESO_TXT_S },   // TXT_VOD_18S
+  { 18, PESO_TXT_M },   // TXT_VOD_18M
+  { 17, PESO_TXT_M },   // TXT_VOD_17M
+  { 16, PESO_TXT_B },   // TXT_VOD_16B
+  { 16, PESO_TXT_S },   // TXT_VOD_16S
+  { 16, PESO_TXT_M },   // TXT_VOD_16M
+  { 16, PESO_TXT_R },   // TXT_VOD_16R
+  { 15, PESO_TXT_S },   // TXT_VOD_15S
+  { 15, PESO_TXT_M },   // TXT_VOD_15M
+  { 14, PESO_TXT_B },   // TXT_VOD_14B
+  { 14, PESO_TXT_S },   // TXT_VOD_14S
+  { 14, PESO_TXT_M },   // TXT_VOD_14M
+  { 13, PESO_TXT_B },   // TXT_VOD_13B
+  { 13, PESO_TXT_M },   // TXT_VOD_13M
+  { 12, PESO_TXT_B },   // TXT_VOD_12B
+  { 24, PESO_TXT_B },   // TXT_VOD_24B
+  { 32, PESO_TXT_B },   // TXT_VOD_32B
+  { 20, PESO_TXT_S },   // TXT_VOD_20S
+  { 20, PESO_TXT_M },   // TXT_VOD_20M
+  { 21, PESO_TXT_M },   // TXT_VOD_21M
+  { 15, PESO_TXT_B },   // TXT_VOD_15B
+  { 18, PESO_TXT_R },   // TXT_VOD_18R
+  { 21, PESO_TXT_S },   // TXT_VOD_21S
+  { 21, PESO_TXT_B },   // TXT_VOD_21B
+  { 22, PESO_TXT_R },   // TXT_VOD_22R
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -756,6 +818,53 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
   { 22, 700, TXT_PAPEL_T22B },
   { 16, 700, TXT_PAPEL_T16B },
 };
+
+static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
+  { 60, 700, TXT_VOD_60B },
+  { 58, 700, TXT_VOD_58B },
+  { 28, 700, TXT_VOD_28B },
+  { 26, 700, TXT_VOD_26B },
+  { 22, 700, TXT_VOD_22B },
+  { 22, 600, TXT_VOD_22S },
+  { 22, 500, TXT_VOD_22M },
+  { 21, 400, TXT_VOD_21R },
+  { 20, 400, TXT_VOD_20R },
+  { 19, 600, TXT_VOD_19S },
+  { 19, 500, TXT_VOD_19M },
+  { 18, 700, TXT_VOD_18B },
+  { 18, 600, TXT_VOD_18S },
+  { 18, 500, TXT_VOD_18M },
+  { 17, 500, TXT_VOD_17M },
+  { 16, 700, TXT_VOD_16B },
+  { 16, 600, TXT_VOD_16S },
+  { 16, 500, TXT_VOD_16M },
+  { 16, 400, TXT_VOD_16R },
+  { 15, 600, TXT_VOD_15S },
+  { 15, 500, TXT_VOD_15M },
+  { 14, 700, TXT_VOD_14B },
+  { 14, 600, TXT_VOD_14S },
+  { 14, 500, TXT_VOD_14M },
+  { 13, 700, TXT_VOD_13B },
+  { 13, 500, TXT_VOD_13M },
+  { 12, 700, TXT_VOD_12B },
+  { 24, 700, TXT_VOD_24B },
+  { 32, 700, TXT_VOD_32B },
+  { 20, 600, TXT_VOD_20S },
+  { 20, 500, TXT_VOD_20M },
+  { 21, 500, TXT_VOD_21M },
+  { 15, 700, TXT_VOD_15B },
+  { 18, 400, TXT_VOD_18R },
+  { 21, 600, TXT_VOD_21S },
+  { 21, 700, TXT_VOD_21B },
+  { 22, 400, TXT_VOD_22R },
+};
+
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  size_t i;
+  for (i = 0; i < sizeof PAPEIS_VOD / sizeof PAPEIS_VOD[0]; i++)
+    if (PAPEIS_VOD[i].corpo == corpo && PAPEIS_VOD[i].peso == peso) return PAPEIS_VOD[i].estilo;
+  return txt_papel(corpo, peso);
+}
 
 TxtEstilo txt_papel(int corpo, int peso) {
   size_t i;
@@ -1106,7 +1215,7 @@ static TTF_Font *importadaDe(TxtFamilia familia, TxtEstilo estilo) {
       }
       if (interfaceImportada[camada][estilo].face) TTF_CloseFont(interfaceImportada[camada][estilo].face);
       TTF_Font *f = TTF_OpenFont(caminho, corpo);
-      if (f && (ESTILOS[estilo].peso == PESO_BOLD || ESTILOS[estilo].peso == PESO_SEMI)) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
+      if (f && pesoBase(ESTILOS[estilo].peso) == PESO_BOLD) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
       interfaceImportada[camada][estilo].face = f;
       interfaceImportada[camada][estilo].corpo = corpo;
       arabeBoldFechar(); fdEsquecer();
@@ -1508,9 +1617,10 @@ static void liberarFamilia(TxtFamilia familia) {
 // aquela família. As dezenas de TTF_Font por tamanho são abertas sobre os
 // mesmos buffers em memória; a TV não relê cada arquivo para cada estilo.
 // Os bytes do peso de um estilo: os tres da familia, a mono/o fino (um
-// arquivo em toda familia) ou o SemiBold/Light da Inter. Sem o arquivo, cai
-// no Regular/Bold da familia; *peso sai com o peso que de fato vale.
-static void bytesDoPeso(TxtFamilia familia, int *peso, const unsigned char **buf, size_t *tam) {
+// arquivo em toda familia), o SemiBold/Light da Display (decisao do dono em
+// 17/12/2026) ou o corte de texto da Inter (VOD). Sem o arquivo, cai no peso
+// da familia; *peso sai com o peso que de fato vale.
+static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t *tam) {
   if (*peso == PESO_SEMI || *peso == PESO_LEVE) {
     int e = *peso == PESO_LEVE;
     if (!extraTentado[familia][e] && caminhoExtra[familia][e][0]) {
@@ -1518,19 +1628,32 @@ static void bytesDoPeso(TxtFamilia familia, int *peso, const unsigned char **buf
       bytesExtra[familia][e] = lerTudo(caminhoExtra[familia][e], &tamExtra[familia][e]);
       if (!bytesExtra[familia][e]) printf("fonte indisponivel: %s\n", caminhoExtra[familia][e]);
     }
-    if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return; }
-    *peso = e ? PESO_REGULAR : PESO_BOLD;
-  } else if (*peso >= PESO_MONO_R) {
+    if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return 1; }
+    *peso = pesoBase(*peso);
+  } else if (*peso >= PESO_MONO_R && *peso <= PESO_FINO) {
     int m = *peso - PESO_MONO_R;
     if (!monoTentada[m]) {
       monoTentada[m] = 1;
       bytesMono[m] = lerTudo(caminhoMono[m], &tamMono[m]);
       if (!bytesMono[m]) printf("fonte mono indisponivel: %s\n", caminhoMono[m]);
     }
-    if (bytesMono[m]) { *buf = bytesMono[m]; *tam = tamMono[m]; return; }
+    if (bytesMono[m]) { *buf = bytesMono[m]; *tam = tamMono[m]; return 1; }
     *peso = m == 1 ? PESO_BOLD : PESO_REGULAR;
+  } else if (*peso >= PESO_TXT_R) {
+    int t = *peso - PESO_TXT_R;
+    if (familia == TXT_FAMILIA_INTER) {
+      if (!textoTentado[t] && caminhoTexto[t][0]) {
+        textoTentado[t] = 1;
+        bytesTexto[t] = lerTudo(caminhoTexto[t], &tamTexto[t]);
+        if (!bytesTexto[t]) printf("fonte Inter de texto indisponivel: %s\n", caminhoTexto[t]);
+      }
+      if (bytesTexto[t]) { *buf = bytesTexto[t]; *tam = tamTexto[t]; return 1; }
+    }
+    *peso = pesoBase(*peso);
   }
-  *buf = bytesPeso[familia][*peso]; *tam = tamPeso[familia][*peso];
+  *buf = bytesPeso[familia][*peso];
+  *tam = tamPeso[familia][*peso];
+  return *buf != NULL;
 }
 
 static int carregarFamilia(TxtFamilia familia) {
@@ -1696,6 +1819,10 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][2], 512, "%sfonts/InterDisplay-Bold.ttf", base);
   snprintf(caminhoExtra[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-SemiBold.ttf", base);
   snprintf(caminhoExtra[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Light.ttf", base);
+  snprintf(caminhoTexto[0], 512, "%sfonts/Inter-Regular.ttf", base);
+  snprintf(caminhoTexto[1], 512, "%sfonts/Inter-Medium.ttf", base);
+  snprintf(caminhoTexto[2], 512, "%sfonts/Inter-SemiBold.ttf", base);
+  snprintf(caminhoTexto[3], 512, "%sfonts/Inter-Bold.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][0], 512, "%sfonts/Montserrat-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][1], 512, "%sfonts/Montserrat-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][2], 512, "%sfonts/Montserrat-Bold.ttf", base);
@@ -1870,6 +1997,7 @@ void txt_encerrar(void) {
   memset(avisoFallback, 0, sizeof avisoFallback);
   memset(caminhoReserva, 0, sizeof caminhoReserva);
   for (int m = 0; m < 3; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
+  for (int t = 0; t < 4; t++) { free(bytesTexto[t]); bytesTexto[t] = NULL; tamTexto[t] = 0; textoTentado[t] = 0; }
   TTF_Quit();
 }
 
@@ -2110,6 +2238,23 @@ static int addonClusterBytes(const char *p) {
   return n;
 }
 
+// #705: os unicos bytes ASCII que abrem uma sequencia de emoji na tabela —
+// os keycaps '#', '*' e '0'..'9', sempre seguidos de U+FE0F U+20E3. Montado
+// da propria emojiKeys para nunca dessincronizar do atlas: todo outro ASCII
+// e descartado sem chamar addonEmoji, e so byte fora do ASCII (ou um desses)
+// paga a decodificacao de olhada e a busca binaria. Antes disto o laço de
+// addonRun chamava addonEmoji em CADA posicao da linha — uma decodificacao
+// de ate EMOJI_MAX_POINTS pontos + busca por caractere, o custo dominante da
+// medicao da folha de fontes com 200+ linhas.
+static char addonEmojiAscii[128];
+static int addonEmojiAsciiPronto;
+static void addonEmojiAsciiMontar(void) {
+  if (addonEmojiAsciiPronto) return;
+  for (size_t i = 0; i < sizeof emojiKeys / sizeof *emojiKeys; i++)
+    if (emojiKeys[i][0] < 128) addonEmojiAscii[emojiKeys[i][0]] = 1;
+  addonEmojiAsciiPronto = 1;
+}
+
 static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
                     char *run, int *emoji, TTF_Font **font) {
   int nb;
@@ -2117,16 +2262,28 @@ static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
   if (*emoji >= 0) { run[0] = 0; return nb; }
   int n = 0, used = 0;
   *font = NULL;
+  addonEmojiAsciiMontar();
+  // #705: para um caractere ASCII isolado fonteDe devolve sempre a MESMA
+  // fonte principal da cascata (o atalho de ASCII puro em fonteDe) — menos em
+  // familia importada, que entra por fonteDeLento antes do atalho. Medir uma
+  // vez por corrida com "A" e comparar ponteiros da exatamente o resultado
+  // que a chamada por caractere daria, sem uma chamada por byte.
+  const int importada = familiaImportada(family);
+  TTF_Font *asciiPrincipal = importada ? NULL : fonteDe(family, style, "A");
   while (p[n] && n < 2040) {
     int k;
-    if (n && addonEmoji(p + n, &k) >= 0) break;
+    unsigned char c0 = (unsigned char)p[n];
+    if (n && (c0 >= 0x80 || addonEmojiAscii[c0]) && addonEmoji(p + n, &k) >= 0) break;
     Uint32 cp = decodifica((const unsigned char *)p + n, &k);
     if (n + k >= 2048) break;
     // Presentation controls belong to the source cluster, with no glyph or
     // advance of their own on SDL_ttf builds without HarfBuzz.
     if (cp == 0xFE0E || cp == 0xFE0F) { n += k; continue; }
-    char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
-    TTF_Font *f = *font && p[n] == ' ' ? *font : fonteDe(family, style, point);
+    TTF_Font *f;
+    if (*font && p[n] == ' ') f = *font;
+    else if (!importada && k == 1 && c0 < 0x80) f = asciiPrincipal;
+    else { char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
+           f = fonteDe(family, style, point); }
     if (*font && f != *font) break;
     *font = f;
     memcpy(run + used, p + n, (size_t)k); used += k; n += k;

@@ -12,7 +12,7 @@ source = Path('src/main.c').read_text()
 start = source.index('  addons_carregar(dirArte);')
 end = source.index('  plugins_iniciar();', start)
 Path(sys.argv[1]).write_text(
-    '#include "addons.h"\n#include "watchstate_envio.h"\n'
+    '#include "addons.h"\n#include "addonevent.h"\n#include "provnota.h"\n#include "watchstate_envio.h"\n'
     'void arranqueAddons(const char *dirArte) {\n' + source[start:end] + '}\n')
 PY
 cc tests/watchstate_envio.c "$work/arranque.c" src/watchstate_envio.c src/watchstate.c src/js.c src/jsw.c -Isrc -std=gnu11 -Wall -Wextra \

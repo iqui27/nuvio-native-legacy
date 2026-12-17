@@ -725,7 +725,7 @@ static void capturarL5Perfis(void) {
   teclaEdit(SDLK_DOWN); /* Jose (nao admin -> pode remover) */
   teclaEdit(SDLK_RETURN); /* ACAO */
   for (int i = 0; i < 30; i++) passoPerfil(1.0f / 60.0f);
-  teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); /* Remover */
+  teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); /* Remover */
   teclaEdit(SDLK_RETURN); /* CONFIRMA */
   for (int i = 0; i < 44; i++) passoPerfil(1.0f / 60.0f);
   quadroPerfil(1.0f / 60.0f);

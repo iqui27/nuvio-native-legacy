@@ -1194,7 +1194,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   float lead = LG_CAIXA(TITLE, LG_LEAD_AUTO);
   float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 2) : 0.0f;
+                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   float h2 = extra2 ? paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
                                 extra2, NV_C_GLASS_MUT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
@@ -1209,7 +1209,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   if (extra1) {
     yy += (float)NV_SP_IN_BADGE;
     yy += paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 2);
+                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 3);
   }
   if (extra2) {
     yy += (float)NV_SP_IN_BADGE;
@@ -1270,12 +1270,40 @@ static void desenharSemServidor(void) {
 }
 
 // --- vistas de estado do QR (ljmO9, pRoie, yRf5i, zUuc6, efx73) -------------
+// A linha da sonda TLS na vista de erro (#737): so faz sentido quando a classe
+// da falha e TLS — a etiqueta "[TLS;" e montada por anexarTransporte (sessao.c)
+// e nao passa por i18n, entao o casamento e estavel. Funcao pura, testada no
+// harness do Fluxo 00 sem gfx.
+static int lgCompSonda(const char *det, const int r3[3], char *out, size_t n) {
+  if (!det || !r3 || !strstr(det, "[TLS;")) return 0;
+  snprintf(out, n, "sonda tls: bundle=%d sistema=%d semca=%d", r3[0], r3[1], r3[2]);
+  return 1;
+}
 static void desenharEstadoQr(LgVista v) {
   const char *icone, *msg;
   int erro = 0, n = 0, i;
   float in = LG_CARTAO_W - 2.0f * LG_PAD, giro = 0.0f, h, x, y, hb;
   GfxRect c;
   static const int ERRO_ALVOS[2] = { QF_RETRY, QF_EMAIL };
+  // O MOTIVO EXATO DA FALHA NA TELA (#737). sessao_erro() existe "para a tela
+  // mostrar" (sessao.h) e nunca era lida: a vista de erro do QR saia so com a
+  // frase generica, e quem nao entra no app nao envia log — o relato chegava
+  // sem o curl/classe que decide a triagem (o #737 e curl 35 no login). Na
+  // falha de TLS a sonda de tres vias (bundle/sistema/semca) fecha o desenho:
+  // ela termina alguns segundos depois do erro e entra sozinha no redesenho,
+  // e uma foto da tela carrega a mesma evidencia do log. extra1/extra2 sao as
+  // linhas de detalhe que blocoEstado ja mede e desenha (a vista sem servidor
+  // usa as duas). Sonar sem TLS na classe nao faz sentido: resultado velho de
+  // uma sonda anterior nunca pinta numa falha de DNS/timeout.
+  const char *extra1 = NULL, *extra2 = NULL;
+  char sondaTxt[96];
+  if (v == LV_ERRO_REDE) {
+    const char *det = sessao_erro();
+    if (det && det[0]) extra1 = det;
+    int r3[3];
+    if (sessao_sonda_tls(r3) && lgCompSonda(det, r3, sondaTxt, sizeof sondaTxt))
+      extra2 = sondaTxt;
+  }
   switch (v) {
     case LV_PEDINDO: icone = "aj_loader-circle"; msg = "Preparando o código…"; n = 1;
       if (!anim_politica_reduzida) giro = pulso * 2.0f;
@@ -1285,7 +1313,7 @@ static void desenharEstadoQr(LgVista v) {
     case LV_EXPIRADO: icone = "aj_timer-off"; msg = "o código expirou"; erro = 1; n = 2; break;
     default: icone = "aj_wifi-off"; msg = "Não consegui falar com o servidor."; erro = 1; n = 2; break;
   }
-  hb = blocoEstado(0, 0, in, icone, erro, msg, NULL, NULL, 0.0f, 0, 0);
+  hb = blocoEstado(0, 0, in, icone, erro, msg, extra1, extra2, 0.0f, 0, 0);
   h = LG_PAD + cabecalho(0, 0, in, NULL, NULL, 0) + LG_GAP + hb +
       (n ? LG_GAP + n * LG_CTA_H + (n - 1) * (float)NV_SP_BUTTONS : 0.0f) + LG_PAD;
   c = cartaoCentrado(LG_CARTAO_W, h);
@@ -1294,7 +1322,7 @@ static void desenharEstadoQr(LgVista v) {
   int vidro = vidroMotion;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, NULL, NULL, 1) + LG_GAP;
-  y += blocoEstado(x, y, in, icone, erro, msg, NULL, NULL, giro, 1, vidro);
+  y += blocoEstado(x, y, in, icone, erro, msg, extra1, extra2, giro, 1, vidro);
   if (!n) return;
   y += LG_GAP;
   for (i = 0; i < n; i++) {

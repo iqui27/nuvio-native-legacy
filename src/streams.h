@@ -241,6 +241,12 @@ void stream_folha_marca(unsigned marca);
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
 // Toda busca nova deve repor o valor, inclusive ao voltar para VOD.
 void stream_folha_canal(int sim);
+// F05 V-19: a folha aberta pelo VOD da guia (geometria BUAiF 760 px sem sala,
+// curvas VM13). Ligar ANTES de stream_folha_abrir; desliga sozinho quando a
+// folha termina de fechar. A guia desenha o veu e o contexto por baixo.
+// `complemento` (ja traduzido, ex. «termina às 21:58») vai depois do ponto.
+void stream_folha_vod(int sim, const char *complemento);
+int stream_folha_vod_ativa(void);
 void stream_canal_enriquecer(Stream *s);
 int stream_folha_recarregar(void);
 // Abertura animada da folha (0..1): o player apaga o OSD por baixo dela.

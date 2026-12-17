@@ -5,6 +5,7 @@
 
 static JsMotor visitante;
 static int respostas;
+static F10FocusAnchor focoAntesPedido;
 static const char pedido[] =
   "{\"t\":\"pedido\",\"quem\":{\"id\":\"guest-req\",\"nome\":\"Beto\",\"av\":\"beto.png\"}}";
 
@@ -30,7 +31,7 @@ static void entregarPedido(void) {
   jsm_receber(&fakeMotor, pedido, uiClock);
   assert(jsm_evento(&fakeMotor, &evento) && evento.tipo == JSV_PEDIDO);
   juntosui_evento(&evento);
-  assert(camada == CAMADA_PEDIDO);
+  assert(f10.camada == F10_CAM_PEDIDO);
   assert(!strcmp(pedidoId, visitante.eu) && !strcmp(pedidoNome, "Beto") && !strcmp(pedidoAv, "beto.png"));
 }
 
@@ -52,7 +53,8 @@ static void iniciarPedido(int lobby) {
     juntosui_sala_abriu();
     keyPress(SDLK_RIGHT);
     keyPress(SDLK_RIGHT);
-    assert(camada == CAMADA_SALA && foco == 2);
+    assert(f10.camada == F10_CAM_SALA);
+    focoAntesPedido = f10.focoSala;
   }
   juntosui_atualizar(uiClock);
   jsm_receber(&visitante, "{\"t\":\"aguardando\"}", uiClock);
@@ -63,12 +65,17 @@ static void iniciarPedido(int lobby) {
 
 static void conferirResposta(JsEvTipo tipo, int lobby) {
   JsEvento evento;
-  assert(juntos_ativo() && lobbyAberto == lobby);
-  assert(camada == (lobby ? CAMADA_SALA : CAMADA_NADA));
-  if (lobby) assert(foco == 2);
+  assert(juntos_ativo() && f10.lobbyAberto == lobby);
+  assert(f10.camada == (lobby ? F10_CAM_SALA : F10_CAM_NADA));
+  if (lobby) {
+    assert(f10.focoSala.valid == focoAntesPedido.valid);
+    assert(f10.focoSala.kind == focoAntesPedido.kind);
+    assert(f10.focoSala.action_id == focoAntesPedido.action_id);
+    assert(!strcmp(f10.focoSala.member_id, focoAntesPedido.member_id));
+  }
   assert(jsm_evento(&visitante, &evento) && evento.tipo == tipo);
   if (tipo == JSV_RECUSADO) assert(!strcmp(evento.k, "anfitriao"));
-  pontAtivarPergunta(0, 0); // Callback do quadro anterior.
+  pontAtivarPedido(0, 0); // Callback do quadro anterior: fora do pedido, nao responde de novo.
   uiClock += 30001;
   juntosui_atualizar(uiClock);
   assert(respostas == 1 && !jsm_evento(&visitante, &evento));
@@ -76,6 +83,7 @@ static void conferirResposta(JsEvTipo tipo, int lobby) {
 
 int main(void) {
   ponteiro_iniciar();
+  ponteiro_teste_relogio(uiClockHook);
   iniciarPedido(1);
   keyPress(SDLK_LEFT);
   keyPress(SDLK_RETURN);
@@ -97,7 +105,7 @@ int main(void) {
   uiClock += 29999;
   entregarPedido(); // Reenvio após reconexão não renova o prazo.
   juntosui_atualizar(uiClock);
-  assert(camada == CAMADA_PEDIDO && respostas == 0);
+  assert(f10.camada == F10_CAM_PEDIDO && respostas == 0);
   juntosui_atualizar(++uiClock);
   conferirResposta(JSV_RECUSADO, 1);
 
@@ -111,7 +119,7 @@ int main(void) {
   mouseMove(100, 100);
   renderFrame();
   mouseClick(100, 100);
-  assert(bgHits == 0 && respostas == 0 && camada == CAMADA_PEDIDO);
+  assert(bgHits == 0 && respostas == 0 && f10.camada == F10_CAM_PEDIDO);
   mouseClick(700, 625);
   conferirResposta(JSV_ACEITO, 1);
 
@@ -127,14 +135,14 @@ int main(void) {
   iniciarPedido(1);
   JsEvento outro = { .tipo = JSV_PEDIDO, .quem = "guest-2", .nome = "Rin" };
   juntosui_evento(&outro);
-  assert(respostas == 1 && camada == CAMADA_PEDIDO && !strcmp(pedidoId, "guest-2"));
+  assert(respostas == 1 && f10.camada == F10_CAM_PEDIDO && !strcmp(pedidoId, "guest-2"));
   assert(foco == 1 && jsm_evento(&visitante, &outro) && outro.tipo == JSV_RECUSADO);
 
   iniciarPedido(1);
   juntosui_sala_fechou();
   uiClock += 30000;
   juntosui_atualizar(uiClock);
-  assert(camada == CAMADA_NADA && respostas == 0);
+  assert(f10.camada == F10_CAM_NADA && respostas == 0);
   puts("PASS: G11 pedido (2 motores, foco seguro, aceite, recusa, Back, prazo, ponteiro, retorno único)");
   return 0;
 }

@@ -109,6 +109,16 @@ int main(void) {
   posicao=1210000;nv_tpk_video_evento(11,1210000,0);passo(1);
   assert(buscaAlvoMs==-1);nv_tpk_video_evento(9,-1,0);passo(1);
   assert(recon.alvo==1210.0);video_parar();
+  // #783: seek do usuario durante a reabertura substitui um EV_PRESO ainda
+  // nao bombeado; o aviso velho nao pode derrubar a sessao de novo.
+  video_definir_reconexao(1);video_tocar("http://test/movie");prontoHost();
+  posicao=1337033;passo(1);nv_tpk_video_evento(9,-1,0);passo(1);
+  stops=paradas;passo(3000);assert(recon.tentativa==1 && !recon.pendente && !pronto);
+  nv_tpk_video_evento(9,-1,0);
+  video_buscar(1347.033);passo(1);
+  assert(paradas==stops && reconBuscarMs==1347033);
+  prontoHost();passo(1);assert(busca==1347033 && paradas==stops);
+  video_parar();
   // P2: watchdog + EV_PRESO no mesmo quadro chamam hParar uma vez so.
   video_definir_reconexao(1);video_tocar("http://test/movie");prontoHost();
   posicao=1337033;passo(1);stops=paradas;

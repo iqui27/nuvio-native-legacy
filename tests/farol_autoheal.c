@@ -12,6 +12,7 @@
 #include "resolverregra.h"
 #include "faroltexto.h"
 #include "fontefalha.h"
+void stream_filtro_atualizar(void) {}
 
 void farol_registrar_acao(int acao) { (void)acao; }
 void farol_registrar_resultado(int acao, int ok) { (void)acao; (void)ok; }

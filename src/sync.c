@@ -75,6 +75,7 @@ extern void sensebyok_esquecer_tudo(void);
 #include "ajustes.h"
 #include "idioma.h"
 #include "segfontes.h"
+#include "introcontrib.h"
 #include "catordem.h"
 #include "catordemcache.h"
 #include "contacache.h"
@@ -85,6 +86,7 @@ extern void sensebyok_esquecer_tudo(void);
 #include "cachearte.h"
 #include "extras.h"
 #include "mdblist_sync.h"
+#include "mdbponte.h"
 #include "arteescolha.h"
 #include "guia.h"
 #include "js.h"
@@ -189,8 +191,8 @@ static char tmdbKey[120], mdbKey[120];
 static int  temTmdb, temMdb;
 // Client ID do Anime-Skip da conta (credential_json.client_id, como o Nuvio TV:
 // ProviderCredentialIds.ANIMESKIP). O ajuste digitado nesta TV vence (segfontes).
-static char animeskipId[96];
-static int  temAnimeskip;
+static char animeskipId[96], introdbKey[128];
+static int  temAnimeskip, temIntrodb;
 static DebridConta debridDoCiclo;
 static int temDebridRem;
 
@@ -810,6 +812,8 @@ static void puxarCredenciais(void) {
   // A resposta do perfil tambem pode remover a chave previamente aplicada.
   mdbKey[0] = 0;
   temMdb = 1;
+  introdbKey[0] = 0;
+  temIntrodb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -838,6 +842,9 @@ static void puxarCredenciais(void) {
     else if (!strcmp(prov, "animeskip")) {
       if (js_texto(cred, cred + strlen(cred), "client_id", animeskipId, sizeof animeskipId))
         temAnimeskip = 1;
+    }
+    else if (!strcmp(prov, "introdb")) {
+      js_texto(cred, cred + strlen(cred), "api_key", introdbKey, sizeof introdbKey);
     }
     else if (!strncmp(prov, "debrid:", 7)) {
       // A chave solta serve para resolver torrent sem url (debrid.c). Quem tem
@@ -1996,6 +2003,7 @@ void sync_passo(unsigned agoraMs) {
   }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
   if (temAnimeskip) { segfontes_animeskip_id_conta(animeskipId); temAnimeskip = 0; }
+  if (temIntrodb)  { introcontrib_definir_introdb_conta(introdbKey); temIntrodb = 0; memset(introdbKey, 0, sizeof introdbKey); }
   if (temMdb) {
     if (perfilDoCicloAtual() && nv_perfil_sessao_travar(sessaoDoCiclo)) {
       unsigned long long ger = mdblist_sync_contexto(usuarioDoCiclo, perfilDoCiclo, sessaoDoCiclo);
@@ -2035,16 +2043,7 @@ void sync_passo(unsigned agoraMs) {
     free(bibBlob); bibBlob = NULL; temBibBlob = 0;
   }
   if (temBibBlob && bibBlob) {
-    int before = contalib_n(), kept = 0;
-    for (int i = 0; i < before; i++) {
-      const ContaLibItem *old = contalib_item(i);
-      for (const char *p = js_raiz_array(bibBlob); p; p = js_prox(js_fim(p))) {
-        char id[24];
-        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && !strcmp(old->id, id)) {
-          kept++; break;
-        }
-      }
-    }
+    int before = contalib_n(), kept = contalib_mantidos_contar(bibBlob);
     int accepted = contalib_ler_biblioteca(bibBlob);
     if (accepted > 0 && bibPullFresco) contapend_podar(cicloInicioMs);
     if (accepted > 0) contalib_aplicar_catalogo();
@@ -2504,6 +2503,9 @@ void sync_trocar_perfil(int antes) {
   int pendente;
   ajustes_edicao_encerrar();   // 2.1: nunca trocar de perfil com a edicao de outro em curso
   if (antes <= 0 || antes == depois) { sync_reaplicar_ajustes(); return; }
+  // A chave de escrita do TheIntroDB pertence ao perfil que saiu. Sem limpar
+  // aqui, ela continuaria valendo na janela ate a credencial do perfil novo.
+  introcontrib_definir_introdb_conta("");
   ajustes_migrar_escopo();   // 2.1: no-op depois da primeira vez; antes de guardar o que sai
   // 1. O QUE SAI. Os valores na memoria ainda sao os dele: a troca acabou de
   //    acontecer e nada foi aplicado desde entao.
@@ -2540,11 +2542,16 @@ void sync_trocar_perfil(int antes) {
   PRONTO_PUBLICAR(estruturaAplicada, 0);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   syncprog_esquecer();
+  // The catalog in memory belongs to the profile that just left. Until the
+  // destination cache/discovery publishes, an empty catalog is safer than
+  // showing rows and embedded credentials of the previous profile.
+  desc_esquecer_catalogo_perfil();
 }
 
 void sync_abrir_sessao(int antes) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   visto_iniciar();
+  mdbponte_iniciar();
   char *c;
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.
@@ -2759,6 +2766,8 @@ void sync_esquecer_usuario(void) {
   memset(tmdbKey, 0, sizeof tmdbKey); temTmdb = 0;
   memset(mdbKey, 0, sizeof mdbKey);   temMdb = 0;
   memset(animeskipId, 0, sizeof animeskipId); temAnimeskip = 0;
+  memset(introdbKey, 0, sizeof introdbKey); temIntrodb = 0;
+  introcontrib_definir_introdb_conta("");
   segfontes_animeskip_id_conta("");
   cVistos = cBiblio = cColecoes = 0;
   temAjustesPerfil = temCatHome = 0;

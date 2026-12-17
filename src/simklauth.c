@@ -140,15 +140,16 @@ int simklauth_token_perfil(int p, char *dst, size_t tam) {
 }
 
 int simklauth_carregar(void) {
-  char *b, *epoca;
+  char *b;
+  const char *epoca = NULL;
   usuarioCopiar(usuarioEstado);
   migrarLegado();
   b = dados_ler(arq(perfil).s);
   if (!b) return 0;
   { char *fim = b + strlen(b);
     while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
-  epoca = strchr(b, '\t');
-  if (epoca) *epoca++ = 0;
+  { char *tab = strchr(b, '\t');
+    if (tab) { *tab++ = 0; epoca = tab; } }
   if (!prov_epoca_valida(epoca)) epoca = "";
   pthread_mutex_lock(&trava);
   if (b[0] && strcmp(b, "!")) {

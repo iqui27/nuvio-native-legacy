@@ -287,7 +287,13 @@ int main(void) {
   valor[AJ_TMDB_IDIOMA] = 7;  assert(!strcmp(ajustes_tmdb_idioma(), "pt-PT"));
   valor[AJ_TMDB_IDIOMA] = 13; assert(!strcmp(ajustes_tmdb_idioma(), "ru-RU"));
   valor[AJ_TMDB_IDIOMA] = 31; assert(!strcmp(ajustes_tmdb_idioma(), "zh-TW"));
+  valor[AJ_TMDB_IDIOMA] = 32; assert(!strcmp(ajustes_tmdb_idioma(), "ar-SA"));
   valor[AJ_TMDB_IDIOMA] = 34; assert(!strcmp(ajustes_tmdb_idioma(), "ca-ES"));
+  valor[AJ_TMDB_IDIOMA] = 0;
+  ajustes_aplicar_blob("{\"features\":{\"tmdb_settings\":{\"tmdb_language\":\"ar\"}}}");
+  assert(valor[AJ_TMDB_IDIOMA] == 32 && !strcmp(ajustes_tmdb_idioma(), "ar-SA"));
+  ajustes_dir(dir);   // a escolha importada da conta sobrevive ao reinicio
+  assert(valor[AJ_TMDB_IDIOMA] == 32 && !strcmp(ajustes_tmdb_idioma(), "ar-SA"));
   valor[AJ_TMDB_IDIOMA] = 0;
 
   // ---- MIGRACAO idiomas-206 (#429) --------------------------------------

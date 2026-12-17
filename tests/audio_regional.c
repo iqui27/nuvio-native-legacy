@@ -188,6 +188,17 @@ int main(void) {
     /* Preferencia generica nao e tocada pelo nome. */
     espera("pref es generica nome ordem", audioesc_escolher_com(tg, 2, NULL, "es", NULL, NULL, NULL), 0);
   }
+  { /* Codigos regionais literais vistos em releases: es-MX conta como a
+     * variante latino-americana; es-ES nao. A preferencia generica continua
+     * neutra entre as duas. */
+    AudioCand mx[2];
+    memset(mx, 0, sizeof mx);
+    mx[0] = (AudioCand){ "es-ES", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    mx[1] = (AudioCand){ "es-MX", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("etiqueta es-MX vence es-419", audioesc_escolher_com(mx, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+    espera("etiqueta es-ES vence es-es", audioesc_escolher_com(mx, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    espera("etiquetas regionais es generica ordem", audioesc_escolher_com(mx, 2, NULL, "es", NULL, NULL, NULL), 0);
+  }
   { /* Portugues: mesmas regras nas duas ordens. Conflito "Brasil / Portugal"
      * e neutro; a pista certa vence neutra anterior. */
     AudioCand pt[3];

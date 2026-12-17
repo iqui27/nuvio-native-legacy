@@ -2,6 +2,7 @@
 // Rede falsa: uma pagina com um titulo de 2099 e um de 2020, outra so de futuros.
 #include <assert.h>
 #include <unistd.h>
+int extras_mdblist_chave(char *dst, unsigned n) { (void)dst; (void)n; return 0; }
 int ajustes_social(void) { return 1; }
 int ajustes_hist_conta(void) { return 1; }
 int ajustes_busca_cinemeta(void) { return 1; }

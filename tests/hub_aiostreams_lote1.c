@@ -297,11 +297,18 @@ static void testMotionContracts(void) {
   rep.type = SDL_KEYDOWN;
   rep.key.keysym.sym = SDLK_DOWN;
   rep.key.repeat = 1;
+  // No harness o relogio e congelado (SDL_GetTicks==0), entao todo repeat e
+  // "dentro de 125ms": perfeito para provar o contrato. O primeiro repeat
+  // sempre passa (e o que estabelece a serie); o segundo, dentro da janela,
+  // nao pode pular fileira. lastRepeatMs nunca semeia aqui porque e 0 — a
+  // semeadura so existe para continuidade com relogio real na TV.
   foco = 0;
-  Uint32 now = SDL_GetTicks();
-  lastRepeatMs = now;
+  hubRepeatReset(&hubRepeat);
+  lastRepeatMs = 0;
   aioui_evento(&rep);
-  assert(foco == 0); // throttled within 125ms
+  assert(foco == 1); // primeiro repeat da serie passa
+  aioui_evento(&rep);
+  assert(foco == 1); // throttled within 125ms
 
   // MV-01 Reduced: instant swap without scroll spring lag
   mockReduced = 1;

@@ -36,6 +36,27 @@ int assrender_bytes_sao_fonte(const void *dados, size_t n) {
          !memcmp(p, "typ1", 4) || !memcmp(p, "ttcf", 4);
 }
 
+int assrender_gravar_arquivo_atomico(const char *caminho, const void *dados, size_t n) {
+  char *tmp;
+  FILE *f;
+  int ok;
+  size_t tam;
+  if (!caminho || !caminho[0] || (!dados && n)) return 0;
+  tam = strlen(caminho);
+  tmp = malloc(tam + 5);
+  if (!tmp) return 0;
+  snprintf(tmp, tam + 5, "%s.tmp", caminho);
+  f = fopen(tmp, "wb");
+  if (!f) { free(tmp); return 0; }
+  ok = fwrite(dados, 1, n, f) == n;
+  if (ok) ok = fflush(f) == 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok && rename(tmp, caminho) != 0) ok = 0;
+  if (!ok) remove(tmp);
+  free(tmp);
+  return ok;
+}
+
 int assrender_ler_pasta_fontes(const char *dir,
                                void (*cb)(const char *nome, const void *dados,
                                           size_t tam, void *u),
@@ -167,10 +188,83 @@ char *assrender_marcar_escrita(const char *txt, int (*eh)(unsigned), const char 
   return out;
 }
 
+/* Undoes assrender_marcar_escrita: removes every `ini` and `fim` (malloc, or
+ * NULL when there is neither). Used to decide a line again after the fonts
+ * change (the user's own font, attached fonts arriving late). */
+char *assrender_desmarcar_escrita(const char *txt, const char *ini, const char *fim) {
+  size_t n = strlen(txt), ni = strlen(ini), nf = strlen(fim), i = 0, o = 0;
+  char *out;
+  if (!strstr(txt, ini) && !strstr(txt, fim)) return NULL;
+  if (!(out = (char *)malloc(n + 1))) return NULL;
+  while (i < n) {
+    if (!strncmp(txt + i, ini, ni)) { i += ni; continue; }
+    if (!strncmp(txt + i, fim, nf)) { i += nf; continue; }
+    out[o++] = txt[i++];
+  }
+  out[o] = 0;
+  return out;
+}
+
+/* Arabic letters drawn with a font libass does not have (community report,
+ * 03/12/2026: boxes in ASS/SSA): libass has no glyph fallback over in-memory
+ * fonts, so a family that is not loaded becomes the default (Inter, no
+ * Arabic). Walks the line with the font in effect: the style's, then each
+ * \fn (empty \fn and bare \r go back to the style's; \rName asks
+ * `fonte_estilo` for that style's font). 1 = some Arabic letter is under a
+ * family `tem` does not know. */
+int assrender_arabe_sem_fonte(const char *txt, const char *estilo,
+                              const char *(*fonte_estilo)(const char *nome, void *u), void *uEstilo,
+                              int (*tem)(const char *familia, void *u), void *u) {
+  const unsigned char *p = (const unsigned char *)txt;
+  size_t n = strlen(txt), i = 0;
+  char atual[256];
+  int temAtual = -1, l;
+  snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
+  while (i < n) {
+    if (txt[i] == '{') {
+      const char *fimBloco = memchr(txt + i, '}', n - i);
+      size_t j = i + 1, fb = fimBloco ? (size_t)(fimBloco - txt) : n;
+      while (j < fb) {
+        if (txt[j] == '\\' && j + 2 < fb && txt[j + 1] == 'f' && txt[j + 2] == 'n') {
+          size_t a = j + 3, b = a;
+          while (b < fb && txt[b] != '\\') b++;
+          if (b > a) { size_t k = b - a < sizeof atual - 1 ? b - a : sizeof atual - 1; memcpy(atual, txt + a, k); atual[k] = 0; }
+          else snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
+          temAtual = -1; j = b; continue;
+        }
+        if (txt[j] == '\\' && j + 1 < fb && txt[j + 1] == 'r') {
+          size_t a = j + 2, b = a;
+          while (b < fb && txt[b] != '\\') b++;
+          if (b == fb) while (b > a && (txt[b - 1] == ' ' || txt[b - 1] == '\t')) b--;
+          if (b > a) {
+            char nome[160]; size_t k = b - a < sizeof nome - 1 ? b - a : sizeof nome - 1;
+            const char *f = NULL;
+            memcpy(nome, txt + a, k); nome[k] = 0;
+            if (fonte_estilo) f = fonte_estilo(nome, uEstilo);
+            /* libass: an unknown \rName falls back to the event's own style. */
+            snprintf(atual, sizeof atual, "%s", f ? f : estilo ? estilo : "");
+          } else snprintf(atual, sizeof atual, "%s", estilo ? estilo : "");
+          temAtual = -1; j = b; continue;
+        }
+        j++;
+      }
+      i = fimBloco ? fb + 1 : n;
+      continue;
+    }
+    if (assrender_eh_arabe(ass_cp_utf8(p + i, n - i, &l))) {
+      if (temAtual < 0) temAtual = atual[0] && tem(atual, u) ? 1 : 0;
+      if (!temAtual) return 1;
+    }
+    i += (size_t)l;
+  }
+  return 0;
+}
+
 #ifdef NV_ASS_LIBASS
 #include <SDL2/SDL.h>
 #include <ass/ass.h>
 #include "asssinais.h"
+#include "fontefamilias.h"
 #include "assperf.h"
 /* Guards (25/11/2026, LG/Android port): ASS_NOVO (assperf.h) is the new
  * engine and everything it does, on every platform that turns it on (.tpk,
@@ -561,6 +655,22 @@ typedef struct { char nome[96]; size_t tam; unsigned long long amostra; } AssFon
 #define ASS_FONTES_TETO_BYTES (96u * 1024u * 1024u)
 static AssFonteVista assFontesVistas[ASS_FONTES_MAX];
 static int assNFontesVistas;
+/* For the Arabic rule (assrender_arabe_sem_fonte): every name libass can find
+ * an attached font (or the user's own font) by, the same name matching as
+ * fontselect (fontefamilias.h), but ONLY fonts that really have Arabic
+ * letters (alef in their cmap). A loaded font without Arabic draws boxes
+ * just like a missing one, so it counts as missing: Noto Naskh fills in.
+ * Emptied with the fonts (ass_clear_fonts). assFamLocal empty while the
+ * user's font is active = that font has no Arabic. */
+static FonteFamilias assFamAnexadas, assFamLocal;
+static void ass_fam_nome(const char *nome, void *u) { fontefam_por((FonteFamilias *)u, nome, strlen(nome)); }
+static void ass_fam_juntar(FonteFamilias *s, const void *dados, size_t n) {
+  fontefam_nomes_com((const unsigned char *)dados, n, 0x0627, ass_fam_nome, s);
+}
+static int ass_fam_tem(const char *familia, void *u) {
+  (void)u;
+  return fontefam_tem(&assFamAnexadas, familia) || fontefam_tem(&assFamLocal, familia);
+}
 static size_t assBytesFontesVistas;
 static char assFallbackFont[768], assFonteLocal[768];
 static int assFonteRegistrada;
@@ -704,7 +814,9 @@ static void ass_aplicar_fontes_locked(void) {
 // font cache path; a full current batch lets us restore attachment precedence.
 static void ass_fontes_reconstruir_locked(const unsigned char *selecionada, size_t n) {
   ass_clear_fonts(assLib);
+  fontefam_liberar(&assFamLocal); fontefam_liberar(&assFamAnexadas);
   if (selecionada) ass_add_font(assLib, assFonteLocal, (const char *)selecionada, (int)n);
+  if (selecionada) ass_fam_juntar(&assFamLocal, selecionada, n);
   assFonteRegistrada = selecionada != NULL;
   ass_fonte_espelho_locked();
   ass_carregar_pasta_locked();
@@ -712,6 +824,7 @@ static void ass_fontes_reconstruir_locked(const unsigned char *selecionada, size
   for (int i = 0; i < assNFontesAtuais; i++) {
     const AssFonteAtual *f = &assFontesAtuais[i];
     ass_add_font(assLib, f->nome, (const char *)f->dados, (int)f->tam);
+    ass_fam_juntar(&assFamAnexadas, f->dados, f->tam);
     AssFonteVista *v = &assFontesVistas[assNFontesVistas++];
     snprintf(v->nome, sizeof v->nome, "%.95s", f->nome);
     v->tam = f->tam; v->amostra = ass_amostra_fonte(f->dados, f->tam);
@@ -818,7 +931,8 @@ static void ass_iniciar_locked(int sistema) {
   snprintf(assPastaFontes, sizeof assPastaFontes, "%s", fontDir);
   if (assFonteLocal[0]) {
     size_t n; unsigned char *b = ass_fonte_local_ler(assFonteLocal, &n);
-    if (b) { ass_add_font(assLib, assFonteLocal, (const char *)b, (int)n); assFonteRegistrada = 1; }
+    fontefam_liberar(&assFamLocal);
+    if (b) { ass_add_font(assLib, assFonteLocal, (const char *)b, (int)n); assFonteRegistrada = 1; ass_fam_juntar(&assFamLocal, b, n); }
     else assFonteRegistrada = 0;
     free(b);
     ass_fonte_espelho_locked();
@@ -827,6 +941,7 @@ static void ass_iniciar_locked(int sistema) {
   snprintf(assFallbackFont, sizeof assFallbackFont, "%s", fallbackFont);
   ass_aplicar_fontes_locked();
   assNFontesVistas = 0; assBytesFontesVistas = 0;
+  fontefam_liberar(&assFamAnexadas);   /* a new library: no attached font yet */
   ass_set_cache_limits(assRenderer, 0, 96);   /* 22/11: RAM has headroom (owner); was 32 */
   assFrameW = 1920; assFrameH = 1080;
   ass_set_frame_size(assRenderer, assFrameW, assFrameH);
@@ -982,22 +1097,68 @@ static void ass_trilha_marcar(ASS_Track *t, int de, char *(*marcar)(const char *
 static char *ass_marcar_hebraico(const char *txt) {
   return assrender_marcar_escrita(txt, assrender_eh_hebraico, "{\\fnNoto Sans Hebrew}", "{\\fn}");
 }
-/* Naskh's tall metrics: the same 1.5x as plainass.c, undone after the run. */
+/* Naskh's tall metrics: the same 1.5x as plainass.c, undone after the run.
+ * "nv" before the first tag is ignored by libass (text in a block outside a
+ * tag) and makes the marks ours: removing them before deciding a line again
+ * (ass_trilha_arabe) must not also remove a file's own {\fn\fscx100\fscy100}.
+ * Sem peso na marcacao (#637): o \b do autor e o negrito do ajuste mandam. */
+#define ASS_ARABE_INI "{nv\\fnNoto Naskh Arabic\\fscx150\\fscy150}"
+#define ASS_ARABE_FIM "{nv\\fn\\fscx100\\fscy100}"
 static char *ass_marcar_arabe(const char *txt) {
-  /* Sem peso na marcacao (#637): o \b do autor e o negrito do ajuste (via
-   * estilo) e que mandam — forçar \b1 aqui fazia o ajuste nao valer nada
-   * para o arabe. */
-  return assrender_marcar_escrita(txt, assrender_eh_arabe, "{\\fnNoto Naskh Arabic\\fscx150\\fscy150}",
-                                  "{\\fn\\fscx100\\fscy100}");
+  return assrender_marcar_escrita(txt, assrender_eh_arabe, ASS_ARABE_INI, ASS_ARABE_FIM);
 }
+/* \rName resolver for ass_trilha_arabe: the user's style pick wins because
+ * ass_plain_style_locked applies it to every authored style; otherwise use
+ * the original authored style when available. */
+static const char *ass_fonte_estilo_nome(const char *nome, void *u) {
+  ASS_Track *t = (ASS_Track *)u;
+  int i;
+  if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) return plainApl.font;
+  if (authoredStyles) {
+    for (i = authoredStyleCount - 1; i >= 0; i--)
+      if (authoredStyles[i].Name && !strcmp(authoredStyles[i].Name, nome)) return authoredStyles[i].FontName;
+  }
+  for (i = t->n_styles - 1; i >= 0; i--)
+    if (t->styles[i].Name && !strcmp(t->styles[i].Name, nome)) return t->styles[i].FontName;
+  return NULL;
+}
+
 /* Authored ASS (not the plain RTL document, which picks its fonts itself).
- * Arabic only when the file attaches no font: an attached one is how fansubs
- * bring their Arabic face, and its styling wins. */
+ * Arabic: per line, only when its Arabic letters ask for a font that is not
+ * loaded (community report 03/12/2026: boxes). An attached or user font the
+ * line names is how fansubs bring their Arabic face, and its styling wins;
+ * anything else would fall to Inter, which has no Arabic. Before, a file
+ * with ANY attached font was never marked, so a style naming a font the file
+ * does not carry (or an add-on .ass over an MKV with fonts) showed boxes.
+ * "Loaded" means loaded WITH Arabic letters (ass_fam_juntar). The user's own
+ * font replaces every style's font only through player.c's PLAIN_ASS_FONT
+ * override; merely registering the file must not hide the authored style.
+ * A font picked in Subtitles > Style replaces them the same way (the bundled
+ * families have no Arabic, so Noto Naskh). Each call first removes this
+ * rule's own marks, so a line can be decided again when the fonts change
+ * (ass_trilha_arabe_refazer_locked). */
+static void ass_trilha_arabe(ASS_Track *t, int de) {
+  int i;
+  for (i = de; i < t->n_events; i++) {
+    ASS_Event *e = &t->events[i];
+    const char *estilo = NULL;
+    char *novo;
+    if (!e->Text) continue;
+    if ((novo = assrender_desmarcar_escrita(e->Text, ASS_ARABE_INI, ASS_ARABE_FIM))) { free(e->Text); e->Text = novo; }
+    if (plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT)) estilo = plainApl.font;
+    else if (e->Style >= 0 && e->Style < authoredStyleCount && authoredStyles) estilo = authoredStyles[e->Style].FontName;
+    else if (e->Style >= 0 && e->Style < t->n_styles) estilo = t->styles[e->Style].FontName;
+    if (!assrender_arabe_sem_fonte(e->Text, estilo, ass_fonte_estilo_nome, t, ass_fam_tem, NULL)) continue;
+    if (!(novo = ass_marcar_arabe(e->Text))) continue;
+    free(e->Text); e->Text = novo;
+  }
+}
+static int ass_trilha_arabe_refazer_locked(void);
 static void ass_trilha_escritas(ASS_Track *t, int de, int simples) {
   if (assVistoThai) ass_trilha_marcar(t, de, assrender_marcar_tailandes);
   if (simples) return;
   if (assVistoHebraico) ass_trilha_marcar(t, de, ass_marcar_hebraico);
-  if (assVistoNaskh && !assNFontesAtuais) ass_trilha_marcar(t, de, ass_marcar_arabe);
+  if (assVistoNaskh) ass_trilha_arabe(t, de);
 }
 
 /* The user's Border on a libass Style (owner 14/11/2026, ring 16/11/2026).
@@ -1078,7 +1239,12 @@ static void ass_plain_style_locked(const PlainAssStyle *p) {
     /* Flush cached event layout after an explicit style change or reset. */
     ass_set_selective_style_override_enabled(assRenderer, ASS_OVERRIDE_BIT_MARGINS);
     ass_set_selective_style_override_enabled(assRenderer, 0);
-    plainApl = *p; plainAplValido = 1; assTrackStyleVer++;
+    { const char *fa = plainAplValido && (plainApl.overrides & PLAIN_ASS_FONT) ? plainApl.font : NULL;
+      const char *fb = p->overrides & PLAIN_ASS_FONT ? p->font : NULL;
+      int fonteMudou = (!fa != !fb) || (fa && fb && strcmp(fa, fb));
+      plainApl = *p; plainAplValido = 1; assTrackStyleVer++;
+      /* The style font changed: decide each Arabic line again. */
+      if (fonteMudou) ass_trilha_arabe_refazer_locked(); }
     return;
   }
   s = &assTrack->styles[assTrack->default_style];
@@ -4187,8 +4353,8 @@ int assrender_carregar(const char *corpo, size_t tamanho, unsigned geracao) {
 static void ass_garantir_naskh(void) {
   static int pronto, tentativas;
   const char *arte = getenv("NUVIO_TPK_ARTE"), *v;
-  char caminho[700], pasta[640], url[320], tmp[720];
-  char *buf; long n = 0; FILE *f;
+  char caminho[700], pasta[640], url[320];
+  char *buf; long n = 0;
   if (pronto || tentativas >= 1) return;
   if (arte && arte[0]) {
     snprintf(caminho, sizeof caminho, "%s/../fonts/NotoNaskhArabic-Regular.ttf", arte);
@@ -4208,23 +4374,16 @@ static void ass_garantir_naskh(void) {
       fprintf(stderr, "[libass] NotoNaskhArabic-Regular nao veio da tag v%s (%ld bytes)\n", NV_VERSAO, buf ? n : -1L);
       free(buf); goto falhou;
     }
-    snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-    f = fopen(tmp, "wb");
-    if (!f || fwrite(buf, 1, (size_t)n, f) != (size_t)n) { if (f) fclose(f); free(buf); remove(tmp); goto falhou; }
-    fclose(f); free(buf);
-    if (rename(tmp, caminho) != 0) { remove(tmp); goto falhou; }
+    if (!assrender_gravar_arquivo_atomico(caminho, buf, (size_t)n)) { free(buf); goto falhou; }
+    free(buf);
     fprintf(stderr, "[libass] NotoNaskhArabic-Regular baixada da tag v%s (%ld bytes)\n", NV_VERSAO, n);
     /* Negrito real (#335), de cortesia: sem ele o libass cai no "sem negrito"
      * para trilhas com arabe, que e o comportamento antigo seguro. */
     snprintf(url, sizeof url, "https://raw.githubusercontent.com/iqui27/nuvio-native-legacy/v%s/deploy/app/fonts/NotoNaskhArabic-Bold.ttf", AT_FONTE_TAG);
     snprintf(caminho, sizeof caminho, "%s/NotoNaskhArabic-Bold.ttf", pasta);
     buf = rede_baixar_bin(url, 20, &n);
-    if (buf && n > 100000 && n < 400000 && assrender_bytes_sao_fonte((const unsigned char *)buf, 4)) {
-      snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-      f = fopen(tmp, "wb");
-      if (f && fwrite(buf, 1, (size_t)n, f) == (size_t)n) { fclose(f); if (rename(tmp, caminho)) remove(tmp); }
-      else { if (f) fclose(f); remove(tmp); }
-    }
+    if (buf && n > 100000 && n < 400000 && assrender_bytes_sao_fonte((const unsigned char *)buf, 4))
+      assrender_gravar_arquivo_atomico(caminho, buf, (size_t)n);
     free(buf);
   }
   pronto = 1;
@@ -4246,6 +4405,18 @@ falhou:
 }
 #endif
 
+/* The fonts changed with an authored track loaded (the user's own font, or
+ * attached fonts arriving late): decide each Arabic line again (Noto Naskh
+ * on or off) and drop the images drawn with the old choice. assTrava held. */
+static int ass_trilha_arabe_refazer_locked(void) {
+  if (!assTrack || !assVistoNaskh || __atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE)) return 0;
+  ass_trilha_arabe(assTrack, 0);
+  ass_rigid_free_ctx_locked();
+  ass_rigid_clear();
+  assTrackStyleVer++;
+  return 1;
+}
+
 int assrender_fonte_local_transacao(const char *caminho, int (*confirmar)(void *), void *u) {
   if (!caminho) caminho = "";
   if (strlen(caminho) >= sizeof assFonteLocal) return 0;
@@ -4260,7 +4431,7 @@ int assrender_fonte_local_transacao(const char *caminho, int (*confirmar)(void *
   if (confirmar && !confirmar(u)) { free(b); pthread_mutex_unlock(&assTrava); return 0; }
   if (mudou) {
     snprintf(assFonteLocal, sizeof assFonteLocal, "%s", caminho);
-    if (assLib) ass_fontes_reconstruir_locked(b, n);
+    if (assLib) { ass_fontes_reconstruir_locked(b, n); ass_trilha_arabe_refazer_locked(); }
     else assFonteRegistrada = 0;
     ass_fonte_espelho_locked();
   }
@@ -4478,6 +4649,7 @@ int assrender_adicionar_fonte(const char *nome, const void *dados, size_t tamanh
       if (assNFontesVistas >= ASS_FONTES_MAX ||
           assBytesFontesVistas + tamanho > ASS_FONTES_TETO_BYTES) {
         ass_clear_fonts(assLib);
+        fontefam_liberar(&assFamAnexadas); fontefam_liberar(&assFamLocal);
         // ass_clear_fonts removes every memory face, including the imported
         // device-local selection. Restore it before attachments and system
         // fonts so the selection keeps the same precedence after rollover.
@@ -4485,6 +4657,7 @@ int assrender_adicionar_fonte(const char *nome, const void *dados, size_t tamanh
           size_t localN = 0;
           unsigned char *local = ass_fonte_local_ler(assFonteLocal, &localN);
           if (local) ass_add_font(assLib, assFonteLocal, (const char *)local, (int)localN);
+          if (local) ass_fam_juntar(&assFamLocal, local, localN);
           assFonteRegistrada = local != NULL;
           free(local);
         } else assFonteRegistrada = 0;
@@ -4494,6 +4667,7 @@ int assrender_adicionar_fonte(const char *nome, const void *dados, size_t tamanh
         assNFontesVistas = 0; assBytesFontesVistas = 0;
       }
       ass_add_font(assLib, nome, (const char *)dados, (int)tamanho);
+      ass_fam_juntar(&assFamAnexadas, dados, tamanho);
       assFonteNovaTarde = 1;
       { AssFonteVista *v = &assFontesVistas[assNFontesVistas++];
         snprintf(v->nome, sizeof v->nome, "%s", nome);

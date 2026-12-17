@@ -375,6 +375,9 @@ int  cat_blocos_aposentados(void);
 void cat_dir_gravacao(const char *dir);
 
 int cat_indice_por_imdb(const char *imdb);
+// Lote equivalente a chamar cat_indice_por_imdb para cada id, na mesma ordem.
+// Devolve quantos foram encontrados e preenche `saida` com indice ou -1.
+int cat_indices_por_imdb_lote(const char *const *ids, int qtd, int *saida);
 int cat_completar_ficha(int i, const CatItem *c);
 // Copia independente por id base + tipo, sob a trava dos publicadores.
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
@@ -439,9 +442,14 @@ int cat_mesclar_listas(const CatItem *v, int qtd);
 // Update effective-source membership on every copy of the indexed title.
 // Keep unrelated remote sources; items without an ID update only this index.
 void cat_definir_na_lista(int i, int naLista);
+// Lote equivalente a cat_indice_por_imdb + cat_definir_na_lista por id, sob
+// uma so trava de publicacao. `primeiros` (opcional) recebe o indice ou -1.
+int  cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros);
 void cat_remover_conta(const char *imdb);
 // naLista=1 e acende o bit `fonte` (CAT_FONTE_*) do item i.
 void cat_marcar_fonte(int i, int fonte);
+// Lote equivalente a cat_indice_por_imdb + cat_marcar_fonte por id.
+int  cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros);
 // Idem em todas as copias do titulo; devolve quantas mudaram.
 int  cat_marcar_fonte_imdb(const char *imdb, int fonte);
 // Por TITULO, em todas as copias do catalogo (ver catalogo.c).
@@ -504,7 +512,16 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
 // So a MEMORIA do item (barra, minutos restantes, episodio em andamento), sem
 // tocar em arquivo. E o que o sync usa para o que veio da conta — a decisao de
 // gravar ou nao ja foi tomada em progresso.c.
+typedef struct {
+  const char *imdb, *tipo;
+  double posSeg, durSeg;
+  int temporada, episodio;
+} CatProgressoAplicacao;
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio);
+// Resolve id+tipo e aplica cada evento na ordem do lote, sob uma trava atomica.
+// Devolve quantos ids foram encontrados no catalogo (mesmo com duracao invalida,
+// como na contagem antiga de syncprog).
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd);
 
 // O item passa a apontar para outro episodio, sem mexer em progresso. Pos-play
 // usa ao pular para o proximo: e dele que sai o rotulo do player.
@@ -668,6 +685,9 @@ int cat_elenco_tmdb(int indice, const char *imdb, const char *tipo,
 
 // Substitui UM item, preservando o resto. Usado quando o detalhe abre e traz
 // elenco, direcao e temporadas que o catalogo da fileira nao tinha.
+// Atualiza retomadoMs/progresso de `indice` somente se ele ainda for o titulo
+// `imdb` e a retomada recebida for mais nova. 1 = escreveu.
+int cat_propagar_retomada(int indice, const char *imdb, long long retomadoMs, int progresso);
 void cat_atualizar_item(int indice, const CatItem *novo);
 // O mesmo, mas as abas de temporada (temporadas/nTemporadas) ficam as que o item
 // JA tem, lidas sob a trava. Para a cauda de enriquecimento (elenco, arte) do

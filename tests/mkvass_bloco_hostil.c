@@ -4,6 +4,9 @@
 // corpo (16 MB), o ponto e dado como desistido e a colheita fecha.
 // (base: tests/mkvass_tracks_grande.c)
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "legenda.h"
 #include "dados.h"
 #include <assert.h>

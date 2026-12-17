@@ -66,6 +66,10 @@ const char *rede_ultimo_erro(void) { return ""; }
 // aio path goes through rede_pedir (post-6f0f6c5); bridge it to the URL
 // fixture. aio_resultados parses the payload; autoplay only counts calls.
 #include "rede.h"
+
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
 #include "aiostreams.h"
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   memset(r, 0, sizeof *r);

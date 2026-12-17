@@ -6,6 +6,9 @@
 const char *i18n(const char *text) { return text; }
 #include <stdio.h>
 #include <string.h>
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 
 char *rede_baixar(const char *url, int segundos) {
   (void)url; (void)segundos; return NULL;

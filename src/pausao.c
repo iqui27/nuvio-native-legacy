@@ -197,6 +197,12 @@ float pausao_anim_desloc(void)   { return pausaoReduzido() ? 0.0f : (1.0f - anim
 int   pausao_ambiente_ativo(void){ return ambAlfa > 0.5f; }
 int   pausao_com_indice(void)    { return comManual >= 0 ? comManual : comAtualVisivel; }
 
+#ifdef NV_SHOT_HOOKS
+float pausao_shot_anim(void)     { return pausao_anim_alfa(); }
+float pausao_shot_sobe(void)     { return pausao_anim_desloc(); }
+int   pausao_shot_acao(void)     { return pausao_foco_acao_idx(); }
+#endif
+
 void pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
                                  int temAmbiente, int nCom) {
   nAcoes = 0;
@@ -634,7 +640,7 @@ typedef struct {
 // Desenha a Linha Nuvio Sense D6 (uDcOk, 728 x 56 px): mantem superficie em
 // repouso (Vidro/Solido, zero hex literal), eleva brilho/aurora e escala 1.025
 // ao redor do centro no foco.
-static void desenharLinhaSense(float x, float y, float w, float a) {
+static void desenharLinhaSense(float x, float y, float w, float a, const PausaoCena *cena) {
   float f = senseFocoA;
   float esc = 1.0f + 0.025f * f;
   float sw = w * esc, sh = PAUSAO_SENSE_H * esc;
@@ -643,9 +649,22 @@ static void desenharLinhaSense(float x, float y, float w, float a) {
   int vid = ajustes_vidro();
   float orbX, orbY;
   GfxRect orb;
-  const char *msg = senseTexto[0] ? senseTexto : i18n("Diagnóstico do Nuvio Sense");
+  char engBuf[160];
+  const char *msg;
+  int alerta = senseAlerta;
   TxtLinha lNome, lMsg;
   float tx, maxMsgW;
+
+  if (senseTexto[0]) {
+    msg = senseTexto;
+  } else if (cena && cena->engasgos >= 2) {
+    snprintf(engBuf, sizeof engBuf, i18n("A reprodução engasgou %d vezes em %d minutos"),
+             cena->engasgos, cena->engasgosMin > 0 ? cena->engasgosMin : 2);
+    msg = engBuf;
+    alerta = 1;
+  } else {
+    msg = i18n("Diagnóstico do Nuvio Sense");
+  }
 
   if (a <= 0.004f) return;
 
@@ -694,7 +713,7 @@ static void desenharLinhaSense(float x, float y, float w, float a) {
 
   // Ponto de estado (NV_C_AMBER / token warn).
   { float dotD = 6.0f;
-    float glowA = senseAlerta ? 0.60f : 0.35f;
+    float glowA = alerta ? 0.60f : 0.35f;
     gfx_rect((GfxRect){ tx - 4.0f, cy - dotD * 0.5f - 4.0f, dotD + 8.0f, dotD + 8.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_AMBER), glowA * a);
     gfx_cor((GfxRect){ tx, cy - dotD * 0.5f, dotD, dotD }, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
@@ -1075,7 +1094,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
     // Linha Nuvio Sense D6 (uDcOk, 728 px, h = 56 px) abaixo da sinopse.
     y += 20.0f;
-    desenharLinhaSense(PAUSAO_X, y, senseW, panelA); }
+    desenharLinhaSense(PAUSAO_X, y, senseW, panelA, cena); }
 
   // --- COLUNA DIREITA (x1040..1824): Comentario Trakt + Elenco ---------------
   if (duasColunas && (nCom > 0 || temCast)) {
@@ -1175,11 +1194,15 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   // --- BARRA O6ZZHA (x96..1824, acima das acoes, sem foco no P3) -------------
   if (cena && cena->dur > 0.0f) {
     float yBarra = PAUSAO_BARRA_Y + sobe;
-    plrui_barra(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
-                cena->pos / cena->dur, 0.0f, 0, NULL, 0, panelA);
-    if (cena->marcas && cena->nMarcas > 0)
-      plrui_barra_marcas(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
-                         0, cena->marcas, cena->nMarcas, panelA);
+    if (cena->barra) {
+      cena->barra(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X, panelA);
+    } else {
+      plrui_barra(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
+                  cena->pos / cena->dur, 0.0f, 0, NULL, 0, panelA);
+      if (cena->marcas && cena->nMarcas > 0)
+        plrui_barra_marcas(PAUSAO_X, yBarra, NV_TELA_W - 2.0f * PAUSAO_X,
+                           0, cena->marcas, cena->nMarcas, panelA);
+    }
   }
 
   // --- FILEIRA DE 5 ACOES IXmfO (48 px, rotulo SO no foco, repouso disco transparente) ---

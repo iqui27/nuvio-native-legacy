@@ -185,11 +185,13 @@ static void irParaCamada(int camada) {
   if (camada == ACOES) return;
   if (camada == COR) {
     tecla(SDLK_DOWN);
+    tecla(SDLK_DOWN);
     tecla(SDLK_RETURN);
     assentar();
     editorAberto(COR);
     return;
   }
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);

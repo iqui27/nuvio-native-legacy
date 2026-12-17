@@ -352,7 +352,16 @@ static char *consultar(const char *srv, const char *user, const char *password,
     return r;
   }
 #endif
-  r = rede_baixar_st_retry(url, prazo, NULL, &st, background?&metadata_retry:&retryAfterUltimo);
+  // UA DE PLAYER NO CAMINHO DIRETO (#995). O proxy da Samsung ja fala com o
+  // painel como VLC/3.0.20 (servidor/recomendacoes/src/xtream.js) porque ha
+  // painel — e a frente Cloudflare de varios — que responde 403/pagina HTML
+  // a UA desconhecido de bot. O caminho direto saia com o "Nuvio/1.0 (webOS)"
+  // da opcoesComuns: mesmo painel, mesma conta, a Samsung (proxy) listava e o
+  // Android/webOS (direto) recebia pagina de WAF e a TV ao vivo ficava
+  // carregando para sempre. Um User-Agent em cabecalho explicito substitui o
+  // OPT_USERAGENT no pedido (regra da libcurl).
+  static const char *const uaPainel[] = { "User-Agent: VLC/3.0.20 LibVLC/3.0.20", NULL };
+  r = rede_baixar_st_retry(url, prazo, uaPainel, &st, background?&metadata_retry:&retryAfterUltimo);
   pthread_mutex_unlock(network_lock);
   if (!nv_perfil_sessao_atual(sessao)) { free(r); return NULL; }
   if (status) *status = st;

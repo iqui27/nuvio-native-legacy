@@ -8,6 +8,9 @@
 //   - nenhum Range maior que um pedaco (o Cues nunca inteiro na memoria);
 //   - o Cues lido uma vez so (os bytes pedidos dele = o tamanho dele).
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "legenda.h"
 #include "dados.h"
 #include <assert.h>

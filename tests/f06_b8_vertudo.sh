@@ -11,7 +11,7 @@ if [ -d /usr/include/SDL2 ]; then
 elif command -v sdl2-config >/dev/null 2>&1; then
   SDL_INC="$(sdl2-config --cflags)"
 fi
-FLAGS=(-std=c11 -D_DEFAULT_SOURCE -DNV_LINUX_DESKTOP -Wall -Wextra -Werror -O1 -g -Isrc)
+FLAGS=(-std=c11 -D_DEFAULT_SOURCE -DNV_LINUX_DESKTOP -Wall -Wextra -Werror -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
 if "$CC" --version 2>/dev/null | grep -qiE '(gcc|free software foundation)'; then
   FLAGS+=(-Wno-format-truncation -Wno-maybe-uninitialized)
 fi

@@ -295,6 +295,50 @@ typedef enum {
   TXT_CB_22B,       // rotulos da regua da carreira ($txt-label)          22/600
   TXT_CB_28S,       // Seguir e Cacar no cabecalho da pessoa              28/600
   TXT_CB_28X,       // linha do episodio, faixa atual ($txt-title-weight) 28/700
+  // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
+  // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
+  // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
+  // sinopse quebrava em outro lugar. Estes papeis, so por txt_papel_vod,
+  // abrem fonts/Inter-*.ttf (com o SemiBold real do 600); o resto do app
+  // segue na Display. A capsula do relogio D21 (lib inTkf), que o VOD
+  // divide com a Grade, tambem desenha neles. No FIM do enum, pela mesma regra.
+  TXT_VOD_60B,
+  TXT_VOD_58B,
+  TXT_VOD_28B,
+  TXT_VOD_26B,
+  TXT_VOD_22B,
+  TXT_VOD_22S,
+  TXT_VOD_22M,
+  TXT_VOD_21R,
+  TXT_VOD_20R,
+  TXT_VOD_19S,
+  TXT_VOD_19M,
+  TXT_VOD_18B,
+  TXT_VOD_18S,
+  TXT_VOD_18M,
+  TXT_VOD_17M,
+  TXT_VOD_16B,
+  TXT_VOD_16S,
+  TXT_VOD_16M,
+  TXT_VOD_16R,
+  TXT_VOD_15S,
+  TXT_VOD_15M,
+  TXT_VOD_14B,
+  TXT_VOD_14S,
+  TXT_VOD_14M,
+  TXT_VOD_13B,
+  TXT_VOD_13M,
+  TXT_VOD_12B,
+  TXT_VOD_24B,
+  TXT_VOD_32B,
+  TXT_VOD_20S,
+  TXT_VOD_20M,
+  TXT_VOD_21M,
+  TXT_VOD_15B,
+  TXT_VOD_18R,
+  TXT_VOD_21S,
+  TXT_VOD_21B,
+  TXT_VOD_22R,
   TXT_NFONTES
 } TxtEstilo;
 
@@ -340,6 +384,9 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso);
 // O estilo de um papel do Pencil pelo corpo e peso do token (NV_TXT_*_SIZE,
 // NV_TXT_*_WEIGHT). Par que nao e papel: TXT_PAPEL_BODY.
 TxtEstilo txt_papel(int corpo, int peso);
+// O papel do VOD palco aberto (Fluxo 05 Lote 6) no corte de texto da Inter.
+// Par que o VOD nao usa: o txt_papel do resto do app.
+TxtEstilo txt_papel_vod(int corpo, int peso);
 // Que fonte desenharia a linha `s` no estilo dado, em texto ("principal",
 // "inter", "reserva:CJK:/caminho"). Para teste e diagnostico; NULL = nenhuma.
 // Linha de legenda ja quebrada -> ordem visual, arabe moldado so se a fonte tem

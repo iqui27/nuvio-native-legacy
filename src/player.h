@@ -246,6 +246,7 @@ int  player_pediu_faixas(void);   // CIMA no player abre audio/legendas
 int  player_carregando(void);
 // Exposto para regressao de D-pad: BAIXO na fileira deve fechar a barra.
 int  player_controles_visiveis(void);
+int  player_opcoes_aberta(void);
 int  player_overlay_ativo(void);
 // Idem, para #121: foco na barra de tempo e a posicao que ela mostra.
 int   player_foco_na_barra(void);
@@ -510,6 +511,8 @@ const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);
 void player_shot_video(int sim);
+void player_shot_engasgos(Uint32 agora, int n);   // n engasgos nos ultimos 2 min
+void player_shot_quadro_cru(int sim);   // o quadro parado sem o escurecido do GFX_CARD
 void player_shot_furo_real(void);
 // Canal: a grade, o numero, quanto atras do ao vivo, o botao em foco e o
 // painel de Informacoes.

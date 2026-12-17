@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "addons.h"
+#include "addonevent.h"
 #include "dados.h"
 #include "perfis.h"
 #include "rede.h"
@@ -46,6 +47,11 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   return 0;
 }
 void rede_resposta_limpar(RedeResposta *r) { (void)r; }
+
+// Este harness isola o watch_state; o registro dos ouvintes player/library
+// fica coberto em tests/addonevent.c.
+void aev_iniciar(void) {}
+void provnota_registrar(void) {}
 
 // ---- Disco, perfil e addons falsos ------------------------------------------
 static char *disco;

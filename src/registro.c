@@ -187,9 +187,18 @@ const char *registro_arquivo(void) {
 static void mascarar(char *s) {
   char *p = s;
   while ((p = strstr(p, "://")) != NULL) {
-    char *h = p + 3, *fim;
+    char *h = p + 3, *fim, *at;
     while (*h && *h != '/' && *h != '?' && *h != ' ') h++;
     if (*h != '/' && *h != '?') { p = h; continue; }
+    // userinfo (`usuario:senha@`) dentro da autoridade tambem e credencial:
+    // rede_url_publica ja o corta pelo mesmo motivo; a mascara da tela nao
+    // pode deixar passar o que a exportacao esconde.
+    for (at = p + 3; at < h && *at != '@'; at++) {}
+    if (at < h) {
+      unsigned corte = (unsigned)(at + 1 - (p + 3));
+      memmove(p + 3, at + 1, strlen(at + 1) + 1);
+      h -= corte;
+    }
     fim = h;
     while (*fim && *fim != ' ') fim++;
     if (fim - h < 4) { p = fim; continue; }

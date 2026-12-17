@@ -14,7 +14,7 @@ NUVIO_DV7_ROOT="$dv7" CARGO_TARGET_DIR="$CARGO_TARGET_DIR" bash tools/build-dv7.
 
 ffmpeg -v error -f lavfi -i testsrc2=s=64x64:r=25:d=7 \
   -f lavfi -i sine=sample_rate=48000:d=7 -f lavfi -i sine=frequency=660:sample_rate=48000:d=7 \
-  -map 0:v -map 1:a -map 2:a -ac:a:0 6 -c:a:0 dca -strict experimental -b:a:0 768k \
+  -map 0:v -map 1:a -map 2:a -ac:a:0 6 -c:a:0 dca -channel_layout:a:0 '5.1(side)' -strict experimental -b:a:0 768k \
   -c:a:1 aac -metadata:s:a:1 language=pol \
   -c:v libx264 -preset ultrafast -g 25 -sc_threshold 0 "$work/dts.mkv"
 hdr10='hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'
@@ -44,13 +44,13 @@ ffmpeg -v error -i "$work/mel.mkv" -map 0 -c copy -strict unofficial "$work/inde
 # track, and an alternate AC-3 not observed during the video tail scan.
 ffmpeg -v error -i "$work/indexed.mkv" -f lavfi -i sine=frequency=770:sample_rate=48000:d=12 \
   -f lavfi -i sine=frequency=990:sample_rate=48000:d=5 \
-  -map 0:v -map 0:a:1 -map 1:a -map 2:a -c:v copy -c:a:0 copy -ac:a:1 6 -c:a:1 dca -b:a:1 768k -c:a:2 ac3 \
+  -map 0:v -map 0:a:1 -map 1:a -map 2:a -c:v copy -c:a:0 copy -ac:a:1 6 -c:a:1 dca -channel_layout:a:1 '5.1(side)' -b:a:1 768k -c:a:2 ac3 \
   -strict experimental "$work/p7-dts-tail.mkv"
 
 # More than 60 seconds without a video keyframe, with enough encoded data to
 # exceed the fMP4 fragment budget when everything is staged at once.
 ffmpeg -v error -f lavfi -i testsrc2=s=256x144:r=10:d=82 \
-  -f lavfi -i sine=sample_rate=48000:d=82 -ac 6 -c:a dca -strict experimental -b:a 768k \
+  -f lavfi -i sine=sample_rate=48000:d=82 -ac 6 -c:a dca -channel_layout:a '5.1(side)' -strict experimental -b:a 768k \
   -c:v libx264 -preset ultrafast -g 1000 -sc_threshold 0 -force_key_frames 0,3 \
   -b:v 6000k -maxrate 6000k -bufsize 6000k -x264-params nal-hrd=cbr:filler=1 "$work/long-tail.mkv"
 # Overstate the segment's duration, then also overstate the tracks' duration

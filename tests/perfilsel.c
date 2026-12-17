@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <unistd.h>
 #include "nvtmp.h"
 static int servidoresTrocas, sessoesEncerradas, desfazerChamadas;
 static void encerrarSessao(void) { sessoesEncerradas++; ilhaacao_abrir_sessao(); }
@@ -62,6 +64,10 @@ void sensesofa_reavaliar(void) {}
 void senseregras_apagar_perfil(int perfil) { (void)perfil; }
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}
+static int avatarApagados[CONTA_PERFIL_MAX], avatarApagadosN;
+void avatar_store_apagar_perfil(int perfil) {
+  if (avatarApagadosN < CONTA_PERFIL_MAX) avatarApagados[avatarApagadosN++] = perfil;
+}
 
 // --- pasta de dados de mentira ----------------------------------------------
 static const char *pasta(void) {
@@ -139,6 +145,17 @@ static const char *SEM_ALVARO_LOCKS =
   "[{\"profile_id\":1,\"pin_enabled\":false},"
   "{\"profile_id\":3,\"pin_enabled\":true}]";
 
+static const char *COM_QUARTO_JSON =
+  "[{\"profile_index\":1,\"name\":\"Henrique\",\"avatar_color_hex\":\"#1E88E5\",\"is_primary\":true},"
+  "{\"profile_index\":2,\"name\":\"Álvaro\",\"avatar_color_hex\":\"#E53935\"},"
+  "{\"profile_index\":3,\"name\":\"Infantil\",\"avatar_color_hex\":\"#43A047\"},"
+  "{\"profile_index\":4,\"name\":\"Novo\",\"avatar_color_hex\":\"#26A69A\"}]";
+static const char *COM_QUARTO_LOCKS =
+  "[{\"profile_id\":1,\"pin_enabled\":false},"
+  "{\"profile_id\":2,\"pin_enabled\":false},"
+  "{\"profile_id\":3,\"pin_enabled\":true},"
+  "{\"profile_id\":4,\"pin_enabled\":false}]";
+
 static const char *UM_PERFIL_JSON =
   "[{\"profile_index\":1,\"name\":\"Sozinho\",\"avatar_color_hex\":\"#1E88E5\"}]";
 static const char *UM_LOCK_LIVRE = "[{\"profile_id\":1,\"pin_enabled\":false}]";
@@ -152,6 +169,15 @@ static int pinsPedidos;
 // 1 = o servidor nao responde (TV sem rede). Existe para provar que "nao deu
 // para perguntar" nao se confunde com "voce errou o PIN".
 static int redeCaida;
+
+// Corrida determinística da sincronização atrasada: o fio 1 trava na segunda
+// RPC até a edição local publicar a lista nova.
+static int corridaAtiva, corridaTravado, corridaLiberar, corridaResultado = -1;
+static int corridaNovoLocks;
+static atomic_int corridaNovoResultado;
+static pthread_mutex_t corridaTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t corridaSinal = PTHREAD_COND_INITIALIZER;
+static __thread int corridaPapel;
 
 const char *sessao_usuario(void) { return "usuario-de-teste"; }
 int sessao_identidade_local_copiar(char *usuario, size_t nUsuario, char *jwt, size_t nJwt) {
@@ -182,8 +208,55 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
   const char *r = NULL;
   if (status) *status = 200;
   if (!strcmp(funcao, "get_sync_owner")) r = "\"441bf572-0000-4000-8000-000000000000\"";
-  else if (!strcmp(funcao, "sync_pull_profiles")) r = respPerfis;
-  else if (!strcmp(funcao, "sync_pull_profile_locks")) r = respLocks;
+  else if (!strcmp(funcao, "sync_push_profiles")) {
+    // A consulta atrasada continua retida mesmo depois do push. Assim a
+    // regressão exercita a ordem originalmente ruim: releitura da edição
+    // primeiro, resposta velha do sync só depois.
+    r = "[]";
+  }
+  else if (!strcmp(funcao, "sync_pull_profiles")) {
+    if (corridaAtiva && corridaPapel == 3) r = COM_QUARTO_JSON;
+    else if (corridaAtiva && corridaPapel == 4) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaNovoLocks = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      pthread_mutex_unlock(&corridaTrava);
+      if (status) *status = 503;
+      return strdup("{\"message\":\"indisponivel\"}");
+    }
+    else r = corridaAtiva && corridaPapel == 1 ? PERFIS_JSON : respPerfis;
+  }
+  else if (!strcmp(funcao, "sync_pull_profile_locks")) {
+    if (corridaAtiva && corridaPapel == 3) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaTravado = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      while (!corridaLiberar) pthread_cond_wait(&corridaSinal, &corridaTrava);
+      pthread_mutex_unlock(&corridaTrava);
+      r = COM_QUARTO_LOCKS;
+    } else if (corridaAtiva && corridaPapel == 4) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaNovoLocks = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      pthread_mutex_unlock(&corridaTrava);
+      r = LOCKS_JSON;
+    } else if (corridaAtiva && corridaPapel == 1) {
+      pthread_mutex_lock(&corridaTrava);
+      corridaTravado = 1;
+      pthread_cond_broadcast(&corridaSinal);
+      while (!corridaLiberar) pthread_cond_wait(&corridaSinal, &corridaTrava);
+      pthread_mutex_unlock(&corridaTrava);
+      r = LOCKS_JSON;
+    } else {
+      if (corridaAtiva && corridaPapel == 2) {
+        pthread_mutex_lock(&corridaTrava);
+        corridaNovoLocks = 1;
+        pthread_cond_broadcast(&corridaSinal);
+        pthread_mutex_unlock(&corridaTrava);
+      }
+      r = respLocks;
+    }
+  }
   else if (!strcmp(funcao, "verify_profile_pin")) {
     pinsPedidos++;
     // Sem rede o transporte devolve NULL e status 0, que e o que sessao_rpc faz
@@ -195,6 +268,168 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = strstr(corpoJson ? corpoJson : "", pinBom) ? "true" : "false";
   }
   return r ? strdup(r) : NULL;
+}
+
+static void *fioSyncAtrasado(void *arg) {
+  (void)arg;
+  corridaPapel = 1;
+  corridaResultado = perfis_puxar();
+  return NULL;
+}
+
+static void corridaEsperarTravado(void) {
+  for (int i = 0; i < 2000; i++) {
+    pthread_mutex_lock(&corridaTrava);
+    int pronto = corridaTravado;
+    pthread_mutex_unlock(&corridaTrava);
+    if (pronto) return;
+    usleep(1000);
+  }
+  assert(0 && "sync atrasado nao chegou a consulta de PINs");
+}
+
+static void *fioSyncNovo(void *arg) {
+  (void)arg;
+  corridaPapel = 2;
+  atomic_store(&corridaNovoResultado, perfis_puxar());
+  return NULL;
+}
+
+static void regressaoSyncAtrasadoNaoApagaAvatar(void) {
+  PerfisPush push[CONTA_PERFIL_MAX];
+  pthread_t fio;
+  avatarApagadosN = 0;
+  corridaAtiva = 1;
+  corridaTravado = corridaLiberar = 0;
+  corridaResultado = -1;
+  assert(pthread_create(&fio, NULL, fioSyncAtrasado, NULL) == 0);
+  corridaEsperarTravado();
+
+  respPerfis = COM_QUARTO_JSON;
+  respLocks = COM_QUARTO_LOCKS;
+  int nPush = perfis_push_atuais(push, CONTA_PERFIL_MAX - 1);
+  assert(nPush == 3);
+  push[nPush] = (PerfisPush){ .indice = 4, .nome = "Novo", .corHex = "#26A69A",
+                              .avatarUrl = "", .usaAddons = 1, .usaPlugins = 1 };
+  assert(perfis_editar_sessao(perfis_identidade_geracao(), sessao_usuario(), "test-token",
+                              push, nPush + 1, 0, NULL, 0, NULL) == 1);
+  assert(perfis_n() == 4);
+
+  pthread_mutex_lock(&corridaTrava);
+  corridaLiberar = 1;
+  pthread_cond_broadcast(&corridaSinal);
+  pthread_mutex_unlock(&corridaTrava);
+  assert(pthread_join(fio, NULL) == 0);
+  corridaAtiva = 0;
+
+  assert(corridaResultado == 0);
+  assert(perfis_n() == 4);
+  for (int i = 0; i < avatarApagadosN; i++) assert(avatarApagados[i] != 4);
+  puts("sync atrasado pos-criacao: avatar do perfil novo preservado");
+}
+
+static void *fioReleituraEditor(void *arg) {
+  (void)arg;
+  corridaPapel = 3;
+  atomic_store(&corridaNovoResultado, perfis_puxar());
+  return NULL;
+}
+
+static void *fioSyncFalha(void *arg) {
+  (void)arg;
+  corridaPapel = 4;
+  corridaResultado = perfis_puxar();
+  return NULL;
+}
+
+static void regressaoPublicacaoSegueOrdem(void) {
+  pthread_t velho, novo;
+  respPerfis = PERFIS_JSON;
+  respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  corridaAtiva = 1;
+  corridaTravado = corridaLiberar = 0;
+  corridaNovoLocks = 0;
+  corridaResultado = -1;
+  atomic_store(&corridaNovoResultado, -1);
+  assert(pthread_create(&velho, NULL, fioSyncAtrasado, NULL) == 0);
+  corridaEsperarTravado();
+
+  respPerfis = COM_QUARTO_JSON;
+  respLocks = COM_QUARTO_LOCKS;
+  assert(pthread_create(&novo, NULL, fioSyncNovo, NULL) == 0);
+  for (int i = 0; i < 2000; i++) {
+    pthread_mutex_lock(&corridaTrava);
+    int pronto = corridaNovoLocks;
+    pthread_mutex_unlock(&corridaTrava);
+    if (pronto) break;
+    usleep(1000);
+    assert(i + 1 < 2000);
+  }
+  // O segundo pull já terminou a rede, mas não pode publicar antes do primeiro.
+  usleep(20000);
+  assert(atomic_load(&corridaNovoResultado) == -1);
+  assert(perfis_n() == 3);
+
+  pthread_mutex_lock(&corridaTrava);
+  corridaLiberar = 1;
+  pthread_cond_broadcast(&corridaSinal);
+  pthread_mutex_unlock(&corridaTrava);
+  assert(pthread_join(velho, NULL) == 0);
+  assert(pthread_join(novo, NULL) == 0);
+  corridaAtiva = 0;
+
+  assert(corridaResultado == 3);
+  assert(atomic_load(&corridaNovoResultado) == 4);
+  assert(perfis_n() == 4);
+  puts("sync concorrente: publicacao segue a ordem de inicio");
+}
+
+static void regressaoFalhaNaoRepublicaListaVelha(void) {
+  pthread_t editor, sync;
+  respPerfis = PERFIS_JSON;
+  respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  avatarApagadosN = 0;
+  corridaAtiva = 1;
+  corridaTravado = corridaLiberar = 0;
+  corridaNovoLocks = 0;
+  corridaResultado = -1;
+  atomic_store(&corridaNovoResultado, -1);
+  assert(pthread_create(&editor, NULL, fioReleituraEditor, NULL) == 0);
+  corridaEsperarTravado();
+
+  assert(pthread_create(&sync, NULL, fioSyncFalha, NULL) == 0);
+  for (int i = 0; i < 2000; i++) {
+    pthread_mutex_lock(&corridaTrava);
+    int pronto = corridaNovoLocks;
+    pthread_mutex_unlock(&corridaTrava);
+    if (pronto) break;
+    usleep(1000);
+    assert(i + 1 < 2000);
+  }
+  // O sync sem lista válida já terminou a rede, mas continua atrás da
+  // releitura do editor. Liberada primeiro, a releitura publica os 4 perfis.
+  usleep(20000);
+  assert(atomic_load(&corridaNovoResultado) == -1);
+  assert(perfis_n() == 3);
+
+  pthread_mutex_lock(&corridaTrava);
+  corridaLiberar = 1;
+  pthread_cond_broadcast(&corridaSinal);
+  pthread_mutex_unlock(&corridaTrava);
+  assert(pthread_join(editor, NULL) == 0);
+  assert(pthread_join(sync, NULL) == 0);
+  corridaAtiva = 0;
+
+  assert(atomic_load(&corridaNovoResultado) == 4);
+  assert(corridaResultado == 4);
+  assert(perfis_n() == 4);
+  char *cache = dados_ler("perfis.txt");
+  assert(cache && strstr(cache, "Novo"));
+  free(cache);
+  for (int i = 0; i < avatarApagadosN; i++) assert(avatarApagados[i] != 4);
+  puts("sync com falha apos edicao: lista anterior nao republicada");
 }
 
 // -----------------------------------------------------------------------------
@@ -374,6 +609,17 @@ static void etapaDois(void) {
   assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
   assert(perfis_acao(2) == PERFIL_ACAO_PIN);
 
+  // Lista vazia não apaga o cache, mas também não pode descartar a confirmação
+  // válida dos PINs dessa cópia: o perfil livre continua acessível.
+  respPerfis = "[]";
+  respLocks = "[{\"profile_id\":1,\"pin_enabled\":false},"
+              "{\"profile_id\":2,\"pin_enabled\":true},"
+              "{\"profile_id\":3,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 3);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
+  respPerfis = NULL;
+  respLocks = NULL;
+
   // 2. A PERGUNTA VOLTA. Este e o defeito consertado: antes, perfil.txt ligava
   //    a bandeira de "ja escolheu" e a tela nunca mais aparecia.
   assert(perfis_ativo() == 2);
@@ -462,10 +708,12 @@ static void etapaDois(void) {
   // A promoção não transforma a dispensa em escolha manual: se uma lista
   // completa posterior confirma que o perfil lembrado saiu da conta, o sync
   // volta a parar na escolha em vez de continuar usando o ID excluído.
+  avatarApagadosN = 0;
   respPerfis = SEM_ALVARO_JSON; respLocks = SEM_ALVARO_LOCKS;
   assert(perfis_puxar() == 2);
   assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
   assert(perfis_precisa_escolher() == 1);
+  assert(avatarApagadosN == 1 && avatarApagados[0] == 2);
 
   // A mesma revalidação não depende da preferência continuar ligada: mesmo
   // quando resta apenas um perfil livre, um ID salvo que a conta confirmou
@@ -480,6 +728,12 @@ static void etapaDois(void) {
   respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 0);
+
+  regressaoSyncAtrasadoNaoApagaAvatar();
+  regressaoPublicacaoSegueOrdem();
+  regressaoFalhaNaoRepublicaListaVelha();
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
 
   // 3. E ela abre com o cursor em quem estava, nao no primeiro da fila.
   assert(perfis_indice_sugerido() == 1);

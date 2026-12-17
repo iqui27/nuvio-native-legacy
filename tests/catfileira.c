@@ -16,6 +16,7 @@
 //
 //   bash tests/catfileira.sh
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/progresso.h"
 #include <assert.h>
 #include <stdio.h>

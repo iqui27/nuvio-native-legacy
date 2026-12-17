@@ -149,6 +149,7 @@ int audioext_pedido(const char *u) { (void)u; return 0; }
 void audioext_escolher(const char *u, const char *c, const char *n, const char *i) { (void)u; (void)c; (void)n; (void)i; }
 const char *video_url_atual(void) { return ""; }
 int ajustes_folha_classica(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
 int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n) { (void)codec; (void)canais; (void)atmos; if (n) out[0] = 0; return 0; }
 const char *audioinfo_canais(int canais) { (void)canais; return ""; }
 int ajustes_relogio_ligado(void) { return 0; }

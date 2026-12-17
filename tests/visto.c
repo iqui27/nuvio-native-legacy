@@ -16,6 +16,7 @@
 #include "../src/visto.h"
 #include "nvtmp.h"
 #include "../src/vistoep.h"
+#include "../src/catalogo.h"
 #include "../src/simkl.h"
 #include "../src/trakt.h"
 #include "../src/sessao.h"
@@ -116,6 +117,16 @@ int simklauth_token_perfil(int p, char *dst, size_t tam) {
 }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) { (void)tipo; return cat_indice_por_imdb(imdb); }
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
+  int achados = 0;
+  for (int i = 0; i < qtd; i++) {
+    int indice = cat_indice_por_imdb_tipo(v[i].imdb, v[i].tipo);
+    if (indice < 0) continue;
+    cat_aplicar_progresso(indice, v[i].posSeg, v[i].durSeg, v[i].temporada, v[i].episodio);
+    achados++;
+  }
+  return achados;
+}
 void cat_aplicar_progresso(int i, double p, double d, int t, int e) { (void)i; (void)p; (void)d; (void)t; (void)e; }
 void cat_historico_definir_id(const char *i, const char *t, int v) { (void)i; (void)t; (void)v; }
 void cat_historico_definir_tempo(const char *i, const char *t, int v, long long ms) { (void)ms; cat_historico_definir_id(i, t, v); }

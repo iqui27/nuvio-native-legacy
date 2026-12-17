@@ -461,6 +461,7 @@ static void gerenciar(void) {
   tecla(SDLK_ESCAPE);
   editorFoco(ACOES, 0);
   tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   editorFoco(CORES, 0);
   tecla(SDLK_DOWN);
@@ -475,7 +476,7 @@ static void gerenciar(void) {
   tecla(SDLK_UP);
   editorFoco(CORES, 7);
   tecla(SDLK_ESCAPE);
-  editorFoco(ACOES, 1);
+  editorFoco(ACOES, 2);
   tecla(SDLK_DOWN);
   teclaTpk("KP_Enter", 1, 2);
   editorFoco(CONFIRMA, 0);
@@ -485,7 +486,7 @@ static void gerenciar(void) {
   teclaTipo(SDLK_RETURN, 1);
   editorFoco(CONFIRMA, 0);
   teclaTpk("Return", 1, 2);
-  editorFoco(ACOES, 2);
+  editorFoco(ACOES, 3);
   teclaTpk("Return", 0, 1);
   tecla(SDLK_RETURN);
   tecla(SDLK_RIGHT);

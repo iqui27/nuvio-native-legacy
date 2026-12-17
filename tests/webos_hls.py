@@ -161,6 +161,44 @@ def base_layer_frames(packets):
             for packet in packets if packet['codec_type'] == 'video']
 
 
+def sei_has_hdr10p(nal):
+    if nal_type(nal) not in (39, 40):
+        return False
+    at = 2
+    while at + 1 < len(nal):
+        payload_type = 0
+        while True:
+            if at >= len(nal):
+                return False
+            b = nal[at]
+            at += 1
+            payload_type += b
+            if b != 0xFF:
+                break
+        payload_size = 0
+        while True:
+            if at >= len(nal):
+                return False
+            b = nal[at]
+            at += 1
+            payload_size += b
+            if b != 0xFF:
+                break
+        if payload_size > len(nal) - at:
+            return False
+        payload = nal[at:at + payload_size]
+        if payload_type == 4 and len(payload) >= 4 and payload[0] == 0xB5:
+            pos = 1
+            if payload[pos] == 0xFF:
+                if len(payload) < 6:
+                    return False
+                pos += 2
+            if pos + 1 < len(payload) and payload[pos] == 0 and payload[pos + 1] == 0x3C:
+                return True
+        at += payload_size
+    return False
+
+
 def hdr10_metadata(media):
     frames = json.loads(subprocess.check_output([
         'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_frames',
@@ -214,6 +252,7 @@ def check_dv7_playlist(filename, kind, mapping):
                 nals = list(hevc_nals(packet))
                 assert all(nal_type(nal) != 63 and not (nal[0] & 1 or nal[1] >> 3) for nal in nals)
                 assert [nal for nal in nals if nal_type(nal) == 62] == [expected_rpu]
+                assert not any(sei_has_hdr10p(nal) for nal in nals)
             frames = base_layer_frames(packets)
             assert all(frames) and any(source_frames[start:start + len(frames)] == frames
                                        for start in range(len(source_frames) - len(frames) + 1))

@@ -77,6 +77,11 @@ int audioext_offset_ms(void) { return 0; }
 unsigned audioext_offset_geracao(void) { return 0; }
 int audioext_so_audio(void) { return 0; }
 int audioext_faixa(void) { return -1; }
+int proxyts_e_url(const char *u) { (void)u; return 0; }
+int proxyts_vod_seek_url(double t, char *s, size_t n) { (void)t; (void)s; (void)n; return 0; }
+int proxyts_vod_ativo(void) { return 0; }
+double proxyts_vod_deslocamento(void) { return 0.0; }
+double proxyts_vod_duracao(void) { return -1.0; }
 int audioext_faixa_dica(AudioExtFaixa *o) { (void)o; return 0; }
 int audioext_velocidade(void) { return 0; }
 int audioext_tocando(void) { return 0; }
@@ -197,12 +202,22 @@ static AcbBind *snapshot(void) {
   AcbBind *b=malloc(sizeof *b);assert(b);b->sessao=sessao;b->acb=acb;b->tipo=acbTipoAtual;snprintf(b->midia,sizeof b->midia,"%s",midia);return b;
 }
 static void reset_calls(void) { media_calls=state_calls=windows=connects=sleeps=0;change_at_sleep=0; }
-static int native_audio_calls;
+static int native_audio_calls, native_audio_index = -1;
+static int native_seek_calls, native_seek_ms = -1;
 static int fake_native_audio(LSHandle *h,const char *uri,const char *payload,
                              Filtro cb,void *ctx,unsigned long *token,void *error) {
+  const char *ix;
   (void)h;(void)cb;(void)ctx;(void)token;(void)error;
-  assert(!strcmp(uri,"luna://com.webos.media/selectTrack"));
-  assert(strstr(payload,"\"type\":\"audio\""));native_audio_calls++;return 1;
+  if (!strcmp(uri,"luna://com.webos.media/seek")) {
+    ix = strstr(payload,"\"position\":");
+    native_seek_ms = ix ? atoi(ix + 11) : -1;
+    native_seek_calls++;return 1;
+  }
+  if (strcmp(uri,"luna://com.webos.media/selectTrack")) return 1;
+  assert(strstr(payload,"\"type\":\"audio\""));
+  ix = strstr(payload,"\"index\":");
+  native_audio_index = ix ? atoi(ix + 8) : -1;
+  native_audio_calls++;return 1;
 }
 static int startup_selects, startup_plays, startup_subscribes;
 static const char *fake_load_payload(LSMessage *m) { (void)m;return "{\"returnValue\":true,\"mediaId\":\"live-test\"}"; }
@@ -341,6 +356,61 @@ int main(void) {
     assert(startup_plays == 1 && startup_subscribes == 1);
   }
   midia[0]=0;
+
+  /* #701: a reload can reach loadCompleted before sourceInfo. The saved audio
+   * row must survive that ordering and be applied when the track list arrives,
+   * exactly once; otherwise the new pipeline silently stays on its default. The
+   * seek already sent at loadCompleted is repeated after that late selectTrack,
+   * because changing tracks restarts decoding. */
+  ligado=1;snprintf(midia,sizeof midia,"late-audio-media");
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;legAoCarregar=-1;legUrlAoCarregar[0]=0;
+  recarregarPausa=0;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;lsCall=fake_native_audio;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(audioAoCarregar==1 && native_audio_calls==0);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  assert(audioAoCarregar==-1 && audioAtual==1);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==2 && native_seek_ms==1800000);
+  assert(audioPosDepoisSeg==-1.0);
+  /* When the reload seek is only scheduled, the late selectTrack cancels that
+   * timer and sends the same command once, after the track change. */
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
+  recarregarPausa=-1;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  seekEm=seekEnvEm=seekRetryEm=0;seekAlvo=0.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(native_seek_calls==0 && seekEm && seekAlvo==1800.0);
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  assert(!seekEm && !seekRetryEm && audioPosDepoisSeg==-1.0);
+  /* The ordering that already worked (list first, loadCompleted second) still
+   * selects the same row once, not twice, and does not repeat the seek. */
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
+  recarregarPausa=0;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(audioAoCarregar==-1 && audioAtual==1);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  /* A seek the user makes before the late list wins over replaying the reload
+   * target after selectTrack. */
+  nAudio=nLeg=0;audioAtual=0;audioAoCarregar=1;audioInfoVisto=0;
+  recarregarPausa=0;posAoCarregar=1800.0;audioPosDepoisSeg=-1.0;
+  native_audio_calls=0;native_audio_index=-1;native_seek_calls=0;native_seek_ms=-1;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(native_seek_calls==1 && native_seek_ms==1800000 && audioPosDepoisSeg==1800.0);
+  video_buscar(1900.0);
+  assert(audioPosDepoisSeg==-1.0);
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"language\":\"en\",\"codec\":\"aac\",\"channels\":2},{\"language\":\"pt\",\"codec\":\"ac3\",\"channels\":6}],\"subtitleTrackInfo\":[]}]}}",sessao);
+  assert(native_audio_calls==1 && native_audio_index==1);
+  assert(native_seek_calls==1 && native_seek_ms==1800000);
+  seekEm=seekEnvEm=seekRetryEm=0;
+  audioAoCarregar=-1;ligado=0;midia[0]=0;nAudio=0;native_audio_calls=0;native_seek_calls=0;lsCall=NULL;
+
   /* OLED A1: LG rejects DTS and returns an empty string, followed by a video
    * array. That video must never become a fake H264 audio track. */
   eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"numAudioTracks\":0,\"audioTrackInfo\":\"\",\"videoTrackInfo\":[{\"codec\":\"H264\"}],\"subtitleTrackInfo\":\"\"}]}}",sessao);

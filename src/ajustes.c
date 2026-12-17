@@ -12,6 +12,8 @@
 #include "ios.h"
 #endif
 #include "segfontes.h"
+#include "introcontrib.h"
+#include "credfio.h"
 #include "perdi.h"
 #include "legfontes.h"
 #include "logrede.h"
@@ -1038,6 +1040,12 @@ typedef enum {
   // Sincronia por audio (Android): ler os trechos do filme a frente tambem em
   // rede movel (Reshaped: "sampling on mobile data"). LOCAL, append-only, Desligado (2.0.9).
   AJ_LEG_SYNC_AUDIO_MOVEL,
+  // #494: envio voluntario de marcadores. O toggle e LOCAL, desligado de
+  // fabrica; as duas linhas seguintes sao acoes/credenciais em dados, nunca
+  // valores posicionais na conta. Append-only.
+  AJ_INTRO_ENVIO,
+  AJ_INTRODB_CHAVE,
+  AJ_ANISKIP_CONTRIB_ID,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2396,6 +2404,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Hide duplicates", V_LIGA, 2),                        // local: externalAudioHideCopiesLocal (2.0.9)
   ESC("Sort like the addons", V_LIGA, 2),                   // local: externalAudioSortAddonsLocal (2.0.9)
   ESC("Sincronia por áudio em rede móvel", V_LIGA, 2),   // local: legendaSyncAudioMovelLocal (Android, 2.0.9)
+  ESC("Enviar marcadores de pulo", V_LIGA, 2),          // local: introEnvioLocal (#494)
+  ACAO("Chave do TheIntroDB"),
+  ACAO("ID de contribuinte do AniSkip"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2851,6 +2862,9 @@ static const char *CHAVE[] = {
   "externalAudioHideCopiesLocal",
   "externalAudioSortAddonsLocal",   // new key in 2.0.9: the old one held an index of another list
   "legendaSyncAudioMovelLocal",
+  "introEnvioLocal",
+  "-introdbChave",
+  "-aniskipContribId",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3150,6 +3164,9 @@ static int valor[] = {
   0, /* Hide duplicates: On */
   1, /* Sort like the addons: Off */
   1, /* Sincronia por audio em rede movel: Off */
+  1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
+  0, /* chave do TheIntroDB: acao (introdb.txt) */
+  0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3166,7 +3183,14 @@ static const int valorPadrao[] = {
   0, /* Hide duplicates: On */
   1, /* Sort like the addons: Off */
   1, /* Sincronia por audio em rede movel: Off */
+  1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
+  0, /* chave do TheIntroDB: acao (introdb.txt) */
+  0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
 };
+_Static_assert(sizeof valor / sizeof *valor == AJ_N,
+               "valor[] fora de sincronia com o enum AJ_*");
+_Static_assert(sizeof valorPadrao / sizeof *valorPadrao == AJ_N,
+               "valorPadrao[] fora de sincronia com o enum AJ_*");
 static int performanceAutoVersao, vidroOpacVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
@@ -3907,6 +3931,7 @@ int ajustes_show_skip_recap(void)     { return lig(AJ_SHOW_SKIP_RECAP); }
 int ajustes_show_skip_credits(void)   { return lig(AJ_SHOW_SKIP_CREDITS); }
 int ajustes_show_skip_cena(void)      { return lig(AJ_SHOW_SKIP_CENA); }
 int ajustes_marcar_cena(void)         { return lig(AJ_MARCAR_CENA); }
+int ajustes_intro_envio(void)          { return lig(AJ_INTRO_ENVIO); }
 int ajustes_update_notifications(void) { return lig(AJ_UPDATE_NOTIFICATIONS); }
 int ajustes_lembrar_perfil(void)      { return lig(AJ_REMEMBER_PROFILE); }
 int ajustes_capitulos(void)           { return valor[AJ_CAPITULOS] & 7; }
@@ -6685,6 +6710,7 @@ void ajustes_dir(const char *dir) {
   ass_novo_registrar(ajustes_ass_motor);   // o motor de ASS le a chave daqui (assperf.h)
 #endif
   animeskipCarregar();
+  introcontrib_carregar();
   geminiCarregar();
   if (sensebyok_carregar) sensebyok_carregar();
   byokEspelhar();
@@ -7286,9 +7312,12 @@ enum { PST_OK = 0, PST_TOKEN_RUIM, PST_INST_RUIM, PST_EXTRA_RUIM, PST_CHAVE_RUIM
 static int pstAviso;
 
 static const char *pstCodigoLingua(void) {
-  static const char *L[] = { "pt", "en", "ro", "uk", "ru", "fr", "de", "es" };
-  int i = ajustes_idioma();
-  return (i >= 0 && i < 8) ? L[i] : "pt";
+  // idioma_iso cobre TODOS os idiomas da interface. A tabela local de oito
+  // que havia aqui caia no "pt" do fim para os 24 idiomas de 2026-09 —
+  // italiano, holandes, japones... — e o provedor de poster recebia lang=pt
+  // com o app em outra lingua: posters em portugues na interface alheia
+  // (#634).
+  return idioma_iso(ajustes_idioma());
 }
 // Copia sem estourar `n` (e sem o aviso de truncamento do snprintf).
 static void pstCopia(char *dst, size_t n, const char *src) {
@@ -7513,6 +7542,8 @@ static const char *PST_ALFA_TOKEN  =
 static const char *PST_ALFA_EXTRA  = "abcdefghijklmnopqrstuvwxyz0123456789=&_.,-%";
 static const char *PST_ALFA_CHAVE  =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+static const char *PST_ALFA_APIKEY =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./+=";
 // O modelo leva a chave do servico no caminho: caixa mista e os sinais que
 // uma URL aceita. So minusculas baixava a caixa da chave (#390).
 static const char *PST_ALFA_MODELO =
@@ -8156,7 +8187,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DV7:
     case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
-    case AJ_HDR10P_STRIP:   /* o caminho de conversao e desta TV */
+    case AJ_HDR10P_STRIP:   /* renderer ou conversao local desta TV */
     case AJ_HIST_CONTA: case AJ_SOCIAL: /* por perfil desta TV (perfilLocal); o web nao tem */
     case AJ_TAM_MAX: case AJ_TAM_MIN: /* o web nao tem a faixa de tamanho */
     case AJ_ESPACO_FILEIRAS: case AJ_ESPACO_TITULOS: /* o web nao tem espacamento */
@@ -8208,6 +8239,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_LEG_ASS_PESO:   /* o peso do libass e desta TV */
     case AJ_ABRIR_TOCANDO:  /* como esta TV abre e escolha desta TV */
     case AJ_MARCAR_CENA:    /* marcar cena: tecla deste aparelho */
+    case AJ_INTRO_ENVIO:   /* consentimento e rede sao desta TV */
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA: /* estilo da legenda e desta TV */
     case AJ_LEG_CONTORNO_COR: /* #475: idem */
     case AJ_CACHE_SEEK:     /* F07: o disco e o player sao desta TV */
@@ -9008,7 +9040,7 @@ static int foraDestaPlataforma(int op) {
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
   if (op == AJ_PROF_BORDA || (op >= AJ_PROF_COBERTURA && op <= AJ_PROF_TRAILERS)) return 1;
-#if !defined(NV_TPK) && !defined(NV_WEBOS)
+#if !defined(NV_TPK) && !defined(NV_WEBOS) && !defined(NV_ANDROID)
   if (op == AJ_HDR10P_STRIP) return 1;
 #endif
 #if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(NV_WEBOS)
@@ -9598,9 +9630,9 @@ static const char *textoLeitura(int op) {
       if (a == XA_DESATIVADA) return i18n("desativada pelo provedor");
       if (c.expira > 0) {
         time_t t = (time_t)c.expira;
-        struct tm *m = localtime(&t);
+        struct tm tmv; struct tm *m = localtime_r(&t, &tmv);
         char d[16];
-        strftime(d, sizeof d, "%d/%m/%Y", m);
+        if (m) strftime(d, sizeof d, "%d/%m/%Y", m); else d[0]=0;
         if (c.maxConexoes > 0)
           snprintf(bufConta, sizeof bufConta, i18n("ativa até %s · %d de %d telas"), d, c.conexoes, c.maxConexoes);
         else snprintf(bufConta, sizeof bufConta, i18n("ativa até %s"), d);
@@ -9611,6 +9643,22 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_FANART_CHAVE) return fanartMascarada();
   if (op == AJ_ANIMESKIP_ID) return animeskipMascarado();
+  if (op == AJ_INTRODB_CHAVE) {
+    static char m[64];
+    const char *base = introcontrib_introdb_mascarada();
+    int st = introcontrib_introdb_verificacao();
+    if (!base) return i18n("Não configurado");
+    snprintf(m, sizeof m, st == ICV_NAO_TESTADA ? "%s%s" : "%s · %s", base,
+             st == ICV_TESTANDO ? i18n("carregando") :
+             st == ICV_VALIDA ? i18n("chave válida") :
+             st == ICV_INVALIDA ? i18n("chave recusada") :
+             st == ICV_SEM_RESPOSTA ? i18n("sem resposta") : "");
+    return m;
+  }
+  if (op == AJ_ANISKIP_CONTRIB_ID) {
+    const char *m = introcontrib_aniskip_mascarado();
+    return m ? m : i18n("Não configurado");
+  }
   if (op == AJ_PERDI_CHAVE) return geminiMascarada();
   if (op == AJ_SENSE_BYOK_CHAVE) {
     SenseByokProvedor p = (SenseByokProvedor)valor[AJ_SENSE_BYOK_PROVEDOR];
@@ -9926,7 +9974,12 @@ static int inativa(int op) {
     // e nao cria nem apaga pasta no volume).
     case AJ_P2P_DESTINO: return !p2pmotor_disponivel() || p2pEndereco[0] || !p2pmotor_usb_presente();
     case AJ_DTS_AC3:     return !dtsConversaoExiste();
-    case AJ_HDR10P_STRIP: return !dtsConversaoExiste();
+    case AJ_HDR10P_STRIP:
+#ifdef NV_ANDROID
+      return 0;   // o renderer Media3 desta TV filtra o HEVC diretamente
+#else
+      return !dtsConversaoExiste();
+#endif
     case AJ_SENSE_BYOK_PROVEDOR:
       return perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo());
     case AJ_SENSE_BYOK_CHAVE:
@@ -10401,6 +10454,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_PERDI: return "Botão no player que resume o que aconteceu até o minuto atual. Envia ao Google Gemini, com a sua chave, só o texto da legenda até esse ponto. Precisa da Chave do Gemini e de uma legenda de texto.";
     case AJ_PERDI_CHAVE: return "Sua chave pessoal do Google Gemini: aistudio.google.com/apikey. O uso conta na sua cota. Fica só nesta TV, aparece mascarada e só é enviada ao Google.";
     case AJ_ANIMESKIP_ID: return "Seu Client ID do Anime-Skip, mais uma fonte de abertura e encerramento de anime. Vazio usa o da sua conta Nuvio. Fica só nesta TV e aparece mascarado.";
+    case AJ_INTRO_ENVIO: return "Depois de você pular uma abertura, resumo ou créditos manualmente, pergunta se aquele trecho pode ser enviado ao TheIntroDB e, em anime, ao AniSkip. Nada é enviado sem a sua confirmação.";
+    case AJ_INTRODB_CHAVE: return "Sua chave pessoal do TheIntroDB, gerada em theintrodb.org. Ela é validada por um pedido vazio, fica mascarada nesta TV e também pode ser guardada na sua conta Nuvio para os outros aparelhos.";
+    case AJ_ANISKIP_CONTRIB_ID: return "Identificador anônimo usado no campo submitterId do AniSkip. Ele é um UUID gerado nesta TV; OK gera outro. Não é senha nem precisa de conta.";
     case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: {
       static char b[512];
       snprintf(b, sizeof b, i18n("Nos créditos, uma contagem de %d s toca o próximo episódio enquanto eles ainda rolam. Voltar cancela e deixa os créditos terminarem. Desligado, o cartão espera você apertar OK."), ajustes_proximo_contagem());
@@ -10819,7 +10875,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DV7: return "Converte MKV Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
     case AJ_DV_AUDIO: return "Experimental: converte o áudio do Dolby Vision. Pode perder surround e Atmos. Vale no próximo vídeo.";
     case AJ_DV7_MAPPING: return "Experimental: na conversão de Dolby Vision perfil 7, preserva as curvas de mapeamento originais do RPU em vez de reescrevê-las para 8.1 padrão. A camada de melhoria continua descartada. Vale a partir do próximo vídeo.";
-    case AJ_HDR10P_STRIP: return "Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC convertidos pelo app (LG com conversão de DTS ou Dolby Vision em MKV, Samsung com conversão de DTS): o vídeo toca como HDR10 comum. Para TVs que travam ou apagam com HDR10+. O HDR10 estático (cores e brilho) continua. Não afeta o Android TV. Vale a partir do próximo vídeo.";
+    case AJ_HDR10P_STRIP: return "Remove os metadados dinâmicos de HDR10+ dos vídeos HEVC: no Android TV o app limpa a entrada do decodificador; na LG e na Samsung vale nos vídeos convertidos pelo app. No caminho Dolby Vision da LG a remoção é automática. Sem HDR10+ a TV não entra nesse modo; o HDR10 estático (cores e brilho) continua. Vale a partir do próximo vídeo.";
     case AJ_CW_RETIDO_TAMBEM: return "Quando o título está na ilha ou em Retomar agora, mostra também na fileira Continuar assistindo.";
     case AJ_EP_TAMANHO: return "Pequeno, Médio (padrão) ou Grande. Só vale no layout Moderno, na página de séries. Vale só nesta TV.";
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";
@@ -13512,6 +13568,21 @@ static void eventoTela(const SDL_Event *e) {
       teclado_permitir_vazio(1);
       return;
     }
+    if (focoOp == AJ_INTRODB_CHAVE) {
+      // Credencial: nunca preenche o campo com a chave atual; vazio apaga a
+      // local e volta a usar a da conta. A validacao sai em fio proprio.
+      stCampo = focoOp;
+      teclado_abrir_com("Chave do TheIntroDB", "Chave pessoal de theintrodb.org. Vazio apaga a desta TV.",
+                        127, PST_ALFA_APIKEY, NULL);
+      teclado_ocultar_contador(1);
+      teclado_permitir_vazio(1);
+      return;
+    }
+    if (focoOp == AJ_ANISKIP_CONTRIB_ID) {
+      introcontrib_aniskip_regenerar();
+      uxNotificar(i18n("Novo ID do AniSkip gerado"));
+      return;
+    }
     if (focoOp == AJ_FANART_CHAVE) {
       // A chave NUNCA volta para o campo (a modal fica na tela e a tela vira
       // foto); confirmar vazio esquece a que estava.
@@ -13840,6 +13911,26 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == PF_CAMPO) { if (pfDigitado(teclado_texto())) r = TECLADO_NADA; }
       else if (stCampo == AJ_FANART_CHAVE)    fanartDefinir(teclado_texto());
       else if (stCampo == AJ_ANIMESKIP_ID)    animeskipDefinir(teclado_texto());
+      else if (stCampo == AJ_INTRODB_CHAVE) {
+        introcontrib_definir_introdb_local(teclado_texto());
+        teclado_esquecer();
+        introcontrib_introdb_testar();
+        // A conta Nuvio ja sincroniza este provedor no app oficial; quando a
+        // pessoa esta logada, a mesma chave passa a existir nos outros
+        // aparelhos do perfil. O push sai no fio de credenciais, nunca aqui.
+        // Campo vazio apaga SO a chave local: nao pode derrubar a credencial
+        // que os outros aparelhos usam.
+        char credJson[180];
+        char chaveTmp[128] = "";
+        if (introcontrib_introdb_chave(chaveTmp, sizeof chaveTmp)) {
+          int resAntigo;
+          credfio_resultado("introdb", &resAntigo);   // libera o slot da chave anterior
+          snprintf(credJson, sizeof credJson, "{\"api_key\":\"%s\"}", chaveTmp);
+          credfio_iniciar("introdb", credJson);
+        }
+        memset(chaveTmp, 0, sizeof chaveTmp);
+        memset(credJson, 0, sizeof credJson);
+      }
       else if (stCampo == AJ_PERDI_CHAVE)     geminiDefinir(teclado_texto());
       else if (stCampo == AJ_SENSE_BYOK_CHAVE) {
         char chaveTmp[SENSE_BYOK_CHAVE_MAX + 4];
@@ -14603,7 +14694,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: case AJ_FONTE_IDIOMA_AUDIO:
     case AJ_SELOS_PACOTE:
     case AJ_REACAO_CREDITOS: case AJ_DORMIU: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_CONTAGEM:
-    case AJ_CAPITULOS: case AJ_ANIMESKIP_ID: case AJ_PERDI: case AJ_PERDI_CHAVE:
+    case AJ_CAPITULOS: case AJ_ANIMESKIP_ID: case AJ_INTRO_ENVIO: case AJ_INTRODB_CHAVE: case AJ_ANISKIP_CONTRIB_ID: case AJ_PERDI: case AJ_PERDI_CHAVE:
     case AJ_FONTE_PRAZO: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_PROPORCAO_PADRAO: case AJ_DTS_AC3:
     case AJ_FONTE_ESCOPO: case AJ_FONTE_ADDONS_PERM: case AJ_FONTE_PLUGINS_PERM: case AJ_FONTE_OUTROS:
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO:

@@ -39,6 +39,7 @@ const char *video_url_atual(void) { return "https://cdn.fixture.invalid/opaque";
 int mkvass_estado(void) { return 0; }
 int mkvass_varredura(void) { return 0; }
 void mkvass_parar(void) {}
+void mkvass_iniciar(const char *u, int s) { (void)u; (void)s; }
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
 void video_sondar_mkv_agora(void) {}
 int faixasmkv_overlay(const char *c, int t) { (void)c; (void)t; return 0; }

@@ -188,6 +188,17 @@ static void abrir(int filme, const char *imdb, const char *meta,
   player_encerrar();
 }
 
+// F11-25/P8: progresso salvo abre a pergunta "Retomar"/"Do inicio" em vez
+// de pular direto. Os cenarios que medem reproducao retomada escolhem
+// explicitamente "Retomar"; a pergunta em si e coberta por player_android_p8.c.
+static int responderRetomar(void) {
+  for (int i = 0; i < 8 && !player_retomar_pergunta_aberta(); i++) quadro();
+  if (!player_retomar_pergunta_aberta()) return 0;
+  player_retomar_pergunta_responder(1);
+  quadro();
+  return 1;
+}
+
 // Filme sem minutagem (so a prova de reproducao decide), ja com a fonte aberta
 // e o ponto salvo (`progresso`, em %) retomado.
 static void sessao(const char *imdb, int progresso, double d) {
@@ -195,6 +206,7 @@ static void sessao(const char *imdb, int progresso, double d) {
   strcpy(c.imdb, imdb); strcpy(c.tipo, "movie"); c.progresso = progresso;
   cat_definir(&c, 1); nTrakt = nVisto = 0; dur = d; creditos = 0;
   player_abrir(0, fonte); quadro(); quadro();
+  responderRetomar();
 }
 // `seg` segundos de relogio tocando a `vel` vezes a velocidade normal.
 static void tocar(int seg, double vel) {
@@ -549,7 +561,10 @@ int main(void) {
   // fim (1250 s de 1300, 96%): paridade com o oficial, concluido pela posicao.
   sessao("tt90000025", 0, 1300); tocar(600, 1); player_encerrar();
   assert(prog_tocou("tt90000025") == 1 && cat_item(0)->progresso == 46);
-  sessao("tt90000025", 46, 1300); assert(pos == 598);
+  // O registro local exato (600/1300) vale mais que o percentual inteiro do
+  // catalogo (46% => 598): player_regra_retomada_inicial aceita a pequena
+  // discrepancia de arredondamento e retoma no ponto real.
+  sessao("tt90000025", 46, 1300); assert(pos == 600);
   manter = 1;
   for (int k = 0; k < 2; k++) {
     tocar(170, 1);
@@ -689,6 +704,7 @@ int main(void) {
     pos = 0; seekRecusado = 1; seekDesistiu = 0;
     int buscas0 = nBuscas;
     player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
     assert(nBuscas > buscas0 && pos == 0);
     seekDesistiu = 1; quadro();
     tocar(100, 1); player_encerrar();
@@ -697,6 +713,7 @@ int main(void) {
 
     pos = 0; seekDesistiu = 0;
     player_abrir(0, fonte); quadro();
+    assert(responderRetomar());
     seekDesistiu = 1; quadro();
     tocar(250, 1); player_encerrar();
     assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 250) < 1.0);
@@ -711,6 +728,7 @@ int main(void) {
     cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
     pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 0;
     player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
     probeSemRange = 1; quadro();
     seekDesistiu = 1; quadro();
     tocar(100, 1); player_encerrar();
@@ -728,6 +746,7 @@ int main(void) {
     cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
     pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 1;
     player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
     seekRecusado = 0;
     tocar(100, 1);
     video_buscar(50); quadro();

@@ -62,7 +62,7 @@ esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-farol-ilha.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-"$ccbin" "${flags[@]}" tests/farol_ilha.c src/farolilha.c -Isrc -o "$work/farol-ilha"
+"$ccbin" "${flags[@]}" tests/farol_ilha.c src/farolilha.c -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -o "$work/farol-ilha"
 "$work/farol-ilha"
 
 # O cenario do FAROL 20B de ponta a ponta, sem janela nem GL: ilha.c e

@@ -595,6 +595,6 @@ void rede_tls_fechar(RedeTls *t);
 void rede_zerar_cache(void);
 unsigned rede_cache_geracao(void);   // sobe a cada rede_zerar_cache (testes/log)
 // Login TLS falhou: sonda CONNECT_ONLY (bundle/sistema/semca) so para log (#737).
-int rede_sonda_tls(const char *url);
+int rede_sonda_tls(const char *url, int r3[3]);
 
 #endif

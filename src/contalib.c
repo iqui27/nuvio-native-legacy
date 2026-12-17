@@ -88,6 +88,109 @@ static int contarLinhas(const char *json) {
   return k;
 }
 
+// Conjunto transitorio dos content_id de UM snapshot. O sync baixa no maximo
+// CONTALIB_PAGINA * CONTALIB_PAGINAS linhas; dentro desse teto a tabela custa
+// no maximo 56 KiB (2000 ids de 24 bytes + 4096 slots de 2 bytes) e evita
+// reler o corpo inteiro para cada titulo ja guardado. Fora dele, ou sem
+// memoria, o chamador cai no percurso linear com a mesma resposta.
+#define CLB_IDS_LINHAS_MAX (CONTALIB_PAGINA * CONTALIB_PAGINAS)
+typedef struct {
+  char (*id)[24];
+  unsigned short *slot;
+  int cap;
+} ClbIds;
+
+static unsigned clbHashId(const char *s) {
+  unsigned h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+
+static int clbIdsMontar(ClbIds *s, const char *json) {
+  const char *p;
+  int total, n = 0, cap = 16;
+  memset(s, 0, sizeof *s);
+  total = contarLinhas(json);
+  if (total < 1 || total > CLB_IDS_LINHAS_MAX) return 0;
+  while (cap < total * 2) cap *= 2;
+  s->id = (char (*)[24])malloc(sizeof *s->id * (size_t)total);
+  s->slot = (unsigned short *)malloc(sizeof *s->slot * (size_t)cap);
+  if (!s->id || !s->slot) {
+    free(s->id);
+    free(s->slot);
+    memset(s, 0, sizeof *s);
+    return 0;
+  }
+  memset(s->slot, 0, sizeof *s->slot * (size_t)cap);
+  s->cap = cap;
+  for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+    char id[24];
+    unsigned h;
+    if (!js_texto(p, js_fim(p), "content_id", id, sizeof id)) continue;
+    h = clbHashId(id) & (unsigned)(cap - 1);
+    while (s->slot[h]) {
+      if (!strcmp(s->id[s->slot[h] - 1], id)) break;
+      h = (h + 1) & (unsigned)(cap - 1);
+    }
+    if (s->slot[h]) continue;
+    snprintf(s->id[n], sizeof s->id[n], "%s", id);
+    s->slot[h] = (unsigned short)(n + 1);
+    n++;
+  }
+  return 1;
+}
+
+static int clbIdsTem(const ClbIds *s, const char *id) {
+  unsigned h;
+  if (!s->slot || !id) return 0;
+  h = clbHashId(id) & (unsigned)(s->cap - 1);
+  while (s->slot[h]) {
+    if (!strcmp(s->id[s->slot[h] - 1], id)) return 1;
+    h = (h + 1) & (unsigned)(s->cap - 1);
+  }
+  return 0;
+}
+
+static void clbIdsLibertar(ClbIds *s) {
+  free(s->id);
+  free(s->slot);
+  memset(s, 0, sizeof *s);
+}
+
+// O percurso anterior, mantido como referencia exata e fallback: para cada
+// titulo guardado, reler o array do snapshot ate achar o mesmo content_id.
+static int mantidosLinear(const char *json, int before) {
+  int kept = 0;
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    for (const char *p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+      char id[24];
+      if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && old &&
+          !strcmp(old->id, id)) {
+        kept++;
+        break;
+      }
+    }
+  }
+  return kept;
+}
+
+// Quantos itens ja guardados continuam presentes no snapshot cru. O resultado
+// alimenta apenas os contadores added/removed/kept do registro de sync; nao
+// altera a decisao de aceitar a resposta.
+int contalib_mantidos_contar(const char *json) {
+  ClbIds ids;
+  int before = contalib_n(), kept = 0;
+  if (!json || before < 1) return 0;
+  if (!clbIdsMontar(&ids, json)) return mantidosLinear(json, before);
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    if (old && clbIdsTem(&ids, old->id)) kept++;
+  }
+  clbIdsLibertar(&ids);
+  return kept;
+}
+
 // `added_at` chega das duas formas. O web faz `Number(row.added_at)` e cai em
 // Date.now() quando nao e finito, ou seja ele espera NUMERO; mas a mesma coluna
 // sai do Postgres como timestamp ISO em varias RPC deste servidor (o
@@ -292,24 +395,42 @@ int contalib_ler_biblioteca(const char *json) {
     proximosRetidos = calloc((size_t)(nItens + nRetidos), sizeof *proximosRetidos);
     if (!proximosRetidos) { free(novo); return -1; }
   }
-  for (i = 0; i < nItens + nRetidos; i++) {
-    const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
-    for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
-    if (j < k) continue;
-    p = NULL;
-    if (fora > 0) {
-      for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
-        char id[24];
-        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
-            !strcmp(id, antigo)) break;
+  {
+    ClbIds idsTodas;
+    int temIdsTodas = 0;
+    // Sem este conjunto, cada antigo fora do recorte relia o corpo inteiro do
+    // snapshot para saber se ainda existia fora do teto. Com 500 antigos e
+    // quatro paginas isso chega a 1 milhao de relances por ciclo. O conjunto
+    // tem o mesmo teto de CLB_IDS_LINHAS_MAX; fora dele, ou sem memoria, o
+    // percurso linear original abaixo continua sendo a resposta.
+    if (fora > 0 && nItens + nRetidos > 0) temIdsTodas = clbIdsMontar(&idsTodas, json);
+    for (i = 0; i < nItens + nRetidos; i++) {
+      const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
+      for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
+      if (j < k) continue;
+      int presenteForaDoTeto = 0;
+      if (fora > 0) {
+        if (temIdsTodas) {
+          presenteForaDoTeto = clbIdsTem(&idsTodas, antigo);
+        } else {
+          for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+            char id[24];
+            if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
+                !strcmp(id, antigo)) {
+              presenteForaDoTeto = 1;
+              break;
+            }
+          }
+        }
       }
+      if (presenteForaDoTeto || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
+        snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
+        continue;
+      }
+      cat_remover_conta(antigo);
+      if (salvos_remover_remoto) salvos_remover_remoto(antigo);
     }
-    if (p || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
-      snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
-      continue;
-    }
-    cat_remover_conta(antigo);
-    if (salvos_remover_remoto) salvos_remover_remoto(antigo);
+    if (temIdsTodas) clbIdsLibertar(&idsTodas);
   }
   free(retidos);
   retidos = proximosRetidos;
@@ -428,14 +549,43 @@ int contalib_aplicar_catalogo(void) {
   if (cat_n() < 1) return 0;
 
   memset(faltam, 0, sizeof faltam);
-  for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
-    int k;
-    // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
-    // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
-    if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
-    k = cat_indice_por_imdb(itens[i].id);
-    if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
-    else { faltam[i] = 1; nFaltam++; }
+  // O indice do lote percorre o catalogo inteiro; com poucos itens a
+  // busca linear antiga pode parar cedo e sai mais barata.
+  {
+    int qtd = nItens < CONTALIB_MAX ? nItens : CONTALIB_MAX;
+    const char **ids = qtd >= 8 ? malloc((size_t)qtd * sizeof *ids) : NULL;
+    int *primeiros = qtd >= 8 ? malloc((size_t)qtd * sizeof *primeiros) : NULL;
+    int *origem = qtd >= 8 ? malloc((size_t)qtd * sizeof *origem) : NULL;
+    if (ids && primeiros && origem) {
+      int nVisiveis = 0;
+      for (i = 0; i < qtd; i++) {
+        // Tirado nesta TV e ainda nao refletido na conta: a linha remota nao
+        // re-marca, senao o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        ids[nVisiveis] = itens[i].id;
+        origem[nVisiveis] = i;
+        nVisiveis++;
+      }
+      cat_marcar_fonte_lote(ids, nVisiveis, CAT_FONTE_NUVIO, primeiros);
+      for (i = 0; i < nVisiveis; i++) {
+        int k = primeiros[i];
+        if (k >= 0) { marcados++; ultimo = k; }
+        else { faltam[origem[i]] = 1; nFaltam++; }
+      }
+    } else {
+      for (i = 0; i < nItens && i < CONTALIB_MAX; i++) {
+        int k;
+        // TIRADO NESTA TV e ainda nao refletido na conta (contapend.h): a linha
+        // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
+        if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
+        k = cat_indice_por_imdb(itens[i].id);
+        if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
+        else { faltam[i] = 1; nFaltam++; }
+      }
+    }
+    free(ids);
+    free(primeiros);
+    free(origem);
   }
 
   if (nFaltam > 0) {

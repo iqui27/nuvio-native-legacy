@@ -26,7 +26,7 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
 static void hoje(char *dst, unsigned tam) {
   time_t t = time(NULL);
-  struct tm *tm = localtime(&t);
+  struct tm ltm; struct tm *tm = localtime_r(&t, &ltm);
   if (tm) strftime(dst, tam, "%Y-%m-%d", tm);
   else snprintf(dst, tam, "%s", "1970-01-01");
 }

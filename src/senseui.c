@@ -31,6 +31,7 @@
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 // Ganchos fracos para manter testes e builds sem subsistemas de voz/celular.
 extern __attribute__((weak)) int st_voz_disponivel(void);
@@ -498,7 +499,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
       if (bl->nTitulos <= 0) return 46.0f + (bl->corpo[0] ? 30.0f : 0.0f);   /* Fc5Pp */
       return 52.0f + (bl->corpo[0] ? 34.0f : 0.0f) + SUIP_PH + SUIP_LABEL_H + 18.0f + (cenaGuiadaResultado() ? 22.0f : 0.0f);
     case SENSE_B_COMPARAR:
-      return 52.0f + (bl->nTitulos >= 3 ? 468.0f : 436.0f) + 14.0f;
+      return bl->nTitulos >= 3 ? 52.0f + 468.0f + 14.0f : 42.0f + 436.0f + 3.0f;
     case SENSE_B_ACAO:
       if (acaoEHero(bl)) return 176.0f;   /* WKvNe: 32 abaixo das pilulas */
       if (bl->acaoTipo == SENSE_AC_SOFA && acaoTemPartSessao(bl)) return 96.0f;   /* W9f8qA: cartazes 136 abaixo dos rostos */
@@ -1322,7 +1323,7 @@ static void construirTargets(float dt) {
           cw = (SUI_CONT_W - gap * (float)(cols - 1)) / (float)cols;
         for (int c = 0; c < cols; c++) {
           addTarget(TARG_TITULO, nextRow, (b << 4) | c,
-                    (GfxRect){ SUI_X + SUI_PAD_X + (float)c * (cw + gap), curY + 52.0f, cw, chh }, NULL);
+                    (GfxRect){ SUI_X + SUI_PAD_X + (float)c * (cw + gap), curY + (cols >= 3 ? 52.0f : 42.0f), cw, chh }, NULL);
         }
         nextRow++;
       } else if (bl->tipo == SENSE_B_ACAO) {
@@ -1716,7 +1717,11 @@ static void construirTargets(float dt) {
 
     S.conteudoFim = curY + S.scrollY;
     {
-      float h = (S.conteudoFim + 20.0f - SUI_Y) + SUI_PAD_BOT;
+      /* UWCYc: no comparar em duas colunas a ilha fecha 42 px abaixo dos
+       * chips; o respiro generico de 48 px deixava o rodape longo demais. */
+      float folgaFim = (S.resp.nBlocos == 1 && S.resp.blocos[0].tipo == SENSE_B_COMPARAR &&
+                        S.resp.blocos[0].nTitulos == 2) ? 14.0f : 20.0f;
+      float h = (S.conteudoFim + folgaFim - SUI_Y) + SUI_PAD_BOT;
       S.stageH = h > SUI_H_MAX ? SUI_H_MAX : h;
     }
   } else {
@@ -2685,6 +2690,9 @@ static const char *rotuloAcao(const SenseBloco *bl) {
 // um titulo de 2 linhas empurraria a linha de meta para dentro das pilulas
 // do rodape — e o orcamento vertical do bloco e fixo.
 static const char *posterSense(const SenseTitulo *st, char *url, size_t cap) {
+#ifdef NV_SHOT_HOOKS
+  if (getenv("NV_SENSE_POSTER_LOCAL")) return st->poster;
+#endif
   if (ajustes_idioma() != IDIOMA_EN) return st->poster;
   size_t n = strlen(st->imdb);
   if (n <= 2 || strncmp(st->imdb, "tt", 2) || strspn(st->imdb + 2, "0123456789") != n - 2)
@@ -4475,55 +4483,99 @@ void senseui_desenhar(Uint32 agora) {
             gfx_degrade(t->r, rp, 1, 2, pos, c0);
             if (f > 0.01f) gfx_degrade(t->r, rp, 1, 2, pos, c1); }
           if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(t->r, rp, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
-          GfxRect pr = { t->r.x + 24.0f, t->r.y + 24.0f, 96.0f, 144.0f };
-          GLuint tex = st->poster[0] ? texturaPosterSense(st, pr.w) : 0;
-          if (tex) gfx_rect(pr, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, normR(16.0f, pr.h), 1.0f, 1, 1, a);
-          else gfx_cor(pr, normR(16.0f, pr.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.9f * a);
-          float txCol = t->r.x + 136.0f;
-          TxtLinha ct = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.x + t->r.w - 24.0f - txCol);
-          txt_desenhar_alpha(ct, txCol, t->r.y + 36.0f - ct.h * 0.5f, a);
-          char metaBuf[64];
-          { int mins = minutosDe(st);
-            if (mins > 0) snprintf(metaBuf, sizeof metaBuf, "%s%s%d min", st->ano, st->ano[0] ? " · " : "", mins);
-            else snprintf(metaBuf, sizeof metaBuf, "%s%s%s", st->ano, (st->ano[0] && st->nota[0]) ? " · " : "", st->nota); }
-          if (metaBuf[0]) {
-            TxtLinha cm = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, metaBuf, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, t->r.x + t->r.w - 24.0f - txCol);
-            txt_desenhar_alpha(cm, txCol, t->r.y + 66.0f - cm.h * 0.5f, a);
-          }
-          /* fatos rotulo/valor: rotulo 110 em fg-88, valor a +122; a nota em
-           * #8FC4FF forte. Linhas de 43 a partir de 198 do topo. */
-          float fy = t->r.y + 198.0f;
-          float colW = 122.0f;
-          float vmax = t->r.w - colW - 48.0f;
-          float passo = cols >= 3 ? 49.0f : 43.0f;   /* nS9qV respira mais */
-          for (int ff = 0; ff < 4; ff++) {
-            const char *k = NULL, *v = NULL;
-            int fidx = ff * cols + c;
-            if (fidx < bl->nFatos) { k = bl->fatos[fidx][0]; v = bl->fatos[fidx][1]; }
-            if ((!k || !v || !v[0]) && ff == 0 && st->motivo[0]) { k = i18n("Por quê"); v = st->motivo; }
-            if (!k || !v || !v[0]) continue;
-            TxtLinha fk = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, k, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, colW - 12.0f);
-            txt_desenhar_alpha(fk, t->r.x + 24.0f, fy - fk.h * 0.5f, a);
-            int nota = (ff == 0);
-            if (nota) {
-              TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, v, 0x8F, 0xC4, 0xFF, 255, vmax);
-              txt_desenhar_alpha(fv, t->r.x + 24.0f + colW, fy - fv.h * 0.5f, a);
-              fy += passo;
-            } else if (cols >= 3 && (float)txt_largura(TXT_PAPEL_BODY_L, v) > vmax) {
-              /* nS9qV: em tres colunas o valor longo quebra em duas linhas */
-              float bh = txt_bloco_bruto(TXT_PAPEL_BODY_L, v, 0xF3, 0xF2, 0xEF,
-                                         t->r.x + 24.0f + colW, fy - 13.0f, vmax, 24.0f, a, 2);
-              (void)bh;
-              fy += passo + 24.0f;
-            } else {
-              TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, vmax);
-              txt_desenhar_alpha(fv, t->r.x + 24.0f + colW, fy - fv.h * 0.5f, a);
-              fy += passo;
+          if (cols >= 3) {
+            GfxRect pr = { t->r.x + 24.0f, t->r.y + 24.0f, 96.0f, 144.0f };
+            GLuint tex = st->poster[0] ? texturaPosterSense(st, pr.w) : 0;
+            if (tex) gfx_rect(pr, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, normR(16.0f, pr.h), 1.0f, 1, 1, a);
+            else gfx_cor(pr, normR(16.0f, pr.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.9f * a);
+            float txCol = t->r.x + 136.0f;
+            TxtLinha ct = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.x + t->r.w - 24.0f - txCol);
+            txt_desenhar_alpha(ct, txCol, t->r.y + 36.0f - ct.h * 0.5f, a);
+            char metaBuf[64];
+            { int mins = minutosDe(st);
+              if (mins > 0) snprintf(metaBuf, sizeof metaBuf, "%s%s%d min", st->ano, st->ano[0] ? " · " : "", mins);
+              else snprintf(metaBuf, sizeof metaBuf, "%s%s%s", st->ano, (st->ano[0] && st->nota[0]) ? " · " : "", st->nota); }
+            if (metaBuf[0]) {
+              TxtLinha cm = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, metaBuf, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, t->r.x + t->r.w - 24.0f - txCol);
+              txt_desenhar_alpha(cm, txCol, t->r.y + 66.0f - cm.h * 0.5f, a);
             }
+            /* fatos rotulo/valor: rotulo 110 em fg-88, valor a +122; a nota em
+             * #8FC4FF forte. Linhas de 49 a partir de 198 do topo. */
+            float fy = t->r.y + 198.0f;
+            float colW = 122.0f;
+            float vmax = t->r.w - colW - 48.0f;
+            for (int ff = 0; ff < 4; ff++) {
+              const char *k = NULL, *v = NULL;
+              int fidx = ff * cols + c;
+              if (fidx < bl->nFatos) { k = bl->fatos[fidx][0]; v = bl->fatos[fidx][1]; }
+              if ((!k || !v || !v[0]) && ff == 0 && st->motivo[0]) { k = i18n("Por quê"); v = st->motivo; }
+              if (!k || !v || !v[0]) continue;
+              TxtLinha fk = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, k, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, colW - 12.0f);
+              txt_desenhar_alpha(fk, t->r.x + 24.0f, fy - fk.h * 0.5f, a);
+              if (ff == 0) {
+                TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, v, 0x8F, 0xC4, 0xFF, 255, vmax);
+                txt_desenhar_alpha(fv, t->r.x + 24.0f + colW, fy - fv.h * 0.5f, a);
+                fy += 49.0f;
+              } else if ((float)txt_largura(TXT_PAPEL_BODY_L, v) > vmax) {
+                float bh = txt_bloco_bruto(TXT_PAPEL_BODY_L, v, 0xF3, 0xF2, 0xEF,
+                                           t->r.x + 24.0f + colW, fy - 13.0f, vmax, 24.0f, a, 2);
+                (void)bh;
+                fy += 73.0f;
+              } else {
+                TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, vmax);
+                txt_desenhar_alpha(fv, t->r.x + 24.0f + colW, fy - fv.h * 0.5f, a);
+                fy += 49.0f;
+              }
+            }
+            /* Abrir da coluna: 138x56 com play; clara quando a coluna tem foco */
+            { GfxRect open = { t->r.x + 24.0f, t->r.y + t->r.h - 80.0f, 138.0f, 56.0f };
+              desenharPilhaVidroIco(open, FT_SENSE_OV_ABRIR, 1, f, a, 0, 0, "aj_play"); }
+          } else {
+            /* Referencia da ilha: poster vertical grande a esquerda e os fatos
+             * empilhados em rotulo/valor na coluna estreita a direita. */
+            float posterH = t->r.h - 51.0f;
+            float posterW = fminf(t->r.w * 0.457f, posterH * 0.664f);
+            GfxRect pr = { t->r.x + 23.0f, t->r.y + 28.0f, posterW, posterH };
+            GLuint tex = st->poster[0] ? texturaPosterSense(st, pr.w) : 0;
+            if (tex) gfx_rect(pr, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, normR(18.0f, pr.h), 1.0f, 1, 1, a);
+            else gfx_cor(pr, normR(18.0f, pr.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.9f * a);
+
+            float txCol = pr.x + pr.w + 28.0f;
+            float txW = t->r.x + t->r.w - txCol - 20.0f;
+            TxtLinha ct = txt_linha_corta_bruta(TXT_PAPEL_TITLE, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, txW);
+            txt_desenhar_alpha(ct, txCol, t->r.y + 28.0f, a);
+            char metaBuf[64];
+            { int mins = minutosDe(st);
+              if (mins > 0) snprintf(metaBuf, sizeof metaBuf, "%s%s%d min", st->ano, st->ano[0] ? " · " : "", mins);
+              else snprintf(metaBuf, sizeof metaBuf, "%s%s%s", st->ano, (st->ano[0] && st->nota[0]) ? " · " : "", st->nota); }
+            if (metaBuf[0]) {
+              TxtLinha cm = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, metaBuf, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, txW);
+              txt_desenhar_alpha(cm, txCol, t->r.y + 68.0f, a);
+            }
+
+            float openY = t->r.y + t->r.h - 80.0f;
+            float ry = t->r.y + 106.0f;
+            for (int ff = 0; ff < 4; ff++) {
+              const char *k = NULL, *v = NULL;
+              int fidx = ff * cols + c;
+              if (fidx < bl->nFatos) { k = bl->fatos[fidx][0]; v = bl->fatos[fidx][1]; }
+              if ((!k || !v || !v[0]) && ff == 0 && st->motivo[0]) { k = i18n("Por quê"); v = st->motivo; }
+              if (!k || !v || !v[0]) continue;
+              if (ry + 46.0f > openY - 8.0f) break;
+              TxtLinha fk = txt_linha_corta_bruta(TXT_PAPEL_MIN, k, GFX_TOK_BYTES(NV_C_GLASS_FG_45), 255, txW);
+              txt_desenhar_alpha(fk, txCol, ry, a);
+              if (ff == 0) {
+                TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, v, 0x8F, 0xC4, 0xFF, 255, txW);
+                txt_desenhar_alpha(fv, txCol, ry + 20.0f, a);
+              } else {
+                TxtLinha fv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, txW);
+                txt_desenhar_alpha(fv, txCol, ry + 20.0f, a);
+              }
+              ry += 64.0f;
+            }
+            { GfxRect open = { txCol, openY, 138.0f, 56.0f };
+              desenharPilhaVidroIco(open, FT_SENSE_OV_ABRIR, 1, f, a, 0, 0, "aj_play"); }
           }
-          /* Abrir da coluna: 138x56 com play; clara quando a coluna tem foco */
-          { GfxRect open = { t->r.x + 24.0f, t->r.y + t->r.h - 80.0f, 138.0f, 56.0f };
-            desenharPilhaVidroIco(open, FT_SENSE_OV_ABRIR, 1, f, a, 0, 0, "aj_play"); }
           registrarAlvoRecorte(i, t->r);
         }
       } else if (bl->tipo == SENSE_B_ACAO) {

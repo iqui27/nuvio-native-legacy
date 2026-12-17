@@ -47,6 +47,15 @@ int dados_apagar(const char *nome) {
 }
 int ajustes_fonte_biblioteca(void) { return 0; }
 void cat_definir_na_lista(int i, int naLista) { (void)i; (void)naLista; }
+int cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros) {
+  int achados = 0;
+  for (int k = 0; k < qtd; k++) {
+    int i = cat_indice_por_imdb(ids[k]);
+    if (primeiros) primeiros[k] = i;
+    if (i >= 0) { cat_definir_na_lista(i, naLista); achados++; }
+  }
+  return achados;
+}
 
 static const char *idObra = "tmdb:4321";
 

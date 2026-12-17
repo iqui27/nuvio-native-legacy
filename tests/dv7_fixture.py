@@ -66,6 +66,11 @@ for kind in ['mel', 'fel', 'p8']:
                 nal = bytearray(rpu)
                 if corrupt:
                     nal[-2] ^= 0x5a
+                # Hybrid DV+HDR10+ input (#645): SMPTE ST 2094-40 in T.35
+                # (country 0xB5, provider 0x003C) in a prefix-SEI NAL.
+                hdr10p_payload = bytes([0xB5, 0, 0x3C, 0, 1, 4, 1, 0xAA, 0xBB])
+                hdr10p = bytes([39 << 1, 1, 4, len(hdr10p_payload)]) + hdr10p_payload + bytes([0x80])
+                data += len(hdr10p).to_bytes(4, 'big') + hdr10p
                 el = bytes([0x7e, 1, 0xab, 0xcd])
                 if kind != 'p8':
                     data += len(el).to_bytes(4, 'big') + el

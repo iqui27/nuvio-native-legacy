@@ -1,300 +1,297 @@
 # Handoff da força-tarefa — Nuvio 2.1
 
-Documento de continuidade para outra conta/agente continuar sem depender do chat anterior. Base verificada por `git fetch` e `git ls-remote` em 16/12/2026: `integracao/2.1` em **`a48b9a54aad0c860a141bfff6461d2dd01e6363b`**. O estado das issues foi conferido individualmente no GitHub; os commits das PRs foram conferidos no `git log --first-parent` da ponta acima.
+Documento público de continuidade para outra conta/agente continuar sem depender do chat anterior. Estado conferido por `git fetch origin` e pela API do GitHub em **2026-12-17 13:10 UTC**: `origin/integracao/2.1` em **`29cf402cb` (ponta; SHA completo no `git log`).**
 
-> Atualização de continuidade (16/12/2026): desde a auditoria acima, `integracao/2.1` avançou para **`1fb2fcf0932c0e1d4975c25307e3fe68afa2ab42`** com a PR [#1118](https://github.com/iqui27/nuvio-native-legacy/pull/1118) integrada por merge commit. A linha atual já inclui Fluxo 09/Companion, Fluxo 06/Biblioteca, Hub AIOStreams, os reparos de Detail/Extras/vistoep e o Fluxo 07 (Perfil, Diário, Jornadas, Conquistas, Social/Juntos e Gestão de Perfis). A PR #1118 também corrigiu dois achados de revisão: filme em partes só conclui na última parte e a aba Buscar não reutiliza pessoas de outra aba. Esta nota registra a continuidade operacional; ela não revalida o inventário de issues nem substitui uma auditoria completa da nova ponta.
+Neste recorte: **3 commits no primeiro pai** desde a referência anterior `2147b5174` (lote pós-#1261: #1262 e #1263, mais o handoff #1261 já na referência anterior). **PRs abertas em `iqui27/nuvio-native-legacy`: 0 — fila histórica 100% drenada (auditoria hunk-por-hunk da TASK-217: nada não portado fora do T3). Issues abertas: 51.** Nenhuma issue deve ser fechada automaticamente.
 
-## Resumo executivo
+## Regras de ouro — não negociáveis
 
-- O recorte desta rodada tem **149 issues triadas**: as 147 ainda abertas depois dos 6 encerramentos anteriores (#697, #756, #789, #843, #870, #1096) mais as novas #1124 e #1125.
-- Nesta rodada, **5 issues foram fechadas com autorização**: #748, #787, #703, #915 e #777. Restam **144 abertas**.
-- As **26 PRs #1145–#1172 listadas abaixo estão integradas** na ponta `a48b9a54a`. Nem todas entraram por merge commit: a verificação do primeiro pai encontrou entrada direta/fast-forward em #1157, #1158, #1159, #1162, #1164, #1167, #1168, #1170 e #1171.
-- A auditoria P1–P4 está fechada no sentido de triagem: toda issue aberta tem classificação primária **(a)**, **(b)** ou **(c)** no inventário. Isso não significa correção concluída nem autorização de fechamento.
-- Não há autorização para release, deploy, instalação em TV ou declaração de correção baseada apenas em bancada.
-- Este documento não contém segredos, tokens, credenciais, dados pessoais, códigos de log nem dependência de patches privados.
+1. Trabalhar sempre mirando `integracao/2.1`; nunca modificar `master`; nunca force-push em `integracao/2.1`.
+2. Antes de começar: `git fetch origin` e rebase/branch a partir de `origin/integracao/2.1`.
+3. Arquivos reservados do T3: `src/app.c`, `src/home*.c`, `src/detail.c`, `src/ilha*.c`, `src/streams.c`. Não editar sem coordenação explícita; nunca resolver conflito neles com `--ours`/`--theirs` cego.
+4. Visual, mockup 2.0, foco, input, animações, shaders e layout têm prioridade de preservação. Mudança nesses campos exige capturas externas 1920×1080 e revisão visual; motion/boot shader também exige prova de FPS em TV real.
+5. Samsung `.wgt` está permanentemente descontinuado. Samsung suportada é `.tpk` nativo (`NV_TPK`/`NV_TPK40`); não manter nem exigir testes de WGT.
+6. Host, ASan/UBSan, emulador, compilação e compile_matrix **não são validação física**. Se a confirmação depender de TV, conta, addon ou servidor real, a issue permanece aberta mesmo com correção integrada.
+7. Não fechar issue sem autorização específica e evidência suficiente; quando houver evidência, comentar o SHA/teste exato na issue sem usar `Closes #`.
+8. Não iniciar release, deploy, instalação em TV ou publicação de build sem autorização explícita.
+9. Não commitar segredos, tokens, credenciais, logs com dados pessoais, keystores, `.claude/agents/`, `local.properties` ou screenshots temporários.
 
-## Atualização 16/12 — PR #1106 (Home 2.1)
-
-- A branch `ui/codigo-direto` foi atualizada por merge sobre `origin/integracao/2.1` `c56c43c4f`, depois das integrações #1120/#1138/#1175. O conflito estrutural do consentimento foi resolvido a favor da consolidação mais nova do Fluxo 09; a Home/Sense 2.1 preservou o redesign da PR e recebeu o overlay de erro/confirmação da base.
-- A varredura i18n diferencial ficou em zero; as 30 tabelas foram sincronizadas (`13209 entradas x 30 idiomas`), com inglês e árabe preenchidos nas novas linhas da PR.
-- Validação local nesta etapa: `tests/sense_mixes_farol.sh` com `SANITIZE=1` passou; compilação estrita dos objetos Sense passou; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` (o WARN é o audit hexadecimal já esperado do diff visual).
-- A branch foi atualizada de novo por merge sobre `origin/integracao/2.1` `85b0fa0fb` e depois `02cca6de0`, absorvendo o Fluxo 06/Biblioteca e o Hub AIOStreams sem perder o visual aprovado da Home 2.1. No Dock, a integração combina a geometria/altura dinâmica e o movimento B0-M1.3 da base com o material e a composição da prancha; o menu “Mais” interno do Fluxo 06 ficou funcional.
-- As 30 tabelas i18n foram sincronizadas novamente (`13502 entradas x 30 idiomas`), incluindo as linhas novas do Hub AIOStreams. O contrato estático de navegação foi ajustado para a composição dinâmica aprovada da Home 2.1.
-- Validação local da integração nova: `tests/f06_b7_salvos.sh`, `tests/f06_core.sh`, `tests/f06_b6_ctx.sh`, `tests/nav21_contract.py` e `tests/sense_mixes_farol.sh` com `SANITIZE=1` passaram; `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1` terminou `PASS=7 WARN=1 SKIP=0 FAIL=0` sobre `02cca6de0` (o WARN continua sendo o audit hexadecimal esperado do diff visual).
-- O gate separado `tools/tokens/check-diff-cores.py` foi fechado sem alterar cores: as cores fixas novas passaram a tokens `NV_C_*` gerados em `src/nv_tokens.h`; bytes isolados usados em interpolação/condicionais passaram pela conversão explícita `GFX_HEXBYTE_F`. `tests/f06_b7_salvos.sh`, `tests/nav21_contract.py`, `tests/sense_mixes_farol.sh` com `SANITIZE=1`, `gen-nv-tokens.py --check`, `check-diff-cores.py` e os gates portáteis completos passaram depois dessa tokenização.
-- A base avançou para `40914bb33` com o Fluxo 07 antes do merge; a branch absorveu esse pacote por merge limpo, mantendo a tokenização e os achados anteriores fechados. A validação pós-Fluxo 07 está registrada no commit de integração/CI da PR.
-
-## Leitura obrigatória antes de trabalhar
+## Leitura obrigatória
 
 1. `.devin/rules/integracao-21.md` e `REVIEW.md`.
-2. Arquivos reservados do T3: `src/app.c`, `src/home*.c`, `src/detail.c`, `src/ilha*.c`, `src/streams.c`. Não editar sem aviso/coordenação; se a correção exigir um deles, trazer diagnóstico + patch proposto em vez de abrir PR.
-3. UI, foco, input, animação, shader e layout exigem revisão visual externa com capturas 1920×1080; motion/boot shader também exige prova de FPS em TV real.
-4. Samsung `.wgt` está permanentemente descontinuado. Samsung suportada é `.tpk` nativo (`NV_TPK`/`NV_TPK40`). Não manter nem investigar caminho `.wgt`.
-5. IA roda no worker existente, por API assíncrona, sem inferência na TV e sem bloquear o início da reprodução.
-6. Separar sempre bancada host, emulador e hardware físico. Host não é prova de TV.
+2. Este arquivo inteiro antes de abrir nova frente.
+3. Em Linux, gates portáteis com:
+   ```sh
+   TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1
+   ```
+   Em macOS, usar `--layer all` no mesmo padrão. Não chamar skip Darwin de validação macOS.
 
-## Issues fechadas com autorização nesta rodada
+## Lote novo desde a referência do handoff anterior (ponta `2147b5174`)
 
-| Issue | Estado verificado | Motivo registrado |
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `29cf402cb`.
+
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| [#748](https://github.com/iqui27/nuvio-native-legacy/issues/748) | closed em 2026-12-16 02:34:25Z | Relato exclusivo Samsung `.wgt`; fechada como fora de escopo por `.wgt` descontinuado, convidando novo relato em `.tpk` com coleção/addon e log novos. |
-| [#787](https://github.com/iqui27/nuvio-native-legacy/issues/787) | closed em 2026-12-16 02:34:26Z | Relato exclusivo `.wgt`; fechada como fora de escopo por `.wgt` descontinuado, convidando novo relato em `.tpk` se a temporada continuar truncada. |
-| [#703](https://github.com/iqui27/nuvio-native-legacy/issues/703) | closed em 2026-12-16 02:34:27Z | Relato exclusivo `.wgt`; fechada como fora de escopo por `.wgt` descontinuado, convidando novo relato em `.tpk` se persistir tela preta com áudio. |
-| [#777](https://github.com/iqui27/nuvio-native-legacy/issues/777) | closed em 2026-12-16 02:47:20Z | Preferência regional `es-419` x `es-ES` implementada e comentada como resolvida na 2.1, com fallback neutro e lógica equivalente para `pt-BR`/`pt-PT` verificada em host. |
-| [#915](https://github.com/iqui27/nuvio-native-legacy/issues/915) | closed em 2026-12-16 04:09:06Z | Relato exclusivo `.wgt`; fechada como fora de escopo por `.wgt` descontinuado, convidando novo relato em `.tpk`. |
+| [#1262](https://github.com/iqui27/nuvio-native-legacy/pull/1262) | merge `e0cf761ff` | XMLTV (TASK-219): surrogate vira U+FFFD em vez de silêncio — id malformado não colapsa em outro canal; **60.000 casos de fuzz** sob ASan/UBSan limpos. Validação de bancada/host, não física. |
+| [#1263](https://github.com/iqui27/nuvio-native-legacy/pull/1263) | `29cf402cb` | TASK-225: portabilidade macOS do harness `diario_exportacao` — o link com `-g` emite `.dSYM` ao lado do binário e derrubava a asserção de conjunto exato de arquivos (invisível no Linux do CI). Red reproduzido, green normal+ASan no padrão `recresp.sh`/`reacao.sh`. Auditoria sync/backup/diário/pareamento limpa: snapshot parcial nunca substitui a última cópia boa, exportação CSV com defesa de injeção de fórmula de planilha, pareamento com validade conferida em double antes do cast. |
 
-## PRs integradas nesta rodada
+## Histórico: lote #1257–#1260 (referência anterior)
 
-Coluna **integração** é o commit real encontrado no primeiro pai de `integracao/2.1`; coluna **head** é o head verificado da PR. Para merges normais, o head é o segundo pai do merge. Para `ff/direto`, o commit ficou diretamente alcançável na branch; em #1171 a entrada foi uma série de 7 commits terminando em `a48b9a54a`.
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `2147b5174`.
 
-| PR | Integração | Head da PR | Forma | O que corrigiu ou reativou |
-|---|---|---|---|---|
-| [#1145](https://github.com/iqui27/nuvio-native-legacy/pull/1145) | `7ff5b2ffb` | `a2c95f5d3` | merge | Android informa seek recusado/não buscável ao núcleo e protege retomada/progresso (#713). |
-| [#1146](https://github.com/iqui27/nuvio-native-legacy/pull/1146) | `134c8131a` | `8dde6692f` | merge | Preserva IDs longos de episódio e apelidos em stream/sync/mixes; corrige regressão da #1132 (#851). |
-| [#1147](https://github.com/iqui27/nuvio-native-legacy/pull/1147) | `df02372a0` | `4f01d78a1` | merge | Implementa remoção real de texto SDH em SRT/VTT/ASS quando a preferência está ligada (#743). |
-| [#1148](https://github.com/iqui27/nuvio-native-legacy/pull/1148) | `d9e78685b` | `95a7cf25c` | merge | Aceita fontes YouTube-only por `ytId`/`externalUrl` canônico e entrega ao app externo fora de Assistir Juntos (#805). |
-| [#1149](https://github.com/iqui27/nuvio-native-legacy/pull/1149) | `ee4f3de7f` | `423fe4aa0` | merge | Reativa regressões host de arranque TPK, descarte de plugins e fontes/AIOStreams (#684/#769/#691). |
-| [#1150](https://github.com/iqui27/nuvio-native-legacy/pull/1150) | `716644fb8` | `738b65ebe` | merge | Envia `x-imdb-client-name: nuvio` na GraphQL do IMDb e restaura trailers IMDb no Android (#844). |
-| [#1151](https://github.com/iqui27/nuvio-native-legacy/pull/1151) | `41bac94b0` | `ff1159b26` | merge | Adiciona catalão (`ca`) à interface, autodetecção, TMDB/notícias e validador i18n (#791). |
-| [#1152](https://github.com/iqui27/nuvio-native-legacy/pull/1152) | `223cfce99` | `4523f8933` | merge | Preserva MIME/TrackNumber ASS embutida no Android e aciona `mkvass` em vez de cue achatada (#910). |
-| [#1153](https://github.com/iqui27/nuvio-native-legacy/pull/1153) | `90b111c94` | `f5db5e6b8` | merge | Restaura bancadas TPK de legendas embutidas e cobre identidade única de múltiplas PGS (#665/#671/#831). |
-| [#1154](https://github.com/iqui27/nuvio-native-legacy/pull/1154) | `db1ff9ff8` | `68ca80772` | merge | Repara fixtures de `fileiras`/Home precomputada; apoio de regressão para #979. |
-| [#1155](https://github.com/iqui27/nuvio-native-legacy/pull/1155) | `0240a1f71` | `d8a72982a` | merge manual | Embarca Noto Sans Hebrew e separa fallback hebraico do árabe (#793). |
-| [#1156](https://github.com/iqui27/nuvio-native-legacy/pull/1156) | `6ab9f3416` | `7454a37fa` | merge manual | Atualiza contrato do filtro regional espanhol em testes (#722). |
-| [#1157](https://github.com/iqui27/nuvio-native-legacy/pull/1157) | `ece16d156` | `ece16d156` | ff/direto | Reativa harnesses `trakt_cw_dup` e `detalheanime` (#699/#741/#794). |
-| [#1158](https://github.com/iqui27/nuvio-native-legacy/pull/1158) | `f229f08af..18d9e8c10` | `18d9e8c10` | ff/direto | Escala categorias intercaladas do guia em listas grandes e invalida índices ao descartar carga (#424). |
-| [#1159](https://github.com/iqui27/nuvio-native-legacy/pull/1159) | `a23c8b984` | `a23c8b984` | ff/direto | Reativa `tpk_superficie_adocao` no host macOS para ciclo de vida/readoção EGL (#799/#754). |
-| [#1160](https://github.com/iqui27/nuvio-native-legacy/pull/1160) | `3f9200dbd` | `d6322c8a1` | merge | Normaliza IDs episódicos para ID do título em cartazes personalizados/cache (#708). |
-| [#1162](https://github.com/iqui27/nuvio-native-legacy/pull/1162) | `31ed1cd1a` + `fc15b754a` | `31ed1cd1a` | ff/direto | Reativa harnesses de catálogo/metadados, Emby e painel de reprodução/fontes (#458/#494/#735/#1001). |
-| [#1164](https://github.com/iqui27/nuvio-native-legacy/pull/1164) | `6cdc3942c` | `6cdc3942c` | ff/direto | Reescolhe faixa de áudio `.tpk` após mudança de velocidade aceita diferente de 1× (#745). |
-| [#1165](https://github.com/iqui27/nuvio-native-legacy/pull/1165) | `0faf26fc4` | `2e997f8fa` | merge | Restaura bancadas host de sync/perfis/coleções e alinha contratos #794/#747 (#679/#639/#714/#731/#747). |
-| [#1166](https://github.com/iqui27/nuvio-native-legacy/pull/1166) | `0097faeba` | `6c102c73a` | merge | Eventos da rodinha contam como atividade do mouse no caminho TV (#658). |
-| [#1167](https://github.com/iqui27/nuvio-native-legacy/pull/1167) | `8b703705f` | `8b703705f` | ff/direto | Reativa provas de player/áudio/HDR (#754/#626/#768/#766/#399). |
-| [#1168](https://github.com/iqui27/nuvio-native-legacy/pull/1168) | `75e1cfcce` | `75e1cfcce` | ff/direto | Reativa provas live-TV/HLS/cache e seleção de idiomas real (#1087/#302/#764). |
-| [#1169](https://github.com/iqui27/nuvio-native-legacy/pull/1169) | `1750953c6` | `995cbddb1` | merge | Restaura bancadas de foco Home, perfil, recuo IPv4 e reconexão/seek TPK40 (#677/#707/#728). |
-| [#1170](https://github.com/iqui27/nuvio-native-legacy/pull/1170) | `324b6b6bb` | `324b6b6bb` | ff/direto | Completa 151 traduções italianas pendentes (#845, item 7 apenas). |
-| [#1171](https://github.com/iqui27/nuvio-native-legacy/pull/1171) | `47c2c79bb..a48b9a54a` | `a48b9a54a` | ff/direto | Perfis secundários herdam cópia local das coleções do principal quando não têm resposta própria (#746). |
-| [#1172](https://github.com/iqui27/nuvio-native-legacy/pull/1172) | `1fb05afcd` | `40ec65454` | merge | Reativa provas host de DTS webOS e guia/TV ao vivo (#725/#800). |
-
-## PR #1142 — Showcase/52 catálogos
-
-[PR #1142](https://github.com/iqui27/nuvio-native-legacy/pull/1142) permanece **aberta e mergeable sem conflitos** na verificação desta rodada. Tecnicamente ela está pronta: gates portáteis PASS, testes de 52 catálogos e touch PASS, sem arquivos reservados do T3. Está segurada porque toca lógica visual/foco/rolagem e a regra do repositório exige revisão visual externa com capturas 1920×1080; a decisão pendente é do Henrique. Não fazer merge sem essa decisão.
-
-Também seguem relevantes:
-
-- [PR #1140](https://github.com/iqui27/nuvio-native-legacy/pull/1140), aberta/mergeable para #810, com prova em emulador Android TV, mas envolve arranque/perfil e `src/app.c`; exige coordenação T3 e validação física.
-- [PR #1121](https://github.com/iqui27/nuvio-native-legacy/pull/1121), aberta por terceiro para #1033/resolver local Vetro; toca `src/home.c`/`src/detail.c` e exige decisão de arquitetura/produto além de revisão T3.
-
-## Classificação final das 144 abertas
-
-Classificação primária; várias issues têm dependência secundária citada no inventário.
-
-**(a) Já corrigido ou provado em host, aguardando validação física em TV/Android/conta real — 66:**
-#399, #424, #457, #458, #514, #625, #626, #637, #646, #650, #658, #659, #665, #671, #677, #679, #682, #684, #687, #691, #698, #700, #704, #706, #707, #708, #709, #710, #713, #714, #717, #719, #728, #731, #738, #740, #742, #743, #745, #747, #753, #754, #759, #766, #768, #769, #770, #772, #773, #775, #778, #784, #786, #788, #791, #793, #794, #799, #802, #805, #831, #832, #844, #851, #910, #963
-
-**(b) Depende de arquivos reservados do T3 — 10:**
-#304, #353, #705, #750, #785, #797, #806, #810, #979, #1033
-
-**(c) Depende de decisão de produto/arquitetura, deploy/distribuição, dados ou logs externos — 68:**
-#135, #260, #288, #302, #307, #315, #324, #342, #348, #349, #354, #494, #524, #605, #634, #636, #639, #642, #645, #647, #648, #661, #663, #664, #676, #695, #699, #701, #702, #711, #720, #722, #723, #724, #725, #735, #736, #737, #739, #741, #746, #751, #762, #764, #765, #774, #776, #782, #783, #798, #800, #804, #809, #845, #850, #943, #961, #967, #995, #1000, #1001, #1029, #1074, #1079, #1081, #1087, #1124, #1125
-
-## Inventário das 149 triadas
-
-As 5 fechadas estão na seção própria acima. As 144 abertas seguem abaixo, cada uma exatamente uma vez. A legenda `(a)/(b)/(c)` é a classificação primária da seção anterior.
-
-### Frente 1 — Sincronização, conta e perfis (13 abertas)
-
-| Issue | Estado | Próximo passo |
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| #679 | (a) parcial/host | Cópia de ajustes e herança opt-in existem e passam em host; validar folha em Samsung física e decidir se herança vira padrão. |
-| #731 | (a) parcial/host | CW ordenado/deduplicado passa em host; escala de coleções depende da PR #1142 e de dados/conta reais; validar Samsung física. |
-| #714 | (a) correção integrada | Parser Simkl de anime/plan-to-watch passa em host; falta validação com conta Simkl real em webOS. |
-| #713 | (a) correção integrada | PR #1145 protege progresso quando seek é recusado/ servidor ignora Range; falta validação Android e decisão sobre seek manual posterior. |
-| #747 | (a) correção integrada | Mescla por par exato temporada/episódio e addon preferido passam em host; falta numeração real do addon do relato e validação `.tpk`. |
-| #639 | (c) sem reprodução conclusiva | Guardas de snapshots/perfis existem, mas não há lacuna nova reproduzida; precisa provedor, título, log e validação com conta real. |
-| #770 | (a) implementado/host | Android TV Home/Watch Next implementado e testado; falta Sony Google TV/Chillihub físico. |
-| #810 | (b) PR aberta | PR #1140 está aberta/mergeable com prova em emulador, mas toca `src/app.c`/perfil e exige coordenação T3; falta hardware Android TV. |
-| #698 | (a) correção presente | Episódio marcado como visto encerrando retomada passa em host; falta fim automático em Android emulado/físico. |
-| #1029 | (c) decisão/escopo | Sincronização AIOmetadata pendente de escopo/contrato com o dono. |
-| #798 | (c) decisão/escopo | URL LAN permanente para texto é feature/arquitetura; confirmar escopo. |
-| #762 | (c) decisão/escopo | Sync MDBList depende de escopo/contrato de produto. |
-| #647 | (c) decisão/escopo | LegaSync e recursos adjacentes formam pacote amplo; decompor/decidir antes de implementar. |
+| [#1257](https://github.com/iqui27/nuvio-native-legacy/pull/1257) | merge `01e2c6e6d` | Perf lowspec — 10ª rodada (TASK-199): contagem/snapshot da Biblioteca sem varreduras repetidas; testes dedicados `test(conta)` cobrindo o teto linear do snapshot e a contagem, com dublê do sync religado. Validação de bancada/host, não física. |
+| [#1258](https://github.com/iqui27/nuvio-native-legacy/pull/1258) | merge `7c1eae28f` | CI (TASK-209): corrige referência quebrada `tests/versao_207.sh` → `versao_208.sh` no workflow `dv7-dts-webos.yml`. Sem produto, sem T3. |
+| [#1259](https://github.com/iqui27/nuvio-native-legacy/pull/1259) | merge `d3adcb6b5` | Perf lowspec — 11ª rodada (TASK-207): poda/ingestão da Biblioteca sem relances quadráticos (`perf(conta)`), presença fora do teto explícita, com medição dedicada da ingestão. Validação de bancada/host, não física. |
+| [#1260](https://github.com/iqui27/nuvio-native-legacy/pull/1260) | `2147b5174` | TASK-218: **eterniza em regressão portátil determinística** os três fuzzes das auditorias — UTF-8/bidi/busca (overlong, surrogate, continuação solta, truncamento mid-multibyte, buffers 0–128), `aiojson` (HTML 502, profundidade 4.000 contra o teto 64, tipos trocados, paths hostis) e `corviva_extrair` (guardas NULL/dims/pitch, 1×1 preto/branco/alpha-zero sem NaN, logo transparente, pitch folgado). `test-fuzzhostil218` no gate portátil em **1,00 s** (teto 2 s), sem SDL/GLES, `detect_leaks` só no Linux. Red provado: sem a guarda de pitch o ASan dispara `stack-buffer-overflow` na hora. Gates portátil `PASS=19 FAIL=0` e macOS `PASS=13 FAIL=0`. |
 
-### Frente 2 — Fontes e reprodução Samsung/Tizen (22 abertas)
+## Histórico: lote #1250–#1255 (referência anterior)
 
-| Issue | Estado | Próximo passo |
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `7fba5dcd6`.
+
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| #1033 | (b) depende de T3/decisão | PR #1121 propõe resolver local Vetro, mas toca `src/home.c`/`src/detail.c`; precisa revisão do T3, decisão resolver local x hospedado e prova Samsung. |
-| #687 | (a) parcial/host | Preferência de idioma de trailer passa em host; playback YouTube dentro do app depende da frente #1033 e validação física. |
-| #650 | (a) parcial/host | Configuração “Áudio do trailer” passa em host onde há variantes; cobertura IMDb/Trailerio e validação física continuam abertas. |
-| #717 | (a) correção presente | Volume preservado e ordem IMDb-com-áudio no `.tpk` passam em host; falta Samsung Tizen 10 física. |
-| #844 | (a) correção integrada | PR #1150 restaura GraphQL IMDb com `x-imdb-client-name`; CI verde. Falta validação Android TV emulada/física. |
-| #353 | (b) decisão em área T3 | Tocar uma vez por título/sessão é intencional e som por #509 passa em host; repetir hero seria mudança em `src/home*.c`/produto. |
-| #832 | (a) parcial/host | Trailerio aceita séries e parser/links passaram em host; falta playback webOS físico e confirmar se a expectativa é botão ou autoplay/hero. |
-| #963 | (a) verificar/host | A 2.1 já mantém fonte que estoura tempo em vez de descartar; falta log real/Tizen para confirmar a mensagem no fluxo de reprodução. |
-| #851 | (a) correção integrada | Fallback de IDs da #1132 e IDs longos da #1146 integrados; falta prova nos addons reais Kartoons/CNCVerse. |
-| #648 | (c) hardware/log | Timeout de addons HTTP em Tizen 6.5 sem causa separada; reproduzir URLs reais e validar na TV. |
-| #728 | (a) correção integrada | Série de reconexão/seek/geração Tizen 4.0 passa nos harnesses restaurados; falta validação física Tizen 4.0. |
-| #1000 | (c) diagnóstico externo | Torrentio/AIOStreams sem streams exige manifests/conta/log reais; não há correção host conclusiva. |
-| #809 | (c) diagnóstico externo | Relato genérico de fontes na LG; precisa log e passos/título para separar rede, addon ou parser. |
-| #765 | (c) diagnóstico externo | “No source add-on installed” aparenta sync/registro de conta, não parser; precisa reprodução em build/plataforma suportada. |
-| #691 | (a) regressão host restaurada | Harnesses de descarte/fontes de plugins voltaram a passar; validação em Tizen 5 física ainda necessária. |
-| #943 | (c) decisão de produto | P2P no Tizen 9 precisa decisão de suporte oficial antes de investimento. |
-| #684 | (a) correção host-proveniente | Regressão `tpk_startup_pause` restaurada e passando; falta validação em Tizen 6.5 física. |
-| #769 | (a) correção host-proveniente | Mesma regressão de arranque/pause coberta em host; confirmar se é o mesmo caso antes de consolidar. |
-| #754 | (a) correção host-proveniente | Contrato de swap/readoção EGL TPK40 passa em host; falta validação em Samsung Tizen 4.0 física. |
-| #705 | (b) parcial em arquivo T3 | Varredura incremental/cópias por hash já reduzem CPU em host; virtualização visual ou nova otimização mexerá em `src/streams.c`. |
-| #785 | (b) parcial em arquivo T3 | Linha “Possível áudio” já lê rótulos de release em host; quebra/truncamento visual depende de `src/streams.c`/validação em aparelho. |
-| #725 | (c) decisão/tabela externa | Capacidade DTS por modelo webOS precisa tabela/decisão de produto e confirmação em hardware. |
+| [#1250](https://github.com/iqui27/nuvio-native-legacy/pull/1250) | merge `7d92cef05` (+`3808da0c7`) | Wraparound de ticks (TASK-189): `SDL_GetTicks` embrulha em 49,7 dias (uint32) e os prazos calculados por comparação direta falhavam após o wrap em cache de artes, `tex_cache`, atualização e trailer — correção por aritmética de diferença de ticks que atravessa o wrap. Bug real reproduzido com regressão red/green; validação de host, não física. |
+| [#1251](https://github.com/iqui27/nuvio-native-legacy/pull/1251) | merge `addc335aa` (+`9aeb22810`) | Segfault do `android_speed_room` investigado (TASK-192): **confirmado como artefato de harness** — não reproduz com fixture correto nem na ponta nem no commit da época da varredura (`5808b021a`), inclusive no replay exato do caminho "NvPlayer indisponivel"; o crash da varredura veio da religação ad hoc com dublês noop violando contratos de retorno/out-param. Drift real reparado na raiz: `android_speed_room` linka os objetos reais `farolerro`/`farolanel`/`fontesonda`, fixture ganha mutexes pthread de verdade (prova mais forte: JNI corre em paralelo no replay) e modo `SANITIZE=1`. 3× normal + ASan/UBSan limpos; gates `PASS=29 FAIL=0`. |
+| [#1252](https://github.com/iqui27/nuvio-native-legacy/pull/1252) | merge `0f4f3f5ec` (+`530ef2c0c`, `c8af661e9`, `4a3d3b881`, `5a31612d5`) | Perf lowspec (TASK-191): mescla da Biblioteca sem varreduras quadráticas — **−99,5% / ~190× no Android offline** — com propagação atômica de retomada revalidada (`test(servidores)` dedicado). Zero mudança visual, sem tocar T3. Validação de bancada/host, não física. |
+| [#1253](https://github.com/iqui27/nuvio-native-legacy/pull/1253) | merge `e7c8353ff` (+`521e53fc8`) | Camada nativa Apple auditada 100% limpa (TASK-197) — `video_apple.m`/`desktop_mac.m`/`ios.m`/`http.inc`/`trailerapple.c`: KVO/observers balanceados, sem ciclo de retenção/UAF em blocos e time observers do AVPlayer, MRR com aritmética de retain correta, zero warnings Apple Clang nos SDKs macOS 26.5 e iPhoneOS 26.5. A PR leva só a religação do `video_apple_contract` no host macOS (drift de include; red/green verificado + sanitizer). Compilação/harness macOS não é validação física em iOS/iPad/Apple TV. |
+| [#1254](https://github.com/iqui27/nuvio-native-legacy/pull/1254) | `72b4a74b8` | **Fix real** de vazamento de GlobalRef JNI (TASK-195): quando `resolverMetodos` falha na casca antiga do NvPlayer Android, a referência global da classe vazava; restante da ponte JNI auditado limpo. Validação de host/offline, não física. |
+| [#1255](https://github.com/iqui27/nuvio-native-legacy/pull/1255) | merge `7fba5dcd6` (+`f6e779b39`) | Curadoria dos 3 harnesses Android remanescentes da TASK-168 (TASK-198): **nenhum bug de produto em nenhum** — `video_android_janela` (drift de link; mutexes pthread reais no fixture), `video_android_retomada` (idem + dublês honestos das bordas de fonte de sessão, contrato documentado do cacheboost), `afr_android` (drift de contrato frente a redesign deliberado: invariante real agora é o trio AFR/tunneling/barras-pretas adjacente depois do decoder DTS; SKIP explícito e ruidoso do replay JVM sem a cadeia Kotlin/Gradle, nunca verde fingido). Normal + ASan/UBSan limpos; gates `PASS=30 FAIL=0`. Harness não é validação física em TV Android. |
 
-### Frente 3 — Catálogo, Discover e metadados (19 abertas)
+## Histórico: lote #1241–#1246 (referência anterior)
 
-| Issue | Estado | Próximo passo |
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `198a7f719`.
+
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| #979 | (b) diagnóstico em área T3 | Harnesses de Home foram restaurados, mas não há patch de produto; causa provável exige `src/home*.c` e coordenação T3. |
-| #799 | (a) correção host-proveniente | Ciclo de vida/readoção de superfície integrado e harness reativado; falta aceite em TV real. |
-| #711 | (c) bloqueada por decisão visual | PR #1142 está tecnicamente pronta/mergeable, mas segurada para decisão do Henrique sobre revisão visual externa. |
-| #700 | (a) parcial/host | Correção de gênero/fonte presente; falta confirmar conta/fonte real e aparelho Sony. |
-| #661 | (c) bloqueada por decisão visual | 52 catálogos passam no recorte técnico da PR #1142; merge aguarda decisão visual externa e validação Samsung. |
-| #658 | (a) correção integrada | PR #1166 mantém cursor acordado na rodinha; falta validação com controle/aparelho real. |
-| #794 | (a) implementado/host | `addonOnly`/preferência de ficha do addon passa nos harnesses; confirmar no addon real do relato. |
-| #739 | (c) decisão | Poster+ não tem contrato claro/aceite de produto. |
-| #720 | (c) decisão | MDBList/WeTrakr e tracking de progresso dependem de decisão de integração. |
-| #708 | (a) correção integrada | PR #1160 normaliza IDs episódicos para cartazes personalizados; falta validação visual em TV. |
-| #676 | (c) medição externa | Melhorias de fila/memória existem, mas lentidão real não foi medida com perfil/log. |
-| #634 | (c) causa não provada | Cache por idioma corrigido, mas causa do relato ainda não confirmada. |
-| #524 | (c) incompleta | Fixture exata existe, mas execução/validação local ficou incompleta; issue reaberta. |
-| #967 | (c) decisão/escopo | Conjunto de fontes árabes requer escopo de assets e revisão de idioma. |
-| #806 | (b) correção grande/UI | Geometria RTL global atravessa UI, incluindo arquivos reservados; exige coordenação Henrique/T3. |
-| #793 | (a) correção integrada | PR #1155 embarca fonte hebraica e fallback separado; falta validação Android TV física. |
-| #791 | (a) implementado/host | PR #1151 adiciona catalão e validador passa; falta revisão de falante nativo/validação no aparelho. |
-| #751 | (c) não reproduzida | Dois sintomas árabes não reproduzidos; precisa capturas/passos e aparelho. |
-| #260 | (c) decisão estacionada | RTL completo foi adiado pelo dono. |
+| [#1241](https://github.com/iqui27/nuvio-native-legacy/pull/1241) | `2ca3d2af8` (+`9c0e9535d`, `c1f3c3fe4`, `4af5b9f8d`) | Isolamento de perfis (TASK-175): `sync_trocar_perfil()` descarta o catálogo publicado pelo perfil que saiu antes da abertura do destino — antes o catálogo de um perfil vazava na troca real. Red reproduzido na base nas duas direções (2→1 e 1→2); regressão `hist_semlogin` ampliada PASS, inclusive `SANITIZE=1`; gates portáteis `PASS=16 WARN=0 SKIP=0 FAIL=0`. Dois harnesses portados para rodar sem SDL. Sem T3, sem mudança visual. Validação de host, não física. |
+| [#1243](https://github.com/iqui27/nuvio-native-legacy/pull/1243) | `6871b653d` | Test-only: porta o `detect_leaks` do `dvr_corrompido` — inexistente no ASan do macOS — mantendo a prova de leak onde o sanitizer suporta. |
+| [#1244](https://github.com/iqui27/nuvio-native-legacy/pull/1244) | `d4eb6d344` + `691375c39` | Perf lowspec (TASK-176): cache de categorias sugeridas da Live TV (`livecat.c`) ganha índice hash de endereçamento aberto — antes cada consulta varria até 3.000 entradas com `strcmp`, canal a canal na carga do guia. Bancada reproduzível `tests/livecat_bench.sh`: carga de 3.000 nomes **12,18 ms → 0,14 ms (−98,9%, ~87×)** e 2.000 consultas com variantes **9,17 ms → 0,86 ms (−90,6%, ~10,7×)**, digests idênticos nos dois. Índice com teto fixo de 16 KiB; se o malloc falhar cai no percurso linear com a mesma saída. Gates portáteis `PASS=16 FAIL=0` (WARN só de disco) e macOS registrados na PR. |
+| [#1245](https://github.com/iqui27/nuvio-native-legacy/pull/1245) | `294b1564d` | Tempo reentrante (TASK-180): elimina `localtime`/`gmtime`/`strtok` não-reentrantes do core — estado estático compartilhado entre fios substituído pelas variantes `_r`/seguras. Sem mudança de comportamento observável. |
+| [#1246](https://github.com/iqui27/nuvio-native-legacy/pull/1246) | `198a7f719` (+`930e098b5`) | OOM (TASK-181): cópia dos filtros de grades extras de EPG tornada atômica sob falha de alocação. Red reproduzido na base `294b1564`: injeção de falha de `strdup` terminava em `SIGSEGV` (rc=139) — um `strdup` negado virava NULL no vetor ordenado e o `bsearch` da filtragem dereferenciava no fio do EPG. Green: `tests/epg_extra_oom` normal e `SANITIZE=1` PASS; regressão registrada nos gates portáteis (`PASS=17 WARN=0 SKIP=0 FAIL=0`). Sem SDL/GLES, sem `detect_leaks` no Darwin. |
 
-### Frente 4 — Player e plataformas (22 abertas)
+## Histórico: lote #1232–#1240 (referência anterior)
 
-| Issue | Estado | Próximo passo |
+Os SHAs abaixo foram conferidos no `git log --first-parent` da ponta `c22194be3`.
+
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| #784 | (a) correção presente | Failover P2P manual corrigido; falta validação na LG real. |
-| #783 | (c) causa externa/instrumentação | Retorno da Home foi corrigido, mas lentidão após ~30 min não tem causa provada; precisa profiling em Tizen 9 físico. |
-| #775 | (a) implementado/host | Espera por metadados P2P configurável; validar em Samsung real. |
-| #759 | (a) verificar/host | Correções Android HDR/debrid relacionadas passam em host; confirmar com Shield real e conta debrid. |
-| #745 | (a) correção integrada | PR #1164 reescolhe faixa de áudio `.tpk` após velocidade diferente de 1×; falta Samsung física. |
-| #740 | (a) correção presente | Troca PCM preserva posição/play state e reanexa surface; falta Android TV físico/emulado completo. |
-| #736 | (c) decisão/validação | TPK40 DTS experimental atrás de flag; decidir liberação após memória/estabilidade em hardware. |
-| #709 | (a) correção presente | Cap de ranges ASS na Tizen 6.0 presente; validar anime na TV afetada. |
-| #701 | (c) parcial sem causa completa | Zoom/crop têm cobertura, mas desaparecimento de áudio exige LG real/log. |
-| #645 | (c) decisão | Conversão Dolby Vision perfil 7 é opt-in; default/UX depende de decisão e prova em LG. |
-| #605 | (c) arquitetura/plataforma | Strip HDR10+ não afeta o caminho Android TV da issue; exige investigação específica. |
-| #399 | (a) parcial/host | Bitstream/seleção de áudio Android cobertos por regressão; falta prova no Ugoos/receiver e UX do seletor. |
-| #349 | (c) decisão | Preferência MP4 x P2P mistura contêiner e transporte; requer decisão de produto. |
-| #315 | (c) arquitetura grande | AVI/DivX no Tizen exigiria pipeline de transcodificação/remux. |
-| #961 | (c) operacional/deploy | Endpoint VIDAA ainda servia 2.0.0 na verificação; depende de publicação/deploy, não de PR de client. |
-| #845 | (c) composta | Item 7 italiano foi resolvido pela PR #1170; demais itens são produto/UI/hardware e precisam decomposição. |
-| #626 | (a) implementado/host | Toggle de tunneled playback coberto por regressão; falta Android TV afetado/receiver. |
-| #135 | (c) hardware externo | VIDAA é meta-issue de aparelhos/firmwares; depende de hardware real e deploy atualizado. |
-| #695 | (c) decisão/release | App macOS Apple Silicon existe/pronto; falta decisão de release/notarização. |
-| #354 | (c) decisão ampla | Paridade desktop “zero compromises” é decisão de produto/escopo. |
-| #307 | (c) distribuição/hardware | Port experimental iOS roda em simulador, mas não há `.ipa`/TestFlight; depende de Xcode, assinatura e aparelho. |
-| #304 | (b) feature em área T3 | Serviços de streaming só aparecem no layout Dinâmica/desktop; levar aos outros layouts exige `src/home*.c` e coordenação Henrique/T3. |
+| [#1232](https://github.com/iqui27/nuvio-native-legacy/pull/1232) | `62b02ae1e` | Segurança (TASK-166): `mascarar()` do log exibido na TV passa a cortar `usuario:senha@` do userinfo — vazava credencial de painel IPTV em foto da tela; a exportação por QR/nuvem já cortava. Regressão `registro_mascara` red/green verificada sob ASan/UBSan; gates `PASS=11 FAIL=0`. Auditoria de rede/proxies/redação sem outros achados: bind loopback, timeouts universais, anti-stall, teto de resposta e TLS verificado já estavam corretos. |
+| [#1233](https://github.com/iqui27/nuvio-native-legacy/pull/1233) | `a9faa91fe` | Perf (TASK-164): mescla Trakt de watchlist/coleção com índice temporário por IMDb exato em vez de varredura linear por item; fallback linear preservado sem memória. Bancada reproduzível na PR. Sem mudança visual/T3. |
+| [#1234](https://github.com/iqui27/nuvio-native-legacy/pull/1234) | `877ae00e9` + `f25dc5c88` | TSan: corrige data race real confirmada por ThreadSanitizer na leitura da bandeira de cancelamento de rede (leitura passa a ser atômica) e adiciona regressão `SANITIZE=thread`/`SANITIZE=1` ao harness do proxyts, que também deixa de linkar SDL2 em qualquer modo sanitizer. |
+| [#1235](https://github.com/iqui27/nuvio-native-legacy/pull/1235) | `e2a97a733` | Test-only (TASK-168): reativa o contrato de throttle de repeat do `hub_aiostreams_lote1` — drift de harness frente ao HUB-4 (relogio congelado no shot mode impedia a semeadura por timestamp), sem enfraquecer asserts. Fecha a pendência de motion documentada na #1230. |
+| [#1236](https://github.com/iqui27/nuvio-native-legacy/pull/1236) | `024f460cf` | Build audit (TASK-171): CMake do Android/iOS passa a levar `NV_LOGLINK_TOKEN` (upload de log ficava sempre indisponível nessas duas plataformas) e iOS/NSURLSession preserva corpo binário. Validação de build, não física. |
+| [#1237](https://github.com/iqui27/nuvio-native-legacy/pull/1237) | `1a4350082` | UBSan (TASK-170): satura cast de duração enorme em `streamfitdur.c` — 1 UB aritmético real confirmado + regressão. O outro item da TASK-170 já estava corrigido na ponta por `0368d36de`. |
+| [#1238](https://github.com/iqui27/nuvio-native-legacy/pull/1238) | `5400144ec` | Test-only (TASK-168): reativa 4 harnesses de host — `android_ass910`, `atualizacao_tpk`, `mkvass_709_tpk` (include SDL2, classe da #1225) e `rede_release_redirect` (contrato alinhado ao endurecimento deliberado de redirects; invariantes de segurança intactos). |
+| [#1239](https://github.com/iqui27/nuvio-native-legacy/pull/1239) | `b7f885e7d` + `a73601d8a` + `314f131b1` + `c22194be3` | Perf (TASK-169): reconciliação de Salvos e da biblioteca da conta aplica ids em lote no catálogo com índice temporário por id-base em vez de reler o catálogo por item; destrava o fallback linear do lote. Testes de cobertura para ids de episódio e título oculto incluídos. |
+| [#1240](https://github.com/iqui27/nuvio-native-legacy/pull/1240) | `8458112c0` (+`51ccc61ca`) | Resiliência (TASK-172): dois defeitos reais de disco/rede corrigidos — leitor de `dvr-agenda.txt` legado/truncado consultando coluna não preenchida e resistência a ENOSPC/disco corrompido. Reproduzidos em host antes da correção. |
 
-(A PR #1122 já estava integrada antes desta rodada e não é issue do recorte.)
+## Auditorias concluídas 100% limpas — sem PR por não haver bug
 
-### Frente 5 — webOS Live TV, guia e login (12 abertas)
+As auditorias desta rodada fecharam **sem nenhum bug de produto reproduzido**; ficam registradas aqui para ninguém refazer o trabalho:
 
-| Issue | Estado | Próximo passo |
+**Rodada pós-#1261 (9 auditorias — total 24 limpas, ponta `29cf402cb` e anteriores imediatas):**
+
+- **TASK-222 — proxyHeaders/URLs relativas/HLS:** CRLF impossível por construção nas duas vias (controles literais rejeitados no decode do addon; escapes JSON nunca desescapados), gigantes bounded 96/320/512, `//evil.com` nunca vira cross-host, redirects endurecidos na #1238. HLS já coberto pelos 12.336 casos da TASK-174.
+- **TASK-223 — SRT/VTT/ASS:** probe hostil sob ASan/UBSan — overflow de horas, negativos, invertidos, lixo no meio, BOM+CRLF: cada cue patológico cai isolado; `entidade` in-place linear (escrita ≤ leitura, tags abertas sem loop nem quadrática); busca binária com janela bounded pela maior duração. Amplia os 12.727 casos da TASK-174.
+- **TASK-224 — manifests Stremio/magnet/Debrid/Jellyfin/Plex (sessão paralela):** **70.000 casos de fuzz** sob ASan/UBSan — zero crash/OOB/UB/leak.
+- **TASK-226 — gzip/Base64/Hex/QR/JSON (sessão paralela):** **44.000 casos** — gzip/zlib bombs com teto de descompressão, Base64/Hex truncados, QR hostil — zero.
+- **TASK-227 — parsers de release/metadados de stream:** **4.000 releases hostis** (tokens gigantes, `99999999999999999999GB`, NaN/Inf, seeders absurdos) — 3.428 extraídas sem crash/UB, linear 4,2 ms/caso; `tamanhoMB()` com guarda `isfinite && < LONG_MAX`, `bytesExatos()` com pré-checagem de overflow, comparadores lexicográficos transitivos.
+- **TASK-228 — Trakt/Simkl/MDBList/TMDB/Cinemeta/RPDB:** IDs externos sempre percent-encoded por segmento de path, paginação com três proteções, `js_ms_iso` com contagem exata de dígitos e validação de calendário, OAuth sem segredo em log.
+- **TASK-229 — MKV/EBML + PGS/VobSub/DVBSub (sessão paralela):** **42.000 casos de fuzz** sob ASan/UBSan — zero.
+- **TASK-230 — layout de texto/wrap/truncamento/atlas de glifos:** terminação do wrap provada por construção (progresso ≥ 1 byte por iteração), truncamento com reticências UTF-8-aware em dois níveis (nunca corta multibyte), nenhuma divisão por `largura_max`, teardown do atlas sem UAF (tag+slot+identidade), invalidação integral em troca de idioma/escala.
+- **TASK-231 — animações/molas/vidro/blur/accent:** `anim_dt_contador` nunca produz NaN nem salto (freq zero→0, relógio não-monotônico→0, suspend/resume→clamp), mola2 em forma fechada com `dt` clampado a 50 ms, 34 guardas de dimensão no gfx.c com divisor estruturalmente ≥ 1, accent fallback `#c93c87` confirmado (nunca branco).
+
+**Rodada pós-#1256 (15 auditorias, ponta `2147b5174` e anteriores imediatas):**
+
+- **TASK-200 — portabilidade 32-bit ARMv7:** DVR integralmente 64-bit, todas as classes de truncamento `long`/`size_t`/`off_t`/timestamps limpas. Nenhuma truncação reproduzível.
+- **TASK-202 — tetos de cache/eviction sob low-RAM e soak:** tudo orçamentado por plataforma (arte com teto dinâmico proporcional ao espaço livre, EPG/tex cache com tetos fixos) — nenhum crescimento não orçado.
+- **TASK-203 — UTF-8/bidi/busca:** **40.000 casos de fuzz** sob ASan/UBSan, zero crash/OOB/UB. Eternizado como regressão na #1260 (`test-fuzzhostil218`).
+- **TASK-204 — retomada/scrobble/intro-skip/auto-next:** auditado limpo, sem bug reproduzível.
+- **TASK-205 — PIN/trava/logout/refresh OAuth:** trava por geração invalidando operações em voo, hash salgado constant-time, cascata de logout completa, refresh com distinção invalid_grant×transporte e backoff. Nenhum segredo em log além do já corrigido na #1232.
+- **TASK-206 — servidores locais/proxy/pareamento/LAN:** **647 requisições TCP hostis ao vivo** contra o servidor real sob ASan/UBSan — zero crashes; lockout anti-força-bruta disparou como projetado. Bind correto por função, teto de header 8 KB, deadline 5 s, `MSG_NOSIGNAL` universal, wakepipe+join no teardown.
+- **TASK-208 — varredura `-O2` estrita (`-Wall -Wextra -Wformat=2` e dataflow):** **571/571 arquivos `.c` fora do T3 compilam standalone, zero** `-Wuninitialized`/`-Wreturn-type`/`-Wnull-dereference`/`-Warray-bounds`. O que disparou triado caso a caso: fallthroughs todos no vendor QuickJS, guardas redundantes mas corretas, ruído de formato i18n já validado pelo gate.
+- **TASK-210 — entrada/janela/HiDPI/gamepad/desktop:** FBOs clampados a mínimo 1×1, escala de UI em faixa, gamepad plug/unplug no padrão exato do manual SDL (sem handle pendurado downstream), paths `_WIN32` completos, crash handler async-signal-safe.
+- **TASK-211 — parsers de resposta externa (Stremio/Debrid/Plex/Jellyfin/TMDB/OpenSubtitles/MDBList/Simkl):** **30.000 casos de fuzz** no `aiojson` sob ASan/UBSan — zero. HTML 502 nunca parseia como JSON; URLs com RFC-3986 byte-level; paginação com três proteções independentes. Eternizado na #1260.
+- **TASK-212 — imagem/arte/corviva/WebP/JPEG:** **26.000 casos** — 6k corviva sob ASan+UBSan completo, 20k decoders sob UBSan (ASan+SDL2 dylib trava pre-main no macOS — artefato de host documentado). Toda superfície devolvida validada, guarda de entrada exemplar. Eternizado na #1260.
+- **TASK-213 — camada Kotlin/Media3/ProGuard/Manifest Android (13.665 linhas, 46 testes):** release assíncrono com evidência medida em TCL real (7470 ms de bloqueio evitado), callbacks com identidade de holder+id de sessão, pacote inteiro preservado no R8 (nenhum método JNI minificável), AFR null-safe idempotente.
+- **TASK-214 — revarredura das 40+ issues abertas contra a ponta:** **zero corrigível em host fora do T3**. As duas candidatas investigadas a fundo: #1212 (núcleo na decisão de renderização do T3; camadas fora do T3 já corretas) e #722 (limitação de metadado do Torrentio — não declara faixas por arquivo). Restante: hardware físico, conta externa, T3 ou decisão de produto.
+- **TASK-215 — i18n 13.689 entradas × 30 idiomas:** gate verde nas 10 classes (ordem strcmp, marcadores printf, cmap dos TTF embarcados, escrita própria não-latina). Plural por design `(s)` deliberado. Fonte única `idiomacod.h` com ISO 639-1/BCP-47/decimal corretos.
+- **TASK-216 — seleção automática de faixas/offsets/`ajustes` corrompidos:** ISO-639-2 B/T completo (`pob/por/ptb/br`→pt, `fre/fra`→fr, `ger/deu`→de, `spa/esp`→es), forced/SDH com hierarquia #287, offset clampado ±`LU_ATRASO_MAX`, todo valor de disco/nuvem passando por `limita()` (fora da faixa cai no padrão — com teste de regressão dedicado).
+- **TASK-217 — varredura hunk-por-hunk de todas as PRs abertas:** **zero PRs históricas abertas** fora a #1258 em curso — fila 100% drenada, nada não portado fora do T3.
+
+**Rodada pós-#1255 (3 auditorias, ponta `7fba5dcd6` e anteriores imediatas):**
+
+- **Sandbox QuickJS / JSValue / pontes nativas:** limites de memória (48 MB) e pilha (1 MB) com interrupt handler ativo; **sem ponte nenhuma para FS/system/popen** exposta ao JS dos addons; superfície SSRF das chamadas de rede do runtime limpa. Nenhum escape reproduzido.
+- **Fuzz de parsers intro-skip / DVR / Xtream / M3U / XMLTV:** **41.176 casos novos** sob ASan+UBSan — zero crash/OOB/UB/leak/hang. Amplia o corpus da TASK-174 (32.110) para os parsers de pulo de intro, agenda DVR e contas Xtream.
+- **Vazamento de FDs / sockets / opendir / pipe / handles curl:** contagens estáveis sob ciclos longos — persistência **4→4 em 300 ciclos**, rede/curl **5→5 em 200 ciclos** sob ASan/UBSan. Nenhum crescimento de descritor.
+
+**Rodada pós-#1246 (7 auditorias, ponta `198a7f719` e anteriores imediatas):**
+
+- **TASK-173 — escape JSON / percent-encoding de URL / truncamento UTF-8:** escritor `jsw` validado empiricamente com round-trip exato de 9 entradas hostis (aspas, barras, controles `0x01-0x1f`, PT-BR, árabe, emoji) pelo próprio leitor `js.c`; escapers consistentes em todo caminho com string de usuário (sync/atividade/recomenda/juntos/enquete/guiav5ui); `farolredator` sem tipo de texto livre (whitelist de schema é o escape); encoders RFC-3986 byte-level corretos em busca TMDB/Trakt/metaprov/peca/Stremio e credenciais Xtream nos 3 pontos (senha com `&`/`#`/`=` não quebra); truncamento UTF-8 consciente de fronteira de codepoint em `frasePrimeira`, `lerTextoEm2`, `bidi` e `farolbuscaparse`.
+- **TASK-178 — libcurl timeouts/retries/backoff/cancelamento/cleanup:** `opcoesComuns` aplica timeout total+conexão universais com NOSIGNAL/TCP_KEEPALIVE; o único caminho sem teto total é streaming contínuo deliberado com watchdog de stall; 429 com teto em todos os módulos; cache negativo IPv4 com TTL; retry loops periféricos todos com cap; `curl_slist` criado/liberado por hop sem vazamento; multi/easy lifecycle correto no cancelamento. Verificação empírica: `rede_parada`/`rede_reuso`/`rede_pedido`/`d1_775_cancel` rc=0.
+- **TASK-179 — seleção automática áudio/legenda, retomada/próximo episódio, fallback de fontes:** variantes regionais pt-BR×pt-PT e es-419×es-ES resolvidas por `ling_afinidade` com desempate por nome de faixa (#777); memória exata por título > similaridade > cascata de preferências; especiais S00 não avançam série; âncora absoluta de anime só quando afirmada; posição de retomada clamped; `fontefalha` com registro de links tentados e tetos — URL descartada nunca repete, loop infinito impossível. Empírico: `posplay`/`posplay_recuo`/`fontefalha`/`legenda2` rc=0.
+- **TASK-183 — caches de disco/eviction/TTL/.tmp órfãos/sanitização:** cache de arte com teto dinâmico proporcional ao espaço livre (statvfs por gravação), piso, reserva de 128 MB, eviction LRU com histerese e retry ENOSPC; EPG com TTL de 12 h e tetos por plataforma; sistema de lote atômico com diário/journal e recuperação de crash com flock + identidade de inode; varredura de órfãos de contas removidas; nomes de arquivo hash+extensão validada — path traversal impossível por construção. Empírico: `cachearte-native` PASS.
+- **TASK-184 — protocolos Stremio/Trakt/MDBList/Simkl/Debrid:** encerrada limpa, sem bug reproduzível.
+- **TASK-185 — trava de perfis/PIN/IME/D-pad:** PIN verificado no servidor, nunca armazenado nem logado; desbloqueio com escopo por geração+identidade+sessão (aprovação tardia descartada); Back/cancelamento incrementa geração e zera o PIN — sem bypass; backspace UTF-8 por codepoint nos dois editores; `teclavoltar` unificado. Empírico: `buscanorm`/`busca_teclado`/`ajustes_pin_conta`/`teclavoltar` rc=0.
+- **TASK-187 — encoding de legendas/fontes não-latinas/cues:** conversão UTF-16 LE/BE com surrogates e truncamento seguros validada sob ASan+UBSan com probe hostil (8/8 cenários UTF-8 válido, zero crash); heurística cirílico×árabe CP1251/1256 + grego/turco explícitos; fallback de fonte por escrito (tailandês/hebraico/árabe) com overrides ASS; cues reordenados por qsort, sobreposição por busca binária com janela de maior duração, troca de faixa por contador de geração. Empírico: `legenda2`/`legenda_arabe751`/`legenda_atraso_sinal`/`legenda_auto_regional`/`legenda_ass` rc=0.
+
+**Rodada anterior (ponta `c22194be3`):**
+
+- **TASK-167 — LeakSanitizer e descritores de arquivo:** estáveis em 9 ciclos longos + 47 harnesses, sem crescimento de leak/descritor. Nota: o ASan do macOS não suporta `detect_leaks`; a validação LSan foi feita onde suportado.
+- **TASK-168 — varredura completa de 794/794 harnesses de host:** zero bugs de produto. 233 passaram de primeira; as 560 falhas foram classificadas: 253 timeouts (142 shots de app inteiro em GL por software + artefato ASan+SDL2 `dllinit`→`NSAlert` do host macOS), 87 com caminhos fixos do dono (`/Volumes/ExternalSSD`, `/home/ubuntu`), ~61 drift de link em camadas profundas (sense/sync/servidores — stub neutro esvaziaria a prova), ~18 include-sdl2 triviais restantes, 10 SDK ausente (JDK/Gradle/GLES), 9 asserts — todos drift de contrato frente a redesigns deliberados (ajustes, biblioteca agrupada, kit/merge) ou mortos por reorganização. Achado operacional: `timeout` matando o `cc` no meio da compilação do `idioma.c` (44 MB/objeto) vaza `idioma-XXXXXX.o` em `/tmp` — foi o que encheu o disco na TASK-154. Pendências da varredura **já resolvidas** nas rodadas seguintes: o segfault do `android_speed_room` foi confirmado artefato de harness (#1251, TASK-192) e os 3 harnesses remanescentes (`video_android_janela`, `video_android_retomada`, `afr_android`) foram curados sem bug de produto (#1255, TASK-198); restam o link-drift de camadas profundas e os include-sdl2 para curadoria futura.
+- **TASK-174 — fuzzing estruturado sob ASan/UBSan: 32.110 casos limpos**, zero OOB/UAF/UB/crash/loop infinito: legendas SRT/VTT/ASS (12.727 — charset Latin-1/UTF-16/BOM, NUL no meio, linhas de 1 MB, tags abertas, timestamps patológicos), M3U/M3U8 (3.259 — EXTINF truncado, aspas abertas, URLs vazias/relativas), XMLTV/EPG (3.788 — streaming em pedaços aleatórios, gzip truncado/corrompido, entidades malformadas, datas inválidas, 58k callbacks), proxyTS playlist/pacotes TS 188B (12.336 — live/VOD/master, EXT-X-KEY/IV, pxJuntar com `../`, mutação binária de PAT/PMT). Leak detection não roda no ASan do macOS (escopo LSan é a TASK-167). Os 4 drivers de fuzz **não foram commitados** por decisão do ticket ("sem PR vazia"); se quiser a infraestrutura como regressão permanente, é uma PR de testes pura.
+
+## Histórico: lote #1216–#1230 (referência anterior)
+
+
+
+A #1215 foi fechada sem merge porque o conteúdo entrou direto/fast-forward em `5fafa1e39`; por isso esta seção começa depois desse commit. Os SHAs abaixo foram conferidos na API de PRs e no `git log --first-parent` da ponta.
+
+| PR | Integração na ponta | Resultado verificado |
 |---|---|---|
-| #1087 | (c) arquitetura grande | HLS VOD webOS 11 ainda requer proxy completo de variantes/AES/mux/seek; harnesses reativados não fecham a lacuna. |
-| #737 | (c) hardware/log | Login trava em TLS em webOS antigo; precisa separar cifra/SNI/CA/DNS no aparelho. |
-| #642 | (c) decisão/hardware | Anti-crash existe, mas restauração do IME depende de decisão e aparelho webOS 26. |
-| #995 | (c) diagnóstico externo | Xtream vazio no Fire TV não é o defeito já corrigido da #424; diagnóstico pendente. |
-| #800 | (c) decisão/arquitetura | Agregação de canais/Live TV de addons tem arquitetura parcial; caso exato e UX ainda indeterminados. |
-| #776 | (c) decisão/UX | Guia de 7 dias é parcial; fanart é lido e descartado — decisão de UX pendente. |
-| #682 | (a) parcial/host | Fallback direto/proxy live webOS existe e harnesses relacionados foram reativados; validar no aparelho. |
-| #646 | (a) parcial/host | M3U/Sports Catalogs têm cobertura parcial; falta validação completa em hardware real. |
-| #625 | (a) correção presente | Seleção prematura de vídeo removida; confirmar persistência no aparelho. |
-| #424 | (a) correção integrada | PR #1158 escala categorias intercaladas e invalida índices; falta prova de desempenho/aceite em aparelho. |
-| #302 | (c) arquitetura grande | Watchdog reabre MPEG-TS, mas reconexão contínua/sem costura ainda não existe; hardware necessário. |
-| #802 | (a) parcial/host | DASH/Xtream TS tratados; TS de addon genérico ainda incerto e precisa caso real. |
+| [#1216](https://github.com/iqui27/nuvio-native-legacy/pull/1216) | `69fea9748370a4d38539728a7f9f3603285549c2` | Testes host/macOS: alinha retomada/paridade visual; portabilidade do `xargs` no macOS. PR registra portable `PASS=8` e macOS `PASS=13`, ambos `FAIL=0`. |
+| [#1217](https://github.com/iqui27/nuvio-native-legacy/pull/1217) | `59d64b943bb18e601b3e7579b52e4ce2147014ef` | #1212: preserva idioma, metadados e logos localizados no reinício; cache localizado em disco com fusão atômica e respeito aos toggles TMDB. `localizar_restart`, `detalheanime`, `localizar_corrida`, `ajustes_idioma_disco` PASS; portable `PASS=9 FAIL=0`. |
+| [#1218](https://github.com/iqui27/nuvio-native-legacy/pull/1218) | `57ff1bdd204e65180c91ae94bb76946e411be049` | Harnesses de addons: a PR reativou 16 quebrados pelo drift `addonevent`; o commit final `57ff1bdd2` reativou `aio_identity`, totalizando 17 no lote. Os 14 principais também passaram com `SANITIZE=1`. A varredura TASK-151 associada registrou zero achados de memória/UB/leak em 82 harnesses core (22 iniciais + 60 do lote ampliado). |
+| [#1219](https://github.com/iqui27/nuvio-native-legacy/pull/1219) | `935e4ceeebd56f02db2a570a65f272f827f4e288` | Cobertura host da #648/#722: relay TPK/NV_TPK40 com `Referer` e áudio espanhol regional (`es`, `spa`, `es-419`, `es-MX`, `es-ES`, `Latino`, `Castellano`). Test-only; não é validação física. |
+| [#1220](https://github.com/iqui27/nuvio-native-legacy/pull/1220) | `7f559c200d7c1a48e09b5d09174351bff6a0c648` | Perf catálogo: reaplicação de progresso com índice temporário por id-base. Bancada 8.000 itens Android: 193,60 ms → 1,00 ms, redução de 99,5%, digest idêntico. Portable e macOS `PASS=13 FAIL=0` no registro da PR. |
+| [#1221](https://github.com/iqui27/nuvio-native-legacy/pull/1221) | `34bbb9a8f1b841ec9e0ed1c30642ad4cfb7f46d3` | Gate printf/i18n nos 30 idiomas: `%.*s`, `%lld`, `%%` e `%` solto/malformado passam a ser validados com regressão. Auditoria: 13.689 entradas por idioma, 0 divergências de ordem/tipo/contagem. |
+| [#1222](https://github.com/iqui27/nuvio-native-legacy/pull/1222) | `af8fc25af884d6ed29f83bc61f1a339b737c6e07` | Primeira leva da limpeza de harnesses: 38 reativados e validados PASS em host, inclusive `SANITIZE=1` onde suportado. Junto com a #1225 são **64 harnesses reativados** (38+26). |
+| [#1223](https://github.com/iqui27/nuvio-native-legacy/pull/1223) | `15225c53ce7266b72fe976bd40658b8e543430fe` | Perf da mescla de episódios: 84,0% menos tempo com digest idêntico; `episodiosdup`, `cateps`, `catalog_episode_identity512`, `epmerge_bench` e ASan/UBSan PASS. |
+| [#1224](https://github.com/iqui27/nuvio-native-legacy/pull/1224) | `540c1ff57d850cc9f7060a322f7e1627acdc48af` | Corrige 3 quebras reais de ifdef/plataforma e adiciona regressão permanente. Matriz estrita: 580/580 fontes sem falha em host/`NV_WEBOS`/`NV_TPK`/`NV_TPK40`; Android real `BUILD SUCCESSFUL`, APK debug de 117 MiB com `libmain.so` em `arm64-v8a` e `armeabi-v7a`; JNI e bridges TPK sem símbolo/aridade divergente. Apple em Linux foi stub/sintaxe, não macOS real. |
+| [#1225](https://github.com/iqui27/nuvio-native-legacy/pull/1225) | `d0b3b861ee75ae34c7c2ae4b374ce2198ea1cf45` | Segunda leva de harnesses: 26 reativados, incluindo cluster mkvass, includes SDL2 e stubs de link fraco. Total #1222+#1225: 64. Zero achados de memória/UB nos que rodaram com sanitizers. |
+| [#1226](https://github.com/iqui27/nuvio-native-legacy/pull/1226) | `8dda8742f19b94def258bf6e5c70b7a14a502ee9` | Análise estática em 564 unidades core fora do T3; strict scan e `clang --analyze` triados. A triagem high-severity cobriu 97/97 ocorrências; 3 achados reais entraram em fonte/teste e o restante foi classificado como ruído/falso positivo/padrão intencional ou hardening fora de escopo. |
+| [#1227](https://github.com/iqui27/nuvio-native-legacy/pull/1227) | `d5346df8e5243ac2c3c0a5e7a8ed4ae9e4f67b8a` | Persistência: gravação interrompida não zera mais estado bom de edremoto/DVR; caches EPG/trailer usam escrita atômica. Reprodução da base: três arquivos válidos iam a 0 byte; após a correção o conteúdo anterior sobrevive. `persistencia_abort` normal+ASan/UBSan PASS. |
+| [#1228](https://github.com/iqui27/nuvio-native-legacy/pull/1228) | `98741fe1d0277f383fc65d8100e15f26da74f6cf` | Parsers externos sob ASan/UBSan. Dois UBs reais corrigidos: `js_ms_iso` (`-2147483648 - 1900`) e timestamp Seekr VTT (`-9223372036854775808 * 60000`). Corpus cobriu M3U, XMLTV/EPG, SRT/VTT/ASS, manifestos/JSON de addons e URLs/cabeçalhos; sem crash/OOB/leak/hang/traversal reproduzido. |
+| [#1229](https://github.com/iqui27/nuvio-native-legacy/pull/1229) | `0368d36decca524f324529afd9d81e4e04dfdc21` | Perf Biblioteca A-Z: merge sort estável/reentrante, 99,7% menos tempo (~360x), digest idêntico e fuzz diferencial; também porta a bancada `persistencia_abort` para macOS sem alterar persistência de produto. |
+| [#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) | `8d275cedee2ccd34291236c5fc8608040ccf636a` | TASK-160 test-only: reativa `cliente_corrida` e o fluxo de commit do hub AIOStreams após o rework HUB-4. Veredito: nenhum bug de produto; um artefato de interposição de harness (`errno` clobbered) e um drift de navegação dos modais. `aiostreams_ui` 4/4, `aio_wave4_test`, `aio_wave5_test` e `cliente_corrida` com/sem sanitizer PASS; portable `PASS=9 WARN=1 SKIP=0 FAIL=0`. |
 
-### Frente 6 — Legendas (14 abertas)
+## PRs abertas — inventário vivo
 
-| Issue | Estado | Próximo passo |
-|---|---|---|
-| #743 | (a) correção integrada | PR #1147 remove texto SDH em SRT/VTT/ASS quando preferência ativa; validar em aparelho/casos reais. |
-| #772 | (a) correção presente | Saltos ASS corrigidos; confirmação em Tizen real pendente. |
-| #786 | (a) correção presente | Árabe embutida de anime coberta pela série integrada; falta aparelho. |
-| #710 | (a) correção presente | Sincronização/perda de rede de legendas coberta; falta aparelho. |
-| #637 | (a) correção parcial host | Negrito árabe alterou saída em host; falta emulador Android e TCL física. |
-| #1079 | (c) fora de escopo `.wgt` | Relato exclusivo `.wgt`; plataforma descontinuada. Só reabrir caminho se reproduzir em `.tpk`. |
-| #910 | (a) correção integrada | PR #1152 leva ASS embutida do Android ao `mkvass`; falta validação Google TV física. |
-| #778 | (a) correção presente | Correção de registro screensaver/renderização presente; falta LG CX física. |
-| #665 | (a) correção presente | Correção primária TPK comprovada por bancada restaurada; falta Samsung Tizen 9 física. |
-| #671 | (a) correção presente | Legenda primária embutida/addon comprovada em host; falta Samsung Tizen 10 física. |
-| #773 | (a) correção presente | Fallback posicional para webOS antigo sem `trackNum` passa em host; falta LG webOS 4.4.3 física. |
-| #719 | (a) correção presente | Retenção de cue ASS ativa e screensaver corrigidos; falta LG webOS 5 física. |
-| #831 | (a) correção host-proveniente | Múltiplas PGS têm identidades únicas/recuperação host; falta Samsung `.tpk` Tizen 5.5 física. |
-| #1074 | (c) decisão de produto/UI | Fontes customizadas e downloads offline requerem decisão de produto/armazenamento. |
+Consulta às 2026-12-17 12:18 UTC em `iqui27/nuvio-native-legacy`: **0 PRs abertas** — nem mesmo a deste handoff ainda existia no momento da consulta. Todas as PRs de trabalho da rodada foram mergeadas. A TASK-217 varreu a fila hunk por hunk contra a ponta: **nenhuma PR histórica com código válido não portado fora do T3** — a fila está 100% drenada.
 
-### Frente 7 — Demais plataformas, redes e pedidos diversos (42 abertas)
+| PR | Estado | Dono/frente | O que é |
+|---|---|---|---|
+| — | — | — | Nenhuma PR aberta no recorte. |
 
-| Issue | Estado | Próximo passo |
-|---|---|---|
-| #1081 | (c) contrato/arquitetura | Eventos de player para addons exigem contrato novo de API. |
-| #1001 | (c) servidor real pendente | Bancada parcial não confirma formato do servidor Emby do relato; validar com servidor real e corrigir fixture. |
-| #850 | (c) arquitetura grande | Acessibilidade/leitor de tela exige começar por uma plataforma e decisão de escopo. |
-| #805 | (a) correção integrada | PR #1148 aceita `ytId`/YouTube externo canônico; falta validação com addons/plataformas reais. |
-| #804 | (c) hardware/log externo | P2P webOS 3.9 depende de log completo e hardware; possível motor/libtorrent/USB/32-bit sem separação. |
-| #797 | (b) feature em área T3 | CTA do carrossel/hero exige comportamento em `src/home*.c` e decisão visual. |
-| #788 | (a) implementado/host | Discover por filtros implementado; validar caso de documentários com dados reais. |
-| #782 | (c) medição externa | Seletor clássico existe; engasgo ao abrir/rolar não medido no aparelho. |
-| #774 | (c) feedback externo | Contraste de fontes carregando precisa confirmação da pessoa relatória/daltonismo. |
-| #768 | (a) correção host-proveniente | Harnesses de barras pretas/HDR reativados e passam; falta validação visual Android TV. |
-| #766 | (a) implementado/host | Retenção/limpeza de crash dumps coberta; falta validação de armazenamento no aparelho. |
-| #764 | (c) arquitetura grande | Cache write-ahead ainda não faz read-through local completo; decisão/arquitetura e hardware USB. |
-| #753 | (a) implementado/host | Biblioteca TorBox implementada; confirmar com conta real. |
-| #750 | (b) input/UI em área T3 | Semântica de RIGHT no menu lateral exige coordenação de foco/input e validação com Magic Remote. |
-| #746 | (c) composta parcial | Herança de coleções do principal entrou pela PR #1171; demais sintomas de UI/capas/Simkl precisam decomposição. |
-| #742 | (a) implementado/host | Backend self-host/descoberta implementado; falta validação E2E com servidor real. |
-| #741 | (c) contrato externo | Playlists próprias no Discover dependem do contrato AIOmetadata. |
-| #738 | (a) implementado/host | Logos de canais no Discord implementados; validar em plataforma real. |
-| #735 | (c) composta | Sugestões múltiplas; painel de reprodução tem provas, mas precisa separar feature/débitos. |
-| #724 | (c) diagnóstico/escopo | Discover/canais ausentes: separar falta de dados de navegação. |
-| #723 | (c) decisão visual | Melhorias visuais amplas precisam escolha objetiva e validação no Google TV Streamer. |
-| #707 | (a) hipótese host-proveniente | Recuo IPv4 por host passa nos testes; ainda falta provar com conta/dispositivo real se MediaFusion/TorBox caem nesse caminho. |
-| #706 | (a) verificado host | Screensaver bloqueado durante reprodução verificado em host; confirmar no aparelho do relato. |
-| #704 | (a) implementado/host | Busca por voz coberta; validar no aparelho/conta do relato. |
-| #702 | (c) hardware/log externo | Crash ao navegar episódios no Tizen 9 ainda precisa título/passos/log e provável investigação em `src/detail.c`. |
-| #699 | (c) dados/renderização | Classificação etária nem sempre existe em `content_ratings`; definir fallback/renderização no detalhe. |
-| #677 | (a) correção host-proveniente | Restauração de identidade/foco após rebuild passa no harness reativado; falta validação física webOS. |
-| #664 | (c) decisão de provedor/termos | Thumbnails dependem de chave/provedor SeekrTV e termos. |
-| #288 | (c) decisão visual/hardware | Light já não usa grão grosso e passa em host; Projector/Movies mantêm estética intencional. Resta decisão visual/validação física. |
-| #324 | (c) agregada | Relatório de logs não é um único defeito; decompor antes de implementar. |
-| #342 | (c) decisão visual | Botão flutuante de pular cena depende de aceitação visual/produto. |
-| #348 | (c) decisão visual | Dots/IMDb dependem de escolha visual objetiva. |
-| #457 | (a) parcial/host | Agrupamento/metadados de fontes têm cobertura; validar caso real de streams preresolvidos. |
-| #458 | (a) parcial/host | Detecção/dedupe de fontes duplicadas coberta por harness reativado; validar com addons reais. |
-| #494 | (c) contribuição/arquitetura | Harnesses de skip markers foram reativados, mas caminho de contribuição Aniskip/TheIntroDB ainda exige decisão/contrato; issue reaberta. |
-| #514 | (a) parcial/host | Avaliações têm cobertura na branch; validar UX/dados reais. |
-| #636 | (c) composta | Três perguntas concretas precisam ser divididas antes de implementar. |
-| #659 | (a) parcial/host | Fundos por fileira têm cobertura na 2.1; validar visual/casos reais. |
-| #663 | (c) decisão de produto | Variante Lite para Tizen 4 depende de decisão. |
-| #722 | (c) dados reais pendentes | Contrato regional espanhol atualizado em testes, mas é preciso confrontar com as fontes/fotos reais de MobLand; não usar exemplos inventados. |
-| #1124 | (c) arquitetura/hardware | webOS 2.x reproduz HTTP local, mas HTTPS moderno falha; bundlar TLS/CA é decisão de build/arquitetura e exige aparelho real. |
-| #1125 | (c) fora de escopo `.wgt` | Relato exclusivo `.wgt` 2.0.7, plataforma descontinuada; precisa novo relato `.tpk` antes de investigar. |
+A [#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) foi mergeada em fast-forward às **2026-12-17 05:32:19 UTC** como `8d275cede`; desde então entraram o lote #1232–#1240 (16 commits), o lote #1241–#1246 (6 commits de trabalho) e o lote #1250–#1255 (6 PRs de trabalho). Referências antigas a #1019/#1161/#1211 estão obsoletas: #1019 já foi mergeada, #1161 foi fechada sem merge e #1211 foi mergeada.
 
+## Frentes paralelas em andamento
 
-## Próxima fila recomendada
+Estas são frentes de coordenação, não autorização para editar arquivos reservados:
 
-1. Resolver decisões externas já maduras: revisão visual da PR #1142; coordenação T3 da PR #1140; decisão sobre resolver local/hospedado da #1033/PR #1121.
-2. Validar em hardware/conta real os blocos (a) mais maduros: legendas Samsung/LG (#665, #671, #773, #719, #831), rede Tizen 4 (#728), retomada Android (#713), trailers Android/Tizen (#844, #717), foco webOS (#677) e coleções/perfis (#679, #731, #746).
-3. Só depois disso abrir novos patches em áreas T3, sempre primeiro como diagnóstico + patch proposto.
-4. Não fechar #1125 ou #1079 automaticamente apesar de serem `.wgt`; elas permanecem abertas porque não houve autorização específica de fechamento nesta rodada.
-5. Não iniciar release, deploy, instalação em TV ou etapa C9 sem autorização explícita.
+- **Triagem do Lote 2.1 / hardening:** entregou na rodada pós-#1249: #1250 (wrap de ticks 49,7 dias), #1251 (speed_room artefato), #1253 (camada Apple limpa + contrato religado) e #1255 (curadoria dos 3 harnesses Android), além das auditorias limpas TASK-173/178/179/183/184/185/187 e das novas TASK de sandbox QuickJS, fuzz ampliado (41.176 casos) e vazamento de FDs — todas sem bug de produto. Não tem PR aberta no recorte.
+- **Frente Android JNI (TASK-195):** entregou #1254 — fix real de vazamento de GlobalRef JNI na falha de `resolverMetodos` da casca antiga; restante da ponte auditado limpo.
+- **Frente perf lowspec (TASK-191):** entregou #1252 — mescla da Biblioteca −99,5% / ~190× no Android offline com propagação atômica de retomada, zero mudança visual.
+- **Frentes em curso neste momento (sem PR aberta ainda):** TASK-196 (auditoria Tizen TPK + webOS IPK), TASK-220 (12ª rodada de otimização fora do T3) e TASK-232 (máquina de estados do player/seek/capítulos/skip-intro). Coordenar antes de tocar nos mesmos arquivos. Encerradas nesta rodada: XMLTV/M3U/Xtream/DVR (TASK-219, entregou #1262), sync/backup/diário/pareamento (TASK-225, entregou #1263), manifests/Base64/gzip (TASK-224/226, limpas), release/streams (TASK-227, limpa), APIs externas (TASK-228, limpa), MKV/EBML/PGS (TASK-229, limpa), texto/atlas (TASK-230, limpa) e animações/vidro (TASK-231, limpa).
+- **Nuvio Catalog Test:** catálogo, addons, persistência/localização e análise estática; entregou #1217, #1226 e a perf de catálogo #1239. Não tem PR aberta no recorte.
+- **Revisão Visual Nuvio 2.1:** performance/visual/host-macOS; entregou #1216, #1220, #1223, #1229 e #1233. Não tem PR aberta no recorte.
+- **Nota de ambiente (permanente):** o artefato de host macOS em que binários SDL2+ASan/TSan abrem `NSAlert` ou travam no dyld antes do `main` segue caracterizado como ambiente, não produto.
 
-## Referências
+## Separação honesta de validação
+
+### O que está provado em host/bancada
+
+- Gates portáteis repetidamente `FAIL=0` nas PRs acima; na #1228 o resultado foi `PASS=12 WARN=0 SKIP=0 FAIL=0`.
+- Harnesses reativados: 17 de addons no lote #1218 e 64 de host nas #1222/#1225, com sanitizers onde suportado.
+- Varredura TASK-151: zero achados de memória/UB/leak nos 82 harnesses core registrados.
+- Sanitizers na rodada: TSan concluído (TASK-163, com a race real de cancelamento corrigida na #1234), LSan concluído limpo (TASK-167), ASan/UBSan em fuzz de 32.110 casos limpo (TASK-174) e varredura de 794 harnesses completa (TASK-168). Nas rodadas seguintes fecharam limpas as auditorias TASK-173/178/179/183/184/185/187, a sandbox QuickJS/JSValue/pontes nativas, o fuzz ampliado de 41.176 casos (intro-skip/DVR/Xtream/M3U/XMLTV sob ASan+UBSan) e a estabilidade de FDs/sockets/handles curl em ciclos longos (detalhes na seção de auditorias). Na rodada pós-#1249, o fix real de wrap de ticks (#1250) e o de GlobalRef JNI (#1254) foram provados em host/offline — não são validação física em TV.
+- Persistência interrompida, parsers adversariais, bancadas de performance e análise estática foram validados em host, incluindo ASan/UBSan quando indicado.
+- Compilações/sintaxe por plataforma em Linux são apenas verificação estática/host.
+
+### O que é compilação real, mas não validação física
+
+- Android: build real offline em #1224, `BUILD SUCCESSFUL`, APK debug de 117 MiB, `libmain.so` em `arm64-v8a` e `armeabi-v7a`. Isso prova compilação/empacotamento, não comportamento em Android TV.
+- macOS: PRs #1216/#1220/#1223/#1229 registram camada macOS `PASS=13 FAIL=0` em host Darwin; #1229 também corrige `persistencia_abort` para macOS. Em Linux, `macos-layer` continua sendo skip ambiental.
+- iOS/Apple em #1224 foi preprocessador/stub em Linux para a maior parte; não afirmar compilação iOS real.
+
+### O que ainda exige TV física/conta/addon/servidor real
+
+Qualquer conclusão sobre playback, IME, HLS, TLS em TV antiga, sync de conta, addons reais, fontes/streams, servo de painel Xtream, TV Samsung/LG/Android TV física ou servidor Plex/Emby/Jellyfin real continua pendente até teste no ambiente real. Não transformar PASS de host em fechamento de issue.
+
+## Inventário vivo das 51 issues abertas
+
+Classificação primária conferida contra títulos/comentários atuais da API. Uma issue pode ter mais de uma dependência; ela aparece uma única vez na classe principal.
+
+### A. Correção/progresso já integrado, aguardando validação física, conta real ou confirmação externa — 35
+
+| Issue | Dependência restante |
+|---|---|
+| #302 Live TV issue persists with 2.1 tpk65 | Confirmar em Tizen físico se o proxy MPEG-TS contínuo da #1181 elimina o stall/reconexão de ~30 s no Xtream real. |
+| #353 Hero page trailer only plays once and has no sound | #1195 integrada para replay em nova parada; falta confirmação em TV real e no fluxo de som relatado. |
+| #494 TheIntroDB/AniSkip contribution path | #1193 integrada com opt-in/outbox/confirmação; falta validação com credenciais e servidores reais. |
+| #605 Strip HDR10+ metadata | #1190 integrada no Android/Media3 e saída DV; falta validação física na Philips/Android TV. |
+| #634 Posters in Portuguese | #1206 corrige `lang=` de 24 idiomas; falta confirmar no aparelho/conta do relator se não houver segunda causa no addon. |
+| #639 Library randomly removes/restores/adds titles | #1204 corrige snapshot vazio por mudança de geração; falta confirmar com conta Trakt real. |
+| #642 System Keyboard Crashes App LG webOS 26 | #1207 corrige major webOS 11→26 no IME; falta reteste em LG webOS 26/11.x física. |
+| #645 Dolby Vision + HDR hybrid chooses HDR | #1190 integrada para strip HDR10+ quando sai DV; falta validação na LG C1/MKV híbrido real. |
+| #648 HTTP Addons Stream Timeout Samsung Tizen 6.5 | Auditoria pós-#1211/#1182 sem lacuna reproduzível em host e #1219 cobre relay; falta TV Tizen 6.5/addon/fonte real. |
+| #676 Slow menu artwork/posters/HUD | #1205 integrada com perf de arte/HUD; falta confirmação de percepção/medida em aparelho LG real. |
+| #701 Video zooms/crops and audio disappears on LG webOS | #1208 corrige restauração tardia de áudio/posição; falta TV LG webOS física. |
+| #705 More than 200 sources laggy | #1197 integrada para medição de fontes; falta medir/confirmar na TV do relator. |
+| #711 Showcase tile centering/catalogs | #1199 integrada; falta validação visual em Samsung S90D/Tizen 9. |
+| #720 MDBList/wetrakr integration | #1188 integrada para sync MDBList; falta conta real e confirmação dos objetos sincronizados. |
+| #722 Spanish audio filter misses sources | Coberto em host pós-#1045/#1156/#1219; falta conta/stream real do Torrentio/MobLand na TV. |
+| #737 Nuvio not working on LG webOS 50UK6550 | #1209 integra diagnóstico visível; causa raiz depende de dados/foto/relatório da TV física. |
+| #750 Pressing right on sidebar opens window | #1196 integrada; falta validação física em webOS/controle real. |
+| #751 Arabic translation rendering defect | #1203 integrada; sintoma “some depois” depende de validação física Samsung/fonte real. |
+| #762 MDBList sync | Mesma dependência de #720: conta real e confirmação de histórico/biblioteca. |
+| #765 Samsung Tizen 5.0 no playback sources | #1210 cobre classificação em host; falta aparelho/conta/fonte real e o caso exato de fonte que não toca. |
+| #783 Slow after 30 min / black playback returning home | #1205 integrada para evento velho de seek e perf; falta validação física. |
+| #785 Addon source language not displayed | #1194 integrada; falta confirmação visual/funcional no aparelho/addon real. |
+| #797 Hero carousel improvement | #1201 integrada; falta validação visual e física. |
+| #809 Sources doesn't load | Sem novo bug host; #1182/#1186 trazem correções posteriores à 2.0.8; falta LG webOS 11.20 física e fonte/título exatos. |
+| #832 Trailer not working | Classe IMDb/GraphQL corrigida e medida; falta confirmação no aparelho e séries reais. |
+| #963 “Source didn't answer in time” | #1211 integrada para timeout silencioso/relay Tizen 4; falta validação física em Tizen 4/fonte real. |
+| #979 Home catalogs disappeared on LG webOS | #1198 prova recuperação da classe; falta confirmação em build/aparelho real. |
+| #995 Live TV Xtream empty | #1202 integrada para User-Agent de player em caminho direto; falta painel Xtream real no Fire TV. |
+| #1001 Personal Servers like Emby | “Ver tudo” e legendas já cobertos na 2.1; falta confirmação em build real com servidor/conta. |
+| #1081 Send playback events to addons | #1189 implementa recursos `player`/`library`; falta validação com addon/servidor Stremio real. |
+| #1087 webOS 11 HLS stalls/plugin scan timeouts | #1182/#1186 integram scan/DNS/proxy HLS VOD; falta validação na LG B4/webOS 11 e fontes reais. |
+| #1124 webOS 2.x TLS/CA failures | #1200 integra relatório de diagnóstico; causa final exige dados da TV e possível build curl+TLS moderno. |
+| #1183 Keeps logging out on LG webOS | Correção de pasta persistente integrada; falta build física webOS 22 e novo log do relator. |
+| #1212 Arabic metadata/logos reset after restart | #1217 integrada; falta confirmação no aparelho com idioma/conta reais. |
+| #1214 Plex incomplete media library | “Ver tudo” cobre filmes na 2.1; séries ainda exigem conta/servidor Plex real e resposta do usuário em build 2.1. |
+
+### B. Lacuna real/diagnóstico ainda dependente de hardware, dados ou decisão técnica — 4
+
+| Issue | Estado |
+|---|---|
+| #315 `.avi` fails to play | Detecção/entrega estão íntegras; conversão FFmpeg atual é disparada por áudio e não por DivX/MPEG-4. Não há correção segura sem validar bitstream/container em TV Tizen física. |
+| #702 App closes and log | Nenhum bug reproduzível em host; v2.0.8 é anterior a hardenings relevantes. Depende de build 2.1/log/exemplo exato para provar se a classe persistiu. |
+| #736 DTS/TrueHD→AC3 Tizen 4/5 | Caminho experimental atrás de `NV_TPK40_DTS_EXPERIMENTAL=1` validado apenas em bancada/SDK. Depende de emulador/TV Tizen 4/5 real para CPU, memória, sincronia e áudio. |
+| #1000 Torrentio/AIOStreams no streams on Samsung TV | Depende de conta/debrid/addon exato e da mensagem mostrada; .wgt é descontinuado e não tem motor P2P. A hipótese estrutural está documentada, sem patch automático seguro. |
+
+### C. Roadmap, produto, arquitetura, porte ou distribuição — 12
+
+| Issue | Classe |
+|---|---|
+| #135 Experimental Hisense VIDAA testers | Porte experimental/distribuição e testes de usuários em hardware VIDAA. |
+| #260 Optional RTL layout direction | Arquitetura/UI global RTL; texto/BiDi pronto, layout espelhado ainda grande. |
+| #304 Apple TV dynamic homescreen | Produto/UX/plataforma Apple TV; rail clássica e dinâmica exigem decisão/implantação separada. |
+| #307 IPA port | Porte/distribuição iOS. |
+| #342 Optional “Skip Scene” explicit-content button | Produto/dados: botão do player existe para outros segmentos, mas falta fonte confiável de timestamps de cenas. |
+| #354 Full TV experience on PC | Porte/produto desktop completo. |
+| #695 Native macOS Apple Silicon | Porte/distribuição macOS; em desenvolvimento, sem pacote/data pública. |
+| #764 Optional USB write-ahead cache | Feature incompleta: existe download/cache separado, mas ainda não é read-through na reprodução que iniciou o download. |
+| #806 Arabic RTL navigation on Shield | Mesma arquitetura grande de #260, com validação específica Android/Shield quando a frente existir. |
+| #845 Android TV mixed requests | Guarda-chuva multi-item; italiano resolvido, áudio-offset no Media3 e demais itens dependem de decomposição/decisão/validação. |
+| #850 Screen reader/accessibility tree | Feature grande de acessibilidade; requer árvore semântica virtual, piloto provável Android/TalkBack. |
+| #961 VIDAA `/tv/` serves old version | Distribuição/deploy do pacote VIDAA, não bug de cliente integrado. |
+
+## Fila recomendada
+
+1. **Não reabrir frentes já integradas.** Primeiro verificar a tabela acima e os comentários exatos na issue.
+2. **Pendência absorvida:** o `hub_aiostreams_lote1` já foi adaptado na #1235 — não repetir. Tratar o `NSAlert` SDL2+ASan do macOS como artefato de ambiente até prova contrária.
+3. **Prioridade real de destrave:** publicar/validar builds físicas só com autorização. Uma build 2.1 em LG webOS, Samsung Tizen e Android TV destrava a maior parte das 35 issues do grupo A.
+4. **Sem hardware, escolher trabalho seguro:** a fila de hardening/auditoria grande está esgotada nesta rodada (TSan/LSan/ASan/fuzz/estática/persistência, escape/encoding/concorrência/caches/protocolos/entrada, sandbox JS, FDs e os fuzzers ampliados — todos concluídos limpos). Restam: os ~18 harnesses include-sdl2 triviais e ~61 de link-drift em camadas profundas documentados na TASK-168 (curadoria de stubs, não mecânico — ver #1251/#1255 como modelo do padrão de reparo), performance medida por bancada e documentação — sem tocar T3 e sem mudar visual. Commitar os drivers de fuzz das TASK-174/ampliação como regressão permanente é opção barata se o dono quiser.
+5. **Roadmap grande deve ser decomposto antes de implementar:** RTL (#260/#806), acessibilidade (#850), USB read-through (#764), Android guarda-chuva (#845), porte Apple/macOS/iOS/PC/VIDAA.
+6. **#315/#736/#1000/#702 não viram patch especulativo.** Exigem hardware, dados ou decisão técnica específica registrada na issue.
+
+## Referências rápidas
 
 - [Branch `integracao/2.1`](https://github.com/iqui27/nuvio-native-legacy/tree/integracao/2.1)
-- [PR #1142](https://github.com/iqui27/nuvio-native-legacy/pull/1142)
-- [PR #1140](https://github.com/iqui27/nuvio-native-legacy/pull/1140)
-- [PR #1121](https://github.com/iqui27/nuvio-native-legacy/pull/1121)
+- Nenhuma PR aberta no recorte
+- Lotes anteriores: [#1216](https://github.com/iqui27/nuvio-native-legacy/pull/1216)–[#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230), [#1232](https://github.com/iqui27/nuvio-native-legacy/pull/1232)–[#1240](https://github.com/iqui27/nuvio-native-legacy/pull/1240) e [#1241](https://github.com/iqui27/nuvio-native-legacy/pull/1241)–[#1246](https://github.com/iqui27/nuvio-native-legacy/pull/1246)
+- Lote atual: [#1250](https://github.com/iqui27/nuvio-native-legacy/pull/1250), [#1251](https://github.com/iqui27/nuvio-native-legacy/pull/1251), [#1252](https://github.com/iqui27/nuvio-native-legacy/pull/1252), [#1253](https://github.com/iqui27/nuvio-native-legacy/pull/1253), [#1254](https://github.com/iqui27/nuvio-native-legacy/pull/1254), [#1255](https://github.com/iqui27/nuvio-native-legacy/pull/1255)

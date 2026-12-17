@@ -14,5 +14,5 @@ assert callback, 'memory callback missing'
 pathlib.Path(sys.argv[1]).write_text(callback[0] + '\n')
 PY
 cc tests/mkvass_memoria.c src/fontefamilias.c src/legenda.c src/asssinais.c tests/mkvass_i18n.c src/imgsub.c src/pgs.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c \
-  -Isrc -I"$DIR" -O1 -g -Wno-deprecated-declarations -pthread -lz -lm -o "$DIR/test"
+  -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -I"$DIR" -O1 -g -Wno-deprecated-declarations -pthread -lz -lm -o "$DIR/test"
 "$DIR/test"

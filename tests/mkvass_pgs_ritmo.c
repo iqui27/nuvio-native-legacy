@@ -10,6 +10,9 @@
 // Modos: "drop" (folga 30 -> 19.75 na primeira leitura do Cluster) e
 // "seek" (600 -> 300 s com folga 3 constante). Transporte Range local.
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "imgsub.h"
 #include "legenda.h"
 #include "dados.h"

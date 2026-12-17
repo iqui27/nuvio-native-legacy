@@ -34,6 +34,7 @@
 #include "velocidade.h"
 #include "cacheboost.h"
 #include "moviebuffer.h"
+#include "proxyts.h"
 #include "memlog.h"
 #include "dts/dts_playback.h"
 #ifdef NV_WEBOS_HLS_TEST
@@ -378,6 +379,14 @@ static double inicioNaCargaSeg;
 // tinha escolhido a dele, via a escolha ser desfeita sozinha. `-1` = nao ha o
 // que restaurar.
 static int   audioAoCarregar = -1, legAoCarregar = -1;
+// O sourceInfo e o loadCompleted nao tem ordem garantida. So depois de um
+// sourceInfo com a chave de audio a lista vale como definitiva; antes disso a
+// restauracao fica pendente em vez de morrer num loadCompleted cedo.
+static int   audioInfoVisto;
+// Se o loadCompleted ja aplicou a posicao antes da lista de audio chegar, o
+// selectTrack tardio reinicia o decode e pode jogar esse ponto fora. Guarda o
+// alvo para manda-lo de novo depois da troca. `-1` = nada pendente.
+static double audioPosDepoisSeg = -1.0;
 // Definida bem abaixo; usada na leitura do sourceInfo para aplicar o idioma
 // de audio preferido assim que as faixas aparecem.
 void video_escolher_audio(int i);
@@ -869,6 +878,38 @@ static int       semDVForcado;
 // quadro e reprocessar o JSON no desenho seria desperdicio.
 static VideoFaixa faixaAudio[NV_FAIXA_MAX], faixaLeg[NV_FAIXA_MAX];
 static int nAudio, nLeg, audioAtual, legAtual = -1;
+
+// 1 = restaurada, 0 = ainda esperando a lista, -1 = a lista definitiva nao
+// tem mais a posicao guardada (a preferencia normal pode decidir).
+static int audioRestaurarPendente(void) {
+  int a = audioAoCarregar;
+  if (a < 0 || !audioInfoVisto) return 0;
+  if (a >= nAudio) {
+    printf("[video] audio salvo %d fora da lista nova (%d): preferencia normal\n", a + 1, nAudio);
+    fflush(stdout);
+    audioAoCarregar = -1;
+    audioPosDepoisSeg = -1.0;
+    return -1;
+  }
+  audioAoCarregar = -1;
+  printf("[video] audio salvo restaurado: faixa %d de %d\n", a + 1, nAudio);
+  fflush(stdout);
+  video_escolher_audio(a);
+  if (audioPosDepoisSeg >= 0.0) {
+    double alvo = audioPosDepoisSeg;
+    audioPosDepoisSeg = -1.0;
+    // Se o seek da recarga ainda estava agendado, ele e substituido por este:
+    // o selectTrack acabou de sair e a posicao precisa ir depois dele, uma
+    // unica vez.
+    if (seekEm && fabs(seekAlvo - alvo) < 0.5) seekEm = 0;
+    if (seekRetryEm && fabs(seekAlvo - alvo) < 0.5) seekRetryEm = 0;
+    printf("[video] posicao reaplicada depois do audio tardio: %.1f s\n", alvo);
+    fflush(stdout);
+    seekAlvo = alvo;
+    seekAgora(alvo);
+  }
+  return 1;
+}
 
 // Afirmacao de DV da fonte escolhida. Setada por video_definir_dv ANTES do
 // tocar, porque o video_tocar zera vidDV ao comecar uma sessao nova.
@@ -1612,6 +1653,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       q = strstr(p, "\"trickable\":");
       srcTrickable = q ? (strncmp(q + 12, "true", 4) == 0) : -1; }
     const char *q;
+    int audioInfoAgora = js_tem(p, NULL, "audioTrackInfo");
     nAudio = nLeg = 0;
     vidAtmos = 0;
     // Empty strings/arrays mean no tracks. Stay inside each track array so
@@ -1642,6 +1684,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
       nAudio = hlsTracksCount;
       audioAtual = hlsSelected;
+      audioInfoAgora = 1;
       q = NULL;
     }
 #endif
@@ -1763,7 +1806,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     }
     printf("[video] faixas: audio=%d legenda=%d atmos=%d\n", nAudio, nLeg, vidAtmos);
     fflush(stdout);
+    if (audioInfoAgora) audioInfoVisto = 1;
 
+    int nativoPendente = dtsNativePending;
     if (dtsNativePending) {
       int match = -1, matches = 0;
       for (int i = 0; i < nAudio; i++) {
@@ -1783,6 +1828,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         return 1;
       }
     }
+
+    int audioRestaurado = !nativoPendente && audioRestaurarPendente() == 1;
 
     // A ORDEM DO AUDIO (audioescolha.h): a escolhida a mao nesta reproducao, o
     // idioma preferido, o segundo, o original; em cada idioma a que nao e
@@ -1811,7 +1858,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         // (pipeline morto) e sobrescreve-lo aqui apagaria a faixa que a
         // pessoa tinha escolhido antes da queda. O sourceInfo chega com o
         // pipeline ja carregado, entao o selectTrack vale agora.
-        if (audioAoCarregar < 0) video_escolher_audio(k);
+        if (!audioRestaurado && audioAoCarregar < 0) video_escolher_audio(k);
       }
     }
 
@@ -1926,10 +1973,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     inicioNaCargaSeg = 0.0;
     // ORDEM: faixas primeiro, posicao depois. Trocar de faixa reinicia o
     // decode no pipeline; fazer isso DEPOIS do seek jogaria a posicao fora.
-    if (audioAoCarregar >= 0) {
-      int a2 = audioAoCarregar; audioAoCarregar = -1;
-      video_escolher_audio(a2);
-    }
+    if (audioAoCarregar >= 0) audioRestaurarPendente();
     if (legUrlAoCarregar[0]) {
       char u[1024];
       snprintf(u, sizeof u, "%s", legUrlAoCarregar);
@@ -1957,6 +2001,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         printf("[video] retomada na carga confirmada em %.1f s\n", alvo);
         fflush(stdout);
       }
+      if (audioAoCarregar >= 0) audioPosDepoisSeg = alvo;
     } else if (posAoCarregar > 1.0) {
       double alvo = posAoCarregar, entrada = dvEntradaSeg;
       posAoCarregar = 0.0;
@@ -1969,6 +2014,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         printf("[video] retomada na carga confirmada em %.1f s\n", alvo);
         fflush(stdout);
       }
+      if (audioAoCarregar >= 0) audioPosDepoisSeg = alvo;
       dvEntradaSeg = entrada;   // recarga interna: o ponto de partida nao muda
 #ifdef NV_WEBOS_HLS_TEST
       if (hlsAtivo()) { seekEm = 0; seekAgora(alvo); hls.resumeSent = 1; }
@@ -2183,7 +2229,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   { double v = numeroDe(p, "\"currentTime\":");
     if (v >= 0) {
       bufferandoClock(v / 1000.0);
-      posSeg = posNativa = v / 1000.0;
+      // #1087: no VOD do proxy o filme comeca no segmento do ponto de entrada;
+      // o relogio do uMS anda a partir dali e o deslocamento repoe o inicio.
+      posSeg = posNativa = v / 1000.0 + proxyts_vod_deslocamento();
       pthread_mutex_lock(&travaAmostra);
       posAmostra = posSeg;
       posAmostraEm = nv_ticks64();
@@ -2204,8 +2252,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         fflush(stdout);
       }
     } }
-  { double v = numeroDe(p, "\"duration\":");
-    if (v >= 0) durSeg = v / 1000.0; }
+  { double v = numeroDe(p, "\"duration\":"), dv = proxyts_vod_duracao();
+    if (dv > 0) durSeg = dv;   // #1087: a duracao de verdade vem da playlist
+    else if (v >= 0) durSeg = v / 1000.0; }
   ack_publicar();
   return 1;
 }
@@ -4518,6 +4567,7 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
   velEnviada = 100;   // pipeline novo nasce em 1x; video_bombear reaplica
   bufferandoDesde = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; vidAtmos = 0;
+  audioInfoVisto = 0; audioPosDepoisSeg = -1.0;
   legUrlAtual[0] = 0; mkvPendente = 0;
   snprintf(vidHdr, sizeof vidHdr, "none");
   memset(&vidInfo, 0, sizeof vidInfo);
@@ -4644,6 +4694,17 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
         cacheboost_buffer_mb(nativePreset,memlog_livre_mb()),
         bufferedUrl,sizeof bufferedUrl));
   if(ownBuffer)loadUrl=bufferedUrl;
+  // #1087: com a fonte no proxy o ponto de entrada e a propria sessao — o TS
+  // continuo nao aceita playTime nem seek; a ingestao comeca no segmento que
+  // cobre o instante salvo (o filme entra na borda anterior).
+  if (proxyts_e_url(loadUrl) && isfinite(inicioSeg) && inicioSeg > 1.0 &&
+      inicioSeg < LLONG_MAX / 1000.0) {
+    char su[1024];
+    if (proxyts_vod_seek_url(inicioSeg, su, sizeof su)) {
+      snprintf(bufferedUrl, sizeof bufferedUrl, "%s", su);
+      loadUrl = bufferedUrl; inicioSeg = 0;
+    }
+  }
   { char hh[1408];
     montarTransmissao(hh, sizeof hh, inicioSeg);
     if (tbq_url_player() && !strcmp(url, tbq_url_player())) hh[0] = 0;   // TorBox's playlist: no add-on headers
@@ -5809,6 +5870,9 @@ void video_volume(int pct) {
 #define SEEK_REPOUSO_MS 350
 
 void video_buscar(double segundos) {
+  // Um seek mais novo (do dono ou de outra recuperacao) vence a reaplicacao
+  // pendente do ponto anterior a uma troca tardia de audio.
+  audioPosDepoisSeg = -1.0;
   if (fundoSusp || (fundoRet && !dtsSessao && !midia[0])) {
     // Sem pipeline (fora da tela, ou o load da volta ainda sem mediaId): o
     // seek vira o ponto da volta.
@@ -5841,6 +5905,17 @@ static void seekAgora(double segundos) {
   if (dtsSessao) { dts_playback_seek(dtsSessao, segundos); return; }
 
   if (!ligado || !midia[0]) return;
+  // #1087: o TS do proxy nao tem fim, e "seek" no uMS nao anda nele. Buscar no
+  // VOD e abrir a sessao do proxy no segmento que cobre o alvo — o filme
+  // recomeca na borda anterior e o relogio repoe o deslocamento.
+  if (proxyts_e_url(urlAtual) && proxyts_vod_ativo()) {
+    char su[1024];
+    if (proxyts_vod_seek_url(segundos, su, sizeof su)) {
+      printf("[video] seek VOD para %ds: sessao nova do proxy\n", (int)segundos); fflush(stdout);
+      tocarInternoInicio(su, 0, 0);
+    }
+    return;
+  }
   tbq_buscar(segundos);   // the subtitle clock on TorBox's burned stream
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"position\":%d}",
            midia, (int)(segundos * 1000.0));

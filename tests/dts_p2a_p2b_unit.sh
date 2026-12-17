@@ -18,7 +18,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 fi
 # shellcheck disable=SC2086
-${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation \
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-unused-function -Wno-misleading-indentation \
   $SAN -DNV_DTS_FFMPEG $INC -Isrc \
   tests/dts_p2a_p2b_unit.c src/rede.c src/redeurl.c -o "$TMP/unit" \
   $LIB $AV_LIBS -lm -lpthread -ldl

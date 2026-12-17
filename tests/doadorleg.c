@@ -3,6 +3,9 @@
 // speed, with a few lines only one release has. The engine is the subtitle
 // sync's (autosync.c).
 #include "../src/doadorleg.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "../src/mkvfix.h"
 #define DL_MAXPTS_T 6000
 #include <assert.h>

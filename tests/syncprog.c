@@ -4,6 +4,7 @@
 // Sem rede: sessao_rpc e um duble que grava o pedido e devolve o combinado.
 #include "syncprog.h"
 #include "progresso.h"
+#include "catalogo.h"
 #include "idcanal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -70,6 +71,16 @@ int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
     return -1;
   }
   return cat_indice_por_imdb(imdb);
+}
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
+  int achados = 0;
+  for (int i = 0; i < qtd; i++) {
+    int indice = cat_indice_por_imdb_tipo(v[i].imdb, v[i].tipo);
+    if (indice < 0) continue;
+    cat_aplicar_progresso(indice, v[i].posSeg, v[i].durSeg, v[i].temporada, v[i].episodio);
+    achados++;
+  }
+  return achados;
 }
 void cat_aplicar_progresso(int i, double pos, double dur, int t, int e) {
   (void)dur; (void)t; (void)e;

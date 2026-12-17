@@ -368,6 +368,10 @@ int  addons_aceita_id(int i, const char *tipo, const char *id);
 // Copia a declaracao para `out` e devolve 1; 0 = nao participa. Os
 // consumidores decidem push (ws_decl_aceita) ou pull (ws_decl_aceita_pull).
 int  addons_watchstate(int i, WsDecl *out);
+// O addon ligado aceita eventos do resource Stremio `player` ou `library`
+// para este tipo/id, respeitando types/idPrefixes do manifesto. Chamador
+// segura addons_lista_travar().
+int  addons_evento_aceita(int i, const char *resource, const char *tipo, const char *id);
 // Protege snapshots de base/identidade/declaracao com a mesma trava dos
 // escritores da lista e do manifesto. Soltar antes de rede ou wsenvio_podar.
 void addons_lista_travar(void);

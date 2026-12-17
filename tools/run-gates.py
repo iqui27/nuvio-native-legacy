@@ -55,6 +55,17 @@ PLAN_BARRIER_CHECKS = frozenset({"tokens-check", "galeria-check"})
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
+    ("test-idiomas-printf", "tests/idiomas_printf.sh"),
+    ("test-plataforma-ifdefs", "tests/plataforma_ifdefs.sh"),
+    ("test-persistencia-abort", "tests/persistencia_abort.sh"),
+    ("test-dvr-corrompido", "tests/dvr_corrompido.sh"),
+    ("test-ass-fonte-disco", "tests/ass_fonte_disco.sh"),
+    ("test-parsers-adversarial", "tests/parsers_adversarial.sh"),
+    ("test-fuzzhostil218", "tests/fuzzhostil218.sh"),
+    ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
+    ("test-hist-semlogin", "tests/hist_semlogin.sh"),
+    ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
+    ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
 ]
 MACOS_REGRESSION_TESTS = [

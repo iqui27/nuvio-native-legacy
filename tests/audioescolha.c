@@ -4,6 +4,9 @@
 //
 //   bash tests/audioescolha.sh
 #include "audioescolha.h"
+// weak_import nao resolve no ld64 do host: forte de ensaio com o padrao
+// anterior a feature (tudo permitido), que e o que estas provas assumem.
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
 #include "linguas.h"
 #include <stdio.h>
 #include <string.h>

@@ -1,4 +1,5 @@
 #include "addons.h"
+#include "addonevent.h"
 #include "farolanel.h"
 #include "plugins.h"
 #include "idbase.h"
@@ -103,6 +104,7 @@ static struct {
   char streamTipos[64];
   char streamPref[ADD_PREF_MAX][ADD_PREF_TAM]; int nStreamPref;
   WsDecl ws;     // resource "watch_state" v2 (watchstate.h); zerado = nao participa
+  AevDecl ae;    // resources "player"/"library" do protocolo Stremio
 } addon[ADD_MAX];
 static pthread_mutex_t addonTrava = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t statsEscopo;
@@ -2352,6 +2354,16 @@ int addons_watchstate(int i, WsDecl *out) {
   return 1;
 }
 
+// Chamador segura addons_lista_travar(). `resource` e "player" ou "library".
+int addons_evento_aceita(int i, const char *resource, const char *tipo, const char *id) {
+  const AevRecurso *r;
+  if (i < 0 || i >= nAddon || !addon[i].ativo || !resource) return 0;
+  if (!strcmp(resource, "player")) r = &addon[i].ae.player;
+  else if (!strcmp(resource, "library")) r = &addon[i].ae.library;
+  else return 0;
+  return aev_decl_aceita(r, tipo, id);
+}
+
 static int identidadeDoManifesto(int i, const char *corpo) {
   char id[sizeof addon[i].id];
   if (corpo && js_texto_raiz(corpo, "id", id, sizeof id) && id[0]) {
@@ -2452,6 +2464,7 @@ static void capacidadesDoManifesto(int i, const char *corpo) {
     if (js_texto_raiz(corpo, "name", nome, sizeof nome) && nome[0])
       snprintf(addon[i].nome, sizeof addon[i].nome, "%s", nome); }
   ws_decl_ler(corpo, &addon[i].ws);   // antes dos retornos cedo, como o id
+  aev_decl_ler(corpo, &addon[i].ae);  // player/library tambem valem sem os demais recursos
   // CATALOGOS DE CANAL, antes do retorno cedo de "resources": um manifesto
   // sem resources legivel ainda declara catalogs[], e o guia precisa deles.
   { const char *p = js_array(corpo, NULL, "catalogs");

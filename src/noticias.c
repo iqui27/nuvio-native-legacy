@@ -221,7 +221,7 @@ static long dataCurta(const char *rfc, char *dst, size_t cap) {
   if (m < 0) return 0;
   // O ANO so quando nao e o corrente: "25 set 2025" ao lado de "19 set" diz
   // que uma e velha sem gastar a largura da linha nas novas.
-  { time_t agora = time(NULL); struct tm *tmp = gmtime(&agora);
+  { time_t agora = time(NULL); struct tm tmv; struct tm *tmp = gmtime_r(&agora, &tmv);
     int anoAtual = tmp ? tmp->tm_year + 1900 : 0;
     idioma_data_curta(ajustes_idioma(), d, idioma_mes_curto(ajustes_idioma(), m),
                       ano && ano != anoAtual ? ano : 0, dst, cap); }

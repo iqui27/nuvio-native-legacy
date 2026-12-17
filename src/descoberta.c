@@ -7395,7 +7395,11 @@ static int locProx;
 static pthread_mutex_t locTrava = PTHREAD_MUTEX_INITIALIZER;
 
 static void locChave(char *dst, size_t n, const char *tipo, const char *id) {
-  snprintf(dst, n, "%s/%s/%s/%d", tipo, id, desc_tmdb_idioma(), ajustes_meta_externo());
+  // Texto e arte do TMDB sao escolhas separadas. Sem elas na chave, uma
+  // traducao gravada com a opcao ligada continuava voltando do disco depois
+  // de a pessoa desliga-la (#1212).
+  snprintf(dst, n, "%s/%s/%s/%d/%d%d", tipo, id, desc_tmdb_idioma(),
+           ajustes_meta_externo(), ajustes_tmdb_basico(), ajustes_tmdb_arte());
 }
 
 // 1 = achou entrada valida; *ok diz se ha texto. Entrada negativa vencida = 0.
@@ -7420,6 +7424,61 @@ static int locLerEx(const char *chave, char *tit, size_t nt, char *sin, size_t n
   }
   pthread_mutex_unlock(&locTrava);
   return achou;
+}
+
+// Leitura de arranque quando os toggles mudaram: a chave inteira nao casa,
+// mas cada campo ainda pode ser seguro. Campo gravado com o toggle ligado so
+// volta quando ele continua ligado; campo gravado com ele desligado nao pode
+// ser TMDB, entao tambem serve com ele ligado. Assim desligar so a arte nao
+// joga fora o texto, e desligar so o texto nao joga fora a arte.
+static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, size_t ns,
+                         char *logo, size_t nl, char *fundo, size_t nf) {
+  size_t base = strlen(chave);
+  int i, achei = 0, basAt = ajustes_tmdb_basico(), artAt = ajustes_tmdb_arte();
+  int bTit = -1, bSin = -1, bLogo = -1, bFundo = -1;
+  int sTit = 0, sSin = 0, sLogo = 0, sFundo = 0;
+  long qTit = 0, qSin = 0, qLogo = 0, qFundo = 0;
+  if (base < 2) return 0;
+  base -= 2;   // sem os dois digitos finais; a '/' antes deles entra no prefixo
+  tit[0] = sin[0] = 0;
+  if (logo && nl) logo[0] = 0;
+  if (fundo && nf) fundo[0] = 0;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++) {
+    const char *k = locCache[i].chave;
+    int basGrav, artGrav, pTxt, pArt;
+    if (!locCache[i].ok || strncmp(k, chave, base) ||
+        k[base] < '0' || k[base] > '1' || k[base + 1] < '0' || k[base + 1] > '1' ||
+        k[base + 2]) continue;
+    basGrav = k[base] - '0';
+    artGrav = k[base + 1] - '0';
+    // 0 = proibido pelo toggle atual; 1 = compativel porque foi gravado sem
+    // TMDB; 2 = gravado com o toggle igual ao atual e tem prioridade.
+    pTxt = !basAt && basGrav ? 0 : basAt == basGrav ? 2 : 1;
+    pArt = !artAt && artGrav ? 0 : artAt == artGrav ? 2 : 1;
+    if (pTxt && locCache[i].titulo[0] &&
+        (pTxt > sTit || (pTxt == sTit && locCache[i].quando > qTit))) {
+      bTit = i; sTit = pTxt; qTit = locCache[i].quando;
+    }
+    if (pTxt && locCache[i].sinopse[0] &&
+        (pTxt > sSin || (pTxt == sSin && locCache[i].quando > qSin))) {
+      bSin = i; sSin = pTxt; qSin = locCache[i].quando;
+    }
+    if (pArt && locCache[i].logo[0] &&
+        (pArt > sLogo || (pArt == sLogo && locCache[i].quando > qLogo))) {
+      bLogo = i; sLogo = pArt; qLogo = locCache[i].quando;
+    }
+    if (pArt && locCache[i].fundo[0] &&
+        (pArt > sFundo || (pArt == sFundo && locCache[i].quando > qFundo))) {
+      bFundo = i; sFundo = pArt; qFundo = locCache[i].quando;
+    }
+  }
+  if (bTit >= 0) { snprintf(tit, nt, "%s", locCache[bTit].titulo); achei = 1; }
+  if (bSin >= 0) { snprintf(sin, ns, "%s", locCache[bSin].sinopse); achei = 1; }
+  if (logo && nl && bLogo >= 0) { snprintf(logo, nl, "%s", locCache[bLogo].logo); achei = 1; }
+  if (fundo && nf && bFundo >= 0) { snprintf(fundo, nf, "%s", locCache[bFundo].fundo); achei = 1; }
+  pthread_mutex_unlock(&locTrava);
+  return achei;
 }
 
 static void locGuardar(const char *chave, const char *tit, const char *sin,
@@ -7621,7 +7680,16 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
   } else {
     ok = textoDoTmdb(tipo, id, tit, nt, sin, ns,
                      naoIng ? logoTmdb : NULL, sizeof logoTmdb);
-    if (!tit[0] && !sin[0]) ok = textoDoAddon(tipo, id, tit, nt, sin, ns, NULL);
+    // TMDB parcial (titulo sem overview, por exemplo) nao derruba a sinopse:
+    // o addon completa so o campo que ficou vazio, sem tomar o titulo traduzido.
+    if (!tit[0] || !sin[0]) {
+      char tA[160], sA[900];
+      if (textoDoAddon(tipo, id, tA, sizeof tA, sA, sizeof sA, NULL)) {
+        if (!tit[0]) snprintf(tit, nt, "%s", tA);
+        if (!sin[0]) snprintf(sin, ns, "%s", sA);
+        ok = 1;
+      }
+    }
   }
   if (arteDoAddon(tipo, id, logo, nl, fundo, nf)) ok = 1;
   if (!logo[0] && logoTmdb[0]) { snprintf(logo, nl, "%s", logoTmdb); ok = 1; }
@@ -7629,20 +7697,113 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
   return ok;
 }
 
+// Grava atomica da ficha no cache localizado: so campos que a ficha trocou
+// substituem; os outros preservam o que ja estava na entrada. Sem esta fusao
+// sob a mesma trava, a cauda do detalhe podia apagar o fundo/arte que o fio do
+// Continuar gravou entre a leitura e a escrita.
+static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin,
+                             const char *logo, int titMudou, int sinMudou,
+                             int logoMudou) {
+  char tituloF[160], sinopseF[900], logoF[512], fundoF[512];
+  int i, vaga = -1, achou = 0, tinha = 0, igual;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++)
+    if (!strcmp(locCache[i].chave, chave)) {
+      vaga = i; achou = 1; tinha = locCache[i].ok; break;
+    }
+  if (vaga < 0) { vaga = locProx; locProx = (locProx + 1) % LOC_N; }
+  if (tinha) {
+    snprintf(tituloF, sizeof tituloF, "%s",
+             titMudou || !locCache[vaga].titulo[0] ? tit : locCache[vaga].titulo);
+    snprintf(sinopseF, sizeof sinopseF, "%s",
+             sinMudou || !locCache[vaga].sinopse[0] ? sin : locCache[vaga].sinopse);
+    snprintf(logoF, sizeof logoF, "%s",
+             logoMudou || !locCache[vaga].logo[0] ? logo : locCache[vaga].logo);
+    snprintf(fundoF, sizeof fundoF, "%s", locCache[vaga].fundo);
+  } else {
+    snprintf(tituloF, sizeof tituloF, "%s", tit);
+    snprintf(sinopseF, sizeof sinopseF, "%s", sin);
+    snprintf(logoF, sizeof logoF, "%s", logo);
+    fundoF[0] = 0;
+  }
+  igual = tinha && !strcmp(tituloF, locCache[vaga].titulo) &&
+          !strcmp(sinopseF, locCache[vaga].sinopse) &&
+          !strcmp(logoF, locCache[vaga].logo) &&
+          !strcmp(fundoF, locCache[vaga].fundo);
+  if (!igual) {
+    snprintf(locCache[vaga].chave, sizeof locCache[vaga].chave, "%s", chave);
+    snprintf(locCache[vaga].titulo, sizeof locCache[vaga].titulo, "%s", tituloF);
+    snprintf(locCache[vaga].sinopse, sizeof locCache[vaga].sinopse, "%s", sinopseF);
+    snprintf(locCache[vaga].logo, sizeof locCache[vaga].logo, "%s", logoF);
+    snprintf(locCache[vaga].fundo, sizeof locCache[vaga].fundo, "%s", fundoF);
+    locCache[vaga].ok = 1;
+    // Entrada criada pela ficha e parcial (sem a arte completa do addon do
+    // Continuar): vale para pintar no arranque, mas a rede ainda refaz uma vez
+    // como se tivesse vindo do disco. Entrada ja resolvida pela rede conserva
+    // o selo dela.
+    locCache[vaga].doDisco = achou ? locCache[vaga].doDisco : 1;
+    locCache[vaga].quando = (long)time(NULL);
+  }
+  pthread_mutex_unlock(&locTrava);
+  return !igual;
+}
+
+// A ficha aberta tambem alimenta o cache localizado. O catalogo em disco e
+// gravado quando a REDE monta a Home; o titulo/sinopse/logo que a ficha traduz
+// depois disso ficavam so na memoria, e a proxima abertura voltava ao ingles
+// do cache do catalogo (#1212). Compara com o item do catalogo, nao so com a
+// cauda do TMDB: uma ficha localizada de addon ja pode ter trocado o texto
+// antes dela.
+static void locDetalheGuardar(const char *tituloAntes, const char *sinopseAntes,
+                              const char *logoAntes, const CatItem *depois) {
+  char id[24], chave[64];
+  const char *tipo;
+  int titMudou, sinMudou, logoMudou;
+  if (!ajustes_meta_externo() && !idiomaNaoIngles()) return;
+  if (!tituloAntes || !sinopseAntes || !logoAntes || !depois) return;
+  titMudou = strcmp(tituloAntes, depois->titulo) != 0;
+  sinMudou = strcmp(sinopseAntes, depois->sinopse) != 0;
+  logoMudou = strcmp(logoAntes, depois->logo) != 0;
+  if (!titMudou && !sinMudou && !logoMudou) return;
+  if (!locChaveDoItem(depois, id, sizeof id, &tipo)) return;
+  locLerDisco();
+  locChave(chave, sizeof chave, tipo, id);
+  if (locGuardarDetalhe(chave, depois->titulo, depois->sinopse, depois->logo,
+                        titMudou, sinMudou, logoMudou))
+    locSalvarDisco();
+}
+
 // Aplica ao item o que o cache ja sabe (sem rede). Campo vazio nao apaga.
 // A arte so troca a do proprio item: logo e fundo vao para `logo`/`backdrop`
 // (o card deitado e o destaque leem dali); o fundo do addon tambem fica como
 // backdropCatalogo, que e a "arte do catalogo" para a fonte escolhida.
 // O que o cache sabe do item (sem rede); 0 = nada.
+static int locValoresTipo(const char *tipo, const char *id, char *tit, size_t nt,
+                          char *sin, size_t ns, char *logo, size_t nl,
+                          char *fundo, size_t nf) {
+  char chave[64];
+  int ok = 0;
+  locChave(chave, sizeof chave, tipo, id);
+  if (locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok)
+    return 1;
+  return locLerParcial(chave, tit, nt, sin, ns, logo, nl, fundo, nf);
+}
+
 static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
                             char *logo, size_t nl, char *fundo, size_t nf) {
-  char id[24], chave[64];
+  char id[24];
   const char *tipo;
-  int ok = 0;
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
-  locChave(chave, sizeof chave, tipo, id);
-  return locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok;
+  if (locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf))
+    return 1;
+  // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
+  // locChaveDoItem, mas a ficha pode ter provado filme e gravado sob movie.
+  // So esse caso procura o outro tipo: em movie/series exatos uma traducao do
+  // tipo oposto seria outro titulo com o mesmo IMDb, nao uma boa reserva.
+  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
+    return locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
+  return 0;
 }
 static int aplicarLocItem(CatItem *c) {
   char tit[160], sin[900], logo[512], fundo[512];
@@ -9371,6 +9532,107 @@ static void temporadasDoCorpo(const char *corpo, TempsPub *tp) {
   free(set.v);
 }
 
+// Mapa temporario de pares (temporada, episodio) para a mescla estavel. As
+// duas consultas originais eram lineares e, numa grade longa reordenada,
+// custavam meia lista por episodio. A tabela so acelera a procura: primeiro
+// indice repetido, presenca da grade antiga e fallback sem memoria seguem as
+// mesmas regras da varredura.
+typedef struct {
+  unsigned cap;
+  unsigned long long *chave;
+  unsigned *valor;
+  unsigned char *mem;
+} EpParMapa;
+
+#define EP_PAR_VELHO  (1u << 31)
+#define EP_PAR_FONTE  (EP_PAR_VELHO - 1u)
+
+static unsigned long long epParChave(int t, int e) {
+  return ((unsigned long long)(unsigned)t << 32) | (unsigned)e;
+}
+
+static unsigned epParHash(unsigned long long k) {
+  k ^= k >> 33;
+  k *= 0xff51afd7ed558ccdULL;
+  k ^= k >> 33;
+  return (unsigned)k;
+}
+
+static unsigned epParCasa(const EpParMapa *m, unsigned long long k) {
+  unsigned i = epParHash(k) & (m->cap - 1);
+  while (m->valor[i] && m->chave[i] != k) i = (i + 1) & (m->cap - 1);
+  return i;
+}
+
+static void epParMapaLibertar(EpParMapa *m) {
+  if (!m) return;
+  free(m->mem);
+  memset(m, 0, sizeof *m);
+}
+
+// Valor: bit alto = o par entrou pela grade antiga visivel; bits baixos =
+// primeiro indice da fonte nova + 1. Uma so sondagem responde as duas regras.
+static int epParMapaMontar(EpParMapa *m, const CatEp *eps, int n, int antigos) {
+  unsigned cap = 16, total = (unsigned)n + (unsigned)antigos;
+  size_t bytes;
+  if (!m || n < 0 || antigos < 0 || total < 1) return 0;
+  memset(m, 0, sizeof *m);
+  // Uma casa vazia basta para terminar a sondagem. Com o teto de 10 mil
+  // pares unidos a maior carga possivel fica em ~61% (16K casas, 192 KiB);
+  // reservar 2x por lado custaria o dobro disso.
+  while (cap <= total && cap < 32768) cap *= 2;
+  if (cap <= total) return 0;
+  bytes = (size_t)cap * (sizeof(unsigned long long) + sizeof(unsigned));
+  m->mem = calloc(1, bytes);
+  if (!m->mem) return 0;
+  m->cap = cap;
+  m->chave = (unsigned long long *)m->mem;
+  m->valor = (unsigned *)(m->mem + (size_t)cap * sizeof(unsigned long long));
+  for (int j = 0; j < n; j++) {
+    unsigned long long k = epParChave(eps[j].temporada, eps[j].episodio);
+    unsigned i = epParCasa(m, k);
+    if (!m->valor[i]) {
+      m->chave[i] = k;
+      m->valor[i] = (unsigned)(j + 1);
+    }
+  }
+  return 1;
+}
+
+static int epParFonte(const EpParMapa *m, int t, int e) {
+  unsigned v = m->valor[epParCasa(m, epParChave(t, e))];
+  return (int)(v & EP_PAR_FONTE) - 1;
+}
+
+static int epParTemVelho(const EpParMapa *m, int t, int e) {
+  return (m->valor[epParCasa(m, epParChave(t, e))] & EP_PAR_VELHO) != 0;
+}
+
+static void epParMarcarVelho(EpParMapa *m, int t, int e) {
+  unsigned long long k = epParChave(t, e);
+  unsigned i = epParCasa(m, k);
+  if (!m->valor[i]) m->chave[i] = k;
+  m->valor[i] |= EP_PAR_VELHO;
+}
+
+// Proximo bit ligado em [de, n). A consulta varre bytes de um bitset em vez
+// de reler ate 5000 EpRef por passada da rearranjacao.
+static int epBitProximo(const unsigned char *bits, int n, int de) {
+  while (de < n) {
+    int byte = de >> 3;
+    unsigned char b = bits[byte] & (unsigned char)(0xffu << (de & 7));
+    if (b) {
+      for (int bit = de & 7; bit < 8; bit++)
+        if (b & (unsigned char)(1u << bit)) {
+          int r = (byte << 3) + bit;
+          return r < n ? r : -1;
+        }
+    }
+    de = (byte + 1) << 3;
+  }
+  return -1;
+}
+
 // Preserve the visible order using compact references into the old catalog and
 // the new array. Materialize the references in place; one saved episode breaks
 // cycles when two or more source slots must exchange places.
@@ -9381,48 +9643,83 @@ static int mesclarEstavel(CatEp *eps, int n, int cap, int item, int antigos) {
   if (cap < (antigos + n < VIDEOS_MAX ? antigos + n : VIDEOS_MAX)) return 0;
   v = calloc((size_t)cap, sizeof *v);
   if (!v) return 0;
-  for (int i = 0; i < antigos && k < VIDEOS_MAX; i++) {
-    const CatEp *e = cat_episodio(item, i);
-    int j;
-    if (!e) continue;
-    for (j = 0; j < n; j++)
-      if (e->temporada == eps[j].temporada && e->episodio == eps[j].episodio) break;
-    v[k].origem = j < n ? j : -i - 1;
-    v[k].t = e->temporada; v[k].e = e->episodio; k++;
-  }
-  // ponytail: pair lookup is O(n²), bounded to 5000; index if it becomes slow.
-  for (int j = 0; j < n && k < VIDEOS_MAX; j++) {
-    int i;
-    for (i = 0; i < k; i++)
-      if (v[i].t == eps[j].temporada && v[i].e == eps[j].episodio) break;
-    if (i == k) {
-      v[k].origem = j; v[k].t = eps[j].temporada; v[k].e = eps[j].episodio; k++;
+  { EpParMapa ix = {0};
+    int temIx = epParMapaMontar(&ix, eps, n, antigos);
+    for (int i = 0; i < antigos && k < VIDEOS_MAX; i++) {
+      const CatEp *e = cat_episodio(item, i);
+      int j;
+      if (!e) continue;
+      if (temIx) {
+        j = epParFonte(&ix, e->temporada, e->episodio);
+        if (j < 0 || j >= n) j = n;
+        epParMarcarVelho(&ix, e->temporada, e->episodio);
+      } else {
+        for (j = 0; j < n; j++)
+          if (e->temporada == eps[j].temporada && e->episodio == eps[j].episodio) break;
+      }
+      v[k].origem = j < n ? j : -i - 1;
+      v[k].t = e->temporada; v[k].e = e->episodio; k++;
     }
+    for (int j = 0; j < n && k < VIDEOS_MAX; j++) {
+      int i, presente;
+      if (temIx) {
+        int primeiro = epParFonte(&ix, eps[j].temporada, eps[j].episodio);
+        presente = epParTemVelho(&ix, eps[j].temporada, eps[j].episodio) ||
+                   (primeiro >= 0 && primeiro < j);
+        i = presente ? 0 : k;
+      } else {
+        for (i = 0; i < k; i++)
+          if (v[i].t == eps[j].temporada && v[i].e == eps[j].episodio) break;
+      }
+      if (i == k) {
+        v[k].origem = j; v[k].t = eps[j].temporada; v[k].e = eps[j].episodio; k++;
+      }
+    }
+    epParMapaLibertar(&ix);
   }
   for (int i = 0; i < k; i++) if (v[i].origem >= 0) v[v[i].origem].refs++;
-  restantes = k;
-  while (restantes) {
-    int progresso = 0;
-    for (int i = 0; i < k; i++) if (!v[i].pronto && (v[i].refs == 0 || v[i].origem == i)) {
-      int origem = v[i].origem;
-      int eraSalvo = origem >= 0 && origem == salvo;
-      if (origem < 0) {
-        const CatEp *e = cat_episodio(item, -origem - 1);
-        if (!e) { free(v); return 0; }
-        eps[i] = *e;
-      } else if (origem == salvo) {
-        eps[i] = reserva;
-        if (!--refsSalvas) salvo = -1;
-      } else if (origem != i) eps[i] = eps[origem];
-      if (origem >= 0 && !eraSalvo) v[origem].refs--;
-      v[i].pronto = 1; restantes--; progresso = 1;
-    }
-    if (!progresso) {
-      int i;
-      if (salvo >= 0) { free(v); return 0; }
-      for (i = 0; i < k && (v[i].pronto || !v[i].refs); i++) {}
-      if (i == k || i >= n) { free(v); return 0; }
-      reserva = eps[i]; salvo = i; refsSalvas = v[i].refs; v[i].refs = 0;
+  // A mesma ordem da varredura repetida, sem o custo quadratico: o bitset
+  // guarda as vagas prontas e `epBitProximo` continua a varredura exatamente
+  // onde ela parou. Uma vaga que fica pronta atras do cursor espera a proxima
+  // passada, como no laco original; uma a frente entra na mesma passada.
+  { unsigned char filaBits[(VIDEOS_MAX + 7) / 8] = {0};
+    int pos = 0, progresso = 0;
+    for (int i = 0; i < k; i++)
+      if (v[i].refs == 0 || v[i].origem == i)
+        filaBits[i >> 3] |= (unsigned char)(1u << (i & 7));
+    restantes = k;
+    while (restantes) {
+      int i = epBitProximo(filaBits, k, pos);
+      if (i < 0) {
+        if (progresso) { progresso = 0; pos = 0; continue; }
+        if (salvo >= 0) { free(v); return 0; }
+        for (i = 0; i < k && (v[i].pronto || !v[i].refs); i++) {}
+        if (i == k || i >= n) { free(v); return 0; }
+        reserva = eps[i]; salvo = i; refsSalvas = v[i].refs; v[i].refs = 0;
+        filaBits[i >> 3] |= (unsigned char)(1u << (i & 7));
+        pos = 0;
+        continue;
+      }
+      filaBits[i >> 3] &= (unsigned char)~(1u << (i & 7));
+      if (!v[i].pronto && (v[i].refs == 0 || v[i].origem == i)) {
+        int origem = v[i].origem;
+        int eraSalvo = origem >= 0 && origem == salvo;
+        if (origem < 0) {
+          const CatEp *e = cat_episodio(item, -origem - 1);
+          if (!e) { free(v); return 0; }
+          eps[i] = *e;
+        } else if (origem == salvo) {
+          eps[i] = reserva;
+          if (!--refsSalvas) salvo = -1;
+        } else if (origem != i) eps[i] = eps[origem];
+        if (origem >= 0 && !eraSalvo) {
+          v[origem].refs--;
+          if (!v[origem].refs && origem < k)
+            filaBits[origem >> 3] |= (unsigned char)(1u << (origem & 7));
+        }
+        v[i].pronto = 1; restantes--; progresso = 1;
+      }
+      pos = i + 1;
     }
   }
   free(v);
@@ -10474,7 +10771,11 @@ static void *buscarEps(void *u) {
   // novo para cada uma seria tres viagens ao mesmo lugar.
   {
     CatItem edit = *it;
+    char tituloAntes[160], sinopseAntes[900], logoAntes[512];
     int manter = (externo || viaCatalogo) ? DESC_MANTER_ELENCO : 0;
+    snprintf(tituloAntes, sizeof tituloAntes, "%s", edit.titulo);
+    snprintf(sinopseAntes, sizeof sinopseAntes, "%s", edit.sinopse);
+    snprintf(logoAntes, sizeof logoAntes, "%s", edit.logo);
     desc_meta_elenco(corpo, &edit, 0);
     // GENEROS, NOTA E PAIS. Vinham so do CATALOGO, e o catalogo do Cinemeta nao
     // traz nenhum dos tres: a linha de meta ficava com o TIPO ("Programa de TV")
@@ -10627,6 +10928,8 @@ static void *buscarEps(void *u) {
     alvoItem = epPublicacaoIniciar(alvoItem);
     if (alvoItem >= 0) descCatAtualizar(cat_atualizar_item_sem_abas, alvoItem, &edit);
     pthread_mutex_unlock(&epPedidoTrava);
+    if (descSessaoAtual())
+      locDetalheGuardar(tituloAntes, sinopseAntes, logoAntes, &edit);
     printf("[desc] %s: %d atores, dir='%s', %d temporadas\n",
            edit.titulo, edit.nElenco, edit.direcao, edit.nTemporadas);
     fflush(stdout);

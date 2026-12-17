@@ -3,6 +3,7 @@
 // substituidas: a lista de streams (sintetica), o anel do Farol, a ilha e i18n.
 #define _POSIX_C_SOURCE 200809L
 #include "farolacao_fonte.h"
+void stream_filtro_atualizar(void) {}
 #include "farol.h"
 #include "faroltexto.h"
 #include "fontefalha.h"

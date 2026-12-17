@@ -29,47 +29,90 @@ static int gs_watch_n, gs_watch_cursor;
 static unsigned gs_watch_revision, gs_watch_epg, gs_event_revision;
 static char gs_kickoff[100], gs_venue[300], gs_reminder_id[128];
 
-/* Match morph & tab state: 500 ms cubic-bezier(.2,.8,.2,1), 160 ms crossfade. */
+/* Match Center transitions (f05_mov.h):
+ * - T0:       Hub Hero (48,208,1196,496) <-> Collapsed (720,168,1152,648) or Future (852,188,1020,416), 500ms B(p)
+ * - T0b:      Origin (Hub Hero or Comp Preview) -> Saddle (912,222,960,540), 500ms B(p)
+ * - T0b-R:    1st Back during T0b -> frozen F05Trecho -> Collapsed, 500ms B(q) (zero 134.4px jump)
+ * - T0b-Exit: 2nd Back (agenda origin) -> frozen F05Trecho -> Origin, 500ms B(q')
+ * - T1 / T2:  Collapsed <-> Saddle, 500ms B(p) preserving linear p on reversal
+ * - T3:       Tab switch 0ms instant (same frame as arrow key, zero crossfade)
+ * - Reduced:  Box snaps immediately; screen/details crossfade linearly in 120ms */
+enum {
+  GS_MC_T12 = 0,
+  GS_MC_T0 = 1,
+  GS_MC_T0B = 2,
+  GS_MC_T0B_R = 3,
+  GS_MC_T0B_EXIT = 4
+};
+
 static int gs_morph_target;
 static float gs_morph_linear;
-static int gs_contour_mode = 1; /* 0 = Lens, 1 = Saddle (default), 2 = Canopy */
+static int gs_contour_mode = 1; /* Saddle */
 static float gs_wing_top = 0.0f, gs_wing_bot = 1.0f;
 static int gs_tab, gs_tab_prev = -1;
 static float gs_tab_t = 1.0f;
 static float gs_film_drift;
 
-static float gs_cubic_bezier(float x, float x1, float y1, float x2, float y2) {
-  if (x <= 0.0f) return 0.0f;
-  if (x >= 1.0f) return 1.0f;
-  float ax = 3.0f * x1 - 3.0f * x2 + 1.0f;
-  float bx = 3.0f * x2 - 6.0f * x1;
-  float cx = 3.0f * x1;
-  float ay = 3.0f * y1 - 3.0f * y2 + 1.0f;
-  float by = 3.0f * y2 - 6.0f * y1;
-  float cy = 3.0f * y1;
-  float t = x;
-  for (int i = 0; i < 8; i++) {
-    float cur = ((ax * t + bx) * t + cx) * t - x;
-    float deriv = (3.0f * ax * t + 2.0f * bx) * t + cx;
-    if (fabsf(cur) < 1e-5f || fabsf(deriv) < 1e-6f) break;
-    t -= cur / deriv;
-    if (t < 0.0f) t = 0.0f;
-    if (t > 1.0f) t = 1.0f;
-  }
-  return ((ay * t + by) * t + cy) * t;
+static int gs_mc_fase = GS_MC_T12;
+static int gs_mc_origin_kind = GS_ORIGEM_OUTRO;
+static int gs_mc_ramo_futuro;
+static int gs_mc_mesma_fonte;
+static GfxRect gs_mc_origin_rect = {48.0f, 208.0f, 1196.0f, 496.0f};
+static F05Rampa gs_t0_rampa = {1.0, F05_DUR_MORF_MS, 1};
+static F05Rampa gs_t0b_rampa = {1.0, F05_DUR_MORF_MS, 1};
+static F05Rampa gs_morph_rampa = {0.0, F05_DUR_MORF_MS, 0};
+
+/* Frozen retarget segments (T0b-R, 2nd Back T0b-Exit, mid-transition status swap). */
+static F05Trecho gs_tr_vx, gs_tr_vy, gs_tr_vw, gs_tr_vh;
+static F05Trecho gs_tr_gtop, gs_tr_gbot, gs_tr_gbw, gs_tr_gwing;
+static F05Trecho gs_tr_deth;
+static double gs_tr_hub_i, gs_tr_vidro_i, gs_tr_det_i, gs_tr_art_i;
+
+/* Reduced-motion 120 ms fade trackers (details and screen enter/exit). */
+static double gs_mc_red_det_ms = F05_DUR_REDUZIDO_MS;
+static double gs_mc_red_det_from = 0.0, gs_mc_red_det_to = 0.0;
+static double gs_mc_red_tela_ms = F05_DUR_REDUZIDO_MS;
+static double gs_mc_red_tela_from = 1.0, gs_mc_red_tela_to = 1.0;
+
+static void gs_mc_sync_legacy(void) {
+  gs_morph_target = gs_morph_rampa.alvo;
+  gs_morph_linear = (float)gs_morph_rampa.p;
+}
+
+static void gs_mc_iniciar_red_det(double from, double to) {
+  gs_mc_red_det_from = f05_sat(from);
+  gs_mc_red_det_to = f05_sat(to);
+  gs_mc_red_det_ms = 0.0;
+}
+
+static void gs_mc_iniciar_red_tela(double from, double to) {
+  gs_mc_red_tela_from = f05_sat(from);
+  gs_mc_red_tela_to = f05_sat(to);
+  gs_mc_red_tela_ms = 0.0;
+}
+
+static double gs_mc_red_det_alfa(void) {
+  return f05_mix(gs_mc_red_det_from, gs_mc_red_det_to, f05_reduzido_alfa(gs_mc_red_det_ms));
+}
+
+static double gs_mc_red_tela_alfa(void) {
+  return f05_mix(gs_mc_red_tela_from, gs_mc_red_tela_to, f05_reduzido_alfa(gs_mc_red_tela_ms));
 }
 
 static float gs_morph_ease(float linear_t) {
-  return gs_cubic_bezier(linear_t, 0.2f, 0.8f, 0.2f, 1.0f);
+  return (float)f05_B((double)linear_t);
 }
 
 static float gs_morph_val(void) {
-  if (ajustes_animacoes_reduzidas()) return (float)gs_morph_target;
-  return gs_morph_ease(gs_morph_linear);
+  if (gv_reduzir_movimento()) return (float)gs_morph_rampa.alvo;
+  return gs_morph_ease((float)gs_morph_rampa.p);
 }
 
-/* Video rect in #match-local space: (672,24,1152,648) -> (864,78,960,540).
- * Keeps right edge x=1824, vertical center y=348, and 16:9 ratio throughout. */
+/* Video rect in #match-local space (relative to global origin (48, 144)):
+ * Standard live/finished: (672,24,1152,648) -> (864,78,960,540)
+ *   global: (720,168,1152,648) -> (912,222,960,540), right x=1872, cy=492.
+ * Future (C-06): (804,44,1020,416) -> (864,78,960,540)
+ *   global: (852,188,1020,416) -> (912,222,960,540), right x=1872, cy 396->492. */
 static GfxRect gs_match_video_rect_local(float t) {
   if (t < 0.0f) t = 0.0f;
   if (t > 1.0f) t = 1.0f;
@@ -81,56 +124,337 @@ static GfxRect gs_match_video_rect_local(float t) {
   };
 }
 
+static GfxRect gs_match_video_rect_futuro_local(float t) {
+  if (t < 0.0f) t = 0.0f;
+  if (t > 1.0f) t = 1.0f;
+  return (GfxRect){
+    804.0f + 60.0f * t,
+    44.0f + 34.0f * t,
+    1020.0f - 60.0f * t,
+    416.0f + 124.0f * t
+  };
+}
+
+static GfxRect gs_mc_rect_colapsado(int futuro) {
+  GfxRect lv = futuro ? gs_match_video_rect_futuro_local(0.0f) : gs_match_video_rect_local(0.0f);
+  return (GfxRect){48.0f + lv.x, 144.0f + lv.y, lv.w, lv.h};
+}
+
+static GfxRect gs_mc_rect_saddle(void) {
+  GfxRect lv = gs_match_video_rect_local(1.0f);
+  return (GfxRect){48.0f + lv.x, 144.0f + lv.y, lv.w, lv.h};
+}
+
+static GfxRect gs_mix_rect(GfxRect a, GfxRect b, double p) {
+  return (GfxRect){
+    (float)f05_mix(a.x, b.x, p),
+    (float)f05_mix(a.y, b.y, p),
+    (float)f05_mix(a.w, b.w, p),
+    (float)f05_mix(a.h, b.h, p)
+  };
+}
+
+static void gs_mc_vidro_geo_atual(float *topY, float *botY, float *bodyW, float *wingBotW, float *detH) {
+  if (gs_mc_fase == GS_MC_T0B_R || gs_mc_fase == GS_MC_T0B_EXIT) {
+    *topY = (float)f05_trecho_valor_B(&gs_tr_gtop);
+    *botY = (float)f05_trecho_valor_B(&gs_tr_gbot);
+    *bodyW = (float)f05_trecho_valor_B(&gs_tr_gbw);
+    *wingBotW = (float)f05_trecho_valor_B(&gs_tr_gwing);
+    *detH = (float)f05_trecho_valor_B(&gs_tr_deth);
+    return;
+  }
+  double b = 0.0;
+  if (gs_mc_fase == GS_MC_T0B) b = gv_reduzir_movimento() ? 1.0 : f05_rampa_B(&gs_t0b_rampa);
+  else if (gs_mc_fase == GS_MC_T12) b = (double)gs_morph_val();
+  else b = 0.0;
+  float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
+  float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
+  *topY = (float)f05_mix(cTop, 12.0, b);
+  *botY = (float)f05_mix(cBot, 708.0, b);
+  *bodyW = (float)f05_mix(848.0, 1064.0, b);
+  *wingBotW = (float)f05_mix(*bodyW, 1824.0, b);
+  *detH = (float)f05_mix(0.0, 300.0, b);
+}
+
+static GfxRect gs_evento_video_rect_atual(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0) {
+    GfxRect dst = gs_mc_rect_colapsado(gs_mc_ramo_futuro);
+    double b = red ? (double)gs_t0_rampa.alvo : f05_rampa_B(&gs_t0_rampa);
+    return gs_mix_rect(gs_mc_origin_rect, dst, b);
+  }
+  if (gs_mc_fase == GS_MC_T0B) {
+    GfxRect dst = gs_mc_rect_saddle();
+    double b = red ? 1.0 : f05_rampa_B(&gs_t0b_rampa);
+    return gs_mix_rect(gs_mc_origin_rect, dst, b);
+  }
+  if (gs_mc_fase == GS_MC_T0B_R || gs_mc_fase == GS_MC_T0B_EXIT) {
+    if (red) {
+      return (GfxRect){(float)gs_tr_vx.alvo, (float)gs_tr_vy.alvo, (float)gs_tr_vw.alvo, (float)gs_tr_vh.alvo};
+    }
+    return (GfxRect){
+      (float)f05_trecho_valor_B(&gs_tr_vx),
+      (float)f05_trecho_valor_B(&gs_tr_vy),
+      (float)f05_trecho_valor_B(&gs_tr_vw),
+      (float)f05_trecho_valor_B(&gs_tr_vh)
+    };
+  }
+  double b = red ? (double)gs_morph_rampa.alvo : f05_rampa_B(&gs_morph_rampa);
+  GfxRect lv = gs_mc_ramo_futuro ? gs_match_video_rect_futuro_local((float)b)
+                                 : gs_match_video_rect_local((float)b);
+  return (GfxRect){48.0f + lv.x, 144.0f + lv.y, lv.w, lv.h};
+}
+
+static float gs_evento_hub_alfa_atual(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0) {
+    if (red) return (float)(1.0 - gs_mc_red_tela_alfa());
+    return (float)(1.0 - f05_t0_fade(gs_t0_rampa.p));
+  }
+  if (gs_mc_fase == GS_MC_T0B) {
+    if (red) return (float)(1.0 - gs_mc_red_tela_alfa());
+    return (float)(1.0 - f05_t0_fade(gs_t0b_rampa.p));
+  }
+  if (gs_mc_fase == GS_MC_T0B_R) {
+    double f = red ? f05_reduzido_alfa(gs_mc_red_tela_ms) : f05_t0_fade(f05_trecho_progresso(&gs_tr_vx));
+    return (float)(gs_tr_hub_i * (1.0 - f));
+  }
+  if (gs_mc_fase == GS_MC_T0B_EXIT) {
+    double f = red ? f05_reduzido_alfa(gs_mc_red_tela_ms) : f05_t0_fade(f05_trecho_progresso(&gs_tr_vx));
+    return (float)(gs_tr_hub_i + (1.0 - gs_tr_hub_i) * f);
+  }
+  return 0.0f;
+}
+
+static float gs_evento_vidro_alfa_atual(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0) {
+    if (red) return (float)gs_mc_red_tela_alfa();
+    return (float)f05_t0_fade(gs_t0_rampa.p);
+  }
+  if (gs_mc_fase == GS_MC_T0B) {
+    if (red) return (float)gs_mc_red_tela_alfa();
+    return (float)f05_t0_fade(gs_t0b_rampa.p);
+  }
+  if (gs_mc_fase == GS_MC_T0B_R) {
+    double f = red ? f05_reduzido_alfa(gs_mc_red_tela_ms) : f05_t0_fade(f05_trecho_progresso(&gs_tr_vx));
+    return (float)(gs_tr_vidro_i + (1.0 - gs_tr_vidro_i) * f);
+  }
+  if (gs_mc_fase == GS_MC_T0B_EXIT) {
+    double f = red ? f05_reduzido_alfa(gs_mc_red_tela_ms) : f05_t0_fade(f05_trecho_progresso(&gs_tr_vx));
+    return (float)(gs_tr_vidro_i * (1.0 - f));
+  }
+  return 1.0f;
+}
+
+static float gs_evento_detalhe_alfa_atual(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0) return 0.0f;
+  if (gs_mc_fase == GS_MC_T0B) {
+    if (red) return (float)gs_mc_red_det_alfa();
+    return (float)f05_t1_detalhe_alfa(f05_rampa_B(&gs_t0b_rampa));
+  }
+  if (gs_mc_fase == GS_MC_T0B_R || gs_mc_fase == GS_MC_T0B_EXIT) {
+    if (red) return (float)gs_mc_red_det_alfa();
+    double f = f05_t0_fade(f05_trecho_progresso(&gs_tr_vx));
+    return (float)(gs_tr_det_i * (1.0 - f));
+  }
+  if (red) return (float)gs_mc_red_det_alfa();
+  return (float)f05_t1_detalhe_alfa(f05_rampa_B(&gs_morph_rampa));
+}
+
+static int gs_evento_abas_ativas(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0 || gs_mc_fase == GS_MC_T0B_R || gs_mc_fase == GS_MC_T0B_EXIT) return 0;
+  if (gs_mc_fase == GS_MC_T0B) {
+    double b = red ? 1.0 : f05_rampa_B(&gs_t0b_rampa);
+    return f05_t1_abas_ativas(gs_t0b_rampa.alvo, b);
+  }
+  double b = red ? (double)gs_morph_rampa.alvo : f05_rampa_B(&gs_morph_rampa);
+  return f05_t1_abas_ativas(gs_morph_rampa.alvo, b);
+}
+
+static int gs_evento_em_saida(void) {
+  if (gs_mc_fase == GS_MC_T0 && gs_t0_rampa.alvo == 0) return 1;
+  if (gs_mc_fase == GS_MC_T0B_EXIT) return 1;
+  return 0;
+}
+
+static void gs_mc_congelar_trecho(GfxRect dstV, float dstTop, float dstBot, float dstBW, float dstWing, float dstDetH, int novaFase) {
+  GfxRect curV = gs_evento_video_rect_atual();
+  float curTop, curBot, curBW, curWing, curDetH;
+  gs_mc_vidro_geo_atual(&curTop, &curBot, &curBW, &curWing, &curDetH);
+  double curHub = gs_evento_hub_alfa_atual();
+  double curVid = gs_evento_vidro_alfa_atual();
+  double curDet = gs_evento_detalhe_alfa_atual();
+  double curArt = (gs_mc_fase == GS_MC_T0B) ? f05_t0_fade(gs_t0b_rampa.p)
+                : (gs_mc_fase == GS_MC_T0) ? f05_t0_fade(gs_t0_rampa.p) : 1.0;
+
+  gs_tr_hub_i = curHub;
+  gs_tr_vidro_i = curVid;
+  gs_tr_det_i = curDet;
+  gs_tr_art_i = curArt;
+  f05_trecho_iniciar(&gs_tr_vx, curV.x, dstV.x, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_vy, curV.y, dstV.y, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_vw, curV.w, dstV.w, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_vh, curV.h, dstV.h, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_gtop, curTop, dstTop, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_gbot, curBot, dstBot, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_gbw, curBW, dstBW, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_gwing, curWing, dstWing, F05_DUR_MORF_MS);
+  f05_trecho_iniciar(&gs_tr_deth, curDetH, dstDetH, F05_DUR_MORF_MS);
+  gs_mc_fase = novaFase;
+  if (gv_reduzir_movimento()) {
+    gs_mc_iniciar_red_det(curDet, 0.0);
+    gs_mc_iniciar_red_tela(curVid, novaFase == GS_MC_T0B_EXIT ? 0.0 : 1.0);
+    gs_mc_red_tela_ms = 0.0;
+  }
+}
+
+static void gs_mc_retarget_status(int novoFuturo) {
+  if (gs_mc_ramo_futuro == novoFuturo) return;
+  gs_mc_ramo_futuro = novoFuturo;
+  if (gs_mc_fase == GS_MC_T12 && gs_morph_rampa.alvo == 0) {
+    GfxRect dst = gs_mc_rect_colapsado(novoFuturo);
+    float cTop = novoFuturo ? 44.0f : 108.0f;
+    float cBot = novoFuturo ? 460.0f : 612.0f;
+    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
+  }
+}
+
+static void gs_mc_alternar_detalhes(void) {
+  int red = gv_reduzir_movimento();
+  if (gs_mc_fase == GS_MC_T0) {
+    /* Expanding while T0 is opening transitions straight into Saddle morph. */
+    gs_mc_fase = GS_MC_T12;
+    f05_rampa_iniciar(&gs_morph_rampa, red ? 1.0 : 0.0, 1, F05_DUR_MORF_MS);
+    if (red) gs_mc_iniciar_red_det(0.0, 1.0);
+    gs_mc_sync_legacy();
+    return;
+  }
+  if (gs_mc_fase == GS_MC_T0B) {
+    /* Collapsing during T0b freezes via T0b-R instead of jumping endpoints. */
+    GfxRect dst = gs_mc_rect_colapsado(gs_mc_ramo_futuro);
+    float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
+    float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
+    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
+    f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
+    gs_mc_sync_legacy();
+    focus = 2094;
+    return;
+  }
+  if (gs_mc_fase == GS_MC_T0B_R) {
+    gs_mc_fase = GS_MC_T12;
+    f05_rampa_iniciar(&gs_morph_rampa, red ? 1.0 : 0.0, 1, F05_DUR_MORF_MS);
+    if (red) gs_mc_iniciar_red_det(gs_mc_red_det_alfa(), 1.0);
+    gs_mc_sync_legacy();
+    return;
+  }
+  int novo = !gs_morph_rampa.alvo;
+  double curDet = gs_evento_detalhe_alfa_atual();
+  f05_rampa_alvo(&gs_morph_rampa, novo);
+  if (red) {
+    gs_morph_rampa.p = novo ? 1.0 : 0.0;
+    gs_mc_iniciar_red_det(curDet, novo ? 1.0 : 0.0);
+  }
+  gs_mc_sync_legacy();
+  if (!novo && focus >= 2090 && focus <= 2093) focus = 2094;
+}
+
+static void gs_back_pop(void);
+
 static void gs_morph_avancar(float dt) {
   if (dt < 0.0f) dt = 0.0f;
-  float target = (float)gs_morph_target;
-  float wantTop = (gs_contour_mode == 2) ? 1.0f : 0.0f;
-  float wantBot = (gs_contour_mode == 1) ? 1.0f : 0.0f;
-  if (ajustes_animacoes_reduzidas()) {
-    gs_morph_linear = target;
-    gs_wing_top = wantTop;
-    gs_wing_bot = wantBot;
-    gs_tab_t = 1.0f;
-    gs_tab_prev = -1;
-    return;
-  }
-  if (dt > 0.0f) {
-    float step = dt / 0.500f;
-    if (gs_morph_linear < target) {
-      gs_morph_linear = fminf(target, gs_morph_linear + step);
-    } else if (gs_morph_linear > target) {
-      gs_morph_linear = fmaxf(target, gs_morph_linear - step);
+  double dt_ms = (double)dt * 1000.0;
+  int red = gv_reduzir_movimento();
+
+  gs_wing_top = 0.0f;
+  gs_wing_bot = 1.0f;
+  gs_tab_t = 1.0f;
+  gs_tab_prev = -1;
+
+  if (red && dt_ms > 0.0) {
+    if (gs_mc_red_det_ms < F05_DUR_REDUZIDO_MS) {
+      gs_mc_red_det_ms += dt_ms;
+      if (gs_mc_red_det_ms > F05_DUR_REDUZIDO_MS) gs_mc_red_det_ms = F05_DUR_REDUZIDO_MS;
     }
-    gs_wing_top += (wantTop - gs_wing_top) * (1.0f - expf(-12.0f * dt));
-    gs_wing_bot += (wantBot - gs_wing_bot) * (1.0f - expf(-12.0f * dt));
-    if (gs_tab_t < 1.0f) {
-      gs_tab_t = fminf(1.0f, gs_tab_t + dt / 0.160f);
-      if (gs_tab_t >= 1.0f) gs_tab_prev = -1;
+    if (gs_mc_red_tela_ms < F05_DUR_REDUZIDO_MS) {
+      gs_mc_red_tela_ms += dt_ms;
+      if (gs_mc_red_tela_ms > F05_DUR_REDUZIDO_MS) gs_mc_red_tela_ms = F05_DUR_REDUZIDO_MS;
     }
-    gs_film_drift += dt;
   }
+
+  if (gs_mc_fase == GS_MC_T0) {
+    f05_rampa_avancar(&gs_t0_rampa, dt_ms, red);
+    if (gs_t0_rampa.alvo == 1) {
+      int pronto = red ? (gs_mc_red_tela_ms >= F05_DUR_REDUZIDO_MS) : (gs_t0_rampa.p >= 1.0);
+      if (pronto) gs_mc_fase = GS_MC_T12;
+    } else {
+      int pronto = red ? (gs_mc_red_tela_ms >= F05_DUR_REDUZIDO_MS) : (gs_t0_rampa.p <= 0.0);
+      if (pronto) {
+        gs_mc_fase = GS_MC_T12;
+        gs_back_pop();
+        return;
+      }
+    }
+  } else if (gs_mc_fase == GS_MC_T0B) {
+    f05_rampa_avancar(&gs_t0b_rampa, dt_ms, red);
+    gs_morph_rampa.p = gs_t0b_rampa.p;
+    gs_morph_rampa.alvo = 1;
+    gs_mc_sync_legacy();
+    int pronto = red ? (gs_mc_red_tela_ms >= F05_DUR_REDUZIDO_MS && gs_mc_red_det_ms >= F05_DUR_REDUZIDO_MS)
+                     : (gs_t0b_rampa.p >= 1.0);
+    if (pronto) {
+      gs_mc_fase = GS_MC_T12;
+      f05_rampa_iniciar(&gs_morph_rampa, 1.0, 1, F05_DUR_MORF_MS);
+      gs_mc_sync_legacy();
+    }
+  } else if (gs_mc_fase == GS_MC_T0B_R) {
+    f05_trecho_avancar(&gs_tr_vx, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vy, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vw, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vh, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gtop, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gbot, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gbw, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gwing, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_deth, dt_ms, red);
+    int pronto = red ? (gs_mc_red_det_ms >= F05_DUR_REDUZIDO_MS) : !f05_trecho_ativo(&gs_tr_vx);
+    if (pronto) {
+      gs_mc_fase = GS_MC_T12;
+      f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
+      gs_mc_sync_legacy();
+    }
+  } else if (gs_mc_fase == GS_MC_T0B_EXIT) {
+    f05_trecho_avancar(&gs_tr_vx, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vy, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vw, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_vh, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gtop, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gbot, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gbw, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_gwing, dt_ms, red);
+    f05_trecho_avancar(&gs_tr_deth, dt_ms, red);
+    int pronto = red ? (gs_mc_red_tela_ms >= F05_DUR_REDUZIDO_MS) : !f05_trecho_ativo(&gs_tr_vx);
+    if (pronto) {
+      gs_mc_fase = GS_MC_T12;
+      gs_back_pop();
+      return;
+    }
+  } else {
+    f05_rampa_avancar(&gs_morph_rampa, dt_ms, red);
+    gs_mc_sync_legacy();
+  }
+
+  if (!red && dt > 0.0f) gs_film_drift += dt;
 }
 
+/* T3: instant 0 ms tab switch on the exact frame of input (normal & reduced). */
 static void gs_tab_definir(int tab) {
   if (tab < 0 || tab > 3 || tab == gs_tab) return;
-  if (ajustes_animacoes_reduzidas()) {
-    gs_tab_prev = -1;
-    gs_tab = tab;
-    gs_tab_t = 1.0f;
-    return;
-  }
-  gs_tab_prev = gs_tab;
+  gs_tab_prev = -1;
   gs_tab = tab;
-  gs_tab_t = 0.0f;
-}
-
-static void gs_contour_definir(int mode) {
-  if (mode < 0 || mode > 2) return;
-  gs_contour_mode = mode;
-  if (ajustes_animacoes_reduzidas()) {
-    gs_wing_top = (mode == 2) ? 1.0f : 0.0f;
-    gs_wing_bot = (mode == 1) ? 1.0f : 0.0f;
-  }
+  gs_tab_t = 1.0f;
 }
 
 static void gs_watch_add(const char *id, const char *name, const char *base, const char *logo, int confirmed) {
@@ -169,6 +493,7 @@ static void gs_watch_add(const char *id, const char *name, const char *base, con
 static void gs_watch_step(void) {
   if (gs_event_revision != esportes_revisao()) {
     gs_event_revision = esportes_revisao();
+    int oldEstado = gs_selected.estado;
     for (int i = 0; i < esportes_eventos_n(); i++) {
       const EspEvento *e = esportes_evento(i);
       if (!strcmp(e->id, gs_selected.id) && !strcmp(e->ligaId, gs_selected.ligaId) &&
@@ -176,6 +501,13 @@ static void gs_watch_step(void) {
         gs_selected = *e;
         break;
       }
+    }
+    if (gs_selected.estado != oldEstado) {
+      int novoFut = (gs_selected.estado == 0 && gs_selected.inicio > time(NULL));
+      gs_mc_retarget_status(novoFut);
+      /* Revalidate focus if an action vanished (e.g. Remind/Follow on finish). */
+      if (gs_selected.estado == 2 && (focus == 2088 || focus == 2089 || focus == 2080)) focus = 2094;
+      else if (gs_selected.estado == 1 && focus == 2088) focus = gs_watch_n ? 2080 : 2094;
     }
   }
   if (gs_watch_revision != guia_busca_revisao() || gs_watch_epg != epg_revisao()) {
@@ -205,14 +537,23 @@ static void gs_watch_step(void) {
       gs_watch_add(id, name, base, logo, confirmed);
     }
   }
+  gs_watch_sync_active();
 }
 
-static void gs_event_open_mode(const EspEvento *e, int open_details, int tab) {
+static void gs_event_open_origem(const EspEvento *e, int open_details, int tab, int origin_kind, GfxRect origin_rect) {
+  char prevCh[128] = "";
+  if (guia_preview_no_ar() && player_id_canal() && player_id_canal()[0]) {
+    snprintf(prevCh, sizeof prevCh, "%s", player_id_canal());
+  }
   gs_selected = *e;
   gs_event_revision = esportes_revisao();
   gs_watch_n = gs_watch_cursor = 0;
   gs_watch_revision = guia_busca_revisao();
   gs_watch_epg = epg_revisao();
+  gs_mc_origin_kind = origin_kind;
+  gs_mc_origin_rect = origin_rect;
+  gs_mc_ramo_futuro = (e->estado == 0 && e->inicio > time(NULL)) ? 1 : 0;
+
   struct tm tm;
   gs_kickoff[0] = 0;
   if (localtime_r(&e->inicio, &tm)) {
@@ -225,16 +566,29 @@ static void gs_event_open_mode(const EspEvento *e, int open_details, int tab) {
            e->cidade[0] && e->local[0] ? " · " : "", e->cidade);
   snprintf(gs_reminder_id, sizeof gs_reminder_id, "sport:%.16s:%.24s:%.40s",
            e->modalidade, e->ligaId, e->id);
-  gs_morph_target = open_details ? 1 : 0;
-  gs_morph_linear = (open_details && ajustes_animacoes_reduzidas()) ? 1.0f : 0.0f;
-  gs_wing_top = (gs_contour_mode == 2) ? 1.0f : 0.0f;
-  gs_wing_bot = (gs_contour_mode == 1) ? 1.0f : 0.0f;
+
+  gs_contour_mode = 1;
+  gs_wing_top = 0.0f;
+  gs_wing_bot = 1.0f;
   gs_tab = (tab >= 0 && tab <= 3) ? tab : 0;
   gs_tab_prev = -1;
   gs_tab_t = 1.0f;
+
   guia_carregar();
   epg_iniciar();
+  gs_watch_clear_pending();
   gs_watch_step();
+
+  /* gs_watch_active_id is synced strictly from real confirmed playback inside gs_watch_step(). */
+  char targetCid[128] = "";
+  if (gs_watch_active_id[0]) {
+    snprintf(targetCid, sizeof targetCid, "%s", gs_watch_active_id);
+  } else if (!espcasar_resolver_canal_preferido(e, targetCid, sizeof targetCid, NULL, 0, NULL, 0) &&
+             gs_watch_n > 0) {
+    snprintf(targetCid, sizeof targetCid, "%s", gs_watch[0].id);
+  }
+  gs_mc_mesma_fonte = (prevCh[0] && targetCid[0] && gs_watch_id_match(prevCh, targetCid)) ? 1 : 0;
+
   int sp = gs_sport_id(e->modalidade);
   if (sp >= 0 && e->ligaId[0]) {
     EspLiga tmp = {0};
@@ -243,12 +597,74 @@ static void gs_event_open_mode(const EspEvento *e, int open_details, int tab) {
     esportes_pedir_classificacao(sp, &tmp);
     esportes_pedir_estatisticas(sp, &tmp, e->id);
   }
+
+  int red = gv_reduzir_movimento();
+  if (open_details) {
+    gs_mc_fase = GS_MC_T0B;
+    f05_rampa_iniciar(&gs_t0b_rampa, red ? 1.0 : 0.0, 1, F05_DUR_MORF_MS);
+    f05_rampa_iniciar(&gs_morph_rampa, red ? 1.0 : 0.0, 1, F05_DUR_MORF_MS);
+    if (red) {
+      gs_mc_iniciar_red_tela(0.0, 1.0);
+      gs_mc_iniciar_red_det(0.0, 1.0);
+    }
+  } else if (origin_kind == GS_ORIGEM_HUB_HERO || origin_kind == GS_ORIGEM_COMP) {
+    gs_mc_fase = GS_MC_T0;
+    f05_rampa_iniciar(&gs_t0_rampa, red ? 1.0 : 0.0, 1, F05_DUR_MORF_MS);
+    f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
+    if (red) {
+      gs_mc_iniciar_red_tela(0.0, 1.0);
+      gs_mc_iniciar_red_det(0.0, 0.0);
+    }
+  } else {
+    gs_mc_fase = GS_MC_T12;
+    f05_rampa_iniciar(&gs_t0_rampa, 1.0, 1, F05_DUR_MORF_MS);
+    f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
+    gs_mc_red_det_ms = F05_DUR_REDUZIDO_MS;
+    gs_mc_red_tela_ms = F05_DUR_REDUZIDO_MS;
+  }
+  gs_mc_sync_legacy();
+
   gs_open("esportes-evento");
-  focus = open_details ? 2090 + gs_tab
-        : (e->estado == 0 && e->inicio > time(NULL)) ? 2088
-        : gs_watch_n ? 2080
-        : (e->estado <= 1 && gs_follow_action) ? 2089
-        : 2094;
+  if (gs_depth > 0) {
+    GSStep *st = &gs_history[gs_depth - 1];
+    st->origin_kind = origin_kind;
+    snprintf(st->event_id, sizeof st->event_id, "%s", e->id);
+    snprintf(st->event_liga, sizeof st->event_liga, "%s", e->ligaId);
+    snprintf(st->event_mod, sizeof st->event_mod, "%s", e->modalidade);
+    snprintf(st->media_channel, sizeof st->media_channel, "%s", prevCh);
+  }
+
+  /* Focus priority:
+   * - Direct expanded (C-02): Resumo tab (2090 + gs_tab)
+   * - Future (C-06): Lembrar-me (2088) -> Assistir (2080) -> Seguir (2089) -> Detalhes (2094)
+   * - Live (C-01):   Assistir (2080) -> Seguir (2089) -> Detalhes (2094)
+   * - Finished (C-07): Detalhes (2094) only (no Seguir) */
+  if (open_details) {
+    focus = 2090 + gs_tab;
+  } else if (e->estado == 2) {
+    focus = 2094;
+  } else if (e->estado == 0 && e->inicio > time(NULL)) {
+    focus = 2088;
+  } else if (gs_watch_n > 0) {
+    focus = 2080;
+  } else if (e->estado <= 1 && gs_follow_action) {
+    focus = 2089;
+  } else {
+    focus = 2094;
+  }
+}
+
+static void gs_event_open_mode(const EspEvento *e, int open_details, int tab) {
+  int kind = GS_ORIGEM_OUTRO;
+  GfxRect orig = {48.0f, 208.0f, 1196.0f, 496.0f};
+  if (!strcmp(screen, "esportes-ligas")) {
+    kind = open_details ? GS_ORIGEM_HUB_AGENDA : GS_ORIGEM_HUB_HERO;
+    orig = (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f};
+  } else if (!strcmp(screen, "esportes-liga")) {
+    kind = GS_ORIGEM_COMP;
+    orig = (GfxRect){1152.0f, 324.0f, 720.0f, 405.0f};
+  }
+  gs_event_open_origem(e, open_details, tab, kind, orig);
 }
 
 static void gs_event_open(const EspEvento *e) {
@@ -302,9 +718,9 @@ static int gs_dvr_canal(char *id, size_t nId, char *nome, size_t nNome) {
 
 static int gs_dvr_tem_api(void) {
 #if defined(NV_DVR_H) || (defined(__has_include) && __has_include("dvr.h"))
-  return 1;
+  return dvr_suportado(NULL, 0);
 #else
-  return dvr_suportado != NULL && dvr_agendar != NULL;
+  return dvr_suportado != NULL && dvr_agendar != NULL && dvr_suportado(NULL, 0);
 #endif
 }
 
@@ -316,12 +732,16 @@ static int gs_dvr_esta_agendado(const char *cid, time_t ini) {
 #endif
 }
 
+static int gs_dvr_cancelar(const char *cid, time_t ini) {
+#if defined(NV_DVR_H) || (defined(__has_include) && __has_include("dvr.h"))
+  return dvr_cancelar(cid, ini);
+#else
+  return dvr_cancelar ? dvr_cancelar(cid, ini) : 0;
+#endif
+}
+
 static void gs_dvr_alternar(void) {
   char cid[128], cnome[160], motivo[120] = "";
-  if (!gs_dvr_tem_api()) {
-    glem_aviso_curto(i18n("Gravação indisponível"));
-    return;
-  }
   if (!dvr_suportado(motivo, sizeof motivo)) {
     glem_aviso_curto(motivo[0] ? motivo : i18n("Gravação indisponível"));
     return;
@@ -331,7 +751,7 @@ static void gs_dvr_alternar(void) {
     return;
   }
   if (gs_dvr_esta_agendado(cid, gs_selected.inicio)) {
-    int ok = dvr_cancelar ? dvr_cancelar(cid, gs_selected.inicio) : 0;
+    int ok = gs_dvr_cancelar(cid, gs_selected.inicio);
     glem_aviso_curto(i18n(ok ? "Gravação cancelada" : "Não foi possível salvar"));
   } else {
     time_t fim = gs_selected.fim > gs_selected.inicio ? gs_selected.fim : gs_selected.inicio + 7200;
@@ -358,29 +778,28 @@ static void gs_team(const EspParticipante *p, int sport, float x, float y, float
       while (*s == ' ') s++;
     }
   }
-  gfx_cor((GfxRect){x, y, size, size}, .5f, .16f, .17f, .20f, 1);
-  TxtLinha l = txt_linha_bruta(TXT_ILHA_NOME, mark, 243, 242, 239, 255);
-  txt_desenhar(l, x + (size - l.w) * .5f, y + (size - l.h) * .5f);
+  gs_cor((GfxRect){x, y, size, size}, size * 0.5f, NV_C_SOLID_CHIP, 1.0f);
+  TxtLinha l = txt_linha_bruta(TXT_ILHA_NOME, mark, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  txt_desenhar(l, x + (size - l.w) * 0.5f, y + (size - l.h) * 0.5f);
 }
 
-static void gs_parse_hex_rgb(const char *hex, float fr, float fg, float fb,
-                             float *r, float *g, float *b) {
-  if (hex && hex[0] == '#') hex++;
-  if (hex && strlen(hex) >= 6) {
-    unsigned rv = 0, gv = 0, bv = 0;
-    if (sscanf(hex, "%2x%2x%2x", &rv, &gv, &bv) == 3) {
-      *r = (float)rv / 255.0f;
-      *g = (float)gv / 255.0f;
-      *b = (float)bv / 255.0f;
-      return;
-    }
-  }
-  *r = fr; *g = fg; *b = fb;
+static int gs_stat_parse_num(const char *s, double *out) {
+  if (!s || !s[0]) return 0;
+  char *end = NULL;
+  double v = strtod(s, &end);
+  if (end == s || !isfinite(v)) return 0;
+  *out = v;
+  return 1;
 }
 
 static void gs_glass_band(GfxRect clip, GfxRect card, float a) {
   GfxRecorteAnt ant = gfx_recorte_dentro(clip.x, clip.y, clip.w, clip.h);
-  plrui_cartao(card, 40.0f, a);
+  if (ajustes_vidro()) {
+    plrui_cartao(card, (float)NV_R_ISLAND, a);
+  } else {
+    gs_cor(card, (float)NV_R_ISLAND, NV_C_GLASS_SOLID, a);
+    gs_anel(card, (float)NV_R_ISLAND, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, a);
+  }
   gfx_recorte_voltar(ant);
 }
 
@@ -392,89 +811,135 @@ static void gs_sheet_btn(int id, const char *text, const char *icon, float x, fl
   int foc = gv_btn_foc(id);
   gv_fundo_ctrl(r, foc, lit);
   gv_tinta(foc, lit, &cr, &cg, &cb);
-  if (icon && *icon) gfx_icone((GfxRect){x + 16.0f, y + (h - 24.0f) * 0.5f, 24.0f, 24.0f}, icon, cr, cg, cb, 1.0f);
-  TxtLinha l = txt_linha_corta_bruta(TXT_ILHA_CORPO, text, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, w - (icon ? 64.0f : 36.0f));
-  txt_desenhar(l, icon ? x + 50.0f : x + (w - (float)l.w) * 0.5f, y + (h - (float)l.h) * 0.5f);
+  if (icon && *icon) gfx_icone((GfxRect){x + 16.0f, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, icon, cr, cg, cb, 1.0f);
+  TxtLinha l = txt_linha_corta_bruta(TXT_ILHA_CORPO, text, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, w - (icon ? 62.0f : 32.0f));
+  txt_desenhar(l, icon ? x + 48.0f : x + (w - (float)l.w) * 0.5f, y + (h - (float)l.h) * 0.5f);
   ponteiro_alvo(x, y, w, h, point_focus, point_activate, id, 0);
   gv_registra(id, x, y, w, h);
 }
 
-static void gs_event_draw_contour(float mx, float my, float sx, float t) {
-  float topY = anim_mistura(108.0f, 12.0f, t);
-  float botY = anim_mistura(612.0f, 708.0f, t);
-  float bodyW = anim_mistura(848.0f, 1064.0f, t);
-  float wingTopW = anim_mistura(bodyW, 1824.0f, t * gs_wing_top);
-  float wingBotW = anim_mistura(bodyW, 1824.0f, t * gs_wing_bot);
-  float splitTop = topY + 136.0f;
+/* Match Center tab pill: active unfocused keeps soft pill, focused gets accent/white pill. */
+static void gs_mc_tab_pill(int id, const char *text, float x, float y, float w, int active, int interactive) {
+  float h = 48.0f;
+  GfxRect r = {x, y, w, h};
+  int foc = interactive && gv_btn_foc(id);
+  float cr, cg, cb;
+  if (foc) {
+    plrui_pilula_foco(gv_foco_folha(r), 1.0f);
+    cr = cg = cb = (float)ajustes_tinta_foco() / 255.0f;
+  } else if (active) {
+    gs_cor(r, (float)NV_R_COMPACT, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, 1.0f);
+    cr = GFX_TOK_R(NV_C_GLASS_FG); cg = GFX_TOK_G(NV_C_GLASS_FG); cb = GFX_TOK_B(NV_C_GLASS_FG);
+  } else {
+    cr = GFX_TOK_R(NV_C_GLASS_FG_66); cg = GFX_TOK_G(NV_C_GLASS_FG_66); cb = GFX_TOK_B(NV_C_GLASS_FG_66);
+  }
+  TxtLinha l = txt_linha_corta_bruta(TXT_ILHA_CORPO, text, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, w - 24.0f);
+  txt_desenhar(l, x + (w - (float)l.w) * 0.5f, y + (h - (float)l.h) * 0.5f);
+  if (interactive) {
+    ponteiro_alvo(x, y, w, h, point_focus, point_activate, id, 0);
+    gv_registra(id, x, y, w, h);
+  }
+}
+
+static void gs_event_draw_contour(float mx, float my, float sx, float topY, float botY,
+                                  float bodyW, float wingBotW, float alpha) {
+  if (alpha <= 0.005f) return;
   float splitBot = botY - 116.0f;
-  int hasTop = wingTopW > bodyW + 4.0f;
   int hasBot = wingBotW > bodyW + 4.0f;
 
   gfx_vidro_camada = 1;
-  if (!hasTop && !hasBot) {
-    plrui_cartao((GfxRect){mx, my + topY, bodyW * sx, botY - topY}, 40.0f, 1.0f);
-  } else if (hasTop && !hasBot) {
-    gs_glass_band((GfxRect){mx - 24.0f, my + topY - 24.0f, wingTopW * sx + 48.0f, splitTop - topY + 24.0f},
-                  (GfxRect){mx, my + topY, wingTopW * sx, fmaxf(272.0f, botY - topY)}, 1.0f);
-    gs_glass_band((GfxRect){mx - 24.0f, my + splitTop, bodyW * sx + 48.0f, botY - splitTop + 40.0f},
-                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, 1.0f);
-  } else if (hasBot && !hasTop) {
-    gs_glass_band((GfxRect){mx - 24.0f, my + topY - 24.0f, bodyW * sx + 48.0f, splitBot - topY + 24.0f},
-                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, 1.0f);
-    gs_glass_band((GfxRect){mx - 24.0f, my + splitBot, wingBotW * sx + 48.0f, botY - splitBot + 40.0f},
-                  (GfxRect){mx, my + botY - 232.0f, wingBotW * sx, 232.0f}, 1.0f);
+  if (!hasBot) {
+    GfxRect card = {mx, my + topY, bodyW * sx, botY - topY};
+    if (ajustes_vidro()) plrui_cartao(card, (float)NV_R_ISLAND, alpha);
+    else {
+      gs_cor(card, (float)NV_R_ISLAND, NV_C_GLASS_SOLID, alpha);
+      gs_anel(card, (float)NV_R_ISLAND, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, alpha);
+    }
   } else {
-    gs_glass_band((GfxRect){mx - 24.0f, my + topY - 24.0f, wingTopW * sx + 48.0f, splitTop - topY + 24.0f},
-                  (GfxRect){mx, my + topY, wingTopW * sx, 272.0f}, 1.0f);
-    gs_glass_band((GfxRect){mx - 24.0f, my + splitTop, bodyW * sx + 48.0f, splitBot - splitTop},
-                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, 1.0f);
+    gs_glass_band((GfxRect){mx - 24.0f, my + topY - 24.0f, bodyW * sx + 48.0f, splitBot - topY + 24.0f},
+                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, alpha);
     gs_glass_band((GfxRect){mx - 24.0f, my + splitBot, wingBotW * sx + 48.0f, botY - splitBot + 40.0f},
-                  (GfxRect){mx, my + botY - 232.0f, wingBotW * sx, 232.0f}, 1.0f);
+                  (GfxRect){mx, my + botY - 232.0f, wingBotW * sx, 232.0f}, alpha);
   }
   gfx_vidro_camada = 0;
 }
 
 static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, float y,
-                               float w, float h, float alpha, int spoiler) {
+                               float w, float h, float alpha, int spoiler, int interactive) {
   if (alpha <= 0.01f) return;
   float og = gfx_opacidade_grupo;
   gfx_opacidade_grupo = og * alpha;
   GfxRecorteAnt ant = gfx_recorte_dentro(x, y, w, h);
 
   if (tab == 0) {
-    /* Resumo */
+    /* C-02 Resumo */
+    const char *stFallback = e->estado == 1 ? i18n("Ao vivo")
+                           : e->estado == 2 ? i18n("Encerrado")
+                           : i18n("Em breve");
     char sub[320] = "";
     if (e->estado != 0 && spoiler) {
-      snprintf(sub, sizeof sub, "%s · %s", i18n("Placar oculto (Sem spoilers)"),
-               gs_kickoff[0] ? gs_kickoff : "");
+      snprintf(sub, sizeof sub, "%s%s%s", i18n("Placar oculto (Sem spoilers)"),
+               gs_kickoff[0] ? " · " : "", gs_kickoff);
     } else {
       snprintf(sub, sizeof sub, "%s%s%s", gs_kickoff,
                gs_venue[0] && gs_kickoff[0] ? " · " : "", gs_venue);
     }
-    gv_label(TXT_ILHA_NOME, e->nome, x, y + 6.0f, w, 0);
-    gv_label(TXT_ILHA_SUB, sub, x, y + 46.0f, w, 1);
+    gs_tx(TXT_ILHA_NOME, e->nome, NV_C_GLASS_FG, x, y + 6.0f, w);
+    gs_tx(TXT_ILHA_SUB, sub, NV_C_GLASS_FG_66, x, y + 44.0f, w);
+    gs_cor((GfxRect){x, y + 76.0f, w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+
+    const char *safeDetail = (spoiler && e->estado != 0) ? stFallback : (e->detalhe[0] ? e->detalhe : stFallback);
+    gs_tx(TXT_ILHA_CORPO, safeDetail, NV_C_GLASS_FG_88, x, y + 88.0f, w);
+    gs_cor((GfxRect){x, y + 122.0f, w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+
     char em[260] = "";
     for (int i = 0; i < e->nEmissoras; i++) {
       size_t n = strlen(em);
       snprintf(em + n, sizeof em - n, "%s%s", i ? " · " : "", e->emissoras[i]);
     }
-    if (em[0]) gv_label(TXT_ILHA_SUB, em, x, y + 86.0f, w, 1);
-    if (e->detalhe[0]) gv_label(TXT_ILHA_SUB, e->detalhe, x, y + 124.0f, w, 1);
+    if (em[0]) gs_tx(TXT_ILHA_SUB, em, NV_C_GLASS_FG_66, x, y + 136.0f, w);
+    else if (gs_watch_n > 0) gs_tx(TXT_ILHA_SUB, gs_watch[0].name, NV_C_GLASS_FG_66, x, y + 136.0f, w);
   } else if (tab == 1) {
-    /* Estatisticas */
+    /* C-03 Estatisticas with normalized paired bars (preserves raw numbers, distinguishes absent vs 0) */
+    if (e->nParticipantes == 2) {
+      gs_tx(TXT_ILHA_SUB, e->participantes[0].curto[0] ? e->participantes[0].curto : e->participantes[0].nome,
+            NV_C_GLASS_FG_66, x, y, w * 0.35f);
+      TxtLinha mid = txt_linha_corta_bruta(TXT_ILHA_SUB, i18n("Prévia"), GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w * 0.30f);
+      txt_desenhar(mid, x + (w - (float)mid.w) * 0.5f, y);
+      const char *awayN = e->participantes[1].curto[0] ? e->participantes[1].curto : e->participantes[1].nome;
+      TxtLinha aw = txt_linha_corta_bruta(TXT_ILHA_SUB, awayN, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w * 0.35f);
+      txt_desenhar(aw, x + w - (float)aw.w, y);
+    }
     int ns = esportes_estatisticas_n();
     if (ns > 0) {
-      for (int i = 0; i < ns && i < 4; i++) {
+      for (int i = 0; i < ns && i < 3; i++) {
         const EspEstatistica *st = esportes_estatistica_item(i);
-        float ry = y + (float)i * 48.0f;
-        const char *va = spoiler && e->estado != 0 ? "–" : st->casa;
-        const char *vb = spoiler && e->estado != 0 ? "–" : st->fora;
-        gfx_cor((GfxRect){x, ry + 42.0f, w, 1.0f}, 0.0f, 1, 1, 1, 0.12f);
-        gv_label(TXT_ILHA_NOME, va, x + 8.0f, ry + 8.0f, 120.0f, 0);
-        TxtLinha lb = txt_linha_corta_bruta(TXT_ILHA_SUB, st->rotulo, 187, 182, 196, 255, w - 260.0f);
-        txt_desenhar(lb, x + (w - (float)lb.w) * 0.5f, ry + 11.0f);
-        TxtLinha rb = txt_linha_corta_bruta(TXT_ILHA_NOME, vb, 245, 243, 246, 255, 120.0f);
-        txt_desenhar(rb, x + w - 8.0f - (float)rb.w, ry + 8.0f);
+        float ry = y + 32.0f + (float)i * 60.0f;
+        int hide = spoiler && e->estado != 0;
+        const char *va = hide ? "–" : (st->casa[0] ? st->casa : "–");
+        const char *vb = hide ? "–" : (st->fora[0] ? st->fora : "–");
+        gs_tx(TXT_ILHA_NOME, va, NV_C_GLASS_FG, x, ry, 120.0f);
+        TxtLinha lb = txt_linha_corta_bruta(TXT_ILHA_SUB, st->rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, w - 260.0f);
+        txt_desenhar(lb, x + (w - (float)lb.w) * 0.5f, ry + 4.0f);
+        TxtLinha rb = txt_linha_corta_bruta(TXT_ILHA_NOME, vb, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 120.0f);
+        txt_desenhar(rb, x + w - (float)rb.w, ry);
+
+        /* Paired normalized split bar: normalize by sum of pair, guard division by zero. */
+        float barY = ry + 38.0f, barH = 6.0f, barGap = 6.0f;
+        double numA = 0.0, numB = 0.0;
+        int okA = !hide && gs_stat_parse_num(st->casa, &numA) && numA >= 0.0;
+        int okB = !hide && gs_stat_parse_num(st->fora, &numB) && numB >= 0.0;
+        if (okA && okB && (numA + numB) > 0.0) {
+          double tot = numA + numB;
+          float fracA = (float)(numA / tot);
+          float avail = fmaxf(0.0f, w - barGap);
+          float wA = avail * fracA;
+          float wB = avail - wA;
+          if (wA > 1.0f) gs_cor((GfxRect){x, barY, wA, barH}, barH * 0.5f, NV_C_SKY, 1.0f);
+          if (wB > 1.0f) gs_cor((GfxRect){x + wA + barGap, barY, wB, barH}, barH * 0.5f, NV_C_CORAL, 0.85f);
+        } else {
+          gs_cor((GfxRect){x, barY, w, barH}, barH * 0.5f, NV_C_GLASS_DIVIDER, 1.0f);
+        }
       }
     } else {
       const char *rot[3] = {
@@ -492,27 +957,31 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, 
         (e->nParticipantes > 1 && e->participantes[1].pontos[0] && !(spoiler && e->estado != 0))
           ? e->participantes[1].pontos : "–",
         e->nParticipantes > 1 ? e->participantes[1].sigla : "–",
-        e->detalhe[0] ? e->detalhe : "–"
+        (spoiler && e->estado != 0) ? "–" : (e->detalhe[0] ? e->detalhe : "–")
       };
       for (int i = 0; i < 3; i++) {
-        float ry = y + (float)i * 56.0f;
-        gfx_cor((GfxRect){x, ry + 48.0f, w, 1.0f}, 0.0f, 1, 1, 1, 0.12f);
-        gv_label(TXT_ILHA_NOME, lval[i], x + 8.0f, ry + 10.0f, 180.0f, 0);
-        TxtLinha lb = txt_linha_corta_bruta(TXT_ILHA_SUB, rot[i], 187, 182, 196, 255, w - 340.0f);
-        txt_desenhar(lb, x + (w - (float)lb.w) * 0.5f, ry + 12.0f);
-        TxtLinha rb = txt_linha_corta_bruta(TXT_ILHA_NOME, rval[i], 245, 243, 246, 255, 180.0f);
-        txt_desenhar(rb, x + w - 8.0f - (float)rb.w, ry + 10.0f);
+        float ry = y + 32.0f + (float)i * 54.0f;
+        gs_cor((GfxRect){x, ry + 44.0f, w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+        gs_tx(TXT_ILHA_NOME, lval[i], NV_C_GLASS_FG, x, ry + 6.0f, 180.0f);
+        TxtLinha lb = txt_linha_corta_bruta(TXT_ILHA_SUB, rot[i], GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w - 340.0f);
+        txt_desenhar(lb, x + (w - (float)lb.w) * 0.5f, ry + 8.0f);
+        TxtLinha rb = txt_linha_corta_bruta(TXT_ILHA_NOME, rval[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 180.0f);
+        txt_desenhar(rb, x + w - (float)rb.w, ry + 6.0f);
       }
     }
   } else if (tab == 2) {
-    /* Classificacao com chips de cor do time (border-left 7px) */
+    /* C-04 Tabela (with spoiler masking: hides J/SG/Pts when Ocultar placares is ON) */
     int nc = esportes_classificacao_n();
-    gv_label(TXT_ILHA_SUB, i18n("Classificação"), x, y, w - 120.0f, 1);
-    TxtLinha ptsHdr = txt_linha_bruta(TXT_ILHA_SUB, "PTS", 187, 182, 196, 255);
-    txt_desenhar(ptsHdr, x + w - 20.0f - (float)ptsHdr.w, y);
+    const char *grp = (nc > 0 && esportes_classificacao_item(0)->grupo[0])
+                        ? esportes_classificacao_item(0)->grupo : i18n("Tabela");
+    gs_tx(TXT_ILHA_SUB, grp, NV_C_GLASS_FG_66, x, y, w - 180.0f);
+    if (!spoiler) {
+      gs_tx(TXT_ILHA_SUB, "J", NV_C_GLASS_FG_66, x + w - 168.0f, y, 44.0f);
+      gs_tx(TXT_ILHA_SUB, "SG", NV_C_GLASS_FG_66, x + w - 114.0f, y, 52.0f);
+      gs_tx(TXT_ILHA_SUB, "Pts", NV_C_GLASS_FG_66, x + w - 52.0f, y, 52.0f);
+    }
     if (nc > 0) {
-      int shown = 0;
-      int start = 0;
+      int shown = 0, start = 0;
       for (int i = 0; i < nc && e->nParticipantes > 0; i++) {
         const EspClassif *it = esportes_classificacao_item(i);
         if ((e->participantes[0].id[0] && !strcmp(it->id, e->participantes[0].id)) ||
@@ -521,281 +990,425 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, 
           break;
         }
       }
-      if (start + 3 > nc) start = nc > 3 ? nc - 3 : 0;
-      for (int i = start; i < nc && shown < 3; i++, shown++) {
+      if (start + 4 > nc) start = nc > 4 ? nc - 4 : 0;
+      for (int i = start; i < nc && shown < 4; i++, shown++) {
         const EspClassif *it = esportes_classificacao_item(i);
-        float ry = y + 32.0f + (float)shown * 56.0f;
-        float r, g, b;
-        gs_parse_hex_rgb(it->cor, 0.314f, 0.478f, 0.863f, &r, &g, &b);
-        gfx_cor((GfxRect){x, ry, w, 46.0f}, 8.0f / 46.0f, 1, 1, 1, 0.06f);
-        gfx_cor((GfxRect){x, ry, 7.0f, 46.0f}, 0.0f, r, g, b, 1.0f);
-        char rk[16], pts[24];
+        float ry = y + 30.0f + (float)shown * 44.0f;
+        gs_cor((GfxRect){x, ry + 40.0f, w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+        char rk[16];
         snprintf(rk, sizeof rk, "%d", it->pos > 0 ? it->pos : i + 1);
-        if (it->pontos > 0) snprintf(pts, sizeof pts, "%d", it->pontos);
-        else snprintf(pts, sizeof pts, "%d-%d", it->vitorias, it->derrotas);
-        gv_label(TXT_ILHA_NOME, rk, x + 20.0f, ry + 11.0f, 44.0f, 0);
-        gv_label(TXT_ILHA_CORPO, it->nome, x + 64.0f, ry + 11.0f, w - 190.0f, 0);
-        TxtLinha pt = txt_linha_bruta(TXT_ILHA_NOME, pts, 245, 243, 246, 255);
-        txt_desenhar(pt, x + w - 20.0f - (float)pt.w, ry + 11.0f);
+        gs_tx(TXT_ILHA_CORPO, rk, NV_C_GLASS_FG_88, x, ry + 8.0f, 36.0f);
+        gs_tx(TXT_ILHA_CORPO, it->nome, NV_C_GLASS_FG, x + 38.0f, ry + 8.0f, w - 220.0f);
+        if (!spoiler) {
+          char jg[16], sg[16], pts[24];
+          snprintf(jg, sizeof jg, "%d", it->jogos);
+          snprintf(sg, sizeof sg, "%+d", it->saldo);
+          if (it->pontos > 0 || it->jogos > 0) snprintf(pts, sizeof pts, "%d", it->pontos);
+          else snprintf(pts, sizeof pts, "–");
+          gs_tx(TXT_ILHA_CORPO, jg, NV_C_GLASS_FG_88, x + w - 168.0f, ry + 8.0f, 44.0f);
+          gs_tx(TXT_ILHA_CORPO, sg, NV_C_GLASS_FG_88, x + w - 114.0f, ry + 8.0f, 52.0f);
+          gs_tx(TXT_ILHA_NOME, pts, NV_C_GLASS_FG, x + w - 52.0f, ry + 6.0f, 52.0f);
+        }
       }
     } else if (esportes_classificacao_carregando()) {
-      gv_label(TXT_ILHA_SUB, i18n("Carregando…"), x, y + 48.0f, w, 1);
+      gs_tx(TXT_ILHA_SUB, i18n("Carregando…"), NV_C_GLASS_FG_66, x, y + 48.0f, w);
     } else {
-      for (int p = 0; p < e->nParticipantes && p < 2; p++) {
-        float ry = y + 34.0f + (float)p * 58.0f;
-        float r, g, b;
-        gs_parse_hex_rgb(e->participantes[p].cor, p ? 0.894f : 0.314f, p ? 0.322f : 0.478f,
-                         p ? 0.388f : 0.863f, &r, &g, &b);
-        gfx_cor((GfxRect){x, ry, w, 48.0f}, 8.0f / 48.0f, 1, 1, 1, 0.06f);
-        gfx_cor((GfxRect){x, ry, 7.0f, 48.0f}, 0.0f, r, g, b, 1.0f);
-        char rk[8];
-        snprintf(rk, sizeof rk, "%d", p + 1);
-        gv_label(TXT_ILHA_NOME, rk, x + 20.0f, ry + 12.0f, 44.0f, 0);
-        gv_label(TXT_ILHA_CORPO, e->participantes[p].nome, x + 64.0f, ry + 12.0f, w - 180.0f, 0);
-        esportesui_logo(e->participantes[p].logo, sport, (GfxRect){x + w - 58.0f, ry + 6.0f, 36.0f, 36.0f});
-      }
+      gs_tx(TXT_ILHA_SUB, i18n("Nenhum resultado"), NV_C_GLASS_FG_66, x, y + 48.0f, w);
     }
   } else {
-    /* Transmissao */
-    char cid[128], cnome[160], cbase[600];
-    int temPref = espcasar_resolver_canal_preferido(e, cid, sizeof cid, cnome, sizeof cnome, cbase, sizeof cbase);
-    const char *canalTitulo = temPref ? cnome : gs_watch_n ? gs_watch[0].name
-                                      : e->nEmissoras ? e->emissoras[0] : i18n("Nenhum canal encontrado para este evento");
-    const char *subDesc = temPref ? i18n("Canal vinculado · HD · Prévia sem som")
-                                  : gs_watch_n ? (gs_watch[0].confirmed ? i18n("Confirmado na grade · Prévia sem som")
-                                                                       : i18n("Emissora oficial · Prévia sem som"))
-                                               : i18n("Abra Onde assistir para escolher ou vincular um canal.");
-    gv_label(TXT_ILHA_NOME, canalTitulo, x, y + 10.0f, w, 0);
-    gv_label(TXT_ILHA_SUB, subDesc, x, y + 50.0f, w, 1);
-    if (gs_dvr_tem_api()) {
+    /* C-05 Transmissao */
+    int show = gs_watch_n > 3 ? 3 : gs_watch_n;
+    if (show > 0) {
+      for (int j = 0; j < show; j++) {
+        float ry = y + (float)j * 54.0f;
+        gfx_icone((GfxRect){x, ry + 10.0f, 22.0f, 22.0f}, "aj_tv", GFX_TOK_RGBA(NV_C_GLASS_FG_88));
+        gs_tx(TXT_ILHA_CORPO, gs_watch[j].name, NV_C_GLASS_FG, x + 34.0f, ry + 2.0f, w - 180.0f);
+        char desc[160];
+        snprintf(desc, sizeof desc, "%s · %s",
+                 i18n(j == 0 ? "Principal" : "Alternativa"),
+                 i18n(gs_watch[j].confirmed ? "Confirmado na grade" : "Emissora oficial"));
+        gs_tx(TXT_ILHA_SUB, desc, NV_C_GLASS_FG_66, x + 34.0f, ry + 28.0f, w - 180.0f);
+        int isAct = gs_watch_active_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_active_id) : 0;
+        if (isAct) {
+          TxtLinha al = txt_linha_bruta(TXT_ILHA_SUB, i18n("Em exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+          txt_desenhar(al, x + w - (float)al.w, ry + 14.0f);
+        }
+      }
+    } else {
+      const char *canalTitulo = e->nEmissoras ? e->emissoras[0] : i18n("Nenhum canal encontrado para este evento");
+      gs_tx(TXT_ILHA_NOME, canalTitulo, NV_C_GLASS_FG, x, y + 8.0f, w);
+      gs_tx(TXT_ILHA_SUB, i18n("Abra Onde assistir para escolher ou vincular um canal."), NV_C_GLASS_FG_66, x, y + 46.0f, w);
+    }
+    /* C-05 DVR button ONLY when dvr_suportado(NULL, 0) is true! */
+    if (gs_dvr_tem_api() && e->estado <= 1) {
       char did[128], dnome[160];
       int hasCh = gs_dvr_canal(did, sizeof did, dnome, sizeof dnome);
       int scheduled = hasCh && gs_dvr_esta_agendado(did, e->inicio);
-      if (alpha > 0.6f) {
+      if (interactive && alpha > 0.6f) {
         gs_sheet_btn(2096, i18n(scheduled ? "Gravação agendada" : "Gravar jogo"),
-                     "aj_circle-dot", x, y + 102.0f, 280.0f, scheduled);
+                     "aj_circle-dot", x, y + fminf(h - 54.0f, 162.0f), 270.0f, scheduled);
       }
     }
   }
 
+  (void)sport;
   gfx_recorte_voltar(ant);
+  gfx_opacidade_grupo = og;
+}
+
+static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx, float sx, float alpha, int spoiler, int interactive) {
+  if (alpha <= 0.02f) return;
+  float og = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = og * alpha;
+  float cw = (1824.0f - 48.0f) / 3.0f * sx;
+  float gap = 24.0f * sx;
+  float cy = 626.0f, ch = 226.0f;
+
+  /* Card 1: Kickoff & venue */
+  GfxRect c1 = {mx, cy, cw, ch};
+  gs_cor(c1, (float)NV_R_CONTAINER, NV_C_GLASS_SOLID, 0.92f);
+  gs_anel(c1, (float)NV_R_CONTAINER, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
+  gs_tx(TXT_ILHA_NOME, i18n("Em breve"), NV_C_GLASS_FG, c1.x + 26.0f, c1.y + 24.0f, c1.w - 52.0f);
+  gs_tx(TXT_ILHA_CORPO, gs_kickoff[0] ? gs_kickoff : "–", NV_C_GLASS_FG_88, c1.x + 26.0f, c1.y + 72.0f, c1.w - 52.0f);
+  gs_tx(TXT_ILHA_SUB, gs_venue[0] ? gs_venue : i18n("Horário local"), NV_C_GLASS_FG_66, c1.x + 26.0f, c1.y + 114.0f, c1.w - 52.0f);
+
+  /* Card 2: Teams / recent form chronological V/E/D badges (P2-09) */
+  GfxRect c2 = {mx + cw + gap, cy, cw, ch};
+  gs_cor(c2, (float)NV_R_CONTAINER, NV_C_GLASS_SOLID, 0.92f);
+  gs_anel(c2, (float)NV_R_CONTAINER, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
+  gfx_icone((GfxRect){c2.x + 24.0f, c2.y + 26.0f, 20.0f, 20.0f}, "aj_activity", GFX_TOK_RGBA(NV_C_ACCENT));
+  gs_tx(TXT_ILHA_CORPO, i18n("Resultados"), NV_C_GLASS_FG_88, c2.x + 54.0f, c2.y + 24.0f, c2.w - 78.0f);
+  for (int p = 0; p < e->nParticipantes && p < 2; p++) {
+    float ry = c2.y + 74.0f + (float)p * 64.0f;
+    char form[5];
+    int nf = spoiler ? 0 : gs_team_recent_form(e->participantes[p].nome, form);
+    float badgesW = nf > 0 ? ((float)nf * 32.0f + (float)(nf - 1) * 8.0f + 16.0f)
+                           : (!spoiler ? 36.0f : 0.0f);
+    gs_team(&e->participantes[p], sport, c2.x + 26.0f, ry, 40.0f);
+    gs_tx(TXT_ILHA_CORPO, e->participantes[p].nome, NV_C_GLASS_FG,
+          c2.x + 78.0f, ry + 8.0f, c2.w - 104.0f - badgesW);
+    if (nf > 0) {
+      float bx = c2.x + c2.w - 24.0f - ((float)nf * 32.0f + (float)(nf - 1) * 8.0f);
+      gs_draw_form_badges(form, nf, bx, ry + 4.0f, 32.0f, 8.0f, 8.0f);
+    } else if (!spoiler) {
+      TxtLinha dash = txt_linha_bruta(TXT_ILHA_CORPO, "\xe2\x80\x94", GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
+      txt_desenhar_alpha(dash, c2.x + c2.w - 24.0f - (float)dash.w, ry + 8.0f, GFX_TOK_A(NV_C_GLASS_FG_55));
+    }
+  }
+
+  /* Card 3: Where to watch (non-duplicate action button label, P3-13) */
+  GfxRect c3 = {mx + (cw + gap) * 2.0f, cy, cw, ch};
+  gs_cor(c3, (float)NV_R_CONTAINER, NV_C_GLASS_SOLID, 0.92f);
+  gs_anel(c3, (float)NV_R_CONTAINER, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
+  gfx_icone((GfxRect){c3.x + 24.0f, c3.y + 26.0f, 20.0f, 20.0f}, "aj_tv", GFX_TOK_RGBA(NV_C_ACCENT));
+  gs_tx(TXT_ILHA_SUB, i18n("Onde assistir"), NV_C_GLASS_FG_66, c3.x + 54.0f, c3.y + 26.0f, c3.w - 78.0f);
+  {
+    char did[128], dnome[160];
+    int hasC = gs_dvr_canal(did, sizeof did, dnome, sizeof dnome);
+    const char *chTxt = hasC ? dnome : (e->nEmissoras ? e->emissoras[0] : i18n("Nenhum canal encontrado para este evento"));
+    gs_tx(TXT_ILHA_NOME, chTxt, NV_C_GLASS_FG, c3.x + 26.0f, c3.y + 64.0f, c3.w - 52.0f);
+    if (interactive && alpha > 0.7f) {
+      const char *chBtn = i18n("Trocar canal");
+      float bwCh = fmaxf(196.0f, gs_sheet_btn_w(chBtn, "aj_tv"));
+      gs_sheet_btn(2095, chBtn, "aj_tv", c3.x + 26.0f, c3.y + 148.0f, bwCh, 0);
+    }
+  }
   gfx_opacidade_grupo = og;
 }
 
 static void gs_event_draw(void) {
   const EspEvento *e = &gs_selected;
   int sport = gs_sport_id(e->modalidade);
+  if (sport < 0) sport = 0;
   int spoiler = gs_sem_spoiler();
   gs_morph_avancar(gv_dt);
-  float t = gs_morph_val();
+  if (strcmp(screen, "esportes-evento")) return;
 
-  /* Top header row with Voltar (2020) and competition crest below gv_topbar */
-  gv_button(2020, i18n("Voltar"), "pl_chevron-left", GV_MX, 162, 170, 0, 1);
-  for (int k = 0; k < esportes_catalogo_n(); k++) {
-    const EspLiga *l = esportes_catalogo_liga(k);
-    if (l && !strcmp(l->id, e->ligaId)) {
-      esportesui_logo(l->logo, sport, (GfxRect){GV_MX + 190, 164, 42, 42});
-      break;
-    }
+  int exiting = gs_evento_em_saida();
+  int regSaved = gv_reg;
+  int ptrSaved = gd_sem_ponteiro;
+  if (exiting) {
+    /* First frame of exit: strip all old hitboxes and focus targets immediately. */
+    gv_reg = 0;
+    gd_sem_ponteiro = 1;
+    num_focus = 0;
   }
-  gv_label(TXT_ILHA_NOME, e->liga, GV_MX + 246, 174, 1100, 0);
 
-  float mx = GV_MX, my = 216.0f;
+  float og = gfx_opacidade_grupo;
+  float hubAlpha = gs_evento_hub_alfa_atual();
+  float vidroAlpha = gs_evento_vidro_alfa_atual();
+  float detailsAlpha = gs_evento_detalhe_alfa_atual();
+  int tabsActive = !exiting && gs_evento_abas_ativas();
+
+  /* During T0/T0b/T0b-Exit crossfade, draw underlying Hub with zero interaction. */
+  if (hubAlpha > 0.01f && gs_mc_origin_kind != GS_ORIGEM_COMP && gs_mc_origin_kind != GS_ORIGEM_OUTRO) {
+    int rPrev = gv_reg, pPrev = gd_sem_ponteiro;
+    gv_reg = 0;
+    gd_sem_ponteiro = 1;
+    gfx_opacidade_grupo = og * hubAlpha;
+    gs_hub_draw_backdrop_only();
+    gfx_opacidade_grupo = og;
+    gv_reg = rPrev;
+    gd_sem_ponteiro = pPrev;
+  }
+
+  float mx = GV_MX, my = 144.0f;
   float sx = GV_MW / 1824.0f;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
 
-  /* 1. Glass morph contour underneath the persistent 16:9 video layer */
-  gs_event_draw_contour(mx, my, sx, t);
+  float topY, botY, bodyW, wingBotW, detailsH;
+  gs_mc_vidro_geo_atual(&topY, &botY, &bodyW, &wingBotW, &detailsH);
+  float t = fmaxf(0.0f, fminf(1.0f, detailsH / 300.0f));
+
+  /* Breadcrumb row above my=144 (y=98..138) */
+  gfx_opacidade_grupo = og * vidroAlpha;
+  gv_button(2020, i18n("Esportes"), "pl_chevron-left", GV_MX, 94.0f, 166.0f, 0, 1);
+  gs_tx(TXT_ILHA_NOME, e->liga, NV_C_GLASS_FG, GV_MX + 186.0f, 106.0f, 920.0f);
+
+  /* 1. Glass morph contour underneath the persistent video layer */
+  gs_event_draw_contour(mx, my, sx, topY, botY, bodyW, wingBotW, vidroAlpha);
 
   /* 2. Copy & morphing score/details inside left glass region */
   {
     float copyX = mx + 36.0f * sx;
-    float copyY = my + anim_mistura(126.0f, 24.0f, t);
-    float copyW = anim_mistura(592.0f, 792.0f, t) * sx;
+    float copyY = my + topY + 22.0f;
+    float copyW = (bodyW - 72.0f) * sx;
+    if (copyW < 420.0f) copyW = 420.0f;
+    if (t > 0.3f) copyW = fminf(copyW, 820.0f * sx);
+
     char boundId[128], boundNome[160];
+    const char *actNome = NULL;
+    if (gs_watch_active_id[0]) {
+      for (int j = 0; j < gs_watch_n; j++) {
+        if (gs_watch_id_match(gs_watch[j].id, gs_watch_active_id)) { actNome = gs_watch[j].name; break; }
+      }
+    }
     int hasBound = espcasar_resolver_canal_preferido(e, boundId, sizeof boundId,
                                                      boundNome, sizeof boundNome, NULL, 0);
-    const char *srcLabel = hasBound ? boundNome
+    const char *srcLabel = actNome ? actNome
+                          : hasBound ? boundNome
                           : gs_watch_n ? gs_watch[0].name
                           : e->nEmissoras ? e->emissoras[0] : "";
+    const char *stFallback = e->estado == 1 ? i18n("Ao vivo")
+                           : e->estado == 2 ? i18n("Encerrado")
+                           : i18n("Em breve");
     char eyebrow[280];
-    snprintf(eyebrow, sizeof eyebrow, "%s%s%s", e->liga,
-             srcLabel[0] ? " · " : "", srcLabel);
-    gv_label(TXT_ILHA_SUB, eyebrow, copyX, copyY, copyW, 1);
+    if (e->estado == 1) {
+      const char *clk = (!spoiler && e->detalhe[0]) ? e->detalhe : stFallback;
+      snprintf(eyebrow, sizeof eyebrow, "%s · %s%s%s", clk, e->liga,
+               srcLabel[0] ? " · " : "", srcLabel);
+      gs_cor((GfxRect){copyX, copyY + 7.0f, 8.0f, 8.0f}, 4.0f, NV_C_STATUS_RED,
+             gv_reduzir_movimento() ? 1.0f : (0.65f + 0.25f * sinf(SDL_GetTicks() * 0.004f)));
+      gs_tx(TXT_ILHA_SUB, eyebrow, NV_C_GLASS_FG_88, copyX + 18.0f, copyY, copyW - 18.0f);
+    } else {
+      snprintf(eyebrow, sizeof eyebrow, "%s · %s%s%s", stFallback, e->liga,
+               srcLabel[0] ? " · " : "", srcLabel);
+      gs_tx(TXT_ILHA_SUB, eyebrow, NV_C_GLASS_FG_88, copyX, copyY, copyW);
+    }
 
-    float scoreY = copyY + 34.0f;
-    float scoreH = anim_mistura(162.0f, 64.0f, t);
-    float rowH = anim_mistura(76.0f, 64.0f, t);
+    float scoreY = copyY + 38.0f;
+    float scoreH = (float)f05_mix(162.0, 64.0, t);
+    float rowH = (float)f05_mix(76.0, 64.0, t);
     if (e->nParticipantes == 2) {
       for (int p = 0; p < 2; p++) {
-        float teamX = copyX + (p ? anim_mistura(0.0f, 404.0f * sx, t) : 0.0f);
-        float teamY = scoreY + (p ? anim_mistura(86.0f, 0.0f, t) : 0.0f);
-        float teamW = anim_mistura(592.0f, 380.0f, t) * sx;
-        float crestSz = anim_mistura(56.0f, 44.0f, t);
+        float teamX = copyX + (p ? (float)f05_mix(0.0, 412.0 * sx, t) : 0.0f);
+        float teamY = scoreY + (p ? (float)f05_mix(86.0, 0.0, t) : 0.0f);
+        float teamW = (float)f05_mix(592.0, 392.0, t) * sx;
+        float crestSz = (float)f05_mix(52.0, 42.0, t);
         gs_team(&e->participantes[p], sport, teamX, teamY + (rowH - crestSz) * 0.5f, crestSz);
         const char *tname = e->participantes[p].curto[0] && t > 0.5f
                               ? e->participantes[p].curto : e->participantes[p].nome;
         TxtLinha nl = txt_linha_corta_bruta(t > 0.5f ? TXT_ILHA_CORPO : TXT_ILHA_NOME,
-                                            tname, 245, 243, 246, 255, teamW - crestSz - 96.0f);
+                                            tname, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, teamW - crestSz - 84.0f);
         txt_desenhar(nl, teamX + crestSz + 14.0f, teamY + (rowH - (float)nl.h) * 0.5f);
         const char *pt = (e->estado == 0) ? ""
                        : (spoiler ? "–"
                        : (e->participantes[p].pontos[0] ? e->participantes[p].pontos : "0"));
         if (pt[0]) {
-          TxtLinha pl = txt_linha_bruta(t > 0.5f ? TXT_AJ_NUM58 : TXT_AJ_NUM64, pt, 245, 243, 246, 255);
+          TxtLinha pl = txt_linha_bruta(t > 0.5f ? TXT_AJ_NUM58 : TXT_AJ_NUM64, pt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
           txt_desenhar(pl, teamX + teamW - (float)pl.w, teamY + (rowH - (float)pl.h) * 0.5f);
         }
       }
     } else {
-      gv_label(TXT_ILHA_TITULO, e->nome, copyX, scoreY + 24.0f, copyW, 0);
+      gs_tx(TXT_ILHA_TITULO, e->nome, NV_C_GLASS_FG, copyX, scoreY + 24.0f, copyW);
     }
 
-    float statusY = scoreY + scoreH + 12.0f;
-    const char *stFallback = e->estado == 1 ? i18n("Ao vivo")
-                           : e->estado == 2 ? i18n("Encerrado")
-                           : i18n("Em breve");
-    char stLine[320];
-    snprintf(stLine, sizeof stLine, "%s%s%s",
-             e->detalhe[0] ? e->detalhe : stFallback,
-             gs_venue[0] ? " · " : "", gs_venue);
-    if (e->estado == 1) {
-      gfx_cor((GfxRect){copyX, statusY + 8.0f, 8.0f, 8.0f}, 0.5f, ar, ag, ab,
-              0.65f + 0.25f * sinf(SDL_GetTicks() * 0.004f));
-      gv_label(TXT_ILHA_SUB, stLine, copyX + 18.0f, statusY, copyW - 18.0f, 1);
+    float statusY = scoreY + scoreH + 8.0f;
+    if (e->estado == 0 && t < 0.35f) {
+      struct tm lt;
+      char hh[24] = "";
+      if (localtime_r(&e->inicio, &lt)) hora_tela(hh, sizeof hh, &lt);
+      if (hh[0]) {
+        TxtLinha hl = txt_linha_bruta(TXT_AJ_NUM58, hh, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        txt_desenhar(hl, copyX, statusY - 12.0f);
+      }
     } else {
-      gv_label(TXT_ILHA_SUB, stLine, copyX, statusY, copyW, 1);
+      char stLine[320];
+      const char *detSafe = (spoiler && e->estado != 0) ? i18n("Placar oculto (Sem spoilers)")
+                                                        : (e->detalhe[0] ? e->detalhe : stFallback);
+      snprintf(stLine, sizeof stLine, "%s%s%s", detSafe, gs_venue[0] ? " · " : "", gs_venue);
+      gs_tx(TXT_ILHA_SUB, stLine, NV_C_GLASS_FG_66, copyX, statusY, copyW);
     }
 
-    /* Expandable Details container with 160 ms tab crossfade */
-    float detailsH = anim_mistura(0.0f, 300.0f, t);
-    float detailsAlpha = fmaxf(0.0f, fminf(1.0f, (t - 0.25f) / 0.55f));
+    /* Expandable Details container: T1 alpha clamp((B-.25)/.55), T3 0ms instant tabs */
     float detailsY = statusY + 34.0f;
     if (detailsAlpha > 0.02f && detailsH > 40.0f) {
-      float og = gfx_opacidade_grupo;
-      gfx_opacidade_grupo = og * detailsAlpha;
-      const char *tabs[4] = {"Resumo", "Estatísticas", "Classificação", "Transmissão"};
+      float ogDet = gfx_opacidade_grupo;
+      gfx_opacidade_grupo = og * vidroAlpha * detailsAlpha;
+      const char *tabs[4] = {"Resumo", "Estatísticas", "Tabela", "Transmissão"};
       float tx = copyX;
       for (int i = 0; i < 4; i++) {
-        float bw = (i == 1 || i == 2) ? 196.0f : 172.0f;
+        float bw = (i == 1 || i == 3) ? 196.0f : 176.0f;
         bw *= sx;
-        if (gs_morph_target == 1 && t > 0.5f) {
-          gs_sheet_btn(2090 + i, i18n(tabs[i]), NULL, tx, detailsY, bw, gs_tab == i);
-        } else {
-          GfxRect br = {tx, detailsY, bw, 50.0f};
-          gv_fundo_ctrl(br, 0, gs_tab == i);
-          gv_label(TXT_ILHA_CORPO, i18n(tabs[i]), br.x + 18.0f, br.y + 12.0f, bw - 36.0f, gs_tab != i);
-        }
+        gs_mc_tab_pill(2090 + i, i18n(tabs[i]), tx, detailsY, bw, gs_tab == i, tabsActive);
         tx += bw + 10.0f * sx;
       }
-      float paneY = detailsY + 66.0f;
-      float paneH = fmaxf(0.0f, detailsH - 76.0f);
-      if (gs_tab_prev >= 0 && gs_tab_t < 1.0f) {
-        gs_event_draw_pane(gs_tab_prev, e, sport, copyX, paneY, copyW, paneH, 1.0f - gs_tab_t, spoiler);
-        gs_event_draw_pane(gs_tab, e, sport, copyX, paneY, copyW, paneH, gs_tab_t, spoiler);
-      } else {
-        gs_event_draw_pane(gs_tab, e, sport, copyX, paneY, copyW, paneH, 1.0f, spoiler);
-      }
-      gfx_opacidade_grupo = og;
+      float paneY = detailsY + 62.0f;
+      float paneH = fmaxf(0.0f, detailsH - 72.0f);
+      gs_event_draw_pane(gs_tab, e, sport, copyX, paneY, copyW, paneH, 1.0f, spoiler, !exiting);
+      gfx_opacidade_grupo = ogDet;
     }
 
-    /* Action buttons anchored along bottom of copy block */
-    float actY1 = my + anim_mistura(456.0f, 616.0f, t);
-    float actY2 = my + anim_mistura(518.0f, 616.0f, t);
+    /* Action buttons along bottom of glass card (C-01, C-02..05, C-06, C-07)
+     * Dynamic text-measured widths prevent truncation (F05-P1-10) and collapsed live C-01
+     * wraps secondary actions onto Row 2 so ZERO button collides with x=720 video (F05-P0-03)! */
+    float actY = my + botY - 82.0f;
     float ax = copyX;
-    float wInfo = 172.0f * sx;
-    float wWatch = 212.0f * sx;
-    float wPlay = 152.0f * sx;
-    float wRem = 186.0f * sx;
-    float wFol = 156.0f * sx;
-    float gap = 8.0f * sx;
-    gs_sheet_btn(2094, i18n(gs_morph_target ? "Recolher" : "Detalhes"),
-                 gs_morph_target ? "aj_chevron-up" : "aj_chevron-down", ax, actY1, wInfo, 0);
-    ax += wInfo + gap;
-    gs_sheet_btn(2095, i18n("Onde assistir"), "aj_tv", ax, actY1, wWatch, 0);
-    ax += wWatch + gap;
-    if (gs_watch_n > 0) {
-      gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, actY1, wPlay, 0);
-      ax += wPlay + gap;
-    }
-    float bx = t > 0.65f ? ax : copyX;
-    float by = actY2;
-    if (e->estado == 0 && e->inicio > time(NULL)) {
-      if (bx + wRem > copyX + copyW) { bx = copyX; by = actY1 - 56.0f; }
-      gs_sheet_btn(2088, i18n(gs_event_reminder_idx(e) >= 0 ? "Lembrete ativo" : "Lembrar-me"),
-                   "aj_bell", bx, by, wRem, 0);
-      bx += wRem + gap;
-    }
-    if (gs_follow_action && e->estado <= 1) {
-      if (bx + wFol > copyX + copyW) { bx = copyX; by = actY1 - 56.0f; }
-      gs_sheet_btn(2089, i18n(gs_follow_state && gs_follow_state(e) ? "Seguindo" : "Seguir"),
-                   "aj_star", bx, by, wFol, 0);
+    float gap = 12.0f * sx;
+    int isOpen = (gs_mc_fase == GS_MC_T0B) || (gs_mc_fase == GS_MC_T12 && gs_morph_rampa.alvo == 1);
+    const char *detTxt = i18n(isOpen ? "Recolher" : "Detalhes");
+    const char *detIc = isOpen ? "aj_chevron-up" : "aj_chevron-down";
+    const char *folTxt = i18n(gs_follow_state && gs_follow_state(e) ? "Seguindo" : "Seguir");
+    if (e->estado == 2) {
+      /* C-07 Finished: NO Follow, NO Remind, NO Watch Live -> Details / Close only */
+      float bwDet = fmaxf(164.0f, gs_sheet_btn_w(detTxt, detIc));
+      gs_sheet_btn(2094, detTxt, detIc, ax, actY, bwDet, 0);
+    } else if (e->estado == 0 && e->inicio > time(NULL)) {
+      /* C-06 Future: Lembrar-me -> Assistir (when valid) -> Seguir -> Detalhes (fits cleanly left of x=852) */
+      const char *remTxt = i18n(gs_event_reminder_idx(e) >= 0 ? "Lembrete ativo" : "Lembrar-me");
+      float bwRem = fmaxf(184.0f, gs_sheet_btn_w(remTxt, "aj_bell"));
+      float bwPlay = fmaxf(142.0f, gs_sheet_btn_w(i18n("Assistir"), "pl_play-f"));
+      float bwFol = fmaxf(132.0f, gs_sheet_btn_w(folTxt, "aj_star"));
+      float bwDet = fmaxf(152.0f, gs_sheet_btn_w(detTxt, detIc));
+      gs_sheet_btn(2088, remTxt, "aj_bell", ax, actY, bwRem, 0);
+      ax += bwRem + gap;
+      if (gs_watch_n > 0) {
+        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, actY, bwPlay, 0);
+        ax += bwPlay + gap;
+      }
+      if (gs_follow_action) {
+        gs_sheet_btn(2089, folTxt, "aj_star", ax, actY, bwFol, 0);
+        ax += bwFol + gap;
+      }
+      gs_sheet_btn(2094, detTxt, detIc, ax, actY, bwDet, 0);
+    } else {
+      /* C-01 / C-02..05 Live: Assistir -> Recolher/Detalhes -> Onde assistir -> Seguir */
+      float bwPlay = fmaxf(148.0f, gs_sheet_btn_w(i18n("Assistir"), "pl_play-f"));
+      float bwDet = fmaxf(160.0f, gs_sheet_btn_w(detTxt, detIc));
+      float bwWatch = fmaxf(198.0f, gs_sheet_btn_w(i18n("Onde assistir"), "aj_tv"));
+      float bwFol = fmaxf(136.0f, gs_sheet_btn_w(folTxt, "aj_star"));
+      int twoRows = (!isOpen && t < 0.25f);
+      float row1Y = twoRows ? (actY - 62.0f) : actY;
+      if (gs_watch_n > 0) {
+        gs_sheet_btn(2080, i18n("Assistir"), "pl_play-f", ax, row1Y, bwPlay, 0);
+        ax += bwPlay + gap;
+      }
+      gs_sheet_btn(2094, detTxt, detIc, ax, row1Y, bwDet, 0);
+      if (twoRows) {
+        ax = copyX;
+      } else {
+        ax += bwDet + gap;
+      }
+      gs_sheet_btn(2095, i18n("Onde assistir"), "aj_tv", ax, actY, bwWatch, 0);
+      ax += bwWatch + gap;
+      if (gs_follow_action && e->estado <= 1) {
+        gs_sheet_btn(2089, folTxt, "aj_star", ax, actY, bwFol, 0);
+      }
     }
   }
 
-  /* 3. Persistent 16:9 video layer drawn strictly ABOVE glass */
+  /* Future C-06 bottom 3 pre-game cards (visible while collapsed) */
+  if (gs_mc_ramo_futuro && t < 0.95f) {
+    gs_event_draw_pregame_cards(e, sport, mx, sx, vidroAlpha * (1.0f - t), spoiler, !exiting && t < 0.25f);
+  }
+
+  /* 3. Persistent 16:9 / cover video layer drawn strictly ABOVE glass */
+  gfx_opacidade_grupo = og;
   {
-    GfxRect lv = gs_match_video_rect_local(t);
-    GfxRect film = {mx + lv.x * sx, my + lv.y, lv.w * sx, lv.h};
-    float rad = 30.0f / fmaxf(1.0f, film.h);
-    gfx_rect((GfxRect){film.x - 16.0f, film.y - 4.0f, film.w + 32.0f, film.h + 44.0f},
-             0.0f, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.44f);
-    gfx_cor(film, rad, 0.078f, 0.157f, 0.227f, 1.0f);
-    {
-      GfxRecorteAnt fa = gfx_recorte_dentro(film.x, film.y, film.w, film.h);
-      float drift = ajustes_animacoes_reduzidas() ? 0.0f : 8.0f * sinf(gs_film_drift * 0.45f);
-      GfxRect artR = {film.x - 12.0f + drift, film.y - 6.0f, film.w + 24.0f, film.h + 12.0f};
-      esportesui_fundo(artR, sport, 1);
-      gfx_cor((GfxRect){film.x, film.y + film.h * 0.55f, film.w, film.h * 0.45f},
-              0.0f, 0.04f, 0.05f, 0.07f, 0.55f);
-      gfx_recorte_voltar(fa);
-    }
-    gfx_vidro_aro(film, rad, 1.2f, 1, 1, 1, 0.16f);
-
-    /* Top-left channel badge on persistent preview */
-    char cid[128], cnome[160];
-    int hasC = gs_dvr_canal(cid, sizeof cid, cnome, sizeof cnome);
-    const char *tagTxt = hasC ? cnome : e->nEmissoras ? e->emissoras[0] : e->liga;
-    TxtLinha tl = txt_linha_corta_bruta(TXT_G16B, tagTxt, 245, 243, 246, 255, film.w * 0.55f);
-    GfxRect tagR = {film.x + 22.0f, film.y + 22.0f, (float)tl.w + (e->estado == 1 ? 46.0f : 30.0f), 34.0f};
-    gfx_cor(tagR, 7.0f / tagR.h, 0.098f, 0.075f, 0.118f, 0.86f);
-    float tx = tagR.x + 14.0f;
-    if (e->estado == 1) {
-      gfx_cor((GfxRect){tx, tagR.y + 12.5f, 9.0f, 9.0f}, 0.5f, 1.0f, 0.39f, 0.77f, 1.0f);
-      tx += 18.0f;
-    }
-    txt_desenhar(tl, tx, tagR.y + (tagR.h - (float)tl.h) * 0.5f);
-
-    /* Bottom-right muted preview indicator */
-    char footTxt[96];
-    snprintf(footTxt, sizeof footTxt, "%s · 16:9", i18n("Prévia sem som"));
-    TxtLinha fl = txt_linha_bruta(TXT_G18M, footTxt, 255, 255, 255, 255);
-    GfxRect footR = {film.x + film.w - (float)fl.w - 50.0f, film.y + film.h - 56.0f, (float)fl.w + 30.0f, 36.0f};
-    gfx_cor(footR, 12.0f / footR.h, 0.055f, 0.059f, 0.071f, 0.82f);
-    txt_desenhar(fl, footR.x + 15.0f, footR.y + (footR.h - (float)fl.h) * 0.5f);
+    GfxRect film = gs_evento_video_rect_atual();
+    gs_preview_desenhar(film, e, sport, 1.0f, (float)NV_R_ISLAND_MODAL, 1, 1, 0);
   }
 
-  /* 4. Bottom contour selector bar (Lens / Saddle / Canopy) */
-  {
-    float cy = my + 736.0f;
-    gv_label(TXT_ILHA_SUB, i18n("Contorno"), mx, cy + 12.0f, 140.0f, 1);
-    const char *shapes[3] = {"Lens", "Saddle", "Canopy"};
-    float bx = mx + 132.0f;
-    for (int i = 0; i < 3; i++) {
-      gv_button(2097 + i, i18n(shapes[i]), NULL, bx, cy, 134.0f, gs_contour_mode == i, 1);
-      bx += 146.0f;
-    }
-  }
+  gfx_opacidade_grupo = og;
+  gv_reg = regSaved;
+  gd_sem_ponteiro = ptrSaved;
 }
 
 static int gs_evento_voltar(void) {
-  if (!strcmp(screen, "esportes-evento") && gs_morph_target != 0) {
-    gs_morph_target = 0;
+  if (strcmp(screen, "esportes-evento")) return 0;
+  int red = gv_reduzir_movimento();
+
+  /* Already exiting: second Back completes exit immediately. */
+  if (gs_evento_em_saida()) {
+    gs_mc_fase = GS_MC_T12;
+    return 0;
+  }
+
+  /* Back during T0 opening: reverse same endpoints preserving linear p. */
+  if (gs_mc_fase == GS_MC_T0 && gs_t0_rampa.alvo == 1) {
+    if (red || gs_t0_rampa.p <= 0.0) {
+      gs_mc_fase = GS_MC_T12;
+      return 0;
+    }
+    f05_rampa_alvo(&gs_t0_rampa, 0);
+    return 1;
+  }
+
+  /* 1st Back during T0b opening: freeze into T0b-R -> Collapsed (zero jump!). */
+  if (gs_mc_fase == GS_MC_T0B) {
+    GfxRect dst = gs_mc_rect_colapsado(gs_mc_ramo_futuro);
+    float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
+    float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
+    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
+    f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
+    gs_mc_sync_legacy();
+    focus = 2094;
+    return 1;
+  }
+
+  /* 2nd Back during T0b-R: freeze into T0b-Exit -> Origin box. */
+  if (gs_mc_fase == GS_MC_T0B_R) {
+    if (red) {
+      gs_mc_fase = GS_MC_T12;
+      return 0;
+    }
+    gs_mc_congelar_trecho(gs_mc_origin_rect, 208.0f - 144.0f, 704.0f - 144.0f, 1196.0f, 1196.0f, 0.0f, GS_MC_T0B_EXIT);
+    return 1;
+  }
+
+  /* Back while expanded (T1/Saddle): start T2 collapse preserving linear p. */
+  if (gs_morph_rampa.alvo != 0) {
+    double curDet = gs_evento_detalhe_alfa_atual();
+    f05_rampa_alvo(&gs_morph_rampa, 0);
+    if (red) {
+      gs_morph_rampa.p = 0.0;
+      gs_mc_iniciar_red_det(curDet, 0.0);
+    }
+    gs_mc_sync_legacy();
     gs_tab_prev = -1;
     gs_tab_t = 1.0f;
     focus = 2094;
     return 1;
   }
+
+  /* 2nd Back from Agenda/Competition origin (settled collapsed OR during T2):
+   * freeze current T2 frame and glide back to origin box via T0b-Exit. */
+  if ((gs_mc_origin_kind == GS_ORIGEM_HUB_AGENDA || gs_mc_origin_kind == GS_ORIGEM_COMP) && !red) {
+    gs_mc_congelar_trecho(gs_mc_origin_rect, 208.0f - 144.0f, 704.0f - 144.0f, 1196.0f, 1196.0f, 0.0f, GS_MC_T0B_EXIT);
+    return 1;
+  }
+
+  /* Hero origin collapsed (or reduced): pop history immediately on Back frame. */
   return 0;
 }
-

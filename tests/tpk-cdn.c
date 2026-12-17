@@ -218,7 +218,7 @@ static void playerPronto(void) {
 static int perto(double a, double b) { return a > b - 0.01 && a < b + 0.01; }
 
 // --- the fake cdnlink ---------------------------------------------------------
-static int resolveOk = 1, nResolve, recenteSim, validadeMs = 150 * 60 * 1000;
+static int resolveOk = 1, nResolve, recenteSim, validadeMs = 150 * 60 * 1000, resolverDelayMs = 20;
 static const char *cachedUrl = "https://cdn.test/checked";
 static int fOrigem(const char *u) { return u && !strncmp(u, "http", 4) && !strstr(u, "127.0.0.1") && !strstr(u, ".m3u8") && !strstr(u, "tb-cdn.st"); }
 static int fRecente(const char *o, const char *cab, unsigned maxMs, char *d, unsigned t, unsigned *idade) {
@@ -229,7 +229,7 @@ static int fRecente(const char *o, const char *cab, unsigned maxMs, char *d, uns
 static int fResolver(const char *o, const char *c, int s, char *d, unsigned t, unsigned *ms) {
   (void)o; (void)c; (void)s; (void)ms;
   nResolve++;
-  SDL_Delay(20);
+  SDL_Delay((unsigned)resolverDelayMs);
   if (!resolveOk) { d[0] = 0; return 0; }
   snprintf(d, t, "https://cdn.test/fresh%d", nResolve);
   return 1;
@@ -315,6 +315,59 @@ int main(void) {
        k == 1 ? "HTTP prepare error never uses relay" : "non-prepare error never uses relay");
     video_parar();
   }
+  // TPK40: a direct HTTPS open that stays completely silent gets the same
+  // relay retry as a native prepare error. Track publication is proof the
+  // source answered, so it must not be relayed merely because Ready is slow.
+  hiddenHeader(); hiddenMkv = 1;
+  nAbriu = 0; video_definir_reconexao(1);
+  slowProbeMs = 700; slowProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  unsigned silentGen = hostGen;
+  Uint32 silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 390) bombear(1);
+  nv_tpk_video_erro_geracao(silentGen, -1, 1);
+  bombear(5);
+  ok(nAbriu == 1 && !video_falhou(), "direct error during silent relay waits for probe");
+  esperarAbrir(2);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1"), "silent HTTPS open retries through relay");
+  video_parar();
+  nAbriu = 0; video_definir_reconexao(1); slowProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 390) bombear(1);
+  nv_tpk_video_faixa(0, 0, "eng"); nv_tpk_video_faixas_fim(0, -1);
+  while (SDL_GetTicks() - silentStart < 900) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "direct answer cancels silent relay probe");
+  video_parar();
+  nAbriu = 0; video_definir_reconexao(1); slowProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 390) bombear(1);
+  nv_tpk_video_evento(7, 40, 0);
+  bombear(2);
+  nv_tpk_video_erro_geracao(hostGen, -1, 1);
+  esperarAbrir(2);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1") && !video_falhou(), "prepare error after partial buffer still reaches relay");
+  video_parar();
+  nAbriu = 0; video_definir_reconexao(1); refuseEveryProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 700) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "failed silent relay leaves direct open");
+  video_parar(); refuseEveryProbe = 0; slowProbeMs = 4500;
+  nAbriu = 0; video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  nv_tpk_video_faixa(0, 0, "eng"); nv_tpk_video_faixas_fim(0, -1);
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "published tracks prevent silent relay");
+  video_parar();
+  nAbriu = 0; video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/live.m3u8");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "silent HLS never uses byte relay");
+  video_parar();
   hiddenMkv = 0; nAbriu = 0;
 #endif
 
@@ -325,6 +378,19 @@ int main(void) {
   video_parar();
 
   video_tpk_cdn_ganchos(&g);
+
+#ifdef NV_TPK40
+  // The automatic opening deadline includes CDN resolution time, so the
+  // silent-open fallback does too: a slow resolve must not consume the whole
+  // budget before the relay gets its first chance.
+  hiddenHeader(); hiddenMkv = 1; recenteSim = 0; resolveOk = 1; resolverDelayMs = 320;
+  nAbriu = 0; video_definir_reconexao(1); video_definir_cabecalhos("");
+  video_tocar("https://addon.test/cdn.mkv");
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1"), "CDN wait counts toward silent relay");
+  video_parar(); resolverDelayMs = 20; hiddenMkv = 0;
+#endif
 
   // Both CDN open paths must keep only destination-safe headers.
   const char *headers = "Cookie: session=secret\naUtHoRiZaTiOn: Bearer secret\nX-Api-Key: secret\nUser-Agent: fixture\nAccept: video/*\n";
@@ -415,6 +481,32 @@ int main(void) {
   ok(fileRequests == 1, "selected file relay refreshes the same item and file");
   mkvfix_parar();
   hiddenMkv = 0;
+
+  // #648, both .tpk generations: a movie/episode source whose add-on headers
+  // the Tizen player cannot send starts through the local relay. UA+Cookie,
+  // the only two the player forwards, stay direct.
+  hiddenHeader(); hiddenMkv = 1; expiredProbe = 0; expiredStatus = 0; slowProbe = 0;
+  nAbriu = 0;
+  __atomic_store_n(&probeHasReferer, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&probeHasUA, 0, __ATOMIC_SEQ_CST);
+  video_definir_cabecalhos("Referer: https://addon.example/\nUser-Agent: AddonPlayer\n");
+  video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  esperarAbrir(1);
+  ok(nAbriu == 1 && strstr(ultUrl, "127.0.0.1"), "#648: unsupported add-on header opens through relay");
+  ok(mkvfix_relay(), "#648: local open is the header relay");
+  ok(__atomic_load_n(&probeHasReferer, __ATOMIC_SEQ_CST) && __atomic_load_n(&probeHasUA, __ATOMIC_SEQ_CST),
+     "#648: relay probe carries the add-on headers");
+  video_parar();
+  hiddenMkv = 0;
+  nAbriu = 0;
+  video_definir_cabecalhos("User-Agent: AddonPlayer\nCookie: session=fixture\n");
+  video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  esperarAbrir(1);
+  ok(nAbriu == 1 && !strcmp(ultUrl, "https://nexus.tb-cdn.st/direct"), "#648: UA+Cookie source stays direct");
+  video_parar();
+  video_definir_cabecalhos("");
 
   // RESOLVED IN A THREAD: nothing opens until the CDN link is known.
   nAbriu = 0; nResolve = 0;

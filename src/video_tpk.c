@@ -70,6 +70,7 @@ static pthread_mutex_t hostTrava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned hostGer, hostErroGer;
 static atomic_uint hostProx;
 static int hostErroCod, hostErroPreparo;
+static Uint32 hostAberturaEm;
 // Sessao que o host ja assumiu. EV_FIM nao carrega geracao e o host so troca
 // de sessao dentro do hAbrir/hParar (sessao++ no Trocar, sob trocaTrava —
 // tizen-tpk/Video.cs): um EOF da sessao velha pode chegar na janela entre o
@@ -82,11 +83,14 @@ static atomic_uint hostSessao;
 static atomic_int fimSessaoVelha;
 static void hostInvalidar(void) {
   pthread_mutex_lock(&hostTrava); hostGer = hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
+  hostAberturaEm = 0;
 }
 // A abertura com geracao; hostAbrir (abaixo) poe o ponto da volta (#781).
 static void hostAbrirGer(const char *url, const char *cab) {
   unsigned ger = atomic_fetch_add(&hostProx, 1) + 1;
   if (!ger) ger = atomic_fetch_add(&hostProx, 1) + 1;
+  hostAberturaEm = SDL_GetTicks();
+  if (!hostAberturaEm) hostAberturaEm = 1;
   pthread_mutex_lock(&hostTrava); hostGer = ger; hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
   atomic_store(&hostSessao, 0);
   if (hAbrirGer) hAbrirGer(url, cab, ger); else hAbrir(url, cab);
@@ -132,7 +136,10 @@ static FnPos    hPosLida;
 typedef void (*FnEscolher)(int tipo, int idx);
 static FnEscolher hEscolher;
 
-#define MAX_FAIXAS 32
+// 64 desde a #1178: o player nativo para nas 27 legendas de um MKV com 41
+// (medido) e a recuperacao pelo cabecalho precisa de vaga para as que faltam —
+// com 32 o menu voltava a cortar a pt-BR do relato.
+#define MAX_FAIXAS 64
 static VideoFaixa faixaAudio[MAX_FAIXAS], faixaLeg[MAX_FAIXAS];
 static volatile int nAudio, nLeg, audioAtual, legAtual = -1;
 static SDL_mutex *travaLeg;
@@ -782,6 +789,8 @@ static struct {
   // Legendas de texto escondidas da TV (mkvfix.h): a abertura espera a sonda
   // quando o cabecalho ja mostrou ASS/SSA; senao, uma reabertura cedo.
   int esperando, esperaFallback; Uint32 esperaDesde;
+  int esperaSilencio;      // sonda do relay corre em paralelo ao player direto
+  int silencioErro;        // erro direto segurado enquanto essa sonda corre
   int reabriuLeg;
   int relayTentou;
   Uint32 ligouEm;        // ultima reabertura pelo servidor local (mfLigar)
@@ -1146,6 +1155,7 @@ static struct {
   int usado;         // o player desta sessao recebeu o link do CDN
   Uint32 em;         // quando esse link foi resolvido (relogio SDL)
   int avisouVelho;
+  Uint32 esperaMs;     // quanto a abertura atual esperou a resolucao do CDN
   int arquivo, usenet, item, file;
 } cdn;
 static atomic_uint cdnGer, cdnFeitoGer;
@@ -1199,7 +1209,7 @@ static int cdnAbrir(void) {
   unsigned idade = 0;
   CdnPedido *p;
   pthread_t t;
-  cdn.pend = 0; cdn.usado = 0; cdn.avisouVelho = 0;
+  cdn.pend = 0; cdn.usado = 0; cdn.avisouVelho = 0; cdn.esperaMs = 0;
   atomic_fetch_add(&cdnGer, 1);
   // So filme/episodio (reconPermitida = !canal) e so link http(s) de fora.
   if (!reconPermitida || (!cdn.arquivo &&
@@ -1236,6 +1246,7 @@ static void cdnBombear(void) {
     ok = cdnOk;
     memcpy(fim, cdnFinal, sizeof fim);
     pthread_mutex_unlock(&cdnTrava);
+    cdn.esperaMs = SDL_GetTicks() - cdn.pediuEm;
     cdn.pend = 0;
     if (!ativo || parado || !hAbrir) return;
     if (ok) {
@@ -1247,6 +1258,7 @@ static void cdnBombear(void) {
   if (SDL_GetTicks() - cdn.pediuEm > (CDNLINK_PRAZO_S + 3) * 1000u) {
     printf("[fonte-cdn] no answer in %d s: the player gets the add-on link\n", CDNLINK_PRAZO_S + 3);
     fflush(stdout);
+    cdn.esperaMs = SDL_GetTicks() - cdn.pediuEm;
     cdn.pend = 0;
     atomic_fetch_add(&cdnGer, 1);   // o fio atrasado descarta o que achar
     if (ativo && !parado && hAbrir) abrirHost(urlAtual, cabecalhos);
@@ -1376,10 +1388,11 @@ static void mfBombear(void) {
   if (mf.esperando) {
     char u[256];
     int fallback = mf.esperaFallback;
+    int silencio = mf.esperaSilencio, erroDireto = mf.silencioErro;
     e = mkvfix_estado();
     if (e == MKVFIX_SONDANDO && SDL_GetTicks() - mf.esperaDesde <
         (fallback ? MF_RELAY_ESPERA_MS : MF_ESPERA_MS)) return;
-    mf.esperando = mf.esperaFallback = 0;
+    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0;
     if (!ativo || parado || !hAbrir) return;
     if ((mkvfix_ocultas() > 0 || mkvfix_relay()) && mkvfix_url(u, sizeof u)) {
       mf.ativo = 1;
@@ -1389,10 +1402,16 @@ static void mfBombear(void) {
       fflush(stdout);
       abrirHost(u, "");
     } else if (fallback) {
-      printf("[mkvfix] fallback relay unavailable or timed out\n");
-      fflush(stdout);
       mkvfix_parar();
-      nv_tpk_video_evento(EV_ERRO, -1, 0);
+      if (silencio && !erroDireto) {
+        mf.sondou = 0;   // o direto segue aberto: a sonda comum ainda vale se ele tocar
+        printf("[mkvfix] silent relay unavailable or timed out; the direct player keeps waiting\n");
+        fflush(stdout);
+      } else {
+        printf("[mkvfix] fallback relay unavailable or timed out\n");
+        fflush(stdout);
+        nv_tpk_video_evento(EV_ERRO, erroDireto ? erroDireto : -1, 0);
+      }
     } else {
       printf("[mkvfix] %s: opening the file directly\n",
              e == MKVFIX_SONDANDO ? "no answer from the check in time" : "nothing hidden");
@@ -2630,12 +2649,18 @@ static void sondaMkv(double pos) {
     if (faixasNovas && (mkvN > 0 || dv.ativo) && faixasLidas) { faixasNovas = 0; montarListaConvertida(); }
     return;
   }
-  if (faixasNovas && mkvN > 0 && (nAudio || nLeg || faixasmkv_tem_imagem(mkvFx, mkvN))) {
+  if (faixasNovas && mkvN > 0 && (nAudio || nLeg || faixasmkv_tem_imagem(mkvFx, mkvN) || faixasmkv_tem_texto(mkvFx, mkvN))) {
     int m;
     faixasNovas = 0;
     m = faixasmkv_aplicar(faixaAudio, nAudio, faixaLeg, nLeg, mkvFx, mkvN);
     // PGS: o player nao lista; entra no fim da lista, com o ordinal do arquivo.
+    // Antes do texto de proposito: num arquivo grande demais para a lista, as
+    // vagas restantes vao primeiro para quem nunca apareceria de outro jeito.
     nLeg = faixasmkv_acrescentar_imagem(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
+    // #1178: texto que o player nao lista (o teto dele, medido nas 27
+    // primeiras de um MKV com 41, ou codec fora do demux) entra pelo
+    // cabecalho e o overlay do app desenha — o mesmo que a LG na #510.
+    nLeg = faixasmkv_acrescentar_texto(faixaLeg, nLeg, MAX_FAIXAS, mkvFx, mkvN);
     if (legOcultas()) legendasDoArquivo();
     printf("[mkv] %d rotulo(s) de faixa vindos do cabecalho\n", m);
     fflush(stdout);
@@ -2646,7 +2671,12 @@ static void sondaMkv(double pos) {
       for (i = 0; i < nAudio; i++)
         if (!strcmp(faixaAudio[i].rotulo, cv.rotuloVolta)) { video_escolher_audio(i); break; }
       acrescentarRecusadas();
-    } else {
+    } else if (nAudio > 0) {
+      // Sem audio nativo na lista a ordem NAO roda: na primeira leitura do
+      // #165 ela pode estar vazia so por corrida (a releitura vem em ~2 s) e
+      // decidir com as DTS/TrueHD acrescentadas reabriria convertido um video
+      // que tem audio tocavel no idioma preferido. Video sem audio nenhum
+      // nao perde nada: nao ha o que ordenar.
       acrescentarRecusadas();
       // Rotulos e idiomas do cabecalho e as DTS/TrueHD no menu: a ordem do audio.
       if (!reconFaixasPend) escolherAudioPreferido();
@@ -3342,6 +3372,30 @@ static void tpk45Vigiar(void) {
   tpk45_tick(cv.ativo, cv.ativo ? nomeModo(cv.modo) : NULL);
 }
 
+#ifndef TPK_RELAY_SILENCA_MS
+#define TPK_RELAY_SILENCA_MS 10000u
+#endif
+#ifdef NV_TPK40
+static int relayTlsPode(void) {
+  return ativo && !parado && reconPermitida && !queimado() && !cv.ativo && !emTrailer && !mf.ativo &&
+         !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
+         !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost");
+}
+static void relayTlsIniciar(int paralelo) {
+  mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
+  mf.esperaSilencio = paralelo; mf.silencioErro = 0;
+  snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
+  snprintf(mfEspCab, sizeof mfEspCab, "%s", hostCab);
+  mkvfix_sondar_relay_tls(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL,
+                           cdn.arquivo ? cdn.usenet : 0, cdn.arquivo ? cdn.item : 0,
+                           cdn.arquivo ? cdn.file : 0);
+  if (!paralelo) {
+    hostInvalidar();
+    hostPararTroca();
+  }
+}
+#endif
+
 void video_bombear(void) {
   // EOS wins over late polling errors and pending network retries.
   if (terminou) {
@@ -3376,23 +3430,49 @@ void video_bombear(void) {
   pthread_mutex_unlock(&hostTrava);
   if (erroGer) {
 #ifdef NV_TPK40
-    if (erroPreparo && ativo && !parado && reconPermitida && !queimado() && !cv.ativo && !emTrailer && !mf.ativo &&
-        !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
-        !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost")) {
+    if (mf.esperando && mf.esperaFallback && mf.esperaSilencio) {
+      mf.silencioErro = erroCod ? erroCod : -1;
+      printf("[video] tpk40: direct HTTPS error %d while the relay probe runs; waiting for the probe\n", erroCod);
+      fflush(stdout);
+    } else if (erroPreparo && relayTlsPode()) {
       // Este ramo desvia do EV_ERRO para tentar o relay TLS: a falha do
       // prepare conta uma vez aqui, com o codigo nativo da ErroGeracao.
       farolprod_erro(FP_TIZEN_TPK, NULL, erroCod, 0);
-      mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
-      snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
-      snprintf(mfEspCab, sizeof mfEspCab, "%s", hostCab);
-      mkvfix_sondar_relay_tls(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL,
-                               cdn.arquivo ? cdn.usenet : 0, cdn.arquivo ? cdn.item : 0,
-                               cdn.arquivo ? cdn.file : 0);
-      hostPararTroca();
+      relayTlsIniciar(0);
     } else
 #endif
       nv_tpk_video_evento(EV_ERRO, erroCod, 0);
   }
+#ifdef NV_TPK40
+  // Tizen 4 a vezes nao emite erro nenhum num HTTPS que o player nao consegue
+  // abrir; a fonte morre no prazo generico do app como "nao respondeu". Sem
+  // trilhas nem buffer depois de TPK_RELAY_SILENCA_MS — contando a espera do
+  // CDN, porque o prazo de abertura do app tambem a conta — usa o mesmo relay
+  // TLS da falha de prepare, so na primeira abertura da fonte (quem ja tocou
+  // segue a reconexao propria). Trilha publicada ou buffer conta como resposta
+  // (a regra curta do app tambem) e segue esperando o player direto.
+  Uint32 silencioMs = hostAberturaEm ? SDL_GetTicks() - hostAberturaEm + cdn.esperaMs : 0;
+  if (!erroGer && !reconErroPend && !reconIniciou && !recon.tentativa && relayTlsPode() && !pronto && !falhou &&
+      !strstr(hostUrl, ".m3u8") && silencioMs >= TPK_RELAY_SILENCA_MS &&
+      !faixasLidas && nAudio <= 0 && nLeg <= 0 && bufPct <= 0) {
+    printf("[video] tpk40: HTTPS without an answer for %u ms (CDN wait included): trying the local TLS relay\n",
+           (unsigned)silencioMs);
+    fflush(stdout);
+    relayTlsIniciar(1);
+  }
+  // A sonda silenciosa e paralela: qualquer sinal do player direto cancela o
+  // relay e preserva a abertura que respondeu. Sem esse sinal o relay so
+  // substitui o player quando a sonda provar o arquivo; se nao provar, o
+  // direto segue esperando em vez de morrer por antecedencia.
+  if (mf.esperaSilencio && mf.esperando &&
+      (pronto || faixasLidas || nAudio > 0 || nLeg > 0 || bufPct > 0)) {
+    printf("[video] tpk40: direct HTTPS answered during the relay probe; keeping the direct player\n");
+    fflush(stdout);
+    mf.esperando = mf.esperaFallback = mf.esperaSilencio = 0; mf.silencioErro = 0;
+    mf.sondou = 0; mf.relayTentou = 0;   // cancelada antes de concluir: nao conta como tentativa
+    mkvfix_parar();
+  }
+#endif
   iniBombear();
   if (!queimado()) {
     mfBombear();
@@ -3683,6 +3763,11 @@ void video_buscar(double s) {
   // dos caminhos abaixo pularia a limpeza do fim e a reabertura velha (capa e
   // posicao seguradas) sobreviveria ao seek novo, confirmado e tudo.
   if (atomic_exchange(&terminou, 0)) fimConsumir();
+  // O alvo novo substitui qualquer EV_PRESO ainda nao bombeado — inclusive a
+  // retomada da Home. Sem esta zeragem na entrada, os retornos precoces abaixo
+  // (reconexao/retomada/primeiro quadro) deixavam o aviso velho ser consumido
+  // no quadro seguinte e reabriam o player na posicao anterior ao seek.
+  atomic_store(&playerPreso, -2);
   if (suspenso || retDesistiu) { retAlvo = s; retDe = "seek while suspended"; return; }
   if (retomando) {
     // O alvo da volta passa a ser este; com o seek dela ja enviado, outro exato.

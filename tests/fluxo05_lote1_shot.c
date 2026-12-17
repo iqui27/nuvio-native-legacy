@@ -30,6 +30,9 @@ __attribute__((weak)) void ajustes_definir_guia_nomes_limpos(int v) { wave_a_nom
 __attribute__((weak)) int ajustes_guia_transparente(void) { return wave_a_transparente_; }
 __attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_transparente_ = v ? 1 : 0; }
 #include "../src/guia.c"
+#define NV_J1_SHOT 1
+#include "../src/perfis.c"
+#undef NV_J1_SHOT
 #include "../src/guiav5ui.c"
 #undef time
 #undef epg_casar
@@ -57,11 +60,13 @@ static void salvar(const char *dir,const char *nome){
   glReadPixels(0,0,1920,1080,GL_RGBA,GL_UNSIGNED_BYTE,px);
   for(int y=0;y<1080;y++)memcpy((char*)s->pixels+y*s->pitch,px+(1079-y)*1920*4,1920*4);
   assert(IMG_SavePNG(s,path)==0);SDL_FreeSurface(s);free(px);
-  printf("[shot] %s\n",path);fflush(stdout);
+  /* Escalas efetivas separadas (regra da coordenacao 13/12): UI e Texto. */
+  printf("[shot] %s escala_ui=%.3f escala_texto=%.3f\n",path,gfx_escala_ui_base(),gfx_escala_txt());fflush(stdout);
 }
 /* Assenta molas e entradas em tempo real (90 quadros, ~1,4 s). */
 static void captura(SDL_Window *w,const char *dir,const char *nome){
-  for(int f=0;f<90;f++){quadro();if(f==89)salvar(dir,nome);SDL_GL_SwapWindow(w);SDL_Delay(8);}
+  for(int f=0;f<90;f++){if(f==89)gd_caps.pulso0=SDL_GetTicks();   /* ponto da VM16 no pico (1,0) */
+    quadro();if(f==89)salvar(dir,nome);SDL_GL_SwapWindow(w);SDL_Delay(8);}
 }
 
 /* --- fixture da prancha ---------------------------------------------------- */
@@ -184,6 +189,8 @@ int main(int argc,char **argv){
   ajustes_definir_vidro(vidro);
   assert(ajustes_idioma()==0);   /* pt: regra de 08/12, capturas em pt; o Devin traduz no merge */
   context();
+  /* Perfil das pranchas (avatar «M» violeta na capsula e nas folhas). */
+  {const char *nomes[]={"Marina"};setenv("NUVIO_AJ_QUADROS","1",1);perfis_teste_definir(nomes,NULL,1,1);unsetenv("NUVIO_AJ_QUADROS");}
   gd_vivo_fixture=fundo!=NULL;
   ajustes_definir_guia_previa_sem_som(1);   /* as pranchas mostram a previa sem som */
   semear(1,0);
@@ -218,6 +225,145 @@ int main(int argc,char **argv){
     semear(0,0);
     for(int i=0;i<nCanais;i++)canais[i].epg=-1;
     shot_epg_carregando=1;base("grade");captura(w,dir,"p2ekqc");shot_epg_carregando=0;
+    semear(1,0);
+  }
+  /* Lote 6 · D-04a..d e D-08: editor remoto pelo celular (VM12) sobre a
+   * grade, aberto como o OK em «Editar no celular». O perfil do Companion e
+   * inventado (o da prancha); o endereco e o QR sao o do servidor LAN. */
+  if(quer("tE06T")||quer("R5DUV")||quer("zMOzB")||quer("IWbMr")||quer("DEMJa")){
+    static const struct{const char *spec;int modo,foco,vencido,revisar;}ED[]={
+      {"tE06T",GV_ED_ENVIADO,GV_ED_ID_QR,0,0},{"R5DUV",GV_ED_QR_AVISO,2942,0,0},
+      {"zMOzB",GV_ED_QR,2942,0,0},{"IWbMr",GV_ED_QR_AVISO,2942,1,0},{"DEMJa",GV_ED_QR,2940,0,1}};
+    for(unsigned k=0;k<sizeof ED/sizeof*ED;k++){
+      if(!quer(ED[k].spec))continue;
+      base("grade");
+      gv_edremoto_sessao(1);
+      snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s","Marina");
+      gv_ed_modo=ED[k].modo;gv_ed_envio_ms=SDL_GetTicks();gv_ed_seq++;
+      gv_go("edremoto-tv");focus=ED[k].foco;gv_folha_t=1;gv_veu_raw=1;
+      if(ED[k].revisar){
+        char code[16]="",lote[512];time_t exp=0;int usado=0;
+        assert(edremoto_codigo_atual(code,sizeof code,&exp,&usado));
+        snprintf(lote,sizeof lote,"{\"code\":\"%s\",\"edits\":[{\"id\":\"c106\",\"nome\":\"SporTV 1\"},{\"id\":\"c107\",\"oculto\":1},{\"id\":\"c108\",\"oculto\":1}]}",code);
+        assert(edremoto_aplicar_lote(lote,0)&&edremoto_pendentes()==3);
+      }
+      if(ED[k].vencido)edremoto_encerrar();
+      /* A prancha D-04a mostra o fio com 380 de 584 px restantes. */
+      for(int f=0;f<90;f++){
+        if(ED[k].modo==GV_ED_ENVIADO)gv_ed_envio_ms=SDL_GetTicks()-(Uint32)(GV_ED_ENVIO_MS*(1-380.0f/584.0f));
+        quadro();if(f==89)salvar(dir,ED[k].spec);SDL_GL_SwapWindow(w);SDL_Delay(8);}
+      assert(!strcmp(screen,"edremoto-tv")&&focus==ED[k].foco&&gv_ilha_nome(screen));
+      if(ED[k].revisar){edremoto_descartar();assert(edremoto_pendentes()==0);}
+      gv_voltar();assert(strcmp(screen,"edremoto-tv"));
+    }
+  }
+  /* VM12 · enviado -> QR, quadro a quadro: OK em «Usar QR» (QR sem aviso,
+   * 515) e o fio de 20 s esgotado (QR com aviso, 555). Crossfade de 160 ms
+   * linear, altura 329 -> alvo em 240 ms expo; Reduzido: tudo no quadro. */
+  if(getenv("NUVIO_SHOT_VM12")){
+    if(getenv("NUVIO_SHOT_REDUZIDO")&&atoi(getenv("NUVIO_SHOT_REDUZIDO")))anim_politica_reduzida=1;
+    int red=gv_reduzir_movimento();
+    for(int caso=0;caso<2;caso++){
+      base("grade");gv_edremoto_sessao(1);snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s","Marina");
+      gv_ed_modo=GV_ED_ENVIADO;gv_ed_envio_ms=SDL_GetTicks();gv_ed_seq++;
+      gv_go("edremoto-tv");focus=GV_ED_ID_QR;gv_folha_t=1;gv_veu_raw=1;
+      for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);}
+      assert(gd_ed_mostrado==GV_ED_ENVIADO&&fabsf(gd_ed_h-329)<.5f);
+      if(caso==0){assert(gv_activate());assert(gv_ed_modo==GV_ED_QR&&focus==2942);}
+      else gv_ed_envio_ms=SDL_GetTicks()-GV_ED_ENVIO_MS;
+      float alvo=gd_ed_sem_rede()?515:caso?555:515;int salvo=0;
+      for(int f=0;f<16;f++){
+        /* O relogio do quadro: carimbado antes do desenho, como o agora da folha. */
+        Uint32 t_quadro=SDL_GetTicks();quadro();
+        float el=t_quadro>gd_ed_troca_ms?(float)(t_quadro-gd_ed_troca_ms):0;
+        float p=gd_ed_ant>=0?fminf(1,el/GD_ED_CRUZA_MS):1;
+        float esperado=el>=GD_ED_ALTURA_MS?alvo:329+(alvo-329)*(1-powf(2,-10*el/GD_ED_ALTURA_MS));
+        printf("[vm12] %s %s f=%d t=%ums h=%.1f esperado=%.1f p=%.2f\n",red?"reduzido":"normal",caso?"20s":"usar-qr",f,(unsigned)el,gd_ed_h,red?alvo:esperado,red?1.0f:p);fflush(stdout);
+        if(red)assert(fabsf(gd_ed_h-alvo)<.5f);
+        else assert(fabsf(gd_ed_h-esperado)<=8);
+        if(!red&&!salvo&&p>.25f&&p<.75f){char n[64];snprintf(n,sizeof n,"VM12-%s-cruza-meio",caso?"20s":"usar-qr");salvar(dir,n);salvo=1;}
+        SDL_GL_SwapWindow(w);SDL_Delay(8);}
+      assert(fabsf(gd_ed_h-alvo)<.5f&&focus==2942);
+      if(caso)assert(gv_ed_modo==GV_ED_QR_AVISO);
+      gv_voltar();assert(strcmp(screen,"edremoto-tv"));
+    }
+  }
+  /* Lote 6 · G-04 (jI4gr): Opcoes do Guia com a dock escondida, foco no chip
+   * «Favoritos» e «Ao vivo» selecionado. */
+  if(quer("jI4gr")){base("grade");abre("opcoes",5101);captura(w,dir,"jI4gr");}
+  /* VM6 (A698H) e VM16 (OJeZm), quadro a quadro, contra o contrato jKYPb na
+   * tolerancia de 07/12 (tempo ±33 ms, alfa ±0,05, posicao ±2 px).
+   * VM6: a dock sai em 180 ms ease-in (.4,0,1,1) com y +24 e volta em 320 ms
+   * expo; recebe foco so com alfa >= 0,5; Reduzido 120 ms linear, sem y.
+   * VM16: o segmento «Previa ao vivo» entra e sai pela esquerda com a borda
+   * direita em x1872 (y31, h64); largura 200 ms (.22,1,.36,1), segmento
+   * 120 ms ease-out (0,0,.58,1), ponto 0,65 <-> 1,0 em 2,4 s; Reduzido no quadro. */
+  if(getenv("NUVIO_SHOT_VM6")){
+    if(getenv("NUVIO_SHOT_REDUZIDO")&&atoi(getenv("NUVIO_SHOT_REDUZIDO")))anim_politica_reduzida=1;
+    int red=gv_reduzir_movimento(),n=0,fora=0;const char *m=red?"reduzido":"normal";
+#define VM_CHK(vm,o,t,ob,lo,hi,tol) do{float ob_=(ob);int ok_=ob_>=(lo)-(tol)&&ob_<=(hi)+(tol);n++;if(!ok_)fora++; \
+    printf("[%s] %s %s t=%.0fms obtido=%.3f faixa=[%.3f,%.3f] tol=%.2f %s\n",vm,o,m,(float)(t),ob_,(float)(lo),(float)(hi),(float)(tol),ok_?"ok":"FORA");fflush(stdout);}while(0)
+    /* Faixa de ±33 ms em volta do tempo: o valor tem de cair nela. */
+#define VM_FAIXA(curva,t,lo,hi) do{lo=1e9f;hi=-1e9f;for(int i_=-33;i_<=33;i_+=3){float v_=curva((t)+i_);if(v_<lo)lo=v_;if(v_>hi)hi=v_;}}while(0)
+    float tef=0;char nm[64];
+    base("grade");for(int f=0;f<40;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    assert(gd_doca_opcoes.alfa>=1);
+    abre("opcoes",5101);tef=0;
+    for(int f=0;f<14;f++){quadro();tef+=gv_dt*1000;
+      float lo,hi,a=gd_doca_opcoes.alfa;
+      if(red){
+#define C_R_SAI(ms) (1-fminf(1,fmaxf(0,(ms))/120.0f))
+        VM_FAIXA(C_R_SAI,tef,lo,hi);
+      }else{
+#define C_SAI(ms) (1-gv_bezier_eval(fminf(1,fmaxf(0,(ms))/180.0f),.4f,0,1,1))
+        VM_FAIXA(C_SAI,tef,lo,hi);
+      }
+      VM_CHK("VM6","sai-alfa",tef,a,lo,hi,.05f);
+      if(!red){float dy=gd_doca_opcoes_movendo()?24*(1-a):0;VM_CHK("VM6","sai-y",tef,dy,24*(1-hi),24*(1-lo),2);}
+      if(!red&&f==2){snprintf(nm,sizeof nm,"VM6-%s-saindo",m);salvar(dir,nm);}
+      SDL_GL_SwapWindow(w);SDL_Delay(8);if(a<=0&&tef>200)break;}
+    assert(gd_doca_opcoes.alfa<=0);
+    gv_voltar();tef=0;
+    for(int f=0;f<16;f++){quadro();tef+=gv_dt*1000;
+      float lo,hi,a=gd_doca_opcoes.alfa;
+      if(red){
+#define C_R_VOLTA(ms) fminf(1,fmaxf(0,(ms))/120.0f)
+        VM_FAIXA(C_R_VOLTA,tef,lo,hi);
+      }else{
+#define C_VOLTA(ms) ((ms)>=320?1:1-exp2f(-10*fmaxf(0,(ms))/320.0f))
+        VM_FAIXA(C_VOLTA,tef,lo,hi);
+      }
+      VM_CHK("VM6","volta-alfa",tef,a,lo,hi,.05f);
+      /* Foco: a dock so recebe input com alfa >= 0,5. */
+      n++;if(gd_doca_opcoes_sem_input()!=(a<.5f||gd_doca_opcoes.ocultar)){fora++;printf("[VM6] entrada com alfa %.2f FORA\n",a);}
+      SDL_GL_SwapWindow(w);SDL_Delay(8);if(a>=1&&tef>340)break;}
+    assert(gd_doca_opcoes.alfa>=1&&strcmp(screen,"opcoes"));
+    /* VM16: entra (fixture 0 -> 1) e sai (1 -> 0). */
+    float base_w=GD_REL_PAD+GD_REL_W+GD_REL_PAD,seg_w=gd_vivo_w();
+    for(int sentido=1;sentido>=0;sentido--){
+      gd_vivo_fixture=!sentido;for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+      gd_vivo_fixture=sentido;Uint32 t0=SDL_GetTicks();
+      for(int f=0;f<12;f++){quadro();float t=(float)(SDL_GetTicks()-t0);GfxRect r=gd_capsula();
+        float seg=gd_caps_a_em(SDL_GetTicks()),lo,hi,slo,shi;
+#define C_W(ms) (base_w+seg_w*(sentido?gv_bezier_eval(fminf(1,fmaxf(0,(ms))/200.0f),.22f,1,.36f,1):1-gv_bezier_eval(fminf(1,fmaxf(0,(ms))/200.0f),.22f,1,.36f,1)))
+#define C_SEG(ms) (sentido?gv_bezier_eval(fminf(1,fmaxf(0,(ms))/120.0f),0,0,.58f,1):1-gv_bezier_eval(fminf(1,fmaxf(0,(ms))/120.0f),0,0,.58f,1))
+        if(red){lo=hi=base_w+seg_w*sentido;slo=shi=(float)sentido;}
+        else{VM_FAIXA(C_W,t,lo,hi);VM_FAIXA(C_SEG,t,slo,shi);}
+        const char *o=sentido?"entra":"sai";char ol[32];
+        snprintf(ol,sizeof ol,"%s-largura",o);VM_CHK("VM16",ol,t,r.w,lo,hi,2);
+        snprintf(ol,sizeof ol,"%s-segmento",o);VM_CHK("VM16",ol,t,seg,slo,shi,.05f);
+        snprintf(ol,sizeof ol,"%s-borda",o);VM_CHK("VM16",ol,t,r.x+r.w,1872,1872,.5f);
+        n++;if(fabsf(r.y-31)>.5f||fabsf(r.h-64)>.5f){fora++;printf("[VM16] y/h FORA %.1f %.1f\n",r.y,r.h);}
+        if(!red&&sentido&&f==2){snprintf(nm,sizeof nm,"VM16-%s-entrando",m);salvar(dir,nm);}
+        SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    }
+    /* Ponto: 1,0 no inicio do ciclo e 0,65 na metade (2,4 s); Reduzido fixo. */
+    gd_vivo_fixture=1;for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);}
+    {Uint32 a=SDL_GetTicks();gd_caps.pulso0=a;float p0=gd_caps_pulso();gd_caps.pulso0=a-1200;float p1=gd_caps_pulso();
+     VM_CHK("VM16","ponto-0ms",0,p0,1.0f,1.0f,.01f);VM_CHK("VM16","ponto-1200ms",1200,p1,red?1.0f:.65f,red?1.0f:.65f,.01f);}
+    gd_vivo_fixture=fundo!=NULL;
+    printf("[vm6-16] %s: %d amostras, %d fora\n",m,n,fora);fflush(stdout);
+    assert(fora==0);
   }
   if(quer("twyDP")){nCanais=0;nLtvF=0;nCats=0;gd_vivo_fixture=0;base("grade");focus=1700;captura(w,dir,"twyDP");}
   tex_encerrar();txt_encerrar();gfx_encerrar();SDL_DestroyWindow(w);SDL_Quit();

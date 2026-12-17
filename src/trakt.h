@@ -147,6 +147,10 @@ int trakt_e_a_seguir(const char *id);
 // Historico lido confirmou o mesmo episodio depois do progresso informado.
 int trakt_cw_concluiu(const char *id, long long progressoMs);
 int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs);
+#ifdef NV_TEST_TRAKT_HOOKS
+void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms);
+void trakt_teste_registrar_visto_tvdb(const char *id, int t, int e, long long ms, int tvdbEp);
+#endif
 // Oculta/reexibe a serie no progresso do Trakt (POST /users/hidden/progress_watched).
 // Sincrono, para fio de trabalho. 0 sem Trakt ou sem IMDb.
 int trakt_progresso_ocultar(const char *imdb, int ocultar);
@@ -183,7 +187,8 @@ int  trakt_lista(const char *qual, CatItem *saida, int max);
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
 // antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
 // retornam um valor negativo.
-enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2,
+       TRAKT_LISTA_DESATUALIZADA = -3 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400

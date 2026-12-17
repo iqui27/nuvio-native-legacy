@@ -305,6 +305,22 @@ static void waitWorker(void) {
   }
   aioui_atualizar(0.01f, SDL_GetTicks());
 }
+// HUB-4 interpos modais de confirmacao no commit do REVISAR; os helpers
+// dirigem o modal como o controle da TV faria (mesma correcao de
+// tests/aiostreams_ui.c — o fluxo de PUT/conflict/undo do produto e o mesmo,
+// so a navegacao mudou no rework HUB-4 do dono).
+static void confirmaModalPerg(void) {
+  SDL_Event ev; memset(&ev,0,sizeof ev);
+  ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_RETURN;
+  aioui_evento(&ev);
+}
+static void navegaModalPerg(int n) {
+  for(int i=0;i<n;i++) {
+    SDL_Event ev; memset(&ev,0,sizeof ev);
+    ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_DOWN;
+    aioui_evento(&ev);
+  }
+}
 
 static void assertNoSecretsInText(const char *buf) {
   assert(!strstr(buf, "RD_KEY_DO_NOT_LEAK"));
@@ -574,7 +590,8 @@ int main(void) {
     assertNoSecretsInText(editState.cachedDiffs[i].after);
     assert(!strstr(editState.cachedDiffs[i].after, "pub.secret.invalid"));
   }
-  foco = 0; acao(); waitWorker();
+  foco = 0; acao(); // abre o modal HUB-4 "Aplicar mudancas?"
+  confirmaModalPerg(); waitWorker();
   assert(mockServerUserPut == 1 && !editState.hasConflict && editPendingCount() == 0);
   assert(strstr(mockServerRaw, "9007199254740993"));
   assert(strstr(mockServerRaw, "PARENT_SECRET_TOKEN_999"));

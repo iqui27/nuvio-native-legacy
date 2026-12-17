@@ -114,6 +114,7 @@
 #include "seguro.h"
 #include "video.h"
 #include "addons.h"
+#include "addonevent.h"
 #include "watchstate_envio.h"
 #include "ajustes.h"
 #include "perfiltv.h"
@@ -2045,7 +2046,9 @@ int main(int argc, char **argv) {
   // mundos, porque some sem erro.
   //
   // `dirDados` e a pasta descoberta por dados_iniciar: /nuvio (IDBFS) no Tizen,
-  // ~/.nuvio ou /media/developer/temp/nuvio nos outros. Quando nenhuma serve, a
+  // ~/.nuvio, a pasta do proprio app ou /media/developer/temp/nuvio nos outros
+  // (nesta ordem — #1183: o temp nao e armazenamento persistente). Quando
+  // nenhuma serve, a
   // propria dados_iniciar ja escolheu dirArte como ultimo recurso e as duas
   // voltam a coincidir — que e exatamente o comportamento de hoje.
   const char *dirDados = dados_dir()[0] ? dados_dir() : dirArte;
@@ -2056,6 +2059,7 @@ int main(int argc, char **argv) {
   addons_carregar(dirArte);
   provnota_registrar();   // provedores de nota: replay do diario acha destinos desde o arranque
   wsenvio_iniciar();   // retoma o diario mesmo sem nova reproducao
+  aev_iniciar();       // eventos Stremio player/library: ouvintes dos gestos locais
   // Plugins Nuvio (F09, desligados por padrao): estado da conta+perfil e a
   // ligacao como mais uma origem da busca de fontes.
   plugins_iniciar();

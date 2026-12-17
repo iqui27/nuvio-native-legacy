@@ -1920,7 +1920,7 @@ static const char *cbTrFonte(int k, int *qual) {
 #ifdef __EMSCRIPTEN__
   if (k > 0) return extras_trailer_yt(k)[0] ? extras_trailer_yt(k) : NULL;
 #endif
-  if (k == 0) u = trailerFonte(0, qual, 0);
+  if (k == 0) u = trailerFonte(0, qual, 0, NULL);
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
   // So com o trailer falso dos testes (sem ele trailer_suportado e 0 aqui).
   if (!u && extras_trailer_yt(k)[0]) { u = extras_trailer_yt(k); *qual = TRF_YOUTUBE; }

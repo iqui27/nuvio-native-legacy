@@ -9,7 +9,7 @@ mkdir -p "$FV_BUILD"
 CC=${CC:-cc}
 read -r -a inc <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
 read -r -a libs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
-flags=(-std=gnu17 -O1 -g -DNV_LINUX_DESKTOP -Isrc "${inc[@]}")
+flags=(-std=gnu17 -O1 -g -DNV_LINUX_DESKTOP -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 "${inc[@]}")
 if [[ ${SANITIZE:-0} == 1 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1

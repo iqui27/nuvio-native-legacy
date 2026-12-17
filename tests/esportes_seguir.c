@@ -129,21 +129,31 @@ int main(int argc,char **argv){
     assert(lembrete_item(0)->ini==esportes_jogo_seguido(0)->inicio);
     lembrete_ajustar(0,e.inicio+600,e.fim+600);esportes_seguir_lembretes();
     assert(lembrete_item(0)->ini==e.inicio+600); /* Stored snapshot must not undo a provider update. */
-    char blocked[700];snprintf(blocked,sizeof blocked,"%s/esportes-%08x-p1.txt.tmp",dados_dir(),0u);
-    /* Force the real atomic writer to fail by making its temporary path a directory. */
-    const char *account="follow-proof";unsigned hash=2166136261u;
-    for(const char *p=account;*p;p++){hash^=(unsigned char)*p;hash*=16777619u;}
-    snprintf(blocked,sizeof blocked,"%s/esportes-%08x-p1.txt.tmp",dados_dir(),hash);
-    assert(!mkdir(blocked,0700));
+    /* Force the real atomic writer to fail by making dados_dir() read-only
+     * (dados.c uses randomized .tmp.<hex> paths for loose files). */
+    assert(!chmod(dados_dir(),0500));
     assert(!esportes_seguir_jogo(&e,0)&&esportes_segue_jogo(&e));
     assert(!esportes_seguir_time(&e,0,0)&&esportes_segue_time(&e,0));
-    assert(!rmdir(blocked));
+    assert(!chmod(dados_dir(),0700));
     assert(esportes_seguir_time(&e,0,0));assert(!esportes_segue_time(&e,0)&&esportes_segue_evento(&e));
     assert(esportes_seguir_jogo(&e,0));assert(!esportes_segue_evento(&e));
     esportes_seguir_lembretes();assert(!lembrete_n());
     generation++;esportes_abrir_sessao();assert(!esportes_segue_evento(&e));
     e.participantes[0].id[0]=0;assert(!esportes_seguir_time(&e,0,1));
     e.id[0]=0;assert(!esportes_seguir_jogo(&e,1));
+    /* Same game ID across distinct competitions must stay isolated by identity. */
+    {
+      EspEvento a=game(), b=game();
+      strcpy(b.ligaId,"eng.fa"); strcpy(b.liga,"FA Cup");
+      assert(esportes_seguir_jogo(&a,1));
+      assert(esportes_segue_jogo(&a) && !esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&b,1));
+      assert(esportes_segue_jogo(&a) && esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&a,0));
+      assert(!esportes_segue_jogo(&a) && esportes_segue_jogo(&b));
+      assert(esportes_seguir_jogo(&b,0));
+      assert(!esportes_segue_jogo(&b));
+    }
     EspParticipante teams[4];
     const char *json="{\"sports\":[{\"leagues\":[{\"teams\":[{\"team\":{\"id\":\"fla\",\"displayName\":\"Flamengo\"}},{\"team\":{\"id\":\"pal\",\"displayName\":\"Palmeiras\"}}]}]}]}";
     assert(esportes_times_ler(json,teams,4)==2&&!strcmp(teams[1].nome,"Palmeiras"));

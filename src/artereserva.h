@@ -83,6 +83,10 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster);
 // Com MEMORIA em RAM (tabela fixa, LRU, thread-safe): a mesma fonte e titulo
 // nao voltam a rede na sessao; "a API respondeu sem fundo" vale 5 min.
 int arte_fonte_resolver(const char *url, char *saida, size_t tam);
+// Variante que informa se a resolucao tentou rede (#1124): *transporte 1 =
+// a falha e de transporte/HTTP e o erro curl do fio e dela; 0 = terminou sem
+// rede (cache negativo, fonte sem consulta) e o erro curl nao pode ser dela.
+int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte);
 
 // A url real de uma virtual JA RESOLVIDA nesta sessao, sem rede. 1 = `saida`
 // preenchida; 0 = nao e virtual ou ainda nao se sabe.

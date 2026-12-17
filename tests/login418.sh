@@ -1,14 +1,14 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-export TMPDIR="${TMPDIR:-/Volumes/ExternalSSD/tmp/jobtmp}"
+export TMPDIR="${TMPDIR:-/tmp}"
 dir=$(mktemp -d "$TMPDIR/login418.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 flags=(-O1 -g -Isrc -pthread -Wall -Wextra)
 if [ "${1:-}" = --sanitize ] || [ "${SANITIZE:-0}" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
-cc "${flags[@]}" tests/login418.c src/js.c src/jsw.c -o "$dir/test"
+cc "${flags[@]}" tests/login418.c src/js.c src/jsw.c tests/sessao_boundary_stub.c -o "$dir/test"
 "$dir/test" > "$dir/log" 2>&1 || { cat "$dir/log"; exit 1; }
 if grep -q SECRET "$dir/log"; then echo 'login418: secret leaked'; exit 1; fi
 cat "$dir/log"

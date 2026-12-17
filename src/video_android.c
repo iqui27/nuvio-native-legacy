@@ -110,70 +110,70 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyn
 #endif
 }
 
-static int resolverMetodos(JNIEnv *env) {
-  mAbrir    = (*env)->GetStaticMethodID(env, gCls, "abrir", "(Ljava/lang/String;Ljava/lang/String;)V");
-  mParar    = (*env)->GetStaticMethodID(env, gCls, "parar", "()V");
-  mPausar   = (*env)->GetStaticMethodID(env, gCls, "pausar", "(I)V");
-  mBuscar   = (*env)->GetStaticMethodID(env, gCls, "buscar", "(I)V");
-  mVolume   = (*env)->GetStaticMethodID(env, gCls, "volume", "(I)V");
-  mJanela   = (*env)->GetStaticMethodID(env, gCls, "janela", "(IIIII)V");
-  mJanelaPronta = (*env)->GetStaticMethodID(env, gCls, "janelaPronta", "()Z");
-  mEscolher = (*env)->GetStaticMethodID(env, gCls, "escolher", "(II)V");
+static int resolverMetodosEm(JNIEnv *env, jclass cls) {
+  mAbrir    = (*env)->GetStaticMethodID(env, cls, "abrir", "(Ljava/lang/String;Ljava/lang/String;)V");
+  mParar    = (*env)->GetStaticMethodID(env, cls, "parar", "()V");
+  mPausar   = (*env)->GetStaticMethodID(env, cls, "pausar", "(I)V");
+  mBuscar   = (*env)->GetStaticMethodID(env, cls, "buscar", "(I)V");
+  mVolume   = (*env)->GetStaticMethodID(env, cls, "volume", "(I)V");
+  mJanela   = (*env)->GetStaticMethodID(env, cls, "janela", "(IIIII)V");
+  mJanelaPronta = (*env)->GetStaticMethodID(env, cls, "janelaPronta", "()Z");
+  mEscolher = (*env)->GetStaticMethodID(env, cls, "escolher", "(II)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
-  mLimitedConnections = (*env)->GetStaticMethodID(env, gCls, "limitedConnections", "(I)V");
+  mLimitedConnections = (*env)->GetStaticMethodID(env, cls, "limitedConnections", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mLimitedConnections = NULL; }
   // Opcional (legenda temporaria): casca sem ele = mudo desconhecido.
-  mMudo = (*env)->GetStaticMethodID(env, gCls, "mudo", "()I");
+  mMudo = (*env)->GetStaticMethodID(env, cls, "mudo", "()I");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mMudo = NULL; }
   // Opcional: uma casca anterior ainda abre normalmente e recebe o seek
   // depois da duracao. A ausencia deste metodo nao derruba a ponte inteira.
-  mAbrirPosicao = (*env)->GetStaticMethodID(env, gCls, "abrirPosicao", "(Ljava/lang/String;Ljava/lang/String;II)V");
+  mAbrirPosicao = (*env)->GetStaticMethodID(env, cls, "abrirPosicao", "(Ljava/lang/String;Ljava/lang/String;II)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAbrirPosicao = NULL; }
-  mAbrirRetomada = (*env)->GetStaticMethodID(env, gCls, "abrirRetomada", "(Ljava/lang/String;Ljava/lang/String;III)V");
+  mAbrirRetomada = (*env)->GetStaticMethodID(env, cls, "abrirRetomada", "(Ljava/lang/String;Ljava/lang/String;III)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAbrirRetomada = NULL; }
-  mCache = (*env)->GetStaticMethodID(env, gCls, "cache", "(I)V");
+  mCache = (*env)->GetStaticMethodID(env, cls, "cache", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mCache = NULL; }
-  mTitulo = (*env)->GetStaticMethodID(env, gCls, "cacheTitle", "(Ljava/lang/String;)V");
+  mTitulo = (*env)->GetStaticMethodID(env, cls, "cacheTitle", "(Ljava/lang/String;)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mTitulo = NULL; }
-  mDescartar = (*env)->GetStaticMethodID(env, gCls, "descartarGuardado", "()V");
+  mDescartar = (*env)->GetStaticMethodID(env, cls, "descartarGuardado", "()V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDescartar = NULL; }
-  mMorno = (*env)->GetStaticMethodID(env, gCls, "morno", "(I)V");
+  mMorno = (*env)->GetStaticMethodID(env, cls, "morno", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mMorno = NULL; }
-  mQuadro = (*env)->GetStaticMethodID(env, gCls, "quadro", "(I)I");
+  mQuadro = (*env)->GetStaticMethodID(env, cls, "quadro", "(I)I");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mQuadro = NULL; }
-  mBuffer = (*env)->GetStaticMethodID(env, gCls, "buffer", "(I)V");
+  mBuffer = (*env)->GetStaticMethodID(env, cls, "buffer", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mBuffer = NULL; }
-  mKbps = (*env)->GetStaticMethodID(env, gCls, "kbps", "(I)V");
+  mKbps = (*env)->GetStaticMethodID(env, cls, "kbps", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mKbps = NULL; }
-  mNormalizar = (*env)->GetStaticMethodID(env, gCls, "normalizar", "(I)V");
+  mNormalizar = (*env)->GetStaticMethodID(env, cls, "normalizar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mNormalizar = NULL; }
-  mGanho = (*env)->GetStaticMethodID(env, gCls, "ganho", "(I)V");
+  mGanho = (*env)->GetStaticMethodID(env, cls, "ganho", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mGanho = NULL; }
-  mNoite = (*env)->GetStaticMethodID(env, gCls, "noite", "(I)V");
+  mNoite = (*env)->GetStaticMethodID(env, cls, "noite", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mNoite = NULL; }
-  mVelocidade = (*env)->GetStaticMethodID(env, gCls, "velocidade", "(I)V");
+  mVelocidade = (*env)->GetStaticMethodID(env, cls, "velocidade", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mVelocidade = NULL; }
-  mPreparar = (*env)->GetStaticMethodID(env, gCls, "preparar", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
+  mPreparar = (*env)->GetStaticMethodID(env, cls, "preparar", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPreparar = NULL; }
-  mPrepararProximo = (*env)->GetStaticMethodID(env, gCls, "prepararProximo", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
+  mPrepararProximo = (*env)->GetStaticMethodID(env, cls, "prepararProximo", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPrepararProximo = NULL; }
-  mPrepararEstado = (*env)->GetStaticMethodID(env, gCls, "prepararEstado", "(I)I");
+  mPrepararEstado = (*env)->GetStaticMethodID(env, cls, "prepararEstado", "(I)I");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPrepararEstado = NULL; }
-  mCancelarPreparo = (*env)->GetStaticMethodID(env, gCls, "cancelarPreparo", "(I)V");
+  mCancelarPreparo = (*env)->GetStaticMethodID(env, cls, "cancelarPreparo", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mCancelarPreparo = NULL; }
-  mAbrirPreparada = (*env)->GetStaticMethodID(env, gCls, "abrirPreparada", "(Ljava/lang/String;Ljava/lang/String;IIIILjava/lang/String;)V");
+  mAbrirPreparada = (*env)->GetStaticMethodID(env, cls, "abrirPreparada", "(Ljava/lang/String;Ljava/lang/String;IIIILjava/lang/String;)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAbrirPreparada = NULL; }
-  mAbrirPausada = (*env)->GetStaticMethodID(env, gCls, "abrirPausada", "(Ljava/lang/String;Ljava/lang/String;IIIILjava/lang/String;)V");
+  mAbrirPausada = (*env)->GetStaticMethodID(env, cls, "abrirPausada", "(Ljava/lang/String;Ljava/lang/String;IIIILjava/lang/String;)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAbrirPausada = NULL; }
-  mPararMantendoPreparo = (*env)->GetStaticMethodID(env, gCls, "pararMantendoPreparo", "(I)V");
+  mPararMantendoPreparo = (*env)->GetStaticMethodID(env, cls, "pararMantendoPreparo", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPararMantendoPreparo = NULL; }
 #ifdef LEGSYNC_AUDIO_TRECHOS
-  mAudioSyncArmar = (*env)->GetStaticMethodID(env, gCls, "audioSyncArmar", "(I)V");
+  mAudioSyncArmar = (*env)->GetStaticMethodID(env, cls, "audioSyncArmar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAudioSyncArmar = NULL; }
-  mAudioSyncAssumir = (*env)->GetStaticMethodID(env, gCls, "audioSyncAssumir",
+  mAudioSyncAssumir = (*env)->GetStaticMethodID(env, cls, "audioSyncAssumir",
                                                 "(Ljava/lang/String;Ljava/lang/String;[J[J[Ljava/lang/String;)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAudioSyncAssumir = NULL; }
-  mAudioSyncParar = (*env)->GetStaticMethodID(env, gCls, "audioSyncParar", "()V");
+  mAudioSyncParar = (*env)->GetStaticMethodID(env, cls, "audioSyncParar", "()V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAudioSyncParar = NULL; }
   ligarReservaAudio();
 #endif
@@ -183,8 +183,14 @@ static int resolverMetodos(JNIEnv *env) {
 // Chamado pelo Kotlin (NvPlayer.iniciar), no fio principal, que ve a classe do
 // app. Guarda a classe e os jmethodID para os fios do SDL usarem depois.
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeIniciar(JNIEnv *env, jclass cls) {
-  if (!gCls) gCls = (*env)->NewGlobalRef(env, cls);
-  if (!resolverMetodos(env)) { gCls = NULL; printf("[video] android: metodos do NvPlayer nao achados\n"); }
+  if (!gCls) {
+    // Se a casca for velha e os metodos nao resolverem, a referencia nao pode
+    // ficar pendurada: sem o delete ela vaza a cada retentativa do plano B.
+    jclass ref = (jclass)(*env)->NewGlobalRef(env, cls);
+    if (ref && resolverMetodosEm(env, ref)) gCls = ref;
+    else if (ref) (*env)->DeleteGlobalRef(env, ref);
+  }
+  if (!gCls) printf("[video] android: metodos do NvPlayer nao achados\n");
   else printf("[video] android: ponte do NvPlayer pronta\n");
   fflush(stdout);
 }
@@ -246,7 +252,11 @@ static int garantirPonte(JNIEnv *env) {
   nome = (*env)->NewStringUTF(env, "space.nuvio.nativelegacy.NvPlayer");
   achada = (mLoad && nome) ? (jclass)(*env)->CallObjectMethod(env, loader, mLoad, nome) : NULL;
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); achada = NULL; }
-  if (achada) { gCls = (*env)->NewGlobalRef(env, achada); if (!resolverMetodos(env)) gCls = NULL; }
+  if (achada) {
+    jclass ref = (jclass)(*env)->NewGlobalRef(env, achada);
+    if (ref && resolverMetodosEm(env, ref)) gCls = ref;
+    else if (ref) (*env)->DeleteGlobalRef(env, ref);
+  }
   if (nome) (*env)->DeleteLocalRef(env, nome);
   if (achada) (*env)->DeleteLocalRef(env, achada);
   if (cLoader) (*env)->DeleteLocalRef(env, cLoader);
@@ -1165,6 +1175,11 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeTunnelin
 JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeStereoDownmix(JNIEnv *env, jclass cls) {
   (void)env; (void)cls;
   return ajustes_android_estereo();
+}
+
+JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeHdr10pStrip(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  return ajustes_hdr10p_strip();
 }
 
 JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeBarrasPretas(JNIEnv *env, jclass cls) {

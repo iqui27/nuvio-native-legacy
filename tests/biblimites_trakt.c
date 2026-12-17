@@ -24,7 +24,9 @@ static void verifica(int ok, const char *caso) {
   if (!ok) { fprintf(stderr, "FAIL: %s\n", caso); falhas++; }
 }
 
-unsigned long long cat_historico_geracao(void) { return 1; }
+static unsigned long long geracaoCatalogo = 1;
+static int envelheceNaPagina;  // pagina em que a geracao vira (0 = nunca)
+unsigned long long cat_historico_geracao(void) { return geracaoCatalogo; }
 void cat_historico_definir_id(const char *i, const char *t, int v) { (void)i; (void)t; (void)v; }
 int cat_historico_definir_se_geracao(const char *i, const char *t, int v, unsigned long long g) {
   (void)i; (void)t; (void)v; (void)g; return 1;
@@ -57,6 +59,7 @@ char *rede_baixar_com(const char *url, int segundos, const char *const *cab) {
   if (!pg) return itens(0, total < 250 ? total : 250, serie);
   assert(sscanf(pg, "?page=%d&limit=%d", &p, &lim) == 2 && p > 0 && lim > 0);
   if (p == failedPage) return NULL;
+  if (p == envelheceNaPagina) geracaoCatalogo++;   // perfil/mapa virou no meio da leitura
   if (lim > paginaServidor) lim = paginaServidor;
   if (!serie && p == paginaSemImdb) return strdup("[{\"movie\":{\"title\":\"No IMDb\",\"ids\":{\"trakt\":123}}}]");
   nPaginasWl++;
@@ -152,6 +155,21 @@ int main(void) {
   verifica(nPedidos == 2, "colecao nao pagina: um pedido por tipo");
   verifica(v[0].naColecao && !v[0].naLista, "marca de colecao");
   free(v);
+
+  // #639: a geracao virando NO MEIO da leitura nao pode devolver uma lista
+  // valida (vazia ou parcial) — era o que esvaziava a fileira da watchlist
+  // ate a proxima leitura boa ("titulos somem e voltam sozinhos"). Tem de
+  // sair como falha, e o chamador fica com a copia guardada da sessao.
+  { CatItem *w = NULL; int m;
+    filmesWl = 200; seriesWl = 100; paginaServidor = PAG_SERVIDOR;
+    envelheceNaPagina = 2; geracaoCatalogo = 1;
+    m = trakt_lista_cresc("watchlist", &w, TRAKT_LISTA_MAX);
+    verifica(m < 0, "geracao velha no meio da leitura: falha, nao lista vazia/parcial");
+    free(w); w = NULL;
+    envelheceNaPagina = 0; geracaoCatalogo = 1;
+    m = trakt_lista_cresc("watchlist", &w, TRAKT_LISTA_MAX);
+    verifica(m == 300, "geracao estavel: leitura completa de novo");
+    free(w); }
 
   if (!falhas)
 #ifdef NV_ANDROID

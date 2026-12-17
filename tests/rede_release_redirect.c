@@ -215,13 +215,16 @@ int main(void) {
   // recebedor de cabecalho.
   free(baixa("https://cdn.example.test/x.bin", 5, &nb, NULL));
   assert(ultimo.peer == 1 && ultimo.host == 2 && ultimo.pFollow && ultimo.follow == 0);
-  assert(!ultimo.pRedir && !ultimo.pMax && ultimo.hfn == NULL);
+  // REDIR_PROTOCOLS/MAXREDIRS sao armados em TODA descarga (teto de saltos e
+  // so http/https — endurecimento deliberado, inerte com follow desligado);
+  // o invariante de seguranca e o follow==0 da linha de cima.
+  assert(ultimo.pRedir && ultimo.redirProto == 3 && ultimo.pMax && ultimo.maxRedirs == 5 && ultimo.hfn == NULL);
   // Binario seguro com credencial na query: a regra do segredo precede —
   // redirect desligado e nenhum Location e conferido (nem instalado).
   free(baixa("https://github.com/iqui27/nuvio-native-legacy/releases/download/v9.9.9/x?token=fixture",
              5, &nb, "Location: https://cdn.example.test/x\r\n"));
   assert(ultimo.peer == 1 && ultimo.host == 2 && ultimo.follow == 0);
-  assert(!ultimo.pRedir && ultimo.hfn == NULL);
+  assert(ultimo.pRedir && ultimo.redirProto == 3 && ultimo.hfn == NULL);
 
   // ?token= SO NO FRAGMENTO nao e credencial (F89): a query e o que vem antes
   // do #. Direto e pelo caminho publico — TLS aberto e redirect ligado.

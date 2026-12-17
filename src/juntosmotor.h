@@ -19,6 +19,7 @@
 // Eventos para a UI saem numa fila (jsm_evento).
 #ifndef NV_JUNTOSMOTOR_H
 #define NV_JUNTOSMOTOR_H
+#include <stdint.h>
 #include "juntosproto.h"
 #include "juntossync.h"
 
@@ -96,6 +97,14 @@ typedef struct {
   // fila
   JsEvento ev[JSM_FILA]; int evIni, evN;
   int frouxoAvisado;
+  // Fluxo 10: perfil infantil, geracao QR, prazos monotonicos N05/N02
+  int infantil;
+  unsigned qrGen;
+  uint64_t n05PrazoLocalMs;
+  char n05Quem[JSP_ID], n05Nome[JSP_NOME];
+  uint64_t n02PrazoLocalMs;
+  char n02AntigoAnf[JSP_NOME], n02ProximoAnf[JSP_ID];
+  int n02PosseConfirmada;
 } JsMotor;
 
 void jsm_iniciar(JsMotor *m, const char *eu, const char *plat, const char *app, char nivel,
@@ -123,6 +132,18 @@ int jsm_controle(JsMotor *m, int soAnfitriao);
 int jsm_espera(JsMotor *m, int seg);
 int jsm_sair(JsMotor *m);
 int jsm_pedir_celular(JsMotor *m, int chat);
+// Moderacao N13/N14 (P-03): acao = "remover" | "anfitriao". 1=enviado, 0=recusado, -1=sem rede.
+int jsm_moderar(JsMotor *m, const char *acao, const char *quem);
+void jsm_definir_infantil(JsMotor *m, int infantil);
+int  jsm_sou_infantil(const JsMotor *m);
+// Sucessor confirmado pelo servidor (P-07/P-14); 0 se sem confirmacao explicita.
+int  jsm_sucessor_confirmado(const JsMotor *m, char *nomeDst, size_t nomeCap);
+// Prazo vivo N05 (P-12/P-13) separado de N02 (P-14/P-15) e de toasts comuns (4000 ms).
+int  jsm_n05_ativo(const JsMotor *m, uint64_t agoraMs, uint64_t *restanteSeg,
+                   char *quemId, size_t idCap, char *nome, size_t nomeCap);
+int  jsm_n02_ativo(const JsMotor *m, uint64_t agoraMs, uint64_t *restanteSeg,
+                   char *antigoHost, size_t hostCap, int *paraMim);
+int  jsm_n02_posse_confirmada(const JsMotor *m);
 
 int  jsm_evento(JsMotor *m, JsEvento *e);       // 1 = tirou um
 int  jsm_sou_anfitriao(const JsMotor *m);

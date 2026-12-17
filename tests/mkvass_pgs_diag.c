@@ -9,6 +9,9 @@
 //   troca   — 60 selecoes 6/7 sem gancho: estresse do mesmo caminho.
 //   diag    — NUVIO_PGS_DIAGNOSTICS=1: o snapshot ainda enche (coleta opt-in).
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "imgsub.h"
 #include "dados.h"
 #include <assert.h>
