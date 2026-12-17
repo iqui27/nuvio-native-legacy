@@ -54,7 +54,7 @@ Consulta às 2026-12-17 05:38 UTC em `iqui27/nuvio-native-legacy`: há 1 PR aber
 
 | PR | Estado | Dono/frente | O que é |
 |---|---|---|---|
-| #1231 | aberta no momento da auditoria | força-tarefa / TASK-165 | A própria atualização deste handoff; deve deixar de constar como aberta assim que for mergeada. |
+| [#1231](https://github.com/iqui27/nuvio-native-legacy/pull/1231) | aberta no momento da auditoria | força-tarefa / TASK-165 | A própria atualização deste handoff; deve deixar de constar como aberta assim que for mergeada. |
 
 A [#1230](https://github.com/iqui27/nuvio-native-legacy/pull/1230) foi mergeada em fast-forward às **2026-12-17 05:32:19 UTC** e virou a ponta `8d275cedee2ccd34291236c5fc8608040ccf636a`. Referências antigas a #1019/#1161/#1211 estão obsoletas: #1019 já foi mergeada, #1161 foi fechada sem merge e #1211 foi mergeada.
 
