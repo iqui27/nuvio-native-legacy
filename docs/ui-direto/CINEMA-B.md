@@ -73,3 +73,5 @@ a troca só começa com a textura nova pronta.
 - Tokens `$motion-dwell-ms`, `-preview-wait-ms`, `-menu-rest-ms`, `-osd-ms` e
   `$accent-title` já vêm de `nv_tokens.h` (export da lib de 17/12).
 - CB-12: a placa do trilho não mostra a nota «TMDB 7,5» da prancha; os relacionados não trazem nota, só o ano.
+- Hero sem andamento (nada a continuar): a prancha só mostra o estado com a linha do episódio e o trilho. Sem eles, logo, meta e ações descem 78 px (ancorados na base) em vez de deixar o vão acima da sinopse.
+- Sobre: a frase do título quebra em até 2 linhas (68 na série, 40 no filme), nunca corta com reticências.

@@ -1301,11 +1301,11 @@ static void cbSobre(float a) {
   if (gen[0]) { cbTexto(TXT_CB_28B, gen, NV_C_GLASS_FG_88, 120.0f, y, a); y += 46.0f; }
   // A frase do titulo (tagline do TMDB): 68 na serie (CB-06), 40 corrida no
   // filme (CF-04), que tem a coluna larga.
+  // Quebra em ate 2 linhas: a frase nunca sai cortada com reticencias.
   if (frase && frase[0]) {
-    TxtLinha l = txt_linha_corta_bruta(ehSerie() ? TXT_CB_68B : TXT_CB_40B, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
-                                       ehSerie() ? 820.0f : 1400.0f);
-    txt_desenhar_alpha(l, 120.0f, y, a);
-    y += ehSerie() ? 81.0f : 72.0f;
+    float h = txt_bloco_corta_bruto(ehSerie() ? TXT_CB_68B : TXT_CB_40B, frase, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                    120.0f, y, ehSerie() ? 820.0f : 1400.0f, ehSerie() ? 81.0f : 52.0f, a, 2);
+    y += h + (ehSerie() ? 0.0f : 20.0f);
   }
   if (sin && sin[0]) {
     float h = txt_bloco_corta_bruto(TXT_CB_34R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 12.0f, larg, 46.0f, a, 6);

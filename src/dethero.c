@@ -109,14 +109,21 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 #define DHV_PISO      (DHV_SIN_Y + DHV_SIN_LEAD * (float)DHV_SIN_LINHAS)
 static int vitrineAtiva = 0;
 static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
-static float logoY(void) { return (vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y) + dy(); }
+// Cinema B sem a linha do episodio (nada em andamento): a coluna continua
+// ancorada na base. Logo, meta e acoes descem o que a linha e o trilho
+// ocupariam (757..835), em vez de deixar o vao acima da sinopse. Chega por
+// mola quando o andamento aparece ou some.
+#define DHV_SEM_PROG  (DHV_SIN_Y - DHV_PROG_Y)
+static float vitrineDesce = 0.0f;
+static float desce(void) { return vitrineAtiva ? vitrineDesce : 0.0f; }
+static float logoY(void) { return (vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y) + dy() + desce(); }
 static float logoW(void) { return vitrineAtiva ? DHV_LOGO_W : DH_LOGO_W; }
 static float logoH(void) { return vitrineAtiva ? DHV_LOGO_H : DH_LOGO_H; }
-static float metaY(void) { return (vitrineAtiva ? DHV_META_Y : DH_META_Y) + dy(); }
+static float metaY(void) { return (vitrineAtiva ? DHV_META_Y : DH_META_Y) + dy() + desce(); }
 static float sinY(void) { return (vitrineAtiva ? DHV_SIN_Y : DH_SIN_Y) + dy(); }
 static float sinW(void) { return vitrineAtiva ? DHV_SIN_W : DH_SIN_W; }
 static float sinLead(void) { return vitrineAtiva ? DHV_SIN_LEAD : DH_SIN_LEAD; }
-static float acoesY(void) { return (vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y) + dy(); }
+static float acoesY(void) { return (vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y) + dy() + desce(); }
 static float progY(void) { return (vitrineAtiva ? DHV_PROG_Y : DH_PROG_Y) + dy(); }
 static float trilhoY(void) { return (vitrineAtiva ? DHV_TRILHO_Y : DH_TRILHO_Y) + dy(); }
 static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : DH_TRILHO_W; }
@@ -360,6 +367,17 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   float fimLinha;
   int i;
   if (!d) return;
+  { static Uint32 tick;
+    Uint32 ag = SDL_GetTicks();
+    float alvo = (d->vitrine && !(d->progresso && d->progresso[0])) ? DHV_SEM_PROG : 0.0f;
+    float dt = tick ? (float)(Uint32)(ag - tick) : 1000.0f;
+    tick = ag;
+    // Primeiro quadro (ou pagina nova depois de muito tempo): no lugar, sem viagem.
+    if (dt > 250.0f || ajustes_animacoes_reduzidas()) vitrineDesce = alvo;
+    else {
+      vitrineDesce += (alvo - vitrineDesce) * (1.0f - expf(-(float)NV_MOTION_GLIDE_W * dt * 0.001f));
+      if (fabsf(alvo - vitrineDesce) < 0.5f) vitrineDesce = alvo;
+    } }
   dethero_medir(d, &s);
   if (out) *out = s;
   if (a <= 0.002f) return;
