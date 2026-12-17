@@ -1133,6 +1133,7 @@ void sessao_login_email(const char *email, const char *senha) {
   // de AGUARDANDO o poll nao e reagendado. O fio do e-mail so sai com fioVivo
   // em 0 — dois fios nunca escrevem os tokens ao mesmo tempo.
   loginGeracao++;
+  __atomic_store_n(&sondaTlsPronto, 0, __ATOMIC_RELEASE);
   codigo[0] = 0;
   estado = SES_EMAIL;
   emailPedido = 1;
@@ -1309,6 +1310,10 @@ void sessao_login_comecar(void) {
   if (estado == SES_PEDINDO || estado == SES_AGUARDANDO || estado == SES_ESCANEADO || estado == SES_TROCANDO ||
       estado == SES_EMAIL || emailPedido) { pthread_mutex_unlock(&loginTrava); return; }
   loginGeracao++;
+  // Tentativa nova nao herda a sonda da anterior (#737, R1): sem isto um
+  // "Tentar de novo" que caisse em outra falha TLS (ex.: curl 60, que nao
+  // dispara sonda propria) mostrava os numeros medidos na tentativa velha.
+  __atomic_store_n(&sondaTlsPronto, 0, __ATOMIC_RELEASE);
   erro[0] = 0;
   codigo[0] = 0;
   qrMotivo = SES_QR_OK;
