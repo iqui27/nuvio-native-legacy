@@ -264,6 +264,16 @@ static void vttCasos(void) {
     assert(v.cues[0].x == 0 && v.cues[0].y == 1 && v.cues[0].w == 320 && v.cues[0].h == 180);
     seekr_vtt_liberar(&v);
   }
+  {
+    // LONG_MAX em ms: precisa ser rejeitado sem depender do arredondamento
+    // de (long double)LONG_MAX da plataforma.
+    const char *limite =
+      "WEBVTT\n\n2562047788015:12:55.807 --> 2562047788015:12:56.000\n"
+      "https://sprites.seekr.tv/a.jpg#xywh=0,0,1,1\n";
+    SeekrVtt v;
+    assert(seekr_vtt_ler(limite, &v) == 0);
+    seekr_vtt_liberar(&v);
+  }
 }
 
 static void jsonCasos(void) {

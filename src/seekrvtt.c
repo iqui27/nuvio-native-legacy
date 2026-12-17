@@ -59,7 +59,14 @@ static long tempoMs(const char *s, const char **fim) {
   if (n == 2) total = ((long double)partes[0] * 3600.0L + (long double)partes[1] * 60.0L + (long double)seg) * 1000.0L;
   else if (n == 1) total = ((long double)partes[0] * 60.0L + (long double)seg) * 1000.0L;
   else return -1;
-  if (!isfinite(total) || total < 0 || total + 0.5L > (long double)LONG_MAX) return -1;
+  /* Compara com a potencia de dois acima de LONG_MAX, nao com LONG_MAX
+   * convertido: no Apple Silicon long double=double e essa conversao ja
+   * arredonda para 2^63, deixando passar exatamente o valor indefinido. */
+#if LONG_MAX > 2147483647L
+  if (!isfinite(total) || total < 0 || total + 0.5L >= 0x1p63L) return -1;
+#else
+  if (!isfinite(total) || total < 0 || total + 0.5L >= 0x1p31L) return -1;
+#endif
   return (long)(total + 0.5L);
 }
 
