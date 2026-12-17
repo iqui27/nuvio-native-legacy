@@ -37,6 +37,18 @@ int js_cadeia_linhas(const char *p, char *dst, size_t tam);
 // {"currentTime":{"currentTime":8580}}, onde a primeira ocorrencia da 0.
 double js_num(const char *ini, const char *fim, const char *chave, double padrao);
 
+// Inteiro de "chave" com saturacao (TASK-258): o numero vem de JSON de
+// servidor/addon externo sem teto, e "(int)js_num(...)" com valor hostil
+// (1e300, -1e300) e float-cast-overflow — UB reproduzido sob UBSan. Saturar
+// preserva o comportamento em toda faixa real (temporada/episodio/ordem sao
+// pequenos) e da um valor definido para o hostil em vez de UB.
+static inline int js_int(const char *ini, const char *fim, const char *chave, double padrao) {
+  double v = js_num(ini, fim, chave, padrao);
+  if (v > 2147483647.0) return 2147483647;
+  if (v < -2147483648.0) return -2147483647 - 1;
+  return (int)v;
+}
+
 // Primeiro elemento do array de nome `chave`; NULL se nao houver. Avance com
 // js_prox.
 const char *js_array(const char *ini, const char *fim, const char *chave);

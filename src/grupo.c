@@ -896,7 +896,7 @@ static void ler_carta_json(const char *ini, const char *fim, GrupoCarta *c) {
   memset(c, 0, sizeof *c);
   js_texto_raiz_em(ini, fim, "imdb", c->imdb, sizeof c->imdb);
   js_texto_raiz_em(ini, fim, "titulo", c->titulo, sizeof c->titulo);
-  c->ano = (int)js_num(ini, fim, "ano", 0.0);
+  c->ano = js_int(ini, fim, "ano", 0.0);
   js_texto_raiz_em(ini, fim, "durLabel", c->durLabel, sizeof c->durLabel);
   js_texto_raiz_em(ini, fim, "generos", c->generos, sizeof c->generos);
   js_texto_raiz_em(ini, fim, "poster", c->poster, sizeof c->poster);
@@ -907,7 +907,7 @@ static void ler_carta_json(const char *ini, const char *fim, GrupoCarta *c) {
   js_texto_raiz_em(ini, fim, "tipo", tp, sizeof tp);
   c->tipo = (strcmp(tp, "series") == 0 || strcmp(tp, "show") == 0)
             ? GR_TIPO_SERIES : GR_TIPO_FILMES;
-  c->durMin = (int)js_num(ini, fim, "durMin", c->tipo == GR_TIPO_SERIES ? 180.0 : 110.0);
+  c->durMin = js_int(ini, fim, "durMin", c->tipo == GR_TIPO_SERIES ? 180.0 : 110.0);
   c->climas = (unsigned)js_num(ini, fim, "climas", (double)GR_CLIMA_PENSAR);
 }
 
@@ -934,7 +934,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     idx = grupo_motor_adicionar_membro(m, id, nome, av, disp[0] ? disp : i18n("No celular"),
                                        js_num(ini, fim, "on", 1.0) ? 1 : 0);
     if (idx >= 0) {
-      if (js_tem(ini, fim, "pos")) m->membros[idx].pos = (int)js_num(ini, fim, "pos", 0.0);
+      if (js_tem(ini, fim, "pos")) m->membros[idx].pos = js_int(ini, fim, "pos", 0.0);
       if (js_tem(ini, fim, "pronto")) m->membros[idx].pronto = js_num(ini, fim, "pronto", 0.0) ? 1 : 0;
     }
     return idx >= 0;
@@ -946,7 +946,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     js_texto_raiz_em(ini, fim, "id", id, sizeof id);
     idx = achar_membro_por_id(m, id);
     if (idx < 0) return 0;
-    if (js_tem(ini, fim, "pos")) m->membros[idx].pos = (int)js_num(ini, fim, "pos", 0.0);
+    if (js_tem(ini, fim, "pos")) m->membros[idx].pos = js_int(ini, fim, "pos", 0.0);
     if (js_tem(ini, fim, "pronto")) m->membros[idx].pronto = js_num(ini, fim, "pronto", 0.0) ? 1 : 0;
     return 1;
   }
@@ -960,8 +960,8 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     if (mIdx < 0) return 0;
     js_texto_raiz_em(ini, fim, "imdb", imdb, sizeof imdb);
     cIdx = imdb[0] ? achar_carta_por_imdb(m->pilha, m->nPilha, imdb)
-                   : (int)js_num(ini, fim, "idx", -1.0);
-    v = (int)js_num(ini, fim, "voto", 0.0);
+                   : js_int(ini, fim, "idx", -1.0);
+    v = js_int(ini, fim, "voto", 0.0);
     return grupo_motor_registrar_voto_membro(m, mIdx, cIdx, v);
   }
 
@@ -989,8 +989,8 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
         js_texto_raiz_em(el, ef, "imdb", imdb, sizeof imdb);
         mIdx = achar_membro_por_id(m, mid);
         cIdx = imdb[0] ? achar_carta_por_imdb(m->pilha, m->nPilha, imdb)
-                       : (int)js_num(el, ef, "idx", -1.0);
-        v = (int)js_num(el, ef, "voto", 0.0);
+                       : js_int(el, ef, "idx", -1.0);
+        v = js_int(el, ef, "voto", 0.0);
         if (mIdx >= 0 && cIdx >= 0 && m->fase == GR_VOTANDO)
           grupo_motor_registrar_voto_membro(m, mIdx, cIdx, v);
         el = js_prox(ef);
@@ -1048,7 +1048,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
           idx = grupo_motor_adicionar_membro(m, id, nome, av, disp,
                                              js_num(el, ef, "on", 1.0) ? 1 : 0);
           if (idx >= 0) {
-            m->membros[idx].pos = (int)js_num(el, ef, "pos", (double)m->membros[idx].pos);
+            m->membros[idx].pos = js_int(el, ef, "pos", (double)m->membros[idx].pos);
             m->membros[idx].pronto = js_num(el, ef, "pronto", (double)m->membros[idx].pronto) ? 1 : 0;
           }
         }

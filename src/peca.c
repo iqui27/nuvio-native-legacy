@@ -255,7 +255,7 @@ PecaResultado peca_resposta(int http, const char *corpo, PecaSugestao *v, int ma
       js_texto(it, f, "original", s.original, sizeof s.original);
       js_texto(it, f, "reason", s.motivo, sizeof s.motivo);
       js_texto(it, f, "type", tipo, sizeof tipo);
-      s.ano = (int)js_num(it, f, "year", 0);
+      s.ano = js_int(it, f, "year", 0);
       aparar(s.titulo); aparar(s.original); aparar(s.motivo);
       if (!s.titulo[0]) snprintf(s.titulo, sizeof s.titulo, "%s", s.original);
       if (!s.original[0]) snprintf(s.original, sizeof s.original, "%s", s.titulo);

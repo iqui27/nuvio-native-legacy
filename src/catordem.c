@@ -180,7 +180,7 @@ static int lerItens(const char *ini, const char *fim) {
     if (*p != '{') continue;
     if (nv >= CATORD_MAX) { nAlem++; continue; }
     if (!chaveDoItem(p, f, v[nv].chave, CATORD_CHAVE)) continue;
-    v[nv].pos  = (int)js_num(p, f, "order", nv);
+    v[nv].pos  = js_int(p, f, "order", nv);
     // `enabled !== false`: ausente significa LIGADO. Tratar ausencia como
     // desligado esconderia toda fileira que o web nunca precisou marcar.
     v[nv].ligado = !(js_bruto(p, f, "enabled", b, sizeof b) && strstr(b, "false"));

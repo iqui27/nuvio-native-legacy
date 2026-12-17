@@ -49,7 +49,7 @@ int g5_parse_xtream_item(const char *p,const char *end,int kind,G5Item *out){
   it.adult=js_num(p,end,"is_adult",0)>0;
   char adult[8]="";js_texto(p,end,"is_adult",adult,sizeof adult);it.adult|=!strcmp(adult,"1");
   js_texto(p,end,"year",it.year,sizeof it.year);
-  if(!it.year[0]){int year=(int)js_num(p,end,"year",0);if(year>=1888&&year<=2200)snprintf(it.year,sizeof it.year,"%d",year);}
+  if(!it.year[0]){int year=js_int(p,end,"year",0);if(year>=1888&&year<=2200)snprintf(it.year,sizeof it.year,"%d",year);}
   if(!it.year[0]){char date[32]="";js_texto(p,end,"releaseDate",date,sizeof date);if(!date[0])js_texto(p,end,"releasedate",date,sizeof date);if(!date[0])js_texto(p,end,"release_date",date,sizeof date);if(strlen(date)>=4)snprintf(it.year,sizeof it.year,"%.4s",date);}
   js_texto(p,end,"genre",it.genre,sizeof it.genre);
   js_texto(p,end,"rating",it.rating,sizeof it.rating);
@@ -88,7 +88,7 @@ int g5_parse_episodes(const char *json,int season,G5Item *out,int cap){
   while(p&&n<cap){const char *e=js_fim(p);if(!e||*p!='{'||e[-1]!='}')return -1;
     G5Item it={.kind=G5_EPISODE,.age=-1,.season=season};
     number_id(p,e,"id",it.id,sizeof it.id);js_texto(p,e,"title",it.name,sizeof it.name);
-    js_texto(p,e,"container_extension",it.ext,sizeof it.ext);it.episode=(int)js_num(p,e,"episode_num",0);
+    js_texto(p,e,"container_extension",it.ext,sizeof it.ext);it.episode=js_int(p,e,"episode_num",0);
     snprintf(it.source,sizeof it.source,"xtream");
     js_texto(p,e,"movie_image",it.poster,sizeof it.poster);if(!g5_http_url(it.poster))it.poster[0]=0;
     js_texto(p,e,"plot",it.plot,sizeof it.plot);

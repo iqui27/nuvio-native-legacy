@@ -169,8 +169,8 @@ static void reconciliar(JobRec *r) {
       linhas++;
       js_texto(p, f, "content_id", id, sizeof id);
       serieDe(id, base, sizeof base);
-      t = (int)js_num(p, f, "season", 0);
-      e = (int)js_num(p, f, "episode", 0);
+      t = js_int(p, f, "season", 0);
+      e = js_int(p, f, "episode", 0);
       if (t > 0 && e > 0)
         for (k = 0; k < r->n; k++)
           if (!strcmp(r->serie[k], base) && trava_ep_cmp(t, e, r->t[k], r->e[k]) > 0) {

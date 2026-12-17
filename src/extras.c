@@ -228,9 +228,9 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   js_texto(p, f, "created_at", a->data, sizeof a->data);
   js_bruto(p, f, "spoiler", cru, sizeof cru);
   a->spoiler = !strcmp(cru, "true");
-  a->respostas = (int)js_num(p, f, "replies", 0);
-  a->c = (int)js_num(p, f, "likes", 0);
-  a->nota = (int)js_num(p, f, "user_rating", 0);
+  a->respostas = js_int(p, f, "replies", 0);
+  a->c = js_int(p, f, "likes", 0);
+  a->nota = js_int(p, f, "user_rating", 0);
   char lg[12] = ""; js_texto(p, f, "language", lg, sizeof lg);
   if (lg[0] && lg[1]) { a->l[0] = lg[0] | 32; a->l[1] = lg[1] | 32; }
   if (!a->t[0]) { free(a->t); a->t = NULL; return 0; }
@@ -972,13 +972,13 @@ static void *buscar(void *arg) {
       int exib = 0, vist = 0;
       { const char *cab = strstr(corpo, "\"seasons\"");
         const char *fimCab = cab ? cab : corpo + strlen(corpo);
-        exib = (int)js_num(corpo, fimCab, "aired", 0.0);
-        vist = (int)js_num(corpo, fimCab, "completed", 0.0); }
+        exib = js_int(corpo, fimCab, "aired", 0.0);
+        vist = js_int(corpo, fimCab, "completed", 0.0); }
       memset(novo, 0, sizeof novo);
       memset(&fonte, 0, sizeof fonte);
       while (p) {
         const char *f = js_fim(p);
-        int t = (int)js_num(p, f, "number", -1.0);
+        int t = js_int(p, f, "number", -1.0);
         // O TETO DA MATRIZ NAO PODE PODAR O MAPA. Este `if` era
         // `t >= 0 && t < EX_VIS_T` e envolvia o laco inteiro: uma serie com
         // 21 temporadas perdia a 21 em silencio. A matriz [20][40] continua
@@ -988,7 +988,7 @@ static void *buscar(void *arg) {
           const char *q = js_array(p, f, "episodes");
           while (q) {
             const char *qf = js_fim(q);
-            int en = (int)js_num(q, qf, "number", -1.0);
+            int en = js_int(q, qf, "number", -1.0);
             // "completed" e booleano; js_num nao le true/false, entao a leitura
             // e pelo texto — foi assim que a primeira versao marcou tudo como
             // nao visto sem erro nenhum.
@@ -1063,8 +1063,8 @@ static void *buscar(void *arg) {
         while (*prox == ' ' || *prox == '\n' || *prox == '\r' || *prox == '\t') prox++;
         if (*prox == '{') {
           const char *fim = js_fim(prox);
-          pt = (int)js_num(prox, fim, "season", 0);
-          pe = (int)js_num(prox, fim, "number", 0);
+          pt = js_int(prox, fim, "season", 0);
+          pe = js_int(prox, fim, "number", 0);
         }
       }
       // O "PROXIMO" DO TRAKT e o seguinte ao ultimo que ELE tem como visto. Com
@@ -1170,7 +1170,7 @@ static void *buscar(void *arg) {
     printf("[extras] %s: ratings trakt respondeu sem nota\n", id);
   if (corpo) {
     int n = para100(js_num(corpo, NULL, "rating", 0.0));
-    int v = (int)js_num(corpo, NULL, "votes", 0.0);
+    int v = js_int(corpo, NULL, "votes", 0.0);
     free(corpo);
     pthread_mutex_lock(&trava);
     if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
@@ -1284,14 +1284,14 @@ static void *buscar(void *arg) {
       p = p ? p + 1 : NULL;
       while (p && nt < EX_TEMP_MAX) {
         const char *f = js_fim(p);
-        int num = (int)js_num(p, f, "number", -1.0);
+        int num = js_int(p, f, "number", -1.0);
         // Temporada 0 e "especiais"; o web filtra `value > 0`.
         if (num > 0) {
           const char *q = js_array(p, f, "episodes");
           int ne = 0;
           while (q && ne < EX_EP_MAX) {
             const char *qf = js_fim(q);
-            int en = (int)js_num(q, qf, "number", -1.0);
+            int en = js_int(q, qf, "number", -1.0);
             double r = js_num(q, qf, "rating", 0.0);
             if (en > 0) {
               temps[nt].eps[ne].ep = en;
@@ -1428,8 +1428,8 @@ static void *buscar(void *arg) {
             const char *nulo = strstr(b, "null");
             if (o && (!nulo || nulo > o)) {
               const char *of = js_fim(o);
-              agTemp = (int)js_num(o, of, "season_number", 0.0);
-              agEp   = (int)js_num(o, of, "episode_number", 0.0);
+              agTemp = js_int(o, of, "season_number", 0.0);
+              agEp   = js_int(o, of, "episode_number", 0.0);
               js_texto(o, of, "air_date", agDataProx, sizeof agDataProx);
               js_texto(o, of, "name", agNomeEp, sizeof agNomeEp);
             }
@@ -1478,7 +1478,7 @@ static void *buscar(void *arg) {
           const char *res = rd ? js_array(rd, js_fim(rd), "results") : NULL;
           for (; res; res = js_prox(js_fim(res))) {
             const char *d = js_array(res, js_fim(res), "release_dates");
-            for (; d; d = js_prox(js_fim(d))) if ((int)js_num(d, js_fim(d), "type", 0) == 4) {
+            for (; d; d = js_prox(js_fim(d))) if (js_int(d, js_fim(d), "type", 0) == 4) {
               char dia[40] = "";
               js_texto(d, js_fim(d), "release_date", dia, sizeof dia);
               if (strlen(dia) >= 10 && (!fichaDigital[0] || strncmp(dia, fichaDigital, 10) < 0))
@@ -1507,7 +1507,7 @@ static void *buscar(void *arg) {
           } }
         js_texto(corpo, fimC, "status", fichaStatus, sizeof fichaStatus);
         js_texto(corpo, fimC, "release_date", fichaLanc, sizeof fichaLanc);
-        fichaDur = (int)js_num(corpo, fimC, "runtime", 0.0);
+        fichaDur = js_int(corpo, fimC, "runtime", 0.0);
         // StreamFit (F03): TMDB's movie runtime for THIS id (still under the
         // trava and the idPedido check above). The movie's stream target is
         // its imdb id, the same string. Zero/absent says nothing.
@@ -1536,7 +1536,7 @@ static void *buscar(void *arg) {
             const char *p2 = js_array(corpo, fimC, "seasons");
             while (p2) {
               const char *pf = js_fim(p2);
-              int sn = (int)js_num(p2, pf, "season_number", -1.0);
+              int sn = js_int(p2, pf, "season_number", -1.0);
               if (sn > ultTemp) ultTemp = sn;
               p2 = js_prox(pf);
             }
@@ -1625,7 +1625,7 @@ static void *buscar(void *arg) {
         { const char *p2 = js_array(corpo, fimC, "seasons");
           while (p2 && nTNum < EX_TEMP_MAX) {
             const char *pf = js_fim(p2);
-            int sn = (int)js_num(p2, pf, "season_number", -1.0);
+            int sn = js_int(p2, pf, "season_number", -1.0);
             if (sn > 0) tNums[nTNum++] = sn;
             p2 = js_prox(pf);
           } }
@@ -1700,7 +1700,7 @@ static void *buscar(void *arg) {
           const char *p2 = js_array(corpo, NULL, "episodes");
           while (p2 && ne < EX_EP_MAX) {
             const char *pf = js_fim(p2);
-            int en = (int)js_num(p2, pf, "episode_number", -1.0);
+            int en = js_int(p2, pf, "episode_number", -1.0);
             double r = js_num(p2, pf, "vote_average", 0.0);
             if (en > 0 && r > 0.0) {
               eps[ne].ep = en;
@@ -2201,10 +2201,10 @@ static void *buscarEpComent(void *arg) {
     if (corpo) {
       const char *dist = strstr(corpo, "\"distribution\"");
       notas.nota = (int)(js_num(corpo, NULL, "rating", 0) * 10 + .5);
-      notas.votos = (int)js_num(corpo, NULL, "votes", 0);
+      notas.votos = js_int(corpo, NULL, "votes", 0);
       for (int k=1; dist && k<=10; k++) {
         char key[4]; snprintf(key, sizeof key, "%d", k);
-        notas.distribuicao[k] = (int)js_num(dist, NULL, key, 0);
+        notas.distribuicao[k] = js_int(dist, NULL, key, 0);
       }
       free(corpo); corpo = NULL;
     }
@@ -2226,7 +2226,7 @@ static void *buscarEpComent(void *arg) {
       snprintf(url, sizeof url, "https://api.themoviedb.org/3/%s/%ld/reviews?api_key=%s&page=%d",
         p->serie ? "tv" : "movie", p->idTmdb, p->chaveTmdb, p->pagina);
       corpo = epBaixar(p, url, NULL);
-      total = corpo ? (int)js_num(corpo, NULL, "total_pages", 0) : 0;
+      total = corpo ? js_int(corpo, NULL, "total_pages", 0) : 0;
       const char *v = corpo ? js_array(corpo, NULL, "results") : NULL;
       raw = 0;
       while (v && *v == '{') {
@@ -2238,7 +2238,7 @@ static void *buscarEpComent(void *arg) {
           js_texto_linhas(v,end,"content",a.t,(size_t)(end-v)+1);
           js_texto(v,end,"author",a.u,sizeof a.u);
           js_texto(v,end,"created_at",a.data,sizeof a.data);
-          a.nota = (int)js_num(v,end,"rating",0);
+          a.nota = js_int(v,end,"rating",0);
           if (n < 20 && a.t[0]) achado[n++] = a;
           else free(a.t);
         }
@@ -3092,7 +3092,7 @@ static void *lacoResumo(void *ignorado) {
         ExResumo t;
         memset(&t, 0, sizeof t);
         t.cru[EX_TRAKT] = para100(js_num(corpo, NULL, "rating", 0.0)) * 10;
-        t.duracao = (int)js_num(corpo, NULL, "runtime", 0.0);
+        t.duracao = js_int(corpo, NULL, "runtime", 0.0);
         js_texto_raiz(corpo, "certification", t.cert, sizeof t.cert);
         js_texto_raiz(corpo, "overview", t.sinopseEn, sizeof t.sinopseEn);
         js_texto_raiz(corpo, "status", t.status, sizeof t.status);

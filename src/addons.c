@@ -1462,8 +1462,8 @@ static void episodioPedido(const char *id, int *temporada, int *episodio) {
 static int episodioCorreto(const char *obj, const char *fim, int temporada, int episodio) {
   int t, e;
   if (temporada < 0 || episodio <= 0) return 1;
-  t = (int)js_num(obj, fim, "season", -1);
-  e = (int)js_num(obj, fim, "episode", -1);
+  t = js_int(obj, fim, "season", -1);
+  e = js_int(obj, fim, "episode", -1);
   // Alguns addons antigos nao devolvem os campos. Quando devolvem, eles sao
   // uma garantia: nunca mostre T2E3 numa busca por T2E4.
   if ((t >= 0 && t != temporada) || (e >= 0 && e != episodio)) return 0;

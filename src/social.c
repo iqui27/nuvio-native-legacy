@@ -108,7 +108,7 @@ static int extrairAtividades(const char *corpo, SocialDados *d, const char *acao
     if(!obj||obj>=f){p=js_prox(f);continue;} obj=strchr(obj,'{'); if(!obj||obj>=f){p=js_prox(f);continue;}
     {const char *fo=js_fim(obj);js_texto(obj,fo,"title",a->titulo,sizeof a->titulo);js_texto(obj,fo,"imdb",imdb,sizeof imdb);}
     ep=strstr(p,"\"episode\"");
-    if(ep&&ep<f){const char *eo=strchr(ep,'{'),*ef=eo?js_fim(eo):NULL;int t=eo?(int)js_num(eo,ef,"season",0):0,e=eo?(int)js_num(eo,ef,"number",0):0;char nome[100]="";
+    if(ep&&ep<f){const char *eo=strchr(ep,'{'),*ef=eo?js_fim(eo):NULL;int t=eo?js_int(eo,ef,"season",0):0,e=eo?js_int(eo,ef,"number",0):0;char nome[100]="";
       if(eo&&ef)js_texto(eo,ef,"title",nome,sizeof nome);snprintf(a->detalhe,sizeof a->detalhe,i18n("T%dE%d%s%s"),t,e,nome[0]?" · ":"",nome);
     } else snprintf(a->detalhe,sizeof a->detalhe,"Filme");   /* chave inteira: text.c traduz no desenho */
     if(!imdb[0]){p=js_prox(f);continue;} snprintf(a->imdb,sizeof a->imdb,"%s",imdb);

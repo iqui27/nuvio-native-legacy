@@ -3260,9 +3260,9 @@ static void lerArrayItens(const char *obj, const char *fimObj, SenseTitulo *dst,
     js_texto(arr, f, "tipo", t->tipo, sizeof t->tipo);
     if (!t->tipo[0]) copiarTxt(t->tipo, sizeof t->tipo, "movie");
     js_texto(arr, f, "titulo", t->titulo, sizeof t->titulo);
-    int ano = (int)js_num(arr, f, "ano", 0);
+    int ano = js_int(arr, f, "ano", 0);
     if (ano > 1900 && ano < 2100) snprintf(t->ano, sizeof t->ano, "%d", ano);
-    int nota = (int)js_num(arr, f, "nota", 0);
+    int nota = js_int(arr, f, "nota", 0);
     if (nota > 0) snprintf(t->nota, sizeof t->nota, "%d%%", nota);
     js_texto(arr, f, "poster", t->poster, sizeof t->poster);
     js_texto(arr, f, "sinopse", t->sinopse, sizeof t->sinopse);
@@ -3311,7 +3311,7 @@ int senseacao_parsear_resposta(const char *json, size_t len, SenseResposta *out)
         bl->tipo = SENSE_B_FICHA;
         js_texto(b, bf, "titulo", bl->cabecalho, sizeof bl->cabecalho);
         js_texto(b, bf, "sinopse", bl->corpo, sizeof bl->corpo);
-        int ano = (int)js_num(b, bf, "ano", 0);
+        int ano = js_int(b, bf, "ano", 0);
         if (ano > 1900) {
           char ys[12];
           snprintf(ys, sizeof ys, "%d", ano);

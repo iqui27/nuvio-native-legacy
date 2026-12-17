@@ -2909,7 +2909,7 @@ static int lerNotaItem(const char *p, const char *f, FarolNotaSync *r,
   if (!strcmp(tipo, "movie")) { r->tipo = DIARIO_FILME; ob = bloco(p, f, "movie", &of); }
   else if (!strcmp(tipo, "show")) { r->tipo = DIARIO_SERIE; ob = bloco(p, f, "show", &of); }
   else return 0;
-  nota = (int)js_num(p, f, "rating", 0);
+  nota = js_int(p, f, "rating", 0);
   if (nota < 1 || nota > 10 || !ob || !of) return 0;
   r->nota = (int8_t)nota;
   ib = bloco(ob, of, "ids", &ifim);

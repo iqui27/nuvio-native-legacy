@@ -504,7 +504,7 @@ static void mandarPresenca(const Presenca *p) {
 // Mensagem do gateway. op: 0 evento, 1 pede heartbeat, 7 reconectar,
 // 9 invalid session, 10 hello, 11 ack.
 static void tratar(const char *m, unsigned agora) {
-  int op = (int)js_num(m, NULL, "op", -1);
+  int op = js_int(m, NULL, "op", -1);
   double s = js_num(m, NULL, "s", -1);
   if (s >= 0) seq = (long long)s;
   switch (op) {

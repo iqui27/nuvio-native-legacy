@@ -570,8 +570,8 @@ static void doBlocoTrakt(CatItem *d, const char *bloco, const char *fim,
   if (!d->backdrop[0] && strlen(d->poster) < sizeof d->backdrop)
     snprintf(d->backdrop, sizeof d->backdrop, "%s", d->poster);
   if (!d->sinopse[0]) js_texto(bloco, fim, "overview", d->sinopse, sizeof d->sinopse);
-  minutos = (int)js_num(bloco, fim, "runtime", 0.0);
-  ano     = (int)js_num(bloco, fim, "year", 0.0);
+  minutos = js_int(bloco, fim, "runtime", 0.0);
+  ano     = js_int(bloco, fim, "year", 0.0);
   if (ano > 0 || minutos > 0) {
     char a[16] = "", r[16] = "";
     if (ano > 0)     snprintf(a, sizeof a, "%d", ano);
@@ -1548,8 +1548,8 @@ static void carregarHistoricoReal(const char *const *cab, HistoricoPedido pedido
         char quando[40] = "";
         js_texto_raiz_em(p, f, "watched_at", quando, sizeof quando);
         if (quando[0]) v.quandoMs = js_ms_iso(quando);
-        int tVista = (int)js_num(ep, fe, "season", 0);
-        int eVista = (int)js_num(ep, fe, "number", 0);
+        int tVista = js_int(ep, fe, "season", 0);
+        int eVista = js_int(ep, fe, "number", 0);
         int tvdbVista = metaep_tvdb_video(ep, fe);
         tk_ult_anotar_tvdb(ultSaida, nUltSaida, TK_ULT_MAX, v.imdb,
                          tVista, eVista, v.quandoMs, tvdbVista);
@@ -1773,8 +1773,8 @@ static void *fioProximo(void *x) {
     if (corpo) {
       const char *sz = strstr(corpo, "\"seasons\"");
       const char *fimCab = sz ? sz : corpo + strlen(corpo);
-      int exib = (int)js_num(corpo, fimCab, "aired", 0.0);
-      int vist = (int)js_num(corpo, fimCab, "completed", 0.0);
+      int exib = js_int(corpo, fimCab, "aired", 0.0);
+      int vist = js_int(corpo, fimCab, "completed", 0.0);
       if (exib > 0 && pedidoTravar(fila->pedido)) {
         int atual = cat_historico_definir_se_geracao(imdb, "series", vist >= exib, fila->pedido.mapa);
         if (atual && vist >= exib) vistosGuardar(&ultimo->tituloVisto, fila->pedido);
@@ -2127,7 +2127,7 @@ int trakt_continuar(CatItem *saida, int max) {
       int serie = ep && ep < f;
       char imdb[24] = "";
       memset(d, 0, sizeof *d);
-      d->progresso = (int)js_num(p, f, "progress", 0.0);
+      d->progresso = js_int(p, f, "progress", 0.0);
       if (d->progresso < ajustes_cw_minimo() || d->progresso >= ajustes_cw_concluido()) {
         p = js_prox(f); continue;
       }
@@ -2154,8 +2154,8 @@ int trakt_continuar(CatItem *saida, int max) {
       if (!imdb[0]) { p = js_prox(f); continue; }
       if (serie) {
         const char *fe = js_fim(strchr(ep, '{'));
-        d->temporada = (int)js_num(ep, fe, "season", 1);
-        d->episodio  = (int)js_num(ep, fe, "number", 0);
+        d->temporada = js_int(ep, fe, "season", 1);
+        d->episodio  = js_int(ep, fe, "number", 0);
         d->tvdbEp = metaep_tvdb_video(ep, fe);
         js_texto(ep, fe, "title", d->nomeEpisodio, sizeof d->nomeEpisodio);
         snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", imdb,
@@ -2469,8 +2469,8 @@ int trakt_social(CatItem *saida, int max) {
       doBlocoTrakt(d, bs, fb, "series");
       if (be && be < f) {
         const char *fe = js_fim(strchr(be, '{'));
-        d->temporada = (int)js_num(be, fe, "season", 0);
-        d->episodio = (int)js_num(be, fe, "number", 0);
+        d->temporada = js_int(be, fe, "season", 0);
+        d->episodio = js_int(be, fe, "number", 0);
         js_texto(be, fe, "title", d->nomeEpisodio, sizeof d->nomeEpisodio);
         // i18n aqui, num fio de trabalho: e seguro. A tabela e const e
         // idioma_registrar sai na primeira linha quando NUVIO_TEXTO_DUMP nao
@@ -2592,9 +2592,9 @@ int trakt_perfil(PerfilDados *d) {
       bm=strstr(p,"\"movie\""); bs=strstr(p,"\"show\""); be=strstr(p,"\"episode\"");
       obj=(bs&&bs<f)?bs:((bm&&bm<f)?bm:NULL); if(!obj){p=js_prox(f);continue;}
       fo=js_fim(strchr(obj,'{')); js_texto(obj,fo,"title",titulo,sizeof titulo); js_texto(obj,fo,"imdb",imdb,sizeof imdb);
-      runtime=(int)js_num(obj,fo,"runtime",0); perfilGenerosJson(d,obj,fo);
-      if(be&&be<f){const char *fe=js_fim(strchr(be,'{'));t=(int)js_num(be,fe,"season",0);e=(int)js_num(be,fe,"number",0);
-        {int re=(int)js_num(be,fe,"runtime",0);if(re>0)runtime=re;} d->episodios++;}
+      runtime=js_int(obj,fo,"runtime",0); perfilGenerosJson(d,obj,fo);
+      if(be&&be<f){const char *fe=js_fim(strchr(be,'{'));t=js_int(be,fe,"season",0);e=js_int(be,fe,"number",0);
+        {int re=js_int(be,fe,"runtime",0);if(re>0)runtime=re;} d->episodios++;}
       else d->filmes++;
       d->plays++; if (runtime > 0) d->minutos += runtime;
       { int y,m,day,h,mi,s;

@@ -467,8 +467,8 @@ int contalib_ler_vistos(const char *json) {
     if (!js_texto(p, f, "content_id", d->id, sizeof d->id)) continue;
     snprintf(d->tipo, sizeof d->tipo, "%s",
              tipoVistoLinha(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
-    d->temporada = (int)js_num(p, f, "season", 0.0);
-    d->episodio  = (int)js_num(p, f, "episode", 0.0);
+    d->temporada = js_int(p, f, "season", 0.0);
+    d->episodio  = js_int(p, f, "episode", 0.0);
     d->vistoMs   = instante(p, f, "watched_at");
     k++;
   }
