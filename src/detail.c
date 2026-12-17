@@ -2480,6 +2480,11 @@ static int carDesenhaFundo(void) {
 }
 
 int detail_aberto(void) { return aberto; }
+// Roteiro: andamento so na memoria do titulo aberto (cat_aplicar_progresso nao
+// grava arquivo nem conta). Prova o Hero e o Progresso do filme sem tocar.
+void detail_teste_progresso(double posSeg, double durSeg) {
+  if (aberto && idx >= 0) cat_aplicar_progresso(idx, posSeg, durSeg, 0, 0);
+}
 unsigned detail_ciclo(void) { return (aberto && !saindo) ? ciclo : 0u; }
 // Os modais do hero [spec] (reacao de hoje, confirmacao, ficha) poem o veu
 // sobre a pagina inteira: a ilha do relogio fica por baixo (ilha_coberta).
@@ -3940,6 +3945,19 @@ static void heroSpecConfirmacao(void) {
   else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
 }
 // Os minutos que faltam do ponto salvo; 0 sem ponto salvo ou sem duracao.
+// "1 h 32 min", "2 h", "45 min": a duracao corrida do filme (CF-01, CF-02).
+static void duracaoEspacada(int min, char *dst, size_t n) {
+  if (min >= 60 && min % 60) snprintf(dst, n, i18n("%d h %d min"), min / 60, min % 60);
+  else if (min >= 60) snprintf(dst, n, i18n("%d h"), min / 60);
+  else snprintf(dst, n, i18n("%d min"), min);
+}
+// Duracao do filme em minutos: a ficha do TMDB, senao a do catalogo.
+static int filmeMinTotal(void) {
+  char ano[32], dur[64];
+  if (extras_ficha_duracao() > 0) return extras_ficha_duracao();
+  partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+  return minutosDe(dur);
+}
 static int heroSpecRestanteMin(void) {
   const CatItem *ci = cat_item(idx);
   int pct = heroSpecRetomadaPct(NULL, NULL), min = 0;
@@ -7429,6 +7447,11 @@ static void heroSpec(float a, float desloc) {
     }
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
+  if (!ehSerie() && estiloVitrine() && filmeMinTotal() > 0) {   // CF-01: "2017 · 2 h 44 min"
+    char q[32];
+    duracaoEspacada(filmeMinTotal(), q, sizeof q);
+    snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
+  }
   d.meta = meta;
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
@@ -7499,6 +7522,15 @@ static void heroSpec(float a, float desloc) {
       snprintf(prog, sizeof prog, "%s", kick);
       if (rm >= 60) snprintf(dir, sizeof dir, i18n("%dh%02d restantes"), rm / 60, rm % 60);
       else snprintf(dir, sizeof dir, i18n("%d min restantes"), rm);
+      // Filme (CF-01): "Parou em 1 h 32 min" e "1 h 12 min restantes".
+      if (!ehSerie() && filmeMinTotal() > 0) {
+        char q[32];
+        int vis = filmeMinTotal() - rm;
+        duracaoEspacada(vis > 0 ? vis : 0, q, sizeof q);
+        snprintf(prog, sizeof prog, i18n("Parou em %s"), q);
+        duracaoEspacada(rm, q, sizeof q);
+        snprintf(dir, sizeof dir, i18n("%s restantes"), q);
+      }
       d.progressoDir = dir;
     } }
   d.progresso = prog;

@@ -18,7 +18,17 @@ seções no topo, ações em vidro. Código: `src/cinemab.inc` (incluído por `d
 | CB-7 Ações do Hero e menu «…» | feito | Hero (CB-19/20): as ações e a etiqueta já vinham do CB-1; entra o crescimento de `$focus-scale` no botão em foco (M-11), pelo centro, sem empurrar a linha (reduzido: só cor). Menu «…» (CB-21/22, M-12) em `detmais.c` com `detmais_estilo_cb`: caixa de 520 presa embaixo à esquerda no «…», sobe até o cabeçalho (y 67, dez linhas; o resto rola), linhas de 28/600 com ícone 28, «›» em Fontes e Estilo da página (com o estilo atual), divisores entre os grupos, foco `$accent-title` que desliza (`$motion-focus-k`), linhas em cascata (`$motion-stagger-ms`) depois de a caixa assentar; Voltar tira as linhas e a caixa volta ao «…». Linhas e condições continuam as do `detmais.c` |
 | CB-8 Carrossel da Dinâmica | feito | Aberto de uma fileira da Home Dinâmica no estilo Vitrine, o cartão do carrossel já é o Hero do Cinema B (CB-23): a coluna senta 82 à direita e 64 acima, dentro da janela, e segue a tira de títulos e a mola do texto (`heroDx`, `carTxt`, `CAR_MOLA_PAG`). ← → nas seis ações; passando da ponta, o título vizinho da fileira. ↓ estica o cartão até o Hero (CB-24, M-13) e só o ↓ seguinte abre Episódios; a dica «⌄ Episódios» entra de 60 % da janela em diante. Voltar: Hero → cartão → fileira, pelo mesmo caminho |
 | CB-9 Movimento | feito | Conferidas as réguas M-01 a M-13 contra o código. Faltavam duas, agora feitas: M-03 Avaliações (fontes em cascata `$motion-stagger-lg-ms`, a média conta de 0 até o valor entre 0,7 s e 1,6 s, as barras Crítica/Público crescem com `anim_mola2` depois de 1,5 s; reduzido = só opacidade) e M-04 Elenco (o retrato da fila viaja e cresce até o foco pela posição animada `cbElPos` com `$motion-glide-w`, o que sai desliza à esquerda e apaga, a fila apaga 1 · 0,85 · 0,6; texto antigo sai em `$motion-exit-ms`, o novo entra a partir de 0,4 s subindo `$motion-enter-dy`). Corrigido: a sacudida de borda (← → no fim) andava na vertical; agora é horizontal. Provado na Severance: média 83 → 87 com barras; retrato de Britt Lower a meio caminho com o texto entrando. As demais (M-01, M-02, M-05 a M-13) já tinham entrado nos lotes CB-2 a CB-8. |
-| CB-10..14 Filme | esperam decisões 21–24/27 do dono | |
+| CB-10 Filme · seções | a fazer | |
+| CB-11 Ficha da pessoa | a fazer | |
+| CB-12 Lista da saga e Mais como este | a fazer | |
+| CB-13 Estúdios, canal e grade | a fazer | |
+| CB-14 Movimento · filme e ficha | a fazer | |
+
+Decisões do dono (17/12/2026): 21 o estudo de filme vale como aprovado (CF-01 a CF-21);
+22 «Mais como este» da série fica pendurado no Elenco (CS-07), sem seção nova; 23 CS-08
+substitui CB-16 (canal e produtoras focáveis, foco de entrada no canal); 24 o filtro
+Papel também filtra a régua da História; 27 o cartaz voa do leque até a linha da lista
+da saga (L2jolW).
 
 ## Fundos das seções
 

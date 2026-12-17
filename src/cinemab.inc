@@ -852,34 +852,13 @@ static void cbProgFundo(float divisa, float a) {
   gfx_arte_cover_pb(arte, tex, tex_aspecto(u), 0.0f, 0, 0.0f, a);
   gfx_sem_recorte();
 }
-static const CbDeg CB_V_PROG2 = { 7, { 0, .2f, .54f, .72f, .84f, .95f, 1 },
-                                  { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
-static const CbDeg CB_B_PROG  = { 3, { 0, .5f, 1 }, { CB_S00, CB_S65, CB_S90 } };
-static void cbProgresso(float a) {
-  static CbProg p;
-  static float segX[CB_PR_MAX], segW[CB_PR_MAX];
-  float mx, ar, ag, ab;
-  int i;
-  char s1[64], s2[96];
-  cbProgDados(&p);
-  if (p.n < 1) return;
-  mx = cbProgX(&p, segX, segW);
-  ajustes_acento(&ar, &ag, &ab);
-  cbProgFundo(mx, a);
-  cbDegrade(&CB_V_PROG2, 0, a);
-  cbDegradeBase(&CB_B_PROG, a);
-  // Divisa "voce esta aqui".
-  { float pos[3] = { 0.0f, 0.3f, 1.0f };
-    unsigned cor[3] = { cbAlfa(NV_C_GLASS_FG_32, a), cbAlfa(NV_C_GLASS_FG, a), cbAlfa(NV_C_GLASS_FG, a) };
-    gfx_degrade((GfxRect){ mx - 2.0f, 132.0f, 4.0f, 802.0f }, 0.0f, 0, 3, pos, cor); }
-  // Os numeros: visto a esquerda da divisa, o que falta a direita.
-  { int pct = p.total > 0 ? (p.vistoMin * 100 + p.total / 2) / p.total : 0;
-    int falta = p.total - p.vistoMin;
+// Os numeros: visto a esquerda da divisa, o que falta a direita (serie e filme).
+static void cbProgNumeros(float mx, int pct, int falta, const char *s1, const char *s2, float a) {
+  {
     char num[16], h[16], m[16];
     float wJa, wFa, xJa, xFa, wl;
     snprintf(num, sizeof num, "%d", pct);
     wJa = cbTextoLarg(TXT_CB_144F, num) + 4.0f + cbTextoLarg(TXT_CB_80B, "%");
-    snprintf(s1, sizeof s1, "%s", i18n("da série assistida"));
     wl = cbTextoLarg(TXT_CB_28M, s1);
     if (wl > wJa) wJa = wl;
     if (falta < 0) falta = 0;
@@ -887,8 +866,6 @@ static void cbProgresso(float a) {
     snprintf(m, sizeof m, falta >= 60 ? "%02d" : "%d", falta % 60);
     wFa = (falta >= 60 ? cbTextoLarg(TXT_CB_144B, h) + 2.0f + cbTextoLarg(TXT_CB_80B, "h") + 2.0f : 0.0f) +
           cbTextoLarg(TXT_CB_144B, m) + (falta >= 60 ? 0.0f : 4.0f + cbTextoLarg(TXT_CB_80B, "min"));
-    snprintf(s2, sizeof s2, p.faltaEp == 1 ? i18n("para terminar   ·   %d episódio") : i18n("para terminar   ·   %d episódios"),
-             p.faltaEp);
     wl = cbTextoLarg(TXT_CB_28M, s2);
     if (wl > wFa) wFa = wl;
     xJa = mx - 36.0f;
@@ -911,6 +888,96 @@ static void cbProgresso(float a) {
         cbTexto(TXT_CB_80B, "min", NV_C_GLASS_FG_88, x, CB_PR_NUM_Y + 55.0f, a);
       }
       cbTexto(TXT_CB_28M, s2, NV_C_GLASS_FG, xFa, CB_PR_LEG_Y, a); } }
+}
+static const CbDeg CB_V_PROG2 = { 7, { 0, .2f, .54f, .72f, .84f, .95f, 1 },
+                                  { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
+static const CbDeg CB_B_PROG  = { 3, { 0, .5f, 1 }, { CB_S00, CB_S65, CB_S90 } };
+// Filme (CF-02 IiIUs): trilho unico do tempo do filme, sem segmentos. A
+// esquerda "Voce parou em" com o ponto, a duracao e a hora de terminar.
+static void cbProgFilme(float a) {
+  const CatItem *ci = cat_item(idx);
+  int total = filmeMinTotal(), resta, visto, pct;
+  float mx, ar, ag, ab;
+  char s1[96], s2[96], tmp[48];
+  if (!ci || total <= 0 || ci->progresso <= 0) return;
+  pct = ci->progresso > 100 ? 100 : ci->progresso;
+  resta = ci->restanteMin > 0 ? ci->restanteMin : (total * (100 - pct) + 99) / 100;
+  if (resta > total) resta = total;
+  visto = total - resta;
+  pct = (visto * 100 + total / 2) / total;
+  mx = 120.0f + 1680.0f * (float)visto / (float)total;
+  ajustes_acento(&ar, &ag, &ab);
+  cbProgFundo(mx, a);
+  cbDegrade(&CB_V_PROG2, 0, a);
+  cbDegradeBase(&CB_B_PROG, a);
+  { float pos[3] = { 0.0f, 0.3f, 1.0f };
+    unsigned cor[3] = { cbAlfa(NV_C_GLASS_FG_32, a), cbAlfa(NV_C_GLASS_FG, a), cbAlfa(NV_C_GLASS_FG, a) };
+    gfx_degrade((GfxRect){ mx - 2.0f, 132.0f, 4.0f, 802.0f }, 0.0f, 0, 3, pos, cor); }
+  cbProgNumeros(mx, pct, resta, i18n("do filme assistido"), i18n("para terminar"), a);
+  // Onde parou.
+  cbTexto(TXT_CB_28M, i18n("Você parou em"), NV_C_GLASS_FG_88, 120.0f, 665.0f, a);
+  duracaoEspacada(visto, tmp, sizeof tmp);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, tmp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
+    txt_desenhar_alpha(l, 120.0f, 706.0f, a); }
+  { char dur[48], h[16], fim[64];
+    time_t t2 = time(NULL) + (time_t)resta * 60;
+    struct tm lf;
+    float x = 158.0f;
+    localtime_r(&t2, &lf);
+    hora_tela(h, sizeof h, &lf);
+    duracaoEspacada(total, dur, sizeof dur);
+    snprintf(s1, sizeof s1, i18n("de %s"), dur);
+    snprintf(fim, sizeof fim, i18n("termina \xc3\xa0s %s"), h);
+    cbIcone("aj_clock", 120.0f, 795.0f, 30.0f, NV_C_GLASS_FG, a);
+    x += cbTexto(TXT_CB_28M, s1, NV_C_GLASS_FG, x, 795.0f, a);
+    x += cbSep(TXT_CB_28M, x, 795.0f, a);
+    cbTexto(TXT_CB_28M, fim, NV_C_GLASS_FG, x, 795.0f, a); }
+  // A regua: assistido e duracao total.
+  duracaoEspacada(visto, tmp, sizeof tmp);
+  snprintf(s2, sizeof s2, i18n("%s assistidos"), tmp);
+  cbTexto(TXT_CB_26B, s2, NV_C_GLASS_FG, 120.0f, CB_PR_ROT_Y, a);
+  { char dur[32];
+    float x;
+    cbDuracao(total, dur, sizeof dur);
+    x = 1800.0f - cbTextoLarg(TXT_CB_26M, dur) - 36.0f;
+    cbIcone("aj_clock", x, CB_PR_ROT_Y + 1.0f, 28.0f, NV_C_GLASS_FG_66, a);
+    cbTexto(TXT_CB_26M, dur, NV_C_GLASS_FG_88, x + 36.0f, CB_PR_ROT_Y, a);
+    x -= 41.0f;   // o separador " · " ocupa o vao
+    { float w = cbTextoLarg(TXT_CB_26M, i18n("Duração total"));
+      cbTexto(TXT_CB_26M, i18n("Duração total"), NV_C_GLASS_FG_88, x - w, CB_PR_ROT_Y, a);
+      cbSep(TXT_CB_26M, x, CB_PR_ROT_Y, a); } }
+  { GfxRect tr = { 120.0f, CB_PR_REGUA_Y, 1680.0f, 8.0f }, fe = tr;
+    gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+    fe.w = mx - 120.0f;
+    if (fe.w > 0.5f) gfx_cor(fe, 0.5f, ar, ag, ab, a);
+    { GfxRect mk = { mx - 12.0f, CB_PR_REGUA_Y - 8.0f, 24.0f, 24.0f };
+      gfx_sombra_caixa(mk, 12.0f, 0.0f, 4.0f, 12.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
+      gfx_cor(mk, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a); } }
+}
+static void cbProgresso(float a) {
+  static CbProg p;
+  static float segX[CB_PR_MAX], segW[CB_PR_MAX];
+  float mx, ar, ag, ab;
+  int i;
+  char s1[64], s2[96];
+  if (!ehSerie()) { cbProgFilme(a); return; }
+  cbProgDados(&p);
+  if (p.n < 1) return;
+  mx = cbProgX(&p, segX, segW);
+  ajustes_acento(&ar, &ag, &ab);
+  cbProgFundo(mx, a);
+  cbDegrade(&CB_V_PROG2, 0, a);
+  cbDegradeBase(&CB_B_PROG, a);
+  // Divisa "voce esta aqui".
+  { float pos[3] = { 0.0f, 0.3f, 1.0f };
+    unsigned cor[3] = { cbAlfa(NV_C_GLASS_FG_32, a), cbAlfa(NV_C_GLASS_FG, a), cbAlfa(NV_C_GLASS_FG, a) };
+    gfx_degrade((GfxRect){ mx - 2.0f, 132.0f, 4.0f, 802.0f }, 0.0f, 0, 3, pos, cor); }
+  // Os numeros: visto a esquerda da divisa, o que falta a direita.
+  { int pct = p.total > 0 ? (p.vistoMin * 100 + p.total / 2) / p.total : 0;
+    snprintf(s1, sizeof s1, "%s", i18n("da série assistida"));
+    snprintf(s2, sizeof s2, p.faltaEp == 1 ? i18n("para terminar   ·   %d episódio") : i18n("para terminar   ·   %d episódios"),
+             p.faltaEp);
+    cbProgNumeros(mx, pct, p.total - p.vistoMin, s1, s2, a); }
   // Onde parou.
   if (p.atual >= 0) {
     const CatEp *e = cat_episodio(idx, p.abs[p.atual]);
