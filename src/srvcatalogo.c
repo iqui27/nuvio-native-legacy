@@ -32,7 +32,10 @@ static void srvDupInserir(unsigned short *slots, int cap, const CatItem *v, int 
   slots[slot] = (unsigned short)(i + 1);
 }
 
-int srvcatalogo_compactar_novos(CatItem *items, int n) {
+typedef void (*SrvExistenteFn)(int indice, const CatItem *entrada);
+
+static int srvCompactarNovoEx(CatItem *items, int n, int filtrarMeta,
+                              SrvExistenteFn existenteFn) {
   const char **ids;
   unsigned short *slots = NULL;
   int *existentes;
@@ -57,9 +60,15 @@ int srvcatalogo_compactar_novos(CatItem *items, int n) {
   }
 
   for (int i = 0; i < n; i++) {
-    int existente = existentes ? existentes[i] : cat_indice_por_imdb(items[i].imdb);
-    int dup = 0;
-    if (existente >= 0) continue;
+    int existente, dup = 0;
+    if (filtrarMeta &&
+        (!items[i].imdb[0] || !strcmp(items[i].tipo, "group") || !strcmp(items[i].tipo, "list")))
+      continue;
+    existente = existentes ? existentes[i] : cat_indice_por_imdb(items[i].imdb);
+    if (existente >= 0) {
+      if (existenteFn) existenteFn(existente, &items[i]);
+      continue;
+    }
     if (slots) dup = srvDupAchar(slots, cap, items, items[i].imdb) >= 0;
     else {
       for (int j = 0; j < w; j++)
@@ -73,4 +82,24 @@ int srvcatalogo_compactar_novos(CatItem *items, int n) {
   free(slots);
   free(existentes);
   return w;
+}
+
+int srvcatalogo_compactar_novos(CatItem *items, int n) {
+  return srvCompactarNovoEx(items, n, 0, NULL);
+}
+
+// Mesma regra de atualizacao que a mescla da Biblioteca fazia item a item:
+// o progresso do servidor so substitui o catalogo quando a retomada e mais nova.
+static void srvBibliotecaExistente(int existing, const CatItem *item) {
+  const CatItem *old = cat_item(existing);
+  if (old && item->retomadoMs > old->retomadoMs) {
+    CatItem updated = *old;
+    updated.retomadoMs = item->retomadoMs;
+    updated.progresso = item->progresso;
+    cat_atualizar_item(existing, &updated);
+  }
+}
+
+int srvcatalogo_mesclar_biblioteca(CatItem *items, int n) {
+  return srvCompactarNovoEx(items, n, 1, srvBibliotecaExistente);
 }

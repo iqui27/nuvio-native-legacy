@@ -1422,21 +1422,8 @@ void srvsetup_ligar_biblioteca(void) {
   libraryProviderCounts[0] = plex_indice_n(); libraryProviderCounts[1] = jellyfin_indice_n(); libraryProviderCounts[2] = emby_indice_n();
   CatItem *items = calloc(SRV_ITENS_MAX, sizeof *items);
   if (!items) return;
-  int n = servidores_catalogo_copiar(items, SRV_ITENS_MAX), w = 0;
-  for (int i = 0; i < n; i++) {
-    if (!items[i].imdb[0] || !strcmp(items[i].tipo, "group") || !strcmp(items[i].tipo, "list")) continue;
-    int existing = cat_indice_por_imdb(items[i].imdb);
-    if (existing >= 0) {
-      const CatItem *old = cat_item(existing);
-      if (old && items[i].retomadoMs > old->retomadoMs) {
-        CatItem updated = *old; updated.retomadoMs = items[i].retomadoMs;
-        updated.progresso = items[i].progresso; cat_atualizar_item(existing, &updated);
-      }
-      continue;
-    }
-    int j; for (j = 0; j < w && strcmp(items[j].imdb, items[i].imdb); j++) {}
-    if (j == w) items[w++] = items[i];
-  }
+  int n = servidores_catalogo_copiar(items, SRV_ITENS_MAX), w;
+  w = srvcatalogo_mesclar_biblioteca(items, n);
   if (w) cat_acrescentar_lote(items, w, NULL);
   free(items);
   biblioteca_alternar_lista(-1);
