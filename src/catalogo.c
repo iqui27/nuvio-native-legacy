@@ -3352,53 +3352,197 @@ int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
   return qtd;
 }
 
+// Indice temporario por IMDb exato para a mescla das listas da conta. O
+// caminho antigo relia o catalogo inteiro para cada um dos ate 400 itens do
+// Trakt; como CatItem passa de 15 KB, cada varredura cruzava dezenas de MB no
+// cache. A tabela guarda so inteiros de 16 bits e some antes da copia grande.
+// Sem ela, o percurso linear original continua disponivel.
+#define CAT_EXATO_VAZIO UINT16_MAX
+typedef struct {
+  uint16_t *mem, *head, *next;
+  int nBaldes, cap;
+} CatExatoIndice;
+
+static unsigned catExatoHash(const char *s) {
+  unsigned h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+
+static int catExatoMontar(CatExatoIndice *ix, int cap) {
+  size_t bytes;
+  int b = 16;
+  memset(ix, 0, sizeof *ix);
+  if (cap < 1 || cap >= CAT_EXATO_VAZIO) return 0;
+  while (b < cap * 2 && b < 16384) b *= 2;
+  bytes = (size_t)b * sizeof(uint16_t) + (size_t)cap * sizeof(uint16_t);
+  ix->mem = malloc(bytes);
+  if (!ix->mem) return 0;
+  ix->nBaldes = b;
+  ix->cap = cap;
+  ix->head = ix->mem;
+  ix->next = ix->mem + b;
+  memset(ix->head, 0xff, (size_t)b * sizeof(uint16_t));
+  return 1;
+}
+
+static void catExatoLimpar(CatExatoIndice *ix) {
+  memset(ix->head, 0xff, (size_t)ix->nBaldes * sizeof(uint16_t));
+}
+
+static void catExatoInserir(CatExatoIndice *ix, int pos, const char *id) {
+  unsigned b;
+  if (!ix->mem || pos < 0 || pos >= ix->cap || !id[0]) return;
+  b = catExatoHash(id) & (unsigned)(ix->nBaldes - 1);
+  ix->next[pos] = ix->head[b];
+  ix->head[b] = (uint16_t)pos;
+}
+
+static void catExatoPopular(CatExatoIndice *ix, const CatItem *v, int n) {
+  int i;
+  catExatoLimpar(ix);
+  for (i = n - 1; i >= 0; i--)
+    if (v[i].imdb[0]) catExatoInserir(ix, i, v[i].imdb);
+}
+
+static void catExatoLibertar(CatExatoIndice *ix) {
+  free(ix->mem);
+  memset(ix, 0, sizeof *ix);
+}
+
+static int catExatoExiste(const CatExatoIndice *ix, const CatItem *v,
+                          const char *id, int limite) {
+  uint16_t p;
+  unsigned b = catExatoHash(id) & (unsigned)(ix->nBaldes - 1);
+  for (p = ix->head[b]; p != CAT_EXATO_VAZIO; p = ix->next[p])
+    if ((int)p < limite && !strcmp(v[p].imdb, id)) return 1;
+  return 0;
+}
+
+static int catMesclaCobre(const CatItem *c, const CatItem *v) {
+  return (!v->naLista || c->naLista) &&
+         (v->fontes & ~c->fontes) == 0 &&
+         (c->listaFontes & v->listaFontes) == v->listaFontes &&
+         (!v->naColecao || c->naColecao);
+}
+
+static int catMesclaCoberta(const CatExatoIndice *ix, const CatItem *v,
+                            const CatItem *quer) {
+  uint16_t p;
+  unsigned b = catExatoHash(quer->imdb) & (unsigned)(ix->nBaldes - 1);
+  for (p = ix->head[b]; p != CAT_EXATO_VAZIO; p = ix->next[p])
+    if (!strcmp(v[p].imdb, quer->imdb) && catMesclaCobre(&v[p], quer)) return 1;
+  return 0;
+}
+
+static int catMesclaMarcar(CatItem *v, const CatExatoIndice *ix,
+                           const CatItem *quer) {
+  uint16_t p;
+  int achou = 0;
+  unsigned b = catExatoHash(quer->imdb) & (unsigned)(ix->nBaldes - 1);
+  for (p = ix->head[b]; p != CAT_EXATO_VAZIO; p = ix->next[p]) {
+    if (strcmp(v[p].imdb, quer->imdb)) continue;
+    if (quer->naLista)   v[p].naLista = 1;
+    v[p].fontes |= quer->fontes;
+    v[p].listaFontes |= quer->listaFontes;
+    if (quer->naColecao) v[p].naColecao = 1;
+    achou = 1;
+  }
+  return achou;
+}
+
 // Ver catalogo.h. Mesma troca de bloco de cat_acrescentar_lote (acrescenta no
 // FIM, janelas continuam valendo, `n` nao zera), feita inteira sob pubTrava:
 // quem chama e o fio da descoberta, e o de "Continuar assistindo" pode estar
 // trocando o bloco ao mesmo tempo.
 int cat_mesclar_listas(const CatItem *v, int qtd) {
-  CatItem *novo;
-  int m, k, i, marcados = 0, novos = 0;
+  CatItem *novo = NULL;
+  CatExatoIndice ixCat, ixIn;
+  int m = 0, k, i, marcados = 0, novos = 0;
   if (!v || qtd < 1) return 0;
   catTravar();
-  // NADA MUDA, NADA SE COPIA. E o caso comum da volta silenciosa (a mesma
-  // lista de cinco minutos atras): cada troca de bloco copia o catalogo
-  // inteiro, e o CatItem passa de 15 KB.
-  { int falta = 0;
-    for (k = 0; k < qtd && !falta; k++) {
-      int achou = 0;
+  memset(&ixCat, 0, sizeof ixCat);
+  memset(&ixIn, 0, sizeof ixIn);
+  if (catExatoMontar(&ixCat, n + qtd) && catExatoMontar(&ixIn, qtd)) {
+    int falta = 0, previstos = 0;
+    catExatoPopular(&ixCat, itens, n);
+    for (k = 0; k < qtd; k++) {
+      int existe;
       if (!v[k].imdb[0]) continue;
-      for (i = 0; i < n && !achou; i++)
-        if (!strcmp(itens[i].imdb, v[k].imdb) &&
-            (!v[k].naLista || itens[i].naLista) &&
-            (v[k].fontes & ~itens[i].fontes) == 0 &&
-            (itens[i].listaFontes & v[k].listaFontes) == v[k].listaFontes &&
-            (!v[k].naColecao || itens[i].naColecao)) achou = 1;
-      if (!achou) falta = 1;
+      if (!catMesclaCoberta(&ixCat, itens, &v[k])) falta = 1;
+      existe = catExatoExiste(&ixCat, itens, v[k].imdb, n) ||
+               catExatoExiste(&ixIn, v, v[k].imdb, qtd);
+      if (!existe && n + previstos < CAT_MAX) {
+        catExatoInserir(&ixIn, k, v[k].imdb);
+        previstos++;
+      }
     }
-    if (!falta) { pthread_mutex_unlock(&pubTrava); return 0; } }
-  novo = malloc(sizeof(CatItem) * (size_t)(n + qtd > 0 ? n + qtd : 1));
-  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
-  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
-  m = n;
-  for (k = 0; k < qtd; k++) {
-    int achou = 0;
-    if (!v[k].imdb[0]) continue;
-    for (i = 0; i < m; i++) {
-      if (strcmp(novo[i].imdb, v[k].imdb)) continue;
-      if (v[k].naLista)   novo[i].naLista = 1;
-      novo[i].fontes |= v[k].fontes;
-      novo[i].listaFontes |= v[k].listaFontes;
-      if (v[k].naColecao) novo[i].naColecao = 1;
-      achou = 1;
+    catExatoLibertar(&ixIn);
+    if (!falta) {
+      catExatoLibertar(&ixCat);
+      pthread_mutex_unlock(&pubTrava);
+      return 0;
     }
-    if (achou) { marcados++; continue; }
-    if (m >= CAT_MAX) continue;
-    novo[m] = v[k];
-    if (v[k].poster[0])   arte_reserva_registrar(v[k].poster,   v[k].imdb, 1);
-    if (v[k].backdrop[0]) arte_reserva_registrar(v[k].backdrop, v[k].imdb, 0);
-    m++; novos++;
+    // O lote antigo reservava n + qtd CatItems mesmo quando so uma bandeira
+    // mudava. `previstos` e o numero exato de entradas novas, descontando
+    // duplicatas dentro da propria resposta; a copia publicada e identica.
+    novo = malloc(sizeof(CatItem) * (size_t)(n + previstos > 0 ? n + previstos : 1));
+    if (novo) {
+      if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+      m = n;
+      catExatoPopular(&ixCat, novo, n);
+      for (k = 0; k < qtd; k++) {
+        int achou;
+        if (!v[k].imdb[0]) continue;
+        achou = catMesclaMarcar(novo, &ixCat, &v[k]);
+        if (achou) { marcados++; continue; }
+        if (m >= CAT_MAX) continue;
+        novo[m] = v[k];
+        catExatoInserir(&ixCat, m, novo[m].imdb);
+        if (v[k].poster[0])   arte_reserva_registrar(v[k].poster,   v[k].imdb, 1);
+        if (v[k].backdrop[0]) arte_reserva_registrar(v[k].backdrop, v[k].imdb, 0);
+        m++; novos++;
+      }
+    }
+    catExatoLibertar(&ixCat);
+  } else {
+    catExatoLibertar(&ixCat);
+    catExatoLibertar(&ixIn);
+    // Fallback de memoria: exatamente o percurso linear anterior.
+    { int falta = 0;
+      for (k = 0; k < qtd && !falta; k++) {
+        int achou = 0;
+        if (!v[k].imdb[0]) continue;
+        for (i = 0; i < n && !achou; i++)
+          if (!strcmp(itens[i].imdb, v[k].imdb) && catMesclaCobre(&itens[i], &v[k])) achou = 1;
+        if (!achou) falta = 1;
+      }
+      if (!falta) { pthread_mutex_unlock(&pubTrava); return 0; } }
+    novo = malloc(sizeof(CatItem) * (size_t)(n + qtd > 0 ? n + qtd : 1));
+    if (novo) {
+      if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+      m = n;
+      for (k = 0; k < qtd; k++) {
+        int achou = 0;
+        if (!v[k].imdb[0]) continue;
+        for (i = 0; i < m; i++) {
+          if (strcmp(novo[i].imdb, v[k].imdb)) continue;
+          if (v[k].naLista)   novo[i].naLista = 1;
+          novo[i].fontes |= v[k].fontes;
+          novo[i].listaFontes |= v[k].listaFontes;
+          if (v[k].naColecao) novo[i].naColecao = 1;
+          achou = 1;
+        }
+        if (achou) { marcados++; continue; }
+        if (m >= CAT_MAX) continue;
+        novo[m] = v[k];
+        if (v[k].poster[0])   arte_reserva_registrar(v[k].poster,   v[k].imdb, 1);
+        if (v[k].backdrop[0]) arte_reserva_registrar(v[k].backdrop, v[k].imdb, 0);
+        m++; novos++;
+      }
+    }
   }
+  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
   nAlocado = m;
