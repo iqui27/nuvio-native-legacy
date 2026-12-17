@@ -293,6 +293,8 @@ typedef enum {
   TXT_CB_80M,       // fala em destaque em Citacoes (CB-15)               80/500
   TXT_CB_144B,      // numero grande do Progresso ("5h51")                144/700
   TXT_CB_144F,      // percentual do Progresso ("65"), numeral fino       144/100
+  TXT_CB_22B,       // rotulos da regua da carreira ($txt-label)          22/600
+  TXT_CB_28S,       // Seguir e Cacar no cabecalho da pessoa              28/600
   TXT_NFONTES
 } TxtEstilo;
 
