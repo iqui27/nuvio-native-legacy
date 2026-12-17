@@ -7722,7 +7722,17 @@ static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, s
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
   locChave(chave, sizeof chave, tipo, id);
-  return locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok;
+  if (locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok)
+    return 1;
+  // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
+  // locChaveDoItem, mas a ficha pode ter provado filme e gravado sob movie.
+  // So esse caso procura o outro tipo: em movie/series exatos uma traducao do
+  // tipo oposto seria outro titulo com o mesmo IMDb, nao uma boa reserva.
+  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series")) {
+    locChave(chave, sizeof chave, "movie", id);
+    return locLerEx(chave, tit, nt, sin, ns, logo, nl, fundo, nf, &ok, 1) && ok;
+  }
+  return 0;
 }
 static int aplicarLocItem(CatItem *c) {
   char tit[160], sin[900], logo[512], fundo[512];

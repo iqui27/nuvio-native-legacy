@@ -126,6 +126,38 @@ int main(void) {
   assert(!strcmp(cat_item(0)->sinopse, "وصف الإضافة."));
   puts("ok  ficha localizada do addon tambem sobrevive ao reinicio");
 
+  // Tipo incerto ("anime") que o /meta resolve como filme: a ficha grava com
+  // o tipo resolvido, mas o cache do catalogo do reinicio ainda tem "anime".
+  limparCacheMeta();
+  limparLoc();
+  fakeMetaExterno = 0;
+  addonMeta = 0;
+  addonResp = NULL;
+  desc_tmdb_definir("0123456789abcdef0123456789abcdef");
+  fakeTmdbBasico = 1;
+  fakeTmdbArte = 1;
+  cineSerie = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\","
+              "\"name\":\"Mushoku Tensei\",\"videos\":[]}}";
+  memset(&original, 0, sizeof original);
+  snprintf(original.imdb, sizeof original.imdb, "tt13293588");
+  snprintf(original.tipo, sizeof original.tipo, "anime");
+  snprintf(original.titulo, sizeof original.titulo, "My Way Home");
+  snprintf(original.sinopse, sizeof original.sinopse, "English uncertain plot.");
+  original.poster[0] = 'x';
+  cat_definir_tudo(&original, 1, NULL, 0);
+  abrir();
+  assert(pediu("/meta/series/tt13293588.json"));
+  assert(pediu("/meta/movie/tt13293588.json"));
+  assert(!strcmp(cat_item(0)->tipo, "movie"));
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
+  limparLoc();
+  nPedidos = 0;
+  cat_definir_tudo(&original, 1, NULL, 0);
+  assert(desc_localizar_catalogo_cache() == 1);
+  assert(nPedidos == 0);
+  assert(!strcmp(cat_item(0)->titulo, "فيلم الاختبار"));
+  puts("ok  tipo incerto resolvido como filme tambem sobrevive ao reinicio");
+
   puts("localizar_restart: PASS");
   desc_loc_apagar();
   rmdir(dir);
