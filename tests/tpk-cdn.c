@@ -315,6 +315,29 @@ int main(void) {
        k == 1 ? "HTTP prepare error never uses relay" : "non-prepare error never uses relay");
     video_parar();
   }
+  // TPK40: a direct HTTPS open that stays completely silent gets the same
+  // relay retry as a native prepare error. Track publication is proof the
+  // source answered, so it must not be relayed merely because Ready is slow.
+  hiddenHeader(); hiddenMkv = 1;
+  nAbriu = 0; video_definir_reconexao(1);
+  slowProbeMs = 700; slowProbe = 1;
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  unsigned silentGen = hostGen;
+  Uint32 silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 390) bombear(1);
+  nv_tpk_video_erro_geracao(silentGen, -1, 1);
+  bombear(5);
+  ok(nAbriu == 1 && !video_falhou(), "stale direct error during silent relay ignored");
+  esperarAbrir(2);
+  ok(nAbriu == 2 && strstr(ultUrl, "127.0.0.1"), "silent HTTPS open retries through relay");
+  video_parar(); slowProbeMs = 4500;
+  nAbriu = 0; video_definir_reconexao(1);
+  video_tocar("https://nexus.tb-cdn.st/direct");
+  nv_tpk_video_faixa(0, 0, "eng"); nv_tpk_video_faixas_fim(0, -1);
+  silentStart = SDL_GetTicks();
+  while (SDL_GetTicks() - silentStart < 500) bombear(1);
+  ok(nAbriu == 1 && !strstr(ultUrl, "127.0.0.1") && !video_falhou(), "published tracks prevent silent relay");
+  video_parar();
   hiddenMkv = 0; nAbriu = 0;
 #endif
 

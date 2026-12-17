@@ -70,6 +70,7 @@ static pthread_mutex_t hostTrava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned hostGer, hostErroGer;
 static atomic_uint hostProx;
 static int hostErroCod, hostErroPreparo;
+static Uint32 hostAberturaEm;
 // Sessao que o host ja assumiu. EV_FIM nao carrega geracao e o host so troca
 // de sessao dentro do hAbrir/hParar (sessao++ no Trocar, sob trocaTrava —
 // tizen-tpk/Video.cs): um EOF da sessao velha pode chegar na janela entre o
@@ -87,6 +88,8 @@ static void hostInvalidar(void) {
 static void hostAbrirGer(const char *url, const char *cab) {
   unsigned ger = atomic_fetch_add(&hostProx, 1) + 1;
   if (!ger) ger = atomic_fetch_add(&hostProx, 1) + 1;
+  hostAberturaEm = SDL_GetTicks();
+  if (!hostAberturaEm) hostAberturaEm = 1;
   pthread_mutex_lock(&hostTrava); hostGer = ger; hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
   atomic_store(&hostSessao, 0);
   if (hAbrirGer) hAbrirGer(url, cab, ger); else hAbrir(url, cab);
@@ -3356,6 +3359,27 @@ static void tpk45Vigiar(void) {
   tpk45_tick(cv.ativo, cv.ativo ? nomeModo(cv.modo) : NULL);
 }
 
+#ifndef TPK_RELAY_SILENCA_MS
+#define TPK_RELAY_SILENCA_MS 10000u
+#endif
+#ifdef NV_TPK40
+static int relayTlsPode(void) {
+  return ativo && !parado && reconPermitida && !queimado() && !cv.ativo && !emTrailer && !mf.ativo &&
+         !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
+         !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost");
+}
+static void relayTlsIniciar(void) {
+  mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
+  snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
+  snprintf(mfEspCab, sizeof mfEspCab, "%s", hostCab);
+  mkvfix_sondar_relay_tls(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL,
+                           cdn.arquivo ? cdn.usenet : 0, cdn.arquivo ? cdn.item : 0,
+                           cdn.arquivo ? cdn.file : 0);
+  hostInvalidar();
+  hostPararTroca();
+}
+#endif
+
 void video_bombear(void) {
   // EOS wins over late polling errors and pending network retries.
   if (terminou) {
@@ -3390,23 +3414,31 @@ void video_bombear(void) {
   pthread_mutex_unlock(&hostTrava);
   if (erroGer) {
 #ifdef NV_TPK40
-    if (erroPreparo && ativo && !parado && reconPermitida && !queimado() && !cv.ativo && !emTrailer && !mf.ativo &&
-        !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
-        !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost")) {
+    if (erroPreparo && relayTlsPode()) {
       // Este ramo desvia do EV_ERRO para tentar o relay TLS: a falha do
       // prepare conta uma vez aqui, com o codigo nativo da ErroGeracao.
       farolprod_erro(FP_TIZEN_TPK, NULL, erroCod, 0);
-      mf.relayTentou = 1; mf.sondou = 1; mf.esperando = mf.esperaFallback = 1; mf.esperaDesde = SDL_GetTicks();
-      snprintf(mfEspUrl, sizeof mfEspUrl, "%s", hostUrl);
-      snprintf(mfEspCab, sizeof mfEspCab, "%s", hostCab);
-      mkvfix_sondar_relay_tls(hostUrl, hostCab, strcmp(urlAtual, hostUrl) ? urlAtual : NULL,
-                               cdn.arquivo ? cdn.usenet : 0, cdn.arquivo ? cdn.item : 0,
-                               cdn.arquivo ? cdn.file : 0);
-      hostPararTroca();
+      relayTlsIniciar();
     } else
 #endif
       nv_tpk_video_evento(EV_ERRO, erroCod, 0);
   }
+#ifdef NV_TPK40
+  // Tizen 4 a vezes nao emite erro nenhum num HTTPS que o player nao consegue
+  // abrir; a fonte morre no prazo generico do app como "nao respondeu". Sem
+  // trilhas nem buffer depois de TPK_RELAY_SILENCA_MS, usa o mesmo relay TLS
+  // da falha de prepare, so na primeira abertura da fonte (quem ja tocou
+  // segue a reconexao propria). Trilha publicada ou buffer conta como resposta
+  // (a regra curta do app tambem) e segue esperando o player direto.
+  if (!erroGer && !reconErroPend && !reconIniciou && !recon.tentativa && relayTlsPode() && !pronto && !falhou &&
+      hostAberturaEm && SDL_GetTicks() - hostAberturaEm >= TPK_RELAY_SILENCA_MS &&
+      !faixasLidas && nAudio <= 0 && nLeg <= 0 && bufPct <= 0) {
+    printf("[video] tpk40: HTTPS silent for %u ms after open: trying the local TLS relay\n",
+           (unsigned)(SDL_GetTicks() - hostAberturaEm));
+    fflush(stdout);
+    relayTlsIniciar();
+  }
+#endif
   iniBombear();
   if (!queimado()) {
     mfBombear();
