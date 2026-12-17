@@ -4597,6 +4597,35 @@ void detail_acao_barra(int acao) {
 static int vitrinePtrFoco;
 static float vitrineDx;
 // Cinema B: o estilo Vitrine em secoes de tela inteira (cinema-b.md).
+// Abre o «ver tudo» da produtora/rede i (vertudo, fonte TMDB COMPANY ou
+// NETWORK). 1 quando abriu; sem id numerico nao ha o que pedir.
+static int abrirEstudio(int i) {
+  static ColFolder pasta;
+  static ColSource pastaFontes[COL_SOURCE_MAX];   // a pasta so aponta (#255)
+  long tmdbId = extras_estudio_tmdb(i);
+  if (tmdbId > 0) {
+    memset(&pasta, 0, sizeof pasta);
+    memset(pastaFontes, 0, sizeof pastaFontes);
+    pasta.sources = pastaFontes;
+    snprintf(pasta.title, sizeof pasta.title, "%s",
+             extras_estudio_nome(i));
+    snprintf(pasta.sources[0].prov, sizeof pasta.sources[0].prov, "tmdb");
+    snprintf(pasta.sources[0].tmdbTipo, sizeof pasta.sources[0].tmdbTipo,
+             "%s", extras_estudio_rede(i) ? "NETWORK" : "COMPANY");
+    pasta.sources[0].tmdbId = tmdbId;
+    snprintf(pasta.sources[0].midia, sizeof pasta.sources[0].midia,
+             "%s", ehSerie() ? "TV" : "MOVIE");
+    pasta.nSources = 1;
+    // Cinema B: a grade do estudio/canal (CF-20, CS-09) com o logo no topo.
+    vertudo_estilo_cb(estiloVitrine(), extras_estudio_logo(i));
+    vertudo_colecao(&pasta);
+    // Route/draw the existing browser above Detail until Back closes it.
+    // Parent focus and its scroll springs remain intact underneath.
+    studioBrowse = 1;
+    return 1;
+  }
+  return 0;
+}
 #include "cinemab.inc"
 int detail_cinema_b(void) { return cbAtivo(); }
 
@@ -5162,27 +5191,7 @@ static void detail_evento_(const SDL_Event *e) {
       //
       // vertudo_colecao guarda o PONTEIRO da pasta, nao uma copia — por isso a
       // struct e estatica e nao local.
-      static ColFolder pasta;
-      static ColSource pastaFontes[COL_SOURCE_MAX];   // a pasta so aponta (#255)
-      long tmdbId = extras_estudio_tmdb(foco.coluna);
-      if (tmdbId > 0) {
-        memset(&pasta, 0, sizeof pasta);
-        memset(pastaFontes, 0, sizeof pastaFontes);
-        pasta.sources = pastaFontes;
-        snprintf(pasta.title, sizeof pasta.title, "%s",
-                 extras_estudio_nome(foco.coluna));
-        snprintf(pasta.sources[0].prov, sizeof pasta.sources[0].prov, "tmdb");
-        snprintf(pasta.sources[0].tmdbTipo, sizeof pasta.sources[0].tmdbTipo,
-                 "%s", extras_estudio_rede(foco.coluna) ? "NETWORK" : "COMPANY");
-        pasta.sources[0].tmdbId = tmdbId;
-        snprintf(pasta.sources[0].midia, sizeof pasta.sources[0].midia,
-                 "%s", ehSerie() ? "TV" : "MOVIE");
-        pasta.nSources = 1;
-        vertudo_colecao(&pasta);
-        // Route/draw the existing browser above Detail until Back closes it.
-        // Parent focus and its scroll springs remain intact underneath.
-        studioBrowse = 1;
-      }
+      abrirEstudio(foco.coluna);
     } else if (foco.fileira == SEC_EPISODIOS) {
       // PRESSAO LONGA ABRE O MENU DE VISTO; o toque curto continua abrindo as
       // fontes, que e o que este card sempre fez.

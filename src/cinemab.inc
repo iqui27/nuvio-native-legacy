@@ -2554,10 +2554,48 @@ static void cbCitacoes(float a) {
 typedef struct { const char *rot; char val[96], fonte[48]; int canal; } CbDeLinha;
 static int   cbDeOrigem;
 static float cbDeOT = 10.0f, cbDeAfunda;
+// Canal e produtoras como placas de vidro focaveis (CF-19, CS-08): a rede
+// primeiro, depois as produtoras. cbDeFoco < cbDeNp e uma placa; == cbDeNp,
+// a capsula Origem dos dados.
+#define CB_DE_PL_MAX 24
+static int   cbDeFoco, cbDeNp, cbDePl[CB_DE_PL_MAX], cbDeUlt;
+static float cbDePlR[4], cbDePlRV[4], cbDePlA, cbDePlAfunda;
+static int   cbDeNomeDe = -1, cbDeNomeAnt = -1;
+static float cbDeNomeT = 1.0f;
+static int cbDeMontar(void) {
+  int i, n = extras_n_estudios(), np = 0, passo;
+  // Rede, produtoras com logo, produtoras so com o nome (as de texto fecham
+  // a fileira, como na prancha).
+  for (passo = 0; passo < 3; passo++)
+    for (i = 0; i < n && np < CB_DE_PL_MAX; i++) {
+      int rede = extras_estudio_rede(i) != 0, logo = extras_estudio_logo(i)[0] != 0;
+      if (passo == 0 ? rede : passo == 1 ? (!rede && logo) : (!rede && !logo)) cbDePl[np++] = i;
+    }
+  cbDeNp = np;
+  if (cbDeFoco > np) cbDeFoco = np;
+  if (cbDeUlt >= np) cbDeUlt = np ? np - 1 : 0;
+  return np;
+}
 static int cbDeTecla(SDL_Keycode k, int ok) {
-  (void)k;
+  cbDeMontar();
+  if (cbDeFoco < cbDeNp) {
+    if (k == SDLK_LEFT) { if (cbDeFoco > 0) { cbDeFoco--; cbDeUlt = cbDeFoco; return 1; } return 0; }
+    if (k == SDLK_RIGHT) { if (cbDeFoco + 1 < cbDeNp) { cbDeFoco++; cbDeUlt = cbDeFoco; return 1; } return 0; }
+    if (ok == 1) { cbDePlAfunda = 1.0f; return 1; }
+    if (ok == 2) { abrirEstudio(cbDePl[cbDeFoco]); return 1; }
+    return 0;
+  }
   if (ok == 1) { cbDeAfunda = 1.0f; return 1; }
   if (ok == 2) { cbDeOrigem = !cbDeOrigem; cbDeOT = 0.0f; return 1; }
+  return 0;
+}
+// ↑ ↓ dentro de Detalhes: ↓ das placas vai a Origem; ↑ da Origem volta a
+// placa de antes. Fora disso a tecla segue para o menu de secoes.
+static int cbDeVertical(int s, SDL_Keycode k) {
+  if (s != CB_DET) return 0;
+  cbDeMontar();
+  if (k == SDLK_DOWN && cbDeFoco < cbDeNp) { cbDeFoco = cbDeNp; return 1; }
+  if (k == SDLK_UP && cbDeFoco == cbDeNp && cbDeNp > 0) { cbDeFoco = cbDeUlt; return 1; }
   return 0;
 }
 static int cbDeRede(void) {
@@ -2638,7 +2676,7 @@ static int cbDeLinhas(CbDeLinha *l) {
     CB_DE_POE("Bilheteria", tmp, "TMDB");
     if (extras_n_colecao() > 1 && !extras_colecao_do_autor()) CB_DE_POE("Coleção", extras_colecao_nome(), "TMDB");
   }
-  if (serie && cbDeRede() >= 0) { CB_DE_POE("Canal", extras_estudio_nome(cbDeRede()), "TMDB"); if (n) l[n - 1].canal = 1; }
+  // O canal saiu da lista: e a primeira placa de Canal e produção (CS-08).
   #undef CB_DE_POE
   return n;
 }
@@ -2659,7 +2697,7 @@ static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMa
 }
 static void cbDetalhes(float a, float t) {
   CbDeLinha l[CB_DE_MAX];
-  int n = cbDeLinhas(l), i, ne = extras_n_estudios(), rede = cbDeRede(), item = 1, temProd = 0;
+  int n = cbDeLinhas(l), i, item = 1;
   float y = 249.0f, dy = anim_politica_reduzida ? 0.0f : NV_MOTION_ENTER_DY, ot, e;
   const char *rot;
   #define CB_DE_E(k) (anim_politica_reduzida ? anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f) \
@@ -2675,7 +2713,7 @@ static void cbDetalhes(float a, float t) {
     yy = y + (1.0f - e) * dy;
     cbTexto(TXT_CB_28R, i18n(l[i].rot), NV_C_GLASS_FG_62, 120.0f, yy + 3.0f, a * e);
     if (l[i].canal) {
-      const char *logo = extras_estudio_logo(rede);
+      const char *logo = extras_estudio_logo(cbDeRede());
       if (!cbDeMarca(logo, 456.0f, yy, 40.0f, 200.0f, a * e))
         cbTexto(TXT_CB_28B, l[i].val, NV_C_GLASS_FG, 456.0f, yy + 2.0f, a * e);
     } else {
@@ -2691,32 +2729,114 @@ static void cbDetalhes(float a, float t) {
     }
     y += l[i].canal ? 54.0f : 50.0f;
   }
-  // Producao: as marcas das produtoras (sem a rede), o nome quando nao ha logo.
-  for (i = 0; i < ne; i++) if (i != rede) temProd = 1;
-  if (temProd) {
-    float x = 120.0f;
+  // Canal e produção (CF-19, CS-08): rotulo, o nome e o total do item em
+  // foco, e as placas de vidro (logo, ou o nome quando nao ha logo) que
+  // quebram em 940. A placa de foco desliza entre elas (M-17).
+  cbDeMontar();
+  if (cbDeNp > 0) {
+    GfxRect pr[CB_DE_PL_MAX];
+    int temLogo[CB_DE_PL_MAX], k, ini = 0, nf = cbDeFoco < cbDeNp ? cbDeFoco : cbDeUlt;
+    float x = 120.0f, yl, ey;
+    const char *rotP = i18n(extras_estudio_rede(cbDePl[0]) ? "Canal e produção" : "Produção");
     e = CB_DE_E(item);
-    cbTexto(TXT_CB_28R, i18n("Produção"), NV_C_GLASS_FG_62, 120.0f, y + 12.0f + (1.0f - e) * dy, a * e);
-    for (i = 0; i < ne && x < 940.0f; i++) {
-      float w, yy = y + 60.0f + (1.0f - e) * dy;
-      if (i == rede) continue;
-      w = cbDeMarca(extras_estudio_logo(i), x, yy, 56.0f, 180.0f, a * e);
-      if (!w) {
-        const char *nm = extras_estudio_nome(i);
-        w = cbTextoLarg(TXT_CB_28B, nm);
-        if (x + w > 940.0f) break;
-        cbTexto(TXT_CB_28B, nm, NV_C_GLASS_FG, x, yy + 11.0f, a * e);
+    ey = (1.0f - e) * dy;
+    // Nome e total: o antigo sai e o novo entra em $motion-exit-ms.
+    if (nf != cbDeNomeDe) { cbDeNomeAnt = cbDeNomeDe; cbDeNomeDe = nf; cbDeNomeT = 0.0f; }
+    cbDeNomeT = anim_rampa(cbDeNomeT, 1.0f, cbDt, (float)NV_MOTION_EXIT_MS);
+    cbTexto(TXT_CB_28R, rotP, NV_C_GLASS_FG_62, 120.0f, y + 12.0f + ey, a * e);
+    { float nx = 120.0f + cbTextoLarg(TXT_CB_28R, rotP) + 22.0f;
+      int lado;
+      for (lado = 0; lado < 2; lado++) {
+        int j = lado ? cbDeNomeDe : cbDeNomeAnt;
+        float an = lado ? cbDeNomeT : 1.0f - cbDeNomeT;
+        char tot[64] = "";
+        if (j < 0 || j >= cbDeNp || an <= 0.002f) continue;
+        { int ei = cbDePl[j], tt = desc_estudio_total(extras_estudio_tmdb(ei), extras_estudio_rede(ei), ehSerie());
+          const char *nm = extras_estudio_nome(ei);
+          float w = cbTextoLarg(TXT_CB_28B, nm);
+          if (tt > 0) snprintf(tot, sizeof tot, i18n(tt == 1 ? "%d título" : "%d títulos"), tt);
+          cbTexto(TXT_CB_28B, nm, NV_C_GLASS_FG, nx, y + 12.0f + ey, a * e * an);
+          if (tot[0]) {
+            cbTexto(TXT_CB_28B, "\xc2\xb7", NV_C_GLASS_FG_88, nx + w + 18.0f, y + 12.0f + ey, a * e * an);
+            cbTexto(TXT_CB_28B, tot, NV_C_GLASS_FG, nx + w + 44.0f, y + 12.0f + ey, a * e * an);
+          } } } }
+    // Medida: placa de logo 100 de altura (logo ate 64 x 170, 16 de cada
+    // lado, minimo 96); placa de texto 64. Linha com logo tem 100.
+    yl = y + 57.0f;
+    for (k = 0; k < cbDeNp; k++) {
+      int ei = cbDePl[k];
+      const char *lg = extras_estudio_logo(ei);
+      GLuint t = lg && lg[0] && !tex_falhou(lg) ? tex_obter_larg(lg, 170.0f) : 0;
+      float w;
+      temLogo[k] = t != 0;
+      if (t) { float ap = tex_aspecto(lg), lw, lh = 64.0f;
+        if (ap <= 0.0f) ap = 3.0f;
+        lw = lh * ap; if (lw > 170.0f) lw = 170.0f;
+        w = lw + 32.0f; if (w < 96.0f) w = 96.0f; }
+      else w = cbTextoLarg(TXT_CB_28B, extras_estudio_nome(ei)) + 48.0f;
+      if (x > 120.0f && x + w > 940.0f) {
+        // fecha a linha: altura dela, e as placas de texto no meio
+        float hl = 64.0f; int q;
+        for (q = ini; q < k; q++) if (temLogo[q]) hl = 100.0f;
+        for (q = ini; q < k; q++) { pr[q].y = yl + (hl - pr[q].h) * 0.5f; }
+        yl += hl + 15.0f; x = 120.0f; ini = k;
       }
-      x += w + 28.0f;
+      pr[k] = (GfxRect){ x, 0.0f, w, temLogo[k] ? 100.0f : 64.0f };
+      x += w + 8.0f;
     }
-    y += 132.0f;
+    { float hl = 64.0f; int q;
+      for (q = ini; q < cbDeNp; q++) if (temLogo[q]) hl = 100.0f;
+      for (q = ini; q < cbDeNp; q++) pr[q].y = yl + (hl - pr[q].h) * 0.5f;
+      yl += hl; }
+    // Placa de foco: mola em x, y, w, h ($motion-glide-w); some na Origem.
+    { GfxRect f = pr[nf];
+      float alvo[4] = { f.x, f.y, f.w, f.h }, aa = cbDeFoco < cbDeNp ? 1.0f : 0.0f;
+      int c;
+      for (c = 0; c < 4; c++) {
+        if (anim_politica_reduzida || cbDePlR[2] <= 0.0f) { cbDePlR[c] = alvo[c]; cbDePlRV[c] = 0.0f; }
+        else cbDePlR[c] = anim_mola2(&cbDePlRV[c], cbDePlR[c], alvo[c], cbDt, NV_MOTION_GLIDE_W);
+      }
+      cbDePlA = anim_rampa(cbDePlA, aa, cbDt, (float)NV_MOTION_EXIT_MS); }
+    cbDePlAfunda = anim_rampa(cbDePlAfunda, 0.0f, cbDt, 160.0f);
+    { GfxRect rr[CB_DE_PL_MAX];
+      float ak_[CB_DE_PL_MAX], es_[CB_DE_PL_MAX], ey0 = 0.0f;
+      for (k = 0; k < cbDeNp; k++) {
+        float ek = CB_DE_E(item + (k < 6 ? k : 6)), esc = 1.0f;
+        GfxRect r = pr[k];
+        r.y += (1.0f - ek) * dy;
+        if (k == cbDeFoco) { esc = 1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * cbDePlAfunda; ey0 = (1.0f - ek) * dy; }
+        if (esc != 1.0f) { float nw = r.w * esc, nh = r.h * esc; r.x += (r.w - nw) * 0.5f; r.y += (r.h - nh) * 0.5f; r.w = nw; r.h = nh; }
+        rr[k] = r; ak_[k] = a * ek; es_[k] = esc;
+        if (ajustes_vidro()) gfx_vidro_chip(r, (float)NV_R_CARD / r.h, 0.0f, ak_[k]);
+        gfx_cor(r, (float)NV_R_CARD / r.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ak_[k]);
+      }
+      if (cbDePlA > 0.002f) {
+        GfxRect fr = { cbDePlR[0], cbDePlR[1] + ey0, cbDePlR[2], cbDePlR[3] };
+        if (cbDeFoco < cbDeNp && es_[cbDeFoco] != 1.0f) {
+          float esc = es_[cbDeFoco], nw = fr.w * esc, nh = fr.h * esc;
+          fr = (GfxRect){ fr.x + (fr.w - nw) * 0.5f, fr.y + (fr.h - nh) * 0.5f, nw, nh };
+        }
+        gfx_cor(fr, (float)NV_R_CARD / fr.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a * cbDePlA);
+      }
+      for (k = 0; k < cbDeNp; k++) {
+        int ei = cbDePl[k];
+        GfxRect r = rr[k];
+        if (temLogo[k]) {
+          float lh = 64.0f * es_[k], wMax = r.w - 32.0f * es_[k];
+          float lw = cbDeMarca(extras_estudio_logo(ei), 0.0f, -10000.0f, lh, wMax, 0.0f);
+          cbDeMarca(extras_estudio_logo(ei), r.x + (r.w - lw) * 0.5f, r.y + (r.h - lh) * 0.5f, lh, wMax, ak_[k]);
+        } else
+          cbTexto(TXT_CB_28B, extras_estudio_nome(ei), NV_C_GLASS_FG, r.x + 24.0f * es_[k], r.y + (r.h - 34.0f) * 0.5f, ak_[k]);
+      } }
+    item += 2;
+    y = yl - 24.0f;
   }
   y += 32.0f;
   // A capsula afunda no OK e troca o rotulo.
   e = CB_DE_E(item + 1);
   cbDeAfunda = anim_rampa(cbDeAfunda, 0.0f, cbDt, 160.0f);
   rot = i18n(cbDeOrigem ? "Ocultar origem" : "Origem dos dados");
-  cbAcao(120.0f, y + (1.0f - e) * dy, "aj_database", rot, 1,
+  cbAcao(120.0f, y + (1.0f - e) * dy, "aj_database", rot, cbDeFoco >= cbDeNp,
          1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * cbDeAfunda, a * e);
   cbPeY[CB_DET] = y + 64.0f;
   #undef CB_DE_E
@@ -2731,6 +2851,8 @@ static void cbZerarSecoes(void) {
   cbReFoco = cbReAcao = 0; cbReDe = -1; cbReT = 10.0f; cbReX = cbReXV = 0.0f;
   cbCiFoco = cbCiAcao = 0; cbCiDe = -1; cbCiT = 10.0f;
   cbDeOrigem = 0; cbDeOT = 10.0f; cbDeAfunda = 0.0f;
+  cbDeFoco = cbDeUlt = 0; cbDePlA = cbDePlAfunda = 0.0f; memset(cbDePlR, 0, sizeof cbDePlR); memset(cbDePlRV, 0, sizeof cbDePlRV);
+  cbDeNomeDe = cbDeNomeAnt = -1; cbDeNomeT = 1.0f;
   memset(cbPeY, 0, sizeof cbPeY);
   cbRelZona = cbRelFoco = 0; cbRelRec = cbRelRecV = cbRelX = cbRelXV = 0.0f;
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
@@ -2882,7 +3004,7 @@ static int cbEvento(const SDL_Event *e) {
   }
   cbUltTecla = SDL_GetTicks();
   if (cbVoltar(k, e)) { cbVoltarHero(); return 1; }
-  if ((k == SDLK_UP || k == SDLK_DOWN) && cbRelVertical(s, k)) return 1;
+  if ((k == SDLK_UP || k == SDLK_DOWN) && (cbRelVertical(s, k) || cbDeVertical(s, k))) return 1;
   if (k == SDLK_UP) {
     if (cbAt <= 1) cbVoltarHero(); else cbIrPara(cbAt - 1);
     return 1;
