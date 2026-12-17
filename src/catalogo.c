@@ -1971,7 +1971,9 @@ typedef struct {
 // Fora do IMDb, um id sem nenhum ':' nao tem o "<prefixo>:<id>" esperado.
 // idbase_mesmo ainda pode casa-lo pelo sufixo numerico generico ("abc" com
 // "abc:1"), quando a chave indexada dos dois lados seria diferente. Esse caso
-// patologico usa a varredura linear para preservar a saida exata.
+// patologico fica num balde extra examinado por toda busca indexada; uma
+// busca que ja nasce patologica usa a varredura linear. Assim a saida exata e
+// preservada sem derrubar o indice do catalogo inteiro.
 static int tituloSemPrefixoIndexavel(const char *id) {
   return id && id[0] && !idbase_e_imdb(id) && !strchr(id, ':');
 }
@@ -1997,12 +1999,12 @@ static int tituloIndiceMontar(CatTituloIndice *ix, const CatItem *v, int m) {
   memset(ix, 0, sizeof *ix);
   ix->nBaldes = 16;
   while (ix->nBaldes < m && ix->nBaldes < 32768) ix->nBaldes *= 2;
-  bytes = (size_t)ix->nBaldes * sizeof(uint16_t) + (size_t)m * sizeof(uint16_t);
+  bytes = (size_t)(ix->nBaldes + 1) * sizeof(uint16_t) + (size_t)m * sizeof(uint16_t);
   ix->mem = malloc(bytes);
   if (!ix->mem) return 0;
   ix->head = (uint16_t *)ix->mem;
-  ix->next = (uint16_t *)(ix->mem + (size_t)ix->nBaldes * sizeof(uint16_t));
-  for (int i = 0; i < ix->nBaldes; i++) ix->head[i] = UINT16_MAX;
+  ix->next = (uint16_t *)(ix->mem + (size_t)(ix->nBaldes + 1) * sizeof(uint16_t));
+  for (int i = 0; i <= ix->nBaldes; i++) ix->head[i] = UINT16_MAX;
   // Insercao de tras para frente: a lista de cada balde sai em ordem crescente
   // de item, exatamente como a varredura linear original.
   for (int i = m - 1; i >= 0; i--) {
@@ -2010,16 +2012,13 @@ static int tituloIndiceMontar(CatTituloIndice *ix, const CatItem *v, int m) {
     ix->next[i] = UINT16_MAX;
     if (!v[i].imdb[0]) continue;
     len = idbase_len(v[i].imdb);
-    // Id fora do formato esperado (comecando em ':' ou longo demais) e raro,
-    // mas pode casar pela regra generica de idbase_mesmo sem compartilhar a
-    // chave indexada. Nesse caso o percurso linear original e o unico filtro
-    // que preserva todos os cantos byte a byte.
-    if (!len || len > 255 || tituloSemPrefixoIndexavel(v[i].imdb)) {
-      free(ix->mem);
-      memset(ix, 0, sizeof *ix);
-      return 0;
-    }
-    unsigned b = tituloHash(v[i].imdb, len) & (unsigned)(ix->nBaldes - 1);
+    // Id fora do formato esperado (comecando em ':', longo demais ou sem o
+    // prefixo de addon) vai para o balde extra nBaldes. Ele participa de toda
+    // busca indexada na ordem certa, porque idbase_mesmo pode casa-lo mesmo
+    // quando a chave calculada dos dois lados difere.
+    unsigned b = (unsigned)ix->nBaldes;
+    if (len && len <= 255 && !tituloSemPrefixoIndexavel(v[i].imdb))
+      b = tituloHash(v[i].imdb, len) & (unsigned)(ix->nBaldes - 1);
     ix->next[i] = ix->head[b];
     ix->head[b] = (uint16_t)i;
   }
@@ -2033,6 +2032,7 @@ typedef struct {
   size_t len;
   int m;
   int j;
+  int jFora;
 } CatTituloIter;
 
 static void tituloIterInicio(CatTituloIter *it, const CatItem *v, int m,
@@ -2051,21 +2051,27 @@ static void tituloIterInicio(CatTituloIter *it, const CatItem *v, int m,
   {
     unsigned b = tituloHash(id, it->len) & (unsigned)(ix->nBaldes - 1);
     it->j = ix->head[b] == UINT16_MAX ? -1 : (int)ix->head[b];
+    it->jFora = ix->head[ix->nBaldes] == UINT16_MAX ? -1 : (int)ix->head[ix->nBaldes];
   }
 }
 
 // Devolve o proximo indice candidato na ordem original. Sem indice, percorre
-// o vetor inteiro como o codigo anterior; com indice, percorre apenas o balde
-// do prefixo-base. Colisoes de hash podem sair aqui: o teste final de
-// identidade continua no chamador, como na varredura original.
+// o vetor inteiro como o codigo anterior; com indice, intercala o balde do
+// prefixo-base e o balde extra de ids fora do formato. Colisoes de hash podem
+// sair aqui: o teste final de identidade continua no chamador, como na
+// varredura original.
 static int tituloIterProximo(CatTituloIter *it) {
+  int j;
   if (!it->ix) return it->j < it->m ? it->j++ : -1;
-  while (it->j >= 0) {
-    int j = it->j;
-    it->j = it->ix->next[j] == UINT16_MAX ? -1 : (int)it->ix->next[j];
+  if (it->j < 0 && it->jFora < 0) return -1;
+  if (it->jFora >= 0 && (it->j < 0 || it->jFora < it->j)) {
+    j = it->jFora;
+    it->jFora = it->ix->next[j] == UINT16_MAX ? -1 : (int)it->ix->next[j];
     return j;
   }
-  return -1;
+  j = it->j;
+  it->j = it->ix->next[j] == UINT16_MAX ? -1 : (int)it->ix->next[j];
+  return j;
 }
 
 static void espalharEm(CatItem *v, int m, const unsigned char *origem,

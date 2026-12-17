@@ -92,6 +92,10 @@ int main(int argc, char **argv) {
       l[i].retomadoMs = 2000000 + obra;
     }
   }
+  // Um id simples fora do formato de addon fica no catalogo grande de
+  // proposito: ele nao pode derrubar o indice dos demais (regressao apontada
+  // na revisao), e o digest prova que a saida continua a mesma.
+  if (nit > 601) snprintf(l[nit - 1].imdb, sizeof l[nit - 1].imdb, "abc");
   for (int i = 0; i < PROG_MAX; i++) {
     memset(&regs[i], 0, sizeof regs[i]);
     regs[i].perfil = 1;
