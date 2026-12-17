@@ -397,12 +397,19 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   // nao do tamanho da ordem da conta. Pilha fixa, como era (6 KB).
   char usado[6144];
   uint16_t *mem = NULL, *cab = NULL, *prox = NULL;
-  int nBaldes = 16;
+  int nBaldes = 16, temRemoto;
   if (!locais || !saida || nLocais < 1) return 0;
   if (nLocais > (int)sizeof usado) nLocais = (int)sizeof usado;
   memset(usado, 0, (size_t)nLocais);
+  // Sem ordem remota nao ha o que procurar; nao aloque indice so para devolver
+  // a identidade. A leitura e so heuristica de custo: se uma publicacao cruzar
+  // aqui, o percurso linear abaixo continua correto sob a trava.
+  pthread_mutex_lock(&trava);
+  temRemoto = vivo->no > 0;
+  pthread_mutex_unlock(&trava);
   while (nBaldes < nLocais * 2) nBaldes <<= 1;
-  mem = malloc(sizeof *mem * (size_t)(nBaldes + nLocais));
+  if (temRemoto)
+    mem = malloc(sizeof *mem * (size_t)(nBaldes + nLocais));
   if (mem) {
     cab = mem;
     prox = mem + nBaldes;
