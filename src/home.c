@@ -5814,6 +5814,36 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
 
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
+// O BRILHO DO FOCO, um quadro atrasado (ver o ponto de brilhoGuardar no laco
+// das fileiras): guardado durante o desenho, pintado antes da primeira fileira.
+#define HOME_BRILHO_MAX 12
+typedef struct { GfxRect capa, capaF; char arte[512]; float larg, asp, a, grupo; } HomeBrilho;
+static HomeBrilho homeBrilho[HOME_BRILHO_MAX];
+static int homeBrilhoN;
+static Uint32 homeBrilhoEm;   // quando foi guardado: brilho de uma visita antiga nao volta
+static void brilhoGuardar(GfxRect capa, GfxRect capaF, const char *arte, float larg, float asp, float a) {
+  HomeBrilho *b;
+  if (!arte || !arte[0] || homeBrilhoN >= HOME_BRILHO_MAX) return;
+  b = &homeBrilho[homeBrilhoN++];
+  b->capa = capa; b->capaF = capaF; b->larg = larg; b->asp = asp; b->a = a;
+  b->grupo = gfx_opacidade_grupo;
+  snprintf(b->arte, sizeof b->arte, "%s", arte);
+  homeBrilhoEm = SDL_GetTicks();
+}
+// Pinta o que o quadro anterior guardou e esvazia: o quadro atual reenche.
+static void brilhosPintar(void) {
+  float grupo = gfx_opacidade_grupo;
+  if (SDL_GetTicks() - homeBrilhoEm < 200u)
+    for (int i = 0; i < homeBrilhoN; i++) {
+      HomeBrilho *b = &homeBrilho[i];
+      GLuint t = tex_obter_larg(b->arte, b->larg);
+      if (!t) continue;
+      gfx_opacidade_grupo = b->grupo;
+      m6_brilho_estavel(b->capa, b->capaF, t, b->asp, b->a);
+    }
+  homeBrilhoN = 0;
+  gfx_opacidade_grupo = grupo;
+}
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float base, int lay, int cheio, float logoH,
                              float sinW, int sinLinhas, float aTexto,
@@ -10461,6 +10491,7 @@ static void home_desenhar_(Uint32 agora) {
   // A LUZ DO FOCO: uma varredura por foco novo, nenhuma com a tecla presa.
   float varreFoco = revela_varre(&revVarre,
                                  focoHero ? -1 : foco.fileira * 64 + foco.coluna, agora);
+  if (!fileirasOcultas && !vazioQr) brilhosPintar();
   for (int r = 0; r < (fileirasOcultas || vazioQr ? 0 : nFileiras); r++) {
     TipoFileira tipo = fileiras[r].tipo;
     // No retrato a visibilidade acompanha o recorte real, inclusive antes
@@ -11077,14 +11108,24 @@ static void home_desenhar_(Uint32 agora) {
           // propria arte, desfocada, acende atras do cartao em foco seguindo a
           // mola animFoco. A vaga e gerada no tamanho FINAL do foco (capaF)
           // para nao refazer o desfoque a cada quadro da mola.
-          if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL &&
-              tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
+          //
+          // ATRAS DE TODOS OS CARTOES (dono, 17/12/2026: "o brilho tem que
+          // ficar por tras dos outros cards"): aqui so se GUARDA o brilho; ele
+          // e pintado no proximo quadro antes da primeira fileira (brilhosPintar),
+          // e nenhum vizinho da esquerda ou de cima fica sob a luz. Um quadro de
+          // atraso numa vaga desfocada nao se ve. Continue Watching sem brilho,
+          // e o ajuste "Brilho dos cartoes" desliga todos.
+          if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL && tipo != FILEIRA_CONTINUE &&
+              tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA &&
+              ajustes_brilho_cartao()) {
             float kF = (1.0f + escalaDe(tipo)) / (esc > 0.01f ? esc : 1.0f);
             float wF = w * kF, hF = h * kF;
             GfxRect capa  = { px, py, w, h };
             GfxRect capaF = { px + (w - wF) * 0.5f, py + (h - hF) * 0.5f, wF, hF };
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
-            m6_brilho_estavel(capa, capaF, t, asp > 0.01f ? asp : w / h, f * aArte);
+            brilhoGuardar(capa, capaF, caminho,
+                          tipo == FILEIRA_PALCO || tipo == FILEIRA_REDONDA ? lw : w,
+                          asp > 0.01f ? asp : w / h, f * aArte);
           }
           CartaoFoco ck = { r, c, tipo, cItem, caminho, t, aArte, deitado, rotuloFora, abre, esc, f,
                             px, py, w, h, (!focoHero && focus_indice(&foco, r, c)) ? varreFoco : 0.0f,

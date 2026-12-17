@@ -3249,6 +3249,7 @@ static int rolagemNotasBase(void) {
 // Depois das notas, as colunas de Ratings percorrem os episódios em Números.
 static int rolagemColunaNumeros(int c) { return c - rolagemNotasBase(); }
 
+static int paginaEstilo(void);
 static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
   if (heroSpecAtivo()) {
@@ -3261,8 +3262,11 @@ static int secaoN(int r) {
       // contagem a coluna existia no codigo mas ninguem alcancava pelo controle.
       case SEC_TEMPORADAS: return ehSerie() && nTemporadasReais() ? nTemporadasReais() + colTemp(0) + 1 : 0;
       case SEC_EPISODIOS: case SEC_PROGTEMP: return ehSerie() ? (int)fminf(epVisiveis(), N_ITENS) : 0;
-      case SEC_ABAS_INFO: return N_ABAS_ROLAGEM - !ehSerie();
-      case SEC_NOTAS: return rolagemNotasBase() + secaoN(SEC_NUMEROS);
+      // ORBITA sem a secao de notas e sem o menu "Sobre <titulo>" no meio
+      // (dono, 17/12/2026: "tira esse dois do orbit"). Vazias, saem do
+      // empilhamento e do D-pad.
+      case SEC_ABAS_INFO: return paginaEstilo() == PAGINA_ESTILO_ORBITA ? 0 : N_ABAS_ROLAGEM - !ehSerie();
+      case SEC_NOTAS: return paginaEstilo() == PAGINA_ESTILO_ORBITA ? 0 : rolagemNotasBase() + secaoN(SEC_NUMEROS);
       case SEC_ELENCO: return ci ? ci->nElenco : 0;
       case SEC_MUSICAS: return mus_faixas(ci ? ci->imdb : "", musTemp());
       default: break;
