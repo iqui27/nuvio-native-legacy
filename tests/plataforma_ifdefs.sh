@@ -1,8 +1,9 @@
 #!/bin/bash
 # Regressao dos caminhos de plataforma que o CI Linux nao linka:
 # - proxy TS nos modos webOS/TPK/TPK40 (drift const ** dos cabecalhos);
-# - folha desktop de fontes (aridade de arquivoDesenhar), com compilacao real
-#   quando ha SDL >= 2.26 na maquina e contrato textual sempre.
+# - folha desktop de fontes (aridade de arquivoDesenhar) e declaracao de
+#   isxdigit no cache, com compilacao real quando ha SDL2 na maquina e
+#   contratos textuais sempre.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-plataforma-ifdefs.XXXXXX")
@@ -77,13 +78,26 @@ if [ ${#sdl_flags[@]} -gt 0 ]; then
     '-DNV_SIMKL_APP="x"' '-DNV_TMDB_API_KEY="x"' '-DNV_SEEKR_API_KEY="x"'
     '-DNV_REC_URL="x"' '-DNV_LOGLINK_TOKEN="x"' '-DNV_DISCORD_CLIENT_ID="x"' '-DNV_VERSAO="x"'
   )
-  "$ccbin" -std=gnu11 -O0 -fsyntax-only -Wall -Wextra \
-    -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Wno-misleading-indentation \
-    -Wformat -Werror=format -Werror=implicit-function-declaration \
-    -Werror=incompatible-pointer-types -Werror=int-conversion -Werror=return-type \
-    -D_GNU_SOURCE -Isrc "${sdl_flags[@]}" "${keys[@]}" \
-    -DNV_DESKTOP_RELEASE -DNV_DESKTOP_UI -DNV_TOUCH_UI src/streams.c
+  cflags=(
+    -std=gnu11 -O0 -fsyntax-only -Wall -Wextra
+    -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -Wno-missing-field-initializers -Wno-misleading-indentation
+    -Wformat -Werror=format -Werror=implicit-function-declaration
+    -Werror=incompatible-pointer-types -Werror=int-conversion -Werror=return-type
+    -D_GNU_SOURCE -Isrc "${sdl_flags[@]}" "${keys[@]}"
+  )
+  "$ccbin" "${cflags[@]}" -DNV_DESKTOP_RELEASE -DNV_DESKTOP_UI -DNV_TOUCH_UI src/streams.c
   echo "streams desktop: compilacao sintatica Linux/SDL ok"
+  if printf '#include <SDL2/SDL_image.h>\n' | "$ccbin" -fsyntax-only -x c - "${sdl_flags[@]}" >/dev/null 2>&1; then
+    "$ccbin" "${cflags[@]}" src/tex_cache.c
+    echo "tex_cache host: isxdigit declarado e sintaxe ok"
+  else
+    python3 - <<'PY2'
+from pathlib import Path
+s = Path("src/tex_cache.c").read_text()
+assert "#include <ctype.h>" in s[:s.index("isxdigit")], "isxdigit sem ctype.h"
+print("tex_cache host: contrato ctype ok; SDL_image ausente")
+PY2
+  fi
 else
   echo "streams desktop: SDL2 ausente; so contrato textual"
 fi
