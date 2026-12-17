@@ -193,6 +193,8 @@ static const CbDeg CB_V_RESEN = { 7, { 0, .2f, .34f, .5f, .68f, .94f, 1 },
                                   { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
 static const CbDeg CB_V_SOBRE = { 5, { 0, .2f, .7f, .9f, 1 }, { CB_S65, CB_S00, CB_S00, CB_S90, CB_SBG } };
 static const CbDeg CB_V_DET   = { 5, { 0, .2f, .72f, .92f, 1 }, { CB_S65, CB_S00, CB_S00, CB_S90, CB_SBG } };
+static const CbDeg CB_V_MUS   = { 5, { 0, .3f, .7f, .92f, 1 }, { CB_S65, CB_S00, CB_S65, CB_SBG, CB_SBG } };
+static const CbDeg CB_H_MUS   = { 3, { 0, .45f, 1 }, { CB_S00, CB_S65, CB_S90 } };
 static const CbDeg CB_V_ELENCO= { 4, { 0, .5f, .9f, 1 }, { CB_S90, CB_S90, CB_SBG, CB_SBG } };
 // Horizontais (da esquerda) e de base (de baixo para cima, ja virados).
 static const CbDeg CB_H_SOBRE = { 5, { 0, .3f, .46f, .66f, 1 }, { CB_S90, CB_S90, CB_S65, CB_S00, CB_S00 } };
@@ -256,6 +258,7 @@ static void cbVeus(int s, float a) {
     case CB_RESEN:  cbDegrade(&CB_V_RESEN, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
     case CB_SOBRE:  cbDegrade(&CB_V_SOBRE, 0, a); cbDegrade(&CB_H_SOBRE, 1, a); break;
     case CB_ELENCO: cbDegrade(&CB_V_ELENCO, 0, a); break;
+    case CB_MUSICA: cbDegrade(&CB_V_MUS, 0, a); cbDegrade(&CB_H_MUS, 1, a); break;
     case CB_CIT:    cbDegrade(&CB_V_AVAL, 0, a); cbDegrade(&CB_H_CIT, 1, a); break;
     case CB_DET:    cbDegrade(&CB_V_DET, 0, a); cbDegrade(&CB_H_DET, 1, a); break;
     default: break;
@@ -266,6 +269,7 @@ static void cbVeus(int s, float a) {
 // ($motion-veil-k). A troca so comeca com a textura nova pronta; ate la fica
 // a anterior (cinema-b.md · Artes, carga e memoria).
 static float cbTrFade;   // previa do trailer na tela (secao Trailers)
+static void cbMuFundo(float a);
 static void cbFundo(int s, float a, float dt) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   const char *alvo = cbArteUrl(s);
@@ -287,6 +291,7 @@ static void cbFundo(int s, float a, float dt) {
   if (cbArte[0]) tn = tex_obter_hero(cbArte);
   if (ta) dethero_fundo(ta, tex_aspecto(cbArteAnt), a);
   if (tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (ta ? cbArteT : 1.0f));
+  if (s == CB_MUSICA) cbMuFundo(a);   // a capa desfocada (CB-11)
   // Previa do trailer tocando atras da pagina: o furo, e a arte se apaga por
   // cima dele; os veus continuam por cima, com alfa (como no hero).
   if (s == CB_TRAIL && cbTrFade > 0.005f) {
@@ -1562,11 +1567,168 @@ static int cbTrailerCheia(void) {
   return 1;
 }
 
+// ---- Musica (CB-11 u2h42; modal CB-12/13 em musicaui.c, M-07) ---------------
+// A capa em foco, a faixa que toca (previa de 30 s, pelo album a partir dela),
+// os controles ← → (Anterior, Pausar, Proxima, Ver faixas, Ouca no Apple
+// Music) e "A seguir". A previa comeca com o foco parado $motion-dwell-ms;
+// sair da secao para (detail_atualizar: foco.fileira deixa SEC_MUSICAS).
+// Ouca no Apple Music: sem app da TV, o modal abre com o QR do album (CB-13).
+#define CB_MU_CAPA ((GfxRect){ 120.0f, 356.0f, 480.0f, 480.0f })
+static int   cbMuFoco = 1, cbMuFaixa, cbMuTentou;
+static int cbMuAlbum(MusAlbum *al) { return musEstadoAtual(al) == MUS_PRONTO && al->n > 0; }
+static void cbMuTocar(int faixa) {
+  static MusAlbum al;
+  const CatItem *ci = cat_item(idx);
+  if (!ci || !cbMuAlbum(&al)) return;
+  if (faixa < 0) faixa = 0;
+  if (faixa >= al.n) faixa = al.n - 1;
+  cbMuFaixa = faixa;
+  musicaui_preparar_previa();
+  (void)musicaui_previa_album(&al, ci->imdb, musTemp(), faixa);
+}
+static void cbMuAbrirModal(int qr) {
+  static MusAlbum al;
+  const CatItem *ci = cat_item(idx);
+  if (!ci || !cbMuAlbum(&al)) return;
+  musicaui_origem(CB_MU_CAPA);
+  musicaui_abrir(&al, ci->imdb, ci->titulo, atoi(ci->meta), musTemp());
+  musicaui_estilo_cb(1);
+  if (qr) musicaui_mostrar_qr();
+}
+static int cbMuTecla(SDL_Keycode k, int ok) {
+  static MusAlbum al;
+  int n = cbMuAlbum(&al) ? al.n : 0, atual = musicaui_previa_atual();
+  if (k == SDLK_LEFT) { if (cbMuFoco > 0) { cbMuFoco--; return 1; } return 0; }
+  if (k == SDLK_RIGHT) { if (cbMuFoco < 4) { cbMuFoco++; return 1; } return 0; }
+  if (ok != 2) return ok ? 1 : 0;
+  if (atual >= 0) cbMuFaixa = atual;
+  cbMuTentou = 1;
+  switch (cbMuFoco) {
+    case 0: if (cbMuFaixa > 0) cbMuTocar(cbMuFaixa - 1); else cbMuTocar(0); break;
+    case 1:
+      if (atual >= 0) musicaui_previa_pausar(!musicaui_previa_pausada());
+      else cbMuTocar(cbMuFaixa);
+      break;
+    case 2: if (cbMuFaixa + 1 < n) cbMuTocar(cbMuFaixa + 1); break;
+    case 3: cbMuAbrirModal(0); break;
+    case 4: cbMuAbrirModal(1); break;
+  }
+  return 1;
+}
+static void cbMuFundo(float a) {
+  static MusAlbum al;
+  GLuint t;
+  if (!cbMuAlbum(&al)) return;
+  t = musicaui_campo(0, al.capa, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, (GfxRect){ -60, 176, 840, 840 },
+                     75.0f, 0.75f, NV_C_BG_NEUTRAL, 0);
+  if (t) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, 16.0f / 9.0f, 0, 0, a);
+}
+// Onda ilustrativa da previa: barras de 3 px a cada 6, alturas fixas por
+// faixa (semente do nome), a parte tocada em $glass-fg e o resto em -32.
+static void cbMuOnda(const char *semente, float f, float a) {
+  unsigned h = 2166136261u;
+  const char *c;
+  float x0 = 216.0f, w = 1368.0f, x;
+  int i = 0;
+  for (c = semente; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+  for (x = x0; x + 3.0f <= x0 + w; x += 6.0f, i++) {
+    float r, alt;
+    h = h * 1664525u + 1013904223u;
+    r = (float)((h >> 8) & 0xFFFF) / 65535.0f;
+    alt = 10.0f + 38.0f * r * (0.65f + 0.35f * sinf((float)i * 0.21f));
+    if (alt > 48.0f) alt = 48.0f;
+    gfx_cor((GfxRect){ x, 896.0f - alt * 0.5f, 3.0f, alt }, 0.5f,
+            GFX_TOK_RGB(x < x0 + w * f ? NV_C_GLASS_FG : NV_C_GLASS_FG_32),
+            GFX_TOK_A(x < x0 + w * f ? NV_C_GLASS_FG : NV_C_GLASS_FG_32) * a);
+  }
+}
+static void cbMuBotao(int i, const char *ico, float x, float w, float t, float a) {
+  GfxRect r = { x, 772.0f, w, 64.0f };
+  cbCapsula(r, cbMuFoco == i ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+  if (ico) cbIcone(ico, w > 64.0f ? x + 20.0f : x + (64.0f - t) * 0.5f, 772.0f + (64.0f - t) * 0.5f, t, NV_C_GLASS_FG, a);
+}
+static void cbMusica(float a) {
+  static MusAlbum al;
+  const CatItem *ci = cat_item(idx);
+  int atual, i, toca;
+  char lin[96];
+  float x, f = 0.0f;
+  GLuint capa;
+  if (!ci || !cbMuAlbum(&al)) return;
+  // A previa comeca com o foco parado.
+  if (!cbMuTentou && cbRelogio * 1000.0f >= (float)NV_MOTION_DWELL_MS && !musicaui_visivel()) {
+    cbMuTentou = 1;
+    cbMuTocar(cbMuFaixa);
+  }
+  atual = musicaui_previa_atual();
+  if (atual >= 0) cbMuFaixa = atual;
+  if (cbMuFaixa >= al.n) cbMuFaixa = 0;
+  toca = atual >= 0 && !musicaui_previa_pausada();
+  // Capa em foco.
+  capa = tex_obter_larg(al.capa, 480.0f);
+  if (!musicaui_visivel()) {
+    gfx_sombra_caixa(CB_MU_CAPA, (float)NV_R_CARD, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
+    if (capa) gfx_arte_cover(CB_MU_CAPA, capa, 1.0f, (float)NV_R_CARD, 0, a);
+    else cbCapsula(CB_MU_CAPA, NV_C_GLASS_CHIP, a);
+  }
+  // Faixa: posicao e compositor, nome, album.
+  x = 656.0f;
+  snprintf(lin, sizeof lin, i18n("Faixa %d de %d"), cbMuFaixa + 1, al.n);
+  cbIcone("aj_music", x, 582.0f, 32.0f, NV_C_GLASS_FG_88, a);
+  x += 42.0f + cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, x + 42.0f, 581.0f, a) + 24.0f;
+  { const char *art = al.faixa[cbMuFaixa].artista[0] ? al.faixa[cbMuFaixa].artista : al.artista;
+    TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, art, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, 1369.0f - x);
+    txt_desenhar_alpha(l, x, 581.0f, a * GFX_TOK_A(NV_C_GLASS_FG_62)); }
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_68B, al.faixa[cbMuFaixa].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 713.0f);
+    txt_desenhar_alpha(l, 656.0f, 625.0f, a); }
+  cbIcone("aj_circle-dot", 656.0f, 707.0f, 32.0f, NV_C_GLASS_FG_88, a);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28R, al.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 671.0f);
+    txt_desenhar_alpha(l, 698.0f, 706.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
+  // Controles.
+  cbMuBotao(0, "aj_skip-back", 656.0f, 64.0f, 34.0f, a);
+  cbMuBotao(1, toca ? "aj_pause" : "aj_play", 736.0f, 64.0f, 36.0f, a);
+  cbMuBotao(2, "aj_skip-forward", 816.0f, 64.0f, 34.0f, a);
+  { float w = 62.0f + cbTextoLarg(TXT_CB_28B, i18n("Ver faixas")) + 28.0f;
+    cbMuBotao(3, "aj_list-music", 896.0f, w, 32.0f, a);
+    cbTexto(TXT_CB_28B, i18n("Ver faixas"), NV_C_GLASS_FG, 958.0f, 787.0f, a);
+    { const char *m = extras_caminho_marca_nome("apple-music-ouca");
+      GLuint t = m[0] ? tex_obter(m) : 0;
+      float asp = t ? tex_aspecto(m) : 4.64f, bw = 40.0f * (asp > 0 ? asp : 4.64f), bx = 896.0f + w + 16.0f;
+      cbMuBotao(4, NULL, bx, bw + 46.0f, 0, a);
+      if (t && a > 0.002f) {
+        gfx_tex_aspect_atual = 0.0f;
+        gfx_rect((GfxRect){ bx + 23.0f, 784.0f, bw, 40.0f }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      }
+    } }
+  // A seguir: as tres seguintes.
+  if (cbMuFaixa + 1 < al.n) cbTexto(TXT_CB_28B, i18n("A seguir"), NV_C_GLASS_FG_88, 1440.0f, 606.0f, a);
+  for (i = 1; i <= 3 && cbMuFaixa + i < al.n; i++) {
+    static const float OP[3] = { 1.0f, 0.85f, 0.6f };
+    int k = cbMuFaixa + i, seg = al.faixa[k].dur;
+    float y = 661.0f + 60.0f * (float)(i - 1), ai = a * OP[i - 1], wd = 0.0f;
+    char num[8], d[16] = "";
+    snprintf(num, sizeof num, "%d", k + 1);
+    cbTexto(TXT_CB_28R, num, NV_C_GLASS_FG_62, 1440.0f, y, ai);
+    if (seg > 0) { snprintf(d, sizeof d, "%d:%02d", seg / 60, seg % 60); wd = cbTextoLarg(TXT_CB_28R, d);
+                   cbTexto(TXT_CB_28R, d, NV_C_GLASS_FG_62, 1800.0f - wd, y, ai); }
+    { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, al.faixa[k].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1800.0f - wd - 16.0f - 1488.0f);
+      txt_desenhar_alpha(l, 1488.0f, y, ai); }
+  }
+  // Andamento da previa: tempo, onda, "Previa · 0:30".
+  if (atual >= 0) { double p = musicaui_previa_pos(); f = anim_clamp((float)(p / 30.0), 0.0f, 1.0f); }
+  snprintf(lin, sizeof lin, "%d:%02d", (int)(f * 30.0f) / 60, (int)(f * 30.0f) % 60);
+  cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG, 120.0f, 879.0f, a);
+  cbMuOnda(al.faixa[cbMuFaixa].titulo, f, a);
+  { const char *pr = i18n("Prévia  ·  0:30");
+    cbTexto(TXT_CB_28R, pr, NV_C_GLASS_FG_62, 1800.0f - cbTextoLarg(TXT_CB_28R, pr), 879.0f, a); }
+}
+
 static void cbZerarSecoes(void) {
   cbEpCol = -1; cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
   cbReaFoco = -1; memset(cbReaW, 0, sizeof cbReaW); memset(cbReaRot, 0, sizeof cbReaRot);
   cbElFoco = 0; cbElPos = cbElPosV = 0.0f;
   cbTrFechar();
+  cbMuFoco = 1; cbMuFaixa = 0; cbMuTentou = 0;
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
 }
 static void cbConteudo(int s, float a, float t) {
@@ -1578,6 +1740,7 @@ static void cbConteudo(int s, float a, float t) {
     case CB_SOBRE: cbSobre(a); break;
     case CB_ELENCO: cbElenco(a); break;
     case CB_TRAIL: cbTrailers(a); break;
+    case CB_MUSICA: cbMusica(a); break;
     default: break;
   }
 }
@@ -1588,6 +1751,7 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
     case CB_AVAL: return cbReaTecla(k, ok);
     case CB_ELENCO: return cbElTecla(k, ok);
     case CB_TRAIL: return cbTrTecla(k, ok);
+    case CB_MUSICA: return cbMuTecla(k, ok);
     default: return 0;
   }
 }
@@ -1647,6 +1811,11 @@ static void cbIrPara(int pos) {
   // seguem foco.fileira); as outras secoes deixam a fileira fora da tira.
   if (cbSecao() == CB_EPI) { cbEpTempo = 0.0f; cbEpTxtSai = 0.0f; cbEpTxtDe = -1; cbEpSincronizar(); }
   else if (foco.fileira == SEC_EPISODIOS) foco.fileira = SEC_DETALHES;
+  // Musica: a previa embutida vive enquanto a fileira e SEC_MUSICAS
+  // (detail_atualizar); sair da secao a para.
+  cbMuTentou = 0;
+  if (cbSecao() == CB_MUSICA) foco.fileira = SEC_MUSICAS;
+  else if (foco.fileira == SEC_MUSICAS) foco.fileira = SEC_DETALHES;
 }
 static void cbEntrar(void) {
   cbConferirTitulo();
@@ -1658,6 +1827,7 @@ static void cbEntrar(void) {
 }
 static void cbVoltarHero(void) {
   cbTrFechar();
+  if (foco.fileira == SEC_MUSICAS) foco.fileira = SEC_DETALHES;
   cbDe = cbAt;
   cbAt = 0;
   nivel = 0;

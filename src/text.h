@@ -284,6 +284,7 @@ typedef enum {
   TXT_CB_26X,       // primario do hero ("Continuar T2:E4")               26/700
   TXT_CB_28M,       // linhas de contexto ("10 episodios")                28/500
   TXT_CB_28B,       // rotulos fortes, temporada atual                    28/700
+  TXT_CB_28R,       // corpo L (album, duracoes da Musica)                28/400
   TXT_CB_34R,       // sinopse inteira em Sobre (300 -> Regular)           34/400
   TXT_CB_40L,       // sinopse do episodio, trechos (200 -> Regular)      40/400
   TXT_CB_40B,       // nota de cada fonte em Avaliacoes                   40/700
