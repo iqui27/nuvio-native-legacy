@@ -5062,6 +5062,11 @@ int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_
 int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
 // PAGINA_ESTILO_ORBITA/TABS/PALCO/VITRINE de ajustes.h.
 int ajustes_pagina_estilo(void) { return valor[AJ_PAGINA_ESTILO]; }
+// Nome (chave i18n) do estilo atual: "Vitrine" no Cinema B (menu "...").
+const char *ajustes_pagina_estilo_nome(void) {
+  int v = valor[AJ_PAGINA_ESTILO];
+  return V_PAGINA_ESTILO[v >= 0 && v < 4 ? v : 0];
+}
 float ajustes_detalhe_veu(void)       { int v = valor[AJ_DET_VEU]; return (v < 0 ? 0 : v > 100 ? 100 : v) / 100.0f; }
 int   ajustes_trailer_auto(void)      {
 #ifdef NV_TIZEN3_LITE

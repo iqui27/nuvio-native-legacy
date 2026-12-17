@@ -610,6 +610,7 @@ int ajustes_detalhe_progresso_trilha(void);
 #define PAGINA_ESTILO_PALCO   2
 #define PAGINA_ESTILO_VITRINE 3
 int ajustes_pagina_estilo(void);
+const char *ajustes_pagina_estilo_nome(void);   // chave i18n ("Vitrine")
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home

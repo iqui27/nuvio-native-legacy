@@ -371,6 +371,14 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     if (r.w <= 0.0f) continue;
     fimLinha = r.x + r.w;
     if (i == DET_HERO_MAIS && d->maisOculto) continue;
+    // Cinema B (M-11): o botao em foco cresce $focus-scale pelo centro, sem
+    // empurrar os vizinhos (a linha e a etiqueta seguem a medida de repouso).
+    // Movimento reduzido: so a troca de cor.
+    if (vitrineAtiva && !ajustes_animacoes_reduzidas() && d->foco[i] > 0.001f) {
+      float e = 1.0f + (NV_FOCUS_SCALE - 1.0f) * anim_clamp(d->foco[i], 0.0f, 1.0f);
+      r.x -= r.w * (e - 1.0f) * 0.5f; r.y -= r.h * (e - 1.0f) * 0.5f;
+      r.w *= e; r.h *= e;
+    }
     dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
   }
   if (d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&

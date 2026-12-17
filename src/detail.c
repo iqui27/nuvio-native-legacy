@@ -11747,6 +11747,7 @@ static void detalheFundo(float s) {
 // desenhado neste quadro. Rolou a pagina (nivel 1) com ela fechando: some.
 static void maisDesenhar(void) {
   if (detmais_aberto() && nivel != 0) detmais_fechar();
+  detmais_estilo_cb(cbAtivo());   // CB-22: a caixa do Cinema B
   detmais_desenhar(maisAncora, 1.0f - trocaarte_visivel());
 }
 
