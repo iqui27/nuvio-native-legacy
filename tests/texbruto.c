@@ -18,6 +18,7 @@
 #include <SDL2/SDL_image.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#define NV_TEX_TESTE_OPACA 1
 #include "../src/tex_cache.c"
 #include <assert.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@
 
 #define LOGO   "https://image.tmdb.org/t/p/w780/4AmlH0mEn8gL6HEmSX0QYbdItmA.png"
 #define POSTER "https://images.metahub.space/poster/medium/tt35672862/img"
+#define POSTERJ "https://images.metahub.space/poster/medium/tt0944947/img"
 // Um diretorio POR PROCESSO. Fixo (/tmp/nuvio-texbruto-cache), duas execucoes
 // ao mesmo tempo — varios agentes/worktrees na mesma maquina — pisam no cartaz
 // e no tmp.png uma da outra e falham ao acaso ("slot nao chegou ao estado",
@@ -65,6 +67,46 @@ static unsigned char *bytesPng(SDL_Surface *s, long *n) {
   return buf;
 }
 
+static void unidadeOpaca(void) {
+  static unsigned char JPEG[32] = { 0xff, 0xd8, 0xff, 0xe0 };
+  static unsigned char PNG[32] = { 0x89, 'P', 'N', 'G' };
+  static unsigned char WEBP_VP8[32] = { 'R','I','F','F',0x20,0,0,0,'W','E','B','P','V','P','8',' ' };
+  static unsigned char WEBP_XSEM[32] = { 'R','I','F','F',0x20,0,0,0,'W','E','B','P','V','P','8','X',10,0,0,0,0 };
+  static unsigned char WEBP_XALFA[32] = { 'R','I','F','F',0x20,0,0,0,'W','E','B','P','V','P','8','X',10,0,0,0,0x10 };
+  static unsigned char WEBP_LSEM[32] = { 'R','I','F','F',0x20,0,0,0,'W','E','B','P','V','P','8','L',10,0,0,0,0x2f };
+  static unsigned char WEBP_LALFA[32] = { 'R','I','F','F',0x20,0,0,0,'W','E','B','P','V','P','8','L',10,0,0,0,0x2f,0,0,0,0x10 };
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 32, 32, 32, SDL_PIXELFORMAT_ABGR8888);
+  long antes;
+  assert(s);
+  assert(formatoSemAlfa(JPEG, 32) && formatoSemAlfa(WEBP_VP8, 32));
+  // VP8X/VP8L nao entram no atalho: seus bits de alfa sao avisos do
+  // codificador; os pixels decodificados continuam sendo a prova.
+  assert(!formatoSemAlfa(WEBP_XSEM, 32) && !formatoSemAlfa(WEBP_LSEM, 32) &&
+         !formatoSemAlfa(WEBP_XALFA, 32) && !formatoSemAlfa(WEBP_LALFA, 32) &&
+         !formatoSemAlfa(PNG, 32));
+  memset(s->pixels, 0xff, (size_t)s->pitch * s->h);
+  antes = texOpacaVarreduras;
+  assert(arteOpaca(s, JPEG, 32) == 1 && texOpacaVarreduras == antes);
+  assert(arteOpaca(s, WEBP_VP8, 32) == 1 && texOpacaVarreduras == antes);
+  assert(arteOpaca(s, PNG, 32) == 1 && texOpacaVarreduras == antes + 1);
+  ((unsigned char *)s->pixels)[3] = 254;
+  assert(arteOpaca(s, PNG, 32) == 0);
+  assert(arteOpaca(s, WEBP_XALFA, 32) == 0);
+  ((unsigned char *)s->pixels)[3] = 255;
+  SDL_FreeSurface(s);
+
+  s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_ABGR8888);
+  assert(s);
+  memset(s->pixels, 0xff, (size_t)s->pitch * s->h);
+  { Uint64 t0 = SDL_GetPerformanceCounter();
+    assert(arteOpaca(s, PNG, 32) == 1);
+    printf("     varredura exata PNG 1920x1080: %.2f ms; JPEG/WebP lossy simples usam o formato e nao varrem\n",
+           (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 /
+             (double)SDL_GetPerformanceFrequency()); }
+  SDL_FreeSurface(s);
+  puts("ok  JPEG/WebP lossy simples sao opacos pelo formato; PNG/GIF/WebP com alfa possivel seguem na varredura exata");
+}
+
 static int achar(const char *c) {
   int i;
   for (i = 0; i < nMax; i++) if (itens[i].estado != VAZIO && !strcmp(itens[i].caminho, c)) return i;
@@ -84,6 +126,7 @@ static void esperar(int idx, Estado e) {
 }
 
 int main(void) {
+  unidadeOpaca();
   SDL_Thread *dec;
   unsigned char *logo;
   long nLogo;
@@ -167,6 +210,33 @@ int main(void) {
   puts("ok  cartaz que entra no slot vago mostra o cartaz, nao a arte do anterior");
   assert(!sobrou);
   puts("ok  pedido abandonado no decode nao deixa bytes no slot"); }
+
+  // WebP lossy simples em acerto de disco no caminho real: opaco pelo
+  // formato, sem a varredura inteira que PNG/GIF/WebP com alfa ainda fazem.
+  { char arq[600], local[600];
+    FILE *in, *out;
+    int c, foiRede = 1;
+    long scanAntes;
+    nomeDeCache(POSTERJ, arq, sizeof arq);
+    in = fopen("tests/fixtures/fileirarepensar/tt0944947-poster.jpg", "rb");
+    out = fopen(arq, "wb");
+    assert(in && out);
+    while ((c = fgetc(in)) != EOF) assert(fputc(c, out) != EOF);
+    assert(!fclose(out) && !fclose(in));
+    SDL_LockMutex(mtx); quadroAtual++; SDL_UnlockMutex(mtx);
+    assert(tex_obter(POSTERJ) == 0);
+    c = achar(POSTERJ); assert(c >= 0);
+    SDL_LockMutex(mtx);
+    assert(tirarFila(fila, &filaIni, filaFim) == c);
+    SDL_UnlockMutex(mtx);
+    assert(baixarParaItem(c, POSTERJ, local, sizeof local, &foiRede, NULL) == 1 && !foiRede);
+    scanAntes = texOpacaVarreduras;
+    SDL_LockMutex(mtx); paraDecode(c); SDL_UnlockMutex(mtx);
+    esperar(c, DECODIFICADO);
+    assert(itens[c].opaca == 1 && texOpacaVarreduras == scanAntes);
+    SDL_FreeSurface(itens[c].sup); itens[c].sup = NULL;
+    unlink(arq);
+    puts("ok  WebP lossy simples em cache publica opaco sem varredura de pixels"); }
 
   SDL_LockMutex(mtx); rodando = 0; SDL_CondBroadcast(condDec); SDL_UnlockMutex(mtx);
   SDL_WaitThread(dec, NULL);

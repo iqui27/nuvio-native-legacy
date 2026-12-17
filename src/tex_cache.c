@@ -2248,7 +2248,7 @@ validarImagem:
       return NULL;
     } }
   // Assinatura dos bytes: "o destaque baixou a mesma imagem do card?"
-  // (artereserva.h, arte_mesma_imagem). Um FNV do corpo que ja esta na mao.
+  // (artereserva.h, arte_mesma_imagem). Hash nao criptografico do corpo que ja esta na mao.
   arte_bytes_registrar(url, corpo, *n);
 #ifndef __EMSCRIPTEN__
   if (final[0]) lembrarRedirectArte(url, final);
@@ -3130,6 +3130,34 @@ static SDL_Surface *decodeArteArquivo(const char *caminho, int limite,
   return s;
 }
 
+// JPEG nao tem canal alfa. WebP lossy SIMPLES (VP8) tambem nao: fora do
+// conteiner estendido nao existe onde guardar o alfa. VP8X/VP8L continuam na
+// varredura — a flag do conteiner e o alpha_is_used do fluxo sao avisos do
+// codificador, nao prova dos pixels decodificados.
+static int formatoSemAlfa(const unsigned char fmt[32], int nFmt) {
+  if (nFmt >= 2 && fmt[0] == 0xFF && fmt[1] == 0xD8) return 1;
+  if (nFmt >= 30 && !memcmp(fmt, "RIFF", 4) && !memcmp(fmt + 8, "WEBP", 4) &&
+      !memcmp(fmt + 12, "VP8 ", 4)) return 1;
+  return 0;
+}
+
+#ifdef NV_TEX_TESTE_OPACA
+static long texOpacaVarreduras;
+#endif
+static int arteOpaca(SDL_Surface *conv, const unsigned char fmt[32], int nFmt) {
+  if (!conv || conv->format->BytesPerPixel != 4 || conv->w <= 0 || conv->h <= 0) return 0;
+  if (formatoSemAlfa(fmt, nFmt)) return 1;
+#ifdef NV_TEX_TESTE_OPACA
+  texOpacaVarreduras++;
+#endif
+  int yy, xx, opaca = 1;
+  for (yy = 0; yy < conv->h && opaca; yy++) {
+    const unsigned char *ln = (const unsigned char *)conv->pixels + (size_t)yy * conv->pitch;
+    for (xx = 0; xx < conv->w; xx++) if (ln[(size_t)xx * 4 + 3] != 255) { opaca = 0; break; }
+  }
+  return opaca;
+}
+
 static int threadDecode(void *arg) {
   (void)arg;
   // PRIORIDADE BAIXA, e isto nao e detalhe.
@@ -3211,12 +3239,15 @@ static int threadDecode(void *arg) {
 #endif
 
     Uint32 t0 = SDL_GetTicks(), tLoad;
-    unsigned char magDec[4] = {0, 0, 0, 0};
-    int temMagDec = 0;
+    unsigned char fmtDec[32] = {0};
+    int nFmtDec = 0, temMagDec = 0;
     int srcW = 0, srcH = 0;
     SDL_Surface *bruta = NULL;
     SDL_Surface *conv = NULL;
     if (bruto) {
+      nFmtDec = nBruto >= 32 ? 32 : (int)nBruto;
+      if (nFmtDec > 0) memcpy(fmtDec, bruto, (size_t)nFmtDec);
+      temMagDec = nFmtDec >= 4;
       bruta = decodeArteMem(bruto, (size_t)nBruto, limite, &srcW, &srcH);
       free(bruto);
     } else
@@ -3234,7 +3265,7 @@ static int threadDecode(void *arg) {
     // (discoDireto) nao passou pelo fio de rede, que e quem a lia.
 #ifndef __EMSCRIPTEN__
     { FILE *g = fopen(caminho, "rb");
-      if (g) { temMagDec = fread(magDec, 1, 4, g) == 4; fclose(g); } }
+      if (g) { nFmtDec = (int)fread(fmtDec, 1, sizeof fmtDec, g); temMagDec = nFmtDec >= 4; fclose(g); } }
 #endif
     // JPEG SAI DO DECODIFICADOR JA REDUZIDO (jpegrapido.h): 1/2, 1/4 ou 1/8
     // dentro da DCT, o que cobre o pedido. srcW/srcH ficam com o tamanho do
@@ -3375,19 +3406,12 @@ static int threadDecode(void *arg) {
     // num logo de 700x271 seria trabalho sem retorno.
     int lumMedia = -1, cromaMedia = 0, desvio1 = 0;
     int corR = -1, corG = 0, corB = 0, opaca = 0;
-    // OPACA DE PONTA A PONTA? Conferido pixel a pixel (para no primeiro alfa <
-    // 255): e o que deixa o desenho dispensar a camada de tela cheia que ficaria
-    // inteira atras desta arte (gfx_arte_opaca_atual). Uma amostra nao basta —
-    // um pixel transparente perdido mostraria o fundo errado. ~2 M leituras num
-    // heroi de 1920x1080, nesta thread de baixa prioridade.
-    if (conv && conv->format->BytesPerPixel == 4 && conv->w > 0 && conv->h > 0) {
-      int yy, xx;
-      opaca = 1;
-      for (yy = 0; yy < conv->h && opaca; yy++) {
-        const unsigned char *ln = (const unsigned char *)conv->pixels + (size_t)yy * conv->pitch;
-        for (xx = 0; xx < conv->w; xx++) if (ln[(size_t)xx * 4 + 3] != 255) { opaca = 0; break; }
-      }
-    }
+    // OPACA DE PONTA A PONTA? JPEG e WebP lossy simples respondem pelo formato,
+    // sem custo; os formatos/casos com alfa possivel continuam na varredura exata (para no primeiro
+    // alfa < 255): e o que deixa o desenho dispensar a camada de tela cheia que
+    // ficaria inteira atras desta arte (gfx_arte_opaca_atual). Uma amostra nao
+    // basta — um pixel transparente perdido mostraria o fundo errado.
+    opaca = arteOpaca(conv, fmtDec, nFmtDec);
     if (conv && conv->format->BytesPerPixel == 4) {
       const unsigned char *px = (const unsigned char *)conv->pixels;
       long soma = 0, somaC = 0, n = 0;
@@ -3492,7 +3516,7 @@ static int threadDecode(void *arg) {
       continue;
     }
     if (temMagDec && !itens[idx].temMagica) {
-      memcpy(itens[idx].magica, magDec, 4); itens[idx].temMagica = 1;
+      memcpy(itens[idx].magica, fmtDec, 4); itens[idx].temMagica = 1;
     }
     if (itens[idx].estado == PENDENTE && !conv && pedidoObsoleto(&itens[idx])) {
       // A imagem terminou depois de o card sair da tela E NAO DECODIFICOU: nao
