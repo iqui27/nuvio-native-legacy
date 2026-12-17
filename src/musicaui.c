@@ -97,10 +97,14 @@ void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int
 }
 static void tocar(int faixa, int shuffle) {
   if (!ui.suporta) return;
-  if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
+  // A previa em curso ja e nossa: parar o backend aqui libera a troca de
+  // faixa; ui.pendente espera a parada assincrona antes de abrir a proxima URL.
+  int propria = ui.p.ativa;
+  if (propria) { video_parar(); video_volume(ui.som ? 100 : 0); }
+  else if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
   if (trailer_aberto()) { ui.som = trailer_com_som(); trailer_fechar(); }
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
-  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
+  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.pausado = 0; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
 int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;
@@ -514,7 +518,7 @@ static void desenharCb(Uint32 agora) {
   if (ui.qrT > 0.001f && ui.qr) {
     float e = (float)NV_MOTION_SHEET_SCALE + (1.0f - (float)NV_MOTION_SHEET_SCALE) * ui.qrT;
     GfxRect q = { CB_CAPA.x + CB_CAPA.w * (1 - e) * 0.5f, CB_CAPA.y + CB_CAPA.h * (1 - e) * 0.5f, CB_CAPA.w * e, CB_CAPA.h * e };
-    gfx_cor(q, (float)NV_R_CARD / q.h, .953f, .949f, .937f, ui.qrT * c);
+    gfx_cor(q, (float)NV_R_CARD / q.h, GFX_TOK_RGB(NV_C_GLASS_FG), ui.qrT * c);
     gfx_rect((GfxRect){ q.x + q.w * 0.09f, q.y + q.h * 0.09f, q.w * 0.82f, q.h * 0.82f }, ui.qr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, ui.qrT * c);
   }
   // Coluna da capa: selo e legenda.

@@ -417,7 +417,7 @@ static void fcFundo(const FdFicha *d, float a) {
   }
   // Base escura: a arte fica de textura, o texto le em cima.
   { float pos[3] = { 0, 0.55f, 1 };
-    unsigned cor[3] = { 0x0808095Au, 0x080809B0u, 0x080809FFu };
+    unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_35, NV_C_FLOW00_HERO_SCRIM_70, NV_C_BG_NEUTRAL };
     for (int i = 0; i < 3; i++) cor[i] = (cor[i] & 0xFFFFFF00u) | (unsigned)((float)(cor[i] & 255u) * a);
     gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 3, pos, cor); }
 }

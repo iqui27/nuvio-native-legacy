@@ -247,7 +247,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_EO_TEXT_DIM                0xFFFFFF80u  // $eo-text-dim
 #define NV_C_EO_TEXT_MUTED              0xD2CBD9FFu  // $eo-text-muted
 #define NV_C_EO_TRAIL_AHEAD             0xFFFFFF59u  // $eo-trail-ahead
+#define NV_C_FLOW00_HERO_SCRIM_35       0x0808095Au  // $flow00-hero-scrim-35
 #define NV_C_FLOW00_HERO_SCRIM_65       0x080809A6u  // $flow00-hero-scrim-65
+#define NV_C_FLOW00_HERO_SCRIM_70       0x080809B0u  // $flow00-hero-scrim-70
 #define NV_C_FLOW00_HERO_SCRIM_90       0x080809E6u  // $flow00-hero-scrim-90
 #define NV_C_FLOW00_HERO_SCRIM_95       0x080809F2u  // $flow00-hero-scrim-95
 #define NV_C_FLOW00_HERO_SCRIM_OPEN     0x08080900u  // $flow00-hero-scrim-open

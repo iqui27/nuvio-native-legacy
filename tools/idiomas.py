@@ -30,7 +30,7 @@ O QUE CONFERE (sai com codigo 1 no primeiro defeito de qualquer idioma):
  10. as linguas latinas NAO podem ter cirilico, e TODA lingua so pode usar
      caracteres que o app consegue desenhar. Cobertura medida no cmap dos TTF
      embarcados (deploy/app/fonts, lido aqui mesmo, sem dependencia externa):
-       - a InterDisplay (Regular, Medium e Bold) e a fonte de ULTIMO RECURSO de
+       - a InterDisplay (Light, Regular, Medium, SemiBold e Bold) e a fonte de ULTIMO RECURSO de
          text.c em qualquer plataforma: latim estendido, vietnamita, grego e
          cirilico TEM de estar nela;
        - ja e zh: o que a Inter nao tem tem de estar na fonte CJK embarcada
@@ -297,13 +297,13 @@ def conferir():
             # 6. quebras de linha
             if bk.count(b"\n") != bv.count(b"\n"):
                 erro("%s:%d: numero de \\n difere: %r -> %r" % (arq, m, pt, val))
-    # 10. cobertura de fonte: a Inter (3 pesos) e o ultimo recurso; ja/zh cai na CJK.
+    # 10. cobertura de fonte: a Inter (5 pesos) e o ultimo recurso; ja/zh cai na CJK.
     fontes = {f.name: cmap_ttf(f) for f in sorted(FONTES.glob("*.ttf"))}
     inter = [fontes[n] for n in sorted(fontes) if n.startswith("InterDisplay-")]
     cjk = fontes.get(FONTE_CJK)
     arabe = fontes.get(FONTE_ARABE)
     if arabe is None: erro("fonts: falta %s (fonte arabe embarcada)" % FONTE_ARABE)
-    if len(inter) != 3: erro("fonts: esperava os 3 pesos da InterDisplay, achei %d" % len(inter))
+    if len(inter) != 5: erro("fonts: esperava os 5 pesos da InterDisplay, achei %d" % len(inter))
     if cjk is None: erro("fonts: falta %s (fonte CJK embarcada, unica no WASM da Samsung)" % FONTE_CJK)
     for cod in IDIOMAS:
         usados = {}

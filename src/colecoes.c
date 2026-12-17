@@ -1476,33 +1476,61 @@ static int colAnoPasta(int idx) {
   return a ? a : 0;
 }
 
-void col_ordenar_pastas(int *indices, int n, int ordem, unsigned semente) {
-  if (!indices || n < 2) return;
-  if (ordem == FIL_ORD_ANO) {
-    // Insercao estavel DESCENDENTE (mais novo primeiro; 9999, sem ano, no
-    // fim) — o mesmo criterio da Linha do tempo (home.c) e da ordenacao
-    // cronologica da pagina de colecao (vertudo.c): dois do mesmo ano ficam
-    // na ordem que a colecao deu.
-    for (int i = 1; i < n; i++) {
-      int v = indices[i], j = i;
+typedef struct {
+  int indice, pos, ano;
+  const char *titulo;
+} ColOrdItem;
+
+static int colCmpPos(int a, int b) { return a < b ? -1 : a > b; }
+static int colCmpAnoOrd(const void *pa, const void *pb) {
+  const ColOrdItem *a = pa, *b = pb;
+  if (a->ano != b->ano) return a->ano > b->ano ? -1 : 1;   // ano desc
+  return colCmpPos(a->pos, b->pos);                        // insercao estavel
+}
+static int colCmpAzOrd(const void *pa, const void *pb) {
+  const ColOrdItem *a = pa, *b = pb;
+  int c = strcasecmp(a->titulo, b->titulo);
+  return c ? c : colCmpPos(a->pos, b->pos);                // insercao estavel
+}
+
+// Percurso de contingencia, byte a byte o algoritmo antigo. Tambem e o
+// caminho quando o indice transitario nao cabe na memoria.
+static void colInsercaoPastas(int *indices, int n, int ordem) {
+  for (int i = 1; i < n; i++) {
+    int v = indices[i], j = i;
+    if (ordem == FIL_ORD_ANO) {
       while (j > 0 && colAnoPasta(indices[j - 1]) < colAnoPasta(v)) {
         indices[j] = indices[j - 1];
         j--;
       }
-      indices[j] = v;
-    }
-    return;
-  }
-  if (ordem == FIL_ORD_AZ) {
-    // strcasecmp e como os titulos sao comparados em todo o app (a lista
-    // alfabetica de Ajustes, filCmpFora); insercao estavel nele.
-    for (int i = 1; i < n; i++) {
-      int v = indices[i], j = i;
+    } else {
       while (j > 0 && strcasecmp(PASTA(indices[j - 1]).title, PASTA(v).title) > 0) {
         indices[j] = indices[j - 1];
         j--;
       }
-      indices[j] = v;
+    }
+    indices[j] = v;
+  }
+}
+
+void col_ordenar_pastas(int *indices, int n, int ordem, unsigned semente) {
+  if (!indices || n < 2) return;
+  if (ordem == FIL_ORD_ANO || ordem == FIL_ORD_AZ) {
+    ColOrdItem *itens;
+    if ((size_t)n <= (size_t)-1 / sizeof *itens &&
+        (itens = malloc((size_t)n * sizeof *itens)) != NULL) {
+      for (int i = 0; i < n; i++) {
+        itens[i].indice = indices[i];
+        itens[i].pos = i;
+        itens[i].ano = colAnoPasta(indices[i]);
+        itens[i].titulo = ordem == FIL_ORD_AZ ? PASTA(indices[i]).title : "";
+      }
+      qsort(itens, (size_t)n, sizeof *itens,
+            ordem == FIL_ORD_ANO ? colCmpAnoOrd : colCmpAzOrd);
+      for (int i = 0; i < n; i++) indices[i] = itens[i].indice;
+      free(itens);
+    } else {
+      colInsercaoPastas(indices, n, ordem);
     }
     return;
   }
