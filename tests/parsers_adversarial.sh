@@ -13,4 +13,18 @@ cc "${flags[@]}" -DESMAECER_SEM_GFX -Isrc \
   src/esmaecer.c src/assperf.c src/asspeso.c src/assfios.c \
   src/seekrvtt.c src/js.c src/redeurl.c \
   -lz -pthread -lm -o "$DIR/teste"
-timeout 60 "$DIR/teste"
+if command -v timeout >/dev/null 2>&1; then
+  timeout 60 "$DIR/teste"
+elif command -v gtimeout >/dev/null 2>&1; then
+  gtimeout 60 "$DIR/teste"
+else
+  # macOS nao traz GNU timeout; o gate ja depende de python3.
+  python3 - "$DIR/teste" <<'PYEOF'
+import subprocess
+import sys
+try:
+    raise SystemExit(subprocess.run(sys.argv[1:], timeout=60).returncode)
+except subprocess.TimeoutExpired:
+    raise SystemExit(124)
+PYEOF
+fi
