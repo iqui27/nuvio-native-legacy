@@ -3048,6 +3048,34 @@ static int tituloPrimeiroLocked(const CatTituloIndice *ix, const char *id) {
   return -1;
 }
 
+// Mesma consulta de cat_indice_por_imdb para um lote de ids. Importacoes de
+// servidores pessoais testam centenas/milhares de itens contra o catalogo; uma
+// montagem do indice temporario evita reler CatItem por CatItem a cada id.
+// Sem memoria, destrava e reproduz exatamente a sequencia antiga, item a item.
+int cat_indices_por_imdb_lote(const char *const *ids, int qtd, int *saida) {
+  CatTituloIndice ix;
+  int k, achados = 0, temIx;
+  if (!ids || !saida || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  temIx = tituloIndiceMontar(&ix, itens, n);
+  if (!temIx) {
+    pthread_mutex_unlock(&pubTrava);
+    for (k = 0; k < qtd; k++) {
+      saida[k] = cat_indice_por_imdb(ids[k]);
+      if (saida[k] >= 0) achados++;
+    }
+    return achados;
+  }
+  for (k = 0; k < qtd; k++) {
+    saida[k] = tituloPrimeiroLocked(&ix, ids[k]);
+    if (saida[k] >= 0) achados++;
+  }
+  tituloIndiceLibertar(&ix);
+  pthread_mutex_unlock(&pubTrava);
+  return achados;
+}
+
 // Lote usado pela reconciliacao de Salvos/conta. Antes cada id fazia uma
 // varredura inteira para achar a primeira copia e, no caso de Salvos, outra
 // para marcar as copias da obra: 2000 salvos x 8000 itens no Android liam

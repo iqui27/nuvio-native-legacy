@@ -2,6 +2,7 @@
 #include "srvsetup.h"
 #include "srvprefs.h"
 #include "servidores.h"
+#include "srvcatalogo.h"
 #include "biblioteca.h"
 #include "ajustes.h"
 #include "teclado.h"
@@ -737,11 +738,7 @@ void srvsetup_atualizar(Uint32 now) {
         if (p == worker.profile && g == worker.generation && (worker.result == JF_OK || worker.n>0)) {
           if (!worker.cached) servidores_cache_gravar(worker.profile,worker.provider,worker.provider?worker.jf.servidorId:worker.px.servidorId,worker.items,worker.n);
           syncTimes();
-          int w = 0;
-          for (int i = 0; i < worker.n; i++) if (cat_indice_por_imdb(worker.items[i].imdb) < 0) {
-            int j; for (j = 0; j < w && strcmp(worker.items[j].imdb, worker.items[i].imdb); j++) {}
-            if (j == w) worker.items[w++] = worker.items[i];
-          }
+          int w = srvcatalogo_compactar_novos(worker.items, worker.n);
           if (w) cat_acrescentar_lote(worker.items, w, NULL);
           biblioteca_alternar_lista(-1);
         }

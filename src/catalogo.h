@@ -375,6 +375,9 @@ int  cat_blocos_aposentados(void);
 void cat_dir_gravacao(const char *dir);
 
 int cat_indice_por_imdb(const char *imdb);
+// Lote equivalente a chamar cat_indice_por_imdb para cada id, na mesma ordem.
+// Devolve quantos foram encontrados e preenche `saida` com indice ou -1.
+int cat_indices_por_imdb_lote(const char *const *ids, int qtd, int *saida);
 int cat_completar_ficha(int i, const CatItem *c);
 // Copia independente por id base + tipo, sob a trava dos publicadores.
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
