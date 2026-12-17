@@ -39,6 +39,9 @@ static float fcAbaT = 10.0f;                // segundos desde a troca de aba/fil
 static float fcMarcaX, fcMarcaV, fcMarcaW, fcMarcaWV; static int fcMarcaPronta;
 static float fcBotX, fcBotV; static int fcBotPronto;     // bolinha da regua
 static float fcFila, fcFilaV;               // a fila anda um passo (M-14)
+// M-14: o cartaz novo cresce por mola ($motion-glide-w); o fundo cruza por
+// mola ($motion-veil-k) a partir de 120 ms. M-15: a capsula do filtro afunda.
+static float fcCartazK = 1.0f, fcCartazV, fcFundoK = 1.0f, fcFiltroAfunda;
 static float fcTrilha, fcTrilhaV;           // Conquistas: a regua enche (M-15)
 static float fcRolar, fcRolarV;             // grade
 static float fcFocoGr[FM_MAX];
@@ -233,7 +236,7 @@ static void fcEntrar(const FdFicha *d) {
   nc = fm_conquistas(d->pessoa, pessoa_nome(), d->c, d->st, d->n, cq);
   fcAtual = fm_proximo(d->c, d->st, d->n, FM_ATUA, cq, nc, &motivo, &nivel);
   if (fcAtual < 0 || fcPos(fcAtual) < 0) fcAtual = fcNo ? fcOrd[fcNo - 1] : -1;
-  fcAnt = -1; fcTroca = 10.0f; fcBotPronto = 0; fcFila = 0; fcFilaV = 0;
+  fcAnt = -1; fcTroca = 10.0f; fcBotPronto = 0; fcFila = 0; fcFilaV = 0; fcCartazK = fcFundoK = 1.0f; fcCartazV = 0.0f;
 }
 static void fcAbrirFicha(void) {
   if (fcPessoa != pessoa_id()) {
@@ -247,7 +250,7 @@ static void fcAbrirFicha(void) {
 static void fcTrocarTitulo(int novo, int dir) {
   if (novo == fcAtual) return;
   fcAnt = fcAtual; fcAtual = novo; fcDir = dir; fcTroca = 0.0f;
-  if (!anim_politica_reduzida) { fcFila = (float)dir * 264.0f; fcFilaV = 0.0f; }
+  if (!anim_politica_reduzida) { fcFila = (float)dir * 264.0f; fcFilaV = 0.0f; fcCartazK = 0.0f; fcCartazV = 0.0f; fcFundoK = 0.0f; }
 }
 static void fcBater(int dir) { anim_borda_bater(&fcBorda, (float)(dir * NV_MOTION_SHAKE_PX)); }
 static void fcTrocarAba(int nova) {
@@ -261,6 +264,12 @@ static void fcAtualizar(float dt) {
   fcDt = dt; fcTroca += dt; fcAbaT += dt; fcFiltroT += dt;
   if (d->pronto && (fcAtual < 0 || fcAtual >= d->n)) fcEntrar(d);
   fcFila = anim_mola2(&fcFilaV, fcFila, 0.0f, dt, NV_MOTION_GLIDE_W);
+  if (anim_politica_reduzida) { fcCartazK = fcFundoK = 1.0f; fcCartazV = 0.0f; }
+  else {
+    fcCartazK = anim_mola2(&fcCartazV, fcCartazK, 1.0f, dt, NV_MOTION_GLIDE_W);
+    if (fcTroca >= 0.12f) fcFundoK = anim_mola(fcFundoK, 1.0f, dt, NV_MOTION_VEIL_K);
+  }
+  fcFiltroAfunda = anim_rampa(fcFiltroAfunda, 0.0f, dt, 160.0f);
   anim_borda_passo(&fcBorda, dt, anim_politica_reduzida);
   { int linha = aba == 1 && fcZona == 2 ? fcCol / FC_GR_COLS : 0;
     fcRolar = anim_mola2(&fcRolarV, fcRolar, (float)linha * FC_GR_PASSO_Y, dt, NV_MOTION_GLIDE_W); }
@@ -288,8 +297,9 @@ static void fcBarra(float a) {
   x += 6.0f;
   for (int i = 0; i < 4; i++) { fcTabX[i] = x; if (i == aba) { selX = x; selW = fcTabW[i]; } x += fcTabW[i]; }
   if (!fcMarcaPronta) { fcMarcaX = selX; fcMarcaW = selW; fcMarcaV = fcMarcaWV = 0; fcMarcaPronta = 1; }
-  fcMarcaX = anim_mola2(&fcMarcaV, fcMarcaX, selX, fcDt, NV_MOTION_GLIDE_W);
-  fcMarcaW = anim_mola2(&fcMarcaWV, fcMarcaW, selW, fcDt, NV_MOTION_GLIDE_W);
+  // M-15: a marca desliza ate a aba nova (NV_MOLA_FOCO); reduzido, de uma vez.
+  if (anim_politica_reduzida) { fcMarcaX = selX; fcMarcaW = selW; }
+  else { fcMarcaX = anim_mola(fcMarcaX, selX, fcDt, NV_MOLA_FOCO); fcMarcaW = anim_mola(fcMarcaW, selW, fcDt, NV_MOLA_FOCO); }
   { GfxRect m = { fcMarcaX, 34.0f, fcMarcaW, 55.0f };
     gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
     // Com o foco nas abas, a marca acende mais um degrau (sem contorno).
@@ -304,7 +314,7 @@ static void fcBarra(float a) {
 
 // ---- Historia (CF-06, CS-01) ------------------------------------------------
 static void fcFundo(const FdFicha *d, float a) {
-  float k = anim_politica_reduzida ? 1.0f : fcRampa(fcTroca, 0.12f, 0.6f);
+  float k = anim_politica_reduzida ? 1.0f : anim_clamp(fcFundoK, 0.0f, 1.0f);
   int lado[2] = { fcAnt, fcAtual };
   float al[2] = { 1.0f - k, k };
   for (int s = 0; s < 2; s++) {
@@ -379,13 +389,13 @@ static void fcHistoria(const FdFicha *d, float a) {
                                    : 1.0f - fcRampa(fcTroca, 0.0f, NV_MOTION_EXIT_MS / 1000.0f);
   kTxtEntra = anim_politica_reduzida ? fcRampa(fcTroca, 0.0f, NV_MOTION_FADE_REDUCED_MS / 1000.0f)
                                      : fcRampa(fcTroca, 0.36f, 0.40f);
-  kCartaz = anim_politica_reduzida ? 1.0f : fcRampa(fcTroca, 0.0f, 0.30f);
+  kCartaz = anim_politica_reduzida ? 1.0f : anim_clamp(fcCartazK, 0.0f, 1.0f);
   // Cartaz grande, 400x600, e o andamento embaixo.
   { const FmCredito *c = &d->c[fcAtual];
     const FmEstado *s = &d->st[fcAtual];
     GfxRect r = { 120.0f, 140.0f, 400.0f, 600.0f };
     if (fcAnt >= 0 && fcAnt < d->n && kCartaz < 1.0f) fcCartaz(&d->c[fcAnt], r, "w500", a * (1.0f - kCartaz));
-    { float e = 0.94f + 0.06f * kCartaz;
+    { float e = 0.94f + 0.06f * fcCartazK;   // a mola pode passar um pouco: o cartaz assenta
       GfxRect g = { r.x + r.w * (1 - e) * 0.5f, r.y + r.h * (1 - e) * 0.5f, r.w * e, r.h * e };
       fcCartaz(c, g, "w500", a * kCartaz); }
     if (s->estado == FM_ANDA || s->estado == FM_VISTO) {
@@ -555,7 +565,9 @@ static void fcGrade(const FdFicha *d, float a) {
     int foco = fcZona == 1 && fcCol == i && !camada;
     if (i == fcFiltroUlt) k = anim_politica_reduzida ? fcRampa(fcFiltroT, 0, NV_MOTION_FADE_REDUCED_MS / 1000.0f)
                                                       : fcRampa(fcFiltroT, 0.0f, NV_MOTION_EXIT_MS / 1000.0f);
-    fcCapsula((GfxRect){ x, 132.0f, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+    { float es = foco ? 1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * fcFiltroAfunda : 1.0f;   // OK: afunda (M-15)
+      fcCapsula((GfxRect){ x + w * (1.0f - es) * 0.5f, 132.0f + 32.0f * (1.0f - es), w * es, 64.0f * es },
+                foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a); }
     fcIcone(ICO[i], x + 24.0f, 148.0f, 32.0f, NV_C_GLASS_FG_88, a);
     fcTexto(TXT_CB_28M, rot, NV_C_GLASS_FG_62, x + 68.0f, 147.0f, a);
     fcTexto(TXT_CB_28B, val[i], NV_C_GLASS_FG, x + 80.0f + lw, 147.0f, a * k);
@@ -929,7 +941,7 @@ static int fcEvento(const SDL_Event *e) {
       else if (k == SDLK_DOWN) { if (ni) { fcColChip = fcCol; fcZona = 2; fcCol = 0; } }
       else if (ok) {
         if (fcCol < 4) fm_girar(&filtro, fcCol); else ruido = !ruido;
-        fcFiltroUlt = fcCol; fcFiltroT = 0.0f; fcAbaT = 0.0f; fcRolar = 0;
+        fcFiltroUlt = fcCol; fcFiltroT = 0.0f; fcAbaT = 0.0f; fcRolar = 0; fcFiltroAfunda = 1.0f;
       }
     } else {
       int c = fcCol % FC_GR_COLS;
@@ -1004,9 +1016,9 @@ static void fcDesenhar(float a) {
   }
   if (dx != 0.0f) gfx_transformar(0, 0, 1, dx, 0);
   // A aba que sai some em $motion-exit-ms; a nova entra em cascata (M-15).
-  if (fcAbaAnt >= 0 && fcAbaAnt != aba && fcAbaAnt != 1 && fcAbaT * 1000.0f < NV_MOTION_EXIT_MS) {
+  if (fcAbaAnt >= 0 && fcAbaAnt != aba && fcAbaT * 1000.0f < (anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS)) {
     int z = fcZona; fcZona = -1;
-    fcAba(d, fcAbaAnt, a * (1.0f - fcAbaT * 1000.0f / NV_MOTION_EXIT_MS));
+    fcAba(d, fcAbaAnt, a * (1.0f - fcAbaT * 1000.0f / (anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS)));
     fcZona = z;
   }
   fcAba(d, aba, a);

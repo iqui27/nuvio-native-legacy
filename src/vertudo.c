@@ -340,6 +340,7 @@ static int exibAberta, exibCursor;
 static int vtCb, vtCbPend, vtCbMais, vtCbMaisN;
 static char vtCbLogo[512], vtCbLogoPend[512];
 static float vtCbPl[4], vtCbPlV[4], vtCbMaisA, vtCbExibA;
+static float vtCbT = 10.0f;   // desde a abertura: cabecalho e cascata da grade (M-17)
 void vertudo_estilo_cb(int on, const char *logo) {
   vtCbPend = on != 0;
   snprintf(vtCbLogoPend, sizeof vtCbLogoPend, "%s", on && logo ? logo : "");
@@ -347,7 +348,7 @@ void vertudo_estilo_cb(int on, const char *logo) {
 static void vtCbTomar(void) {
   vtCb = vtCbPend; vtCbPend = 0;
   snprintf(vtCbLogo, sizeof vtCbLogo, "%s", vtCbLogoPend); vtCbLogoPend[0] = 0;
-  vtCbMais = vtCbMaisN = 0; vtCbMaisA = vtCbExibA = 0.0f;
+  vtCbMais = vtCbMaisN = 0; vtCbMaisA = vtCbExibA = 0.0f; vtCbT = 0.0f;
   memset(vtCbPl, 0, sizeof vtCbPl); memset(vtCbPlV, 0, sizeof vtCbPlV);
 }
 // ESTILO DAS ABAS (#205). Menu suspenso: lista aberta e o item sob o cursor.
@@ -3082,6 +3083,7 @@ static float tetoScrollFoco(float celY, float celH) {
 }
 
 void vertudo_atualizar(float dt, Uint32 agora) {
+  vtCbT += dt;
   vitManualLiberarSlot();
 #ifdef NV_TOUCH_UI
   if (!layout_rolagem_livre()) toqueLivre = toqueNasAbas = 0;
@@ -5153,6 +5155,7 @@ static void vtB8DesenharChipsGenero(float a, GfxRect area) {
 }
 
 static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 agora, int sel);
+static void vtCbCabecalhoCorpo(float a, int n, float x, float e);
 static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
                                Uint32 agora, int sel, float peso, int reduzido) {
   float e = vtB8Esc();
@@ -5546,6 +5549,16 @@ static void vtCbCarregarMais(float a, float x0, float gradeY, int n) {
 // M carregados · ordem» e, a direita, a capsula «Exibição Grade».
 static void vtCbCabecalho(float a, int n) {
   float e = vtB8Esc(), x = 120.0f * e;
+  // M-17: o cabecalho do estudio entra de 160 a 480 ms, subindo $motion-enter-dy.
+  { float h = ajustes_animacoes_reduzidas() ? anim_clamp(vtCbT * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0, 1)
+                                            : anim_clamp((vtCbT - 0.16f) / 0.32f, 0, 1);
+    h = 1.0f - (1.0f - h) * (1.0f - h);
+    a *= h;
+    if (h < 1.0f && !gfx_transformado()) { gfx_transformar(0, 0, 1, 0, (1.0f - h) * NV_MOTION_ENTER_DY * e);
+      vtCbCabecalhoCorpo(a, n, x, e); gfx_sem_transformar(); return; } }
+  vtCbCabecalhoCorpo(a, n, x, e);
+}
+static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
   const ColSource *fs = collection && source < collection->nSources ? &collection->sources[source] : NULL;
   char linha[240] = "", tmp[64];
   int tot = fs ? desc_estudio_total(fs->tmdbId, !strcasecmp(fs->tmdbTipo, "NETWORK"),
@@ -5642,6 +5655,13 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     if (cy + h + 96.0f * e < corteTopo) continue;
     if (lin0 < 0) lin0 = celLin[i];
     float entra = ondaEm ? revela_entra(ondaEm, revela_onda_atraso(celCol[i], celLin[i] - lin0), agora) : 1.0f;
+    // M-17: na abertura do Cinema B os cartazes entram em cascata de 240 ms,
+    // $motion-stagger-ms; reduzido, a grade inteira em $motion-fade-reduced-ms.
+    if (vtCb && vtCbT < 1.6f) {
+      if (ajustes_animacoes_reduzidas()) entra = anim_clamp(vtCbT * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+      else { float k = anim_atraso(vtCbT - 0.24f, celCol[i] + (celLin[i] - (lin0 < 0 ? celLin[i] : lin0)), NV_MOTION_STAGGER_MS, 400.0f);
+             entra = fminf(entra, 1.0f - (1.0f - k) * (1.0f - k)); }
+    }
     float ac = a * entra;
     if (ac < 0.005f) continue;
     cy += (1.0f - entra) * NV_ENTRA_DY;

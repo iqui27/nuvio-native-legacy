@@ -5932,7 +5932,10 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   heroSpecManterFoco();
   // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
   { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm, 1); }
-  colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
+  // M-16 reduzido: a lista abre de uma vez em $motion-fade-reduced-ms.
+  if (anim_politica_reduzida) { float alvo = colListaAberta ? 1.0f : 0.0f, p = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+    colListaEntrada = alvo > colListaEntrada ? fminf(alvo, colListaEntrada + p) : fmaxf(alvo, colListaEntrada - p); }
+  else colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
   lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
 #ifdef NV_TOUCH_UI
   if (toquerol_livre(&toqueLower)) { lowerScroll=layout_scroll_assentar(lowerScroll,toqueLower.minimo,toqueLower.maximo,dt); lowerTarget=lowerScroll; lowerScrollVel=0; }

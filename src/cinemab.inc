@@ -1380,6 +1380,8 @@ static float cbElT = 10.0f;
 #define CB_REL_MAX 24
 static int   cbRelZona, cbRelFoco;
 static float cbRelRec, cbRelRecV, cbRelX, cbRelXV, cbRelPlaca, cbRelPlacaV;
+static float cbRelT = 10.0f;   // desde a ultima troca de zona: a cascata dos cartazes (M-16)
+static float cbLsSai;          // logo e abas saem com a lista da saga em $motion-exit-ms (M-16)
 static int cbRelN(void) { int n = extras_n_relacionados(); return n > CB_REL_MAX ? CB_REL_MAX : n; }
 static int cbRelHost(int s) {
   return cbRelN() > 0 && (s == CB_COL || (s == CB_ELENCO && !cbTem(CB_COL)));
@@ -1401,11 +1403,11 @@ static void cbAbrirRelacionado(int i) {
 static int cbRelVertical(int s, SDL_Keycode k) {
   if (!cbRelHost(s)) { cbRelZona = 0; return 0; }
   if (k == SDLK_DOWN) {
-    if (!cbRelZona) { cbRelZona = 1; return 1; }
-    cbRelZona = 0;   // sai para a proxima secao; volta aberta
+    if (!cbRelZona) { cbRelZona = 1; cbRelT = 0.0f; return 1; }
+    cbRelZona = 0; cbRelT = 0.0f;   // sai para a proxima secao; volta aberta
     return 0;
   }
-  if (k == SDLK_UP && cbRelZona) { cbRelZona = 0; return 1; }
+  if (k == SDLK_UP && cbRelZona) { cbRelZona = 0; cbRelT = 0.0f; return 1; }
   return 0;
 }
 static int cbRelTecla(SDL_Keycode k, int ok) {
@@ -1419,6 +1421,7 @@ static int cbRelTecla(SDL_Keycode k, int ok) {
 // O recolhimento da secao (0 aberta, 1 trilho em foco).
 static float cbRelPasso(void) {
   float alvo = cbRelZona ? 1.0f : 0.0f;
+  cbRelT += cbDt;
   if (anim_politica_reduzida) { cbRelRec = alvo; cbRelRecV = 0.0f; }
   else cbRelRec = anim_mola2(&cbRelRecV, cbRelRec, alvo, cbDt, NV_MOTION_GLIDE_W);
   if (fabsf(cbRelRec - alvo) < 0.002f) cbRelRec = alvo;
@@ -1454,8 +1457,15 @@ static void cbRelTrilho(float y, float rec, float a) {
   for (i = 0; i < n; i++) {
     GfxRect r = { 120.0f + 224.0f * (float)i - cbRelX, y + 54.0f, 200.0f, 300.0f };
     const char *po = extras_relacionado_poster(i);
-    float e = anim_politica_reduzida ? 1.0f : 1.0f;
+    float e = 1.0f;
     if (r.x > NV_TELA_W || r.x + r.w < 0) continue;
+    // M-16: o trilho sobe (ou desce) e os cartazes seguem um a um, $motion-stagger-ms.
+    if (!anim_politica_reduzida && cbRelT < 1.2f) {
+      int iv = (int)((r.x - 120.0f) / 224.0f + 0.5f);
+      float k = anim_atraso(cbRelT, iv < 0 ? 0 : iv, NV_MOTION_STAGGER_MS, 560.0f);
+      k = 1.0f - (1.0f - k) * (1.0f - k);
+      r.y += (1.0f - k) * (float)NV_MOTION_ENTER_DY * (cbRelZona ? 1.0f : -1.0f);
+    }
     cartazColecao(r, po ? po : "", a * e);
   }
 }
@@ -2932,8 +2942,10 @@ static void cbDesenhar(void) {
     cbConteudo(s, a, cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
   }
-  cbLogo(a * (1.0f - colListaEntrada));
-  cbMenu(a * (1.0f - colListaEntrada), dt);
+  cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
+  { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);
+    cbLogo(a * (1.0f - sai));
+    cbMenu(a * (1.0f - sai), dt); }
   // Colecao ou Elenco com o trilho Mais como este no pe (CF-12, CS-07): o trilho ja diz o que vem.
   if (!cbRelHost(s)) cbDica(cbProximaNome(), a);
 }
