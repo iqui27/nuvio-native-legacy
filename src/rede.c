@@ -2572,6 +2572,12 @@ static void opcoesComuns(void *c, unsigned long prazoMs) {
   // O app roda com fios; sem NOSIGNAL a libcurl usa alarmes para o timeout de
   // DNS e pode derrubar o processo inteiro a partir de um fio secundario.
   curl_setopt(c, OPT_NOSIGNAL, (long)1);
+  // Esquema da URL INICIAL restrito a HTTP(S) em todo pedido (o redirect ja
+  // era, por OPT_REDIR_PROTOCOLS nos caminhos que seguem 3xx). Sem isto um
+  // file:// vindo de fonte hostil (logo de canal IPTV, url de addon) lia
+  // arquivos locais do aparelho — rede_pedido.inc ja fazia o mesmo no
+  // caminho dos scrapers ("never file/ftp/etc").
+  curl_setopt(c, OPT_PROTOCOLS, (long)3 /* CURLPROTO_HTTP | CURLPROTO_HTTPS */);
   curl_setopt(c, OPT_TCP_KEEPALIVE, (long)1);
   curl_setopt(c, OPT_TCP_KEEPIDLE, (long)15);
   curl_setopt(c, OPT_TCP_KEEPINTVL, (long)5);
