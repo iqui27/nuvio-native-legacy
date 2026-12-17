@@ -1723,16 +1723,395 @@ static void cbMusica(float a) {
     cbTexto(TXT_CB_28R, pr, NV_C_GLASS_FG_62, 1800.0f - cbTextoLarg(TXT_CB_28R, pr), 879.0f, a); }
 }
 
+// ---- acoes em capsula de vidro (Resenhas, Citacoes, Detalhes) ---------------
+// 64 de altura: icone 32 a 20 da borda, rotulo 10 depois, 30 de folga no fim.
+// Em foco $glass-seg-on, em repouso $glass-chip. `esc` afunda a capsula no OK.
+static float cbAcaoW(const char *rot) { return 20.0f + 32.0f + 10.0f + cbTextoLarg(TXT_CB_28B, rot) + 30.0f; }
+static float cbAcao(float x, float y, const char *ico, const char *rot, int foco, float esc, float a) {
+  float w = cbAcaoW(rot), h = 64.0f;
+  GfxRect b = { x + w * (1.0f - esc) * 0.5f, y + h * (1.0f - esc) * 0.5f, w * esc, h * esc };
+  if (a <= 0.002f) return w;
+  cbCapsula(b, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+  cbIcone(ico, b.x + 20.0f * esc, b.y + 16.0f * esc, 32.0f * esc, NV_C_GLASS_FG, a);
+  if (esc > 0.995f) cbTexto(TXT_CB_28B, rot, NV_C_GLASS_FG, b.x + 62.0f, b.y + 15.0f, a);
+  return w;
+}
+// Tempo desde a troca de item, em segundos (Resenhas e Citacoes).
+static float cbTrocaT(float *t) { *t += cbDt; return *t; }
+
+// ---- Resenhas (CB-14 RnFut; M-08 s5xBX) -------------------------------------
+// A resenha em foco sobre a arte: autora, data, idioma e posicao; o trecho em
+// $txt-display-size; Ler resenha, Util e Escrever resenha; a nota da autora a
+// direita. ← → andam nas acoes; na ponta, outra resenha (M-08). OK em Ler
+// resenha abre o leitor da prancha 05 (com o spoiler escondido ali).
+static int   cbReFoco, cbReAcao, cbReDe = -1, cbReDir;
+static float cbReT = 10.0f, cbReX, cbReXV;
+static int cbReTecla(SDL_Keycode k, int ok) {
+  int n = extras_n_comentarios();
+  if (n < 1) return 0;
+  if (cbReFoco >= n) cbReFoco = n - 1;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_RIGHT ? 1 : -1;
+    if (cbReAcao + d >= 0 && cbReAcao + d <= 2) { cbReAcao += d; return 1; }
+    if (cbReFoco + d < 0 || cbReFoco + d >= n) return 0;   // limite: bate
+    cbReDe = cbReFoco; cbReFoco += d; cbReDir = d; cbReT = 0.0f;
+    cbReX = (float)d * 120.0f; cbReXV = 0.0f;
+    return 1;
+  }
+  if (ok == 2 && cbReAcao == 0) { comAbrirLeitor(0, cbReFoco); return 1; }
+  // Util e Escrever resenha escrevem na conta do Trakt: sem acao ate o dono
+  // decidir (CINEMA-B.md · divergencias).
+  if (ok == 2) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return 1; }
+  return ok ? 1 : 0;
+}
+static void cbReMeta(int i, int n, float y, float a) {
+  char lin[96], data[64];
+  const char *quem = extras_comentario_usuario(i), *ling = extras_comentario_lingua(i);
+  float x = 120.0f;
+  if (a <= 0.002f) return;
+  if (quem && quem[0]) {
+    TxtLinha l = txt_linha_corta_bruta(TXT_CB_28B, quem, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 300.0f);
+    cbIcone("aj_circle-user", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
+    txt_desenhar_alpha(l, x + 42.0f, y, a);
+    x += 42.0f + (float)l.w + 24.0f;
+  }
+  desc_data_extenso(extras_comentario_data(0, i), data, sizeof data);
+  if (data[0]) {
+    cbIcone("aj_calendar", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
+    x += 42.0f + cbTexto(TXT_CB_28B, data, NV_C_GLASS_FG_88, x + 42.0f, y, a) + 24.0f;
+  }
+  if (ling && ling[0]) {
+    char nome[48];
+    snprintf(nome, sizeof nome, "%s", i18n(ling_nome(ling)));
+    if (nome[0] >= 'A' && nome[0] <= 'Z') nome[0] = (char)(nome[0] - 'A' + 'a');
+    snprintf(lin, sizeof lin, i18n("em %s"), nome);
+    cbIcone("aj_languages", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
+    x += 42.0f + cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, x + 42.0f, y, a) + 24.0f;
+  }
+  snprintf(lin, sizeof lin, i18n("%d de %d"), i + 1, n);
+  cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_62, x, y, a);
+}
+static void cbReTrecho(int i, float dx, float a) {
+  char buf[1400];
+  const char *t = extras_comentario_texto(i);
+  if (a <= 0.002f || !t) return;
+  if (extras_comentario_spoiler(0, i)) {
+    txt_bloco_corta_bruto(TXT_CB_40L, i18n("Esta resenha conta partes da história. Abra a leitura para revelar."),
+                          GFX_TOK_BYTES(NV_C_GLASS_FG_62), 120.0f + dx, 580.0f, 1040.0f, 52.0f, a, 3);
+    return;
+  }
+  snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", t);
+  txt_bloco_corta_bruto(TXT_CB_40L, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f + dx, 580.0f, 1040.0f, 52.0f, a, 3);
+}
+static void cbReNota(int i, float dy, float a) {
+  int nota = extras_comentario_nota(i);
+  char num[8], cap[96];
+  float wn, wd, x;
+  if (nota <= 0 || a <= 0.002f) return;
+  snprintf(num, sizeof num, "%d", nota);
+  wn = cbTextoLarg(TXT_CB_144B, num); wd = cbTextoLarg(TXT_CB_80B, "/10");
+  x = 1800.0f - wd - 2.0f - wn;
+  cbTexto(TXT_CB_144B, num, NV_C_GLASS_FG, x, 650.0f + dy, a);
+  cbTexto(TXT_CB_80B, "/10", NV_C_GLASS_FG_88, 1800.0f - wd, 705.0f + dy, a);
+  snprintf(cap, sizeof cap, i18n("nota de %s"), extras_comentario_usuario(i));
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_28R, cap, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
+    txt_desenhar_alpha(l, 1800.0f - (float)l.w, 802.0f + dy, a); }
+}
+static void cbResenhas(float a) {
+  int n = extras_n_comentarios(), i;
+  float t, sai, ent, meta, dx = 0.0f;
+  char util[48];
+  if (n < 1) return;
+  if (cbReFoco >= n) cbReFoco = n - 1;
+  i = cbReFoco;
+  t = cbTrocaT(&cbReT);
+  if (cbReDe < 0 || cbReDe >= n) t = 10.0f;
+  if (anim_politica_reduzida) {
+    // Sem deslize: a troca por opacidade.
+    float p = anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    sai = 1.0f - p; ent = meta = p;
+  } else {
+    sai = 1.0f - anim_clamp(t * 1000.0f / NV_MOTION_EXIT_MS, 0.0f, 1.0f);
+    ent = anim_clamp((t - 0.24f) / 0.30f, 0.0f, 1.0f);
+    meta = anim_clamp((t - 0.30f) / 0.44f, 0.0f, 1.0f);
+    if (t >= 0.24f) cbReX = anim_mola2(&cbReXV, cbReX, 0.0f, cbDt, NV_MOTION_GLIDE_W);
+    dx = cbReX;
+  }
+  if (t < 1.2f && cbReDe >= 0 && cbReDe < n && sai > 0.002f) {
+    float fora = anim_politica_reduzida ? 0.0f : -(float)cbReDir * 120.0f * (1.0f - sai);
+    cbReMeta(cbReDe, n, 536.0f, a * sai);
+    cbReTrecho(cbReDe, fora, a * sai);
+    cbReNota(cbReDe, 0.0f, a * sai);
+  }
+  { float dy = anim_politica_reduzida ? 0.0f : (1.0f - meta) * NV_MOTION_ENTER_DY;
+    cbReMeta(i, n, 536.0f + dy, a * meta);
+    cbReTrecho(i, dx, a * ent);
+    cbReNota(i, dy, a * meta); }
+  // Acoes: Util troca a contagem junto com a autora.
+  { float x = 120.0f;
+    snprintf(util, sizeof util, i18n("Útil   ·   %d"), extras_comentario_curtidas(i));
+    x += cbAcao(x, 768.0f, "aj_book-open", i18n("Ler resenha"), cbReAcao == 0, 1.0f, a) + 16.0f;
+    { float w = cbAcaoW(util);
+      cbCapsula((GfxRect){ x, 768.0f, w, 64.0f }, cbReAcao == 1 ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+      cbIcone("aj_thumbs-up", x + 20.0f, 784.0f, 32.0f, NV_C_GLASS_FG, a);
+      cbTexto(TXT_CB_28B, util, NV_C_GLASS_FG, x + 62.0f, 783.0f, a * meta);
+      x += w + 16.0f; }
+    cbAcao(x, 768.0f, "aj_pencil", i18n("Escrever resenha"), cbReAcao == 2, 1.0f, a); }
+}
+
+// ---- Citacoes (CB-15 swaSq; M-09 k2iiqL) ------------------------------------
+// A fala em destaque (Wikiquote), quem fala com o retrato do elenco, e Ver a
+// cena / Salvar fala. ← → nas acoes; na ponta, outra fala. A fala cresce para
+// cima: as acoes ficam no lugar da prancha.
+static int   cbCiFoco, cbCiAcao, cbCiDe = -1;
+static float cbCiT = 10.0f;
+static int cbCiTecla(SDL_Keycode k, int ok) {
+  int n = seriefrases_n();
+  if (n < 1) return 0;
+  if (cbCiFoco >= n) cbCiFoco = n - 1;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_RIGHT ? 1 : -1;
+    if (cbCiAcao + d >= 0 && cbCiAcao + d <= 1) { cbCiAcao += d; return 1; }
+    if (cbCiFoco + d < 0 || cbCiFoco + d >= n) return 0;
+    cbCiDe = cbCiFoco; cbCiFoco += d; cbCiT = 0.0f;
+    return 1;
+  }
+  // A fala nao traz o episodio: Ver a cena abre a fala no leitor (x22br) ate
+  // haver a cena; Salvar fala espera o dono (CINEMA-B.md · divergencias).
+  if (ok == 2 && cbCiAcao == 0) { fraseAbrirLeitor(cbCiFoco); return 1; }
+  if (ok == 2) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return 1; }
+  return ok ? 1 : 0;
+}
+static int cbCiAtor(const char *quem) {
+  const CatItem *ci = cat_item(idx);
+  int k;
+  size_t n = quem ? strlen(quem) : 0;
+  if (!ci || !n) return -1;
+  for (k = 0; k < ci->nElenco; k++) if (!strcmp(quem, ci->elenco[k].papel)) return k;
+  // "Mark" na pagina, "Mark Scout" no elenco.
+  for (k = 0; k < ci->nElenco; k++)
+    if (!strncmp(ci->elenco[k].papel, quem, n) && (ci->elenco[k].papel[n] == ' ' || !ci->elenco[k].papel[n])) return k;
+  return -1;
+}
+static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
+  const CatItem *ci = cat_item(idx);
+  const char *quem = seriefrases_quem(i);
+  char buf[1200], lin[64];
+  float h, topo, dy = anim_politica_reduzida ? 0.0f : NV_MOTION_ENTER_DY;
+  TxtEstilo est = TXT_CB_80M;
+  float lh = 86.0f;
+  int ator = cbCiAtor(quem);
+  if (a <= 0.002f) return;
+  snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", seriefrases_texto(i));
+  // Fala longa: o corpo de trecho (40), sem passar de cinco linhas.
+  h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 700.0f, lh, 0.0f, 3);
+  if (strlen(buf) > 90) { est = TXT_CB_40L; lh = 52.0f; h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 860.0f, lh, 0.0f, 6); }
+  topo = 652.0f - h;
+  snprintf(lin, sizeof lin, i18n("Citação %d de %d"), i + 1, n);
+  cbIcone("aj_quote", 120.0f, topo - 57.0f + (1.0f - e0) * dy, 32.0f, NV_C_GLASS_FG_88, a * e0);
+  cbTexto(TXT_CB_28B, lin, NV_C_GLASS_FG_88, 162.0f, topo - 58.0f + (1.0f - e0) * dy, a * e0);
+  txt_bloco_corta_bruto(est, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, topo + (1.0f - e1) * dy,
+                        est == TXT_CB_80M ? 700.0f : 860.0f, lh, a * e1, est == TXT_CB_80M ? 3 : 6);
+  if (quem && quem[0]) {
+    float x = 120.0f, y = 676.0f + (1.0f - e2) * dy;
+    if (ator >= 0 && ci->elenco[ator].foto[0]) {
+      cbRetrato(ci->elenco[ator].foto, (GfxRect){ x, y, 72.0f, 72.0f }, 36.0f, a * e2);
+      x += 88.0f;
+    }
+    if (ator >= 0) {
+      cbTexto(TXT_CB_28B, quem, NV_C_GLASS_FG, x, y, a * e2);
+      cbTexto(TXT_CB_28R, ci->elenco[ator].nome, NV_C_GLASS_FG_88, x, y + 38.0f, a * e2);
+    } else cbTexto(TXT_CB_28B, quem, NV_C_GLASS_FG, x, y + 19.0f, a * e2);
+  }
+}
+static void cbCitacoes(float a) {
+  int n = seriefrases_n();
+  float t, sai, e0, e1, e2;
+  if (n < 1) return;
+  if (cbCiFoco >= n) cbCiFoco = n - 1;
+  t = cbTrocaT(&cbCiT);
+  if (cbCiDe < 0 || cbCiDe >= n) t = 10.0f;
+  if (anim_politica_reduzida) {
+    float p = anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    sai = 1.0f - p; e0 = e1 = e2 = p;
+  } else {
+    sai = 1.0f - anim_clamp(t * 1000.0f / 160.0f, 0.0f, 1.0f);
+    e0 = anim_atraso(t - 0.40f, 0, NV_MOTION_STAGGER_LG_MS, 350.0f);
+    e1 = anim_atraso(t - 0.40f, 1, NV_MOTION_STAGGER_LG_MS, 350.0f);
+    e2 = anim_atraso(t - 0.40f, 2, NV_MOTION_STAGGER_LG_MS, 350.0f);
+  }
+  if (t < 1.0f && cbCiDe >= 0 && cbCiDe < n && sai > 0.002f) cbCiFala(cbCiDe, n, 1, 1, 1, a * sai);
+  cbCiFala(cbCiFoco, n, e0, e1, e2, a);
+  { float x = 120.0f;
+    x += cbAcao(x, 772.0f, "aj_play", i18n("Ver a cena"), cbCiAcao == 0, 1.0f, a) + 16.0f;
+    cbAcao(x, 772.0f, "aj_bookmark", i18n("Salvar fala"), cbCiAcao == 1, 1.0f, a); }
+}
+
+// ---- Detalhes (CB-16 ftH4Y, CB-17 g3AyG8; M-10 PYVEk) ------------------------
+// A ficha: rotulo a 120, valor a 456, a fonte no fim da linha so com "Origem
+// dos dados" ligada (os valores nao se mexem). Canal e produtoras pela marca;
+// sem logo, o nome. Linha sem valor nao entra.
+#define CB_DE_MAX 10
+typedef struct { const char *rot; char val[96], fonte[48]; int canal; } CbDeLinha;
+static int   cbDeOrigem;
+static float cbDeOT = 10.0f, cbDeAfunda;
+static int cbDeTecla(SDL_Keycode k, int ok) {
+  (void)k;
+  if (ok == 1) { cbDeAfunda = 1.0f; return 1; }
+  if (ok == 2) { cbDeOrigem = !cbDeOrigem; cbDeOT = 0.0f; return 1; }
+  return 0;
+}
+static int cbDeRede(void) {
+  int i, n = extras_n_estudios();
+  for (i = 0; i < n; i++) if (extras_estudio_rede(i)) return i;
+  return -1;
+}
+static int cbDeLinhas(CbDeLinha *l) {
+  const CatItem *ci = cat_item(idx);
+  int n = 0, serie = ehSerie();
+  char tmp[96];
+  #define CB_DE_POE(r, v, f) do { if ((v) && (v)[0] && n < CB_DE_MAX) { l[n].rot = (r); \
+      snprintf(l[n].val, sizeof l[n].val, "%s", (v)); snprintf(l[n].fonte, sizeof l[n].fonte, "%s", (f)); \
+      l[n].canal = 0; n++; } } while (0)
+  if (!ci) return 0;
+  desc_data_extenso(extras_ficha_lancamento(), tmp, sizeof tmp);
+  CB_DE_POE("Estreia", tmp, "TMDB");
+  if (serie) { desc_data_extenso(extras_agenda_data_ultimo(), tmp, sizeof tmp);
+    CB_DE_POE("Episódio mais recente", tmp, "TMDB"); }
+  { const char *st = extras_ficha_status()[0] ? extras_ficha_status() : extras_agenda_status();
+    const char *ch = desc_status_chave(st, serie);
+    CB_DE_POE("Situação", ch ? i18n(ch) : st, "TMDB"); }
+  if (serie) {
+    int t, eps = 0, temps = extras_n_temporadas();
+    for (t = 0; t < temps; t++) eps += extras_n_eps(t);
+    tmp[0] = 0;
+    if (temps > 0) snprintf(tmp, sizeof tmp, i18n(temps == 1 ? "%d em %d temporada" : "%d em %d temporadas"), eps, temps);
+    CB_DE_POE("Episódios", tmp, "TMDB");
+    // Duracao media: a dos episodios que o Cinemeta informa.
+    { int k, ne = cat_n_episodios(idx), soma = 0, c = 0;
+      for (k = 0; k < ne; k++) { const CatEp *e = cat_episodio(idx, k); int m = e ? atoi(e->duracao) : 0;
+        if (m > 0) { soma += m; c++; } }
+      tmp[0] = 0;
+      if (c) cbDuracao((soma + c / 2) / c, tmp, sizeof tmp);
+      CB_DE_POE("Duração média", tmp, "Cinemeta"); }
+  } else {
+    tmp[0] = 0;
+    if (extras_ficha_duracao() > 0) cbDuracao(extras_ficha_duracao(), tmp, sizeof tmp);
+    CB_DE_POE("Duração", tmp, "TMDB");
+  }
+  // Classificacao: a do TMDB (BR, senao US), senao a do catalogo.
+  { const char *c = serie ? extras_ficha_classificacao_serie() : extras_ficha_classificacao();
+    const char *pais = extras_ficha_classificacao_pais(), *f = "TMDB";
+    char fonte[48];
+    if (!c[0]) { c = ci->classificacao; f = "Catálogo"; pais = ""; }
+    tmp[0] = 0;
+    if (c[0]) {
+      if (strspn(c, "0123456789") == strlen(c)) snprintf(tmp, sizeof tmp, i18n("%s anos"), c);
+      else if (!strcmp(c, "L")) snprintf(tmp, sizeof tmp, "%s", i18n("Livre"));
+      else snprintf(tmp, sizeof tmp, "%s", c);
+    }
+    if (!strcmp(pais, "BR")) snprintf(fonte, sizeof fonte, "TMDB  \xc2\xb7  %s", i18n("Brasil"));
+    else if (!strcmp(pais, "US")) snprintf(fonte, sizeof fonte, "TMDB  \xc2\xb7  %s", i18n("Estados Unidos"));
+    else snprintf(fonte, sizeof fonte, "%s", i18n(f));
+    CB_DE_POE("Classificação", tmp, fonte); }
+  desc_pais_txt(extras_ficha_paises(), tmp, sizeof tmp);
+  CB_DE_POE("País", tmp, "TMDB");
+  if (extras_idioma_original()[0]) CB_DE_POE("Idioma original", i18n(ling_nome(extras_idioma_original())), "TMDB");
+  if (serie && cbDeRede() >= 0) { CB_DE_POE("Canal", extras_estudio_nome(cbDeRede()), "TMDB"); if (n) l[n - 1].canal = 1; }
+  #undef CB_DE_POE
+  return n;
+}
+// Marca branca recortada (como os cartoes de estudio); com fundo proprio, como
+// veio. Devolve a largura usada; 0 sem textura.
+static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMax, float a) {
+  GLuint t = logo && logo[0] && !tex_falhou(logo) ? tex_obter_larg(logo, wMax) : 0;
+  float ap, w, h, fr, fg, fb;
+  if (!t) return 0.0f;
+  ap = tex_aspecto(logo); if (ap <= 0.0f) ap = 3.0f;
+  h = hMax; w = h * ap;
+  if (w > wMax) { w = wMax; h = w / ap; }
+  gfx_tex_aspect_atual = 0.0f;
+  if (tex_cor_fundo(logo, &fr, &fg, &fb) != 1)
+    gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  else gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 8.0f / h, 1, 1, 1, a);
+  return w;
+}
+static void cbDetalhes(float a, float t) {
+  CbDeLinha l[CB_DE_MAX];
+  int n = cbDeLinhas(l), i, ne = extras_n_estudios(), rede = cbDeRede(), item = 1, temProd = 0;
+  float y = 249.0f, dy = anim_politica_reduzida ? 0.0f : NV_MOTION_ENTER_DY, ot, e;
+  const char *rot;
+  #define CB_DE_E(k) (anim_politica_reduzida ? anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f) \
+                                             : anim_atraso(t - 0.15f, (k), NV_MOTION_STAGGER_LG_MS, 450.0f))
+  e = CB_DE_E(0);
+  cbTexto(TXT_CB_68B, i18n(ehSerie() ? "Ficha da série" : "Ficha do filme"), NV_C_GLASS_FG, 120.0f, 150.0f + (1.0f - e) * dy, a * e);
+  // Origem: entra uma a uma depois do OK; sai junto em $motion-exit-ms.
+  cbDeOT += cbDt;
+  ot = cbDeOT;
+  for (i = 0; i < n; i++, item++) {
+    float yy, fo;
+    e = CB_DE_E(item);
+    yy = y + (1.0f - e) * dy;
+    cbTexto(TXT_CB_28R, i18n(l[i].rot), NV_C_GLASS_FG_62, 120.0f, yy + 3.0f, a * e);
+    if (l[i].canal) {
+      const char *logo = extras_estudio_logo(rede);
+      if (!cbDeMarca(logo, 456.0f, yy, 40.0f, 200.0f, a * e))
+        cbTexto(TXT_CB_28B, l[i].val, NV_C_GLASS_FG, 456.0f, yy + 2.0f, a * e);
+    } else {
+      TxtLinha tl = txt_linha_corta_bruta(TXT_CB_28B, l[i].val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 484.0f);
+      txt_desenhar_alpha(tl, 456.0f, yy + 2.0f, a * e);
+    }
+    if (cbDeOrigem) fo = anim_politica_reduzida ? anim_clamp(ot * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f)
+                                                : anim_atraso(ot - 0.40f, i, NV_MOTION_STAGGER_MS, 400.0f);
+    else fo = 1.0f - anim_clamp(ot * 1000.0f / NV_MOTION_EXIT_MS, 0.0f, 1.0f);
+    if (fo > 0.002f) {
+      const char *f = l[i].fonte;
+      cbTexto(TXT_CB_26B, f, NV_C_GLASS_FG_88, 940.0f - cbTextoLarg(TXT_CB_26B, f), yy + 4.0f, a * e * fo);
+    }
+    y += l[i].canal ? 54.0f : 50.0f;
+  }
+  // Producao: as marcas das produtoras (sem a rede), o nome quando nao ha logo.
+  for (i = 0; i < ne; i++) if (i != rede) temProd = 1;
+  if (temProd) {
+    float x = 120.0f;
+    e = CB_DE_E(item);
+    cbTexto(TXT_CB_28R, i18n("Produção"), NV_C_GLASS_FG_62, 120.0f, y + 12.0f + (1.0f - e) * dy, a * e);
+    for (i = 0; i < ne && x < 940.0f; i++) {
+      float w, yy = y + 60.0f + (1.0f - e) * dy;
+      if (i == rede) continue;
+      w = cbDeMarca(extras_estudio_logo(i), x, yy, 56.0f, 180.0f, a * e);
+      if (!w) {
+        const char *nm = extras_estudio_nome(i);
+        w = cbTextoLarg(TXT_CB_28B, nm);
+        if (x + w > 940.0f) break;
+        cbTexto(TXT_CB_28B, nm, NV_C_GLASS_FG, x, yy + 11.0f, a * e);
+      }
+      x += w + 28.0f;
+    }
+    y += 132.0f;
+  }
+  y += 32.0f;
+  // A capsula afunda no OK e troca o rotulo.
+  e = CB_DE_E(item + 1);
+  cbDeAfunda = anim_rampa(cbDeAfunda, 0.0f, cbDt, 160.0f);
+  rot = i18n(cbDeOrigem ? "Ocultar origem" : "Origem dos dados");
+  cbAcao(120.0f, y + (1.0f - e) * dy, "aj_database", rot, 1,
+         1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * cbDeAfunda, a * e);
+  #undef CB_DE_E
+}
+
 static void cbZerarSecoes(void) {
   cbEpCol = -1; cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
   cbReaFoco = -1; memset(cbReaW, 0, sizeof cbReaW); memset(cbReaRot, 0, sizeof cbReaRot);
   cbElFoco = 0; cbElPos = cbElPosV = 0.0f;
   cbTrFechar();
   cbMuFoco = 1; cbMuFaixa = 0; cbMuTentou = 0;
+  cbReFoco = cbReAcao = 0; cbReDe = -1; cbReT = 10.0f; cbReX = cbReXV = 0.0f;
+  cbCiFoco = cbCiAcao = 0; cbCiDe = -1; cbCiT = 10.0f;
+  cbDeOrigem = 0; cbDeOT = 10.0f; cbDeAfunda = 0.0f;
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
 }
 static void cbConteudo(int s, float a, float t) {
-  (void)t;
   switch (s) {
     case CB_EPI:  cbEpisodios(a); break;
     case CB_PROG: cbProgresso(a); break;
@@ -1741,6 +2120,9 @@ static void cbConteudo(int s, float a, float t) {
     case CB_ELENCO: cbElenco(a); break;
     case CB_TRAIL: cbTrailers(a); break;
     case CB_MUSICA: cbMusica(a); break;
+    case CB_RESEN: cbResenhas(a); break;
+    case CB_CIT: cbCitacoes(a); break;
+    case CB_DET: cbDetalhes(a, t); break;
     default: break;
   }
 }
@@ -1752,6 +2134,9 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
     case CB_ELENCO: return cbElTecla(k, ok);
     case CB_TRAIL: return cbTrTecla(k, ok);
     case CB_MUSICA: return cbMuTecla(k, ok);
+    case CB_RESEN: return cbReTecla(k, ok);
+    case CB_CIT: return cbCiTecla(k, ok);
+    case CB_DET: return cbDeTecla(k, ok);
     default: return 0;
   }
 }

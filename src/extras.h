@@ -223,6 +223,8 @@ const char *extras_ficha_status(void);          // "Released", "Post Production"
 int         extras_ficha_duracao(void);         // minutos; 0 = nao ha
 const char *extras_ficha_paises(void);          // "United States of America, Canada"
 const char *extras_ficha_classificacao(void);   // "R", "PG-13", "14"
+const char *extras_ficha_classificacao_pais(void); // "BR", "US" ou "" (outro pais)
+const char *extras_ficha_classificacao_serie(void); // content_ratings da serie ("16", "TV-MA")
 const char *extras_ficha_digital(void);         // earliest announced digital release, ISO or empty
 const char *extras_ficha_lancamento(void);      // "2026-01-15"
 void extras_ficha_creditos(const char *id, char *criador, size_t nc, char *periodo, size_t np);

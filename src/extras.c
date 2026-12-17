@@ -328,6 +328,28 @@ static int livroTrabalho(const char *job) {
 static char colCapa[160], colFundo[160], colSinopse[600];
 // Ficha tecnica e trailers: mesma viagem /movie/<id> da colecao.
 static char fichaStatus[32], fichaPaises[160], fichaCert[12], fichaLanc[16], fichaDigital[16];
+static char fichaCertPais[4];   // "BR", "US" ou "" (de onde veio a classificacao)
+static char fichaCertTv[12];    // classificacao da serie (content_ratings)
+// production_countries e um array de objetos; junta os nomes com virgula,
+// como a referencia mostra ("United States of America, Canada"). Para de
+// acrescentar quando o campo enche, em vez de cortar um nome pela metade.
+static void fichaPaisesLer(const char *corpo, const char *fimC) {
+  const char *p2 = js_array(corpo, fimC, "production_countries");
+  fichaPaises[0] = 0;
+  while (p2) {
+    char pn[80] = "";
+    const char *pf = js_fim(p2);
+    js_texto(p2, pf, "name", pn, sizeof pn);
+    if (pn[0]) {
+      size_t usado = strlen(fichaPaises);
+      size_t cabe  = sizeof fichaPaises - usado;
+      size_t quer  = strlen(pn) + (usado ? 2 : 0) + 1;
+      if (quer > cabe) break;
+      snprintf(fichaPaises + usado, cabe, "%s%s", usado ? ", " : "", pn);
+    }
+    p2 = js_prox(pf);
+  }
+}
 static char fichaCriadores[192], fichaPeriodo[24];
 // IDIOMA ORIGINAL do titulo, do `original_language` do TMDB. Vem no MESMO
 // corpo de /movie/<id> e /tv/<id> que este arquivo ja baixa — nenhuma viagem a
@@ -563,7 +585,8 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
                      const char *chave, const char *idioma,
                      int datas, int trailers, int mais, const char *original) {
   char append[80] = "", langs[24] = "", extra[48] = "";
-  if (!serie && datas) snprintf(append, sizeof append, "release_dates");
+  // Serie: a classificacao vem de content_ratings (Cinema B · Detalhes).
+  if (datas) snprintf(append, sizeof append, serie ? "content_ratings" : "release_dates");
   if (trailers) {
     snprintf(append + strlen(append), sizeof append - strlen(append), "%svideos", append[0] ? "," : "");
     idiomasDeVideo(idioma, original, langs, sizeof langs);
@@ -1407,7 +1430,9 @@ static void *buscar(void *arg) {
           }
         }
 
-        // --- ficha tecnica (so filme: a serie nao tem secao de Detalhes) ---
+        // --- ficha tecnica. A serie le so os paises (Cinema B · Detalhes,
+        // CB-16): status, estreia e duracao dela vem da agenda e do Cinemeta.
+        if (serie && ajustes_tmdb_ficha()) fichaPaisesLer(corpo, fimC);
         if (!serie && ajustes_tmdb_ficha()) {
         js_texto(corpo, fimC, "status", fichaStatus, sizeof fichaStatus);
         js_texto(corpo, fimC, "release_date", fichaLanc, sizeof fichaLanc);
@@ -1417,26 +1442,32 @@ static void *buscar(void *arg) {
         // its imdb id, the same string. Zero/absent says nothing.
         if (fichaDur > 0 && fichaDur < 1440) stream_fit_duracao(id, fichaDur * 60.0, SF_DUR_METADATA);
 
-        // production_countries e um array de objetos; junta os nomes com
-        // virgula, como a referencia mostra ("United States of America,
-        // Canada"). Para de acrescentar quando o campo enche, em vez de cortar
-        // um nome pela metade.
-        { const char *p2 = js_array(corpo, fimC, "production_countries");
-          fichaPaises[0] = 0;
-          while (p2) {
-            char pn[80] = "";
-            const char *pf = js_fim(p2);
-            js_texto(p2, pf, "name", pn, sizeof pn);
-            if (pn[0]) {
-              size_t usado = strlen(fichaPaises);
-              size_t cabe  = sizeof fichaPaises - usado;
-              size_t quer  = strlen(pn) + (usado ? 2 : 0) + 1;
-              if (quer > cabe) break;
-              snprintf(fichaPaises + usado, cabe, "%s%s", usado ? ", " : "", pn);
-            }
-            p2 = js_prox(pf);
-          } }
+        fichaPaisesLer(corpo, fimC);
         }
+
+        // Serie: content_ratings.results[] = { iso_3166_1, rating }. Mesma
+        // preferencia do filme (BR, US, a primeira nao-vazia). Procura pelo
+        // bloco: "results" solto tambem e o de recommendations.
+        if (serie && ajustes_tmdb_datas())
+        { const char *cr = strstr(corpo, "\"content_ratings\"");
+          const char *res;
+          char br[12] = "", us[12] = "", qq[12] = "", qp[4] = "";
+          if (cr) cr = strchr(cr, '{');
+          res = cr ? js_array(cr, js_fim(cr), "results") : NULL;
+          for (; res; res = js_prox(js_fim(res))) {
+            const char *rf = js_fim(res);
+            char pais[8] = "", c[12] = "";
+            js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
+            js_texto(res, rf, "rating", c, sizeof c);
+            if (!c[0]) continue;
+            if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
+            else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
+            else if (!qq[0]) { snprintf(qq, sizeof qq, "%s", c); snprintf(qp, sizeof qp, "%.2s", pais); }
+          }
+          // Buffer proprio: extras_ficha_classificacao segue so de filme (o
+          // perfil infantil le ela; mudar a serie la e outra decisao).
+          snprintf(fichaCertTv, sizeof fichaCertTv, "%s", br[0] ? br : us[0] ? us : qq);
+          snprintf(fichaCertPais, sizeof fichaCertPais, "%s", br[0] ? "BR" : us[0] ? "US" : qp); }
 
         // Classificacao etaria: release_dates.results[] tem um bloco por pais,
         // e cada bloco tem release_dates[] com `certification`. Preferimos BR;
@@ -1464,7 +1495,8 @@ static void *buscar(void *arg) {
             res = js_prox(rf);
           }
           snprintf(fichaCert, sizeof fichaCert, "%s",
-                   br[0] ? br : us[0] ? us : qq); }
+                   br[0] ? br : us[0] ? us : qq);
+          snprintf(fichaCertPais, sizeof fichaCertPais, "%s", br[0] ? "BR" : us[0] ? "US" : ""); }
 
         // Trailers: videos.results[] (trailersDaFicha).
         if (ajustes_tmdb_trailers())
@@ -1916,7 +1948,7 @@ static void zerarPublicado(void) {
   colDoAutor = 0;
   nTrailer = fichaDur = nEstudio = 0;
   fichaCriadores[0] = fichaPeriodo[0] = 0;
-  fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = 0;
+  fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = fichaCertPais[0] = fichaCertTv[0] = 0;
   fichaIdiomaOrig[0] = fichaTituloOrig[0] = 0;
   agStatus[0] = agDataProx[0] = agDataUlt[0] = agNomeEp[0] = 0;
   agTemp = agEp = 0;
@@ -2355,6 +2387,8 @@ int         extras_agenda_temporada(void)    { return agTemp; }
 int         extras_agenda_episodio(void)     { return agEp; }
 int         extras_ficha_duracao(void)       { return fichaDur; }
 const char *extras_ficha_paises(void)        { return fichaPaises; }
+const char *extras_ficha_classificacao_pais(void) { return fichaCertPais; }
+const char *extras_ficha_classificacao_serie(void) { return fichaCertTv; }
 const char *extras_ficha_classificacao(void) { return fichaCert; }
 const char *extras_ficha_lancamento(void)    { return fichaLanc; }
 const char *extras_ficha_digital(void)       { return fichaDigital; }

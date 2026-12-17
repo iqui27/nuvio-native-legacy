@@ -68,7 +68,7 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
-skip-back list-music copy-plus
+skip-back list-music copy-plus circle-user
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -78,8 +78,9 @@ skip-back list-music copy-plus
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
-# A linha "skip-back list-music copy-plus" e do CINEMA B (fluxo 02, 17/12):
-# Anterior, Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12).
+# A linha "skip-back list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
+# Anterior, Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
+# a autora da resenha em Resenhas (CB-14).
 # A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
 # 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
 # uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".
