@@ -2043,16 +2043,7 @@ void sync_passo(unsigned agoraMs) {
     free(bibBlob); bibBlob = NULL; temBibBlob = 0;
   }
   if (temBibBlob && bibBlob) {
-    int before = contalib_n(), kept = 0;
-    for (int i = 0; i < before; i++) {
-      const ContaLibItem *old = contalib_item(i);
-      for (const char *p = js_raiz_array(bibBlob); p; p = js_prox(js_fim(p))) {
-        char id[24];
-        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && !strcmp(old->id, id)) {
-          kept++; break;
-        }
-      }
-    }
+    int before = contalib_n(), kept = contalib_mantidos_contar(bibBlob);
     int accepted = contalib_ler_biblioteca(bibBlob);
     if (accepted > 0 && bibPullFresco) contapend_podar(cicloInicioMs);
     if (accepted > 0) contalib_aplicar_catalogo();

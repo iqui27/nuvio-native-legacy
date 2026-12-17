@@ -88,6 +88,109 @@ static int contarLinhas(const char *json) {
   return k;
 }
 
+// Conjunto transitorio dos content_id de UM snapshot. O sync baixa no maximo
+// CONTALIB_PAGINA * CONTALIB_PAGINAS linhas; dentro desse teto a tabela custa
+// no maximo 56 KiB (2000 ids de 24 bytes + 4096 slots de 2 bytes) e evita
+// reler o corpo inteiro para cada titulo ja guardado. Fora dele, ou sem
+// memoria, o chamador cai no percurso linear com a mesma resposta.
+#define CLB_IDS_LINHAS_MAX (CONTALIB_PAGINA * CONTALIB_PAGINAS)
+typedef struct {
+  char (*id)[24];
+  unsigned short *slot;
+  int cap;
+} ClbIds;
+
+static unsigned clbHashId(const char *s) {
+  unsigned h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+
+static int clbIdsMontar(ClbIds *s, const char *json) {
+  const char *p;
+  int total, n = 0, cap = 16;
+  memset(s, 0, sizeof *s);
+  total = contarLinhas(json);
+  if (total < 1 || total > CLB_IDS_LINHAS_MAX) return 0;
+  while (cap < total * 2) cap *= 2;
+  s->id = (char (*)[24])malloc(sizeof *s->id * (size_t)total);
+  s->slot = (unsigned short *)malloc(sizeof *s->slot * (size_t)cap);
+  if (!s->id || !s->slot) {
+    free(s->id);
+    free(s->slot);
+    memset(s, 0, sizeof *s);
+    return 0;
+  }
+  memset(s->slot, 0, sizeof *s->slot * (size_t)cap);
+  s->cap = cap;
+  for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+    char id[24];
+    unsigned h;
+    if (!js_texto(p, js_fim(p), "content_id", id, sizeof id)) continue;
+    h = clbHashId(id) & (unsigned)(cap - 1);
+    while (s->slot[h]) {
+      if (!strcmp(s->id[s->slot[h] - 1], id)) break;
+      h = (h + 1) & (unsigned)(cap - 1);
+    }
+    if (s->slot[h]) continue;
+    snprintf(s->id[n], sizeof s->id[n], "%s", id);
+    s->slot[h] = (unsigned short)(n + 1);
+    n++;
+  }
+  return 1;
+}
+
+static int clbIdsTem(const ClbIds *s, const char *id) {
+  unsigned h;
+  if (!s->slot || !id) return 0;
+  h = clbHashId(id) & (unsigned)(s->cap - 1);
+  while (s->slot[h]) {
+    if (!strcmp(s->id[s->slot[h] - 1], id)) return 1;
+    h = (h + 1) & (unsigned)(s->cap - 1);
+  }
+  return 0;
+}
+
+static void clbIdsLibertar(ClbIds *s) {
+  free(s->id);
+  free(s->slot);
+  memset(s, 0, sizeof *s);
+}
+
+// O percurso anterior, mantido como referencia exata e fallback: para cada
+// titulo guardado, reler o array do snapshot ate achar o mesmo content_id.
+static int mantidosLinear(const char *json, int before) {
+  int kept = 0;
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    for (const char *p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+      char id[24];
+      if (js_texto(p, js_fim(p), "content_id", id, sizeof id) && old &&
+          !strcmp(old->id, id)) {
+        kept++;
+        break;
+      }
+    }
+  }
+  return kept;
+}
+
+// Quantos itens ja guardados continuam presentes no snapshot cru. O resultado
+// alimenta apenas os contadores added/removed/kept do registro de sync; nao
+// altera a decisao de aceitar a resposta.
+int contalib_mantidos_contar(const char *json) {
+  ClbIds ids;
+  int before = contalib_n(), kept = 0;
+  if (!json || before < 1) return 0;
+  if (!clbIdsMontar(&ids, json)) return mantidosLinear(json, before);
+  for (int i = 0; i < before; i++) {
+    const ContaLibItem *old = contalib_item(i);
+    if (old && clbIdsTem(&ids, old->id)) kept++;
+  }
+  clbIdsLibertar(&ids);
+  return kept;
+}
+
 // `added_at` chega das duas formas. O web faz `Number(row.added_at)` e cai em
 // Date.now() quando nao e finito, ou seja ele espera NUMERO; mas a mesma coluna
 // sai do Postgres como timestamp ISO em varias RPC deste servidor (o
