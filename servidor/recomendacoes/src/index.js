@@ -18,6 +18,7 @@ import { rotaTrailerImdb, rotaTrailerYoutube } from "./trailer.js";
 import { rotaNoticia, rotaNoticiaImg } from "./noticia.js";
 import { rotaLiveTvCategorias } from "./livetvcat.js";
 import { rotaLoglinkPost, rotaLoglinkGet } from "./loglink.js";
+import { igualTempoConstante } from "./admin-auth.js";
 import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica } from "./musica.js";
 export { MusicaPair } from "./musica.js";
 import { rotaAmigos, limpezaAmigos, despublicar, garantirPerfil, avatarPublico, limitar, seloDe, mesmaConta } from "./amigos.js";
@@ -1022,7 +1023,7 @@ export default {
         (req.headers.get("x-nuvio-auth") || "").toLowerCase() === "diagnostico") {
       const aut = req.headers.get("authorization") || "";
       const token = aut.startsWith("Bearer ") ? aut.slice(7).trim() : "";
-      if (!env.DIAG_TOKEN || !token || token !== env.DIAG_TOKEN) return erro("nao autenticado", 401);
+      if (!env.DIAG_TOKEN || !token || !(await igualTempoConstante(token, env.DIAG_TOKEN))) return erro("nao autenticado", 401);
       let corpo = {};
       const bruto = (await req.text()).trim();
       if (bruto.length > REGISTRO_CORPO_MAX) return erro("corpo grande", 413);
