@@ -3060,14 +3060,27 @@ int cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *prime
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   temIx = tituloIndiceMontar(&ix, itens, n);
+  if (!temIx) {
+    // Sem o indice, nao segure a trava dos publicadores por um lote inteiro
+    // potencialmente quadratico: reproduz o percurso antigo, item a item.
+    pthread_mutex_unlock(&pubTrava);
+    for (k = 0; k < qtd; k++) {
+      int primeiro = cat_indice_por_imdb(ids[k]);
+      if (primeiros) primeiros[k] = primeiro;
+      if (primeiro < 0) continue;
+      cat_marcar_fonte(primeiro, fonte);
+      achados++;
+    }
+    return achados;
+  }
   for (k = 0; k < qtd; k++) {
-    int primeiro = tituloPrimeiroLocked(temIx ? &ix : NULL, ids[k]);
+    int primeiro = tituloPrimeiroLocked(&ix, ids[k]);
     if (primeiros) primeiros[k] = primeiro;
     if (primeiro < 0) continue;
     marcarFonteLocked(primeiro, fonte);
     achados++;
   }
-  if (temIx) tituloIndiceLibertar(&ix);
+  tituloIndiceLibertar(&ix);
   pthread_mutex_unlock(&pubTrava);
   return achados;
 }
@@ -3137,19 +3150,32 @@ int cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int 
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   temIx = tituloIndiceMontar(&ix, itens, n);
+  if (!temIx) {
+    // Idem: sem indice, o fallback e a sequencia antiga item a item, nao um
+    // lote quadratico inteiro dentro da trava dos publicadores.
+    pthread_mutex_unlock(&pubTrava);
+    for (k = 0; k < qtd; k++) {
+      int primeiro = cat_indice_por_imdb(ids[k]);
+      if (primeiros) primeiros[k] = primeiro;
+      if (primeiro < 0) continue;
+      cat_definir_na_lista(primeiro, naLista);
+      achados++;
+    }
+    return achados;
+  }
   for (k = 0; k < qtd; k++) {
-    int primeiro = tituloPrimeiroLocked(temIx ? &ix : NULL, ids[k]);
+    int primeiro = tituloPrimeiroLocked(&ix, ids[k]);
     CatTituloIter it;
     int j;
     if (primeiros) primeiros[k] = primeiro;
     if (primeiro < 0) continue;
     achados++;
-    tituloIterInicio(&it, itens, n, temIx ? &ix : NULL, itens[primeiro].imdb);
+    tituloIterInicio(&it, itens, n, &ix, itens[primeiro].imdb);
     while ((j = tituloIterProximo(&it)) >= 0)
       if (j == primeiro || (itens[primeiro].imdb[0] && mesmoTitulo(itens[j].imdb, itens[primeiro].imdb)))
         definir_na_lista(j, naLista);
   }
-  if (temIx) tituloIndiceLibertar(&ix);
+  tituloIndiceLibertar(&ix);
   pthread_mutex_unlock(&pubTrava);
   return achados;
 }
