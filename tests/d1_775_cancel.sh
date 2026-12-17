@@ -12,7 +12,7 @@ case "${SANITIZE:-}" in
   1|asan) flags=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
   tsan)   flags=(-fsanitize=thread -fno-omit-frame-pointer) ;;
 esac
-cc -O1 -g -Wall -Isrc -I/usr/include/SDL2 -Wno-format-truncation \
+cc -O1 -g -Wall -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -I/usr/include/SDL2 -Wno-format-truncation \
   "${flags[@]}" \
   tests/d1_775_cancel_probe.c src/p2p.c src/rede.c src/redeurl.c src/js.c \
   -o "$work/probe" -lpthread -ldl

@@ -3,6 +3,7 @@
 // Nada muda para: ids publicados, anime (conhecido), contratos desconhecidos
 // (sem irmao com id), ids opacos.
 #include "catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "progresso.h"
 #include <assert.h>
 #include <stdio.h>

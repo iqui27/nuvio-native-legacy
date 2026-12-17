@@ -100,6 +100,9 @@ char *rede_baixar_trecho_st(const char *url, int s, long long ini, long long fim
 }
 char *rede_baixar_trecho(const char *u, int s, long i, long f, long *t) { (void)u; (void)s; (void)i; (void)f; *t = 0; return NULL; }
 static unsigned char *prebusca; static long prebuscaN;
+// video_creditos e fraco-indefinido em src/capmkv.c por desenho (resolve em
+// ELF); no ld64 do host o undefined weak nao linka — versao forte de ensaio.
+double video_creditos(void) { return 0.0; }
 int mkvass_cabecalho(const char *url, unsigned char **buf, long *n) {
   (void)url;
   if (!prebusca) return 0;

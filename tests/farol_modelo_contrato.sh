@@ -13,6 +13,6 @@ base_tmp="${base_tmp%/}"
 bin=$(mktemp "${base_tmp}/nuvio-farol-modelo-contrato.XXXXXX")
 trap 'rm -f "$bin"' EXIT
 "${CC:-cc}" -Wall -Wextra -O1 -g -pthread -DWEBOS \
-  tests/farol_modelo_contrato.c src/farolperfil.c src/farolredator.c src/farolerro.c src/fontesonda.c \
+  tests/farol_modelo_contrato.c src/farolperfil.c src/farolredator.c src/farolanel.c src/farolerro.c src/fontesonda.c \
   -Isrc -lm -o "$bin"
 env -i LC_ALL=C TMPDIR="$base_tmp" PATH="$PATH" node tests/farol_modelo_contrato.mjs "$bin"

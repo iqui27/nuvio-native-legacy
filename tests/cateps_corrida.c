@@ -21,6 +21,7 @@
 //   SANITIZE=thread bash tests/cateps_corrida.sh  (TSAN: falha sem a trava)
 //   SANITIZE=0 bash tests/cateps_corrida.sh       (so os asserts; nao pega)
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/progresso.h"
 #include <assert.h>
 #include <pthread.h>

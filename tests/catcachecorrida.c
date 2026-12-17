@@ -30,6 +30,7 @@
 //   bash tests/catcachecorrida.sh [publicacoes]   (ASan ligado por padrao)
 //   NV_SO_CORRIDA=1 bash tests/catcachecorrida.sh  (so a parte 2)
 #include "../src/catalogo.h"
+int ajustes_cw_concluido(void) { return 80; }
 #include "../src/colecoes.h"
 #include "../src/contalib.h"
 #include "../src/progresso.h"
