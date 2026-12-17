@@ -14,6 +14,14 @@
 #include <unistd.h>
 
 const char *i18n(const char *s) { return s; }
+int ajustes_dvr_smb_ativo(void) { return 0; }
+int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua, char *ref, size_t nr) {
+  (void)id; (void)url; (void)nu; (void)ua; (void)nua; (void)ref; (void)nr; return 0;
+}
+int xtream_url(const char *id, char *url, unsigned n) {
+  (void)id; (void)url; (void)n; return 0;
+}
+void guia_reordenar(void) {}
 int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
   (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return 0;
 }
@@ -26,16 +34,30 @@ void proxyts_dvr_parar(int slot) { (void)slot; }
 static time_t agoraFixo(void) { return 1700000000; }
 
 #ifdef NV_TESTE_WRAP_ABORT
-extern size_t __real_fwrite(const void *, size_t, size_t, FILE *);
-extern int __real_fprintf(FILE *, const char *, ...);
 static int disparou;
-size_t __wrap_fwrite(const void *p, size_t z, size_t n, FILE *f) {
+static void dispararAborto(void) {
   if (!disparou++) _exit(42);
-  return __real_fwrite(p, z, n, f);
+}
+// Linux cobre as chamadas com --wrap. macOS nao tem --wrap no ld64; la o
+// shell compila copias dos fontes trocando os dois nomes por nvtest_*.
+size_t nvtest_fwrite(const void *p, size_t z, size_t n, FILE *f) {
+  (void)p; (void)z; (void)n; (void)f;
+  dispararAborto();
+  return 0;
+}
+int nvtest_fprintf(FILE *f, const char *fmt, ...) {
+  (void)f; (void)fmt;
+  dispararAborto();
+  return 0;
+}
+size_t __wrap_fwrite(const void *p, size_t z, size_t n, FILE *f) {
+  (void)p; (void)z; (void)n; (void)f;
+  dispararAborto();
+  return 0;
 }
 int __wrap_fprintf(FILE *f, const char *fmt, ...) {
-  if (!disparou++) _exit(42);
   (void)f; (void)fmt;
+  dispararAborto();
   return 0;
 }
 #endif
