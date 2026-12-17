@@ -27,7 +27,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-addons-alvo-publicado.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/dados"
 "$ccbin" "${flags[@]}" \
-  tests/addons_alvo_publicado.c src/farolacao_addon.c src/js.c src/addonmodo.c src/jsw.c \
+  tests/addons_alvo_publicado.c src/farolacao_addon.c src/js.c src/addonevent.c src/addonmodo.c src/jsw.c \
   src/watchstate.c src/addonstats.c src/fontefalha.c src/idcanal.c src/linguas.c \
   src/legextras.c src/farolanel.c src/aiojson.c src/fontefiltro.c src/fontesmortas.c \
   -lm -o "$work/alvo-publicado"
