@@ -275,6 +275,17 @@ typedef enum {
   TXT_PA_LIM,       // "Desde"                                            29/550
   TXT_PA_Q25,       // contagem e fim no relogio                          25/500
   TXT_LUZ_BTN,      // "Ver título" da Dinamica (luz ambiente F01)       25/700
+  // CINEMA B (Fluxo 02, cinema-b.md): os pares das pranchas CB/CF/CS. O 200
+  // da prancha nao tem arquivo (a Inter embarcada so tem 400/500/700): sai em
+  // Regular, sem trocar a familia.
+  TXT_CB_26R,       // sinopse do hero, valores                           26/400
+  TXT_CB_26M,       // meta, tempo restante, legendas                     26/500
+  TXT_CB_26B,       // menu de secoes, rotulos, acoes                     26/600
+  TXT_CB_26X,       // primario do hero ("Continuar T2:E4")               26/700
+  TXT_CB_28M,       // linhas de contexto ("10 episodios")                28/500
+  TXT_CB_28B,       // rotulos fortes, temporada atual                    28/700
+  TXT_CB_40L,       // sinopse do episodio, trechos (200 -> Regular)      40/400
+  TXT_CB_68B,       // titulo do episodio em foco                         68/700
   TXT_NFONTES
 } TxtEstilo;
 

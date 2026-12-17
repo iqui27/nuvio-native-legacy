@@ -3809,6 +3809,7 @@ static int heroSpecAcao(int acao) {
     case ACAO_LISTA:     return DET_HERO_SALVAR;
     case ACAO_ASSISTIDO: return DET_HERO_ASSISTIDO;
     case ACAO_TRAILER:   return DET_HERO_TRAILER;
+    case ACAO_JUNTOS:    return DET_HERO_JUNTOS;
     case ACAO_NOTA:      return DET_HERO_NOTA;
     case ACAO_MAIS:      return DET_HERO_MAIS;
   }
@@ -3830,7 +3831,11 @@ static int heroSpecLinha(int *v) {
   v[n++] = ACAO_PRIMARIO;
   v[n++] = ACAO_LISTA;
   if (alvo) v[n++] = ACAO_ASSISTIDO;
-  if (temTrailer()) v[n++] = ACAO_TRAILER;
+  // CINEMA B (pendencia 17, 16/12/2026): Assistir Juntos no lugar do Trailer,
+  // so com a conta social ligada; sem ela a linha fica com quatro acoes. O
+  // trailer mora na secao Trailers.
+  if (estiloVitrine()) { if (temJuntos()) v[n++] = ACAO_JUNTOS; }
+  else if (temTrailer()) v[n++] = ACAO_TRAILER;
   // Rate existe sempre: com episodio elegivel mira o episodio; sem ele mira a
   // serie (filme mira o filme). Nao ha controle separado para a serie quando
   // ha episodio — o alvo e um so por desenho do dono do lote.
@@ -4373,7 +4378,14 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
       pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
   }
   else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
-  else if (acao == ACAO_NOTA) {
+  else if (acao == ACAO_JUNTOS) {
+    // CINEMA B: a folha da sala no episodio a continuar (o mesmo caminho do
+    // botao Juntos da linha antiga).
+    int t0 = 0, e0 = 0, de = 0;
+    trailer_fechar();
+    if (ehSerie()) episodioAlvo(&t0, &e0, &de);
+    juntosui_abrir_folha(idx, t0, e0);
+  } else if (acao == ACAO_NOTA) {
     // O alvo da nota: o episodio do gesto ("imdb:T:E", nota so do episodio,
     // nunca a da serie) ou o filme ("imdb"). O painel so abre se a pagina
     // ainda mostra ESSE titulo; texto e gravacao usam o mesmo alvo.
@@ -4468,6 +4480,9 @@ void detail_acao_barra(int acao) {
 // o ponteiro. Qualquer seta do remoto devolve o mando ao controle.
 static int vitrinePtrFoco;
 static float vitrineDx;
+// Cinema B: o estilo Vitrine em secoes de tela inteira (cinema-b.md).
+#include "cinemab.inc"
+
 static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
   // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
@@ -4671,6 +4686,9 @@ static void detail_evento_(const SDL_Event *e) {
     if (e->key.keysym.scancode == NV_SCANCODE_BACK) pessoaAberta = 0;
     return;
   }
+  // Cinema B: no hero, Baixo abre as secoes; nelas, todas as teclas sao dele.
+  if (cbAtivo() && !lowerList && !studioBrowse && comInteiro < 0 && !amtui_aberta() &&
+      !sinopse_aberta() && !episodios_menu_aberto() && cbEvento(e)) return;
     // A aba "Mais como este" e uma LISTA VERTICAL dentro da fileira do elenco.
   // Enquanto ela estiver aberta, cima/baixo andam nela em vez de trocar de
   // fileira — e o mesmo que o web faz, onde a lista tem foco proprio.
@@ -7427,6 +7445,7 @@ static void heroSpec(float a, float desloc) {
   snprintf(etqTr, sizeof etqTr, "%s",
            extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer"));
   d.etiqueta[DET_HERO_TRAILER] = etqTr;
+  d.etiqueta[DET_HERO_JUNTOS] = i18n("Assistir Juntos");
   d.etiqueta[DET_HERO_NOTA] = i18n(ehSerie() ? "Avaliar o episódio de hoje" : "Avaliar");
   d.etiqueta[DET_HERO_MAIS] = i18n("Mais opções");
   // Progresso: "S2:E2 · The Afterhours · 22m left" e o trilho.
@@ -7456,6 +7475,17 @@ static void heroSpec(float a, float desloc) {
       d.progressoPct = -1.0f;
     }
   }
+  // CINEMA B (CB-01): o episodio a esquerda e "27 min restantes" a direita.
+  { static char dir[48];
+    d.progressoDir = NULL;
+    if (estiloVitrine() && resta[0] && ci) {
+      int rm = heroSpecRestanteMin();
+      heroSpecKicker(kick, sizeof kick);
+      snprintf(prog, sizeof prog, "%s", kick);
+      if (rm >= 60) snprintf(dir, sizeof dir, i18n("%dh%02d restantes"), rm / 60, rm % 60);
+      else snprintf(dir, sizeof dir, i18n("%d min restantes"), rm);
+      d.progressoDir = dir;
+    } }
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
   d.vitrine = estiloVitrine();
@@ -11832,6 +11862,8 @@ static void detail_desenhar_(Uint32 agora) {
           dyHero = -rolagemSubida();
           aRola = rolagemTransitando() ? anim_clamp(1-rolagemEntrada/.4f,0,1) : 1-pg;
           if (nivel && !rolagemTransitando() && !anim_politica_reduzida) aRola = 0;
+          // Cinema B: o hero apaga sob a secao, sem rolar.
+          if (cbAtivo()) { dyHero = 0.0f; aRola = 1.0f - cbVis; }
           // B-02/RYnu5: com o foco na barra de abas das Tabs/vitrine o hero
           // NAO apaga — ele e o fundo vivo da barra (pg fica em 0).
           if (nivel && (estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO &&
@@ -11861,6 +11893,23 @@ static void detail_desenhar_(Uint32 agora) {
 
 
   if (corpoSobArte()) return;
+  // Cinema B: uma secao por tela por cima do hero; as camadas modais seguem.
+  if (cbAtivo()) {
+    if (!nivel && cbVis < 0.999f) cbDicaHero(a2 * (1.0f - cbVis));
+    cbDesenhar();
+    if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
+    if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }
+    if (episodios_menu_aberto()) ponteiro_camada();
+    if (lowerList || lowerEnter>.005f) desenhaLowerList(s);
+    if (studioBrowse && vertudo_aberta()) { ponteiro_camada(); vertudo_desenhar(agora); }
+    menuDeVisto(agora);
+    maisDesenhar();
+    reacaoPendente(s);
+    if (amtui_aberta()) { ponteiro_camada(); amtui_desenhar(agora); }
+    heroSpecOverlays();
+    if (sinopse_aberta()) sinopse_desenhar();
+    return;
+  }
   if (corpoOculto(ehSerie())) {
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }

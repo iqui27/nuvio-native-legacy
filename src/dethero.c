@@ -81,37 +81,49 @@
 // encolheu, e a distancia ate a base (o piso de 1032) fica a mesma. Em 100%
 // e 0, o pixel de sempre.
 static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
-// SHOWCASE (pWA1G): a coluna nao ancora na base — ela nasce em y 190 com o
-// logo grande e a sinopse ANTES das acoes. Os valores abaixo sao os da
-// prancha QLs8O (E), medidos no spec-nodes e conferidos no PNG.
-#define DHV_X         96.0f
-#define DHV_LOGO_Y    190.0f
-#define DHV_LOGO_W    812.0f
-#define DHV_LOGO_H    156.0f
-#define DHV_META_Y    346.0f
-#define DHV_SIN_Y     410.0f
-#define DHV_SIN_W     640.0f
-#define DHV_SIN_LEAD  31.0f
-#define DHV_ACOES_Y   500.0f
-#define DHV_PROG_Y    580.0f
-#define DHV_TRILHO_Y  612.0f
-#define DHV_TRILHO_W  448.0f
-#define DHV_PISO      (DHV_TRILHO_Y + DH_TRILHO_H)
+// CINEMA B (cinema-b.md · CB-01 OtT0u, estudo t4DDj): o hero do estilo
+// Vitrine e a "Visao geral" do Cinema B. A mesma coluna ancorada na base, mas
+// com todo texto a 26 px: logo 640x106 em y 478, meta em 610, acoes em 667
+// (vao 16, primario com 43 de lado), linha do episodio em 757 com o tempo
+// restante alinhado a direita, trilho 760x8 em 801 e a sinopse em 835 (3
+// linhas, entrelinha 35). Substitui a coluna de topo do Showcase (pWA1G).
+#define DHV_X         120.0f
+#define DHV_LOGO_Y    478.0f
+#define DHV_LOGO_W    640.0f
+#define DHV_LOGO_H    106.0f
+#define DHV_META_Y    610.0f
+#define DHV_ACOES_Y   667.0f
+#define DHV_PROG_Y    757.0f
+#define DHV_TRILHO_Y  801.0f
+#define DHV_TRILHO_W  760.0f
+#define DHV_TRILHO_H  8.0f
+#define DHV_SIN_Y     835.0f
+#define DHV_SIN_W     760.0f
+#define DHV_SIN_LEAD  35.0f
+#define DHV_SIN_LINHAS 3
+#define DHV_PRIM_PAD  43.0f
+#define DHV_ETIQ_GAP  20.0f   // do ultimo circular ate a pilula do nome (CB-19)
+#define DHV_ETIQ_DY   8.0f    // pilula de 47 em y 675
+#define DHV_ETIQ_H    47.0f
+#define DHV_ETIQ_PAD  18.0f
+#define DHV_PISO      (DHV_SIN_Y + DHV_SIN_LEAD * (float)DHV_SIN_LINHAS)
 static int vitrineAtiva = 0;
 static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
-static float logoY(void) { return vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y + dy(); }
+static float logoY(void) { return (vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y) + dy(); }
 static float logoW(void) { return vitrineAtiva ? DHV_LOGO_W : DH_LOGO_W; }
 static float logoH(void) { return vitrineAtiva ? DHV_LOGO_H : DH_LOGO_H; }
-static float metaY(void) { return vitrineAtiva ? DHV_META_Y : DH_META_Y + dy(); }
-static float sinY(void) { return vitrineAtiva ? DHV_SIN_Y : DH_SIN_Y + dy(); }
+static float metaY(void) { return (vitrineAtiva ? DHV_META_Y : DH_META_Y) + dy(); }
+static float sinY(void) { return (vitrineAtiva ? DHV_SIN_Y : DH_SIN_Y) + dy(); }
 static float sinW(void) { return vitrineAtiva ? DHV_SIN_W : DH_SIN_W; }
 static float sinLead(void) { return vitrineAtiva ? DHV_SIN_LEAD : DH_SIN_LEAD; }
-static float acoesY(void) { return vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y + dy(); }
-static float progY(void) { return vitrineAtiva ? DHV_PROG_Y : DH_PROG_Y + dy(); }
-static float trilhoY(void) { return vitrineAtiva ? DHV_TRILHO_Y : DH_TRILHO_Y + dy(); }
+static float acoesY(void) { return (vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y) + dy(); }
+static float progY(void) { return (vitrineAtiva ? DHV_PROG_Y : DH_PROG_Y) + dy(); }
+static float trilhoY(void) { return (vitrineAtiva ? DHV_TRILHO_Y : DH_TRILHO_Y) + dy(); }
 static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : DH_TRILHO_W; }
+static float trilhoH(void) { return vitrineAtiva ? DHV_TRILHO_H : DH_TRILHO_H; }
+static float vaoAcoes(void) { return vitrineAtiva ? (float)NV_SP_ITEMS : (float)NV_SP_BUTTONS; }
 float dethero_piso(void) {
-  if (vitrineAtiva) return DHV_PISO;
+  if (vitrineAtiva) return DHV_PISO + dy();
   return DH_SIN_Y + dy() + DH_SIN_LEAD * (float)DH_SIN_LINHAS;
 }
 
@@ -184,6 +196,7 @@ static const char *iconeAcao(int acao, int salvo) {
     case DET_HERO_SALVAR:    return salvo ? "aj_check" : "aj_plus";
     case DET_HERO_ASSISTIDO: return "aj_circle-check";
     case DET_HERO_TRAILER:   return "aj_clapperboard";
+    case DET_HERO_JUNTOS:    return "aj_users";
     case DET_HERO_NOTA:      return "aj_smile";
     case DET_HERO_MAIS:      return "aj_ellipsis";
   }
@@ -191,6 +204,10 @@ static const char *iconeAcao(int acao, int salvo) {
 }
 
 static float larguraPrimario(const char *rot) {
+  if (vitrineAtiva) {
+    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_26X, rot) : 0.0f;
+    return 2.0f * DHV_PRIM_PAD + DH_ICONE_CIRC + 10.0f + tw;
+  }
   float tw = rot && rot[0] ? (float)txt_largura(DH_TXT(LABEL), rot) : 0.0f;
   return 2.0f * (float)NV_SP_FLOW00_INSET + DH_ICONE_PRIM + (float)NV_SP_BUTTONS + tw;
 }
@@ -221,6 +238,17 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
   if (a <= 0.002f || r.w <= 0.0f) return;
   brilho(r, k, a);
   fundoFoco(r, r.h * 0.5f, k, a);
+  if (acao == DET_HERO_CONTINUAR && vitrineAtiva) {
+    // CB-01/CB-19: no foco o texto e $accent-ink sobre $accent-title; em
+    // repouso, vidro $glass-chip com $glass-fg-88. Icone 26 a 43 da borda.
+    unsigned cor = k >= 0.5f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_88;
+    float x = r.x + DHV_PRIM_PAD;
+    gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_CIRC) * 0.5f, DH_ICONE_CIRC, DH_ICONE_CIRC },
+              iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    x += DH_ICONE_CIRC + 10.0f;
+    textoEm(TXT_CB_26X, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
+    return;
+  }
   if (acao == DET_HERO_CONTINUAR) {
     // Texto sobre o acento: $glass-fg (branco), nunca a tinta adaptativa.
     unsigned cor = k >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
@@ -247,7 +275,7 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
     if (i != DET_HERO_CONTINUAR && !d->tem[i]) continue;
     w = i == DET_HERO_CONTINUAR ? larguraPrimario(d->primario) : DH_BOTAO;
     out->botao[i] = (GfxRect){ x, acoesY(), w, DH_BOTAO };
-    x += w + (float)NV_SP_BUTTONS;
+    x += w + vaoAcoes();
     // STAGE (iqYfG): a pilula "S2:E2 · 22m left" gruda no primario com 4 px e
     // ocupa lugar na linha — sem a reserva ela cobria o circular seguinte.
     if (i == DET_HERO_CONTINUAR && d->chipEp && d->chipEp[0]) {
@@ -281,8 +309,9 @@ static void logo(const DetHeroDados *d, float a) {
 }
 
 static void metaLinha(const DetHeroDados *d, float a) {
-  float caixa = DH_CAIXA(NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
-  x += textoEm(DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa, logoW() * 2.0f, a);
+  float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
+  x += textoEm(vitrineAtiva ? TXT_CB_26M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
+               logoW() * 2.0f, a);
   if (d->imdb && d->imdb[0]) {
     TxtEstilo est = DH_TXT(CAPTION_STRONG);
     float cs = DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE);
@@ -295,11 +324,25 @@ static void metaLinha(const DetHeroDados *d, float a) {
     corRet(selo, (float)NV_R_BADGE, NV_C_STATUS_YELLOW, a);
     textoEm(est, "IMDb", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, selo.y, selo.h, selo.w, a);
     x += selo.w + (float)NV_SP_IN_BADGE;
-    textoEm(est, d->imdb, NV_C_GLASS_FG_88, x, my, caixa, logoW(), a);
+    textoEm(vitrineAtiva ? TXT_CB_26B : est, d->imdb, vitrineAtiva ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+            x, my, caixa, logoW(), a);
   }
 }
 
 static void etiqueta(const char *s, float x, float a) {
+  if (vitrineAtiva) {
+    // CB-19 (T6Sdw): pilula $glass-island com desfoque, nome em 26/600.
+    GfxRect p;
+    if (!s || !s[0] || a <= 0.002f) return;
+    p.w = (float)txt_largura(TXT_CB_26B, s) + 2.0f * DHV_ETIQ_PAD;
+    p.h = DHV_ETIQ_H;
+    p.x = x - DH_ETIQ_GAP + DHV_ETIQ_GAP;
+    p.y = acoesY() + DHV_ETIQ_DY;
+    if (ajustes_vidro()) gfx_vidro_chip(p, 0.5f, 0.0f, a);
+    corRet(p, p.h * 0.5f, NV_C_GLASS_ISLAND, a);
+    textoEm(TXT_CB_26B, s, NV_C_GLASS_FG, p.x + DHV_ETIQ_PAD, p.y, p.h, p.w, a);
+    return;
+  }
   TxtEstilo est = DH_TXT(CAPTION_STRONG);
   float cs = DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE);
   GfxRect p;
@@ -323,11 +366,6 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   fimLinha = colX();
   logo(d, a);
   metaLinha(d, a);
-  // SHOWCASE: a sinopse mora ENTRE a meta e as acoes (pWA1G), em corpo-l com
-  // entrelinha 31; nos outros estilos ela fecha a coluna, na base.
-  if (vitrineAtiva && d->sinopse && d->sinopse[0])
-    txt_bloco_corta_bruto(txt_papel(NV_TXT_BODY_L_SIZE, 400), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                          colX(), sinY(), sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
   for (i = 0; i < DET_HERO_N; i++) {
     GfxRect r = s.botao[i];
     if (r.w <= 0.0f) continue;
@@ -349,7 +387,25 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     txt_desenhar_alpha(cl, pilula.x + (float)NV_SP_BLOCKS, pilula.y + (pilula.h - (float)cl.h) * 0.5f,
                        a * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
-  if (d->progresso && d->progresso[0]) {
+  if (vitrineAtiva && d->progresso && d->progresso[0]) {
+    // CB-01: "T2:E4 · Vale da aflição" a esquerda, "27 min restantes" a direita.
+    float caixa = DH_CAIXA(26), dw = 0.0f;
+    if (d->progressoDir && d->progressoDir[0]) {
+      dw = (float)txt_largura(TXT_CB_26M, d->progressoDir);
+      textoEm(TXT_CB_26M, d->progressoDir, NV_C_GLASS_FG_88, colX() + trilhoW() - dw, progY(), caixa,
+              dw + 2.0f, a);
+    }
+    textoEm(TXT_CB_26B, d->progresso, NV_C_GLASS_FG, colX(), progY(), caixa,
+            trilhoW() - dw - (dw > 0.0f ? 24.0f : 0.0f), a);
+    if (d->progressoPct >= 0.0f) {
+      GfxRect t = { colX(), trilhoY(), trilhoW(), trilhoH() };
+      float p = anim_clamp(d->progressoPct, 0.0f, 1.0f), ar, ag, ab;
+      corRet(t, t.h * 0.5f, NV_C_EO_PROGRESS_TRACK, a);
+      // $accent-title: a cor de destaque do app (da arte com "Da arte").
+      ajustes_acento(&ar, &ag, &ab);
+      if (p > 0.0f) { t.w *= p; gfx_cor(t, 0.5f, ar, ag, ab, a); }
+    }
+  } else if (d->progresso && d->progresso[0]) {
     textoEm(DH_TXT(CAPTION_STRONG), d->progresso, NV_C_GLASS_FG_88, colX(), progY(),
             DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE), sinW(), a);
     if (d->progressoPct >= 0.0f) {
@@ -359,7 +415,10 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
   }
-  if (!vitrineAtiva && d->sinopse && d->sinopse[0])
+  if (vitrineAtiva && d->sinopse && d->sinopse[0])
+    txt_bloco_corta_bruto(TXT_CB_26R, d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
+                          sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DHV_SIN_LINHAS);
+  else if (d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
 }

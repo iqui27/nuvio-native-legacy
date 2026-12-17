@@ -15,8 +15,10 @@ static inline const char *det_rotulo_primario(int progresso, int concluido) {
 // acoes do hero, na ordem FIXA da prancha: Continue · Save · Mark as watched ·
 // Trailer · Rate · More. A linha pode nascer sem Trailer (titulo sem video) ou
 // sem More (nada a mostrar nele); a ordem das que existem nao muda.
+// JUNTOS: no Cinema B (estilo Vitrine) Assistir Juntos ocupa o lugar do
+// Trailer na linha (cinema-b.md, pendencia 17). A ordem do enum e a da linha.
 enum { DET_HERO_CONTINUAR = 0, DET_HERO_SALVAR, DET_HERO_ASSISTIDO,
-       DET_HERO_TRAILER, DET_HERO_NOTA, DET_HERO_MAIS, DET_HERO_N };
+       DET_HERO_TRAILER, DET_HERO_JUNTOS, DET_HERO_NOTA, DET_HERO_MAIS, DET_HERO_N };
 
 // SEM WRAP NO D-PAD: anda `passo` (-1/+1) de `atual` numa linha de `n` alvos e
 // para na ponta. Devolve o novo indice (o mesmo quando ja estava na ponta).
