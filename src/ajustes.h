@@ -178,7 +178,7 @@ int ajustes_reacao_creditos(void);
 // "Pegou no sono" (dormiu.h): detecta sessao que morreu tocando. Ligado de fabrica.
 int ajustes_dormiu(void);
 // Formato do player (4K, HDR, Atmos, idioma do audio). Estilo: PLR_FMT_*; padrao
-// Pilula; a posicao e outro ajuste (PLR_POS_*).
+// Texto abaixo do episodio. A posicao e outro ajuste (PLR_POS_*).
 enum { PLR_FMT_TEXTO = 0, PLR_FMT_PILULA, PLR_FMT_MARCAS, PLR_FMT_SELOS, PLR_FMT_OFF, PLR_FMT_N };
 // Posicao: embaixo do titulo (padrao) ou no canto de cima da tela, onde ficava
 // antes (o oposto ao da ilha da hora): "Original".

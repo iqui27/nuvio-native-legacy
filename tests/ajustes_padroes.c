@@ -329,7 +329,7 @@ int main(void) {
   // Cada opcao nova confere a SUA posicao (depois das ja existentes), sem fixar
   // o fim da lista: duas opcoes acrescentadas em PRs diferentes nao se quebram.
   assert(AJ_PAUSA_COMENTARIOS > AJ_LOG_REDE && AJ_PAUSA_NOTAS == AJ_PAUSA_COMENTARIOS + 1 && AJ_PAUSA_ELENCO == AJ_PAUSA_NOTAS + 1 && AJ_N > AJ_PAUSA_ELENCO);
-  assert(valor[AJ_PAUSA_ELENCO] == 1 && valorPadrao[AJ_PAUSA_ELENCO] == 1 && !ajustes_pausa_elenco());   // V_LIGA: 1 = Off
+  assert(valor[AJ_PAUSA_ELENCO] == 0 && valorPadrao[AJ_PAUSA_ELENCO] == 0 && ajustes_pausa_elenco());
   assert(!strcmp(CHAVE[AJ_PAUSA_ELENCO], "pausaElencoLocal") && somenteDesteAparelho(AJ_PAUSA_ELENCO) && (dePerfil(AJ_PAUSA_ELENCO) == (escopoDe(AJ_PAUSA_ELENCO) == ESC_PERFIL_CONTA || escopoDe(AJ_PAUSA_ELENCO) == ESC_PERFIL_LOCAL)));
   assert(valor[AJ_PAUSA_NOTAS] == 0 && valorPadrao[AJ_PAUSA_NOTAS] == 0 && ajustes_pausa_notas());
   assert(!strcmp(CHAVE[AJ_PAUSA_NOTAS], "pausaNotasLocal") && somenteDesteAparelho(AJ_PAUSA_NOTAS) && (dePerfil(AJ_PAUSA_NOTAS) == (escopoDe(AJ_PAUSA_NOTAS) == ESC_PERFIL_CONTA || escopoDe(AJ_PAUSA_NOTAS) == ESC_PERFIL_LOCAL)));
@@ -409,9 +409,9 @@ int main(void) {
   valor[AJ_FUNDO_DIN] = 3; assert(ajustes_fundo_din() == 3);
   valor[AJ_FUNDO_DIN] = 9; assert(ajustes_fundo_din() == 0);   // arquivo de outra versao
   valor[AJ_FUNDO_DIN] = 0;
-  assert(OPCOES[AJ_FUNDO_DIN].n == 4 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
+  assert(OPCOES[AJ_FUNDO_DIN].n == 5 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
          !strcmp(OPCOES[AJ_FUNDO_DIN].valores[1], "Cor") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[2], "Imersivo") &&
-         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro"));
+         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[4], "Brilho"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].rotulo), "Dynamic layout background"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[0]), "Gray") && !strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[2]), "Immersive"));
   assert(OPCOES[AJ_FUNDO_DIN_COR].n == 17 && !strcmp(OPCOES[AJ_FUNDO_DIN_COR].valores[valor[AJ_FUNDO_DIN_COR]], "Oceano"));
@@ -539,9 +539,10 @@ int main(void) {
     assert(definirValorDireto(AJ_VIDRO_FOSCO, 2));
   }
   assert(!gpun_fosco_vetado());
-  // Formato do player: de fabrica, o que o OSD sempre foi (marcas no canto de cima); local (o web nao tem).
+  // F11 P1: de fabrica, formato em texto abaixo do episodio. A escolha continua local.
   assert(AJ_PLR_FORMATO > AJ_LOG_REDE && AJ_PAUSA_COMENTARIOS == AJ_DIARIO_NUVEM + 1 && AJ_PLR_FORMATO_POS == AJ_PAUSA_ELENCO + 1 && AJ_N > AJ_PLR_FORMATO_POS);
-  assert(valor[AJ_PLR_FORMATO_POS] == PLR_POS_CANTO && ajustes_plr_formato_pos() == PLR_POS_CANTO);
+  assert(valor[AJ_PLR_FORMATO_POS] == PLR_POS_ABAIXO && ajustes_plr_formato_pos() == PLR_POS_ABAIXO);
+  assert(valor[AJ_PLR_FORMATO] == PLR_FMT_TEXTO && ajustes_plr_formato() == PLR_FMT_TEXTO);
   assert(!strcmp(CHAVE[AJ_PLR_FORMATO_POS], "plrFormatoPosLocal") && somenteDesteAparelho(AJ_PLR_FORMATO_POS));
   valor[AJ_PLR_FORMATO_POS] = 99; assert(ajustes_plr_formato_pos() == PLR_POS_CANTO);   // fora da lista: o canto
   valor[AJ_PLR_FORMATO] = PLR_FMT_OFF; assert(inativa(AJ_PLR_FORMATO_POS));
