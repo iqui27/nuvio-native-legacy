@@ -129,6 +129,11 @@ static const char *familia(const char *c, char *buf) {
     // legendas): ja->"jp", cs->"cz", nl->"du", el->"gr", id->"in", ms->"ma".
     // Nenhum deles e codigo ISO de outro idioma.
     { "jp","ja" },{ "cz","cs" },{ "du","nl" },{ "gr","el" },{ "in","id" },{ "ma","ms" },
+    // #1289: o mesmo player devolve "der" para o alemao (MEDIDO no log da
+    // S95H, Tizen 9: faixas eng/fre/der/ita/...). Sem isto a faixa alema nao
+    // casava com a "de"/"ger" do MKV quando a TV esconde o TrueHD/DTS, e a
+    // escolha "Deutsch" na folha de audio nao trocava nada.
+    { "der","de" },
     // #429: servo-croata. "hbs"/"sh" e o codigo conjunto que muitos MKV usam
     // para croata, servio e bosnio; ling_casa trata "sh" como os tres.
     { "bos","bs" },{ "hbs","sh" },
