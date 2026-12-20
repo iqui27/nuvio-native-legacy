@@ -45,6 +45,11 @@ const char *player_id_canal(void) { return canalAoVivo ? "teste" : ""; }
 // place, so the stub version is a fingerprint of what a copy would return
 // (plus addVersao, bumped where the tests edit add[]).
 static int copias;
+static int buscaEstado, pedidosBusca;
+int addons_legendas_busca_manual(int pedir) {
+  if (pedir && buscaEstado == 1) { pedidosBusca++; buscaEstado = 2; }
+  return buscaEstado;
+}
 uint64_t addons_legendas_versao(void) {
   const unsigned char *b = (const unsigned char *)add;
   size_t k, n = (size_t)(nAdd > 0 ? nAdd : 0) * sizeof *add;
@@ -201,6 +206,17 @@ int main(void) {
   assert(linhas[1].tipo == LR_IDIOMA && linhas[2].tipo == LR_IDIOMA && linhas[3].tipo == LR_MAIS);
   assert(mesmoGrupo(linhas[1].idioma, "pt") && mesmoGrupo(linhas[2].idioma, "en"));
   assert(linhas[1].n == 5 && linhas[2].n == 3);            // pt: 2 embutidas + 3 addons; en: 1 + 2
+  int focoInicial = foco;
+  buscaEstado = 1;
+  focarChave("online");
+  assert(linhas[foco].tipo == LR_BUSCA);
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  assert(pedidosBusca == 1 && buscaEstado == 2 && !strcmp(linhas[foco].chave, "online"));
+  assert(escolhidaEmb == -99 && !escolhidasExt);
+  buscaEstado = 0;
+  montarLinhas();
+  assert(linhaDe("online") < 0);
+  focar(focoInicial);
   // Every frame rebuilds the rows; the list is copied again only when it changed.
   { int c0 = copias, n0 = nGruposV;
     montarLinhas(); montarLinhas();

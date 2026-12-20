@@ -221,7 +221,7 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 // LR_QFAIXA per burnable (embedded ASS) track of the file (`n` = its index).
 // LR_MANTER_TEMP (2.1): keeps a temporary subtitle on.
 typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDIOMA,
-               LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP } LuiTipo;
+               LR_QUEIMAR, LR_QSEG, LR_QFAIXA, LR_MANTER_TEMP, LR_BUSCA } LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -612,6 +612,8 @@ static void montarLinhas(void) {
     for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
       if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
   }
+  if (!ver && !player_id_canal()[0] && addons_legendas_busca_manual(0))
+    linhaFixa(LR_BUSCA, 0, "online");
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
   // (a list was replaced), stay at the same position and adopt that row.
   // #681: the key is a hash of provider+URL, and two addons CAN return the
@@ -912,6 +914,12 @@ int legendasui_evento(const SDL_Event *e) {
   if (ok) {
     if (!l) return LEGUI_TRATADO;
     switch (l->tipo) {
+      case LR_BUSCA:
+        if (!e->key.repeat && addons_legendas_busca_manual(0) == 1) {
+          addons_legendas_busca_manual(1);
+          montarLinhas();
+        }
+        break;
       case LR_MAIS:
         mais = 1; alvo = 0; rolagemZerar(); focoChave[0] = 0; foco = 0;
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
@@ -1169,6 +1177,13 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
           break;
         }
       break; }
+    case LR_BUSCA: {
+      int buscando = addons_legendas_busca_manual(0) == 2;
+      snprintf(nome, tn, "%s", i18n(buscando ? "Procurando…" : "Buscar"));
+      snprintf(sub, ts, "%s", i18n("Add-ons de legenda"));
+      *icone = "aj_search";
+      break;
+    }
     case LR_MAIS:
       snprintf(nome, tn, "%s", i18n("Todas as legendas"));
       snprintf(sub, ts, "%s", i18n("Todas as legendas, com detalhes"));
