@@ -280,6 +280,7 @@ typedef struct {
   char poster[NV_ARTE_URL_MAX], logo[512], arte[512];   // arte: still do episodio ou fundo
   float progresso;       // 0..1 na ILHA_VIVO; < 0 sem barra
   int  restanteMin;      // ILHA_VIVO
+  double posSeg, durSeg;  // ponto pausado e duração, para o estado detalhado
   char quando[24];       // ILHA_ESTREIA: "hoje" (ja traduzido) ou ""
   char avisoId[72];      // ILHA_ESTREIA: id do aviso em avisos.c
   char pessoa[64], rosto[256];   // ILHA_AMIGO: nome e avatar de quem esta vendo

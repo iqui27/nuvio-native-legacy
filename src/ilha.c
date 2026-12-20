@@ -33,6 +33,7 @@
 #include "plrui.h"
 #include "modal21.h"
 #include "modal21_topo.h"
+#include "relogiofim.h"
 #include "desempenho.h"
 #include "trailer.h"
 #include "idioma.h"
@@ -1820,6 +1821,21 @@ typedef struct { TxtLinha hora, tit, meta; float ds; } LinhasCartao;
 // "T1E3 · 32 min restantes" / "T2E5 · hoje". O FORMATO passa por i18n inteiro
 // quando existe; na estreia sao duas partes ja traduzidas juntadas por " · ",
 // que nao e palavra.
+static void statusVivo(const IlhaCartao *c, char *dst, size_t n) {
+  if (c && c->durSeg > 1.0 && c->posSeg >= 0.0 && c->posSeg < c->durSeg) {
+    char pos[24], dur[24], fim[RELOGIO_FIM_MAX], em[48], de[48];
+    plrui_tempo(pos, sizeof pos, c->posSeg);
+    plrui_tempo(dur, sizeof dur, c->durSeg);
+    snprintf(em, sizeof em, i18n("em %s"), pos);
+    snprintf(de, sizeof de, i18n("de %s"), dur);
+    relogio_fim_ilha(fim, sizeof fim, time(NULL), c->durSeg - c->posSeg);
+    snprintf(dst, n, "%s %s %s · %s", i18n("Pausado"), em, de, fim);
+    return;
+  }
+  { int mi = c && c->restanteMin > 0 ? c->restanteMin : 1;
+    snprintf(dst, n, i18n("%d min restantes"), mi); }
+}
+
 static void metaCartao(const IlhaCartao *c, int qual, char *b, size_t n) {
   if (qual == ILHA_JUNTOS) { snprintf(b, n, "%s", c->pessoa); return; }
   if (qual == ILHA_AMIGO) { snprintf(b, n, i18n("%s · agora"), c->titulo); return; }
@@ -2875,10 +2891,9 @@ static void desenharModal(GfxRect m, float a) {
           txt_desenhar_alpha(le, tx, ty, a * GFX_TOK_A(NV_C_GLASS_FG_88));
           ty += (float)le.h + 6.0f;
         }
-        { char st[128];
-          int mi = c->restanteMin < 1 ? 1 : c->restanteMin;
-          snprintf(st, sizeof st, i18n("%d min restantes"), mi);
-          TxtLinha ls = txt_linha_corta(TXT_CAPTION, st, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
+        { char st[RELOGIO_FIM_MAX + 96];
+          statusVivo(c, st, sizeof st);
+          TxtLinha ls = txt_linha_corta(TXT_MINI, st, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
           txt_desenhar_alpha(ls, tx, ty, a * GFX_TOK_A(NV_C_GLASS_FG_66)); } } }
     y0 += 95.0f + 22.0f;
     gfx_cor((GfxRect){ x0, y0, iw, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
@@ -2897,7 +2912,9 @@ static void desenharModal(GfxRect m, float a) {
       for (i = 0; i < n; i++) {
         const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
         GfxRect r = { bx, y0, outW[i], 60.0f };
-        modal21_botao(r, rot, ic, i == modalFoco, MODAL21_BTN_NORMAL, a);
+        modal21_botao(r, rot, ic, i == modalFoco,
+                      (i == 0 && modalQual == ILHA_VIVO) ? MODAL21_BTN_FOCO_BRANCO : MODAL21_BTN_NORMAL,
+                      a);
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       } }
