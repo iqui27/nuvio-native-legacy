@@ -475,12 +475,12 @@ static void equalizador(float x, float y, int vivo, float a) {
   }
 }
 static float acaoCb(int foco, const char *ico, const char *rot, float x, float y, float a) {
-  float w = 62.0f + (float)txt_largura(TXT_CB_28B, rot) + 28.0f;
+  float w = 62.0f + (float)txt_largura(TXT_CB_24B, rot) + 28.0f;
   GfxRect r = { x, y, w, 64 };
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
   corTok(r, 0.5f, ui.foco == foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG, a);
   icoTok(ico, x + 20, y + 16, 32, NV_C_GLASS_FG, a);
-  txtTok(TXT_CB_28B, rot, NV_C_GLASS_FG, x + 62, y + 15, 600, a, 0);
+  txtTok(TXT_CB_24B, rot, NV_C_GLASS_FG, x + 62, y + 15, 600, a, 0);
   return w;
 }
 static void desenharCb(Uint32 agora) {
@@ -532,16 +532,16 @@ static void desenharCb(Uint32 agora) {
     gfx_rect((GfxRect){ 224, 642, 44 * (asp > 0 ? asp : 4.64f), 44 }, marca, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, c);
   }
   if (ui.qrT > 0.5f)
-    txt_bloco_corta_bruto(TXT_CB_26R, i18n("Aponte a câmera do celular para abrir e salvar o álbum"),
+    txt_bloco_corta_bruto(TXT_CB_22R, i18n("Aponte a câmera do celular para abrir e salvar o álbum"),
                           GFX_TOK_BYTES(NV_C_GLASS_FG_66), 224, 704, 440, 34, c * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-  else txtTok(TXT_CB_26R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224, 704, 440, c, 0);
+  else txtTok(TXT_CB_22R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224, 704, 440, c, 0);
   // Coluna das faixas (entra da direita).
   {
     float x = 728 + dx, y;
     if (ui.temp > 0) snprintf(buf, sizeof buf, i18n("Trilha sonora original   ·   Temporada %d"), ui.temp);
     else snprintf(buf, sizeof buf, "%s", i18n("Trilha sonora original"));
     icoTok("aj_circle-dot", x, 175, 32, NV_C_GLASS_FG_88, c);
-    txtTok(TXT_CB_28B, buf, NV_C_GLASS_FG_88, x + 42, 174, 900, c, 0);
+    txtTok(TXT_CB_24B, buf, NV_C_GLASS_FG_88, x + 42, 174, 900, c, 0);
     txtTok(TXT_G52B, ui.a.titulo, NV_C_GLASS_FG, x, 216, 968, c, 0);
     for (i = 0; i < ui.a.n; i++) total += ui.a.faixa[i].dur;
     {
@@ -552,7 +552,7 @@ static void desenharCb(Uint32 agora) {
       // Ordem da prancha: artista · ano · faixas · minutos.
       snprintf(buf, sizeof buf, "%s%s%s%s%s%s", ui.a.artista, ui.a.artista[0] ? "   ·   " : "",
                ano[0] ? ano + 8 : "", ano[0] ? "   ·   " : "", nf, min);
-      txtTok(TXT_CB_28R, buf, NV_C_GLASS_FG_88, x, 288, 968, c, 0);
+      txtTok(TXT_CB_24R, buf, NV_C_GLASS_FG_88, x, 288, 968, c, 0);
     }
     {
       float ax = x;
@@ -585,10 +585,10 @@ static void desenharCb(Uint32 agora) {
       if (i > 0 && !foc && !toca && !(ui.foco == 5 + f - 1) && !(ui.p.ativa && ui.p.faixa == f - 1))
         corTok((GfxRect){ x + 20, ry, 928, 1 }, 0, NV_C_GLASS_SEG, e);
       if (toca) equalizador(x + 20, ry + 16, !ui.pendente && !ui.pausado, e);
-      else { snprintf(num, sizeof num, "%d", f + 1); txtTok(TXT_CB_28R, num, NV_C_GLASS_FG_62, x + 40 - txt_largura(TXT_CB_28R, num) * 0.5f, ry + 15, 40, e, 0); }
+      else { snprintf(num, sizeof num, "%d", f + 1); txtTok(TXT_CB_24R, num, NV_C_GLASS_FG_62, x + 40 - txt_largura(TXT_CB_24R, num) * 0.5f, ry + 15, 40, e, 0); }
       durTxt(ui.a.faixa[f].dur, d, sizeof d);
-      txtTok(TXT_CB_28R, d, toca || foc ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62, x + 948, ry + 15, 120, e, 1);
-      txtTok(toca ? TXT_CB_28B : TXT_CB_28M, ui.a.faixa[f].titulo, toca || foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+      txtTok(TXT_CB_24R, d, toca || foc ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62, x + 948, ry + 15, 120, e, 1);
+      txtTok(toca ? TXT_CB_24B : TXT_CB_24M, ui.a.faixa[f].titulo, toca || foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
              x + 76, ry + 15, 948 - 76 - 120, e * (ui.indisponivel[f] ? 0.5f : 1.0f), 0);
     }
     {
@@ -596,7 +596,7 @@ static void desenharCb(Uint32 agora) {
       if (resto > 0) {
         snprintf(buf, sizeof buf, i18n("Mais %d faixas"), resto);
         icoTok("aj_chevron-down", x, 900, 30, NV_C_GLASS_FG_62, c);
-        txtTok(TXT_CB_26R, buf, NV_C_GLASS_FG_62, x + 40, 900, 600, c, 0);
+        txtTok(TXT_CB_22R, buf, NV_C_GLASS_FG_62, x + 40, 900, 600, c, 0);
       }
     }
   }

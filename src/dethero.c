@@ -212,7 +212,7 @@ static const char *iconeAcao(int acao, int salvo) {
 
 static float larguraPrimario(const char *rot) {
   if (vitrineAtiva) {
-    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_26X, rot) : 0.0f;
+    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_22X, rot) : 0.0f;
     return 2.0f * DHV_PRIM_PAD + DH_ICONE_CIRC + 10.0f + tw;
   }
   float tw = rot && rot[0] ? (float)txt_largura(DH_TXT(LABEL), rot) : 0.0f;
@@ -253,7 +253,7 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
     gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_CIRC) * 0.5f, DH_ICONE_CIRC, DH_ICONE_CIRC },
               iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
     x += DH_ICONE_CIRC + 10.0f;
-    textoEm(TXT_CB_26X, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
+    textoEm(TXT_CB_22X, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
   }
   if (acao == DET_HERO_CONTINUAR) {
@@ -317,7 +317,7 @@ static void logo(const DetHeroDados *d, float a) {
 
 static void metaLinha(const DetHeroDados *d, float a) {
   float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
-  x += textoEm(vitrineAtiva ? TXT_CB_26M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
+  x += textoEm(vitrineAtiva ? TXT_CB_22M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
                logoW() * 2.0f, a);
   if (d->imdb && d->imdb[0]) {
     TxtEstilo est = DH_TXT(CAPTION_STRONG);
@@ -331,7 +331,7 @@ static void metaLinha(const DetHeroDados *d, float a) {
     corRet(selo, (float)NV_R_BADGE, NV_C_STATUS_YELLOW, a);
     textoEm(est, "IMDb", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, selo.y, selo.h, selo.w, a);
     x += selo.w + (float)NV_SP_IN_BADGE;
-    textoEm(vitrineAtiva ? TXT_CB_26B : est, d->imdb, vitrineAtiva ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+    textoEm(vitrineAtiva ? TXT_CB_22B : est, d->imdb, vitrineAtiva ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
             x, my, caixa, logoW(), a);
   }
 }
@@ -341,13 +341,13 @@ static void etiqueta(const char *s, float x, float a) {
     // CB-19 (T6Sdw): pilula $glass-island com desfoque, nome em 26/600.
     GfxRect p;
     if (!s || !s[0] || a <= 0.002f) return;
-    p.w = (float)txt_largura(TXT_CB_26B, s) + 2.0f * DHV_ETIQ_PAD;
+    p.w = (float)txt_largura(TXT_CB_22B, s) + 2.0f * DHV_ETIQ_PAD;
     p.h = DHV_ETIQ_H;
     p.x = x - DH_ETIQ_GAP + DHV_ETIQ_GAP;
     p.y = acoesY() + DHV_ETIQ_DY;
     if (ajustes_vidro()) gfx_vidro_chip(p, 0.5f, 0.0f, a);
     corRet(p, p.h * 0.5f, NV_C_GLASS_ISLAND, a);
-    textoEm(TXT_CB_26B, s, NV_C_GLASS_FG, p.x + DHV_ETIQ_PAD, p.y, p.h, p.w, a);
+    textoEm(TXT_CB_22B, s, NV_C_GLASS_FG, p.x + DHV_ETIQ_PAD, p.y, p.h, p.w, a);
     return;
   }
   TxtEstilo est = DH_TXT(CAPTION_STRONG);
@@ -433,11 +433,11 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     // CB-01: "T2:E4 · Vale da aflição" a esquerda, "27 min restantes" a direita.
     float caixa = DH_CAIXA(26), dw = 0.0f;
     if (d->progressoDir && d->progressoDir[0]) {
-      dw = (float)txt_largura(TXT_CB_26M, d->progressoDir);
-      textoEm(TXT_CB_26M, d->progressoDir, NV_C_GLASS_FG_88, colX() + trilhoW() - dw, progY(), caixa,
+      dw = (float)txt_largura(TXT_CB_22M, d->progressoDir);
+      textoEm(TXT_CB_22M, d->progressoDir, NV_C_GLASS_FG_88, colX() + trilhoW() - dw, progY(), caixa,
               dw + 2.0f, a);
     }
-    textoEm(TXT_CB_26B, d->progresso, NV_C_GLASS_FG, colX(), progY(), caixa,
+    textoEm(TXT_CB_22B, d->progresso, NV_C_GLASS_FG, colX(), progY(), caixa,
             trilhoW() - dw - (dw > 0.0f ? 24.0f : 0.0f), a);
     if (d->progressoPct >= 0.0f) {
       GfxRect t = { colX(), trilhoY(), trilhoW(), trilhoH() };
@@ -458,7 +458,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     }
   }
   if (vitrineAtiva && d->sinopse && d->sinopse[0])
-    txt_bloco_corta_bruto(TXT_CB_26R, d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
+    txt_bloco_corta_bruto(TXT_CB_22R, d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DHV_SIN_LINHAS);
   else if (d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
