@@ -143,9 +143,20 @@ int posplay_aguarda_escolha(double eofSeg) {
     limite = cont + 1.0;
   return eofSeg < limite;
 }
-// Cartao do proximo episodio: SOBRE o video em tela cheia (o video nao recua).
-// Os relacionados do filme, bem mais altos, continuam recuando o video.
-int posplay_sobre_video(void) { return visivel && (serie || aguardaCena); }
+// F11 M9: os dois paineis sao overlays. Nunca redimensionar o plano de video.
+int posplay_sobre_video(void) { return visivel; }
+
+static int suspensa;
+static Uint32 suspensaEm;
+void posplay_suspender(Uint32 agora, int pausa) {
+  if (!visivel || !serie || aguardaCena) { suspensa = 0; return; }
+  if (suspensa && fecharEm) {
+    fecharEm += agora - suspensaEm;
+    if (!fecharEm) fecharEm = 1;
+  }
+  suspensaEm = agora;
+  suspensa = pausa != 0;
+}
 
 // SAIR DA TELA PRESERVANDO A ESCOLHA, e a diferenca com posplay_fechar e o
 // issue #14 inteiro.
@@ -169,7 +180,7 @@ static void esconder(void) {
   // O pedido Next consome no roteador antes de encerrar o player. Back/Down
   // descartam; uma escolha explicita de Next conserva o mesmo worker/token.
   if (!temPedidoEpisodio()) proximopreparo_cancelar();
-  visivel = 0; fecharEm = 0; foco = 0; dispensado = 1;
+  visivel = 0; fecharEm = 0; foco = 0; suspensa = 0; dispensado = 1;
 }
 
 void posplay_fechar(void) {
@@ -179,7 +190,7 @@ void posplay_fechar(void) {
   proximopreparo_cancelar();
   preTentou = 0; preEpisodio[0] = preAlvo[0] = 0;
   preVideoTentou = preVideoRenovou = 0;
-  visivel = 0; fecharEm = 0; foco = 0;
+  visivel = 0; fecharEm = 0; foco = 0; suspensa = 0;
   cenaPendente = cenaNoFim = aguardaCena = 0;
   durVista = 0.0; durEstavel = 0.0;   // titulo novo: a duracao comeca de novo
   pedT = pedE = 0; pedTitulo = -1;
@@ -221,7 +232,7 @@ void posplay_troca_manual(void) {
   cancelarPreparo(0);
   pedT = pedE = 0;
   pedAutomatico = automaticoEntregue = 0;
-  visivel = 0; fecharEm = 0; foco = 0; dispensado = 1;
+  visivel = 0; fecharEm = 0; foco = 0; suspensa = 0; dispensado = 1;
   // Nao chamar proximopreparo_cancelar: consumir/adotar vem antes de fechar
   // o player. Um pedido de Anterior cancela o alvo diferente no roteador.
 }
@@ -586,7 +597,7 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   }
 
   // A contagem so vale para o proximo episodio.
-  if (visivel && fecharEm && agora >= fecharEm) {
+  if (visivel && !suspensa && fecharEm && (Sint32)(agora - fecharEm) >= 0) {
     if (!emSala || juntos_pode_controlar()) {
       pedT = proxT; pedE = proxE;
       pedAutomatico = 1;
@@ -638,7 +649,11 @@ int posplay_evento(const SDL_Event *e) {
     return 0;
   }
   if (serie) {
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) { foco = k == SDLK_RIGHT; return 1; }
+    if (k == SDLK_UP) return e->key.repeat ? 1 : 3;
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (e->key.repeat) return 1;
+      if (foco == 1) { esconder(); return 1; }
       if (juntos_no_player() && !juntos_pode_controlar()) {
         juntos_ao_proximo("");
         return 1;
@@ -696,25 +711,18 @@ static void anelContagem(float cx, float cy, float frac, float a) {
   }
 }
 
-// GLASS UI (mockup de 03/10, "proximo" e "mais-como-este"): UMA ILHA. No filme
-// o video recua para o topo (player.c) e a ilha fica embaixo dele; na serie o
-// video segue em tela cheia e a ilha vai por cima (posplay_sobre_video, #249). Na serie, o
-// cartao do proximo episodio sem o retangulo de acento que fingia contorno:
-// still grande com "T1E4 · 56 min", "A seguir em 8 s" com o anel da
-// contagem, nome, data e duracao, sinopse e "Comecar agora" (o que o OK faz);
-// as dicas de Baixo/Voltar vao DENTRO da ilha (caiam em y~1046, overscan).
+// As duas escolhas do episodio e os relacionados do filme ficam sobre o video.
 // No filme, os relacionados na margem de 96 (era 64), o cartaz focado sobe
 // com escala e sombra (saiu o anel de 4 px) e o nome dele vai ao cabecalho.
 // PONTEIRO (#99). O painel fica por cima dos controles do player (que param de
 // registrar com ele no ar): um ANTEPARO na tela inteira absorve o clique no
 // vazio — sem ele a camada do player ficaria sem alvos e qualquer clique
 // viraria OK, comecando o proximo episodio sem querer. Hover so move foco:
-// na serie o botao "Comecar agora" e o unico item (ja em foco) e o focar nao
-// mexe em nada — o episodio so comeca pelo OK de um clique NESSE botao. A
-// contagem automatica nao e tocada. No filme o foco segue a variavel das
+// o episodio so comeca pelo OK no botao correspondente ou pela contagem.
+// No filme o foco segue a variavel das
 // setas (o cartaz); o OK abre o titulo, nao toca nada.
 static void ponteiroComecar(int a, int b) { (void)a; (void)b; }
-static void ponteiroCena(int i, int b) { (void)b; if (visivel && aguardaCena && temProximo()) foco = i; }
+static void ponteiroCena(int i, int b) { (void)b; if (visivel && temProximo() && (i == 0 || i == 1)) foco = i; }
 static void ponteiroCartaz(int i, int b) {
   int n = extras_n_relacionados();
   (void)b;
@@ -786,9 +794,19 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     int resta = fecharEm > agora ? (int)((fecharEm - agora + 999) / 1000) : 0;
     char cab[64], num[64], dur[32];
     int wrap = 0;
-    if (!aguardaCena || !temProximo())
-      wrap = ilhaDicas(&ilha, 28 + 448 + 30,
-                      aguardaCena ? "Cena pós-créditos — continuar assistindo" : "Começar agora");
+    const char *primeiro = aguardaCena ? "Continuar assistindo" :
+      (juntos_no_player() && !juntos_pode_controlar() ? "Aguardando anfitrião" : "Próximo episódio");
+    const char *segundo = aguardaCena ?
+      (juntos_no_player() && !juntos_pode_controlar() ? "Aguardando anfitrião" : "Próximo episódio") :
+      "Ficar nos créditos";
+    if (aguardaCena && !temProximo())
+      wrap = ilhaDicas(&ilha, 28 + 448 + 30, "Cena pós-créditos — continuar assistindo");
+    else {
+      float botoes = plrui_botao_largura(primeiro, "pl_play-f") + 16 + plrui_botao_largura(segundo, NULL);
+      ilha.w = fminf(NV_TELA_W - 80, fmaxf(ilha.w, 534 + botoes));
+      if (botoes > ilha.w - 534) { wrap = 1; ilha.h += 72; ilha.y -= 72; }
+      ilha.x = NV_TELA_W - x - ilha.w;
+    }
     if (ilha.x + ilha.w > NV_TELA_W - 40.0f) ilha.x = (NV_TELA_W - ilha.w) * 0.5f;
     for (i = 0; i < n; i++) {
       const CatEp *e = cat_episodio(idx, i);
@@ -834,7 +852,8 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
           for (int j = 0; j < jm->sala.n; j++) if (jm->sala.m[j].anf) { anfNome = jm->sala.m[j].nome; break; }
         }
         snprintf(cab, sizeof cab, i18n("Aguardando %s"), anfNome[0] ? anfNome : i18n("o anfitrião"));
-      } else if (resta > 0) snprintf(cab, sizeof cab, i18n(emSala ? "Próximo juntos em %d s" : "A seguir em %d s"), resta);
+      } else if (suspensa) snprintf(cab, sizeof cab, "%s · %s", i18n("A seguir"), i18n("Pausado"));
+      else if (resta > 0) snprintf(cab, sizeof cab, i18n(emSala ? "Próximo juntos em %d s" : "A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
       anelContagem(tx + 13.0f, ty + 13.0f, (resta > 0 && denom > 0) ? (float)resta / (float)denom : 1.0f, a);
       plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
@@ -848,7 +867,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
           txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 10.0f; } }
       if (px && px->sinopse[0])
         sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, temMembros ? 1 : 2);
-      { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? 52 : 0);
+      { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? (temProximo() ? 72 : 52) : 0);
         if (temMembros) {
           float my = by - 38.0f, mx = tx;
           int nm = jm->sala.n < 5 ? jm->sala.n : 5, ativos = 0, prontos = 0;
@@ -869,18 +888,17 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
             txt_desenhar_alpha(ml, mx + 6.0f, my + (26.0f - (float)ml.h) * 0.5f, a);
           }
         }
-        if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
-          float b0 = plrui_botao_video(tx, by, "Continuar assistindo", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
-          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, podeCtrl ? "Próximo episódio" : "Aguardando anfitrião", NULL, foco == 1 ? 1.0f : 0.0f, a);
+        if (!aguardaCena || temProximo()) {
+          float b0 = plrui_botao_video(tx, by, primeiro, "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
+          float sx = wrap ? tx : tx + b0 + 16, sy = wrap ? by + 72 : by;
+          float b1 = plrui_botao_video(sx, sy, segundo, NULL, foco == 1 ? 1.0f : 0.0f, a);
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
-            ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
+            ponteiro_alvo(sx, sy, b1, 60.0f, ponteiroCena, NULL, 1, 0);
           }
           return;
         }
-        float bw = plrui_botao_video(tx, by,
-                                     aguardaCena ? "Cena pós-créditos — continuar assistindo"
-                                                 : (podeCtrl ? "Começar agora" : "Aguardando anfitrião"),
+        float bw = plrui_botao_video(tx, by, "Cena pós-créditos — continuar assistindo",
                                      "pl_play-f", 1.0f, a);
         if (visivel && a > 0.99f && a < 1.01f)   // so assentado (sem a subida)
           ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);

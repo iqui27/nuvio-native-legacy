@@ -489,6 +489,20 @@ static void responder(const char *imdb, int v, int nota) {
   fflush(stdout);
 }
 
+int reacao_player_aberta(void) { return c.aberto && !c.modoDetalhe; }
+
+// Cima no cartao de creditos: a avaliacao pertence ao episodio em reproducao.
+void reacao_player_avaliar(const CatItem *ci, int t, int e, Uint32 agora) {
+  char id[24], alvo[40];
+  if (!ci || t < 0 || e <= 0 || c.aberto) return;
+  atividade_id_puro(id, sizeof id, ci->imdb);
+  if (strncmp(id, "tt", 2)) return;
+  snprintf(alvo, sizeof alvo, "%s:%d:%d", id, t, e);
+  snprintf(oferecido, sizeof oferecido, "%s", id);
+  ultimoAgora = agora;
+  abrir(alvo, "series", ci->titulo, ci->poster, 0, agora);
+}
+
 void reacao_player_atualizar(float dt, Uint32 agora, const CatItem *ci, int ehSerie,
                              double pos, double dur, double cred, int temProximo,
                              int proxOutraTemporada) {
@@ -873,6 +887,10 @@ static void ilhaNotaDesenhar(float baseY, float a) {
   const int ep = strchr(c.alvo, ':') != NULL, salvo = c.passo == 2;
   float w = 710, h = ep ? 550 : salvo ? 474 : c.estrelas ? 545 : 509;
   float x = NV_TELA_W - 48 - w, y = baseY - h + (1 - a) * 24;
+  if (!c.modoDetalhe && !c.modoPainel && ep) {
+    y = 31 - (1 - a) * 12;
+    if (c.aberto) ponteiro_camada();
+  }
   float tx = x + 34, ty = y + 30, ar, ag, ab;
   static const char *const icons[] = {"pl_thumbs-up", "pl_meh", "pl_thumbs-down"};
   corNota(&ar, &ag, &ab);

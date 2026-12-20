@@ -179,6 +179,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "vistoep.h"   /* o check de "assistido" na lista de episodios (issue #100) */
 #include "rewatch.h"   /* sessao de reassistir: cada conclusao e um play novo */
 #include "pausao.h"
+#include "senseui.h"
 #include "relogiofim.h"
 #include "aovivo.h"
 #include "ltv.h"
@@ -7128,6 +7129,10 @@ void player_evento(const SDL_Event *e) {
   { int r = partescartao_evento(e);
     if (r) { if (r == 2) acordar(); return; } }
   { int r = posplay_evento(e);
+    if (r == 3) {
+      reacao_player_avaliar(cat_item(idxAtual()), epT, epE, SDL_GetTicks());
+      return;
+    }
     if (r) { if (r == 2) acordar(); return; } }
   if (aberto && !saindo && opcoesEvento(e)) return;
   if (!aberto || saindo || e->type != SDL_KEYDOWN) return;
@@ -7340,6 +7345,7 @@ void player_evento(const SDL_Event *e) {
     if (r == PAUSAO_RETOMAR) { alternarTocando(); acordar(); return; }
     if (r == PAUSAO_CONSUMIU) { acordar(); return; }
     if (r == PAUSAO_INTERNO) return;
+    if (r == PAUSAO_SENSE) { senseui_abrir(0); return; }
     if (r == PAUSAO_PERDI) { perdiAbrir(); return; }
     if (r == PAUSAO_MARCAR_CENA) { if (!e->key.repeat) pedMarcarCena = 1; return; }
     if (r == PAUSAO_CENAS) { cenasAbrirLista(); return; }
@@ -8513,6 +8519,7 @@ void player_atualizar(float dt, Uint32 agora) {
     int meio = partesMeio() || fimProprio;
     if (meio && posplay_visivel()) posplay_fechar();
     if (!ehCanal() && !sessaoPassiva && !meio) {
+      posplay_suspender(agora, reacao_player_aberta() || (!tocando && !video_terminou()));
       posplay_atualizar(dt, agora, posSeg, duracaoSeg, eSerie, idxAtual(),
                         eSerie && player_janela_proximo(0));
     }
@@ -8529,7 +8536,8 @@ void player_atualizar(float dt, Uint32 agora) {
       const CatEp *px = eSerie ? player_proximo_episodio() : NULL;
       double cr = credEfetivo();
       reacao_player_episodio(eSerie ? epT : 0, eSerie ? epE : 0);
-      reacao_player_atualizar(dt, agora, ci, eSerie, posSeg, duracaoSeg, cr,
+      // O cartao recebe o foco inicial. Cima abre a folha sem perder a contagem.
+      reacao_player_atualizar(dt, agora, eSerie && posplay_visivel() ? NULL : ci, eSerie, posSeg, duracaoSeg, cr,
                               px != NULL, px && px->temporada != epT);
     } else reacao_player_atualizar(dt, agora, NULL, 0, 0, 0, 0, 0, 0);
     // webOS conserva terminou depois de buscar: confira o fim e o recuo.
@@ -8546,7 +8554,7 @@ void player_atualizar(float dt, Uint32 agora) {
         else if (partesEofVisivel) partesEofFicar = 1;
       }
       if ((!eSerie || !desc_episodios_carregando(idxAtual()) || agoraEof - eofDesde >= 8.0) &&
-          !app_proximo_pendente() &&
+          !app_proximo_pendente() && !reacao_player_aberta() &&
           (!player_proximo_episodio() || !posplay_aguarda_escolha(agoraEof - eofDesde)) &&
           !(fimProprio && (partescartao_visivel() || partesEofFicar))) { saindo = 1; pediuSair = 1; }
     }
@@ -8619,6 +8627,7 @@ void player_atualizar(float dt, Uint32 agora) {
   }
   { int pa = pausao_consumir_acao();
     if (pa == PAUSAO_RETOMAR) { pausao_dispensar(); alternarTocando(); acordar(); }
+    else if (pa == PAUSAO_SENSE) senseui_abrir(0);
     else if (pa == PAUSAO_PERDI) perdiAbrir();
     else if (pa == PAUSAO_MARCAR_CENA) pedMarcarCena = 1;
     else if (pa == PAUSAO_CENAS) cenasAbrirLista(); }
@@ -9007,7 +9016,7 @@ static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, flo
     for (k = 0; k < ni; k++) if (idx[k] == i) { t = tex[k]; break; }
     y = top + CAP_MH * 0.5f + capCurva(d) * up;
     ca = ad <= 1.0f ? anim_mistura(1.0f, 0.85f, ad) : anim_clamp(0.85f - (ad - 1.0f) * 0.23f, 0.62f, 0.85f);
-    na = ad <= 1.0f ? anim_mistura(0.96f, 0.72f, ad) : anim_clamp(0.72f - (ad - 1.0f) * 0.17f, 0.55f, 0.72f);
+    na = ad <= 1.0f ? anim_mistura(1.0f, 0.86f, ad) : anim_clamp(0.86f - (ad - 1.0f) * 0.12f, 0.72f, 0.86f);
     { float dentro = (fminf(x + w * 0.5f, NV_VTELA_W) - fmaxf(x - w * 0.5f, 0.0f)) / w;
       ca *= anim_clamp(dentro, 0.0f, 1.0f); na *= anim_clamp(dentro * 1.5f - 0.5f, 0.0f, 1.0f); }
     { GfxRect q = { x - w * 0.5f, y - h * 0.5f, w, h };
@@ -10930,9 +10939,7 @@ void player_desenhar(Uint32 agora) {
   // abrir pelo botao e o "diminuiu mas ficou tudo preto" nos creditos, eram
   // este mesmo return.
   //
-  // BASE NA MARGEM INFERIOR: com o video recuado, o painel ocupa o espaco que
-  // se abriu. Ancorar acima da barra desperdicaria a faixa que o recuo existe
-  // para criar.
+  // Os dois paineis de creditos sao overlays sobre o video inteiro.
   posplay_desenhar(agora, NV_VTELA_H - PLR_PAD_Y);   // camada ampliada: tela virtual
   partescartao_desenhar(agora);
   // Acima do pos-reproducao quando ele esta no ar (posplay_topo), senao na
@@ -10941,8 +10948,7 @@ void player_desenhar(Uint32 agora) {
   { float base = posplay_visivel() ? posplay_topo(NV_VTELA_H) : NV_VTELA_H - 96.0f;
     if (reacao_visivel()) {
       // O video um degrau mais escuro e o veu leve de baixo, sob o cartao.
-      gfx_cor(tela, 0, 0, 0, 0, 0.25f * entrada);
-      gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * entrada);
+      gfx_cor(tela, 0, 0, 0, 0, (ajustes_vidro() ? 0.45f : 0.42f) * entrada);
     }
     reacao_desenhar(agora, base); }
 
@@ -11885,7 +11891,7 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
             0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * a);
   }
 
-  if (temGhost && fabsf(actualFrac - frac) > 0.003f) {
+  if (temGhost && fabsf(actualFrac - frac) * w >= 7.0f) {
     float gx = x + w * actualFrac, gy = yy + h * 0.5f;
     gfx_cor((GfxRect){ gx - 2.5f, gy - 8.0f, 5.0f, 16.0f },
             0.5f, GFX_TOK_RGB(NV_C_OSK_FOCUS_INK), 0.82f * a);
@@ -11894,6 +11900,9 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
   }
 
   { float cx = x + w * frac, cy = yy + h * 0.5f;
+    if (temGhost || foco)
+      gfx_cor((GfxRect){ cx - 4.0f, cy - 12.0f, 8.0f, 24.0f },
+              0.5f, GFX_TOK_RGB(NV_C_OSK_FOCUS_INK), 0.84f * a);
     gfx_cor((GfxRect){ cx - 2.0f, cy - 10.0f, 4.0f, 20.0f },
             0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a); }
 }

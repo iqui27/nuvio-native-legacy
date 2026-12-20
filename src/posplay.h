@@ -28,7 +28,8 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
                        int ehSerie, int idxCatalogo, int janelaSerie);
 int  posplay_visivel(void);
 int  posplay_aguarda_escolha(double eofSeg);
-int  posplay_sobre_video(void);   // 1 = cartao de proximo episodio sobre o video cheio
+int  posplay_sobre_video(void);   // episodio ou relacionados sobre o video cheio
+void posplay_suspender(Uint32 agora, int pausa);
 // A regra do FILME sozinha, sem estado: 1 quando os relacionados devem subir.
 // `creditosSeg` e o marcador (0 = nenhum). Nunca antes da metade da duracao;
 // marcador fora do ultimo quarto e recusado (#115). posplay_atualizar soma a
@@ -42,6 +43,7 @@ int  posplay_regra_filme(double posSeg, double durSeg, double creditosSeg);
 int  posplay_abrir_relacionados(int idxCatalogo);
 // 0 nao consumiu; 1 consumiu; 2 consumiu E o player deve mostrar os controles
 // (e o BAIXO: tira o painel do caminho e devolve a barra de tempo).
+// 3 = abrir a avaliacao do episodio, mantendo o cartao embaixo.
 int  posplay_evento(const SDL_Event *e);
 // `baseY` e a linha ACIMA da qual o painel cabe inteiro — o topo do que o
 // player ja desenha. Ancorar pela base, e nao por um y fixo, e o que impede o

@@ -60,6 +60,7 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
        PAUSAO_PERDI = 3,       // abre "O que eu perdi?" na ilha mantendo a pausa
        PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
        PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
+       PAUSAO_SENSE = 7,       // abre o Sense sem retomar o video
        PAUSAO_INTERNO = 6 };   // tratado dentro do painel (mantem o painel de pe)
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de

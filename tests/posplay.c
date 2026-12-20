@@ -111,6 +111,22 @@ int main(void) {
   assert(!posplay_aguarda_escolha(0)); // dismissal exits immediately
   posplay_fechar();
 
+  abrirPainel();
+  assert(tecla(SDLK_RIGHT) == 1 && foco == 1);
+  assert(tecla(SDLK_RIGHT) == 1 && foco == 1);
+  assert(tecla(SDLK_LEFT) == 1 && foco == 0);
+  assert(tecla(SDLK_UP) == 3 && posplay_visivel());
+  assert(tecla(SDLK_SPACE) == 0);
+  fecharEm = 5000;
+  posplay_suspender(2000, 1);
+  posplay_suspender(12000, 1);
+  posplay_suspender(12500, 0);
+  assert(fecharEm == 15500);
+  ponteiroCena(1, 0);
+  assert(foco == 1 && tecla(SDLK_RETURN) == 1);
+  assert(!posplay_visivel() && !posplay_pediu_episodio(&t, &e) && !fecharEm);
+  posplay_fechar();
+
   // 1. OK ARMA O PEDIDO. E o issue #14: posplay_evento gravava pedT/pedE e
   //    chamava posplay_fechar em seguida, que zerava os dois.
   abrirPainel();
@@ -394,13 +410,13 @@ int main(void) {
     posplay_atualizar(.016f, 2000, 7150, 7200, 0, 0, 0);
     assert(!posplay_visivel());
     posplay_atualizar(.016f, 3000, 7200, 7200, 0, 0, 0);
-    assert(posplay_visivel() && !posplay_sobre_video());
+    assert(posplay_visivel() && posplay_sobre_video());
     assert(tecla(SDLK_RETURN) == 1 && posplay_pediu_titulo() == 0);
     filme.posCreditos = 0;
     cat_definir(&filme, 1);
     posplay_fechar(); aquecer(7200, 0);
     posplay_atualizar(.016f, 1000, 7100, 7200, 0, 0, 0);
-    assert(posplay_visivel() && !posplay_sobre_video());
+    assert(posplay_visivel() && posplay_sobre_video());
     assert(tecla(SDLK_RETURN) == 1 && posplay_pediu_titulo() == 0);
     extras_shot_relacionados(titulos, anos, posters, 0);
     cat_definir(&c, 1); cat_definir_episodios(0, eps, 10);

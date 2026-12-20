@@ -43,7 +43,8 @@
 #define PAUSAO_X          96.0f    // mesmo recuo do conteudo do player (PLR_MARGEM)
 #define PAUSAO_BASE      186.0f    // margem inferior da ficha (deixa respiro para a fileira de acoes)
 #define PAUSAO_ACOES_Y   (PAUSAO_BARRA_Y - 72.0f)
-#define PAUSAO_ACOES_H    44.0f
+#define PAUSAO_ACOES_H    48.0f
+#define PAUSAO_SENSE_H    60.0f
 #define PAUSAO_LARG      900.0f    // largura da sinopse
 #define PAUSAO_LD_SIN     36.0f    // 23 px x 1,55
 #define PAUSAO_SIN_LINHAS     3
@@ -91,12 +92,14 @@ static int      ambOverride;   // 0 = automatico, 1 = forcar ambiente, -1 = forc
 
 enum { PAC_RETOMAR = 0, PAC_PERDI, PAC_MARCAR, PAC_CENAS, PAC_AMBIENTE, PAC_N };
 static int acaoLista[PAC_N], nAcoes, acaoIdx;
+static int senseFoco, temSense;
 static int comFoco, comManual = -1, comAtualVisivel, ultimoNCom;
 static int acaoPendente;
 static int nesteProntoSubida;
 
 static void painelResetInteracao(void) {
   acaoIdx = 0;
+  senseFoco = temSense = 0;
   comFoco = 0;
   comManual = -1;
   comAtualVisivel = 0;
@@ -227,6 +230,7 @@ static void passoComentario(int d) {
   if (ultimoNCom <= 1) return;
   int base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
   comManual = (base + d + ultimoNCom) % ultimoNCom;
+  senseFoco = 0;
   comFoco = 1;
 }
 
@@ -247,6 +251,7 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    if (senseFoco) return PAUSAO_INTERNO;
     int d = (k == SDLK_RIGHT) ? 1 : -1;
     if (comFoco && ultimoNCom > 1) {
       passoComentario(d);
@@ -264,7 +269,11 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_UP) {
-    if (!comFoco && ultimoNCom > 1) {
+    if (senseFoco) return PAUSAO_INTERNO;
+    if (temSense && (comFoco || ultimoNCom <= 1)) {
+      comFoco = 0;
+      senseFoco = 1;
+    } else if (!comFoco && ultimoNCom > 1) {
       comFoco = 1;
       if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
       return PAUSAO_INTERNO;
@@ -273,6 +282,11 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_DOWN) {
+    if (senseFoco) {
+      senseFoco = 0;
+      comFoco = ultimoNCom > 1;
+      return PAUSAO_INTERNO;
+    }
     if (comFoco) {
       comFoco = 0;
       return PAUSAO_INTERNO;
@@ -284,6 +298,7 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (senseFoco) return e->key.repeat ? PAUSAO_INTERNO : PAUSAO_SENSE;
     if (comFoco && ultimoNCom > 1) {
       passoComentario(1);
       return PAUSAO_INTERNO;
@@ -364,12 +379,12 @@ static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
 // foco. Sem `ativar` proprio o clique vira um OK sintetico (ponteiro.c) e o
 // painel disparava a acao focada — "Marcar cena" em vez de voltar a tocar.
 static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
-static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; } }
+static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; senseFoco = comFoco = 0; } }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
   (void)b;
   if (!visivel || idx < 0 || idx >= nAcoes) return;
-  acaoIdx = idx; comFoco = 0;
+  acaoIdx = idx; senseFoco = comFoco = 0;
   ac = acaoLista[idx];
   switch (ac) {
     case PAC_AMBIENTE: ambOverride = (ambAlfa > 0.5f) ? -1 : 1; break;
@@ -381,6 +396,35 @@ static void ponteiroAcaoAtivar(int idx, int b) {
   }
 }
 static void ponteiroComPasso(int d, int b) { (void)b; if (visivel) passoComentario(d); }
+
+static void ponteiroSense(int i, int b) {
+  (void)i; (void)b;
+  if (visivel && temSense) { senseFoco = 1; comFoco = 0; }
+}
+static void ativarSense(int i, int b) {
+  ponteiroSense(i, b);
+  if (visivel && senseFoco) acaoPendente = PAUSAO_SENSE;
+}
+
+// Primeira e ultima palavra, sem truncar os bytes de um caractere UTF-8.
+static void iniciaisElenco(const char *nome, char ini[9]) {
+  const char *primeiro = NULL, *ultimo = NULL;
+  for (const char *p = nome; *p; ) {
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!*p) break;
+    if (!primeiro) primeiro = p;
+    ultimo = p;
+    while (*p && !isspace((unsigned char)*p)) p++;
+  }
+  int n = 0;
+  for (const char *p = primeiro; p; p = p == ultimo ? NULL : ultimo) {
+    int k = 1;
+    while (k < 4 && (p[k] & 0xc0) == 0x80) k++;
+    memcpy(ini + n, p, k);
+    n += k;
+  }
+  ini[n] = 0;
+}
 
 static int nomesIguais(const char *a, const char *b) {
   while (*a && *b) {
@@ -443,8 +487,9 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
   // --- VEUS: o degrade da esquerda (.78 -> 0 a 80%) e o leve de baixo, pelo
   // shader com dither. A arte continua viva a direita.
-  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 2, 0.0f, 0.80f, 0.78f * a);
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, (ajustes_vidro() ? .30f : .42f) * a);
+  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 2, 0.0f, 0.80f, 0.55f * a);
+  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 520.0f, NV_TELA_W, 520.0f }, 0, 1.0f, 1.0f, 0.85f * a);
 
   // --- A PILULA DA ILHA diz "Pausado" (nao sobrescreve avisos ou paineis da ilha) ----
   if (visivel && !(cena && cena->temAviso)) { PlrIlhaPedido p;
@@ -536,7 +581,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   }
   temCast = nPessoas > 0 && ajustes_pausa_elenco();
   nCom = comProntos ? pausacom_n() : 0;
-  ultimoNCom = nCom;
+  temSense = !telefoneui_ativo();
+  if (temSense) alt += 16 + PAUSAO_SENSE_H;
   if (nCom <= 1) { comFoco = 0; comManual = -1; }
   if (nCom > 0) alt += 16.0f + PAUSAO_COM_H;
   if (temCast) alt += 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H;
@@ -544,7 +590,10 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   // REFLUI em vez de sair pelo topo — primeiro cai o comentario, depois o elenco.
   { float teto = NV_TELA_H - PAUSAO_BASE - 24.0f;
     if (alt > teto && nCom > 0) { alt -= 16.0f + PAUSAO_COM_H; nCom = 0; comFoco = 0; }
-    if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; } }
+    if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; }
+    if (alt > teto && temSense) { alt -= 16 + PAUSAO_SENSE_H; temSense = 0; } }
+  if (!temSense) senseFoco = 0;
+  ultimoNCom = nCom;
 
   // Sobe 24px entrando. E o unico movimento do painel.
   sobe = (1.0f - a) * 24.0f;
@@ -571,6 +620,23 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     sinopse_bloco_corta(TXT_DET_META2, sin, 243, 242, 239, PAUSAO_X, y, PAUSAO_LARG,
                     PAUSAO_LD_SIN, a * 0.78f, PAUSAO_SIN_LINHAS);
     y += hSin;
+  }
+
+  if (temSense) {
+    y += 16;
+    GfxRect r = { PAUSAO_X, y, 728, PAUSAO_SENSE_H };
+    plrui_material_video(r, 30, a);
+    if (senseFoco) plrui_linha_foco(r, 30, a);
+    gfx_icone((GfxRect){ r.x + 20, y + 17, 26, 26 }, "aj_droplet", .54f, .83f, 1, a);
+    TxtLinha marcaSense = txt_linha(TXT_G21B, i18n("Nuvio Sense"), 255, 255, 255, 255);
+    float inicio = r.x + 60 + marcaSense.w + 20;
+    TxtLinha dica = txt_linha_corta(TXT_G19M, i18n("Pergunte ou peça uma ação"),
+                                    215, 219, 228, 255, r.x + r.w - 60 - inicio);
+    txt_desenhar_alpha(marcaSense, r.x + 60, y + (r.h - marcaSense.h) / 2, a);
+    txt_desenhar_alpha(dica, inicio, y + (r.h - dica.h) / 2, a);
+    gfx_icone((GfxRect){ r.x + r.w - 44, y + 18, 24, 24 }, "pl_chevron-right", 1, 1, 1, a);
+    if (visivel) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroSense, ativarSense, 0, 0);
+    y += r.h;
   }
 
   // COMENTARIO DO TRAKT: um por vez, o cartao tem altura fixa (duas linhas) para
@@ -666,13 +732,10 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
         gfx_rect(av, tf, GFX_AVATAR, 0, 0, 0, 0.0f, 0, 0, 0, a);
         gfx_tex_aspect_atual = 0.0f;
       } else {
-        char ini[5] = {0};
+        char ini[9];
         if (pessoas[i].convidado) gfx_cor(av, 0.5f, 0.125f, 0.141f, 0.196f, a);
         else gfx_cor(av, 0.5f, 0.133f, 0.133f, 0.133f, a);
-        for (int q = 0; q < 4 && nome[q] && (unsigned char)nome[q] >= 0x20; q++) {
-          ini[q] = nome[q];
-          if ((nome[q] & 0xC0) != 0x80) { if (q) { ini[q] = 0; break; } }
-        }
+        iniciaisElenco(nome, ini);
         { TxtLinha li = txt_linha(TXT_TITULO3, ini,
                                   pessoas[i].convidado ? 215 : 210,
                                   pessoas[i].convidado ? 224 : 212,
@@ -743,11 +806,11 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     }
     soIcones = tot > maxAx - PAUSAO_X;
     for (i = 0; i < nAcoes; i++) {
-      int ac = acaoLista[i], focado = visivel && !comFoco && i == acaoIdx;
+      int ac = acaoLista[i], focado = visivel && !comFoco && !senseFoco && i == acaoIdx;
       int tinta = focado ? plrui_tinta() : 243;
       float pw = soIcones ? (18.0f + 20.0f + 18.0f) : pws[i];
       GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };
-      if (focado) plrui_pilula_foco(rp, a);
+      if (focado) plrui_pilula_foco_video(rp, a);
       else plrui_botao_repouso_video(rp, a);
       { float ir = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.96f : tinta / 255.0f;
         float ig = (ac == PAC_MARCAR && cena && cena->cenaMarcada && !focado) ? 0.77f : tinta / 255.0f;
