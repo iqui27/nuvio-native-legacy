@@ -11781,6 +11781,11 @@ static void fundoEsperaArte(GfxRect r, float alpha) {
 // cheia, que gfx_rect transforma em glClear; cada cartao e UM quad opaco
 // (GFX_JANELA) com os cantos no SDF. Na abertura a folha sobe sobre a home e
 // a janela cresce do cartaz da fileira ate o cartao.
+static int fundoCarEspecial(void) {
+  const char *arte = arteDe(idx);
+  int modo = fundo_modo();
+  return modo == FUNDO_FROST || (modo == FUNDO_BORRADA && arte && tex_obter_hero(arte) && !arteDetalheEhPoster(idx));
+}
 static void carFundo(void) {
   float s = suave(t), raio, passo, veuPag, veu, a;
   GfxRect h = carBuraco(&raio), tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -11816,7 +11821,10 @@ static void carFundo(void) {
   }
   if (!especial && !comTrailer)
     fundoEsperaArte(tela, expandida * a * (1.0f - arteAlpha));
-  veuPag = especial ? 1.0f : (1.0f - pg) * ajustes_detalhe_veu();
+  // Hero [spec]: a pagina assentada nao tem o veu do cartao, so os veus da
+  // prancha (dethero_veus). O do cartao some enquanto os da pagina entram
+  // (detail_desenhar), para o quadro em que o cartao assenta ser o mesmo pixel.
+  veuPag = especial ? 1.0f : heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
   veu = veuPag + (CAR_VEU - veuPag) * cartao;
   gfx_janela_atual[0] = h.x / NV_TELA_W; gfx_janela_atual[1] = h.y / NV_TELA_H;
   gfx_janela_atual[2] = h.w / NV_TELA_W; gfx_janela_atual[3] = h.h / NV_TELA_H;
@@ -12065,6 +12073,7 @@ static void detail_desenhar_(Uint32 agora) {
   } else {
     int veusFixos = detalheFundo(s);
     if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s, veusFixos);
+    else if (heroSpecAtivo() && !fundoCarEspecial()) dethero_veus(s * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));

@@ -920,7 +920,7 @@ static void cbEpTemporadas(float a) {
 // nova desliza 140 px do lado para onde a pessoa andou.
 static void cbEpCartaoEntra(int c, float d, float a, float q) {
   int grande = fabsf(d) < 0.5f;
-  float p = cbEntra(grande ? 60.0f : 160.0f + (float)NV_MOTION_STAGGER_LG_MS * fabsf(d), 520.0f);
+  float p = 1.0f;   // a descida do hero usa a cascata da M-20, como as outras secoes
   GfxRect r;
   float op, g;
   if (p >= 0.999f && q >= 0.999f) { cbEpCartao(c, d, a); return; }
@@ -941,7 +941,7 @@ static void cbEpisodios(float a) {
   if (fabsf(cbEpPos - (float)cbEpCol) < 0.002f && fabsf(cbEpPosV) < 0.01f) cbEpPos = (float)cbEpCol;
   cbEpTroca = anim_rampa(cbEpTroca, 1.0f, cbDt, 320.0f);
   q = anim_saida(cbEpTroca);
-  cbEpTemporadas(a * cbEntra(0.0f, 300.0f));
+  cbEpTemporadas(a);
   c0 = (int)floorf(cbEpPos);
   // Os pequenos primeiro: o grande e a sombra dele por cima.
   for (c = c0 - 2; c <= c0 + 4; c++) if (fabsf((float)c - cbEpPos) >= 0.5f) cbEpCartaoEntra(c, (float)c - cbEpPos, a, q);
@@ -958,7 +958,7 @@ static void cbEpisodios(float a) {
     cbEpTxtSai = 0.0f;
     cbEpTexto(cbEpCol, a, cbEpTempo - NV_MOTION_EXIT_MS / 1000.0f);
   }
-  cbEpSinopse(cbEpCol, a * cbEntra(320.0f, 400.0f));
+  cbEpSinopse(cbEpCol, a);
 }
 
 // ---- Progresso (CB-04 gKbVc) -----------------------------------------------
@@ -3121,6 +3121,8 @@ static void cbDesenhar(int s) {
     cbSaida = 0.0f;
     cbRelogio += dt;
     float dy = cbDescer(s);   // Sobre e Ficha: o pe do bloco em CB_PE_Y
+    // Voltando ao hero: a secao desce $motion-enter-dy enquanto apaga.
+    if (!nivel && !anim_politica_reduzida) dy += (float)NV_MOTION_ENTER_DY * (1.0f - a);
     // M-20: o novo entra pelo lado de onde a tecla o traz e assenta em
     // cascata, do topo ao pe (gfx_cascata atrasa cada desenho pela altura).
     if (cbChegaT < CB_CHEGA_S && !anim_politica_reduzida) {
@@ -3152,7 +3154,7 @@ static void cbIrPara(int pos) {
   cbAt = pos;
   cbSaida = cbDe > 0 ? 1.0f : 0.0f;
   cbRelogioSaida = cbRelogio;
-  cbChegaT = cbDe > 0 ? 0.0f : 9.0f;   // vindo do hero vale a montagem da M-18
+  cbChegaT = 0.0f;   // do hero ou de outra secao: a mesma cascata (M-20)
   cbRelogio = 0.0f;
   cbEpNaTemp = 0;
   cbUltTecla = SDL_GetTicks();
