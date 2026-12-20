@@ -12106,7 +12106,10 @@ static void detail_desenhar_(Uint32 agora) {
           aRola = rolagemTransitando() ? anim_clamp(1-rolagemEntrada/.4f,0,1) : 1-pg;
           if (nivel && !rolagemTransitando() && !anim_politica_reduzida) aRola = 0;
           // Cinema B: o hero apaga sob a secao, sem rolar.
-          if (cbAtivo()) { dyHero = 0.0f; aRola = 1.0f - cbVis; }
+          if (cbAtivo()) {   // M-18: o bloco sobe 48 px e some antes de a secao assentar
+            dyHero = anim_politica_reduzida ? 0.0f : -cbVis * 2.0f * (float)NV_MOTION_ENTER_DY;
+            aRola = anim_clamp(1.0f - cbVis * (anim_politica_reduzida ? 1.0f : 1.6f), 0.0f, 1.0f);
+          }
           // B-02/RYnu5: com o foco na barra de abas das Tabs/vitrine o hero
           // NAO apaga — ele e o fundo vivo da barra (pg fica em 0).
           if (nivel && (estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO &&
