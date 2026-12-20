@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Пауза для заповнення буфера"),
   T("País", "Країна"),
   T("País de Origem", "Країна походження"),
+  T("Países", "Країни"),
   T("Países Baixos", "Нідерланди"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Просить підтвердження перед завантаженням дуже великих зовнішніх аудіофайлів."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Запитує OK двічі підряд. Очищає токени Plex на цьому телевізорі; пристрій залишається в списку на plex.tv/devices, доки ви його не видалите."),

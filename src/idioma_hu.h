@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Szünet a puffer feltöltéséhez"),
   T("País", "Ország"),
   T("País de Origem", "Ország"),
+  T("Países", "Országok"),
   T("Países Baixos", "Hollandia"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Megerősítést kér nagyon nagy külső hangfájlok letöltése előtt."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "A sorban kétszer kéri az OK-t. Törli a Plex tokeneket ezen a tévén; az eszköz a plex.tv/devices listában marad, amíg el nem távolítja."),

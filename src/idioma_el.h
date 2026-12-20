@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Παύση για να γεμίσει η προσωρινή μνήμη"),
   T("País", "Χώρα"),
   T("País de Origem", "Χώρα"),
+  T("Países", "Χώρες"),
   T("Países Baixos", "Ολλανδία"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Ζητά επιβεβαίωση πριν από λήψη πολύ μεγάλων αρχείων εξωτερικού ήχου."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Ζητάει OK δύο φορές στη σειρά. Διαγράφει τα διακριτικά Plex σε αυτήν την τηλεόραση. η συσκευή παραμένει καταχωρημένη στο plex.tv/devices μέχρι να την αφαιρέσετε."),

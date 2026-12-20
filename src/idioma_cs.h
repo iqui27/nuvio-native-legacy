@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Pozastaveno kvůli naplnění vyrovnávací paměti"),
   T("País", "Země"),
   T("País de Origem", "Země"),
+  T("Países", "Země"),
   T("Países Baixos", "Nizozemsko"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Vyžádá si potvrzení před stažením velmi velkých externích zvukových souborů."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Dvakrát v řadě požádá o OK. Vymaže tokeny Plex na tomto televizoru; zařízení zůstane uvedeno na plex.tv/devices, dokud jej neodstraníte."),

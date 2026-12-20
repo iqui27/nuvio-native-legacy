@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "已暂停以填充缓冲区"),
   T("País", "国家"),
   T("País de Origem", "国家/地区"),
+  T("Países", "国家"),
   T("Países Baixos", "荷兰"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "下载体积过大的外部音频文件前先请求确认。"),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "连续询问两次“确定”。清除此电视上的 Plex 令牌；该设备将保留在 plex.tv/devices 上，直到您将其删除。"),

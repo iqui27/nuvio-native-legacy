@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Sat på pause for at fylde bufferen"),
   T("País", "Land"),
   T("País de Origem", "Land"),
+  T("Países", "Lande"),
   T("Países Baixos", "Holland"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Beder om bekræftelse før meget store eksterne lydfiler hentes."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Spørger om OK to gange på rækken. Rydder Plex-tokens på dette TV; enheden forbliver opført på plex.tv/devices, indtil du fjerner den."),

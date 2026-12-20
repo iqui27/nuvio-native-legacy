@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Pristabdyta, kad prisipildytų buferis"),
   T("País", "Šalis"),
   T("País de Origem", "Šalis"),
+  T("Países", "Šalys"),
   T("Países Baixos", "Nyderlandai"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Prašo patvirtinimo prieš siunčiant labai didelius išorinio garso failus."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Du kartus iš eilės prašo „Gerai“. Išvalo Plex žetonus šiame televizoriuje; įrenginys lieka sąraše plex.tv/devices, kol jį pašalinsite."),

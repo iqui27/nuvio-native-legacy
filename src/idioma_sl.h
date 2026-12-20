@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Premor zaradi polnjenja medpomnilnika"),
   T("País", "Država"),
   T("País de Origem", "Država"),
+  T("Países", "Države"),
   T("Países Baixos", "Nizozemska"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Zahteva potrditev pred prenosom zelo velikih zunanjih zvočnih datotek."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Dvakrat zapored vpraša OK. Počisti žetone Plex na tem televizorju; naprava ostane navedena na plex.tv/devices, dokler je ne odstranite."),

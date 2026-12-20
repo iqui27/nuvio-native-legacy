@@ -1347,8 +1347,14 @@ static void cbDataCurta(const char *iso, char *dst, size_t n) {
   int ano = 0, mes = 0, dia = 0;
   dst[0] = 0;
   if (!iso || sscanf(iso, "%d-%d-%d", &ano, &mes, &dia) < 1 || ano <= 0) return;
-  if (mes >= 1 && mes <= 12 && dia >= 1) snprintf(dst, n, i18n("%d de %s de %d"), dia, i18n(MES[mes - 1]), ano);
-  else snprintf(dst, n, "%d", ano);
+  if (mes >= 1 && mes <= 12 && dia >= 1) {
+    // A abreviatura e do portugues. Nas outras linguas vai o dia e o mes por
+    // extenso, que a tabela ja traduz, e o ano: "4 October 2017".
+    static const char *const EXT[12] = { "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+                                         "agosto", "setembro", "outubro", "novembro", "dezembro" };
+    if (!strcmp(i18n("janeiro"), "janeiro")) snprintf(dst, n, "%d de %s de %d", dia, MES[mes - 1], ano);
+    else snprintf(dst, n, "%d %s %d", dia, i18n(EXT[mes - 1]), ano);
+  } else snprintf(dst, n, "%d", ano);
 }
 static void cbSobreLinha(const char *ico, const char *rot, const char *val, float *y, float a) {
   TxtLinha l;

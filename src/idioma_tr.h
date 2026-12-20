@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Arabelleği doldurmak için duraklatıldı"),
   T("País", "Ülke"),
   T("País de Origem", "Ülke"),
+  T("Países", "Ülkeler"),
   T("Países Baixos", "Hollanda"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Çok büyük harici ses dosyalarını indirmeden önce onay ister."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Satırda iki kez Tamam'ı sorar. Bu TV'deki Plex belirteçlerini temizler; cihaz siz kaldırana kadar plex.tv/devices adresinde listelenmeye devam eder."),

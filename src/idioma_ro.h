@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Pauză pentru umplerea bufferului"),
   T("País", "Țară"),
   T("País de Origem", "Țara de origine"),
+  T("Países", "Țări"),
   T("Países Baixos", "Țările de Jos"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Cere confirmare înainte de a descărca fișiere audio externe foarte mari."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Cere OK de două ori pe rând. Șterge jetoanele Plex de pe acest televizor; dispozitivul rămâne listat pe plex.tv/devices până când îl eliminați."),

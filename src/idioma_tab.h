@@ -9030,6 +9030,7 @@
   { "Pausou para encher o buffer", "Paused to fill the buffer" },
   { "País", "Country" },
   { "País de Origem", "Country" },
+  { "Países", "Countries" },
   { "Países Baixos", "Netherlands" },
   { "Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Asks for confirmation before downloading very large external audio files." },
   { "Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Asks for OK twice on the row. Clears Plex tokens on this TV; the device remains listed on plex.tv/devices until you remove it." },

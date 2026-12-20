@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Pausat per omplir la memòria intermèdia"),
   T("País", "País"),
   T("País de Origem", "País"),
+  T("Países", "Països"),
   T("Países Baixos", "Països Baixos"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Demana confirmació abans de descarregar fitxers d'àudio externs molt grans."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Demana OK dues vegades a la fila. Esborra els tokens de Plex en aquest televisor; el dispositiu roman a la llista de plex.tv/devices fins que l'elimineu."),

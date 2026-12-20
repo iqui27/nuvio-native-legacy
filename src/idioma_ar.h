@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "توقف مؤقتًا لملء ذاكرة التخزين المؤقت"),
   T("País", "البلد"),
   T("País de Origem", "البلد"),
+  T("Países", "البلدان"),
   T("Países Baixos", "هولندا"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "يطلب التأكيد قبل تنزيل ملفات صوت خارجية كبيرة جداً."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "يطلب الضغط على OK مرتين في السطر. يمسح رموز Plex من هذا التلفاز؛ يظل الجهاز مدرجاً في plex.tv/devices حتى تزيله."),

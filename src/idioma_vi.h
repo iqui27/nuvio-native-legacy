@@ -9030,6 +9030,7 @@
   T("Pausou para encher o buffer", "Tạm dừng để nạp đầy bộ đệm"),
   T("País", "Quốc gia"),
   T("País de Origem", "Quốc gia"),
+  T("Países", "Quốc gia"),
   T("Países Baixos", "Hà Lan"),
   T("Pede confirmação antes de baixar arquivos de áudio externo muito grandes.", "Hỏi xác nhận trước khi tải các tệp âm thanh ngoài dung lượng quá lớn."),
   T("Pede o OK duas vezes na linha. Apaga os tokens do Plex desta TV; o aparelho continua listado em plex.tv/devices até você remover.", "Yêu cầu OK hai lần liên tiếp. Xóa mã thông báo Plex trên TV này; thiết bị vẫn được liệt kê trên plex.tv/devices cho đến khi bạn xóa thiết bị."),
