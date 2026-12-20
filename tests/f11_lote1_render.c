@@ -713,6 +713,19 @@ int main(int argc, char **argv) {
     player_shot_estado(mockNow, 1122, 3430, 1, PLR_PLAY, 0, 0);
     renderN(win, 20, 1.0f / 60.0f);
   }
+  // F11-25: pergunta Retomar W1WJJ (840 px, y=398, 18:42 de 57:10).
+  for (int mi = 0; mi < 2; ++mi) {
+    char fn[128];
+    ajustes_definir_vidro(mi == 0);
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 0, PLR_PLAY, 0, 0);
+    player_shot_ep(1, 4, "O Você Que Você É", "57:10");
+    player_shot_retomar(mockNow, 1122.0, 3430.0, 0);
+    renderN(win, 30, 1.0f / 60.0f);
+    aguardarArte(win);
+    snprintf(fn, sizeof fn, "after-f11-25-j9ADu5-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+  }
+
   // F11-26: o botão de pular aparece sozinho, com o OSD recolhido.
   for (int mi = 0; mi < 2; ++mi) {
     char fn[128];

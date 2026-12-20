@@ -10751,18 +10751,26 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
 
 // Mestre Pergunta W1WJJ (F11-24 P6a e F11-25 P8): 840 px, cabecalho + relogio/avatar,
 // corpo <= 3 linhas e 2-3 botoes TpX3G 60 px de largura uniforme (com icones em Vidro e Solido).
+#define PERGUNTA_W1WJJ_PAD       48.0f
+#define PERGUNTA_W1WJJ_GAP       24.0f
+#define PERGUNTA_W1WJJ_HEADER_H  36.0f
+#define PERGUNTA_W1WJJ_BODY_LEAD 28.0f
+#define PERGUNTA_W1WJJ_ACTION_H  72.0f
+#define PERGUNTA_W1WJJ_ACTION_PAD 12.0f
+#define PERGUNTA_W1WJJ_BUTTON_H  60.0f
+
 static void perguntaCabecalhoW1WJJ(GfxRect r, const char *titulo, float a, float *outY) {
   char hStr[16] = "";
-  const float avD = 36.0f, gap = 14.0f;
-  float x = r.x + 36.0f, y = r.y + 32.0f;
-  float ax = r.x + r.w - 36.0f - avD;
-  float sepX = ax - gap - 1.0f;
+  const float avD = 36.0f, clockGap = 14.0f;
+  float x = r.x + PERGUNTA_W1WJJ_PAD, y = r.y + PERGUNTA_W1WJJ_PAD;
+  float ax = r.x + r.w - PERGUNTA_W1WJJ_PAD - avD;
+  float sepX = ax - clockGap - 1.0f;
   float hx = sepX;
   TxtLinha lHora = { 0 };
   plrilha_hora_atual(hStr, sizeof hStr);
   if (hStr[0]) {
     lHora = txt_linha(TXT_HERO_META, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    hx = sepX - gap - (float)lHora.w;
+    hx = sepX - clockGap - (float)lHora.w;
   }
   float maxTitW = hx - 20.0f - x;
   if (maxTitW < 200.0f) maxTitW = 200.0f;
@@ -10776,7 +10784,7 @@ static void perguntaCabecalhoW1WJJ(GfxRect r, const char *titulo, float a, float
             GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
   }
   menu_avatar(ax, yc - avD * 0.5f, avD, a);
-  if (outY) *outY = y + rowH + 18.0f;
+  if (outY) *outY = y + rowH + PERGUNTA_W1WJJ_GAP;
 }
 
 static void perguntaBotaoW1WJJ(GfxRect b, const char *chave, const char *icone, int foco, float a) {
@@ -10881,14 +10889,21 @@ static void erroDicaExibida(char *dst, size_t cap) {
 }
 static float alturaErro(void) {
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
-  float h = 32.0f + fmaxf(36.0f, (float)t.h) + 18.0f + (erroFarolAcao != FAROL_A_NENHUMA ? 26.0f : 0.0f);
+  float h = 2.0f * PERGUNTA_W1WJJ_PAD + fmaxf(PERGUNTA_W1WJJ_HEADER_H, (float)t.h);
+  h += PERGUNTA_W1WJJ_GAP + (erroFarolAcao != FAROL_A_NENHUMA ? 26.0f : 0.0f);
   char dica[360];
   erroDicaExibida(dica, sizeof dica);
-  h += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 0, 0, 0, 0, 0, erroLargura() - 72.0f, 30.0f, 0.0f, 3);
-  return h + 28.0f + (telefoneui_ativo() ? 76.0f : 60.0f) + 34.0f;
+  h += txt_bloco_corta(TXT_ILHA_TEXTO, dica, 0, 0, 0, 0, 0,
+                       erroLargura() - 2.0f * PERGUNTA_W1WJJ_PAD,
+                       PERGUNTA_W1WJJ_BODY_LEAD, 0.0f, 3);
+  return h + PERGUNTA_W1WJJ_GAP +
+         (telefoneui_ativo() ? PERGUNTA_W1WJJ_ACTION_PAD + 76.0f
+                             : PERGUNTA_W1WJJ_ACTION_H);
 }
 static void corpoErro(GfxRect r, float a, void *u) {
-  float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 32.0f;
+  float x = r.x + PERGUNTA_W1WJJ_PAD,
+        w = r.w - 2.0f * PERGUNTA_W1WJJ_PAD,
+        y = r.y + PERGUNTA_W1WJJ_PAD;
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
   char dica[360];
   int n = erroBotoesN();
@@ -10902,8 +10917,10 @@ static void corpoErro(GfxRect r, float a, void *u) {
                        x + 16.0f, y, a);
     y += 26.0f;
   }
-  y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-  y += 28.0f;
+  y += txt_bloco_corta(TXT_ILHA_TEXTO, dica, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
+                       PERGUNTA_W1WJJ_BODY_LEAD,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
     int pont = a > .99f && erroToquePode();
@@ -10923,7 +10940,7 @@ static void corpoErro(GfxRect r, float a, void *u) {
   { float gap = 16.0f;
     float bw = (w - gap * (float)(n - 1)) / (float)n;
     for (int i = 0; i < n; i++) {
-      GfxRect b = { x + (float)i * (bw + gap), y, bw, 60.0f };
+      GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
       perguntaBotaoW1WJJ(b, erroBotaoChave(i), erroBotaoIcone(i), erroBotao == i, a);
       if (a > 0.99f && erroFonte && !ehCanal() && !addonguia_aberto())
         ponteiro_alvo(b.x, b.y, b.w, b.h, erroPonteiroFocar, erroPonteiroAcao, i, 0);
@@ -10953,22 +10970,30 @@ static float alturaRetomar(void) {
   char msg[260];
   float w = telefoneui_largura(840, NV_VTELA_W, 96);
   retomarTextoCorpo(msg, sizeof msg);
-  float h = 32.0f + fmaxf(36.0f, (float)t.h) + 18.0f;
-  h += txt_bloco_corta(TXT_ILHA_TEXTO, msg, 0, 0, 0, 0, 0, w - 72.0f, 30.0f, 0.0f, 3);
-  return h + 28.0f + 60.0f + 34.0f;
+  float h = 2.0f * PERGUNTA_W1WJJ_PAD +
+            fmaxf(PERGUNTA_W1WJJ_HEADER_H, (float)t.h);
+  h += PERGUNTA_W1WJJ_GAP;
+  h += txt_bloco_corta(TXT_ILHA_TEXTO, msg, 0, 0, 0, 0, 0,
+                       w - 2.0f * PERGUNTA_W1WJJ_PAD,
+                       PERGUNTA_W1WJJ_BODY_LEAD, 0.0f, 3);
+  return h + PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_H;
 }
 static void corpoRetomar(GfxRect r, float a, void *u) {
-  float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 32.0f;
+  float x = r.x + PERGUNTA_W1WJJ_PAD,
+        w = r.w - 2.0f * PERGUNTA_W1WJJ_PAD,
+        y = r.y + PERGUNTA_W1WJJ_PAD;
   char msg[260];
   static const char *const ROT[2] = { "Retomar", "Do início" };
   float gap = 16.0f, bw = (w - gap) * 0.5f;
   (void)u;
   retomarTextoCorpo(msg, sizeof msg);
   perguntaCabecalhoW1WJJ(r, "Retomar de onde parou?", a, &y);
-  y += txt_bloco_corta(TXT_ILHA_TEXTO, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-  y += 28.0f;
+  y += txt_bloco_corta(TXT_ILHA_TEXTO, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
+                       PERGUNTA_W1WJJ_BODY_LEAD,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
-    GfxRect b = { x + (float)i * (bw + gap), y, bw, 60.0f };
+    GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
     perguntaBotaoW1WJJ(b, ROT[i], NULL, retomarBotao == i, a);
     if (a > 0.99f && retomarDialogo && !ehCanal())
       ponteiro_alvo(b.x, b.y, b.w, b.h, retomarPonteiroFocar, retomarPonteiroAcao, i, 0);
@@ -10986,9 +11011,13 @@ static float alturaContrib(void) {
   char msg[360];
   float w = telefoneui_largura(840, NV_VTELA_W, 96);
   contribTextoCorpo(msg, sizeof msg);
-  float h = 32.0f + fmaxf(36.0f, (float)t.h) + 18.0f;
-  h += txt_bloco_corta(TXT_ILHA_TEXTO, msg, 0, 0, 0, 0, 0, w - 72.0f, 30.0f, 0.0f, 3);
-  return h + 28.0f + 60.0f + 34.0f;
+  float h = 2.0f * PERGUNTA_W1WJJ_PAD +
+            fmaxf(PERGUNTA_W1WJJ_HEADER_H, (float)t.h);
+  h += PERGUNTA_W1WJJ_GAP;
+  h += txt_bloco_corta(TXT_ILHA_TEXTO, msg, 0, 0, 0, 0, 0,
+                       w - 2.0f * PERGUNTA_W1WJJ_PAD,
+                       PERGUNTA_W1WJJ_BODY_LEAD, 0.0f, 3);
+  return h + PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_H;
 }
 static void contribPonteiroFocar(int i, int b) { (void)b; if (i == 0 || i == 1) contribBotao = i; }
 static void contribPonteiroAcao(int i, int b) {
@@ -11004,17 +11033,21 @@ static void contribPonteiroAcao(int i, int b) {
   contribDialogo = 0;
 }
 static void corpoContrib(GfxRect r, float a, void *u) {
-  float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 32.0f;
+  float x = r.x + PERGUNTA_W1WJJ_PAD,
+        w = r.w - 2.0f * PERGUNTA_W1WJJ_PAD,
+        y = r.y + PERGUNTA_W1WJJ_PAD;
   char msg[360];
   static const char *const ROT[2] = { "Enviar", "Agora não" };
   float gap = 16.0f, bw = (w - gap) * 0.5f;
   (void)u;
   contribTextoCorpo(msg, sizeof msg);
   perguntaCabecalhoW1WJJ(r, "Enviar este marcador?", a, &y);
-  y += txt_bloco_corta(TXT_ILHA_TEXTO, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
-  y += 28.0f;
+  y += txt_bloco_corta(TXT_ILHA_TEXTO, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
+                       PERGUNTA_W1WJJ_BODY_LEAD,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
-    GfxRect b = { x + (float)i * (bw + gap), y, bw, 60.0f };
+    GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
     perguntaBotaoW1WJJ(b, ROT[i], NULL, contribBotao == i, a);
     if (a > 0.99f && contribDialogo && !ehCanal())
       ponteiro_alvo(b.x, b.y, b.w, b.h, contribPonteiroFocar, contribPonteiroAcao, i, 0);
@@ -13514,6 +13547,22 @@ void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int a
   visivel = 0; anim = 0.0f; ultimoInput = agora;
 }
 void player_shot_esconder(void) { visivel = 0; anim = 0.0f; seekAnim = 0.0f; capFoco = 0; capAnim = 0.0f; seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0}; }
+void player_shot_retomar(Uint32 agora, double pos, double dur, int foco) {
+  posSeg = posVis = (float)pos;
+  duracaoSeg = duracaoReal = (float)dur;
+  retomarDialogo = 1;
+  retomarBotao = foco ? 1 : 0;
+  retomarPerguntado = 1;
+  retomarPergPos = pos;
+  retomarPergDur = dur;
+  retomarPergSeekFeito = 0;
+  retomarAnim = 1.0f;
+  retomarAnimAtivo = 0;
+  visivel = 0;
+  entrada = 1.0f;
+  tocando = 0;
+  ultimoInput = agora;
+}
 // O aviso da ilha que esta no ar ("" sem aviso): a nota do HDR10 (dvtela.h).
 const char *player_shot_toast_texto(Uint32 agora) { return toastAte > agora ? toastTexto : ""; }
 void player_shot_carregando(int sim) { esperandoFonte = sim; erroFonte = 0; }
