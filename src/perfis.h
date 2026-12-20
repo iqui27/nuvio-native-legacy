@@ -76,6 +76,8 @@ uint64_t perfis_identidade_geracao(void);
 int perfis_identidade_atual(uint64_t geracao);
 int perfis_sessao_atual(uint64_t geracao);
 int perfis_sessao_travar(uint64_t geracao);
+// Para o fio da UI: 1 = travou, 0 = sessao vencida, -1 = tentar no proximo quadro.
+int perfis_sessao_tentar(uint64_t geracao);
 void perfis_sessao_destravar(void);
 // Called on the UI thread before changing the active identity. Playback can
 // finish and save progress under the profile that is leaving.

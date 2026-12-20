@@ -47,6 +47,7 @@ static int   cbAt, cbDe = -1;             // posicao atual e a que esta saindo
 static float cbVis;                       // 0 hero .. 1 secoes
 static float cbSaida;                     // o conteudo que sai (1 -> 0)
 static float cbRelogio;                   // segundos desde que o conteudo novo entrou
+static float cbRelogioSaida;              // preservar o ponto da animacao ao sair
 static Uint32 cbUltTecla, cbQuadroEm;
 static float cbMenuW = 1.0f, cbMenuRot = 1.0f;   // anim_expande do menu
 static float cbMarcaY, cbMarcaV;
@@ -218,7 +219,7 @@ static const char *cbArteUrl(int s) {
 #define CB_S90  NV_C_FLOW00_HERO_SCRIM_90
 #define CB_S00  NV_C_FLOW00_HERO_SCRIM_OPEN
 #define CB_SBG  NV_C_BG_NEUTRAL
-typedef struct { int n; float p[7]; unsigned c[7]; } CbDeg;
+typedef GfxVeuCb CbDeg;
 static const CbDeg CB_V_EPI   = { 7, { 0, .14f, .26f, .35f, .44f, .79f, .89f },
                                   { CB_S65, CB_S00, CB_S00, CB_S65, CB_S90, CB_SBG, CB_SBG } };
 static const CbDeg CB_V_AVAL  = { 7, { 0, .2f, .46f, .66f, .8f, .94f, 1 },
@@ -283,21 +284,27 @@ static void cbDegradeBase(const CbDeg *d, float a) {
   for (i = 0; i < d->n; i++) { v.p[i] = 1.0f - d->p[d->n - 1 - i]; v.c[i] = d->c[d->n - 1 - i]; }
   cbDegrade(&v, 0, a);
 }
-static void cbVeus(int s, float a) {
+static void cbVeus(int s, float a, int emTransicao) {
+  const CbDeg *v, *outro;
+  int horizontal = 0;
   switch (s) {
-    case CB_EPI:    cbDegrade(&CB_V_EPI, 0, a); cbDegradeBase(&CB_B_EPI, a); break;
-    case CB_PROG:   break;   // os veus dele vem com a arte dividida (cbProgresso)
-    case CB_AVAL: case CB_TRAIL:
-                    cbDegrade(&CB_V_AVAL, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
-    case CB_RESEN:  cbDegrade(&CB_V_RESEN, 0, a); cbDegradeBase(&CB_B_AVAL, a); break;
-    case CB_SOBRE:  cbDegrade(&CB_V_SOBRE, 0, a); cbDegrade(&CB_H_SOBRE, 1, a); break;
-    case CB_ELENCO: cbDegrade(&CB_V_ELENCO, 0, a); break;
-    case CB_COL:    cbDegrade(&CB_V_AVAL, 0, a); cbDegrade(&CB_H_SOBRE, 1, a); break;
-    case CB_MUSICA: cbDegrade(&CB_V_MUS, 0, a); cbDegrade(&CB_H_MUS, 1, a); break;
-    case CB_CIT:    cbDegrade(&CB_V_AVAL, 0, a); cbDegrade(&CB_H_CIT, 1, a); break;
-    case CB_DET:    cbDegrade(&CB_V_DET, 0, a); cbDegrade(&CB_H_DET, 1, a); break;
-    default: break;
+    case CB_EPI:    v = &CB_V_EPI; outro = &CB_B_EPI; break;
+    case CB_AVAL:   v = &CB_V_AVAL; outro = &CB_B_AVAL; break;
+    case CB_RESEN:  v = &CB_V_RESEN; outro = &CB_B_AVAL; break;
+    case CB_SOBRE:  v = &CB_V_SOBRE; outro = &CB_H_SOBRE; horizontal = 1; break;
+    case CB_COL:    v = &CB_V_AVAL; outro = &CB_H_SOBRE; horizontal = 1; break;
+    case CB_MUSICA: v = &CB_V_MUS; outro = &CB_H_MUS; horizontal = 1; break;
+    case CB_CIT:    v = &CB_V_AVAL; outro = &CB_H_CIT; horizontal = 1; break;
+    case CB_DET:    v = &CB_V_DET; outro = &CB_H_DET; horizontal = 1; break;
+    case CB_ELENCO: cbDegrade(&CB_V_ELENCO, 0, a); return;
+    // O alfa sobre o plano de video fica nas passadas originais.
+    case CB_TRAIL:  cbDegrade(&CB_V_AVAL, 0, a); cbDegradeBase(&CB_B_AVAL, a); return;
+    default: return;  // Progresso tem os veus da arte dividida.
   }
+  if (emTransicao && gfx_veus_cb(v, outro, horizontal, a)) return;
+  cbDegrade(v, 0, a);
+  if (horizontal) cbDegrade(outro, 1, a);
+  else cbDegradeBase(outro, a);
 }
 
 // Fundo da secao: $bg-neutral, a arte que sai e a que entra por opacidade
@@ -305,11 +312,15 @@ static void cbVeus(int s, float a) {
 // a anterior (cinema-b.md · Artes, carga e memoria).
 static float cbTrFade;   // previa do trailer na tela (secao Trailers)
 static void cbMuFundo(float a);
+static void cbFundoFixo(GLuint tex, float aspecto, int s) {
+  dethero_fundo(tex, aspecto, 1.0f);
+  if (s < 0) dethero_veus(1.0f);
+  else cbVeus(s, 1.0f, 0);
+}
 static void cbFundo(int s, float a, float dt) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   const char *alvo = cbArteUrl(s);
   GLuint tn = 0, ta = 0;
-  gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   if (!alvo) alvo = "";
   if (strcmp(alvo, cbArte)) {
     GLuint pronta = alvo[0] ? tex_obter_hero(alvo) : 1;
@@ -324,8 +335,16 @@ static void cbFundo(int s, float a, float dt) {
   if (cbArteT > 0.995f) { cbArteT = 1.0f; cbArteAnt[0] = 0; }
   if (cbArteAnt[0] && cbArteT < 1.0f) ta = tex_obter_hero(cbArteAnt);
   if (cbArte[0]) tn = tex_obter_hero(cbArte);
-  if (ta) dethero_fundo(ta, tex_aspecto(cbArteAnt), a);
-  if (tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (ta ? cbArteT : 1.0f));
+  if (a == 1.0f && tn && !ta && cbArteT == 1.0f &&
+      s != CB_MUSICA && s != CB_TRAIL && s != CB_PROG &&
+      gfx_fundo_fixo(tn, tex_aspecto(cbArte), s, cbFundoFixo)) return;
+  float entrada = a * (ta ? cbArteT : 1.0f);
+  if (s == CB_TRAIL || !tn || !gfx_arte_cb(tn, tex_aspecto(cbArte), entrada, ta,
+                                            ta ? tex_aspecto(cbArteAnt) : 0.0f, a)) {
+    gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+    if (ta) dethero_fundo(ta, tex_aspecto(cbArteAnt), a);
+    if (tn) dethero_fundo(tn, tex_aspecto(cbArte), entrada);
+  }
   if (s == CB_MUSICA) cbMuFundo(a);   // a capa desfocada (CB-11)
   // Previa do trailer tocando atras da pagina: o furo, e a arte se apaga por
   // cima dele; os veus continuam por cima, com alfa (como no hero).
@@ -333,6 +352,7 @@ static void cbFundo(int s, float a, float dt) {
     gfx_furo(tela);
     if (cbTrFade < 0.995f && tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (1.0f - cbTrFade));
   }
+  cbVeus(s, a, a < 1.0f || ta != 0);
 }
 
 // A arte da secao vizinha ja pedida: a troca de secao nao espera o download
@@ -344,7 +364,9 @@ static void cbPreCarregar(void) {
     const char *u;
     if (pos < 1 || pos > cbN) continue;
     u = cbArteUrl(cbLista[pos]);
-    if (u && u[0] && !tex_falhou(u)) tex_obter_hero(u);
+    // A vizinha usa a mesma variante, mas nunca disputa a prioridade da
+    // imagem visivel. tex_obter_hero promove a mesma entrada ao ganhar foco.
+    if (u && u[0] && !tex_falhou(u)) tex_obter_hero_quente(u);
   }
 }
 
@@ -458,8 +480,7 @@ static const char *cbProximaNome(void) {
 }
 // A dica do hero ("⌄ Episódios"), desenhada por detail.c sobre a coluna.
 static void cbDicaHero(float a) {
-  cbConferirTitulo();
-  cbMontar();
+  // cbIniciarQuadro ja atualizou o titulo e o mapa de secoes deste quadro.
   if (cbN >= 1) cbDica(i18n(CB_NOME[cbLista[1]]), a);
   cbPreCarregar();
 }
@@ -2239,7 +2260,7 @@ static int cbTrailerCheia(void) {
   if (!anim_politica_reduzida && t < 0.9f) {
     float veu = 1.0f - anim_clamp(t / 0.9f, 0.0f, 1.0f);
     veu = veu * veu;
-    cbVeus(CB_TRAIL, veu);
+    cbVeus(CB_TRAIL, veu, 0);
     { float aTopo = 1.0f - anim_atraso(t, 0, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
       float aFila = 1.0f - anim_atraso(t, 1, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
       float aTxt  = 1.0f - anim_atraso(t, 2, NV_MOTION_STAGGER_MS * 3.0f, NV_MOTION_EXIT_MS);
@@ -3018,11 +3039,12 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
 }
 
 // ---- quadro -----------------------------------------------------------------
-static void cbDesenhar(void) {
+// Resolver a secao antes de desenhar o hero: so uma secao que realmente
+// vai pintar o fundo opaco pode dispensar as camadas de baixo.
+static int cbIniciarQuadro(void) {
   Uint32 agora = SDL_GetTicks();
   float dt = cbQuadroEm ? (float)(agora - cbQuadroEm) / 1000.0f : 0.0f;
   int s;
-  float a, dx = 0.0f;
   if (dt > 0.1f) dt = 0.1f;
   cbQuadroEm = agora;
   cbDt = dt;
@@ -3032,23 +3054,27 @@ static void cbDesenhar(void) {
   cbVis = anim_politica_reduzida ? anim_rampa(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_FADE_REDUCED_MS)
                                  : anim_mola(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
   if (fabsf(cbVis - (nivel ? 1.0f : 0.0f)) < 0.004f) cbVis = nivel ? 1.0f : 0.0f;
-  if (cbVis <= 0.002f) return;
+  if (cbVis <= 0.002f) return -1;
   s = cbSecao();
   if (s < 0 && cbDe >= 0 && cbDe <= cbN) s = cbLista[cbDe];   // voltando ao hero
+  return s;
+}
+static void cbDesenhar(int s) {
   if (s < 0) return;
-  a = cbVis;
+  float a = cbVis, dt = cbDt, dx = 0.0f;
   if (s == CB_TRAIL && cbSecao() == CB_TRAIL) cbTrPasso();
   else if (cbTrDono && !trailer_cheia()) cbTrFechar();
-  cbPreCarregar();
   cbFundo(s, a, dt);
-  cbVeus(s, a);
+  if (nivel) cbPreCarregar();   // a volta ao hero ja pediu na dica
   if (anim_borda_passo(&cbBorda, dt, anim_politica_reduzida)) dx = cbBorda.x;
   // O que sai some antes de o novo entrar ($motion-exit-ms).
   if (cbSaida > 0.0f && cbDe > 0 && cbDe <= cbN && cbLista[cbDe] != s) {
     float dy = cbDescer(cbLista[cbDe]);
     cbSaida = anim_rampa(cbSaida, 0.0f, dt, NV_MOTION_EXIT_MS);
     if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
-    cbConteudo(cbLista[cbDe], a * cbSaida, 10.0f);
+    // Uma troca rapida nao pode fazer a nota saltar para o valor final nem
+    // revelar barras que ainda nao haviam entrado.
+    cbConteudo(cbLista[cbDe], a * cbSaida, cbRelogioSaida);
     if (dy != 0.0f) gfx_sem_transformar();
   } else {
     cbSaida = 0.0f;
@@ -3075,6 +3101,7 @@ static void cbIrPara(int pos) {
   cbDe = cbAt;
   cbAt = pos;
   cbSaida = cbDe > 0 ? 1.0f : 0.0f;
+  cbRelogioSaida = cbRelogio;
   cbRelogio = 0.0f;
   cbEpNaTemp = 0;
   cbUltTecla = SDL_GetTicks();

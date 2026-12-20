@@ -98,6 +98,13 @@ int perfis_sessao_travar(uint64_t geracao) {
   pthread_mutex_unlock(&sessaoTrava);
   return 0;
 }
+int perfis_sessao_tentar(uint64_t geracao) {
+  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  if (pthread_mutex_trylock(&sessaoTrava) != 0) return -1;
+  if (perfis_sessao_atual(geracao)) return 1;
+  pthread_mutex_unlock(&sessaoTrava);
+  return 0;
+}
 static int perfis_identidade_travar(uint64_t geracao) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);

@@ -51,6 +51,8 @@ int arte_medida_amostra(unsigned tex, int modo, float texAsp, int contem,
   return 0;
 }
 int gpun_fosco_vetado(void) { return 0; }
+int gpun_opt_b2(void) { return 1; }
+void gpun_opt_b2_atualizar(void) {}
 int layout_modo_mobile(void) { return 0; }
 const char *legfontes_caminho(int slot) { (void)slot; return NULL; }
 unsigned legfontes_revisao(void) { return 0; }
@@ -383,7 +385,7 @@ int main(int argc, char **argv) {
   glViewport(0, 0, W, H);
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
-  (void)txt_iniciar("res", 1.0f);
+  assert(txt_iniciar("deploy/app", 1.0f));
   ajustes_definir_vidro(1);
 
   // Aquecer 4 quadros para o programa de vidro ligar (link preguicoso a partir do 3o quadro)

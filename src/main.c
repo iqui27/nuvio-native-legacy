@@ -2120,10 +2120,10 @@ int main(int argc, char **argv) {
   static int gpuFillN;
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
   int gpuRelatoCena = 0, gpuRelatoCheia = 0, gpuRelatoMisto = 0;
-  SDL_DisplayMode gpuModo;
+  RitmoUi ritmoUi = {0}, ritmoMov = {0};
+  int hzUi = resolucaoDaTv() ? telaHz() : 0;
   // Swap cadence can fall with FPS; prefer the panel's advertised refresh.
-  double gpuRelatoPeriodo = SDL_GetCurrentDisplayMode(0, &gpuModo) == 0 && gpuModo.refresh_rate > 0
-    ? 1000.0 / gpuModo.refresh_rate : 16.70;
+  double gpuRelatoPeriodo = hzUi > 0 ? 1000.0 / hzUi : 16.70;
 #endif
   double fPrep = 0, fGlClr = 0;
   int    txtNQuadro = 0, piorTxtN = 0;
@@ -2516,7 +2516,14 @@ int main(int argc, char **argv) {
     float dt = (float)(dtAnim / 1000.0);
     // Ignore startup only, not the first 21 frames of every sample: at 5 fps
     // a three-second window has only 15 frames and otherwise reports 0 ms.
+    txtMsQuadro = txt_ms; txtNQuadro = txt_rasterizadas;
     if (nvPrimeiroQuadroFeito) {
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
+      if (hzUi && !player_aberto() && !player_mini_ativo() && strcmp(fTela, "descanso")) {
+        ritmo_ui_medir(&ritmoUi, dtms, hzUi);
+        if (strcmp(fTrans, "-") && !strcmp(fTela, "detalhe")) ritmo_ui_medir(&ritmoMov, dtms, hzUi);
+      }
+#endif
       if (dtms > pior) { pior = dtms; piorTxtMs = txtMsQuadro; piorTxtN = txtNQuadro;
                          pEv=fEv; pBomb=fBomb; pUpd=fUpd; pDes=fDes; pSwap=fSwap; pAux=fAux; pClr=fClr; pPrep=fPrep; pGlClr=fGlClr;
                          pUplN=fUplN; pUplB=fUplB;
@@ -2555,7 +2562,7 @@ int main(int argc, char **argv) {
       const char *screen = app_tela_nome();
       int browse = !strcmp(screen, "explorar") ? 2 :
                    !strcmp(screen, "biblioteca") ? 3 : !strcmp(screen, "busca") ? 4 : 0;
-      int cena = !video_ativo() && !player_aberto() && !trailer_aberto() ?
+      int cena = !esmaecer_descanso() && !video_ativo() && !player_aberto() && !trailer_aberto() ?
                  (home ? 1 : browse) : 0;
       // Scene/effect changes break consecutive report streaks.
       if (cena) cena += 8 * (ajustes_home_layout() + 4 * ajustes_cor_viva());
@@ -2569,7 +2576,6 @@ int main(int argc, char **argv) {
 #endif
     // zera os contadores do quadro que comeca agora; o que foi medido acima
     // pertence ao quadro anterior, que e o que acabou de custar dtms
-    txtMsQuadro = txt_ms; txtNQuadro = txt_rasterizadas;
     txt_ms = 0.0; txt_rasterizadas = 0;
 
     // Ate TRES por quadro: tex_bombear admite pelo pior custo de cada classe,
@@ -2709,7 +2715,8 @@ int main(int argc, char **argv) {
     fNRect = gfx_n_rect; fNProg = gfx_n_prog; fNBind = gfx_n_bind; fNBusca = tex_n_busca;
     fOutMs = gfx_ms_outros; fNOut = gfx_n_outros;
     fFill = gfx_fill; fNCheio = gfx_n_cheio;
-    fTela = app_tela_nome(); fTrans = detail_transicao();
+    fTela = esmaecer_descanso() ? "descanso" : app_tela_nome();
+    fTrans = detail_transicao();
     // Media e pico do preenchimento real na janela de 3 s ([gpu-modos] fill).
     gpuFillSoma += gfx_fill_gpu; gpuFillN++;
     if (gfx_fill_gpu > gpuFillPico) gpuFillPico = gfx_fill_gpu;
@@ -2884,6 +2891,19 @@ int main(int argc, char **argv) {
           printf("[locale] numerico trocado por fora (\"%s\"): de volta ao C\n", lc->decimal_point);
           setlocale(LC_NUMERIC, "C");
         } }
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
+      int hzAgora = resolucaoDaTv() ? telaHz() : 0;
+      if (hzAgora != hzUi) {
+        gpuRelatoMisto = 1;  // a janela atravessou uma troca de frequencia
+        hzUi = hzAgora;
+        if (hzUi > 0) gpuRelatoPeriodo = 1000.0 / hzUi;
+      } else if (ritmoUi.n) {
+        printf("[ritmo-ui] hz=%d n=%u fps=%.1f atrasos=%u acima100=%u movDetalhe=%u/%.1fms atrasosMov=%u\n",
+               hzUi, ritmoUi.n, 1000.0 * ritmoUi.n / ritmoUi.ms, ritmoUi.atrasados, ritmoUi.pausas,
+               ritmoMov.n, ritmoMov.ms, ritmoMov.atrasados);
+      }
+      ritmoUi = ritmoMov = (RitmoUi){0};
+#endif
       { double sMed, sPior; int sN = swapint_colher(&swapInt, &sMed, &sPior);
         if (sN > 0) printf("[swap] periodo=%.2fms med=%.2fms pior=%.1fms n=%d limite-jank=%.1fms pulados=%d\n",
                            swapint_periodo(&swapInt), sMed, sPior, sN, swapint_limite_jank(&swapInt), quadrosPulados);
@@ -3068,7 +3088,7 @@ int main(int argc, char **argv) {
       { FILE *fq = fopen("/tmp/nuvio-quadros", "r"); rastroQuadros = fq != NULL; if (fq) fclose(fq); }
       { FILE *fo = fopen("/tmp/nuvio-gfx-off", "r");
         unsigned long long m = 0; int n;
-        if (fo) { while (fscanf(fo, "%d", &n) == 1) if (n >= 0 && n < GFX_NMODOS) m |= 1ull << n; fclose(fo); }
+        if (fo) { while (fscanf(fo, "%d", &n) == 1) if (n >= 0 && n < 64 && n < GFX_NMODOS) m |= 1ull << n; fclose(fo); }
 #ifdef NV_ANDROID
         // No Android nao ha /tmp: `adb shell setprop debug.nuvio.gfxoff "33 1"`
         // faz o mesmo (lista de modos, separados por espaco; "" religa).
@@ -3076,7 +3096,7 @@ int main(int argc, char **argv) {
           if (__system_property_get("debug.nuvio.gfxoff", pv) > 0) {
             const char *q = pv;
             while (*q) { char *fim; long v = strtol(q, &fim, 10); if (fim == q) break;
-                         if (v >= 0 && v < GFX_NMODOS) m |= 1ull << v; q = fim; }
+                         if (v >= 0 && v < 64 && v < GFX_NMODOS) m |= 1ull << v; q = fim; }
           } }
 #endif
         if (m != gfx_modos_desligados) { printf("[gpu-modos] desligados=%llx\n", m); gfx_modos_desligados = m; }
@@ -3124,8 +3144,7 @@ int main(int argc, char **argv) {
           } }
         if (lenta) { ultModos = agora;
           printf("[gpu-modos] lento: fps=%.1f layout=%d cor-viva=%d vidro=%d tela=%s\n",
-                 fpsAgora, ajustes_home_layout(), ajustes_cor_viva(), ajustes_vidro(),
-                 app_tela_nome()); }
+                 fpsAgora, ajustes_home_layout(), ajustes_cor_viva(), ajustes_vidro(), fTela); }
         if (fo || lenta || forcaFill || getenv("NUVIO_FILL_MODOS")) {
           int k; printf("[gpu-modos] fill: forca=%.2f |", nv_ambiente_forca);
           for (k = 0; k < GFX_NMODOS; k++) if (gfx_fill_modo_ult[k] > 0.02) printf(" %d=%.2f", k, gfx_fill_modo_ult[k]);

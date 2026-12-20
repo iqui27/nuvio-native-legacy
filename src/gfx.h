@@ -326,7 +326,12 @@ typedef enum {
   // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
   // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
   GFX_HERO_M6 = 62,
-  GFX_NMODOS = 63
+  // Fundo da Dinamica + primeira arte de luz em cover, sem tela intermediaria.
+  GFX_LUZ_DIN = 63,
+  // Compostos opcionais: o diagnostico de 64 bits usa os modos originais.
+  GFX_ARTE_CB = 64,
+  GFX_VEUS_CB = 65,
+  GFX_NMODOS = 66
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -514,6 +519,10 @@ int  gfx_snap_ativo(void);     // 1 enquanto o desenho vai para o snapshot
 // Cresce a cada gfx_snap_comecar: quem guardou algo no FBO sabe se outro
 // desenho passou por cima desde entao (explorar.c, o ceu assado).
 unsigned gfx_snap_geracao(void);
+// Reusa o snapshot apenas para arte opaca + veus estaticos na grade nativa.
+// Retorna 0 quando o chamador precisa desenhar direto (video, transicao, etc.).
+int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
+                   void (*pintar)(GLuint, float, int));
 
 void gfx_tamanho_alvo(int w, int h);
 void gfx_tamanho_tela(int *w, int *h);   // current drawable, excluding internal render passes
@@ -709,6 +718,11 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
                     float ca, GfxRect painel, float raioPx, float alfaPainel);
 // Destaque em camadas numa passada so (o crossfade): devolve 0 sem desenhar
 // se nao puder garantir o mesmo pixel do caminho em duas passadas.
+// Cinema B: os mesmos alfas e recortes do caminho em camadas. Retorno 0
+// solicita o caminho original (por exemplo para HDR ou shader indisponivel).
+int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspAnt, float base);
+typedef struct { int n; float p[7]; unsigned c[7]; } GfxVeuCb;
+int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizontal, float alfa);
 int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alfaA,
                      GLuint texB, float aspB, float alfaB);
 // A luz ambiente do tema "Dinâmica imersiva", tela cheia, com `alfa` a mais

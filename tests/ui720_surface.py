@@ -4,7 +4,10 @@ import subprocess
 import tempfile
 
 main = Path('src/main.c').read_text()
-base = subprocess.check_output(['git', 'show', 'integracao/2.0.5:src/main.c'], text=True)
+baseline = 'integracao/2.0.5'
+if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', baseline], stdout=subprocess.DEVNULL).returncode:
+    baseline = 'origin/integracao/2.0.5'
+base = subprocess.check_output(['git', 'show', baseline + ':src/main.c'], text=True)
 
 def decision(source):
     start = source.index('{ int quer4k =')
@@ -120,6 +123,49 @@ with tempfile.TemporaryDirectory(prefix='ui720-surface-') as work:
         subprocess.run(['cc', '-D' + platform, str(source), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True, stdout=subprocess.DEVNULL)
         print('PASS', platform, 'TV surface parity; 720/1080 app scaling requests 4K')
+
+# Exercise the production preference accessor and startup together. Use fresh
+# processes because the OS graphics plane is sampled once, before SDL starts.
+import os
+settings = Path('src/ajustes.c').read_text()
+start = settings.index('int ajustes_ampliar_app(void) {')
+accessor = settings[start:settings.index('\n}', start)+2]
+mock = 'static int ajustes_ampliar_app(void) { return app && panel>=3840; }'
+assert mock in prefix
+src = prefix.replace(mock, r'''
+#include <string.h>
+enum { AJ_AMPLIAR_UI };
+static int valor[1], SEGURO;
+static int painel4k(void) { return panel >= 3840; }
+static int layout_modo_mobile(void) { return !tv; }
+''' + accessor)
+src += r'''
+int main(int argc, char **argv) {
+  int direct = atoi(argv[1]);
+  desktop=1920; panel=3840;
+  for (int mode=0; mode<=2; mode++) for (choice=0;choice<4;choice++) {
+    int pedeW=0,pedeH=0,pediu4k=0,autoEst=0,autoPediu=0;
+    surfaceW=surfaceH=0;
+    valor[AJ_AMPLIAR_UI]=mode;
+CURRENT
+    int app4k = mode == 1 || (mode == 2 && !(direct && choice == 1));
+    int w = choice == 2 ? 3840 : choice == 0 ? 1920 : app4k ? 3840 : choice == 3 ? 1280 : 1920;
+    assert(pedeW == w && pedeH == w*9/16);
+    assert(surfaceW == (w == 1920 ? 0 : w));
+    assert(valor[AJ_AMPLIAR_UI] == mode);
+  }
+  return 0;
+}
+'''.replace('CURRENT', decision(main))
+with tempfile.TemporaryDirectory(prefix='android-auto-') as work:
+    source = Path(work) / 'auto.c'
+    source.write_text(src)
+    binary = Path(work) / 'auto'
+    subprocess.run(['cc', '-DNV_ANDROID', str(source), '-o', str(binary)], check=True)
+    for plane in ('0', '1', ''):
+        env = dict(os.environ, NUVIO_ANDROID_UI_1080=plane)
+        subprocess.run([str(binary), str(int(plane == '1'))], env=env, check=True, stdout=subprocess.DEVNULL)
+    print('PASS Android 1080p Auto uses system plane; explicit choices unchanged')
 
 # Java side: SDL adds the SurfaceView WRAP_CONTENT, and SurfaceView.onMeasure
 # resolves to min(fixed size, parent). A 720 buffer must not shrink the view.

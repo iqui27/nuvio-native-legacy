@@ -925,6 +925,10 @@ class NuvioActivity : SDLActivity() {
         env("NUVIO_ARTE", File(res, "art").path)
         env("NUVIO_LOCALE", java.util.Locale.getDefault().toLanguageTag())
         env("NUVIO_TV_INFO", "${Build.MANUFACTURER} ${Build.MODEL}|${Build.VERSION.SDK_INT}|${Build.VERSION.RELEASE}|$versao")
+        // Capture the app's graphics plane before SDL can override its buffer.
+        // This is independent of the physical mode used by the video SurfaceView.
+        val ui = resources.displayMetrics
+        env("NUVIO_ANDROID_UI_1080", if (ui.widthPixels == 1920 && ui.heightPixels == 1080) "1" else "0")
         // SDL may expose only the 1080p graphics plane on a 4K television.
         // Mode dimensions describe the physical output, including supported UHD modes.
         try {

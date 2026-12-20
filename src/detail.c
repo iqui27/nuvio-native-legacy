@@ -2592,11 +2592,6 @@ int detail_cobre_ilha(void) {
                                        sinopse_frase_aberta());
 }
 int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
-// [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
-const char *detail_transicao(void) {
-  if (!aberto || (fabsf(pg - alvoPg) <= 0.02f && fabsf(velY) < 5.0f)) return "-";
-  return alvoPg < pg || velY < 0.0f ? "sobe" : "desce";
-}
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.
@@ -4667,6 +4662,18 @@ static int abrirEstudio(int i) {
 }
 #include "cinemab.inc"
 int detail_cinema_b(void) { return cbAtivo(); }
+
+// [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
+// No Cinema B a troca de secao pode acontecer sem alterar pg ou velY.
+const char *detail_transicao(void) {
+  if (!aberto) return "-";
+  if (cbAtivo()) {
+    if (cbVis > 0 && cbVis < 1) return nivel ? "desce" : "sobe";
+    if (nivel && (cbSaida > 0 || cbArteT < 1 || fabsf(cbMarcaV) > 5.0f)) return "secao";
+  }
+  if (fabsf(pg - alvoPg) <= 0.02f && fabsf(velY) < 5.0f) return "-";
+  return alvoPg < pg || velY < 0.0f ? "sobe" : "desce";
+}
 
 static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
@@ -11885,7 +11892,8 @@ static void reacaoPendente(float s) {
 // juntarem, a troca e AQUI e em mais lugar nenhum. O conteudo da pagina nao
 // depende da arte nitida para ter contraste — o veu de leitura do heroi
 // (veuLeitura) e desenhado por cima, fora desta funcao.
-static void detalheFundo(float s) {
+// Retorna 1 apenas se o snapshot ja trouxe tambem os veus do hero.
+static int detalheFundo(float s) {
   if (!detail_cobre_tela() && !carDesenhaFundo()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, s);   // #0d0d0d, o fundo do web
@@ -11913,7 +11921,7 @@ static void detalheFundo(float s) {
   GfxRect alvo; float aEntrada;
   backdropRect(&alvo, &aEntrada);
   const char *arte = arteDe(idx);
-  if (carDesenhaFundo()) { carFundo(); return; }
+  if (carDesenhaFundo()) { carFundo(); return 0; }
   // The zoom and settled page share the same base, background mode and veil.
   // Keep the tinted base while artwork decodes; reveal it without a black frame.
   if (!detalheRetrato() && !heroServidor()) {
@@ -11938,9 +11946,13 @@ static void detalheFundo(float s) {
   // Os veus da prancha são aplicados depois da arte. A rolagem preserva o
   // backdrop disponível e o desenho de reserva cobre a falta de imagem.
   if (heroSpecAtivo() && !comTrailer && tex && !artePoster) {
+    if (cbAtivo() && !saindo && s == 1.0f &&
+        !rolagemTransitando() && arteAlpha == 1.0f && aEntrada == 1.0f &&
+        alvo.x == 0 && alvo.y == 0 && alvo.w == NV_TELA_W && alvo.h == NV_TELA_H &&
+        gfx_fundo_fixo(tex, tex_aspecto(arte), -1, cbFundoFixo)) return 1;
     fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
     desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada, pg);
-    return;
+    return 0;
   }
   // Frost independe da textura; a arte e apenas a camada opcional do topo.
   if (modo == FUNDO_ARTE || comTrailer ||
@@ -11948,7 +11960,7 @@ static void detalheFundo(float s) {
     if (!comTrailer) fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
     if (tex) desenhaArteDetalhe(alvo, tex, arte, artePoster,
                                arteAlpha * aEntrada * (1.0f - 0.85f * pg), pg);
-    return;
+    return 0;
   }
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     fundo_borrada_veu(DET_VEU_BORRADA);
@@ -11961,7 +11973,7 @@ static void detalheFundo(float s) {
   if (tex && (1.0f - pg) * aEntrada > 0.005f) {
     if (artePoster) {
       desenhaArteDetalhe(alvo, tex, arte, 1, aEntrada * (1.0f - pg), pg);
-      return;
+      return 0;
     }
     float salva = nv_ambiente_forca;
     nv_ambiente_forca = 1.0f;
@@ -11977,6 +11989,7 @@ static void detalheFundo(float s) {
     gfx_tex_aspect_atual = 0.0f;
     nv_ambiente_forca = salva;
   }
+  return 0;
 }
 
 // A ILHA "MAIS OPCOES" por cima da pagina, ancorada no "..." onde ele foi
@@ -12039,8 +12052,20 @@ static void detail_desenhar_(Uint32 agora) {
                    0, docFim - NV_TELA_H, 1, &scrollY);
   if (t > .99f && !saindo) ponteiro_rolagem(toqueDetalheRolar);
 #endif
-  detalheFundo(s);
-  if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s);
+  float cbVisHero = cbVis;
+  int secaoCb = cbAtivo() && !corpoSobArte() ? cbIniciarQuadro() : -1;
+  if (secaoCb >= 0 && cbVis == 1.0f && nivel && !saindo && !carDesenhaFundo() &&
+      !gfx_transformado() && gfx_opacidade_grupo == 1.0f && !gfx_modos_desligados) {
+    // cbFundo comeca com uma base opaca de tela inteira. Manter a textura
+    // do hero quente para a volta, sem repintar a arte e os veus escondidos.
+    gfx_sem_recorte();
+    const char *hero = arteDe(idx);
+    GLuint tex = hero ? tex_obter_hero(hero) : 0;
+    revela_arte(&revFundo, tex != 0, agora);
+  } else {
+    int veusFixos = detalheFundo(s);
+    if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s, veusFixos);
+  }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
 #ifdef NV_DESKTOP_UI
@@ -12143,9 +12168,9 @@ static void detail_desenhar_(Uint32 agora) {
   if (cbAtivo()) {
     // CB-24: no carrossel a dica de Episodios so entra no fim da abertura
     // (de 60 % da janela em diante).
-    if (!nivel && cbVis < 0.999f)
-      cbDicaHero(a2 * (1.0f - cbVis) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
-    cbDesenhar();
+    if (!nivel && cbVisHero < 0.999f)
+      cbDicaHero(a2 * (1.0f - cbVisHero) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
+    cbDesenhar(secaoCb);
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta || colListaEntrada > .005f) { ponteiro_camada(); cbListaSaga(s); }   // CB-12 · CF-13
     if (episodios_menu_aberto()) ponteiro_camada();

@@ -12,6 +12,7 @@
 #define perfis_sessao_geracao fixture_perfis_sessao_geracao
 #define perfis_sessao_atual fixture_perfis_sessao_atual
 #define perfis_sessao_travar fixture_perfis_sessao_travar
+#define perfis_sessao_tentar fixture_perfis_sessao_tentar
 #define perfis_sessao_destravar fixture_perfis_sessao_destravar
 #define sessao_identidade_local_copiar fixture_sessao_identidade_local_copiar
 #define sessao_token_copiar fixture_sessao_token_copiar
@@ -41,6 +42,7 @@
 #undef perfis_sessao_geracao
 #undef perfis_sessao_atual
 #undef perfis_sessao_travar
+#undef perfis_sessao_tentar
 #undef perfis_sessao_destravar
 #undef sessao_identidade_local_copiar
 #undef sessao_token_copiar
@@ -105,6 +107,11 @@ int perfis_sessao_travar(uint64_t s) {
   pthread_mutex_lock(&epochLock);
   if (perfis_sessao_atual(s)) return 1;
   pthread_mutex_unlock(&epochLock); return 0;
+}
+static int ocupado, tentativas;
+int perfis_sessao_tentar(uint64_t s) {
+  tentativas++;
+  return ocupado ? -1 : perfis_sessao_travar(s);
 }
 void perfis_sessao_destravar(void) { pthread_mutex_unlock(&epochLock); }
 static void reopenEpoch(void) {
@@ -298,6 +305,10 @@ int main(int argc, char **argv) {
     // The network completing does not itself make profile sources visible.
     assert(!sync_home_fontes_prontas());
     assert(!atomic_load(&addonsApplied) && !atomic_load(&structureApplied));
+    ocupado = 1;
+    for (int i = 0; tentativas < 3 && i < 200; i++) quadros(1);
+    assert(tentativas >= 3 && !sync_home_fontes_prontas() && !atomic_load(&structureApplied));
+    ocupado = 0;
     if (stale) {
       reopenEpoch(); ativo = 2;
       reopenEpoch(); ativo = 1;

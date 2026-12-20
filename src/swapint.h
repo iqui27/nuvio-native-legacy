@@ -46,6 +46,17 @@ static inline double swapint_limite_jank(const SwapInt *s) {
   return l < 33.0 ? 33.0 : l;
 }
 
+// Cadencia do laco de UI, separada da EMA. Uma queda prolongada para
+// 30 FPS num painel de 60 Hz nao pode virar o novo orcamento do quadro.
+typedef struct { unsigned n, atrasados, pausas; double ms; } RitmoUi;
+static inline void ritmo_ui_medir(RitmoUi *r, double ms, int hz) {
+  if (ms <= 0 || hz <= 0) return;
+  r->ms += ms;
+  r->n++;
+  if (ms * (hz > 60 ? 60 : hz) > 1500.0) r->atrasados++;
+  if (ms > 100.0) r->pausas++;
+}
+
 // Fecha a janela: media e pior intervalo; devolve quantas amostras, e zera.
 static inline int swapint_colher(SwapInt *s, double *med, double *pior) {
   int n = s->n;
