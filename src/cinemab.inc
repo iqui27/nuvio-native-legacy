@@ -55,7 +55,9 @@ static float cbRodaP, cbRodaPV, cbRodaJ, cbRodaJV;
 // Troca de secao (M-20): sentido da tecla e segundos desde que o novo entrou.
 static int   cbDir = 1;
 static float cbChegaT = 9.0f;
-#define CB_CHEGA_S 0.5f
+#define CB_CHEGA_DUR  0.5f    // cada desenho assenta em 500 ms
+#define CB_CHEGA_CASC 0.16f   // atraso do topo ao pe da tela
+#define CB_CHEGA_S (CB_CHEGA_DUR + CB_CHEGA_CASC)
 // Descida do hero para a primeira secao: segundos desde o Baixo no hero. A
 // tira de episodios, o trilho e a sinopse entram em cascata por este relogio.
 static float cbEntraT = 9.0f;
@@ -3108,15 +3110,17 @@ static void cbDesenhar(int s) {
     cbSaida = 0.0f;
     cbRelogio += dt;
     float dy = cbDescer(s);   // Sobre e Ficha: o pe do bloco em CB_PE_Y
-    // M-20: o novo entra pelo lado de onde a tecla o traz e assenta.
+    // M-20: o novo entra pelo lado de onde a tecla o traz e assenta em
+    // cascata, do topo ao pe (gfx_cascata atrasa cada desenho pela altura).
     if (cbChegaT < CB_CHEGA_S && !anim_politica_reduzida) {
       cbChegaT += dt;
-      chega = anim_saida(cbChegaT / CB_CHEGA_S);
-      dy += (float)cbDir * 2.0f * (float)NV_MOTION_ENTER_DY * (1.0f - chega);
+      chega = anim_clamp(cbChegaT / 0.24f, 0, 1);
+      gfx_cascata((float)cbDir * 2.0f * (float)NV_MOTION_ENTER_DY, cbChegaT, CB_CHEGA_CASC, CB_CHEGA_DUR);
     }
     if (dx != 0.0f || dy != 0.0f) gfx_transformar(0, 0, 1, dx, dy);   // sacode na horizontal (borda de ← →)
-    cbConteudo(s, a * anim_clamp(chega * 1.6f, 0, 1), cbRelogio);
+    cbConteudo(s, a * chega, cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
+    gfx_cascata(0, 0, 0, 1);
   }
   cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
   { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);

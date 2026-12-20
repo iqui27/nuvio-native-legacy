@@ -242,12 +242,36 @@ void gfx_escala_sair(float anterior) { escAtiva = anterior; }
 // TRANSFORMACAO DE GRUPO (gfx_transformar): escala em torno de (ox, oy) e
 // deslocamento, em coordenadas de layout, ANTES do fator da camada. As
 // passadas internas (ESC_REAL, miniatura) desligam junto com o fator.
-static struct { int on; float ox, oy, s, dx, dy; } gfxTr, miniTrAnt;
+// CASCATA (gfx_cascata): um deslocamento vertical a mais que cada desenho
+// recebe com atraso proporcional a propria altura na tela — o topo assenta
+// primeiro, o pe por ultimo. Vive junto da transformacao e sobrevive a
+// gfx_transformar / gfx_sem_transformar internos; desliga com amp 0.
+static struct { int on; float ox, oy, s, dx, dy; float cAmp, cT, cAtr, cDur; } gfxTr, miniTrAnt;
+static float gfxCascRef = -1.0f;   // texto: a linha inteira usa a altura do bloco
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
-  gfxTr.on = !(s == 1.0f && dx == 0.0f && dy == 0.0f);
+  gfxTr.on = !(s == 1.0f && dx == 0.0f && dy == 0.0f) || gfxTr.cAmp != 0.0f;
   gfxTr.ox = ox; gfxTr.oy = oy; gfxTr.s = s; gfxTr.dx = dx; gfxTr.dy = dy;
 }
-void gfx_sem_transformar(void) { gfxTr.on = 0; }
+void gfx_sem_transformar(void) {
+  gfxTr.on = gfxTr.cAmp != 0.0f;
+  gfxTr.ox = gfxTr.oy = 0.0f; gfxTr.s = 1.0f; gfxTr.dx = gfxTr.dy = 0.0f;
+}
+void gfx_cascata(float amp, float t, float atraso, float dur) {
+  int ident = gfxTr.s == 1.0f && gfxTr.dx == 0.0f && gfxTr.dy == 0.0f;
+  if (dur <= 0.0f || t >= atraso + dur) amp = 0.0f;
+  gfxTr.cAmp = amp; gfxTr.cT = t; gfxTr.cAtr = atraso; gfxTr.cDur = dur > 0.0f ? dur : 1.0f;
+  if (amp != 0.0f) { if (!gfxTr.on) { gfxTr.ox = gfxTr.oy = 0.0f; gfxTr.s = 1.0f; gfxTr.dx = gfxTr.dy = 0.0f; } gfxTr.on = 1; }
+  else if (gfxTr.on && ident) gfxTr.on = 0;
+}
+static float gfxCascDy(float y) {
+  float k, u;
+  if (gfxTr.cAmp == 0.0f) return 0.0f;
+  if (gfxCascRef >= 0.0f) y = gfxCascRef;
+  k = y / 1080.0f; k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
+  u = 1.0f - (gfxTr.cT - gfxTr.cAtr * k) / gfxTr.cDur;
+  u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+  return gfxTr.cAmp * u * u * u;   // cubica de saida, como anim_saida
+}
 int gfx_transformado(void) { return gfxTr.on; }
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
@@ -260,7 +284,7 @@ void gfx_girar(float rad, float cx, float cy) {
 void gfx_sem_girar(void) { giroOn = 0; }
 #define GFX_TR_RECT(x, y, w, h) do { if (gfxTr.on) { \
     x = gfxTr.ox + ((x) - gfxTr.ox) * gfxTr.s + gfxTr.dx; \
-    y = gfxTr.oy + ((y) - gfxTr.oy) * gfxTr.s + gfxTr.dy; \
+    y = gfxTr.oy + ((y) - gfxTr.oy) * gfxTr.s + gfxTr.dy + gfxCascDy(y); \
     w *= gfxTr.s; h *= gfxTr.s; } } while (0)
 #define ESC_REAL_INI() float escGuard_ = escAtiva; int trGuard_ = gfxTr.on, giGuard_ = giroOn; escAtiva = 1.0f; gfxTr.on = 0; giroOn = 0
 #define ESC_REAL_FIM() escAtiva = escGuard_; gfxTr.on = trGuard_; giroOn = giGuard_
@@ -4188,7 +4212,9 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
       int nv = 0;
       for (int i = 0; i < chunk; i++) {
         GfxGlifoQuad q = quads[off + i];
+        gfxCascRef = quads[0].y;   // os glifos da linha andam juntos
         GFX_TR_RECT(q.x, q.y, q.w, q.h);
+        gfxCascRef = -1.0f;
         if (escAtiva != 1.0f) {
           q.x *= escAtiva; q.y *= escAtiva;
           q.w *= escAtiva; q.h *= escAtiva;

@@ -419,6 +419,10 @@ extern int gfx_cortar_invisiveis;
 // Nao aninha. Miniaturas e passadas internas ficam de fora.
 void gfx_transformar(float ox, float oy, float s, float dx, float dy);
 void gfx_sem_transformar(void);
+// Cascata: `amp` px a mais na vertical, que cada desenho perde em `dur` s com
+// atraso de ate `atraso` s pela propria altura (topo primeiro). `t` e o relogio
+// da entrada, em s. amp 0 (ou t alem do fim) desliga.
+void gfx_cascata(float amp, float t, float atraso, float dur);
 // Ha um gfx_transformar ativo? Durante uma transicao o desenho sai escalado
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
