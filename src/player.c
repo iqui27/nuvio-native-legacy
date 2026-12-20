@@ -10290,16 +10290,21 @@ static void desenharLegendaPrincipal(float *topoPilha){
   // linhas de exemplo com o estilo da pessoa, para tamanho, cor, posicao,
   // espacamento e fundo terem o que mostrar ao vivo.
   if (n <= 0 && faixas_estilo_topo() && !faixas_legenda_eh_pgs()) {
+    char preview[sizeof cues[0].texto];
     memset(&cues[0], 0, sizeof cues[0]);
-    snprintf(cues[0].texto, sizeof cues[0].texto, "%s", i18n("Assim a legenda vai aparecer"));
-    // Uma frase, quebrada no espaco mais proximo do meio. Sem espacos,
-    // deixa a quebra com o renderizador para preservar a escrita original.
-    char *amostra = cues[0].texto;
-    size_t tam = strlen(amostra), quebra = 0;
-    for (size_t j = 1; j + 1 < tam; ++j)
-      if (amostra[j] == ' ' && abs((int)(2 * j) - (int)tam) < abs((int)(2 * quebra) - (int)tam))
-        quebra = j;
-    if (quebra && !strchr(amostra, '\n')) amostra[quebra] = '\n';
+    if (ajustes_idioma() == IDIOMA_PT)
+      snprintf(preview, sizeof preview, "Assim ficará a\nsua legenda na tela");
+    else
+      snprintf(preview, sizeof preview, "%s", i18n("Assim a legenda vai aparecer"));
+    if (!strchr(preview, '\n')) {
+      size_t len = strlen(preview), melhor = 0, distancia = (size_t)-1;
+      for (size_t k = 1; k < len; k++) if (preview[k] == ' ') {
+        size_t d = k > len / 2 ? k - len / 2 : len / 2 - k;
+        if (d < distancia) { melhor = k; distancia = d; }
+      }
+      if (melhor) preview[melhor] = '\n';
+    }
+    snprintf(cues[0].texto, sizeof cues[0].texto, "%s", preview);
     cues[0].cor = -1; cues[0].posX = cues[0].posY = -1.f;
     n = 1;
   }
