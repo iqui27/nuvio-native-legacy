@@ -273,6 +273,13 @@ static int findSpyBar(SpyAlvo *out) {
 }
 
 int main(void) {
+  assert(pontoParaPergunta(1200, 10, 90, 0, 0) == 0);
+  assert(pontoParaPergunta(1200, 10, 90, 120.01, 1200) > 120);
+  assert(pontoParaPergunta(1200, 10, 90, 119.9, 1200) == 0);
+  assert(pontoParaPergunta(1200, 90, 90, 0, 0) == 0);
+  assert(pontoParaPergunta(1200, 50, 90, 121, 1200) == 600);
+  assert(pontoParaPergunta(1200, 50, 90, 300, 600) == 600);
+  assert(pontoParaPergunta(0, 50, 90, 0, 0) == 0);
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
 

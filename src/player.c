@@ -1027,6 +1027,8 @@ static double duracaoTexto(const char *s) {
 }
 static int credFonteAtual;
 static int retomadaAplicada, retomarPct;
+static int perguntaRetomar, focoRetomar, retomadaDecidida;
+static double pontoRetomar;
 #ifdef NV_SHOT_HOOKS
 // Capturas (Fluxo 02): o ponto de retomada que esta abertura vai aplicar (%%
 // do episodio; 0 = do inicio). So le.
@@ -1563,7 +1565,7 @@ static int erroBotao, erroFarolAcao;
 static pthread_mutex_t erroSondaTrava = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic unsigned erroSondaGer;
 static char erroSondaTexto[192];
-enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_VOLTAR };
+enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_VOLTAR, ERRO_BTN_SENSE };
 static int erroTemProxima(void) {
   return !ehCanal() && erroFarolAcao != FAROL_A_PROXIMA_FONTE &&
          stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0;
@@ -1576,6 +1578,9 @@ static int erroBotaoTipo(int i) {
   if (erroTemProxima()) { if (i == slot) return ERRO_BTN_PROXIMA; slot++; }
   if (erroFarolAcao != FAROL_A_NENHUMA) { if (i == slot) return ERRO_BTN_FAROL; slot++; }
   if (i == slot) return ERRO_BTN_FONTES;
+  // Voltar continua no controle. Preservar a acao especifica do diagnostico.
+  if (!telefoneui_ativo() && erroFarolAcao == FAROL_A_NENHUMA && slot > 0)
+    return ERRO_BTN_SENSE;
   return ERRO_BTN_VOLTAR;
 }
 static int erroAcaoExecutavel(int acao) {
@@ -1643,7 +1648,8 @@ static const char *erroFarolIcone(int acao) {
 }
 static const char *erroBotaoChave(int i) {
   switch (erroBotaoTipo(i)) {
-    case ERRO_BTN_PROXIMA: return "Tentar próxima fonte";
+    case ERRO_BTN_SENSE:   return "Nuvio Sense";
+    case ERRO_BTN_PROXIMA: return "Próxima fonte";
     case ERRO_BTN_FAROL:   return erroFarolChave();
     case ERRO_BTN_FONTES:  return "Abrir Fontes";
     default:               return "Voltar";
@@ -1651,6 +1657,7 @@ static const char *erroBotaoChave(int i) {
 }
 static const char *erroBotaoIcone(int i) {
   switch (erroBotaoTipo(i)) {
+    case ERRO_BTN_SENSE:   return "aj_droplet";
     case ERRO_BTN_PROXIMA: return "pl_skip-forward";
     case ERRO_BTN_FAROL:   return erroFarolIcone(erroFarolAcao);
     case ERRO_BTN_FONTES:  return "pl_layers";
@@ -1696,6 +1703,9 @@ static void erroEscolher(int i) {
         pedProximaFonte = 1;
         player_voltar_a_esperar();
       }
+      break;
+    case ERRO_BTN_SENSE:
+      senseui_abrir(0);
       break;
     case ERRO_BTN_FAROL:
       erroExecutarFarol();
@@ -3396,6 +3406,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   pedGuia = pedZap = pedGuiaCheio = 0;
   memset(&zapEst, 0, sizeof zapEst); bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
+  perguntaRetomar = focoRetomar = retomadaDecidida = 0;
+  pontoRetomar = 0.0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
@@ -3983,6 +3995,7 @@ void player_voltar_a_esperar(void) {
   esperandoFonte = 1; erroFonte = 0; tocando = 1; pausaPessoa = 0;
   erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0;
   erroTitulo[0] = erroDica[0] = 0;
+  perguntaRetomar = 0;
   retomadaAplicada = 0; inicioImagem = 0; prontoAnel = 0;
 }
 
@@ -4017,7 +4030,7 @@ int  player_controles_visiveis(void) { return visivel; }
 int   player_foco_na_barra(void) { return barraFoco; }
 // UP belongs to the player while controls are up (button row -> seek bar, bar ->
 // Skip Intro), the loading card expands, or the pause panel is shown.
-int   player_cima_dele(void) { return visivel || skipFoco || player_carregando() || pausao_visivel() || opcoesAberta(); }
+int   player_cima_dele(void) { return perguntaRetomar || visivel || skipFoco || player_carregando() || pausao_visivel() || opcoesAberta(); }
 int   player_overlay_ativo(void) {
   return visivel || erroFonte || dvtela_ativa() || pausao_visivel() ||
          posplay_visivel() || reacao_visivel() || skipFoco || opcoesAberta();
@@ -4536,7 +4549,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // seek logo depois de abrir (4,5 s tocados), a saida nao gravava nada.
   // O que fica de Legacy e PLR_PROVA_MIN_S de reproducao real: aqui o trailer
   // usa a MESMA pipeline (#205) e, sem nada tocado, a duracao pode ser a dele.
-  int prova = fontePrincipal() && duracaoReal && !esperandoFonte && !erroFonte && !video_falhou() &&
+  int prova = !perguntaRetomar && fontePrincipal() && duracaoReal && !esperandoFonte && !erroFonte && !video_falhou() &&
               isfinite(posSeg) && isfinite(duracaoSeg) && posSeg >= 1.0f &&
               assistidoSeg >= PLR_PROVA_MIN_S;
   // Prova do VISTO (#205): o que esta sessao tocou desde a base — o ponto
@@ -4873,6 +4886,7 @@ void player_preparar_retencao(void) {
 #define PLR_PARCIAL_SEEK_S 0.7f
 #define PLR_PARCIAL_LIMIAR_S 5.0
 static void gravarProgressoParcial(int conta, const char *porque) {
+  if (perguntaRetomar) return;
   atualizarIdentidade();
   const CatItem *ci = item();
   double base;
@@ -7091,6 +7105,48 @@ static int bufferRamTecla(const SDL_Event *e) {
   return 0;
 }
 #endif
+// P8. O ponto local so prevalece quando ainda corresponde ao catalogo.
+static double pontoParaPergunta(double dur, int pct, int concluido, double pos, double durLocal) {
+  if (!isfinite(dur) || dur <= 120 || pct <= 0 || pct >= concluido) return 0;
+  double s = player_regra_retomada_inicial(pos, durLocal, pct, concluido);
+  if (s <= 0 || fabs(durLocal - dur) > fmax(5.0, .02 * dur)) s = dur * pct / 100.0;
+  return s > 120 && s < dur && s * 100 < dur * concluido ? s : 0;
+}
+
+static void focarRetomada(int i, int b) {
+  (void)b;
+  if (perguntaRetomar && !saindo) focoRetomar = i;
+}
+static void escolherRetomada(int inicio, int b) {
+  (void)b;
+  if (!perguntaRetomar || !aberto || saindo || erroFonte || !fontePrincipal()) return;
+  perguntaRetomar = 0;
+  if (inicio) {
+    // O mesmo contrato de preservacao do progresso de "Assistir do começo".
+    player_recomecar();
+    confirmacaoTransporteRetida = 0;
+    ativarAcaoInterna(PLR_REINICIAR, 0);
+  }
+  confirmacaoTransporteRetida = 1;
+  video_pausar(0);
+  tocando = 1;
+  acordar();
+}
+static int eventoRetomada(const SDL_Event *e) {
+  if (!perguntaRetomar || erroFonte || saindo || dvtela_ativa()) return 0;
+  if (e->type != SDL_KEYDOWN) return 1;
+  SDL_Keycode k = e->key.keysym.sym;
+  if (k == SDLK_LEFT || k == SDLK_UP) focoRetomar = 0;
+  else if (k == SDLK_RIGHT || k == SDLK_DOWN) focoRetomar = 1;
+  else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
+           e->key.keysym.scancode == NV_SCANCODE_BACK) {
+    saindo = pediuSair = 1;
+  } else if (!e->key.repeat && !confirmacaoTransporteRetida &&
+             (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE))
+    escolherRetomada(focoRetomar, 0);
+  return 1;
+}
+
 void player_evento(const SDL_Event *e) {
   // QUALQUER ENTRADA E ATIVIDADE, antes de qualquer return: tecla, clique ou roda
   // do Magic Remote/mouse, toque e botoes do controle. O painel de pausa so sobe
@@ -7109,6 +7165,7 @@ void player_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
       e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE))
     confirmacaoTransporteRetida = 0;
+  if (eventoRetomada(e)) return;
   // O painel de pos-reproducao come a tecla quando esta no ar; ele e a coisa
   // mais recente na tela e o dono esta olhando para ele. O 2 e o BAIXO: ele
   // dispensa o painel E pede a barra de tempo de volta, que e o gesto que o
@@ -8093,7 +8150,7 @@ void player_atualizar(float dt, Uint32 agora) {
       duracaoSeg = (float)d; duracaoReal = 1;
       durFonteAtualizar(d, agora);
       if (durFonteForaCache) return;
-      durDivAtualizar(d);
+      if (!perguntaRetomar) durDivAtualizar(d);
     }
     durFonteContagem(agora);
 #ifdef NV_ANDROID
@@ -8170,13 +8227,19 @@ void player_atualizar(float dt, Uint32 agora) {
     static Uint32 prontoDesde;
     if (retomadaAplicada || !video_pronto()) prontoDesde = 0;
     else if (!prontoDesde) prontoDesde = agora | 1;
-    if (!retomadaAplicada && video_pronto() && d>1.0 &&
+    int avaliarRetomada = !retomadaAplicada && !retomadaDecidida && retomarPct > 0 &&
+      retomarFonteSeg < 0 && !semRetomada && !ehCanal() && !sessaoPassiva && !sessaoRewatch &&
+      !partesAtiva() && !juntos_no_player() && !mini && !saindo && !erroFonte && fontePrincipal();
+    if (!retomadaAplicada && video_pronto() && d>1.0 && !durDivDialogo &&
 #ifdef NV_ANDROID
         1
 #else
         (video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
 #endif
         ) {
+      double alvo = retomarFonteSeg >= 0.0 ? retomarFonteSeg : d * retomarPct / 100.0;
+      if (avaliarRetomada)
+        alvo = pontoParaPergunta(d, retomarPct, ajustes_cw_concluido(), basePos, baseDur);
 #ifdef NV_ANDROID
       // O ack chega antes do prepare. Se a ponte/Media3 recusou a posicao,
       // recua ao seek de sempre; pendente nunca vira um segundo seek.
@@ -8190,7 +8253,7 @@ void player_atualizar(float dt, Uint32 agora) {
             fflush(stdout);
           }
           marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d * retomarPct / 100.0);
+          if (!avaliarRetomada || alvo > 0) video_buscar(alvo);
         }
       }
 #elif defined(NV_TPK)
@@ -8203,19 +8266,36 @@ void player_atualizar(float dt, Uint32 agora) {
         else if (retomarFonteSeg >= 0.0 || retomarPct > 0) {
           if (retomadaNaPreparacao) { printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n"); fflush(stdout); }
           marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
+          if (!avaliarRetomada || alvo > 0) video_buscar(alvo);
         }
       }
 #else
       retomadaAplicada=1;
       if(retomarFonteSeg>=0.0 || retomarPct>0) {
         marco("abrir: seek para o ponto salvo");
-        video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
+        if (!avaliarRetomada || alvo > 0) video_buscar(alvo);
       }
 #endif
+      // O host nativo pode ter aplicado o ponto antes do primeiro quadro.
+      // Aguardar o ack evita tanto um segundo seek quanto a pergunta duplicada.
+      if (avaliarRetomada && retomadaAplicada) {
+        retomadaDecidida = 1;
+        if (alvo > 0) {
+          pontoRetomar = alvo;
+          perguntaRetomar = 1;
+          focoRetomar = visivel = 0;
+          video_pausar(1);
+        } else {
+          semRetomar();
+#if defined(NV_ANDROID) || defined(NV_TPK)
+          if (estado > 0) video_buscar(0);
+#endif
+        }
+      }
     }
     NV_PASSO("player: playing state");
     tocando = video_tocando();
+    if (perguntaRetomar && tocando && !saindo && !erroFonte) { video_pausar(1); tocando = 0; }
     if (durDivDialogo && tocando) { video_pausar(1); tocando = 0; }
     // Keep asynchronous platform opens paused until the room's scheduled start.
     if (juntos_precarregando() && tocando) player_juntos_pausar(1);
@@ -8516,7 +8596,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // programacao.
     // O fim de uma parte do meio nao e o fim do filme: sem relacionados nem
     // "o que achou"; a parte seguinte entra sozinha (app.c, vigiarPartes).
-    int meio = partesMeio() || fimProprio;
+    int meio = partesMeio() || fimProprio || perguntaRetomar;
     if (meio && posplay_visivel()) posplay_fechar();
     if (!ehCanal() && !sessaoPassiva && !meio) {
       posplay_suspender(agora, reacao_player_aberta() || (!tocando && !video_terminou()));
@@ -8617,7 +8697,7 @@ void player_atualizar(float dt, Uint32 agora) {
                    !video_iniciando() && !dvtela_visivel() &&
                    !episodios_aberto() && !stream_folha_aberta() &&
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel() &&
-                   !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
+                   !perguntaRetomar && !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
                    !reacao_visivel() && !partescartao_visivel();
     pausao_atualizar(dt, agora, podeSubir,
@@ -9970,21 +10050,9 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   motivoDesenhar(r, a);
 }
 
-// O MODAL DO ERRO: o motivo (36/700), a dica e os botoes (2 sem Farol, 3 com
-// acao do Farol em 0). ESQUERDA e DIREITA andam, OK aciona (player_evento).
+// P6a: na TV a largura e fixa. Os botoes dividem o espaco conforme o idioma.
 static float erroLargura(void) {
-  float base = telefoneui_largura(880, NV_VTELA_W, 96);
-  int n = erroBotoesN();
-  if (n > 2 && !telefoneui_ativo()) {
-    float w = 72.0f;
-    for (int i = 0; i < n; i++) {
-      const char *rot = erroBotaoChave(i);
-      if (rot && rot[0]) w += plrui_botao_largura(rot, erroBotaoIcone(i)) + (i + 1 < n ? 12.0f : 0.0f);
-    }
-    float maxW = NV_VTELA_W - 96.0f;
-    if (w > base) base = w < maxW ? w : maxW;
-  }
-  return base;
+  return telefoneui_ativo() ? telefoneui_largura(880, NV_VTELA_W, 96) : MODAL21_PERGUNTA_W;
 }
 
 #ifdef NV_TOUCH_UI
@@ -10061,7 +10129,7 @@ static float alturaErro(void) {
   erroDicaExibida(dica, sizeof dica);
   h += txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 0, 0, 0, 0, 0, erroLargura() - 72.0f, (float)t.h + 7.0f, 0.0f, 3);
   h += 14.0f + txt_bloco_corta(TXT_ILHA_TEXTO, dica, 0, 0, 0, 0, 0, erroLargura() - 72.0f, 30.0f, 0.0f, 4);
-  return h + 28.0f + (telefoneui_ativo() ? 76 : 60) + 34.0f;
+  return telefoneui_ativo() ? h + 28 + 76 + 34 : fmaxf(314, h + 28 + 60 + 48);
 }
 static void corpoErro(GfxRect r, float a, void *u) {
   float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 18.0f + 4.0f;
@@ -10102,9 +10170,14 @@ static void corpoErro(GfxRect r, float a, void *u) {
     return;
   }
 #endif
+  float naturais[4], larguras[4];
+  for (int i = 0; i < n; i++)
+    naturais[i] = modal21_botao_largura(i18n(erroBotaoChave(i)), erroBotaoIcone(i));
+  modal21_botoes_dividir(w, n, naturais, larguras);
+  y = r.y + r.h - 108;
   for (int i = 0; i < n; i++) {
-    float bw = plrui_botao_video(x, y, erroBotaoChave(i), erroBotaoIcone(i),
-                                 erroBotao == i ? 1.0f : 0.0f, a);
+    float bw = modal21_botao((GfxRect){ x, y, larguras[i], 60 }, i18n(erroBotaoChave(i)),
+                            erroBotaoIcone(i), erroBotao == i, MODAL21_BTN_NORMAL, a);
     if (a > 0.99f && erroFonte && !ehCanal() && !addonguia_aberto())
       ponteiro_alvo(x, y, bw, 60.0f, erroPonteiroFocar, erroPonteiroAcao, i, 0);
     x += bw + 12.0f;
@@ -10125,6 +10198,26 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
   }
   if (a > .9f && durFonteAcaoAte && durFonteAcaoAte == toastAte)
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);
+}
+static void corpoRetomar(GfxRect r, float a, void *u) {
+  (void)u;
+  char tempo[32], linha[384];
+  const CatItem *ci = item();
+  plrui_tempo(tempo, sizeof tempo, (float)pontoRetomar);
+  snprintf(linha, sizeof linha, "%s%s%s", tempo, ci && ci->titulo[0] ? " · " : "", ci ? ci->titulo : "");
+  TxtLinha titulo = txt_linha_corta(TXT_ILHA_PERGUNTA, i18n("Retomar de onde parou"),
+                                    255, 255, 255, 255, r.w - 96);
+  TxtLinha resumo = txt_linha_corta(TXT_ILHA_SUB, linha, 215, 219, 228, 255, r.w - 96);
+  txt_desenhar_alpha(titulo, r.x + 48, r.y + 48, a);
+  txt_desenhar_alpha(resumo, r.x + 48, r.y + 64 + titulo.h, a);
+  float w = (r.w - 96 - 12) * .5f;
+  for (int i = 0; i < 2; i++) {
+    GfxRect bot = { r.x + 48 + i * (w + 12), r.y + r.h - 108, w, 60 };
+    modal21_botao(bot, i18n(i ? "Assistir do começo" : "Retomar"), NULL,
+                  focoRetomar == i, MODAL21_BTN_NORMAL, a);
+    if (perguntaRetomar && a > .98f)
+      ponteiro_alvo(bot.x, bot.y, bot.w, bot.h, focarRetomada, escolherRetomada, i, 0);
+  }
 }
 static void durDivResponderCb(int manter, int b) {
   (void)b;
@@ -10625,6 +10718,18 @@ void player_desenhar(Uint32 agora) {
     }
   }
 
+  if (perguntaRetomar && !erroFonte && !saindo && !dvtela_ativa()) {
+    PlrIlhaPedido pd = {0};
+    gfx_cor(tela, 0, 0, 0, 0, (ajustes_vidro() ? .45f : .42f) * entrada);
+    ponteiro_camada();
+    pd.centro = pd.modal = pd.video = pd.semFim = 1;
+    pd.w = MODAL21_PERGUNTA_W; pd.h = 284;
+    pd.corpo = corpoRetomar;
+    plrilha_suprimir_quadro();
+    plrilha_pedir(&pd);
+    return;
+  }
+
   // ABRINDO A FONTE (Glass UI, revisto pelo dono em 03/10): fundo PRETO, sem
   // a arte, sem o logo e sem anel no meio da tela. O estado mora so na ILHA
   // do canto, crescida como a atividade da ilha do relogio — o ponto que
@@ -10816,6 +10921,10 @@ void player_desenhar(Uint32 agora) {
     memset(&pd, 0, sizeof pd);
     pd.icone = "aj_triangle-alert"; pd.corIcone = 1;
     pd.texto = i18n("Fonte");
+    if (!telefoneui_ativo()) {
+      pd.centro = pd.semFim = 1;
+      plrilha_suprimir_quadro();
+    }
     pd.w = erroLargura(); pd.h = alturaErro();
     pd.corpo = corpoErro; pd.modal = 1; pd.video = 1;
     plrilha_pedir(&pd);
