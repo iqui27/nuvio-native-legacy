@@ -399,9 +399,25 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     }
     dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
   }
-  if (d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&
-      s.botao[d->focoEtiqueta].w > 0.0f && !d->maisOculto)
-    etiqueta(d->etiqueta[d->focoEtiqueta], fimLinha + DH_ETIQ_GAP, a);
+  { // M-11: a etiqueta sai (rampa curta), troca o nome e entra deslizando 10 px
+    // a partir dos botoes. Movimento reduzido e os outros estilos: troca seca.
+    static int mostra = -1;
+    static float k;
+    static Uint32 tick;
+    Uint32 ag = SDL_GetTicks();
+    float dt = tick ? (float)(Uint32)(ag - tick) * 0.001f : 1.0f;
+    int alvo = (d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&
+                s.botao[d->focoEtiqueta].w > 0.0f && !d->maisOculto) ? d->focoEtiqueta : -1;
+    tick = ag;
+    if (!vitrineAtiva || ajustes_animacoes_reduzidas() || dt > 0.25f) { mostra = alvo; k = 1.0f; }
+    else if (mostra != alvo) {
+      k = anim_rampa(k, 0.0f, dt, 70.0f);
+      if (k <= 0.001f || mostra < 0) { mostra = alvo; k = 0.0f; }
+    } else k = anim_rampa(k, 1.0f, dt, 180.0f);
+    if (mostra >= 0 && d->etiqueta[mostra]) {
+      float e = anim_saida(k);
+      etiqueta(d->etiqueta[mostra], fimLinha + DH_ETIQ_GAP - 10.0f * (1.0f - e), a * e);
+    } }
   // STAGE (iqYfG): o andamento do episodio e o chip grudado no primario —
   // vidro $glass-seg com o rotulo curto, no lugar da linha de progresso.
   if (d->chipEp && d->chipEp[0] && s.botao[DET_HERO_CONTINUAR].w > 0.0f) {

@@ -735,25 +735,25 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 29, PESO_MEDIUM  },   // TXT_PA_LIM
   { 25, PESO_MEDIUM  },   // TXT_PA_Q25
   { 25, PESO_BOLD    },   // TXT_LUZ_BTN
-  { 26, PESO_REGULAR },   // TXT_CB_26R
-  { 26, PESO_MEDIUM  },   // TXT_CB_26M
-  { 26, PESO_UI_600  },   // TXT_CB_26B
-  { 26, PESO_BOLD    },   // TXT_CB_26X
-  { 28, PESO_MEDIUM  },   // TXT_CB_28M
-  { 28, PESO_UI_600  },   // TXT_CB_28B (a spec: 125 textos 28/600, 19 em 700)
-  { 28, PESO_REGULAR },   // TXT_CB_28R
-  { 34, PESO_LEVE    },   // TXT_CB_34R (300)
-  { 40, PESO_LEVE    },   // TXT_CB_40L (200 -> Light, o arquivo mais fino)
-  { 40, PESO_BOLD    },   // TXT_CB_40B
-  { 60, PESO_BOLD    },   // TXT_CB_60B
-  { 68, PESO_BOLD    },   // TXT_CB_68B
-  { 80, PESO_BOLD    },   // TXT_CB_80B
-  { 80, PESO_MEDIUM  },   // TXT_CB_80M
-  { 144, PESO_BOLD   },   // TXT_CB_144B
-  { 144, PESO_FINO   },   // TXT_CB_144F (sem o arquivo fino, Regular)
+  { 22, PESO_REGULAR },   // TXT_CB_26R
+  { 22, PESO_MEDIUM  },   // TXT_CB_26M
+  { 22, PESO_UI_600  },   // TXT_CB_26B
+  { 22, PESO_BOLD    },   // TXT_CB_26X
+  { 24, PESO_MEDIUM  },   // TXT_CB_28M
+  { 24, PESO_UI_600  },   // TXT_CB_28B (a spec: 125 textos 28/600, 19 em 700)
+  { 24, PESO_REGULAR },   // TXT_CB_28R
+  { 28, PESO_LEVE    },   // TXT_CB_34R (300)
+  { 32, PESO_LEVE    },   // TXT_CB_40L (200 -> Light, o arquivo mais fino)
+  { 32, PESO_BOLD    },   // TXT_CB_40B
+  { 48, PESO_BOLD    },   // TXT_CB_60B
+  { 52, PESO_BOLD    },   // TXT_CB_68B
+  { 64, PESO_BOLD    },   // TXT_CB_80B
+  { 64, PESO_MEDIUM  },   // TXT_CB_80M
+  { 112, PESO_BOLD   },   // TXT_CB_144B
+  { 112, PESO_FINO   },   // TXT_CB_144F (sem o arquivo fino, Regular)
   { 22, PESO_UI_600  },   // TXT_CB_22B
-  { 28, PESO_UI_600  },   // TXT_CB_28S
-  { 28, PESO_BOLD    },   // TXT_CB_28X
+  { 24, PESO_UI_600  },   // TXT_CB_28S
+  { 24, PESO_BOLD    },   // TXT_CB_28X
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
