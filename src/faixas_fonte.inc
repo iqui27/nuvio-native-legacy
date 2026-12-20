@@ -50,6 +50,7 @@ static int exLingGrupo = -1;
 #endif
 static char exLingCod[8];
 #if defined(NV_TPK) || defined(NV_WEBOS)
+static int exTodasVersoes;
 static int exRowF[EX_LIN_MAX], exRowV[EX_LIN_MAX], exNF, exNV, exLinN;
 #else
 #endif
@@ -140,14 +141,14 @@ static int exFaixaDaLinha(int i) { return exFocavel(i) && i < exNF ? exRowF[i] :
 // The rows of the page. The focus stays on the same track / version when the
 // list grows (versions arrive with the add-ons).
 static void exMontarLinhas(int focF, int focIdx) {
-  int nA = arqTotal();
+  int nA = exTodasVersoes ? 0 : arqTotal();
   exNF = exNV = 0;
   for (int i = 0; i < nA && exNF < EX_LIN_MAX; i++) {
     const VideoFaixa *f = arqFaixa(i);
     if (auMesmo(f ? f->idioma : "", exLingCod)) exRowF[exNF++] = i;
   }
   for (int i = 0; i < extAllN && exNV < EX_LIN_MAX; i++)
-    if (auMesmo(auCandCod(&extAll[i]), exLingCod)) exRowV[exNV++] = i;
+    if (exTodasVersoes || auMesmo(auCandCod(&extAll[i]), exLingCod)) exRowV[exNV++] = i;
   exLinN = exNF + exNV;
 #else
 // The languages of the list, in bar order: the list's own (preferred,
@@ -235,8 +236,9 @@ static void exAjustar(void) {
 // Language group `g` of the sheet's rows: its page, on the playing track
 // when it is in that language.
 static void exAbrir(int g) {
-  if (g < 0 || g >= auGN) return;
-  snprintf(exLingCod, sizeof exLingCod, "%s", auG[g].cod);
+  if (g < -1 || g >= auGN) return;
+  exTodasVersoes = g == -1;
+  snprintf(exLingCod, sizeof exLingCod, "%s", exTodasVersoes ? "" : auG[g].cod);
 #else
 static void exIr(int pag) {
   exPag = pag; exRol = 0; exFoco = 0;
@@ -326,11 +328,30 @@ static void exAbrirFaixas(void) {
   exFxGer = audioext_sondar(st->url, st->cabecalhos);
   printf("[ext-audio] from another source: tracks of #%d asked\n", c->indice); fflush(stdout);
 }
+static void exConfirmar(void) {
+  exFechar();
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  // Returning to the switch lets the player drive its animation as loading starts.
+  if (exTodasVersoes) {
+    auMontar();
+    // A troca iniciada pela linha Fonte tambem volta a chave, nunca a Fonte.
+    for (int j = 0; j < auLN; j++) {
+      if (auL[j].tipo == FXA_ORIGINAL || auL[j].tipo == FXA_ENTRADA) {
+        foco[0] = j;
+        break;
+      }
+    }
+    ajustarRolagem();
+    return;
+  }
+#endif
+  aberta = 0;
+}
 static void exOk(void) {
   if (exPag == EXP_FAIXAS) {
     if (exFxN > 0 && exFxFoco >= 0 && exFxFoco < exFxN) {
       extUsar(&exFxCand, &exFx[exFxFoco]);
-      exFechar(); aberta = 0;
+      exConfirmar();
     } else if (exFxN != -2) exPag = exVoltar;
     return;
   }
@@ -343,7 +364,7 @@ static void exOk(void) {
 #endif
     if (!c) return;
     extUsar(c, NULL);
-    exFechar(); aberta = 0; }
+    exConfirmar(); }
 }
 static void exVoltarPagina(void) {
   if (exPag == EXP_FAIXAS) { exPag = exVoltar; return; }
@@ -357,6 +378,10 @@ static void exVoltarPagina(void) {
   { int g = auGrupoDe(exLingCod), l;
     auMontar();
     l = g >= 0 ? auLinhaDoGrupo(g) : -1;
+    if (exTodasVersoes) {
+      l = -1;
+      for (int j = 0; j < auLN; j++) if (auL[j].tipo == FXA_ENTRADA) l = j;
+    }
     if (l >= 0) foco[0] = l;
     else if (foco[0] >= nLinhas(0)) foco[0] = nLinhas(0) > 0 ? nLinhas(0) - 1 : 0; }
 #else
@@ -648,7 +673,7 @@ static void corpoExt(GfxRect c, float a) {
   // Absorb empty clicks even during a probe, when there are no track targets.
   if (aberta) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, NULL, 0, 0);
 #if defined(NV_TPK) || defined(NV_WEBOS)
-  const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : extNomeIdioma(exLingCod);
+  const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : exTodasVersoes ? i18n("Fontes") : extNomeIdioma(exLingCod);
 #else
   const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : "From another source";
 #endif

@@ -70,7 +70,7 @@ int main(void) {
   assert(tecla(SDLK_ESCAPE, 0) == 0);                                 // ...then the panel
 
   // Atraso: 0,1 s per tap, 0,5 s while held, +-60 s.
-  irPara(7);
+  irPara(estPos(7));
   assert(tecla(SDLK_RETURN, 0) && ctl == 7);
   tecla(SDLK_RIGHT, 0); assert(estilo.atrasoMs == 100);
   tecla(SDLK_RIGHT, 1); assert(estilo.atrasoMs == 600);
@@ -81,14 +81,14 @@ int main(void) {
   assert(tecla(SDLK_RETURN, 0) && ctl == -1);                         // OK closes too
 
   // Opacidade: 5% steps (mode 0=100% ... 19=5%); right = more opaque.
-  irPara(3); estilo.opacidade = 3;
+  irPara(estPos(3)); estilo.opacidade = 3;
   tecla(SDLK_RETURN, 0); assert(ctl == 3);
   tecla(SDLK_RIGHT, 0); assert(estilo.opacidade == 15);   // 25% -> 30%
   tecla(SDLK_LEFT, 0); tecla(SDLK_LEFT, 0); tecla(SDLK_LEFT, 0); assert(estilo.opacidade == 17); // 30% -> 15%
   ctl = -1;
 
   // Posicao: eight levels, slider + miniature.
-  irPara(5); estilo.posicao = 3;
+  irPara(estPos(5)); estilo.posicao = 3;
   tecla(SDLK_RETURN, 0); assert(ctl == 5);
   tecla(SDLK_RIGHT, 0); assert(estilo.posicao == 4);
   for (int i = 0; i < 20; i++) tecla(SDLK_RIGHT, 0);
@@ -103,7 +103,7 @@ int main(void) {
   ctl = -1;
 
   // Cor: the palette opens; the arrows apply live and mark "touched"; OK closes.
-  irPara(2); tocou = 0;
+  irPara(estPos(2)); tocou = 0;
   tecla(SDLK_RETURN, 0); assert(ctl == 2 && estTipo(ctl) == 2 && ctlSub == 0);
   tecla(SDLK_RIGHT, 0); assert(estilo.cor == 1 && tocou == 1);
   tecla(SDLK_LEFT, 0); tecla(SDLK_LEFT, 0); assert(estilo.cor == VIDEO_LEG_NCORES - 1);
@@ -134,10 +134,18 @@ int main(void) {
   tecla(SDLK_RETURN, 0); ponteiroSub(4, 0); assert(ctlSub == 4 && estilo.familia == 0);
   ponteiroEscolher(4, 0); assert(estilo.familia == 4 && ctl == -1);
 
+  assert(FX_BARRA_COLS == 4 && estId(2) == 8 && estId(11) == 7);
+  irPara(estPos(EST_FUNDO_OPAC));
+  estilo.fundo = 0;
+  tecla(SDLK_RETURN, 0); assert(ctl == -1);
+  estilo.fundo = 1;
+  tecla(SDLK_RETURN, 0); assert(ctl == EST_FUNDO_OPAC);
+  tecla(SDLK_BACKSPACE, 0);
+
   // Rows without a control still act on OK; Restaurar resets (and sits last).
   assert(!strcmp(EST_ROT[EST_FONTE], "Fonte da legenda"));
   assert(estId(nEst() - 1) == EST_RESTAURAR);
-  irPara(8); tecla(SDLK_RETURN, 0); assert(ctl == -1 && estilo.negrito == 1);
+  irPara(estPos(8)); tecla(SDLK_RETURN, 0); assert(ctl == -1 && estilo.negrito == 1);
   irPara(nEst() - 1); tecla(SDLK_RETURN, 0); assert(estilo.tamanho == 120 && estilo.familia == TXT_FAMILIA_INTER);
 
   // D-pad DOWN from partial top rows (col 3-4 -> row 1 col 3-4 -> last item on ragged last row).
@@ -150,7 +158,7 @@ int main(void) {
   irPara(1); assert(estiloPreservadoAss(1));
   tecla(SDLK_RETURN, 0); assert(ctl == 1);
   tecla(SDLK_RIGHT, 0); assert(!estiloPreservadoAss(1));
-  irPara(2); assert(estiloPreservadoAss(2));
+  irPara(estPos(2)); assert(estiloPreservadoAss(2));
   tecla(SDLK_RETURN, 0); assert(ctl == 2);
   tecla(SDLK_RIGHT, 0); assert(!estiloPreservadoAss(2));
   assert(estiloPreservadoAss(EST_ESPACO) == 1);

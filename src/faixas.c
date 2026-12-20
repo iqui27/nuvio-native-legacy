@@ -115,7 +115,7 @@ static void exEpPreparar(void);
 static float anim;
 // 0..1: a folha de legenda virando a BARRA DE ESTILO no topo (barra_desenhar).
 static float animTopo;
-#define FX_BARRA_COLS 5
+#define FX_BARRA_COLS 4
 // As cores das legendas, na ordem de VIDEO_LEG_CORES (a mesma de player.c).
 static void corLegenda(int i, int *r, int *g, int *b) {
   static const unsigned char c[VIDEO_LEG_NCORES][3] = {
@@ -585,7 +585,17 @@ static int legendaAtiva(void) {
 // e a referencia lhe da razao — a TCL tem um overlay proprio de legenda
 // (SubtitleSelectionOverlay), com o seletor de estilo dentro dele. Comparar o
 // par audio+legenda ao mesmo tempo era um caso que eu supus e ninguem pediu.
+
 static int modo;
+static float chaveAudio, chaveNegrito;
+static int audioOutraVersao(void) { return audioext_tocando() || audioext_carregando(); }
+static void moverChaves(float dt) {
+  if (!aberta) return;
+  if (!modo) chaveAudio = anim_mola(chaveAudio, audioOutraVersao(), dt, NV_MOLA_FOCO);
+  else if (faixas_estilo_topo())
+    chaveNegrito = anim_mola(chaveNegrito, !!player_leg_estilo()->negrito, dt, NV_MOLA_FOCO);
+}
+
 // Coluna dentro da folha de LEGENDA: 0 = lista, 1 = estilo.
 #define FX_COL_ESTILO 2
 static int ctl = -1;       // ESTILO: item cujo controle esta aberto (-1 = a grade)
@@ -677,6 +687,8 @@ void faixas_abrir_em(int col) {
   faixas_idioma_principal_atualizar();
   aberta = 1;
   modo = (col == 1) ? 1 : 0;
+  if (!modo) chaveAudio = audioOutraVersao();
+  else chaveNegrito = !!player_leg_estilo()->negrito;
   coluna = modo;                 // audio -> col 0; legenda -> col 1
   ctl = -1;
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -792,7 +804,7 @@ static int linhaDaLeg(int i) {
 // 24 for the preference's languages, 6 for the others. No "From another
 // source", no "This file's own audio", no "Match automatically": the sync is
 // automatic (subtitles, then audio). Elsewhere the sheet is the track list.
-enum { FXA_FAIXA = 0, FXA_SINC, FXA_IDIOMA, FXA_TODOS, FXA_TBA };   // FXA_TBA: Original audio with burn-in (tbburn.h)
+enum { FXA_FAIXA = 0, FXA_SINC, FXA_IDIOMA, FXA_TODOS, FXA_TBA, FXA_ORIGINAL, FXA_ENTRADA };   // FXA_TBA: Original audio with burn-in (tbburn.h)
 // THE FILE'S OWN AUDIO TRACKS on the language rows and pages (owner 18/11):
 // read from the file whatever plays. Only the chosen track goes to the TV
 // while another source's audio plays (video_tpk.c DOA_REND_LIMITE), so the
@@ -841,7 +853,7 @@ typedef struct { char cod[8]; int nF, nV, ordem, rank; } AuGrupo;
 typedef struct { int tipo, g; } AuLinha;
 static AuGrupo auG[AU_GRUPOS_MAX];
 static int auGN;
-static AuLinha auL[AU_GRUPOS_MAX + 5];
+static AuLinha auL[AU_GRUPOS_MAX + 6];
 static int auLN;
 static uint64_t auAssin = 1;
 #else
@@ -1100,7 +1112,7 @@ static int auGrupoDe(const char *l) {
 #else
 static int nExtras(void) {
   if (!extMenu()) return 0;
-  return (audioext_tocando() ? 3 : 0) + (extEntradaVisivel() ? 1 : 0);
+  return (audioext_tocando() ? 2 : 0) + audioOutraVersao() + (extEntradaVisivel() ? 1 : 0);
 #endif
 }
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -1130,6 +1142,7 @@ static void auMontar(void) {
   for (const char *c = p1; *c; c++) h = h * 33u + (unsigned char)*c;
   for (const char *c = p2; *c; c++) h = h * 37u + (unsigned char)*c;
   for (int i = 0; i < nA; i++) { const VideoFaixa *f = arqFaixa(i); for (const char *c = f ? f->idioma : ""; *c; c++) h = h * 31u + (unsigned char)*c; }
+  h = h * 31u + audioext_carregando();
   if (h == auAssin) return;
   auAssin = h;
   auGN = 0; auLN = 0;
@@ -1164,8 +1177,7 @@ static int tipoLinha(int i, int *k) {
   if (extMenu() && audioext_tocando()) {
     if (i == 0) return FXA_SINC;
     if (i == 1) return FXA_DOPASUJ;
-    if (i == 2) return FXA_ORIGINAL;
-    i -= 3;
+    i -= 2;
 #endif
   }
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -1175,7 +1187,9 @@ static int tipoLinha(int i, int *k) {
     if (auG[g].rank <= 2) { auL[auLN].tipo = FXA_IDIOMA; auL[auLN++].g = g; }
     else todas = 1;
   }
-  if (audioext_tocando()) { auL[auLN].tipo = FXA_SINC; auL[auLN++].g = -1; }
+  if (audioOutraVersao()) auL[auLN++] = (AuLinha){ FXA_ORIGINAL, -1 };
+  if (extAllN || audioOutraVersao()) auL[auLN++] = (AuLinha){ FXA_ENTRADA, -1 };
+  if (audioext_tocando()) auL[auLN++] = (AuLinha){ FXA_SINC, -1 };
   if (todas) { auL[auLN].tipo = FXA_TODOS; auL[auLN++].g = -1; }
   if (nTba()) { auL[auLN].tipo = FXA_TBA; auL[auLN++].g = -1; }   // Original audio: Passthrough | TorBox audio
 }
@@ -1197,6 +1211,7 @@ static int tipoLinha(int i, int *k) {
   if (k) *k = auL[i].g;
   return auL[i].tipo;
 #else
+  if (extMenu() && audioOutraVersao() && i == 0) return FXA_ORIGINAL;
   return FXA_ENTRADA;
 #endif
 }
@@ -1317,6 +1332,8 @@ static int estFaixaAss(void) {
 }
 #endif
 static void estMapa(void) {
+  static const int grade[] = { 0, EST_FONTE, 8, EST_ESPACO, EST_COR, 3, 6, EST_COR_BORDA,
+                               4, EST_FUNDO_OPAC, 5, 7 };
   int i;
   estNLinhas = 0;
   if (!estSegunda()) { estAlvo = 0; estAlvoMexeu = 0; }
@@ -1351,13 +1368,13 @@ static void estMapa(void) {
       return;
     }
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
-    for (i = 0; i <= EST_FUNDO_OPAC; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
+    for (i = 0; i < (int)(sizeof grade / sizeof *grade); i++) estLinhas[estNLinhas++] = grade[i];
     estLinhas[estNLinhas++] = EST_LIBASS;
     estLinhas[estNLinhas++] = EST_RESTAURAR;
     return;
   }
 #endif
-  for (i = 0; i <= EST_FUNDO_OPAC; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
+  for (i = 0; i < (int)(sizeof grade / sizeof *grade); i++) estLinhas[estNLinhas++] = grade[i];
   estLinhas[estNLinhas++] = EST_RESTAURAR;
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
@@ -1618,6 +1635,7 @@ static void estDeFrac(int i, float f) {
   estGravar(i, v);
 }
 static void estAbrir(int i) {
+  if (i == EST_FUNDO_OPAC && !player_leg_estilo()->fundo) return;
   if (i == EST_ESPACO && estiloPreservadoAss(i)) return;
   ctl = ctlVis = i; ctlRep = 0;
   int fonteLocal = legfontes_selecionada(0);
@@ -2726,6 +2744,24 @@ void faixas_evento(const SDL_Event *e) {
   if (k == SDLK_DOWN)  { if (foco[coluna] < nLinhas(coluna) - 1) foco[coluna]++;
                          ajustarRolagem(); return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!modo && coluna == 0) {
+      int row = tipoLinha(foco[0], NULL);
+      if (row == FXA_ORIGINAL || row == FXA_ENTRADA) {
+        if (e->key.repeat) return;
+        if (row == FXA_ORIGINAL) {
+          audioext_original();
+          player_toast(i18n("Back to this file's own audio…"), 2500);
+          aberta = 0;
+        } else {
+#if defined(NV_TPK) || defined(NV_WEBOS)
+          exAbrir(-1);  // all external versions, independent of the language pages
+#else
+          exAbrir();
+#endif
+        }
+        return;
+      }
+    }
     // The sync row is live (LEFT/RIGHT); its OK opens the precise editor.
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_SINC) {
       sincAbrir(); return;
@@ -2738,8 +2774,6 @@ void faixas_evento(const SDL_Event *e) {
       if (t == FXA_IDIOMA) { exAbrir(g); return; }
       if (t == FXA_TODOS) { auTodos = 1; auMontar(); foco[0] = 0; rolagem[0] = 0; ajustarRolagem(); return; }
 #else
-    // "From another source": its page opens in the same island.
-    if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_ENTRADA) { exAbrir(); return; }
     // "Match automatically": starts it and closes; the result comes as a toast.
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_DOPASUJ) {
       if (!audioext_dopasuj_ativo()) {
@@ -2877,6 +2911,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
+  moverChaves(dt);
   ctlAnim = anim_mola(ctlAnim, ctl >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (estSlider(ctl)) ctlFrac = anim_mola(ctlFrac, estFrac(ctl), dt, NV_MOLA_FOCO);
   { int i; for (i = 0; i < VIDEO_LEG_NCORES; i++)
@@ -3075,7 +3110,7 @@ static void ajustarRolagem(void) {
 // (o rosto do idioma, nome, a linha de baixo do rotulo) e o rodape com a
 // posicao e as dicas. A faixa em uso leva o check no acento (estado); o foco e
 // a superficie um degrau mais clara. Com o foco no Estilo a MESMA ilha se
-// alarga no topo (5 x 2 opcoes) e a previa fica no video, onde a legenda toca.
+// alarga no topo (quatro colunas) e a previa fica no video, onde a legenda toca.
 #define IL_W        720.0f
 #define IL_PAD_X     18.0f
 #define IL_PAD_Y     22.0f
@@ -3108,7 +3143,7 @@ static float estiloToqueMin(void) {
 }
 static float estiloCelulaH(void) {
   float min = estiloToqueMin();
-  return min > 92.0f ? min : 92.0f;
+  return min > 70.0f ? min : 70.0f;
 }
 static float estiloPadX(void) { return telefoneui_ativo() ? 12.0f : IL_PAD_X; }
 #define IL_EST_CEL_H estiloCelulaH()
@@ -3221,6 +3256,13 @@ static const char *extNomeIdioma(const char *idioma) {
   return idioma && idioma[0] ? i18n(ling_nome(idioma)) : i18n("Desconhecido");
 }
 
+// Shared by sound and subtitle controls. State is owned by the player.
+static void chaveFaixas(float x, float cy, float f, float a) {
+  float tinta = 1.0f - .90f * f;
+  gfx_cor((GfxRect){x, cy - 15.5f, 56, 31}, .5f, 1, 1, 1, (.30f + .70f * f) * a);
+  gfx_cor((GfxRect){x + 4 + 25 * f, cy - 11.5f, 23, 23}, .5f, tinta, tinta, tinta, a);
+}
+
 // A row of the audio of another source: Audio sync, Match automatically,
 // this file's own audio, or "From another source" (the count and a chevron;
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
@@ -3231,6 +3273,27 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
   float da = a, dir = x + w - 22.0f;
   GfxRect lr = { x, y, w, IL_LN_H };
   int pont = a > 0.99f && ponteiro_ativo() && !modo;
+  if (tipo == FXA_ORIGINAL || tipo == FXA_ENTRADA) {
+    int fonte = tipo == FXA_ENTRADA && audioOutraVersao();
+    float cy = y + IL_LN_H * .5f, tx = x + 70, tw = w - 166;
+    const char *detalhe = i18n("Usa a faixa de áudio de outra fonte junto com o vídeo atual.");
+    if (fonte) {
+      int t = extIndiceTocando();
+      char d[192] = "";
+      snprintf(sub, sizeof sub, "%s", extNomeIdioma(audioext_idioma()));
+      if (t >= 0) extDetalhes(t, audioext_idioma(), d, sizeof d, NULL);
+      extJuntar(sub, sizeof sub, d[0] ? d : audioext_nome());
+      detalhe = sub;
+    } else if (audioext_carregando()) detalhe = i18n("Carregando…");
+    TxtLinha titulo = txt_linha_corta(TXT_ILHA_FORTE, i18n(fonte ? "Fonte" : "Áudio de outra versão"), c, c, c, 255, tw);
+    if (sel) plrui_linha_foco(lr, 22, a);
+    gfx_icone((GfxRect){x + 22, cy - 13, 26, 26}, fonte ? "pl_audio-lines" : "aj_layers", 1, 1, 1, a);
+    txt_desenhar_alpha(titulo, tx, y + 8, a);
+    txt_bloco(TXT_ILHA_GENERO, detalhe, 190, 190, 190, tx, y + 11 + titulo.h, tw, 21, a, 2);
+    if (fonte) gfx_icone((GfxRect){dir - 24, cy - 12, 24, 24}, "pl_chevron-right", 1, 1, 1, a);
+    else chaveFaixas(dir - 56, cy, chaveAudio, a);
+    return;
+  }
   if (tipo == FXA_SINC) {
     int o = audioext_offset_ms();
     snprintf(nome, sizeof nome, "%s", i18n("Audio sync"));
@@ -3242,21 +3305,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
     // A language: its name, what is playing in it or how much it has.
     const AuGrupo *g = &auG[k];
     const VideoFaixa *fa = video_audio(video_audio_atual());
-#else
-  } else if (tipo == FXA_DOPASUJ) {
-    int ativa = audioext_dopasuj_ativo();
-    snprintf(nome, sizeof nome, "%s", i18n(ativa ? "Matching automatically…" : "Match automatically"));
-    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
-    icone = "aj_zap";
-    if (ativa) da = a * 0.6f;
-  } else if (tipo == FXA_ORIGINAL) {
-    snprintf(nome, sizeof nome, "%s", i18n("This file's own audio"));
-    snprintf(sub, sizeof sub, "%s", i18n("Back to the tracks of the playing source"));
-    icone = "pl_rotate-ccw";
-  } else {
-#endif
     entrada = 1;
-#if defined(NV_TPK) || defined(NV_WEBOS)
     idioma = g->cod[0] ? g->cod : "?";
     snprintf(nome, sizeof nome, "%s", extNomeIdioma(g->cod));
     if (fa && auMesmo(fa->idioma, g->cod)) {
@@ -3264,28 +3313,11 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
       partirRotulo(fa->rotulo, n2, sizeof n2, s2, sizeof s2);
       snprintf(sub, sizeof sub, i18n("Now: %s"), n2[0] ? n2 : fa->rotulo);
       ativo = 1;
-#else
-    icone = "aj_layers";
-    snprintf(nome, sizeof nome, "%s", i18n("From another source"));
-    if (audioext_tocando() || audioext_carregando()) {
-      int t = extIndiceTocando();
-      char d[192] = "", q[200];
-      snprintf(q, sizeof q, "%s", extNomeIdioma(audioext_idioma()));
-      if (t >= 0) { extDetalhes(t, audioext_idioma(), d, sizeof d, NULL); extJuntar(q, sizeof q, d); }
-      snprintf(sub, sizeof sub, i18n("Now: %s"), q);
-#endif
     } else {
-#if defined(NV_TPK) || defined(NV_WEBOS)
       char q[64];
       if (g->nF) { snprintf(q, sizeof q, i18n("%d in this file"), g->nF); extJuntar(sub, sizeof sub, q); }
       if (g->nV) { snprintf(q, sizeof q, i18n("%d versions"), g->nV); extJuntar(sub, sizeof sub, q); }
-#else
-      snprintf(sub, sizeof sub, "%s", i18n("Pick audio from a different version of this title"));
-      // The count only beside the explanation: "Now: …" needs the room.
-      if (extAllN > 0) snprintf(val, sizeof val, "%d", extAllN);
-#endif
     }
-#if defined(NV_TPK) || defined(NV_WEBOS)
     snprintf(val, sizeof val, "%d", g->nF + g->nV);
   } else {
     // "All languages" (the subtitles' "All subtitles").
@@ -3294,6 +3326,12 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
     snprintf(nome, sizeof nome, "%s", i18n("All languages"));
     snprintf(sub, sizeof sub, i18n("%d languages, with the other sources' versions"), auGN);
 #else
+  } else if (tipo == FXA_DOPASUJ) {
+    int ativa = audioext_dopasuj_ativo();
+    snprintf(nome, sizeof nome, "%s", i18n(ativa ? "Matching automatically…" : "Match automatically"));
+    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
+    icone = "aj_zap";
+    if (ativa) da = a * 0.6f;
 #endif
   }
   if (entrada) {
@@ -3858,13 +3896,15 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
 #endif
 
 // Uma celula do ESTILO (`i` = a linha, `pos` = o lugar na grade, -1 = no
-// controle): rotulo em cima, valor embaixo; "Restaurar padrao" e acao.
+// controle): rotulo e valor lado a lado quando couberem; "Restaurar padrao" e acao.
 static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { celulaEstiloTelefone(i, pos, r, a, ativa); return; }
 #endif
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
+  int bloqueada = i == EST_FUNDO_OPAC && !player_leg_estilo()->fundo;
+  if (bloqueada) a *= .48f;
   if (sel) plrui_linha_foco(r, 22.0f, a);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
@@ -3874,15 +3914,51 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
     return;
   }
   { char v[48];
-    TxtLinha lr = txt_linha(TXT_G16B, EST_ROT[i], 243, 242, 239, 128), lv;
+    static const char *const icones[] = {
+      "aj_type", "aj_type", "aj_palette", "aj_droplet", "aj_layers", "aj_arrow-up-down",
+      "aj_captions", "aj_timer", NULL, NULL, "aj_pipette", "aj_move-horizontal", "aj_contrast"
+    };
+    const char *icone = i >= 0 && i <= EST_FUNDO_OPAC && r.w >= 372 ? icones[i] : NULL;
+    TxtLinha lr = txt_linha_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, 220, r.w - (icone ? 76 : 40)), lv;
     float x = r.x + 20.0f, yv;
     int c = pres ? 120 : sel ? 255 : 217;
     valorEstilo(i, v, sizeof v);
-    lv = txt_linha_corta(TXT_ILHA_SECAO, v, c, c, c - 2, 255, r.w - 40.0f);
-    yv = r.y + (r.h - ((float)lr.h + 6.0f + (float)lv.h)) * 0.5f;
-    txt_desenhar_alpha(lr, x, yv, a);
-    yv += (float)lr.h + 6.0f;
-    if ((i == EST_COR || i == EST_COR_BORDA) && !pres) {
+    int cor = (i == EST_COR || i == EST_COR_BORDA) && !pres;
+    int escala = r.w >= 360 && !pres && !bloqueada && (i == 3 || i == 5 || i == EST_FUNDO_OPAC);
+    int chave = i == 8 && !pres;
+#if ASS_NOVO
+    if (i == EST_LIBASS) chave = 1;
+#endif
+    if (bloqueada) snprintf(v, sizeof v, "—");
+    float fim = r.x + r.w - 20 - (escala ? 124 : chave ? 68 : 0);
+    if (icone) {
+      gfx_icone((GfxRect){x, r.y + r.h * .5f - 12, 24, 24}, icone, 1, 1, 1, .82f * a);
+      x += 34;
+    }
+    lv = txt_linha_corta(TXT_ILHA_SECAO, v, c, c, c - 2, 255, fim - x - (cor ? 30 : 0));
+    if (chave) {
+      float f = chaveNegrito;
+#if ASS_NOVO
+      if (i == EST_LIBASS) f = !!assperf_get(AP_LIBASS);
+#endif
+      chaveFaixas(r.x + r.w - 76, r.y + r.h * .5f, f, a);
+    } else if (escala) {
+      int n = i == 5 ? 8 : 10;
+      int nivel = i == 5 ? estLer(i) + 1 : (estLer(i) + 9) / 10;
+      for (int j = 0; j < n; j++)
+        gfx_cor((GfxRect){r.x + r.w - 20 - (n - j) * 11, r.y + r.h * .5f - 9, 8, 18},
+                .25f, 1, 1, 1, (j < nivel ? 1 : .23f) * a);
+    }
+    if (x + lr.w + 14 + lv.w + (cor ? 30 : 0) <= fim && pos >= 0) {
+      txt_desenhar_alpha(lr, x, r.y + (r.h - lr.h) * .5f, a);
+      x = fim - lv.w - (cor ? 30 : 0);
+      yv = r.y + (r.h - lv.h) * .5f;
+    } else {
+      yv = r.y + (r.h - lr.h - 4 - lv.h) * .5f;
+      txt_desenhar_alpha(lr, x, yv, a);
+      yv += lr.h + 4;
+    }
+    if (cor) {
       int cr, cg, cb;
       if (i == EST_COR_BORDA) { unsigned rgb = video_legenda_borda_rgb(player_leg_estilo()->corBorda); cr = (rgb >> 16) & 255; cg = (rgb >> 8) & 255; cb = rgb & 255; }
       else corLegenda(player_leg_estilo()->cor, &cr, &cg, &cb);
@@ -3899,6 +3975,7 @@ static float estiloGradeH(void) {
   // a metade de baixo, entao a altura minima sao duas fileiras.
   int fil = IL_EST_FILEIRAS < 2 ? 2 : IL_EST_FILEIRAS;
   float h = IL_EST_CEL_H * fil + 6.0f * (fil - 1);
+  if (h < 190.0f) h = 190.0f;  // keep room for the position miniature and palette
   if (ctl == EST_FONTE || (ctlVis == EST_FONTE && ctlAnim > .005f)) {
     int rows = (TXT_FAMILIA_N + legfontes_n() + 1) / 2;
     float fontes = estiloCelulaH() * rows + 8.0f * (rows - 1);
@@ -4075,7 +4152,8 @@ static void sincCtl(GfxRect r, float a, int ativo) {
 
 static void controleEstilo(int i, GfxRect g, float a, int ativo) {
   if (estTipo(i) == 3) { fontesCtl(g, a, ativo); return; }
-  { GfxRect ra = { g.x, g.y, g.w, IL_EST_CEL_H }, rb = { g.x, g.y + IL_EST_CEL_H + 6.0f, g.w, IL_EST_CEL_H };
+  { float h = IL_EST_CEL_H < 92 ? 92 : IL_EST_CEL_H;
+    GfxRect ra = { g.x, g.y, g.w, h }, rb = { g.x, g.y + h + 6.0f, g.w, h };
     if (telefoneui_ativo() && estTipo(i) == 2 && paletaColunas(g.w) < VIDEO_LEG_NCORES)
       rb.h = g.h - (rb.y - g.y);
     celulaEstilo(i, -1, ra, a, 0);                      // o item, com o valor ao vivo
@@ -4090,7 +4168,7 @@ static float alturaEstilo(void) { return IL_PAD_Y + IL_EST_TOPO + 14.0f + IL_EST
 
 static void corpoEstilo(GfxRect c, float a) {
   float pad = estiloPadX(), x0 = c.x + pad, w = c.w - pad * 2.0f, y = c.y + IL_PAD_Y;
-  float cw = (w - 4.0f * 6.0f) / FX_BARRA_COLS;
+  float cw = (w - (FX_BARRA_COLS - 1) * 6.0f) / FX_BARRA_COLS;
   int i, nM = nEst(), assentada = a > 0.99f && ponteiro_ativo();
   if (foco[FX_COL_ESTILO] >= nM) foco[FX_COL_ESTILO] = nM > 0 ? nM - 1 : 0;
   { TxtLinha t = txt_linha(TXT_G30B, "Legendas", 243, 242, 239, 255);
@@ -4356,7 +4434,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
     if (!aberta) return;   // fechando: a ilha encolhe com o ultimo corpo
     { PlrIlhaPedido p;
       memset(&p, 0, sizeof p);
-      p.w = est ? NV_TELA_W - 192.0f : IL_W;
+      p.w = est ? NV_TELA_W - 144.0f : (!modo && !sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
       plrilha_pedir(&p); } }

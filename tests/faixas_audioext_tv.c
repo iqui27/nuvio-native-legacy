@@ -134,7 +134,7 @@ static int textosN;
 static PlrIlhaPedido pedido;
 static int pedidos;
 static float escala = 1.0f;
-static GfxRect focoDesenhado;
+static GfxRect focoDesenhado, trilho, indicador;
 static PonteiroAlvo alvos[32];
 static int nAlvos;
 /* plrilha.c draws the body below the top margin (31) and clock (64). */
@@ -226,7 +226,10 @@ int faixasmkv_overlay(const char *codecId, int textoSimples) { static int z; ret
 void fontefalha_addon_chave(const char *base, char *dst, unsigned n) { }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { }
 void gfx_anel_fora(GfxRect peca, float raio, float folga, float esp, float cr, float cg, float cb, float ca) { }
-void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) { }
+void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  if (r.w == 56 && r.h == 31) trilho = r;
+  if (r.w == 23 && r.h == 23) indicador = r;
+}
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return escala; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) { }
@@ -323,6 +326,7 @@ static void quadro(void) {
   limparDesenho();
   if (!pedido.corpo) return;
   nAlvos = 0;
+  trilho = indicador = (GfxRect){0};
   focoDesenhado = (GfxRect){ 0 };
   pedido.corpo((GfxRect){ 100, CORPO_Y, pedido.w, pedido.h }, 1.0f, pedido.u);
 }
@@ -685,6 +689,73 @@ int main(void) {
   audioext_definir_sonda(NULL);
 
   audioext_limpar();
+  /* P4c: the switch opens a picker. Back and key repeats never change audio. */
+  audioext_tocando_definir(0);
+  faixas_abrir_em(0);
+  quadro();
+  CHECA(focarLinha(FXA_ENTRADA, NULL) && chaveAudio == 0, "external audio starts off");
+  quadro();
+  CHECA(pedido.w == 640 && viu("Áudio de outra versão") && trilho.w == 56 && indicador.x == trilho.x + 4,
+        "P4c off switch is drawn on the left in the 640px sheet");
+  evento(SDL_KEYDOWN, SDLK_RETURN, 1);
+  CHECA(!exPagAtiva(), "OK repeat is ignored on switch");
+  tecla(SDLK_RETURN);
+  CHECA(exPagAtiva(), "switch opens the source list");
+#if defined(NV_WEBOS)
+  CHECA(exTodasVersoes && exNF == 0 && exNV == 2, "only external versions in switch picker");
+#endif
+  tecla(SDLK_ESCAPE);
+  CHECA(!audioext_url()[0] && tipoLinha(foco[0],NULL) == FXA_ENTRADA, "Back leaves switch off and focused");
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  CHECA(audioext_url()[0] && !exPagAtiva(), "confirmed version reaches audio engine");
+#if defined(NV_WEBOS)
+  CHECA(aberta, "the TV returns to the switch after confirmation");
+#else
+  faixas_abrir_em(0);
+#endif
+  audioext_carregando_definir(1);
+  moverChaves(.016f);
+  CHECA(chaveAudio > 0 && chaveAudio < 1, "switch moves during loading");
+  anim_politica_reduzida = 1;
+  moverChaves(.016f);
+  CHECA(chaveAudio == 1, "reduced motion jumps to the end");
+  anim_politica_reduzida = 0;
+  audioext_tocando_definir(1);
+  CHECA(focarLinha(FXA_ENTRADA, NULL), "source row available when on");
+  tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
+  CHECA(audioext_url()[0], "cancel source change keeps playing");
+#if defined(NV_WEBOS)
+  CHECA(tipoLinha(foco[0], NULL) == FXA_ENTRADA, "Back restores the source row");
+  tecla(SDLK_RETURN); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  CHECA(aberta && !exPagAtiva() && tipoLinha(foco[0], NULL) == FXA_ORIGINAL,
+        "confirming a replacement returns focus to the switch");
+#endif
+  CHECA(focarLinha(FXA_ORIGINAL, NULL), "on switch can restore original");
+  quadro();
+  CHECA(trilho.w == 56 && indicador.x == trilho.x + 29, "P4c indicator moved 25px");
+  evento(SDL_KEYDOWN, SDLK_RETURN, 1);
+  CHECA(audioext_url()[0], "repeat cannot turn off the switch");
+  tecla(SDLK_RETURN);
+  CHECA(!audioext_url()[0], "OK restores original");
+  OK("9. external audio switch, cancel, motion and restore");
+  audioext_tocando_definir(0);
+  faixas_abrir_em(1);
+  faixas_aba_estilo(1);
+  for (int j = 0; j < 3; j++) {
+    escala = 1 + .25f * j;
+    foco[FX_COL_ESTILO] = 0;
+    quadro();
+    CHECA(pedido.w == NV_TELA_W - 144 && CORPO_Y + pedido.h < NV_TELA_H - 160,
+          "style sheet leaves space for preview at %.2f", escala);
+    float inicio = focoDesenhado.x;
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); quadro();
+    CHECA(estId(foco[FX_COL_ESTILO]) == 8 && focoDesenhado.x > inicio && trilho.w == 56,
+          "bold is the third cell with a switch");
+    tecla(SDLK_DOWN); tecla(SDLK_DOWN); quadro();
+    CHECA(estId(foco[FX_COL_ESTILO]) == 5 && focoDesenhado.y + focoDesenhado.h <= CORPO_Y + pedido.h,
+          "position stays inside the sheet");
+  }
+  OK("10. style sheet geometry and D-pad at 100, 125 and 150 percent");
   if (!falhas) printf("faixas_audioext_tv [" VARIANTE "]: all checks passed\n");
   return falhas != 0;
 }
