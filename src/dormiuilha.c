@@ -11,6 +11,7 @@
 #include "detail.h"
 #include "idioma.h"
 #include "ilha.h"
+#include "modal21.h"
 #include "progresso.h"
 #include "perfis.h"
 #include <stdio.h>
@@ -78,6 +79,7 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   m.cabecalho = 1;
   m.tipo = ILHA_ACENTO;
   m.nBotoes = 2;
+  m.botaoEstilo[0] = MODAL21_BTN_FOCO_BRANCO;
   snprintf(m.botao[0], sizeof m.botao[0], "%s ~%s", i18n("Voltar para"), rot);
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-ccw-clock");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não dormi"));

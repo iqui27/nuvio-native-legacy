@@ -2108,19 +2108,20 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
 static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
   const IlhaModal *c = &modalM;
   if (layout_tv_ativo() && !telefoneui_ativo()) {
-    // G07 (b2YOZ/gbvQY): 840 x 285 com uma linha. A altura acompanha a tradução.
+    // Pergunta W1WJJ (d55FtS): 48 de margem, cabeçalho de 40, 24 até o texto em
+    // linhas de 29, 36 até as ações de 60. G07 (b2YOZ/gbvQY) guarda as ações de 56.
     int perigo = modalConfirmacaoPerigoTV();
-    float pad = perigo ? 48.0f : 32.0f, x = m.x + pad, cw = m.w - 2.0f * pad;
+    float pad = 48.0f, x = m.x + pad, cw = m.w - 2.0f * pad;
     float ad = desenha ? a : 0.0f;
     const char *cabTit = c->titulo[0] ? c->titulo : c->kicker;
-    float y = modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
-    if (perigo) y = m.y + pad + 40.0f + 24.0f;
+    float y = m.y + pad + 40.0f + 24.0f;
+    modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
     if (c->texto[0]) {
       float th = txt_bloco_corta(TXT_PAPEL_BODY_L, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                 x, y, cw, perigo ? 29.0f : 30.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), 4);
+                                 x, y, cw, 29.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), 4);
       y += th;
     }
-    y += perigo ? 40.0f : 28.0f;
+    y += perigo ? 40.0f : 36.0f;
     float by = y;
     float btnH = perigo ? MODAL21_BOTAO_H : 60.0f; // TpX3G 60 px (W1WJJ / P11)
     if (!desenha) return by + btnH + pad - m.y;
@@ -3459,7 +3460,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (modalT > 0.0f) {
       GfxRect M = modalAlvo(r, dir);
       float t = modalT > 1.06f ? 1.06f : modalT, tr = t > 1.0f ? 1.0f : t, rpx;
-      float mRaio = ((modalAviso && modalM.cabecalho == 2) || modalConfirmacaoPerigoTV()) ? 36.0f : MD_RAIO;
+      float mRaio = ((modalAviso && modalM.cabecalho == 2) ||
+                     (modalAviso && modalM.cabecalho == 1 && layout_tv_ativo() && !telefoneui_ativo())) ? 36.0f : MD_RAIO;
       R.x = r.x + (M.x - r.x) * t; R.y = r.y + (M.y - r.y) * t;
       R.w = r.w + (M.w - r.w) * t; R.h = r.h + (M.h - r.h) * t;
       rpx = r.h * 0.5f + (mRaio - r.h * 0.5f) * tr;
