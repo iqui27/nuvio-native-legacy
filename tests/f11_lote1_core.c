@@ -565,6 +565,8 @@ int main(void) {
   assert(!opcoesAberta());
   assert(central_aberta());
   assert(central_veio_de_opcoes() == 1);
+  assert(fabsf(central_rotulo_w() - ((640.0f - 2.0f * 20.0f - 10.0f * (3 - 1)) / 3.0f - 24.0f)) < 0.01f);
+  assert(central_previa_altura() > 0.0f && central_previa_altura() < NV_TELA_H);
   assert(!visivel && anim <= 0.001f);
   for (int i = 0; i < 15; i++) {
     renderFrame(1.0f / 60.0f);

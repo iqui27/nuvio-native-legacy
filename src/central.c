@@ -43,7 +43,7 @@
 // O PAINEL e a ilha do relogio esticada, numa coluna estreita pendurada no
 // canto dela (dono, 06/10: "muito grandao... menos largo e so aumentar se
 // tiver mais botoes"). A altura segue o conteudo: poucos botoes, painel curto.
-#define CC_W       492.0f
+#define CC_W       640.0f
 #define CC_PAD      20.0f
 #define CC_COLS      3
 #define CC_GAP      10.0f
