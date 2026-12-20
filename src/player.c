@@ -12181,8 +12181,9 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     float yBase = yBarra - 28.0f;
     const char *marca = (!canalSessao && c) ? artehero_logo_sessao(c) : NULL;
     GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
-    if (!canalSessao && c && (c->meta[0] || partesRotulo()[0])) {
-      char m[sizeof c->meta + 64];
+    const JsMotor *sala = !canalSessao && juntos_no_player() ? juntos_motor() : NULL;
+    if (!canalSessao && c && (c->meta[0] || partesRotulo()[0] || (sala && sala->temSala))) {
+      char m[sizeof c->meta + 256];
       char *q = m, *fimp;
       float x = cx;
       TxtLinha lmH = txt_linha(TXT_G18M, "Ag", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
@@ -12191,6 +12192,16 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       { const char *pr = partesRotulo();
         if (pr[0]) snprintf(m, sizeof m, "%s%s%s", pr, c->meta[0] ? " \xc2\xb7 " : "", c->meta);
         else snprintf(m, sizeof m, "%s", c->meta); }
+      if (sala && sala->temSala) {
+        for (int i = 0; i < sala->sala.n; i++) {
+          const JsMembro *p = &sala->sala.m[i];
+          if (!p->anf) continue;
+          const char *nome = !strcmp(p->id, sala->eu) ? i18n("Você") : p->nome;
+          size_t usados = strlen(m);
+          if (nome[0]) snprintf(m + usados, sizeof m - usados, "%s%s: %s", usados ? " · " : "", i18n("anfitrião"), nome);
+          break;
+        }
+      }
       yBase -= h;
       while (q && *q) {
         fimp = strstr(q, " \xc2\xb7 ");

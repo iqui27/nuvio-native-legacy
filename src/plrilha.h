@@ -62,6 +62,9 @@ typedef struct {
 #define PLR_TIT_B 181
 
 void plrilha_pedir(const PlrIlhaPedido *p);
+// Per-frame OSD prefix. A panel or notification takes priority over the room.
+typedef void (*PlrIlhaSala)(float x, float centroY, float largura, float alfa);
+void plrilha_sala(float largura, PlrIlhaSala desenhar);
 // A pilula da hora acompanhando o OSD: `a` e a opacidade dos controles.
 // `falta` em segundos ate o fim do titulo (< 0 = sem "termina as": canal).
 void plrilha_relogio(float a, double falta);

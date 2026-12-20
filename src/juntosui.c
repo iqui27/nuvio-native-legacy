@@ -523,7 +523,7 @@ void juntosui_evento(const JsEvento *e) {
     }
     case JSV_REACAO: { char ic[40]; iconeReacao(ic, sizeof ic, e->k); poeBolha(e->quem, ic, NULL, BOLHA_MS); break; }
     case JSV_FRASE: poeBolha(e->quem, NULL, frase(e->k), BOLHA_MS + 1000); break;
-    case JSV_CHAT: poeBolha(e->quem, "aj_message-square", e->txt, CHAT_MS); break;
+    case JSV_CHAT: poeBolha(e->quem, NULL, e->txt, CHAT_MS); break;
     case JSV_PEDIDO:
       snprintf(pedidoId, sizeof pedidoId, "%s", e->quem);
       snprintf(pedidoNome, sizeof pedidoNome, "%s", e->nome[0] ? e->nome : "?");
@@ -3146,58 +3146,63 @@ static void desenharReacoes(void) {
   }
 }
 
+// P12 uses the same clock capsule and morph as the rest of the player.
+static float rotuloSala(const JsMotor *m, char *rotulo, size_t tam) {
+  int n = m->sala.n > 3 ? 3 : m->sala.n;
+  snprintf(rotulo, tam, "%s · %d", i18n("Sala"), m->sala.n);
+  return 26 + (n - 1) * 22 + 10 + largura(TXT_G16B, rotulo);
+}
+
+static void rostosNaIlha(float x, float cy, float w, float a) {
+  const JsMotor *m = juntos_motor();
+  char rotulo[64];
+  if (!m || !m->temSala || m->sala.n < 1 || rotuloSala(m, rotulo, sizeof rotulo) > w + .5f) return;
+  int n = m->sala.n > 3 ? 3 : m->sala.n;
+  for (int i = 0; i < n; i++) {
+    const JsMembro *p = &m->sala.m[i];
+    float ax = x + i * 22;
+    gfx_cor((GfxRect){ax - 2, cy - 15, 30, 30}, .5f, 0, 0, 0, .85f * a);
+    rec_avatar((GfxRect){ax, cy - 13, 26, 26}, p->av, p->nome, p->id, p->on ? a : .45f * a);
+    if (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando"))
+      gfx_cor((GfxRect){ax + 18, cy + 5, 7, 7}, .5f, 1, .8f, .3f, a);
+  }
+  TxtLinha t = txt_linha(TXT_G16B, rotulo, 255, 255, 255, 255);
+  txt_desenhar_alpha(t, x + w - t.w, cy - t.h * .5f, a);
+}
 static void desenharRostos(void) {
   const JsMotor *m = juntos_motor();
-  GfxRect ir = { 0 };
-  int irOk = plrilha_rect(&ir);
-  int dir = plrilha_direita();
-  int i, n;
-  float rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
-  float y = NV_ILHA_Y + 10.0f;
-  if (!m || !m->temSala || m->sala.n <= 0) return;
-  n = m->sala.n > 5 ? 5 : m->sala.n;
-  if (dir) {
-    float clockLeft = (irOk && ir.x > 960.0f) ? ir.x : (1920.0f - NV_ILHA_MARGEM_D - 440.0f);
-    rightEdge = clockLeft - 24.0f;
-    if (rightEdge - (n * 30.0f + 10.0f) < 960.0f) {
-      rightEdge = 1920.0f - NV_ILHA_MARGEM_D;
-      y = fmaxf(NV_ILHA_Y + NV_ILHA_H + 18.0f, irOk ? ir.y + ir.h + 18.0f : 110.0f);
-    }
-  }
-  {
-    float w = n * 30.0f + 10.0f;
-    float x = rightEdge - w - 12.0f;
-    gfx_vidro_painel((GfxRect){ x, y - 6.0f, w + 12.0f, 52.0f }, 0.5f, 0.72f, 0.85f);
-    for (i = 0; i < n; i++) {
-      const JsMembro *p = &m->sala.m[i];
-      float ax = x + 8.0f + i * 30.0f;
-      rec_avatar((GfxRect){ ax, y, 40.0f, 40.0f }, p->av, p->nome, p->id, p->on ? 0.92f : 0.42f);
-      if (!strcmp(p->st, "carregando") || !strcmp(p->st, "procurando"))
-        gfx_cor((GfxRect){ ax + 28.0f, y + 28.0f, 10.0f, 10.0f }, 0.5f, 1.0f, 0.8f, 0.3f, 0.95f);
-    }
-  }
+  char rotulo[64];
+  if (m && m->temSala && m->sala.n > 0)
+    plrilha_sala(rotuloSala(m, rotulo, sizeof rotulo), rostosNaIlha);
 }
 
 static void desenharBolhas(Uint32 agora) {
-  GfxRect ir = { 0 };
-  float y = 210;
-  int i;
-  if (plrilha_direita() && plrilha_rect(&ir) && ir.x + ir.w > 960.0f && ir.y + ir.h + 20.0f > y)
-    y = ir.y + ir.h + 20.0f;
-  for (i = 0; i < BOLHAS; i++) {
-    float a, w;
-    if (!bolha[i].ate || agora >= bolha[i].ate) continue;
-    a = ajustes_animacoes_reduzidas_usuario() ? 1 :
-        anim_suave(fminf((agora - bolha[i].desde) / 220.0f, (bolha[i].ate - agora) / 220.0f));
-    w = 64 + (bolha[i].icone[0] ? 52 : 0) + (bolha[i].txt[0] ? fminf(520, largura(TXT_ILHA_CORPO, bolha[i].txt)) + 24 : 0) + 16;
-    gfx_vidro_painel((GfxRect){ 1920 - 60 - w, y, w, 68 }, 0.5f, 0.82f, a);
-    rec_avatar((GfxRect){ 1920 - 60 - w + 12, y + 10, 48, 48 }, bolha[i].av, bolha[i].nome, bolha[i].quem, a);
-    {
-      float x = 1920 - 60 - w + 72;
-      if (bolha[i].icone[0]) { gfx_icone((GfxRect){ x, y + 16, 36, 36 }, bolha[i].icone, 1, 1, 1, a); x += 52; }
-      if (bolha[i].txt[0]) texto(TXT_ILHA_CORPO, bolha[i].txt, x, y + 20, 240, a, 520);
+  GfxRect ir = {0};
+  const float direita = NV_VTELA_W - origemX - NV_SP_TV_SAFE;
+  const float fade = ajustes_animacoes_reduzidas_usuario() ? NV_MOTION_FADE_REDUCED_MS : 220;
+  float y = 115 - origemY;
+  if (plrilha_direita() && plrilha_rect(&ir) && ir.x + ir.w > NV_VTELA_W * .5f)
+    y = fmaxf(y, ir.y + ir.h + 20 - origemY);
+  for (int i = 0; i < BOLHAS; i++) {
+    if (!bolha[i].ate || (Sint32)(bolha[i].ate - agora) <= 0) continue;
+    float a = anim_suave(fminf(1, fminf((agora - bolha[i].desde) / fade, (bolha[i].ate - agora) / fade)));
+    const char *nome = bolha[i].nome;
+    float nomeW = nome[0] ? fminf(180, largura(TXT_G22M, nome)) + 12 : 0;
+    float textoW = bolha[i].txt[0] ? fminf(520, largura(TXT_G22M, bolha[i].txt)) : 0;
+    float w = 48 + nomeW + (bolha[i].icone[0] ? (textoW ? 36 : 24) : 0) + textoW;
+    float x = direita - w;
+    gfx_rect((GfxRect){x - 48, y - 30, w + 96, 104}, 0, GFX_SOMBRA, 1, 0, 0, .5f, 0, 0, 0, .8f * a);
+    rec_avatar((GfxRect){x, y + 4, 36, 36}, bolha[i].av, nome, bolha[i].quem, a);
+    x += 48;
+    if (nomeW) { texto(TXT_G22M, nome, x, y + 8, 255, a, 180); x += nomeW; }
+    if (bolha[i].icone[0]) {
+      float r = 1, g = 1, b = 1, alpha = 1;
+      if (!strcmp(bolha[i].icone, "jt_coracao")) unpackTok(NV_C_STATUS_RED, &r, &g, &b, &alpha);
+      gfx_icone((GfxRect){x, y + 10, 24, 24}, bolha[i].icone, r, g, b, a * alpha);
+      x += 36;
     }
-    y += 80;
+    if (textoW) texto(TXT_G22M, bolha[i].txt, x, y + 8, 255, a, 520);
+    y += 52;
   }
 }
 

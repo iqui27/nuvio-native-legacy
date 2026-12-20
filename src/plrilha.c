@@ -70,7 +70,16 @@ typedef struct {
   int ativa;
   char texto[200], icone[32], fim[RELOGIO_FIM_MAX];
   int corIcone, respira, pontos, ponto, velCent;
+  float salaW;
+  PlrIlhaSala sala;
 } PlrPilConteudo;
+
+static float salaW;
+static PlrIlhaSala sala;
+void plrilha_sala(float largura, PlrIlhaSala desenhar) {
+  salaW = desenhar ? largura : 0;
+  sala = desenhar;
+}
 
 static PlrPilConteudo pilAtual, pilSaindo;
 static int pilMorphAtivo, pilMorphExpande, pilMorphReduzido;
@@ -265,6 +274,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
 static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   float w = 0.0f;
   if (!c || !c->ativa) return 0.0f;
+  if (c->sala) w += c->salaW;
   if (c->icone[0]) w += 22.0f + 12.0f;
   if (c->respira) w += 10.0f + 14.0f;
   if (c->texto[0]) {
@@ -300,6 +310,11 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrP
     out->pontos = p->pontos;
     out->ponto = p->ponto;
     if (!p->semFim && fim[0]) snprintf(out->fim, sizeof out->fim, "%s", fim);
+  } else if (sala && !p) {
+    out->ativa = 1;
+    out->sala = sala;
+    out->salaW = salaW;
+    if (fim[0]) snprintf(out->fim, sizeof out->fim, "%s", fim);
   } else if (temEsquerdaOsd && fim[0]) {
     out->ativa = 1;
     snprintf(out->fim, sizeof out->fim, "%s", fim);
@@ -309,7 +324,7 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrP
 }
 
 static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
-  return a->ativa == b->ativa &&
+  return a->ativa == b->ativa && a->sala == b->sala && a->salaW == b->salaW &&
          a->corIcone == b->corIcone &&
          a->respira == b->respira &&
          a->pontos == b->pontos &&
@@ -325,6 +340,13 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
   float lw = larguraEsquerdaD21(c);
   if (!c || !c->ativa || lw <= 0.0f || a <= 0.004f) return;
   x = xRight - lw;
+  if (c->sala) {
+    c->sala(x, yc, c->salaW, a);
+    x += c->salaW;
+    if (c->fim[0] || c->velCent != VEL_NORMAL)
+      gfx_cor((GfxRect){ x + 7, yc - 10, 1, 20 }, 0, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+              GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+  }
   if (c->icone[0]) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
     if (c->corIcone == 1) { cr = 0.910f; cg = 0.659f; cb = 0.294f; }
@@ -364,14 +386,14 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     vel_rotulo(v, sizeof v, c->velCent);
     plrui_decimal(v);
     ajustes_acento(&ar, &ag, &ab);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira) x += 14.0f;
+    if (c->sala || c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira) x += 14.0f;
     lv = txt_linha(TXT_HERO_META, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
     txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a);
     x += (float)lv.w;
   }
   if (c->fim[0]) {
     TxtLinha lf = txt_linha(TXT_HERO_META, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira || c->velCent != VEL_NORMAL) x += 16.0f;
+    if (c->sala || c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira || c->velCent != VEL_NORMAL) x += 16.0f;
     txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
@@ -524,7 +546,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (prevVolta && !temPed && ajustes_relogio_ligado()) horaAte = agora + HORA_SEGURA_MS;
   prevVolta = temPed && ped.w > 0.0f && ped.voltaRelogio;
   if (temPed || !ajustes_relogio_ligado()) horaAte = 0;
-  quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f ||
+  quer = !escondida && (temPed || sala || relA > 0.01f || p0RelA > 0.01f ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
 
@@ -626,6 +648,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   baixaVisivel = !escondida && temPed && ped.baixa;
   { int sup = suprimida;
+    plrilha_sala(0, NULL);
     temPed = 0; relA = 0.0f; p0RelA = 0.0f; escondida = 0; suprimida = 0;
     if (sup) { ultOk = 0; return; } }
   if (A < 0.01f) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; return; }

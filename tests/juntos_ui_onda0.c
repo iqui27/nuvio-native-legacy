@@ -185,6 +185,7 @@ void ilha_corpo(float w, float h, IlhaCorpo fn, void *u) {
 static PlrIlhaPedido pedPlr = {0};
 static int hasPedPlr = 0;
 void plrilha_pedir(const PlrIlhaPedido *p) { pedPlr = *p; hasPedPlr = 1; }
+void plrilha_sala(float w, PlrIlhaSala fn) { if (fn) fn(1380, 63, w, 1); }
 void plrilha_esconder(void) {}
 int plrilha_direita(void) { return 1; }
 int plrilha_rect(GfxRect *r) {
@@ -396,7 +397,7 @@ int main(void) {
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "carregando");
   fakeMotor.sala.m[1].on = 1;
 
-  assert(!strcmp(plataformaFonte(&fakeMotor.sala.m[0]), "Windows"));
+  assert(!strcmp(plataformaFonte(0, &fakeMotor.sala.m[0]), "Windows"));
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakePlayerAberto = 1;
   juntosui_sala_abriu();
@@ -490,13 +491,22 @@ int main(void) {
   for (int i = 0; i < 60; i++) juntosui_atualizar(SDL_GetTicks() + (Uint32)(i * 20));
   assert(!conviteSobrePlayer);
 
-  // OSD discrete avatars appear when osdVisivel() == 1 and stay strictly outside top-right Clock rect.
+  // P12 reserves room for the participants in the single clock capsule.
   fakeControles = 1; fakeClockRect = 1; avatarCount = 0; lobbyAberto = 0; camada = camadaVisual = CAMADA_NADA;
   juntosui_desenhar(SDL_GetTicks());
   assert(avatarCount == fakeMotor.sala.n);
   for (int i = 0; i < avatarCount; i++)
-    assert(avatarXs[i] + avatarWs[i] <= 1420.0f || avatarYs[i] >= 92.0f);
-  fakeControles = 0; fakeClockRect = 0;
+    assert(avatarXs[i] == 1380 + 22 * i && avatarYs[i] == 50 && avatarWs[i] == 26);
+  memset(bolha, 0, sizeof bolha);
+  bolha[0].desde = 100; bolha[0].ate = 2000;
+  snprintf(bolha[0].txt, sizeof bolha[0].txt, "Oi");
+  for (int visible = 1; visible >= 0; --visible) {
+    fakeControles = fakeClockRect = visible;
+    avatarCount = 0;
+    desenharBolhas(500);
+    assert(avatarCount == 1 && avatarYs[0] == 119 && avatarWs[0] == 36);
+  }
+  memset(bolha, 0, sizeof bolha);
 
   // Trava -> Watch Together sheet pre-selects specified friends.
   fakeJuntosAtivo = fakeJuntosNoPlayer = 0;
