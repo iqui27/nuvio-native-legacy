@@ -756,6 +756,9 @@ int   ajustes_legenda_sync_auto(void);       // local, ligada por padrão
 int   ajustes_audio_original(void);
 int   ajustes_audio_normalizar(void);
 int   ajustes_legenda_estilo_ligado(void);
+#ifdef NV_TPK
+void  ajustes_audio_offset_definir(int ms);
+#endif
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
 int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
 int   ajustes_legenda_sync_audio_movel(void); // 1 = it may sample the film on mobile data (local, default off)

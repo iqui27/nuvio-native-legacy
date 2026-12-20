@@ -4355,6 +4355,15 @@ static void ajPenFeaturesApply(void) {
   debrid_habilitar(lig(AJ_DEBRID_LIGADO));addons_habilitar(lig(AJ_ADDONS_LIGADO));
 }
 int ajustes_audio_offset_ms(void) { return audsync_offset_ms(valor[AJ_AUDIO_OFFSET]); }
+#ifdef NV_TPK
+void ajustes_audio_offset_definir(int ms) {
+  int n = audsync_offset_ms(ms);
+  if (valor[AJ_AUDIO_OFFSET] != n) {
+    valor[AJ_AUDIO_OFFSET] = n;
+    AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  }
+}
+#endif
 int ajustes_legenda_sync_auto(void) { return lig(AJ_LEG_SYNC_AUTO); }
 int ajustes_tb_pro(void) { return debrid_tb_plano() == 2; }
 int ajustes_leg_queimar(void) {

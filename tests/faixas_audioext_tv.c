@@ -1,7 +1,7 @@
 /* "Audio from another source" in the audio sheet's island, end to end over the
  * REAL src/faixas.c + src/faixas_fonte.inc + src/audioext.c + src/audioextlista.c.
  * Built twice by tests/faixas_audioext_tv.sh:
- *   -DNV_WEBOS : the TV sheet (LG/Samsung): a language row opens its page.
+ *   -DNV_WEBOS / -DNV_TPK : a language row opens its page on TV.
  *   (generic)  : the desktop sheet: the "From another source" row.
  * The S3 port (#871) left the island without the page: faixas_evento never
  * gave it the keys (exEvento) and the island never drew it (corpoExt) nor the
@@ -35,7 +35,22 @@ typedef unsigned int GLuint;
 void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 
-#if defined(NV_WEBOS)
+#ifdef NV_TPK
+#define VARIANTE "tv-tpk"
+int mkvfix_conteiner(void) { return MKVFIX_CONT_MKV; }
+int ajustes_dts_tpk_modo(void) { return 0; }
+int ass_novo_ligado(void) { return 0; }
+int legenda_ass_ativa(void) { return 0; }
+int assperf_get(int id) { (void)id; return 0; }
+void assperf_definir(int id, int v) { (void)id; (void)v; }
+void assperf_restaurar(void) {}
+void legimagem_ajustar(int ms, int pesada) { (void)ms; (void)pesada; }
+void legimagem_restaurar(void) {}
+void legimagem_valores(int *l, int *p, int *a) { *l = *p = *a = 0; }
+static int offsetPrincipal;
+int ajustes_audio_offset_ms(void) { return offsetPrincipal; }
+void ajustes_audio_offset_definir(int ms) { offsetPrincipal = ms; }
+#elif defined(NV_WEBOS)
 #define VARIANTE "tv-webos"
 #else
 #define VARIANTE "desktop"
@@ -58,7 +73,7 @@ static Uint32 fakeTicks = 1000;
 static char lastToast[256];
 static VideoFaixa arqF_[2];
 static int arqN_ = 2, arqAtual_ = 0, escolhidoAudio = -1;
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
 static int escolhidoArquivo = -1;
 #endif
 
@@ -108,7 +123,7 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
 int doa_disponivel(void) { return 1; }
 int doa_faixas_arquivo(DoaRendicao *out, int max) { (void)out; (void)max; return 0; }
 int video_tv_dts(void) { return 0; }
@@ -134,6 +149,7 @@ static int textosN;
 static PlrIlhaPedido pedido;
 static int pedidos;
 static float escala = 1.0f;
+static int somCompleto;
 static GfxRect focoDesenhado, trilho, indicador;
 static PonteiroAlvo alvos[32];
 static int nAlvos;
@@ -215,7 +231,7 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { sta
 void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { }
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
-int cacheboost_suportado(void) { static int z; return z; }
+int cacheboost_suportado(void) { return somCompleto; }
 int cacheboost_volume(void) { static int z; return z; }
 int cacheboost_volume_passo(int dir) { static int z; return z; }
 const CatEp  * cat_episodio(int indiceItem, int i) { return NULL; }
@@ -261,7 +277,7 @@ int ling_tem_nome(const char *codigo) { return codigo && codigo[0]; }
 void mkvass_iniciar_ordinal(const char *url, int ordinalFaixa) { }
 void mkvass_parar(void) { }
 int modonoite_capacidade(void) { static int z; return z; }
-int modonoite_suportado(void) { static int z; return z; }
+int modonoite_suportado(void) { return somCompleto; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
 VideoLegendaEstilo * player_leg_estilo(void) { static VideoLegendaEstilo z; return &z; }
@@ -311,7 +327,7 @@ void video_tpk_tba_soltar(void) { }
 void video_velocidade(int centesimos) { }
 int video_velocidade_atual(void) { static int z; return z; }
 int video_velocidade_bloqueada(void) { static int z; return z; }
-int video_velocidade_suportada(void) { static int z; return z; }
+int video_velocidade_suportada(void) { return somCompleto; }
 int xtream_url_limitada(const char *url) { static int z; return z; }
 #pragma GCC diagnostic pop
 
@@ -364,7 +380,7 @@ static int focarLinha(int tipo, const char *cod) {
   if (volFoco || velFoco || noiteFoco) tecla(SDLK_DOWN);
   for (int guarda = 0; guarda < 40; guarda++) {
     int g, t = tipoLinha(foco[0], &g);
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
     if (t == tipo && (tipo != FXA_IDIOMA || (g >= 0 && auMesmo(auG[g].cod, cod)))) return 1;
 #else
     (void)cod;
@@ -391,7 +407,7 @@ static int sondaFalsa(const char *url, const char *cab, AudioExtFaixa *out, int 
 static int focarEntrada(void) {
   faixas_abrir_em(0);
   quadro();
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
   if (!focarLinha(FXA_IDIOMA, "pl")) return 0;
 #else
   if (!focarLinha(FXA_ENTRADA, NULL)) return 0;
@@ -448,7 +464,7 @@ static void testarEscala(float fator) {
     CHECA(sincFoco == i && focoDesenhado.h == SED_LN_H && focoDesenhado.y >= CORPO_Y + 78 &&
           bottom <= NV_TELA_H && bottom <= CORPO_Y + pedido.h - IL_PAD_Y - IL_PE_H,
           "sync row %d bottom %.1f must fit viewport %.1f above footer", i, bottom, NV_TELA_H);
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
     if (i == 4) {
       CHECA(viu("Scan again"), "Scan again visible when focused");
       tecla(SDLK_RETURN); quadro();
@@ -481,7 +497,37 @@ int main(void) {
   faixas_abrir_em(0);
   quadro();
   CHECA(!exPagAtiva(), "the sheet opens on the audio rows");
-#if defined(NV_WEBOS)
+  somCompleto = 1;
+  for (int j = 0; j < 3; j++) {
+    escala = 1 + .25f * j;
+    quadro();
+    CHECA(visiveis > 0 && CORPO_Y + pedido.h <= NV_TELA_H - MODAL21_FOLHA_TOPO,
+          "sound controls and tracks fit at %.2f (body %.1f)", escala, pedido.h);
+    CHECA(focoDesenhado.y + focoDesenhado.h <= CORPO_Y + pedido.h - IL_PE_H,
+          "focused track stays above footer at %.2f", escala);
+  }
+  somCompleto = 0;
+  escala = 1;
+  quadro();
+#ifdef NV_TPK
+  CHECA(atrasoVisivel() && viu("Ajuste do áudio"), "converted audio calibration is visible");
+  for (int i = 0; i < 40 && foco[0] > 0; i++) tecla(SDLK_UP);
+  tecla(SDLK_UP);
+  CHECA(atrasoFoco, "UP from tracks focuses audio calibration");
+  tecla(SDLK_RIGHT);
+  CHECA(offsetPrincipal == 20 && !audioext_offset_ms(), "main offset is independent of external sync");
+  for (int i = 0; i < 30; i++) tecla(SDLK_RIGHT);
+  CHECA(offsetPrincipal == 500, "upper offset bound");
+  for (int i = 0; i < 60; i++) tecla(SDLK_LEFT);
+  CHECA(offsetPrincipal == -500, "lower offset bound");
+  ponteiroAtrasoPasso(1, 0);
+  CHECA(offsetPrincipal == -480, "pointer moves one step");
+  tecla(SDLK_DOWN);
+  CHECA(!atrasoFoco && !foco[0], "DOWN returns to tracks");
+#else
+  CHECA(!atrasoVisivel(), "unavailable audio calibration is hidden");
+#endif
+#if defined(NV_WEBOS) || defined(NV_TPK)
   CHECA(focarLinha(FXA_IDIOMA, "pl"), "the Polish language row (other sources only) is on the sheet");
 #else
   CHECA(focarLinha(FXA_ENTRADA, NULL), "the \"From another source\" row is on the sheet");
@@ -549,7 +595,7 @@ int main(void) {
 
   /* 4. Back to this file's own audio. */
   { unsigned pedido0 = audioext_pedido_geracao();
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
     CHECA(focarLinha(FXA_IDIOMA, "en"), "the English row (this file's track) is on the sheet");
     tecla(SDLK_RETURN);
     CHECA(exPagAtiva(), "OK opens the English page");
@@ -581,7 +627,7 @@ int main(void) {
   /* 5. Back on the page: the audio rows; Back again: the sheet closes. */
   faixas_abrir_em(0);
   quadro();
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
   CHECA(focarLinha(FXA_IDIOMA, "pl"), "the Polish row again");
 #else
   CHECA(focarLinha(FXA_ENTRADA, NULL), "the \"From another source\" row again");
@@ -701,14 +747,14 @@ int main(void) {
   CHECA(!exPagAtiva(), "OK repeat is ignored on switch");
   tecla(SDLK_RETURN);
   CHECA(exPagAtiva(), "switch opens the source list");
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
   CHECA(exTodasVersoes && exNF == 0 && exNV == 2, "only external versions in switch picker");
 #endif
   tecla(SDLK_ESCAPE);
   CHECA(!audioext_url()[0] && tipoLinha(foco[0],NULL) == FXA_ENTRADA, "Back leaves switch off and focused");
   tecla(SDLK_RETURN); tecla(SDLK_RETURN);
   CHECA(audioext_url()[0] && !exPagAtiva(), "confirmed version reaches audio engine");
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
   CHECA(aberta, "the TV returns to the switch after confirmation");
 #else
   faixas_abrir_em(0);
@@ -724,7 +770,7 @@ int main(void) {
   CHECA(focarLinha(FXA_ENTRADA, NULL), "source row available when on");
   tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
   CHECA(audioext_url()[0], "cancel source change keeps playing");
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
   CHECA(tipoLinha(foco[0], NULL) == FXA_ENTRADA, "Back restores the source row");
   tecla(SDLK_RETURN); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   CHECA(aberta && !exPagAtiva() && tipoLinha(foco[0], NULL) == FXA_ORIGINAL,
