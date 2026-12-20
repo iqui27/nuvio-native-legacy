@@ -49,8 +49,13 @@ static float cbSaida;                     // o conteudo que sai (1 -> 0)
 static float cbRelogio;                   // segundos desde que o conteudo novo entrou
 static float cbRelogioSaida;              // preservar o ponto da animacao ao sair
 static Uint32 cbUltTecla, cbQuadroEm;
-static float cbMenuW = 1.0f, cbMenuRot = 1.0f;   // anim_expande do menu
-static float cbMarcaY, cbMarcaV;
+static float cbMenuW = 1.0f;               // trilho: 0 recolhido .. 1 aberto (rampa)
+// Trilho como roda (M-20): a selecao e a janela de 5 perseguem o alvo por mola.
+static float cbRodaP, cbRodaPV, cbRodaJ, cbRodaJV;
+// Troca de secao (M-20): sentido da tecla e segundos desde que o novo entrou.
+static int   cbDir = 1;
+static float cbChegaT = 9.0f;
+#define CB_CHEGA_S 0.5f
 // Descida do hero para a primeira secao: segundos desde o Baixo no hero. A
 // tira de episodios, o trilho e a sinopse entram em cascata por este relogio.
 static float cbEntraT = 9.0f;
@@ -155,7 +160,7 @@ static void cbReiniciar(void) {
   memset(cbFoco, 0, sizeof cbFoco);
   cbZerarSecoes();
   cbAt = 0; cbDe = -1; cbVis = 0.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
-  cbMenuW = cbMenuRot = 1.0f; cbMarcaPronta = 0;
+  cbMenuW = 1.0f; cbMarcaPronta = 0; cbChegaT = 9.0f;
   cbEntraT = 9.0f; cbEpNaTemp = 0; cbEpTempFoco = 0.0f; cbEpTroca = 1.0f;
   cbArte[0] = cbArteAnt[0] = 0; cbArteT = 1.0f;
   memset(&cbBorda, 0, sizeof cbBorda);
@@ -411,53 +416,72 @@ static void cbCapsula(GfxRect r, unsigned cor, float a) {
 // atual no topo do trilho (CB-18).
 static void cbMenu(float a, float dt) {
   static const float vp[3] = { 0.0f, 0.25f, 1.0f };
-  int ini, fim, i, n = cbN + 1, setaE, setaD, quieto;
-  float y0, selY, k;
+  int i, n = cbN + 1, quieto, iniAlvo;
+  float y0, yAt, oY, oA, g, fr, mw, toque, sE, sD, sx;
   unsigned vc[3];
   Uint32 agora = SDL_GetTicks();
   if (a <= 0.002f || cbAt <= 0) return;
   quieto = (Sint32)(agora - cbUltTecla) >= NV_MOTION_MENU_REST_MS;
-  anim_expande(&cbMenuW, &cbMenuRot, quieto ? 0.0f : 1.0f, dt,
-               quieto ? 400.0f : 300.0f, anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS : 150.0f);
-  ini = cbAt - 2;
-  if (ini > n - CB_JANELA) ini = n - CB_JANELA;
-  if (ini < 0) ini = 0;
-  fim = ini + CB_JANELA;
-  if (fim > n) fim = n;
-  setaE = ini > 0; setaD = fim < n;
+  cbMenuW = anim_rampa(cbMenuW, quieto ? 0.0f : 1.0f, dt, quieto ? 600.0f : 450.0f);
+  // A linha atual chega antes; as vizinhas abrem depois e somem primeiro.
+  oY = anim_suave(cbMenuW);
+  oA = anim_suave((cbMenuW - 0.2f) / 0.8f);
+  g = 0.7f + 0.3f * oA;   // as linhas se juntam ao recolher
+  iniAlvo = cbAt - 2;
+  if (iniAlvo > n - CB_JANELA) iniAlvo = n - CB_JANELA;
+  if (iniAlvo < 0) iniAlvo = 0;
+  if (!cbMarcaPronta) { cbRodaP = (float)cbAt; cbRodaJ = (float)iniAlvo; cbRodaPV = cbRodaJV = 0; cbMarcaPronta = 1; }
+  cbRodaP = anim_mola2(&cbRodaPV, cbRodaP, (float)cbAt, dt, NV_MOTION_GLIDE_W);
+  cbRodaJ = anim_mola2(&cbRodaJV, cbRodaJ, (float)iniAlvo, dt, NV_MOTION_GLIDE_W);
+  sE = anim_clamp(cbRodaJ, 0, 1);                               // ha secoes acima
+  sD = anim_clamp((float)(n - CB_JANELA) - cbRodaJ, 0, 1);      // e abaixo
   vc[0] = vc[1] = cbAlfa(CB_S65, a); vc[2] = cbAlfa(CB_S00, a);
   gfx_degrade_radial((GfxRect){ 1280.0f, 0.0f, 640.0f, 560.0f }, 1.0f, 0.32f, 0.75f, 0.75f, 3, vp, vc);
-  y0 = CB_TRILHO_Y + (setaE ? CB_TRILHO_SETA_H : 0.0f);
+  y0 = CB_TRILHO_Y + CB_TRILHO_SETA_H * sE;
   // Recolhido: a linha da secao atual sobe para o topo do trilho.
-  k = anim_clamp(cbMenuW, 0, 1);
-  selY = anim_mistura(CB_TRILHO_Y, y0 + (float)(cbAt - ini) * CB_TRILHO_LIN, k);
-  if (!cbMarcaPronta) { cbMarcaY = selY; cbMarcaV = 0; cbMarcaPronta = 1; }
-  cbMarcaY = anim_mola2(&cbMarcaV, cbMarcaY, selY, dt, NV_MOTION_GLIDE_W);
-  for (i = ini; i < fim; i++) {
-    const char *rot = i == 0 ? i18n("Visão geral") : i18n(CB_NOME[cbLista[i]]);
-    int d = abs(i - cbAt);
-    unsigned cor = d == 0 ? NV_C_GLASS_FG : d == 1 ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62;
-    unsigned cm = d == 0 ? NV_C_GLASS_FG : NV_C_GLASS_FG_62;
-    float pe = cbEntra(150.0f + (float)NV_MOTION_STAGGER_MS * (float)(i - ini), 360.0f);
+  yAt = anim_mistura(CB_TRILHO_Y, y0 + (cbRodaP - cbRodaJ) * CB_TRILHO_LIN, oY);
+  for (i = 0; i < n; i++) {
+    const char *rot;
+    float d = fabsf((float)i - cbRodaP), dj = (float)i - cbRodaJ;
+    float y = yAt + ((float)i - cbRodaP) * CB_TRILHO_LIN * g;
+    // Brilho pela distancia ate a selecao; fora da janela a linha some.
+    float br = d < 1.0f ? anim_mistura(1.0f, GFX_TOK_A(NV_C_GLASS_FG_88), d)
+                        : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_62), anim_clamp(d - 1.0f, 0, 1));
+    float borda = anim_clamp(1.0f + dj / 0.45f, 0, 1) * anim_clamp(1.0f - (dj - (float)(CB_JANELA - 1)) / 0.45f, 0, 1);
+    float longe = anim_suave((oA - 0.25f * (fminf(d, 2.0f) - 1.0f)) / 0.75f) * borda;
+    float vis = d < 1.0f ? anim_mistura(1.0f, longe, d) : longe;
+    float pe = cbEntra(150.0f + (float)NV_MOTION_STAGGER_MS * anim_clamp(dj, 0, CB_JANELA - 1), 360.0f);
     float ex = (1.0f - pe) * 28.0f;   // entra pela direita, linha a linha
-    float al = a * pe * (d == 0 ? 1.0f : cbMenuRot);
-    // A atual acompanha a marca enquanto ela desliza.
-    float y = d == 0 ? cbMarcaY : y0 + (float)(i - ini) * CB_TRILHO_LIN;
-    float mw = d == 0 ? 28.0f : 10.0f, mh = d == 0 ? 4.0f : 2.0f;
-    TxtLinha l = txt_linha_bruta(TXT_CB_26B, rot, GFX_TOK_BYTES(cor), 255);
+    float al = a * pe * vis, am;
+    TxtLinha l;
     if (al <= 0.002f) continue;
+    rot = i == 0 ? i18n("Visão geral") : i18n(CB_NOME[cbLista[i]]);
+    l = txt_linha_bruta(TXT_CB_26B, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     txt_desenhar_alpha(l, ex + CB_TRILHO_DIR - CB_TRILHO_MARCA - CB_TRILHO_VAO - (float)l.w,
-                       y + (CB_TRILHO_LIN - (float)l.h) * 0.5f, al * GFX_TOK_A(cor));
-    gfx_cor((GfxRect){ ex + CB_TRILHO_DIR - mw, y + (CB_TRILHO_LIN - mh) * 0.5f, mw, mh }, 0.5f,
-            GFX_TOK_RGB(cm), GFX_TOK_A(cm) * al);
+                       y + (CB_TRILHO_LIN - (float)l.h) * 0.5f, al * br);
+    // Marca pequena das outras secoes; some ao passar pela marca da atual.
+    am = al * GFX_TOK_A(NV_C_GLASS_FG_62) * anim_suave((d - 0.35f) / 0.55f);
+    if (am > 0.002f)
+      gfx_cor((GfxRect){ ex + CB_TRILHO_DIR - 10.0f, y + (CB_TRILHO_LIN - 2.0f) * 0.5f, 10.0f, 2.0f }, 0.5f,
+              GFX_TOK_RGB(NV_C_GLASS_FG_62), am);
   }
-  if (cbMenuRot > 0.01f) {
-    float sx = CB_TRILHO_DIR - 1.0f - CB_SETA;
-    if (setaE) gfx_icone((GfxRect){ sx, CB_TRILHO_Y, CB_SETA, CB_SETA }, "aj_chevron-up",
-                         GFX_TOK_RGB(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_GLASS_FG_62) * a * cbMenuRot);
-    if (setaD) gfx_icone((GfxRect){ sx, y0 + (float)(fim - ini) * CB_TRILHO_LIN + 4.0f, CB_SETA, CB_SETA },
-                         "aj_chevron-down", GFX_TOK_RGB(NV_C_GLASS_FG_62),
-                         GFX_TOK_A(NV_C_GLASS_FG_62) * a * cbMenuRot);
+  // Marca da atual: fica no lugar e estica enquanto a lista passa por ela.
+  fr = cbRodaP - floorf(cbRodaP);
+  mw = 28.0f + 14.0f * 4.0f * fr * (1.0f - fr);
+  { float pe = cbEntra(150.0f, 360.0f);
+    gfx_cor((GfxRect){ (1.0f - pe) * 28.0f + CB_TRILHO_DIR - mw, yAt + (CB_TRILHO_LIN - 4.0f) * 0.5f, mw, 4.0f }, 0.5f,
+            GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG) * a * pe); }
+  // Setas: so com o trilho aberto; a do sentido da tecla da um toque de ate 4 px.
+  toque = anim_clamp(cbRodaPV, -4.0f, 4.0f);
+  sx = CB_TRILHO_DIR - 1.0f - CB_SETA;
+  { float aS = GFX_TOK_A(NV_C_GLASS_FG_62) * a * anim_suave(oA * 2.0f - 1.0f);
+    float yJ = yAt - (cbRodaP - cbRodaJ) * CB_TRILHO_LIN * g;   // topo da janela
+    if (aS * sE > 0.002f)
+      gfx_icone((GfxRect){ sx, yJ - CB_TRILHO_SETA_H + fminf(toque, 0.0f), CB_SETA, CB_SETA }, "aj_chevron-up",
+                GFX_TOK_RGB(NV_C_GLASS_FG_62), aS * sE);
+    if (aS * sD > 0.002f)
+      gfx_icone((GfxRect){ sx, yJ + (float)CB_JANELA * CB_TRILHO_LIN * g + 4.0f + fmaxf(toque, 0.0f), CB_SETA, CB_SETA },
+                "aj_chevron-down", GFX_TOK_RGB(NV_C_GLASS_FG_62), aS * sD);
   }
 }
 
@@ -3071,17 +3095,27 @@ static void cbDesenhar(int s) {
   if (cbSaida > 0.0f && cbDe > 0 && cbDe <= cbN && cbLista[cbDe] != s) {
     float dy = cbDescer(cbLista[cbDe]);
     cbSaida = anim_rampa(cbSaida, 0.0f, dt, NV_MOTION_EXIT_MS);
+    // M-20: o que sai segue o sentido da tecla ($motion-enter-dy).
+    dy -= (float)cbDir * (float)NV_MOTION_ENTER_DY * (1.0f - cbSaida);
     if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
     // Uma troca rapida nao pode fazer a nota saltar para o valor final nem
     // revelar barras que ainda nao haviam entrado.
     cbConteudo(cbLista[cbDe], a * cbSaida, cbRelogioSaida);
     if (dy != 0.0f) gfx_sem_transformar();
+    cbChegaT = 0.0f;
   } else {
+    float chega = 1.0f;
     cbSaida = 0.0f;
     cbRelogio += dt;
     float dy = cbDescer(s);   // Sobre e Ficha: o pe do bloco em CB_PE_Y
+    // M-20: o novo entra pelo lado de onde a tecla o traz e assenta.
+    if (cbChegaT < CB_CHEGA_S && !anim_politica_reduzida) {
+      cbChegaT += dt;
+      chega = anim_saida(cbChegaT / CB_CHEGA_S);
+      dy += (float)cbDir * 2.0f * (float)NV_MOTION_ENTER_DY * (1.0f - chega);
+    }
     if (dx != 0.0f || dy != 0.0f) gfx_transformar(0, 0, 1, dx, dy);   // sacode na horizontal (borda de ← →)
-    cbConteudo(s, a, cbRelogio);
+    cbConteudo(s, a * anim_clamp(chega * 1.6f, 0, 1), cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
   }
   cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
@@ -3098,10 +3132,12 @@ static void cbIrPara(int pos) {
   cbVoltaSecPendente = -2;
   cbTrFechar();
   cbTrTempo = 0.0f; cbTrTentou = 0;
+  cbDir = pos > cbAt ? 1 : -1;
   cbDe = cbAt;
   cbAt = pos;
   cbSaida = cbDe > 0 ? 1.0f : 0.0f;
   cbRelogioSaida = cbRelogio;
+  cbChegaT = cbDe > 0 ? 0.0f : 9.0f;   // vindo do hero vale a montagem da M-18
   cbRelogio = 0.0f;
   cbEpNaTemp = 0;
   cbUltTecla = SDL_GetTicks();
