@@ -412,13 +412,19 @@ static void vm_chk(const char *vm,const char *o,float ms,float obtido,VmCurva c,
 }
 static void vm_quadro(SDL_Window *w){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
 static void vm_assenta(SDL_Window *w,int n){for(int f=0;f<n;f++)vm_quadro(w);}
-/* Largura do preenchimento claro da barra de progresso do poster (VM11). */
+/* VM11 mede a cor do perfil no framebuffer antes da troca de buffers. */
 static float vm_barra(GfxRect m){
+  unsigned cor=v21k_acento(1);
+  int r=cor>>24,g=(cor>>16)&255,b=(cor>>8)&255;
   int x0=(int)m.x+10,x1=(int)(m.x+m.w)-10,best=0;
   for(int y=(int)m.y+300;y<=(int)m.y+312;y++){
     unsigned char px[4*400];int n=x1-x0;if(n>400)n=400;
     glReadPixels(x0,1080-1-y,n,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
-    int run=0;for(int i=0;i<n;i++){if(px[4*i]>200&&px[4*i+1]>200&&px[4*i+2]>200)run=i+1;else if(run)break;}
+    int run=0;
+    for(int i=0;i<n;i++){
+      if(abs(px[4*i]-r)<24&&abs(px[4*i+1]-g)<24&&abs(px[4*i+2]-b)<24)run=i+1;
+      else if(run||i>=4)break;
+    }
     if(run>best)best=run;
   }
   return (float)best;
@@ -519,7 +525,8 @@ static void vm_tab(SDL_Window *w,const char *dir){
   {filme_progresso(&inventory[0],.30*102*60,102*60);
    vm_base("vod-filmes",VOD_ITEM);int p=pos_nome("O Poço 720p"),q=pos_nome("Rua sem Saída 4K");
    focus=VOD_ITEM+q;vod_return_focus=focus;vod_hero=q;vm_assenta(w,40);
-   GfxRect mr=vm_rect(VOD_ITEM+p);float antes=vm_barra(mr),trilha=mr.w-20;
+   quadro();GfxRect mr=vm_rect(VOD_ITEM+p);float antes=vm_barra(mr),trilha=mr.w-20;
+   SDL_GL_SwapWindow(w);
    filme_progresso(&inventory[0],.55*102*60,102*60);quadro();float depois=vm_barra(mr);SDL_GL_SwapWindow(w);
    printf("[VM11] barra %.0f px (%.2f) -> 1o quadro %.0f px (%.2f), trilha %.0f\n",antes,antes/trilha,depois,depois/trilha,trilha);
    vm_n+=2;if(fabsf(antes/trilha-.30f)>.03f)vm_fora++;if(fabsf(depois/trilha-.55f)>.03f)vm_fora++;}
@@ -528,13 +535,16 @@ static void vm_tab(SDL_Window *w,const char *dir){
   g5ui_open("grade");vm_assenta(w,30);gv_zone=5;focus=1103;vm_assenta(w,4);
   activate(1103);vm_carimbo();
   if(strcmp(screen,"vod-filmes")||nav!=3){printf("[VM5] activate(1103): screen=%s nav=%d FORA\n",screen,nav);vm_n++;vm_fora++;}
-  {int desceu=0;
-   for(int f=0;f<24;f++){quadro();float t=vm_real();if(!f){vm_n++;if(!v21_vm5_ida()){vm_fora++;printf("[VM5] ida nao comecou FORA\n");}else printf("[VM5] ida no 1o quadro (t0-input %d ms)\n",(int)(v21_vm5.t0-vm_t0));}
+  {int desceu=0,pediu=0;
+   for(int f=0;f<24;f++){
+     /* Amostrar antes de desenhar: o relógio pode cruzar 0,5 durante o render. */
+     int liberado=f>0&&!v21_vm5_segura_input(); /* VM5 inicia no primeiro desenho. */
+     quadro();float t=vm_real();if(!f){vm_n++;if(!v21_vm5_ida()){vm_fora++;printf("[VM5] ida nao comecou FORA\n");}else printf("[VM5] ida no 1o quadro (t0-input %d ms)\n",(int)(v21_vm5.t0-vm_t0));}
      vm_chk("VM5",red?"ida-sai(reduzido)":"ida-sai",t,v21_vm5_ativo_sai(),vmc_sai120,0,1,.05f);
      vm_chk("VM5",red?"ida-entra(reduzido)":"ida-entra",t,v21_vm5_ativo_entra(),red?vmc_lin120:vmc_entra5,0,1,.05f);
      vm_chk("VM5",red?"ida-cena(reduzido)":"ida-cena",t,v21_vm5_ativo_cena(),red?vmc_um:vmc_lin200,0,1,.05f);
-     if(!desceu&&v21_vm5.ativo&&v21_vm5_entra()<.45f){tecla(SDLK_DOWN,0);vm_n++;if(nav!=3){vm_fora++;printf("[VM5] ↓ antes de alfa .5 FORA\n");}else printf("[VM5] ↓ com fileiras a %.2f: segurado\n",v21_vm5_entra());}
-     if(!desceu&&(!v21_vm5.ativo||v21_vm5_entra()>=.5f)){tecla(SDLK_DOWN,0);desceu=1;vm_n++;if(nav>=0||focus!=VOD_ITEM){vm_fora++;printf("[VM5] ↓ FORA nav=%d foco=%d\n",nav,focus);}else printf("[VM5] ↓ a %.0fms entra no 1o cartao\n",t);}
+     if(!pediu&&v21_vm5.ativo&&v21_vm5_entra()<.45f){tecla(SDLK_DOWN,0);pediu=1;vm_n++;if(nav!=3){vm_fora++;printf("[VM5] ↓ antes de alfa .5 FORA\n");}else printf("[VM5] ↓ com fileiras a %.2f: segurado\n",v21_vm5_entra());}
+     if(!desceu&&liberado){if(!pediu)tecla(SDLK_DOWN,0);desceu=1;vm_n++;if(nav>=0||focus!=VOD_ITEM){vm_fora++;printf("[VM5] ↓ FORA nav=%d foco=%d\n",nav,focus);}else printf("[VM5] ↓ a %.0fms entra no 1o cartao\n",t);}
      if(f==2){snprintf(n,sizeof n,"VM5-%s-ida-sai",m);salvar(dir,n);}
      SDL_GL_SwapWindow(w);SDL_Delay(8);}}
   vm_assenta(w,20);nav=0;activate(1100);vm_carimbo();
@@ -629,6 +639,11 @@ int main(int argc,char **argv){
   serie_fixture();
   prog_definir_relogio(shot_prog_relogio);
 
+  /* O ensaio de movimento usa o catálogo inicial, antes de Kids e das séries. */
+  if(getenv("NUVIO_SHOT_VMTAB")){
+    vm_tab(w,dir);
+    goto encerrar;
+  }
   if(tem(&V01)){
     base("vod-filmes",VOD_ITEM+2);captura(w,dir,spec_de(&V01));
     /* V-01: o heroi e o do foco e a capsula nao tem foco. */
@@ -877,7 +892,7 @@ int main(int argc,char **argv){
     assert(!stream_folha_aberta()&&!stream_folha_vod_ativa());
     com_folha=0;shot_agora=salvo;
   }
-  if(getenv("NUVIO_SHOT_VMTAB"))vm_tab(w,dir);
+encerrar:
   tex_encerrar();txt_encerrar();gfx_encerrar();SDL_DestroyWindow(w);SDL_Quit();
   return 0;
 }

@@ -679,20 +679,23 @@ static void gd_nome_filtro(int i,char *s,size_t n){
 }
 static int gd_filtros_visiveis;
 static void gd_categorias(GfxRect d){
-  int n=3+gv_cats,cols=GD_COL_CATEGORIAS;
+  /* Recentes é um filtro da faixa, não uma categoria da grade expandida. */
+  int n=2+gv_cats,cols=GD_COL_CATEGORIAS;
   int linha=(focus-GD_ID_CATEGORIA)/cols;
   int de=linha<GD_LIN_CATEGORIAS?0:(linha-GD_LIN_CATEGORIAS+1)*cols;
   float w=(d.w-2*GD_PAD-12*(cols-1))/cols;
   char rot[128];snprintf(rot,sizeof rot,"%s  %d",i18n("Todas as categorias"),n);
   gd_tx(GD_BODYL,rot,NV_C_EO_TEXT,d.x+GD_PAD,d.y+82,d.w-2*GD_PAD);
+  if(de+cols*GD_LIN_CATEGORIAS<n)
+    gd_icone("aj_chevron-down",d.x+d.w*.5f-10,d.y+d.h-44,20,NV_C_GLASS_FG_88);
   for(int j=0;j<cols*GD_LIN_CATEGORIAS&&j+de<n;j++){
     int i=j+de,id=GD_ID_CATEGORIA+i;
     GfxRect r={d.x+GD_PAD+(j%cols)*(w+12),d.y+142+(j/cols)*68,w,60};
     int f=focus==id&&!gv_overlay();
     if(f)gd_papel_foco(r,NV_R_TILE,1);
     else gd_cor(r,NV_R_TILE,ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP,1);
-    gd_nome_filtro(i,rot,sizeof rot);
-    gd_tx(GD_BODYL,rot,f?gd_tinta_foco():NV_C_EO_TEXT,r.x+16,r.y+16,w-32);
+    gd_nome_filtro(i<2?i:i+1,rot,sizeof rot);
+    gd_tx(GD_BODYL,rot,f?NV_C_FOCUS_ROW_INK:NV_C_EO_TEXT,r.x+16,r.y+16,w-32);
     gd_alvo(id,r.x,r.y,w,r.h);
   }
 }
@@ -1158,7 +1161,7 @@ static void gd_lado(void){
 static void gd_pagina(int folha_fechando){
   /* T4: heroi usa f05_t4_heroi_alfa(B(p)) no normal e fade 120 ms no reduzido;
    * a dock permanece em opacidade 1.0 no movimento reduzido (G-02). */
-  if(!gd_vazio())gd_heroi(gd_heroi_alfa());
+  if(!gd_vazio()&&gv_zone!=9)gd_heroi(gd_heroi_alfa());
   float alfa=gd_doca_opcoes.alfa;
   if(gd_doca_t5_oculta_visual()){
     float k=(float)f05_ilha_caixa_frac(&gd_ilha_est);

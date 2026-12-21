@@ -115,7 +115,7 @@ static int fk_ngr;
 static char fk_dvr_dir[512] = "/tmp";
 
 static int fk_dvr_suportado(char *motivo, size_t n) {
-  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Indisponível nesta TV");
+  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Esta TV não permite gravar em segundo plano.");
   return fk_dvr_sup;
 }
 static int fk_dvr_listar_agendados(DvrAgendamento *out, int max) {
@@ -1338,6 +1338,7 @@ int main(int argc, char **argv) {
     shot_extras = 0;
     semear_multiview(2);
     mv_disp[1] = mvctl.slot[1].estado = G5_MV_SEM_DECODER;
+    mv_items[1].poster[0] = 0;
     focus = 1;
     captura_guia(w, dir, "M-04", 35);
     assert(mode == 2 && focus == 1 && mv_disp[1] == G5_MV_SEM_DECODER);
@@ -1508,7 +1509,7 @@ int main(int argc, char **argv) {
     gv_event(SDLK_ESCAPE, 0);
     gs_definir_sem_spoiler(0);
   }
-  if (quer("C-01") || quer("C-02") || quer("C-03") || quer("C-04") || quer("C-05")) {
+  if (quer("C-01")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
     for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
@@ -1516,12 +1517,21 @@ int main(int argc, char **argv) {
     gv_event(SDLK_RETURN, 0);
     for (int s = 0; s < 6; s++) gs_watch_step();
     for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
-    if (quer("C-01")) captura_guia(w, dir, "C-01", 15);
-    if (quer("C-02") || quer("C-03") || quer("C-04") || quer("C-05")) {
-      focus = 2094; /* Expande T1 -> Sela */
+    captura_guia(w, dir, "C-01", 15);
+  }
+  if (quer("C-02") || quer("C-03") || quer("C-04") || quer("C-05")) {
+      semear_esportes();
+      g5ui_open("esportes-ligas");
+      for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+      assert(gs_agenda_n > 0);
+      focus = 3000;
       gv_event(SDLK_RETURN, 0);
-      for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
-      gv_event(SDLK_DOWN, 0);  /* Resumo (2090) */
+      assert(gs_mc_fase == GS_MC_T0B && focus == 2090);
+      for (int f = 0; f < 65; f++) {
+        quadro_guia();
+        assert(focus == 2090);
+        SDL_GL_SwapWindow(w); SDL_Delay(10);
+      }
       const char *codes[] = {"C-02", "C-03", "C-04", "C-05"};
       for (int tab = 0; tab < 4; tab++) {
         if (tab) gv_event(SDLK_RIGHT, 0);
@@ -1532,7 +1542,6 @@ int main(int argc, char **argv) {
         captura_guia(w, dir, codes[tab], 20);
         if (tab == 1) gv_event(SDLK_UP, 0);
       }
-    }
   }
   if (quer("C-07")) {
     semear_esportes();

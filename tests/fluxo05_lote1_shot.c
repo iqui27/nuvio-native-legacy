@@ -73,7 +73,7 @@ static void captura(SDL_Window *w,const char *dir,const char *nome){
 typedef struct{const char *id,*nome;int cat,fav,num;const char *p[3];}Fx;
 static const Fx FX[]={
   {"c101","HBO HD 4K",0,1,101,{"The Last of Us","Dune: Prophecy","The Batman"}},
-  {"c102","Sky Sports HD",1,1,102,{"Friday football","Post-match","F1 Paddock live"}},
+  {"c102","Sky Sports HD",1,1,102,{"Everton × Sevilla FC","Pós-jogo ao vivo","F1 Paddock live"}},
   {"c103","BBC One HD",2,1,103,{"Severance","BBC News at Ten","The Graham Norton Show"}},
   {"c104","TNT Sports HD",1,1,104,{"Champions League tonight","Rugby Premiership","Boxing night live"}},
   {"c105","Globo HD",4,0,105,{"Jornal Nacional","Novela das nove","Futebol na Globo"}},
@@ -81,10 +81,10 @@ static const Fx FX[]={
   {"c107","CNN Brasil HD",2,0,107,{"CNN Prime Time","Jornal da CNN","CNN Noite"}},
   {"c108","Record HD",4,0,108,{"Jornal da Record","Reality ao vivo","Câmera Record"}},
 };
-static const char *CATS[]={"Esportes","Notícias","Filmes","Infantil","TV Aberta"};
-static int CAT_N[]={6,4,5,3,6};
+static const char *CATS[]={"Filmes","Esportes","Notícias","Infantil","TV Aberta"};
+static int CAT_N[]={5,6,4,3,6};
 static int fx_n;
-static char fx_ids[24][16],fx_nomes[24][40];
+static char fx_ids[160][16],fx_nomes[160][40];
 
 static void semear(int com_epg,int tres_fontes){
   /* Grade 21:00-22:05-23:00-00:00 (UTC), mais canais EPG para as sugestoes. */
@@ -107,10 +107,10 @@ static void semear(int com_epg,int tres_fontes){
   epg_xml_processar(xml);free(xml);
 
   nCats=5;
-  if(!cats)cats=calloc(8,sizeof*cats);
-  if(!canais)canais=calloc(32,sizeof*canais);
-  if(!catIni)catIni=calloc(8,sizeof*catIni);
-  if(!catN)catN=calloc(8,sizeof*catN);
+  if(!cats)cats=calloc(52,sizeof*cats);
+  if(!canais)canais=calloc(160,sizeof*canais);
+  if(!catIni)catIni=calloc(52,sizeof*catIni);
+  if(!catN)catN=calloc(52,sizeof*catN);
   assert(cats&&canais&&catIni&&catN);
   /* 24 canais: os 8 da prancha e 16 de enchimento, nas 5 categorias. */
   int porCat[5]={0};fx_n=0;
@@ -225,11 +225,29 @@ int main(int argc,char **argv){
     assert(!strcmp(gv_grupo,"Esportes")&&i+3<gd_filtros_visiveis&&gv_match>0);
   }
   if(quer("bYHiZ")){
+    static const char *extras[]={"Documentários","Séries","Música","Religiosos","Culinária","Variedades","Desenhos","Animes","Reality","Novelas","Comédia","Ação","Terror","Clássicos","Natureza","Ciência","História","Viagem","Moda","Saúde","Economia","Política","Regionais SP","Regionais RJ","Regionais MG","Regionais Sul","Regionais NE","Portugal","Espanha","Itália","França","Alemanha","Reino Unido","EUA","Argentina","México","Japão","Coreia","Canadá","Chile","Brasil","Índia","Austrália","Suíça","Áustria"};
+    for(unsigned k=0;k<sizeof extras/sizeof *extras;k++){
+      int cat=nCats++;
+      cats[cat]=(GCat){extras[k],0,cat};catIni[cat]=nCanais;catN[cat]=3;
+      for(int j=0;j<3;j++){
+        int i=nCanais++;
+        snprintf(fx_ids[i],sizeof fx_ids[i],"c%d",101+i);
+        snprintf(fx_nomes[i],sizeof fx_nomes[i],"%s %d",extras[k],j+1);
+        canais[i]=canais[7];canais[i].cat=cat;canais[i].numero=101+i;
+        canais[i].id=fx_ids[i];canais[i].nome=fx_nomes[i];
+      }
+    }
     base("grade");gv_zone=1;gv_pin=0;
-    gv_event(SDLK_LEFT,0);gv_event(SDLK_RETURN,0);gv_event(SDLK_DOWN,0);
+    gv_event(SDLK_LEFT,0);gv_event(SDLK_RETURN,0);
+    for(int j=0;j<2;j++)gv_event(SDLK_DOWN,0);
+    for(int j=0;j<4;j++)gv_event(SDLK_RIGHT,0);
     captura(w,dir,"bYHiZ");
-    assert(gv_zone==9&&focus==GD_ID_CATEGORIA+5);
+    assert(gv_zone==9&&focus==GD_ID_CATEGORIA+14&&gv_cats==50);
+    assert(!strcmp(gv_cat[12],"Animes"));
+    for(int j=0;j<10;j++)gv_event(SDLK_DOWN,0);
+    assert(focus==GD_ID_CATEGORIA+51);
     gv_event(SDLK_ESCAPE,0);assert(gv_zone==8&&focus==GD_ID_TODAS);
+    semear(1,0);
   }
   if(quer("wA7Od")){base("cartoes");gv_zone=6;gd_cart_lado=0;gv_card=2;captura(w,dir,"wA7Od");}
   if(quer("R5FjPw")){base("grade");abre("canal-opcoes",1923);captura(w,dir,"R5FjPw");}
@@ -307,7 +325,7 @@ int main(int argc,char **argv){
     }
   }
   /* Lote 6 · G-04 (jI4gr): Opcoes do Guia com a dock escondida, foco no chip
-   * «Favoritos» e «Ao vivo» selecionado. */
+   * «Ao vivo» selecionado. */
   if(quer("jI4gr")){base("grade");abre("opcoes",5100);captura(w,dir,"jI4gr");assert(focus==5100);}
   /* VM6 (A698H) e VM16 (OJeZm), quadro a quadro, contra o contrato jKYPb na
    * tolerancia de 07/12 (tempo ±33 ms, alfa ±0,05, posicao ±2 px).

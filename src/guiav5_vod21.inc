@@ -1896,12 +1896,13 @@ static void v21_catalogo_estado(const V21EstadoCat *s,float esq){
       titulo=i18n("Filmes e séries para crianças");
       apoio=i18n("A pessoa adulta responsável escolhe os títulos deste perfil.");
     }else if(v21_tem_canais_vivo()){
-      titulo=i18n("Só TV ao vivo");
+      titulo=i18n("Só TV ao vivo nesta fonte");
       apoio=i18n("Volte à Grade para assistir aos canais ou adicione outra fonte.");
     }
     if(titulo){
-      v21_tx(48,700,titulo,NV_C_TEXT_PRIMARY,v21_x0,V21_HEROI_Y,V21_HEROI_W);
-      v21_tx(21,500,apoio,NV_C_GLASS_FG_88,v21_x0,V21_HEROI_Y+74,V21_HEROI_W);
+      float largura=NV_TELA_W-V21_M-v21_x0;
+      v21_tx(58,700,titulo,NV_C_TEXT_PRIMARY,v21_x0,V21_HEROI_Y,largura);
+      v21_tx(21,500,apoio,NV_C_GLASS_FG_88,v21_x0,V21_HEROI_Y+74,largura);
     }
   }
   int series=!strcmp(screen,"vod-series");

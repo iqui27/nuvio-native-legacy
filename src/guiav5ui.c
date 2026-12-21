@@ -3348,6 +3348,9 @@ static void gv_screen(void){
     gv_sem_veu=0;
   }
   if((ov||!gd_doca_opcoes_sem_input())&&strcmp(screen,"ajustes")&&gv_lista()&&!gv_side_open&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus)ok=1;
+    /* T0b abre pela agenda. Antes de a aba aceitar input, ela ainda não
+     * está em next_focus. Preservar o destino em vez de focar Voltar. */
+    if(!strcmp(screen,"esportes-evento")&&gs_mc_fase==GS_MC_T0B&&focus==2090+gs_tab&&!gs_evento_abas_ativas())ok=1;
     if(!ok){int sp=gv_sports(),alvo=next_focus[0];
       if(sp||(!gv_total_n&&!ov)){int achou=0;for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){alvo=next_focus[i];achou=1;break;}
         /* Guia vazio no 1o quadro: o corpo (Lista M3U...) ainda nao se
@@ -3561,9 +3564,10 @@ static void gv_numero_confirmar(void){
   if(achou){gv_snap_force=1;gv_snapshot();}
 }
 static int gv_activate(void){
-  if(!gv_overlay()&&!gv_sports()&&(gv_zone==8||gv_zone==9)){
+  if(!gv_overlay()&&!gv_sports()&&gv_total_n&&(gv_zone==8||gv_zone==9)){
     if(focus==GD_ID_TODAS){gv_zone=9;focus=GD_ID_CATEGORIA;return 1;}
     int i=focus-(gv_zone==9?GD_ID_CATEGORIA:GD_ID_FILTRO);
+    if(gv_zone==9&&i>=2)i++;
     if(i>=0&&i<3+gv_cats){
       focus=-1;
       gv_filtrar(gd_grupo_filtro(i),gv_cartoes()?"cartoes":"grade");
@@ -3918,7 +3922,7 @@ static void gv_point_focus(int id){
   if(gv_overlay()||gv_sports())return;
   if(id>=1100&&id<=1107)gv_zone=5;
   else if(id>=GD_ID_FILTRO&&id<=GD_ID_TODAS)gv_zone=8;
-  else if(id>=GD_ID_CATEGORIA&&id<GD_ID_CATEGORIA+3+gv_cats)gv_zone=9;
+  else if(id>=GD_ID_CATEGORIA&&id<GD_ID_CATEGORIA+2+gv_cats)gv_zone=9;
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
   else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
@@ -3932,7 +3936,7 @@ static int gv_event(SDL_Keycode k,int repeat){
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
   int back=k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE;
   if(back&&repeat)return 1;   /* repeticao nunca dispara exclusoes ou fechamentos em serie */
-  if(!gv_overlay()&&!gv_sports()&&!gv_side_open&&(gv_zone==8||gv_zone==9)){
+  if(!gv_overlay()&&!gv_sports()&&!gv_side_open&&gv_total_n&&(gv_zone==8||gv_zone==9)){
     if(back){
       gv_consumir_keyup=k;
       if(gv_zone==9){gv_zone=8;focus=GD_ID_TODAS;}
@@ -3941,7 +3945,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     if(ok)return repeat?1:gv_activate();
     if(gv_zone==9){
-      int i=focus-GD_ID_CATEGORIA,n=3+gv_cats,c=GD_COL_CATEGORIAS;
+      int i=focus-GD_ID_CATEGORIA,n=2+gv_cats,c=GD_COL_CATEGORIAS;
       if(i<0||i>=n)i=0;
       if(k==SDLK_LEFT&&i%c)i--;
       if(k==SDLK_RIGHT&&i%c<c-1&&i+1<n)i++;
