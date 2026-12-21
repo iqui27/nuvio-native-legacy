@@ -130,7 +130,7 @@ static char gv_ed_canal_id[80];
 static int gd_erro_faixa_visto, gd_doca_opcoes_ret_ativo;
 typedef struct{
   int ativo;
-  char pagina[48], canal_id[80], grupo[64], fonte[LTV_CHAVE];
+  char pagina[48], canal_id[80], grupo[64], fonte[LTV_CHAVE], categoria[64];
   int zona, lin, pin, card, cart_lado, cart_lin, focus_id, tdesl;
   time_t tfoc;
 } G5FocoId;
@@ -3183,6 +3183,12 @@ static void gv_salvar_foco_id(G5FocoId *dst){
   dst->zona=gv_zone;dst->lin=gv_lin;dst->pin=gv_pin;dst->card=gv_card;
   dst->cart_lado=gd_cart_lado;dst->cart_lin=gd_cart_lin;dst->focus_id=focus;
   dst->tdesl=gv_tdesl;dst->tfoc=gv_tfoc;
+  if(gv_zone==8||gv_zone==9){
+    int primeiro=gv_zone==8?GD_ID_FILTRO+3:GD_ID_CATEGORIA+2;
+    int i=focus-primeiro;
+    if(i>=0&&i<gv_cats)snprintf(dst->categoria,sizeof dst->categoria,"%s",gv_cat[i]);
+    return;
+  }
   GVCh *c=gv_canal_focado();
   if(c)snprintf(dst->canal_id,sizeof dst->canal_id,"%s",c->id);
 }
@@ -3191,6 +3197,17 @@ static void gv_restaurar_foco_id(const G5FocoId *src){
   if(gv_snap_force||!gv_n)gv_snapshot();
   if(!gv_total_n){gv_zone=5;focus=1700;return;}
   int z=src->zona;
+  if(z==8||z==9){
+    gv_zone=z;
+    int primeiro=z==8?GD_ID_FILTRO+3:GD_ID_CATEGORIA+2;
+    focus=src->focus_id;
+    if(focus<primeiro || (z==8&&focus==GD_ID_TODAS))return;
+    focus=z==8?GD_ID_TODAS:GD_ID_CATEGORIA;
+    for(int i=0;i<gv_cats;i++){
+      if(!strcmp(src->categoria,gv_cat[i])){focus=primeiro+i;break;}
+    }
+    return;
+  }
   if(z==0){
     if(gv_match<1){gv_zone=gv_zona_ok(1)?1:5;focus=gv_zone==5?1105:-1;return;}
     int pos=gv_achar_canal_pos(src->canal_id);
