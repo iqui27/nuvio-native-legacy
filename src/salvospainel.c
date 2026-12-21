@@ -1981,6 +1981,12 @@ static const char *abasArquivo(void) {
 /* D1-01 (rodada 21): a abertura e na ULTIMA aba usada, nao na primeira da
    faixa. Gravada na mesma folha das abas, por perfil; -1 = nunca usada. */
 static int abaUltima = -1;
+// Avisos so marca lido quem foi VISTO: a troca para fora da aba (e o fechar)
+// exigem ao menos um quadro renderizado com ela ativa. Aberturas com destino
+// (atalho de amigos do titulo, ir_aba) passam pela aba lembrada sem nenhum
+// quadro — sem este portao, a passagem marcava tudo como lido sem mostrar,
+// e a ilha derrubava o cartao de estreia ainda nao lida.
+static int avisosVisto;
 static void abasPadrao(void) {
   static const int PADRAO[SP_ABA_N] = {
     SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA, SP_ABA_SENSE
@@ -2453,8 +2459,9 @@ static void trocaIniciar(int dir) {
 static void trocarAba(int nova) {
   if (!temAbas() || nova == aba) return;
   trocaIniciar(posNaFaixa(nova) >= posNaFaixa(aba) ? 1 : -1);
-  if (aba == SP_ABA_AVISOS) avisos_marcar_lidos();
+  if (aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   aba = nova;
+  if (nova == SP_ABA_AVISOS) avisosVisto = 0;   // a visita nova so conta lida depois de renderizar
   /* D1-01: lembra a ultima aba usada; a proxima abertura volta nela. */
   if (nova != abaUltima) { abaUltima = nova; abasGravar(); }
   foco = SP_FOCO_ABAS;
@@ -2942,7 +2949,7 @@ void spainel_abrir(void) {
 
 void spainel_fechar(void) {
   int red = ajustes_animacoes_reduzidas();
-  if (aberto && aba == SP_ABA_AVISOS) avisos_marcar_lidos();
+  if (aberto && aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   maisFecharImediato();
   pop = POP_NADA;
   aberto = 0;
@@ -6879,6 +6886,15 @@ void spainel_desenhar(Uint32 agora) {
 }
 static void spainel_desenharCorpo_(Uint32 agora) {
   desenharPainel(agora);
+  /* Visto de verdade: o alfa do CONTEUDO, nao da entrada — na abertura pela
+     ilha (deIlha) a lista fica totalmente transparente ate entrada 0,45, e um
+     quadro nada visivel nao pode contar como lido. */
+  { float aCont = entrada;
+    if (deIlha) {
+      aCont = morfSense ? (entrada - .14f) / .83f : (entrada - 0.45f) / 0.55f;
+      aCont = aCont < 0.0f ? 0.0f : aCont > 1.0f ? 1.0f : aCont;
+    }
+    if (aberto && aba == SP_ABA_AVISOS && aCont >= 0.5f) avisosVisto = 1; }
   if (entrada < 0.002f) return;
   // POR CIMA DE TUDO DO PAINEL: menu Mais interno, escolha aberta e teclado.
   desenhaMais(entrada);
