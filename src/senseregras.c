@@ -44,7 +44,7 @@ static const char *srTr(const char *s) {
 }
 
 static pthread_mutex_t srMx = PTHREAD_MUTEX_INITIALIZER;
-static atomic_uint     srTmpSeq = ATOMIC_VAR_INIT(0);
+static atomic_uint     srTmpSeq = 0;
 static struct {
   int         cachePerfil;
   int         carregado;
