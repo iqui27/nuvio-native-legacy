@@ -202,6 +202,47 @@ int main(void) {
     }
     corviva_acento(&a[0], &a[1], &a[2]);
     ok(corviva_retargets() == r0 && igual3(a, azul.acento, 0.002f), "detalhe ganha da home no mesmo quadro"); }
+  // Uma troca entre familia clara e profunda passa por uma faixa em que as
+  // duas tintas ficam abaixo de 4,5:1. O acento corrente precisa continuar
+  // seguro em cada quadro, e nao apenas nos dois extremos.
+  { CorvivaPaleta claro = {0}, profundo = {0};
+    const float amarelo[3] = { 1.0f, 0.90f, 0.10f }, magenta[3] = { 1.0f, 0.10f, 0.60f };
+    float a[3], branco[3] = {1, 1, 1}, escuro[3] = {0x12 / 255.0f, 0x13 / 255.0f, 0x16 / 255.0f};
+    CorvivaTokens tk;
+    int i, seguro = 1;
+    claro.ok = profundo.ok = 1;
+    corviva_da_arte(amarelo, claro.acento);
+    corviva_da_arte(magenta, profundo.acento);
+    for (i = 0; i < 3; i++) {
+      memcpy(claro.grad[i], claro.acento, sizeof claro.acento);
+      memcpy(profundo.grad[i], profundo.acento, sizeof profundo.acento);
+    }
+    for (i = 0; i < 4; i++) {
+      memcpy(claro.regiao[i], claro.acento, sizeof claro.acento);
+      memcpy(profundo.regiao[i], profundo.acento, sizeof profundo.acento);
+    }
+    corviva_zerar();
+    corviva_anotar("arte/claro", &claro);
+    corviva_anotar("arte/profundo", &profundo);
+    quadros(20, 1 / 60.0f, CORVIVA_SIMPLES, 1, "arte/claro", CORVIVA_HOME);
+    for (i = 0; i < 60; i++) {
+      corviva_definir("arte/profundo", CORVIVA_HOME);
+      corviva_quadro(1 / 60.0f, CORVIVA_GRADIENTE, 0, 0);
+      corviva_acento(&a[0], &a[1], &a[2]);
+      if (fmaxf(corviva_contraste(a, branco), corviva_contraste(a, escuro)) < 4.5f) seguro = 0;
+      corviva_tokens(a, &tk);
+      { int k; for (k = 0; k < 3; k++)
+          if (corviva_contraste(nv_grad_viva[k], tk.tintaBranca ? branco : escuro) < 4.5f) seguro = 0; }
+    }
+    snprintf(m, sizeof m, "transicao claro/profundo: contraste minimo >= 4,5:1");
+    ok(seguro, m);
+  }
+  // A regressao acima usa banco proprio. Volta ao ultimo titulo esperado pelo
+  // fluxo principal antes dos testes de ausencia de arte.
+  corviva_zerar();
+  corviva_anotar("https://arte/azul", &azul);
+  corviva_anotar("https://arte/laranja", &laranja);
+  quadros(40, 1 / 60.0f, CORVIVA_SIMPLES, 1, "https://arte/azul", CORVIVA_HOME);
   // ninguem pede (Ajustes, guia): fica a ultima
   { float a[3]; quadros(120, 1 / 60.0f, CORVIVA_SIMPLES, 0, NULL, 0);
     corviva_acento(&a[0], &a[1], &a[2]);
