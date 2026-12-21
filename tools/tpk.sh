@@ -71,10 +71,10 @@ if [ "${NUVIO_TPK_CACHE_VOLUME:-}" = 1 ] && [ "$NUVIO_CTR" = docker ]; then
   [ -n "$TPK_CACHE_VOLUME" ] || TPK_CACHE_VOLUME=nuvio-tpk-cache
   docker volume create "$TPK_CACHE_VOLUME" >/dev/null
   tpk_cache_sync_in() {
-    docker run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/host:ro" -v "$TPK_CACHE_VOLUME:/w" "$TPK_IMAGE" sh -c 'cp -a /host/. /w/'
+    docker run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/host:ro" -v "$TPK_CACHE_VOLUME:/w" "$TPK_IMAGE" sh -c 'cp -R /host/. /w/'
   }
   tpk_cache_sync_out() {
-    docker run --rm --platform "$TPK_PLATFORM" -v "$TPK_CACHE_VOLUME:/w" -v "$CACHE:/host" "$TPK_IMAGE" sh -c 'cp -a /w/. /host/'
+    docker run --rm --platform "$TPK_PLATFORM" -v "$TPK_CACHE_VOLUME:/w" -v "$CACHE:/host" "$TPK_IMAGE" sh -c 'cp -R /w/. /host/'
   }
   TPK_CACHE_MOUNT="$TPK_CACHE_VOLUME:/w"
 fi
