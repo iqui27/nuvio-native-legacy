@@ -148,6 +148,9 @@ typedef struct {
   int escolhendoFilme;
   int mostrarConvite;
   int forcarQr;
+  int convCelAtivo;
+  uint64_t convCelDesde;
+  char convCelNome[F10_NAME_MAX];
   int conviteSobrePlayer;
   int arteFundoSolido;
   double artFadeLin;

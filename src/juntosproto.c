@@ -81,6 +81,7 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   m->on = bool_(o, f, "on");
   m->alc = bool_(o, f, "alc");
   m->cel = bool_(o, f, "cel");
+  m->celOn = m->cel && bool_(o, f, "celOn");
   m->infantil = bool_(o, f, "infantil") || bool_(o, f, "inf") ||
                 (js_int(o, f, "infantil", 0) != 0) ||
                 (js_int(o, f, "inf", 0) != 0);
@@ -196,7 +197,7 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
     m->tipo = JSM_CELULAR;
     js_texto(j, NULL, "codigo", m->k, sizeof m->k);
     {
-      double genVal = js_num(j, NULL, "gen", 0);
+      int genVal = js_int(j, NULL, "gen", 0);
       m->qrGen = genVal > 0 ? (unsigned)genVal : 0u;
     }
   }
@@ -258,7 +259,9 @@ int jsp_impressao(char *b, size_t n, const JsImpressao *i) {
                        jsp_esc(rot, sizeof rot, i->rotulo)), n);
 }
 
-int jsp_celular(char *b, size_t n, int chat) {
+int jsp_celular(char *b, size_t n, int chat, unsigned geracao) {
+  if (geracao)
+    return fim_(snprintf(b, n, "{\"t\":\"celular\",\"chat\":%d,\"gen\":%u}", chat ? 1 : 0, geracao), n);
   return fim_(snprintf(b, n, "{\"t\":\"celular\",\"chat\":%d}", chat ? 1 : 0), n);
 }
 

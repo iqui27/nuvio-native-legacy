@@ -90,7 +90,7 @@ static char g_codigo[16] = "482917";
 static char g_urlCel[256] = "";
 static Uint32 g_urlCelEm = 0;
 static unsigned g_qrGen = 1u;
-static int g_compOnline = 0;
+static int g_compOnline = 0, g_compFalhou, g_compOutroPerfil;
 static char g_compNome[64] = "Henrique";
 static char g_compId[64] = "cel-1";
 static int g_nSvAmigos = 0;
@@ -262,12 +262,15 @@ int companion_dispositivos(CompDispositivo *dst, int max) {
   snprintf(dst[0].celId, sizeof dst[0].celId, "%s", g_compId);
   snprintf(dst[0].nome, sizeof dst[0].nome, "%s", g_compNome);
   dst[0].online = 1;
+  dst[0].escopoCasa = !g_compOutroPerfil;
+  dst[0].perfilDono = 2;
   return 1;
 }
 int companion_chamar_celular(const char *celId, const char *alvo) {
   (void)celId; (void)alvo;
+  assert(!strcmp(alvo, COMP_MOTIVO_SALA));
   g_compChamarCalls++;
-  return 1;
+  return !g_compFalhou;
 }
 const JsMotor *juntos_motor(void) { return &g_motor; }
 int juntos_sou_anfitriao(void) { return g_souAnf; }
@@ -298,6 +301,8 @@ void juntos_pedir_celular(void) {
   g_urlCel[0] = '\0';
   g_urlCelEm = 0;
 }
+static int g_alvoPendente;
+const char *juntos_alvo_celular_nome(void) { return g_alvoPendente ? g_compNome : ""; }
 int juntos_pedir_celular_para(const char *celId, const char *celNome) {
   (void)celId; (void)celNome;
   g_pedirCelParaCalls++;
@@ -572,7 +577,7 @@ static void seed_lobby_2m(F10UiCtx *ctx) {
   g_reconectando = 0;
   g_conexaoCaiu = 0;
   g_reconEmVoo = 0;
-  g_compOnline = 0;
+  g_compOnline = g_compFalhou = g_compOutroPerfil = g_alvoPendente = 0;
   g_qrGen = 1u;
   snprintf(g_urlCel, sizeof g_urlCel, "https://nuvio.app/j/482917");
   g_urlCelEm = 1000u;
@@ -864,6 +869,55 @@ static void test_l06_l07_l08_convidar_e_qr_gen(void) {
   assert(has_text("Enviado para o celular de Henrique"));
   assert(has_text("Usar QR"));
   assert(g_clockCalls == 1);
+
+  /* Um telefone já ativo na sala não exige outro QR nem recebe convite duplicado. */
+  seed_lobby_2m(&ctx);
+  g_compOnline = 1;
+  g_motor.sala.m[0].cel = g_motor.sala.m[0].celOn = 1;
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 0 && g_pedirCelParaCalls == 0);
+  f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 1900u);
+  assert(has_text("Celular conectado") && has_text("Usar QR"));
+  g_motor.sala.m[0].celOn = 0;
+  f10_sala_atualizar(&ctx, &g_motor, 2000u, 0.1f);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+
+  /* Falha de envio, perfil diferente e ausência de resposta mantêm a via manual. */
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_compFalhou = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 1 && g_pedirCelParaCalls == 0);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_compOutroPerfil = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 0 && f10s_conv_modo(&ctx, 1500u) == 0);
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_alvoPendente = 1;
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 1900u);
+  assert(has_text("Esperando o celular") && !has_text("Enviado para o celular de Henrique"));
+  f10_sala_atualizar(&ctx, &g_motor, 11500u, 0.1f);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+
+  /* A confirmação deve acompanhar o ID do amigo mesmo se a lista mudar de ordem. */
+  seed_lobby_2m(&ctx);
+  f10s_carregar_amigos(&ctx);
+  ctx.amigos[0].marcado = 1;
+  SvAmigo primeiro = g_svAmigos[0];
+  g_svAmigos[0] = g_svAmigos[1];
+  g_svAmigos[1] = primeiro;
+  f10s_carregar_amigos(&ctx);
+  assert(!ctx.amigos[0].marcado && ctx.amigos[1].marcado);
+  assert(!strcmp(ctx.amigos[1].id, primeiro.id));
 
   /* L-06: sem Companion -> abre QR diretamente */
   seed_lobby_2m(&ctx);
@@ -1435,6 +1489,7 @@ static void reset_logs(void) {
 }
 
 #include "../src/streams.c"
+#include "f10_farol_stub.h"
 #undef streamfit_agora_ms
 
 /* Implementa os weak hooks de src/streams.c para validar o caminho weak (sem stream_folha_sala_h)! */

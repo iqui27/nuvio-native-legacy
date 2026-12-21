@@ -901,7 +901,27 @@ int main(void) {
   assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_busca\"") != NULL);
 
   /* 7. Watch Together bridge sends sala_bilhete on WS. */
-  assert(companion_enviar_bilhete_sala("SALA99", "771122") == 1);
+  int antesBilhete = mkWsAtual->txN;
+  mkPerfilAtivo = 1;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mkPerfilAtivo = 2;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", NULL));
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "outro"));
+  mkInfantil = 1;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mkInfantil = 0;
+  assert(mkWsAtual->txN == antesBilhete);
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":0}]}");
+  companion_atualizar(4900u);
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":1}]}");
+  companion_atualizar(4950u);
+  assert(companion_enviar_bilhete_sala("SALA99", "771122", "cel1") == 1);
+  mkPerfilAtivo = 0;
+  assert(mkWsAtual->txN > 0);
+  assert(strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"celId\":\"cel1\""));
 
   /* 8. Restart TV with companion-ativo.txt == "1" -> auto-connects WS! */
   companion_encerrar();
@@ -1211,7 +1231,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   snprintf(uiUltMotivo, sizeof uiUltMotivo, "%s", motivo ? motivo : "");
   return 1;
 }
-int companion_enviar_bilhete_sala(const char *s, const char *c) { (void)s; (void)c; return 1; }
+int companion_enviar_bilhete_sala(const char *s, const char *c, const char *id) { (void)s; (void)c; (void)id; return 1; }
 int companion_conectado_n(void) { return uiNDisps; }
 int companion_digitando_nome(char *dst, size_t n) { (void)dst; (void)n; return 0; }
 int companion_pegar_busca(char *dst, size_t n) { (void)dst; (void)n; return 0; }

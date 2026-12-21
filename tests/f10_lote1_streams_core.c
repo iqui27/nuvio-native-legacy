@@ -65,6 +65,15 @@ static void stubSalaDraw(float x, float y, float w, float a) {
 }
 
 #include "../src/streams.c"
+#include "f10_farol_stub.h"
+#ifdef __APPLE__
+float f10_streams_sala_bloco_h(void) { return 0.0f; }
+void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a) {
+  (void)x; (void)y; (void)w; (void)a;
+}
+void f10_streams_sala_retornar_foco(void) {}
+void juntosui_desenhar_relogio(float x, float y, float a) { (void)x; (void)y; (void)a; }
+#endif
 #undef streamfit_agora_ms
 
 // ---- Minimal subsystem stubs for headless streams.c ------------------------

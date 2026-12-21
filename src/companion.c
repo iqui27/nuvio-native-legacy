@@ -2170,19 +2170,24 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   }
 }
 
-int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {
+int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId) {
   char wsMsg[384];
   int ok = 0;
-  if (!G.iniciado || !salaId || !salaId[0] || !codigoCel || !codigoCel[0]) return 0;
+  if (!G.iniciado || !salaId || !salaId[0] || !codigoCel || !codigoCel[0] || !celId || !celId[0]) return 0;
+  int perfil = perfis_ativo();
+  if (perfil <= 0 || perfil_infantil_ativo() || perfis_precisa_escolher()) return 0;
 
   pthread_mutex_lock(&G.mtx);
-  if (!G.motor.restrito &&
-      comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, NULL, wsMsg, sizeof wsMsg)) {
-    if (G.ws && G.motor.wsAberto) {
-      ok = (dws_enviar(G.ws, wsMsg) == 0);
-    } else if (quer_canal_locked()) {
-      enfileirar_ws_out_locked(wsMsg);
-      ok = 1;
+  // O aparelho pode ter saído ou mudado de perfil enquanto a sala gerava o
+  // bilhete. A TV pode tentar de novo enquanto o convite ainda estiver ativo.
+  if (G.ws && G.motor.wsAberto && !G.motor.restrito) {
+    for (int i = 0; i < G.motor.nDisps; i++) {
+      const CompDispositivo *d = &G.motor.disps[i];
+      if (strcmp(d->celId, celId) || !d->online || d->pendente) continue;
+      if (!d->escopoCasa && d->perfilDono != perfil) break;
+      if (comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, celId, wsMsg, sizeof wsMsg))
+        ok = (dws_enviar(G.ws, wsMsg) == 0);
+      break;
     }
   }
   pthread_mutex_unlock(&G.mtx);

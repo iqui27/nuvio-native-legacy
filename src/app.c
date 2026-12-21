@@ -8683,6 +8683,8 @@ static unsigned compUltSalaGen = 0u;
 static char compPediuSalaNome[COMP_NOME_MAX];
 
 static void compPassoSala(Uint32 agora) {
+  static unsigned ultimaGeracaoQr;
+  static Uint32 ultimaTentativa;
   if (!juntos_ativo() || !juntos_id()[0]) {
     compPediuSala = 0;
     compUltSalaUrl[0] = '\0';
@@ -8713,36 +8715,26 @@ static void compPassoSala(Uint32 agora) {
     const char *sid = juntos_id();
     const char *chaveEnvio = (url && url[0]) ? url : bil;
     const char *alvoNome = juntos_alvo_celular_nome();
-    if (chaveEnvio && chaveEnvio[0] && sid && sid[0] && strcmp(chaveEnvio, compUltSalaUrl) != 0) {
+    if (alvoNome && alvoNome[0] && chaveEnvio && chaveEnvio[0] && sid && sid[0] &&
+        strcmp(chaveEnvio, compUltSalaUrl) != 0) {
+      // Aguarda o Companion voltar do push sem tentar enviar a cada quadro.
+      Uint32 emissao = juntos_url_celular_em();
+      if (emissao && (Uint32)(agora - emissao) >= 10000u) return;
+      if (ultimaGeracaoQr == juntos_qr_gen() && (Uint32)(agora - ultimaTentativa) < 500u) return;
+      ultimaGeracaoQr = juntos_qr_gen();
+      ultimaTentativa = agora;
       const char *cod = (bil && bil[0]) ? bil : NULL;
       if (!cod && url && url[0]) {
         const char *p = strstr(url, sid);
         if (p) cod = p + strlen(sid);
       }
-      if (cod && cod[0] && (compPediuSala || (alvoNome && alvoNome[0]) || companion_conectado_n() > 0)) {
-        char destNome[COMP_NOME_MAX];
-        unsigned sessGen = juntos_sessao_gen();
-        destNome[0] = '\0';
-        if (alvoNome && alvoNome[0]) {
-          compCopiar(destNome, sizeof destNome, alvoNome);
-        } else if (compPediuSalaNome[0]) {
-          compCopiar(destNome, sizeof destNome, compPediuSalaNome);
-        } else {
-          CompDispositivo ds[4];
-          int di, dn = companion_dispositivos(ds, 4);
-          for (di = 0; di < dn; di++) {
-            if (ds[di].online && ds[di].nome[0]) {
-              compCopiar(destNome, sizeof destNome, ds[di].nome);
-              break;
-            }
-          }
-          if (!destNome[0] && dn > 0 && ds[0].nome[0]) {
-            compCopiar(destNome, sizeof destNome, ds[0].nome);
-          }
-        }
+      // Um QR manual é só para leitura na TV. O bilhete Companion é de uso
+      // único e segue apenas para o aparelho escolhido, nunca para a lista.
+      if (cod && cod[0] &&
+          juntos_entregar_bilhete_celular(sid, juntos_sessao_gen(), cod, compPediuSalaNome,
+                                           companion_enviar_bilhete_sala)) {
         compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, chaveEnvio);
-        if (juntos_entregar_bilhete_celular(sid, sessGen, cod, destNome,
-                                            companion_enviar_bilhete_sala) && compPediuSala) {
+        if (compPediuSala) {
           compPediuSala = 0;
           compPediuSalaNome[0] = '\0';
           ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
@@ -8887,12 +8879,12 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
       break;
     case COMP_CMD_PEDIR_SALA:
       if (juntos_ativo() && juntos_id()[0] &&
-          (!cmd->salaId[0] || strcmp(cmd->salaId, juntos_id()) == 0)) {
+          (!cmd->salaId[0] || strcmp(cmd->salaId, juntos_id()) == 0) &&
+          juntos_pedir_celular_para(cmd->celId, cmd->celNome)) {
         compUltSalaUrl[0] = '\0';
         compPediuSala = 1;
         compPediuSalaEm = agora;
         compCopiar(compPediuSalaNome, sizeof compPediuSalaNome, cmd->celNome);
-        juntos_pedir_celular();
       }
       break;
     case COMP_CMD_GRUPO_VOTAR: {

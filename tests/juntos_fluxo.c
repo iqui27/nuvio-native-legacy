@@ -178,7 +178,8 @@ int main(void) {
   socketPending = 1; socketState = DWS_CONECTANDO;
   nSocketMsgs = socketMsgPos = 0;
   const char *friend1 = "friend1";
-  juntos_convidar(&friend1, 1);
+  assert(juntos_convidar(&friend1, 1));
+  assert(juntos_convidar(&friend1, 1)); // OK repetido antes da resposta HTTP
   assert(prep.n == 1 && nFila == 0);
   char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\",\"bilhete\":\"fixture\",\"ws\":\"ws://fixture.invalid\"}";
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
@@ -200,8 +201,17 @@ int main(void) {
   assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
   Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
   int confirmadosAntes = nConvitesConfirmados;
+  int antesErroConvite = roomErrors;
   resposta(&inviteDenied);
   assert(nConvitesConfirmados == confirmadosAntes);
+  assert(roomErrors == antesErroConvite + 1 && !strcmp(lastRoomError, "convite"));
+  Resp emptyInvite = { .tipo = OP_CONVIDAR, .status = 200, .txt = "{\"convidados\":[]}" };
+  resposta(&emptyInvite);
+  assert(nConvitesConfirmados == confirmadosAntes && roomErrors == antesErroConvite + 2);
+  nFila = FILA;
+  assert(!juntos_convidar(&friend1, 1));
+  assert(roomErrors == antesErroConvite + 3);
+  nFila = 0;
   zerar();   // later Android/auth fixtures start their own independent room
 #ifdef JUNTOS_TCL
   fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;

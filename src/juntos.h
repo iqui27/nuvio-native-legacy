@@ -78,7 +78,7 @@ int  juntos_confirmar_envio_celular_sessao(const char *sid, unsigned sessGen,
                                            const char *celNome, int ok);
 int  juntos_entregar_bilhete_celular(const char *sid, unsigned sessGen, const char *cod,
                                      const char *destFallback,
-                                     int (*enviarFn)(const char *salaId, const char *codigoCel));
+                                     int (*enviarFn)(const char *salaId, const char *codigoCel, const char *celId));
 int  juntos_celular_enviado_confirmado(char *celNomeDst, size_t cap);
 void juntos_limpar_envio_celular(void);
 int  juntos_conexao_caiu(void);         // 1 no lobby ou player congelado sem conexao (T28b / P-10..P-11)

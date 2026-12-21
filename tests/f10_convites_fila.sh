@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f10-convites-fila.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-san=()
+san=(-std=gnu11 -O1 -g)
 if [ "${SANITIZE:-0}" = 1 ]; then san+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "$(uname -s)" = Darwin ]; then
   inc=(-Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
@@ -15,7 +15,7 @@ else
   libs=($(pkg-config --libs sdl2) -Wl,--gc-sections -lm -pthread)
   san+=(-DNV_LINUX_DESKTOP)
 fi
-"${CC:-cc}" -std=gnu11 -O1 -g "${san[@]}" "${inc[@]}" \
+"${CC:-cc}" "${san[@]}" "${inc[@]}" \
   -ffunction-sections -fdata-sections tests/juntos_fluxo.c src/juntosfonte.c \
   src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c tests/nvbackend_stub.c \
   -DNV_REC_URL='"http://fixture.invalid"' "${libs[@]}" -o "$work/flow"

@@ -436,10 +436,15 @@ static const CatItem *f10s_item_sala(const JsMotor *m) {
 }
 
 static void f10s_carregar_amigos(F10UiCtx *ctx) {
-  int i, n;
+  int i, n, marcados = 0;
+  char ids[F10_UI_FRIENDS_MAX][JSP_ID];
   if (!ctx) return;
   n = socialvis_n_amigos();
+#ifdef NV_SHOT_HOOKS
   if (n <= 0 && ctx->nAmigos > 0) return; /* preserva fixture injetada sem socialvis */
+#endif
+  for (i = 0; i < ctx->nAmigos; i++)
+    if (ctx->amigos[i].marcado) f10_focus_copy_str(ids[marcados++], JSP_ID, ctx->amigos[i].id);
   ctx->nAmigos = 0;
   for (i = 0; i < n && ctx->nAmigos < F10_UI_FRIENDS_MAX; i++) {
     const SvAmigo *a = socialvis_amigo(i);
@@ -449,36 +454,46 @@ static void f10s_carregar_amigos(F10UiCtx *ctx) {
              a->apelido[0] ? a->apelido : a->nome);
     snprintf(ctx->amigos[ctx->nAmigos].av, sizeof ctx->amigos[0].av, "%s", a->avatar);
     ctx->amigos[ctx->nAmigos].marcado = 0;
+    for (int j = 0; j < marcados; j++)
+      if (!strcmp(ids[j], a->id)) ctx->amigos[ctx->nAmigos].marcado = 1;
     ctx->nAmigos++;
   }
 }
 
 static int f10s_companion_obter_alvo(const F10UiCtx *ctx, char *celIdDst, size_t idCap,
                                      char *celNomeDst, size_t nomeCap) {
-  CompDispositivo ds[4];
-  int i, n = companion_dispositivos(ds, 4);
-  if (celIdDst && idCap > 0u) celIdDst[0] = '\0';
-  if (celNomeDst && nomeCap > 0u) celNomeDst[0] = '\0';
+  CompDispositivo ds[COMP_MAX_DISPOSITIVOS];
+  const ContaPerfil *perfil = perfis_item_ativo();
+  const JsMotor *motor = juntos_motor();
+  int melhor = -1, prioridade = 0;
+  int i, n;
+  if (celIdDst && idCap > 0u) celIdDst[0] = 0;
+  if (celNomeDst && nomeCap > 0u) celNomeDst[0] = 0;
+  if (motor && motor->infantil) return 0;
+  n = companion_dispositivos(ds, COMP_MAX_DISPOSITIVOS);
   for (i = 0; i < n; i++) {
-    if (ds[i].online && ds[i].celId[0]) {
-      if (celIdDst && idCap > 0u) snprintf(celIdDst, idCap, "%s", ds[i].celId);
-      if (celNomeDst && nomeCap > 0u) snprintf(celNomeDst, nomeCap, "%s", ds[i].nome);
-      return 1;
-    }
+    const CompDispositivo *d = &ds[i];
+    if (!d->celId[0] || !d->nome[0] || d->pendente) continue;
+    if (!d->escopoCasa && (!perfil || perfil->indice <= 0 || d->perfilDono != perfil->indice)) continue;
+    int p = d->online ? 2 + d->visivel + d->emFoco : d->pushAtivo;
+    if (p > prioridade) { prioridade = p; melhor = i; }
   }
-  for (i = 0; i < n; i++) {
-    if (ds[i].celId[0]) {
-      if (celIdDst && idCap > 0u) snprintf(celIdDst, idCap, "%s", ds[i].celId);
-      if (celNomeDst && nomeCap > 0u) snprintf(celNomeDst, nomeCap, "%s", ds[i].nome);
-      return 1;
-    }
+  if (melhor >= 0) {
+    f10_focus_copy_str(celIdDst, idCap, ds[melhor].celId);
+    f10_focus_copy_str(celNomeDst, nomeCap, ds[melhor].nome);
+    return ds[melhor].online ? 2 : 1;
   }
   if (ctx && ctx->shotCelNome[0]) {
     if (celIdDst && idCap > 0u) snprintf(celIdDst, idCap, "%s", "shot-cel");
     if (celNomeDst && nomeCap > 0u) snprintf(celNomeDst, nomeCap, "%s", ctx->shotCelNome);
-    return 1;
+    return 2;
   }
   return 0;
+}
+
+static int f10s_celular_ativo(const JsMotor *m) {
+  const JsMembro *eu = (m && m->temSala) ? jsm_membro(m, m->eu) : NULL;
+  return eu && eu->cel && eu->celOn;
 }
 
 static int f10s_qr_expirado(const F10UiCtx *ctx, uint64_t agoraMs) {
@@ -496,7 +511,8 @@ static int f10s_qr_expirado(const F10UiCtx *ctx, uint64_t agoraMs) {
 /* 0 = QR (L-06), 1 = QR vencido (L-07), 2 = Companion-first (L-08). */
 static int f10s_conv_modo(const F10UiCtx *ctx, uint64_t agoraMs) {
   if (ctx && ctx->forcarQr == 2) return 1;
-  if (ctx && !ctx->forcarQr && companion_conectado_n() > 0) return 2;
+  if (ctx && !ctx->forcarQr &&
+      (f10s_celular_ativo(juntos_motor()) || ctx->convCelNome[0] || ctx->shotCelNome[0])) return 2;
   if (f10s_qr_expirado(ctx, agoraMs)) return 1;
   return 0;
 }
@@ -505,6 +521,7 @@ static void f10s_qr_solicitar_novo(F10UiCtx *ctx, uint64_t agoraMs) {
   uint32_t gen;
   unsigned srvGen;
   if (!ctx) return;
+  ctx->convCelNome[0] = 0;
   gen = f10_qr_begin_request(&ctx->genGuard);
   juntos_pedir_celular();
   srvGen = juntos_qr_gen();
@@ -517,12 +534,19 @@ static void f10s_qr_solicitar_novo(F10UiCtx *ctx, uint64_t agoraMs) {
   }
 }
 
-static void f10s_enviar_companion(F10UiCtx *ctx) {
+static void f10s_enviar_companion(F10UiCtx *ctx, uint64_t agoraMs) {
   char celId[COMP_ID_MAX], celNome[COMP_NOME_MAX];
-  if (!f10s_companion_obter_alvo(ctx, celId, sizeof celId, celNome, sizeof celNome)) return;
-  juntos_pedir_celular_para(celId, celNome);
-  companion_chamar_celular(celId, "sala");
-  if (ctx) ctx->forcarQr = 0;
+  if (!f10s_companion_obter_alvo(ctx, celId, sizeof celId, celNome, sizeof celNome) ||
+      !companion_chamar_celular(celId, COMP_MOTIVO_SALA) ||
+      !juntos_pedir_celular_para(celId, celNome)) {
+    ctx->forcarQr = 1;
+    f10s_qr_solicitar_novo(ctx, agoraMs);
+    return;
+  }
+  f10_focus_copy_str(ctx->convCelNome, sizeof ctx->convCelNome, celNome);
+  ctx->convCelDesde = agoraMs;
+  ctx->forcarQr = 0;
+  ctx->genGuard.qr_valid = 0;
 }
 
 static GLuint f10s_qr_textura(const char *u, int vencido, uint32_t gen) {
@@ -815,16 +839,20 @@ static void f10s_abrir_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs
   f10s_carregar_amigos(ctx);
   if (ctx->forcarQr != 2) ctx->forcarQr = 0;
   ctx->mostrarConvite = 1;
+  ctx->convCelNome[0] = 0;
+  ctx->convCelAtivo = f10s_celular_ativo(m);
+  if (ctx->convCelAtivo) ctx->forcarQr = 0;
+  if (!ctx->forcarQr && !ctx->convCelAtivo &&
+      f10s_companion_obter_alvo(ctx, NULL, 0, NULL, 0) == 2)
+    f10s_enviar_companion(ctx, agoraMs);
   modo = f10s_conv_modo(ctx, agoraMs);
-  if (modo == 2) {
-    f10s_enviar_companion(ctx);
-  } else if (modo == 1) {
+  if (modo == 1) {
     /* L-07 (N04) / Codex P2-1: preserva estado vencido ao reabrir sem reiniciar TTL! */
     ctx->forcarQr = 2;
     ctx->genGuard.qr_valid = 0;
-  } else if (!juntos_url_celular()[0]) {
+  } else if (modo == 0 && !juntos_url_celular()[0] && !ctx->forcarQr) {
     f10s_qr_solicitar_novo(ctx, agoraMs);
-  } else if (!ctx->genGuard.qr_valid) {
+  } else if (modo == 0 && !ctx->genGuard.qr_valid && juntos_url_celular()[0]) {
     /* Codex P2-1: reconstroi a emissao original sem reiniciar os 10 minutos de TTL. */
     Uint32 em = juntos_url_celular_em();
     Uint32 now32 = ctx->agoraTick32 ? ctx->agoraTick32 : (Uint32)agoraMs;
@@ -1144,7 +1172,8 @@ void f10_sala_fechar(F10UiCtx *ctx) {
   ctx->lobbyAberto = 0;
   ctx->escolhendoFilme = 0;
   ctx->mostrarConvite = 0;
-  ctx->forcarQr = 0;
+  ctx->forcarQr = ctx->convCelAtivo = 0;
+  ctx->convCelNome[0] = 0;
   ctx->conviteSobrePlayer = 0;
   ctx->arteFundoSolido = 0;
   ctx->artFadeLin = 0.0;
@@ -1305,6 +1334,21 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
 
   /* 4. QR vencimento L-07 (N04): invalida qrGen anterior ao vencer */
   if (ctx->mostrarConvite) {
+    int ativo = f10s_celular_ativo(m);
+    if (ctx->convCelAtivo != ativo) {
+      ctx->convCelAtivo = ativo;
+      ctx->convCelNome[0] = 0;
+      ctx->genGuard.qr_valid = 0;
+      ctx->forcarQr = ativo ? 0 : 1;
+      if (ativo) juntos_invalidar_qr(); /* código de uso único consumido */
+      else f10s_qr_solicitar_novo(ctx, agoraMs);
+      f10s_convite_foco_inicial(ctx, m, agoraMs);
+    } else if (ctx->convCelNome[0] && agoraMs - ctx->convCelDesde >= 10000u &&
+               juntos_alvo_celular_nome()[0]) {
+      ctx->forcarQr = 1;
+      f10s_qr_solicitar_novo(ctx, agoraMs);
+      f10s_convite_foco_inicial(ctx, m, agoraMs);
+    }
     if (f10_qr_expire_if_due(&ctx->genGuard, agoraMs) ||
         (ctx->forcarQr != 2 && f10s_qr_expirado(ctx, agoraMs))) {
       if (ctx->genGuard.qr_valid) {
@@ -1323,6 +1367,8 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
       Uint32 now32 = ctx->agoraTick32 ? ctx->agoraTick32 : (Uint32)agoraMs;
       uint32_t elapsed = em ? (uint32_t)(now32 - em) : 0u;
       uint64_t issued = (agoraMs > (uint64_t)elapsed) ? (agoraMs - (uint64_t)elapsed) : 0u;
+      /* O pedido pode sair depois que o socket conectar ou a janela de 3 s passar. */
+      if (srvGen > ctx->genGuard.qr_gen) ctx->genGuard.qr_gen = srvGen;
       (void)f10_qr_accept_response(&ctx->genGuard, srvGen ? srvGen : ctx->genGuard.qr_gen, issued);
     }
   }
@@ -1628,7 +1674,7 @@ static void f10s_executar_convite_ok(F10UiCtx *ctx, const JsMotor *m, uint64_t a
       f10s_qr_solicitar_novo(ctx, agoraMs);
       f10s_convite_foco_inicial(ctx, m, agoraMs);
     } else if (items[idx].action_id == F10_ACT_ENVIAR_CELULAR) {
-      f10s_enviar_companion(ctx);
+      f10s_enviar_companion(ctx, agoraMs);
       f10s_convite_foco_inicial(ctx, m, agoraMs);
     }
   } else if (items[idx].kind == F10_FK_FRIEND) {
@@ -2415,7 +2461,10 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     GfxRect av = { bx, y, 56.0f, 56.0f };
     f10s_obter_perfil_ctx(ctx, m, ini, sizeof ini, &avUrl, &avNome);
     f10s_desenhar_avatar_disco(av, avUrl, avNome, avNome, 0, bodyA);
-    if (celNome[0]) snprintf(msgEnv, sizeof msgEnv, i18n("Enviado para o celular de %s"), celNome);
+    if (f10s_celular_ativo(m)) snprintf(msgEnv, sizeof msgEnv, "%s", i18n("Celular conectado"));
+    else if (juntos_alvo_celular_nome()[0]) snprintf(msgEnv, sizeof msgEnv, "%s", i18n("Esperando o celular"));
+    else if (ctx->convCelNome[0] || celNome[0])
+      snprintf(msgEnv, sizeof msgEnv, i18n("Enviado para o celular de %s"), ctx->convCelNome[0] ? ctx->convCelNome : celNome);
     else snprintf(msgEnv, sizeof msgEnv, "%s", i18n("Pelo celular"));
     f10s_texto_tok(TXT_PAPEL_BODY_L, msgEnv, bx + 76.0f, y + 4.0f, NV_C_GLASS_FG, bodyA, bw - 76.0f);
     f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("Conversa, reações e pedido de pausa"),
@@ -2520,7 +2569,14 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     return;
   }
 
-  for (i = 0; i < ctx->nAmigos && y + 64.0f <= r.y + r.h - 12.0f; i++, y += 68.0f) {
+  /* A linha do celular reduz a área disponível. Mantenha o amigo em foco visível. */
+  i = 0;
+  if (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_FRIEND) {
+    int linhas = (int)((r.y + r.h - 12.0f - y + 4.0f) / 68.0f);
+    if (linhas > 0 && items[focusedIdx].action_id >= linhas)
+      i = items[focusedIdx].action_id - linhas + 1;
+  }
+  for (; i < ctx->nAmigos && y + 64.0f <= r.y + r.h - 12.0f; i++, y += 68.0f) {
     GfxRect lr = { bx, y, bw, 64.0f };
     int dentro = 0, j, foc = 0, itemIdx = -1;
     const char *stRot, *ic;
