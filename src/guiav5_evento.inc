@@ -1164,7 +1164,7 @@ static void gs_event_draw(void) {
   /* Breadcrumb row above my=144 (y=98..138) */
   gfx_opacidade_grupo = og * vidroAlpha;
   gv_button(2020, i18n("Esportes"), "pl_chevron-left", GV_MX, 94.0f, 166.0f, 0, 1);
-  gs_tx(TXT_ILHA_NOME, e->liga, NV_C_GLASS_FG, GV_MX + 186.0f, 106.0f, 920.0f);
+  gs_tx(TXT_ILHA_NOME, i18n("Match Center"), NV_C_GLASS_FG, GV_MX + 186.0f, 106.0f, 920.0f);
 
   /* 1. Glass morph contour underneath the persistent video layer */
   gs_event_draw_contour(mx, my, sx, topY, botY, bodyW, wingBotW, vidroAlpha);

@@ -1,4 +1,9 @@
 #include "rede.h"
+
+// Contador thread-local de transferencias reais iniciadas neste fio (#676).
+static __thread unsigned long redeTransporteFio;
+unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
+
 #ifdef NV_ANDROID
 #include "android.h"
 #endif
@@ -1031,6 +1036,8 @@ static char *pedir2(const char *metodo, const char *url, int segundos, const cha
   if (retryAfter) *retryAfter = 0;
   if (!url || !*url) return NULL;
   if (!status && (!metodo || !strcmp(metodo, "GET")) && negcache_barra(url, (long)time(NULL))) return NULL;
+  // #676: mesma contagem do funil nativo — ver a declaracao na raiz do arquivo.
+  redeTransporteFio++;
 #ifdef NV_VIDAA
   // http:// NUNCA SAI DIRETO: a pagina da TV e https, e o navegador bloqueia
   // conteudo misto antes mesmo de tentar a conexao. HOST JA CONHECIDO como
@@ -3767,6 +3774,10 @@ static char *rede_baixar_interno3(const char *url, int segundos, long *tam,
   // Endereco de API de metadados que ja respondeu "nao existe" (ou host em
   // recuo por timeout): nao pede de novo — ver negcache.h.
   if (!status && negcache_barra(url, (long)time(NULL))) return NULL;
+  // #676: uma transferencia real vai sair daqui para a frente. O cache de arte
+  // usa a contagem para saber que a falha do item NAO foi de bloqueio puro —
+  // vale para os metadados da reserva/resolucao, que passam por este funil.
+  redeTransporteFio++;
 #ifdef NV_HTTP_HOST
   // libcurl nunca ficou pronta: GET simples (catalogo, imagem) pelo Android.
   if (!abrir()) {

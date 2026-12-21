@@ -185,7 +185,7 @@ int main(int argc, char **argv) {
     tecla(SDLK_RETURN);                            /* cirilico */
     snprintf(nome, sizeof nome, "%s-cirilico.bmp", saida);
     captura(nome);
-    for (i = 0; i < 3; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
+    for (i = 0; i < 4; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
     for (i = 0; i < 7; i++) tecla(SDLK_UP);        /* primeira fileira: "а" */
     tecla(SDLK_RETURN);                            /* а */
     tecla(SDLK_RIGHT); tecla(SDLK_RETURN);         /* б */
@@ -205,6 +205,53 @@ int main(int argc, char **argv) {
     assert(!strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"));
     snprintf(nome, sizeof nome, "%s-cirilico-digitado.bmp", saida);
     captura(nome); }
+  // TECLADO ARABE (#1288): o mesmo ciclo chega ao layout mesmo com os
+  // metadados em russo (latino -> cirilico -> arabe); o texto entra em UTF-8.
+  busca_iniciar();
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);                            /* cirilico */
+    tecla(SDLK_RETURN);                            /* arabe */
+    snprintf(nome, sizeof nome, "%s-arabe.bmp", saida);
+    captura(nome);
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);        /* primeira letra na ponta direita */
+    tecla(SDLK_RETURN);                            /* ا */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ب */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ت */
+    assert(!strcmp(busca_consulta(), "\xd8\xa7\xd8\xa8\xd8\xaa"));
+    snprintf(nome, sizeof nome, "%s-arabe-digitado.bmp", saida);
+    captura(nome); }
+  // CAMPO MISTO: latim digitado antes, espaco pela fileira de baixo e entao o
+  // mesmo termo arabe. A foto serve para revisar o cursor no fim RTL e a ordem
+  // visual dos dois trechos no campo real.
+  busca_iniciar();
+  tecla(SDLK_a); tecla(SDLK_b);
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN);                            /* espaco */
+    for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);                            /* cirilico */
+    tecla(SDLK_RETURN);                            /* arabe */
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);
+    tecla(SDLK_RETURN);                            /* ا */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ب */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ت */
+    assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa"));
+    snprintf(nome, sizeof nome, "%s-arabe-misto.bmp", saida);
+    captura(nome);
+    /* Cursor real no campo: a fronteira logica depois do espaco tem duas
+       posicoes visuais. Tres passos para a direita chegam a ponta arabe;
+       quatro de volta cruzam para a ponta latina, sem mudar a consulta. */
+    tecla(SDLK_UP);
+    assert(busca_foco_campo() == 1);
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+    snprintf(nome, sizeof nome, "%s-arabe-misto-fronteira-arabe.bmp", saida);
+    captura(nome);
+    tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+    snprintf(nome, sizeof nome, "%s-arabe-misto-fronteira-latina.bmp", saida);
+    captura(nome);
+    assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa")); }
   // RESULTADOS E A ONDA (revela.h): o catalogo do pacote filtrado por duas
   // letras. A primeira foto sai no meio da entrada (os cards da direita ainda
   // subindo), a segunda com tudo assentado.

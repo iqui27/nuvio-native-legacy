@@ -439,7 +439,7 @@ static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
   if(vod_rows&&vod_layout&&vod_size>0){
     int p=vod_position(),r=vod_row_at(p);
     if(r>=0&&r<vod_rows&&v21_cw(&vod_layout[r])){
-      snprintf(texto,cap,"%s / %s",i18n("Retomar"),i18n("Recomeçar"));return;
+      snprintf(texto,cap,"%s ou %s",i18n("Retomar"),i18n("recomeçar"));return;
     }
   }
   snprintf(texto,cap,"%s",i18n("Ver detalhes"));

@@ -3184,8 +3184,8 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
   return w;
 }
 
-static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
-                             int enfase) {
+static int larguraLinhaMedirEx(TxtEstilo estilo, const char *s, TxtFamilia familia,
+                               int enfase, int jaVisual) {
   if (addonVerbatim) {
     int w = 0;
     addonSurface(estilo, s, (SDL_Color){255,255,255,255}, familia, 0, &w, NULL);
@@ -3205,7 +3205,7 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
   if (inclina) enfase &= ~TXT_ENF_ITALICO;
   altDe(familia, estilo, fonte, &a1, &a2);
-  const char *v = visualDe(fonte, s, vis, sizeof vis);
+  const char *v = jaVisual ? s : visualDe(fonte, s, vis, sizeof vis);
   int estiloAnt, novo = 0;
   arabeCorpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (bidi_tem_arabe(v) && !txtTemLatim(v)) {   // #335, #205: Naskh Bold em todo peso
@@ -3223,6 +3223,19 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
   return (int)(w / ESC_T + 0.5f);
+}
+
+static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
+                             int enfase) {
+  return larguraLinhaMedirEx(estilo, s, familia, enfase, 0);
+}
+
+// Medida de uma string JA em ordem visual, sem passar pelo bidi de novo.
+// Existe para posicionar cursor em campo RTL; o caminho normal continua medindo texto logico.
+int txt_largura_visual_bruta(TxtEstilo estilo, const char *s) {
+  camadaAtualizar();
+  importadasAtualizar();
+  return larguraLinhaMedirEx(estilo, s, fonteInterface, 0, 1);
 }
 
 typedef struct { size_t start, len; float y, w, h; } AddonLine;

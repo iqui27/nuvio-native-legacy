@@ -661,41 +661,62 @@ static void gd_controles(GfxRect d){
   }
   gd_pad_pilula=24.0f;
 }
-/* Favoritos: discos brancos com a logo; o focado mostra o nome (muXrC). */
+/* Filtros da grade e favoritos. A linha segue G-01: os filtros ficam visíveis
+ * antes da régua, enquanto os canais fixados continuam acessíveis à direita. */
 static void gd_favoritos(GfxRect d){
-  float y=d.y+77;
-  gd_icone("aj_star",d.x+GD_PAD,d.y+90,22,NV_C_EO_TEXT_MUTED);
-  gd_tx(GD_BODYL,i18n("Favoritos"),NV_C_EO_TEXT,d.x+GD_PAD+36,d.y+88,160);
-  float cx=d.x+GD_PAD+147;
-  char todos[48];snprintf(todos,sizeof todos,i18n("Todos os %s"),gd_int(gv_total_n));
-  float tw=38+gd_larg(GD_BODYL,todos)+12;
-  float lim=d.x+d.w-GD_PAD-tw-16;
+  float y=d.y+77,x=d.x+GD_PAD;
+  /* Cluster da direita com largura reservada: TODOS os discos fixados ficam
+   * visiveis (passo 60) e o atalho «Todas N» fecha a linha. As pilulas de
+   * filtro ocupam o que sobra a esquerda e cedem antes de cobrir os pins. */
+  char total[48];snprintf(total,sizeof total,"%s %d",i18n("Todas"),gv_total_n);
+  float tw=24+gd_larg(GD_BODYL,total)+24;
+  float cx=d.x+d.w-GD_PAD-tw-16-gv_npins*60.0f;
+  float lim=cx-16;
+  struct{int id;const char *icone;const char *nome;const char *grupo;int n;} base[]={{
+    1302,NULL,"Todos","",gv_total_n},{1303,NULL,"Favoritos",GV_FAV,gv_favs},
+    {1304,NULL,"Recentes",GV_RECENT,gv_recent_n},{1305,NULL,"Rever (guia)","",0}};
+  for(size_t i=0;i<sizeof base/sizeof base[0];i++){
+    if(base[i].id==1305&&!gv_past())continue;
+    char rot[96];
+    if(base[i].n>0)snprintf(rot,sizeof rot,"%s %d",i18n(base[i].nome),base[i].n);
+    else snprintf(rot,sizeof rot,"%s",i18n(base[i].nome));
+    float w=gd_pilula_w(base[i].icone,rot,48);
+    if(x+w>lim)break;
+    int sel=(base[i].grupo[0]&& !strcmp(gv_grupo,base[i].grupo)) ||
+      (!base[i].grupo[0]&&((base[i].id==1302&&!gv_grupo[0])||(base[i].id==1305&&gv_past())));
+    gd_pilula(base[i].id,base[i].icone,rot,x,y,48,sel);
+    if(focus==base[i].id&&gv_zone==3&&!gv_side_open&&!gv_overlay()&&!gd_doca_opcoes_sem_input())
+      plrui_pilula_foco(gv_foco_folha((GfxRect){x,y,w,48}),1);
+    x+=w+12;
+  }
+  for(int i=0;i<gv_cats&&x<lim;i++){
+    char rot[96];snprintf(rot,sizeof rot,"%s %d",gv_cat[i],gv_cat_n[i]);
+    float w=gd_pilula_w(gv_cat_icone(gv_cat[i]),rot,48);
+    if(x+w>lim)break;
+    gd_pilula(1320+i,gv_cat_icone(gv_cat[i]),rot,x,y,48,!strcmp(gv_grupo,gv_cat[i]));
+    if(focus==1320+i&&gv_zone==3&&!gv_side_open&&!gv_overlay()&&!gd_doca_opcoes_sem_input())
+      plrui_pilula_foco(gv_foco_folha((GfxRect){x,y,w,48}),1);
+    x+=w+12;
+  }
+  cx=d.x+d.w-GD_PAD-tw-16-gv_npins*60.0f;
   for(int i=0;i<gv_npins;i++){
-    GVCh *c=&gv_pins[i];
-    char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
+    GVCh *c=&gv_pins[i];char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
     int f=gv_zone==1&&gv_pin==i&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
-    float open_w=fminf(260.0f,48.0f+gd_larg(GD_CAP,nd)+20.0f),ta=0;
-    float w=gv_mux_fav_state(c->id,f,open_w,&ta);
-    if(w<48)w=48;
-    if(cx+w>lim)break;
-    GfxRect r={cx,y,w,48};
+    GfxRect r={cx,y,48,48};
     if(f)plrui_pilula_foco(gv_foco_folha(r),1);
-    gd_cor(r,24,NV_C_EO_TEXT,f?.0f:1);
+    gd_cor(r,24,NV_C_EO_TEXT,f?0.0f:1.0f);
     if(c->logo[0])guia_logo_desenhar(c->logo,c->nome,(GfxRect){cx+6,y+6,36,36},36,36,f?1:0,1);
     else{char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,f?gd_tinta_foco():NV_C_GLASS_TINTA,cx+(48-gd_larg(GD_BODYL,ini))*.5f,y+10,40);}
-    if(ta>.02f&&w>60){float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*ta;
-      gd_tx(GD_CAP,nd,gd_tinta_foco(),cx+50,y+14,w-60);gfx_opacidade_grupo=og;}
-    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1400+i,0);
-    cx+=w+14;
+    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1400+i,0);cx+=60;
   }
-  /* «Todos os N»: abre a biblioteca lateral. */
-  GfxRect t={d.x+d.w-GD_PAD-tw,d.y+81,tw,40};
-  int f=gv_zone==1&&gv_pin==gv_npins&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
-  if(f)plrui_pilula_foco(gv_foco_folha(t),1);
-  unsigned ink=f?gd_tinta_foco():NV_C_EO_TEXT;
-  /* Texto e depois o chevron, como em eg21Y: «Todos os 24 ›». */
-  float txw=gd_tx(GD_BODYL,todos,ink,t.x+12,t.y+7,tw-40);
-  gd_icone("aj_chevron-right",t.x+12+txw+8,t.y+11,18,f?ink:NV_C_GLASS_FG_88);
+  /* «Todas N»: atalho da biblioteca lateral — alvo de ponteiro e anel de foco,
+   * o mesmo stop que o controle alcanca depois do ultimo pin (id 1406). */
+  GfxRect t={d.x+d.w-GD_PAD-tw,y+4,tw,40};
+  int ft=gv_zone==1&&gv_pin==gv_npins&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
+  if(ft)plrui_pilula_foco(gv_foco_folha(t),1);
+  unsigned ink=ft?gd_tinta_foco():NV_C_EO_TEXT;
+  float txw=gd_tx(GD_BODYL,total,ink,t.x+12,t.y+7,tw-40);
+  gd_icone("aj_chevron-right",t.x+12+txw+8,t.y+11,18,ft?ink:NV_C_GLASS_FG_88);
   ponteiro_alvo(t.x,t.y,t.w,t.h,point_focus,point_activate,1406,0);
 }
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */

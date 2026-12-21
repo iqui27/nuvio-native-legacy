@@ -163,6 +163,11 @@ typedef struct {
   // Quando tentar de novo (ticks) e quantas vezes ja falhou. Ver o enum Estado.
   Uint32 tentarEm;
   int    falhas;
+  // #676: relogio da cadeia (2+10+60 cumulativos desde a primeira falha).
+  // Avanca em TODA falha, real ou de bloqueio puro; nenhuma retentativa sai
+  // antes do slot que a numeracao de tentativas usaria.
+  Uint32 cadeiaProx;
+  int    cadeiaPasso;
   unsigned long ultimoQuadro;
   Uint32 ultimoPedido;
   // Marcos de fila para separar espera de rede/decode/upload do tempo de CPU.
@@ -983,6 +988,51 @@ static int residente(const Item *it) {
   return !pressaoAtiva() && pressaoPlay == 100 &&
          distancia(it) <= cachePerfil().fileiras;
 }
+// #676: continuidade da cadeia de retentativa para itens reciclados frios.
+// A reciclagem devolve o slot, mas a disciplina da URL sobrevive aqui: a
+// recriacao herda falhas/tentarEm/cadeia e nasce FALHOU — o caminho normal de
+// re-pedido avalia o vencimento como se o slot nunca tivesse sido reciclado.
+// Sem isto a recriacao nascia PENDENTE e saia na hora, e a falha seguinte
+// reiniciava o recuo no degrau de 2 s — medido na bancada: retentativa ~6 s
+// antes do vencimento apos erro HTTP 500 (que nao grava bloqueio proprio).
+// Tabela pequena e LRU: estouro e falha-aberta (a cadeia reinicia, como antes
+// do patch). Consumida na recriacao — item que recupera nao carrega heranca.
+// Mesma trava do cache (mtx): gravacao e leitura acontecem sob ela.
+#define NV_CADEIA_N 64
+typedef struct {
+  unsigned long h;
+  Uint32 tentarEm, cadeiaProx;
+  int falhas, cadeiaPasso;
+  unsigned long uso;
+} CadeiaCont;
+static CadeiaCont cadeiaTab[NV_CADEIA_N];
+static unsigned long cadeiaUso;
+static void cadeiaGuardar(unsigned long h, const Item *it) {
+  int livre = -1, maisVelho = 0;
+  for (int k = 0; k < NV_CADEIA_N; k++) {
+    if (!cadeiaTab[k].falhas) { livre = k; break; }
+    if (cadeiaTab[k].uso < cadeiaTab[maisVelho].uso) maisVelho = k;
+  }
+  int alvo = livre >= 0 ? livre : maisVelho;
+  cadeiaTab[alvo].h = h;
+  cadeiaTab[alvo].tentarEm = it->tentarEm;
+  cadeiaTab[alvo].cadeiaProx = it->cadeiaProx;
+  cadeiaTab[alvo].falhas = it->falhas;
+  cadeiaTab[alvo].cadeiaPasso = it->cadeiaPasso;
+  cadeiaTab[alvo].uso = ++cadeiaUso;
+}
+static int cadeiaRetomar(unsigned long h, Item *it) {
+  for (int k = 0; k < NV_CADEIA_N; k++)
+    if (cadeiaTab[k].falhas && cadeiaTab[k].h == h) {
+      it->falhas = cadeiaTab[k].falhas;
+      it->tentarEm = cadeiaTab[k].tentarEm;
+      it->cadeiaProx = cadeiaTab[k].cadeiaProx;
+      it->cadeiaPasso = cadeiaTab[k].cadeiaPasso;
+      cadeiaTab[k].falhas = 0;   // consumida: sucesso posterior nao herda nada
+      return 1;
+    }
+  return 0;
+}
 static int despejar(int forcar);
 static int slotLivre(void) {
   if (emVoo() >= (ptv_plataforma() == PTV_ANDROID && nMax / 3 > 8 ? 8 : nMax / 3)) return -1;   // pede de novo no proximo quadro
@@ -998,7 +1048,28 @@ static int slotLivre(void) {
     }
   // The picker keeps GLuints from update until draw. A new request must
   // wait for a cold slot rather than invalidate artwork still in use.
-  return despejar(0);
+  int des = despejar(0);
+  if (des >= 0) return des;
+  // #676: cache cheio de falhos frios — recicla um FALHOU fora da tela. O
+  // FALHOU visivel e re-pedido a cada quadro e fica quente(): seu recuo e
+  // sua ordem de tentativas ficam intactos. O que saiu da tela nunca volta
+  // a tentar — nao ha scanner de fundo — e segurar o slot e peso morto
+  // permanente: medido na bancada, a pane longa enche o cache inteiro de
+  // FALHOU frios com falhas<3 e nada mais carrega nem depois da volta do
+  // servidor. Se o painel rolar de volta, o pedido recria o item do zero —
+  // a mesma reinicializacao que a reciclagem de falhas>=3 acima ja fazia.
+  for (int i = 0; i < nMax; i++)
+    if (itens[i].estado == FALHOU && !quente(&itens[i])) {
+      // A cadeia de retentativa da URL atravessa a reciclagem (ver cadeiaTab):
+      // a recriacao continua dela em vez de reiniciar no degrau de 2 s.
+      if (itens[i].caminho[0] && itens[i].falhas && !itens[i].localDireto)
+        cadeiaGuardar(itens[i].hash, &itens[i]);
+      soltarBruto(&itens[i]);
+      memset(&itens[i], 0, sizeof(Item));
+      itens[i].lum = -1; itens[i].corR = -1;
+      return i;
+    }
+  return -1;
 }
 
 // VITIMA LRU ENTRE OS PRONTOS, FRIOS PRIMEIRO. Devolve o slot ja limpo, ou -1.
@@ -2028,6 +2099,32 @@ __attribute__((unused)) static void negPor(const char *url, int segundos, int fi
 }
 int tex_negativas_poupadas(void) { return negAcertos; }
 
+// #676: consulta completa ao bloqueio — diz
+// se a entrada e fixa (404/410, 24 h) ou temporaria (timeout/corpo curto,
+// 30 s) e quanto falta para vencer. Thread-local: sem corrida por construcao.
+static int negConsultar(const char *url, int *fixa, long *restanteMs) {
+  unsigned long h = hashCaminho(url);
+  long agora = (long)time(NULL);
+  int i, r = 0;
+  pthread_once(&negCarregada, negCarregar);
+  pthread_mutex_lock(&negMtx);
+  for (i = 0; i < NV_NEG_N; i++)
+    if (negArte[i].h == h && negArte[i].ate > agora) {
+      r = 1;
+      negAcertos++;
+      if (fixa) *fixa = negArte[i].fixa;
+      if (restanteMs) *restanteMs = (negArte[i].ate - agora) * 1000L;
+      break;
+    }
+  pthread_mutex_unlock(&negMtx);
+  return r;
+}
+static __thread int  negHitLocal;     // 1 quando houve bloqueio local NESTE item
+static __thread int  negHitFixa;      // aderente: qualquer entrada fixa (404/410) no item
+static __thread long negHitRestante;  // ms ate o vencimento da entrada
+static __thread int  negRedeReal;     // 1 quando QUALQUER rede real aconteceu no item
+static __thread unsigned long negRedeBase;  // transporte do fio no inicio do item
+
 #ifndef __EMSCRIPTEN__
 // Redirect de still: so enderecos publicos conhecidos, sem I/O sob a trava.
 #define NV_ARTE_REDIRECT_MAX 64
@@ -2089,9 +2186,12 @@ static char *baixarImagemTamanho(const char *url, long *n, TexFetchTrace *trace,
   // item conserva a chave virtual; o arquivo usa a variante real quando muda.
   // -1 = nao ha essa arte: falha como um 404, e quem desenha cai na seguinte.
   { char real[NV_TEX_URL_MAX];
-    int r;
+    int r, transporte = 0;
     Uint32 t = SDL_GetTicks();
-    r = arte_fonte_resolver(url, real, sizeof real);
+    r = arte_fonte_resolver_transporte(url, real, sizeof real, &transporte);
+    // a resolucao da fonte fez rede de verdade (consulta ao TMDB): a falha
+    // nao e de bloqueio puro e conta tentativa como qualquer outra (#676).
+    if (transporte) negRedeReal = 1;
     if (trace) trace->resolveMs += SDL_GetTicks() - t;
     if (r < 0) {
       printf("[tex] fonte sem fundo para: %s\n", urlLog(url, urlLogBuf, sizeof urlLogBuf));
@@ -2133,7 +2233,14 @@ static char *baixarImagemTamanho(const char *url, long *n, TexFetchTrace *trace,
   }
   // Ja se sabe que esta URL nao tem arte (ver negTem): falha na hora, sem
   // ocupar o fio — quem desenha cai na proxima fonte como num 404.
-  if (negTem(url)) return NULL;
+  { int fx = 0; long rest = 0;
+    if (negConsultar(url, &fx, &rest)) {
+      negHitLocal = 1;
+      if (fx) negHitFixa = 1;   // aderente no item: qualquer 404/410 impede o desconto
+      else if (rest > negHitRestante) negHitRestante = rest;
+      return NULL;
+    }
+    negRedeReal = 1; }  // passou do bloqueio: daqui para baixo e rede de verdade
   long tetoAnterior = rede_teto;
   rede_teto = (long)cachePerfil().corpoMb * 1048576;
   // 8 s e nao 25: isto e uma IMAGEM. Com 25 s, duas URLs mortas seguravam os
@@ -2486,6 +2593,8 @@ static int salvarPedidoMovido(const char *pedido, const char *url, int limite,
 
 static int baixarParaItem(int idx, const char *url, char *dst, size_t tam, int *foiRede,
                           TexFetchTrace *trace) {
+  negHitLocal = 0; negHitFixa = 0; negHitRestante = 0; negRedeReal = 0;
+  negRedeBase = rede_transporte_fio();
   TexFetchTrace localTrace = {0};
   if (!trace) trace = &localTrace;
   trace->urlTamanho[0] = 0;
@@ -2739,9 +2848,31 @@ static int threadRede(void *arg) {
       if (itens[idx].tex) { desistir(idx); SDL_UnlockMutex(mtx); continue; }
       itens[idx].estado = FALHOU;
       itens[idx].urgente = 0;
-      itens[idx].falhas++;
-      itens[idx].tentarEm = SDL_GetTicks() +
-          (itens[idx].falhas == 1 ? 2000 : (itens[idx].falhas == 2 ? 10000 : 60000));
+      {
+        // #676: o relogio da cadeia avanca nos passos da numeracao de
+        // tentativas (primeira espera 2 s, depois 10, depois 60 sempre) em
+        // TODA falha — real ou de bloqueio puro. Nenhuma retentativa sai antes
+        // do slot da cadeia; a do bloqueio pode sair mais tarde, no vencimento
+        // do bloqueio + margem.
+        Uint32 agoraF = SDL_GetTicks();
+        if (!itens[idx].cadeiaProx) itens[idx].cadeiaProx = agoraF + 2000;
+        else itens[idx].cadeiaProx += (itens[idx].cadeiaPasso < 2 ? 10000 : 60000);
+        itens[idx].cadeiaPasso++;
+        if (!negRedeReal && rede_transporte_fio() != negRedeBase) negRedeReal = 1;
+        if (negHitLocal && !negHitFixa && !negRedeReal) {
+          // bloqueio temporario puro: nao consome tentativa; volta no maximo
+          // entre o slot da cadeia e o vencimento do bloqueio.
+          Uint32 snap = agoraF + (Uint32)negHitRestante + 250;
+          itens[idx].tentarEm = (int)(itens[idx].cadeiaProx - snap) > 0 ? itens[idx].cadeiaProx : snap;
+        } else {
+          itens[idx].falhas++;
+          {
+            Uint32 rec = agoraF +
+                (itens[idx].falhas == 1 ? 2000 : (itens[idx].falhas == 2 ? 10000 : 60000));
+            itens[idx].tentarEm = (int)(itens[idx].cadeiaProx - rec) > 0 ? itens[idx].cadeiaProx : rec;
+          }
+        }
+      }
       SDL_UnlockMutex(mtx);
       continue;
       }
@@ -4420,7 +4551,14 @@ static GLuint tex_obter_limite(const char *caminho, int limite, int urgente,
       itens[novo].urgente = urgente;
       itens[novo].passageiro = passageiro || pedidoFora == 3 ? 1 : 0;
       itens[novo].localDireto = caminhoLocal(caminho);
-      if (itens[novo].localDireto) {
+      if (!itens[novo].localDireto && cadeiaRetomar(h, &itens[novo])) {
+        // #676: recriacao de item que a reciclagem de FALHOU frio devolveu —
+        // nasce FALHOU com a cadeia herdada, e nao PENDENTE enfileirado na
+        // hora: o re-pedido (quadro seguinte) avalia o vencimento em
+        // tentarEm como se o slot nunca tivesse saido do cache, e a falha
+        // seguinte avanca no degrau certo em vez de reiniciar no de 2 s.
+        itens[novo].estado = FALHOU;
+      } else if (itens[novo].localDireto) {
         // Fila cheia nao transforma caminho local em espera de rede nem trava
         // a UI; o estado PENDENTE sera reenfileirado no proximo pedido.
         (void)enfileirarDecodeSemEspera(novo);
@@ -4979,7 +5117,7 @@ static int publicarEnvio(int alvo, GLuint t, SDL_Surface *sup, int comMip, Uint3
   itens[alvo].mip = comMip;
   itens[alvo].estado = PRONTO;
   itens[alvo].urgente = 0;
-  itens[alvo].falhas = 0;
+  itens[alvo].falhas = 0; itens[alvo].cadeiaProx = 0; itens[alvo].cadeiaPasso = 0;
   bytesUsados += bytesTextura(&itens[alvo]);
   podar();
   SDL_UnlockMutex(mtx);

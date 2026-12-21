@@ -10,6 +10,7 @@
 // porque a TV desligou 10 s depois da busca e justamente o defeito a evitar. O
 // custo e uma gravacao por busca CONFIRMADA (nao por letra; ver busca.c).
 #include "buscasrec.h"
+#include "buscanorm.h"
 #include "dados.h"
 #include "perfis.h"
 #include <stdio.h>
@@ -95,7 +96,7 @@ static void garantir(void) {
     if (prox) *prox++ = 0;
     if (linha[0] == '#') continue;
     aparar(linha, t, sizeof t);
-    if (strlen(t) < 2) continue;
+    if (busca_codepoints(t) < 2) continue;
     for (i = 0; i < nTermos && !dup; i++) dup = iguais(termos[i], t);
     if (dup) continue;
     memcpy(termos[nTermos++], t, sizeof t);
@@ -115,7 +116,7 @@ int buscasrec_registrar(const char *termo) {
   int i, achou = -1;
   garantir();
   aparar(termo, t, sizeof t);
-  if (strlen(t) < 2) return 0;
+  if (busca_codepoints(t) < 2) return 0;
   for (i = 0; i < nTermos; i++)
     if (iguais(termos[i], t)) { achou = i; break; }
   // Ja no topo com a MESMA grafia: nada muda, e nao regravar poupa uma

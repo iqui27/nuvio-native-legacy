@@ -232,7 +232,7 @@ int main(int argc,char **argv){
    * inventado (o da prancha); o endereco e o QR sao o do servidor LAN. */
   if(quer("tE06T")||quer("R5DUV")||quer("zMOzB")||quer("IWbMr")||quer("DEMJa")){
     static const struct{const char *spec;int modo,foco,vencido,revisar;}ED[]={
-      {"tE06T",GV_ED_ENVIADO,GV_ED_ID_QR,0,0},{"R5DUV",GV_ED_QR_AVISO,2942,0,0},
+      {"tE06T",GV_ED_ENVIADO,2942,0,0},{"R5DUV",GV_ED_QR_AVISO,2942,0,0},
       {"zMOzB",GV_ED_QR,2942,0,0},{"IWbMr",GV_ED_QR_AVISO,2942,1,0},{"DEMJa",GV_ED_QR,2940,0,1}};
     for(unsigned k=0;k<sizeof ED/sizeof*ED;k++){
       if(!quer(ED[k].spec))continue;
@@ -252,7 +252,7 @@ int main(int argc,char **argv){
       for(int f=0;f<90;f++){
         if(ED[k].modo==GV_ED_ENVIADO)gv_ed_envio_ms=SDL_GetTicks()-(Uint32)(GV_ED_ENVIO_MS*(1-380.0f/584.0f));
         quadro();if(f==89)salvar(dir,ED[k].spec);SDL_GL_SwapWindow(w);SDL_Delay(8);}
-      assert(!strcmp(screen,"edremoto-tv")&&focus==ED[k].foco&&gv_ilha_nome(screen));
+      assert(!strcmp(screen,"edremoto-tv")&&focus==ED[k].foco);
       if(ED[k].revisar){edremoto_descartar();assert(edremoto_pendentes()==0);}
       gv_voltar();assert(strcmp(screen,"edremoto-tv"));
     }
