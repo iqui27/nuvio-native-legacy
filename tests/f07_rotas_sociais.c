@@ -84,6 +84,8 @@ static int player_ultimo_titulo(CatItem *ci, int *t, int *e) {
   return 1;
 }
 static int player_concluiu_assistido(void) { return dur > 1 && pos >= dur * .95; }
+static int suspensa;
+static int ilha_janela_suspensa(void) { return suspensa; }
 static int registro_aberto(void) { return registro; }
 static int conquistas_aberto(void) { return pagina; }
 static int detail_aberto(void) { return detalhe; }
@@ -321,6 +323,10 @@ static void testarSuperficies(void) {
   tela = TELA_HOME;
   login = escolhido = conta = tocando = pagina = 1;
   assert(!celebracaoCoberta());   // Jornadas ficou sob o filme
+  suspensa = 1;
+  assert(celebracaoCoberta());    // Mesmo sem avançar o player, a janela perdeu o foco.
+  suspensa = 0;
+  assert(!celebracaoCoberta());
   registro = 1;
   assert(celebracaoCoberta());
   registro = tocando = 0;

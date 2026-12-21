@@ -173,6 +173,14 @@ enum {
   NV_GR_VOTO_MEMBROS_Y = 71, NV_GR_VOTO_PAINEL_H = 83, NV_GR_PILHA_VIS = 6
 };
 
+// S-27, vKuEu e wbtn3. O degradê conserva o RGB do tema e só muda a
+// cobertura da arte. Os três canais alfa do Pencil têm precisão de 8 bits.
+enum {
+  NV_GR_RESULTADO_A_TOPO = 51,
+  NV_GR_RESULTADO_A_MEIO = 179,
+  NV_GR_RESULTADO_A_BASE = 245
+};
+
 static unsigned gr_alpha(unsigned cor, float a) {
   return (cor & ~255u) | (unsigned)((cor & 255u) * a + .5f);
 }
@@ -315,8 +323,9 @@ static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float a) {
       GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
       static const float pos[] = {0, .5f, 1};
       const unsigned cor[] = {
-        gr_alpha(NV_C_BG, a * (0x33 / 255.0f)), gr_alpha(NV_C_BG, a * (0xB3 / 255.0f)),
-        gr_alpha(NV_C_BG, a * (0xF5 / 255.0f))
+        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_TOPO)),
+        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_MEIO)),
+        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_BASE))
       };
       gfx_arte_cover(tela, tex, tex_aspecto(arte), 0, 0, a);
       gfx_degrade(tela, 0, 1, 3, pos, cor);
