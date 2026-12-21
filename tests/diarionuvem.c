@@ -3,6 +3,7 @@
 // Rede, sessao, perfil e ilha sao dubles: nada sai daqui.
 #include "diarionuvem.h"
 #include "ilha.h"
+#include "modal21.h"
 #include "perfis.h"
 #include <assert.h>
 #include <stdio.h>
@@ -436,15 +437,18 @@ int main(void) {
     jobLivre(pPull);
     atomic_store(&ocupado, 0);
 
-    // Modal de desligar: apenas botao 1 desliga o cofre.
+    // G07: o OK inicial mantém o diário. Só a segunda ação pode desligar o cofre.
     nAvisosEx = 0;
     diarionuvem_pedir_desligar();
     assert(nAvisosEx == 1 && !strcmp(ultChave, "diario-cofre-desligar"));
-    assert(ultModal.nBotoes == 2 && !strcmp(ultModal.botao[0], "Apagar da nuvem") && !strcmp(ultModal.botao[1], "Manter ligado"));
-    diarionuvem_acao_desligar(2);
+    assert(ultModal.nBotoes == 2 && ultModal.focoInicial == 0);
+    assert(!strcmp(ultModal.botao[0], "Manter") && !strcmp(ultModal.botao[1], "Apagar da conta"));
+    assert(ultModal.cabecalho == 1 && ultModal.botaoEstilo[0] == MODAL21_BTN_NORMAL);
+    assert(ultModal.botaoEstilo[1] == MODAL21_BTN_PERIGO);
+    diarionuvem_acao_desligar(ultModal.focoInicial + 1);
     assert(diarionuvem_ligado() == 1);
     atomic_store(&ocupado, 1);
-    diarionuvem_acao_desligar(1);
+    diarionuvem_acao_desligar(2);
     assert(diarionuvem_ligado() == 0 && diario_nuvem_consent_pendente(1));
     diarionuvem_status(&st);
     assert(st.revisao == 0 && st.ultimaSync == 0);

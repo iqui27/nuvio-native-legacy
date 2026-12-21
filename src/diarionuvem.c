@@ -13,6 +13,7 @@
 #include "ilha.h"
 #include "js.h"
 #include "jsw.h"
+#include "modal21.h"
 #include "perfis.h"
 #include "rede.h"
 #include "sessao.h"
@@ -964,20 +965,23 @@ void diarionuvem_pedir_desligar(void) {
   memset(&m, 0, sizeof m);
   memset(&a, 0, sizeof a);
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário"));
-  snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Apagar diário da conta?"));
+  snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Apagar o diário da sua conta?"));
   snprintf(m.texto, sizeof m.texto, "%s",
-           i18n("Desligar remove a cópia guardada na sua conta. Seu diário neste aparelho continua intacto."));
+           i18n("A cópia na sua conta é apagada. O diário nesta TV continua."));
   snprintf(m.icone, sizeof m.icone, "aj_shield");
-  m.tipo = ILHA_ERRO; m.nBotoes = 2;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Apagar da nuvem"));
-  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Manter ligado"));
+  m.cabecalho = 1; m.tipo = ILHA_ERRO; m.nBotoes = 2;
+  m.focoInicial = 0;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Manter"));
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Apagar da conta"));
+  m.botaoEstilo[1] = MODAL21_BTN_PERIGO;
   a.chave = "diario-cofre-desligar"; a.tipo = ILHA_ERRO; a.icone = "aj_shield";
-  a.texto = i18n("Apagar diário da conta?"); a.ms = 15000u; a.modal = &m; a.abrir = 1;
+  a.texto = m.titulo; a.ms = 15000u; a.modal = &m; a.abrir = 1;
   ilha_avisar_ex(&a);
 }
 
 void diarionuvem_acao_desligar(int botao) {
-  if (botao == 1) {
+  // G07: a ilha devolve a posição do botão a partir de 1. O primeiro mantém a cópia.
+  if (botao == 2) {
     diarionuvem_definir(0);
     ilha_avisar("diario-cofre-off", ILHA_INFO, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
   }

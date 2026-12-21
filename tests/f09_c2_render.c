@@ -3,6 +3,7 @@
 #include "atualizacao.h"
 #include "ctxmenu.h"
 #include "diarioui.h"
+#include "diarionuvem.h"
 #include "gpunivel.h"
 #include "home.h"
 #include "idiomacod.h"
@@ -370,6 +371,76 @@ static void testarG01eB3(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
   printf("G01 + B3 render OK\n");
 }
 
+static void abrirModalIlha(GLuint t0, GLuint t1, GLuint t2, int espFoco) {
+  /* Em TV o aviso aguarda o OK completo na cápsula. Fora da TV,
+   * ex->abrir mantém a abertura automática. */
+  if (layout_tv_ativo()) {
+    Uint32 agora = SDL_GetTicks();
+    if (agora > gAgora) gAgora = agora;
+    for (int f = 0; f < 30 && !ilha_ok_aviso(); f++) {
+      tick(25);
+      quadroIni();
+      desenhaFundoRico(t0, t1, t2, 0.9f);
+      desenharIlhaPadrao(t0, t1, t2);
+    }
+    assert(!ilha_modal_aberto() && ilha_ok_aviso());
+    ilha_ok_armar();
+    assert(!ilha_modal_aberto());
+    int acao = ilha_ok_soltar();
+    assert(acao == ILHA_OK_CONSUMIDO);
+  }
+  // A mola da superfície ainda excede o destino aos 750 ms. Capture em repouso.
+  for (int f = 0; f < 72; f++) {
+    tick(25);
+    quadroIni();
+    desenhaFundoRico(t0, t1, t2, 0.9f);
+    desenharIlhaPadrao(t0, t1, t2);
+  }
+  assert(ilha_modal_aberto() == 1);
+  assert(ilha_modal_teste_foco() == espFoco);
+}
+
+static void testarG07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
+  const char *chave = "diario-cofre-desligar";
+  valor[AJ_IDIOMA] = IDIOMA_PT + 1;
+  for (int vidro = 0; vidro <= 1; vidro++) {
+    valor[AJ_VIDRO] = vidro;
+    ilha_modal_fechar(1);
+    ilha_retirar(chave);
+    ilha_relogio_visivel(1);
+    ilha_coberta(0);
+    diarionuvem_pedir_desligar();
+    abrirModalIlha(t0, t1, t2, 0);
+    if (layout_tv_ativo()) {
+      // G07 em 1920 x 1080: Manter ocupa x=588..954 e y=579..635.
+      unsigned char dentro[3], fora[3];
+      px(760, 628, dentro);
+      px(760, 646, fora);
+      assert(dentro[0] + dentro[1] + dentro[2] > fora[0] + fora[1] + fora[2] + 150);
+    }
+    salvarPng(dir, vidro == 0 ? "g07_diario_glass" : "g07_diario_solido");
+    SDL_GL_SwapWindow(win);
+
+    // Apenas observar o pedido da Ilha. A execução fica no teste isolado do Diário.
+    SDL_Event ok = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+    char pedido[64];
+    assert(ilha_evento(&ok));
+    if (layout_tv_ativo()) {
+      assert(ilha_modal_aberto() && !ilha_aviso_pediu(NULL, 0));
+      ok.key.repeat = 1;
+      assert(ilha_evento(&ok) && !ilha_aviso_pediu(NULL, 0));
+      ok = mkKey(SDL_KEYUP, SDLK_RETURN);
+      assert(ilha_evento(&ok));
+    }
+    assert(!ilha_modal_aberto());
+    assert(ilha_aviso_pediu(pedido, sizeof pedido) == 1 && !strcmp(pedido, chave));
+    assert(!ilha_aviso_pediu(NULL, 0));
+    ilha_modal_fechar(1);
+    ilha_retirar(chave);
+  }
+  printf("G07 Diário render OK\n");
+}
+
 static void rodarIlhaCaso(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
                           IlhaAvisoEx *ex, const IlhaModal *m, int espFoco,
                           const char *prefix, const char *dir) {
@@ -387,31 +458,7 @@ static void rodarIlhaCaso(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
     ex->modal = &mCopy;
     ilha_avisar_ex(ex);
 
-    /* Em TV o aviso aguarda o OK completo na cápsula. Fora da TV,
-     * ex->abrir mantém a abertura automática. */
-    if (layout_tv_ativo()) {
-      Uint32 agora = SDL_GetTicks();
-      if (agora > gAgora) gAgora = agora;
-      for (int f = 0; f < 30 && !ilha_ok_aviso(); f++) {
-        tick(25);
-        quadroIni();
-        desenhaFundoRico(t0, t1, t2, 0.9f);
-        desenharIlhaPadrao(t0, t1, t2);
-      }
-      assert(!ilha_modal_aberto() && ilha_ok_aviso());
-      ilha_ok_armar();
-      assert(!ilha_modal_aberto());
-      int acao = ilha_ok_soltar();
-      assert(acao == ILHA_OK_CONSUMIDO);
-    }
-    for (int f = 0; f < 30; f++) {
-      tick(25);
-      quadroIni();
-      desenhaFundoRico(t0, t1, t2, 0.9f);
-      desenharIlhaPadrao(t0, t1, t2);
-    }
-    assert(ilha_modal_aberto() == 1);
-    assert(ilha_modal_teste_foco() == espFoco);
+    abrirModalIlha(t0, t1, t2, espFoco);
     if (vidro == 1) {
       /* P1-5: Sólido 100% opaco nao vaza a fenda vertical escura em x=1250..1280 vs t1 em x=1230 */
       unsigned char seam[3], adj[3];
@@ -631,6 +678,7 @@ int main(void) {
   testarAtualizacaoF03(win, t0, t1, t2, outDir);
   testarG01eB3(win, t0, t1, t2, outDir);
   testarIlhaG09I04I07(win, t0, t1, t2, outDir);
+  testarG07(win, t0, t1, t2, outDir);
   testarB7KeyPin(win, t0, t1, t2, outDir);
   for (int vidro = 0; vidro <= 1; vidro++)
     testarB14DiarySync(win, t0, t1, t2, outDir, vidro);
