@@ -7506,7 +7506,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         if (!mostraWhy) {
           txt_desenhar_alpha(txt_linha_corta(TXT_NOV_TITULO, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 192.0f, aTx);
           txt_desenhar_alpha(txt_linha_corta(TXT_G18M, c->meta, 0xE2, 0xE8, 0xF5, 255, wFull - 56.0f), r.x + 28.0f, r.y + 258.0f, aTx);
-          txt_bloco_bruto(TXT_HERO_META, c->sinopse, 0xFA, 0xFB, 0xFF, r.x + 28.0f, r.y + 289.0f, wFull - 200.0f, 24.0f, aTx, 2);
+          txt_bloco_corta(TXT_HERO_META, c->sinopse, 0xFA, 0xFB, 0xFF, r.x + 28.0f, r.y + 289.0f, wFull - 200.0f, 24.0f, aTx, 1);
         } else {
           char mot[200] = "", fim[48] = "", ini[16] = "", dur[24] = "", sinal[160] = "";
           const char *filtro = i18n(CH_ROT[senseChip >= 0 && senseChip < SPSENSE_CH_N ? senseChip : 0]);
