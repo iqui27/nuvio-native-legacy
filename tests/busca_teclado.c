@@ -83,6 +83,21 @@ static int busca_teclado_arabe(void) {
   assert(layoutKb == KB_LAYOUT_CIRILICO && !strcmp(kbTeclas[0], "\xd0\xb0"));
   focoKb.fileira = kbFil; focoKb.coluna = 4; aplicarTecla();
   assert(layoutKb == KB_LAYOUT_LATINO && !strcmp(kbTeclas[0], "a"));
+  buscasrec_limpar();
+  snprintf(consulta, sizeof consulta, "%s", "\xd8\xa7");
+  nConsulta = (int)strlen(consulta);
+  sugestao = 1; nFil = 1;
+  registrarConsulta();
+  assert(buscasrec_n() == 0);
+  assert(!buscasrec_registrar(consulta));
+  snprintf(consulta, sizeof consulta, "%s", "\xd8\xa7\xd8\xa8");
+  nConsulta = (int)strlen(consulta);
+  sugestao = 0; nFil = 1;
+  registrarConsulta();
+  assert(buscasrec_n() == 1);
+  buscasrec_limpar();
+  assert(buscasrec_n() == 0);
+  puts("PASS uma letra arabe nao vira busca recente");
   puts("PASS teclado arabe digita UTF-8, apaga um caractere e cicla layouts");
   return 0;
 }

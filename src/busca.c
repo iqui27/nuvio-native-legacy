@@ -812,7 +812,9 @@ static float buCartazW(void);
 // viu ainda e o que ele buscou), ou refez pela pilula. O limite de 2
 // caracteres e o dedupe ficam em buscasrec.c.
 static void registrarConsulta(void) {
-  if (nConsulta >= 2 && nFil > 0) buscasrec_registrar(consulta);
+  // Em UTF-8 uma letra arabe/cirilica ja ocupa 2 bytes; contar bytes salvaria
+  // um caractere isolado, que nunca chega a pesquisar (so mostra sugestoes).
+  if (busca_codepoints(consulta) >= 2 && !sugestao && nFil > 0) buscasrec_registrar(consulta);
 }
 
 static int recentesVisiveis(void) { return nConsulta == 0 && buscasrec_n() > 0; }
