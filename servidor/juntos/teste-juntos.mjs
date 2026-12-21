@@ -27,7 +27,7 @@ before(async () => {
   estado = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "juntos-"));
   dev = spawn(new URL("./node_modules/.bin/wrangler", import.meta.url).pathname,
     ["dev", "--port", String(PORTA), "--ip", "127.0.0.1", "--var", `SALA_SEGREDO:${SEGREDO}`,
-     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--inspector-port", "0", "--persist-to", estado],
+     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--persist-to", estado],
     { cwd: new URL(".", import.meta.url).pathname, env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
       stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
@@ -65,7 +65,7 @@ class Par {
     this.ws.addEventListener("message", (e) => {
       const quando = Math.max(Date.now() + this.atrasoUm(), this.ultVolta);
       this.ultVolta = quando;
-      setTimeout(() => this.chegou(JSON.parse(e.data)), Math.max(0, quando - Date.now()));
+      setTimeout(() => this.chegou(JSON.parse(e.data)), quando - Date.now());
     });
     this.ws.addEventListener("close", (e) => { this.fechou = e.code; });
     await new Promise((ok, erro) => {
@@ -97,7 +97,7 @@ class Par {
       const w = { f, ok };
       this.esperas.push(w);
       setTimeout(() => erro(new Error(`${this.nome}: tempo esgotado esperando ${String(f).slice(0, 90)}; ` +
-        `chegou: ${this.caixa.map((m) => m.t + (m.k ? ":" + m.k : "")).join(",")}`)), ms);
+        `chegou: ${this.caixa.map((m) => m.t).join(",")}`)), ms);
     });
   }
   limpar() { this.caixa = []; }
@@ -171,7 +171,8 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   await Promise.all([h, r, f].map((p) => p.esperar((m) => m.t === "sala" && m.rel.estado === "tocando")));
   // O t0 tem de estar no futuro para quem tem a pior rede tambem.
   assert.ok(r.sala.rel.t0 > Date.now() - 50, "t0 do play agendado ja passou");
-  await dorme(Math.max(500, r.sala.rel.t0 - Date.now() + 700));
+  // O lobby agenda três segundos de contagem. Amostra depois do t0 da sala.
+  await dorme(Math.max(0, h.sala.rel.t0 - (h.agora() + h.offset)) + 650);
   const pos = [h, r, f].map((p) => p.posAlvo());
   const spread = (Math.max(...pos) - Math.min(...pos)) * 1000;
   // Erro do relogio <= rtt/2 da melhor amostra: com 150-300 ms de ida, ~150 ms.
@@ -241,4 +242,32 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   const zumbi = await new Par("z", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao", { cfg: { ep: "tt1" } }));
   await zumbi.esperar((m) => m.t === "erro" && m.k === "fim");
   for (const p of [h, r2, c2, d, zumbi]) p.fechar();
+});
+
+test("consulta interna devolve o anfitrião atual após passar o controle", async () => {
+  const sala = novaSala();
+  const interno = async () => assinar(SEGREDO, { sala, pessoa: "nuvio-recomendacoes", papel: "anfitriao",
+    tipo: "anfitriao_atual", exp: Math.floor(Date.now() / 1000) + 30, n: "int" + ++nn });
+  const consultar = async (b) => fetch(`${BASE}/interno/anfitriao?s=${sala}&b=${encodeURIComponent(b)}`);
+
+  const h = await new Par("h-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao",
+    { cfg: { ep: "tt1160419", titulo: "Duna" } }));
+  await h.esperar((m) => m.t === "sala");
+  const r = await new Par("r-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "r", "convidado"));
+  await r.esperar((m) => m.t === "sala");
+
+  let res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "h" });
+
+  // Bilhete comum de TV, sem o tipo interno, não abre a consulta.
+  res = await consultar(await bilhete(sala, "h", "anfitriao"));
+  assert.equal(res.status, 401);
+
+  h.mandar({ t: "moderar", acao: "anfitriao", quem: "r" });
+  await h.esperar((m) => m.t === "aviso" && m.k === "anfitriao" && m.quem === "r");
+  res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "r" });
+  h.fechar(); r.fechar();
 });

@@ -29,8 +29,8 @@ git checkout -- tizen-tpk/*/tizen-manifest.xml          # o tpk.sh reescreve a v
 
 Sai em `build/tpk/`: os quatro `.tpk`, `libnuvio.so` (6+), `libnuvio-tpk40.so`
 (4/5, sem TLS) e os anexos de auto-atualizacao `libnuvio-<v>-tpk-arm.so` /
-`-tpk40-arm.so`. Para release use `tools/release.sh` (skill
-`samsung-release`); `tools/release-samsung.sh` só confere a parte Samsung.
+`-tpk40-arm.so`. Para release use `tools/release-samsung.sh` (skill
+`samsung-release`), que faz isto e confere tudo.
 
 Pre-requisitos: Docker/OrbStack ligado (`open -a OrbStack`; com o daemon
 parado o build falha mal); imagem `nuvio-tpk-sdk` (`tools/tpk/Dockerfile`,

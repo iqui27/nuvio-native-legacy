@@ -167,9 +167,6 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_AC_OURO_ROSE               0xFFB37AFFu  // $ac-ouro-rose
 #define NV_C_AC_ROSA                    0xEC407AFFu  // $ac-rosa
 #define NV_C_AC_VIOLETA                 0xAB47BCFFu  // $ac-violeta
-#define NV_C_VEU_PERGUNTA_VIDRO         0x00000073u  // $veu-pergunta-vidro
-#define NV_C_VEU_TELA_SOLIDO            0x0000006Bu  // $veu-tela-solido
-#define NV_C_VEU_TELA_VIDRO             0x0000004Du  // $veu-tela-vidro
 #define NV_C_ACCENT                     0xD93FB5FFu  // $accent
 #define NV_C_ACCENT_BLOOM               0xD93FB52Eu  // $accent-bloom
 #define NV_C_ACCENT_GLOW                0xD93FB559u  // $accent-glow

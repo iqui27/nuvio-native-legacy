@@ -194,15 +194,4 @@ void farol_sessao_reiniciar(void);
 void farol_teste_fatos(const FarolFatos *f);
 #endif
 
-/* User-created Sense rows. Kept here so optional Sense UI headers remain
- * usable when the network implementation is not linked in a target build. */
-#ifndef FAROL_USR_FIL_ITENS
-#define FAROL_USR_FIL_ITENS 12
-typedef struct {
-  char imdb[64], tipo[8], titulo[160], poster[512], backdrop[512], genero[160], meta[96];
-  int temporada, episodio;
-  char epVid[64], epNome[120];
-} FarolUsrItem;
-#endif
-
 #endif

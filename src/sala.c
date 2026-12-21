@@ -10,11 +10,13 @@ void sala_iniciar(Sala *s, int nCartas) {
   s->nCartas = nCartas;
   s->vence = -1;
 }
+
 int sala_comecar(Sala *s) {
   if (s->fase != SALA_ENTRANDO || s->nGente < 1 || s->nCartas < 1) return 0;
   s->fase = SALA_VOTANDO;
   return 1;
 }
+
 int sala_votos(const Sala *s, int p) {
   int c, k = 0;
   if (p < 0 || p >= s->nGente) return 0;
@@ -118,7 +120,7 @@ int sala_remover(Sala *s, int p) {
   return 1;
 }
 
-int sala_expirar(Sala *s, unsigned long long agoraMs, unsigned long long limiteMs) {
+int sala_expirar(Sala *s, long long agoraMs, long long limiteMs) {
   int p, rem = 0;
   if (!s || agoraMs <= 0 || limiteMs <= 0) return 0;
   if (s->fase != SALA_ENTRANDO && s->fase != SALA_VOTANDO) return 0;
@@ -134,7 +136,7 @@ int sala_expirar(Sala *s, unsigned long long agoraMs, unsigned long long limiteM
   return rem;
 }
 
-int sala_mensagem_em(Sala *s, const char *m, unsigned long long agoraMs) {
+int sala_mensagem_em(Sala *s, const char *m, long long agoraMs) {
   int p;
   if (!s || !m || strlen(m) < 15 ||
       (m[0] != 'j' && m[0] != 'v' && m[0] != 's' && m[0] != 'p') ||

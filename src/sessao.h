@@ -31,9 +31,8 @@ typedef enum {
   SES_LOGADO,
   SES_ERRO,
   SES_EMAIL,        // login por e-mail e senha em andamento (#216)
-  SES_CONVIDADO,
-  SES_CONVIDADO_PEDINDO,
-  SES_ESCANEADO
+  SES_ESCANEADO,    // QR lido, espera confirmação no outro aparelho
+  SES_CONVIDADO_PEDINDO, SES_CONVIDADO
 } SesEstado;
 
 // Carrega a sessao gravada, se houver. Chamar depois de dados_iniciar e
@@ -86,8 +85,6 @@ void sessao_login_comecar(void);
 void sessao_passo(unsigned agoraMs);
 
 void sessao_cancelar(void);
-void sessao_convidado_comecar(void);
-void sessao_convidado_cancelar(void);
 
 // LOGIN POR E-MAIL E SENHA (#216), o mesmo do app web (authManager.js
 // signInWithEmail): POST /auth/v1/token?grant_type=password com a chave
@@ -121,6 +118,10 @@ void sessao_login_email_cancelar(void);
 // publicam sessao enquanto a pessoa digita). Formulario -> QR: o e-mail em voo
 // e cancelado e uma tentativa QR NOVA comeca (geracao e codigo novos).
 void sessao_login_ui_email(void);
+// Cria/reusa a sessão anônima. O roteador deve tratar SES_CONVIDADO como uso
+// local e manter sessao_logada() reservado a contas autenticadas.
+void sessao_convidado_comecar(void);
+void sessao_convidado_cancelar(void);
 void sessao_login_ui_qr(void);
 // Relogio monotonico (ms) do PRAZO da tentativa QR, conferido pelos fios no
 // instante da resposta. So testes trocam; NULL volta ao CLOCK_MONOTONIC.
