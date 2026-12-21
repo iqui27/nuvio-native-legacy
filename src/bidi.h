@@ -28,6 +28,12 @@ int bidi_visual_utf8(const char *in, char *out, size_t tam);
 int bidi_visual_utf8_ex(const char *in, char *out, size_t tam,
                         int (*tem_glifo)(unsigned cp, void *ctx), void *ctx);
 
+// Ordem visual logica para navegacao do cursor, sem shaping/fusao. Preenche
+// ordVisual com os indices dos pontos de codigo logicos na ordem
+// esquerda->direita e nivelCp com seus niveis. Devolve a contagem, 0 sem
+// hebraico/arabe ou -1 em estouro/entrada invalida.
+int bidi_ordem_visual_utf8(const char *in, int *ordVisual, int *nivelCp, int max);
+
 // Algum codepoint arabe em UTF-8: U+0600-06FF (D8-DB), U+0740-07BF (DD),
 // U+FB50-FDFF e U+FE70-FEFF (EF AD-B7 / B9-BB). text.c e assrender.c (#335).
 static inline int bidi_tem_arabe(const char *s) {
