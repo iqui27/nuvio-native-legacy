@@ -79,6 +79,7 @@
 #define NV_SOCIAL_V2 1
 #endif
 #include <stddef.h>
+#include <string.h>
 
 #define SV_AMIGOS_MAX   16
 #define SV_TIT_MAX       3    // cartoes que abrem ao lado do rosto
@@ -181,7 +182,7 @@ typedef struct {
   int estado;          // SV_PERFIL_*; refreshing keeps the cached first frame
   int compartilha;     // -1 unknown, 0 private, 1 shared with this viewer
   long long desde;      // 0 = nao se sabe
-  int  porOnde;         // SV_FONTE_* (NUVIO = pelo codigo)
+  int  porOnde;         // SV_FONTE_* (NUVIO inclui pedido, sugestão e código)
   int  gostoTotal;                          // number of paired shared reactions
   int  gostoPct, emComum;                    // -1 = sem dado
   int  minutosMes, filmesMes, seriesCurso;   // -1 = sem dado
@@ -194,9 +195,17 @@ typedef struct {
   int  nConquistas;
   SvConquista conquistas[6];
   int  nResenhas;
+  int  viaCodigo;       // somente quando a origem declarada é "codigo"
   SvResenha resenhas[6];
   char generosComum[96];
 } SvPerfil;
+
+// Mantém separadas a fonte dos dados e a origem da amizade.
+static inline void socialvis_perfil_origem(SvPerfil *p, const char *origem) {
+  if (!p) return;
+  p->porOnde = origem && !strcmp(origem, "trakt") ? SV_FONTE_TRAKT : SV_FONTE_NUVIO;
+  p->viaCodigo = origem && !strcmp(origem, "codigo");
+}
 
 // Por quadro. Barato (ver o topo).
 void socialvis_atualizar(void);

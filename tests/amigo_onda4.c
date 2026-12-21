@@ -62,6 +62,8 @@ static void enviarTecla(SDL_Keycode sym) {
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = sym;
   amigoperfil_evento(&e);
+  e.type = SDL_KEYUP;
+  amigoperfil_evento(&e);
 }
 
 static void enviarTeclaAmtui(SDL_Keycode sym) {
@@ -247,6 +249,22 @@ static void testePerfilAfinidadeSalvosSpoiler(void) {
   assert(sp.cmp[SV_CMP_MATCH].total == 3);
   assert(sp.nConquistas == 1 && sp.nResenhas == 1);
   assert(!strcmp(sp.generosComum, "Ficção científica · Drama"));
+
+  // A presença compartilhada no perfil não depende de outro evento igual no feed.
+  assert(!sp.a.agora);
+  SDL_LockMutex(mtx);
+  assert(amigoParse("{\"id\":\"nuvio:marina\",\"nome\":\"Marina\",\"compartilha\":1,"
+                    "\"agora\":{\"imdb\":\"tt9900002\",\"midia\":\"movie\",\"titulo\":\"Fresh\"}}",
+                    &amigo));
+  amigo.agora.quando = (long long)time(NULL);
+  SDL_UnlockMutex(mtx);
+  assert(socialvis_perfil("nuvio:marina", &sp));
+  assert(sp.a.agora && sp.nAssistindo && sp.assistindo[0].acao == SV_AGORA);
+  assert(!strcmp(sp.assistindo[0].titulo, "Fresh"));
+  SDL_LockMutex(mtx);
+  amigo.agora.quando -= 16 * 60;
+  SDL_UnlockMutex(mtx);
+  assert(socialvis_perfil("nuvio:marina", &sp) && !sp.a.agora);
 
   semearAmigoServidor("nuvio:marina", "Marina Costa", 25, 21, 1, 0);
   assert(socialvis_perfil("nuvio:marina", &sp));

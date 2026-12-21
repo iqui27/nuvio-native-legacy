@@ -399,12 +399,15 @@ static int svPerfilDoServidor(const char *id, SvPerfil *p) {
     if (!tem) return 0; }
   p->compartilha = ra.compartilha;
   p->desde = ra.desde;
-  p->porOnde = !strcmp(ra.origem, "trakt") ? SV_FONTE_TRAKT : SV_FONTE_NUVIO;
+  socialvis_perfil_origem(p, ra.origem);
   if (ra.compartilha && ra.temGosto && ra.gostoTotal > 0) { p->gostoPct = ra.gostoPct; p->emComum = ra.gostoIguais; p->gostoTotal = ra.gostoTotal; }
   if (ra.compartilha && ra.temMes) { p->minutosMes = (int)(ra.seg / 60); p->filmesMes = ra.filmes; p->seriesCurso = ra.series; }
   if (ra.compartilha && ra.temAgora && p->nAssistindo < SV_FILA_MAX) {
-    svDeRecEvento(&ra.agora, &p->assistindo[p->nAssistindo]);
-    p->assistindo[p->nAssistindo++].acao = SV_AGORA;
+    // A presença autorizada no perfil pode não estar no feed. O cache
+    // de disco obedece à mesma validade de 15 minutos de svAcaoDe.
+    SvEvento *atual = &p->assistindo[p->nAssistindo];
+    svDeRecEvento(&ra.agora, atual);
+    if (atual->acao == SV_AGORA) { p->a.agora = 1; p->nAssistindo++; }
   }
   for (i = 0; ra.compartilha && i < ra.nGostou && p->nGostou < SV_FILA_MAX; i++) {
     svDeRecEvento(&ra.gostou[i], &p->gostou[p->nGostou]);

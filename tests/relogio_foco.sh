@@ -41,23 +41,27 @@ header = Path('src/app.h').read_text()
 # O enum e o estado/roteador sao os do produto, sem copiar a politica no teste.
 (out / 'relogio_tela.inc').write_text(re.search(r'typedef enum \{[\s\S]*?\} Tela;', header)[0])
 start = app.index('// Foco por controle na ilha:')
-end = app.index('void app_evento(', start)
-block = app[start:end]
+end = app.index('static int relogioPedidoPagina(', start)
+block = app[start:end] + funcao('src/app.c', 'static int relogioPedidoPagina(')
+(out / 'relogio_ok.inc').write_text(''.join(funcao('src/okgesto.h', 'static inline int ' + n + '(')
+    for n in ('okgesto_tecla_ok', 'okgesto_id', 'okgesto_perdeu_foco')))
+(out / 'relogio_social.inc').write_text(funcao('src/app.c', 'static int relogioSocial('))
 getters = []
-modules = ['home','explorar','busca','biblioteca','agendaui','perfil','amigoperfil','addonsui','pluginsui','ajustes','vertudo','detail']
+modules = ['home','explorar','busca','biblioteca','agendaui','perfil','amigoperfil','addonsui','pluginsui','ajustes','vertudo','detail','esportesui','diarioui']
 for i, module in enumerate(modules):
     f = funcao('src/' + module + '.c', 'int ' + module + '_pediu_relogio(')
-    state = re.search(r'int \w+ = (\w+);', f)[1]
-    getters.append('#define ' + state + ' pedidos[' + str(i) + ']\n' + f + '#undef ' + state + '\n')
+    state = re.search(r'int \w+ = ([\w.]+);', f)[1]
+    getters.append(f.replace(state, f'pedidos[{i}]'))
 (out / 'relogio_pedidos.inc').write_text(''.join(getters))
-(out / 'relogio_app.inc').write_text(block + funcao('src/app.c', 'static int relogioCamadaAberta(') + funcao('src/app.c', 'static int relogioCabe('))
+(out / 'relogio_app.inc').write_text(block + funcao('src/app.c', 'static int relogioInterrompido(') + funcao('src/app.c', 'static int relogioCamadaAberta(') + funcao('src/app.c', 'static int relogioCabe('))
 (out / 'relogio_salvos.inc').write_text(funcao('src/app.c', 'static void alternarSalvos('))
 (out / 'relogio_ilha.inc').write_text(''.join(funcao('src/ilha.c', f) for f in (
  'void ilha_relogio_visivel(', 'static void desenharFocoRelogio(',
  'void ilha_relogio_focar(', 'int ilha_relogio_focado(')))
 # Garante a integracao no caminho de desenho/roteamento; os corpos acima
 # sao executados pelo teste. Nao substitui o link completo do aplicativo.
-assert '  desenharFocoRelogio(R, raio, A);' in Path('src/ilha.c').read_text()
+ilha = Path('src/ilha.c').read_text()
+assert 'float camadaA = A;' in ilha and 'desenharFocoRelogio(R, raio, camadaA);' in ilha
 assert app.index('ilhacart_validar_identidade();', app.index('void app_evento(')) < app.index('if (relogioFocoEvento(e))', app.index('void app_evento('))
 assert 'relogioFocoPedir(relogioPedidoPagina());' in app
 assert 'relogioFocoPedir(vertudo_pediu_relogio());' in app
@@ -65,7 +69,10 @@ assert 'int pedido = detail_pediu_relogio();' in app
 main = Path('src/main.c').read_text()
 window = main[main.index('if (e.type == SDL_WINDOWEVENT) {'):]
 assert window.index('app_evento(&e);') < window.index('ponteiro_evento(&e, app_evento);')
-assert re.search(r'if \(e\.window\.event == SDL_WINDOWEVENT_FOCUS_LOST \|\| e\.window\.event == SDL_WINDOWEVENT_HIDDEN\)\s+app_evento\(&e\);', main)
+assert re.search(r'if \(okgesto_perdeu_foco\(&e\)\)\s+app_evento\(&e\);', window)
+foco = funcao('src/okgesto.h', 'static inline int okgesto_perdeu_foco(')
+for evento in ('SDL_WINDOWEVENT_FOCUS_LOST', 'SDL_WINDOWEVENT_HIDDEN', 'SDL_WINDOWEVENT_MINIMIZED'):
+    assert evento in foco
 
 PYTHON
 flags=(-std=c11 -O1 -g -I"$tmp" -Wall -Wextra)

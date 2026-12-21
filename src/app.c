@@ -978,7 +978,10 @@ static void *carregarPerfil(void *u) {
   free(pedido);
   return NULL;
 }
+static void encerrarSocialDoPerfil(void);
+static void celebracaoSaiuDoPlayer(void);
 static void invalidarPerfil(void) {
+  encerrarSocialDoPerfil();
   retomamorna_cancelar(); cacheboost_backend_quadro(0);
   player_descartar_retido();
   cacheboost_backend_descartar();   // #492: o trecho guardado do ultimo titulo era do perfil anterior
@@ -1703,6 +1706,118 @@ static int ltdDoGuia;
 // O perfil do amigo aberto pelo DUELO do Perfil e Stats: Voltar nele volta ao
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
+static char amigoDoPainel[96];
+static int amigoDePessoas, pessoasSobrePainel;
+static NvPerfilSessao sessaoDoPainel;
+
+typedef enum { GRUPO_SEM_ORIGEM, GRUPO_SALVOS, GRUPO_JUNTOS } OrigemGrupo;
+static struct { OrigemGrupo origem; Tela tela; NvPerfilSessao sessao; int consentindo; } voltaGrupo;
+
+static int compRestritoAtual(void) {
+  return tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+         !login_concluido() || !perfilsel_concluido() ||
+         perfil_infantil_ativo() || travaui_pin_ativo();
+}
+
+// S-21 é uma explicação local. Não abre uma sessão nem autoriza comandos.
+static int podeVerBloqueioCelular(void) {
+  return tela == TELA_PERFIL && login_concluido() && perfilsel_concluido() &&
+         perfil_infantil_ativo() && !travaui_pin_ativo();
+}
+
+static int celularesPermitidos(void) {
+  if (companionui_bloqueio()) return podeVerBloqueioCelular();
+  return !compRestritoAtual() && sessao_logada();
+}
+
+static int grupoNaSessaoAtual(void) {
+  return voltaGrupo.tela == tela && voltaGrupo.sessao == nv_perfil_sessao_ler() &&
+         !compRestritoAtual() && sessao_logada();
+}
+
+// S-36 permite escolher localmente, sem aceitar votos de outra sala.
+static int grupoAceitaComando(const char *sala, const char *codigo) {
+  return grupoui_aberta() && grupoNaSessaoAtual() && codigo && *codigo &&
+         (!*sala || !strcasecmp(sala, codigo));
+}
+
+static void fecharGrupo(void) {
+  if (voltaGrupo.consentindo) spainel_cancelar_consentimento_grupo();
+  voltaGrupo.consentindo = 0;
+  voltaGrupo.origem = GRUPO_SEM_ORIGEM;
+  if (grupoui_visivel()) grupoui_fechar_imediato();
+}
+
+// Só Voltar que fecha a página devolve a origem. Sair da sugestão, do
+// sorteio ou da votação continua dentro de Grupo, sem perder o foco.
+static void voltarGrupo(void) {
+  OrigemGrupo origem = voltaGrupo.origem;
+  voltaGrupo.origem = GRUPO_SEM_ORIGEM;
+  if (!grupoNaSessaoAtual()) return;
+  if (origem == GRUPO_SALVOS) spainel_voltar_grupo();
+  if (origem == GRUPO_JUNTOS) juntosui_voltar_grupo();
+}
+
+static void abrirGrupoDe(OrigemGrupo origem) {
+  if (voltaGrupo.consentindo || grupoui_aberta()) return;
+  if (compRestritoAtual() || !sessao_logada()) {
+    if (perfil_infantil_ativo())
+      ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                  i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    else if (login_concluido() && perfilsel_concluido() && !travaui_pin_ativo())
+      ilha_avisar("grupo:auth", ILHA_INFO, "aj_users",
+                  i18n("Ligue a conta Nuvio e o Social para assistir junto"), 3500u, 0);
+    return;
+  }
+  voltaGrupo.origem = origem;
+  voltaGrupo.tela = tela;
+  voltaGrupo.sessao = nv_perfil_sessao_ler();
+  // As duas origens passam pelas mesmas perguntas de Amigos.
+  if (origem == GRUPO_SALVOS && spainel_aberto()) spainel_fechar();
+  int resposta = spainel_consentir_grupo();
+  if (resposta < 0) {
+    voltarGrupo();
+    ilha_avisar("grupo:auth", ILHA_INFO, "aj_users",
+                i18n("Ligue a conta Nuvio e o Social para assistir junto"), 3500u, 0);
+    return;
+  }
+  if (!resposta) { voltaGrupo.consentindo = 1; return; }
+  if (grupoNaSessaoAtual()) grupoui_abrir();
+  else fecharGrupo();
+}
+
+static void continuarGrupo(void) {
+  if (!voltaGrupo.consentindo) return;
+  if (!grupoNaSessaoAtual()) { fecharGrupo(); return; }
+  int resposta = spainel_resposta_grupo();
+  if (!resposta) return;
+  voltaGrupo.consentindo = 0;
+  if (resposta < 0) voltarGrupo();
+  else grupoui_abrir();
+}
+
+// T-04 é superior à Ilha e à Jornada, inclusive no quadro de saída
+// em que a Pergunta já descartou a própria tela.
+static int eventoTrava(const SDL_Event *e) {
+  if (tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL) return 0;
+  if (!travaui_aberta() && !travaui_transicao_ativa()) return 0;
+  travaui_evento(e);
+  return 1;
+}
+
+static void encerrarSocialDoPerfil(void) {
+  // Uma troca de sessão pode selecionar de novo o mesmo índice de perfil.
+  // Nem o QR antigo nem a linha selecionada devem reaparecer nesse caso.
+  amigoDoPainel[0] = 0;
+  amigoDePessoas = pessoasSobrePainel = 0;
+  pessoas_fechar_imediato();
+  socialDoPerfil = 0;
+  if (companionui_aberta() || companionui_folha_fechando()) companionui_fechar_imediato();
+  fecharGrupo();
+  celebracaoSaiuDoPlayer();
+  conquistas_aviso_fechar();
+}
+
 static int loginRetornoTela = -1;
 static char perfilFocoRetorno[48];
 // A Caca aberta pelo Perfil volta para o Perfil (como o perfil do amigo).
@@ -1743,7 +1858,15 @@ static void trocarTela(Tela nova) {
   player_duck_conquista(0.0f);
   juntosui_cancelar_pressao_foco();
   if(!routeOpening)routeCount=0;
-  if (nova != TELA_SOCIAL) socialDoPerfil = 0;
+  if (nova != TELA_SOCIAL) {
+    if (amigoDePessoas && !routeOpening) {
+      pessoas_fechar_imediato();
+      amigoDePessoas = pessoasSobrePainel = 0;
+    }
+    socialDoPerfil = 0;
+    amigoDoPainel[0] = 0;
+  }
+  if (grupoui_visivel() || voltaGrupo.consentindo) fecharGrupo();
   if (nova != TELA_CACA) cacaDoPerfil = 0;
   if (tela == TELA_AJUSTES) { if(routeOpening)ajustes_suspender();else ajustes_encerrar(); }
   if (tela == TELA_LIVETV_DIAG) livetvdiag_encerrar();
@@ -1875,6 +1998,42 @@ static void voltarTela(void) {
     return;
   }
   routeCount=0;trocarTela(TELA_HOME);menu_definir_destino(MENU_INICIO);
+}
+
+// S-13 aberto por Pessoas. O cartão pode vir da busca no Hub ou de
+// Encontrar pessoas em Salvos. Conserve a página e a linha atrás da ficha.
+static int abrirAmigoDePessoas(void) {
+  char id[96];
+  if (!pessoas_pediu_amigo(id, sizeof id)) return 0;
+  if (compRestritoAtual() || !sessao_logada()) {
+    pessoas_fechar_imediato();
+    return 1;
+  }
+  if (tela == TELA_SOCIAL || routeCount >= (int)(sizeof routeHistory / sizeof *routeHistory)) {
+    pessoas_voltar_amigo();
+    return 1;
+  }
+  amigoDePessoas = 1;
+  pessoasSobrePainel = spainel_aberto();
+  if (pessoasSobrePainel) spainel_fechar();
+  sessaoDoPainel = nv_perfil_sessao_ler();
+  amigoperfil_abrir(id);
+  abrirTelaFilha(TELA_SOCIAL);
+  return 1;
+}
+
+static void voltarAmigoDePessoas(void) {
+  int valida = routeCount && routeHistory[routeCount - 1].profile == perfis_ativo() &&
+               nv_perfil_sessao_atual(sessaoDoPainel);
+  int painel = pessoasSobrePainel;
+  amigoDePessoas = pessoasSobrePainel = 0;
+  voltarTela();
+  if (!valida || compRestritoAtual() || !sessao_logada()) {
+    pessoas_fechar_imediato();
+    return;
+  }
+  if (painel) spainel_voltar_titulo();
+  pessoas_voltar_amigo();
 }
 
 static int episodioNaSala(int titulo, int t, int e) {
@@ -3525,6 +3684,7 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   tbburn_manter_proximo();
 #endif
   player_encerrar();
+  celebracaoSaiuDoPlayer();
   (void)player_proximo_do_concluido(NULL);
   limparFonteVOD();
   if (!nv_perfil_sessao_atual(sessaoPerfil) || (titulo = reabrirTitulo(titulo)) < 0) {
@@ -6869,6 +7029,20 @@ static int appLembreteAdiado(void) {
          rewatchui_confirmar_aberta() || player_duracao_divergente_aberta();
 }
 
+// A página de Jornadas pode continuar na pilha sob o vídeo. O mesmo
+// critério decide visibilidade, prioridade do controle e avanço do aviso.
+static int conquistasEmPrimeiroPlano(void) {
+  return emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel());
+}
+
+static int celebracaoCoberta(void) {
+  return registro_aberto() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+         (conquistas_aberto() && conquistasEmPrimeiroPlano()) || trilhas_aberta() ||
+         (player_aberto() && !player_visivel()) || travaui_aberta() ||
+         travaui_transicao_ativa() || companionui_aberta() || pessoas_aberto() ||
+         grupoui_visivel() || recenviar_aberto() || recomenda_aberta() || musicaui_visivel();
+}
+
 void app_evento(const SDL_Event *e) {
   // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
   if ((e->type == SDL_WINDOWEVENT &&
@@ -6877,10 +7051,15 @@ void app_evento(const SDL_Event *e) {
         e->window.event == SDL_WINDOWEVENT_MINIMIZED)) ||
       e->type == SDL_APP_WILLENTERBACKGROUND) {
     juntosui_cancelar_pressao_foco();
+    if (grupoui_aberta()) grupoui_evento_sdl(e);
   }
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
   // o KEYUP ou o aviso de perda de foco que soltam o gesto.
+  if (companionui_gesto(e)) return;
+  if (spainel_gesto(e)) return;
+  if (amigoperfil_gesto(e) || pessoas_gesto(e)) return;
+  if (conquistas_aviso_ok_retido(e)) return;
   { static OkGesto okLogin;
     if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
       return;
@@ -6933,6 +7112,12 @@ void app_evento(const SDL_Event *e) {
       backUltimo = agora;
       if (retido) return;
     }
+  }
+  // A-13. Só a primeira confirmação ou volta da Platina visível pode
+  // preceder as camadas interativas. A segunda chega ao seu destinatário.
+  if (conquistas_aviso_aberto()) {
+    conquistas_aviso_suspender(celebracaoCoberta());
+    if (conquistas_aviso_evento(e)) return;
   }
   // Measurement anchors: only with perf enabled and an authenticated profile.
   // D-pad scrolling still follows the real screen handlers.
@@ -7015,12 +7200,20 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
-  if (companionui_aberta()) { companionui_evento(e); return; }
+  if (companionui_aberta()) {
+    if (!celularesPermitidos()) companionui_fechar_imediato();
+    else if (tela == TELA_PERFIL && perfil_celulares_abertos()) perfil_evento(e);
+    else companionui_evento(e);
+    return;
+  }
   if (grupoui_aberta()) {
-    if (travaui_pin_ativo() || perfil_infantil_ativo() || !login_concluido() ||
-        !perfilsel_concluido() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL) {
-      grupoui_fechar();
-    } else if (grupoui_evento_sdl(e)) {
+    if (!grupoNaSessaoAtual()) {
+      fecharGrupo();
+      return;
+    }
+    if (grupoui_evento_sdl(e)) {
+      if (!grupoui_aberta() && e->type == SDL_KEYDOWN && nv_tecla_voltar(e))
+        voltarGrupo();
       return;
     }
   }
@@ -7044,6 +7237,8 @@ void app_evento(const SDL_Event *e) {
   if (central_aberta()) { central_evento(e); return; }
   // WATCH TOGETHER (juntosui.h): a folha, o cartao da sala, a pergunta de
   // sair e a regua de reacoes sao camadas; e o OK segurado no player e dela.
+  // Durante o fecho 180 × g0, a Pergunta descarta as teclas até o fim.
+  if (eventoTrava(e)) return;
   if (juntosui_evento_sdl(e)) return;
   // Statistics owns input while focused. UP enters a pinned panel; Back/DOWN
   // return to the player. OK resizes, LEFT/RIGHT move it, UP unpins.
@@ -7088,13 +7283,11 @@ void app_evento(const SDL_Event *e) {
   if (pecatv_evento(e)) return;
   if (celb_evento(e)) return;
   if (aioui_aberto()) { aioui_evento(e); return; }
-  // O AVISO DAS CONQUISTAS depois dos creditos e passivo, inclusive no Voltar.
-  if (conquistas_aviso_evento(e)) return;
   // A TRILHA (2.1), aberta pelas Conquistas ou pelo Detalhe: tela inteira,
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
-  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) {
+  if (conquistas_aberto() && conquistasEmPrimeiroPlano()) {
     // T-01: OK nos primeiros 300 ms da ida da porta Jornadas e descartado.
     if (e->type == SDL_KEYDOWN && perfil_t01_descarta_ok() &&
         (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER ||
@@ -7421,11 +7614,6 @@ void app_evento(const SDL_Event *e) {
   // painel da tecla AZUL — as tres portas que a abrem. Abaixo do cartao de
   // aviso, que e uma pergunta sobre outra recomendacao.
   if (recenviar_aberto()) { recenviar_evento(e); return; }
-  // TRAVA DE SERIE (travaui.c): o modal e a folha de espera abrem da pagina do
-  // titulo e do Perfil, na mesma altura da modal de recomendar.
-  // Durante o fecho 180 x g0 da Pergunta S-05 o teclado e DESCARTADO (travaui_evento), nunca
-  // repassado a tela de baixo.
-  if (travaui_aberta() || travaui_transicao_ativa()) { travaui_evento(e); return; }
   // ENCONTRAR PESSOAS (busca, perfil, pedidos): mesma altura da modal de
   // recomendar — abre da aba Social e de Ajustes, e devolve o foco a quem abriu.
   if (pessoas_aberto()) { pessoas_evento(e); return; }
@@ -8197,7 +8385,6 @@ static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
 // trocou de episodio) abre como o Reproduzir do detalhe; a fonte do convidado
 // sai da impressao do release da sala (juntosfonte), nao do automatico.
 static Uint32 juntosListaDesde;
-static int compRestritoAtual(void);
 
 static int grupoLocalizarOuAdicionar(const char *imdb, const char *titulo,
                                      const char *poster, const char *tipo) {
@@ -8236,17 +8423,13 @@ static void juntosAbrirEFonte(Uint32 agora) {
     detail_fechar_seco();
     trocarTela(TELA_BUSCA);
   }
-  if (juntosui_pediu_escolher_grupo()) {
-    if (compRestritoAtual()) {
-      if (perfil_infantil_ativo())
-        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
-                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
-    } else {
-      grupoui_abrir();
-    }
-  }
+  continuarGrupo();
+  if (juntosui_pediu_escolher_grupo()) abrirGrupoDe(GRUPO_JUNTOS);
   {
     char grImdb[32] = {0}, grTit[160] = {0};
+    // Uma troca de perfil ou a abertura de um PIN entre o passo de Celulares
+    // e o resultado da votação também invalida o pedido de Juntos.
+    if (grupoui_aberta() && !grupoNaSessaoAtual()) fecharGrupo();
     if (grupoui_pediu_assistir_juntos(grImdb, sizeof grImdb, grTit, sizeof grTit)) {
       const GrupoMotor *gm = grupo_motor();
       const char *grPoster = "";
@@ -8263,8 +8446,10 @@ static void juntosAbrirEFonte(Uint32 agora) {
         }
       }
       idx = grupoLocalizarOuAdicionar(grImdb, grTit, grPoster, grTipo);
-      if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
-        juntosui_abrir_folha(idx, 0, 0);
+      if (idx >= 0) {
+        fecharGrupo();
+        if (!travaui_abrir_espera(idx, 0, 0)) juntosui_abrir_folha(idx, 0, 0);
+      }
     }
   }
   if (juntos_pediu_abrir(imdb, sizeof imdb, &t, &e, titulo, sizeof titulo, poster, sizeof poster)) {
@@ -8472,12 +8657,6 @@ static int compContemSemCaso(const char *hay, const char *ndl) {
     if (j == n) return 1;
   }
   return 0;
-}
-
-static int compRestritoAtual(void) {
-  return tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
-         !login_concluido() || !perfilsel_concluido() ||
-         perfil_infantil_ativo() || travaui_pin_ativo();
 }
 
 static void companionPublicarEstado(void) {
@@ -8906,7 +9085,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
                  strcmp(cmd->valor, "nao") == 0 || strcmp(cmd->valor, "-1") == 0) v = GR_VOTO_PASSO;
       }
       if (gm && gm->fase == GR_VOTANDO &&
-          (!cmd->salaId[0] || !gm->codigo[0] || strcasecmp(cmd->salaId, gm->codigo) == 0) &&
+          grupoAceitaComando(cmd->salaId, gm->codigo) &&
           (v == GR_VOTO_PASSO || v == GR_VOTO_TOPO || v == GR_VOTO_SUPER)) {
         const char *curImdb = (gm->cartaAtual >= 0 && gm->cartaAtual < gm->nPilha)
                               ? gm->pilha[gm->cartaAtual].imdb : "";
@@ -8934,6 +9113,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
       char imdbSel[32] = {0}, titSel[160] = {0}, posterSel[512] = {0}, tipoSel[16] = {0};
       const GrupoMotor *gm = grupo_motor();
       int idx;
+      if (!gm || !grupoAceitaComando(cmd->salaId, gm->codigo)) break;
       if (cmd->imdb[0]) snprintf(imdbSel, sizeof imdbSel, "%s", cmd->imdb);
       if (cmd->valor[0]) snprintf(titSel, sizeof titSel, "%s", cmd->valor);
       if (gm && gm->vencedorIdx >= 0 && gm->vencedorIdx < gm->nPilha) {
@@ -8944,7 +9124,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         snprintf(tipoSel, sizeof tipoSel, "%s", vc->tipo == GR_TIPO_SERIES ? "series" : "movie");
       }
       if (imdbSel[0] || titSel[0]) {
-        if (grupoui_aberta()) grupoui_fechar();
+        if (grupoui_aberta()) fecharGrupo();
         idx = grupoLocalizarOuAdicionar(imdbSel, titSel, posterSel, tipoSel);
         if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
           juntosui_abrir_folha(idx, 0, 0);
@@ -9112,18 +9292,18 @@ static void companionSincronizarContexto(void) {
 }
 
 static void companionPasso(float dt, Uint32 agora) {
-  if (compRestritoAtual()) {
-    if (companionui_aberta()) companionui_fechar();
-    if (grupoui_aberta()) grupoui_fechar();
-  }
+  if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
+    companionui_fechar_imediato();
+  if (grupoui_visivel() && !grupoNaSessaoAtual()) fecharGrupo();
 
   companion_atualizar(agora);
-  companionui_atualizar(dt, agora);
+  // A porta do Perfil já avança T-01 e T8. As demais entradas são globais.
+  if (tela != TELA_PERFIL || !perfil_celulares_abertos()) companionui_atualizar(dt, agora);
   companionSincronizarContexto();
   companionPublicarEstado();
   compPassoSala(agora);
 
-  if (!compRestritoAtual()) {
+  if (!compRestritoAtual() && sessao_logada()) {
     CompConfirmacao conf;
     CompCmd cmd;
     if (!companionui_aberta() && !central_aberta() && !registro_aberto() &&
@@ -9716,59 +9896,96 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
   abrirFolhaManualNext();
   return 1;
 }
-// Lote 6 (Fluxo 07): gatilho da Celebracao DENTRO do player, ao cruzar 95% (ou o
-// criterio de visto do proprio player), uma vez por reproducao: seek nao repete
-// (so recomecar < 10% rearma, o que cobre o auto-next). Fora do player o fallback
-// continua sendo player_saiu_visto() -> conquistas_aviso_armar(); como o armar
-// consome o pendente, os dois caminhos nunca duplicam. A celebracao desenha acima
-// do video (app_desenhar) e respeita y <= 1000 (barra do player).
-// O fio principal fotografa o perfil e o progresso. A tarefa persiste as conquistas
-// fora do quadro durante o video e e recolhida antes de armar o aviso ou de sair.
+// Lote 6 (Fluxo 07). O marco é o crédito real ou, sem ele, 95%.
+// A captura da conta e a escolha do episódio pertencem à UI. A tarefa
+// persiste o progresso, mas só o vídeo que a originou pode exibir o aviso.
+// Se o player já saiu, o caminho de player_saiu_visto usa a tela de destino.
 static atomic_int celTarefa;          // 0 livre, 1 rodando, 2 pronta para join
 static pthread_t celTarefaTid;
 static CqdLocal *celTarefaDados;
+static struct {
+  NvPerfilSessao perfil;
+  unsigned reproducao;
+  int disparado, temporada, episodio;
+} celOrigem;
+
 static void *celTarefaFio(void *u) {
   cqd_local_atualizar(u);
   atomic_store(&celTarefa, 2);
   return NULL;
 }
+
 static void celTarefaColher(int avisar) {
   pthread_join(celTarefaTid, NULL);
-  int mesmoPerfil = avisar && cqd_local_ativo(celTarefaDados);
+  int mesmoPerfil = avisar && nv_perfil_sessao_atual(celOrigem.perfil) &&
+                    cqd_local_ativo(celTarefaDados);
   free(celTarefaDados);
   celTarefaDados = NULL;
   atomic_store(&celTarefa, 0);
   if (mesmoPerfil) conquistas_aviso_armar_pronto();
 }
+
+static void celebracaoSaiuDoPlayer(void) {
+  celOrigem.disparado = 0;
+  conquistas_aviso_player_saiu();
+}
+
 static void celebracaoNoPlayer(void) {
-  static int disparado;
-  static int indiceSessao = -2;
-  if (atomic_load(&celTarefa) == 2) celTarefaColher(1);
-  if (!player_visivel() || player_eh_canal()) { disparado = 0; indiceSessao = -2; return; }
-  {
-    int idx = player_indice();
-    double dur = (double)player_duracao_seg(), pos = (double)player_posicao_seg();
-    if (dur <= 1.0) return;
-    if (idx != indiceSessao) { indiceSessao = idx; disparado = 0; }
-    if (pos < dur * 0.10) disparado = 0;
-    if (disparado) return;
-    if (player_concluiu_assistido()) {
-      const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
-      disparado = 1;
-      if (atomic_load(&celTarefa) == 0) {
-        celTarefaDados = cqd_local_fotografar(ci && strcmp(ci->tipo, "series") ? ci->imdb : NULL);
-        if (!celTarefaDados) return;
-        atomic_store(&celTarefa, 1);
-        if (pthread_create(&celTarefaTid, NULL, celTarefaFio, celTarefaDados) != 0) {
-          free(celTarefaDados);
-          celTarefaDados = NULL;
-          atomic_store(&celTarefa, 0);          // o fallback de saida do player arma
-        }
-      }
-    }
+  int emCurso = player_aberto() && !player_eh_canal();
+  int video = emCurso && player_visivel() && player_tem_video();
+  unsigned reproducao = player_reproducao_seq();
+  int t = 0, e = 0;
+  if (emCurso) player_episodio_atual(&t, &e);
+  if (celOrigem.disparado && (!emCurso || reproducao != celOrigem.reproducao ||
+      t != celOrigem.temporada || e != celOrigem.episodio ||
+      !nv_perfil_sessao_atual(celOrigem.perfil))) celebracaoSaiuDoPlayer();
+  // Juntos pode cobrir a reprodução sem encerrá-la. Espere a volta da imagem
+  // para apresentar um prêmio que ficou pronto enquanto a tela estava coberta.
+  if (atomic_load(&celTarefa) == 2 && (video || !celOrigem.disparado))
+    celTarefaColher(celOrigem.disparado && video);
+  if (!video || celOrigem.disparado || atomic_load(&celTarefa) ||
+      !player_concluiu_assistido()) return;
+  // O índice de catálogo pode mudar com a publicação de uma nova lista. A
+  // cópia do player sobrevive a isso e um seek não cria outra reprodução.
+  CatItem ci;
+  if (!player_ultimo_titulo(&ci, &t, &e)) return;
+  celOrigem.perfil = nv_perfil_sessao_ler();
+  celOrigem.reproducao = reproducao;
+  celOrigem.temporada = t;
+  celOrigem.episodio = e;
+  celOrigem.disparado = 1;
+  celTarefaDados = cqd_local_fotografar(strcmp(ci.tipo, "series") ? ci.imdb : NULL);
+  if (!celTarefaDados) return;
+  atomic_store(&celTarefa, 1);
+  if (pthread_create(&celTarefaTid, NULL, celTarefaFio, celTarefaDados) != 0) {
+    free(celTarefaDados);
+    celTarefaDados = NULL;
+    atomic_store(&celTarefa, 0);          // a saída do player ainda arma o aviso
   }
 }
 
+
+// A-13. Faça uma única leitura na primeira apresentação de Home ou Perfil.
+// Pulsos do player, a volta de uma folha ou uma animação não reabrem a página.
+static void celebracaoNoDestino(int coberta) {
+  static int destino = -1, pendente;
+  static NvPerfilSessao sessao;
+  if (tela != TELA_HOME && tela != TELA_PERFIL) {
+    destino = -1;
+    return;
+  }
+  if (destino != (int)tela || !nv_perfil_sessao_atual(sessao)) {
+    destino = (int)tela;
+    sessao = nv_perfil_sessao_ler();
+    pendente = 1;
+  }
+  if (!pendente || coberta || player_aberto() || detail_aberto() ||
+      !login_concluido() || !perfilsel_concluido() || !sessao_logada() ||
+      (tela == TELA_HOME && !homePronta) || atomic_load(&celTarefa) ||
+      conquistas_aviso_aberto() || caca_aviso_recente(NULL, 1500u)) return;
+  pendente = 0;
+  conquistas_aviso_recuperar();
+}
 // Somente nomes literais de blocos, sem dados do titulo ou da conta. O
 // relatorio de quadro mede o total de upd; aqui separamos as pausas da UI.
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
@@ -9811,8 +10028,6 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
   if(tela!=TELA_LOGIN && tela!=TELA_ESCOLHA_PERFIL && perfil_regra_tempo(dt)) {
     if(player_aberto() || player_mini_ativo()) { player_sair();player_encerrar();video_parar(); }
-    companionui_fechar();
-    grupoui_fechar();
     player_descartar_retido();fontevolta_esquecer("parental time limit");
     invalidarPerfil();tela=TELA_ESCOLHA_PERFIL;perfilAntes=perfis_ativo();perfilsel_iniciar();
     glem_aviso_curto(i18n("Tempo de tela esgotado para este perfil."));
@@ -10418,6 +10633,9 @@ void app_atualizar(float dt, Uint32 agora) {
                                       pPerf, pServ, pAno, pMes, t9);
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
+  // T-01. Publique a troca de foco e consuma o pedido no mesmo quadro.
+  // Um Back depois de M já deve chegar à página de destino.
+  perfil_atualizar(dt, agora);
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
   if (tela == TELA_PERFIL && (perfil_pediu_conquistas() || perfil_pediu_caca())) {
     ponteiro_ocultar();
@@ -10629,10 +10847,18 @@ void app_atualizar(float dt, Uint32 agora) {
   // O PERFIL DO AMIGO (amigoperfil.c): OK num rosto da fileira de amigos ou
   // na linha do amigo no painel. Substitui a ficha do Trakt de social.c.
   { char pid[96];
-    if ((tela == TELA_HOME && amigosfil_pediu_perfil(pid, sizeof pid)) ||
-        spainel_pediu_perfil(pid, sizeof pid)) {
+    int abriuPessoa = abrirAmigoDePessoas();
+    int daFileira = !abriuPessoa && tela == TELA_HOME && amigosfil_pediu_perfil(pid, sizeof pid);
+    if (!abriuPessoa && (daFileira || spainel_pediu_perfil(pid, sizeof pid))) {
       if (spainel_aberto()) spainel_fechar();
-      amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
+      amigoperfil_abrir(pid);
+      if (daFileira) trocarTela(TELA_SOCIAL);
+      else {
+        snprintf(amigoDoPainel, sizeof amigoDoPainel, "%s", pid);
+        sessaoDoPainel = nv_perfil_sessao_ler();
+        socialDoPerfil = 0;
+        abrirTelaFilha(TELA_SOCIAL);
+      }
     }
     if (tela == TELA_HOME && amigosfil_pediu_adicionar()) {
       if (!celb_aberto() && !recenviar_aberto()) {
@@ -10654,7 +10880,9 @@ void app_atualizar(float dt, Uint32 agora) {
     // S-21: porta bloqueada no perfil infantil nunca fecha calada: aviso visivel na Ilha.
     if (tela == TELA_PERFIL) {
       int bloq = perfil_pediu_bloqueio();
-      if (bloq)
+      if (bloq == 4 && podeVerBloqueioCelular())
+        companionui_abrir_bloqueio();
+      else if (bloq)
         ilha_avisar("grupo:inf", ILHA_INFO, bloq == 4 ? "aj_smartphone" : "aj_lock",
                     i18n("Disponível apenas em perfis adultos."), 3500u, 0);
     }
@@ -10753,16 +10981,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
   }
-  if (spainel_pediu_grupo()) {
-    if (spainel_aberto()) spainel_fechar();
-    if (compRestritoAtual()) {
-      if (perfil_infantil_ativo())
-        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
-                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
-    } else {
-      grupoui_abrir();
-    }
-  }
+  if (spainel_pediu_grupo()) abrirGrupoDe(GRUPO_SALVOS);
   {
     char jimdb[64], jamigos[TRAVA_MEMBROS][96];
     int jt = 0, je = 0, jn = 0;
@@ -10999,6 +11218,16 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if (tela == TELA_CACA && cacaDoPerfil) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
+      } else if (tela == TELA_SOCIAL && amigoDePessoas) {
+        voltarAmigoDePessoas();
+      } else if (tela == TELA_SOCIAL && amigoDoPainel[0]) {
+        int origemValida = routeCount && routeHistory[routeCount - 1].profile == perfis_ativo() &&
+                           sessaoDoPainel == nv_perfil_sessao_ler();
+        char alvo[sizeof amigoDoPainel];
+        snprintf(alvo, sizeof alvo, "%s", amigoDoPainel);
+        amigoDoPainel[0] = 0;
+        voltarTela();
+        if (origemValida && !compRestritoAtual() && sessao_logada()) spainel_voltar_amigo(alvo);
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
         if (routeCount && routeHistory[routeCount - 1].page == TELA_PERFIL &&
             routeHistory[routeCount - 1].profile == perfis_ativo()) {
@@ -12347,6 +12576,7 @@ void app_atualizar(float dt, Uint32 agora) {
       reabrirGuardar(titulo);
       diagnostico_cancelar_vazao();
       player_encerrar();
+      celebracaoSaiuDoPlayer();
       if (reabrirTitulo(titulo) < 0) goto semEscolhaEpisodio;
       player_rewatch(reassistindo);
       player_definir_episodio(t,e);
@@ -12437,6 +12667,7 @@ void app_atualizar(float dt, Uint32 agora) {
       int eraPassivo = player_passivo();
       if (!ajustes_saida_player_home() || !player_suspender()) player_encerrar();
       // Titulo visto: arma o aviso das Conquistas (so se ligado em Ajustes).
+      celebracaoSaiuDoPlayer();
       if (player_saiu_visto()) conquistas_aviso_armar();
       // UM LUGAR SO (cwretido.h): o cartao da ilha / a faixa "Retomar agora"
       // acabaram de pegar o titulo (player_encerrar -> ilhacart_player_saiu,
@@ -12604,7 +12835,6 @@ void app_atualizar(float dt, Uint32 agora) {
     home_trailer_topo_motivo(porque);
     home_trailer_passo(porque == NULL, dt, agora); }
   trailer_atualizar(agora);
-  perfil_atualizar(dt, agora);
   // A Caca anda em toda tela: o aviso de conquista sai sem player (depois
   // dos creditos, na volta a Home), nunca durante o filme.
   caca_passo(agora, !player_aberto());
@@ -12637,6 +12867,9 @@ void app_atualizar(float dt, Uint32 agora) {
   celebracaoNoPlayer();
   { SDL_Event fe;                                   // T-01: fila de 1 do D-pad (primeiros 120 ms)
     if (perfil_t01_fila_tomar(tela == TELA_DIARIO || conquistas_aberto(), &fe)) app_evento(&fe); }
+  int coberta = celebracaoCoberta();
+  celebracaoNoDestino(coberta);
+  conquistas_aviso_suspender(coberta);
   conquistas_atualizar(dt, agora);
   // O pedido de tour sai de ok() (tecla ou ponteiro): conferir aqui cobre os
   // dois caminhos sem duplicar — comecar_pedido consome.
@@ -12979,6 +13212,8 @@ static void desenharTelas(Uint32 agora) {
 #endif
     central_desenhar(agora);
     if (!registro_aberto() && addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
+    if (conquistas_aviso_aberto() && !celebracaoCoberta())
+      plrilha_ceder_relogio();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();
@@ -13000,8 +13235,8 @@ static void desenharTelas(Uint32 agora) {
 // faixas): a pilula ficaria boiando sobre o veu de outra coisa. Os AVISOS da
 // ilha nao passam por aqui — eles aparecem em qualquer tela fora do player.
 static int spotVeuPronto;   // o veu do Spotlight ja esta na copia congelada
-static int relogioCamadaAberta(void) {
-  if (salaui_aberta() || companionui_busca_folha() ||
+static int relogioInterrompido(void) {
+  if (companionui_busca_folha() ||
       farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo()) return 1;
   return sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
@@ -13009,9 +13244,32 @@ static int relogioCamadaAberta(void) {
       novidades1312_aberto() || novidades142_aberto() || novidades148_aberto() ||
       novidades170_aberto() || novidades180_aberto() || novidades20_aberto() || novidades201_aberto() || novidades202_aberto() || novcartao_aberto() || resolver_aberto() || telemetria_aberto() || recintro_aberto() ||
       atualizacao_aberta() || agendaviso_aberto() || avisos_cartao_aberto() ||
-      glem_cartao_aberto() || recenviar_aberto() || pessoas_aberto() ||
-      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() ||
-      travaui_aberta() || companionui_aberta() || grupoui_aberta();
+      glem_cartao_aberto() || recenviar_aberto() ||
+      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto();
+}
+
+static int relogioCamadaAberta(void) {
+  return salaui_aberta() || relogioInterrompido() || pessoas_aberto() ||
+         travaui_aberta() || travaui_transicao_ativa() ||
+         companionui_aberta() || grupoui_aberta();
+}
+
+// S-01 a S-38. A página da TV tem relógio com avatar, mas continua dona
+// do controle. A Pergunta T-04 usa a própria Ilha durante o movimento.
+static int relogioSocial(void) {
+  if (!layout_tv_ativo() || travaui_cobre_ilha()) return 0;
+  int pagina = salaui_aberta() ? salaui_mostra_relogio() :
+               companionui_aberta() ? companionui_mostra_relogio() :
+               grupoui_aberta() || pessoas_aberto() || juntosui_codigo_tela() ||
+               spainel_mostra_relogio() || travaui_aberta() ||
+               (!detail_aberto() && !spainel_visivel() &&
+                (tela == TELA_SOCIAL || (tela == TELA_PERFIL && perfil_travas_abertas())));
+  if (!pagina || relogioInterrompido() || ctx_aberto() || teclado_aberto() ||
+      avisos_aberto() || central_aberta() || senseui_aberto() ||
+      registro_envio_aberto() || farolgostoui_aberto() || juntosui_cobre_ilha() ||
+      spot_aberto() || celb_aberto() || stream_folha_aberta() ||
+      faixas_aberta() || episodios_aberto() || novidades20_visivel()) return 0;
+  return 1;
 }
 // FPS scenes need the Home to own the D-pad, not merely be underneath a modal.
 int app_home_recebe_teclas(void) {
@@ -13086,6 +13344,7 @@ static int miniToquePermitido(void) {
 #endif
 
 void app_desenhar(Uint32 agora) {
+  int ilhaSocial = 0;
   if (aioui_opaco() && !registro_aberto() && !player_aberto()) {
     // Opaque dashboard: avoid rendering Settings, title and sources underneath.
     gfx_sem_recorte(); ponteiro_camada(); aioui_desenhar(agora); celb_desenhar(); pecatv_desenhar();
@@ -13348,8 +13607,11 @@ void app_desenhar(Uint32 agora) {
       || uiPreview
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
-    ilha_relogio_visivel(relogioCabe() && ajustes_relogio_ligado());
-    ilha_posicionar(tela == TELA_AJUSTES ? 3 :
+    ilhaSocial = relogioSocial();
+    ilha_relogio_visivel((ilhaSocial || relogioCabe()) && ajustes_relogio_ligado());
+    int perfilTv = layout_tv_ativo() && !detail_aberto() &&
+                   (tela == TELA_PERFIL || tela == TELA_DIARIO);
+    ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
@@ -13358,7 +13620,7 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(salaui_aberta() || companionui_busca_folha() ||
+    ilha_coberta(!ilhaSocial && (salaui_aberta() || companionui_busca_folha() ||
                  farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo() ||
                  spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||
@@ -13366,20 +13628,20 @@ void app_desenhar(Uint32 agora) {
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
                  home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
                  juntosui_cobre_ilha() || travaui_cobre_ilha() ||
-                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto())));
+                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto()))));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
-    ilha_desenhar(agora);
+    if (!ilhaSocial) ilha_desenhar(agora);
   }
   // As Conquistas: tela inteira (ou o esmaecer de saida) e, por baixo de tudo
   // que e aviso, o aviso depois dos creditos, que nao e camada do ponteiro.
   if (!registro_aberto()) {
-    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())));
-    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())) conquistas_desenhar(agora);
+    CAMADA_SE(conquistas_aberto() && conquistasEmPrimeiroPlano());
+    if (conquistasEmPrimeiroPlano()) conquistas_desenhar(agora);
     CAMADA_SE(trilhas_aberta());
     trilhas_desenhar(agora);
-    conquistas_aviso_desenhar();
+    if (!celebracaoCoberta()) conquistas_aviso_desenhar();
   }
   // O cartao do lembrete fica acima do player e da tela: e um aviso com hora.
   CAMADA_SE(!appLembreteAdiado() && glem_cartao_aberto());
@@ -13388,7 +13650,7 @@ void app_desenhar(Uint32 agora) {
     glem_desenhar(agora);
   CAMADA_SE(recenviar_aberto());
   if (!registro_aberto()) recenviar_desenhar(agora);
-  CAMADA_SE(travaui_aberta());
+  CAMADA_SE(travaui_aberta() || travaui_transicao_ativa());
   if (!registro_aberto()) travaui_desenhar(agora);
   CAMADA_SE(pessoas_aberto());
   if (!registro_aberto()) pessoas_desenhar(agora);
@@ -13421,9 +13683,14 @@ void app_desenhar(Uint32 agora) {
     grupoui_desenhar(agora);
   }
   if (!registro_aberto()) {
-    CAMADA_SE(companionui_aberta());
-    companionui_desenhar(agora);
+    if (tela != TELA_PERFIL || !perfil_celulares_abertos()) {
+      CAMADA_SE(companionui_aberta());
+      companionui_desenhar(agora);
+    }
+    if (companionui_folha_fechando()) companionui_desenhar_folha_saida();
   }
+  // Uma única passagem da Ilha, acima da página social de tela inteira.
+  if (ilhaSocial && !salaui_aberta()) ilha_desenhar(agora);
   CAMADA_SE(registro_aberto());
   registro_desenhar();
   // A ilha do relogio fica acima do painel de registro, no canto de sempre.
@@ -13453,6 +13720,7 @@ void app_desenhar(Uint32 agora) {
     dicascontrole_desenhar(agora);
   }
   salaui_desenhar();
+  if (ilhaSocial && salaui_aberta()) ilha_desenhar(agora);
 }
 
 int app_quer_sair(void) { return sair; }
@@ -13475,6 +13743,8 @@ int app_central_pode(void) {
 
 void app_encerrar(void) {
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
+  conquistas_aviso_fechar();
+  player_som_platina_encerrar();
   esportes_cancelar();
   avisos_encerrar();   // saida limpa: apaga a marca de sessao viva
   diario_gravar_agora();

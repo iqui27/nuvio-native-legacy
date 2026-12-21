@@ -43,6 +43,10 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
 void juntosui_abrir_convidar_player(void);
 // Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
 void juntosui_abrir_codigo(void);
+// S-37 ocupa a tela sob a Ilha. A entrada de código a partir da folha
+// do título ou da sala continua dentro do respectivo modal.
+int  juntosui_codigo_tela(void);
+void juntosui_voltar_grupo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
 void juntosui_atualizar(Uint32 agora);
 void juntosui_desenhar(Uint32 agora);

@@ -290,6 +290,11 @@ static void qrDesenhar(const char *u, float x, float y, float a) {
 // lista), sem servidor nem token.
 float celb_qr_lado(void) { return CB_QR + 2 * CB_MOLDURA; }
 void  celb_qr_desenhar(const char *url, float x, float y, float a) { qrDesenhar(url, x, y, a); }
+void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
+  if (a <= 0 || !qrTextura(url)) return;
+  gfx_tex_aspect_atual = 0;
+  gfx_rect((GfxRect){ x, y, lado, lado }, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, a);
+}
 void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a) {
   float m = lado * CB_MOLDURA / celb_qr_lado();
   if (!qrTextura(url)) return;

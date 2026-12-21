@@ -285,6 +285,7 @@ int simkl_aguardando(void) { return 0; }
 int simkl_nota_vinculo(int p, char *o) { (void)p; (void)o; return 0; }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
+int ajustes_animacoes_reduzidas_usuario(void) { return ajustes_animacoes_reduzidas(); }
 int ajustes_tinta_foco(void) { return 0; }
 int ajustes_relogio_ligado(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
@@ -337,17 +338,38 @@ int main(void) {
 
   diarioui_abrir_mes(2026, 12);
   CHECK(diarioui_teste_n() == 3);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000203:1:1"));
 
   // Move para a ULTIMA entrada do mes (indice 2)
   key(SDLK_RIGHT);
   key(SDLK_RIGHT);
   CHECK(diarioui_teste_mural_sel() == 2);
 
+  // T10 reduzido. O mural já aponta para o alvo novo. O OK dado
+  // durante o dip aguarda o primeiro quadro depois de M (60 ms).
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  diarioui_atualizar(.030f, 30);
+  key(SDLK_RETURN);
+  diarioui_atualizar(.029f, 59);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  diarioui_atualizar(.001f, 60);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  diarioui_atualizar(.017f, 77);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
+  CHECK(diarioui_teste_mural_sel() == 2);
+
+  // Volta de Detalhes ao mesmo slot. Fora do dip o OK é imediato.
+  for (int i = 0; i < 3; i++) key(SDLK_RIGHT);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  diarioui_atualizar(.043f, 120);
   // Entra nas Acoes -> abre Folha Acoes (D-09) -> escolhe Apagar
   key(SDLK_RETURN);          // Z_ACOES, foco 0 (Nota)
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
   key(SDLK_RIGHT);           // foco 1 (Mais acoes / D-09)
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:acoes"));
   key(SDLK_RETURN);          // abre FOLHA_ACOES
   CHECK(diarioui_teste_folha() == FOLHA_ACOES);
+  CHECK(!strcmp(S.folhaEnt.id, "tt0000201") && S.folhaEnt.tipo == DIARIO_FILME);
   int acts[8], na = diarioui_teste_acoes_folha(acts, 8);
   CHECK(na >= 2 && acts[na - 1] == ACT_APAGAR);
   for (int i = 0; i < na - 1; i++) key(SDLK_DOWN);
@@ -358,9 +380,12 @@ int main(void) {
   int zFoco = -1;
   CHECK(diarioui_teste_zona(&zFoco) == Z_MURAL && zFoco == 1);
 
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000202"));
   // Agora filtra so Series (1 entrada) -> exclui -> D-06 (filtro vazio, CTA "Ver tudo")
   selecionarFiltro(DF_SERIES);
   CHECK(diarioui_teste_n() == 1);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000203:1:1"));
+  CHECK(S.itens[0].tipo == DIARIO_SERIE && S.itens[0].temporada == 1 && S.itens[0].episodio == 1);
   S.folhaEnt = S.itens[0];
   apagarEntradaDiario();
   CHECK(diarioui_teste_n() == 0);
@@ -392,10 +417,27 @@ int main(void) {
 #include "caca.h"
 #include <stdio.h>
 #include <string.h>
-extern int gDuckChamadas, gSomPlatinaChamadas;
+extern int gT4Pergunta;
+int travaui_foco_origem(void) { return gT4Pergunta == 1; }
+int travaui_foco_espera(void) { return gT4Pergunta == 2; }
+extern int gDuckChamadas, gSomPlatinaChamadas, gFadePlatina;
 extern float gUltDuckDb;
+extern int gSemSom;
+int player_som_platina_pronto(void) { return !gSemSom; }
 void player_duck_conquista(float db) { gUltDuckDb = db; gDuckChamadas++; }
 void player_som_platina(void) { gSomPlatinaChamadas++; }
+void player_som_platina_parar(int fadeMs) { gFadePlatina = fadeMs; }
+extern const char *gCacaChave;
+extern unsigned gCacaIdade;
+extern uint64_t gSessaoCq;
+extern int gTravaCq;
+uint64_t perfis_sessao_geracao(void) { return gSessaoCq; }
+int perfis_sessao_atual(uint64_t g) { return g == gSessaoCq; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_atual(g) ? gTravaCq : 0; }
+void perfis_sessao_destravar(void) { CHECK(gTravaCq == 1); }
+int caca_aviso_recente(const char *chave, unsigned janelaMs) {
+  return gCacaChave && gCacaIdade <= janelaMs && (!chave || !strcmp(chave, gCacaChave));
+}
 int caca_n(void) { return 1; }
 int caca_info(int i, CacaInfo *s) {
   if (i != 0 || !s) return 0;
@@ -422,16 +464,27 @@ void caca_chave(int t, long a, const char *l, char *d, size_t n) {
 
 static int gPerfilAtivo = 1;
 static Uint32 gTicks = 5000u;
-int gDuckChamadas, gSomPlatinaChamadas;
+int gT4Pergunta;
+unsigned gfx_quadro_n;
+int gDuckChamadas, gSomPlatinaChamadas, gFadePlatina;
 float gUltDuckDb = 0.0f;
+int gSemSom;
 static CqEstado gDiskCq;
-static int gDiskGravacoes;
+static int gDiskGravacoes, gCqdAtualizacoes;
+const char *gCacaChave;
+unsigned gCacaIdade;
+uint64_t gSessaoCq = 1;
+int gTravaCq = 1;
 
 void cqd_sincronizar_servidor(void) {}
-void cqd_atualizar_local(void) {}
+void cqd_atualizar_local(void) { gCqdAtualizacoes++; }
 void cqd_carregar(CqEstado *s) { *s = gDiskCq; }
 int cqd_gravar(const CqEstado *s) { gDiskCq = *s; gDiskGravacoes++; return 1; }
-int cqd_raridade(const char *ch) { (void)ch; return 20; } // <5% Lendaria
+int cqd_raridade(const char *ch) {
+  if (!strcmp(ch, "dir:rara") || !strcmp(ch, "dir:antiga")) return 120;
+  if (!strcmp(ch, "dir:recente")) return 400;
+  return 20; // <5% Lendaria
+}
 int cqd_sugestoes_diario(CqSugestao *o, int max) { (void)o; (void)max; return 0; }
 const CqTrilha *cqd_trilha_buscar(const char *ch) { (void)ch; return NULL; }
 int trilhas_abrir(const char *ch) { (void)ch; return 0; }
@@ -440,7 +493,8 @@ int perfis_ativo(void) { return gPerfilAtivo; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 int ajustes_conquistas(void) { return 1; }
 int ajustes_conquistas_aviso(void) { return 1; }
-int ajustes_animacoes_reduzidas(void) { return 0; }
+static int gT7Reduzido;
+int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
 int ajustes_relogio_ligado(void) { return 0; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 1; *g = 1; *b = 1; return 0.0f; }
@@ -555,11 +609,86 @@ int main(void) {
   // Reabrir pelo Perfil DEVE preservar Conquistas!
   conquistas_abrir_do_perfil();
   CHECK(conquistas_aberto() && conquistas_segmento() == HUB_CONQUISTAS);
-  // T7 Cacar pessoa arma dip animado imediatamente
+  // T7 arma o dip no OK. Antes de M a origem retem foco e input.
   key(SDLK_TAB);
   foco = B_JOR_CACAR;
   key(SDLK_RETURN);
+  CHECK(t7Dip.ativo && view == V_HUB && foco == B_JOR_CACAR);
+  conquistas_atualizar(.060f, gTicks += 60);
+  T7Pose meio = t7_pose();
+  CHECK(meio.alfa > .67f && meio.alfa < .68f && meio.x < -7 && meio.x > -9);
+  key(SDLK_RIGHT);
+  key(SDLK_ESCAPE);
+  CHECK(t7_pose().x == meio.x && t7_pose().alfa == meio.alfa);
+  conquistas_atualizar(.060f, gTicks += 60);
+  CHECK(!t7Dip.ativo && !t7Fila && view == V_HUB && foco == B_JOR_CACAR);
+  key(SDLK_RETURN);
+  key(SDLK_DOWN);
+  key(SDLK_RIGHT); // a ultima tecla vence, apenas em M+1
+  conquistas_atualizar(.100f, gTicks += 100);
+  conquistas_atualizar(.019f, gTicks += 19);
+  CHECK(view == V_HUB && !conquistas_editando_pessoa() && qf(B_JOR_CACAR) == 1);
+  conquistas_atualizar(.001f, gTicks += 1);
   CHECK(view == V_BUSCA && t7Dip.ativo);
+  CHECK(conquistas_editando_pessoa() && foco == B_TECLA0 && t7_pose().alfa == 0);
+  CHECK(qf(B_TECLA0) == 1 && qf(B_JOR_CACAR) == 0);
+  conquistas_atualizar(.017f, gTicks += 17);
+  CHECK(foco == B_TECLA0 + 1 && !t7Fila);
+  conquistas_atualizar(.063f, gTicks += 63);
+  T7Pose entradaBusca = t7_pose();
+  key(SDLK_ESCAPE); // Back depois de M parte do alfa e x atuais
+  CHECK(t7_pose().alfa == entradaBusca.alfa && t7_pose().x == entradaBusca.x);
+  CHECK(t7Dip.m > 117 && t7Dip.m < 118);
+  conquistas_atualizar(.100f, gTicks += 100);
+  CHECK(view == V_BUSCA && foco == B_TECLA0 + 1);
+  conquistas_atualizar(.018f, gTicks += 18);
+  CHECK(view == V_HUB && foco == B_JOR_CACAR && t7Dip.passou);
+  conquistas_atualizar(.100f, gTicks += 100);
+  conquistas_atualizar(.100f, gTicks += 100);
+  CHECK(!t7Dip.ativo && !strcmp(conquistas_foco_chave(), "acao:cacar"));
+  // Um quadro lento atravessa M e o fim. O OK guardado so chega em M+1.
+  gT7Reduzido = 1;
+  key(SDLK_RETURN);
+  conquistas_atualizar(.050f, gTicks += 50);
+  key(SDLK_RETURN);
+  CHECK(t7Fila == SDLK_RETURN && view == V_HUB);
+  conquistas_atualizar(.100f, gTicks += 100);
+  CHECK(!t7Dip.ativo && view == V_BUSCA && foco == B_TECLA0 && !consulta[0]);
+  conquistas_atualizar(0, gTicks);
+  CHECK(t7Fila == SDLK_RETURN && !consulta[0]);
+  conquistas_atualizar(.017f, gTicks += 17);
+  CHECK(!t7Fila && !strcmp(consulta, "a"));
+  conquistas_atualizar(.017f, gTicks += 17);
+  CHECK(!strcmp(consulta, "a"));
+  gT7Reduzido = 0;
+  conquistas_ocultar();
+
+  // T-04 na Jornada: a chave sobrevive aos dois marcos. Mesmo enquanto
+  // opaco, o alvo de origem nao recebe OK nem eventos antigos do ponteiro.
+  conquistas_abrir_jornadas(0);
+  int revisao = versaoAlvos;
+  pt_foco(B_DET_VER, revisao);
+  CHECK(view == V_JDET && foco == B_DET_VER && !pediuTitulo);
+  Item itens[MAX_ITENS], alvo = {0};
+  int nItens = montar(itens);
+  for (int i = 0; i < nItens; i++) if (itens[i].id == foco) alvo = itens[i];
+  CHECK(alvo.id && !adiar_foco_trava(alvo));
+  for (int etapa = 0; etapa < 3; etapa++) {
+    gT4Pergunta = etapa == 1 ? 2 : 1;
+    gfx_quadro_n++;
+    CHECK(adiar_foco_trava(alvo) == (etapa != 1));
+    CHECK((quadroTrava == gfx_quadro_n) == (etapa != 1));
+    CHECK(qf(B_DET_VER) == (etapa != 1) && qf(B_SW_HOME) == 0);
+    pt_foco(B_FIL_ORDEM, revisao);
+    pt_ativar(B_DET_VER, revisao);
+    key(SDLK_RETURN);
+    key(SDLK_ESCAPE);
+    CHECK(view == V_JDET && !pediuTitulo && versaoAlvos == revisao);
+    CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/proximo"));
+  }
+  gT4Pergunta = 0;
+  key(SDLK_RETURN);
+  CHECK(conquistas_pediu_titulo(NULL, 0, NULL) && !pediuTitulo);
   conquistas_ocultar();
 
   // ---- Teste #8: A-04 Platina (apice, recuperacao pre-apice, 2x Back 300/950ms, duck=0, sem duplicar)
@@ -602,12 +731,280 @@ int main(void) {
   conquistas_aviso_armar();
   conquistas_atualizar(0.016f, 8000u);
   CHECK(cel.at.ativa && cel.at.semVideo == 1);
-  // Sem skip, aos 1000 ms toca som Platina e ducka -12 dB
+  // R10: no fallback ha som de UI sem tocar no ganho de qualquer player.
+  gSomPlatinaChamadas = gDuckChamadas = 0;
+  for (int i = 0; i < 110; i++) conquistas_atualizar(0.01f, 8020u + (Uint32)(i * 10));
+  CHECK(gSomPlatinaChamadas == 1 && gDuckChamadas == 0 && gUltDuckDb == 0.0f);
+  conquistas_aviso_fechar();
+
+  // Falha de saída antes, durante o ataque e depois do início do som.
+  // O ganho volta no mesmo quadro e a recuperação não dispara som atrasado.
+  for (int falha = 0; falha < 3; ++falha) {
+    gDiskCq.e[1].avisado = 0;
+    gSomPlatinaChamadas = 0;
+    conquistas_aviso_armar_pronto();
+    for (int i = 0; i < 160; ++i) {
+      gSemSom = i == (falha == 0 ? 88 : falha == 1 ? 95 : 131);
+      conquistas_atualizar(.01f, 8010u + (Uint32)(i * 10));
+      if (gSemSom || cel.at.somFalhou) CHECK(gUltDuckDb == 0);
+    }
+    CHECK(cel.at.somFalhou && gSomPlatinaChamadas == (falha == 2));
+    CHECK(!cel.at.somTocado || cel.at.somCortado);
+    conquistas_aviso_fechar();
+  }
+
+  // R01/R04: com video, aos 1000 ms toca som e reduz o ganho a -12 dB.
+  gDiskCq.e[1].avisado = 0;
+  conquistas_aviso_armar_pronto();
+  conquistas_atualizar(0.016f, 8000u);
+  CHECK(cel.at.ativa && !cel.at.semVideo);
   gSomPlatinaChamadas = 0;
   for (int i = 0; i < 110; i++) conquistas_atualizar(0.01f, 8020u + (Uint32)(i * 10));
   CHECK(gSomPlatinaChamadas == 1 && gUltDuckDb < -11.0f);
+  CHECK(fabsf(gUltDuckDb + 12.0f) < 1e-4f);
+  for (int i = 0; i < 20; i++) conquistas_atualizar(0.01f, 9120u + (Uint32)(i * 10));
+  CHECK(avKey(SDLK_RETURN) == 1 && gFadePlatina == 150);
+  for (int i = 0; i < 15; i++) conquistas_atualizar(0.01f, 9320u + (Uint32)(i * 10));
+  CHECK(fabsf(gUltDuckDb + 6.0f) < 1e-4f);
+  for (int i = 0; i < 15; i++) conquistas_atualizar(0.01f, 9470u + (Uint32)(i * 10));
+  CHECK(fabsf(gUltDuckDb) < 1e-4f);
   conquistas_aviso_fechar();
   CHECK(fabsf(gUltDuckDb) < 1e-4f);
+
+  // R13: auto-next durante o som. Solta o ganho no mesmo quadro,
+  // preserva a pose ate o fade e nao duplica o credito ao rearmar.
+  gDiskCq.e[1].avisado = 0;
+  gFadePlatina = -1;
+  conquistas_aviso_armar_pronto();
+  conquistas_atualizar(0.0f, 10000u);
+  for (int i = 1; i <= 130; i++) conquistas_atualizar(0.01f, 10000u + (Uint32)(i * 10));
+  CHECK(cel.at.somTocado && gUltDuckDb == -12.0f && gDiskCq.e[1].avisado == 5);
+  conquistas_aviso_player_saiu();
+  CHECK(cel.at.saindo && cel.at.somCortado && gFadePlatina == 0 && gUltDuckDb == 0);
+  conquistas_aviso_armar_pronto();
+  CHECK(!cel.n);
+  for (int i = 1; i <= 18; i++) {
+    conquistas_atualizar(0.01f, 11300u + (Uint32)(i * 10));
+    CHECK(!gUltDuckDb && cel.at.ativa == (i < 18));
+  }
+  CHECK(!conquistas_aviso_aberto());
+
+  // Mais de tres membros no agregado, seguidos de outro evento. O apice
+  // deve confirmar o grupo inteiro sem consumir o proximo aviso.
+  memset(&gDiskCq, 0, sizeof gDiskCq);
+  for (int i = 0; i < 7; i++) {
+    char chave[32];
+    snprintf(chave, sizeof chave, "trilha:grupo-%d", i);
+    CHECK(cqregra_registrar(&gDiskCq, chave, CQ_FAM_TRILHA, "Trilha", 2, 5, 10, 100 + i) == 2);
+  }
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 1 && cel.q[0].n == 7 && cel.q[0].nE == 3);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:seguinte", CQ_FAM_TRILHA, "Trilha", 1, 1, 10, 110) == 1);
+  conquistas_aviso_armar_pronto();
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 2 && cel.q[1].n == 1 && cqregra_pendentes(&gDiskCq) == 8);
+  conquistas_atualizar(0.0f, 12000u);
+  for (int i = 1; i <= 32; i++) conquistas_atualizar(.01f, 12000u + (Uint32)(i * 10));
+  CHECK(cqregra_pendentes(&gDiskCq) == 1 && gDiskCq.e[7].avisado == 0);
+  conquistas_aviso_fechar();
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 1 && !strcmp(cel.q[0].chave, "trilha:seguinte"));
+  conquistas_aviso_fechar();
+
+  // A Caca chegou antes do apice da primeira, com a segunda aguardando.
+  // Somente a chave realmente mostrada pela Caca pode ser deduplicada.
+  memset(&gDiskCq, 0, sizeof gDiskCq);
+  gDiskGravacoes = 0;
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:ativa", CQ_FAM_TRILHA, "Ativa", 1, 1, 4, 1) == 1);
+  conquistas_aviso_armar_pronto();
+  conquistas_atualizar(0, 12000u);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:fila", CQ_FAM_TRILHA, "Fila", 1, 1, 4, 2) == 1);
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.at.ativa && !cel.at.apiceAtingido && cel.n == 1 && !gDiskGravacoes);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:caca", CQ_FAM_TRILHA, "Caca", 1, 1, 4, 3) == 1);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:outra", CQ_FAM_TRILHA, "Outra", 1, 1, 4, 4) == 1);
+  gCacaChave = "trilha:fora";
+  gCacaIdade = 50;
+  conquistas_aviso_armar_pronto();
+  CHECK(!gDiskGravacoes && cqregra_pendentes(&gDiskCq) == 4 && cel.n == 1);
+  gCacaChave = "trilha:fila";
+  conquistas_aviso_armar_pronto();
+  gCacaChave = "trilha:ativa";
+  conquistas_aviso_armar_pronto();
+  CHECK(!gDiskGravacoes && cqregra_pendentes(&gDiskCq) == 4 && cel.n == 1);
+  gCacaChave = "trilha:caca";
+  conquistas_aviso_armar_pronto();
+  CHECK(gDiskGravacoes == 1 && gDiskCq.e[2].avisado == 1);
+  CHECK(!gDiskCq.e[0].avisado && !gDiskCq.e[1].avisado && !gDiskCq.e[3].avisado);
+  CHECK(cel.n == 1 && !cel.at.apiceAtingido);
+  gCacaIdade = 1600;
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 2 && !strcmp(cel.q[1].chave, "trilha:outra"));
+  gCacaChave = NULL;
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:fila", CQ_FAM_TRILHA, "Fila", 2, 2, 4, 5) == 2);
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 2 && cel.q[0].e[0].nivel == 2);
+  CHECK(gDiskGravacoes == 1 && !gDiskCq.e[1].avisado);
+  for (int i = 1; i <= 32; i++) conquistas_atualizar(.01f, 12000u + i * 10);
+  CHECK(gDiskGravacoes == 2 && gDiskCq.e[0].avisado == 1 && !gDiskCq.e[1].avisado);
+  CHECK(!avKey(SDLK_ESCAPE));
+  for (int i = 1; i <= 51; i++) conquistas_atualizar(.01f, 12320u + i * 10);
+  CHECK(gDiskGravacoes == 3 && gDiskCq.e[1].avisado == 2 && !gDiskCq.e[3].avisado);
+  conquistas_aviso_fechar();
+
+  // Perfil/Home recupera apenas o disco do perfil atual. Simula uma saida
+  // antes do apice e a marca silenciosa da importacao de filmodados.
+  CHECK(cqregra_registrar(&gDiskCq, "dir:123", CQ_FAM_DIRETOR, "Importada", 4, 4, 4, 6) == 4);
+  gDiskCq.e[4].avisado = 4;
+  int atualizacoes = gCqdAtualizacoes;
+  conquistas_aviso_recuperar();
+  conquistas_aviso_recuperar();
+  CHECK(cel.n == 1 && cel.q[0].semVideo && !strcmp(cel.q[0].chave, "trilha:outra"));
+  conquistas_atualizar(0, 13000u);
+  conquistas_atualizar(.05f, 13050u);
+  conquistas_aviso_fechar();
+  CHECK(!gDiskCq.e[3].avisado && gDiskGravacoes == 3);
+  conquistas_aviso_recuperar();
+  conquistas_atualizar(0, 13100u);
+  conquistas_aviso_recuperar();
+  CHECK(cel.at.ativa && !cel.n);
+  for (int i = 1; i <= 32; i++) conquistas_atualizar(.01f, 13100u + i * 10);
+  CHECK(gDiskGravacoes == 4 && gDiskCq.e[3].avisado == 1 && !cqregra_pendentes(&gDiskCq));
+  conquistas_aviso_fechar();
+  conquistas_aviso_recuperar();
+  CHECK(!conquistas_aviso_aberto() && gCqdAtualizacoes == atualizacoes);
+
+  // O retarget de um agregado confirma a evolucao e os demais membros
+  // (inclusive os ocultos) juntos, e so no apice da Platina.
+  memset(&gDiskCq, 0, sizeof gDiskCq);
+  for (int i = 0; i < 6; i++) {
+    char chave[32];
+    snprintf(chave, sizeof chave, "dir:%d", 11 + i);
+    CHECK(cqregra_registrar(&gDiskCq, chave, CQ_FAM_DIRETOR, "Diretor", 3, 8, 10, 100 + i) == 3);
+  }
+  conquistas_aviso_armar_pronto();
+  CHECK(cqregra_registrar(&gDiskCq, "dir:16", CQ_FAM_DIRETOR, NULL, 4, 10, 10, 110) == 4);
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 1 && cel.q[0].n == 6 && cel.q[0].nivel == CEL_ALTO);
+  conquistas_atualizar(0, 14000u);
+  CHECK(cqregra_registrar(&gDiskCq, "dir:11", CQ_FAM_DIRETOR, NULL, 5, 10, 10, 120) == 5);
+  conquistas_aviso_armar_pronto();
+  CHECK(!cel.n && cel.at.retarget && cel.at.it.n == 6 && cel.at.it.nDemais == 3);
+  for (int i = 1; i < 100; i++) conquistas_atualizar(.01f, 14000u + i * 10);
+  CHECK(cqregra_pendentes(&gDiskCq) == 6 && gDiskGravacoes == 4);
+  conquistas_atualizar(.01f, 15000u);
+  CHECK(!cqregra_pendentes(&gDiskCq) && gDiskGravacoes == 5);
+  CHECK(gDiskCq.e[0].avisado == 5 && gDiskCq.e[5].avisado == 4);
+  conquistas_aviso_fechar();
+
+  // Uma coleta da origem: tres niveis, um grupo por nivel. A mais
+  // rara representa o grupo, e no empate a mais recente.
+  memset(&gDiskCq, 0, sizeof gDiskCq);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:comum", CQ_FAM_TRILHA, "Comum", 2, 2, 4, 110) == 2);
+  CHECK(cqregra_registrar(&gDiskCq, "dir:antiga", CQ_FAM_DIRETOR, "Antiga", 4, 4, 4, 123) == 4);
+  CHECK(cqregra_registrar(&gDiskCq, "dir:rara", CQ_FAM_DIRETOR, "Rara", 4, 4, 4, 128) == 4);
+  CHECK(cqregra_registrar(&gDiskCq, "dir:recente", CQ_FAM_DIRETOR, "Recente", 4, 4, 4, 130) == 4);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:p", CQ_FAM_TRILHA, "Platina", 5, 4, 4, 100) == 5);
+  gDiskGravacoes = 0;
+  conquistas_aviso_armar_pronto();
+  conquistas_aviso_armar_pronto();
+  CHECK(cel.n == 3 && !cel.at.ativa && !gDiskGravacoes);
+  CHECK(cel.q[0].nivel == CEL_PLATINA && cel.q[1].nivel == CEL_ALTO && cel.q[2].nivel == CEL_COMUM);
+  CHECK(cel.q[1].n == 3 && cel.q[1].faixa == CEL_FX_RARA);
+  CHECK(!strcmp(cel.q[1].chave, "dir:rara") && !strcmp(cel.q[1].e[0].chave, "dir:rara"));
+  CHECK(!strncmp(cel.q[1].sub, "Rara", 4));
+  // Fila e animação escondidas: nao andam, nao tocam, nao recebem OK.
+  gSomPlatinaChamadas = 0;
+  gFadePlatina = -1;
+  conquistas_aviso_suspender(1);
+  for (int i = 0; i < 120; i++) conquistas_atualizar(.01f, 16000u + i * 10);
+  CHECK(!cel.at.ativa && cel.n == 3 && !gDiskGravacoes && !gSomPlatinaChamadas);
+  conquistas_aviso_suspender(0);
+  conquistas_atualizar(0, 17200u);
+  for (int i = 1; i <= 95; i++) conquistas_atualizar(.01f, 17200u + i * 10);
+  CHECK(fabsf(gUltDuckDb + 7) < .001f);
+  conquistas_aviso_suspender(1);
+  CHECK(!gUltDuckDb && !avKey(SDLK_DELETE) && !avKey(SDLK_SPACE));
+  for (int i = 1; i <= 120; i++) conquistas_atualizar(.01f, 18150u + i * 10);
+  CHECK(cel.at.ms == 950 && !cel.at.skip && !gSomPlatinaChamadas && !gDiskGravacoes);
+  conquistas_aviso_suspender(0);
+  gTravaCq = -1;
+  for (int i = 1; i <= 5; i++) conquistas_atualizar(.01f, 19350u + i * 10);
+  CHECK(!gDiskGravacoes && !celApiceGravado && gSomPlatinaChamadas == 1);
+  gTravaCq = 1;
+  conquistas_atualizar(.01f, 19410u);
+  CHECK(gDiskGravacoes == 1 && gDiskCq.e[4].avisado == 5 && cqregra_pendentes(&gDiskCq) == 4);
+  CHECK(gUltDuckDb == -12 && gSomPlatinaChamadas == 1);
+  conquistas_aviso_suspender(1);
+  CHECK(!gUltDuckDb && !gFadePlatina && cel.at.somCortado);
+  conquistas_aviso_suspender(0);
+  conquistas_atualizar(.01f, 19420u);
+  CHECK(!gUltDuckDb && gSomPlatinaChamadas == 1 && cel.at.ms == 1020);
+  // Uma nova visita, ate ao mesmo perfil, invalida tambem a fila anterior.
+  gSessaoCq++;
+  CHECK(!conquistas_aviso_aberto() && !avKey(SDLK_DELETE));
+  conquistas_atualizar(.01f, 19430u);
+  CHECK(!cel.at.ativa && !cel.n && gDiskGravacoes == 1);
+  conquistas_aviso_recuperar();
+  conquistas_atualizar(.0f, 19440u);
+  CHECK(cel.at.nivel == CEL_ALTO && cel.at.semVideo && cel.n == 1);
+  gPerfilAtivo++;
+  for (int i = 1; i <= 70; i++) conquistas_atualizar(.01f, 19440u + i * 10);
+  CHECK(!cel.at.ativa && !cel.n && gDiskGravacoes == 1 && cqregra_pendentes(&gDiskCq) == 4);
+  gPerfilAtivo--;
+
+  // O OK fisico da Platina continua retido ate seu KEYUP apesar de
+  // repeticoes sem repeat, troca da superficie e fim do aviso.
+  memset(&gDiskCq, 0, sizeof gDiskCq);
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:p", CQ_FAM_TRILHA, "Platina", 5, 4, 4, 1) == 5);
+  SDL_Event press = {.type = SDL_WINDOWEVENT};
+  press.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  CHECK(!conquistas_aviso_ok_retido(&press));
+  conquistas_aviso_armar_pronto();
+  conquistas_atualizar(0, 20400u);
+  press.type = SDL_KEYDOWN;
+  press.key.repeat = 0;
+  press.key.keysym.sym = SDLK_RETURN;
+  press.key.keysym.scancode = SDL_SCANCODE_RETURN;
+  CHECK(!conquistas_aviso_ok_retido(&press) && conquistas_aviso_evento(&press));
+  CHECK(conquistas_aviso_ok_retido(&press) && cel.at.skip && !cel.at.saindo);
+  CHECK(conquistas_aviso_evento(&press) && !cel.at.saindo);
+  press.key.keysym.scancode = SDL_SCANCODE_KP_ENTER;
+  CHECK(!conquistas_aviso_ok_retido(&press) && !conquistas_aviso_evento(&press));
+  CHECK(cel.at.saindo);
+  conquistas_aviso_fechar();
+  press.key.keysym.scancode = SDL_SCANCODE_RETURN;
+  CHECK(conquistas_aviso_ok_retido(&press));
+  press.type = SDL_KEYUP;
+  CHECK(conquistas_aviso_ok_retido(&press));
+  press.type = SDL_KEYDOWN;
+  CHECK(!conquistas_aviso_ok_retido(&press));
+  conquistas_aviso_recuperar();
+  conquistas_atualizar(0, 20500u);
+  CHECK(avKey(SDLK_DELETE) == 1 && cel.at.skip);
+  CHECK(avKey(SDLK_DELETE) == 0 && cel.at.saindo);
+  conquistas_aviso_fechar();
+  conquistas_aviso_recuperar();
+  conquistas_atualizar(0, 20600u);
+  CHECK(conquistas_aviso_evento(&press));
+  SDL_Event perdeu = {.type = SDL_WINDOWEVENT};
+  perdeu.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  CHECK(!conquistas_aviso_ok_retido(&perdeu) && !conquistas_aviso_ok_retido(&press));
+  conquistas_aviso_fechar();
+
+  // A saida real com o aviso escondido nao o traz de volta no
+  // destino. As outras vagas ficam intactas, agora sem video.
+  CHECK(cqregra_registrar(&gDiskCq, "trilha:aguarda", CQ_FAM_TRILHA, "Aguarda", 2, 2, 4, 2) == 2);
+  conquistas_aviso_armar_pronto();
+  conquistas_atualizar(0, 21000u);
+  CHECK(cel.at.nivel == CEL_PLATINA && cel.n == 1 && !cel.q[0].semVideo);
+  conquistas_aviso_suspender(1);
+  conquistas_aviso_player_saiu();
+  CHECK(!cel.at.ativa && cel.n == 1 && cel.q[0].semVideo && cqregra_pendentes(&gDiskCq) == 2);
+  conquistas_aviso_suspender(0);
+  conquistas_atualizar(0, 21100u);
+  CHECK(cel.at.nivel == CEL_COMUM && cel.at.semVideo && !cel.n);
+  conquistas_aviso_fechar();
 
   // Fila cheia (6 vagas + 7o item): funde sem perder Platina
   CelEstado fq; memset(&fq, 0, sizeof fq);

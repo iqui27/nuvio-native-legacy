@@ -246,6 +246,7 @@ void ilha_ancorar(float x, float y, int daDireita);
 
 // Aplica a escolha de Ajustes (Posicao do relogio) ao quadro: chamar antes de
 // ilha_desenhar. `guia` = 1 na tela do Guia (titulo a esquerda: vai a direita).
+enum { ILHA_POS_PERFIL = 4 }; // Perfil e páginas sociais da TV, com avatar
 void ilha_posicionar(int guia);
 // O retangulo do relogio em repouso (sem mudar o estado da ilha): destino do
 // recolhimento da Dock no Ask Sense e caixa da escuta compacta.

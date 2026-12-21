@@ -219,6 +219,63 @@ static int fase;              // 0 = fileira, 1 = rodape
 static int botao;             // 0 = Adicionar perfil, 1 = Gerenciar perfis
 static float animTile;
 static float animBotao[2];
+
+// T11 (G-01 ⇄ G-08). Só há uma fileira. Cada inversão parte da última
+// pose, inclusive se o OK chegou enquanto o seletor ainda reaparecia.
+typedef struct {
+  float progresso, fileira, extras, tituloSeletor, tituloGrade, selos;
+} T11Pose;
+
+static struct {
+  T11Pose de;
+  float ms, marco, fim;
+  int ativa, entrar, reduzida, reverter, inicio, passou;
+  SDL_Keycode tecla, fila;
+  uint64_t identidade;
+} gestao;
+
+static T11Pose t11Repouso(int editor) {
+  return (T11Pose){ editor, 1, !editor, !editor, editor, editor };
+}
+
+static float t11Lerp(float a, float b, float p) { return a + (b - a) * p; }
+
+static T11Pose t11Pose(void) {
+  if (!gestao.ativa) return t11Repouso(perfisedit_aberto());
+  T11Pose de = gestao.de, para = t11Repouso(gestao.entrar);
+  float ms = gestao.ms;
+  if (gestao.reverter) {
+    float p = f07_curva_rev(f07_jan(ms, 0, gestao.fim));
+    // Sinal oposto para os títulos preserva o dip ao reverter depois de 120 ms.
+    float titulo = t11Lerp(de.tituloGrade - de.tituloSeletor, para.tituloGrade - para.tituloSeletor, p);
+    return (T11Pose){
+      t11Lerp(de.progresso, para.progresso, p), t11Lerp(de.fileira, 1, p),
+      t11Lerp(de.extras, para.extras, p), fmaxf(0, -titulo), fmaxf(0, titulo),
+      t11Lerp(de.selos, para.selos, p)
+    };
+  }
+  if (gestao.reduzida) {
+    // O foco fica opaco fora do dip. Em M a geometria muda de uma vez.
+    T11Pose pose = gestao.passou ? para : de;
+    float op = gestao.passou ? f07_jan(ms, gestao.marco, gestao.fim)
+                             : 1 - f07_jan(ms, 0, gestao.marco);
+    pose.fileira *= op;
+    pose.extras *= op;
+    pose.tituloSeletor *= op;
+    pose.tituloGrade *= op;
+    return pose;
+  }
+  float p = f07_t11_dx(ms, 0) / f07_t11_dx(gestao.fim, 0);
+  float u = 1 - f07_t11_alfa(ms, 0, 1);
+  float sai = 1 - f07_curva_saida(f07_jan(ms, 0, F07_REDUZIDO_MS));
+  float entra = f07_curva_B(f07_jan(ms, F07_REDUZIDO_MS, gestao.fim - NV_MOTION_STAGGER_MS));
+  float tituloS = gestao.entrar ? de.tituloSeletor * sai : t11Lerp(de.tituloSeletor, 1, entra);
+  float tituloG = gestao.entrar ? t11Lerp(de.tituloGrade, 1, entra) : de.tituloGrade * sai;
+  return (T11Pose){ t11Lerp(de.progresso, para.progresso, p), 1,
+                    t11Lerp(de.extras, para.extras, u), tituloS, tituloG,
+                    t11Lerp(de.selos, para.selos, u) };
+}
+
 // PREPARANDO A HOME DO PERFIL ESCOLHIDO. A escolha ja foi feita (concluido), mas
 // a tela fica de pe com o indicador girando no cartao escolhido enquanto app.c
 // monta a home nova por tras. Ver perfilsel_preparar.
@@ -265,7 +322,7 @@ static int pinErrado, pinRede;
 static int pinStubAtivo;
 static ContaPerfil pinStubPerfil;
 #endif
-static float pinTremor;          // s left of the wrong-PIN shake (#289)
+static float pinTremor, pinErroAlfa;  // T6: tremor de 400 ms e aviso de 120 ms
 static pthread_t fioPin;
 static int verificando;
 static _Atomic int resultadoPin; // 0 pendente, 1 ok, -1 PIN incorreto, -2 rede
@@ -1287,7 +1344,7 @@ void perfilsel_iniciar(void) {
   preparando = 0;
   pinDe = pinVisivel = -1;
   pinInvalidar();
-  pinTremor = 0;
+  pinTremor = pinErroAlfa = 0;
   pinFoco = PS_PIN_INICIO;
   pinErrado = 0;
   pinRede = 0;
@@ -1303,6 +1360,7 @@ void perfilsel_iniciar(void) {
   botao = 0;
   animTile = 0.0f;
   animBotao[0] = animBotao[1] = 0.0f;
+  memset(&gestao, 0, sizeof gestao);
   perfisedit_fechar();
   cachearte_limpar_referencias_grupo(NV_CACHE_ARTE_GRUPO_PERFIL);
   muralN = 0;
@@ -1437,6 +1495,10 @@ static void pinVerificar(void) {
 static void pinDigito(int digito) {
   size_t z = strlen(pin);
   if (z >= PS_PIN_LEN) return;
+  if (pinErrado) {
+    pinTremor = pinErroAlfa = 0;
+    pinPontos[0] = 1;
+  }
   pin[z] = (char)('0' + digito); pin[z + 1] = 0;
   pinErrado = pinRede = 0;
   if (z + 1 == PS_PIN_LEN) pinVerificar();
@@ -1516,7 +1578,14 @@ static void eventoPin(SDL_Keycode k) {
   pinDigito(pinFoco == PS_PIN_ZERO ? 0 : pinFoco + 1);
 }
 
+// As ativações de um quadro anterior continuam na lista do ponteiro até o
+// próximo desenho. Um OK em Gerenciar já encerrou a interação com a fileira.
+static int t11BloqueiaFileira(void) {
+  return gestao.ativa && (gestao.entrar || !gestao.passou);
+}
+
 static void perfilFocar(int slot, int indice) {
+  if (t11BloqueiaFileira()) return;
   const ContaPerfil *p = perfis_item(slot);
   if (!preparando && pinDe < 0 && !(p8Ativo && p8Cena.entering) && p && p->indice == indice) {
 #ifdef NV_TOUCH_UI
@@ -1536,6 +1605,7 @@ static void perfilFocar(int slot, int indice) {
   }
 }
 static void perfilAtivar(int slot, int indice) {
+  if (t11BloqueiaFileira()) return;
   const ContaPerfil *p = perfis_item(slot);
   if (!preparando && pinDe < 0 && !(p8Ativo && p8Cena.entering) && p && p->indice == indice) {
     selecionarSlot(slot);
@@ -1578,10 +1648,12 @@ static void voltarLogin(int a, int b) {
 
 // O "+" da fileira e os dois botoes do rodape, para o toque.
 static void tileFocar(int a, int b) {
+  if (t11BloqueiaFileira()) return;
   (void)b;
   if (!preparando && pinDe < 0 && a == perfis_n()) { selecionarSlot(a); fase = 0; }
 }
 static void tileAtivar(int a, int b) {
+  if (t11BloqueiaFileira()) return;
   (void)b;
   if (!preparando && pinDe < 0 && a == perfis_n() && podeAdicionar()) {
     selecionarSlot(a);
@@ -1617,6 +1689,105 @@ static void botaoAtivar(int i, int b) {
   }
 }
 
+static void t11Transferir(void) {
+  gestao.passou = 1;
+  if (gestao.entrar) perfisedit_abrir(0);
+  else if (perfisedit_aberto()) perfisedit_fechar();
+}
+
+static void t11Iniciar(int entrar) {
+  int reduzida = ajustes_animacoes_reduzidas();
+  int reversao = gestao.ativa && !gestao.reverter && gestao.entrar != entrar &&
+                 (reduzida ? !gestao.passou : !entrar);
+  float decorrido = gestao.ms;
+  T11Pose de = t11Pose();
+  memset(&gestao, 0, sizeof gestao);
+  gestao.identidade = perfis_identidade_geracao();
+  gestao.de = de;
+  gestao.entrar = entrar;
+  gestao.inicio = gestao.ativa = 1;
+  gestao.reduzida = reduzida;
+  gestao.reverter = reversao;
+  if (reversao) {
+    gestao.fim = decorrido;
+    // Antes de M o foco ainda pertence à origem.
+    if (reduzida) gestao.passou = 1;
+    else t11Transferir();
+    if (decorrido <= 0) gestao.ativa = 0;
+  } else if (reduzida) {
+    // Back após M encurta a saída ao alfa já visível. O OK repetido em
+    // M+1 inicia o novo ciclo inteiro de 120 ms (R11.4).
+    gestao.marco = F07_REDUZIDO_MS * 0.5f * (entrar ? 1 : de.fileira);
+    gestao.fim = gestao.marco + F07_REDUZIDO_MS * 0.5f;
+    if (gestao.marco <= 0) t11Transferir();
+  } else {
+    gestao.fim = NV_MOTION_SETTINGS_DEPTH_MS;
+    t11Transferir();
+  }
+  // Na saída reduzida o aro continua opaco até M. Os discos que somem
+  // não podem receber cliques, nem trocar o alvo associado ao OK na fila.
+  if (perfisedit_aberto()) perfisedit_suspender_ponteiro_grade(!gestao.passou);
+}
+
+static void gerenciarAtivar(int i, int b) {
+  if (i != 1 || !p8EhTv() || p8Ativo) { botaoAtivar(i, b); return; }
+  if (pinDe >= 0 || !rodapeVisivel() || perfisedit_aberto()) return;
+  fase = botao = 1;
+  if (gestao.ativa && !gestao.passou) { gestao.tecla = SDLK_RETURN; return; }
+  t11Iniciar(1);
+}
+
+// O app processa KEYDOWN antes do update. Só o update sabe se este quadro
+// alcança M. A tecla do próprio marco vai direto ao novo alvo.
+static int t11Evento(const SDL_Event *e) {
+  if (e->type != SDL_KEYDOWN) return 0;
+  SDL_Keycode k = e->key.keysym.sym;
+  int voltar = nv_tecla_voltar(e), ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+  if (gestao.ativa && !gestao.passou) {
+    if (e->key.repeat && (voltar || ok)) return 1;
+    if (voltar) gestao.tecla = SDLK_ESCAPE;
+    else if (gestao.tecla != SDLK_ESCAPE &&
+             (ok || k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT))
+      gestao.tecla = k;
+    return 1;
+  }
+  if (voltar && fase && botao == 1 && !p8Ativo && p8EhTv() &&
+      perfisedit_aberto() && perfisedit_na_grade()) {
+    if (!e->key.repeat) t11Iniciar(0);
+    return 1;
+  }
+  return 0;
+}
+
+static void t11Atualizar(float dt) {
+  if (!gestao.ativa && !gestao.fila) return;
+  if (p8Ativo || !p8EhTv() || !rodapeVisivel() || !perfis_identidade_atual(gestao.identidade) ||
+      (perfisedit_aberto() && !perfisedit_na_grade()) || !fase) {
+    if (perfisedit_aberto()) perfisedit_suspender_ponteiro_grade(0);
+    memset(&gestao, 0, sizeof gestao);
+    return;
+  }
+  int passou = gestao.passou;
+  SDL_Keycode repetirTecla = passou ? gestao.fila : 0;
+  if (passou) gestao.fila = 0;
+  if (!gestao.inicio) gestao.ms += f07_dt(dt) * 1000;
+  if (!passou && gestao.ms >= gestao.marco) t11Transferir();
+  if (gestao.ms >= gestao.fim) gestao.ativa = 0;
+  if (gestao.tecla) {
+    SDL_Keycode k = gestao.tecla;
+    gestao.tecla = 0;
+    if (gestao.passou) repetirTecla = k;
+    else if (k == SDLK_ESCAPE) t11Iniciar(!gestao.entrar);
+    else gestao.fila = k;
+  }
+  if (repetirTecla) {
+    SDL_Event tecla = { .type = SDL_KEYDOWN };
+    tecla.key.keysym.sym = repetirTecla;
+    perfilsel_evento(&tecla);
+  }
+  gestao.inicio = 0;
+}
+
 int perfilsel_gesto(const SDL_Event *e, int ativo) {
   static OkGesto gestos;
   int dono = ativo ? 0 : -1, tela = ativo ? 0 : 1;
@@ -1648,6 +1819,7 @@ void perfilsel_evento(const SDL_Event *e) {
   int total;
   // O MODAL DE GERENCIAR/ADICIONAR e dono do teclado enquanto existe (o
   // teclado.c dele incluido) — o mesmo molde de biblioteca.c e ajustes.c.
+  if (t11Evento(e)) return;
   if (perfisedit_aberto()) { perfisedit_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   int estavaNoPin = pinDe >= 0;
@@ -1716,7 +1888,7 @@ void perfilsel_evento(const SDL_Event *e) {
     else if (k == SDLK_RIGHT) { if (rodapeDuplo && podeAdicionar() && botao < 1) botao++; }
     else if (k == SDLK_UP)     { fase = 0; }
     else if (k == SDLK_DOWN)   { }
-    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) botaoAtivar(botao, 0);
+    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) gerenciarAtivar(botao, 0);
     return;
   }
   if (k == SDLK_RIGHT) {
@@ -1735,10 +1907,15 @@ void perfilsel_evento(const SDL_Event *e) {
   }
 }
 
-// T11 Gerenciar perfis (G-01 <-> G-08): a fileira do seletor desliza 138 px em 320 ms expo
-// (reduzido: 120 ms de fade, sem deslizar) enquanto o Gerenciar abre por cima; na volta o
-// mesmo relogio corre ao contrario e a fileira reentra.
-static float t11Ms;
+static void pinAtualizarErro(float dt, int reduzida) {
+  float tempo = f07_dt(dt);
+  pinTremor = reduzida ? 0 : fmaxf(0, pinTremor - tempo);
+  pinErroAlfa = pinErrado ? fminf(1, pinErroAlfa + tempo * 1000 / NV_MOTION_FADE_REDUCED_MS) : 0;
+}
+
+static float pinDeslocamento(void) {
+  return pinTremor > 0 ? f07_shake_x(PS_PIN_TREMOR_S - pinTremor) : 0;
+}
 
 void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
@@ -1765,9 +1942,11 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // O MODAL DE GERENCIAR/ADICIONAR atualiza antes de qualquer guarda abaixo:
   // a mola dele e o fio da rede tem de andar mesmo com a tela "segurando"
   // (SYNC_RODANDO, lista vazia).
+  // O replay pode abrir uma folha. Atualizá-la no mesmo quadro evita
+  // desenhar seu destino por um frame antes de começar a animação.
+  t11Atualizar(dtCru);
   if (perfisedit_aberto()) perfisedit_atualizar(dt, agora);
-  { float passo = f07_dt(dtCru) * 1000.0f, topo = reduzida ? F07_REDUZIDO_MS : 320.0f;
-    t11Ms = perfisedit_aberto() ? fminf(topo, t11Ms + passo) : fmaxf(0.0f, t11Ms - passo); }
+  pinAtualizarErro(dtCru, reduzida);
 
   // Medir antes do limite para detectar lentidao real. Um intervalo longo e
   // uma pausa/resume, nao pressao sustentada; ele limpa o acumulador.
@@ -1824,7 +2003,6 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     pinCartao = reduzida ? animPin : anim_mola2(&pinVel, pinCartao, alvoPin, dt, NV_MOTION_GLIDE_W);
     size_t nPin = strlen(pin);
     for (i = 0; i < 4; i++) pinPontos[i] = anim_mola(pinPontos[i], i < (int)nPin, dt, NV_MOTION_FOCUS_K);
-    if (pinTremor > 0.0f) { pinTremor -= dt; if (pinTremor < 0.0f) pinTremor = 0.0f; }
     if (verificando && !perfis_sessao_atual(pinSessao)) { pinInvalidar(); pinDe = -1; }
     { int resultado = atomic_load(&resultadoPin);
       if (verificando && resultado) {
@@ -1962,7 +2140,6 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     if (reduzida) animBotao[i] = alvo;
   }
 
-  if (pinTremor > 0.0f) { pinTremor -= dt; if (pinTremor < 0.0f) pinTremor = 0.0f; }
   if (verificando && !perfis_sessao_atual(pinSessao)) { pinInvalidar(); pinDe = -1; }
   { int resultado = atomic_load(&resultadoPin);
   if (verificando && resultado) {
@@ -2219,8 +2396,7 @@ static void desenhaPin(Uint32 agora) {
   tilePerfil((GfxRect){cx - 66, 176, 132, 132}, p, -1, 0, 1, a, agora);
   textoCentro(PERFIS_TXT(DISPLAY), titulo, 338, NV_C_GLASS_FG, a);
   float px = cx - ((PS_PIN_LEN - 1) * PS_PONTO_PASSO + PS_PONTO) * 0.5f;
-  if (pinTremor > 0.0f)                       // T6: sin(50 t) * 18 * (1 - t/0,4), 400 ms
-    px += f07_shake_x(PS_PIN_TREMOR_S - pinTremor);
+  px += pinDeslocamento();
   for (int i = 0; i < PS_PIN_LEN; i++) {
     GfxRect ponto = { px + i * PS_PONTO_PASSO, 434, PS_PONTO, PS_PONTO };
     perfis_ui_cor(ponto, PS_PONTO * 0.5f, NV_C_SURFACE_ACTIVE, a);
@@ -2232,9 +2408,10 @@ static void desenhaPin(Uint32 agora) {
     TxtLinha aviso = txt_linha_corta_bruta(PERFIS_TXT(BODY), msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                            NV_TELA_W - 2 * NV_SP_TV_SAFE - NV_SP_FLOW00_INSET);
     float x = cx - (aviso.w + NV_SP_FLOW00_INSET) * 0.5f;
+    float op = pinRede ? a : a * pinErroAlfa;
     perfis_ui_icone((GfxRect){x, 480 + (aviso.h - NV_TXT_LABEL_SIZE) * 0.5f, NV_TXT_LABEL_SIZE, NV_TXT_LABEL_SIZE},
-                    pinRede ? "aj_wifi-off" : "aj_circle-alert", pinRede ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED, a);
-    txt_desenhar_alpha(aviso, x + NV_SP_FLOW00_INSET, 480, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+                    pinRede ? "aj_wifi-off" : "aj_circle-alert", pinRede ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED, op);
+    txt_desenhar_alpha(aviso, x + NV_SP_FLOW00_INSET, 480, op * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
   float passo = PS_TECLA + PS_TECLA_GAP;
   for (int i = 0; i < PS_TECLA_COLS * PS_TECLA_LINS; i++) {
@@ -2744,14 +2921,30 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     desenharP8(agora, a);
     return;
   }
-  textoCentro(PERFIS_TXT(DISPLAY), i18n(!m && semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
-              PS_TITULO_Y + subida, NV_C_GLASS_FG, a);
+  T11Pose pose = t11Pose();
+  int tv = p8EhTv();
+  int transicao = gestao.ativa && m > 0;
+  int editor = transicao && perfisedit_aberto();
+  if (!transicao || pose.tituloSeletor > 0)
+    textoCentro(PERFIS_TXT(DISPLAY), i18n(!m && semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
+                PS_TITULO_Y + subida, NV_C_GLASS_FG, transicao ? pose.tituloSeletor : a);
   if (!m) { estadoLista(agora, a); return; }
   float d = diametro(total), gap = vaoDe(total, d);
   float y = filaY();
   float rodapeY = 856.0f + subida;
   float largura = total * d + (total - 1) * gap;
   float x = (NV_TELA_W - largura) * 0.5f;
+  if (transicao) {
+    // Interpolar entre layouts mantém a coluna de cada perfil alinhada à
+    // sua legenda mesmo quando o tamanho escolhido não é o padrão.
+    PerfisGrade destino = perfisedit_grade(m);
+    d = t11Lerp(d, destino.diametro, pose.progresso);
+    gap = t11Lerp(gap, destino.vao, pose.progresso);
+    x = t11Lerp(x, destino.x, pose.progresso);
+    y = PS_FILA_Y - d * 0.5f;
+    PerfisGrade grade = { x, d, gap, pose.fileira, pose.tituloGrade, pose.selos, gestao.reduzida };
+    perfisedit_desenhar_grade(&grade);
+  }
 #ifdef NV_TOUCH_UI
   psToqueMaximo = fmaxf(0, largura - (NV_TELA_W - 2 * NV_MARGEM_X));
   psToquePasso = d + gap;
@@ -2770,15 +2963,16 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   ajustes_acento(&ar, &ag, &ab);
   for (int i = 0; i < total; i++) {
     const ContaPerfil *p = i < m ? perfis_item(i) : NULL;
-    float f = p ? animFoco[i] : animTile;
-    float lado = d * (1 + 16 / PS_AV_MAX * f);
+    float f = transicao ? 0 : (p ? animFoco[i] : animTile);
+    float lado = d * (1 + NV_SP_ITEMS / PS_AV_MAX * f);
     float coluna = x + i * (d + gap) + d * 0.5f;
-    float entra = perfilGlide(i + 1);
-    float op = ajustes_animacoes_reduzidas() ? a : fminf(a, entra);
+    float entra = transicao ? 1 : perfilGlide(i + 1);
+    float op = transicao ? pose.extras : (ajustes_animacoes_reduzidas() ? a : fminf(a, entra));
     GfxRect av = { coluna - lado * 0.5f, y + (d - lado) * 0.5f + (1 - entra) * NV_MOTION_ENTER_DY, lado, lado };
     if (i == foco) av.x += perfilBorda.x;
-    if (p) tilePerfil(av, p, i, f, i == foco, op, agora);
-    else {
+    if (p) {
+      if (!transicao) tilePerfil(av, p, i, f, i == foco, op, agora);
+    } else {
       perfis_ui_cor(av, lado * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
       gfx_anel(av, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
       if (f > 0.01f) gfx_anel_fora(av, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
@@ -2786,7 +2980,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       perfis_ui_icone((GfxRect){av.x + (av.w - PS_ADD_ICONE) * 0.5f, av.y + (av.h - PS_ADD_ICONE) * 0.5f,
                                 PS_ADD_ICONE, PS_ADD_ICONE}, "aj_plus", NV_C_GLASS_FG_88, op);
     }
-    if (p && perfil_infantil(p->indice)) {
+    if (!transicao && p && perfil_infantil(p->indice)) {
       TxtLinha kids = txt_linha_bruta(PERFIS_TXT(MIN), i18n("Infantil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       GfxRect selo = {av.x + lado * 0.7f, av.y + lado * 0.75f, kids.w + NV_SP_FLOW00_COMPACT, 32};
       perfis_ui_cor(selo, NV_R_BADGE, NV_C_GLASS_SOLID, op);
@@ -2796,9 +2990,12 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     TxtLinha nome = txt_linha_corta_bruta(PERFIS_TXT(BODY_L), p ? p->nome : i18n("Adicionar"),
                                           GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
     float ny = y + d + NV_SP_FLOW00_INSET + (1 - entra) * NV_MOTION_ENTER_DY;
-    txt_desenhar_alpha(nome, coluna - nome.w * 0.5f, ny, op);
+    if (!transicao || !p) {
+      float aNome = p ? GFX_TOK_A(NV_C_GLASS_FG_88) : GFX_TOK_A(NV_C_GLASS_FG_66);
+      txt_desenhar_alpha(nome, coluna - nome.w * 0.5f, ny, op * (tv ? t11Lerp(aNome, 1, f) : 1));
+    }
     float metaY = ny + nome.h + PS_NOME_GAP;
-    if (pinDe < 0)
+    if (pinDe < 0 && !editor && (!transicao || (gestao.passou && op > 0)))
       ponteiro_alvo(av.x, av.y, av.w, metaY + NV_SP_FLOW00_ROW - av.y,
                     p ? perfilFocar : tileFocar, p ? perfilAtivar : tileAtivar, i, p ? p->indice : 0);
     if (!p) continue;
@@ -2822,24 +3019,26 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     travaAvisoDesenhar(contCard[i].c.travaAviso, coluna, metaY, op, limite);
   }
   if (rodapeVisivel()) {
-    float f = animBotao[1];
-    float entra = perfilGlide(total + 1);
-    float op = ajustes_animacoes_reduzidas() ? a : fminf(a, entra);
+    float f = transicao ? !editor : animBotao[1];
+    float entra = transicao ? 1 : perfilGlide(total + 1);
+    float op = transicao ? (editor ? pose.extras : 1) : (ajustes_animacoes_reduzidas() ? a : fminf(a, entra));
     unsigned tinta = f > 0.5f ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG;
-    const float icone = NV_TXT_LABEL_SIZE;
-    TxtLinha rot = txt_linha_corta_bruta(PERFIS_TXT(BODY_L), i18n("Gerenciar perfis"), GFX_TOK_BYTES(tinta),
-                                        255, NV_TELA_W - 4 * NV_SP_TV_SAFE);
-    float w = rot.w + icone + NV_SP_BUTTONS + 2 * NV_SP_FLOW00_ROW;
+    const float icone = tv ? NV_SP_BLOCKS : NV_TXT_LABEL_SIZE;
+    const float pad = tv ? NV_SP_FLOW00_INSET : NV_SP_FLOW00_ROW;
+    TxtEstilo estilo = tv && f > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+    TxtLinha rot = txt_linha_corta_bruta(estilo, i18n("Gerenciar perfis"), GFX_TOK_BYTES(tinta),
+                                         255, NV_TELA_W - 4 * NV_SP_TV_SAFE);
+    float w = rot.w + icone + NV_SP_BUTTONS + 2 * pad;
     GfxRect r = { cx - w * 0.5f, rodapeY + (1 - entra) * NV_MOTION_ENTER_DY, w, PS_ILHA_H };
     if (f > 0.5f) {
       perfis_ui_brilho(r, r.h * 0.5f, NV_SP_FLOW00_IME, NV_TXT_LABEL_S_SIZE, f * op);
       gfx_cor(r, 0.5f, ar, ag, ab, op);
     } else perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
-    perfis_ui_icone((GfxRect){ r.x + NV_SP_FLOW00_ROW, r.y + (r.h - icone) * 0.5f, icone, icone },
+    perfis_ui_icone((GfxRect){ r.x + pad, r.y + (r.h - icone) * 0.5f, icone, icone },
                     "aj_pencil", tinta, op);
-    txt_desenhar_alpha(rot, r.x + NV_SP_FLOW00_ROW + icone + NV_SP_BUTTONS, r.y + (r.h - rot.h) * 0.5f,
+    txt_desenhar_alpha(rot, r.x + pad + icone + NV_SP_BUTTONS, r.y + (r.h - rot.h) * 0.5f,
                        op * GFX_TOK_A(tinta));
-    if (pinDe < 0) ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, botaoAtivar, 1, 0);
+    if (pinDe < 0 && !editor) ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, gerenciarAtivar, 1, 0);
   }
 
 }
@@ -2932,17 +3131,9 @@ void perfilsel_desenhar(Uint32 agora) {
   } else
 #endif
   {
-    if (perfisedit_aberto() || t11Ms > 0.5f) {
-      // T11: so a fileira se move (-138 px, expo); Add/Continuar/rodape somem em 60-220 ms.
-      float dx = f07_t11_dx(t11Ms, reduzida);
-      float al = f07_t11_alfa(t11Ms, reduzida, perfisedit_aberto());
-      if (al > 0.003f && !preparando) {
-        if (dx > 0.05f) gfx_transformar(0.0f, 0.0f, 1.0f, -dx, 0.0f);
-        desenharSeletor(agora, a * al, subida);
-        if (dx > 0.05f) gfx_sem_transformar();
-      }
-      if (perfisedit_aberto()) perfisedit_desenhar(agora);
-    }
+    if (gestao.ativa && (!perfisedit_aberto() || perfisedit_na_grade()))
+      desenharSeletor(agora, 1, 0);
+    else if (perfisedit_aberto()) perfisedit_desenhar(agora);
     else if (!preparando && (pinDe >= 0 || (pinVisivel >= 0 && pinCartao > 0.004f))) {
       float transicao = anim_clamp(pinCartao, 0, 1);
       if (transicao < 0.996f) desenharSeletor(agora, a * (1 - transicao), subida);
@@ -2954,6 +3145,14 @@ void perfilsel_desenhar(Uint32 agora) {
 }
 
 #ifdef AJUSTES_TESTE
+PerfilSelTesteMovimento perfilsel_teste_movimento(void) {
+  T11Pose pose = t11Pose();
+  return (PerfilSelTesteMovimento){
+    pose.progresso, pose.fileira, pose.extras, pose.tituloSeletor, pose.tituloGrade, pose.selos,
+    pinDeslocamento(), pinErroAlfa, pinPontos[0], gestao.ativa, gestao.fila != 0
+  };
+}
+
 void perfilsel_lote4_teste_rede(int sync, int pendente) { psSyncTeste = sync; pinAdiarTeste = pendente; }
 void perfilsel_lote4_teste_pin(int resultado) { atomic_store(&resultadoPin, resultado); }
 void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos) {
@@ -3005,6 +3204,7 @@ void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errad
   animEntrada = 1.0f;
   animPin = pinCartao = 1.0f;
   pinErrado = errado ? 1 : 0;
+  pinErroAlfa = pinErrado;
   pinRede = 0;
   (void)tentativas;
   pinFoco = (teclaFoco >= 0 && teclaFoco <= PS_PIN_APAGAR && teclaFoco != PS_PIN_VAZIO) ? teclaFoco : PS_PIN_INICIO;

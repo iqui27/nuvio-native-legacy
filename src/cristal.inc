@@ -461,6 +461,9 @@ static const CrSlot *crObterSlot(int fam, int nivel, int texS, int metal) {
     if (crCache[i].usado && crCache[i].lru < crCache[lruIdx].lru) lruIdx = i;
   }
 
+  // Na celebracao grande ha luz atras do cristal. A sombra das miniaturas
+  // de perfil taparia essa luz, sobretudo no centro do metal.
+  float sombra = metal != CR_METAL_NIVEL && texS > 200 ? .30f : 1.0f;
   int dst = livre >= 0 ? livre : lruIdx;
   if (crCache[dst].usado && crCache[dst].tex) {
     gfx_tex_rgba_destruir(crCache[dst].tex);
@@ -493,21 +496,11 @@ static const CrSlot *crObterSlot(int fam, int nivel, int texS, int metal) {
         float uVb = ((float)ix + ss[k][0] - (float)pad) * invPx;
         float vVb = ((float)iy + ss[k][1] - (float)pad) * invPx;
         float pr, pg, pb, pa;
-        crAvaliarSubpixel(fam, tier, texS, pxPerVb, tr, tg, tb, uVb, vVb, edgeFade,
+        crAvaliarSubpixel(fam, tier, texS, pxPerVb, tr, tg, tb, uVb, vVb, edgeFade * sombra,
                           &pr, &pg, &pb, &pa);
         sr += pr; sg += pg; sb += pb; sa += pa;
       }
       sr *= 0.25f; sg *= 0.25f; sb *= 0.25f; sa *= 0.25f;
-
-      // Anel externo fino 2 px a=0.65 para Celebracao Lendaria (A-04 / Adendo A).
-      if (metal == CR_METAL_PLATINA) {
-        float uC = ((float)ix + 0.5f - (float)pad) * invPx - 50.0f;
-        float vC = ((float)iy + 0.5f - (float)pad) * invPx - 50.0f;
-        float dPx = crSdFam(fam, uC, vC) * pxPerVb;
-        float anel = crClamp01(0.5f - (fabsf(dPx - 5.0f) - 1.0f));
-        if (anel > 0.001f)
-          crOver(&sr, &sg, &sb, &sa, 0.953f, 0.961f, 0.969f, 0.65f * anel);
-      }
 
       unsigned char *out = &crBuf[((size_t)iy * (size_t)texW + (size_t)ix) * 4u];
       if (sa > 0.001f) {
@@ -577,7 +570,7 @@ static void cristal_desenhar(float x, float y, float lado, int fam, int nivel, i
     float fx0 = x + roundf((lado - totW) * 0.5f);
     float fy = y + roundf(lado * (fam == CQ_FAM_EXPLORADOR ? 0.69f : 0.72f));
     int acesos = nivel < 1 ? 1 : (nivel > 5 ? 5 : nivel);
-    if (metal == CR_METAL_PLATINA) acesos = 5;
+    // O metal da raridade nao altera o progresso (A-09 = 4/5).
     float fr, fgC, fb, fa;
     if (tier == 4)      { fr = 0.961f; fgC = 0.725f; fb = 0.243f; fa = 1.00f; } // #F5B93E
     else if (tier == 5) { fr = 1.000f; fgC = 1.000f; fb = 1.000f; fa = 1.00f; } // #FFFFFF
@@ -603,12 +596,12 @@ static GLuint crObterPeca(int k8) {
   CrPt tri[3];
   for (int i = 0; i < 3; i++) {
     float a = -1.5707963f + (float)i * 2.0943951f;
-    float bx = cosf(a) * 44.0f, by = sinf(a) * 44.0f;
+    float bx = cosf(a) * 50.0f, by = sinf(a) * 50.0f;
     tri[i].x = bx * ca - by * sa;
     tri[i].y = bx * sa + by * ca;
   }
   CrPoly poly;
-  crInsetPoly(tri, 3, 5.0f, &poly);
+  crInsetPoly(tri, 3, 0.0f, &poly);
   float pxPerVb = (float)W / 100.0f;
   float invPx = 100.0f / (float)W;
   static const float ss[4][2] = {
@@ -647,7 +640,7 @@ static GLuint crObterPeca(int k8) {
           crOver(&pr, &pg, &pb, &pa, lr, lg, lb, la * m);
           // Stroke $ac-grafite (#F3F5F7) 1.5 px
           float st = crClamp01(0.5f - (fabsf(dPx + 0.75f) - 0.75f));
-          crOver(&pr, &pg, &pb, &pa, 0.953f, 0.961f, 0.969f, 0.70f * st);
+          crOver(&pr, &pg, &pb, &pa, 0.953f, 0.961f, 0.969f, 0.90f * st);
         }
         rr += pr; gg += pg; bb += pb; aa += pa;
       }

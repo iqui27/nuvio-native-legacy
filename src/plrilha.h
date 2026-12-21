@@ -73,6 +73,9 @@ void plrilha_relogio_p0(float a);
 void plrilha_hora_atual(char *h, size_t n);
 // Suppress island drawing for this frame while a top-right sheet owns the anchor.
 void plrilha_suprimir_quadro(void);
+// A-01 a A-12. Cede só a cápsula passiva neste quadro, mantendo pedidos,
+// avisos, OSD, progresso de pressão e anel de carregamento.
+void plrilha_ceder_relogio(void);
 // #202: a velocidade da reproducao em centesimos (velocidade.h). Fora de
 // 100 a pilula mostra "1,5x" depois do "termina as". Vale ate a proxima chamada.
 void plrilha_velocidade(int cent);

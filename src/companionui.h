@@ -7,11 +7,29 @@
 #include "companion.h"
 
 void companionui_abrir_gerenciar(void);
+void companionui_abrir_gerenciar_p5(void);
 void companionui_abrir_parear(void);
+/* S-21: somente informa o bloqueio, sem abrir uma sessão ou listar aparelhos. */
+void companionui_abrir_bloqueio(void);
+int  companionui_bloqueio(void);
+int  companionui_mostra_relogio(void);
 void companionui_abrir_confirmacao(const CompConfirmacao *c);
 void companionui_fechar(void);
+/* PIN, mudança de perfil ou saída da conta: nenhum quadro da sessão anterior. */
+void companionui_fechar_imediato(void);
+/* R8.9b: a folha pode concluir T1 já sem ser dona do foco ou da página. */
+int  companionui_folha_fechando(void);
+void companionui_desenhar_folha_saida(void);
+/* P5. O Perfil já desenhou o fundo e, salvo no reduzido, o título.
+ * A lista de saída não tem foco nem alvos. T8 e folhas continuam separados. */
+int  companionui_lista_p5(void);
+void companionui_desenhar_lista_p5(Uint32 agora, float alfa, int reduzido);
 
 int  companionui_aberta(void);
+/* Antes dos demais filtros do app, inclusive fora de Celulares. Uma tecla
+ * física que já estava descida não pode confirmar um pedido que acaba de chegar.
+ * Nunca consome a soltura ou a perda de foco das outras camadas. */
+int  companionui_gesto(const SDL_Event *e);
 int  companionui_evento(const SDL_Event *e);
 void companionui_atualizar(float dt, Uint32 agora);
 void companionui_desenhar(Uint32 agora);

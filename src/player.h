@@ -110,6 +110,7 @@ void player_precarregar_cancelar(unsigned token);
 void player_precarregar_adotar(unsigned token);
 #endif
 void player_episodio_atual(int *temporada, int *episodio);
+unsigned player_reproducao_seq(void);
 void player_aprender_creditos(void);
 int player_indice(void);
 const char *player_linha_episodio(void);
@@ -341,10 +342,19 @@ int  player_quer_sair(void);  // 1 assim que o Back foi apertado
 void player_encerrar(void);
 // 1 uma vez se a ultima saida marcou o titulo como visto (aviso das Conquistas).
 int player_saiu_visto(void);
-// 1 se a sessao atual atingiu o criterio real de conclusao assistida (nao mero seek).
+// Aviso de conquista sobre o video: creditos (ou 95% sem marcador)
+// e cobertura do trecho assistido conforme player_regra_visto.
+int player_regra_celebracao(double base, double tocado, double pos, double dur, double cred);
 int player_concluiu_assistido(void);
 // Duck de audio (-12 dB -> 0 dB) da celebracao Platina (Decisao #6).
 void player_duck_conquista(float db);
+// A-13. Saída de interface independente da faixa do vídeo.
+void player_som_platina_preparar(void);
+int  player_som_platina_pronto(void);
+void player_som_platina(void);
+void player_som_platina_parar(int fadeMs);
+void player_som_platina_liberar(void);
+void player_som_platina_encerrar(void);
 // Manual source replacement saves resume position without marking watched.
 void player_encerrar_fonte(void);
 // VOD na ilha: pausa antecipada durante a saida, conserva somente com ack,

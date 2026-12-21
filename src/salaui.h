@@ -27,6 +27,8 @@ int  salaui_disponivel(void);
 void salaui_abrir(void);
 void salaui_fechar(void);
 int  salaui_aberta(void);
+// S-29 usa a Ilha do app enquanto aguarda a primeira entrada pelo celular.
+int  salaui_mostra_relogio(void);
 enum { SALAUI_FONTES = 1, SALAUI_REDE };
 int  salaui_pediu_ajustes(void);
 void salaui_retornar(int destino);

@@ -1033,11 +1033,28 @@ void ilha_ancorar(float x, float y, int daDireita) {
 }
 
 // Na TV, Ajustes e Detalhe levam o perfil na mesma âncora dos outros contextos.
-static int clockProfile,clockSettings;
+// A instância do Perfil (eTJ4D, q6XOT e S-01 a S-38) usa o mesmo
+// relógio, mas tem margens e avatar próprios. O medidor e os avisos
+// continuam no compositor da Ilha e preservam a área do ponteiro.
+enum {
+  PERFIL_MARGEM_D = 60, PERFIL_TOPO = 31, PERFIL_ALTURA = 58,
+  PERFIL_HORA_MIN = 58, PERFIL_PAD_E = 24, PERFIL_PAD_D = 16,
+  PERFIL_SEPARADOR_H = 20, PERFIL_VAO = 14, PERFIL_AVATAR = 38
+};
+static int clockProfile,clockSettings,clockSocial;
+
+static float larguraHoraPerfil(float texto) {
+  return PERFIL_PAD_E + fmaxf(texto, PERFIL_HORA_MIN) + 2 * PERFIL_VAO +
+         1 + PERFIL_AVATAR + PERFIL_PAD_D;
+}
 void ilha_posicionar(int guia) {
   clockSettings = guia == 3;
-  clockProfile = guia == 2 || clockSettings;
-  if (layout_tv_ativo())
+  clockSocial = guia == ILHA_POS_PERFIL && layout_tv_ativo();
+  clockProfile = guia == 2 || clockSettings || clockSocial;
+  if (clockSocial)
+    ilha_ancorar(NV_TELA_W - nv_inset_d - PERFIL_MARGEM_D / gfx_escala_txt(),
+                 nv_inset_t + PERFIL_TOPO / gfx_escala_txt(), 1);
+  else if (layout_tv_ativo())
     ilha_ancorar(NV_TELA_W - nv_inset_d - NV_ILHA_MARGEM_D / gfx_escala_txt(),
                  nv_inset_t + NV_ILHA_Y / gfx_escala_txt(), 1);
   else if (clockSettings) ilha_ancorar(NV_TELA_W - nv_inset_d - 32.0f / gfx_escala_txt(), nv_inset_t + 24.0f / gfx_escala_txt(), 1);
@@ -1145,9 +1162,12 @@ float ilha_relogio_largura(void) {
   int ds = desempenho_forma();
   float w, bw, bh;
   atualizarHora();
-  w = PAD_E + PAD_D + (float)txt_largura(TXT_PG_RELOGIO, hora) +
-      (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + desempenho_linha_w(ds);
-  if (layout_tv_ativo() && clockProfile) w += NV_SP_FLOW00_ROW + NV_TXT_NUM_SIZE;
+  if (clockSocial) w = larguraHoraPerfil((float)txt_largura(TXT_VOD_22M, hora));
+  else {
+    w = PAD_E + PAD_D + (float)txt_largura(TXT_PG_RELOGIO, hora);
+    if (layout_tv_ativo() && clockProfile) w += NV_SP_FLOW00_ROW + NV_TXT_NUM_SIZE;
+  }
+  w += (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + desempenho_linha_w(ds);
   desempenho_corpo_tam(ds, &bw, &bh);
   if (bw > w) w = bw;
   return w * gfx_escala_ui();
@@ -1536,12 +1556,15 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
   t1->w = t1->h = 0; t2->w = t2->h = 0;
   if (m == M_RELOGIO) {
-    *t1 = txt_linha(clockSettings?TXT_ILHA_NOME:TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
+    if (clockSocial) *t1 = txt_linha(TXT_VOD_22M, hora, 255, 255, 255, 255);
+    else *t1 = txt_linha(clockSettings?TXT_ILHA_NOME:TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
     { float pw = sensePrefixoW();
       // Relogio desligado com o Sense na pilula: sem hora, enquete nem perfil;
       // a escuta (4) guarda a medida virtual de repouso para a faixa.
       if (!relogioQuer && senseEst && senseEst != 4) return pw; }
-    return sensePrefixoW() + (float)t1->w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + (clockProfile ? 54.0f : 0);
+    float miolo = clockSocial ? larguraHoraPerfil(t1->w) - PAD_E - PAD_D :
+                   (float)t1->w + (clockProfile ? 54.0f : 0);
+    return sensePrefixoW() + miolo + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f);
   }
   if (atvV2 && clockSettings && layout_tv_ativo() && !atvIcone[0]) {
     *t1 = txt_linha_corta(TXT_BODY, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
@@ -1617,6 +1640,10 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       }
       if (senseEst != 4) sensePrefixo(x, yc, a);
       x += pw; cw -= pw; }
+    if (clockSocial) {
+      x += PERFIL_PAD_E - PAD_E;
+      cw += PAD_E + PAD_D - PERFIL_PAD_E - PERFIL_PAD_D;
+    }
     txt_desenhar_alpha(t1, x, yc - (float)t1.h * 0.5f, a);
     if (pontoEnquete) {
       float cr, cg, cb;
@@ -1624,7 +1651,12 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       gfx_cor((GfxRect){ x + (float)t1.w + 12.0f, yc - PONTO_ENQ * 0.5f, PONTO_ENQ, PONTO_ENQ }, 0.5f, cr, cg, cb, a);
     }
     desempenho_linha(dsMostra, x + (float)t1.w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f), yc, a);
-    if (clockProfile) {
+    if (clockSocial) {
+      float avX = x + cw + dw - PERFIL_AVATAR;
+      gfx_cor((GfxRect){avX - PERFIL_VAO - 1, yc - PERFIL_SEPARADOR_H * .5f, 1, PERFIL_SEPARADOR_H},
+              0, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+      menu_avatar(avX, yc - PERFIL_AVATAR * .5f, PERFIL_AVATAR, a);
+    } else if (clockProfile) {
       // O divisor no meio do vao de 18 entre a hora e o avatar (cw reserva
       // 18 + 36). Estava em cw-60, 6 px DENTRO do texto da hora.
       gfx_cor((GfxRect){x+cw-36-9.5f,yc-20,1,40},0,1,1,1,.14f*a);
@@ -3001,7 +3033,7 @@ GfxRect ilha_relogio_repouso(void) {
   TxtLinha t1, t2;
   float w = PAD_E + PAD_D + larguraConteudo(M_RELOGIO, &t1, &t2);
   if (!ancDef) return (GfxRect){ NV_TELA_W - NV_ILHA_MARGEM_D - w, NV_ILHA_Y, w, NV_ILHA_H };
-  return (GfxRect){ ancDir ? ancX - w : ancX, ancY, w, NV_ILHA_H };
+  return (GfxRect){ ancDir ? ancX - w : ancX, ancY, w, clockSocial ? PERFIL_ALTURA : NV_ILHA_H };
 }
 
 // A hora da pilula em repouso, no lugar exato dela: com o corpo aberto e a
@@ -3131,7 +3163,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     else if (alvo == M_AVISO) mostraA = cur;                       // texto trocado no lugar
   }
 
-  alvoH = alvo == M_RELOGIO ? (clockSettings && !layout_tv_ativo() ? 56 : NV_ILHA_H) : NV_ILHA_H_ABERTA;
+  alvoH = alvo == M_RELOGIO ? (clockSocial ? PERFIL_ALTURA :
+          clockSettings && !layout_tv_ativo() ? 56 : NV_ILHA_H) : NV_ILHA_H_ABERTA;
   /* atualizacao 15/12 jRBBS: relogio em repouso 60; com atividade do Sense
      (Pensando, Pronto, Erro, Feito) 64. */
   if (alvo == M_RELOGIO && senseEst && senseEst != 4) alvoH = NV_ILHA_H_ABERTA;
@@ -3311,7 +3344,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (voo) desenharVoo(vooPf, 1);
     // At rest (no modal, no body) the island is the A27 top chrome: the same
     // material and tint as the bar and the avatar chip (gfx_chrome).
-    if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
+    if (repouso && clockSocial && mostra == M_RELOGIO && !senseEst && dsMostra == DS_DESLIGADO) {
+      unsigned tom = ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID;
+      gfx_cor(R, raio, GFX_TOK_RGB(tom), GFX_TOK_A(tom) * camadaA);
+    } else if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
       else gfx_cor(R,raio,GFX_TOK_RGB(NV_C_HOME21_C_0B0C0F),.96f*camadaA);

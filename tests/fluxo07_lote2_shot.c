@@ -430,9 +430,19 @@ static void j_tecla(SDL_Keycode tecla) {
   conquistas_evento(&ev);
 }
 
+// T7 transfere foco e input no marco, nao no quadro do KEYDOWN.
+static void j_esperar_busca(int origem, const char *chave) {
+  assert(t7Dip.ativo && !t7Dip.passou && conquistas_vista() == origem);
+  assert(!strcmp(conquistas_foco_chave(), chave));
+  for (int i = 1; i <= 20 && t7Dip.ativo; i++)
+    conquistas_atualizar(1.f / 60, (origem == V_HUB ? 600 : 2500) + i * 1000 / 60);
+  assert(!t7Dip.ativo && t7Dip.passou && conquistas_vista() != origem);
+}
+
 static void j_busca(void) {
   foco = B_JOR_CACAR;
   j_tecla(SDLK_RETURN);
+  j_esperar_busca(V_HUB, "acao:cacar");
   assert(conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
   assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
   if (cenaJ == 18) return;
@@ -635,6 +645,7 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
   }
   if (cenaJ == 6 || cenaJ == 18) {
     j_tecla(SDLK_ESCAPE);
+    j_esperar_busca(V_BUSCA, cenaJ == 6 ? "pessoa:45400" : "busca:tecla:a");
     assert(conquistas_aberto() && !strcmp(conquistas_foco_chave(), "acao:cacar"));
   }
 }

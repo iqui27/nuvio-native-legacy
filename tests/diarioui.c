@@ -289,10 +289,20 @@ float menu_pilula_alfa(void) { return 1.0f; }
 int perftv_enabled = 0, perftv_uploads = 0;
 float gfx_tex_aspect_atual = 0.0f;
 int gfx_vidro_camada = 0;
+unsigned gfx_quadro_n;
 int gfx_vidro_sem_aro = 0;
 GLuint gfx_modal_blur_obter(void) { return 0; }
 GLuint gfx_vidro_fonte_fixa(GLuint f) { (void)f; return 0; }
 int gfx_efeitos_leves(void) { return 0; }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)cx; (void)cy; (void)rx; (void)ry; (void)n; (void)pos; (void)cor;
+}
+int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
+  (void)r; (void)raio;
+  if (foco > .01f && a > 0.f) gFocosPintados++;
+  return 1;
+}
 int gfx_efeitos_minimos(void) { return 0; }
 int ajustes_vidro_contorno(void) { return 1; }
 
@@ -975,7 +985,29 @@ static void testeFolhaAcoesESyncESinais(void) {
   // Seleciona slot 1 ("tt3001" de 01 Out) e testa folha Acoes
   tecla(SDLK_RIGHT);
   assert(diarioui_teste_mural_sel() == 1);
-  tecla(SDLK_RETURN); // vai para Z_ACOES foco 0
+  // T10. RIGHT e OK antes da primeira atualização. O OK fica na fila
+  // até o quadro depois de M. A capa certa continua selecionada em M.
+  tecla(SDLK_RETURN);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.059f, 59);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.001f, 60);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.017f, 77);
+  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
+
+  // De volta ao mural, um OK fora do dip age na mesma obra e no
+  // mesmo quadro. A folha a seguir altera a data do episódio T1E4.
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  int slot;
+  diarioui_teste_zona(&slot);
+  assert(slot == 1 && diarioui_teste_mural_sel() == 1);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.1f, 177);
+  tecla(SDLK_RETURN);
+  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
+  assert(diarioui_teste_item(diarioui_teste_mural_sel(), &it));
+  assert(!strcmp(it.id, "tt3001") && it.temporada == 1 && it.episodio == 4);
   tecla(SDLK_RIGHT);  // foco 1 ("Acoes")
   tecla(SDLK_RETURN); // abre FOLHA_ACOES
   assert(diarioui_teste_folha() == 2);

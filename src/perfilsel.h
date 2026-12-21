@@ -71,6 +71,12 @@ void perfilsel_teste_estado(PerfilSelTesteEstado *estado);
 #ifdef AJUSTES_TESTE
 void perfilsel_lote4_teste_rede(int sync, int pendente);
 void perfilsel_lote4_teste_pin(int resultado);
+typedef struct {
+  float progresso, fileira, extras, tituloSeletor, tituloGrade, selos;
+  float pinX, pinErro, primeiroPonto;
+  int ativa, naFila;
+} PerfilSelTesteMovimento;
+PerfilSelTesteMovimento perfilsel_teste_movimento(void);
 void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos);
 void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errado, int tentativas, int teclaFoco);
 int  perfilsel_teste_p8_ativo(void);

@@ -54,7 +54,7 @@
 #define PAINEL_CENTRO_W1 1776.0f
 
 static PlrIlhaPedido ped, ult;      // o deste quadro e o ultimo com corpo
-static int temPed, temUlt, escondida, suprimida;
+static int temPed, temUlt, escondida, suprimida, cederRelogio;
 static char pedTexto[200], pedDir[80], pedIcone[32];
 static char ultTexto[200], ultDir[80], ultIcone[32];
 static float relA, p0RelA;          // opacidade do OSD e do estado limpo P0
@@ -131,7 +131,7 @@ static float shotTxtX, shotFimX;
 static int shotTemFim;
 void plrilha_shot_linha(float *t, float *f, int *tf) { *t = shotTxtX; *f = shotFimX; *tf = shotTemFim; }
 void plrilha_shot_reset(void) {
-  temPed = temUlt = escondida = suprimida = 0;
+  temPed = temUlt = escondida = suprimida = cederRelogio = 0;
   relA = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
   W = vW = H = vH = A = corpoA = 0.0f; textoA = 1.0f;
   ultOk = 0; ultQuadro = 0;
@@ -221,6 +221,7 @@ void plrilha_relogio_p0(float a) {
 }
 
 void plrilha_suprimir_quadro(void) { suprimida = 1; }
+void plrilha_ceder_relogio(void) { cederRelogio = 1; }
 
 void plrilha_velocidade(int cent) { velCent = cent > 0 ? cent : VEL_NORMAL; }
 
@@ -792,6 +793,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   { int supF10 = juntosui_suprime_plrilha_player();
     int sup = suprimida || supF10, esc = escondida;
+    int ceder = cederRelogio && !liveCanal && !temPed && !temUlt && !anelAtivo &&
+                relA <= .01f && dsP == DS_DESLIGADO && central_segurar_progresso(agora) <= 0.f;
+    cederRelogio = 0;
     baixaVisivel = !escondida && !sup && temPed && ped.baixa;
     temPed = 0; relA = 0.0f; p0RelA = 0.0f; escondida = 0; suprimida = 0;
     // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
@@ -800,7 +804,11 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (sup || esc || (temCen && !quer) || (!quer && !(temUlt && corpoA > 0.01f) && !red)) {
       ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0;
       return;
-    } }
+    }
+    // Mantenha a mola em repouso. Ao fim do aviso a cápsula reaparece
+    // no mesmo lugar, sem uma segunda entrada ou dois relógios.
+    if (ceder) { ultOk = 0; return; }
+  }
   if (A < 0.01f) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; return; }
 
   x = liveP0 ? (dir ? PLRILHA_PAAPC_DIR : X_ESQ) : (dir ? NV_TELA_W - X_ESQ : X_ESQ);

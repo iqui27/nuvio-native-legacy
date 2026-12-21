@@ -111,6 +111,9 @@ void perfil_voltar_ao_duelo(void);
 
 // Retorna 1 uma vez apos OK em "Diario" dentro da folha "Mais do perfil".
 int perfil_pediu_diario(void);
+/* Só a porta Celulares do Hub, independente da conexão S-21. */
+int perfil_celulares_abertos(void);
+int perfil_travas_abertas(void);
 // Retorna 1 uma vez apos OK em uma entrada de "Pegou no sono" ("Sobre voce").
 int perfil_pediu_retomar_sono(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int perfil_pediu_login(void);
@@ -121,6 +124,9 @@ void perfil_definir_sync_epoch(long long epoch);
 
 #ifdef NV_PERFIL_TEST
 void perfil_teste_t01_avancar(float dt);
+float perfil_teste_t01_progresso(float *conteudo);
+unsigned perfil_teste_t01_capturas(void);
+float perfil_teste_t9_esqueleto(void);
 void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora);
 void perfil_teste_estado_t9(PerfilEstado est, const char *msg, int carregando, Uint32 inicioCargaMs);
 void perfil_teste_abrir_mapa(int abrir);

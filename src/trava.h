@@ -54,6 +54,7 @@ typedef struct {
   char ep[20];
   long long criado;
   int resposta;                   // -1 pendente, 0 negado, 1 permitido
+  unsigned geracaoServidor;       // só na memória, vinculada à sessão do GET
 } TravaLicenca;
 
 typedef struct {

@@ -320,6 +320,27 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
 }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)cx; (void)cy; (void)rx; (void)ry; (void)n; (void)pos; (void)cor;
+}
+int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
+  (void)r; (void)raio;
+  if (foco > .01f && a > 0.f) gFocoPintado++;
+  return 1;
+}
+int gfx_efeitos_minimos(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+int gfx_mini_ativo(void) { return 0; }
+void gfx_mini_comecar(GfxMini *m, float x, float y, float e) { (void)m; (void)x; (void)y; (void)e; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
+  (void)m; (void)r; (void)raio; (void)a;
+}
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void diarioui_t01_reter(int reter) { (void)reter; }
+void diarioui_desenhar_conteudo(float alfa) { (void)alfa; }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; gFocoPintado++; }
