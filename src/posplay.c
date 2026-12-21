@@ -24,6 +24,7 @@
 #include "vistoep.h"
 #include "player.h"
 #include "plrui.h"
+#include "modal21.h"
 #include "plrilha.h"
 #include "velocidade.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
@@ -741,18 +742,20 @@ int posplay_desfocar_thumb(int idxCatalogo, int temporada, int episodio) {
   return !(ci && vistoep_estado(ci->imdb, temporada, episodio) == 1);
 }
 
-// O ANEL DA CONTAGEM (26, traco 3): o trilho a 16% e o que resta no acento,
-// em pontos ao longo do circulo (nao ha arco no gfx).
+// P5b (z4a9K1): anel de 24 px, raio interno de 86%, a partir das 12 h.
 static void anelContagem(float cx, float cy, float frac, float a) {
+  GfxRect r = { cx - 12.0f, cy - 12.0f, 24.0f, 24.0f };
   float ar, ag, ab;
-  int k, n = 36;
   ajustes_acento(&ar, &ag, &ab);
-  gfx_anel((GfxRect){ cx - 12.0f, cy - 12.0f, 24.0f, 24.0f }, 0.5f, 3.0f, 1, 1, 1, 0.16f * a);
-  for (k = 0; k < n; k++) {
-    float t = (float)k / (float)n, ang = t * 6.2831853f;
-    if (t > frac) break;
-    gfx_cor((GfxRect){ cx + sinf(ang) * 10.5f - 1.5f, cy - cosf(ang) * 10.5f - 1.5f, 3.0f, 3.0f }, 0.5f, ar, ag, ab, a);
-  }
+  gfx_anel(r, 0.5f, 1.68f, 1, 1, 1, 0.16f * a);
+  if (frac > 0.0f) gfx_arco(r, 1.68f, 1.0f - frac, frac, ar, ag, ab, a);
+}
+
+// Mesma ancora da folha. Ao ampliar a UI, a imagem cede espaco primeiro.
+static GfxRect cartaoP5b(float largura, float altura) {
+  float margem = MODAL21_FOLHA_MARGEM;
+  float w = fminf(1120.0f, largura - 2.0f * margem);
+  return (GfxRect){ largura - margem - w, fmaxf(16.0f, altura - 76.0f - 379.0f), w, 379.0f };
 }
 
 // GLASS UI (mockup de 03/10, "proximo" e "mais-como-este"): UMA ILHA. No filme
@@ -803,11 +806,16 @@ static void materialCartaoP5b(GfxRect r, float a) {
 
 // F11-27 (P5b): botao pilula 60 px — foco em pilula branca ($cta-focus-base / NV_C_AC_GRAFITE)
 // com tinta escura (NV_C_GLASS_BG), repouso com placa sutil e hairline 1 px (z4a9K1.png).
-static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
-  float w = plrui_botao_largura(rotulo, icone);
-  GfxRect r = { x, y, w, 60.0f };
-  float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + 28.0f;
+static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *icone,
+                              float foco, float a, float limite) {
+  float f = anim_clamp(foco, 0.0f, 1.0f);
   int escuro = f > 0.5f;
+  unsigned cor = escuro ? NV_C_GLASS_BG : NV_C_GLASS_FG;
+  TxtEstilo est = escuro ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L;
+  float w = fminf(limite, (float)txt_largura(est, i18n(rotulo)) + 96.0f); // 32+22+10+texto+32
+  GfxRect r = { x, y, w, 60.0f };
+  TxtLinha l = txt_linha_corta(est, rotulo, GFX_TOK_BYTES(cor), 255, w - 56.0f);
+  float tx = x + (w - (float)l.w - 32.0f) * 0.5f;
   if (f > 0.005f) {
     gfx_rect((GfxRect){ r.x - 14.0f, r.y - 4.0f, r.w + 28.0f, r.h + 22.0f }, 0, GFX_SOMBRA,
              1.0f, 0.0f, 0.0f, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), 0.50f * a * f);
@@ -822,19 +830,8 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
     gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
              GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ra);
   }
-  if (icone) {
-    if (escuro)
-      gfx_icone((GfxRect){ tx, y + (60.0f - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
-                GFX_TOK_RGB(NV_C_GLASS_BG), a);
-    else
-      gfx_icone((GfxRect){ tx, y + (60.0f - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
-                GFX_TOK_RGB(NV_C_GLASS_FG), 0.90f * a);
-    tx += 22.0f + 12.0f;
-  }
-  { TxtLinha l = escuro
-      ? txt_linha(TXT_G21B, rotulo, GFX_TOK_BYTES(NV_C_GLASS_BG), 255)
-      : txt_linha(TXT_G21B, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 230);
-    txt_desenhar_alpha(l, tx, y + (60.0f - (float)l.h) * 0.5f, a); }
+  gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(cor), a);
+  txt_desenhar_alpha(l, tx + 32.0f, y + (60.0f - (float)l.h) * 0.5f, a);
   return w;
 }
 
@@ -866,7 +863,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 400.0f, NV_TELA_W, 400.0f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
-    bw = posplayBotaoP5b(ilha.x + 28.0f, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA);
+    bw = posplayBotaoP5b(ilha.x + 28.0f, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA, ilha.w - 56.0f);
     if (visivel && !pausadoAval && a > 0.99f && a < 1.01f)
       ponteiro_alvo(ilha.x + 28.0f, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
     return;
@@ -877,10 +874,10 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     const CatEp *px = NULL;
     int i, n = cat_n_episodios(idx);
     float sobe = red ? 0.0f : (1.0f - a) * 20.0f;
-    float cardX = NV_TELA_W - NV_ILHA_MARGEM_D - 1180.0f;
-    if (cardX < 40.0f) cardX = (NV_TELA_W - 1180.0f) * 0.5f;
-    // P5b: canto inferior direito (1180x308, raio 36), abaixo da legenda em y690.
-    GfxRect ilha = { cardX, NV_TELA_H - 384.0f + sobe, 1180.0f, 308.0f }, tr;
+    GfxRect ilha = cartaoP5b(NV_TELA_W, NV_TELA_H), tr;
+    float thumbW = fminf(448.0f, ilha.w - 672.0f);
+    if (thumbW < 160.0f) thumbW = 0.0f;
+    ilha.y += sobe;
     Uint32 restaMs = pausadoAval ? fecharRestaMs : (fecharEm > agora ? fecharEm - agora : 0u);
     int resta = restaMs > 0u ? (int)((restaMs + 999u) / 1000u) : 0;
     char cab[64], num[64], dur[32], titEp[200];
@@ -892,10 +889,11 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 560.0f, NV_TELA_W, 560.0f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
-    tr = (GfxRect){ ilha.x + 28.0f, ilha.y + 28.0f, 448.0f, 252.0f };
-    { const char *arte = (px && px->thumb[0]) ? px->thumb : (ci ? ci->backdrop : "");
+    tr = (GfxRect){ ilha.x + 48.0f, ilha.y + 48.0f, thumbW, thumbW * 9.0f / 16.0f };
+    if (thumbW > 0.0f) {
+      const char *arte = (px && px->thumb[0]) ? px->thumb : (ci ? ci->backdrop : "");
       GLuint t = arte[0] ? tex_obter_larg(arte, tr.w) : 0;
-      gfx_cor(tr, 22.0f / tr.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), cardA);
+      gfx_cor(tr, (float)NV_R_CARD / tr.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), cardA);
       // DESFOCAR NAO ASSISTIDOS (#177): o proximo e o que a pessoa nao viu.
       if (t && posplay_desfocar_thumb(idx, proxT, proxE))
         t = gfx_desfocado(t, arte);
@@ -903,13 +901,17 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       // A textura retornada ja esta desfocada: nunca a envie de novo ao cache.
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(arte);
-        gfx_rect(tr, t, GFX_CARD, 0, 0, 0, 22.0f / tr.h, 0, 0, 0, cardA);
+        gfx_rect(tr, t, GFX_CARD, 0, 0, 0, (float)NV_R_CARD / tr.h, 0, 0, 0, cardA);
         gfx_tex_aspect_atual = 0.0f;
       } }
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, "T%d:E%d", proxT, proxE);
-    { float tx = tr.x + tr.w + 30.0f, tw = ilha.x + ilha.w - 28.0f - tx, ty = ilha.y + 28.0f;
+    { float tx = tr.x + tr.w + (tr.w > 0.0f ? 32.0f : 0.0f), tw = ilha.x + ilha.w - 48.0f - tx, ty = tr.y;
+      float by = ilha.y + ilha.h - 48.0f - 60.0f;
+      float botoesW = ilha.x + ilha.w - 16.0f - tx;
+      float limite = (botoesW - 12.0f) * 0.5f;
+      float secundario = cardA * GFX_TOK_A(NV_C_GLASS_FG_66);
       int emSala = juntos_no_player(), podeCtrl = !emSala || juntos_pode_controlar();
       const JsMotor *jm = emSala ? juntos_motor() : NULL;
       int temMembros = emSala && jm && jm->temSala && jm->sala.n > 0;
@@ -928,24 +930,30 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       if (red) anelFrac = 110.0f / 360.0f;
       else if (restaMs > 0u && denom > 0) anelFrac = anim_clamp((float)restaMs / ((float)denom * 1000.0f), 0.0f, 1.0f);
       anelContagem(tx + 12.0f, ty + 12.0f, anelFrac, cardA);
-      { TxtLinha lc = txt_linha_corta(TXT_CAPTION, cab, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw - 36.0f);
-        txt_desenhar_alpha(lc, tx + 24.0f + 12.0f, ty + (24.0f - (float)lc.h) * 0.5f, cardA * 0.66f); }
+      { TxtLinha lc = txt_linha_corta(TXT_PAPEL_CAPTION, cab, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw - 34.0f);
+        txt_desenhar_alpha(lc, tx + 34.0f, ty + (24.0f - (float)lc.h) * 0.5f, secundario); }
       ty += 24.0f + 12.0f;
       if (px && px->nome[0]) snprintf(titEp, sizeof titEp, "%s \xc2\xb7 %s", num, px->nome);
       else snprintf(titEp, sizeof titEp, "%s", num);
-      { float titH = (float)txt_linha(TXT_G28B, "\xc3\x81g", GFX_TOK_BYTES(NV_C_GLASS_FG), 255).h;
-        float titLead = titH + 6.0f;
-        if (titLead < 42.0f) titLead = 42.0f;
-        float th = txt_bloco_corta(TXT_G28B, titEp, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, titLead, cardA, 2);
-        ty += th + 8.0f; }
+      ty += txt_bloco_corta_bruto(TXT_PAPEL_TITLE, titEp, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                  tx, ty, tw, 34.0f, cardA, 2) + 12.0f;
       if (px && (px->data[0] || dur[0])) {
         char est[96];
         snprintf(est, sizeof est, "%s%s%s", dur, dur[0] && px->data[0] ? " \xc2\xb7 " : "", px->data);
-        { TxtLinha l = txt_linha_corta(TXT_CAPTION, est, GFX_TOK_BYTES(NV_C_GLASS_FG), 158, tw);
-          txt_desenhar_alpha(l, tx, ty, cardA * 0.68f); ty += (float)l.h + 8.0f; } }
-      if (px && px->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 27.0f, cardA * 0.68f, temMembros ? 1 : 2);
-      { float by = ilha.y + ilha.h - 28.0f - 60.0f;
+        TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, est, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
+        txt_desenhar_alpha(l, tx, ty + (19.0f - (float)l.h) * 0.5f, secundario);
+        ty += 19.0f + 12.0f;
+      }
+      if (px && px->sinopse[0]) {
+        int grande = ajustes_sinopse_tamanho();
+        float lead = grande ? 35.0f : 28.0f;
+        // Reservar a linha dos participantes e as acoes mesmo com titulo de duas linhas.
+        float livre = by - (temMembros ? 46.0f : 10.0f) - ty;
+        int linhas = livre >= lead * 2.0f ? 2 : livre >= lead ? 1 : 0;
+        if (linhas) sinopse_bloco_corta(grande ? TXT_SINOPSE_26 : TXT_PAPEL_BODY, px->sinopse,
+                                        GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, lead, secundario, linhas);
+      }
+      {
         if (temMembros) {
           float my = by - 38.0f, mx = tx;
           int nm = jm->sala.n < 5 ? jm->sala.n : 5, ativos = 0, prontos = 0;
@@ -967,16 +975,16 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
           }
         }
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
-          float b0 = posplayBotaoP5b(tx, by, "Continuar assistindo", "pl_play-f", pausadoAval ? 0.0f : btnFocoA[0], cardA);
-          float b1 = posplayBotaoP5b(tx + b0 + 16.0f, by, podeCtrl ? "Próximo episódio" : "Aguardando anfitrião", "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[1], cardA);
+          float b0 = posplayBotaoP5b(tx, by, "Continuar assistindo", "pl_play-f", pausadoAval ? 0.0f : btnFocoA[0], cardA, limite);
+          float b1 = posplayBotaoP5b(tx + b0 + 12.0f, by, podeCtrl ? "Próximo episódio" : "Aguardando anfitrião", "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[1], cardA, limite);
           if (visivel && !pausadoAval && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
-            ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
+            ponteiro_alvo(tx + b0 + 12.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
           }
           return;
         }
         if (aguardaCena) {
-          float bw = posplayBotaoP5b(tx, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA);
+          float bw = posplayBotaoP5b(tx, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA, botoesW);
           if (visivel && !pausadoAval && a > 0.99f && a < 1.01f)
             ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
           return;
@@ -984,13 +992,13 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         // F11-27: 2 botoes TpX3G focaveis (<-/->), sem dica Voltar.
         { float b0 = posplayBotaoP5b(tx, by,
                                      podeCtrl ? "Próximo episódio" : "Aguardando anfitrião",
-                                     "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[0], cardA);
-          float b1 = posplayBotaoP5b(tx + b0 + 16.0f, by,
+                                     "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[0], cardA, limite);
+          float b1 = posplayBotaoP5b(tx + b0 + 12.0f, by,
                                      "Ficar nos créditos", "pl_list-video",
-                                     pausadoAval ? 0.0f : btnFocoA[1], cardA);
+                                     pausadoAval ? 0.0f : btnFocoA[1], cardA, limite);
           if (visivel && !pausadoAval && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroProximoBtn, NULL, 0, 0);
-            ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroProximoBtn, NULL, 1, 0);
+            ponteiro_alvo(tx + b0 + 12.0f, by, b1, 60.0f, ponteiroProximoBtn, NULL, 1, 0);
           } } } }
     return;
   }
@@ -1076,7 +1084,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
 // reacao, reacao.h). As contas sao as de posplay_desenhar, sem a mola.
 float posplay_topo(float baseY) {
   if (anim < 0.01f) return baseY;
-  return serie ? NV_TELA_H - 384.0f - 16.0f : aguardaCena ? NV_TELA_H - 252.0f - 16.0f : NV_TELA_H - 444.0f - (telefoneui_ativo() ? 40.0f : 0.0f) - 16.0f;
+  return serie ? cartaoP5b(NV_TELA_W, NV_TELA_H).y - 16.0f : aguardaCena ? NV_TELA_H - 252.0f - 16.0f : NV_TELA_H - 444.0f - (telefoneui_ativo() ? 40.0f : 0.0f) - 16.0f;
 }
 
 #ifdef NV_SHOT_HOOKS

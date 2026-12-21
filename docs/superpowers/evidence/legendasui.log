@@ -1,0 +1,3 @@
+$ bash tests/legendasui.sh
+tests/legendasui.sh: line 10: cc: command not found
+exit=127

@@ -216,6 +216,27 @@ int main(void) {
   assert(!posplay_aguarda_escolha(100)); // router owns delivered intent
   puts("ok  a contagem final toca o proximo sozinha");
 
+  // P5c: Salvo e Desfazer mantem a mesma pausa mesmo depois do prazo original.
+  posplay_fechar();
+  aquecer(3600.0, 1);
+  posplay_atualizar(0.016f, 1000, 3597.0, 3600.0, 1, 0, 1);
+  assert(fecharEm == 4000);
+  posplay_pausar_por_avaliacao(1);
+  for (Uint32 ms = 5000; ms <= 9000; ms += 4000) {
+    posplay_atualizar(0.016f, ms, 3600.0, 3600.0, 1, 0, 1);
+    posplay_pausar_por_avaliacao(1);
+    assert(posplay_visivel() && fecharEm - ms == 3000 && !posplay_pediu_episodio(&t, &e));
+  }
+  posplay_pausar_por_avaliacao(0);
+  posplay_atualizar(0.016f, 11999, 3600.0, 3600.0, 1, 0, 1);
+  assert(posplay_visivel() && !posplay_pediu_episodio(&t, &e));
+  posplay_atualizar(0.016f, 12000, 3600.0, 3600.0, 1, 0, 1);
+  assert(posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
+  posplay_pausar_por_avaliacao(1);
+  posplay_fechar();
+  assert(!posplay_pausado_por_avaliacao() && !fecharRestaMs);
+  puts("ok  P5c conserva o tempo e libera a contagem ao fechar");
+
   // Recuar durante a contagem cancela sem tirar o cartao manual. Mesmo um
   // recuo que continua na janela final nao pode rearmar o relogio antigo.
   posplay_fechar();

@@ -87,7 +87,8 @@ int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dolby_vision(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_dv_mkv(void) { return 0; }
-int ajustes_folha_classica(void) { return 0; }
+static int classica;
+int ajustes_folha_classica(void) { return classica; }
 int ajustes_fonte_carga_brilho_alto(void) { return 0; }
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_hdr(void) { return 0; }
@@ -264,7 +265,8 @@ int ondever_abrir(const char *n) { (void)n; return ONDE_INFO; }
 void ondever_apps_atualizar(void) {}
 int ondever_estado(const char *n) { (void)n; return 0; }
 int ondever_item(const char *id, int ix, OndeVer *o) { (void)id; (void)ix; (void)o; return 0; }
-int ondever_n(const char *id) { (void)id; return 0; }
+static int nOnde;
+int ondever_n(const char *id) { (void)id; return nOnde; }
 int ondever_status(const char *id) { (void)id; return ONDE_FALHOU; }
 
 int p2p_ativo(void) { return 0; }
@@ -306,8 +308,12 @@ int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 
 int plrilha_direita(void) { return 1; }
+static PlrIlhaPedido pedido;
 void plrilha_pedir(const PlrIlhaPedido *p) {
-  if (p && p->corpo) p->corpo((GfxRect){1100.0f, 120.0f, p->w, p->h}, 1.0f, p->u);
+  if (p && p->corpo) {
+    pedido = *p;
+    p->corpo((GfxRect){1112.0f, 95.0f, p->w, p->h}, 1.0f, p->u);
+  }
 }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }
 
@@ -507,7 +513,8 @@ static void test_f13_dpad_fallback_order(void) {
   keyEv(SDLK_DOWN);
   assert(grupo == 1 && foco == 0);
 
-  // Outside modoSalaF10, legacy -1 <-> 0 <-> 1 order holds
+  // In the classic sheet, legacy -1 <-> 0 <-> 1 order holds
+  classica = 1;
   stream_folha_sala_h = NULL;
   stream_folha_abrir();
   navigationCount = 0; anim = 0.2f;
@@ -520,13 +527,94 @@ static void test_f13_dpad_fallback_order(void) {
   assert(grupo == 0);
   keyEv(SDLK_UP);
   assert(grupo == -1);
+  classica = 0;
   puts("PASS: test_f13_dpad_fallback_order");
+}
+
+static void desenharF11(float h) {
+  resetDrawLogs();
+  anim = folhaEntrada = 1.0f;
+  pedido = (PlrIlhaPedido){0};
+  stream_folha_desenhar(2000);
+  assert(pedido.w == 760 && pedido.h + 64 == h);
+  assert(pedido.insetEsq == 32 && pedido.semFim && pedido.semDivisor);
+}
+
+static void test_f11_fontes_player(void) {
+  seedTestStreams(0);
+  stream_folha_abrir();
+  assert(modoFontesF11() && modoVodCompacto());
+  grupo = 1; foco = 0; navigationCount = 0;
+  keyEv(SDLK_UP); assert(grupo == -1);
+  keyEv(SDLK_UP); assert(grupo == 0);
+  keyEv(SDLK_DOWN); assert(grupo == -1);
+  keyEv(SDLK_DOWN); assert(grupo == 1);
+  desenharF11(1001);
+  assert(FOLHA_TOPO == 245 && areaLista() == 698);
+  assert(hasTextSub("Fontes") && hasTextSub("Todos"));
+  assert(linhaH[0] == VOD_LINHA_H || linhaH[0] == VOD_LINHA_H + VOD_MARCA_H);
+  grupo = -1; foco = nBotoes() - 1;
+  assert(botaoDe(foco) == BT_RECARREGAR);
+  desenharF11(1001);
+  int achou = 0;
+  for (int i = 0; i < navigationCount; i++) {
+    if (navigation[i].group != -1 || navigation[i].id != foco) continue;
+    GfxRect r = navigation[i].rect;
+    assert(r.w > 56 && r.x + r.w == 1840);
+    achou++;
+  }
+  assert(achou == 1);
+  recarregarFonteContexto = 1;
+  grupo = -1; foco = nBotoes() - 1;
+  desenharF11(1001);
+  assert(hasTextSub("Recarregar"));
+  recarregarFonteContexto = 0;
+  grupo = 1; foco = 0;
+  keyEv(SDLK_i);
+  assert(detAberto);
+  detAnim = 1;
+  desenharF11(646);
+  assert(hasTextSub("Detalhes da fonte") && !hasTextSub("Todos"));
+  assert(navigationCount == 0);
+  keyEv(SDLK_ESCAPE);
+  assert(!detAberto && aberta);
+  desenharF11(1001);
+  assert(!hasTextSub("Detalhes da fonte") && hasTextSub("Todos"));
+
+  ParteArq arquivos[9] = {0};
+  ptL = (PartesLista){0};
+  ptL.arq = arquivos; ptL.estado = PARTES_PRONTO; ptL.n = 9; ptL.exato = 1;
+  ptAberto = 1; ptAnim = 1; ptFoco = 0; ptAba = 0;
+  ptMontar();
+  assert(ptNLinhas == 9 && ptLinhas[0].h == 62 && ptJanela() == 372);
+  desenharF11(624);
+  assert(hasTextSub("Arquivos desta fonte") && !hasTextSub("Todos"));
+  assert(navigationCount == 0);
+  keyEv(SDLK_ESCAPE);
+  assert(!ptAberto && aberta);
+  ptL = (PartesLista){0};
+
+  nOnde = 3;
+  ponteiroFolhaFiltro(-1, 0);
+  desenharF11(565);
+  assert(nOrdem == 3 && areaLista() >= 226 && areaLista() < alturaTotal);
+  assert(hasTextSub("Disponibilidade:"));
+  for (int i = 0; i < navigationCount; i++) if (navigation[i].group == 1) {
+    GfxRect r = navigation[i].rect;
+    assert(r.y >= FOLHA_TOPO && r.y + r.h <= folhaBase);
+  }
+  ponteiroFolhaFiltro(0, 0);
+  nOnde = 0;
+  desenharF11(1001);
+  assert(hasTextSub("Todos"));
+  puts("PASS: test_f11_fontes_player");
 }
 
 int main(void) {
   test_f07_modo_sala_isolation_and_server_note();
   test_f06_f09_contrast_and_solid_focus();
   test_f13_dpad_fallback_order();
+  test_f11_fontes_player();
   puts("ALL PASS: f10_lote1_streams_core");
   return 0;
 }

@@ -284,12 +284,13 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   L->temIcone = p && p->icone;
   L->temTxt = p && p->texto;
   L->temFim = (!p || !p->semFim) && fim[0];
-  L->hora = txt_linha(modoD21 ? TXT_HERO_META : TXT_ILHA_NOME, h,
+  L->hora = txt_linha(modoD21 ? TXT_HERO_META : (p && p->tituloP5c ? TXT_PAPEL_BODY : TXT_ILHA_NOME), h,
                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   if (L->temIcone) w += (modoD21 ? 22.0f : 24.0f) + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
   if (L->temTxt) {
     TxtEstilo est = modoD21 ? TXT_HERO_META : (p->tituloLeve ? PLR_TIT_ESTILO : TXT_ILHA_NOME);
+    if (p->tituloP5c && !modoD21) est = TXT_PAPEL_TITLE;
     if (p->tituloLeve && !modoD21)
       L->txt = txt_linha_corta(est, p->texto, PLR_TIT_R, PLR_TIT_G, PLR_TIT_B, 255, PLR_TEXTO_MAX);
     else
@@ -804,7 +805,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   x = liveP0 ? (dir ? PLRILHA_PAAPC_DIR : X_ESQ) : (dir ? NV_TELA_W - X_ESQ : X_ESQ);
   { float w = (W < H && H <= CAB_H) ? H : W, h = H < 8.0f ? 8.0f : H;
-    GfxRect R = { dir ? x - w : x, liveP0 ? PLRILHA_PAAPC_Y : Y_TOPO, w, h };
+    float topo = p->topoPersonalizado > 0.0f ? p->topoPersonalizado : Y_TOPO;
+    GfxRect R = { dir ? x - w : x, liveP0 ? PLRILHA_PAAPC_Y : topo, w, h };
     // O painel superior de 1776 px nasce da pilula ancorada a direita e termina
     // CENTRADO (x = 72..1848): a ancora escorrega com a largura, sem salto.
     if (dir && w > PAINEL_CENTRO_W0) {
@@ -878,12 +880,14 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     } else {
       float cabH = h < CAB_H ? h : CAB_H;
       float yc = R.y + cabH * 0.5f;
+      float recuoAvatar = PIL_AVATAR_PAD_D;
+      if (p->topoPersonalizado > 0.0f) { yc += 12.0f; recuoAvatar = 32.0f; }
       float ie = p->insetEsq > 0.0f ? p->insetEsq : 28.0f, k = 0.0f;
       // CABECALHO LIMPO das folhas e perguntas: [Titulo] ... 21:20 | (A). O avatar
       // fecha a linha a direita do relogio, como na pilula; sem avatar (aviso,
       // medidor) a linha encosta nos 28 px de sempre.
       int cabAv = (corpo || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;
-      float bordaD = cabAv ? PIL_AVATAR_PAD_D + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
+      float bordaD = cabAv ? recuoAvatar + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
       if (conteudoVivo) {
         float lx = R.x + (R.w - L.w) * 0.5f;
         int ins = p->insetEsq > 0.0f && L.temTxt;
@@ -894,7 +898,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         lx = lx + (ex - lx) * k;
         desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f);
         if (cabAv && k > 0.0f) {
-          float ax = R.x + R.w - PIL_AVATAR_PAD_D - PIL_AVATAR_D;
+          float ax = R.x + R.w - recuoAvatar - PIL_AVATAR_D;
           float aa = A * textoA * k;
           gfx_cor((GfxRect){ ax - PIL_AVATAR_GAP - 1.0f, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
                   GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
@@ -911,7 +915,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
           txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * (200.0f / 255.0f));
         }
       }
-      if (h > CAB_H + 4.0f && dsP == DS_DESLIGADO)
+      if (!p->semDivisor && !p->tituloP5c && h > CAB_H + 4.0f && dsP == DS_DESLIGADO)
         gfx_cor((GfxRect){ R.x, R.y + CAB_H, R.w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * A * cresce);
       if (temUlt && corpoA > 0.01f && ult.corpo && h > CAB_H + 4.0f) {
         GfxRect c = { R.x, R.y + CAB_H, R.w, h - CAB_H };

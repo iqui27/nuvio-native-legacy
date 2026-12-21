@@ -32,12 +32,18 @@ int main(void) {
   assert(a.foco > 0.95f);
 
   // Geometria A3 (Centro) e B3 (Canto).
-  abrecine_geometria(0, 1920.0f, &g);
+  abrecine_geometria(0, 0, 1920.0f, &g);
   assert(g.logoMaxW == 560.0f && g.logoMaxH == 172.0f);
-  assert(g.anelD == 56.0f && g.anelY == 756.0f && g.anelX == 960.0f);
-  abrecine_geometria(1, 1920.0f, &g);
+  assert(g.anelD == 56.0f && g.anelY + g.anelD * 0.5f == 756.0f && g.anelX == 960.0f);
+  assert(g.logoBase == 513.0f && g.epY == 540.0f);
+  abrecine_geometria(1, 0, 1920.0f, &g);
   assert(g.logoX == 96.0f && fabsf(g.logoMaxW - 560.0f * 0.744f) < 0.1f);
   assert(g.anelD == 44.0f && g.anelX == 96.0f && g.anelY == 940.0f && g.epX == 160.0f);
+  assert(g.logoBase == 900.0f && g.epY == 948.0f);
+  abrecine_geometria(0, 1, 1920.0f, &g);
+  assert(g.logoBase == 537.0f && g.anelY == 728.0f && g.epY == 814.0f);
+  abrecine_geometria(1, 1, 1920.0f, &g);
+  assert(g.logoBase == 895.0f && g.anelY == 940.0f && g.epY == 936.0f);
 
   // Anel: gira no normal, parado em 110 graus no reduzido.
   assert(fabsf(abrecine_anel_inicio(0.6f, 0) - 0.5f) < 0.01f);

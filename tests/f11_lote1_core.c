@@ -272,7 +272,23 @@ static int findSpyBar(SpyAlvo *out) {
   return 0;
 }
 
+static void testeAvaliacaoNoFim(void) {
+  eofDesde = -1.0;
+  assert(tempoEscolhaEof(1, 0) == 0);
+  assert(tempoEscolhaEof(4, 1) < 0);
+  assert(tempoEscolhaEof(35, 1) < 0);
+  assert(tempoEscolhaEof(36, 0) == 3);
+  assert(tempoEscolhaEof(43, 0) == 10);
+  // Sair do fim durante a avaliacao nao transfere a pausa para outra fonte.
+  assert(tempoEscolhaEof(44, 1) < 0);
+  eofDesde = -1.0;
+  assert(tempoEscolhaEof(50, 0) == 0);
+  assert(tempoEscolhaEof(60, 0) == 10);
+  eofDesde = -1.0;
+}
+
 int main(void) {
+  testeAvaliacaoNoFim();
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
 
