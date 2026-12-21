@@ -7036,7 +7036,7 @@ static int conquistasEmPrimeiroPlano(void) {
 }
 
 static int celebracaoCoberta(void) {
-  return registro_aberto() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+  return ilha_janela_suspensa() || registro_aberto() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
          (conquistas_aberto() && conquistasEmPrimeiroPlano()) || trilhas_aberta() ||
          (player_aberto() && !player_visivel()) || travaui_aberta() ||
          travaui_transicao_ativa() || companionui_aberta() || pessoas_aberto() ||
@@ -7045,6 +7045,8 @@ static int celebracaoCoberta(void) {
 
 void app_evento(const SDL_Event *e) {
   ilha_ciclo_evento(e);
+  // A janela pode parar de receber quadros antes da próxima atualização.
+  if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
   // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
   if ((e->type == SDL_WINDOWEVENT &&
        (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||

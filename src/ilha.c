@@ -693,6 +693,8 @@ static int cartaoDaVez(Uint32 agora) {
 
 int ilha_cartao_na_tela(void) { return relogioQuer && cartaoVez >= 0; }
 
+int ilha_janela_suspensa(void) { return janelaSuspensa; }
+
 void ilha_ciclo_evento(const SDL_Event *e) {
   // Uma janela minimizada pode ficar sem quadros até a restauração.
   // A perda já invalida o gesto. Na volta, descarte o tempo sem desenho.
@@ -703,6 +705,10 @@ void ilha_ciclo_evento(const SDL_Event *e) {
     janelaSuspensa = 1;
     d12.pausada = 1;
   } else if (e->type == SDL_APP_DIDENTERFOREGROUND ||
+#ifdef NV_WEBOS
+             // O relançamento nem sempre entrega um evento de janela.
+             (e->type == SDL_KEYDOWN && !e->key.repeat) ||
+#endif
              (e->type == SDL_WINDOWEVENT &&
               (e->window.event == SDL_WINDOWEVENT_RESTORED ||
                e->window.event == SDL_WINDOWEVENT_SHOWN ||

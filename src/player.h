@@ -349,7 +349,8 @@ int player_concluiu_assistido(void);
 // Duck de audio (-12 dB -> 0 dB) da celebracao Platina (Decisao #6).
 void player_duck_conquista(float db);
 // A-13. Saída de interface independente da faixa do vídeo.
-void player_som_platina_preparar(void);
+// 1 se a abertura foi aceita, 0 enquanto fecha a saída anterior, -1 em erro.
+int  player_som_platina_preparar(void);
 int  player_som_platina_pronto(void);
 void player_som_platina(void);
 void player_som_platina_parar(int fadeMs);

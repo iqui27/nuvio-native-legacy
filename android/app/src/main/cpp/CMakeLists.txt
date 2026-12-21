@@ -26,11 +26,11 @@ endforeach()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# ---- SDL2 (sem audio: o app so reproduz video pelo ExoPlayer) ----
+# ---- SDL2 (som da interface na Platina, vídeo e sua trilha pelo ExoPlayer) ----
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
-set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+set(SDL_AUDIO ON CACHE BOOL "" FORCE)
 set(SDL_HAPTIC ON CACHE BOOL "" FORCE)  # SDL_android.c chama Android_AddHaptic
 set(SDL_SENSOR OFF CACHE BOOL "" FORCE)
 set(SDL_HIDAPI ON CACHE BOOL "" FORCE)  # SDLActivity chama HIDDeviceRegisterCallback sempre

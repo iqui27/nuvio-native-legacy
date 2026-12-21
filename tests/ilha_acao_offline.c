@@ -554,12 +554,14 @@ static void perguntaCofre(int reduz) {
     SDL_Event ciclo = { .type = perda[i] ? SDL_WINDOWEVENT : SDL_APP_WILLENTERBACKGROUND };
     ciclo.window.event = perda[i];
     ilha_ciclo_evento(&ciclo);
+    CHECA(ilha_janela_suspensa(), "O aviso congela antes do último quadro");
     if (cliqueGuardar) cliqueGuardar(0, 0);
     msAgora += 16000;
     if (i & 1) ilha_desenhar(msAgora);  // Também há sistemas que seguem desenhando.
     ciclo.type = volta[i] ? SDL_WINDOWEVENT : SDL_APP_DIDENTERFOREGROUND;
     ciclo.window.event = volta[i];
     ilha_ciclo_evento(&ciclo);
+    CHECA(!ilha_janela_suspensa(), "O aviso volta com o foco da janela");
     quadros(1);
     e.type = SDL_KEYUP;
     ilha_evento(&e);

@@ -536,7 +536,7 @@ static int celDonoAtual(void) {
 }
 // As provas isoladas também compilam sem o player. Na aplicação, os
 // símbolos fortes de player.c controlam o ganho e a saída de áudio SDL.
-__attribute__((weak)) void player_som_platina_preparar(void) {}
+__attribute__((weak)) int player_som_platina_preparar(void) { return 1; }
 __attribute__((weak)) int player_som_platina_pronto(void) { return 1; }
 __attribute__((weak)) void player_som_platina_liberar(void) {}
 __attribute__((weak)) void player_duck_conquista(float db) { (void)db; }
@@ -833,12 +833,16 @@ static void celPassoSom(CelAtiva *c) {
     return;
   }
   if (c->skip || c->saindo || c->somFalhou || c->somCortado) return;
+  if (c->ms >= 1900.f) return;
   if (!c->somPreparado) {
-    player_som_platina_preparar();
-    c->somPreparado = 1;
+    int pedido = player_som_platina_preparar();
+    if (pedido < 0) goto semSom;
+    c->somPreparado = pedido > 0;
   }
-  if (c->ms < 880.f || c->ms >= 1900.f) return;
-  if (player_som_platina_pronto()) {
+  // Se a saída anterior ainda está fechando, tente no próximo quadro.
+  // A espera nunca prolonga a janela do ataque.
+  if (c->ms < 880.f) return;
+  if (c->somPreparado && player_som_platina_pronto()) {
     if (c->somTocado || c->ms < 1000.f) return;
     player_som_platina();
     if (player_som_platina_pronto()) {
@@ -846,6 +850,7 @@ static void celPassoSom(CelAtiva *c) {
       return;
     }
   }
+semSom:
   celCortarSom(0);
   player_som_platina_liberar();
   c->somFalhou = c->duckSolta = 1;

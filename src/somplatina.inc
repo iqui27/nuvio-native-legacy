@@ -97,22 +97,26 @@ static void platColher(void) {
   SDL_AtomicSet(&platSom.pronta, 0);
 }
 
-void player_som_platina_preparar(void) {
+int player_som_platina_preparar(void) {
   if (platSom.fio) {
-    if (!SDL_AtomicGet(&platSom.concluida)) return;
+    // Na retomada o fio anterior ainda pode estar fechando a saída.
+    // Ocioso ou abrindo, o fio só serve ao pedido se não foi liberado.
+    if (!SDL_AtomicGet(&platSom.concluida)) return !platSom.liberada;
     platColher();
   }
   if (!platSom.inicializou) {
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
     platSom.inicializou = 1;
   }
   platSom.fim = SDL_CreateSemaphore(0);
-  if (!platSom.fim) return;
+  if (!platSom.fim) return -1;
   platSom.fio = SDL_CreateThread(platAbrir, "nv-platina", NULL);
   if (!platSom.fio) {
     SDL_DestroySemaphore(platSom.fim);
     platSom.fim = NULL;
+    return -1;
   }
+  return 1;
 }
 
 static int platDisponivel(void) {

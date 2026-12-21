@@ -358,6 +358,7 @@ void ilha_coberta(int coberta);
 
 // Recebe os eventos da janela e do aplicativo antes dos atalhos da interface.
 void ilha_ciclo_evento(const SDL_Event *e);
+int ilha_janela_suspensa(void);
 
 // A PILULA VIRA UM PAINEL (a Central de controle, central.h). Pedido POR
 // QUADRO, antes de ilha_desenhar: a propria ilha estica da pilula ate um

@@ -73,6 +73,8 @@ assert re.search(r'if \(okgesto_perdeu_foco\(&e\)\)\s+app_evento\(&e\);', window
 assert re.search(r'else\s+ilha_ciclo_evento\(&e\);', window)
 despacho = app[app.index('void app_evento('):]
 assert despacho.index('ilha_ciclo_evento(e);') < despacho.index('if (companionui_gesto(e))')
+assert despacho.index('if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);') < despacho.index('SDL_WINDOWEVENT_MINIMIZED')
+assert 'ilha_janela_suspensa()' in funcao('src/app.c', 'static int celebracaoCoberta(')
 foco = funcao('src/okgesto.h', 'static inline int okgesto_perdeu_foco(')
 for evento in ('SDL_WINDOWEVENT_FOCUS_LOST', 'SDL_WINDOWEVENT_HIDDEN', 'SDL_WINDOWEVENT_MINIMIZED'):
     assert evento in foco

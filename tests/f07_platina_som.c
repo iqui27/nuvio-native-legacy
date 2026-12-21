@@ -88,15 +88,17 @@ static void testarPCM(const char *saida) {
 static void testarSaida(void) {
   assert(SDL_setenv("SDL_AUDIODRIVER", "dummy", 1) == 0);
   assert(SDL_Init(0) == 0);
-  player_som_platina_preparar();
+  assert(player_som_platina_preparar() == 1);
   player_som_platina_encerrar(); // cancelamento durante a abertura
   for (int i = 0; i < 3; ++i) {
-    player_som_platina_preparar();
+    int pedido = player_som_platina_preparar();
     for (int t = 0; !player_som_platina_pronto() && t < 4000; ++t) {
+      assert(pedido >= 0 && (pedido != 0 || platSom.liberada));
       SDL_Delay(1);
-      if (platSom.liberada) player_som_platina_preparar();
+      if (!pedido) pedido = player_som_platina_preparar();
     }
-    assert(player_som_platina_pronto());
+    assert(pedido == 1 && player_som_platina_pronto());
+    assert(player_som_platina_preparar() == 1);
     assert(!strcmp(SDL_GetCurrentAudioDriver(), "dummy"));
     player_som_platina();
     SDL_Delay(40);

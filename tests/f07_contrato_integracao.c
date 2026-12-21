@@ -432,7 +432,13 @@ int travaui_foco_origem(void) { return gT4Pergunta == 1; }
 int travaui_foco_espera(void) { return gT4Pergunta == 2; }
 extern int gDuckChamadas, gSomPlatinaChamadas, gFadePlatina;
 extern float gUltDuckDb;
-extern int gSemSom;
+extern int gSemSom, gFechando;
+int player_som_platina_preparar(void) {
+  if (gFechando < 0) return -1;
+  if (!gFechando) return 1;
+  --gFechando;
+  return 0;
+}
 int player_som_platina_pronto(void) { return !gSemSom; }
 void player_duck_conquista(float db) { gUltDuckDb = db; gDuckChamadas++; }
 void player_som_platina(void) { gSomPlatinaChamadas++; }
@@ -478,7 +484,7 @@ int gT4Pergunta;
 unsigned gfx_quadro_n;
 int gDuckChamadas, gSomPlatinaChamadas, gFadePlatina;
 float gUltDuckDb = 0.0f;
-int gSemSom;
+int gSemSom, gFechando;
 static CqEstado gDiskCq;
 static int gDiskGravacoes, gCqdAtualizacoes;
 const char *gCacaChave;
@@ -746,6 +752,31 @@ int main(void) {
   for (int i = 0; i < 110; i++) conquistas_atualizar(0.01f, 8020u + (Uint32)(i * 10));
   CHECK(gSomPlatinaChamadas == 1 && gDuckChamadas == 0 && gUltDuckDb == 0.0f);
   conquistas_aviso_fechar();
+
+  // Retomada antes da rampa, com o dispositivo anterior em fechamento.
+  // Verifica os três resultados possíveis sem esperar por tempo de parede.
+  for (int caso = 0; caso < 3; ++caso) {
+    gDiskCq.e[1].avisado = 0;
+    gSomPlatinaChamadas = 0;
+    conquistas_aviso_armar_pronto();
+    conquistas_atualizar(0, 8000u);
+    CHECK(cel.at.somPreparado);
+    conquistas_aviso_suspender(1);
+    CHECK(!cel.at.somPreparado);
+    gFechando = caso == 0 ? 2 : caso == 1 ? 100 : -1;
+    conquistas_aviso_suspender(0);
+    for (int i = 1; i <= 110; ++i) {
+      conquistas_atualizar(.01f, 8000u + (Uint32)(i * 10));
+      if (i <= 2) CHECK(!cel.at.somPreparado);
+      if (i == 3) CHECK(cel.at.somPreparado == (caso == 0));
+      if (caso != 0) CHECK(gUltDuckDb == 0);
+      if (caso == 2 || (caso == 1 && i >= 88)) CHECK(cel.at.somFalhou);
+      if (i == 90) gFechando = 0; // Uma saída tardia nunca dispara o som.
+    }
+    CHECK(gSomPlatinaChamadas == (caso == 0));
+    CHECK(cel.at.somFalhou == (caso != 0));
+    conquistas_aviso_fechar();
+  }
 
   // Falha de saída antes, durante o ataque e depois do início do som.
   // O ganho volta no mesmo quadro e a recuperação não dispara som atrasado.

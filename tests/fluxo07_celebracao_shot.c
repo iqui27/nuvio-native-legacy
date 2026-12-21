@@ -181,10 +181,14 @@ static void a_preparar(int vidro, int reduzido, int minimos) {
 // O relógio da prova avança até 880 ms em menos tempo que a abertura
 // real da saída. Espere o driver dummy sem adiantar o relógio da cena.
 static void a_som_pronto(void) {
-  if (!cel.at.ativa || !cel.at.somPreparado || cel.at.ms > 100.f ||
-      cel.at.somCortado || cel.at.skip || cel.at.saindo) return;
+  if (!cel.at.ativa || cel.at.nivel != CEL_PLATINA || cel.at.ms > 100.f ||
+      cel.at.somCortado || cel.at.skip || cel.at.saindo || celOculta) return;
   int espera = 0;
-  while (!player_som_platina_pronto() && ++espera < 4000) SDL_Delay(1);
+  while (!player_som_platina_pronto() && ++espera < 4000) {
+    assert(!cel.at.somFalhou);
+    SDL_Delay(1);
+    if (!cel.at.somPreparado) celPassoSom(&cel.at);
+  }
   assert(player_som_platina_pronto());
   assert(!strcmp(SDL_GetCurrentAudioDriver(), "dummy"));
 }
