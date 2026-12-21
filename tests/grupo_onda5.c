@@ -5,6 +5,7 @@
 #endif
 
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include "grupo.h"
@@ -487,6 +488,8 @@ static void teste_qr_url_e_json_http_ws(void) {
       "\"bilhete\":\"tok_abc123\"}";
   const char *wsJoin =
       "{\"t\":\"membro\",\"id\":\"cel2\",\"nome\":\"Lucas\",\"dispositivo\":\"Celular\",\"on\":1}";
+  const char *wsPos =
+      "{\"t\":\"progresso\",\"id\":\"cel2\",\"pos\":4294967296}";
   const char *wsVoto =
       "{\"t\":\"voto\",\"id\":\"cel2\",\"imdb\":\"tt2543164\",\"voto\":2}";
   const char *wsFechar =
@@ -512,6 +515,8 @@ static void teste_qr_url_e_json_http_ws(void) {
   assert(grupo_motor_abrir_votacao(&m) == 1);
   assert(grupo_motor_receber_ws(&m, wsJoin, strlen(wsJoin)) == 1);
   assert(m.nMembros == 2);
+  assert(grupo_motor_receber_ws(&m, wsPos, strlen(wsPos)) == 1);
+  assert(m.membros[1].pos == INT_MAX);
   assert(grupo_motor_receber_ws(&m, wsVoto, strlen(wsVoto)) == 1);
   assert(grupo_motor_voto_membro_visivel(&m, 1, 0) == 0); /* ainda secreto! */
   assert(grupo_motor_receber_ws(&m, wsFechar, strlen(wsFechar)) == 1);

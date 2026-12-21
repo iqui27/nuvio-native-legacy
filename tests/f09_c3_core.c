@@ -60,7 +60,12 @@ static int spyBlurSeq = 0;
 static int spyBlurObtains = 0;
 static int spyClockCount = 0;
 static int spySawWarnColor = 0;
-static int spySawPlatformLinux = 0;
+#ifdef __APPLE__
+static const char hostPlatform[] = "macOS";
+#else
+static const char hostPlatform[] = "Linux";
+#endif
+static int spySawHostPlatform = 0;
 static int spySawPlatformLgWebos = 0;
 static int spySawRedButtonText = 0;
 static int spyAvisosEnviarCount = 0;
@@ -79,7 +84,7 @@ static void resetDrawSpies(void) {
   spyBlurObtains = 0;
   spyClockCount = 0;
   spySawWarnColor = 0;
-  spySawPlatformLinux = 0;
+  spySawHostPlatform = 0;
   spySawPlatformLgWebos = 0;
   spySawRedButtonText = 0;
   spyLastQrUrl[0] = 0;
@@ -271,7 +276,7 @@ static void inspectText(const char *s, int r, int g, int b, int a) {
   if (!s) return;
   recordText(s);
   if (!strcmp(s, "21:31")) spyClockCount++;
-  if (strstr(s, "Linux")) spySawPlatformLinux = 1;
+  if (strstr(s, hostPlatform)) spySawHostPlatform = 1;
   if (strstr(s, "LG") || strstr(s, "webOS")) spySawPlatformLgWebos = 1;
   if (strstr(s, "botão vermelho") || strstr(s, "tecla vermelha")) spySawRedButtonText = 1;
   if (r == (int)GFX_TOK_R(NV_C_PRESSURE_WARN) &&
@@ -367,15 +372,15 @@ static void testP1_6ZeroByteFileNoLoop(void) {
 static void testB4PlatformLabels(void) {
   char marca[64], os[64];
 
-  /* On Linux desktop build, empty/NULL platform never falls back to LG webOS */
+  /* On Linux and macOS desktop builds, empty/NULL platform never falls back to LG webOS */
   registro_plataforma_rotulo("", "", marca, sizeof marca, os, sizeof os);
-  assert(strcmp(marca, "Linux") == 0);
-  assert(strcmp(os, "Linux") == 0);
+  assert(strcmp(marca, hostPlatform) == 0);
+  assert(strcmp(os, hostPlatform) == 0);
   assert(strstr(marca, "LG") == NULL && strstr(os, "webOS") == NULL);
 
   registro_plataforma_rotulo(NULL, NULL, marca, sizeof marca, os, sizeof os);
-  assert(strcmp(marca, "Linux") == 0);
-  assert(strcmp(os, "Linux") == 0);
+  assert(strcmp(marca, hostPlatform) == 0);
+  assert(strcmp(os, hostPlatform) == 0);
 
   registro_plataforma_rotulo("webos-5.4", "OLED55C9", marca, sizeof marca, os, sizeof os);
   assert(strcmp(marca, "LG") == 0 && strcmp(os, "webOS 5.4") == 0);
@@ -439,11 +444,11 @@ static void testLogS06ToS12AndB2(void) {
   assert(registro_teste_achar("CHAVE_SECRETA", 0) == -1); /* URL masked */
   assert(registro_teste_achar("edge.exemplo", 0) == 1);
 
-  /* Draw S06: check Warning color token ($pressure-warn), B4 Linux, single clock */
+  /* Draw S06: check Warning color token ($pressure-warn), B4 desktop platform, single clock */
   resetDrawSpies();
   registro_desenhar();
   assert(spySawWarnColor == 1);
-  assert(spySawPlatformLinux == 1);
+  assert(spySawHostPlatform == 1);
   assert(spySawPlatformLgWebos == 0);
   assert(spyClockCount == 1);
 
@@ -560,7 +565,7 @@ static void testLogS06ToS12AndB2(void) {
   sendKey(SDLK_ESCAPE);
   assert(registro_aberto() == 0);
 
-  /* S08 Read Error screen: toggle Tentar de novo <-> Fechar, B4 Linux, Esc/Close */
+  /* S08 Read Error screen: toggle Tentar de novo <-> Fechar, B4 desktop platform, Esc/Close */
   registro_teste_sem_fonte(1);
   registro_abrir();
   assert(registro_aberto() == 1);
@@ -568,7 +573,7 @@ static void testLogS06ToS12AndB2(void) {
   assert(erroFoco == 0);
   resetDrawSpies();
   registro_desenhar();
-  assert(spySawPlatformLinux == 1 && spySawPlatformLgWebos == 0);
+  assert(spySawHostPlatform == 1 && spySawPlatformLgWebos == 0);
   sendKey(SDLK_RIGHT);
   registro_teste_info(NULL, NULL, &erroFoco, NULL, NULL, NULL, NULL, 0);
   assert(erroFoco == 1);

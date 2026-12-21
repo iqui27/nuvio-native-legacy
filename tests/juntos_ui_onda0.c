@@ -108,12 +108,6 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
   (void)s; (void)foco; (void)parx; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
   (void)painel; (void)raioPx; (void)alfaPainel;
 }
-#ifdef __APPLE__
-// O linker Mach-O não resolve sozinho as referências weak desses módulos.
-int player_opcoes_aberta(void) { return 0; }
-int travaui_aberta(void) { return 0; }
-int travaui_abrir_espera(int idx, int t, int e) { (void)idx; (void)t; (void)e; return 0; }
-#endif
 TxtEstilo txt_papel_vod(int corpo, int peso) {
   (void)peso;
   if (corpo == NV_TXT_DISPLAY_SIZE) return TXT_PAPEL_DISPLAY;
@@ -247,6 +241,13 @@ int plrilha_rect(GfxRect *r) {
 
 
 int player_aberto(void) { return fakePlayerAberto; }
+// O linker Mach-O não resolve sozinho as referências weak desses módulos.
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idxCat, int t, int e) {
+  (void)idxCat; (void)t; (void)e;
+  return 0;
+}
 int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;

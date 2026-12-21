@@ -181,8 +181,10 @@ static void testGeometryAndDynamicHeights(void) {
   assert(!spainel_visivel());
 
   seedCatalogAndSaved(20, 2);
-  spainel_abrir();
+  // D1-01 reabre a Agenda usada acima. Aqui medimos a lista de Salvos.
+  spainel_ir_aba(SP_ABA_SALVOS);
   stepMs(300u, 10u);
+  assert(aba == SP_ABA_SALVOS && nLinhas == 20);
   hSalvos20 = painelAltura();
   assert(fabsf(hSalvos20 - SP_H_MAX) < 0.01f);
   assert(fabsf(SP_Y + hSalvos20 - SP_TETO_BASE) < 0.01f);
@@ -470,6 +472,53 @@ static void testInternalMaisMenuAndBackLayering(void) {
   printf("  [PASS] Menu Mais interno (ancoragem/inversao, foco exclusivo, acoes, Back em camadas, ponteiro)\n");
 }
 
+static void testConfirmacaoCategoriaG04(void) {
+  const char *id = "tt9000001";
+  seedCatalogAndSaved(2, 0);
+  setAnimReduzidas(0);
+  spainel_ir_aba(SP_ABA_SALVOS);
+  stepMs(300u, 10u);
+  int cat = sorg_criar_categoria("Terror");
+  assert(cat > 0 && salvos_tem(id));
+  sorg_mover(id, cat);
+  gerCats = 1;
+  popCat = cat;
+  popAbrir(POP_EXCLUIR);
+  assert(perguntaCategoriaTV() && popFoco == 0 && popN == 2);
+  pressKey(SDLK_RETURN);
+  assert(pop == POP_NADA && sorg_categoria_de(id) == cat);
+
+  popAbrir(POP_EXCLUIR);
+  sendKey(SDL_KEYDOWN, SDLK_RIGHT, 1);
+  assert(popFoco == 0);
+  pressKey(SDLK_RIGHT);
+  assert(popFoco == 1);
+  sendKey(SDL_KEYDOWN, SDLK_RETURN, 1);
+  assert(pop == POP_EXCLUIR && sorg_categoria_de(id) == cat);
+  pressKey(SDLK_LEFT);
+  assert(pop == POP_EXCLUIR && popFoco == 0);
+  pressKey(SDLK_ESCAPE);
+  okExcluirCat(1, cat);
+  assert(pop == POP_NADA && sorg_categoria_de(id) == cat);
+
+  popAbrir(POP_EXCLUIR);
+  okExcluirCat(1, cat + 1);
+  assert(popFoco == 0 && sorg_categoria_de(id) == cat);
+  focoExcluirCat(1, cat);
+  assert(popFoco == 1 && sorg_categoria_de(id) == cat);
+  okExcluirCat(0, cat);
+  assert(pop == POP_NADA && sorg_categoria_de(id) == cat);
+  popAbrir(POP_EXCLUIR);
+  pressKey(SDLK_RIGHT);
+  pressKey(SDLK_RETURN);
+  assert(pop == POP_NADA && sorg_categoria_indice(cat) < 0);
+  assert(sorg_categoria_de(id) == 0 && salvos_tem(id));
+  gerCats = 0;
+  spainel_fechar();
+  stepMs(250u, 10u);
+  puts("  [PASS] G04 cancelamento, Voltar, repetição, ponteiro e títulos preservados");
+}
+
 static int dummyBgCalled;
 static void dummyBgCb(int a, int b) { (void)a; (void)b; dummyBgCalled++; }
 
@@ -543,6 +592,7 @@ int main(void) {
   testMotionB0M13();
   testInternalMaisMenuAndBackLayering();
   testPointerAndMaterialContracts();
+  testConfirmacaoCategoriaG04();
   printf("PASSOU: todos os cenarios de F06 B7 Salvos Dock D1 + B0-M1.3.\n");
   return 0;
 }

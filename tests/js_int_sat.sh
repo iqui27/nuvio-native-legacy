@@ -14,4 +14,15 @@ if [ "${SANITIZE:-1}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 cc -O1 -g -std=gnu11 -w -Isrc -I/opt/homebrew/include \
   tests/js_int_sat.c src/js.c -lz -lm -lpthread \
   "${flags[@]}" -o "$DIR/teste"
-ASAN_OPTIONS=detect_leaks=0 "$DIR/teste"
+export ASAN_OPTIONS=detect_leaks=0
+"$DIR/teste"
+
+# Também exercite os consumidores dos números recebidos por WebSocket, sem SDL.
+cc -O1 -g -std=gnu11 -Isrc -DCOMP_MOTOR_PURO -DTESTE_MOTOR \
+  tests/companion.c src/companion.c src/js.c src/jsw.c \
+  "${flags[@]}" -lm -o "$DIR/companion"
+"$DIR/companion"
+cc -O1 -g -std=gnu11 -Isrc -DGRUPO_MOTOR_PURO \
+  tests/grupo_onda5.c src/grupo.c src/js.c src/jsw.c \
+  "${flags[@]}" -lm -o "$DIR/grupo"
+"$DIR/grupo"

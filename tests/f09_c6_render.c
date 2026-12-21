@@ -44,6 +44,18 @@ static void enviarTecla(SDL_Keycode sym, void (*handler)(const SDL_Event *)) {
   handler(&e);
 }
 
+/* Amostre a base do botão, fora das letras e dos cantos arredondados.
+ * As coordenadas do Pencil partem do topo, as do OpenGL partem da base. */
+static void conferirFoco(int x, int y) {
+  unsigned char pixel[4];
+  float r, g, b;
+  ajustes_acento(&r, &g, &b);
+  glReadPixels(x, H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+  assert(glGetError() == GL_NO_ERROR);
+  assert(fabsf(pixel[0] - 255 * r) < 8 && fabsf(pixel[1] - 255 * g) < 8 &&
+         fabsf(pixel[2] - 255 * b) < 8);
+}
+
 static void salvarPng(const char *dir, const char *nome) {
   static unsigned char p[W * H * 4], f[W * H * 4];
   char path[1024];
@@ -154,8 +166,9 @@ static void aquecerHome(SDL_Window *win, int quadros) {
 
 static int totalBlurCapturas = 0;
 
-static void desenharCenaNovidades(SDL_Window *win, int quadros, const char *dir,
-                                  const char *pngNome, int vidro) {
+static int desenharCenaNovidades(SDL_Window *win, int quadros, const char *dir,
+                                 const char *pngNome, int vidro) {
+  int pronta = 0;
   for (int i = 0; i < quadros; i++) {
     quadroIni();
     home_atualizar(1.0f / 60.0f, gAg);
@@ -165,19 +178,48 @@ static void desenharCenaNovidades(SDL_Window *win, int quadros, const char *dir,
     ilha_coberta(novidades20_visivel());
     ilha_desenhar(gAg);
     novidades20_atualizar(1.0f / 60.0f, gAg);
+    /* Meça o conteúdo do guia, sem esperar pela fila de artes da Home. */
+    unsigned faltas = tex_n_falta;
+    int textos = txt_pendentes;
     novidades20_desenhar(gAg);
+    pronta = tex_n_falta == faltas && txt_pendentes == textos;
     ponteiro_desenhar();
     assert(gfx_modal_blur_passadas <= 2);
     if (!vidro) assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
     totalBlurCapturas += gfx_modal_blur_capturas;
-    if (i == quadros - 1 && pngNome) salvarPng(dir, pngNome);
+    if (i == quadros - 1 && pngNome) {
+      if (!strncmp(pngNome, "v01_", 4)) conferirFoco(180, 837);
+      if (!strncmp(pngNome, "v03_", 4)) conferirFoco(180, 829);
+      if (!strncmp(pngNome, "v04_", 4)) conferirFoco(650, 645);
+      salvarPng(dir, pngNome);
+    }
     SDL_GL_SwapWindow(win);
   }
+  return pronta;
+}
+
+/* A primeira leitura das artes é assíncrona. Só uma prévia pronta pode
+ * participar do teste de reutilização F3. Pare antes do limite de 240
+ * quadros que força o congelamento no código de produção. */
+static void aguardarPrevia(SDL_Window *win, int vidro) {
+  for (int i = 0; i < 180; i++) {
+    novidades20_mini_renders_zerar();
+    if (desenharCenaNovidades(win, 1, NULL, NULL, vidro) &&
+        novidades20_mini_renders() == 0) return;
+    SDL_Delay(8);
+  }
+  assert(0 && "A prévia não estabilizou antes de F3");
 }
 
 static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
   novidades20_aparelho(-1);
+#ifdef __APPLE__
+  const char *plataforma = "macos";
+  assert(strcmp(novidades20_dev_nome(), "macOS") == 0);
+#else
+  const char *plataforma = "linux";
   assert(strcmp(novidades20_dev_nome(), "Linux") == 0);
+#endif
 
   for (int modo = 0; modo < 2; modo++) {
     int vidro = (modo == 0);
@@ -190,6 +232,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
 
     /* V01 Hero */
     novidades20_ir(0);
+    aguardarPrevia(win, vidro);
     char nome[96];
     snprintf(nome, sizeof nome, "v01_%s", suf);
     gfx_modal_blur_invalidar();
@@ -198,12 +241,14 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     /* V02 Cap 1 (B5: 1 de 11) */
     novidades20_ir(1);
     assert(novidades20_cap_atual() == 1 && novidades20_caps_total() == 11);
+    aguardarPrevia(win, vidro);
     snprintf(nome, sizeof nome, "v02_cap1_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
 
-    /* V02 Cap 2 (Ilha do relogio) */
+    /* V02 usa o capítulo 2 do catálogo da 2.1 (Tela de descanso). */
     novidades20_ir(2);
     assert(novidades20_cap_atual() == 2 && novidades20_caps_total() == 11);
+    aguardarPrevia(win, vidro);
     snprintf(nome, sizeof nome, "v02_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
 
@@ -242,13 +287,14 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     desenharCenaNovidades(win, 30, NULL, NULL, vidro);
     assert(novidades20_saindo() == 0);
 
-    /* B4 Resumo ("No seu aparelho · Linux") */
+    /* B4 Resumo ("No seu aparelho" e plataforma da build) */
     novidades20_ir(12);
-    snprintf(nome, sizeof nome, "b4_resumo_linux_%s", suf);
+    snprintf(nome, sizeof nome, "b4_resumo_%s_%s", plataforma, suf);
     desenharCenaNovidades(win, 20, dir, nome, vidro);
 
     /* V03 Fim ("Tudo pronto", 3 actions + shortcuts) */
     novidades20_ir(13);
+    aguardarPrevia(win, vidro);
     snprintf(nome, sizeof nome, "v03_%s", suf);
     desenharCenaNovidades(win, 36, dir, nome, vidro);
 
@@ -425,10 +471,16 @@ int main(void) {
 
   valor[AJ_VIDRO_FOSCO] = 1;
   valor[AJ_VIDRO_QUALIDADE] = 2;
-  valor[AJ_TEMA] = 1;
+  /* Pmu0Q e WpLqh usam PT e o acento rosa. Confira também EN e ES. */
+  const char *ref = getenv("F09_C6_IDIOMA");
+  int idioma = IDIOMA_PT;
+  if (ref && !strcmp(ref, "en")) idioma = IDIOMA_EN;
+  else if (ref && !strcmp(ref, "es")) idioma = IDIOMA_ES;
+  else assert(!ref || !strcmp(ref, "pt"));
+  valor[AJ_TEMA] = AJ_TEMA_RESERVA;
   valor[AJ_ANIM] = 0;
-  valor[AJ_IDIOMA] = IDIOMA_PT + 1;
-  assert(ajustes_idioma() == IDIOMA_PT);
+  valor[AJ_IDIOMA] = idioma + 1;
+  assert(ajustes_idioma() == idioma);
 
   home_iniciar("deploy/app/art");
   if (cat_n() == 0) popularCatalogo();

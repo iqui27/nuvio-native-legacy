@@ -11,8 +11,18 @@ if [[ ${SANITIZE:-0} == 1 ]]; then
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}"
   export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
 fi
-read -r -a sdl_cflags <<< "$(pkg-config --cflags sdl2)"
-read -r -a sdl_libs <<< "$(pkg-config --libs sdl2)"
+if command -v pkg-config >/dev/null && pkg-config --exists sdl2; then
+  cflags=$(pkg-config --cflags sdl2)
+  libs=$(pkg-config --libs sdl2)
+else
+  cflags=$(sdl2-config --cflags)
+  libs=$(sdl2-config --libs)
+fi
+read -r -a sdl_cflags <<< "$cflags"
+read -r -a sdl_libs <<< "$libs"
+if [[ $(uname -s) == Darwin && -d /opt/homebrew/include/SDL2 ]]; then
+  sdl_cflags+=(-I/opt/homebrew/include)
+fi
 "${CC:-cc}" "${flags[@]}" "${sdl_cflags[@]}" tests/f09_c4_pedido.c src/ponteiro.c \
   src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c "${sdl_libs[@]}" -lm -o "$work/pedido"
 "$work/pedido"

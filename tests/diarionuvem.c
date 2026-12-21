@@ -3,6 +3,7 @@
 // Rede, sessao, perfil e ilha sao dubles: nada sai daqui.
 #include "diarionuvem.h"
 #include "ilha.h"
+#include "modal21.h"
 #include "perfis.h"
 #include <assert.h>
 #include <stdio.h>
@@ -77,7 +78,11 @@ void ilha_avisar_ex(const IlhaAvisoEx *a) {
   snprintf(ultChave, sizeof ultChave, "%s", a && a->chave ? a->chave : "");
   if (a && a->modal) ultModal = *a->modal;
 }
-void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) { (void)c; (void)t; (void)i; (void)x; (void)ms; (void)k; }
+static int avisosCofreDesligado;
+void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) {
+    (void)t; (void)i; (void)x; (void)ms; (void)k;
+    if (c && !strcmp(c, "diario-cofre-off")) avisosCofreDesligado++;
+}
 int ilha_tem(const char *c) { (void)c; return 0; }
 
 static char *paginaJson(int nItens, int nDel, long long primeiroAtualizado, int mais, long long ate) {
@@ -231,10 +236,26 @@ int main(void) {
     diarionuvem_definir(0);
     assert(diario_nuvem_consent_pendente(1));
     j.dono = diario_dono_geracao(); j.tipo = J_COFRE; j.ligado = 0;
+    avisosCofreDesligado = 0;
     j.status = 503; tratar(&j);
-    assert(diario_nuvem_consent_pendente(1));
+    assert(diario_nuvem_consent_pendente(1) && !avisosCofreDesligado);
     j.status = 200; tratar(&j);
-    assert(!diario_nuvem_consent_pendente(1));
+    assert(!diario_nuvem_consent_pendente(1) && avisosCofreDesligado == 1);
+    tratar(&j);
+    assert(avisosCofreDesligado == 1);
+    // A pergunta da conta A não pode apagar o Diário da conta B nem o de outro perfil.
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diarionuvem_pedir_desligar();
+    diario_dono("account-b");
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado());
+    diarionuvem_pedir_desligar();
+    active = 2;
+    diario_nuvem_definir(2, DIARIO_NUVEM_SIM);
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado() && diario_nuvem_estado(1) == DIARIO_NUVEM_SIM);
+    active = 1;
     atomic_store(&ocupado, 0);
   }
   // A queued deletion must dispatch for its original profile after switching.
@@ -436,16 +457,24 @@ int main(void) {
     jobLivre(pPull);
     atomic_store(&ocupado, 0);
 
-    // Modal de desligar: apenas botao 1 desliga o cofre.
+    // G07: o OK inicial mantém o diário. Só a segunda ação pode desligar o cofre.
     nAvisosEx = 0;
     diarionuvem_pedir_desligar();
     assert(nAvisosEx == 1 && !strcmp(ultChave, "diario-cofre-desligar"));
-    assert(ultModal.nBotoes == 2 && !strcmp(ultModal.botao[0], "Apagar da nuvem") && !strcmp(ultModal.botao[1], "Manter ligado"));
-    diarionuvem_acao_desligar(2);
+    assert(ultModal.nBotoes == 2 && ultModal.focoInicial == 0);
+    assert(!strcmp(ultModal.botao[0], "Manter") && !strcmp(ultModal.botao[1], "Apagar da conta"));
+    assert(ultModal.cabecalho == 1 && ultModal.botaoEstilo[0] == MODAL21_BTN_NORMAL);
+    assert(ultModal.botaoEstilo[1] == MODAL21_BTN_PERIGO);
+    diarionuvem_acao_desligar(ultModal.focoInicial + 1);
     assert(diarionuvem_ligado() == 1);
     atomic_store(&ocupado, 1);
-    diarionuvem_acao_desligar(1);
-    assert(diarionuvem_ligado() == 0 && diario_nuvem_consent_pendente(1));
+    avisosCofreDesligado = 0;
+    // Um retorno repetido depois de Manter não é uma nova confirmação.
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado() && !avisosCofreDesligado);
+    diarionuvem_pedir_desligar();
+    diarionuvem_acao_desligar(2);
+    assert(!diarionuvem_ligado() && diario_nuvem_consent_pendente(1) && !avisosCofreDesligado);
     diarionuvem_status(&st);
     assert(st.revisao == 0 && st.ultimaSync == 0);
     atomic_store(&ocupado, 0);

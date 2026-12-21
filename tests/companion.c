@@ -1,6 +1,7 @@
 /* Nuvio Companion — unit, async integration, UI interaction, and WASM queue cap tests. */
 
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,20 @@
 
 #include "../src/companion.h"
 #include "../src/js.h"
+
+static void testar_limites_perfil_presenca(void) {
+  CompMotor m;
+  const char msg[] =
+      "{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+      "{\"celId\":\"c1\",\"perfilDono\":4294967296},"
+      "{\"celId\":\"c2\",\"perfilDono\":-4294967296}]}";
+
+  comp_motor_iniciar(&m, 1u);
+  assert(comp_motor_receber_ws(&m, msg, sizeof msg - 1) == 1);
+  assert(m.nDisps == 2);
+  assert(m.disps[0].perfilDono == INT_MAX);
+  assert(m.disps[1].perfilDono == INT_MIN);
+}
 
 static void testar_dedup_e_privacidade(void) {
   CompMotor m;
@@ -537,6 +552,7 @@ static void testar_onda5_comandos_roundtrip(void) {
 }
 
 int main(void) {
+  testar_limites_perfil_presenca();
   testar_dedup_e_privacidade();
   testar_foco_unico_pareamento_revogar();
   testar_backoff_limites();

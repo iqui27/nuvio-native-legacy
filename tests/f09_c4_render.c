@@ -53,8 +53,13 @@ static void quadro(const char *estado, int vidro) {
   snprintf(fundo,sizeof fundo,"%s/l1-conta-e-servicos-nivel-1-limpo-%s.png",assets,vidro ? "vidro" : "solido");
   int folha = estado[0] == 'E';
   if (folha) snprintf(fundo, sizeof fundo, "%s/BPG9N-limpo.png", assets);
-  for (int i=0; i<16; i++) {
+  /* Só grave a folha quando o fundo real e as texturas já estiverem na GPU. */
+  Uint32 inicio = SDL_GetTicks();
+  int pronta = 0;
+  for (int i=0; i<16 || SDL_GetTicks() - inicio < 20000u; i++) {
     fluxo00_shot_quadro(shot, 1000);
+    unsigned faltas = tex_n_falta;
+    int textos = txt_pendentes;
     GLuint tex = tex_obter_larg(fundo, SHOT_W);
     if (tex) gfx_textura((GfxRect){0,0,SHOT_W,SHOT_H}, tex);
     gfx_modal_blur_invalidar();
@@ -62,8 +67,13 @@ static void quadro(const char *estado, int vidro) {
       int enviado = !strcmp(estado, "E03a");
       companionui_busca_previa(enviado ? "Alex" : NULL, suUrl, "21:33", "A", NV_C_PROFILE_1, 0, enviado ? 424u : 0u);
     } else salaui_desenhar();
+    if (i >= 15 && tex && tex_n_falta == faltas && txt_pendentes == textos) {
+      pronta = 1;
+      break;
+    }
     SDL_Delay(8);
   }
+  assert(pronta && "Cena de Sala ou Companion incompleta");
   assert(gfx_modal_blur_passadas <= (vidro ? 2 : 0));
   snprintf(caminho,sizeof caminho,"%s/%s-%s.png",outDir,estado,vidro ? "G" : "S");
   fluxo00_shot_png(shot,caminho);

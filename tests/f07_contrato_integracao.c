@@ -315,6 +315,7 @@ int ilha_modal_aberto(void) { return 0; }
 void diarionuvem_status(DiarioNuvemStatus *s) { if (s) memset(s, 0, sizeof *s); }
 void diarionuvem_sincronizar_agora(void) {}
 void diarionuvem_definir(int a) { (void)a; }
+void diarionuvem_pedir_desligar(void) {}
 
 static void key(SDL_Keycode sym) {
   SDL_Event ev; memset(&ev, 0, sizeof ev);
