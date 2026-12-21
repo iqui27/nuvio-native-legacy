@@ -47,7 +47,7 @@ static int busca_teclado_simbolos(void) {
   static const char *esperadas[] = { "\xc3\xa1", "\xc3\xa0", "\xc3\xa2", "\xc3\xa3", "\xc3\xa9", "\xc3\xaa",
     "\xc3\xad", "\xc3\xb3", "\xc3\xb4", "\xc3\xb5", "\xc3\xba", "\xc3\xa7", "\xc3\xb1", "\xc3\xbc",
     ".", ",", ":", ";", "'", "\"", "!", "?", "-", "_", "&", "(", ")", "/", "@", "#", "+", "=", "*" };
-  layoutCir = pagSim = 0; nConsulta = 0; consulta[0] = 0;
+  layoutKb = KB_LAYOUT_LATINO; pagSim = 0; nConsulta = 0; consulta[0] = 0;
   kbMontar();
   focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
   focoKb.fileira = kbFil; focoKb.coluna = 3; aplicarTecla();     // ?!#
@@ -63,6 +63,27 @@ static int busca_teclado_simbolos(void) {
   focoKb.fileira = kbFil; focoKb.coluna = 3; aplicarTecla();     // abc
   assert(pagSim == 0 && kbN == 36 && !strcmp(kbTeclas[0], "a"));
   puts("PASS pagina ?!# digita \"é\" e \":\" (UTF-8) e volta para abc");
+  return 0;
+}
+
+static int busca_teclado_arabe(void) {
+  layoutKb = KB_LAYOUT_LATINO; pagSim = 0; nConsulta = 0; consulta[0] = 0;
+  kbMontar();
+  focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
+  assert(KB_COLUNAS[kbFil] == 5);
+  focoKb.fileira = kbFil; focoKb.coluna = 4; aplicarTecla();
+  assert(layoutKb == KB_LAYOUT_ARABE && kbN == 36 && kbFil == 6);
+  assert(!strcmp(kbTeclas[0], "\xd8\xa7") && !strcmp(kbTeclas[35], "\xd9\x89"));
+  assert(retanguloTecla(0, 0).x > retanguloTecla(0, 1).x);
+  tocar("\xd8\xa7"); tocar("\xd8\xa8");
+  assert(!strcmp(busca_consulta(), "\xd8\xa7\xd8\xa8"));
+  focoKb.fileira = kbFil; focoKb.coluna = 1; aplicarTecla();
+  assert(!strcmp(busca_consulta(), "\xd8\xa7"));
+  focoKb.fileira = kbFil; focoKb.coluna = 4; aplicarTecla();
+  assert(layoutKb == KB_LAYOUT_CIRILICO && !strcmp(kbTeclas[0], "\xd0\xb0"));
+  focoKb.fileira = kbFil; focoKb.coluna = 4; aplicarTecla();
+  assert(layoutKb == KB_LAYOUT_LATINO && !strcmp(kbTeclas[0], "a"));
+  puts("PASS teclado arabe digita UTF-8, apaga um caractere e cicla layouts");
   return 0;
 }
 #endif
@@ -179,6 +200,7 @@ int main(void) {
   puts("PASS: Account imports still invalidate Home Library contents");
 #ifndef SO_GAP
   bad |= busca_teclado_simbolos();
+  bad |= busca_teclado_arabe();
 #endif
   return bad;
 }

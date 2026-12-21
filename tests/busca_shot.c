@@ -185,7 +185,7 @@ int main(int argc, char **argv) {
     tecla(SDLK_RETURN);                            /* cirilico */
     snprintf(nome, sizeof nome, "%s-cirilico.bmp", saida);
     captura(nome);
-    for (i = 0; i < 3; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
+    for (i = 0; i < 4; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
     for (i = 0; i < 7; i++) tecla(SDLK_UP);        /* primeira fileira: "а" */
     tecla(SDLK_RETURN);                            /* а */
     tecla(SDLK_RIGHT); tecla(SDLK_RETURN);         /* б */
@@ -204,6 +204,22 @@ int main(int argc, char **argv) {
     tecla(SDLK_BACKSPACE);                         /* tira o ș inteiro */
     assert(!strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"));
     snprintf(nome, sizeof nome, "%s-cirilico-digitado.bmp", saida);
+    captura(nome); }
+  // TECLADO ARABE (#1288): o mesmo ciclo chega ao layout mesmo com os
+  // metadados em russo (latino -> cirilico -> arabe); o texto entra em UTF-8.
+  busca_iniciar();
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);                            /* cirilico */
+    tecla(SDLK_RETURN);                            /* arabe */
+    snprintf(nome, sizeof nome, "%s-arabe.bmp", saida);
+    captura(nome);
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);        /* primeira letra na ponta direita */
+    tecla(SDLK_RETURN);                            /* ا */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ب */
+    assert(!strcmp(busca_consulta(), "\xd8\xa7\xd8\xa8"));
+    snprintf(nome, sizeof nome, "%s-arabe-digitado.bmp", saida);
     captura(nome); }
   // RESULTADOS E A ONDA (revela.h): o catalogo do pacote filtrado por duas
   // letras. A primeira foto sai no meio da entrada (os cards da direita ainda

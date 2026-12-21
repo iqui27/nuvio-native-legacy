@@ -323,8 +323,10 @@ static float   animFocoCampo = 0.0f, animMic = 0.0f, animCel = 0.0f;
 // (russo + ucraniano) existe porque a pessoa que tem um addon de metadados em
 // russo ou ucraniano e um teclado so de a-z nao tinha como escrever o nome que
 // o addon conhece (#176: "para achar um filme romeno preciso do nome em
-// ingles"). A tecla de layout so aparece quando o idioma dos metadados e
-// cirilico. As teclas moram em kbTeclas como UTF-8, uma por casa.
+// ingles"). O arabe (#1288) atende quem busca titulo nessa escrita sem sair
+// para o teclado do sistema. A tecla de layout fica sempre disponivel e troca
+// em ciclo; com metadados em cirilico, esse layout continua sendo o primeiro
+// depois do latino, como antes. As teclas moram em kbTeclas como UTF-8, uma por casa.
 #define BU_KB_MAX_TECLAS (BU_KB_MAX_FIL * BU_KB_COLS)
 static const char LAYOUT_CIRILICO[] =
   "\xd0\xb0" "\xd0\xb1" "\xd0\xb2" "\xd0\xb3" "\xd2\x91" "\xd0\xb4"   /* а б в г ґ д */
@@ -334,7 +336,13 @@ static const char LAYOUT_CIRILICO[] =
   "\xd1\x84" "\xd1\x85" "\xd1\x86" "\xd1\x87" "\xd1\x88" "\xd1\x89"   /* ф х ц ч ш щ */
   "\xd1\x8c" "\xd1\x8e" "\xd1\x8f" "\xd1\x8b" "\xd1\x8d" "\xd1\x8a"   /* ь ю я ы э ъ */
   "\xd1\x91";                                                              /* ё */
-static int  layoutCir = 0;                 // 0 latino, 1 cirilico
+// ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي + variantes usadas em titulos.
+static const char LAYOUT_ARABE[] =
+  "\xd8\xa7\xd8\xa8\xd8\xaa\xd8\xab\xd8\xac\xd8\xad\xd8\xae\xd8\xaf\xd8\xb0\xd8\xb1\xd8\xb2\xd8\xb3"
+  "\xd8\xb4\xd8\xb5\xd8\xb6\xd8\xb7\xd8\xb8\xd8\xb9\xd8\xba\xd9\x81\xd9\x82\xd9\x83\xd9\x84\xd9\x85"
+  "\xd9\x86\xd9\x87\xd9\x88\xd9\x8a\xd8\xa2\xd8\xa3\xd8\xa5\xd8\xa4\xd8\xa6\xd8\xa1\xd8\xa9\xd9\x89";
+enum { KB_LAYOUT_LATINO = 0, KB_LAYOUT_ARABE, KB_LAYOUT_CIRILICO };
+static int  layoutKb = KB_LAYOUT_LATINO;
 // Pagina de acentos e sinais (tecla ?!#): os acentos que o catalogo usa em
 // titulos ("Amélie") e a pontuacao de "WALL·E" e "Spider-Man: ...". Digitar
 // o acento entra em UTF-8; buscanorm dobra para a base na hora de casar.
@@ -344,7 +352,6 @@ static const char SIMBOLOS[] =
 static char kbTeclas[BU_KB_MAX_TECLAS][5];
 static int  kbN;                           // teclas de letra do layout ativo
 static int  kbFil = 6;                     // fileiras de letra do layout ativo
-static int  kbTemLayout;                   // a tecla de layout aparece?
 static int  pagSim;                        // 1 = pagina de acentos e sinais (?!#)
 static int  KB_COLUNAS[BU_KB_MAX_FIL + 1] = { 6, 6, 6, 6, 6, 6, 3 };
 static float buResY(void) {
@@ -376,17 +383,27 @@ static void kbCarregar(const char *texto) {
   }
 }
 
-// Monta teclas e colunas do layout ativo. Sai da tecla de layout quando ela
-// deixa de existir (o idioma dos metadados mudou fora da tela).
+static int kbProximoLayout(void) {
+  int cirPrimeiro = idiomaCirilico();
+  if (layoutKb == KB_LAYOUT_LATINO) return cirPrimeiro ? KB_LAYOUT_CIRILICO : KB_LAYOUT_ARABE;
+  if (layoutKb == KB_LAYOUT_CIRILICO) return cirPrimeiro ? KB_LAYOUT_ARABE : KB_LAYOUT_LATINO;
+  return cirPrimeiro ? KB_LAYOUT_LATINO : KB_LAYOUT_CIRILICO;
+}
+static const char *kbLayoutTexto(int layout) {
+  return layout == KB_LAYOUT_ARABE ? LAYOUT_ARABE : layout == KB_LAYOUT_CIRILICO ? LAYOUT_CIRILICO : teclado_alfabeto();
+}
+static const char *kbLayoutRotulo(int layout) {
+  return layout == KB_LAYOUT_ARABE ? "\xd8\xa7\xd8\xa8\xd8\xaa" : layout == KB_LAYOUT_CIRILICO ? "\xd0\x90\xd0\x91\xd0\x92" : "ABC";
+}
+
+// Monta teclas e colunas do layout ativo.
 static void kbMontar(void) {
   int r, resto;
-  kbTemLayout = idiomaCirilico();
-  if (!kbTemLayout) layoutCir = 0;
-  kbCarregar(pagSim ? SIMBOLOS : layoutCir ? LAYOUT_CIRILICO : teclado_alfabeto());
+  kbCarregar(pagSim ? SIMBOLOS : kbLayoutTexto(layoutKb));
   kbFil = (kbN + BU_KB_COLS - 1) / BU_KB_COLS;
   resto = kbN - (kbFil - 1) * BU_KB_COLS;
   for (r = 0; r < kbFil; r++) KB_COLUNAS[r] = (r == kbFil - 1) ? resto : BU_KB_COLS;
-  KB_COLUNAS[kbFil] = kbTemLayout && !pagSim ? 5 : 4;
+  KB_COLUNAS[kbFil] = pagSim ? 4 : 5;
 }
 
 // --- Normalizacao -----------------------------------------------------------
@@ -999,10 +1016,10 @@ static void aplicarTecla(void) {
     registrarConsulta();
     nConsulta = 0; cursorApp = -1;
   } else {
-    // Troca de pagina (?!#/abc, coluna 3) ou de layout (cirilico, coluna 4):
+    // Troca de pagina (?!#/abc, coluna 3) ou de alfabeto (coluna 4):
     // a tecla de troca continua no mesmo lugar da fileira de baixo.
     int col = focoKb.coluna;
-    if (col == 3) pagSim = !pagSim; else { layoutCir = !layoutCir; pagSim = 0; }
+    if (col == 3) pagSim = !pagSim; else { layoutKb = kbProximoLayout(); pagSim = 0; }
     kbMontar();
     focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
     focoKb.fileira = kbFil; focoKb.coluna = col == 3 ? 3 : 4;
@@ -1018,10 +1035,14 @@ static GfxRect retanguloTecla(int fileira, int coluna) {
   // A grade de teclas fica centrada na ilha (o justify-content:center do mockup).
   float fit = fminf(1.0f, (BU_COL_W - 2.0f * BU_KB_PAD) / BU_KB_W);
   float gx = BU_KB_X + (BU_COL_W - BU_KB_W * fit) * 0.5f;
+  int colunaTela = coluna;
   r.y = BU_KB_Y + BU_KB_PAD + fileira * BU_KB_PASSO;
   r.h = BU_TECLA_W;
   if (fileira < kbFil) {
-    r.x = gx + coluna * BU_KB_PASSO;
+    // O arabe le da direita para a esquerda: a primeira letra fica na ponta
+    // direita, sem mudar a ordem logica usada para digitar nem a fileira de baixo.
+    if (layoutKb == KB_LAYOUT_ARABE && !pagSim) colunaTela = KB_COLUNAS[fileira] - 1 - coluna;
+    r.x = gx + colunaTela * BU_KB_PASSO;
     r.w = BU_TECLA_W;
   } else {
     int n = KB_COLUNAS[kbFil];
@@ -1067,7 +1088,7 @@ int busca_iniciar(void) {
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
 #endif
-  layoutCir = pagSim = 0;
+  layoutKb = KB_LAYOUT_LATINO; pagSim = 0;
   kbMontar();
   focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
   painel = 0; sair = 0; pediuRelogio = 0; pedido = -1; pedidoPessoa = 0;
@@ -2107,13 +2128,14 @@ static void desenhaBuscaRetrato(Uint32 agora) {
       for (int cc = 0; cc < n; cc++) {
         float k = animTecla[f][cc], tom;
         const char *s;
-        GfxRect t = { ilha.x + pad + cc * (kw + kg), top + pad * 0.5f + f * (kh + kg), kw, kh };
+        int colunaTela = f < kbFil && layoutKb == KB_LAYOUT_ARABE && !pagSim ? n - 1 - cc : cc;
+        GfxRect t = { ilha.x + pad + colunaTela * (kw + kg), top + pad * 0.5f + f * (kh + kg), kw, kh };
         ponteiro_alvo(t.x, t.y, t.w, t.h, ponteiroTecla, NULL, f, cc);
         buNeutro(t, retPt(9.0f), 0.07f, 1.0f - k);
         buPilulaAcento(t, retPt(9.0f), k);
         if (f < kbFil) { snprintf(rot, sizeof rot, "%s", kbTeclas[f * BU_KB_COLS + cc]); s = rot; }
         else s = cc == 0 ? i18n("espaço") : cc == 1 ? i18n("apagar") : cc == 2 ? i18n("limpar")
-               : cc == 3 ? (pagSim ? "abc" : "?!#") : (layoutCir ? "ABC" : "\xd0\x90\xd0\x91\xd0\x92");
+               : cc == 3 ? (pagSim ? "abc" : "?!#") : kbLayoutRotulo(kbProximoLayout()));
         tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k);
         if (f < kbFil) retTxt(TXT_G26B, 26.0f, 17.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
         else retTxt(TXT_AJ_SEG, 20.0f, 11.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
@@ -2261,7 +2283,7 @@ static void desenhaTeclado(void) {
         s = rotulo;
       } else s = (c == 0) ? i18n("espaço") : (c == 1 ? i18n("apagar")
                : (c == 2 ? i18n("limpar") : c == 3 ? (pagSim ? "abc" : "?!#")
-               : (layoutCir ? "ABC" : "\xd0\x90\xd0\x91\xd0\x92")));
+               : (kbLayoutRotulo(kbProximoLayout()))));
       // The tone eases every frame while focus moves: tint the cached white
       // line at draw time instead of rasterizing one line per tone.
       float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
