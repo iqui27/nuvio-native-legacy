@@ -4851,8 +4851,11 @@ static void desenhaCelulaGrade(int i, float dx, float y, float a) {
   if (f > 0.01f) focoSombraD2(poster, 14.0f, focoVisual(f) * a);
   arteCelula(poster, l->poster, 14.0f / poster.h, a);
   gfx_anel(poster, 14.0f / poster.h, 1.0f, 1, 1, 1, 0.11f * a);
-  barraSobreArte(poster, l->progresso, a);
-  { TxtLinha t = txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPG_W);
+  /* E5vOSP: a grade nao desenha barra de progresso sobre o poster — o
+     andamento aparece na Lista e no cartao do menu. E o foco, alem da sombra,
+     leva o aro fino claro da prancha (o anel visivel no poster focado). */
+  if (f > 0.01f) spAroFoco(poster, 14.0f / poster.h, 2.0f, 0.918f, 0.941f, 1.0f, focoVisual(f) * a);
+  { TxtLinha t = txt_linha_corta(f > 0.5f ? TXT_G21BB : TXT_G21S, l->titulo, 255, 255, 255, 255, SPG_W);
     txt_desenhar_alpha(t, x, y + SPG_POSTER_H + 8.0f, a); }
 }
 
@@ -4868,12 +4871,14 @@ static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
   if (f > 0.01f) focoSombraD2(img, 14.0f, focoVisual(f) * a);   /* A28yM4 */
   arteCelula(img, l->fundo[0] ? l->fundo : l->poster, 14.0f / img.h, a);
   gfx_anel(img, 14.0f / img.h, 1.0f, 1, 1, 1, 0.11f * a);
-  barraSobreArte(img, l->progresso, a);
+  /* A28yM4: idem a grade — sem barra sobre a arte; o que falta ja esta na
+     linha de apoio ("44 min restantes"). Foco com o aro fino da prancha. */
+  if (f > 0.01f) spAroFoco(img, 14.0f / img.h, 2.0f, 0.918f, 0.941f, 1.0f, focoVisual(f) * a);
   if (l->progresso > 0 && l->txtRestante[0]) snprintf(apoio, sizeof apoio, "%s", l->txtRestante);
   else if (l->ano > 0) snprintf(apoio, sizeof apoio, "%s · %d", i18n(tipoRotulo(l)), l->ano);
   else snprintf(apoio, sizeof apoio, "%s", i18n(tipoRotulo(l)));
   txt_desenhar_alpha(txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPP_W), x, y + SPP_IMG_H + 5.0f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, apoio, 0xC1, 0xCB, 0xD9, 255, SPP_W), x, y + SPP_IMG_H + 40.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP, apoio, 0xC1, 0xCB, 0xD9, 255, SPP_W), x, y + SPP_IMG_H + 40.0f, a);
 }
 
 // A LINHA DE SALVOS, na gramatica da ilha: o cartaz e a coisa (fica a

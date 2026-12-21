@@ -110,6 +110,8 @@ typedef enum {
   TXT_G30B,   // "T1 E3" do OSD                   30 / 600
   TXT_G30M,   // "· The Head" do OSD              30 / 500
   TXT_G52B,   // programa no OSD do canal         52 / 700
+  TXT_G21BB,  // titulo do poster em foco (D2-02) 21 / 700
+  TXT_G21S,   // titulo do poster em repouso       21 / 600
   // REGISTRO DO APP NO GLASS UI (logs-mockup.html, 03/10). TXT_MONO* sao a
   // JetBrains Mono embarcada (fonts/JetBrainsMonoNL-*.ttf, a variante SEM ligaduras: o "->" do log tem de sair como dois caracteres): SO as linhas do log
   // e o que a pessoa digita/le como codigo usam. Sem o arquivo, caem na fonte
