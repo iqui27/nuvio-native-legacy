@@ -3407,6 +3407,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   memset(&zapEst, 0, sizeof zapEst); bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   perguntaRetomar = focoRetomar = retomadaDecidida = 0;
+  confirmacaoTransporteRetida = 0;
   pontoRetomar = 0.0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
@@ -7127,7 +7128,8 @@ static void escolherRetomada(int inicio, int b) {
     confirmacaoTransporteRetida = 0;
     ativarAcaoInterna(PLR_REINICIAR, 0);
   }
-  confirmacaoTransporteRetida = 1;
+  // O clique do ponteiro nao tem um SDL_KEYUP de confirmacao.
+  confirmacaoTransporteRetida = 0;
   video_pausar(0);
   tocando = 1;
   acordar();
@@ -7142,8 +7144,10 @@ static int eventoRetomada(const SDL_Event *e) {
            e->key.keysym.scancode == NV_SCANCODE_BACK) {
     saindo = pediuSair = 1;
   } else if (!e->key.repeat && !confirmacaoTransporteRetida &&
-             (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE))
+             (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
     escolherRetomada(focoRetomar, 0);
+    confirmacaoTransporteRetida = 1;
+  }
   return 1;
 }
 
@@ -8628,7 +8632,8 @@ void player_atualizar(float dt, Uint32 agora) {
     double agoraEof = monoSeg();
     if (!noFim) { eofDesde = -1.0; partesEofVisivel = 0; partesEofFicar = 0; }
     else {
-      if (eofDesde < 0.0) eofDesde = agoraEof;
+      // O prazo de saida tambem precisa esperar a avaliacao sobre o cartao.
+      if (eofDesde < 0.0 || (posplay_visivel() && reacao_player_aberta())) eofDesde = agoraEof;
       if (fimProprio) {
         if (partescartao_visivel()) partesEofVisivel = 1;
         else if (partesEofVisivel) partesEofFicar = 1;
