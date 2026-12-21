@@ -7,6 +7,7 @@
 #include "perfis.h"
 #include "rede.h"
 #include "simklauth.h"
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -164,9 +165,12 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
           sf = js_fim(s);
           if (!sf || sf <= s || sf > svf) break;
           t = js_int(s, sf, "number", 0);
+          // DiarioEntrada usa short. Não deixe uma temporada inválida virar outra.
+          if (t < 0 || t > SHRT_MAX) { s = sf; continue; }
           if (valorRaiz(s, sf, "episodes", &ev, &evf) && *ev == '[' && evf && evf <= sf) {
             for (ep = ev + 1; ep < evf && *n < max; ) {
               const char *ef;
+              int episodio;
               long long q;
               DiarioEntrada *d;
               while (ep < evf && ((unsigned char)*ep <= ' ' || *ep == ',')) ep++;
@@ -176,7 +180,8 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
               quando[0] = 0;
               js_texto_raiz_em(ep, ef, "watched_at", quando, sizeof quando);
               q = js_ms_iso(quando) / 1000;
-              if (q > 0) {
+              episodio = js_int(ep, ef, "number", 0);
+              if (q > 0 && episodio >= 0 && episodio <= SHRT_MAX) {
                 d = &v[*n];
                 memset(d, 0, sizeof *d);
                 snprintf(d->id, sizeof d->id, "%s", imdb);
@@ -184,7 +189,7 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
                 d->origem = DIARIO_ORIG_SIMKL;
                 d->hora = -1;
                 d->temporada = (short)t;
-                d->episodio = (short)js_num(ep, ef, "number", 0);
+                d->episodio = (short)episodio;
                 d->quando = q;
                 if (maisNovo && q > *maisNovo) *maisNovo = q;
                 (*n)++;

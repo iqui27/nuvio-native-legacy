@@ -65,6 +65,8 @@ PORTABLE_C_TESTS = [
     ("test-fuzzhostil218", "tests/fuzzhostil218.sh"),
     ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
     ("test-hist-semlogin", "tests/hist_semlogin.sh"),
+    ("test-js-int-sat", "tests/js_int_sat.sh"),
+    ("test-diariosimkl", "tests/diariosimkl.sh"),
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
     ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
