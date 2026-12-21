@@ -394,7 +394,7 @@ static void gv_dvr_sheet(void){
     GfxRect box=gd_folha_corpo_w(GV_DVR_D2_W,308,i18n("Gravações e DVR"));
     float x=box.x+GD_PAD,w=box.w-2.0f*GD_PAD,y=120.0f;
     gd_icone("aj_tv",x,y+2.0f,28.0f,NV_C_GLASS_FG);
-    gd_tx(GD_TITLE,i18n("Indisponível nesta TV"),NV_C_TEXT_PRIMARY,x+40.0f,y,w-40.0f);
+    gd_tx(GD_TITLE,i18n("Gravação indisponível nesta TV"),NV_C_TEXT_PRIMARY,x+40.0f,y,w-40.0f);
     float bh=txt_bloco(GD_BODY,motivo[0]?motivo:i18n("Gravação em segundo plano indisponível neste sistema."),
                        GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+44.0f,w,26.0f,1,3);
     if(bh<26.0f)bh=26.0f;
@@ -438,12 +438,13 @@ static void gv_dvr_sheet(void){
 
   /* D-02: estado vazio dedicado (somente quando ambas as listas estiverem vazias). */
   if(nag==0&&ng==0){
-    GfxRect box=gd_folha_corpo_w(GV_DVR_D2_W,298,i18n("Gravações e DVR"));
+    GfxRect box=gd_folha_corpo_w(GV_DVR_D2_W,308,i18n("Gravações e DVR"));
     float x=box.x+GD_PAD,w=box.w-2.0f*GD_PAD,y=120.0f;
     gd_icone("aj_calendar-plus",x,y+2.0f,28.0f,NV_C_GLASS_FG);
-    gd_tx(GD_TITLE,i18n("Nenhuma gravação agendada."),NV_C_TEXT_PRIMARY,x+40.0f,y,w-40.0f);
-    gd_tx(GD_BODY,i18n("Nenhuma gravação salva ainda."),NV_C_GLASS_FG_88,x,y+48.0f,w);
-    gd_pilula(GV_DVR_ID_VOLTAR,"aj_arrow-left",i18n("Voltar ao Guia"),x,y+102.0f,56.0f,0);
+    gd_tx(GD_TITLE,i18n("Nenhuma gravação ainda"),NV_C_TEXT_PRIMARY,x+40.0f,y,w-40.0f);
+    float bh=txt_bloco(GD_BODY,i18n("Para agendar uma gravação, escolha um programa no guia e selecione Gravar."),
+                       GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+44.0f,w,26.0f,1,3);
+    gd_pilula(GV_DVR_ID_VOLTAR,"aj_arrow-left",i18n("Voltar ao Guia"),x,y+44.0f+fmaxf(bh,26.0f)+22.0f,56.0f,0);
     gd_folha_fim();
     gd_ilha_k=k_ant;gd_ilha_a=a_ant;
     return;

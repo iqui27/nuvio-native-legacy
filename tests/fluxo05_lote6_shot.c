@@ -434,6 +434,30 @@ static void vm_tab(SDL_Window *w,const char *dir){
   int red=v21_reduzido();const char *m=red?"reduzido":"normal";char n[96];
   printf("[vmtab] modo=%s material=%s\n",m,vidro?"vidro":"solido");
   leave_episodes_shot();progresso_limpar();
+  /* Poses oHcWC → UUUM6 → bi7Lp → u6Li3, em execução separada das
+   * medições abaixo para que salvar o PNG não altere o relógio do ensaio. */
+  G5Item *origem=&inventory[1];
+  arte(origem->backdrop,sizeof origem->backdrop,"generated-7.png");
+  snprintf(origem->rating,sizeof origem->rating,"7.4");origem->duration=114;origem->age=16;
+  snprintf(origem->plot,sizeof origem->plot,"Uma médica de plantão segue um chamado até uma ala que desapareceu dos mapas do hospital.");
+  vm_base("vod-filmes",VOD_ITEM+1);vm_assenta(w,60);quadro();
+  assert(vod_item(vod_order[1])==origem && vod_item(vod_order[2])==&inventory[2]);
+  assert(v21_ncam==1 && !strcmp(v21_cam[0].path,origem->backdrop));
+  salvar(dir,"oHcWC");SDL_GL_SwapWindow(w);tecla(SDLK_RIGHT,0);
+  int fusao=0,destino=0;
+  for(int f=0;f<100&&!destino;f++){
+    quadro();assert(focus==VOD_ITEM+2 && v21_ncam>0);
+    V21Camada *cam=&v21_cam[v21_ncam-1];
+    if(!f){assert(!strcmp(cam->path,origem->backdrop));salvar(dir,"UUUM6");}
+    if(!strcmp(cam->path,inventory[2].backdrop)){
+      if(!red&&!fusao&&cam->a>=.40f&&cam->a<1){
+        printf("[VM123] bi7Lp alfa=%.3f\n",cam->a);salvar(dir,"bi7Lp");fusao=1;
+      }
+      if(cam->a>=1&&v21_ncam==1){salvar(dir,"u6Li3");destino=1;}
+    }
+    SDL_GL_SwapWindow(w);SDL_Delay(8);
+  }
+  assert(destino&&(red||fusao));
   /* VM1: foco no poster (mola k 25; Reduzido no quadro). */
   vm_base("vod-filmes",VOD_ITEM+2);vm_assenta(w,40);
   /* O alvo ganha backdrop: sem ele a cena espera o metadado (teto 1200 ms). */

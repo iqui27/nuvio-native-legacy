@@ -433,7 +433,7 @@ static int gd_doca_opcoes_oculta(void){
 }
 static int gd_doca_folha_t5_esconde(const char *s){
   return !strcmp(s,"busca-tv")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
-    ||!strcmp(s,"epg-saude")||!strcmp(s,"dvr-lista");
+    ||!strcmp(s,"epg-saude");
 }
 static int gd_doca_t5_oculta_visual(void){
   if(!layout_tv_ativo()||!strncmp(gv_pagina,"esportes-",9))return 0;
@@ -681,6 +681,7 @@ static int gd_filtros_visiveis;
 static void gd_categorias(GfxRect d){
   /* Recentes é um filtro da faixa, não uma categoria da grade expandida. */
   int n=2+gv_cats,cols=GD_COL_CATEGORIAS;
+  if(!gv_overlay()&&(focus<GD_ID_CATEGORIA||focus>=GD_ID_CATEGORIA+n))focus=GD_ID_CATEGORIA;
   int linha=(focus-GD_ID_CATEGORIA)/cols;
   int de=linha<GD_LIN_CATEGORIAS?0:(linha-GD_LIN_CATEGORIAS+1)*cols;
   float w=(d.w-2*GD_PAD-12*(cols-1))/cols;
@@ -714,6 +715,7 @@ static void gd_favoritos(GfxRect d){
     gd_pilula(GD_ID_FILTRO+i,NULL,rot,x,y,48,!strcmp(gv_grupo,gd_grupo_filtro(i)));
     x+=w+12;gd_filtros_visiveis++;
   }
+  if(gv_zone==8&&!gv_overlay()&&focus>=GD_ID_FILTRO+gd_filtros_visiveis)focus=GD_ID_TODAS;
   gd_pilula(GD_ID_TODAS,NULL,todas,x,y,48,0);
   float cx=lim;
   for(int i=0;i<gv_npins;i++){

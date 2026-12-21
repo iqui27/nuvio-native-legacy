@@ -242,6 +242,9 @@ static int shot_video_falhou_fn(void) { return shot_c08_play_on ? 0 : video_falh
 #define player_id_canal shot_player_id_canal_fn
 #define video_pronto shot_video_pronto_fn
 #define video_falhou shot_video_falhou_fn
+#define F05_SHOT_PREVIEW 1
+static unsigned gs_preview_fixture;
+static float gs_preview_fixture_asp;
 static int shot_extras = 3;
 #define video_mv_max() shot_extras
 #include "../src/guiav5ui.c"
@@ -513,6 +516,12 @@ static void quadro_guia(void) {
   gfx_novo_quadro();
   glClearColor(0.031f, 0.035f, 0.043f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
+  const char *foto = "../componentes2.lib-assets-2/football-demo.mp4.png";
+  gs_preview_fixture = gv_sports() ? tex_obter(foto) : 0;
+  if (gs_preview_fixture) {
+    gs_preview_fixture_asp = tex_aspecto(foto);
+    if (gs_preview_fixture_asp <= 0) gs_preview_fixture_asp = 16.0f / 9.0f;
+  }
   gd_video_fixture = gv_sports() ? 0 : tex_obter(art_live_bg);
   gd_video_fixture_asp = 16.0f / 9.0f;
   g5ui_draw();
@@ -693,36 +702,30 @@ static void semear_dvr(int com_itens) {
   fk_nag = 2;
   snprintf(fk_ag[0].canalId, sizeof fk_ag[0].canalId, "c102");
   snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "Sky Sports HD");
-  snprintf(fk_ag[0].titulo, sizeof fk_ag[0].titulo, "Pós-jogo Premier League");
-  fk_ag[0].ini = shot_agora + 1800;
-  fk_ag[0].fim = shot_agora + 5400;
-  fk_ag[0].estado = DVR_AG_PENDENTE;
+  snprintf(fk_ag[0].titulo, sizeof fk_ag[0].titulo, "Futebol de sexta");
+  fk_ag[0].ini = shot_agora - 33 * 60;
+  fk_ag[0].fim = shot_agora + 32 * 60;
+  fk_ag[0].estado = DVR_AG_GRAVANDO;
 
-  snprintf(fk_ag[1].canalId, sizeof fk_ag[1].canalId, "c104");
-  snprintf(fk_ag[1].canalNome, sizeof fk_ag[1].canalNome, "TNT Sports HD");
-  snprintf(fk_ag[1].titulo, sizeof fk_ag[1].titulo, "Champions League Tonight");
-  fk_ag[1].ini = shot_agora + 7200;
-  fk_ag[1].fim = shot_agora + 12600;
+  snprintf(fk_ag[1].canalId, sizeof fk_ag[1].canalId, "c101");
+  snprintf(fk_ag[1].canalNome, sizeof fk_ag[1].canalNome, "HBO HD");
+  snprintf(fk_ag[1].titulo, sizeof fk_ag[1].titulo, "Dune: Prophecy");
+  fk_ag[1].ini = fk_ag[0].fim;
+  fk_ag[1].fim = shot_agora + 87 * 60;
   fk_ag[1].estado = DVR_AG_PENDENTE;
 
-  fk_ngr = 2;
-  snprintf(fk_gr[0].id, sizeof fk_gr[0].id, "rec-001");
-  snprintf(fk_gr[0].canalId, sizeof fk_gr[0].canalId, "c101");
-  snprintf(fk_gr[0].canalNome, sizeof fk_gr[0].canalNome, "HBO HD 4K");
-  snprintf(fk_gr[0].titulo, sizeof fk_gr[0].titulo, "The Last of Us · T2E01");
-  snprintf(fk_gr[0].arquivoLocal, sizeof fk_gr[0].arquivoLocal, "/tmp/f05_rec_001.ts");
-  fk_gr[0].ini = shot_agora - 10800;
-  fk_gr[0].fim = shot_agora - 7200;
-  fk_gr[0].bytes = 2400ULL * 1024ULL * 1024ULL;
-
-  snprintf(fk_gr[1].id, sizeof fk_gr[1].id, "rec-002");
-  snprintf(fk_gr[1].canalId, sizeof fk_gr[1].canalId, "c103");
-  snprintf(fk_gr[1].canalNome, sizeof fk_gr[1].canalNome, "BBC One HD");
-  snprintf(fk_gr[1].titulo, sizeof fk_gr[1].titulo, "Severance · T1E04");
-  snprintf(fk_gr[1].arquivoLocal, sizeof fk_gr[1].arquivoLocal, "/tmp/f05_rec_002.ts");
-  fk_gr[1].ini = shot_agora - 18000;
-  fk_gr[1].fim = shot_agora - 14400;
-  fk_gr[1].bytes = 1650ULL * 1024ULL * 1024ULL;
+  fk_ngr = 3;
+  fk_gr[0] = (DvrGravacao){.id="rec-001",.canalId="c103",.canalNome="BBC One HD",.titulo="Severance",
+    .smbEstado=DVR_SMB_ENVIADO,.bytes=1843ULL*1024*1024};
+  fk_gr[1] = (DvrGravacao){.id="rec-002",.canalId="c105",.canalNome="Globo HD",.titulo="Jornal Nacional",
+    .smbEstado=DVR_SMB_PENDENTE,.bytes=920ULL*1024*1024};
+  fk_gr[2] = (DvrGravacao){.id="rec-003",.canalId="c104",.canalNome="TNT Sports",.titulo="Champions League hoje",
+    .smbEstado=DVR_SMB_NAO_CONFIGURADO,.bytes=2458ULL*1024*1024};
+  for(int i=0;i<fk_ngr;i++){
+    snprintf(fk_gr[i].arquivoLocal,sizeof fk_gr[i].arquivoLocal,"/tmp/f05_rec_%03d.ts",i+1);
+    fk_gr[i].ini=shot_agora-(24+i*2)*3600;
+    fk_gr[i].fim=fk_gr[i].ini+3600;
+  }
 }
 
 static void semear_multiview(int ntelas) {
@@ -830,12 +833,15 @@ static void semear_esportes(void) {
   eventos[0] = make_match("ev-live", "soccer", "eng.fa", "FA Cup",
                           "Everton", "Sevilla FC", "1", "0", art_team[0], art_team[1],
                           1, now - 2400, "TNT Sports HD");
+  time_t kickoff=now-now%86400+16*3600+1800;
+  if(kickoff<=now)kickoff+=86400;
   eventos[1] = make_match("ev-next", "soccer", "eng.fa", "FA Cup",
-                          "Arsenal", "Chelsea", "", "", art_team[4], art_team[3],
-                          0, now + 3600, "BBC One HD");
+                          "Bristol Rovers", "Cambridge United", "", "",
+                          "../componentes2.lib-assets-2/bristol-rovers.png", "../componentes2.lib-assets-2/NOqCR.png",
+                          0, kickoff, "BBC One HD");
   eventos[2] = make_match("ev-done", "soccer", "eng.fa", "FA Cup",
-                          "Liverpool", "Everton", "3", "1", art_team[2], art_team[0],
-                          2, now - 9000, "BBC One HD");
+                          "Everton", "Sevilla FC", "2", "1", art_team[0], art_team[1],
+                          2, now - 9000, "TNT Sports HD");
   eventos[3] = make_match("ev-pl1", "soccer", "eng.1", "Premier League",
                           "Liverpool", "Chelsea", "1", "0", art_team[2], art_team[3],
                           1, now - 1800, "Sky Sports HD");
@@ -857,18 +863,17 @@ static void semear_esportes(void) {
   rowCache[2] = (EspRowCache){.linha = 2, .n = 1, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(1, sizeof *eventos)};
   memcpy(rowCache[2].eventos, &eventos[5], 1 * sizeof *eventos);
 
-  nClassif = 5;
+  nClassif = 4;
   classifEstado = 1;
   classifModalidade = 0;
   snprintf(classifLiga, sizeof classifLiga, "eng.fa");
   classifIdioma = ajustes_idioma();
   classifDesde = now;
   memset(classif, 0, sizeof classif);
-  classif[0] = (EspClassif){ .id = "liv", .nome = "Liverpool",  .pos = 1, .jogos = 10, .vitorias = 8, .empates = 1, .derrotas = 1, .saldo = 15, .pontos = 25 };
-  classif[1] = (EspClassif){ .id = "ars", .nome = "Arsenal",    .pos = 2, .jogos = 10, .vitorias = 7, .empates = 2, .derrotas = 1, .saldo = 12, .pontos = 23 };
-  classif[2] = (EspClassif){ .id = "che", .nome = "Chelsea",    .pos = 3, .jogos = 10, .vitorias = 6, .empates = 2, .derrotas = 2, .saldo =  9, .pontos = 20 };
-  classif[3] = (EspClassif){ .id = "eve", .nome = "Everton",    .pos = 4, .jogos = 10, .vitorias = 5, .empates = 3, .derrotas = 2, .saldo =  5, .pontos = 18 };
-  classif[4] = (EspClassif){ .id = "sev", .nome = "Sevilla FC", .pos = 5, .jogos = 10, .vitorias = 5, .empates = 2, .derrotas = 3, .saldo =  4, .pontos = 17 };
+  classif[0]=(EspClassif){.id="eve",.nome="Everton",.grupo="Grupo E",.pos=1,.jogos=4,.saldo=5,.pontos=10};
+  classif[1]=(EspClassif){.id="sev",.nome="Sevilla FC",.grupo="Grupo E",.pos=2,.jogos=4,.saldo=2,.pontos=7};
+  classif[2]=(EspClassif){.id="pao",.nome="PAOK",.grupo="Grupo E",.pos=3,.jogos=4,.saldo=-1,.pontos=4};
+  classif[3]=(EspClassif){.id="usg",.nome="Union SG",.grupo="Grupo E",.pos=4,.jogos=4,.saldo=-6,.pontos=1};
 
   nStats = 5;
   statsModalidade = 0;
@@ -881,11 +886,11 @@ static void semear_esportes(void) {
   snprintf(stats[0].casa,   sizeof stats[0].casa,   "58%%");
   snprintf(stats[0].fora,   sizeof stats[0].fora,   "42%%");
   snprintf(stats[1].rotulo, sizeof stats[1].rotulo, "Finalizações");
-  snprintf(stats[1].casa,   sizeof stats[1].casa,   "14");
-  snprintf(stats[1].fora,   sizeof stats[1].fora,   "8");
+  snprintf(stats[1].casa,   sizeof stats[1].casa,   "9");
+  snprintf(stats[1].fora,   sizeof stats[1].fora,   "6");
   snprintf(stats[2].rotulo, sizeof stats[2].rotulo, "No alvo");
-  snprintf(stats[2].casa,   sizeof stats[2].casa,   "6");
-  snprintf(stats[2].fora,   sizeof stats[2].fora,   "3");
+  snprintf(stats[2].casa,   sizeof stats[2].casa,   "4");
+  snprintf(stats[2].fora,   sizeof stats[2].fora,   "2");
   snprintf(stats[3].rotulo, sizeof stats[3].rotulo, "Escanteios");
   snprintf(stats[3].casa,   sizeof stats[3].casa,   "7");
   snprintf(stats[3].fora,   sizeof stats[3].fora,   "4");
@@ -1071,7 +1076,7 @@ int main(int argc, char **argv) {
     setenv("TZ", "UTC", 1);
     tzset();
     gmtime_r(&r, &t);
-    t.tm_hour = 15; t.tm_min = 33; t.tm_sec = 0;
+    t.tm_hour = 21; t.tm_min = 33; t.tm_sec = 0;
     shot_agora = timegm(&t);
   }
 
@@ -1297,6 +1302,8 @@ int main(int argc, char **argv) {
     }
   }
 
+  /* A prancha usa 21h33 no Guia e no Match Center e 15h33 em Esportes. */
+  shot_agora -= 6 * 3600;
   if (quer("E-04")) {
     Uint32 t0 = SDL_GetTicks();
     glem_abrir_sessao();
@@ -1319,6 +1326,7 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 3. MULTIVIEW, DVR & COMPANION (M-01..03, M-06, D-01, D-01-confirm, D-02, D-04a, D-04c)
    * ========================================================================= */
+  shot_agora += 6 * 3600;
   if (quer("M-01")) { semear_multiview(2); captura_guia(w, dir, "M-01", 35); }
   if (quer("M-02")) {
     /* M-02 (AiYeE): foco no quadro B (1) enquanto audio segue no quadro A (0) (P2-04). */
@@ -1445,6 +1453,7 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 4. ESPORTES & MATCH CENTER (E-01, E-02, E-03, E-05, C-01, C-03, C-06, C-08)
    * ========================================================================= */
+  shot_agora -= 6 * 3600;
   if (quer("E-01")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
@@ -1490,6 +1499,13 @@ int main(int argc, char **argv) {
     g5ui_open("esportes-ligas");
     for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
     snprintf(classifLiga, sizeof classifLiga, "eng.1");
+    nClassif=6;
+    classif[0]=(EspClassif){.id="liv",.nome="Liverpool",.logo="../images/f05/logos/liverpool-fc.png",.pos=1,.jogos=10,.vitorias=8,.empates=1,.derrotas=1,.saldo=13,.pontos=25};
+    classif[1]=(EspClassif){.id="mci",.nome="Manchester City",.logo="../images/f05/logos/manchester-city-fc-badge.png",.pos=2,.jogos=10,.vitorias=7,.empates=2,.derrotas=1,.saldo=10,.pontos=23};
+    classif[2]=(EspClassif){.id="nfo",.nome="Nottingham Forest",.logo="../images/f05/logos/nottingham-forest-f-c-logo.png",.pos=3,.jogos=10,.vitorias=5,.empates=4,.derrotas=1,.saldo=7,.pontos=19};
+    classif[3]=(EspClassif){.id="che",.nome="Chelsea",.logo="../images/f05/logos/chelsea-fc.png",.pos=4,.jogos=10,.vitorias=5,.empates=3,.derrotas=2,.saldo=8,.pontos=18};
+    classif[4]=(EspClassif){.id="eve",.nome="Everton",.logo="../componentes2.lib-assets-2/everton.png",.pos=5,.jogos=10,.vitorias=5,.empates=2,.derrotas=3,.saldo=3,.pontos=17};
+    classif[5]=(EspClassif){.id="lei",.nome="Leicester City",.logo="../componentes2.lib-assets-2/leicester-city.png",.pos=6,.jogos=10,.vitorias=4,.empates=3,.derrotas=3,.saldo=1,.pontos=15};
     focus = 2070; gv_event(SDLK_RETURN, 0); focus = 3241; gv_event(SDLK_RETURN, 0);
     for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
     focus = 3110;
@@ -1509,6 +1525,7 @@ int main(int argc, char **argv) {
     gv_event(SDLK_ESCAPE, 0);
     gs_definir_sem_spoiler(0);
   }
+  shot_agora += 6 * 3600;
   if (quer("C-01")) {
     semear_esportes();
     g5ui_open("esportes-ligas");

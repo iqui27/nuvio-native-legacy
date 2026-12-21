@@ -154,6 +154,10 @@ static GfxRect gs_mix_rect(GfxRect a, GfxRect b, double p) {
   };
 }
 
+/* A abertura, a reversão e a troca de partida usam o mesmo destino. */
+static GfxRect gs_mc_painel_recolhido(int futuro){
+  return futuro ? (GfxRect){0,44,848,416} : (GfxRect){0,120,792,480};
+}
 static void gs_mc_vidro_geo_atual(float *topY, float *botY, float *bodyW, float *wingBotW, float *detH) {
   if (gs_mc_fase == GS_MC_T0B_R || gs_mc_fase == GS_MC_T0B_EXIT) {
     *topY = (float)f05_trecho_valor_B(&gs_tr_gtop);
@@ -167,11 +171,10 @@ static void gs_mc_vidro_geo_atual(float *topY, float *botY, float *bodyW, float 
   if (gs_mc_fase == GS_MC_T0B) b = gv_reduzir_movimento() ? 1.0 : f05_rampa_B(&gs_t0b_rampa);
   else if (gs_mc_fase == GS_MC_T12) b = (double)gs_morph_val();
   else b = 0.0;
-  float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
-  float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
-  *topY = (float)f05_mix(cTop, 12.0, b);
-  *botY = (float)f05_mix(cBot, 708.0, b);
-  *bodyW = (float)f05_mix(848.0, 1064.0, b);
+  GfxRect base=gs_mc_painel_recolhido(gs_mc_ramo_futuro);
+  *topY = (float)f05_mix(base.y, 12.0, b);
+  *botY = (float)f05_mix(base.y+base.h, 708.0, b);
+  *bodyW = (float)f05_mix(base.w, 1040.0, b);
   *wingBotW = (float)f05_mix(*bodyW, 1824.0, b);
   *detH = (float)f05_mix(0.0, 300.0, b);
 }
@@ -316,9 +319,8 @@ static void gs_mc_retarget_status(int novoFuturo) {
   gs_mc_ramo_futuro = novoFuturo;
   if (gs_mc_fase == GS_MC_T12 && gs_morph_rampa.alvo == 0) {
     GfxRect dst = gs_mc_rect_colapsado(novoFuturo);
-    float cTop = novoFuturo ? 44.0f : 108.0f;
-    float cBot = novoFuturo ? 460.0f : 612.0f;
-    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
+    GfxRect base=gs_mc_painel_recolhido(novoFuturo);
+    gs_mc_congelar_trecho(dst, base.y, base.y+base.h, base.w, base.w, 0.0f, GS_MC_T0B_R);
   }
 }
 
@@ -333,11 +335,9 @@ static void gs_mc_alternar_detalhes(void) {
     return;
   }
   if (gs_mc_fase == GS_MC_T0B) {
-    /* Collapsing during T0b freezes via T0b-R instead of jumping endpoints. */
     GfxRect dst = gs_mc_rect_colapsado(gs_mc_ramo_futuro);
-    float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
-    float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
-    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
+    GfxRect base=gs_mc_painel_recolhido(gs_mc_ramo_futuro);
+    gs_mc_congelar_trecho(dst, base.y, base.y+base.h, base.w, base.w, 0.0f, GS_MC_T0B_R);
     f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
     gs_mc_sync_legacy();
     focus = 2094;
@@ -792,10 +792,20 @@ static int gs_stat_parse_num(const char *s, double *out) {
   return 1;
 }
 
-static void gs_glass_band(GfxRect clip, GfxRect card, float a) {
+static void gs_mc_material(GfxRect card,float a,float abertura){
+  plrui_cartao(card,(float)NV_R_ISLAND,a);
+  /* A base do painel fica mais clara conforme a área de detalhes aparece. */
+  const float pos[]={0,.52f,1};
+  const unsigned cores[]={NV_C_HOME21_C_223545,NV_C_HOME21_C_202839FF,NV_C_HOME21_C_161C29};
+  float anterior=gfx_opacidade_grupo;
+  gfx_opacidade_grupo=anterior*(.35f+.55f*abertura);
+  gfx_degrade(card,(float)NV_R_ISLAND,1,3,pos,cores);
+  gfx_opacidade_grupo=anterior;
+}
+static void gs_glass_band(GfxRect clip, GfxRect card, float a,float abertura) {
   GfxRecorteAnt ant = gfx_recorte_dentro(clip.x, clip.y, clip.w, clip.h);
   if (ajustes_vidro()) {
-    plrui_cartao(card, (float)NV_R_ISLAND, a);
+    gs_mc_material(card,a,abertura);
   } else {
     gs_cor(card, (float)NV_R_ISLAND, NV_C_GLASS_SOLID, a);
     gs_anel(card, (float)NV_R_ISLAND, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, a);
@@ -809,8 +819,13 @@ static void gs_sheet_btn(int id, const char *text, const char *icon, float x, fl
   float h = 50.0f, cr, cg, cb;
   GfxRect r = {x, y, w, h};
   int foc = gv_btn_foc(id);
-  gv_fundo_ctrl(r, foc, lit);
-  gv_tinta(foc, lit, &cr, &cg, &cb);
+  if(foc&&!ajustes_foco_acento()){
+    gd_papel_foco(gv_foco_folha(r),h*.5f,1);
+    cr=GFX_TOK_R(NV_C_FOCUS_ROW_INK);cg=GFX_TOK_G(NV_C_FOCUS_ROW_INK);cb=GFX_TOK_B(NV_C_FOCUS_ROW_INK);
+  }else{
+    gv_fundo_ctrl(r, foc, lit);
+    gv_tinta(foc, lit, &cr, &cg, &cb);
+  }
   if (icon && *icon) gfx_icone((GfxRect){x + 16.0f, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, icon, cr, cg, cb, 1.0f);
   TxtLinha l = txt_linha_corta_bruta(TXT_ILHA_CORPO, text, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, w - (icon ? 62.0f : 32.0f));
   txt_desenhar(l, icon ? x + 48.0f : x + (w - (float)l.w) * 0.5f, y + (h - (float)l.h) * 0.5f);
@@ -824,7 +839,10 @@ static void gs_mc_tab_pill(int id, const char *text, float x, float y, float w, 
   GfxRect r = {x, y, w, h};
   int foc = interactive && gv_btn_foc(id);
   float cr, cg, cb;
-  if (foc) {
+  if(foc&&!ajustes_foco_acento()){
+    gd_papel_foco(gv_foco_folha(r),(float)NV_R_COMPACT,1);
+    cr=GFX_TOK_R(NV_C_FOCUS_ROW_INK);cg=GFX_TOK_G(NV_C_FOCUS_ROW_INK);cb=GFX_TOK_B(NV_C_FOCUS_ROW_INK);
+  } else if (foc) {
     plrui_pilula_foco(gv_foco_folha(r), 1.0f);
     cr = cg = cb = (float)ajustes_tinta_foco() / 255.0f;
   } else if (active) {
@@ -842,7 +860,7 @@ static void gs_mc_tab_pill(int id, const char *text, float x, float y, float w, 
 }
 
 static void gs_event_draw_contour(float mx, float my, float sx, float topY, float botY,
-                                  float bodyW, float wingBotW, float alpha) {
+                                  float bodyW, float wingBotW, float alpha, float abertura) {
   if (alpha <= 0.005f) return;
   float splitBot = botY - 116.0f;
   int hasBot = wingBotW > bodyW + 4.0f;
@@ -850,16 +868,16 @@ static void gs_event_draw_contour(float mx, float my, float sx, float topY, floa
   gfx_vidro_camada = 1;
   if (!hasBot) {
     GfxRect card = {mx, my + topY, bodyW * sx, botY - topY};
-    if (ajustes_vidro()) plrui_cartao(card, (float)NV_R_ISLAND, alpha);
+    if (ajustes_vidro()) gs_mc_material(card,alpha,abertura);
     else {
       gs_cor(card, (float)NV_R_ISLAND, NV_C_GLASS_SOLID, alpha);
       gs_anel(card, (float)NV_R_ISLAND, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, alpha);
     }
   } else {
     gs_glass_band((GfxRect){mx - 24.0f, my + topY - 24.0f, bodyW * sx + 48.0f, splitBot - topY + 24.0f},
-                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, alpha);
+                  (GfxRect){mx, my + topY, bodyW * sx, botY - topY}, alpha,abertura);
     gs_glass_band((GfxRect){mx - 24.0f, my + splitBot, wingBotW * sx + 48.0f, botY - splitBot + 40.0f},
-                  (GfxRect){mx, my + botY - 232.0f, wingBotW * sx, 232.0f}, alpha);
+                  (GfxRect){mx, my + botY - 232.0f, wingBotW * sx, 232.0f}, alpha,abertura);
   }
   gfx_vidro_camada = 0;
 }
@@ -914,7 +932,7 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, 
     if (ns > 0) {
       for (int i = 0; i < ns && i < 3; i++) {
         const EspEstatistica *st = esportes_estatistica_item(i);
-        float ry = y + 32.0f + (float)i * 60.0f;
+        float ry = y + 48.0f + (float)i * 82.0f;
         int hide = spoiler && e->estado != 0;
         const char *va = hide ? "–" : (st->casa[0] ? st->casa : "–");
         const char *vb = hide ? "–" : (st->fora[0] ? st->fora : "–");
@@ -925,7 +943,7 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, int sport, float x, 
         txt_desenhar(rb, x + w - (float)rb.w, ry);
 
         /* Paired normalized split bar: normalize by sum of pair, guard division by zero. */
-        float barY = ry + 38.0f, barH = 6.0f, barGap = 6.0f;
+        float barY = ry + 50.0f, barH = 7.0f, barGap = 6.0f;
         double numA = 0.0, numB = 0.0;
         int okA = !hide && gs_stat_parse_num(st->casa, &numA) && numA >= 0.0;
         int okB = !hide && gs_stat_parse_num(st->fora, &numB) && numB >= 0.0;
@@ -1167,15 +1185,15 @@ static void gs_event_draw(void) {
   gs_tx(TXT_ILHA_NOME, i18n("Match Center"), NV_C_GLASS_FG, GV_MX + 186.0f, 106.0f, 920.0f);
 
   /* 1. Glass morph contour underneath the persistent video layer */
-  gs_event_draw_contour(mx, my, sx, topY, botY, bodyW, wingBotW, vidroAlpha);
+  gs_event_draw_contour(mx, my, sx, topY, botY, bodyW, wingBotW, vidroAlpha, t);
 
   /* 2. Copy & morphing score/details inside left glass region */
   {
-    float copyX = mx + 36.0f * sx;
-    float copyY = my + topY + 22.0f;
+    float copyX = mx + 28.0f * sx;
+    float copyY = my + topY + 36.0f;
     float copyW = (bodyW - 72.0f) * sx;
     if (copyW < 420.0f) copyW = 420.0f;
-    if (t > 0.3f) copyW = fminf(copyW, 820.0f * sx);
+    copyW = fminf(copyW, 808.0f * sx);
 
     char boundId[128], boundNome[160];
     const char *actNome = NULL;
@@ -1252,20 +1270,21 @@ static void gs_event_draw(void) {
     }
 
     /* Expandable Details container: T1 alpha clamp((B-.25)/.55), T3 0ms instant tabs */
-    float detailsY = statusY + 34.0f;
+    float detailsY = statusY + 46.0f;
     if (detailsAlpha > 0.02f && detailsH > 40.0f) {
       float ogDet = gfx_opacidade_grupo;
       gfx_opacidade_grupo = og * vidroAlpha * detailsAlpha;
       const char *tabs[4] = {"Resumo", "Estatísticas", "Tabela", "Transmissão"};
       float tx = copyX;
       for (int i = 0; i < 4; i++) {
-        float bw = (i == 1 || i == 3) ? 196.0f : 176.0f;
+        float bw = (i == 1 || i == 3) ? 196.0f : 184.0f;
         bw *= sx;
         gs_mc_tab_pill(2090 + i, i18n(tabs[i]), tx, detailsY, bw, gs_tab == i, tabsActive);
         tx += bw + 10.0f * sx;
       }
-      float paneY = detailsY + 62.0f;
-      float paneH = fmaxf(0.0f, detailsH - 72.0f);
+      float paneY = detailsY + 68.0f;
+      /* A área cresce até a faixa de ações, sem recortar a terceira barra. */
+      float paneH = fmaxf(0.0f, fminf(348.0f*t, my+botY-94.0f-paneY));
       gs_event_draw_pane(gs_tab, e, sport, copyX, paneY, copyW, paneH, 1.0f, spoiler, !exiting);
       gfx_opacidade_grupo = ogDet;
     }
@@ -1365,15 +1384,9 @@ static int gs_evento_voltar(void) {
     return 1;
   }
 
-  /* 1st Back during T0b opening: freeze into T0b-R -> Collapsed (zero jump!). */
+  /* Voltar e Recolher congelam a mesma geometria em T0b. */
   if (gs_mc_fase == GS_MC_T0B) {
-    GfxRect dst = gs_mc_rect_colapsado(gs_mc_ramo_futuro);
-    float cTop = gs_mc_ramo_futuro ? 44.0f : 108.0f;
-    float cBot = gs_mc_ramo_futuro ? 460.0f : 612.0f;
-    gs_mc_congelar_trecho(dst, cTop, cBot, 848.0f, 848.0f, 0.0f, GS_MC_T0B_R);
-    f05_rampa_iniciar(&gs_morph_rampa, 0.0, 0, F05_DUR_MORF_MS);
-    gs_mc_sync_legacy();
-    focus = 2094;
+    gs_mc_alternar_detalhes();
     return 1;
   }
 

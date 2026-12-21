@@ -138,6 +138,7 @@ static G5FocoId gv_side_origem, gv_ov_origem;
 static void gv_salvar_foco_id(G5FocoId *dst);
 static void gv_restaurar_foco_id(const G5FocoId *src);
 static void gd_cabecalho(void);
+static void gd_papel_foco(GfxRect r,float raioPx,float a);
 static int gd_cab_fundo;
 static void gd_pin_folha(void);
 static F05Ilha gd_ilha_est;
@@ -830,7 +831,14 @@ static int gv_bloqueia_ponteiro(int id){
   return !gv_overlay_nome(screen)&&gd_doca_opcoes_sem_input();
 }
 static void point_focus(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;if(!strcmp(screen,"fontes-gerenciar")&&id!=focus)sources_key[0]=0;focus=id;nav=-1;if(gv_is(screen))gv_point_focus(id);}
-static void point_activate(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;focus=id;activate(id);}
+static void point_activate(int id,int unused){
+  (void)unused;
+  if(gv_bloqueia_ponteiro(id))return;
+  focus=id;
+  /* Toque e clique podem chegar sem o evento de movimento do ponteiro. */
+  if(gv_is(screen))gv_point_focus(id);
+  activate(id);
+}
 static void label(TxtEstilo style,const char *text,float x,float y,float width,int dim){
   if(style==TXT_TITULO2)style=TXT_V2_A3TIT;
   if(style==TXT_HEADLINE)style=TXT_V2_GRUPO;

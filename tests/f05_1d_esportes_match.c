@@ -573,6 +573,10 @@ int main(void) {
   send_key(SDLK_RETURN);
   frame_dt(500);
   {
+    float top,bot,body,wing,det;
+    gs_mc_vidro_geo_atual(&top,&bot,&body,&wing,&det);
+    CHECK(top==120 && bot==600 && body==792 && wing==792 && det==0,
+          "C-01: painel recolhido 792 x 480 em y local 120");
     GfxRect c01 = gs_evento_video_rect_atual();
     CHECK(fabsf(c01.x - 720.0f) < 0.5f && fabsf(c01.y - 168.0f) < 0.5f &&
           fabsf(c01.w - 1152.0f) < 0.5f && fabsf(c01.h - 648.0f) < 0.5f,
@@ -597,6 +601,10 @@ int main(void) {
   CHECK(gs_evento_detalhe_alfa_atual() > 0.999f, "T1 details alpha saturates by 137.5 ms");
   frame_dt(362); /* 500 ms settled Saddle */
   {
+    float top,bot,body,wing,det;
+    gs_mc_vidro_geo_atual(&top,&bot,&body,&wing,&det);
+    CHECK(top==12 && bot==708 && body==1040 && wing==1824 && det==300,
+          "C-02: painel de detalhes 1040 x 696 e base 1824");
     GfxRect r500 = gs_evento_video_rect_atual();
     CHECK(fabsf(r500.x - 912.0f) < 0.5f && fabsf(r500.y - 222.0f) < 0.5f &&
           fabsf(r500.w - 960.0f) < 0.5f && fabsf(r500.h - 540.0f) < 0.5f,
