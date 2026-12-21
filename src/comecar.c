@@ -20,8 +20,10 @@
 #include "celbotao.h"
 #include "celular.h"
 #include "layout.h"
+#include "fluxo00_ui.h"
 #include "login.h"
 #include "boot.h"
+#include "avatar_store.h"
 #include "catalogo.h"
 #include "colecoes.h"
 #include "descoberta.h"
@@ -115,6 +117,46 @@ static float tempoSaida;
 static GfxMini fotoPasso;
 static int fotoValida;
 static int cm_spec(void);
+
+// Os seis presets usam as camadas locais do Studio. A receita só muda ao
+// concluir o assistente depois de uma escolha explícita no mesmo perfil.
+static struct {
+  GLuint tex[COMECAR_CORES];
+  unsigned ctx;
+  int tentou, primeiro, perfil, escolheu;
+  uint64_t identidade;
+} rostos;
+
+static void soltarRostos(void) {
+  if (rostos.tentou && rostos.ctx == gfx_ctx_geracao()) {
+    for (int i = 0; i < COMECAR_CORES; i++)
+      if (rostos.tex[i]) gfx_tex_rgba_destruir(rostos.tex[i]);
+  }
+  memset(rostos.tex, 0, sizeof rostos.tex);
+  rostos.tentou = 0;
+}
+
+// Uma miniatura por quadro durante a entrada. Evita decodificar as seis
+// composições no primeiro desenho e nunca lê o disco em repouso.
+static void prepararRosto(int escolhido) {
+  if (!avatar_kit_dir_atual()[0]) return;
+  unsigned ctx = gfx_ctx_geracao();
+  if (!ctx) return;
+  if (rostos.ctx != ctx) { soltarRostos(); rostos.ctx = ctx; }
+  if (rostos.tentou >= COMECAR_CORES) return;
+  if (!rostos.tentou) rostos.primeiro = escolhido;
+  int i = (rostos.primeiro + rostos.tentou++) % COMECAR_CORES;
+  SDL_Surface *foto = avatar_kit_compor(NULL, avatar_kit_exemplo(i));
+  if (!foto) return;
+  SDL_Surface *mini = SDL_CreateRGBSurfaceWithFormat(0, 224, 224, 32, foto->format->format);
+  if (mini) {
+    SDL_SetSurfaceBlendMode(foto, SDL_BLENDMODE_NONE);
+    if (!SDL_BlitScaled(foto, NULL, mini, NULL) && mini->pitch == mini->w * 4)
+      rostos.tex[i] = gfx_tex_rgba_criar(mini->w, mini->h, mini->pixels);
+    SDL_FreeSurface(mini);
+  }
+  SDL_FreeSurface(foto);
+}
 static char  ultimoCodigo[24], ultimoLink[200];
 // O QR e o codigo do Stremio so valem na espera ativa: na saida dela (erro,
 // cancelado, pronto) o cache e a textura somem, e nenhum painel desenha um
@@ -284,6 +326,9 @@ static void ir_passo(int p) {
 
 static void abrir(void) {
   aberto = 1;
+  rostos.perfil = perfis_ativo();
+  rostos.identidade = perfis_identidade_geracao();
+  rostos.escolheu = 0;
   ultimoCodigo[0] = ultimoLink[0] = 0;
   entrada = pagina = tempoPasso = tempoSaida = 0.0f;
   passoAnterior = -1;
@@ -316,6 +361,10 @@ static void concluir(int oQue) {
   aberto = 0;
   importarfluxo_cancelar();
   pedido = oQue;
+  if (rostos.escolheu && rostos.tex[dados.cor] && perfis_ativo() == rostos.perfil &&
+      perfis_identidade_atual(rostos.identidade) &&
+      avatar_store_salvar(rostos.perfil, avatar_kit_exemplo(dados.cor)) != 0)
+    printf("[comecar] não foi possível salvar o avatar local\n");
   gravar_feito();
 }
 
@@ -559,7 +608,10 @@ static void ok(void) {
   }
   if (passo == 0) {
     if (foco == I_NOME) abrir_teclado();
-    else if (foco >= I_COR0 && foco < I_COR0 + COMECAR_CORES) dados.cor = foco - I_COR0;
+    else if (foco >= I_COR0 && foco < I_COR0 + COMECAR_CORES) {
+      dados.cor = foco - I_COR0;
+      rostos.escolheu = cm_spec() && layout_tv_ativo();
+    }
     else if (foco == I_INFANTIL && !cmTravado()) cmInfantilTrocar();
     else if (foco == I_IDIOMA) ajustes_idioma_passo(1);
   } else if (passo == 1) {
@@ -627,6 +679,7 @@ void comecar_atualizar(float dt, Uint32 agora) {
   if (comecar_visivel() && cm_spec()) boot_atualizar(dt, red);
   dt = anim_clamp(dt, 0, 0.05f);
   if (aberto) importarfluxo_passo();
+  if (aberto && passo == 0 && cm_spec() && layout_tv_ativo()) prepararRosto(dados.cor);
   if (esperaTeclado) {
     int r;
     if (teclado_aberto()) teclado_atualizar(dt, agora);
@@ -641,6 +694,7 @@ void comecar_atualizar(float dt, Uint32 agora) {
     entrada = 0;
     if (fechouBack) { dados = antes; fechouBack = 0; }
     if (fotoPasso.tex) gfx_mini_liberar(&fotoPasso);
+    soltarRostos();
     fotoValida = 0;
     return;
   }
@@ -732,9 +786,16 @@ static void alvo(GfxRect r, int id) {
 // $glass-seg-on com o anel do acento. A tinta nunca inverte.
 static void superficie(GfxRect r, float raio, float k, float a) {
   corRet(r, raio, NV_C_GLASS_KEY, (1.0f - k) * a);
-  corRet(r, raio, NV_C_GLASS_SEG_ON, k * a);
   aro(r, raio, NV_C_GLASS_DIVIDER, (1.0f - k) * a);
-  anelFoco(r, raio, k, a);
+  if (k > 0.01f) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    if (fluxo00_padrao(ar, ag, ab)) fluxo00_campo(r, raio, k * a);
+    else {
+      corRet(r, raio, NV_C_GLASS_SEG_ON, k * a);
+      anelFoco(r, raio, k, a);
+    }
+  }
 }
 
 // Disco $glass-chip com letra (section) ou icone (26).
@@ -781,12 +842,19 @@ static void pilula(GfxRect r, const char *rot, const char *ic, float k, unsigned
   int cr, cg, cb;
   TxtLinha l;
   ajustes_acento(&ar, &ag, &ab);
-  if (k > 0.01f) {
+  int papel = fluxo00_padrao(ar, ag, ab);
+  if (papel) {
+    tinta = NV_C_P8_MANAGE_INK >> 8;
+    if (k > 0.01f) fluxo00_luz(r, k * a);
+  } else if (k > 0.01f) {
     GfxRect luz = { r.x - r.h * 0.9f, r.y - r.h * 0.9f, r.w + r.h * 1.8f, r.h * 2.8f };
     gfx_rect(luz, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * k * a);
   }
   corRet(r, r.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * a);
-  if (k > 0.01f) gfx_cor(r, 0.5f, ar, ag, ab, k * a);
+  if (k > 0.01f) {
+    if (papel) fluxo00_papel(r, r.h * 0.5f, k * a);
+    else gfx_cor(r, 0.5f, ar, ag, ab, k * a);
+  }
   // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
   if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
   else { cr = (int)((repouso >> 24) & 255u); cg = (int)((repouso >> 16) & 255u); cb = (int)((repouso >> 8) & 255u); }
@@ -828,6 +896,11 @@ static const char *nome_exibido(void) { return dados.nome[0] ? dados.nome : i18n
 
 static void avatar(GfxRect r, float raio, int cor, TxtEstilo est, float a) {
   char ini[8];
+  if (rostos.tex[cor] && rostos.ctx == gfx_ctx_geracao()) {
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(r, rostos.tex[cor], GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    return;
+  }
   corRet(r, raio, CORES[cor], a);
   inicial(nome_exibido(), ini, sizeof ini);
   linha_bruta(est, r.h, ini, tinta_inicial(CORES[cor]), r.x, r.y, r.w, AL_CENTRO, a);
@@ -1284,8 +1357,15 @@ void comecar_desenhar(Uint32 agora) {
     return;
   }
   acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
-  login_fundo_spec_desenhar(a);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
+  static const int tons[PASSOS] = {BOOT_VEU_VIOLETA, BOOT_VEU_AZUL, BOOT_VEU_TURQUESA, BOOT_VEU_AZUL};
+  float tom = tons[passo];
+  if (passoAnterior >= 0 && !ajustes_animacoes_reduzidas()) {
+    float t = fminf(1.0f, tempoPasso * 1000.0f / NV_MOTION_EXIT_MS);
+    tom = anim_mistura(tons[passoAnterior], tom, anim_saida(t));
+  }
+  login_fundo_tom(a, tom);
+  if (!layout_tv_ativo())
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
   if (aberto) {   // a tela inteira e a camada: nada de tras recebe toque
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);

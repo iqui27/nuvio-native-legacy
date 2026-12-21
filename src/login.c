@@ -1,5 +1,6 @@
 #include "login.h"
 #include "boot.h"
+#include "p8_veu.h"
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "sessao.h"
@@ -9,6 +10,7 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#include "fluxo00_ui.h"
 #include "teclado.h"
 #include "teclavoltar.h"
 #include "sistexto.h"
@@ -400,7 +402,7 @@ typedef struct {
   int arteW, arteH;
   int bootAtivo, bootQual;
   float bootFase, bootFrente;
-  float acento[3];
+  float tom;
   GfxRect painel;
   float telaW, telaH, pxEscala;
   int efMin, efLev, hdrUi;
@@ -421,25 +423,39 @@ void login_recursos(const char *dirArte) {
   fundoSnap.valido = 0;
 }
 
-static void desenharLogo(float alfa, int entrada) {
-  GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
+void login_logo_desenhar_em(GfxRect r, float alfa) {
   GLuint t;
-  if (entrada) r = boot_logo(r, &alfa);
   if (alfa <= 0) return;
   if (iconeapp_atual() != 0 || logoapp_atual() != LOGO_NOVO || !logoEntrada[0]) {
     logoapp_marca(r, alfa);
     return;
   }
   t = tex_obter_larg(logoEntrada, r.w);
-  if (!t) return;
+  if (!t) {
+    if (tex_falhou(logoEntrada)) logoapp_marca(r, alfa);
+    return;
+  }
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
+}
+
+static void desenharLogo(float alfa, int entrada) {
+  GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
+  if (entrada) r = boot_logo(r, &alfa);
+  login_logo_desenhar_em(r, alfa);
 }
 void login_logo_desenhar(float alfa) { desenharLogo(alfa, 0); }
 
 static void carregarArte(LgArte *a) {
   SDL_Surface *s, *c;
   a->tentou = 1;
+  if (a == &fundoVeus && layout_tv_ativo()) {
+    // A mesma luz azul no vidro, inclusive em GPUs sem o shader de boot.
+    // Somente a cópia reduzida fica residente, sem JPEG por baixo do véu.
+    const unsigned char *rgba = p8_veu_base(&a->w, &a->h);
+    a->tex = gfx_tex_rgba_criar(a->w, a->h, rgba);
+    if (a->tex) return;
+  }
   if (!a->cam[0]) return;
   s = IMG_Load(a->cam);
   if (!s) { printf("[login] sem o fundo (%s)\n", a->cam); return; }
@@ -525,14 +541,14 @@ static int a1Ligada(void) {
   return 1;
 }
 
-static void desenharArteAlfaOpt(float alfa, int a1) {
+static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
   veusFeitos = 0;
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
   int opacoTela = a1 && alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && !gfx_transformado();
   BootFundoInfo bi = {0};
   if (opacoTela) boot_fundo_info(&bi);
   if (opacoTela && bi.opaco && !(bi.compacto && (gfx_modos_desligados & (1ull << GFX_MINI)))) {
-    if (boot_desenhar(alfa)) return;
+    if (boot_desenhar(alfa, tom)) return;
     bi.ativo = 0;
   }
   int artePronta = fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0;
@@ -540,7 +556,7 @@ static void desenharArteAlfaOpt(float alfa, int a1) {
   if (!pularBase)
     gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfa);
   if (bi.ativo || !opacoTela) {
-    if (boot_desenhar(alfa)) return;
+    if (boot_desenhar(alfa, tom)) return;
   }
   if (artePronta) {
     float esc = fmaxf((float)NV_TELA_W / fundoVeus.w, (float)NV_TELA_H / fundoVeus.h);
@@ -562,7 +578,7 @@ static void desenharVeusAlfa(float alfa) {
 }
 static void desenharVeus(void) { desenharVeusAlfa(1.0f); }
 
-static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
+static int fundoSnapIgual(const BootFundoInfo *bi, float tom,
                           int temPainel, GfxRect painel, int vidroConfig) {
   if (!fundoSnap.valido) return 0;
   if (fundoSnap.snapGer != gfx_snap_geracao()) return 0;
@@ -573,9 +589,7 @@ static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
     if (fundoSnap.bootQual != bi->qualidade ||
         fundoSnap.bootFase != bi->fase ||
         fundoSnap.bootFrente != bi->frente ||
-        fundoSnap.acento[0] != acento[0] ||
-        fundoSnap.acento[1] != acento[1] ||
-        fundoSnap.acento[2] != acento[2])
+        fundoSnap.tom != tom)
       return 0;
   }
   if (fundoSnap.temPainel != temPainel) return 0;
@@ -595,16 +609,14 @@ static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
   return 1;
 }
 
-static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect painel, int *vidroOut) {
-  float acento[3] = {0.0f, 0.0f, 0.0f};
+static int fundoSnapDesenhar(const BootFundoInfo *bi, float tom, int temPainel, GfxRect painel, int *vidroOut) {
   int vidroConfig = temPainel ? ajustes_vidro() : 0;
-  if (bi->ativo) ajustes_acento(acento, acento + 1, acento + 2);
-  if (!fundoSnapIgual(bi, acento, temPainel, painel, vidroConfig)) {
+  if (!fundoSnapIgual(bi, tom, temPainel, painel, vidroConfig)) {
     float grupoAnt = gfx_opacidade_grupo;
     int vidro = 0;
     gfx_opacidade_grupo = 1.0f;
     gfx_snap_comecar();
-    desenharArteAlfaOpt(1.0f, 1);
+    desenharArteAlfaOpt(1.0f, 1, tom);
     if (temPainel) vidro = cartao(painel);
     desenharVeusAlfa(1.0f);
     gfx_snap_terminar();
@@ -623,9 +635,7 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
     fundoSnap.bootQual = bi->qualidade;
     fundoSnap.bootFase = bi->fase;
     fundoSnap.bootFrente = bi->frente;
-    fundoSnap.acento[0] = acento[0];
-    fundoSnap.acento[1] = acento[1];
-    fundoSnap.acento[2] = acento[2];
+    fundoSnap.tom = tom;
     fundoSnap.painel = painel;
     fundoSnap.telaW = NV_TELA_W;
     fundoSnap.telaH = NV_TELA_H;
@@ -642,10 +652,14 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
 }
 
 void login_fundo_spec_desenhar(float alfa) {
+  login_fundo_tom(alfa, BOOT_VEU_AZUL);
+}
+
+void login_fundo_tom(float alfa, float tom) {
   int a1 = a1Ligada();
   if (!a1) {
     fundoSnap.valido = 0;
-    desenharArteAlfaOpt(alfa, 0);
+    desenharArteAlfaOpt(alfa, 0, tom);
     desenharVeusAlfa(alfa);
     return;
   }
@@ -658,10 +672,10 @@ void login_fundo_spec_desenhar(float alfa) {
     int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
     if (fundoEstatico) {
       GfxRect semPainel = {0.0f, 0.0f, 0.0f, 0.0f};
-      if (fundoSnapDesenhar(&bi, 0, semPainel, NULL)) return;
+      if (fundoSnapDesenhar(&bi, tom, 0, semPainel, NULL)) return;
     }
   }
-  desenharArteAlfaOpt(alfa, 1);
+  desenharArteAlfaOpt(alfa, 1, tom);
   desenharVeusAlfa(alfa);
 }
 
@@ -1062,14 +1076,21 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
   if (focar && !conteudoAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
   r.x += deslocX(focado); r.y += deslocY(focado);
   ajustes_acento(&ar, &ag, &ab);
+  int papel = fluxo00_padrao(ar, ag, ab);
   loginAcentoFocado(ar, ag, ab, principal, &fr, &fg, &fb);
-  if (k > 0.01f) {
+  if (papel) {
+    tinta = NV_C_P8_MANAGE_INK >> 8;
+    if (k > 0.01f) fluxo00_luz(r, k * alpha);
+  } else if (k > 0.01f) {
     GfxRect luz = { r.x - r.h * 0.9f, r.y - r.h * 0.9f, r.w + r.h * 1.8f, r.h * 2.8f };
     gfx_rect(luz, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab,
              GFX_TOK_A(NV_C_ACCENT_GLOW) * k * alpha);
   }
   corRet(r, r.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * alpha);
-  if (k > 0.01f) gfx_cor(r, 0.5f, fr, fg, fb, k * alpha);
+  if (k > 0.01f) {
+    if (papel) fluxo00_papel(r, r.h * 0.5f, k * alpha);
+    else gfx_cor(r, 0.5f, fr, fg, fb, k * alpha);
+  }
   // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
   if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
   else { cr = (int)((NV_C_GLASS_FG >> 24) & 255u); cg = (int)((NV_C_GLASS_FG >> 16) & 255u);
@@ -1503,11 +1524,14 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
   }
   float raio = ime >= 0 ? NV_R_TILE : NV_R_CARD;
   corRet(cx, raio, NV_C_GLASS_KEY, 1.0f - k);
-  corRet(cx, raio, NV_C_GLASS_SEG_ON, k);
   aro(cx, raio, NV_C_GLASS_DIVIDER, 1.0f - k);
   if (k > 0.01f) {
     ajustes_acento(&ar, &ag, &ab);
-    gfx_anel(cx, raio / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
+    if (fluxo00_padrao(ar, ag, ab)) fluxo00_campo(cx, raio, k);
+    else {
+      corRet(cx, raio, NV_C_GLASS_SEG_ON, k);
+      gfx_anel(cx, raio / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
+    }
   }
   if (valor[0] || editando) {
     char pontos[TECLADO_LONGO * 3 + 1];
@@ -1571,8 +1595,13 @@ static void mostrar(float xCampo, float yCampo, float larg, int ime) {
   if (k > 0.01f) {
     float fr, fg, fb;
     ajustes_acento(&ar, &ag, &ab);
-    loginAcentoFocado(ar, ag, ab, 0, &fr, &fg, &fb);
-    gfx_cor(b, 0.5f, fr, fg, fb, k);
+    if (fluxo00_padrao(ar, ag, ab)) {
+      tinta = NV_C_P8_MANAGE_INK >> 8;
+      fluxo00_papel(b, b.h * 0.5f, k * alpha);
+    } else {
+      loginAcentoFocado(ar, ag, ab, 0, &fr, &fg, &fb);
+      gfx_cor(b, 0.5f, fr, fg, fb, k);
+    }
   }
   if (k >= 0.5f)
     l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar",
@@ -1899,11 +1928,14 @@ static void desenharD65(LgVista v) {
   }
   if (criando) {
     GfxRect r = {x, y, w, LG_CTA_H};
-    corRet(r, r.h * 0.5f, NV_C_GLASS_SEG_ON, 1.0f);
-    TxtLinha l = txt_linha_corta(LG_TXT(LABEL), "Iniciando…", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 2 * LG_PAD);
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    unsigned tinta = (ajustes_tinta_sobre_acento() << 8) | 255u;
+    gfx_cor(r, 0.5f, ar, ag, ab, 1.0f);
+    TxtLinha l = txt_linha_corta(LG_TXT(LABEL), "Iniciando…", GFX_TOK_BYTES(tinta), 255, w - 2 * LG_PAD);
     float iw = LG_ICONE_CTA + (float)NV_SP_BUTTONS, xx = r.x + (r.w - iw - l.w) * 0.5f;
     gfx_icone((GfxRect){xx, r.y + (r.h - LG_ICONE_CTA) * 0.5f, LG_ICONE_CTA, LG_ICONE_CTA},
-              "aj_loader-circle", GFX_TOK_RGBA(NV_C_GLASS_FG));
+              "aj_loader-circle", GFX_TOK_RGBA(tinta));
     txt_desenhar_alpha(l, xx + iw, r.y + (r.h - l.h) * 0.5f, 1.0f);
     cta((GfxRect){x, y + 76, w, LG_CTA_H}, "Voltar para o login", "aj_log-in", 0.0f, 0, 1,
         GFX_TOK_A(NV_C_GLASS_FG_45), NULL, QF_CANCELAR);
@@ -1971,9 +2003,9 @@ void login_desenhar(Uint32 agora) {
          fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f);
     if (fundoEstatico && painelAssentado)
-      usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
+      usouSnap = fundoSnapDesenhar(&bi, BOOT_VEU_AZUL, temPainel, painel, &vidroMotion);
   }
-  if (!usouSnap) desenharArteAlfaOpt(1.0f, a1);
+  if (!usouSnap) desenharArteAlfaOpt(1.0f, a1, BOOT_VEU_AZUL);
   if (temPainel) {
     if (!usouSnap) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */

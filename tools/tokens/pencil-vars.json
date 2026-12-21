@@ -471,6 +471,14 @@
     "type": "color",
     "value": "#FFFFFF59"
   },
+  "flow00-focus-a": {
+    "type": "color",
+    "value": "#525467"
+  },
+  "flow00-focus-b": {
+    "type": "color",
+    "value": "#313341"
+  },
   "flow00-hero-scrim-35": {
     "type": "color",
     "value": "#0808095A"
@@ -510,6 +518,10 @@
   "flow00-photo-fixture-light": {
     "type": "color",
     "value": "#5B6478"
+  },
+  "flow00-pin-modal": {
+    "type": "color",
+    "value": "#1B1C26F5"
   },
   "flow00-preview-scrim": {
     "type": "color",

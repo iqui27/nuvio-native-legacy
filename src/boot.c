@@ -20,7 +20,7 @@ static struct {
 
 static struct {
   GLuint programa;
-  GLint fase, frente, alfa, acento, base, tinta;
+  GLint fase, frente, alfa, acento, base, tinta, centro;
 } shader[2];
 
 /* O quad usa o atributo 0 de gfx. Os dois programas têm custos distintos
@@ -29,18 +29,26 @@ static const char vertice[] = NV_GLSL_PREFIXO
   "attribute vec2 aPos; varying vec2 v;\n"
   "void main(){ v=vec2(aPos.x,1.0-aPos.y); gl_Position=vec4(2.0*aPos-1.0,0.0,1.0); }\n";
 static const char fragmento[] =
-  "varying vec2 v; uniform float fase, frente, alfa; uniform vec3 acento, base, tinta;\n"
-  "float veu(float x,float y,float c,float p,float w){\n"
-  " float d=(y-c-0.16*sin(5.2*x+p)-0.07*sin(9.1*x-0.8*p))/w; return exp(-d*d); }\n"
+  "varying vec2 v; uniform float fase, frente, alfa, centro; uniform vec3 acento, base, tinta;\n"
+  "float luz(vec2 d){ float r=length(d); return max(0.0,1.0-r)*mix(0.90,1.0,max(0.0,1.0-2.0*r)); }\n"
+  // Mesmas curvas do véu do seletor. A largura muda de sinal nas dobras.
+  "float veu(float x,float y,float k){\n"
+  " float eixo=0.435+0.105*sin(5.4*x+0.64*fase+0.6*k)+0.041*sin(8.0*x-0.57*fase+k)+0.058*k;\n"
+  " float w=0.036+0.12*sin(4.8*x+0.78*fase+1.4*k)+0.032*cos(7.0*x-fase+0.55);\n"
+  " float d=y-eixo, q=d*sign(w)/max(abs(w),0.001);\n"
+  " float borda=1.0-smoothstep(0.0,0.0025,abs(d));\n"
+  " float faixa=(1.0-clamp(q,0.0,1.0))*smoothstep(0.0,0.006,abs(w));\n"
+  " float brilho=0.682+0.288*cos(8.0*x-1.2*fase+k);\n"
+  " return brilho*(faixa*faixa*smoothstep(-0.001,0.001,d*sign(w)) + 0.50*borda); }\n"
   "void main(){\n"
-  " float x=v.x, y=v.y-0.43*x;\n"
-  " float a=veu(x,y,0.22,fase+0.8,0.045);\n"
-  " float b=veu(x,y,0.31,-0.71*fase+2.8,0.076);\n"
-  " vec3 quente=mix(acento,tinta,0.25);\n"
-  " vec3 rgb=base+0.16*a*quente+0.14*b*acento;\n"
+  " float x=v.x,y=v.y;\n"
+  " vec3 rgb=base+0.28*acento*luz((v-vec2(centro,0.47))/vec2(0.76,0.71))\n"
+  "              +0.12*tinta*luz((v-vec2(0.85,0.32))/vec2(0.48,0.44));\n"
+  " float contraste=1.0-0.68*exp(-16.39*(x-0.5)*(x-0.5));\n"
+  " vec3 perola=vec3(0.612)+0.38*acento;\n"
+  " rgb+=contraste*(0.33*perola*veu(x,y,0.0)+0.42*acento*veu(x,y,-1.0));\n"
   "#ifndef COMPACTO\n"
-  " float c=veu(x,y,0.12,0.54*fase+4.3,0.087);\n"
-  " rgb+=0.095*c*acento+0.09*pow(a,5.0)*tinta;\n"
+  " rgb+=contraste*0.42*acento*veu(x,y,1.0);\n"
   "#endif\n"
   " float vis=smoothstep(x-0.16,x+0.12,frente);\n"
   " gl_FragColor=vec4(mix(base,rgb,vis),alfa); }\n";
@@ -83,6 +91,7 @@ static int preparar(int compacto) {
   shader[compacto].acento = glGetUniformLocation(p, "acento");
   shader[compacto].base = glGetUniformLocation(p, "base");
   shader[compacto].tinta = glGetUniformLocation(p, "tinta");
+  shader[compacto].centro = glGetUniformLocation(p, "centro");
   return 1;
 }
 
@@ -142,7 +151,7 @@ void boot_atualizar(float dt, int reduzido) {
     cena.velocidade = anim_mola(cena.velocidade, NV_MOTION_VEIL_SPEED_REST, dt, NV_MOLA_PAGINA);
   }
   if (cena.qualidade != VEU_PARADO)
-    cena.fase = fmodf(cena.fase + cena.velocidade * dt, 88.49557f);
+    cena.fase = fmodf(cena.fase + cena.velocidade * dt, 6.2831853f);
 }
 
 GfxRect boot_logo(GfxRect canto, float *alfa) {
@@ -153,40 +162,50 @@ GfxRect boot_logo(GfxRect canto, float *alfa) {
                    anim_mistura((NV_TELA_H - lado) * 0.5f, canto.y, cena.canto), lado, lado};
 }
 
-int boot_desenhar(float alfa) {
-  if (!cena.habilitado || !layout_tv_ativo()) return 0;
-  int compacto = cena.qualidade != VEU_CHEIO;
+int boot_desenhar(float alfa, float tom) {
+  if (!layout_tv_ativo()) return 0;
+  int compacto = !cena.habilitado || cena.qualidade != VEU_CHEIO;
   if (!shader[compacto].programa) {
     if (cena.tentou & (1 << compacto)) return 0;
     cena.tentou |= 1 << compacto;
     if (!preparar(compacto)) return 0;
   }
   float front = boot_ativo() ? cena.frente : 1.16f;
-  float rgb[3];
-  ajustes_acento(rgb, rgb + 1, rgb + 2);
+  // Abrir o login pelos Ajustes não reinicia a animação de arranque.
+  float op = cena.habilitado ? cena.alfa : 1.0f;
+  static const float paleta[3][3] = {
+    {GFX_TOK_RGB(NV_C_P8_VEIL_PAL_1)}, {GFX_TOK_RGB(NV_C_P8_VEIL_PAL_2)}, {GFX_TOK_RGB(NV_C_P8_VEIL_PAL_3)}
+  };
+  tom = anim_clamp(tom, BOOT_VEU_TURQUESA, BOOT_VEU_AZUL);
+  int i = tom < BOOT_VEU_VIOLETA ? 0 : 1;
+  float rgb[3], fase = 2.31f + 0.47f * tom;
+  if (cena.habilitado && !cena.reduzido) fase += 1.15f * sinf(cena.fase - 1.6f);
+  for (int c = 0; c < 3; c++)
+    rgb[c] = anim_mistura(paleta[i][c], paleta[i + 1][c], tom - 1 - i);
   if (compacto && !gfx_mini_alvo(&cena.mini, 960, 540)) return 0;
-  if (!compacto || !cena.imagem || cena.fase != cena.fasePintada || front != cena.frentePintada ||
+  if (!compacto || !cena.imagem || fase != cena.fasePintada || front != cena.frentePintada ||
       memcmp(rgb, cena.rgbPintada, sizeof rgb)) {
     GLint anterior;
     glGetIntegerv(GL_CURRENT_PROGRAM, &anterior);
     if (compacto) gfx_mini_comecar(&cena.mini, 0, 0, 0.5f);
     glUseProgram(shader[compacto].programa);
-    glUniform1f(shader[compacto].fase, cena.fase);
+    glUniform1f(shader[compacto].fase, fase);
+    glUniform1f(shader[compacto].centro, 0.32f + 0.18f * tom);
     glUniform1f(shader[compacto].frente, front);
-    glUniform1f(shader[compacto].alfa, compacto ? 1 : alfa * cena.alfa);
+    glUniform1f(shader[compacto].alfa, compacto ? 1 : alfa * op);
     glUniform3fv(shader[compacto].acento, 1, rgb);
-    glUniform3f(shader[compacto].base, GFX_TOK_RGB(NV_C_BG_NEUTRAL));
-    glUniform3f(shader[compacto].tinta, GFX_TOK_RGB(NV_C_GLASS_FG));
+    glUniform3f(shader[compacto].base, GFX_TOK_RGB(NV_C_P8_VEIL_BASE));
+    glUniform3f(shader[compacto].tinta, GFX_TOK_RGB(NV_C_P8_VEIL_SKY));
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glUseProgram((GLuint)anterior);
     if (compacto) gfx_mini_terminar();
     cena.imagem = compacto;
-    cena.fasePintada = cena.fase;
+    cena.fasePintada = fase;
     cena.frentePintada = front;
     memcpy(cena.rgbPintada, rgb, sizeof rgb);
   }
   if (compacto)
-    gfx_mini_desenhar(&cena.mini, (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, alfa * cena.alfa);
+    gfx_mini_desenhar(&cena.mini, (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, alfa * op);
   return 1;
 }
 
@@ -197,11 +216,11 @@ void boot_soltar(void) {
 
 void boot_fundo_info(BootFundoInfo *out) {
   if (!out) return;
-  out->ativo = cena.habilitado && layout_tv_ativo();
-  out->opaco = out->ativo && cena.alfa >= 0.999f;
+  out->ativo = layout_tv_ativo();
+  out->opaco = out->ativo && (!cena.habilitado || cena.alfa >= 0.999f);
   out->estatico = out->opaco && !boot_ativo() &&
-                  (cena.reduzido || cena.qualidade == VEU_PARADO);
-  out->compacto = cena.qualidade != VEU_CHEIO;
+                  (!cena.habilitado || cena.reduzido || cena.qualidade == VEU_PARADO);
+  out->compacto = !cena.habilitado || cena.qualidade != VEU_CHEIO;
   out->qualidade = cena.qualidade;
   out->fase = cena.fase;
   out->frente = boot_ativo() ? cena.frente : 1.16f;

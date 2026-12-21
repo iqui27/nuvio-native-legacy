@@ -9,8 +9,8 @@
 #include "teclado.h"
 #include "teclavoltar.h"
 #include "gfx.h"
-#include "tex_cache.h"
 #include "text.h"
+#include "tex_cache.h"
 #include "anim.h"
 #include "layout.h"
 #include "idioma.h"
@@ -27,6 +27,7 @@
 
 #include <stdlib.h>
 #include "perfis_ui.h"
+#include "fluxo00_ui.h"
 #include "modal21.h"
 #include "avatar_store.h"
 #include "avatar_studio.h"
@@ -74,6 +75,10 @@ static const unsigned CORES[] = {
 #define PEX_GRADE_GAP_CHEIO   36.0f
 
 // G-09
+#define PEX_F00_W      820.0f
+#define PEX_F00_H       80.0f
+#define PEX_F00_TOPO   (NV_SP_FLOW00_PANEL + 34.0f + NV_SP_BLOCKS)
+#define PEX_F00_COR     60.0f
 #define PEX_ACAO_W     640.0f
 #define PEX_ACAO_Y     300.0f
 #define PEX_ACAO_H      72.0f
@@ -146,7 +151,8 @@ typedef enum { PEX_LISTA, PEX_ACAO, PEX_COR, PEX_CONFIRMA, PEX_SALVANDO, PEX_ERR
 static PEXEstado est;
 static int aberto, foco;
 static int alvo;             // identidade da conta, -1 para um novo perfil
-static int focoLista, focoChave, direto, ponteiroGradeSuspenso;
+static int focoLista, focoChave, direto, ponteiroGradeSuspenso, fluxo00;
+enum { PEX_CHAVE_ADICIONAR = -2 };
 static char nomeNovo[64];
 static int tecladoPara, corNova, novoInfantil;
 static int tecFoco, tecCaps, tecColAntes, tecCompleto;
@@ -215,7 +221,7 @@ static void abrirNome(const char *nome) {
   tecFoco = tecCaps = tecColAntes = 0;
   teclado_perfis_abrir(nome && nome[0] ? nome : NULL, PEX_NOME_MAX, alvo < 0);
   // O modo Android abre diretamente no campo do IME.
-  tecCompleto = teclado_foco_campo() != 0;
+  tecCompleto = fluxo00 || teclado_foco_campo() != 0;
 }
 
 // O foco da grade segue o perfil (profile_index), não a posição: um push que
@@ -224,10 +230,12 @@ static void focarPosicao(int i) {
   const ContaPerfil *p = perfis_item(i);
   foco = focoLista = i < 0 ? 0 : i;
   focoChave = p ? p->indice : -1;
+  if (!p && fluxo00 && i == perfis_n() && podeAdicionar()) focoChave = PEX_CHAVE_ADICIONAR;
 }
 
 static void sincronizarLista(void) {
   int n = perfis_n(), i = posDaChave(focoChave);
+  if (fluxo00 && focoChave == PEX_CHAVE_ADICIONAR && podeAdicionar()) i = n;
   if (i >= 0) { foco = focoLista = i; return; }
   i = focoLista >= n ? n - 1 : focoLista;
   focarPosicao(i < 0 ? 0 : i);
@@ -243,7 +251,9 @@ static void abrirNovo(void) {
   foco = PEX_NV_NOME;
 }
 
-void perfisedit_abrir(int adicionar) {
+void perfisedit_abrir(int opcoes) {
+  int adicionar = opcoes & PERFISEDIT_ADICIONAR;
+  fluxo00 = (opcoes & PERFISEDIT_FLUXO00) != 0;
   invalidar();
   aberto = 1;
   ponteiroGradeSuspenso = 0;
@@ -260,7 +270,7 @@ void perfisedit_abrir(int adicionar) {
   focoChave = -1;
   focarPosicao(0);
   direto = adicionar && podeAdicionar();
-  int gradeTv = !adicionar && perfis_n() < CONTA_PERFIL_MAX;
+  int gradeTv = !fluxo00 && !adicionar && perfis_n() < CONTA_PERFIL_MAX;
 #ifdef NV_TOUCH_UI
   gradeTv = gradeTv && layout_tv_ativo();
 #endif
@@ -274,6 +284,7 @@ void perfisedit_abrir(int adicionar) {
 }
 
 int perfisedit_aberto(void) { return aberto; }
+int perfisedit_em_studio(void) { return aberto && est == PEX_AVATAR; }
 int perfisedit_foco(void) { return foco; }
 int perfisedit_na_grade(void) { return aberto && est == PEX_LISTA && !tecladoPara; }
 void perfisedit_suspender_ponteiro_grade(int suspender) { ponteiroGradeSuspenso = suspender; }
@@ -599,7 +610,10 @@ static int livre(PEXEstado camada) { return aberto && est == camada && !tecladoP
 static void resolverLista(int chave, int ativar) {
   if (!livre(PEX_LISTA) || !perfis_sessao_travar(perfis_sessao_geracao())) return;
   int pos = posDaChave(chave);
-  if (pos < 0) sincronizarLista();
+  if (fluxo00 && chave == PEX_CHAVE_ADICIONAR && podeAdicionar()) {
+    focarPosicao(perfis_n());
+    if (ativar) abrirNovo();
+  } else if (pos < 0) sincronizarLista();
   else {
     focarPosicao(pos);
     if (ativar) {
@@ -721,8 +735,9 @@ void perfisedit_evento(const SDL_Event *e) {
       // O OK pertence ao perfil do último quadro, mesmo se ele acabou de sair.
       if (ok) { resolverLista(focoChave, 1); break; }
       sincronizarLista();
-      if (k == SDLK_LEFT && foco > 0) focarPosicao(foco - 1);
-      if (k == SDLK_RIGHT && foco + 1 < perfis_n()) focarPosicao(foco + 1);
+      if ((k == SDLK_LEFT || (fluxo00 && k == SDLK_UP)) && foco > 0) focarPosicao(foco - 1);
+      if ((k == SDLK_RIGHT || (fluxo00 && k == SDLK_DOWN)) &&
+          foco + 1 < perfis_n() + (fluxo00 && podeAdicionar())) focarPosicao(foco + 1);
       break;
     case PEX_ACAO:
       if (k == SDLK_UP && foco > 0) foco--;
@@ -741,17 +756,19 @@ void perfisedit_evento(const SDL_Event *e) {
         } else if (podeRemover()) { est = PEX_CONFIRMA; foco = 0; }
       }
       break;
-    case PEX_COR:
-      if (k == SDLK_LEFT && foco % PEX_COR_COLS > 0) foco--;
-      if (k == SDLK_RIGHT && foco % PEX_COR_COLS < PEX_COR_COLS - 1) foco++;
-      if (k == SDLK_UP && foco >= PEX_COR_COLS) foco -= PEX_COR_COLS;
-      if (k == SDLK_DOWN && foco + PEX_COR_COLS < PEX_COR_TOTAL) foco += PEX_COR_COLS;
+    case PEX_COR: {
+      int cols = fluxo00 ? PEX_NOVO_COLS : PEX_COR_COLS;
+      if (k == SDLK_LEFT && foco % cols > 0) foco--;
+      if (k == SDLK_RIGHT && foco % cols < cols - 1) foco++;
+      if (k == SDLK_UP && foco >= cols) foco -= cols;
+      if (k == SDLK_DOWN && foco + cols < PEX_COR_TOTAL) foco += cols;
       if (ok && perfilAlvo()) {
         char cor[8];
         snprintf(cor, sizeof cor, "#%06X", CORES[foco] >> 8);
         salvar(NULL, cor, 0);
       }
       break;
+    }
     case PEX_CONFIRMA:
       if (k == SDLK_LEFT) foco = 0;
       if (k == SDLK_RIGHT) foco = 1;
@@ -919,7 +936,82 @@ static float cabecalho(GfxRect painel, int perfilIndice, float cr, float cg, flo
 static void tituloPainel(GfxRect painel, const char *titulo, float a) {
   TxtLinha t = txt_linha_corta_bruta(PERFIS_TXT(TITLE), titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                     painel.w - 2 * PEX_PAD);
-  txt_desenhar_alpha(t, painel.x + PEX_PAD, painel.y + PEX_PAD, a);
+  float pad = fluxo00 ? NV_SP_FLOW00_PANEL : PEX_PAD;
+  txt_desenhar_alpha(t, painel.x + pad, painel.y + pad, a);
+}
+
+// U6cIa e JigtT compartilham a coluna de ações. Em contas cheias reduzimos
+// apenas os intervalos para manter o rodapé dentro da área segura da TV.
+static float intervaloTV(int n) { return n > 6 ? NV_SP_ITEMS : NV_SP_BLOCKS; }
+
+static float alturaListaTV(int n) {
+  return PEX_F00_TOPO + n * PEX_F00_H + (n - 1) * intervaloTV(n) +
+         NV_SP_BLOCKS + NV_TXT_BODY_SIZE + NV_SP_FLOW00_PANEL;
+}
+
+static GfxRect itemTV(GfxRect painel, int i, int n, int ativo, float a) {
+  GfxRect r = { painel.x + NV_SP_FLOW00_PANEL, painel.y + PEX_F00_TOPO + i * (PEX_F00_H + intervaloTV(n)),
+                painel.w - 2 * NV_SP_FLOW00_PANEL, PEX_F00_H };
+  if (ativo) fluxo00_papel(r, NV_R_TILE, a);
+  else perfis_ui_cor(r, NV_R_TILE, superficieRepouso(), a);
+  return r;
+}
+
+static void dicaTV(GfxRect painel, const char *acao, float a) {
+  perfis_ui_hint(painel.x + NV_SP_FLOW00_PANEL, painel.y + painel.h - NV_SP_FLOW00_PANEL - NV_TXT_BODY_SIZE,
+                 "Voltar", acao, 0, a);
+}
+
+static void listaTV(const ContaPerfil *lista, int n, int adicionar, float a) {
+  int total = n + adicionar;
+  if (!total) return;
+  float h = alturaListaTV(total);
+  GfxRect painel = { (NV_TELA_W - PEX_F00_W) * 0.5f, (NV_TELA_H - h) * 0.5f, PEX_F00_W, h };
+  perfis_ui_modal_fluxo00(painel, a);
+  tituloPainel(painel, i18n("Gerenciar perfis"), a);
+  for (int i = 0; i < total; i++) {
+    const ContaPerfil *p = i < n ? &lista[i] : NULL;
+    int chave = p ? p->indice : PEX_CHAVE_ADICIONAR;
+    int ativo = chave == focoChave;
+    unsigned tinta = ativo ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG;
+    GfxRect r = itemTV(painel, i, total, ativo, a);
+    GfxRect av = { r.x + NV_SP_BLOCKS, r.y + NV_SP_ITEMS, 48, 48 };
+    if (p) {
+      GLuint foto = PEX_TEM(avatar_store_textura) ? avatar_store_textura(chave) : 0;
+      if (!foto && p->avatarUrl[0]) foto = tex_obter_larg_qualquer(p->avatarUrl, av.w);
+      if (foto) {
+        gfx_tex_aspect_atual = 0;
+        gfx_rect(av, foto, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+      } else {
+        float cr, cg, cb;
+        corDoPerfil(p, &cr, &cg, &cb);
+        disco(av, cr, cg, cb, p->nome, PERFIS_TXT(BODY_L), a);
+      }
+    } else {
+      perfis_ui_cor(av, av.h * 0.5f, ativo ? NV_C_GLASS_DIVIDER : NV_C_GLASS_CHIP, a);
+      perfis_ui_icone((GfxRect){ av.x + 10, av.y + 10, 28, 28 }, "aj_plus", tinta, a);
+    }
+    float x = av.x + av.w + NV_SP_ITEMS;
+    int pin = p && perfis_acesso_protegido(p);
+    int kids = p && perfil_infantil(chave);
+    float reserva = (pin ? perfis_ui_largura_pin() + NV_SP_ITEMS : 0) + (kids ? PEX_ICONE + NV_SP_ITEMS : 0);
+    TxtLinha t = txt_linha_corta_bruta(ativo ? TXT_PAPEL_ROW_FOCUS : TXT_PAPEL_ROW,
+                                       p ? p->nome : i18n("Adicionar perfil"), GFX_TOK_BYTES(tinta), 255,
+                                       r.x + r.w - NV_SP_BLOCKS - x - reserva);
+    txt_desenhar_alpha(t, x, r.y + (r.h - t.h) * 0.5f, a);
+    x += t.w + NV_SP_ITEMS;
+    if (kids) {
+      perfis_ui_icone((GfxRect){ x, r.y + (r.h - PEX_ICONE) * 0.5f, PEX_ICONE, PEX_ICONE }, "aj_baby", tinta, a);
+      x += PEX_ICONE + NV_SP_ITEMS;
+    }
+    if (pin) {
+      if (ativo) perfis_ui_icone((GfxRect){ x, r.y + (r.h - PEX_ICONE) * 0.5f, PEX_ICONE, PEX_ICONE }, "aj_lock", tinta, a);
+      else perfis_ui_selo_pin(x, r.y + r.h * 0.5f, 1, a);
+    }
+    if (!desenhaAntigo && !gfx_transformado())
+      ponteiro_alvo(r.x, r.y, r.w, r.h, focarLista, ativarLista, i, chave);
+  }
+  dicaTV(painel, "Fechar", a);
 }
 
 // G-08: a fileira do seletor em modo de gestão. Cada avatar leva o lápis; o
@@ -933,7 +1025,7 @@ PerfisGrade perfisedit_grade(int n) {
     d = fminf(d, (util - (n - 1) * gap) / n);
   }
   float x = (NV_TELA_W - (n * d + (n - 1) * gap)) * 0.5f;
-  return (PerfisGrade){ x, d, gap, 1, 1, 1, 0 };
+  return (PerfisGrade){ x, d, gap, 1, 1, 1, 0, PEX_GRADE_FILA_Y };
 }
 
 static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
@@ -944,7 +1036,12 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
   if (ativa) sincronizarLista();
   int n = perfis_n();
   for (int i = 0; i < n; i++) lista[i] = *perfis_item(i);
+  int adicionar = fluxo00 && podeAdicionar();
   perfis_sessao_destravar();
+  if (fluxo00) {
+    listaTV(lista, n, adicionar, alfa);
+    return;
+  }
   if (n <= 0) return;
   const PerfisGrade grade = transicao ? *transicao : perfisedit_grade(n);
   int gestaoTv = layout_tv_ativo() && n < CONTA_PERFIL_MAX && (ativa || transicao);
@@ -965,7 +1062,7 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
     if (a <= 0) continue;
     float escala = gestaoTv ? NV_SP_ITEMS / PEX_GRADE_AV : NV_FOCUS_SCALE - 1;
     float lado = d * (1 + escala * f), raio = lado * 0.5f;
-    float px = x0 + i * (d + gap), py = PEX_GRADE_FILA_Y;
+    float px = x0 + i * (d + gap), py = grade.y;
     GfxRect av = { px - raio, py - raio, lado, lado };
     float cr, cg, cb;
     corDoPerfil(p, &cr, &cg, &cb);
@@ -1030,13 +1127,19 @@ static void desenharAcoes(GfxRect painel, float a) {
   const ContaPerfil *p = perfilAlvo();
   float cr, cg, cb;
   corDoPerfil(p, &cr, &cg, &cb);
-  float y = cabecalho(painel, p ? p->indice : 0, cr, cg, cb, p ? p->nome : "", p ? p->nome : "", a) + NV_SP_BLOCKS;
+  float y = 0;
+  if (fluxo00) {
+    tituloPainel(painel, p ? p->nome : "", a);
+    dicaTV(painel, "Voltar à lista", a);
+  } else y = cabecalho(painel, p ? p->indice : 0, cr, cg, cb, p ? p->nome : "", p ? p->nome : "", a) + NV_SP_BLOCKS;
   int linhas = nAcoes();
   for (int i = 0; i < linhas; i++) {
     GfxRect r = { painel.x + PEX_PAD, y + i * (PEX_ACAO_H + PEX_ACAO_GAP), painel.w - 2 * PEX_PAD, PEX_ACAO_H };
     int focada = i == foco, remover = i == PEX_REMOVER;
-    if (focada) perfis_ui_cor(r, NV_R_TILE, superficieFoco(), a);
-    unsigned tinta = remover ? NV_C_STATUS_RED : focada ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+    if (fluxo00) r = itemTV(painel, i, linhas, focada, a);
+    else if (focada) perfis_ui_cor(r, NV_R_TILE, superficieFoco(), a);
+    unsigned tinta = fluxo00 && focada ? NV_C_P8_MANAGE_INK :
+                     remover ? NV_C_STATUS_RED : focada ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
     float ix = r.x + NV_SP_BLOCKS;
     perfis_ui_icone((GfxRect){ ix, r.y + (r.h - PEX_ICONE) * 0.5f, PEX_ICONE, PEX_ICONE }, icones[i], tinta, a);
     float tx = ix + PEX_ICONE + NV_SP_ITEMS;
@@ -1055,6 +1158,19 @@ static void desenharAcoes(GfxRect painel, float a) {
 // Uma amostra da paleta: superfície de foco atrás, disco que cresce, ✓ na escolhida.
 static void amostraCor(GfxRect celula, float disco0, float cresce, int i, int marcada, float a) {
   float f = animFocoCor[i];
+  if (fluxo00) {
+    GfxRect r = { celula.x + (celula.w - PEX_F00_COR) * 0.5f, celula.y + (celula.h - PEX_F00_COR) * 0.5f,
+                  PEX_F00_COR, PEX_F00_COR };
+    perfis_ui_cor(r, NV_R_TILE, CORES[i], a);
+    if (f > 0.01f)
+      gfx_anel_fora(r, NV_R_TILE / r.h, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
+                    GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
+    if (marcada) {
+      perfis_ui_cor((GfxRect){ r.x + 15, r.y + 15, 30, 30 }, 15, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
+      perfis_ui_icone((GfxRect){ r.x + 20, r.y + 20, 20, 20 }, "aj_check", NV_C_TEXT_PRIMARY, a);
+    }
+    return;
+  }
   if (f > 0.01f) perfis_ui_cor(celula, celula.h * 0.5f, superficieFoco(), a * f);
   float lado = disco0 + cresce * f;
   GfxRect c = { celula.x + (celula.w - lado) * 0.5f, celula.y + (celula.h - lado) * 0.5f, lado, lado };
@@ -1073,11 +1189,16 @@ static void desenharCores(GfxRect painel, float a) {
   snprintf(tit, sizeof tit, i18n("Cor de %s"), p ? p->nome : "");
   float cr, cg, cb;
   corDaPaleta(foco, &cr, &cg, &cb);
-  float y = cabecalho(painel, 0, cr, cg, cb, p ? p->nome : "", tit, a) + NV_SP_BLOCKS;
-  int selecionada = corSelecionada();
+  float x = painel.x + (fluxo00 ? NV_SP_FLOW00_PANEL : PEX_PAD);
+  float y = painel.y + PEX_F00_TOPO;
+  if (fluxo00) {
+    tituloPainel(painel, i18n("Cor"), a);
+    dicaTV(painel, "Voltar", a);
+  } else y = cabecalho(painel, 0, cr, cg, cb, p ? p->nome : "", tit, a) + NV_SP_BLOCKS;
+  int selecionada = corSelecionada(), cols = fluxo00 ? PEX_NOVO_COLS : PEX_COR_COLS;
+  float lado = fluxo00 ? PEX_F00_COR : PEX_COR_CELULA;
   for (int i = 0; i < PEX_COR_TOTAL; i++) {
-    GfxRect r = { painel.x + PEX_PAD + (i % PEX_COR_COLS) * (PEX_COR_CELULA + NV_SP_ITEMS),
-                  y + (i / PEX_COR_COLS) * (PEX_COR_CELULA + NV_SP_ITEMS), PEX_COR_CELULA, PEX_COR_CELULA };
+    GfxRect r = { x + (i % cols) * (lado + NV_SP_ITEMS), y + (i / cols) * (lado + NV_SP_ITEMS), lado, lado };
     amostraCor(r, PEX_COR_DISCO, PEX_COR_CRESCE, i, i == selecionada, a);
     if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarCor, NULL, i, 0);
   }
@@ -1103,7 +1224,15 @@ static void desenharConfirma(GfxRect painel, float a) {
   GfxRect b0 = { x, by, modal21_botao_largura(r0, NULL), MODAL21_BOTAO_H };
   GfxRect b1 = { b0.x + b0.w + MODAL21_BOTAO_GAP, by, modal21_botao_largura(rotulo, "aj_trash-2"), MODAL21_BOTAO_H };
   if (b1.x + b1.w > x + w) b1.w = x + w - b1.x;
-  modal21_botao(b0, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
+  if (fluxo00) {
+    b0.w = b1.w = (w - NV_SP_ITEMS) * 0.5f;
+    b1.x = b0.x + b0.w + NV_SP_ITEMS;
+    if (foco == 0) fluxo00_papel(b0, b0.h * 0.5f, a);
+    else perfis_ui_cor(b0, b0.h * 0.5f, superficieRepouso(), a);
+    unsigned tinta = foco == 0 ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG;
+    perfis_ui_texto(txt_linha_corta_bruta(PERFIS_TXT(BODY_L_STRONG), r0, GFX_TOK_BYTES(tinta), 255,
+                                         b0.w - 2 * NV_SP_ITEMS), b0, a);
+  } else modal21_botao(b0, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
   if (foco != 1) perfis_ui_cor(b1, b1.h * 0.5f, NV_C_STATUS_RED_TINT, a);
   modal21_botao(b1, rotulo, "aj_trash-2", foco == 1, MODAL21_BTN_PERIGO, a);
   if (!desenhaAntigo && !gfx_transformado()) {
@@ -1125,7 +1254,9 @@ static void desenharNovo(GfxRect painel, float a) {
 
   float fx = av.x + av.w + NV_SP_FLOW00_COMPACT;
   GfxRect campo = { fx, av.y + (av.h - PEX_CAB) * 0.5f, direita - fx, PEX_CAB };
-  perfis_ui_cor(campo, campo.h * 0.5f, foco == PEX_NV_NOME ? superficieFoco() : superficieRepouso(), a);
+  if (fluxo00 && foco == PEX_NV_NOME) fluxo00_campo(campo, NV_R_TILE, a);
+  else perfis_ui_cor(campo, fluxo00 ? NV_R_TILE : campo.h * 0.5f,
+                     foco == PEX_NV_NOME ? superficieFoco() : superficieRepouso(), a);
   int vazio = !nomeNovo[0];
   unsigned tinta = vazio ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG;
   TxtLinha t = txt_linha_corta_bruta(PERFIS_TXT(BODY_L), vazio ? i18n("Nome do perfil") : nomeNovo,
@@ -1155,9 +1286,15 @@ static void desenharNovo(GfxRect painel, float a) {
 
   const char *rot = i18n("Adicionar");
   GfxRect b = { x, painel.y + PEX_NOVO_BOTAO_Y, modal21_botao_largura(rot, "aj_plus"), MODAL21_BOTAO_H };
-  if (foco != PEX_NV_ADD)
-    perfis_ui_cor(b, b.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-  modal21_botao(b, rot, "aj_plus", foco == PEX_NV_ADD, MODAL21_BTN_NORMAL, a);
+  if (fluxo00 && foco == PEX_NV_ADD) {
+    fluxo00_papel(b, b.h * 0.5f, a);
+    perfis_ui_texto(txt_linha_corta_bruta(PERFIS_TXT(BODY_L_STRONG), rot, GFX_TOK_BYTES(NV_C_P8_MANAGE_INK),
+                                         255, b.w - 2 * NV_SP_ITEMS), b, a);
+  } else {
+    if (foco != PEX_NV_ADD)
+      perfis_ui_cor(b, b.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    modal21_botao(b, rot, "aj_plus", foco == PEX_NV_ADD, MODAL21_BTN_NORMAL, a);
+  }
   if (alvos) ponteiro_alvo(b.x, b.y, b.w, b.h, focarNovo, ativarNovo, PEX_NV_ADD, 0);
 }
 
@@ -1261,6 +1398,12 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
   TxtLinha t = txt_linha_corta_bruta(PERFIS_TXT(BODY_L_STRONG), mensagem,
       GFX_TOK_BYTES(cor), 255, painel.w - 2 * PEX_PAD);
   txt_desenhar_alpha(t, cx - t.w * 0.5f, painel.y + 218.5f, a);
+  if (fluxo00 && erro && !pexCriacaoPendente) {
+    const char *acao = alvo < 0 && nomeValido(nomeNovo) ? "Voltar" : "Voltar à lista";
+    float y = painel.y + painel.h - NV_SP_FLOW00_PANEL - NV_TXT_BODY_SIZE;
+    float x = perfis_ui_hint(painel.x + NV_SP_FLOW00_PANEL, y, "OK", acao, 0, a);
+    perfis_ui_hint(x + NV_SP_ITEMS, y, "Voltar", acao, 0, a);
+  }
 }
 
 static GfxRect painelDe(PEXEstado e) {
@@ -1289,14 +1432,26 @@ static GfxRect painelDe(PEXEstado e) {
     case PEX_LISTA:
     case PEX_AVATAR: break;
   }
+  if (fluxo00) {
+    w = PEX_F00_W;
+    y = -1;
+    if (e == PEX_ACAO) h = alturaListaTV(nAcoes());
+    if (e == PEX_COR) h = PEX_F00_TOPO + 2 * PEX_F00_COR + NV_SP_ITEMS +
+                          NV_SP_BLOCKS + NV_TXT_BODY_SIZE + NV_SP_FLOW00_PANEL;
+    if (e == PEX_ERRO) h += NV_SP_BLOCKS + NV_TXT_BODY_SIZE;
+  }
   if (y < 0) y = (NV_TELA_H - h) * 0.5f;
   return (GfxRect){ (NV_TELA_W - w) * 0.5f, y, w, h };
 }
 
 static void desenharNivel(Uint32 agora, float a) {
-  if (est == PEX_LISTA) return;
+  if (est == PEX_LISTA) {
+    if (fluxo00 && a > 0.003f) desenharGrade(a, !desenhaAntigo, NULL);
+    return;
+  }
   GfxRect painel = painelDe(est);
-  perfis_ui_painel(painel, a);
+  if (fluxo00) perfis_ui_modal_fluxo00(painel, a);
+  else perfis_ui_painel(painel, a);
   switch (est) {
     case PEX_ACAO: desenharAcoes(painel, a); break;
     case PEX_COR: desenharCores(painel, a); break;
@@ -1310,7 +1465,7 @@ static void desenharNivel(Uint32 agora, float a) {
 }
 
 static void desenharRelogio(void) {
-  if (est != PEX_LISTA && layout_tv_ativo() && ajustes_relogio_ligado())
+  if (!fluxo00 && est != PEX_LISTA && layout_tv_ativo() && ajustes_relogio_ligado())
     juntosui_desenhar_relogio(1850.0f, 43.0f, anim);
 }
 
@@ -1357,8 +1512,10 @@ void perfisedit_desenhar(Uint32 agora) {
   }
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-  desenharGrade(anim, est == PEX_LISTA && !tecAberto, NULL);
-  if (veuP > 0.004f) {
+  if (!fluxo00) desenharGrade(anim, est == PEX_LISTA && !tecAberto, NULL);
+  if (fluxo00) {
+    perfis_ui_veu_fluxo00(anim);
+  } else if (veuP > 0.004f) {
     unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
     perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, anim * veuP);
   }

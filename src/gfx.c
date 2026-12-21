@@ -1486,6 +1486,18 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
   "  }\n"
   "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  // Cinema do Fluxo00. A imagem e os dois veus entram juntos em alfa
+  // sobre o fundo vivo. A borda superior nunca cobre a cor de cada perfil.
+  "  if (uPar.y < 0.0) {\n"
+  "    float fade = clamp(vUv.y / -uPar.y, 0.0, 1.0);\n"
+  "    float esq = uCor.r * max(1.0 - vUv.x / 0.55, 0.0);\n"
+  "    float dir = uCor.g * max((vUv.x - 0.55) / 0.45, 0.0);\n"
+  "    float base = uCor.b * max((vUv.y - 0.25) / 0.75, 0.0);\n"
+  "    c = mix(c, vec3(16.0, 12.0, 11.0) / 255.0, esq + dir);\n"
+  "    c = mix(c, vec3(10.0, 9.0, 12.0) / 255.0, base);\n"
+  "    gl_FragColor = nv_dither(c, uCor.a * m * dentro * fade);\n"
+  "    return;\n"
+  "  }\n"
   "  float ge = smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
   "  float gb = smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
   "  c *= 1.0 - clamp(ge + gb - ge * gb, 0.0, 1.0);\n"
@@ -3658,7 +3670,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
         opaco = 1;
       }
     }
-    if (modo == GFX_VITRINE && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
+    if (modo == GFX_VITRINE && pary >= 0.0f && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
         raio <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f &&
         progs[GFX_VITRINE_DIN].din >= 0 && !((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull)) {
       float rx = r.x, ry = r.y, rw = r.w, rh = r.h;   // r ja em coordenadas de tela

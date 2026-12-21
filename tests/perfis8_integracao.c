@@ -102,8 +102,7 @@ static void quadroComHome(unsigned ms) {
   perfilsel_atualizar((float)ms / 1000.0f, agora);
   perfilsel_desenhar(agora);
   if (perfilsel_em_transicao_home()) {
-    float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
-    float homeVis = anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
+    float homeVis = perfilsel_opacidade_home();
     if (homeVis > 0.002f) {
       gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
                       1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
@@ -321,6 +320,155 @@ static void semear8Perfis(void) {
   perfilsel_iniciar();
 }
 
+static void lembrarTerceiroPerfil(int quantidade, const int *pins) {
+  perfis_esquecer();
+  assert(dados_gravar("perfil.txt", "3\n"));
+  perfis_carregar_ativo();
+  perfis_lembrar_ultimo_configurar(1);
+  perfis_teste_definir(NOMES8, pins, quantidade, 3);
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+  perfilsel_iniciar_arranque();
+}
+
+static void verificarArranqueAutomatico(void) {
+  int comPin[CONTA_PERFIL_MAX];
+  memcpy(comPin, PINS8, sizeof comPin);
+  comPin[2] = 1;
+  SDL_Event direita = { .type = SDL_KEYDOWN };
+  direita.key.keysym.sym = SDLK_RIGHT;
+
+  // O relógio da cena precisa avançar mesmo com a dispensa ainda válida.
+  // Na fila parcial, a entrada não pode ativar a geometria de oito perfis.
+  for (int n = 4; n <= 8; n += 4) {
+    lembrarTerceiroPerfil(n, PINS8);
+    assert(perfis_arranque_automatico_pronto());
+    float anterior = 0.0f;
+    for (int i = 1; i <= 135; i++) {
+      perfilsel_atualizar(0.020f, agora + 20u * i);
+      if (i == 40) perfilsel_evento(&direita);
+      int slot, preview, entrando;
+      float cinema, h;
+      perfilsel_teste_p8_estado(&slot, NULL, &preview, &cinema, &entrando, &h, NULL);
+      assert(perfilsel_teste_p8_ativo() == (n == 8));
+      assert(slot == 2 && perfis_ativo() == 3 && entrando);
+      assert(preview == -1 && cinema == 0.0f);
+      assert(h >= anterior && h <= 1.0f && perfilsel_opacidade_home() == h);
+      if (i <= 82) assert(h == 0.0f);
+      if (i == 100) assert(h > 0.30f && h < 0.32f);
+      if (i < 130) assert(!perfilsel_concluido() && perfilsel_em_transicao_home());
+      else assert(h == 1.0f && perfilsel_concluido() && !perfilsel_em_transicao_home());
+      anterior = h;
+    }
+  }
+
+  // Sincronização tardia e foco movido não podem trocar o perfil lembrado.
+  lembrarTerceiroPerfil(8, PINS8);
+  perfilsel_lote4_teste_rede(SYNC_RODANDO, 1);
+  perfilsel_atualizar(0.02f, agora);
+  perfilsel_evento(&direita);
+  int slot;
+  perfilsel_teste_p8_estado(&slot, NULL, NULL, NULL, NULL, NULL, NULL);
+  assert(slot == 3 && !perfilsel_concluido() && !perfilsel_em_transicao_home());
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+  for (int i = 1; i <= 100; i++) perfilsel_atualizar(0.02f, agora + 20u * i);
+  perfilsel_teste_p8_estado(&slot, NULL, NULL, NULL, NULL, NULL, NULL);
+  assert(slot == 2 && perfilsel_em_transicao_home() && perfilsel_opacidade_home() > 0.0f);
+  perfis_teste_definir(NOMES8, comPin, 8, 3);
+  assert(perfilsel_opacidade_home() == 0.0f);
+  perfilsel_atualizar(0.02f, agora + 2020u);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home() && perfis_precisa_escolher());
+
+  lembrarTerceiroPerfil(4, PINS8);
+  perfilsel_atualizar(0.02f, agora);
+  perfis_teste_definir(NOMES8, PINS8, 4, 1);
+  perfilsel_atualizar(0.02f, agora + 20u);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home());
+  lembrarTerceiroPerfil(8, PINS8);
+  perfilsel_atualizar(0.02f, agora);
+  perfis_esquecer();
+  perfilsel_lote4_teste_rede(SYNC_PARADO, 0);
+  perfilsel_atualizar(0.02f, agora + 20u);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home());
+
+  // PIN desde o início, opt-out e troca pelo menu deixam a escolha na tela.
+  lembrarTerceiroPerfil(8, comPin);
+  perfilsel_atualizar(0.02f, agora);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home());
+  lembrarTerceiroPerfil(8, PINS8);
+  perfis_lembrar_ultimo_configurar(0);
+  perfilsel_atualizar(0.02f, agora);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home());
+  perfis_lembrar_ultimo_configurar(1);
+  perfilsel_iniciar();
+  perfilsel_atualizar(0.02f, agora);
+  assert(!perfilsel_concluido() && !perfilsel_em_transicao_home());
+
+  anim_politica_reduzida = 1;
+  perfilsel_iniciar_arranque();
+  perfilsel_atualizar(0.02f, agora);
+  assert(perfilsel_concluido() && !perfilsel_em_transicao_home() && perfilsel_opacidade_home() == 1.0f);
+  anim_politica_reduzida = 0;
+  perfis_lembrar_ultimo_configurar(0);
+  perfis_esquecer();
+  puts("ok  arranque automático, sync, PIN, identidade e movimento reduzido");
+}
+
+static void verificarReaberturaDoSeletor(void) {
+  // O primeiro quadro de 8/8 deve ser o mesmo da abertura a frio, mesmo
+  // se a textura do véu anterior acabou de ser atualizada (menos de 50 ms).
+  unsigned char inicio[4], anterior[4], retorno[4];
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+  perfis_teste_definir(NOMES8, PINS8, 8, 1);
+  p8_veu_liberar();
+  perfilsel_iniciar();
+  quadro(16u);
+  lerPixel(960, 540, inicio);
+  for (int n = 4; n <= 8; n += 4) {
+    perfis_teste_definir(NOMES8, PINS8, n, 1);
+    perfilsel_iniciar();
+    assentar(20, 50u);
+    lerPixel(960, 540, anterior);
+    assert(anterior[2] > inicio[2] + 8);
+    perfis_teste_definir(NOMES8, PINS8, 8, 1);
+    perfilsel_iniciar();
+    quadro(16u);
+    assert(perfilsel_teste_p8_ativo());
+    lerPixel(960, 540, retorno);
+    for (int c = 0; c < 3; c++)
+      assert(abs((int)retorno[c] - inicio[c]) <= 2);
+  }
+  perfis_esquecer();
+  puts("ok  reabertura de oito perfis sem quadro residual do véu");
+}
+
+static void verificarTransicaoManual(void) {
+  SDL_Event confirmar = { .type = SDL_KEYDOWN };
+  confirmar.key.keysym.sym = SDLK_RETURN;
+  for (int n = 4; n <= 8; n += 4) {
+    perfis_esquecer();
+    perfis_teste_definir(NOMES8, PINS8, n, 1);
+    perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+    perfilsel_iniciar();
+    // Na fila parcial, simular OK já no primeiro quadro.
+    if (n == 8)
+      for (int i = 1; i <= 80; i++) perfilsel_atualizar(0.05f, agora + 50u * i);
+    perfilsel_evento(&confirmar);
+    assert(perfilsel_concluido() && perfilsel_em_transicao_home());
+    // A espera pode durar mais que os 940 ms da animação. Não consumir
+    // o fade da Home enquanto o catálogo ainda está sendo preparado.
+    perfilsel_preparar(1, agora + 4000u);
+    for (int i = 1; i <= 30; i++) perfilsel_atualizar(0.05f, agora + 4000u + 50u * i);
+    assert(perfilsel_transicao_home() == 0.0f && perfilsel_em_transicao_home());
+    perfilsel_preparar(0, agora + 5500u);
+    for (int i = 1; i <= 10; i++) perfilsel_atualizar(0.05f, agora + 5500u + 50u * i);
+    assert(perfilsel_opacidade_home() > 0.0f && perfilsel_opacidade_home() < 1.0f);
+    for (int i = 11; i <= 20; i++) perfilsel_atualizar(0.05f, agora + 5500u + 50u * i);
+    assert(perfilsel_concluido() && !perfilsel_em_transicao_home() && perfilsel_opacidade_home() == 1.0f);
+  }
+  perfis_esquecer();
+  puts("ok  transição manual com quatro e oito perfis após preparar a Home");
+}
+
 int main(int argc, char **argv) {
   assert(argc >= 2 && argv[1] && argv[1][0]);
   saidaDir = argv[1];
@@ -343,6 +491,9 @@ int main(int argc, char **argv) {
 
   assert(layout_tv_ativo() == 1);
   verificarContrasteSwatchesWcag();
+  verificarArranqueAutomatico();
+  verificarTransicaoManual();
+  verificarReaberturaDoSeletor();
 
   int nBg = snprintf(backdropCaminho, sizeof backdropCaminho, "%s/p8-cinema-bg.png", dados_dir());
   assert(nBg > 0 && nBg < (int)sizeof backdropCaminho);
@@ -391,6 +542,8 @@ int main(int argc, char **argv) {
       unsigned char p629[4], p630[4];
       lerPixel(xs[k], 629, p629);
       lerPixel(xs[k], 630, p630);
+      // A continuidade nao pode ser obtida pintando uma faixa opaca da cor base.
+      assert(p629[2] > ((NV_C_P8_VEIL_BASE >> 8) & 255u) + 3u);
       for (int c = 0; c < 3; c++) {
         int d = (int)p629[c] - (int)p630[c];
         if (d < 0) d = -d;
@@ -471,8 +624,25 @@ int main(int argc, char **argv) {
   perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
   assert(perfilsel_concluido() == 1 && entering == 1 && perfilsel_em_transicao_home() == 1);
   assert(preview == -1 && cinema <= 0.001f);
+  // O primeiro avatar permanece na coluna durante a espera. Se a fila
+  // virasse uma tela de um só avatar, piscaria ao liberar a Home.
+  {
+    unsigned char antes[4], espera[4], saida[4];
+    lerPixel(202, 457, antes);
+    perfilsel_preparar(1, agora);
+    quadro(16u);
+    lerPixel(202, 457, espera);
+    perfilsel_preparar(0, agora);
+    quadroComHome(16u);
+    lerPixel(202, 457, saida);
+    assert(antes[0] > 180);
+    for (int c = 0; c < 3; ++c) {
+      assert(abs((int)espera[c] - antes[c]) <= 5);
+      assert(abs((int)saida[c] - espera[c]) <= 5);
+    }
+  }
   // Avanca ate h ~ 0.50 (470 ms de 940 ms)
-  for (int i = 0; i < 29; i++) quadroComHome(16u);
+  for (int i = 1; i < 29; i++) quadroComHome(16u);
   perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
   assert(entering == 1 && perfilsel_em_transicao_home() == 1);
   assert(home >= 0.35f && home <= 0.65f);
@@ -526,6 +696,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN);
   assentar(20, 20u);
   assert(perfisedit_aberto() == 1 && perfisedit_teste_camada() == 0);
+  assert(!perfisedit_em_studio());
   tecla(SDLK_RETURN); // PEX_ACAO (foco 0 = Renomear)
   assentar(15, 20u);
   assert(perfisedit_teste_camada() == 1 && perfisedit_foco() == 0);
@@ -534,6 +705,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); // PEX_AVATAR = 7
   assentar(35, 20u);
   assert(perfisedit_teste_camada() == 7 && avatar_studio_aberto() == 1);
+  assert(perfisedit_em_studio());
   salvarPng("08-studio-padrao.png");
 
   // =========================================================================
@@ -827,7 +999,7 @@ int main(int argc, char **argv) {
   perfisedit_fechar();
   avatar_store_liberar();
   p8_veu_liberar();
-  fluxo00_shot_fechar(shot);
+  fluxo00_shot_encerrar(shot);
   puts("perfis8_integracao: 10/10 capturas e invariantes PASS");
   return 0;
 }

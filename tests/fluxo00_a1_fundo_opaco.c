@@ -8,6 +8,7 @@
 //       * login_fundo_spec_desenhar (Comecar/Perfis)
 //   - Reuso multi-quadro sem rebake (gfx_snap_geracao constante, 0 GFX_VINHETA)
 //   - Troca de arte (login_soltar + login_recursos) e teardown/recriacao do FBO
+//   - Fundo gerado na TV: troca de tom invalida o cache, troca do JPEG nao altera o quadro
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -250,7 +251,7 @@ int main(int argc, char **argv) {
   LoginTeste estado = estadoLoginBase();
   login_teste_estado(&estado);
 
-  /* 1) MODO 1: SEM BOOT (arte estatica login-veus.jpg) - entrada animada + assentado (Vidro ON e OFF) */
+  /* 1) SEM BOOT: veu parado na TV, login-veus.jpg nos demais layouts. */
   login_iniciar();
   for (int i = 0; i < 8; i++) passoLogin(1.0f / 60.0f); /* ~133 ms: cartao em entrada animada */
   {
@@ -329,6 +330,30 @@ int main(int argc, char **argv) {
     assert(d.maxDiff <= 1);
     assert(gerApos1 == gerAntes + 1 && gerApos2 == gerApos1);
     assert(corOn == 0.0 && vinOn == 0.0 && snapOn >= 0.99 && snapOn <= 1.01);
+
+    if (layout_tv_ativo()) {
+      /* onBuf guarda o azul padrao. Cada novo tom exige uma captura,
+         reutilizada nos quadros seguintes, sem perder o azul na volta. */
+      const int tons[] = {BOOT_VEU_VIOLETA, BOOT_VEU_TURQUESA, BOOT_VEU_AZUL};
+      for (size_t i = 0; i < sizeof tons / sizeof tons[0]; ++i) {
+        unsigned ger = gfx_snap_geracao();
+        fluxo00_shot_quadro(shot, relogio);
+        login_fundo_tom(1.0f, (float)tons[i]);
+        assert(gfx_snap_geracao() == ger + 1);
+        lerQuadroRgba(offBuf);
+        /* deltaBuf ainda guarda o quadro do tom anterior. */
+        if (i > 0) assert(compararQuadros(deltaBuf, offBuf, NULL).diffPx > 100000);
+        fluxo00_shot_quadro(shot, relogio);
+        login_fundo_tom(1.0f, (float)tons[i]);
+        assert(gfx_snap_geracao() == ger + 1);
+        lerQuadroRgba(deltaBuf);
+        assert(compararQuadros(offBuf, deltaBuf, NULL).diffPx == 0);
+        DiffStats tom = compararQuadros(onBuf, offBuf, NULL);
+        printf("[A1] fundo-tom=%d vs azul: maxDiff=%d diffPx=%zu\n", tons[i], tom.maxDiff, tom.diffPx);
+        if (tons[i] == BOOT_VEU_AZUL) assert(tom.diffPx == 0);
+        else assert(tom.maxDiff >= 10 && tom.diffPx > 100000);
+      }
+    }
   }
 
   /* Teardown / recriacao do snapshot FBO */
@@ -365,12 +390,14 @@ int main(int argc, char **argv) {
     login_recursos(altDir);
     verificarPar("m1-troca-arte", "04-m1-troca-arte", offBuf, onBuf, deltaBuf, 1);
     DiffStats dTroca = compararQuadros(antesTrocaBuf, onBuf, NULL);
-    printf("[A1] %-28s diffVsAnterior: maxDiff=%d diffPx=%zu\n", "m1-troca-arte-mudou", dTroca.maxDiff, dTroca.diffPx);
-    assert(dTroca.maxDiff >= 10 && dTroca.diffPx > 100000);
+    printf("[A1] %-28s diffVsAnterior: maxDiff=%d diffPx=%zu\n", "m1-troca-arte", dTroca.maxDiff, dTroca.diffPx);
+    if (layout_tv_ativo()) assert(dTroca.diffPx == 0);
+    else assert(dTroca.maxDiff >= 10 && dTroca.diffPx > 100000);
 
     login_soltar();
     login_recursos(pastaArte);
     verificarPar("m1-troca-arte-volta", NULL, offBuf, onBuf, deltaBuf, 1);
+    assert(compararQuadros(antesTrocaBuf, onBuf, NULL).diffPx == 0);
   }
 
   /* 2) MODO 2: BOOT REDUZIDO */
@@ -473,8 +500,7 @@ int main(int argc, char **argv) {
   unsetenv("NUVIO_OPT_OFF");
   login_soltar();
   gfx_snap_encerrar();
-  fluxo00_shot_fechar(shot);
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   puts("fluxo00_a1_fundo_opaco: ok");
   return 0;
 }

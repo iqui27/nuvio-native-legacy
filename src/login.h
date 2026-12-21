@@ -10,8 +10,8 @@
 #include "sessao.h"
 #include "gfx.h"
 
-// Pasta da arte. O login [spec] desenha art/marcas/login-veus.jpg em repouso; o arquivo
-// art/marcas/login-fundo.jpg so serve a login_fundo_desenhar (perfilsel.c).
+// Pasta da arte. Na TV o véu de reserva é gerado pelo mesmo renderizador dos perfis.
+// O JPEG de login continua disponível nos demais layouts e no fundo legado.
 void login_recursos(const char *dirArte);
 // Desenha o fundo das listras na tela inteira (carrega no primeiro uso).
 // 0 quando o arquivo nao existe; quem chama desenha o proprio fundo.
@@ -25,7 +25,10 @@ void login_soltar(void);
 // (sombra, backdrop desfocado, $glass-modal ou $glass-solid no fallback, fio
 // $glass-divider). `raio` em px.
 void login_fundo_spec_desenhar(float alfa);
+void login_fundo_tom(float alfa, float tom);
 void login_logo_desenhar(float alfa);
+// A mesma arte com o enquadramento do Pencil durante a entrada dos perfis.
+void login_logo_desenhar_em(GfxRect r, float alfa);
 void login_vidro_desenhar(GfxRect r, float raio, float alfa, float sombra);
 void login_boot_iniciar(void);
 void login_iniciar(void);

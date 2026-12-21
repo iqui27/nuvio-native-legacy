@@ -21,6 +21,7 @@
 // catalogo.c pede identidade e pasta gravavel para o cache em disco. Aqui nada
 // e gravado: o catalogo entra por cat_definir_tudo, em memoria.
 int ajustes_idioma_ingles(void) { return 0; }
+int ajustes_cw_concluido(void) { return 90; }
 int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }

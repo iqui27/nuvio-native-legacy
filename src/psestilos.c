@@ -79,8 +79,8 @@ static void graoGarantir(void) {
   }
   glGenTextures(1, &graoTex);
   glBindTexture(GL_TEXTURE_2D, graoTex);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 640, 360, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -122,8 +122,13 @@ void psestilos_atualizar(float dt, const PSCena *c, int modo) {
   int anda = !c->reduzida && !c->parado;
   if (anda) tempo += dt;
   if (c->reduzida) tempo = 0.0f;
-  graoDx = anda ? aleat() * 120.0f : 0.0f;
-  graoDy = anda ? aleat() * 68.0f : 0.0f;
+  if (modo == PS_FUNDO_PROJETOR) {
+    // Deriva de ate 15 px em torno do centro da margem extra. Pausa congela
+    // a fase atual, movimento reduzido mantem o grao centralizado.
+    const float volta = 6.2831853f;
+    graoDx = 60.0f + 15.0f * sinf(tempo * (volta / 72.0f));
+    graoDy = 34.0f + 15.0f * sinf(tempo * (volta / 96.0f));
+  }
   if (modo == PS_FUNDO_FILMES) {
     // Foco mudou de pessoa (ou o mural chegou e a parede estava vazia): a
     // parede atual vira a anterior e sai num cross-fade.
@@ -184,17 +189,20 @@ static void parDesenhar(const ParSet *s, float alfa) {
   for (col = 0; col < PAR_COLS; col++) {
     int dir = col % 2 ? 1 : -1;
     float vel = 20.0f + (float)(col % 3) * 8.0f;
-    float off = fmodf(tempo * vel * (float)dir, passoY);
+    // A origem da coluna muda de linha ao completar um passo. Compensar
+    // tambem o indice para o cartaz nao trocar de filme no meio da tela.
+    float desloc = tempo * vel * (float)dir;
+    int linhas = (int)floorf(desloc / passoY);
+    float off = desloc - (float)linhas * passoY;
     float x = NV_TELA_W * 0.5f + ((float)col - PAR_COLS * 0.5f) * (PAR_CW + PAR_GAP);
     float dist = fabsf((float)col - (PAR_COLS - 1) * 0.5f) / ((PAR_COLS - 1) * 0.5f);
     // As colunas das pontas apagam AQUI (0,95 no meio, 0,30 na borda), e nao
     // mais por dois veus radiais de 1400x2200 por cima: na C9 a tela ficava em
     // 34 fps e, sem esses dois quads, em 60 (medido peca por peca, 05/10/2026).
     float a = (0.95f - dist * dist * 0.65f) * alfa;
-    if (off < 0.0f) off += passoY;
     for (k = -3; k < 3; k++) {
       float y = NV_TELA_H * 0.5f + (float)k * passoY + off - passoY * 0.5f;
-      int idx = ((col * 3 + k + 30) % s->n + s->n) % s->n;
+      int idx = ((col * 3 + k + 30 - linhas) % s->n + s->n) % s->n;
       GLuint t = s->tex[idx];
       // Corte grosso: o cartao girado que nem encosta na tela nao vai a GPU.
       float cx = x + PAR_CW * 0.5f - NV_TELA_W * 0.5f, cy = y + PAR_CH * 0.5f - NV_TELA_H * 0.5f;

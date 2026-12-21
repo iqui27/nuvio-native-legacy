@@ -51,6 +51,7 @@ void ling_conta_legenda2(const char *v) { (void)v; }
 void ling_conta_audio(const char *v) { (void)v; }
 int  perfis_ativo(void) { return 1; }
 
+static float aspectoTeste;
 int main(void) {
   static CatItem it[4];
   static CatFileira fs[1];
@@ -96,9 +97,19 @@ int main(void) {
     return 1;
   }
   puts("ok  fundo pelo id: a arte do atual sobrevive ao pedido do anterior");
+  // Mesma URL nos dois campos: a geometria da imagem decide o recorte.
+  CatItem compartilhada = { .poster = "capa.jpg", .backdrop = "capa.jpg" };
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  aspectoTeste = 2.0f / 3.0f;
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  aspectoTeste = 16.0f / 9.0f;
+  assert(!heroUsaPoster(&compartilhada, "capa.jpg"));
+  assert(!heroUsaPoster(&compartilhada, "outra.jpg"));
+  compartilhada.backdrop[0] = 0;
+  assert(heroUsaPoster(&compartilhada, "capa.jpg"));
   puts("heroidentidade: tudo ok");
   return 0;
 }
 
 // Sem textura nesta fixture de identidade.
-float tex_aspecto(const char *url) { (void)url; return 0.0f; }
+float tex_aspecto(const char *url) { (void)url; return aspectoTeste; }

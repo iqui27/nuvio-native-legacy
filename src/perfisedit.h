@@ -22,9 +22,12 @@
 #define NV_PERFISEDIT_H
 #include <SDL2/SDL.h>
 
-// `adicionar` 1 = abre ja no fluxo de adicionar (o cartao "+"); 0 = na lista.
-void perfisedit_abrir(int adicionar);
+// Sem opções abre a lista do Fluxo07. Adicionar abre diretamente o formulário.
+// Só o seletor de TV do Fluxo00 pede a lista vertical e o teclado de seis colunas.
+enum { PERFISEDIT_ADICIONAR = 1, PERFISEDIT_FLUXO00 = 2 };
+void perfisedit_abrir(int opcoes);
 int  perfisedit_aberto(void);
+int  perfisedit_em_studio(void);
 void perfisedit_fechar(void);
 void perfisedit_evento(const SDL_Event *e);
 void perfisedit_atualizar(float dt, Uint32 agora);
@@ -33,11 +36,12 @@ void perfisedit_desenhar(Uint32 agora);
 int  perfisedit_foco(void);
 
 // T11 compartilha a única fileira de G-08 com o seletor durante a troca.
-// x é a borda esquerda do primeiro disco sem ampliação.
+// x é a borda esquerda do primeiro disco sem ampliação; y, o centro da fileira.
 typedef struct {
   float x, diametro, vao;
   float fileira, titulo, selos;
   int reduzida;
+  float y;
 } PerfisGrade;
 int perfisedit_na_grade(void);
 void perfisedit_suspender_ponteiro_grade(int suspender);

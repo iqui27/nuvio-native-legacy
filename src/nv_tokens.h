@@ -249,6 +249,8 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_EO_TEXT_DIM                0xFFFFFF80u  // $eo-text-dim
 #define NV_C_EO_TEXT_MUTED              0xD2CBD9FFu  // $eo-text-muted
 #define NV_C_EO_TRAIL_AHEAD             0xFFFFFF59u  // $eo-trail-ahead
+#define NV_C_FLOW00_FOCUS_A             0x525467FFu  // $flow00-focus-a
+#define NV_C_FLOW00_FOCUS_B             0x313341FFu  // $flow00-focus-b
 #define NV_C_FLOW00_HERO_SCRIM_35       0x0808095Au  // $flow00-hero-scrim-35
 #define NV_C_FLOW00_HERO_SCRIM_65       0x080809A6u  // $flow00-hero-scrim-65
 #define NV_C_FLOW00_HERO_SCRIM_70       0x080809B0u  // $flow00-hero-scrim-70
@@ -259,6 +261,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_FLOW00_MINI_HOME_SCRIM     0x0B0B0CE6u  // $flow00-mini-home-scrim
 #define NV_C_FLOW00_PHOTO_FIXTURE_DARK  0x262A33FFu  // $flow00-photo-fixture-dark
 #define NV_C_FLOW00_PHOTO_FIXTURE_LIGHT 0x5B6478FFu  // $flow00-photo-fixture-light
+#define NV_C_FLOW00_PIN_MODAL           0x1B1C26F5u  // $flow00-pin-modal
 #define NV_C_FLOW00_PREVIEW_SCRIM       0x0B0B0CC7u  // $flow00-preview-scrim
 #define NV_C_FLOW00_PROGRESS_TRACK      0xFFFFFF40u  // $flow00-progress-track
 #define NV_C_FLOW00_SHADOW              0x0000005Cu  // $flow00-shadow

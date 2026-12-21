@@ -598,12 +598,7 @@ int main(void) {
   assert(teclado_teste_colunas() == 6 && teclado_teste_glifo() == 'a');
   teclado_fechar_imediato();
   perfiseditFecharRegressao(shot);
-  tex_encerrar();
-  txt_encerrar();
-  gfx_encerrar();
-  fluxo00_shot_fechar(shot);
-  IMG_Quit();
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   puts("teclado_fluxo00: ok");
   return 0;
 }

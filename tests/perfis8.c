@@ -340,6 +340,8 @@ static void test_automatic_and_reduced(void) {
     p8_enter(&s);
     p8_tick(&s, in, 1.0f / 60.0f);
     assert(nearf(s.landing, 1.0f, 1e-6f));
+    for (int c = 0; c < 3; ++c)
+        assert(nearf(s.rgb[c], tok_ch(NV_C_P8_VEIL_PAL_4, c), 1e-4f));
     assert(nearf(p8_home(&s), 1.0f, 1e-6f));
     (void)p8_logo(&s, &op);
     assert(nearf(op, 0.0f, 1e-5f));
@@ -734,6 +736,8 @@ int main(void) {
     {
         unsigned char *mid = lastPixels + (90 * 320 + 160) * 4;
         assert(mid[2] > 60u);
+        // A máscara radial mantém a luz azul atrás da marca sem estourar o centro.
+        assert(mid[2] < 150u && mid[2] > mid[1] && mid[1] > mid[0]);
     }
 
     /* 4. Reduced mode stays static after initial render, updates on profile change. */

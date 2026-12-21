@@ -7,6 +7,7 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#include "fluxo00_ui.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "sistexto.h"
@@ -2405,9 +2406,12 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
     cursor = txt_linha_bruta(corpo, prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
   }
   float desloc = fmaxf(0.0f, cursor - livre + NV_SP_IN_BADGE + NV_FOCUS_RING_W);
-  teSpecCor(campo, raio, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_KEY, a);
-  teSpecAro(campo, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
-  if (foco) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a);
+  if (foco && fluxo00_padrao(ar, ag, ab)) fluxo00_campo(campo, raio, a);
+  else {
+    teSpecCor(campo, raio, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_KEY, a);
+    teSpecAro(campo, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+    if (foco) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a);
+  }
   if (aberto && ponteiro_ativo() && campoFocavel())
     ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
   if (mostrarConta)
@@ -2535,12 +2539,14 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
     txt_linha_bruta(est, rotulo, GFX_TOK_BYTES(tinta), 255) :
     txt_linha_corta(est, rotulo, GFX_TOK_BYTES(tinta), 255, r.w - 2 * NV_SP_IN_BADGE - marca);
   if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarTecla, NULL, f, c);
-  teSpecCor(r, NV_R_TILE, foco ? NV_C_OSK_FOCUS_PAPER : ligado ? NV_C_GLASS_SEG_ON : base, a);
-  if (foco) {
+  int papel = foco && fluxo00_padrao(ar, ag, ab);
+  if (papel) fluxo00_papel(r, NV_R_TILE, a);
+  else teSpecCor(r, NV_R_TILE, foco ? NV_C_OSK_FOCUS_PAPER : ligado ? NV_C_GLASS_SEG_ON : base, a);
+  if (foco && !papel) {
     float margem = NV_BORDER_FLOW00_EMPHASIS * 0.5f;
     GfxRect aro = { r.x - margem, r.y - margem, r.w + 2 * margem, r.h + 2 * margem };
     gfx_anel(aro, (NV_R_TILE + margem) / aro.h, NV_BORDER_FLOW00_EMPHASIS, ar, ag, ab, a);
-  } else if (ligado) {
+  } else if (!foco && ligado) {
     teSpecAro(r, NV_R_TILE, NV_BORDER_FLOW00_FIELD, NV_C_GLASS_FG_55, a);
   }
   const char *icone = perfilNome && f == nFileiras - 1 ? c == 0 ? "aj_delete" : c == 2 ? "aj_check" : NULL : NULL;
@@ -2607,7 +2613,8 @@ static void teSpecDesenhar(void) {
   gfx_rect(sombra, 0, GFX_SOMBRA, 1.0f, 2 * blur, 0, (raio + blur) / sombra.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
   if (comFuroLocal) gfx_furo_limpar();
-  if (perfilNome) perfis_ui_painel(p, a);
+  if (perfilNome && layout_tv_ativo() && ajustes_vidro()) perfis_ui_modal_fluxo00(p, a);
+  else if (perfilNome) perfis_ui_painel(p, a);
   else {
     if (opacoA4)
       gfx_cor_painel(p, raio / p.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),

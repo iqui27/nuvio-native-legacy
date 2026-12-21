@@ -19,7 +19,9 @@ void boot_pular(void);
 int boot_ativo(void);
 int boot_painel_liberado(void);
 GfxRect boot_logo(GfxRect canto, float *alfa);
-int boot_desenhar(float alfa);
+// Índices da paleta de perfis. Valores intermediários animam a troca de passo.
+enum { BOOT_VEU_TURQUESA = 1, BOOT_VEU_VIOLETA, BOOT_VEU_AZUL };
+int boot_desenhar(float alfa, float tom);
 void boot_soltar(void);
 void boot_fundo_info(BootFundoInfo *out);
 

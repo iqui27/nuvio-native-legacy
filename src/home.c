@@ -5,6 +5,7 @@
 #include "home.h"
 #include "sensefileira.h"
 #include "homeluz.h"
+#include "fluxo00_ui.h"
 #include "homeassistiu.h"
 #include "buscanorm.h"
 #include "menu.h"
@@ -1151,6 +1152,19 @@ static float empurraHero(void) {
     default:                   return empurraHeroModerna();
   }
 }
+// Fluxo00, FJsqp / CQCiN / XHNnE. O primeiro cartão ainda pertence ao
+// destaque. Na fileira seguinte vale a âncora normal da Home. O deslocamento
+// usa a mesma mola da página, inclusive na volta com Back.
+static int retomadaInicialTV(void) {
+  return nFileiras > 0 && fileiras[0].tipo == FILEIRA_CONTINUE &&
+         layoutHome() == HOME_LAYOUT_MODERNA && layout_tv_ativo() && !m6_ativo() &&
+         ajustes_hero_ligado() && ajustes_hero_cheio();
+}
+#define HOME_CW_FOCO 0.08f   // 419 × 236 para 453 × 255 nas pranchas de retomada.
+static int destaqueRetomadaTV(void) {
+  return (focoHero || foco.fileira == 0 || scrollY < 0.0f) && retomadaInicialTV();
+}
+
 // Rolagem em que o destaque da Dinamica esta TODO na tela: y do topo dele.
 // Segue a mola das fileiras (scrollY) — um so relogio para o gesto inteiro.
 static float dinHeroY(void) {
@@ -1556,6 +1570,14 @@ int home_proximo_desfocar(const CatItem *ci, const char *arte) {
 // A arte de tela anda DENTRO do retangulo pelo shader, com as rampas paradas;
 // o poster (que nao preenche o retangulo) anda o rect inteiro, e quem chama
 // recorta em r.
+// Um catálogo pode repetir o fundo 16:9 como capa de reserva. Conter a
+// imagem em 42% do destaque só faz sentido se ela for mesmo um pôster.
+// Antes de a textura chegar, mantenha a reserva conservadora.
+static int heroUsaPoster(const CatItem *item, const char *path) {
+  if (!item || !path || !path[0] || !item->poster[0] || strcmp(path, item->poster)) return 0;
+  return strcmp(path, item->backdrop) || tex_aspecto(path) <= 1.0f;
+}
+
 static int desenhaArteHero(GfxRect r, GfxModo modo, const CatItem *item,
                            const char *path, float alpha, float desl) {
   int ehPoster = 0;
@@ -1572,8 +1594,7 @@ static int desenhaArteHero(GfxRect r, GfxModo modo, const CatItem *item,
   const char *arte = (path && path[0]) ? path
                    : item ? arteDoItem(item, &ehPoster) : NULL;
   GLuint tex;
-  if (item && path && path[0] && item->poster[0] && !strcmp(path, item->poster))
-    ehPoster = 1;
+  if (heroUsaPoster(item, path)) ehPoster = 1;
   if (!arte || !arte[0]) return 0;
   if (alpha <= 0.004f) return 1;   // invisivel: nem o quad de tela cheia
   tex = tex_obter_hero(arte);
@@ -1621,8 +1642,7 @@ static int heroArtePlana(const CatItem *item, const char *path, float *asp) {
   int ehPoster = 0;
   const char *arte = (path && path[0]) ? path
                    : item ? arteDoItem(item, &ehPoster) : NULL;
-  if (item && path && path[0] && item->poster[0] && !strcmp(path, item->poster))
-    ehPoster = 1;
+  if (heroUsaPoster(item, path)) ehPoster = 1;
   if (!arte || !arte[0] || ehPoster) return 0;
   if (home_proximo_desfocar(item, arte)) return 0;   // camadas usa a textura nitida
   *asp = tex_aspecto(arte);
@@ -2278,6 +2298,12 @@ static float alturaFil(int r) {
 // existe. Sem somar o rotulo aqui, a fileira seguinte sobe por cima do texto —
 // foi o mesmo defeito que o titulo de fileira ja tinha tido sobre os cards.
 // A Linha do tempo leva a faixa dos anos; o Palco, o nome do titulo do centro.
+static float recuoRetomadaTV(void) {
+  // O tamanho dos cartões é configurável. Em tamanho grande a fileira sobe
+  // só o necessário para manter a base do cartão focado dentro da área segura.
+  float base = ANC(NV_SHELF_TOP) + HOME_CAB_H + alturaFil(0) * (1.0f + HOME_CW_FOCO);
+  return anim_clamp(NV_TELA_H - NV_SP_TV_SAFE - base, 0.0f, ANC(712.0f - NV_SHELF_TOP));
+}
 static float extraTipo(TipoFileira t) {
   return t == FILEIRA_LINHA_TEMPO ? NV_TEMPO_FAIXA_H : t == FILEIRA_PALCO ? 70.0f
        : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H
@@ -2295,6 +2321,8 @@ static float alturaTotalFil(int r) {
     }
     return h + m6VaoFil(r);
   }
+  if (r == 0 && retomadaInicialTV())
+    return alturaFil(r) * (1.0f + HOME_CW_FOCO) + NV_SP_BLOCKS;
   int rotulo = temRotulo(fileiras[r].tipo) ||
     (fileiras[r].tipo == FILEIRA_CATALOGOS && fileiras[r].estiloCol == FILEIRA_REDONDA);
   return alturaFil(r) + (rotulo && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
@@ -5260,6 +5288,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // espaco dela duas vezes e deixava so uma faixa da fileira focada visivel.
       alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
     const float soma = alvoY;
+    if (r == 0 && retomadaInicialTV()) alvoY -= recuoRetomadaTV();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemCentrada(r, alvoY);
     // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
@@ -5956,6 +5985,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                               ? artehero_logo_sessao(ci)
                               : artehero_logo_sessao_observar(ci)) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
+  if (destaqueRetomadaTV())
+    maxWLogo = fminf(maxWLogo, 420.0f * ajustes_hero_escala_logo());
   // Durante a promoção para o hero, entregar a textura menor já pronta evita
   // um quadro vazio; o cache continua reprocessando para o teto final.
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
@@ -7380,6 +7411,13 @@ static void desenhaHero(Uint32 agora, float saida) {
   // each layout's bottom boundary; use the measured copy for the action Y.
   float empurra = scrollY < 0.0f ? -scrollY : 0.0f;
   float empurraMax = lay == HOME_LAYOUT_MODERNA ? empurraHero() : ANC(NV_HOME_HERO_EMPURRA);
+  int retomada = destaqueRetomadaTV();
+  if (retomada) {
+    empurraMax = fmaxf(1.0f, recuoRetomadaTV());
+    btnH = 56.0f;
+    logoH = 150.0f;
+    sinW = 560.0f;
+  }
   float aBotao = anim_clamp(empurra / empurraMax, 0.0f, 1.0f);
   float base = heroBaseCopia(lay, r, empurra, descidaCopy);
   // Padrao e Dinamica ancoram o bloco na BASE DO PROPRIO DESTAQUE (e o botao
@@ -7473,7 +7511,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       if (aBtn > 0.004f) {
         // Nos layouts novos o botao existe SEMPRE; so aceso (na cor de realce)
         // com o foco no destaque. Na Moderna ele so aparece com o foco la.
-        int btnFoco = (lay == HOME_LAYOUT_MODERNA) || focoHero;
+        int btnFoco = (lay == HOME_LAYOUT_MODERNA && !retomada) || focoHero;
         // PILULA COMPACTA (dono, 06/10, referencia da Apple TV): com o foco,
         // branca com o texto escuro; sem ele, a pilula translucida de sempre
         // com o texto claro. ~46 px e o corpo de 24/600 em vez do callout.
@@ -7486,6 +7524,11 @@ static void desenhaHero(Uint32 agora, float saida) {
         TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
         float bh = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
+        if (retomada) {
+          unsigned tinta = btnFoco ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG_88;
+          lb = txt_linha(TXT_PAPEL_LABEL, rot, GFX_TOK_BYTES(tinta), 255);
+          bw = fmaxf(269.0f, lb.w + 2 * NV_SP_BLOCKS);
+        }
         float by = actionY;
         GfxRect bt = { x, by, bw, bh };
         // O botao pode ficar abaixo do alvo amplo do destaque. Seu proprio
@@ -7542,7 +7585,10 @@ static void desenhaHero(Uint32 agora, float saida) {
         } else {
         // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
-        if (btnFoco) {
+        if (retomada && btnFoco) {
+          fluxo00_luz(bt, aBtn);
+          fluxo00_papel(bt, bt.h * 0.5f, aBtn);
+        } else if (btnFoco) {
           unsigned tb = botao_superficie_rgb(bt, 1.0f, aBtn);
           lb = txt_linha(TXT_DET_BOTAO, rot, GFX_RGB_BYTES(tb), 255);
         }
@@ -7557,7 +7603,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         // PONTOS DE PAGINA no lugar do "1 / 10" (dono, 06/10): no canto
         // direito, na altura do botao. Esquerda/direita do controle continuam
         // trocando o destaque; as setas aqui sao so a dica.
-        if (btnFoco) {
+        if (btnFoco || retomada) {
           int p = heroPosDe(heroIntencao());
           desenhaPontosHero(homeRetratoTelefone() ? homeConteudoDireita() : NV_TELA_W - homeConteudoX(), by + bh * 0.5f,
                             n, p < 0 ? 0 : p, aBtn);
@@ -10858,11 +10904,13 @@ static void home_desenhar_(Uint32 agora) {
         float left = homeConteudoX() + bordaX(r) + divPainelW() + NV_DIV_VAO;
         gfx_recorte(left, corte, divididoDireita() - left, NV_TELA_H - corte);
       }
+      int retomada = r == 0 && retomadaInicialTV();
       for (int passe = 1; passe < 2; passe++) {
+        float extraRetomada = 0;
         for (int c = 0; c < fileiras[r].n; c++) {
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
-          float esc = 1.0f + escalaDe(tipo) * f;
+          float esc = 1.0f + (retomada ? HOME_CW_FOCO : escalaDe(tipo)) * f;
           if (r == foco.fileira && c == foco.coluna && tipo != FILEIRA_FICHA) esc *= okDip;
           float w = lw * esc, h = artH * esc;
           if (tipo == FILEIRA_FICHA) w += fichaExtraW(r) * anim_clamp(f, 0, 1);
@@ -10903,6 +10951,14 @@ static void home_desenhar_(Uint32 agora) {
           // desloca aqui e so a cascata de entrada, e so enquanto ela dura.
           float cy = cardY + artH * 0.5f + (1.0f - entra) * NV_ENTRA_DY
                    - (tipo == FILEIRA_FICHA ? 10.0f * anim_clamp(f, 0, 1) : 0);
+          if (retomada) {
+            // Cresce a partir do canto superior esquerdo. O próximo cartão
+            // acompanha a mola sem perder o vão entre títulos.
+            float extra = lw * HOME_CW_FOCO * f;
+            cx += extraRetomada + extra * 0.5f;
+            cy += artH * HOME_CW_FOCO * f * 0.5f;
+            extraRetomada += extra;
+          }
           if (tipo == FILEIRA_FICHA
               ? cx + w * .5f < -lw || cx - w * .5f > NV_TELA_W + lw
               : cx < -lw * 1.5f || cx > NV_TELA_W + lw) continue;
