@@ -1205,6 +1205,10 @@ const char *avisos_pediu_abrir(void) {
   return saida;
 }
 int avisos_pediu(void) { int c = pediuCodigo; pediuCodigo = 0; return c; }
+// Leitura SEM consumir: o hospedeiro que entrega o destino por conta propria
+// (o painel, no AVISOS_ABRIR_SALVOS) precisa saber qual intencao esta na fila
+// antes de decidir; consumir aqui apagaria a intencao dos outros caminhos.
+int avisos_pediu_espiar(void) { return pediuCodigo; }
 
 void avisos_abrir_sessao(void) {
   pthread_mutex_lock(&trava);

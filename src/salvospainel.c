@@ -3185,13 +3185,29 @@ static void abrirMenuModo(int viaHold) {
   maisAbrir(viaHold);
 }
 
+/* A recomendacao (AV_REC) pede o Salvos POR NOME. Com o painel aberto,
+   "abrir o Salvos" e trocar de aba aqui mesmo — o mesmo contrato do pedido
+   de amizade (retorno 2: o painel fica aberto, so troca de aba). Fechar e
+   deixar a reabertura generica cair na aba lembrada (D1-01) devolvia a
+   pessoa para a propria aba de Avisos: o ato pedia Salvos e nunca chegava
+   la. Devolve 1 quando a entrega aconteceu aqui (e o hospedeiro NAO fecha).
+   Fora do painel (central), quem nomeia o destino no reabrir e o app.c. */
+static int avisosEntregaSalvosInplace(void) {
+  if (avisos_pediu_espiar() != AVISOS_ABRIR_SALVOS) return 0;
+  if (!temAbas() || !abaExiste(SP_ABA_SALVOS)) return 0;
+  avisos_pediu();   // consome aqui: entregue, sem repassar a reabertura generica
+  reconstruir();    // a recomendacao pode ter chegado com o painel ja aberto
+  trocarAba(SP_ABA_SALVOS);
+  foco = nVisiveis() > 0 ? 0 : SP_FOCO_ABAS;
+  return 1;
+}
 // O toque curto de sempre: entrega o IMDb e fecha, app.c abre o titulo.
 static void okSocial(void);
 static void abrirLinha(void) {
   if (aba == SP_ABA_SALVOS && simklCartao() && foco == simklIdx()) { temPedidoSimkl = 1; aberto = 0; return; }
   if (aba == SP_ABA_SALVOS && nLinhas == 0) { temPedidoExplorar = 1; aberto = 0; return; }
   if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) { okSocial(); return; }
-  if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1) spainel_fechar(); return; }
+  if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1 && !avisosEntregaSalvosInplace()) spainel_fechar(); return; }
   if (foco >= 0 && foco < nLinhas) {
     snprintf(pedido, sizeof pedido, "%s", linhas[foco].id);
     temPedido = 1;
@@ -4087,7 +4103,7 @@ void spainel_evento(const SDL_Event *e) {
         if (!e->key.repeat && !okDesde) { okDesde = SDL_GetTicks(); if (!okDesde) okDesde = 1; }
         return;
       }
-      if (!e->key.repeat && avisos_lista_ok(foco) == 1) spainel_fechar();
+      if (!e->key.repeat && avisos_lista_ok(foco) == 1 && !avisosEntregaSalvosInplace()) spainel_fechar();
       focoAvisosValido();
       return;
     }
