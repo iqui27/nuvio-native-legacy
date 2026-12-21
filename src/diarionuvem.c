@@ -766,6 +766,9 @@ static void tratar(Job *j) {
     esperarAte = agora + ESPERA_FALHA_S;
     printf("[diarionuvem] falhou (%d), tenta em %d s\n", j->status, ESPERA_FALHA_S);
   } else if (j->tipo == J_COFRE) {
+    int avisarExclusao = !j->ligado && j->perfil == perfis_ativo() &&
+                         diario_nuvem_estado(j->perfil) == DIARIO_NUVEM_NAO &&
+                         diario_nuvem_consent_pendente(j->perfil);
     diario_nuvem_consent_confirmar(j->perfil, j->ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
     printf("[diarionuvem] cofre %s\n", j->ligado ? "ligado" : "desligado (apagado no servidor)");
     erroSync[p] = 0;
@@ -775,6 +778,8 @@ static void tratar(Job *j) {
     } else {
       zerarCursor(p);
       forcarAgora = 0;
+      if (avisarExclusao)
+        ilha_avisar("diario-cofre-off", ILHA_INFO, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
     }
   } else if (j->tipo == J_LOTE) {
     long long rev = diarionuvem_ler_rev(j->resp);
@@ -959,9 +964,15 @@ void diarionuvem_acao(int botao) {
   }
 }
 
+// O aviso pode ficar na fila da Ilha durante a troca de conta ou de perfil.
+static unsigned desligarDono;
+static int desligarPerfil;
+
 void diarionuvem_pedir_desligar(void) {
   static IlhaModal m;
   IlhaAvisoEx a;
+  desligarDono = diario_dono_geracao();
+  desligarPerfil = perfis_ativo();
   memset(&m, 0, sizeof m);
   memset(&a, 0, sizeof a);
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário"));
@@ -981,8 +992,8 @@ void diarionuvem_pedir_desligar(void) {
 
 void diarionuvem_acao_desligar(int botao) {
   // G07: a ilha devolve a posição do botão a partir de 1. O primeiro mantém a cópia.
-  if (botao == 2) {
-    diarionuvem_definir(0);
-    ilha_avisar("diario-cofre-off", ILHA_INFO, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
-  }
+  int perfil = desligarPerfil;
+  desligarPerfil = 0;
+  if (botao != 2 || perfil <= 0 || perfil != perfis_ativo() || desligarDono != diario_dono_geracao()) return;
+  diarionuvem_definir(0);
 }

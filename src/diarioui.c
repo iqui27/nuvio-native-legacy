@@ -50,6 +50,7 @@ typedef struct {
 void diarionuvem_status(DiarioNuvemStatus *s);
 void diarionuvem_sincronizar_agora(void);
 void diarionuvem_definir(int ligado);
+void diarionuvem_pedir_desligar(void);
 #endif
 
 #ifdef NV_DIARIOUI_TEST
@@ -1945,7 +1946,7 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
 
 static void clickSyncBtn(int entrar, int b) {
   (void)b;
-  if (S.folha != FOLHA_SYNC) return;
+  if (S.folha != FOLHA_SYNC || !folhaEnvioAtual()) return;
   if (entrar) {
     S.pediuLogin = 1;
     fecharFolha();
@@ -1957,13 +1958,24 @@ static void clickSyncBtn(int entrar, int b) {
   }
 }
 
+static void alternarCofre(const DiarioNuvemStatus *st) {
+  if (S.folha != FOLHA_SYNC || !folhaEnvioAtual() || !st->disponivel || st->sincronizando) return;
+  if (st->ligado) {
+    // G07 precisa da Ilha visível. Só a confirmação nela pode apagar a cópia.
+    fecharFolha();
+    diarionuvem_pedir_desligar();
+  } else {
+    diarionuvem_definir(1);
+  }
+}
+
 static void clickCofreSwitch(int a, int b) {
   (void)a; (void)b;
   if (S.folha != FOLHA_SYNC) return;
   DiarioNuvemStatus st;
   memset(&st, 0, sizeof st);
   diarionuvem_status(&st);
-  if (st.disponivel) diarionuvem_definir(!st.ligado);
+  alternarCofre(&st);
 }
 
 static void desenharFonteSync(GfxRect linha, const char *icone, const char *nome,
@@ -2178,13 +2190,13 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
       if (ok) { S.pediuLogin = 1; fecharFolha(); }
     } else if (semConn) {
       S.syncFoco = st.disponivel ? 1 : 0;
-      if (ok && st.disponivel) diarionuvem_definir(!st.ligado);
+      if (ok) alternarCofre(&st);
     } else {
       if (k == SDLK_UP && st.disponivel) S.syncFoco = 1;
       else if (k == SDLK_DOWN) S.syncFoco = 0;
       else if (ok) {
         if (S.syncFoco == 1 && st.disponivel) {
-          diarionuvem_definir(!st.ligado);
+          alternarCofre(&st);
         } else if (!st.sincronizando) {
           diarionuvem_sincronizar_agora();
           S.pediuSync = 1;

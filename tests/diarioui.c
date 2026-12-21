@@ -78,6 +78,7 @@ static int gModalBtnDesabilitados = 0;
 static int gSyncFocado;
 static int gModalIlha, gFocosPintados, gTintasFoco;
 static int gNuvemDefinirChamadas = 0;
+static int gNuvemPedirDesligar = 0;
 static float gEscalaTxt = 1.0f;
 static int gTraktAtivo = 1, gTraktAg = 0, gTraktRec = 0, gTraktMorta = 0;
 static int gSimklAtivo = 1, gSimklAg = 0;
@@ -181,6 +182,11 @@ void diarionuvem_sincronizar_agora(void) {
 void diarionuvem_definir(int ligado) {
   gNuvemDefinirChamadas++;
   gNuvemSt.ligado = ligado ? 1 : 0;
+}
+
+void diarionuvem_pedir_desligar(void) {
+  assert(!diarioui_cobre_ilha());
+  gNuvemPedirDesligar++;
 }
 
 int trakt_ativo(void) { return gTraktAtivo; }
@@ -536,6 +542,18 @@ static void desenharQuadro(void) {
   gCapturarAlvos = 0;
 }
 
+static AlvoPtr alvoCofreSync(void) {
+  for (int i = 0; i < 16; i++) desenharQuadro();
+  // Primeiro alvo da camada superior no centro da linha do Cofre em 1080p.
+  for (int i = gNAlvos - 1; i >= 0; i--) {
+    AlvoPtr a = gAlvos[i];
+    if (a.camada == gPonteiroCamadas && a.ativar && a.w < 1000.0f &&
+        a.x <= 960 && a.x + a.w > 960 && a.y <= 320 && a.y + a.h > 320) return a;
+  }
+  assert(0 && "A linha do Cofre precisa de um alvo de ponteiro");
+  return (AlvoPtr){0};
+}
+
 static const AlvoPtr *acharAlvoCab(int cabId) {
   int i;
   for (i = 0; i < gNAlvos; i++) {
@@ -581,6 +599,7 @@ static void iniciarCenario(const char *dono) {
   gIlhaTipo = -1;
   gIlhaTexto[0] = 0;
   gNuvemDefinirChamadas = 0;
+  gNuvemPedirDesligar = 0;
   gReduzida = 1;
   gVidro = 0;
   gNuvemSt = (DiarioNuvemStatus){ 1, 1, 0, 2, 0, 1700000000LL, 1 };
@@ -1114,10 +1133,40 @@ static void testeFolhaAcoesESyncESinais(void) {
   // Alternar Cofre antes de sincronizar
   tecla(SDLK_UP); // sync:cofre
   assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  // G07: o controle deve fechar a folha que cobre a Ilha antes de pedir a confirmação.
+  teclaRep(SDLK_RETURN);
+  assert(!gNuvemPedirDesligar && !gNuvemDefinirChamadas);
   tecla(SDLK_RETURN);
-  assert(gNuvemDefinirChamadas == 1 && gNuvemSt.ligado == 0);
+  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas && gNuvemSt.ligado);
+  assert(!diarioui_teste_folha() && !diarioui_cobre_ilha());
+  assert(!gSyncChamadas && !diarioui_pediu_sync());
+
+  // O clique tem o mesmo contrato, inclusive se o controle já fechou a folha.
+  diarioui_teste_abrir_sync();
+  AlvoPtr interruptor = alvoCofreSync();
+  gSessao++;
+  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
+  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas);
+  tecla(SDLK_ESCAPE);
+  diarioui_teste_abrir_sync();
+  interruptor = alvoCofreSync();
+  gNuvemSt.sincronizando = 1;
+  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
   tecla(SDLK_RETURN);
-  assert(gNuvemDefinirChamadas == 2 && gNuvemSt.ligado == 1);
+  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas && diarioui_cobre_ilha());
+  assert(!gSyncChamadas);
+  gNuvemSt.sincronizando = 0;
+  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
+  assert(gNuvemPedirDesligar == 2 && !gNuvemDefinirChamadas && !diarioui_cobre_ilha());
+  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
+  assert(gNuvemPedirDesligar == 2 && !gNuvemDefinirChamadas && gNuvemSt.ligado);
+
+  // Ligar continua sendo uma ação direta e não abre a pergunta de exclusão.
+  gNuvemSt.ligado = 0;
+  diarioui_teste_abrir_sync();
+  tecla(SDLK_UP);
+  tecla(SDLK_RETURN);
+  assert(gNuvemDefinirChamadas == 1 && gNuvemSt.ligado == 1 && gNuvemPedirDesligar == 2);
   tecla(SDLK_DOWN); // sync:agora
   tecla(SDLK_RETURN); // Sincronizar agora
   assert(gSyncChamadas == 1);

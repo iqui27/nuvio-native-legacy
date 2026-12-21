@@ -402,6 +402,8 @@ static void abrirModalIlha(GLuint t0, GLuint t1, GLuint t2, int espFoco) {
 
 static void testarG07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
   const char *chave = "diario-cofre-desligar";
+  int tema = valor[AJ_TEMA];
+  valor[AJ_TEMA] = AJ_TEMA_RESERVA;
   valor[AJ_IDIOMA] = IDIOMA_PT + 1;
   for (int vidro = 0; vidro <= 1; vidro++) {
     valor[AJ_VIDRO] = vidro;
@@ -437,7 +439,24 @@ static void testarG07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const ch
     assert(!ilha_aviso_pediu(NULL, 0));
     ilha_modal_fechar(1);
     ilha_retirar(chave);
+
+    // Trocar de botão com OK pressionado não autoriza apagar. Voltar também não.
+    if (layout_tv_ativo()) {
+      diarionuvem_pedir_desligar();
+      abrirModalIlha(t0, t1, t2, 0);
+      SDL_Event pressionar = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+      SDL_Event direita = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
+      SDL_Event soltar = mkKey(SDL_KEYUP, SDLK_RETURN);
+      SDL_Event voltar = mkKey(SDL_KEYDOWN, SDLK_ESCAPE);
+      assert(ilha_evento(&pressionar) && ilha_evento(&direita));
+      assert(ilha_modal_teste_foco() == 1);
+      assert(ilha_evento(&soltar) && ilha_modal_aberto() && !ilha_aviso_pediu(NULL, 0));
+      assert(ilha_evento(&voltar) && !ilha_modal_aberto() && !ilha_aviso_pediu(NULL, 0));
+      ilha_modal_fechar(1);
+      ilha_retirar(chave);
+    }
   }
+  valor[AJ_TEMA] = tema;
   printf("G07 Diário render OK\n");
 }
 
