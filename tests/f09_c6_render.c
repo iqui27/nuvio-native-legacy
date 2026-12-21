@@ -44,6 +44,18 @@ static void enviarTecla(SDL_Keycode sym, void (*handler)(const SDL_Event *)) {
   handler(&e);
 }
 
+/* Amostre a base do botão, fora das letras e dos cantos arredondados.
+ * As coordenadas do Pencil partem do topo, as do OpenGL partem da base. */
+static void conferirFoco(int x, int y) {
+  unsigned char pixel[4];
+  float r, g, b;
+  ajustes_acento(&r, &g, &b);
+  glReadPixels(x, H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+  assert(glGetError() == GL_NO_ERROR);
+  assert(fabsf(pixel[0] - 255 * r) < 8 && fabsf(pixel[1] - 255 * g) < 8 &&
+         fabsf(pixel[2] - 255 * b) < 8);
+}
+
 static void salvarPng(const char *dir, const char *nome) {
   static unsigned char p[W * H * 4], f[W * H * 4];
   char path[1024];
@@ -175,7 +187,12 @@ static int desenharCenaNovidades(SDL_Window *win, int quadros, const char *dir,
     assert(gfx_modal_blur_passadas <= 2);
     if (!vidro) assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
     totalBlurCapturas += gfx_modal_blur_capturas;
-    if (i == quadros - 1 && pngNome) salvarPng(dir, pngNome);
+    if (i == quadros - 1 && pngNome) {
+      if (!strncmp(pngNome, "v01_", 4)) conferirFoco(180, 837);
+      if (!strncmp(pngNome, "v03_", 4)) conferirFoco(180, 829);
+      if (!strncmp(pngNome, "v04_", 4)) conferirFoco(650, 645);
+      salvarPng(dir, pngNome);
+    }
     SDL_GL_SwapWindow(win);
   }
   return pronta;
@@ -228,7 +245,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     snprintf(nome, sizeof nome, "v02_cap1_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
 
-    /* V02 Cap 2 (Ilha do relogio) */
+    /* V02 usa o capítulo 2 do catálogo da 2.1 (Tela de descanso). */
     novidades20_ir(2);
     assert(novidades20_cap_atual() == 2 && novidades20_caps_total() == 11);
     aguardarPrevia(win, vidro);
@@ -277,6 +294,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
 
     /* V03 Fim ("Tudo pronto", 3 actions + shortcuts) */
     novidades20_ir(13);
+    aguardarPrevia(win, vidro);
     snprintf(nome, sizeof nome, "v03_%s", suf);
     desenharCenaNovidades(win, 36, dir, nome, vidro);
 
@@ -453,11 +471,11 @@ int main(void) {
 
   valor[AJ_VIDRO_FOSCO] = 1;
   valor[AJ_VIDRO_QUALIDADE] = 2;
-  /* F09_C6_PENCIL_EN=1 reproduz o idioma e o tema de Pmu0Q e WpLqh. */
+  /* Pmu0Q e WpLqh usam PT e o acento rosa. Mantenha também a prova em EN. */
   const char *ref = getenv("F09_C6_PENCIL_EN");
   int referencia = ref && !strcmp(ref, "1");
   int idioma = referencia ? IDIOMA_EN : IDIOMA_PT;
-  valor[AJ_TEMA] = referencia ? 6 : 1;
+  valor[AJ_TEMA] = AJ_TEMA_RESERVA;
   valor[AJ_ANIM] = 0;
   valor[AJ_IDIOMA] = idioma + 1;
   assert(ajustes_idioma() == idioma);
