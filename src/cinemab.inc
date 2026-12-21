@@ -2976,8 +2976,10 @@ static void cbRwEscrita(float a, float dy) {
     gfx_anel(p, 28.0f / 600.0f, 1.0f, 1, 1, 1, 0x1A / 255.0f * a);
     cbTexto(TXT_CB_24B, i18n("No celular"), NV_C_GLASS_FG, 160.0f, 370.0f + dy, a);
     cbTexto(TXT_CB_22M, i18n("Mais rápido para texto longo"), NV_C_GLASS_FG_62, 160.0f, 423.0f + dy, a);
-    gfx_cor((GfxRect){ 160.0f, 474.0f + dy, 300.0f, 300.0f }, 16.0f / 300.0f, 1, 1, 1, a);
-    if (url && url[0]) celb_qr_desenhar_placa(url, 174.0f, 488.0f + dy, 272.0f, 0.0f, a);
+    if (url && url[0]) {
+      gfx_cor((GfxRect){ 160.0f, 474.0f + dy, 300.0f, 300.0f }, 16.0f / 300.0f, 1, 1, 1, a);
+      celb_qr_desenhar_placa(url, 174.0f, 488.0f + dy, 272.0f, 0.0f, a);
+    } else cbIcone("aj_smartphone", 278.0f, 592.0f + dy, 64.0f, NV_C_GLASS_FG_62, a);
     cbTexto(TXT_CB_22M, i18n("1   Aponte a câmera"), NV_C_GLASS_FG_88, 488.0f, 568.0f + dy, a);
     cbTexto(TXT_CB_22M, i18n("2   Escreva a resenha"), NV_C_GLASS_FG_88, 488.0f, 611.0f + dy, a);
     cbTexto(TXT_CB_22M, i18n("3   Envie: aparece aqui"), NV_C_GLASS_FG_88, 488.0f, 654.0f + dy, a);
@@ -3559,9 +3561,8 @@ static void cbDesenhar(int s) {
   else if (cbRwAberta() || cbRwSaindo) { cbRwFechar(); cbRwSaindo = 0; cbRwE = 0.0f; }
   cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
   { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);
-    sai = fmaxf(sai, anim_clamp(cbRwE, 0, 1));
-    cbLogo(a * (1.0f - sai));
-    cbMenu(a * (1.0f - sai), dt); }
+    cbLogo(a * (1.0f - sai));   // a leitura e a escrita mantem o logo (A8Tl2, ogBNu)
+    cbMenu(a * (1.0f - fmaxf(sai, anim_clamp(cbRwE, 0, 1))), dt); }
   // Colecao ou Elenco com o trilho Mais como este no pe (CF-12, CS-07): o trilho ja diz o que vem.
   if (!cbRelHost(s)) cbDica(cbProximaNome(), a * (1.0f - anim_clamp(cbRwE, 0, 1)));
 }
