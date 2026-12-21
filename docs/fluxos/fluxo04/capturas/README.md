@@ -70,3 +70,20 @@ Notas: o foco da célula (aro fino + sombra `#80ACFF70` + título 700) depende d
 percurso de setas que o harness não reproduz com estabilidade — verificação
 interativa fica para a TV. D2-05/D4 sem captura: harness não tem OK longo nem
 dados de categorias.
+
+## Lote v2-4 · abas sociais (21/12, mesmo sha do v2-3 — sem mudança de código)
+
+| arquivo | estado | veredito |
+| --- | --- | --- |
+| `20-v24-atividade.png` | D5-01 feed por dia, foco no mais recente | ✓ paridade — grupos Today/Yesterday/data, avatar, pôster, linha em foco |
+| `21-v24-avisos.png` | D5-05 lista de avisos | ✓ paridade |
+| `22-v24-agenda.png` | D7-01 grupos This week/Later, 1º item em foco, selo 5 na aba | ✓ paridade |
+
+**Adiados para lote próprio (documentados aqui como decisão de escopo):**
+- D7 «Abrir agenda completa» mês a mês **dentro do painel** (hoje navega para a
+  tela Agenda; exige calendário completo no backend — `agenda.c` só monta os
+  próximos itens). Lote: v2-4b.
+- D7 «Ocultar série» no menu em linha (não existe no backend). Lote: v2-4b.
+- D5 «Ver perfil» some no próprio evento — depende de id próprio que o painel
+  não conhece hoje. Lote: v2-4b.
+- D6 fluxo de consentimento/vínculo com QR — sem caminho de captura interativa.
