@@ -87,7 +87,8 @@ int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dolby_vision(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_dv_mkv(void) { return 0; }
-int ajustes_folha_classica(void) { return 0; }
+static int folhaClassica;
+int ajustes_folha_classica(void) { return folhaClassica; }
 int ajustes_fonte_carga_brilho_alto(void) { return 0; }
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_hdr(void) { return 0; }
@@ -505,8 +506,24 @@ static void test_f13_dpad_fallback_order(void) {
   keyEv(SDLK_DOWN);
   assert(grupo == 1 && foco == 0);
 
-  // Outside modoSalaF10, legacy -1 <-> 0 <-> 1 order holds
+  // The VOD island shares the room layout, without borrowing the room footer.
   stream_folha_sala_h = NULL;
+  stream_folha_abrir();
+  folhaGeometria();
+  assert(!modoSalaF10() && modoPlayerF11() && folhaIlha());
+  assert(FOLHA_W == 760 && FOLHA_TOPO == 245 && folhaBase == NV_TELA_H - 137);
+  navigationCount = 0; anim = .2f; grupo = 1; foco = 0;
+  keyEv(SDLK_UP);
+  assert(grupo == -1);
+  keyEv(SDLK_UP);
+  assert(grupo == 0);
+  stream_folha_nome("Severance");
+  char nome[96], ep[64];
+  tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
+  assert(!strcmp(ep, "T2:E4") && strstr(lista[0].arquivo, "S02E04"));
+
+  // Classic keeps the legacy -1 <-> 0 <-> 1 order.
+  folhaClassica = 1;
   stream_folha_abrir();
   navigationCount = 0; anim = 0.2f;
   grupo = -1; foco = 0;
@@ -518,6 +535,7 @@ static void test_f13_dpad_fallback_order(void) {
   assert(grupo == 0);
   keyEv(SDLK_UP);
   assert(grupo == -1);
+  folhaClassica = 0;
   puts("PASS: test_f13_dpad_fallback_order");
 }
 

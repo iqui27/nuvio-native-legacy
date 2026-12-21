@@ -149,10 +149,12 @@ static float folhaEscala(void) {
 #define NV_TELA_W (NV_LAYOUT_REAL_W / folhaEscala())
 #define NV_TELA_H (NV_LAYOUT_REAL_H / folhaEscala())
 static int modoSalaF10(void);
+static int modoPlayerF11(void);
+static int fontesTV(void) { return modoSalaF10() || modoPlayerF11(); }
 static inline float folhaLarg(void) {
   if (folhaDesktop()) return fminf(1056.0f, NV_TELA_W - 80.0f);
   if (folhaFone()) return NV_TELA_W;
-  if (modoSalaF10()) return 760.0f;
+  if (fontesTV()) return 760.0f;
   return telefoneui_largura(temAio() ? 1336.0f : 820.0f, NV_TELA_W, FOLHA_MARGEM);
 }
 #define FOLHA_W        folhaLarg()
@@ -182,7 +184,7 @@ static Uint32 trocaDesde;
 static float pillX, pillW = -1.0f, pillDeX, pillDeW;   // x relative to the list column
 // folhaRelogio is declared with folhaFone(); latched at opening, retained through closing.
 static float folhaEntrada; // Visible-row stagger starts once the island fits.
-#define FOLHA_ILHA_Y     48.0f   // plrilha.c: Y_TOPO
+#define FOLHA_ILHA_Y     (modoPlayerF11() ? 31.0f : 48.0f)   // plrilha.c: Y_TOPO
 #define FOLHA_ILHA_CAB   64.0f   // plrilha.c: CAB_H (a linha da hora)
 #define FOLHA_ILHA_BASE  48.0f   // margem de baixo = a de cima
 #define FOLHA_ILHA_PAD   22.0f   // do cabecalho ao kicker, como os Episodios
@@ -775,6 +777,10 @@ static float alturaSalaAtual(void) {
 }
 static int modoSalaF10(void) {
   return alturaSalaAtual() > 0.0f && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
+}
+static int modoPlayerF11(void) {
+  return !canaisFolha && !folhaRelogio && !folhaDesktop() && !folhaFone() &&
+         player_aberto() && !ajustes_folha_classica() && !modoSalaF10();
 }
 static char canaisAviso[160];
 static void canaisEvento(const SDL_Event *e);
@@ -4383,7 +4389,7 @@ static int nBotoes(void) {
   if (canaisFolha) return 2;
   int nbt = !filtrosVisiveis() ? (video_pode_forcar_sdr() ? 3 : 2)
                                : (video_pode_forcar_sdr() ? 6 : 5) + (recarregarFonteContexto != 0) + temAio() * 2;
-  if (modoSalaF10() && nbt > 1) nbt--;
+  if (fontesTV() && nbt > 1) nbt--;
   return nbt;
 }
 static const char *idiomaFiltroAudio(void) {
@@ -5236,7 +5242,7 @@ static float desenharFaixas(const Stream *s, float x, float y, float w, int sel,
   float altura = 0;
   for (int legendas = 0; legendas < 2; legendas++) {
     char idiomas[4096], linha[4224];
-    int c = (sel && modoSalaF10()) ? 255 : (sel ? 180 : 140);
+    int c = (sel && fontesTV()) ? 255 : (sel ? 180 : 140);
     int cb = c == 255 ? 255 : c - 2;
     int inferido = 0;
     if (!stream_faixas_texto(s, legendas, idiomas, sizeof idiomas)) {
@@ -5514,7 +5520,7 @@ static void tituloConteudo(const Stream *s, char *nome, size_t tn, char *ep, siz
   // sobra que diz de onde a linha vem.
   snprintf(nome, tn, "%s", nomeFolha[0] ? nomeFolha : s->provedor);
   if (nomeFolha[0] && c1 && c2 && atoi(c1 + 1) > 0 && atoi(c2 + 1) > 0)
-    snprintf(ep, te, i18n("Temporada %d Episódio %d"), atoi(c1 + 1), atoi(c2 + 1));
+    snprintf(ep, te, i18n(fontesTV() ? "T%d:E%d" : "Temporada %d Episódio %d"), atoi(c1 + 1), atoi(c2 + 1));
 }
 
 // PACOTE DE SELOS ATIVO: os filtros do pacote que casam com a fonte, ordem do
@@ -6334,6 +6340,12 @@ static void folhaGeometria(void) {
     folhaDica = 0.0f;
     folhaOY = 238.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
     folhaBase = footerY - 14.0f - roomH - 14.0f;
+    return;
+  }
+  if (modoPlayerF11()) {
+    folhaDica = 0;
+    folhaOY = 245.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
+    folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 89.0f;
     return;
   }
   if (folhaDesktop() && !canaisFolha) {
@@ -7477,7 +7489,7 @@ void stream_folha_evento(const SDL_Event *e) {
   }
   addonRolFim=k==SDLK_UP;
   // Left/Right switches providers even when a header target lies to the side.
-  int dicaVertical = !modoSalaF10() && fraseDicaChips() && (grupo==2 ||
+  int dicaVertical = !fontesTV() && fraseDicaChips() && (grupo==2 ||
       (grupo==1 && foco==0 && k==SDLK_UP) || (grupo==0 && k==SDLK_DOWN));
   if(k!=SDLK_LEFT && k!=SDLK_RIGHT && !dicaVertical && navigationMove(k))return;
   // ORDEM DO FOCO, de cima: fileira de botoes (grupo -1) -> abas de addon
@@ -7489,7 +7501,7 @@ void stream_folha_evento(const SDL_Event *e) {
   // grupo ele recomeca, senao descer do quarto botao caia na quarta linha.
   if(k==SDLK_UP) {
     if(grupo==1 && foco>0) foco--;
-    else if (modoSalaF10()) {
+    else if (fontesTV()) {
       if (grupo==1) { grupo=-1; foco=0; }
       else if (grupo==-1) { grupo=0; foco=0; }
     } else {
@@ -7502,7 +7514,7 @@ void stream_folha_evento(const SDL_Event *e) {
     }
   }
   if(k==SDLK_DOWN) {
-    if (modoSalaF10()) {
+    if (fontesTV()) {
       if (grupo==0) { grupo=-1; foco=0; }
       else if (grupo==-1) { grupo=1; foco=0; }
       else if (foco<nf-1) foco++;
@@ -8547,6 +8559,11 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       memset(&p,0,sizeof p);
       p.w = FOLHA_W;
       p.h = folhaIlhaH();
+      if (modoPlayerF11()) {
+        p.cabFontes = 1;
+        p.direita = i18n("Fontes");
+        p.insetEsq = 32;
+      }
       p.semSombra = 1;
       p.corpo = corpoIlhaFolha;
       plrilha_pedir(&p); }
@@ -8728,7 +8745,8 @@ static void corpoCanais(float lx,float rw,float tx,float tr,float a,Uint32 agora
 static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   float ar, ag, ab;
   int ai, nf, automatica, melhor;
-  int f10 = modoSalaF10();
+  int f11 = modoPlayerF11();
+  int f10 = modoSalaF10() || f11;
   float lx = f10 ? (x + 32.0f) : (x + FOLHA_PAD_E);
   float rw = f10 ? 680.0f : (w - FOLHA_PAD_E - FOLHA_PAD_D);
   float tx = f10 ? (lx + 20.0f) : (lx + FOLHA_TXT);
@@ -8786,7 +8804,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         ? "Mostrando só containers MP4 (útil para achar Dolby Vision em MP4). OK tira o filtro."
         : "Filtra a lista para fontes em MP4. OK liga o filtro.";
   }
-  if (f10) {
+  if (f11) {
+    char sub[512];
+    int repetir = nomeFolha[0] && !strncmp(contexto, nomeFolha, strlen(nomeFolha));
+    snprintf(sub, sizeof sub, "%s%s%s", repetir ? "" : nomeFolha,
+             !repetir && nomeFolha[0] && contexto[0] ? " · " : "", contexto);
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, ajuda ? ajuda : sub, 190, 190, 190, 255, 696), lx, 94, anim);
+  } else if (f10) {
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, 45.0f, anim);
     if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - 22.0f, 43.0f, anim);
     if (ajuda) {
@@ -8839,7 +8863,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   // no acento. Quantas fontes cada addon tem, ao lado do nome.
   { int cnt[13]={0}; float iw[14], sx;
     float tabX = f10 ? lx : (lx - 2.0f), tabRefX = f10 ? lx : lx;
-    float segY = f10 ? 122.0f : (FOLHA_ABAS_Y+oy), segH = f10 ? 48.0f : FOLHA_ABAS_H;
+    float segY = f11 ? 129.0f : f10 ? 122.0f : (FOLHA_ABAS_Y+oy), segH = f10 ? 48.0f : FOLHA_ABAS_H;
     float abaH = f10 ? 40.0f : FOLHA_ABA_H, maxW = f10 ? 696.0f : (rw+4.0f);
     const float pin = (segH - abaH) * .5f;
     TxtLinha nome[14], num[14];
@@ -8935,13 +8959,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     for (int i = 0; i < nbt; i++) {
       int b = botaoDe(i);
       const char *ic = b == BT_RECARREGAR ? "aj_refresh-cw" : (iconeBotao(b) ? iconeBotao(b) : iconeFiltro(b));
-      GfxRect r = (b == BT_RECARREGAR)
-                  ? (GfxRect){ lx + 696.0f - 40.0f, 184.0f, 40.0f, 40.0f }
-                  : (GfxRect){ bx, 184.0f, 40.0f, 40.0f };
+      int direita = b == BT_RECARREGAR || (f11 && b == BT_RECARREGAR_FONTE);
+      float dx = lx + 696.0f - 40.0f - (f11 && recarregarFonteContexto && b == BT_RECARREGAR ? 48 : 0);
+      GfxRect r = { direita ? dx : bx, f11 ? 191.0f : 184.0f, 40, 40 };
       int habilitado = b != BT_RECARREGAR_FONTE || recarregarFontePode();
       if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, habilitado ? ponteiroFolhaBotao : NULL, NULL, i, 0);
       chipFolha(r, NULL, 0.0f, ic, grupo == -1 && foco == i, botaoLigado(b), habilitado ? anim : anim * 0.35f);
-      if (b != BT_RECARREGAR) bx += 48.0f;
+      if (!direita) bx += 48.0f;
     }
   } else {
     const char *dica = canaisFolha?NULL:fraseDicaChips();
@@ -9039,7 +9063,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     if (ptr) {
       // So o que o recorte da lista deixa ver.
       float t = y < FOLHA_TOPO ? FOLHA_TOPO : y;
-      float b = y + r.h > NV_TELA_H ? NV_TELA_H : y + r.h;
+      float b = fminf(y + r.h, f10 ? folhaBase : NV_TELA_H);
       if (b > t) ponteiro_alvo(r.x, t, r.w, b - t, ponteiroFolhaLinha, NULL, row, 0);
     }
     if(sel){
@@ -9370,11 +9394,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     if (folhaSala > 0.0f && stream_folha_sala_desenhar)
       stream_folha_sala_desenhar(lx, folhaBase + 14.0f, 696.0f, anim);
-    float footerY = 31.0f + 1001.0f - 78.0f;
+    float footerY = f11 ? folhaBase + 14 : 31.0f + 1001.0f - 78.0f;
     streamsCorTok((GfxRect){ lx, footerY, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, anim);
     {
       float fr, fg, fb, fa; streamsTok(NV_C_GLASS_FG_55, &fr, &fg, &fb, &fa);
-      TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, i18n("Segure OK: todos os arquivos"),
+      TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, f11 && temServidor() ? i18n("A cópia do seu servidor aparece primeiro quando disponível.") : i18n("Segure OK: todos os arquivos"),
                                     (int)(fr * 255), (int)(fg * 255), (int)(fb * 255), 255, 420.0f);
       txt_desenhar_alpha(ls, lx, footerY + 20.0f, fa * anim);
       int hid = incompatContar();

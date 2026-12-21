@@ -264,7 +264,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
     L->temVel = 1;
     w += (modoD21 ? 16.0f : 12.0f + 1.0f + 12.0f) + (float)L->vel.w;
   }
-  if (p && p->direita) L->dir = txt_linha(TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  if (p && p->direita) L->dir = txt_linha(p->cabFontes ? TXT_PAPEL_TITLE : TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   L->ds = dsP ? desempenho_linha_w(dsP) : 0.0f;
   w += L->ds;
   L->w = w;
@@ -721,12 +721,19 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         int ins = p->insetEsq > 0.0f && L.temTxt;
         float wAnc = L.w - (ins ? (float)L.txt.w + 12.0f : 0.0f);
         float ex = R.x + R.w - 28.0f - wAnc;
+        if (p->cabFontes) {
+          float ax = R.x + R.w - PIL_AVATAR_PAD_D - PIL_AVATAR_D;
+          ex = ax - 2 * PIL_AVATAR_GAP - 1 - wAnc;
+          menu_avatar(ax, yc - PIL_AVATAR_D * .5f, PIL_AVATAR_D, A * corpoA);
+          gfx_cor((GfxRect){ax - PIL_AVATAR_GAP - 1, yc - 10, 1, 20}, 0, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+                  GFX_TOK_A(NV_C_GLASS_DIVIDER) * A * corpoA);
+        }
         ie = p->insetEsq > 0.0f ? p->insetEsq : 28.0f;
         k = anim_clamp((R.w - (wAnc + 28.0f * 2.0f)) / 40.0f, 0.0f, 1.0f);
         lx = lx + (ex - lx) * k;
         desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f); }
       if (p->direita && k > 0.0f)
-        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (140.0f / 255.0f));
+        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : 140.0f / 255.0f));
       else if (titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
         float max = alvoW - L.w - 28.0f - ie - 24.0f;
         if (max > 40.0f) {
