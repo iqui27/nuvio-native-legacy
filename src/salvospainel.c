@@ -125,7 +125,7 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 #define SP_LINHA_PADX   22.0f
 #define SP_LINHA_INT_X (SP_LINHA_X + SP_LINHA_PADX)
 #define SP_LINHA_INT_W (SP_LINHA_W - SP_LINHA_PADX * 2.0f)
-#define SP_LINHA_RAIO   16.0f   /* vgCDw: raio 16 */
+#define SP_LINHA_RAIO   20.0f   /* v2: $r-tile 20 */
 // Keep the summary and title below the top tab row.
 // D1 DA PRANCHA (VdQGs; dono, 14/12/2026): kicker e titulo no topo, as abas
 // em icones NA MESMA LINHA do titulo, alinhadas a direita.
@@ -174,23 +174,24 @@ static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float 
 #define SP_POSTER_W     64.0f   // vgCDw: 64x96
 #define SP_POSTER_H     96.0f
 #define SP_LINHA_PADY   10.0f   // vgCDw: linha de 116
-/* atualizacao 15/12 §1 D2-01 (FIqiM kxpEt): linha 696 x 104, padding 10/14,
-   poster 56 x 84 r10, texto em x local 86, 8 entre linhas. Constantes
-   proprias: SP_POSTER_W/SP_BARRA_W seguem servindo os outros layouts. */
-#define SV_LINHA_H     104.0f
-#define SV_PAD_V        10.0f
-#define SV_PAD_H        14.0f
-#define SV_POSTER_W     56.0f
-#define SV_POSTER_H     84.0f
-#define SV_TEXTO_X      86.0f
+/* Piloto v2 (DXgyV/dL87H, coesao solido+vidro): linha 696 x 124, padding
+   14/16, poster 64 x 96 r12 ($r-compact), texto em x local 98 (16+64+18),
+   passo 144 (124 + 20 de ar, o gap do pai vertical da prancha). */
+#define SV_LINHA_H     124.0f
+#define SV_PAD_V        14.0f
+#define SV_PAD_H        16.0f
+#define SV_POSTER_W     64.0f
+#define SV_POSTER_H     96.0f
+#define SV_TEXTO_X      98.0f
 #define SV_BARRA_W     200.0f
 #define SV_BARRA_H       6.0f
 #define SV_SEC_H1       25.0f   /* "Continuar · 2" 16/500 + 8 ate a linha */
 #define SV_SEC_H        43.0f   /* + 18 de ar acima nas seguintes */
 #define SP_LINHA_SALVO SV_LINHA_H
-// As linhas se encostam, como no mockup: so uma tem superficie (a focada), e
-// o recuo de 18 de cada uma ja e o ar entre os textos.
-#define SP_PASSO       (SP_LINHA_SALVO + 8.0f)    /* FIqiM: 8 entre linhas */
+// O passo e linha + 20 de ar: o gap do pai vertical da prancha v2
+// (DXgyV/dL87H). Em repouso as linhas nao tem superficie; o ar entre os
+// textos sai do respiro 14/16 de cada uma.
+#define SP_PASSO       (SP_LINHA_SALVO + 20.0f)   /* v2: 20 de ar entre linhas */
 // ROTULO DE SECAO ("Hoje", "Continuar"): 22 bold em branco, 10 px ate um fio
 // de 1 px a 8 % de borda a borda da LINHA, e 6 px ate a primeira linha. Acima,
 // 6 px na primeira secao da lista e 22 nas outras (.sec do mockup, margem 6 e
@@ -4826,14 +4827,20 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     desenhaLinhaAberta(i, dx, y, a);
     return;
   }
-  /* D2-01: foco #2C3853 cheio, sem filete. */
-  if (!linhaDono && v > 0.001f)
-    gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
-            GFX_TOK_RGB(NV_C_HOME21_C_2C3853), v * a);
+  /* Piloto v2: foco = superficie cheia do material, sem filete (D2-01) —
+     $solid-row-focus no solido, $glass-row-focus no vidro. */
+  if (!linhaDono && v > 0.001f) {
+    if (ajustes_vidro())
+      gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
+              GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * v * a);
+    else
+      gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
+              GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), v * a);
+  }
 
   // PELA LARGURA DE DESENHO, e nao tex_obter (ver tex_cache.h). Esqueleto
   // visivel enquanto o cartaz nao chega.
-  capaArte(poster, l->poster, 10.0f, a);
+  capaArte(poster, l->poster, 12.0f, a);   /* v2: $r-compact */
 
   /* Em progresso com duracao confiavel: "T2 E4 · 22 min restantes" e o
      trilho 200 x 6 (#FFFFFF24, preenchimento #A4BBFF, round(200 x pos/dur)).
@@ -4854,8 +4861,10 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     if (l->cat && grupoAtual != SORG_GRUPO_CATEGORIA)
       juntar(meta, sizeof meta, sorg_categoria_nome_id(l->cat));
   }
-  { TxtLinha tt = txt_linha_corta(TXT_G21B, l->titulo, 0xF5, 0xF7, 0xFF, 255, tw);
-    TxtLinha tm = txt_linha_corta(TXT_M6_CAP, meta, 0xC1, 0xCB, 0xD9, 255, tw);
+  /* Piloto v2: titulo no papel de linha ($txt-row 25/500), meta no corpo
+     ($txt-body 21/400) — os NV_TXT_* direto, sem mudar os TXT_* globais. */
+  { TxtLinha tt = txt_linha_corta(TXT_PAPEL_ROW, l->titulo, 0xF5, 0xF7, 0xFF, 255, tw);
+    TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY, meta, 0xC1, 0xCB, 0xD9, 255, tw);
     float bloco = (float)tt.h + 4.0f + (float)tm.h + (barra ? 8.0f + SV_BARRA_H : 0.0f);
     float ty = y + (SV_LINHA_H - bloco) * 0.5f;
     txt_desenhar_alpha(tt, tx, ty, a);
@@ -4864,7 +4873,7 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     ty += (float)tm.h + 8.0f;
     if (barra) {
       float w = roundf(SV_BARRA_W * (float)l->progresso / 100.0f);
-      gfx_cor((GfxRect){ tx, ty, SV_BARRA_W, SV_BARRA_H }, 0.5f, 1, 1, 1, (GFX_HEXBYTE_F(0x24)) * a);
+      gfx_cor((GfxRect){ tx, ty, SV_BARRA_W, SV_BARRA_H }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
       if (w >= SV_BARRA_H) gfx_cor((GfxRect){ tx, ty, w, SV_BARRA_H }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
     } }
   (void)buf;
@@ -7455,8 +7464,11 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         GfxRect r = { lx, ry, wFull, 404.0f };
         // grad 0 graus do Pencil = escuro EMBAIXO: em gfx_degrade (de cima
         // para baixo) as paradas vao invertidas.
-        const float pos[3] = { 0.0f, 0.43f, 1.0f };
-        const unsigned cor[3] = { NV_C_HOME21_C_09112100, NV_C_HOME21_C_070B1666, NV_C_HOME21_C_060A13FC };
+        /* Piloto v2 (UuMC9/gfPpk): gradiente de leitura mais fundo — quase
+           transparente no topo, 35 % a 0,38, 79 % a 0,68 e 96 % na base, para
+           titulo/meta/botoes lerem sobre arte clara (a nevoa de A Chegada). */
+        const float pos[4] = { 0.0f, 0.38f, 0.68f, 1.0f };
+        const unsigned cor[4] = { NV_C_HOME21_C_060A131F, NV_C_HOME21_C_060A1359, NV_C_HOME21_C_070B16C9, NV_C_HOME21_C_05080FF5 };
         /* D8-15/16 (s2Onom/HBHMU): Por que este? reduz a arte de 404 para 112,
            o fundo do cartao fica #101728 e entram motivo, horario e um sinal.
            160 ms: o texto anterior sai antes do novo entrar. */
@@ -7474,7 +7486,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
             const float p2[2] = { 0.0f, 1.0f };
             const unsigned c2[2] = { 0x10172800u, 0x101728F8u };
             gfx_degrade((GfxRect){ r.x, r.y, r.w, artH }, 26.0f, 0, 2, p2, c2);
-          } else gfx_degrade(r, 26.0f, 0, 3, pos, cor);
+          } else gfx_degrade(r, 26.0f, 0, 4, pos, cor);
           gfx_recorte_voltar(ant); }
         if (!mostraWhy) {
           txt_desenhar_alpha(txt_linha_corta(TXT_NOV_TITULO, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 192.0f, aTx);
@@ -7538,7 +7550,9 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           br = senseZoom(br, reduzido ? 0 : pesos[b2], 0);
           if (fb) { gfx_cor(br, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F7FF), a);
                     spAroFoco(br, 0.5f, 2.0f, GFX_HEXBYTE_F(0xA4), GFX_HEXBYTE_F(0xBB), 1.0f, a); }
-          else gfx_cor(br, 0.5f, 1, 1, 1, 0.125f * a);
+          /* v2: o secundario fora de foco e placa escura translucida
+             (#0A101FBF), legivel sobre arte clara — nunca branco a 12 %. */
+          else gfx_cor(br, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_0A101FBF), GFX_TOK_A(NV_C_HOME21_C_0A101FBF) * a);
           gfx_icone((GfxRect){ br.x + 18.0f, br.y + 14.0f, 20.0f, 20.0f }, b2 == 0 ? "aj_play" : (senseWhy ? "aj_chevron-left" : "aj_sparkles"),
                     fb ? GFX_HEXBYTE_F(0x10) : 1.0f, fb ? GFX_HEXBYTE_F(0x18) : 1.0f, fb ? GFX_HEXBYTE_F(0x2A) : 1.0f, a);
           txt_desenhar_alpha(fb ? t : tw, br.x + 46.0f, br.y + (br.h - (float)t.h) * 0.5f, a);
