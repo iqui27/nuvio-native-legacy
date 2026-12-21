@@ -12961,7 +12961,7 @@
   T("Volte a Westeros, um tema de cada vez.", "عد إلى ويستروس، لحناً تلو الآخر."),
   T("Volte mais tarde.", "عد لاحقًا."),
   T("Volte uma pergunta ou escolha outra opção.", "ارجع سؤالًا واحدًا أو اختر خيارًا آخر."),
-  T("Volte à Grade para assistir aos canais ou adicione outra fonte.", "عُد إلى دليل البرامج لمشاهدة القنوات أو أضف مصدرًا آخر."),
+  T("Volte à Grade para assistir aos canais ou adicione outra fonte.", "عُد إلى تبويب «الشبكة» لمشاهدة القنوات أو أضف مصدرًا آخر."),
   T("Voltou a tocar.", "عاد التشغيل."),
   T("Volume", "مستوى الصوت"),
   T("Volume até 200%", "مستوى الصوت حتى 200%"),

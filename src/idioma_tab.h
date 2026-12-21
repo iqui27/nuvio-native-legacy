@@ -12961,7 +12961,7 @@
   { "Volte a Westeros, um tema de cada vez.", "Return to Westeros, one theme at a time." },
   { "Volte mais tarde.", "Check back later." },
   { "Volte uma pergunta ou escolha outra opção.", "Go back one question or pick another option." },
-  { "Volte à Grade para assistir aos canais ou adicione outra fonte.", "Return to the guide to watch channels or add another source." },
+  { "Volte à Grade para assistir aos canais ou adicione outra fonte.", "Go back to the Grid tab to watch channels or add another source." },
   { "Voltou a tocar.", "It's playing again." },
   { "Volume", "Volume" },
   { "Volume até 200%", "Volume up to 200%" },
