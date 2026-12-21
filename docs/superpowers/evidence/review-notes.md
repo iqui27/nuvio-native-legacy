@@ -6,6 +6,8 @@ Paridade visual e de interação do player VOD do Fluxo 11, com foco em folhas d
 
 ## Pontos confirmados
 
+- `fluxo11.pen` agora tem 32 refs Vidro no node `b5D6T` e 32 refs Sólido no node `UeE36`. As 15 refs Sólido que faltavam foram criadas a partir das telas Vidro, com os overrides `material: sólido` e véus sólidos.
+- `docs/superpowers/evidence/fluxo11-parity-matrix.tsv` vincula cada estado F11, módulo de código e teste. `tests/f11_parity_matrix.sh` entra no gate portátil para impedir regressão de cobertura.
 - `src/faixas.c` e `src/streams.c` compartilham a grade de áudio entre desenho, foco e ponteiro.
 - `tests/f10_lote1_streams_core.c` cobre fontes do Fluxo 11, detalhes, arquivos e filtro.
 - `tests/faixas_audioext_tv.c` cobre confirmação, cancelamento, retorno de foco, repetição de OK e reduced motion.

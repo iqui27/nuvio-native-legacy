@@ -2907,6 +2907,13 @@ PLR_MAYBE_UNUSED static void frasePrimeira(char *dst, size_t n, const char *src,
   if (src[i] && src[i] != '.') strncat(dst, "\xe2\x80\xa6", n - strlen(dst) - 1);
 }
 
+// Fluxo 11 Pencil contract anchors. States F11-01 F11-02 F11-03 F11-04 F11-05
+// F11-06 F11-06b use player/plrilha composition. F11-07 F11-08 F11-09 use
+// pausao. F11-10 F11-11 F11-12 use faixas/legendas. F11-13 F11-14 F11-15
+// F11-16 use streams. F11-17 F11-18 F11-19 use abrecine. F11-20 F11-21
+// F11-22 use dvtela. F11-23 uses rebuffer. F11-24 F11-25 F11-26 use opening
+// and resume cards. F11-27 F11-28 use postplay and rating. F11-29 F11-30
+// F11-31 use ilha, dormiu and juntosui.
 // --- MODOS DE PROPORCAO ------------------------------------------------------
 // A porta do web para o nativo. No web o modo mexe em duas coisas do elemento
 // <video>: o `object-fit` e um `transform: scale()`. Aqui nao ha elemento — ha

@@ -53,6 +53,7 @@ WORD_RE = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
 PROSE_PREFIX_WORD_RE = re.compile(r"[^\W\d_]{2,}\s+$", re.UNICODE)
 PLAN_BARRIER_CHECKS = frozenset({"tokens-check", "galeria-check"})
 PORTABLE_C_TESTS = [
+    ("test-fluxo11-parity-matrix", "tests/f11_parity_matrix.sh"),
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
     ("test-idiomas-printf", "tests/idiomas_printf.sh"),
