@@ -31,7 +31,7 @@ if [[ -e $out/perf.log || -e $out/perf.csv || -e $out/frames.csv || -e $out/summ
   echo 'Output already contains evidence; choose an empty directory' >&2
   exit 2
 fi
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-perf-tv-captura.XXXXXX")
 capture_pid=
 original=
 flag_set=0
