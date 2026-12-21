@@ -65,9 +65,8 @@ static void lista(void) {
 }
 
 // O alvo de toque «Voltar»: no canto superior esquerdo, com ativar e sem foco.
-static const PonteiroAlvo *achar(void) {
+static const PonteiroAlvo *desenharEAcharVoltar(void) {
   const PonteiroAlvo *alvos;
-  passo(16);
   perfilsel_desenhar(agora);
   ponteiro_desenhar();
   int n = ponteiro_teste_lista(&alvos);
@@ -81,10 +80,35 @@ static const PonteiroAlvo *achar(void) {
   return voltar;
 }
 
-static void foto(const char *nome) {
+static const PonteiroAlvo *achar(void) {
+  passo(16);
+  return desenharEAcharVoltar();
+}
+
+static const PonteiroAlvo *foto(const char *nome) {
   char caminho[1024];
+  const PonteiroAlvo *voltar = NULL;
+  int completos = 0;
+  // O primeiro desenho pede os icones de Voltar e Apagar. Drenar a fila
+  // sem avancar o relogio nem guardar um alvo de um quadro anterior.
+  passo(16);
+  for (int i = 0; i < 120 && completos < 2; i++) {
+    if (i) fluxo00_shot_quadro(shot, agora);
+    int antes = txt_pendentes, pendentes = 0;
+    voltar = desenharEAcharVoltar();
+    assert(voltar);
+    tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
+    completos = !pendentes && txt_pendentes == antes ? completos + 1 : 0;
+    if (pendentes) SDL_Delay(5);
+  }
+  assert(completos == 2);
+  char icone[4096];
+  assert(realpath("deploy/app/art/icones/aj_arrow-left.png", icone) && tex_aspecto(icone) > 0);
+  if (!strcmp(nome, "pin-toque.png"))
+    assert(realpath("deploy/app/art/icones/aj_delete.png", icone) && tex_aspecto(icone) > 0);
   assert(snprintf(caminho, sizeof caminho, "%s/%s", saida, nome) < (int)sizeof caminho);
   fluxo00_shot_png(shot, caminho);
+  return voltar;
 }
 
 static void abrirPin(void) {
@@ -131,9 +155,7 @@ static void testarPin(void) {
   tecla(SDLK_2);
   foco(&slot, &camada, &digitos);
   assert(camada == 2 && digitos == 2);
-  const PonteiroAlvo *voltar = achar();
-  assert(voltar);
-  foto("pin-toque.png");
+  const PonteiroAlvo *voltar = foto("pin-toque.png");
   voltar->ativar(voltar->a, voltar->b);
   passo(16);
   foco(&slot, &camada, &digitos);
@@ -280,9 +302,7 @@ static void testarEditor(void) {
   editorAberto(NOVO);
   assert(!achar());
   modo(1, 1);
-  const PonteiroAlvo *voltar = achar();
-  assert(voltar);
-  foto("editor-novo-toque.png");
+  const PonteiroAlvo *voltar = foto("editor-novo-toque.png");
   voltar->ativar(voltar->a, voltar->b);
   passo(16);
   assert(!perfisedit_aberto());
