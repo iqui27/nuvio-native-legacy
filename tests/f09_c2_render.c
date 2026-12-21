@@ -30,6 +30,7 @@
 
 #define W 1920
 #define H 1080
+#include "f09_render_fundos.h"
 
 static Uint32 gAgora = 1000u;
 
@@ -86,16 +87,6 @@ static void quadroIni(void) {
   glClear(GL_COLOR_BUFFER_BIT);
 }
 
-static void desenhaFundoRico(GLuint t0, GLuint t1, GLuint t2, float tint) {
-  gfx_cor((GfxRect){ 0, 0, W, H }, 0.0f, 0.04f, 0.05f, 0.07f, 1.0f);
-  if (t0) gfx_rect((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, t0, GFX_TEXTURA, 0, 0, 0, 0, tint, 0.85f, 0.90f, 1.0f);
-  else gfx_cor((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.16f * tint, 0.34f, 0.56f, 1.0f);
-  if (t1) gfx_rect((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, t1, GFX_TEXTURA, 0, 0, 0, 0, 0.95f, tint, 0.85f, 1.0f);
-  else gfx_cor((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.45f, 0.22f * tint, 0.38f, 1.0f);
-  if (t2) gfx_rect((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, t2, GFX_TEXTURA, 0, 0, 0, 0, 0.85f, 0.90f, tint, 1.0f);
-  else gfx_cor((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.20f, 0.48f, 0.40f * tint, 1.0f);
-}
-
 static void desenharIlhaPadrao(GLuint t0, GLuint t1, GLuint t2) {
   (void)t0; (void)t1; (void)t2;
   ilha_desenhar(gAgora);
@@ -109,7 +100,9 @@ static void seedPerfisRender(void) {
   perfilsel_lote4_teste_rede(SYNC_PRONTO, 0);
 }
 
-static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
+/* O gancho histórico f01_f02 aciona o seletor G-03/G-06.
+ * Estas capturas não cobrem a folha lateral F01/F02 do Fluxo 09. */
+static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
   seedPerfisRender();
   perfilsel_iniciar();
   valor[AJ_IDIOMA] = IDIOMA_PT + 1;
@@ -153,7 +146,7 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
     px(960, 648, above5);
     px(846, 648, above4);
     assert(abs((int)above5[0] - (int)above4[0]) <= 12);
-    snprintf(nome, sizeof nome, "f01_pin_%s", suf);
+    snprintf(nome, sizeof nome, "c2_seletor_pin_%s", suf);
     salvarPng(dir, nome);
     SDL_GL_SwapWindow(win);
 
@@ -167,13 +160,13 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
     }
     px(930, 702, pap);
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
-    snprintf(nome, sizeof nome, "f02_pin_erro_%s", suf);
+    snprintf(nome, sizeof nome, "c2_seletor_pin_erro_%s", suf);
     salvarPng(dir, nome);
     SDL_GL_SwapWindow(win);
   }
   perfilsel_iniciar();
   seedPerfisRender();
-  printf("F01 + F02 render OK\n");
+  printf("PIN do seletor e erro render OK\n");
 }
 
 static int contarP6Fio(void) {
@@ -394,6 +387,23 @@ static void rodarIlhaCaso(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
     ex->modal = &mCopy;
     ilha_avisar_ex(ex);
 
+    /* Em TV o aviso aguarda o OK completo na cápsula. Fora da TV,
+     * ex->abrir mantém a abertura automática. */
+    if (layout_tv_ativo()) {
+      Uint32 agora = SDL_GetTicks();
+      if (agora > gAgora) gAgora = agora;
+      for (int f = 0; f < 30 && !ilha_ok_aviso(); f++) {
+        tick(25);
+        quadroIni();
+        desenhaFundoRico(t0, t1, t2, 0.9f);
+        desenharIlhaPadrao(t0, t1, t2);
+      }
+      assert(!ilha_modal_aberto() && ilha_ok_aviso());
+      ilha_ok_armar();
+      assert(!ilha_modal_aberto());
+      int acao = ilha_ok_soltar();
+      assert(acao == ILHA_OK_CONSUMIDO);
+    }
     for (int f = 0; f < 30; f++) {
       tick(25);
       quadroIni();
@@ -614,16 +624,9 @@ int main(void) {
   home_iniciar("deploy/app/art");
 
   GLuint t0 = 0, t1 = 0, t2 = 0;
-  for (int i = 0; i < 30 && (!t0 || !t1 || !t2); i++) {
-    tex_novo_quadro();
-    tex_bombear(12);
-    t0 = tex_obter("deploy/app/art/00.jpg");
-    t1 = tex_obter("deploy/app/art/03.jpg");
-    t2 = tex_obter("deploy/app/art/07.jpg");
-    SDL_Delay(5);
-  }
+  f09_carregar_fundos(&t0, &t1, &t2);
 
-  testarPinF01F02(win, t0, t1, t2, outDir);
+  testarPinSeletor(win, t0, t1, t2, outDir);
   testarContinuarF06F07(win, t0, t1, t2, outDir);
   testarAtualizacaoF03(win, t0, t1, t2, outDir);
   testarG01eB3(win, t0, t1, t2, outDir);
