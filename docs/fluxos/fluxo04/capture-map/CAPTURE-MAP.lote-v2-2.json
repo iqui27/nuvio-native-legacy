@@ -1,0 +1,50 @@
+{
+  "fluxo": "fluxo04",
+  "lote": "v2-2",
+  "entradas": [
+    {
+      "state": "dock-sense-repouso-vidro",
+      "specId": "Dl7l4",
+      "refFile": "refs/Dl7l4.png",
+      "locale": "pt-BR",
+      "expectedFocus": "campo Pergunte ao Sense",
+      "captureSlot": "conta",
+      "expectedAppFile": "after-dock-sense-repouso-vidro.png",
+      "focusSource": "prancha",
+      "notas": "D1-07: faixa recolhida, aurora contida, campo com fluido"
+    },
+    {
+      "state": "dock-titulo-focado-vidro",
+      "specId": "mmJ6O",
+      "refFile": "refs/mmJ6O.png",
+      "locale": "pt-BR",
+      "expectedFocus": "titulo Sense em pilula + chevron a direita",
+      "captureSlot": "conta",
+      "expectedAppFile": "after-dock-titulo-focado-vidro.png",
+      "focusSource": "prancha",
+      "notas": "D1-08: chevron de 20 px so com o foco no titulo"
+    },
+    {
+      "state": "dock-faixa-expandida-salvos-vidro",
+      "specId": "Sf7XR",
+      "refFile": "refs/Sf7XR.png",
+      "locale": "pt-BR",
+      "expectedFocus": "aba Salvos ativa com selo de contagem na pilula",
+      "captureSlot": "conta",
+      "expectedAppFile": "after-dock-faixa-expandida-salvos-vidro.png",
+      "focusSource": "prancha",
+      "notas": "D1-09: icone + numero 16/600 #D5EDFF, pilula cresce com o numero"
+    },
+    {
+      "state": "dock-salvos-selo-vidro",
+      "specId": "vgCDw",
+      "refFile": "refs/vgCDw.png",
+      "locale": "pt-BR",
+      "expectedFocus": "primeira linha da lista",
+      "captureSlot": "conta",
+      "expectedAppFile": "after-dock-salvos-selo-vidro.png",
+      "focusSource": "prancha",
+      "notas": "D1-01: abre na ultima aba; selo de contagem visivel mesmo sem foco na faixa"
+    }
+  ]
+}
