@@ -82,3 +82,13 @@ dados de categorias.
 - D5 «Ver perfil» some no próprio evento — depende de id próprio que o painel
   não conhece hoje. Lote: v2-4b.
 - D6 fluxo de consentimento/vínculo com QR — sem caminho de captura interativa.
+
+## Lotes v2-5/v2-6/v2-7 (21/12)
+
+- **v2-5 Overlay e v2-6 Ilha**: verificação de código — todos os comportamentos
+  dos contratos já implementados (ver matriz no canvas). Sem captura: o overlay
+  exige microfone ou pedido ao Sense, fora do alcance do harness.
+- **v2-7 Explorar** (sha `5180391b499e`): barra de ações ganhou o glifo de cada
+  entrada (F-05). O Explorar abriu ao vivo pela rota dock→Sense→«See more»;
+  o percurso interativo por setas é instável no harness (foco do Sense depende
+  de timing), então a cobertura fina F-01..F-30 fica para a revisão na TV.
