@@ -428,6 +428,8 @@ extern int    txt_pendentes;
 // gastar orcamento. Para medir/quebrar texto; nao desenha nada.
 int  txt_largura(TxtEstilo estilo, const char *s);
 int  txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia);
+// Medida de uma string ja em ordem visual (nao reaplica bidi), para cursor RTL.
+int  txt_largura_visual_bruta(TxtEstilo estilo, const char *s);
 
 // `dirRecursos` e a pasta que contem fonts/. No aparelho e a pasta do app; no
 // Mac, a pasta do pacote — sem esse parametro a fonte so era procurada ao lado

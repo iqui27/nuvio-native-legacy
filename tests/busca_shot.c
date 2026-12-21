@@ -218,8 +218,27 @@ int main(int argc, char **argv) {
     for (i = 0; i < 6; i++) tecla(SDLK_UP);        /* primeira letra na ponta direita */
     tecla(SDLK_RETURN);                            /* ا */
     tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ب */
-    assert(!strcmp(busca_consulta(), "\xd8\xa7\xd8\xa8"));
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ت */
+    assert(!strcmp(busca_consulta(), "\xd8\xa7\xd8\xa8\xd8\xaa"));
     snprintf(nome, sizeof nome, "%s-arabe-digitado.bmp", saida);
+    captura(nome); }
+  // CAMPO MISTO: latim digitado antes, espaco pela fileira de baixo e entao o
+  // mesmo termo arabe. A foto serve para revisar o cursor no fim RTL e a ordem
+  // visual dos dois trechos no campo real.
+  busca_iniciar();
+  tecla(SDLK_a); tecla(SDLK_b);
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN);                            /* espaco */
+    for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);                            /* cirilico */
+    tecla(SDLK_RETURN);                            /* arabe */
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);
+    tecla(SDLK_RETURN);                            /* ا */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ب */
+    tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ت */
+    assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa"));
+    snprintf(nome, sizeof nome, "%s-arabe-misto.bmp", saida);
     captura(nome); }
   // RESULTADOS E A ONDA (revela.h): o catalogo do pacote filtrado por duas
   // letras. A primeira foto sai no meio da entrada (os cards da direita ainda

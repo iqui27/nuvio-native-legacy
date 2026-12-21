@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
 // The pill sits at fixed REAL px (what the TCL shows at 80%), the Search screen
 // measures in virtual px (real / text scale).
 static int pilula_falsa(float *x, float *y, float *w, float *h) {
@@ -83,6 +84,39 @@ static int busca_teclado_arabe(void) {
   assert(layoutKb == KB_LAYOUT_CIRILICO && !strcmp(kbTeclas[0], "\xd0\xb0"));
   focoKb.fileira = kbFil; focoKb.coluna = 4; aplicarTecla();
   assert(layoutKb == KB_LAYOUT_LATINO && !strcmp(kbTeclas[0], "a"));
+
+  if (!TTF_WasInit()) {
+    assert(SDL_Init(0) == 0);
+    assert(txt_iniciar("deploy/app", 1));
+  }
+  layoutKb = KB_LAYOUT_ARABE;
+  snprintf(consulta, sizeof consulta, "%s", "\xd8\xa7\xd8\xa8");   // اب
+  nConsulta = (int)strlen(consulta);
+  cursorApp = -1;
+  { float xFim = campoCursorPosicaoX(TXT_CALLOUT, 2);
+    float xInicio = campoCursorPosicaoX(TXT_CALLOUT, 0);
+    float cheia = (float)txt_largura_familia(TXT_CALLOUT, consulta, txt_fonte_interface());
+    assert(xFim <= 1.5f);
+    assert(xInicio > cheia * 0.75f);
+    assert(!campoCursorMover(TXT_CALLOUT, -1));       // fim RTL ja esta na ponta esquerda
+    assert(campoCursorMover(TXT_CALLOUT, 1) && cursorApp == 1);
+    assert(campoCursorMover(TXT_CALLOUT, 1) && cursorApp == 0);
+    assert(!campoCursorMover(TXT_CALLOUT, 1));
+    campoApagar();                                    // no comeco logico nao apaga nada
+    assert(!strcmp(consulta, "\xd8\xa7\xd8\xa8"));
+    cursorApp = 1; campoApagar();                     // apaga ا e preserva ب
+    assert(!strcmp(consulta, "\xd8\xa8"));
+  }
+  snprintf(consulta, sizeof consulta, "%s", "ab \xd8\xa7\xd8\xa8");   // ab اب
+  nConsulta = (int)strlen(consulta);
+  { float p2 = campoCursorPosicaoX(TXT_CALLOUT, 2);
+    float p3 = campoCursorPosicaoX(TXT_CALLOUT, 3);
+    float p4 = campoCursorPosicaoX(TXT_CALLOUT, 4);
+    float p5 = campoCursorPosicaoX(TXT_CALLOUT, 5);
+    assert(p5 < p4 && p4 < p3);                       // dentro do trecho arabe, recuar anda para a direita
+    assert(p2 >= p4);                                 // na fronteira com latim ha posicao dupla de direcao
+  }
+  cursorApp = -1;
   buscasrec_limpar();
   snprintf(consulta, sizeof consulta, "%s", "\xd8\xa7");
   nConsulta = (int)strlen(consulta);
@@ -98,6 +132,7 @@ static int busca_teclado_arabe(void) {
   buscasrec_limpar();
   assert(buscasrec_n() == 0);
   puts("PASS uma letra arabe nao vira busca recente");
+  puts("PASS cursor RTL fica na ponta esquerda, navega visualmente e apaga o caractere logico");
   puts("PASS teclado arabe digita UTF-8, apaga um caractere e cicla layouts");
   return 0;
 }

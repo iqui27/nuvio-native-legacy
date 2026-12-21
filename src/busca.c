@@ -62,6 +62,7 @@ static unsigned seloBuscaVisto;
 #include "descoberta.h"
 #include "buscasrec.h"
 #include "buscanorm.h"
+#include "bidi.h"
 #include "botoes.h"
 #include "fundo.h"
 #include "sistexto.h"
@@ -404,6 +405,129 @@ static void kbMontar(void) {
   resto = kbN - (kbFil - 1) * BU_KB_COLS;
   for (r = 0; r < kbFil; r++) KB_COLUNAS[r] = (r == kbFil - 1) ? resto : BU_KB_COLS;
   KB_COLUNAS[kbFil] = pagSim ? 4 : 5;
+}
+
+// Sentinela forte de uma direcao so, ausente do texto, para achar onde o
+// caractere inserido no cursor apareceria na linha visual. Mede-se o prefixo
+// visual antes dele: a proxima letra nasce nesse ponto tanto em LTR quanto em RTL.
+typedef struct { char texto[5]; char formas[5][5]; int nFormas; } SentinelaIns;
+
+static int cpUtf8(unsigned cp, char out[5]) {
+  int n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : 3;
+  if (n == 1) out[0] = (char)cp;
+  else if (n == 2) { out[0] = (char)(0xC0 | (cp >> 6)); out[1] = (char)(0x80 | (cp & 0x3F)); }
+  else { out[0] = (char)(0xE0 | (cp >> 12)); out[1] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[2] = (char)(0x80 | (cp & 0x3F)); }
+  out[n] = 0;
+  return n;
+}
+
+static int textoTemCp(const char *s, unsigned cp) {
+  char u[5];
+  cpUtf8(cp, u);
+  return strstr(s, u) != NULL;
+}
+
+static int sentinelaInsercao(const char *s, int rtl, SentinelaIns *out) {
+  memset(out, 0, sizeof *out);
+  if (rtl) {
+    // Letras arabes/persas de juncao dupla fora do teclado da tela. Assim a
+    // sentinela provoca o mesmo shaping contextual que a proxima letra arabe;
+    // procuramos depois a base e as quatro formas possiveis.
+    static const unsigned cand[][5] = {
+      { 0x067E, 0xFB56, 0xFB57, 0xFB58, 0xFB59 },
+      { 0x0686, 0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D },
+      { 0x06A9, 0xFB8E, 0xFB8F, 0xFB90, 0xFB91 },
+      { 0x06AF, 0xFB92, 0xFB93, 0xFB94, 0xFB95 },
+      { 0x06CC, 0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF }
+    };
+    size_t i;
+    int j, livre;
+    for (i = 0; i < sizeof cand / sizeof cand[0]; i++) {
+      livre = 1;
+      for (j = 0; j < 5; j++) livre &= !textoTemCp(s, cand[i][j]);
+      if (!livre) continue;
+      cpUtf8(cand[i][0], out->texto);
+      for (j = 0; j < 5; j++) cpUtf8(cand[i][j], out->formas[j]);
+      out->nFormas = 5;
+      return 1;
+    }
+    return 0;
+  }
+  // 52 letras ASCII fortes L; o campo inteiro nao consegue conter todas.
+  { static const char letras[] = "QqJjXxZzKkWwVvYyGgBbDdFfHhLlMmNnPpRrSsTtCcAaEeIiOoUu";
+    const char *p;
+    for (p = letras; *p; p++) {
+      char c[2] = { *p, 0 };
+      if (!strstr(s, c)) {
+        out->texto[0] = *p; out->texto[1] = 0;
+        memcpy(out->formas[0], out->texto, 2);
+        out->nFormas = 1;
+        return 1;
+      }
+    } }
+  return 0;
+}
+
+// X visual do ponto de insercao em texto com Arabe. A consulta continua em
+// ordem logica; so a posicao desenhada do cursor usa uma copia com sentinela.
+static float campoCursorRtlX(TxtEstilo estilo, float tx, int cur, int *ok) {
+  char com[BU_MAX_CONSULTA + 8], vis[1600], antes[1600];
+  SentinelaIns sent;
+  const char *pos = NULL;
+  size_t n = strlen(consulta), b = busca_byte_cursor(consulta, cur), sn, pb;
+  int i;
+  *ok = 0;
+  if (!sentinelaInsercao(consulta, layoutKb == KB_LAYOUT_ARABE, &sent)) return tx;
+  sn = strlen(sent.texto);
+  if (b > n || n + sn + 1 > sizeof com) return tx;
+  memcpy(com, consulta, b);
+  memcpy(com + b, sent.texto, sn);
+  memcpy(com + b + sn, consulta + b, n - b + 1);
+  if (txt_visual_da_linha(txt_fonte_interface(), estilo, com, vis, sizeof vis, NULL) < 0) return tx;
+  for (i = 0; i < sent.nFormas && !pos; i++) pos = strstr(vis, sent.formas[i]);
+  if (!pos) return tx;
+  pb = (size_t)(pos - vis);
+  if (pb >= sizeof antes) return tx;
+  memcpy(antes, vis, pb);
+  antes[pb] = 0;
+  *ok = 1;
+  return tx + (float)txt_largura_visual_bruta(estilo, antes) + 1.0f;
+}
+
+// Posicao horizontal relativa de cada limite logico. Sem Arabe e o prefixo
+// logico de sempre; com Arabe passa pela sentinela visual acima.
+static float campoCursorPosicaoX(TxtEstilo estilo, int cur) {
+  int ok = 0;
+  if (bidi_tem_arabe(consulta)) {
+    float x = campoCursorRtlX(estilo, 0.0f, cur, &ok);
+    if (ok) return x;
+  }
+  { char antes[BU_MAX_CONSULTA * 2];
+    size_t b = busca_byte_cursor(consulta, cur);
+    if (b >= sizeof antes) return 0.0f;
+    memcpy(antes, consulta, b);
+    antes[b] = 0;
+    return (float)txt_largura_familia(estilo, antes, txt_fonte_interface()) + 1.0f;
+  }
+}
+
+// Esquerda/Direita acompanham a ordem VISUAL no campo com Arabe. Assim o
+// cursor atravessa trechos mistos na tela em vez de inverter so o texto RTL.
+static int campoCursorMover(TxtEstilo estilo, int d) {
+  if (!bidi_tem_arabe(consulta)) return busca_cursor_mover(consulta, &cursorApp, d);
+  int total = busca_codepoints(consulta), cur = cursorApp < 0 || cursorApp > total ? total : cursorApp;
+  float x0 = campoCursorPosicaoX(estilo, cur), melhorX = 0.0f;
+  int i, melhor = -1;
+  for (i = 0; i <= total; i++) {
+    float x;
+    if (i == cur) continue;
+    x = campoCursorPosicaoX(estilo, i);
+    if (d < 0 && x < x0 - 0.5f && (melhor < 0 || x > melhorX)) { melhor = i; melhorX = x; }
+    if (d > 0 && x > x0 + 0.5f && (melhor < 0 || x < melhorX)) { melhor = i; melhorX = x; }
+  }
+  if (melhor < 0) return 0;
+  cursorApp = melhor >= total ? -1 : melhor;
+  return 1;
 }
 
 // --- Normalizacao -----------------------------------------------------------
@@ -1347,14 +1471,15 @@ static void busca_evento_(const SDL_Event *e) {
       // DIREITA anda campo -> Falar -> Celular, o que existir aqui. Com o
       // cursor do teclado do app, antes anda o cursor ate o fim do texto.
       case SDLK_RIGHT:
-        if (campoFoco == 1 && buCursorApp() && busca_cursor_mover(consulta, &cursorApp, 1)) return;
+        if (campoFoco == 1 && buCursorApp() &&
+            campoCursorMover(buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT, 1)) return;
         if (campoFoco == 1 && st_voz_disponivel()) campoFoco = 2;
         else if (campoFoco < 3 && buCelDisponivel()) campoFoco = 3;
         return;
       case SDLK_LEFT:
         // No comeco do texto, segurar ESQUERDA para ali; um novo toque sai.
         if (campoFoco == 1 && buCursorApp() &&
-            (busca_cursor_mover(consulta, &cursorApp, -1) || e->key.repeat)) return;
+            (campoCursorMover(buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT, -1) || e->key.repeat)) return;
         if (campoFoco == 3 && st_voz_disponivel()) campoFoco = 2;
         else if (campoFoco >= 2 && (st_ime_disponivel() || buCursorApp())) campoFoco = 1;
         else if (campoFoco >= 2) campoFoco = 0;
@@ -2247,7 +2372,15 @@ static void desenhaCampo(Uint32 agora) {
           size_t b = busca_byte_cursor(consulta, cursorApp);
           memcpy(antes, consulta, b); antes[b] = 0; meio = 1;
         }
-        if (meio) {
+        if (bidi_tem_arabe(consulta)) {
+          int cur = cursorApp >= 0 ? cursorApp : busca_codepoints(consulta), ok = 0;
+          float rx = campoCursorRtlX(estilo, tx, cur, &ok);
+          if (ok) cursorX = rx;
+          else if (meio) {
+            TxtLinha p = txt_linha_corta(estilo, antes, BU_TX, maxW);
+            cursorX = tx + fminf((float)p.w, lw) + 1.0f;
+          }
+        } else if (meio) {
           TxtLinha p = txt_linha_corta(estilo, antes, BU_TX, maxW);
           cursorX = tx + fminf((float)p.w, lw) + 1.0f;
         }
