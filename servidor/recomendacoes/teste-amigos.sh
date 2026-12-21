@@ -92,6 +92,7 @@ r=$(api g POST /v1/perfis/ver "{\"pub\":\"$pub_f\"}")
 checa "cartao mostra apelido, bio e genero" 3 "$(( $(tem "$r" 'fabi cine') + $(tem "$r" 'fa de terror') + $(tem "$r" '"terror"') ))"
 checa "cartao sem vistos recentes por padrao" 1 "$(tem "$r" '"recentes":\[\]')"
 checa "cartao nao vaza nome nem id" 0 "$(tem "$r" 'Fabiana\|nuvio:')"
+checa "sem vinculo nao recebe contatoId" 0 "$(tem "$r" 'contatoId')"
 checa "handle inexistente da 404" 404 "$(cod g /v1/perfis/ver '{"pub":"aaaaaaaaaa"}')"
 checa "handle do proprio perfil da 404" 404 "$(cod f /v1/perfis/ver "{\"pub\":\"$pub_f\"}")"
 
@@ -123,6 +124,8 @@ pub_h2=$(api f GET /v1/pedidos | jq -r '.recebidos[0].pub')
 checa "F aceita H" 1 "$(tem "$(api f POST /v1/pedidos/aceitar "{\"pub\":\"$pub_h2\"}")" '"estado":"amigo"')"
 checa "amizade simetrica (F ve H)" 1 "$(tem "$(api f GET /v1/contatos)" 'nuvio:hhh')"
 checa "amizade simetrica (H ve F)" 1 "$(tem "$(api h GET /v1/contatos)" 'nuvio:fff')"
+r=$(api h POST /v1/perfis/ver "{\"pub\":\"$pub_f\"}")
+checa "cartao do amigo usa o id do contato" "nuvio:fff" "$(printf '%s' "$r" | jq -r .contatoId)"
 checa "aceitar sem pedido e 404" 404 "$(cod f /v1/pedidos/aceitar "{\"pub\":\"$pub_g\"}")"
 # pedido pendurado de quem JA e amigo (vinculo por outro caminho) nao aparece
 # na caixa: aceitar seria um botao sem efeito (06/10: 2 de 21 em producao)
@@ -198,6 +201,9 @@ checa "mas F nao recebe nada" 1 "$(tem "$(api f GET /v1/pedidos)" '"recebidos":\
 cod_f=$(api f POST /v1/eu | jq -r .codigo)
 checa "codigo de F nao vincula G (responde como inexistente)" 404 "$(cod g /v1/contatos "{\"codigo\":\"$cod_f\"}")"
 checa "F ve G na lista de bloqueados" 1 "$(tem "$(api f GET /v1/bloqueados)" "$pub_g")"
+criado=$(sql "SELECT criado FROM bloqueio WHERE quem='nuvio:fff' AND alvo='nuvio:ggg'")
+checa "so o titular ve a data do bloqueio" "$criado" "$(api f GET /v1/bloqueados | jq -r --arg pub "$pub_g" '.bloqueados[] | select(.pub == $pub) | .criado')"
+checa "o outro lado nao recebe esse bloqueio" 0 "$(tem "$(api g GET /v1/bloqueados)" "$pub_f")"
 # bloquear um AMIGO derruba a amizade nos dois lados (por id, como na lista)
 checa "F bloqueia H (amigo) pelo id" 1 "$(tem "$(api f POST /v1/bloquear '{"id":"nuvio:hhh"}')" '"ok":1')"
 checa "F nao tem mais H" 0 "$(tem "$(api f GET /v1/contatos)" 'nuvio:hhh')"
