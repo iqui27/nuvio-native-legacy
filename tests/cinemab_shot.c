@@ -164,13 +164,17 @@ int main(int argc, char **argv) {
 
   abrir();
   gravar("OtT0u-app");                         // CB-01 Hero
-  const char *seq[] = { "a7mk1", "gKbVc", "ylIQ8", "pjEYS", "DdBCd", "Ptpe3", "u2h42", "RnFut", "swaSq", "ftH4Y", NULL };
-  for (int i = 0; seq[i]; i++) {
+  // A prancha de cada secao pelo id dela (CB_NOME), nao pela ordem: a amostra
+  // nao tem Avaliacoes nem Musica, e a ordem desalinhava as capturas.
+  static const char *const PRANCHA[CB_NSEC] = { "a7mk1", "gKbVc", "ylIQ8", "pjEYS", "DdBCd", "colecao-XI03p",
+                                                "Ptpe3", "u2h42", "RnFut", "swaSq", "ftH4Y" };
+  for (int i = 0; i < CB_NSEC; i++) {
     int antes = cbSecao();
     tecla(SDLK_DOWN); assentar();
-    if (cbSecao() == antes) { printf("  secao parou em %d\n", antes); break; }
-    gravar(seq[i]);
-    if (!strcmp(seq[i], "a7mk1")) {   // CB-02 com o episodio visto: T2 E3 concluido
+    if (cbSecao() == antes || cbSecao() < 0) { printf("  secao parou em %d\n", antes); break; }
+    if (getenv("CB_LONGO")) { assentar(); assentar(); assentar(); }
+    gravar(PRANCHA[cbSecao()]);
+    if (cbSecao() == 0) {   // CB-02 com o episodio visto: T2 E3 concluido
       tecla(SDLK_LEFT); assentar(); gravar("a7mk1-visto");
       tecla(SDLK_RIGHT); assentar();
     }

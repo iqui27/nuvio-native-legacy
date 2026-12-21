@@ -2449,10 +2449,11 @@ static void cbMuOnda(const char *semente, float f, float a) {
             GFX_TOK_A(x < x0 + w * f ? NV_C_GLASS_FG : NV_C_GLASS_FG_32) * a);
   }
 }
+#define CB_MU_CTRL_Y 752.0f
 static void cbMuBotao(int i, const char *ico, float x, float w, float t, float a) {
-  GfxRect r = { x, 772.0f, w, 64.0f };
+  GfxRect r = { x, CB_MU_CTRL_Y, w, 64.0f };
   cbCapsula(r, cbMuFoco == i ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
-  if (ico) cbIcone(ico, w > 64.0f ? x + 20.0f : x + (64.0f - t) * 0.5f, 772.0f + (64.0f - t) * 0.5f, t, NV_C_GLASS_FG, a);
+  if (ico) cbIcone(ico, w > 64.0f ? x + 20.0f : x + (64.0f - t) * 0.5f, CB_MU_CTRL_Y + (64.0f - t) * 0.5f, t, NV_C_GLASS_FG, a);
 }
 static void cbMusica(float a) {
   static MusAlbum al;
@@ -2487,23 +2488,24 @@ static void cbMusica(float a) {
     TxtLinha l = txt_linha_corta_bruta(TXT_CB_24B, art, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, 1369.0f - x);
     txt_desenhar_alpha(l, x, 581.0f, a * GFX_TOK_A(NV_C_GLASS_FG_62)); }
   { txt_cabe_bruta(TXT_CB_52B, al.faixa[cbMuFaixa].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 656.0f, 625.0f, 713.0f, 0.6f, a); }
-  cbIcone("aj_circle-dot", 656.0f, 707.0f, 32.0f, NV_C_GLASS_FG_88, a);
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24R, al.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 671.0f);
-    txt_desenhar_alpha(l, 698.0f, 706.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
+  // CB-11 (20/12): album a 688 em 24/500, controles a 752.
+  cbIcone("aj_circle-dot", 656.0f, 688.0f, 32.0f, NV_C_GLASS_FG_88, a);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24M, al.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 671.0f);
+    txt_desenhar_alpha(l, 698.0f, 688.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
   // Controles.
   cbMuBotao(0, "aj_skip-back", 656.0f, 64.0f, 34.0f, a);
   cbMuBotao(1, toca ? "aj_pause" : "aj_play", 736.0f, 64.0f, 36.0f, a);
   cbMuBotao(2, "aj_skip-forward", 816.0f, 64.0f, 34.0f, a);
   { float w = 62.0f + cbTextoLarg(TXT_CB_24B, i18n("Ver faixas")) + 28.0f;
     cbMuBotao(3, "aj_list-music", 896.0f, w, 32.0f, a);
-    cbTexto(TXT_CB_24B, i18n("Ver faixas"), NV_C_GLASS_FG, 958.0f, 787.0f, a);
+    cbTexto(TXT_CB_24B, i18n("Ver faixas"), NV_C_GLASS_FG, 958.0f, 767.0f, a);
     { const char *m = extras_caminho_marca_nome("apple-music-ouca");
       GLuint t = m[0] ? tex_obter(m) : 0;
       float asp = t ? tex_aspecto(m) : 4.64f, bw = 40.0f * (asp > 0 ? asp : 4.64f), bx = 896.0f + w + 16.0f;
       cbMuBotao(4, NULL, bx, bw + 46.0f, 0, a);
       if (t && a > 0.002f) {
         gfx_tex_aspect_atual = 0.0f;
-        gfx_rect((GfxRect){ bx + 23.0f, 784.0f, bw, 40.0f }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+        gfx_rect((GfxRect){ bx + 23.0f, 764.0f, bw, 40.0f }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
       }
     } }
   // A seguir: as tres seguintes.
@@ -2540,6 +2542,15 @@ static float cbAcao(float x, float y, const char *ico, const char *rot, int foco
   cbCapsula(b, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
   cbIcone(ico, b.x + 20.0f * esc, b.y + 16.0f * esc, 32.0f * esc, NV_C_GLASS_FG, a);
   if (esc > 0.995f) cbTexto(TXT_CB_24B, rot, NV_C_GLASS_FG, b.x + 62.0f, b.y + 15.0f, a);
+  return w;
+}
+// Botao 22/600 das pranchas de 20/12: 64 de alto, icone 28 a 26, rotulo a 66.
+static float cbAcaoP(float x, float y, const char *ico, const char *rot, int foco, float a) {
+  float w = 66.0f + cbTextoLarg(TXT_CB_22B, rot) + 32.0f;
+  if (a <= 0.002f) return w;
+  cbCapsula((GfxRect){ x, y, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+  cbIcone(ico, x + 26.0f, y + 18.0f, 28.0f, NV_C_GLASS_FG, a);
+  cbTexto(TXT_CB_22B, rot, NV_C_GLASS_FG, x + 66.0f, y + 19.0f, a);
   return w;
 }
 // Tempo desde a troca de item, em segundos (Resenhas e Citacoes).
@@ -2582,38 +2593,38 @@ static void cbReMeta(int i, int n, float y, float a) {
   float x = 120.0f;
   if (a <= 0.002f) return;
   if (quem && quem[0]) {
-    TxtLinha l = txt_linha_corta_bruta(TXT_CB_24B, quem, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 300.0f);
-    cbIcone("aj_circle-user", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
-    txt_desenhar_alpha(l, x + 42.0f, y, a);
-    x += 42.0f + (float)l.w + 24.0f;
+    TxtLinha l = txt_linha_corta_bruta(TXT_CB_22M, quem, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 300.0f);
+    cbIcone("aj_circle-user", x, y, 28.0f, NV_C_GLASS_FG_88, a);
+    txt_desenhar_alpha(l, x + 38.0f, y + 1.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    x += 38.0f + (float)l.w + 24.0f;
   }
   desc_data_extenso(extras_comentario_data(0, i), data, sizeof data);
   if (data[0]) {
-    cbIcone("aj_calendar", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
-    x += 42.0f + cbTexto(TXT_CB_24B, data, NV_C_GLASS_FG_88, x + 42.0f, y, a) + 24.0f;
+    cbIcone("aj_calendar", x, y, 28.0f, NV_C_GLASS_FG_88, a);
+    x += 38.0f + cbTexto(TXT_CB_22M, data, NV_C_GLASS_FG_88, x + 38.0f, y + 1.0f, a) + 24.0f;
   }
   if (ling && ling[0]) {
     char nome[48];
     snprintf(nome, sizeof nome, "%s", i18n(ling_nome(ling)));
     if (nome[0] >= 'A' && nome[0] <= 'Z') nome[0] = (char)(nome[0] - 'A' + 'a');
     snprintf(lin, sizeof lin, i18n("em %s"), nome);
-    cbIcone("aj_languages", x, y + 1.0f, 32.0f, NV_C_GLASS_FG_88, a);
-    x += 42.0f + cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_88, x + 42.0f, y, a) + 24.0f;
+    cbIcone("aj_languages", x, y, 28.0f, NV_C_GLASS_FG_88, a);
+    x += 38.0f + cbTexto(TXT_CB_22M, lin, NV_C_GLASS_FG_88, x + 38.0f, y + 1.0f, a) + 24.0f;
   }
   snprintf(lin, sizeof lin, i18n("%d de %d"), i + 1, n);
-  cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_62, x, y, a);
+  cbTexto(TXT_CB_22M, lin, NV_C_GLASS_FG_62, x, y + 1.0f, a);
 }
 static void cbReTrecho(int i, float dx, float a) {
   char buf[1400];
   const char *t = extras_comentario_texto(i);
   if (a <= 0.002f || !t) return;
   if (extras_comentario_spoiler(0, i)) {
-    txt_bloco_corta_bruto(TXT_CB_32L, i18n("Esta resenha conta partes da história. Abra a leitura para revelar."),
-                          GFX_TOK_BYTES(NV_C_GLASS_FG_62), 120.0f + dx, 580.0f, 1040.0f, 52.0f, a, 3);
+    txt_bloco_corta_bruto(TXT_CB_24R, i18n("Esta resenha conta partes da história. Abra a leitura para revelar."),
+                          GFX_TOK_BYTES(NV_C_GLASS_FG_62), 120.0f + dx, 580.0f, 1040.0f, 31.0f, a, 2);
     return;
   }
   snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", t);
-  txt_bloco_corta_bruto(TXT_CB_32L, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f + dx, 580.0f, 1040.0f, 52.0f, a, 3);
+  txt_bloco_corta_bruto(TXT_CB_24R, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f + dx, 580.0f, 1040.0f, 31.0f, a, 2);
 }
 static void cbReNota(int i, float dy, float a) {
   int nota = extras_comentario_nota(i);
@@ -2621,13 +2632,13 @@ static void cbReNota(int i, float dy, float a) {
   float wn, wd, x;
   if (nota <= 0 || a <= 0.002f) return;
   snprintf(num, sizeof num, "%d", nota);
-  wn = cbTextoLarg(TXT_CB_112B, num); wd = cbTextoLarg(TXT_CB_64B, "/10");
+  wn = cbTextoLarg(TXT_CB_112B, num); wd = cbTextoLarg(TXT_CB_52B, "/10");
   x = 1800.0f - wd - 2.0f - wn;
   cbTexto(TXT_CB_112B, num, NV_C_GLASS_FG, x, 650.0f + dy, a);
-  cbTexto(TXT_CB_64B, "/10", NV_C_GLASS_FG_88, 1800.0f - wd, 705.0f + dy, a);
+  cbTexto(TXT_CB_52B, "/10", NV_C_GLASS_FG_88, 1800.0f - wd, 701.0f + dy, a);
   snprintf(cap, sizeof cap, i18n("nota de %s"), extras_comentario_usuario(i));
-  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24R, cap, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
-    txt_desenhar_alpha(l, 1800.0f - (float)l.w, 802.0f + dy, a); }
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24M, cap, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
+    txt_desenhar_alpha(l, 1800.0f - (float)l.w, 770.0f + dy, a); }
 }
 static void cbResenhas(float a) {
   int n = extras_n_comentarios(), i;
@@ -2651,24 +2662,47 @@ static void cbResenhas(float a) {
   }
   if (t < 1.2f && cbReDe >= 0 && cbReDe < n && sai > 0.002f) {
     float fora = anim_politica_reduzida ? 0.0f : -(float)cbReDir * 120.0f * (1.0f - sai);
-    cbReMeta(cbReDe, n, 536.0f, a * sai);
+    cbReMeta(cbReDe, n, 542.0f, a * sai);
     cbReTrecho(cbReDe, fora, a * sai);
     cbReNota(cbReDe, 0.0f, a * sai);
   }
   { float dy = anim_politica_reduzida ? 0.0f : (1.0f - meta) * NV_MOTION_ENTER_DY;
-    cbReMeta(i, n, 536.0f + dy, a * meta);
+    cbReMeta(i, n, 542.0f + dy, a * meta);
     cbReTrecho(i, dx, a * ent);
     cbReNota(i, dy, a * meta); }
   // Acoes: Util troca a contagem junto com a autora.
+  // CB-14 (20/12): acoes a 674 em 22/600, icone 28.
   { float x = 120.0f;
     snprintf(util, sizeof util, i18n("Útil   ·   %d"), cbRwCurtidas(i));
-    x += cbAcao(x, 768.0f, "aj_book-open", i18n("Ler resenha"), cbReAcao == 0, 1.0f, a) + 16.0f;
-    { float w = cbAcaoW(util);
-      cbCapsula((GfxRect){ x, 768.0f, w, 64.0f }, cbReAcao == 1 ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
-      cbIcone("aj_thumbs-up", x + 20.0f, 784.0f, 32.0f, NV_C_GLASS_FG, a);
-      cbTexto(TXT_CB_24B, util, NV_C_GLASS_FG, x + 62.0f, 783.0f, a * meta);
+    x += cbAcaoP(x, 674.0f, "aj_book-open", i18n("Ler resenha"), cbReAcao == 0, a) + 16.0f;
+    { float w = 66.0f + cbTextoLarg(TXT_CB_22B, util) + 32.0f;
+      cbCapsula((GfxRect){ x, 674.0f, w, 64.0f }, cbReAcao == 1 ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+      cbIcone("aj_thumbs-up", x + 26.0f, 692.0f, 28.0f, NV_C_GLASS_FG, a);
+      cbTexto(TXT_CB_22B, util, NV_C_GLASS_FG, x + 66.0f, 693.0f, a * meta);
       x += w + 16.0f; }
-    cbAcao(x, 768.0f, "aj_pencil", i18n("Escrever resenha"), cbReAcao == 2, 1.0f, a); }
+    cbAcaoP(x, 674.0f, "aj_pencil", i18n("Escrever resenha"), cbReAcao == 2, a); }
+  // Paginacao: um segmento por resenha (a atual em 36) e a proxima, com a
+  // dica de que ela vem depois da ultima acao.
+  if (n > 1) {
+    int de = 0, ate = n, k;
+    float x = 120.0f;
+    char prox[200];
+    if (n > 12) { de = i - 6; if (de < 0) de = 0; if (de > n - 12) de = n - 12; ate = de + 12; }
+    for (k = de; k < ate; k++) {
+      float w = k == i ? 36.0f : 14.0f;
+      gfx_cor((GfxRect){ x, 783.0f, w, 6.0f }, 0.5f, 1, 1, 1, (k == i ? 1.0f : 0.25f) * a * meta);
+      x += w + 6.0f;
+    }
+    if (i + 1 < n) {
+      const char *q = extras_comentario_usuario(i + 1);
+      int nt = extras_comentario_nota(i + 1);
+      char quem[160];
+      if (nt > 0) snprintf(quem, sizeof quem, i18n("Próxima: %s · %d/10"), q ? q : "", nt);
+      else snprintf(quem, sizeof quem, i18n("Próxima: %s"), q ? q : "");
+      snprintf(prox, sizeof prox, "%s   ·   %s", quem, i18n("→ no fim das ações"));
+      cbTexto(TXT_CB_22M, prox, NV_C_GLASS_FG_62, x + 8.0f, 772.0f, a * meta);
+    }
+  }
 }
 
 // ---- Resenhas · leitura (CB-14b A8Tl2, CF-17b R9cy40) e escrever (CB-14c
@@ -3123,34 +3157,38 @@ static int cbCiAtor(const char *quem) {
     if (!strncmp(ci->elenco[k].papel, quem, n) && (ci->elenco[k].papel[n] == ' ' || !ci->elenco[k].papel[n])) return k;
   return -1;
 }
+// CB-15 (20/12): o bloco parte do alto (posicao a 336, fala a 392); quem
+// fala 24 abaixo da fala, as acoes 96 abaixo de quem fala.
+static float cbCiAcY = 650.0f, cbCiAcAlvo = 650.0f;
 static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   const CatItem *ci = cat_item(idx);
   const char *quem = seriefrases_quem(i);
   char buf[1200], lin[64];
   float h, topo, dy = anim_politica_reduzida ? 0.0f : NV_MOTION_ENTER_DY;
   TxtEstilo est = TXT_CB_64M;
-  float lh = 86.0f;
+  float lh = 69.0f;   // 64 x 1.08
   int ator = cbCiAtor(quem);
   if (a <= 0.002f) return;
   snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", seriefrases_texto(i));
   // Fala longa: o corpo de trecho (40), sem passar de cinco linhas.
   h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 700.0f, lh, 0.0f, 3);
   if (strlen(buf) > 90) { est = TXT_CB_32L; lh = 52.0f; h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 860.0f, lh, 0.0f, 6); }
-  topo = 716.0f - h;
+  topo = 392.0f;
+  if (i == cbCiFoco) cbCiAcAlvo = topo + h + 24.0f + (quem && quem[0] ? 96.0f : 0.0f);
   snprintf(lin, sizeof lin, i18n("Citação %d de %d"), i + 1, n);
-  cbIcone("aj_quote", 120.0f, topo - 57.0f + (1.0f - e0) * dy, 32.0f, NV_C_GLASS_FG_88, a * e0);
-  cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_88, 162.0f, topo - 58.0f + (1.0f - e0) * dy, a * e0);
+  cbIcone("aj_quote", 120.0f, topo - 56.0f + (1.0f - e0) * dy, 32.0f, NV_C_GLASS_FG_88, a * e0);
+  cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_88, 162.0f, topo - 54.0f + (1.0f - e0) * dy, a * e0);
   txt_bloco_corta_bruto(est, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, topo + (1.0f - e1) * dy,
                         est == TXT_CB_64M ? 700.0f : 860.0f, lh, a * e1, est == TXT_CB_64M ? 3 : 6);
   if (quem && quem[0]) {
-    float x = 120.0f, y = 740.0f + (1.0f - e2) * dy;
+    float x = 120.0f, y = topo + h + 24.0f + (1.0f - e2) * dy;
     if (ator >= 0 && ci->elenco[ator].foto[0]) {
       cbRetrato(ci->elenco[ator].foto, (GfxRect){ x, y, 72.0f, 72.0f }, 36.0f, a * e2);
       x += 88.0f;
     }
     if (ator >= 0) {
-      cbTexto(TXT_CB_24B, quem, NV_C_GLASS_FG, x, y, a * e2);
-      cbTexto(TXT_CB_24R, ci->elenco[ator].nome, NV_C_GLASS_FG_88, x, y + 38.0f, a * e2);
+      cbTexto(TXT_CB_24B, quem, NV_C_GLASS_FG, x, y + 5.0f, a * e2);
+      cbTexto(TXT_CB_24M, ci->elenco[ator].nome, NV_C_GLASS_FG_88, x, y + 38.0f, a * e2);
     } else cbTexto(TXT_CB_24B, quem, NV_C_GLASS_FG, x, y + 19.0f, a * e2);
   }
 }
@@ -3172,9 +3210,11 @@ static void cbCitacoes(float a) {
   }
   if (t < 1.0f && cbCiDe >= 0 && cbCiDe < n && sai > 0.002f) cbCiFala(cbCiDe, n, 1, 1, 1, a * sai);
   cbCiFala(cbCiFoco, n, e0, e1, e2, a);
+  // As acoes acompanham a altura da fala, deslizando entre uma e outra.
+  cbCiAcY = anim_politica_reduzida || t >= 9.0f ? cbCiAcAlvo : anim_mola(cbCiAcY, cbCiAcAlvo, cbDt, NV_MOTION_FOCUS_K);
   { float x = 120.0f;
-    x += cbAcao(x, 836.0f, "aj_play", i18n("Ver a cena"), cbCiAcao == 0, 1.0f, a) + 16.0f;
-    cbAcao(x, 836.0f, "aj_bookmark", i18n("Salvar fala"), cbCiAcao == 1, 1.0f, a); }
+    x += cbAcao(x, cbCiAcY, "aj_play", i18n("Ver a cena"), cbCiAcao == 0, 1.0f, a) + 16.0f;
+    cbAcao(x, cbCiAcY, "aj_bookmark", i18n("Salvar fala"), cbCiAcao == 1, 1.0f, a); }
 }
 
 // ---- Detalhes (CB-16 ftH4Y, CB-17 g3AyG8; M-10 PYVEk) ------------------------

@@ -2,7 +2,7 @@
 # Captura de todas as secoes do Cinema B (serie). Mac, sem rede.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out="$(cd "${1:-.}" && pwd)"
+out="$(mkdir -p "${1:-/Volumes/Cache - 2/nuvio-fotos/cinema-b-todas}" && cd "${1:-/Volumes/Cache - 2/nuvio-fotos/cinema-b-todas}" && pwd)"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nv-cadencia.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 src=(tests/cinemab_shot.c)

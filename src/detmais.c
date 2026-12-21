@@ -292,7 +292,9 @@ static void linhasCb(GfxRect fim, float pc) {
       txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra);
       direita -= 18.0f;
     }
-    t = txt_linha_corta(est, i18n(detmais_rotulo(acao)), GFX_TOK_BYTES(corT), 255, direita - (l.x + DM_CB_ROTULO));
+    // CB-22 (20/12): no Cinema B a reassistida aparece como "Rever do começo".
+    t = txt_linha_corta(est, i18n(acao == DMAIS_REWATCH ? "Rever do começo" : detmais_rotulo(acao)), GFX_TOK_BYTES(corT), 255,
+                        direita - (l.x + DM_CB_ROTULO));
     txt_desenhar_alpha(t, l.x + DM_CB_ROTULO, l.y + (l.h - t.h) * 0.5f, ra);
     if (detmais_pronto()) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
   }
