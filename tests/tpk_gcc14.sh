@@ -18,11 +18,20 @@ seleciona_env() (
   ctr_build() { printf 'BUILD:%s\n' "$*"; }
   source tools/tpk/sdk.sh
   tpk_sdk
+  # Mesmo uso de tests/tpk_sdk_arm32.sh com set -u no Bash 3.2 do macOS.
+  printf 'PREFIXO=%s\n' "${TPK_EXEC[*]}"
   printf 'SUFFIX=%s|OBJDUMP=%s|READELF=%s|EXEC=%s\n' "$TPK_IMAGE_SUFFIX" "$TPK_OBJDUMP" "$TPK_READELF" "${TPK_EXEC[0]:-}"
 )
 out=$(seleciona_env docker 0 x86_64)
 grep -qxF 'BUILD:--platform linux/arm/v5 -t nuvio-tpk-sdk -f tools/tpk/Dockerfile tools/tpk/' <<<"$out"
 grep -qxF 'SUFFIX=|OBJDUMP=objdump|READELF=readelf|EXEC=' <<<"$out"
+
+out=$(NUVIO_TPK_PLATFORM=linux/arm/v7 seleciona_env docker 0 arm64)
+grep -qxF 'PREFIXO=' <<<"$out"
+grep -qxF 'BUILD:--platform linux/arm/v7 -t nuvio-tpk-sdk -f tools/tpk/Dockerfile tools/tpk/' <<<"$out"
+out=$(NUVIO_TPK_PLATFORM=linux/arm/v7 seleciona_env container 0 arm64)
+grep -qxF 'PREFIXO=qemu-arm -L /' <<<"$out"
+grep -qxF 'BUILD:--platform linux/arm64 -t nuvio-tpk-sdk-arm64 -f tools/tpk/Dockerfile.arm64 tools/tpk/' <<<"$out"
 
 out=$(seleciona_env container 0 arm64)
 grep -qxF 'BUILD:--platform linux/arm64 -t nuvio-tpk-sdk-arm64 -f tools/tpk/Dockerfile.arm64 tools/tpk/' <<<"$out"

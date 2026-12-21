@@ -61,6 +61,44 @@ DTS_PREFIX="$CACHE/$DTS_PREFIX_REL"
 SAIDA="build/tpk"
 [ "${NV_TPK40_DTS_EXPERIMENTAL:-}" != 1 ] || SAIDA="$SAIDA/experimental-dts"
 mkdir -p "$SAIDA" "$CACHE"
+
+# Em alguns compartilhamentos do Colima o sed -i falha ao renomear arquivos.
+# NUVIO_TPK_CACHE_VOLUME=1 compila as dependências num volume anônimo do Docker.
+# Só o prefixo instalado volta ao cache local. --rm libera o volume no fim.
+# cp -a, não cp -R: sem a data original, configure fica mais novo que
+# configure.ac e o make da libwebp chama o automake, que a imagem não tem.
+tpk_compilar_deps() {
+  local prefixo="$1" script="$2"
+  shift 2
+  if [ "${NUVIO_TPK_CACHE_VOLUME:-}" != 1 ] || [ "$NUVIO_CTR" != docker ]; then
+    ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" "$@" "$TPK_IMAGE" sh -ec "$script"
+    return
+  fi
+  ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/cache" -v /w "$@" "$TPK_IMAGE" sh -ec '
+    prefixo=$1
+    if [ -n "${NUVIO_DTS_SRC:-}" ]; then
+      mkdir -p /w/src
+      cp -a "/cache/src/${NUVIO_DTS_SRC##*/}" /w/src/
+      cp /cache/build-dts-ffmpeg.sh /w/
+    else
+      cp -a /cache/src /w/
+      cp /cache/deps.sh /w/
+      if [ -d "/cache/$prefixo" ]; then cp -a "/cache/$prefixo" /w/; fi
+    fi
+    sh -ec "$2"
+    # Um erro de cópia não pode deixar um cache marcado como pronto.
+    case "$prefixo" in
+      prefix-dts*) carimbo=.carimbo ;;
+      *) carimbo=lib/.libass-nv ;;
+    esac
+    mv "/w/$prefixo/$carimbo" /w/carimbo
+    mkdir -p "/cache/$prefixo"
+    rm -f "/cache/$prefixo/$carimbo"
+    cp -R "/w/$prefixo/." "/cache/$prefixo/"
+    cp /w/carimbo "/cache/$prefixo/$carimbo"
+  ' tpk-deps "$prefixo" "$script"
+}
+
 # WHICH PACKAGES TO BUILD. Default is all four, as it always was. `NV_TPK_PACOTES`
 # exists for the Tizen 4/5 target, which is the one being built right now:
 #
@@ -138,7 +176,7 @@ if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a
     [ -d "$d" ] || curl -fsSL "$u" | tar xJ -C "$CACHE/src"
   done
   cp tools/tpk/deps.sh "$CACHE/deps.sh"
-  ctr_run --rm --platform "$TPK_PLATFORM" -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL" -v "$CACHE:/w" "$TPK_IMAGE" sh /w/deps.sh
+  tpk_compilar_deps "$TPK_PREFIX_REL" 'sh /w/deps.sh' -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL"
 fi
 
 # DTS/TrueHD -> Dolby Digital 5.1 (docs/features/dts/README.md): FFmpeg 7.1.5
@@ -172,11 +210,11 @@ if [ "${NV_TPK_SEM_DTS:-}" != 1 ]; then
     # O container roda como root e o prefixo e dele: num host Linux (o CI do
     # GitHub) o usuario do host nao apaga nem escreve la. Apagar o velho e gravar
     # o carimbo (por ultimo: so build completo vale) ficam dentro do container.
-    ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" \
+    tpk_compilar_deps "$DTS_PREFIX_REL" \
+      'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"' \
       -e NUVIO_DTS_TARGET=tpk -e NUVIO_DTS_SRC="/w/src/ffmpeg-$DTS_VER" -e NUVIO_DTS_ROOT="/w/$DTS_PREFIX_REL" \
       -e NUVIO_DTS_BUILD=/tmp/nuvio-dts-build -e NUVIO_DTS_JOBS="${NUVIO_BUILD_JOBS:-6}" \
-      -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO" \
-      "$TPK_IMAGE" sh -c 'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"'
+      -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO"
   fi
   DTS_VOL="-v $DTS_PREFIX:/dts"
 fi

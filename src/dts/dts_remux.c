@@ -220,8 +220,9 @@ struct DtsRemux {
   DtsEngine *probe;                 /* reader of dts_remux_open, handed to the 1st generator */
 #endif
   int vs, as, mov, stereo;
+  int dv7;
 #ifdef NV_WEBOS_HLS_TEST
-  int webos, ts, dv7, preserveMapping, allowDts, videoMib, audioMib;
+  int webos, ts, preserveMapping, allowDts, videoMib, audioMib;
   int64_t donorBase48, donorStart48;
   double donorRatio;
 #endif
