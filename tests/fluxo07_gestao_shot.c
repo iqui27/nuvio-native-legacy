@@ -3,14 +3,44 @@
 // NV_F07_MARCOS=1 grava também as amostras em torno das trocas de foco.
 #include "fluxo07_visual.h"
 #include "f07_motion.h"
+#include "perfis8.h"
 #include <math.h>
 
 #define main fluxo07_lote4_main
 #include "fluxo07_lote4_shot.c"
 #undef main
 
+extern PerfisGrade perfilsel_teste_fila(void);
+
 static int reduzida, marcos;
+static PerfisGrade fila, grade; // repouso de G-01 e de G-08
+static P8Rect botao;            // Gerenciar com o foco
 static const char *const gerenciar = "perfil:gerenciar", *const ana = "gerenciar:ana";
+
+static float coluna(PerfisGrade g, int i) { return g.x + g.diametro * 0.5f + i * (g.diametro + g.vao); }
+static int px(float v) { return (int)lroundf(v); }
+static int linhaGl(float y) { return SHOT_H - 1 - px(y); }
+
+// As coordenadas saem do código e são ancoradas uma vez na geometria do
+// Fluxo 00: fila de 224 px, Gerenciar à direita e grade de 184 px.
+static void geometria(void) {
+  P8 cena = {0};
+  cena.weight[P8_MANAGE] = 1;
+  botao = p8_manage(&cena);
+  fila = perfilsel_teste_fila();
+  grade = perfisedit_grade(perfis_n());
+  assert(fila.diametro == 224 && px(fila.y) == 456 && px(coluna(fila, 0)) == 300 &&
+         px(coluna(fila, 2)) == 960 && px(coluna(fila, 4)) == 1620);
+  assert(grade.diametro == 184 && px(grade.y) == 468 && px(coluna(grade, 0)) == 546 &&
+         px(coluna(grade, 1)) == 822 && px(coluna(grade, 2)) == 1098);
+  assert(px(botao.x + botao.w * 0.5f) == 1644 && px(botao.y + botao.h * 0.5f) == 961);
+}
+
+static float entre(float a, float b, float p) { return a + (b - a) * p; }
+static PerfisGrade pose(float p) {
+  return (PerfisGrade){ .x = entre(fila.x, grade.x, p), .diametro = entre(fila.diametro, grade.diametro, p),
+                        .vao = entre(fila.vao, grade.vao, p), .y = entre(fila.y, grade.y, p) };
+}
 
 static void preparar(void) {
   perfilsel_iniciar();
@@ -75,9 +105,10 @@ static void origem(int volta) {
 
 // Mede os limites de cor da Ana na linha do centro. A inicial branca
 // divide o disco, mas não altera os dois extremos violeta.
-static float centroAna(void) {
+static float centroAna(float progresso) {
   unsigned char linha[700][4];
-  glReadPixels(0, SHOT_H - 469, 700, 1, GL_RGBA, GL_UNSIGNED_BYTE, linha);
+  PerfisGrade g = pose(progresso);
+  glReadPixels(0, linhaGl(g.y), 700, 1, GL_RGBA, GL_UNSIGNED_BYTE, linha);
   assert(glGetError() == GL_NO_ERROR);
   int esq = -1, dir = -1;
   for (int x = 0; x < 700; x++) {
@@ -86,29 +117,34 @@ static float centroAna(void) {
       dir = x;
     }
   }
-  assert(esq >= 0 && dir - esq > 175);
+  assert(esq >= 0 && dir - esq > g.diametro - 9);
   return (esq + dir + 1) * 0.5f;
 }
 
 static void conferirFoco(float progresso) {
   // Em M não pode haver dois focos nem um aro translúcido.
-  unsigned char aro[12][4], botao[4];
-  int x = (int)lroundf(408 + 138 * progresso);
-  glReadPixels(x - 112, SHOT_H - 469, 12, 1, GL_RGBA, GL_UNSIGNED_BYTE, aro);
-  glReadPixels(846, SHOT_H - 885, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, botao);
+  unsigned char aro[12][4], fundo[4];
+  PerfisGrade g = pose(progresso);
+  float raio = g.diametro * (1 + NV_SP_ITEMS / grade.diametro) * 0.5f;
+  glReadPixels(px(coluna(g, 0) - raio) - 12, linhaGl(g.y), 12, 1, GL_RGBA, GL_UNSIGNED_BYTE, aro);
+  // Entre a borda do botão e o lápis só há o papel do foco.
+  glReadPixels(px(botao.x + NV_SP_BLOCKS), linhaGl(botao.y + botao.h * 0.5f), 1, 1,
+               GL_RGBA, GL_UNSIGNED_BYTE, fundo);
   assert(glGetError() == GL_NO_ERROR);
   int branco = 0;
   for (int i = 0; i < 12; i++)
     branco |= aro[i][0] > 220 && aro[i][1] > 220 && aro[i][2] > 220;
-  int acento = botao[0] > 145 && botao[2] > 125;
-  assert(branco == perfisedit_aberto() && acento == !branco);
+  int papel = fundo[0] > 220 && fundo[1] > 220 && fundo[2] > 220;
+  assert(branco == perfisedit_aberto() && papel == !branco);
 }
 
 // O pivô do lápis de Bruno nas poses intermediárias de ida e volta.
 static void conferirLapis(float progresso) {
   unsigned char pixels[48][48][4];
-  int x = (int)lroundf(728 + 138 * progresso);
-  glReadPixels(x - 24, SHOT_H - 388 - 24, 48, 48, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  PerfisGrade g = pose(progresso);
+  float raio = g.diametro * 0.5f;
+  int x = px(coluna(g, 1) + raio * 0.65f - NV_SP_ITEMS), y0 = px(g.y - raio * 0.70f - NV_SP_ITEMS);
+  glReadPixels(x - 24, SHOT_H - y0 - 24, 48, 48, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
   assert(glGetError() == GL_NO_ERROR);
   int n = 0, sx = 0, sy = 0;
   for (int y = 0; y < 48; y++) {
@@ -151,7 +187,7 @@ static void ciclo(int volta) {
   if (vidro && !reduzida && !volta) {
     desenhar(0);
     conferirFoco(0);
-    assert(fabsf(centroAna() - 408) <= 2);
+    assert(fabsf(centroAna(0) - coluna(fila, 0)) <= 2);
     prancha("c9JKE", 0, alvo(0));
   }
   comando(volta ? SDLK_ESCAPE : SDLK_RETURN);
@@ -181,7 +217,7 @@ static void ciclo(int volta) {
     conferirFoco(progresso);
     if (!reduzida && (ms == 140 || (volta && ms == 60))) conferirLapis(progresso);
     if (!reduzida || p.fileira > 0.7f || perfisedit_aberto())
-      assert(fabsf(centroAna() - (408 + 138 * progresso)) <= 2);
+      assert(fabsf(centroAna(progresso) - coluna(pose(progresso), 0)) <= 2);
     if ((reduzida && (ms == 43 || ms == 60 || ms == 77)) || (!reduzida && ms <= 17))
       prova(caso, ms, chave);
     if (!vidro) {
@@ -307,13 +343,13 @@ static void testarPonteiro(void) {
   for (int adicionar = 0; adicionar <= 1; adicionar++) {
     origem(0);
     ponteiro_desenhar();
-    int x = adicionar ? 1512 : 408;
-    int n = ponteiro_teste_lista(&alvos), i = ponteiro_teste_hit(x, 468);
+    int x = px(coluna(fila, adicionar ? 4 : 0)), y = px(fila.y);
+    int n = ponteiro_teste_lista(&alvos), i = ponteiro_teste_hit(x, y);
     assert(i >= 0 && i < n && alvos[i].ativar && alvos[i].a == (adicionar ? 4 : 0));
-    mouse(SDL_MOUSEBUTTONDOWN, x, 468);
+    mouse(SDL_MOUSEBUTTONDOWN, x, y);
     comando(SDLK_RETURN);
-    mouse(SDL_MOUSEMOTION, x, 468);
-    mouse(SDL_MOUSEBUTTONUP, x, 468);
+    mouse(SDL_MOUSEMOTION, x, y);
+    mouse(SDL_MOUSEBUTTONUP, x, y);
     assert(!perfilsel_concluido() && perfilsel_teste_movimento().ativa);
     alvo(!reduzida);
     avancar(60);
@@ -322,33 +358,35 @@ static void testarPonteiro(void) {
     avancar(120);
     alvo(0);
   }
-  for (int fila = 0; reduzida && fila < 2; fila++) {
+  int yGrade = px(grade.y), xAna = px(coluna(grade, 0)), xBruno = px(coluna(grade, 1));
+  int xBotao = px(botao.x + botao.w * 0.5f), yBotao = px(botao.y + botao.h * 0.5f);
+  for (int naFila = 0; reduzida && naFila < 2; naFila++) {
     origem(1);
     ponteiro_desenhar();
     int n = ponteiro_teste_lista(&alvos);
-    int bruno = ponteiro_teste_hit(822, 468);
+    int bruno = ponteiro_teste_hit(xBruno, yGrade);
     assert(bruno >= 0 && bruno < n && alvos[bruno].ativar && alvos[bruno].b == 2);
 
     // DOWN e UP leem a última lista publicada, mesmo com o Back entre eles.
-    mouse(SDL_MOUSEBUTTONDOWN, 822, 468);
+    mouse(SDL_MOUSEBUTTONDOWN, xBruno, yGrade);
     comando(SDLK_ESCAPE);
-    mouse(SDL_MOUSEBUTTONUP, 822, 468);
+    mouse(SDL_MOUSEBUTTONUP, xBruno, yGrade);
     alvo(1);
     const int instantes[] = {0, 30, 59};
     for (size_t i = 0; i < sizeof instantes / sizeof instantes[0]; i++) {
       int ms = instantes[i];
       if (i) avancar(ms - instantes[i - 1]);
-      if (fila && ms == 30) comando(SDLK_RETURN);
+      if (naFila && ms == 30) comando(SDLK_RETURN);
       desenhar(0);
       conferirFoco(1);
       ponteiro_desenhar();
       // O aro da Ana continua na tela. Só o anteparo absorve o clique.
       assert(ponteiro_teste_lista(&alvos) == 1 && !alvos[0].focar && !alvos[0].ativar);
-      mouse(SDL_MOUSEMOTION, 822, 468);
-      mouse(SDL_MOUSEBUTTONDOWN, 822, 468);
-      mouse(SDL_MOUSEBUTTONUP, 822, 468);
+      mouse(SDL_MOUSEMOTION, xBruno, yGrade);
+      mouse(SDL_MOUSEBUTTONDOWN, xBruno, yGrade);
+      mouse(SDL_MOUSEBUTTONUP, xBruno, yGrade);
       alvo(1);
-      assert(perfilsel_teste_movimento().naFila == (fila && ms >= 30));
+      assert(perfilsel_teste_movimento().naFila == (naFila && ms >= 30));
     }
 
     avancar(1);
@@ -356,12 +394,12 @@ static void testarPonteiro(void) {
     desenhar(0);
     conferirFoco(0);
     ponteiro_desenhar();
-    assert(ponteiro_teste_lista(&alvos) == 2 && ponteiro_teste_hit(960, 884) == 1);
-    assert(alvos[1].ativar && perfilsel_teste_movimento().naFila == fila);
-    if (fila) avancar(17); // OK em M+1
+    assert(ponteiro_teste_lista(&alvos) == 2 && ponteiro_teste_hit(xBotao, yBotao) == 1);
+    assert(alvos[1].ativar && perfilsel_teste_movimento().naFila == naFila);
+    if (naFila) avancar(17); // OK em M+1
     else {
-      mouse(SDL_MOUSEBUTTONDOWN, 960, 884);
-      mouse(SDL_MOUSEBUTTONUP, 960, 884);
+      mouse(SDL_MOUSEBUTTONDOWN, xBotao, yBotao);
+      mouse(SDL_MOUSEBUTTONUP, xBotao, yBotao);
       passo(0);
     }
     assert(!perfilsel_teste_movimento().naFila);
@@ -372,9 +410,9 @@ static void testarPonteiro(void) {
     desenhar(0);
     conferirFoco(1);
     ponteiro_desenhar();
-    assert(ponteiro_teste_lista(&alvos) == 2 && ponteiro_teste_hit(546, 468) == 1);
-    mouse(SDL_MOUSEBUTTONDOWN, 546, 468);
-    mouse(SDL_MOUSEBUTTONUP, 546, 468);
+    assert(ponteiro_teste_lista(&alvos) == 2 && ponteiro_teste_hit(xAna, yGrade) == 1);
+    mouse(SDL_MOUSEBUTTONDOWN, xAna, yGrade);
+    mouse(SDL_MOUSEBUTTONUP, xAna, yGrade);
     editor(1, 0);
   }
   ponteiro_ocultar();
@@ -382,8 +420,8 @@ static void testarPonteiro(void) {
 }
 
 enum { LADO_FOTO = 24, BYTES_FOTO = LADO_FOTO * LADO_FOTO * 4 };
-static void amostrarFoto(int cx, unsigned char *rgb) {
-  glReadPixels(cx - LADO_FOTO / 2, SHOT_H - 468 - LADO_FOTO / 2, LADO_FOTO, LADO_FOTO,
+static void amostrarFoto(PerfisGrade g, unsigned char *rgb) {
+  glReadPixels(px(coluna(g, 2)) - LADO_FOTO / 2, SHOT_H - px(g.y) - LADO_FOTO / 2, LADO_FOTO, LADO_FOTO,
                GL_RGBA, GL_UNSIGNED_BYTE, rgb);
   assert(glGetError() == GL_NO_ERROR);
 }
@@ -399,8 +437,24 @@ static void conferirFoto(const unsigned char *origemFoto, const unsigned char *v
   assert(pico <= 1);
 }
 
+// O disco de G-08 tem outro diâmetro e perde a transparência da fila. A
+// referência do destino é a própria foto, opaca, no lugar exato da Clara.
+static void fotoNaGrade(const char *caminho, unsigned char *rgb) {
+  GLuint foto = tex_obter_larg_qualquer(caminho, grade.diametro);
+  assert(foto);
+  f07v_begin(shot, agora);
+  gfx_tex_aspect_atual = tex_aspecto(caminho);
+  gfx_card_forcar_cover_atual = 1;
+  gfx_rect((GfxRect){ coluna(grade, 2) - grade.diametro * 0.5f, grade.y - grade.diametro * 0.5f,
+                      grade.diametro, grade.diametro },
+           foto, GFX_CARD, 0, 0, 0, 0.5f, 0, 0, 0, 1);
+  gfx_card_forcar_cover_atual = 0;
+  gfx_tex_aspect_atual = 0;
+  amostrarFoto(grade, rgb);
+}
+
 static void testarFoto(void) {
-  unsigned char origemFoto[BYTES_FOTO], visto[BYTES_FOTO];
+  unsigned char origemFoto[BYTES_FOTO], destinoFoto[BYTES_FOTO], visto[BYTES_FOTO];
   origem(0);
   // Estabilizar inclusive o último subpixel da entrada de G-01 antes de
   // comparar o recorte com T11, que usa a opacidade exata de repouso.
@@ -408,39 +462,40 @@ static void testarFoto(void) {
   desenhar(0);
   ContaPerfil *clara = (ContaPerfil *)perfis_item(2);
   assert(clara && !clara->avatarUrl[0]);
-  amostrarFoto(960, visto);
+  amostrarFoto(fila, visto);
   // Uma imagem sintética local já carregada pelo mural. Nenhuma URL externa.
   const char *caminho = cat_item(0)->poster;
   assert(*caminho == '/' && tex_aspecto(caminho) > 0);
   assert(snprintf(clara->avatarUrl, sizeof clara->avatarUrl, "%s", caminho) < (int)sizeof clara->avatarUrl);
   desenhar(0);
-  amostrarFoto(960, origemFoto);
+  amostrarFoto(fila, origemFoto);
   assert(memcmp(origemFoto, visto, BYTES_FOTO) != 0);
   comando(SDLK_RETURN);
   if (reduzida) avancar(120);
   else {
     desenhar(0);
-    amostrarFoto(960, visto);
+    amostrarFoto(fila, visto);
     conferirFoto(origemFoto, visto);
     avancar(320);
   }
   alvo(1);
+  fotoNaGrade(caminho, destinoFoto);
   desenhar(0);
-  amostrarFoto(1098, visto);
-  conferirFoto(origemFoto, visto);
+  amostrarFoto(grade, visto);
+  conferirFoto(destinoFoto, visto);
 
   // Uma URL ainda sem textura volta à inicial sem iniciar outro pedido.
   assert(snprintf(clara->avatarUrl, sizeof clara->avatarUrl, "%s/ausente.png", saida) < (int)sizeof clara->avatarUrl);
   unsigned faltas = tex_n_falta;
   desenhar(0);
-  amostrarFoto(1098, visto);
-  assert(tex_n_falta == faltas && memcmp(origemFoto, visto, BYTES_FOTO) != 0);
+  amostrarFoto(grade, visto);
+  assert(tex_n_falta == faltas && memcmp(destinoFoto, visto, BYTES_FOTO) != 0);
   snprintf(clara->avatarUrl, sizeof clara->avatarUrl, "%s", caminho);
   comando(SDLK_ESCAPE);
   avancar(320);
   alvo(0);
   desenhar(0);
-  amostrarFoto(960, visto);
+  amostrarFoto(fila, visto);
   conferirFoto(origemFoto, visto);
   clara->avatarUrl[0] = 0;
 }
@@ -498,18 +553,118 @@ static void testarEntrada(void) {
   editor(0, 1);
 }
 
+// Os nomes de Bruno (com PIN), Clara e Kids atravessam T11 sem salto. A Ana
+// fica de fora: nela o foco troca de dono no quadro do OK.
+enum { FAIXA_TOPO = 330, FAIXA_BASE = 660 };
+static void amostrarFileira(int x0, unsigned char *rgb) {
+  glReadPixels(x0, SHOT_H - FAIXA_BASE, SHOT_W - x0, FAIXA_BASE - FAIXA_TOPO, GL_RGBA, GL_UNSIGNED_BYTE, rgb);
+  assert(glGetError() == GL_NO_ERROR);
+}
+
+typedef struct { float esq, dir, topo, base, massa; } Tinta;
+static Tinta tintaNome(PerfisGrade g, int i, float larguraMax) {
+  static unsigned char faixa[48][400][4];
+  int x0 = px(coluna(g, i)) - 200, y0 = px(g.y + g.diametro * 0.5f + NV_SP_FLOW00_INSET);
+  glReadPixels(x0, SHOT_H - y0 - 48, 400, 48, GL_RGBA, GL_UNSIGNED_BYTE, faixa);
+  assert(glGetError() == GL_NO_ERROR);
+  Tinta t = { 1e6f, -1, 1e6f, -1, 0 };
+  for (int y = 0; y < 48; y++) {
+    for (int x = px(200 - larguraMax * 0.5f); x < 200 + larguraMax * 0.5f; x++) {
+      t.massa += fmaxf(0, faixa[47 - y][x][1] - 50);
+      if (faixa[47 - y][x][1] < 110) continue;
+      t.esq = fminf(t.esq, x0 + x);
+      t.dir = fmaxf(t.dir, x0 + x + 1);
+      t.topo = fminf(t.topo, y);
+      t.base = fmaxf(t.base, y + 1);
+    }
+  }
+  assert(t.dir > t.esq && t.base > t.topo);
+  t.massa /= (t.dir - t.esq) * (t.base - t.topo); // cobertura média das letras
+  return t;
+}
+
+static void testarNomes(void) {
+  enum { BRUNO = 1, CLARA };
+  static unsigned char repouso[(FAIXA_BASE - FAIXA_TOPO) * SHOT_W * 4], visto[sizeof repouso];
+  Tinta fim[2], bruno[2];
+  // Primeiro os dois repousos, para saber de onde o nome sai e aonde chega.
+  for (int volta = 0; volta <= 1; volta++) {
+    origem(volta);
+    avancar(1000);
+    desenhar(0);
+    PerfisGrade g = volta ? grade : fila;
+    fim[volta] = tintaNome(g, CLARA, g.diametro);
+    bruno[volta] = tintaNome(g, BRUNO, g.diametro);
+  }
+  float larguraFila = fim[0].dir - fim[0].esq, larguraGrade = fim[1].dir - fim[1].esq;
+  assert(larguraFila > larguraGrade * 1.25f);
+  for (int volta = 0; volta <= 1; volta++) {
+    origem(volta);
+    avancar(1000);
+    desenhar(0);
+    int x0 = px(coluna(volta ? grade : fila, BRUNO) - 116), bytes = (SHOT_W - x0) * (FAIXA_BASE - FAIXA_TOPO) * 4;
+    amostrarFileira(x0, repouso);
+    comando(volta ? SDLK_ESCAPE : SDLK_RETURN);
+    desenhar(0);
+    amostrarFileira(x0, visto);
+    int pico = 0;
+    for (int i = 0; i < bytes; i++) pico = (int)fmaxf(pico, abs((int)visto[i] - repouso[i]));
+    printf("T11 primeiro quadro (%s): maior desvio por canal %d/255\n", volta ? "volta" : "ida", pico);
+    assert(pico <= 2);
+    if (reduzida) continue;
+    int anterior = 0;
+    const int roteiro[] = {0, 8, 17, 33, 50, 67, 83, 100, 133, 167, 217, 267, 300, 319, 320, 480};
+    for (size_t i = 0; i < sizeof roteiro / sizeof roteiro[0]; i++) {
+      avancar(roteiro[i] - anterior);
+      anterior = roteiro[i];
+      desenhar(0);
+      float q = perfilsel_teste_movimento().progresso;
+      PerfisGrade g = pose(q);
+      Tinta t = tintaNome(g, CLARA, g.diametro), b = tintaNome(g, BRUNO, g.diametro);
+      float largura = entre(larguraFila, larguraGrade, q);
+      printf("T11 nome %s %3d ms: Clara %.0f px (%.1f), centro %+.1f, tinta %.1f; Bruno %+.1f\n", volta ? "volta" : "ida",
+             roteiro[i], t.dir - t.esq, largura, (t.esq + t.dir) * 0.5f - coluna(g, CLARA), t.massa, b.esq - coluna(g, BRUNO));
+      assert(fabsf(t.dir - t.esq - largura) <= 2.5f && fabsf((t.esq + t.dir) * 0.5f - coluna(g, CLARA)) <= 2);
+      assert(fabsf(t.base - entre(fim[0].base, fim[1].base, q)) <= 2);
+      // Bruno cede ao mesmo tempo o corpo e o espaço reservado ao selo de PIN.
+      float esquerda = entre(bruno[0].esq - coluna(fila, BRUNO), bruno[1].esq - coluna(grade, BRUNO), q);
+      assert(fabsf(b.esq - coluna(g, BRUNO) - esquerda) <= 2);
+      // O traço não engrossa nem some: um salto de peso também é um salto.
+      float tinta = entre(fim[0].massa, fim[1].massa, q);
+      assert(fabsf(t.massa - tinta) <= tinta * 0.12f);
+      if (marcos) {
+        char nome[80];
+        snprintf(nome, sizeof nome, "nomes-%s-%03d.png", volta ? "volta" : "ida", roteiro[i]);
+        f07v_save(shot, saida, vidro, nome, alvo(!volta), roteiro[i]);
+      }
+    }
+  }
+}
+
+// O modal do PIN mostra quatro anéis vermelhos de 18 px, vazios, em y=421.
 static void conferirPontos(float x) {
-  unsigned char centro[240][4], fundo[240][4];
-  glReadPixels(840, SHOT_H - 446, 240, 1, GL_RGBA, GL_UNSIGNED_BYTE, centro);
-  glReadPixels(840, SHOT_H - 420, 240, 1, GL_RGBA, GL_UNSIGNED_BYTE, fundo);
+  enum { PONTO = 18, ESPACO = PONTO + NV_SP_ITEMS };
+  static unsigned char faixa[PONTO][240][4];
+  glReadPixels(840, SHOT_H - 421 - PONTO, 240, PONTO, GL_RGBA, GL_UNSIGNED_BYTE, faixa);
   assert(glGetError() == GL_NO_ERROR);
   int n = 0, soma = 0;
-  for (int i = 0; i < 240; i++) {
-    assert(centro[i][1] < 150); // Nenhum ponto continua preenchido na resposta.
-    if (centro[i][1] > fundo[i][1] + 22) { soma += i; n++; }
+  for (int y = 0; y < PONTO; y++) {
+    for (int i = 0; i < 240; i++) {
+      assert(faixa[y][i][1] < 150); // Nenhum ponto continua preenchido na resposta.
+      if (faixa[y][i][0] > faixa[y][i][1] + 60) { soma += i; n++; }
+    }
   }
-  assert(n >= 80 && n <= 96);
+  const float dentro = PONTO - 2 * NV_BORDER_FLOW00_FIELD;
+  float area = 4 * (float)M_PI * 0.25f * (PONTO * PONTO - dentro * dentro);
+  printf("T6 pontos: %d px vermelhos de %.0f, desvio %+.2f de %+.2f\n", n, area, (float)soma / n + 0.5f - 120, x);
+  assert(n >= area * 0.9f && n <= area * 1.25f);
   assert(fabsf((float)soma / n + 0.5f - 120 - x) < 1.5f);
+  for (int i = 0; i < 4; i++) {
+    // Os quatro anéis andam juntos, cada um com o miolo vazio.
+    int meio = px(120 + x + (i - 1.5f) * ESPACO);
+    unsigned char *c = faixa[PONTO / 2][meio];
+    assert(c[0] < c[1] + 60);
+  }
 }
 
 static void pinNegado(void) {
@@ -609,6 +764,7 @@ int main(int argc, char **argv) {
   assert(!setenv("NV_F07_ARTE", pasta, 1));
   catalogo();
   lista();
+  geometria();
   fluxo07_aguardar_texturas("mural");
   perfis_definir_ativo(4);
   assert(prog_gravar_local("tt0000003", 3, 4, 120, 600, 1));
@@ -624,6 +780,7 @@ int main(int argc, char **argv) {
       testarEntrada();
       testarPonteiro();
       testarFoto();
+      testarNomes();
       erroPin();
       printf("T11 R11.1–4 e T6 OK vidro=%d reduzida=%d\n", vidro, reduzida);
     }

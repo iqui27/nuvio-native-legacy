@@ -3342,6 +3342,14 @@ void perfilsel_desenhar(Uint32 agora) {
 }
 
 #ifdef AJUSTES_TESTE
+// A fila em repouso, no mesmo formato da grade de destino do T11.
+PerfisGrade perfilsel_teste_fila(void) {
+  int total = nFila();
+  float d = diametro(total), gap = vaoDe(total, d);
+  return (PerfisGrade){ .x = (NV_TELA_W - (total * d + (total - 1) * gap)) * 0.5f,
+                        .diametro = d, .vao = gap, .y = filaY() + d * 0.5f };
+}
+
 PerfilSelTesteMovimento perfilsel_teste_movimento(void) {
   T11Pose pose = t11Pose();
   return (PerfilSelTesteMovimento){
