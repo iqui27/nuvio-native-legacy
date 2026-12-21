@@ -598,3 +598,6 @@ unsigned rede_cache_geracao(void);   // sobe a cada rede_zerar_cache (testes/log
 int rede_sonda_tls(const char *url, int r3[3]);
 
 #endif
+
+// Transferencias reais iniciadas neste fio (pedir2, apos o negcache).
+unsigned long rede_transporte_fio(void);

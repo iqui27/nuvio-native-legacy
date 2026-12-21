@@ -2057,6 +2057,7 @@ static __thread int  negHitLocal;     // 1 quando houve bloqueio local NESTE ite
 static __thread int  negHitFixa;      // aderente: qualquer entrada fixa (404/410) no item
 static __thread long negHitRestante;  // ms ate o vencimento da entrada
 static __thread int  negRedeReal;     // 1 quando QUALQUER rede real aconteceu no item
+static __thread unsigned long negRedeBase;  // transporte do fio no inicio do item
 
 #ifndef __EMSCRIPTEN__
 // Redirect de still: so enderecos publicos conhecidos, sem I/O sob a trava.
@@ -2527,6 +2528,7 @@ static int salvarPedidoMovido(const char *pedido, const char *url, int limite,
 static int baixarParaItem(int idx, const char *url, char *dst, size_t tam, int *foiRede,
                           TexFetchTrace *trace) {
   negHitLocal = 0; negHitFixa = 0; negHitRestante = 0; negRedeReal = 0;
+  negRedeBase = rede_transporte_fio();
   TexFetchTrace localTrace = {0};
   if (!trace) trace = &localTrace;
   trace->urlTamanho[0] = 0;
@@ -2790,6 +2792,7 @@ static int threadRede(void *arg) {
         if (!itens[idx].cadeiaProx) itens[idx].cadeiaProx = agoraF + 2000;
         else itens[idx].cadeiaProx += (itens[idx].cadeiaPasso < 2 ? 10000 : 60000);
         itens[idx].cadeiaPasso++;
+        if (!negRedeReal && rede_transporte_fio() != negRedeBase) negRedeReal = 1;
         if (negHitLocal && !negHitFixa && !negRedeReal) {
           // bloqueio temporario puro: nao consome tentativa; volta no maximo
           // entre o slot da cadeia e o vencimento do bloqueio.
