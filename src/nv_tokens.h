@@ -115,6 +115,8 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_MOTION_MENU_REST_MS          2000  // $motion-menu-rest-ms
 #define NV_MOTION_OSD_MS                2500  // $motion-osd-ms
 #define NV_MOTION_PREVIEW_WAIT_MS       1500  // $motion-preview-wait-ms
+#define NV_MOTION_SETTINGS_DEPTH_MS     320  // $motion-settings-depth-ms
+#define NV_MOTION_SETTINGS_SCENE_MS     220  // $motion-settings-scene-ms
 #define NV_MOTION_SHAKE_PX              12  // $motion-shake-px
 #define NV_MOTION_SHEET_SCALE           0.96f  // $motion-sheet-scale
 #define NV_MOTION_STAGGER_LG_MS         70  // $motion-stagger-lg-ms

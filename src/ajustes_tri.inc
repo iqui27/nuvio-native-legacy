@@ -58,6 +58,7 @@ static float triProfTempo;
 // e os fatos que rolam quando o valor muda.
 static int triCenaSec[2] = { -2, -2 }, triCenaOp[2] = { -2, -2 }, triLegChave = -1, triFatoChave = -1;
 static float triCenaF = 1.0f, triLegF = 1.0f, triFatoF = 1.0f;
+#define TRI_SETTINGS_DEPTH_SEC (NV_MOTION_SETTINGS_DEPTH_MS / 1000.0f)
 // O valor da linha em foco ROLA quando muda (o antigo sobe, o novo vem de baixo).
 static int triRolOp = -1;
 static char triRolAgora[96], triRolVelho[96];
@@ -77,13 +78,13 @@ static float triModalTempo;
 static int triModalVisivel(void);
 static void ajModalSnapLimpar(void);
 static void triModalAvancar(int aberto, float dt, int red) {
-  triModalTempo = aberto ? triTempo(triModalTempo, dt, .320f, red)
+  triModalTempo = aberto ? triTempo(triModalTempo, dt, TRI_SETTINGS_DEPTH_SEC, red)
                          : 1 - triTempo(1 - triModalTempo, dt, .180f, red);
   if (!aberto && triModalTempo <= 0.0f) ajModalSnapLimpar();
 }
 
 static float triProfCurva(float t) {
-  return (1.0f - exp2f(-5.0f * t / 0.320f)) / (1.0f - 0.03125f);
+  return (1.0f - exp2f(-5.0f * t / TRI_SETTINGS_DEPTH_SEC)) / (1.0f - 0.03125f);
 }
 
 static void triProfAvancar(int destino, float dt, int red) {
@@ -97,7 +98,7 @@ static void triProfAvancar(int destino, float dt, int red) {
   triProfTempo += dt;
   // p(t) = (1 - 2^(-5t/320ms)) / (1 - 2^-5): chega exato em 1.0 em 320 ms
   // (zero salto final), invariante a 30/60/120 Hz e reversivel sem salto >= 90 px.
-  if (red || triProfTempo >= 0.320f - 1e-6f) triProfF = (float)destino;
+  if (red || triProfTempo >= TRI_SETTINGS_DEPTH_SEC - 1e-6f) triProfF = (float)destino;
   else if (dt > 0) {
     float p0 = triProfCurva(t0), p1 = triProfCurva(triProfTempo);
     if (1.0f - p0 <= 1e-6f) triProfF = (float)destino;
@@ -629,8 +630,8 @@ static void triAtualizar(float dt) {
   if (triBladeLayout()) triPalcoSonda();
   triSupA = (float)triSupTem;
   triSupTem = 0;
-  triCenaTempo = triTempo(triCenaTempo, dt, 0.220f, red);
-  triLegTempo = triTempo(triLegTempo, dt, 0.220f, red);
+  triCenaTempo = triTempo(triCenaTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000.0f, red);
+  triLegTempo = triTempo(triLegTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000.0f, red);
   triCenaF = anim_suave(triCenaTempo);
   triLegF = anim_suave(triLegTempo);
   triFatoF = red ? 1.0f : anim_mola(triFatoF, 1.0f, dt, NV_MOLA_TELA);

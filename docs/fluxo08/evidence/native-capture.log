@@ -1,0 +1,44 @@
+src/avatar_store.c:51:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   51 | static atomic_uint cacheGeracao = ATOMIC_VAR_INIT(1);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+src/ctxmenu.c:2976:3: warning: label followed by a declaration is a C23 extension [-Wc23-extensions]
+ 2976 |   const float yRod = y + h - 66.0f;   /* rodape: divisoria + S/M/L + More styles */
+      |   ^
+1 warning generated.
+src/senseregras.c:47:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   47 | static atomic_uint     srTmpSeq = ATOMIC_VAR_INIT(0);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+[txt] SDL 2.32.74, SDL_ttf 2.24.0, italic TTF_STYLE_ITALIC
+reserva CJK: 3 fonte(s), 1a /System/Library/Fonts/ヒラギノ角ゴシック W3.ttc
+reserva CJK-sc: 4 fonte(s), 1a /System/Library/Fonts/Hiragino Sans GB.ttc
+reserva CJK-tc: 3 fonte(s), 1a /System/Library/Fonts/STHeiti Light.ttc
+reserva arabe: 3 fonte(s), 1a deploy/app/fonts/NotoSansArabic-Regular-Subset.ttf
+reserva tailandes: 2 fonte(s), 1a deploy/app/fonts/NotoSansThai-Regular.ttf
+reserva hebraico: 2 fonte(s), 1a deploy/app/fonts/NotoSansHebrew-Regular.ttf
+reserva resto: 3 fonte(s), 1a /System/Library/Fonts/Supplemental/Arial Unicode.ttf
+[t] 23675572 fontes: inicio
+fonte: Inter (327 estilos, 3 arquivos)
+[t] 23675656 fontes: prontas
+[tex] orcamento de texturas: 96 MB (RAM desconhecida: NV_TEX_ORCAMENTO_MB; MemTotal=0 MB)
+[tex] padrao do aparelho: 96 MB, 4 fios de rede, heroi 1920 px (RAM 0 MB)
+[selos] perfil 1: 0 pacote(s), ativo: Do Nuvio
+[tex] mip=gpu GL_RENDERER=Apple M4 GL_VERSION=2.1 Metal - 91.7
+UNSUPPORTED (log once): POSSIBLE ISSUE: unit 0 GLD_TEXTURE_INDEX_2D is unloadable and bound to sampler type (Float) - using zero texture because texture unloadable
+[gpu-nivel] painel 2560x1440 (SDL desktop (fallback))
+[jpeg] decode escalado: libjpeg do sistema aberta
+[cor] extracao: 32 us (128x128, sem cor)
+[cor] fundo frost conferido: em 0.14,0.08 esperado 90,39,65 (sem luz 20,21,25); tela 90,39,66; quadro pequeno 90,39,66
+[fundo-dump] /tmp/nuvio-fundo-frost.bmp: gravado, /tmp/nuvio-fundo-frost-assado.bmp: gravado
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/app/fresh-bl-indice-q240.png
+[tex-trace] upload-total hash=73770fc1de0d788b total_ms=77 gl_ms=4 bytes=4665600 mip=0 queue=12
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/app/fresh-bl-secao-q240.png
+captura: /private/tmp/nv-pr1294/docs/fluxo08/evidence/app/fresh-bl-topico-q240.png
+PASS: capturas da tela de Ajustes gravadas.

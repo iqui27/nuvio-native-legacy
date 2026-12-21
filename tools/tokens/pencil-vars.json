@@ -1315,6 +1315,14 @@
     "type": "number",
     "value": 25
   },
+  "motion-settings-depth-ms": {
+    "type": "number",
+    "value": 320
+  },
+  "motion-settings-scene-ms": {
+    "type": "number",
+    "value": 220
+  },
   "motion-glide-w": {
     "type": "number",
     "value": 11.5

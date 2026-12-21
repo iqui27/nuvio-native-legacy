@@ -1,0 +1,4 @@
+PASS: NV_ANDROID: AJ_MINIATURA_RES em TELA[] (1 linha), visivel em foraDestaPlataforma e ajOpcaoDisponivel
+PASS: NV_TPK: AJ_MINIATURA_RES em TELA[] (1 linha), visivel em foraDestaPlataforma e ajOpcaoDisponivel
+PASS: NV_WEBOS: AJ_MINIATURA_RES em TELA[] (1 linha), visivel em foraDestaPlataforma e ajOpcaoDisponivel
+PASS: DESKTOP: AJ_MINIATURA_RES fora de TELA[] e de foraDestaPlataforma

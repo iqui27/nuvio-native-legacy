@@ -1,0 +1,2 @@
+webOS ABI OK: fixture.elf, 1 SDL imports, GLIBC max 2.19
+webOS ABI guard: positive, negative, numeric version and reader failure checks passed
