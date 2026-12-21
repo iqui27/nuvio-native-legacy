@@ -3735,10 +3735,10 @@ static int gv_activate(void){
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
-  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(gv_sports()&&((focus>=1302&&focus<1305)||(focus>=1320&&focus<1320+gv_cats)));
+  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(focus>=1302&&focus<=1305)||(focus>=1320&&focus<1320+gv_cats);
   if(topo){
     if(focus<1108)gv_zone=5;else if(focus<1300){gv_zone=4;gv_chipi=focus-1200;}
-    else{gv_zone=3;gv_sb=focus<1305?focus-1300:focus-1314;}
+    else{gv_zone=3;gv_sb=focus<=1305?focus-1300:focus-1314;}
   }
   if(gv_sports()&&!topo)return gs_activate();
   if(gv_zone==5){
@@ -3908,6 +3908,7 @@ static void gv_ajustes_move(SDL_Keycode k){
 static void gv_point_focus(int id){
   if(gv_overlay()||gv_sports())return;
   if(id>=1100&&id<=1107)gv_zone=5;
+  else if((id>=1302&&id<=1305)||(id>=1320&&id<1320+gv_cats)){gv_zone=3;gv_sb=id<=1305?id-1300:id-1314;}
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
   else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
