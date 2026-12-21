@@ -1320,6 +1320,20 @@ int main(int argc, char **argv) {
     focus = 2;
     captura_guia(w, dir, "M-03", 35);
   }
+  if (quer("M-04")) {
+    /* M-04 (CIqcA): limite da TV, com o mosaico 2x2 completo. */
+    semear_multiview(4);
+    mv_main = 0;
+    focus = 0;
+    captura_guia(w, dir, "M-04", 35);
+  }
+  if (quer("M-05")) {
+    /* M-05 (H8xG2V): 2x2 com a quarta vaga vazia. */
+    semear_multiview(4);
+    memset(&mv_items[3], 0, sizeof mv_items[3]);
+    mv_count = 3;
+    captura_guia(w, dir, "M-05", 35);
+  }
   if (quer("M-06")) {
     semear_multiview(3);
     mv_target = 1;
@@ -1447,6 +1461,26 @@ int main(int argc, char **argv) {
       gv_event(SDLK_DOWN, 0);  /* QEfKv: foca ^ Recolher (2094) na aba Estatisticas (P2-08) */
       assert(focus == 2094 && gs_tab == 1);
       captura_guia(w, dir, "C-03", 20);
+    }
+  }
+  if (quer("C-02") || quer("C-04") || quer("C-05") || quer("C-07")) {
+    semear_esportes();
+    g5ui_open("esportes-ligas");
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    EspEvento *ev = quer("C-07") ? &eventos[2] : &eventos[0];
+    gs_event_open_origem(ev, 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
+    for (int s = 0; s < 6; s++) gs_watch_step();
+    for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+    if (quer("C-02") || quer("C-04") || quer("C-05")) {
+      focus = 2094;
+      gv_event(SDLK_RETURN, 0);
+      for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+      gv_event(SDLK_DOWN, 0);
+      if (quer("C-04")) { gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); }
+      if (quer("C-05")) { gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); }
+      captura_guia(w, dir, quer("C-02") ? "C-02" : quer("C-04") ? "C-04" : "C-05", 20);
+    } else {
+      captura_guia(w, dir, "C-07", 20);
     }
   }
   if (quer("C-06")) {

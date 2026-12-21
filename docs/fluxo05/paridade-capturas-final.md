@@ -50,6 +50,6 @@ Os estados de erro e atualização preservam `Rua sem Saída` como herói, confo
 
 O inventário de referência exportado inclui G-01 a G-17, M-01 a M-06, D-01 a D-08, E-01 a E-08 e C-01 a C-08, excluindo variantes marcadas como obsoletas na prancha. O app ainda tem capturas confirmadas para a rodada principal e para os pilotos VOD adicionais listados acima.
 
-Os PNGs de referência da prancha e os PNGs do app ainda não formam um conjunto completo um-para-um para todos os estados exportados. As lacunas atuais incluem G-03, G-05, G-06, G-09, G-13, G-16, G-17, M-04, M-05, D-03, D-08, E-06, E-07, E-08 e C-02, C-04, C-05, C-07, além de estados adicionais de `qvkex`.
+Os PNGs de referência da prancha e os PNGs do app ainda não formam um conjunto completo um-para-um para todos os estados exportados. As lacunas atuais incluem G-05, G-09, G-17, D-03, D-08, E-06, E-07, E-08 e estados adicionais de `qvkex`. Foram adicionadas capturas para G-03, G-06, G-08, G-10, G-11, G-13, G-16, M-04, M-05 e C-02, C-04, C-05, C-07.
 
 A validação visual completa precisa de um relatório pareado por estado com foco, pose, motion, dimensões, textos, assets e SHA-256 dos dois lados. Os testes headless comprovam contratos e comportamento, mas não substituem esse relatório.
