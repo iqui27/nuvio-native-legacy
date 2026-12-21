@@ -239,7 +239,19 @@ int main(int argc, char **argv) {
     tecla(SDLK_LEFT); tecla(SDLK_RETURN);          /* ت */
     assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa"));
     snprintf(nome, sizeof nome, "%s-arabe-misto.bmp", saida);
-    captura(nome); }
+    captura(nome);
+    /* Cursor real no campo: a fronteira logica depois do espaco tem duas
+       posicoes visuais. Tres passos para a direita chegam a ponta arabe;
+       quatro de volta cruzam para a ponta latina, sem mudar a consulta. */
+    tecla(SDLK_UP);
+    assert(busca_foco_campo() == 1);
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+    snprintf(nome, sizeof nome, "%s-arabe-misto-fronteira-arabe.bmp", saida);
+    captura(nome);
+    tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+    snprintf(nome, sizeof nome, "%s-arabe-misto-fronteira-latina.bmp", saida);
+    captura(nome);
+    assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa")); }
   // RESULTADOS E A ONDA (revela.h): o catalogo do pacote filtrado por duas
   // letras. A primeira foto sai no meio da entrada (os cards da direita ainda
   // subindo), a segunda com tudo assentado.

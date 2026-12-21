@@ -25,7 +25,7 @@ fi
 # Quebra de palavras intencional: CFLAGS/LIBS sao listas de flags por plataforma.
 # shellcheck disable=SC2086
 cc "${sources[@]}" tests/busca_shot.c -x c - -Isrc -o "$tmp/shot" \
-  -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' -O1 -g $CFLAGS $LIBS <<'EOF'
+  -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' -DNV_BUSCA_TESTE_CURSOR -O1 -g $CFLAGS $LIBS <<'EOF'
 int novidades1312_aberto(void) { return 0; }
 int novidades1312_primeira_vez(void) { return 0; }
 void novidades1312_atualizar(float dt, unsigned int agora) { (void)dt; (void)agora; }
