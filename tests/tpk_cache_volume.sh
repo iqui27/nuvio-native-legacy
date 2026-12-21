@@ -11,15 +11,19 @@ NUVIO_CTR=docker
 NUVIO_TPK_CACHE_VOLUME=1
 mkdir -p "$CACHE/src/ffmpeg-test" "$CACHE/prefix/lib"
 touch "$CACHE/src/ffmpeg-test/configure" "$CACHE/prefix/lib/antigo.a"
+# Datas antigas: a cópia para o volume tem de preservá-las (cp -a).
+touch -t 202001010000 "$CACHE/src/ffmpeg-test/configure" "$CACHE/prefix/lib/antigo.a"
 cat > "$CACHE/deps.sh" <<'DEPS'
 set -eu
 test -e "$NUVIO_TPK_PREFIX/lib/antigo.a"
+test -z "$(find "$NUVIO_TPK_PREFIX/lib/antigo.a" "$NUVIO_TPK_PREFIX/../src/ffmpeg-test/configure" -newermt 2021-01-01)"
 echo ok > "$NUVIO_TPK_PREFIX/lib/novo.a"
 echo novo > "$NUVIO_TPK_PREFIX/lib/.libass-nv"
 DEPS
 cat > "$CACHE/build-dts-ffmpeg.sh" <<'DTS'
 set -eu
 test -e "$NUVIO_DTS_SRC/configure"
+test -z "$(find "$NUVIO_DTS_SRC/configure" -newermt 2021-01-01)"
 mkdir -p "$NUVIO_DTS_ROOT/lib"
 echo audio > "$NUVIO_DTS_ROOT/lib/libavcodec.a"
 echo dts > "$NUVIO_DTS_ROOT/.carimbo"

@@ -65,6 +65,8 @@ mkdir -p "$SAIDA" "$CACHE"
 # Em alguns compartilhamentos do Colima o sed -i falha ao renomear arquivos.
 # NUVIO_TPK_CACHE_VOLUME=1 compila as dependências num volume anônimo do Docker.
 # Só o prefixo instalado volta ao cache local. --rm libera o volume no fim.
+# cp -a, não cp -R: sem a data original, configure fica mais novo que
+# configure.ac e o make da libwebp chama o automake, que a imagem não tem.
 tpk_compilar_deps() {
   local prefixo="$1" script="$2"
   shift 2
@@ -76,12 +78,12 @@ tpk_compilar_deps() {
     prefixo=$1
     if [ -n "${NUVIO_DTS_SRC:-}" ]; then
       mkdir -p /w/src
-      cp -R "/cache/src/${NUVIO_DTS_SRC##*/}" /w/src/
+      cp -a "/cache/src/${NUVIO_DTS_SRC##*/}" /w/src/
       cp /cache/build-dts-ffmpeg.sh /w/
     else
-      cp -R /cache/src /w/
+      cp -a /cache/src /w/
       cp /cache/deps.sh /w/
-      if [ -d "/cache/$prefixo" ]; then cp -R "/cache/$prefixo" /w/; fi
+      if [ -d "/cache/$prefixo" ]; then cp -a "/cache/$prefixo" /w/; fi
     fi
     sh -ec "$2"
     # Um erro de cópia não pode deixar um cache marcado como pronto.
