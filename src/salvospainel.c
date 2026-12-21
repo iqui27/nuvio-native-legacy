@@ -2821,6 +2821,21 @@ static int celulaVizinha(int de, int dir) {
     if (d < 0) d = -d;
     if (d < md) { md = d; melhor = i; }
   }
+  /* D2-06: a ultima fila da grade incompleta alinha a esquerda. Caindo nela,
+     Baixo vai ao ULTIMO cartao dela (nao ao mais proximo da coluna de origem):
+     e o que a pessoa enxerga como "o fim da grade". So vale descendo e so
+     quando a fila de destino e a ultima e esta incompleta. */
+  if (dir > 0 && melhor >= 0) {
+    int ultima = -1, ultimaCel = -1, nUltima = 0;
+    int cols = sorg_estilo() == SORG_ESTILO_GRADE ? SPG_COLS
+             : sorg_estilo() == SORG_ESTILO_PAISAGEM ? SPP_COLS : 1;
+    for (i = 0; i < nLinhas; i++) if (linhas[i].fila > ultima) ultima = linhas[i].fila;
+    if (linhas[melhor].fila == ultima) {
+      for (i = 0; i < nLinhas; i++)
+        if (linhas[i].fila == ultima) { nUltima++; ultimaCel = i; }
+      if (nUltima > 0 && nUltima < cols && ultimaCel >= 0) melhor = ultimaCel;
+    }
+  }
   return melhor;
 }
 
@@ -4782,8 +4797,16 @@ static void desenhaCartaoMenu(const SPLinha *l, float x, float y, float a) {
   float e = ctx_inline_t(), H = SP_LINHA_SALVO + (spxAltura() - SP_LINHA_SALVO) * e;
   float ca = e < 0.45f ? 0.0f : (e - 0.45f) / 0.55f;
   GfxRect c = { x, y, SPX_W, H };
-  gfx_cor(c, 26.0f / c.h, GFX_TOK_RGB(NV_C_HOME21_C_1C222E), a);
-  gfx_anel(c, 26.0f / c.h, 1.0f, 1, 1, 1, 0.157f * a);
+  /* D2-05/D2-05B (KiqvC/gy00G): o cartao do menu e #1C222E opaco no solido e
+     $glass-modal (blur) no vidro — mesma geometria, dois materiais, como o
+     painel. */
+  if (ajustes_vidro()) {
+    gfx_vidro_ou_solido(c, 26.0f / c.h, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_HOME21_C_1C222E), 0.94f);
+    gfx_anel(c, 26.0f / c.h, 1.0f, 1, 1, 1, 0.141f * a);
+  } else {
+    gfx_cor(c, 26.0f / c.h, GFX_TOK_RGB(NV_C_HOME21_C_1C222E), a);
+    gfx_anel(c, 26.0f / c.h, 1.0f, 1, 1, 1, 0.157f * a);
+  }
   { GfxRecorteAnt ant = gfx_recorte_dentro(x, y, SPX_W, SPX_TOPO < H ? SPX_TOPO : H);
     GfxRect arte = { x, y, SPX_W, SPX_TOPO + 30.0f };
     const float pos[3] = { 0.0f, 0.32f, 0.7f };
@@ -5405,7 +5428,7 @@ static float barraRol;
 static float chipD2Largura(int k) {
   const char *val, *icone;
   chipD2(k, &val, &icone);
-  TxtLinha t = txt_linha(TXT_G18M, i18n(val), 255, 255, 255, 255);
+  TxtLinha t = txt_linha(TXT_G20M, i18n(val), 255, 255, 255, 255);
   return 80.0f + (float)t.w;
 }
 static void desenhaBarraD2(float dx, float a) {
@@ -5430,14 +5453,16 @@ static void desenhaBarraD2(float dx, float a) {
     chipD2(k, &val, &icone);
     if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroChip, NULL, k, 0);
     if (k == barraFoco) popChipR = r;
-    /* repouso #FFFFFF0F com fio 8 %; foco #2C3853 fixo, sem accent do perfil */
-    gfx_cor(r, 0.5f, 1, 1, 1, 0.06f * a * (1.0f - v));
-    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.08f * a * (1.0f - v));
-    if (v > 0.001f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2C3853), v * a);
+    /* repouso $glass-chip 8 % com fio 7 % (prancha v2: $glass-chip #FFFFFF14 sobre painel ~ $glass-seg com aro leve); foco #2C3853 fixo, sem accent do perfil */
+    gfx_cor(r, 0.5f, 1, 1, 1, 0.078f * a * (1.0f - v));
+    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.07f * a * (1.0f - v));
+    /* Piloto v2 (DXgyV): chip focado = pilula $solid-row-focus cheia, a
+       mesma superficie do foco de linha — nao o #2C3853 antigo. */
+    if (v > 0.001f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), v * a);
     float ic = .85f * 243.0f / 255.0f + (1.0f - .85f * 243.0f / 255.0f) * v;
     gfx_icone((GfxRect){ r.x + 14.0f, r.y + 12.0f, 20.0f, 20.0f }, icone, ic, ic, ic, a);
-    TxtLinha vr = txt_linha(TXT_G18M, i18n(val), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-    TxtLinha vf = txt_linha(TXT_G18M, i18n(val), 255, 255, 255, 255);
+    TxtLinha vr = txt_linha(TXT_G20M, i18n(val), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+    TxtLinha vf = txt_linha(TXT_G20M, i18n(val), 255, 255, 255, 255);
     float ty = r.y + (r.h - (float)vr.h) * 0.5f;
     txt_desenhar_alpha(vr, r.x + 42.0f, ty, a * 0.92f * (1.0f - v));
     txt_desenhar_alpha(vf, r.x + 42.0f, ty, a * v);
@@ -5631,13 +5656,13 @@ static void desenhaPop(float a) {
   if (raioP > 0.5f) raioP = 0.5f;
   vis = popN < POP_VISIVEIS ? popN : POP_VISIVEIS;
   janela = (float)vis * (POP_LINHA_H + POP_LINHA_VAO) - POP_LINHA_VAO;
-  // D3 (Nbd3m): POP de 360 (raio 20, #1B2029, aro branco 14 %, sombra 0,20
+  // D3-01 (A4foX, atualizacao da prancha): POP de 352 (raio 24, #202023, aro branco 14 %, sombra 0,20
   // blur 60 a 40 %) logo abaixo do chip dono (8 de ar), cabecalho 16/500
   // #C1CBD9 em +16, opcoes 328x52 em pilula a partir de +41, passo 58, texto
   // 21/600, check de 20 na marcada. Nasce do chip: 0,96 -> 1 e fade (200 ms);
   // reduzido, so o fade. Sem chip dono (Mover, Excluir...), centrado.
   topoL = 41.0f + (popSub[0] ? 26.0f : 0.0f);
-  w = 360.0f;
+  w = 352.0f;
   h = topoL + janela + 16.0f;
   if (popDoChip && popChipR.w > 0.0f) { x = popChipR.x; y = popChipR.y + popChipR.h + 8.0f; }
   else { x = SP_X + (SP_W - w) * 0.5f; y = SP_Y + (spAltura() - h) * 0.42f; }
@@ -5650,10 +5675,10 @@ static void desenhaPop(float a) {
   { GfxRect r = { x, y, w, h };
     gfx_rect((GfxRect){ x - 30.0f, y - 10.0f, w + 60.0f, h + 80.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, .40f * e);
-    gfx_cor(r, 20.0f / h, GFX_TOK_RGB(NV_C_HOME21_C_1B2029), e);
-    gfx_anel(r, 20.0f / h, 1.0f, 1, 1, 1, 0.141f * e); }
-  { TxtLinha t = txt_linha_corta(TXT_M6_CAP_FORTE, popTitulo, 0xC1, 0xCB, 0xD9, 255, w - 32.0f);
-    txt_desenhar_alpha(t, x + 16.0f, y + 16.0f, e); }
+    gfx_cor(r, 24.0f / h, GFX_TOK_RGB(NV_C_HOME21_C_202023), e);
+    gfx_anel(r, 24.0f / h, 1.0f, 1, 1, 1, 0.141f * e); }
+  { TxtLinha t = txt_linha_corta(TXT_G21B, popTitulo, 0xF3, 0xF2, 0xEF, 255, w - 32.0f);
+    txt_desenhar_alpha(t, x + 16.0f, y + 16.0f, e * 0.66f); }
   if (popSub[0]) {
     TxtLinha t = txt_linha_corta(TXT_M6_CAP_FORTE, popSub, 0xC1, 0xCB, 0xD9, 255, w - 32.0f);
     txt_desenhar_alpha(t, x + 16.0f, y + 42.0f, e * 0.7f);
@@ -5674,14 +5699,16 @@ static void desenhaPop(float a) {
     if (e > .99f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y + topoL, y + topoL + janela, toquePopFocar, toquePopOk, i, 0);
 #endif
     if (f > 0.01f) {
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2D3853), f * e);
-      spAroFoco(r, 0.5f, 2.0f, GFX_HEXBYTE_F(0xE5), GFX_HEXBYTE_F(0xED), 1.0f, f * e);
+      /* D3-01 (A4foX): opcao em foco = pilula $solid-row-focus cheia, sem
+         filete — a mesma superficie do foco de linha do piloto v2. Raio 14
+         na linha de 52 (na prancha r:14 absoluto). */
+      gfx_cor(r, 14.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), f * e);
     }
     if (popL[i].icone) gfx_icone((GfxRect){ tx, ry + (POP_LINHA_H - 20.0f) * 0.5f, 20.0f, 20.0f },
                                  popL[i].icone, 1, 1, 1, e);
     if (algumIcone) tx += 30.0f;
-    { TxtLinha t = txt_linha_corta(TXT_G21B, i18n(popL[i].rot), 255, 255, 255, 255, r.x + r.w - 44.0f - tx);
-      txt_desenhar_alpha(t, tx, ry + (POP_LINHA_H - (float)t.h) * 0.5f, e); }
+    { TxtLinha t = txt_linha_corta(popL[i].marcado ? TXT_G20B : TXT_G20M, i18n(popL[i].rot), 0xF3, 0xF2, 0xEF, 255, r.x + r.w - 44.0f - tx);
+      txt_desenhar_alpha(t, tx, ry + (POP_LINHA_H - (float)t.h) * 0.5f, popL[i].marcado ? e : e * 0.88f); }
     if (popL[i].marcado)
       gfx_icone((GfxRect){ r.x + r.w - 36.0f, ry + (POP_LINHA_H - 20.0f) * 0.5f, 20.0f, 20.0f }, "aj_check", 1, 1, 1, e);
   }
