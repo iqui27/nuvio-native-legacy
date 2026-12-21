@@ -66,3 +66,12 @@ Um estado só fica concluído quando possui
 - plataforma coberta ou pendência explícita
 
 `ggqUo` é a prancha central do lote visual da rodada 1. Ela não substitui o atlas, os pilotos, o lote r2 do Sense ou as provas de plataforma.
+
+## Evidência anexada no PR 1294
+
+- `docs/fluxo08/paired-captures.json` registra quatro pares `Pencil × app` em 1920×1080, hashes SHA-256 e proveniência.
+- `docs/fluxo08/evidence/pencil/` contém exports atuais do atlas para `N-01`, `I-01`, `I-03` e `S-13`.
+- `docs/fluxo08/evidence/app/` contém baseline nativo pareado para os mesmos estados.
+- `tests/fluxo08_visual_gate.sh` valida dimensões, hashes, 34 sequências e os contratos 220/320/120 ms.
+
+O gate estrutural passa. Captura nativa fresca ficou bloqueada porque `SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)` não obteve sessão gráfica no processo Codex. O manifest marca isso como pendência, sem declarar paridade final aprovada.

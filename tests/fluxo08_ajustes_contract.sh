@@ -13,7 +13,7 @@ grep -Eq 'NV_MOTION_SETTINGS_DEPTH_MS / 1000\.0f' src/ajustes_tri.inc && pass 'd
 grep -Eq 'return triBladeLayout\(\) \? TRI_P_TOPO \+ TRI_P_H : NV_VTELA_H - 80\.0f;' src/ajustes_tri_desenho.inc && pass 'island base keeps the bottom safe area' || fail 'island base safe area drifted'
 grep -Eq 'triCenaTempo = triTempo\(triCenaTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000\.0f, red\);' src/ajustes_tri.inc && pass 'reduced motion still uses the shared transition policy' || fail 'reduced motion transition policy missing'
 grep -Eq 'triProfTempo >= TRI_SETTINGS_DEPTH_SEC' src/ajustes_tri.inc && pass 'depth transition reaches the exact endpoint' || fail 'depth transition endpoint is hard-coded'
-python -c "
+python3 -c "
 import json,collections,sys
 s=json.load(open('docs/fluxo08/spec-nodes.json',encoding='utf-8'))['specs']
 l=json.load(open('docs/fluxo08/status-ledger.json',encoding='utf-8'))

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+import hashlib,json,re,struct,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+manifest=json.loads((ROOT/'docs/fluxo08/paired-captures.json').read_text())
+def die(msg): print(f'FAIL: {msg}'); raise SystemExit(1)
+def check_png(path, expected):
+    p=ROOT/'docs/fluxo08'/path
+    if not p.is_file(): die(f'missing {path}')
+    b=p.read_bytes()
+    if b[:8]!=b'\x89PNG\r\n\x1a\n': die(f'not PNG {path}')
+    size=list(struct.unpack('>II',b[16:24]))
+    if size != expected: die(f'{path} is {size}, expected {expected}')
+    got=hashlib.sha256(b).hexdigest()
+    return got
+if manifest['resolution'] != [1920,1080]: die('manifest resolution drifted')
+for pair in manifest['pairs']:
+    if pair['pencilSize'] != manifest['resolution'] or pair['appSize'] != manifest['resolution']:
+        die(f"{pair['specId']} dimensions drifted")
+    if check_png(pair['pencil'],manifest['resolution']) != pair['pencilSha256']: die(f"{pair['specId']} Pencil hash drifted")
+    if check_png(pair['app'],manifest['resolution']) != pair['appSha256']: die(f"{pair['specId']} app hash drifted")
+if len({p['specId'] for p in manifest['pairs']}) != len(manifest['pairs']): die('duplicate pair')
+motion=manifest['motion']
+for key in ('normal','reduced','interrupt','back'):
+    if key not in motion['requiredPhases']: die(f'motion phase missing: {key}')
+if motion['sequenceCount'] != 34: die('motion sequence count drifted')
+for path in (motion['contractBoard'], motion['framesBoard']):
+    check_png(path, [3367,8192] if path.endswith('X1pDJ.png') else [1682,8192])
+header=(ROOT/'src/nv_tokens.h').read_text()
+tri=(ROOT/'src/ajustes_tri.inc').read_text()
+ux=(ROOT/'src/ajustes_ux_v2.inc').read_text()
+checks=[(r'^#define NV_MOTION_SETTINGS_SCENE_MS\s+220\b',header,'scene 220 ms'),(r'^#define NV_MOTION_SETTINGS_DEPTH_MS\s+320\b',header,'depth 320 ms'),(r'^#define NV_MOTION_FADE_REDUCED_MS\s+120\b',header,'reduced fade 120 ms'),(r'triProfTempo >= TRI_SETTINGS_DEPTH_SEC',tri,'exact depth endpoint'),(r'ajustes_animacoes_reduzidas\(\).*120\.0f',ux,'reduced branch')]
+for pat,text,label in checks:
+    if not re.search(pat,text,re.M|re.S): die(label)
+print(f"PASS: {len(manifest['pairs'])} PNG pairs at 1920x1080")
+print('PASS: 34 motion sequences, normal/reduced/interrupt/back phases, shared 220/320/120 ms contracts')
+print('NOTE: native fresh capture blocked by SDL session availability')

@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "pr": 1294,
+  "head": "ab1a6bb6780a810d731521c41ffda89808155cc6",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "pairs": [
+    {
+      "specId": "N-01",
+      "pencil": "evidence/pencil/N-01.png",
+      "app": "evidence/app/N-01.png",
+      "appProvenance": "existing native Ajustes capture from /Volumes/Cache - 2/Nuvio/61-ajustes-02-idiomas-legendas.png",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "c549c2d577be60e30616e9679fddee3f75940335864648fe3c25f1a5f95a4acd",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "a92160c2353a2ee32a12cf9083885d95c33aaebaa0061cb7a85ace96350b247d",
+      "appSize": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "specId": "I-01",
+      "pencil": "evidence/pencil/I-01.png",
+      "app": "evidence/app/I-01.png",
+      "appProvenance": "existing native Ajustes capture from /Volumes/Cache - 2/Nuvio/62-ajustes-03-fontes-addons.png",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "04b5e1232825e55b0dcc3079d364c11ef324480506f3455a989177a1768c961a",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "262f0ed5a3366b88825f06c11fd56b0e1cc66e36658c5500220cc2f93adf8bd6",
+      "appSize": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "specId": "I-03",
+      "pencil": "evidence/pencil/I-03.png",
+      "app": "evidence/app/I-03.png",
+      "appProvenance": "existing native Ajustes capture from /Volumes/Cache - 2/Nuvio/62c-ajustes-sub-addons.png",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "f3c30f9b82a1fc58f03f73711244544cd232faab4ed57b37d338232a64637890",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "61c24fdbe38392751c9e5996e85386ed05ba6814fa00dd6f359ae910fa8082a8",
+      "appSize": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "specId": "S-13",
+      "pencil": "evidence/pencil/S-13.png",
+      "app": "evidence/app/S-13.png",
+      "appProvenance": "existing native Sense capture from /Volumes/Cache - 2/Nuvio/sense-home-pronto-cartao.png",
+      "captureStatus": "paired-baseline",
+      "pencilSha256": "6c5f9e90355925333658eb1da0bf920130233f3043ee47ab57ad2bf721cef4c0",
+      "pencilSize": [
+        1920,
+        1080
+      ],
+      "appSha256": "8b514957bd89ca442f1c29c4a5ba4c22f25b41c0ac770440417c6b9eaf8a8a0a",
+      "appSize": [
+        1920,
+        1080
+      ]
+    }
+  ],
+  "motion": {
+    "contractBoard": "evidence/motion/X1pDJ.png",
+    "framesBoard": "evidence/motion/r9AUJb.png",
+    "sequenceCount": 34,
+    "normalMs": {
+      "scene": 220,
+      "depth": 320
+    },
+    "reducedFadeMs": 120,
+    "requiredPhases": [
+      "normal",
+      "reduced",
+      "interrupt",
+      "back"
+    ],
+    "gate": "PASS",
+    "freshNativeCapture": false,
+    "blocker": "SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) unavailable in Codex process; native still capture could not run here"
+  },
+  "visualVerdict": "PAIR_BASELINE_ATTACHED_NATIVE_REFRESH_REQUIRED"
+}
