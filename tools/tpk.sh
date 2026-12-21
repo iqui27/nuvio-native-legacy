@@ -61,6 +61,23 @@ DTS_PREFIX="$CACHE/$DTS_PREFIX_REL"
 SAIDA="build/tpk"
 [ "${NV_TPK40_DTS_EXPERIMENTAL:-}" != 1 ] || SAIDA="$SAIDA/experimental-dts"
 mkdir -p "$SAIDA" "$CACHE"
+
+# Colima bind mounts do not support sed's in-place temp-file rename reliably.
+# Keep dependency builds in a named Docker volume, then sync the result back.
+TPK_CACHE_MOUNT="$CACHE:/w"
+TPK_CACHE_VOLUME=""
+if [ "${NUVIO_TPK_CACHE_VOLUME:-}" = 1 ] && [ "$NUVIO_CTR" = docker ]; then
+  TPK_CACHE_VOLUME="nuvio-tpk-cache-${TPK_IMAGE_SUFFIX#-}"
+  [ -n "$TPK_CACHE_VOLUME" ] || TPK_CACHE_VOLUME=nuvio-tpk-cache
+  docker volume create "$TPK_CACHE_VOLUME" >/dev/null
+  tpk_cache_sync_in() {
+    docker run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/host:ro" -v "$TPK_CACHE_VOLUME:/w" "$TPK_IMAGE" sh -c 'cp -a /host/. /w/'
+  }
+  tpk_cache_sync_out() {
+    docker run --rm --platform "$TPK_PLATFORM" -v "$TPK_CACHE_VOLUME:/w" -v "$CACHE:/host" "$TPK_IMAGE" sh -c 'cp -a /w/. /host/'
+  }
+  TPK_CACHE_MOUNT="$TPK_CACHE_VOLUME:/w"
+fi
 # WHICH PACKAGES TO BUILD. Default is all four, as it always was. `NV_TPK_PACOTES`
 # exists for the Tizen 4/5 target, which is the one being built right now:
 #
@@ -135,7 +152,9 @@ if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a
     [ -d "$d" ] || curl -fsSL "$u" | tar xJ -C "$CACHE/src"
   done
   cp tools/tpk/deps.sh "$CACHE/deps.sh"
-  ctr_run --rm --platform "$TPK_PLATFORM" -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL" -v "$CACHE:/w" "$TPK_IMAGE" sh /w/deps.sh
+  [ -z "$TPK_CACHE_VOLUME" ] || tpk_cache_sync_in
+  ctr_run --rm --platform "$TPK_PLATFORM" -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL" -v "$TPK_CACHE_MOUNT" "$TPK_IMAGE" sh /w/deps.sh
+  [ -z "$TPK_CACHE_VOLUME" ] || tpk_cache_sync_out
 fi
 
 # DTS/TrueHD -> Dolby Digital 5.1 (docs/features/dts/README.md): FFmpeg 7.1.5
@@ -169,11 +188,13 @@ if [ "${NV_TPK_SEM_DTS:-}" != 1 ]; then
     # O container roda como root e o prefixo e dele: num host Linux (o CI do
     # GitHub) o usuario do host nao apaga nem escreve la. Apagar o velho e gravar
     # o carimbo (por ultimo: so build completo vale) ficam dentro do container.
-    ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" \
+    [ -z "$TPK_CACHE_VOLUME" ] || tpk_cache_sync_in
+    ctr_run --rm --platform "$TPK_PLATFORM" -v "$TPK_CACHE_MOUNT" \
       -e NUVIO_DTS_TARGET=tpk -e NUVIO_DTS_SRC="/w/src/ffmpeg-$DTS_VER" -e NUVIO_DTS_ROOT="/w/$DTS_PREFIX_REL" \
       -e NUVIO_DTS_BUILD=/tmp/nuvio-dts-build -e NUVIO_DTS_JOBS="${NUVIO_BUILD_JOBS:-6}" \
       -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO" \
       "$TPK_IMAGE" sh -c 'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"'
+    [ -z "$TPK_CACHE_VOLUME" ] || tpk_cache_sync_out
   fi
   DTS_VOL="-v $DTS_PREFIX:/dts"
 fi
