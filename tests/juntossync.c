@@ -177,6 +177,8 @@ static void mensagens(void) {
   OK(jsp_ler("{\"t\":\"membro\",\"id\":\"nuvio:f\",\"st\":\"pronto\",\"on\":true}", &m, NULL) == JSM_MEMBRO
      && !strcmp(m.membro.st, "pronto"), "membro");
   OK(jsp_ler("{\"t\":\"celular\",\"codigo\":\"K7M2QXA9\",\"exp\":1}", &m, NULL) == JSM_CELULAR && !strcmp(m.k, "K7M2QXA9"), "celular");
+  OK(jsp_ler("{\"t\":\"membro\",\"cel\":true}", &m, NULL) == JSM_MEMBRO
+     && m.membro.cel && m.membro.celOn, "presença de celular no Worker anterior");
   OK(jsp_ler("{\"t\":\"membro\",\"cel\":true,\"celOn\":false}", &m, NULL) == JSM_MEMBRO
      && m.membro.cel && !m.membro.celOn, "celular pareado e offline");
   OK(jsp_ler("{\"t\":\"membro\",\"cel\":true,\"celOn\":true}", &m, NULL) == JSM_MEMBRO

@@ -121,11 +121,10 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
       const char *c = corpo && corpo[0] == '{' ? corpo : "{}";
       size_t n = strlen(c) + 24;
       char *novo = (char *)malloc(n);
-      if (novo) {
-        snprintf(novo, n, "{\"infantil\":1%s%s", c[1] == '}' ? "" : ",", c + 1);
-        free(op.corpo);
-        op.corpo = novo;
-      }
+      if (!novo) { free(op.corpo); return 0; }
+      snprintf(novo, n, "{\"infantil\":1%s%s", c[1] == '}' ? "" : ",", c + 1);
+      free(op.corpo);
+      op.corpo = novo;
     }
   }
   SDL_LockMutex(mtx);
@@ -522,7 +521,14 @@ static void criarSala(void) {
   snprintf(tituloSala, sizeof tituloSala, "%s", prep.titulo);
   fase = JF_CRIANDO;
   prep.enviados = prep.n;
-  pedir(OP_CRIAR, "/v1/sala", corpo, 0);
+  if (!pedir(OP_CRIAR, "/v1/sala", corpo, 0)) {
+    prep.enviados = 0;
+    fase = JF_PREPARADO;
+    salaFalhou = 1;
+    repetirSalaEm = agoraPasso + 10000u;
+    juntosui_erro("rede");
+    return;
+  }
   printf("[juntos] criando sala (%d convidado(s), fonte %s)\n", prep.n, ii.rotulo);
 }
 
@@ -589,7 +595,7 @@ int juntos_convidar(const char *const *conv, int n) {
   if ((!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) || convitesAguardamRetrato) {
     int total = prep.n;
     for (i = 0; i < n; i++) {
-      int j = prep.enviados;
+      int j = salaId[0] ? prep.enviados : 0;
       while (j < total && strcmp(prep.conv[j], conv[i])) j++;
       if (j < total) continue;
       if (total == JUNTOS_CONVIDADOS_MAX) { juntosui_erro("convite"); return 0; }

@@ -594,7 +594,7 @@ static GLuint f10s_qr_textura(const char *u, int vencido, uint32_t gen) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   gfx_tex_esquecer(0);
   free(px);
-  snprintf(f10s_tex_qr_url, sizeof f10s_tex_qr_url, "%s", u);
+  if (u != f10s_tex_qr_url) snprintf(f10s_tex_qr_url, sizeof f10s_tex_qr_url, "%s", u);
   f10s_tex_qr_vencido = vencido;
   f10s_tex_qr_gen = gen;
   return f10s_tex_qr;
@@ -837,12 +837,13 @@ static void f10s_abrir_ajustes(F10UiCtx *ctx, uint64_t agoraMs) {
 static void f10s_abrir_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   int modo;
   f10s_carregar_amigos(ctx);
-  if (ctx->forcarQr != 2) ctx->forcarQr = 0;
+  /* A captura já recebeu o estado e o QR da fixture, sem um canal Companion. */
+  if (ctx->forcarQr != 2 && !ctx->shotCelNome[0]) ctx->forcarQr = 0;
   ctx->mostrarConvite = 1;
   ctx->convCelNome[0] = 0;
   ctx->convCelAtivo = f10s_celular_ativo(m);
   if (ctx->convCelAtivo) ctx->forcarQr = 0;
-  if (!ctx->forcarQr && !ctx->convCelAtivo &&
+  if (!ctx->shotCelNome[0] && !ctx->forcarQr && !ctx->convCelAtivo &&
       f10s_companion_obter_alvo(ctx, NULL, 0, NULL, 0) == 2)
     f10s_enviar_companion(ctx, agoraMs);
   modo = f10s_conv_modo(ctx, agoraMs);
@@ -2400,10 +2401,11 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
 
   modo = f10s_conv_modo(ctx, agoraMs);
   temCel = f10s_companion_obter_alvo(ctx, celId, sizeof celId, celNome, sizeof celNome);
-  bodyH = (modo == 2)
-        ? (12.0f + 40.0f + 20.0f + 56.0f + 20.0f + 82.0f + 20.0f)
-        : (12.0f + 40.0f + 20.0f + 48.0f + 20.0f + 210.0f + (temCel ? 100.0f : 20.0f));
-  bodyH += 28.0f + (float)(ctx->nAmigos > 0 ? ctx->nAmigos : 1) * 68.0f + 32.0f;
+  /* L-06/L-07 reservam o QR e a linha opcional do telefone. L-08 troca
+   * esse bloco pelo comprovante de envio. A lista começa após o bloco. */
+  const float alturaQr = modo == 1 ? 252.0f : 226.0f;
+  const float yAmigos = modo == 2 ? 258.0f : 150.0f + alturaQr + (temCel ? 80.0f : 0.0f);
+  bodyH = yAmigos + 27.0f + (float)(ctx->nAmigos > 0 ? ctx->nAmigos : 1) * 68.0f + 27.0f;
   sheetH = fminf(1001.0f, bodyH);
   dest = (F10Rect){ 1232.0, 31.0, 640.0, (double)sheetH };
   curR = f10_m1_rect(f10_rect_island_rest(), dest, fr.g, red);
@@ -2441,7 +2443,7 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
              : -1;
 
   f10s_texto_tok(TXT_PAPEL_TITLE, i18n("Convidar"),
-                 r.x + 32.0f, r.y + 15.0f, NV_C_GLASS_FG, bodyA, r.w - 200.0f);
+                 r.x + 32.0f, r.y + 11.0f, NV_C_GLASS_FG, bodyA, r.w - 200.0f);
 
   bx = r.x + 32.0f;
   bw = r.w - 64.0f;
@@ -2474,24 +2476,23 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("Código da sala"), bx, y, NV_C_GLASS_FG_66, bodyA, 300.0f);
     f10s_texto_tok(TXT_PAPEL_HERO, codFmt, bx, y + 22.0f, NV_C_GLASS_FG, bodyA, 320.0f);
     {
-      float wBtn = f10s_medir_botao(i18n("Usar QR"), "aj_qr-code");
+      float wBtn = f10s_medir_botao(i18n("Usar QR"), "aj_qr-code") + 20.0f;
       GfxRect bQr = { bx + bw - wBtn, y + 22.0f, wBtn, 60.0f };
       if (regPtr && itemIdxQr >= 0) {
         f10s_pont_alvo(ctx, bQr, f10s_ptr_focar_convite, f10s_ptr_ativar_convite, itemIdxQr, 0);
       }
-      f10s_desenhar_botao(ctx, bQr, i18n("Usar QR"), "aj_qr-code", fQr, 0, 0, vid, bodyA);
+      f10s_desenhar_botao(ctx, bQr, i18n("Usar QR"), "aj_qr-code", fQr, 0, 1, vid, bodyA);
     }
-    y += 102.0f;
   } else {
     /* L-06 (QR valido) ou L-07 (QR vencido N04) */
     float cx, cw, cy;
     GfxRect qrCard;
     GLuint t;
-    y += f10s_bloco_tok(TXT_PAPEL_BODY,
-                        i18n("Pelo celular, a pessoa entra na sala, conversa, manda reações e pode pedir uma pausa."),
-                        bx, y, bw, 28.0f, NV_C_GLASS_FG_66, bodyA, 2) + 20.0f;
-
-    qrCard = (GfxRect){ bx, y + 4.0f, 198.0f, 198.0f };
+    f10s_bloco_tok(TXT_PAPEL_BODY,
+                   i18n("Pelo celular, a pessoa entra na sala, conversa, manda reações e pode pedir uma pausa."),
+                   bx, y, bw - 24.0f, 26.0f, NV_C_GLASS_FG_66, bodyA, 2);
+    y = r.y + 150.0f;
+    qrCard = (GfxRect){ bx, y, 198.0f, 198.0f };
     {
       const char *qrUrl = juntos_url_celular();
       if (modo == 1 && (!qrUrl || !qrUrl[0]) && f10s_tex_qr_url[0]) qrUrl = f10s_tex_qr_url;
@@ -2499,7 +2500,7 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     }
     f10s_cor_tok(qrCard, NV_R_BADGE / qrCard.h, NV_C_QR_PAPER, bodyA);
     if (t) {
-      gfx_rect((GfxRect){ qrCard.x + 16.0f, qrCard.y + 16.0f, 166.0f, 166.0f },
+      gfx_rect((GfxRect){ qrCard.x + 24.0f, qrCard.y + 24.0f, 150.0f, 150.0f },
                t, GFX_SNAP, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, bodyA);
     } else if (modo == 1) {
       /* L-07 vencido sem textura previa: icone estatico esmaecido (nunca spinner ativo). */
@@ -2515,54 +2516,53 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
       gfx_arco(anel, 4.0f, (float)sp.start_turns, (float)sp.sweep_turns, qr, qg, qb, qa * bodyA);
     }
 
-    cx = bx + 226.0f;
-    cw = bw - 226.0f;
-    cy = y + 4.0f;
+    cx = bx + 230.0f;
+    cw = bw - 230.0f;
+    cy = y + (modo == 1 ? 0.0f : 40.0f);
     f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("Código da sala"), cx, cy, NV_C_GLASS_FG_66, bodyA, cw);
     cy += 26.0f;
     f10s_texto_tok(TXT_PAPEL_HERO, codFmt, cx, cy, NV_C_GLASS_FG, bodyA, cw);
-    cy += 64.0f;
+    cy += 72.0f;
     if (modo == 1) {
       int fGerar = (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_ACTION &&
                     items[focusedIdx].action_id == F10_ACT_GERAR_OUTRO_QR);
-      float wGerar = f10s_medir_botao(i18n("Gerar outro"), "aj_refresh-cw");
+      float wGerar = f10s_medir_botao(i18n("Gerar outro"), "aj_refresh-cw") + 20.0f;
       GfxRect bGerar;
-      cy += f10s_bloco_tok(TXT_PAPEL_BODY_L, i18n("O QR venceu. O código continua valendo."),
-                           cx, cy, cw, 28.0f, NV_C_GLASS_FG_88, bodyA, 2) + 12.0f;
+      f10s_bloco_tok(TXT_PAPEL_BODY_L, i18n("O QR venceu. O código continua valendo."),
+                     cx, cy, cw, 28.0f, NV_C_GLASS_FG_88, bodyA, 2);
+      cy = y + 172.0f;
       bGerar = (GfxRect){ cx, cy, fminf(cw, wGerar), 60.0f };
       if (regPtr && itemIdxGerar >= 0) {
         f10s_pont_alvo(ctx, bGerar, f10s_ptr_focar_convite, f10s_ptr_ativar_convite, itemIdxGerar, 0);
       }
       f10s_desenhar_botao(ctx, bGerar, i18n("Gerar outro"), "aj_refresh-cw", fGerar, 0, 0, vid, bodyA);
-      y += 222.0f;
     } else {
       f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("O QR vale 10 minutos"), cx, cy, NV_C_GLASS_FG_66, bodyA, cw);
-      y += 218.0f;
     }
 
     if (temCel) {
       int fCel = (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_ACTION &&
                   items[focusedIdx].action_id == F10_ACT_ENVIAR_CELULAR);
-      GfxRect rowCel = { bx, y, bw, 60.0f };
+      GfxRect rowCel = { bx, y + alturaQr, bw, 60.0f };
       char envTxt[140];
       if (regPtr && itemIdxCel >= 0) {
         f10s_pont_alvo(ctx, rowCel, f10s_ptr_focar_convite, f10s_ptr_ativar_convite, itemIdxCel, 0);
       }
       if (fCel) f10s_desenhar_foco_linha(ctx, rowCel, NV_R_CARD / rowCel.h, bodyA);
-      f10s_icone_tok((GfxRect){ rowCel.x + 22.0f, rowCel.y + 18.0f, 24.0f, 24.0f },
+      f10s_icone_tok((GfxRect){ rowCel.x + 26.0f, rowCel.y + 18.0f, 24.0f, 24.0f },
                      "aj_smartphone", fCel ? pal.ink : NV_C_GLASS_FG_88, bodyA);
       snprintf(envTxt, sizeof envTxt, i18n("Enviar para o celular de %s"), celNome);
       f10s_texto_tok(fCel ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, envTxt,
-                     rowCel.x + 64.0f, rowCel.y + 16.0f,
-                     fCel ? pal.ink : NV_C_GLASS_FG, bodyA, bw - 110.0f);
+                     rowCel.x + 74.0f, rowCel.y + 16.0f,
+                     fCel ? pal.ink : NV_C_GLASS_FG, bodyA, bw - 120.0f);
       f10s_icone_tok((GfxRect){ rowCel.x + rowCel.w - 36.0f, rowCel.y + 20.0f, 20.0f, 20.0f },
                      "aj_chevron-right", fCel ? pal.detail : NV_C_GLASS_FG_66, bodyA);
-      y += 76.0f;
     }
   }
 
+  y = r.y + yAmigos;
   f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("Amigos"), bx + 16.0f, y, NV_C_GLASS_FG_66, bodyA, bw - 32.0f);
-  y += 26.0f;
+  y += 27.0f;
   if (ctx->nAmigos <= 0) {
     f10s_texto_tok(TXT_PAPEL_BODY, i18n("Nenhum amigo na lista ainda."),
                    bx + 16.0f, y + 8.0f, NV_C_GLASS_FG_66, bodyA, bw - 32.0f);
@@ -2609,7 +2609,7 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
           : foc ? pal.detail : NV_C_GLASS_FG_66;
     rx = lr.x + lr.w - 16.0f;
     if (stRot[0]) {
-      TxtLinha sl = f10s_medir_tok(TXT_PAPEL_CAPTION, stRot, stTok, 140.0f);
+      TxtLinha sl = f10s_medir_tok(TXT_PAPEL_BODY, stRot, foc ? pal.detail : NV_C_GLASS_FG_66, 140.0f);
       rx -= (float)sl.w;
       txt_desenhar_alpha(sl, rx, lr.y + (lr.h - (float)sl.h) * 0.5f, bodyA);
       rx -= 10.0f;
@@ -2773,8 +2773,8 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   f10s_desenhar_fundo(ctx, m, islandA, 0);
 
   /* 2. Topo esquerdo: "Assistir Juntos" */
-  f10s_texto_tok(TXT_PAPEL_DISPLAY, i18n("Assistir Juntos"),
-                 96.0f, 52.0f, NV_C_GLASS_FG, islandA, 700.0f);
+  f10s_texto_tok(TXT_PAPEL_TITLE, i18n("Assistir Juntos"),
+                 96.0f, 59.0f, NV_C_GLASS_FG, islandA, 700.0f);
 
   /* 3. Rodape esquerdo: logo do titulo + meta */
   {
@@ -2784,7 +2784,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
     const char *colon = strchr(m->sala.ep, ':');
     char meta[256];
     logotitulo_desenhar(ci, tit, TXT_PAPEL_HERO,
-                        96.0f, 800.0f, 560.0f, 88.0f, 600.0f, islandA);
+                        96.0f, 762.0f, 690.0f, 114.0f, 690.0f, islandA);
     if (colon) (void)sscanf(colon + 1, "%d:%d", &tNum, &eNum);
     if (ctx->shotMeta[0]) {
       snprintf(meta, sizeof meta, "%s", ctx->shotMeta);
@@ -2793,7 +2793,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
     } else {
       snprintf(meta, sizeof meta, "%s", tit);
     }
-    f10s_texto_tok(TXT_PAPEL_BODY, meta, 96.0f, 906.0f, NV_C_GLASS_FG_88, islandA, 820.0f);
+    f10s_texto_tok(TXT_PAPEL_T28M, meta, 96.0f, 900.0f, NV_C_GLASS_FG_88, islandA, 820.0f);
   }
 
   /* 4. Avalia superficies superiores para ocultar a Ilha atras de Folhas/Pergunta/Fontes (P1-01/P1-02/P1-03) */

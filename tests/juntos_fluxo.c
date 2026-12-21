@@ -181,6 +181,9 @@ int main(void) {
   assert(juntos_convidar(&friend1, 1));
   assert(juntos_convidar(&friend1, 1)); // OK repetido antes da resposta HTTP
   assert(prep.n == 1 && nFila == 0);
+  prep.enviados = 1;
+  assert(juntos_convidar(&friend1, 1) && prep.n == 1); // já incluído no POST em voo
+  prep.enviados = 0;
   char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\",\"bilhete\":\"fixture\",\"ws\":\"ws://fixture.invalid\"}";
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
   resposta(&created);
@@ -211,6 +214,12 @@ int main(void) {
   nFila = FILA;
   assert(!juntos_convidar(&friend1, 1));
   assert(roomErrors == antesErroConvite + 3);
+  // Se nem a criação couber na fila, o lobby deve permitir outra tentativa.
+  fase = JF_PREPARADO;
+  salaId[0] = 0;
+  criarSala();
+  assert(fase == JF_PREPARADO && salaFalhou && prep.enviados == 0);
+  assert(roomErrors == antesErroConvite + 4 && !strcmp(lastRoomError, "rede"));
   nFila = 0;
   zerar();   // later Android/auth fixtures start their own independent room
 #ifdef JUNTOS_TCL

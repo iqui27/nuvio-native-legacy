@@ -854,6 +854,16 @@ static void test_l06_l07_l08_convidar_e_qr_gen(void) {
   uint32_t oldGen, expiredGen, newGen;
   seed_lobby_2m(&ctx);
 
+  /* As capturas L-06 e L-08 não devem disparar pedidos ou apagar o QR. */
+  snprintf(ctx.shotCelNome, sizeof ctx.shotCelNome, "Ana");
+  ctx.forcarQr = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(f10s_conv_modo(&ctx, 1500u) == 0 && g_urlCel[0]);
+  ctx.forcarQr = 0;
+  f10s_abrir_convite(&ctx, &g_motor, 1600u);
+  assert(f10s_conv_modo(&ctx, 1600u) == 2 && !g_compChamarCalls && !g_pedirCelCalls);
+  seed_lobby_2m(&ctx);
+
   /* L-08: Companion disponivel -> abre L-08 direto e chama celular */
   g_compOnline = 1;
   f10_sala_abrir(&ctx, 1000u);

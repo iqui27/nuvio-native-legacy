@@ -81,7 +81,8 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   m->on = bool_(o, f, "on");
   m->alc = bool_(o, f, "alc");
   m->cel = bool_(o, f, "cel");
-  m->celOn = m->cel && bool_(o, f, "celOn");
+  // No protocolo anterior, cel já indicava uma conexão ativa.
+  m->celOn = m->cel && (!js_tem(o, f, "celOn") || bool_(o, f, "celOn"));
   m->infantil = bool_(o, f, "infantil") || bool_(o, f, "inf") ||
                 (js_int(o, f, "infantil", 0) != 0) ||
                 (js_int(o, f, "inf", 0) != 0);
