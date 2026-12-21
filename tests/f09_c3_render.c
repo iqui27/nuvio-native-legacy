@@ -319,13 +319,20 @@ int main(void) {
   sendKey(SDLK_ESCAPE); /* close S10 */
   sendKey(SDLK_ESCAPE); /* close log panel */
 
-  /* 5. B4 Dedicated Linux platform proof (clean log without TV tags) */
+  /* 5. B4 Dedicated desktop platform proof (clean log without TV tags) */
+#ifdef __APPLE__
+  const char *b4Glass = "b4_plataforma_macos_glass";
+  const char *b4Solido = "b4_plataforma_macos_solido";
+#else
+  const char *b4Glass = "b4_plataforma_linux_glass";
+  const char *b4Solido = "b4_plataforma_linux_solido";
+#endif
   registro_teste_texto(B4_CLEAN_LOG);
   registro_abrir();
   setMaterial(1);
-  renderCena(win, t0, t1, t2, outDir, "b4_plataforma_linux_glass");
+  renderCena(win, t0, t1, t2, outDir, b4Glass);
   setMaterial(0);
-  renderCena(win, t0, t1, t2, outDir, "b4_plataforma_linux_solido");
+  renderCena(win, t0, t1, t2, outDir, b4Solido);
   sendKey(SDLK_ESCAPE);
 
   /* 6. S08 Erro de leitura */
