@@ -7834,20 +7834,26 @@ static void desenharPainel(Uint32 agora) {
     // Atualizacao 15/12 §1: painel solido, degrade 0 grau (de baixo para
     // cima) #0D1018 0% -> #101521 78% -> #151C2C 100%; de cima para baixo
     // fica #151C2C 0 -> #101521 22% -> #0D1018. Aro #FFFFFF1F (12,2%) 1 px.
-    if (!vid) { const float pos[3] = { 0.0f, 0.22f, 1.0f };
+    /* Piloto v2 (b7qQgY): painel solido #0F1012 no topo -> #131417 a 78 % ->
+       #1A1B1F na base (na prancha rotation 180, primeiro em cima); aro
+       $glass-seg 1 px e sombra — o vidro e que ganha background_blur. */
+    if (!vid) { const float pos[3] = { 0.0f, 0.78f, 1.0f };
       unsigned al = (unsigned)(250.0f * as);
-      const unsigned cor[3] = { 0x151C2C00u | al, 0x10152100u | al, 0x0D101800u | al };
+      const unsigned cor[3] = { (NV_C_HOME21_C_0F1012 & 0xFFFFFF00u) | al, (NV_C_HOME21_C_131417 & 0xFFFFFF00u) | al, (NV_C_HOME21_C_1A1B1F & 0xFFFFFF00u) | al };
       gfx_degrade(p, raioForma * p.h, 0, 3, pos, cor); }
-    gfx_anel(p, raioForma, 1.0f, 1, 1, 1, (GFX_HEXBYTE_F(0x1F)) * as);
+    gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
     /* atualizacao 15/12 §2: veu = seda field 0, 760x300 no topo, sob o
      * conteudo. Opacidade por aba: D8 1; D2-D4 (Salvos) 0,38; D5-D6
      * (Atividade, Avisos, Amigos) 0,32; D7 Agenda nunca automatico.
      * still=1 no reduzido. */
-    { float opVeu = aba == SP_ABA_SENSE ? 1.0f : aba == SP_ABA_SALVOS ? 0.38f
+    /* Piloto v2 (nota 5): veu contido no topo, 240 px e 0,85 na aba Sense —
+       nunca atras dos chips; as outras abas mantem a escala da atualizacao
+       15/12 (Salvos 0,38; sociais 0,32; Agenda nunca). */
+    { float opVeu = aba == SP_ABA_SENSE ? 0.85f : aba == SP_ABA_SALVOS ? 0.38f
                   : aba == SP_ABA_AGENDA ? 0.0f : 0.32f;
       if (editando) opVeu = 0.0f;
       if (opVeu > 0.0f)
-        gfx_sense_material((GfxRect){ p.x, p.y, p.w, 300.0f < p.h ? 300.0f : p.h }, raioForma * p.h,
+        gfx_sense_material((GfxRect){ p.x, p.y, p.w, 240.0f < p.h ? 240.0f : p.h }, raioForma * p.h,
                            GFX_SM_SEDA, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, as * opVeu); }
     if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
