@@ -3,6 +3,7 @@
 //   2. o cruzamento, tambem puro;
 //   3. o que tem estado: sementes do fio principal, o fio do TMDB e o cache.
 #include "mapa.h"
+#include "memtemp.h"
 #include "js.h"
 #include <ctype.h>
 #include <math.h>
@@ -1460,8 +1461,9 @@ static char idiomaTmdb[12];
 static void publicar(const MapaSemente *s, int n, const MapaCreditos *cred, int nCred,
                      const unsigned *vistos, int nVistos, int carregando) {
   static Mapa novo;          // montado fora da trava: o desenho so espera a copia
-  static MapaSemente vis[MAPA_SEM_MAX];
+  MapaSemente *vis NV_TEMP = malloc(sizeof *vis * MAPA_SEM_MAX);
   int i, k = 0;
+  if (!vis) return;          // fica o retrato que ja estava publicado
   pthread_mutex_lock(&travaMontagem);
   // Semente que so tem o id (o TMDB ainda nao respondeu) nao vira estrela
   // sem nome: fica fora deste retrato e entra no seguinte.
@@ -1997,7 +1999,7 @@ static int lerCreditos(long pessoa, int direcao, MapaCreditos *c,
 }
 
 static void *trabalhar(void *arg) {
-  static MapaSemente sem[MAPA_SEM_MAX];
+  MapaSemente *sem NV_TEMP = malloc(sizeof semTrab);
   static unsigned vistos[VISTOS_MAX];
   static MapaCreditos cred[MAPA_FIO_MAX];
   Cache cache;
@@ -2006,8 +2008,9 @@ static void *trabalhar(void *arg) {
   (void)arg;
 
   pthread_mutex_lock(&trava);
+  if (!sem) { fioVivo = 0; pthread_mutex_unlock(&trava); return NULL; }
   n = nSemTrab; nv = nVistosTrab;
-  memcpy(sem, semTrab, sizeof sem);
+  memcpy(sem, semTrab, sizeof semTrab);
   memcpy(vistos, vistosTrab, sizeof vistos);
   pthread_mutex_unlock(&trava);
 
@@ -2101,11 +2104,12 @@ static void *trabalhar(void *arg) {
 }
 
 void mapa_pedir(void) {
-  static MapaSemente sem[MAPA_SEM_MAX];
+  MapaSemente *sem NV_TEMP = calloc(MAPA_SEM_MAX, sizeof *sem);
   static unsigned vistos[VISTOS_MAX];
   const char *chave = desc_chave_tmdb();
   int n, nv, comTmdb;
   unsigned ass;
+  if (!sem) return;
   if (!chave || !chave[0]) chave = desc_chave_tmdb_reserva();
   comTmdb = chave && chave[0];
 
@@ -2122,8 +2126,9 @@ void mapa_pedir(void) {
 
   // Retrato local imediato. Com TMDB, as sementes sem titulo (so id) ficam de
   // fora dele: aparecem quando o fio resolver.
-  { static MapaSemente vis[MAPA_SEM_MAX];
+  { MapaSemente *vis NV_TEMP = malloc(sizeof *vis * MAPA_SEM_MAX);
     int i, k = 0;
+    if (!vis) return;
     for (i = 0; i < n; i++) if (sem[i].obra.titulo[0]) vis[k++] = sem[i];
     recomendarDoCatalogo(vis, k);
     publicar(vis, k, NULL, 0, vistos, nv, comTmdb && n > 0); }
@@ -2143,7 +2148,7 @@ void mapa_pedir(void) {
     pthread_attr_t at;
     pthread_attr_init(&at);
     // Pilha explicita: o padrao do WebAssembly e pequeno. Os vetores grandes
-    // do fio sao estaticos; a pilha so leva o parser e as URLs.
+    // do fio sao estaticos ou do heap; a pilha so leva o parser e as URLs.
     pthread_attr_setstacksize(&at, 256 * 1024);
     if (pthread_create(&fio, &at, trabalhar, NULL) != 0) {
       // Sem fio, o retrato local fica — mas sem o "cruzando" eterno.
@@ -2460,13 +2465,20 @@ int mapa_recomendacoes_tmdb(const char *imdb, long tmdb, int serie,
 
 static void *vizTrabalhar(void *arg) {
   static MapaSemente foco;
-  static MapaVizCand pool[VIZ_POOL];
+  MapaVizCand *pool NV_TEMP = malloc(sizeof *pool * VIZ_POOL);
   static MapaVizAmigo amg[VIZ_AMIGOS];
   static unsigned vistos[VIZ_VISTOS];
   static MapaVizinhos novo;
   static MapaCreditos cred;
   static VizTema tema;
   (void)arg;
+  if (!pool) {   // fica o retrato local, sem o "cruzando" eterno
+    pthread_mutex_lock(&travaViz);
+    vizFioVivo = 0; vizPendente = 0;
+    vizPub.carregando = 0; vizPub.revisao = ++vizRevPub;
+    pthread_mutex_unlock(&travaViz);
+    return NULL;
+  }
   for (;;) {
     Cache ca;
     MapaVizEntrada e;
@@ -2667,7 +2679,7 @@ void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,
                                 const char *temaPref, int temaEhGenero,
                                 long generoId) {
   static MapaSemente foco;
-  static MapaVizCand pool[VIZ_POOL];
+  MapaVizCand *pool NV_TEMP = NULL;
   static MapaVizAmigo amg[VIZ_AMIGOS];
   static unsigned vistos[VIZ_VISTOS];
   static MapaVizinhos local;
@@ -2746,7 +2758,8 @@ void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,
       foco.obra = *obra;
       foco.obra.catIndice = -1;
     } }
-  nPool = vizColetarPool(&foco, pool, VIZ_POOL);
+  pool = malloc(sizeof *pool * VIZ_POOL);
+  nPool = pool ? vizColetarPool(&foco, pool, VIZ_POOL) : 0;
   nAmg = vizColetarAmigos(amg, VIZ_AMIGOS);
   nVistos = vizColetarVistos(vistos, VIZ_VISTOS);
   memset(&e, 0, sizeof e);
@@ -2773,7 +2786,7 @@ void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,
 
   pthread_mutex_lock(&travaViz);
   vizFocoTrab = foco;
-  vizNPool = nPool; memcpy(vizPoolTrab, pool, sizeof(MapaVizCand) * (size_t)nPool);
+  vizNPool = nPool; if (nPool) memcpy(vizPoolTrab, pool, sizeof(MapaVizCand) * (size_t)nPool);
   vizNAmg = nAmg; memcpy(vizAmgTrab, amg, sizeof(MapaVizAmigo) * (size_t)nAmg);
   vizNVistos = nVistos; memcpy(vizVistosTrab, vistos, sizeof(unsigned) * (size_t)nVistos);
   vizPessoaPref = pessoaPref;
@@ -3088,7 +3101,7 @@ static void climaAcordar(void) {
 }
 
 void mapa_climas_pedir(void) {
-  static MapaClimas novo;
+  MapaClimas *montagem NV_TEMP = calloc(1, sizeof *montagem);
   static unsigned tab[CLIMA_TAB];
   static unsigned vistos[VIZ_VISTOS];
   const char *chave = desc_chave_tmdb();
@@ -3097,7 +3110,8 @@ void mapa_climas_pedir(void) {
   unsigned revCat = cat_revisao();
   int i, m, total = cat_n(), nVistos = 0, vistosTotal = 0, nSeen[MAPA_CLIMA_N], nUnseen[MAPA_CLIMA_N];
   if (!chave || !chave[0]) chave = desc_chave_tmdb_reserva();
-  memset(&novo, 0, sizeof novo);
+  if (!montagem) return;
+  #define novo (*montagem)
   memset(tab, 0, sizeof tab);
   memset(nSeen, 0, sizeof nSeen);
   memset(nUnseen, 0, sizeof nUnseen);
@@ -3172,6 +3186,7 @@ void mapa_climas_pedir(void) {
   }
   pthread_mutex_lock(&travaClima);
   climaLocal = novo;
+  #undef novo
   climaCatRev = revCat;
   memcpy(climaVistos, vistos, sizeof vistos);
   nClimaVistos = nVistos;

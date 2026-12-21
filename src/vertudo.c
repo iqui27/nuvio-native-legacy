@@ -1,6 +1,7 @@
 #include "imdbnota.h"
 #include "vertudo_pag.h"
 #include "vertudo.h"
+#include "memtemp.h"
 #include "servidores.h"
 #include "marcastream.h"
 #include "posterprov.h"
@@ -574,8 +575,17 @@ static int viewItem(int i,CatItem *out) {if (servidorAtivo) return i >= 0 && i <
 // lista sem mudar seu tamanho. Chaves pequenas evitam guardar outro CatItem.
 typedef struct { char id[64], tipo[16]; long tmdb; } VtChave;
 static VtChave focoChave;
-static VtChave fluxoChaves[VT_UI_MAX];
-static int fluxoChavesN, fluxoPendente;
+static VtChave *fluxoChaves;   // cresce com a lista (fluxoChavesCabe); so na Linha do tempo
+static int fluxoChavesN, fluxoChavesCap, fluxoPendente;
+static int fluxoChavesCabe(int n) {
+  int cap = fluxoChavesCap ? fluxoChavesCap : 128;
+  if (n <= fluxoChavesCap) return 1;
+  while (cap < n) cap *= 2;
+  VtChave *novo = realloc(fluxoChaves, sizeof *novo * (size_t)cap);
+  if (!novo) return 0;
+  fluxoChaves = novo; fluxoChavesCap = cap;
+  return 1;
+}
 static unsigned gradeRevisao, gradePonteiroRevisao;
 static int gradeRevisaoValida, gradePonteiroValido, focoLembrado = -1;
 static void guardarChave(VtChave *chave, const CatItem *it) {
@@ -1165,9 +1175,13 @@ static int celulaAceitaMenu(void) {
 }
 static int vistoItem(const CatItem *it) { return cat_visto(it) || desc_filme_visto(it); }
 static void contarVistos(int n) {
-  static VcEntrada ent[VT_UI_MAX];
-  static char ids[VT_UI_MAX][64], tipos[VT_UI_MAX][8];
+  if (n > VT_UI_MAX) n = VT_UI_MAX;
+  // Do tamanho da lista e so durante a conta (o vetor cheio eram 1,4 MiB).
+  VcEntrada *ent NV_TEMP = malloc(sizeof *ent * (size_t)(n > 0 ? n : 1));
+  char (*ids)[64] NV_TEMP = malloc(sizeof *ids * (size_t)(n > 0 ? n : 1));
+  char (*tipos)[8] NV_TEMP = malloc(sizeof *tipos * (size_t)(n > 0 ? n : 1));
   int ne = 0;
+  if (!ent || !ids || !tipos) return;   // ficam as marcas da conta anterior
   sagaVistos = 0;
   for (int i = 0; i < n && i < VT_UI_MAX; i++) {
     CatItem it;
@@ -1369,7 +1383,7 @@ static int atualizarGrade(void) {
       if (viewItem(i, &it) && mesmaChave(&focoChave, &it)) { foco = i; break; }
     }
   }
-  if (lay == VT_LAY_FLUXO && (!gradeRevisaoValida || mudou)) {
+  if (lay == VT_LAY_FLUXO && (!gradeRevisaoValida || mudou) && fluxoChavesCabe(n)) {
     for (int i = 0; i < n; i++) {
       CatItem it;
       guardarChave(&fluxoChaves[i], itemDaLista(i, &it) ? &it : NULL);

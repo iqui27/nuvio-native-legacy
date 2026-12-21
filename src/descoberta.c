@@ -1,6 +1,7 @@
 #include "arteurl.h"
 #include "descoberta.h"
 #include "vt_store.h"
+#include "memtemp.h"
 #include "caca.h"
 #include "dados.h"
 #include "idioma.h"
@@ -1008,8 +1009,10 @@ static int       nAlvos;
 // Resultado POR ALVO, com a geracao em que foi obtido. Guardar por alvo (e nao
 // numa lista unica) e o que permite uma fileira por catalogo, com a origem, e o
 // que deixa a tela mostrar o primeiro que responder sem esperar o mais lento.
+// `itens` tem o tamanho exato da resposta (heap) e troca sob buscaTrava: a lista
+// cheia (BUSCA_ALVOS x BUSCA_POR_ALVO CatItem) custava 6,6 MiB com a busca fechada.
 static struct {
-  CatItem itens[BUSCA_POR_ALVO];
+  CatItem *itens;
   int     n;
   int     geracao;
 } resAlvo[BUSCA_ALVOS];
@@ -1019,6 +1022,11 @@ static int  geracao;            // sobe a cada termo novo
 static int  respGeracao = -1;   // geracao da ultima resposta aceita (desc_busca_chegou)
 static int  proximoAlvo;        // fila de trabalho: proximo indice a consultar
 static int  fiosVivos;
+
+static void resAlvoZerar(void) {   // sob buscaTrava
+  for (int k = 0; k < BUSCA_ALVOS; k++) free(resAlvo[k].itens);
+  memset(resAlvo, 0, sizeof resAlvo);
+}
 
 void desc_alvos_busca_zerar(void) {
   pthread_mutex_lock(&buscaTrava);
@@ -1037,7 +1045,7 @@ void desc_alvos_busca_zerar(void) {
       snprintf(a->addon, sizeof a->addon, "%s", "Nuvio");
       a->nuvio = 1;
     } }
-  memset(resAlvo, 0, sizeof resAlvo);
+  resAlvoZerar();
   // ESQUECE O TERMO JA PEDIDO. Sem isto, depois que a lista de addons muda (um
   // addon novo, o ciclo de sync) os resultados eram apagados aqui mas
   // desc_buscar(o mesmo texto) voltava cedo por "termo igual" e nao consultava
@@ -1195,7 +1203,11 @@ static void *fioBusca(void *arg) {
     // Geracao velha = o dono digitou outra coisa enquanto isto voltava. O
     // resultado nasceu obsoleto; descartar e mais barato que mostrar e trocar.
     if (g == geracao && descSessaoAtual()) {
-      memcpy(resAlvo[meu].itens, achados, sizeof(CatItem) * (size_t)n);
+      CatItem *itens = n > 0 ? malloc(sizeof *itens * (size_t)n) : NULL;
+      if (itens) memcpy(itens, achados, sizeof *itens * (size_t)n);
+      else n = 0;
+      free(resAlvo[meu].itens);
+      resAlvo[meu].itens = itens;
       resAlvo[meu].n = n;
       resAlvo[meu].geracao = g;
       respGeracao = g;
@@ -1220,9 +1232,11 @@ void desc_buscar(const char *termo) {
   geracao++;
   buscaSessao = nv_perfil_sessao_ler();
   proximoAlvo = 0;
-  // Zera a contagem, nao os itens: a tela pode estar desenhando o quadro
-  // corrente e ler item pela metade seria pior que uma fileira a menos.
-  for (k = 0; k < BUSCA_ALVOS; k++) resAlvo[k].n = 0;
+  // A tela so le item por copia e sob buscaTrava (desc_busca_alvo_item), entao
+  // a memoria do termo anterior pode voltar para o heap ja aqui.
+  for (k = 0; k < BUSCA_ALVOS; k++) {
+    free(resAlvo[k].itens); resAlvo[k].itens = NULL; resAlvo[k].n = 0;
+  }
   faltam = BUSCA_FIOS - fiosVivos;
   pthread_mutex_unlock(&buscaTrava);
 
@@ -1748,7 +1762,7 @@ __attribute__((weak)) int col_copiar_pasta_origem(const char *id, int deKit, Col
 // So publica quando TODAS as fontes resolvem, como cf_itens(): pasta com
 // provedor, filtros proprios, base irrecuperavel ou catalogo sem resposta
 // continua card. O card e a verdade que a pasta tem quando falta janela.
-// static: montar() roda num fio so; o buffer soma ~1 MB e nao vai pra pilha.
+// O buffer das janelas soma ~1 MB: heap, solto no fim (memtemp.h).
 // `novas`/`nNovas`/`novosItens` sao as fileiras do lote que montar() acabou
 // de buscar (a janela sem genero sai da mesma remessa, nao da volta anterior).
 // `pasta` e uma COPIA (col_copiar_pasta_origem): a rede leva segundos e o sync pode
@@ -1760,7 +1774,8 @@ static int colpinItens(const ColFolder *pasta, CatItem *uni, int teto,
                        const CatItem *novosItens,
                        char mortas[][sizeof ((ColSource *)0)->base], int *nMortas) {
   int n = 0, temGenero = 0, temProv = 0;
-  static CatItem fonteItens[2 * DESC_ITENS_POR_FILEIRA];
+  CatItem *fonteItens NV_TEMP = malloc(sizeof *fonteItens * 2 * DESC_ITENS_POR_FILEIRA);
+  if (!fonteItens) return 0;
   int ocultar = ajustes_ocultar_filmes_vistos();
   for (int s = 0; s < pasta->nSources; s++) {
     const ColSource *fonte = &pasta->sources[s];
@@ -2568,8 +2583,11 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-static struct { char base[NV_ADDON_URL_MAX], tipo[16], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
-#define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
+// Cada vaga e alocada quando o catalogo e registrado e fica (o anel reaproveita):
+// as 512 cheias sao 1,9 MiB, e uma conta comum usa algumas dezenas.
+typedef struct { char base[NV_ADDON_URL_MAX], tipo[16], id[96], nome[96], extras[768], generos[768]; } NomeCat;
+static NomeCat *nomeCat[NOMECAT_MAX];
+#define nomeCatBase(i, b) (!strcmp(nomeCat[i]->base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
 // Junta os `options` do extra `genre` DESTE catalogo em `dst`, separados por
@@ -2602,8 +2620,8 @@ static void registrarGenerosCatalogo(const char *base, const char *tipo, const c
   }
   pthread_mutex_lock(&nomeCatTrava);
   for (int i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      snprintf(nomeCat[i].generos, sizeof nomeCat[i].generos, "%s", generos); break;
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      snprintf(nomeCat[i]->generos, sizeof nomeCat[i]->generos, "%s", generos); break;
     }
   pthread_mutex_unlock(&nomeCatTrava);
 }
@@ -2645,8 +2663,8 @@ static void registrarExtrasCatalogo(const char *base, const char *tipo, const ch
     strcat(extras, extras[0] ? "&skip=0" : "skip=0");
   pthread_mutex_lock(&nomeCatTrava);
   for (int i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      snprintf(nomeCat[i].extras, sizeof nomeCat[i].extras, "%s", extras); break;
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      snprintf(nomeCat[i]->extras, sizeof nomeCat[i]->extras, "%s", extras); break;
     }
   pthread_mutex_unlock(&nomeCatTrava);
 }
@@ -2656,8 +2674,8 @@ static void catalogoExtras(const char *base, const char *tipo, const char *id,
   snprintf(saida, n, "%s", extra ? extra : "");
   pthread_mutex_lock(&nomeCatTrava);
   for (int i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      snprintf(defaults, sizeof defaults, "%s", nomeCat[i].extras); break;
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      snprintf(defaults, sizeof defaults, "%s", nomeCat[i]->extras); break;
     }
   pthread_mutex_unlock(&nomeCatTrava);
   char *save = NULL;
@@ -2680,14 +2698,19 @@ static void registrarNomeCatalogo(const char *base, const char *tipo, const char
   if (!base || strlen(base) >= NV_ADDON_URL_MAX || !nome || !nome[0]) return;
   pthread_mutex_lock(&nomeCatTrava);
   for (i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) break;
-  if (i == nNomeCat) { i = nomeCatProx; nomeCatProx = (nomeCatProx + 1) % NOMECAT_MAX; if (nNomeCat < NOMECAT_MAX) nNomeCat++; }
-  nomeCat[i].extras[0] = 0;
-  nomeCat[i].generos[0] = 0;
-  snprintf(nomeCat[i].base, sizeof nomeCat[i].base, "%s", base);
-  snprintf(nomeCat[i].tipo, sizeof nomeCat[i].tipo, "%s", tipo);
-  snprintf(nomeCat[i].id, sizeof nomeCat[i].id, "%s", id);
-  snprintf(nomeCat[i].nome, sizeof nomeCat[i].nome, "%s", nome);
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) break;
+  if (i == nNomeCat) {
+    if (!nomeCat[nomeCatProx] && !(nomeCat[nomeCatProx] = calloc(1, sizeof **nomeCat))) {
+      pthread_mutex_unlock(&nomeCatTrava); return;
+    }
+    i = nomeCatProx; nomeCatProx = (nomeCatProx + 1) % NOMECAT_MAX; if (nNomeCat < NOMECAT_MAX) nNomeCat++;
+  }
+  nomeCat[i]->extras[0] = 0;
+  nomeCat[i]->generos[0] = 0;
+  snprintf(nomeCat[i]->base, sizeof nomeCat[i]->base, "%s", base);
+  snprintf(nomeCat[i]->tipo, sizeof nomeCat[i]->tipo, "%s", tipo);
+  snprintf(nomeCat[i]->id, sizeof nomeCat[i]->id, "%s", id);
+  snprintf(nomeCat[i]->nome, sizeof nomeCat[i]->nome, "%s", nome);
   pthread_mutex_unlock(&nomeCatTrava);
 }
 const char *desc_nome_catalogo(const char *base, const char *tipo, const char *id) {
@@ -2697,8 +2720,8 @@ const char *desc_nome_catalogo(const char *base, const char *tipo, const char *i
   if (!base || !base[0] || !tipo || !id) return saida;
   pthread_mutex_lock(&nomeCatTrava);
   for (i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      snprintf(saida, sizeof saida, "%s", nomeCat[i].nome); break; }
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      snprintf(saida, sizeof saida, "%s", nomeCat[i]->nome); break; }
   // SEM A BASE EXATA (pasta Netflix, 01/10: a aba mostrava
   // "streaming_netflix_movies"): a base que a conta grava na fonte pode nao ser
   // a do addon instalado byte a byte — outra configuracao no caminho, barra no
@@ -2710,9 +2733,9 @@ const char *desc_nome_catalogo(const char *base, const char *tipo, const char *i
   if (!saida[0]) {
     int achou = 0;
     for (i = 0; i < nNomeCat; i++)
-      if (!strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id) && nomeCat[i].nome[0]) {
-        if (!achou) { snprintf(saida, sizeof saida, "%s", nomeCat[i].nome); achou = 1; }
-        else if (strcmp(saida, nomeCat[i].nome)) { saida[0] = 0; break; }
+      if (!strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id) && nomeCat[i]->nome[0]) {
+        if (!achou) { snprintf(saida, sizeof saida, "%s", nomeCat[i]->nome); achou = 1; }
+        else if (strcmp(saida, nomeCat[i]->nome)) { saida[0] = 0; break; }
       }
   }
   pthread_mutex_unlock(&nomeCatTrava);
@@ -2728,8 +2751,8 @@ int desc_genero_obrigatorio(const char *base, const char *tipo, const char *id) 
   if (!base || !tipo || !id) return 0;
   pthread_mutex_lock(&nomeCatTrava);
   for (int i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      required = !strncmp(nomeCat[i].extras, "genre=", 6) || strstr(nomeCat[i].extras, "&genre=") != NULL;
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      required = !strncmp(nomeCat[i]->extras, "genre=", 6) || strstr(nomeCat[i]->extras, "&genre=") != NULL;
       break;
     }
   pthread_mutex_unlock(&nomeCatTrava);
@@ -2743,8 +2766,8 @@ int desc_genero_opcoes(const char *base, const char *tipo, const char *id,
   todos[0] = 0;
   pthread_mutex_lock(&nomeCatTrava);
   for (int i = 0; i < nNomeCat; i++)
-    if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-      snprintf(todos, sizeof todos, "%s", nomeCat[i].generos); break;
+    if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+      snprintf(todos, sizeof todos, "%s", nomeCat[i]->generos); break;
     }
   pthread_mutex_unlock(&nomeCatTrava);
   for (char *p = todos, *t; n < max && p && *p; p = t ? t + 1 : NULL) {
@@ -3286,13 +3309,13 @@ static void ordenarPorSnapshot(CatFileira *fil, int n) {
 static void preservarFileirasAusentes(CatItem **lote, int *n, int *cap,
                                        CatFileira *fil, int *nFil) {
   int r;
-  // static pelo mesmo motivo do daLinhaAnterior de montar(): 24 CatItem sao
-  // ~375 KB, e o fio que monta tem 2 MB de pilha no Tizen. Um fio so chama.
-  static CatItem tmp[HOME_VISTOS_MAX];
+  // Heap pelo mesmo motivo do daLinhaAnterior de montar(): HOME_VISTOS_MAX
+  // CatItem nao cabem na pilha de 2 MB do fio que monta no Tizen (memtemp.h).
+  CatItem *tmp NV_TEMP = malloc(sizeof *tmp * HOME_VISTOS_MAX);
   // O TETO DE FILEIRAS VALE AQUI TAMBEM (#195). Linha que ficou de fora
   // porque o limite encheu nao e linha ausente: sem isto o substituto de uma
   // fileira que voltou a responder era reanexado e a home passava do limite.
-  if (!lote || !*lote || !n || !cap || !fil || !nFil) return;
+  if (!tmp || !lote || !*lote || !n || !cap || !fil || !nFil) return;
   int fixas = 0;
   for (r = 0; r < *nFil; r++) if (!fil[r].base[0]) fixas++;
   int teto = fil_limite() + fixas;
@@ -3901,9 +3924,11 @@ static int wsNuncaASeguir(const char *id) { (void)id; return 0; }
 static int montarContinuar(CatItem *saida, int max) {
   // Discovery also runs for tracker-only users, without Nuvio cloud sync.
   if (contapend_reenviar) contapend_reenviar();
-  // static: dois lotes de 40 CatItem passam de 1,3 MB e montar() roda uma vez,
-  // num fio so — a mesma razao do vetor de Decl mais abaixo.
-  static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
+  // Heap, e so enquanto a fileira e montada: dois lotes de CONT_MAX CatItem
+  // passam de 1,4 MB. Sem memoria, a fileira da tela fica como esta.
+  CatItem *lotes NV_TEMP = malloc(sizeof *lotes * CONT_MAX * 2);
+  if (!lotes) return cat_copiar_fileira("continue_watching", saida, max, NULL);
+  CatItem *const doTrakt = lotes, *const daConta = lotes + CONT_MAX;
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
   static Cand juntos[CONT_MAX * 5];
   // Os REMOTOS numa lista so (Trakt, Simkl, servidores e watch_state), por ponteiro.
@@ -4370,13 +4395,12 @@ static pthread_mutex_t cwFilaTrava = PTHREAD_MUTEX_INITIALIZER;
 void desc_refazer_continuar(void);
 
 static void *fioContinuar(void *u) {
-  // static: 40 CatItem sao ~680 KB; um fio de refazagem por vez (cwVivo).
-  static CatItem lote[CONT_MAX];
+  CatItem *lote NV_TEMP = malloc(sizeof *lote * CONT_MAX);   // ~700 KB: heap
   int n;
   unsigned minhaGer;
   NvPerfilSessao sessao = u ? *(NvPerfilSessao *)u : nv_perfil_sessao_ler();
   free(u);
-  if (!descSessaoVincular(sessao)) goto fim;
+  if (!lote || !descSessaoVincular(sessao)) goto fim;
   pthread_mutex_lock(&contTrava);
   if (!descSessaoAtual()) { pthread_mutex_unlock(&contTrava); goto fim; }
   // No tracker requests or metadata enrichment before this provisional row.
@@ -4468,7 +4492,6 @@ void desc_refazer_continuar(void) {
 // refacao — um montar() em curso reaplica esta janela em vez de devolver a
 // fileira velha (cwAntesDePublicar).
 int desc_continuar_otimista(int indice) {
-  static CatItem atual[CONT_MAX], saida[CONT_MAX];
   CatItem novo;
   const CatItem *ci = cat_item(indice);
   int n, k, mudou, travou;
@@ -4481,6 +4504,9 @@ int desc_continuar_otimista(int indice) {
     idbase_copiar(ci->imdb, base, sizeof base);
     snprintf(novo.imdb, sizeof novo.imdb, "%s:%d:%d", base, novo.temporada, novo.episodio);
   }
+  CatItem *lotes NV_TEMP = malloc(sizeof *lotes * CONT_MAX * 2);
+  if (!lotes) return 0;   // a refacao em fio publica a fileira certa
+  CatItem *const atual = lotes, *const saida = lotes + CONT_MAX;
   travou = pthread_mutex_trylock(&cwPubTrava) == 0;
   n = cat_copiar_fileira("continue_watching", atual, CONT_MAX, NULL);
   k = cw_frente_compor(atual, n, &novo, saida, CONT_MAX, &mudou);
@@ -5776,8 +5802,8 @@ static void *montar(void *u) {
             const CatItem *origem = tarefas[k].itens;
             // Rascunho de quem monta para a linha anterior de um catalogo
             // LARGADO: o balde dele ainda e do fio, que pode escrever nele.
-            // static: MAX_POR_FILEIRA CatItem passam de 370 KB, e montar() roda num fio so.
-            static CatItem daLinhaAnterior[HOME_VISTOS_MAX];
+            // Heap e so para quem precisa: HOME_VISTOS_MAX CatItem passam de 500 KB.
+            CatItem *daLinhaAnterior NV_TEMP = NULL;
             for (;;) {
               int pr;
               unsigned long long agora = descAgoraMs();
@@ -5845,7 +5871,8 @@ static void *montar(void *u) {
                        d->titulo, d->nomeAddon);
               // Timeout preserva o ultimo lote bom desta chave. No primeiro
               // arranque, sem snapshot, segue omitida de forma segura.
-              got = linhaAnterior(d->chave, daLinhaAnterior, HOME_VISTOS_MAX, NULL);
+              daLinhaAnterior = malloc(sizeof *daLinhaAnterior * HOME_VISTOS_MAX);
+              got = daLinhaAnterior ? linhaAnterior(d->chave, daLinhaAnterior, HOME_VISTOS_MAX, NULL) : 0;
               origem = daLinhaAnterior;
 
               // Sem lote anterior a vaga vai para o seguinte, mas a chave fica
@@ -5958,10 +5985,10 @@ static void *montar(void *u) {
         }
         if (dh && dh->base[0] && (fil_estado_chave(dh->chave) == FIL_FORA ||
                                               fil_estado_chave(dh->chave) == FIL_NA_FILA)) {
-          static CatItem hItens[HOME_VISTOS_MAX];
+          CatItem *hItens NV_TEMP = malloc(sizeof *hItens * HOME_VISTOS_MAX);
           int resp = 0, qtd = ajustes_itens_fileira(), got;
           if (qtd > MAX_POR_FILEIRA) qtd = MAX_POR_FILEIRA;
-          got = lerCatalogoHome(dh->base, dh->tipo, dh->id, hItens,
+          got = !hItens ? 0 : lerCatalogoHome(dh->base, dh->tipo, dh->id, hItens,
                                 HOME_VISTOS_MAX, qtd, dh->paginavel, &resp);
           got = homeVistosLimitar(got, n, 0, homeVistosReserva());
           printf("[desc] destaque: catalogo %s so para o destaque (%d titulo(s))\n", dh->titulo, got);
@@ -5993,10 +6020,10 @@ static void *montar(void *u) {
       if (cf_precisa_migrar()) cf_migrar_legado(-1);
       { int ncf = cf_n(), nMortas = 0;
         static ColSource fontesCopia[COL_SOURCE_MAX];
-        static CatItem uni[DESC_ITENS_POR_FILEIRA];
+        CatItem *uni NV_TEMP = ncf > 0 ? malloc(sizeof *uni * DESC_ITENS_POR_FILEIRA) : NULL;
         static char mortas[COLPIN_MORTAS][sizeof fontesCopia[0].base];
         static ColFolder copia;
-        for (int cf = 0; cf < ncf && nFil < CAT_FIL_MAX; cf++) {
+        for (int cf = 0; uni && cf < ncf && nFil < CAT_FIL_MAX; cf++) {
           ColFolder *pasta = &copia;
           char pinId[CF_ID_MAX], chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
           const char *rawId;
@@ -11056,15 +11083,28 @@ static int pendItem = -1, pendTemp;
 // navegacao que o dono pode fechar no segundo seguinte.
 #define VT_PASSO 100        // `skipStep` padrao do web quando o addon nao diz
 
-static CatItem  vtItens[VT_MAX];
+// Todas as fontes do Ver tudo (addon, servidor, TMDB, Trakt, MDBList e caca)
+// guardam a lista crua aqui, compacta e sem perda (vt_store.h): so o que a
+// pagina trouxe ocupa memoria. As que nao sao addon tinham um vetor proprio de
+// VT_MAX CatItem — 17 MiB parados com a tela fechada.
 static VtStore vtAddon;
 /* #789: dedup por hash. vtAddonId guarda (imdb,tipo) por posicao; vtIdSlot e
  * uma tabela de enderecamento aberto para a posicao — varrer 14 mil itens com
- * strcmp por item era O(n^2) e travava a paginacao inteira na TV. vtNovaId faz
+ * strcmp por item era O(n^2) e travava a paginacao inteira na TV. `novaId` faz
  * o mesmo para a lista em reconstrucao do recarregamento (item 3 da issue). */
 typedef struct { char id[64], tipo[16]; } VtId;
-static VtId vtAddonId[VT_STORE_MAX];
-static VtId vtNovaId[VT_STORE_MAX];
+static VtId *vtAddonId;      // cresce com vtN (vtIdCabe); sob vtTrava
+static int   vtAddonIdCap;
+static int vtIdCabe(int n) {
+  if (n <= vtAddonIdCap) return 1;
+  int cap = vtAddonIdCap ? vtAddonIdCap : 256;
+  while (cap < n) cap *= 2;
+  if (cap > VT_STORE_MAX) cap = VT_STORE_MAX;
+  VtId *v = n <= cap ? realloc(vtAddonId, sizeof *v * (size_t)cap) : NULL;
+  if (!v) return 0;
+  vtAddonId = v; vtAddonIdCap = cap;
+  return 1;
+}
 #define VT_ID_SLOTS VT_STORE_MAX
 static int32_t vtIdSlot[VT_ID_SLOTS];
 static uint32_t vtIdHash(const char *id, const char *tipo) {
@@ -11097,7 +11137,7 @@ static void vtIdPoe(int32_t *slots, const VtId *ids, int i) {
  * #789: 14 mil itens a ~2,1 KB/item medem ~30 MB (ver tests/fv_pag_store.c);
  * 32 MiB cobre o pior perfil medido com folga, ainda limitado. */
 #define VT_ADDON_BYTES_MAX (32u * 1024u * 1024u)
-static DescItemLista vtExtra[VT_MAX];   // paralela a vtItens; ver descoberta.h
+static DescItemLista vtExtra[VT_MAX];   // paralela a lista crua; ver descoberta.h
 static int      vtN;
 static char     vtBase[NV_ADDON_URL_MAX], vtTipo[16], vtCat[96], vtGenre[96];
 static int      vtPagina, vtPaginaInicial, vtFim, vtFioVivo, vtErro, vtReplay, vtReload, vtPaginaMudou;
@@ -11132,8 +11172,7 @@ static int vtVisiveis[VT_STORE_MAX], vtNVisiveis;
 static int vtEhAddon(void) { return !vtProvedor && strcmp(vtBase, "servidores"); }
 static int vtLer(int i, CatItem *out) {
   if (i < 0 || i >= vtN) return 0;
-  if (vtEhAddon()) return vt_store_get(&vtAddon, i, out);
-  *out = vtItens[i]; return 1;
+  return vt_store_get(&vtAddon, i, out);
 }
 static int vtProjN = -1, vtProjOcultar;
 static unsigned vtProjGeracao, vtProjItens, vtProjRevisao;
@@ -11578,8 +11617,8 @@ static void colecaoLog(const char *nome, const char *base, const char *tipo, con
   else {
     pthread_mutex_lock(&nomeCatTrava);
     for (int i = 0; i < nNomeCat; i++)
-      if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) {
-        snprintf(aba, sizeof aba, "%s", nomeCat[i].nome); break;
+      if (nomeCatBase(i, base) && !strcmp(nomeCat[i]->tipo, tipo) && !strcmp(nomeCat[i]->id, id)) {
+        snprintf(aba, sizeof aba, "%s", nomeCat[i]->nome); break;
       }
     pthread_mutex_unlock(&nomeCatTrava);
   }
@@ -11824,7 +11863,7 @@ static void *fioVerTudo(void *u) {
   // Personal servers reuse this worker and grid. The sentinel is an internal
   // route, never an address; private items remain confined to this view.
   if (!strcmp(base, "servidores")) {
-    // A grade reutiliza vtItens a cada página de VT_MAX posições do servidor.
+    // A grade recomeça a lista a cada página de VT_MAX posições do servidor.
     // O último pedido cabe inteiro na página, inclusive se houver itens inválidos.
     int limite = VT_MAX - (skip - inicio);
     if (limite > 60) limite = 60;
@@ -11835,8 +11874,13 @@ static void *fioVerTudo(void *u) {
       pthread_mutex_unlock(&vtTrava); free(lote); continue;
     }
     vtErro = n < 0 || n > raw || raw > limite || skip > INT_MAX - raw;
+    // Sem memoria no meio da pagina a lista volta ao comeco dela: o pedido
+    // seguinte repete o mesmo skip.
+    for (int i = 0; !vtErro && i < n; i++)
+      if (!vt_store_append(&vtAddon, &lote[i], VT_ADDON_BYTES_MAX)) {
+        vt_store_truncar(&vtAddon, vtN); vtErro = 1;
+      }
     if (!vtErro) {
-      memcpy(vtItens + vtN, lote, (size_t)n * sizeof *lote);
       vtN += n;
       vtPagina += raw;
       vtServidorTotal = total;
@@ -11959,20 +12003,25 @@ static void *fioVerTudo(void *u) {
     if ((prov==2||prov==4)&&nl) descEnfeitar(lote,nl);
     pthread_mutex_lock(&vtTrava);
     if(generation!=vtGeracao || !descSessaoAtual()){pthread_mutex_unlock(&vtTrava);free(lote);continue;}
-    int seguir = 0;
+    int seguir = 0, semMemoria = 0;
     { int added=ocultos;   // pagina so de futuros nao encerra a paginacao
       for(int i=0;i<nl&&vtN<colecaoTeto(fonte.catId);i++){
         int dup=0;
-        for(int j=0;j<vtN;j++)
-          if(lote[i].imdb[0]&&!strcmp(vtItens[j].imdb,lote[i].imdb)
-             &&!strcmp(vtItens[j].tipo,lote[i].tipo)){dup=1;break;}
+        if(lote[i].imdb[0]) dup=vtIdTem(vtIdSlot,vtAddonId,lote[i].imdb,lote[i].tipo);
         if(!dup){
+          if(!vtIdCabe(vtN+1)||!vt_store_append(&vtAddon,&lote[i],VT_ADDON_BYTES_MAX)){semMemoria=1;break;}
+          if(lote[i].imdb[0]){
+            memcpy(vtAddonId[vtN].id,lote[i].imdb,sizeof vtAddonId[vtN].id);
+            memcpy(vtAddonId[vtN].tipo,lote[i].tipo,sizeof vtAddonId[vtN].tipo);
+            vtIdPoe(vtIdSlot,vtAddonId,vtN);
+          }
           memset(&vtExtra[vtN],0,sizeof vtExtra[vtN]);
           for(int j=0;j<nex;j++)
             if(!strcmp(exImdb[j],lote[i].imdb)){vtExtra[vtN]=exLote[j];break;}
-          vtItens[vtN++]=lote[i];added++;
+          vtN++;added++;
         }
       }
+      if(semMemoria)ok=0;   // a mesma pagina volta no proximo pedido, sem repetir
       vtErro=!ok;
       // TMDB/Trakt terminam como na base: pagina sem nenhum item novo
       // encerra (!added). So o MDBList (prov==4) insiste numa pagina cheia
@@ -12026,7 +12075,8 @@ static void *fioVerTudo(void *u) {
     snprintf(fonte.type, sizeof fonte.type, "%s", type); fonte.prov[0] = 0;
     int32_t vtNovaSlot[VT_ID_SLOTS];
     memset(vtNovaSlot, -1, sizeof vtNovaSlot);
-    memset(vtNovaId, 0, sizeof vtNovaId);
+    VtId *vtNovaId = calloc(VT_STORE_MAX, sizeof *vtNovaId);
+    if (!vtNovaId) ok = 0;
     for (const char *p = ok ? js_array(corpo, NULL, "metas") : NULL; p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p); CatItem it; raw++;
       hashAntes = hash; hash = vtHashItem(hash, p, f, type);
@@ -12046,8 +12096,9 @@ static void *fioVerTudo(void *u) {
     free(corpo);
     pthread_mutex_lock(&vtTrava);
     if (generation != vtGeracao || !descSessaoAtual()) {
-      pthread_mutex_unlock(&vtTrava); vt_store_free(&nova); continue;
+      pthread_mutex_unlock(&vtTrava); vt_store_free(&nova); free(vtNovaId); continue;
     }
+    if (ok && !vtIdCabe(nova.n)) ok = 0;
     if (ok) {
       vt_store_free(&vtAddon); vtAddon = nova; memset(&nova, 0, sizeof nova);
       vtN = vtAddon.n; vtPagina = parcial ? skip : skip + raw;
@@ -12062,7 +12113,7 @@ static void *fioVerTudo(void *u) {
       }
     }
     vtErro = !ok || parcial; vtFioVivo = 0;
-    pthread_mutex_unlock(&vtTrava); vt_store_free(&nova); return NULL;
+    pthread_mutex_unlock(&vtTrava); vt_store_free(&nova); free(vtNovaId); return NULL;
   }
   pthread_mutex_lock(&vtTrava);
   if(generation!=vtGeracao || !descSessaoAtual()){pthread_mutex_unlock(&vtTrava);free(corpo);continue;}
@@ -12093,7 +12144,7 @@ static void *fioVerTudo(void *u) {
       if (generation==vtGeracao && descSessaoAtual()) {
         if (it.imdb[0]) duplicate = vtIdTem(vtIdSlot, vtAddonId, it.imdb, it.tipo);
         if (!duplicate && vtN < cap) {
-          if (vt_store_append(&vtAddon, &it, VT_ADDON_BYTES_MAX)) {
+          if (vtIdCabe(vtN + 1) && vt_store_append(&vtAddon, &it, VT_ADDON_BYTES_MAX)) {
             if (it.imdb[0]) {
               memcpy(vtAddonId[vtN].id, it.imdb, sizeof it.imdb);
               memcpy(vtAddonId[vtN].tipo, it.tipo, sizeof it.tipo);
@@ -12206,7 +12257,14 @@ void desc_vertudo_fonte_desde(const ColSource *s, int pagina) {
     vtReload = vtPaginaMudou = vtReplay = 0;
     vtProvedor = 3;
     vtBase[0] = 0;
-    n = k >= 0 ? caca_itens(k, s->catId[0] == '-', vtItens, VT_MAX) : 0;
+    // caca_n_filmes conta o mesmo escopo que caca_itens percorre.
+    n = k >= 0 ? caca_n_filmes(k) : 0;
+    if (n > VT_MAX) n = VT_MAX;
+    CatItem *lote = n > 0 ? malloc(sizeof *lote * (size_t)n) : NULL;
+    n = lote ? caca_itens(k, s->catId[0] == '-', lote, n) : 0;
+    for (int i = 0; i < n; i++)
+      if (!vt_store_append(&vtAddon, &lote[i], VT_ADDON_BYTES_MAX)) n = i;
+    free(lote);
     vtN = n; vtPagina = 1; vtFim = 1; vtErro = k < 0; vtGeracao++;
     pthread_mutex_unlock(&vtTrava);
     return;
@@ -12235,6 +12293,8 @@ void desc_vertudo_invalidar_lista(long id) {
   pthread_mutex_lock(&vtTrava);
   recarregar = id > 0 && vtProvedor == 2 && vtFonte.traktLista == id;
   if (recarregar) {
+    vt_store_free(&vtAddon);
+    memset(vtIdSlot, -1, sizeof vtIdSlot);
     vtN = 0; vtPagina = 1; vtPagSemProgresso = 0; vtBrutosVistos = 0; vtFim = 0; vtErro = 0; vtGeracao++;
   }
   pthread_mutex_unlock(&vtTrava);
@@ -12670,6 +12730,7 @@ void desc_abrir_sessao(void) {
   epGeracao++; fioEpVivo = 0;
   pthread_mutex_unlock(&epPedidoTrava);
   pthread_mutex_lock(&vtTrava);
+  vt_store_free(&vtAddon);
   vtGeracao++; vtN = 0; vtPagina = 0; vtFim = 1; vtErro = 0;
   vtBase[0] = vtTipo[0] = vtCat[0] = vtGenre[0] = 0;
   vtProvedor = 0;

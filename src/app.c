@@ -218,6 +218,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "amigoperfil.h"
 #include "amigosfil.h"
 #include "ajustes.h"
+#include "memtemp.h"
 #include "ajustes_ux.h"
 #include "anim.h"
 #include "diagnostico.h"
@@ -2582,12 +2583,10 @@ static int montarCanalStalker(const char *id, const char *url) {
 // watchdog passa para a seguinte. Em Automatica o canal escolhido vai primeiro
 // e as variantes ficam de reserva.
 static int resolverCanalXtream(void) {
-  static Stream s[3 * XT_VARIANTES_MAX];
   GuiaVariante v[XT_VARIANTES_MAX], ord[XT_VARIANTES_MAX];
   const char *ext[2];
   int k = xtream_formatos_canal(player_id_canal(), ext), i, j, n = 0, nv, no = 0;
   int alvo = nv_res_opcao_altura(ajustes_livetv_resolucao());
-  memset(s, 0, sizeof s);
   nv = guia_variantes(player_id_canal(), v, XT_VARIANTES_MAX);
   if (nv < 1) {
     snprintf(v[0].id, sizeof v[0].id, "%s", player_id_canal());
@@ -2598,8 +2597,13 @@ static int resolverCanalXtream(void) {
     for (j = 0; j < nv; j++) if (nv_res_preferida(v[j].altura, alvo)) ord[no++] = v[j];
     for (j = 0; j < nv; j++) if (!nv_res_preferida(v[j].altura, alvo)) ord[no++] = v[j];
   }
+  // Ate 3 fontes por variante que existe (proxy + 2 formatos). As 3 x
+  // XT_VARIANTES_MAX fixas eram 6,3 MiB; stream_definir_lista copia a lista.
+  const int cap = 3 * no;
+  Stream *s NV_TEMP = calloc((size_t)cap, sizeof *s);
+  if (!s) return -1;
   for (j = 0; j < no; j++)
-    for (i = 0; i < k && n < (int)(sizeof s / sizeof *s); i++) {
+    for (i = 0; i < k && n < cap; i++) {
       char url[NV_MEDIA_URL_MAX];
       const char *f = !strcmp(ext[i], "ts") ? "TS" : "HLS";
       if (!xtream_url_formato(ord[j].id, ext[i], url, sizeof url)) continue;
@@ -2611,7 +2615,7 @@ static int resolverCanalXtream(void) {
       int salvoProxy = guia_proxy_do_canal(player_id_canal(), -1);
       int lembrado = rotahost_rota(url);
       int incluirProxy = salvoProxy < 0 ? (lembrado >= 0 || ajustes_livetv_proxy()) : salvoProxy;
-      if (!i && !xtream_conexoes_limitadas() && incluirProxy && proxyts_disponivel() && n < (int)(sizeof s / sizeof *s) - 1) {
+      if (!i && !xtream_conexoes_limitadas() && incluirProxy && proxyts_disponivel() && n < cap - 1) {
         snprintf(s[n].url, sizeof s[n].url, "%s%s", PROXYTS_PREFIXO, url);
         if (strcmp(ord[j].id, player_id_canal()) && ord[j].nome[0])
           snprintf(s[n].rotulo, sizeof s[n].rotulo, "Xtream (%s, proxy) · %s", f, ord[j].nome);
@@ -2649,11 +2653,11 @@ static int resolverCanalXtream(void) {
 // TS, cabecalhos em todo pedido, fonte direto de reserva) e o caminho de canal
 // de addon (urlCanal). A URL pode ter usuario e senha: nunca vai para o log.
 static int resolverCanalM3u(void) {
-  static Stream sources[XT_VARIANTES_MAX];
   GuiaVariante variants[XT_VARIANTES_MAX];
   int count=guia_variantes(player_id_canal(),variants,XT_VARIANTES_MAX),n=0;
   if(count<1){snprintf(variants[0].id,sizeof variants[0].id,"%s",player_id_canal());variants[0].nome[0]=0;count=1;}
-  memset(sources,0,sizeof sources);
+  Stream *sources NV_TEMP=calloc((size_t)count,sizeof *sources);
+  if(!sources)return -1;
   for(int i=0;i<count;i++){
     Stream *s=&sources[n];char ua[256],ref[256];
     if(!guia_m3u_canal(variants[i].id,s->url,sizeof s->url,ua,sizeof ua,ref,sizeof ref))continue;
