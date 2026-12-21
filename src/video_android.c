@@ -651,7 +651,7 @@ static unsigned sessao;
 // Protected by travaRetomada and scoped to the current open generation.
 static jlong livePosMs, liveBufferFimMs;
 static int liveProgressoValido, liveBufferValido;
-static int sessaoAoVivo;   // a sessao atual e ao vivo (nativePos) — o clamp de progresso nao se aplica
+static _Atomic int sessaoAoVivo;   // a sessao atual e ao vivo (nativePos, fio principal) — lida sem a trava em video_pos (SDL)
 static int sampleBytes = -1, samplePeakBytes = -1;
 static unsigned liveSegmentoMs; // protected by travaRetomada; reset on each open
 static Uint32 liveRecuperandoAte; // protected by travaRetomada, with the open generation
