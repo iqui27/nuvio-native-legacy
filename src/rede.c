@@ -1036,6 +1036,8 @@ static char *pedir2(const char *metodo, const char *url, int segundos, const cha
   if (retryAfter) *retryAfter = 0;
   if (!url || !*url) return NULL;
   if (!status && (!metodo || !strcmp(metodo, "GET")) && negcache_barra(url, (long)time(NULL))) return NULL;
+  // #676: mesma contagem do funil nativo — ver a declaracao na raiz do arquivo.
+  redeTransporteFio++;
 #ifdef NV_VIDAA
   // http:// NUNCA SAI DIRETO: a pagina da TV e https, e o navegador bloqueia
   // conteudo misto antes mesmo de tentar a conexao. HOST JA CONHECIDO como
