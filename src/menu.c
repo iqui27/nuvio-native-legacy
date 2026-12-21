@@ -1473,7 +1473,7 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
   }
 }
 
-static void tvAvatar(GfxRect av, float alfa) {
+static void tvAvatarEstilo(GfxRect av, float alfa, int perfil) {
   const ContaPerfil *p = perfis_item_ativo();
   GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
@@ -1490,11 +1490,30 @@ static void tvAvatar(GfxRect av, float alfa) {
     float cr, cg, cb;
     char ini[16];
     corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
-    gfx_cor(av, 0.5f, cr, cg, cb, alfa);
-    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
-    { TxtLinha l = txt_linha(TXT_CAPTION2, ini, 255, 255, 255, 255);
+    if (perfil) {
+      // A cápsula e a pergunta do Diário compartilham o disco do Perfil.
+      // Fotos locais ou remotas continuam nos mesmos caminhos acima.
+      unsigned cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
+      const float pos[] = {0, 1};
+      const unsigned cores[] = {cor | (unsigned)(242 * alfa), cor | (unsigned)(140 * alfa)};
+      gfx_degrade(av, av.h * .5f, 0, 2, pos, cores);
+      gfx_anel(av, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * alfa);
+      inicialDe(p ? p->nome : NULL, ini, sizeof ini);
+    } else {
+      gfx_cor(av, 0.5f, cr, cg, cb, alfa);
+      tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
+    }
+    { TxtLinha l = txt_linha(perfil ? TXT_VOD_14B : TXT_CAPTION2, ini, 255, 255, 255, 255);
       txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alfa); }
   }
+}
+
+static void tvAvatar(GfxRect av, float alfa) {
+  tvAvatarEstilo(av, alfa, 0);
+}
+
+void menu_avatar_perfil(float x, float y, float size, float alpha) {
+  tvAvatarEstilo((GfxRect){x, y, size, size}, alpha, 1);
 }
 
 void menu_avatar(float x, float y, float size, float alpha) {

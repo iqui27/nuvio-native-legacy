@@ -516,8 +516,8 @@ static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
                              const char *spec, int quadros, int comIlha) {
   char out[768];
   if (comIlha) {
-    // Na TV o usuário abre o aviso visível. A expansão do modal leva
-    // cerca de 700 ms e começa só depois dessa ação.
+    // Na TV o usuário abre o aviso visível. A expansão do modal começa
+    // só depois dessa ação e leva 320 ms (120 ms com movimento reduzido).
     quadrosDiario(s, 16);
     assert(ilha_mostrou("diario-cofre") && !ilha_modal_aberto());
     assert(!strcmp(ilha_aviso_vez(), "diario-cofre"));

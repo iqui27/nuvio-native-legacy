@@ -133,6 +133,9 @@ void juntos_acao(const char *c, int b)   { (void)c; (void)b; }
 void juntosui_atualizar(Uint32 a)        { (void)a; }
 void dormiu_acao(const char *c, int b)   { (void)c; (void)b; }
 void diarionuvem_acao(int b)             { (void)b; }
+void paraagora_ilha_acao(const char *c, int b) { (void)c; (void)b; }
+int roteiro_sem_rede(void) { return 0; }
+int senseui_ilha_estado(char *txt, size_t tam) { (void)txt; (void)tam; return 0; }
 void diarionuvem_acao_desligar(int b)    { (void)b; }
 void travarede_ilha_acao(const char *c, int b) { (void)c; (void)b; }
 void avisos_ilha_acao(const char *c, int b) { (void)c; (void)b; }
@@ -142,6 +145,9 @@ void avisodisp_por(const char *c)        { (void)c; }
 int  avisodisp_tem(const char *c)        { (void)c; return 0; }
 
 // ------------------------------------------------------------------ gfx ---
+int gfx_sense_fluxo(GfxRect r, float raio, float fase, int campo, float a) { return 0; }
+int gfx_sense_material(GfxRect r, float raio, int mat, float still, float p1, float p2, float a) { return 0; }
+void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {}
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float raio, float s,
               float a, float cr, float cg, float cb, float ca) {
   (void)r; (void)t; (void)m; (void)f; (void)raio; (void)s; (void)a;
@@ -232,6 +238,7 @@ GLuint tex_obter_larg_qualquer(const char *c, float l) { (void)c; (void)l; retur
 
 // ------------------------------------------------------------------ ui ----
 void  ajustes_acento(float *r, float *g, float *b) { if (r) *r = 0.4f; if (g) *g = 0.7f; if (b) *b = 1.0f; }
+int   ajustes_farol_avisos(void)  { return 1; }
 int   ajustes_relogio_12h(void)   { return 0; }
 int   ajustes_relogio_ligado(void){ return 1; }
 int   ajustes_animacoes_reduzidas(void) { return 0; }
@@ -249,6 +256,8 @@ int   desempenho_forma(void)                                   { return DS_DESLI
 void  desempenho_linha(int forma, float x, float yc, float a)  { (void)forma; (void)x; (void)yc; (void)a; }
 float desempenho_linha_w(int forma)                            { (void)forma; return 0.0f; }
 void  menu_avatar(float x, float y, float size, float alpha)   { (void)x; (void)y; (void)size; (void)alpha; }
+void menu_avatar_perfil(float x, float y, float size, float alpha) { menu_avatar(x, y, size, alpha); }
+unsigned ajustes_tinta_sobre_acento(void) { return GFX_CINZA_RGB(255); }
 float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
   (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 0.0f;
 }

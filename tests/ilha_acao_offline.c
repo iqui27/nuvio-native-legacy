@@ -150,7 +150,11 @@ void juntos_passo(Uint32 a)              { (void)a; }
 void juntos_acao(const char *c, int b)   { (void)c; (void)b; }
 void juntosui_atualizar(Uint32 a)        { (void)a; }
 void dormiu_acao(const char *c, int b)   { (void)c; (void)b; }
-void diarionuvem_acao(int b)             { (void)b; }
+static int respostaCofre;
+void diarionuvem_acao(int b)             { respostaCofre = b; }
+void paraagora_ilha_acao(const char *c, int b) { (void)c; (void)b; }
+int roteiro_sem_rede(void) { return 0; }
+int senseui_ilha_estado(char *txt, size_t tam) { (void)txt; (void)tam; return 0; }
 void diarionuvem_acao_desligar(int b)    { (void)b; }
 void travarede_ilha_acao(const char *c, int b) { (void)c; (void)b; }
 void avisos_ilha_acao(const char *c, int b) { (void)c; (void)b; }
@@ -159,6 +163,9 @@ void avisodisp_por(const char *c)        { (void)c; }
 int  avisodisp_tem(const char *c)        { (void)c; return 0; }
 
 // ------------------------------------------------------------------ gfx ---
+int gfx_sense_fluxo(GfxRect r, float raio, float fase, int campo, float a) { return 0; }
+int gfx_sense_material(GfxRect r, float raio, int mat, float still, float p1, float p2, float a) { return 0; }
+void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {}
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float raio, float s,
               float a, float cr, float cg, float cb, float ca) {
   (void)r; (void)t; (void)m; (void)f; (void)raio; (void)s; (void)a;
@@ -267,6 +274,8 @@ int   desempenho_forma(void)                                   { return DS_DESLI
 void  desempenho_linha(int forma, float x, float yc, float a)  { (void)forma; (void)x; (void)yc; (void)a; }
 float desempenho_linha_w(int forma)                            { (void)forma; return 0.0f; }
 void  menu_avatar(float x, float y, float size, float alpha)   { (void)x; (void)y; (void)size; (void)alpha; }
+void menu_avatar_perfil(float x, float y, float size, float alpha) { menu_avatar(x, y, size, alpha); }
+unsigned ajustes_tinta_sobre_acento(void) { return GFX_CINZA_RGB(255); }
 float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
   (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 0.0f;
 }
@@ -275,7 +284,9 @@ void  plrui_respira(float cx, float cy, float d, Uint32 agora, float a) { (void)
 void  plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {
   (void)r; (void)frac; (void)cr; (void)cg; (void)cb; (void)a;
 }
+static PonteiroFn cliqueGuardar;
 void  ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int b, int c) {
+  if (f && a && b == 0 && h == 56.0f) cliqueGuardar = a;
   (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)b; (void)c;
 }
 void  ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,
@@ -496,6 +507,45 @@ static void estresse(void) {
   CHECA(!estViolou[2], "11: estresse I3 (P1 real aceito sempre aparece)");
   CHECA(!estAcaoPend && !estP1Esperando() && !ilha_esperando(), "11: no fim, com a rede de volta, tudo apareceu");
   printf("  estresse: I1=%d I2=%d I3=%d violacoes\n", estViolou[0], estViolou[1], estViolou[2]);
+}
+
+// T4. O gesto só vale se a pergunta ficou visível desde o pressionamento.
+// O relógio passa por zero durante a entrada, como numa sessão longa de TV.
+static void perguntaCofre(int reduz) {
+  sessaoLimpa();
+  anim_politica_reduzida = reduz;
+  respostaCofre = 0;
+  IlhaModal m = {.cabecalho = 2, .nBotoes = 2, .prazoMs = 15000u,
+                 .titulo = "Guardar?", .botao = {"Guardar", "Agora nao"}};
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = "diario-cofre", .texto = m.titulo, .modal = &m, .ms = 15000u});
+  quadros(40);
+  CHECA(ilha_aviso_abrir(), "D-12: aviso abre a pergunta");
+  cliqueGuardar = NULL;
+  msAgora = (Uint32)-90;
+  ilha_desenhar(msAgora);
+  msAgora += reduz ? 119 : 319;
+  ilha_desenhar(msAgora);
+  teclaOk();
+  CHECA(!cliqueGuardar && ilha_modal_teste_foco() < 0, "D-12: sem clique ou OK antes do marco");
+  quadros(1);
+  CHECA(cliqueGuardar && ilha_modal_teste_foco() == 0 && !respostaCofre,
+        "D-12: Guardar recebe foco sem aceitar OK antecipado");
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  e.key.keysym.sym = SDLK_RETURN;
+  e.key.keysym.scancode = SDL_SCANCODE_RETURN;
+  ilha_evento(&e);
+  ilha_coberta(1);
+  quadros(1);
+  if (cliqueGuardar) cliqueGuardar(0, 0);
+  quadros(1);
+  e.type = SDL_KEYUP;
+  ilha_evento(&e);
+  quadros(1);
+  CHECA(ilha_modal_aberto() && !respostaCofre, "D-12: cobertura invalida tecla e clique pendentes");
+  if (cliqueGuardar) cliqueGuardar(0, 0);
+  quadros(1);
+  CHECA(!ilha_modal_aberto() && respostaCofre == 1, "D-12: novo clique confirmado chega ao Cofre");
+  sessaoLimpa();
 }
 
 int main(void) {
@@ -766,6 +816,8 @@ int main(void) {
 
   // --- 11. (R3) estresse: invariantes a cada operacao e a cada quadro --------
   estresse();
+  perguntaCofre(0);
+  perguntaCofre(1);
 
   if (falhas) { printf("ilha_acao_offline: %d falha(s)\n", falhas); return 1; }
   printf("ilha_acao_offline: tudo ok\n");
