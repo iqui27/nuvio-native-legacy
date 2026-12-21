@@ -567,6 +567,14 @@ static int test_farol_fixar_estrito_e_restart(void) {
   return 0;
 }
 
+static int inverterMix(const char *tag, FarolUsrItem *itens, int n) {
+  if (strcmp(tag, "mix-teste") || n != 2) return 0;
+  FarolUsrItem tmp = itens[0];
+  itens[0] = itens[1];
+  itens[1] = tmp;
+  return n;
+}
+
 static int test_farol_substituir_tag_atomica(void) {
   resetarArmazenamento();
   s_perfil = 1; s_conta = "conta-a"; s_infantil = 0; s_seguro = 0;
@@ -629,6 +637,23 @@ static int test_farol_substituir_tag_atomica(void) {
   s_perfil = 1;
   OK(farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
      "tag volta a conferir no perfil A");
+  OK(farol_fileira_renovar(NULL, 101, inverterMix) == 0, "diaria desligada por padrao");
+  OK(farol_fileira_auto(chave, 101) == 1, "ativa diaria");
+  s_perfil = 2;
+  OK(farol_fileira_auto(chave, 0) < 0, "isola a preferencia por perfil");
+  s_perfil = 1;
+  OK(farol_fileira_auto(chave, 0) == 1, "recupera diaria do disco");
+  OK(!farol_fileira_renovar(NULL, 101, inverterMix), "nao repete no mesmo dia");
+  s_falharGravacao = 1;
+  OK(!farol_fileira_renovar(NULL, 102, inverterMix) &&
+     farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2), "falha preserva fileira");
+  s_falharGravacao = 0;
+  OK(farol_fileira_renovar(NULL, 102, inverterMix) == 1 &&
+     farol_fileira_usuario_tag_confere_imdb("mix-teste", idsA, 2), "renova no dia seguinte");
+  OK(!farol_fileira_renovar(NULL, 102, inverterMix), "so uma vez por dia");
+  OK(farol_fileira_auto(chave, 102) == 0 &&
+     farol_fileira_renovar(chave, 102, inverterMix) == 1 &&
+     farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2), "manual independe da diaria");
   OK(farol_fileira_usuario_remover_tag("mix-teste") == 1 &&
      !farol_fileira_usuario_tag_confere_imdb("mix-teste", idsB, 2),
      "remover por tag tira a fileira certa");

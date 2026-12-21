@@ -141,6 +141,9 @@ int  farol_fileira_usuario_gravar_tag(const char *titulo, const char *mixTag,
 int  farol_fileira_usuario_tag_confere_imdb(const char *mixTag,
                                             const char ids[][64], int n);
 int  farol_fileira_usuario_remover_tag(const char *mixTag);
+typedef int (*FarolSorteio)(const char *tag, FarolUsrItem *itens, int n);
+int farol_fileira_auto(const char *chave, int alternarDia);
+int farol_fileira_renovar(const char *chave, int dia, FarolSorteio sortear);
 int  farol_fileira_usuario_remover(const char *chave);
 int  farol_fileira_usuario_n(void);
 void farol_fileiras_usuario_esquecer(void);
