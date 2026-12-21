@@ -67,9 +67,19 @@ int main(void) {
   ok("el casa gr (Samsung)", ling_casa("gr", "el"));
   ok("id casa in (Samsung)", ling_casa("in", "id"));
   ok("ms casa ma (Samsung)", ling_casa("ma", "ms"));
+  // #1289: alemao chega do player Samsung como "der". So a leitura do player
+  // traduz; na tabela generica "der" segue sendo deori (ISO 639-3).
+  ok("player der -> de",           !strcmp(ling_do_player_tizen("der"), "de"));
+  ok("player der casa ger",        ling_casa(ling_do_player_tizen("der"), "ger"));
+  ok("player eng passa igual",     !strcmp(ling_do_player_tizen("eng"), "eng"));
+  ok("player NULL passa",          ling_do_player_tizen(NULL) == NULL);
+  ok("der do MKV (deori) NAO casa de",  !ling_casa("der", "de"));
+  ok("der do MKV (deori) NAO casa ger", !ling_casa("der", "ger"));
   ok("nome de jp",  !strcmp(ling_nome("jp"), "Japonês"));
   ok("nome de cz",  !strcmp(ling_nome("cz"), "Tcheco"));
   ok("nome de du",  !strcmp(ling_nome("du"), "Holandês"));
+  ok("nome de der nao e Alemão", strcmp(ling_nome("der"), "Alemão") != 0);
+  ok("nome do der do player e Alemão", !strcmp(ling_nome(ling_do_player_tizen("der")), "Alemão"));
   ok("nome de ces", !strcmp(ling_nome("ces"), "Tcheco"));
   ok("nome de es-419", strstr(ling_nome("es-419"), "Latinoam") != NULL);
   ok("nome de zh-Hans", !strcmp(ling_nome("zh-Hans"), "Chinês"));

@@ -24,6 +24,11 @@
 #ifndef NV_LINGUAS_H
 #define NV_LINGUAS_H
 
+// Codigo de idioma como o player Samsung .tpk o devolve -> codigo normal.
+// Hoje so "der" -> "de" (#1289). Use SO na leitura das faixas do player; os
+// codigos do MKV/addon nao passam por aqui ("der" la e deori).
+const char *ling_do_player_tizen(const char *codigo);
+
 // Nome para a tela ("pob" -> "Português (BR)"). Sem correspondencia, devolve o
 // codigo em MAIUSCULAS, que ao menos identifica.
 const char *ling_nome(const char *codigo);

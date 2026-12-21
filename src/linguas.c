@@ -916,3 +916,12 @@ int ling_legenda_auto_fmt3(const char *pref, const char *audio, int forcadaAuto,
   }
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
 }
+
+// #1289: o player Samsung .tpk devolve "der" para o alemao (MEDIDO no log da
+// S95H, Tizen 9: faixas eng/fre/der/ita/...). NAO entra na tabela generica de
+// familia(): "der" e o codigo ISO 639-3 do deori, e um MKV com faixa em deori
+// tem de continuar deori. So o que vem do player Tizen passa por aqui.
+const char *ling_do_player_tizen(const char *codigo) {
+  if (codigo && !strcmp(codigo, "der")) return "de";
+  return codigo;
+}
