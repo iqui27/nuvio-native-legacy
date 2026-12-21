@@ -14,6 +14,7 @@ static int pilula_falsa(float *x, float *y, float *w, float *h) {
 #ifndef BUSCA_C
 #define BUSCA_C "../src/busca.c"
 #endif
+#define NV_BUSCA_TESTE_CURSOR 1
 #include BUSCA_C
 
 #define GAP_MIN 20.0f
@@ -36,6 +37,21 @@ static int busca_teclado_gap(void) {
 }
 
 #ifndef SO_GAP
+static void mistoReset(void) {
+  layoutKb = KB_LAYOUT_ARABE;
+  snprintf(consulta, sizeof consulta, "%s", "ab \xd8\xa7\xd8\xa8\xd8\xaa");   // ab ابت
+  nConsulta = (int)strlen(consulta);
+  cursorApp = -1; cursorVisual = -1;
+  campoFoco = 1; painel = 0; sair = 0;
+}
+static void teclaCampo(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  busca_evento(&e);
+}
+
 static void tocar(const char *tecla) {
   for (int f = 0; f < kbFil; f++)
     for (int c = 0; c < KB_COLUNAS[f]; c++)
@@ -107,15 +123,55 @@ static int busca_teclado_arabe(void) {
     cursorApp = 1; campoApagar();                     // apaga ا e preserva ب
     assert(!strcmp(consulta, "\xd8\xa8"));
   }
-  snprintf(consulta, sizeof consulta, "%s", "ab \xd8\xa7\xd8\xa8");   // ab اب
-  nConsulta = (int)strlen(consulta);
+  mistoReset();
   { float p2 = campoCursorPosicaoX(TXT_CALLOUT, 2);
     float p3 = campoCursorPosicaoX(TXT_CALLOUT, 3);
     float p4 = campoCursorPosicaoX(TXT_CALLOUT, 4);
     float p5 = campoCursorPosicaoX(TXT_CALLOUT, 5);
-    assert(p5 < p4 && p4 < p3);                       // dentro do trecho arabe, recuar anda para a direita
-    assert(p2 >= p4);                                 // na fronteira com latim ha posicao dupla de direcao
+    float p6 = campoCursorPosicaoX(TXT_CALLOUT, 6);
+    assert(p6 < p5 && p5 < p4);                       // dentro do trecho arabe, recuar anda para a direita
+    assert(p2 > 0.0f && p3 > 0.0f);                     // fronteira mensuravel nos dois lados
   }
+  // Eventos reais do campo: a ordem visual de "ab ابت" e
+  // [0,1,2,3,6,5,4,3]; o limite logico 3 aparece nas duas pontas do trecho
+  // arabe e cursorVisual distingue em qual delas a navegacao esta.
+  { float xArabe = -1.0f, xLatino = -1.0f;
+    assert(cursorApp == -1);                            // 6, ponta esquerda do arabe
+    teclaCampo(SDLK_RIGHT); assert(cursorApp == 5);
+    teclaCampo(SDLK_RIGHT); assert(cursorApp == 4);
+    teclaCampo(SDLK_RIGHT); assert(cursorApp == 3);
+    xArabe = campoCursorPosicaoX(TXT_CALLOUT, cursorApp);
+    teclaCampo(SDLK_LEFT);  assert(cursorApp == 4);
+    teclaCampo(SDLK_LEFT);  assert(cursorApp == 5);
+    teclaCampo(SDLK_LEFT);  assert(cursorApp == -1);    // 6
+    teclaCampo(SDLK_LEFT);  assert(cursorApp == 3);     // cruzou para a ponta latina da fronteira
+    xLatino = campoCursorPosicaoX(TXT_CALLOUT, cursorApp);
+    assert(xLatino > 0.0f && xArabe > xLatino);         // o desenho tambem troca de lado na fronteira
+    teclaCampo(SDLK_LEFT);  assert(cursorApp == 2);
+    teclaCampo(SDLK_RIGHT); assert(cursorApp == 3);
+    teclaCampo(SDLK_RIGHT); assert(cursorApp == -1);    // voltou ao arabe pela fronteira
+    assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8\xd8\xaa"));
+  }
+
+  mistoReset();
+  teclaCampo(SDLK_BACKSPACE);                         // fim logico: apaga ت inteira
+  assert(!strcmp(busca_consulta(), "ab \xd8\xa7\xd8\xa8"));
+  mistoReset();
+  teclaCampo(SDLK_RIGHT); teclaCampo(SDLK_RIGHT);     // cursor 4, depois de ا
+  teclaCampo(SDLK_BACKSPACE);
+  assert(!strcmp(busca_consulta(), "ab \xd8\xa8\xd8\xaa"));
+  mistoReset();
+  teclaCampo(SDLK_RIGHT); teclaCampo(SDLK_RIGHT); teclaCampo(SDLK_RIGHT);
+  assert(cursorApp == 3);                              // lado arabe da mesma fronteira logica
+  teclaCampo(SDLK_BACKSPACE);                         // apagar continua logico: sai o espaco inteiro
+  assert(!strcmp(busca_consulta(), "ab\xd8\xa7\xd8\xa8\xd8\xaa"));
+  mistoReset();
+  teclaCampo(SDLK_LEFT);                              // cruza visualmente para o lado latino da fronteira
+  assert(cursorApp == 3);
+  teclaCampo(SDLK_BACKSPACE);                         // o outro lado preserva a mesma consulta UTF-8
+  assert(!strcmp(busca_consulta(), "ab\xd8\xa7\xd8\xa8\xd8\xaa"));
+  assert(nConsulta == (int)strlen(consulta));
+  puts("PASS fronteira mista navega nos dois sentidos e apaga sem corromper a consulta");
   cursorApp = -1;
   buscasrec_limpar();
   snprintf(consulta, sizeof consulta, "%s", "\xd8\xa7");

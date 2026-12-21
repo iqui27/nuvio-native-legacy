@@ -138,7 +138,9 @@ static int buUmaColuna(void) { return layout_desktop_ativo() || buRetrato() || b
 // e Esquerda/Direita andam o cursor do texto; Direita no fim segue ao
 // microfone e ao celular. Letras, espaco e apagar valem no cursor.
 static int buCursorApp(void) {
-#if defined(NV_TPK) && !defined(NV_TPK40)
+#if defined(NV_BUSCA_TESTE_CURSOR)   // bancada host exercita o caminho do .tpk
+  return 1;
+#elif defined(NV_TPK) && !defined(NV_TPK40)
   return !buSoSistema() && !buTecladoNativo() && !st_ime_disponivel();
 #else
   return 0;
@@ -468,6 +470,25 @@ static int sentinelaInsercao(const char *s, int rtl, SentinelaIns *out) {
   return 0;
 }
 
+// Direcao da proxima digitacao. O teclado do app sabe o alfabeto escolhido;
+// o teclado da Samsung nao informa, entao usa o nivel bidi do caractere
+// seguinte (ou, no fim, do anterior) como aproximacao local — sem tentar
+// adivinhar o idioma inteiro do campo.
+static int campoInsercaoRtl(const char *s, int cur) {
+  enum { CM_MAX = 64 };
+  int nivel[CM_MAX], ord[CM_MAX];
+  int n = bidi_ordem_visual_utf8(s, ord, nivel, CM_MAX);
+  if (buCursorApp()) return layoutKb == KB_LAYOUT_ARABE;
+  if (n <= 0) return 0;
+  if (cur < 0) cur = n;
+  if (cur > n) cur = n;
+  if (cur < n) return nivel[cur] & 1;
+  if (cur > 0) return nivel[cur - 1] & 1;
+  return 0;
+}
+
+static int campoInsercaoVisualRtl(const char *s, int cur);
+
 // X visual do ponto de insercao em texto com Arabe. A consulta continua em
 // ordem logica; so a posicao desenhada do cursor usa uma copia com sentinela.
 static float campoCursorRtlX(TxtEstilo estilo, float tx, int cur, int *ok) {
@@ -477,7 +498,7 @@ static float campoCursorRtlX(TxtEstilo estilo, float tx, int cur, int *ok) {
   size_t n = strlen(consulta), b = busca_byte_cursor(consulta, cur), sn, pb;
   int i;
   *ok = 0;
-  if (!sentinelaInsercao(consulta, layoutKb == KB_LAYOUT_ARABE, &sent)) return tx;
+  if (!sentinelaInsercao(consulta, campoInsercaoVisualRtl(consulta, cur), &sent)) return tx;
   sn = strlen(sent.texto);
   if (b > n || n + sn + 1 > sizeof com) return tx;
   memcpy(com, consulta, b);
@@ -511,22 +532,73 @@ static float campoCursorPosicaoX(TxtEstilo estilo, int cur) {
   }
 }
 
-// Esquerda/Direita acompanham a ordem VISUAL no campo com Arabe. Assim o
-// cursor atravessa trechos mistos na tela em vez de inverter so o texto RTL.
-static int campoCursorMover(TxtEstilo estilo, int d) {
-  if (!bidi_tem_arabe(consulta)) return busca_cursor_mover(consulta, &cursorApp, d);
-  int total = busca_codepoints(consulta), cur = cursorApp < 0 || cursorApp > total ? total : cursorApp;
-  float x0 = campoCursorPosicaoX(estilo, cur), melhorX = 0.0f;
-  int i, melhor = -1;
-  for (i = 0; i <= total; i++) {
-    float x;
-    if (i == cur) continue;
-    x = campoCursorPosicaoX(estilo, i);
-    if (d < 0 && x < x0 - 0.5f && (melhor < 0 || x > melhorX)) { melhor = i; melhorX = x; }
-    if (d > 0 && x > x0 + 0.5f && (melhor < 0 || x < melhorX)) { melhor = i; melhorX = x; }
+// ORDEM VISUAL do cursor, nao da consulta. O texto continua logico; aqui so
+// montamos a sequencia de limites que as setas atravessam, usando exatamente a
+// ordenacao simplificada de bidi.c. Empates de direcao entram como duas
+// posicoes consecutivas, e cursorVisual guarda qual delas esta ativa — por isso
+// a fronteira latino/arabe pode ser cruzada nos dois sentidos sem pular nem
+// repetir um limite.
+static void campoSeqInsere(int *seq, int *dirs, int *m, int cap, int v, int dir) {
+  if (*m < cap && (*m == 0 || seq[*m - 1] != v)) {
+    seq[*m] = v;
+    if (dirs) dirs[*m] = dir;
+    (*m)++;
   }
-  if (melhor < 0) return 0;
-  cursorApp = melhor >= total ? -1 : melhor;
+}
+// Preenche seq com os limites logicos em ordem visual. Devolve o comprimento,
+// ou 0 para usar a navegacao logica simples de sempre.
+static int campoCursorSequenciaEx(const char *s, int *seq, int *dirs, int cap) {
+  enum { CM_MAX = 64 };
+  int nivel[CM_MAX], ord[CM_MAX];
+  int n, i, m = 0;
+  n = bidi_ordem_visual_utf8(s, ord, nivel, CM_MAX);
+  if (n <= 0 || cap < 2 * n + 1) return 0;
+  for (i = 0; i < n; i++) {
+    int c = ord[i], rtl = nivel[c] & 1;
+    campoSeqInsere(seq, dirs, &m, cap, rtl ? c + 1 : c, rtl);
+    campoSeqInsere(seq, dirs, &m, cap, rtl ? c : c + 1, rtl);
+  }
+  return m;
+}
+static int campoCursorSequencia(const char *s, int *seq, int cap) {
+  return campoCursorSequenciaEx(s, seq, NULL, cap);
+}
+static int cursorVisual = -1;
+static void campoCursorTocou(void) { cursorVisual = -1; }
+// Na fronteira visual ha dois lugares para o MESMO limite logico. Quando a
+// navegacao guardou qual deles esta ativo, a direcao do glifo visualmente
+// encostado naquela ocorrencia decide a forma da sentinela; sem esse estado
+// vale a direcao da proxima digitacao.
+static int campoInsercaoVisualRtl(const char *s, int cur) {
+  int seq[130], dirs[130];
+  int nseq = campoCursorSequenciaEx(s, seq, dirs,
+                                    (int)(sizeof seq / sizeof seq[0]));
+  if (nseq && cursorVisual >= 0 && cursorVisual < nseq && seq[cursorVisual] == cur)
+    return dirs[cursorVisual];
+  return campoInsercaoRtl(s, cur);
+}
+static int campoCursorMover(TxtEstilo estilo, int d) {
+  int total, cur, seq[130], nseq, i, achou = -1, preferido, novo;
+  (void)estilo;
+  if (!bidi_tem_arabe(consulta)) return busca_cursor_mover(consulta, &cursorApp, d);
+  total = busca_codepoints(consulta);
+  cur = cursorApp < 0 || cursorApp > total ? total : cursorApp;
+  nseq = campoCursorSequencia(consulta, seq, (int)(sizeof seq / sizeof seq[0]));
+  if (!nseq) return busca_cursor_mover(consulta, &cursorApp, d);
+  if (cursorVisual >= 0 && cursorVisual < nseq && seq[cursorVisual] == cur) achou = cursorVisual;
+  if (achou < 0) {
+    preferido = d < 0 ? 1 : 0;
+    for (i = 0; i < nseq; i++) if (seq[i] == cur) {
+      if (!preferido) { achou = i; break; }
+      achou = i;
+    }
+  }
+  if (achou < 0) return 0;
+  novo = achou + (d < 0 ? -1 : 1);
+  if (novo < 0 || novo >= nseq) return 0;
+  cursorVisual = novo;
+  cur = seq[novo];
+  cursorApp = cur >= total ? -1 : cur;
   return 1;
 }
 
@@ -1007,7 +1079,7 @@ static void recentesAcionar(void) {
   int n = buscasrec_n();
   if (focoRec >= n) { buscasrec_limpar(); recentesAjustarFoco(); return; }
   snprintf(consulta, sizeof consulta, "%s", buscasrec_termo(focoRec));
-  nConsulta = (int)strlen(consulta); cursorApp = -1;
+  nConsulta = (int)strlen(consulta); cursorApp = -1; campoCursorTocou();
   buscasrec_registrar(consulta);
   painel = 0;
   refiltrarJa();
@@ -1025,10 +1097,12 @@ static void recentesRemover(void) {
 // Entra no cursor (no fim, fora do modo buCursorApp).
 static void campoAcrescentar(const char *t) {
   nConsulta = (int)busca_inserir(consulta, (size_t)nConsulta, BU_MAX_CONSULTA, &cursorApp, t);
+  campoCursorTocou();
 }
 
 static void campoApagar(void) {
   nConsulta = (int)busca_apagar_antes(consulta, (size_t)nConsulta, &cursorApp);
+  campoCursorTocou();
 }
 
 // O campo INTEIRO vindo do teclado/voz do sistema. Cortado sem meia sequencia
@@ -1044,6 +1118,7 @@ static void campoDefinir(const char *t, int aparar) {
   consulta[w] = 0;
   nConsulta = (int)w;
   cursorApp = -1;
+  campoCursorTocou();
 }
 
 // Consulta vinda de fora (deeplink): como o campo digitado, resultados na hora.
@@ -1140,7 +1215,7 @@ static void aplicarTecla(void) {
     campoApagar();
   } else if (focoKb.coluna == 2) {
     registrarConsulta();
-    nConsulta = 0; cursorApp = -1;
+    nConsulta = 0; cursorApp = -1; campoCursorTocou();
   } else {
     // Troca de pagina (?!#/abc, coluna 3) ou de alfabeto (coluna 4):
     // a tecla de troca continua no mesmo lugar da fileira de baixo.
@@ -1219,7 +1294,7 @@ int busca_iniciar(void) {
   focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
   painel = 0; sair = 0; pediuRelogio = 0; pedido = -1; pedidoPessoa = 0;
   sugestao = 0; nPess = 0; sugDesloc = 0.0f;
-  nConsulta = 0; consulta[0] = 0; cursorApp = -1;
+  nConsulta = 0; consulta[0] = 0; cursorApp = -1; campoCursorTocou();
   consultaFiltrada[0] = 0;
   scrollY = scrollAlvo = 0.0f; velY = 0.0f;
   animCampo = 0.0f;
@@ -2373,9 +2448,9 @@ static void desenhaCampo(Uint32 agora) {
           memcpy(antes, consulta, b); antes[b] = 0; meio = 1;
         }
         if (bidi_tem_arabe(consulta)) {
-          int cur = cursorApp >= 0 ? cursorApp : busca_codepoints(consulta), ok = 0;
+          int cur = cursorApp >= 0 ? cursorApp : meio ? busca_codepoints(antes) : busca_codepoints(consulta), ok = 0;
           float rx = campoCursorRtlX(estilo, tx, cur, &ok);
-          if (ok) cursorX = rx;
+          if (ok) cursorX = fmaxf(tx + 1.0f, fminf(rx, tx + lw + 1.0f));
           else if (meio) {
             TxtLinha p = txt_linha_corta(estilo, antes, BU_TX, maxW);
             cursorX = tx + fminf((float)p.w, lw) + 1.0f;
