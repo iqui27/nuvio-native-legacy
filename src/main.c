@@ -1169,7 +1169,9 @@ static void nv_log_egl(void) {
 #ifdef __EMSCRIPTEN__
 static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void *u) {
   (void)tipo; (void)u;
-  if (e->hidden) { SDL_Event ev = {0}; ev.type = SDL_APP_WILLENTERBACKGROUND; SDL_PushEvent(&ev); }
+  SDL_Event ev = {0};
+  ev.type = e->hidden ? SDL_APP_WILLENTERBACKGROUND : SDL_APP_DIDENTERFOREGROUND;
+  SDL_PushEvent(&ev);
   return EM_FALSE;
 }
 #endif
@@ -2355,6 +2357,15 @@ int main(int argc, char **argv) {
                trailer_aberto(), trailer_pausado(), video_ativo(), video_tocando(), rssMB());
         fflush(stdout);
       }
+#ifdef NV_TPK
+      // appEsperaVez já entregou a retomada ao player e à interface.
+      // Um aviso antigo na fila SDL não pode desfazer uma pausa posterior.
+      if (e.type == SDL_APP_DIDENTERFOREGROUND) {
+        atualizacao_retomou();
+        quadroc_suspendeu(&quadroRel);
+        continue;
+      }
+#endif
       player_ciclo_evento(e.type);
       if (e.type == SDL_APP_DIDENTERFOREGROUND) {
         atualizacao_retomou();

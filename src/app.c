@@ -7073,6 +7073,11 @@ void app_evento(const SDL_Event *e) {
     if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL)) return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
+#ifdef NV_TPK
+  // O host entrega o ciclo em appEsperaVez sem superfície GL corrente.
+  // A suspensão e o cancelamento dos gestos acima independem do desenho.
+  if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_DIDENTERFOREGROUND) return;
+#endif
 #ifdef NV_ANDROID
   if (e->type == SDL_APP_WILLENTERBACKGROUND)
     android_tv_home_agora(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);

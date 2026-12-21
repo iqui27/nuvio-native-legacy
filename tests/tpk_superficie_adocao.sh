@@ -216,6 +216,7 @@ static int SDL_PushEvent(SDL_Event *e) {
   return 0;
 }
 static void player_ciclo_evento(Uint32 t) { (void)t; }
+static void app_evento(const SDL_Event *e) { (void)e; }
 void nv_tpk40_etapa(const char *linha) { (void)linha; }
 
 // Estado compartilhado, espelho das estaticas de src/tpk.c.

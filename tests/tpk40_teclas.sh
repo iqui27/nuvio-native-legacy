@@ -20,7 +20,7 @@ assert old and len(old) == len(set(old)), 'FALHA: lista vazia ou duplicada'
 assert set(old) == set(new), f'FALHA: faltam {set(new)-set(old)}, sobram {set(old)-set(new)}'
 assert {'XF86AudioPlayPause', 'XF86PlayBack'} <= set(old), 'FALHA: aliases Play/Pause ausentes'
 
-update = legacy.split('protected override bool OnUpdate()', 1)[1].split('protected override void OnKeyEvent', 1)[0]
+update = legacy.split('protected override void OnUpdate(IntPtr eglDisplay, IntPtr eglSurface)', 1)[1].split('protected override void OnKeyEvent', 1)[0]
 assert re.search(r'if\s*\(!teclasReservadas\)\s*\{\s*teclasReservadas\s*=\s*true;\s*ReservaTeclasMidia\(\);', update), 'FALHA: reserva deve ocorrer uma vez'
 assert update.index('if (!rodando)') < update.index('ReservaTeclasMidia();') < update.index('NvLib.Quadro()'), 'FALHA: reserva fora do arranque da janela GL'
 

@@ -705,8 +705,9 @@ void ilha_ciclo_evento(const SDL_Event *e) {
     janelaSuspensa = 1;
     d12.pausada = 1;
   } else if (e->type == SDL_APP_DIDENTERFOREGROUND ||
-#ifdef NV_WEBOS
+#if defined(NV_WEBOS) || defined(NV_TPK)
              // O relançamento nem sempre entrega um evento de janela.
+             // Hosts TPK antigos só avisavam a pausa, sem a volta.
              (e->type == SDL_KEYDOWN && !e->key.repeat) ||
 #endif
              (e->type == SDL_WINDOWEVENT &&
