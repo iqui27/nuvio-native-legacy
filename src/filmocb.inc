@@ -956,22 +956,19 @@ static void fcGrade(const FdFicha *d, float a) {
 }
 
 // ---- Sobre (CF-10, CS-05) ---------------------------------------------------
-// No estilo do Sobre do detalhe (cbSobreLinha): icone e rotulo em FG_62
-// 22/500, valor em FG 22/600 numa coluna alinhada (decisao do dono 17/12:
-// antes era tudo «Rotulo: valor» na mesma cor e peso). Medidas da CS-05
-// (20/12): icone 32, 12 ate o texto, linha de 32 e 14 entre as linhas.
+// Linhas de dados (CF-10, CS-05 · 20/12, o dono confirmou em 21/12 que a
+// prancha vale): icone 32 e «Rotulo: valor» 22/600 em FG_88, 12 entre o
+// icone e o texto, linha de 32 e 14 entre as linhas. A naturalidade vai sem
+// rotulo. Substitui as duas colunas de 17/12.
 static const char *const FC_FATO_ROT[] = { "Nascimento", "Naturalidade", "Outros nomes", "Mais votados" };
-static float fcFatoValX(void) {
-  float w = 0.0f;
-  for (int i = 0; i < 4; i++) { float l = fcLarg(TXT_CB_22M, i18n(FC_FATO_ROT[i])); if (l > w) w = l; }
-  return 620.0f + w + 24.0f;
-}
 static float fcLinhaIcone(const char *ico, int rot, const char *s, float y, float a) {
-  float h, vx = fcFatoValX();
+  char b[400];
+  float h;
   if (!s || !s[0]) return y;
-  fcIcone(ico, 576.0f, y, 32.0f, NV_C_GLASS_FG_62, a);
-  fcTexto(TXT_CB_22M, i18n(FC_FATO_ROT[rot]), NV_C_GLASS_FG_62, 620.0f, y + 3.0f, a);
-  h = txt_bloco_corta_bruto(TXT_CB_22B, s, GFX_TOK_BYTES(NV_C_GLASS_FG), vx, y + 3.0f, 1240.0f - vx, 29.0f, a, 2) + 3.0f;
+  if (rot == 1) snprintf(b, sizeof b, "%s", s);
+  else snprintf(b, sizeof b, "%s: %s", i18n(FC_FATO_ROT[rot]), s);
+  fcIcone(ico, 576.0f, y, 32.0f, NV_C_GLASS_FG_88, a);
+  h = txt_bloco_corta_bruto(TXT_CB_22B, b, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 620.0f, y + 3.0f, 620.0f, 29.0f, a, 2) + 3.0f;
   return y + (h > 32.0f ? h : 32.0f) + 14.0f;
 }
 // Rotulo de bloco (CS-05): 22/600 em FG_62; o conteudo comeca 41 abaixo.
