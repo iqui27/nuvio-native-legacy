@@ -1683,7 +1683,9 @@ static void desenharDockSense(float x0) {
     FT_SENSE_PEDIR, FT_SENSE_TRES_PERGUNTAS,
     FT_INTENCAO_CURTO, "Falta ver", FT_INTENCAO_SURPRESA, "Mix"
   };
-  static const char *const ICONS[EX_DOCK_N] = { NULL, NULL, NULL, "aj_eye-off", NULL, "aj_shuffle" };
+  /* F-05 (dO1lT): cada acao leva o seu glifo — pergunta, relogio, olho
+     fechado, surpresa, shuffle e a grade do Para agora. */
+  static const char *const ICONS[EX_DOCK_N] = { "aj_sparkles", "aj_sparkles", "aj_clock", "aj_eye-off", "aj_wand-sparkles", "aj_shuffle" };
   float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
   int i, red = ajustes_animacoes_reduzidas();
   float px = 76.0f, by = exsvDockY();
@@ -1766,6 +1768,9 @@ static void desenharDockSense(float x0) {
     for (i = 1; i < EX_DOCK_N; i++) {
       GfxRect pr = exBarraR[i];
       ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroDockSense, NULL, i, 0);
+      /* F-05 (dO1lT): o chip do filtro CONFIRMADO nao e acento — e a pilula
+         cinza neutra (a "Ainda nao vi" da prancha, branco ~14 %). O acento
+         fica para o pigmento do foco. */
       if (i != alvo) gfx_cor(pr, 0.5f, 1, 1, 1, (i == exsvIndiceBarra() ? 0.14f : 0.06f) * e);
     }
     if (alvo >= 1) {
