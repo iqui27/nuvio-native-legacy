@@ -152,10 +152,10 @@ static SDL_RWops     *rwFonteCam[TXT_NCAM][TXT_FAMILIA_N][TXT_NFONTES];
 // O TERCEIRO e o numeral fino do relogio da tela de descanso (PESO_FINO,
 // fonts/Montserrat-ExtraLight-Relogio.ttf, so digitos e ':'), pelo mesmo
 // caminho: um arquivo, em toda familia.
-static char           caminhoMono[3][512];
-static unsigned char *bytesMono[3];
-static size_t         tamMono[3];
-static int            monoTentada[3];
+static char           caminhoMono[4][512];
+static unsigned char *bytesMono[4];
+static size_t         tamMono[4];
+static int            monoTentada[4];
 // O corte de texto da Inter (PESO_TXT_*): quatro arquivos, lidos sob demanda
 // na primeira abertura de um papel TXT_VOD_* com a Inter, vivos ate txt_encerrar.
 static char           caminhoTexto[4][512];
@@ -437,6 +437,10 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
        PESO_FINO,
+       // Serifa das citacoes do Cinema B (CB-15, decisao do dono em 20/12/2026):
+       // Newsreader 500 (OFL), instancia estatica opsz 64 so com latim.
+       // Sem o arquivo cai no Medium da familia.
+       PESO_SERIFA,
        // SemiBold (600) e Light (300) da Inter, decisao do dono em 17/12/2026:
        // as pranchas do DS 2.1 usam 600 e 200/300, e o 600 saindo Bold e o
        // 200/300 saindo Regular engrossavam a tela inteira. So a Inter tem os
@@ -749,6 +753,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 52, PESO_BOLD    },   // TXT_CB_52B
   { 64, PESO_BOLD    },   // TXT_CB_64B
   { 64, PESO_MEDIUM  },   // TXT_CB_64M
+  { 64, PESO_SERIFA  },   // TXT_CB_64S
   { 112, PESO_BOLD   },   // TXT_CB_112B
   { 112, PESO_FINO   },   // TXT_CB_112F (sem o arquivo fino, Regular)
   { 24, PESO_UI_600  },   // TXT_CB_24S
@@ -1638,7 +1643,7 @@ static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t
     }
     if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return 1; }
     *peso = pesoBase(*peso);
-  } else if (*peso >= PESO_MONO_R && *peso <= PESO_FINO) {
+  } else if (*peso >= PESO_MONO_R && *peso <= PESO_SERIFA) {
     int m = *peso - PESO_MONO_R;
     if (!monoTentada[m]) {
       monoTentada[m] = 1;
@@ -1646,7 +1651,7 @@ static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t
       if (!bytesMono[m]) printf("fonte mono indisponivel: %s\n", caminhoMono[m]);
     }
     if (bytesMono[m]) { *buf = bytesMono[m]; *tam = tamMono[m]; return 1; }
-    *peso = m == 1 ? PESO_BOLD : PESO_REGULAR;
+    *peso = m == 1 ? PESO_BOLD : m == 3 ? PESO_MEDIUM : PESO_REGULAR;
   } else if (*peso >= PESO_TXT_R) {
     int t = *peso - PESO_TXT_R;
     if (familia == TXT_FAMILIA_INTER) {
@@ -1849,6 +1854,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoMono[0], 512, "%sfonts/JetBrainsMonoNL-Regular.ttf", base);
   snprintf(caminhoMono[1], 512, "%sfonts/JetBrainsMonoNL-SemiBold.ttf", base);
   snprintf(caminhoMono[2], 512, "%sfonts/Montserrat-ExtraLight-Relogio.ttf", base);
+  snprintf(caminhoMono[3], 512, "%sfonts/Newsreader-Medium.ttf", base);
 #ifdef NV_ANDROID
   // Android: nao ha LG_Display nem /usr/share/fonts. A "LG" vira Roboto do
   // sistema e a "Droid" a DroidSans (so nas versoes antigas) ou Roboto.
@@ -2004,7 +2010,7 @@ void txt_encerrar(void) {
   memset(familiaTentada, 0, sizeof familiaTentada);
   memset(avisoFallback, 0, sizeof avisoFallback);
   memset(caminhoReserva, 0, sizeof caminhoReserva);
-  for (int m = 0; m < 3; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
+  for (int m = 0; m < 4; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
   for (int t = 0; t < 4; t++) { free(bytesTexto[t]); bytesTexto[t] = NULL; tamTexto[t] = 0; textoTentado[t] = 0; }
   TTF_Quit();
 }

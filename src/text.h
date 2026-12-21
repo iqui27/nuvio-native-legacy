@@ -294,6 +294,7 @@ typedef enum {
   TXT_CB_52B,       // titulo do episodio em foco                         52/700
   TXT_CB_64B,       // unidade dos numeros grandes ("%", "h")             64/700
   TXT_CB_64M,       // fala em destaque em Citacoes (CB-15)               64/500
+  TXT_CB_64S,       // a mesma fala em serifa (Newsreader 500, CB-15)       64/500
   TXT_CB_112B,      // numero grande do Progresso ("5h51")                112/700
   TXT_CB_112F,      // percentual do Progresso ("65"), numeral fino       112/100
   TXT_CB_24S,       // Seguir e Cacar no cabecalho da pessoa              24/600
