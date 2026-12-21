@@ -20,8 +20,6 @@
 // conferido aqui, nada e confiado):
 //   "j:<chave>:<nome>"            entrar
 //   "v:<chave>:<cartao>:<0|1>"    votar
-//   "p:<chave>:"                  presenca (heartbeat)
-//   "s:<chave>:"                  sair
 // <chave> = 12 hex minusculos gerados no celular: os 4 primeiros sao o id
 // PUBLICO (vai no estado que todos leem), os 8 seguintes o segredo de quem
 // vota. O estado nunca leva o segredo.
@@ -47,7 +45,7 @@ typedef struct {
   char pub[5], seg[9];
   char nome[SALA_NOME_MAX + 1];
   unsigned visto, sim;       // um bit por cartao
-  long long ultimoMs;        // instante da ultima atividade (0 = sem relogio)
+  unsigned long long ultimoMs;
 } SalaPessoa;
 
 typedef struct {
@@ -61,14 +59,8 @@ void sala_iniciar(Sala *s, int nCartas);
 int  sala_comecar(Sala *s);                 // 1 = passou a votar
 void sala_encerrar(Sala *s);                // a TV decide com os votos de agora
 int  sala_mensagem(Sala *s, const char *msg);
-// Mesmo efeito de sala_mensagem, registrando `agoraMs` na atividade da pessoa
-// e aceitando "s:<chave>:" (saida) e "p:<chave>:" (presenca).
-int  sala_mensagem_em(Sala *s, const char *msg, long long agoraMs);
-// Remove participante pelo indice e reavalia a rodada. 1 se removeu.
-int  sala_remover(Sala *s, int pessoa);
-// Remove participantes inativos que ainda nao terminaram quando
-// agoraMs - ultimoMs >= limiteMs. Devolve quantos removeu.
-int  sala_expirar(Sala *s, long long agoraMs, long long limiteMs);
+int  sala_mensagem_em(Sala *s, const char *msg, unsigned long long agoraMs);
+int  sala_expirar(Sala *s, unsigned long long agoraMs, unsigned long long limiteMs);
 int  sala_votos(const Sala *s, int pessoa); // quantos cartoes ja viu
 int  sala_sins(const Sala *s, int cartao);
 // O que todos os celulares leem: {"f":fase,"n":cartoes,"v":vence,"u":unanime,

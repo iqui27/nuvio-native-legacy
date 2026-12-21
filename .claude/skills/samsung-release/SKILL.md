@@ -1,6 +1,6 @@
 ---
 name: samsung-release
-description: Atualizar TODAS as builds Samsung do Nuvio de uma vez (.wgt WASM + os quatro .tpk nativos + anexos de auto-atualizacao) dentro do release normal vX.Y.Z, junto do .ipk da LG — ordem, ferramenta, o que conferir, onde publicar e como avisar. Use quando o dono pedir "atualiza as builds da Samsung", "sai versao nova", ao fazer a release da 1.6 ou depois de um release da LG.
+description: Atualizar TODAS as builds Samsung do Nuvio de uma vez (.wgt WASM + os quatro .tpk nativos + anexos de auto-atualizacao) dentro do release normal vX.Y.Z, junto do .ipk da LG — ordem, ferramenta, o que conferir, onde publicar e como avisar. Use quando o dono pedir "atualiza as builds da Samsung", "sai versao nova" ou depois de um release da LG.
 ---
 
 # Todas as builds Samsung
@@ -121,34 +121,6 @@ com sufixo (`Nuvio-<v>-NuvioTpk60-canario-<tema>.tpk`), conferir credenciais,
 testador com aquela TV confirma. (`NV_TPK_NIVEL=1|2` e o unico canario que o
 `tpk.sh` ja faz sozinho: nivel de GPU forcado.) So entao entra no
 `vX.Y.Z`. NUNCA marcar pre-release como latest.
-
-## Release da 1.6 (ou qualquer outra depois da 1.5.4)
-
-A 1.6 foi feita em branches que NAO tem o trabalho Samsung da 1.5.4
-(`feat/novidades160`, `feat/home-hero-cheio`, `fix/pos-152`, `feat/entre-amigos`,
-`feat/home-decisoes`, `feat/agenda-modal-noticias`, `feat/notas-fontes`).
-
-1. Parta do `master` (que tem a 1.5.4) e mescle as branches da 1.6 nele —
-   nunca o contrario, e nunca volte a partir do `v1.5.3`.
-2. Conflitos provaveis e como resolver:
-   - `src/ajustes.c`: o enum `AJ_*`, `OPCOES`, `CHAVE` e `valor[]` sao
-     POSICIONAIS. A 1.5.4 acrescentou `AJ_GPU_EFEITOS` NO FIM. Qualquer ajuste
-     novo da 1.6 vai DEPOIS dele, nas quatro listas, na mesma ordem. O
-     `_Static_assert` pega lista curta, nao lista trocada: confira a ordem.
-   - `src/idioma_tab.h`: tabela ordenada por BYTES UTF-8 (busca binaria).
-     Ao juntar chaves, reordene; `tests/i18n.sh` acusa.
-   - `src/main.c`, `src/gfx.c`, `src/home.c`, `src/detail.c`, `src/player.c`:
-     a 1.5.4 mexeu nesses arquivos com `#ifdef NV_TPK`. Preserve os blocos
-     `NV_TPK` / `NV_TPK40` inteiros.
-   - `src/rede.c` / `rede.h`: o 4/5 troca `_Thread_local` por `pthread_key`
-     sob `NV_TPK40`. Variavel nova por fio na 1.6 precisa ir para dentro da
-     struct `RedeFio`, senao volta o TLS e `tests/tpk40_tls.sh` falha.
-3. `bash tools/testa-tudo.sh` (6 falhas conhecidas desde a 1.5.3: `home`,
-   `syncordem`, `salvos_segurar`, `gifbanco-tizen`, `home-trailer-timer`,
-   `tizen-globalthis` — compare com o `master` antes de culpar a 1.6).
-4. `bash tools/tpk-testa.sh 60` (host falso) e `tests/tpk40_tls.sh`.
-5. Se a 1.6 mudou algo em `tizen-tpk/*.cs`: canario antes (regra acima).
-6. Siga a Ordem acima.
 
 ## Logs dos testadores
 
