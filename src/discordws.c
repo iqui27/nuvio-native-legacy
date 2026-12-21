@@ -157,8 +157,9 @@ static int crescer(unsigned char **p, size_t *cap, size_t precisa) {
 }
 
 static unsigned aleatorio(void) {
-#if defined(__APPLE__)
-  // O envio roda no fio de renderização. Evita abrir um arquivo a cada quadro.
+#ifdef __APPLE__
+  // A máscara de cada quadro é gerada na thread de renderização.
+  // Use o gerador nativo sem abrir e fechar /dev/urandom a cada envio.
   return arc4random();
 #else
   unsigned n = 0;
