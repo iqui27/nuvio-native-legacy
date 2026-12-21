@@ -307,6 +307,43 @@ test("QR do celular: codigo curto de uso unico e 10 min; crianca sem chat; so me
   assert.equal(x.l.resgatarCelular(ck).chat, 0, "perfil infantil: chat desligado");
 });
 
+test("pareamento persiste na sala sem confundir o celular offline com um socket ativo", () => {
+  const { l } = tres();
+  const pedido = l.mensagem(tv("h"), { t: "celular", chat: 1, gen: 42 });
+  const [qr] = msgs(pedido, "celular", "tv:h");
+  assert.equal(qr.gen, 42);
+  const primeira = l.conectar(l.resgatarCelular(qr.codigo), { chaveCelular: "chave-de-teste" });
+  assert.ok(primeira.ok);
+  const host = () => l.snapshot().membros.find((m) => m.id === "h");
+  assert.equal(host().celOn, true);
+  assert.equal(host().cel, true);
+  const [offline] = msgs(l.desconectar(primeira.cx), "membro");
+  assert.equal(offline.cel, true);
+  assert.equal(offline.celOn, false);
+  assert.ok(!JSON.stringify(l.snapshot()).includes("chave-de-teste"));
+  l.restaurar(structuredClone(l.serializar()));
+  assert.equal(host().cel, true);
+  assert.equal(host().celOn, false);
+  const r = l.conectar({ pessoa: "h", papel: "celular", chat: 1, sala: SALA }, { chaveCelular: "chave-de-teste" });
+  assert.ok(r.ok);
+  assert.deepEqual(r.fechar, []);
+  assert.equal(host().celOn, true);
+  const troca = l.conectar({ pessoa: "h", papel: "celular", sala: SALA }, { chaveCelular: "nova" });
+  assert.deepEqual(troca.fechar, [{ para: "cel:h", codigo: 4001, motivo: "substituido" }]);
+});
+
+test("salas antigas recuperam presença e pareamento sem expor a chave", () => {
+  const { l } = tres();
+  const s = structuredClone(l.serializar());
+  for (const membro of Object.values(s.membros)) delete membro.celOn;
+  Object.assign(s.membros.h, { cel: false, celK: "salva" });
+  Object.assign(s.membros.r, { cel: true, celK: "ativa" });
+  l.restaurar(s);
+  const membros = l.snapshot().membros;
+  assert.deepEqual(membros.map((m) => [!!m.cel, !!m.celOn]), [[true, false], [true, true], [false, false]]);
+  assert.ok(membros.every((m) => !("celK" in m)));
+});
+
 test("rajada de comandos: mais de 5 por segundo e recusada", () => {
   const x = tres();
   let recusados = 0;
