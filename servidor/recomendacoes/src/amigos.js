@@ -360,6 +360,10 @@ async function rotaVer(env, quem, corpo, h) {
   // pedido) — um handle solto nao abre nada.
   if (!publicado(x) && !rel) return h.erro("perfil nao encontrado", 404);
   const c = cartao(x, rel, env);
+  // O mesmo id já entregue por GET /v1/contatos. Só o titular do
+  // vínculo confirmado recebe o atalho para o perfil do amigo.
+  if (rel === "amigo" && await env.DB.prepare("SELECT 1 FROM contato WHERE a = ? AND b = ?")
+    .bind(x.id, quem.id).first()) c.contatoId = x.id;
   c.recentes = [];
   if (publicado(x) && x.recentes) {
     const r = await env.DB.prepare(
@@ -642,7 +646,7 @@ async function rotaDesbloquear(env, quem, corpo, h) {
 
 async function rotaBloqueados(env, quem, h) {
   const r = await env.DB.prepare(
-    "SELECT f.pub AS pub, COALESCE(NULLIF(f.apelido, ''), p.nome) AS nome FROM bloqueio b " +
+    "SELECT f.pub AS pub, COALESCE(NULLIF(f.apelido, ''), p.nome) AS nome, b.criado AS criado FROM bloqueio b " +
     "JOIN perfil f ON f.pessoa = b.alvo JOIN pessoa p ON p.id = b.alvo WHERE b.quem = ? " +
     "ORDER BY b.criado DESC LIMIT 50"
   ).bind(quem.id).all();
