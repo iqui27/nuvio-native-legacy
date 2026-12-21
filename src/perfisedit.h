@@ -21,6 +21,7 @@
 #ifndef NV_PERFISEDIT_H
 #define NV_PERFISEDIT_H
 #include <SDL2/SDL.h>
+#include "text.h"
 
 // Sem opções abre a lista do Fluxo07. Adicionar abre diretamente o formulário.
 // Só o seletor de TV do Fluxo00 pede a lista vertical e o teclado de seis colunas.
@@ -35,6 +36,16 @@ void perfisedit_desenhar(Uint32 agora);
 // Foco da lista, para os testes.
 int  perfisedit_foco(void);
 
+// O que a fila do seletor desenha diferente da grade. T11 parte destes valores
+// para que nome, selos e foto não saltem em nenhum dos extremos da troca.
+typedef struct {
+  TxtEstilo estilo, estiloFoco;
+  unsigned cor, corFoco;
+  float limite;           // largura do nome na fila, sem descontar o selo
+  float progresso;        // 0 = fila, 1 = grade
+  float alfa, pin;        // opacidades do nome e do selo de PIN
+} PerfisFila;
+
 // T11 compartilha a única fileira de G-08 com o seletor durante a troca.
 // x é a borda esquerda do primeiro disco sem ampliação; y, o centro da fileira.
 typedef struct {
@@ -42,6 +53,7 @@ typedef struct {
   float fileira, titulo, selos;
   int reduzida;
   float y;
+  const PerfisFila *fila; // NULL: tudo no estilo da grade
 } PerfisGrade;
 int perfisedit_na_grade(void);
 void perfisedit_suspender_ponteiro_grade(int suspender);

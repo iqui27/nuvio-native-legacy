@@ -1025,7 +1025,47 @@ PerfisGrade perfisedit_grade(int n) {
     d = fminf(d, (util - (n - 1) * gap) / n);
   }
   float x = (NV_TELA_W - (n * d + (n - 1) * gap)) * 0.5f;
-  return (PerfisGrade){ x, d, gap, 1, 1, 1, 0, PEX_GRADE_FILA_Y };
+  return (PerfisGrade){ x, d, gap, 1, 1, 1, 0, PEX_GRADE_FILA_Y, NULL };
+}
+
+static float mistura(float a, float b, float q) { return a + (b - a) * q; }
+
+static float canal(unsigned a, unsigned b, int bits, float q) {
+  return mistura((a >> bits) & 255, (b >> bits) & 255, q) / 255;
+}
+
+// O nome vai do corpo, da cor e do centro da fila aos da grade. O selo de PIN
+// acompanha o nome até a coluna ficar só com ele.
+static void nomeEmTransito(const ContaPerfil *p, const PerfisFila *fila, TxtLinha grade, float limiteGrade,
+                           TxtEstilo estiloGrade, float opGrade, int focado, float cx, float y) {
+  float q = fila->progresso, alfa = focado ? 1 : fila->alfa;
+  int comPin = perfis_acesso_protegido(p);
+  float reserva = comPin ? perfis_ui_largura_pin() + NV_SP_IN_BADGE : 0, limite = fila->limite - reserva;
+  TxtEstilo estilo = focado ? fila->estiloFoco : fila->estilo;
+  unsigned cor = focado ? fila->corFoco : fila->cor;
+  TxtLinha nome = txt_linha_corta_bruta(estilo, p->nome, GFX_TOK_BYTES(cor), 255, limite);
+  float op = alfa * mistura(GFX_TOK_A(cor), opGrade, q);
+  reserva *= 1 - q;
+  float w = mistura(nome.w, grade.w, q), h = mistura(nome.h, grade.h, q);
+  float x = cx - (w + reserva) * 0.5f;
+  if (q <= 0) txt_desenhar_alpha(nome, x, y, op); // mesmo pixel do repouso
+  else if (txt_largura(estilo, p->nome) <= limite && txt_largura(estiloGrade, p->nome) <= limiteGrade) {
+    // Uma só rasterização, a maior, encolhe até a caixa do destino. Duas camadas
+    // engrossariam as bordas das letras.
+    TxtLinha branco = txt_linha_bruta(estilo, p->nome, 255, 255, 255, 255);
+    txt_desenhar_rect(branco, (GfxRect){ x, y, w, h }, canal(cor, NV_C_GLASS_FG, 24, q),
+                      canal(cor, NV_C_GLASS_FG, 16, q), canal(cor, NV_C_GLASS_FG, 8, q), op);
+  } else {
+    // Nome longo: cada corpo corta em outra letra. Os dois partem da mesma borda
+    // e do mesmo tamanho, então o começo coincide e só o final cede.
+    int corpoFila, corpoGrade;
+    txt_estilo_medidas(estilo, &corpoFila, NULL);
+    txt_estilo_medidas(estiloGrade, &corpoGrade, NULL);
+    float k = (float)corpoGrade / corpoFila, escala = mistura(1, k, q);
+    txt_desenhar_rect(grade, (GfxRect){ x, y, grade.w * escala / k, h }, 1, 1, 1, op * fminf(1, 2 * q));
+    txt_desenhar_rect(nome, (GfxRect){ x, y, nome.w * escala, h }, 1, 1, 1, op * fminf(1, 2 - 2 * q));
+  }
+  if (comPin) perfis_ui_selo_pin(x + w + NV_SP_IN_BADGE, y + h * 0.5f, 1, fila->pin);
 }
 
 static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
@@ -1043,7 +1083,8 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
     return;
   }
   if (n <= 0) return;
-  const PerfisGrade grade = transicao ? *transicao : perfisedit_grade(n);
+  const PerfisGrade repouso = perfisedit_grade(n), grade = transicao ? *transicao : repouso;
+  const PerfisFila *fila = grade.fila && grade.fila->progresso < 1 ? grade.fila : NULL;
   int gestaoTv = layout_tv_ativo() && n < CONTA_PERFIL_MAX && (ativa || transicao);
   if (grade.titulo > 0) {
     TxtLinha titulo = txt_linha_corta_bruta(PERFIS_TXT(DISPLAY), i18n("Gerenciar perfis"),
@@ -1077,10 +1118,15 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
         gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
                  GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
       } else if (foto) {
+        // A fila mostra o PNG recortado, sem o fundo opaco do card. O card entra
+        // por baixo na primeira metade e o recorte sai na segunda, sem piscar.
+        float baixo = fila ? a * fminf(1, 2 * fila->progresso) : a;
+        float cima = fila ? a * fminf(1, 2 - 2 * fila->progresso) : 0;
         gfx_tex_aspect_atual = aspecto;
         gfx_card_forcar_cover_atual = 1;
-        gfx_rect(av, foto, GFX_CARD, 0, 0, 0, raio / av.h, 0, 0, 0, a);
+        if (baixo > 0) gfx_rect(av, foto, GFX_CARD, 0, 0, 0, raio / av.h, 0, 0, 0, baixo);
         gfx_card_forcar_cover_atual = 0;
+        if (cima > 0) gfx_rect(av, foto, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), cima);
         gfx_tex_aspect_atual = 0;
       } else {
         disco(av, cr, cg, cb, p->nome, TXT_PAPEL_FLOW00_INITIAL, a);
@@ -1105,16 +1151,24 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
       TxtLinha k = txt_linha_bruta(PERFIS_TXT(MIN), i18n("Infantil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       float kw = k.w + 2 * NV_SP_FLOW00_CAPTION, kh = k.h + 2 * NV_SP_IN_BADGE;
       GfxRect c = { av.x + av.w - kw, py + raio * 0.53f, kw, kh };
-      perfis_ui_cor(c, NV_R_BADGE, NV_C_GLASS_BG, a * 0.8f);
-      perfis_ui_texto(k, c, a);
+      float q = fila ? fila->progresso : 1;
+      float op = !fila ? a : focado ? 1 : fila->alfa;
+      c = (GfxRect){ mistura(av.x + lado * 0.7f, c.x, q), mistura(av.y + lado * 0.75f, c.y, q),
+                     mistura(k.w + NV_SP_FLOW00_COMPACT, kw, q), mistura(32, kh, q) };
+      gfx_cor(c, NV_R_BADGE / c.h, canal(NV_C_GLASS_SOLID, NV_C_GLASS_BG, 24, q),
+              canal(NV_C_GLASS_SOLID, NV_C_GLASS_BG, 16, q), canal(NV_C_GLASS_SOLID, NV_C_GLASS_BG, 8, q),
+              op * mistura(1, 0.8f, q));
+      perfis_ui_texto(k, c, op);
     }
     TxtEstilo estilo = gestaoTv ? (focado ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L)
                                 : (anel > 0.5f ? TXT_PAPEL_ROW_FOCUS : TXT_PAPEL_ROW);
-    TxtLinha nome = txt_linha_corta_bruta(estilo, p->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
-                                         d + gap - NV_SP_IN_BADGE);
+    // Em T11 o corte do nome é o do destino. A coluna ainda está mudando.
+    float limite = (fila ? repouso.diametro + repouso.vao : d + gap) - NV_SP_IN_BADGE;
+    TxtLinha nome = txt_linha_corta_bruta(estilo, p->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
     float ny = py + d * 0.5f + (gestaoTv ? NV_SP_FLOW00_INSET : NV_SP_BLOCKS);
     float op = gestaoTv ? (focado ? 1 : GFX_TOK_A(NV_C_GLASS_FG_88)) : 0.66f + 0.34f * anel;
-    txt_desenhar_alpha(nome, px - nome.w * 0.5f, ny, a * op);
+    if (fila) nomeEmTransito(p, fila, nome, limite, estilo, op, focado, px, ny);
+    else txt_desenhar_alpha(nome, px - nome.w * 0.5f, ny, a * op);
     if (ativa && !ponteiroGradeSuspenso && !desenhaAntigo && !gfx_transformado())
       ponteiro_alvo(av.x, av.y, av.w, ny + nome.h - av.y, focarLista, ativarLista, i, p->indice);
   }

@@ -3065,6 +3065,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   float largura = total * d + (total - 1) * gap;
   float x = (NV_TELA_W - largura) * 0.5f;
   if (transicao) {
+    float limiteNome = d + gap - NV_SP_IN_BADGE;
     // Interpolar entre layouts mantém a coluna de cada perfil alinhada à
     // sua legenda mesmo quando o tamanho escolhido não é o padrão.
     PerfisGrade destino = perfisedit_grade(m);
@@ -3074,8 +3075,10 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     // A fila do Fluxo00 repousa em outra base. Sem ela, y já é o centro de G-08.
     y = t11Lerp(y, destino.y - destino.diametro * 0.5f, pose.progresso);
     float repouso = fluxo00 ? t11Lerp(0.76f, 1, pose.progresso) : 1;
+    PerfisFila fila = { TXT_G30M, TXT_G30B, NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY,
+                        limiteNome, pose.progresso, pose.fileira, pose.extras };
     PerfisGrade grade = { x, d, gap, pose.fileira * repouso, pose.tituloGrade, pose.selos,
-                          gestao.reduzida, y + d * 0.5f };
+                          gestao.reduzida, y + d * 0.5f, fluxo00 ? &fila : NULL };
     perfisedit_desenhar_grade(&grade);
   }
 #ifdef NV_TOUCH_UI
@@ -3141,13 +3144,13 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       rotulo = i18n("Adicionar");
     TxtLinha nome = txt_linha_corta_bruta(estilo, rotulo, GFX_TOK_BYTES(cor), 255, limite - seloW);
     float ny = y + d + NV_SP_FLOW00_INSET + (1 - entra) * NV_MOTION_ENTER_DY;
-    // Em T11 a grade desenha o nome centrado na coluna, sem reservar o selo.
-    float nx = coluna - (nome.w + (transicao && p ? 0 : seloW)) * 0.5f;
+    float nx = coluna - (nome.w + seloW) * 0.5f;
+    // Em T11 a grade leva o nome e o selo da fila até o lugar deles.
     if (!transicao || !p) {
       float aNome = p ? GFX_TOK_A(NV_C_GLASS_FG_88) : GFX_TOK_A(NV_C_GLASS_FG_66);
       txt_desenhar_alpha(nome, nx, ny, op * (fluxo00 ? GFX_TOK_A(cor) : tv ? t11Lerp(aNome, 1, f) : 1));
     }
-    if (seloW > 0)
+    if (seloW > 0 && !transicao)
       perfis_ui_selo_pin(nx + nome.w + NV_SP_IN_BADGE, ny + nome.h * 0.5f, 1, op);
     float metaY = ny + nome.h + PS_NOME_GAP;
     if (!preparando && !p8Cena.entering && pinDe < 0 && !editor &&
