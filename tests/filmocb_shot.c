@@ -117,8 +117,11 @@ int main(int argc, char **argv) {
   key(SDLK_RIGHT); shot(argv[1], "conquistas-javi");
   key(SDLK_UP); assert(fcZona == 7); key(SDLK_UP); assert(fcZona == 0);
   key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_RIGHT);
+  // Filmografia (Todas) e Sobre, pela prancha inteira (CS-02, CS-05).
+  key(SDLK_UP); fcTrocarAba(1); fcZona = 2; fcCol = 0; filtro.papel = FM_P_TODOS; shot(argv[1], "filmografia");
+  fcTrocarAba(2); fcZona = 1; shot(argv[1], "sobre");
   // Filmografia por papel (CF-07/08/09).
-  key(SDLK_UP); fcTrocarAba(1); fcZona = 1; fcCol = 2;
+  fcTrocarAba(1); fcZona = 1; fcCol = 2;
   for (int p = FM_P_ATUA; p < FM_P_N; p++) printf("papel %d: %d\n", p, fcPapelN(&fixture, p));
   filtro.papel = FM_P_ATUA; shot(argv[1], "papel-atuacao");
   key(SDLK_DOWN); for (int i = 0; i < 12; i++) key(SDLK_DOWN);
