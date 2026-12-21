@@ -3313,10 +3313,10 @@ static int cbDeLinhas(CbDeLinha *l) {
       snprintf(l[n].val, sizeof l[n].val, "%s", (v)); snprintf(l[n].fonte, sizeof l[n].fonte, "%s", (f)); \
       l[n].canal = 0; n++; } } while (0)
   if (!ci) return 0;
-  if (serie) desc_data_extenso(extras_ficha_lancamento(), tmp, sizeof tmp);
-  else cbDataCurta(extras_ficha_lancamento(), tmp, sizeof tmp);   // CF-19: "5 de out. de 2017"
+  // CF-19 e CB-16 (20/12): data curta, "17 de fev. de 2022", na serie tambem.
+  cbDataCurta(extras_ficha_lancamento(), tmp, sizeof tmp);
   CB_DE_POE("Estreia", tmp, "TMDB");
-  if (serie) { desc_data_extenso(extras_agenda_data_ultimo(), tmp, sizeof tmp);
+  if (serie) { cbDataCurta(extras_agenda_data_ultimo(), tmp, sizeof tmp);
     CB_DE_POE("Episódio mais recente", tmp, "TMDB"); }
   if (serie) { const char *st = extras_ficha_status()[0] ? extras_ficha_status() : extras_agenda_status();
     const char *ch = desc_status_chave(st, serie);
