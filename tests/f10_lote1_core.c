@@ -520,6 +520,19 @@ static void test_convidar_companion_and_n04_expiry(void) {
   pedirCelularCalls = 0;
   keyPress(SDLK_RETURN);
   assert(pedirCelularCalls == 1);
+  // Back dismisses the QR alone. Staying in the room restores the invite seat.
+  stepFrames(25, 16);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(!f10.mostrarConvite && f10.camada == F10_CAM_SALA && f10.lobbyAberto);
+  assert(f10.focoSala.action_id == F10_ACT_CONVIDAR && sairCalls == 0);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SAIR && f10.focoPergunta == 0);
+  keyPress(SDLK_RETURN);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SALA && f10.focoSala.action_id == F10_ACT_CONVIDAR);
+  assert(sairCalls == 0 && encerrarCalls == 0);
   puts("PASS: test_convidar_companion_and_n04_expiry");
 }
 

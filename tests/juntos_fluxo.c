@@ -223,7 +223,12 @@ int main(void) {
   nFila = 0;
   zerar();   // later Android/auth fixtures start their own independent room
 #ifdef JUNTOS_TCL
-  fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;
+  // A sessão anterior encerrou o motor. Prepare uma sala nova antes de simular a falha local.
+  juntos_preparar("tt1", 0, 0, "Film", "", NULL, 0, 0);
+  assert(fase == JF_PREPARADO && temMotor);
+  assert(juntos_pediu_abrir(imdb, sizeof imdb, &season, &episode,
+                            title, sizeof title, poster, sizeof poster));
+  failedVideo = 1;
   juntos_passo(10004);
   assert(fase == JF_OCIOSO && !temMotor); // a failure of our own source still exits
 #endif
