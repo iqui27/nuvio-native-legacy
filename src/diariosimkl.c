@@ -72,13 +72,13 @@ static void idsDe(const char *o, const char *fo, char *imdb, size_t n, int *tmdb
   *tmdb = 0;
   if (!objetoRaiz(o, fo, "ids", &ii, &ifim)) return;
   js_texto(ii, ifim, "imdb", imdb, n);
-  *tmdb = js_int(ii, ifim, "tmdb", 0);
+  *tmdb = (int)js_num(ii, ifim, "tmdb", 0);
 }
 
 static void nomeDe(const char *o, const char *fo, const char *imdb, char tipo) {
   char t[160];
   if (imdb[0] && js_texto_raiz_em(o, fo, "title", t, sizeof t) && t[0])
-    diario_nome_definir_tipo(imdb, tipo, t, js_int(o, fo, "year", 0), NULL);
+    diario_nome_definir_tipo(imdb, tipo, t, (int)js_num(o, fo, "year", 0), NULL);
 }
 
 static int objetoJsonValido(const char *json, const char **iniOut, const char **fimOut) {
@@ -163,7 +163,7 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
           if (s >= svf || *s != '{') break;
           sf = js_fim(s);
           if (!sf || sf <= s || sf > svf) break;
-          t = js_int(s, sf, "number", 0);
+          t = (int)js_num(s, sf, "number", 0);
           if (valorRaiz(s, sf, "episodes", &ev, &evf) && *ev == '[' && evf && evf <= sf) {
             for (ep = ev + 1; ep < evf && *n < max; ) {
               const char *ef;
