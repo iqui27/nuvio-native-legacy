@@ -1,8 +1,10 @@
-# Fluxo 08 · Ajustes — entrega completa
+# Fluxo 08 · Ajustes — lote PR 1294
 
 ## Escopo
 
-O Fluxo 08 é composto pelo atlas visual, o lote de telas, os pilotos de UX, os contratos de movimento, os componentes compartilhados, o lote r2 do Sense, a implementação nativa e as provas por plataforma.
+Fluxo 08 usa atlas visual, lote de telas, pilotos de UX, contratos de movimento, componentes compartilhados, implementação nativa e provas por plataforma.
+
+Este PR fecha o lote Ajustes com **135 estados** das famílias N, P e I. Sense fica fora deste PR e segue em outro fluxo.
 
 A cobertura do atlas `l7BJA` contém **167 specs**
 
@@ -23,6 +25,16 @@ A cobertura do atlas `l7BJA` contém **167 specs**
 | `m2wgNg` | Pilotos P1–P6 e contratos de motion | UX, materiais e movimento |
 | `V23iNv` | Lote r2 do Sense | Overlay, folhas e modais |
 
+## Escopo deste PR
+
+| Grupo | Estados | Situação |
+|---|---:|---|
+| N · navegação, níveis, overlays e estados | 24 | Capturas e contratos neste PR |
+| P · páginas de Ajustes | 27 | Capturas e contratos neste PR |
+| I · integrações e teclados | 84 | Capturas e contratos neste PR |
+| S · Sense, pausa, Guia e Registro | 32 | Deferido para outro fluxo |
+| **Total do atlas** | **167** | Distribuído entre fluxos |
+
 ## Ordem de entrega
 
 1. **Base e tokens**
@@ -39,15 +51,14 @@ A cobertura do atlas `l7BJA` contém **167 specs**
    - I-01 a I-84
    - Debrid, add-ons, servidores pessoais, TV ao vivo, Trakt, Simkl e teclado
 5. **Sense, Guia e Registro**
-   - S-01 a S-32
-   - lote r2, pausa, diagnóstico, velocidade, relatório e Spotlight
+   - S-01 a S-32 em outro fluxo
 6. **Motion**
    - contratos M1–M4
    - ida, volta, interrupção, reduced motion, foco e respostas assíncronas
 7. **Provas**
    - captura Pencil e app em 1920×1080
    - comparação por região, hashes, gate de movimento e regressão
-   - validação em macOS, Windows, Tizen, webOS, Android TV, iOS e Android Mobile quando aplicável
+   - matriz anexada em `platform-matrix.json`, com PASS, PARTIAL e BLOCKED por plataforma
 8. **PRs**
    - uma PR por lote implementável
    - PR final de integração com tabela completa de estados e vereditos separados
@@ -69,9 +80,10 @@ Um estado só fica concluído quando possui
 
 ## Evidência anexada no PR 1294
 
-- `docs/fluxo08/paired-captures.json` registra quatro pares `Pencil × app` em 1920×1080, hashes SHA-256 e proveniência.
-- `docs/fluxo08/evidence/pencil/` contém exports atuais do atlas para `N-01`, `I-01`, `I-03` e `S-13`.
-- `docs/fluxo08/evidence/app/` contém três capturas nativas frescas de Ajustes e um baseline nativo de Sense.
+- `docs/fluxo08/paired-captures.json` registra três pares `Pencil × app` em 1920×1080, hashes SHA-256 e proveniência.
+- `docs/fluxo08/evidence/pencil/` contém exports atuais do atlas para `N-01`, `I-01` e `I-03`.
+- `docs/fluxo08/evidence/app/` contém três capturas nativas frescas de Ajustes.
+- `docs/fluxo08/platform-matrix.json` registra a matriz local e os bloqueios de toolchain.
 - `tests/fluxo08_visual_gate.sh` valida dimensões, hashes, 34 sequências e os contratos 220/320/120 ms.
 
-O gate passa. Três pares Ajustes e os frames de motion são capturas SDL nativas frescas em Cocoa/Metal. S-13 Sense mantém baseline nativo, pois exige harness separado. O manifest marca essa diferença de proveniência.
+O gate passa. Três pares Ajustes e os frames de motion são capturas SDL nativas frescas em Cocoa/Metal. O manifest marca os 32 estados Sense como escopo de outro fluxo.

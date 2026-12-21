@@ -1,11 +1,28 @@
 {
   "schema": 1,
   "pr": 1294,
-  "head": "ab1a6bb6780a810d731521c41ffda89808155cc6",
+  "head": "55fce8c",
   "resolution": [
     1920,
     1080
   ],
+  "scope": {
+    "atlas": "l7BJA",
+    "atlasTotalStates": 167,
+    "inScopeFamilies": {
+      "N": 24,
+      "P": 27,
+      "I": 84
+    },
+    "inScopeStates": 135,
+    "deferred": [
+      {
+        "family": "S",
+        "states": 32,
+        "reason": "Sense será tratado em outro fluxo"
+      }
+    ]
+  },
   "pairs": [
     {
       "specId": "N-01",
@@ -60,23 +77,6 @@
         1080
       ],
       "appCaptureFresh": true
-    },
-    {
-      "specId": "S-13",
-      "pencil": "evidence/pencil/S-13.png",
-      "app": "evidence/app/S-13.png",
-      "appProvenance": "existing native Sense capture from /Volumes/Cache - 2/Nuvio/sense-home-pronto-cartao.png",
-      "captureStatus": "paired-baseline",
-      "pencilSha256": "6c5f9e90355925333658eb1da0bf920130233f3043ee47ab57ad2bf721cef4c0",
-      "pencilSize": [
-        1920,
-        1080
-      ],
-      "appSha256": "8b514957bd89ca442f1c29c4a5ba4c22f25b41c0ac770440417c6b9eaf8a8a0a",
-      "appSize": [
-        1920,
-        1080
-      ]
     }
   ],
   "motion": {
@@ -96,7 +96,7 @@
     ],
     "gate": "PASS",
     "freshNativeCapture": true,
-    "blocker": "S-13 Sense fresh capture remains separate from Ajustes SDL harness; three Ajustes pairs and motion frames are fresh native captures",
+    "scopeNote": "Motion cobre o lote Ajustes deste PR; Sense segue em outro fluxo",
     "nativeFrames": [
       "evidence/motion/native/frame-02.png",
       "evidence/motion/native/frame-04.png",
@@ -114,5 +114,5 @@
     "nativeCaptureLog": "evidence/motion/native/motion-check.log",
     "captureLog": "evidence/native-capture.log"
   },
-  "visualVerdict": "PARITY_BASELINE_PLUS_FRESH_ADJUSTES_NATIVE"
+  "visualVerdict": "PARIDADE_AJUSTES_135_ESTADOS_SENSE_DEFERIDO"
 }

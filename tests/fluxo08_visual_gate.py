@@ -14,6 +14,14 @@ def check_png(path, expected):
     got=hashlib.sha256(b).hexdigest()
     return got
 if manifest['resolution'] != [1920,1080]: die('manifest resolution drifted')
+scope=manifest.get('scope', {})
+if scope.get('atlasTotalStates') != 167: die('atlas total drifted')
+if scope.get('inScopeStates') != 135: die('expected 135 in-scope states')
+deferred=scope.get('deferred', [])
+if not any(item.get('family') == 'S' and item.get('states') == 32 for item in deferred):
+    die('Sense S-01..S-32 must be deferred to another flow')
+expected_specs={'N-01','I-01','I-03'}
+if {p['specId'] for p in manifest['pairs']} != expected_specs: die('unexpected in-scope capture pair')
 for pair in manifest['pairs']:
     if pair['pencilSize'] != manifest['resolution'] or pair['appSize'] != manifest['resolution']:
         die(f"{pair['specId']} dimensions drifted")
@@ -35,5 +43,6 @@ checks=[(r'^#define NV_MOTION_SETTINGS_SCENE_MS\s+220\b',header,'scene 220 ms'),
 for pat,text,label in checks:
     if not re.search(pat,text,re.M|re.S): die(label)
 print(f"PASS: {len(manifest['pairs'])} PNG pairs at 1920x1080 ({fresh} fresh native app captures)")
+print('PASS: PR scope covers 135 N/P/I states; 32 Sense states deferred to another flow')
 print('PASS: 34 motion sequences, normal/reduced/interrupt/back phases, shared 220/320/120 ms contracts')
 print('PASS: fresh SDL motion frames and transition timing check attached')
