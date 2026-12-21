@@ -437,6 +437,9 @@ static struct {
   NvPerfilSessao sessao;
   char conta[96];
 } consentGrupo;
+// O roteador observa as teclas desde a tela de origem. Cada ação social
+// acompanha apenas as que recebeu pressionadas ou que começaram nela.
+static OkGesto okEntradaSocial, okAcaoSocial;
 // O nivel na ultima reconstrucao, e 1 enquanto a pessoa reabriu a pergunta.
 #if SP_V2
 static int alcEstado = -2, escolhendoAlcance;
@@ -2513,8 +2516,12 @@ int spainel_consentir_grupo(void) {
   int aparecer = recomenda_aparecer(), alcance = recomenda_alcance();
   if (aparecer < REC_APARECER_NAO_PERGUNTADO || aparecer > REC_APARECER_SIM ||
       alcance < REC_ALCANCE_NAO_PERGUNTADO || alcance > REC_ALCANCE_AMIGOS2) return -1;
-  if (aparecer != REC_APARECER_NAO_PERGUNTADO && alcance != REC_ALCANCE_NAO_PERGUNTADO) return 1;
-  if (aberto) return -1;
+  int decidido = aparecer != REC_APARECER_NAO_PERGUNTADO && alcance != REC_ALCANCE_NAO_PERGUNTADO;
+  if (!decidido && aberto) return -1;
+  // Com as permissões salvas, Grupo abre direto em Iniciar. O OK que trouxe
+  // a pessoa de Juntos ou Salvos só poderá votar depois da própria soltura.
+  okAcaoSocial = okEntradaSocial;
+  if (decidido) return 1;
   consentGrupo.ativo = 1;
   consentGrupo.sessao = nv_perfil_sessao_ler();
   snprintf(consentGrupo.conta, sizeof consentGrupo.conta, "%s", recomenda_meu_id());
@@ -3989,17 +3996,14 @@ static int focoEmConsentimento(void) {
          (tipo >= SPS_ALC_0 && tipo <= SPS_ALC_2) || tipo == SPS_ALC_OK;
 }
 
-// O primeiro filtro vê inclusive o OK que abriu a pergunta em Juntos.
-// O segundo só começa na própria pergunta, inclusive na entrega direta.
-// Uma tecla de outra tela permanece livre para os gestos longos de lá.
-static OkGesto okEntradaSocial, okRespostaSocial;
-
+// Fora da pergunta e da passagem para Grupo, o OK de outras telas
+// continua chegando inteiro aos respectivos gestos longos.
 int spainel_gesto(const SDL_Event *e) {
   if (!e) return 0;
   int retido = okgesto_filtrar(&okEntradaSocial, e, 0, 0);
-  int resposta = okgesto_filtrar(&okRespostaSocial, e, -1, 0);
+  int acao = okgesto_filtrar(&okAcaoSocial, e, -1, 0);
   if (okgesto_perdeu_foco(e) && focoEmConsentimento()) okBloqAteSoltar = 0;
-  return e->type == SDL_KEYDOWN && (resposta || (retido && focoEmConsentimento()));
+  return e->type == SDL_KEYDOWN && (acao || (retido && focoEmConsentimento()));
 }
 
 void spainel_evento(const SDL_Event *e) {
@@ -4019,7 +4023,7 @@ void spainel_evento(const SDL_Event *e) {
   if (pop) { popEvento(e); return; }
   if (maisAberto) { maisEvento(e); return; }
   if (e->type == SDL_KEYDOWN &&
-      okgesto_filtrar(&okRespostaSocial, e, focoEmConsentimento() ? 0 : -1, 0)) return;
+      okgesto_filtrar(&okAcaoSocial, e, focoEmConsentimento() ? 0 : -1, 0)) return;
   // A SOLTURA DO OK numa linha de Salvos: curto abre o titulo, longo abre o
   // menu (se spainel_atualizar ainda nao o abriu no limiar — um quadro lento
   // ou um teste sem quadro). Soltura sem o KEYDOWN daqui nao e clique: e o OK

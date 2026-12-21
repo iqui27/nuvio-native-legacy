@@ -1220,6 +1220,82 @@ static void hd_t4(void) {
   hd_simular_cofre(1);
 }
 
+// A mesma primeira pergunta chega por TELA_PERFIL antes de entrar no
+// Diário. Inspecione o Hub por si só: a camada da Ilha descartaria a
+// lista de alvos da página e poderia esconder uma segunda placa de foco.
+static int hd_t4_hub_placa(int porta, int coberto) {
+  f07v_begin(hd_tela, hd_agora);
+  perfil_desenhar(hd_agora);
+  ponteiro_desenhar();
+  const int x = 196 + porta * 438, y = 885;  // trecho livre de texto, ícone e capas
+  if (coberto) assert(ponteiro_teste_lista(NULL) == 0);
+  else assert(ponteiro_teste_hit(x, y) >= 0);
+  unsigned char rgb[4];
+  glBindFramebuffer(GL_FRAMEBUFFER, hd_tela.fbo);
+  glReadPixels(x, SHOT_H - y - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgb);
+  assert(glGetError() == GL_NO_ERROR);
+  return rgb[0] + rgb[1] + rgb[2];
+}
+
+static int hd_t4_hub_quadro(int porta, int delta, const char *fase, int ms, int coberto, int guarda) {
+  const char *origem = porta ? "porta:jornadas" : HD_PORTA;
+  hd_avancar(delta);
+  hd_desenhar("D-12 sobre o Perfil");
+  assert(!diarioui_aberto() && !perfil_t01_visivel() && !strcmp(hd_foco(), origem));
+  assert(ilha_modal_visivel() == coberto);
+  assert(ilha_modal_teste_foco() == (guarda ? 0 : -1));
+  if (!porta && fase && hd_marcos) {
+    char nome[96];
+    snprintf(nome, sizeof nome, "prova-t4-hub-%s-%s-%03d.png",
+             hd_reduzido ? "reduzido" : "normal", fase, ms);
+    f07v_save(hd_tela, hd_saida, hd_vidro, nome,
+              guarda ? "ilha:guardar" : coberto ? "sem alvo" : origem, ms);
+  }
+  return hd_t4_hub_placa(porta, coberto);
+}
+
+static void hd_t4_hub(int porta) {
+  int m = hd_t4_marco(), fecho = hd_reduzido ? 120 : 180;
+  ilha_abrir_sessao();
+  hd_reiniciar();
+  diario_nuvem_definir_local(0, DIARIO_NUVEM_NAO_PERGUNTADO);
+  assert(sessao_logada() && diario_n(0) == 42 && !diarionuvem_ligado());
+  diarionuvem_perguntar_se_preciso();
+  // Sem servidor configurado, a build de captura não agenda o aviso.
+  // Use a mesma pergunta de produção, sem criar uma sessão de rede.
+  if (!diarionuvem_disponivel()) diarionuvem_mostrar_pergunta();
+  assert(ilha_tem("diario-cofre"));
+  if (porta) hd_tecla(SDLK_RIGHT);
+  for (int i = 0; i < 16; i++) {
+    hd_avancar(50);
+    hd_desenhar("Pílula sobre o Hub");
+  }
+  assert(ilha_mostrou("diario-cofre") && !strcmp(ilha_aviso_vez(), "diario-cofre"));
+  ponteiro_teste_toque(1);
+  int ativa = hd_t4_hub_quadro(porta, 0, NULL, 0, 0, 0);
+  assert(ilha_aviso_abrir());
+  int apagada = hd_t4_hub_quadro(porta, 0, NULL, 0, 1, 0);
+  assert(ativa > apagada + 24);
+  assert(hd_t4_hub_quadro(porta, m - 1, NULL, m - 1, 1, 0) == apagada);
+  assert(hd_t4_hub_quadro(porta, 1, "guardar", m, 1, 1) == apagada);
+  SDL_Event back = { .type = SDL_KEYDOWN };
+  back.key.keysym.sym = SDLK_ESCAPE;
+  back.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+  assert(ilha_evento(&back));
+  assert(hd_t4_hub_quadro(porta, 0, NULL, 0, 1, 0) == apagada);
+  hd_t4_resposta(2);
+  // O roteador já pode enviar teclas ao Perfil com a Ilha em recolhimento.
+  hd_tecla(SDLK_RIGHT);
+  hd_tecla(SDLK_RETURN);
+  assert(hd_t4_hub_quadro(porta, fecho - 1, "saida", fecho - 1, 1, 0) == apagada);
+  assert(hd_t4_hub_quadro(porta, 1, "volta", fecho, 0, 0) == ativa);
+  hd_tecla(SDLK_RIGHT);
+  assert(!strcmp(hd_foco(), porta ? "porta:travas" : "porta:jornadas"));
+  ponteiro_teste_toque(0);
+  diario_nuvem_definir_local(0, DIARIO_NUVEM_NAO_PERGUNTADO);
+  ilha_abrir_sessao();
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2 && argv[1][0] == '/');
   hd_saida = argv[1];
@@ -1260,6 +1336,8 @@ int main(int argc, char **argv) {
     for (hd_reduzido = 0; hd_reduzido <= 1; hd_reduzido++) {
       f07v_mode(hd_vidro, "en", hd_reduzido);
       hd_teste_quatro_portas();
+      hd_t4_hub(0);
+      if (hd_vidro && !hd_reduzido) hd_t4_hub(1);
     }
   }
   diarioui_fechar();

@@ -5,6 +5,8 @@
 #include "juntosui.h"
 #include "juntosui_priv.h"
 #include "juntos.h"
+#include "grupoui.h"
+#include "nvbackend.h"
 #include "ilha.h"
 #include "socialvis.h"
 #include "../src/recomenda.c"
@@ -124,7 +126,8 @@ static void foco_codigo(int pos) {
 
 static void evento_grupo(const SDL_Event *evento) {
   if (spainel_gesto(evento)) return;
-  if (juntosui_aberta()) juntosui_evento_sdl(evento);
+  if (grupoui_aberta()) grupoui_evento_sdl(evento);
+  else if (juntosui_aberta()) juntosui_evento_sdl(evento);
   else if (spainel_aberto()) spainel_evento(evento);
 }
 
@@ -176,7 +179,32 @@ static void soltar_ok_grupo(int perdeuFoco) {
   if (perdeuFoco) soltar.type = SDL_APP_WILLENTERBACKGROUND;
   else soltar.key.keysym.scancode = SDL_SCANCODE_RETURN;
   assert(!spainel_gesto(&soltar));
-  if (spainel_aberto()) spainel_evento(&soltar);
+  if (grupoui_aberta()) grupoui_evento_sdl(&soltar);
+  else if (spainel_aberto()) spainel_evento(&soltar);
+}
+
+// Com a pilha local, Grupo começa em Iniciar. O mesmo KEYDOWN que abriu
+// a página não pode iniciar a votação, mesmo depois de assentada a tela.
+static void testar_inicio_votacao(int retido, int perdeuFoco) {
+  char url[2];
+  assert(!nv_rec_url_copiar(url, sizeof url));  // Sem POST de criação.
+  assert(!grupoui_aberta() && !juntosui_aberta() && !spainel_aberto());
+  grupoui_abrir();
+  instante += (Uint32)GRUPOUI_ABRIR_MS;
+  grupoui_atualizar(GRUPOUI_ABRIR_MS / 1000.f, instante);
+  assert(grupoui_aberta() && grupo_motor()->nPilha > 0);
+  assert(grupoui_fase_atual() == GR_MONTANDO);
+  SDL_Event ok = ok_fisico();
+  if (retido) {
+    evento_grupo(&ok);
+    assert(grupoui_fase_atual() == GR_MONTANDO);
+    soltar_ok_grupo(perdeuFoco);
+  }
+  evento_grupo(&ok);
+  assert(grupoui_fase_atual() == GR_VOTANDO);
+  ok.type = SDL_KEYUP;
+  evento_grupo(&ok);
+  grupoui_teste_esquecer();
 }
 
 static void escolher_grupo(Fluxo00Shot s, int mouse, int alvo) {
@@ -190,7 +218,7 @@ static void escolher_grupo(Fluxo00Shot s, int mouse, int alvo) {
     return;  // A tecla de Juntos continua presa até a primeira pergunta.
   }
   spainel_evento(&ok);
-  soltar_ok_grupo(0);
+  if (alvo != 3) soltar_ok_grupo(0);  // Concluir continua retido em Grupo.
 }
 
 static void testar_consentimento_grupo(Fluxo00Shot s, int mouse) {
@@ -240,6 +268,7 @@ static void testar_consentimento_grupo(Fluxo00Shot s, int mouse) {
     } else {
       assert(recomenda_aparecer() == REC_APARECER_NAO);
       assert(recomenda_alcance() == REC_ALCANCE_NINGUEM);
+      testar_inicio_votacao(!mouse, 0);
     }
     avancar_amigos();
     juntosui_voltar_grupo();
@@ -380,8 +409,11 @@ int main(int argc, char **argv) {
     foco_amigos("encontrar");
     tecla_amigos(SDLK_UP);
     foco_amigos("grupo_escolher");
-    tecla_amigos(SDLK_RETURN);
+    SDL_Event abrir = ok_fisico();
+    evento_grupo(&abrir);
     assert(!spainel_aberto() && spainel_pediu_grupo() && !spainel_pediu_grupo());
+    assert(spainel_consentir_grupo() == 1);
+    testar_inicio_votacao(1, 0);
     spainel_voltar_grupo();
     avancar_amigos();
     foco_amigos("grupo_escolher");
@@ -397,9 +429,11 @@ int main(int argc, char **argv) {
     foco_codigo(6);
     tecla_amigos(SDLK_DOWN);
     capturar_amigos(s, argv[1], vidro, 37);
-    tecla_amigos(SDLK_RETURN);
+    if (!vidro) ponteiro_teste_relogio(relogio_grupo);
+    escolher_grupo(s, !vidro, 7);
     assert(!juntosui_aberta() && juntosui_pediu_escolher_grupo() && !juntosui_pediu_escolher_grupo());
     assert(spainel_consentir_grupo() == 1);
+    testar_inicio_votacao(vidro, 1);
     juntosui_voltar_grupo();
     foco_codigo(7);
     testar_consentimento_grupo(s, !vidro);

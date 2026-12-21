@@ -70,6 +70,9 @@ main = Path('src/main.c').read_text()
 window = main[main.index('if (e.type == SDL_WINDOWEVENT) {'):]
 assert window.index('app_evento(&e);') < window.index('ponteiro_evento(&e, app_evento);')
 assert re.search(r'if \(okgesto_perdeu_foco\(&e\)\)\s+app_evento\(&e\);', window)
+assert re.search(r'else\s+ilha_ciclo_evento\(&e\);', window)
+despacho = app[app.index('void app_evento('):]
+assert despacho.index('ilha_ciclo_evento(e);') < despacho.index('if (companionui_gesto(e))')
 foco = funcao('src/okgesto.h', 'static inline int okgesto_perdeu_foco(')
 for evento in ('SDL_WINDOWEVENT_FOCUS_LOST', 'SDL_WINDOWEVENT_HIDDEN', 'SDL_WINDOWEVENT_MINIMIZED'):
     assert evento in foco

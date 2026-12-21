@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "avatar_inicial.h"
 #include "layout.h"
 #include "avatar_store.h"
 
@@ -823,10 +824,7 @@ static void corAvatar(const char *hex, float *r, float *g, float *b) {
 // A INICIAL do nome, respeitando UTF-8: um nome comecado por acento tem dois
 // bytes, e cortar no primeiro desenha lixo.
 static void inicialDe(const char *nome, char *dst, size_t tam) {
-  if (tam < 3) { if (tam) dst[0] = 0; return; }
-  dst[0] = (nome && nome[0]) ? nome[0] : '?';
-  dst[1] = 0;
-  if (nome && (unsigned char)nome[0] >= 0xC0 && nome[1]) { dst[1] = nome[1]; dst[2] = 0; }
+  avatar_inicial_utf8(nome, dst, tam);
 }
 
 // Rodape: quem esta usando, e a porta para trocar. Desenha nas DUAS larguras —
@@ -843,7 +841,7 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   float cx = g->x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR * 0.5f, ec);
   float tx = g->x + NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f);
   float txMax = NV_MENU_W_ABERTO - (NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f)) - NV_MENU_PAD - MK(20.0f);
-  char ini[4];
+  char ini[5];
   GfxRect av;
 
   if (alpha <= 0.01f) return;
@@ -1003,7 +1001,7 @@ static void contaDesenhar(float a) {
                 "mt_perfil", 0.85f, 0.85f, 0.87f, a);
     } else {
       float cr, cg, cb;
-      char ini[4];
+      char ini[5];
       corAvatar(p->corHex, &cr, &cg, &cb);
       gfx_cor(av, 0.5f, cr, cg, cb, a);
       inicialDe(p->nome, ini, sizeof ini);

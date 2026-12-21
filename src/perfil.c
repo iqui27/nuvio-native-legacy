@@ -1,5 +1,6 @@
 // Fluxo 07 · Perfil (Lote 1: Hub do Perfil, Sobre você e Mapa de Descobertas)
 #include "menu.h"
+#include "ilha.h"
 #include "perfil.h"
 #include "diarioperfil.h"
 #include "catalogo.h"
@@ -48,7 +49,8 @@ __attribute__((weak)) int conquistas_aberto(void) { return 0; }
 
 __attribute__((weak)) int pessoas_abrir(void) { return 0; }
 #ifdef NV_PERFIL_TEST
-// O teste isolado do Hub não vincula as páginas sociais.
+// O teste isolado do Hub não vincula a Ilha nem as páginas sociais.
+__attribute__((weak)) int ilha_modal_visivel(void) { return 0; }
 __attribute__((weak)) void companionui_abrir_gerenciar_p5(void) { companionui_abrir_gerenciar(); }
 __attribute__((weak)) int companionui_lista_p5(void) { return 0; }
 __attribute__((weak)) void companionui_desenhar_lista_p5(Uint32 agora, float alfa, int reduzido) {
@@ -814,8 +816,19 @@ static void painelSuperficie(GfxRect r, float raioPx, float alpha) {
   }
 }
 
+// D-12 também pode nascer no Perfil. A seleção permanece por chave,
+// mas a Ilha é dona do foco e dos cliques até o último quadro da saída.
+static int hubComFoco(void) {
+  return !menu_aberto() && !ilha_modal_visivel();
+}
+
+static void alvoHub(float x, float y, float w, float h,
+                    PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  if (!ilha_modal_visivel()) ponteiro_alvo(x, y, w, h, focar, ativar, a, b);
+}
+
 static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
-  if (f <= 0.01f || menu_aberto()) return;
+  if (f <= 0.01f || !hubComFoco()) return;
   plrui_linha_foco(r, PF_DOOR_R, f * alpha);
   if (ajustes_vidro()) gfx_anel(r, PF_DOOR_R / r.h, 1.0f, 1, 1, 1, 0.12f * f * alpha);
 }
@@ -824,7 +837,7 @@ static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
                       int foco, float alpha) {
   float x = r.x;
   float a = alpha;
-  foco = foco && !menu_aberto();
+  foco = foco && hubComFoco();
   if (foco) {
     plrui_pilula_foco(r, a);
   } else if (!icone && ajustes_vidro()) {
@@ -1032,10 +1045,10 @@ static void desenharLinhaControles(float a, float segY) {
   int emSeg = (pagAtual == 0 && focoZ1 == Z1_SEG) ||
               (pagAtual == 1 && !mapaAberto && focoZ2 == Z2_SEG) ||
               (pagAtual == 1 && mapaAberto && emMapaSeg);
-  float ed = (emSeg && !menu_aberto()) ? 1.0f : 0.0f;
+  float ed = (emSeg && hubComFoco()) ? 1.0f : 0.0f;
 
   if (!mapaAberto) {
-    int emMes = !menu_aberto() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES));
+    int emMes = hubComFoco() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES));
     int noLim = mesNoLimite(mesSelAno, mesSelMes);
     const char *per = dados.periodo[0] ? dados.periodo : "...";
     float mx = PF_MES_X;
@@ -1057,9 +1070,9 @@ static void desenharLinhaControles(float a, float segY) {
     gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 18.0f, my + 18.0f, 20.0f, 20.0f },
               "pl_chevron-right", hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
 
-    ponteiro_alvo(mx, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, -1, 0);
-    if (!noLim) ponteiro_alvo(mx + totW - PF_MES_BTN, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, 1, 0);
-    else ponteiro_alvo(mx, my, totW, PF_MES_BTN, focoMesAlvo, NULL, 0, 0);
+    alvoHub(mx, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, -1, 0);
+    if (!noLim) alvoHub(mx + totW - PF_MES_BTN, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, 1, 0);
+    else alvoHub(mx, my, totW, PF_MES_BTN, focoMesAlvo, NULL, 0, 0);
   }
 
   // As áreas do ponteiro e as duas placas seguem os mesmos rótulos.
@@ -1091,7 +1104,7 @@ static void desenharLinhaControles(float a, float segY) {
     if (i == cursor) tinta = ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK;
     escreverTokBruta(papelBodyL(), i18n(tabs[i]), tinta, x + (cel[i] - larg[i]) * .5f,
                      segY + (PF_SEG_H - NV_R_PANEL) * .5f, cel[i], a);
-    ponteiro_alvo(x, segY, cel[i], PF_SEG_H, NULL, focoSegClick, i, 0);
+    alvoHub(x, segY, cel[i], PF_SEG_H, NULL, focoSegClick, i, 0);
     x += cel[i] + pad;
   }
 }
@@ -1262,7 +1275,7 @@ static void desenharAmigos(float a) {
     escreverTok(papelBodyL(), i18n("Nenhum amigo ainda"), NV_C_GLASS_FG, x - 32.0f, y + 4.0f, 300.0f, a);
     escreverTok(papelCap(), i18n("Indicações aparecem aqui"), NV_C_GLASS_FG_66, x - 32.0f, y + 34.0f, 300.0f, a);
     pillBotao(br, rot, "aj_user-plus", focoZ1 == Z1_COMP, a);
-    ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 1, 0);
+    alvoHub(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 1, 0);
     return;
   }
 
@@ -1296,7 +1309,7 @@ static void desenharAmigos(float a) {
     escreverTokBruta(papelCap(), l2, NV_C_GLASS_FG_66, cx, y + 34.0f, bx - cx - 16.0f, a);
 
     pillBotao(br, rot, NULL, focoZ1 == Z1_COMP, a);
-    ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 0, 0);
+    alvoHub(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 0, 0);
   }
 }
 
@@ -1395,7 +1408,7 @@ static void desenharMetricas(Uint32 agora, float a) {
 
 // H-11. A ação aparece inteira em M, independente do alfa da mensagem.
 static void desenharTentarT9(const char *rotulo, float a) {
-  int foco = focoZ1 == Z1_TENTAR && !menu_aberto();
+  int foco = focoZ1 == Z1_TENTAR && hubComFoco();
   float icone = NV_R_CONTAINER, vao = NV_SP_BUTTONS, pad = NV_R_PANEL;
   unsigned tinta = foco ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
                         : NV_C_GLASS_FG;
@@ -1414,7 +1427,7 @@ static void desenharTentarT9(const char *rotulo, float a) {
   gfx_icone((GfxRect){ x, r.y + (r.h - icone) * .5f, icone, icone },
             "aj_rotate-cw", GFX_TOK_RGB(tinta), a);
   txt_desenhar_alpha(l, x + icone + vao, r.y + (r.h - l.h) * .5f, a);
-  ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, clickTentar, 0, 0);
+  alvoHub(r.x, r.y, r.w, r.h, NULL, clickTentar, 0, 0);
 }
 
 static void desenharEstadoCentro(float a) {
@@ -1493,7 +1506,7 @@ static void desenharEstadoCentro(float a) {
     float bw = pillBotaoLargura(btn, "aj_rotate-ccw");
     GfxRect br = { x, y + 150.0f, bw, 56.0f };
     pillBotao(br, btn, "aj_rotate-ccw", focoZ1 == Z1_TENTAR, botaoA);
-    ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickTentar, 0, 0);
+    alvoHub(br.x, br.y, br.w, br.h, NULL, clickTentar, 0, 0);
   }
 }
 
@@ -1579,7 +1592,7 @@ static void desenharDestaques(Uint32 agora, float a) {
     const PerfilDestaque *h = &dados.destaques[i];
     float cx = PF_PAGE_X + (float)i * (PF_CARD_W + PF_CARD_GAP);
     GfxRect ar = { cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H };
-    int em = !menu_aberto() && focoZ1 == Z1_DEST && item == i;
+    int em = hubComFoco() && focoZ1 == Z1_DEST && item == i;
     const DestCache *dc = destResolver(i, h, (unsigned)(agora >> 8));
     const char *art = dc->art;
     {
@@ -1607,7 +1620,7 @@ static void desenharDestaques(Uint32 agora, float a) {
     escreverTokBruta(papelCap(), dc->meta, NV_C_GLASS_FG_66,
                      cx + 4.f, PF_DEST_Y + PF_CARD_ART_H + 40.f, PF_CARD_W - 8.f, a);
 
-    ponteiro_alvo(cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H + 74.0f, NULL, clickDestaque, i, 0);
+    alvoHub(cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H + 74.0f, NULL, clickDestaque, i, 0);
   }
 }
 
@@ -1795,7 +1808,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
   for (int idx = 0; idx < 4; idx++) {
     float x = PF_PAGE_X + (float)idx * (PF_DOOR_W + PF_DOOR_GAP);
     GfxRect dr = { x, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
-    int em = !menu_aberto() && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + idx);
+    int em = hubComFoco() && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + idx);
     float fm = doorFocoMola[idx];
     if (viajando) {
       if (idx != t01Porta) continue;
@@ -1811,7 +1824,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
     if (treme) gfx_transformar(0.0f, 0.0f, 1.0f, f07_shake_x(bloqMs / 1000.0f) * (NV_MOTION_SHAKE_PX / 18.0f), 0.0f);
 
     // T-01: a porta de origem e substituida pela superficie que cresce.
-    if (!menu_aberto() && !(emMorph && idx == t01Porta))
+    if (hubComFoco() && !(emMorph && idx == t01Porta))
       f07_hd_foco(dr, PF_DOOR_R, base * (em ? 1.f : fm));
     float a = detalheA;
 
@@ -1908,7 +1921,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
       escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_66, sx, sy, dr.x + dr.w - PF_DOOR_R - sx, a);
     }
     if (treme) gfx_sem_transformar();
-    if (!emMorph && !falha) ponteiro_alvo(dr.x, dr.y, dr.w, dr.h, NULL, clickPorta, idx, 0);
+    if (!emMorph && !falha) alvoHub(dr.x, dr.y, dr.w, dr.h, NULL, clickPorta, idx, 0);
   }
 }
 
@@ -1948,7 +1961,7 @@ static void desenharSobreHorarios(float a) {
   acento(&ar, &ag, &ab);
 
   painelSuperficie(r, 28.0f, a);
-  if (focoZ2 == Z2_HORA && !menu_aberto()) {
+  if (focoZ2 == Z2_HORA && hubComFoco()) {
     plrui_linha_foco(r, 28.0f, a);
     if (ajustes_vidro()) gfx_anel(r, 28.0f / r.h, 1.0f, 1, 1, 1, 0.12f * a);
   }
@@ -2157,7 +2170,7 @@ static void desenharSobreDireita(float a) {
     snprintf(leg, sizeof leg, i18n("%d décadas · %d países · %d idiomas"),
              mapaDados.decadas, mapaDados.paises, mapaDados.idiomas);
     escreverTokBruta(papelCap(), leg, NV_C_GLASS_FG_45, mr.x, mr.y + 236.0f, mr.w, a);
-    ponteiro_alvo(mr.x, mr.y, mr.w, mr.h, NULL, clickMapaAbrir, 0, 0);
+    alvoHub(mr.x, mr.y, mr.w, mr.h, NULL, clickMapaAbrir, 0, 0);
   }
 }
 
@@ -2177,7 +2190,7 @@ static void desenharMapaTelaCheia(float a) {
   for (k = 0; k < CQD_DECADAS; k++) {
     float cx = PF_PAGE_X + (float)k * (MP_DEC_SZ + 16.6f);
     GfxRect cr = { cx, MP_DEC_Y, MP_DEC_SZ, MP_DEC_SZ };
-    int em = (!emMapaSeg && mapaDecIdx == k);
+    int em = !emMapaSeg && mapaDecIdx == k && !ilha_modal_visivel();
     char anoS[16], qtdS[32];
     int q = mapaDados.decadaQtd[k];
     if (em) {
@@ -2200,7 +2213,7 @@ static void desenharMapaTelaCheia(float a) {
       if (fw < 8.0f) fw = 8.0f;
       corTok((GfxRect){ cr.x + 18.0f, cr.y + 114.0f, fw, 4.0f }, 0.5f, NV_C_GLASS_FG, a);
     }
-    ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, clickDecada, k, 0);
+    alvoHub(cr.x, cr.y, cr.w, cr.h, NULL, clickDecada, k, 0);
   }
 
   // Exemplos da decada em foco
@@ -2940,7 +2953,7 @@ void perfil_definir_sync_epoch(long long epoch) {
 void perfil_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok, voltar;
-  if (!aberto || !e) return;
+  if (!aberto || !e || ilha_modal_visivel()) return;
 
   // T-01 em curso (ida): Back reverte sem salto; antes do marco M o D-pad (1 evento, o
   // ultimo vence) fica na fila e roda ao cruzar M; depois de M o OK < 300 ms e descartado.
@@ -3119,7 +3132,7 @@ static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
 
   // O retrato é o mesmo nos dois sentidos. Em movimento reduzido, Back
   // devolve o foco imediatamente, inclusive ao reverter uma entrada.
-  if (t01.red && t01.dir < 0 && !menu_aberto())
+  if (t01.red && t01.dir < 0 && hubComFoco())
     f07_hd_foco((GfxRect){ x0, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H }, PF_DOOR_R, a);
   t01Hub(ms, a * hub);
   if (!t01.red && hub > 0.f) {
@@ -3209,7 +3222,9 @@ void perfil_atualizar(float dt, Uint32 agora) {
                   : anim_mola(entrada, 1.0f, dt, NV_MOTION_VEIL_K);
     tCena += dt;
     if (bloqIdx >= 0) { bloqMs += dt * 1000.0f; if (bloqMs >= 400.0f || red) bloqIdx = -1; }
+    int coberto = ilha_modal_visivel();
     for (int i = 0; i < 4; i++) {
+      if (coberto) { doorFocoMola[i] = 0.f; continue; }
       int foco = pagAtual == 0 && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + i);
       doorFocoMola[i] = anim_mola(doorFocoMola[i], foco ? 1.0f : 0.0f, dt,
                                   foco ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
@@ -3228,7 +3243,7 @@ void perfil_atualizar(float dt, Uint32 agora) {
     // O roteador processa a resposta antes deste timer. No empate nenhum
     // esqueleto entra, nem por um quadro. O alvo de Tentar nasce opaco em M.
     if (estado == PERFIL_ESTADO_CARREGANDO) t9.esqueleto = t9AlfaEsq(atualMs(agora));
-    if (t9.tecla && t9.dip.passou) {
+    if (t9.tecla && t9.dip.passou && !coberto) {
       SDL_Keycode k = t9.tecla;
       t9.tecla = 0;
       eventoVisaoGeral(k, k == SDLK_RETURN, 0);

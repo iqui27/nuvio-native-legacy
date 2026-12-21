@@ -356,6 +356,9 @@ float ilha_relogio_largura(void);
 // Salvos): a ilha continua medindo, mas nao se desenha. Vale um quadro.
 void ilha_coberta(int coberta);
 
+// Recebe os eventos da janela e do aplicativo antes dos atalhos da interface.
+void ilha_ciclo_evento(const SDL_Event *e);
+
 // A PILULA VIRA UM PAINEL (a Central de controle, central.h). Pedido POR
 // QUADRO, antes de ilha_desenhar: a propria ilha estica da pilula ate um
 // retangulo w x h ancorado no canto dela, na mesma mola e no mesmo material do

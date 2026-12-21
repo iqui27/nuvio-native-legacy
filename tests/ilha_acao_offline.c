@@ -542,6 +542,31 @@ static void perguntaCofre(int reduz) {
   ilha_evento(&e);
   quadros(1);
   CHECA(ilha_modal_aberto() && !respostaCofre, "D-12: cobertura invalida tecla e clique pendentes");
+
+  // O sistema pode parar de enviar quadros por mais que o prazo do aviso.
+  const Uint8 perda[] = {SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_HIDDEN,
+                         SDL_WINDOWEVENT_FOCUS_LOST, 0};
+  const Uint8 volta[] = {SDL_WINDOWEVENT_RESTORED, SDL_WINDOWEVENT_SHOWN,
+                         SDL_WINDOWEVENT_FOCUS_GAINED, 0};
+  for (int i = 0; i < 4; i++) {
+    e.type = SDL_KEYDOWN;
+    ilha_evento(&e);
+    SDL_Event ciclo = { .type = perda[i] ? SDL_WINDOWEVENT : SDL_APP_WILLENTERBACKGROUND };
+    ciclo.window.event = perda[i];
+    ilha_ciclo_evento(&ciclo);
+    if (cliqueGuardar) cliqueGuardar(0, 0);
+    msAgora += 16000;
+    if (i & 1) ilha_desenhar(msAgora);  // Também há sistemas que seguem desenhando.
+    ciclo.type = volta[i] ? SDL_WINDOWEVENT : SDL_APP_DIDENTERFOREGROUND;
+    ciclo.window.event = volta[i];
+    ilha_ciclo_evento(&ciclo);
+    quadros(1);
+    e.type = SDL_KEYUP;
+    ilha_evento(&e);
+    quadros(1);
+    CHECA(ilha_modal_aberto() && !respostaCofre && ilha_modal_teste_foco() == 0,
+          "D-12: retomar preserva o prazo e não confirma o OK da janela anterior");
+  }
   if (cliqueGuardar) cliqueGuardar(0, 0);
   quadros(1);
   CHECA(!ilha_modal_aberto() && respostaCofre == 1, "D-12: novo clique confirmado chega ao Cofre");

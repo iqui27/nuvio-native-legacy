@@ -203,21 +203,22 @@ typedef struct {
   int inicio, pausada;
 } PerguntaDiario;
 static PerguntaDiario d12;
+static int janelaSuspensa;
 
 static int perguntaDiario(void) {
   return modalAviso && modalM.cabecalho == 2 && layout_tv_ativo() && !telefoneui_ativo();
 }
 
 static int perguntaPronta(void) {
-  return !perguntaDiario() || (modalAberto && !coberta && !d12.pausada &&
+  return !perguntaDiario() || (modalAberto && !coberta && !janelaSuspensa && !d12.pausada &&
          !d12.inicio && !d12.folha.dir && d12.folha.v >= 1.0f);
 }
 
 static void passoPergunta(Uint32 delta, int reduz) {
   F07Folha *f = &d12.folha;
-  if (d12.inicio || d12.pausada) delta = 0;
-  d12.pausada = coberta;
-  if (coberta) modalOkFoco = -1;
+  if (d12.inicio || d12.pausada || janelaSuspensa) delta = 0;
+  d12.pausada = coberta || janelaSuspensa;
+  if (d12.pausada) modalOkFoco = -1;
   if (modalAberto) {
     d12.tempo += delta;
     if (modalM.prazoMs && d12.tempo >= modalM.prazoMs) ilha_modal_fechar(0);
@@ -691,6 +692,25 @@ static int cartaoDaVez(Uint32 agora) {
 }
 
 int ilha_cartao_na_tela(void) { return relogioQuer && cartaoVez >= 0; }
+
+void ilha_ciclo_evento(const SDL_Event *e) {
+  // Uma janela minimizada pode ficar sem quadros até a restauração.
+  // A perda já invalida o gesto. Na volta, descarte o tempo sem desenho.
+  if (okgesto_perdeu_foco(e)) {
+    ilha_ok_cancelar();
+    modalOkTecla = 0;
+    modalOkFoco = -1;
+    janelaSuspensa = 1;
+    d12.pausada = 1;
+  } else if (e->type == SDL_APP_DIDENTERFOREGROUND ||
+             (e->type == SDL_WINDOWEVENT &&
+              (e->window.event == SDL_WINDOWEVENT_RESTORED ||
+               e->window.event == SDL_WINDOWEVENT_SHOWN ||
+               e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED))) {
+    if (janelaSuspensa) d12.pausada = 1;
+    janelaSuspensa = 0;
+  }
+}
 
 void ilha_coberta(int c) {
   coberta = c;

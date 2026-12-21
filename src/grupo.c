@@ -1506,7 +1506,8 @@ void grupo_abrir_sessao(void) {
 
   /* Duas aberturas no mesmo segundo nao aceitam o mesmo codigo local. */
   s = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&C ^ (uint32_t)C.geracao;
-  unsigned codigo = misturar32(s ? s : 0x619482u) % 1000000u;
+  const uint32_t sementeLocal = 6395010u;
+  unsigned codigo = misturar32(s ? s : sementeLocal) % 1000000u;
   snprintf(cod, sizeof cod, "%06u", codigo);
   if (!strcmp(cod, C.motor.codigo))
     snprintf(cod, sizeof cod, "%06u", (codigo + 1u) % 1000000u);

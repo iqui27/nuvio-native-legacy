@@ -29,6 +29,10 @@
 #define NV_PERFIL_TEST
 #include "../src/perfil.c"
 
+static int gDiarioRetido;
+void diarioui_t01_reter(int reter) { gDiarioRetido = reter; }
+void gfx_mini_liberar(GfxMini *m) { *m = (GfxMini){0}; }
+
 static int gPerfilAtivo = 1, gSessao = 1, gTrakt = 1, gSimkl = 0, gInfantil = 0;
 static int gRecAtivo = 1, gRecN = 2, gRecNovas = 0;
 static ContaPerfil gPerfis[2] = { { .indice = 1, .nome = "Henrique" }, { .indice = 2, .nome = "Ana" } };
@@ -180,7 +184,13 @@ int main(void) {
   CHECK(f07_t9_esqueleto(201, 1, 0));
 
   perfil_teste_definir_agora_ms(1000u, 1765000000LL); // dez/2025
+  // Voltou à raiz antes do fim do morph. O trecho do Diário e sua
+  // textura temporária precisam ser liberados no reinício do Perfil.
+  t01Porta = 0;
+  t01Foto.fbo = 1;
+  gDiarioRetido = 1;
   perfil_abrir();
+  CHECK(!gDiarioRetido && !t01Foto.fbo);
   int serv = perfil_servico_atual();
   // Seleciona outubro (mes 10/2025) e dispara carga
   carregarMesSelecionado(2025, 10, 1);

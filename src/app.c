@@ -7044,6 +7044,7 @@ static int celebracaoCoberta(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  ilha_ciclo_evento(e);
   // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
   if ((e->type == SDL_WINDOWEVENT &&
        (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||

@@ -48,7 +48,7 @@ typedef struct {
 } AvStoreSlot;
 
 static AvStoreSlot slots[CONTA_PERFIL_MAX];
-static atomic_uint cacheGeracao = ATOMIC_VAR_INIT(1);
+static atomic_uint cacheGeracao = 1;
 #endif
 
 static const char *contaAtual(void) {

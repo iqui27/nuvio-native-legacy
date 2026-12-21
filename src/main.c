@@ -2274,6 +2274,8 @@ int main(int argc, char **argv) {
         // o mesmo predicado decide, antes do descarte dos avisos de janela.
         if (okgesto_perdeu_foco(&e))
           app_evento(&e);
+        else
+          ilha_ciclo_evento(&e);  // Os eventos de restauração terminam neste bloco.
 #ifdef NV_ANDROID
         // A recreated Android surface has no presented buffer yet; the first
         // bare frame on it must be swapped even when its hole is unchanged.
