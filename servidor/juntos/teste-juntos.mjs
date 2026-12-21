@@ -10,39 +10,56 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { setTimeout as dorme } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { assinar } from "./src/bilhete.js";
 
-const PORTA = 8700 + Math.floor(Math.random() * 90);
-const BASE = `http://127.0.0.1:${PORTA}`;
 const SEGREDO = "segredo-de-teste";
-let dev, estado, devLog = "";
-import * as fsMod from "node:fs";
-const require_fs = () => fsMod;
+let dev, estado, PORTA, BASE, devLog = "";
 
 before(async () => {
   estado = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "juntos-"));
-  dev = spawn(new URL("./node_modules/.bin/wrangler", import.meta.url).pathname,
-    ["dev", "--port", String(PORTA), "--ip", "127.0.0.1", "--var", `SALA_SEGREDO:${SEGREDO}`,
-     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--inspector-port", "0", "--persist-to", estado],
-    { cwd: new URL(".", import.meta.url).pathname, env: { ...process.env, WRANGLER_SEND_METRICS: "false",
-        WRANGLER_LOG_PATH: join(estado, "wrangler.log"), WRANGLER_LOG: "error" },
+  const envFile = join(estado, "teste.env");
+  writeFileSync(envFile, "");
+  dev = spawn(fileURLToPath(new URL("./node_modules/.bin/wrangler", import.meta.url)),
+    ["dev", "--local", "--port", "0", "--ip", "127.0.0.1", "--env-file", envFile,
+     "--var", `SALA_SEGREDO:${SEGREDO}`, "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1",
+     "--inspector-port", "0", "--persist-to", estado],
+    { cwd: new URL(".", import.meta.url), env: { ...process.env, WRANGLER_SEND_METRICS: "false",
+        WRANGLER_HIDE_BANNER: "true", CLOUDFLARE_CF_FETCH_ENABLED: "false",
+        WRANGLER_LOG_PATH: join(estado, "wrangler.log"), WRANGLER_LOG: "info" },
       stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  dev.stdout.on("data", (d) => { log += d; devLog += d; });
-  dev.stderr.on("data", (d) => { log += d; devLog += d; });
-  for (let i = 0; i < 120; i++) {
-    try { if ((await fetch(BASE + "/saude")).ok) return; } catch {}
+  let erro;
+  dev.once("error", (e) => { erro = e; });
+  dev.stdout.on("data", (d) => { devLog += d; });
+  dev.stderr.on("data", (d) => { devLog += d; });
+  // O sistema escolhe as portas. Só aceitar o serviço deste processo após /saude.
+  const limite = Date.now() + 120_000;
+  while (Date.now() < limite && dev.exitCode === null && dev.signalCode === null) {
+    if (erro) throw erro;
+    const pronto = devLog.match(/Ready on http:\/\/127\.0\.0\.1:(\d+)(?:\s|\x1b)/);
+    if (pronto) {
+      PORTA = Number(pronto[1]);
+      BASE = `http://127.0.0.1:${PORTA}`;
+      try {
+        const resposta = await fetch(BASE + "/saude", { signal: AbortSignal.timeout(2000) });
+        if (resposta.ok && dev.exitCode === null && dev.signalCode === null) return;
+      } catch { /* o Worker ainda está iniciando */ }
+    }
     await dorme(250);
   }
-  throw new Error("wrangler dev nao subiu:\n" + log.slice(-2000));
+  throw erro || new Error("wrangler dev nao subiu:\n" + devLog.slice(-2000));
 });
-after(() => { if (process.env.JUNTOS_LOG) require_fs().writeFileSync(process.env.JUNTOS_LOG, devLog); dev?.kill("SIGINT"); try { rmSync(estado, { recursive: true, force: true }); } catch {} });
+after(() => {
+  if (process.env.JUNTOS_LOG) writeFileSync(process.env.JUNTOS_LOG, devLog);
+  dev?.kill("SIGINT");
+  if (estado) rmSync(estado, { recursive: true, force: true, maxRetries: 3 });
+});
 
-const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const novaSala = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let nn = 0;
 const bilhete = (sala, pessoa, papel, extra = {}) => assinar(SEGREDO,
