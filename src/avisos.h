@@ -81,6 +81,7 @@ const char *avisos_pediu_abrir(void);
 // aba Amigos, onde cada pedido tem Aceitar e Recusar).
 enum { AVISOS_NADA = 0, AVISOS_ABRIR_SALVOS, AVISOS_ABRIR_ATUALIZACAO, AVISOS_ABRIR_AMIGOS };
 int  avisos_pediu(void);
+int  avisos_pediu_espiar(void);   // le a intencao sem consumir
 
 // ENVIO MANUAL DO REGISTRO DESTA SESSAO, pela linha "Enviar registro" dos
 // Ajustes. Mesmo destino e mesmo teto (200 KB) do cartao de crash; o estado

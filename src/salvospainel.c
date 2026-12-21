@@ -125,7 +125,7 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 #define SP_LINHA_PADX   22.0f
 #define SP_LINHA_INT_X (SP_LINHA_X + SP_LINHA_PADX)
 #define SP_LINHA_INT_W (SP_LINHA_W - SP_LINHA_PADX * 2.0f)
-#define SP_LINHA_RAIO   16.0f   /* vgCDw: raio 16 */
+#define SP_LINHA_RAIO   20.0f   /* v2: $r-tile 20 */
 // Keep the summary and title below the top tab row.
 // D1 DA PRANCHA (VdQGs; dono, 14/12/2026): kicker e titulo no topo, as abas
 // em icones NA MESMA LINHA do titulo, alinhadas a direita.
@@ -174,23 +174,24 @@ static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float 
 #define SP_POSTER_W     64.0f   // vgCDw: 64x96
 #define SP_POSTER_H     96.0f
 #define SP_LINHA_PADY   10.0f   // vgCDw: linha de 116
-/* atualizacao 15/12 §1 D2-01 (FIqiM kxpEt): linha 696 x 104, padding 10/14,
-   poster 56 x 84 r10, texto em x local 86, 8 entre linhas. Constantes
-   proprias: SP_POSTER_W/SP_BARRA_W seguem servindo os outros layouts. */
-#define SV_LINHA_H     104.0f
-#define SV_PAD_V        10.0f
-#define SV_PAD_H        14.0f
-#define SV_POSTER_W     56.0f
-#define SV_POSTER_H     84.0f
-#define SV_TEXTO_X      86.0f
+/* Piloto v2 (DXgyV/dL87H, coesao solido+vidro): linha 696 x 124, padding
+   14/16, poster 64 x 96 r12 ($r-compact), texto em x local 98 (16+64+18),
+   passo 144 (124 + 20 de ar, o gap do pai vertical da prancha). */
+#define SV_LINHA_H     124.0f
+#define SV_PAD_V        14.0f
+#define SV_PAD_H        16.0f
+#define SV_POSTER_W     64.0f
+#define SV_POSTER_H     96.0f
+#define SV_TEXTO_X      98.0f
 #define SV_BARRA_W     200.0f
 #define SV_BARRA_H       6.0f
 #define SV_SEC_H1       25.0f   /* "Continuar · 2" 16/500 + 8 ate a linha */
 #define SV_SEC_H        43.0f   /* + 18 de ar acima nas seguintes */
 #define SP_LINHA_SALVO SV_LINHA_H
-// As linhas se encostam, como no mockup: so uma tem superficie (a focada), e
-// o recuo de 18 de cada uma ja e o ar entre os textos.
-#define SP_PASSO       (SP_LINHA_SALVO + 8.0f)    /* FIqiM: 8 entre linhas */
+// O passo e linha + 20 de ar: o gap do pai vertical da prancha v2
+// (DXgyV/dL87H). Em repouso as linhas nao tem superficie; o ar entre os
+// textos sai do respiro 14/16 de cada uma.
+#define SP_PASSO       (SP_LINHA_SALVO + 20.0f)   /* v2: 20 de ar entre linhas */
 // ROTULO DE SECAO ("Hoje", "Continuar"): 22 bold em branco, 10 px ate um fio
 // de 1 px a 8 % de borda a borda da LINHA, e 6 px ate a primeira linha. Acima,
 // 6 px na primeira secao da lista e 22 nas outras (.sec do mockup, margem 6 e
@@ -1984,6 +1985,15 @@ static const char *abasArquivo(void) {
   snprintf(nome, sizeof nome, "salvos-abas-p%d.txt", p > 0 ? p : 1);
   return nome;
 }
+/* D1-01 (rodada 21): a abertura e na ULTIMA aba usada, nao na primeira da
+   faixa. Gravada na mesma folha das abas, por perfil; -1 = nunca usada. */
+static int abaUltima = -1;
+// Avisos so marca lido quem foi VISTO: a troca para fora da aba (e o fechar)
+// exigem ao menos um quadro renderizado com ela ativa. Aberturas com destino
+// (atalho de amigos do titulo, ir_aba) passam pela aba lembrada sem nenhum
+// quadro — sem este portao, a passagem marcava tudo como lido sem mostrar,
+// e a ilha derrubava o cartao de estreia ainda nao lida.
+static int avisosVisto;
 static void abasPadrao(void) {
   static const int PADRAO[SP_ABA_N] = {
     SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA, SP_ABA_SENSE
@@ -2001,6 +2011,7 @@ static void abasCarregar(void) {
   if (p == abaPerfil) return;
   abaPerfil = p;
   abasPadrao();
+  abaUltima = -1;   /* D1-01: a ultima aba e do perfil, nunca atravessa troca */
   b = dados_ler(abasArquivo());
   if (!b) return;
   for (linha = b; linha && *linha; linha = prox) {
@@ -2008,6 +2019,10 @@ static void abasCarregar(void) {
     int id, on;
     prox = fim ? fim + 1 : NULL;
     if (fim) *fim = 0;
+    if (sscanf(linha, "ultima\t%d", &id) == 1) {
+      if (id >= 0 && id < SP_ABA_N) abaUltima = id;
+      continue;
+    }
     if (sscanf(linha, "aba\t%d\t%d", &id, &on) != 2) continue;
     if (id < 0 || id >= SP_ABA_N || visto[id]) continue;
     visto[id] = 1;
@@ -2027,6 +2042,8 @@ static void abasGravar(void) {
   int i;
   for (i = 0; i < SP_ABA_N; i++)
     k += (size_t)snprintf(b + k, sizeof b - k, "aba\t%d\t%d\n", abaOrdem[i], abaLiga[abaOrdem[i]] ? 1 : 0);
+  if (abaUltima >= 0)
+    k += (size_t)snprintf(b + k, sizeof b - k, "ultima\t%d\n", abaUltima);
   dados_gravar(abasArquivo(), b);
 }
 // Ligada: existe e a pessoa quer ver.
@@ -2449,8 +2466,11 @@ static void trocaIniciar(int dir) {
 static void trocarAba(int nova) {
   if (!temAbas() || nova == aba) return;
   trocaIniciar(posNaFaixa(nova) >= posNaFaixa(aba) ? 1 : -1);
-  if (aba == SP_ABA_AVISOS) avisos_marcar_lidos();
+  if (aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   aba = nova;
+  if (nova == SP_ABA_AVISOS) avisosVisto = 0;   // a visita nova so conta lida depois de renderizar
+  /* D1-01: lembra a ultima aba usada; a proxima abertura volta nela. */
+  if (nova != abaUltima) { abaUltima = nova; abasGravar(); }
   foco = SP_FOCO_ABAS;
   scrollY = 0.0f; velY = 0.0f;
 #ifdef NV_TOUCH_UI
@@ -2920,10 +2940,13 @@ void spainel_abrir(void) {
   reconstruirAgenda();
   reconstruirSense();
   senseCompor(0);   /* D8: nova abertura escolhe a composicao */
-  // A PRIMEIRA ABA DA FAIXA DO PERFIL, nao sempre Salvos.
-  { int primeira = primeiraAba();
-    if (primeira != SP_ABA_SALVOS) {
-      trocarAba(primeira);
+  /* D1-01/D1-02 (rodada 21): a abertura e na ULTIMA aba usada; se ela foi
+     desligada ou esta indisponivel, cai na primeira ligada; sem nenhuma,
+     Salvos. A gravacao em trocarAba nao corre aqui porque a aba ja e a
+     lembrada — nao ha troca de verdade numa abertura. */
+  { int destino = (abaUltima >= 0 && abaLigada(abaUltima)) ? abaUltima : primeiraAba();
+    if (destino != SP_ABA_SALVOS) {
+      trocarAba(destino);
     }
     if (nVisiveis() == 0) foco = SP_FOCO_ABAS;
     else foco = 0;
@@ -2933,7 +2956,7 @@ void spainel_abrir(void) {
 
 void spainel_fechar(void) {
   int red = ajustes_animacoes_reduzidas();
-  if (aberto && aba == SP_ABA_AVISOS) avisos_marcar_lidos();
+  if (aberto && aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   maisFecharImediato();
   pop = POP_NADA;
   aberto = 0;
@@ -3169,13 +3192,29 @@ static void abrirMenuModo(int viaHold) {
   maisAbrir(viaHold);
 }
 
+/* A recomendacao (AV_REC) pede o Salvos POR NOME. Com o painel aberto,
+   "abrir o Salvos" e trocar de aba aqui mesmo — o mesmo contrato do pedido
+   de amizade (retorno 2: o painel fica aberto, so troca de aba). Fechar e
+   deixar a reabertura generica cair na aba lembrada (D1-01) devolvia a
+   pessoa para a propria aba de Avisos: o ato pedia Salvos e nunca chegava
+   la. Devolve 1 quando a entrega aconteceu aqui (e o hospedeiro NAO fecha).
+   Fora do painel (central), quem nomeia o destino no reabrir e o app.c. */
+static int avisosEntregaSalvosInplace(void) {
+  if (avisos_pediu_espiar() != AVISOS_ABRIR_SALVOS) return 0;
+  if (!temAbas() || !abaExiste(SP_ABA_SALVOS)) return 0;
+  avisos_pediu();   // consome aqui: entregue, sem repassar a reabertura generica
+  reconstruir();    // a recomendacao pode ter chegado com o painel ja aberto
+  trocarAba(SP_ABA_SALVOS);
+  foco = nVisiveis() > 0 ? 0 : SP_FOCO_ABAS;
+  return 1;
+}
 // O toque curto de sempre: entrega o IMDb e fecha, app.c abre o titulo.
 static void okSocial(void);
 static void abrirLinha(void) {
   if (aba == SP_ABA_SALVOS && simklCartao() && foco == simklIdx()) { temPedidoSimkl = 1; aberto = 0; return; }
   if (aba == SP_ABA_SALVOS && nLinhas == 0) { temPedidoExplorar = 1; aberto = 0; return; }
   if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) { okSocial(); return; }
-  if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1) spainel_fechar(); return; }
+  if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1 && !avisosEntregaSalvosInplace()) spainel_fechar(); return; }
   if (foco >= 0 && foco < nLinhas) {
     snprintf(pedido, sizeof pedido, "%s", linhas[foco].id);
     temPedido = 1;
@@ -4071,7 +4110,7 @@ void spainel_evento(const SDL_Event *e) {
         if (!e->key.repeat && !okDesde) { okDesde = SDL_GetTicks(); if (!okDesde) okDesde = 1; }
         return;
       }
-      if (!e->key.repeat && avisos_lista_ok(foco) == 1) spainel_fechar();
+      if (!e->key.repeat && avisos_lista_ok(foco) == 1 && !avisosEntregaSalvosInplace()) spainel_fechar();
       focoAvisosValido();
       return;
     }
@@ -4833,14 +4872,20 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     desenhaLinhaAberta(i, dx, y, a);
     return;
   }
-  /* D2-01: foco #2C3853 cheio, sem filete. */
-  if (!linhaDono && v > 0.001f)
-    gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
-            GFX_TOK_RGB(NV_C_HOME21_C_2C3853), v * a);
+  /* Piloto v2: foco = superficie cheia do material, sem filete (D2-01) —
+     $solid-row-focus no solido, $glass-row-focus no vidro. */
+  if (!linhaDono && v > 0.001f) {
+    if (ajustes_vidro())
+      gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
+              GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * v * a);
+    else
+      gfx_cor((GfxRect){ rx, y, SP_LINHA_W, SV_LINHA_H }, SP_LINHA_RAIO / SV_LINHA_H,
+              GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), v * a);
+  }
 
   // PELA LARGURA DE DESENHO, e nao tex_obter (ver tex_cache.h). Esqueleto
   // visivel enquanto o cartaz nao chega.
-  capaArte(poster, l->poster, 10.0f, a);
+  capaArte(poster, l->poster, 12.0f, a);   /* v2: $r-compact */
 
   /* Em progresso com duracao confiavel: "T2 E4 · 22 min restantes" e o
      trilho 200 x 6 (#FFFFFF24, preenchimento #A4BBFF, round(200 x pos/dur)).
@@ -4861,8 +4906,10 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     if (l->cat && grupoAtual != SORG_GRUPO_CATEGORIA)
       juntar(meta, sizeof meta, sorg_categoria_nome_id(l->cat));
   }
-  { TxtLinha tt = txt_linha_corta(TXT_G21B, l->titulo, 0xF5, 0xF7, 0xFF, 255, tw);
-    TxtLinha tm = txt_linha_corta(TXT_M6_CAP, meta, 0xC1, 0xCB, 0xD9, 255, tw);
+  /* Piloto v2: titulo no papel de linha ($txt-row 25/500), meta no corpo
+     ($txt-body 21/400) — os NV_TXT_* direto, sem mudar os TXT_* globais. */
+  { TxtLinha tt = txt_linha_corta(TXT_PAPEL_ROW, l->titulo, 0xF5, 0xF7, 0xFF, 255, tw);
+    TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY, meta, 0xC1, 0xCB, 0xD9, 255, tw);
     float bloco = (float)tt.h + 4.0f + (float)tm.h + (barra ? 8.0f + SV_BARRA_H : 0.0f);
     float ty = y + (SV_LINHA_H - bloco) * 0.5f;
     txt_desenhar_alpha(tt, tx, ty, a);
@@ -4871,7 +4918,7 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     ty += (float)tm.h + 8.0f;
     if (barra) {
       float w = roundf(SV_BARRA_W * (float)l->progresso / 100.0f);
-      gfx_cor((GfxRect){ tx, ty, SV_BARRA_W, SV_BARRA_H }, 0.5f, 1, 1, 1, (GFX_HEXBYTE_F(0x24)) * a);
+      gfx_cor((GfxRect){ tx, ty, SV_BARRA_W, SV_BARRA_H }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
       if (w >= SV_BARRA_H) gfx_cor((GfxRect){ tx, ty, w, SV_BARRA_H }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
     } }
   (void)buf;
@@ -6862,6 +6909,15 @@ void spainel_desenhar(Uint32 agora) {
 }
 static void spainel_desenharCorpo_(Uint32 agora) {
   desenharPainel(agora);
+  /* Visto de verdade: o alfa do CONTEUDO, nao da entrada — na abertura pela
+     ilha (deIlha) a lista fica totalmente transparente ate entrada 0,45, e um
+     quadro nada visivel nao pode contar como lido. */
+  { float aCont = entrada;
+    if (deIlha) {
+      aCont = morfSense ? (entrada - .14f) / .83f : (entrada - 0.45f) / 0.55f;
+      aCont = aCont < 0.0f ? 0.0f : aCont > 1.0f ? 1.0f : aCont;
+    }
+    if (aberto && aba == SP_ABA_AVISOS && aCont >= 0.5f) avisosVisto = 1; }
   if (entrada < 0.002f) return;
   // POR CIMA DE TUDO DO PAINEL: menu Mais interno, escolha aberta e teclado.
   desenhaMais(entrada);
@@ -7462,8 +7518,11 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         GfxRect r = { lx, ry, wFull, 404.0f };
         // grad 0 graus do Pencil = escuro EMBAIXO: em gfx_degrade (de cima
         // para baixo) as paradas vao invertidas.
-        const float pos[3] = { 0.0f, 0.43f, 1.0f };
-        const unsigned cor[3] = { NV_C_HOME21_C_09112100, NV_C_HOME21_C_070B1666, NV_C_HOME21_C_060A13FC };
+        /* Piloto v2 (UuMC9/gfPpk): gradiente de leitura mais fundo — quase
+           transparente no topo, 35 % a 0,38, 79 % a 0,68 e 96 % na base, para
+           titulo/meta/botoes lerem sobre arte clara (a nevoa de A Chegada). */
+        const float pos[4] = { 0.0f, 0.38f, 0.68f, 1.0f };
+        const unsigned cor[4] = { NV_C_HOME21_C_060A131F, NV_C_HOME21_C_060A1359, NV_C_HOME21_C_070B16C9, NV_C_HOME21_C_05080FF5 };
         /* D8-15/16 (s2Onom/HBHMU): Por que este? reduz a arte de 404 para 112,
            o fundo do cartao fica #101728 e entram motivo, horario e um sinal.
            160 ms: o texto anterior sai antes do novo entrar. */
@@ -7481,12 +7540,12 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
             const float p2[2] = { 0.0f, 1.0f };
             const unsigned c2[2] = { 0x10172800u, 0x101728F8u };
             gfx_degrade((GfxRect){ r.x, r.y, r.w, artH }, 26.0f, 0, 2, p2, c2);
-          } else gfx_degrade(r, 26.0f, 0, 3, pos, cor);
+          } else gfx_degrade(r, 26.0f, 0, 4, pos, cor);
           gfx_recorte_voltar(ant); }
         if (!mostraWhy) {
           txt_desenhar_alpha(txt_linha_corta(TXT_NOV_TITULO, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 192.0f, aTx);
           txt_desenhar_alpha(txt_linha_corta(TXT_G18M, c->meta, 0xE2, 0xE8, 0xF5, 255, wFull - 56.0f), r.x + 28.0f, r.y + 258.0f, aTx);
-          txt_bloco_bruto(TXT_HERO_META, c->sinopse, 0xFA, 0xFB, 0xFF, r.x + 28.0f, r.y + 289.0f, wFull - 200.0f, 24.0f, aTx, 2);
+          txt_bloco_corta(TXT_HERO_META, c->sinopse, 0xFA, 0xFB, 0xFF, r.x + 28.0f, r.y + 289.0f, wFull - 200.0f, 24.0f, aTx, 1);
         } else {
           char mot[200] = "", fim[48] = "", ini[16] = "", dur[24] = "", sinal[160] = "";
           const char *filtro = i18n(CH_ROT[senseChip >= 0 && senseChip < SPSENSE_CH_N ? senseChip : 0]);
@@ -7545,7 +7604,9 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           br = senseZoom(br, reduzido ? 0 : pesos[b2], 0);
           if (fb) { gfx_cor(br, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F7FF), a);
                     spAroFoco(br, 0.5f, 2.0f, GFX_HEXBYTE_F(0xA4), GFX_HEXBYTE_F(0xBB), 1.0f, a); }
-          else gfx_cor(br, 0.5f, 1, 1, 1, 0.125f * a);
+          /* v2: o secundario fora de foco e placa escura translucida
+             (#0A101FBF), legivel sobre arte clara — nunca branco a 12 %. */
+          else gfx_cor(br, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_0A101FBF), GFX_TOK_A(NV_C_HOME21_C_0A101FBF) * a);
           gfx_icone((GfxRect){ br.x + 18.0f, br.y + 14.0f, 20.0f, 20.0f }, b2 == 0 ? "aj_play" : (senseWhy ? "aj_chevron-left" : "aj_sparkles"),
                     fb ? GFX_HEXBYTE_F(0x10) : 1.0f, fb ? GFX_HEXBYTE_F(0x18) : 1.0f, fb ? GFX_HEXBYTE_F(0x2A) : 1.0f, a);
           txt_desenhar_alpha(fb ? t : tw, br.x + 46.0f, br.y + (br.h - (float)t.h) * 0.5f, a);
@@ -7827,20 +7888,26 @@ static void desenharPainel(Uint32 agora) {
     // Atualizacao 15/12 §1: painel solido, degrade 0 grau (de baixo para
     // cima) #0D1018 0% -> #101521 78% -> #151C2C 100%; de cima para baixo
     // fica #151C2C 0 -> #101521 22% -> #0D1018. Aro #FFFFFF1F (12,2%) 1 px.
-    if (!vid) { const float pos[3] = { 0.0f, 0.22f, 1.0f };
+    /* Piloto v2 (b7qQgY): painel solido #0F1012 no topo -> #131417 a 78 % ->
+       #1A1B1F na base (na prancha rotation 180, primeiro em cima); aro
+       $glass-seg 1 px e sombra — o vidro e que ganha background_blur. */
+    if (!vid) { const float pos[3] = { 0.0f, 0.78f, 1.0f };
       unsigned al = (unsigned)(250.0f * as);
-      const unsigned cor[3] = { 0x151C2C00u | al, 0x10152100u | al, 0x0D101800u | al };
+      const unsigned cor[3] = { (NV_C_HOME21_C_0F1012 & 0xFFFFFF00u) | al, (NV_C_HOME21_C_131417 & 0xFFFFFF00u) | al, (NV_C_HOME21_C_1A1B1F & 0xFFFFFF00u) | al };
       gfx_degrade(p, raioForma * p.h, 0, 3, pos, cor); }
-    gfx_anel(p, raioForma, 1.0f, 1, 1, 1, (GFX_HEXBYTE_F(0x1F)) * as);
+    gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
     /* atualizacao 15/12 §2: veu = seda field 0, 760x300 no topo, sob o
      * conteudo. Opacidade por aba: D8 1; D2-D4 (Salvos) 0,38; D5-D6
      * (Atividade, Avisos, Amigos) 0,32; D7 Agenda nunca automatico.
      * still=1 no reduzido. */
-    { float opVeu = aba == SP_ABA_SENSE ? 1.0f : aba == SP_ABA_SALVOS ? 0.38f
+    /* Piloto v2 (nota 5): veu contido no topo, 240 px e 0,85 na aba Sense —
+       nunca atras dos chips; as outras abas mantem a escala da atualizacao
+       15/12 (Salvos 0,38; sociais 0,32; Agenda nunca). */
+    { float opVeu = aba == SP_ABA_SENSE ? 0.85f : aba == SP_ABA_SALVOS ? 0.38f
                   : aba == SP_ABA_AGENDA ? 0.0f : 0.32f;
       if (editando) opVeu = 0.0f;
       if (opVeu > 0.0f)
-        gfx_sense_material((GfxRect){ p.x, p.y, p.w, 300.0f < p.h ? 300.0f : p.h }, raioForma * p.h,
+        gfx_sense_material((GfxRect){ p.x, p.y, p.w, 240.0f < p.h ? 240.0f : p.h }, raioForma * p.h,
                            GFX_SM_SEDA, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, as * opVeu); }
     if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
