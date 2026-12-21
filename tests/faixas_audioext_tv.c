@@ -1,7 +1,7 @@
 /* "Audio from another source" in the audio sheet's island, end to end over the
  * REAL src/faixas.c + src/faixas_fonte.inc + src/audioext.c + src/audioextlista.c.
  * Built twice by tests/faixas_audioext_tv.sh:
- *   -DNV_WEBOS : the TV sheet (LG/Samsung): a language row opens its page.
+ *   -DNV_WEBOS / -DNV_TPK : the TV sheet (LG/Samsung): a language row opens its page.
  *   (generic)  : the desktop sheet: the "From another source" row.
  * The S3 port (#871) left the island without the page: faixas_evento never
  * gave it the keys (exEvento) and the island never drew it (corpoExt) nor the
@@ -36,7 +36,29 @@ typedef unsigned int GLuint;
 void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
 
-#if defined(NV_WEBOS)
+#if defined(NV_WEBOS) || defined(NV_TPK)
+#define TV_AUDIO 1
+#else
+#define TV_AUDIO 0
+#endif
+
+#ifdef NV_TPK
+#define VARIANTE "tv-tpk"
+int mkvfix_conteiner(void) { return MKVFIX_CONT_MKV; }
+int ajustes_dts_tpk_modo(void) { return 0; }
+int ass_novo_ligado(void) { return 0; }
+int legenda_ass_ativa(void) { return 0; }
+int assperf_get(int id) { (void)id; return 0; }
+void assperf_definir(int id, int v) { (void)id; (void)v; }
+void assperf_restaurar(void) {}
+void legimagem_ajustar(int ms, int pesada) { (void)ms; (void)pesada; }
+void legimagem_restaurar(void) {}
+void legimagem_valores(int *l, int *p, int *a) {
+  if (l) *l = 0;
+  if (p) *p = 0;
+  if (a) *a = 0;
+}
+#elif defined(NV_WEBOS)
 #define VARIANTE "tv-webos"
 #elif defined(NV_TOUCH_UI)
 #define VARIANTE "touch"
@@ -86,7 +108,7 @@ void video_audio_atraso_definir(int ms) {
   if (ms > VIDEO_AUDIO_ATRASO_MAX_MS) ms = VIDEO_AUDIO_ATRASO_MAX_MS;
   mockAtrasoMs = ms;
 }
-#if defined(NV_WEBOS)
+#if TV_AUDIO
 static int escolhidoArquivo = -1;
 #endif
 
@@ -136,7 +158,7 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
-#if defined(NV_WEBOS)
+#if TV_AUDIO
 int doa_disponivel(void) { return 1; }
 int doa_faixas_arquivo(DoaRendicao *out, int max) { (void)out; (void)max; return 0; }
 int video_tv_dts(void) { return 0; }
@@ -398,7 +420,7 @@ static int focarLinha(int tipo, const char *cod) {
   for (int guarda = 0; guarda < 40; guarda++) {
     if (!volFoco && !velFoco && !noiteFoco && !atrasoFoco && !legAtalhoFoco) {
       int g, t = tipoLinha(foco[0], &g);
-#if defined(NV_WEBOS)
+#if TV_AUDIO
       if (t == tipo && (tipo != FXA_IDIOMA || (g >= 0 && auMesmo(auG[g].cod, cod)))) return 1;
 #else
       (void)cod;
@@ -426,7 +448,7 @@ static int sondaFalsa(const char *url, const char *cab, AudioExtFaixa *out, int 
 static int focarEntrada(void) {
   faixas_abrir_em(0);
   quadro();
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   if (!focarLinha(FXA_IDIOMA, "pl")) return 0;
 #else
   if (!focarLinha(FXA_ENTRADA, NULL)) return 0;
@@ -483,7 +505,7 @@ static void testarEscala(float fator) {
     CHECA(sincFoco == i && focoDesenhado.h == SED_LN_H && focoDesenhado.y >= CORPO_Y + 78 &&
           bottom <= NV_TELA_H && bottom <= CORPO_Y + pedido.h - IL_PAD_Y - IL_PE_H,
           "sync row %d bottom %.1f must fit viewport %.1f above footer", i, bottom, NV_TELA_H);
-#if defined(NV_WEBOS)
+#if TV_AUDIO
     if (i == 4) {
       CHECA(viu("Scan again"), "Scan again visible when focused");
       tecla(SDLK_RETURN); quadro();
@@ -516,7 +538,7 @@ int main(void) {
   faixas_abrir_em(0);
   quadro();
   CHECA(!exPagAtiva(), "the sheet opens on the audio rows");
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   CHECA(focarLinha(FXA_IDIOMA, "pl"), "the Polish language row (other sources only) is on the sheet");
 #else
   CHECA(focarLinha(FXA_ENTRADA, NULL), "the \"From another source\" row is on the sheet");
@@ -584,7 +606,7 @@ int main(void) {
 
   /* 4. Back to this file's own audio. */
   { unsigned pedido0 = audioext_pedido_geracao();
-#if defined(NV_WEBOS)
+#if TV_AUDIO
     CHECA(focarLinha(FXA_IDIOMA, "en"), "the English row (this file's track) is on the sheet");
     tecla(SDLK_RETURN);
     CHECA(exPagAtiva(), "OK opens the English page");
@@ -616,7 +638,7 @@ int main(void) {
   /* 5. Back on the page: the audio rows; Back again: the sheet closes. */
   faixas_abrir_em(0);
   quadro();
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   CHECA(focarLinha(FXA_IDIOMA, "pl"), "the Polish row again");
 #else
   CHECA(focarLinha(FXA_ENTRADA, NULL), "the \"From another source\" row again");
@@ -736,14 +758,14 @@ int main(void) {
   CHECA(!exPagAtiva(), "OK repeat is ignored on switch");
   tecla(SDLK_RETURN);
   CHECA(exPagAtiva(), "switch opens the source list");
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   CHECA(exTodasVersoes && exNF == 0 && exNV == 2, "only external versions in switch picker");
 #endif
   tecla(SDLK_ESCAPE);
   CHECA(!audioext_url()[0] && tipoLinha(foco[0],NULL) == FXA_ENTRADA, "Back leaves switch off and focused");
   tecla(SDLK_RETURN); tecla(SDLK_RETURN);
   CHECA(audioext_url()[0] && !exPagAtiva(), "confirmed version reaches audio engine");
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   CHECA(aberta, "the TV returns to the switch after confirmation");
 #else
   faixas_abrir_em(0);
@@ -759,10 +781,16 @@ int main(void) {
   CHECA(focarLinha(FXA_ENTRADA, NULL), "source row available when on");
   tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
   CHECA(audioext_url()[0], "cancel source change keeps playing");
+#if TV_AUDIO
+  CHECA(tipoLinha(foco[0], NULL) == FXA_ENTRADA, "Back restores the source row");
+  tecla(SDLK_RETURN); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  CHECA(aberta && !exPagAtiva() && tipoLinha(foco[0], NULL) == FXA_ORIGINAL,
+        "confirming a replacement returns focus to the switch");
+#endif
   CHECA(focarLinha(FXA_ORIGINAL, NULL), "on switch can restore original");
   quadro();
   CHECA(trilho.w == 56 && indicador.x == trilho.x + 29, "P4c indicator moved 25px");
-#if !defined(NV_WEBOS)
+#if !TV_AUDIO
   /* Bug #1 & #2: no duplicate section title and desktop row order matches TV. */
   { int dup = 0;
     for (int j = 0; j < textosN; j++)
@@ -784,7 +812,7 @@ int main(void) {
   CHECA(audioext_url()[0], "repeat cannot turn off the switch");
   tecla(SDLK_RETURN);
   CHECA(!audioext_url()[0], "OK restores original");
-#if defined(NV_WEBOS)
+#if TV_AUDIO
   /* Bug #4: TV keeps sheet open on off switch so chaveAudio animates 1 -> 0. */
   CHECA(aberta && tipoLinha(foco[0], NULL) == FXA_ENTRADA,
         "TV keeps sheet open on off switch after restoring original");
@@ -828,7 +856,7 @@ int main(void) {
   faixas_abrir_em(0);
   quadro();
   CHECA(!viu("Atraso do áudio"), "main audio delay row hidden when unsupported");
-#if !defined(NV_WEBOS)
+#if !TV_AUDIO
   /* Homonymous audio tracks get "Faixa 1" / "Faixa 2" while unique language stays clean. */
   { VideoFaixa sal[8]; int salN = arqN_;
     memcpy(sal, arqF_, sizeof sal);

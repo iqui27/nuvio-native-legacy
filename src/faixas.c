@@ -2547,18 +2547,28 @@ static void passoAtrasoAudio(int d) {
   if (v > VIDEO_AUDIO_ATRASO_MAX_MS) v = VIDEO_AUDIO_ATRASO_MAX_MS;
   video_audio_atraso_definir(v);
 }
+#if defined(NV_TPK) || defined(NV_WEBOS)
+// A chave e a primeira linha externa. Com o audio ligado, a segunda e Fonte.
+static void auFocarChave(void) {
+  auMontar();
+  for (int i = 0; i < auLN; i++) {
+    if (auL[i].tipo == FXA_ORIGINAL || auL[i].tipo == FXA_ENTRADA) {
+      foco[0] = i;
+      break;
+    }
+  }
+  if (foco[0] >= auLN) foco[0] = auLN > 0 ? auLN - 1 : 0;
+  ajustarRolagem();
+}
+#endif
 static void ativarExterna(int row) {
   if (row == FXA_ORIGINAL) {
     audioext_original();
     player_toast(i18n("Back to this file's own audio…"), 2500);
 #if defined(NV_TPK) || defined(NV_WEBOS)
     // TV keeps the sheet open on the off switch so chaveAudio springs 1 -> 0.
-    auAssin = 1; auMontar();
-    { int l = -1;
-      for (int j = 0; j < auLN; j++) if (auL[j].tipo == FXA_ENTRADA) { l = j; break; }
-      if (l >= 0) foco[0] = l;
-      else if (foco[0] >= nLinhas(0)) foco[0] = nLinhas(0) > 0 ? nLinhas(0) - 1 : 0; }
-    ajustarRolagem();
+    auAssin = 1;
+    auFocarChave();
 #else
     aberta = 0;
 #endif

@@ -332,7 +332,7 @@ static void exConfirmar(void) {
   exFechar();
 #if defined(NV_TPK) || defined(NV_WEBOS)
   // Returning to the switch lets the player drive its animation as loading starts.
-  if (exTodasVersoes) return;
+  if (exTodasVersoes) { auFocarChave(); return; }
 #endif
   aberta = 0;
 }
