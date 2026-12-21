@@ -1,5 +1,9 @@
 # Fluxo 07 — auditoria UX, motion e paridade
 
+## Lotes 3, 5 e 6
+
+A [revisão de Social, movimento e celebrações](FLUXO07-PARIDADE.md) documenta os 209 pares adicionais por plataforma, as decisões de privacidade e os roteiros do Adendo A. O histórico abaixo registra as etapas anteriores.
+
 ## Escopo
 
 Fonte de design auditada
