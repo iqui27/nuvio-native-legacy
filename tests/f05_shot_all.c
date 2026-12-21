@@ -393,6 +393,35 @@ static void gerar_escudo_png(const char *path,
   SDL_FreeSurface(s);
 }
 
+static void copiar_arquivo(const char *origem, const char *destino) {
+  FILE *in = fopen(origem, "rb");
+  if (!in) return;
+  FILE *out = fopen(destino, "wb");
+  if (!out) { fclose(in); return; }
+  unsigned char buf[16384];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
+  fclose(out);
+  fclose(in);
+}
+
+static void copiar_artes_vod_referencia(void) {
+  static const char *arquivos[] = {
+    "generated-9.png", "generated-7.png", "generated-6.png", "generated-17.png",
+    "generated-18.png", "generated-8.png", "generated.png", "generated-10.png"
+  };
+  static const int slots[] = {0, 1, 2, 3, 4, 5, 6, 7};
+  char origem[768], destino[768];
+  for (size_t i = 0; i < sizeof arquivos / sizeof arquivos[0]; i++) {
+    snprintf(origem, sizeof origem, "../componentes2.lib-assets-2/%s", arquivos[i]);
+    snprintf(destino, sizeof destino, "%s/vod_p%d.png", art_dir, slots[i]);
+    copiar_arquivo(origem, destino);
+  }
+  snprintf(origem, sizeof origem, "../componentes2.lib-assets-2/generated-20.png");
+  snprintf(destino, sizeof destino, "%s/vod_hero0.png", art_dir);
+  copiar_arquivo(origem, destino);
+}
+
 static void gerar_artes_sinteticas(const char *dir) {
   snprintf(art_dir, sizeof art_dir, "%s", dir);
   mkdir(art_dir, 0755);
@@ -796,7 +825,7 @@ static void semear_esportes(void) {
   snprintf(eventosLiga, sizeof eventosLiga, "eng.fa");
 
   eventos[0] = make_match("ev-live", "soccer", "eng.fa", "FA Cup",
-                          "Everton", "Sevilla FC", "2", "1", art_team[0], art_team[1],
+                          "Everton", "Sevilla FC", "1", "0", art_team[0], art_team[1],
                           1, now - 2400, "TNT Sports HD");
   eventos[1] = make_match("ev-next", "soccer", "eng.fa", "FA Cup",
                           "Arsenal", "Chelsea", "", "", art_team[4], art_team[3],
@@ -918,7 +947,9 @@ static void semear_vod(void) {
     snprintf(inventory[count].genre, sizeof inventory[count].genre, "Drama");
     count++;
   }
-  for (int i = 0; i < 16; i++) {
+  /* O estado KxNf8 fixa o catálogo de filmes em 85 títulos nas categorias.
+   * As fileiras abaixo da dobra completam a contagem sem alterar a primeira tela. */
+  for (int i = 0; i < 43; i++) {
     snprintf(nome, sizeof nome, "Comédia %d", i + 1);
     vod_item_fill(&inventory[count], G5_MOVIE, "FILMES: Comédia", nome, art_vod_poster[i % 8], count);
     snprintf(inventory[count].genre, sizeof inventory[count].genre, "Comédia");
@@ -1037,7 +1068,7 @@ int main(int argc, char **argv) {
     setenv("TZ", "UTC", 1);
     tzset();
     gmtime_r(&r, &t);
-    t.tm_hour = 21; t.tm_min = 33; t.tm_sec = 0;
+    t.tm_hour = 15; t.tm_min = 33; t.tm_sec = 0;
     shot_agora = timegm(&t);
   }
 
@@ -1079,6 +1110,7 @@ int main(int argc, char **argv) {
   assert(ajustes_idioma() == 0);
 
   gerar_artes_sinteticas(adir);
+  copiar_artes_vod_referencia();
   context();
   {
     const char *nomes[] = {"Marina"};
@@ -1288,6 +1320,20 @@ int main(int argc, char **argv) {
     focus = 2;
     captura_guia(w, dir, "M-03", 35);
   }
+  if (quer("M-04")) {
+    /* M-04 (CIqcA): limite da TV, com o mosaico 2x2 completo. */
+    semear_multiview(4);
+    mv_main = 0;
+    focus = 0;
+    captura_guia(w, dir, "M-04", 35);
+  }
+  if (quer("M-05")) {
+    /* M-05 (H8xG2V): 2x2 com a quarta vaga vazia. */
+    semear_multiview(4);
+    memset(&mv_items[3], 0, sizeof mv_items[3]);
+    mv_count = 3;
+    captura_guia(w, dir, "M-05", 35);
+  }
   if (quer("M-06")) {
     semear_multiview(3);
     mv_target = 1;
@@ -1369,7 +1415,7 @@ int main(int argc, char **argv) {
     focus = 2060;
     captura_guia(w, dir, "E-01", 40);
   }
-  if (quer("E-05") || quer("E-02")) {
+  if (quer("E-05") || quer("E-06") || quer("E-02")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
     focus = 2070;
@@ -1378,12 +1424,25 @@ int main(int argc, char **argv) {
     gv_event(SDLK_RETURN, 0); /* entra em E-05 */
     for (int f = 0; f < 45; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(8); }
     if (quer("E-05")) captura_guia(w, dir, "E-05", 20);
+    if (quer("E-06")) {
+      focus = 3110;
+      gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0);
+      captura_guia(w, dir, "E-06", 20);
+    }
     if (quer("E-02")) {
       focus = 3100;
       gv_event(SDLK_RETURN, 0); /* abre T6 sobre E-05 mantendo previa intacta sem veu */
       captura_guia(w, dir, "E-02", 55);
       gv_event(SDLK_ESCAPE, 0);
     }
+  }
+  if (quer("E-07")) {
+    semear_esportes();
+    g5ui_open("esportes-ligas");
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    focus = 2070; gv_event(SDLK_RETURN, 0); focus = 3100; gv_event(SDLK_RETURN, 0);
+    for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+    captura_guia(w, dir, "E-07", 20);
   }
   if (quer("E-03")) {
     semear_esportes();
@@ -1415,6 +1474,26 @@ int main(int argc, char **argv) {
       gv_event(SDLK_DOWN, 0);  /* QEfKv: foca ^ Recolher (2094) na aba Estatisticas (P2-08) */
       assert(focus == 2094 && gs_tab == 1);
       captura_guia(w, dir, "C-03", 20);
+    }
+  }
+  if (quer("C-02") || quer("C-04") || quer("C-05") || quer("C-07")) {
+    semear_esportes();
+    g5ui_open("esportes-ligas");
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    EspEvento *ev = quer("C-07") ? &eventos[2] : &eventos[0];
+    gs_event_open_origem(ev, 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
+    for (int s = 0; s < 6; s++) gs_watch_step();
+    for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+    if (quer("C-02") || quer("C-04") || quer("C-05")) {
+      focus = 2094;
+      gv_event(SDLK_RETURN, 0);
+      for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+      gv_event(SDLK_DOWN, 0);
+      if (quer("C-04")) { gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); }
+      if (quer("C-05")) { gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); }
+      captura_guia(w, dir, quer("C-02") ? "C-02" : quer("C-04") ? "C-04" : "C-05", 20);
+    } else {
+      captura_guia(w, dir, "C-07", 20);
     }
   }
   if (quer("C-06")) {

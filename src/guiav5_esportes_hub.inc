@@ -43,12 +43,9 @@ static void gs_hub_agenda_sync(void) {
 
 static void gs_hub_hero_select(int idx) {
   if (idx < 0 || idx >= gs_agenda_n || idx == gs_hero_idx) return;
-  if (gv_reduzir_movimento()) {
-    gs_hero_prev = -1;
-    gs_hero_idx = idx;
-    gs_hero_t = 1.0f;
-    return;
-  }
+  /* Reduced motion keeps the old and new cards in the same state order. The
+   * geometry stays put, while the shared 120 ms fade makes the replacement
+   * legible on a TV viewed from distance. */
   gs_hero_prev = gs_hero_idx;
   gs_hero_idx = idx;
   gs_hero_t = 0.0f;
@@ -158,19 +155,21 @@ static void gs_hub_draw_inner(int draw_hero) {
   float sx = GV_MW / 1824.0f;
   int spoiler = gs_sem_spoiler();
 
-  /* Advance 160 ms Hero crossfade & agenda expansion springs */
-  if (gv_reduzir_movimento()) {
-    gs_hero_t = 1.0f;
-    gs_hero_prev = -1;
-    for (int i = 0; i < 4; i++) gs_fixture_expand[i] = (i == gs_hero_idx) ? 1.0f : 0.0f;
-  } else if (gv_dt > 0.0f) {
+  /* Hero crossfade uses the shared 160 ms normal / 120 ms reduced contract.
+   * Reduced motion removes the agenda spring, but keeps the card replacement
+   * observable and interruptible from its displayed pose. */
+  if (gv_dt > 0.0f) {
     if (gs_hero_t < 1.0f) {
-      gs_hero_t = fminf(1.0f, gs_hero_t + gv_dt / 0.160f);
+      float dur = gv_reduzir_movimento() ? (float)F05_DUR_REDUZIDO_MS / 1000.0f :
+                                          (float)F05_DUR_VEU_MS / 1000.0f;
+      gs_hero_t = fminf(1.0f, gs_hero_t + gv_dt / dur);
       if (gs_hero_t >= 1.0f) gs_hero_prev = -1;
     }
     for (int i = 0; i < 4; i++) {
       float goal = (i == gs_hero_idx) ? 1.0f : 0.0f;
-      gs_fixture_expand[i] = (float)f05_mola1_passo(gs_fixture_expand[i], goal, gv_dt, 14.0);
+      gs_fixture_expand[i] = gv_reduzir_movimento()
+        ? goal
+        : (float)f05_mola1_passo(gs_fixture_expand[i], goal, gv_dt, 14.0);
     }
   }
 
