@@ -47,8 +47,13 @@ static void enviarRepeat(SDL_Keycode sym, void (*handler)(const SDL_Event *)) {
 
 static void testarB4Plataforma(void) {
   novidades20_aparelho(-1);
+#ifdef __APPLE__
+  assert(novidades20_dev() == N20_DEV_MACOS);
+  assert(strcmp(novidades20_dev_nome(), "macOS") == 0);
+#else
   assert(novidades20_dev() == N20_DEV_LINUX);
   assert(strcmp(novidades20_dev_nome(), "Linux") == 0);
+#endif
   assert(strcmp(novidades20_dev_nome(), "LG webOS") != 0);
 
   novidades20_aparelho(N20_DEV_ANDROID);
@@ -71,13 +76,19 @@ static void testarB4Plataforma(void) {
   assert(strcmp(novidades20_dev_nome(), "Samsung .wgt") == 0);
   assert(novidades20_disponivel(9, 0) == 0);
 
+  novidades20_aparelho(N20_DEV_MACOS);
+  assert(novidades20_dev() == N20_DEV_MACOS);
+  assert(strcmp(novidades20_dev_nome(), "macOS") == 0);
+  assert(novidades20_disponivel(9, 0) == 1);
+  assert(novidades20_disponivel(3, 7) == 0);
+
   novidades20_aparelho(N20_DEV_LINUX);
   assert(novidades20_dev() == N20_DEV_LINUX);
   assert(strcmp(novidades20_dev_nome(), "Linux") == 0);
   assert(novidades20_disponivel(9, 0) == 1);
 
   novidades20_aparelho(-1);
-  printf("PASS: B4 Linux platform label and availability matrix\n");
+  printf("PASS: B4 desktop platform label and availability matrix\n");
 }
 
 static void testarB5ContadoresENav(void) {

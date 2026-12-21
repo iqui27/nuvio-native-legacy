@@ -49,7 +49,8 @@
 #include <string.h>
 
 // ------------------------------------------------------------------ dados
-enum { DA = 1, DL = 2, DS = 4, DW = 8, DLIN = 16, TODOS = 31, ALS = DA | DL | DS | DLIN };
+enum { DA = 1, DL = 2, DS = 4, DW = 8, DLIN = 16,
+       DMAC = 1 << N20_DEV_MACOS, TODOS = (1 << N20_NDEV) - 1, ALS = DA | DL | DS | DLIN | DMAC };
 enum { TG_NADA = 0, TG_ACENTO, TG_AMARELO, TG_CINZA };
 typedef struct { const char *t, *tag; int tipo, so; } Linha;
 typedef struct {
@@ -184,6 +185,8 @@ static int devBuild(void) {
   return N20_DEV_WGT;
 #elif defined(NV_LINUX_DESKTOP) || (defined(__linux__) && !defined(__ANDROID__) && !defined(NV_ANDROID) && !defined(NV_WEBOS) && !defined(NV_TPK) && !defined(NV_TPK40))
   return N20_DEV_LINUX;
+#elif defined(__APPLE__) && !defined(NV_IOS) && !defined(NV_WEBOS) && !defined(NV_TPK) && !defined(NV_ANDROID)
+  return N20_DEV_MACOS;
 #else
   switch (ptv_plataforma()) {
     case PTV_ANDROID: return N20_DEV_ANDROID;
@@ -206,6 +209,7 @@ static const char *devNome(void) {
       return "Samsung .wgt";
 #endif
     case N20_DEV_LINUX: return "Linux";
+    case N20_DEV_MACOS: return "macOS";
     default: return "LG webOS";
   }
 }

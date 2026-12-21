@@ -247,6 +247,12 @@ int plrilha_rect(GfxRect *r) {
 
 
 int player_aberto(void) { return fakePlayerAberto; }
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idxCat, int t, int e) {
+  (void)idxCat; (void)t; (void)e;
+  return 0;
+}
 int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;
