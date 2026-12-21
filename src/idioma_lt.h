@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Nepavyko išsiųsti žurnalo (%s). OK bando dar kartą."),
   T("Não deu para enviar o voto. Tente de novo.", "Nepavyko išsiųsti balso. Bandyk dar kartą."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Nepavyko perskaityti failo. Rodoma HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Vaizdo įrašo nepavyko pratęsti. Paleidus tęsis nuo ten, kur sustojote"),
   T("Não deu para sincronizar", "Nepavyko sinchronizuoti"),

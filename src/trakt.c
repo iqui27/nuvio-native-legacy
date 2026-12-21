@@ -3308,15 +3308,6 @@ typedef struct {
   long long comentario;   // > 0: curtir/descurtir este comentario
 } AlvoComent;
 
-int trakt_resenha_palavras(const char *t) {
-  int n = 0, dentro = 0;
-  for (; t && *t; t++) {
-    int esp = (unsigned char)*t <= ' ';
-    if (!esp && !dentro) n++;
-    dentro = !esp;
-  }
-  return n;
-}
 int trakt_resenha_estado(void) {
   pthread_mutex_lock(&travaComent);
   int e = comentEstado;
@@ -3338,15 +3329,7 @@ static void *enviarComent(void *u) {
       r = a->curtir ? rede_postar_st(url, 20, cab, "{}", &st) : rede_apagar(url, 20, cab, &st);
     } else {
       Jsw w;
-      jsw_iniciar(&w);
-      jsw_obj_ini(&w);
-      jsw_chave(&w, !strcmp(a->tipo, "series") ? "show" : "movie");
-      jsw_obj_ini(&w); jsw_chave(&w, "ids"); jsw_obj_ini(&w);
-      jsw_cs(&w, "imdb", a->id);
-      jsw_obj_fim(&w); jsw_obj_fim(&w);
-      jsw_cs(&w, "comment", a->texto);
-      jsw_cb(&w, "spoiler", a->spoiler);
-      jsw_obj_fim(&w);
+      trakt_resenha_corpo(&w, a->id, a->tipo, a->texto, a->spoiler);
       snprintf(url, sizeof url, "https://api.trakt.tv/comments");
       r = rede_postar_st(url, 20, cab, jsw_texto_final(&w), &st);
       jsw_livre(&w);

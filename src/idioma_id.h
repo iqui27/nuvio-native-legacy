@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Tidak dapat mengirim log (%s). OK mencoba lagi."),
   T("Não deu para enviar o voto. Tente de novo.", "Suara tidak dapat dikirim. Coba lagi."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "File tidak bisa dibaca. Memutar dalam HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Video tidak bisa dilanjutkan. Putar melanjutkan dari posisi terakhir"),
   T("Não deu para sincronizar", "Tidak bisa disinkronkan"),

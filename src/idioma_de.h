@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Protokoll konnte nicht gesendet werden (%s). OK versucht es erneut."),
   T("Não deu para enviar o voto. Tente de novo.", "Deine Stimme konnte nicht gesendet werden. Versuche es erneut."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Die Datei konnte nicht gelesen werden. Wiedergabe in HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Das Video konnte nicht fortgesetzt werden. Wiedergabe macht dort weiter, wo du aufgehört hast"),
   T("Não deu para sincronizar", "Synchronisierung nicht möglich"),

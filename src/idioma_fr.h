@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Impossible d’envoyer le journal (%s). OK réessaie."),
   T("Não deu para enviar o voto. Tente de novo.", "Impossible d'envoyer votre vote. Réessayez."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Impossible de lire le fichier. Lecture en HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Impossible de reprendre la vidéo. Lecture reprend là où vous vous êtes arrêté"),
   T("Não deu para sincronizar", "Synchronisation impossible"),

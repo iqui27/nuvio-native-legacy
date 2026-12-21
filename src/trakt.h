@@ -9,6 +9,7 @@
 // CREDENCIAIS ficam em art/trakt.txt ("token<TAB>clientId"), arquivo do dono:
 // tratar como segredo, nao versionar. Sem o arquivo o modulo simplesmente nao
 // faz nada e a fileira cai no que veio no pacote.
+#include "jsw.h"
 #include "vistoep.h"
 #ifndef NV_TRAKT_H
 #define NV_TRAKT_H
@@ -239,6 +240,7 @@ int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, 
 #define TRAKT_RESENHA_MIN_PALAVRAS 5
 enum { TK_RESENHA_NADA = 0, TK_RESENHA_ENVIANDO, TK_RESENHA_OK, TK_RESENHA_FALHA };
 int trakt_resenha_palavras(const char *texto);
+void trakt_resenha_corpo(Jsw *w, const char *imdb, const char *tipo, const char *texto, int spoiler);
 int trakt_resenha_publicar(const char *imdb, const char *tipo, const char *texto, int spoiler);
 int trakt_resenha_curtir(long long comentario, int curtir);
 int trakt_resenha_estado(void);

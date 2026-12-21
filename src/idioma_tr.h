@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Günlük gönderilemedi (%s). OK yeniden dener."),
   T("Não deu para enviar o voto. Tente de novo.", "Oy gönderilemedi. Tekrar dene."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Dosya okunamadı. HDR10 oynatılıyor."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Video devam ettirilemedi. Oynat, kaldığınız yerden devam eder"),
   T("Não deu para sincronizar", "Eşitlenemedi"),

@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Kunne ikke sende loggen (%s). OK prøver igjen."),
   T("Não deu para enviar o voto. Tente de novo.", "Stemmen kunne ikke sendes. Prøv igjen."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Kunne ikke lese filen. Spiller av i HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Videoen kunne ikke gjenopptas. Spill av fortsetter der du slapp"),
   T("Não deu para sincronizar", "Kunne ikke synkronisere"),

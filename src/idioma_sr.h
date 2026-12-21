@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Zapis nije poslat (%s). OK pokušava ponovo."),
   T("Não deu para enviar o voto. Tente de novo.", "Nije moguće poslati glas. Pokušajte ponovo."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Datoteka nije mogla da se pročita. Reprodukcija u HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Video se nije mogao nastaviti. Pokreni ga da nastaviš gde si stao"),
   T("Não deu para sincronizar", "Sinhronizacija nije uspela"),

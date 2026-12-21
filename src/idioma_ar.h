@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "تعذّر إرسال السجل (%s). يعيد OK المحاولة."),
   T("Não deu para enviar o voto. Tente de novo.", "تعذّر إرسال صوتك. حاول مجددًا."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "تعذّرت قراءة الملف. يُشغَّل بـHDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "تعذّر استئناف الفيديو. التشغيل يتابع من حيث توقفت"),
   T("Não deu para sincronizar", "تعذّرت المزامنة"),

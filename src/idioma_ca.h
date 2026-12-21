@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "No s'ha pogut enviar el registre (%s). OK torna-ho a intentar."),
   T("Não deu para enviar o voto. Tente de novo.", "No s'ha pogut enviar el vot. Torna-ho a intentar."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "No s'ha pogut llegir el fitxer. S'està reproduint en HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "No s'ha pogut reprendre el vídeo. La reproducció continua on l'havies deixat"),
   T("Não deu para sincronizar", "No s'ha pogut sincronitzar"),

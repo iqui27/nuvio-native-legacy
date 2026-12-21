@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Jurnalul nu a putut fi trimis (%s). OK încearcă din nou."),
   T("Não deu para enviar o voto. Tente de novo.", "Nu am putut trimite votul. Încearcă din nou."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Fișierul nu a putut fi citit. Redăm în HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Videoclipul nu a putut fi reluat. Redarea continuă de unde ai rămas"),
   T("Não deu para sincronizar", "Nu s-a putut sincroniza"),

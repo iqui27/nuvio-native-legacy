@@ -7682,6 +7682,7 @@
   T("Não deu para enviar o registro (%s). OK tenta de novo.", "Не удалось отправить журнал (%s). OK повторяет попытку."),
   T("Não deu para enviar o voto. Tente de novo.", "Не удалось отправить голос. Попробуйте ещё раз."),
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Не удалось прочитать файл. Воспроизводим в HDR10."),
+  T("Não deu para marcar a resenha como útil", "Não deu para marcar a resenha como útil"),
   T("Não deu para publicar a resenha", "Não deu para publicar a resenha"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Не удалось продолжить видео. Воспроизведение продолжится с того места, где вы остановились"),
   T("Não deu para sincronizar", "Не удалось синхронизировать"),

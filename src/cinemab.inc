@@ -2665,6 +2665,7 @@ static float cbRwRol, cbRwRolV, cbRwRolAlvo, cbRwAltTexto;
 static int   cbRwRevela;          // spoiler revelado nesta resenha
 static unsigned char cbRwCurtiu[64];
 static int   cbRwZona, cbRwAcao, cbRwNota, cbRwSpoiler, cbRwTeclado, cbRwPublicando;
+static int   cbRwCurtindo = -1;   // resenha cuja curtida espera o Trakt
 static float cbRwCurtirSai;       // a nota cruza ao trocar de resenha
 static char  cbRwTexto[CEL_CORPO_MAX];
 static int   pediuContas;         // sem Trakt: abrir Ajustes › Contas (app.c)
@@ -2707,9 +2708,11 @@ static int cbRwCurtidas(int i) {
 }
 static void cbRwCurtir(int i) {
   long long id = extras_comentario_id(i);
-  if (i < 0 || i >= 64 || id <= 0 || !cbRwTraktOk()) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  if (i < 0 || i >= 64 || id <= 0 || cbRwCurtindo >= 0 || !cbRwTraktOk()) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
   if (!trakt_resenha_curtir(id, !cbRwCurtiu[i])) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  // Otimista: o +1 aparece ja; uma falha do Trakt desfaz (cbRwPasso).
   cbRwCurtiu[i] = (unsigned char)!cbRwCurtiu[i];
+  cbRwCurtindo = i;
 }
 static void cbRwTrocar(int d) {
   int n = extras_n_comentarios();
@@ -2720,7 +2723,7 @@ static void cbRwTrocar(int d) {
 }
 static void cbRwPublicar(void) {
   const CatItem *ci = cat_item(idx);
-  if (!ci || trakt_resenha_palavras(cbRwTexto) < TRAKT_RESENHA_MIN_PALAVRAS || cbRwPublicando) {
+  if (!ci || trakt_resenha_palavras(cbRwTexto) < TRAKT_RESENHA_MIN_PALAVRAS || cbRwPublicando || cbRwCurtindo >= 0) {
     anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return;
   }
   if (!cbRwTraktOk()) return;
@@ -2728,11 +2731,18 @@ static void cbRwPublicar(void) {
     ilha_avisar("cb-resenha", ILHA_ERRO, NULL, i18n("Não deu para publicar a resenha"), 3200, 0);
     return;
   }
-  if (cbRwNota > 0) trakt_avaliar(ci->imdb, ci->tipo, cbRwNota);
-  cbRwPublicando = 1;
+  cbRwPublicando = 1;   // a nota so vai depois de o comentario ser aceito
 }
 // Cada quadro: teclado da TV, texto do celular e a resposta do Trakt.
 static void cbRwPasso(float dt) {
+  if (cbRwCurtindo >= 0) {
+    int st = trakt_resenha_estado();
+    if (st == TK_RESENHA_FALHA && cbRwCurtindo < 64) {
+      cbRwCurtiu[cbRwCurtindo] = (unsigned char)!cbRwCurtiu[cbRwCurtindo];
+      ilha_avisar("cb-resenha", ILHA_ERRO, NULL, i18n("Não deu para marcar a resenha como útil"), 3200, 0);
+    }
+    if (st != TK_RESENHA_ENVIANDO) { cbRwCurtindo = -1; trakt_resenha_estado_limpar(); }
+  }
   if (cbRw != CB_RW_ESCREVER) return;
   if (cbRwTeclado) {
     if (teclado_aberto()) teclado_atualizar(dt, SDL_GetTicks());
@@ -2750,7 +2760,9 @@ static void cbRwPasso(float dt) {
   if (cbRwPublicando) {
     int st = trakt_resenha_estado();
     if (st == TK_RESENHA_OK) {
+      const CatItem *ci = cat_item(idx);
       cbRwPublicando = 0;
+      if (ci && cbRwNota > 0) trakt_avaliar(ci->imdb, ci->tipo, cbRwNota);
       ilha_avisar("cb-resenha", ILHA_OK, "aj_circle-check", i18n("Resenha publicada no Trakt"), 3200, 0);
       cbRwFechar();
     } else if (st == TK_RESENHA_FALHA) {
@@ -3431,7 +3443,7 @@ static void cbDetalhes(float a, float t) {
 
 static void cbZerarSecoes(void) {
   if (cbRwAberta()) cbRwFechar();
-  cbRwSaindo = 0; cbRwE = 0.0f; memset(cbRwCurtiu, 0, sizeof cbRwCurtiu);
+  cbRwSaindo = 0; cbRwE = 0.0f; memset(cbRwCurtiu, 0, sizeof cbRwCurtiu); cbRwCurtindo = -1;
   cbEpCol = -1; cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
   cbReaFoco = -1; memset(cbReaW, 0, sizeof cbReaW); memset(cbReaRot, 0, sizeof cbReaRot);
   cbElFoco = 0; cbElPos = cbElPosV = 0.0f; cbElDe = -1; cbElT = 10.0f;
@@ -3543,6 +3555,7 @@ static void cbDesenhar(int s) {
   }
   // Leitura e escrita da resenha (CB-14b, CB-14c) por cima da secao.
   if (s == CB_RESEN && cbSecao() == CB_RESEN) { cbRwPasso(dt); cbRwDesenhar(a); }
+  else if (cbRwCurtindo >= 0) cbRwPasso(dt);
   else if (cbRwAberta() || cbRwSaindo) { cbRwFechar(); cbRwSaindo = 0; cbRwE = 0.0f; }
   cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
   { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);
