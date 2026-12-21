@@ -53,6 +53,23 @@ fun main() {
     val rapido = medir(150, 2f)
     check(rapido.third == -150_000L) { "speed=2 wall-clock delta: $rapido" }
     println("speed=2.0 +150msDeltaUs=${rapido.third} (media shift escalado, efeito em parede preservado)")
+    // Regressao do fim de video: com o ajuste deslocando o dreno de quadros o
+    // progresso reportado nao pode exceder duracao conhecida; ao vivo, duracao
+    // desconhecida e o caminho sem ajuste ficam bit a bit iguais.
+    val fim = 60_000_000L / 1000L  // 60 s em ms
+    val alem = fim + 4_000L        // dreno esticado alem do fim nominal
+    val TIME_UNSET = Long.MIN_VALUE + 1
+    fun rep(pos: Long, dur: Long, live: Boolean, exp: Boolean, atraso: Int) =
+        AudioVideoSyncOffset.posicaoUiSincronizada(pos, dur, live, exp, atraso)
+    check(rep(alem, fim, false, true, -150) == fim) { "fim com -150 ms passou da duracao" }
+    check(rep(alem, fim, false, true, 150) == fim) { "fim com +150 ms passou da duracao" }
+    check(rep(alem, fim, false, true, 0) == alem) { "sem ajuste nao e o valor original" }
+    check(rep(alem, fim, false, false, -150) == alem) { "experimento desligado alterou" }
+    check(rep(alem, fim, true, true, -150) == alem) { "ao vivo nao pode ser tocado" }
+    check(rep(alem, TIME_UNSET, false, true, -150) == alem) { "duracao desconhecida tocada" }
+    check(rep(alem, -1L, false, true, -150) == alem) { "duracao invalida tocada" }
+    check(rep(fim - 1_000L, fim, false, true, -150) == fim - 1_000L) { "posicao normal alterada" }
+    println("fim-de-video: ajuste ativo limita na duracao; sem ajuste/ao vivo/desconhecida preservados")
     println("android_audiooffset_local: PASS")
 }
 ''')

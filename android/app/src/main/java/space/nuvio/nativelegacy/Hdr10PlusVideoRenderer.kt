@@ -19,6 +19,19 @@ internal object AudioVideoSyncOffset {
         val speed = if (playbackSpeed > 0f) playbackSpeed else 1f
         return positionUs + (delayMs * 1000.0 * speed).roundToLong()
     }
+
+    // O experimento desloca a liberacao de quadros no renderer; no dreno de
+    // fim de stream a posicao continua avancando enquanto os ultimos quadros
+    // saem e o progresso reportado passava da duracao. Com duracao conhecida
+    // e ajuste ativo o progresso de UI nunca excede a duracao; ao vivo e
+    // duracao desconhecida nunca sao tocados, e sem ajuste o valor e o
+    // original — o comportamento fora do experimento fica bit a bit igual.
+    fun posicaoUiSincronizada(posicaoMs: Long, duracaoMs: Long, aoVivo: Boolean,
+                              experimento: Boolean, atrasoMs: Int): Long {
+        if (!experimento || atrasoMs == 0 || aoVivo) return posicaoMs
+        if (duracaoMs == androidx.media3.common.C.TIME_UNSET || duracaoMs <= 0) return posicaoMs
+        return posicaoMs.coerceAtMost(duracaoMs)
+    }
 }
 
 /** Media3 video renderer with the device-local HDR10+ metadata strip (#605). */
