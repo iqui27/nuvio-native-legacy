@@ -1203,10 +1203,9 @@ static void *fioBusca(void *arg) {
     // Geracao velha = o dono digitou outra coisa enquanto isto voltava. O
     // resultado nasceu obsoleto; descartar e mais barato que mostrar e trocar.
     if (g == geracao && descSessaoAtual()) {
-      CatItem *itens = n > 0 ? malloc(sizeof *itens * (size_t)n) : NULL;
+      CatItem *itens = n > 0 ? realloc(resAlvo[meu].itens, sizeof *itens * (size_t)n) : NULL;
       if (itens) memcpy(itens, achados, sizeof *itens * (size_t)n);
-      else n = 0;
-      free(resAlvo[meu].itens);
+      else { free(resAlvo[meu].itens); n = 0; }
       resAlvo[meu].itens = itens;
       resAlvo[meu].n = n;
       resAlvo[meu].geracao = g;
@@ -12257,11 +12256,16 @@ void desc_vertudo_fonte_desde(const ColSource *s, int pagina) {
     vtReload = vtPaginaMudou = vtReplay = 0;
     vtProvedor = 3;
     vtBase[0] = 0;
-    // caca_n_filmes conta o mesmo escopo que caca_itens percorre.
-    n = k >= 0 ? caca_n_filmes(k) : 0;
-    if (n > VT_MAX) n = VT_MAX;
-    CatItem *lote = n > 0 ? malloc(sizeof *lote * (size_t)n) : NULL;
-    n = lote ? caca_itens(k, s->catId[0] == '-', lote, n) : 0;
+    // Uma cacada tem dezenas de filmes: comeca com 64 vagas e dobra enquanto a
+    // lista encher o lote, sem reservar VT_MAX CatItem (17 MiB) de saida.
+    CatItem *lote = NULL;
+    n = 0;
+    for (int cap = k >= 0 ? 64 : 0; cap; cap = n == cap && cap < VT_MAX ? cap * 2 : 0) {
+      if (cap > VT_MAX) cap = VT_MAX;
+      free(lote);
+      lote = malloc(sizeof *lote * (size_t)cap);
+      n = lote ? caca_itens(k, s->catId[0] == '-', lote, cap) : 0;
+    }
     for (int i = 0; i < n; i++)
       if (!vt_store_append(&vtAddon, &lote[i], VT_ADDON_BYTES_MAX)) n = i;
     free(lote);

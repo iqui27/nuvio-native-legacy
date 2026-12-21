@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "../src/memtemp.h"
 #include "descoberta.h"
 #include "colecoes.h"
 #include "addons.h"
