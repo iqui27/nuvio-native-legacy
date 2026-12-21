@@ -599,6 +599,35 @@ int socialvis_feed_limpar(const SvEvento *ev, int n, SvEvento *saida, int max) {
   return k;
 }
 
+// A fileira exibe até 16 pessoas. A ficha de contato (S-13) pode vir
+// também de uma busca ou pedido aceito fora dessa fileira.
+static void dadosDoContato(SvAmigo *a, const RecContato *c) {
+  if (!a->id[0]) {
+    snprintf(a->id, sizeof a->id, "%s", c->id);
+    a->fonte = !strcmp(c->origem, "trakt") ? SV_FONTE_TRAKT : SV_FONTE_NUVIO;
+  }
+  // O nome e a foto do CONTATO ganham do feed: e o que a pessoa escolheu.
+  if (c->nome[0]) snprintf(a->nome, sizeof a->nome, "%s", c->nome);
+  if (c->avatar[0]) snprintf(a->avatar, sizeof a->avatar, "%s", c->avatar);
+  snprintf(a->apelido, sizeof a->apelido, "%s", c->apelido);
+  snprintf(a->selo, sizeof a->selo, "%s", c->selo);
+}
+
+static int apareceNoRosto(const SvEvento *e) {
+  // O rosto mostra o que a PESSOA fez; o que ela me mandou fica na aba.
+  // Sair do player e salvar nao sao noticia (o feed limpo, 06/10/2026):
+  // tambem nao viram cartao ao lado do rosto.
+  return e->acao != SV_MANDOU && e->acao != SV_ABANDONO && e->acao != SV_SALVO;
+}
+
+static void incluirNoRosto(SvAmigo *a, const SvEvento *e) {
+  if (e->acao == SV_AGORA) a->agora = 1;
+  if (a->nTit == SV_TIT_MAX) return;
+  for (int j = 0; j < a->nTit; j++)
+    if (!strcmp(a->tit[j].imdb, e->imdb)) return;
+  a->tit[a->nTit++] = *e;
+}
+
 static void agrupar(void) {
   SvEvento *ord;
   int i;
@@ -609,40 +638,19 @@ static void agrupar(void) {
   nAmigos = 0;
   for (i = 0; i < nBrutos; i++) {
     const SvEvento *e = &ord[i];
-    SvAmigo *a;
-    // O rosto mostra o que a PESSOA fez; o que ela me mandou fica na aba.
-    // Sair do player e salvar nao sao noticia (o feed limpo, 06/10/2026):
-    // tambem nao viram cartao ao lado do rosto.
-    if (e->acao == SV_MANDOU || e->acao == SV_ABANDONO || e->acao == SV_SALVO) continue;
-    a = amigoDe(e);
-    if (!a) continue;
-    if (e->acao == SV_AGORA) a->agora = 1;
-    if (a->nTit < SV_TIT_MAX) {
-      int j, rep = 0;
-      for (j = 0; j < a->nTit; j++) if (!strcmp(a->tit[j].imdb, e->imdb)) rep = 1;
-      if (!rep) a->tit[a->nTit++] = *e;
-    }
+    if (!apareceNoRosto(e)) continue;
+    SvAmigo *a = amigoDe(e);
+    if (a) incluirNoRosto(a, e);
   }
   // Os amigos sem atividade: ainda sao gente da lista e ganham o rosto.
-  for (i = 0; i < nCtts && nAmigos < SV_AMIGOS_MAX; i++) {
-    SvAmigo *a;
-    if (achaAmigo(ctts[i].id) >= 0) {
-      // O nome e a foto do CONTATO ganham do feed: e o que a pessoa escolheu.
-      a = &amigos[achaAmigo(ctts[i].id)];
-      if (ctts[i].nome[0]) snprintf(a->nome, sizeof a->nome, "%s", ctts[i].nome);
-      if (ctts[i].avatar[0]) snprintf(a->avatar, sizeof a->avatar, "%s", ctts[i].avatar);
-      snprintf(a->apelido, sizeof a->apelido, "%s", ctts[i].apelido);
-      snprintf(a->selo, sizeof a->selo, "%s", ctts[i].selo);
-      continue;
+  for (i = 0; i < nCtts; i++) {
+    int k = achaAmigo(ctts[i].id);
+    if (k < 0) {
+      if (nAmigos >= SV_AMIGOS_MAX) continue;
+      k = nAmigos++;
+      memset(&amigos[k], 0, sizeof amigos[k]);
     }
-    a = &amigos[nAmigos++];
-    memset(a, 0, sizeof *a);
-    snprintf(a->id, sizeof a->id, "%s", ctts[i].id);
-    snprintf(a->nome, sizeof a->nome, "%s", ctts[i].nome);
-    snprintf(a->avatar, sizeof a->avatar, "%s", ctts[i].avatar);
-    snprintf(a->apelido, sizeof a->apelido, "%s", ctts[i].apelido);
-    snprintf(a->selo, sizeof a->selo, "%s", ctts[i].selo);
-    a->fonte = !strcmp(ctts[i].origem, "trakt") ? SV_FONTE_TRAKT : SV_FONTE_NUVIO;
+    dadosDoContato(&amigos[k], &ctts[i]);
   }
   for (i = 0; i < nAmigos; i++) {
     unsigned ass = assinatura(&amigos[i]), visto;
@@ -806,14 +814,29 @@ void socialvis_definir_perfil_extra(const char *id, const SvPerfil *extra) {
 
 int socialvis_perfil(const char *id, SvPerfil *p) {
   int k, i, servidor;
-  if (!id || !p) return 0;
+  if (!id || !id[0] || !p) return 0;
   conferirIdentidade();
   k = achaAmigo(id);
-  if (k < 0) return 0;
+  const RecContato *contato = NULL;
+  if (k < 0) {
+    // O aceite pode ser mais novo que o feed. Ler a lista local sob o
+    // mutex de recomenda, sem inserir ou reordenar avatares sob o foco.
+    nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
+    for (i = 0; i < nCtts; ++i)
+      if (!strcmp(ctts[i].id, id)) { contato = &ctts[i]; break; }
+    if (!contato) return 0;
+  }
   memset(p, 0, sizeof *p);
-  p->a = amigos[k];
+  if (k >= 0) p->a = amigos[k];
+  else {
+    dadosDoContato(&p->a, contato);
+    for (i = 0; i < nBrutos; ++i) {
+      const SvEvento *e = &brutos[i];
+      if (!strcmp(e->pessoaId, id) && apareceNoRosto(e)) incluirNoRosto(&p->a, e);
+    }
+  }
   p->compartilha = -1;
-  p->porOnde = amigos[k].fonte;
+  p->porOnde = p->a.fonte;
   p->gostoPct = p->emComum = p->gostoTotal = -1;
   p->minutosMes = p->filmesMes = p->seriesCurso = -1;
   p->recsVistas = p->recsTotal = -1;

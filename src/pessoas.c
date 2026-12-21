@@ -50,6 +50,7 @@
 #define PE_SW_W        52.0f
 #define PE_SW_H        NV_SP_FLOW00_INSET
 #define PE_FEITO_MS  2600u     // quanto o "acabou de dar certo" fica aceso
+#define PE_CONFIRMAR_MS 7000u  // um bloqueio precisa de dois OK próximos
 
 // Geometria full-bleed 2.1 (gQn4N, 1920x1080):
 #define PE_SAFE_X      96.0f
@@ -278,14 +279,15 @@ enum { PE_DIGITOS = 6, PE_TECLA_CAMPO = -1, PE_TECLA_OK = 9, PE_TECLA_ZERO,
 static int peTecla, peVinculando;
 static char peCodigo[PE_DIGITOS + 1];
 static int   confirmando = -1;    // indice de linha esperando o segundo OK
-static char  peAlvoConfirmacao[16];
+static char  peAlvoConfirmacao[sizeof linhas[0].id];
+static Uint32 peConfirmacaoAte;
 static RecPerfil rasc;            // rascunho de "Meu perfil"
 static int   rascVivo;
 static uint64_t rascIdentidade;
 static int rascOrdem[REC_GENEROS_N];
 static char  cartaoPub[16];
 static int   voltaPara = -1;      // pagina de onde o cartao veio
-static int   tecladoPara;         // 0 nada, A_BUSCAR, A_P_APELIDO, A_P_BIO
+static int   tecladoPara;         // A_P_PESQ pede consentimento. A_P_APELIDO apenas edita.
 static int   focoVolta = -1;      // linha da lista de onde o cartao foi aberto
 // A LISTA TEM ESTADO PROPRIO: a origem que foi pedida (1 busca, 2 gosto, 3
 // comunidade), se ainda esta vindo e se falhou — os achados de recomenda.c sao
@@ -376,7 +378,7 @@ static void carregarRascunho(void) {
   if (novo || (p.publicado && p.generos != rasc.generos))
     for (int i = 0; i < REC_GENEROS_N; ++i) rascOrdem[i] = i;
   if (p.publicado || novo) rasc = p;
-  else rasc.ativ = p.ativ;
+  else { rasc.publicado = 0; rasc.ativ = p.ativ; }
   rascIdentidade = identidade;
   rascVivo = 1;
 }
@@ -422,7 +424,7 @@ void pessoas_fechar_imediato(void) {
   peAdiada = confirmando = voltaPara = focoVolta = peIndiceAceito = -1;
   opAtual = tecladoPara = acaoFalhou = listaOrigem = listaCarregando = listaErro = 0;
   avisoErro = rascVivo = 0;
-  avisoAte = feitoAte = rascIdentidade = 0;
+  avisoAte = feitoAte = peConfirmacaoAte = rascIdentidade = 0;
   peOk = (OkGesto){0};
   memset(&peAmigo, 0, sizeof peAmigo);
   memset(&rasc, 0, sizeof rasc);
@@ -490,15 +492,20 @@ int pessoas_abrir_perfil(void) {
 // rascunho. `ativ = -1` diz a recomenda_perfil_publicar "nao mexa no nivel".
 static void aplicarRascunho(void) {
   if (!rasc.publicado) return;
+  // A visibilidade pode ter sido revogada durante uma edição.
+  if (!recomenda_pesquisavel()) { rasc.publicado = 0; return; }
   { RecPerfil p = rasc;
     p.ativ = -1;
     if (!recomenda_perfil_publicar(&p)) rasc.publicado = 0; }
 }
 
+static void abrirTeclado(int alvo);
+
 int pessoas_definir_pesquisavel(int ligado) {
   if (!recomenda_ativo()) return 0;
   carregarRascunho();
   if (!ligado) {
+    if (tecladoPara == A_P_PESQ) tecladoPara = A_P_APELIDO;
     recomenda_perfil_despublicar();
     rasc.publicado = 0;
     return 1;
@@ -506,11 +513,7 @@ int pessoas_definir_pesquisavel(int ligado) {
   if (strlen(rasc.apelido) < 2) {
     // SEM APELIDO NAO LIGA: e o unico nome que estranhos veem, e a pessoa tem de
     // escolhe-lo. O caminho e abrir "Meu perfil" e pedir.
-    pessoas_abrir_perfil();
-    tecladoPara = A_P_APELIDO;
-    teclado_abrir_com("Apelido",
-                      "Como as pessoas vão te achar. Use - entre as palavras.",
-                      REC_APELIDO_MAX, ALFA_TEXTO, NULL);
+    if (pessoas_abrir_perfil()) abrirTeclado(A_P_PESQ);
     return 0;
   }
   rasc.publicado = 1;
@@ -610,10 +613,21 @@ static const char *tituloLista(int origem) {
   return origem == 3 ? "Comunidade Nuvio Native" : origem == 2 ? "Gosto parecido" : "Resultados da busca";
 }
 
+// Amigos da busca têm handle público. Contatos podem ter apenas o id
+// privado e precisam continuar na lista, inclusive no segundo OK.
+static const char *peAlvoBloquear(const Linha *l, char *id, size_t tam) {
+  if (!l || l->tipo != T_PESSOA || strcmp(l->p.relacao, "amigo")) return NULL;
+  if (l->acao == A_PESSOA) return l->p.pub[0] ? l->p.pub : NULL;
+  if (l->acao != A_CONTATO || !recomenda_e_contato(l->id)) return NULL;
+  return recomenda_pessoa_canonica(l->id, id, tam) ? id : l->id;
+}
+
 static void marcarHomonimos(void);
 static void montar(void) {
   int i, np = recomenda_n_pedidos();
-  char b[160];
+  char b[160], contatoFocado[sizeof linhas[0].id] = "";
+  if (pagina == PG_MENU && foco > 0 && foco < nL && linhas[foco].acao == A_CONTATO)
+    snprintf(contatoFocado, sizeof contatoFocado, "%s", linhas[foco].id);
   nL = 0;
   if (pagina == PG_MENU) {
     if (abaAtiva != ABA_CODIGO) {
@@ -628,6 +642,8 @@ static void montar(void) {
         for (i = 0; i < nSug && i < 8; i++) {
           RecSugestao s;
           if (recomenda_sugestao(i, &s)) {
+            if (!ultimaBusca[0] && (recomenda_e_contato(s.id) || recomenda_pessoa_canonica(s.id, NULL, 0)))
+              continue;
             RecPessoa p;
             memset(&p, 0, sizeof p);
             snprintf(p.nome, sizeof p.nome, "%s", s.nome);
@@ -637,11 +653,16 @@ static void montar(void) {
             peLinhaComId(&p, s.id, A_SUGESTAO);
           }
         }
-      } else {
-        RecContato cts[8];
-        int nc = recomenda_contatos(cts, 8);
+      }
+      // A lista de contatos também é o caminho de bloqueio para quem não
+      // tem handle público. Pedidos e sugestões não podem escondê-la.
+      if (!ultimaBusca[0] || nL == 1) {
+        RecContato cts[REC_CONTATOS_MAX];
+        int nc = recomenda_contatos(cts, REC_CONTATOS_MAX);
         if (nc > 0) {
           for (i = 0; i < nc; i++) {
+            // IDs ligados são uma pessoa. Nomes coincidentes não provam vínculo.
+            if (rec_contatos_canonica(cts, nc, cts[i].id, NULL, 0)) continue;
             RecPessoa p;
             memset(&p, 0, sizeof p);
             snprintf(p.nome, sizeof p.nome, "%s", cts[i].nome);
@@ -651,7 +672,7 @@ static void montar(void) {
             snprintf(p.relacao, sizeof p.relacao, "amigo");
             peLinhaComId(&p, cts[i].id, A_CONTATO);
           }
-        } else {
+        } else if (nL == 1) {
           vazio("aj_search", "Adicionar pessoas",
                 "Busque pelo nome ou @apelido, ou digite o código de 6 letras de um amigo.");
         }
@@ -766,7 +787,7 @@ static void montar(void) {
       peAnexar(l->sub, sizeof l->sub, i18n("até 5"));
     }
     int alcance = recomenda_alcance();
-    navL(A_P_PRIVACIDADE, "aj_eye", "Quem vê o que você assiste?",
+    navL(A_P_PRIVACIDADE, "aj_eye", "Quem vê sua atividade no feed?",
          alcance == REC_ALCANCE_AMIGOS2 ? "Amigos de amigos" :
          alcance == REC_ALCANCE_AMIGOS ? "Amigos" : "Ninguém");
   } else if (pagina == PG_ALCANCE) {
@@ -778,7 +799,7 @@ static void montar(void) {
     }
   } else if (pagina == PG_PRIVACIDADE) {
     int alcance = recomenda_alcance();
-    navL(A_P_ALCANCE, "aj_eye", "Quem vê o que você assiste?",
+    navL(A_P_ALCANCE, "aj_eye", "Quem vê sua atividade no feed?",
          alcance == REC_ALCANCE_AMIGOS2 ? "Amigos de amigos" :
          alcance == REC_ALCANCE_AMIGOS ? "Amigos" : "Ninguém");
     Linha *l = navL(A_P_BIO, "aj_quote", "Bio curta", NULL);
@@ -792,6 +813,21 @@ static void montar(void) {
     for (i = 0; i < REC_GENEROS_N; i++) {
       Linha *l = navL(A_GEN, NULL, rec_genero_rotulo(i), NULL);
       if (l) { l->n = i; l->sw = (rasc.generos & (1u << i)) ? 1 : 0; }
+    }
+  }
+  if (contatoFocado[0] && (foco >= nL || strcmp(linhas[foco].id, contatoFocado))) {
+    for (i = 0; i < nL; ++i) {
+      if (linhas[i].acao == A_CONTATO && !strcmp(linhas[i].id, contatoFocado)) { foco = i; break; }
+    }
+    confirmando = -1;
+    coluna = 0;
+  }
+  if (confirmando >= 0 && coluna && (pagina == PG_MENU || pagina == PG_LISTA || pagina == PG_PEDIDOS)) {
+    char id[sizeof linhas[0].id];
+    const char *alvo = foco >= 0 && foco < nL ? peAlvoBloquear(&linhas[foco], id, sizeof id) : NULL;
+    if (confirmando != foco || !alvo || strcmp(alvo, peAlvoConfirmacao)) {
+      confirmando = -1;
+      coluna = 0;
     }
   }
   marcarHomonimos();
@@ -890,10 +926,9 @@ int pessoas_voltar_amigo(void) {
 
 // --- a acao da linha de uma pessoa ---------------------------------------------------
 
-// A UNICA ACAO que a linha oferece, pela relacao: Adicionar (sem relacao) ou
-// Aceitar (ela me pediu). "Pedido enviado" e "Amigos" sao estado, nao acao: o
-// OK nessas linhas abre o cartao, que e onde cancelar e bloquear moram.
+// A ação lateral preserva o OK principal que abre o perfil do amigo.
 static int acaoDaPessoa(const RecPessoa *p) {
+  if (!strcmp(p->relacao, "amigo")) return A_BLOQUEAR;
   if (!strcmp(p->relacao, "recebido")) return A_ACEITAR;
   if (!p->relacao[0]) return A_PEDIR;
   return A_NADA;
@@ -987,6 +1022,7 @@ static void trocarAba(int novaAba, Uint32 agora) {
 static void ponteiroAbaFoco(int aba, int b) {
   (void)b;
   if (!aberto || teclado_aberto() || aba < 0 || aba >= ABA_N) return;
+  confirmando = -1;
   naBarraAbas = 1;
   if (aba != abaAtiva) trocarAba(aba, SDL_GetTicks());
 }
@@ -994,6 +1030,7 @@ static void ponteiroAbaFoco(int aba, int b) {
 static void ponteiroAbaAtivar(int aba, int b) {
   (void)b;
   if (!aberto || teclado_aberto() || aba < 0 || aba >= ABA_N) return;
+  confirmando = -1;
   if (aba != abaAtiva) trocarAba(aba, SDL_GetTicks());
   naBarraAbas = 0;
   montar();
@@ -1022,7 +1059,7 @@ static void abrirTeclado(int alvo) {
     teclado_abrir_com("Buscar pessoas",
                       "Apelido (3 letras ou mais) ou o código de 6 letras.",
                       24, ALFA_TEXTO, NULL);
-  else if (alvo == A_P_APELIDO)
+  else if (alvo == A_P_APELIDO || alvo == A_P_PESQ)
     teclado_abrir_com("Apelido", "Como as pessoas vão te achar. Use - entre as palavras.",
                       REC_APELIDO_MAX, ALFA_TEXTO, rasc.apelido[0] ? rasc.apelido : NULL);
   else
@@ -1070,16 +1107,21 @@ static void peVoltarCartao(void) {
 }
 
 // Uma atualização da lista pode colocar outra pessoa na mesma linha.
-static int peConfirmarPessoa(const char *pub) {
-  if (!pub || !*pub) return 0;
-  if (confirmando != foco || strcmp(pub, peAlvoConfirmacao)) {
+static int peConfirmarPessoa(const char *alvo) {
+  if (!alvo || !*alvo) { confirmando = -1; return 0; }
+  if (confirmando != foco || strcmp(alvo, peAlvoConfirmacao)) {
     confirmando = foco;
-    snprintf(peAlvoConfirmacao, sizeof peAlvoConfirmacao, "%s", pub);
+    peConfirmacaoAte = quadroAgora + PE_CONFIRMAR_MS;
+    snprintf(peAlvoConfirmacao, sizeof peAlvoConfirmacao, "%s", alvo);
     return 0;
   }
   confirmando = -1;
   peAlvoConfirmacao[0] = 0;
   return 1;
+}
+
+static void peBloquear(const char *alvo) {
+  if (!opAtual && peConfirmarPessoa(alvo) && recomenda_bloquear(alvo)) opAtual = A_BLOQUEAR;
 }
 
 static void aplicar(void) {
@@ -1096,6 +1138,13 @@ static void aplicar(void) {
   }
   if (l->tipo == T_PESSOA && coluna && temColunaAcao(foco)) {
     int acao = acaoDaPessoa(&l->p);
+    if (acao == A_BLOQUEAR) {
+      char id[sizeof l->id];
+      const char *alvo = peAlvoBloquear(l, id, sizeof id);
+      if (!alvo) { confirmando = -1; dizerErro(i18n("Perfil indisponível."), agora); return; }
+      peBloquear(alvo);
+      return;
+    }
     acaoPessoa(&l->p, coluna == 2 && acao == A_ACEITAR ? A_RECUSAR : acao, agora);
     return;
   }
@@ -1156,7 +1205,7 @@ static void aplicar(void) {
       // DOIS OK: bloquear derruba a amizade nos dois lados, e um OK distraido
       // nao pode fazer isso.
       if (!recomenda_cartao(&c) || strcmp(c.pub, cartaoPub)) { confirmando = -1; return; }
-      if (peConfirmarPessoa(c.pub) && recomenda_bloquear(c.pub)) opAtual = A_BLOQUEAR;
+      peBloquear(c.pub);
       return;
     case A_DESBLOQ:
       if (peConfirmarPessoa(l->pub) && recomenda_desbloquear(l->pub)) opAtual = A_DESBLOQ;
@@ -1366,7 +1415,7 @@ void pessoas_evento(const SDL_Event *e) {
     return;
   }
   if (peEmCodigo() && peEventoCodigo(k)) return;
-  if (k == SDLK_LEFT && coluna && temColunaAcao(foco)) { --coluna; return; }
+  if (k == SDLK_LEFT && coluna && temColunaAcao(foco)) { --coluna; confirmando = -1; return; }
   if (k == SDLK_RIGHT) {
     if (temColunaAcao(foco)) {
       int max = acaoDaPessoa(&linhas[foco].p) == A_ACEITAR ? 2 : 1;
@@ -1519,6 +1568,7 @@ static void concluiu(int est, Uint32 agora) {
       break;
     case A_BLOQUEAR:
       dizer(i18n("Pessoa bloqueada."), agora, 3500);
+      ultimaBusca[0] = 0;
       irPara(PG_MENU);
       break;
     case A_DESBLOQ:
@@ -1573,6 +1623,9 @@ static float janelaFoco(void) {
 void pessoas_atualizar(float dt, Uint32 agora) {
   int i, est;
   if (aberto && rascVivo && rascIdentidade != perfis_identidade_geracao()) pessoas_fechar_imediato();
+  quadroAgora = agora;
+  if (confirmando >= 0 && pagina != PG_PRIVACIDADE && (Sint32)(agora - peConfirmacaoAte) >= 0)
+    confirmando = -1;
   if (!aberto && anim < 0.002f) { anim = 0.0f; return; }
   anim = ajustes_animacoes_reduzidas()
            ? (aberto ? 1.0f : 0.0f)
@@ -1617,16 +1670,16 @@ void pessoas_atualizar(float dt, Uint32 agora) {
       } else if (alvo == A_CODIGO) {
         peCodigo[0] = 0;
         while (*t) peDigitar(*t++);
-      } else if (alvo == A_P_APELIDO) {
-        snprintf(rasc.apelido, sizeof rasc.apelido, "%s", t);
-        { char *w = rasc.apelido; for (; *w; w++) if (*w == '-') *w = ' '; }
-        if (strlen(rasc.apelido) < 2) {
-          rasc.apelido[0] = 0;
+      } else if (alvo == A_P_APELIDO || alvo == A_P_PESQ) {
+        char apelido[sizeof rasc.apelido];
+        snprintf(apelido, sizeof apelido, "%s", t);
+        for (char *w = apelido; *w; w++) if (*w == '-') *w = ' ';
+        if (strlen(apelido) < 2) {
           dizerErro(i18n("O apelido precisa de 2 letras ou mais."), agora);
         } else {
-          // Escolheu o apelido para ligar o perfil? Liga: era isso que o
-          // interruptor de Ajustes tinha pedido.
-          if (!rasc.publicado && !recomenda_pesquisavel()) pessoas_definir_pesquisavel(1);
+          snprintf(rasc.apelido, sizeof rasc.apelido, "%s", apelido);
+          // Só o interruptor autorizou publicar um perfil que estava privado.
+          if (alvo == A_P_PESQ) pessoas_definir_pesquisavel(1);
           else aplicarRascunho();
         }
       } else if (alvo == A_P_BIO) {
@@ -1653,6 +1706,9 @@ void pessoas_atualizar(float dt, Uint32 agora) {
     }
   }
   if (avisoAte && (Sint32)(agora - avisoAte) >= 0) { aviso[0] = 0; avisoAte = 0; avisoErro = 0; }
+  // S-34 não pode trocar Bloquear pelo pedido seguinte sob o foco.
+  if (coluna && !naBarraAbas && focavel(foco) && peFeito(&linhas[foco].p))
+    feitoAte = agora + PE_FEITO_MS;
   if (feitoPub[0] && (Sint32)(agora - feitoAte) >= 0) {
     if (peIndiceAceito >= 0 && foco > peIndiceAceito) --foco;
     peIndiceAceito = -1;
@@ -1804,7 +1860,14 @@ static float peAcoes(const PeVista *v, int i, float direita, float cy, Uint32 ag
     peRotulo(NV_PE_FONTE(BODY_L), rot, r.x + r.h, cy, w - r.h, NV_C_GLASS_FG_88, a);
     return r.x - NV_SP_BUTTONS;
   }
-  if (acao == A_NADA) {
+  int recente = acao == A_BLOQUEAR && v->pg == PG_PEDIDOS && feito;
+  if (acao == A_BLOQUEAR && (!recente || (v->linha == i && v->coluna))) {
+    int confirmar = v->confirmacao == i;
+    const char *rot = confirmar ? i18n("Bloquear? OK confirma") : i18n("Bloquear");
+    direita = peAcao(i, 1, rot, confirmar ? NULL : "aj_shield", direita, cy, v->c[i], a);
+    if (recente || confirmar) return direita;
+  }
+  if (acao == A_NADA || acao == A_BLOQUEAR) {
     int amigo = !strcmp(p->relacao, "amigo");
     const char *rot = amigo ? i18n("Amigos") : i18n("Pedido enviado");
     float x = direita - txt_largura(NV_PE_FONTE(BODY_L), rot), d = NV_TXT_BODY_L_SIZE;
@@ -1813,6 +1876,12 @@ static float peAcoes(const PeVista *v, int i, float direita, float cy, Uint32 ag
     x -= NV_SP_FLOW00_INSET;
     gfx_icone((GfxRect){x, cy - d * .5f, d, d}, amigo || feito ? "aj_circle-check" : "aj_clock",
               GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
+    // O primeiro toque no estado verde só revela o botão de bloqueio.
+    if (pnRegistrar && recente) {
+      float h = NV_PESSOAS_CONTROLE_H;
+      ponteiro_alvo_faixa(x, cy - h * .5f, direita - x, h, pnTopo, pnBase,
+                          ponteiroLinha, ponteiroLinha, i, 1);
+    }
     return x - NV_SP_BUTTONS;
   }
   if (acao == A_ACEITAR) {
@@ -2045,7 +2114,7 @@ static const char *tituloDe(void) {
     case PG_PERFIL:  return "Meu perfil";
     case PG_GEN:     return "Gêneros favoritos";
     case PG_PRIVACIDADE: return "Privacidade";
-    case PG_ALCANCE: return "Quem vê o que você assiste?";
+    case PG_ALCANCE: return "Quem vê sua atividade no feed?";
     default:         return "";
   }
 }
@@ -2401,6 +2470,9 @@ static void pessoas_desenharCorpo_(Uint32 agora) {
 
   if (!peSubpagina()) {
     desenhaBarraAbas(a);
+  } else if (pagina == PG_PRIVACIDADE || pagina == PG_ALCANCE) {
+    peRotulo(NV_PE_FONTE(BODY_L), i18n("Atividade para amigos e Recentes têm ajustes próprios."),
+             hx, PE_ABAS_Y + NV_PESSOAS_CONTROLE_H * .5f, NV_TELA_W - 2 * PE_SAFE_X, NV_C_GLASS_FG_66, a);
   }
 
   // Cabecalho do cartao (quando aberto em detalhe)
