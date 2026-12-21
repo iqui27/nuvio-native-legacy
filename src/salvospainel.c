@@ -5275,8 +5275,11 @@ static float abaAtivaW(int cont) {
 }
 static float abasLarguraD1(void) {
   int n = abasD1N(), nv = 0;
-  float extra = 0.0f;   /* sem contador na aba ativa (15/12) */
-  (void)nv;
+  float extra = 0.0f;
+  /* v2-2: a pilula da aba ativa cresce com o selo de contagem — a largura da
+     faixa inteira precisa saber, senao o lapis sai pelo lado de fora. */
+  if (!editando) { int c0 = contaDaAba(aba, &nv);
+    if (c0 > 0) extra = abaAtivaW(c0) - D1_ITEM_W; }
   return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP + extra;
 }
 static void desenhaAbas(float dx, float a, float larguraDisp) {
@@ -5295,8 +5298,10 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int ativa = !lapis && i == aba;
     int focada = !maisAberto && foco == SP_FOCO_ABAS && !focoTitulo && !editando && (lapis ? editLapis : (ativa && !editLapis));
     int abaCont = 0, novoC = 0;
-    /* atualizacao 15/12 (FIqiM/MCmkG): a aba ativa e so o icone, 44 x 40 */
-    (void)novoC;
+    /* v2-2 (Sf7XR/vgCDw): o selo de contagem volta na aba ativa — icone a
+       +15,5 e o numero 16/600 #D5EDFF a +42,5; a pilula cresce com o numero
+       (12 de folga), piso 68. Sem contagem a aba fica so o icone, 44 x 40. */
+    if (ativa) abaCont = contaDaAba(i, &novoC);
     GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? abaAtivaW(abaCont) : D1_ITEM_W, D1_ITEM_H };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
@@ -7995,11 +8000,15 @@ static void desenharPainel(Uint32 agora) {
         if (fo > 0.0f) txt_desenhar_alpha(o, SP_X + x + 32.0f - (float)trocaDir * SP_TITULO_DESLIZE * tt,
                                           SP_TIT_Y, a * fo);
       }
-      // D1-08: titulo focado vira pilula (#2C3956, contorno claro de 2 px).
+      // D1-08: titulo focado vira pilula (#2C3956, contorno claro de 2 px) e
+      // ganha o chevron de 20 a direita — so com o foco no titulo (W8vEpV):
+      // ele avisa que <-/-> ja trocam de aba sem precisar entrar na faixa.
       if (foco == SP_FOCO_ABAS && focoTitulo && !editando) {
         GfxRect pt = { SP_X + x + 32.0f - 16.0f, SP_TIT_Y - 4.0f, (float)t.w + 32.0f, (float)t.h + 8.0f };
         gfx_cor(pt, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2C3956), a);
         spAroFoco(pt, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
+        gfx_icone((GfxRect){ pt.x + pt.w + 4.0f, pt.y + (pt.h - 20.0f) * 0.5f, 20.0f, 20.0f },
+                  "aj_chevron-right", 0.878f, 0.914f, 1.0f, a);
       }
       // D1-03: na edicao o lapis de 26 (#FFFFFF) fica no lugar do glifo, em x+32
       // y+47, e o titulo "Editar abas" (38/700) comeca em x+68.
