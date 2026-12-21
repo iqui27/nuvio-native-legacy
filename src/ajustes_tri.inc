@@ -629,8 +629,8 @@ static void triAtualizar(float dt) {
   if (triBladeLayout()) triPalcoSonda();
   triSupA = (float)triSupTem;
   triSupTem = 0;
-  triCenaTempo = triTempo(triCenaTempo, dt, 0.220f, red);
-  triLegTempo = triTempo(triLegTempo, dt, 0.220f, red);
+  triCenaTempo = triTempo(triCenaTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000.0f, red);
+  triLegTempo = triTempo(triLegTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000.0f, red);
   triCenaF = anim_suave(triCenaTempo);
   triLegF = anim_suave(triLegTempo);
   triFatoF = red ? 1.0f : anim_mola(triFatoF, 1.0f, dt, NV_MOLA_TELA);

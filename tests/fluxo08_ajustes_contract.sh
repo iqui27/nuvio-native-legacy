@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+fail=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1"; exit 1; }
+grep -Eq '^#define NV_MOTION_SETTINGS_SCENE_MS[[:space:]]+220([[:space:]]|$)' src/nv_tokens.h && pass 'settings scene duration is 220 ms' || fail 'settings scene duration drifted'
+grep -Eq '^#define AJ2_CONTROL_MIN_H[[:space:]]+56\.0f' src/ajustes_ux_v2.inc && pass 'interactive control minimum is 56 px' || fail 'interactive control minimum drifted'
+grep -Eq 'fmaxf\(AJ2_CONTROL_MIN_H, 50\.0f \+ 8\.0f \* f\)' src/ajustes_ux_v2.inc && pass 'compact menu measurement clamps to the minimum height' || fail 'compact menu height clamp missing'
+grep -Eq 'NV_MOTION_SETTINGS_SCENE_MS / 1000\.0f' src/ajustes_tri.inc && pass 'scene transition reads the token' || fail 'scene transition is hard-coded'
+grep -Eq 'return triBladeLayout\(\) \? TRI_P_TOPO \+ TRI_P_H : NV_VTELA_H - 80\.0f;' src/ajustes_tri_desenho.inc && pass 'island base keeps the bottom safe area' || fail 'island base safe area drifted'
+grep -Eq 'triCenaTempo = triTempo\(triCenaTempo, dt, NV_MOTION_SETTINGS_SCENE_MS / 1000\.0f, red\);' src/ajustes_tri.inc && pass 'reduced motion still uses the shared transition policy' || fail 'reduced motion transition policy missing'
