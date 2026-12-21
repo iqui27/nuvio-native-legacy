@@ -14,4 +14,4 @@ if [ "${SANITIZE:-1}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 cc -O1 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Isrc -I/opt/homebrew/include \
   tests/dados_traversal.c src/dados.c src/androidcache.c -lz -lm -lpthread \
   "${flags[@]}" -o "$DIR/teste" 2>"$DIR/cc.log" || { cat "$DIR/cc.log"; exit 1; }
-ASAN_OPTIONS=detect_leaks=0 "$DIR/teste"
+TMPDIR="$DIR" ASAN_OPTIONS=detect_leaks=0 "$DIR/teste"

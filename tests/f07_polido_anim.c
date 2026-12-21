@@ -306,8 +306,11 @@ static void t_celeb_fila(void) {
   }
   // fila de 6 vagas: a 7a funde as 2 mais antigas do nivel mais baixo com >=2
   memset(s, 0, sizeof *s);
-  char nome[8];
-  for (int i = 0; i < 4; i++) { snprintf(nome, sizeof nome, "c%d", i); CelItem c = item(nome, CEL_COMUM, 0); cel_armar(s, &c, 0, 0, 1u); }
+  const char *const comuns[] = { "c0", "c1", "c2", "c3" };
+  for (size_t i = 0; i < sizeof comuns / sizeof comuns[0]; i++) {
+    CelItem c = item(comuns[i], CEL_COMUM, 0);
+    cel_armar(s, &c, 0, 0, 1u);
+  }
   CelItem al = item("alto", CEL_ALTO, CEL_FX_RARA); cel_armar(s, &al, 0, 0, 1u);
   CelItem pl = item("plat", CEL_PLATINA, 0); cel_armar(s, &pl, 0, 0, 1u);
   CHECK(s->n == 6);

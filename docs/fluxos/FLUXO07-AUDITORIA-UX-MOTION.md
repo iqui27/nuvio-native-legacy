@@ -102,12 +102,15 @@ Use um diretório de saída vazio no SSD. Defina `OUT` com o caminho absoluto de
 set -euo pipefail
 mkdir -p "${OUT:?}/tmp"
 export TMPDIR="$OUT/tmp" LIBGL_ALWAYS_SOFTWARE=1 MESA_GLES_VERSION_OVERRIDE=2.0
-export FAROL_SHOT_JOBS=2 LP_NUM_THREADS=2
+export FAROL_SHOT_JOBS=2 LP_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1
 bash tools/linux.sh --build
 python3 -I tools/run-gates.py --repo . --layer portable --strict-hex \
   --base origin/integracao/2.1 --json-out "$OUT/linux.json" --lote-tests \
   tests/fluxo07_lote1.sh tests/diarioui.sh tests/f07_polido_anim.sh \
   tests/f07_social_anim.sh tests/f07_contrato_integracao.sh tests/perf_tv.sh
+for teste in fluxo07_lote1 diarioui hist_semlogin f07_polido_anim perf_tv login418; do
+  SANITIZE=1 bash "tests/$teste.sh"
+done
 cc -Isrc -O1 tests/ui720_gles.c -lGLESv2 -lEGL -o "$TMPDIR/ui720_gles"
 xvfb-run -a "$TMPDIR/ui720_gles"
 bash tests/fluxo07_lote1_shot.sh "$OUT/lote1"
@@ -119,6 +122,8 @@ bash tests/fluxo07_r2_toque.sh "$OUT/toque"
 bash tests/tvglass.sh "$OUT/tvglass"
 ```
 
-No macOS, use `--layer all` no mesmo comando de verificação e execute `bash tests/tvglass.sh "$OUT/tvglass-mac"` com SDL2 e OpenGL disponíveis. A suíte inclui o histórico sem login e o Diário. Para repetir os dois com ASan e UBSan, execute `SANITIZE=1 bash tests/hist_semlogin.sh` e `SANITIZE=1 bash tests/diarioui.sh`.
+No macOS, use `--layer all` no mesmo comando de verificação, repita o laço com sanitizadores e execute `bash tests/tvglass.sh "$OUT/tvglass-mac"` com SDL2 e OpenGL disponíveis. Se o disco interno estiver cheio, coloque o Bash 5 no início do `PATH` da execução. Mesmo com `TMPDIR` no SSD, o Bash 3.2 do sistema tenta abrir arquivos no volume interno para processar blocos de texto embutidos.
+
+Confira no JSON as linhas finais de plataforma, login e desempenho. Elas devem incluir `plataforma ifdefs: tudo ok`, `login418: native, NV_TPK e NV_TPK40 ok` e `perf-tv Barreira 2 budget: PASS`. O Bash 3.2 podia devolver sucesso antes de concluir esses testes ao expandir uma lista vazia de opções. O teste do coletor usa ADB simulado e confere a restauração da propriedade de desempenho.
 
 A validação cobre regressões funcionais, GLES2 por software no Linux e OpenGL nativo no Mac. A comparação visual independente e a medição de fluidez em TV física continuam pendentes. Os PNGs, logs e arquivos locais de configuração ficam fora do Git.
