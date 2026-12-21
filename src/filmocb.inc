@@ -800,7 +800,6 @@ static void fcOutrosPapeis(const FdFicha *d, float y, float a) {
 }
 // CF-08: filtro com um titulo so. Cartaz 320 x 480 e o detalhe ao lado.
 static void fcUnico(const FdFicha *d, int idx, float a) {
-  static const char *const UNICO[FM_P_N] = { "", "Único papel de %s", "Única direção de %s", "Único roteiro de %s", "Única voz de %s" };
   const FmCredito *c = &d->c[idx];
   const FmEstado *s = &d->st[idx];
   float e0 = fcCascata(0), e1 = fcCascata(1), dy = NV_MOTION_ENTER_DY, x = 536.0f, y, aa;
@@ -811,7 +810,13 @@ static void fcUnico(const FdFicha *d, int idx, float a) {
   fcCartaz(c, (GfxRect){ 120.0f, 276.0f + (1.0f - e0) * dy, 320.0f, 480.0f }, "w500", aa);
   if (s->estado == FM_VISTO) badges_check_cartao((GfxRect){ 120.0f, 276.0f + (1.0f - e0) * dy, 320.0f, 480.0f }, 0, aa);
   aa = a * e1; y = 320.0f + (1.0f - e1) * dy;
-  snprintf(b, sizeof b, i18n(UNICO[filtro.papel]), pessoa_nome());
+  switch (filtro.papel) {
+  case FM_P_DIR: snprintf(b, sizeof b, i18n("Única direção de %s"), pessoa_nome()); break;
+  case FM_P_ROT: snprintf(b, sizeof b, i18n("Único roteiro de %s"), pessoa_nome()); break;
+  case FM_P_VOZ: snprintf(b, sizeof b, i18n("Única voz de %s"), pessoa_nome()); break;
+  case FM_P_ATUA: snprintf(b, sizeof b, i18n("Único papel de %s"), pessoa_nome()); break;
+  default: b[0] = 0; break;
+  }
   fcTexto(TXT_CB_22B, b, NV_C_GLASS_FG_62, x, y, aa);
   txt_cabe_bruta(TXT_CB_52B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 41.0f, 1264.0f, 0.6f, aa);
   y += 138.0f;
