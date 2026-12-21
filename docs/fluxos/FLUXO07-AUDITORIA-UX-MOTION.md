@@ -78,7 +78,9 @@ A auditoria do PR #1297 usou o teste de host descrito acima. A rodada seguinte u
 - **Perfil** — o cache preserva cartazes de até `NV_ARTE_URL_MAX - 1` bytes. A escolha de perfil espera a confirmação da lista e respeita o PIN.
 - **Jornadas** — os lotes 1 e 2 usam a versão 2 da escala de texto com UI e texto a 100%. Em J-12 e J-17, o aviso termina a saída antes de armar o mesmo emblema em outro material.
 - **Travas** — S-05 usa a captura fixa de desfoque. A exceção para vidro ao vivo fica limitada à espera P-23 do player.
-- **TV** — o teste usa o controle de captura para distinguir vidro comum e fosco. O estado desligado vem dos ajustes recarregados. Os contadores do renderizador verificam o material efetivamente desenhado.
+- **Sessão** — a folha de uma visita anterior ao perfil perde as opções de enviar a nota ao Trakt ou ao Simkl. A nova folha recupera as duas opções sem enviar a nota.
+- **Captura** — Hub e Diário aguardam dois desenhos consecutivos sem texto adiado nem textura pendente. A espera não avança o relógio da cena. H-19 permanece em 100 ms. No Linux, o contador de 15 s de D-12 usa os mesmos 800 ms da expansão. Só a captura do modal controla o relógio SDL no fio da interface. O teste falha se a tela não ficar pronta em 120 tentativas.
+- **TV** — o teste usa o controle de captura para distinguir vidro comum e fosco. O estado desligado vem dos ajustes recarregados. O relógio do menu fica em 20h14 UTC. A verificação do material começa no primeiro quadro de cada troca. A gravação do PNG aguarda dois desenhos completos, inclusive para os ícones da barra lateral.
 
 | Verificação no Linux | Resultado |
 | --- | --- |
@@ -89,6 +91,8 @@ A auditoria do PR #1297 usou o teste de host descrito acima. A rodada seguinte u
 | Gestão de perfis | 18 estados × 2 materiais, 36 PNGs e duas capturas de toque |
 | Materiais de TV | 120 verificações em 20 cenários, 60 PNGs |
 | Guia de TV | Cópia de fontes com GCC e `-Werror`, falhas de alocação e seleção de países |
+
+A segunda execução reproduziu os mesmos hashes SHA-256 nas 70 capturas do Hub e do Diário e nas 60 capturas de TV de cada plataforma. A comparação usa imagens da mesma plataforma e resolução.
 
 ### Reprodução
 
@@ -115,4 +119,6 @@ bash tests/fluxo07_r2_toque.sh "$OUT/toque"
 bash tests/tvglass.sh "$OUT/tvglass"
 ```
 
-A validação cobre regressões funcionais e renderização em software. A comparação visual independente e a medição de fluidez em TV física continuam fora desta rodada. Os PNGs, logs e arquivos locais de configuração ficam fora do Git.
+No macOS, use `--layer all` no mesmo comando de verificação e execute `bash tests/tvglass.sh "$OUT/tvglass-mac"` com SDL2 e OpenGL disponíveis. A suíte inclui o histórico sem login e o Diário. Para repetir os dois com ASan e UBSan, execute `SANITIZE=1 bash tests/hist_semlogin.sh` e `SANITIZE=1 bash tests/diarioui.sh`.
+
+A validação cobre regressões funcionais, GLES2 por software no Linux e OpenGL nativo no Mac. A comparação visual independente e a medição de fluidez em TV física continuam pendentes. Os PNGs, logs e arquivos locais de configuração ficam fora do Git.

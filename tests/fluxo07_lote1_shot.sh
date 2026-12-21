@@ -12,6 +12,9 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/glass" "$work/solid"
 
 DEFS='-DNV_SHOT_HOOKS -DNV_PERFIL_TEST -DNV_DIARIOUI_TEST -DNV_TESTE -DNV_SOCIALVIS_DEMO -DNV_REC_URL="https://nvteste.invalid"'
+if [[ $(uname -s) == Linux ]]; then
+  export FAROL_SHOT_CFLAGS="${FAROL_SHOT_CFLAGS:-} -Wl,--wrap=SDL_GetTicks"
+fi
 FAROL_SHOT_FONTE=tests/fluxo07_lote1_shot.c FAROL_SHOT_DEFS="$DEFS" bash tests/farol_shot.sh "$work"
 
 (

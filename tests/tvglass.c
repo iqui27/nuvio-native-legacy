@@ -19,7 +19,16 @@ void tvglass_guide(void) {
   desenharPainelCategorias(1);
 }
 #else
+// Only the sidebar clock is fixed. Keep SDL timing and the actual springs.
+#include <time.h>
+static time_t sidebar_time(time_t *out) {
+  const time_t stamp = 1795896840;  // 2026-11-28 20:14 UTC, same as Flow 07
+  if (out) *out = stamp;
+  return stamp;
+}
+#define time sidebar_time
 #include "../src/menu.c"
+#undef time
 #include "dados.h"
 #include "tex_cache.h"
 #include "gl_compat.h"
@@ -83,14 +92,26 @@ static void modes(const char *out, const char *label, int layout, int surface) {
   for (int i = 0; i < 6; i++) {
     int mode = sequence[i];
     settings(layout, mode); // Keep sidebar open and initialized throughout switches.
-    frame(surface);
-    int glass = gfx_vidro_chapados + gfx_vidro_com_fonte;
-    int ok = mode == 2 ? glass == 0 : mode == 1 ? gfx_vidro_com_fonte > 0 :
-             gfx_vidro_chapados > 0 && gfx_vidro_com_fonte == 0;
+    // Check the very first frame after switching, even when fonts or icons
+    // need additional frames before the screenshot can be saved.
+    int ok = 0, ready = 0;
+    for (int attempt = 0; attempt < 120; attempt++) {
+      int before = txt_pendentes, pending = 0;
+      frame(surface);
+      int glass = gfx_vidro_chapados + gfx_vidro_com_fonte;
+      ok = mode == 2 ? glass == 0 : mode == 1 ? gfx_vidro_com_fonte > 0 :
+           gfx_vidro_chapados > 0 && gfx_vidro_com_fonte == 0;
+      if (!ok || i >= 3) break;
+      tex_estatisticas(NULL, &pending, NULL, NULL, NULL);
+      ready = !pending && txt_pendentes == before ? ready + 1 : 0;
+      if (ready == 2) break;
+      if (pending) SDL_Delay(5);
+    }
+    if (i < 3 && ready != 2) ok = 0;
     printf("%s %s %s: flat=%d frost=%d\n", ok ? "PASS" : "FAIL", label,
            names[mode], gfx_vidro_chapados, gfx_vidro_com_fonte);
     if (!ok) failures++;
-    if (i < 3) {
+    if (ok && i < 3) {
       char name[128]; snprintf(name, sizeof name, "%s-%s", label, names[mode]);
       capture(out, name);
     }

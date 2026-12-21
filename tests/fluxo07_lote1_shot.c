@@ -449,6 +449,33 @@ static void teclaDiario(SDL_Keycode k) {
   diarioui_evento(&e);
 }
 
+static void quadroLote1(Fluxo00Shot s, Uint32 t, int final,
+                        void (*atualizar)(float, Uint32), void (*desenhar)(Uint32)) {
+  // A última pose precisa de dois desenhos completos. O orçamento de texto
+  // renova a cada quadro e os ícones carregam em segundo plano. Repetir só
+  // o desenho mantém H-19 em 100 ms e a Ilha no instante programado.
+  int completos = 0;
+  for (int tentativa = 0; tentativa < 120; tentativa++) {
+    int antes = txt_pendentes, pendentes = 0;
+    fluxo00_shot_quadro(s, t);
+    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (tentativa == 0) atualizar(0.05f, t);
+    desenhar(t);
+    ilha_relogio_visivel(1);
+    ilha_posicionar(1);
+    ilha_coberta(0);
+    ilha_desenhar(t);
+    glFlush();
+    if (!final) return;
+    tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
+    completos = !pendentes && txt_pendentes == antes ? completos + 1 : 0;
+    if (completos == 2) return;
+    if (pendentes) SDL_Delay(5);
+  }
+  assert(0 && "Fluxo 07: a captura ficou com texto ou textura pendente");
+}
+
 static void salvarPerfilShotEx(Fluxo00Shot s, const char *dir, const char *sub,
                                const char *spec, Uint32 agoraMs, Uint32 passoMs, int quadros) {
   char out[768];
@@ -456,16 +483,7 @@ static void salvarPerfilShotEx(Fluxo00Shot s, const char *dir, const char *sub,
   for (int i = 0; i < quadros; i++) {
     t += passoMs;
     perfil_teste_definir_agora_ms(t, (long long)RELOGIO_FIXO);
-    fluxo00_shot_quadro(s, t);
-    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    perfil_atualizar(0.05f, t);
-    perfil_desenhar(t);
-    ilha_relogio_visivel(1);
-    ilha_posicionar(1);
-    ilha_coberta(0);
-    ilha_desenhar(t);
-    glFlush();
+    quadroLote1(s, t, i + 1 == quadros, perfil_atualizar, perfil_desenhar);
   }
   snprintf(out, sizeof out, "%s/%s/%s.png", dir, sub, spec);
   fluxo00_shot_png(s, out);
@@ -476,20 +494,21 @@ static void salvarPerfilShot(Fluxo00Shot s, const char *dir, const char *sub,
   salvarPerfilShotEx(s, dir, sub, spec, agoraMs, 50u, quadros);
 }
 
+static Uint32 dtClock = 5000u;
+#ifdef __linux__
+// A barra de 15 s da Ilha lê o relógio SDL. Só o fio que captura D-12 usa
+// o tempo da cena. O decoder e os demais fios mantêm o relógio real.
+static _Thread_local int relogioD12;
+Uint32 __real_SDL_GetTicks(void);
+Uint32 __wrap_SDL_GetTicks(void) {
+  return relogioD12 ? dtClock : __real_SDL_GetTicks();
+}
+#endif
+
 static void quadrosDiario(Fluxo00Shot s, int quadros) {
-  static Uint32 dtClock = 5000u;
   for (int i = 0; i < quadros; i++) {
     dtClock += 50u;
-    fluxo00_shot_quadro(s, dtClock);
-    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    diarioui_atualizar(0.05f, dtClock);
-    diarioui_desenhar(dtClock);
-    ilha_relogio_visivel(1);
-    ilha_posicionar(1);
-    ilha_coberta(0);
-    ilha_desenhar(dtClock);
-    glFlush();
+    quadroLote1(s, dtClock, i + 1 == quadros, diarioui_atualizar, diarioui_desenhar);
   }
 }
 
@@ -502,12 +521,19 @@ static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
     quadrosDiario(s, 16);
     assert(ilha_mostrou("diario-cofre") && !ilha_modal_aberto());
     assert(!strcmp(ilha_aviso_vez(), "diario-cofre"));
+#ifdef __linux__
+    relogioD12 = 1;
+    assert(SDL_GetTicks() == dtClock);
+#endif
     assert(ilha_aviso_abrir());
   }
   quadrosDiario(s, quadros);
   if (comIlha) {
     assert(ilha_modal_aberto() == 1);
     assert(ilha_modal_teste_foco() == 0); // Guardar
+#ifdef __linux__
+    relogioD12 = 0;
+#endif
   }
   snprintf(out, sizeof out, "%s/%s/%s.png", dir, sub, spec);
   fluxo00_shot_png(s, out);

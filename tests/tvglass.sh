@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/nuvio-tvglass-out.XXXXXX")}"
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-tvglass.XXXXXX")
-export NUVIO_DADOS="$work/data"
+export NUVIO_DADOS="$work/data" TZ=UTC
 mkdir -p "$NUVIO_DADOS"
 trap 'rm -rf "$work"' EXIT
 compiler=${CC:-cc}
