@@ -10266,8 +10266,15 @@ static void desenharLegendaPrincipal(float *topoPilha){
   // espacamento e fundo terem o que mostrar ao vivo.
   if (n <= 0 && faixas_estilo_topo() && !faixas_legenda_eh_pgs()) {
     memset(&cues[0], 0, sizeof cues[0]);
-    snprintf(cues[0].texto, sizeof cues[0].texto, "%s\n%s",
-             i18n("Assim a legenda vai aparecer"), i18n("Assim a legenda vai aparecer"));
+    snprintf(cues[0].texto, sizeof cues[0].texto, "%s", i18n("Assim a legenda vai aparecer"));
+    // Uma frase, quebrada no espaco mais proximo do meio. Sem espacos,
+    // deixa a quebra com o renderizador para preservar a escrita original.
+    char *amostra = cues[0].texto;
+    size_t tam = strlen(amostra), quebra = 0;
+    for (size_t j = 1; j + 1 < tam; ++j)
+      if (amostra[j] == ' ' && abs((int)(2 * j) - (int)tam) < abs((int)(2 * quebra) - (int)tam))
+        quebra = j;
+    if (quebra && !strchr(amostra, '\n')) amostra[quebra] = '\n';
     cues[0].cor = -1; cues[0].posX = cues[0].posY = -1.f;
     n = 1;
   }
