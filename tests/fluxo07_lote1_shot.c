@@ -539,20 +539,33 @@ static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
   fluxo00_shot_png(s, out);
 }
 
-static void warmupTexturas(Fluxo00Shot s) {
+static int pedirTexturas(void) {
+  int faltam = 0;
   for (int pi = 0; pi <= 19; pi++) {
     char pbuf[64], bbuf[64];
     snprintf(pbuf, sizeof pbuf, "deploy/app/art/poster/%02d.jpg", pi);
-    tex_obter_larg(pbuf, 300.0f);
+    if (!tex_obter_larg(pbuf, 300.0f)) faltam++;
     snprintf(bbuf, sizeof bbuf, "deploy/app/art/%02d.jpg", pi);
-    tex_obter_larg(bbuf, 420.0f);
+    if (!tex_obter_larg(bbuf, 420.0f)) faltam++;
   }
   for (int ei = 0; ei <= 5; ei++) {
     char ebuf[64];
     snprintf(ebuf, sizeof ebuf, "deploy/app/art/elenco/00_%d.jpg", ei);
-    tex_obter_larg(ebuf, 120.0f);
-    tex_obter_larg(ebuf, 80.0f);
+    if (!tex_obter_larg(ebuf, 120.0f)) faltam++;
   }
+  return faltam;
+}
+
+static void warmupTexturas(Fluxo00Shot s) {
+  // Avançar os 72 quadros com a fila cheia pode expirar as artes de H-06
+  // a H-08. Publicar as 46 texturas no tamanho pedido antes de animar.
+  int faltam = pedirTexturas();
+  for (int i = 0; faltam && i < 600; i++) {
+    tex_bombear(12);
+    faltam = pedirTexturas();
+    if (faltam) SDL_Delay(5);
+  }
+  assert(!faltam && "Fluxo 07: arte local indisponível no aquecimento");
   for (int w = 0; w < 72; w++) {
     Uint32 wt = (Uint32)(1000 + w * 20);
     fluxo00_shot_quadro(s, wt);

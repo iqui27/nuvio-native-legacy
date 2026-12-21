@@ -50,15 +50,24 @@ static void foco(int slot, int camada, int teclaPin, int digitos) {
 
 static void capturar(const char *nome, const char *chave) {
   char caminho[1024];
-  int raio = 0, prontas = 0;
+  int raio = 0, prontas = 0, muralPronto = 0, completos = 0;
+  // As 36 capas não garantem os ícones de erro do PIN e de cor salva.
+  // Depois da animação, repetir só o desenho para preservar a pose.
   for (int i = 0; i < 200; i++) {
-    passo(32);
-    if (i >= 34) perfilsel_desenhar(agora);
-    prontas = perfilsel_lote4_teste_mural(&raio);
-    if (i >= 43 && prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0)) break;
+    if (muralPronto) fluxo00_shot_quadro(shot, agora);
+    else passo(32);
+    if (i >= 34) {
+      int antes = txt_pendentes, pendentes = 0;
+      perfilsel_desenhar(agora);
+      prontas = perfilsel_lote4_teste_mural(&raio);
+      muralPronto = i >= 43 && prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0);
+      tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
+      completos = !pendentes && txt_pendentes == antes ? completos + 1 : 0;
+      if (muralPronto && completos >= 2) break;
+    }
     SDL_Delay(4);
   }
-  assert(prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0));
+  assert(muralPronto && completos >= 2);
   assert(!gfx_modal_blur_capturas && !gfx_modal_blur_passadas);
   assert(ajustes_idioma() == 1 && ajustes_vidro() == vidro);
   char *ajustes = dados_ler("ajustes.txt");
