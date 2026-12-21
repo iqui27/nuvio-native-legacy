@@ -7465,7 +7465,7 @@
   T("Nenhuma fonte passa pelos filtros", "Żadne źródło nie przechodzi przez filtry"),
   T("Nenhuma fonte respondeu para este título", "Żadne źródło nie odpowiedziało dla tego tytułu"),
   T("Nenhuma gravação agendada.", "Brak zaplanowanych nagrań."),
-  T("Nenhuma gravação ainda", "Brak nagrań"),
+  T("Nenhuma gravação ainda", "Nie ma jeszcze nagrań"),
   T("Nenhuma gravação salva ainda.", "Brak zapisanych nagrań."),
   T("Nenhuma indicação recente", "Brak ostatnich poleceń"),
   T("Nenhuma legenda em %s", "Brak napisów: %s"),

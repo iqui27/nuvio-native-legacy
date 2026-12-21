@@ -5695,7 +5695,7 @@
   T("Gravação e DVR", "Aufnahme & DVR"),
   T("Gravação em segundo plano indisponível neste sistema.", "Aufnahme im Hintergrund ist auf diesem System nicht verfügbar."),
   T("Gravação indisponível", "Aufnahme nicht verfügbar"),
-  T("Gravação indisponível nesta TV", "Keine Aufnahme auf diesem TV"),
+  T("Gravação indisponível nesta TV", "Dieser TV kann nicht aufnehmen"),
   T("Gravações", "Aufnahmen"),
   T("Gravações e DVR", "Aufnahmen & DVR"),
   T("Gravações salvas", "Gespeicherte Aufnahmen"),
