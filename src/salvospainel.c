@@ -1141,16 +1141,23 @@ static void senseGeneroN(const CatItem *ci, int k, char *g, size_t tam) {
   }
 }
 // D8-14: a expressao curta de clima, so pelo genero (nao inventa gosto).
+// strcasestr e extensao GNU que a toolchain da webOS nao declara (o build
+// ARM da C9 parava aqui).
+static const char *senseAcha(const char *h, const char *n) {
+  size_t ln = strlen(n);
+  for (; *h; h++) if (!strncasecmp(h, n, ln)) return h;
+  return ln ? NULL : h;
+}
 static const char *senseClima(const char *g) {
-  if (strcasestr(g, "fic") || strcasestr(g, "sci")) return "Se perder";
-  if (strcasestr(g, "terror") || strcasestr(g, "horror")) return "Sentir um arrepio";
-  if (strcasestr(g, "suspense") || strcasestr(g, "thriller") || strcasestr(g, "crime")) return "Ir mais fundo";
-  if (strcasestr(g, "comédia") || strcasestr(g, "comedy")) return "Rir um pouco";
-  if (strcasestr(g, "romance")) return "Algo leve";
-  if (strcasestr(g, "aventura") || strcasestr(g, "adventure") || strcasestr(g, "ação") || strcasestr(g, "action")) return "Ir longe";
-  if (strcasestr(g, "anima")) return "Para todos";
-  if (strcasestr(g, "drama")) return "Sentir junto";
-  if (strcasestr(g, "document")) return "Descobrir";
+  if (senseAcha(g, "fic") || senseAcha(g, "sci")) return "Se perder";
+  if (senseAcha(g, "terror") || senseAcha(g, "horror")) return "Sentir um arrepio";
+  if (senseAcha(g, "suspense") || senseAcha(g, "thriller") || senseAcha(g, "crime")) return "Ir mais fundo";
+  if (senseAcha(g, "comédia") || senseAcha(g, "comedy")) return "Rir um pouco";
+  if (senseAcha(g, "romance")) return "Algo leve";
+  if (senseAcha(g, "aventura") || senseAcha(g, "adventure") || senseAcha(g, "ação") || senseAcha(g, "action")) return "Ir longe";
+  if (senseAcha(g, "anima")) return "Para todos";
+  if (senseAcha(g, "drama")) return "Sentir junto";
+  if (senseAcha(g, "document")) return "Descobrir";
   return "Outro clima";
 }
 static void senseGenero(const CatItem *ci, char *g, size_t tam) { senseGeneroN(ci, 0, g, tam); }
