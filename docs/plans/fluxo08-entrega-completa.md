@@ -25,10 +25,10 @@
 
 **States:** all 167
 
-- [ ] Export `spec-nodes.json` and the capture map from `l7BJA`.
+- [x] Export `spec-nodes.json` (capture map pending) from `l7BJA`.
 - [ ] Reconcile Pencil variables with `src/nv_tokens.h`.
 - [ ] Map every spec to its source files and entry route.
-- [ ] Add a machine-readable status ledger with `pending`, `implemented`, `captured`, `measured`, `approved`.
+- [x] Add a machine-readable status ledger with `pending`, `implemented`, `captured`, `measured`, `approved`.
 
 ### Batch 1 · Root and navigation
 
