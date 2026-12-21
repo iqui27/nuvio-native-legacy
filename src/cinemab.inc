@@ -1513,7 +1513,8 @@ static void cbSobre(float a) {
   }
   if (sin && sin[0]) {
     float h = txt_bloco_corta_bruto(TXT_CB_28R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 12.0f, larg, 38.0f, a, 6);
-    y += 12.0f + h + 15.0f;
+    // CB-06: a serie reserva 293 para a sinopse; rede e equipe ficam paradas.
+    y += ehSerie() ? fmaxf(12.0f + h + 15.0f, 304.0f) : 12.0f + h + 15.0f;
   }
   // Rede (a marca em tinta escura sobre $glass-fg-88) e classificacao. O
   // filme nao tem rede: a classificacao vai na linha da Estreia (CF-04).
@@ -3163,6 +3164,19 @@ static int cbCiAtor(const char *quem) {
 // CB-15 (20/12): o bloco parte do alto (posicao a 336, fala a 392); quem
 // fala 24 abaixo da fala, as acoes 96 abaixo de quem fala.
 static float cbCiAcY = 650.0f, cbCiAcAlvo = 650.0f;
+// A serifa da fala (Newsreader) so tem latim: fala com outra escrita sai na sans.
+static int cbCiLatina(const char *s) {
+  const unsigned char *p = (const unsigned char *)s;
+  while (*p) {
+    unsigned c;
+    if (*p < 0x80) { p++; continue; }
+    if ((*p & 0xE0) == 0xC0 && p[1]) { c = (unsigned)(*p & 0x1F) << 6 | (p[1] & 0x3F); p += 2; }
+    else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) { c = (unsigned)(*p & 0x0F) << 12 | (unsigned)(p[1] & 0x3F) << 6 | (p[2] & 0x3F); p += 3; }
+    else return 0;
+    if (!(c < 0x250 || (c >= 0x300 && c < 0x370) || (c >= 0x1E00 && c < 0x1F00) || (c >= 0x2010 && c <= 0x203A))) return 0;
+  }
+  return 1;
+}
 static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   const CatItem *ci = cat_item(idx);
   const char *quem = seriefrases_quem(i);
@@ -3173,6 +3187,7 @@ static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   int ator = cbCiAtor(quem);
   if (a <= 0.002f) return;
   snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", seriefrases_texto(i));
+  if (cbCiLatina(buf)) est = TXT_CB_64S;
   // Fala longa: o corpo de trecho (40), sem passar de cinco linhas.
   h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 700.0f, lh, 0.0f, 3);
   if (strlen(buf) > 90) { est = TXT_CB_32L; lh = 52.0f; h = txt_bloco_corta_bruto(est, buf, 255, 255, 255, 120.0f, 0.0f, 860.0f, lh, 0.0f, 6); }
@@ -3182,7 +3197,7 @@ static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   cbIcone("aj_quote", 120.0f, topo - 56.0f + (1.0f - e0) * dy, 32.0f, NV_C_GLASS_FG_88, a * e0);
   cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_88, 162.0f, topo - 54.0f + (1.0f - e0) * dy, a * e0);
   txt_bloco_corta_bruto(est, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, topo + (1.0f - e1) * dy,
-                        est == TXT_CB_64M ? 700.0f : 860.0f, lh, a * e1, est == TXT_CB_64M ? 3 : 6);
+                        est != TXT_CB_32L ? 700.0f : 860.0f, lh, a * e1, est != TXT_CB_32L ? 3 : 6);
   if (quem && quem[0]) {
     float x = 120.0f, y = topo + h + 24.0f + (1.0f - e2) * dy;
     if (ator >= 0 && ci->elenco[ator].foto[0]) {
@@ -3533,9 +3548,9 @@ static void cbZerarSecoes(void) {
   cbRelZona = cbRelFoco = 0; cbRelRec = cbRelRecV = cbRelX = cbRelXV = 0.0f;
   cbTrFoco = 0; cbTrTxtDe = -1; cbTrTxtSai = 0.0f; cbTrPos = cbTrPosV = 0.0f; cbTrTempo = 0.0f; cbTrTentou = 0; cbTrFade = 0.0f; cbTrVolta = 1.0f;
 }
-static float cbDescer(int s) {
-  return (s == CB_SOBRE || s == CB_DET) && cbPeY[s] > 0.0f && cbPeY[s] < CB_PE_Y ? CB_PE_Y - cbPeY[s] : 0.0f;
-}
+// Dono, 20/12/2026: as pranchas novas (CB-06, CB-16, CF-04, CF-19) poem o
+// bloco no alto; a descida ate CB_PE_Y de 17/12 saiu. cbPeY segue medido.
+static float cbDescer(int s) { (void)s; return 0.0f; }
 static void cbConteudo(int s, float a, float t) {
   switch (s) {
     case CB_EPI:  cbEpisodios(a); break;
@@ -3637,7 +3652,10 @@ static void cbDesenhar(int s) {
     cbLogo(a * (1.0f - sai));   // a leitura e a escrita mantem o logo (A8Tl2, ogBNu)
     cbMenu(a * (1.0f - fmaxf(sai, anim_clamp(cbRwE, 0, 1))), dt); }
   // Colecao ou Elenco com o trilho Mais como este no pe (CF-12, CS-07): o trilho ja diz o que vem.
-  if (!cbRelHost(s)) cbDica(cbProximaNome(), a * (1.0f - anim_clamp(cbRwE, 0, 1)));
+  // Dono, 20/12/2026: Episodios, Progresso, Avaliacoes e Sobre sem a dica de
+  // baixo (CB-02 a CB-06 nao a tem).
+  if (!cbRelHost(s) && s != CB_EPI && s != CB_PROG && s != CB_AVAL && s != CB_SOBRE)
+    cbDica(cbProximaNome(), a * (1.0f - anim_clamp(cbRwE, 0, 1)));
 }
 
 // ---- teclas -----------------------------------------------------------------
