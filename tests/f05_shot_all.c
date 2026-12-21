@@ -393,6 +393,35 @@ static void gerar_escudo_png(const char *path,
   SDL_FreeSurface(s);
 }
 
+static void copiar_arquivo(const char *origem, const char *destino) {
+  FILE *in = fopen(origem, "rb");
+  if (!in) return;
+  FILE *out = fopen(destino, "wb");
+  if (!out) { fclose(in); return; }
+  unsigned char buf[16384];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
+  fclose(out);
+  fclose(in);
+}
+
+static void copiar_artes_vod_referencia(void) {
+  static const char *arquivos[] = {
+    "generated-9.png", "generated-7.png", "generated-6.png", "generated-17.png",
+    "generated-18.png", "generated-8.png", "generated.png", "generated-10.png"
+  };
+  static const int slots[] = {0, 1, 2, 3, 4, 5, 6, 7};
+  char origem[768], destino[768];
+  for (size_t i = 0; i < sizeof arquivos / sizeof arquivos[0]; i++) {
+    snprintf(origem, sizeof origem, "../componentes2.lib-assets-2/%s", arquivos[i]);
+    snprintf(destino, sizeof destino, "%s/vod_p%d.png", art_dir, slots[i]);
+    copiar_arquivo(origem, destino);
+  }
+  snprintf(origem, sizeof origem, "../componentes2.lib-assets-2/generated-20.png");
+  snprintf(destino, sizeof destino, "%s/vod_hero0.png", art_dir);
+  copiar_arquivo(origem, destino);
+}
+
 static void gerar_artes_sinteticas(const char *dir) {
   snprintf(art_dir, sizeof art_dir, "%s", dir);
   mkdir(art_dir, 0755);
@@ -918,7 +947,9 @@ static void semear_vod(void) {
     snprintf(inventory[count].genre, sizeof inventory[count].genre, "Drama");
     count++;
   }
-  for (int i = 0; i < 16; i++) {
+  /* O estado KxNf8 fixa o catálogo de filmes em 85 títulos nas categorias.
+   * As fileiras abaixo da dobra completam a contagem sem alterar a primeira tela. */
+  for (int i = 0; i < 43; i++) {
     snprintf(nome, sizeof nome, "Comédia %d", i + 1);
     vod_item_fill(&inventory[count], G5_MOVIE, "FILMES: Comédia", nome, art_vod_poster[i % 8], count);
     snprintf(inventory[count].genre, sizeof inventory[count].genre, "Comédia");
@@ -1079,6 +1110,7 @@ int main(int argc, char **argv) {
   assert(ajustes_idioma() == 0);
 
   gerar_artes_sinteticas(adir);
+  copiar_artes_vod_referencia();
   context();
   {
     const char *nomes[] = {"Marina"};
