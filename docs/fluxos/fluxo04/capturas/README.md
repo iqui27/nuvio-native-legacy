@@ -57,3 +57,16 @@ Notas da rodada v2-2:
 - FPS na TV C9 (LG) — precisa de aparelho.
 - Explorar / Overlay / Ilha — lotes v2-3..v2-8.
 - D1-09 faixa expandida — aberto acima.
+
+## Lote v2-3 · Salvos grade/paisagem/pops (21/12, sha `b15057117538`)
+
+| arquivo | estado | veredito |
+| --- | --- | --- |
+| `17-v23-pop-ordenar.png` | D3-01 pop Ordenar com foco na opção atual | ✓ paridade — 352 r24 `#202023`, header 21/600 esmaecido, marcada 20/600 + check, pilula `$solid-row-focus` |
+| `18-v23-grade.png` | D2-02 grade de 3 colunas | ✓ paridade — sem barra sobre o poster, título 21/600, colunas 212/vão 30 |
+| `19-v23-paisagem.png` | D2-03 paisagem de 2 colunas | ✓ paridade — cartões 16:9, título + apoio 16/500, sem barra sobre a arte |
+
+Notas: o foco da célula (aro fino + sombra `#80ACFF70` + título 700) depende de
+percurso de setas que o harness não reproduz com estabilidade — verificação
+interativa fica para a TV. D2-05/D4 sem captura: harness não tem OK longo nem
+dados de categorias.
