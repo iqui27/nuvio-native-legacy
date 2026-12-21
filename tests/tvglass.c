@@ -43,6 +43,12 @@ static void settings(int layout, int mode) {
   fclose(f);
   ajustes_dir(getenv("NUVIO_DADOS"));
   assert(ajustes_vidro() == (mode != 2));
+  // TV selects Frost automatically. Use the capture override only for the
+  // two glass variants. The off case must come from the reloaded settings.
+  if (mode != 2) {
+    assert(SDL_setenv("NUVIO_SHOT_VIDRO_FOSCO", mode == 1 ? "1" : "0", 1) == 0);
+    ajustes_teste_vidro_env();
+  }
   assert(ajustes_vidro_fosco() == (mode == 1));
 }
 
@@ -98,10 +104,18 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef __APPLE__
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   SDL_Window *win = SDL_CreateWindow("Sidebar material regression", 0, 0, 1920, 1080,
                                     SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-  assert(win && SDL_GL_CreateContext(win));
+  assert(win);
+  SDL_GLContext context = SDL_GL_CreateContext(win);
+  assert(context);
+  printf("TV glass: %s (%s)\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1));
   dados_iniciar(getenv("NUVIO_DADOS")); tex_iniciar(64); gfx_icones_dir("deploy/app/art");
@@ -134,7 +148,7 @@ int main(int argc, char **argv) {
   modes(argv[1], "live-tv-categories", 2, 2);
   printf("%s: runtime sidebar materials (%d failures)\n", failures ? "FAIL" : "PASS", failures);
   tex_encerrar(); txt_encerrar(); gfx_encerrar();
-  SDL_DestroyWindow(win); SDL_Quit();
+  SDL_GL_DeleteContext(context); SDL_DestroyWindow(win); IMG_Quit(); SDL_Quit();
   return failures ? 1 : 0;
 }
 #endif

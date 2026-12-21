@@ -842,7 +842,7 @@ static ContaPerfil gPs[8] = {
   { .indice = 7, .nome = "P7" }, { .indice = 8, .nome = "P8" }
 };
 static int gTotal = 2, gAtivo = 1, gPinConfirmado = 1, gLogado = 1, gPinRet = 0;
-static int gArranquePronto, gArranqueManter;
+static int gArranquePronto, gArranqueManter, gRegistrosParede;
 static SyncEstado gSyncSt = SYNC_RODANDO;
 
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < gTotal ? &gPs[i] : NULL; }
@@ -854,6 +854,7 @@ uint64_t perfis_sessao_geracao(void) { return 1u; }
 int perfis_sessao_atual(uint64_t g) { return g == 1u; }
 int perfis_arranque_automatico_pronto(void) { return gArranquePronto; }
 void perfis_arranque_automatico_manter(void) { gArranqueManter++; }
+void psparede_registrar(void) { gRegistrosParede++; }
 int perfis_indice_livre(void) { return gTotal < CONTA_PERFIL_MAX ? gTotal + 1 : 0; }
 int sessao_logada(void) { return gLogado; }
 SyncEstado sync_estado(void) { return gSyncSt; }
@@ -866,6 +867,11 @@ PerfilAcao perfis_acao(int i) {
   return gPinConfirmado ? PERFIL_ACAO_ENTRAR : PERFIL_ACAO_BLOQUEADA;
 }
 int perfis_acesso_protegido(const ContaPerfil *p) { return !p || !gPinConfirmado || p->temPin; }
+// Nesta conta de teste não há limite de tempo nem perfil gravado removido.
+int perfis_sem_escolha(void) {
+  if (!gTotal) return gPinConfirmado;
+  return gTotal == 1 && !perfis_acesso_protegido(&gPs[0]);
+}
 int perfis_entrada_autorizada(int i, int pinOk) {
   return i >= 0 && i < gTotal && (pinOk || perfis_acao(i) == PERFIL_ACAO_ENTRAR);
 }
@@ -932,6 +938,19 @@ int main(void) {
   perfilsel_atualizar(0.016f, 20000u);
   key(SDLK_ESCAPE);
   CHECK(sair == -1);                     // G-05: Back direto
+
+  // Só dispensar a escolha com a lista confirmada e um perfil sem PIN.
+  gTotal = 1; gLogado = 1; gSyncSt = SYNC_PRONTO;
+  sair = concluido = 0;
+  gRegistrosParede = gPinConfirmado = 0;
+  perfilsel_atualizar(0.016f, 20100u);
+  CHECK(!concluido && !gRegistrosParede);
+  gPinConfirmado = 1; gPs[0].temPin = 1;
+  perfilsel_atualizar(0.016f, 20200u);
+  CHECK(!concluido && gRegistrosParede == 1);
+  gPs[0].temPin = 0;
+  perfilsel_atualizar(0.016f, 20300u);
+  CHECK(concluido && gRegistrosParede == 1);
 
   // Regressão Devin Review: o arranque automático confirmado também conclui
   // no ramo Perfis 8/8, atravessando pela transição p8_enter em vez de ficar

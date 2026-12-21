@@ -72,14 +72,17 @@ static void setSocialAtivo(int ativo, int vidro) {
           "idioma 1\n"
           "trailerHero 1\n"
           "trailerAuto 1\n"
+          "tamanhoUiLocal 0\n"
           "escalaTextoLocal 2\n"
-          "escalaTextoVersaoLocal 1\n"
+          "escalaTextoVersaoLocal 2\n"
           "socialLocal %d\n",
           ativo ? 0 : 1);
   fclose(f);
   ajustes_dir(dir);
   assert(ajustes_idioma_ingles());
   ajustes_definir_vidro(vidro);
+  assert(ajustes_vidro() == vidro);
+  assert(ajustes_tamanho_ui() == 1.f && ajustes_escala_texto() == 1.f);
   ajustes_acento_entrada(1);
   assert(recomenda_ativo() == (ativo ? 1 : 0));
 }
@@ -473,9 +476,7 @@ static void salvarPerfilShot(Fluxo00Shot s, const char *dir, const char *sub,
   salvarPerfilShotEx(s, dir, sub, spec, agoraMs, 50u, quadros);
 }
 
-static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
-                             const char *spec, int quadros, int comIlha) {
-  char out[768];
+static void quadrosDiario(Fluxo00Shot s, int quadros) {
   static Uint32 dtClock = 5000u;
   for (int i = 0; i < quadros; i++) {
     dtClock += 50u;
@@ -490,7 +491,24 @@ static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
     ilha_desenhar(dtClock);
     glFlush();
   }
-  if (comIlha) assert(ilha_modal_aberto() == 1);
+}
+
+static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
+                             const char *spec, int quadros, int comIlha) {
+  char out[768];
+  if (comIlha) {
+    // Na TV o usuário abre o aviso visível. A expansão do modal leva
+    // cerca de 700 ms e começa só depois dessa ação.
+    quadrosDiario(s, 16);
+    assert(ilha_mostrou("diario-cofre") && !ilha_modal_aberto());
+    assert(!strcmp(ilha_aviso_vez(), "diario-cofre"));
+    assert(ilha_aviso_abrir());
+  }
+  quadrosDiario(s, quadros);
+  if (comIlha) {
+    assert(ilha_modal_aberto() == 1);
+    assert(ilha_modal_teste_foco() == 0); // Guardar
+  }
   snprintf(out, sizeof out, "%s/%s/%s.png", dir, sub, spec);
   fluxo00_shot_png(s, out);
 }

@@ -67,6 +67,52 @@ Backup do estado prévio
 - `/Volumes/Cache - 2/Nuvio/tmp-flow07/preexisting-worktree.patch`
 - `/Volumes/Cache - 2/Nuvio/tmp-flow07/preexisting-status.txt`
 
-## Limites restantes
+## Revalidação Linux, GLES2 e TV em 21/12/2026
 
-As capturas Linux/GLES2 não rodaram neste host. Falta `pkg-config`, SDK SDL2/GLES2, `xvfb` e o pacote de arte `components2.lib-assets-2/f01`. A validação final de pixel precisa rodar no ambiente de captura com esses artefatos. O arquivo Pencil já tinha o UX e o motion completos, por isso não foi redesenhado. A entrega fez auditoria, exportou quadros de evidência e levou os contratos ao código.
+A auditoria do PR #1297 usou o teste de host descrito acima. A rodada seguinte usou Ubuntu 24.04 arm64, SDL2, Mesa llvmpipe com OpenGL ES 2.0 e Xvfb. As capturas usam perfis sintéticos, idioma inglês e a arte F01. O inventário do Pencil inclui o Fluxo 07 e o Adendo A. As 35 versões desativadas ficam separadas das 508 referências vigentes.
+
+### Contratos verificados
+
+- **Diário** — D-10, D-11 e D-13 a D-15 usam uma folha de 760 × 466 em 1080p, com margem de 48 px. Em D-13 (`tcEm1`), o foco permanece em `sync:agora` durante o envio. OK e um toque pendente não repetem o envio nem desligam o Cofre. A seta para cima ainda seleciona o interruptor.
+- **Ilha** — em D-12 (`E2GrNp`), a TV exibe o aviso antes de abrir a pergunta. O teste abre o aviso visível, deixa a mola assentar por 800 ms e verifica o foco em Guardar.
+- **Perfil** — o cache preserva cartazes de até `NV_ARTE_URL_MAX - 1` bytes. A escolha de perfil espera a confirmação da lista e respeita o PIN.
+- **Jornadas** — os lotes 1 e 2 usam a versão 2 da escala de texto com UI e texto a 100%. Em J-12 e J-17, o aviso termina a saída antes de armar o mesmo emblema em outro material.
+- **Travas** — S-05 usa a captura fixa de desfoque. A exceção para vidro ao vivo fica limitada à espera P-23 do player.
+- **TV** — o teste usa o controle de captura para distinguir vidro comum e fosco. O estado desligado vem dos ajustes recarregados. Os contadores do renderizador verificam o material efetivamente desenhado.
+
+| Verificação no Linux | Resultado |
+| --- | --- |
+| Build da interface e shaders GLES2 | Build concluído e 10/10 testes de shader |
+| Integração do Fluxo 07 | 8/8 no modo normal e 8/8 com ASan e UBSan |
+| Hub e Diário | 35 estados × 2 materiais, 70 PNGs novos com SHA-256 |
+| Jornadas e Conquistas | 18 estados × 2 materiais, 36 PNGs |
+| Gestão de perfis | 18 estados × 2 materiais, 36 PNGs e duas capturas de toque |
+| Materiais de TV | 120 verificações em 20 cenários, 60 PNGs |
+| Guia de TV | Cópia de fontes com GCC e `-Werror`, falhas de alocação e seleção de países |
+
+### Reprodução
+
+Use um diretório de saída vazio no SSD. Defina `OUT` com o caminho absoluto desse diretório e `ARTE` com a pasta que contém `f01/`. O build usa o arquivo local de propriedades da plataforma. O ambiente precisa de SDL2, SDL2_image, SDL2_ttf, GLES2, EGL, zlib, pkg-config, GCC, Clang com sanitizadores, Xvfb e xauth.
+
+```bash
+set -euo pipefail
+mkdir -p "${OUT:?}/tmp"
+export TMPDIR="$OUT/tmp" LIBGL_ALWAYS_SOFTWARE=1 MESA_GLES_VERSION_OVERRIDE=2.0
+export FAROL_SHOT_JOBS=2 LP_NUM_THREADS=2
+bash tools/linux.sh --build
+python3 -I tools/run-gates.py --repo . --layer portable --strict-hex \
+  --base origin/integracao/2.1 --json-out "$OUT/linux.json" --lote-tests \
+  tests/fluxo07_lote1.sh tests/diarioui.sh tests/f07_polido_anim.sh \
+  tests/f07_social_anim.sh tests/f07_contrato_integracao.sh tests/perf_tv.sh
+cc -Isrc -O1 tests/ui720_gles.c -lGLESv2 -lEGL -o "$TMPDIR/ui720_gles"
+xvfb-run -a "$TMPDIR/ui720_gles"
+bash tests/fluxo07_lote1_shot.sh "$OUT/lote1"
+NV_F07_ARTE="${ARTE:?}" bash tests/fluxo07_lote2_shot.sh "$OUT/lote2"
+for teste in fluxo07_lote4_shot fluxo07_lote4_folhas_shot fluxo07_lote4_hub_shot; do
+  NV_F07_ARTE="$ARTE/f01" bash "tests/$teste.sh" "$OUT/$teste"
+done
+bash tests/fluxo07_r2_toque.sh "$OUT/toque"
+bash tests/tvglass.sh "$OUT/tvglass"
+```
+
+A validação cobre regressões funcionais e renderização em software. A comparação visual independente e a medição de fluidez em TV física continuam fora desta rodada. Os PNGs, logs e arquivos locais de configuração ficam fora do Git.
