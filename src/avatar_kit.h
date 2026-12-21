@@ -6,11 +6,11 @@
 #include <SDL2/SDL.h>
 
 #define AVATAR_KIT_LADO       512
-#define AVATAR_KIT_SKIN_N     5
-#define AVATAR_KIT_CUT_N      4
-#define AVATAR_KIT_HAIR_N     5
+#define AVATAR_KIT_SKIN_N     9
+#define AVATAR_KIT_CUT_N      5
+#define AVATAR_KIT_HAIR_N     9
 #define AVATAR_KIT_GEAR_N     4
-#define AVATAR_KIT_ACCENT_N   5
+#define AVATAR_KIT_ACCENT_N   9
 #define AVATAR_KIT_FACE_N     3
 #define AVATAR_KIT_EXEMPLOS_N 8
 
@@ -24,6 +24,12 @@ const char *avatar_kit_dir_atual(void);
 
 // 1 quando todos os seis indices estao dentro das faixas validas do kit v1.
 int    avatar_kit_valido(NvLook v);
+
+// As mesmas cores orientam as amostras do Studio e a composicao das novas
+// variantes. Indices de 0 a 4 de cada paleta correspondem aos PNGs originais.
+unsigned avatar_kit_cor_pele(int id);
+unsigned avatar_kit_cor_cabelo(int id);
+unsigned avatar_kit_cor_acento(int id);
 
 // Devolve um dos 8 presets oficiais OPa2d (indice reduzido modulo 8).
 NvLook avatar_kit_exemplo(int idx);
