@@ -28,6 +28,7 @@ float nv_luz_viva[3] = { 0.2f, 0.3f, 0.5f };
 static int g_testeVidro = 0;
 int ajustes_idioma(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.36f; *g = 0.56f; *b = 0.96f; }
+int ajustes_tinta_foco(void) { return 18; }
 int ajustes_vidro(void) { return g_testeVidro; }
 int ajustes_vidro_contorno(void) { return g_testeVidro; }
 void ajustes_definir_vidro(int ligado) { g_testeVidro = ligado ? 1 : 0; }
