@@ -1415,7 +1415,7 @@ int main(int argc, char **argv) {
     focus = 2060;
     captura_guia(w, dir, "E-01", 40);
   }
-  if (quer("E-05") || quer("E-02")) {
+  if (quer("E-05") || quer("E-06") || quer("E-02")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
     focus = 2070;
@@ -1424,12 +1424,25 @@ int main(int argc, char **argv) {
     gv_event(SDLK_RETURN, 0); /* entra em E-05 */
     for (int f = 0; f < 45; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(8); }
     if (quer("E-05")) captura_guia(w, dir, "E-05", 20);
+    if (quer("E-06")) {
+      focus = 3110;
+      gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0); gv_event(SDLK_RIGHT, 0);
+      captura_guia(w, dir, "E-06", 20);
+    }
     if (quer("E-02")) {
       focus = 3100;
       gv_event(SDLK_RETURN, 0); /* abre T6 sobre E-05 mantendo previa intacta sem veu */
       captura_guia(w, dir, "E-02", 55);
       gv_event(SDLK_ESCAPE, 0);
     }
+  }
+  if (quer("E-07")) {
+    semear_esportes();
+    g5ui_open("esportes-ligas");
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    focus = 2070; gv_event(SDLK_RETURN, 0); focus = 3100; gv_event(SDLK_RETURN, 0);
+    for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
+    captura_guia(w, dir, "E-07", 20);
   }
   if (quer("E-03")) {
     semear_esportes();
