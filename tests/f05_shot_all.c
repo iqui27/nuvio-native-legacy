@@ -796,7 +796,7 @@ static void semear_esportes(void) {
   snprintf(eventosLiga, sizeof eventosLiga, "eng.fa");
 
   eventos[0] = make_match("ev-live", "soccer", "eng.fa", "FA Cup",
-                          "Everton", "Sevilla FC", "2", "1", art_team[0], art_team[1],
+                          "Everton", "Sevilla FC", "1", "0", art_team[0], art_team[1],
                           1, now - 2400, "TNT Sports HD");
   eventos[1] = make_match("ev-next", "soccer", "eng.fa", "FA Cup",
                           "Arsenal", "Chelsea", "", "", art_team[4], art_team[3],
@@ -1037,7 +1037,7 @@ int main(int argc, char **argv) {
     setenv("TZ", "UTC", 1);
     tzset();
     gmtime_r(&r, &t);
-    t.tm_hour = 21; t.tm_min = 33; t.tm_sec = 0;
+    t.tm_hour = 15; t.tm_min = 33; t.tm_sec = 0;
     shot_agora = timegm(&t);
   }
 
