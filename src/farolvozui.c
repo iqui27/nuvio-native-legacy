@@ -730,15 +730,20 @@ static void desenharAcoes(FarolVozEstado estado, int foco, float x, float y,
   const char *rot[4];
   float soma = MODAL21_BOTAO_GAP * (n - 1);
   for (int i = 0; i < n; i++) {
-    rot[i] = i18n(rotuloAcao(estado, ids[i]));
-    larg[i] = modal21_botao_largura(rot[i], NULL);
-    if (ids[i] == FV_FOCO_VOLTAR && (estado == FV_OUVINDO ||
+    const char *chave = rotuloAcao(estado, ids[i]);
+    rot[i] = i18n(chave);
+    larg[i] = modal21_botao_largura(chave, NULL);
+    if (ids[i] == FV_FOCO_VOLTAR && (estado == FV_OUVINDO || estado == FV_BUSCANDO ||
         ((estado == FV_QR || estado == FV_QR_LOCAL) && !V.qrAjuda)))
-      larg[i] = fmaxf(larg[i], NV_FV_FOLHA_LARGURA_CANCELAR);
-    if (estado == FV_BUSCANDO) larg[i] = fmaxf(larg[i], NV_FV_FOLHA_LARGURA_CANCELAR_BUSCA);
+      larg[i] = fmaxf(larg[i], NV_FV_FOLHA_LARGURA_PRIMARIA);
     soma += larg[i];
   }
-  if (n == 2 && (estado == FV_REVISAO || estado == FV_DIGITANDO ||
+  if (n == 2 && estado == FV_REVISAO && soma <= w) {
+    // Preserve as duas áreas de toque, inclusive para rótulos traduzidos.
+    float disponivel = w - MODAL21_BOTAO_GAP;
+    larg[0] = fminf(disponivel - larg[1], fmaxf(larg[0], NV_FV_FOLHA_LARGURA_PRIMARIA));
+    larg[1] = disponivel - larg[0];
+  } else if (n == 2 && (estado == FV_DIGITANDO ||
                   ((estado == FV_QR || estado == FV_QR_LOCAL) && V.qrAjuda) || estado == FV_AVISO)) {
     modal21_botoes_dividir(w, n, larg, larg);
   } else if (soma > w) {
@@ -772,10 +777,25 @@ static float corpo(FarolVozEstado estado, const char *texto, float x, float y, f
   float altura = 0.0f;
   switch (estado) {
     case FV_OUVINDO:
-      if (aEstado > 0.0f) estadoPonto(i18n("Ouvindo"), TXT_PAPEL_BODY_L, x, y + NV_FV_SUBTITULO_Y - 1, w,
-                                        NV_FV_PONTO_OUVINDO, NV_SP_ITEMS, fg, fg, pulso, aEstado);
-      altura = fraseBloco(texto, x, y + NV_FV_OUVINDO_FRASE_Y, w, claro, aFrase);
-      return y + NV_FV_OUVINDO_ACOES_Y + altura - NV_FV_FRASE_ENTRELINHA;
+    case FV_REVISAO:
+    case FV_BUSCANDO: {
+      if (aEstado > 0.0f) {
+        const char *rotulo = estado == FV_OUVINDO ? "Ouvindo" :
+                             estado == FV_REVISAO ? "Você disse" : "Buscando";
+        float recuo = estado == FV_REVISAO ? 0 : NV_FV_PONTO_VOZ + NV_SP_BUTTONS;
+        float topo = y + NV_FV_SUBTITULO_Y;
+        if (recuo > 0) {
+          float lado = NV_FV_PONTO_VOZ;
+          gfx_cor((GfxRect){x, topo + (NV_FV_ESTADO_H - lado) * 0.5f, lado, lado},
+                  0.5f, GFX_TOK_RGB(fg), pulso * aEstado);
+        }
+        TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, rotulo, GFX_TOK_BYTES(claro), 255, w - recuo);
+        txt_desenhar_alpha(l, x + recuo, topo + (NV_FV_ESTADO_H - l.h) * 0.5f,
+                           aEstado * GFX_TOK_A(claro));
+      }
+      altura = fraseBloco(texto, x, y + NV_FV_TRANSCRICAO_Y, w, fg, aFrase);
+      return y + NV_FV_TRANSCRICAO_Y + altura + NV_FV_APOS_TRANSCRICAO;
+    }
     case FV_DIGITANDO: {
       int samsung = V.samsungVoz;
       const char *hint = i18n(samsung ? "Aguardando o microfone do controle" : FT_ACAO_TECLADO_TV);
@@ -806,15 +826,6 @@ static float corpo(FarolVozEstado estado, const char *texto, float x, float y, f
       }
       return acoes;
     }
-    case FV_REVISAO:
-      if (aEstado > 0.0f) linha(TXT_PAPEL_CAPTION, i18n("Você disse"), x, y + NV_FV_SUBTITULO_Y, w, fraco, aEstado);
-      altura = fraseBloco(texto, x, y + NV_FV_REVISAO_FRASE_Y, w, fg, aFrase);
-      return y + NV_FV_REVISAO_BUSCA_ACOES_Y + altura - NV_FV_FRASE_ENTRELINHA;
-    case FV_BUSCANDO:
-      altura = fraseBloco(texto, x, y + NV_FV_SUBTITULO_Y, w, claro, aFrase) - NV_FV_FRASE_ENTRELINHA;
-      if (aEstado > 0.0f) estadoPonto(i18n("Buscando"), TXT_PAPEL_CAPTION, x, y + NV_FV_BUSCANDO_ESTADO_Y + altura,
-                                        w, NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, aEstado);
-      return y + NV_FV_REVISAO_BUSCA_ACOES_Y + altura;
     case FV_AVISO:
       altura = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n(V.aviso), GFX_TOK_BYTES(claro),
                                     x, y + NV_FV_SUBTITULO_Y, w, NV_TXT_TITLE_SIZE,

@@ -86,6 +86,31 @@ static void abrirCelularC4(int viaQr) {
 }
 #endif
 
+/* E01, E05 e E06 têm a mesma transcrição e o mesmo alvo primário. Verifique
+ * a saída do renderer sem reutilizar as medidas do código de produção. */
+static int temAcento(int x, int y) {
+  unsigned char pixel[4];
+  float r, g, b;
+  ajustes_acento(&r, &g, &b);
+  glReadPixels(x, SHOT_H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+  assert(glGetError() == GL_NO_ERROR);
+  return fabsf(pixel[0] - 255 * r) < 8 && fabsf(pixel[1] - 255 * g) < 8 &&
+         fabsf(pixel[2] - 255 * b) < 8;
+}
+
+static void conferirTranscricao(const char *nome) {
+  static unsigned char ouvindo[586 * 35 * 4];
+  unsigned char atual[sizeof ouvindo];
+  if (strcmp(nome, "E01") && strcmp(nome, "E05") && strcmp(nome, "E06")) return;
+  assert(temAcento(1304, 239) && temAcento(1304, 292));
+  assert(!temAcento(1304, 236) && !temAcento(1304, 296));
+  assert(temAcento(1543, 266) && !temAcento(1549, 266));
+  glReadPixels(1264, SHOT_H - 163 - 35, 586, 35, GL_RGBA, GL_UNSIGNED_BYTE, atual);
+  assert(glGetError() == GL_NO_ERROR);
+  if (!strcmp(nome, "E01")) memcpy(ouvindo, atual, sizeof atual);
+  else assert(!memcmp(ouvindo, atual, sizeof atual));
+}
+
 static void salvar(const char *nome, Uint32 clock) {
   int passadas = 0;
   for (int i = 0; i < 5; i++) {
@@ -101,6 +126,7 @@ static void salvar(const char *nome, Uint32 clock) {
     passadas += gfx_modal_blur_passadas;
   }
   assert(passadas == (vidro ? 2 : 0));
+  conferirTranscricao(nome);
   char caminho[1024];
   int n = snprintf(caminho, sizeof caminho, "%s/%s-%s.png", saida, nome, vidro ? "G" : "S");
   assert(n > 0 && (size_t)n < sizeof caminho);
