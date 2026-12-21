@@ -83,8 +83,9 @@ extern int      tex_logo_tom_unico(const char *caminho) P8_WEAK;
 // sem disputar tecla com nada.
 //
 // Fluxo 07 G-01. A coluna inclui o respiro do anel de foco.
-#define PS_AV_MAX       184.0f
+#define PS_AV_MAX       224.0f
 #define PS_AV_CHEIO     168.0f
+#define PS_AV_FOCO_ESCALA 1.1785714f  // Fluxo00: avatar 224 -> 264 px
 #define PS_GAP_CHEIO     36.0f
 #define PS_GAP_PERFIS    92.0f
 #define PS_TITULO_Y     236.0f
@@ -2771,7 +2772,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   for (int i = 0; i < total; i++) {
     const ContaPerfil *p = i < m ? perfis_item(i) : NULL;
     float f = p ? animFoco[i] : animTile;
-    float lado = d * (1 + 16 / PS_AV_MAX * f);
+    float lado = d * (1 + (PS_AV_FOCO_ESCALA - 1.0f) * f);
     float coluna = x + i * (d + gap) + d * 0.5f;
     float entra = perfilGlide(i + 1);
     float op = ajustes_animacoes_reduzidas() ? a : fminf(a, entra);
