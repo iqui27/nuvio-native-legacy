@@ -35,9 +35,25 @@ Resolução 1920×1080, dois materiais.
 4. **D1-01/02** — o dock abriu na aba persistida (`ultima`) nas duas rodadas,
    provando o comportamento novo.
 
+## Lote v2-2 · topo (21/12, sha `e5092965be3a`)
+
+| arquivo | estado | veredito |
+| --- | --- | --- |
+| `13-v22-repouso-sense.png` | D1-07 repouso na aba Sense (abertura na última aba) | ✓ paridade |
+| `14-v22-titulo-focado.png` | D1-08 título focado em pilula **+ chevron** à direita | ✓ paridade — chevron novo visível |
+| `15-v22-faixa-expandida.png` | D1-09 → a partir do título | ⚠ faixa não expandiu na captura — ver abaixo |
+| `16-v22-salvos-selo.png` | D1-01 abre em Salvos **com selo de contagem** (68) na pilula ativa | ✓ paridade — selo novo visível |
+
+Notas da rodada v2-2:
+- O percurso ↑↑↑ funcionou até o título (o chevron prova), mas o → seguinte não
+  expandiu a faixa na imagem — mesmo comportamento já observado no build do
+  merge, então não é regressão deste lote. Fica como investigação aberta:
+  timing do harness × regra `focoTitulo`. O estado D1-09 segue **sem prova visual**.
+- O `azul` antes da home estabilizar é engolido — capturas de topo precisam de
+  ~6 s de espera após o `up`.
+
 ## Pendências de prova (não cobertas aqui)
 
 - FPS na TV C9 (LG) — precisa de aparelho.
-- Explorar / Overlay / Ilha — lotes v2-2..v2-8.
-- Navegação interativa por setas dentro do painel (a esteira captura estados
-  via arquivo de abas; o percurso por teclas não foi estabilizado).
+- Explorar / Overlay / Ilha — lotes v2-3..v2-8.
+- D1-09 faixa expandida — aberto acima.
