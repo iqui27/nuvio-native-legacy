@@ -58,6 +58,8 @@
 #include "senseui.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
+#include "p8_veu.h"
+static GfxGrupo p8HomeGrupo;
 extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
@@ -147,6 +149,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "biblioteca.h"
 #include "srvsetup.h"
 #include "explorar.h"
+#include "paraagora.h"
 #include "agendaui.h"
 #include "esportesui.h"
 #include "esportes.h"
@@ -274,7 +277,6 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <time.h>
-#include "build_compat.h"
 
 // Link de debrid expira em minutos; um minuto e folga suficiente para o usuario
 // apertar Reproduzir logo depois de abrir o titulo sem pagar uma busca a mais.
@@ -823,6 +825,7 @@ static int    antAberta = -1;
 static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
 static void limparFonteVOD(void);
+static int guiaVodIdx;   // o titulo que o Guia mandou tocar (V-19), mais abaixo
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
 static int senseTentarAutoHealEsgotamento(int estado, int motivo);
@@ -1189,6 +1192,8 @@ static void limparFonteVOD(void) {
   fonteVODDesde = 0;
   fonteManualDesde = 0;
   player_definir_tentativa(0, 0);
+  // Fonte limpa, fluxo novo: o pedido do Guia nao vale para a proxima lista.
+  guiaVodIdx = -1;
 }
 static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renovando) {
   FonteJob *job = &fonteJob;
@@ -1573,16 +1578,29 @@ static int armarCenaRecebida(const char *imdb, int *outT, int *outE) {
   }
   return 0;
 }
+static int perfilPermiteReproduzir(int indice);
 static void abrirTituloDoPainel(void) {
   if (player_aberto()) return;
   const char *alvo = spainel_pediu_abrir();
+  int rt = 0, re = 0, ret;
   if (!alvo || !alvo[0]) return;
+  ret = spainel_pediu_retomar(&rt, &re);
   tituloDoPainel = 1;
   armarCenaRecebida(alvo, NULL, NULL);
   int k = cat_indice_por_imdb(alvo);
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) {
+    const CatItem *c = cat_item(k);
     abrirPorIndice(k);
+    /* D8-13: retoma o episodio exato pelo ponto salvo, so se o catalogo
+       ainda tem esse episodio em andamento (revalida antes de tocar) */
+    if (ret && c && c->temporada == rt && c->episodio == re && c->progresso > 0 && c->progresso < 100 &&
+        detail_aberto() && perfilPermiteReproduzir(k)) {
+      cwEspera = 0; cwRewatch = -1;
+      cwTocarT = rt; cwTocarE = re;
+      detail_pedir_reproduzir();
+      printf("[sense] retomar T%dE%d de %s\n", rt, re, alvo); fflush(stdout);
+    }
   } else desc_pedir_titulo(alvo);
 }
 
@@ -1723,6 +1741,7 @@ static void trocarTela(Tela nova) {
   }
   ponteiro_ocultar();
   player_duck_conquista(0.0f);
+  juntosui_cancelar_pressao_foco();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -5318,12 +5337,131 @@ static int mnMontar(MnFonte *f) {
   return f->n;
 }
 
+#include "f05_mov.h"
+#include "nv_tokens.h"
+
+typedef struct {
+  int gesto;
+  const char *icone;
+  char rotulo[80];
+} MnAcao;
+
+static char   mnSessId[64];
+static int    mnSessT, mnSessE, mnSessDurS;
+static int    mnOfertaPerfil = -1, mnOfertaCatIdx = -1, mnOfertaT, mnOfertaE;
+static int    mnOfertaEngolirUp;
+static Uint32 mnOfertaDesde, mnOfertaFechaEm;
+static int    mnOfertaFechando;
+static float  mnOfertaFechandoA;
+
+static double mnPosicaoAtual(double *durOut) {
+  float pd = player_duracao_seg(), pp = player_posicao_seg();
+  double dur = 0.0, pos = 0.0;
+  if (pd > 1.0f) {
+    dur = (double)pd;
+    pos = pp >= 1.0f ? (double)pp : (mnFracao > 0.005 ? mnFracao * dur : 0.0);
+    if (pos > dur) pos = dur;
+  } else if (mnSessDurS > 0) {
+    dur = (double)mnSessDurS;
+    pos = mnFracao > 0.005 ? mnFracao * dur : 0.0;
+  } else if (pp >= 1.0f) {
+    pos = (double)pp;
+  }
+  if (durOut) *durOut = dur;
+  return pos;
+}
+
+static int mnTemPosicaoValida(void) {
+  double dur = 0.0, pos = mnPosicaoAtual(&dur);
+  return (mnFracao > 0.005 && mnFracao <= MN_ENTRADA_MAX) || pos >= 1.0;
+}
+
+// Par ordenado por acao (D-07): retomada (MN_GESTO_DAQUI) sempre em primeiro
+// quando ha posicao valida; sem posicao valida, apenas "Assistir do inicio".
+static int mnMontarAcoes(MnAcao out[2]) {
+  int ep = mnOfertaE > 0 ? mnOfertaE : mnSessE;
+  if (mnTemPosicaoValida()) {
+    out[0].gesto = MN_GESTO_DAQUI;
+    out[0].icone = "pl_play-f";
+    if (ep > 0) snprintf(out[0].rotulo, sizeof out[0].rotulo, i18n("Retomar episódio %d"), ep);
+    else snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir daqui"));
+    out[1].gesto = MN_GESTO_DO_INICIO;
+    out[1].icone = "aj_skip-back";
+    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Assistir do início"));
+    return 2;
+  }
+  out[0].gesto = MN_GESTO_DO_INICIO;
+  out[0].icone = "aj_skip-back";
+  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir do início"));
+  return 1;
+}
+
+static float mnOfertaAlfaAtual(Uint32 agora) {
+  if (mnOferta) {
+    Uint32 dtMs = agora >= mnOfertaDesde ? agora - mnOfertaDesde : 0u;
+    return (float)f05_reduzido_alfa((double)dtMs);
+  }
+  if (mnOfertaFechando) {
+    Uint32 dtMs = agora >= mnOfertaFechaEm ? agora - mnOfertaFechaEm : 0u;
+    float a = mnOfertaFechandoA * (1.0f - (float)f05_reduzido_alfa((double)dtMs));
+    if (a <= 0.005f) { mnOfertaFechando = 0; return 0.0f; }
+    return a;
+  }
+  return 0.0f;
+}
+
+static void mnOfertaAbrir(Uint32 agora) {
+  int t = 0, ep = 0;
+  if (!player_minha_noite() || !player_passivo()) return;
+  player_episodio_atual(&t, &ep);
+  mnOfertaPerfil = perfis_ativo();
+  mnOfertaCatIdx = player_indice();
+  mnOfertaT = t > 0 ? t : mnSessT;
+  mnOfertaE = ep > 0 ? ep : mnSessE;
+  mnOferta = 1;
+  mnOfertaFoco = 0;
+  mnOfertaFechando = 0;
+  mnOfertaDesde = agora ? agora : SDL_GetTicks();
+}
+
+static void mnOfertaFechar(Uint32 agora) {
+  if (!mnOferta) return;
+  mnOfertaFechandoA = mnOfertaAlfaAtual(agora);
+  mnOferta = 0;
+  mnOfertaFechando = mnOfertaFechandoA > 0.01f;
+  mnOfertaFechaEm = agora ? agora : SDL_GetTicks();
+}
+
+static int mnOfertaIdentidadeValida(void) {
+  int t = 0, ep = 0;
+  if (!player_aberto() || !player_minha_noite() || !player_passivo()) return 0;
+  if (mnOfertaPerfil >= 0 && perfis_ativo() != mnOfertaPerfil) return 0;
+  if (mnOfertaCatIdx >= 0 && player_indice() != mnOfertaCatIdx) return 0;
+  player_episodio_atual(&t, &ep);
+  if ((t > 0 || ep > 0) && (mnOfertaT > 0 || mnOfertaE > 0) &&
+      (t != mnOfertaT || ep != mnOfertaE)) return 0;
+  if (mnSessId[0]) {
+    const CatItem *ci = cat_item(player_indice());
+    if (ci && ci->imdb[0] && strcmp(ci->imdb, mnSessId)) return 0;
+  }
+  return 1;
+}
+
+static void mnPonteiroFoco(int i, int b) {
+  MnAcao ac[2];
+  int n;
+  (void)b;
+  if (!mnOferta) return;
+  n = mnMontarAcoes(ac);
+  if (i >= 0 && i < n) mnOfertaFoco = i;
+}
+
 // Sintoniza a Minha noite. `de` e o canal de onde veio o zap (log). 1 = pediu.
 static int tocarMinhaNoite(const char *de) {
   MnFonte f;
   MnPrograma p;
   const MnEntrada *e;
-  int k;
+  int k, manterGuia;
   if (!mnMontar(&f) || !mn_programa(&f, time(NULL), mnFuso(), &p)) {
     glem_aviso_curto(i18n("Minha noite está vazia: comece um título ou salve algo na sua lista."));
     printf("[minhanoite] vazia: nada em andamento nem na lista (pedido de %s)\n", de ? de : "-");
@@ -5335,7 +5473,9 @@ static int tocarMinhaNoite(const char *de) {
   if (k < 0 || !perfilPermiteReproduzir(k)) return 0;
   zapMarcar(de, MN_ID);
   video_mv_parar_todos();
-  if (g5ui_active()) g5ui_close();
+  // Entrando pelo chip 1107 do Guia, preserva o estado do Guia para restaurar 1107 ao sair.
+  manterGuia = (tela == TELA_GUIA && de && !strcmp(de, "guia"));
+  if (g5ui_active() && !manterGuia) g5ui_close();
   if (player_aberto() || player_retido() || player_mini_ativo()) player_encerrar();
   if (detail_aberto()) detail_fechar();
   abrirPorIndice(k);
@@ -5344,6 +5484,10 @@ static int tocarMinhaNoite(const char *de) {
   cwTocarT = e->temporada; cwTocarE = e->episodio;
   mnArmado = 1; mnArmadoEm = SDL_GetTicks(); mnFracao = p.fracao;
   snprintf(mnTitulo, sizeof mnTitulo, "%s", e->titulo);
+  snprintf(mnSessId, sizeof mnSessId, "%s", e->id);
+  mnSessT = e->temporada;
+  mnSessE = e->episodio;
+  mnSessDurS = e->durSeg > 0 ? e->durSeg : (p.fim > p.ini ? (int)(p.fim - p.ini) : 0);
   detail_pedir_reproduzir();
   printf("[minhanoite] no ar: %s T%dE%d origem=%d bloco=%ld..%ld entrada=%.0f%% (%d titulos na grade)\n",
          e->id, e->temporada, e->episodio, e->origem, (long)p.ini, (long)p.fim,
@@ -5357,7 +5501,7 @@ void app_minha_noite(int oferta) {
   // "minhanoite:oferta": abre a folha do OK com a sessao no ar, mesmo quando
   // outra camada do player esta com o teclado (no Linux o video e de mentira e
   // a sessao para na tela de fonte).
-  if (oferta) { if (player_minha_noite() && player_passivo()) { mnOferta = 1; mnOfertaFoco = 0; } return; }
+  if (oferta) { mnOfertaAbrir(SDL_GetTicks()); return; }
   if (aguardandoFonte != 2) tocarMinhaNoite("porta");
 }
 
@@ -5367,7 +5511,8 @@ static void mnAoAbrirPlayer(int abrindoPassivo) {
   mnArmado = 0;
   if (!abrindoPassivo) return;
   player_passivo_abrir(mnFracao);
-  mnOferta = 0; mnOfertaFoco = 0; mnSintonizouEm = SDL_GetTicks();
+  mnOferta = 0; mnOfertaFoco = 0; mnOfertaFechando = 0; mnOfertaEngolirUp = 0;
+  mnSintonizouEm = SDL_GetTicks();
 }
 
 static int mnTeclaCanal(const SDL_Event *e) {
@@ -5382,6 +5527,13 @@ static int mnTeclaCanal(const SDL_Event *e) {
 static int mnEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int sc, ok, voltar;
+  if (e->type == SDL_KEYUP) {
+    k = e->key.keysym.sym; sc = e->key.keysym.scancode;
+    ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+    voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
+    if (mnOfertaEngolirUp && (ok || voltar)) { mnOfertaEngolirUp = 0; return 1; }
+    return mnOferta ? 1 : 0;
+  }
   if (e->type != SDL_KEYDOWN || !player_minha_noite()) return 0;
   k = e->key.keysym.sym; sc = e->key.keysym.scancode;
   if (sc == NV_SCANCODE_CH_UP || k == SDLK_PAGEUP)     { if (!e->key.repeat) mnZapPedido = 1;  return 1; }
@@ -5391,65 +5543,132 @@ static int mnEvento(const SDL_Event *e) {
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == NV_SCANCODE_BACK;
   if (!mnOferta) {
     // O OK oferece; nao decide nada sozinho, nem sequestra overlays do player.
-    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOferta = 1; mnOfertaFoco = 0; return 1; }
+    if (ok && !e->key.repeat && !player_overlay_ativo()) { mnOfertaAbrir(SDL_GetTicks()); return 1; }
     return 0;
   }
-  if (k == SDLK_LEFT || k == SDLK_RIGHT) { mnOfertaFoco = k == SDLK_RIGHT; return 1; }
-  if (ok && !e->key.repeat) {
-    int gesto = mnOfertaFoco ? MN_GESTO_DAQUI : MN_GESTO_DO_INICIO;
-    if (mn_conta(1, gesto)) player_passivo_assumir(gesto == MN_GESTO_DO_INICIO);
-    mnOferta = 0;
-    return 1;
-  }
-  if (voltar) { mnOferta = 0; return 1; }
+  if (!mnOfertaIdentidadeValida()) { mnOfertaFechar(SDL_GetTicks()); return 1; }
+  { MnAcao ac[2];
+    int nAc = mnMontarAcoes(ac);
+    if (mnOfertaFoco < 0 || mnOfertaFoco >= nAc) mnOfertaFoco = 0;
+    if (k == SDLK_LEFT) { if (!e->key.repeat && mnOfertaFoco > 0) mnOfertaFoco--; return 1; }
+    if (k == SDLK_RIGHT) { if (!e->key.repeat && mnOfertaFoco + 1 < nAc) mnOfertaFoco++; return 1; }
+    if (ok) {
+      if (!e->key.repeat) {
+        mnOfertaEngolirUp = 1;
+        if (mnOfertaIdentidadeValida()) {
+          int gesto = ac[mnOfertaFoco].gesto;
+          if (mn_conta(1, gesto)) player_passivo_assumir(gesto == MN_GESTO_DO_INICIO);
+        }
+        mnOfertaFechar(SDL_GetTicks());
+      }
+      return 1;
+    }
+    if (voltar) {
+      if (!e->key.repeat) {
+        mnOfertaEngolirUp = 1;
+        mnOfertaFechar(SDL_GetTicks());
+      }
+      return 1;
+    } }
   return 1;   // a folha e modal
 }
 
-// Tokens da UI 2.0 (design/2.1/tv.css): tinta --fg #f3f2ef, rotulo mudo
-// #a3a19c e superficie neutra/quente, sem o azul fixo nem o fundo azulado.
-#define MN_TINTA 243, 242, 239
-#define MN_MUDO  163, 161, 156
-#define MN_SUPERFICIE .071f, .069f, .067f
-// Por cima do player: o aviso de sintonia e a folha do OK.
+// Por cima do player: o aviso de sintonia e a folha do OK (D-07).
 static void mnDesenhar(Uint32 agora) {
-  float a = 1.0f;
+  float a = 1.0f, oa;
   if (!player_visivel() || !player_minha_noite() || !player_passivo()) return;
-  if (mnOferta) {
-    const char *rot[2];
-    float w = 760.0f, h = 212.0f, x = (NV_TELA_W - w) * 0.5f, y = NV_TELA_H - h - 96.0f, bw, bx;
+  oa = mnOfertaAlfaAtual(agora);
+  if (mnOferta || oa > 0.005f) {
+    MnAcao ac[2];
+    int nAc = mnMontarAcoes(ac), i;
+    float w = 760.0f, h = 279.0f, x = 580.0f, y = 734.0f;
+    float ar, ag, ab, bx, by, maxBw, gap = 16.0f;
     GfxRect painel = { x, y, w, h };
+    GfxRect scrim = { 0.0f, 560.0f, NV_TELA_W, 520.0f };
+    char tit[140], apoio[128];
+    double dur = 0.0, pos = mnPosicaoAtual(&dur);
+    int semAroAnt;
     TxtLinha t1, t2;
-    int i;
-    rot[0] = i18n("Assistir do início"); rot[1] = i18n("Assistir daqui");
-    gfx_vidro_ou_solido(painel, 28.0f / h, GFX_VIDRO_DENS_MODAL, a, MN_SUPERFICIE, .98f);
-    t1 = txt_linha(TXT_CAPTION, i18n("Minha noite"), MN_MUDO, 255);
-    txt_desenhar_alpha(t1, x + 32.0f, y + 24.0f, a);
-    t2 = txt_linha_corta_bruta(TXT_HEADLINE, mnTitulo, MN_TINTA, 255, w - 64.0f);
-    txt_desenhar_alpha(t2, x + 32.0f, y + 24.0f + t1.h + 6.0f, a);
-    bw = (w - 64.0f - 16.0f) * 0.5f; bx = x + 32.0f;
-    for (i = 0; i < 2; i++) {
-      GfxRect b = { bx + i * (bw + 16.0f), y + h - 56.0f - 24.0f, bw, 56.0f };
+    if (mnOfertaFoco < 0 || mnOfertaFoco >= nAc) mnOfertaFoco = 0;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_veu_css(scrim, 0, 1.25f, 1.0f, 0.80f * oa);
+    semAroAnt = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    plrui_material(painel, (float)NV_R_PANEL_LG, 1, oa);
+    gfx_vidro_sem_aro = semAroAnt;
+    t1 = txt_linha(TXT_G18M, i18n("Minha noite"),
+                   (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
+    txt_desenhar_alpha(t1, x + 32.0f, y + 26.0f, oa);
+    if (mnOfertaT > 0 && mnOfertaE > 0) {
+      char epTxt[32];
+      snprintf(epTxt, sizeof epTxt, i18n("T%d E%d"), mnOfertaT, mnOfertaE);
+      snprintf(tit, sizeof tit, "%s \xc2\xb7 %s", mnTitulo, epTxt);
+    } else {
+      snprintf(tit, sizeof tit, "%s", mnTitulo);
+    }
+    t2 = txt_linha_corta_bruta(TXT_G30B, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
+    txt_desenhar_alpha(t2, x + 32.0f, y + 58.0f, oa);
+    apoio[0] = 0;
+    if (mnTemPosicaoValida()) {
+      char tPos[24], tFalta[48];
+      float frac = dur > 0.0 ? (float)f05_sat(pos / dur) : (float)f05_sat(mnFracao);
+      plrui_tempo(tPos, sizeof tPos, pos);
+      if (dur > pos + 30.0) {
+        int faltaMin = (int)((dur - pos + 30.0) / 60.0);
+        if (faltaMin < 1) faltaMin = 1;
+        snprintf(tFalta, sizeof tFalta, i18n("Faltam %d min"), faltaMin);
+        snprintf(apoio, sizeof apoio, "%s \xc2\xb7 %s", tPos, tFalta);
+      } else {
+        snprintf(apoio, sizeof apoio, "%s", tPos);
+      }
+      { TxtLinha tApoio = txt_linha_corta_bruta(TXT_G20M, apoio,
+                                                GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w - 64.0f);
+        txt_desenhar_alpha(tApoio, x + 32.0f, y + 106.0f, oa); }
+      plrui_trilho((GfxRect){ x + 32.0f, y + 146.0f, w - 64.0f, 5.0f }, frac,
+                   -1.0f, -1.0f, -1.0f, oa);
+    }
+    if (mnOferta && oa > 0.99f) ponteiro_camada();
+    bx = x + 32.0f;
+    by = y + h - 56.0f - 28.0f;
+    maxBw = nAc > 1 ? (w - 64.0f - gap) * 0.5f : (w - 64.0f);
+    for (i = 0; i < nAc; i++) {
       int foco = i == mnOfertaFoco;
-      TxtLinha t;
-      if (foco) plrui_pilula_foco(b, a); else plrui_botao_repouso(b, a);
-      t = txt_linha_corta_bruta(TXT_PG_ROTULO, rot[i], foco ? 16 : 243, foco ? 17 : 242,
-                                foco ? 20 : 239, 255, bw - 32.0f);
-      txt_desenhar_alpha(t, b.x + (b.w - t.w) * 0.5f, b.y + (b.h - t.h) * 0.5f, a);
+      int ink = foco ? plrui_tinta() : (int)((NV_C_GLASS_FG >> 24) & 255u);
+      float inkF = (float)ink / 255.0f;
+      TxtLinha t = txt_linha_corta_bruta(TXT_G21B, ac[i].rotulo, ink, ink, ink, 255,
+                                         maxBw - 74.0f);
+      float bw = (float)t.w + 76.0f;
+      float cx;
+      GfxRect b;
+      if (bw < 180.0f) bw = 180.0f;
+      if (bw > maxBw) bw = maxBw;
+      b = (GfxRect){ bx, by, bw, 56.0f };
+      if (mnOferta && oa > 0.99f) ponteiro_alvo(b.x, b.y, b.w, b.h, mnPonteiroFoco, NULL, i, 0);
+      if (foco) plrui_pilula_foco(b, oa); else plrui_botao_repouso(b, oa);
+      cx = b.x + (b.w - (20.0f + 10.0f + (float)t.w)) * 0.5f;
+      if (cx < b.x + 18.0f) cx = b.x + 18.0f;
+      gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
+                ac[i].icone, inkF, inkF, inkF, oa);
+      txt_desenhar_alpha(t, cx + 30.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
+      bx += bw + gap;
     }
     return;
   }
   // AVISO DE SINTONIA: 8 s dizendo que canal e este e o que o OK faz.
   if (agora - mnSintonizouEm < 8000) {
-    char linha[200];
+    MnAcao ac[2];
+    char linha[220];
     TxtLinha t;
     GfxRect r;
     Uint32 d = agora - mnSintonizouEm;
+    mnMontarAcoes(ac);
     a = d > 7400 ? (8000 - d) / 600.0f : 1.0f;
-    snprintf(linha, sizeof linha, "%s  \xc2\xb7  %s  \xc2\xb7  OK: %s", i18n("Minha noite"), mnTitulo,
-             i18n("Assistir do início"));
-    t = txt_linha_corta_bruta(TXT_PG_ROTULO, linha, MN_TINTA, 255, NV_TELA_W - 2.0f * 96.0f - 48.0f);
+    snprintf(linha, sizeof linha, "%s  \xc2\xb7  %s  \xc2\xb7  %s: %s",
+             i18n("Minha noite"), mnTitulo, i18n("OK"), ac[0].rotulo);
+    t = txt_linha_corta_bruta(TXT_PG_ROTULO, linha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                              NV_TELA_W - 2.0f * 96.0f - 48.0f);
     r = (GfxRect){ 96.0f, 64.0f, t.w + 48.0f, 56.0f };
-    gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, MN_SUPERFICIE, .92f);
+    gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.92f);
     txt_desenhar_alpha(t, r.x + 24.0f, r.y + (r.h - t.h) * 0.5f, a);
   }
 }
@@ -5461,6 +5680,7 @@ static void mnAtualizar(Uint32 agora) {
   zapMedir();
   if (mnArmado && SDL_GetTicks() - mnArmadoEm > 5000) mnArmado = 0;
   if (tela == TELA_GUIA && guia_pediu_minha_noite() && aguardandoFonte != 2) tocarMinhaNoite("guia");
+  if (mnOferta && !mnOfertaIdentidadeValida()) mnOfertaFechar(agora);
   if (mnZapPedido) {
     int dir = mnZapPedido;
     CatItem it;
@@ -5484,7 +5704,7 @@ static void mnAtualizar(Uint32 agora) {
   // Quem a zera e o proximo player_abrir.
   if (mnNoAr && !noAr && !player_aberto() && !mnArmado && detail_aberto()) detail_fechar();
   mnNoAr = noAr;
-  if (!noAr) mnOferta = 0;
+  if (!noAr) { mnOferta = 0; mnOfertaFechando = 0; mnOfertaEngolirUp = 0; }
   // ABRIR TOCANDO (Ajustes, desligado de fabrica): uma chance por abertura do
   // app, so com a Home parada e antes de a pessoa tocar no controle.
   if (!mnAbriu) {
@@ -5810,7 +6030,8 @@ static void fonteEmFoco(const Stream *s) {
 }
 
 static void onSegurarIlha(void) {
-  if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
+  // O atalho reabre o alvo da ilha (pedido recolhido) e nunca cancela.
+  if (ajustes_segurar_ilha() == 0) senseui_abrir(senseui_ilha_estado(NULL, 0) ? 0 : 1);
   else central_abrir();
 }
 
@@ -6279,7 +6500,51 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
 
 // Abre/fecha o painel de Salvos+Avisos pelo caminho da AZUL. `comModal` 0 e o
 // "Cima na pagina do titulo": abre direto, sem o modal de cartao da ilha.
+/* I1-02/F-04: o pedido do Sense recolhido na pilula do relogio. Qualquer
+ * gesto que abriria o relogio (OK, AZUL/CH+, clique) abre a RESPOSTA: lista
+ * de titulos no Explorar, o resto no overlay (pensando = Cancelar pedido,
+ * erro = Tentar de novo). Devolve 1 quando atendeu. */
+/* I1-02: a pilula mostra «OK» fora do player: na Home e na pagina do
+ * titulo (o pedido pode nascer nela). Folhas, menus e o player sao donos da
+ * tecla. */
+// Roteiro "tocar <arquivo>": arquivo local no player sobre o 1o item do
+// catalogo, so com o roteiro em "semrede" (nada sai para a conta; o progresso
+// fica na copia de dados da prova). Estados do Sense no player (I2-04).
+int roteiro_sem_rede(void) __attribute__((weak));
+int roteiro_pediu_trocar_perfil(void) __attribute__((weak));
+void app_roteiro_tocar(const char *url) {
+  if (!url || !url[0] || !roteiro_sem_rede || !roteiro_sem_rede()) return;
+  player_abrir(0, url);
+  trocarTela(TELA_PLAYER);
+}
+int app_home_recebe_teclas(void);
+static int ilhaPodeReceberOk(void) {
+  if (app_home_recebe_teclas()) return 1;
+  return detail_aberto() && !player_aberto() && !player_retido() && !ctx_aberto() && !menu_aberto() &&
+         !spainel_aberto() && !ilha_modal_aberto() && !teclado_aberto() && !avisos_aberto() &&
+         !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() && !central_aberta();
+}
+static int abrirSenseDaIlha(void) {
+  int est = senseui_ilha_estado(NULL, 0);
+  if (est < 1 || est > 3 || senseui_aberto()) return 0;
+  if (est == 2) {
+    char tit[160]; int idx[14];
+    int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
+    if (n > 0) {
+      GfxRect o = ilha_relogio_repouso();
+      senseui_ilha_consumir();
+      if (spainel_aberto()) spainel_fechar();
+      trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+      explorar_abrir_resposta(tit, idx, n, o);
+      return 1;
+    }
+  }
+  if (spainel_aberto()) spainel_fechar();
+  senseui_abrir(0);
+  return 1;
+}
 static void alternarSalvos(int comModal) {
+  if (abrirSenseDaIlha()) return;
   static Uint32 ultimoToque;
   Uint32 agoraTecla = SDL_GetTicks();
   float ix, iy, iw, ih;
@@ -6372,7 +6637,8 @@ static int ilhaPilulaLivre(void) {
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
       !spot_aberto() && !teclado_aberto() && !celb_aberto() && !avisos_aberto() &&
       !ctx_aberto() && !faixas_aberta() && !episodios_aberto() &&
-      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta();
+      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta() &&
+      !juntosui_cobre_ilha();
 }
 static int relogioFocoPermitido(void) {
   if (!ajustes_relogio_ligado() || !ilhaPilulaLivre()) return 0;
@@ -6426,9 +6692,13 @@ static int relogioFocoPedir(int pedido) {
   ilha_relogio_focar(1);
   return 1;
 }
+int senseui_ilha_desfazer(void);
 static void relogioFocoAcionar(int acaoIlha) {
   SDL_Event atalho;
   SDL_zero(atalho);
+  /* I1-07: com o Feito do Sense na ilha, o OK no relogio desfaz (o Desfazer
+     da capsula) em vez de abrir a Dock. */
+  if (acaoIlha == ILHA_OK_SALVOS && senseui_ilha_estado(NULL, 0) == 5 && senseui_ilha_desfazer()) return;
   atalho.type = SDL_KEYDOWN;
   atalho.key.keysym.sym = SDLK_s;
   atalho.key.keysym.scancode = NV_SCANCODE_BLUE;
@@ -6593,7 +6863,21 @@ static void abrirEstiloPaginaDetalhe(void) {
   menu_definir_destino(MENU_AJUSTES);
 }
 
+static int appLembreteAdiado(void) {
+  return travaui_aberta() || travaui_pin_ativo() || g5ui_camada_bloqueante() ||
+         companionui_aberta() || home_sair_modal_aberto() ||
+         rewatchui_confirmar_aberta() || player_duracao_divergente_aberta();
+}
+
 void app_evento(const SDL_Event *e) {
+  // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
+  if ((e->type == SDL_WINDOWEVENT &&
+       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+        e->window.event == SDL_WINDOWEVENT_HIDDEN ||
+        e->window.event == SDL_WINDOWEVENT_MINIMIZED)) ||
+      e->type == SDL_APP_WILLENTERBACKGROUND) {
+    juntosui_cancelar_pressao_foco();
+  }
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
   // o KEYUP ou o aviso de perda de foco que soltam o gesto.
@@ -6744,7 +7028,19 @@ void app_evento(const SDL_Event *e) {
   // o teclado todo, por cima do player, das folhas e das ilhas.
   // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
   // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
-  if (senseui_aberto()) { senseui_evento(e); return; }
+  // I1-02: com uma resposta pronta recolhida na pilula, um OK NOVO na Home
+  // reabre a resposta (e nao dispara a ficha sob o foco).
+  if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER) &&
+      ilhaPodeReceberOk() && senseui_ilha_estado(NULL, 0) == 2) {
+    abrirSenseDaIlha();   /* F-04: titulos no Explorar, o resto no overlay */
+    return;
+  }
+  if (senseui_aberto()) {
+    senseui_evento(e);
+    if (senseui_voltou_dock()) spainel_retomar_sense();
+    return;
+  }
   if (central_aberta()) { central_evento(e); return; }
   // WATCH TOGETHER (juntosui.h): a folha, o cartao da sala, a pergunta de
   // sair e a regua de reacoes sao camadas; e o OK segurado no player e dela.
@@ -6784,7 +7080,9 @@ void app_evento(const SDL_Event *e) {
   if (avisos_evento(e)) return;
   // O CARTAO DO LEMBRETE DE PROGRAMA, em qualquer tela: com ele de pe as
   // setas laterais, o OK e o Voltar sao dele (ver guialembrete.h).
-  if (glem_evento(e)) return;
+  // Durante PIN/confirmacao (trava ou Guia), o lembrete fica adiado e nunca
+  // rouba teclas da camada bloqueante.
+  if (!appLembreteAdiado() && glem_evento(e)) return;
   // O CARTAO DO CELULAR (celbotao.h), aberto de qualquer campo de texto: come
   // o teclado todo ate fechar.
   if (pecatv_evento(e)) return;
@@ -7220,6 +7518,13 @@ void app_evento(const SDL_Event *e) {
     }
     // No MESMO evento, como a home: diferido um quadro, as teclas seguintes
     // do controle ainda cairiam na pagina.
+    if (detail_aberto() && detail_pediu_contas()) {
+      menu_fechar();
+      ajustes_abrir_no_trakt();
+      if (tela == TELA_AJUSTES) ajustes_iniciar();
+      else trocarTela(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
+    }
     if (detail_aberto() && detail_pediu_menu() && sidebar_permitida()) {
       menu_abrir_sobre(1);
       saiuPorEsquerda = saiuPorCima = 0;
@@ -8373,30 +8678,75 @@ static void compTrocarAudio(const char *valor) {
 static int compPediuSala = 0;
 static Uint32 compPediuSalaEm = 0;
 static char compUltSalaUrl[200];
+static char compUltSalaId[40];
+static unsigned compUltSalaGen = 0u;
+static char compPediuSalaNome[COMP_NOME_MAX];
 
 static void compPassoSala(Uint32 agora) {
   if (!juntos_ativo() || !juntos_id()[0]) {
     compPediuSala = 0;
     compUltSalaUrl[0] = '\0';
+    compUltSalaId[0] = '\0';
+    compUltSalaGen = 0u;
+    compPediuSalaNome[0] = '\0';
     return;
   }
-  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u)
+  {
+    const char *sidAtual = juntos_id();
+    unsigned genAtual = juntos_sessao_gen();
+    if (strcmp(sidAtual, compUltSalaId) != 0 || genAtual != compUltSalaGen) {
+      compCopiar(compUltSalaId, sizeof compUltSalaId, sidAtual);
+      compUltSalaGen = genAtual;
+      compUltSalaUrl[0] = '\0';
+      compPediuSala = 0;
+      compPediuSalaNome[0] = '\0';
+    }
+  }
+  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u) {
     compPediuSala = 0;
+    compPediuSalaNome[0] = '\0';
+  }
 
   {
     const char *url = juntos_url_celular();
+    const char *bil = juntos_bilhete_celular();
     const char *sid = juntos_id();
-    if (url && url[0] && sid && sid[0] && strcmp(url, compUltSalaUrl) != 0) {
-      const char *p = strstr(url, sid);
-      if (p) {
-        const char *cod = p + strlen(sid);
-        if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
-          compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
-          if (companion_enviar_bilhete_sala(sid, cod) && compPediuSala) {
-            compPediuSala = 0;
-            ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
-                        i18n("Convite enviado ao celular."), 2500u, 0);
+    const char *chaveEnvio = (url && url[0]) ? url : bil;
+    const char *alvoNome = juntos_alvo_celular_nome();
+    if (chaveEnvio && chaveEnvio[0] && sid && sid[0] && strcmp(chaveEnvio, compUltSalaUrl) != 0) {
+      const char *cod = (bil && bil[0]) ? bil : NULL;
+      if (!cod && url && url[0]) {
+        const char *p = strstr(url, sid);
+        if (p) cod = p + strlen(sid);
+      }
+      if (cod && cod[0] && (compPediuSala || (alvoNome && alvoNome[0]) || companion_conectado_n() > 0)) {
+        char destNome[COMP_NOME_MAX];
+        unsigned sessGen = juntos_sessao_gen();
+        destNome[0] = '\0';
+        if (alvoNome && alvoNome[0]) {
+          compCopiar(destNome, sizeof destNome, alvoNome);
+        } else if (compPediuSalaNome[0]) {
+          compCopiar(destNome, sizeof destNome, compPediuSalaNome);
+        } else {
+          CompDispositivo ds[4];
+          int di, dn = companion_dispositivos(ds, 4);
+          for (di = 0; di < dn; di++) {
+            if (ds[di].online && ds[di].nome[0]) {
+              compCopiar(destNome, sizeof destNome, ds[di].nome);
+              break;
+            }
           }
+          if (!destNome[0] && dn > 0 && ds[0].nome[0]) {
+            compCopiar(destNome, sizeof destNome, ds[0].nome);
+          }
+        }
+        compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, chaveEnvio);
+        if (juntos_entregar_bilhete_celular(sid, sessGen, cod, destNome,
+                                            companion_enviar_bilhete_sala) && compPediuSala) {
+          compPediuSala = 0;
+          compPediuSalaNome[0] = '\0';
+          ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                      i18n("Convite enviado ao celular."), 2500u, 0);
         }
       }
     }
@@ -8407,6 +8757,32 @@ static char compResCmdImdb[COMP_IMDB_MAX];
 static int  compResCmdNota10;
 static int  compResCmdSpoiler;
 static int  compDiaCmdTotal;
+
+// Salvar/remover da biblioteca com o aviso da ilha (companion e Explorar).
+static void salvarAlternarIndice(int idx) {
+  const CatItem *c = cat_item(idx);
+  if (!c) return;
+  {
+          int entrar = !biblioteca_na_lista(idx);
+          if (!ilhasalvar_perguntar(c, entrar)) {
+            biblioteca_alternar_lista(idx);
+            salvos_definir(c, entrar);
+            atividade_salvo(c, entrar);
+            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
+            cat_definir_na_lista(idx, entrar);
+            if (entrar && c->imdb[0]) {
+              if (ajustes_salvos_no_trakt() && trakt_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+              if (ajustes_salvos_no_simkl() && simkl_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+            }
+            ilhasalvar_aviso(c, entrar);
+            if (player_aberto() && !juntosui_cobre_tela())
+              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
+                              2500u, "aj_smartphone", 0);
+          }
+        }
+}
 
 static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
   if (!cmd || compRestritoAtual()) return;
@@ -8506,27 +8882,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         int idx = cmd->imdb[0] ? cat_indice_por_imdb(cmd->imdb)
                                : (detail_aberto() ? detail_indice()
                                                   : (player_aberto() ? player_indice() : -1));
-        const CatItem *c = cat_item(idx);
-        if (c) {
-          int entrar = !biblioteca_na_lista(idx);
-          if (!ilhasalvar_perguntar(c, entrar)) {
-            biblioteca_alternar_lista(idx);
-            salvos_definir(c, entrar);
-            atividade_salvo(c, entrar);
-            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
-            cat_definir_na_lista(idx, entrar);
-            if (entrar && c->imdb[0]) {
-              if (ajustes_salvos_no_trakt() && trakt_ativo())
-                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
-              if (ajustes_salvos_no_simkl() && simkl_ativo())
-                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
-            }
-            ilhasalvar_aviso(c, entrar);
-            if (player_aberto() && !juntosui_cobre_tela())
-              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
-                              2500u, "aj_smartphone", 0);
-          }
-        }
+        salvarAlternarIndice(idx);
       }
       break;
     case COMP_CMD_PEDIR_SALA:
@@ -8535,6 +8891,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         compUltSalaUrl[0] = '\0';
         compPediuSala = 1;
         compPediuSalaEm = agora;
+        compCopiar(compPediuSalaNome, sizeof compPediuSalaNome, cmd->celNome);
         juntos_pedir_celular();
       }
       break;
@@ -9196,6 +9553,138 @@ void app_shot_abrir_amigo(const char *pessoaId) {
 }
 #endif
 
+// Guia (Fluxo 05 V-06/V-10): um episodio entra no player com a sua T/E antes
+// da fonte — sem isso o progresso de S1E2 gravava por cima do de S1E1.
+// O pedido e amarrado ao perfil, ao tipo e ao id carimbado da busca: a lista
+// de outro fluxo (Home, outro titulo, outro perfil) nunca abre a folha VOD.
+static int guiaVodIdx = -1, guiaVodT, guiaVodE;
+static uint64_t guiaVodPerfil;
+static char guiaVodAlvo[64], guiaVodBase[64], guiaVodTipo[16];
+// Filme e serie com o mesmo id Xtream ("g5-xtream:77") sao titulos distintos;
+// um tipo incerto (anime, legado) casa com qualquer um. "show" (Trakt) e
+// "series" sao o mesmo tipo: o filme de mesmo id nunca reaproveita o slot dele.
+static const char *guiaTipoBase(const char *tipo) {
+  return !strcmp(tipo, "show") ? "series" : tipo;
+}
+static int guiaTipoCasa(const char *a, const char *b) {
+  a = guiaTipoBase(a); b = guiaTipoBase(b);
+  int ca = !strcmp(a, "movie") || !strcmp(a, "series");
+  int cb = !strcmp(b, "movie") || !strcmp(b, "series");
+  return !ca || !cb || !strcmp(a, b);
+}
+// «Assistir mesmo assim» (travaui) devolve so (indice, T, E): o contexto do
+// Guia que a trava reteve fica aqui e volta pela mesma entrada, com a V-19.
+static struct {
+  int ativa, index, t, e;
+  uint64_t perfil;
+  CatItem item;
+  char url[4096];
+} guiaTrava;
+static void guiaTocarVod(const CatItem *origem, const char *url) {
+  CatItem item = *origem;
+  ProgRegistro reg;
+  char cid[64], chave[96], alvo[64];
+  int ep;
+  if (!strcmp(item.tipo, "show")) snprintf(item.tipo, sizeof item.tipo, "series");
+  ep = !strcmp(item.tipo, "series") && item.temporada >= 0 && item.episodio > 0;
+  int t = ep ? item.temporada : 0, e = ep ? item.episodio : 0;
+  int index = cat_indice_por_imdb_tipo(item.imdb, item.tipo);
+  if (index < 0) {
+    const CatItem *c = cat_item(index = cat_indice_por_imdb(item.imdb));
+    if (c && !guiaTipoCasa(c->tipo, item.tipo)) index = -1;
+  }
+  // O ponto salvo vem do disco (prog_por_chave): com o catalogo em memoria
+  // vazio, o item novo chegava sem percentual e Retomar comecava do zero.
+  prog_content_id(cid, sizeof cid, item.imdb, NULL, NULL);
+  prog_chave(chave, sizeof chave, cid, t, e);
+  item.progresso = prog_por_chave(chave, &reg) && reg.durSeg > 0.0
+                     ? (int)(reg.posSeg * 100.0 / reg.durSeg) : 0;
+  // Os itens "g5-" sao do Guia: a copia segue o episodio pedido (T/E, nome e
+  // ponto), senao a sessao de E2 levava o nome e o percentual de E1.
+  if (index >= 0 && !strncmp(item.imdb, "g5-", 3)) {
+    const CatItem *c = cat_item(index);
+    if (c) {
+      CatItem copia = *c;
+      copia.temporada = item.temporada; copia.episodio = item.episodio;
+      snprintf(copia.nomeEpisodio, sizeof copia.nomeEpisodio, "%s", item.nomeEpisodio);
+      if (item.titulo[0]) snprintf(copia.titulo, sizeof copia.titulo, "%s", item.titulo);
+      copia.progresso = item.progresso;
+      cat_atualizar_item_sem_abas(index, &copia);
+    }
+  }
+  if (index < 0) index = cat_acrescentar(&item);
+  if (index < 0) return;
+  if (travaui_abrir_espera(index, t, e)) {
+    if (origem != &guiaTrava.item) guiaTrava.item = *origem;
+    if (url != guiaTrava.url) snprintf(guiaTrava.url, sizeof guiaTrava.url, "%s", url);
+    guiaTrava.index = index; guiaTrava.t = t; guiaTrava.e = e;
+    guiaTrava.perfil = nv_perfil_sessao_ler();
+    guiaTrava.ativa = 1;
+    return;
+  }
+  guiaTrava.ativa = 0;
+  if (player_aberto() || player_retido()) player_encerrar();
+  novaGeracaoFonte(); limparFontePendente(); limparFonteVOD();
+  int recomecar = g5ui_play_recomecar();
+  player_abrir(index, NULL);
+  if (ep) player_definir_episodio(t, e);
+  if (recomecar) {
+    int sT = 0, sE = 0;
+    player_recomecar();
+    player_episodio_atual(&sT, &sE);
+    inicioSessaoArmar(cat_item(index), sT, sE);
+  } else inicioSessaoSoltar("[outro pedido do Guia]");
+  if (url[0]) { player_definir_fonte(url); return; }
+  // O id do EPISODIO vai aos addons e carimba a lista (como buscarParaPlayerModo).
+  alvo[0] = 0;
+  if (ep) cat_id_stream(index, t, e, alvo, sizeof alvo);
+  // Addon com id de video proprio "<base>:<T>:<E>" ("tmdb:1399:12:34",
+  // "kitsu:41370:2:5", T0 incluido): o id exato do addon vale no pedido e no
+  // carimbo da lista; so sem ele cat_id_stream sintetiza o alvo.
+  if (ep && !idbase_e_imdb(item.imdb)) {
+    const char *explicito = g5ui_play_alvo();
+    size_t base = idbase_len(item.imdb);
+    int xt = -1, xe = -1;
+    idbase_episodio(explicito, &xt, &xe);
+    if (explicito[0] && idbase_len(explicito) == base && !strncmp(explicito, item.imdb, base) &&
+        xt == t && xe == e)
+      snprintf(alvo, sizeof alvo, "%s", explicito);
+  }
+  if (!alvo[0]) snprintf(alvo, sizeof alvo, "%s", item.imdb);
+  // O par T/E e o que o PLAYER guarda (a serie sem temporada entra como T1:E1),
+  // nao o pedido: a V-19 compara com player_episodio_atual.
+  guiaVodIdx = index; player_episodio_atual(&guiaVodT, &guiaVodE);
+  guiaVodPerfil = nv_perfil_sessao_ler();
+  snprintf(guiaVodAlvo, sizeof guiaVodAlvo, "%s", alvo);
+  snprintf(guiaVodBase, sizeof guiaVodBase, "%s", item.imdb);
+  snprintf(guiaVodTipo, sizeof guiaVodTipo, "%s", item.tipo);
+  stream_definir_alvo(alvo);
+  addons_definir_origem(guia_vod_origem(item.origem)); addons_buscar(alvo, item.tipo); addons_definir_origem(NULL);
+  aguardandoFonte = 1;
+}
+// V-19: a lista do titulo que o Guia pediu chegou com a escolha manual
+// ligada — a folha abre no modo VOD (VM13) em vez da folha do player.
+static int guiaFolhaVod(void) {
+  int t = 0, e = 0, pedido = guiaVodIdx;
+  const CatItem *c;
+  guiaVodIdx = -1;
+  // O slot do titulo vivo muda quando o catalogo remonta (player_indice): vale
+  // a identidade (id base + tipo), nao o indice guardado no pedido.
+  if (pedido < 0 || !nv_perfil_sessao_atual(guiaVodPerfil) ||
+      !stream_lista_do_alvo(guiaVodAlvo)) return 0;
+  c = cat_item(player_indice());
+  if (!c || !idbase_mesmo(c->imdb, guiaVodBase) || !guiaTipoCasa(c->tipo, guiaVodTipo)) return 0;
+  player_episodio_atual(&t, &e);
+  if (t != guiaVodT || e != guiaVodE) return 0;
+  return g5ui_fontes_vod_atual();
+}
+// A entrada do Guia (por quadro em app_atualizar): o titulo que a pessoa deu
+// OK no Guia vai ao player com a sua T/E.
+static void guiaVodEntrada(void) {
+  CatItem item; char url[4096];
+  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
+}
+
 // A correspondencia do Next so vale para a sonda. Na folha, a unica
 // preferencia que pode subir uma linha e a escolha salva pela pessoa.
 static void abrirFolhaManualNext(void) {
@@ -9203,7 +9692,7 @@ static void abrirFolhaManualNext(void) {
   idBaseDoTitulo(base, sizeof base);
   stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
   folhaParaTocar = 1;
-  nomeParaFolha(); stream_folha_abrir();
+  nomeParaFolha(); if (!guiaFolhaVod()) stream_folha_abrir();
 }
 // No modo manual ("Escolher a fonte ao reproduzir"), so pula a folha se houver
 // correspondencia exata do Next/pos-fim E a prioridade nao for "Do addon" (3),
@@ -9280,13 +9769,39 @@ static void celebracaoNoPlayer(void) {
   }
 }
 
+// Somente nomes literais de blocos, sem dados do titulo ou da conta. O
+// relatorio de quadro mede o total de upd; aqui separamos as pausas da UI.
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
+static void appTempo(Uint32 *marca, const char *bloco) {
+  Uint32 fim = SDL_GetTicks(), ms = fim - *marca;
+  if (ms > 16) printf("[ui-upd] bloco=%s ms=%u\n", bloco, (unsigned)ms);
+  *marca = fim;
+}
+#define APP_TEMPO(bloco) appTempo(&marcaUi, bloco)
+#else
+#define APP_TEMPO(bloco) ((void)0)
+#endif
+
 void app_atualizar(float dt, Uint32 agora) {
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
+  Uint32 marcaUi = SDL_GetTicks();
+#endif
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
 #ifdef NV_ANDROID
   android_tv_home(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
+  APP_TEMPO("android-home");
 #endif
   aioui_atualizar(dt, agora);
+  { static unsigned glCtxGenVisto = 0u;
+    unsigned glCtxGen = gfx_ctx_geracao();
+    if (glCtxGenVisto != 0u && glCtxGen != glCtxGenVisto) {
+      avatar_store_liberar();
+      p8_veu_liberar();
+      p8HomeGrupo = (GfxGrupo){0};
+    }
+    glCtxGenVisto = glCtxGen;
+  }
   if (plex_tomar_aviso_metadata(glem_cartao_aberto()))
     glem_aviso_curto(i18n("Alguns detalhes dos episódios do Plex não puderam ser carregados."));
 #ifdef NV_IOS
@@ -9349,9 +9864,17 @@ void app_atualizar(float dt, Uint32 agora) {
     if (sNc >= 2) farolcompara_abrir_titulos(sComp, sNc, NULL, 0);
   }
   {
-    char sTela[48] = "";
+    char sTela[64] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
+      else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
+      else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
+      else if (!strcmp(sTela, "gosto")) {   /* D8-09: Seu gosto */
+        ajustes_abrir_no_gosto();
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      }
       else if (!strcmp(sTela, "central")) central_abrir();
       else if (!strcmp(sTela, "ajustes")) {
         if (tela == TELA_AJUSTES) ajustes_iniciar();
@@ -9403,8 +9926,10 @@ void app_atualizar(float dt, Uint32 agora) {
   col_arte_conta(ajustes_col_arte_conta());
   // O backend precisa progredir mesmo no login, perfis e transicoes que
   // retornam cedo: seek pendente no Tizen e prazo de recuo DV no webOS.
+  APP_TEMPO("entrada");
   NV_PASSO("app: video_bombear");
   video_bombear();
+  APP_TEMPO("video");
   NV_PASSO("app: depois do video");
   // Dolby Vision in MKV handed playback back to the TV player (HDR10).
   { int dvr = video_dv_recuo_consumir();
@@ -9539,6 +10064,8 @@ void app_atualizar(float dt, Uint32 agora) {
         if (sessao_logada()) {
           farol_remover_fileiras(NULL);
           sessao_sair();
+          avatar_store_liberar();
+          p8_veu_liberar();
           traktauth_esquecer();
           simklauth_esquecer();
           simkl_esquecer();
@@ -9583,10 +10110,11 @@ void app_atualizar(float dt, Uint32 agora) {
         fflush(stdout);
         perfilsel_preparar(0, agora);
         home_ir_topo();
-        appAbrirTelaInicialPerfil();
+        if (!perfilsel_em_transicao_home()) appAbrirTelaInicialPerfil();
       }
       return;
     }
+    if (perfilsel_em_transicao_home()) return;
     // #551: a PIN confirmed inside perfilsel_atualizar changed the session
     // after the check above ran. Stay one frame so that check opens it;
     // otherwise discovery refuses every round of the unopened session.
@@ -9606,7 +10134,9 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
+  APP_TEMPO("sessao");
   sync_passo((unsigned)agora);
+  APP_TEMPO("sync");
   agenda_filmes_atualizar();
   // SERVIDOR DA CONTA FORA DO AR (#215): um aviso discreto na ilha, uma vez
   // por queda, e retirado quando ele volta. Sem isto a pessoa via a home sem
@@ -9853,6 +10383,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // no fim do ciclo; esta precisa ser por quadro porque a lista local tambem
   // muda por acao do dono, e nao so quando o sync termina).
   salvos_reconciliar();
+  APP_TEMPO("agenda-avisos-salvos");
 
   // Durante a verificacao nao substituir a lista que os workers consultam.
   // ACRESCENTAR pode (#221): os indices de quem ja estava nao mudam.
@@ -9866,7 +10397,9 @@ void app_atualizar(float dt, Uint32 agora) {
     idBaseDoTitulo(base, sizeof base);
     if (base[0] && fontepref_tem(base)) stream_preferir(fontepref_escolher_manual(base));
   } else if (!stream_folha_aberta()) prefFolhaN = -1;
+  APP_TEMPO("addons");
   trocaDeTituloSeSolicitada();
+  APP_TEMPO("troca-titulo");
   marcarAssistidoSeSolicitado();
   if (atomic_load_explicit(&perfilCarga, memory_order_acquire) == 2) {
     PerfilDados snapshot; int sucesso, semAtiv, pPerf, pServ, pAno, pMes; unsigned t9;
@@ -10200,7 +10733,22 @@ void app_atualizar(float dt, Uint32 agora) {
         }
       }
     } }
+  // EXPLORAR · PARA AGORA: Salvar da ficha/destaque e as 3 perguntas.
+  if (tela == TELA_EXPLORAR) {
+    int paIdx;
+    if (paraagora_pediu_salvar(&paIdx)) { salvarAlternarIndice(paIdx); paraagora_salvo_mudou(); }
+  }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
+  if (spainel_pediu_explorar()) {
+    if (spainel_aberto()) spainel_fechar();
+    trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+  }
+  if (spainel_pediu_simkl()) {
+    if (spainel_aberto()) spainel_fechar();
+    ajustes_abrir_no_simkl();
+    menu_ir(MENU_AJUSTES);
+    if (tela != TELA_AJUSTES) trocarTela(TELA_AJUSTES);
+  }
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
@@ -10255,10 +10803,18 @@ void app_atualizar(float dt, Uint32 agora) {
     if (sAcao) {
       if (spainel_aberto()) spainel_fechar();
       if (sAcao == SP_SENSE_PEDIR) {
-        senseui_abrir(1);
+        spainel_recolher_sense();
+        senseui_abrir_dock();
+      } else if (sAcao == SP_SENSE_FRASE) {
+        if (central_aberta()) central_fechar();
+        senseui_frase_dock(spainel_sense_frase());
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
-        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
-        explorar_abrir_sense(EX_SENSE_PERGUNTAS, 0);
+        if (app_central_pode()) {
+          if (central_aberta()) central_fechar();
+          senseui_perguntas_dock();
+        } else {
+          spainel_voltar_titulo();
+        }
       } else if (sAcao == SP_SENSE_VER_MAIS) {
         trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
         explorar_abrir_sense(EX_SENSE_ACHAR, sArg);
@@ -10269,18 +10825,19 @@ void app_atualizar(float dt, Uint32 agora) {
         resolver_abrir_diagnostico();
       } else if (sAcao == SP_SENSE_AVALIAR_TV) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_AVALIAR_TV };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_ESCOLHA5) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_ESCOLHA5 };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_SOFA) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_SOFA };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_FAMILIA) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_FAMILIA, .arg = sArg ? sArg : 1 };
-        senseui_abrir_pedido(ped);
+        senseui_pedido_dock(ped);
       } else if (sAcao == SP_SENSE_GOSTO) {
-        ajustes_abrir_no_gosto();
+        if (sArg == 2) ajustes_abrir_na_permissao_sense();   /* D8-02 */
+        else ajustes_abrir_no_gosto();
         if (tela == TELA_AJUSTES) ajustes_iniciar();
         else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
       }
@@ -10491,7 +11048,8 @@ void app_atualizar(float dt, Uint32 agora) {
       esportesui_fechar();esportesui_iniciar();
     }
   }
-  if (menu_pediu_trocar() || (tela == TELA_AJUSTES && ajustes_pediu_trocar_perfil())) {
+  if (menu_pediu_trocar() || (tela == TELA_AJUSTES && ajustes_pediu_trocar_perfil()) ||
+      (roteiro_pediu_trocar_perfil && roteiro_pediu_trocar_perfil())) {
     player_descartar_retido();
     fontevolta_esquecer("troca de usuario");
     invalidarPerfil();
@@ -10857,15 +11415,25 @@ void app_atualizar(float dt, Uint32 agora) {
 
   { int fIdx = -1, fT = 0, fE = 0;
     if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
-      if (fIdx >= 0 && abrirPorIndice(fIdx)) {
+      if (guiaTrava.ativa && fIdx == guiaTrava.index && fT == guiaTrava.t && fE == guiaTrava.e &&
+          nv_perfil_sessao_atual(guiaTrava.perfil)) {
+        // O desbloqueio vale so para este pedido do Guia: sem consumir o
+        // «ultimo liberado», o Play da ficha de OUTRO titulo o herdaria.
+        (void)travaui_ultimo_liberado(NULL, NULL, NULL);
+        guiaTrava.ativa = 0;
+        guiaTocarVod(&guiaTrava.item, guiaTrava.url);
+      } else if (fIdx >= 0 && abrirPorIndice(fIdx)) {
         if (fT > 0 && fE > 0) { cwTocarT = fT; cwTocarE = fE; cwEspera = 0; cwRewatch = -1; }
         detail_pedir_reproduzir();
       } else {
         (void)travaui_ultimo_liberado(NULL, NULL, NULL);
       }
-    } }
+    }
+  }
   // Botoes do detalhe: o roteador (rotearDetalhe, acima).
+  APP_TEMPO("perfil-e-rotas");
   rotearDetalhe();
+  APP_TEMPO("rota-detalhe");
   if (!detail_aberto() && !cwEspera && farolPendExec) {
     cwTocarT = cwTocarE = 0;
     cwRewatch = -1;
@@ -10986,6 +11554,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (ajustes_fonte_manual() && (!juntos_no_player() || juntos_fase() != JF_PREPARADO) && stream_n() > 0) {
         (void)iniciarEscolhaManualNext(geracao, nextCorrespondente);
       } else {
+        guiaVodIdx = -1;
         char alvoP[64];
         int idx;
         int lembrada = nextCorrespondente;
@@ -11640,18 +12209,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  { CatItem item;char url[4096];
-    if(aguardandoFonte!=2&&g5ui_play(&item,url,sizeof url)){
-      int index=cat_indice_por_imdb(item.imdb);if(index<0)index=cat_acrescentar(&item);
-      if(index>=0&&!travaui_abrir_espera(index,0,0)){
-        if(player_aberto()||player_retido())player_encerrar();
-        novaGeracaoFonte();limparFontePendente();limparFonteVOD();
-        player_abrir(index,NULL);
-        if(url[0])player_definir_fonte(url);
-        else{addons_definir_origem(guia_vod_origem(item.origem));addons_buscar(item.imdb,item.tipo);addons_definir_origem(NULL);aguardandoFonte=1;}
-      }
-    }
-  }
+  guiaVodEntrada();
   {CatItem it;if(aguardandoFonte!=2&&g5ui_multiview_channel(&it)){
     float x,y,w,h;
     if(player_mini_no_guia_ativo())player_fechar_mini();
@@ -11778,6 +12336,12 @@ void app_atualizar(float dt, Uint32 agora) {
     int retomar = travaui_pediu_reproduzir(&autorizado, &t, &e);
     if (aguardandoFonte != 2 && (retomar || episodios_escolheu(&t,&e)) && player_aberto()) {
       int titulo = retomar ? autorizado : player_indice(), reassistindo=player_reassistindo();
+      if (retomar && guiaTrava.ativa && autorizado == guiaTrava.index && t == guiaTrava.t &&
+          e == guiaTrava.e && nv_perfil_sessao_atual(guiaTrava.perfil)) {
+        guiaTrava.ativa = 0;
+        guiaTocarVod(&guiaTrava.item, guiaTrava.url);
+        goto semEscolhaEpisodio;
+      }
       if (travaui_abrir_espera(titulo, t, e)) goto semEscolhaEpisodio;
       if (episodioNaSala(titulo, t, e)) goto semEscolhaEpisodio;
       reabrirGuardar(titulo);
@@ -11793,6 +12357,9 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!tocarParteGuardada() && !(ajustes_link_reusar() && tocarFonteGuardada(0))) aguardandoFonte=1;
     }
     semEscolhaEpisodio:;
+    // Trava fechada sem liberar (Voltar/cancelar): o contexto do Guia nao fica
+    // pendente para vazar numa abertura posterior (Home).
+    if (guiaTrava.ativa && aguardandoFonte != 2 && !travaui_aberta()) guiaTrava.ativa = 0;
   }
   { int t,e;
     if (aguardandoFonte != 2 && player_pediu_proximo(&t,&e) && player_aberto()) {
@@ -11805,6 +12372,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // O player devolve 1 para a coluna de audio e 2 para a de legenda.
   { int q = player_pediu_faixas();
     if (q) faixas_abrir_em(q == 2 ? 1 : 0); }
+  APP_TEMPO("fontes");
   NV_PASSO("app: faixas_atualizar");
   if (!player_retido()) faixas_atualizar(dt, agora);
   NV_PASSO("app: folha e avisos");
@@ -11919,6 +12487,7 @@ void app_atualizar(float dt, Uint32 agora) {
       estatvivo_aberto() || juntosui_aberta() || addonguia_aberto() ||
       glem_cartao_aberto() || celb_aberto() || resolver_aberto()))
     player_bloquear_pausa_quadro();
+  APP_TEMPO("faixas-e-folha");
   NV_PASSO("app: player_atualizar");
   player_atualizar(dt, agora);
   NV_PASSO("app: depois do player");
@@ -11929,8 +12498,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // esta aberta (detail_sob_menu). O pedido de barra da pagina e lido em
   // app_evento, no mesmo evento da ESQUERDA, e abre por cima dela.
   detail_sob_menu(detail_aberto() && menu_aberto());
+  APP_TEMPO("player");
   NV_PASSO("app: detail/menu");
   detail_atualizar(dt, agora);
+  APP_TEMPO("detalhe");
   if (!detail_aberto() && !desc_titulo_buscando()) trilhas_voltar_do_titulo();
   voltarAoPainel();
   menu_atualizar(dt, agora);
@@ -12008,6 +12579,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
+  APP_TEMPO("menu-e-pos-play");
   switch (tela) {
     case TELA_EXPLORAR:   explorar_atualizar(dt, agora);   break;
     case TELA_BUSCA:      busca_atualizar(dt, agora);      break;
@@ -12024,6 +12596,7 @@ void app_atualizar(float dt, Uint32 agora) {
                           NV_PASSO("app: home_atualizar");
                           home_atualizar(dt, agora);       break;
   }
+  APP_TEMPO("tela");
   // TRAILER NO DESTAQUE: so com a home na frente de tudo. A lista e a mesma
   // ordem de app_evento — o que come tecla antes da home tambem esta na
   // frente dela na tela.
@@ -12094,20 +12667,39 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     glem_canal_do_jogo(espcasar_canal);
     espcasar_passo(time(NULL));
-    glem_passo(dt, agora);
-    dvr_passo();
-    // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
-    if (aguardandoFonte != 2 && glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome,
-                                                     lbase, sizeof lbase) &&
-        guia_item_do_canal(lid, lnome, lbase, &it)) {
-      if (player_mini_ativo()) player_fechar_mini();
-      tocarCanal(&it);
-    }
+    { int adiar = appLembreteAdiado();
+      glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
+      dvr_passo();
+      // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
+      if (!adiar && aguardandoFonte != 2 &&
+          glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {
+        if (guia_item_do_canal(lid, lnome, lbase, &it) && appLiveTvPermitida() &&
+            g5ui_check_channel(&it)) {
+          if (player_mini_ativo()) player_fechar_mini();
+          tocarCanal(&it);
+        } else {
+          glem_aviso_curto(i18n("Indisponível agora"));
+        }
+      } }
   }
   pipintro_atualizar(dt, agora);
   if(tela==TELA_SOCIAL) amigoperfil_atualizar(dt, agora);
   if(tela==TELA_ADDONS) addonsui_atualizar(dt, agora);
   if(tela==TELA_PLUGINS) pluginsui_atualizar(dt, agora);
+  APP_TEMPO("trailer-e-paineis");
+}
+#undef APP_TEMPO
+
+// V-19 pela rota real (VM13): com o player na frente o Guia nao e desenhado,
+// e a Folha Fontes do VOD precisa do contexto do titulo por tras dela — o
+// mesmo fundo que o Guia compoe quando esta na tela. Sem o brilho do OSD.
+static void desenharFundoFolhaVod(void) {
+  float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
+  if (!stream_folha_vod_ativa() || !player_visivel() || guia_overlay_aberta() ||
+      player_janela_animando(NULL, NULL, NULL, NULL)) return;
+  gfx_osd_mult = gfx_hdr_ui = 1.0f;
+  g5ui_fontes_vod_fundo();
+  gfx_osd_mult = osd; gfx_hdr_ui = hdr;
 }
 
 // O corpo do desenho de TELA. Saiu de app_desenhar para uma funcao propria por
@@ -12148,7 +12740,8 @@ static void desenharAtrasDoPainel(void *ctx) {
     sidebarToqueRegistrar(0);
 #endif
     switch (tela) {
-      case TELA_EXPLORAR:   explorar_desenhar(agora);   break;
+      case TELA_EXPLORAR:   { float ix, iy, iw, ih; if (ilha_rect(&ix, &iy, &iw, &ih)) paraagora_ilha_x(ix); }
+                            explorar_desenhar(agora);   break;
       case TELA_GUIA:       guia_desenhar(agora);       break;
       case TELA_BUSCA:      busca_desenhar(agora);      break;
       case TELA_BIBLIOTECA: biblioteca_desenhar(agora); break;
@@ -12224,6 +12817,8 @@ static void desenharAtrasDoPainel(void *ctx) {
     float pilula = vertudo_aberta() || detail_aberto() ? -1.0f   // "Ver tudo"/colecao/pagina tem cabecalho proprio
                  : tela == TELA_HOME ? home_topo_fracao()
                  : ajustes_menu_topo() ? -1.0f   // #461: a barra no topo fechada so mora na home
+                 : (tela == TELA_EXPLORAR && explorar_resultados_ativos()) ? -1.0f   // F-04: a barra do Sense mora nesse canto
+                 : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                     tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
                     tela == TELA_PERFIL || tela == TELA_AJUSTES) ? 1.0f : -1.0f;
@@ -12253,7 +12848,32 @@ static void desenharAtrasDoPainel(void *ctx) {
 
 static void desenharTelas(Uint32 agora) {
   if (tela == TELA_LOGIN)          { login_desenhar(agora);     return; }
-  if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_desenhar(agora); return; }
+  if (tela == TELA_ESCOLHA_PERFIL) {
+    perfilsel_desenhar(agora);
+    if (!perfilsel_preparando() && perfilsel_em_transicao_home() &&
+        perfis_sessao_geracao() == perfilSessaoAplicada) {
+      float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
+      float homeVis = anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
+      if (homeVis > 0.002f) {
+        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
+                        1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+        if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
+          home_desenhar(agora);
+          gfx_grupo_terminar(&p8HomeGrupo, homeVis);
+        } else {
+          float opAnt = gfx_opacidade_grupo;
+          gfx_opacidade_grupo = opAnt * homeVis;
+          home_desenhar(agora);
+          gfx_opacidade_grupo = opAnt;
+        }
+        gfx_sem_transformar();
+      }
+    } else if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) {
+      gfx_mini_liberar(&p8HomeGrupo.m);
+    }
+    return;
+  }
+  if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) gfx_mini_liberar(&p8HomeGrupo.m);
 
   // A HOME PODE FICAR PRONTA DEPOIS DO ARRANQUE, e ate agora ninguem reparava.
   //
@@ -12344,6 +12964,7 @@ static void desenharTelas(Uint32 agora) {
     gfx_osd_mult = osd; gfx_hdr_ui = hdr;
   }
   CAMADA_SE(stream_folha_aberta());
+  desenharFundoFolhaVod();
   stream_folha_desenhar(agora);
   CAMADA_SE(faixas_aberta());
   faixas_desenhar(agora);
@@ -12761,9 +13382,9 @@ void app_desenhar(Uint32 agora) {
     conquistas_aviso_desenhar();
   }
   // O cartao do lembrete fica acima do player e da tela: e um aviso com hora.
-  CAMADA_SE(glem_cartao_aberto());
+  CAMADA_SE(!appLembreteAdiado() && glem_cartao_aberto());
   if (!registro_aberto() && sessao_logada() && tela != TELA_LOGIN &&
-      tela != TELA_ESCOLHA_PERFIL)
+      tela != TELA_ESCOLHA_PERFIL && !appLembreteAdiado())
     glem_desenhar(agora);
   CAMADA_SE(recenviar_aberto());
   if (!registro_aberto()) recenviar_desenhar(agora);
@@ -12818,6 +13439,7 @@ void app_desenhar(Uint32 agora) {
     float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
     gfx_osd_mult = gfx_hdr_ui = 1.0f;
     CAMADA_SE(senseui_aberto());
+    senseui_revelar_dock(spainel_revelar_sense());
     senseui_desenhar(agora);
     gfx_osd_mult = osd; gfx_hdr_ui = hdr;
   }
@@ -12903,4 +13525,6 @@ void app_encerrar(void) {
   busca_encerrar();
   home_encerrar();
   avatar_store_liberar();
+  p8_veu_liberar();
+  gfx_mini_liberar(&p8HomeGrupo.m);
 }

@@ -518,7 +518,7 @@ void plrui_anel_rebuffer(float cx, float cy, Uint32 agora, float a) {
 
 static void respiraCor(float cx, float cy, float d, Uint32 agora, float a, float cr, float cg, float cb) {
   float p = (anim_politica_reduzida || ajustes_animacoes_reduzidas()) ? 1.0f
-      : 0.70f + 0.30f * sinf((float)agora * (6.2831853f / NV_MOTION_BREATHE_MS));
+      : 0.70f + 0.30f * sinf((float)agora * (6.2831853f / 1200.0f));
   gfx_rect((GfxRect){ cx - d * 0.5f - 6.0f, cy - d * 0.5f - 6.0f, d + 12.0f, d + 12.0f }, 0,
            GFX_DISCO, 0, 0, 0, 0, cr, cg, cb, 0.22f * a * p);
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, cr, cg, cb, a);

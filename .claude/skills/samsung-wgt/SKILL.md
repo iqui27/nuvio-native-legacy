@@ -1,6 +1,6 @@
 ---
 name: samsung-wgt
-description: Gerar e publicar o .wgt do Nuvio para Samsung (WebAssembly/Emscripten, Tizen 5.5+). Use para qualquer build .wgt, release normal da Samsung, build de diagnóstico ou alto-cache.
+description: Gerar e publicar o .wgt do Nuvio para Samsung (WebAssembly/Emscripten, Tizen 5.5+) e a variante experimental do Tizen 4 (feat/tizen4-coop). Use para qualquer build .wgt, release normal da Samsung, build de diagnóstico ou alto-cache.
 ---
 
 # .wgt (Samsung, WASM)
@@ -34,6 +34,18 @@ NUVIO_WGT_NOME="NuvioTV-<versao>-tizen" bash tools/tizen-wgt.sh
 - Build de diagnóstico com envio automático: `NUVIO_DIAG_TOKEN` (ou
   `~/.config/nuvio/diag-token`) + `NUVIO_REC_URL` em
   `../NuvioWeb-0.3.38-beta/local.properties`. Nunca imprimir o token.
+
+## Tizen 4 experimental (branch `feat/tizen4-coop`)
+
+1. Mesclar o master na branch.
+2. Alinhar `tools/tizen4-config.xml` `version=` ao `appinfo.json`
+   (`tizen.sh --tizen4` aborta se discordar).
+3. `NUVIO_TIZEN4_EXP=N bash tools/tizen.sh --tizen4`
+4. `NUVIO_SAIDA=build/tizen4 NUVIO_WGT_ESTAGIO=build/wgt-stage-t4
+   NUVIO_TIZEN_CONFIG=tools/tizen4-config.xml
+   NUVIO_WGT_NOME="NuvioTV-<v>-tizen4-expN" bash tools/tizen-wgt.sh`
+5. `bash tools/tizen4-sonda.sh` (sonda ES5 que diz se a TV aguenta, sem rede).
+6. Tag `native-tizen4-exp.N`, `gh release create --prerelease --latest=false`.
 
 ## Verificar sem TV
 

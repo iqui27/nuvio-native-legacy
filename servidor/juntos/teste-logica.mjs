@@ -307,29 +307,6 @@ test("QR do celular: codigo curto de uso unico e 10 min; crianca sem chat; so me
   assert.equal(x.l.resgatarCelular(ck).chat, 0, "perfil infantil: chat desligado");
 });
 
-test("celular pareado continua utilizavel depois de desconectar e reconecta pela chave", () => {
-  const x = tres();
-  const pedido = x.l.mensagem(tv("h"), { t: "celular", chat: 1 });
-  const codigo = pedido.envios[0].msg.codigo;
-  const bilhete = x.l.resgatarCelular(codigo);
-  const primeira = x.l.conectar(bilhete, { chaveCelular: "chave-pareada" });
-  assert.ok(primeira.ok);
-  assert.equal(x.l.s.membros.h.cel, true);
-  assert.equal(x.l.s.membros.h.celOn, true);
-  assert.equal(x.l.snapshot().membros.find((m) => m.id === "h").cel, true);
-  assert.equal(x.l.snapshot().membros.find((m) => m.id === "h").celOn, true);
-
-  x.l.desconectar(primeira.cx);
-  assert.equal(x.l.s.membros.h.cel, true, "pareamento fica guardado");
-  assert.equal(x.l.s.membros.h.celOn, false, "telefone desligado fica offline");
-  assert.equal(x.l.snapshot().membros.find((m) => m.id === "h").cel, true);
-  assert.equal(x.l.snapshot().membros.find((m) => m.id === "h").celOn, undefined);
-
-  const segunda = x.l.conectar({ pessoa: "h", papel: "celular", chat: 1, sala: SALA }, { chaveCelular: "chave-pareada" });
-  assert.ok(segunda.ok, "chave salva reconecta sem novo QR");
-  assert.equal(x.l.s.membros.h.celOn, true);
-});
-
 test("rajada de comandos: mais de 5 por segundo e recusada", () => {
   const x = tres();
   let recusados = 0;

@@ -5,8 +5,8 @@ description: Compilar em cruzado (mingw-w64 no Mac), empacotar (Nuvio-win64.zip)
 
 # Nuvio desktop — Windows x64
 
-Compila-se no Mac com mingw-w64 e prova-se no Wine; o PC Windows do dono
-(agente `teste-windows`) roda o ZIP em máquina real. Docs: `docs/desktop.md`, `docs/desktop-verification.md`.
+Não existe máquina Windows: tudo é compilado no Mac com mingw-w64 e provado
+no Wine. Docs: `docs/desktop.md`, `docs/desktop-verification.md`.
 
 ## Peças
 

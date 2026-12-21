@@ -116,7 +116,6 @@ export class SalaLogica {
     if (m.fonte) o.fonte = m.fonte;
     if (m.alc) o.alc = true;
     if (m.cel) o.cel = true;
-    if (m.celOn) o.celOn = true;
     return o;
   }
   snapshot() {
@@ -154,11 +153,8 @@ export class SalaLogica {
       const m = s.membros[id];
       if (!m) return { ok: false, codigo: 4403, motivo: "sem_tv", ...out };
       // Um celular por TV: o novo QR substitui o anterior.
-      if (m.celOn) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
-      // `cel` e o pareamento salvo na sala. `celOn` acompanha apenas o socket.
-      // A chave fica no Durable Object para a pagina reconectar sem novo QR.
+      if (m.cel) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
       m.cel = true;
-      m.celOn = true;
       m.chat = b.chat ? 1 : 0;
       m.celK = extras.chaveCelular || "";
       out.envios.push({ para: "cel:" + id, msg: { t: "sessao", k: m.celK, id, chat: m.chat } });
@@ -231,7 +227,7 @@ export class SalaLogica {
   novoMembro(b, t) {
     return { id: b.pessoa, nome: txt(b.nome, 40), av: txt(b.av, 512), ordem: ++this.s.ordem, on: true,
       st: "entrando", pct: 0, nivel: "", plat: "", fonte: "", rtt: 0, prep: 0, alc: false, alcAte: 0,
-      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, celOn: false, chat: 0, celK: "",
+      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, chat: 0, celK: "",
       inf: b.inf ? 1 : 0 };
   }
 
@@ -245,7 +241,7 @@ export class SalaLogica {
     const m = s.membros[cx.pessoa];
     if (!m) return out;
     if (cx.papel === "cel") {
-      m.celOn = false;
+      m.cel = false;
       out.envios.push({ para: "*", msg: { t: "membro", ...this.membroPub(m) } });
       return out;
     }
