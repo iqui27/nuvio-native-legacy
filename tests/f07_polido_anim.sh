@@ -7,7 +7,7 @@ RAIZ=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$RAIZ"
 
 CC=${CC:-cc}
-TMP=$(mktemp -d)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f07-polido-anim.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 SAN=""

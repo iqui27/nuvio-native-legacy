@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 CC="${CC:-clang}"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nv-f07-anim.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 
 # 0. Contratos de codigo que o teste dinamico nao enxerga (o que o modulo CHAMA).
 fail() { echo "f07_social_anim: contrato violado: $1" >&2; exit 1; }
@@ -31,7 +32,7 @@ grep -q 'return gfx_modal_blur_obter();' <(sed -n '/^static GLuint blurFixo(/,/^
 grep -q 'gfx_modal_blur_obter' src/companionui.c            || fail "companionui: blur nao e de captura fixa"
 ! grep -qE 'plrui_kicker|plrui_dicas' src/travaui.c src/companionui.c src/pessoas.c src/grupoui.c src/amigoperfil.c || fail "kicker/barra de dicas legados"
 
-read -r -a SDLF <<< "$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)"
+read -r -a SDLF < <(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)
 build_run() { # $1 nome, resto = flags
   local nome="$1"; shift
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -g -Wall -Wextra -Werror -Wno-unused-function "$@" \

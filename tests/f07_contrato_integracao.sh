@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 CC="${CC:-clang}"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nv-f07-contrato.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 
-read -r -a SDLF <<< "$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)"
+read -r -a SDLF < <(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)
 if [ "$(uname -s)" = Darwin ]; then
   GC=(-Wl,-dead_strip -Wl,-undefined,dynamic_lookup)
 else

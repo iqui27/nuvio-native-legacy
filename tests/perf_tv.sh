@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-perf-tv.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 if [[ ! -f src/perftv.h ]]; then
   echo 'FAIL: perf-tv formatter/aggregator missing' >&2

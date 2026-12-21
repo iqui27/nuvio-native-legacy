@@ -5,7 +5,7 @@ RAIZ=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$RAIZ"
 
 CC=${CC:-cc}
-TMP=$(mktemp -d)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-diarioui.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 NUVEM_FLAG=""
@@ -71,6 +71,7 @@ typedef int SDL_Scancode;
 #define SDL_KEYDOWN         0x300
 #define SDL_MOUSEMOTION     0x400
 #define SDL_MOUSEBUTTONDOWN 0x401
+#define SDL_MOUSEBUTTONUP   0x402
 #define SDL_MOUSEWHEEL      0x403
 
 typedef struct { SDL_Scancode scancode; SDL_Keycode sym; Uint16 mod; } SDL_Keysym;
@@ -97,10 +98,9 @@ static inline void SDL_GetWindowSize(SDL_Window *w, int *pw, int *ph) {
 static inline SDL_bool SDL_webOSCursorVisibility(SDL_bool vis) { return vis; }
 #endif
 EOF
-  SDL_FLAGS="$SDL_FLAGS -isystem $TMP/shim"
 }
 
-printf '#include <GLES2/gl2.h>\n' | $CC -x c -E - >/dev/null 2>&1 || {
+printf '#include "gl_compat.h"\n' | $CC -Isrc -x c -E - >/dev/null 2>&1 || {
   mkdir -p "$TMP/shim/GLES2"
   cat > "$TMP/shim/GLES2/gl2.h" <<'EOF'
 #ifndef GLES2_GL2_H_SHIM
@@ -123,11 +123,11 @@ static inline void glTexSubImage2D(GLenum t, GLint l, GLint x, GLint y, GLsizei 
 }
 #endif
 EOF
-  case "$SDL_FLAGS" in
-    *"$TMP/shim"*) ;;
-    *) SDL_FLAGS="$SDL_FLAGS -isystem $TMP/shim" ;;
-  esac
 }
+
+if [ -d "$TMP/shim" ]; then
+  export C_INCLUDE_PATH="$TMP/shim${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
+fi
 
 SAN=""
 if [ "${SANITIZE:-0}" = "1" ]; then
