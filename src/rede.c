@@ -1,8 +1,5 @@
 #include "rede.h"
 
-// Contador thread-local de transferencias reais iniciadas neste fio (#676).
-static __thread unsigned long redeTransporteFio;
-unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
 
 #ifdef NV_ANDROID
 #include "android.h"
@@ -167,6 +164,7 @@ typedef struct {
   int lateral;
   char erroTxt[200];
   char erroBuf[256];
+  unsigned long transporteFio;   // #676: transferencias reais neste fio
 } RedeFio;
 static pthread_key_t fioChave;
 static pthread_once_t fioUma = PTHREAD_ONCE_INIT;
@@ -205,6 +203,7 @@ long *rede_teto_ptr(void) { return &redeFio()->teto; }
 #define usoHost           (redeFio()->usoHost)
 #define redeRestoRecusado (redeFio()->restoRecusado)
 #define redeLateral       (redeFio()->lateral)
+#define redeTransporteFio (redeFio()->transporteFio)
 #else
 /* Controle local da requisicao corrente. O estado nunca e compartilhado
  * entre sondagens: cada fio recebe seu teto e seu cancel token. */
@@ -217,7 +216,10 @@ static _Thread_local int redeCancelouLocal;
 static _Thread_local long redeBytesLocal;
 // 1 = este fio e leitura lateral ao video (rede_lateral, #385).
 static _Thread_local int redeLateral;
+// Contador de transferencias reais iniciadas neste fio (#676).
+static _Thread_local unsigned long redeTransporteFio;
 #endif
+unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
 RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();

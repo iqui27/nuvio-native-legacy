@@ -2119,11 +2119,48 @@ static int negConsultar(const char *url, int *fixa, long *restanteMs) {
   pthread_mutex_unlock(&negMtx);
   return r;
 }
+#if defined(NV_TPK40) || defined(NV_UM_FIO)
+// Tizen 4/5 e fibras: sem TLS de compilador (o carregador de ELF do
+// NuvioTpk40 nao aplica PT_TLS; ver o comentario de RedeFio em rede.c).
+// O mesmo estado por item vive numa struct por fio criada via pthread_key.
+typedef struct {
+  int hitLocal, hitFixa;
+  long hitRestante;
+  int redeReal;
+  unsigned long redeBase;
+} NegFio;
+static pthread_key_t negFioChave;
+static pthread_once_t negFioUma = PTHREAD_ONCE_INIT;
+static int negFioChaveValida;
+// Sem memoria: reserva PARTILHADA. Degrada so o desconto do bloqueio
+// (o item pode nao ganhar o atalho de 404/410), nunca derruba o app.
+static NegFio negFioReserva;
+static void negFioSoltar(void *p) { if (p != &negFioReserva) free(p); }
+static void negFioCriarChave(void) { negFioChaveValida = pthread_key_create(&negFioChave, negFioSoltar) == 0; }
+static NegFio *negFio(void) {
+  NegFio *f;
+  pthread_once(&negFioUma, negFioCriarChave);
+  if (!negFioChaveValida) return &negFioReserva;
+  f = (NegFio *)pthread_getspecific(negFioChave);
+  if (!f) {
+    f = (NegFio *)calloc(1, sizeof *f);
+    if (!f) return &negFioReserva;
+    if (pthread_setspecific(negFioChave, f) != 0) { free(f); return &negFioReserva; }
+  }
+  return f;
+}
+#define negHitLocal    (negFio()->hitLocal)
+#define negHitFixa     (negFio()->hitFixa)
+#define negHitRestante (negFio()->hitRestante)
+#define negRedeReal    (negFio()->redeReal)
+#define negRedeBase    (negFio()->redeBase)
+#else
 static __thread int  negHitLocal;     // 1 quando houve bloqueio local NESTE item
 static __thread int  negHitFixa;      // aderente: qualquer entrada fixa (404/410) no item
 static __thread long negHitRestante;  // ms ate o vencimento da entrada
 static __thread int  negRedeReal;     // 1 quando QUALQUER rede real aconteceu no item
 static __thread unsigned long negRedeBase;  // transporte do fio no inicio do item
+#endif
 
 #ifndef __EMSCRIPTEN__
 // Redirect de still: so enderecos publicos conhecidos, sem I/O sob a trava.
