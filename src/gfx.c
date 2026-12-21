@@ -42,7 +42,7 @@ static const char *const VID_NOMES[VID_NU] = {
 typedef struct {
   GLuint prog;
   GLint rect, tela, tex, foco, reflexo, par, raio, cor, asp, texAsp, forcarCover, veuTela, heroiVeu, borda, varre, veu, desl, fundo,
-        grad0, grad1, grad2, tempo, reg0, reg1, reg2, reg3, vaza, acento;
+        grad0, grad1, grad2, gradTintaBranca, tempo, reg0, reg1, reg2, reg3, vaza, acento;
   GLint amb, ambOn;         // uAmb/uAmbOn: so os tres modos de arte com rampa
   GLint texB, texAspB, alfaB;   // camadas do destaque (gfx_hero_camadas)
   GLint alt;     // uAlt: altura do rect em pixels do alvo (a rampa de 1 px do SDF)
@@ -1396,6 +1396,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // luz de uma superficie iluminada de cima-esquerda cairia. O deslocamento
   // lento (uTempo) e a luz passeando pelo material, ~9 s por volta; o brilho
   // de 6% no topo e o que faz a superficie ler como material e nao como tinta.
+  // Com tinta branca, as paradas ja estao no limite de luminosidade. O topo
+  // conserva a cor da arte e o relevo vem da sombra na base da pilula.
+  "uniform float uGradTintaBranca;\n"
   "vec3 grad3(float t){\n"
   "  t = clamp(t, 0.0, 1.0);\n"
   "  return t < 0.5 ? mix(uGrad0, uGrad1, t * 2.0) : mix(uGrad1, uGrad2, t * 2.0 - 1.0);\n"
@@ -1404,7 +1407,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
   "  float t = vUv.x * 0.78 + vUv.y * 0.22 + 0.10 * sin(uTempo * 0.7);\n"
-  "  vec3 c = grad3(t) + (1.0 - vUv.y) * 0.06;\n"
+  "  vec3 base = grad3(t);\n"
+  "  vec3 c = uGradTintaBranca > 0.5 ? base * (1.0 - vUv.y * 0.06)\n"
+  "                                  : base + (1.0 - vUv.y) * 0.06;\n"
   "  gl_FragColor = nv_dither(c, uCor.a * m);\n"
   "}\n",
 
@@ -2267,6 +2272,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->grad0  = glGetUniformLocation(p, "uGrad0");
   dst->grad1  = glGetUniformLocation(p, "uGrad1");
   dst->grad2  = glGetUniformLocation(p, "uGrad2");
+  dst->gradTintaBranca = m == GFX_COR_GRAD ? glGetUniformLocation(p, "uGradTintaBranca") : -1;
   dst->tempo  = glGetUniformLocation(p, "uTempo");
   dst->reg0   = glGetUniformLocation(p, "uReg0");
   dst->reg1   = glGetUniformLocation(p, "uReg1");
@@ -3907,6 +3913,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glUniform3fv(P->grad0, 1, nv_grad_viva[0]);
     glUniform3fv(P->grad1, 1, nv_grad_viva[1]);
     glUniform3fv(P->grad2, 1, nv_grad_viva[2]);
+    if (P->gradTintaBranca >= 0)
+      glUniform1f(P->gradTintaBranca, ajustes_tinta_foco() == 255 ? 1.0f : 0.0f);
     memcpy(P->gradAtual, nv_grad_viva, sizeof P->gradAtual); P->cacheIni |= PCACHE_GRAD;
   }
   if (P->tempo >= 0)  glUniform1f(P->tempo, nv_tempo_viva);
