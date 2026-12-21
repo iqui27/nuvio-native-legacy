@@ -688,7 +688,8 @@ void nv_tpk_video_faixa(int tipo, int idx, const char *lingua) {
   printf("[video] tpk faixa %s%d idioma=%s\n", tipo ? "L" : "A", idx, l[0] ? l : "-");
   f->numero = idx;
   f->ordinalMkv = tipo ? idx : -1;
-  if (strcmp(l, "und") && strcmp(l, "unknown")) snprintf(f->idioma, sizeof f->idioma, "%s", l);
+  if (strcmp(l, "und") && strcmp(l, "unknown"))
+    snprintf(f->idioma, sizeof f->idioma, "%s", ling_do_player_tizen(l));   // #1289
   if (f->idioma[0]) snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(f->idioma)));
   else snprintf(f->rotulo, sizeof f->rotulo, "%s %d", i18n(tipo ? "Legenda" : "Áudio"),
                 tipo ? nNovasL : nNovasA);

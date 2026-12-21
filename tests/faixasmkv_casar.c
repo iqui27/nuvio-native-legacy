@@ -153,7 +153,8 @@ int main(void) {
   mkv(&fx[3], 2, "A_AC3", "fr", "DD 5.1", 6);
   mkv(&fx[4], 2, "A_AC3", "de", "DD 5.1", 6);
   mkv(&fx[5], 2, "A_AC3", "it", "DD 5.1", 6);
-  tv(&a[0], 0, "eng"); tv(&a[1], 1, "fre"); tv(&a[2], 2, "der"); tv(&a[3], 3, "ita");
+  // Como video_tpk.c le: o codigo do player passa por ling_do_player_tizen.
+  tv(&a[0], 0, "eng"); tv(&a[1], 1, "fre"); tv(&a[2], 2, ling_do_player_tizen("der")); tv(&a[3], 3, "ita");
   faixasmkv_aplicar(a, 4, NULL, 0, fx, 6);
   ok(!strcmp(a[2].codec, "A_AC3") && !strcmp(a[2].idioma, "de") && !strstr(a[2].rotulo, "TV3"),
      "#1289 TV diz \"der\", arquivo \"de\": alema casa", a[2].rotulo);
