@@ -278,6 +278,7 @@ void fontefalha_addon_chave(const char *base, char *dst, unsigned n) { }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { }
 void gfx_anel_fora(GfxRect peca, float raio, float folga, float esp, float cr, float cg, float cb, float ca) { }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  if (ca == GFX_TOK_A(NV_C_GLASS_FG_38)) focoDesenhado = r;
   if (r.w == 56 && r.h == 31) trilho = r;
   if (r.w == 23 && r.h == 23) indicador = r;
 }
@@ -920,6 +921,12 @@ int main(void) {
     quadro();
     CHECA(pedido.w == NV_TELA_W - 144 && CORPO_Y + pedido.h < NV_TELA_H - 160,
           "style sheet leaves space for preview at %.2f", escala);
+    if (j == 0 && !telefoneui_ativo()) {
+      CHECA(pedido.w == 1776 && pedido.h + 64 == 410 && pedido.topoPersonalizado == 44 && pedido.semDivisor,
+            "P4b TV sheet %.1fx%.1f at %.1f", pedido.w, pedido.h + 64, pedido.topoPersonalizado);
+      CHECA(focoDesenhado.x == 132 && focoDesenhado.y == CORPO_Y + 27 && focoDesenhado.w == 410 && focoDesenhado.h == 70,
+            "P4b TV first cell %.1fx%.1f at %.1f, %.1f", focoDesenhado.w, focoDesenhado.h, focoDesenhado.x, focoDesenhado.y);
+    }
     float inicio = focoDesenhado.x;
     tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); quadro();
     CHECA(estId(foco[FX_COL_ESTILO]) == 8 && focoDesenhado.x > inicio && trilho.w == 56,

@@ -1,0 +1,3 @@
+$ wsl bash tests/f11_lote2_core.sh
+PASS: f11_lote2_core: Sense D6, mapa foco M5, iniciais 2 letras, semIlha, 48px Continuar e M5 120ms
+exit=0

@@ -1,0 +1,3 @@
+$ bash tests/f11_lote2_core.sh
+tests/f11_lote2_core.sh: line 17: pkg-config: command not found
+exit=127

@@ -1,5 +1,8 @@
 // Subtitle selector regression: model invariants retained across the #425 UI.
 #include "../src/legendasui.c"
+
+static float escalaTeste = 1.0f;
+float gfx_escala_ui(void) { return escalaTeste; }
 #include "linguas.h"
 #include "faixasmkv.h"
 #include "../src/legauto.c"
@@ -208,6 +211,14 @@ int main(void) {
          linhas[5].tipo == LR_SEGUNDA && linhas[6].tipo == LR_BUSCAR &&
          linhas[7].tipo == LR_MAIS && linhas[8].tipo == LR_ESTILO &&
          linhas[9].tipo == LR_AUDIO);
+  assert(64.0f + legendasui_altura() == 863.0f);
+  { int inicio, sal = foco;
+    escalaTeste = 1.5f;
+    foco = nLinhasV - 1;
+    assert(95.0f + luAlturaP4a(&inicio) <= NV_VTELA_H && inicio > 0 && inicio <= foco);
+    foco = sal;
+    escalaTeste = 1.0f;
+  }
   assert(mesmoGrupo(linhas[1].idioma, "pt") && mesmoGrupo(linhas[2].idioma, "en"));
   assert(linhas[1].n == 5 && linhas[2].n == 3);            // pt: 2 embutidas + 3 addons; en: 1 + 2
   // Every frame rebuilds the rows; the list is copied again only when it changed.

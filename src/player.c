@@ -776,8 +776,11 @@ static int fonteProxyEq(const char *a, const char *b) {
   qa = strchr(a ? a : "", '?');
   qb = strchr(b ? b : "", '?');
   if (!a || !b) return 0;
-  return (size_t)(qa ? qa - a : strlen(a)) == (size_t)(qb ? qb - b : strlen(b)) &&
-         !strncmp(a, b, qa ? (size_t)(qa - a) : strlen(a));
+  {
+    size_t la = qa ? (size_t)(qa - a) : strlen(a);
+    size_t lb = qb ? (size_t)(qb - b) : strlen(b);
+    return la == lb && !strncmp(a, b, la);
+  }
 }
 static int fontePrincipal(void) {
   return comVideo && fonteSessao[0] && !trailer_aberto() &&
