@@ -647,7 +647,9 @@ int main(void) {
   send_key(SDLK_RETURN);
   CHECK(!strcmp(screen, "esportes-evento") && gs_mc_fase == GS_MC_T0B && focus == 2090,
         "T0b from Agenda enters directly in Saddle with focus=2090");
-  frame_dt(138); /* ~137.5 ms: p = 0.276 */
+  frame_dt(16);
+  CHECK(focus == 2090, "T0b keeps Resumo focused while the tabs fade in");
+  frame_dt(122); /* ~137.5 ms: p = 0.276 */
   {
     GfxRect preR = gs_evento_video_rect_atual();
     send_key(SDLK_ESCAPE); /* 1st Back -> T0b-R frozen retarget! */

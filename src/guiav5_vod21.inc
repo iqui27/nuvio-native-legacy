@@ -439,7 +439,9 @@ static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
   if(vod_rows&&vod_layout&&vod_size>0){
     int p=vod_position(),r=vod_row_at(p);
     if(r>=0&&r<vod_rows&&v21_cw(&vod_layout[r])){
-      snprintf(texto,cap,"%s ou %s",i18n("Retomar"),i18n("recomeçar"));return;
+      if(ajustes_idioma()==0)snprintf(texto,cap,"%s","Retomar ou recomeçar");
+      else snprintf(texto,cap,"%s / %s",i18n("Retomar"),i18n("Recomeçar"));
+      return;
     }
   }
   snprintf(texto,cap,"%s",i18n("Ver detalhes"));
@@ -1885,8 +1887,23 @@ static void v21_catalogo_estado(const V21EstadoCat *s,float esq){
   if(nav<0&&!vod_sidebar&&!na_capsula&&(novo_v17||(focus!=s->e.acao&&!(em_busca&&focus==804))))
     focus=s->e.acao?s->e.acao:V21_ID_BUSCAR;
   if(em_busca)v21_campo_busca();
-  else if(!vod_failed&&!query[0]&&!rules.kids&&v21_tem_canais_vivo())
-    v21_tx(18,600,i18n("Só TV ao vivo"),NV_C_GLASS_FG_66,v21_x0,V21_HEROI_Y,V21_HEROI_W);
+  else if(!query[0]){
+    const char *titulo=NULL,*apoio=NULL;
+    if(vod_failed){
+      titulo=i18n("Seu catálogo está offline");
+      apoio=i18n("Os filmes e as séries reaparecem quando a conexão voltar.");
+    }else if(rules.kids){
+      titulo=i18n("Filmes e séries para crianças");
+      apoio=i18n("A pessoa adulta responsável escolhe os títulos deste perfil.");
+    }else if(v21_tem_canais_vivo()){
+      titulo=i18n("Só TV ao vivo");
+      apoio=i18n("Volte à Grade para assistir aos canais ou adicione outra fonte.");
+    }
+    if(titulo){
+      v21_tx(48,700,titulo,NV_C_TEXT_PRIMARY,v21_x0,V21_HEROI_Y,V21_HEROI_W);
+      v21_tx(21,500,apoio,NV_C_GLASS_FG_88,v21_x0,V21_HEROI_Y+74,V21_HEROI_W);
+    }
+  }
   int series=!strcmp(screen,"vod-series");
   v21_horizonte_txt(s->hz,s->conta,s->escopo,series?G5_SERIES:G5_MOVIE,1);
   {float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*(1-esq);

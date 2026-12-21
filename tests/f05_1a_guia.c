@@ -236,6 +236,16 @@ int main(void) {
   CHECK(x1 > x0 && fabs(gd_aba.x - x1) < 1e-6,
         "cabecalho usa mola 1a ordem k=25/s com no maximo um passo por quadro");
 
+  gv_zone=1;gv_pin=0;focus=-1;
+  tap(SDLK_LEFT);
+  CHECK(!gv_side_open && gv_zone==8, "G-16: esquerda nos fixados entra nos filtros");
+  tap(SDLK_RETURN);
+  CHECK(gv_zone==9, "G-17: OK em Todas as categorias abre o painel");
+  tap(SDLK_RIGHT);tap(SDLK_ESCAPE);
+  CHECK(gv_zone==8 && !gv_side_open, "G-17: Voltar restaura o disparador");
+  tap(SDLK_RETURN);tap(SDLK_RIGHT);tap(SDLK_RETURN);
+  CHECK(!strcmp(gv_grupo,GV_FAV), "G-17: OK aplica Favoritos");
+  gv_filtrar("","grade");
   /* 2. T4 (Dock & Heroi): curva B(p), inversao em 65 ms, clipe linha 4 e modo reduzido. */
   gv_go("grade"); gv_zone = 0; gv_lin = 0; gv_top = 0; gv_side_open = 0;
   gd_doca_alta = 0; gd_doca_p = 0; f05_rampa_iniciar(&gd_doca_rampa, 0.0, 0, F05_DUR_MORF_MS);

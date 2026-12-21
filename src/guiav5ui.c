@@ -2626,7 +2626,7 @@ static int gv_btn_foc(int id){
   if(!gv_is(screen))return nav>=0&&nav==id-1100;
   if(focus!=id)return 0;
   if(gv_lista())return gv_reg;
-  return gv_zone==2||gv_zone==5||gv_zone==7;
+  return gv_zone==2||gv_zone==5||gv_zone==7||gv_zone==8;
 }
 
 static void gv_label(TxtEstilo st,const char *t,float x,float y,float w,int dim){
@@ -3561,6 +3561,15 @@ static void gv_numero_confirmar(void){
   if(achou){gv_snap_force=1;gv_snapshot();}
 }
 static int gv_activate(void){
+  if(!gv_overlay()&&!gv_sports()&&(gv_zone==8||gv_zone==9)){
+    if(focus==GD_ID_TODAS){gv_zone=9;focus=GD_ID_CATEGORIA;return 1;}
+    int i=focus-(gv_zone==9?GD_ID_CATEGORIA:GD_ID_FILTRO);
+    if(i>=0&&i<3+gv_cats){
+      focus=-1;
+      gv_filtrar(gd_grupo_filtro(i),gv_cartoes()?"cartoes":"grade");
+    }
+    return 1;
+  }
   GVCh *c;
   if(!strcmp(screen,"numero")){gv_numero_confirmar();return 1;}
   /* Smart Pin: so a partir da faixa, e no canal que a faixa nomeia. */
@@ -3735,7 +3744,7 @@ static int gv_activate(void){
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
-  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(focus>=1302&&focus<=1305)||(focus>=1320&&focus<1320+gv_cats);
+  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(gv_sports()&&((focus>=1302&&focus<=1305)||(focus>=1320&&focus<1320+gv_cats)));
   if(topo){
     if(focus<1108)gv_zone=5;else if(focus<1300){gv_zone=4;gv_chipi=focus-1200;}
     else{gv_zone=3;gv_sb=focus<=1305?focus-1300:focus-1314;}
@@ -3908,7 +3917,8 @@ static void gv_ajustes_move(SDL_Keycode k){
 static void gv_point_focus(int id){
   if(gv_overlay()||gv_sports())return;
   if(id>=1100&&id<=1107)gv_zone=5;
-  else if((id>=1302&&id<=1305)||(id>=1320&&id<1320+gv_cats)){gv_zone=3;gv_sb=id<=1305?id-1300:id-1314;}
+  else if(id>=GD_ID_FILTRO&&id<=GD_ID_TODAS)gv_zone=8;
+  else if(id>=GD_ID_CATEGORIA&&id<GD_ID_CATEGORIA+3+gv_cats)gv_zone=9;
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
   else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
@@ -3922,6 +3932,34 @@ static int gv_event(SDL_Keycode k,int repeat){
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
   int back=k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE;
   if(back&&repeat)return 1;   /* repeticao nunca dispara exclusoes ou fechamentos em serie */
+  if(!gv_overlay()&&!gv_sports()&&!gv_side_open&&(gv_zone==8||gv_zone==9)){
+    if(back){
+      gv_consumir_keyup=k;
+      if(gv_zone==9){gv_zone=8;focus=GD_ID_TODAS;}
+      else{gv_zone=gv_cartoes()?6:0;focus=-1;}
+      return 1;
+    }
+    if(ok)return repeat?1:gv_activate();
+    if(gv_zone==9){
+      int i=focus-GD_ID_CATEGORIA,n=3+gv_cats,c=GD_COL_CATEGORIAS;
+      if(i<0||i>=n)i=0;
+      if(k==SDLK_LEFT&&i%c)i--;
+      if(k==SDLK_RIGHT&&i%c<c-1&&i+1<n)i++;
+      if(k==SDLK_UP&&i>=c)i-=c;
+      if(k==SDLK_DOWN&&(i/c+1)*c<n)i=i+c<n?i+c:n-1;
+      focus=GD_ID_CATEGORIA+i;return 1;
+    }
+    if(k==SDLK_LEFT){
+      if(focus==GD_ID_TODAS&&gd_filtros_visiveis)focus=GD_ID_FILTRO+gd_filtros_visiveis-1;
+      else if(focus>GD_ID_FILTRO&&focus!=GD_ID_TODAS)focus--;
+      else gv_side_enter();
+    }else if(k==SDLK_RIGHT){
+      if(focus==GD_ID_TODAS){gv_zone=1;gv_pin=0;focus=-1;}
+      else if(++focus>=GD_ID_FILTRO+gd_filtros_visiveis)focus=GD_ID_TODAS;
+    }else if(k==SDLK_UP){gv_zone=5;focus=1104;}
+    else if(k==SDLK_DOWN){gv_zone=1;focus=-1;}
+    if(k!=SDLK_DOWN)return 1;
+  }
   if(!strcmp(screen,"ajustes")&&gv_arrow(k)){gv_ajustes_move(k);return 1;}
   if(gv_side_open){
     if(k==SDLK_RIGHT||back){
@@ -4086,7 +4124,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     else if(gv_zone==5&&focus>=1104)focus=1100+(gv_cartoes()?1:0);
     else if(gv_zone==3){int s2=gv_sb-1;while(s2>=0&&!gv_sb_tem(s2))s2--;if(s2>=0)gv_sb=s2;}
-    if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
+    if(gv_zone==1&&gv_pin>=gv_npins){gv_zone=8;focus=GD_ID_TODAS;}
     return 1;}
   if(k==SDLK_DOWN){
     /* Sair das pílulas limpa o foco: com 1104 retido, o OK na Grade ou num
@@ -4099,12 +4137,13 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     else if(gv_zone==0){if(gv_lin+1<gv_match)gv_mover_linha(1);}
     else if(gv_zone==3){int s2=gv_sb+1;while(s2<GV_SB_N&&!gv_sb_tem(s2))s2++;if(s2<GV_SB_N)gv_sb=s2;}
-    if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
+    if(gv_zone==1&&gv_pin>=gv_npins){gv_zone=8;focus=GD_ID_TODAS;}
     return 1;}
   if(k==SDLK_LEFT){
     if(gv_zone==0){if(!gv_tempo_passo(-1))gv_side_enter();}
     else if(gv_zone==1&&gv_pin>0)gv_pin--;
-    else if(gv_zone==2||(gv_zone==1&&gv_pin==0)||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
+    else if(gv_zone==1&&gv_pin==0){gv_zone=8;focus=GD_ID_TODAS;}
+    else if(gv_zone==2||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
     else if(gv_zone==5&&focus>1100&&focus!=1104)focus--;
     return 1;}
   if(k==SDLK_RIGHT){

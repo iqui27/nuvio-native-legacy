@@ -264,11 +264,6 @@ static int pos_nome(const char *nome){
   for(int p=de;p<vod_size;p++){G5Item *it=vod_item(vod_order[p]);if(it&&!strcmp(it->name,nome))return p;}
   fprintf(stderr,"[shot] sem «%s»\n",nome);assert(0);return -1;
 }
-static int pos_rua(void){
-  int de=vod_rows&&v21_cw(&vod_layout[0])?vod_layout[0].count:0;
-  for(int p=de;p<vod_size;p++){G5Item *it=vod_item(vod_order[p]);if(it&&strstr(it->name,"Rua sem Saída"))return p;}
-  fprintf(stderr,"[shot] sem Rua sem Saída\n");assert(0);return -1;
-}
 static void serie_abrir(void){
   /* A pagina anterior (V-06) deixa o inventario com os episodios: volta ao catalogo. */
   leave_episodes_shot();
@@ -292,6 +287,8 @@ static void base(const char *tela,int foco){
   nav=-1;vod_sidebar=0;gv_side=0;gv_side_v=0;gv_side_t=0;v21_lado_a=0;v21_x0=V21_M;catalog_group[0]=0;query[0]=0;
   memset(vod_focus_ids,0,sizeof vod_focus_ids);memset(vod_focus,0,sizeof vod_focus);
   vod_scroll=vod_scroll_v=0;
+  /* Cada piloto parte de um catálogo independente, sem restaurar a identidade do anterior. */
+  v21_foco_id.ok=0;
   go(tela);vod_filter();
   for(int r=0;r<vod_rows;r++){vod_layout[r].scroll=0;vod_layout[r].velocity=0;}
   focus=foco;vod_return_focus=foco;vod_hero=foco>=VOD_ITEM?foco-VOD_ITEM:0;
@@ -702,13 +699,8 @@ int main(int argc,char **argv){
     {const char *esperado[3]={"Perdido em Marte 4K","Fallout 4K","O Grande Truque"};
      for(int i=0;i<3;i++){G5Item *it=vod_item(vod_order[i]);assert(it&&!strcmp(it->name,esperado[i]));}}
     {G5Item *d=vod_item(vod_order[vod_layout[1].start]);assert(d&&!strcmp(d->group,"FILMES: Drama")&&vod_layout[1].count==17);}
-    focus=VOD_ITEM;vod_return_focus=VOD_ITEM;vod_hero=0;
-    for(int f=0;f<90;f++){
-      focus=VOD_ITEM;vod_return_focus=VOD_ITEM;vod_hero=0;
-      if(f==89)gd_caps.pulso0=SDL_GetTicks();
-      quadro();if(f==89)salvar(dir,spec_de(&V10));SDL_GL_SwapWindow(w);SDL_Delay(8);
-    }
-    assert(vod_hero==0&&nav<0);
+    captura(w,dir,spec_de(&V10));
+    assert(focus==VOD_ITEM&&vod_hero==0&&nav<0);
   }
   int ordem_v13=0;
   if(tem(&V13)||tem(&V14)||tem(&V15)||tem(&V16)||tem(&V17)||tem(&V18)){leave_episodes_shot();progresso_limpar();
@@ -717,26 +709,27 @@ int main(int argc,char **argv){
     /* V-14: a categoria ativa («Suspense») esta a caminho (start(7) em voo);
      * o catalogo fica na tela e o horizonte diz «· carregando». */
     base("vod-filmes",VOD_ITEM);
-    int rua_pos=pos_rua();
+    int rua_pos=pos_nome("Rua sem Saída 4K");
     focus=VOD_ITEM+rua_pos;vod_return_focus=focus;vod_hero=rua_pos;
     int r=vod_row_at(rua_pos);atomic_store(&busy,1);operation=7;snprintf(vod_request_id,sizeof vod_request_id,"%s",vod_layout[r].id);
     captura(w,dir,spec_de(&V14));
-    assert(v21_com_titulos()&&nav<0);
+    assert(v21_com_titulos()&&!v21_carregando()&&nav<0);
+    assert(focus==VOD_ITEM+rua_pos&&vod_hero==rua_pos&&atomic_load(&busy)&&operation==7);
     atomic_store(&busy,0);operation=0;vod_request_id[0]=0;
   }
   if(tem(&V16)){
     /* V-16: a recarga falhou com o catalogo na tela; aviso com «Tentar
      * novamente» (810) acima da capsula, foco no poster. */
     base("vod-filmes",VOD_ITEM);
-    int rua_pos=pos_rua();
+    int rua_pos=pos_nome("Rua sem Saída 4K");
     focus=VOD_ITEM+rua_pos;vod_return_focus=focus;vod_hero=rua_pos;vod_failed=1;
     captura(w,dir,spec_de(&V16));
-    assert(v21_aviso_recarga()&&focus==VOD_ITEM+2);
+    assert(v21_aviso_recarga()&&focus==VOD_ITEM+rua_pos);
     /* dHvSJ: ↑ do poster vai direto a «Tentar novamente»; ↓ volta ao poster. */
     vod_navigate(SDLK_UP);assert(focus==810);
-    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+2);
+    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+rua_pos);
     focus=V21_ID_FILMES;vod_navigate(SDLK_UP);assert(focus==810);
-    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+2);
+    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+rua_pos);
     vod_failed=0;
   }
   if(tem(&V15)||tem(&V18)){
@@ -752,7 +745,9 @@ int main(int argc,char **argv){
     }
     if(tem(&V18)){
       cena_rua();count=0;
+      int anteriores=gv_total_n;gv_total_n=24;
       captura(w,dir,spec_de(&V18));
+      gv_total_n=anteriores;
       assert(vod_size==0&&focus==V21_ID_ADD_FONTE);
       count=n;
     }
@@ -760,7 +755,7 @@ int main(int argc,char **argv){
   if(tem(&V17)){
     /* V-17: a busca nao achou nada; «Limpar» (815) em foco limpa a busca. */
     cena_rua();
-    snprintf(query,sizeof query,"%s","xyzzy");go("vod-busca");focus=VOD_ITEM+2;
+    snprintf(query,sizeof query,"%s","Viagem a Saturno");go("vod-busca");focus=VOD_ITEM+2;
     captura(w,dir,spec_de(&V17));
     assert(vod_size==0&&focus==V21_ID_LIMPAR);
     activate(focus);assert(!query[0]);

@@ -81,7 +81,7 @@ static const Fx FX[]={
   {"c107","CNN Brasil HD",2,0,107,{"CNN Prime Time","Jornal da CNN","CNN Noite"}},
   {"c108","Record HD",4,0,108,{"Jornal da Record","Reality ao vivo","Câmera Record"}},
 };
-static const char *CATS[]={"Sports","News","Movies","Kids","Free-to-air"};
+static const char *CATS[]={"Esportes","Notícias","Filmes","Infantil","TV Aberta"};
 static int CAT_N[]={6,4,5,3,6};
 static int fx_n;
 static char fx_ids[24][16],fx_nomes[24][40];
@@ -198,28 +198,42 @@ int main(int argc,char **argv){
   if(quer("eg21Y")){base("grade");captura(w,dir,"eg21Y");}
   if(quer("hRnRR")){base("grade");gd_doca_alta=1;gd_doca_p=1;captura(w,dir,"hRnRR");}
   if(quer("zlvdD")){base("grade");gv_tempo_passo(1);captura(w,dir,"zlvdD");}
-  if(quer("v9dWog")){base("grade");abre("opcoes",5100);captura(w,dir,"v9dWog");}
-  if(quer("vcOsl")){base("grade");abre("canal-opcoes",1923);abre("vincular-epg",5141);captura(w,dir,"vcOsl");}
+  if(quer("lyYfb")){base("grade");abre("canal-opcoes",1923);abre("vincular-epg",5141);captura(w,dir,"lyYfb");}
   if(quer("M6EJSG")){
     for(int k=0;k<3;k++)guia_registrar_reproducao("c106");
     base("grade");gv_zone=7;focus=1410;captura(w,dir,"M6EJSG");
     guia_sugestao_fixar_dispensar("c106");
   }
-  if(quer("JWJ5Q")){base("grade");snprintf(gv_numero,sizeof gv_numero,"102");gv_go("numero");gv_folha_t=1;
+  if(quer("e74x4")){base("grade");snprintf(gv_numero,sizeof gv_numero,"102");gv_go("numero");gv_folha_t=1;
     /* A prancha mostra 65% do tempo restante: o inicio acompanha cada quadro. */
-    for(int f=0;f<90;f++){gv_numero_desde=SDL_GetTicks()-(Uint32)(GD_IRCANAL_MS*.35f);quadro();if(f==89)salvar(dir,"JWJ5Q");SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    for(int f=0;f<90;f++){gv_numero_desde=SDL_GetTicks()-(Uint32)(GD_IRCANAL_MS*.35f);quadro();if(f==89)salvar(dir,"e74x4");SDL_GL_SwapWindow(w);SDL_Delay(8);}
     gv_numero_desde=0;gv_voltar();}
-  if(quer("q6vwLw")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");gd_achou_q[0]=1;captura(w,dir,"q6vwLw");}
+  if(quer("FEjoL")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");gd_achou_q[0]=1;captura(w,dir,"FEjoL");}
   if(quer("JCjLM")){
     ltvF[0].deCache=1;ltvF[0].saude=LTV_SAUDE_FORA;
     ltvF[0].atualizada=(long long)(shot_agora-83*60);   /* grade salva as 20:10 */
     base("grade");gv_zone=7;focus=1710;captura(w,dir,"JCjLM");
     ltvF[0].deCache=0;ltvF[0].saude=LTV_SAUDE_OK;ltvF[0].atualizada=(long long)(shot_agora-240);
   }
-  if(quer("jOl99")){base("grade");gv_side_enter();gv_sb=6;captura(w,dir,"jOl99");}
+  if(quer("IhD6J")){
+    base("grade");
+    int i=0;while(i<gv_cats&&strcmp(gv_cat[i],"Esportes"))i++;
+    assert(i<gv_cats);
+    gv_point_focus(GD_ID_FILTRO+3+i);focus=GD_ID_FILTRO+3+i;gv_activate();
+    gv_zone=8;focus=GD_ID_FILTRO+3+i;
+    captura(w,dir,"IhD6J");
+    assert(!strcmp(gv_grupo,"Esportes")&&i+3<gd_filtros_visiveis&&gv_match>0);
+  }
+  if(quer("bYHiZ")){
+    base("grade");gv_zone=1;gv_pin=0;
+    gv_event(SDLK_LEFT,0);gv_event(SDLK_RETURN,0);gv_event(SDLK_DOWN,0);
+    captura(w,dir,"bYHiZ");
+    assert(gv_zone==9&&focus==GD_ID_CATEGORIA+5);
+    gv_event(SDLK_ESCAPE,0);assert(gv_zone==8&&focus==GD_ID_TODAS);
+  }
   if(quer("wA7Od")){base("cartoes");gv_zone=6;gd_cart_lado=0;gv_card=2;captura(w,dir,"wA7Od");}
-  if(quer("z4DxSp")){base("grade");abre("canal-opcoes",1923);captura(w,dir,"z4DxSp");}
-  if(quer("J9EphP")){semear(1,1);base("grade");abre("epg-saude",1970);captura(w,dir,"J9EphP");semear(1,0);}
+  if(quer("R5FjPw")){base("grade");abre("canal-opcoes",1923);captura(w,dir,"R5FjPw");}
+  if(quer("jUcSv")){semear(1,1);base("grade");abre("epg-saude",1970);captura(w,dir,"jUcSv");semear(1,0);}
   if(quer("p2ekqc")){
     /* Carregando: lista pronta e grade ainda sem programas; o EPG da fonte baixando. */
     semear(0,0);
@@ -232,7 +246,7 @@ int main(int argc,char **argv){
    * inventado (o da prancha); o endereco e o QR sao o do servidor LAN. */
   if(quer("tE06T")||quer("R5DUV")||quer("zMOzB")||quer("IWbMr")||quer("DEMJa")){
     static const struct{const char *spec;int modo,foco,vencido,revisar;}ED[]={
-      {"tE06T",GV_ED_ENVIADO,2942,0,0},{"R5DUV",GV_ED_QR_AVISO,2942,0,0},
+      {"tE06T",GV_ED_ENVIADO,GV_ED_ID_QR,0,0},{"R5DUV",GV_ED_QR_AVISO,2942,0,0},
       {"zMOzB",GV_ED_QR,2942,0,0},{"IWbMr",GV_ED_QR_AVISO,2942,1,0},{"DEMJa",GV_ED_QR,2940,0,1}};
     for(unsigned k=0;k<sizeof ED/sizeof*ED;k++){
       if(!quer(ED[k].spec))continue;
@@ -240,6 +254,8 @@ int main(int argc,char **argv){
       gv_edremoto_sessao(1);
       snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s","Marina");
       gv_ed_modo=ED[k].modo;gv_ed_envio_ms=SDL_GetTicks();gv_ed_seq++;
+      gv_ed_convite_ativo=ED[k].modo==GV_ED_ENVIADO;
+      gv_ed_convite_seq=gv_ed_seq;
       gv_go("edremoto-tv");focus=ED[k].foco;gv_folha_t=1;gv_veu_raw=1;
       if(ED[k].revisar){
         char code[16]="",lote[512];time_t exp=0;int usado=0;
@@ -252,7 +268,8 @@ int main(int argc,char **argv){
       for(int f=0;f<90;f++){
         if(ED[k].modo==GV_ED_ENVIADO)gv_ed_envio_ms=SDL_GetTicks()-(Uint32)(GV_ED_ENVIO_MS*(1-380.0f/584.0f));
         quadro();if(f==89)salvar(dir,ED[k].spec);SDL_GL_SwapWindow(w);SDL_Delay(8);}
-      assert(!strcmp(screen,"edremoto-tv")&&focus==ED[k].foco);
+      assert(!strcmp(screen,"edremoto-tv")&&focus==ED[k].foco&&gv_ilha_nome(screen));
+      assert(gd_ed_tipo()==(ED[k].revisar?GV_ED_REVISAR:ED[k].modo));
       if(ED[k].revisar){edremoto_descartar();assert(edremoto_pendentes()==0);}
       gv_voltar();assert(strcmp(screen,"edremoto-tv"));
     }
@@ -266,6 +283,7 @@ int main(int argc,char **argv){
     for(int caso=0;caso<2;caso++){
       base("grade");gv_edremoto_sessao(1);snprintf(gv_ed_nome,sizeof gv_ed_nome,"%s","Marina");
       gv_ed_modo=GV_ED_ENVIADO;gv_ed_envio_ms=SDL_GetTicks();gv_ed_seq++;
+      gv_ed_convite_ativo=1;gv_ed_convite_seq=gv_ed_seq;
       gv_go("edremoto-tv");focus=GV_ED_ID_QR;gv_folha_t=1;gv_veu_raw=1;
       for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);}
       assert(gd_ed_mostrado==GV_ED_ENVIADO&&fabsf(gd_ed_h-329)<.5f);
@@ -290,7 +308,7 @@ int main(int argc,char **argv){
   }
   /* Lote 6 · G-04 (jI4gr): Opcoes do Guia com a dock escondida, foco no chip
    * «Favoritos» e «Ao vivo» selecionado. */
-  if(quer("jI4gr")){base("grade");abre("opcoes",5101);captura(w,dir,"jI4gr");}
+  if(quer("jI4gr")){base("grade");abre("opcoes",5100);captura(w,dir,"jI4gr");assert(focus==5100);}
   /* VM6 (A698H) e VM16 (OJeZm), quadro a quadro, contra o contrato jKYPb na
    * tolerancia de 07/12 (tempo ±33 ms, alfa ±0,05, posicao ±2 px).
    * VM6: a dock sai em 180 ms ease-in (.4,0,1,1) com y +24 e volta em 320 ms

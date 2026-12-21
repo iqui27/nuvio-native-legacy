@@ -20,6 +20,11 @@
 #define GD_ID_LINHA 100000
 #define GD_ID_CARTAO 200000
 #define GD_ID_TILE 300000
+#define GD_ID_FILTRO 400000
+#define GD_ID_TODAS (GD_ID_FILTRO+GV_NCAT+3)
+#define GD_ID_CATEGORIA 500000
+#define GD_COL_CATEGORIAS 5
+#define GD_LIN_CATEGORIAS 10
 #define GD_TOPO_BAIXA 451.0f
 #define GD_TOPO_FAIXA 456.0f
 #define GD_TOPO_ALTA 147.0f
@@ -528,6 +533,7 @@ static GfxRect gd_doca(void){
   float x=GV_X+GD_LADO_DX*gv_side,w=GV_W-GD_LADO_DX*gv_side;
   float top;
   if(gd_vazio())top=gd_vazio_topo();
+  else if(gv_zone==9)top=GD_TOPO_ALTA;
   else if(gv_cartoes())top=GD_TOPO_CARTOES;
   else{
     double b=f05_B((double)gd_doca_p);
@@ -663,42 +669,50 @@ static void gd_controles(GfxRect d){
 }
 /* Filtros da grade e favoritos. A linha segue G-01: os filtros ficam visíveis
  * antes da régua, enquanto os canais fixados continuam acessíveis à direita. */
+static const char *gd_grupo_filtro(int i){
+  return i==0?"":i==1?GV_FAV:i==2?GV_RECENT:gv_cat[i-3];
+}
+static void gd_nome_filtro(int i,char *s,size_t n){
+  const char *nome=i==0?i18n("Todos"):i==1?i18n("Favoritos"):i==2?i18n("Recentes"):gv_cat[i-3];
+  int total=i==0?gv_total_n:i==1?gv_favs:i==2?gv_recent_n:gv_cat_n[i-3];
+  snprintf(s,n,"%s  %d",nome,total);
+}
+static int gd_filtros_visiveis;
+static void gd_categorias(GfxRect d){
+  int n=3+gv_cats,cols=GD_COL_CATEGORIAS;
+  int linha=(focus-GD_ID_CATEGORIA)/cols;
+  int de=linha<GD_LIN_CATEGORIAS?0:(linha-GD_LIN_CATEGORIAS+1)*cols;
+  float w=(d.w-2*GD_PAD-12*(cols-1))/cols;
+  char rot[128];snprintf(rot,sizeof rot,"%s  %d",i18n("Todas as categorias"),n);
+  gd_tx(GD_BODYL,rot,NV_C_EO_TEXT,d.x+GD_PAD,d.y+82,d.w-2*GD_PAD);
+  for(int j=0;j<cols*GD_LIN_CATEGORIAS&&j+de<n;j++){
+    int i=j+de,id=GD_ID_CATEGORIA+i;
+    GfxRect r={d.x+GD_PAD+(j%cols)*(w+12),d.y+142+(j/cols)*68,w,60};
+    int f=focus==id&&!gv_overlay();
+    if(f)gd_papel_foco(r,NV_R_TILE,1);
+    else gd_cor(r,NV_R_TILE,ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP,1);
+    gd_nome_filtro(i,rot,sizeof rot);
+    gd_tx(GD_BODYL,rot,f?gd_tinta_foco():NV_C_EO_TEXT,r.x+16,r.y+16,w-32);
+    gd_alvo(id,r.x,r.y,w,r.h);
+  }
+}
 static void gd_favoritos(GfxRect d){
   float y=d.y+77,x=d.x+GD_PAD;
-  /* Cluster da direita com largura reservada: TODOS os discos fixados ficam
-   * visiveis (passo 60) e o atalho «Todas N» fecha a linha. As pilulas de
-   * filtro ocupam o que sobra a esquerda e cedem antes de cobrir os pins. */
   char total[48];snprintf(total,sizeof total,"%s %d",i18n("Todas"),gv_total_n);
-  float tw=24+gd_larg(GD_BODYL,total)+24;
-  float cx=d.x+d.w-GD_PAD-tw-16-gv_npins*60.0f;
-  float lim=cx-16;
-  struct{int id;const char *icone;const char *nome;const char *grupo;int n;} base[]={{
-    1302,NULL,"Todos","",gv_total_n},{1303,NULL,"Favoritos",GV_FAV,gv_favs},
-    {1304,NULL,"Recentes",GV_RECENT,gv_recent_n},{1305,NULL,"Rever (guia)","",0}};
-  for(size_t i=0;i<sizeof base/sizeof base[0];i++){
-    if(base[i].id==1305&&!gv_past())continue;
-    char rot[96];
-    if(base[i].n>0)snprintf(rot,sizeof rot,"%s %d",i18n(base[i].nome),base[i].n);
-    else snprintf(rot,sizeof rot,"%s",i18n(base[i].nome));
-    float w=gd_pilula_w(base[i].icone,rot,48);
-    if(x+w>lim)break;
-    int sel=(base[i].grupo[0]&& !strcmp(gv_grupo,base[i].grupo)) ||
-      (!base[i].grupo[0]&&((base[i].id==1302&&!gv_grupo[0])||(base[i].id==1305&&gv_past())));
-    gd_pilula(base[i].id,base[i].icone,rot,x,y,48,sel);
-    if(focus==base[i].id&&gv_zone==3&&!gv_side_open&&!gv_overlay()&&!gd_doca_opcoes_sem_input())
-      plrui_pilula_foco(gv_foco_folha((GfxRect){x,y,w,48}),1);
-    x+=w+12;
+  float largura=48+gd_larg(GD_BODYL,total);
+  float lim=d.x+d.w-GD_PAD-60*gv_npins-largura-16;
+  char rot[128];const char *todas=i18n("Todas as categorias");
+  float tw=gd_pilula_w(NULL,todas,48);
+  gd_filtros_visiveis=0;
+  for(int i=0;i<3+gv_cats;i++){
+    gd_nome_filtro(i,rot,sizeof rot);
+    float w=gd_pilula_w(NULL,rot,48);
+    if(x+w+tw+24>lim)break;
+    gd_pilula(GD_ID_FILTRO+i,NULL,rot,x,y,48,!strcmp(gv_grupo,gd_grupo_filtro(i)));
+    x+=w+12;gd_filtros_visiveis++;
   }
-  for(int i=0;i<gv_cats&&x<lim;i++){
-    char rot[96];snprintf(rot,sizeof rot,"%s %d",gv_cat[i],gv_cat_n[i]);
-    float w=gd_pilula_w(gv_cat_icone(gv_cat[i]),rot,48);
-    if(x+w>lim)break;
-    gd_pilula(1320+i,gv_cat_icone(gv_cat[i]),rot,x,y,48,!strcmp(gv_grupo,gv_cat[i]));
-    if(focus==1320+i&&gv_zone==3&&!gv_side_open&&!gv_overlay()&&!gd_doca_opcoes_sem_input())
-      plrui_pilula_foco(gv_foco_folha((GfxRect){x,y,w,48}),1);
-    x+=w+12;
-  }
-  cx=d.x+d.w-GD_PAD-tw-16-gv_npins*60.0f;
+  gd_pilula(GD_ID_TODAS,NULL,todas,x,y,48,0);
+  float cx=lim;
   for(int i=0;i<gv_npins;i++){
     GVCh *c=&gv_pins[i];char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
     int f=gv_zone==1&&gv_pin==i&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
@@ -709,13 +723,12 @@ static void gd_favoritos(GfxRect d){
     else{char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,f?gd_tinta_foco():NV_C_GLASS_TINTA,cx+(48-gd_larg(GD_BODYL,ini))*.5f,y+10,40);}
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1400+i,0);cx+=60;
   }
-  /* «Todas N»: atalho da biblioteca lateral — alvo de ponteiro e anel de foco,
-   * o mesmo stop que o controle alcanca depois do ultimo pin (id 1406). */
-  GfxRect t={d.x+d.w-GD_PAD-tw,y+4,tw,40};
+  /* O ultimo alvo da fileira abre a biblioteca lateral. */
+  GfxRect t={cx+16,y+4,largura,40};
   int ft=gv_zone==1&&gv_pin==gv_npins&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
   if(ft)plrui_pilula_foco(gv_foco_folha(t),1);
   unsigned ink=ft?gd_tinta_foco():NV_C_EO_TEXT;
-  float txw=gd_tx(GD_BODYL,total,ink,t.x+12,t.y+7,tw-40);
+  float txw=gd_tx(GD_BODYL,total,ink,t.x+12,t.y+7,largura-40);
   gd_icone("aj_chevron-right",t.x+12+txw+8,t.y+11,18,ft?ink:NV_C_GLASS_FG_88);
   ponteiro_alvo(t.x,t.y,t.w,t.h,point_focus,point_activate,1406,0);
 }
@@ -1169,6 +1182,7 @@ static void gd_pagina(int folha_fechando){
   gd_controles(d);
   gv_reg=reg;
   if(gd_vazio())gd_vazio_desenhar(d);
+  else if(gv_zone==9)gd_categorias(d);
   else{
     gd_favoritos(d);
     if(gv_cartoes())gd_cartoes(d);
