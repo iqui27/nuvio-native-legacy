@@ -545,6 +545,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     diff = subprocess.run(
         ["git", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, *HEX_EXCLUDED_PATHSPECS],
         text=True,
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
