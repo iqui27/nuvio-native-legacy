@@ -1,55 +1,182 @@
-# Fluxo 05 · inventário de capturas
+# Fluxo 05 · Comparação de capturas
 
-## Estado da validação
+**Veredito visual pendente.** A revisão encontrou diferenças nos 69 pares de 1920 × 1080. Há 69 referências e 67 imagens distintas do app por caminho. As duas referências de revisão D-08 usam o mesmo estado nativo, assim como D-04 com QR e D-04c. D-08b é apenas o identificador local da segunda referência. A coluna de foco descreve a pose comparada, sem certificar todos os controles internos.
 
-Os contratos de comportamento e motion do Fluxo 05 passam no WSL2 `Nuvio-UI`.
-As capturas abaixo foram geradas pelo harness headless com resolução 1920×1080 e assets locais do kit visual quando aplicável.
+Foram considerados os frames de tela vigentes em `JVCsq` e `qvkex`, incluindo os pilotos de Companion. Variantes obsoletas, camadas de vídeo, véus e quatro quadros da sequência VM1–3 ficam fora da contagem estática. G-12, V-02, V-04 e V-19 a V-21 não têm referência estática vigente identificada nesses dois conjuntos. Os identificadores antigos dos testes não substituem a prancha atual.
 
-## Live TV, Guia, Esportes e Match Center
+## Evidência
 
-A rodada principal contém 38 PNGs em `f05-onda2-shots`. As 44 referências correspondentes foram exportadas em `f05-reference-states/final`, com SHA-256 em `f05-reference-states/final/SHA256SUMS.txt`.
+O primeiro arquivo é o ID do Pencil e o segundo é a captura nativa, ambos com extensão `.png`. Para G e Companion use `fluxo05_lote1_shot/vidro`, para V use `fluxo05_lote6_shot/vidro` (V-01S usa `solido`). Os demais vêm de `f05_shot_all`. As referências e imagens do kit ficam fora do Git. As três medidas são diferenças absolutas médias de RGB, escala 0 a 255, em faixas de 360 px de altura. Incluem arte, texto, relógio e fundo, sem máscaras ou limite de aprovação. Os hashes registram esta execução e podem mudar com relógio, sessão QR e dados.
 
-- Guia e Doca: `G-01`, `G-02`, `G-04`, `G-04-solido`, `G-07`, `G-08`, `G-10`, `G-11`, `G-14`, `G-15`
-- Live Player e estados relacionados: `D-05`, `D-06`, `D-07`, `E-04`
-- Multiview, DVR e Companion: `M-01`, `M-02`, `M-03`, `M-06`, `D-01`, `D-01-confirm`, `D-02`, `D-04a`, `D-04c`
-- Esportes e Match Center: `E-01`, `E-02`, `E-03`, `E-04`, `E-05`, `C-01`, `C-03`, `C-06`, `C-08`
-- VOD inicial: `V-01`, `V-05`, `V-06`, `V-10`, `V-13`, `V-17`
-- Reduced motion: `F05-REDUZIDO`
+|Estado|Pencil|App|Foco ou pose|Topo|Meio|Base|Diferença observada|
+|---|---|---|---|---:|---:|---:|---|
+|G-01|`eg21Y`|`eg21Y`|Programa atual|10.3|17.7|9.2|Logos e horários da grade|
+|G-02|`hRnRR`|`hRnRR`|Programa atual, dock alta|17.1|13.1|9.7|Densidade de linhas e logos|
+|G-03|`zlvdD`|`zlvdD`|Próximo programa|10.9|18.2|9.3|Metadados do hero e largura do programa|
+|G-04|`jI4gr`|`jI4gr`|Ao vivo|9.2|6.9|3.8|Tamanho e espaçamento dos filtros|
+|G-05|`lyYfb`|`lyYfb`|Primeira sugestão|13.5|10.9|3.0|Menos candidatos EPG e folha mais curta|
+|G-06|`M6EJSG`|`M6EJSG`|Fixar|10.4|17.1|9.0|Texto da sugestão e canais|
+|G-07|`e74x4`|`e74x4`|Dígitos 102|11.3|20.4|9.5|Logo e destaque na grade|
+|G-08|`FEjoL`|`FEjoL`|Busca sport|8.1|8.0|2.9|Resultados e altura da folha|
+|G-09|`twyDP`|`twyDP`|Lista M3U|4.6|3.0|11.2|Apoio e posição da ação|
+|G-10|`p2ekqc`|`p2ekqc`|Carregamento|11.3|16.1|6.3|Altura dos esqueletos|
+|G-11|`JCjLM`|`JCjLM`|Tentar novamente|10.4|17.7|9.0|Mensagem e dados do cache|
+|G-13|`wA7Od`|`wA7Od`|Esportes|10.5|16.2|15.0|Miniaturas substituídas por iniciais|
+|G-14|`R5FjPw`|`R5FjPw`|Vincular canal|17.6|6.2|2.3|Lista de ações e altura|
+|G-15|`jUcSv`|`jUcSv`|Recarregar EPG|9.9|4.5|2.3|Dados e rótulos das fontes|
+|G-16|`IhD6J`|`IhD6J`|Esportes|10.7|18.6|9.6|Hero do canal filtrado e ordem das categorias|
+|G-17|`bYHiZ`|`bYHiZ`|Animes, posição 15|14.5|21.5|12.3|Sem miniaturas de canais, ordem e contagens por categoria diferentes|
+|M-01|`yAiwd`|`M-01`|Principal|14.7|17.6|6.6|Nomes e EPG|
+|M-02|`AiYeE`|`M-02`|Segundo quadro|14.1|12.7|11.3|Nomes e EPG|
+|M-03|`yRNV4`|`M-03`|Áudio no terceiro quadro|16.3|20.5|23.8|Nomes dos canais|
+|M-04|`CIqcA`|`M-04`|Limite da TV|11.0|9.3|4.1|Texto do limite e fundo do quadro bloqueado|
+|M-05|`H8xG2V`|`M-05`|Vaga 4|16.3|14.9|14.4|Legenda e material da vaga|
+|M-06|`I52rG`|`M-06`|Tornar principal|21.5|7.1|2.0|Ações e cabeçalho do quadro|
+|D-01|`JyyG9`|`D-01`|Apagar primeira gravação|17.9|19.1|11.6|Dados de disco e conteúdo da lista|
+|D-02|`GKUMP`|`D-02`|Voltar ao guia|15.8|11.7|10.2|Altura da folha e fundo|
+|D-03|`pft92`|`D-03`|Voltar|15.5|11.7|10.2|Aviso e composição do fundo|
+|D-04|`z9n0Ir`|`zMOzB`|Novo código|20.2|17.9|6.1|QR dinâmico, piloto D-04c também usado abaixo|
+|D-05|`GB1bq`|`D-05`|Retomar|8.4|5.3|9.4|Cor do foco, relógio e tipografia do título|
+|D-06|`K5fgf`|`D-06`|Pausar|8.4|5.3|9.0|Cor do foco e mensagem USB|
+|D-07|`YxTRE`|`D-07`|Retomar episódio|10.7|7.8|11.5|Copy, dimensões e progresso da oferta|
+|D-08|`p2NnpX`|`DEMJa`|Aplicar alterações|13.8|7.1|6.1|Mesma captura de DEMJa, foco e texto da versão antiga diferem|
+|E-01|`dOd93`|`E-01`|Assistir ao vivo|20.2|41.4|44.0|Imagem de estádio, liga, agenda e cartões|
+|E-02|`lisqj`|`E-02`|FA Cup|16.2|53.9|7.2|Cor do foco, ligas e prévia|
+|E-03|`wzUDl`|`E-03`|Primeira liga|18.9|17.4|15.2|Ordem das ligas e linhas de ajustes|
+|E-04|`b1omps`|`E-04`|Ficar neste canal|11.8|6.1|7.7|Escudos, texto e contador|
+|E-05|`hsbSC`|`E-05`|Jogos|12.8|40.9|16.8|Partida, horários e prévia|
+|E-06|`OmCo9`|`E-06`|Chave|12.4|38.0|16.8|Rodadas e quantidade de jogos|
+|E-07|`iDDIj`|`E-07`|Tabela|13.5|37.8|17.5|Clubes e prévia, classificação carregada|
+|E-08|`VMxv6`|`E-08`|OSD recolhido|8.3|6.1|7.7|Cápsula e enquadramento|
+|C-01|`p1QxA`|`C-01`|Assistir|31.5|64.0|17.1|Vídeo substituído por estádio, ações extras e painel|
+|C-02|`o4oFv5`|`C-02`|Resumo pela agenda|29.9|60.9|16.1|Histórico da partida, painel e prévia|
+|C-03|`QEfKv`|`C-03`|Recolher em Estatísticas|29.3|63.2|17.2|Métricas, contraste das barras e prévia|
+|C-04|`TZl5s`|`C-04`|Tabela|30.1|60.7|16.1|Classificação e escudos|
+|C-05|`MIpYt`|`C-05`|Transmissão|30.1|60.4|16.1|Canais disponíveis e ações|
+|C-06|`BISxv`|`C-06`|Lembrar|28.9|42.9|10.0|Times e dados de pré-jogo|
+|C-07|`aenyj`|`C-07`|Detalhes|31.7|64.7|17.2|Resultado e times diferentes|
+|C-08|`ZimJT`|`C-08`|Primeiro canal|31.4|43.8|1.9|Canais e prévia|
+|V-01|`KxNf8`|`KxNf8`|Rua sem Saída|5.9|4.1|3.2|Metadados e título do horizonte|
+|V-03|`iDjFj`|`iDjFj`|Filmes na lateral|8.3|4.9|3.1|Lista de categorias e tratamento da cena|
+|V-05|`YkOLX`|`YkOLX`|Cartão bloqueado|8.5|4.2|3.5|Legenda e indicação de bloqueio|
+|V-06|`gEhQj`|`gEhQj`|Episódio 3|5.6|4.4|1.1|Progresso e metadados da série|
+|V-07|`zr0a4`|`zr0a4`|Temporada 2|6.1|4.0|1.2|Texto de apoio e spinner|
+|V-08|`sbApo`|`sbApo`|Tentar novamente|6.1|4.1|2.3|Texto de apoio e ícone|
+|V-09|`L1HqcW`|`L1HqcW`|Temporada 2|6.1|4.3|1.8|Texto de apoio|
+|V-10|`tJ3Bl`|`tJ3Bl`|Primeiro cartão|5.6|4.0|5.1|Barras em acento do perfil|
+|V-11|`N7WE0R`|`N7WE0R`|Filmes na lateral|11.1|7.4|4.3|Desfoque e categorias Kids|
+|V-12|`x5L0u5`|`x5L0u5`|Buscar|12.2|1.9|1.0|Foco em acento e texto de apoio|
+|V-13|`eVFHV`|`eVFHV`|Buscar|3.5|6.4|9.4|Largura dos esqueletos e cor de foco|
+|V-14|`CcjhF`|`CcjhF`|Rua sem Saída|5.9|23.3|20.1|Atualizando com catálogo, metadados diferentes|
+|V-15|`n7qvL3`|`n7qvL3`|Tentar novamente|12.0|2.1|1.5|Origem da fonte e texto de apoio|
+|V-16|`kirNR`|`kirNR`|Rua sem Saída|5.9|5.9|3.2|Aviso de recarga e metadados|
+|V-17|`kkPRY`|`kkPRY`|Limpar busca|6.1|1.6|1.3|Largura do campo e mensagem|
+|V-18|`CTm1e`|`CTm1e`|Adicionar fonte|11.6|2.1|1.8|Nome real da fonte e apoio|
+|D-04a|`tE06T`|`tE06T`|Usar QR|8.5|2.5|2.3|Identidade e fundo|
+|D-04b|`R5DUV`|`R5DUV`|Novo código|13.2|6.8|2.3|Código gerado e URL local|
+|D-04c|`zMOzB`|`zMOzB`|Novo código|13.8|5.0|2.3|Código gerado e URL local|
+|D-04d|`IWbMr`|`IWbMr`|Novo código|14.2|8.3|2.3|Opacidade do QR vencido|
+|D-08b|`DEMJa`|`DEMJa`|Aplicar alterações|8.3|2.4|2.3|Piloto D-08, fundo e descrição do lote|
+|V-01S|`kiGo9`|`kiGo9`|Rua sem Saída|5.8|4.4|3.2|Material Sólido, metadados e margem|
+|V-10b|`R2eFub`|`R2eFub`|Rua sem Saída|5.9|4.1|3.5|Progresso e espaçamento|
 
-## Pilotos VOD adicionais
+## Movimento e testes
 
-O harness `tests/fluxo05_lote6_shot.c` gerou capturas adicionais em Vidro e Sólido.
+A suíte principal terminou com 48 PNGs e conferência SHA-256. `f05_1a_guia`, `f05_1b_liveplayer`, `f05_1c_mv_dvr`, `f05_1d_esportes_match`, `f05_1e_vod` (145 casos), `f05_mov` (45 contratos e 23 helpers) e `fluxo05_motion_contract` passaram no WSL2 com SDL e Mesa. A abertura C-02 pela agenda mantém Resumo por 65 quadros. O teste esportivo verifica reversão T0b e continuidade geométrica ao voltar.
 
-- `V-01`: `KxNf8`, `kiGo9`
-- `V-03`: `iDjFj`
-- `V-06`: `gEhQj`, `xSDLc`
-- `V-10`: `tJ3Bl`, `vPYjk`
-- `V-10b`: `R2eFub`
-- `V-11`: `N7WE0R`, `R9qxoe`
-- `V-12`: `x5L0u5`, `A8jTY`
-- `V-14`: `CcjhF`
-- `V-15`: `n7qvL3`
-- `V-16`: `kirNR`
-- `V-17`: `kkPRY`
-- `V-18`: `CTm1e`
+|Ensaio|Vidro normal|Sólido normal|Vidro reduzido|Sólido reduzido|
+|---|---:|---:|---:|---:|
+|VMTAB, VM1–5, 7–9 e 11|303|304|291|289|
+|VM6 e VM16|128|138|117|128|
 
-Os estados de erro e atualização preservam `Rua sem Saída` como herói, conforme a prancha. `V-10` usa a dica `Retomar ou recomeçar`.
+Nenhuma amostra desses ensaios ficou fora das tolerâncias do harness. VM11 mediu 58 e 106 px na trilha de 194 px. VM12 também exercitou Usar QR e timeout de 20 s. VM10, VM13 e VM15 têm registros de quadros normais, sem aprovação visual de todas as curvas. Os números medem o renderer local, sem comprovar equivalência temporal com os quadros do Pencil ou desempenho de TV física.
 
-## Gates executados
+## Reprodução em Linux
 
-- `f05_mov`: 45/45 contratos OK
-- `f05_1a_guia`: failures=0
-- `f05_1b_liveplayer`: passou
-- `f05_1c_mv_dvr`: 0 failures
-- `f05_1d_esportes_match`: passou integralmente
-- `f05_1e_vod`: PASS=145 FAIL=0
-- `tests/fluxo05_motion_contract.sh`: passou
-- `git diff --check`: passou
+Execute na raiz do checkout com scripts LF. Use diretórios novos para cada execução. O diretório pai do checkout deve conter `componentes2.lib-assets-2` e `images/f05/logos` para as artes locais. O harness principal mantém arte sintética quando o kit não está disponível.
 
-## Matriz e limite da declaração de paridade
+```bash
+bash tests/f05_shot_all.sh "$PWD/out/main"
+NUVIO_SHOT_VM6=1 NUVIO_SHOT_VM12=1 bash tests/fluxo05_lote1_shot.sh "$PWD/out/guia" "$PWD/../componentes2.lib-assets-2/tcl-ep2.jpg"
+NUVIO_SHOT_VM10=1 NUVIO_SHOT_VM13=1 NUVIO_SHOT_VM15=1 bash tests/fluxo05_lote6_shot.sh "$PWD/out/vod" "$PWD/.."
+for red in 0 1; do
+  NUVIO_SHOT_REDUZIDO=$red NUVIO_SHOT_VMTAB=1 bash tests/fluxo05_lote6_shot.sh "$PWD/out/vmtab-$red" "$PWD/.."
+  NUVIO_SHOT_REDUZIDO=$red NUVIO_SHOT_SO=VM NUVIO_SHOT_VM6=1 NUVIO_SHOT_VM12=1 bash tests/fluxo05_lote1_shot.sh "$PWD/out/guia-$red" "$PWD/../componentes2.lib-assets-2/tcl-ep2.jpg"
+done
+```
 
-O inventário de referência exportado inclui G-01 a G-17, M-01 a M-06, D-01 a D-08, E-01 a E-08 e C-01 a C-08, excluindo variantes marcadas como obsoletas na prancha. O app ainda tem capturas confirmadas para a rodada principal e para os pilotos VOD adicionais listados acima.
+<details><summary>SHA-256 por estado, na ordem Pencil e app</summary>
 
-Os PNGs de referência da prancha e os PNGs do app ainda não formam um conjunto completo um-para-um para todos os estados exportados. As lacunas atuais incluem G-05, G-09, G-17, D-03, D-08, E-08 e estados adicionais de `qvkex`. Foram adicionadas capturas para G-03, G-06, G-08, G-10, G-11, G-13, G-16, M-04, M-05, C-02, C-04, C-05, C-07, E-06 e E-07.
+```text
+G-01 eg21Y 40801fe2f3c0552529ade987e280b8aded9a2f63cc26602b1e8bed47d7475784 5d02c63d1c67bbb8d160cc822c533a1743dd38dfb52fe67e5e8848d4d2ca6228
+G-02 hRnRR 8deed6e94c339f2678141ee756df662c974b5480dccc0ff9701b51b3e9171d31 64179dec885cc13f9211c654419b25d28160a02ea511ade288eee1b25be70f75
+G-03 zlvdD 42a5f26fc0c72e68ef133cbdbbe829470abbec46895bcae3079cb6596e301bd0 e6c1ef8d2c1a1b2679cefab28cc61c82f0e8a954bd7bc51b67ff3fa8b6825ff3
+G-04 jI4gr a32dfafb14f4bd5410f42b0431f798dbdf7c8211db48bd0ae940b6158dfd8f53 80f62fc95c77fae3b426490c42ac150742b7f8d22e881105e40208234ce16c91
+G-05 lyYfb 847ff21c8770e31969bf84b93615965c732927b3123c28f4e950c1ea8845a7fe 6af66a3c4bfca43da6a277e6688db48f5553f981eeeb33c5ac34e7b7a8a060f5
+G-06 M6EJSG e65d8b47dc3517853322bea20d9e821388bcd5cad9f7b4aeefb242e3d4644f48 e4a1b827ff6d50b979d9b3b2c42e5f6596368b453f0f4895d327d69fde7ea4cd
+G-07 e74x4 94fe5ef2f2872d006e0f749528fe0a71e951132fa7700311ae00d4f8d1bc2aa1 ecc6405da27def5da76d6528ad1a777a2643e8ad1197dcaaf0ed18887de695ee
+G-08 FEjoL 59012b94ed4afb95479a4bc6e2fcf569acc4f91d582b0d280afe65e6223387c3 1c04d6ab4e93ecd80d7b9bc1e326855406bd009fcc3fb80a5b4fa0d8bc0cd959
+G-09 twyDP fedaa8971a4cac189781518fdfa9cbe6c4e86ceb889ae2724d25476e52b1fe3a 561dde58869fe6dc2edd1dd5f3c07f7e3ca09bdef3134d1f04f3f0628c2cad49
+G-10 p2ekqc de8cd50f2fe94b12e5e4d5811823bc709d890bf3ac364d71b5fe857ef62c16a8 fe558770eeb905fad2ba5f12776bdff439a9cb415e60e37fc1856b8aa36b0269
+G-11 JCjLM bbe999f43ff657a5fd900947de19a558a0ed9830a3c9f5790bcbe0abfe5d09dd cf1d2005b2c939659b5b93f7b6793d7b2fb82629f1f3c8a29160c5e481e91020
+G-13 wA7Od 6c2aa421af0b9e61732a72f4e03c7b5cdeb8016e2acee328fb85aea973edfb7f f39875c84ca735fc833a4b68a93de7a3673002b2fd30cc611b2aba1134ea6e57
+G-14 R5FjPw 5bed01c9e905bb55e34643f449fe92e4f2cb1785c2ba812b132691df22e80659 c73193dae8687ec290782e121a97a782b04bdbe6f1a8d3df6f75e14afbccd473
+G-15 jUcSv 3ec31eba8cd11a0e7fed857fdf6ec8fe3fa7b9a6b17ccaf46e43fba1acb437f2 7cafc29bd981762c116e4630625fa637b16a390a8264541b09ce0539af37d524
+G-16 IhD6J 2ca5dccce6ac4b0a364f97807ac22ecd1dde935ea734c812eecef84492c3c116 b173082cbbb9b9eb84ccf3e789a7e690095ac30a3cc4e616a66d863079bd2b5f
+G-17 bYHiZ 71c2af1b87ddbc730c41a6f3ca7c3e539bc6ea7717d5f219ba790e8a0e9c2f66 5f94580c40dfa0fd7df6a0cfe1719ca782479510d8138323adda7945cf3b29a9
+M-01 yAiwd 831bc90e9f72e052cabeecf484631f879ac1d1d3fb06527790a054740dc10354 e8a3cfae8fe08a6a240af8c44c322dc495f1dc98b45c56a7a4f54945ae5f585e
+M-02 AiYeE fc819806d0a8b22b6ee3515ac4a52f9686418dce02fa78ca47482c2ee1844cb9 049e5b877fcccc70e8b86c1bccac920bdc2ab9bca7a578bc33c75f6ee9277237
+M-03 yRNV4 fda86363d20ef7aa7f81e4f7611f5aea700c66175eb65246d84288fdef86a828 39b2ee40eff3188f2ccb7dfb1519b7ab91935b77e2af4d1d1cec591aa63ff43b
+M-04 CIqcA faaa6d587820ab31a629a7fc612674cdcd6c9acd150fd54d58a83c4f005fe9e8 3d2091a6007a0e65ff2d0e1ed7aa09f952a0b50678cdceba1ee95790d270079a
+M-05 H8xG2V 90cd7242f0d30b0a5168b6d238c26020a904b1852e8a9978c5807db87083592b b69762459be9bc69b9a614bc5481e63486d4d244f621cacdb012fb3260f09b2f
+M-06 I52rG b74c54736659165b726b820ea96b4e9f20e30e2bc703e80133fb6bb7785deb43 ca66d32e824f9b49897b6c3e016ad336b31460dc17c8cb1104f38868e192b250
+D-01 JyyG9 c5f684ec8b5003a25587afa4931909e6ad0d06c99a2b1939c7570dbe521c8dfb 57ac868aa3d81cc2e9317d3712397ca8e1cb9e198637848da17430e347a455f2
+D-02 GKUMP f5188239c0c5a7a9d4aeebf35e1b2e7fecbcca61df5db001e6c9a126bf6074de 0d85179ff9a3921222a16e8f401ebfd60c54dc8545d0016c5c7ea223e14f4c3b
+D-03 pft92 983685db0ac631fe6b3c7d26bc7f69e15278e53e05309faab9eebfac7a5dc894 226e0f36e93bf01ae8f21cb49ea873db2acf7930c1b454b59ffb96cee9024180
+D-04 z9n0Ir 171f4470a6c18d12761d992da1cabcbccff83ef99ed5d7f4d1d46ff93dcb0c21 5f60dc19378631a5cd1b25aff183ffdc362cbffca09ace6ec880d3ae49cef021
+D-05 GB1bq 9207bcb2c492fbebf74137c5e3e044dcbfe371c0d7ca05fe94cf53af21ea112e f1476ca9ac8b0f5a501fe5529a89beab128042569a05fddffeea2054d02c864d
+D-06 K5fgf 5aef98fc8c4a0466fcfc54a9c7d67ca2abcbd4a2108a4382e77133d95b029119 e68b5e832c260d62be5833b38c3ae9fb3e5df4cf8573fdb23c061a4878e945fa
+D-07 YxTRE 2c26e2e44645d916e043b9eb7db2c31cdd07fbd26c5acfe8f602b2295da4eb4a 5b847ac6e1b91b8f4668153ee1dc3204d9d00c7697fbf676331a3348863dbe9f
+D-08 p2NnpX 18531c0a4404c76bf3608bb80cbe65a8b7eac79ab3f2bc846bd4a67ceaabd722 d66945abfa9fc85155f5707024aef4bf78f1d3bf2c79b1db4872c5c6587f8c07
+E-01 dOd93 b14fdc0e1bb4ebb6621e705f3eb56d624ccc578709622ddcea62adad89331f4e 562a50dd76bc62e228020379f5447e63ef01b1a229866e740dcfd162d0c4b363
+E-02 lisqj 0989085c460e171f6ff572f2fda1cadd4fe17724e77de0649acdf83d9669b968 378b2f6f00f5226f588605b7f2a558309ae8911ffff91f87b9448eb6a8d8a403
+E-03 wzUDl caf843d4dfb467a1753fa562e65d8ddb5a3e71695aab50356742969bde73d6a6 280826eb50fde442790ddfc52d337b15763ba17a897a327ac9226709928ee488
+E-04 b1omps 84a73b82c019698ffb465ebcd3216f9a4956a7f013c1a9ed63d168e03e0a4f3f db5ec1fd92282ff1daa33db36535afc83c3269137bb283738ce85aa55febe14e
+E-05 hsbSC d1b9b6a6b1e50a8901d6710f00a48ca9359ed4757a8255041241023fa7a4d629 0b5f75e48f3de400f1ba8ed11455f84ce86b5e8fac4cb2b7769c70632c10f46f
+E-06 OmCo9 9b3798edc74e45b039d79c5d5316bee173a2413c7c388ba51d9576b28140ce4b 9007c7fd13cbdea255ecd352581c6e594aa3cc57fa3bf1f706e16489c19d641b
+E-07 iDDIj 5d03c8e0e3f6f34c549a99f01c5effcf19f8f2515d85999d22293d0f65668bc1 16c7789633ee40f31706ef89904a4e120b258b8045a41427d0f36ac4b950d2f4
+E-08 VMxv6 02fceab5ca5ed795edd19b5258042740038d345bc04726722c5aa844a3fd2ffd 26c01f0ff615dc5de6e166e5ef321bc9282c5b3bf3f20181e861ee0ce097c85a
+C-01 p1QxA 978d82dfdcb4ef6cdce094c06d2919df5abf3ee83d10b0ac3af159967421c74b 17a4bd22c49b41fea3ddbca21efeffbb6c7948a262c3f9728d0891e781fb290f
+C-02 o4oFv5 798076eb9c9ea7f5c680a16a401ef6102863e5efab98899ff72ffa810d3cb364 f000e79b7aaf07526872b2e47c0396843afbacf6f8d751b60b80ac6a0e0ef715
+C-03 QEfKv 119e13212544d3a5731aed008b3d5d8dba23009e70734e66f1b5cb5973b3ee93 390674bc74ca238c0f16861e8163c91d29fa0ed400d43813d64ed7744a462cd0
+C-04 TZl5s bc07adba1dd048db1f5c3219e595675bf4de1828673f5162954e8bb15ef187c2 064ea89bb1e5b3ccbef95452c323cad412b8b1f031e79f49badf1414b3d6fc72
+C-05 MIpYt a11d46b215cf6a5baaf934a8458035e8f151b71006f13570d19e8918b84da7c4 c174443af854e7e4f353edccbab48efaac28480d6273f93d2bc5620b99b42045
+C-06 BISxv a4a487aa9486b0c4f274b7b87d3f546e9c9d09a74351f953dbbd8ae99d3a099d 784467a99e0bcb402c0e97ae1e4bc30b3f7b45d69f35aec8319355afd9bd403f
+C-07 aenyj a2c02cfffea1b8738bbbcea71912722b4f0c8d2905573d1d7cbf135d09071f0a 450499f48eb05afe003d5fc3df3be6c9e4876dfc2cc13a474547ce5509fac9d0
+C-08 ZimJT 1a310194083fc4bf0b9bb89a40d27b8528163d5af4ceed3698566a8929ca7049 ba0aca82c295bb17fecc4da4699685b0d908ae64fc7c5fff7010398a42576a91
+V-01 KxNf8 6f95c9b92b439a46a3a5ba8bf3b1ca4f032f43d85c3276edfce002f99fe3fedb ab40448e1f27476a5d475e7a155011d2251bcf96194718e87885bd36e579724f
+V-03 iDjFj 48f951965010e4d145e3cc3b02a714fec205b146883212183673195323f48d9a 5e32df2f17964b807aedd8cebfb3e146c6c9a3c0c31c74ee2e6180908510d419
+V-05 YkOLX 0ac8602444a81a1fb748bcda2064a202c4a35072ea223ff5fd099fd58be6b20c b8800ddf61e638840ddfc4efd1f0501901ad186f502809b50605803a7047f4bd
+V-06 gEhQj 0d8459a889d7c0c929b1f63d1bfa73a851b22632e384794c39c1ac94351bb6d7 2fd68ae8f83f62b2781f31ef6640880c6e4e1e82fa071355408197197ab64af7
+V-07 zr0a4 3bd10f2c14889a402fc06e09606e4d1c51d10d0042e11670566c150f0d337c76 08d911968d6c5edf50a4069190e160b60cf032f0f575a2ff4aa111874e575bda
+V-08 sbApo 7e94f7a39bf7c973bf2bc9e8d9f9fedf665e747e5895159c620091d3d8df4f43 3ea8592ccc72bc55411bdf8691b2a442fa38b4cdab80bf41a88b277c3771c392
+V-09 L1HqcW a6245453c2e2da97722f444dc59b8af6adfe2e1d9a03a8bda6b075fad9ca9bd1 71a712e0451986a19002f767713a75b47b0a0fb581c9dd58cd4ddf393bc1ea44
+V-10 tJ3Bl a08fd4741f9090c9c29f433bbc4ce0c917a4df1fa6880019a2c5af16dae47d0c 0425b7bc1914d40664242eb2b0bc428aa9d7f10bafc4d585066a0116d2c52637
+V-11 N7WE0R ad0e624ef7af67832a17f22093803ab50a68f37021454ad89d7d39209dfa611c ec35699e939f805d12953b069ebde189bccbd62d29464b26a524313efa2f98c8
+V-12 x5L0u5 f9e69ea872269e03bfecff03eef96e2ded4f62a15d5ee5034c32cb009f04d957 872c6e0012f1a2baf3ab6c0c8f832df5c11498a9bb8bea46b13a46a51657064c
+V-13 eVFHV 5fe57b41cd321e6cfcd3081484d4a0cf782b2ba82d4ebea8ca3caea4633cf993 6f61ccb076d054144855f1217d8a4fef5cde05e202dd71c03e37f574d0d2e5e1
+V-14 CcjhF 232030986d151ac9fa34e75206d73c49af1828834f48906041170c0b07d245d5 9e11a2e3893ab0dc1f21f6db7e7280fae76408bda877e74cece5848d98b3e1ab
+V-15 n7qvL3 eb3b0905c69f313e3c6220b17f99a882163263103a681ca1d3ff9700b88de0d3 0e2d73ca0caa705878c77da2dc482c61caf9d7854bd8127532b47ce930c175c8
+V-16 kirNR d6f8062be783c5b5db6bc84e6a1b9399a87c9967801d8fe93088fb518ade2b54 4cf93f6d680811022c5ff26708473d8f3c2d4a144faad19cfcd57201323d3ff9
+V-17 kkPRY 2d23f28071ccf5c7da1c1647eb43ab561a88e24bdda51f77fc8795abb21acc1f 8805a3c8ea22624fd88a04393ff59780171b073f7fcdc14334782a413dbcc59e
+V-18 CTm1e 0dd6f756b5e670bc6245b0a81960f71a7d38462a2c8a4fa0cce2f1c9b2762d16 be524b28423a1e61db3c91a125913c82cb00790f6cd8727a5a26302f830d59e1
+D-04a tE06T 4475f1b58001adfa4afe6deb968bf9f8dac000e8e4fdb50f99e567915eb032e8 0f008ebb75095d83d0db3008c4cf2a6b5997a35c2c877b1d83fb5c5b4735a8d3
+D-04b R5DUV 636c3e6eec49810f7fdf3ace436079e6b7a02d065e618c91bc58fd384745b78a bb626275e9e3c6922bd960afefde0faa2563cb0eb629df026655b78cdc6836a6
+D-04c zMOzB 1a6ee54cf6bcbd28188acf99845cab1ec1fba15b3a402deba230b1d7b6087bd2 5f60dc19378631a5cd1b25aff183ffdc362cbffca09ace6ec880d3ae49cef021
+D-04d IWbMr 9aabd7219e966dedb4dd677a0c85fccdd89016a7d5c021ab0eb6336dc8fce0fd a2fc7bbd4609168faf3554d7be6120edae13c250b207f3e656d68eace6697e11
+D-08b DEMJa 773f0ac23f5a30d4d7fd594b0dfefd3759c651f442facbd44c31377612938b26 d66945abfa9fc85155f5707024aef4bf78f1d3bf2c79b1db4872c5c6587f8c07
+V-01S kiGo9 7067f76b28bdc5523e0fc1b014ec55051fa665a6fb77e0afd2cf953ae6954c43 b7c26073e4ae9223ff6e7cb16846b0f16a62a24c3eb25f512a696a7524cc89ff
+V-10b R2eFub 4dbfe1803e1f5a1a677b5fcd872048f396f0d4370693c75cf50ec02b8f09e72b 721b6c48e0897cf121f14a1ab98afaff9a7421081e19e95088c0c6b2dd88347a
+```
 
-A validação visual completa precisa de um relatório pareado por estado com foco, pose, motion, dimensões, textos, assets e SHA-256 dos dois lados. Os testes headless comprovam contratos e comportamento, mas não substituem esse relatório.
+</details>

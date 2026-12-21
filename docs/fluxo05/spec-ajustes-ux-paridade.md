@@ -15,6 +15,14 @@
 - Match Center preserva T0, T0b, T0b-R e T0b-Exit durante abertura, reversão e saída. A reversão congela a geometria corrente.
 - Controles visuais mantêm área mínima de 56 px e a faixa de dicas permanece fora do conteúdo principal.
 
+## Guia e catálogo
+
+- G-16 mantém os filtros na dock. Esquerda no primeiro canal fixado alcança Todas as categorias. O último atalho após os fixados continua abrindo a biblioteca lateral.
+- G-17 mostra Todos, Favoritos e as categorias da fonte em cinco colunas. Recentes permanece na faixa. A última linha incompleta aceita a seta para baixo e limita o foco à última opção válida. Voltar restaura o botão que abriu a grade.
+- A entrada pela agenda em C-02 conserva o foco em Resumo enquanto os controles ainda estão aparecendo.
+- V-12, V-15 e V-18 distinguem perfil infantil, falha de conexão e ausência de catálogo. A mensagem de TV ao vivo só aparece quando há canais confirmados.
+- V-14 conserva o título durante a atualização. Em V-16 o retorno da tentativa de recarga aponta para o mesmo filme, independentemente da posição no catálogo.
+
 ## Matriz de prova
 
 | Área | Prova automatizada | Prova visual restante |
@@ -27,6 +35,6 @@
 
 ## Evidência e limite de conclusão
 
-Cada comparação de paridade deve registrar `specId`, estado, foco, PNG da prancha, PNG do app e hash dos arquivos. Uma captura final isolada não aprova motion. O veredito `PARIDADE_PENCIL OK` permanece pendente até existirem PNGs pareados de `JVCsq` e `qvkex`, incluindo pelo menos um estado reduced motion e uma reversão.
+Cada comparação de paridade deve registrar `specId`, estado, foco, PNG da prancha, PNG do app e hash dos arquivos. Uma captura final isolada não aprova motion. A [comparação de 69 pares](paridade-capturas-final.md) registra diferenças visuais por estado. A aprovação ainda exige resolver as divergências, comparar as sequências reduzidas e conferir as reversões com a prancha.
 
 A prova local de C depende de `cc`, SDL2 e `pkg-config`. O runner Python de gates depende do módulo `resource`, disponível em ambientes Unix. Falhas por ausência dessas ferramentas devem ser classificadas como bloqueio de ambiente, separadas de regressões.
