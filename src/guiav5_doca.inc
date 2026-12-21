@@ -678,6 +678,26 @@ static void gd_nome_filtro(int i,char *s,size_t n){
   snprintf(s,n,"%s  %d",nome,total);
 }
 static int gd_filtros_visiveis;
+static void gd_amostra_categoria(int indice,float x,float y){
+  for(int j=0;j<3;j++){
+    const char *nome=NULL,*logo=NULL;
+    if(indice==1){
+      if(j>=gv_npins)break;
+      nome=gv_pins[j].nome;logo=gv_pins[j].logo;
+    }else{
+      if(j>=gv_cat_n[indice-2])break;
+      int canal=(int)gv_cat_amostra[indice-2][j]-1;
+      if(canal<0||!guia_canal_campos(canal,NULL,&nome,&logo,NULL,NULL))continue;
+    }
+    GfxRect disco={x+21*j,y,28,28};
+    gd_cor(disco,14,NV_C_GLASS_SOLID,1);
+    if(logo&&*logo)guia_logo_desenhar(logo,nome,disco,24,24,1,1);
+    else if(nome&&*nome){
+      char ini[8];gv_iniciais(nome,ini,sizeof ini);
+      gd_tx(GD_CAP,ini,NV_C_GLASS_FG,disco.x+(28-gd_larg(GD_CAP,ini))*.5f,y+(28-gd_caixa(GD_CAP))*.5f,28);
+    }
+  }
+}
 static void gd_categorias(GfxRect d){
   /* Recentes é um filtro da faixa, não uma categoria da grade expandida. */
   int n=2+gv_cats,cols=GD_COL_CATEGORIAS;
@@ -687,6 +707,9 @@ static void gd_categorias(GfxRect d){
   float w=(d.w-2*GD_PAD-12*(cols-1))/cols;
   char rot[128];snprintf(rot,sizeof rot,"%s  %d",i18n("Todas as categorias"),n);
   gd_tx(GD_BODYL,rot,NV_C_EO_TEXT,d.x+GD_PAD,d.y+82,d.w-2*GD_PAD);
+  float dica=gd_larg(GD_BODYL,rot)+20;
+  if(dica<d.w-2*GD_PAD)gd_tx(GD_BODY,i18n("OK seleciona  ·  Voltar fecha"),NV_C_GLASS_FG_66,
+                             d.x+GD_PAD+dica,d.y+84,d.w-2*GD_PAD-dica);
   if(de+cols*GD_LIN_CATEGORIAS<n)
     gd_icone("aj_chevron-down",d.x+d.w*.5f-10,d.y+d.h-44,20,NV_C_GLASS_FG_88);
   for(int j=0;j<cols*GD_LIN_CATEGORIAS&&j+de<n;j++){
@@ -695,8 +718,14 @@ static void gd_categorias(GfxRect d){
     int f=focus==id&&!gv_overlay();
     if(f)gd_papel_foco(r,NV_R_TILE,1);
     else gd_cor(r,NV_R_TILE,ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP,1);
-    gd_nome_filtro(i<2?i:i+1,rot,sizeof rot);
-    gd_tx(GD_BODYL,rot,f?NV_C_FOCUS_ROW_INK:NV_C_EO_TEXT,r.x+16,r.y+16,w-32);
+    const char *nome=i==0?i18n("Todos"):i==1?i18n("Favoritos"):gv_cat[i-2];
+    int total=i==0?gv_total_n:i==1?gv_favs:gv_cat_n[i-2];
+    snprintf(rot,sizeof rot,"%d",total);
+    float direita=r.x+w-16-gd_larg(GD_BODY,rot);
+    unsigned tinta=f?NV_C_FOCUS_ROW_INK:NV_C_EO_TEXT;
+    gd_tx(GD_BODY,rot,tinta,direita,r.y+18,w-32);
+    if(i&&direita-r.x>220){direita-=80;gd_amostra_categoria(i,direita,r.y+16);}
+    gd_tx(GD_BODYL,nome,tinta,r.x+16,r.y+16,direita-r.x-24);
     gd_alvo(id,r.x,r.y,w,r.h);
   }
 }

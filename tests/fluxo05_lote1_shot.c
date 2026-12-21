@@ -80,6 +80,7 @@ static const Fx FX[]={
   {"c106","SporTV HD",1,0,106,{"Seleção SporTV","Redação SporTV","Troca de Passes"}},
   {"c107","CNN Brasil HD",2,0,107,{"CNN Prime Time","Jornal da CNN","CNN Noite"}},
   {"c108","Record HD",4,0,108,{"Jornal da Record","Reality ao vivo","Câmera Record"}},
+  {"c109","ESPN",1,0,109,{"NBA · Lakers vs Warriors","SportsCenter","UFC ao vivo"}},
 };
 static const char *CATS[]={"Filmes","Esportes","Notícias","Infantil","TV Aberta"};
 static int CAT_N[]={5,6,4,3,6};
@@ -112,7 +113,7 @@ static void semear(int com_epg,int tres_fontes){
   if(!catIni)catIni=calloc(52,sizeof*catIni);
   if(!catN)catN=calloc(52,sizeof*catN);
   assert(cats&&canais&&catIni&&catN);
-  /* 24 canais: os 8 da prancha e 16 de enchimento, nas 5 categorias. */
+  /* 24 canais: os 9 da prancha e 15 de enchimento, nas 5 categorias. */
   int porCat[5]={0};fx_n=0;
   for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)porCat[FX[k].cat]++;
   for(int k=(int)(sizeof FX/sizeof*FX);k<24;k++){
@@ -122,6 +123,10 @@ static void semear(int com_epg,int tres_fontes){
   int ordem[24];int m=0;
   for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)ordem[m++]=(int)k;
   for(int k=m;k<24;k++)ordem[k]=-1-k;
+  static const char *marcas[]={"../images/f05/logos/hbo-tv-white.png",
+    "../componentes2.lib-assets-2/sky-sports-mark.png",
+    "../componentes2.lib-assets-2/icons8-bbc-cropped.png",
+    "../componentes2.lib-assets-2/tnt-sports-mark.png"};
   nCanais=24;
   for(int i=0;i<24;i++){
     GCanal *c=&canais[i];*c=(GCanal){0};
@@ -133,6 +138,10 @@ static void semear(int com_epg,int tres_fontes){
       snprintf(fx_ids[i],sizeof fx_ids[i],"c%d",101+i);snprintf(fx_nomes[i],sizeof fx_nomes[i],"Channel %d HD",101+i);
       c->cat=c2;c->numero=101+i;}
     c->id=fx_ids[i];c->nome=fx_nomes[i];c->base="fixture";c->tipo="channel";c->logo=c->desc="";c->epg=-1;c->fonte=0;
+    if(i<(int)(sizeof marcas/sizeof *marcas)){
+      FILE *arquivo=fopen(marcas[i],"rb");
+      if(arquivo){fclose(arquivo);c->logo=marcas[i];}
+    }
   }
   for(int i=0;i<nCats;i++){cats[i]=(GCat){CATS[i],0,i};}
   /* catIni/catN: canais agrupados por categoria na ordem do guia. */
@@ -244,6 +253,12 @@ int main(int argc,char **argv){
     captura(w,dir,"bYHiZ");
     assert(gv_zone==9&&focus==GD_ID_CATEGORIA+14&&gv_cats==50);
     assert(!strcmp(gv_cat[12],"Animes"));
+    for(int j=0;j<3;j++){
+      int idx=(int)gv_cat_amostra[12][j]-1;
+      assert(idx>=0&&idx<nCanais&&!strcmp(canais[idx].nome,fx_nomes[idx]));
+      assert(!strncmp(canais[idx].nome,"Animes ",7));
+      if(j)assert(gv_cat_amostra[12][j]>gv_cat_amostra[12][j-1]);
+    }
     for(int j=0;j<10;j++)gv_event(SDLK_DOWN,0);
     assert(focus==GD_ID_CATEGORIA+51);
     gv_event(SDLK_ESCAPE,0);assert(gv_zone==8&&focus==GD_ID_TODAS);

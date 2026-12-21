@@ -2233,6 +2233,8 @@ static GVCh gv_pins[6]; static int gv_npins;
 #define GV_NCAT 30000                  /* same bound as the guide inventory */
 #define GV_CAT_WIN 8                   /* rows that fit in the sidebar */
 static char gv_cat[GV_NCAT][64]; static int gv_cat_n[GV_NCAT];
+/* Até três canais por categoria, na ordem da fonte. Índice + 1 reserva zero. */
+static uint16_t gv_cat_amostra[GV_NCAT][3];
 static int gv_cat_off;               /* first category row drawn (scroll) */
 static char gv_fonte[LTV_CHAVE]; /* Stable source selection; empty means all live. */
 static char gv_grupo[64];   /* filtro de categoria ("Todos ao vivo" quando vazio) */
@@ -2453,6 +2455,8 @@ static void gv_snapshot(void){
       int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
       if(g==gv_cats&&g<GV_NCAT){snprintf(gv_cat[g],sizeof gv_cat[g],"%s",catv);gv_cat_n[g]=1;gv_cats=g+1;}
       else if(g<gv_cats)gv_cat_n[g]++;
+      if(g<gv_cats && gv_cat_n[g]<=3)
+        gv_cat_amostra[g][gv_cat_n[g]-1]=hidden||i>=UINT16_MAX?0:(uint16_t)(i+1);
     }
     int fav=guia_e_favorito(id);
     if(fav&&!hidden){gv_favs++;

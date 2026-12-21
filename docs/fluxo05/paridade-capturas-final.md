@@ -10,22 +10,22 @@ O primeiro arquivo é o ID do Pencil e o segundo é a captura nativa, ambos com 
 
 |Estado|Pencil|App|Foco ou pose|Topo|Meio|Base|Diferença observada|
 |---|---|---|---|---:|---:|---:|---|
-|G-01|`eg21Y`|`eg21Y`|Programa atual|10.3|17.7|9.2|Logos e horários da grade|
-|G-02|`hRnRR`|`hRnRR`|Programa atual, dock alta|17.1|13.1|9.7|Densidade de linhas e logos|
-|G-03|`zlvdD`|`zlvdD`|Próximo programa|10.9|18.2|9.3|Metadados do hero e largura do programa|
+|G-01|`eg21Y`|`eg21Y`|Programa atual|10.3|17.6|9.6|Horários, tamanho dos logos e dados da fonte|
+|G-02|`hRnRR`|`hRnRR`|Programa atual, dock alta|16.9|13.6|9.7|Densidade de linhas e logos|
+|G-03|`zlvdD`|`zlvdD`|Próximo programa|10.8|18.2|9.6|Metadados do hero e largura do programa|
 |G-04|`jI4gr`|`jI4gr`|Ao vivo|9.2|6.9|3.8|Tamanho e espaçamento dos filtros|
 |G-05|`lyYfb`|`lyYfb`|Primeira sugestão|13.5|10.9|3.0|Menos candidatos EPG e folha mais curta|
-|G-06|`M6EJSG`|`M6EJSG`|Fixar|10.4|17.1|9.0|Texto da sugestão e canais|
-|G-07|`e74x4`|`e74x4`|Dígitos 102|11.3|20.4|9.5|Logo e destaque na grade|
-|G-08|`FEjoL`|`FEjoL`|Busca sport|8.1|8.0|2.9|Resultados e altura da folha|
+|G-06|`M6EJSG`|`M6EJSG`|Fixar|10.4|16.9|9.4|Texto da sugestão e canais|
+|G-07|`e74x4`|`e74x4`|Dígitos 102|11.2|20.3|9.8|Logo e destaque na grade|
+|G-08|`FEjoL`|`FEjoL`|Busca sport|8.1|7.7|2.8|Resultados e altura da folha|
 |G-09|`twyDP`|`twyDP`|Lista M3U|4.6|3.0|11.2|Apoio e posição da ação|
-|G-10|`p2ekqc`|`p2ekqc`|Carregamento|11.3|16.0|6.8|Altura dos esqueletos|
-|G-11|`JCjLM`|`JCjLM`|Tentar novamente|10.4|17.7|9.0|Mensagem e dados do cache|
-|G-13|`wA7Od`|`wA7Od`|Esportes|10.5|16.2|15.0|Miniaturas substituídas por iniciais|
+|G-10|`p2ekqc`|`p2ekqc`|Carregamento|11.2|15.3|6.8|Altura dos esqueletos|
+|G-11|`JCjLM`|`JCjLM`|Tentar novamente|10.4|17.4|9.4|Mensagem e dados do cache|
+|G-13|`wA7Od`|`wA7Od`|Esportes|10.4|16.0|15.4|Canais sem arte usam iniciais|
 |G-14|`R5FjPw`|`R5FjPw`|Vincular canal|17.6|6.2|2.3|Lista de ações e altura|
 |G-15|`jUcSv`|`jUcSv`|Recarregar EPG|9.9|4.5|2.3|Dados e rótulos das fontes|
-|G-16|`IhD6J`|`IhD6J`|Esportes|10.7|18.6|9.6|Hero do canal filtrado e ordem das categorias|
-|G-17|`bYHiZ`|`bYHiZ`|Animes, posição 15|14.5|21.5|12.3|Sem miniaturas de canais, ordem e contagens por categoria diferentes|
+|G-16|`IhD6J`|`IhD6J`|Esportes|10.7|18.6|9.7|Hero do canal filtrado e ordem das categorias|
+|G-17|`bYHiZ`|`bYHiZ`|Animes, posição 15|14.8|22.7|13.1|Até três prévias por categoria. Ordem e iniciais dos canais diferem.|
 |M-01|`yAiwd`|`M-01`|Principal|14.7|17.6|6.6|Nomes e EPG|
 |M-02|`AiYeE`|`M-02`|Segundo quadro|14.1|12.7|11.3|Nomes e EPG|
 |M-03|`yRNV4`|`M-03`|Áudio no terceiro quadro|16.3|20.5|23.8|Nomes dos canais|
@@ -35,7 +35,7 @@ O primeiro arquivo é o ID do Pencil e o segundo é a captura nativa, ambos com 
 |D-01|`JyyG9`|`D-01`|Apagar primeira gravação|17.6|17.6|7.3|Dados de disco e conteúdo da lista|
 |D-02|`GKUMP`|`D-02`|Voltar ao guia|14.6|10.7|5.6|Altura da folha e fundo|
 |D-03|`pft92`|`D-03`|Voltar|15.6|10.7|5.6|Aviso e composição do fundo|
-|D-04|`z9n0Ir`|`zMOzB`|Novo código|20.3|17.9|6.1|O piloto D-04c exibe apenas QR, sem o endereço e a validade de z9n0Ir|
+|D-04|`z9n0Ir`|`zMOzB`|Novo código|20.2|17.9|6.1|O piloto D-04c exibe apenas QR, sem o endereço e a validade de z9n0Ir|
 |D-05|`GB1bq`|`D-05`|Retomar|8.4|5.3|9.4|Cor do foco, relógio e tipografia do título|
 |D-06|`K5fgf`|`D-06`|Pausar|8.4|5.3|9.0|Cor do foco e mensagem USB|
 |D-07|`YxTRE`|`D-07`|Retomar episódio|10.7|7.8|11.5|Copy, dimensões e progresso da oferta|
@@ -72,10 +72,10 @@ O primeiro arquivo é o ID do Pencil e o segundo é a captura nativa, ambos com 
 |V-16|`kirNR`|`kirNR`|Rua sem Saída|5.9|5.9|3.2|Aviso de recarga e metadados|
 |V-17|`kkPRY`|`kkPRY`|Limpar busca|6.1|1.6|1.3|Largura do campo e mensagem|
 |V-18|`CTm1e`|`CTm1e`|Adicionar fonte|11.6|2.1|1.8|Nome real da fonte e apoio|
-|D-04a|`tE06T`|`tE06T`|Usar QR|8.5|2.5|2.3|Identidade e fundo|
-|D-04b|`R5DUV`|`R5DUV`|Novo código|12.9|6.8|2.3|Código gerado e URL local|
-|D-04c|`zMOzB`|`zMOzB`|Novo código|13.8|5.0|2.3|Código gerado e URL local|
-|D-04d|`IWbMr`|`IWbMr`|Novo código|14.2|8.3|2.3|Opacidade do QR vencido|
+|D-04a|`tE06T`|`tE06T`|Usar QR|8.4|2.5|2.3|Identidade e fundo|
+|D-04b|`R5DUV`|`R5DUV`|Novo código|13.0|6.8|2.3|Código gerado e URL local|
+|D-04c|`zMOzB`|`zMOzB`|Novo código|13.7|5.0|2.3|Código gerado e URL local|
+|D-04d|`IWbMr`|`IWbMr`|Novo código|14.2|8.2|2.3|Opacidade do QR vencido|
 |D-08b|`DEMJa`|`DEMJa`|Aplicar alterações|8.3|2.4|2.3|Piloto D-08, fundo e descrição do lote|
 |V-01S|`kiGo9`|`kiGo9`|Rua sem Saída|5.8|4.4|3.2|Material Sólido, metadados e margem|
 |V-10b|`R2eFub`|`R2eFub`|Rua sem Saída|5.9|4.1|3.5|Progresso e espaçamento|
@@ -98,7 +98,7 @@ A suíte principal terminou com 48 PNGs e conferência SHA-256. `f05_1a_guia`, `
 |Ensaio|Vidro normal|Sólido normal|Vidro reduzido|Sólido reduzido|
 |---|---:|---:|---:|---:|
 |VMTAB, VM1–5, 7–9 e 11|304|303|289|291|
-|VM6 e VM16|128|134|117|117|
+|VM6 e VM16|128|130|117|117|
 
 Nenhuma amostra desses ensaios ficou fora das tolerâncias do harness. VM11 mediu 58 e 106 px na trilha de 194 px. VM12 também exercitou Usar QR e timeout de 20 s. VM10, VM13 e VM15 têm respectivamente 12, 88 e 146 registros por modo, normal e reduzido. Em VM10 reduzido a camada de carregamento já está invisível na primeira amostra. A gravação dos PNGs interfere nos intervalos de relógio desses registros. Não há aprovação visual de todas as curvas.
 
@@ -122,22 +122,22 @@ done
 <details><summary>SHA-256 por estado, na ordem Pencil e app</summary>
 
 ```text
-G-01 eg21Y 40801fe2f3c0552529ade987e280b8aded9a2f63cc26602b1e8bed47d7475784 5d02c63d1c67bbb8d160cc822c533a1743dd38dfb52fe67e5e8848d4d2ca6228
-G-02 hRnRR 8deed6e94c339f2678141ee756df662c974b5480dccc0ff9701b51b3e9171d31 64179dec885cc13f9211c654419b25d28160a02ea511ade288eee1b25be70f75
-G-03 zlvdD 42a5f26fc0c72e68ef133cbdbbe829470abbec46895bcae3079cb6596e301bd0 a5f231f1f46ae0d36f744cd6ec7698f7e4c64fd81108c6813bb29bfc0b7efd96
-G-04 jI4gr a32dfafb14f4bd5410f42b0431f798dbdf7c8211db48bd0ae940b6158dfd8f53 80f62fc95c77fae3b426490c42ac150742b7f8d22e881105e40208234ce16c91
-G-05 lyYfb 847ff21c8770e31969bf84b93615965c732927b3123c28f4e950c1ea8845a7fe 6af66a3c4bfca43da6a277e6688db48f5553f981eeeb33c5ac34e7b7a8a060f5
-G-06 M6EJSG e65d8b47dc3517853322bea20d9e821388bcd5cad9f7b4aeefb242e3d4644f48 e4a1b827ff6d50b979d9b3b2c42e5f6596368b453f0f4895d327d69fde7ea4cd
-G-07 e74x4 94fe5ef2f2872d006e0f749528fe0a71e951132fa7700311ae00d4f8d1bc2aa1 ed9f90cb86f4709999d355a4ee7193fba33daf46298639dfc420a80c41301b04
-G-08 FEjoL 59012b94ed4afb95479a4bc6e2fcf569acc4f91d582b0d280afe65e6223387c3 a9c5359507b0a741f1bab3b64d73b6595a9b9ed5babaed37f1f5c55785658c24
+G-01 eg21Y 40801fe2f3c0552529ade987e280b8aded9a2f63cc26602b1e8bed47d7475784 9b883d8323958e39ba54a264db7f917629856cfb29eb946870354dd13938cbe8
+G-02 hRnRR 8deed6e94c339f2678141ee756df662c974b5480dccc0ff9701b51b3e9171d31 337205e12dee27d1895358e5941a2c25470fad7d8a43f6ecb2178ad39e89d290
+G-03 zlvdD 42a5f26fc0c72e68ef133cbdbbe829470abbec46895bcae3079cb6596e301bd0 171c89ab6777c6c8a825813fce4432fb3ad9f941b42aaa65dbf66a3205f6e467
+G-04 jI4gr a32dfafb14f4bd5410f42b0431f798dbdf7c8211db48bd0ae940b6158dfd8f53 95ee17ad45c292338579742623b3be55a15d2234ddcbe127a3b0dcad670746b4
+G-05 lyYfb 847ff21c8770e31969bf84b93615965c732927b3123c28f4e950c1ea8845a7fe 0d2529c1df6bf86bde4d222eae5b9a7a2fa7938e24621910f0b947ce33d24792
+G-06 M6EJSG e65d8b47dc3517853322bea20d9e821388bcd5cad9f7b4aeefb242e3d4644f48 1b7e7fee629d69645e0eed59cbf6790cd7291d97e8503ec48be2be5ee55d45db
+G-07 e74x4 94fe5ef2f2872d006e0f749528fe0a71e951132fa7700311ae00d4f8d1bc2aa1 191d62aed44007bbe1ae66c9351d31b4d441b007d652d300efe978859b97a9ae
+G-08 FEjoL 59012b94ed4afb95479a4bc6e2fcf569acc4f91d582b0d280afe65e6223387c3 82f55676343a58e2d26e3c2d2bf5213f03d8aa7816a7c5f3a3b19557250742e4
 G-09 twyDP fedaa8971a4cac189781518fdfa9cbe6c4e86ceb889ae2724d25476e52b1fe3a 561dde58869fe6dc2edd1dd5f3c07f7e3ca09bdef3134d1f04f3f0628c2cad49
-G-10 p2ekqc de8cd50f2fe94b12e5e4d5811823bc709d890bf3ac364d71b5fe857ef62c16a8 d0b1217b1637f04f9fb352fe7c2cbb992317fae77b29be901bbb7ce7eec1e5b4
-G-11 JCjLM bbe999f43ff657a5fd900947de19a558a0ed9830a3c9f5790bcbe0abfe5d09dd cf1d2005b2c939659b5b93f7b6793d7b2fb82629f1f3c8a29160c5e481e91020
-G-13 wA7Od 6c2aa421af0b9e61732a72f4e03c7b5cdeb8016e2acee328fb85aea973edfb7f f39875c84ca735fc833a4b68a93de7a3673002b2fd30cc611b2aba1134ea6e57
-G-14 R5FjPw 5bed01c9e905bb55e34643f449fe92e4f2cb1785c2ba812b132691df22e80659 c73193dae8687ec290782e121a97a782b04bdbe6f1a8d3df6f75e14afbccd473
-G-15 jUcSv 3ec31eba8cd11a0e7fed857fdf6ec8fe3fa7b9a6b17ccaf46e43fba1acb437f2 7cafc29bd981762c116e4630625fa637b16a390a8264541b09ce0539af37d524
-G-16 IhD6J 2ca5dccce6ac4b0a364f97807ac22ecd1dde935ea734c812eecef84492c3c116 b173082cbbb9b9eb84ccf3e789a7e690095ac30a3cc4e616a66d863079bd2b5f
-G-17 bYHiZ 71c2af1b87ddbc730c41a6f3ca7c3e539bc6ea7717d5f219ba790e8a0e9c2f66 5f94580c40dfa0fd7df6a0cfe1719ca782479510d8138323adda7945cf3b29a9
+G-10 p2ekqc de8cd50f2fe94b12e5e4d5811823bc709d890bf3ac364d71b5fe857ef62c16a8 298765607fc88927cc6a9496c4f546e0131e864728f9b32248ea4794a09095b2
+G-11 JCjLM bbe999f43ff657a5fd900947de19a558a0ed9830a3c9f5790bcbe0abfe5d09dd a2722b1b12fb1dcd0130f40b808c72fae05c73b1bb1867093fc57be45d2e6f08
+G-13 wA7Od 6c2aa421af0b9e61732a72f4e03c7b5cdeb8016e2acee328fb85aea973edfb7f 2390b3a2aba78f3e22f0507c8a992bd05303efb7e4600b204e16711331aadc1a
+G-14 R5FjPw 5bed01c9e905bb55e34643f449fe92e4f2cb1785c2ba812b132691df22e80659 bb2d3283f8aa75cda8bb78b0d62f763e5e320c91d8204f207d9e2bf376846ef2
+G-15 jUcSv 3ec31eba8cd11a0e7fed857fdf6ec8fe3fa7b9a6b17ccaf46e43fba1acb437f2 eccb88b25a44949afb22dcebc1c0ecfc4c684b4059f9b70affabcb06497185e5
+G-16 IhD6J 2ca5dccce6ac4b0a364f97807ac22ecd1dde935ea734c812eecef84492c3c116 6ac68acc7db2e7e80e84b214a2111ef0f7a92a8c7c440f7de0326f19482b092d
+G-17 bYHiZ 71c2af1b87ddbc730c41a6f3ca7c3e539bc6ea7717d5f219ba790e8a0e9c2f66 5ad2ddbc35bec0f8d53944cf6ff73e35138746bb590cd7fb1cd2a97a8e1b0c5f
 M-01 yAiwd 831bc90e9f72e052cabeecf484631f879ac1d1d3fb06527790a054740dc10354 14c6b6bb7681e0c6a43c77bf393519e0a9443a131bfcbdb2e39c60967ede1859
 M-02 AiYeE fc819806d0a8b22b6ee3515ac4a52f9686418dce02fa78ca47482c2ee1844cb9 51bbc57293f6925b0d930139d475f7782faf9e0bfac726c1d6373a816e517577
 M-03 yRNV4 fda86363d20ef7aa7f81e4f7611f5aea700c66175eb65246d84288fdef86a828 39b2ee40eff3188f2ccb7dfb1519b7ab91935b77e2af4d1d1cec591aa63ff43b
@@ -147,11 +147,11 @@ M-06 I52rG b74c54736659165b726b820ea96b4e9f20e30e2bc703e80133fb6bb7785deb43 9c8f
 D-01 JyyG9 c5f684ec8b5003a25587afa4931909e6ad0d06c99a2b1939c7570dbe521c8dfb 027c627218123fd925037455615e31b5d0dd39ae5a2adbe7a17615f54e8868e3
 D-02 GKUMP f5188239c0c5a7a9d4aeebf35e1b2e7fecbcca61df5db001e6c9a126bf6074de 7ebdb13cc068f6c451b68a9df72ffc287c726a55c96cc0b46c9fdea4666608fd
 D-03 pft92 983685db0ac631fe6b3c7d26bc7f69e15278e53e05309faab9eebfac7a5dc894 b2af7a8b6165eb86b5a68226e7d45bc9825b87c30a826855667176e19e4527a9
-D-04 z9n0Ir 171f4470a6c18d12761d992da1cabcbccff83ef99ed5d7f4d1d46ff93dcb0c21 b43f9087015f5b5cfb523ce7b53ba058dc8a14f1221c1a69fb383d01f195a95d
+D-04 z9n0Ir 171f4470a6c18d12761d992da1cabcbccff83ef99ed5d7f4d1d46ff93dcb0c21 4547255731ff86434f5738ed32c1b4fa3e97d7b1ef2b806529131107e6005418
 D-05 GB1bq 9207bcb2c492fbebf74137c5e3e044dcbfe371c0d7ca05fe94cf53af21ea112e 47851f59d5d09b2c33905dcc6d3c62cfefcb812e76bbcffc7f13350a3ef37095
 D-06 K5fgf 5aef98fc8c4a0466fcfc54a9c7d67ca2abcbd4a2108a4382e77133d95b029119 c304c8f633f06641775d1b85393d0190720d38e1a631a6b78ed8eee8fe7989b7
 D-07 YxTRE 2c26e2e44645d916e043b9eb7db2c31cdd07fbd26c5acfe8f602b2295da4eb4a 5b847ac6e1b91b8f4668153ee1dc3204d9d00c7697fbf676331a3348863dbe9f
-D-08 p2NnpX 18531c0a4404c76bf3608bb80cbe65a8b7eac79ab3f2bc846bd4a67ceaabd722 d66945abfa9fc85155f5707024aef4bf78f1d3bf2c79b1db4872c5c6587f8c07
+D-08 p2NnpX 18531c0a4404c76bf3608bb80cbe65a8b7eac79ab3f2bc846bd4a67ceaabd722 d36c4200b13aa44d46554039c03b9196dff06f4de043333053ead934e0bcdaf0
 E-01 dOd93 b14fdc0e1bb4ebb6621e705f3eb56d624ccc578709622ddcea62adad89331f4e ce06a292e1ad63f580ebf2d814e6e284eac56adb7df679e207f3a32a07efa9f7
 E-02 lisqj 0989085c460e171f6ff572f2fda1cadd4fe17724e77de0649acdf83d9669b968 614fd98f593ee11575a136c2db432c3972843e4c45ab2fbf1fef3495a1019068
 E-03 wzUDl caf843d4dfb467a1753fa562e65d8ddb5a3e71695aab50356742969bde73d6a6 33d15fbc69cf1ebf6787f958201e2a2c918e154f1c928d65025bd30b4316530e
@@ -184,11 +184,11 @@ V-15 n7qvL3 eb3b0905c69f313e3c6220b17f99a882163263103a681ca1d3ff9700b88de0d3 0e2
 V-16 kirNR d6f8062be783c5b5db6bc84e6a1b9399a87c9967801d8fe93088fb518ade2b54 4cf93f6d680811022c5ff26708473d8f3c2d4a144faad19cfcd57201323d3ff9
 V-17 kkPRY 2d23f28071ccf5c7da1c1647eb43ab561a88e24bdda51f77fc8795abb21acc1f 8805a3c8ea22624fd88a04393ff59780171b073f7fcdc14334782a413dbcc59e
 V-18 CTm1e 0dd6f756b5e670bc6245b0a81960f71a7d38462a2c8a4fa0cce2f1c9b2762d16 be524b28423a1e61db3c91a125913c82cb00790f6cd8727a5a26302f830d59e1
-D-04a tE06T 4475f1b58001adfa4afe6deb968bf9f8dac000e8e4fdb50f99e567915eb032e8 2f1f97ca22f03f7916506072aec001b135f485f4b684f3a4810707e814446f02
-D-04b R5DUV 636c3e6eec49810f7fdf3ace436079e6b7a02d065e618c91bc58fd384745b78a 86750ad30a81886efa727be76d24430474bd9f6a1b25d3698e58111077241a18
-D-04c zMOzB 1a6ee54cf6bcbd28188acf99845cab1ec1fba15b3a402deba230b1d7b6087bd2 b43f9087015f5b5cfb523ce7b53ba058dc8a14f1221c1a69fb383d01f195a95d
-D-04d IWbMr 9aabd7219e966dedb4dd677a0c85fccdd89016a7d5c021ab0eb6336dc8fce0fd aedb1633e90b5702676efee19c695eed2bd6657ef53fd0c36568cf8c380bd87e
-D-08b DEMJa 773f0ac23f5a30d4d7fd594b0dfefd3759c651f442facbd44c31377612938b26 d66945abfa9fc85155f5707024aef4bf78f1d3bf2c79b1db4872c5c6587f8c07
+D-04a tE06T 4475f1b58001adfa4afe6deb968bf9f8dac000e8e4fdb50f99e567915eb032e8 4abcc9477fa72f169359104e2cfccfa40dadf85bf4fb84ca17aa4ebbab87490f
+D-04b R5DUV 636c3e6eec49810f7fdf3ace436079e6b7a02d065e618c91bc58fd384745b78a c1cd5b8147cdf806d291d82137aeb408ea1c7008646997171a20e3e3dbb2d456
+D-04c zMOzB 1a6ee54cf6bcbd28188acf99845cab1ec1fba15b3a402deba230b1d7b6087bd2 4547255731ff86434f5738ed32c1b4fa3e97d7b1ef2b806529131107e6005418
+D-04d IWbMr 9aabd7219e966dedb4dd677a0c85fccdd89016a7d5c021ab0eb6336dc8fce0fd 0128e02c6a4eb7e6d4d264b596675faae90f85d78e36b9ab49a36cb86334f597
+D-08b DEMJa 773f0ac23f5a30d4d7fd594b0dfefd3759c651f442facbd44c31377612938b26 d36c4200b13aa44d46554039c03b9196dff06f4de043333053ead934e0bcdaf0
 V-01S kiGo9 7067f76b28bdc5523e0fc1b014ec55051fa665a6fb77e0afd2cf953ae6954c43 b7c26073e4ae9223ff6e7cb16846b0f16a62a24c3eb25f512a696a7524cc89ff
 V-10b R2eFub 4dbfe1803e1f5a1a677b5fcd872048f396f0d4370693c75cf50ec02b8f09e72b 721b6c48e0897cf121f14a1ab98afaff9a7421081e19e95088c0c6b2dd88347a
 VM123 oHcWC c9584799b1aea10e81efa51b6ed826ad7c9e93bdcca9daaaab5fb3d48457a787 5abfd0986533b3966168685d0a194994a141d3d04188e2c24626c89302e657b2
