@@ -74,7 +74,31 @@ Medidas reais da prancha (1920×1080):
 
 1. Linha do Salvos na Lista: métricas §3, tipografia §3, foco por material §1.
 2. Hero `SFMT_DESTAQUE` do Sense: gradiente §4 e placa do botão secundário §4.
+3. Painel sólido da Dock: gradiente `#0F1012→#131417(78%)→#1A1B1F` e aro
+   `$glass-seg` 1 px (antes `#151C2C→#0D1018` com aro branco 12 %).
+4. Véu seda da aba Sense contido em 240 px a 0,85 (antes 300 px a 1,0 —
+   sangrava atrás dos chips).
+5. **D1-01/D1-02**: abertura na última aba usada (linha `ultima` na folha
+   `salvos-abas-pN.txt`, por perfil), com fallback para a 1ª aba ligada.
 
-**Fora do escopo deste lote** (ficam para lotes seguintes): aurora/onda do topo,
-rodapé em grid flex, formatos SFMT_DUPLA/RETOMAR/CLIMAS, Overlay O1–O7, Ilha I1–I2
-e Explorar F-01..F-30 — ver `LOTES.md`.
+## 8 · Nota de direção de gradiente (medida no canvas, 21/12)
+
+Em rotation 0 a parada de posição 0 fica **embaixo**; rotation 180 a coloca
+**no topo**. O gradiente de leitura do hero precisa da parada transparente no
+topo → **rotation 180** nas pranchas. No shader `gfx_degrade` do C (vUv.y
+crescendo para baixo) a ordem das paradas já sai correta sem inversão.
+Várias pranchas antigas estavam com rotation 0 — corrigidas nesta rodada.
+
+## 9 · Cobertura verificada 21/12
+
+Revisão dos ~80 estados dos contratos contra o C: a grande maioria já existe
+(D3 pops completo, D8 14/14 com evidência, F-M1 implementado em
+`farolilha_fm1_amostrar` + coreografia em `home.c`, curva do recolher 420 ms
+`1−u²(3−2u)` em `sense_movimento.h`, F-01..F-03 em `home.c`). Os achados desta
+rodada foram as divergências listadas em §7 — não lacunas de estado.
+Matriz publicada no canvas: quadro `Cobertura v2 · pranchas × app (21/12)`.
+
+**Fora do escopo deste lote** (ficam para lotes seguintes): formatos
+SFMT_DUPLA/RETOMAR/CLIMAS em v2, Overlay O1–O7 em v2, Ilha I1–I2 e Explorar
+F-01..F-30 em v2 — ver `LOTES.md`. Prova visual prancha×app e FPS TV C9 rodam
+na esteira IBM/Mac: **este PR não deve mergear sem as capturas**.
