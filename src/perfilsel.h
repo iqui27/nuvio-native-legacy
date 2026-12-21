@@ -21,7 +21,6 @@
 #ifndef NV_PERFILSEL_H
 #define NV_PERFILSEL_H
 #include <SDL2/SDL.h>
-#include <stdint.h>
 
 void perfilsel_iniciar(void);
 // Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
@@ -44,8 +43,6 @@ int  perfilsel_pediu_repetir(void);
 // app.c prepara a home do perfil novo. perfilsel_iniciar desliga.
 void perfilsel_preparar(int ligado, Uint32 agora);
 int  perfilsel_preparando(void);
-float perfilsel_transicao_home(void);
-int   perfilsel_em_transicao_home(void);
 
 #ifdef NV_PERFILSEL_TEST
 typedef struct {
@@ -73,9 +70,6 @@ void perfilsel_lote4_teste_rede(int sync, int pendente);
 void perfilsel_lote4_teste_pin(int resultado);
 void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos);
 void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errado, int tentativas, int teclaFoco);
-int  perfilsel_teste_p8_ativo(void);
-void perfilsel_teste_p8_estado(int *slot, int *manage, int *preview, float *cinema,
-                               int *entering, float *home, uint64_t *geracao);
 #endif
 
 #endif

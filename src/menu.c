@@ -14,17 +14,6 @@
 #include "horafmt.h"
 #include "menu.h"
 #include "layout.h"
-#include "avatar_store.h"
-
-#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
-extern GLuint avatar_store_textura(int indice) __attribute__((weak_import));
-#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
-#elif defined(__GNUC__) || defined(__clang__)
-extern GLuint avatar_store_textura(int indice) __attribute__((weak));
-#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
-#else
-#define MENU_TEM_AVATAR_STORE 1
-#endif
 #include "desktop_native.h"
 #include "busca.h"
 #ifdef NV_DESKTOP_UI
@@ -59,6 +48,7 @@ static void desktopRestaurar(void) {
 #include "iconeapp.h"
 #include "perfis.h"
 #include "tex_cache.h"
+#include "avatar_store.h"
 #include "gfx.h"
 #include "text.h"
 #include "idioma.h"
@@ -552,9 +542,9 @@ const char *menu_rotulo(int d) {
   return (d >= 0 && d < MENU_N) ? ROTULOS[d] : "";
 }
 
-// Confirma o destaque e recolhe. Na TV, DIREITA nao passa por aqui (#750):
-// e o caminho de volta ao conteudo, inclusive quando o controle magico deixou
-// outra linha em destaque por acidente.
+// Confirma o destaque e recolhe. DIREITA tambem passa por aqui: no aparelho a
+// barra nao "cancela" ao sair pela direita — o item destacado e o que o usuario
+// esta olhando, e desfazer a escolha no caminho de volta seria surpresa.
 static int tvPastaDoFoco(int foco);
 static int tvPastasTotal(const int **v);
 static int desktopStreaming;
@@ -683,12 +673,9 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
 
-  // DIREITA devolve o foco ao conteudo sem escolher (#750). Por cima da
-  // pagina do titulo ja era assim; agora vale na barra comum da TV tambem.
-  // Apenas OK confirma a linha destacada. No desktop a seta mantem o atalho
-  // antigo de confirmar na barra comum, porque a navegacao principal ali e
-  // pointer-first.
-  if (k == SDLK_RIGHT && (sobre || !layout_desktop_ativo())) { menu_fechar(); return; }
+  // Por cima da pagina do titulo, DIREITA e o caminho de volta para ela (dono,
+  // 03/10): escolher ali fecharia a pagina so por sair da barra.
+  if (k == SDLK_RIGHT && sobre) { menu_fechar(); return; }
   if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     escolher();
     if (conta && k != SDLK_RIGHT) contaSoltarOk = 1;
@@ -860,12 +847,11 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   // A foto e pedida pela largura com que desenha (tex_obter_larg): o teto
   // unico de 640 decodificava ate 1,6 MB de avatar para um circulo de 44.
   // Ver tests/artemenor.c.
-  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
-    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
-    if (avLocal) {
-      gfx_tex_aspect_atual = 0.0f;
-      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
-               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
+  { GLuint local = p ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = local ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (local) {
+      gfx_tex_aspect_atual = 1.0f;
+      gfx_rect(av, local, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
     } else if (tex) {
       // Aspecto real da foto (#388): com 1.0 uma foto retangular era esticada
       // no quadrado; GFX_AVATAR recorta em cover sem cair em contain.
@@ -987,12 +973,11 @@ static void contaDesenhar(float a) {
     gfx_cor(painel, raio, sr, sg, sb, sa * a);
   }
 
-  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
-    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
-    if (avLocal) {
-      gfx_tex_aspect_atual = 0.0f;
-      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
-               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+  { GLuint local = p ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = local ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (local) {
+      gfx_tex_aspect_atual = 1.0f;
+      gfx_rect(av, local, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
     } else if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
       gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, a);
@@ -1475,13 +1460,12 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
 
 static void tvAvatar(GfxRect av, float alfa) {
   const ContaPerfil *p = perfis_item_ativo();
-  GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
-  GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
-  if (avLocal) {
-    gfx_tex_aspect_atual = 0.0f;
-    gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
-             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alfa);
+  GLuint local = p ? avatar_store_textura(p->indice) : 0;
+  GLuint tex = local ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+  if (local) {
+    gfx_tex_aspect_atual = 1.0f;
+    gfx_rect(av, local, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alfa);
   } else if (tex) {
     gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
     gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, alfa);
@@ -1499,26 +1483,6 @@ static void tvAvatar(GfxRect av, float alfa) {
 
 void menu_avatar(float x, float y, float size, float alpha) {
   tvAvatar((GfxRect){x, y, size, size}, alpha);
-}
-
-// Avatar da capsula do relogio do Guia (lib Wgw4Y, «disco tingido»): a cor do
-// perfil sob $glass-island a 58%, a luz de 1 px no alto e a inicial em
-// $glass-fg, Caption. Com foto, a foto como no menu.
-void menu_avatar_d21(float x, float y, float size, float alpha) {
-  GfxRect av = {x, y, size, size};
-  const ContaPerfil *p = perfis_item_ativo();
-  if (p && p->avatarUrl[0] && tex_obter_larg(p->avatarUrl, av.w)) { tvAvatar(av, alpha); return; }
-  { float cr, cg, cb;
-    corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
-    gfx_cor(av, 0.5f, cr, cg, cb, alpha); }
-  gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * alpha);
-  { GfxRecorteAnt ant = gfx_recorte_dentro(av.x, av.y, av.w, 1.5f);   /* sombra interna branca a 18%, y +1 */
-    gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), 2.25f * GFX_TOK_A(NV_C_GLASS_DIVIDER) * alpha);
-    gfx_recorte_voltar(ant); }
-  { char ini[16];
-    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
-    TxtLinha l = txt_linha(txt_papel_vod(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), ini, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alpha * GFX_TOK_A(NV_C_GLASS_FG)); }
 }
 
 // Desktop keeps the same destinations and confirmation path as the TV menu.

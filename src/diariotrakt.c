@@ -47,13 +47,13 @@ static void idsDe(const char *o, const char *fo, char *imdb, size_t n, int *tmdb
   imdb[0] = 0; *tmdb = 0;
   if (!ids) return;
   js_texto(ids, fi, "imdb", imdb, n);
-  *tmdb = js_int(ids, fi, "tmdb", 0);
+  *tmdb = (int)js_num(ids, fi, "tmdb", 0);
 }
 
 static void nomeDe(const char *o, const char *fo, const char *imdb) {
   char t[160];
   if (imdb[0] && js_texto(o, fo, "title", t, sizeof t) && t[0])
-    diario_nome_definir(imdb, t, js_int(o, fo, "year", 0), NULL);
+    diario_nome_definir(imdb, t, (int)js_num(o, fo, "year", 0), NULL);
 }
 
 static int lerHistorico(const char *json, DiarioEntrada *v, int max, long long *maisNovo, int *brutos) {
@@ -128,7 +128,7 @@ int diariotrakt_ler_vistos(const char *json, int series, DiarioEntrada *v, int m
         const char *fs = js_fim(s), *eps, *e;
         int t;
         if (!fs) break;
-        t = js_int(s, fs, "number", 0);
+        t = (int)js_num(s, fs, "number", 0);
         eps = js_array(s, fs, "episodes");
         for (e = eps; e && *e == '{' && n < max; e = js_prox(js_fim(e))) {
           const char *fe = js_fim(e);
@@ -197,7 +197,7 @@ static int traktLerNotasArray(const char *json, FarolNotaSync **out, int *outN,
     if (!strcmp(tipo, "movie")) { it.tipo = DIARIO_FILME; o = bloco(p, f, "movie", &fo); }
     else if (!strcmp(tipo, "show")) { it.tipo = DIARIO_SERIE; o = bloco(p, f, "show", &fo); }
     else continue;
-    nota = js_int(p, f, "rating", 0);
+    nota = (int)js_num(p, f, "rating", 0);
     if (nota < 1 || nota > 10 || !o || !fo) continue;
     idsDe(o, fo, imdb, sizeof imdb, &tmdb);
     if (!imdb[0]) {

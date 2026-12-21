@@ -36,7 +36,6 @@ extern void sensesofa_reavaliar(void) __attribute__((weak_import));
 extern void senseregras_apagar_perfil(int) __attribute__((weak_import));
 extern void senseregras_esquecer(void) __attribute__((weak_import));
 extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
-extern void avatar_store_apagar_perfil(int indice) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_reavaliar
 #pragma weak senseregras_apagar_perfil
@@ -46,16 +45,10 @@ extern void sensesofa_reavaliar(void);
 extern void senseregras_apagar_perfil(int);
 extern void senseregras_esquecer(void);
 extern void sensebyok_esquecer_tudo(void);
-extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
 #endif
 
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
-// Versão local das mutações de perfil. Uma consulta que começou antes de um
-// push/delete local não pode publicar a lista antiga depois dele: isso tanto
-// reverteria a interface quanto faria a limpeza de avatares confundir um
-// perfil recém-criado com um perfil excluído.
-static _Atomic uint64_t mutacaoGeracao = 1;
 static atomic_int pinEstadoConfirmado;
 static atomic_int arranqueAutomaticoEstado;
 enum {
@@ -65,13 +58,6 @@ enum {
   ARRANQUE_AUTO_ESCOLHIDO = 3
 };
 static pthread_mutex_t sessaoTrava;
-typedef struct PullOrdem {
-  uint64_t mutacao;
-  struct PullOrdem *proximo;
-} PullOrdem;
-static pthread_mutex_t pullOrdemTrava;
-static pthread_cond_t pullOrdemSinal;
-static PullOrdem *pullFila;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
 static void (*sessaoAntes)(void);
 static void sessaoTravaIniciar(void) {
@@ -80,8 +66,6 @@ static void sessaoTravaIniciar(void) {
   pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&sessaoTrava, &attr);
   pthread_mutexattr_destroy(&attr);
-  pthread_mutex_init(&pullOrdemTrava, NULL);
-  pthread_cond_init(&pullOrdemSinal, NULL);
 }
 uint64_t perfis_sessao_geracao(void) {
   return atomic_load_explicit(&sessaoGeracao, memory_order_acquire);
@@ -94,13 +78,6 @@ int perfis_identidade_atual(uint64_t geracao) { return geracao == perfis_identid
 int perfis_sessao_travar(uint64_t geracao) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
-  if (perfis_sessao_atual(geracao)) return 1;
-  pthread_mutex_unlock(&sessaoTrava);
-  return 0;
-}
-int perfis_sessao_tentar(uint64_t geracao) {
-  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
-  if (pthread_mutex_trylock(&sessaoTrava) != 0) return -1;
   if (perfis_sessao_atual(geracao)) return 1;
   pthread_mutex_unlock(&sessaoTrava);
   return 0;
@@ -146,7 +123,7 @@ void perfis_invalidar_token(void) {
 static ContaPerfil lista[CONTA_PERFIL_MAX];
 static int n;
 static char dono[64];
-static atomic_int ativo = 1;
+static atomic_int ativo = ATOMIC_VAR_INIT(1);
 // ESCOLHIDO E DE SESSAO, GRAVADO E DE DISCO — e a diferenca entre as duas e a
 // mudanca de comportamento inteira desta tela.
 //
@@ -390,67 +367,16 @@ static int pedidoTravar(const PedidoPerfis *p) {
   return p->usarIdentidade ? perfis_identidade_travar(p->identidade)
                            : perfis_sessao_travar(p->sessao);
 }
-static void mutacaoAvancar(void) {
-  uint64_t g = atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel) + 1;
-  if (!g) atomic_fetch_add_explicit(&mutacaoGeracao, 1, memory_order_acq_rel);
-  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
-  pthread_mutex_lock(&pullOrdemTrava);
-  pthread_cond_broadcast(&pullOrdemSinal);
-  pthread_mutex_unlock(&pullOrdemTrava);
-}
-
-static void pullEntrarFila(PullOrdem *no) {
-  no->mutacao = atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
-  no->proximo = NULL;
-  pthread_mutex_lock(&pullOrdemTrava);
-  PullOrdem **fim = &pullFila;
-  while (*fim) fim = &(*fim)->proximo;
-  *fim = no;
-  pthread_mutex_unlock(&pullOrdemTrava);
-}
-
-static int pullInvalidado(const PullOrdem *no) {
-  return no->mutacao != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire);
-}
-
-static void pullAguardarVez(const PullOrdem *no) {
-  pthread_mutex_lock(&pullOrdemTrava);
-  for (;;) {
-    int esperar = 0;
-    for (PullOrdem *antes = pullFila; antes && antes != no; antes = antes->proximo) {
-      // Uma leitura que uma mutação local já invalidou nunca vai publicar;
-      // esperar por ela só acrescentaria latência ao envio do usuário.
-      if (!pullInvalidado(antes)) { esperar = 1; break; }
-    }
-    if (!esperar) break;
-    pthread_cond_wait(&pullOrdemSinal, &pullOrdemTrava);
-  }
-  pthread_mutex_unlock(&pullOrdemTrava);
-}
-
-static void pullSairFila(PullOrdem *no) {
-  pthread_mutex_lock(&pullOrdemTrava);
-  PullOrdem **atual = &pullFila;
-  while (*atual && *atual != no) atual = &(*atual)->proximo;
-  if (*atual) *atual = no->proximo;
-  pthread_cond_broadcast(&pullOrdemSinal);
-  pthread_mutex_unlock(&pullOrdemTrava);
-}
-
-static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
+static int puxarPerfis(PedidoPerfis *pedido) {
   char *r;
   int st = 0;
   const char *p;
-  ContaPerfil tmp[CONTA_PERFIL_MAX], inicial[CONTA_PERFIL_MAX];
+  ContaPerfil tmp[CONTA_PERFIL_MAX];
   char novoDono[64];
-  uint64_t mutacaoVista;
-  int novos, publicarCache = 0, snapshotPins = 0, listaDaRede = 0;
+  int novos, publicarCache = 0, snapshotPins = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
-  mutacaoVista = ordemPull->mutacao;
-  memcpy(tmp, lista, sizeof tmp);
-  memcpy(inicial, lista, sizeof inicial);
-  novos = n;
+  memcpy(tmp, lista, sizeof tmp); novos = n;
   snprintf(novoDono, sizeof novoDono, "%s", dono);
   { int esperado = ARRANQUE_AUTO_AGUARDA_INVALIDACAO;
     if (!atomic_compare_exchange_strong_explicit(&arranqueAutomaticoEstado, &esperado,
@@ -531,7 +457,7 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
           && strcmp(b, "true") == 0; }
       recebidos++;
     }
-    if (recebidos > 0) { memcpy(tmp, recebida, sizeof tmp); novos = recebidos; listaDaRede = 1; }
+    if (recebidos > 0) { memcpy(tmp, recebida, sizeof tmp); novos = recebidos; }
   }
   free(r);
 
@@ -557,10 +483,10 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
     }
     for (p = js_raiz_array(r); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
-      int idx = js_int(p, f, "profile_id", 0);
+      int idx = (int)js_num(p, f, "profile_id", 0);
       char b[16];
       int i, travado, pinValido;
-      if (!idx) idx = js_int(p, f, "profile_index", 0);
+      if (!idx) idx = (int)js_num(p, f, "profile_index", 0);
       // MEDIDO: esta RPC devolve UMA LINHA POR PERFIL, com `pin_enabled` false
       // quando nao ha PIN — nao e uma lista so dos travados. Marcar todo perfil
       // que aparece aqui trancava TODOS eles, e como nenhum tem PIN nenhuma
@@ -585,37 +511,14 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
 
   publicarCache = 1;
 publicar:
-  // Publicações seguem a ordem de início das leituras, ainda que as respostas
-  // cheguem fora de ordem. Assim uma releitura do editor não é descartada por
-  // um sync posterior nem sobrescreve uma lista mais nova que ele já publicou.
-  pullAguardarVez(ordemPull);
   if (!pedidoTravar(pedido)) return 0;
   if (pedido->travaEdicao) pthread_mutex_lock(pedido->travaEdicao);
-  if (!pedidoPerfisAtual(pedido) ||
-      mutacaoVista != atomic_load_explicit(&mutacaoGeracao, memory_order_acquire)) {
+  if (!pedidoPerfisAtual(pedido)) {
     if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
     perfis_sessao_destravar();
     return 0;
   }
-  if (!listaDaRede && (n != novos || memcmp(lista, inicial, sizeof lista) != 0)) {
-    // Falha de rede ou lista vazia reutiliza `tmp` como cópia do estado local.
-    // A confirmação de PINs pode alterar `tmp`; a obsolescência é medida contra
-    // `inicial`. Se outra leitura publicou enquanto esta estava em voo, essa
-    // cópia já é velha: republicá-la apagaria o perfil novo e gravaria cache velho.
-    int quantidade = n;
-    if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
-    perfis_sessao_destravar();
-    return quantidade;
-  }
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
-  int avataresOrfaos[CONTA_PERFIL_MAX];
-  int nAvataresOrfaos = 0;
-  for (int i = 0; i < n; i++) {
-    int j = 0;
-    while (j < novos && tmp[j].indice != lista[i].indice) j++;
-    if (j == novos && nAvataresOrfaos < CONTA_PERFIL_MAX)
-      avataresOrfaos[nAvataresOrfaos++] = lista[i].indice;
-  }
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
@@ -636,24 +539,7 @@ publicar:
   int quantidade = n;
   if (pedido->travaEdicao) pthread_mutex_unlock(pedido->travaEdicao);
   perfis_sessao_destravar();
-#if defined(__GNUC__) || defined(__clang__)
-  // O avatar local é cache por índice, não parte da identidade sincronizada.
-  // Quando outra instalação confirma a exclusão, apagar o cache aqui impede
-  // que uma vaga reutilizada herde imagem/receita do perfil removido.
-  if (avatar_store_apagar_perfil)
-    for (int i = 0; i < nAvataresOrfaos; i++)
-      avatar_store_apagar_perfil(avataresOrfaos[i]);
-#endif
   if (sensesofa_reavaliar) sensesofa_reavaliar();
-  return quantidade;
-}
-
-static int puxarPerfis(PedidoPerfis *pedido) {
-  PullOrdem ordemPull;
-  pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
-  pullEntrarFila(&ordemPull);
-  int quantidade = puxarPerfisInterno(pedido, &ordemPull);
-  pullSairFila(&ordemPull);
   return quantidade;
 }
 
@@ -1027,9 +913,6 @@ int perfis_push_lista(const PerfisPush *l, int nl) {
   char *r;
   int st = 0, ok;
   if (!perfis_push_corpo(l, nl, corpo, sizeof corpo)) return -1;
-  // Avançar antes do envio invalida consultas que já estavam em voo. Se o push
-  // falhar, o custo é apenas descartar uma resposta potencialmente velha.
-  mutacaoAvancar();
   r = sessao_rpc("sync_push_profiles", corpo, &st);
   ok = r && st >= 200 && st < 300;
   free(r);
@@ -1045,15 +928,11 @@ int perfis_remover(int indice) {
   jsw_obj_ini(&w);
   jsw_ci(&w, "p_profile_id", indice);
   jsw_obj_fim(&w);
-  mutacaoAvancar();
   r = sessao_rpc("sync_delete_profile_data", jsw_texto_final(&w), &st);
   jsw_livre(&w);
   ok = r && st >= 200 && st < 300;
   free(r);
   if (ok && senseregras_apagar_perfil) senseregras_apagar_perfil(indice);
-#if defined(__GNUC__) || defined(__clang__)
-  if (ok && avatar_store_apagar_perfil) avatar_store_apagar_perfil(indice);
-#endif
   return ok ? 1 : -1;
 }
 
@@ -1069,7 +948,6 @@ int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *j
   snprintf(pedido.usuario, sizeof pedido.usuario, "%s", usuario);
   snprintf(pedido.jwt, sizeof pedido.jwt, "%s", jwt);
   int st;
-  mutacaoAvancar();
   char *r = rpcPerfisCorpo(&pedido, rpc, corpo, &st);
   int ok = r && st >= 200 && st < 300;
   free(r);

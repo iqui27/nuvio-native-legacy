@@ -3,6 +3,9 @@
 #ifndef NV_SALAPAGINA_H
 #define NV_SALAPAGINA_H
 #include "celular.h"
+#ifndef CEL_SESSAO_RODADA
+#define CEL_SESSAO_RODADA ""
+#endif
 // Uma pagina so, sem nada de fora alem dos cartazes (https). Todo texto que
 // vem do catalogo ou do visitante entra por textContent, nunca por innerHTML.
 static const char PAG_A[] =

@@ -61,6 +61,8 @@ void juntos_silenciar(const char *de);     // "Nao receber convites de X" ("*" =
 
 // --- ambos --------------------------------------------------------------------------------
 void juntos_sair(void);
+// Force the next websocket/ticket retry after a visible connection-loss panel.
+int  juntos_reconectar_agora(void);
 int  juntos_precarregando(void); // paused preparation, including scheduled start
 int  juntos_comecar(void);       // "Comecar" no cartao da sala
 int  juntos_encerrar(void);      // anfitriao: "Encerrar sessao"
