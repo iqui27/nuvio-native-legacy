@@ -24,3 +24,6 @@ if [ "${SANITIZE:-0}" = 1 ]; then
 fi
 "${CC:-cc}" "${args[@]}" tests/f07_platina_som.c "${sdl[@]}" -lm -o "$tmp/teste"
 SDL_AUDIODRIVER=dummy "$tmp/teste" "$@"
+# O TPK abre e fecha o driver no fio auxiliar. Exercite também esse caminho.
+"${CC:-cc}" "${args[@]}" -DNV_TPK tests/f07_platina_som.c "${sdl[@]}" -lm -o "$tmp/tpk"
+SDL_AUDIODRIVER=dummy "$tmp/tpk"

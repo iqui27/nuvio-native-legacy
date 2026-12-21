@@ -67,6 +67,14 @@ static void SDLCALL platAmostras(void *u, Uint8 *dados, int bytes) {
 
 static int SDLCALL platAbrir(void *u) {
   (void)u;
+#ifdef NV_TPK
+  // Neste alvo só a interface usa áudio SDL. O contato com o serviço
+  // opcional da TV e o encerramento do driver ficam no mesmo fio.
+  if (SDL_AudioInit(NULL) < 0) {
+    SDL_AtomicSet(&platSom.concluida, 1);
+    return -1;
+  }
+#endif
   platSintetizar(&platSom.faixa);
   SDL_AudioSpec spec = {0};
   spec.freq = PLAT_HZ;
@@ -82,6 +90,9 @@ static int SDLCALL platAbrir(void *u) {
     SDL_SemWait(platSom.fim);
     SDL_CloseAudioDevice(platSom.saida);
   }
+#ifdef NV_TPK
+  SDL_AudioQuit();
+#endif
   SDL_AtomicSet(&platSom.concluida, 1);
   return 0;
 }
@@ -104,10 +115,12 @@ int player_som_platina_preparar(void) {
     if (!SDL_AtomicGet(&platSom.concluida)) return !platSom.liberada;
     platColher();
   }
+#ifndef NV_TPK
   if (!platSom.inicializou) {
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
     platSom.inicializou = 1;
   }
+#endif
   platSom.fim = SDL_CreateSemaphore(0);
   if (!platSom.fim) return -1;
   platSom.fio = SDL_CreateThread(platAbrir, "nv-platina", NULL);

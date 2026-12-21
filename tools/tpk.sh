@@ -89,6 +89,8 @@ if [ -n "$CANARIO" ]; then
   echo "[canario] nivel de GPU forcado em $NV_TPK_NIVEL ($CANARIO)"
 fi
 
+# O SDK anterior gerava libSDL2.a sem o subsistema de áudio.
+TPK_IMAGE="$TPK_IMAGE:sdl-audio"
 tpk_sdk
 
 # libass PATCHED for the TV (tools/tpk/libass-nv/patches): ARMv7 NEON bitmap
@@ -114,6 +116,7 @@ if [ "$(cat "$CACHE/src/libass-nv/.nv-stamp" 2>/dev/null)" != "$NV_ASS_STAMP" ];
 fi
 
 if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a" ] ||
+   [ ! -f "$TPK_PREFIX/lib/.sdl-pulse-dinamico" ] ||
    [ ! -f "$TPK_PREFIX/lib/libwebp.a" ] || [ ! -f "$TPK_PREFIX/lib/.sdlimage-webp" ] ||
    [ ! -f "$TPK_PREFIX/lib/libass.a" ] || [ ! -f "$TPK_PREFIX/lib/.ttf-freetype-externo" ] ||
    [ "$(cat "$TPK_PREFIX/lib/.libass-nv" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
