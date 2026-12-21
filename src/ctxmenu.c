@@ -1,4 +1,5 @@
 #include "ctxmenu.h"
+#include "sensefileira.h"
 #include "desktop_native.h"
 #include "perfisessao.h"
 #include "catalogo.h"
@@ -337,6 +338,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
        OP_L_COMPARTILHAR, OP_L_OPCOES,
        OP_L_ITEM_ABRIR, OP_L_ITEM_MOVER, OP_L_ITEM_NOTA, OP_L_ITEM_REMOVER,
+       OP_SENSE_REGENERAR, OP_SENSE_AUTO_DIARIO, OP_SENSE_REMOVER,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY,
        OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
@@ -370,6 +372,7 @@ static int detalhesOk, detalhesPend, deOutraTela, origemForaHome;
 // a lista de formas. Um grupo de colecao nao tem titulo por tras — o cartao e
 // uma pasta — e abre direto na pagina 1 (soFileira).
 static char filChave[192], filTitulo[96];
+static const char *senseAviso;
 static int filEhRecomendacao(void) {
   return !strncmp(filChave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
          !strcmp(filChave, "porque_assistiu");
@@ -647,6 +650,16 @@ static void montar(void) {
   const CatItem *ci = itemAtual();
   nOps = 0;
   if (doLista && doFil) {
+    if (sensefileira_eh(filChave)) {
+      juntar("Gerar novamente", OP_SENSE_REGENERAR);
+      juntar(sensefileira_auto_diario_ativo(filChave)
+               ? "Atualização diária: ligada"
+               : "Atualização diária: desligada", OP_SENSE_AUTO_DIARIO);
+      juntar("Remover fileira", OP_SENSE_REMOVER);
+      if (foco >= nOps) foco = nOps - 1;
+      if (foco < 0) foco = 0;
+      return;
+    }
     if (filPastaId[0])
       juntar(cf_fixada(filPastaId) ? "Tirar da Home" : "Fixar na Home", OP_F_FIXAR);
     juntar("Mover para cima", OP_F_SUBIR);
@@ -1126,6 +1139,7 @@ void ctx_fileira(const char *chave, const char *titulo) {
 void ctx_abrir_filmenu(const char *chave, const char *titulo, const char *pastaId, int comVistos) {
   if (holdCancelado) { holdCancelado = 0; holdPronto = 0; return; }
   if (!chave || !chave[0]) return;
+  senseAviso = NULL;
   ctx_fileira(chave, titulo);
   snprintf(filPastaId, sizeof filPastaId, "%s", pastaId ? pastaId : "");
   filVistos = comVistos ? 1 : 0;
@@ -1638,6 +1652,21 @@ static void aplicar(void) {
     else if (acao == OP_L_ITEM_NOTA)    itemListaAcao = CTX_ITEM_LISTA_NOTA;
     else if (acao == OP_L_ITEM_REMOVER) itemListaAcao = CTX_ITEM_LISTA_REMOVER;
     aberto = 0;
+    return;
+  }
+  if (sensefileira_eh(filChave) && (acao == OP_SENSE_REGENERAR ||
+      acao == OP_SENSE_AUTO_DIARIO || acao == OP_SENSE_REMOVER)) {
+    senseAviso = NULL;
+    if (acao == OP_SENSE_AUTO_DIARIO) {
+      if (sensefileira_auto_diario_alternar(filChave) < 0)
+        senseAviso = "Não foi possível salvar";
+      montar();
+    } else {
+      int ok = acao == OP_SENSE_REMOVER ? sensefileira_remover(filChave)
+                                         : sensefileira_regenerar(filChave);
+      if (ok) { filAlterou = 1; aberto = 0; }
+      else senseAviso = "Não foi possível atualizar";
+    }
     return;
   }
   if (doLista && doFil) {
@@ -3249,7 +3278,8 @@ static void desenhaFil(float a) {
   TxtLinha n;
   float x, y, alt, hx, hy;
   int i;
-  snprintf(kick, sizeof kick, "%s", i18n(filPastaId[0] ? "Coleção" : "Fileira"));
+  snprintf(kick, sizeof kick, "%s", i18n(sensefileira_eh(filChave) ? (senseAviso ? senseAviso : "Gerado pelo Sense") :
+                                     filPastaId[0] ? "Coleção" : "Fileira"));
   n = txt_linha_corta(TXT_ILHA_NOME, filTitulo, 243, 242, 239, 255, larg - 2.0f * (pad + 20.0f));
   alt = pad * 2.0f + 12.0f + 22.0f + n.h + 18.0f + (float)nOps * (CTX_LINHA + CTX_GAP);
   x = (NV_TELA_W - larg) * 0.5f;
@@ -3286,7 +3316,10 @@ static void desenhaFil(float a) {
     GfxRect r = { x + pad, by, larg - pad * 2.0f, CTX_LINHA };
     int ac = ops[i].acao;
     const char *icone = ac == OP_F_FIXAR ? "aj_folders" : ac == OP_ESTILO ? "aj_rows-3"
-                      : ac == OP_F_OCULTAR ? "aj_eye-off" : ac == OP_F_VISTOS ? "aj_eye" : "aj_rows-3";
+                      : ac == OP_F_OCULTAR ? "aj_eye-off" : ac == OP_F_VISTOS ? "aj_eye"
+                      : ac == OP_SENSE_REGENERAR ? "aj_rotate-ccw-clock"
+                      : ac == OP_SENSE_AUTO_DIARIO ? "aj_calendar"
+                      : ac == OP_SENSE_REMOVER ? "aj_trash-2" : "aj_rows-3";
     if (aberto && a > 0.5f)
       ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
     // Linha em foco na pilula de acento, como o menu do titulo (IF3KN).

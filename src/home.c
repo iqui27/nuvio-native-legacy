@@ -3,6 +3,7 @@
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
 // infraestrutura nativa cuida de cache assíncrono, foco e transições.
 #include "home.h"
+#include "sensefileira.h"
 #include "homeluz.h"
 #include "homeassistiu.h"
 #include "buscanorm.h"
@@ -500,6 +501,23 @@ static int editorial(TipoFileira t) {
   return t == FILEIRA_DESTAQUE || t == FILEIRA_DESTAQUE_QUADRADO
       || t == FILEIRA_COLECAO || t == FILEIRA_SERVICO
       || t == FILEIRA_SOCIAL;
+}
+
+
+/* Sense rows carry their own provenance. Keep this mark beside the row title,
+ * where the person can see source and meaning before opening a card. */
+static float desenharSeloSense(float x, float y, float h, float focoA, float maxX) {
+  const float a = 0.82f + 0.18f * focoA;
+  TxtLinha texto = txt_linha(TXT_HERO_META, i18n("Gerado pelo Sense"), GFX_TOK_BYTES(NV_C_EO_TEXT_88), 255);
+  float w = 50.0f + texto.w;
+  float cy = y + h * 0.5f;
+  if (x + w > maxX) w = 38.0f;
+  gfx_cor((GfxRect){x, cy - 17, w, 34}, 17, GFX_TOK_RGB(NV_C_PANEL), a);
+  GfxRect marca = {x + 8, cy - 11, 22, 22};
+  if (!gfx_sense_fluxo(marca, 11, 0, 5, a))
+    gfx_icone(marca, "aj_sparkles", GFX_TOK_RGB(NV_C_SENSE_CYAN), a);
+  if (w > 38) txt_desenhar_alpha(texto, x + 36, cy - texto.h * 0.5f, a);
+  return x + w + 18.0f;
 }
 
 
@@ -1832,6 +1850,10 @@ static void abrirMenuCartaz(void) {
   }
   s = &fileiras[foco.fileira];
   if (fileiraNoDica(s, foco.coluna)) return;
+  if (sensefileira_eh(s->chave)) {
+    ctx_abrir_filmenu(s->chave, s->titulo, "", 1);
+    return;
+  }
   if (!strcmp(s->chave, "library") && s->verTudo && foco.coluna == s->n) {
     ctx_abrir_filmenu(s->chave, s->titulo, "", 1);
     return;
@@ -4797,6 +4819,7 @@ static void heroAquecerVizinhos(Uint32 agora) {
 }
 
 static void home_atualizar_(float dt, Uint32 agora) {
+  sensefileira_atualizar_diario();
   modal21_p5_atualizar(&sairP5, dt);
   if (sairModalAberto && sairP5.estado == M21_FECHADO) sairModalAberto = 0;
   curadoria_passo();   // a curadoria da fileira Herói, no seu tempo (curadoria.h)
@@ -10644,6 +10667,10 @@ static void home_desenhar_(Uint32 agora) {
         gfx_icone((GfxRect){fimTit+6,y+(tl.h-24)*.5f,24,24},"aj_chevron-right",.7f,.72f,.75f,1);
         ponteiro_alvo(homeConteudoX(),y,fimTit-homeConteudoX()+36,tl.h,NULL,desktopContinueRow,r,0);
         fimTit+=36;
+      }
+      if (sensefileira_eh(fileiras[r].chave)) {
+        fimTit = desenharSeloSense(fimTit + 16.0f, y, tl.h, animFocoFil[r],
+                                   homeConteudoDireita() - 20.0f);
       }
       // A FONTE (Trakt, Simkl...) NAO APARECE NA FILEIRA DE AMIGOS: a pessoa
       // quer saber quem viu e o que achou, nao de onde veio o dado. Ela fica
