@@ -1521,7 +1521,7 @@ void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha) {
 void juntosui_shot_arte_fundo(int ligado) {
   f10GarantirInit();
   f10.arteFundoSolido = ligado ? 1 : 0;
-  f10.artFadeLin = ligado ? 1.0 : 0.0;
+  f10.artFade = f10_m14_at(ligado);
 }
 
 void juntosui_shot_t28(int modo) {

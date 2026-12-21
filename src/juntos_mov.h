@@ -635,7 +635,7 @@ static inline F10SpinnerPose f10_m10_step(F10Spinner *sp, double dt_ms,
     if (reduced) {
       double u = f10_unit(sp->resolve_ms / (double)F10_FADE);
       return (F10SpinnerPose){
-        sp->resolve_start_phase, F10_M10_ARC_TURNS, 1.0 - u, u,
+        0.0, F10_M10_ARC_TURNS, 1.0 - u, u,
         sp->resolve_ms >= (double)F10_FADE
       };
     }
@@ -657,7 +657,7 @@ static inline F10SpinnerPose f10_m10_step(F10Spinner *sp, double dt_ms,
     if (sp->phase < 0.0) sp->phase += 1.0;
   }
   if (reduced) {
-    double pulse = 0.8 + 0.2 * sin(2.0 * F10_PI * sp->phase);
+    double pulse = 0.8 + 0.2 * cos(2.0 * F10_PI * sp->phase);
     return (F10SpinnerPose){ 0.0, F10_M10_ARC_TURNS, pulse, 0.0, 0 };
   }
   return (F10SpinnerPose){ sp->phase, F10_M10_ARC_TURNS, 1.0, 0.0, 0 };
@@ -696,14 +696,37 @@ static inline double f10_m13_scale(double elapsed_s, int reduced) {
 }
 
 /* ---- M14: Interruptor Arte no Solido (320 ms anim_suave, red. 120 ms) ---- */
-static inline double f10_m14_step(double *t_lin, int target_on, double dt_ms, int reduced) {
-  double dur = reduced ? (double)F10_FADE : (double)F10_M14_MS;
-  double cur = t_lin ? *t_lin : 0.0;
-  double step = (dt_ms > 0.0 && dur > 0.0) ? (dt_ms / dur) : 0.0;
-  if (target_on) cur = fmin(1.0, cur + step);
-  else cur = fmax(0.0, cur - step);
-  if (t_lin) *t_lin = cur;
-  return reduced ? cur : f10_smoothstep(cur);
+typedef struct {
+  double alpha, from, elapsed_ms;
+  int target_on, reduced;
+} F10ArtFade;
+
+static inline F10ArtFade f10_m14_at(int on) {
+  double a = on ? 1.0 : 0.0;
+  return (F10ArtFade){ a, a, 0.0, !!on, 0 };
+}
+
+static inline double f10_m14_step(F10ArtFade *fade, int target_on, double dt_ms, int reduced) {
+  double target = target_on ? 1.0 : 0.0;
+  double duration, t;
+  if (!fade) return target;
+  /* Um novo OK parte do alfa visível. Só percorre a fração que falta. */
+  if (fade->target_on != !!target_on || fade->reduced != !!reduced) {
+    fade->from = fade->alpha;
+    fade->elapsed_ms = 0.0;
+    fade->target_on = !!target_on;
+    fade->reduced = !!reduced;
+  }
+  if (fade->alpha == target) return target;
+  duration = fabs(target - fade->from) * (reduced ? F10_FADE : F10_M14_MS);
+  if (dt_ms > 0.0) fade->elapsed_ms += dt_ms;
+  if (fade->elapsed_ms >= duration) {
+    fade->alpha = target;
+  } else {
+    t = fade->elapsed_ms / duration;
+    fade->alpha = f10_lerp(fade->from, target, reduced ? t : f10_smoothstep(t));
+  }
+  return fade->alpha;
 }
 
 /* ---- M15: D-01 T39 capsula do Detalhe -> aviso Sala descartada ----------- */

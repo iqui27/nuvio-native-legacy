@@ -522,6 +522,7 @@ static void f10s_qr_solicitar_novo(F10UiCtx *ctx, uint64_t agoraMs) {
   unsigned srvGen;
   if (!ctx) return;
   ctx->convCelNome[0] = 0;
+  f10_m10_reset(&ctx->qrSpin);
   gen = f10_qr_begin_request(&ctx->genGuard);
   juntos_pedir_celular();
   srvGen = juntos_qr_gen();
@@ -1177,7 +1178,7 @@ void f10_sala_fechar(F10UiCtx *ctx) {
   ctx->convCelNome[0] = 0;
   ctx->conviteSobrePlayer = 0;
   ctx->arteFundoSolido = 0;
-  ctx->artFadeLin = 0.0;
+  ctx->artFade = f10_m14_at(0);
   ctx->pushInSec = 0.0;
   ctx->retornarFocoEscolherFonte = 0;
   ctx->t38SemFonteLocal = 0;
@@ -1299,7 +1300,7 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
   /* 2. M14 crossfade da arte no Solido + M13 push-in */
   {
     int querArte = vid ? 1 : ctx->arteFundoSolido;
-    (void)f10_m14_step(&ctx->artFadeLin, querArte, dtMs, red);
+    (void)f10_m14_step(&ctx->artFade, querArte, dtMs, red);
     if (querArte && ctx->lobbyAberto && !ctx->cinemaAtivo) {
       ctx->pushInSec += dtS;
     } else if (!querArte) {
@@ -1517,6 +1518,9 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
     }
   }
   (void)f10_m10_step(&ctx->reconSpin, dtMs, t28b, !t28a && !t28b, red);
+  /* O QR pode estar em geração com a conexão da sala já resolvida. */
+  if (ctx->mostrarConvite && !juntos_url_celular()[0] && f10s_conv_modo(ctx, agoraMs) == 0)
+    (void)f10_m10_step(&ctx->qrSpin, dtMs, t28b, 0, red);
 
   {
     int sid = f10s_status_id(ctx, m);
@@ -2067,7 +2071,7 @@ static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, 
   GfxRect tela = f10s_tela_real(ctx);
   int vid = f10s_vidro(ctx);
   int red = f10s_reduzido(ctx);
-  double artAlpha = vid ? 1.0 : (red ? ctx->artFadeLin : f10_smoothstep(ctx->artFadeLin));
+  double artAlpha = vid ? 1.0 : ctx->artFade.alpha;
   double pushScale = f10_m13_scale(ctx->pushInSec, red);
 
   if (ctx && ctx->host.desenhar_fundo_lobby) {
@@ -2507,13 +2511,14 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
       f10s_icone_tok((GfxRect){ qrCard.x + 59.0f, qrCard.y + 59.0f, 80.0f, 80.0f },
                      "aj_qr-code", NV_C_QR_INK, 0.24f * bodyA);
     } else {
-      F10Spinner spCopy = ctx->reconSpin;
+      F10Spinner spCopy = ctx->qrSpin;
       F10SpinnerPose sp = f10_m10_step(&spCopy, 0.0, 1, 0, red);
       float qr, qg, qb, qa;
       GfxRect anel = { qrCard.x + 63.0f, qrCard.y + 63.0f, 72.0f, 72.0f };
       f10s_unpack_tok(NV_C_QR_INK, &qr, &qg, &qb, &qa);
       gfx_anel(anel, 0.5f, 4.0f, qr, qg, qb, 0.16f * bodyA);
-      gfx_arco(anel, 4.0f, (float)sp.start_turns, (float)sp.sweep_turns, qr, qg, qb, qa * bodyA);
+      gfx_arco(anel, 4.0f, (float)sp.start_turns, (float)sp.sweep_turns,
+               qr, qg, qb, qa * (float)sp.ring_alpha * bodyA);
     }
 
     cx = bx + 230.0f;

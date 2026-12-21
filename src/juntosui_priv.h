@@ -153,7 +153,7 @@ typedef struct {
   char convCelNome[F10_NAME_MAX];
   int conviteSobrePlayer;
   int arteFundoSolido;
-  double artFadeLin;
+  F10ArtFade artFade;
   double pushInSec;
   int retornarFocoEscolherFonte; /* L-13 -> Back devolve foco a Escolher fonte em L-12 */
   int t38SemFonteLocal;
@@ -206,6 +206,7 @@ typedef struct {
 
   /* Geracao QR / sessao e amigos */
   F10GenGuard genGuard;
+  F10Spinner qrSpin;
   F10AmigoItem amigos[F10_UI_FRIENDS_MAX];
   int nAmigos;
 

@@ -69,6 +69,7 @@ static int g_nXforms;
 static int g_vidroFolhaCalls;
 static int g_arcoCalls;
 static int g_qrCardArcoCalls;
+static float g_qrStart, g_qrAlpha;
 static float g_lastArcoStart;
 static int g_txtBadAlpha;
 static int g_clockCalls;
@@ -120,6 +121,7 @@ static void reset_draws(void) {
   g_vidroFolhaCalls = 0;
   g_arcoCalls = 0;
   g_qrCardArcoCalls = 0;
+  g_qrStart = g_qrAlpha = 0.0f;
   g_lastArcoStart = 0.0f;
   g_txtBadAlpha = 0;
   g_clockCalls = 0;
@@ -384,7 +386,11 @@ void gfx_arco(GfxRect r, float esp, float inicio, float fracao,
               float cr, float cg, float cb, float ca) {
   (void)esp; (void)fracao; (void)cr; (void)cg; (void)cb; (void)ca;
   g_arcoCalls++;
-  if (r.x >= 1232.0f && r.x <= 1500.0f && r.w >= 60.0f && r.w <= 80.0f) g_qrCardArcoCalls++;
+  if (r.x >= 1232.0f && r.x <= 1500.0f && r.w >= 60.0f && r.w <= 80.0f) {
+    g_qrCardArcoCalls++;
+    g_qrStart = inicio;
+    g_qrAlpha = ca;
+  }
   g_lastArcoStart = inicio;
 }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
@@ -771,7 +777,7 @@ static void test_l02_l03_arte_so_em_solido(void) {
   /* Em Solido (L-03): linha Arte e focavel e alternavel, com M14 e reset de pushInSec */
   g_vidro = 0;
   f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
-  assert(ctx.artFadeLin <= 0.01);
+  assert(ctx.artFade.alpha <= 0.01);
   ev = make_key(SDLK_DOWN);
   for (i = 0; i < 10; i++) f10_sala_evento(&ctx, &g_motor, &ev, 1920u + (uint64_t)i * 10u);
   assert(ctx.focoAjustes.action_id == F10_ACT_ARTE_FUNDO);
@@ -784,16 +790,16 @@ static void test_l02_l03_arte_so_em_solido(void) {
 
   /* M14 crossfade 320 ms */
   f10_sala_atualizar(&ctx, &g_motor, 2160u, 0.16f);
-  assert(ctx.artFadeLin > 0.45 && ctx.artFadeLin < 0.55);
+  assert(ctx.artFade.alpha > 0.45 && ctx.artFade.alpha < 0.55);
   f10_sala_atualizar(&ctx, &g_motor, 2400u, 0.24f);
-  assert(ctx.artFadeLin >= 0.99);
+  assert(ctx.artFade.alpha >= 0.99);
 
   /* Desliga novamente em Solido */
   ev = make_key(SDLK_LEFT);
   f10_sala_evento(&ctx, &g_motor, &ev, 2500u);
   assert(ctx.arteFundoSolido == 0);
   f10_sala_atualizar(&ctx, &g_motor, 2900u, 0.4f);
-  assert(ctx.artFadeLin <= 0.01);
+  assert(ctx.artFade.alpha <= 0.01);
   puts("PASS: test_l02_l03_arte_so_em_solido");
 }
 
@@ -848,6 +854,30 @@ static void test_l04_trocar_sala_seguranca(void) {
 }
 
 /* ---- Teste 5: L-06 / L-07 / L-08 Convidar, Companion e expiracao qrGen --- */
+static void test_l06_espera_qr(void) {
+  for (int red = 0; red <= 1; ++red) {
+    F10UiCtx ctx;
+    seed_lobby_2m(&ctx);
+    g_reduzido = red;
+    g_urlCel[0] = 0;
+    f10_sala_abrir(&ctx, 1000u);
+    settle_sala(&ctx, 1000u);
+    f10s_abrir_convite(&ctx, &g_motor, 1500u);
+    assert(g_pedirCelCalls == 1);
+    for (int i = 1; i <= 2; ++i) {
+      uint64_t now = 1500u + 550u * (unsigned)i;
+      f10_sala_atualizar(&ctx, &g_motor, now, 0.55f);
+      reset_draws();
+      f10_sala_desenhar(&ctx, &g_motor, now);
+      assert(g_qrCardArcoCalls == 1);
+      assert(fabs(g_qrStart - (!red && i == 1 ? 0.5f : 0.0f)) < 0.001);
+      assert(fabs(g_qrAlpha - (red && i == 1 ? 0.6f : 1.0f)) < 0.001);
+    }
+    assert(g_pedirCelCalls == 1);
+  }
+  puts("PASS: test_l06_espera_qr");
+}
+
 static void test_l06_l07_l08_convidar_e_qr_gen(void) {
   F10UiCtx ctx;
   SDL_Event ev;
@@ -1451,6 +1481,7 @@ int main(void) {
   test_navegacao_2d_foco_id_e_m12();
   test_l02_l03_arte_so_em_solido();
   test_l04_trocar_sala_seguranca();
+  test_l06_espera_qr();
   test_l06_l07_l08_convidar_e_qr_gen();
   test_l09_l10_l11_l12_reconexao_e_fontes();
   test_c01_c04_contagem_m5_m6();
