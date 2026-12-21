@@ -988,6 +988,51 @@ static int residente(const Item *it) {
   return !pressaoAtiva() && pressaoPlay == 100 &&
          distancia(it) <= cachePerfil().fileiras;
 }
+// #676: continuidade da cadeia de retentativa para itens reciclados frios.
+// A reciclagem devolve o slot, mas a disciplina da URL sobrevive aqui: a
+// recriacao herda falhas/tentarEm/cadeia e nasce FALHOU — o caminho normal de
+// re-pedido avalia o vencimento como se o slot nunca tivesse sido reciclado.
+// Sem isto a recriacao nascia PENDENTE e saia na hora, e a falha seguinte
+// reiniciava o recuo no degrau de 2 s — medido na bancada: retentativa ~6 s
+// antes do vencimento apos erro HTTP 500 (que nao grava bloqueio proprio).
+// Tabela pequena e LRU: estouro e falha-aberta (a cadeia reinicia, como antes
+// do patch). Consumida na recriacao — item que recupera nao carrega heranca.
+// Mesma trava do cache (mtx): gravacao e leitura acontecem sob ela.
+#define NV_CADEIA_N 64
+typedef struct {
+  unsigned long h;
+  Uint32 tentarEm, cadeiaProx;
+  int falhas, cadeiaPasso;
+  unsigned long uso;
+} CadeiaCont;
+static CadeiaCont cadeiaTab[NV_CADEIA_N];
+static unsigned long cadeiaUso;
+static void cadeiaGuardar(unsigned long h, const Item *it) {
+  int livre = -1, maisVelho = 0;
+  for (int k = 0; k < NV_CADEIA_N; k++) {
+    if (!cadeiaTab[k].falhas) { livre = k; break; }
+    if (cadeiaTab[k].uso < cadeiaTab[maisVelho].uso) maisVelho = k;
+  }
+  int alvo = livre >= 0 ? livre : maisVelho;
+  cadeiaTab[alvo].h = h;
+  cadeiaTab[alvo].tentarEm = it->tentarEm;
+  cadeiaTab[alvo].cadeiaProx = it->cadeiaProx;
+  cadeiaTab[alvo].falhas = it->falhas;
+  cadeiaTab[alvo].cadeiaPasso = it->cadeiaPasso;
+  cadeiaTab[alvo].uso = ++cadeiaUso;
+}
+static int cadeiaRetomar(unsigned long h, Item *it) {
+  for (int k = 0; k < NV_CADEIA_N; k++)
+    if (cadeiaTab[k].falhas && cadeiaTab[k].h == h) {
+      it->falhas = cadeiaTab[k].falhas;
+      it->tentarEm = cadeiaTab[k].tentarEm;
+      it->cadeiaProx = cadeiaTab[k].cadeiaProx;
+      it->cadeiaPasso = cadeiaTab[k].cadeiaPasso;
+      cadeiaTab[k].falhas = 0;   // consumida: sucesso posterior nao herda nada
+      return 1;
+    }
+  return 0;
+}
 static int despejar(int forcar);
 static int slotLivre(void) {
   if (emVoo() >= (ptv_plataforma() == PTV_ANDROID && nMax / 3 > 8 ? 8 : nMax / 3)) return -1;   // pede de novo no proximo quadro
@@ -1003,7 +1048,28 @@ static int slotLivre(void) {
     }
   // The picker keeps GLuints from update until draw. A new request must
   // wait for a cold slot rather than invalidate artwork still in use.
-  return despejar(0);
+  int des = despejar(0);
+  if (des >= 0) return des;
+  // #676: cache cheio de falhos frios — recicla um FALHOU fora da tela. O
+  // FALHOU visivel e re-pedido a cada quadro e fica quente(): seu recuo e
+  // sua ordem de tentativas ficam intactos. O que saiu da tela nunca volta
+  // a tentar — nao ha scanner de fundo — e segurar o slot e peso morto
+  // permanente: medido na bancada, a pane longa enche o cache inteiro de
+  // FALHOU frios com falhas<3 e nada mais carrega nem depois da volta do
+  // servidor. Se o painel rolar de volta, o pedido recria o item do zero —
+  // a mesma reinicializacao que a reciclagem de falhas>=3 acima ja fazia.
+  for (int i = 0; i < nMax; i++)
+    if (itens[i].estado == FALHOU && !quente(&itens[i])) {
+      // A cadeia de retentativa da URL atravessa a reciclagem (ver cadeiaTab):
+      // a recriacao continua dela em vez de reiniciar no degrau de 2 s.
+      if (itens[i].caminho[0] && itens[i].falhas && !itens[i].localDireto)
+        cadeiaGuardar(itens[i].hash, &itens[i]);
+      soltarBruto(&itens[i]);
+      memset(&itens[i], 0, sizeof(Item));
+      itens[i].lum = -1; itens[i].corR = -1;
+      return i;
+    }
+  return -1;
 }
 
 // VITIMA LRU ENTRE OS PRONTOS, FRIOS PRIMEIRO. Devolve o slot ja limpo, ou -1.
@@ -4485,7 +4551,14 @@ static GLuint tex_obter_limite(const char *caminho, int limite, int urgente,
       itens[novo].urgente = urgente;
       itens[novo].passageiro = passageiro || pedidoFora == 3 ? 1 : 0;
       itens[novo].localDireto = caminhoLocal(caminho);
-      if (itens[novo].localDireto) {
+      if (!itens[novo].localDireto && cadeiaRetomar(h, &itens[novo])) {
+        // #676: recriacao de item que a reciclagem de FALHOU frio devolveu —
+        // nasce FALHOU com a cadeia herdada, e nao PENDENTE enfileirado na
+        // hora: o re-pedido (quadro seguinte) avalia o vencimento em
+        // tentarEm como se o slot nunca tivesse saido do cache, e a falha
+        // seguinte avanca no degrau certo em vez de reiniciar no de 2 s.
+        itens[novo].estado = FALHOU;
+      } else if (itens[novo].localDireto) {
         // Fila cheia nao transforma caminho local em espera de rede nem trava
         // a UI; o estado PENDENTE sera reenfileirado no proximo pedido.
         (void)enfileirarDecodeSemEspera(novo);
