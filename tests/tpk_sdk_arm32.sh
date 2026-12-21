@@ -8,7 +8,8 @@ TPK_SDK_REQUIRE_ARMEL=1
 source tools/tpk/sdk.sh
 ctr_check_system
 ctr_image_exists "$TPK_IMAGE"
-T=$(mktemp -d)
+# No macOS, mktemp sem um modelo pode escolher uma pasta fora da VM.
+T=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-tpk-prova.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 cat > "$T/probe.c" <<'C'
 #include <EGL/egl.h>

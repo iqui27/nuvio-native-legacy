@@ -3,7 +3,9 @@
 TPK_PLATFORM=linux/arm/v5
 TPK_IMAGE=nuvio-tpk-sdk
 TPK_DOCKERFILE=tools/tpk/Dockerfile
-TPK_EXEC=()
+# O Docker armel executa sem prefixo. Um elemento vazio permite expandir
+# ${TPK_EXEC[*]} com set -u no Bash 3.2, que trata () como variável ausente.
+TPK_EXEC=("")
 TPK_OBJDUMP=objdump
 TPK_READELF=readelf
 TPK_ZLIB=/usr/lib/arm-linux-gnueabi/libz.a
