@@ -244,8 +244,12 @@ static CatEp *epReservar(int qtd) {
     b = epGrande;
     if (b && b->cap - b->usado < qtd) b = NULL;
   } else {
-    for (b = epBlocos; b && b->cap - b->usado < qtd; b = b->prox) ;
-    if (!b && (b = epBlocoNovo(EP_BLOCO))) { b->prox = epBlocos; epBlocos = b; }
+    // Bloco novo entra no fim: depois da volta, a faixa reescrita primeiro e a
+    // mais antiga, como no vetor unico, e nao a que a tela acabou de abrir.
+    EpBloco **fim = &epBlocos;
+    while (*fim && (*fim)->cap - (*fim)->usado < qtd) fim = &(*fim)->prox;
+    if (!*fim) *fim = epBlocoNovo(EP_BLOCO);
+    b = *fim;
   }
   if (!b) return NULL;
   b->usado += qtd;
