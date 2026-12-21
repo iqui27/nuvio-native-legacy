@@ -2119,9 +2119,12 @@ static char *baixarImagemTamanho(const char *url, long *n, TexFetchTrace *trace,
   // item conserva a chave virtual; o arquivo usa a variante real quando muda.
   // -1 = nao ha essa arte: falha como um 404, e quem desenha cai na seguinte.
   { char real[NV_TEX_URL_MAX];
-    int r;
+    int r, transporte = 0;
     Uint32 t = SDL_GetTicks();
-    r = arte_fonte_resolver(url, real, sizeof real);
+    r = arte_fonte_resolver_transporte(url, real, sizeof real, &transporte);
+    // a resolucao da fonte fez rede de verdade (consulta ao TMDB): a falha
+    // nao e de bloqueio puro e conta tentativa como qualquer outra (#676).
+    if (transporte) negRedeReal = 1;
     if (trace) trace->resolveMs += SDL_GetTicks() - t;
     if (r < 0) {
       printf("[tex] fonte sem fundo para: %s\n", urlLog(url, urlLogBuf, sizeof urlLogBuf));
