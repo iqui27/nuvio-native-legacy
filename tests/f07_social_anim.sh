@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 CC="${CC:-clang}"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nv-f07-anim.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 
 # 0. Contratos de codigo que o teste dinamico nao enxerga (o que o modulo CHAMA).
 fail() { echo "f07_social_anim: contrato violado: $1" >&2; exit 1; }
@@ -22,11 +23,16 @@ grep -q 'grupoui_prog_passo(&G.pm' src/grupoui.c           || fail "grupoui: G.p
 # especifico de 320/180 ms do Fluxo 07 foi substituido por essa arquitetura.
 grep -q 'NV_C_VEU_PERGUNTA_VIDRO' src/travaui.c && grep -q 'NV_C_VEU_TELA_SOLIDO' src/travaui.c || fail "travaui: veu da Pergunta"
 ! grep -qE '\.72f|\.60f' <(sed -n '/^void travaui_desenhar/,/^}/p' src/travaui.c) || fail "travaui: veu pesado 72%/60%"
-grep -q 'gfx_modal_blur_obter' src/travaui.c && ! grep -q 'gfx_vidro_folha(' src/travaui.c || fail "travaui: blur nao e de captura fixa"
+# P-23 do player usa vidro próprio. Só essa função do Fluxo 10 pode usar
+# gfx_vidro_folha. Em S-05 o teste dinâmico também conta chamadas ao desenhar.
+grep -q 'return gfx_modal_blur_obter();' <(sed -n '/^static GLuint blurFixo(/,/^}/p' src/travaui.c) &&
+  grep -q 'blurQuadro = blurFixo();' <(sed -n '/^void travaui_desenhar(/,/^}/p' src/travaui.c) &&
+  ! grep -Eq 'gfx_vidro_folha[[:space:]]*\(' <(sed '/^static void desenhaEsperaF10(.*{[[:space:]]*$/,/^}/d' src/travaui.c) ||
+  fail "travaui: blur nao e de captura fixa"
 grep -q 'gfx_modal_blur_obter' src/companionui.c            || fail "companionui: blur nao e de captura fixa"
 ! grep -qE 'plrui_kicker|plrui_dicas' src/travaui.c src/companionui.c src/pessoas.c src/grupoui.c src/amigoperfil.c || fail "kicker/barra de dicas legados"
 
-read -r -a SDLF <<< "$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)"
+read -r -a SDLF < <(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)
 build_run() { # $1 nome, resto = flags
   local nome="$1"; shift
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -g -Wall -Wextra -Werror -Wno-unused-function "$@" \

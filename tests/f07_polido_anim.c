@@ -258,6 +258,8 @@ static CelItem item(const char *chave, int nivel, int faixa) {
   CelItem it; memset(&it, 0, sizeof it);
   snprintf(it.chave, sizeof it.chave, "%s", chave);
   it.nivel = nivel; it.faixa = faixa; it.n = 1; it.nE = 1;
+  snprintf(it.e[0].chave, sizeof it.e[0].chave, "%s", chave);
+  it.e[0].nivel = nivel == CEL_COMUM ? 1 : nivel == CEL_ALTO ? 4 : 5;
   snprintf(it.titulo, sizeof it.titulo, "T-%s", chave);
   return it;
 }
@@ -276,7 +278,9 @@ static void t_celeb_regras(void) {
   for (int n = 0; n < 3; n++) for (int f = 0; f < 3; f++) PERTO(cel_prazo_ms(n, f), esp[n][f], 0);
   CHECK(cel_part_total(CEL_ALTO, CEL_FX_RARA, 0) == 24 && cel_part_total(CEL_ALTO, CEL_FX_LENDARIA, 0) == 48);
   CHECK(cel_part_total(CEL_ALTO, CEL_FX_COMUM, 0) == 0);
-  CHECK(cel_part_total(CEL_PLATINA, CEL_FX_LENDARIA, 0) == 128 && cel_part_total(CEL_PLATINA, 0, 1) == 64);
+  CHECK(cel_part_total(CEL_PLATINA, CEL_FX_COMUM, 0) == 64 && cel_part_total(CEL_PLATINA, CEL_FX_COMUM, 1) == 32);
+  CHECK(cel_part_total(CEL_PLATINA, CEL_FX_RARA, 0) == 96 && cel_part_total(CEL_PLATINA, CEL_FX_RARA, 1) == 48);
+  CHECK(cel_part_total(CEL_PLATINA, CEL_FX_LENDARIA, 0) == 128 && cel_part_total(CEL_PLATINA, CEL_FX_LENDARIA, 1) == 64);
   CHECK(cel_part_total(CEL_ALTO, CEL_FX_LENDARIA, 1) == 24);
   // duracao real de cada combinacao (nasce, vive o prazo, termina no quadro do prazo)
   for (int n = 0; n < 3; n++) for (int f = 0; f < 3; f++) {
@@ -306,8 +310,11 @@ static void t_celeb_fila(void) {
   }
   // fila de 6 vagas: a 7a funde as 2 mais antigas do nivel mais baixo com >=2
   memset(s, 0, sizeof *s);
-  char nome[8];
-  for (int i = 0; i < 4; i++) { snprintf(nome, sizeof nome, "c%d", i); CelItem c = item(nome, CEL_COMUM, 0); cel_armar(s, &c, 0, 0, 1u); }
+  const char *const comuns[] = { "c0", "c1", "c2", "c3" };
+  for (size_t i = 0; i < sizeof comuns / sizeof comuns[0]; i++) {
+    CelItem c = item(comuns[i], CEL_COMUM, 0);
+    cel_armar(s, &c, 0, 0, 1u);
+  }
   CelItem al = item("alto", CEL_ALTO, CEL_FX_RARA); cel_armar(s, &al, 0, 0, 1u);
   CelItem pl = item("plat", CEL_PLATINA, 0); cel_armar(s, &pl, 0, 0, 1u);
   CHECK(s->n == 6);
@@ -326,6 +333,60 @@ static void t_celeb_fila(void) {
   cel_armar(s, &u1, 0, 0, 1u);
   CHECK(cel_armar(s, &u2, 0, 0, 1u) == 2);
   CHECK(s->n == 1 && s->q[0].nivel == CEL_PLATINA);
+  // Uma mudanca de 1 para 2 continua Comum. O aviso aguardando sua vez
+  // deve carregar o novo nivel e a nova copia, sem outra vaga.
+  memset(s, 0, sizeof *s);
+  CelItem primeiro = item("e0", CEL_COMUM, CEL_FX_RARA);
+  CelItem segundo = primeiro;
+  segundo.e[0].nivel = 2;
+  strcpy(segundo.titulo, "Novo nivel");
+  cel_armar(s, &primeiro, 0, 0, 1u);
+  CHECK(cel_armar(s, &segundo, 0, 0, 1u) == 2);
+  CHECK(s->n == 1 && s->q[0].n == 1 && cel_nivel_agendado(&s->q[0], "e0") == 2);
+  CHECK(!strcmp(s->q[0].titulo, segundo.titulo));
+  cel_armar(s, &primeiro, 0, 0, 1u);
+  CHECK(cel_nivel_agendado(&s->q[0], "e0") == 2);
+
+  // O representante nem sempre e o primeiro cristal. Promover a chave
+  // do representante e a de um membro oculto conserva todos os demais.
+  for (int i = 1; i < 6; i++) {
+    char chave[16];
+    snprintf(chave, sizeof chave, "e%d", i);
+    CelItem novo = item(chave, CEL_COMUM, CEL_FX_RARA);
+    cel_item_fundir(&s->q[0], &novo);
+  }
+  CHECK(!strcmp(s->q[0].chave, "e5") && s->q[0].n == 6);
+  CelItem promovido = item("e5", CEL_ALTO, CEL_FX_COMUM);
+  CHECK(cel_armar(s, &promovido, 0, 0, 1u) == 2);
+  CHECK(s->n == 1 && s->q[0].n == 6 && s->q[0].nivel == CEL_ALTO && s->q[0].faixa == CEL_FX_RARA);
+  CHECK(cel_nivel_agendado(&s->q[0], "e5") == 4);
+  CelItem oculto = item("e3", CEL_COMUM, CEL_FX_RARA);
+  oculto.e[0].nivel = 3;
+  CHECK(cel_armar(s, &oculto, 0, 0, 1u) == 2);
+  CHECK(s->n == 1 && s->q[0].nDemais == 3 && cel_nivel_agendado(&s->q[0], "e3") == 3);
+  cel_estado_passo(s, 0, 0, 0, 1u);
+  CelItem final = item("e5", CEL_PLATINA, CEL_FX_RARA);
+  CHECK(cel_armar(s, &final, 0, 0, 1u) == 1 && !s->n);
+  CHECK(s->at.it.n == 6 && s->at.it.nE == 3 && s->at.it.nDemais == 3);
+  CHECK(cel_nivel_agendado(&s->at.it, "e5") == 5 && cel_nivel_agendado(&s->at.it, "e3") == 3);
+  CHECK(cel_nivel_agendado(&s->at.it, "e0") == 2 && cel_nivel_agendado(&s->at.it, "e4") == 1);
+  CHECK(cel_nivel_agendado(&s->at.it, "e1") == 1 && cel_nivel_agendado(&s->at.it, "e2") == 1);
+
+  // Uma unica atualizacao pode reunir evolucoes que estavam em vagas
+  // distintas. Mantem a posicao FIFO da primeira e cada chave uma vez.
+  memset(s, 0, sizeof *s);
+  cel_armar(s, &a, 0, 0, 1u);
+  cel_armar(s, &b, 0, 0, 1u);
+  cel_armar(s, &c2, 0, 0, 1u);
+  CelItem lote = item("nova", CEL_COMUM, 0);
+  a.e[0].nivel = c2.e[0].nivel = 3;
+  cel_item_fundir(&lote, &a);
+  cel_item_fundir(&lote, &c2);
+  CHECK(cel_armar(s, &lote, 0, 0, 1u) == 2);
+  CHECK(s->n == 2 && s->q[0].n == 3 && !strcmp(s->q[1].chave, "a1"));
+  CHECK(cel_nivel_agendado(&s->q[0], "c1") == 3 && cel_nivel_agendado(&s->q[0], "c2") == 3);
+  CHECK(cel_nivel_agendado(&s->q[0], "nova") == 1);
+
   free(s);
 }
 
@@ -421,18 +482,44 @@ static void t_celeb_particulas_clarao_duck(void) {
       if (c->cam.clarao > pico) pico = c->cam.clarao;
       ant = c->cam.clarao;
     }
-    CHECK(max > 0 && max <= (minimos ? 64 : 128));
+    CHECK(max == (minimos ? 64 : 128));
     CHECK(maxY <= CEL_LIM_Y + 1e-3f);                            // morrem ao cruzar y 1000
     CHECK(subidas == 1);                                         // clarao unico
     PERTO(pico, 0.35, 0.02);
     CHECK(msClarao > 230.0f && msClarao < 330.0f);               // ~280 ms
     (void)dentro;
   }
+  // A-05: o pico continua completo em 1700 ms. Nao ha faiscas no
+  // assentamento, inclusive com cadencias diferentes e no retarget.
+  it.faixa = CEL_FX_RARA;
+  const int passos[] = {1, 16, 33, 49};
+  for (int rt = 0; rt < 2; rt++) {
+    for (int n = 0; n < 4; n++) {
+      cel_iniciar(c, &it, 0, 0, 5001u);
+      c->retarget = rt;
+      int agora = rt * 300;
+      while (agora < 2600) {
+        int proximo = agora + passos[n];
+        if (agora < 1700 && proximo > 1700) proximo = 1700;
+        if (proximo > 2600) proximo = 2600;
+        cel_passo(c, (proximo - agora) * .001f);
+        agora = proximo;
+        if (agora == 1700) {
+          CHECK(c->nPart == 96);
+          for (int j = 0; j < c->nPart; j++) {
+            CHECK(c->p[j].vida >= 1.2f && c->p[j].vida <= 1.5f);
+            CHECK(c->p[j].y >= 0 && c->p[j].y + c->p[j].lado * .5f <= CEL_LIM_Y);
+          }
+        }
+      }
+      CHECK(!c->nPart && c->spawnados == 96);
+    }
+  }
   // particulas do Alto: Rara 24 / Lendaria 48, nunca abaixo de y 1000
   it.nivel = CEL_ALTO; it.faixa = CEL_FX_RARA;
   cel_iniciar(c, &it, 0, 0, 5u);
   int maxA = 0; while (cel_passo(c, 1.0f / 60.0f)) if (c->nPart > maxA) maxA = c->nPart;
-  CHECK(maxA > 0 && maxA <= 24);
+  CHECK(maxA == 24);
   // reduzido A-12: sem peca/particula/escala/clarao, fade 120 ms
   it.nivel = CEL_PLATINA;
   cel_iniciar(c, &it, 1, 0, 5u);
@@ -448,6 +535,15 @@ static void t_celeb_particulas_clarao_duck(void) {
   CHECK(!algumaPart && !algumaEsc && !algumPecas && !algumClarao);
   CHECK(q > 400);                                                // prazos iguais (9 s)
   // duck: so Platina, -12 dB entre 1000 e 1900 ms; Back < 880 ms sem duck
+  // O marco de 880 ms fica entre dois quadros a 60 Hz.
+  PERTO(cel_duck_natural(879), 0, 1e-6);
+  PERTO(cel_duck_natural(880), 0, 1e-6);
+  PERTO(cel_duck_natural(881), -.1, 1e-5);
+  PERTO(cel_duck_natural(1000), -12, 1e-6);
+  PERTO(cel_duck_natural(1900), -12, 1e-6);
+  PERTO(cel_duck_natural(1901), -11.98, 1e-5);
+  PERTO(cel_duck_natural(2499), -.02, 1e-5);
+  PERTO(cel_duck_natural(2500), 0, 1e-6);
   it.faixa = CEL_FX_COMUM;
   cel_iniciar(c, &it, 0, 0, 5u);
   while (c->ms < 1500.0f) cel_passo(c, 1.0f / 100.0f);

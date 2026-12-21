@@ -45,6 +45,7 @@
 #include "movimento.h"
 #include "layout.h"
 #include "segurar.h"
+#include "okgesto.h"
 #include "ajustes.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -99,9 +100,11 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 // Dock D1 (B7 Salvos): (1120, 40), largura 760, conteudo 696, recuo 32,
 // altura medida pelo conteudo ate o teto seguro y=1032 (NV_TELA_H - 48).
 #include "telefoneui.h"
-#define SP_X          (NV_TELA_W - SP_W - 40.0f)
-#define SP_W          telefoneui_largura(760.0f, NV_TELA_W, 40.0f)
-#define SP_Y          40.0f
+#include "modal21.h"
+static int painelAmigos(void);
+#define SP_X          (painelAmigos() ? (float)NV_SP_TV_SAFE : NV_TELA_W - SP_W - NV_SP_COLUMNS)
+#define SP_W          telefoneui_largura(MODAL21_FOLHA_LISTA_W, NV_TELA_W, NV_SP_COLUMNS)
+#define SP_Y          (painelAmigos() ? (float)NV_SP_TV_SAFE : (float)NV_SP_COLUMNS)
 #define SP_TETO_BASE  (NV_TELA_H - (float)NV_SP_TV_SAFE)
 #define SP_H_MAX      992.0f   /* D1: teto em y1032 (992) */
 #define SP_H_MIN      280.0f
@@ -147,7 +150,7 @@ static int spComKicker;
 // aba Social com vidro; medido no tests/spainel_foco_shot). O conteudo comeca
 // SP_FOCO_AR abaixo do recorte e a rolagem guarda o mesmo ar em cima e embaixo
 // da linha focada.
-#define SP_FOCO_AR      14.0f
+#define SP_FOCO_AR      (painelAmigos() ? 0.f : 14.0f)
 /* atualizacao 15/12 §1 (FIqiM): sem kicker; chips em y152 (local 112),
    conteudo em y222 (local 182). */
 #define SP_LISTA_Y     (SP_Y + 102.0f)
@@ -388,7 +391,7 @@ enum { SPS_CONSENT_NAO = 0, SPS_CONSENT_SIM, SPS_REC, SPS_SUG,
        // lista. Agora os pedidos abrem a aba, cada um com Aceitar e Recusar.
        SPS_PEDIDO,
        // "Ver mais pessoas": abre as sugestoes cortadas (amigoslista.h).
-       SPS_MAIS, SPS_JUNTOS, SPS_JUNTOS_X, SPS_JUNTOS_CODIGO, SPS_GRUPO_ESCOLHER };
+       SPS_MAIS, SPS_JUNTOS, SPS_JUNTOS_X, SPS_JUNTOS_CODIGO, SPS_GRUPO_ESCOLHER, SPS_ALC_OK };
 // A API do alcance e do nome so existe no socialsrv (branch agente/socialsrv).
 // Ate o merge as linhas ficam desligadas; NV_SOCIAL_V2_UI liga so a tela (o
 // teste de captura o usa com a API de mentira).
@@ -426,6 +429,17 @@ static int pedJaFeito(const char *pub) {
 // reconciliacao em recomenda.c), e sem esta marca a pergunta continuaria na
 // tela depois de ja ter sido respondida.
 static int consentEstado = -1;
+static int amigosTv, alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
+// S-37 pode vir direto de Juntos. A pergunta empresta as linhas de Salvos,
+// mas Voltar descarta as escolhas ainda não confirmadas dessa sessão.
+static struct {
+  int ativo, resposta, aparecer, alcance, proposta;
+  NvPerfilSessao sessao;
+  char conta[96];
+} consentGrupo;
+// O roteador observa as teclas desde a tela de origem. Cada ação social
+// acompanha apenas as que recebeu pressionadas ou que começaram nela.
+static OkGesto okEntradaSocial, okAcaoSocial;
 // O nivel na ultima reconstrucao, e 1 enquanto a pessoa reabriu a pergunta.
 #if SP_V2
 static int alcEstado = -2, escolhendoAlcance;
@@ -499,6 +513,8 @@ static char atvRot[SV_EVENTOS_MAX][32];
 static unsigned atvRev = ~0u;
 // O perfil pedido pela linha do amigo (spainel_pediu_perfil).
 static char pedidoPerfil[96];
+static float pedidoPerfilRolagem;
+static int pedidoPerfilDeContato;
 static int temPedidoPerfil;
 
 // Alturas das linhas novas. A recomendacao mantem SP_POSTER_H + SPS_GAP, que e
@@ -745,6 +761,8 @@ void spainel_abrir_titulo(const char *imdb) {
 int spainel_pediu_perfil(char *id, size_t tam) {
   if (!temPedidoPerfil) return 0;
   temPedidoPerfil = 0;
+  pedidoPerfilDeContato = aba == SP_ABA_SOCIAL && foco >= 0 && foco < nSocial && social[foco].tipo == SPS_AMIGO;
+  pedidoPerfilRolagem = scrollY;
   if (id && tam) snprintf(id, tam, "%s", pedidoPerfil);
   return 1;
 }
@@ -1490,6 +1508,11 @@ int spainel_visivel(void) {
   return aberto || entrada > 0.002f || (movAtivo && spVeuFator() > 0.002f);
 }
 
+static int painelAmigos(void) {
+  return amigosTv && aba == SP_ABA_SOCIAL && !editando && spainel_visivel();
+}
+int spainel_mostra_relogio(void) { return painelAmigos(); }
+
 // Resume the existing list after its title closes; retain tab, row and scroll.
 void spainel_voltar_titulo(void) {
   aberto = 1;
@@ -1947,9 +1970,8 @@ static void organizar(void) {
   montarLayout();
 }
 
-// 1 quando o pacote tem o servico de recomendacoes. Com 0 nao ha aba, nao ha
-// selo e nao ha uma linha de rede: o dono publica builds sem NUVIO_REC_URL.
-static int temAbas(void) { return 1; }
+// Na pergunta que veio de Juntos a navegação se limita às respostas.
+static int temAbas(void) { return !consentGrupo.ativo; }
 // "RECURSOS SOCIAIS" (opcao dos Ajustes que desliga o lado social do app): com
 // ela desligada as abas Atividade e Amigos NAO EXISTEM — somem da faixa e nem
 // aparecem em Editar, para ninguem ligar o que nao funciona. Um unico ponto de
@@ -2105,7 +2127,18 @@ static int nVisiveis(void) {
 #define SP_OPC_EXTRA (SP_OPC_Y + SP_OPC_H + 12.0f - SP_LISTA_Y)
 static int temBarra(void);
 static float barraAltura(void);
+// S-30/31, Vay9V e yNwyP. Toda a área usada no desenho também entra no
+// cálculo de foco, de rolagem e dos limites do ponteiro.
+#define SP_AM_PAD       NV_SP_FLOW00_INSET
+#define SP_AM_TOPO      (SP_AM_PAD + NV_SP_TV_SAFE + NV_SP_BLOCKS)
+#define SP_AM_LEGENDA   19.f
+#define SP_AM_TITULO    34.f
+#define SP_AM_TEXTO     29.f
+#define SP_AM_PASSO     (SPS_H_ACAO + NV_SP_ICON_LABEL)
+#define SP_AM_SECAO     (2 * NV_SP_BLOCKS + SP_AM_LEGENDA - NV_SP_ICON_LABEL)
+#define SP_AM_VISIVEIS  7
 static float listaTopo(void) {
+  if (painelAmigos()) return SP_Y + SP_AM_TOPO + (temBarra() ? SP_OPC_EXTRA : 0);
   if (!temBarra()) return SP_LISTA_Y;
   return telefoneui_ativo() ? SP_OPC_Y + barraAltura() + 12 : SP_LISTA_Y + SP_OPC_EXTRA;
 }
@@ -2116,17 +2149,18 @@ static int temRodape(void) {
   return 0;
 }
 static float listaBase(void) {
+  if (painelAmigos()) return SP_Y + spAltura() - SP_AM_PAD;
   return temRodape() ? (SP_Y + spAltura() - 64.0f) : SP_LISTA_BASE;
 }
 
 // 1 enquanto a pergunta de primeira entrada esta na tela.
 static int consentindo(void) {
-  int i = juntos_banner() ? 2 : 0;
+  int i = !consentGrupo.ativo && juntos_banner() ? 2 : 0;
   return aba == SP_ABA_SOCIAL && nSocial > i && social[i].tipo == SPS_CONSENT_NAO;
 }
 // 1 enquanto a pergunta do nivel (alcance) esta na tela.
 static int perguntandoAlcance(void) {
-  int i = juntos_banner() ? 2 : 0;
+  int i = !consentGrupo.ativo && juntos_banner() ? 2 : 0;
   return aba == SP_ABA_SOCIAL && nSocial > i && social[i].tipo == SPS_ALC_0;
 }
 
@@ -2135,6 +2169,13 @@ static int juntosDispVisto = -1;
 static int spsConta(int t) { return t == SPS_IDENT || t == SPS_SIMKL || t == SPS_LETTERBOXD; }
 static float socialAlt(int i) {
   if (i < 0 || i >= nSocial) return 0.0f;
+  if (painelAmigos()) {
+    switch (social[i].tipo) {
+      case SPS_GRUPO_ESCOLHER: case SPS_ENCONTRAR: case SPS_NOME: case SPS_APARECER:
+      case SPS_ALC_0: case SPS_ALC_1: case SPS_ALC_2: return SP_AM_PASSO;
+      case SPS_ALC_OK: return NV_PESSOAS_CONTROLE_H;
+    }
+  }
   switch (social[i].tipo) {
     case SPS_JUNTOS: return 142;
     case SPS_JUNTOS_X: return NV_CTRL_H;
@@ -2178,6 +2219,11 @@ static float socialAntes(int i) {
   // ar em cima e 16 ate a 1a linha (o 1o da lista sem o ar de cima).
   float sh = (i == 0 && socialTopo() <= 0.0f) ? 34.0f : 50.0f;
   if (i < 0 || i >= nSocial) return 0.0f;
+  if (painelAmigos()) {
+    if (social[i].tipo == SPS_APARECER) return 0.f;
+    if (social[i].tipo == SPS_ALC_OK) return SP_AM_PAD - NV_SP_ICON_LABEL;
+    if (social[i].tipo == SPS_AMIGO && (!i || social[i - 1].tipo != SPS_AMIGO)) return SP_AM_SECAO;
+  }
   if (bannerVisto && i == 2) {
     if (social[i].tipo == SPS_CONSENT_NAO) return SPS_CONSENT_TOPO;
     if (social[i].tipo == SPS_ALC_0) return SPS_ALC_TOPO;
@@ -2205,6 +2251,16 @@ static float socialAntes(int i) {
   return (i == 0 || social[i - 1].tipo != social[i].tipo) ? sh : 0.0f;
 }
 
+// O texto de privacidade precisa caber inteiro também nos idiomas que
+// ocupam mais de duas linhas. A medição acompanha a montagem da pergunta.
+static float alturaAjudaAlcance;
+static float amigosAjudaAlcance(float x, float y, float a) {
+  return txt_bloco_corta_bruto(NV_PE_FONTE(BODY),
+                  i18n("Seus amigos veem o que você salvou e assistiu. Dá para mudar quando quiser."),
+                  GFX_TOK_BYTES(NV_C_GLASS_FG_66), x, y + NV_SP_FLOW00_HAIRLINE,
+                  SP_LINHA_W, SP_AM_TEXTO, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 0);
+}
+
 // Altura do bloco de texto que abre a lista e nao recebe foco.
 static float socialTopo(void) {
   if (aba != SP_ABA_SOCIAL || bannerVisto) return 0.0f;
@@ -2213,6 +2269,8 @@ static float socialTopo(void) {
     return socialPerguntaTelefone(0, 0, 0, perguntandoAlcance());
 #endif
   if (consentindo()) return SPS_CONSENT_TOPO;
+  if (painelAmigos() && perguntandoAlcance())
+    return SP_AM_LEGENDA + SP_AM_TITULO + alturaAjudaAlcance + 3 * NV_SP_BLOCKS;
   if (perguntandoAlcance()) return SPS_ALC_TOPO;
   // Com pedido esperando, o texto de "nenhuma recomendacao" sai: os pedidos
   // sao a primeira coisa da aba, e o codigo continua em "Adicionar um amigo".
@@ -2244,9 +2302,9 @@ static void reconstruirSocial(void) {
   nPeds = 0;
   nSocial = 0;
   consentEstado = -1;
-  if (!temAbas()) return;
-  consentEstado = recomenda_aparecer();
-  bannerVisto = juntos_banner();
+  amigosTv = 0;
+  consentEstado = consentGrupo.ativo ? consentGrupo.proposta : recomenda_aparecer();
+  bannerVisto = !consentGrupo.ativo && juntos_banner();
   juntosDispVisto = juntos_disponivel();
   if (bannerVisto) {
     social[nSocial++].tipo = SPS_JUNTOS;
@@ -2271,11 +2329,18 @@ static void reconstruirSocial(void) {
   // antes da resposta (recomenda.h, REC_ALCANCE_NAO_PERGUNTADO), entao ela vem
   // antes da lista como a primeira — e o "Ninguem" e a primeira linha, pelo
   // mesmo motivo do "Nao" de la.
-  alcEstado = recomenda_alcance();
+  amigosTv = !telefoneui_ativo() && !layout_desktop_ativo() && !bannerVisto && juntosDispVisto;
+  int nivel = recomenda_alcance();
+  if (nivel != alcEstado || !amigosTv) alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
+  alcEstado = nivel;
   if (alcEstado == REC_ALCANCE_NAO_PERGUNTADO || escolhendoAlcance) {
     social[nSocial].tipo = SPS_ALC_0; social[nSocial].idx = 0; nSocial++;
     social[nSocial].tipo = SPS_ALC_1; social[nSocial].idx = 0; nSocial++;
     social[nSocial].tipo = SPS_ALC_2; social[nSocial].idx = 0; nSocial++;
+    if (amigosTv) {
+      alturaAjudaAlcance = fmaxf(2 * SP_AM_TEXTO, amigosAjudaAlcance(0, 0, 0));
+      social[nSocial++].tipo = SPS_ALC_OK;
+    }
     return;
   }
 #endif
@@ -2323,7 +2388,12 @@ static void reconstruirSocial(void) {
 #if SP_V2
   // VOCE PARA OS OUTROS: a previa de como os amigos te veem e o nivel de
   // quem ve o que voce assiste, num cartao so, ANTES dos pedidos.
-  if (nSocial + 1 < SP_SOCIAL_MAX) {
+  if (amigosTv) {
+    social[nSocial++] = (SPSocial){.tipo = SPS_GRUPO_ESCOLHER};
+    social[nSocial++] = (SPSocial){.tipo = SPS_ENCONTRAR};
+    social[nSocial++] = (SPSocial){.tipo = SPS_NOME};
+    social[nSocial++] = (SPSocial){.tipo = SPS_APARECER};
+  } else if (nSocial + 1 < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_NOME; social[nSocial].idx = 0; nSocial++;
     social[nSocial].tipo = SPS_ALCANCE; social[nSocial].idx = 0; nSocial++;
   }
@@ -2337,13 +2407,13 @@ static void reconstruirSocial(void) {
       social[nSocial].tipo = SPS_PEDIDO; social[nSocial].idx = (short)i; nSocial++;
     } }
   // UM BOTAO SO para gente nova: busca por nome/@apelido e codigo de amigo.
-  if (nSocial < SP_SOCIAL_MAX) {
+  if (!amigosTv && nSocial < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_ENCONTRAR; social[nSocial].idx = 0; nSocial++;
   }
-  if (juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
+  if (!amigosTv && juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_JUNTOS_CODIGO; social[nSocial].idx = 0; nSocial++;
   }
-  if (juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
+  if (!amigosTv && juntosDispVisto && nSocial < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_GRUPO_ESCOLHER; social[nSocial].idx = 0; nSocial++;
   }
   for (i = 0; i < nRecs && nSocial < SP_SOCIAL_MAX; i++) {
@@ -2382,7 +2452,11 @@ static void reconstruirSocial(void) {
   // mudar de ideia vai procura-lo onde a pergunta foi feita. A alternativa em
   // Ajustes esta descrita no relatorio; as duas podem coexistir.
   // O interruptor fica ANTES das contas: "Contas ligadas" fecha a aba.
-  if (nSocial < SP_SOCIAL_MAX) {
+  if (amigosTv && nSocial + 1 < SP_SOCIAL_MAX) {
+    // Mantém o controle de alcance e a entrada por código acessíveis na lista.
+    social[nSocial++] = (SPSocial){.tipo = SPS_ALCANCE};
+    social[nSocial++] = (SPSocial){.tipo = SPS_JUNTOS_CODIGO};
+  } else if (nSocial < SP_SOCIAL_MAX) {
     social[nSocial].tipo = SPS_APARECER; social[nSocial].idx = 0; nSocial++;
   }
 #if SP_V2
@@ -2402,6 +2476,99 @@ static void reconstruirSocial(void) {
     social[nSocial].tipo = SPS_LETTERBOXD; social[nSocial].idx = 0; nSocial++;
   }
 #endif
+}
+
+void spainel_voltar_amigo(const char *id) {
+  if (!temSocial()) return;
+  // O menu de uma atividade ou recomendação também abre o perfil. Nesse
+  // caso, Voltar retoma a própria atividade, sem trocar de aba.
+  if (!pedidoPerfilDeContato) { spainel_voltar_titulo(); return; }
+  pedidoPerfilDeContato = 0;
+  spainel_ir_aba(SP_ABA_SOCIAL);
+  int primeiro = -1;
+  for (int i = 0; i < nSocial; ++i) {
+    if (social[i].tipo != SPS_AMIGO) continue;
+    if (primeiro < 0) primeiro = i;
+    if (id && !strcmp(id, ctts[social[i].idx].id)) {
+      foco = i;
+      scrollY = pedidoPerfilRolagem;
+      velY = 0;
+      return;
+    }
+  }
+  if (primeiro >= 0) foco = primeiro;
+}
+
+static int contaGrupoDisponivel(void) {
+  return SP_V2 && temSocial() && juntos_disponivel() && perfis_item_ativo() &&
+         !perfil_infantil_ativo() && recomenda_meu_id()[0];
+}
+
+static int consentimentoGrupoAtual(void) {
+  return nv_perfil_sessao_atual(consentGrupo.sessao) && contaGrupoDisponivel() &&
+         !strcmp(consentGrupo.conta, recomenda_meu_id()) &&
+         consentGrupo.aparecer == recomenda_aparecer() && consentGrupo.alcance == recomenda_alcance();
+}
+
+int spainel_consentir_grupo(void) {
+  if (consentGrupo.ativo) return 0;
+  if (!contaGrupoDisponivel() || consentGrupo.resposta) return -1;
+  int aparecer = recomenda_aparecer(), alcance = recomenda_alcance();
+  if (aparecer < REC_APARECER_NAO_PERGUNTADO || aparecer > REC_APARECER_SIM ||
+      alcance < REC_ALCANCE_NAO_PERGUNTADO || alcance > REC_ALCANCE_AMIGOS2) return -1;
+  int decidido = aparecer != REC_APARECER_NAO_PERGUNTADO && alcance != REC_ALCANCE_NAO_PERGUNTADO;
+  if (!decidido && aberto) return -1;
+  // Com as permissões salvas, Grupo abre direto em Iniciar. O OK que trouxe
+  // a pessoa de Juntos ou Salvos só poderá votar depois da própria soltura.
+  okAcaoSocial = okEntradaSocial;
+  if (decidido) return 1;
+  consentGrupo.ativo = 1;
+  consentGrupo.sessao = nv_perfil_sessao_ler();
+  snprintf(consentGrupo.conta, sizeof consentGrupo.conta, "%s", recomenda_meu_id());
+  consentGrupo.proposta = consentGrupo.aparecer = aparecer;
+  consentGrupo.alcance = alcance;
+  spainel_abrir();
+  return 0;
+}
+
+int spainel_resposta_grupo(void) {
+  int resposta = consentGrupo.resposta;
+  consentGrupo.resposta = 0;
+  return resposta;
+}
+
+void spainel_cancelar_consentimento_grupo(void) {
+  if (!consentGrupo.ativo && !consentGrupo.resposta) return;
+  if (consentGrupo.ativo) spainel_fechar();
+  consentGrupo.resposta = 0;
+  entrada = entradaP = entradaV = 0;
+  movAtivo = 0;
+}
+
+static void confirmarConsentimentoGrupo(void) {
+  // Uma resposta recebida de outra TV também invalida o rascunho anterior.
+  if (!consentimentoGrupoAtual() || consentGrupo.proposta == REC_APARECER_NAO_PERGUNTADO ||
+      (consentGrupo.alcance == REC_ALCANCE_NAO_PERGUNTADO && alcProposto == REC_ALCANCE_NAO_PERGUNTADO)) {
+    spainel_fechar();
+    return;
+  }
+  if (consentGrupo.aparecer == REC_APARECER_NAO_PERGUNTADO)
+    recomenda_responder_aparecer(consentGrupo.proposta == REC_APARECER_SIM);
+  if (consentGrupo.alcance == REC_ALCANCE_NAO_PERGUNTADO)
+    recomenda_responder_alcance(alcProposto);
+  int confirmado = recomenda_aparecer() == consentGrupo.proposta &&
+                   recomenda_alcance() == (consentGrupo.alcance == REC_ALCANCE_NAO_PERGUNTADO ?
+                                           alcProposto : consentGrupo.alcance);
+  spainel_fechar();
+  if (confirmado) consentGrupo.resposta = 1;
+}
+
+void spainel_voltar_grupo(void) {
+  if (!temSocial() || !juntos_disponivel()) return;
+  spainel_ir_aba(SP_ABA_SOCIAL);
+  for (int i = 0; i < nSocial; ++i) {
+    if (social[i].tipo == SPS_GRUPO_ESCOLHER) { foco = i; break; }
+  }
 }
 
 static void reconstruirAtividade(void) {
@@ -2465,6 +2632,7 @@ static void trocaIniciar(int dir) {
 }
 static void trocarAba(int nova) {
   if (!temAbas() || nova == aba) return;
+  alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
   trocaIniciar(posNaFaixa(nova) >= posNaFaixa(aba) ? 1 : -1);
   if (aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   aba = nova;
@@ -2913,6 +3081,7 @@ void spainel_abrir(void) {
   memset(toqueSocial, 0, sizeof toqueSocial);
 #endif
   foco = 0; sugAberto = 0;
+  alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
   pedCol = 0; alcCol = -1;
   okDesde = 0;
   okBloqAteSoltar = teclaOkHeldNow();
@@ -2947,6 +3116,13 @@ void spainel_abrir(void) {
   // fechado; sem isto a pessoa abriria o painel e veria a bola andar sozinha,
   // que le como "alguem acabou de mexer aqui".
   animSw = -1.0f;
+  if (consentGrupo.ativo) {
+    // A consulta temporária não altera a última aba nem marca avisos lidos.
+    aba = SP_ABA_SOCIAL;
+    trocaT = 1.f; trocaV = 0.f;
+    reconstruirSocial();
+    return;
+  }
   reconstruir();
   // AUDITORIA (tools/auditoria-release.sh): o smoke do Mac le esta linha.
   printf("[spainel] aberto: %d salvos (lista local %d)\n", nLinhas, salvos_n());
@@ -2971,6 +3147,11 @@ void spainel_abrir(void) {
 
 void spainel_fechar(void) {
   int red = ajustes_animacoes_reduzidas();
+  if (consentGrupo.ativo) {
+    memset(&consentGrupo, 0, sizeof consentGrupo);
+    consentGrupo.resposta = -1;
+    alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
+  }
   if (aberto && aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   maisFecharImediato();
   pop = POP_NADA;
@@ -3262,7 +3443,13 @@ static void okSocial(void) {
         return;
       case SPS_CONSENT_NAO:
       case SPS_CONSENT_SIM:
-        recomenda_responder_aparecer(social[foco].tipo == SPS_CONSENT_SIM);
+        if (consentGrupo.ativo) {
+          consentGrupo.proposta = social[foco].tipo == SPS_CONSENT_SIM ? REC_APARECER_SIM : REC_APARECER_NAO;
+          if (consentGrupo.alcance != REC_ALCANCE_NAO_PERGUNTADO) {
+            confirmarConsentimentoGrupo();
+            return;
+          }
+        } else recomenda_responder_aparecer(social[foco].tipo == SPS_CONSENT_SIM);
         reconstruirSocial();
         // A LISTA COMECA DO TOPO depois da resposta. Manter o foco na linha 1
         // deixaria o dedo em cima de uma sugestao que a pessoa nem viu
@@ -3270,7 +3457,7 @@ static void okSocial(void) {
         foco = 0;
         scrollY = 0.0f; velY = 0.0f;
         memset(animFoco, 0, sizeof animFoco);
-        recomenda_marcar_vistas();
+        if (!consentGrupo.ativo) recomenda_marcar_vistas();
         return;
       case SPS_SUG:
         // UMA ACAO, como o pedido pediu: o OK vincula. O servidor recalcula
@@ -3341,7 +3528,16 @@ static void okSocial(void) {
       case SPS_ALC_0:
       case SPS_ALC_1:
       case SPS_ALC_2:
-        recomenda_responder_alcance(social[foco].tipo - SPS_ALC_0);
+        alcProposto = social[foco].tipo - SPS_ALC_0;
+        if (painelAmigos()) { foco = nSocial - 1; return; }
+        /* fall through */
+      case SPS_ALC_OK:
+        // Só a confirmação explícita grava o nível. Chegar a Concluir
+        // pelas setas sem escolher nada devolve o foco a Ninguém.
+        if (alcProposto == REC_ALCANCE_NAO_PERGUNTADO) { foco = 0; return; }
+        if (consentGrupo.ativo) { confirmarConsentimentoGrupo(); return; }
+        recomenda_responder_alcance(alcProposto);
+        alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
         escolhendoAlcance = 0;
         reconstruirSocial();
         foco = 0;
@@ -3427,7 +3623,7 @@ static void okSocial(void) {
         teclado_permitir_vazio(1);
         return;
 #else
-      case SPS_ALC_0: case SPS_ALC_1: case SPS_ALC_2: case SPS_ALCANCE: case SPS_NOME: case SPS_IDENT:
+      case SPS_ALC_0: case SPS_ALC_1: case SPS_ALC_2: case SPS_ALC_OK: case SPS_ALCANCE: case SPS_NOME: case SPS_IDENT:
       case SPS_SIMKL: case SPS_LETTERBOXD:
         return;
 #endif
@@ -3533,6 +3729,7 @@ static float painelAltura(void) {
 
 static float spPainelDx(void) {
   if (deIlha) return 0.0f;
+  if (painelAmigos()) return movReduzido ? 0.f : -(1.f - entrada) * SP_MOV_DESLIZE_PX;
   if (movAtivo) return movReduzido ? 0.0f : (1.0f - entrada) * SP_MOV_DESLIZE_PX;
   return (1.0f - entrada) * (NV_TELA_W - SP_X);
 }
@@ -3806,7 +4003,27 @@ static void trocarAbaDaLista(int d) {
   faixaExpandida = 0;
   if (aba == nova && nVisiveis() > 0) foco = antes < nVisiveis() ? antes : 0;
 }
+static int focoEmConsentimento(void) {
+  if (!aberto || aba != SP_ABA_SOCIAL || editando || maisAberto || pop ||
+      tecladoPara || foco < 0 || foco >= nSocial) return 0;
+  int tipo = social[foco].tipo;
+  return tipo == SPS_CONSENT_NAO || tipo == SPS_CONSENT_SIM ||
+         (tipo >= SPS_ALC_0 && tipo <= SPS_ALC_2) || tipo == SPS_ALC_OK;
+}
+
+// Fora da pergunta e da passagem para Grupo, o OK de outras telas
+// continua chegando inteiro aos respectivos gestos longos.
+int spainel_gesto(const SDL_Event *e) {
+  if (!e) return 0;
+  int retido = okgesto_filtrar(&okEntradaSocial, e, 0, 0);
+  int acao = okgesto_filtrar(&okAcaoSocial, e, -1, 0);
+  if (okgesto_perdeu_foco(e) && focoEmConsentimento()) okBloqAteSoltar = 0;
+  return e->type == SDL_KEYDOWN && (acao || (retido && focoEmConsentimento()));
+}
+
 void spainel_evento(const SDL_Event *e) {
+  if (!e) return;
+  if (e->type != SDL_KEYDOWN) spainel_gesto(e);
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) { toquerol_limpar(&toquePainel); toquerol_limpar(&toquePop); toquerol_limpar(&toqueEditar); }
 #endif
@@ -3820,6 +4037,8 @@ void spainel_evento(const SDL_Event *e) {
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (pop) { popEvento(e); return; }
   if (maisAberto) { maisEvento(e); return; }
+  if (e->type == SDL_KEYDOWN &&
+      okgesto_filtrar(&okAcaoSocial, e, focoEmConsentimento() ? 0 : -1, 0)) return;
   // A SOLTURA DO OK numa linha de Salvos: curto abre o titulo, longo abre o
   // menu (se spainel_atualizar ainda nao o abriu no limiar — um quadro lento
   // ou um teste sem quadro). Soltura sem o KEYDOWN daqui nao e clique: e o OK
@@ -3865,6 +4084,15 @@ void spainel_evento(const SDL_Event *e) {
     return;
   }
   if (editando) { editarTecla(k); return; }
+  if (consentGrupo.ativo && (ehBack || !consentimentoGrupoAtual())) {
+    spainel_fechar();
+    return;
+  }
+  if (ehBack && painelAmigos() && perguntandoAlcance() && alcProposto != REC_ALCANCE_NAO_PERGUNTADO) {
+    foco = alcProposto;
+    alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
+    return;
+  }
   if (gerCats) {
     int n = sorg_n_categorias();
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
@@ -3885,7 +4113,7 @@ void spainel_evento(const SDL_Event *e) {
   }
   // Qualquer outra tecla no meio desfaz o gesto, como na home (observarHold).
   if (!teclaOk(k)) okDesde = 0;
-  else if (okBloqAteSoltar) return;
+  else if (okBloqAteSoltar && !focoEmConsentimento()) return;
   // Voltar desfaz uma camada por vez: confirmacao de aviso, recorte da Saude,
   // motivos do Sense, faixa de abas e so entao a Dock.
   if (aba == SP_ABA_AVISOS && avisosConf && ehBack) { avisosConf = 0; return; }   /* D5-07 */
@@ -4154,7 +4382,7 @@ void spainel_evento(const SDL_Event *e) {
         if (!e->key.repeat && !okDesde) { okDesde = SDL_GetTicks(); if (!okDesde) okDesde = 1; }
         return;
       }
-      okSocial();
+      if (!e->key.repeat) okSocial();
       return;
     }
     // A decisao fica para a soltura (ou para o limiar, em spainel_atualizar).
@@ -4187,7 +4415,8 @@ void spainel_atualizar(float dt, Uint32 agora) {
   movClock += passoMs;
 
   // "Abrir" das acoes em linha (D2-05): o mesmo que o OK curto no cartao.
-  if (aberto && ctx_pediu_abrir_painel()) abrirLinha();
+  if (consentGrupo.ativo && !consentimentoGrupoAtual()) spainel_fechar();
+  if (aberto && !consentGrupo.ativo && ctx_pediu_abrir_painel()) abrirLinha();
   // A altura da Dock segue o conteudo (D1): ~240 ms ate assentar; na abertura
   // (o painel ainda nascendo) e no modo reduzido vai direto ao alvo.
   /* atualizacao 15/12 §3: 240 ms com 1-(1-t)^3; alvo novo no meio parte do
@@ -4234,7 +4463,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   // reconstruir, a lista continuaria a do instante da abertura. Ver listaVelha:
   // a pergunta por quadro sao duas revisoes, e nao um retrato do catalogo.
   if (aberto && listaVelha()) reconstruir();
-  if (aberto && aba == SP_ABA_SOCIAL &&
+  if (aberto && !consentGrupo.ativo && aba == SP_ABA_SOCIAL &&
       (bannerVisto != juntos_banner() || juntosDispVisto != juntos_disponivel()))
     reconstruirSocial();
   // O teclado de nome de categoria e o que ele devolveu.
@@ -4305,7 +4534,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (identConfirma && !(aberto && aba == SP_ABA_SOCIAL && foco >= 0 && foco < nSocial &&
                          social[foco].tipo + 1 == identConfirma)) identConfirma = 0;
 #endif
-  if (aberto && aba == SP_ABA_SOCIAL &&
+  if (aberto && !consentGrupo.ativo && aba == SP_ABA_SOCIAL &&
       (nRecs != recomenda_n() || nSugs != recomenda_n_sugestoes() || pedidosMudaram() ||
        consentEstado != recomenda_aparecer() || svRevSocial != socialvis_revisao()
 #if SP_V2
@@ -6168,7 +6397,7 @@ static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
   (void)alt;
   if (cur < 0 || cur > 2) cur = 0;
   sel = (v > 0.5f && alcCol >= 0 && alcCol <= 2) ? alcCol : cur;
-  if (y < listaTopo()) {
+  if (!painelAmigos() && y < listaTopo()) {
     GfxRect c = { x0, y - 116.0f, 696.0f, 260.0f };
     gfx_cor(c, 20.0f / c.h, 1, 1, 1, 0.031f * a);
   }
@@ -6833,7 +7062,8 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   }
   static unsigned revPronto;
   static Uint32 desde, pintadoEm;
-  int vid = ajustes_vidro() != 0;
+  // S-30/31 compõem o véu em degradê sobre o fundo limpo nos dois materiais.
+  int vid = ajustes_vidro() != 0 || painelAmigos();
   int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f &&
                gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
@@ -6997,6 +7227,10 @@ static void desenhaSenseAurora(GfxRect p, float raioForma, float a, Uint32 agora
 // ALTURA PELO CONTEUDO (D1/D8-11: "altura = conteudo + 24; piso 360"). O
 // fim do conteudo e medido no quadro anterior, sem a rolagem.
 static float spAlturaAlvo(void) {
+  if (painelAmigos()) {
+    float limite = SP_AM_VISIVEIS * SP_AM_PASSO + SP_AM_SECAO - NV_SP_ICON_LABEL;
+    return listaTopo() - SP_Y + fminf(conteudoAltura(), limite) + SP_AM_PAD;
+  }
   float fim = (aba == SP_ABA_SENSE && !editando) ? senseFim : spFim;
   float piso = (spPisoLista && !editando) ? 624.0f : 360.0f, h;
   if (fim <= SP_Y) return painelAltura();
@@ -7835,11 +8069,176 @@ static void spDesenhaFadeInferior(float xp, float base, float ph, float a, int v
   }
 }
 
+// Fluxo 07. O véu horizontal preserva a cena no lado livre. Só o painel
+// recebe o desfoque do material de vidro.
+static void amigosVeu(float a) {
+  static const float pos[] = {0, 1};
+  unsigned fundo = NV_C_BG & ~255u;
+  unsigned cores[] = {fundo | (unsigned)(.50f * 255.f * a + .5f),
+                      fundo | (unsigned)(.80f * 255.f * a + .5f)};
+  ESCALA_REAL_INI();
+  gfx_degrade((GfxRect){0, 0, NV_LAYOUT_REAL_W, NV_LAYOUT_REAL_H}, 0, 1, 2, pos, cores);
+  ESCALA_REAL_FIM();
+}
+
+static void amigosFolha(GfxRect r, float raio, float a) {
+  if (!gfx_efeitos_minimos())
+    gfx_sombra_caixa(r, raio * r.h, 0, NV_SP_BLOCKS, SP_AM_PAD * 2,
+                     (unsigned)(GFX_TOK_A(NV_C_BIBLIO_DEPTH) * a * 255.f));
+  if (ajustes_vidro()) {
+    int semAro = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    gfx_vidro_material(r, raio, GFX_VIDRO_DENS_MODAL, a);
+    gfx_vidro_sem_aro = semAro;
+    // A receita modal da TV já escurece a cena. O restante da tinta
+    // de $glass-modal mantém o contraste das legendas sobre arte clara.
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * .65f * a);
+  } else {
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+  }
+}
+
+static float amigosTexto(TxtEstilo papel, const char *texto, float x, float cy,
+                         float w, unsigned cor, float a) {
+  TxtLinha l = txt_linha_corta_bruta(papel, texto, GFX_TOK_BYTES(cor), 255, w);
+  txt_desenhar_alpha(l, x, cy - l.h * .5f, GFX_TOK_A(cor) * a);
+  return l.w;
+}
+
+static void amigosPergunta(float x, float y, float a) {
+  char passo[64];
+  snprintf(passo, sizeof passo, i18n("Passo %d de %d"), 2, 2);
+  amigosTexto(NV_PE_FONTE(CAPTION), passo, x, y + SP_AM_LEGENDA * .5f, SP_LINHA_W, NV_C_GLASS_FG_66, a);
+  y += SP_AM_LEGENDA + NV_SP_BLOCKS;
+  amigosTexto(NV_PE_FONTE(TITLE), i18n("Quem vê o que você assiste?"), x, y + SP_AM_TITULO * .5f,
+              SP_LINHA_W, NV_C_GLASS_FG, a);
+  y += SP_AM_TITULO + NV_SP_BLOCKS;
+  amigosAjudaAlcance(x, y, a);
+}
+
+static void amigosInterruptor(float x, float cy, float a) {
+  const float pad = NV_SP_ICON_LABEL, h = SP_AM_PAD, d = h - 2 * pad;
+  float lig = anim_clamp(animSw, 0.f, 1.f), cr, cg, cb;
+  GfxRect trilho = {x, cy - h * .5f, 2 * d + pad, h};
+  ajustes_acento(&cr, &cg, &cb);
+  if (lig < 1.f)
+    gfx_cor(trilho, NV_RAIO_PILL, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+  gfx_cor(trilho, NV_RAIO_PILL, cr, cg, cb, lig * a);
+  GfxRect bola = {x + pad + (trilho.w - d - 2 * pad) * lig, trilho.y + pad, d, d};
+  gfx_cor(bola, NV_RAIO_PILL, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+}
+
+static void amigosConcluir(int i, float dx, float y, float f, float a) {
+  const char *texto = i18n("Concluir");
+  float w = fminf(SP_LINHA_W, pessoas_botao_largura(texto, "aj_check", f));
+  GfxRect r = {SP_X + dx + SP_AM_PAD, y, w, NV_PESSOAS_CONTROLE_H};
+  if (spPont) ponteiro_alvo_faixa(r.x, y, w, r.h, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i, 0);
+  pessoas_botao(r, texto, "aj_check", f, a);
+}
+
+static int amigosLinha(int i, float dx, float y, float a) {
+  const char *rotulo, *sub = NULL, *icone = NULL;
+  const RecContato *contato = NULL;
+  const SvAmigo *am = NULL;
+  const float ic = NV_TXT_NUM_SIZE;
+  float f = focoVisual(i < SP_MAX && !maisAberto ? animFoco[i] : 0.f);
+  int tipo = social[i].tipo, idx = social[i].idx;
+  GfxRect r = {SP_X + dx + SP_AM_PAD, y, SP_LINHA_W, SPS_H_ACAO};
+  float cy = y + r.h * .5f, x = r.x + NV_SP_BLOCKS, fim = r.x + r.w - NV_SP_BLOCKS;
+  char buf[320];
+  switch (tipo) {
+    case SPS_ALC_OK: amigosConcluir(i, dx, y, f, a); return 1;
+    case SPS_ALC_0:
+      rotulo = i18n("Ninguém"); sub = i18n("Só você vê"); icone = "aj_lock"; break;
+    case SPS_ALC_1:
+      rotulo = i18n("Amigos"); sub = i18n("Recomendado"); icone = "aj_users"; break;
+    case SPS_ALC_2:
+      rotulo = i18n("Amigos de amigos"); icone = "aj_globe"; break;
+    case SPS_GRUPO_ESCOLHER:
+      rotulo = i18n("Escolher em grupo");
+      sub = i18n("Noite em Grupo com quem está na sala"); icone = "aj_users"; break;
+    case SPS_ENCONTRAR:
+      rotulo = i18n("Adicionar pessoas"); icone = "aj_user-plus"; break;
+    case SPS_NOME: {
+      const ContaPerfil *pf = perfis_item_ativo();
+      const char *nome = recomenda_meu_nome();
+      int nivel = recomenda_alcance();
+      const char *alcance = nivel == REC_ALCANCE_AMIGOS2 ? i18n("Amigos de amigos") :
+                            nivel == REC_ALCANCE_AMIGOS ? i18n("Amigos") : i18n("Ninguém");
+      if (!nome[0]) nome = pf && pf->nome[0] ? pf->nome : i18n("Nome do perfil");
+      snprintf(buf, sizeof buf, "%s · %s", nome, alcance);
+      rotulo = i18n("Como você aparece"); sub = buf; icone = "aj_eye"; break;
+    }
+    case SPS_APARECER:
+      rotulo = i18n("Aparecer para outras pessoas"); icone = "aj_globe"; break;
+    case SPS_AMIGO: {
+      if (idx < 0 || idx >= nCtts || cttCadeia[idx]) return 0;
+      contato = &ctts[idx];
+      rotulo = contato->nome;
+      am = cttSv[idx] >= 0 ? socialvis_amigo(cttSv[idx]) : NULL;
+      if (am && am->nTit > 0) {
+        const SvEvento *ev = &am->tit[0];
+        long long dias = ((long long)time(NULL) - ev->quando) / 86400;
+        if (am->agora) snprintf(buf, sizeof buf, i18n("assistindo %s"), ev->titulo);
+        else if (dias >= 7 && dias < 14) snprintf(buf, sizeof buf, "%s", i18n("há 1 semana"));
+        else socialvis_quando(ev->quando, buf, sizeof buf);
+        sub = buf;
+      } else sub = i18n("Ainda sem atividade");
+      break;
+    }
+    default: return 0;
+  }
+  if (spPont) ponteiro_alvo_faixa(r.x, y, r.w, r.h, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i, 0);
+  if (f > .001f && !gfx_foco_placa(r, NV_R_TILE / r.h, f, a)) {
+    unsigned cor = ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS;
+    if (!gfx_efeitos_minimos())
+      gfx_sombra_caixa(r, NV_R_TILE, 0, NV_SP_BUTTONS, SP_AM_PAD, (unsigned)(a * f * 64.f));
+    gfx_cor(r, NV_R_TILE / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * f * a);
+    GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, NV_BORDER_FLOW00_FIELD);
+    gfx_anel(r, NV_R_TILE / r.h, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+             GFX_TOK_A(NV_C_STROKE_SOFT) * f * a);
+    gfx_recorte_voltar(ant);
+  }
+  if (tipo == SPS_APARECER) {
+    fim -= 2 * NV_SP_BLOCKS + NV_SP_ICON_LABEL;
+    amigosInterruptor(fim, cy, a);
+    fim -= NV_SP_ITEMS;
+  } else if (tipo >= SPS_ALC_0 && tipo <= SPS_ALC_2 && alcProposto == tipo - SPS_ALC_0) {
+    float cr, cg, cb;
+    ajustes_acento_marca(&cr, &cg, &cb);
+    gfx_icone((GfxRect){fim - ic, cy - ic * .5f, ic, ic}, "aj_check", cr, cg, cb, a);
+    fim -= ic + NV_SP_ITEMS;
+  }
+  unsigned tinta = f > .5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+  if (contato) {
+    static const unsigned cores[] = {NV_C_PROFILE_2, NV_C_PROFILE_3, NV_C_PROFILE_4, NV_C_PROFILE_5, NV_C_PROFILE_6};
+    const char *url = am && am->avatar[0] ? am->avatar : contato->avatar;
+    const float d = NV_SP_TV_SAFE;
+    pessoas_avatar((GfxRect){x, cy - d * .5f, d, d}, url, rotulo,
+                   cores[idx % (sizeof cores / sizeof cores[0])], NV_PE_FONTE(MIN), a);
+    x += d + NV_SP_ITEMS;
+  } else {
+    gfx_icone((GfxRect){x, cy - ic * .5f, ic, ic}, icone, GFX_TOK_RGB(tinta), GFX_TOK_A(tinta) * a);
+    x += ic + NV_SP_ITEMS;
+  }
+  float nomeY = sub ? cy - (SP_AM_LEGENDA + NV_SP_ICON_LABEL) * .5f : cy;
+  float nomeW = amigosTexto(NV_PE_FONTE(BODY_L), rotulo, x, nomeY, fim - x, tinta, a);
+  if (contato) {
+    float selo = rec_selo_pessoa_largura(contato->selo);
+    if (selo > 0 && x + nomeW + NV_SP_BUTTONS + selo <= fim)
+      rec_selo_pessoa(x + nomeW + NV_SP_BUTTONS, nomeY - BADGE_H * .5f, contato->selo, a);
+  }
+  if (sub) amigosTexto(NV_PE_FONTE(CAPTION), sub, x, cy + (NV_TXT_BODY_L_SIZE * .5f + NV_SP_ICON_LABEL),
+                       fim - x, NV_C_GLASS_FG_66, a);
+  return 1;
+}
+
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, y, xp, xl, al;
   float ph = spAltura();
   float menorLado = SP_W < ph ? SP_W : ph;
-  float raioForma = menorLado > 1.0f ? SP_RAIO / menorLado : 0.0f;
+  float raioPainel = painelAmigos() ? NV_R_ISLAND : SP_RAIO;
+  float raioForma = menorLado > 1.0f ? raioPainel / menorLado : 0.0f;
   int i;
   const int vid = ajustes_vidro() != 0;
   GLuint blurTex = 0;
@@ -7857,7 +8256,7 @@ static void desenharPainel(Uint32 agora) {
   if (deIlha) {
     GfxRect o = (morfSense || aberto || !destinoOk) ? origem : destino;
     float e = entradaP < 0.0f ? 0.0f : entradaP;
-    float rFim = SP_RAIO, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
+    float rFim = raioPainel, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
     float menorF;
     forma.x = o.x + (SP_X - o.x) * e;  forma.y = o.y + (SP_Y - o.y) * e;
     forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (spAltura() - o.h) * e;
@@ -7874,7 +8273,12 @@ static void desenharPainel(Uint32 agora) {
   // Material runtime (B7): vidro usa o blur compartilhado do modal quando ele
   // existe; sem ele cai no veu solido. O desenho da Home continua congelado no
   // snap, entao o veu nao custa uma passada extra por quadro.
-  if (vid) {
+  if (painelAmigos()) {
+    amigosVeu(vf);
+    spUltimoVidro = vid;
+    spUltimoBlurUsado = 0; // Só o material da folha desfoca. O véu não usa o blur de tela.
+    spUltimoVeuAlfa = .8f * vf;
+  } else if (vid) {
     blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
     if (blurTex) {
       ESCALA_REAL_INI();
@@ -7905,7 +8309,10 @@ static void desenharPainel(Uint32 agora) {
 
   // Painel flutuante escuro e neutro; o veu separa a camada do conteudo sem
   // uma luz decorativa colorida competindo com posters e selos.
-  { GfxRect p = { SP_X + x, SP_Y, SP_W, spAltura() };
+  if (painelAmigos()) {
+    GfxRect painel = deIlha ? forma : (GfxRect){SP_X + x, SP_Y, SP_W, spAltura()};
+    amigosFolha(painel, raioForma, deIlha ? entrada : a);
+  } else { GfxRect p = { SP_X + x, SP_Y, SP_W, spAltura() };
     float as = a;
     if (deIlha) { p = forma; as = entrada > 0.08f ? 1.0f : entrada / 0.08f; }
     // O PAINEL E UMA ILHA (Glass UI, mockup tela 3), no material da folha de
@@ -8021,7 +8428,11 @@ static void desenharPainel(Uint32 agora) {
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
   // Reuse the same localized title for the incoming and outgoing animation.
-  { float maxT = temAbas() && !editando ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
+  if (painelAmigos() && foco != SP_FOCO_ABAS) {
+    float tx = SP_X + x + SP_AM_PAD, ty = SP_Y + SP_AM_PAD;
+    amigosTexto(TXT_VOD_40B, i18n("Amigos"), tx, ty + NV_SP_TV_SAFE * .5f, SP_LINHA_W, NV_C_GLASS_FG, al * a);
+    if (spPont && temAbas()) ponteiro_alvo(tx, ty, SP_LINHA_W, NV_SP_TV_SAFE, ponteiroAbasFoco, ponteiroAbaAbrir, aba, 0);
+  } else { float maxT = temAbas() && !editando ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
     TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO,
                                  tituloAgora(),
                                  SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, editando ? SP_INTERNO : maxT);
@@ -8183,6 +8594,7 @@ static void desenharPainel(Uint32 agora) {
     // a lista que vem logo abaixo, e um texto fixo com linhas passando por
     // baixo dele leria como duas telas empilhadas.
     if (!bannerVisto && consentindo()) desenhaConsentimento(x, y, a);
+    else if (painelAmigos() && perguntandoAlcance()) amigosPergunta(SP_X + x + SP_AM_PAD, y, a);
     else if (!bannerVisto && perguntandoAlcance()) desenhaAlcancePergunta(x, y, a);
     y += socialTopo();
     for (i = 0; i < nSocial; i++) {
@@ -8197,7 +8609,13 @@ static void desenharPainel(Uint32 agora) {
           snprintf(rotPed, sizeof rotPed, i18n("Pedidos de amizade (%d)"), nPeds);
           socialSecao(SP_X + x, y, rotPed, a, cab < 40.0f);
         }
-        if ((social[i].tipo == SPS_SUG || social[i].tipo == SPS_AMIGO || social[i].tipo == SPS_NOME ||
+        if (painelAmigos() && social[i].tipo == SPS_AMIGO && y + cab >= listaTopo() && y <= base) {
+          char total[64];
+          if (nCtts == 1) snprintf(total, sizeof total, "%s", i18n("1 amigo"));
+          else snprintf(total, sizeof total, i18n("%d amigos"), nCtts);
+          amigosTexto(NV_PE_FONTE(CAPTION), total, SP_X + x + SP_AM_PAD,
+                      y + cab - NV_SP_BLOCKS - SP_AM_LEGENDA * .5f, SP_LINHA_W, NV_C_GLASS_FG_66, a);
+        } else if ((social[i].tipo == SPS_SUG || social[i].tipo == SPS_AMIGO || social[i].tipo == SPS_NOME ||
              spsConta(social[i].tipo)) &&
             y + cab >= listaTopo() && y <= base)
           { char rs[120];
@@ -8221,6 +8639,10 @@ static void desenharPainel(Uint32 agora) {
       { float yv = y, av = alt;
         if (spsConta(social[i].tipo)) { av = SPS_H_CONTAS; if (i > 0 && spsConta(social[i - 1].tipo)) yv -= SPS_H_CONTAS; }
       if (yv + av >= listaTopo() && yv <= base) {
+        if (painelAmigos() && amigosLinha(i, x, y, a)) {
+          y += alt + SPS_GAP;
+          continue;
+        }
         // Phone multi-action rows register their exact controls in the draw
         // helper; the whole-row Return would select the previous column.
         if (spPont && !spsConta(social[i].tipo) &&
@@ -8401,7 +8823,7 @@ static void desenharPainel(Uint32 agora) {
     }
     gfx_sem_recorte();
   }
-  spDesenhaFadeInferior(xp, base, ph, a, vid, blurTex != 0);
+  if (!painelAmigos()) spDesenhaFadeInferior(xp, base, ph, a, vid, blurTex != 0);
 }
 
 const char *spainel_foco_social(void) {
@@ -8411,6 +8833,12 @@ const char *spainel_foco_social(void) {
     case SPS_ENCONTRAR: return "encontrar";
     case SPS_JUNTOS_CODIGO: return "juntos_codigo";
     case SPS_GRUPO_ESCOLHER: return "grupo_escolher";
+    case SPS_CONSENT_NAO: return "consent_aparecer_nao";
+    case SPS_CONSENT_SIM: return "consent_aparecer_sim";
+    case SPS_ALC_0: return "consent_ninguem";
+    case SPS_ALC_1: return "consent_amigos";
+    case SPS_ALC_2: return "consent_amigos2";
+    case SPS_ALC_OK: return "consent_concluir";
     case SPS_ADICIONAR: return "adicionar";
     case SPS_NOME: return "previa";
     case SPS_ALCANCE: return "alcance";

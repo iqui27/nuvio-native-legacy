@@ -7,6 +7,7 @@
 //
 // Roda com HOME isolado em tmp; nao toca no diretorio real.
 #include "../src/dados.h"
+#include "nvtmp.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,8 +23,10 @@ static void ok(int cond, const char *o) {
 static int existe(const char *p) { struct stat st; return stat(p, &st) == 0; }
 
 int main(void) {
-  char home[] = "/tmp/nuvio-dados-trav-XXXXXX";
+  char home[448], absoluto[600];
+  nvt_set(home, sizeof home, "/nuvio-dados-trav-XXXXXX");
   assert(mkdtemp(home));
+  snprintf(absoluto, sizeof absoluto, "%s/abs-nao-pode.txt", home);
   assert(!setenv("HOME", home, 1));
   unsetenv("NUVIO_DADOS");
   dados_iniciar(NULL);
@@ -38,7 +41,7 @@ int main(void) {
   // traversal: nada grava, nada aparece fora
   ok(!dados_gravar("../escape1.txt", "x"), "../ rejeitado na gravacao");
   ok(!dados_gravar("../../escape2.txt", "x"), "../../ rejeitado");
-  ok(!dados_gravar("/tmp/abs-nao-pode.txt", "x"), "caminho absoluto rejeitado");
+  ok(!dados_gravar(absoluto, "x"), "caminho absoluto rejeitado");
   // subdiretorio legitimo e aceito pela validacao (quem usa cria o dir —
   // atualizacao/ e tendencia/ ja fazem isso); o que nao pode e escapar.
   { char dst[600];
@@ -56,7 +59,7 @@ int main(void) {
   { char alvo[600];
     snprintf(alvo, sizeof alvo, "%s/escape1.txt", home);   // pai do .nuvio
     ok(!existe(alvo), "nenhum arquivo fora do diretorio de dados");
-    ok(!existe("/tmp/abs-nao-pode.txt"), "nenhum arquivo absoluto criado"); }
+    ok(!existe(absoluto), "nenhum arquivo absoluto criado"); }
 
   // leitura e remocao tambem confinadas
   ok(!dados_ler("../escape1.txt"), "../ nao le fora");

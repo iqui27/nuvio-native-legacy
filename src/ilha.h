@@ -246,6 +246,7 @@ void ilha_ancorar(float x, float y, int daDireita);
 
 // Aplica a escolha de Ajustes (Posicao do relogio) ao quadro: chamar antes de
 // ilha_desenhar. `guia` = 1 na tela do Guia (titulo a esquerda: vai a direita).
+enum { ILHA_POS_PERFIL = 4 }; // Perfil e páginas sociais da TV, com avatar
 void ilha_posicionar(int guia);
 // O retangulo do relogio em repouso (sem mudar o estado da ilha): destino do
 // recolhimento da Dock no Ask Sense e caixa da escuta compacta.
@@ -354,6 +355,10 @@ float ilha_relogio_largura(void);
 // 1 = outra superficie nasceu da pilula e esta no lugar dela (o painel de
 // Salvos): a ilha continua medindo, mas nao se desenha. Vale um quadro.
 void ilha_coberta(int coberta);
+
+// Recebe os eventos da janela e do aplicativo antes dos atalhos da interface.
+void ilha_ciclo_evento(const SDL_Event *e);
+int ilha_janela_suspensa(void);
 
 // A PILULA VIRA UM PAINEL (a Central de controle, central.h). Pedido POR
 // QUADRO, antes de ilha_desenhar: a propria ilha estica da pilula ate um

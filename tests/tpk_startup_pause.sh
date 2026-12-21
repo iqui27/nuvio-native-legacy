@@ -92,6 +92,7 @@ class OkRetido { public static void Soltar() {} }
 class Voice { public void Cancelar() {} }
 class Clock { public long ElapsedMilliseconds = 4190; }
 class Lifecycle : BaseApp {
+    bool cicloOculto;
     bool jaPausou, primeiraTecla, saindo, soltou, fim, erroNaTela, pausado, voltaPendente;
     bool JanelaUnica;
     int trocados = 2;

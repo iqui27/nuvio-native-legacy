@@ -9,17 +9,20 @@
 typedef int32_t SDL_Keycode;
 typedef uint32_t Uint32;
 typedef uint64_t NvPerfilSessao;
-enum { SDL_KEYDOWN=1, SDL_KEYUP, SDL_MOUSEBUTTONDOWN, SDL_MOUSEWHEEL, SDL_FINGERDOWN, SDL_WINDOWEVENT, SDL_APP_WILLENTERBACKGROUND };
-enum { SDL_WINDOWEVENT_FOCUS_LOST=30, SDL_WINDOWEVENT_HIDDEN };
+enum { SDL_KEYDOWN=1, SDL_KEYUP, SDL_MOUSEBUTTONDOWN, SDL_MOUSEWHEEL, SDL_FINGERDOWN, SDL_WINDOWEVENT, SDL_APP_WILLENTERBACKGROUND, SDL_APP_DIDENTERBACKGROUND };
+enum { SDL_WINDOWEVENT_FOCUS_LOST=30, SDL_WINDOWEVENT_HIDDEN, SDL_WINDOWEVENT_MINIMIZED };
 enum { SDLK_RETURN=10, SDLK_KP_ENTER, SDLK_SPACE, SDLK_UP, SDLK_DOWN,
        SDLK_LEFT, SDLK_RIGHT, SDLK_ESCAPE, SDLK_AC_BACK, SDLK_BACKSPACE,
-       SDLK_DELETE, SDLK_s, SDLK_F9 };
-enum { NV_SCANCODE_BLUE=70, NV_SCANCODE_BACK };
+       SDLK_DELETE, SDLK_s, SDLK_F9, SDLK_PAGEUP };
+enum { SDL_SCANCODE_UNKNOWN=0, NV_SCANCODE_BLUE=70, NV_SCANCODE_BACK, NV_SCANCODE_CH_UP };
 typedef struct { int type; struct { int repeat; struct { SDL_Keycode sym; int scancode; } keysym; } key; struct { int event; } window; } SDL_Event;
 #define SDL_zero(x) memset(&(x), 0, sizeof(x))
 #include "../src/catalogo.h"
 typedef struct { float x,y,w,h; } GfxRect;
 #include "relogio_tela.inc"
+#include "relogio_ok.inc"
+#include "../src/nv_tokens.h"
+#define GFX_TOK_RGB(c) ((c >> 24) & 255u)/255.f, ((c >> 16) & 255u)/255.f, ((c >> 8) & 255u)/255.f
 
 // Cada booleano e uma fronteira independente: nenhuma regra de elegibilidade
 // e reimplementada aqui; relogioCabe/FocoPermitido reais a combinam.
@@ -41,11 +44,17 @@ typedef struct { float x,y,w,h; } GfxRect;
  X(telemetria_aberto) X(recintro_aberto) X(atualizacao_aberta) X(agendaviso_aberto) \
  X(avisos_cartao_aberto) X(glem_cartao_aberto) X(recenviar_aberto) X(pessoas_aberto) \
  X(recomenda_aberta) X(pipintro_aberto) X(diagnostico_intro_aberto) \
- X(menu_relogio_cabe)
+ X(menu_relogio_cabe) X(layout_tv_ativo) X(layout_desktop_ativo) X(spainel_visivel) \
+ X(salaui_aberta) X(companionui_busca_folha) X(companionui_aberta) X(grupoui_aberta) \
+ X(travaui_aberta) X(travaui_transicao_ativa) X(travaui_cobre_ilha) X(juntosui_cobre_ilha) X(diarioui_cobre_ilha) \
+ X(farolvozui_ativo) X(farolconsentui_visivel) X(farolenvioui_ativo) X(resolver_aberto) \
+ X(ilha_ok_aviso) X(abrirSenseDaIlha) X(senseui_ilha_desfazer) X(senseui_aberto) \
+ X(companionui_mostra_relogio) X(juntosui_codigo_tela) X(spainel_mostra_relogio) \
+ X(salaui_mostra_relogio) X(perfil_travas_abertas) X(farolgostoui_aberto) X(novidades20_visivel)
 #define DECLARE_GET(name) static int state_##name; static int name(void) { return state_##name; }
 GETTERS(DECLARE_GET)
 static Tela tela;
-static int homePronta, mobile, detailIdx, pedidos[12];
+static int homePronta, mobile, detailIdx, pedidos[14];
 static NvPerfilSessao sessao;
 static CatItem item;
 static NvPerfilSessao nv_perfil_sessao_ler(void) { return sessao; }
@@ -63,6 +72,17 @@ static void gfx_anel_fora(GfxRect r, float raio, float folga, float esp,
   (void)raio; (void)folga; (void)esp; (void)cr; (void)cg; (void)cb; (void)alpha;
   anelN++; anelRect = r;
 }
+static int mnAppPronto(void) { return login_concluido() && perfilsel_concluido(); }
+enum { OK_AVISO = 1, ILHA_OK_CONSUMIDO = 0, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
+static struct { int alvo; } okPilula;
+static void ilha_ok_cancelar(void) { okPilula.alvo = 0; }
+static void ilha_ok_armar(void) { okPilula.alvo = 2; }
+static int ilha_ok_soltar(void) {
+  int armado = okPilula.alvo;
+  ilha_ok_cancelar();
+  return armado ? ILHA_OK_SALVOS : ILHA_OK_CONSUMIDO;
+}
+static int senseui_ilha_estado(char *s, size_t n) { (void)s; (void)n; return 0; }
 #include "relogio_ilha.inc"
 
 // Os despachos conservam o caminho real de CH+; aqui so seus donos externos
@@ -97,6 +117,7 @@ static int avisos_evento(const SDL_Event *e) {
 }
 #include "relogio_pedidos.inc"
 #include "relogio_app.inc"
+#include "relogio_social.inc"
 
 static int checks;
 #define CHECK(test, nome) do { if (!(test)) { fprintf(stderr,"FAIL: %s (linha %d)\n",nome,__LINE__); exit(1); } checks++; printf("ok: %s\n",nome); } while (0)
@@ -157,7 +178,7 @@ int main(void) {
   enviar(SDL_KEYDOWN,SDLK_RETURN,0,0); state_ilha_modal_aberto=1;
   CHECK(enviar(SDL_KEYDOWN,SDLK_RETURN,0,0),"novo modal nao recebe repeticao do OK armado");
   CHECK(enviar(SDL_KEYUP,SDLK_RETURN,0,0) && !salvosN && !relogioFoco.okArmado,"novo modal nao recebe soltura nem ativacao tardia");
-  const int janelas[]={SDL_WINDOWEVENT_FOCUS_LOST,SDL_WINDOWEVENT_HIDDEN};
+  const int janelas[]={SDL_WINDOWEVENT_FOCUS_LOST,SDL_WINDOWEVENT_HIDDEN,SDL_WINDOWEVENT_MINIMIZED};
   for (unsigned i=0;i<sizeof janelas/sizeof janelas[0];i++) {
     limpar(); focar(); enviar(SDL_KEYDOWN,SDLK_RETURN,0,0);
     SDL_Event janela; SDL_zero(janela); janela.type=SDL_WINDOWEVENT; janela.window.event=janelas[i];
@@ -209,8 +230,8 @@ int main(void) {
   limpar(); state_detail_aberto=1; state_detail_relogio_oculto=1;
   CHECK(!relogioFocoPedir(1),"cartao de titulo recolhido sem relogio nao captura");
 
-  const Tela permitidas[]={TELA_HOME,TELA_EXPLORAR,TELA_BUSCA,TELA_BIBLIOTECA,TELA_AGENDA,TELA_PERFIL,TELA_SOCIAL,TELA_ADDONS,TELA_PLUGINS,TELA_AJUSTES};
-  const int pedidoIndice[]={0,1,2,3,4,5,6,7,8,9};
+  const Tela permitidas[]={TELA_HOME,TELA_EXPLORAR,TELA_BUSCA,TELA_BIBLIOTECA,TELA_AGENDA,TELA_PERFIL,TELA_SOCIAL,TELA_ADDONS,TELA_PLUGINS,TELA_AJUSTES,TELA_ESPORTES,TELA_DIARIO};
+  const int pedidoIndice[]={0,1,2,3,4,5,6,7,8,9,12,13};
   for (unsigned i=0;i<sizeof permitidas/sizeof permitidas[0];i++) {
     limpar(); tela=permitidas[i]; pedidos[pedidoIndice[i]]=1;
     CHECK(relogioFocoPedir(relogioPedidoPagina()) && !relogioPedidoPagina(),"pagina visivel consome seu pedido uma unica vez");
@@ -248,6 +269,27 @@ int main(void) {
   CHECK(anelN==1,"contorno nao aparece sobre modal ou corpo expandindo");
   corpoT=0; ilha_relogio_visivel(0); desenharFocoRelogio(r,26,1);
   CHECK(!ilha_relogio_focado() && anelN==1,"ocultar relogio limpa foco e contorno");
+  // O relógio social é desenhado por cima, mas a página continua dona das teclas.
+  limpar(); state_layout_tv_ativo=1; state_companionui_aberta=1;
+  CHECK(!relogioSocial(), "confirmacao avulsa nao ganha o relogio social");
+  state_companionui_mostra_relogio=1;
+  CHECK(relogioSocial() && !relogioFocoPedir(1), "Celulares mantem o controle sob a Ilha");
+  state_teclado_aberto=1;
+  CHECK(!relogioSocial(), "teclado cobre a Ilha social");
+  limpar(); state_layout_tv_ativo=1; state_grupoui_aberta=1;
+  CHECK(relogioSocial() && !relogioFocoPedir(1), "Grupo mostra avatar sem entregar foco");
+  state_grupoui_aberta=0; state_salaui_aberta=1;
+  CHECK(!relogioSocial(), "sala ativa mantem a propria barra");
+  state_salaui_mostra_relogio=1;
+  CHECK(relogioSocial() && !relogioFocoPedir(1), "S-29 pertence ao celular");
+  limpar(); state_layout_tv_ativo=1; state_travaui_aberta=1;
+  CHECK(relogioSocial(), "modal de Trava conserva relogio");
+  state_travaui_cobre_ilha=1;
+  CHECK(!relogioSocial(), "Pergunta T-04 assume a unica Ilha");
+  limpar(); state_layout_tv_ativo=1; state_pessoas_aberto=1;
+  CHECK(relogioSocial() && !relogioFocoPedir(1), "Pessoas nao transfere controle a Home");
+  state_layout_tv_ativo=0;
+  CHECK(!relogioSocial(), "layout fora de TV preservado");
   printf("relogio_foco: %d checks passed\n",checks);
   return 0;
 }

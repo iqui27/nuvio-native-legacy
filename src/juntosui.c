@@ -12,6 +12,10 @@
 #include "central.h"
 #include "companion.h"
 #include "gfx.h"
+#include "f07_social.h"
+#include "modal21.h"
+#include "pessoas.h"
+#include "telefoneui.h"
 #include "idioma.h"
 #include "ilha.h"
 #include "juntos.h"
@@ -65,7 +69,8 @@ static int qrPendente;
 static int folhaIdx, folhaT, folhaE, soEu;
 static char folhaTitulo[160];
 static char cod[7] = "000000";
-static int codPos, codigoDeFolha;
+enum { CODIGO_SALA, CODIGO_FOLHA, CODIGO_DIRETO };
+static int codPos, origemCodigo;
 static const char *const COD_ALFA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 static char pedidoId[96], pedidoNome[64], pedidoAv[256];
 static Uint32 pedidoAte;
@@ -690,10 +695,23 @@ void juntosui_abrir_codigo(void) {
     return;
   }
   if (juntos_ativo()) return;
-  codigoDeFolha = 0;
+  origemCodigo = CODIGO_DIRETO;
   f10.camada = F10_CAM_CODIGO;
   f10.camadaVisual = F10_CAM_CODIGO;
   codPos = 0;
+}
+
+// Só a entrada direta da TV é uma página. A sala e a folha de convite
+// conservam a janela da Ilha e o destino de Voltar de onde vieram.
+int juntosui_codigo_tela(void) {
+  return f10Iniciado && f10.camada == F10_CAM_CODIGO && origemCodigo == CODIGO_DIRETO &&
+         !f10.lobbyAberto && !juntos_ativo() && !telefoneui_ativo() && !layout_desktop_ativo();
+}
+
+void juntosui_voltar_grupo(void) {
+  if (!f10Iniciado || f10.camada != F10_CAM_NADA || !juntos_disponivel() || juntos_ativo()) return;
+  f10.camada = f10.camadaVisual = F10_CAM_CODIGO;
+  codPos = 7;  // Preserva também as letras e a origem da entrada.
 }
 
 void juntosui_abrir_folha(int idx, int t, int e) {
@@ -910,14 +928,15 @@ int juntosui_evento_sdl(const SDL_Event *e) {
         if (foco < f10.nAmigos) f10.amigos[foco].marcado = !f10.amigos[foco].marcado;
         else if (foco == f10.nAmigos) soEu = !soEu;
         else if (foco == f10.nAmigos + 1) abrirSalaDaFolha();
-        else { codigoDeFolha = 1; f10.camada = F10_CAM_CODIGO; f10.camadaVisual = F10_CAM_CODIGO; codPos = 0; }
+        else { origemCodigo = CODIGO_FOLHA; f10.camada = F10_CAM_CODIGO; f10.camadaVisual = F10_CAM_CODIGO; codPos = 0; }
       }
       return 1;
     }
     if (f10.camada == F10_CAM_CODIGO) {
+      if (e->key.repeat && ehOk(k)) return 1;
       if (nv_tecla_voltar(e)) {
         if (f10.lobbyAberto) juntosui_sala_abriu();
-        else if (codigoDeFolha) { f10.camada = F10_CAM_FOLHA; f10.camadaVisual = F10_CAM_FOLHA; }
+        else if (origemCodigo == CODIGO_FOLHA) { f10.camada = F10_CAM_FOLHA; f10.camadaVisual = F10_CAM_FOLHA; }
         else { f10.camada = F10_CAM_NADA; f10.camadaVisual = F10_CAM_NADA; }
       } else if (codPos == 6) {
         if (k == SDLK_LEFT || k == SDLK_UP) codPos = 5;
@@ -957,7 +976,7 @@ int juntosui_evento_sdl(const SDL_Event *e) {
        (f10.camada == F10_CAM_SAIR && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo)))) {
     int r = f10_sala_evento(&f10, m, e, agoraMs);
     if (f10.pediuEscolherFilme) f10.escolhendoFilme = 1;
-    if (f10.camada == F10_CAM_CODIGO) { codigoDeFolha = 0; codPos = 0; }
+    if (f10.camada == F10_CAM_CODIGO) { origemCodigo = CODIGO_SALA; codPos = 0; }
     return r;
   }
 
@@ -976,6 +995,7 @@ static int camadaCorpo(F10Camada c) {
 static void desenharCorpo(GfxRect c, float a, void *u);
 
 static void pedirCorpo(void) {
+  if (juntosui_codigo_tela()) return;
   if (juntos_ativo() && !juntos_no_player()) return;
   if (!camadaCorpo(f10.camada)) return;
   if (f10.camada == F10_CAM_FOLHA) {
@@ -1131,14 +1151,14 @@ static void pontAtivarFolha(int a, int b) {
   if (a < f10.nAmigos) f10.amigos[a].marcado = !f10.amigos[a].marcado;
   else if (a == f10.nAmigos) soEu = !soEu;
   else if (a == f10.nAmigos + 1) abrirSalaDaFolha();
-  else { codigoDeFolha = 1; f10.camada = F10_CAM_CODIGO; f10.camadaVisual = F10_CAM_CODIGO; codPos = 0; }
+  else { origemCodigo = CODIGO_FOLHA; f10.camada = F10_CAM_CODIGO; f10.camadaVisual = F10_CAM_CODIGO; codPos = 0; }
 }
 static void pontFecharFolha(int a, int b) { (void)a; (void)b; if (f10.camada == F10_CAM_FOLHA) { f10.camada = F10_CAM_NADA; f10.camadaVisual = F10_CAM_NADA; } }
 static void pontVoltarCodigo(int a, int b) {
   (void)a; (void)b;
   if (f10.camada != F10_CAM_CODIGO) return;
   if (f10.lobbyAberto) juntosui_sala_abriu();
-  else if (codigoDeFolha) { f10.camada = F10_CAM_FOLHA; f10.camadaVisual = F10_CAM_FOLHA; }
+  else if (origemCodigo == CODIGO_FOLHA) { f10.camada = F10_CAM_FOLHA; f10.camadaVisual = F10_CAM_FOLHA; }
   else { f10.camada = F10_CAM_NADA; f10.camadaVisual = F10_CAM_NADA; }
 }
 static void pontFocarCodigo(int a, int b) {
@@ -1224,6 +1244,65 @@ static void desenharFolha(void) {
     }
     gfx_recorte_voltar(fora);
   }
+}
+
+// S-37 (CkF9e / srehA). Os alvos seguem as caixas medidas com o idioma
+// ativo. A mesma seleção governa o controle, o ponteiro e a tinta do texto.
+static unsigned superficieCodigo(GfxRect r, float raio, int pos, unsigned repouso) {
+  if (codPos == pos) {
+    float cr, cg, cb;
+    ajustes_acento(&cr, &cg, &cb);
+    gfx_cor(r, raio, cr, cg, cb, 1.f);
+    return (ajustes_tinta_sobre_acento() << 8) | 255u;
+  }
+  corTok(r, raio, repouso, 1.f);
+  return NV_C_GLASS_FG;
+}
+
+static void botaoCodigo(float x, float y, float w, int pos, const char *rotulo) {
+  float f = codPos == pos ? 1.f : 0.f;
+  float largura = fminf(w, pessoas_botao_largura(rotulo, "aj_users", f));
+  GfxRect botao = {x, y, largura, NV_PESSOAS_CONTROLE_H};
+  pontAlvo(botao, pontFocarCodigo, pos == 6 ? pontEntrarCodigo : pontEscolherGrupo, pos, 0);
+  pessoas_botao(botao, rotulo, "aj_users", f, 1.f);
+}
+
+static void desenharCodigoTela(void) {
+  const float margem = MODAL21_FOLHA_MARGEM, bloco = NV_SP_BLOCKS;
+  const float teclaW = 2 * NV_SP_COLUMNS, teclaH = 110.f; // tecla do código no Pencil
+  const float cabecalho = 184.f, legendaH = 19.f, linhaH = 29.f;
+  const float largura = MODAL21_FOLHA_LISTA_W - margem * 2;
+  const char *ajuda = i18n("Peça o código a quem abriu a sala.");
+  float ajudaH = linhaH * (txt_largura(NV_PE_FONTE(BODY), ajuda) > largura ? 2 : 1);
+  int vidro = ajustes_vidro();
+  GfxRect painel = {2 * NV_SP_TV_SAFE, cabecalho, MODAL21_FOLHA_LISTA_W,
+                    2 * margem + legendaH + ajudaH + 3 * bloco + teclaH +
+                    2 * NV_PESSOAS_CONTROLE_H + MODAL21_BOTAO_GAP};
+  float x = painel.x + margem, y = painel.y + margem;
+  origemX = origemY = 0;
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontVoltarCodigo, 0, 0);
+  pontAlvo(painel, NULL, pontSemAcao, 0, 0);
+  TxtLinha titulo = f10s_medir_tok(TXT_VOD_40B, i18n("Assistir Juntos"), NV_C_GLASS_FG, painel.w);
+  txt_desenhar_alpha(titulo, painel.x, (cabecalho - MODAL21_BOTAO_GAP - titulo.h) * .5f, 1.f);
+  corTok(painel, NV_R_ISLAND / painel.h, vidro ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, 1.f);
+  textoTok(NV_PE_FONTE(CAPTION), i18n("Código da sala"), x, y, NV_C_GLASS_FG_66, 1.f, largura);
+  y += legendaH + bloco;
+  txt_bloco_corta(NV_PE_FONTE(BODY), ajuda, GFX_TOK_BYTES(NV_C_GLASS_FG_66),
+                  x, y, largura, linhaH, GFX_TOK_A(NV_C_GLASS_FG_66), 2);
+  y += ajudaH + bloco;
+  for (int i = 0; i < 6; i++) {
+    float coluna = i * (teclaW + NV_SP_BUTTONS) + (i >= 3 ? NV_SP_FLOW00_COMPACT : 0);
+    GfxRect tecla = {x + coluna, y, teclaW, teclaH};
+    pontAlvo(tecla, pontFocarCodigo, pontAtivarCodigo, i, 0);
+    unsigned tinta = superficieCodigo(tecla, NV_R_TILE / tecla.h, i, vidro ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+    char letra[2] = { cod[i], 0 };
+    TxtLinha linha = f10s_medir_tok(NV_PE_FONTE(TITLE), letra, tinta, tecla.w);
+    txt_desenhar_alpha(linha, tecla.x + (tecla.w - linha.w) * .5f, y + (tecla.h - linha.h) * .5f, 1.f);
+  }
+  y += teclaH + bloco;
+  botaoCodigo(x, y, largura, 6, i18n("Entrar na sala"));
+  botaoCodigo(x, y + NV_PESSOAS_CONTROLE_H + MODAL21_BOTAO_GAP, largura, 7, i18n("Escolher em grupo"));
 }
 
 static void desenharCodigo(void) {
@@ -1316,6 +1395,14 @@ void juntosui_desenhar(Uint32 agora) {
 
   if (juntos_ativo() && !juntos_no_player() && !f10.t39Ativo && !f10.surfT39.active) return;
   if (f10.camada == F10_CAM_PAINEL && central_aberta()) return;
+
+  if (juntosui_codigo_tela()) {
+    f07_social_fundo(1.f);
+    esc = gfx_escala_entrar();
+    desenharCodigoTela();
+    gfx_escala_sair(esc);
+    return;
+  }
 
   pedidoVis = (f10.camada == F10_CAM_PEDIDO);
   int emSalaCheia = !f10.escolhendoFilme && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo);
@@ -1445,10 +1532,10 @@ float juntosui_shot_foco(int i) {
     int si = (-i) - 1;
     return (si >= 0 && si < F10_UI_SEATS_MAX) ? (float)f10.seatFocus[si] : 0.0f;
   }
-  return (foco == i) ? 1.0f : 0.0f;
+  return juntosui_shot_foco_atual() == i ? 1.0f : 0.0f;
 }
 
-int juntosui_shot_foco_atual(void) { return foco; }
+int juntosui_shot_foco_atual(void) { return f10.camada == F10_CAM_CODIGO ? codPos : foco; }
 int juntosui_shot_camada_atual(void) { return (int)f10.camada; }
 void juntosui_shot_arte(const char *caminho) { snprintf(shotArte, sizeof shotArte, "%s", caminho ? caminho : ""); }
 
@@ -1470,6 +1557,8 @@ void juntosui_shot_contagem(int n) {
 }
 
 void juntosui_shot_reset(void) {
+  codPos = 0;
+  origemCodigo = CODIGO_SALA;
   f10Iniciado = 0;
   f10GarantirInit();
   f10RelogioMs = nv_ticks64();

@@ -83,7 +83,8 @@ static const EpgPais PAISES[] = {
 #define EPG_MAX_FONTES 8
 static const char *PADRAO_ARQ[] = { "BR1", "BR2", "PT1", "MX1", "AR1" };
 // Arquivos ativos ("RO1"...). Escritos sob `trava`; o fio copia no comeco.
-static char fontesArq[EPG_MAX_FONTES][8];
+typedef char EpgArquivos[EPG_MAX_FONTES][8];
+static EpgArquivos fontesArq;
 static int  nFontesArq = -1;           // -1 = nunca definido: o padrao
 static char paisesAtivos[64];
 static volatile int fontesMudaram;
@@ -758,7 +759,8 @@ static int processarBuf(EpgProc *p, const char *b, long n) {
 // Ver o topo de PAISES. `codigos` = "RO,BR" (paises); "" volta ao padrao.
 // Pais desconhecido e ignorado. Devolve quantos ARQUIVOS ficaram ativos.
 int epg_paises_definir(const char *codigos) {
-  char arq[EPG_MAX_FONTES][8], ativos[64] = "";
+  EpgArquivos arq = {0};
+  char ativos[64] = "";
   int n = 0, i, mudou;
   const char *p = codigos ? codigos : "";
   while (*p && n < EPG_MAX_FONTES) {
@@ -805,7 +807,7 @@ int epg_paises_definir(const char *codigos) {
     int eraPadrao = nFontesArq < 0;
     int igualPadrao = n == 5;
     for (i = 0; igualPadrao && i < 5; i++) if (strcmp(arq[i], PADRAO_ARQ[i])) igualPadrao = 0;
-    for (i = 0; i < n; i++) snprintf(fontesArq[i], sizeof fontesArq[i], "%s", arq[i]);
+    memcpy(fontesArq, arq, sizeof arq);
     nFontesArq = n;
     if (!(eraPadrao && igualPadrao)) fontesMudaram = 1;
   }
@@ -1263,7 +1265,7 @@ static void carregarExtra(const EpgExtraInt *e, int fonte, EpgFonteInfo *info) {
 
 static void *fioEpg(void *u) {
   int i, ok = 0, nx = 0;
-  char arq[EPG_MAX_FONTES][8];
+  EpgArquivos arq;
   int nArq;
   static EpgExtraInt copia[EPG_MAX_EXTRAS + 1];
   (void)u;
@@ -1274,7 +1276,8 @@ static void *fioEpg(void *u) {
     for (nArq = 0; nArq < (int)(sizeof PADRAO_ARQ / sizeof PADRAO_ARQ[0]); nArq++)
       snprintf(arq[nArq], sizeof arq[0], "%s", PADRAO_ARQ[nArq]);
   } else {
-    for (nArq = 0; nArq < nFontesArq; nArq++) snprintf(arq[nArq], sizeof arq[0], "%s", fontesArq[nArq]);
+    nArq = nFontesArq;
+    memcpy(arq, fontesArq, sizeof arq);
   }
   // Copia profunda: o fio do guia pode trocar a lista durante a carga.
   for (i = 0; i < nExtras && nx < EPG_MAX_EXTRAS; i++)

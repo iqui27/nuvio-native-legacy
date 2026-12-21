@@ -298,7 +298,7 @@ static void j_ajustes(int vidro) {
   char config[512];
   snprintf(config, sizeof config,
            "idioma 1\nidiomaAutoLocal 0\nperformanceAutoVersaoLocal 1\n"
-           "tamanhoUiLocal 0\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n"
+           "tamanhoUiLocal 0\nescalaTextoLocal 2\nescalaTextoVersaoLocal 2\n"
            "conquistasLocal %d\nconquistasAvisoLocal 0\nvidroLocal %d\n",
            cenaJ == 9, vidro ? 0 : 1);
   assert(dados_gravar("ajustes.txt", config));
@@ -329,7 +329,7 @@ static void j_validar_ajustes(int vidro, const char *copia) {
       assert(campos == 1 && valor == 2);
       texto++;
     } else if (!strcmp(chave, "escalaTextoVersaoLocal")) {
-      assert(campos == 1 && valor == 1);
+      assert(campos == 1 && valor == 2);
       versao++;
     }
   }
@@ -430,9 +430,19 @@ static void j_tecla(SDL_Keycode tecla) {
   conquistas_evento(&ev);
 }
 
+// T7 transfere foco e input no marco, nao no quadro do KEYDOWN.
+static void j_esperar_busca(int origem, const char *chave) {
+  assert(t7Dip.ativo && !t7Dip.passou && conquistas_vista() == origem);
+  assert(!strcmp(conquistas_foco_chave(), chave));
+  for (int i = 1; i <= 20 && t7Dip.ativo; i++)
+    conquistas_atualizar(1.f / 60, (origem == V_HUB ? 600 : 2500) + i * 1000 / 60);
+  assert(!t7Dip.ativo && t7Dip.passou && conquistas_vista() != origem);
+}
+
 static void j_busca(void) {
   foco = B_JOR_CACAR;
   j_tecla(SDLK_RETURN);
+  j_esperar_busca(V_HUB, "acao:cacar");
   assert(conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
   assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
   if (cenaJ == 18) return;
@@ -454,6 +464,7 @@ static void j_abrir(void) {
   j_preparar_cacas(cenaJ);
   j_emblemas();
   if (j_aviso()) {
+    assert(!conquistas_aviso_aberto());
     conquistas_aviso_armar();
     assert(conquistas_aviso_aberto() && !conquistas_aberto());
     return;
@@ -625,8 +636,16 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
                                : "normais",
          observada && observada[0] ? observada : "null",
          planosJ[cenaJ - 1].esperada ? planosJ[cenaJ - 1].esperada : "null");
+  if (j_aviso()) {
+    // OK/Voltar iniciaram a saida em j_validar_foco. Termine a animacao
+    // antes de rearmar o mesmo emblema no proximo material.
+    for (int i = 1; i <= 30; i++)
+      conquistas_atualizar(1.f / 60, 1000 + (frames + i) * 1000 / 60);
+    assert(!conquistas_aviso_aberto());
+  }
   if (cenaJ == 6 || cenaJ == 18) {
     j_tecla(SDLK_ESCAPE);
+    j_esperar_busca(V_BUSCA, cenaJ == 6 ? "pessoa:45400" : "busca:tecla:a");
     assert(conquistas_aberto() && !strcmp(conquistas_foco_chave(), "acao:cacar"));
   }
 }

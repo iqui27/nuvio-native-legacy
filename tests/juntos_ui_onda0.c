@@ -50,6 +50,7 @@ void ajustes_acento(float *r, float *g, float *b) { *r = 0.9f; *g = 0.4f; *b = 0
 
 const char *i18n(const char *s) { return s; }
 
+int layout_modo_mobile(void) { return 0; }
 float layout_vw(void) { return 1920.0f; }
 float layout_vh(void) { return 1080.0f; }
 void layout_janela_definir(int w, int h) { (void)w; (void)h; }
@@ -106,6 +107,33 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
                     float ca, GfxRect painel, float raioPx, float alfaPainel) {
   (void)s; (void)foco; (void)parx; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
   (void)painel; (void)raioPx; (void)alfaPainel;
+}
+#ifdef __APPLE__
+// O linker Mach-O não resolve sozinho as referências weak desses módulos.
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idx, int t, int e) { (void)idx; (void)t; (void)e; return 0; }
+#endif
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  (void)peso;
+  if (corpo == NV_TXT_DISPLAY_SIZE) return TXT_PAPEL_DISPLAY;
+  if (corpo == NV_TXT_TITLE_SIZE) return TXT_VOD_28B;
+  if (corpo == NV_TXT_CAPTION_SIZE) return TXT_VOD_16M;
+  return TXT_VOD_21R;
+}
+float pessoas_botao_largura(const char *rotulo, const char *icone, float f) {
+  return 2 * NV_SP_FLOW00_ROW + (icone ? NV_SP_BLOCKS + NV_SP_FLOW00_CAPTION : 0) +
+         txt_largura(f > .5f ? TXT_VOD_22S : TXT_VOD_22M, rotulo);
+}
+void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
+  botao_pilula(r, rotulo, icone, f, f > .5f, 0, a);
+}
+int gfx_efeitos_minimos(void) { return 0; }
+unsigned ajustes_tinta_sobre_acento(void) { return NV_C_ACCENT_INK >> 8; }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)cx; (void)cy; (void)rx; (void)ry;
+  gfx_degrade(r, 0, 0, n, pos, cor);
 }
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
                    float cr, float cg, float cb, float ca) {
@@ -399,6 +427,20 @@ int main(void) {
   assert(f10.camada == F10_CAM_CODIGO);
   keyPress(SDLK_ESCAPE);
   assert(f10.camada == F10_CAM_NADA);
+
+  // S-37: código direto na TV sem corpo de Ilha. A escolha em grupo
+  // restitui foco, letras e rota de Voltar, sem ativar o plano de fundo.
+  juntosui_abrir_codigo();
+  for (const char *k = "k7q2m9"; *k; ++k) keyPress(*k);
+  assert(!strcmp(cod, "K7Q2M9") && juntosui_codigo_tela());
+  renderFrame();
+  assert(!pedIlhaFn && !hasPedPlr);
+  mouseClick(220, 558);
+  assert(bgHits == 0 && juntosui_pediu_escolher_grupo() && !juntosui_pediu_escolher_grupo());
+  juntosui_voltar_grupo();
+  assert(juntosui_codigo_tela() && codPos == 7 && !strcmp(cod, "K7Q2M9"));
+  keyPress(SDLK_ESCAPE);
+  assert(!juntosui_codigo_tela() && f10.camada == F10_CAM_NADA);
 
   // 3. Pointer isolation & button interaction on F10_CAM_FOLHA and F10_CAM_CODIGO.
   juntosui_abrir_folha_amigos(0, 0, 0, NULL, 0);

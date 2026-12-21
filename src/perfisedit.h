@@ -32,6 +32,18 @@ void perfisedit_desenhar(Uint32 agora);
 // Foco da lista, para os testes.
 int  perfisedit_foco(void);
 
+// T11 compartilha a única fileira de G-08 com o seletor durante a troca.
+// x é a borda esquerda do primeiro disco sem ampliação.
+typedef struct {
+  float x, diametro, vao;
+  float fileira, titulo, selos;
+  int reduzida;
+} PerfisGrade;
+int perfisedit_na_grade(void);
+void perfisedit_suspender_ponteiro_grade(int suspender);
+PerfisGrade perfisedit_grade(int n);
+void perfisedit_desenhar_grade(const PerfisGrade *grade);
+
 #ifdef AJUSTES_TESTE
 void perfisedit_teste_adiar(int ligado);
 void perfisedit_teste_resultado(int resultado);

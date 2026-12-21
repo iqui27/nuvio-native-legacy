@@ -1,5 +1,6 @@
 // Fluxo 07 · G-14 a G-16. Folhas de produção, com os perfis e as regras locais.
 #include "fluxo00_shot_common.h"
+#include "fluxo07_shot_texturas.h"
 #include "admin.h"
 #include "ajustes.h"
 #include "dados.h"
@@ -71,9 +72,9 @@ static void capturar(const char *nome, const char *chave) {
   int completos = 0;
   for (int i = 0; i < 120; i++) {
     passo();
-    int antes = txt_pendentes, texturas = 0;
+    int antes = txt_pendentes;
     ajustes_desenhar(agora);
-    tex_estatisticas(NULL, &texturas, NULL, NULL, NULL);
+    int texturas = fluxo07_aguardar_texturas(nome);
     completos = txt_pendentes == antes && !texturas ? completos + 1 : 0;
     if (completos == QUADROS_COMPLETOS) break;
     SDL_Delay(4);

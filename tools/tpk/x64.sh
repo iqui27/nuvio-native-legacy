@@ -9,10 +9,12 @@ SAIDA="$RAIZ/build/tpk-x64"
 mkdir -p "$SAIDA" "$CACHE"
 
 ctr_check_system || { echo "Apple Container not running: run 'container system start'" >&2; exit 1; }
-ctr_image_exists nuvio-tpk-sdk-x64 ||
-  ctr_build --platform linux/amd64 -f tools/tpk/Dockerfile.x64 -t nuvio-tpk-sdk-x64 tools/tpk/
+SDK_X64=nuvio-tpk-sdk-x64:sdl-audio
+ctr_image_exists "$SDK_X64" ||
+  ctr_build --platform linux/amd64 -f tools/tpk/Dockerfile.x64 -t "$SDK_X64" tools/tpk/
 
 if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_ttf.a" ] ||
+   [ ! -f "$CACHE/prefix/lib/.sdl-pulse-dinamico" ] ||
    [ ! -f "$CACHE/prefix/lib/libwebp.a" ] || [ ! -f "$CACHE/prefix/lib/.sdlimage-webp" ] ||
    [ ! -f "$CACHE/prefix/lib/libass.a" ] || [ ! -f "$CACHE/prefix/lib/.ttf-freetype-externo" ]; then
   echo "[deps] x86_64 static dependencies (first build takes a while)"
@@ -29,7 +31,7 @@ if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_t
     [ -d "$CACHE/src/$d" ] || { curl -fsSL "$u" | tar x -C "$CACHE/src"; }
   done
   cp tools/tpk/deps.sh "$CACHE/deps.sh"
-  ctr_run --rm --platform linux/amd64 -v "$CACHE:/w" nuvio-tpk-sdk-x64 sh /w/deps.sh
+  ctr_run --rm --platform linux/amd64 -v "$CACHE:/w" "$SDK_X64" sh /w/deps.sh
 fi
 
 echo "[1/3] libnuvio.so (x86_64, glibc <= 2.28)"
@@ -38,9 +40,9 @@ trap 'rm -f "$ENVF"' EXIT
 tools/env.sh --env-file "$ENVF"
 ctr_run --rm --platform linux/amd64 --env-file "$ENVF" \
   -e NUVIO_BUILD_JOBS="${NUVIO_BUILD_JOBS:-6}" \
-  -e NUVIO_SDK_ID="$(ctr_image_inspect nuvio-tpk-sdk-x64):$CACHE" \
+  -e NUVIO_SDK_ID="$(ctr_image_inspect "$SDK_X64"):$CACHE" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
-  -v "$RAIZ:/work" -v "$CACHE/prefix:/deps" -w /work nuvio-tpk-sdk-x64 sh -c '
+  -v "$RAIZ:/work" -v "$CACHE/prefix:/deps" -w /work "$SDK_X64" sh -c '
   set -e
   ASS_CFLAGS="-DNV_ASS_LIBASS"; ASS_LIBS="-lass -lharfbuzz -lfribidi -lfreetype"
   if [ "${NV_TPK_SEM_ASS:-}" = 1 ]; then ASS_CFLAGS=""; ASS_LIBS="-lfreetype"; fi

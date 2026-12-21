@@ -15,19 +15,25 @@ SDL_CFLAGS="$(sdl2-config --cflags)"
 CFLAGS_BASE="-std=gnu99 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Isrc $SDL_CFLAGS $SAN_FLAGS"
 JUNTOS_URL_VAL="https://nuvio.app"
 
-echo "[1/4] Verificando compilacao estrita -Werror (grupo.c puro, grupo.c desktop, grupoui.c)..."
+echo "[1/5] Verificando compilacao estrita -Werror (grupo.c puro, grupo.c desktop, grupoui.c)..."
 gcc $CFLAGS_BASE -DGRUPO_MOTOR_PURO -c src/grupo.c -o "$OUT_DIR/grupo_puro.o"
 gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" -c src/grupo.c -o "$OUT_DIR/grupo_desk.o"
 gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -c src/grupoui.c -o "$OUT_DIR/grupoui_desk.o"
 
-echo "[2/4] Compilando e rodando suite pura (-DGRUPO_MOTOR_PURO)..."
+echo "[2/5] Compilando e rodando suite pura (-DGRUPO_MOTOR_PURO)..."
 gcc $CFLAGS_BASE -DGRUPO_MOTOR_PURO \
   tests/grupo_onda5.c src/grupo.c src/js.c src/jsw.c \
   -lm -o "$OUT_DIR/grupo_onda5_puro"
 ASAN_OPTIONS="detect_leaks=${SANITIZE:-0}" "$OUT_DIR/grupo_onda5_puro"
 
+echo "[3/5] Verificando troca de grupo e perfil com rede simulada..."
+gcc $CFLAGS_BASE -DGRUPO_TESTE_SESSAO -DJUNTOS_URL='"https://grupo.invalid"' \
+  tests/grupo_onda5.c src/js.c src/jsw.c \
+  -lm -pthread -o "$OUT_DIR/grupo_onda5_sessao"
+"$OUT_DIR/grupo_onda5_sessao"
+
 if [ "$(uname -s)" = "Linux" ]; then
-  echo "[3/4] Compilando e rodando suite UI + GLES2 (1920x1080)..."
+  echo "[4/5] Compilando e rodando suite UI + GLES2 (1920x1080)..."
   JOBS="$(nproc 2>/dev/null || echo 8)"
   export OUT_DIR SDL_CFLAGS SAN_FLAGS CFLAGS_BASE JUNTOS_URL_VAL
   compile_one() {
@@ -83,10 +89,10 @@ if [ "$(uname -s)" = "Linux" ]; then
   limpar_xvfb
   trap - EXIT
 else
-  echo "[3/4] Pulado fora do Linux ($(uname -s))."
+  echo "[4/5] Pulado fora do Linux ($(uname -s))."
 fi
 
-echo "[4/4] Conferindo ausencia de jargao tecnico na UI..."
+echo "[5/5] Conferindo ausencia de jargao tecnico na UI..."
 python3 - <<'PY'
 import re, sys
 txt = open("src/grupoui.c", encoding="utf-8").read()

@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "avatar_inicial.h"
 #include "layout.h"
 #include "avatar_store.h"
 
@@ -823,10 +824,7 @@ static void corAvatar(const char *hex, float *r, float *g, float *b) {
 // A INICIAL do nome, respeitando UTF-8: um nome comecado por acento tem dois
 // bytes, e cortar no primeiro desenha lixo.
 static void inicialDe(const char *nome, char *dst, size_t tam) {
-  if (tam < 3) { if (tam) dst[0] = 0; return; }
-  dst[0] = (nome && nome[0]) ? nome[0] : '?';
-  dst[1] = 0;
-  if (nome && (unsigned char)nome[0] >= 0xC0 && nome[1]) { dst[1] = nome[1]; dst[2] = 0; }
+  avatar_inicial_utf8(nome, dst, tam);
 }
 
 // Rodape: quem esta usando, e a porta para trocar. Desenha nas DUAS larguras —
@@ -843,7 +841,7 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   float cx = g->x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR * 0.5f, ec);
   float tx = g->x + NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f);
   float txMax = NV_MENU_W_ABERTO - (NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f)) - NV_MENU_PAD - MK(20.0f);
-  char ini[4];
+  char ini[5];
   GfxRect av;
 
   if (alpha <= 0.01f) return;
@@ -1003,7 +1001,7 @@ static void contaDesenhar(float a) {
                 "mt_perfil", 0.85f, 0.85f, 0.87f, a);
     } else {
       float cr, cg, cb;
-      char ini[4];
+      char ini[5];
       corAvatar(p->corHex, &cr, &cg, &cb);
       gfx_cor(av, 0.5f, cr, cg, cb, a);
       inicialDe(p->nome, ini, sizeof ini);
@@ -1473,7 +1471,7 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
   }
 }
 
-static void tvAvatar(GfxRect av, float alfa) {
+static void tvAvatarEstilo(GfxRect av, float alfa, int perfil) {
   const ContaPerfil *p = perfis_item_ativo();
   GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
@@ -1490,11 +1488,30 @@ static void tvAvatar(GfxRect av, float alfa) {
     float cr, cg, cb;
     char ini[16];
     corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
-    gfx_cor(av, 0.5f, cr, cg, cb, alfa);
-    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
-    { TxtLinha l = txt_linha(TXT_CAPTION2, ini, 255, 255, 255, 255);
+    if (perfil) {
+      // A cápsula e a pergunta do Diário compartilham o disco do Perfil.
+      // Fotos locais ou remotas continuam nos mesmos caminhos acima.
+      unsigned cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
+      const float pos[] = {0, 1};
+      const unsigned cores[] = {cor | (unsigned)(242 * alfa), cor | (unsigned)(140 * alfa)};
+      gfx_degrade(av, av.h * .5f, 0, 2, pos, cores);
+      gfx_anel(av, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * alfa);
+      inicialDe(p ? p->nome : NULL, ini, sizeof ini);
+    } else {
+      gfx_cor(av, 0.5f, cr, cg, cb, alfa);
+      tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
+    }
+    { TxtLinha l = txt_linha(perfil ? TXT_VOD_14B : TXT_CAPTION2, ini, 255, 255, 255, 255);
       txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alfa); }
   }
+}
+
+static void tvAvatar(GfxRect av, float alfa) {
+  tvAvatarEstilo(av, alfa, 0);
+}
+
+void menu_avatar_perfil(float x, float y, float size, float alpha) {
+  tvAvatarEstilo((GfxRect){x, y, size, size}, alpha, 1);
 }
 
 void menu_avatar(float x, float y, float size, float alpha) {

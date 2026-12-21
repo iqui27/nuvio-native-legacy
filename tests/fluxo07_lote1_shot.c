@@ -72,14 +72,17 @@ static void setSocialAtivo(int ativo, int vidro) {
           "idioma 1\n"
           "trailerHero 1\n"
           "trailerAuto 1\n"
+          "tamanhoUiLocal 0\n"
           "escalaTextoLocal 2\n"
-          "escalaTextoVersaoLocal 1\n"
+          "escalaTextoVersaoLocal 2\n"
           "socialLocal %d\n",
           ativo ? 0 : 1);
   fclose(f);
   ajustes_dir(dir);
   assert(ajustes_idioma_ingles());
   ajustes_definir_vidro(vidro);
+  assert(ajustes_vidro() == vidro);
+  assert(ajustes_tamanho_ui() == 1.f && ajustes_escala_texto() == 1.f);
   ajustes_acento_entrada(1);
   assert(recomenda_ativo() == (ativo ? 1 : 0));
 }
@@ -446,6 +449,33 @@ static void teclaDiario(SDL_Keycode k) {
   diarioui_evento(&e);
 }
 
+static void quadroLote1(Fluxo00Shot s, Uint32 t, int final,
+                        void (*atualizar)(float, Uint32), void (*desenhar)(Uint32)) {
+  // A última pose precisa de dois desenhos completos. O orçamento de texto
+  // renova a cada quadro e os ícones carregam em segundo plano. Repetir só
+  // o desenho mantém H-19 em 100 ms e a Ilha no instante programado.
+  int completos = 0;
+  for (int tentativa = 0; tentativa < 120; tentativa++) {
+    int antes = txt_pendentes, pendentes = 0;
+    fluxo00_shot_quadro(s, t);
+    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (tentativa == 0) atualizar(0.05f, t);
+    desenhar(t);
+    ilha_relogio_visivel(1);
+    ilha_posicionar(1);
+    ilha_coberta(0);
+    ilha_desenhar(t);
+    glFlush();
+    if (!final) return;
+    tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
+    completos = !pendentes && txt_pendentes == antes ? completos + 1 : 0;
+    if (completos == 2) return;
+    if (pendentes) SDL_Delay(5);
+  }
+  assert(0 && "Fluxo 07: a captura ficou com texto ou textura pendente");
+}
+
 static void salvarPerfilShotEx(Fluxo00Shot s, const char *dir, const char *sub,
                                const char *spec, Uint32 agoraMs, Uint32 passoMs, int quadros) {
   char out[768];
@@ -453,16 +483,7 @@ static void salvarPerfilShotEx(Fluxo00Shot s, const char *dir, const char *sub,
   for (int i = 0; i < quadros; i++) {
     t += passoMs;
     perfil_teste_definir_agora_ms(t, (long long)RELOGIO_FIXO);
-    fluxo00_shot_quadro(s, t);
-    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    perfil_atualizar(0.05f, t);
-    perfil_desenhar(t);
-    ilha_relogio_visivel(1);
-    ilha_posicionar(1);
-    ilha_coberta(0);
-    ilha_desenhar(t);
-    glFlush();
+    quadroLote1(s, t, i + 1 == quadros, perfil_atualizar, perfil_desenhar);
   }
   snprintf(out, sizeof out, "%s/%s/%s.png", dir, sub, spec);
   fluxo00_shot_png(s, out);
@@ -473,42 +494,78 @@ static void salvarPerfilShot(Fluxo00Shot s, const char *dir, const char *sub,
   salvarPerfilShotEx(s, dir, sub, spec, agoraMs, 50u, quadros);
 }
 
+static Uint32 dtClock = 5000u;
+#ifdef __linux__
+// A barra de 15 s da Ilha lê o relógio SDL. Só o fio que captura D-12 usa
+// o tempo da cena. O decoder e os demais fios mantêm o relógio real.
+static _Thread_local int relogioD12;
+Uint32 __real_SDL_GetTicks(void);
+Uint32 __wrap_SDL_GetTicks(void) {
+  return relogioD12 ? dtClock : __real_SDL_GetTicks();
+}
+#endif
+
+static void quadrosDiario(Fluxo00Shot s, int quadros) {
+  for (int i = 0; i < quadros; i++) {
+    dtClock += 50u;
+    quadroLote1(s, dtClock, i + 1 == quadros, diarioui_atualizar, diarioui_desenhar);
+  }
+}
+
 static void salvarDiarioShot(Fluxo00Shot s, const char *dir, const char *sub,
                              const char *spec, int quadros, int comIlha) {
   char out[768];
-  static Uint32 dtClock = 5000u;
-  for (int i = 0; i < quadros; i++) {
-    dtClock += 50u;
-    fluxo00_shot_quadro(s, dtClock);
-    glClearColor(0.05f, 0.05f, 0.06f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    diarioui_atualizar(0.05f, dtClock);
-    diarioui_desenhar(dtClock);
-    ilha_relogio_visivel(1);
-    ilha_posicionar(1);
-    ilha_coberta(0);
-    ilha_desenhar(dtClock);
-    glFlush();
+  if (comIlha) {
+    // Na TV o usuário abre o aviso visível. A expansão do modal começa
+    // só depois dessa ação e leva 320 ms (120 ms com movimento reduzido).
+    quadrosDiario(s, 16);
+    assert(ilha_mostrou("diario-cofre") && !ilha_modal_aberto());
+    assert(!strcmp(ilha_aviso_vez(), "diario-cofre"));
+#ifdef __linux__
+    relogioD12 = 1;
+    assert(SDL_GetTicks() == dtClock);
+#endif
+    assert(ilha_aviso_abrir());
   }
-  if (comIlha) assert(ilha_modal_aberto() == 1);
+  quadrosDiario(s, quadros);
+  if (comIlha) {
+    assert(ilha_modal_aberto() == 1);
+    assert(ilha_modal_teste_foco() == 0); // Guardar
+#ifdef __linux__
+    relogioD12 = 0;
+#endif
+  }
   snprintf(out, sizeof out, "%s/%s/%s.png", dir, sub, spec);
   fluxo00_shot_png(s, out);
 }
 
-static void warmupTexturas(Fluxo00Shot s) {
+static int pedirTexturas(void) {
+  int faltam = 0;
   for (int pi = 0; pi <= 19; pi++) {
     char pbuf[64], bbuf[64];
     snprintf(pbuf, sizeof pbuf, "deploy/app/art/poster/%02d.jpg", pi);
-    tex_obter_larg(pbuf, 300.0f);
+    if (!tex_obter_larg(pbuf, 300.0f)) faltam++;
     snprintf(bbuf, sizeof bbuf, "deploy/app/art/%02d.jpg", pi);
-    tex_obter_larg(bbuf, 420.0f);
+    if (!tex_obter_larg(bbuf, 420.0f)) faltam++;
   }
   for (int ei = 0; ei <= 5; ei++) {
     char ebuf[64];
     snprintf(ebuf, sizeof ebuf, "deploy/app/art/elenco/00_%d.jpg", ei);
-    tex_obter_larg(ebuf, 120.0f);
-    tex_obter_larg(ebuf, 80.0f);
+    if (!tex_obter_larg(ebuf, 120.0f)) faltam++;
   }
+  return faltam;
+}
+
+static void warmupTexturas(Fluxo00Shot s) {
+  // Avançar os 72 quadros com a fila cheia pode expirar as artes de H-06
+  // a H-08. Publicar as 46 texturas no tamanho pedido antes de animar.
+  int faltam = pedirTexturas();
+  for (int i = 0; faltam && i < 600; i++) {
+    tex_bombear(12);
+    faltam = pedirTexturas();
+    if (faltam) SDL_Delay(5);
+  }
+  assert(!faltam && "Fluxo 07: arte local indisponível no aquecimento");
   for (int w = 0; w < 72; w++) {
     Uint32 wt = (Uint32)(1000 + w * 20);
     fluxo00_shot_quadro(s, wt);

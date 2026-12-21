@@ -17,6 +17,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "menu.h"
+#include "modal21.h"
 #include "perfis.h"
 #include "plrui.h"
 #include "ponteiro.h"
@@ -66,6 +67,7 @@ typedef struct {
 static ArqMem fsArqs[32];
 static int fsN;
 static int gPerfil = 1;
+static uint64_t gSessao = 1;
 static int gMenuTopo = 0;
 static int gReduzida = 1;
 static int gVidro = 0;
@@ -73,6 +75,8 @@ static int gModalDesenhado = 0;
 static float gModalAlpha = 0.0f;
 static int gModalBtnChamadas = 0;
 static int gModalBtnDesabilitados = 0;
+static int gSyncFocado;
+static int gModalIlha, gFocosPintados, gTintasFoco;
 static int gNuvemDefinirChamadas = 0;
 static float gEscalaTxt = 1.0f;
 static int gTraktAtivo = 1, gTraktAg = 0, gTraktRec = 0, gTraktMorta = 0;
@@ -106,6 +110,8 @@ static void fsZerar(void) {
 }
 
 int perfis_ativo(void) { return gPerfil; }
+uint64_t perfis_sessao_geracao(void) { return gSessao; }
+int perfis_sessao_atual(uint64_t g) { return g == gSessao; }
 
 char *dados_ler(const char *nome) {
   int i;
@@ -246,6 +252,7 @@ int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, 
 // teste, que nao liga reacao.c; o stub cobre os dois sistemas.
 void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; gSyncReacao++; }
 
+int ilha_modal_aberto(void) { return gModalIlha; }
 void ilha_avisar(const char *chave, int tipo, const char *icone,
                  const char *texto, unsigned ms, int tecla) {
   (void)chave; (void)icone; (void)ms; (void)tecla;
@@ -258,7 +265,7 @@ const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
-int ajustes_tinta_foco(void) { return 20; }
+int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
@@ -282,10 +289,20 @@ float menu_pilula_alfa(void) { return 1.0f; }
 int perftv_enabled = 0, perftv_uploads = 0;
 float gfx_tex_aspect_atual = 0.0f;
 int gfx_vidro_camada = 0;
+unsigned gfx_quadro_n;
 int gfx_vidro_sem_aro = 0;
 GLuint gfx_modal_blur_obter(void) { return 0; }
 GLuint gfx_vidro_fonte_fixa(GLuint f) { (void)f; return 0; }
 int gfx_efeitos_leves(void) { return 0; }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)cx; (void)cy; (void)rx; (void)ry; (void)n; (void)pos; (void)cor;
+}
+int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
+  (void)r; (void)raio;
+  if (foco > .01f && a > 0.f) gFocosPintados++;
+  return 1;
+}
 int gfx_efeitos_minimos(void) { return 0; }
 int ajustes_vidro_contorno(void) { return 1; }
 
@@ -413,8 +430,11 @@ void plrui_material(GfxRect r, float raioPx, int modal, float a) {
   (void)r; (void)raioPx; (void)modal; (void)a;
 }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
-void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
-void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
+void plrui_linha_foco(GfxRect r, float raioPx, float a) {
+  (void)r; (void)raioPx;
+  if (a > 0.0f) gFocosPintados++;
+}
+void plrui_pilula_foco(GfxRect r, float a) { (void)r; if (a > 0.0f) gFocosPintados++; }
 void plrui_botao_repouso(GfxRect r, float a) { (void)r; (void)a; }
 float plrui_botao_largura(const char *rotulo, const char *icone) {
   return (float)txt_largura(TXT_G21B, rotulo) + (icone ? 82.0f : 56.0f);
@@ -427,7 +447,8 @@ float modal21_botao_largura(const char *rotulo, const char *icone) {
   return (float)txt_largura(TXT_G21B, rotulo) + (icone ? 82.0f : 56.0f);
 }
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone, int focado, int estilo, float a) {
-  (void)focado; (void)a;
+  if (focado && a > 0.0f) gFocosPintados++;
+  if (!strcmp(rotulo, "Sincronizar agora")) gSyncFocado = focado;
   gModalBtnChamadas++;
   if (estilo == 2) gModalBtnDesabilitados++;
   return r.w > 0.0f ? r.w : modal21_botao_largura(rotulo, icone);
@@ -507,6 +528,8 @@ static void desenharQuadro(void) {
   gMaxHdrDir = 0.0f;
   gModalDesenhado = 0;
   gModalAlpha = 0.0f;
+  gSyncFocado = 0;
+  gFocosPintados = gTintasFoco = 0;
   gCapturarAlvos = 1;
   diarioui_atualizar(0.016f, 100);
   diarioui_desenhar(100);
@@ -568,6 +591,56 @@ static void iniciarCenario(const char *dono) {
 }
 
 // ------------------------------------------------------------------ testes
+
+// D-12: o modal da Ilha recebe o foco sem perder a origem na pagina.
+static void conferirFocoIlha(const char *chave) {
+  for (int red = 0; red <= 1; red++) {
+    gReduzida = red;
+    for (int i = 0; i < 24; i++) desenharQuadro();
+    assert(!strcmp(diarioui_foco_chave(), chave));
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    gModalIlha = 1;
+    desenharQuadro();
+    assert(gNAlvos == 0);
+    if (red) assert(!gFocosPintados && !gTintasFoco);
+    for (int i = 1; i < 24; i++) desenharQuadro();
+    assert(!gFocosPintados && !gTintasFoco && !gNAlvos);
+    gModalIlha = 0;
+    desenharQuadro();
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    assert(!strcmp(diarioui_foco_chave(), chave));
+  }
+}
+
+static void testeFocoIlha(void) {
+  iniciarCenario("conta-ilha");
+  addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0),
+             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Primeiro");
+  addEntrada("tt1002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 2, 20, 0),
+             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
+  diarioui_abrir();
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:tt1001");
+  assert(diarioui_teste_mural_sel() == 1);
+  tecla(SDLK_RETURN);
+  conferirFocoIlha("diario:acao:nota");
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:acao:acoes");
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:acao:detalhes");
+  tecla(SDLK_UP);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:filtro:series");
+  tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
+  conferirFocoIlha("diario:vazio:tudo");
+  diarioui_fechar();
+
+  diarioui_abrir_mes(2026, 9);
+  conferirFocoIlha("diario:vazio:mes-anterior");
+  diarioui_fechar();
+}
 
 static void testeFiltragemOrdenacaoPaginacao(void) {
   int i, ano = 0, mes = 0;
@@ -912,7 +985,29 @@ static void testeFolhaAcoesESyncESinais(void) {
   // Seleciona slot 1 ("tt3001" de 01 Out) e testa folha Acoes
   tecla(SDLK_RIGHT);
   assert(diarioui_teste_mural_sel() == 1);
-  tecla(SDLK_RETURN); // vai para Z_ACOES foco 0
+  // T10. RIGHT e OK antes da primeira atualização. O OK fica na fila
+  // até o quadro depois de M. A capa certa continua selecionada em M.
+  tecla(SDLK_RETURN);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.059f, 59);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.001f, 60);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.017f, 77);
+  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
+
+  // De volta ao mural, um OK fora do dip age na mesma obra e no
+  // mesmo quadro. A folha a seguir altera a data do episódio T1E4.
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  int slot;
+  diarioui_teste_zona(&slot);
+  assert(slot == 1 && diarioui_teste_mural_sel() == 1);
+  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
+  diarioui_atualizar(.1f, 177);
+  tecla(SDLK_RETURN);
+  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
+  assert(diarioui_teste_item(diarioui_teste_mural_sel(), &it));
+  assert(!strcmp(it.id, "tt3001") && it.temporada == 1 && it.episodio == 4);
   tecla(SDLK_RIGHT);  // foco 1 ("Acoes")
   tecla(SDLK_RETURN); // abre FOLHA_ACOES
   assert(diarioui_teste_folha() == 2);
@@ -984,6 +1079,38 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_teste_folha() == 3);
   assert(diarioui_cobre_ilha() == 1);
   desenharQuadro();
+  // D-13: um envio iniciado entre o desenho e o OK não pode desligar o
+  // Cofre nem disparar outro envio, inclusive pelo alvo do quadro anterior.
+  for (int i = 0; i < 12; i++) desenharQuadro();
+  AlvoPtr botaoSync = {0}, cofre = {0};
+  for (int i = 0; i < gNAlvos; i++) {
+    if (!gAlvos[i].camada || !gAlvos[i].ativar) continue;
+    if (gAlvos[i].h == MODAL21_BOTAO_H) botaoSync = gAlvos[i];
+    if (gAlvos[i].h == 72.0f) cofre = gAlvos[i];
+  }
+  assert(botaoSync.ativar && gSyncFocado);
+  assert(botaoSync.x == 628.0f && botaoSync.y == 552.0f);
+  assert(cofre.ativar && cofre.x == 628.0f && cofre.y == 296.0f && cofre.w == 664.0f);
+  gNuvemSt.sincronizando = 1;
+  botaoSync.ativar(botaoSync.dadoA, botaoSync.dadoB);
+  tecla(SDLK_RETURN);
+  assert(diarioui_cobre_ilha() && !diarioui_teste_sync_disponivel());
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  assert(!diarioui_pediu_sync() && !gSyncChamadas && !gNuvemDefinirChamadas);
+  desenharQuadro();
+  assert(gSyncFocado);
+  for (int i = 0; i < gNAlvos; i++) assert(gAlvos[i].ativar != botaoSync.ativar);
+  tecla(SDLK_ESCAPE);
+  cofre.ativar(cofre.dadoA, cofre.dadoB);
+  assert(!gNuvemDefinirChamadas);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  tecla(SDLK_UP);
+  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  tecla(SDLK_DOWN);
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  gNuvemSt.sincronizando = 0;
+  assert(diarioui_teste_sync_disponivel());
   // Alternar Cofre antes de sincronizar
   tecla(SDLK_UP); // sync:cofre
   assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
@@ -1273,6 +1400,15 @@ static void testeEnviarNotaSalva(void) {
   assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
   assert(acoesIni[0] == 0 && acoesIni[1] == 4 && acoesIni[2] == 5 && acoesIni[3] == 3);
 
+  // Reabrir o mesmo perfil invalida os destinos da folha da sessão anterior.
+  gSessao++;
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 2);
+  assert(acoesIni[0] == 0 && acoesIni[1] == 3);
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
+  assert(gSyncTrakt == tr && gSyncSimkl == si);
+
   // P2-2: Cancelar durante /users/settings em voo (estado == 1) e reabrir sem virar no-op.
   tecla(SDLK_DOWN);
   assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
@@ -1369,6 +1505,7 @@ int main(void) {
     extern void diario_provedores_registrar(const DiarioProvedores *);
     cb.vinculo = cbUiVinculo; cb.aplicavel = cbUiAplicavel; cb.enviar = cbUiEnviar;
     diario_provedores_registrar(&cb); }
+  testeFocoIlha();
   testeFiltragemOrdenacaoPaginacao();
   testeNotaETags();
   testeFolhaAcoesESyncESinais();

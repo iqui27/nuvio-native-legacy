@@ -8,6 +8,9 @@
 
 void      grupoui_abrir(void);
 void      grupoui_fechar(void);
+// Revogação de acesso (troca de perfil, PIN): interromper inclusive o fade.
+void      grupoui_fechar_imediato(void);
+int       grupoui_visivel(void);
 int       grupoui_aberta(void);
 int       grupoui_evento_sdl(const SDL_Event *e);
 void      grupoui_atualizar(float dt, Uint32 agora);

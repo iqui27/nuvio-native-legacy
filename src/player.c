@@ -3540,12 +3540,12 @@ static void armarTituloGuardado(void) {
 }
 
 void player_abrir(int indiceCatalogo, const char *url) {
+  dtsAvisoSessao++;
   int abrindoPassivo = proxPassiva;
   proxPassiva = 0;
   farolTentativaIniciar();
   perdiResetarSessao();
   engasgoN = 0; engasgoAntes = 0;
-  dtsAvisoSessao++;
 #ifdef NV_DV_TRUEHD_TEST
   truehdConvertedNotice=(NvDtsNotice){0};truehdDesde=0;truehdVisto=0;truehdTrack=-1;
 #endif
@@ -3753,9 +3753,12 @@ void player_abrir(int indiceCatalogo, const char *url) {
   if (url && *url && !comVideo) erroSemVideo();
 }
 
+// Contador da abertura, estável em seek, reenvio da fonte e atualização do catálogo.
+unsigned player_reproducao_seq(void) { return dtsAvisoSessao; }
 int player_aberto(void)    { return aberto; }
 int player_visivel(void)   { return aberto && !juntosui_escolhendo_filme(); }
 int player_quer_sair(void) { return pediuSair; }
+#include "somplatina.inc"
 static int conquistaDuckAtivo;
 
 void player_duck_conquista(float db) {
@@ -3774,6 +3777,16 @@ void player_duck_conquista(float db) {
 
 static double credEfetivo(void);
 
+// A-13: somente o aviso sobre o video tem o marco de 95% sem creditos.
+// A folga do cartao do proximo episodio e da saida nao antecipa o aviso.
+int player_regra_celebracao(double base, double tocado, double pos, double dur, double cred) {
+  if (!isfinite(pos) || !isfinite(dur) || dur <= 1.0) return 0;
+  if (cred > 1.0 && cred - dur > intro_creditos_janela(dur)) return 0;
+  double marco = cred > 1.0 ? cred : dur * 0.95;
+  int chegou = 0;
+  return player_regra_visto(base, tocado, pos, pos >= marco, &chegou);
+}
+
 int player_concluiu_assistido(void) {
   if (!fontePrincipal() || !duracaoReal || esperandoFonte || erroFonte || video_falhou()) return 0;
   if (!isfinite(posSeg) || !isfinite(duracaoSeg) || duracaoSeg <= 1.0f) return 0;
@@ -3784,11 +3797,7 @@ int player_concluiu_assistido(void) {
     if (partesVirt(&vp, &vd, &ultima) && !ultima) return 0; }
   double base = baseDur > 0.0 ? basePos : duracaoSeg * basePct / 100.0;
   if (!baseTocou || (baseDur > 0.0 && fabs(baseDur - duracaoSeg) > fmax(5.0, duracaoSeg * 0.02))) base = 0.0;
-  double cred = credEfetivo();
-  if (cred > 1.0 && cred - duracaoSeg > intro_creditos_janela(duracaoSeg)) return 0;
-  int chegou = 0;
-  int fim = (posSeg >= duracaoSeg * 0.95f) || player_regra_concluiu(posSeg, duracaoSeg, cred);
-  return player_regra_visto(base, assistidoSeg, posSeg, fim, &chegou);
+  return player_regra_celebracao(base, assistidoSeg, posSeg, duracaoSeg, credEfetivo());
 }
 
 void player_sair(void) {

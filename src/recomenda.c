@@ -329,13 +329,14 @@ static RecPessoa achados[REC_COMUNIDADE_MAX];   // busca/gosto usam so REC_BUSCA
 static int       nAchados, achadosOrigem;
 static int       comMais, comPagina, comFechada;
 static RecPessoa cartaoP;
+static char cartaoContato[96];
 static int       temCartao;
 static char      cartaoRec[6][72];
 static int       nCartaoRec;
 static RecPessoa pedidosRec[REC_PEDIDOS_MAX];
 static int       nPedidos;
 static unsigned  pedidosVersao;
-static struct { char pub[16]; char nome[64]; } bloq[REC_BLOQ_MAX];
+static struct { char pub[16]; char nome[64]; long long criado; } bloq[REC_BLOQ_MAX];
 static int       nBloq;
 
 // Atividade a enviar. Quatro bastam: o player gera um evento por titulo, e a
@@ -616,6 +617,21 @@ int recomenda_contatos(RecContato *saida, int max) {
   for (i = 0; i < n; i++) saida[i] = contatos[i];
   SDL_UnlockMutex(mtx);
   return n;
+}
+
+static int contatoAtual(const char *id) {
+  if (!id || !*id) return 0;
+  for (int i = 0; i < nContatos; ++i)
+    if (!strcmp(contatos[i].id, id)) return 1;
+  return 0;
+}
+
+int recomenda_e_contato(const char *id) {
+  if (!recomenda_ativo() || !mtx) return 0;
+  SDL_LockMutex(mtx);
+  int ok = contatoAtual(id);
+  SDL_UnlockMutex(mtx);
+  return ok;
 }
 
 // Fim de uma string JSON que comeca na aspa `p` (logo depois da aspa final).
@@ -1272,6 +1288,18 @@ int recomenda_cartao(RecPessoa *saida) {
   SDL_UnlockMutex(mtx);
   return ok;
 }
+int recomenda_cartao_amigo(const char *pub, char *id, size_t tam) {
+  int ok = 0;
+  if (!recomenda_ativo() || !mtx || !pub || !id || !tam) return 0;
+  SDL_LockMutex(mtx);
+  if (temCartao && !strcmp(cartaoP.pub, pub) && !strcmp(cartaoP.relacao, "amigo") &&
+      strlen(cartaoContato) < tam && contatoAtual(cartaoContato)) {
+    snprintf(id, tam, "%s", cartaoContato);
+    ok = 1;
+  }
+  SDL_UnlockMutex(mtx);
+  return ok;
+}
 int recomenda_cartao_n_recentes(void) { return nCartaoRec; }
 int recomenda_cartao_recente(int i, char *titulo, size_t tam) {
   int ok = 0;
@@ -1302,12 +1330,17 @@ int recomenda_n_bloqueados(void) {
   return n;
 }
 int recomenda_bloqueado(int i, char *pub, size_t tp, char *nome, size_t tn) {
+  return recomenda_bloqueado_data(i, pub, tp, nome, tn, NULL);
+}
+int recomenda_bloqueado_data(int i, char *pub, size_t tp, char *nome, size_t tn, long long *criado) {
   int ok = 0;
+  if (criado) *criado = 0;
   if (!recomenda_ativo() || !mtx) return 0;
   SDL_LockMutex(mtx);
   if (i >= 0 && i < nBloq) {
     if (pub && tp) snprintf(pub, tp, "%s", bloq[i].pub);
     if (nome && tn) snprintf(nome, tn, "%s", bloq[i].nome);
+    if (criado) *criado = bloq[i].criado;
     ok = 1;
   }
   SDL_UnlockMutex(mtx);
@@ -1443,7 +1476,7 @@ static void limparEstado(int apagar) {
   perfilTocado = 0; perfilVersao++;
   perfilPendente = 0; ativPendente = -1; apagarPendente = 0;
   socOp = 0; socArg[0] = 0; socEstado = REC_SOC_NADA; socVersao++;
-  nAchados = 0; achadosOrigem = 0; temCartao = 0; nCartaoRec = 0;
+  nAchados = 0; achadosOrigem = 0; temCartao = 0; cartaoContato[0] = 0; nCartaoRec = 0;
   comMais = comPagina = comFechada = 0;
   nPedidos = 0; nBloq = 0; pedidosVersao++; contatosForcar = 0;
   nAtivFila = 0; ativUltimo[0] = 0; ativUltimoAgora = 0;
@@ -2382,6 +2415,20 @@ static int lerPessoa(const char *p, const char *f, RecPessoa *x) {
   return x->pub[0] && (x->apelido[0] || x->nome[0]);
 }
 
+// Só /perfis/ver fornece o vínculo. Nunca o deduzir do nome, apelido
+// ou handle de uma busca. Um id truncado não é um vínculo válido.
+static int lerCartaoPessoa(const char *p, const char *f) {
+  cartaoContato[0] = 0;
+  if (!lerPessoa(p, f, &cartaoP)) return 0;
+  if (!strcmp(cartaoP.relacao, "amigo")) {
+    char id[sizeof cartaoContato + 1] = "";
+    js_texto(p, f, "contatoId", id, sizeof id);
+    size_t n = strlen(id);
+    if (n && n < sizeof cartaoContato) memcpy(cartaoContato, id, n + 1);
+  }
+  return 1;
+}
+
 // POST /v1/perfil, /despublicar, /apagar e /atividade — o que o aparelho decidiu
 // e o servidor ainda nao sabe. O pendente SO e limpo com o servidor confirmando
 // E se ninguem mudou de ideia no meio (perfilVersao).
@@ -2904,7 +2951,7 @@ static void tratarSocial(const char **cab) {
       comFechada = js_int(r, fim, "fechado", 0.0) ? 1 : 0;
       comMais = js_int(r, fim, "mais", 0.0) && n < REC_COMUNIDADE_MAX ? 1 : 0;
     } else if (op == SOC_VER) {
-      if (lerPessoa(r, fim, &cartaoP)) {
+      if (lerCartaoPessoa(r, fim)) {
         const char *p = js_array(r, NULL, "recentes");
         temCartao = 1; nCartaoRec = 0;
         while (p && *p == '{' && nCartaoRec < 6) {
@@ -2923,6 +2970,8 @@ static void tratarSocial(const char **cab) {
         js_texto(p, f, "pub", bloq[n].pub, sizeof bloq[n].pub);
         js_texto(p, f, "nome", bloq[n].nome, sizeof bloq[n].nome);
         semTab(bloq[n].nome);
+        double criado = js_num(p, f, "criado", 0.0);
+        bloq[n].criado = criado > 0 && criado < 253402300800.0 ? (long long)criado : 0;
         if (bloq[n].pub[0]) n++;
         p = js_prox(f);
       }
