@@ -25,6 +25,7 @@
 #include "cwretido.h"
 #include "salvos.h"
 #include "salvosorg.h"
+#include "modal21_topo.h"
 #include "teclado.h"
 #include "simkl.h"
 #include "simklauth.h"
@@ -2729,6 +2730,10 @@ static int   pop, popN, popFoco, popCat;
 static float popEntrada, popRol, popAnim[POP_MAX];
 static char  popTitulo[200], popSub[200], popItem[24];
 
+static int perguntaCategoriaTV(void) {
+  return pop == POP_EXCLUIR && layout_tv_ativo() && NV_TELA_W >= MODAL21_PERGUNTA_W;
+}
+
 // O TECLADO DO APP (teclado.h) para nome de categoria: letras, numeros,
 // espaco e hifen. A primeira letra sai maiuscula (sorg_nome_limpo).
 enum { TK_NADA = 0, TK_CRIAR, TK_MOVER, TK_RENOMEAR, TK_NOME_SOCIAL, TK_LETTERBOXD };
@@ -2800,10 +2805,12 @@ static void popAbrir(int tipo) {
       break;
     case POP_EXCLUIR:
       { const char *nome = sorg_categoria_nome_id(popCat);
-        snprintf(popTitulo, sizeof popTitulo, i18n("Excluir \xe2\x80\x9c%s\xe2\x80\x9d?"), nome ? nome : ""); }
+        const char *formato = perguntaCategoriaTV() ? i18n("Apagar “%s”?") : i18n("Excluir \xe2\x80\x9c%s\xe2\x80\x9d?");
+        snprintf(popTitulo, sizeof popTitulo, formato, nome ? nome : ""); }
       snprintf(popSub, sizeof popSub, "%s", "Os títulos continuam nos Salvos, só saem da categoria.");
       popLinha("Cancelar", NULL, 0, 0);
-      popLinha("Excluir", NULL, 1, 0);
+      popLinha(perguntaCategoriaTV() ? "Excluir categoria" : "Excluir", NULL, 1, 0);
+      if (perguntaCategoriaTV()) gfx_modal_blur_invalidar();
       break;
     case POP_MOVER: {
       int atual = sorg_categoria_de(popItem);
@@ -2903,6 +2910,11 @@ static void popEvento(const SDL_Event *e) {
   SDL_Keycode k;
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  if (perguntaCategoriaTV()) {
+    if (e->key.repeat && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_DOWN)) return;
+    if (k == SDLK_RIGHT) { popFoco = 1; return; }
+    if (k == SDLK_LEFT && popFoco == 1) { popFoco = 0; return; }
+  }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || k == SDLK_LEFT || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     popVoltar(); return;
@@ -5865,6 +5877,46 @@ static void desenhaMais(float a) {
   }
 }
 
+// G04 (clfiG/cj5X5). O alvo pertence à categoria que estava na tela ao desenhar.
+static int alvoExcluirCat(int i, int cat) {
+  return aberto && perguntaCategoriaTV() && cat == popCat && i >= 0 && i < popN;
+}
+
+static void focoExcluirCat(int i, int cat) {
+  if (alvoExcluirCat(i, cat)) popFoco = i;
+}
+
+static void okExcluirCat(int i, int cat) {
+  if (!alvoExcluirCat(i, cat)) return;
+  popFoco = i;
+  popOk();
+}
+
+static void desenhaExcluirCat(float a) {
+  const float pad = MODAL21_FOLHA_MARGEM, w = MODAL21_PERGUNTA_W - 2.0f * pad;
+  const float linha = 29.0f;
+  float th = txt_bloco_corta(TXT_PAPEL_BODY_L, popSub, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                              0, 0, w, linha, 0, 4);
+  // A prancha reserva duas linhas para o aviso. A tradução pode precisar de mais.
+  float h = 2.0f * pad + 40.0f + NV_SP_BLOCKS + fmaxf(2.0f * linha, th) + NV_SP_COLUMNS + MODAL21_BOTAO_H;
+  GfxRect m = { (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f, roundf((NV_TELA_H - h) * 0.5f),
+                MODAL21_PERGUNTA_W, h };
+  modal21_desenhar_fundo((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, m, NV_R_ISLAND, a);
+  modal21_cabecalho_relogio(m, pad, m.y + pad, popTitulo, a);
+  float x = m.x + pad;
+  txt_bloco_corta(TXT_PAPEL_BODY_L, popSub, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                  x, m.y + pad + 40.0f + NV_SP_BLOCKS, w, linha, a * GFX_TOK_A(NV_C_GLASS_FG_66), 4);
+  float nat[2] = { modal21_botao_largura(popL[0].rot, NULL), modal21_botao_largura(popL[1].rot, NULL) };
+  float larg[2];
+  modal21_botoes_dividir(w, 2, nat, larg);
+  for (int i = 0; i < 2; i++) {
+    GfxRect r = { x, m.y + h - pad - MODAL21_BOTAO_H, larg[i], MODAL21_BOTAO_H };
+    modal21_botao(r, popL[i].rot, NULL, i == popFoco, i ? MODAL21_BTN_PERIGO : MODAL21_BTN_NORMAL, a);
+    if (a > 0.99f) ponteiro_alvo(r.x, r.y, r.w, r.h, focoExcluirCat, okExcluirCat, i, popCat);
+    x += r.w + MODAL21_BOTAO_GAP;
+  }
+}
+
 // A ESCOLHA por cima do painel: um veu sobre a lista, a folha no centro do
 // painel com o titulo, a frase de apoio e as opcoes. A atual leva o "check".
 static void desenhaPop(float a) {
@@ -5884,6 +5936,7 @@ static void desenhaPop(float a) {
 #endif
   ponteiro_camada();   // a escolha aberta tem o teclado: a lista de tras nao vale
   e = anim_suave(popEntrada) * a;
+  if (perguntaCategoriaTV()) { desenhaExcluirCat(e); return; }
   ph = spAltura();
   menorLado = SP_W < ph ? SP_W : ph;
   raioP = menorLado > 1.0f ? SP_RAIO / menorLado : 0.0f;
@@ -6928,6 +6981,8 @@ static void desenhaEditar(float dx, float a) {
 // pilula (lapis) e a lixeira num disco de 48. No fim, "Nova categoria".
 static void desenhaGerCats(float dx, float a) {
   int n = sorg_n_categorias(), i;
+  // Guarde a seleção para a volta sem acender a lixeira atrás da pergunta.
+  int linhaAtiva = pop == POP_NADA ? gerLin : -1;
   float x0 = SP_X + dx + 32.0f, y = SP_Y + 185.0f;
   txt_desenhar_alpha(txt_linha(TXT_PAPEL_T22B, i18n("Categorias"), 255, 255, 255, 255), x0, SP_Y + 114.0f, a);
   txt_desenhar_alpha(txt_linha(TXT_ILHA_SUB, i18n("Categorias na ordem em que foram criadas."), 0xC1, 0xCB, 0xD9, 255), x0, SP_Y + 154.0f, a);
@@ -6943,12 +6998,12 @@ static void desenhaGerCats(float dx, float a) {
     gfx_anel(d, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.208f * a);
     gfx_icone((GfxRect){ d.x + 13.0f, d.y + 13.0f, 22.0f, 22.0f }, "aj_folder", 1, 1, 1, a);
     pessoaTexto(x0, y, 76.0f, 365.0f, nome ? nome : "", sub, a);
-    agBotao(&p, "aj_pencil", i18n("Renomear"), (i == gerLin && gerCol == 0) ? 1.0f : 0.0f, a);
-    circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", (i == gerLin && gerCol == 1) ? 1.0f : 0.0f, a);
+    agBotao(&p, "aj_pencil", i18n("Renomear"), (i == linhaAtiva && gerCol == 0) ? 1.0f : 0.0f, a);
+    circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", (i == linhaAtiva && gerCol == 1) ? 1.0f : 0.0f, a);
     y += 84.0f;
   }
   { GfxRect b = { x0, y + 8.0f, 0, 56.0f };
-    agBotao(&b, "aj_plus", i18n("Nova categoria"), gerLin >= n ? 1.0f : 0.0f, a);
+    agBotao(&b, "aj_plus", i18n("Nova categoria"), linhaAtiva >= n ? 1.0f : 0.0f, a);
     spPisoLista = 0; spFim = b.y + 56.0f; }
 }
 
