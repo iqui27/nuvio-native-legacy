@@ -2129,12 +2129,7 @@ object NvPlayer {
             val p = player ?: return
             // Keep the signed live-window clock for stall detection. Only the
             // native UI position is clamped; a moving negative position is valid.
-            val posUi = try {
-                AudioVideoSyncOffset.posicaoUiSincronizada(p.currentPosition, p.duration, p.isCurrentMediaItemLive,
-                    BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT,
-                    if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT) nativeAudioAtrasoMs() else 0)
-            } catch (_: UnsatisfiedLinkError) { p.currentPosition }
-            try { nativePos(posUi, p.bufferedPosition, p.isCurrentMediaItemLive,
+            try { nativePos(p.currentPosition, p.bufferedPosition, p.isCurrentMediaItemLive,
                 recursosAtuais?.carga?.allocator?.totalBytesAllocated ?: -1, geracaoNative)
             } catch (e: UnsatisfiedLinkError) { }
             recursosAtuais?.reserva?.tique(p.currentPosition, p.duration.takeIf { it != C.TIME_UNSET } ?: 0L)

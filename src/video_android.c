@@ -956,6 +956,9 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeLegenda(JNIE
   SDL_UnlockMutex(travaLeg);
 }
 
+static int audioAtrasoExperimento(void);
+static int audioAtrasoTunneling(void);
+
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativePos(JNIEnv *env, jclass cls,
     jlong ms, jlong fimMs, jboolean live, jint memoria, jint geracao) {
   (void)env; (void)cls;
@@ -967,7 +970,15 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativePos(JNIEnv *
     pthread_mutex_lock(&travaAmostra);
     posAmostraMs = posMs; posAmostraEm = nv_ticks64();
     pthread_mutex_unlock(&travaAmostra);
-    if (conhecida && !live) amostraGuardar(posNativoMs);   // the subtitle clock
+    if (conhecida && !live) {
+      // O relogio da legenda segue os quadros exibidos: com o experimento de
+      // atraso ativo os quadros saem deslocados por atraso*velocidade na
+      // linha de midia — a mesma transformacao do renderer. Sem experimento
+      // o desloco e zero e o relogio fica bit a bit o de antes.
+      int desloco = nv_avoffset_desloco_midia(
+          nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling()), velPedida);
+      amostraGuardar(desloco ? posNativoMs + desloco : posNativoMs);   // the subtitle clock
+    }
     liveProgressoValido = live && conhecida;
     livePosMs = conhecida ? ms : 0;
     liveBufferValido = liveProgressoValido && fimMs > (jlong)(INT64_MIN + 1) && fimMs >= ms;
@@ -1770,8 +1781,12 @@ const char *video_url_atual(void) { return urlAtual; }
 double video_pos(void) {
   // Reopening clears native position until READY; never publish zero as the
   // resume point to the source-renewal worker during that interval.
-  return recon.tentativa && (!prontoLoad || reconBuscarMs >= 0 || recon.esgotou)
-         ? recon.alvo : prontoLoad ? posMs / 1000.0 : 0;
+  if (recon.tentativa && (!prontoLoad || reconBuscarMs >= 0 || recon.esgotou)) return recon.alvo;
+  if (!prontoLoad) return 0;
+  // O dreno tardio do experimento nao pode deixar o progresso passar de uma
+  // duracao conhecida; sem ajuste o valor e o de sempre.
+  int atraso = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+  return nv_avoffset_progresso(posMs, durMs, atraso) / 1000.0;
 }
 double video_pos_amostra(Uint64 *t) {
   double p;
