@@ -130,7 +130,7 @@ static char gv_ed_canal_id[80];
 static int gd_erro_faixa_visto, gd_doca_opcoes_ret_ativo;
 typedef struct{
   int ativo;
-  char pagina[48], canal_id[80], grupo[64], fonte[LTV_CHAVE];
+  char pagina[48], canal_id[80], grupo[64], fonte[LTV_CHAVE], categoria[64];
   int zona, lin, pin, card, cart_lado, cart_lin, focus_id, tdesl;
   time_t tfoc;
 } G5FocoId;
@@ -138,6 +138,7 @@ static G5FocoId gv_side_origem, gv_ov_origem;
 static void gv_salvar_foco_id(G5FocoId *dst);
 static void gv_restaurar_foco_id(const G5FocoId *src);
 static void gd_cabecalho(void);
+static void gd_papel_foco(GfxRect r,float raioPx,float a);
 static int gd_cab_fundo;
 static void gd_pin_folha(void);
 static F05Ilha gd_ilha_est;
@@ -830,7 +831,14 @@ static int gv_bloqueia_ponteiro(int id){
   return !gv_overlay_nome(screen)&&gd_doca_opcoes_sem_input();
 }
 static void point_focus(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;if(!strcmp(screen,"fontes-gerenciar")&&id!=focus)sources_key[0]=0;focus=id;nav=-1;if(gv_is(screen))gv_point_focus(id);}
-static void point_activate(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;focus=id;activate(id);}
+static void point_activate(int id,int unused){
+  (void)unused;
+  if(gv_bloqueia_ponteiro(id))return;
+  focus=id;
+  /* Toque e clique podem chegar sem o evento de movimento do ponteiro. */
+  if(gv_is(screen))gv_point_focus(id);
+  activate(id);
+}
 static void label(TxtEstilo style,const char *text,float x,float y,float width,int dim){
   if(style==TXT_TITULO2)style=TXT_V2_A3TIT;
   if(style==TXT_HEADLINE)style=TXT_V2_GRUPO;
@@ -2225,6 +2233,8 @@ static GVCh gv_pins[6]; static int gv_npins;
 #define GV_NCAT 30000                  /* same bound as the guide inventory */
 #define GV_CAT_WIN 8                   /* rows that fit in the sidebar */
 static char gv_cat[GV_NCAT][64]; static int gv_cat_n[GV_NCAT];
+/* Até três canais por categoria, na ordem da fonte. Índice + 1 reserva zero. */
+static uint16_t gv_cat_amostra[GV_NCAT][3];
 static int gv_cat_off;               /* first category row drawn (scroll) */
 static char gv_fonte[LTV_CHAVE]; /* Stable source selection; empty means all live. */
 static char gv_grupo[64];   /* filtro de categoria ("Todos ao vivo" quando vazio) */
@@ -2445,6 +2455,8 @@ static void gv_snapshot(void){
       int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
       if(g==gv_cats&&g<GV_NCAT){snprintf(gv_cat[g],sizeof gv_cat[g],"%s",catv);gv_cat_n[g]=1;gv_cats=g+1;}
       else if(g<gv_cats)gv_cat_n[g]++;
+      if(g<gv_cats && gv_cat_n[g]<=3)
+        gv_cat_amostra[g][gv_cat_n[g]-1]=hidden||i>=UINT16_MAX?0:(uint16_t)(i+1);
     }
     int fav=guia_e_favorito(id);
     if(fav&&!hidden){gv_favs++;
@@ -2626,7 +2638,7 @@ static int gv_btn_foc(int id){
   if(!gv_is(screen))return nav>=0&&nav==id-1100;
   if(focus!=id)return 0;
   if(gv_lista())return gv_reg;
-  return gv_zone==2||gv_zone==5||gv_zone==7;
+  return gv_zone==2||gv_zone==5||gv_zone==7||gv_zone==8;
 }
 
 static void gv_label(TxtEstilo st,const char *t,float x,float y,float w,int dim){
@@ -3175,6 +3187,12 @@ static void gv_salvar_foco_id(G5FocoId *dst){
   dst->zona=gv_zone;dst->lin=gv_lin;dst->pin=gv_pin;dst->card=gv_card;
   dst->cart_lado=gd_cart_lado;dst->cart_lin=gd_cart_lin;dst->focus_id=focus;
   dst->tdesl=gv_tdesl;dst->tfoc=gv_tfoc;
+  if(gv_zone==8||gv_zone==9){
+    int primeiro=gv_zone==8?GD_ID_FILTRO+3:GD_ID_CATEGORIA+2;
+    int i=focus-primeiro;
+    if(i>=0&&i<gv_cats)snprintf(dst->categoria,sizeof dst->categoria,"%s",gv_cat[i]);
+    return;
+  }
   GVCh *c=gv_canal_focado();
   if(c)snprintf(dst->canal_id,sizeof dst->canal_id,"%s",c->id);
 }
@@ -3183,6 +3201,17 @@ static void gv_restaurar_foco_id(const G5FocoId *src){
   if(gv_snap_force||!gv_n)gv_snapshot();
   if(!gv_total_n){gv_zone=5;focus=1700;return;}
   int z=src->zona;
+  if(z==8||z==9){
+    gv_zone=z;
+    int primeiro=z==8?GD_ID_FILTRO+3:GD_ID_CATEGORIA+2;
+    focus=src->focus_id;
+    if(focus<primeiro || (z==8&&focus==GD_ID_TODAS))return;
+    focus=z==8?GD_ID_TODAS:GD_ID_CATEGORIA;
+    for(int i=0;i<gv_cats;i++){
+      if(!strcmp(src->categoria,gv_cat[i])){focus=primeiro+i;break;}
+    }
+    return;
+  }
   if(z==0){
     if(gv_match<1){gv_zone=gv_zona_ok(1)?1:5;focus=gv_zone==5?1105:-1;return;}
     int pos=gv_achar_canal_pos(src->canal_id);
@@ -3348,6 +3377,9 @@ static void gv_screen(void){
     gv_sem_veu=0;
   }
   if((ov||!gd_doca_opcoes_sem_input())&&strcmp(screen,"ajustes")&&gv_lista()&&!gv_side_open&&num_focus){int ok=0;for(int i=0;i<num_focus;i++)if(next_focus[i]==focus)ok=1;
+    /* T0b abre pela agenda. Antes de a aba aceitar input, ela ainda não
+     * está em next_focus. Preservar o destino em vez de focar Voltar. */
+    if(!strcmp(screen,"esportes-evento")&&gs_mc_fase==GS_MC_T0B&&focus==2090+gs_tab&&!gs_evento_abas_ativas())ok=1;
     if(!ok){int sp=gv_sports(),alvo=next_focus[0];
       if(sp||(!gv_total_n&&!ov)){int achou=0;for(int i=0;i<num_focus;i++)if(next_focus[i]>=(sp?2000:1700)){alvo=next_focus[i];achou=1;break;}
         /* Guia vazio no 1o quadro: o corpo (Lista M3U...) ainda nao se
@@ -3561,6 +3593,23 @@ static void gv_numero_confirmar(void){
   if(achou){gv_snap_force=1;gv_snapshot();}
 }
 static int gv_activate(void){
+  if(!gv_overlay()&&!gv_sports()&&gv_total_n&&(gv_zone==8||gv_zone==9)){
+    if(focus==GD_ID_TODAS){
+      /* A fonte pode ter mudado de ordem. Recentes só existe na faixa. */
+      gv_zone=9;focus=GD_ID_CATEGORIA;
+      for(int j=1;j<2+gv_cats;j++){
+        if(!strcmp(gv_grupo,gd_grupo_filtro(j==1?1:j+1))){focus+=j;break;}
+      }
+      return 1;
+    }
+    int i=focus-(gv_zone==9?GD_ID_CATEGORIA:GD_ID_FILTRO);
+    if(gv_zone==9&&i>=2)i++;
+    if(i>=0&&i<3+gv_cats){
+      focus=-1;
+      gv_filtrar(gd_grupo_filtro(i),gv_cartoes()?"cartoes":"grade");
+    }
+    return 1;
+  }
   GVCh *c;
   if(!strcmp(screen,"numero")){gv_numero_confirmar();return 1;}
   /* Smart Pin: so a partir da faixa, e no canal que a faixa nomeia. */
@@ -3735,7 +3784,7 @@ static int gv_activate(void){
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
-  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(focus>=1302&&focus<=1305)||(focus>=1320&&focus<1320+gv_cats);
+  int topo=(focus>=1100&&focus<1108)||(focus>=1200&&focus<1300)||(gv_sports()&&((focus>=1302&&focus<=1305)||(focus>=1320&&focus<1320+gv_cats)));
   if(topo){
     if(focus<1108)gv_zone=5;else if(focus<1300){gv_zone=4;gv_chipi=focus-1200;}
     else{gv_zone=3;gv_sb=focus<=1305?focus-1300:focus-1314;}
@@ -3908,7 +3957,8 @@ static void gv_ajustes_move(SDL_Keycode k){
 static void gv_point_focus(int id){
   if(gv_overlay()||gv_sports())return;
   if(id>=1100&&id<=1107)gv_zone=5;
-  else if((id>=1302&&id<=1305)||(id>=1320&&id<1320+gv_cats)){gv_zone=3;gv_sb=id<=1305?id-1300:id-1314;}
+  else if(id>=GD_ID_FILTRO&&id<=GD_ID_TODAS)gv_zone=8;
+  else if(id>=GD_ID_CATEGORIA&&id<GD_ID_CATEGORIA+2+gv_cats)gv_zone=9;
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
   else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
@@ -3922,6 +3972,34 @@ static int gv_event(SDL_Keycode k,int repeat){
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
   int back=k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE;
   if(back&&repeat)return 1;   /* repeticao nunca dispara exclusoes ou fechamentos em serie */
+  if(!gv_overlay()&&!gv_sports()&&!gv_side_open&&gv_total_n&&(gv_zone==8||gv_zone==9)){
+    if(back){
+      gv_consumir_keyup=k;
+      if(gv_zone==9){gv_zone=8;focus=GD_ID_TODAS;}
+      else{gv_zone=gv_cartoes()?6:0;focus=-1;}
+      return 1;
+    }
+    if(ok)return repeat?1:gv_activate();
+    if(gv_zone==9){
+      int i=focus-GD_ID_CATEGORIA,n=2+gv_cats,c=GD_COL_CATEGORIAS;
+      if(i<0||i>=n)i=0;
+      if(k==SDLK_LEFT&&i%c)i--;
+      if(k==SDLK_RIGHT&&i%c<c-1&&i+1<n)i++;
+      if(k==SDLK_UP&&i>=c)i-=c;
+      if(k==SDLK_DOWN&&(i/c+1)*c<n)i=i+c<n?i+c:n-1;
+      focus=GD_ID_CATEGORIA+i;return 1;
+    }
+    if(k==SDLK_LEFT){
+      if(focus==GD_ID_TODAS&&gd_filtros_visiveis)focus=GD_ID_FILTRO+gd_filtros_visiveis-1;
+      else if(focus>GD_ID_FILTRO&&focus!=GD_ID_TODAS)focus--;
+      else gv_side_enter();
+    }else if(k==SDLK_RIGHT){
+      if(focus==GD_ID_TODAS){gv_zone=1;gv_pin=0;focus=-1;}
+      else if(++focus>=GD_ID_FILTRO+gd_filtros_visiveis)focus=GD_ID_TODAS;
+    }else if(k==SDLK_UP){gv_zone=5;focus=1104;}
+    else if(k==SDLK_DOWN){gv_zone=1;focus=-1;}
+    if(k!=SDLK_DOWN)return 1;
+  }
   if(!strcmp(screen,"ajustes")&&gv_arrow(k)){gv_ajustes_move(k);return 1;}
   if(gv_side_open){
     if(k==SDLK_RIGHT||back){
@@ -4086,7 +4164,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     else if(gv_zone==5&&focus>=1104)focus=1100+(gv_cartoes()?1:0);
     else if(gv_zone==3){int s2=gv_sb-1;while(s2>=0&&!gv_sb_tem(s2))s2--;if(s2>=0)gv_sb=s2;}
-    if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
+    if(gv_zone==1&&gv_pin>=gv_npins){gv_zone=8;focus=GD_ID_TODAS;}
     return 1;}
   if(k==SDLK_DOWN){
     /* Sair das pílulas limpa o foco: com 1104 retido, o OK na Grade ou num
@@ -4099,12 +4177,13 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     else if(gv_zone==0){if(gv_lin+1<gv_match)gv_mover_linha(1);}
     else if(gv_zone==3){int s2=gv_sb+1;while(s2<GV_SB_N&&!gv_sb_tem(s2))s2++;if(s2<GV_SB_N)gv_sb=s2;}
-    if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
+    if(gv_zone==1&&gv_pin>=gv_npins){gv_zone=8;focus=GD_ID_TODAS;}
     return 1;}
   if(k==SDLK_LEFT){
     if(gv_zone==0){if(!gv_tempo_passo(-1))gv_side_enter();}
     else if(gv_zone==1&&gv_pin>0)gv_pin--;
-    else if(gv_zone==2||(gv_zone==1&&gv_pin==0)||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
+    else if(gv_zone==1&&gv_pin==0){gv_zone=8;focus=GD_ID_TODAS;}
+    else if(gv_zone==2||(gv_zone==5&&(focus==1100||focus==1104)))gv_side_enter();
     else if(gv_zone==5&&focus>1100&&focus!=1104)focus--;
     return 1;}
   if(k==SDLK_RIGHT){

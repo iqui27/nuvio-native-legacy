@@ -197,6 +197,11 @@ static void gs_preview_desenhar(GfxRect film, const EspEvento *e, int sport, flo
     gfx_furo_raio(film, rad);
   } else {
     GfxRecorteAnt fa = gfx_recorte_dentro(film.x, film.y, film.w, film.h);
+#ifdef F05_SHOT_PREVIEW
+    /* SDL headless não tem plano de vídeo. A moldura e os controles são os reais. */
+    if(gs_preview_fixture)gfx_arte_cover(film,gs_preview_fixture,gs_preview_fixture_asp,radPx,0,1);
+    else
+#endif
     esportesui_fundo(film, sport >= 0 ? sport : 0, 1);
     gs_cor((GfxRect){film.x, film.y + film.h * 0.55f, film.w, film.h * 0.45f},
            0.0f, NV_C_FLOW00_TITLE_SCRIM, 0.72f);

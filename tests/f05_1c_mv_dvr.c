@@ -256,6 +256,7 @@ static void test_dvr_all(void) {
   gv_tick();
   CHECK(!strcmp(screen, "dvr-lista") && focus == GV_DVR_ID_VOLTAR,
         "D-03 unsupported TV lands on Voltar (2930)");
+  CHECK(!gd_doca_folha_t5_esconde(screen), "D-03 keeps guide visible behind the DVR sheet");
   send_key_r(SDLK_RETURN, 0);
   CHECK(strcmp(screen, "dvr-lista") != 0, "D-03 OK closes sheet back to guide");
 

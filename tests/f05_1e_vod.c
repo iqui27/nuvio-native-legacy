@@ -822,13 +822,13 @@ static void test_states_v13_to_v18(void) {
   go("vod-sem-catalogo");
   draw_step(16);
   CHECK(v21_ncam == 0 && focus == V21_ID_ADD_FONTE && rec_has_txt("Minha IPTV Real") &&
-        !rec_has_txt(i18n("Só TV ao vivo")) && rec_has_txt(i18n("Indisponível")),
+        !rec_has_txt(i18n("Só TV ao vivo")) && !rec_has_txt(i18n("Só TV ao vivo nesta fonte")) && rec_has_txt(i18n("Indisponível")),
         "V-18 sem canais ao vivo: nome real da fonte, «Indisponível» e NUNCA «Só TV ao vivo»");
 
   /* V-18 com canais ao vivo confirmados: mostra «Só TV ao vivo». */
   setup_guide_channels(3);
   draw_step(16);
-  CHECK(rec_has_txt(i18n("Só TV ao vivo")),
+  CHECK(rec_has_txt(i18n("Só TV ao vivo")) && rec_has_txt(i18n("Só TV ao vivo nesta fonte")),
         "V-18 com canais ao vivo confirmados: exibe «Só TV ao vivo»");
 }
 
