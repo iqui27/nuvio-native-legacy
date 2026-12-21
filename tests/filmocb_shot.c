@@ -107,9 +107,16 @@ int main(int argc, char **argv) {
   key(SDLK_UP);
   for (int i = 0; i < 3; i++) key(SDLK_RIGHT);
   assert(filmo_aba() == 3);
+  // Abas ↓ fila (zona 7, no proximo a ver) ← cartaz visto ↓ Continuar → Ja vi.
   key(SDLK_DOWN);
+  assert(fcZona == 7 && fcCqCol >= 0);
+  { int c0 = fcCqCol; key(SDLK_LEFT); assert(fcCqCol == c0 - 1 || c0 == 0); }
+  shot(argv[1], "conquistas-fila");
+  key(SDLK_DOWN); assert(fcZona == 1 && fcAcao == 0);
   shot(argv[1], "conquistas");
   key(SDLK_RIGHT); shot(argv[1], "conquistas-javi");
+  key(SDLK_UP); assert(fcZona == 7); key(SDLK_UP); assert(fcZona == 0);
+  key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_RIGHT);
   // Filmografia por papel (CF-07/08/09).
   key(SDLK_UP); fcTrocarAba(1); fcZona = 1; fcCol = 2;
   for (int p = FM_P_ATUA; p < FM_P_N; p++) printf("papel %d: %d\n", p, fcPapelN(&fixture, p));

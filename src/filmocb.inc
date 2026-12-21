@@ -46,6 +46,11 @@ static float fcTrilha, fcTrilhaV;           // Conquistas: a regua enche (M-15)
 static int   fcColGr;                       // ultimo cartao antes de Outros papeis
 static float fcRolar, fcRolarV;             // grade
 static float fcFocoGr[FM_MAX];
+// Conquistas: fila de cartazes navegavel (zona 7). fcCqCol e a posicao na
+// fila mostrada; -1 = cair no proximo a ver ao entrar.
+#define FC_CQ_FILA 24
+static int   fcCqCol = -1;
+static float fcFocoCq[FC_CQ_FILA];
 static AnimBorda fcBorda;
 static float fcDt;
 static float fcFiltroT = 10.0f; static int fcFiltroUlt = -1, fcColChip = 2, fcAbaAnt = -1;
@@ -250,7 +255,7 @@ static void fcAbrirFicha(void) {
     fcPessoa = pessoa_id();
     fcPapel = 0; fcAtual = -1; fcAcao = 0; fcCol = 0;
   }
-  fcZona = 1; fcAbaT = 0.0f; fcMarcaPronta = 0; fcBotPronto = 0;
+  fcZona = 1; fcAbaT = 0.0f; fcMarcaPronta = 0; fcBotPronto = 0; fcCqCol = -1;
   fcRolar = fcRolarV = 0; memset(fcFocoGr, 0, sizeof fcFocoGr);
   memset(&fcBorda, 0, sizeof fcBorda);
 }
@@ -283,6 +288,10 @@ static void fcAtualizar(float dt) {
   for (int i = 0; i < FM_MAX; i++) {
     int f = aba == 1 && fcZona == 2 && !camada && i < ni && i == fcCol;
     fcFocoGr[i] = anim_politica_reduzida ? (float)f : anim_mola(fcFocoGr[i], (float)f, dt, NV_MOTION_FOCUS_K);
+  }
+  for (int i = 0; i < FC_CQ_FILA; i++) {
+    int f = aba == 3 && fcZona == 7 && !camada && i == fcCqCol;
+    fcFocoCq[i] = anim_politica_reduzida ? (float)f : anim_mola(fcFocoCq[i], (float)f, dt, NV_MOTION_FOCUS_K);
   }
 }
 
@@ -1062,6 +1071,43 @@ static float fcLinha(const char *const *p, int np, unsigned cor, float x, float 
   }
   return fcTextoCorta(TXT_CB_22M, b, cor, x, y, wmax, a);
 }
+// Fila das Conquistas na ordem da tela: os vistos que cabem (104 x 156, passo
+// 116), o proximo (160 x 240) e ate dois a ver. A mesma conta serve ao desenho
+// e as teclas (zona 7). tipo: 0 visto, 1 proximo, 2 a ver.
+typedef struct { int idx[FC_CQ_FILA], tipo[FC_CQ_FILA]; float x[FC_CQ_FILA]; int n, resto, foco0; float xResto; } FcCqFila;
+static void fcCqFila(const FdFicha *d, int papel, int nx, FcCqFila *f) {
+  int ord[FM_MAX], no = 0, vistos[FM_MAX], nvis = 0, aver[FM_MAX], nav = 0, mostra, mostraAv;
+  float x = 120.0f;
+  memset(f, 0, sizeof *f);
+  f->foco0 = -1;
+  // Ordem de data, como a Historia, mas com o papel da trilha.
+  for (int i = 0; i < d->n; i++) if (fcNaTrilha(&d->c[i], papel)) ord[no++] = i;
+  for (int i = 1; i < no; i++) {
+    int v = ord[i], j = i; float dv = fcDataNum(&d->c[v]); if (dv <= 0) dv = 99999.0f;
+    while (j > 0) { float du = fcDataNum(&d->c[ord[j - 1]]); if (du <= 0) du = 99999.0f; if (du <= dv) break; ord[j] = ord[j - 1]; j--; }
+    ord[j] = v;
+  }
+  for (int i = 0; i < no; i++) {
+    if (ord[i] == nx) continue;
+    if (fm_conta(&d->st[ord[i]])) vistos[nvis++] = ord[i]; else aver[nav++] = ord[i];
+  }
+  mostraAv = nav < 2 ? nav : 2;
+  f->resto = nav - mostraAv;
+  // Cabe ate x 1640: vistos + 20 + destaque + 20 + a ver + "+N".
+  { float livre = 1640.0f - 120.0f - (nx >= 0 ? 200.0f : 0.0f) - 116.0f * (float)mostraAv - (f->resto > 0 ? 64.0f : 0.0f);
+    int cabe = (int)((livre + 12.0f) / 116.0f);
+    mostra = nvis < cabe ? nvis : cabe; if (mostra < 0) mostra = 0; }
+  for (int i = nvis - mostra; i < nvis && f->n < FC_CQ_FILA; i++) {
+    f->idx[f->n] = vistos[i]; f->tipo[f->n] = 0; f->x[f->n++] = x; x += 116.0f;
+  }
+  if (mostra) x += 8.0f;   // 20 de vao ate o destaque (116 - 104 = 12, mais 8)
+  if (nx >= 0 && f->n < FC_CQ_FILA) { f->foco0 = f->n; f->idx[f->n] = nx; f->tipo[f->n] = 1; f->x[f->n++] = x; x += 180.0f; }
+  for (int i = 0; i < mostraAv && f->n < FC_CQ_FILA; i++) {
+    f->idx[f->n] = aver[i]; f->tipo[f->n] = 2; f->x[f->n++] = x; x += 116.0f;
+  }
+  f->xResto = x;
+  if (f->foco0 < 0) f->foco0 = f->n ? f->n - 1 : -1;
+}
 // CONQUISTAS (CF-11, CS-06 · pranchas de 20/12): numero grande da trilha,
 // fila de cartazes (vistos, o proximo em destaque, os que faltam), regua dos
 // niveis com a medalha do objetivo e tres colunas: Em foco, Outras conquistas
@@ -1103,68 +1149,57 @@ static void fcConquistas(const FdFicha *d, float a) {
       fcTexto(TXT_CB_24B, b, NV_C_GLASS_FG_88, x, y, aa);
     } }
   // Fila de cartazes: vistos (104 x 156, passo 116), o proximo (160 x 240) e ate dois a ver.
-  { float aa = a * e1, oy = (1.0f - e1) * dy, x;
-    int vistos[FM_MAX], nvis = 0, aver[FM_MAX], nav = 0, mostra, mostraAv, resto;
-    // Ordem de data, como a Historia, mas com o papel da trilha.
-    { int ord[FM_MAX], no = 0;
-      for (int i = 0; i < d->n; i++) if (fcNaTrilha(&d->c[i], papel)) ord[no++] = i;
-      for (int i = 1; i < no; i++) {
-        int v = ord[i], j = i; float dv = fcDataNum(&d->c[v]); if (dv <= 0) dv = 99999.0f;
-        while (j > 0) { float du = fcDataNum(&d->c[ord[j - 1]]); if (du <= 0) du = 99999.0f; if (du <= dv) break; ord[j] = ord[j - 1]; j--; }
-        ord[j] = v;
+  // Com foco (zona 7) o cartaz cresce em $focus-scale com a elevacao do vidro
+  // e o nome aparece embaixo, como na grade da Filmografia.
+  { float aa = a * e1, oy = (1.0f - e1) * dy, dx = fcBorda.x;
+    FcCqFila fl;
+    fcCqFila(d, papel, nx, &fl);
+    for (int i = 0; i < fl.n; i++) {
+      const FmCredito *c = &d->c[fl.idx[i]];
+      const FmEstado *s = &d->st[fl.idx[i]];
+      float x = fl.x[i], f = fcFocoCq[i], sc = 1.0f + (NV_FOCUS_SCALE - 1.0f) * f;
+      GfxRect r = fl.tipo[i] == 1 ? (GfxRect){ x, 296.0f + oy, 160.0f, 240.0f } : (GfxRect){ x, 380.0f + oy, 104.0f, 156.0f };
+      if (f > 0.01f) {
+        GfxRect g = { r.x - r.w * (sc - 1) * 0.5f, r.y - r.h * (sc - 1) * 0.5f, r.w * sc, r.h * sc };
+        gfx_vidro_elevacao(g, f, aa);
+        gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, sc, dx, 0);
       }
-      for (int i = 0; i < no; i++) {
-        if (ord[i] == nx) continue;
-        if (fm_conta(&d->st[ord[i]])) vistos[nvis++] = ord[i]; else aver[nav++] = ord[i];
-      } }
-    mostraAv = nav < 2 ? nav : 2;
-    resto = nav - mostraAv;
-    // Cabe ate x 1640: vistos + 20 + destaque + 20 + a ver + "+N".
-    { float livre = 1640.0f - 120.0f - (nx >= 0 ? 200.0f : 0.0f) - 116.0f * (float)mostraAv - (resto > 0 ? 64.0f : 0.0f);
-      int cabe = (int)((livre + 12.0f) / 116.0f);
-      mostra = nvis < cabe ? nvis : cabe; if (mostra < 0) mostra = 0; }
-    x = 120.0f;
-    for (int i = nvis - mostra; i < nvis; i++) {
-      const FmCredito *c = &d->c[vistos[i]];
-      GfxRect r = { x, 380.0f + oy, 104.0f, 156.0f };
-      float rr = 12.0f / r.h;
-      fcCartaz(c, r, "w185", aa);
-      gfx_cor(r, rr, GFX_TOK_RGB(NV_C_GLASS_BG), 0.65f * aa);
-      gfx_anel(r, rr, 1.0f, 1, 1, 1, 0.10f * aa);
-      gfx_anel((GfxRect){ x + 24.0f, r.y + 30.0f, 56.0f, 56.0f }, 0.5f, 2.0f, 1, 1, 1, 0.40f * aa);
-      gfx_cor((GfxRect){ x + 30.0f, r.y + 36.0f, 44.0f, 44.0f }, 0.5f, 1, 1, 1, aa);
-      fcIcone("aj_check", x + 38.0f, r.y + 44.0f, 28.0f, NV_C_GLASS_BG, aa);
-      { const char *v = i18n("VISTO"); fcTexto(TXT_CB_14B, v, NV_C_GLASS_FG, x + (104.0f - fcLarg(TXT_CB_14B, v)) * 0.5f, r.y + 96.0f, aa); }
-      gfx_cor((GfxRect){ x + 8.0f, r.y + 142.0f, 88.0f, 4.0f }, 0.5f, 1, 1, 1, aa);
-      x += 116.0f;
-    }
-    if (mostra) x += 8.0f;   // 20 de vao ate o destaque (116 - 104 = 12, mais 8)
-    if (nx >= 0) {
-      const FmCredito *c = &d->c[nx];
-      const FmEstado *s = &d->st[nx];
-      GfxRect r = { x, 296.0f + oy, 160.0f, 240.0f };
-      float pos[2] = { 0.0f, 1.0f };
-      unsigned cor[2] = { 0x00000000u, 0x000000D9u };
-      fcCartaz(c, r, "w342", aa);
-      if (s->estado == FM_ANDA) {
-        float v = c->tv && c->eps ? (float)s->epsVistos / (float)c->eps : (float)s->pct / 100.0f;
-        cor[1] = (cor[1] & 0xFFFFFF00u) | (unsigned)(217.0f * aa);
-        gfx_degrade((GfxRect){ r.x, r.y + 150.0f, 160.0f, 90.0f }, 16.0f, 0, 2, pos, cor);
-        gfx_cor((GfxRect){ r.x + 12.0f, r.y + 222.0f, 136.0f, 6.0f }, 0.5f, 1, 1, 1, 0.25f * aa);
-        gfx_cor((GfxRect){ r.x + 12.0f, r.y + 222.0f, 136.0f * anim_clamp(v, 0, 1), 6.0f }, 0.5f, ar, ag, ab, aa);
+      if (fl.tipo[i] == 0) {
+        float rr = 12.0f / r.h;
+        fcCartaz(c, r, "w185", aa);
+        gfx_cor(r, rr, GFX_TOK_RGB(NV_C_GLASS_BG), 0.65f * (1.0f - 0.5f * f) * aa);
+        gfx_anel(r, rr, 1.0f, 1, 1, 1, 0.10f * aa);
+        gfx_anel((GfxRect){ x + 24.0f, r.y + 30.0f, 56.0f, 56.0f }, 0.5f, 2.0f, 1, 1, 1, 0.40f * aa);
+        gfx_cor((GfxRect){ x + 30.0f, r.y + 36.0f, 44.0f, 44.0f }, 0.5f, 1, 1, 1, aa);
+        fcIcone("aj_check", x + 38.0f, r.y + 44.0f, 28.0f, NV_C_GLASS_BG, aa);
+        { const char *v = i18n("VISTO"); fcTexto(TXT_CB_14B, v, NV_C_GLASS_FG, x + (104.0f - fcLarg(TXT_CB_14B, v)) * 0.5f, r.y + 96.0f, aa); }
+        gfx_cor((GfxRect){ x + 8.0f, r.y + 142.0f, 88.0f, 4.0f }, 0.5f, 1, 1, 1, aa);
+      } else if (fl.tipo[i] == 1) {
+        float pos[2] = { 0.0f, 1.0f };
+        unsigned cor[2] = { 0x00000000u, 0x000000D9u };
+        fcCartaz(c, r, "w342", aa);
+        if (s->estado == FM_ANDA) {
+          float v = c->tv && c->eps ? (float)s->epsVistos / (float)c->eps : (float)s->pct / 100.0f;
+          cor[1] = (cor[1] & 0xFFFFFF00u) | (unsigned)(217.0f * aa);
+          gfx_degrade((GfxRect){ r.x, r.y + 150.0f, 160.0f, 90.0f }, 16.0f, 0, 2, pos, cor);
+          gfx_cor((GfxRect){ r.x + 12.0f, r.y + 222.0f, 136.0f, 6.0f }, 0.5f, 1, 1, 1, 0.25f * aa);
+          gfx_cor((GfxRect){ r.x + 12.0f, r.y + 222.0f, 136.0f * anim_clamp(v, 0, 1), 6.0f }, 0.5f, ar, ag, ab, aa);
+        }
+      } else {
+        fcCartaz(c, r, "w185", aa * (0.7f + 0.3f * f));
+        gfx_anel(r, 12.0f / r.h, 1.0f, 1, 1, 1, 0.20f * aa);
       }
-      x += 180.0f;
+      if (f > 0.01f) { if (dx != 0.0f) gfx_transformar(0, 0, 1, dx, 0); else gfx_sem_transformar(); }
+      // Nome do cartaz em foco, sob a fila (o proximo ja tem o nome em Em foco).
+      if (f > 0.01f && fl.tipo[i] != 1) {
+        float w = fcLarg(TXT_CB_22B, c->titulo), tx = fminf(x, 1640.0f - fminf(w, 520.0f));
+        fcTextoCorta(TXT_CB_22B, c->titulo, NV_C_GLASS_FG, fmaxf(120.0f, tx), 552.0f + oy, 520.0f, aa * f);
+      }
     }
-    for (int i = 0; i < mostraAv; i++) {
-      GfxRect r = { x, 380.0f + oy, 104.0f, 156.0f };
-      fcCartaz(&d->c[aver[i]], r, "w185", aa * 0.7f);
-      gfx_anel(r, 12.0f / r.h, 1.0f, 1, 1, 1, 0.20f * aa);
-      x += 116.0f;
-    }
-    if (resto > 0) {
-      snprintf(b, sizeof b, "+%d", resto);
-      fcTexto(TXT_CB_24B, b, NV_C_GLASS_FG, x, 429.0f + oy, aa);
-      fcTexto(TXT_CB_22M, i18n("a ver"), NV_C_GLASS_FG_62, x, 460.0f + oy, aa);
+    if (fl.resto > 0) {
+      snprintf(b, sizeof b, "+%d", fl.resto);
+      fcTexto(TXT_CB_24B, b, NV_C_GLASS_FG, fl.xResto, 429.0f + oy, aa);
+      fcTexto(TXT_CB_22M, i18n("a ver"), NV_C_GLASS_FG_62, fl.xResto, 460.0f + oy, aa);
     } }
   // Regua dos niveis 1 a 3 (a 4a e a medalha), enche ate os vistos (M-15).
   { float aa = a * e1, w = 1488.0f, y = 604.0f + (1.0f - e1) * dy, fimRot = 0.0f;
@@ -1301,6 +1336,35 @@ static void fcConquistas(const FdFicha *d, float a) {
 }
 
 // ---- teclas -------------------------------------------------------------------
+// Conquistas: abas ↓ fila de cartazes (zona 7) ↓ Continuar / Ja vi (zona 1).
+// Na fila, ← → andam entre os cartazes e OK abre as opcoes do titulo (o
+// proximo a ver abre direto, como Continuar). Sem proximo a ver, ↓ para na
+// fila; sem trilha, nada recebe foco e o foco fica nas abas. Devolve 1 quando
+// tratou a tecla. k == 0 so acerta a zona.
+static int fcCqTecla(const FdFicha *d, SDL_Keycode k, int ok) {
+  FmConquista cq[FM_CQ_MAX];
+  int n = fm_conquistas(d->pessoa, pessoa_nome(), d->c, d->st, d->n, cq), tr, papel, motivo, nivel, nx = -1;
+  FcCqFila fl;
+  papel = fcTrilhaPapel(cq, n, &tr);
+  memset(&fl, 0, sizeof fl);
+  if (tr >= 0) { nx = fm_proximo(d->c, d->st, d->n, papel, cq, n, &motivo, &nivel); fcCqFila(d, papel, nx, &fl); }
+  if (fcZona == 7 && !fl.n) fcZona = nx >= 0 ? 1 : 0;
+  if (fcZona == 1 && nx < 0) fcZona = fl.n ? 7 : 0;
+  if (fcZona == 7 && (fcCqCol < 0 || fcCqCol >= fl.n)) fcCqCol = fl.foco0;
+  if (!k) return 1;
+  if (fcZona == 0) { if (k == SDLK_DOWN || ok) fcBater(0); return 1; }
+  if (fcZona == 7) {
+    if (k == SDLK_UP) fcZona = 0;
+    else if (k == SDLK_DOWN) { if (nx >= 0) { fcZona = 1; fcAcao = 0; } else fcBater(0); }
+    else if (k == SDLK_LEFT) { if (fcCqCol > 0) fcCqCol--; else fcBater(-1); }
+    else if (k == SDLK_RIGHT) { if (fcCqCol + 1 < fl.n) fcCqCol++; else fcBater(1); }
+    else if (ok) { if (fl.idx[fcCqCol] == nx) pedido = nx; else folha(fl.idx[fcCqCol]); }
+    return 1;
+  }
+  if (fcZona == 1 && k == SDLK_UP) { fcZona = fl.n ? 7 : 0; fcCqCol = fl.foco0; return 1; }
+  if (fcZona == 1 && k == SDLK_DOWN) { fcBater(0); return 1; }
+  return 0;
+}
 static int fcEvento(const SDL_Event *e) {
   const FdFicha *d = fd_ficha();
   SDL_Keycode k;
@@ -1327,9 +1391,13 @@ static int fcEvento(const SDL_Event *e) {
       int nova = aba + (k == SDLK_RIGHT ? 1 : -1);
       if (nova < 0 || nova > 3) fcBater(k == SDLK_RIGHT ? 1 : -1);
       else { fcAbaAnt = aba; fcTrocarAba(nova); }
-    } else if (k == SDLK_DOWN || ok) { fcZona = 1; fcCol = aba == 1 ? fcColChip : 0; fcAcao = 0; }
+    } else if (k == SDLK_DOWN || ok) {
+      fcZona = aba == 3 ? 7 : 1; fcCol = aba == 1 ? fcColChip : 0; fcAcao = 0; fcCqCol = -1;
+      if (aba == 3) fcCqTecla(d, 0, 0);   // acerta o foco: cartaz, botoes ou nada
+    }
     return 0;
   }
+  if (aba == 3 && fcCqTecla(d, k, ok)) return 0;
   // Sobre e Conquistas: um foco so; ← → trocam de aba.
   if (aba >= 2) {
     if (k == SDLK_UP) fcZona = 0;
