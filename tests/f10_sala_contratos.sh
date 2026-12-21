@@ -7,13 +7,12 @@ work=$(mktemp -d "${TMPDIR:-/dev/shm}/nuvio-f10-sala-contratos.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ccbin="${CC:-cc}"
-flags=(-std=gnu11 -O1 -g -Isrc -DNV_SHOT_HOOKS -Wall -Wextra -Werror -Wno-format-truncation -Wno-deprecated-declarations -Wno-unused-parameter)
+flags=(-std=gnu11 -O1 -g -Isrc -DNV_SHOT_HOOKS -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-unused-parameter)
 if [ "${SANITIZE:-0}" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 
-read -r -a sdl_cf <<< "$(pkg-config --cflags sdl2)"
-read -r -a sdl_lf <<< "$(pkg-config --libs sdl2)"
+source tests/f10_sdl.sh
 
 # 1. Contratos completos de src/juntosui_sala.inc (L-01..L-12, C-01..C-04, D-01, M1..M15)
 "$ccbin" "${flags[@]}" "${sdl_cf[@]}" \

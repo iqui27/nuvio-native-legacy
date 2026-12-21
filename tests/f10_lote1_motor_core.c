@@ -11,9 +11,17 @@ static char lastErro[64];
 static Stream testStreams[2];
 static int fakeSendReturn = 1;
 static int fakeSendCalls = 0;
+static int pedidosQr;
+static int enviarQr(void *ctx, const char *json) {
+  (void)ctx;
+  assert(strstr(json, "\"t\":\"celular\"") && strstr(json, "\"gen\":"));
+  pedidosQr++;
+  return 0;
+}
 static char fakeSentCodigo[64];
 
-static int fakeEnviarBilhete(const char *sid, const char *cod) {
+static int fakeEnviarBilhete(const char *sid, const char *cod, const char *celId) {
+  assert(celId && !strcmp(celId, "cel-ana"));
   (void)sid;
   fakeSendCalls++;
   snprintf(fakeSentCodigo, sizeof fakeSentCodigo, "%s", cod ? cod : "");
@@ -222,6 +230,7 @@ int main(void) {
   motor.evIni = 0;
   motor.evN = 1;
   memset(&motor.ev[0], 0, sizeof motor.ev[0]);
+  pedidoQrEmVoo = 1;
   motor.ev[0].tipo = JSV_CELULAR;
   snprintf(motor.ev[0].k, sizeof motor.ev[0].k, "/tok2");
   eventos();
@@ -275,6 +284,56 @@ int main(void) {
     assert(fakeSendCalls == 0);
     assert(juntos_celular_enviado_confirmado(nomeConf, sizeof nomeConf) == 0);
   }
+
+  // 9. Abrir antes do socket e trocar imediatamente de celular para QR.
+  zerar();
+  fase = JF_PREPARADO;
+  iniciarMotor();
+  agoraPasso = 2000u;
+  motor.enviar = enviarQr;
+  assert(juntos_pedir_celular_para("cel-ana", "Ana"));
+  assert(pedidosQr == 0 && pedidoQrPendente);
+  snprintf(salaId, sizeof salaId, "room-p16");
+  snprintf(webBase, sizeof webBase, "https://nuvio.app/j/");
+  motor.conectado = motor.temSala = 1;
+  despacharPedidoQr(2000u);
+  assert(pedidosQr == 1 && pedidoQrEmVoo);
+  unsigned antiga = juntos_qr_gen();
+  juntos_pedir_celular();
+  assert(!juntos_alvo_celular_nome()[0]);
+  assert(!juntos_entregar_bilhete_celular(salaId, gen, "manual", "Ana", fakeEnviarBilhete));
+  despacharPedidoQr(2100u);
+  assert(pedidosQr == 1 && pedidoQrPendente);
+  despacharPedidoQr(2000u + JUNTOS_QR_INTERVALO_MS);
+  assert(pedidosQr == 2 && !pedidoQrPendente);
+  char qrMsg[128];
+  snprintf(qrMsg, sizeof qrMsg, "{\"t\":\"celular\",\"codigo\":\"OLD12345\",\"gen\":%u}", antiga);
+  jsm_receber(&motor, qrMsg, 5300.0);
+  eventos();
+  assert(!juntos_url_celular()[0]);
+  snprintf(qrMsg, sizeof qrMsg, "{\"t\":\"celular\",\"codigo\":\"NEW12345\",\"gen\":%u}", juntos_qr_gen());
+  jsm_receber(&motor, qrMsg, 5400.0);
+  eventos();
+  assert(strstr(juntos_url_celular(), "NEW12345") && !pedidoQrEmVoo);
+  despacharPedidoQr(20000u);
+  assert(pedidosQr == 2);
+
+  // 10. Sem resposta, uma repetição automática e nova tentativa pelo botão.
+  agoraPasso = 20000u;
+  erroCalls = 0;
+  juntos_pedir_celular();
+  despacharPedidoQr(26000u);
+  despacharPedidoQr(32000u);
+  despacharPedidoQr(38000u);
+  assert(pedidosQr == 4 && !pedidoQrPendente && !pedidoQrEmVoo);
+  assert(erroCalls == 1 && !strcmp(lastErro, "qr"));
+  jsm_receber(&motor, "{\"t\":\"celular\",\"codigo\":\"LATE1234\"}", 39000.0);
+  eventos();
+  assert(!juntos_url_celular()[0]);
+  agoraPasso = 40000u;
+  juntos_pedir_celular();
+  assert(pedidosQr == 5 && pedidoQrEmVoo);
+  zerar();
 
   puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12 + Codex P2-3)");
   return 0;

@@ -575,6 +575,16 @@ void juntosui_erro(const char *k) {
   else if (!strcmp(k, "sem_sala")) t = i18n("Sala não encontrada");
   else if (!strcmp(k, "codigo") || !strcmp(k, "not_found")) t = i18n("Código inválido ou expirado");
   else if (!strcmp(k, "caiu")) t = i18n("Você saiu da sala porque a conexão caiu");
+  else if (!strcmp(k, "convite")) t = i18n("Não foi possível enviar agora.");
+  else if (!strcmp(k, "qr")) {
+    if (f10.mostrarConvite) {
+      f10.convCelNome[0] = 0;
+      f10.genGuard.qr_valid = 0;
+      f10.forcarQr = 2;
+      f10s_convite_foco_inicial(&f10, juntos_motor(), f10AgoraMs());
+    }
+    t = i18n("Não foi possível falar com a sala agora");
+  }
   else if (!strcmp(k, "rede")) t = i18n("Não foi possível falar com a sala agora");
   if (t) {
     if (noPlayer()) player_toast_ex(t, 4500, "aj_users", 1);
@@ -585,6 +595,8 @@ void juntosui_erro(const char *k) {
 void juntosui_sala_abriu(void) {
   f10GarantirInit();
   if (!juntos_no_player()) return;
+  /* A confirmação HTTP assíncrona não fecha a folha que o anfitrião já abriu. */
+  if (f10.lobbyAberto && f10.mostrarConvite) return;
   f10.escolhendoFilme = 0;
   f10_sala_abrir(&f10, f10AgoraMs());
   stream_folha_sala_h = f10_streams_sala_bloco_h;
@@ -1598,7 +1610,7 @@ void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha) {
 void juntosui_shot_arte_fundo(int ligado) {
   f10GarantirInit();
   f10.arteFundoSolido = ligado ? 1 : 0;
-  f10.artFadeLin = ligado ? 1.0 : 0.0;
+  f10.artFade = f10_m14_at(ligado);
 }
 
 void juntosui_shot_t28(int modo) {

@@ -529,6 +529,25 @@ static void test_kids_p20_p21_and_chat_m7(void) {
   f10_player_desenhar(&ctx, &s_motor, 3000u);
   assert(ui_has_text("Chat desligado · perfil infantil"));
 
+  /* P-04: a mesma mensagem não deve aparecer ao mesmo tempo na Ilha e no chat. */
+  setup_room(0, 1);
+  init_ctx(&ctx);
+  f10_player_on_evento(&ctx, &s_motor, &evChat, 1000u);
+  f10_player_atualizar(&ctx, &s_motor, 1400u, 0.016f);
+  assert(ctx.ilhaAvisoAtual == F10_AVISO_MSG && ctx.chatHistN == 1);
+  ui_reset_spies();
+  f10_player_desenhar(&ctx, &s_motor, 1400u);
+  assert(ui_has_text("Rafa · Oi pessoal"));
+  for (int i = 0; i < s_nTexts; i++) assert(strcmp(s_texts[i], "Oi pessoal") != 0);
+
+  /* Ao abrir a régua, a Ilha recolhe e M7 volta a exibir a mensagem. */
+  f10_player_abrir_regua(&ctx, 1450u);
+  f10_player_atualizar(&ctx, &s_motor, 1800u, 0.016f);
+  ui_reset_spies();
+  f10_player_desenhar(&ctx, &s_motor, 1800u);
+  assert(ui_has_text("Oi pessoal") && ui_has_text("pelo celular"));
+  assert(ctx.chatHistN == 1);
+
   /* Modo adulto: M7 chat (y=131 fechada, y=147 aberta, x+24, 52px, 4a linha expulsa mais antiga) */
   setup_room(0, 1);
   init_ctx(&ctx);

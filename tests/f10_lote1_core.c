@@ -216,6 +216,11 @@ const ContaPerfil *perfis_item_ativo(void) { return fakeHasPerfil ? &fakePerfilD
 int socialvis_n_amigos(void) { return fakeNAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < fakeNAmigos) ? &fakeAmigos[i] : NULL; }
 int central_aberta(void) { return 0; }
+#ifdef __APPLE__
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idx, int t, int e) { (void)idx; (void)t; (void)e; return 0; }
+#endif
 
 int companion_conectado_n(void) { return fakeCompN; }
 int companion_dispositivos(CompDispositivo *out, int max) {
@@ -267,6 +272,7 @@ const char *juntos_url_celular(void) { return fakeUrlCelular; }
 Uint32 juntos_url_celular_em(void) { return fakeUrlCelular[0] ? fakeUrlCelularEm : 0u; }
 void juntos_invalidar_qr(void) { fakeUrlCelular[0] = '\0'; fakeUrlCelularEm = 0u; fakeQrGen++; }
 unsigned juntos_qr_gen(void) { return fakeQrGen; }
+const char *juntos_alvo_celular_nome(void) { return ""; }
 int juntos_pedir_celular_para(const char *celId, const char *celNome) { (void)celId; (void)celNome; return 1; }
 int juntos_conexao_caiu(void) { return fakeCaiu; }
 int juntos_reconectando(void) { return fakeReconectando; }
@@ -514,6 +520,7 @@ static void test_convidar_companion_and_n04_expiry(void) {
   snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
   snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
   fakeComps[0].online = 1;
+  fakeComps[0].escopoCasa = 1;
 
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(25, 16);
@@ -541,6 +548,19 @@ static void test_convidar_companion_and_n04_expiry(void) {
   pedirCelularCalls = 0;
   keyPress(SDLK_RETURN);
   assert(pedirCelularCalls == 1);
+  // Back dismisses the QR alone. Staying in the room restores the invite seat.
+  stepFrames(25, 16);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(!f10.mostrarConvite && f10.camada == F10_CAM_SALA && f10.lobbyAberto);
+  assert(f10.focoSala.action_id == F10_ACT_CONVIDAR && sairCalls == 0);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SAIR && f10.focoPergunta == 0);
+  keyPress(SDLK_RETURN);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SALA && f10.focoSala.action_id == F10_ACT_CONVIDAR);
+  assert(sairCalls == 0 && encerrarCalls == 0);
   puts("PASS: test_convidar_companion_and_n04_expiry");
 }
 

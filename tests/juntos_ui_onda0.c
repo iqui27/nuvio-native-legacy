@@ -266,6 +266,7 @@ const char *juntos_url_celular(void) { return "https://nuvio.app/j/ABC123"; }
 Uint32 juntos_url_celular_em(void) { return 1000u; }
 void juntos_invalidar_qr(void) {}
 unsigned juntos_qr_gen(void) { return 1u; }
+const char *juntos_alvo_celular_nome(void) { return ""; }
 int juntos_pedir_celular_para(const char *a, const char *b) { (void)a; (void)b; return 1; }
 int juntos_conexao_caiu(void) { return 0; }
 int juntos_reconectando(void) { return 0; }
