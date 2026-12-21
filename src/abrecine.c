@@ -75,7 +75,7 @@ float abrecine_anel_inicio(float tempoSeg, int reduzidas) {
   return fmodf(tempoSeg / 1.2f, 1.0f);
 }
 
-void abrecine_geometria(int canto, float telaW, AbreCineGeom *out) {
+void abrecine_geometria(int canto, int dv, float telaW, AbreCineGeom *out) {
   float w = telaW > 1.0f ? telaW : NV_TELA_BASE_W;
   if (!out) return;
   if (!canto) {
@@ -84,7 +84,9 @@ void abrecine_geometria(int canto, float telaW, AbreCineGeom *out) {
     out->logoMaxW = ABRECINE_A3_LOGO_W;
     out->logoMaxH = ABRECINE_A3_LOGO_H;
     out->anelX = w * 0.5f;
-    out->anelY = ABRECINE_A3_ANEL_Y;
+    out->anelY = ABRECINE_A3_ANEL_Y - ABRECINE_A3_ANEL_D * 0.5f;
+    out->logoBase = dv ? 537.0f : 513.0f;
+    out->epY = dv ? 814.0f : 540.0f;
     out->anelD = ABRECINE_A3_ANEL_D;
     out->epX = w * 0.5f;
   } else {
@@ -94,6 +96,8 @@ void abrecine_geometria(int canto, float telaW, AbreCineGeom *out) {
     out->logoMaxH = ABRECINE_A3_LOGO_H * ABRECINE_B3_LOGO_ESC;
     out->anelX = ABRECINE_B3_X;
     out->anelY = ABRECINE_B3_ANEL_Y;
+    out->logoBase = dv ? 895.0f : 900.0f;
+    out->epY = dv ? 936.0f : 948.0f;
     out->anelD = ABRECINE_B3_ANEL_D;
     out->epX = ABRECINE_B3_EP_X;
   }

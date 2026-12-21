@@ -45,7 +45,9 @@ typedef struct {
   float logoMaxW;
   float logoMaxH;
   float anelX;     // centro X do anel no A3; borda esquerda x96 no B3
-  float anelY;     // centro Y (756 no A3; 940 no B3)
+  float logoBase;  // limite inferior da marca, independente do aspecto
+  float epY;       // topo da linha do episodio
+  float anelY;     // topo do anel (centro menos raio no A3)
   float anelD;     // diametro (56 no A3; 44 no B3)
   float epX;       // centro X no A3; borda esquerda x160 no B3
 } AbreCineGeom;
@@ -64,7 +66,7 @@ float abrecine_demora_alfa(const AbreCine *a, Uint32 agora);
 // parado em 110 graus no movimento reduzido.
 float abrecine_anel_inicio(float tempoSeg, int reduzidas);
 // Geometria canonica A3 (canto=0) e B3 (canto=1).
-void abrecine_geometria(int canto, float telaW, AbreCineGeom *out);
+void abrecine_geometria(int canto, int dv, float telaW, AbreCineGeom *out);
 // O OSD do player fica fora desde a abertura (o filme entra suave, sem controles)
 // ate a PESSOA apertar uma tecla com a fonte ja aberta; tecla durante a abertura
 // nao conta. 1 = manter os controles escondidos neste quadro.

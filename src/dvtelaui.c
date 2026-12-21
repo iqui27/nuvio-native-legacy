@@ -287,7 +287,7 @@ void dvtela_abertura_marca(int canto, float x, float topo, float a) {
   if (a < 0.004f) return;
   ajustes_acento(&r, &g, &b);
   { TxtLinha l = txt_linha(TXT_V3_SELO, "DOLBY VISION", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float mx = canto ? x : x - l.w * 0.5f, my = topo - 52.0f, aw = (0.62f + 0.38f * luz) * a;
+    float mx = canto ? x : x - l.w * 0.5f, my = topo - (canto ? 40.0f : 52.0f), aw = (0.62f + 0.38f * luz) * a;
     ZONA(zonaMarca, ((GfxRect){ mx - 76.0f, my - 22.0f, l.w + 152.0f, l.h + 44.0f }));
     if (luz > 0.01f)
       gfx_rect((GfxRect){ mx - 60.0f, my - 22.0f, l.w + 120.0f, l.h + 44.0f }, 0, GFX_SOMBRA,
@@ -363,7 +363,7 @@ void dvtela_desenhar(Uint32 agora) {
   // a Ilha do relogio no topo direito nem o logo do titulo.
   { ESCALA_SE_COUBER_INI(C_W, C_H);
     float sobe = red ? 0.0f : (1.0f - a) * 18.0f;
-    float cy = (NV_TELA_H - C_H) * 0.5f + 34.0f + sobe;
+    float cy = (NV_TELA_H - C_H) * 0.5f + 42.0f + sobe;
     if (cy + C_H > NV_TELA_H - 48.0f) cy = NV_TELA_H - C_H - 48.0f;
     cartao(e, &molas, agora, a, (NV_TELA_W - C_W) * 0.5f, cy,
            dvtela_dica_alfa(), dvtela_foco_botao(), dvtPont, dvtela_ok_pronto(agora));

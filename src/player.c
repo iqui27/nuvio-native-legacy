@@ -7912,7 +7912,7 @@ void player_evento(const SDL_Event *e) {
   // (app.c nem chega aqui). Canal sintonizando fica de fora.
   if (player_carregando() && !ehCanal() && !stream_folha_aberta()) {
     // Na CINEMA, Para cima/Para baixo primeiro mostra a detalhada (#205).
-    if (abrecine_tecla(&cine, k)) return;
+    if (abrecine_tecla(&cine, k)) { abrindoExp = 1; abrindoT = 1.0f; return; }
     if (k == SDLK_DOWN) { abrindoExp = 1; return; }
     if (k == SDLK_UP && abrindoExp) { abrindoExp = 0; return; }
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !abrecine_cinema(&cine)) {
@@ -10515,20 +10515,20 @@ static void desenharAcoesEpisodioCorpo(void){
 // A ARTE DO TITULO NO TOPO DO CARTAO (dono, 04/10: "o opening source podia
 // mostrar a arte da logo"): a mesma logo do hero/detalhe (logotitulo.h), numa
 // caixa reservada e centrada; sem logo, o nome em texto na MESMA caixa.
-#define CAR_LOGO_H 92.0f
-#define CAR_LOGO_W 440.0f
-static void arteCarregando(float x, float y, float w, float a) {
+#define CAR_LOGO_H 44.0f
+#define CAR_LOGO_W 260.0f
+static void arteCarregando(float x, float y, float w, float a, int dv) {
+  float maxW = dv ? 560.0f : CAR_LOGO_W, maxH = dv ? 93.0f : CAR_LOGO_H;
   const CatItem *ci = (!ehCanal()) ? item() : NULL;
-  const char *u = ci ? logotitulo_url(ci, CAR_LOGO_W) : NULL;
-  GLuint t = u ? tex_obter_larg_qualquer(u, CAR_LOGO_W) : 0;
+  const char *u = ci ? logotitulo_url(ci, maxW) : NULL;
+  GLuint t = u ? tex_obter_larg_qualquer(u, maxW) : 0;
   float asp = t ? tex_aspecto(u) : 0.0f;
   if (t && asp > 0.01f) {
-    float lw = CAR_LOGO_W, lh = lw / asp;
-    if (lh > CAR_LOGO_H) { lh = CAR_LOGO_H; lw = lh * asp; }
-    logotitulo_desenhar(ci, "", TXT_G30B, x + (w - lw) * 0.5f, y, CAR_LOGO_W, CAR_LOGO_H, 0.0f, a);
+    float lw = fminf(maxW, maxH * asp);
+    logotitulo_desenhar(ci, "", TXT_G30B, dv ? x + (w - lw) * 0.5f : x, y, maxW, maxH, 0.0f, a);
   } else if (ci && ci->titulo[0]) {
-    TxtLinha l = txt_linha_corta(TXT_G30B, ci->titulo, 245, 248, 255, 255, w - 24.0f);
-    txt_desenhar_alpha(l, x + (w - (float)l.w) * 0.5f, y + (CAR_LOGO_H - (float)l.h) * 0.5f, a);
+    TxtLinha l = txt_linha_corta(TXT_G30B, ci->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f);
+    txt_desenhar_alpha(l, dv ? x + (w - (float)l.w) * 0.5f : x, y + (maxH - (float)l.h) * 0.5f, a);
   }
 }
 // AS LINHAS DE DETALHE do cartao expandido: so o que o app SABE neste instante.
@@ -10543,8 +10543,8 @@ static void arteCarregando(float x, float y, float w, float a) {
 // la e as tabelas sao da Trilha R2-A). Vazio vira "—", nunca um numero inventado.
 typedef struct { char rot[40]; char val[220]; } AbrCelula;
 #define ABR_CELULAS 4
-#define ABR_CEL_H 48.0f
-#define ABR_GRADE_GAP 10.0f
+#define ABR_CEL_H 56.0f
+#define ABR_GRADE_GAP 20.0f
 #define ABR_GRADE_H (2.0f * ABR_CEL_H + ABR_GRADE_GAP)
 static int abrFitIdx = -2;
 static char abrFit1[160], abrFit2[160];
@@ -10574,15 +10574,15 @@ static void gradeAbrindo(const Stream *st, AbrCelula *C) {
 }
 // Alturas (22 de respiro, a logo, o titulo, ...). O compacto reserva sempre a
 // fileira das marcas: a troca de fonte nao pode mudar a altura do cartao.
-#define ABR_CTA_H (18.0f + 60.0f)
-#define ABR_COMPACTO_H (22.0f + CAR_LOGO_H + 16.0f + 32.0f + 10.0f + 24.0f + ABR_CTA_H + 22.0f)
+#define ABR_CTA_H (20.0f + 60.0f)
+#define ABR_COMPACTO_H (36.0f + CAR_LOGO_H + 20.0f + 32.0f + 10.0f + 24.0f + ABR_CTA_H + 36.0f)
 static float alturaExpandido(void) {
   const Stream *st = stream_item(stream_atual());
-  float h = 22.0f + CAR_LOGO_H + 16.0f + 32.0f + 6.0f;
-  if (linhaEp[0]) h += 24.0f + 10.0f;
-  if (st && (stream_selos_ha(st) || st->badges)) h += 24.0f + 14.0f;
-  h += 1.0f + 10.0f + ABR_GRADE_H + 16.0f;
-  h += 4.0f + ABR_CTA_H + 22.0f;
+  float h = 36.0f + CAR_LOGO_H + 20.0f + 32.0f + 20.0f;
+  if (linhaEp[0]) h += 46.0f;
+  if (st && (stream_selos_ha(st) || st->badges)) h += 24.0f + 20.0f;
+  h += 1.0f + 20.0f + ABR_GRADE_H + 20.0f;
+  h += 4.0f + ABR_CTA_H + 36.0f;
   return h;
 }
 // A linha da explicacao (inicio.h), embaixo do cartao: texto a esquerda e a
@@ -10627,7 +10627,7 @@ static void motivoDesenhar(GfxRect r, float a) {
   plrui_dicas_video(k, rt, nk, x + w - 6.0f, yc + 4.0f, 1, a * 0.85f);
 }
 static void corpoCarregando(GfxRect r, float a, void *u) {
-  float x = r.x + 18.0f, w = r.w - 36.0f, y = r.y + 22.0f;
+  float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 36.0f;
   Uint32 agora = SDL_GetTicks();
   const Stream *st = stream_item(stream_atual());
   float t = abrindoT, ac = a * (1.0f - t), ae = a * t, yc;
@@ -10638,8 +10638,13 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   // "Fonte 1 de 5": aparece desde a primeira tentativa (P6c-D).
   if (tentativaN >= 1 && tentativaM >= tentativaN)
     snprintf(fd, sizeof fd, i18n("Fonte %d de %d"), tentativaN, tentativaM);
-  arteCarregando(x, y, w, a);
-  y += CAR_LOGO_H + 16.0f;
+  arteCarregando(x, y, w, a, 0);
+  y += CAR_LOGO_H + 20.0f;
+  if (linhaEp[0] && ae > 0.01f) {
+    TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 224, w);
+    txt_desenhar_alpha(l, x, y, ae);
+    y += 46.0f * t;
+  }
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
   // P6c-D: o ponto que respira e VERDE ($ok), nunca o acento magenta.
   plrui_respira_cor(x + 6.0f + 5.0f, y + 16.0f, 10.0f, agora, a, NV_C_V3_OK);
@@ -10673,20 +10678,15 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
 
   // EXPANDIDO: o episodio, as marcas e as linhas de detalhe com valor real.
   if (ae > 0.01f) {
-    float yy = yc + 6.0f;
-    float lx = x + 32.0f;
-    if (linhaEp[0]) {
-      TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, linhaEp, 243, 242, 239, 153, w - 32.0f);
-      txt_desenhar_alpha(l, lx, yy, ae);
-      yy += 24.0f + 10.0f;
-    }
+    float yy = yc + 20.0f;
+    float lx = x;
     if (st && (stream_selos_ha(st) || st->badges)) {
       if (stream_selos_ha(st)) stream_selos_fileira(st, lx, yy, w * 0.62f, 24.0f, .52f, ae);
       else badges_desenhar_tom(st->badges, lx, yy, w * 0.62f, 24.0f, .52f, .52f, .52f, ae);
-      yy += 24.0f + 14.0f;
+      yy += 24.0f + 20.0f;
     }
     gfx_cor((GfxRect){ x, yy, w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * ae);
-    yy += 1.0f + 10.0f;
+    yy += 1.0f + 20.0f;
     gradeAbrindo(st, C);
     { float cw = (w - 12.0f) * 0.5f;
       for (int i = 0; i < ABR_CELULAS; i++) {
@@ -10696,7 +10696,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
         txt_desenhar_alpha(rl, cx, cy + 4.0f, ae);
         txt_desenhar_alpha(vl, cx, cy + 4.0f + (float)rl.h + 6.0f, ae);
       } }
-    yy += ABR_GRADE_H + 16.0f;
+    yy += ABR_GRADE_H + 20.0f;
     // O TRILHO E INDETERMINADO, DE PROPOSITO. O pipeline nao da porcentagem
     // de abertura: video.h so diz ativo/pronto (loadCompleted), e o buffer_fim
     // antes do pronto e contra uma duracao que ainda nao existe. Uma barra que
@@ -10723,7 +10723,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
       } }
   }
   // F11-19 (P6c-D): CTA TpX3G 60 px "Abrir Fontes" focado inicialmente.
-  { float btnY = r.y + r.h - 22.0f - (motivoInicio[0] ? ABR_MOTIVO_H : 0.0f) - 60.0f;
+  { float btnY = r.y + r.h - 36.0f - (motivoInicio[0] ? ABR_MOTIVO_H : 0.0f) - 60.0f;
     GfxRect btn = { x, btnY, w, 60.0f };
     TxtLinha lb = txt_linha(TXT_G21B, i18n("Abrir Fontes"), GFX_TOK_BYTES(NV_C_OSK_FOCUS_INK), 255);
     float grpW = 22.0f + 12.0f + (float)lb.w;
@@ -11099,41 +11099,12 @@ void player_morph_de(GfxRect logo, GfxRect play) {
 // uma passada; a nitida so enquanto recua (~1 s). O preto so com o furo aberto
 // (sem furo o preto opaco de baixo ja esta la). Logo, anel e linha sao
 // retangulos pequenos.
-static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
+static void fundoAbertura(const CatItem *c, float v, float f, float entradaArte, int escurecer) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
-  float entra, cx = NV_TELA_W * 0.5f, tm, k, base, y, tx, topo;
-  int reduz = ajustes_animacoes_reduzidas();
-  // #508: preserve the saved Off / Art / Blurred art choice. Reuse the
-  // title page's own artwork without starting a second metadata request.
   int nf = ajustes_abertura_fundo();
   const char *arte = nf ? cinemaArteObter(c) : NULL;
-  const char *marca = c ? artehero_logo_sessao(c) : NULL;
-  GLuint ts = arte ? tex_obter_hero(arte) : 0, tb = nf == 2 && arte ? tex_obter_larg(arte, 480) : 0, lg;
-  // A3 (dono, 16/10): o logo do detalhe vai ao centro e o Play vira um anel
-  // pequeno EMBAIXO dele, 900 ms em ease-out-expo, sem quique. Parte do quadro
-  // do detalhe so se ele estava na tela quando a abertura comecou.
-  static Uint32 morphDe;
-  static int morph;
-  static GfxRect l0, p0;
-  // B3 (Canto): same morph, same art and veil; only the targets move. Logo at the
-  // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
-  int canto = ajustes_abertura_estilo();
-  AbreCineGeom geom;
-  abrecine_geometria(canto, NV_TELA_W, &geom);
-  float lx = geom.logoX, gap = canto ? 40.0f : 64.0f;
-  GfxRect anel = canto
-    ? (GfxRect){ geom.anelX, geom.anelY, geom.anelD, geom.anelD }
-    : (GfxRect){ geom.anelX - geom.anelD * 0.5f, geom.anelY, geom.anelD, geom.anelD }, ra = anel;
-  if (v <= 0.0f) return;
-  if (morphDe != cine.desde) {
-    morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
-    morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
-  }
-  tm = !morph || t >= 0.9f ? 1.0f : t > 0.0f ? t / 0.9f : 0.0f;
-  k = tm >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * tm);
-  entra = morph || reduz ? 1.0f : (t < 0.4f ? t / 0.4f : 1.0f);
-  if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
+  GLuint ts = arte ? tex_obter_hero(arte) : 0;
+  GLuint tb = nf == 2 && arte ? tex_obter_larg(arte, 480) : 0;
   if (tb) tb = gfx_desfocado(tb, arte);
   gfx_tex_aspect_atual = arte ? tex_aspecto(arte) : 0.0f;
   // ARTE (o padrao): o backdrop NITIDO, sem desfoque nem recuo, e o veu da
@@ -11149,8 +11120,10 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     }
     if (ts) gfx_rect(alvo, ts, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, v);
     gfx_tex_aspect_atual = 0.0f;
+    if (ts && escurecer)
+      gfx_cor(tela, 0.0f, GFX_TOK_RGB(NV_C_VEU_PERGUNTA_VIDRO), GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO) * v * entradaArte);
     gfx_rect((GfxRect){ 0, NV_TELA_H * 0.5f, NV_TELA_W, NV_TELA_H * 0.5f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0, 0, 0, 0.85f * v * (morph ? k : entra));
+             0, 0, 0, 0.0f, 0, 0, 0, 0.85f * v * entradaArte);
   } else {
   // ARTE BORRADA: recua para 45%, a arte vira luz de fundo (a copia 96x54 de
   // sempre, gfx_desfocado). Pelo GFX_SNAP com o nv_dither e o B-spline ligados
@@ -11162,13 +11135,49 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   }
   gfx_tex_aspect_atual = 0.0f;
 
+}
+
+static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
+  float entra, cx = NV_TELA_W * 0.5f, tm, k, base, y, tx, topo;
+  int reduz = ajustes_animacoes_reduzidas();
+  const char *marca = c ? artehero_logo_sessao(c) : NULL;
+  GLuint lg;
+  // A3 (dono, 16/10): o logo do detalhe vai ao centro e o Play vira um anel
+  // pequeno EMBAIXO dele, 900 ms em ease-out-expo, sem quique. Parte do quadro
+  // do detalhe so se ele estava na tela quando a abertura comecou.
+  static Uint32 morphDe;
+  static int morph;
+  static GfxRect l0, p0;
+  // B3 (Canto): same morph, same art and veil; only the targets move. Logo at the
+  // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
+  int canto = ajustes_abertura_estilo();
+  AbreCineGeom geom;
+  int dv = dvtela_visivel() && dvtela_variante() == DVT_VAR_CINEMA;
+  abrecine_geometria(canto, dv, NV_TELA_W, &geom);
+  float lx = geom.logoX;
+  GfxRect anel = canto
+    ? (GfxRect){ geom.anelX, geom.anelY, geom.anelD, geom.anelD }
+    : (GfxRect){ geom.anelX - geom.anelD * 0.5f, geom.anelY, geom.anelD, geom.anelD }, ra = anel;
+  if (v <= 0.0f) return;
+  if (morphDe != cine.desde) {
+    morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
+    morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
+  }
+  tm = !morph || t >= 0.9f ? 1.0f : t > 0.0f ? t / 0.9f : 0.0f;
+  k = tm >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * tm);
+  entra = morph || reduz ? 1.0f : (t < 0.4f ? t / 0.4f : 1.0f);
+  if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
+  fundoAbertura(c, v, f, morph ? k : entra, !canto && !dv);
+
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
   lg = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
   if (lg) {
     float ar = tex_aspecto(marca), lw = geom.logoMaxW, lh = ar > 0.0f ? lw / ar : geom.logoMaxH;
     GfxRect r;
     if (lh > geom.logoMaxH) { lh = geom.logoMaxH; lw = lh * ar; }
-    r = (GfxRect){ canto ? lx : cx - lw * 0.5f, anel.y - gap - lh, lw, lh };
+    r = (GfxRect){ canto ? lx : cx - lw * 0.5f, geom.logoBase - lh, lw, lh };
     if (morph && l0.w > 0.0f) {
       r.x = l0.x + (r.x - l0.x) * k; r.y = l0.y + (r.y - l0.y) * k;
       r.w = l0.w + (r.w - l0.w) * k; r.h = l0.h + (r.h - l0.h) * k;
@@ -11178,7 +11187,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
              v * entra);
   } else {
     TxtLinha l = txt_linha_corta(TXT_TITULO2, c ? c->titulo : "", 255, 255, 255, 255, 1400.0f);
-    topo = anel.y - gap - l.h;
+    topo = geom.logoBase - l.h;
     txt_desenhar_alpha(l, canto ? lx : cx - l.w * 0.5f, topo, v * entra);
   }
   // Dolby Vision slot 1: the mark above the logo (dvtelaui.c); the rest is this same drawing.
@@ -11200,29 +11209,31 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     float r, g, b, aa = v * entra * (morph ? (tm - 0.6f) / 0.4f : 1.0f);
     video_estatisticas(&stats);
     pct = !esperandoFonte && stats.bufferPct >= 0 && stats.bufferPct <= 100 ? stats.bufferPct : -1;
-    // O arco leva a cor do logo, como a Imersiva (dono, 14/10); sem paleta, o realce.
-    if (!corviva_logo_acento(&r, &g, &b)) corFocoPlayer(&r, &g, &b);
-    // F11-17 (A3): o arco do anel central e BRANCO ($text-primary), nao o realce apagado.
-    if (!canto) { r = GFX_TOK_R(NV_C_TEXT_PRIMARY); g = GFX_TOK_G(NV_C_TEXT_PRIMARY); b = GFX_TOK_B(NV_C_TEXT_PRIMARY); }
+    r = GFX_TOK_R(NV_C_GLASS_FG); g = GFX_TOK_G(NV_C_GLASS_FG); b = GFX_TOK_B(NV_C_GLASS_FG);
     if (aa > 0.0f) {
       if (pct > 0) gfx_arco(ra, 3.0f, 0.0f, pct / 100.0f, r, g, b, 0.9f * aa);
       else if (pct < 0) gfx_arco(ra, 3.0f, abrecine_anel_inicio(t, reduz), 0.25f, r, g, b, 0.9f * aa);
     } }
 
-  // UMA LINHA QUIETA sob o anel: o episodio (so serie). O add-on so com o
-  // ajuste ligado; a de demora so depois de 8 s.
-  base = canto ? ra.y + 4.0f : ra.y + ra.h + 30.0f; y = base;
-  tx = canto ? geom.epX : (ra.x + ra.w + 20.0f);
+  // P6c: o episodio antecede o anel no centro. P9a reserva a linha
+  // seguinte ao episodio para o passo DV, mesmo com o provedor ligado.
+  base = canto ? geom.epY : 808.0f;
+  y = base;
+  tx = canto ? geom.epX : cx;
   if (linhaEp[0]) {
-    TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, linhaEp, 243, 242, 239, 170, 1100.0f);
-    if (canto) {
-      txt_desenhar_alpha(l, tx, y, v * entra);
-      y += 34.0f;
-    } else {
-      // F11-17 (A3): "T1:E4 · titulo" logo ABAIXO do logo e ACIMA do anel (y756),
-      // centrado no vao entre os dois — nunca abaixo do anel (~y850).
-      txt_desenhar_alpha(l, cx - l.w * 0.5f, anel.y - gap + (gap - (float)l.h) * 0.5f, v * entra);
-    }
+    TxtEstilo est = canto && dv ? TXT_PAPEL_BODY : TXT_PAPEL_BODY_L;
+    TxtLinha l = txt_linha_corta(est, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                 canto || dv ? 224 : 255, dv && !canto ? 600.0f : 1100.0f);
+    txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, geom.epY, v * entra);
+    if (canto || dv) y = geom.epY + (canto ? 32.0f : 40.0f);
+  }
+  if (dv) {
+    if (!linhaEp[0]) y = geom.epY;
+#ifdef NV_SHOT_HOOKS
+    dvtela_abertura_zona_linha(y, NV_TELA_W);
+#endif
+    dvtela_abertura_linha(canto, tx, y, v * entra);
+    y += 34.0f;
   }
   if (ajustes_abertura_addon()) {
     const Stream *st = stream_item(stream_atual());
@@ -11248,11 +11259,6 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, 0.62f * v * da);
       y += 34.0f;
     } }
-  // Append DV information without moving existing loading content.
-  dvtela_abertura_linha(canto, canto ? tx : cx, y, v * entra);
-#ifdef NV_SHOT_HOOKS
-  dvtela_abertura_zona_linha(y, NV_TELA_W);
-#endif
 }
 
 // HOLD THE LANDING PICTURE (seguraTile): until the video plays 0.3 s past
@@ -11541,13 +11547,8 @@ void player_desenhar(Uint32 agora) {
     }
   }
 
-  // ABRINDO A FONTE (Glass UI, revisto pelo dono em 03/10): fundo PRETO, sem
-  // a arte, sem o logo e sem anel no meio da tela. O estado mora so na ILHA
-  // do canto, crescida como a atividade da ilha do relogio — o ponto que
-  // respira e "Abrindo fonte", com as marcas da fonte logo abaixo (cartao
-  // COMPACTO, o padrao). O BAIXO expande: linhaEp, nome da fonte, addon,
-  // tamanho, rede, ha quanto tempo abre e o trilho; o CIMA recolhe. "Fonte 2
-  // de 3" quando o automatico ja esta na segunda.
+  // P6c-D e P9b compartilham a arte configurada para Cinema. Cima recolhe
+  // o cartao de fonte e Baixo volta a mostrar sua grade.
   // O PRETO DA ABERTURA SAI COM O CARTAO. Ao chegar a imagem o preto opaco sumia
   // no mesmo quadro e o cartao encolhia sobre um corte seco; agora o preto
   // esvai com a mesma taxa (12) com que a ilha do relogio apaga a atividade, por
@@ -11568,16 +11569,19 @@ void player_desenhar(Uint32 agora) {
       else if (player_com_video() && !erroFonte && !saindo && !ehCanal())
         gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, abrindoFundo);
     }
+    if (!quadroMorno && !ehCanal() && !erroFonte && !saindo &&
+        (abrindoFundo > 0.0f || (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA)))
+      fundoAbertura(c, dvtela_visivel() ? dvtela_alfa() : abrindoFundo, 1.0f, 1.0f, 1);
     if (!quadroMorno && abrecine_cinema(&cine) && !(dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA)) desenharCinema(agora, c, furar);
     else if (!ehCanal() && dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA) {
-      // F11-22 (P9b): titulo/logo acima do cartao de 720 px (que comeca em y336).
+      // F11-22 (P9b): titulo/logo acima do cartao de 720 px (que comeca em y344).
       float da = entrada * dvtela_alfa();
       if (da > 0.004f) {
-        float yLogo = linhaEp[0] ? 196.0f : 216.0f;
-        arteCarregando((NV_TELA_W - (float)DVT_CARTAO_W) * 0.5f, yLogo, (float)DVT_CARTAO_W, da);
+        float yLogo = 170.0f;
+        arteCarregando((NV_TELA_W - (float)DVT_CARTAO_W) * 0.5f, yLogo, (float)DVT_CARTAO_W, da, 1);
         if (linhaEp[0]) {
           TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 180, (float)DVT_CARTAO_W);
-          txt_desenhar_alpha(l, (NV_TELA_W - (float)l.w) * 0.5f, yLogo + CAR_LOGO_H + 10.0f, da);
+          txt_desenhar_alpha(l, (NV_TELA_W - (float)l.w) * 0.5f, 278.0f, da);
         }
       }
     } }
@@ -11585,7 +11589,7 @@ void player_desenhar(Uint32 agora) {
   // e zera o relogio. Ao acabar, o estado fica como esta para o cartao sair com o
   // mesmo conteudo (a saida e a da ilha, plrilha.c).
   if (player_carregando() && !ehCanal()) {
-    if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 0; abrindoT = 0.0f; abrFitIdx = -2; }
+    if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 1; abrindoT = 1.0f; abrFitIdx = -2; }
     abrindoViva = 1;
   } else abrindoViva = 0;
   // O DTS NA ILHA: como o audio DTS desta faixa chega — direto da TV,
@@ -11950,8 +11954,8 @@ void player_desenhar(Uint32 agora) {
   // a informacao ja nao serve para nada — "ele deveria so aparecer animado no
   // inicio do filme e depois nao deveria aparecer mais".
   //
-  // Conta de inicioImagem (o primeiro quadro com imagem, nao a abertura da
-  // tela): entra escalonada linha a linha, fica PG_SEG_VISIVEL e sai. Depois
+  // Na abertura Cinema a guia pode entrar assim que chegam os dados.
+  // A janela de admissao tardia continua contando da primeira imagem. Depois
   // disso nao volta nesta reproducao.
   {
     // Ajustes > Reproducao > Classificacao no player: desligada, nada da guia sobe.
@@ -11971,7 +11975,9 @@ void player_desenhar(Uint32 agora) {
     // assistindo ja passou do ponto em que um aviso faz sentido, e ele nao
     // entra mais.
     Uint32 decorridoMs = inicioImagem ? (Uint32)(agora - inicioImagem) : 0u;
-    if (!saindo && inicioImagem && !pgDesde && plrguia_admitir(decorridoMs, np)) {
+    int guiaCinema = !ehCanal() && cine.viva && abrecine_cinema(&cine) && !dvtela_visivel();
+    if (!saindo && !erroFonte && !retomarDialogo && (inicioImagem || guiaCinema) &&
+        !pgDesde && plrguia_admitir(decorridoMs, np)) {
       pgDesde = agora;
       printf("[pg] abriu: %d selos, %.1fs depois da imagem\n", np, (float)decorridoMs / 1000.0f);
       fflush(stdout);
@@ -11996,9 +12002,9 @@ void player_desenhar(Uint32 agora) {
   // #202: "termina as" em tempo de RELOGIO: a 1,5x o resto do arquivo passa
   // em 2/3 do tempo. A ilha tambem mostra a velocidade quando nao e 1x.
   plrilha_relogio(0.0f, ehCanal() ? -1.0 : vel_tempo_real((double)(duracaoSeg - posSeg), velMed.efetiva));
-  // F11-22 (P9b): a Ilha 21:20 | A fica com o cartao DV (dvtelaui desenha so o cartao).
+  // P6c-D e P9a/b mantem o relogio no canto durante a abertura.
   // F11-26 (P5a): sozinho (OSD fechado) o "Pular" deixa o video LIMPO, sem a Ilha no canto.
-  if (!ehCanal() && (!player_carregando() || (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA)) &&
+  if (!ehCanal() && (!player_carregando() || dvtela_visivel() || (cine.detalhada && cine.viva)) &&
       !erroFonte && !retomarDialogo && !saindo &&
       !pausao_visivel() && !posplay_visivel() && !reacao_visivel() &&
       !(skipAnim > 0.01f && !visivel) &&
