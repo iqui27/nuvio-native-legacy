@@ -471,10 +471,12 @@ int main(void) {
 
   valor[AJ_VIDRO_FOSCO] = 1;
   valor[AJ_VIDRO_QUALIDADE] = 2;
-  /* Pmu0Q e WpLqh usam PT e o acento rosa. Mantenha também a prova em EN. */
-  const char *ref = getenv("F09_C6_PENCIL_EN");
-  int referencia = ref && !strcmp(ref, "1");
-  int idioma = referencia ? IDIOMA_EN : IDIOMA_PT;
+  /* Pmu0Q e WpLqh usam PT e o acento rosa. Confira também EN e ES. */
+  const char *ref = getenv("F09_C6_IDIOMA");
+  int idioma = IDIOMA_PT;
+  if (ref && !strcmp(ref, "en")) idioma = IDIOMA_EN;
+  else if (ref && !strcmp(ref, "es")) idioma = IDIOMA_ES;
+  else assert(!ref || !strcmp(ref, "pt"));
   valor[AJ_TEMA] = AJ_TEMA_RESERVA;
   valor[AJ_ANIM] = 0;
   valor[AJ_IDIOMA] = idioma + 1;

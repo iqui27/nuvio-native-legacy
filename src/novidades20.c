@@ -1572,7 +1572,9 @@ static void previaLegenda(GfxRect r, float raio, int cena,
 
 static void previaHome(GfxRect r, float a) {
   static const char *const capas[] = {
-    "oppenheimer", "pulp-fiction", "the-batman", "dune-part-two", "interstellar", "past-lives"
+    "guia20/oppenheimer-poster.jpg", "guia20/pulp-fiction-poster.jpg",
+    "guia20/the-batman-poster.jpg", "guia20/dune-part-two-poster.jpg",
+    "guia20/interstellar-poster.jpg", "guia20/past-lives-poster.jpg"
   };
   gfx_sombra_caixa(r, NV_R_PANEL, 0, 24, 56, previaCor(NV_C_FLOW00_SHADOW, 128, a));
   img("guia20/past-lives-hero.jpg", r, NV_R_PANEL, a);
@@ -1599,12 +1601,10 @@ static void previaHome(GfxRect r, float a) {
                                   GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 620);
   txt_desenhar_alpha(fila, x, r.y + 315, a);
   for (int i = 0; i < 6; i++) {
-    char rel[88];
-    snprintf(rel, sizeof rel, "guia20/%s-poster.jpg", capas[i]);
     float margem = i == 1 ? 4.0f : 0.0f;
     GfxRect capa = { x + i * 140.0f - margem, r.y + 345.0f - margem,
                      121.0f + 2.0f * margem, 182.0f + margem };
-    img(rel, capa, NV_R_COMPACT, a);
+    img(capas[i], capa, NV_R_COMPACT, a);
   }
   previaLegenda(r, NV_R_PANEL, 0, "01 · Nova Home", "Fileiras dinâmicas · Luz adaptativa", a);
 }
@@ -1631,7 +1631,9 @@ static void previaIlha(GfxRect r, float a) {
 
 static void previaSense(GfxRect r, float a) {
   static const char *const capas[] = {
-    "arrival", "past-lives", "reservoir-dogs", "talk-to-me", "smile"
+    "guia20/arrival-poster.jpg", "guia20/past-lives-poster.jpg",
+    "guia20/reservoir-dogs-poster.jpg", "guia20/talk-to-me-poster.jpg",
+    "guia20/smile-poster.jpg"
   };
   const float pos[] = {0, 0.6f};
   const unsigned cores[] = { previaCor(NV_C_PROFILE_1, 170, a), previaCor(NV_C_GLASS_BG, 255, a) };
@@ -1642,9 +1644,7 @@ static void previaSense(GfxRect r, float a) {
   TxtLinha t = txt_linha_corta_bruta(TXT_PAPEL_MIN, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - 36);
   txt_desenhar_alpha(t, r.x + 16, r.y + 6, a);
   for (int i = 0; i < 5; i++) {
-    char rel[88];
-    snprintf(rel, sizeof rel, "guia20/%s-poster.jpg", capas[i]);
-    img(rel, (GfxRect){ r.x + 8 + 78.0f * i, r.y + 28, 68, 102 }, NV_R_COMPACT * 0.5f, a);
+    img(capas[i], (GfxRect){ r.x + 8 + 78.0f * i, r.y + 28, 68, 102 }, NV_R_COMPACT * 0.5f, a);
   }
   previaLegenda(r, NV_R_TILE, 2, "03 · Nuvio Sense", "Descoberta e correções guiadas", a);
 }
