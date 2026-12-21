@@ -370,8 +370,24 @@ static void f10p_chat_inserir(F10UiCtx *ctx, const JsMotor *m, F10MsgKind kind,
   }
 }
 
+/* P-04 já mostra o último texto na Ilha. M7 mantém a linha no histórico e
+ * volta a desenhá-la quando outra superfície ocupa a Ilha (por exemplo, P-02). */
+static int f10p_chat_linha_na_ilha(const F10UiCtx *ctx) {
+  int i;
+  if (ctx->camada != F10_CAM_NADA || !ctx->surfIlha.active ||
+      ctx->ilhaAvisoAtual != F10_AVISO_MSG || !ctx->island.toast_active ||
+      strcmp(ctx->island.toast_key, "p04_msg") != 0) return -1;
+  for (i = 0; i < F10_UI_CHAT_MAX; i++) {
+    const F10ChatLine *ln = &ctx->chat[i];
+    if (ln->kind == F10_MSG_CHAT && ln->ateMs == ctx->island.toast_until_ms &&
+        ln->txt[0] && strstr(ctx->ilhaTexto, ln->txt)) return i;
+  }
+  return -1;
+}
+
 static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float dt) {
   int i, slot = 0;
+  int naIlha = f10p_chat_linha_na_ilha(ctx);
   int inf = f10p_eh_infantil(m);
   double trayG = ctx->surfRegua.active ? ctx->surfRegua.last.g : 0.0;
   double baseY = f10_m7_base_y(trayG, ctx->reduzido);
@@ -385,6 +401,7 @@ static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
       ln->ateMs = 0u;
       continue;
     }
+    if (i == naIlha) continue;
     if (!ln->yInit) {
       ln->yCur = baseY + (double)slot * F10_M7_STEP_Y;
       ln->yInit = 1;
@@ -398,6 +415,7 @@ static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
 static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   const float bordaDir = 1872.0f;
   const float avD = 34.0f;
+  int naIlha = f10p_chat_linha_na_ilha(ctx);
   const float gap = 12.0f;
   int i, inf = f10p_eh_infantil(m);
   for (i = 0; i < F10_UI_CHAT_MAX; i++) {
@@ -407,7 +425,7 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     float a, y, x0, x, w, nomeW = 0.0f, txtW = 0.0f, icoW = 0.0f, celW = 0.0f;
     int temNome, temTxt, temIco, temCel;
     TxtLinha lNome = { 0 }, lTxt = { 0 }, lCel = { 0 };
-    if (!ln->ateMs || agoraMs >= ln->ateMs) continue;
+    if (i == naIlha || !ln->ateMs || agoraMs >= ln->ateMs) continue;
     if (!f10_kids_allow_display(inf, ln->kind)) continue;
     ageMs = agoraMs >= ln->desdeMs ? (double)(agoraMs - ln->desdeMs) : 0.0;
     remMs = (double)(ln->ateMs - agoraMs);
