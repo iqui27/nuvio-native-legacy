@@ -274,7 +274,13 @@ void gfx_sem_girar(void) {}
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; gRecorteAtivo = 1; }
 void gfx_sem_recorte(void) { gRecorteAtivo = 0; }
 
-GLuint tex_obter_larg(const char *caminho, float largLayout) { (void)caminho; (void)largLayout; return 1u; }
+static char cartazLongo[NV_ARTE_URL_MAX];
+static int recebeuCartazInteiro;
+GLuint tex_obter_larg(const char *caminho, float largLayout) {
+  (void)largLayout;
+  if (caminho && cartazLongo[0] && !strcmp(caminho, cartazLongo)) recebeuCartazInteiro = 1;
+  return 1u;
+}
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
 
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
@@ -464,12 +470,18 @@ static void testeItem61T9CacheEMapa(void) {
   diario_perfil_dados_mes(0, 2026, 10, &d10, epAgora);
   snprintf(d10.destaques[0].id, sizeof d10.destaques[0].id, "tt10");
   snprintf(d10.destaques[0].titulo, sizeof d10.destaques[0].titulo, "Arrival");
+  // O destaque sem backdrop deve entregar a URL inteira do cartaz à textura.
+  memset(cartazLongo, 'a', sizeof cartazLongo - 1);
+  memcpy(cartazLongo, "https://img/", sizeof "https://img/" - 1);
+  d10.destaques[0].backdrop[0] = 0;
+  snprintf(d10.destaques[0].poster, sizeof d10.destaques[0].poster, "%s", cartazLongo);
   d10.nDestaques = 1;
   perfil_definir_dados(&d10);
   limparQuadro();
   perfil_atualizar(0.05f, 1000u);
   perfil_desenhar(1000u);
   assert(contemTexto("recomendações"));
+  assert(recebeuCartazInteiro);
 
   gRecAtivo = 0;
   limparQuadro();

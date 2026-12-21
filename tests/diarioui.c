@@ -17,6 +17,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "menu.h"
+#include "modal21.h"
 #include "perfis.h"
 #include "plrui.h"
 #include "ponteiro.h"
@@ -73,6 +74,7 @@ static int gModalDesenhado = 0;
 static float gModalAlpha = 0.0f;
 static int gModalBtnChamadas = 0;
 static int gModalBtnDesabilitados = 0;
+static int gSyncFocado;
 static int gNuvemDefinirChamadas = 0;
 static float gEscalaTxt = 1.0f;
 static int gTraktAtivo = 1, gTraktAg = 0, gTraktRec = 0, gTraktMorta = 0;
@@ -427,7 +429,8 @@ float modal21_botao_largura(const char *rotulo, const char *icone) {
   return (float)txt_largura(TXT_G21B, rotulo) + (icone ? 82.0f : 56.0f);
 }
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone, int focado, int estilo, float a) {
-  (void)focado; (void)a;
+  (void)a;
+  if (!strcmp(rotulo, "Sincronizar agora")) gSyncFocado = focado;
   gModalBtnChamadas++;
   if (estilo == 2) gModalBtnDesabilitados++;
   return r.w > 0.0f ? r.w : modal21_botao_largura(rotulo, icone);
@@ -507,6 +510,7 @@ static void desenharQuadro(void) {
   gMaxHdrDir = 0.0f;
   gModalDesenhado = 0;
   gModalAlpha = 0.0f;
+  gSyncFocado = 0;
   gCapturarAlvos = 1;
   diarioui_atualizar(0.016f, 100);
   diarioui_desenhar(100);
@@ -984,6 +988,38 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_teste_folha() == 3);
   assert(diarioui_cobre_ilha() == 1);
   desenharQuadro();
+  // D-13: um envio iniciado entre o desenho e o OK não pode desligar o
+  // Cofre nem disparar outro envio, inclusive pelo alvo do quadro anterior.
+  for (int i = 0; i < 12; i++) desenharQuadro();
+  AlvoPtr botaoSync = {0}, cofre = {0};
+  for (int i = 0; i < gNAlvos; i++) {
+    if (!gAlvos[i].camada || !gAlvos[i].ativar) continue;
+    if (gAlvos[i].h == MODAL21_BOTAO_H) botaoSync = gAlvos[i];
+    if (gAlvos[i].h == 72.0f) cofre = gAlvos[i];
+  }
+  assert(botaoSync.ativar && gSyncFocado);
+  assert(botaoSync.x == 628.0f && botaoSync.y == 552.0f);
+  assert(cofre.ativar && cofre.x == 628.0f && cofre.y == 296.0f && cofre.w == 664.0f);
+  gNuvemSt.sincronizando = 1;
+  botaoSync.ativar(botaoSync.dadoA, botaoSync.dadoB);
+  tecla(SDLK_RETURN);
+  assert(diarioui_cobre_ilha() && !diarioui_teste_sync_disponivel());
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  assert(!diarioui_pediu_sync() && !gSyncChamadas && !gNuvemDefinirChamadas);
+  desenharQuadro();
+  assert(gSyncFocado);
+  for (int i = 0; i < gNAlvos; i++) assert(gAlvos[i].ativar != botaoSync.ativar);
+  tecla(SDLK_ESCAPE);
+  cofre.ativar(cofre.dadoA, cofre.dadoB);
+  assert(!gNuvemDefinirChamadas);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  tecla(SDLK_UP);
+  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  tecla(SDLK_DOWN);
+  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
+  gNuvemSt.sincronizando = 0;
+  assert(diarioui_teste_sync_disponivel());
   // Alternar Cofre antes de sincronizar
   tecla(SDLK_UP); // sync:cofre
   assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));

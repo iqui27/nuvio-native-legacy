@@ -1295,7 +1295,7 @@ typedef struct {
   int valido;
   unsigned tick;
   char id[64], titulo[128];
-  char art[512], tit[160], meta[128];
+  char art[NV_ARTE_URL_MAX], tit[160], meta[128];
 } DestCache;
 static DestCache destC[4];
 static CatItem destCatTmp;                   // rascunho estatico: 0 malloc, so ao refazer o cache
@@ -1303,9 +1303,9 @@ static CatItem destCatTmp;                   // rascunho estatico: 0 malloc, so 
 static const DestCache *destResolver(int i, const PerfilDestaque *h, unsigned tick) {
   DestCache *c = &destC[i < 0 ? 0 : i > 3 ? 3 : i];
   const char *art;
-  char titBuf[160] = "", postBuf[512] = "";
   CatItem *ci = &destCatTmp;
   if (c->valido && c->tick == tick && !strcmp(c->id, h->id) && !strcmp(c->titulo, h->titulo)) return c;
+  char titBuf[160] = "", postBuf[NV_ARTE_URL_MAX];
   art = h->backdrop[0] ? h->backdrop : "";
   if (!art[0] && h->id[0] && cat_copiar_por_id(h->id, NULL, ci) && ci->backdrop[0]) art = ci->backdrop;
   if (!art[0]) art = h->poster;
@@ -1313,7 +1313,7 @@ static const DestCache *destResolver(int i, const PerfilDestaque *h, unsigned ti
       diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf)) {
     if (!art[0]) art = postBuf;
   }
-  snprintf(c->art, sizeof c->art, "%s", art);
+  snprintf(c->art, sizeof c->art, "%.*s", (int)sizeof c->art - 1, art);
   snprintf(c->tit, sizeof c->tit, "%s", h->titulo[0] ? h->titulo : (titBuf[0] ? titBuf : h->id));
   if (h->detalhe[0]) snprintf(c->meta, sizeof c->meta, "%s", h->detalhe);
   else if (h->plays > 1) snprintf(c->meta, sizeof c->meta, i18n("%d reproduções"), h->plays);
