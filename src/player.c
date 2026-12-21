@@ -734,6 +734,21 @@ static double monoSeg(void) {
 static char fonteSessao[NV_MEDIA_URL_MAX];
 static double assistidoSeg, assistidoMono, assistidoPos;
 static double eofDesde = -1.0;
+// P5c suspende tanto o proximo episodio quanto a saida por tempo no EOF.
+// Retorna -1 enquanto a folha (inclusive Salvo/Desfazer) detem o foco.
+static double tempoEscolhaEof(double agora, int avaliando) {
+  static double pausaDesde = -1.0;
+  if (eofDesde < 0.0) { eofDesde = agora; pausaDesde = -1.0; }
+  if (avaliando) {
+    if (pausaDesde < 0.0) pausaDesde = agora;
+    return -1.0;
+  }
+  if (pausaDesde >= 0.0) {
+    eofDesde += agora - pausaDesde;
+    pausaDesde = -1.0;
+  }
+  return agora - eofDesde;
+}
 static int assistidoAmostra;
 static unsigned trailerSessao;
 // Ultima posicao gravada DURANTE a sessao (gravarProgressoParcial); -1 = nenhuma.
@@ -9241,17 +9256,16 @@ void player_atualizar(float dt, Uint32 agora) {
     int noFim = !partesMeio() && !saindo && fontePrincipal() && video_ativo() && video_terminou() &&
       !ehCanal() && !scrubbing && !retomandoSalto && !aguardaBusca &&
       duracaoSeg > 1.0f && posSeg >= duracaoSeg - 1.0f && video_pos() >= duracaoSeg - 1.0;
-    double agoraEof = monoSeg();
     if (!noFim) { eofDesde = -1.0; partesEofVisivel = 0; partesEofFicar = 0; }
     else {
-      if (eofDesde < 0.0) eofDesde = agoraEof;
+      double espera = tempoEscolhaEof(monoSeg(), reacao_p5c_ativa());
       if (fimProprio) {
         if (partescartao_visivel()) partesEofVisivel = 1;
         else if (partesEofVisivel) partesEofFicar = 1;
       }
-      if ((!eSerie || !desc_episodios_carregando(idxAtual()) || agoraEof - eofDesde >= 8.0) &&
+      if (espera >= 0.0 && (!eSerie || !desc_episodios_carregando(idxAtual()) || espera >= 8.0) &&
           !app_proximo_pendente() &&
-          (!player_proximo_episodio() || !posplay_aguarda_escolha(agoraEof - eofDesde)) &&
+          (!player_proximo_episodio() || !posplay_aguarda_escolha(espera)) &&
           !(fimProprio && (partescartao_visivel() || partesEofFicar))) { saindo = 1; pediuSair = 1; }
     }
   }
