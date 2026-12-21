@@ -121,7 +121,7 @@ object NvPlayer {
 
     // Tudo abaixo so no fio principal.
     private var player: ExoPlayer? = null
-    private var sessao = 0
+    @Volatile private var sessao = 0
     // Invalida um abrir/seek ainda na fila antes de o fio principal executa-lo.
     // A sessao acima segue protegendo os callbacks do ExoPlayer liberado.
     private val pedidos = AtomicInteger()
@@ -177,6 +177,9 @@ object NvPlayer {
     @JvmStatic external fun nativeIniciar()
     @JvmStatic external fun nativeLimitedStatus(): Int
     @JvmStatic external fun nativeTunneling(): Boolean
+    @JvmStatic external fun nativeAudioAtrasoMs(): Int
+    @JvmStatic external fun nativeAudioSaidaReset(geracao: Int)
+    @JvmStatic external fun nativeAudioSaidaModo(geracao: Int, fmt: Int, pcmSaida: Boolean, offload: Boolean, tunneling: Boolean)
     @JvmStatic external fun nativeStereoDownmix(): Boolean
     @JvmStatic external fun nativeHdr10pStrip(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
@@ -743,6 +746,7 @@ object NvPlayer {
         var liberado = false
         @Volatile var adotado = carga.adotada
         @Volatile var audioFormato = AudioSyncTap.FMT_NENHUM
+        @Volatile var sessaoAdotada = 0
         @Volatile var velocidadePcm = false
         val proc = GanhoAudioProcessor().also { it.normalizar = normalizarVolume }
         val noite = NoiteAudioProcessor()
@@ -751,7 +755,12 @@ object NvPlayer {
             { pcm, n, pts -> if (adotado) try { nativeAudioPcm(pcm, n, pts) } catch (_: UnsatisfiedLinkError) {} },
             { fmt ->
                 audioFormato = fmt
-                if (adotado) try { nativeAudioEstado(fmt) } catch (_: UnsatisfiedLinkError) {}
+                if (adotado) {
+                    if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT) {
+                        try { nativeAudioSaidaReset(sessaoAdotada) } catch (_: UnsatisfiedLinkError) {}
+                    }
+                    try { nativeAudioEstado(fmt) } catch (_: UnsatisfiedLinkError) {}
+                }
             }
         )
         var cache: CacheMidia? = null
@@ -1853,6 +1862,7 @@ object NvPlayer {
             tituloAberto = ""
             afrTitulo = titulo
             val r = preparada?.recursos ?: criarPlayer(act, url, cabecalhos, bufferPreset, cacheMbPedido, false, geracao, titulo = titulo)
+            r.sessaoAdotada = minha
             if (preparada != null) {
                 medidorToken = medidor.sessao(geracao)
                 r.promover(medidorToken)
@@ -1969,6 +1979,9 @@ object NvPlayer {
         recuperacaoLive?.cancel()
         recuperacaoLive = null
         sessao++
+        if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT) {
+            try { nativeAudioSaidaReset(sessao) } catch (_: UnsatisfiedLinkError) {}
+        }
         medidor.encerrar()
         val recursos = recursosAtuais
         recursos?.adotado = false
@@ -2793,6 +2806,22 @@ object NvPlayer {
         }
 
         override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+            if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && atual(minha)) {
+                val pcmSaida = audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_16BIT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_8BIT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_32BIT
+                try {
+                    nativeAudioSaidaModo(
+                        minha,
+                        recursosAtuais?.audioFormato ?: AudioSyncTap.FMT_NENHUM,
+                        pcmSaida,
+                        audioTrackConfig.offload,
+                        audioTrackConfig.tunneling,
+                    )
+                } catch (_: UnsatisfiedLinkError) {}
+            }
             relatarAudio(minha, "AudioTrack encoding=${audioTrackConfig.encoding} hz=${audioTrackConfig.sampleRate} canaisMask=${audioTrackConfig.channelConfig} offload=${audioTrackConfig.offload} tunneling=${audioTrackConfig.tunneling}")
         }
 

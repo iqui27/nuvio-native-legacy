@@ -32,8 +32,17 @@ android {
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "space.nuvio.nativelegacy"
+        buildConfigField(
+            "boolean",
+            "NUVIO_AUDIO_DELAY_EXPERIMENT",
+            if ((findProperty("nuvio.audioDelayExperiment") as String?) == "1") "true" else "false",
+        )
         minSdk = 24
         targetSdk = 35
         versionCode = vx * 10000 + vy * 100 + vz
@@ -51,6 +60,7 @@ android {
                     "-DNUVIO_P2P_MOTOR=${(findProperty("nuvio.p2pMotor") as String?) ?: ""}",
                     "-DNUVIO_RUST_MKVCORE=${(findProperty("nuvio.rustMkvcore") as String?) ?: ""}",
                     "-DNUVIO_LIBASS=${(findProperty("nuvio.libass") as String?) ?: ""}",
+                    "-DNV_ANDROID_AUDIO_DELAY_EXPERIMENT=${if ((findProperty("nuvio.audioDelayExperiment") as String?) == "1") "ON" else "OFF"}",
                     // FFmpeg so das miniaturas (tools/android/ffmpeg-miniaturas.sh); sem a pasta, a rota de CPU fica de fora
                     "-DNUVIO_MINI_FFMPEG=${(findProperty("nuvio.miniFfmpeg") as String?)
                         ?: File(System.getProperty("user.home"), ".cache/nuvio-android/mini-ffmpeg").takeIf { it.isDirectory }?.path?.replace('\\', '/') ?: ""}",

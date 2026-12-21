@@ -42,6 +42,7 @@
 #include "audioinfo.h"
 #include "video_faixa_rotulo.h"
 #include "video_reconexao.h"
+#include "video_android_avoffset.h"
 #include "farolprodutor.h"
 #include "idioma.h"
 #include "linguas.h"
@@ -194,6 +195,8 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeIniciar(JNIE
   else printf("[video] android: ponte do NvPlayer pronta\n");
   fflush(stdout);
 }
+
+static NvAvOffset audioAvOffset = NV_AVOFFSET_INIT;
 
 // --- F06: PCM do audio tocando (AudioSyncTap.kt) -----------------------------
 // O tap so existe numa casca que o anuncia: o primeiro nativeAudioEstado
@@ -1980,6 +1983,50 @@ void video_velocidade_recusada(void) { velRecusada = 1; velPedida = 100; }   // 
 // The Android bridge decodes to PCM at non-normal speeds, restoring encoded
 // output eligibility at 1x. VelMedidor still verifies the actual media clock.
 int  video_velocidade_bloqueada(void) { return 0; }
+
+// Experimental player audio offset. Media3 has no player-level bitstream/PCM
+// delay API; the video renderer reads this value and shifts only its frame
+// release comparison. Playback position/progress and audio samples/bitstream
+// are not rewritten. Positive values present video earlier, which sounds like
+// delaying audio; zero is the exact original comparison. The experiment is
+// compiled inert by default and is available only after a normal PCM
+// AudioTrack is confirmed. Unknown output, bitstream, offload and tunneling
+// clear the value because those paths are outside the validated path.
+#ifndef NV_ANDROID_AUDIO_DELAY_EXPERIMENT
+#define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 0
+#endif
+static int audioAtrasoExperimento(void) { return NV_ANDROID_AUDIO_DELAY_EXPERIMENT; }
+static int audioAtrasoTunneling(void) { return audioAtrasoExperimento() ? ajustes_tunneling() : 0; }
+static int audioAtrasoDisponivel(void) {
+  return nv_avoffset_disponivel(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+}
+int  video_audio_atraso_suportado(void) { return audioAtrasoDisponivel(); }
+int  video_audio_atraso_obter(void) {
+  return nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+}
+void video_audio_atraso_definir(int ms) {
+  int antigo = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+  nv_avoffset_definir(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling(), ms, VIDEO_AUDIO_ATRASO_MAX_MS);
+  ms = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+  if (antigo != ms) {
+    printf("[video] android atraso audio=%d ms\n", ms);
+    fflush(stdout);
+  }
+}
+JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioAtrasoMs(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  return nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
+}
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaReset(JNIEnv *env, jclass cls, jint geracao) {
+  (void)env; (void)cls;
+  nv_avoffset_reset(&audioAvOffset, (int)geracao);
+}
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(JNIEnv *env, jclass cls,
+    jint geracao, jint fmt, jboolean pcmSaida, jboolean offload, jboolean tunneling) {
+  (void)env; (void)cls;
+  nv_avoffset_saida(&audioAvOffset, (int)geracao, (int)fmt, pcmSaida != JNI_FALSE, offload != JNI_FALSE, tunneling != JNI_FALSE);
+}
+
 void video_forcar_sdr(void) {}
 void video_encerrar(void) { video_parar(); }
 #endif
