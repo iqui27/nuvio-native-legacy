@@ -597,7 +597,7 @@ static int processar_ws_presenca(CompMotor *m, const char *ini, const char *fim)
           js_texto_raiz_em(el, elFim, "escopo", cEsc, sizeof cEsc);
           if (cNome[0]) copiar_str(d->nome, sizeof d->nome, cNome);
           d->escopoCasa = (strcmp(cEsc, "casa") == 0) ? 1 : 0;
-          d->perfilDono = js_int(el, elFim, "perfilDono", (double)d->perfilDono);
+          d->perfilDono = (int)js_num(el, elFim, "perfilDono", (double)d->perfilDono);
           d->pendente = js_num(el, elFim, "pendente", 0.0) ? 1 : 0;
           d->online = js_num(el, elFim, "on", 1.0) ? 1 : 0;
           d->visivel = js_num(el, elFim, "visivel", 0.0) ? 1 : 0;
@@ -661,7 +661,7 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     if (!cId[0]) return 0;
     js_texto_raiz_em(ini, fim, "nome", cNome, sizeof cNome);
     js_texto_raiz_em(ini, fim, "escopo", cEsc, sizeof cEsc);
-    pDono = js_int(ini, fim, "perfilDono", 0.0);
+    pDono = (int)js_num(ini, fim, "perfilDono", 0.0);
     casa = (strcmp(cEsc, "casa") == 0) ? 1 : 0;
     desmarcar_revogado(m, cId);
 
@@ -1324,7 +1324,7 @@ static int parsear_dispositivos_json(const char *corpo, const char *fim,
     js_texto_raiz_em(el, elFim, "escopo", esc, sizeof esc);
     js_texto_raiz_em(el, elFim, "estado", est, sizeof est);
     d.escopoCasa = (strcmp(esc, "casa") == 0) ? 1 : 0;
-    d.perfilDono = js_int(el, elFim, "perfilDono", 0.0);
+    d.perfilDono = (int)js_num(el, elFim, "perfilDono", 0.0);
     d.pendente = (strcmp(est, "pendente") == 0) ? 1 : 0;
     d.pushAtivo = js_num(el, elFim, "pushAtivo", 0.0) ? 1 : 0;
     d.vistoEm = (uint32_t)js_num(el, elFim, "vistoEm", 0.0);
@@ -1526,7 +1526,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
 
     case COMP_HTTP_PUSH_CHAMAR:
       if (rr->status >= 200 && rr->status < 300 && c) {
-        int env = js_int(c, fim, "enviados", 0.0);
+        int env = (int)js_num(c, fim, "enviados", 0.0);
         int semVapid = js_num(c, fim, "semVapid", 0.0) ? 1 : 0;
         if (env > 0)
           push_aviso_motor(&G.motor, i18n("Chamado enviado para o celular."));
