@@ -15,6 +15,7 @@
 #include "okgesto.h"
 #include "dados.h"
 #include "gfx.h"
+#include "sdlcompat.h"
 #include "idioma.h"
 #include "importarfluxo.h"
 #include "celbotao.h"
@@ -148,7 +149,7 @@ static void prepararRosto(int escolhido) {
   int i = (rostos.primeiro + rostos.tentou++) % COMECAR_CORES;
   SDL_Surface *foto = avatar_kit_compor(NULL, avatar_kit_exemplo(i));
   if (!foto) return;
-  SDL_Surface *mini = SDL_CreateRGBSurfaceWithFormat(0, 224, 224, 32, foto->format->format);
+  SDL_Surface *mini = nv_superficie(0, 224, 224, 32, foto->format->format);
   if (mini) {
     SDL_SetSurfaceBlendMode(foto, SDL_BLENDMODE_NONE);
     if (!SDL_BlitScaled(foto, NULL, mini, NULL) && mini->pitch == mini->w * 4)
