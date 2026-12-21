@@ -7518,6 +7518,13 @@ void app_evento(const SDL_Event *e) {
     }
     // No MESMO evento, como a home: diferido um quadro, as teclas seguintes
     // do controle ainda cairiam na pagina.
+    if (detail_aberto() && detail_pediu_contas()) {
+      menu_fechar();
+      ajustes_abrir_no_trakt();
+      if (tela == TELA_AJUSTES) ajustes_iniciar();
+      else trocarTela(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
+    }
     if (detail_aberto() && detail_pediu_menu() && sidebar_permitida()) {
       menu_abrir_sobre(1);
       saiuPorEsquerda = saiuPorCima = 0;
@@ -9762,11 +9769,28 @@ static void celebracaoNoPlayer(void) {
   }
 }
 
+// Somente nomes literais de blocos, sem dados do titulo ou da conta. O
+// relatorio de quadro mede o total de upd; aqui separamos as pausas da UI.
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
+static void appTempo(Uint32 *marca, const char *bloco) {
+  Uint32 fim = SDL_GetTicks(), ms = fim - *marca;
+  if (ms > 16) printf("[ui-upd] bloco=%s ms=%u\n", bloco, (unsigned)ms);
+  *marca = fim;
+}
+#define APP_TEMPO(bloco) appTempo(&marcaUi, bloco)
+#else
+#define APP_TEMPO(bloco) ((void)0)
+#endif
+
 void app_atualizar(float dt, Uint32 agora) {
+#if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
+  Uint32 marcaUi = SDL_GetTicks();
+#endif
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
 #ifdef NV_ANDROID
   android_tv_home(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
+  APP_TEMPO("android-home");
 #endif
   aioui_atualizar(dt, agora);
   { static unsigned glCtxGenVisto = 0u;
@@ -9902,8 +9926,10 @@ void app_atualizar(float dt, Uint32 agora) {
   col_arte_conta(ajustes_col_arte_conta());
   // O backend precisa progredir mesmo no login, perfis e transicoes que
   // retornam cedo: seek pendente no Tizen e prazo de recuo DV no webOS.
+  APP_TEMPO("entrada");
   NV_PASSO("app: video_bombear");
   video_bombear();
+  APP_TEMPO("video");
   NV_PASSO("app: depois do video");
   // Dolby Vision in MKV handed playback back to the TV player (HDR10).
   { int dvr = video_dv_recuo_consumir();
@@ -10108,7 +10134,9 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
+  APP_TEMPO("sessao");
   sync_passo((unsigned)agora);
+  APP_TEMPO("sync");
   agenda_filmes_atualizar();
   // SERVIDOR DA CONTA FORA DO AR (#215): um aviso discreto na ilha, uma vez
   // por queda, e retirado quando ele volta. Sem isto a pessoa via a home sem
@@ -10355,6 +10383,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // no fim do ciclo; esta precisa ser por quadro porque a lista local tambem
   // muda por acao do dono, e nao so quando o sync termina).
   salvos_reconciliar();
+  APP_TEMPO("agenda-avisos-salvos");
 
   // Durante a verificacao nao substituir a lista que os workers consultam.
   // ACRESCENTAR pode (#221): os indices de quem ja estava nao mudam.
@@ -10368,7 +10397,9 @@ void app_atualizar(float dt, Uint32 agora) {
     idBaseDoTitulo(base, sizeof base);
     if (base[0] && fontepref_tem(base)) stream_preferir(fontepref_escolher_manual(base));
   } else if (!stream_folha_aberta()) prefFolhaN = -1;
+  APP_TEMPO("addons");
   trocaDeTituloSeSolicitada();
+  APP_TEMPO("troca-titulo");
   marcarAssistidoSeSolicitado();
   if (atomic_load_explicit(&perfilCarga, memory_order_acquire) == 2) {
     PerfilDados snapshot; int sucesso, semAtiv, pPerf, pServ, pAno, pMes; unsigned t9;
@@ -11400,7 +11431,9 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   // Botoes do detalhe: o roteador (rotearDetalhe, acima).
+  APP_TEMPO("perfil-e-rotas");
   rotearDetalhe();
+  APP_TEMPO("rota-detalhe");
   if (!detail_aberto() && !cwEspera && farolPendExec) {
     cwTocarT = cwTocarE = 0;
     cwRewatch = -1;
@@ -12339,6 +12372,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // O player devolve 1 para a coluna de audio e 2 para a de legenda.
   { int q = player_pediu_faixas();
     if (q) faixas_abrir_em(q == 2 ? 1 : 0); }
+  APP_TEMPO("fontes");
   NV_PASSO("app: faixas_atualizar");
   if (!player_retido()) faixas_atualizar(dt, agora);
   NV_PASSO("app: folha e avisos");
@@ -12453,6 +12487,7 @@ void app_atualizar(float dt, Uint32 agora) {
       estatvivo_aberto() || juntosui_aberta() || addonguia_aberto() ||
       glem_cartao_aberto() || celb_aberto() || resolver_aberto()))
     player_bloquear_pausa_quadro();
+  APP_TEMPO("faixas-e-folha");
   NV_PASSO("app: player_atualizar");
   player_atualizar(dt, agora);
   NV_PASSO("app: depois do player");
@@ -12463,8 +12498,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // esta aberta (detail_sob_menu). O pedido de barra da pagina e lido em
   // app_evento, no mesmo evento da ESQUERDA, e abre por cima dela.
   detail_sob_menu(detail_aberto() && menu_aberto());
+  APP_TEMPO("player");
   NV_PASSO("app: detail/menu");
   detail_atualizar(dt, agora);
+  APP_TEMPO("detalhe");
   if (!detail_aberto() && !desc_titulo_buscando()) trilhas_voltar_do_titulo();
   voltarAoPainel();
   menu_atualizar(dt, agora);
@@ -12542,6 +12579,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
+  APP_TEMPO("menu-e-pos-play");
   switch (tela) {
     case TELA_EXPLORAR:   explorar_atualizar(dt, agora);   break;
     case TELA_BUSCA:      busca_atualizar(dt, agora);      break;
@@ -12558,6 +12596,7 @@ void app_atualizar(float dt, Uint32 agora) {
                           NV_PASSO("app: home_atualizar");
                           home_atualizar(dt, agora);       break;
   }
+  APP_TEMPO("tela");
   // TRAILER NO DESTAQUE: so com a home na frente de tudo. A lista e a mesma
   // ordem de app_evento — o que come tecla antes da home tambem esta na
   // frente dela na tela.
@@ -12647,7 +12686,9 @@ void app_atualizar(float dt, Uint32 agora) {
   if(tela==TELA_SOCIAL) amigoperfil_atualizar(dt, agora);
   if(tela==TELA_ADDONS) addonsui_atualizar(dt, agora);
   if(tela==TELA_PLUGINS) pluginsui_atualizar(dt, agora);
+  APP_TEMPO("trailer-e-paineis");
 }
+#undef APP_TEMPO
 
 // V-19 pela rota real (VM13): com o player na frente o Guia nao e desenhado,
 // e a Folha Fontes do VOD precisa do contexto do titulo por tras dela — o

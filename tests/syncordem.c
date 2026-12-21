@@ -311,6 +311,9 @@ int sessao_token_copiar(char *j, size_t nj) { snprintf(j, nj, "tok"); return 1; 
 uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t g) { return !g; }
 int perfis_sessao_travar(uint64_t g) { return !g; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
+int contalib_mantidos_contar(const char *json) { (void)json; return 0; }
+void introcontrib_definir_introdb_conta(const char *txt) { (void)txt; }
 void perfis_sessao_destravar(void) {}
 void perfis_invalidar_sessao(void) {}
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) { (void)s;(void)u;(void)t; return perfis_puxar(); }

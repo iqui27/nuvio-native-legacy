@@ -30,6 +30,7 @@ static int navigationMove(SDL_Keycode);
 #include "descoberta.h"
 #include "idiomacod.h"
 #include "badges.h"
+#include "extras.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>

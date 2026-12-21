@@ -1109,6 +1109,8 @@ IGNORAR_POR_ARQUIVO = {
         "SR 1\nperfil %d\nflags %u\nlivre %u %u %u %u %u %u %u\n",
         "sem", "assistir", "dos", "menos", "uma", "para", "que",
     },
+    # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
+    "src/app.c": {"troca-titulo", "perfil-e-rotas"},
 }
 
 

@@ -152,10 +152,10 @@ static SDL_RWops     *rwFonteCam[TXT_NCAM][TXT_FAMILIA_N][TXT_NFONTES];
 // O TERCEIRO e o numeral fino do relogio da tela de descanso (PESO_FINO,
 // fonts/Montserrat-ExtraLight-Relogio.ttf, so digitos e ':'), pelo mesmo
 // caminho: um arquivo, em toda familia.
-static char           caminhoMono[3][512];
-static unsigned char *bytesMono[3];
-static size_t         tamMono[3];
-static int            monoTentada[3];
+static char           caminhoMono[4][512];
+static unsigned char *bytesMono[4];
+static size_t         tamMono[4];
+static int            monoTentada[4];
 // O corte de texto da Inter (PESO_TXT_*): quatro arquivos, lidos sob demanda
 // na primeira abertura de um papel TXT_VOD_* com a Inter, vivos ate txt_encerrar.
 static char           caminhoTexto[4][512];
@@ -437,6 +437,10 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
        PESO_FINO,
+       // Serifa das citacoes do Cinema B (CB-15, decisao do dono em 20/12/2026):
+       // Newsreader 500 (OFL), instancia estatica opsz 64 so com latim.
+       // Sem o arquivo cai no Medium da familia.
+       PESO_SERIFA,
        // SemiBold (600) e Light (300) da Inter, decisao do dono em 17/12/2026:
        // as pranchas do DS 2.1 usam 600 e 200/300, e o 600 saindo Bold e o
        // 200/300 saindo Regular engrossavam a tela inteira. So a Inter tem os
@@ -735,24 +739,31 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 29, PESO_MEDIUM  },   // TXT_PA_LIM
   { 25, PESO_MEDIUM  },   // TXT_PA_Q25
   { 25, PESO_BOLD    },   // TXT_LUZ_BTN
-  { 26, PESO_REGULAR },   // TXT_CB_26R
-  { 26, PESO_MEDIUM  },   // TXT_CB_26M
-  { 26, PESO_UI_600  },   // TXT_CB_26B
-  { 26, PESO_BOLD    },   // TXT_CB_26X
-  { 28, PESO_MEDIUM  },   // TXT_CB_28M
-  { 28, PESO_UI_600  },   // TXT_CB_28B (a spec: 125 textos 28/600, 19 em 700)
-  { 28, PESO_REGULAR },   // TXT_CB_28R
-  { 34, PESO_LEVE    },   // TXT_CB_34R (300)
-  { 40, PESO_LEVE    },   // TXT_CB_40L (200 -> Light, o arquivo mais fino)
-  { 40, PESO_BOLD    },   // TXT_CB_40B
-  { 68, PESO_BOLD    },   // TXT_CB_68B
-  { 80, PESO_BOLD    },   // TXT_CB_80B
-  { 80, PESO_MEDIUM  },   // TXT_CB_80M
-  { 144, PESO_BOLD   },   // TXT_CB_144B
-  { 144, PESO_FINO   },   // TXT_CB_144F (sem o arquivo fino, Regular)
+  { 22, PESO_REGULAR },   // TXT_CB_22R
+  { 22, PESO_MEDIUM  },   // TXT_CB_22M
   { 22, PESO_UI_600  },   // TXT_CB_22B
-  { 28, PESO_UI_600  },   // TXT_CB_28S
-  { 28, PESO_BOLD    },   // TXT_CB_28X
+  { 22, PESO_BOLD    },   // TXT_CB_22X
+  { 24, PESO_MEDIUM  },   // TXT_CB_24M
+  { 24, PESO_UI_600  },   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
+  { 24, PESO_REGULAR },   // TXT_CB_24R
+  { 28, PESO_LEVE    },   // TXT_CB_28R (300)
+  { 32, PESO_LEVE    },   // TXT_CB_32L (200 -> Light, o arquivo mais fino)
+  { 32, PESO_BOLD    },   // TXT_CB_32B
+  { 48, PESO_BOLD    },   // TXT_CB_48B
+  { 52, PESO_BOLD    },   // TXT_CB_52B
+  { 52, PESO_MEDIUM  },   // TXT_CB_52M
+  { 52, PESO_SERIFA  },   // TXT_CB_52S
+  { 64, PESO_BOLD    },   // TXT_CB_64B
+  { 64, PESO_MEDIUM  },   // TXT_CB_64M
+  { 64, PESO_SERIFA  },   // TXT_CB_64S
+  { 112, PESO_BOLD   },   // TXT_CB_112B
+  { 112, PESO_FINO   },   // TXT_CB_112F (sem o arquivo fino, Regular)
+  { 24, PESO_UI_600  },   // TXT_CB_24S
+  { 24, PESO_BOLD    },   // TXT_CB_24X
+  { 32, PESO_UI_600  },   // TXT_CB_32S
+  { 18, PESO_UI_600  },   // TXT_CB_18S
+  { 14, PESO_BOLD    },   // TXT_CB_14B
+  { 24, PESO_LEVE    },   // TXT_CB_24L (300)
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -1002,7 +1013,7 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
   if (addonVerbatim) return s;
   const unsigned char *p = (const unsigned char *)s;
   size_t k = 0;
-  int algum = 0;
+  int algum = 0, tirou = 0;
   for (; *p; p++) if (*p >= 0x80) { algum = 1; break; }
   if (!algum) return s;
   // Linha maior que o buffer: fica como esta. Cortar texto visivel para caber
@@ -1024,10 +1035,15 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
     if (comum) { dst[k++] = comum; p += n; continue; }
     if (decorativo(cp)) tirar = falta;
     if (!tirar) { int i; for (i = 0; i < n; i++) dst[k++] = (char)p[i]; }
+    else tirou = 1;
     p += n;
   }
   dst[k] = 0;
-  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto.
+  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto. Sem
+  // nada tirado a linha fica como veio: o "   ·   " do Cinema B (três espaços
+  // de cada lado, como nas pranchas) virava " · " aqui, e uma linha só ASCII
+  // nunca passou por este corte.
+  if (!tirou) return s;
   { size_t r = 0, w = 0;
     while (dst[r] == ' ') r++;
     for (; dst[r]; r++) {
@@ -1630,7 +1646,7 @@ static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t
     }
     if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return 1; }
     *peso = pesoBase(*peso);
-  } else if (*peso >= PESO_MONO_R && *peso <= PESO_FINO) {
+  } else if (*peso >= PESO_MONO_R && *peso <= PESO_SERIFA) {
     int m = *peso - PESO_MONO_R;
     if (!monoTentada[m]) {
       monoTentada[m] = 1;
@@ -1638,7 +1654,7 @@ static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t
       if (!bytesMono[m]) printf("fonte mono indisponivel: %s\n", caminhoMono[m]);
     }
     if (bytesMono[m]) { *buf = bytesMono[m]; *tam = tamMono[m]; return 1; }
-    *peso = m == 1 ? PESO_BOLD : PESO_REGULAR;
+    *peso = m == 1 ? PESO_BOLD : m == 3 ? PESO_MEDIUM : PESO_REGULAR;
   } else if (*peso >= PESO_TXT_R) {
     int t = *peso - PESO_TXT_R;
     if (familia == TXT_FAMILIA_INTER) {
@@ -1841,6 +1857,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoMono[0], 512, "%sfonts/JetBrainsMonoNL-Regular.ttf", base);
   snprintf(caminhoMono[1], 512, "%sfonts/JetBrainsMonoNL-SemiBold.ttf", base);
   snprintf(caminhoMono[2], 512, "%sfonts/Montserrat-ExtraLight-Relogio.ttf", base);
+  snprintf(caminhoMono[3], 512, "%sfonts/Newsreader-Medium.ttf", base);
 #ifdef NV_ANDROID
   // Android: nao ha LG_Display nem /usr/share/fonts. A "LG" vira Roboto do
   // sistema e a "Droid" a DroidSans (so nas versoes antigas) ou Roboto.
@@ -1996,7 +2013,7 @@ void txt_encerrar(void) {
   memset(familiaTentada, 0, sizeof familiaTentada);
   memset(avisoFallback, 0, sizeof avisoFallback);
   memset(caminhoReserva, 0, sizeof caminhoReserva);
-  for (int m = 0; m < 3; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
+  for (int m = 0; m < 4; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
   for (int t = 0; t < 4; t++) { free(bytesTexto[t]); bytesTexto[t] = NULL; tamTexto[t] = 0; textoTentado[t] = 0; }
   TTF_Quit();
 }

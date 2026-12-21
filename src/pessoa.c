@@ -19,6 +19,7 @@ int ajustes_tmdb_elenco(void);
 static FmCredito cred[PES_MAX];
 static int nCred;
 static char nome[80], foto[200], area[24], nasc[16], morte[16], lugar[120], outros[240], wiki[24];
+static int genero;   // TMDB: 1 mulher, 2 homem, 0/3 sem dado ("com ele"/"com ela" nas Conquistas)
 static char *bio;
 static long idPedido, idEmCurso, idAtual;
 static char nomeSemente[80], fotoSemente[200];
@@ -247,6 +248,8 @@ int pessoa_ler(long id, const char *corpo, const char *hoje) {
   free(bio);
   bio = b;
   snprintf(area, sizeof area, "%s", a[0] ? traduzArea(a) : "");
+  { const char *g = js_valor_raiz_em(corpo, corpo + strlen(corpo), "gender");
+    genero = g ? atoi(g) : 0; }
   snprintf(nasc, sizeof nasc, "%s", nc);
   snprintf(morte, sizeof morte, "%s", mo);
   snprintf(lugar, sizeof lugar, "%s", lu);
@@ -374,6 +377,7 @@ void pessoa_bio_resumo(long id, PessoaBioResumo *resumo) {
   pthread_mutex_unlock(&trava);
 }
 const char *pessoa_area(void) { return area; }
+int pessoa_genero(void) { return genero; }
 const char *pessoa_nascimento(void) { return nasc; }
 const char *pessoa_morte(void) { return morte; }
 const char *pessoa_lugar(void) { return lugar; }

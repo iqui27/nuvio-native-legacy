@@ -5561,7 +5561,7 @@ static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 ago
   float aArte = i < VT_UI_MAX ? revela_arte(&revArte[i], t != 0, agora) : 1.0f;
   char meta[64] = "";
   int ano = yearOf(it);
-  TxtLinha uma = txt_linha_bruta(TXT_CB_28B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha uma = txt_linha_bruta(TXT_CB_24B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   float hTit = (float)uma.w > tw ? 68.0f : 34.0f;
   if (ano > 0 && it->nota > 0) snprintf(meta, sizeof meta, "%d  \xc2\xb7  TMDB %d,%d", ano, it->nota / 10, it->nota % 10);
   else if (ano > 0) snprintf(meta, sizeof meta, "%d  \xc2\xb7  %s", ano, i18n("Sem nota"));
@@ -5576,22 +5576,22 @@ static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 ago
   }
   if (!t || aArte < 0.999f) {
     gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), ac);
-    if (!t) txt_bloco_centro_bruto(TXT_CB_28M, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f * e,
+    if (!t) txt_bloco_centro_bruto(TXT_CB_24M, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f * e,
                                    r.y + r.h * 0.5f - 34.0f * e, r.w - 40.0f * e, 34.0f * e, ac, 3);
   }
   if (t) gfx_arte_cover(r, t, tex_aspecto(arte), raioPx, 0, ac * aArte);
   marcaEstado(r, it, ac);
   { float ty = r.y + r.h + 12.0f * e, h;
-    h = txt_bloco_corta_bruto(TXT_CB_28B, it->titulo, GFX_TOK_BYTES(sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_88),
+    h = txt_bloco_corta_bruto(TXT_CB_24B, it->titulo, GFX_TOK_BYTES(sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_88),
                               r.x, ty, tw, 34.0f * e, ac, 2);
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_26M, meta, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, tw),
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_22M, meta, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, tw),
                        r.x, ty + h + 4.0f * e, ac * GFX_TOK_A(NV_C_GLASS_FG_62)); }
 }
 // «Carregar mais» abaixo da ultima linha, enquanto ha pagina por vir.
 static void vtCbCarregarMais(float a, float x0, float gradeY, int n) {
   float e = vtB8Esc();
   const char *rot = i18n(desc_vertudo_carregando() && vtCbMaisN ? "Carregando…" : "Carregar mais");
-  TxtLinha l = txt_linha_bruta(TXT_CB_28B, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha l = txt_linha_bruta(TXT_CB_24B, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   GfxRect b = { x0, gradeY + celFim + 150.0f * e - scrollY, (float)l.w + (20.0f + 32.0f + 10.0f + 30.0f) * e, 64.0f * e };
   vtCbMaisA = anim_rampa(vtCbMaisA, vtCbMais ? 1.0f : 0.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);
   if (n < 1 || desc_vertudo_fim() || b.y > NV_TELA_H) return;
@@ -5633,7 +5633,7 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
       x += w + 18.0f * e;
     }
   }
-  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_28B, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1100.0f * e),
+  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24B, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1100.0f * e),
                      x, 51.0f * e, a);
   if (semFonte || desc_vertudo_erro())
     snprintf(linha, sizeof linha, "%s", n ? i18n("Indisponível") : i18n("Não foi possível carregar. OK para tentar novamente."));
@@ -5650,13 +5650,13 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
              i18n(fs && !strcasecmp(fs->tmdbTipo, "NETWORK") && !fs->ordenar[0] ? "mais recentes primeiro"
                                                                                 : "mais populares primeiro"));
   }
-  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_28M, linha, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 1300.0f * e),
+  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24M, linha, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 1300.0f * e),
                      120.0f * e, 150.0f * e, a * GFX_TOK_A(NV_C_GLASS_FG_88));
   // Exibição: focavel com ↑ na primeira linha; OK abre o trilho de exibicoes.
   { int foc = collection && tabFocus == 1 && tabCursor == cabN();
     if (foc && exibAberta) { botaoExibicao(a, 166.0f * e); return; }
-    TxtLinha r1 = txt_linha_bruta(TXT_CB_28M, i18n("Exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255);
-    TxtLinha r2 = txt_linha_bruta(TXT_CB_28B, i18n(LAY_NOME[lay]), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    TxtLinha r1 = txt_linha_bruta(TXT_CB_24M, i18n("Exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255);
+    TxtLinha r2 = txt_linha_bruta(TXT_CB_24B, i18n(LAY_NOME[lay]), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     float w = (20.0f + 28.0f + 10.0f + 30.0f + 8.0f) * e + (float)r1.w + (float)r2.w;
     GfxRect b = { NV_TELA_W - 120.0f * e - w, 136.0f * e, w, 60.0f * e };
     vtCbExibA = anim_rampa(vtCbExibA, foc ? 1.0f : 0.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);

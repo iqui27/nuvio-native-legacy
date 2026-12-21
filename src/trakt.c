@@ -3291,3 +3291,95 @@ int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
   if (!vinculo || !*vinculo) return 0;
   return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo, conferirRemota);
 }
+
+// --- RESENHAS (/comments) -----------------------------------------------------
+//
+// Cinema B, CB-14b/CB-14c (pedido do dono em 20/12/2026): a resenha escrita no
+// app vira comentario publico no Trakt, e Util curte a resenha de outra pessoa.
+// Um pedido por vez, num fio destacado; o estado e lido no laco de desenho. O
+// texto da resenha NUNCA vai para o log.
+static pthread_mutex_t travaComent = PTHREAD_MUTEX_INITIALIZER;
+static volatile int comentEstado, comentFioVivo;
+typedef struct {
+  HistoricoPedido pedido;
+  char id[24], tipo[8];
+  char *texto;
+  int spoiler, curtir;
+  long long comentario;   // > 0: curtir/descurtir este comentario
+} AlvoComent;
+
+int trakt_resenha_estado(void) {
+  pthread_mutex_lock(&travaComent);
+  int e = comentEstado;
+  pthread_mutex_unlock(&travaComent);
+  return e;
+}
+void trakt_resenha_estado_limpar(void) {
+  pthread_mutex_lock(&travaComent);
+  if (!comentFioVivo) comentEstado = TK_RESENHA_NADA;
+  pthread_mutex_unlock(&travaComent);
+}
+static void *enviarComent(void *u) {
+  AlvoComent *a = u;
+  const char *cab[4]; char aut[200], chave[140], url[120];
+  int st = 0, ok = 0; char *r = NULL;
+  if (cabecalhosCongelados(a->pedido, cab, aut, sizeof aut, chave, sizeof chave)) {
+    if (a->comentario > 0) {
+      snprintf(url, sizeof url, "https://api.trakt.tv/comments/%lld/like", a->comentario);
+      r = a->curtir ? rede_postar_st(url, 20, cab, "{}", &st) : rede_apagar(url, 20, cab, &st);
+    } else {
+      Jsw w;
+      trakt_resenha_corpo(&w, a->id, a->tipo, a->texto, a->spoiler);
+      snprintf(url, sizeof url, "https://api.trakt.tv/comments");
+      r = rede_postar_st(url, 20, cab, jsw_texto_final(&w), &st);
+      jsw_livre(&w);
+    }
+    ok = st >= 200 && st < 300;
+  }
+  pthread_mutex_lock(&travaComent);
+  comentEstado = ok ? TK_RESENHA_OK : TK_RESENHA_FALHA;
+  comentFioVivo = 0;
+  pthread_mutex_unlock(&travaComent);
+  printf("[trakt] resenha %s %s -> HTTP %d\n",
+         a->comentario > 0 ? (a->curtir ? "curtir" : "descurtir") : "publicar", a->id, st);
+  fflush(stdout);
+  free(r);
+  if (a->texto) { memset(a->texto, 0, strlen(a->texto)); free(a->texto); }
+  memset(a, 0, sizeof *a); free(a);
+  return NULL;
+}
+static int iniciarComent(AlvoComent *a) {
+  pthread_t fio;
+  int ok;
+  a->pedido = historicoPedido();
+  if (!a->pedido.aut[0]) { free(a->texto); free(a); return 0; }
+  pthread_mutex_lock(&travaComent);
+  if (comentFioVivo) { pthread_mutex_unlock(&travaComent); free(a->texto); free(a); return 0; }
+  comentFioVivo = 1; comentEstado = TK_RESENHA_ENVIANDO;
+  ok = pthread_create(&fio, NULL, enviarComent, a) == 0;
+  if (ok) pthread_detach(fio);
+  else { comentFioVivo = 0; comentEstado = TK_RESENHA_FALHA; free(a->texto); free(a); }
+  pthread_mutex_unlock(&travaComent);
+  return ok;
+}
+int trakt_resenha_publicar(const char *imdb, const char *tipo, const char *texto, int spoiler) {
+  AlvoComent *a;
+  size_t k;
+  if (!imdb || imdb[0] != 't' || imdb[1] != 't' || !texto) return 0;
+  if (trakt_resenha_palavras(texto) < TRAKT_RESENHA_MIN_PALAVRAS) return 0;
+  a = calloc(1, sizeof *a); if (!a) return 0;
+  k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
+  memcpy(a->id, imdb, k); a->id[k] = 0;
+  snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb));
+  a->texto = strdup(texto); a->spoiler = spoiler ? 1 : 0;
+  if (!a->texto) { free(a); return 0; }
+  return iniciarComent(a);
+}
+int trakt_resenha_curtir(long long comentario, int curtir) {
+  AlvoComent *a;
+  if (comentario <= 0) return 0;
+  a = calloc(1, sizeof *a); if (!a) return 0;
+  snprintf(a->id, sizeof a->id, "%lld", comentario);
+  a->comentario = comentario; a->curtir = curtir ? 1 : 0;
+  return iniciarComent(a);
+}

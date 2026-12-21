@@ -30,4 +30,9 @@ int cbartes_n(void);
 const char *cbartes_url(int i);
 // 1 enquanto o pedido do titulo atual ainda nao respondeu.
 int cbartes_buscando(void);
+#ifdef NV_SHOT_HOOKS
+// Capturas: publica `n` fundos para `item` sem rede (o pedir seguinte do mesmo
+// titulo nao refaz).
+void cbartes_shot(const CatItem *item, const char *const *urls, int n);
+#endif
 #endif

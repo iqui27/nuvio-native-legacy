@@ -227,11 +227,13 @@ static float rolagemSubida(void) {
   return 267 * (rolagemEntrada <= .65f ? rolagemEntrada/.65f : (1-rolagemEntrada)/.35f);
 }
 
-static void rolagemVeus(float s) {
+static void rolagemVeus(float s, int veusFixos) {
   float sobe = rolagemSubida();
-  if (sobe > 0) gfx_transformar(0,0,1,0,-sobe);
-  dethero_veus(s);
-  if (sobe > 0) gfx_sem_transformar();
+  if (!veusFixos) {
+    if (sobe > 0) gfx_transformar(0,0,1,0,-sobe);
+    dethero_veus(s);
+    if (sobe > 0) gfx_sem_transformar();
+  }
   if (rolagemTransitando()) {
     static const float paradas[] = {0,.19f,.43f,.83f};
     static const unsigned cores[] = {NV_C_FLOW00_HERO_SCRIM_OPEN,NV_C_FLOW00_HERO_SCRIM_65,NV_C_FLOW00_HERO_SCRIM_95,NV_C_BG_NEUTRAL};

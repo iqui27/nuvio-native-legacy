@@ -201,6 +201,7 @@ typedef struct {
   char user[40], lingua[4], data[40];
   char *texto;
   int curtidas, nota, spoiler, respostas;
+  long long id;
 } ExComentario;
 static ExComentario coment[EX_COMENT_MAX];
 
@@ -214,6 +215,7 @@ static void comentarioPublicar(ExComentario *dst, ComentAchado *src) {
   snprintf(dst->lingua, sizeof dst->lingua, "%s", src->l);
   snprintf(dst->data, sizeof dst->data, "%s", src->data);
   dst->spoiler = src->spoiler; dst->respostas = src->respostas;
+  dst->id = src->id;
 }
 static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   char cru[8] = "";
@@ -231,6 +233,8 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   a->respostas = js_int(p, f, "replies", 0);
   a->c = js_int(p, f, "likes", 0);
   a->nota = js_int(p, f, "user_rating", 0);
+  { const char *v = js_valor_raiz_em(p, f, "id");
+    a->id = v && *v >= '0' && *v <= '9' ? strtoll(v, NULL, 10) : 0; }
   char lg[12] = ""; js_texto(p, f, "language", lg, sizeof lg);
   if (lg[0] && lg[1]) { a->l[0] = lg[0] | 32; a->l[1] = lg[1] | 32; }
   if (!a->t[0]) { free(a->t); a->t = NULL; return 0; }
@@ -2154,6 +2158,9 @@ const char *extras_comentario_texto(int i) { return comentarioTexto(0, i); }
 int extras_comentario_curtidas(int i) {
   return (i >= 0 && i < nComent) ? coment[i].curtidas : 0;
 }
+long long extras_comentario_id(int i) {
+  return (i >= 0 && i < nComent) ? coment[i].id : 0;
+}
 
 // --- comentarios do EPISODIO --------------------------------------------------
 
@@ -3022,6 +3029,44 @@ void extras_shot_relacionados_ids(const char *const *titulo, const char *const *
       snprintf(rel[i].imdb, sizeof rel[i].imdb, "tt%07d", 100 + i);
     snprintf(rel[i].poster, sizeof rel[i].poster, "%s", poster[i]);
   }
+}
+#endif
+
+#ifdef NV_SHOT_HOOKS
+void extras_shot_filme(const char *id, const ExShotFilme *f) {
+  int i;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, idPedido)) {
+#define EXS_CP(dst, src) snprintf(dst, sizeof dst, "%s", (src) ? (src) : "")
+    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertPais, f->certPais);
+    EXS_CP(fichaLanc, f->lanc); EXS_CP(fichaIdiomaOrig, f->idiomaOrig); EXS_CP(fichaFrase, f->frase);
+    EXS_CP(fichaRoteiro, f->roteiro); EXS_CP(fichaMusica, f->musica);
+    EXS_CP(colNome, f->colNome); EXS_CP(colCapa, f->colCapa); EXS_CP(colFundo, f->colFundo);
+    EXS_CP(colSinopse, f->colSinopse);
+    fichaOrcamento = f->orcamento; fichaBilheteria = f->bilheteria; fichaDur = f->dur;
+    colDoAutor = 0;
+    nCol = f->nCol < EX_COL_MAX ? f->nCol : EX_COL_MAX;
+    for (i = 0; i < nCol; i++) {
+      memset(&col[i], 0, sizeof col[i]);
+      EXS_CP(col[i].titulo, f->colTitulo[i]); EXS_CP(col[i].ano, f->colAno[i]);
+      EXS_CP(col[i].poster, f->colPoster[i]);
+      if (f->colSinopseParte) EXS_CP(col[i].sinopse, f->colSinopseParte[i]);
+      col[i].tmdb = f->colTmdb ? f->colTmdb[i] : 0;
+      col[i].nota = f->colNota ? f->colNota[i] : 0;
+      col[i].min = f->colMin ? f->colMin[i] : 0;
+    }
+    nEstudio = f->nEst < EX_EST_MAX ? f->nEst : EX_EST_MAX;
+    for (i = 0; i < nEstudio; i++) {
+      memset(&estudio[i], 0, sizeof estudio[i]);
+      EXS_CP(estudio[i].nome, f->estNome[i]);
+      if (f->estLogo) EXS_CP(estudio[i].logo, f->estLogo[i]);
+      estudio[i].tmdb = f->estTmdb ? f->estTmdb[i] : 0;
+    }
+#undef EXS_CP
+    for (i = 0; i < f->nNotas; i++)
+      if (f->notaFonte[i] >= 0 && f->notaFonte[i] < EX_NFONTES) notas[f->notaFonte[i]] = f->notaValor[i];
+  }
+  pthread_mutex_unlock(&trava);
 }
 #endif
 

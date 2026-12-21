@@ -243,3 +243,19 @@ int cbartes_buscando(void) {
   pthread_mutex_unlock(&trava);
   return b;
 }
+
+#ifdef NV_SHOT_HOOKS
+void cbartes_shot(const CatItem *item, const char *const *urls, int n) {
+  size_t i = 0;
+  char tt[32] = "";
+  if (!strncmp(item->imdb, "tt", 2))
+    while (item->imdb[i] && item->imdb[i] != ':' && i + 1 < sizeof tt) { tt[i] = item->imdb[i]; i++; }
+  tt[i] = 0;
+  pthread_mutex_lock(&trava);
+  snprintf(chaveAtual, sizeof chaveAtual, "%s|%ld", tt, item->tmdb);
+  geracao++; buscando = 0;
+  nUrl = n < CBARTES_MAX ? n : CBARTES_MAX;
+  for (int k = 0; k < nUrl; k++) snprintf(url[k], sizeof url[k], "%s", urls[k]);
+  pthread_mutex_unlock(&trava);
+}
+#endif

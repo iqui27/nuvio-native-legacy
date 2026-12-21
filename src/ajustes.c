@@ -3881,7 +3881,19 @@ static int perfilSeguro;
 static int saidaLimitada, saidaH;
 void ajustes_ui_saida(int w, int h) { saidaLimitada = w > 0 && h > 0 && (w < 3840 || h < 2160); saidaH = h; }
 int ajustes_ampliar_app(void) {
-  // Automatic keeps the existing panel check and GPU gate in gpun_ampliar_app.
+#ifdef NV_ANDROID
+  // On a 1080p graphics plane Auto need not allocate a 4K surface just to
+  // upscale 1080p (TCL G08: ~50 ms per presented frame). Explicit App wins.
+  if (valor[AJ_AMPLIAR_UI] == 2 && ajustes_1080p() && !layout_modo_mobile()) {
+    static int plano1080 = -1;
+    if (plano1080 < 0) {
+      const char *s = getenv("NUVIO_ANDROID_UI_1080");
+      plano1080 = s && !strcmp(s, "1");
+      printf("[gpu-nivel] android auto 1080p: plano1080=%d\n", plano1080);
+    }
+    if (plano1080) return 0;
+  }
+#endif
   return painel4k() && (valor[AJ_AMPLIAR_UI] == 1 || valor[AJ_AMPLIAR_UI] == 2) && !SEGURO;
 }
 // #205: a escolha so tem efeito com a resolucao em 1080p/720p (main.c
@@ -9885,9 +9897,13 @@ static const char *textoLeitura(int op) {
     static Uint32 measuredAt;
     static uint64_t measuredBytes;
     Uint32 now = SDL_GetTicks();
-    if (!measuredAt || now - measuredAt >= 1000) {
-      measuredBytes = nv_android_cache_size_all(); measuredAt = now;
-    }
+    int refresh = !measuredAt || now - measuredAt >= 1000;
+    if (refresh) measuredAt = now;
+#ifdef NV_ANDROID
+    if (!nv_android_cache_estimate(&measuredBytes, refresh)) return "…";
+#else
+    if (refresh) measuredBytes = nv_android_cache_size_all();
+#endif
     snprintf(buf, sizeof buf, "%.1f MB", measuredBytes / 1048576.0);
     idioma_decimal_texto(buf, ajustes_idioma());
     return buf;

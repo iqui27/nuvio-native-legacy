@@ -1886,8 +1886,13 @@ void sync_passo(unsigned agoraMs) {
     }
   }
   if (PRONTO_LER(estruturaCedo)) {
+    // A descoberta pode estar publicando o catalogo sob a mesma trava.
+    // Nao consumir o aviso nem finalizar o ciclo enquanto ela estiver ocupada:
+    // o proximo quadro revalida a geracao antes de tocar nos dados.
+    int posse = nv_perfil_sessao_tentar(sessaoDoCiclo);
+    if (posse < 0) return;
     __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
-    if (nv_perfil_sessao_travar(sessaoDoCiclo)) {
+    if (posse == 1) {
       if (perfilDoCicloAtual()) {
         if (aplicarEstruturaDaConta(0)) desc_remontar_fileiras();
         PRONTO_PUBLICAR(estruturaSessaoAplicada, sessaoDoCiclo);
