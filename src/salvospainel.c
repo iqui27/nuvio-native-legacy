@@ -1978,6 +1978,9 @@ static const char *abasArquivo(void) {
   snprintf(nome, sizeof nome, "salvos-abas-p%d.txt", p > 0 ? p : 1);
   return nome;
 }
+/* D1-01 (rodada 21): a abertura e na ULTIMA aba usada, nao na primeira da
+   faixa. Gravada na mesma folha das abas, por perfil; -1 = nunca usada. */
+static int abaUltima = -1;
 static void abasPadrao(void) {
   static const int PADRAO[SP_ABA_N] = {
     SP_ABA_SALVOS, SP_ABA_ATIVIDADE, SP_ABA_SOCIAL, SP_ABA_AVISOS, SP_ABA_AGENDA, SP_ABA_SENSE
@@ -1995,6 +1998,7 @@ static void abasCarregar(void) {
   if (p == abaPerfil) return;
   abaPerfil = p;
   abasPadrao();
+  abaUltima = -1;   /* D1-01: a ultima aba e do perfil, nunca atravessa troca */
   b = dados_ler(abasArquivo());
   if (!b) return;
   for (linha = b; linha && *linha; linha = prox) {
@@ -2002,6 +2006,10 @@ static void abasCarregar(void) {
     int id, on;
     prox = fim ? fim + 1 : NULL;
     if (fim) *fim = 0;
+    if (sscanf(linha, "ultima\t%d", &id) == 1) {
+      if (id >= 0 && id < SP_ABA_N) abaUltima = id;
+      continue;
+    }
     if (sscanf(linha, "aba\t%d\t%d", &id, &on) != 2) continue;
     if (id < 0 || id >= SP_ABA_N || visto[id]) continue;
     visto[id] = 1;
@@ -2021,6 +2029,8 @@ static void abasGravar(void) {
   int i;
   for (i = 0; i < SP_ABA_N; i++)
     k += (size_t)snprintf(b + k, sizeof b - k, "aba\t%d\t%d\n", abaOrdem[i], abaLiga[abaOrdem[i]] ? 1 : 0);
+  if (abaUltima >= 0)
+    k += (size_t)snprintf(b + k, sizeof b - k, "ultima\t%d\n", abaUltima);
   dados_gravar(abasArquivo(), b);
 }
 // Ligada: existe e a pessoa quer ver.
@@ -2445,6 +2455,8 @@ static void trocarAba(int nova) {
   trocaIniciar(posNaFaixa(nova) >= posNaFaixa(aba) ? 1 : -1);
   if (aba == SP_ABA_AVISOS) avisos_marcar_lidos();
   aba = nova;
+  /* D1-01: lembra a ultima aba usada; a proxima abertura volta nela. */
+  if (nova != abaUltima) { abaUltima = nova; abasGravar(); }
   foco = SP_FOCO_ABAS;
   scrollY = 0.0f; velY = 0.0f;
 #ifdef NV_TOUCH_UI
@@ -2914,10 +2926,13 @@ void spainel_abrir(void) {
   reconstruirAgenda();
   reconstruirSense();
   senseCompor(0);   /* D8: nova abertura escolhe a composicao */
-  // A PRIMEIRA ABA DA FAIXA DO PERFIL, nao sempre Salvos.
-  { int primeira = primeiraAba();
-    if (primeira != SP_ABA_SALVOS) {
-      trocarAba(primeira);
+  /* D1-01/D1-02 (rodada 21): a abertura e na ULTIMA aba usada; se ela foi
+     desligada ou esta indisponivel, cai na primeira ligada; sem nenhuma,
+     Salvos. A gravacao em trocarAba nao corre aqui porque a aba ja e a
+     lembrada — nao ha troca de verdade numa abertura. */
+  { int destino = (abaUltima >= 0 && abaLigada(abaUltima)) ? abaUltima : primeiraAba();
+    if (destino != SP_ABA_SALVOS) {
+      trocarAba(destino);
     }
     if (nVisiveis() == 0) foco = SP_FOCO_ABAS;
     else foco = 0;
