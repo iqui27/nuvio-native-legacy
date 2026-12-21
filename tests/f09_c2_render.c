@@ -532,9 +532,9 @@ static void testarB7KeyPin(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, con
   printf("B7 Key/PIN render OK (counter diffPixels=%d)\n", diffPixels);
 }
 
-static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
+static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir, int vidro) {
   valor[AJ_IDIOMA] = IDIOMA_EN + 1;
-  valor[AJ_VIDRO] = 0;
+  valor[AJ_VIDRO] = vidro;
   valor[AJ_TEMA] = 0;
   valor[AJ_ANIM] = 0;
 
@@ -575,7 +575,7 @@ static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
   assert((int)entrarBg[0] + entrarBg[1] + entrarBg[2] >
          (int)syncBg[0] + syncBg[1] + syncBg[2] + 150);
 
-  salvarPng(dir, "c2_b14_depois_diary_sync");
+  salvarPng(dir, vidro == 0 ? "c2_b14_depois_diary_sync" : "c2_b14_depois_diary_sync_solido");
   SDL_GL_SwapWindow(win);
   diarioui_fechar();
   printf("B14 Diary Sync render OK\n");
@@ -632,7 +632,8 @@ int main(void) {
   testarG01eB3(win, t0, t1, t2, outDir);
   testarIlhaG09I04I07(win, t0, t1, t2, outDir);
   testarB7KeyPin(win, t0, t1, t2, outDir);
-  testarB14DiarySync(win, t0, t1, t2, outDir);
+  for (int vidro = 0; vidro <= 1; vidro++)
+    testarB14DiarySync(win, t0, t1, t2, outDir, vidro);
 
   /* G02 + G12 + P0-1 (ponteiro hover nao zera gosto; clique/OK zera; camada isolada) */
   {
@@ -649,6 +650,7 @@ int main(void) {
       unsigned char c[3];
       px((int)(errBox.x + errBox.w * 0.5f), (int)(errBox.y + 12.0f), c);
       assert(c[0] + c[1] + c[2] > 0);
+      salvarPng(outDir, vidro == 0 ? "g02_erro_glass" : "g02_erro_solido");
       SDL_GL_SwapWindow(win);
 
       farolgostoui_abrir_zerar();
@@ -659,6 +661,8 @@ int main(void) {
         farolgostoui_atualizar(0.025f, gAgora);
         farolgostoui_desenhar(gAgora);
       }
+      assert(farolgostoui_modo() == 2 && farolgostoui_foco() == 1);
+      salvarPng(outDir, vidro == 0 ? "g12_redefinir_glass" : "g12_redefinir_solido");
       SDL_GL_SwapWindow(win);
       farolgostoui_fechar();
     }

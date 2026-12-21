@@ -563,8 +563,14 @@ static const char *tituloCena(void) {
   // Bloco de acao (feito/desfeito/sofa): a fala e a manchete da cena —
   // o cabecalho vira legenda ou some quando repete a fala.
   if (S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_ACAO &&
-      S.resp.fala[0])
+      S.resp.fala[0]) {
+    // B10: o resumo da lista ja aparece abaixo do titulo. Preserve a fala completa.
+    const SenseBloco *bl = &S.resp.blocos[0];
+    if (bl->acaoTipo == SENSE_AC_CRIAR_LISTA && bl->acaoExecutada && !bl->acaoDesfeita &&
+        !strcmp(bl->acaoResumo, S.resp.fala))
+      return i18n(FT_SENSE_OV_CONCLUIDO);
     return S.resp.fala;
+  }
   for (int i = 0; i < S.resp.nBlocos; i++) {
     const SenseBloco *bl = &S.resp.blocos[i];
     if (bl->cabecalho[0]) return bl->cabecalho;
@@ -4301,7 +4307,9 @@ void senseui_desenhar(Uint32 agora) {
   float stageH = S.stageH > 8.0f ? S.stageH : 220.0f;
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
   float sr = normR(40, stage.h);   /* X2: raio 40 */
-  gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
+  // B10: o modal de TV deixa passar o video. No Sense solido so a transicao varia a opacidade.
+  if (vidro) gfx_vidro_material(stage, sr, GFX_VIDRO_DENS_MODAL, a);
+  else corTok(stage, sr, NV_C_GLASS_SOLID, a);
   /* X1 (VdQGs, todas as cenas): degrade azul-marinho, #1B2637 no alto a
      direita -> #181A2C embaixo a esquerda -> #0C111C embaixo a direita. */
   { float pos[3] = { 0.0f, 0.55f, 1.0f };
@@ -4807,6 +4815,7 @@ void senseui_shot_hora(const char *hhmm) {
 void senseui_shot_inicial(const char *inicial) {
   copiarTxtUi(S.shotInicialFixa, sizeof S.shotInicialFixa, inicial);
 }
+const char *senseui_shot_titulo_cena(void) { return tituloCena(); }
 const char *senseui_shot_rotulo_focado(void) {
   return (S.nTargs > 0 && S.foco >= 0 && S.foco < S.nTargs) ? S.targs[S.foco].frase : "";
 }
