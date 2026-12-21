@@ -67,6 +67,7 @@ typedef struct {
 static ArqMem fsArqs[32];
 static int fsN;
 static int gPerfil = 1;
+static uint64_t gSessao = 1;
 static int gMenuTopo = 0;
 static int gReduzida = 1;
 static int gVidro = 0;
@@ -108,6 +109,8 @@ static void fsZerar(void) {
 }
 
 int perfis_ativo(void) { return gPerfil; }
+uint64_t perfis_sessao_geracao(void) { return gSessao; }
+int perfis_sessao_atual(uint64_t g) { return g == gSessao; }
 
 char *dados_ler(const char *nome) {
   int i;
@@ -1308,6 +1311,15 @@ static void testeEnviarNotaSalva(void) {
   int acoesIni[8];
   assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
   assert(acoesIni[0] == 0 && acoesIni[1] == 4 && acoesIni[2] == 5 && acoesIni[3] == 3);
+
+  // Reabrir o mesmo perfil invalida os destinos da folha da sessão anterior.
+  gSessao++;
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 2);
+  assert(acoesIni[0] == 0 && acoesIni[1] == 3);
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
+  assert(gSyncTrakt == tr && gSyncSimkl == si);
 
   // P2-2: Cancelar durante /users/settings em voo (estado == 1) e reabrir sem virar no-op.
   tecla(SDLK_DOWN);
