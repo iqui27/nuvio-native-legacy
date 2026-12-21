@@ -456,6 +456,15 @@ static float t10Alfa(int editorial) {
 // Foco animado por alvo (anim_mola k=25). 0 = apagado, 1 = aceso.
 static float focoValor(int id) { return S.focoA[id < 0 ? 0 : id >= DU_FOCO_N ? DU_FOCO_N - 1 : id]; }
 
+static int paginaCoberta(void) {
+  return S.folha != FOLHA_NADA || ilha_modal_aberto();
+}
+
+// A zona fica guardada para o retorno. As acoes sem mola tambem cedem o foco.
+static int focoNaZona(int zona) {
+  return S.zona == zona && !paginaCoberta();
+}
+
 static int focoIdDe(int zona, int idx) {
   if (zona == Z_MURAL) return idx >= 0 && idx < 8 ? idx : -1;
   if (zona == Z_FILTROS) return idx >= 0 && idx < DF_N ? DU_FOCO_FILTRO + idx : -1;
@@ -1084,7 +1093,7 @@ static void desenharCabecalho(float a, int ptr) {
 
   // Seletor de mes (diario:mes, xy=(284,108), h=48)
   idioma_mes_ano(ajustes_idioma(), i18n(MESES[S.mes - 1]), S.ano, per, sizeof per);
-  emMes = (S.zona == Z_CAB && (S.focoIdx == CAB_MES_ANT || S.focoIdx == CAB_MES_PROX));
+  emMes = (focoNaZona(Z_CAB) && (S.focoIdx == CAB_MES_ANT || S.focoIdx == CAB_MES_PROX));
   noLim = noMesAtual();
   {
     int pw = txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
@@ -1194,7 +1203,7 @@ static void desenharFiltros(float a, int ptr) {
     int nw = txt_largura_familia(papelMin(), num, txt_fonte_interface());
     float pw = 22.0f + (float)rw + 10.0f + (float)nw + 22.0f;
     GfxRect pr = { x, y, pw, 48.0f };
-    int em = (S.zona == Z_FILTROS && S.focoIdx == f);
+    int em = focoNaZona(Z_FILTROS) && S.focoIdx == f;
     int ativo = (S.filtro == f);
 
     float fv = focoValor(DU_FOCO_FILTRO + f);
@@ -1289,7 +1298,7 @@ static void desenharEditorial(float a, int ptr) {
     for (int i = 0; i < 3; i++) {
       float bw = largChip(rot[i], ico[i]);
       GfxRect br = { bx, DU_ACT_Y, bw, 56.0f };
-      int em = (S.zona == Z_ACOES && S.focoIdx == i);
+      int em = focoNaZona(Z_ACOES) && S.focoIdx == i;
       desenharChip(br, rot[i], ico[i], em, 0, a);
       if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrAcao, Z_ACOES, i);
       bx += bw + 12.0f;
@@ -1402,7 +1411,7 @@ static void desenharVazio(float a, int ptr) {
   if (btn) {
     float bw = modal21_botao_largura(btn, NULL);
     GfxRect br = { cx - bw * 0.5f, cy + 96.0f, bw, MODAL21_BOTAO_H };
-    int em = (S.zona == Z_MURAL);
+    int em = focoNaZona(Z_MURAL);
     modal21_botao(br, btn, NULL, em, MODAL21_BTN_NORMAL, a);
     if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrVazio, 0, 0);
   }
@@ -2404,7 +2413,7 @@ void diarioui_atualizar(float dt, Uint32 agora) {
   // a folha apaga o foco da origem no quadro do OK e o Back o acende no quadro dele.
   {
     // D-12: a Ilha assume o foco sem perder a posicao de retorno no Diario.
-    int coberto = S.folha != FOLHA_NADA || ilha_modal_aberto();
+    int coberto = paginaCoberta();
     int alvoId = coberto ? -1 : focoIdDe(S.zona, S.focoIdx);
     int voltou = S.cobertoAntes && !coberto;
     for (int i = 0; i < DU_FOCO_N; i++) {
@@ -2460,7 +2469,7 @@ void diarioui_entrada_pronta(void) { S.entrada = 1.0f; }
 
 void diarioui_desenhar(Uint32 agora) {
   float a = S.entrada > 0.0f ? S.entrada : 1.0f;
-  int ptrMain = S.aberto && S.folha == FOLHA_NADA && !ilha_modal_aberto() && a > 0.5f;
+  int ptrMain = S.aberto && !paginaCoberta() && a > 0.5f;
   (void)agora;
 
   corTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG, a);

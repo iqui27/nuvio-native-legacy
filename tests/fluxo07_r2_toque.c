@@ -7,6 +7,7 @@
 #include "layout.h"
 #include "login.h"
 #include "logoapp.h"
+#include "modal21.h"
 #include "perfilinfantil.h"
 #include "perfisedit.h"
 #include "perfis.h"
@@ -85,6 +86,23 @@ static const PonteiroAlvo *achar(void) {
   return desenharEAcharVoltar();
 }
 
+// Uma textura em cache pode ter vindo do PIN. Conferir no proprio quadro
+// se ha tracos claros no miolo do botao, longe da borda e do texto.
+static int iconeVisivel(int cx, int cy) {
+  enum { LADO = 24 };
+  unsigned char pixels[LADO * LADO][4];
+  int fundo = 255, claros = 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, shot.fbo);
+  glReadPixels(cx - LADO / 2, SHOT_H - cy - LADO / 2, LADO, LADO,
+               GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  assert(glGetError() == GL_NO_ERROR);
+  for (int i = 0; i < LADO * LADO; i++)
+    if (pixels[i][0] < fundo) fundo = pixels[i][0];
+  for (int i = 0; i < LADO * LADO; i++)
+    if (pixels[i][0] > fundo + 64) claros++;
+  return claros >= 16;
+}
+
 static const PonteiroAlvo *foto(const char *nome) {
   char caminho[1024];
   const PonteiroAlvo *voltar = NULL;
@@ -104,8 +122,13 @@ static const PonteiroAlvo *foto(const char *nome) {
   assert(completos == 2);
   char icone[4096];
   assert(realpath("deploy/app/art/icones/aj_arrow-left.png", icone) && tex_aspecto(icone) > 0);
-  if (!strcmp(nome, "pin-toque.png"))
+  assert(iconeVisivel((int)(voltar->x + MODAL21_BOTAO_PAD_X + MODAL21_BOTAO_ICONE / 2),
+                       (int)(voltar->y + voltar->h / 2)));
+  if (!strcmp(nome, "pin-toque.png")) {
     assert(realpath("deploy/app/art/icones/aj_delete.png", icone) && tex_aspecto(icone) > 0);
+    // Centro da tecla inferior direita do PIN em 1920 x 1080.
+    assert(iconeVisivel(1074, 930));
+  }
   assert(snprintf(caminho, sizeof caminho, "%s/%s", saida, nome) < (int)sizeof caminho);
   fluxo00_shot_png(shot, caminho);
   return voltar;

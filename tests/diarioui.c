@@ -76,7 +76,7 @@ static float gModalAlpha = 0.0f;
 static int gModalBtnChamadas = 0;
 static int gModalBtnDesabilitados = 0;
 static int gSyncFocado;
-static int gModalIlha, gFocosPintados;
+static int gModalIlha, gFocosPintados, gTintasFoco;
 static int gNuvemDefinirChamadas = 0;
 static float gEscalaTxt = 1.0f;
 static int gTraktAtivo = 1, gTraktAg = 0, gTraktRec = 0, gTraktMorta = 0;
@@ -265,7 +265,7 @@ const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
-int ajustes_tinta_foco(void) { return 20; }
+int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
@@ -424,7 +424,7 @@ void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   (void)r; (void)raioPx;
   if (a > 0.0f) gFocosPintados++;
 }
-void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
+void plrui_pilula_foco(GfxRect r, float a) { (void)r; if (a > 0.0f) gFocosPintados++; }
 void plrui_botao_repouso(GfxRect r, float a) { (void)r; (void)a; }
 float plrui_botao_largura(const char *rotulo, const char *icone) {
   return (float)txt_largura(TXT_G21B, rotulo) + (icone ? 82.0f : 56.0f);
@@ -437,7 +437,7 @@ float modal21_botao_largura(const char *rotulo, const char *icone) {
   return (float)txt_largura(TXT_G21B, rotulo) + (icone ? 82.0f : 56.0f);
 }
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone, int focado, int estilo, float a) {
-  (void)a;
+  if (focado && a > 0.0f) gFocosPintados++;
   if (!strcmp(rotulo, "Sincronizar agora")) gSyncFocado = focado;
   gModalBtnChamadas++;
   if (estilo == 2) gModalBtnDesabilitados++;
@@ -519,7 +519,7 @@ static void desenharQuadro(void) {
   gModalDesenhado = 0;
   gModalAlpha = 0.0f;
   gSyncFocado = 0;
-  gFocosPintados = 0;
+  gFocosPintados = gTintasFoco = 0;
   gCapturarAlvos = 1;
   diarioui_atualizar(0.016f, 100);
   diarioui_desenhar(100);
@@ -582,7 +582,26 @@ static void iniciarCenario(const char *dono) {
 
 // ------------------------------------------------------------------ testes
 
-// D-12: a Ilha e a unica dona do foco. Devolver o mesmo cartao ao fechar.
+// D-12: o modal da Ilha recebe o foco sem perder a origem na pagina.
+static void conferirFocoIlha(const char *chave) {
+  for (int red = 0; red <= 1; red++) {
+    gReduzida = red;
+    for (int i = 0; i < 24; i++) desenharQuadro();
+    assert(!strcmp(diarioui_foco_chave(), chave));
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    gModalIlha = 1;
+    desenharQuadro();
+    assert(gNAlvos == 0);
+    if (red) assert(!gFocosPintados && !gTintasFoco);
+    for (int i = 1; i < 24; i++) desenharQuadro();
+    assert(!gFocosPintados && !gTintasFoco && !gNAlvos);
+    gModalIlha = 0;
+    desenharQuadro();
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    assert(!strcmp(diarioui_foco_chave(), chave));
+  }
+}
+
 static void testeFocoIlha(void) {
   iniciarCenario("conta-ilha");
   addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0),
@@ -591,22 +610,25 @@ static void testeFocoIlha(void) {
              0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
   diarioui_abrir();
   tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:tt1001");
   assert(diarioui_teste_mural_sel() == 1);
-  for (int red = 0; red <= 1; red++) {
-    gReduzida = red;
-    for (int i = 0; i < 24; i++) desenharQuadro();
-    assert(gFocosPintados == 1 && gNAlvos > 0);
-    gModalIlha = 1;
-    desenharQuadro();
-    assert(gNAlvos == 0);
-    if (red) assert(gFocosPintados == 0);
-    for (int i = 1; i < 24; i++) desenharQuadro();
-    assert(gFocosPintados == 0 && gNAlvos == 0);
-    gModalIlha = 0;
-    desenharQuadro();
-    assert(gFocosPintados == 1 && gNAlvos > 0);
-    assert(diarioui_teste_mural_sel() == 1);
-  }
+  tecla(SDLK_RETURN);
+  conferirFocoIlha("diario:acao:nota");
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:acao:acoes");
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:acao:detalhes");
+  tecla(SDLK_UP);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  conferirFocoIlha("diario:filtro:series");
+  tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
+  conferirFocoIlha("diario:vazio:tudo");
+  diarioui_fechar();
+
+  diarioui_abrir_mes(2026, 9);
+  conferirFocoIlha("diario:vazio:mes-anterior");
   diarioui_fechar();
 }
 
