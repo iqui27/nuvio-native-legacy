@@ -2972,7 +2972,7 @@ static void desenhaGrade(float a) {
     else if (ativa && gradeIndice(gradeTipo) == i)
       gfx_anel(r, NV_R_CARD / r.h, 1.5f, 1.0f, 1.0f, 1.0f, 0.72f * a);
   }
-rodape:
+rodape: {
   const float yRod = y + h - 66.0f;   /* rodape: divisoria + S/M/L + More styles */
   corHomeCtx((GfxRect){x + pad, yRod - 10, w - 2 * pad, 1}, 0, NV_C_GLASS_DIVIDER, a);
   textoHomeCtx(TXT_M6_CAP, "Tamanho do cartão", x + pad, yRod + 14, 100, a);
@@ -3008,6 +3008,7 @@ rodape:
       txt_desenhar_alpha(tm, mais.x + 12, mais.y + 11, a); }
     if (salvoNaLista)
       gfx_icone((GfxRect){mais.x + largMais - 26, mais.y + 12, 15, 15}, "check", ar, ag, ab, a);
+  }
   }
 }
 
