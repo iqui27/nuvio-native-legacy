@@ -36,6 +36,7 @@ int  detail_cobre_ilha(void);
 int  detail_ok_tecla_armada(void);
 void detail_ok_cancelar(void);
 int  detail_pediu_social(void);   // sempre 0 desde #407 (CIMA no topo nao abre Salvos/Avisos; AZUL/CH+ abre)
+int  detail_pediu_contas(void);   // 1 uma vez: a resenha do Cinema B pediu o Trakt (Ajustes > Contas)
 int  detail_pediu_menu(void);   // 1 uma vez: ESQUERDA na borda pediu o menu lateral (a pagina NAO fecha; Voltar e quem sai)
 int  detail_pediu_relogio(void);      // CIMA no hero pediu a ilha do relogio, uma vez
 const char *detail_transicao(void);   // "sobe", "desce" ou "-" ([quadro])

@@ -231,4 +231,16 @@ int trakt_nota_vinculo(int perfil, char *out);
 int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 // Pure payload builder: title or series IMDb:season:episode; zero removes.
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota);
+// RESENHAS (Cinema B, CB-14b/CB-14c). Publicar manda um comentario PUBLICO em
+// POST /comments (o Trakt pede ao menos 5 palavras); curtir usa
+// POST/DELETE /comments/<id>/like. Nao bloqueiam: um pedido por vez, o
+// resultado em trakt_resenha_estado. 0 sem Trakt, sem IMDb ou com outro pedido
+// em curso. A nota da resenha vai a parte, por trakt_avaliar.
+#define TRAKT_RESENHA_MIN_PALAVRAS 5
+enum { TK_RESENHA_NADA = 0, TK_RESENHA_ENVIANDO, TK_RESENHA_OK, TK_RESENHA_FALHA };
+int trakt_resenha_palavras(const char *texto);
+int trakt_resenha_publicar(const char *imdb, const char *tipo, const char *texto, int spoiler);
+int trakt_resenha_curtir(long long comentario, int curtir);
+int trakt_resenha_estado(void);
+void trakt_resenha_estado_limpar(void);
 #endif

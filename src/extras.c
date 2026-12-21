@@ -201,6 +201,7 @@ typedef struct {
   char user[40], lingua[4], data[40];
   char *texto;
   int curtidas, nota, spoiler, respostas;
+  long long id;
 } ExComentario;
 static ExComentario coment[EX_COMENT_MAX];
 
@@ -214,6 +215,7 @@ static void comentarioPublicar(ExComentario *dst, ComentAchado *src) {
   snprintf(dst->lingua, sizeof dst->lingua, "%s", src->l);
   snprintf(dst->data, sizeof dst->data, "%s", src->data);
   dst->spoiler = src->spoiler; dst->respostas = src->respostas;
+  dst->id = src->id;
 }
 static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   char cru[8] = "";
@@ -231,6 +233,8 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   a->respostas = js_int(p, f, "replies", 0);
   a->c = js_int(p, f, "likes", 0);
   a->nota = js_int(p, f, "user_rating", 0);
+  { const char *v = js_valor_raiz_em(p, f, "id");
+    a->id = v && *v >= '0' && *v <= '9' ? strtoll(v, NULL, 10) : 0; }
   char lg[12] = ""; js_texto(p, f, "language", lg, sizeof lg);
   if (lg[0] && lg[1]) { a->l[0] = lg[0] | 32; a->l[1] = lg[1] | 32; }
   if (!a->t[0]) { free(a->t); a->t = NULL; return 0; }
@@ -2153,6 +2157,9 @@ static const char *comentarioTexto(int ep, int i) {
 const char *extras_comentario_texto(int i) { return comentarioTexto(0, i); }
 int extras_comentario_curtidas(int i) {
   return (i >= 0 && i < nComent) ? coment[i].curtidas : 0;
+}
+long long extras_comentario_id(int i) {
+  return (i >= 0 && i < nComent) ? coment[i].id : 0;
 }
 
 // --- comentarios do EPISODIO --------------------------------------------------

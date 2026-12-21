@@ -76,6 +76,8 @@ int  extras_n_comentarios(void);
 const char *extras_comentario_usuario(int i);
 const char *extras_comentario_texto(int i);
 int  extras_comentario_curtidas(int i);
+// Id do comentario no Trakt (0 quando nao veio): Util da leitura curte por ele.
+long long extras_comentario_id(int i);
 // Nota de QUEM COMENTOU (user_rating do Trakt), 0..10; 0 quando nao avaliou.
 // A referencia mostra "10/10  17 curtidas" no rodape do cartao.
 int  extras_comentario_nota(int i);

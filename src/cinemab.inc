@@ -2522,6 +2522,11 @@ static float cbTrocaT(float *t) { *t += cbDt; return *t; }
 // resenha abre o leitor da prancha 05 (com o spoiler escondido ali).
 static int   cbReFoco, cbReAcao, cbReDe = -1, cbReDir;
 static float cbReT = 10.0f, cbReX, cbReXV;
+enum { CB_RW_NADA = 0, CB_RW_LER, CB_RW_ESCREVER };
+static void cbRwAbrir(int qual);
+static void cbRwCurtir(int i);
+static int cbRwCurtidas(int i);
+static int cbVoltar(SDL_Keycode k, const SDL_Event *e);
 static int cbReTecla(SDL_Keycode k, int ok) {
   int n = extras_n_comentarios();
   if (n < 1) return 0;
@@ -2534,10 +2539,11 @@ static int cbReTecla(SDL_Keycode k, int ok) {
     cbReX = (float)d * 120.0f; cbReXV = 0.0f;
     return 1;
   }
-  if (ok == 2 && cbReAcao == 0) { comAbrirLeitor(0, cbReFoco); return 1; }
-  // Util e Escrever resenha escrevem na conta do Trakt: sem acao ate o dono
-  // decidir (CINEMA-B.md · divergencias).
-  if (ok == 2) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return 1; }
+  // Ler resenha abre a leitura do Cinema B (CB-14b); Util curte no Trakt;
+  // Escrever resenha abre CB-14c (decisao do dono em 20/12/2026).
+  if (ok == 2 && cbReAcao == 0) { cbRwAbrir(CB_RW_LER); return 1; }
+  if (ok == 2 && cbReAcao == 1) { cbRwCurtir(cbReFoco); return 1; }
+  if (ok == 2) { cbRwAbrir(CB_RW_ESCREVER); return 1; }
   return ok ? 1 : 0;
 }
 static void cbReMeta(int i, int n, float y, float a) {
@@ -2625,7 +2631,7 @@ static void cbResenhas(float a) {
     cbReNota(i, dy, a * meta); }
   // Acoes: Util troca a contagem junto com a autora.
   { float x = 120.0f;
-    snprintf(util, sizeof util, i18n("Útil   ·   %d"), extras_comentario_curtidas(i));
+    snprintf(util, sizeof util, i18n("Útil   ·   %d"), cbRwCurtidas(i));
     x += cbAcao(x, 768.0f, "aj_book-open", i18n("Ler resenha"), cbReAcao == 0, 1.0f, a) + 16.0f;
     { float w = cbAcaoW(util);
       cbCapsula((GfxRect){ x, 768.0f, w, 64.0f }, cbReAcao == 1 ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
@@ -2633,6 +2639,404 @@ static void cbResenhas(float a) {
       cbTexto(TXT_CB_24B, util, NV_C_GLASS_FG, x + 62.0f, 783.0f, a * meta);
       x += w + 16.0f; }
     cbAcao(x, 768.0f, "aj_pencil", i18n("Escrever resenha"), cbReAcao == 2, 1.0f, a); }
+}
+
+// ---- Resenhas · leitura (CB-14b A8Tl2, CF-17b R9cy40) e escrever (CB-14c
+// ogBNu, CF-17c n5m1P) --------------------------------------------------------
+// Camadas sobre a secao, com a arte dela e o veu de leitura. A leitura troca o
+// leitor generico (sinopse_comentario) pela linguagem do Cinema B: autoria e
+// nota a esquerda, o texto rolando a direita, Util e a proxima embaixo. ↑ ↓
+// rolam uma linha por toque, ← → trocam de resenha, OK marca util (Trakt:
+// /comments/<id>/like). Escrever publica um comentario publico no Trakt
+// (minimo de 5 palavras) pelo celular (QR) ou pelo teclado da TV; a nota e
+// opcional e vai para as avaliacoes (trakt_avaliar). Pedido do dono em
+// 20/12/2026. Abrir: o veu escurece por $motion-veil-k e a pagina sobe
+// $motion-enter-dy em anim_mola2.
+#include "teclado.h"
+#include "celular.h"
+#include "celbotao.h"
+enum { CB_RW_Z_NOTA = 0, CB_RW_Z_SPOILER, CB_RW_Z_ACOES };
+#define CB_RW_LH 38.0f            // 24/400 em 1060: 76 para duas linhas
+#define CB_RW_TOPO 150.0f
+#define CB_RW_ALTURA 740.0f
+static int   cbRw, cbRwSaindo;    // camada aberta; a que esta saindo
+static float cbRwE, cbRwEV;       // entrada 0..1
+static float cbRwRol, cbRwRolV, cbRwRolAlvo, cbRwAltTexto;
+static int   cbRwRevela;          // spoiler revelado nesta resenha
+static unsigned char cbRwCurtiu[64];
+static int   cbRwZona, cbRwAcao, cbRwNota, cbRwSpoiler, cbRwTeclado, cbRwPublicando;
+static float cbRwCurtirSai;       // a nota cruza ao trocar de resenha
+static char  cbRwTexto[CEL_CORPO_MAX];
+static int   pediuContas;         // sem Trakt: abrir Ajustes › Contas (app.c)
+
+static int cbRwTraktOk(void) {
+  if (trakt_ativo()) return 1;
+  // Sem conta ligada, o botao leva ao pareamento antes (prancha CB-14c).
+  ilha_avisar("cb-resenha", ILHA_INFO, "aj_circle-alert",
+              i18n("Ligue o Trakt para escrever e marcar resenhas"), 3200, 0);
+  pediuContas = 1;
+  return 0;
+}
+static void cbRwCelular(void) {
+  if (celular_disponivel()) celular_abrir_digitar(i18n("Escrever resenha"));
+}
+static void cbRwAbrir(int qual) {
+  if (qual == CB_RW_ESCREVER && !cbRwTraktOk()) return;
+  cbRw = qual; cbRwSaindo = 0;
+  cbRwE = anim_politica_reduzida ? 1.0f : 0.0f; cbRwEV = 0.0f;
+  cbRwRol = cbRwRolV = cbRwRolAlvo = 0.0f; cbRwRevela = 0;
+  if (qual == CB_RW_ESCREVER) {
+    cbRwTexto[0] = 0; cbRwNota = 0; cbRwSpoiler = 0; cbRwPublicando = 0;
+    cbRwZona = CB_RW_Z_ACOES; cbRwAcao = 0;
+    trakt_resenha_estado_limpar();
+    cbRwCelular();
+  }
+}
+static void cbRwFechar(void) {
+  if (cbRw == CB_RW_ESCREVER) {
+    celular_fechar();
+    if (cbRwTeclado && teclado_aberto()) teclado_fechar_imediato();
+    cbRwTeclado = 0;
+    memset(cbRwTexto, 0, sizeof cbRwTexto);
+  }
+  cbRwSaindo = cbRw; cbRw = CB_RW_NADA;
+}
+static int cbRwAberta(void) { return cbRw != CB_RW_NADA; }
+static int cbRwCurtidas(int i) {
+  return extras_comentario_curtidas(i) + (i >= 0 && i < 64 && cbRwCurtiu[i] ? 1 : 0);
+}
+static void cbRwCurtir(int i) {
+  long long id = extras_comentario_id(i);
+  if (i < 0 || i >= 64 || id <= 0 || !cbRwTraktOk()) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  if (!trakt_resenha_curtir(id, !cbRwCurtiu[i])) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  cbRwCurtiu[i] = (unsigned char)!cbRwCurtiu[i];
+}
+static void cbRwTrocar(int d) {
+  int n = extras_n_comentarios();
+  if (cbReFoco + d < 0 || cbReFoco + d >= n) { anim_borda_bater(&cbBorda, d * (float)NV_MOTION_SHAKE_PX); return; }
+  cbReDe = cbReFoco; cbReFoco += d; cbReDir = d; cbReT = 0.0f;
+  cbReX = (float)d * 120.0f; cbReXV = 0.0f;
+  cbRwRol = cbRwRolV = cbRwRolAlvo = 0.0f; cbRwRevela = 0; cbRwCurtirSai = 1.0f;
+}
+static void cbRwPublicar(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!ci || trakt_resenha_palavras(cbRwTexto) < TRAKT_RESENHA_MIN_PALAVRAS || cbRwPublicando) {
+    anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return;
+  }
+  if (!cbRwTraktOk()) return;
+  if (!trakt_resenha_publicar(ci->imdb, ci->tipo, cbRwTexto, cbRwSpoiler)) {
+    ilha_avisar("cb-resenha", ILHA_ERRO, NULL, i18n("Não deu para publicar a resenha"), 3200, 0);
+    return;
+  }
+  if (cbRwNota > 0) trakt_avaliar(ci->imdb, ci->tipo, cbRwNota);
+  cbRwPublicando = 1;
+}
+// Cada quadro: teclado da TV, texto do celular e a resposta do Trakt.
+static void cbRwPasso(float dt) {
+  if (cbRw != CB_RW_ESCREVER) return;
+  if (cbRwTeclado) {
+    if (teclado_aberto()) teclado_atualizar(dt, SDL_GetTicks());
+    else {
+      if (teclado_resultado() == TECLADO_PRONTO) snprintf(cbRwTexto, sizeof cbRwTexto, "%s", teclado_texto());
+      cbRwTeclado = 0;
+    }
+  }
+  { char buf[CEL_CORPO_MAX];
+    if (celular_pegar(buf, sizeof buf)) {
+      snprintf(cbRwTexto, sizeof cbRwTexto, "%s", buf);
+      memset(buf, 0, sizeof buf);
+      cbRwCelular();   // o token e de uso unico: o QR segue valendo com outro
+    } }
+  if (cbRwPublicando) {
+    int st = trakt_resenha_estado();
+    if (st == TK_RESENHA_OK) {
+      cbRwPublicando = 0;
+      ilha_avisar("cb-resenha", ILHA_OK, "aj_circle-check", i18n("Resenha publicada no Trakt"), 3200, 0);
+      cbRwFechar();
+    } else if (st == TK_RESENHA_FALHA) {
+      cbRwPublicando = 0;
+      ilha_avisar("cb-resenha", ILHA_ERRO, NULL, i18n("Não deu para publicar a resenha"), 3200, 0);
+    }
+  }
+}
+// Devolve 1 quando a tecla foi da camada (ou do teclado da TV aberto por ela).
+static int cbRwEvento(const SDL_Event *e) {
+  SDL_Keycode k;
+  int ok;
+  if (cbRwTeclado && teclado_aberto()) { teclado_evento(e); return 1; }
+  if (!cbRwAberta() || !cbAtivo()) return 0;
+  if (e->type == SDL_KEYUP) return 1;
+  if (e->type != SDL_KEYDOWN) return 0;
+  k = e->key.keysym.sym;
+  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat;
+  if (cbVoltar(k, e)) { cbRwFechar(); return 1; }
+  if (cbRw == CB_RW_LER) {
+    int i = cbReFoco;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) cbRwTrocar(k == SDLK_RIGHT ? 1 : -1);
+    else if (k == SDLK_UP || k == SDLK_DOWN) {
+      float max = fmaxf(0.0f, cbRwAltTexto - CB_RW_ALTURA);
+      float alvo = cbRwRolAlvo + (k == SDLK_DOWN ? CB_RW_LH : -CB_RW_LH);
+      if (alvo < 0.0f || alvo > max + CB_RW_LH - 1.0f) anim_borda_bater(&cbBorda, 0.0f), cbBorda.alvo = 0.0f;
+      cbRwRolAlvo = anim_clamp(alvo, 0.0f, max);
+    } else if (ok) {
+      if (extras_comentario_spoiler(0, i) && !cbRwRevela) cbRwRevela = 1;
+      else cbRwCurtir(i);
+    }
+    return 1;
+  }
+  // Escrever: nota, spoiler e acoes de cima para baixo.
+  if (k == SDLK_UP && cbRwZona > CB_RW_Z_NOTA) { cbRwZona--; return 1; }
+  if (k == SDLK_DOWN && cbRwZona < CB_RW_Z_ACOES) { cbRwZona++; return 1; }
+  if (k == SDLK_UP || k == SDLK_DOWN) { anim_borda_bater(&cbBorda, 0.0f); cbBorda.alvo = 0.0f; return 1; }
+  if (cbRwZona == CB_RW_Z_NOTA) {
+    if (k == SDLK_LEFT) { if (cbRwNota > 1) cbRwNota--; else if (cbRwNota == 0) cbRwNota = 1; else anim_borda_bater(&cbBorda, -(float)NV_MOTION_SHAKE_PX); }
+    else if (k == SDLK_RIGHT) { if (cbRwNota < 10) cbRwNota = cbRwNota ? cbRwNota + 1 : 1; else anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); }
+    else if (ok && cbRwNota) cbRwNota = 0;   // OK na nota marcada a desmarca: a nota e opcional
+    return 1;
+  }
+  if (cbRwZona == CB_RW_Z_SPOILER) { if (ok) cbRwSpoiler = !cbRwSpoiler; return 1; }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_RIGHT ? 1 : -1;
+    if (cbRwAcao + d < 0 || cbRwAcao + d > 2) anim_borda_bater(&cbBorda, d * (float)NV_MOTION_SHAKE_PX);
+    else cbRwAcao += d;
+    return 1;
+  }
+  if (ok) {
+    if (cbRwAcao == 0) {
+      teclado_abrir_f06(i18n("Escrever resenha"), "Publica na sua conta do Trakt, em público. Mínimo de 5 palavras.",
+                        TECLADO_F06_CHARS_MAX, NULL, cbRwTexto);
+      teclado_aceitar_utf8(1);
+      cbRwTeclado = 1;
+    } else if (cbRwAcao == 1) cbRwPublicar();
+    else cbRwFechar();
+  }
+  return 1;
+}
+
+// Capsula de comando (22/600, icone 28, 26 a esquerda e 32 a direita).
+static float cbRwBotaoW(const char *ico, const char *rot, int setaDepois) {
+  return 26.0f + (ico ? 28.0f + (float)NV_SP_BUTTONS : 0.0f) + cbTextoLarg(TXT_CB_22B, rot) +
+         (setaDepois ? (float)NV_SP_BUTTONS + 28.0f : 0.0f) + 32.0f;
+}
+static float cbRwBotao(float x, float y, const char *ico, const char *rot, int seta, int foco, float op, float a) {
+  float w = cbRwBotaoW(ico, rot, seta), tx = x + 26.0f;
+  if (a <= 0.002f) return w;
+  if (foco) gfx_sombra_caixa((GfxRect){ x, y, w, 64.0f }, 32.0f, 0.0f, 6.0f, 22.0f, cbAlfa(0x0000004Au, a));
+  cbCapsula((GfxRect){ x, y, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a * op);
+  if (ico) { cbIcone(ico, tx, y + 18.0f, 28.0f, foco ? NV_C_ACCENT_INK : NV_C_GLASS_FG, a * op); tx += 28.0f + (float)NV_SP_BUTTONS; }
+  tx += cbTexto(TXT_CB_22B, rot, foco ? NV_C_ACCENT_INK : NV_C_GLASS_FG, tx, y + 19.0f, a * op);
+  if (seta) cbIcone("aj_chevron-right", tx + (float)NV_SP_BUTTONS, y + 18.0f, 28.0f, NV_C_GLASS_FG, a * op);
+  return w;
+}
+static float cbRwLinhaIcone(const char *ico, const char *txt, float y, float a) {
+  cbIcone(ico, 120.0f, y, 28.0f, NV_C_GLASS_FG_62, a);
+  cbTexto(TXT_CB_22M, txt, NV_C_GLASS_FG_88, 160.0f, y + 1.0f, a);
+  return 28.0f;
+}
+// Autoria, data, idioma, nota, util e respostas (coluna de 400 em x 120).
+static void cbRwAutoria(int i, float dy, float a) {
+  const char *quem = extras_comentario_usuario(i), *ling = extras_comentario_lingua(i);
+  char lin[128], ini[8] = "?";
+  float y = CB_RW_TOPO + dy;
+  int nota = extras_comentario_nota(i), resp = extras_comentario_respostas(0, i);
+  if (a <= 0.002f) return;
+  if (quem && quem[0]) { int n = 1; while (quem[n] && ((unsigned char)quem[n] & 0xC0) == 0x80) n++; snprintf(ini, sizeof ini, "%.*s", n, quem); }
+  if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] = (char)(ini[0] - 'a' + 'A');
+  gfx_cor((GfxRect){ 120.0f, y, 72.0f, 72.0f }, 0.5f, 0x3A / 255.0f, 0x3F / 255.0f, 0x47 / 255.0f, a);
+  cbTexto(TXT_CB_32B, ini, NV_C_GLASS_FG, 156.0f - cbTextoLarg(TXT_CB_32B, ini) * 0.5f, y + 17.0f, a);
+  { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24B, quem ? quem : "", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 310.0f);
+    txt_desenhar_alpha(l, 210.0f, y + 7.0f, a); }
+  cbTexto(TXT_CB_22M, i18n("Resenha no Trakt"), NV_C_GLASS_FG_62, 210.0f, y + 38.0f, a);
+  y += 72.0f + 20.0f + 8.0f;
+  desc_data_extenso(extras_comentario_data(0, i), lin, sizeof lin);
+  if (lin[0]) { cbRwLinhaIcone("aj_calendar", lin, y, a); y += 28.0f + 10.0f; }
+  if (ling && ling[0]) {
+    char nome[48];
+    snprintf(nome, sizeof nome, "%s", i18n(ling_nome(ling)));
+    if (nome[0] >= 'A' && nome[0] <= 'Z') nome[0] = (char)(nome[0] - 'A' + 'a');
+    snprintf(lin, sizeof lin, i18n("Em %s, no original"), nome);
+    cbRwLinhaIcone("aj_languages", lin, y, a); y += 28.0f + 10.0f;
+  }
+  y += 8.0f - 10.0f + 20.0f;
+  gfx_cor((GfxRect){ 120.0f, y, 400.0f, 1.0f }, 0, 1, 1, 1, 0x1F / 255.0f * a);
+  y += 1.0f + 20.0f;
+  if (nota > 0) {
+    char num[8];
+    float wn;
+    snprintf(num, sizeof num, "%d", nota);
+    wn = cbTexto(TXT_CB_112B, num, NV_C_GLASS_FG, 120.0f, y, a * (1.0f - cbRwCurtirSai));
+    cbTexto(TXT_CB_32S, "/10", NV_C_GLASS_FG_62, 120.0f + wn + 4.0f, y + 61.0f, a * (1.0f - cbRwCurtirSai));
+    y += 112.0f + 20.0f;
+    snprintf(lin, sizeof lin, i18n("nota de %s"), quem ? quem : "");
+    { TxtLinha l = txt_linha_corta_bruta(TXT_CB_22M, lin, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, 400.0f);
+      txt_desenhar_alpha(l, 120.0f, y, a * GFX_TOK_A(NV_C_GLASS_FG_62)); }
+    y += 27.0f + 20.0f;
+  }
+  y += 12.0f;
+  snprintf(lin, sizeof lin, i18n("%d acharam útil"), cbRwCurtidas(i));
+  cbRwLinhaIcone("aj_thumbs-up", lin, y, a); y += 28.0f + 10.0f;
+  if (resp > 0) {
+    snprintf(lin, sizeof lin, resp == 1 ? i18n("1 resposta") : i18n("%d respostas"), resp);
+    cbRwLinhaIcone("aj_message-circle", lin, y, a);
+  }
+}
+// O texto da resenha em paragrafos (20 entre eles); devolve a altura total.
+static float cbRwTextoDesenhar(int i, float x, float y, float a) {
+  const char *t = extras_comentario_texto(i), *p;
+  float y0 = y;
+  char par[1600];
+  if (!t) return 0.0f;
+  for (p = t; *p;) {
+    const char *f = strchr(p, '\n');
+    size_t n = f ? (size_t)(f - p) : strlen(p);
+    if (n >= sizeof par) n = sizeof par - 1;
+    memcpy(par, p, n); par[n] = 0;
+    { char *q = par; while (*q && (unsigned char)*q <= ' ') q++;
+      if (*q) {
+        float h = txt_bloco_bruto(TXT_CB_24R, q, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x, y, 1060.0f, CB_RW_LH,
+                                  a * GFX_TOK_A(NV_C_GLASS_FG_88), 400);
+        y += h + 20.0f;
+      } }
+    if (!f) break;
+    p = f + 1;
+  }
+  return y - y0 - 20.0f;
+}
+static void cbRwLeitura(float a, float dy) {
+  int n = extras_n_comentarios(), i = cbReFoco, nx = i + 1;
+  float max, xTroca = anim_politica_reduzida ? 0.0f : cbReX, aTxt = a;
+  char lin[96], prox[160];
+  if (n < 1 || i >= n) return;
+  // Rolagem: anim_mola, uma linha por toque (M-08, prancha CB-14b).
+  cbRwRol = anim_politica_reduzida ? cbRwRolAlvo : anim_mola2(&cbRwRolV, cbRwRol, cbRwRolAlvo, cbDt, NV_MOTION_GLIDE_W);
+  cbRwCurtirSai = anim_rampa(cbRwCurtirSai, 0.0f, cbDt, (float)NV_MOTION_EXIT_MS);
+  if (cbReT < 0.3f && !anim_politica_reduzida) aTxt = a * anim_clamp(cbReT / 0.3f, 0, 1);
+  cbRwAutoria(i, dy, a);
+  snprintf(lin, sizeof lin, i18n("Resenha %d de %d"), i + 1, n);
+  { GfxRecorteAnt cr = gfx_recorte_dentro(600.0f, CB_RW_TOPO + dy, 1100.0f, CB_RW_ALTURA);
+    float y = CB_RW_TOPO + dy - cbRwRol;
+    cbTexto(TXT_CB_22B, lin, NV_C_GLASS_FG_62, 620.0f + xTroca, y, aTxt);
+    if (extras_comentario_spoiler(0, i) && !cbRwRevela) {
+      txt_bloco_corta_bruto(TXT_CB_24R, i18n("Esta resenha conta partes da história. OK revela o texto."),
+                            GFX_TOK_BYTES(NV_C_GLASS_FG_62), 620.0f + xTroca, y + 47.0f, 1060.0f, CB_RW_LH, aTxt, 3);
+      cbRwAltTexto = 47.0f + CB_RW_LH;
+    } else cbRwAltTexto = 47.0f + cbRwTextoDesenhar(i, 620.0f + xTroca, y + 47.0f, aTxt);
+    gfx_recorte_voltar(cr); }
+  max = fmaxf(0.0f, cbRwAltTexto - CB_RW_ALTURA);
+  if (max > 0.0f) {
+    // Esmaecer do pe enquanto ha texto abaixo; trilho e posicao da rolagem.
+    float pos[2] = { 0, 1 };
+    unsigned cor[2] = { 0x08090B00u, cbAlfa(0x08090BFFu, a * anim_clamp((max - cbRwRol) / CB_RW_LH, 0, 1)) };
+    float hPos = CB_RW_ALTURA * CB_RW_ALTURA / cbRwAltTexto;
+    gfx_degrade((GfxRect){ 620.0f, 790.0f + dy, 1060.0f, 100.0f }, 0, 0, 2, pos, cor);
+    gfx_cor((GfxRect){ 1736.0f, CB_RW_TOPO + dy, 4.0f, CB_RW_ALTURA }, 2.0f, 1, 1, 1, 0x1F / 255.0f * a);
+    gfx_cor((GfxRect){ 1736.0f, CB_RW_TOPO + dy + (CB_RW_ALTURA - hPos) * cbRwRol / max, 4.0f, hPos }, 2.0f, 1, 1, 1, a);
+  }
+  // Comandos: Util em foco, a proxima resenha ao lado, as teclas a direita.
+  { float x = 120.0f, y = 940.0f + dy;
+    snprintf(lin, sizeof lin, i18n("Útil   ·   %d"), cbRwCurtidas(i));
+    x += cbRwBotao(x, y, "aj_thumbs-up", lin, 0, 1, 1.0f, a) + 16.0f;
+    if (nx < n) {
+      const char *q = extras_comentario_usuario(nx);
+      int nt = extras_comentario_nota(nx);
+      if (nt > 0) snprintf(prox, sizeof prox, i18n("Próxima   ·   %s   ·   %d/10"), q ? q : "", nt);
+      else snprintf(prox, sizeof prox, i18n("Próxima   ·   %s"), q ? q : "");
+      cbRwBotao(x, y, NULL, prox, 1, 0, 1.0f, a);
+    }
+    { const char *dica = i18n("↑ ↓ rola o texto   ·   ← → outra resenha   ·   Voltar fecha");
+      cbTexto(TXT_CB_22M, dica, NV_C_GLASS_FG_62, 1800.0f - cbTextoLarg(TXT_CB_22M, dica), y + 19.0f, a); } }
+}
+static void cbRwEscrita(float a, float dy) {
+  const CatItem *ci = cat_item(idx);
+  int pal = trakt_resenha_palavras(cbRwTexto), k, serie = ci && !strcmp(ci->tipo, "series");
+  char lin[160];
+  float x, y;
+  // Titulo.
+  snprintf(lin, sizeof lin, "%s   ·   %s", i18n("Resenhas"), ci ? tituloDe(idx) : "");
+  cbTexto(TXT_CB_22B, lin, NV_C_GLASS_FG_62, 120.0f, 140.0f + dy, a);
+  cbTexto(TXT_CB_52B, i18n("Escrever resenha"), NV_C_GLASS_FG, 120.0f, 175.0f + dy, a);
+  cbTexto(TXT_CB_22M, i18n("Publica na sua conta do Trakt, em público. Mínimo de 5 palavras."), NV_C_GLASS_FG_62, 120.0f, 246.0f + dy, a);
+  // No celular (painel 620 x 600, raio 28).
+  if (celular_disponivel()) {
+    GfxRect p = { 120.0f, 330.0f + dy, 620.0f, 600.0f };
+    const char *url = celular_url();
+    gfx_cor(p, 28.0f / 600.0f, 1, 1, 1, 0x0D / 255.0f * a);
+    gfx_anel(p, 28.0f / 600.0f, 1.0f, 1, 1, 1, 0x1A / 255.0f * a);
+    cbTexto(TXT_CB_24B, i18n("No celular"), NV_C_GLASS_FG, 160.0f, 370.0f + dy, a);
+    cbTexto(TXT_CB_22M, i18n("Mais rápido para texto longo"), NV_C_GLASS_FG_62, 160.0f, 423.0f + dy, a);
+    gfx_cor((GfxRect){ 160.0f, 474.0f + dy, 300.0f, 300.0f }, 16.0f / 300.0f, 1, 1, 1, a);
+    if (url && url[0]) celb_qr_desenhar_placa(url, 174.0f, 488.0f + dy, 272.0f, 0.0f, a);
+    cbTexto(TXT_CB_22M, i18n("1   Aponte a câmera"), NV_C_GLASS_FG_88, 488.0f, 568.0f + dy, a);
+    cbTexto(TXT_CB_22M, i18n("2   Escreva a resenha"), NV_C_GLASS_FG_88, 488.0f, 611.0f + dy, a);
+    cbTexto(TXT_CB_22M, i18n("3   Envie: aparece aqui"), NV_C_GLASS_FG_88, 488.0f, 654.0f + dy, a);
+    { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+      gfx_cor((GfxRect){ 160.0f, 806.0f + dy, 12.0f, 12.0f }, 0.5f, ar, ag, ab, a); }
+    cbTexto(TXT_CB_22M, url && url[0] ? i18n("Aguardando o celular…") : i18n("Sem rede para o celular"),
+            NV_C_GLASS_FG_62, 184.0f, 798.0f + dy, a);
+  }
+  // Ou na TV: o campo, a contagem, a nota, o spoiler e as acoes.
+  x = 800.0f; y = 330.0f + dy;
+  cbTexto(TXT_CB_24B, i18n("Ou na TV"), NV_C_GLASS_FG, x, y, a);
+  { GfxRect c = { x, 387.0f + dy, 1000.0f, 200.0f };
+    gfx_cor(c, 20.0f / 200.0f, 1, 1, 1, 0x0A / 255.0f * a);
+    gfx_anel(c, 20.0f / 200.0f, 1.5f, 1, 1, 1, 0x26 / 255.0f * a);
+    if (cbRwTexto[0]) txt_bloco_corta_bruto(TXT_CB_24R, cbRwTexto, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 28.0f, c.y + 28.0f,
+                                            944.0f, CB_RW_LH, a, 4);
+    else cbTexto(TXT_CB_24R, serie ? i18n("Escreva o que achou da série…") : i18n("Escreva o que achou do filme…"),
+                 0xFFFFFF66u, x + 28.0f, c.y + 28.0f, a); }
+  if (pal >= TRAKT_RESENHA_MIN_PALAVRAS) snprintf(lin, sizeof lin, pal == 1 ? i18n("1 palavra") : i18n("%d palavras"), pal);
+  else {
+    char pa[48];
+    snprintf(pa, sizeof pa, pal == 1 ? i18n("1 palavra") : i18n("%d palavras"), pal);
+    snprintf(lin, sizeof lin, i18n("%s   ·   faltam %d para publicar"), pa, TRAKT_RESENHA_MIN_PALAVRAS - pal);
+  }
+  cbTexto(TXT_CB_22M, lin, NV_C_GLASS_FG_62, x, 615.0f + dy, a);
+  cbTexto(TXT_CB_22B, i18n("Sua nota   ·   opcional"), NV_C_GLASS_FG_62, x, 670.0f + dy, a);
+  for (k = 1; k <= 10; k++) {
+    GfxRect b = { x + (float)(k - 1) * 74.0f, 711.0f + dy, 64.0f, 64.0f };
+    int marc = k == cbRwNota, foco = cbRwZona == CB_RW_Z_NOTA && (cbRwNota ? marc : k == 1);
+    char num[4];
+    snprintf(num, sizeof num, "%d", k);
+    if (foco) cbCapsula(b, NV_C_GLASS_SEG_ON, a);
+    else if (marc) gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+    else gfx_cor(b, 0.5f, 1, 1, 1, 0x0D / 255.0f * a);
+    if (marc && !foco) gfx_anel(b, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    cbTexto(marc || foco ? TXT_CB_22X : TXT_CB_22M, num, marc || foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_62,
+            b.x + (64.0f - cbTextoLarg(marc || foco ? TXT_CB_22X : TXT_CB_22M, num)) * 0.5f, b.y + 19.0f, a);
+  }
+  { GfxRect t = { x, 803.0f + dy, 64.0f, 36.0f };
+    float bx = cbRwSpoiler ? t.x + 32.0f : t.x + 4.0f;
+    if (cbRwZona == CB_RW_Z_SPOILER) gfx_anel_fora(t, 0.5f, 4.0f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    if (cbRwSpoiler) cbCapsula(t, NV_C_GLASS_SEG_ON, a);
+    else gfx_cor(t, 0.5f, 1, 1, 1, 0x26 / 255.0f * a);
+    gfx_cor((GfxRect){ bx, t.y + 4.0f, 28.0f, 28.0f }, 0.5f, 1, 1, 1, a);
+    cbTexto(TXT_CB_22M, i18n("Contém spoiler   ·   o texto fica borrado para quem não viu"), NV_C_GLASS_FG_88,
+            x + 80.0f, 808.0f + dy, a); }
+  { float bx = x, by = 868.0f + dy;
+    int pode = pal >= TRAKT_RESENHA_MIN_PALAVRAS && !cbRwPublicando, acoes = cbRwZona == CB_RW_Z_ACOES;
+    bx += cbRwBotao(bx, by, "aj_keyboard", i18n("Digitar na TV"), 0, acoes && cbRwAcao == 0, 1.0f, a) + 16.0f;
+    bx += cbRwBotao(bx, by, "aj_send", cbRwPublicando ? i18n("Publicando…") : i18n("Publicar"), 0,
+                    acoes && cbRwAcao == 1, pode || (acoes && cbRwAcao == 1) ? 1.0f : 0.45f, a) + 16.0f;
+    cbRwBotao(bx, by, "aj_x", i18n("Cancelar"), 0, acoes && cbRwAcao == 2, 1.0f, a); }
+}
+// Desenhada por cima da secao Resenhas (o fundo dela continua a arte).
+static void cbRwDesenhar(float a0) {
+  int qual = cbRw ? cbRw : cbRwSaindo;
+  float alvo = cbRw ? 1.0f : 0.0f, dy, a;
+  if (!qual) return;
+  if (anim_politica_reduzida) cbRwE = anim_rampa(cbRwE, alvo, cbDt, NV_MOTION_FADE_REDUCED_MS);
+  else cbRwE = anim_mola2(&cbRwEV, cbRwE, alvo, cbDt, NV_MOTION_GLIDE_W);
+  if (!cbRw && cbRwE < 0.01f) { cbRwE = 0.0f; cbRwSaindo = 0; return; }
+  a = a0 * anim_clamp(cbRwE, 0, 1);
+  dy = anim_politica_reduzida ? 0.0f : (1.0f - anim_clamp(cbRwE, 0, 1)) * (float)NV_MOTION_ENTER_DY;
+  if (qual == CB_RW_LER) {
+    static const CbDeg veu = { 3, { 0, .4f, 1 }, { 0x08090BB3u, 0x08090BE6u, 0x08090BF2u } };
+    cbDegrade(&veu, 1, a);
+    cbRwLeitura(a, dy);
+  } else {
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08 / 255.0f, 0x09 / 255.0f, 0x0B / 255.0f, 0xE6 / 255.0f * a);
+    cbRwEscrita(a, dy);
+  }
 }
 
 // ---- Citacoes (CB-15 swaSq; M-09 k2iiqL) ------------------------------------
@@ -3026,6 +3430,8 @@ static void cbDetalhes(float a, float t) {
 }
 
 static void cbZerarSecoes(void) {
+  if (cbRwAberta()) cbRwFechar();
+  cbRwSaindo = 0; cbRwE = 0.0f; memset(cbRwCurtiu, 0, sizeof cbRwCurtiu);
   cbEpCol = -1; cbEpTxtDe = -1; cbEpTxtSai = 0.0f;
   cbReaFoco = -1; memset(cbReaW, 0, sizeof cbReaW); memset(cbReaRot, 0, sizeof cbReaRot);
   cbElFoco = 0; cbElPos = cbElPosV = 0.0f; cbElDe = -1; cbElT = 10.0f;
@@ -3053,7 +3459,7 @@ static void cbConteudo(int s, float a, float t) {
     case CB_COL: cbColecao(a); break;
     case CB_TRAIL: cbTrailers(a); break;
     case CB_MUSICA: cbMusica(a); break;
-    case CB_RESEN: cbResenhas(a); break;
+    case CB_RESEN: cbResenhas(a * (1.0f - anim_clamp(cbRwE, 0, 1))); break;
     case CB_CIT: cbCitacoes(a); break;
     case CB_DET: cbDetalhes(a, t); break;
     default: break;
@@ -3135,12 +3541,16 @@ static void cbDesenhar(int s) {
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
     gfx_cascata(0, 0, 0, 1);
   }
+  // Leitura e escrita da resenha (CB-14b, CB-14c) por cima da secao.
+  if (s == CB_RESEN && cbSecao() == CB_RESEN) { cbRwPasso(dt); cbRwDesenhar(a); }
+  else if (cbRwAberta() || cbRwSaindo) { cbRwFechar(); cbRwSaindo = 0; cbRwE = 0.0f; }
   cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
   { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);
+    sai = fmaxf(sai, anim_clamp(cbRwE, 0, 1));
     cbLogo(a * (1.0f - sai));
     cbMenu(a * (1.0f - sai), dt); }
   // Colecao ou Elenco com o trilho Mais como este no pe (CF-12, CS-07): o trilho ja diz o que vem.
-  if (!cbRelHost(s)) cbDica(cbProximaNome(), a);
+  if (!cbRelHost(s)) cbDica(cbProximaNome(), a * (1.0f - anim_clamp(cbRwE, 0, 1)));
 }
 
 // ---- teclas -----------------------------------------------------------------

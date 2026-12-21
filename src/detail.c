@@ -4690,6 +4690,7 @@ static void detail_evento_(const SDL_Event *e) {
       vitrinePtrFoco = 0;
   }
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
+  if (cbRwEvento(e)) return;   // Cinema B: leitura e escrita da resenha (CB-14b, CB-14c)
   pediuRelogio = 0;
   int leitorAberto=sinopse_aberta();
   if (!leitorAberto || !sinopse_comentario_aberto()) comLeitor=-1;
@@ -12182,6 +12183,7 @@ static void detail_desenhar_(Uint32 agora) {
     cbDesenhar(secaoCb);
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta || colListaEntrada > .005f) { ponteiro_camada(); cbListaSaga(s); }   // CB-12 · CF-13
+    if (cbRwTeclado && teclado_aberto()) { ponteiro_camada(); teclado_desenhar(agora); }   // CB-14c
     if (episodios_menu_aberto()) ponteiro_camada();
     if (lowerList || lowerEnter>.005f) desenhaLowerList(s);
     if (studioBrowse && vertudo_aberta()) { ponteiro_camada(); vertudo_desenhar(agora); }
@@ -12469,6 +12471,7 @@ int detail_pediu_do_inicio(void)  { int v = pedDoInicio;   pedDoInicio = 0;   re
 // Uma vez por pedido: a pagina saiu por ESQUERDA e quer a barra lateral no
 // lugar. app.c le depois de detail_aberto() virar 0.
 int detail_pediu_menu(void) { int v = pediuMenu; pediuMenu = 0; return v; }
+int detail_pediu_contas(void) { int v = pediuContas; pediuContas = 0; return v; }
 // A barra lateral abriu/fechou por cima da pagina. O trailer no fundo NAO fecha
 // (fecharia e so voltaria do comeco, com a espera inteira): fica mudo enquanto
 // a barra esta aberta e recupera o som que tinha quando ela fecha.
