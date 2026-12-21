@@ -27,8 +27,9 @@ before(async () => {
   estado = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "juntos-"));
   dev = spawn(new URL("./node_modules/.bin/wrangler", import.meta.url).pathname,
     ["dev", "--port", String(PORTA), "--ip", "127.0.0.1", "--var", `SALA_SEGREDO:${SEGREDO}`,
-     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--persist-to", estado],
-    { cwd: new URL(".", import.meta.url).pathname, env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--inspector-port", "0", "--persist-to", estado],
+    { cwd: new URL(".", import.meta.url).pathname, env: { ...process.env, WRANGLER_SEND_METRICS: "false",
+        WRANGLER_LOG_PATH: join(estado, "wrangler.log"), WRANGLER_LOG: "error" },
       stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   dev.stdout.on("data", (d) => { log += d; devLog += d; });
@@ -65,7 +66,7 @@ class Par {
     this.ws.addEventListener("message", (e) => {
       const quando = Math.max(Date.now() + this.atrasoUm(), this.ultVolta);
       this.ultVolta = quando;
-      setTimeout(() => this.chegou(JSON.parse(e.data)), quando - Date.now());
+      setTimeout(() => this.chegou(JSON.parse(e.data)), Math.max(0, quando - Date.now()));
     });
     this.ws.addEventListener("close", (e) => { this.fechou = e.code; });
     await new Promise((ok, erro) => {
@@ -88,7 +89,7 @@ class Par {
     const quando = Math.max(Date.now() + this.atrasoUm(), this.ultIda);
     this.ultIda = quando;
     const txt = JSON.stringify(m);
-    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, quando - Date.now());
+    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, Math.max(0, quando - Date.now()));
   }
   esperar(f, ms = 8000) {
     const ja = this.caixa.find(f);
@@ -172,7 +173,7 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   // O t0 tem de estar no futuro para quem tem a pior rede tambem.
   assert.ok(r.sala.rel.t0 > Date.now() - 50, "t0 do play agendado ja passou");
   // O lobby agenda três segundos de contagem. Amostra depois do t0 da sala.
-  await dorme(Math.max(0, h.sala.rel.t0 - (h.agora() + h.offset)) + 650);
+  await dorme(Math.max(500, r.sala.rel.t0 - Date.now() + 700));
   const pos = [h, r, f].map((p) => p.posAlvo());
   const spread = (Math.max(...pos) - Math.min(...pos)) * 1000;
   // Erro do relogio <= rtt/2 da melhor amostra: com 150-300 ms de ida, ~150 ms.
@@ -211,8 +212,8 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
 
   // Celular de h: primeiro uso pelo bilhete, depois pela chave de sessao.
   // O QR leva so a sala e um codigo de 8 caracteres que a TV pede a sala.
-  h.mandar({ t: "celular", chat: 1 });
-  const cod = (await h.esperar((m) => m.t === "celular")).codigo;
+  h.mandar({ t: "celular", chat: 1, gen: 7 });
+  const cod = (await h.esperar((m) => m.t === "celular" && m.gen === 7)).codigo;
   assert.equal(await statusUpgrade(`s=${sala}&c=ZZZZ`), 401);
   const pag = await fetch(`${BASE}/j/${sala}${cod}`);
   assert.equal(pag.status, 200);
@@ -224,11 +225,15 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   const chat = await f.esperar((m) => m.t === "chat");
   assert.equal(chat.txt, "pipoca pronta");
   assert.equal(chat.de, "h");
+  const pareado = (m) => m.t === "membro" && m.id === "h" && m.cel === true;
+  await h.esperar((m) => pareado(m) && m.celOn === true);
+  h.limpar();
   c.fechar();
-  await dorme(200);
+  await h.esperar((m) => pareado(m) && m.celOn === false);
   const reuso = await new Par("cel-reuso", { atraso: [0, 0], jitter: 0 }).abrir(`s=${sala}&c=${cod}`);
   assert.equal(await reuso.esperarFechar(), 4401, "codigo do QR e de uso unico");
   const c2 = await new Par("cel2", { atraso: [0, 0], jitter: 0 }).abrir(`s=${sala}&k=${ses.k}`);
+  await h.esperar((m) => pareado(m) && m.celOn === true);
   const hist = await c2.esperar((m) => m.t === "historico");
   assert.equal(hist.itens[0].txt, "pipoca pronta");
 

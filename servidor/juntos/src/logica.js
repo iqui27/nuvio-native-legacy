@@ -75,7 +75,16 @@ export class SalaLogica {
 
   // ---- persistencia ------------------------------------------------------------
   serializar() { return this.s; }
-  restaurar(s) { this.s = s || null; }
+  restaurar(s) {
+    this.s = s || null;
+    // Salas anteriores guardavam a conexão em cel e o pareamento em celK.
+    for (const m of Object.values(s?.membros || {})) {
+      if (m.celOn === undefined) {
+        m.celOn = !!m.cel;
+        m.cel = m.celOn || !!m.celK;
+      }
+    }
+  }
   aberta() { return !!this.s && !this.s.fim; }
   encerrada() { return !!this.s && !!this.s.fim; }
 
@@ -115,7 +124,11 @@ export class SalaLogica {
     if (m.plat) o.plat = m.plat;
     if (m.fonte) o.fonte = m.fonte;
     if (m.alc) o.alc = true;
-    if (m.cel) o.cel = true;
+    if (m.cel) {
+      o.cel = true;
+      // Enviar false também limpa a presença nos clientes que mesclam atualizações.
+      o.celOn = !!m.celOn;
+    }
     return o;
   }
   snapshot() {
@@ -153,8 +166,9 @@ export class SalaLogica {
       const m = s.membros[id];
       if (!m) return { ok: false, codigo: 4403, motivo: "sem_tv", ...out };
       // Um celular por TV: o novo QR substitui o anterior.
-      if (m.cel) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
+      if (m.celOn) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
       m.cel = true;
+      m.celOn = true;
       m.chat = b.chat ? 1 : 0;
       m.celK = extras.chaveCelular || "";
       out.envios.push({ para: "cel:" + id, msg: { t: "sessao", k: m.celK, id, chat: m.chat } });
@@ -227,7 +241,7 @@ export class SalaLogica {
   novoMembro(b, t) {
     return { id: b.pessoa, nome: txt(b.nome, 40), av: txt(b.av, 512), ordem: ++this.s.ordem, on: true,
       st: "entrando", pct: 0, nivel: "", plat: "", fonte: "", rtt: 0, prep: 0, alc: false, alcAte: 0,
-      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, chat: 0, celK: "",
+      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, celOn: false, chat: 0, celK: "",
       inf: b.inf ? 1 : 0 };
   }
 
@@ -241,7 +255,8 @@ export class SalaLogica {
     const m = s.membros[cx.pessoa];
     if (!m) return out;
     if (cx.papel === "cel") {
-      m.cel = false;
+      m.celOn = false;
+      m.cel = !!m.celK;
       out.envios.push({ para: "*", msg: { t: "membro", ...this.membroPub(m) } });
       return out;
     }
@@ -359,7 +374,9 @@ export class SalaLogica {
         for (const [c, v] of Object.entries(s.celCod)) if (v.pessoa === eu.id || v.exp < t) delete s.celCod[c];
         const codigo = codigoCelular();
         s.celCod[codigo] = { pessoa: eu.id, chat: m.chat && !eu.inf ? 1 : 0, exp: t + LIMITES.celularMs };
-        out.envios.push({ para: "tv:" + eu.id, msg: { t: "celular", codigo, exp: t + LIMITES.celularMs } });
+        const resposta = { t: "celular", codigo, exp: t + LIMITES.celularMs };
+        if (Number.isInteger(m.gen) && m.gen > 0 && m.gen <= 0x7fffffff) resposta.gen = m.gen;
+        out.envios.push({ para: "tv:" + eu.id, msg: resposta });
         break;
       }
       case "pedir": {
