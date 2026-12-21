@@ -255,6 +255,21 @@ int main(void) {
   point_activate(GD_ID_FILTRO+1,0);
   CHECK(!strcmp(gv_grupo,GV_FAV), "G-16: clique sem hover aplica Favoritos");
   gv_filtrar("","grade");
+  gv_filtrar(GV_FAV,"cartoes");
+  point_activate(GD_ID_TODAS,0);
+  CHECK(gv_zone==9 && focus==GD_ID_CATEGORIA+1,"G-17: reabre na categoria ativa em Cartões");
+  point_activate(GD_ID_CATEGORIA,0);
+  CHECK(!gv_grupo[0] && gv_cartoes(),"G-17: Todos preserva Cartões");
+  gv_filtrar(GV_RECENT,"grade");
+  point_activate(GD_ID_TODAS,0);
+  CHECK(focus==GD_ID_CATEGORIA,"G-17: Recentes só existe na faixa, abre em Todos");
+  tap(SDLK_ESCAPE);
+  int pins_antes=gv_npins;gv_npins=0;
+  tap(SDLK_RIGHT);
+  CHECK(gv_zone==1 && gv_pin==0,"G-16: sem fixados, direita alcança biblioteca");
+  tap(SDLK_LEFT);
+  CHECK(gv_zone==8 && focus==GD_ID_TODAS,"G-16: sem fixados, esquerda retorna a Todas");
+  gv_npins=pins_antes;gv_filtrar("","grade");
   /* 2. T4 (Dock & Heroi): curva B(p), inversao em 65 ms, clipe linha 4 e modo reduzido. */
   gv_go("grade"); gv_zone = 0; gv_lin = 0; gv_top = 0; gv_side_open = 0;
   gd_doca_alta = 0; gd_doca_p = 0; f05_rampa_iniciar(&gd_doca_rampa, 0.0, 0, F05_DUR_MORF_MS);

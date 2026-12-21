@@ -3573,7 +3573,14 @@ static void gv_numero_confirmar(void){
 }
 static int gv_activate(void){
   if(!gv_overlay()&&!gv_sports()&&gv_total_n&&(gv_zone==8||gv_zone==9)){
-    if(focus==GD_ID_TODAS){gv_zone=9;focus=GD_ID_CATEGORIA;return 1;}
+    if(focus==GD_ID_TODAS){
+      /* A fonte pode ter mudado de ordem. Recentes só existe na faixa. */
+      gv_zone=9;focus=GD_ID_CATEGORIA;
+      for(int j=1;j<2+gv_cats;j++){
+        if(!strcmp(gv_grupo,gd_grupo_filtro(j==1?1:j+1))){focus+=j;break;}
+      }
+      return 1;
+    }
     int i=focus-(gv_zone==9?GD_ID_CATEGORIA:GD_ID_FILTRO);
     if(gv_zone==9&&i>=2)i++;
     if(i>=0&&i<3+gv_cats){
