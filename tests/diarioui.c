@@ -76,6 +76,7 @@ static float gModalAlpha = 0.0f;
 static int gModalBtnChamadas = 0;
 static int gModalBtnDesabilitados = 0;
 static int gSyncFocado;
+static int gModalIlha, gFocosPintados;
 static int gNuvemDefinirChamadas = 0;
 static float gEscalaTxt = 1.0f;
 static int gTraktAtivo = 1, gTraktAg = 0, gTraktRec = 0, gTraktMorta = 0;
@@ -251,6 +252,7 @@ int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, 
 // teste, que nao liga reacao.c; o stub cobre os dois sistemas.
 void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; gSyncReacao++; }
 
+int ilha_modal_aberto(void) { return gModalIlha; }
 void ilha_avisar(const char *chave, int tipo, const char *icone,
                  const char *texto, unsigned ms, int tecla) {
   (void)chave; (void)icone; (void)ms; (void)tecla;
@@ -418,7 +420,10 @@ void plrui_material(GfxRect r, float raioPx, int modal, float a) {
   (void)r; (void)raioPx; (void)modal; (void)a;
 }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
-void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
+void plrui_linha_foco(GfxRect r, float raioPx, float a) {
+  (void)r; (void)raioPx;
+  if (a > 0.0f) gFocosPintados++;
+}
 void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_botao_repouso(GfxRect r, float a) { (void)r; (void)a; }
 float plrui_botao_largura(const char *rotulo, const char *icone) {
@@ -514,6 +519,7 @@ static void desenharQuadro(void) {
   gModalDesenhado = 0;
   gModalAlpha = 0.0f;
   gSyncFocado = 0;
+  gFocosPintados = 0;
   gCapturarAlvos = 1;
   diarioui_atualizar(0.016f, 100);
   diarioui_desenhar(100);
@@ -575,6 +581,34 @@ static void iniciarCenario(const char *dono) {
 }
 
 // ------------------------------------------------------------------ testes
+
+// D-12: a Ilha e a unica dona do foco. Devolver o mesmo cartao ao fechar.
+static void testeFocoIlha(void) {
+  iniciarCenario("conta-ilha");
+  addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0),
+             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Primeiro");
+  addEntrada("tt1002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 2, 20, 0),
+             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
+  diarioui_abrir();
+  tecla(SDLK_RIGHT);
+  assert(diarioui_teste_mural_sel() == 1);
+  for (int red = 0; red <= 1; red++) {
+    gReduzida = red;
+    for (int i = 0; i < 24; i++) desenharQuadro();
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    gModalIlha = 1;
+    desenharQuadro();
+    assert(gNAlvos == 0);
+    if (red) assert(gFocosPintados == 0);
+    for (int i = 1; i < 24; i++) desenharQuadro();
+    assert(gFocosPintados == 0 && gNAlvos == 0);
+    gModalIlha = 0;
+    desenharQuadro();
+    assert(gFocosPintados == 1 && gNAlvos > 0);
+    assert(diarioui_teste_mural_sel() == 1);
+  }
+  diarioui_fechar();
+}
 
 static void testeFiltragemOrdenacaoPaginacao(void) {
   int i, ano = 0, mes = 0;
@@ -1417,6 +1451,7 @@ int main(void) {
     extern void diario_provedores_registrar(const DiarioProvedores *);
     cb.vinculo = cbUiVinculo; cb.aplicavel = cbUiAplicavel; cb.enviar = cbUiEnviar;
     diario_provedores_registrar(&cb); }
+  testeFocoIlha();
   testeFiltragemOrdenacaoPaginacao();
   testeNotaETags();
   testeFolhaAcoesESyncESinais();

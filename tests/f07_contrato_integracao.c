@@ -300,6 +300,7 @@ void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn
 void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned m, int k) {
   (void)c; (void)t; (void)i; (void)x; (void)m; (void)k;
 }
+int ilha_modal_aberto(void) { return 0; }
 void diarionuvem_status(DiarioNuvemStatus *s) { if (s) memset(s, 0, sizeof *s); }
 void diarionuvem_sincronizar_agora(void) {}
 void diarionuvem_definir(int a) { (void)a; }

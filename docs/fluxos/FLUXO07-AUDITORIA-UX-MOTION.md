@@ -74,7 +74,7 @@ A auditoria do PR #1297 usou o teste de host descrito acima. A rodada seguinte u
 ### Contratos verificados
 
 - **Diário** — D-10, D-11 e D-13 a D-15 usam uma folha de 760 × 466 em 1080p, com margem de 48 px. Em D-13 (`tcEm1`), o foco permanece em `sync:agora` durante o envio. OK e um toque pendente não repetem o envio nem desligam o Cofre. A seta para cima ainda seleciona o interruptor.
-- **Ilha** — em D-12 (`E2GrNp`), a TV exibe o aviso antes de abrir a pergunta. O teste abre o aviso visível, deixa a mola assentar por 800 ms e verifica o foco em Guardar.
+- **Ilha** — em D-12 (`E2GrNp`), a TV exibe o aviso antes de abrir a pergunta. Ao abrir o modal, o Diário apaga o contorno do cartão com a mesma curva de saída das folhas e suspende os alvos de toque da página. Com movimento reduzido, apaga o contorno no primeiro quadro. Ao fechar, o cartão de origem volta a receber o foco no mesmo quadro. O teste de captura abre o aviso visível, deixa a mola assentar por 800 ms e verifica o foco em Guardar. O teste do Diário confere o contorno, os alvos e a seleção preservada nas duas modalidades de movimento.
 - **Perfil** — o cache preserva cartazes de até `NV_ARTE_URL_MAX - 1` bytes. A escolha de perfil espera a confirmação da lista e respeita o PIN.
 - **Jornadas** — os lotes 1 e 2 usam a versão 2 da escala de texto com UI e texto a 100%. Em J-12 e J-17, o aviso termina a saída antes de armar o mesmo emblema em outro material.
 - **Travas** — S-05 usa a captura fixa de desfoque. A exceção para vidro ao vivo fica limitada à espera P-23 do player.

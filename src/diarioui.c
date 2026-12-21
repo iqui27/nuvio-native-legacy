@@ -182,7 +182,7 @@ typedef struct {
   int folhaAbrindo;
   float folhaAnim;    // 0..1 visual atual (= fT.v)
   F07Folha fT;        // T1: 320 ms expo abre / 180 ms (.4,0,1,1) fecha / 120 ms reduzido
-  int folhaAntes;     // folha ativa no quadro anterior (marco M do foco)
+  int cobertoAntes;   // folha ou modal da Ilha ativo no quadro anterior (marco M do foco)
 
   // Foco por alvo (mural 0..7, filtros 8..13, ritmo 14, cofre 15, mes 16): mola k=25.
   float focoA[DU_FOCO_N];
@@ -2198,6 +2198,7 @@ void diarioui_abrir_mes(int ano, int mes) {
   S.folhaAnim = 0.0f;
   memset(&S.fT, 0, sizeof S.fT);
   memset(S.focoA, 0, sizeof S.focoA);
+  S.cobertoAntes = 0;
   memset(&S.edDip, 0, sizeof S.edDip);
   memset(&S.pgDip, 0, sizeof S.pgDip);
   S.edVis = S.pagVis = 0;
@@ -2402,14 +2403,16 @@ void diarioui_atualizar(float dt, Uint32 agora) {
   // Foco por alvo: anim_mola k=25 (acende e apaga na mesma velocidade). Marco M:
   // a folha apaga o foco da origem no quadro do OK e o Back o acende no quadro dele.
   {
-    int alvoId = S.folha == FOLHA_NADA ? focoIdDe(S.zona, S.focoIdx) : -1;
-    int voltou = S.folhaAntes && S.folha == FOLHA_NADA;
+    // D-12: a Ilha assume o foco sem perder a posicao de retorno no Diario.
+    int coberto = S.folha != FOLHA_NADA || ilha_modal_aberto();
+    int alvoId = coberto ? -1 : focoIdDe(S.zona, S.focoIdx);
+    int voltou = S.cobertoAntes && !coberto;
     for (int i = 0; i < DU_FOCO_N; i++) {
       float alvo = i == alvoId ? 1.0f : 0.0f;
       if (voltou && alvo > 0.5f) S.focoA[i] = 1.0f;
       else S.focoA[i] = red ? alvo : anim_mola(S.focoA[i], alvo, dt, alvo > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
-    S.folhaAntes = S.folha != FOLHA_NADA;
+    S.cobertoAntes = coberto;
   }
 
   // Rolagem da folha Dias ativos: mola de 2a ordem (NV_MOLA2_SCROLL), nao degraus.
@@ -2457,7 +2460,7 @@ void diarioui_entrada_pronta(void) { S.entrada = 1.0f; }
 
 void diarioui_desenhar(Uint32 agora) {
   float a = S.entrada > 0.0f ? S.entrada : 1.0f;
-  int ptrMain = S.aberto && S.folha == FOLHA_NADA && a > 0.5f;
+  int ptrMain = S.aberto && S.folha == FOLHA_NADA && !ilha_modal_aberto() && a > 0.5f;
   (void)agora;
 
   corTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG, a);
