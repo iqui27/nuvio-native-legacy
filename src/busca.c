@@ -2434,12 +2434,10 @@ static void desenhaCampo(Uint32 agora) {
       if (buUmaColuna()) gfx_recorte(tx - 8.0f, c.y + 4.0f, fim - tx, c.h - 8.0f);
       const char *av = st_dono() == ST_BUSCA ? st_aviso() : "";
       float cursorX = nConsulta ? tx + 5.0f : tx - 5.0f;
+      static float campoRolagem;
       if (nConsulta && !av[0]) {
-        TxtLinha l = txt_linha_corta(estilo, consulta, BU_TX, maxW);
-        float lw = buUmaColuna() ? fminf((float)l.w, maxW) : (float)l.w;
+        TxtLinha l = txt_linha(estilo, consulta, BU_TX);
         char antes[BU_MAX_CONSULTA * 2];
-        txt_desenhar(l, tx, c.y + (c.h - l.h) * 0.5f);
-        cursorX = tx + lw + 5.0f;
         // Cursor no MEIO do texto (Esquerda/Direita no teclado do sistema, .tpk):
         // no vao entre as letras, nao por cima da seguinte.
         int meio = st_cursor_prefixo(ST_BUSCA, consulta, antes, sizeof antes);
@@ -2447,19 +2445,35 @@ static void desenhaCampo(Uint32 agora) {
           size_t b = busca_byte_cursor(consulta, cursorApp);
           memcpy(antes, consulta, b); antes[b] = 0; meio = 1;
         }
-        if (bidi_tem_arabe(consulta)) {
-          int cur = cursorApp >= 0 ? cursorApp : meio ? busca_codepoints(antes) : busca_codepoints(consulta), ok = 0;
-          float rx = campoCursorRtlX(estilo, tx, cur, &ok);
-          if (ok) cursorX = fmaxf(tx + 1.0f, fminf(rx, tx + lw + 1.0f));
-          else if (meio) {
-            TxtLinha p = txt_linha_corta(estilo, antes, BU_TX, maxW);
-            cursorX = tx + fminf((float)p.w, lw) + 1.0f;
+        int cur = cursorApp >= 0 ? cursorApp : meio ? busca_codepoints(antes) : busca_codepoints(consulta);
+        float pos = campoCursorPosicaoX(estilo, cur);
+        float largura = (float)l.w;
+        float margem = 6.0f;
+        if (largura <= maxW || pos <= 0.0f) campoRolagem = 0.0f;
+        else {
+          float maxRolagem = largura - maxW;
+          int total = busca_codepoints(consulta);
+          if (cur <= 0) campoRolagem = 0.0f;
+          else if (cur >= total) campoRolagem = maxRolagem;
+          else {
+            if (campoRolagem > 0.0f && pos < campoRolagem + margem) campoRolagem = pos - margem;
+            if (pos > campoRolagem + maxW - margem) campoRolagem = pos - (maxW - margem);
+            if (campoRolagem > maxRolagem) campoRolagem = maxRolagem;
+            if (campoRolagem < 0.0f) campoRolagem = 0.0f;
           }
-        } else if (meio) {
-          TxtLinha p = txt_linha_corta(estilo, antes, BU_TX, maxW);
-          cursorX = tx + fminf((float)p.w, lw) + 1.0f;
         }
+        if (largura > maxW) {
+          GfxRecorteAnt rec = gfx_recorte_dentro(tx - 1.0f, c.y + 4.0f, maxW + 4.0f, c.h - 8.0f);
+          txt_desenhar(l, tx - campoRolagem, c.y + (c.h - l.h) * 0.5f);
+          gfx_recorte_voltar(rec);
+        } else {
+          txt_desenhar(l, tx, c.y + (c.h - l.h) * 0.5f);
+        }
+        cursorX = tx + pos - campoRolagem;
+        if (cursorX < tx + 1.0f) cursorX = tx + 1.0f;
+        if (cursorX > tx + maxW + 1.0f) cursorX = tx + maxW + 1.0f;
       } else {
+        campoRolagem = 0.0f;
         const char *ph = vozBusca() ? i18n("Ouvindo…") : av[0] ? i18n(av) : "Títulos, pessoas";
         TxtLinha l = txt_linha_corta(estilo, ph, 255, av[0] && !vozBusca() ? 200 : 243,
                                      av[0] && !vozBusca() ? 140 : 239, 255, maxW);
