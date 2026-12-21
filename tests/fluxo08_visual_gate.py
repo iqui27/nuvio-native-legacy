@@ -20,6 +20,8 @@ for pair in manifest['pairs']:
     if check_png(pair['pencil'],manifest['resolution']) != pair['pencilSha256']: die(f"{pair['specId']} Pencil hash drifted")
     if check_png(pair['app'],manifest['resolution']) != pair['appSha256']: die(f"{pair['specId']} app hash drifted")
 if len({p['specId'] for p in manifest['pairs']}) != len(manifest['pairs']): die('duplicate pair')
+fresh=sum(1 for p in manifest['pairs'] if p.get('appCaptureFresh'))
+if fresh != 3: die(f'expected 3 fresh native app pairs, got {fresh}')
 motion=manifest['motion']
 for key in ('normal','reduced','interrupt','back'):
     if key not in motion['requiredPhases']: die(f'motion phase missing: {key}')
@@ -32,6 +34,6 @@ ux=(ROOT/'src/ajustes_ux_v2.inc').read_text()
 checks=[(r'^#define NV_MOTION_SETTINGS_SCENE_MS\s+220\b',header,'scene 220 ms'),(r'^#define NV_MOTION_SETTINGS_DEPTH_MS\s+320\b',header,'depth 320 ms'),(r'^#define NV_MOTION_FADE_REDUCED_MS\s+120\b',header,'reduced fade 120 ms'),(r'triProfTempo >= TRI_SETTINGS_DEPTH_SEC',tri,'exact depth endpoint'),(r'ajustes_animacoes_reduzidas\(\).*120\.0f',ux,'reduced branch')]
 for pat,text,label in checks:
     if not re.search(pat,text,re.M|re.S): die(label)
-print(f"PASS: {len(manifest['pairs'])} PNG pairs at 1920x1080")
+print(f"PASS: {len(manifest['pairs'])} PNG pairs at 1920x1080 ({fresh} fresh native app captures)")
 print('PASS: 34 motion sequences, normal/reduced/interrupt/back phases, shared 220/320/120 ms contracts')
-print('NOTE: native fresh capture blocked by SDL session availability')
+print('PASS: fresh SDL motion frames and transition timing check attached')

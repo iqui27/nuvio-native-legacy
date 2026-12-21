@@ -42,6 +42,4 @@ A captura na TV C9, Tizen, webOS, Android TV e Magic Remote depende das sessões
 
 ## Evidência executada no PR 1294
 
-`tests/fluxo08_visual_gate.sh` passa com quatro pares 1920×1080 e hashes estáveis. O gate também confirma 34 sequências de motion, fases normal, reduzida, interrupção e Back, além dos tokens 220 ms, 320 ms e fade reduzido de 120 ms.
-
-A captura SDL nativa fresca não rodou nesta sessão. `SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)` ficou sem sessão gráfica. Os quatro PNGs do lado app são baseline nativo anexado com proveniência explícita em `docs/fluxo08/paired-captures.json`. O veredito visual permanece `PAIR_BASELINE_ATTACHED_NATIVE_REFRESH_REQUIRED` até nova captura no host gráfico.
+`tests/fluxo08_visual_gate.sh` passa com quatro pares 1920×1080 e hashes estáveis. Três PNGs do lado app são capturas SDL nativas frescas em Cocoa/Metal. S-13 usa baseline nativo com proveniência explícita. O gate confirma 34 sequências de motion, frames intermediários, interrupção, Back e contratos 220/320/120 ms. O veredito fica `PARITY_BASELINE_PLUS_FRESH_ADJUSTES_NATIVE` até capturar S-13 pelo harness Sense e rodar a matriz de plataformas.

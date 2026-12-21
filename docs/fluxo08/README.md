@@ -71,7 +71,7 @@ Um estado só fica concluído quando possui
 
 - `docs/fluxo08/paired-captures.json` registra quatro pares `Pencil × app` em 1920×1080, hashes SHA-256 e proveniência.
 - `docs/fluxo08/evidence/pencil/` contém exports atuais do atlas para `N-01`, `I-01`, `I-03` e `S-13`.
-- `docs/fluxo08/evidence/app/` contém baseline nativo pareado para os mesmos estados.
+- `docs/fluxo08/evidence/app/` contém três capturas nativas frescas de Ajustes e um baseline nativo de Sense.
 - `tests/fluxo08_visual_gate.sh` valida dimensões, hashes, 34 sequências e os contratos 220/320/120 ms.
 
-O gate estrutural passa. Captura nativa fresca ficou bloqueada porque `SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)` não obteve sessão gráfica no processo Codex. O manifest marca isso como pendência, sem declarar paridade final aprovada.
+O gate passa. Três pares Ajustes e os frames de motion são capturas SDL nativas frescas em Cocoa/Metal. S-13 Sense mantém baseline nativo, pois exige harness separado. O manifest marca essa diferença de proveniência.
