@@ -594,6 +594,8 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 30, PESO_BOLD    },   // TXT_G30B
   { 30, PESO_MEDIUM  },   // TXT_G30M
   { NV_TXT_HERO_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) }, // TXT_G52B
+  { 21, PESO_BOLD    },   // TXT_G21BB: 700 da prancha; o corte real cai aqui
+  { 21, PESO_SEMI    },   // TXT_G21S: 600 da prancha com o SemiBold real
   // Registro do app (text.h, TXT_MONO* e TXT_LOG*), na mesma ordem do enum.
   { 18, PESO_MONO_R  },   // TXT_MONO18
   { 18, PESO_MONO_B  },   // TXT_MONO18B
