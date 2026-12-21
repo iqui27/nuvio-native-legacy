@@ -45,14 +45,6 @@ static inline uint64_t nv_avoffset_ler(NvAvOffset *s) {
 
 static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int fmt, int pcmSaida, int offload, int tunneling);
 
-// Deslocamento da linha do tempo dos quadros exibidos, em ms de midia: o
-// renderer desloca a posicao usada na liberacao por atraso*velocidade, entao
-// o quadro na tela quando a posicao crua e P corresponde a P + este desloco.
-// O relogio de legendas segue os quadros exibidos — mesma transformacao.
-static inline int nv_avoffset_desloco_midia(int atrasoMs, int velCentesimos) {
-  if (velCentesimos <= 0) velCentesimos = 100;
-  return (int)(((int64_t)atrasoMs * velCentesimos + (atrasoMs >= 0 ? 50 : -50)) / 100);
-}
 
 // Progresso reportado com o ajuste ativo: o dreno tardio de fim de stream
 // nunca deixa o progresso passar de uma duracao conhecida. Sem ajuste ou sem

@@ -651,6 +651,7 @@ static unsigned sessao;
 // Protected by travaRetomada and scoped to the current open generation.
 static jlong livePosMs, liveBufferFimMs;
 static int liveProgressoValido, liveBufferValido;
+static int sessaoAoVivo;   // a sessao atual e ao vivo (nativePos) — o clamp de progresso nao se aplica
 static int sampleBytes = -1, samplePeakBytes = -1;
 static unsigned liveSegmentoMs; // protected by travaRetomada; reset on each open
 static Uint32 liveRecuperandoAte; // protected by travaRetomada, with the open generation
@@ -966,19 +967,12 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativePos(JNIEnv *
   if (ativo && (unsigned)geracao == sessao) {
     /* Media3 TIME_UNSET is not a playback position. */
     int conhecida = ms > (jlong)(INT64_MIN + 1);
+    sessaoAoVivo = live != JNI_FALSE;
     posMs = posNativoMs = !conhecida || ms < 0 ? 0 : ms > INT_MAX ? INT_MAX : (int)ms;
     pthread_mutex_lock(&travaAmostra);
     posAmostraMs = posMs; posAmostraEm = nv_ticks64();
     pthread_mutex_unlock(&travaAmostra);
-    if (conhecida && !live) {
-      // O relogio da legenda segue os quadros exibidos: com o experimento de
-      // atraso ativo os quadros saem deslocados por atraso*velocidade na
-      // linha de midia — a mesma transformacao do renderer. Sem experimento
-      // o desloco e zero e o relogio fica bit a bit o de antes.
-      int desloco = nv_avoffset_desloco_midia(
-          nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling()), velPedida);
-      amostraGuardar(desloco ? posNativoMs + desloco : posNativoMs);   // the subtitle clock
-    }
+    if (conhecida && !live) amostraGuardar(posNativoMs);   // the subtitle clock
     liveProgressoValido = live && conhecida;
     livePosMs = conhecida ? ms : 0;
     liveBufferValido = liveProgressoValido && fimMs > (jlong)(INT64_MIN + 1) && fimMs >= ms;
@@ -1088,7 +1082,7 @@ static unsigned novaRetomada(int estado, int novoAtivo, int *estavaAtivo) {
   geracao = sessao; retomadaInicialEstado = estado; liveRecuperandoAte = 0; liveSegmentoMs = 0;
   liveRequestDesde = 0; liveRequestIniciado = 0;
   posMs = posNativoMs = 0;
-  livePosMs = liveBufferFimMs = 0; liveProgressoValido = liveBufferValido = 0;
+  livePosMs = liveBufferFimMs = 0; liveProgressoValido = liveBufferValido = 0; sessaoAoVivo = 0;
   sampleBytes = samplePeakBytes = -1;
   pthread_mutex_lock(&travaErro);
   reconErroPend = 0; reconErroCod = 0; reconErroVideo = 0;
@@ -1786,7 +1780,9 @@ double video_pos(void) {
   // O dreno tardio do experimento nao pode deixar o progresso passar de uma
   // duracao conhecida; sem ajuste o valor e o de sempre.
   int atraso = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
-  return nv_avoffset_progresso(posMs, durMs, atraso) / 1000.0;
+  // Ao vivo a posicao corre na janela e durMs pode vir positivo — o clamp e
+  // so de video sob demanda; ao vivo passa duracao zero (sem efeito).
+  return nv_avoffset_progresso(posMs, sessaoAoVivo ? 0 : durMs, atraso) / 1000.0;
 }
 double video_pos_amostra(Uint64 *t) {
   double p;
