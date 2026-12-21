@@ -40,6 +40,10 @@ elif [ "$NUVIO_CTR" = container ]; then
   TPK_IMAGE=nuvio-tpk-sdk-arm64
   TPK_DOCKERFILE=tools/tpk/Dockerfile.arm64
   TPK_EXEC=(qemu-arm -L /)
+elif [ "$NUVIO_CTR" = docker ] && [ "${NUVIO_TPK_PLATFORM:-}" = linux/arm/v7 ]; then
+  # Colima pode executar o SDK armel em ARMv7 mesmo sem o runtime ARMv5.
+  # Nunca aplicar uma plataforma amd64/arm64 do GCC 14 ao SDK armel.
+  TPK_PLATFORM=linux/arm/v7
 fi
 unset _tpk_use_gcc14
 

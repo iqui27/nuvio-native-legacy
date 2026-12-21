@@ -24,6 +24,11 @@ out=$(seleciona_env docker 0 x86_64)
 grep -qxF 'BUILD:--platform linux/arm/v5 -t nuvio-tpk-sdk -f tools/tpk/Dockerfile tools/tpk/' <<<"$out"
 grep -qxF 'SUFFIX=|OBJDUMP=objdump|READELF=readelf|EXEC=' <<<"$out"
 
+out=$(NUVIO_TPK_PLATFORM=linux/arm/v7 seleciona_env docker 0 arm64)
+grep -qxF 'BUILD:--platform linux/arm/v7 -t nuvio-tpk-sdk -f tools/tpk/Dockerfile tools/tpk/' <<<"$out"
+out=$(NUVIO_TPK_PLATFORM=linux/arm/v7 seleciona_env container 0 arm64)
+grep -qxF 'BUILD:--platform linux/arm64 -t nuvio-tpk-sdk-arm64 -f tools/tpk/Dockerfile.arm64 tools/tpk/' <<<"$out"
+
 out=$(seleciona_env container 0 arm64)
 grep -qxF 'BUILD:--platform linux/arm64 -t nuvio-tpk-sdk-arm64 -f tools/tpk/Dockerfile.arm64 tools/tpk/' <<<"$out"
 grep -qxF 'SUFFIX=|OBJDUMP=objdump|READELF=readelf|EXEC=qemu-arm' <<<"$out"
