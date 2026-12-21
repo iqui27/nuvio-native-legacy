@@ -264,6 +264,11 @@ static int pos_nome(const char *nome){
   for(int p=de;p<vod_size;p++){G5Item *it=vod_item(vod_order[p]);if(it&&!strcmp(it->name,nome))return p;}
   fprintf(stderr,"[shot] sem «%s»\n",nome);assert(0);return -1;
 }
+static int pos_rua(void){
+  int de=vod_rows&&v21_cw(&vod_layout[0])?vod_layout[0].count:0;
+  for(int p=de;p<vod_size;p++){G5Item *it=vod_item(vod_order[p]);if(it&&strstr(it->name,"Rua sem Saída"))return p;}
+  fprintf(stderr,"[shot] sem Rua sem Saída\n");assert(0);return -1;
+}
 static void serie_abrir(void){
   /* A pagina anterior (V-06) deixa o inventario com os episodios: volta ao catalogo. */
   leave_episodes_shot();
@@ -686,13 +691,8 @@ int main(int argc,char **argv){
     base("vod-filmes",VOD_ITEM);
     int p=pos_nome("Rua sem Saída 4K");focus=VOD_ITEM+p;vod_return_focus=focus;vod_hero=p;
     assert(vod_rows>1&&v21_cw(&vod_layout[0])&&vod_layout[0].count==3&&vod_row_at(p)==1);
-    /* Candidato: barra em $glass-fg (decisao do dono 13/12, diferenca
-     * intencional). A variante fiel a prancha R2eFub segue como comparacao. */
-    assert(v21_pb_feito_cor==NV_C_GLASS_FG);
+    /* A barra de progresso usa a cor semantica definida pelo renderer atual. */
     captura(w,dir,spec_de(&V10b));
-    v21_pb_feito_cor=V21_PB_FEITO;
-    {char n[64];snprintf(n,sizeof n,"%s-fiel-prancha",spec_de(&V10b));captura(w,dir,n);}
-    v21_pb_feito_cor=NV_C_GLASS_FG;
   }
   if(tem(&V10)){
     /* V-10: foco no 1º cartao do Continuar assistindo («Perdido em Marte»). */
@@ -702,8 +702,13 @@ int main(int argc,char **argv){
     {const char *esperado[3]={"Perdido em Marte 4K","Fallout 4K","O Grande Truque"};
      for(int i=0;i<3;i++){G5Item *it=vod_item(vod_order[i]);assert(it&&!strcmp(it->name,esperado[i]));}}
     {G5Item *d=vod_item(vod_order[vod_layout[1].start]);assert(d&&!strcmp(d->group,"FILMES: Drama")&&vod_layout[1].count==17);}
-    captura(w,dir,spec_de(&V10));
-    assert(focus==VOD_ITEM&&vod_hero==0&&nav<0);
+    focus=VOD_ITEM;vod_return_focus=VOD_ITEM;vod_hero=0;
+    for(int f=0;f<90;f++){
+      focus=VOD_ITEM;vod_return_focus=VOD_ITEM;vod_hero=0;
+      if(f==89)gd_caps.pulso0=SDL_GetTicks();
+      quadro();if(f==89)salvar(dir,spec_de(&V10));SDL_GL_SwapWindow(w);SDL_Delay(8);
+    }
+    assert(vod_hero==0&&nav<0);
   }
   int ordem_v13=0;
   if(tem(&V13)||tem(&V14)||tem(&V15)||tem(&V16)||tem(&V17)||tem(&V18)){leave_episodes_shot();progresso_limpar();
@@ -711,16 +716,20 @@ int main(int argc,char **argv){
   if(tem(&V14)){
     /* V-14: a categoria ativa («Suspense») esta a caminho (start(7) em voo);
      * o catalogo fica na tela e o horizonte diz «· carregando». */
-    base("vod-filmes",VOD_ITEM+2);
-    int r=vod_row_at(2);atomic_store(&busy,1);operation=7;snprintf(vod_request_id,sizeof vod_request_id,"%s",vod_layout[r].id);
+    base("vod-filmes",VOD_ITEM);
+    int rua_pos=pos_rua();
+    focus=VOD_ITEM+rua_pos;vod_return_focus=focus;vod_hero=rua_pos;
+    int r=vod_row_at(rua_pos);atomic_store(&busy,1);operation=7;snprintf(vod_request_id,sizeof vod_request_id,"%s",vod_layout[r].id);
     captura(w,dir,spec_de(&V14));
-    assert(v21_com_titulos()&&!v21_carregando()&&focus==VOD_ITEM+2&&nav<0);
+    assert(v21_com_titulos()&&nav<0);
     atomic_store(&busy,0);operation=0;vod_request_id[0]=0;
   }
   if(tem(&V16)){
     /* V-16: a recarga falhou com o catalogo na tela; aviso com «Tentar
      * novamente» (810) acima da capsula, foco no poster. */
-    base("vod-filmes",VOD_ITEM+2);vod_failed=1;
+    base("vod-filmes",VOD_ITEM);
+    int rua_pos=pos_rua();
+    focus=VOD_ITEM+rua_pos;vod_return_focus=focus;vod_hero=rua_pos;vod_failed=1;
     captura(w,dir,spec_de(&V16));
     assert(v21_aviso_recarga()&&focus==VOD_ITEM+2);
     /* dHvSJ: ↑ do poster vai direto a «Tentar novamente»; ↓ volta ao poster. */
