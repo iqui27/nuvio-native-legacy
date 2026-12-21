@@ -292,6 +292,8 @@ typedef enum {
   TXT_CB_32B,       // nota de cada fonte em Avaliacoes                   32/700
   TXT_CB_48B,       // frase do filme em Sobre (CF-04)                    48/700
   TXT_CB_52B,       // titulo do episodio em foco                         52/700
+  TXT_CB_52M,       // fala do filme em Citacoes, sem serifa (CF-18)      52/500
+  TXT_CB_52S,       // fala do filme em serifa (Newsreader 500, CF-18)    52/500
   TXT_CB_64B,       // unidade dos numeros grandes ("%", "h")             64/700
   TXT_CB_64M,       // fala em destaque em Citacoes (CB-15)               64/500
   TXT_CB_64S,       // a mesma fala em serifa (Newsreader 500, CB-15)       64/500
@@ -302,6 +304,7 @@ typedef enum {
   TXT_CB_32S,       // "/10" da nota na leitura da resenha (CB-14b)         32/600
   TXT_CB_18S,       // selo "Concluído" do episódio visto (CB-02)           18/600
   TXT_CB_14B,       // "VISTO" e "TÍTULOS" nas Conquistas (CF-11, CS-06)    14/700
+  TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a

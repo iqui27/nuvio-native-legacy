@@ -1239,7 +1239,7 @@ static void fcConquistas(const FdFicha *d, float a) {
         gfx_cor((GfxRect){ x + 8.0f, r.y + 142.0f, 88.0f, 4.0f }, 0.5f, 1, 1, 1, aa);
       } else if (fl.tipo[i] == 1) {
         float pos[2] = { 0.0f, 1.0f };
-        unsigned cor[2] = { 0x00000000u, 0x000000D9u };
+        unsigned cor[2] = { NV_C_FLOW00_TRANSPARENT, NV_C_BIBLIO_CONTACT };
         fcCartaz(c, r, "w342", aa);
         if (s->estado == FM_ANDA) {
           float v = c->tv && c->eps ? (float)s->epsVistos / (float)c->eps : (float)s->pct / 100.0f;

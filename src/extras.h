@@ -328,6 +328,18 @@ void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
 void extras_shot_relacionados_ids(const char *const *titulo, const char *const *ano,
                                   const char *const *poster, const char *const *imdb,
                                   int n);
+// Ficha de FILME sem rede (Cinema B CF-04/12/19): o que o corpo /movie/<id>
+// publicaria. Coleção, estúdios e créditos chegam pelos vetores; n = 0 limpa.
+typedef struct {
+  const char *paises, *cert, *certPais, *lanc, *idiomaOrig, *frase, *roteiro, *musica;
+  double orcamento, bilheteria; int dur;
+  const char *colNome, *colCapa, *colFundo, *colSinopse;
+  int nCol; const char *const *colTitulo, *const *colAno, *const *colPoster, *const *colSinopseParte;
+  const int *colNota, *colMin; const long *colTmdb;
+  int nEst; const char *const *estNome, *const *estLogo; const long *estTmdb;
+  int nNotas; const int *notaFonte, *notaValor;   // valor como o fio guarda (EX_*)
+} ExShotFilme;
+void extras_shot_filme(const char *id, const ExShotFilme *f);
 #endif
 
 

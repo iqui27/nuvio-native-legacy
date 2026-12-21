@@ -88,18 +88,22 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 // restante alinhado a direita, trilho 760x8 em 801 e a sinopse em 835 (3
 // linhas, entrelinha 35). Substitui a coluna de topo do Showcase (pWA1G).
 #define DHV_X         120.0f
-#define DHV_LOGO_Y    478.0f
+// CF-01 (Blade Runner 2049, sinopse em 3 linhas) e CB-01 (Ruptura, 2 linhas):
+// a coluna e ancorada na base. Com sinopse mais curta tudo desce 30 por linha
+// que falta (cbLinhasDesce). O logo cabe em 640 x 180 com a base 26 acima da
+// meta: o empilhado do Blade Runner sai 365 x 180, o largo de Ruptura 640 x 106.
+#define DHV_LOGO_BASE 552.0f
 #define DHV_LOGO_W    640.0f
-#define DHV_LOGO_H    106.0f
-#define DHV_META_Y    610.0f
-#define DHV_ACOES_Y   667.0f
-#define DHV_PROG_Y    757.0f
-#define DHV_TRILHO_Y  801.0f
+#define DHV_LOGO_H    180.0f
+#define DHV_META_Y    578.0f
+#define DHV_ACOES_Y   635.0f
+#define DHV_PROG_Y    725.0f
+#define DHV_TRILHO_Y  769.0f
 #define DHV_TRILHO_W  760.0f
 #define DHV_TRILHO_H  8.0f
-#define DHV_SIN_Y     835.0f
+#define DHV_SIN_Y     803.0f
 #define DHV_SIN_W     760.0f
-#define DHV_SIN_LEAD  35.0f
+#define DHV_SIN_LEAD  30.0f
 #define DHV_SIN_LINHAS 3
 #define DHV_PRIM_PAD  43.0f
 #define DHV_ETIQ_GAP  20.0f   // do ultimo circular ate a pilula do nome (CB-19)
@@ -115,17 +119,22 @@ static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
 // mola quando o andamento aparece ou some.
 #define DHV_SEM_PROG  (DHV_SIN_Y - DHV_PROG_Y)
 static float vitrineDesce = 0.0f;
-static float desce(void) { return vitrineAtiva ? vitrineDesce : 0.0f; }
-static float logoY(void) { return (vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y) + dy() + desce(); }
+// Linhas que faltam na sinopse (0..2) vezes o passo: o quadro mede antes de
+// desenhar (dethero_desenhar), e a coluna inteira desce junto.
+static float vitrineLinhas = 0.0f;
+static float desce(void) { return vitrineAtiva ? vitrineDesce + vitrineLinhas : 0.0f; }
+static float logoH(void);
+static float logoY(void) { return vitrineAtiva ? DHV_LOGO_BASE - logoH() + dy() + desce() : DH_LOGO_Y + dy(); }
 static float logoW(void) { return vitrineAtiva ? DHV_LOGO_W : DH_LOGO_W; }
 static float logoH(void) { return vitrineAtiva ? DHV_LOGO_H : DH_LOGO_H; }
+
 static float metaY(void) { return (vitrineAtiva ? DHV_META_Y : DH_META_Y) + dy() + desce(); }
-static float sinY(void) { return (vitrineAtiva ? DHV_SIN_Y : DH_SIN_Y) + dy(); }
+static float sinY(void) { return (vitrineAtiva ? DHV_SIN_Y + vitrineLinhas : DH_SIN_Y) + dy(); }
 static float sinW(void) { return vitrineAtiva ? DHV_SIN_W : DH_SIN_W; }
 static float sinLead(void) { return vitrineAtiva ? DHV_SIN_LEAD : DH_SIN_LEAD; }
 static float acoesY(void) { return (vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y) + dy() + desce(); }
-static float progY(void) { return (vitrineAtiva ? DHV_PROG_Y : DH_PROG_Y) + dy(); }
-static float trilhoY(void) { return (vitrineAtiva ? DHV_TRILHO_Y : DH_TRILHO_Y) + dy(); }
+static float progY(void) { return (vitrineAtiva ? DHV_PROG_Y + vitrineLinhas : DH_PROG_Y) + dy(); }
+static float trilhoY(void) { return (vitrineAtiva ? DHV_TRILHO_Y + vitrineLinhas : DH_TRILHO_Y) + dy(); }
 static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : DH_TRILHO_W; }
 static float trilhoH(void) { return vitrineAtiva ? DHV_TRILHO_H : DH_TRILHO_H; }
 static float vaoAcoes(void) { return vitrineAtiva ? (float)NV_SP_ITEMS : (float)NV_SP_BUTTONS; }
@@ -295,12 +304,74 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
 
 // ---------------------------------------------------------------- coluna
 
+// Quebra de `s` em linhas de DHV_SIN_W com TXT_CB_22R (a mesma regra do
+// txt_bloco: palavra inteira, quebra no espaco). Devolve quantas linhas o
+// texto inteiro pede.
+static int sinopseContar(const char *s) {
+  char linha[900];
+  int n = 0;
+  size_t ln = 0;
+  const char *p = s;
+  linha[0] = 0;
+  while (*p) {
+    const char *q = p;
+    char tenta[900];
+    size_t pal;
+    while (*q == ' ') q++;
+    pal = strcspn(q, " ");
+    if (!pal) break;
+    snprintf(tenta, sizeof tenta, "%s%s%.*s", linha, ln ? " " : "", (int)pal, q);
+    if (ln && (float)txt_largura(TXT_CB_22R, tenta) > DHV_SIN_W) {
+      n++;
+      snprintf(linha, sizeof linha, "%.*s", (int)pal, q);
+    } else snprintf(linha, sizeof linha, "%s", tenta);
+    ln = strlen(linha);
+    p = q + pal;
+  }
+  return ln ? n + 1 : n;
+}
+// CF-01: a sinopse do Hero para na ultima frase inteira que cabe nas 3
+// linhas («...o que resta da sociedade no caos.»), sem reticencias. So quando
+// nem a primeira frase cabe o bloco corta com «...». `linhas` = as que sobram.
+static void sinopseCurta(const char *s, char *dst, size_t cap, int *linhas) {
+  // Mede palavra por palavra: guarda o ultimo texto (o Hero pede todo quadro).
+  static char ultEnt[900], ultSai[900];
+  static int ultN = -1;
+  int n;
+  if (ultN >= 0 && !strcmp(s, ultEnt)) {
+    snprintf(dst, cap, "%s", ultSai);
+    if (linhas) *linhas = ultN;
+    return;
+  }
+  n = sinopseContar(s);
+  snprintf(dst, cap, "%s", s);
+  if (n > DHV_SIN_LINHAS) {
+    size_t fim = 0, i;
+    for (i = 0; s[i] && i + 1 < cap; i++) {
+      if ((s[i] == '.' || s[i] == '!' || s[i] == '?') && (s[i + 1] == ' ' || !s[i + 1])) {
+        char tenta[900];
+        snprintf(tenta, sizeof tenta, "%.*s", (int)(i + 1), s);
+        if (sinopseContar(tenta) <= DHV_SIN_LINHAS) fim = i + 1;
+        else break;
+      }
+    }
+    if (fim) { snprintf(dst, cap, "%.*s", (int)fim, s); n = sinopseContar(dst); }
+    else n = DHV_SIN_LINHAS;
+  }
+  n = n < 1 ? 1 : n > DHV_SIN_LINHAS ? DHV_SIN_LINHAS : n;
+  snprintf(ultEnt, sizeof ultEnt, "%s", s);
+  snprintf(ultSai, sizeof ultSai, "%s", dst);
+  ultN = n;
+  if (linhas) *linhas = n;
+}
+
 static void logo(const DetHeroDados *d, float a) {
   if (d->logo && d->logoAspecto > 0.0f) {
-    float w = logoW(), h = w / d->logoAspecto;
+    float w = logoW(), h = w / d->logoAspecto, y = logoY();
     if (h > logoH()) { h = logoH(); w = h * d->logoAspecto; }
+    if (vitrineAtiva) y += logoH() - h;
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ colX(), logoY(), w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
+    gfx_rect((GfxRect){ colX(), y, w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
              0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
     return;
   }
@@ -367,6 +438,13 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   float fimLinha;
   int i;
   if (!d) return;
+  vitrineLinhas = 0.0f;
+  if (d->vitrine && d->sinopse && d->sinopse[0]) {
+    char curta[900];
+    int n = 0;
+    sinopseCurta(d->sinopse, curta, sizeof curta, &n);
+    vitrineLinhas = (float)(DHV_SIN_LINHAS - n) * DHV_SIN_LEAD;
+  } else if (d->vitrine) vitrineLinhas = (float)DHV_SIN_LINHAS * DHV_SIN_LEAD;
   { static Uint32 tick;
     Uint32 ag = SDL_GetTicks();
     float alvo = (d->vitrine && !(d->progresso && d->progresso[0])) ? DHV_SEM_PROG : 0.0f;
@@ -457,9 +535,12 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
   }
-  if (vitrineAtiva && d->sinopse && d->sinopse[0])
-    txt_bloco_corta_bruto(TXT_CB_22R, d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
+  if (vitrineAtiva && d->sinopse && d->sinopse[0]) {
+    char curta[900];
+    sinopseCurta(d->sinopse, curta, sizeof curta, NULL);
+    txt_bloco_corta_bruto(TXT_CB_22R, curta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DHV_SIN_LINHAS);
+  }
   else if (d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);

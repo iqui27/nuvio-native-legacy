@@ -2123,7 +2123,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // custam nada: cada mudanca de alfa e uma rampa saturada entre duas paradas.
   "uniform vec4 uG4p, uG4c0, uG4c1, uG4c2, uG4c3;\n"
   "void main(){\n"
-  "  float t = uPar.x > 0.5 ? vUv.x : 1.0 - vUv.y;\n"
+  "  float t = uPar.x > 1.5 ? length(vec2(vUv.x / (uPar.x - 2.0), (vUv.y - uRaio) / uPar.y))\n"
+  "          : uPar.x > 0.5 ? vUv.x : 1.0 - vUv.y;\n"
   "  float v = uG4c3.z + dot(clamp((vUv.y-uG4p)*uG4c0,0.0,1.0),uG4c1);\n"
   "  float h = uG4c3.w + dot(clamp((t-uG4c2.xy)*uG4c2.zw,0.0,1.0),uG4c3.xy);\n"
   "  vec4 a = v > 0.0005 ? nv_dither(uCor.rgb,clamp(v,0.0,1.0)) : vec4(0.0);\n"
@@ -7396,7 +7397,7 @@ int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspA
 // cbAlfa em cada parada. Cores distintas ou mais trechos usam gfx_degrade.
 static int rampasCb(const GfxVeuCb *d, float a, int max, float *inicio, float *inv,
                     float *delta, float *base) {
-  if (d->n < 2 || d->n > 7 || d->p[0] != 0) return 0;
+  if (d->n < 2 || d->n > 8 || d->p[0] != 0) return 0;
   int n = 0, ultimo = 0;
   for (int i = 0; i < d->n; i++) {
     if ((d->c[i] >> 8) != (NV_C_BG_NEUTRAL >> 8)) return 0;
@@ -7418,6 +7419,13 @@ int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizonta
   memset(gfxG4p, 0, sizeof gfxG4p); memset(gfxG4c, 0, sizeof gfxG4c);
   if (!rampasCb(vertical, alfa, 4, gfxG4p, gfxG4c[0], gfxG4c[1], &gfxG4c[3][2]) ||
       !rampasCb(segundo, alfa, 2, gfxG4c[2], gfxG4c[2]+2, gfxG4c[3], &gfxG4c[3][3])) return 0;
+  // Radial: uPar = (2 + rx, ry), uRaio = cy (o corpo do GFX_VEUS_CB nao usa canto).
+  if (horizontal == GFX_VEU_RADIAL) {
+    if (segundo->rx <= 0.0f || segundo->ry <= 0.0f) return 0;
+    gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, GFX_VEUS_CB,
+             0, 2.0f + segundo->rx, segundo->ry, segundo->cy, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
+    return 1;
+  }
   gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, GFX_VEUS_CB,
            0, (float)horizontal, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
   return 1;

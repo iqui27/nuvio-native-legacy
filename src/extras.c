@@ -3032,6 +3032,44 @@ void extras_shot_relacionados_ids(const char *const *titulo, const char *const *
 }
 #endif
 
+#ifdef NV_SHOT_HOOKS
+void extras_shot_filme(const char *id, const ExShotFilme *f) {
+  int i;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, idPedido)) {
+#define EXS_CP(dst, src) snprintf(dst, sizeof dst, "%s", (src) ? (src) : "")
+    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertPais, f->certPais);
+    EXS_CP(fichaLanc, f->lanc); EXS_CP(fichaIdiomaOrig, f->idiomaOrig); EXS_CP(fichaFrase, f->frase);
+    EXS_CP(fichaRoteiro, f->roteiro); EXS_CP(fichaMusica, f->musica);
+    EXS_CP(colNome, f->colNome); EXS_CP(colCapa, f->colCapa); EXS_CP(colFundo, f->colFundo);
+    EXS_CP(colSinopse, f->colSinopse);
+    fichaOrcamento = f->orcamento; fichaBilheteria = f->bilheteria; fichaDur = f->dur;
+    colDoAutor = 0;
+    nCol = f->nCol < EX_COL_MAX ? f->nCol : EX_COL_MAX;
+    for (i = 0; i < nCol; i++) {
+      memset(&col[i], 0, sizeof col[i]);
+      EXS_CP(col[i].titulo, f->colTitulo[i]); EXS_CP(col[i].ano, f->colAno[i]);
+      EXS_CP(col[i].poster, f->colPoster[i]);
+      if (f->colSinopseParte) EXS_CP(col[i].sinopse, f->colSinopseParte[i]);
+      col[i].tmdb = f->colTmdb ? f->colTmdb[i] : 0;
+      col[i].nota = f->colNota ? f->colNota[i] : 0;
+      col[i].min = f->colMin ? f->colMin[i] : 0;
+    }
+    nEstudio = f->nEst < EX_EST_MAX ? f->nEst : EX_EST_MAX;
+    for (i = 0; i < nEstudio; i++) {
+      memset(&estudio[i], 0, sizeof estudio[i]);
+      EXS_CP(estudio[i].nome, f->estNome[i]);
+      if (f->estLogo) EXS_CP(estudio[i].logo, f->estLogo[i]);
+      estudio[i].tmdb = f->estTmdb ? f->estTmdb[i] : 0;
+    }
+#undef EXS_CP
+    for (i = 0; i < f->nNotas; i++)
+      if (f->notaFonte[i] >= 0 && f->notaFonte[i] < EX_NFONTES) notas[f->notaFonte[i]] = f->notaValor[i];
+  }
+  pthread_mutex_unlock(&trava);
+}
+#endif
+
 // --- RESUMO PARA O MENU DO CARTAZ ---------------------------------------------
 //
 // A extensao de informacoes do menu (ctxinfo.c) quer as notas de um titulo QUE

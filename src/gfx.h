@@ -725,7 +725,11 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
 // Cinema B: os mesmos alfas e recortes do caminho em camadas. Retorno 0
 // solicita o caminho original (por exemplo para HDR ou shader indisponivel).
 int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspAnt, float base);
-typedef struct { int n; float p[7]; unsigned c[7]; } GfxVeuCb;
+// `horizontal` do segundo veu: 0 = de baixo para cima, 1 = da esquerda,
+// GFX_VEU_RADIAL = eliptico com centro (0, cy) e semi-eixos rx/ry em fracao
+// da tela (o "R c=0,cy s=2rx x 2ry" do Pencil).
+typedef struct { int n; float p[8]; unsigned c[8]; float rx, ry, cy; } GfxVeuCb;
+#define GFX_VEU_RADIAL 2
 int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizontal, float alfa);
 int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alfaA,
                      GLuint texB, float aspB, float alfaB);
