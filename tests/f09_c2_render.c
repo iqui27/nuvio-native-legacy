@@ -625,14 +625,15 @@ static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
     diarioui_desenhar(gAgora);
   }
 
-  const float fw = 760.0f, fh = 520.0f;
+  // Geometria da folha D-10/D-13 do #1303 (desenharFolhaOverlay em diarioui.c).
+  const float fw = MODAL21_FOLHA_LISTA_W, fh = 466.0f;
   const float fx = (NV_TELA_W - fw) * 0.5f, fy = 190.0f;
-  const float bx0 = fx + 40.0f;
-  const float by = fy + fh - 92.0f;
+  const float bx0 = fx + MODAL21_FOLHA_MARGEM;
+  const float by = fy + fh - MODAL21_FOLHA_MARGEM - MODAL21_BOTAO_H;
   const float bw0 = modal21_botao_largura("Entrar", "aj_log-in");
   const float bw1 = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
   int xEntrar = (int)(bx0 + bw0 * 0.5f);
-  int xSync = (int)(bx0 + bw0 + 16.0f + bw1 * 0.5f);
+  int xSync = (int)(bx0 + bw0 + MODAL21_BOTAO_GAP + bw1 * 0.5f);
   int yBtn = (int)(by + 12.0f);
 
   unsigned char entrarBg[3], syncBg[3];
