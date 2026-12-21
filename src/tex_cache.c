@@ -163,6 +163,11 @@ typedef struct {
   // Quando tentar de novo (ticks) e quantas vezes ja falhou. Ver o enum Estado.
   Uint32 tentarEm;
   int    falhas;
+  // #676: relogio da cadeia (2+10+60 cumulativos desde a primeira falha).
+  // Avanca em TODA falha, real ou de bloqueio puro; nenhuma retentativa sai
+  // antes do slot que a numeracao de tentativas usaria.
+  Uint32 cadeiaProx;
+  int    cadeiaPasso;
   unsigned long ultimoQuadro;
   Uint32 ultimoPedido;
   // Marcos de fila para separar espera de rede/decode/upload do tempo de CPU.
@@ -2028,6 +2033,31 @@ __attribute__((unused)) static void negPor(const char *url, int segundos, int fi
 }
 int tex_negativas_poupadas(void) { return negAcertos; }
 
+// #676: consulta completa ao bloqueio — diz
+// se a entrada e fixa (404/410, 24 h) ou temporaria (timeout/corpo curto,
+// 30 s) e quanto falta para vencer. Thread-local: sem corrida por construcao.
+static int negConsultar(const char *url, int *fixa, long *restanteMs) {
+  unsigned long h = hashCaminho(url);
+  long agora = (long)time(NULL);
+  int i, r = 0;
+  pthread_once(&negCarregada, negCarregar);
+  pthread_mutex_lock(&negMtx);
+  for (i = 0; i < NV_NEG_N; i++)
+    if (negArte[i].h == h && negArte[i].ate > agora) {
+      r = 1;
+      negAcertos++;
+      if (fixa) *fixa = negArte[i].fixa;
+      if (restanteMs) *restanteMs = (negArte[i].ate - agora) * 1000L;
+      break;
+    }
+  pthread_mutex_unlock(&negMtx);
+  return r;
+}
+static __thread int  negHitLocal;     // 1 quando houve bloqueio local NESTE item
+static __thread int  negHitFixa;      // aderente: qualquer entrada fixa (404/410) no item
+static __thread long negHitRestante;  // ms ate o vencimento da entrada
+static __thread int  negRedeReal;     // 1 quando QUALQUER rede real aconteceu no item
+
 #ifndef __EMSCRIPTEN__
 // Redirect de still: so enderecos publicos conhecidos, sem I/O sob a trava.
 #define NV_ARTE_REDIRECT_MAX 64
@@ -2133,7 +2163,14 @@ static char *baixarImagemTamanho(const char *url, long *n, TexFetchTrace *trace,
   }
   // Ja se sabe que esta URL nao tem arte (ver negTem): falha na hora, sem
   // ocupar o fio — quem desenha cai na proxima fonte como num 404.
-  if (negTem(url)) return NULL;
+  { int fx = 0; long rest = 0;
+    if (negConsultar(url, &fx, &rest)) {
+      negHitLocal = 1;
+      if (fx) negHitFixa = 1;   // aderente no item: qualquer 404/410 impede o desconto
+      else if (rest > negHitRestante) negHitRestante = rest;
+      return NULL;
+    }
+    negRedeReal = 1; }  // passou do bloqueio: daqui para baixo e rede de verdade
   long tetoAnterior = rede_teto;
   rede_teto = (long)cachePerfil().corpoMb * 1048576;
   // 8 s e nao 25: isto e uma IMAGEM. Com 25 s, duas URLs mortas seguravam os
@@ -2486,6 +2523,7 @@ static int salvarPedidoMovido(const char *pedido, const char *url, int limite,
 
 static int baixarParaItem(int idx, const char *url, char *dst, size_t tam, int *foiRede,
                           TexFetchTrace *trace) {
+  negHitLocal = 0; negHitFixa = 0; negHitRestante = 0; negRedeReal = 0;
   TexFetchTrace localTrace = {0};
   if (!trace) trace = &localTrace;
   trace->urlTamanho[0] = 0;
@@ -2739,9 +2777,30 @@ static int threadRede(void *arg) {
       if (itens[idx].tex) { desistir(idx); SDL_UnlockMutex(mtx); continue; }
       itens[idx].estado = FALHOU;
       itens[idx].urgente = 0;
-      itens[idx].falhas++;
-      itens[idx].tentarEm = SDL_GetTicks() +
-          (itens[idx].falhas == 1 ? 2000 : (itens[idx].falhas == 2 ? 10000 : 60000));
+      {
+        // #676: o relogio da cadeia avanca nos passos da numeracao de
+        // tentativas (primeira espera 2 s, depois 10, depois 60 sempre) em
+        // TODA falha — real ou de bloqueio puro. Nenhuma retentativa sai antes
+        // do slot da cadeia; a do bloqueio pode sair mais tarde, no vencimento
+        // do bloqueio + margem.
+        Uint32 agoraF = SDL_GetTicks();
+        if (!itens[idx].cadeiaProx) itens[idx].cadeiaProx = agoraF + 2000;
+        else itens[idx].cadeiaProx += (itens[idx].cadeiaPasso < 2 ? 10000 : 60000);
+        itens[idx].cadeiaPasso++;
+        if (negHitLocal && !negHitFixa && !negRedeReal) {
+          // bloqueio temporario puro: nao consome tentativa; volta no maximo
+          // entre o slot da cadeia e o vencimento do bloqueio.
+          Uint32 snap = agoraF + (Uint32)negHitRestante + 250;
+          itens[idx].tentarEm = (int)(itens[idx].cadeiaProx - snap) > 0 ? itens[idx].cadeiaProx : snap;
+        } else {
+          itens[idx].falhas++;
+          {
+            Uint32 rec = agoraF +
+                (itens[idx].falhas == 1 ? 2000 : (itens[idx].falhas == 2 ? 10000 : 60000));
+            itens[idx].tentarEm = (int)(itens[idx].cadeiaProx - rec) > 0 ? itens[idx].cadeiaProx : rec;
+          }
+        }
+      }
       SDL_UnlockMutex(mtx);
       continue;
       }
@@ -4979,7 +5038,7 @@ static int publicarEnvio(int alvo, GLuint t, SDL_Surface *sup, int comMip, Uint3
   itens[alvo].mip = comMip;
   itens[alvo].estado = PRONTO;
   itens[alvo].urgente = 0;
-  itens[alvo].falhas = 0;
+  itens[alvo].falhas = 0; itens[alvo].cadeiaProx = 0; itens[alvo].cadeiaPasso = 0;
   bytesUsados += bytesTextura(&itens[alvo]);
   podar();
   SDL_UnlockMutex(mtx);
