@@ -5,6 +5,7 @@
 #include "layout.h"
 #include "tex_cache.h"
 #include "cachearte.h"
+#include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,8 +123,9 @@ void psestilos_atualizar(float dt, const PSCena *c, int modo) {
   int anda = !c->reduzida && !c->parado;
   if (anda) tempo += dt;
   if (c->reduzida) tempo = 0.0f;
-  graoDx = anda ? aleat() * 120.0f : 0.0f;
-  graoDy = anda ? aleat() * 68.0f : 0.0f;
+  // Seda do Fluxo00: deriva continua, <=15 px, sem salto entre quadros.
+  graoDx = anda ? sinf(tempo * 6.2831853f / 72.0f) * 15.0f : 0.0f;
+  graoDy = anda ? cosf(tempo * 6.2831853f / 96.0f) * 15.0f : 0.0f;
   if (modo == PS_FUNDO_FILMES) {
     // Foco mudou de pessoa (ou o mural chegou e a parede estava vazia): a
     // parede atual vira a anterior e sai num cross-fade.

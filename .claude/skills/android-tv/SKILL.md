@@ -42,9 +42,8 @@ bash tools/android.sh
 - **Cache das dependências** (`NUVIO_ANDROID_CACHE`, padrão
   `~/.cache/nuvio-android`): a libcurl/mbedTLS antiga lê `/dev/random` e trava
   a rede em Android com kernel antigo (#266 Shield, #332 Sony). O
-  `tools/android/deps.sh` da branch `agente/203-shield` corrige para
-  `/dev/urandom`. Antes de APK de release: rodar esse `deps.sh` (ele refaz a
-  libcurl) ou usar `NUVIO_ANDROID_CACHE=/Volumes/ExternalSSD/nv-203-shield-cache`.
+  `tools/android/deps.sh` atual já usa `/dev/urandom`; se o cache em
+  `NUVIO_ANDROID_CACHE` for antigo, apague-o para refazer a libcurl.
   Conferir com `strings libmain.so | grep -c urandom` ou o log `[rede] libcurl pronta`.
 
 ## Conferir o APK antes de publicar
