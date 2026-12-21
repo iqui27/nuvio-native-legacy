@@ -26,7 +26,7 @@ static void cartazColecao(GfxRect r, const char *po, float a);
 #define CB_MARGEM      120.0f
 #define CB_TRILHO_DIR    1856.0f  // borda direita do trilho de secoes
 #define CB_TRILHO_Y      116.0f   // topo, logo abaixo da Ilha
-#define CB_TRILHO_LIN    45.0f    // linha: rotulo 26/600 com 7 de respiro
+#define CB_TRILHO_LIN    41.0f    // linha: rotulo 22/600 (27) com 7 de respiro
 #define CB_TRILHO_MARCA  28.0f    // zona da marca; 16 de vao ate o rotulo
 #define CB_TRILHO_VAO    16.0f
 #define CB_TRILHO_SETA_H 30.0f
@@ -716,30 +716,54 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
   float pos[3] = { 0.0f, 0.62f, 1.0f };
   unsigned cor[3] = { cbAlfa(CB_S00, a), cbAlfa(CB_S65, a), cbAlfa(CB_S65, a) };
   int pct = cbEpPct(e), min = minutosDe(e->duracao);
-  const char *rot = pct > 0 ? i18n("Continuar") : cbEpVisto(e) ? i18n("Assistir de novo") : i18n("Assistir");
+  // CB-02 (20/12): episodio concluido ganha o veu na cor de destaque, o selo
+  // "Concluído", o check grande no canto, "Reassistir" e a barra cheia com
+  // "Visto" no lugar do tempo.
+  int fim = pct <= 0 && cbEpVisto(e);
+  const char *rot = pct > 0 ? i18n("Continuar") : fim ? i18n("Reassistir") : i18n("Assistir");
   GfxRect cap, faixa = { c.x, c.y + c.h * 0.5f, c.w, c.h * 0.5f };
-  float tx, ty = c.y + c.h - 68.0f;
+  float tx, ty = c.y + c.h - 68.0f, ar, ag, ab;
   char tempo[32] = "";
   if (a <= 0.002f) return;
+  ajustes_acento(&ar, &ag, &ab);
+  if (fim) {
+    float vp[2] = { 0.0f, 1.0f };
+    unsigned ac = ((unsigned)(ar * 255.0f + 0.5f) << 24) | ((unsigned)(ag * 255.0f + 0.5f) << 16) |
+                  ((unsigned)(ab * 255.0f + 0.5f) << 8) | 255u;
+    // A prancha (#2D7CA4 a 100% no pe) sai como uma tinta leve depois da faixa
+    // escura; a 100% aqui o cartao ficava chapado. 0,6 bate com o export.
+    unsigned vc[2] = { cbAlfa(ac, 0.0f), cbAlfa(ac, a * 0.6f) };
+    GfxRect veu = { c.x, c.y + c.h * 0.28f, c.w, c.h * 0.72f };
+    gfx_degrade(veu, (float)NV_R_CONTAINER, 0, 2, vp, vc);
+    gfx_icone((GfxRect){ c.x + c.w - 104.0f, c.y + 22.0f, 78.0f, 78.0f }, "aj_circle-check", ar, ag, ab, a * 0.85f);
+  }
   gfx_degrade(faixa, (float)NV_R_CONTAINER, 0, 3, pos, cor);
+  if (fim) {
+    const char *sr = i18n("Concluído");
+    GfxRect b = { c.x + 24.0f, c.y + 24.0f, 16.0f + 22.0f + 8.0f + cbTextoLarg(TXT_CB_18S, sr) + 19.0f, 44.0f };
+    gfx_cor(b, 0.5f, ar, ag, ab, a);
+    cbIcone("aj_circle-check", b.x + 16.0f, b.y + 11.0f, 22.0f, NV_C_GLASS_FG, a);
+    cbTexto(TXT_CB_18S, sr, NV_C_GLASS_FG, b.x + 46.0f, b.y + 11.0f, a);
+  }
   cap = (GfxRect){ c.x + 24.0f, c.y + c.h - 78.0f, 56.0f + cbTextoLarg(TXT_CB_22B, rot) + 26.0f, 52.0f };
   cbCapsulaVidro(cap, NV_C_GLASS_SEG_ON, a);
-  cbIcone("aj_play", cap.x + 18.0f, cap.y + 12.0f, 28.0f, NV_C_GLASS_FG, a);
+  cbIcone(fim ? "aj_rotate-ccw" : "aj_play", cap.x + 18.0f, cap.y + 12.0f, 28.0f, NV_C_GLASS_FG, a);
   cbTexto(TXT_CB_22B, rot, NV_C_GLASS_FG, cap.x + 56.0f, cap.y + 10.0f, a);
-  if (pct > 0 && min > 0) cbDuracao((min * (100 - pct) + 99) / 100, tempo, sizeof tempo);
+  if (fim) snprintf(tempo, sizeof tempo, "%s", i18n("Visto"));
+  else if (pct > 0 && min > 0) cbDuracao((min * (100 - pct) + 99) / 100, tempo, sizeof tempo);
   else if (min > 0) cbDuracao(min, tempo, sizeof tempo);
   if (!tempo[0]) return;
   tx = c.x + c.w - 23.0f - cbTextoLarg(TXT_CB_22M, tempo);
   cbTexto(TXT_CB_22M, tempo, NV_C_GLASS_FG_88, tx, ty, a);
-  cbIcone("aj_clock", tx - 36.0f, ty + 2.0f, 28.0f, NV_C_GLASS_FG_88, a);
-  if (pct > 0) {
-    float bx = cap.x + cap.w + 22.0f, bw = tx - 36.0f - 14.0f - bx;
+  cbIcone(fim ? "aj_circle-check" : "aj_clock", tx - 36.0f, ty + 2.0f, 28.0f, NV_C_GLASS_FG_88, a);
+  if (pct > 0 || fim) {
+    float fimX = tx - 36.0f - 14.0f, bx = cap.x + cap.w + 22.0f, bw;
+    if (fim && fimX - bx > 231.0f) bx = fimX - 231.0f;   // prancha: barra de 231 encostada no "Visto"
+    bw = fimX - bx;
     if (bw > 24.0f) {
-      float ar, ag, ab;
       GfxRect tr = { bx, ty + 12.0f, bw, 8.0f };
-      ajustes_acento(&ar, &ag, &ab);
       gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * a);
-      tr.w = bw * (float)pct / 100.0f;
+      tr.w = fim ? bw : bw * (float)pct / 100.0f;
       gfx_cor(tr, 0.5f, ar, ag, ab, a);
     }
   }
@@ -970,6 +994,7 @@ static void cbEpisodios(float a) {
 #define CB_PR_NUM_Y    640.0f
 #define CB_PR_LEG_Y    792.0f
 #define CB_PR_VAO      6.0f
+#define CB_PR_VAO_TEMP 23.0f
 #define CB_PR_MAX      400
 typedef struct {
   int n, min[CB_PR_MAX], visto[CB_PR_MAX], temp[CB_PR_MAX], abs[CB_PR_MAX];
@@ -1004,9 +1029,14 @@ static void cbProgDados(CbProg *p) {
 // x da regua onde a pessoa esta (o marcador e a divisa).
 static float cbProgX(const CbProg *p, float *segX, float *segW) {
   float escala, x = 120.0f, mx = 1800.0f;
-  int i;
-  escala = p->total > 0 ? (1680.0f - CB_PR_VAO * (float)(p->n - 1)) / (float)p->total : 0.0f;
+  int i, trocas = 0;
+  // CB-04 (20/12): 6 entre episodios e 23 entre temporadas (T1 E9 acaba em 888,
+  // T2 E1 comeca em 911, sob o rotulo "Temporada 2").
+  for (i = 1; i < p->n; i++) trocas += p->temp[i] != p->temp[i - 1];
+  escala = p->total > 0 ? (1680.0f - CB_PR_VAO * (float)(p->n - 1 - trocas) - CB_PR_VAO_TEMP * (float)trocas) /
+                          (float)p->total : 0.0f;
   for (i = 0; i < p->n; i++) {
+    if (i && p->temp[i] != p->temp[i - 1]) x += CB_PR_VAO_TEMP - CB_PR_VAO;
     segX[i] = x; segW[i] = (float)p->min[i] * escala;
     x += segW[i] + CB_PR_VAO;
   }
@@ -2981,7 +3011,7 @@ static void cbRwEscrita(float a, float dy) {
       celb_qr_desenhar_placa(url, 174.0f, 488.0f + dy, 272.0f, 0.0f, a);
     } else cbIcone("aj_smartphone", 278.0f, 592.0f + dy, 64.0f, NV_C_GLASS_FG_62, a);
     cbTexto(TXT_CB_22M, i18n("1   Aponte a câmera"), NV_C_GLASS_FG_88, 488.0f, 568.0f + dy, a);
-    cbTexto(TXT_CB_22M, i18n("2   Escreva a resenha"), NV_C_GLASS_FG_88, 488.0f, 611.0f + dy, a);
+    cbTexto(TXT_CB_22M, i18n("2   Escreva e dê a nota"), NV_C_GLASS_FG_88, 488.0f, 611.0f + dy, a);
     cbTexto(TXT_CB_22M, i18n("3   Envie: aparece aqui"), NV_C_GLASS_FG_88, 488.0f, 654.0f + dy, a);
     { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
       gfx_cor((GfxRect){ 160.0f, 806.0f + dy, 12.0f, 12.0f }, 0.5f, ar, ag, ab, a); }

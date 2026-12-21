@@ -754,6 +754,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 24, PESO_UI_600  },   // TXT_CB_24S
   { 24, PESO_BOLD    },   // TXT_CB_24X
   { 32, PESO_UI_600  },   // TXT_CB_32S
+  { 18, PESO_UI_600  },   // TXT_CB_18S
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -1003,7 +1004,7 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
   if (addonVerbatim) return s;
   const unsigned char *p = (const unsigned char *)s;
   size_t k = 0;
-  int algum = 0;
+  int algum = 0, tirou = 0;
   for (; *p; p++) if (*p >= 0x80) { algum = 1; break; }
   if (!algum) return s;
   // Linha maior que o buffer: fica como esta. Cortar texto visivel para caber
@@ -1025,10 +1026,15 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
     if (comum) { dst[k++] = comum; p += n; continue; }
     if (decorativo(cp)) tirar = falta;
     if (!tirar) { int i; for (i = 0; i < n; i++) dst[k++] = (char)p[i]; }
+    else tirou = 1;
     p += n;
   }
   dst[k] = 0;
-  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto.
+  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto. Sem
+  // nada tirado a linha fica como veio: o "   ·   " do Cinema B (três espaços
+  // de cada lado, como nas pranchas) virava " · " aqui, e uma linha só ASCII
+  // nunca passou por este corte.
+  if (!tirou) return s;
   { size_t r = 0, w = 0;
     while (dst[r] == ' ') r++;
     for (; dst[r]; r++) {
