@@ -41,6 +41,11 @@ elif [ "$NUVIO_CTR" = container ]; then
   TPK_DOCKERFILE=tools/tpk/Dockerfile.arm64
   TPK_EXEC=(qemu-arm -L /)
 fi
+# Docker Desktop on Apple Silicon has no linux/arm/v5 manifest resolver.
+# ARMv7 keeps the same 32-bit compiler and output while allowing the image to run.
+if [ -n "${NUVIO_TPK_PLATFORM:-}" ] && [ "$_tpk_use_gcc14" = 0 ] && [ "$NUVIO_CTR" != container ]; then
+  TPK_PLATFORM="$NUVIO_TPK_PLATFORM"
+fi
 unset _tpk_use_gcc14
 
 tpk_sdk() {
