@@ -5754,10 +5754,10 @@ static void mnDesenhar(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     plrui_material(painel, (float)NV_R_PANEL_LG, 1, oa);
     gfx_vidro_sem_aro = semAroAnt;
-    // Folha neutra da prancha: degrade 24262B -> 131519 sobre o material.
+    // Corpo da folha (YxTRE): degrade #242732 -> #13151C sobre o material.
     { const float pp[2] = { 0.0f, 1.0f };
       const unsigned pa = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * oa * 255.0f + 0.5f);
-      const unsigned pc[2] = { (NV_C_HOME21_C_24262B & ~255u) | pa, (NV_C_HOME21_C_131519 & ~255u) | pa };
+      const unsigned pc[2] = { (NV_C_HOME21_C_212636 & ~255u) | pa, (NV_C_HOME21_C_14171D & ~255u) | pa };
       gfx_degrade(painel, (float)NV_R_PANEL_LG, 0, 2, pp, pc); }
     // Titulo da folha no acento clareado (60% de branco); a barra usa 50%.
     t1 = txt_linha(txt_papel_vod(21, 600), i18n("Minha noite"),

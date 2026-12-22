@@ -47,8 +47,10 @@
 #define V21_LADO_FORA -312.0f    /* VM4: x da lateral fechada */
 #define V21_LADO_MS ((float)F05_DUR_LATERAL_MS)      /* VM4: 280 ms expo */
 #define V21_LADO_REDUZ_MS ((float)F05_DUR_REDUZIDO_MS) /* VM4 Reduzido: 120 ms */
+/* 650 na prancha; o avanco da Inter no app e 1,6% mais curto, e 638 quebra as
+ * linhas no mesmo ponto (V-03, V-06). */
+#define V21_SINOPSE_W 638.0f
 #define V21_CENA_BLUR 22.0f      /* R1fmX: cena desfocada com o palco aberto */
-#define V21_CENA_BLUR_KIDS 3.0f  /* JLyFX (V-11) */
 #define V21_CAMPO_Y 190.0f       /* V-17 (kkPRY): campo 804 (64,190,852,88,r44) */
 #define V21_CAMPO_W 852.0f
 #define V21_CAMPO_H 88.0f
@@ -216,10 +218,12 @@ static void v21_cena_pintar(void){
     GLuint t=v21_cena_tex(c,&asp);
     if(asp<=0)asp=16.0f/9.0f;
     if(t)gfx_arte_cover(cena,t,asp,0,0,c->a);
-    /* VM4: com o palco aberto a cena desfoca no Vidro (R1fmX, blur 22); Solido: 0 blur. */
-    if(ajustes_vidro()&&t&&!c->desfoca&&gv_side>.002f){
-      char k[500];snprintf(k,sizeof k,rules.kids?"%s#palcokids":"%s#palco",c->path);
-      GLuint b=gfx_desfocado_tela(t,k,rules.kids?V21_CENA_BLUR_KIDS:V21_CENA_BLUR);
+    /* VM4: com o palco aberto a cena desfoca no Vidro (R1fmX, blur 22); Solido: 0 blur.
+     * Kids fica nitida: a prancha pede 3 px (JLyFX) e a copia desfocada, de
+     * 96 x 54, nao desce de uns 20 px. */
+    if(ajustes_vidro()&&t&&!c->desfoca&&!rules.kids&&gv_side>.002f){
+      char k[500];snprintf(k,sizeof k,"%s#palco",c->path);
+      GLuint b=gfx_desfocado_tela(t,k,V21_CENA_BLUR);
       if(b)gfx_arte_cover(cena,b,asp,0,0,c->a*gv_side);
     }
   }
@@ -505,7 +509,7 @@ static void v21_heroi(const G5Item *h,int locked){
     if(h->plot[0]){
       /* Sinopse em 2 linhas no catalogo e em ate 3 na pagina de serie (J5gnH). */
       int linhas=!strcmp(screen,"vod-serie-temporadas")?3:2;float lh=22*1.44f;
-      float used=txt_bloco_bruto(txt_papel_vod(22,400),h->plot,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+(lh-v21_caixa(22))*.5f,650,lh,GFX_TOK_A(NV_C_GLASS_FG_88),linhas);
+      float used=txt_bloco_bruto(txt_papel_vod(22,400),h->plot,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+(lh-v21_caixa(22))*.5f,V21_SINOPSE_W,lh,GFX_TOK_A(NV_C_GLASS_FG_88),linhas);
       y+=used+vao;
     }
   }
@@ -1445,12 +1449,14 @@ static void v21_vista_montar(V21Vista *v){
 }
 
 /* --- desenho ---------------------------------------------------------------- */
+/* Pilula primaria do acento, chapada: sem halo nas pranchas V-07..V-18. */
+static void v21_foco_acento(GfxRect r){v21_cor(gv_foco_folha(r),r.h*.5f,v21k_acento(1),1);foco_visto=1;}
 static float v21_pilula_w(const char *t,int f){return 16+19+8+v21_larg(22,f?600:500,t)+16;}
 static void v21_pilula(int id,const char *icone,const char *t,int sel,float x,float y){
   int vidro=ajustes_vidro(),f=!v21_sem_alvo&&v21_foc(id);
   GfxRect r={x,y,v21_pilula_w(t,f),V21_PIL_H};
   unsigned ink=NV_C_TEXT_PRIMARY;
-  if(f){plrui_pilula_foco(gv_foco_folha(r),1);foco_visto=1;ink=gd_tinta_foco();}
+  if(f){v21_foco_acento(r);ink=gd_tinta_foco();}
   else v21_cor(r,V21_PIL_H*.5f,sel?(vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON):(vidro?NV_C_GLASS_INFO:NV_C_SOLID_KEY),1);
   gd_icone(icone,x+16,y+(V21_PIL_H-19)*.5f,19,ink);
   v21_tx(22,f?600:500,t,ink,x+16+19+8,y+(V21_PIL_H-v21_caixa(22))*.5f,600);

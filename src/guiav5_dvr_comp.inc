@@ -343,15 +343,29 @@ static int dvr_espaco_disco(unsigned long long *livre,unsigned long long *total)
 #define DVR_C_APOIO NV_C_TEXT_SECONDARY       /* #C9CFD9 / #C7CDD9 */
 #define DVR_C_GRUPO NV_C_HOME21_C_F5F8FF      /* #F8F9FF */
 #define DVR_C_ICONE NV_C_HOME21_C_DBDDE0      /* #DFE3F0 */
-#define DVR_C_PERIGO NV_C_AV_ACCENT_2         /* #B72F48: Apagar em foco */
 #define DVR_R_LINHA 18.0f
 #define DVR_TOPO 97.0f                        /* folha y31 + topo 66 */
 static TxtEstilo dvr_f(int corpo,int peso){return txt_papel_vod(corpo,peso);}
+/* Linha centrada na caixa de texto da prancha (line-height 1,21 da Inter);
+ * gd_tx so conhece as caixas dos papeis da Doca. */
+static float dvr_caixa(int corpo){return roundf((float)corpo*1.21f);}
+static void dvr_tx(int corpo,int peso,const char *s,unsigned cor,float x,float y,float maxw){
+  if(!s||!*s||maxw<8)return;
+  TxtLinha l=txt_linha_corta_bruta(dvr_f(corpo,peso),s,GFX_TOK_BYTES(cor),255,maxw);
+  txt_desenhar_alpha(l,x,y+(dvr_caixa(corpo)-(float)l.h)*.5f,GFX_TOK_A(cor));
+}
 static unsigned dvr_clara(unsigned tok,float t){
   unsigned o=0;
   for(int i=24;i>=8;i-=8){float c=(float)((tok>>i)&255u);o|=(unsigned)(c+(255.0f-c)*t+.5f)<<i;}
   return o|(tok&255u);
 }
+static unsigned dvr_escura(unsigned tok,float t){
+  unsigned o=0;
+  for(int i=24;i>=8;i-=8)o|=(unsigned)((float)((tok>>i)&255u)*(1.0f-t)+.5f)<<i;
+  return o|(tok&255u);
+}
+/* #B72F48: Apagar em foco. */
+static unsigned dvr_perigo(void){return dvr_escura(NV_C_AV_ACCENT_2,.11f);}
 static unsigned dvr_alfa(unsigned tok,float a){return (tok&~255u)|(unsigned)(a*255.0f+.5f);}
 static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,float y){
   float h=56.0f,pad=24.0f;
@@ -359,13 +373,12 @@ static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,f
   GfxRect r={x,y,w,h};
   int f=id&&gv_btn_foc(id);
   int sol=!ajustes_vidro();
-  if(f)gd_cor(r,h*0.5f,DVR_C_PERIGO,1);
+  if(f)gd_cor(r,h*0.5f,dvr_perigo(),1);
   else gd_cor(r,h*0.5f,sol?NV_C_SOLID_KEY:NV_C_GLASS_KEY,1);
   unsigned ink=NV_C_TEXT_PRIMARY;
-  TxtEstilo e=f?dvr_f(NV_TXT_BODY_L_SIZE,NV_TXT_TITLE_WEIGHT):GD_BODYL;
   float tx=x+pad;
   if(icon){gd_icone(icon,tx,y+(h-20.0f)*0.5f,20.0f,ink);tx+=28.0f;}
-  gd_tx(e,txt,ink,tx,y+(h-gd_caixa(e))*0.5f,w-(tx-x)-pad+6.0f);
+  gd_tx(GD_BODYL,txt,ink,tx,y+(h-gd_caixa(GD_BODYL))*0.5f,w-(tx-x)-pad+6.0f);
   if(id)gd_alvo(id,x,y,w,h);
   return w;
 }
@@ -383,7 +396,7 @@ static void dvr_relogio_folha(float dir){
   gd_cor((GfxRect){ax,45.0f,38,38},19.0f,cor,1);
   char ini[8];gv_iniciais(p&&p->nome[0]?p->nome:"?",ini,sizeof ini);
   TxtEstilo e=dvr_f(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT);
-  gd_tx(e,ini,NV_C_ACCENT_INK,ax+(38.0f-gd_larg(e,ini))*.5f,45.0f+(38.0f-gd_caixa(e))*.5f,38.0f);
+  dvr_tx(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT,ini,NV_C_ACCENT_INK,ax+(38.0f-gd_larg(e,ini))*.5f,45.0f+(38.0f-dvr_caixa(NV_TXT_CAPTION_SIZE))*.5f,38.0f);
 }
 /* Folhas D-01..D-04d: a forma e a morph T5 da folha comum, com o corpo em
  * degrade neutro, sem traco. `editor` = familia D-04a..d (raio 36, fio sob o
@@ -417,8 +430,8 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
     gd_sombra(r,raio,fa);
     gd_material(r,raio,GFX_VIDRO_DENS_MODAL,fa);
     const float p[2]={0,1};
-    const unsigned c[2]={dvr_alfa(editor?NV_C_SOLID_INFO:NV_C_HOME21_C_24262B,(vidro?.96f:1)*fa),
-                         dvr_alfa(editor?NV_C_HOME21_C_0D0E11:NV_C_HOME21_C_131519,(vidro?.97f:1)*fa)};
+    const unsigned c[2]={dvr_alfa(editor?NV_C_FLOW00_PIN_MODAL:NV_C_HOME21_C_212636,(vidro?.96f:1)*fa),
+                         dvr_alfa(editor?NV_C_GLASS_TINTA:NV_C_HOME21_C_14171D,(vidro?.97f:1)*fa)};
     gfx_degrade(r,raio,0,2,p,c);
     if(editor)gd_relogio(r.x+r.w,1);else dvr_relogio_folha(r.x+r.w);
   }
@@ -434,10 +447,10 @@ static float dvr_estado(const char *ic,unsigned ci,const char *tit,const char *t
   float y=DVR_TOPO+22.0f,lh=22.0f*1.35f;
   if(desenha){
     gd_icone(ic,x,y+1.0f,30.0f,ci);
-    gd_tx(dvr_f(26,600),tit,NV_C_TEXT_PRIMARY,x+42.0f,y,w-42.0f);
+    dvr_tx(26,600,tit,NV_C_TEXT_PRIMARY,x+42.0f,y,w-42.0f);
   }
   y+=31.0f+10.0f;
-  float bh=txt_bloco(dvr_f(22,400),txt,GFX_TOK_BYTES(DVR_C_APOIO),x,y+(lh-gd_caixa(dvr_f(22,400)))*.5f,w,lh,desenha?GFX_TOK_A(DVR_C_APOIO):0,3);
+  float bh=txt_bloco(dvr_f(22,400),txt,GFX_TOK_BYTES(DVR_C_APOIO),x,y+(lh-dvr_caixa(22))*.5f,w,lh,desenha?GFX_TOK_A(DVR_C_APOIO):0,3);
   y+=fmaxf(bh,lh)+24.0f;
   *by=y;
   return y+56.0f+30.0f-GD_ILHA_Y;
@@ -573,11 +586,11 @@ static void gv_dvr_sheet(void){
   gd_vis_y0=top;gd_vis_y1=bot;
   float y=top+18.0f-dvr_scroll;
   int tem_ag_eleg=0,vidro=ajustes_vidro();
-  const TxtEstilo t_grupo=dvr_f(24,700),t_rot=dvr_f(22,600),t_apoio=dvr_f(18,500);
+  const TxtEstilo t_apoio=dvr_f(18,500);
   const unsigned c_linha=vidro?NV_C_GLASS_KEY:NV_C_SOLID_ROW_FOCUS;
 
   if(nag>0){
-    gd_tx(t_grupo,i18n("Agendamentos"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
+    dvr_tx(24,700,i18n("Agendamentos"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
     for(int i=0;i<nag;i++){
       int eleg=dvr_ag_elegivel(&ag[i]),grava=ag[i].estado==DVR_AG_GRAVANDO;
       if(eleg)tem_ag_eleg=1;
@@ -597,16 +610,16 @@ static void gv_dvr_sheet(void){
       float stw=gd_larg(t_st,i18n(st)),stx=x+w-20.0f-(eleg?bw+16.0f:0.0f)-stw;
       gd_icone(ic,x+20.0f,y+24.0f,24.0f,NV_C_GLASS_FG);
       float tw=stx-(x+60.0f)-16.0f;
-      gd_tx(t_rot,ag[i].titulo[0]?ag[i].titulo:ag[i].canalNome,NV_C_GLASS_FG,x+60.0f,y+11.0f,tw);
-      gd_tx(t_apoio,sub,DVR_C_APOIO,x+60.0f,y+40.0f,tw);
-      gd_tx(t_st,i18n(st),st_cor,stx,y+(rh-gd_caixa(t_st))*0.5f,stw+4.0f);
+      dvr_tx(22,600,ag[i].titulo[0]?ag[i].titulo:ag[i].canalNome,NV_C_GLASS_FG,x+60.0f,y+11.0f,tw);
+      dvr_tx(18,500,sub,DVR_C_APOIO,x+60.0f,y+40.0f,tw);
+      dvr_tx(18,grava?600:500,i18n(st),st_cor,stx,y+(rh-dvr_caixa(18))*0.5f,stw+4.0f);
       if(eleg)gd_pilula(2900+i,"aj_x",i18n("Cancelar"),x+w-20.0f-bw,y+8.0f,56.0f,0);
       y+=rh+16.0f;
     }
   }
 
   if(ng>0){
-    gd_tx(t_grupo,i18n("Gravações salvas"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
+    dvr_tx(24,700,i18n("Gravações salvas"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
     float bw=24.0f+20.0f+8.0f+gd_larg(GD_BODYL,i18n("Apagar"))+24.0f;
     for(int i=0;i<ng;i++){
       char tam[32],dia[48],sub[260];
@@ -628,9 +641,9 @@ static void gv_dvr_sheet(void){
       if(foc_play)gv_linha_foco(gv_foco_folha(play_r),NV_R_TILE,1);
       gd_icone("aj_play",x+20.0f,y+(rh-ics)*0.5f,ics,NV_C_GLASS_FG);
       float tx=x+20.0f+ics+16.0f,stw=gd_larg(t_apoio,i18n(smbs)),stx=x+play_w-20.0f-stw,tw=stx-tx-16.0f;
-      gd_tx(t_rot,grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,NV_C_GLASS_FG,tx,y+8.0f,tw);
-      gd_tx(t_apoio,sub,DVR_C_APOIO,tx,y+37.0f,tw);
-      gd_tx(t_apoio,i18n(smbs),smb_cor,stx,y+(rh-gd_caixa(t_apoio))*0.5f,stw+4.0f);
+      dvr_tx(22,600,grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,NV_C_GLASS_FG,tx,y+8.0f,tw);
+      dvr_tx(18,500,sub,DVR_C_APOIO,tx,y+37.0f,tw);
+      dvr_tx(18,500,i18n(smbs),smb_cor,stx,y+(rh-dvr_caixa(18))*0.5f,stw+4.0f);
       gd_alvo(2910+i,play_r.x,play_r.y,play_r.w,play_r.h);
       dvr_pilula_perigo(2920+i,"aj_trash-2",i18n("Apagar"),x+w-bw,y+6.0f);
       y+=rh+16.0f;
@@ -640,16 +653,16 @@ static void gv_dvr_sheet(void){
   {
     unsigned long long livre=0,total_d=0;
     if(dvr_espaco_disco(&livre,&total_d)){
-      char esp[96];const TxtEstilo t_esp=dvr_f(20,500);
+      char esp[96];
       dvr_fmt_espaco_par(livre,total_d,esp,sizeof esp);
-      gd_tx(t_grupo,i18n("Armazenamento"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
+      dvr_tx(24,700,i18n("Armazenamento"),DVR_C_GRUPO,x,y,w);y+=29.0f+16.0f;
       gd_icone("aj_usb",x+20.0f,y+23.0f,24.0f,NV_C_GLASS_FG);
-      gd_tx(t_rot,i18n("Armazenamento interno"),NV_C_GLASS_FG,x+60.0f,y+8.0f,w-80.0f);
-      gd_tx(t_esp,esp,DVR_C_APOIO,x+60.0f,y+37.0f,w-80.0f);
+      dvr_tx(22,600,i18n("Armazenamento interno"),NV_C_GLASS_FG,x+60.0f,y+8.0f,w-80.0f);
+      dvr_tx(20,500,esp,DVR_C_APOIO,x+60.0f,y+37.0f,w-80.0f);
       y+=69.0f+16.0f;
       float frac=total_d>0?(float)f05_sat(1.0-(double)livre/(double)total_d):0.0f;
       gd_cor((GfxRect){x,y,w,8.0f},4.0f,vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,1);
-      gd_cor((GfxRect){x,y,fmaxf(8.0f,w*frac),8.0f},4.0f,NV_C_GLASS_FG,1);
+      gd_cor((GfxRect){x,y,fmaxf(8.0f,w*frac),8.0f},4.0f,NV_C_HOME21_C_CCD9F2,1);
       y+=8.0f;
     }
   }
@@ -862,15 +875,15 @@ static void gd_edremoto_folha(void){
       int reg_ant=gv_reg;gv_reg=0;
       gfx_opacidade_grupo=og*(1-p);
       if(ant==GV_ED_REVISAR)gd_ed_revisar(x,w,y);
-      else{txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y,w,24,1,2);gd_ed_bloco(ant,x,w,y+48+12);}
+      else{txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y-2,w,25,1,2);gd_ed_bloco(ant,x,w,y+48+12);}
       gv_reg=reg_ant;
     }
     gfx_opacidade_grupo=og*(ant>=0?p:1);
     if(tipo==GV_ED_REVISAR)gd_ed_revisar(x,w,y);
-    else{txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y,w,24,1,2);gd_ed_bloco(tipo,x,w,y+48+12);}
+    else{txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y-2,w,25,1,2);gd_ed_bloco(tipo,x,w,y+48+12);}
   }else{
     /* A explicacao e comum aos blocos de envio: fica parada no crossfade. */
-    txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y,w,24,1,2);
+    txt_bloco(GD_BODY,i18n("Renomeie, oculte e reordene canais no celular. As mudanças voltam para a TV para você revisar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y-2,w,25,1,2);
     y+=48+12;
     if(ant>=0){
       int reg_ant=gv_reg;gv_reg=0;

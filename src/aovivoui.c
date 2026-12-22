@@ -258,9 +258,9 @@ static int comNome(const AoVivoOsd *o, int b) {
 static float larguraBotaoAv(const AoVivoOsd *o, int b, float foco) {
   const char *ic = iconeDe(o, b);
   const char *rot = i18n(rotuloDe(o, b));
-  float wf = 30.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(TXT_G21B, rot);
+  float wf = 30.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(txt_papel_vod(21, 700), rot);
   if (comNome(o, b)) {
-    float wr = 18.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(TXT_G20M, rot);
+    float wr = 18.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(txt_papel_vod(20, 500), rot);
     return anim_mistura(wr, wf, foco);
   }
   return anim_mistura(AV_BTN_D, wf, foco);
@@ -273,7 +273,7 @@ static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, floa
   if (o->tsUsbEstado >= 2 || o->tsUsbAviso[0]) {
     const char *uav = aovivo_usb_aviso(o);
     if (uav[0]) {
-      TxtLinha lu = txt_linha_corta_bruta(TXT_G20M, uav, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
+      TxtLinha lu = txt_linha_corta_bruta(txt_papel_vod(20, 500), uav, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
       float w = 22.0f + 10.0f + (float)lu.w;
       if (!medir) {
         float sx = xDir - w;
@@ -299,7 +299,7 @@ static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, floa
     if (o->atrasoS > 0) {
       atrasoDur(d, sizeof d, o->atrasoS);
       snprintf(atr, sizeof atr, i18n("%s de atraso"), d);
-      la = txt_linha_corta_bruta(TXT_G20M, atr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 360.0f);
+      la = txt_linha_corta_bruta(txt_papel_vod(20, 500), atr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 360.0f);
       if (w > 0.0f) w += 14.0f + 1.0f + 14.0f;
       w += (float)la.w;
     }
@@ -406,8 +406,8 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float a) {
       float icA = emFoco ? a : (a * al * GFX_TOK_A(NV_C_GLASS_FG_66));
       float txA = emFoco ? a : (a * al * GFX_TOK_A(NV_C_GLASS_FG_88));
       TxtLinha l = emFoco
-          ? txt_linha(TXT_G21B, rot, GFX_TOK_BYTES(NV_C_HOME21_C_14171D), 255)
-          : txt_linha(TXT_G20M, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+          ? txt_linha(txt_papel_vod(21, 700), rot, GFX_TOK_BYTES(NV_C_HOME21_C_14171D), 255)
+          : txt_linha(txt_papel_vod(20, 500), rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       if (ic) {
         if (emFoco) {
           gfx_icone((GfxRect){ tx, y + (AV_BTN_D - is) * 0.5f, is, is }, ic,
@@ -460,7 +460,7 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
 
   // Sem duracao valida: oculta fracao, mantem aviso discreto de grade ausente.
   if (cur < 0.0) {
-    TxtLinha sg = txt_linha(TXT_G18M, "Sem grade de programação",
+    TxtLinha sg = txt_linha(txt_papel_vod(18, 500), "Sem grade de programação",
                             GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     gfx_cor((GfxRect){ rx, barY, rw, barH }, 0.5f,
             GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
@@ -493,15 +493,18 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
   }
   if (rw * (float)cur > 0.5f) {
     float fw = rw * (float)cur;
-    gfx_cor((GfxRect){ rx, barY, fw, barH }, fw >= barH ? 0.5f : 0.0f,
-            GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    // Assistido: #D6D9E0 -> branco ate o cursor (p1FKtU / f3oqb).
+    { const float gp[2] = { 0.0f, 1.0f };
+      const unsigned ga = (unsigned)(a * 255.0f + 0.5f);
+      const unsigned gc[2] = { (NV_C_HOME21_C_DBDDE0 & ~255u) | ga, (NV_C_TEXT_PRIMARY & ~255u) | ga };
+      gfx_degrade((GfxRect){ rx, barY, fw, barH }, fw >= barH ? barH * 0.5f : 0.0f, 1, 2, gp, gc); }
   }
 
   // 3) Cursor da pausa/atraso (risco vertical branco) distinto do ponto ao vivo
   { float lx = rx + rw * (float)vivo;
     float cx = rx + rw * (float)cur;
     const char *avTxt = i18n("AO VIVO");
-    TxtLinha lav = txt_linha_bruta(TXT_G16B, avTxt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    TxtLinha lav = txt_linha_bruta(txt_papel_vod(16, 700), avTxt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     float avW = 9.0f + 7.0f + (float)lav.w;
     float avX = lx - avW * 0.5f;
     if (avX < rx) avX = rx;
@@ -510,7 +513,7 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
 
     // O risco do cursor existe tambem no ao vivo, por baixo do ponto (D-06).
     {
-      gfx_cor((GfxRect){ cx - 2.0f, ry + 2.0f, 4.0f, rh - 4.0f }, 0.5f,
+      gfx_cor((GfxRect){ cx - 2.0f, ry + 2.0f, 4.0f, rh - 4.0f }, 0.1f,
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
       if (atraso > 0) {
         char pHora[16];
@@ -576,7 +579,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
       if (o->numero > 0) snprintf(chTxt, sizeof chTxt, i18n("Canal %d"), o->numero);
       else if (o->nome && o->nome[0]) snprintf(chTxt, sizeof chTxt, "%s", o->nome);
       if (chTxt[0]) {
-        TxtLinha lc = txt_linha_corta_bruta(TXT_G22M, chTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 520.0f);
+        TxtLinha lc = txt_linha_corta_bruta(txt_papel_vod(22, 500), chTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 520.0f);
         txt_desenhar_alpha(lc, cx, cy + (36.0f - (float)lc.h) * 0.5f, a);
         cx += (float)lc.w + 12.0f;
       } }
@@ -600,7 +603,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
     hhmm(hp, sizeof hp, e->proxIni);
     snprintf(proxBuf, sizeof proxBuf, "%s  \xc2\xb7  %s  \xc2\xb7  %s",
              i18n("A seguir"), hp, e->proxTit);
-    lp = txt_linha_corta_bruta(TXT_G18M, proxBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1180.0f);
+    lp = txt_linha_corta_bruta(txt_papel_vod(18, 500), proxBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1180.0f);
     txt_desenhar_alpha(lp, AV_OSD_X, AV_OSD_Y + 120.0f,
                        GFX_TOK_A(NV_C_GLASS_FG_88) * a);
   }
@@ -677,7 +680,7 @@ static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
     if (b->numero > 0) {
       char nb[24];
       snprintf(nb, sizeof nb, "%d", b->numero);
-      tn = txt_linha(TXT_G20M, nb, 243, 242, 239, 128);
+      tn = txt_linha(txt_papel_vod(20, 500), nb, 243, 242, 239, 128);
       nx += (float)tn.w + 12.0f;
     }
     nome = txt_linha_corta(TXT_G30B, b->nome && b->nome[0] ? b->nome : "Canal", 243, 242, 239, 255, sx - 40.0f - nx);
@@ -685,7 +688,7 @@ static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
       if (tn.w) txt_desenhar_alpha(tn, tx, yl + (float)nome.h - (float)tn.h - 3.0f, a);
       txt_desenhar_alpha(nome, nx, yl, a);
       if (b->agoraTit && b->agoraTit[0]) {
-        TxtLinha ag = txt_linha_corta(TXT_G20M, b->agoraTit, 243, 242, 239, 166, sx - 40.0f - tx);
+        TxtLinha ag = txt_linha_corta(txt_papel_vod(20, 500), b->agoraTit, 243, 242, 239, 166, sx - 40.0f - tx);
         txt_desenhar_alpha(ag, tx, yl + (float)nome.h + 6.0f, a);
       } } }
 }
@@ -709,9 +712,9 @@ static void aovivo_numero_corpo_(const char *dig, const char *nome, const char *
   if (nome) {
     if (fonte && fonte[0]) snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", nome, fonte);
     else snprintf(sub, sizeof sub, "%s", nome);
-    tn = txt_linha_corta(TXT_G20M, sub, 243, 242, 239, 200, 520.0f);
+    tn = txt_linha_corta(txt_papel_vod(20, 500), sub, 243, 242, 239, 200, 520.0f);
   } else {
-    tn = txt_linha_corta(TXT_G20M, i18n("Nenhum canal com esse número"), 243, 160, 150, 230, 520.0f);
+    tn = txt_linha_corta(txt_papel_vod(20, 500), i18n("Nenhum canal com esse número"), 243, 160, 150, 230, 520.0f);
   }
   w = (float)(td.w > tn.w ? td.w : tn.w) + 2.0f * pad;
   if (w < 220.0f) w = 220.0f;

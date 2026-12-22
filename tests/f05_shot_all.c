@@ -29,10 +29,16 @@ static int f05_player_passivo(void) { return f05_mn_force ? 1 : player_passivo()
 #define player_visivel f05_player_visivel
 #define player_minha_noite f05_player_minha_noite
 #define player_passivo f05_player_passivo
+static float f05_player_duracao_seg(void) { return f05_mn_force ? 3192.0f : player_duracao_seg(); }
+static float f05_player_posicao_seg(void) { return f05_mn_force ? 1872.0f : player_posicao_seg(); }
+#define player_duracao_seg f05_player_duracao_seg
+#define player_posicao_seg f05_player_posicao_seg
 #include "../src/app.c"
 #undef player_visivel
 #undef player_minha_noite
 #undef player_passivo
+#undef player_duracao_seg
+#undef player_posicao_seg
 
 void f05_shot_render_d07(Uint32 agora) {
   f05_mn_force = 1;
@@ -247,7 +253,19 @@ static unsigned gs_preview_fixture;
 static float gs_preview_fixture_asp;
 static int shot_extras = 3;
 #define video_mv_max() shot_extras
+/* D-01 (JyyG9): 5,1 GB livres de 32 GB. */
+#include <sys/statvfs.h>
+static int shot_statvfs(const char *p, struct statvfs *sv) {
+  (void)p;
+  memset(sv, 0, sizeof *sv);
+  sv->f_bsize = sv->f_frsize = 1024 * 1024;
+  sv->f_blocks = 32 * 1024;
+  sv->f_bfree = sv->f_bavail = 5222;
+  return 0;
+}
+#define statvfs(p, sv) shot_statvfs(p, sv)
 #include "../src/guiav5ui.c"
+#undef statvfs
 #undef video_mv_max
 #undef player_aberto
 #undef player_mini_no_guia_ativo
@@ -701,7 +719,7 @@ static void semear_dvr(int com_itens) {
 
   fk_nag = 2;
   snprintf(fk_ag[0].canalId, sizeof fk_ag[0].canalId, "c102");
-  snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "Sky Sports HD");
+  snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "Sky Sports");
   snprintf(fk_ag[0].titulo, sizeof fk_ag[0].titulo, "Futebol de sexta");
   fk_ag[0].ini = shot_agora - 33 * 60;
   fk_ag[0].fim = shot_agora + 32 * 60;
@@ -723,7 +741,7 @@ static void semear_dvr(int com_itens) {
     .smbEstado=DVR_SMB_NAO_CONFIGURADO,.bytes=2458ULL*1024*1024};
   for(int i=0;i<fk_ngr;i++){
     snprintf(fk_gr[i].arquivoLocal,sizeof fk_gr[i].arquivoLocal,"/tmp/f05_rec_%03d.ts",i+1);
-    fk_gr[i].ini=shot_agora-(24+i*2)*3600;
+    fk_gr[i].ini=shot_agora-(i==2?72:24+i*2)*3600;
     fk_gr[i].fim=fk_gr[i].ini+3600;
   }
 }
@@ -1447,6 +1465,47 @@ int main(int argc, char **argv) {
     gv_folha_t = 1;
     gv_veu_raw = 1;
     captura_guia(w, dir, "D-04c", 45);
+    gv_voltar();
+  }
+  if (quer("D-04b") || quer("D-04d")) {
+    for (int venceu = 0; venceu < 2; venceu++) {
+      const char *cod = venceu ? "D-04d" : "D-04b";
+      if (!quer(cod)) continue;
+      base_guia("grade");
+      gv_edremoto_sessao(1);
+      snprintf(gv_ed_nome, sizeof gv_ed_nome, "%s", venceu ? "" : "Marina");
+      gv_ed_modo = GV_ED_QR_AVISO;
+      gv_ed_convite_ativo = 0;
+      gv_ed_seq++;
+      gv_go("edremoto-tv");
+      focus = 2942;
+      gv_folha_t = 1;
+      gv_veu_raw = 1;
+      if (venceu) edremoto_encerrar();
+      captura_guia(w, dir, cod, 45);
+      gv_voltar();
+    }
+  }
+  if (quer("D-08")) {
+    char cod[40] = "", lote[400];
+    time_t exp = 0;
+    int usado = 0;
+    base_guia("grade");
+    gv_edremoto_sessao(1);
+    edremoto_codigo_atual(cod, sizeof cod, &exp, &usado);
+    snprintf(lote, sizeof lote,
+             "{\"codigo\":\"%s\",\"edicoes\":[{\"id\":\"c101\",\"nome\":\"HBO\"},"
+             "{\"id\":\"c102\",\"oculto\":true},{\"id\":\"c103\",\"oculto\":true}]}", cod);
+    edremoto_aplicar_lote(lote, 0);
+    gv_ed_modo = GV_ED_REVISAR;
+    gv_ed_convite_ativo = 0;
+    gv_ed_seq++;
+    gv_go("edremoto-tv");
+    focus = 2940;
+    gv_folha_t = 1;
+    gv_veu_raw = 1;
+    captura_guia(w, dir, "D-08", 45);
+    edremoto_descartar();
     gv_voltar();
   }
 
