@@ -432,8 +432,9 @@ static int cenaP(void) {
     }
     perfisFalso = 2;
     okLongoHome(); assert(ctx_aberto()); quadrosP(60, eh("YBbhc") || eh("Dl9tO") ? NULL : arqP(NULL));
-    // Salvar e gravado na hora no app (salvos.h); a espera na linha existe em
-    // "Marcar como assistido", que so confirma com a resposta da conta.
+    // Salvar e marcar como assistido gravam primeiro na TV e confirmam no mesmo
+    // quadro (a conta segue por uma fila), entao "Salvando..." nao chega a
+    // aparecer: a captura e o estado que o OK deixa na linha.
     if (eh("Dl9tO")) { mockTraktEstado = 1; for (int i = 0; i < 3; i++) { teclaCtx(SDLK_DOWN); quadrosP(10, NULL); } teclaCtx(SDLK_RETURN); quadrosP(40, arqP(NULL)); }
     if (eh("YBbhc")) { teclaCtx(SDLK_DOWN); quadrosP(10, NULL); teclaCtx(SDLK_RETURN); for (int i = 0; i < 12; i++) { char s[8]; snprintf(s, sizeof s, "-m%02d", i); quadroP(i % 3 == 1 ? arqP(s) : NULL); SDL_Delay(14); } quadrosP(60, arqP(NULL)); }
     return 1;
