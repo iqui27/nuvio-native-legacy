@@ -68,6 +68,7 @@ typedef struct {
   TfCena cena[2];
   int at, id, etapa, aberta, montou;
   float escala;              // tamanho da interface de quem abre
+  int semTopo;               // outra capsula ja mostra a hora: o cabecalho fica so com o titulo
   float troca;               // troca de etapa 0..1
   GfxRect cx; float perg;    // a caixa e o cabecalho perseguem a cena
   GfxRect f; int fOn;        // o foco desenhado
@@ -182,7 +183,8 @@ static inline float tfBotao(TfCena *c, float x, float y, float w, float h, const
   cx = w > 0 || !icone ? x + (larg - tw - (icone ? 32.0f : 0)) * 0.5f : x + 32.0f;
   if (foco) tfFoco(c, tipo, (GfxRect){ x, y, larg, h }, h * 0.5f);
   if (icone) { tfIcone(c, icone, cx + 11, y + h * 0.5f, 22, cor); cx += 32; }
-  tfTexto(c, e, rot, cx, y + h * 0.5f, max + 1, cor, TF_ESQ);
+  if (w > 0 && !icone) tfTexto(c, e, rot, x + larg * 0.5f, y + h * 0.5f, max, cor, TF_CEN);
+  else tfTexto(c, e, rot, cx, y + h * 0.5f, max + 1, cor, TF_ESQ);
   if (ativo) tfAlvo(c, (GfxRect){ x, y, larg, h }, focar, agir, a, b);
   return larg;
 }
@@ -383,7 +385,7 @@ static inline void tfDesenhar(Folha *f) {
   modal21_p5_desenhar_fundo(&f->p5, 1);
   r = f->p5.curRect;
   ca = f->p5.alfaConteudo;
-  tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);
+  if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);
   ant = modal21_p5_recorte_iniciar(&f->p5);
 #define TF_X0(q) ((q)->pergunta ? r.x + (r.w - (q)->w) * 0.5f : r.x + r.w - (q)->w)
   { float k = f->troca, sai = anim_clamp(1 - k * 2, 0, 1), entra = red ? k : anim_clamp(k * 2 - 0.4f, 0, 1);

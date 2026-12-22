@@ -308,7 +308,7 @@ static void ajIptvSalvar(void) {
     if(iptv_conta_remover(&c)) { ajIptvEsquecer(&c);iptv_conta_selecionar(anterior); }
     ajIptvEspelhar();uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");return;
   }
-  ajIptvEspelhar();guia_recarregar(1);registro_aviso_legal();
+  ajIptvEspelhar();guia_recarregar(1);registro_aviso_legal_conta(ajIptvNome(iptv_conta_indice()));
   ajIptvListaAbrir(tipo);uxNotificar("Ajuste salvo nesta TV.");
 }
 static int uxRiscoFinal(int op, int novo) {

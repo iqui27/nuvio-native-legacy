@@ -74,7 +74,11 @@ static Uint32 relogio = 1000;
 static const char *saida = ".";
 static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
-static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e); }
+static void tecla(SDL_Keycode k) {
+  SDL_Event e = {0};
+  e.key.keysym.sym = k; e.type = SDL_KEYDOWN; if (!registro_evento(&e)) ajustes_evento(&e);
+  e.type = SDL_KEYUP; if (!registro_evento(&e)) ajustes_evento(&e);
+}
 // `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
 // captura andar no rasterizador de software, so um em cada oito e os finais.
 static int inteiro;
@@ -86,6 +90,7 @@ static void quadros(int n) {
       glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
       ponteiro_quadro(relogio);
       ajustes_desenhar(relogio);
+      registro_desenhar();
       ponteiro_desenhar();
     }
     relogio += 16;
@@ -295,7 +300,7 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "digita")) { SDL_Event e = {0}; a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.keysym.scancode = SDL_SCANCODE_RETURN; { void teclado_teste_concluir(void); teclado_teste_concluir(); } }
   else if (!strcmp(cmd, "preset")) { ajPenSavedLoad(); ajPenSavedSave(strtok(NULL, "")); }
-  else if (!strcmp(cmd, "legal")) registro_legal_abrir();
+  else if (!strcmp(cmd, "legal")) { a = strtok(NULL, ""); if (a) registro_aviso_legal_conta(a); else registro_legal_abrir(); }
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }
