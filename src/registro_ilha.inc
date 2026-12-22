@@ -37,7 +37,7 @@ static int rgVid(void) { return ajustes_vidro(); }
 static TxtLinha rgT(TxtEstilo e, const char *s) { return txt_linha(e, s, RG_TX, 255); }
 static inline TxtLinha rgTC(TxtEstilo e, const char *s, float w) { return txt_linha_corta(e, s, RG_TX, 255, w); }
 static TxtLinha rgTT(TxtEstilo e, const char *s) {
-  unsigned t = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  unsigned t = gfx_mat_foco_tinta();
   return txt_linha(e, s, GFX_TOK_BYTES(t), 255);
 }
 static void rgIcone(const char *n, float x, float y, float l, float al) {
@@ -47,7 +47,7 @@ static void rgIconeCor(const char *n, float x, float y, float l, float r, float 
   gfx_icone((GfxRect){ x, y, l, l }, n, r, g, b, al);
 }
 static void rgIconeT(const char *n, float x, float y, float l, float a) {
-  unsigned t = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  unsigned t = gfx_mat_foco_tinta();
   gfx_icone((GfxRect){ x, y, l, l }, n, GFX_TOK_RGB(t), a);
 }
 static void rgMilhar(char *d, size_t tam, long n);

@@ -754,8 +754,15 @@ enum {
   GFX_MAT_CHROME = 2,
   GFX_MAT_CONTROLE = 3,
   GFX_MAT_CONTROLE_ANINHADO = 4,
-  GFX_MAT_FOCO = 5
+  // Foco de botao de modal e de ilha: segue "Foco na cor de destaque"
+  // (desligado = $glass-fg sem brilho; ligado = acento com o brilho dele).
+  GFX_MAT_FOCO = 5,
+  // Foco no acento por escolha da prancha (Assistir, chips do Guia e do
+  // Diario): nao depende do ajuste.
+  GFX_MAT_FOCO_ACENTO = 6
 };
+// Tinta (token RGBA) do texto e do icone sobre GFX_MAT_FOCO.
+unsigned gfx_mat_foco_tinta(void);
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
 void gfx_material_tv(GfxRect r, float raio, int papel, float a);
 void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura);

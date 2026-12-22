@@ -87,7 +87,7 @@ static void quadros(int n, const char *nome) {
     agendaui_desenhar(agora);
     if (i >= n - 5) gasto += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
     ilha_relogio_visivel(1);
-    ilha_posicionar(1);
+    ilha_posicionar(ILHA_POS_AGENDA);
     ilha_coberta(agendaui_menu_aberto());
     ilha_desenhar(agora);
     if (i == n - 1 && nome) gravar(nome);   // antes do cursor

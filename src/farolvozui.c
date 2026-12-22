@@ -889,7 +889,7 @@ void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   desenharAcoes(V.estado, V.foco, x, by, cw, alpha * op, 1);
   // O cabeçalho persiste em 100% durante T5a/b.
   r.w += NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
-  modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO + 2,
+  modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO,
                             i18n("Digite ou fale"), alpha);
   gfx_recorte_voltar(rec);
 #endif

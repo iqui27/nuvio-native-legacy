@@ -11656,7 +11656,7 @@ void home_sair_modal_abrir(void) {
   sairModalAberto = 1;
   modal21_p5_abrir(&sairP5, MODAL21_FORMA_PERGUNTA,
                    modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
-                   modal21_p5_destino_pergunta(244.0f), (float)NV_R_ISLAND_MODAL,
+                   modal21_p5_destino_pergunta(285.0f), (float)NV_R_ISLAND,
                    1, 0, anim_politica_reduzida || ajustes_animacoes_reduzidas());
 }
 void home_sair_modal_fechar(void) { modal21_p5_fechar(&sairP5); sairModalAberto = 0; }
@@ -11679,11 +11679,11 @@ void home_sair_modal_desenhar(Uint32 agora) {
   if (ca <= 0.01f) return;
   GfxRecorteAnt rec = modal21_p5_recorte_iniciar(&sairP5);
   GfxRect box = sairP5.destino;
-  float pad = 32.0f;
+  float pad = MODAL21_PERGUNTA_PAD;
   float areaW = box.w - 2.0f * pad;
   float y = modal21_cabecalho_relogio(box, pad, box.y + pad, i18n("Sair do Nuvio?"), ca);
   txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("O que você estava assistindo continua de onde parou."),
-                        GFX_TOK_BYTES(NV_C_GLASS_FG), box.x + pad, y, areaW, 28.0f,
+                        GFX_TOK_BYTES(NV_C_GLASS_FG), box.x + pad, y, areaW, MODAL21_LINHA,
                         ca * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   const char *r0 = i18n("Ficar");
   const char *r1 = i18n("Sair");

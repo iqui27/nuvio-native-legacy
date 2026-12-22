@@ -5967,7 +5967,7 @@ static GfxMatPerfil matPerfilTv(int papel) {
     case GFX_MAT_MODAL:
       return (GfxMatPerfil){
         GFX_MAT_MODAL, GFX_VIDRO_PAINEL, 0,
-        0.075f, 0.082f, 0.106f, 0.72f, 0.80f,
+        0.055f, 0.059f, 0.071f, 0.84f, 0.88f,   // $glass-modal (#0E0F12 a .86)
         0.86f, 0.90f, 0.90f,             // sobre o video nao ha desfoque: so a placa protege o texto
         0.094f, 0.102f, 0.122f, 1.00f,   // #181A1F, sempre opaca
         0.105f, 0.80f, 0.88f,
@@ -6165,6 +6165,14 @@ GLuint gfx_modal_blur_obter(void) {
   return vidModalTex;
 }
 
+// "Foco na cor de destaque" vale na TV; fora dela o foco do botao segue no acento.
+static int focoNoAcento(void) {
+  return !layout_tv_ativo() || ajustes_foco_acento();
+}
+unsigned gfx_mat_foco_tinta(void) {
+  return focoNoAcento() ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_BG;
+}
+
 static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura, int semOclusao) {
   GfxRect t = r;
   float tela[4];
@@ -6172,7 +6180,11 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   GfxMatPerfil m = matPerfilTv(papel);
   m.forcarChapado |= semCaptura;
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
-  if (papel == GFX_MAT_FOCO) {
+  if (papel == GFX_MAT_FOCO && !focoNoAcento()) {
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    return;
+  }
+  if (papel == GFX_MAT_FOCO || papel == GFX_MAT_FOCO_ACENTO) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     if (!efeitosMinimos)
