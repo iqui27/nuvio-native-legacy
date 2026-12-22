@@ -649,16 +649,17 @@ static void r2EditoresFolha(void) {
 }
 // PR #880 r2 (P1): a click on another section while an inline draft is open
 // must not reach the rail (ponteiro.c turns a click on a target into OK).
+// AJ_HOME_LAYOUT since 22/12/2026: the text scale left Settings on 14/12.
 static void r2CliqueSecaoNaoGrava(void) {
   int salvo, sec, alvo = -1, alvos = 0;
   const PonteiroAlvo *v; int n;
   GfxRect r;
-  triIniciar(); focarOpcao(AJ_ESCALA_TEXTO); triFocar(AJ_ESCALA_TEXTO); quadros(30);
-  sec = secAtual; salvo = valor[AJ_ESCALA_TEXTO];
+  triIniciar(); focarOpcao(AJ_HOME_LAYOUT); triFocar(AJ_HOME_LAYOUT); quadros(30);
+  sec = secAtual; salvo = valor[AJ_HOME_LAYOUT];
   key(SDLK_RETURN); quadros(30);
-  confere(uxEditor == 1 && uxOp == AJ_ESCALA_TEXTO && triEditorBlade(), "r2: AJ_ESCALA_TEXTO edita no inspetor");
+  confere(uxEditor == 1 && uxOp == AJ_HOME_LAYOUT && triEditorBlade(), "r2: AJ_HOME_LAYOUT edita no inspetor");
   key(uxPendente > 0 ? SDLK_UP : SDLK_DOWN); quadros(10);
-  confere(uxPendente != salvo && valor[AJ_ESCALA_TEXTO] == salvo, "r2: o rascunho mudou sem gravar");
+  confere(uxPendente != salvo && valor[AJ_HOME_LAYOUT] == salvo, "r2: o rascunho mudou sem gravar");
   n = ponteiro_teste_lista(&v);
   for (int i = 0; i < n; i++) if (v[i].focar == triPontSecao || v[i].ativar == triPontSecaoAbrir || v[i].focar == triPontChip) alvos++;
   confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao");
@@ -675,11 +676,11 @@ static void r2CliqueSecaoNaoGrava(void) {
     clique(cx, cy);
   }
   else confere(0, "r2: ha outra secao com retangulo para clicar");
-  confere(valor[AJ_ESCALA_TEXTO] == salvo && secAtual == sec,
+  confere(valor[AJ_HOME_LAYOUT] == salvo && secAtual == sec,
           "r2: clicar em outra secao durante a edicao nao confirma nem grava o rascunho");
   if (uxEditor) key(SDLK_ESCAPE);
   quadros(10);
-  valor[AJ_ESCALA_TEXTO] = salvo;
+  valor[AJ_HOME_LAYOUT] = salvo;
 }
 // PR #880 r2 (P1): the pointer moving inside the open topic keeps the parent's
 // saved scroll; Back restores it.

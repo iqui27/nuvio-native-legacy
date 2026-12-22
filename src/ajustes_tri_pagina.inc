@@ -619,7 +619,7 @@ static void pgMontar(void) {
       for (a = 1; a < v->n; a++) for (b = a; b > 0 && v->l[b - 1].pag > v->l[b].pag; b--) { PgLin t = v->l[b]; v->l[b] = v->l[b - 1]; v->l[b - 1] = t; }
     }
     for (i = 0; i < v->n; i++) if (pgFocoLinha(&v->l[i])) { v->foco = i; pgFoco = v->l[i].pag; }
-    if (v->est21) { if (pgFoco == 200) snprintf(v->leg, sizeof v->leg, "%s", i18n("Mais opções")); else pgLegenda(pgFoco, sec, v->leg, sizeof v->leg); }
+    if (v->est21) { if (pgFoco == 200) snprintf(v->leg, sizeof v->leg, "%s", i18n("Mais opções")); else pgLegenda(pgFoco == 29 ? pgPranchaDe(AJ_LEG_SYNC_AUDIO_MOVEL, uxValorAtual(AJ_LEG_SYNC_AUDIO_MOVEL)) : pgFoco, sec, v->leg, sizeof v->leg); }   // 029 e 030: a mesma pagina, conforme a rede movel
     pgPaginar(v);
     if (!v->est21 && sec == 0 && mais >= 0 && v->n > 1 && v->l[v->n - 1].item == mais && !maisAberto[sec] && v->n <= 10) v->l[v->n - 1].y += 41.0f;
     if (sec == 2) snprintf(v->tit, sizeof v->tit, "%s", pgTexto("Fontes e add-ons", TELA[secIni[sec]].titulo));
@@ -770,6 +770,10 @@ static void pgMontarInsp(void) {
       novo.avisoTom = req >= 0;
       if (op == AJ_VIDRO_CONTORNO) {
         snprintf(novo.aviso, sizeof novo.aviso, "%s", pgTexto("O contorno do vidro só fica disponível com vidro", "Indisponível"));
+        { char vd[96];   // lRxKt: diz tambem onde esta a chave, com os nomes da propria lista
+          const char *f = pgTexto("%s. %s está em %s.", "");
+          uxValorTexto(AJ_VIDRO, uxValorAtual(AJ_VIDRO), vd, sizeof vd);
+          if (f[0]) { char t[96]; snprintf(t, sizeof t, "%s", novo.aviso); snprintf(novo.aviso, sizeof novo.aviso, f, t, pgRotulo(AJ_VIDRO), vd); } }
         desc = pgTexto("Traço sutil opcional na borda dos painéis, controles e linhas em foco. Cartazes nunca recebem contorno.", ajudaOpcao(op));
         snprintf(novo.v1, sizeof novo.v1, "%s%s", i18n(v == 0 ? "Ligado" : "Desligado"), pgTexto(" · valor salvo", ""));
       }

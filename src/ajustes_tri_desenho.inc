@@ -1198,13 +1198,13 @@ static void triDesenhar(void) {
   // caminho (retrato, "Lista", celular) continua nas tres ilhas de sempre.
   if (triBladeLayout()) {
     ajPontEditor = triEditorBlade() && !(uxRestaurar || uxAvisoRisco) && !riscoFolha && !frAberta;
-    // Edicao na linha no palco: anteparo de tela cheia por baixo do que o palco
-    // registrar (rodape, valores). Camada vazia faria qualquer clique virar OK
+    // Editor aberto (no inspetor ou na linha): anteparo de tela cheia por baixo
+    // do que ele registrar. Camada vazia faria qualquer clique fora virar OK
     // (ponteiro.c) e gravar o rascunho.
 #ifdef NV_TOUCH_UI
-    if (uxEditor && !modal && !ajPontInline && ajEditandoLinha(uxOp))
+    if (uxEditor && !modal && !ajPontInline)
 #else
-    if (uxEditor && !modal && ajEditandoLinha(uxOp))
+    if (uxEditor && !modal)
 #endif
       ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, NULL, 0, 0);
     pgDesenhar(modal);

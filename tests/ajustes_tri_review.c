@@ -194,8 +194,8 @@ int main(int argc,char **argv) {
   expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"choice editor shows the title and the restore pill unclipped");
   uxCancelar();
   focarOpcao(AJ_LEG1_TAMANHO);key(SDLK_RETURN);
-  watch(pgRotulo(AJ_LEG1_TAMANHO),"Vale para","Restaurar padrão",NULL);frame(win,output,"numero-inline");
-  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"number editor shows the title, the scope and the restore pill unclipped");
+  watch(pgRotulo(AJ_LEG1_TAMANHO),"salvo:","Restaurar padrão",NULL);frame(win,output,"numero-inline");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"number editor shows the title, the saved value and the restore pill unclipped");
   uxCancelar();
   { int salvoInd=uxIndice; uxIndice=1; focarOpcao(AJ_LEG1_TAMANHO); uxIndice=1; uxAbrirEditor(AJ_LEG1_TAMANHO);
     watch("Tamanho","salvo:",NULL,NULL);frame(win,output,"numero");
@@ -207,7 +207,7 @@ int main(int argc,char **argv) {
   expect(seen[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
   // Wave 1: Dynamic Parental inspector switches between 4-digit profile PIN and 4-8 digit TV admin PIN.
   triIniciar();triEntrar(nSecoes);pgParGrupo=0;   // "Perfil infantil e PIN"
-  triLinha=TRI_P_PIN;watch("PIN do perfil (4 dígitos)",NULL,NULL,NULL);frame(win,output,"parental-pin");
+  triLinha=TRI_P_PIN;watch("Um código de 4 dígitos",NULL,NULL,NULL);frame(win,output,"parental-pin");
   expect(seen[0]&&!clipped[0],"Parental inspector shows 4-digit copy on profile PIN row");
   triLinha=TRI_P_TRAVAR;watch("4–8 dígitos",NULL,NULL,NULL);frame(win,output,"parental-lock");
   expect(seen[0]&&!clipped[0],"Parental inspector shows 4-8 digit TV admin copy on Lock Settings row");

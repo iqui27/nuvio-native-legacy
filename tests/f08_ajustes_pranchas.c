@@ -14,6 +14,16 @@
 //   perf nome n          n quadros medidos: retangulos, preenchimento, CPU
 //   material 0|1         vidro ou solido
 // Estados que so existem com servico de verdade: aqui, valores sinteticos.
+#ifdef NV_ANDROID   // so para desenhar as linhas do Android no harness: o host nao existe aqui
+#include <stdint.h>
+void android_limpar_cache(void) {}
+void android_baixar_registro(const char *a, const char *b, const char *c) { (void)a; (void)b; (void)c; }
+int nv_android_cache_estimate(uint64_t *bytes, int refresh) { (void)refresh; *bytes = 48ull * 1024 * 1024; return 1; }
+void extplayer_atualizar_apps(void) {}
+int extplayer_n_apps(void) { return 0; }
+const char *extplayer_app_pkg(int i) { (void)i; return ""; }
+const char *extplayer_app_nome(int i) { (void)i; return ""; }
+#endif
 #include "../src/homekitapp.h"
 #include "../src/openseek.h"
 #include "../src/jellyfin.h"
