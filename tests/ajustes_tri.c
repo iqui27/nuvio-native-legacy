@@ -45,7 +45,11 @@ int main(void) {
   // Down/Up move the section and the list follows; Right enters, Left/Back leave.
   triSecFoco = 0; focarSecao(0);
   key(SDLK_DOWN); assert(triSecFoco == 1 && secAtual == 1 && focoIndice);
-  key(SDLK_RIGHT); assert(triIlha == TRI_LISTA && !focoIndice && secAtual == 1 && focavel(focoItem));
+  // Prancha n1XhA4: na raiz, Right alcança os atalhos do painel; Left volta ao menu.
+  assert(pgTemAtalhos());
+  key(SDLK_RIGHT); assert(triIlha == TRI_ATALHOS && focoIndice && triSecFoco == 1);
+  key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
+  key(SDLK_RETURN); assert(triIlha == TRI_LISTA && !focoIndice && secAtual == 1 && focavel(focoItem));
   key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
   key(SDLK_RETURN); assert(triIlha == TRI_LISTA);
   key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == 1 && !sair);

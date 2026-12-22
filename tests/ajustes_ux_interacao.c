@@ -285,7 +285,8 @@ int main(void) {
       focarOpcao(AJ_VIDRO);
       assert(visivel(i) && focavel(i));
     } else if (TELA[i].op == AJ_VIDRO_CONTORNO) {
-      assert(!visivel(i) && uxDepOculta(AJ_VIDRO_CONTORNO));
+      // Prancha lRxKt (22/12/2026): no Sólido a linha fica à vista, indisponível.
+      assert(visivel(i) && inativa(AJ_VIDRO_CONTORNO));
     }
   }
   assert(inativa(AJ_VIDRO_CONTORNO));
@@ -362,7 +363,8 @@ int main(void) {
   // opens the draft editor. The draft/cancel/persist contract below belongs to
   // the list layout, where OK opens the editor; pin it instead of depending on
   // the screen-width default.
-  valor[AJ_LAYOUT_AJUSTES] = 1; assert(!triBladeLayout());
+  // 22/12/2026 (prancha L4TDnS): "Lista" na TV usa o esqueleto da TV deitada.
+  valor[AJ_LAYOUT_AJUSTES] = 1; assert(triBladeLayout() && pgLista());
   // Inline segmented control (AJ_HOME_LAYOUT in List): Up/Down stay trapped, Right/Left step draft, Back cancels.
   valor[AJ_HOME_LAYOUT] = 0; assert(gravar());
   original = valor[AJ_HOME_LAYOUT]; antes = arquivo(); abrir(AJ_HOME_LAYOUT);

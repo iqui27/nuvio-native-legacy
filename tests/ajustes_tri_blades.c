@@ -1,6 +1,6 @@
 // Palco blade stack contract (2.1, mockup claude-c): depth is read from state,
 // every block opens as its own blade, Back restores the opener row, values
-// change only on OK, and the stage sits where the mock puts it at each depth,
+// change only on OK, and the three islands sit where the boards put them,
 // measured in physical pixels across factory default, 100%x100%, 3x6 scale
 // matrix, and fixed external rail. Isolated storage, no window, no network.
 #include "../src/ajustes.c"
@@ -19,58 +19,42 @@ static int block(int sec, const char *title) {
     if (TELA[i].tipo == IT_ROT && !strcmp(TELA[i].titulo, title)) return i;
   return -1;
 }
-// Stage physical pixels (1920x1080): top max(119*G, 119*G + H/2 - (h + 270*G)/2 - 10*G).
-static void stageG(float x, float w, float h, float G) {
-  float s = ajustes_tamanho_ajustes();
-  GfxRect p = triPalcoR();
-  float px = p.x * s, py = p.y * s, pw = p.w * s, ph = p.h * s;
-  float hp = 1080.0f - 148.0f * G;
-  assert(near(px, x) && near(pw, w) && near(ph, h));
-  assert(near(px + pw, NV_LAYOUT_REAL_W - 48.0f));
-  assert(near(py, fmaxf(119.0f * G, 119.0f * G + hp * 0.5f - (h + 270.0f * G) * 0.5f - 10.0f * G)));
+// Páginas de Ajustes (pranchas 2.1 e atlas, 22/12/2026): menu 400 na raiz e 104
+// nas páginas; UMA ilha de lista (176, 760) com o conteúdo trocado por nível; e
+// o inspetor (960, 912) até a borda útil. Tudo entre y 120 e 1000.
+static float paginaX(void) { return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) - 48.0f : 0.0f; }
+static void ilha(GfxRect r, float x, float w) {
+  float s = ajustes_tamanho_ajustes(), G = ajEscalaBase();
+  assert(near(r.x * s, x) && near(r.w * s, w));
+  assert(near(r.y * s, 120.0f * G) && near(r.h * s, 880.0f * G));
 }
-static void stage(float x, float w, float h) { stageG(x, w, h, ajEscalaBase()); }
+static void pagina(void) {
+  float G = ajEscalaBase(), d = paginaX();
+  ilha(triSecR(), d + 48.0f * G, 104.0f * G);
+  ilha(triIlha2R(), d + 176.0f * G, 760.0f * G);
+  ilha(triInspR(), d + 960.0f * G, fminf(912.0f * G, NV_LAYOUT_REAL_W - 48.0f - d - 960.0f * G));
+}
 
-// Check full physical-pixel Palco geometry across depths 0..3 for the active settings/text scale.
+// Check full physical-pixel geometry across depths 0..3 for the active settings/text scale.
 static void verifyDepthsPhysical(float expectX0) {
   float s = ajustes_tamanho_ajustes(), G = ajEscalaBase();
-  float x0 = triX0() * s, xf = triXFim() * s;
   assert(triBladeLayout());
-  assert(near(x0, expectX0) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
+  assert(near(triX0() * s, expectX0) && near(triXFim() * s, NV_LAYOUT_REAL_W - 48.0f));
 
-  // Depth 0: index 380G
+  // Depth 0: the labelled menu, no list island focused.
   triIrSecoes(); settle();
-  assert(triProfundidade() == 0 && near(triSecR().w * s, 380.0f * G));
-  assert(near(triSecR().y * s, 119.0f * G) && near(triSecR().h * s, 1080.0f - 148.0f * G));
-  stageG(x0 + 431.0f * G, xf - x0 - 431.0f * G, fminf((xf - x0 - 431.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+  assert(triProfundidade() == 0);
+  ilha(triSecR(), paginaX() + 48.0f * G, 400.0f * G);
 
-  // Depth 1: menu 380G, blade 0 500G
+  // Depths 1, 2 and 3 share the same islands: only the content changes.
   triEntrar(AJS_APARENCIA); settle();
-  assert(triProfundidade() == 1 && near(triSecR().w * s, 380.0f * G));
-  assert(near(triIlha2R().x * s, x0 + 404.0f * G) && near(triIlha2R().w * s, 500.0f * G));
-  assert(near(triIlha2R().y * s, 119.0f * G) && near(triIlha2R().h * s, 1080.0f - 148.0f * G));
-  assert(near(triX0() * s + triU(128.0f) * s, x0 + 128.0f * G));   // breadcrumb align at depth >= 2
-  assert(near(triU(53.0f) * s, 53.0f * G) && near(triU(56.0f) * s, 56.0f * G));
-  stageG(x0 + 943.0f * G, xf - x0 - 943.0f * G, fminf((xf - x0 - 943.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
-
-  // Depth 2: menu 104G, blade 0 500G, blade 1 500G
+  assert(triProfundidade() == 1); pagina();
   int cores = block(AJS_APARENCIA, "Cores e vidro");
   assert(cores >= 0);
   focar(cores); key(SDLK_RIGHT); settle();
-  assert(triProfundidade() == 2 && near(triSecR().w * s, 104.0f * G));
-  { TriPalcoGeom g; triPalcoGeomCalc(&g);
-    assert(near(g.clip[0].x * s, x0 + 128.0f * G) && near(g.clip[0].w * s, 500.0f * G));
-    assert(near(g.clip[1].x * s, x0 + 650.0f * G) && near(g.clip[1].w * s, 500.0f * G));
-    assert(near(g.clip[0].y * s, 119.0f * G) && near(g.clip[0].h * s, 1080.0f - 148.0f * G)); }
-  stageG(x0 + 1195.0f * G, xf - x0 - 1195.0f * G, fminf((xf - x0 - 1195.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
-
-  // Depth 3: menu 104G, blade 1 at x0+128G (500G), blade 2 at x0+650G (500G)
+  assert(triProfundidade() == 2); pagina();
   focarOpcao(AJ_TEMA); key(SDLK_RETURN); settle();
-  assert(triProfundidade() == 3 && uxEditor == 1 && triEditorBlade());
-  { TriPalcoGeom g; triPalcoGeomCalc(&g);
-    assert(near(g.clip[1].x * s, x0 + 128.0f * G) && near(g.clip[1].w * s, 500.0f * G));
-    assert(near(g.clip[2].x * s, x0 + 650.0f * G) && near(g.clip[2].w * s, 500.0f * G)); }
-  stageG(x0 + 1195.0f * G, xf - x0 - 1195.0f * G, fminf((xf - x0 - 1195.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+  assert(triProfundidade() == 3 && uxEditor == 1 && triEditorBlade()); pagina();
   uxCancelar();
   triIrSecoes(); settle();
 }
@@ -236,22 +220,19 @@ int main(void) {
     gfx_escala_txt_definir(ajustes_escala_texto());
   }
 
-  // Index: no blade at all, the wide stage (476 x 1396 x 640) under the chips.
+  // Index: the menu with labels.
   triIrSecoes(); settle();
-  assert(triProfundidade() == 0 && near(triSecR().w * s, 380.0f));
-  stage(x0 + 431.0f, xf - x0 - 431.0f, 640.0f);
+  assert(triProfundidade() == 0 && near(triSecR().w * s, 400.0f));
 
   // Section (depth 1): every block is a drill row, even the two-option ones.
   triEntrar(AJS_APARENCIA); settle();
   assert(triProfundidade() == 1 && triIlha == TRI_LISTA);
   int cores = block(AJS_APARENCIA, "Cores e vidro"), fileiras = block(AJS_HOME, "Fileiras");
   assert(cores >= 0 && fileiras >= 0 && triTopico(cores) && triTopico(fileiras));
-  stage(x0 + 943.0f, xf - x0 - 943.0f, (xf - x0 - 943.0f) * 9.0f / 16.0f);
 
   // Open: Right on the block opens its blade (depth 2); the menu condenses to 104.
   focar(cores); key(SDLK_RIGHT); settle();
   assert(triSubmenu == cores && triProfundidade() == 2 && near(triSecR().w * s, 104.0f));
-  stage(x0 + 1195.0f, xf - x0 - 1195.0f, (xf - x0 - 1195.0f) * 9.0f / 16.0f);
 
   // Depth 3: OK on the accent opens the palette blade. Moving inside it only
   // previews; Back cancels and lands on the opener row.

@@ -984,7 +984,7 @@ int main(int argc, char **argv) {
         if (!strcmp(rot, "Farol")) cntFarol++;
       }
     }
-    assert(cntPainel == 11 && cntCaps == 12 && cntAb == 12); // +AJ_DORMIU em integracao/2.1
+    assert(cntPainel == 11 && cntCaps == 15 && cntAb == 12); // +envio, chave do TheIntroDB e ID do AniSkip; +AJ_DORMIU em integracao/2.1
     assert(cntFnt == 9 && cntExib == 11 && cntFarol == 6);
     assert(!strcmp(uxBloco(AJ_CW_FONTE), "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
     assert(!strcmp(uxBloco(AJ_CW_PROXIMO), "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);

@@ -936,7 +936,7 @@ static void pvPintar(const PvEst *e) {
     case PV_A_SENSE: pvN1Sense(); break;
     case PV_A_MATERIAL: pvN1Material(e->liga); break;
     case PV_A_TELA: {   // as tres telas da vitrine de Reproducao
-      static const unsigned G[3][2] = { { 0x6E2A2AFFu, 0x3A1414FFu }, { 0x4B3A8AFFu, 0x221A48FFu }, { 0x8A7448FFu, 0x43361CFFu } };
+      const unsigned G[3][2] = { { PV_HEX(110, 42, 42, 1), PV_HEX(58, 20, 20, 1) }, { PV_HEX(75, 58, 138, 1), PV_HEX(34, 26, 72, 1) }, { PV_HEX(138, 116, 72, 1), PV_HEX(67, 54, 28, 1) } };
       int k = -10 - e->op; if (k < 0 || k > 2) k = 0;
       pvGrad2(PV_N1R, 0, 160, G[k][0], G[k][1]); break;
     }
