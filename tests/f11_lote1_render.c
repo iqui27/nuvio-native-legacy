@@ -427,6 +427,9 @@ int main(int argc, char **argv) {
   gpun_definir_nivel(0);
   ajustes_shot_valor("escalaTextoLocal", 2);
   ajustes_shot_valor("chaptersKindsLocal", 7);
+  // A linha de formato da prancha F11-02 (o padrao de fabrica segue nas marcas).
+  ajustes_shot_valor("plrFormatoLocal", PLR_FMT_TEXTO);
+  ajustes_shot_valor("plrFormatoPosLocal", PLR_POS_ABAIXO);
   ajustes_shot_valor("seekrLocal", 0);
   ajustes_shot_valor("seekrFitaLocal", 0);
   ajustes_shot_valor("classifPlayerLocal", 1);

@@ -348,6 +348,9 @@ int main(void) {
   ajustes_iniciar();
   ajustes_shot_valor("escalaTextoLocal", 2);
   ajustes_shot_valor("chaptersKindsLocal", 7);
+  // A linha de formato da prancha F11-02 (o padrao de fabrica segue nas marcas).
+  ajustes_shot_valor("plrFormatoLocal", PLR_FMT_TEXTO);
+  ajustes_shot_valor("plrFormatoPosLocal", PLR_POS_ABAIXO);
   gfx_escala_txt_definir(1.0f);
   gfx_escala_ui_definir(1.0f);
   ajustes_definir_vidro(1);

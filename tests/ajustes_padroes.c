@@ -539,10 +539,9 @@ int main(void) {
     assert(definirValorDireto(AJ_VIDRO_FOSCO, 2));
   }
   assert(!gpun_fosco_vetado());
-  // F11 P1: de fabrica, formato em texto abaixo do episodio. A escolha continua local.
+  // Formato do player: de fabrica, o que o OSD sempre foi (marcas no canto de cima); local (o web nao tem).
   assert(AJ_PLR_FORMATO > AJ_LOG_REDE && AJ_PAUSA_COMENTARIOS == AJ_DIARIO_NUVEM + 1 && AJ_PLR_FORMATO_POS == AJ_PAUSA_ELENCO + 1 && AJ_N > AJ_PLR_FORMATO_POS);
-  assert(valor[AJ_PLR_FORMATO_POS] == PLR_POS_ABAIXO && ajustes_plr_formato_pos() == PLR_POS_ABAIXO);
-  assert(valor[AJ_PLR_FORMATO] == PLR_FMT_TEXTO && ajustes_plr_formato() == PLR_FMT_TEXTO);
+  assert(valor[AJ_PLR_FORMATO_POS] == PLR_POS_CANTO && ajustes_plr_formato_pos() == PLR_POS_CANTO);
   assert(!strcmp(CHAVE[AJ_PLR_FORMATO_POS], "plrFormatoPosLocal") && somenteDesteAparelho(AJ_PLR_FORMATO_POS));
   valor[AJ_PLR_FORMATO_POS] = 99; assert(ajustes_plr_formato_pos() == PLR_POS_CANTO);   // fora da lista: o canto
   valor[AJ_PLR_FORMATO] = PLR_FMT_OFF; assert(inativa(AJ_PLR_FORMATO_POS));
