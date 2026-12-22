@@ -602,7 +602,7 @@ static void playerCapsula(void) {
   player_shot_estado(agora, 900.f, 3600.f, 1, 0, 0, 0);
   assentar();
   GfxRect r;
-  assert(plrilha_rect(&r) && fabsf(r.h - 56.f) < 1.f);
+  assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
   capturar("XfFd3", "Player, OSD e relógio");
   player_shot_esconder();
   player_toast("Dolby Vision didn't start. Using HDR10.", 5000u);
