@@ -333,6 +333,10 @@ static void testB2FocusRestoreAndModeClocks(void) {
   }
   cat_definir(items, 5);
   reconstruir();
+  // First entry lands on the first title (B1-01); a key press ends that wait.
+  step(16);
+  assert(foco.fileira == gradeIni() && celulaEmFoco() == 0);
+  focoInicialPendente = 0;
   // Focus cell 2 ("tt1000003") via D-pad / update cycle
   foco.fileira = BIB_FIL_GRADE;
   foco.coluna = 2;

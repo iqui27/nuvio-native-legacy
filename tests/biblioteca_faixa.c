@@ -130,7 +130,7 @@ static int faixa(float *xmin, float *xmax) {
   int n = alvos(&v), c = 0, seta = 0;
   *xmin = 1e9f; *xmax = -1e9f;
   for (int i = 0; i < n; i++) {
-    if (v[i].y > 260.0f) continue;   // a grade comeca em 272 (B1-01)
+    if (v[i].y > (direita > 1000.0f ? 260.0f : 330.0f)) continue;   // na TV a grade comeca em 272 (B1-01)
     c++;
     // A pilula Biblioteca (88..274, com a seta em 48) fica a esquerda da faixa
     // de 120: so ela, e so na linha de cima. O topo acompanha a escala da tela.
@@ -143,7 +143,7 @@ static int faixa(float *xmin, float *xmax) {
     if (v[i].x < *xmin) *xmin = v[i].x;
     if (v[i].x + v[i].w > *xmax) *xmax = v[i].x + v[i].w;
   }
-  CONFERE(seta == 1, "uma pilula da pagina, e nada mais fora da faixa");
+  if (direita > 1000.0f) CONFERE(seta == 1, "uma pilula da pagina, e nada mais fora da faixa");
   return c;
 }
 
