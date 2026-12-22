@@ -53,7 +53,7 @@ for i, module in enumerate(modules):
     state = re.search(r'int \w+ = ([\w.]+);', f)[1]
     getters.append(f.replace(state, f'pedidos[{i}]'))
 (out / 'relogio_pedidos.inc').write_text(''.join(getters))
-(out / 'relogio_app.inc').write_text(block + funcao('src/app.c', 'static int relogioInterrompido(') + funcao('src/app.c', 'static int relogioCamadaAberta(') + funcao('src/app.c', 'static int relogioCabe('))
+(out / 'relogio_app.inc').write_text(block + funcao('src/app.c', 'static int relogioInterrompido(') + funcao('src/app.c', 'static int relogioCamadaAberta(') + funcao('src/app.c', 'static int relogioSobVeu(') + funcao('src/app.c', 'static int relogioCabe('))
 (out / 'relogio_salvos.inc').write_text(funcao('src/app.c', 'static void alternarSalvos('))
 (out / 'relogio_ilha.inc').write_text(''.join(funcao('src/ilha.c', f) for f in (
  'void ilha_relogio_visivel(', 'static void desenharFocoRelogio(',
