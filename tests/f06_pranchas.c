@@ -111,6 +111,10 @@ static void tecla(SDL_Keycode k) {
   roda(3);
 }
 static void teclas(SDL_Keycode k, int n) { while (n--) tecla(k); }
+static void sobeAte(int fil) {
+  for (int i = 0; i < 12 && (foco.fileira != fil || estadoFoco || focoOrigem || focoPilula); i++) tecla(SDLK_UP);
+  if (foco.fileira != fil) printf("NAO SUBIU a %d: %d,%d est=%d origem=%d pil=%d\n", fil, foco.fileira, foco.coluna, estadoFoco, focoOrigem, focoPilula);
+}
 static void digita(const char *s) {
   SDL_Event e = {0};
   e.type = SDL_TEXTINPUT; snprintf(e.text.text, sizeof e.text.text, "%s", s);
@@ -118,7 +122,9 @@ static void digita(const char *s) {
 }
 
 /* ---- dados ---- */
-static void poeArte(char *dst, size_t n, int img) { if (img) snprintf(dst, n, "%s/%d.jpg", arte, img); else dst[0] = 0; }
+static void poeArte(char *dst, size_t n, int img) { if (img) snprintf(dst, n, "%s/%d.jpg", arte, img); else snprintf(dst, n, "%s/sem-capa.jpg", arte); }
+/* Titulos fora da tela, so para a contagem do resumo bater com a da prancha. */
+static void completa(int ate);
 static void item(CatItem *c, int k, const char *titulo, int img, const char *meta, const char *selo) {
   memset(c, 0, sizeof *c);
   snprintf(c->imdb, sizeof c->imdb, "tt%07d", 9000000 + k);
@@ -138,6 +144,14 @@ static void publica(void) {
   salvos_esquecer();
   cat_definir_tudo(itens, nItens, &f, 1);
 }
+static void completa(int ate) {
+  for (int i = nItens; i < ate; i++) {
+    itens[i] = itens[nItens - 1];
+    snprintf(itens[i].imdb, sizeof itens[i].imdb, "tt%07d", 9000000 + i);
+    snprintf(itens[i].titulo, sizeof itens[i].titulo, "Title %d", i + 1);
+  }
+  if (ate > nItens) nItens = ate;
+}
 static void semear(const PrTit *v, int n, int m) {
   nItens = 0;
   for (int i = 0; i < n; i++) {
@@ -149,8 +163,10 @@ static void semear(const PrTit *v, int n, int m) {
   }
   if (m == MODO_ANDAMENTO) {
     snprintf(itens[0].tipo, sizeof itens[0].tipo, "series");
-    itens[0].temporada = 1; itens[0].episodio = 9; itens[0].restanteMin = 24; itens[0].progresso = 58;
+    itens[0].temporada = 1; itens[0].episodio = 9; itens[0].restanteMin = 24; itens[0].progresso = 62;
+    { static const int p[] = { 62, 30, 85, 12, 45, 70, 20 }; for (int i = 0; i < 7; i++) itens[i].progresso = p[i]; }
   }
+  completa(m == MODO_PARAVER ? 22 : m == MODO_ANDAMENTO ? 51 : n);
   publica();
 }
 static void listas(const PrLista *v, int n, int fonteL, int propria, int semTotal) {
@@ -203,7 +219,7 @@ static void entrar(int m) {
   if (m == MODO_PARAVER) { tipo = TIPO_FILME; reconstruir(); focoInicialPendente = 1; }
   roda(6);
   if (m != MODO_PARAVER) {
-    while (foco.fileira != BIB_FIL_MODO || estadoFoco) tecla(SDLK_UP);
+    sobeAte(BIB_FIL_MODO);
     teclas(SDLK_RIGHT, m); tecla(SDLK_RETURN); roda(30);
   }
 }
@@ -280,7 +296,7 @@ int main(int argc, char **argv) {
     publica(); cat_historico_definir_id("tt9000002", "movie", 1);
     biblioteca_servidores_qualidade(gFontes);
     entrar(MODO_PARAVER); incluirAndamentoHome = 1; reconstruir(); roda(4);
-    while (foco.fileira != BIB_FIL_PICK) tecla(SDLK_UP);
+    sobeAte(BIB_FIL_PICK);
     teclas(SDLK_RIGHT, 6); tecla(SDLK_RETURN); roda(30); tecla(SDLK_DOWN); incluirAndamentoHome = 1; reconstruir();
     foco.fileira = gradeIni(); foco.coluna = 0; foto("B1-02");
     exibicao = VIS_CARTAZ; gravarPref(); biblioteca_servidores_qualidade(NULL);
@@ -299,7 +315,7 @@ int main(int argc, char **argv) {
   SE("B1-05") { nItens = 0; publica(); gTrakt = 0; conta[MODO_COLECOES] = 0; entrar(MODO_COLECOES); foto("B1-05"); gTrakt = 1; conta[MODO_COLECOES] = 11; }
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
   SE("B2-01") { entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B2-01"); }
-  SE("B2-02") { entrar(MODO_PARAVER); while (foco.fileira != BIB_FIL_MODO) tecla(SDLK_UP); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B2-02"); }
+  SE("B2-02") { entrar(MODO_PARAVER); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B2-02"); }
   SE("B2-03") { conta[0] = 21; entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B2-03"); conta[0] = 22; }
   SE("B9-01") { nItens = 0; publica(); gWl = DESC_WATCHLIST_CARREGANDO; entrar(MODO_PARAVER); foto("B9-01"); gWl = DESC_WATCHLIST_OK; }
   SE("B9-02") { nItens = 0; publica(); gWl = DESC_WATCHLIST_FALHOU; entrar(MODO_PARAVER); foto("B9-02"); gWl = DESC_WATCHLIST_OK; }
@@ -307,7 +323,7 @@ int main(int argc, char **argv) {
   SE("B9-03") { gWl = DESC_WATCHLIST_FALHOU; entrar(MODO_PARAVER); foto("B9-03"); gWl = DESC_WATCHLIST_OK; }
 
   SE("B3-01") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0); entrarListas(FONTE_NUVIO); foto("B3-01"); }
-  SE("B3-02") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0); entrarListas(FONTE_NUVIO); while (foco.fileira != BIB_FIL_MODO) tecla(SDLK_UP); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B3-02"); }
+  SE("B3-02") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0); entrarListas(FONTE_NUVIO); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B3-02"); }
   SE("B3-05") { listas(PR_B305, N(PR_B305), LST_TRAKT, 1, 0); entrarListas(FONTE_TRAKT); foto("B3-05"); }
   SE("B3-06") { listas(PR_B306, N(PR_B306), LST_SIMKL, 0, 0); entrarListas(FONTE_SIMKL); foto("B3-06"); }
   SE("B3-07") { listas(PR_B307, N(PR_B307), LST_TRAKT, 0, 0); entrarListas(FONTE_PUB); foto("B3-07"); }

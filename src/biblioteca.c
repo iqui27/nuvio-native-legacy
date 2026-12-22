@@ -8333,11 +8333,19 @@ static void desenhaTrilha(Uint32 agora) {
   txt_desenhar(txt_linha(TXT_HERO_META, progress, 220, 222, 228, 255), about.x + 28, noteY + noteH - 34);
 }
 
+// FUNDO DA BIBLIOTECA NA TV: $bg-neutral, a mesma base da Home e do Ver tudo.
+// O tema estilizado troca a cor viva do fundo; ai vale a cor dele.
+static unsigned bibFundo(void) {
+  if (bibTv() && fabsf(NV_COR_FUNDO_R - 0.051f) < 0.0005f && fabsf(NV_COR_FUNDO_B - 0.051f) < 0.0005f)
+    return NV_C_BG_NEUTRAL & 0xFFFFFF00u;
+  return ((unsigned)(NV_COR_FUNDO_R * 255.0f + 0.5f) << 24)
+       | ((unsigned)(NV_COR_FUNDO_G * 255.0f + 0.5f) << 16)
+       | ((unsigned)(NV_COR_FUNDO_B * 255.0f + 0.5f) << 8);
+}
+
 static void bibDesenhaFadeInferior(float altura) {
   const float stops[] = { 0.0f, 0.35f, 0.72f, 0.92f };
-  const unsigned base = ((unsigned)(NV_COR_FUNDO_R * 255.0f + 0.5f) << 24)
-                      | ((unsigned)(NV_COR_FUNDO_G * 255.0f + 0.5f) << 16)
-                      | ((unsigned)(NV_COR_FUNDO_B * 255.0f + 0.5f) << 8);
+  const unsigned base = bibFundo();
   const unsigned cores[] = {
     base,
     base | 80u,
@@ -8396,6 +8404,9 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // antes de app_desenhar. Pintar por cima era uma camada de tela cheia jogada
   // fora por quadro — e o custo dominante nesta GPU e fill rate (gfx.c registra
   // que DUAS camadas de tela cheia derrubavam a Mali-G71 para ~40fps).
+  // Na TV a base e $bg-neutral: cor chapada opaca de tela cheia vira glClear em
+  // gfx_rect (nenhum fragmento a mais).
+  if (bibTv()) gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(bibFundo()), 1.0f);
 
   // B0-M2 T1: morph lista <-> mosaico (500 ms normal: retangulo + conteudo
   // 170..330 ms espelhado; reduzido: fade 120 ms).
@@ -8582,6 +8593,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
             folga = fmaxf(folga, 38.0f * gfx_poster_k());
           gTopo -= folga;
         }
+        if (passe == 1 && bibTv()) gTopo -= 44.0f * bibTlK();   // halo da sombra do foco
         gfx_recorte(0.0f, gTopo, NV_TELA_W, BIB_GRADE_BASE - gTopo);
       }
       if (!flip && (topo - BIB_POSTER_H * BIB_FOCO_ESCALA * .5f >= BIB_GRADE_BASE ||
