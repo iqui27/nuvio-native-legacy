@@ -1183,15 +1183,16 @@ static void formatarProgF06(const CatItem *ci, char *out, size_t tam) {
     snprintf(out, tam, "%s", !strcmp(ci->tipo, "series") ? i18n("Série") : i18n("Filme"));
   }
 }
+#define F06_SUB_H 19.0f   // e9BdPE: a linha Caption sob o titulo
 static float alturaFolhaF06(const CatItem *ci, const char *prog) {
-  float w = MODAL21_FOLHA_W - 2.0f * MODAL21_FOLHA_PADX;
+  float w = MODAL21_FOLHA_W - MODAL21_FOLHA_PADX - MODAL21_FOLHA_DIR;
   float h = MODAL21_FOLHA_PADY + MODAL21_CAB_H;
   const char *sub = (prog && prog[0]) ? prog : "";
   const char *rot0 = i18n("Reproduzir"), *rot1 = i18n("Remover da fileira"), *rot1b = i18n("Remover?");
-  float w0 = modal21_botao_largura(rot0, NULL);
-  float w1 = modal21_p6_largura(rot1, rot1b);
+  float w0 = modal21_botao_largura(rot0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA;
+  float w1 = modal21_p6_largura(rot1, rot1b) + MODAL21_FOLHA_BOTAO_FOLGA;
   (void)ci;
-  if (sub[0]) h += (float)txt_linha(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).h + MODAL21_ACOES_VAO;
+  if (sub[0]) h += F06_SUB_H + MODAL21_ACOES_VAO;
   else h += 12.0f;
   if (w0 + MODAL21_BOTAO_GAP + w1 > w) h += MODAL21_BOTAO_H * 2.0f + 12.0f;
   else h += MODAL21_BOTAO_H;
@@ -3207,21 +3208,21 @@ static void desenhaFolhaF06(Uint32 agora) {
   GfxRecorteAnt rec = modal21_p5_recorte_iniciar(&f06P5);
   GfxRect box = f06P5.destino;
   const float pad = MODAL21_FOLHA_PADX;
-  const float rw = box.w - 2.0f * pad;
+  const float rw = box.w - pad - MODAL21_FOLHA_DIR;
   const char *titulo = f06Item.titulo[0] ? f06Item.titulo : i18n("Continuar assistindo");
   float y = modal21_cabecalho_relogio(box, pad, box.y + MODAL21_FOLHA_PADY, titulo, ca);
   if (f06Prog[0]) {
     TxtLinha lp = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, f06Prog, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, rw);
-    txt_desenhar_alpha(lp, box.x + pad, y, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
-    y += (float)lp.h + MODAL21_ACOES_VAO;
+    txt_desenhar_alpha(lp, box.x + pad, y + (F06_SUB_H - (float)lp.h) * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
+    y += F06_SUB_H + MODAL21_ACOES_VAO;
   } else {
     y += 12.0f;
   }
   const char *r0 = i18n("Reproduzir");
   const char *r1 = i18n("Remover da fileira");
   const char *r1Arm = i18n("Remover?");
-  float w0 = modal21_botao_largura(r0, NULL);
-  float w1 = modal21_p6_largura(r1, r1Arm);
+  float w0 = modal21_botao_largura(r0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA;
+  float w1 = modal21_p6_largura(r1, r1Arm) + MODAL21_FOLHA_BOTAO_FOLGA;
   float bx = box.x + pad;
   int empilha = w0 + MODAL21_BOTAO_GAP + w1 > rw;
   GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };

@@ -110,7 +110,7 @@ static void cenas(const char *suf) {
   limpar();
   home_sair_modal_abrir(); assentar(); assert(home_sair_modal_foco() == 0); capturar(ID("GkdCj"));
   home_sair_modal_fechar();
-  limpar(); camadaExtra = camadaErro; passo(16); capturar(ID("PdEOG"));
+  limpar(); camadaExtra = camadaErro; assentar(); capturar(ID("PdEOG"));
   limpar(); diarionuvem_pedir_desligar(); modalDaIlha(ID("b2YOZ"), 0);
   limpar(); avisos_teste_queda("O Nuvio parou."); modalDaIlha(ID("f7aEUi"), 0);
   limpar(); farolgostoui_abrir_zerar(); assentar(); assert(farolgostoui_foco() == 1); capturar(ID("TJe9w"));
@@ -177,7 +177,7 @@ int main(int argc, char **argv) {
   dados_iniciar(dados);
   dados_gravar("aparencia-20.txt", "1\n");
   dados_gravar("ajustes.txt", "idioma 0\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\ncollapseSidebar 1\n");
-  dados_gravar("perfis.txt", "1\t0\t1\t0\t#4831A1\tAna\t\t\t0\n");
+  dados_gravar("perfis.txt", "1\t0\t1\t0\t#7C5CFF\tAna\t\t\t0\n");
   dados_gravar("perfil.txt", "1\n");
   perfis_carregar_ativo();
   ajustes_dir(dados);

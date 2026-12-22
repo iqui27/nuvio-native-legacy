@@ -562,7 +562,7 @@ float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo
   float cyTit = topoY + (box.w > MODAL21_FOLHA_W ? 17.0f : 19.0f);
   if (a <= 0.002f) return topoY + MODAL21_CAB_H;
 
-  float rightX = box.x + box.w - padX;
+  float rightX = box.x + box.w - modal21_cab_dir(box, padX);
   if (inicial && inicial[0]) {
     float sz = MODAL21_CAB_AVATAR;
     if (inicial[0] != ' ') {
@@ -603,7 +603,7 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
   float padX = folha ? MODAL21_FOLHA_PADX : MODAL21_PERGUNTA_PAD;
   float topo = folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD;
   float padY = folha ? MODAL21_FOLHA_BASE : MODAL21_PERGUNTA_PAD;
-  float areaW = box.w - 2.0f * padX;
+  float areaW = box.w - padX - modal21_cab_dir(box, padX);
   float y = modal21_cabecalho(box, padX, box.y + topo, titulo, hora, inicial, corBadge, a);
   if (mensagem && mensagem[0]) {
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG),
@@ -612,7 +612,8 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
   }
   const char *r0 = (rot0 && rot0[0]) ? rot0 : "Tentar de novo";
   const char *r1 = (rot1 && rot1[0]) ? rot1 : "Fechar";
-  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float folga = folha ? MODAL21_FOLHA_BOTAO_FOLGA : 0.0f;
+  float natW[2] = { modal21_botao_largura(r0, NULL) + folga, modal21_botao_largura(r1, NULL) + folga };
   float outW[2] = { natW[0], natW[1] };
   // PdEOG divide a largura; a Folha do U5 (tSZrD) deixa os dois no tamanho natural.
   if (folha) modal21_botoes_caber(areaW, 2, natW, outW);
