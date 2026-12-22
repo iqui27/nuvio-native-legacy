@@ -1718,6 +1718,11 @@ static int lerVideos(const char *corpo, AgEp *saida, int max) {
       if (!js_texto_raiz_em(v, vf, "name", e.nome, sizeof e.nome) || !e.nome[0])
         js_texto_raiz_em(v, vf, "title", e.nome, sizeof e.nome);
       e.visto = -1;
+      // A nota ja vem neste corpo (`rating`; outras fontes usam `imdbRating`),
+      // com a mesma leitura de epVideoPreencher em descoberta.c.
+      { double nota = js_num(v, vf, "imdbRating", 0.0);
+        if (nota <= 0.0) nota = js_num(v, vf, "rating", 0.0);
+        if (nota > 0.0 && nota <= 10.0) e.nota = (int)(nota * 10.0 + 0.5); }
       saida[n++] = e;
     }
     v = js_prox(vf);
