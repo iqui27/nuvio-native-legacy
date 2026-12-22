@@ -300,6 +300,9 @@ typedef struct{const char *code,*vidro,*solido;}Spec;
 static const char *spec_de(const Spec *s){return vidro?s->vidro:s->solido;}
 static int tem(const Spec *s){return quer(s->code)&&spec_de(s);}
 static const Spec V01={"V-01","KxNf8","kiGo9"};
+/* LT-09: ficha de filme do provedor (sem prancha; molde da V-06). */
+static const Spec FILME={"LT-09","LT-09-solto","LT-09-solto"};
+static const Spec FILME_CW={"LT-09-cw","LT-09-cw","LT-09-cw"};
 static const Spec V03={"V-03","iDjFj",NULL};
 static const Spec V05={"V-05","YkOLX",NULL};
 static const Spec V06={"V-06","gEhQj","xSDLc"};
@@ -674,6 +677,15 @@ int main(int argc,char **argv){
     base("vod-filmes",VOD_ITEM+2);captura(w,dir,spec_de(&V01));
     /* V-01: o heroi e o do foco e a capsula nao tem foco. */
     assert(vod_hero==2&&nav<0&&focus==VOD_ITEM+2);
+  }
+  for(int cw=0;cw<2;cw++)if(tem(cw?&FILME_CW:&FILME)){
+    /* LT-09: OK no cartao abre a ficha com o foco no filme; OK de novo toca. */
+    if(cw)filme_progresso(&inventory[2],2280,114*60);
+    base("vod-filmes",VOD_ITEM+2);for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    activate(focus);assert(!strcmp(screen,"vod-titulo")&&selected==2&&focus==0);
+    captura(w,dir,spec_de(cw?&FILME_CW:&FILME));
+    assert(v21_filme_progresso(NULL)==cw&&focus==0&&nav<0);
+    go("vod-filmes");progresso_limpar();
   }
   if(tem(&V03)){
     /* V-03: lateral aberta pelo ← no 1º cartao, foco em «Filmes» (800). */

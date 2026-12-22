@@ -121,7 +121,7 @@ static int fk_ngr;
 static char fk_dvr_dir[512] = "/tmp";
 
 static int fk_dvr_suportado(char *motivo, size_t n) {
-  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Esta TV não permite gravar em segundo plano.");
+  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Nesta TV, o webOS não permite gravar em disco nem enviar gravações pela rede.");
   return fk_dvr_sup;
 }
 static int fk_dvr_listar_agendados(DvrAgendamento *out, int max) {
@@ -1301,6 +1301,36 @@ int main(int argc, char **argv) {
         plrilha_desenhar(SDL_GetTicks());
         if (f == 29) salvar(dir, "D-06");
         SDL_GL_SwapWindow(w); SDL_Delay(6);
+      }
+    }
+  }
+
+  /* LT-15: numero, zapping e erro do canal, sem prancha propria (seguem G-07 e
+   * D-05). So saem pedidos pelo nome: o lote continua com os 51 PNGs de sempre. */
+  { const char *so = getenv("NUVIO_SHOT_SO");
+    static const char *LT[] = {"LT-15-numero", "LT-15-meio", "LT-15-sem-canal", "LT-15-zap", "LT-15-salto", "LT-15-erro"};
+    for (int i = 0; so && i < 6; i++) if (!strcmp(so, LT[i])) {
+      const char *logo = "../images/f05/logos/hbo-tv-white.png";
+      int n = i == 1 ? 9 : 60;
+      for (int f = 0; f < n; f++) {
+        SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
+        glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
+        pintar_fundo_cheio(art_live_bg);
+        if (i <= 1) { aovivo_numero_contexto(logo, 0.62f); aovivo_numero_desenhar("1 0 1", "HBO HD", "", 1.0f); }
+        else if (i == 2) { aovivo_numero_contexto(NULL, 0.62f); aovivo_numero_desenhar("9 9 9", NULL, "", 1.0f); }
+        else if (i <= 4) {
+          AoVivoBanner b; memset(&b, 0, sizeof b);
+          b.nome = i == 4 ? "National Geographic Wild UHD Leste" : "HBO HD"; b.logo = logo; b.agoraTit = "The Last of Us";
+          b.numero = 101; b.salto = i == 4 ? 3 : 1;
+          aovivo_banner_desenhar(&b, 1.0f);
+        } else {
+          aovivo_erro_foco(0);
+          aovivo_erro_desenhar("HBO HD", logo, "", "", 1.0f);
+        }
+        aovivo_troca_fechar(1.0f);
+        plrilha_desenhar(SDL_GetTicks());
+        if (f == n - 1) salvar(dir, LT[i]);
+        SDL_GL_SwapWindow(w); SDL_Delay(12);
       }
     }
   }
