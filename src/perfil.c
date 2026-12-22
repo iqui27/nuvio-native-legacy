@@ -835,43 +835,30 @@ static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
 
 static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
                       int foco, float alpha) {
-  float x = r.x;
   float a = alpha;
   foco = foco && hubComFoco();
   if (foco) {
     plrui_pilula_foco(r, a);
-  } else if (!icone && ajustes_vidro()) {
-    corTok(r, .5f, NV_C_GLASS_CHIP, a);
-    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
-  } else if (ajustes_vidro()) {
-    plrui_material_plano(r, r.h * 0.5f, a);
   } else {
-    corTok(r, 0.5f, NV_C_SOLID_CHIP, a);
+    corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
   }
   {
     int ink = foco ? ajustes_tinta_foco() : 243;
-    float cx = x + 22.0f;
-    float cy = r.y + r.h * 0.5f;
-    if (icone && icone[0]) {
-      gfx_icone((GfxRect){ cx, cy - 10.0f, 20.0f, 20.0f }, icone,
-                (float)ink / 255.0f, (float)ink / 255.0f, (float)ink / 255.0f, a);
-      cx += 28.0f;
-    }
     uint32_t cInk = foco ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
-    if (!icone) {
-      float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-      escreverTokBruta(papelBodyL(), rotulo, cInk, x + (r.w - texto) * .5f,
-                       r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
-    } else {
-      escreverTok(papelBody(), rotulo, cInk, cx, r.y + (r.h - 24.0f) * 0.5f,
-                  r.w - (cx - r.x) - 16.0f, a);
-    }
+    float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
+    float vaoIc = icone && icone[0] ? 34.0f : 0.0f;   // icone de 24 e o vao
+    float cx = r.x + (r.w - texto - vaoIc) * .5f;
+    if (vaoIc > 0.0f)
+      gfx_icone((GfxRect){ cx, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, icone,
+                (float)ink / 255.0f, (float)ink / 255.0f, (float)ink / 255.0f, a);
+    escreverTokBruta(papelBodyL(), rotulo, cInk, cx + vaoIc, r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
   }
 }
 
 static float pillBotaoLargura(const char *rotulo, const char *icone) {
-  float w = 44.0f + (float)txt_largura_familia(papelBody(), rotulo, txt_fonte_interface());
-  if (icone && icone[0]) w += 28.0f;
+  float w = 2.0f * NV_R_PANEL + (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
+  if (icone && icone[0]) w += 34.0f;
   return w < 120.0f ? 120.0f : w;
 }
 
@@ -1270,10 +1257,14 @@ static void desenharAmigos(float a) {
   if (nAm <= 0) {
     const char *rot = i18n("Adicionar amigo");
     float bw = pillBotaoLargura(rot, "aj_user-plus");
-    float bx = PF_PAGE_R - bw;
-    GfxRect br = { bx, y + 6.0f, bw, 56.0f };
-    escreverTok(papelBodyL(), i18n("Nenhum amigo ainda"), NV_C_GLASS_FG, x - 32.0f, y + 4.0f, 300.0f, a);
-    escreverTok(papelCap(), i18n("Indicações aparecem aqui"), NV_C_GLASS_FG_66, x - 32.0f, y + 34.0f, 300.0f, a);
+    const char *t1 = i18n("Nenhum amigo ainda"), *t2 = i18n("Indicações aparecem aqui");
+    float tw = fmaxf((float)txt_largura_familia(papelBodyL(), t1, txt_fonte_interface()),
+                     (float)txt_largura_familia(papelCap(), t2, txt_fonte_interface()));
+    // H-02: o bloco encosta na borda das abas, com o texto a 20 px da pilula.
+    GfxRect br = { PF_PAGE_R - 32.0f - bw, y - 25.0f, bw, 56.0f };
+    float tx = fmaxf(1000.0f, br.x - 20.0f - tw);
+    escreverTokBruta(papelBodyL(), t1, NV_C_GLASS_FG, tx, br.y + 4.0f, br.x - 20.0f - tx, a);
+    escreverTokBruta(papelCap(), t2, NV_C_GLASS_FG_66, tx, br.y + 34.0f, br.x - 20.0f - tx, a);
     pillBotao(br, rot, "aj_user-plus", focoZ1 == Z1_COMP, a);
     alvoHub(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 1, 0);
     return;

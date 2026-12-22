@@ -55,7 +55,7 @@ clapperboard languages search chevron-right check plus minus memory-stick delete
 activity gauge zap database
 arrow-up-down heart moon sun-dim
 arrow-up arrow-down pencil
-pause send scroll-text server-crash shield-check cpu log-out
+pause send scroll-text server-crash shield-check shield-off cpu log-out
 panel-left list-x bell audio-lines layers type sliders-horizontal book-open user-plus
 alarm-clock badge-check captions chart-column chevrons-down circle-check circle-dot compass droplet feather film funnel globe image image-plus inbox key key-round layout-list life-buoy link list-ordered list-video loader log-in map maximize-2 menu message-square monitor-play mouse-pointer move-horizontal pause picture-in-picture-2 play quote send server settings-2 shield sparkle stethoscope telescope thumbs-up unlink wand sparkles corner-up-left book-open-text
 pipette blend spotlight paint-roller

@@ -2615,7 +2615,7 @@ static void desenhaPin(Uint32 agora) {
       perfis_ui_icone((GfxRect){ r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado },
                       "aj_delete", tinta, op);
     } else {
-      perfis_ui_texto(txt_linha_bruta(modal ? F00_TXT(NUM) : F00_TXT(TITLE), teclas[i], GFX_TOK_BYTES(tinta), 255), r, op);
+      perfis_ui_texto(txt_linha_bruta(modal ? F00_TXT(NUM) : F00_TXT(TITLE), teclas[i], GFX_TOK_BYTES(tinta), 255), r, f ? a : op);
     }
   }
 }

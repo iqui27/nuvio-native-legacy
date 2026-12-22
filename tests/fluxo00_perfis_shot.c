@@ -161,6 +161,7 @@ static void gerenciar(void) {
   salvar("gYQ2X");
   digitar("Ana");
   pronto();
+  assentar(60);
   mover(SDLK_RIGHT, 4);
   salvar("P2Lp8");
   tecla(SDLK_ESCAPE);

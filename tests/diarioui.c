@@ -310,6 +310,15 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
   return 1;
 }
 int gfx_efeitos_minimos(void) { return 0; }
+static int gOffline;
+int rede_saude_offline(void) { return gOffline; }
+int ajustes_relogio_12h(void) { return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 48.0f;
+}
 int ajustes_vidro_contorno(void) { return 1; }
 
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
@@ -422,6 +431,11 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)estilo; (void)s; (void)r; (void)g; (void)b;
   (void)x; (void)y; (void)larg; (void)alpha; (void)maxLinhas;
+  return leading;
+}
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float largura, float leading, float alfa, int maxLinhas) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)largura; (void)alfa; (void)maxLinhas;
   return leading;
 }
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
@@ -1198,6 +1212,18 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_teste_folha() == 0);
   assert(diarioui_cobre_ilha() == 0);
   diarioui_teste_sync_sim(0, 0, NULL, 0, 0, NULL, 0, 0, 0, 0, 0);
+
+  // G08: com uma fonte ligada e a TV sem rede, só Fechar responde.
+  gNuvemSt.disponivel = gNuvemSt.ligado = 1;
+  gOffline = 1;
+  diarioui_teste_abrir_sync();
+  assert(diarioui_teste_folha() == 3 && !strcmp(diarioui_foco_chave(), "sync:fechar"));
+  desenharQuadro();
+  tecla(SDLK_UP); tecla(SDLK_RIGHT);
+  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 0 && gSyncChamadas == 1 && !diarioui_pediu_sync());
+  gOffline = 0;
 
   // Seta UP no cabecalho: pede relogio quando menu_topo == 0; pede sair quando menu_topo == 1
   tecla(SDLK_UP);

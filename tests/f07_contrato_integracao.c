@@ -282,6 +282,9 @@ int dados_apagar(const char *n) {
 }
 Uint32 SDL_GetTicks(void) { return 1000u; }
 int perfis_ativo(void) { return gPerfil; }
+int rede_saude_offline(void) { return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+
 uint64_t perfis_sessao_geracao(void) { return 1u; }
 int perfis_sessao_atual(uint64_t g) { return g == 1u; }
 void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; }
@@ -1102,6 +1105,7 @@ void detail_pedir_reproduzir(void) {}
 int player_aberto(void) { return 0; }
 const CatItem *cat_item(int i) { return i == 0 ? &stubItens[0] : NULL; }
 int cat_indice_por_imdb(const char *id) { (void)id; return 0; }
+int cat_n(void) { return 0; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
 int vistoep_estado(const char *id, int t, int e) { (void)id; (void)t; (void)e; return -1; }

@@ -2439,7 +2439,7 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
     }
   } else if (n) txt_desenhar_alpha(valorLinha, x - desloc, campo.y + (campo.h - valorLinha.h) * 0.5f, a);
   float caretH = perfilNome ? NV_SP_FLOW00_TRACKER : TE_SPEC_CARET_H;
-  GfxRect caret = { floorf(x + cursor - desloc + (n ? NV_SP_IN_BADGE : 0)),
+  GfxRect caret = { floorf(x + cursor - desloc + (!n ? 0 : perfilNome ? NV_BORDER_FLOW00_FIELD : NV_SP_IN_BADGE)),
                     floorf(campo.y + (campo.h - caretH) * 0.5f),
                     perfilNome ? NV_BORDER_FLOW00_FIELD : NV_FOCUS_RING_W, caretH };
   if (perfilNome) teSpecCor(caret, NV_R_FLOW00_MICRO, NV_C_GLASS_FG, a);

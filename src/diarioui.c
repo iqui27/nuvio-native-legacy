@@ -2001,7 +2001,7 @@ static void clickCofreSwitch(int a, int b) {
 }
 
 static void desenharFonteSync(GfxRect linha, const char *icone, const char *nome,
-                              const char *estado, int erro, int temChave, float a) {
+                              const char *estado, int temChave, float a) {
   float fr, fg, fb, fa;
   float x = linha.x + NV_SP_BLOCKS;
   float tx = x + 26.0f + NV_SP_ITEMS;
@@ -2010,7 +2010,7 @@ static void desenharFonteSync(GfxRect linha, const char *icone, const char *nome
   tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
   gfx_icone((GfxRect){ x, linha.y + 23.0f, 26.0f, 26.0f }, icone, fr, fg, fb, fa * a);
   escreverTokBruta(papelBodyL(), nome, NV_C_GLASS_FG_88, tx, linha.y + 12.0f, largura, a);
-  escreverTokBruta(papelCap(), estado, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_66,
+  escreverTokBruta(papelCap(), estado, NV_C_GLASS_FG_66,
                    tx, linha.y + 41.0f, largura, a);
 }
 
@@ -2079,10 +2079,10 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   GfxRect linha = { x, y + 34.0f + NV_SP_BLOCKS, w, 72.0f };
 
   // Cofre + Switch
-  const char *ico = st.disponivel ? "aj_shield-check" : "aj_link-2-off";
+  const char *ico = st.disponivel ? "aj_shield-check" : "aj_shield-off";
   if (!semConta && st.disponivel && (semConn || S.syncFoco == 1))
     plrui_linha_foco(linha, 16.0f, a);
-  desenharFonteSync(linha, ico, i18n("Cofre"), coS, coErr, st.disponivel, a);
+  desenharFonteSync(linha, ico, i18n("Cofre"), coS, st.disponivel, a);
   if (st.disponivel) {
     float ar, ag, ab;
     acento(&ar, &ag, &ab);
@@ -2095,9 +2095,9 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   }
 
   linha.y += linha.h + NV_SP_ICON_LABEL;
-  desenharFonteSync(linha, "aj_refresh-cw", "Trakt", trS, trErr, 0, a);
+  desenharFonteSync(linha, "aj_refresh-cw", "Trakt", trS, 0, a);
   linha.y += linha.h + NV_SP_ICON_LABEL;
-  desenharFonteSync(linha, "aj_refresh-cw", "Simkl", siS, siErr, 0, a);
+  desenharFonteSync(linha, "aj_refresh-cw", "Simkl", siS, 0, a);
 
   // Botoes na base (D-11 sem login vs Cofre desligado sem fontes vs conectado)
   float by = sh.y + sh.h - MODAL21_FOLHA_MARGEM - MODAL21_BOTAO_H;
@@ -2559,6 +2559,7 @@ const char *diarioui_foco_chave(void) {
     int c1, c2, c3, semConn, semConta;
     consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
     if (semConta) return "sync:entrar";
+    if (syncSemRede(semConta)) return "sync:fechar";
     if (semConn) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
     return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
   }
