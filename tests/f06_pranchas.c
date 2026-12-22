@@ -89,7 +89,7 @@ static int conta[BIB_N_MODOS] = { 22, 51, 3, 11, 64 };
 /* O relogio como app.c o desenha: por cima da tela, apagado pelo mesmo veu. */
 static void relogioNoAlto(int visivel, float luz) {
   float op = gfx_opacidade_grupo;
-  ilha_relogio_visivel(visivel); ilha_posicionar(1); ilha_coberta(!visivel);
+  ilha_relogio_visivel(visivel); ilha_posicionar(1); biblioteca_ancorar_relogio(); ilha_coberta(!visivel);
   gfx_opacidade_grupo *= luz; ilha_desenhar(rel); gfx_opacidade_grupo = op;
 }
 static void quadro(int ctx, int salvar, const char *nome) {

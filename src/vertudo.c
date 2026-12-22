@@ -4643,6 +4643,8 @@ static int vtB8Ativo(void) {
          (!collection || estiloAbas() == VT_AB_CHIPS);
 }
 
+int vertudo_cabecalho_b8(void) { return vertudo_aberta() && vtB8Ativo() && !vtCb; }
+
 static float vtB8Esc(void) {
   float s = gfx_escala_txt();
   return s > 0.01f ? 1.0f / s : 1.0f;

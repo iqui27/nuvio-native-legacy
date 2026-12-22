@@ -379,6 +379,12 @@ static float bibVeuA(void) {
 // sob o veu dos paineis: cada veu se anuncia aqui e app.c apaga a pilula junto.
 static float veuQuadro;
 static float bibVeu(float a) { if (a > veuQuadro) veuQuadro = a; return a; }
+// Nas pranchas da Biblioteca e do Ver tudo o relogio divide a linha do
+// cabecalho: 48 do topo e da direita. Nas outras telas ele segue em 32 / 64.
+void biblioteca_ancorar_relogio(void) {
+  float t = gfx_escala_txt();
+  ilha_ancorar(NV_LAYOUT_REAL_W / gfx_escala_ui() - nv_inset_d - NV_SP_TV_SAFE / t, nv_inset_t + NV_SP_TV_SAFE / t, 1);
+}
 float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 
 // CARTAO DE LISTA (o modo Listas em exibicao de cartaz): CINCO por linha.
@@ -7728,7 +7734,7 @@ static void desenhaOrigensPilula(Uint32 agora) {
 // 16 antes do relogio. A pilula so aparece com o foco.
 static float bibFonteDireita(void) {
   float relogio = ajustes_relogio_ligado() ? ilha_relogio_largura() + 16.0f : 0.0f;
-  return (NV_LAYOUT_REAL_W - NV_ILHA_MARGEM_D - relogio) / bibHS();
+  return (NV_LAYOUT_REAL_W - NV_SP_TV_SAFE - relogio) / bibHS();
 }
 static void desenhaFonteTv(const char *nome, const char *icone, float a) {
   float v = bibCamadaSobre() ? 0.0f : anim_clamp(animPilula, 0.0f, 1.0f);
