@@ -60,7 +60,7 @@ static inline PlrAcaoTV plrAcaoMedir(const char *icone, const char *rotulo, floa
     repouso += (marcada ? 24 : 12) + w;
     ativo += (marcada ? 44 : 12) + w;
   }
-  return (PlrAcaoTV){icone, rotulo, extra, f, roundf(anim_mistura(repouso, ativo, f)), marcada};
+  return (PlrAcaoTV){icone, rotulo, extra, f, roundf(anim_mistura(repouso, ativo, f)), marcada, 0.0f};
 }
 
 // Preserve as acoes curtas. So as mais largas dividem o espaco que sobrou.
