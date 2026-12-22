@@ -239,7 +239,7 @@ static void testarContinuarF06F07(SDL_Window *win, GLuint t0, GLuint t1, GLuint 
 
 static int contarBarraBranca(void) {
   int br = 0;
-  for (int y = 230; y <= 360; y++) {
+  for (int y = 230; y <= 335; y++) {   /* acima do botao "Ocultar" */
     int row = 0;
     for (int x = 1280; x <= 1480; x += 2) {
       unsigned char c[3];
