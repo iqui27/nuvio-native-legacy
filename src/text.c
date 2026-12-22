@@ -1214,7 +1214,7 @@ static TTF_Font *reservaDe(Escrita e, TxtEstilo estilo, const char *s) {
 // (idioma da interface) e com o texto, entao cabe numa tabela direta chaveada
 // pelo hash do texto, como a do i18n. ASCII puro nem entra: sai na varredura.
 #define FD_MEM 512
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var, cam; TTF_Font *f; } fdMem[FD_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, var, cam; TTF_Font *f; } fdMem[FD_MEM];
 // LARGURA MEDIDA, GUARDADA (#191). larguraLinha (abaixo) e TTF_SizeUTF8, que
 // passa o texto inteiro pelo HarfBuzz; txt_bloco mede CADA prefixo de CADA
 // paragrafo e txt_linha_corta mede cada corte, e isso a cada quadro. Nativo
@@ -1226,7 +1226,7 @@ static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var
 // tabela e esquecida junto com a de fonteDe.
 #define LG_MEM 4096
 #define LG_VIAS 4
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
 static unsigned lgRelogio, addonLayoutRevisao;
 // COBERTURA DAS FORMAS ARABES (bidi.c). Um bit por codepoint de FB50-FEFF, por
 // fonte: "ja perguntei" e "tem". Chaveado pelo ponteiro da fonte, esquecido junto
@@ -1364,7 +1364,7 @@ static TTF_Font *fonteDe(TxtFamilia familia, TxtEstilo estilo, const char *s) {
       return fdMem[slot].f;
     r = fonteDeLento(familia, estilo, s, principal);
     fdMem[slot].h = h; fdMem[slot].n = n; fdMem[slot].fam = (unsigned char)familia;
-    fdMem[slot].estilo = (unsigned char)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
+    fdMem[slot].estilo = (unsigned short)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
     fdMem[slot].cam = (unsigned char)camada;
     return r; }
 }
@@ -3249,7 +3249,7 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
     slot = velha; }
   w = larguraLinhaMedir(estilo, s, familia, enfase);
   lgMem[slot].h = h; lgMem[slot].n = n; lgMem[slot].fam = (unsigned char)familia;
-  lgMem[slot].estilo = (unsigned char)estilo; lgMem[slot].enf = (unsigned char)enfase;
+  lgMem[slot].estilo = (unsigned short)estilo; lgMem[slot].enf = (unsigned char)enfase;
   lgMem[slot].var = var; lgMem[slot].w = w; lgMem[slot].ok = 1;
   lgMem[slot].uso = ++lgRelogio;
   lgMem[slot].cam = (unsigned char)camada;
