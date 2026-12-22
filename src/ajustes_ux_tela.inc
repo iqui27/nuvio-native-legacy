@@ -154,6 +154,7 @@ static const Item TELA[] = {
       OPC(AJ_LEG2_FUNDO), OPC(AJ_LEG2_POSICAO), OPC(AJ_LEG2_BORDA), OPC(AJ_LEG2_COR_BORDA),
       OPC(AJ_LEG2_NEGRITO), OPC(AJ_LEG2_ATRASO), OPC(AJ_LEG2_RESTAURAR), OPC(AJ_LEG2_POS),
       OPC(AJ_LEG_CONTORNO_COR),
+    MAIS(),
 
   // Tudo o que decide DE ONDE vem o video: os addons, os debrid e os servidores.
   // A escolha da fonte foi para Reproducao (mockup v3, tela 02).
@@ -171,6 +172,7 @@ static const Item TELA[] = {
       OPC(AJ_JF_LIGADO), OPC(AJ_SRV_GUIADO), OPC(AJ_JF_SERVIDOR), OPC(AJ_JF_ENTRAR), OPC(AJ_JF_SAIR),
       OPC(AJ_EM_SERVIDOR), OPC(AJ_EM_ENTRAR), OPC(AJ_EM_SAIR),
       OPC(AJ_PX_ENTRAR), OPC(AJ_PX_SERVIDOR), OPC(AJ_PX_SAIR),
+    MAIS(),
 
   SEC("TV ao vivo", "Provedor e solução de problemas ao assistir canais", "aj_tv-minimal-play"),
     ROT("Contas de TV ao vivo"),
@@ -202,6 +204,7 @@ static const Item TELA[] = {
     ROT("Se o canal não abre"),
       OPC(AJ_LIVETV_DIAG), OPC(AJ_LIVETV_RES), OPC(AJ_LIVETV_ESPERA),
       OPCA(AJ_LIVETV_FORMATO), OPCA(AJ_LIVETV_MODO), OPCA(AJ_LIVETV_PROXY), OPCA(AJ_TIMESHIFT_LOCAL),
+    MAIS(),
 
   // ---- TELAS ---------------------------------------------------------------------
   SEC("Tela inicial", "Estilo, fileiras, barra lateral e Continuar assistindo", "aj_layout-dashboard"),
@@ -244,6 +247,7 @@ static const Item TELA[] = {
       OPC(AJ_PECA, 0), OPC(AJ_PECA_PAREAR, 0),
 #endif
     ROT("Escolha de perfil"), OPC(AJ_PS_FUNDO), OPC(AJ_PS_CONTINUAR), OPC(AJ_PS_TAMANHO),
+    MAIS(),
 
   SEC("Aparência", "Cor, transparência, fonte, animações e relógio", "aj_palette"),
 #ifdef NV_TOUCH_UI
@@ -269,6 +273,7 @@ static const Item TELA[] = {
     // existindo com o que sobra (veu, datas, notas, TMDB).
     ROT("Página do título"),
       OPC(AJ_PAGINA_ESTILO), OPC(AJ_DET_PROG_TRILHA), OPC(AJ_DET_BLUR_NAO_VISTOS),
+    MAIS(),
 
   // NOTAS (decisao do dono, 07/10): as onze "Notas no titulo" ficam a vista.
   // Os oito AJ_MDB_* (qual fonte o MDBList baixa) ficam em Mais opcoes (2.1: nada
@@ -290,6 +295,7 @@ static const Item TELA[] = {
       OPCA(AJ_TMDB_PROD), OPCA(AJ_TMDB_REDES), OPCA(AJ_TMDB_EPS),
       OPCA(AJ_TMDB_TRAILERS), OPCA(AJ_TMDB_MAIS), OPCA(AJ_TMDB_COL), OPCA(AJ_TMDB_CW),
       OPCA(AJ_DET_META_EXT), OPCA(AJ_DET_SO_CINEMETA),
+    MAIS(),
 
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
@@ -319,6 +325,7 @@ static const Item TELA[] = {
       OPCA(AJ_TRAILER_ZOOM_TPK),
 #endif
       OPC(AJ_LOGO_TRAILER),
+    MAIS(),
 
   // ---- CONTA E SISTEMA -----------------------------------------------------------
   SEC("Conta e serviços", "Perfil, sincronização, Trakt, Simkl e avisos", "aj_user-round"),

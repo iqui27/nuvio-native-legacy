@@ -44,6 +44,7 @@ static const PvEst *pvE;    // e o estado dela
 static float pvOy;          // deslocamento vertical do conteudo (460 usa a arte de 408 no meio)
 static float pvRelogio;     // o relogio do laco de 7 s
 static float pvEsc = 1;     // escala com que pvMostrar desenha a cena
+static GfxMini pvGota;      // a marca do Sense de 26, para a lista
 static int pvSemSelo;       // vitrine da raiz: sem o selo "Prévia"
 static void pvIcSense(float x, float y, float lado, float a);
 
@@ -172,29 +173,49 @@ static unsigned pvStop(int n, const float *pos, const unsigned *cor, float t) {
   for (i = 1; i < n; i++) if (t <= pos[i]) return pvMix(cor[i - 1], cor[i], (t - pos[i - 1]) / (pos[i] - pos[i - 1] + 1e-6f));
   return cor[n - 1];
 }
-static void pvGradEixo(GfxRect r, float raio, float tx, float ty, float t0, int n, const float *pos, const unsigned *cor) {
-  int cols = (int)(r.w / 10.0f), i;
-  if (cols < 6) cols = 6;
-  for (i = 0; i < cols; i++) {
-    float x0 = r.w * i / cols, x1 = r.w * (i + 1) / cols, xm = (x0 + x1) * 0.5f - r.w * 0.5f, in = 0;
-    float p[5]; unsigned c[5]; int k;
-    // O canto: a faixa encolhe o tanto que o arco pede naquela coluna.
-    if (raio > 0) {
-      float d = xm < 0 ? raio - x1 * 0.5f - x0 * 0.5f : raio - (r.w - (x0 + x1) * 0.5f);
-      if (d > 0) in = raio - sqrtf(fmaxf(0, raio * raio - d * d));
-    }
-    for (k = 0; k < 5; k++) {
-      float y = in + (r.h - 2 * in) * k / 4.0f - r.h * 0.5f;
-      p[k] = k / 4.0f;
-      c[k] = pvStop(n, pos, cor, xm * tx + y * ty + t0);
-    }
-    gfx_degrade((GfxRect){ r.x + x0, r.y + in, x1 - x0 + 0.3f, r.h - 2 * in }, 0, 0, 5, p, c);
+// Uma coluna do degrade, com o canto arredondado: nas colunas do arco (1 px) a
+// altura fracionaria vira uma linha com a cobertura dela, sem degrau.
+static void pvGradColuna(GfxRect r, float raio, float x0, float x1, float tx, float ty, float t0, int n, const float *pos, const unsigned *cor) {
+  float xm = (x0 + x1) * 0.5f, in = 0, d = 0, cheio, p[5]; unsigned c[5]; int k;
+  if (raio > 0) {
+    if (xm < raio) d = raio - xm; else if (xm > r.w - raio) d = raio - (r.w - xm);
+    if (d > 0) in = raio - sqrtf(fmaxf(0, raio * raio - d * d));
+  }
+  cheio = ceilf(in);
+  for (k = 0; k < 5; k++) {
+    float y = cheio + (r.h - 2 * cheio) * k / 4.0f - r.h * 0.5f;
+    p[k] = k / 4.0f;
+    c[k] = pvStop(n, pos, cor, (xm - r.w * 0.5f) * tx + y * ty + t0);
+  }
+  gfx_degrade((GfxRect){ r.x + x0, r.y + cheio, x1 - x0 + (in > 0 ? 0 : 0.3f), r.h - 2 * cheio }, 0, 0, 5, p, c);
+  if (cheio > in) {
+    unsigned a = (unsigned)((cheio - in) * 255.0f + 0.5f), c0 = (c[0] & ~255u) | a, c1 = (c[4] & ~255u) | a;
+    gfx_degrade((GfxRect){ r.x + x0, r.y + cheio - 1, x1 - x0, 1 }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ c0, c0 });
+    gfx_degrade((GfxRect){ r.x + x0, r.y + r.h - cheio, x1 - x0, 1 }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ c1, c1 });
   }
 }
+static void pvGradEixo(GfxRect r, float raio, float tx, float ty, float t0, int n, const float *pos, const unsigned *cor) {
+  int canto = raio > 0 ? (int)ceilf(raio) : 0, i, cols;
+  float meio = r.w - 2.0f * canto;
+  for (i = 0; i < canto; i++) {
+    pvGradColuna(r, raio, i, i + 1, tx, ty, t0, n, pos, cor);
+    pvGradColuna(r, raio, r.w - i - 1, r.w - i, tx, ty, t0, n, pos, cor);
+  }
+  cols = (int)(meio / 8.0f); if (cols < 6) cols = 6;
+  for (i = 0; i < cols; i++) pvGradColuna(r, raio, canto + meio * i / cols, canto + meio * (i + 1) / cols, tx, ty, t0, n, pos, cor);
+}
+// O giro da prancha roda o degrade no quadrado unitario e so depois estica para
+// a caixa (medido na raiz: 520x292, 380x214 e 268x150 dao o mesmo eixo).
 static void pvGrad(GfxRect r, float raio, float giro, int n, const float *pos, const unsigned *cor) {
-  float th = giro * (float)M_PI / 180.0f, dx = -sinf(th), dy = -cosf(th);
-  float ext = fabsf(dx) * r.w + fabsf(dy) * r.h;
-  pvGradEixo(r, raio, dx / ext, dy / ext, 0.5f, n, pos, cor);
+  float th = giro * (float)M_PI / 180.0f;
+  pvGradEixo(r, raio, -sinf(th) / r.w, -cosf(th) / r.h, 0.5f, n, pos, cor);
+}
+// O degrade das cenas e dos cartazes do atlas: a cor, a 60% quatro decimos dela, e o preto.
+static void pvGradCena(GfxRect r, float raio, unsigned c0, unsigned meio) {
+  pvGrad(r, raio, 155, 3, (const float[3]){ 0, 0.6f, 1 }, (const unsigned[3]){ c0, meio, PV_HEX(11, 12, 14, 1) });
+}
+static unsigned pvEscuro(unsigned c) {   // quatro decimos da cor
+  return ((unsigned)(((c >> 24) & 255) * 0.4f) << 24) | ((unsigned)(((c >> 16) & 255) * 0.4f) << 16) | ((unsigned)(((c >> 8) & 255) * 0.4f) << 8) | 255u;
 }
 static void pvGrad2(GfxRect r, float raio, float giro, unsigned c0, unsigned c1) {
   pvGrad(r, raio, giro, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ c0, c1 });
@@ -530,17 +551,17 @@ static void pvPagina(const PgPagina *p) {
   pvT(TXT_VOD_22M, pvTexto("Temporada 1|Episódio 3 de 9", b, sizeof b), PC_TX, 36, 172 + pvOy, 600, 1);
   if (trilha) {
     for (i = 0; i < 8; i++) {
-      if (i < 2) pvCor(((GfxRect){ 65 + 88.0f * i, 262.5f + pvOy, 88, 5 }), 0, PC_MENTA, 0.52f);
-      else pvCor3((GfxRect){ 65 + 88.0f * i, 262.5f + pvOy, 88, 5 }, 0, 120, 128, 150, 0.65f);
+      if (i < 2) pvCor(((GfxRect){ 65 + 88.0f * i, 300.5f + pvOy, 88, 5 }), 0, PC_MENTA, 0.52f);
+      else pvCor3((GfxRect){ 65 + 88.0f * i, 300.5f + pvOy, 88, 5 }, 0, 120, 128, 150, 0.65f);
     }
     for (i = 0; i < 9; i++) {
       char n[4];
       TxtLinha t;
       snprintf(n, sizeof n, "%d", i + 1);
       if (i < 3) pvCor(((GfxRect){ 45 + 88.0f * i, 245 + pvOy, 40, 40 }), 20, PC_MENTA, 1);
-      else pvCor3((GfxRect){ 45 + 88.0f * i, 245 + pvOy, 40, 40 }, 20, 42, 51, 72, 1);
+      else pvCor3((GfxRect){ 45 + 88.0f * i, 283 + pvOy, 40, 40 }, 20, 52, 60, 76, 1);
       t = i < 3 ? txt_linha(TXT_VOD_18B, n, PC_ESCURO, 255) : txt_linha(TXT_VOD_18B, n, PC_TX, 255);
-      txt_desenhar(t, 65 + 88.0f * i - t.w * 0.5f, 265 + pvOy - t.h * 0.5f);
+      txt_desenhar(t, 65 + 88.0f * i - t.w * 0.5f, 303 + pvOy - t.h * 0.5f);
     }
     return;
   }
@@ -616,21 +637,34 @@ static void pvTrava(const PgPagina *p) {
 }
 
 // --- O NIVEL 1 DO ATLAS (840 x 460) ---------------------------------------------------
+// As cenas do atlas sao de 460; em 408 (paginas) e 300 (editor) aparece o meio delas.
+static float pvTopoN1(const PvEst *e) { return e->tipo > PV_N21 && e->tipo != PV_A_MATERIAL && e->H < PV_HN1 ? (PV_HN1 - e->H) * 0.5f : 0; }
 static void pvN1Selo(const char *s) {
   TxtLinha t = txt_linha(TXT_VOD_16M, s, 243, 242, 239, 255);
-  gfx_cor((GfxRect){ 24, 24, t.w + 24, 32 }, 8.0f / 32, 11 / 255.0f, 12 / 255.0f, 14 / 255.0f, 0.70f);
-  txt_desenhar_alpha(t, 36, 24 + (32 - t.h) * 0.5f, 0.88f);
+  float sy = 24 + pvTopoN1(pvE);
+  gfx_cor((GfxRect){ 24, sy, t.w + 24, 32 }, 8.0f / 32, 11 / 255.0f, 12 / 255.0f, 14 / 255.0f, 0.70f);
+  txt_desenhar_alpha(t, 36, sy + (32 - t.h) * 0.5f, 0.88f);
 }
+// As seis cores de cartaz do nivel 1 do atlas.
+#define PV_N1_1 PV_HEX(107, 46, 58, 1)
+#define PV_N1_2 PV_HEX(46, 74, 107, 1)
+#define PV_N1_3 PV_HEX(107, 90, 46, 1)
+#define PV_N1_4 PV_HEX(58, 46, 107, 1)
+#define PV_N1_5 PV_HEX(46, 107, 85, 1)
+#define PV_N1_6 PV_HEX(107, 62, 46, 1)
 static const GfxRect PV_N1R = { 0, 0, PV_W, PV_HN1 };
 static void pvN1Player(int legenda) {
   char b[200];
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (legenda)
-    pvGrad(PV_N1R, 0, 155, 3, (const float[3]){ 0, 0.55f, 1 }, (const unsigned[3]){ PV_HEX(48, 64, 104, 1), PV_HEX(17, 25, 42, 1), PV_HEX(4, 5, 8, 1) });
+  {
+    pvGradCena(PV_N1R, 0, PV_HEX(43, 53, 80, 1), PV_HEX(16, 22, 38, 1));
+    gfx_degrade(PV_N1R, 0, 0, 2, (const float[2]){ 0.33f, 1 }, (const unsigned[2]){ PV_HEX(0, 0, 0, 0), PV_HEX(0, 0, 0, 0.70f) });
+  }
   else {
     pvGrad(PV_N1R, 0, 155, 3, (const float[3]){ 0, 0.6f, 1 }, (const unsigned[3]){ PV_HEX(91, 53, 80, 1), PV_HEX(33, 20, 42, 1), PV_HEX(11, 12, 14, 1) });
-    gfx_degrade(PV_N1R, 0, 1, 2, (const float[2]){ 0, 0.75f }, (const unsigned[2]){ PV_HEX(0, 0, 0, 0.70f), PV_HEX(0, 0, 0, 0) });
+    gfx_degrade(PV_N1R, 0, 1, 2, (const float[2]){ 0.25f, 1 }, (const unsigned[2]){ PV_HEX(0, 0, 0, 0), PV_HEX(0, 0, 0, 0.62f) });
   }
   if (legenda) pvLegCaixa((GfxRect){ 186, 224, 470, 46 }, i18n("Ninguém sai daqui sem a senha."), TXT_VOD_26B, 243, 242, 239, 0.62f);
   pvT3(TXT_VOD_28B, "Fallout", 243, 242, 239, 40, 290, 600, 1);
@@ -646,14 +680,31 @@ static void pvN1Bola(float x, float y, float d, unsigned c) {
 #define PV_C_VINHO PV_HEX(104, 44, 56, 1)
 #define PV_C_VERDE PV_HEX(18, 76, 70, 1)
 #define PV_C_OCRE  PV_HEX(112, 78, 44, 1)
-static void pvN1Perfis(int anel) {
+// Os perfis e os add-ons de verdade; sem nenhum, os nomes ilustrativos da prancha.
+static void pvPerfilInicial(int i, char *b, size_t n) {
+  const ContaPerfil *p = perfis_item(i);
+  size_t k = 1;
+  b[0] = 0;
+  if (!p || !p->nome[0]) return;
+  while (k + 1 < n && ((unsigned char)p->nome[k] & 0xC0) == 0x80) k++;   // a primeira letra, inteira
+  memcpy(b, p->nome, k); b[k] = 0;
+}
+static void pvN1Perfis(int parental) {
   static const char *const L[4] = { "M", "R", "J", "A" };
   const unsigned C[4] = { PV_C_ROXO, PV_C_VINHO, PV_C_VERDE, PV_C_OCRE };
-  int i;
-  pvGrad2(PV_N1R, 0, 155, PV_HEX(50, 38, 70, 1), PV_HEX(12, 13, 17, 1));
-  for (i = 0; i < 4; i++) {
-    float x = 120 + 160.5f * i;
-    TxtLinha t = txt_linha(TXT_VOD_28B, L[i], 243, 242, 239, 255);
+  int i, real = perfis_n(), n = real > 0 ? (real < 4 ? real : 4) : 4, anel = -1;
+  float x0 = 120 + 80.25f * (4 - n);
+  if (parental) {
+    anel = real > 0 ? 0 : 2;
+    for (i = 0; i < n && real > 0; i++) { const ContaPerfil *p = perfis_item(i); if (p && p->indice == perfis_ativo()) anel = i; }
+  }
+  pvGradCena(PV_N1R, 0, PV_HEX(46, 36, 64, 1), PV_HEX(17, 16, 25, 1));
+  for (i = 0; i < n; i++) {
+    float x = x0 + 160.5f * i;
+    char ini[12];
+    TxtLinha t;
+    pvPerfilInicial(i, ini, sizeof ini);
+    t = txt_linha(TXT_VOD_28B, real > 0 && ini[0] ? ini : L[i], 243, 242, 239, 255);
     pvN1Bola(x, 202, 112, C[i]);
     if (anel == i) gfx_anel_fora((GfxRect){ x, 202, 112, 112 }, 0.5f, -1, 4, 1, 1, 1, 1);
     txt_desenhar(t, x + 56 - t.w * 0.5f, 258 - t.h * 0.5f);
@@ -662,41 +713,44 @@ static void pvN1Perfis(int anel) {
 static void pvN1Addons(void) {
   static const char *const N[4] = { "AIOStreams", "Cinemeta", "OpenSubtitles", "Torrentio" };
   const unsigned C[4] = { PV_HEX(110, 48, 62, 1), PV_HEX(44, 76, 112, 1), PV_HEX(112, 94, 50, 1), PV_C_ROXO };
-  int i;
-  pvGrad2(PV_N1R, 0, 155, PV_HEX(48, 64, 52, 1), PV_HEX(12, 17, 13, 1));
-  for (i = 0; i < 4; i++) {
-    pvN1Bola(32, 152 + 56.0f * i, 40, C[i]);
-    pvT3(TXT_VOD_20M, N[i], 243, 242, 239, 88, 160 + 56.0f * i, 600, 1);
+  int i, real = addons_n(), n = real > 0 ? (real < 4 ? real : 4) : 4;
+  pvGradCena(PV_N1R, 0, PV_HEX(42, 59, 46, 1), PV_HEX(16, 24, 18, 1));
+  for (i = 0; i < n; i++) {
+    const char *nome = real > 0 ? addons_nome(i) : N[i];
+    float y = 152 + 28.0f * (4 - n) + 56.0f * i;
+    pvN1Bola(32, y, 40, C[i]);
+    pvT3(TXT_VOD_22M, nome ? nome : "", 243, 242, 239, 88, y + 7, 700, 1);
   }
 }
 static void pvN1Guia(void) {
   int l, c;
-  pvGrad2(PV_N1R, 0, 160, PV_HEX(33, 56, 88, 1), PV_HEX(13, 17, 26, 1));
+  pvGradCena(PV_N1R, 0, PV_HEX(29, 53, 80, 1), PV_HEX(15, 27, 41, 1));
   for (l = 0; l < 5; l++) {
     float y = 68 + 75.5f * l;
-    gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 1, 1, 1, l == 1 ? 0.30f : 0.10f);
+    if (l == 1) gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 73 / 255.0f, 76 / 255.0f, 82 / 255.0f, 1);
+    else gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 43 / 255.0f, 46 / 255.0f, 54 / 255.0f, 1);
     gfx_cor((GfxRect){ 54, y + 11, 40, 40 }, 0.25f, 1, 1, 1, 0.10f);
     pvIc("tv-minimal-play", 63, y + 20, 22, 243, 242, 239, 0.88f);
     gfx_cor((GfxRect){ 102, y + 27, 75, 9 }, 0.5f, 1, 1, 1, l == 1 ? 0.60f : 0.50f);
     for (c = 0; c < 3; c++) {
       float x = 210 + 205.5f * c;
-      gfx_cor((GfxRect){ x, y, 194, 63 }, 12.0f / 63, 1, 1, 1, 0.08f);
+      gfx_cor((GfxRect){ x, y, 194, 63 }, 12.0f / 63, 40 / 255.0f, 42 / 255.0f, 51 / 255.0f, 0.77f);
       gfx_cor((GfxRect){ x + 16, y + 27, c ? 105 : 118, 9 }, 0.5f, 1, 1, 1, 0.50f);
     }
   }
-  gfx_cor((GfxRect){ 315, 54, 3, 394 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.9f);
+  gfx_cor((GfxRect){ 315, 54, 3, 394 }, 0, 0.953f, 0.949f, 0.937f, 0.66f);
 }
 static void pvN1Fileiras(int fotos) {
   static const float W[6] = { 63, 82, 31, 100, 44, 60 };
   static const char *const A[6] = { "dune-part-two-hero", "the-batman-hero", "blade-runner-2049-hero", "interstellar-hero", "past-lives-hero", "oppenheimer-poster" };
   static const char *const B[6] = { "arrival-hero", "andor-hero", "severance-hero", "interstellar-hero", "past-lives-hero", "dune-part-two-hero" };
-  const unsigned C[6] = { PV_HEX(108, 40, 54, 1), PV_HEX(38, 70, 106, 1), PV_HEX(112, 92, 42, 1), PV_HEX(66, 48, 118, 1), PV_HEX(42, 106, 78, 1), PV_HEX(116, 64, 40, 1) };
+  const unsigned C[6] = { PV_N1_1, PV_N1_2, PV_N1_3, PV_N1_4, PV_N1_5, PV_N1_6 }, D[6] = { PV_N1_4, PV_N1_5, PV_N1_6, PV_HEX(74, 46, 107, 1), PV_N1_1, PV_N1_2 };
   int i;
   float th = fotos ? 105 : 79, y1 = fotos ? 117 : 176, y2 = fotos ? 290 : 290;
   if (fotos) {
     pvImg("andor-hero", PV_N1R, 0, 1);
     gfx_cor(PV_N1R, 0, 9 / 255.0f, 13 / 255.0f, 25 / 255.0f, 0.85f);
-  } else pvGrad2(PV_N1R, 0, 160, PV_HEX(72, 40, 76, 1), PV_HEX(14, 13, 18, 1));
+  } else pvGradCena(PV_N1R, 0, PV_HEX(58, 36, 64, 1), PV_HEX(21, 16, 25, 1));
   pvT3(TXT_VOD_16M, i18n("Continuar assistindo"), 243, 242, 239, 32, fotos ? 82 : 150, 600, 0.88f);
   pvT3(TXT_VOD_16M, i18n("Em alta"), 243, 242, 239, 32, fotos ? 254 : 264, 600, 0.88f);
   for (i = 0; i < 6; i++) {
@@ -705,22 +759,30 @@ static void pvN1Fileiras(int fotos) {
       pvImg(A[i], a, 12, 1); pvImg(B[i], b, 12, 1);
       pvLinha3((GfxRect){ a.x + 8, a.y + th - 4, W[i], 4 }, 243, 242, 239);
     } else {
-      pvGrad2(a, 12, 160, C[i], PV_HEX(16, 14, 20, 1));
-      pvGrad2(b, 12, 160, C[(i + 3) % 6], PV_HEX(16, 14, 20, 1));
+      pvGradCena(a, 12, C[i], pvEscuro(C[i]));
+      pvGradCena(b, 12, D[i], pvEscuro(D[i]));
     }
   }
 }
 static void pvN1Cores(void) {
-  const unsigned A[5] = { PV_HEX(130, 112, 166, 1), PV_HEX(190, 166, 122, 1), PV_HEX(98, 126, 178, 1), PV_HEX(170, 106, 138, 1), PV_HEX(108, 154, 126, 1) };
-  const unsigned B[5] = { PV_HEX(58, 44, 92, 1), PV_HEX(120, 98, 62, 1), PV_HEX(28, 44, 86, 1), PV_HEX(92, 42, 66, 1), PV_HEX(34, 74, 50, 1) };
+  static const unsigned C[5][3] = {
+    { PV_HEX(136, 121, 175, 1), PV_HEX(79, 63, 117, 1), PV_HEX(34, 27, 52, 1) },
+    { PV_HEX(196, 173, 127, 1), PV_HEX(146, 124, 77, 1), PV_HEX(85, 75, 53, 1) },
+    { PV_HEX(106, 129, 179, 1), PV_HEX(48, 71, 121, 1), PV_HEX(20, 30, 54, 1) },
+    { PV_HEX(175, 117, 148, 1), PV_HEX(117, 60, 90, 1), PV_HEX(52, 25, 39, 1) },
+    { PV_HEX(113, 156, 129, 1), PV_HEX(56, 98, 71, 1), PV_HEX(23, 42, 30, 1) },
+  };
   float ar, ag, ab;
   int i;
   ajustes_acento(&ar, &ag, &ab);
-  pvGrad2(PV_N1R, 0, 155, PV_HEX(66, 46, 92, 1), PV_HEX(12, 12, 17, 1));
+  pvGradCena(PV_N1R, 0, PV_HEX(60, 42, 85, 1), PV_HEX(27, 20, 38, 1));
   for (i = 0; i < 5; i++) {
     GfxRect r = { 53 + 152.0f * i, 132, 132, 197 };
-    if (i == 1) gfx_rect((GfxRect){ r.x - 60, r.y - 60, r.w + 120, r.h + 120 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, ar, ag, ab, 0.55f);
-    pvGrad2(r, 14, 175, A[i], B[i]);
+    if (i == 1) {   // a luz do acento atras do cartaz em foco
+      unsigned c = PV_HEX(ar * 255, ag * 255, ab * 255, 0);
+      gfx_degrade_radial((GfxRect){ r.x - 70, r.y - 50, r.w + 140, r.h + 120 }, 0.5f, 0.5f, 0.5f, 0.5f, 3, (const float[3]){ 0.45f, 0.72f, 1 }, (const unsigned[3]){ c | 110u, c | 34u, c });
+    }
+    pvGrad(r, 14, 180, 3, (const float[3]){ 0, 0.5f, 1 }, C[i]);
     gfx_cor((GfxRect){ r.x + 16, r.y + 164, 81, 8 }, 0.5f, 1, 1, 1, 0.80f);
     gfx_cor((GfxRect){ r.x + 16, r.y + 178, 51, 5 }, 0.5f, 1, 1, 1, 0.50f);
   }
@@ -745,20 +807,20 @@ static void pvN1Notas(void) {
   for (i = 0; i < 5; i++) pvN1Bola(42 + 68.5f * i, 380, 53, E[i]);
 }
 static void pvN1Cartaz(void) {
-  const unsigned C[5] = { PV_HEX(118, 44, 60, 1), PV_HEX(40, 76, 118, 1), PV_HEX(122, 100, 44, 1), PV_HEX(72, 50, 130, 1), PV_HEX(44, 116, 84, 1) };
+  const unsigned C[5] = { PV_N1_1, PV_N1_2, PV_N1_3, PV_N1_4, PV_N1_5 };
   int i;
-  pvGrad2(PV_N1R, 0, 165, PV_HEX(46, 58, 78, 1), PV_HEX(13, 15, 19, 1));
+  pvGradCena(PV_N1R, 0, PV_HEX(46, 58, 74, 1), PV_HEX(16, 21, 29, 1));
   for (i = 0; i < 5; i++) {
     GfxRect r = { 60 + 150.0f * i, 157, 120, 199 };
     if (i == 2) r = (GfxRect){ 352, 144, 136, 225 };
-    pvGrad2(r, 14, 165, C[i], PV_HEX(14, 14, 18, 1));
+    pvGradCena(r, 14, C[i], pvEscuro(C[i]));
   }
 }
 static void pvN1Diagnostico(void) {
   static const char *const P[5] = { "Manifestos, catálogos e fontes de vídeo dos add-ons", "Cada fonte de arte: TMDB, Trakt, fanart.tv e outras",
     "As mesmas artes pelo cache, com o perfil atual", "Aplica o candidato e mede as mesmas artes de novo", "Aplica só se ajudar; senão restaura o perfil anterior" };
   int i;
-  pvGrad2(PV_N1R, 0, 160, PV_HEX(38, 50, 62, 1), PV_HEX(14, 18, 21, 1));
+  pvGradCena(PV_N1R, 0, PV_HEX(36, 48, 58, 1), PV_HEX(14, 20, 23, 1));
   pvT3(TXT_VOD_20S, i18n("O diagnóstico mede, nesta ordem"), 243, 242, 239, 32, 118, 780, 1);
   for (i = 0; i < 5; i++) {
     char n[4];
@@ -771,6 +833,21 @@ static void pvN1Diagnostico(void) {
   }
   pvT3(TXT_VOD_16M, i18n("Até 3 títulos, 6 fontes e 12 imagens; até 8 minutos."), 243, 242, 239, 32, 380, 780, 0.66f);
 }
+// O editor do material (prancha kYCoi): uma placa do material pendente sobre a cor.
+static void pvN1Material(int solido) {
+  static const float P[3] = { 0, 0.55f, 1 };
+  GfxRect r = { 0, 0, PV_W, 300 }, p = { 40, 40, 380, 220 };
+  float br = solido ? 0.12f : 0.18f;
+  gfx_degrade(r, 0, 0, 3, P, (const unsigned[3]){ PV_HEX(48, 34, 68, 1), PV_HEX(24, 18, 32, 1), PV_HEX(11, 12, 14, 1) });
+  gfx_degrade_radial(r, 0.80f, 0.12f, 0.62f, 0.95f, 3, P, (const unsigned[3]){ PV_HEX(100, 48, 108, 0.96f), PV_HEX(78, 38, 86, 0.55f), PV_HEX(60, 30, 70, 0) });
+  if (solido) gfx_cor(p, 24.0f / 220, 21 / 255.0f, 22 / 255.0f, 26 / 255.0f, 1);
+  else { gfx_cor(p, 24.0f / 220, 21 / 255.0f, 22 / 255.0f, 26 / 255.0f, 0.46f); gfx_anel(p, 24.0f / 220, 1, 1, 1, 1, 0.14f); }
+  pvT3(TXT_VOD_22M, pvE->val, 243, 242, 239, 64, 62, 330, 1);
+  if (solido) gfx_cor((GfxRect){ 64, 103, 300, 44 }, 10.0f / 44, 43 / 255.0f, 45 / 255.0f, 52 / 255.0f, 1);
+  else gfx_cor((GfxRect){ 64, 103, 300, 44 }, 10.0f / 44, 1, 1, 1, 0.14f);
+  gfx_cor((GfxRect){ 64, 159, 240, 12 }, 0.5f, 1, 1, 1, br);
+  gfx_cor((GfxRect){ 64, 183, 270, 12 }, 0.5f, 1, 1, 1, br);
+}
 static void pvN1Sense(void) {
   pvVert(PV_N1R, PV_HEX(16, 17, 21, 1), PV_HEX(12, 13, 16, 1));
   gfx_degrade((GfxRect){ 0, 0, PV_W, 180 }, 0, 1, 4, (const float[4]){ 0, 0.35f, 0.62f, 1 },
@@ -778,16 +855,30 @@ static void pvN1Sense(void) {
   gfx_degrade((GfxRect){ 0, 0, PV_W, 181 }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(16, 17, 21, 0), PV_HEX(16, 17, 21, 1) });
   pvIcSense(396, 234, 48, 1);
 }
-// A gota do Sense com o degrade da marca: ciano, violeta e rosa.
+// A marca do Sense (prancha L6aDu): circulo com o canto de cima a esquerda
+// quase reto e o degrade ciano, azul, violeta e rosa na diagonal. Pinta em
+// colunas de meio pixel; so dentro de miniatura (pgSenseIc guarda a da lista).
 static void pvIcSense(float x, float y, float lado, float a) {
-  static const float C[3][3] = { { 0.33f, 0.80f, 0.86f }, { 0.55f, 0.44f, 0.96f }, { 0.91f, 0.42f, 0.78f } };
-  int i, n = 6;
-  for (i = 0; i < n; i++) {
-    float t = (i + 0.5f) / n * 2, u = t < 1 ? t : t - 1;
-    const float *p = C[t < 1 ? 0 : 1], *q = C[t < 1 ? 1 : 2];
-    GfxRecorteAnt ra = gfx_recorte_dentro(x + lado * i / n, y - 1, lado / n, lado + 2);
-    gfx_icone((GfxRect){ x, y, lado, lado }, "aj_farol", p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u, a);
-    gfx_recorte_voltar(ra);
+  static const float T[4] = { 0.10f, 0.385f, 0.63f, 0.85f };
+  const unsigned C[4] = { PV_HEX(10, 250, 255, a), PV_HEX(59, 127, 255, a), PV_HEX(140, 57, 255, a), PV_HEX(220, 76, 255, a) };
+  float R = lado * 0.5f, r = lado * 0.115f, u = 0.5f, xx;
+  for (xx = 0; xx < lado; xx += u) {
+    float xm = xx + u * 0.5f, d = fabsf(R - xm), arco = R - sqrtf(fmaxf(0, R * R - d * d)), cima = arco, tq, bq;
+    int k;
+    if (xm < R) { d = r - xm; cima = d > 0 ? r - sqrtf(fmaxf(0, r * r - d * d)) : 0; }
+    tq = ceilf(cima / u) * u; bq = ceilf(arco / u) * u;
+    for (k = 0; k < 3; k++) {   // borda de cima, corpo, borda de baixo
+      float y0 = k == 0 ? tq - u : k == 1 ? tq : lado - bq, y1 = k == 0 ? tq : k == 1 ? lado - bq : lado - bq + u;
+      float cob = k == 0 ? (tq - cima) / u : k == 1 ? 1 : (bq - arco) / u, p[4];
+      unsigned c[4]; int j;
+      if (cob <= 0.004f || y1 <= y0) continue;
+      for (j = 0; j < 4; j++) {
+        float yy = y0 + (y1 - y0) * j / 3;
+        p[j] = j / 3.0f; c[j] = pvStop(4, T, C, 0.5f + (xm - yy) / (2 * lado));
+        c[j] = (c[j] & ~255u) | (unsigned)((c[j] & 255) * cob + 0.5f);
+      }
+      gfx_degrade((GfxRect){ x + xx, y + y0, u, y1 - y0 }, 0, 0, 4, p, c);
+    }
   }
 }
 
@@ -795,7 +886,7 @@ static void pvIcSense(float x, float y, float lado, float a) {
 static void pvPintar(const PvEst *e) {
   const PgPagina *p = &PG_PAGINA[e->pg > 0 && e->pg < PG_N_PAGINAS ? e->pg : 0];
   pvE = e;
-  pvOy = e->tipo < PV_N21 && e->H > PV_H21 ? (e->H - PV_H21) * 0.5f : 0;
+  pvOy = e->tipo < PV_N21 ? (e->H - PV_H21) * 0.5f : 0;   // o miolo de 408 fica no centro de 460 e de 300
   switch (e->tipo) {
     case PV_FLUXO: pvFluxo(p); break;
     case PV_LISTA: pvLista(p); break;
@@ -824,12 +915,18 @@ static void pvPintar(const PvEst *e) {
     case PV_A_CORES: pvN1Cores(); break;
     case PV_A_NOTAS: pvN1Notas(); break;
     case PV_A_CARTAZ: pvN1Cartaz(); break;
-    case PV_A_PERFIS: pvN1Perfis(e->op == -3 ? 2 : -1); break;
+    case PV_A_PERFIS: pvN1Perfis(e->op == -3); break;
     case PV_A_DIAGNOSTICO: pvN1Diagnostico(); break;
     case PV_A_SENSE: pvN1Sense(); break;
+    case PV_A_MATERIAL: pvN1Material(e->liga); break;
+    case PV_A_TELA: {   // as tres telas da vitrine de Reproducao
+      static const unsigned G[3][2] = { { 0x6E2A2AFFu, 0x3A1414FFu }, { 0x4B3A8AFFu, 0x221A48FFu }, { 0x8A7448FFu, 0x43361CFFu } };
+      int k = -10 - e->op; if (k < 0 || k > 2) k = 0;
+      pvGrad2(PV_N1R, 0, 160, G[k][0], G[k][1]); break;
+    }
     default: pvFundoNoite(0); break;
   }
-  if ((e->pg == 0 || e->H > PV_H21) && !pvSemSelo)
+  if ((e->pg == 0 || e->H > PV_H21) && !pvSemSelo && e->H >= PV_H21)
     pvN1Selo(i18n(e->tipo == PV_A_DIAGNOSTICO ? "Prévia · como funciona" : "Prévia · como está agora"));
 }
 static unsigned pvMistura(unsigned h, const char *s) {
@@ -842,7 +939,11 @@ static unsigned pvChaveDe(const PvEst *e) {
   ajustes_acento(&ar, &ag, &ab);
   snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
            ajVid(), gfx_ctx_geracao(), (int)(ar * 255), (int)(ag * 255), (int)(ab * 255));
-  return pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
+  { unsigned h = pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
+    int i;
+    if (e->tipo == PV_A_ADDONS) for (i = 0; i < addons_n() && i < 4; i++) h = pvMistura(h, addons_nome(i));
+    if (e->tipo == PV_A_PERFIS) for (i = 0; i < perfis_n() && i < 4; i++) { const ContaPerfil *p = perfis_item(i); if (p) h = pvMistura(h, p->nome) + (p->indice == perfis_ativo()); }
+    return h; }
 }
 // Refaz a miniatura se preciso. 1 = a cena tem o que mostrar.
 static int pvPrepararEsc(PvCena *c, const PvEst *e, unsigned chave, float reduz) {
@@ -855,7 +956,7 @@ static int pvPrepararEsc(PvCena *c, const PvEst *e, unsigned chave, float reduz)
     ajCenaFaltas = 0; gfx_opacidade_grupo = 1;
     c->nLin = c->onda = c->zoom = 0;
     pvAlvo = c;
-    gfx_mini_comecar(&c->mini, 0, 0, esc);
+    gfx_mini_comecar(&c->mini, 0, pvTopoN1(e), esc);
     pvPintar(e);
     gfx_mini_terminar();
     pvAlvo = NULL;
@@ -886,6 +987,7 @@ static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, fl
   }
 }
 static void pvLiberar(void) {
+  gfx_mini_liberar(&pvGota);
   int i;
   for (i = 0; i < 2; i++) { gfx_mini_liberar(&pvCena[i].mini); memset(&pvCena[i], 0, sizeof pvCena[i]); }
 }

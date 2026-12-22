@@ -25,8 +25,8 @@ enum { TRI_CHIPS = 0, TRI_SECOES, TRI_LISTA, TRI_ATALHOS };   // ATALHOS: os da 
 enum { TRI_C_BUSCA = 0, TRI_C_AV, TRI_C_PRESETS, TRI_C_DIF, TRI_C_TOUR, TRI_C_N };
 enum { TRI_U_NADA = 0, TRI_U_DIF, TRI_U_PRESETS, TRI_U_REVISAO, TRI_U_PARENTAL };
 // As linhas da rota "Controle parental" (ilha 2), na ordem da tela.
-enum { TRI_P_INFANTIL = 0, TRI_P_TRAVAR, TRI_P_PIN, TRI_P_REMOVER_PIN, TRI_P_TEMPO, TRI_P_IDADE,
-       TRI_P_BUSCA, TRI_P_COMPRAS, TRI_P_FILMES, TRI_P_PERFIL, TRI_P_N };
+enum { TRI_P_INFANTIL = 0, TRI_P_TRAVAR, TRI_P_PIN, TRI_P_REMOVER_PIN, TRI_P_PERFIL, TRI_P_TEMPO, TRI_P_IDADE,
+       TRI_P_BUSCA, TRI_P_COMPRAS, TRI_P_FILMES, TRI_P_N };
 
 static int triIlha = TRI_SECOES;   // onde o foco esta
 static int triChip;                // chip do cabecalho em foco (TRI_C_*)
@@ -433,7 +433,7 @@ static int triRevisaoEvento(SDL_Keycode k) {
 }
 static int triParentalVisivel(int i) {
   if (i < 0 || i >= TRI_P_N) return 0;
-  if (triBladeLayout() && pgParGrupo >= 0 && (i >= TRI_P_TEMPO) != pgParGrupo) return 0;
+  if (triBladeLayout() && pgParGrupo >= 0 && (i >= TRI_P_PERFIL) != pgParGrupo) return 0;
   if (i == TRI_P_REMOVER_PIN) return admin_perfil_pin_definido(perfis_ativo()) ? 1 : 0;
   return 1;
 }
@@ -454,7 +454,7 @@ static int triParentalEvento(SDL_Keycode k) {
       if (uxVoltar(k) || k == SDLK_LEFT) triUtilFechar();
       else if (k == SDLK_UP) { if (pgParVolta) pgParVolta = 0; else triUtilFechar(); }
       else if (k == SDLK_DOWN) pgParVolta = 1;
-      else if (uxOk(k) || k == SDLK_RIGHT) { pgParGrupo = pgParVolta; triLinha = pgParGrupo ? TRI_P_TEMPO : TRI_P_INFANTIL; }
+      else if (uxOk(k) || k == SDLK_RIGHT) { pgParGrupo = pgParVolta; triLinha = pgParGrupo ? TRI_P_PERFIL : TRI_P_INFANTIL; }
       return 1;
     }
     if (uxVoltar(k) || k == SDLK_LEFT) { pgParVolta = pgParGrupo; pgParGrupo = -1; return 1; }

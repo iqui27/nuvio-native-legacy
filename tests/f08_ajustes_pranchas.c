@@ -204,6 +204,18 @@ static void ordem(char *l) {
     a = strtok(NULL, " "); { int op = opChave(a); a = strtok(NULL, " "); if (op < 0) { printf("ERRO val\n"); erros++; } else { valor[op] = atoi(a); telaMontada = 0; montarTela(); } }
   } else if (!strcmp(cmd, "material")) { valor[AJ_VIDRO] = atoi(strtok(NULL, " ")) ? 1 : 0; ajustes_teste_vidro_env(); }
   else if (!strcmp(cmd, "avancado")) { valor[AJ_AVANCADAS] = atoi(strtok(NULL, " ")) ? 0 : 1; telaMontada = 0; montarTela(); }
+  else if (!strcmp(cmd, "idioma")) { idiomaEfetivo = atoi(strtok(NULL, " ")); telaMontada = 0; montarTela(); }
+  else if (!strcmp(cmd, "mouse")) {   // Magic Remote: o ponteiro anda ate x y
+    SDL_Event e = {0}; e.type = SDL_MOUSEMOTION; e.motion.x = atoi(strtok(NULL, " ")); e.motion.y = atoi(strtok(NULL, " "));
+    e.motion.xrel = 4; e.motion.yrel = 4; ponteiro_evento(&e, ajustes_evento); quadros(2);
+    e.motion.x += 2; ponteiro_evento(&e, ajustes_evento); quadros(2);
+  }
+  else if (!strcmp(cmd, "prepara")) prepara(atoi(strtok(NULL, " ")));
+  else if (!strcmp(cmd, "ir")) {   // ir Rotulo: anda ate a opcao com esse rotulo (o da tela)
+    a = strtok(NULL, "");
+    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && visivel(i) && (!strcmp(pgRotulo(TELA[i].op), a) || !strcmp(rotuloOpcao(TELA[i].op), a))) break;
+    if (i == AJ_N_TELA || !irItem(i)) { printf("ERRO ir %s (%d)\n", a, i); erros++; }
+  }
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }
@@ -250,7 +262,7 @@ int main(int argc, char **argv) {
   ponteiro_iniciar(); (void)agoraTeste;
   novo();
   f = fopen(argv[1], "r"); assert(f);
-  while (fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; ordem(l); }
+  while (fgets(l, sizeof l, f)) { char *a = l, *b; l[strcspn(l, "\r\n")] = 0; for (; a; a = b) { b = strchr(a, ';'); if (b) *b++ = 0; ordem(a); } }
   fclose(f);
   printf("FIM erros=%d\n", erros);
   return erros ? 1 : 0;

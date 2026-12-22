@@ -58,6 +58,7 @@ static int pgParVolta;
 #define PG_MUDO 179, 191, 210
 #define PG_TX   245, 247, 251
 #define PG_FG   243, 242, 239
+#define PG_AVISO 242, 201, 76     // o aviso em ambar (sem token)
 #define PG_ESC  16, 28, 40        // NV_C_FOCUS_ROW_INK
 #define PG_ESC2 64, 82, 103       // NV_C_FOCUS_ROW_DETAIL
 
@@ -162,6 +163,24 @@ static const char *pgIcone(int op) {
   if (op >= 0 && op < AJ_N && pgIcOp[op]) return pgIcOp[op];
   return ajVisualIcone(op);
 }
+// No nivel 1 as linhas soltas de Esta TV e Sobre usam o icone do atlas (V5yQ0, L6aDu).
+static const char *pgIconeN1(int op) {
+  switch (op) {
+    case AJ_RESOLUCAO: return "aj_monitor";
+    case AJ_AMPLIAR_UI: return "aj_maximize";
+    case AJ_AMPLIACAO_ALGO: return "aj_monitor-cog";
+    case AJ_DIAGNOSTICO: return "aj_activity";
+    case AJ_VELOCIDADE: return "aj_gauge";
+    case AJ_ESPACO: return "aj_images";
+    case AJ_LIMPAR_CACHE: return "aj_trash-2";
+    case AJ_GUIA: return "aj_book-open";
+    case AJ_NOVIDADES20: return "aj_sparkles";
+    case AJ_DICASCONTROLE: return "aj_gamepad-2";
+    case AJ_APOIAR: return "aj_heart";
+    case AJ_AVISO_LEGAL: return "aj_scale";
+    default: return NULL;
+  }
+}
 #ifdef AJUSTES_TESTE
 static const char *pgPlatTeste;
 #endif
@@ -246,7 +265,7 @@ static const struct PgTop {
   { "O que aparece", "aj_layout-template", "O que a página mostra no alto, as datas e o elenco.", 0, AJ_DET_TOPO },
   { "Notas", "aj_star", "Quais notas aparecem na página do título e na ficha dos episódios.", PV_A_NOTAS, PGE_NOTAS },
   { "Dados do título", "aj_database", "De onde vêm a sinopse, o elenco, as datas e os trailers.", 0, AJ_TMDB_LIGADO, "TMDB" },
-  { "Cartaz em foco", "aj_expand", "Como o cartaz reage ao foco: expansão, atraso e menu de contexto.", PV_A_CARTAZ, AJ_EXPANDIR, "Expandir" },
+  { "Cartaz em foco", "aj_maximize", "Como o cartaz reage ao foco: expansão, atraso e menu de contexto.", PV_A_CARTAZ, AJ_EXPANDIR, "Expandir" },
   { "Forma", "aj_square", "O tamanho, os cantos e a profundidade dos cartazes.", 0, AJ_RAIO_DP },
   { "De onde vem a arte", "aj_image", "Quem fornece os cartazes, os fundos e os logos.", 0, AJ_HERO_FUNDO },
   { "Trailers", "aj_film", "Onde os trailers tocam sozinhos e quanto esperam.", 0, AJ_HERO_TRAILER, "No destaque" },
@@ -392,7 +411,7 @@ static void pgValorDe(int op, char *b, size_t n) {
   b[0] = 0;
   switch (ajTipo(op)) {
     case AJL_TOG: break;
-    case AJL_ACAO: { const char *s = ajEstadoAcao(op); snprintf(b, n, "%s", s && s[0] ? s : ""); break; }
+    case AJL_ACAO: { const char *s = ajEstadoAcao(op); snprintf(b, n, "%s", s && s[0] && strcmp(s, " ") ? s : ""); break; }
     case AJL_LER: { const char *s = textoLeitura(op); snprintf(b, n, "%s", s ? s : ""); break; }
     default: uxValorTexto(op, uxValorAtual(op), b, n);
   }
@@ -431,7 +450,7 @@ static int pgFocoLinha(const PgLin *l) {
   if (pgV.util == TRI_U_PARENTAL) return pgParGrupo < 0 ? l->op == -20 - pgParVolta : l->op == -40 - triLinha;
   return l->item == focoItem;
 }
-static int pgParDe(int i) { return i < TRI_P_TEMPO ? 0 : 1; }
+static int pgParDe(int i) { return i < TRI_P_PERFIL ? 0 : 1; }
 // Espalha as linhas em paginas e da a cada uma a posicao dela.
 static void pgPaginar(PgVista *v) {
   int i, p = -1, na = 0, max = 11, tot[PG_MAX] = { 0 }, ini[PG_MAX] = { 0 };
@@ -444,11 +463,20 @@ static void pgPaginar(PgVista *v) {
   v->nPag = p + 1;
   for (i = 0; i < v->n; i++) {
     int q = (int)v->l[i].h, k = ini[q];
-    { float passo = v->est21 ? (tot[q] <= 8 && !v->l[i].sub[0] ? 73.0f : 66.0f) : 66.0f;
+    { float passo = v->est21 ? (tot[q] <= 8 ? 73.0f : 66.0f) : 66.0f;
       if (v->est21 && v->nPag > 1 && tot[q] > 10) passo = 65.0f;
       v->l[i].y = (v->est21 ? 130.0f : 94.0f) + passo * (float)(i - k); }
     v->l[i].pag = (unsigned char)q;
     v->l[i].h = 64.0f;
+  }
+}
+static const char *pgIconeParental(int i, const char *ic) {   // os das pranchas IpV4e e f5mqg
+  switch (i) {
+    case TRI_P_PERFIL: return "aj_user-round";
+    case TRI_P_TEMPO: return "aj_timer";
+    case TRI_P_IDADE: return "aj_circle-check";
+    case TRI_P_FILMES: return "aj_film";
+    default: return ic;
   }
 }
 static void pgMontar(void) {
@@ -471,7 +499,7 @@ static void pgMontar(void) {
           const ContaPerfil *p = perfis_item(alvo);
           char id[64];
           ajPenParentText(PR_IDADE, perfil_regra(alvo, PR_IDADE), id, sizeof id);
-          snprintf(l->val, sizeof l->val, "%s · %s", p && p->nome[0] ? p->nome : "", id);
+          snprintf(l->val, sizeof l->val, "%s%s%s", p && p->nome[0] ? p->nome : "", p && p->nome[0] ? " · " : "", id);
         }
       }
       snprintf(v->tit, sizeof v->tit, "%s", i18n("Controle parental"));
@@ -480,13 +508,17 @@ static void pgMontar(void) {
         PgLin *l;
         char ap[120];
         int lg;
-        if (!triParentalVisivel(i) || pgParDe(i) != pgParGrupo) continue;
+        int morto = i == TRI_P_REMOVER_PIN && !triParentalVisivel(i);   // sem PIN: a linha fica, apagada (IpV4e)
+        if ((!triParentalVisivel(i) && !morto) || pgParDe(i) != pgParGrupo) continue;
         l = &v->l[v->n++];
         memset(l, 0, sizeof *l);
         l->item = -1; l->op = (short)(-40 - i);
         triParentalLinha(i, l->rot, sizeof l->rot, ap, sizeof ap, l->val, sizeof l->val, &l->ic, &lg);
-        snprintf(l->sub, sizeof l->sub, "%s", ap);
-        l->liga = (signed char)lg; l->chev = lg < 0;
+        if (i == TRI_P_TRAVAR) snprintf(l->sub, sizeof l->sub, "%s", ap);
+        else if (morto) snprintf(l->sub, sizeof l->sub, "%s", pgTexto("Sem PIN definido", "Sem PIN"));
+        if (i == TRI_P_PERFIL && !l->val[0]) snprintf(l->val, sizeof l->val, "%s", i18n("Perfil em uso"));
+        l->ic = pgIconeParental(i, l->ic);
+        l->liga = (signed char)lg; l->chev = lg < 0 && !l->val[0] && !morto; l->trava = morto;
       }
       snprintf(v->tit, sizeof v->tit, "%s", pgParGrupo ? i18n("Limites") : pgTexto("Perfil infantil e PIN", "Perfil infantil"));
       snprintf(v->leg, sizeof v->leg, "%s", i18n("Controle parental"));
@@ -521,7 +553,7 @@ static void pgMontar(void) {
       if (!focavel(i)) continue;
       if (TELA[i].tipo == IT_MAIS) { mais = i; continue; }
       if (triTopico(i)) { pgLinhaTopico(l, i); l->pag = 200; }
-      else { pgLinhaOp(l, i); l->pag = pgDe[TELA[i].op]; if (!v->est21) l->chev = 1; }
+      else { pgLinhaOp(l, i); l->pag = pgDe[TELA[i].op]; if (!v->est21) { const char *ic = pgIconeN1(TELA[i].op); l->chev = 1; if (ic) l->ic = ic; } }
       v->n++;
     }
     if (mais >= 0 && v->n < PG_MAX) { pgLinhaMais(&v->l[v->n], mais); v->l[v->n].pag = v->n ? v->l[v->n - 1].pag : 0; v->n++; }
@@ -532,7 +564,7 @@ static void pgMontar(void) {
     for (i = 0; i < v->n; i++) if (pgFocoLinha(&v->l[i])) { v->foco = i; pgFoco = v->l[i].pag; }
     if (v->est21) { if (pgFoco == 200) snprintf(v->leg, sizeof v->leg, "%s", i18n("Mais opções")); else pgLegenda(pgFoco, sec, v->leg, sizeof v->leg); }
     pgPaginar(v);
-    if (!v->est21 && mais >= 0 && v->n > 1 && v->l[v->n - 1].item == mais && !maisAberto[sec] && v->n <= 10) v->l[v->n - 1].y += 41.0f;
+    if (!v->est21 && sec == 0 && mais >= 0 && v->n > 1 && v->l[v->n - 1].item == mais && !maisAberto[sec] && v->n <= 10) v->l[v->n - 1].y += 41.0f;
     if (sec == 2) snprintf(v->tit, sizeof v->tit, "%s", pgTexto("Fontes e add-ons", TELA[secIni[sec]].titulo));
     else snprintf(v->tit, sizeof v->tit, "%s", i18n(TELA[secIni[sec]].titulo));
   }
@@ -581,10 +613,17 @@ static void pgPrevia(PvEst *e, int op, int v, float H) {
   else if (ajTipo(op) != AJL_TOG) pgValorDe(op, e->val, sizeof e->val);
   snprintf(e->rot, sizeof e->rot, "%s", pgRotulo(op));
 }
+// "Vale para" com as palavras das pranchas: as chaves de sempre, para traduzir.
+static const char *pgEscopo(const char *e) {
+  if (!e) return "";
+  if (!strcmp(e, "Conta/perfil")) return pgTexto("Este perfil, na conta", e);
+  if (!strcmp(e, "Todos os perfis desta TV")) return pgTexto("Esta TV, todos os perfis", e);
+  return i18n(e);
+}
 static void pgFatosL1(PgInsp *q, const char *agora, const char *escopo) {
   snprintf(q->r1, sizeof q->r1, "%s", i18n("Agora"));
   snprintf(q->v1, sizeof q->v1, "%s", agora[0] ? agora : i18n("Abrir"));
-  if (escopo && escopo[0]) { snprintf(q->r2, sizeof q->r2, "%s", i18n("Vale para")); snprintf(q->v2, sizeof q->v2, "%s", i18n(escopo)); }
+  if (escopo && escopo[0]) { snprintf(q->r2, sizeof q->r2, "%s", i18n("Vale para")); snprintf(q->v2, sizeof q->v2, "%s", pgEscopo(escopo)); }
 }
 static void pgMontarInsp(void) {
   PgInsp *q = &pgI;
@@ -603,8 +642,10 @@ static void pgMontarInsp(void) {
   if (l->item < 0) {
     if (l->op <= -40) {   // as linhas do controle parental
       triParentalTexto(-40 - l->op, b, sizeof b); desc = b;
-      novo.e.tipo = pgParGrupo ? PV_TRAVA : PV_A_PERFIS; novo.e.pg = pgParGrupo ? 95 : 0; novo.e.op = -3; novo.e.H = PV_H21;
-      if (novo.e.pg) novo.e.tipo = PG_PAGINA[95].tipo;
+      { const char *n = l->op == -40 - TRI_P_PIN ? pgTexto("Um código de 4 dígitos protege a troca de perfil e o acesso sem administrador. Digitado duas vezes.", "")
+                      : l->op == -40 - TRI_P_PERFIL ? pgTexto("Os limites desta página valem para o perfil escolhido aqui. Cada perfil tem os próprios limites.", "") : "";
+        if (n[0]) desc = n; }
+      novo.e.tipo = PV_A_PERFIS; novo.e.op = -3; novo.e.H = PV_H21;
       snprintf(novo.r1, sizeof novo.r1, "%s", i18n("Agora"));
       snprintf(novo.v1, sizeof novo.v1, "%s", l->liga >= 0 ? i18n(l->liga ? "Ligado" : "Desligado") : l->val[0] ? l->val : i18n("Abrir"));
       snprintf(novo.dica, sizeof novo.dica, "%s", pgTexto(l->liga > 0 ? "OK para desligar" : l->liga == 0 ? "OK para ligar" : "OK para escolher", "Confirmar"));
@@ -652,6 +693,7 @@ static void pgMontarInsp(void) {
     const char *vis = NULL;
     if (tp == AJL_ACAO) pgValorDe(op, b, sizeof b);
     desc = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : i18n(uxResumo(op));
+    if (!est21 && op == AJ_DIAGNOSTICO) desc = i18n("Testa addons, fontes e artes e sugere um perfil seguro.");   // a longa nao cabe nas duas linhas
     if (!est21 && op == AJ_DIAGNOSTICO) { novo.e.tipo = PV_A_DIAGNOSTICO; novo.e.H = PV_HN1; }
     else pgPrevia(&novo.e, op, v, est21 ? PV_H21 : PV_HN1);
     if (ina) {
@@ -662,7 +704,15 @@ static void pgMontarInsp(void) {
     snprintf(novo.r1, sizeof novo.r1, "%s", i18n("Agora"));
     if (!novo.v1[0]) snprintf(novo.v1, sizeof novo.v1, "%s", tp == AJL_TOG ? i18n(v == 0 ? "Ligado" : "Desligado") : l->val[0] ? l->val : b);
     if (!novo.v1[0]) snprintf(novo.v1, sizeof novo.v1, "%s", i18n("Abrir"));
-    if (!est21) pgFatosL1(&novo, novo.v1, uxEscopo(op));
+    if (!est21) {
+      char agora[sizeof novo.v1];
+      snprintf(agora, sizeof agora, "%s", novo.v1);
+      pgFatosL1(&novo, agora, uxEscopo(op));
+      if (tp == AJL_ACAO && !l->val[0] && !b[0]) {   // a acao sem estado so diz para quem vale
+        snprintf(novo.r1, sizeof novo.r1, "%s", novo.r2); memcpy(novo.v1, novo.v2, sizeof novo.v1 < sizeof novo.v2 ? sizeof novo.v1 : sizeof novo.v2);
+        novo.v1[sizeof novo.v1 - 1] = 0; novo.r2[0] = novo.v2[0] = 0;
+      }
+    }
     vis = tp == AJL_TOG ? (v == 0 ? "OK para desligar" : "OK para ligar") : tp == AJL_ACAO ? "OK para abrir" : tp == AJL_LER ? NULL : "OK para escolher";
     if (ina) vis = req >= 0 ? "OK para ver o que falta" : NULL;
     if (vis) snprintf(novo.dica, sizeof novo.dica, "%s", pgTexto(vis, tp == AJL_ACAO ? "Abrir" : "Confirmar"));
@@ -719,7 +769,7 @@ static void pgMenu(float g0) {
     float yc = r.y + r.h * 0.5f;
     if (naRaiz && triIlha == TRI_SECOES && foco) { pgRastro(1, r, triU(16), g0); gfx_opacidade_grupo = g0; pgFocoNeutro(r, triU(16), 1); }
     pgIcCor(ic, dx + triU(92 + 8 * p), yc, 26, PG_FG, foco || (cor && !naRaiz) ? 1.0f : 0.66f);
-    if (nomes > 0.01f) pgTx(TXT_VOD_22M, pgSecNome(j), dx + triU(118), yc, PG_FG, triU(300), nomes * (foco || cor ? 1.0f : 0.88f));
+    if (nomes > 0.01f) pgTx(cor && naRaiz && triIlha == TRI_ATALHOS ? TXT_VOD_22B : TXT_VOD_22M, pgSecNome(j), dx + triU(118), yc, PG_FG, triU(300), nomes * (foco || cor ? 1.0f : 0.88f));
     if (livre && !triUtil) ponteiro_alvo(r.x, r.y, r.w, r.h, triPontSecao, triPontSecaoAbrir, j, 0);
   }
 }
@@ -801,7 +851,16 @@ static void pgInterruptor(const PgLin *l, float xd, float yc, int branca, float 
   gfx_cor((GfxRect){ r.x + 3 + 24 * on, yc - 13, 26, 26 }, 0.5f, 1, 1, 1, a);
   pgIcCor(l->trava ? "aj_lock" : l->ic, r.x + 16 + 24 * on, yc, 16, (int)(80 + (22 - 80) * on), (int)(88 + (131 - 88) * on), (int)(101 + (91 - 101) * on), a);
 }
-static void pgSenseIc(float cx, float cy, float lado, float a) { pvIcSense(cx - lado * 0.5f, cy - lado * 0.5f, lado, a); }
+static void pgSenseIc(float cx, float cy, float lado, float a) {   // a marca sai pronta de uma miniatura
+  if (!pvGota.fbo) {
+    float esc = gfx_px_por_unidade() * 2, g0 = gfx_opacidade_grupo;
+    if (!gfx_mini_alvo(&pvGota, (int)ceilf(26 * esc), (int)ceilf(26 * esc))) return;
+    gfx_opacidade_grupo = 1;
+    gfx_mini_comecar(&pvGota, 0, 0, esc); pvIcSense(0, 0, 26, 1); gfx_mini_terminar();
+    gfx_opacidade_grupo = g0;
+  }
+  gfx_mini_desenhar(&pvGota, (GfxRect){ cx - lado * 0.5f, cy - lado * 0.5f, lado, lado }, 0, a);
+}
 // 1 = a linha em foco e branca (nivel de edicao); 0 = neutra.
 static int pgFocoBranco(int est21) { return est21 && !ajustes_foco_acento(); }
 static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, int foco, int apag) {
@@ -902,8 +961,8 @@ static void pgInspTexto(const PgInsp *q, GfxRect m, float g0, float a, float dy)
     for (i = 0; i < q->nDesc; i++) pgTx(TXT_VOD_23M, q->desc[i], x, m.y + triU(541 + 29.4f * i) + dy, 223, 226, 235, 0, 1);
     if (q->aviso[0]) {
       float ya = m.y + triU(541 + 29.4f * q->nDesc + 14) + dy;
-      pgIcCor("aj_link", x + 11, ya, 22, 242, 201, 76, 1);
-      pgTx(TXT_VOD_18M, q->aviso, x + 34, ya, 242, 201, 76, w - 34, 1);
+      pgIcCor("aj_link", x + 11, ya, 22, PG_AVISO, 1);
+      pgTx(TXT_VOD_18M, q->aviso, x + 34, ya, PG_AVISO, w - 34, 1);
     }
     gfx_cor((GfxRect){ x, m.y + triU(698), w, 1 }, 0, 1, 1, 1, 0.125f);
     y = m.y + triU(740);
@@ -926,7 +985,7 @@ static void pgInspTexto(const PgInsp *q, GfxRect m, float g0, float a, float dy)
   pgTx(TXT_VOD_28B, q->tit, x, m.y + triU(529) + dy, PG_FG, w, 1);
   for (i = 0; i < q->nDesc; i++) pgTx(TXT_VOD_21R, q->desc[i], x, m.y + triU(571 + 29.4f * i) + dy, PG_FG, 0, 0.88f);
   y = m.y + triU(622 + 29.4f * (q->nDesc > 1 ? q->nDesc - 1 : 0)) + dy;
-  if (q->aviso[0]) { pgIcCor("aj_link", x + 11, y, 22, 242, 201, 76, 1); pgTx(TXT_VOD_18M, q->aviso, x + 34, y, 242, 201, 76, w - 34, 1); y += triU(39); }
+  if (q->aviso[0]) { pgIcCor("aj_link", x + 11, y, 22, PG_AVISO, 1); pgTx(TXT_VOD_18M, q->aviso, x + 34, y, PG_AVISO, w - 34, 1); y += triU(39); }
   pgTx(TXT_VOD_16M, q->r1, x, y, PG_FG, triU(140), 0.66f);
   pgTx(TXT_VOD_22M, q->v1, x + triU(148), y, PG_FG, w - triU(148), 1);
   if (q->v2[0]) { y += triU(39); pgTx(TXT_VOD_16M, q->r2, x, y, PG_FG, triU(140), 0.66f); pgTx(TXT_VOD_22M, q->v2, x + triU(148), y, PG_FG, w - triU(148), 1); }
@@ -973,7 +1032,7 @@ static void pgAcoes(GfxRect m, float g0) {
   pgTx(TXT_VOD_23M, textoLeitura(triSheetOp), x + triU(210), y - 1, PG_TX, m.w - triU(282), 1);
   y = m.y + triU(803);
   pgTx(TXT_VOD_20M, i18n("Vale para"), x, y, PG_MUDO, 200, 1);
-  pgTx(TXT_VOD_21M, i18n(uxEscopo(triSheetOp)), x + triU(210), y, PG_TX, m.w - triU(282), 1);
+  pgTx(TXT_VOD_21M, pgEscopo(uxEscopo(triSheetOp)), x + triU(210), y, PG_TX, m.w - triU(282), 1);
 }
 
 // --- O EDITOR NO INSPETOR -----------------------------------------------------------------
@@ -986,29 +1045,40 @@ static void pgFatosEd(GfxRect m, int op, int pend, float y) {
     b[0] = 0;
     if (i == 0) uxValorTexto(op, uxEditor == 1 && uxOp == op ? uxOriginal : uxValorAtual(op), b, sizeof b);
     else if (i == 1) { if (ajPadraoVisual(op) < 0) continue; uxValorTexto(op, ajPadraoVisual(op), b, sizeof b); }
-    else snprintf(b, sizeof b, "%s", i18n(uxEscopoValor(op, pend)));
+    else snprintf(b, sizeof b, "%s", pgEscopo(uxEscopoValor(op, pend)));
     pgTx(TXT_VOD_16M, i18n(rot[i]), x, y, PG_FG, triU(140), 0.66f);
     pgTx(TXT_VOD_22M, b, x + triU(148), y, PG_FG, m.w - triU(220), 1);
     y += triU(39);
   }
 }
 static void pgRestaurar(GfxRect m, int op, float yc) {
-  float x = m.x + triU(20), w;
+  float x = m.x + triU(36), w;
   GfxRect r;
   if (!uxTemPadrao(op)) return;
-  w = 16 + 24 + 12 + (float)txt_largura(uxRodape ? TXT_VOD_22B : TXT_VOD_22M, "Restaurar padrão") + 22;
+  w = 20 + 24 + 12 + (float)txt_largura(uxRodape ? TXT_VOD_22B : TXT_VOD_22M, "Restaurar padrão") + 22;
   r = (GfxRect){ x, yc - triU(28), w, triU(56) };
   if (ajPontEditor) ponteiro_alvo(r.x, r.y, r.w, r.h, ajPontEdRodape, NULL, 0, 0);
   if (uxRodape) { int t = ajTinta(); ajPilulaAcento(r, r.h * 0.5f, 1);
-    pgIcCor("aj_rotate-ccw", x + 28, yc, 24, t, t, t, 1); pgTx(TXT_VOD_22B, i18n("Restaurar padrão"), x + 52, yc, t, t, t, 0, 1);
-  } else { pgIcCor("aj_rotate-ccw", x + 28, yc, 24, PG_FG, 0.88f); pgTx(TXT_VOD_22M, i18n("Restaurar padrão"), x + 52, yc, PG_FG, 0, 0.88f); }
+    pgIcCor("aj_rotate-ccw", x + 32, yc, 24, t, t, t, 1); pgTx(TXT_VOD_22B, i18n("Restaurar padrão"), x + 56, yc, t, t, t, 0, 1);
+  } else { pgIcCor("aj_rotate-ccw", x + 32, yc, 24, PG_FG, 0.88f); pgTx(TXT_VOD_22M, i18n("Restaurar padrão"), x + 56, yc, PG_FG, 0, 0.88f); }
 }
 static int pgOpcaoFora(int op, int v) {
   return (op == AJ_TEX_MB && texAcima(v)) || (op == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(v, trakt_ativo(), simkl_ativo()));
 }
+// A linha de apoio das opcoes do material (prancha kYCoi); '!' = aviso em ambar.
+static const char *pgSubOpcao(int op, int v) {
+  static char b[160];
+  const char *t;
+  if (op != AJ_VIDRO || !ajVidroTvModo()) return NULL;
+  t = v == 1 ? "O contorno do vidro só fica disponível com vidro" : "Vidro ou sólido, conforme a TV aguenta";
+  t = pgTexto(t, "");
+  if (!t[0]) return NULL;
+  snprintf(b, sizeof b, "%s%s", v == 1 ? "!" : "", t);
+  return b;
+}
 static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
   int n = nOpcoesLista(op), idx = ajOpcoesListaIdx(op, pend), i, ini, vis, salvo = uxEditor == 1 && uxOp == op ? uxOriginal : uxValorAtual(op);
-  int palco = n <= 4 && op != AJ_ICONE_APP && op != AJ_LOGO_APP;
+  int palco = n <= 4 && op != AJ_ICONE_APP && op != AJ_LOGO_APP, sub = palco && pgSubOpcao(op, ajOpcoesListaVal(op, 0)) != NULL;
   float x = m.x + triU(36), w = m.w - triU(72), y, base = m.y + triU(uxTemPadrao(op) ? 646 : 700), passo = triU(58);
   char b[200];
   if (palco) {   // escolha curta: a cena muda com o valor pendente
@@ -1031,6 +1101,7 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
     pgTx(TXT_VOD_16M, b, x, y + triU(33), PG_FG, w, 0.66f);
     y = m.y + triU(110);
   }
+  if (sub) passo = triU(94);
   vis = (int)((base - y) / passo + 0.02f);
   if (vis < 2) vis = 2;
   if (vis > n) vis = n;
@@ -1039,7 +1110,8 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
   if (ini < 0) ini = 0;
   for (i = ini; i < n && i < ini + vis; i++) {
     int v = ajOpcoesListaVal(op, i), foco = !uxRodape && v == pend, fora = pgOpcaoFora(op, v), fv;
-    GfxRect r = { m.x + triU(20), y, m.w - triU(40), triU(56) };
+    GfxRect r = { m.x + triU(36), y, m.w - triU(72), sub ? triU(90) : triU(56) };
+    const char *sb = sub ? pgSubOpcao(op, v) : NULL;
     float tx = r.x + triU(20), dir = r.x + r.w - triU(20), yc = y + r.h * 0.5f, al = fora ? 0.38f : foco ? 1.0f : 0.88f;
     uxValorTexto(op, v, b, sizeof b);
     if (op == AJ_TEX_MB && fora && OPCOES[op].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[op].valores[v]));
@@ -1050,7 +1122,10 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
     if (v == salvo) { pgIcCor("aj_check", dir - 12, yc, 24, PG_FG, 1); dir -= 36; }
     fv = marcaDoValor(op, OPCOES[op].valores && v >= 0 && v < OPCOES[op].n ? OPCOES[op].valores[v] : NULL);
     if (fv >= 0) marca_formato((FormatoMarca)fv, tx, yc - 15, 30, 1, 1, 1, foco ? 0.95f : 0.7f);
-    else pgTx(v == salvo || foco ? TXT_VOD_22B : TXT_VOD_22M, b, tx, yc, PG_FG, dir - tx - 8, al);
+    else if (sb) {
+      pgTx(v == salvo ? TXT_VOD_22B : TXT_VOD_22M, b, tx, y + triU(31), PG_FG, dir - tx - 8, 1);
+      if (sb[0] == '!') pgTx(TXT_VOD_21R, sb + 1, tx, y + triU(60), PG_AVISO, dir - tx - 8, 1); else pgTx(TXT_VOD_21R, sb, tx, y + triU(60), PG_FG, dir - tx - 8, 0.88f);
+    } else pgTx(v == salvo ? TXT_VOD_22B : TXT_VOD_22M, b, tx, yc, PG_FG, dir - tx - 8, al);
     y += passo;
   }
   if (ini > 0) pgIcCor("aj_chevron-up", m.x + m.w - triU(48), m.y + triU(79), 22, PG_MUDO, 1);
@@ -1098,7 +1173,7 @@ static void pgInspetor(float g0, float a) {
 // --- A RAIZ: A VITRINE DA SECAO ------------------------------------------------------------
 typedef struct { const char *nome; short tipo, pg, op; } PgCartao;
 static const PgCartao PG_RAIZ[12][3] = {
-  { { NULL } },
+  { { "720p", PV_A_TELA, 0, -10 }, { "1080p", PV_A_TELA, 0, -11 }, { "4K", PV_A_TELA, 0, -12 } },
   { { "Idiomas", 0, 25 }, { "Segunda legenda", 0, 33 }, { "Legenda principal", PV_A_LEGENDA } },
   { { "Falha na reprodução", 0, 36 }, { "Servidores pessoais", 0, 38 }, { "Add-ons", PV_A_ADDONS } },
   { { "Esportes", 0, 48 }, { "Fontes e programação", 0, 45 }, { "Exibição do guia", PV_A_GUIA } },
@@ -1116,7 +1191,6 @@ static PvCena pgRz[3];
 static int pgRaizPrep;   // quantos dos tres ja estao prontos para a secao em foco
 static int pgRaizPreparar(void) {
   int k, s = triSecFoco > nSecoes ? 0 : triSecFoco;
-  if (!s) { pgRaizPrep = 3; return 1; }
   for (k = 0; k < 3; k++) {
     const PgCartao *c = &PG_RAIZ[s < 12 ? s : 11][k];
     PvEst e;
@@ -1160,7 +1234,7 @@ static void pgAtalhosMontar(void) {
   { int naLin = 0;
     for (i = 0; i < pgNAt; i++) {
       float w = 56.0f + (float)txt_largura_familia(TXT_VOD_22M, pgAts[i].rot, txt_fonte_interface());
-      if (naLin && (x + w > 1872 || naLin >= 4)) { x = 472; y += 60; lin++; naLin = 0; }
+      if (naLin && (x + w > 1872 || (lin == 0 && naLin >= 4))) { x = 472; y += 60; lin++; naLin = 0; }
       if (lin > 2) { pgNAt = i; break; }
       pgAts[i].x = x; pgAts[i].y = y; pgAts[i].w = w; x += w + 4; naLin++;
     } }
@@ -1171,7 +1245,7 @@ static void pgAtAbrir(int i) {
   if (i < 0 || i >= pgNAt) return;
   it = pgAts[i].item;
   triEntrar(triSecFoco);
-  if (it <= -20) { pgParVolta = -20 - it; pgParGrupo = -20 - it; triLinha = pgParGrupo ? TRI_P_TEMPO : 0; return; }
+  if (it <= -20) { pgParVolta = -20 - it; pgParGrupo = -20 - it; triLinha = pgParGrupo ? TRI_P_PERFIL : 0; return; }
   if (triTopico(it)) { focar(it); triSubEntrar(it); } else focar(it);
 }
 static void pgPontAt(int i, int b) { (void)b; if (uxEditor || i < 0 || i >= pgNAt) return; triIlha = TRI_ATALHOS; focoIndice = 1; pgAt = i; }
@@ -1179,8 +1253,6 @@ static void pgRaiz(float g0, float a) {
   float dx = pgDx(), t = pgSuave(pgRaizT), fim = triXFim();
   GfxRect m = pgR(472, 120, 1400, 520);
   int k, s = triSecFoco;
-  static const char *const sel[3] = { "720p", "1080p", "4K" };
-  static const unsigned gr[3][2] = { { 0x6E2A2AFFu, 0x3A1414FFu }, { 0x4B3A8AFFu, 0x221A48FFu }, { 0x8A7448FFu, 0x43361CFFu } };
   if (a <= 0.01f) return;
   if (m.x + m.w > fim) m.w = fim - m.x;
   gfx_opacidade_grupo = g0 * a;
@@ -1188,18 +1260,15 @@ static void pgRaiz(float g0, float a) {
     for (k = 0; k < 3; k++) {
       const float *q = PG_TV[k];
       GfxRect r = { m.x + triU(q[0]) * e, m.y + triU(q[1]), triU(q[2]) * e, triU(q[3]) * e };
-      const char *nome = s == 0 ? sel[k] : triParental(s) || s < 12 ? PG_RAIZ[triParental(s) ? 11 : s][k].nome : "";
+      const char *nome = triParental(s) || s < 12 ? PG_RAIZ[triParental(s) ? 11 : s][k].nome : "";
       const char *rt = s == 0 ? nome : pgTexto(nome, NULL);
       TxtEstilo es = k == 2 && s == 0 ? TXT_VOD_22B : TXT_VOD_22M;
       float w = 44.0f + (float)txt_largura_familia(es, rt, txt_fonte_interface()), yy = m.y + triU(382);
       GfxRect c = { r.x + (r.w - w) * 0.5f, yy, w, triU(40) };
       gfx_opacidade_grupo = g0 * a;
       gfx_sombra_sob((GfxRect){ r.x - 30, r.y - 18, r.w + 60, r.h + 60 }, 1.0f, 0.0f, 0.5f, 0, 0, 0, 0.5f, r, 14, 1);
-      if (s == 0) pvGrad2(r, 14, 160, gr[k][0], gr[k][1]);
-      else {
-        gfx_cor(r, 14 / r.h, 0.075f, 0.082f, 0.10f, 1);
-        if (pgRaizPrep > k) { gfx_opacidade_grupo = g0 * a * t; gfx_mini_desenhar(&pgRz[k].mini, r, 14, 1); }
-      }
+      if (pgRaizPrep <= k || t < 1) gfx_cor(r, 14 / r.h, 0.075f, 0.082f, 0.10f, 1);
+      if (pgRaizPrep > k) { gfx_opacidade_grupo = g0 * a * t; gfx_mini_desenhar(&pgRz[k].mini, r, 14, 1); }
       gfx_opacidade_grupo = g0 * a * (s ? t : 1);
       ajNeutro(c, c.h * 0.5f, 0.12f, AJ_CHIP_SOL, 1);
       pgTx(es, rt, c.x + 22, c.y + c.h * 0.5f, PG_FG, 0, 1);
@@ -1426,7 +1495,9 @@ static void pgAtualizar(float dt) {
     unsigned ch = pgI.pv;
     int i;
     if (uxEditor == 1 && uxOp >= 0 && uxOp == pgEdOp && nOpcoesLista(uxOp) <= 4 && OPCOES[uxOp].tipo == OP_ESCOLHA) {
-      pgPrevia(&e, uxOp, uxPendente, PV_H21); ch = pvChaveDe(&e);
+      pgPrevia(&e, uxOp, uxPendente, 300.0f);
+      if (uxOp == AJ_VIDRO) { e.tipo = PV_A_MATERIAL; e.pg = 0; e.liga = uxPendente == 1; }
+      ch = pvChaveDe(&e);
     }
     pgPvQuer = pgDest && (!triUtil || triUtil == TRI_U_PARENTAL) && e.H > 0;
     pgPvE = e; pgPvChave = ch;

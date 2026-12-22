@@ -772,7 +772,7 @@ static void triParentalDesenhar(void) {
       GfxRect r = { fr.x + 18.0f, y, fr.w - 36.0f, 72.0f };
       char titulo[96], apoio[120], valor[96];
       const char *icone = NULL; int ligado;
-      if (i == TRI_P_TEMPO) { ajKicker("Limites", fr.x + 30.0f, y + 8.0f, 1); y += 34.0f; r.y = y; }
+      if (i == TRI_P_PERFIL) { ajKicker("Limites", fr.x + 30.0f, y + 8.0f, 1); y += 34.0f; r.y = y; }
       else if (i == 0) { ajKicker("Perfil infantil", fr.x + 30.0f, y + 2.0f, 1); y += 28.0f; r.y = y; }
       if (!triParentalVisivel(i)) continue;
       triParentalLinha(i, titulo, sizeof titulo, apoio, sizeof apoio, valor, sizeof valor, &icone, &ligado);
