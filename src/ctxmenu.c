@@ -1239,6 +1239,12 @@ void ctx_abrir_continuar(int indice) {
   holdPronto = 0; holdAtivo = 0;
   abrirF06Com(indice, ci, NULL, -1);
 }
+static float ctxVeuQuadro;
+int ctx_sob_relogio(void) {
+  return aberto && pagina == 0 && !f06Ativo && f06P5.estado == M21_FECHADO &&
+         (doBibCartaz || doItemLista || (doLista && !doFil));
+}
+float ctx_veu(void) { return ctxVeuQuadro; }
 int ctx_cobre_ilha(void) {
   return (aberto && (f06Ativo || pagina == 2)) || f06P5.estado != M21_FECHADO;
 }
@@ -2738,8 +2744,12 @@ static void desenhaSolidoF06(const CatItem *ci, float a) {
   int i;
 
   if (temCartaz) {
-    x = ctxXCartaz(cartazRect, w, (float)NV_SP_ITEMS);
-    y = cartazRect.y - 13.0f;
+    // B4-07: a 24 do cartaz e 13 acima dele, com o cartaz em repouso sob o veu.
+    // Na grade o cartaz vem ampliado pelo foco (1,08): 15 e o topo dele dao o
+    // mesmo lugar; sem ampliacao (movimento reduzido), vale a conta da lista.
+    int ampliado = doBibCartaz && !anim_politica_reduzida && !ajustes_animacoes_reduzidas();
+    x = ctxXCartaz(cartazRect, w, ampliado ? 15.0f : 24.0f);
+    y = cartazRect.y - (ampliado ? 0.0f : 13.0f);
   } else {
     x = (NV_TELA_W - w) * 0.5f;
     y = (NV_TELA_H - alt) * 0.5f;
@@ -2749,6 +2759,7 @@ static void desenhaSolidoF06(const CatItem *ci, float a) {
   menuCaixa = (GfxRect){ x, y, w, alt };
 
   corHomeCtx((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_VEU_TELA_SOLIDO, a);
+  ctxVeuQuadro = GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * a;
   // Na lista aberta (B4-07) o cartaz de origem fica sob o veu, como os outros.
   if (temCartaz && cartazArte[0] && !doItemLista) {
     GLuint t = tex_obter_larg(cartazArte, cartazRect.w);
@@ -3444,6 +3455,7 @@ static void desenhaLista(float a, Uint32 agora) {
   if (y < CTX_BORDA) y = CTX_BORDA;
 
   corHomeCtx((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_VEU_TELA_SOLIDO, a);
+  ctxVeuQuadro = GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * a;
   if (tv && listaDesenharOrigem) listaDesenharOrigem(l, a);
   if (aberto && a > 0.5f && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
@@ -3934,6 +3946,7 @@ void ctx_desktop_menu(void) {
 }
 #endif
 void ctx_desenhar(Uint32 agora) {
+  ctxVeuQuadro = 0.0f;
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   if(layout_desktop_ativo() && (pagina!=2 || confNativo)) return;
 #endif

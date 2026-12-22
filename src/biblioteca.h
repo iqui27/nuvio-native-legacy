@@ -64,6 +64,10 @@ int  biblioteca_na_lista(int indiceCatalogo);
 void biblioteca_alternar_lista(int indiceCatalogo);
 int  biblioteca_comprado(int indiceCatalogo);
 
+// Alfa do veu desenhado neste quadro (painel de fontes, opcoes, compartilhar,
+// excluir): app.c desenha o relogio por cima e o apaga na mesma medida.
+float biblioteca_veu(void);
+
 // Estado da lista aberta para os testes de tela: modo de edicao (0 nada, 1 ordem,
 // 2 notas), chip em foco, posicao do titulo pego (-1 solto), QR na tela, fileira.
 // Devolve o recado vivo da ultima acao ("" se nao ha).

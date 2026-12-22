@@ -5249,6 +5249,11 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   /* Reflexo: luz de 18% entrando pelo canto de cima, sem contorno. */
   if (peso > 0.01f && !gfx_efeitos_minimos())
     gfx_luz_canto(r, raio, r.w, 0.0f, fminf(r.w, r.h) * 1.3f, 1.0f, 1.0f, 1.0f, 0.18f * peso * ac);
+  /* Movimento reduzido: sem escala, o foco e o mesmo anel nitido da Biblioteca. */
+  if (peso > 0.01f && reduzido) {
+    GfxRect anel = { r.x - 3.0f * e, r.y - 3.0f * e, r.w + 6.0f * e, r.h + 6.0f * e };
+    gfx_anel(anel, (raioPx + 3.0f * e) / anel.h, 3.0f * e, GFX_TOK_RGB(NV_C_GLASS_FG), 0.96f * peso * ac);
+  }
 
   marcaEstado(r, it, ac);
 

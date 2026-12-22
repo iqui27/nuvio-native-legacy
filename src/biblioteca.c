@@ -375,6 +375,11 @@ static float bibTlK(void) { return 1.0f / bibCam(); }
 static float bibVeuA(void) {
   return 0.42f;
 }
+// O relogio e desenhado por app.c DEPOIS da Biblioteca. Nas pranchas ele fica
+// sob o veu dos paineis: cada veu se anuncia aqui e app.c apaga a pilula junto.
+static float veuQuadro;
+static float bibVeu(float a) { if (a > veuQuadro) veuQuadro = a; return a; }
+float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 
 // CARTAO DE LISTA (o modo Listas em exibicao de cartaz): CINCO por linha.
 // (1728 - 4*24)/5 = 326.4, arredondado para 326.
@@ -7615,7 +7620,7 @@ static void desenhaOrigensPilula(Uint32 agora) {
   }
   start = origemOverlayScroll;
   // B2-02 / B3-02: veu 42% em tela cheia (1920x1080) nas duas preferencias.
-  gfx_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, bibVeuA() * p);
+  gfx_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, bibVeu(bibVeuA() * p));
   // TV: a ultima linha termina a 12 da borda; com mais de oito, a janela de 700
   // deixa a nona aparecer sob o fade (B3-02, 760 de altura).
   const int rolagem = tvOrig && n > vis;
@@ -8333,7 +8338,7 @@ static void desenhaCompartilhar(Uint32 agora) {
   if (compartA < .005f || !bibModal06UrlValida()) return;
   GfxRect r = { (NV_TELA_W - COMP_W) * .5f, (NV_TELA_H - COMP_H(0)) * .5f, COMP_W, COMP_H(0) };
   gfx_sem_recorte();
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeuA() * compartA);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, bibVeu(bibVeuA() * compartA));
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= compartA;
   gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, anim_mistura(T21_SHEET_SCALE, 1, compartForma), 0, 0);
@@ -8965,6 +8970,7 @@ void biblioteca_evento(const SDL_Event *e) { TXT_INI(); biblioteca_evento_(e); T
 void biblioteca_atualizar(float dt, Uint32 agora) { TXT_INI(); biblioteca_atualizar_(dt, agora); TXT_FIM(); }
 void biblioteca_desenhar(Uint32 agora) {
   navigationCount=0;
+  veuQuadro = 0.0f;
   TXT_INI();
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= animTela;

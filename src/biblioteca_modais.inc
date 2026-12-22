@@ -460,7 +460,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
   ESCALA_REAL_INI();
   gfx_sem_recorte();
   gfx_cor((GfxRect){ 0.0f, 0.0f, (float)NV_LAYOUT_REAL_W, (float)NV_LAYOUT_REAL_H },
-          0.0f, 0.0f, 0.0f, 0.0f, p.veu);
+          0.0f, 0.0f, 0.0f, 0.0f, bibVeu(p.veu));
 
   GfxRect r = { (float)p.x, (float)p.y, (float)p.w, (float)p.h };
   float opacity = gfx_opacidade_grupo;
@@ -560,7 +560,7 @@ static void desenhaConfirmApagar(Uint32 agora) {
   ESCALA_REAL_INI();
   gfx_sem_recorte();
   gfx_cor((GfxRect){ 0.0f, 0.0f, (float)NV_LAYOUT_REAL_W, (float)NV_LAYOUT_REAL_H },
-          0.0f, 0.0f, 0.0f, 0.0f, p.veu);
+          0.0f, 0.0f, 0.0f, 0.0f, bibVeu(p.veu));
 
   GfxRect r = { (float)p.x, (float)p.y, (float)p.w, (float)p.h };
   float opacity = gfx_opacidade_grupo;
@@ -674,7 +674,7 @@ static void desenhaOpcoesLista(Uint32 agora) {
   };
   gfx_sem_recorte();
   gfx_cor((GfxRect){ 0.0f, 0.0f, (float)NV_LAYOUT_REAL_W, (float)NV_LAYOUT_REAL_H },
-          0.0f, 0.0f, 0.0f, 0.0f, 0.42f * a);
+          0.0f, 0.0f, 0.0f, 0.0f, bibVeu(bibVeuA() * a));
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= a;
   float esc = (ajustes_animacoes_reduzidas() || anim_politica_reduzida)

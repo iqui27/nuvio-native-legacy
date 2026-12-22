@@ -86,6 +86,12 @@ static Uint32 rel = 200000u;
 static const char *saida, *arte;
 static int conta[BIB_N_MODOS] = { 22, 51, 3, 11, 64 };
 
+/* O relogio como app.c o desenha: por cima da tela, apagado pelo mesmo veu. */
+static void relogioNoAlto(int visivel, float luz) {
+  float op = gfx_opacidade_grupo;
+  ilha_relogio_visivel(visivel); ilha_posicionar(1); ilha_coberta(!visivel);
+  gfx_opacidade_grupo *= luz; ilha_desenhar(rel); gfx_opacidade_grupo = op;
+}
 static void quadro(int ctx, int salvar, const char *nome) {
   rel += 16u;
   biblioteca_atualizar(1.0f / 60.0f, rel);
@@ -97,7 +103,8 @@ static void quadro(int ctx, int salvar, const char *nome) {
   SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
   glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
   biblioteca_desenhar(rel);
-  if (ctx && ctx_aberto()) ctx_desenhar(rel);
+  if (ctx) ctx_desenhar(rel);
+  relogioNoAlto(!teclado_aberto(), (1.0f - biblioteca_veu()) * (1.0f - ctx_veu()));
   if (salvar == 1) {
     char path[1024];
     unsigned char *pix = malloc(1920 * 1080 * 4);
@@ -301,6 +308,7 @@ static void vtQuadro(const char *id) {
   SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
   glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
   vertudo_desenhar(rel);
+  relogioNoAlto(1, 1.0f);
   if (id) {
     char path[1024]; unsigned char *pix = malloc(1920 * 1080 * 4);
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
@@ -382,7 +390,15 @@ int main(int argc, char **argv) {
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
   SE("B2-01") { entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B2-01"); }
   SE("B2-02") { entrar(MODO_PARAVER); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B2-02"); }
-  SE("B2-03") { conta[0] = 21; entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B2-03"); conta[0] = 22; }
+  SE("B2-03") {
+    /* Tiny Fugitives visto some da grade; Nosferatu passa a ser o terceiro. */
+    semear(PR_B101, N(PR_B101), MODO_PARAVER);
+    memmove(&itens[4], &itens[3], (size_t)(nItens - 4) * sizeof itens[0]);
+    item(&itens[3], 40, "Nosferatu", 150, "2024", "Nuvio"); itens[3].naLista = 1;
+    publica(); cat_historico_definir_id("tt9000002", "movie", 1);
+    conta[0] = 21; entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B2-03"); conta[0] = 22;
+    cat_historico_definir_id("tt9000002", "movie", 0);
+  }
   SE("B9-01") { nItens = 0; publica(); gWl = DESC_WATCHLIST_CARREGANDO; entrar(MODO_PARAVER); foto("B9-01"); gWl = DESC_WATCHLIST_OK; }
   SE("B9-02") { nItens = 0; publica(); gWl = DESC_WATCHLIST_FALHOU; entrar(MODO_PARAVER); foto("B9-02"); gWl = DESC_WATCHLIST_OK; }
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
