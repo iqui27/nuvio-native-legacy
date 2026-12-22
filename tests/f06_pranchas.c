@@ -346,7 +346,7 @@ int main(int argc, char **argv) {
     sobeAte(BIB_FIL_PICK);
     teclas(SDLK_RIGHT, 6); tecla(SDLK_RETURN); roda(30); tecla(SDLK_DOWN); incluirAndamentoHome = 1; reconstruir();
     foco.fileira = gradeIni(); foco.coluna = 0; foto("B1-02");
-    exibicao = VIS_CARTAZ; gravarPref(); biblioteca_servidores_qualidade(NULL);
+    exibicao = VIS_CARTAZ; gravarPref(); biblioteca_servidores_qualidade(NULL); SDL_Delay(200);
     cat_historico_definir_id("tt9000002", "movie", 0);   // so a B1-02 mostra este visto
   }
   SE("B1-04") {

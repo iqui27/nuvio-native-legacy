@@ -196,9 +196,9 @@ static void testB1GeometryProgressAndWatched(void) {
   assert(fabsf(BIB_TL_MINI_H - 84.0f) < 0.5f);
   exibicao = VIS_CARTAZ;
 
-  // B1-03 progress bar rules: 6px, [0,1], omitted if unknown remaining / zero dur / no progress; row height unchanged!
+  // B1-03 progress bar rules: 6px, [0,1], omitted if unknown remaining / zero dur / no progress; the bar asks 16 px more per row
   modo = MODO_ANDAMENTO;
-  assert(fabsf(passoLinha() - 456.0f) < 0.5f); // row pitch unchanged!
+  assert(fabsf(passoLinha() - 472.0f) < 0.5f); // B1-03 (ui9vE, 22/12): 272 -> 744
 
   CatItem ci = {0};
   snprintf(ci.imdb, sizeof ci.imdb, "tt9900001");
