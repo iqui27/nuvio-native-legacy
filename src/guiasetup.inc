@@ -64,7 +64,9 @@ static void sources_screen(void){
     free(sources_categories);
     sources_categories=precisa>0?malloc((size_t)precisa*sizeof *sources_categories):NULL;
     sources_category_count=sources_categories?guia_categorias(sources_categories,precisa):0;
-    sources_category_revision=revision;sources_category_session=session;sources_category_language=language;
+    /* Sem memoria a lista nao foi lida: revisao invalida, e o quadro seguinte tenta de novo. */
+    sources_category_revision=precisa>0&&!sources_categories?~0u:revision;
+    sources_category_session=session;sources_category_language=language;
   }
   if(sources_category_offset>=sources_category_count)sources_category_offset=0;
   for(int i=0;i<3&&sources_category_offset+i<sources_category_count;i++){
