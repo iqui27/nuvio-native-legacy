@@ -481,7 +481,8 @@ static void cbMenu(float a, float dt) {
   sD = anim_clamp((float)(n - 1) - meio - cbRodaP, 0, 1);       // e abaixo
   vc[0] = vc[1] = cbAlfa(CB_S65, a); vc[2] = cbAlfa(CB_S00, a);
   gfx_degrade_radial((GfxRect){ 1280.0f, 0.0f, 640.0f, 560.0f }, 1.0f, 0.32f, 0.75f, 0.75f, 3, vp, vc);
-  yAt = CB_TRILHO_Y + CB_TRILHO_SETA_H + meio * CB_TRILHO_LIN;
+  // Recolhido, o nome assenta 8 abaixo do lugar dele na roda (CB-18).
+  yAt = CB_TRILHO_Y + CB_TRILHO_SETA_H + meio * CB_TRILHO_LIN + 8.0f * (1.0f - o);
   pe0 = cbEntra(150.0f, 360.0f);
   for (i = 0; i < n; i++) {
     const char *rot;
@@ -976,6 +977,16 @@ static int cbEpFuturo(const CatEp *e) {
 }
 // A sinopse embaixo, depois de o foco parar ($motion-dwell-ms): CB-02. Antes
 // disso o estado e o CB-03 (area vazia). Sem sinopse no catalogo, vazia.
+// O Light do app e o corte Display da Inter, mais junto que a Inter de texto em
+// que as pranchas medem o corpo leve. O espaco que falta, ja com o tracking da
+// prancha: 24/300 (CF-04), 28/300 (CB-06), 32/300 com -0,4 (CB-07) e 32/200 com
+// -0,4 (CB-02).
+#define CB_TRK_24L 1.0f
+#define CB_TRK_28L 1.28f
+#define CB_TRK_32L 1.25f
+#define CB_TRK_32L_200 0.8f
+static float cbTrkBlocoC(TxtEstilo est, const char *t, unsigned cor, float x, float y, float larg, float lh,
+                         float trk, float a, int max, int corta);
 static void cbEpSinopse(int col, float a) {
   const CatEp *e = cbEp(col);
   char ano[8], dia[48], lin[96];
@@ -998,8 +1009,8 @@ static void cbEpSinopse(int col, float a) {
   }
   { const char *sin = epOculto(e) ? i18n("Segure OK para revelar") : e->sinopse;
     if (sin[0])
-      txt_bloco_corta_bruto(TXT_CB_32L, sin, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y + 35.0f,
-                            CB_EP_SIN_W, CB_EP_SIN_LEAD, a * k, 2); }
+      cbTrkBlocoC(TXT_CB_32L, sin, NV_C_GLASS_FG, 120.0f, y + 35.0f,
+                  CB_EP_SIN_W, CB_EP_SIN_LEAD, CB_TRK_32L_200, a * k, 2, 1); }
 }
 // "‹ Temporada 1   Temporada 2" e "10 episodios · ⏱ 8h58".
 static void cbEpTemporadas(float a) {
@@ -1595,9 +1606,10 @@ static float cbTrkLarg(TxtEstilo est, const char *s, float trk) {
 // As linhas de `t` em `larg` com `trk`, quebradas uma vez por texto (quatro
 // guardados: na troca o que sai e o que entra convivem). 0 = escrita sem
 // latim ou texto que nao cabe em `max` linhas: o bloco comum resolve.
-#define CB_TRK_LIN 4
-static int cbTrkQuebra(TxtEstilo est, const char *t, float larg, float trk, int max, const char **lin) {
-  static struct { char de[640], txt[640]; int est, n, max; float larg; short em[CB_TRK_LIN]; } mem[4];
+// `corta`: o que passa de `max` linhas sai com reticencias, em vez de 0.
+#define CB_TRK_LIN 6
+static int cbTrkQuebraC(TxtEstilo est, const char *t, float larg, float trk, int max, const char **lin, int corta) {
+  static struct { char de[900], txt[904]; int est, n, max; float larg; short em[CB_TRK_LIN]; } mem[4];
   static int vez;
   int k, m;
   if (max > CB_TRK_LIN) max = CB_TRK_LIN;
@@ -1616,6 +1628,15 @@ static int cbTrkQuebra(TxtEstilo est, const char *t, float larg, float trk, int 
       if (c != ' ' && c) continue;
       *p = 0;
       if (cbTrkLarg(est, ini, trk) > larg) {
+        if (ult && corta && mem[m].n >= max) {
+          for (;;) {   // a ultima linha perde palavras ate caber com o "…"
+            strcpy(ult, "\xe2\x80\xa6");
+            if (cbTrkLarg(est, ini, trk) <= larg) break;
+            do ult--; while (ult > ini && *ult != ' ');
+            if (ult <= ini) break;
+          }
+          break;
+        }
         if (!ult || mem[m].n >= max) { mem[m].n = 0; break; }
         *ult = 0; ini = ult + 1; ult = NULL;
         mem[m].em[mem[m].n++] = (short)(ini - mem[m].txt);
@@ -1628,15 +1649,22 @@ static int cbTrkQuebra(TxtEstilo est, const char *t, float larg, float trk, int 
   for (k = 0; k < mem[m].n; k++) lin[k] = mem[m].txt + mem[m].em[k];
   return mem[m].n;
 }
+static int cbTrkQuebra(TxtEstilo est, const char *t, float larg, float trk, int max, const char **lin) {
+  return cbTrkQuebraC(est, t, larg, trk, max, lin, 0);
+}
 // O bloco inteiro: as linhas com `trk`, ou o bloco comum quando nao da.
-static float cbTrkBloco(TxtEstilo est, const char *t, unsigned cor, float x, float y, float larg, float lh,
-                        float trk, float a, int max) {
+static float cbTrkBlocoC(TxtEstilo est, const char *t, unsigned cor, float x, float y, float larg, float lh,
+                         float trk, float a, int max, int corta) {
   const char *l[CB_TRK_LIN];
-  int k, n = cbTrkQuebra(est, t, larg, trk, max, l);
+  int k, n = cbTrkQuebraC(est, t, larg, trk, max, l, corta);
   if (!n) return txt_bloco_corta_bruto(est, t, GFX_TOK_BYTES(cor), x, y, larg, lh, a * GFX_TOK_A(cor), max);
   for (k = 0; k < n && a > 0.002f; k++)
     txt_tracking(est, l[k], GFX_TOK_BYTES(cor), x, y + (float)k * lh, a * GFX_TOK_A(cor), trk);
   return (float)n * lh;
+}
+static float cbTrkBloco(TxtEstilo est, const char *t, unsigned cor, float x, float y, float larg, float lh,
+                        float trk, float a, int max) {
+  return cbTrkBlocoC(est, t, cor, x, y, larg, lh, trk, a, max, 0);
 }
 
 static void cbSobreLinha(const char *ico, const char *rot, const char *val, float *y, float a) {
@@ -1716,8 +1744,8 @@ static void cbSobre(float a) {
   }
   if (sin && sin[0]) {
     // Filme: 24/300, linhas de 32 em 1162 (CF-04); serie: 28 em 820.
-    float h = txt_bloco_corta_bruto(ehSerie() ? TXT_CB_28R : TXT_CB_24L, sin, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                    120.0f, y + 12.0f, larg, ehSerie() ? 38.0f : 32.0f, a, 6);
+    float h = cbTrkBlocoC(ehSerie() ? TXT_CB_28R : TXT_CB_24L, sin, NV_C_GLASS_FG, 120.0f, y + 12.0f, larg,
+                          ehSerie() ? 38.0f : 32.0f, ehSerie() ? CB_TRK_28L : CB_TRK_24L, a, 6, 1);
     // CB-06: a serie reserva 293 para a sinopse; rede e equipe ficam paradas.
     y += ehSerie() ? fmaxf(12.0f + h + 15.0f, 304.0f) : 12.0f + h + 18.0f + 10.0f;
   }
@@ -1944,8 +1972,8 @@ static void cbElTexto(const CatItem *ci, int i, int n, float dy, float a) {
       if (ln >= 3 && pp[0] == '\'' && pp[ln - 1] == '\'') snprintf(pl, sizeof pl, "%.*s", (int)(ln - 2), pp + 1);
       else snprintf(pl, sizeof pl, "%s", pp);
       snprintf(lin, sizeof lin, i18n("como %s"), pl); }
-    { TxtLinha l = txt_linha_corta_bruta(TXT_CB_32L, lin, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 640.0f);
-      txt_desenhar_alpha(l, 596.0f, (ehSerie() ? 621.0f : 667.0f) + dy, a); }
+    cbTrkBlocoC(TXT_CB_32L, lin, NV_C_GLASS_FG, 596.0f, (ehSerie() ? 621.0f : 667.0f) + dy, 640.0f, 39.0f,
+                CB_TRK_32L, a, 1, 1);
   }
 }
 static void cbElenco(float a) {
@@ -2037,7 +2065,7 @@ static void cbElenco(float a) {
     cbTexto(TXT_CB_52B, i18n("Elenco"), NV_C_GLASS_FG, 120.0f, 191.0f - CB_TOPO(52.0f, 1.05f) + dy, ar);
     cbAcaoP(120.0f, 280.0f + dy, "aj_layers", i18n("Ver elenco"), 0, ar);
   }
-  cbRelTrilho(anim_mistura(1120.0f, 452.0f, rec), rec, a0);
+  cbRelTrilho(anim_mistura(1120.0f, 440.0f, rec), rec, a0);
 }
 
 // ---- Colecao (CF-12 XI03p) -------------------------------------------------

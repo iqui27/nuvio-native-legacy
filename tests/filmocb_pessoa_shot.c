@@ -95,7 +95,7 @@ static void montar(void) {
       c = credito("Blade Runner 2049"); assert(c); strcpy(c->imdb, "tt1856101");
       strcpy(ci[0].imdb, c->imdb); strcpy(ci[0].tipo, "movie"); strcpy(ci[0].titulo, "Blade Runner 2049"); ci[0].progresso = 56; ci[0].restanteMin = 72;
       c = credito("O Rio Perdido"); assert(c); strcpy(c->imdb, "tt2366608");
-      strcpy(ci[1].imdb, c->imdb); strcpy(ci[1].tipo, "movie"); strcpy(ci[1].titulo, "O Rio Perdido");
+      strcpy(ci[1].imdb, c->imdb); strcpy(ci[1].tipo, "movie"); strcpy(ci[1].titulo, "O Rio Perdido"); strcpy(ci[1].meta, "2015 · 1h 35min");
       strcpy(ci[1].sinopse, "Numa cidade quase abandonada, uma mãe solteira entra num submundo macabro para salvar a casa, enquanto o filho descobre uma estrada que leva a uma cidade submersa.");
       cat_definir_tudo(ci, 2, NULL, 0);
       fundoDe("Blade Runner 2049", "fundo-elenco.jpg"); fundoDe("O Rio Perdido", "filmografia-fundo-o-rio-perdido.jpg");

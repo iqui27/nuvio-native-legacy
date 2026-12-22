@@ -215,9 +215,13 @@ int main(int argc, char **argv) {
     int antesT = temporada;
     temporada = 0;   // a trilha das pranchas e a da Temporada 1
     CONF(ir_secao(CB_MUSICA), "Musica"); shPrevia = 12.0; shPreviaFaixa = 0; assentar(); gravar("CB-11_u2h42");
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); gravar("CB-12_OdDCo");
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok();
+    // Quadros largos: a previa de 30 s corre no relogio real e trocaria de faixa.
+    for (int i = 0; i < 24; i++) quadro(1.f / 12);
+    gravar("CB-12_OdDCo");
     // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); quadros(60); gravar("CB-13_mNrxH");
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 12; i++) quadro(1.f / 12);
+    gravar("CB-13_mNrxH");
     musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
   }
   if (quer("resen")) {

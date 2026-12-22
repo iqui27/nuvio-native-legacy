@@ -76,6 +76,20 @@ static float fcTextoCorta(TxtEstilo est, const char *s, unsigned cor, float x, f
   if (a > 0.002f) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
   return (float)l.w;
 }
+// Minutos do fim da meta do filme ("2015 · 1h 35min"); 0 = o catalogo nao tem.
+static int fcMetaMin(const CatItem *it) {
+  const char *s = it && !strcmp(it->tipo, "movie") ? strstr(it->meta, "\xc2\xb7") : NULL;
+  int total = 0;
+  for (s = s ? s + 2 : ""; *s;) {
+    int v = 0;
+    if (*s < '0' || *s > '9') { s++; continue; }
+    while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
+    while (*s == ' ') s++;
+    if (*s == 'h' || *s == 'H') total += v * 60;
+    else if (*s == 'm') total += v;
+  }
+  return total;
+}
 static float fcLarg(TxtEstilo est, const char *s) { return s && s[0] ? (float)txt_largura(est, s) : 0.0f; }
 static void fcIcone(const char *nome, float x, float y, float t, unsigned cor, float a) {
   if (a > 0.002f) gfx_icone((GfxRect){ x, y, t, t }, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
@@ -553,7 +567,10 @@ static void fcTituloTexto(const FdFicha *d, int idx, float a, float dy) {
     fm_personagem(c, per, sizeof per);
     snprintf(b, sizeof b, i18n("como %s"), per[0] ? per : c->personagem);
   } else snprintf(b, sizeof b, "%s", p);
-  fcTextoCorta(TXT_CB_32L, b, NV_C_GLASS_FG, FC_TXT_X, 568.0f + dy, FC_FILA_X - FC_TXT_X - 40.0f, a);
+  // 32/300 da prancha na Inter de texto; o Light do app e a Display, mais junta.
+  if (txt_glifos_largura(TXT_CB_32L, b) + 1.25f * (float)strlen(b) <= FC_FILA_X - FC_TXT_X - 40.0f)
+    txt_tracking(TXT_CB_32L, b, GFX_TOK_BYTES(NV_C_GLASS_FG), FC_TXT_X, 568.0f + dy, a, 1.25f);
+  else fcTextoCorta(TXT_CB_32L, b, NV_C_GLASS_FG, FC_TXT_X, 568.0f + dy, FC_FILA_X - FC_TXT_X - 40.0f, a);
   x = FC_TXT_X; y = 623.0f + dy; ic = 621.0f + dy;
   if (fcAndamento(c, s, a1, sizeof a1, a2, sizeof a2)) {
     fcIcone("aj_clock", x, ic, 32.0f, NV_C_GLASS_FG_88, a);
@@ -866,6 +883,9 @@ static void fcUnico(const FdFicha *d, int idx, float a) {
   case FM_P_ATUA: snprintf(b, sizeof b, i18n("Único papel de %s"), pessoa_nome()); break;
   default: b[0] = 0; break;
   }
+  // CF-08: "Única direção de Ryan Gosling   ·   1 h 35 min".
+  { char d[24]; size_t o = strlen(b); int min = fcMetaMin(it);
+    if (min > 0) { fcMin(min, d, sizeof d); snprintf(b + o, sizeof b - o, "%s%s", o ? "   \xc2\xb7   " : "", d); } }
   fcTexto(TXT_CB_22B, b, NV_C_GLASS_FG_62, x, y, aa);
   txt_cabe_bruta(TXT_CB_52B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 41.0f, 1264.0f, 0.6f, aa);
   y += 138.0f;

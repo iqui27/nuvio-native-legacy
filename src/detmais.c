@@ -299,7 +299,7 @@ static void linhasCb(GfxRect fim, float pc) {
     if (acao == DMAIS_ESTILO) {
       TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), GFX_TOK_BYTES(f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62), 255);
       direita -= (float)v.w;
-      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra);
+      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
       direita -= 18.0f;
     }
     // CB-22 (20/12): no Cinema B a reassistida aparece como "Rever do começo".
