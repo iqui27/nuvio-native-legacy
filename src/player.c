@@ -12067,10 +12067,10 @@ void player_desenhar(Uint32 agora) {
       size_t i, u = 0;
       for (i = 0; d[i] && u + 2 < sizeof sp; i++) { sp[u++] = d[i]; if (d[i + 1]) sp[u++] = ' '; }
       sp[u] = 0;
-      if (guia_numero_canal(atoi(d), &alvo, fonte, sizeof fonte, 0))
-        aovivo_numero_desenhar(sp, alvo.titulo, fonte, entrada);
-      else
-        aovivo_numero_desenhar(sp, NULL, "", entrada);
+      int achou = guia_numero_canal(atoi(d), &alvo, fonte, sizeof fonte, 0) != 0;
+      aovivo_numero_contexto(achou ? alvo.poster : NULL,
+                             1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
+      aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
     }
     if (zapEst.pend && bannerAV > 0.004f) {
       CatItem alvo;
@@ -12084,9 +12084,10 @@ void player_desenhar(Uint32 agora) {
         guia_info_canal(alvo.imdb, &num, NULL, NULL, 0);
         bn.nome = alvo.titulo; bn.logo = alvo.poster; bn.agoraTit = ag;
         bn.numero = num; bn.salto = zapEst.pend;
-        aovivo_banner_desenhar(&bn, entrada * bannerAV);
+        aovivo_banner_desenhar(&bn, entrada);
       }
     }
+    aovivo_troca_fechar(entrada);
     if (a > 0.005f && !erroFonte) {
       // static: a ilha chama o corpo das Informacoes em plrilha_desenhar,
       // depois desta funcao, e enquanto encolhe (aovivo.h).

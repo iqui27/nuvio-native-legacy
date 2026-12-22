@@ -527,6 +527,7 @@ static int pg_igual(const char *a,const char *b){
 }
 static void v21_serie_entrar(const char *de);
 static void v21_serie_sair(const char *para);
+static void v21_filme_trocou(const char *de,const char *para);
 static void v21_cw_serie_tocar(void);
 static int v21_vm7_par(const char *de,const char *para);
 static int v21_serie_tecla(SDL_Keycode k);
@@ -551,6 +552,7 @@ static void go(const char *name){
     v21_serie_sair(name);v21_serie_ger++;v21_serie_estado=0;
     v21_restaurar_catalogo();
   }
+  v21_filme_trocou(screen,name);
   if(sources_adding&&strncmp(name,"setup-",6)&&strncmp(name,"parental-",9))sources_cancel();
   int volta=0,vfoco=0;
   if(!pg_nivel(screen)||!pg_nivel(name))pg_n=0;
@@ -1449,17 +1451,14 @@ static void catalog(void){
   if(!vod_sidebar&&focus>=VOD_ITEM&&focus<VOD_ITEM+vod_size){int seen=0;for(int i=0;i<num_focus;i++)seen|=next_focus[i]==focus;if(!seen)reg_focus(focus,left,top, cw,270);}
   control_count=vod_size;
 }
+static void v21_filme_pagina(void);
 static void title_screen(void){
   if(!(episodes_mode&&series_catalog)&&(selected<0||selected>=count)){go("vod-vazio");return;}
   G5Item *it=episodes_mode&&series_catalog?&series_catalog[parent_series]:&inventory[selected];if(restricted(it)){locked_item=*it;go("parental-canal-bloqueado");return;}
   /* Pagina de serie do palco aberto (Fluxo 05 V-06..V-09, guiav5_vod21.inc). */
   if(it->kind==G5_SERIES){v21_serie_pagina();return;}
-  panel(48,128,1824,848);GLuint t=it->poster[0]?tex_obter_larg(it->poster,350):0;
-  if(t)gfx_rect((GfxRect){100,205,350,525},t,GFX_CARD,0,0,0,.04,1,1,1,1);
-  label(TXT_ILHA_SUB,i18n("Do seu IPTV"),510,220,1250,1);label(TXT_TITULO2,it->name,510,278,1250,0);
-  txt_bloco_bruto(TXT_ILHA_CORPO,it->plot[0]?it->plot:i18n("Sem descrição"),180,182,190,510,380,1200,36,1,4);
-  button(0,i18n("Assistir"),"aj_play",510,590,350,64,0);
-  button(2,i18n("Voltar"),"pl_chevron-left",510,860,260,60,0);
+  /* Ficha do filme: a mesma pagina da serie, com o filme na linha de episodio. */
+  v21_filme_pagina();
 }
 static void parental_screen(void){
   if(!strcmp(screen,"parental-lista")){

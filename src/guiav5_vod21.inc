@@ -280,6 +280,7 @@ static void v21_cena_pintar(void){
 static float v21_vm5_cena_a=1;   /* alfa da cena do VOD (v21_cena_desenhar) */
 static struct{int ativo,ida,baixo_pend;unsigned ger,baixo_ger;Uint32 t0,tc;float c0;char de[48];}v21_vm5;
 static int v21_e_catalogo(const char *s);
+static int v21_e_ficha(const char *s);
 static void v21_cena_desenhar(void){
   if(v21_vm5_cena_a<=.002f)return;
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*v21_vm5_cena_a;
@@ -442,6 +443,7 @@ static void v21_heroi_bloqueado(const G5Item *h){
    v21_tx(15,500,o,NV_C_GLASS_FG_45,x,cy-v21_caixa(15)*.5f,600);}
 }
 static int v21_cw(const VodRow *row);
+static int v21_filme_progresso(ProgRegistro *r);
 static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
   *tecla_out="OK";
   if(vod_sidebar){*tecla_out="→";snprintf(texto,cap,"%s",i18n(!strcmp(screen,"vod-series")?"Voltar às séries":"Voltar aos filmes"));return;}
@@ -459,6 +461,7 @@ static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
     if(v21_serie_estado==0&&!count){*tecla_out="↑ ↓";snprintf(texto,cap,"%s",i18n("Escolher temporada"));return;}
     snprintf(texto,cap,"%s",i18n("Assistir"));return;
   }
+  if(!strcmp(screen,"vod-titulo")){snprintf(texto,cap,"%s",i18n(v21_filme_progresso(NULL)?"Retomar":"Assistir"));return;}
   if(vod_rows&&vod_layout&&vod_size>0){
     int p=vod_position(),r=vod_row_at(p);
     if(r>=0&&r<vod_rows&&v21_cw(&vod_layout[r])){
@@ -521,7 +524,7 @@ static void v21_heroi(const G5Item *h,int locked){
     y+=34+vao;
     if(h->plot[0]){
       /* Sinopse em 2 linhas no catalogo e em ate 3 na pagina de serie (J5gnH). */
-      int linhas=!strcmp(screen,"vod-serie-temporadas")?3:2;float lh=22*1.44f;
+      int linhas=v21_e_ficha(screen)?3:2;float lh=22*1.44f;
       float used=txt_bloco_bruto(txt_papel_vod(22,400),h->plot,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+(lh-v21_caixa(22))*.5f,V21_SINOPSE_W,lh,GFX_TOK_A(NV_C_GLASS_FG_88),linhas);
       y+=used+vao;
     }
@@ -565,7 +568,7 @@ static void v21_acao(int id,const char *icone,const char *t,float x,float y,unsi
   v21_alvo(id,r);
 }
 /* Aba ativa 600 no catalogo (V-01) e 700 na pagina de serie (V-06). */
-static int v21_opcao_peso(int on){return !on?500:!strcmp(screen,"vod-serie-temporadas")?NV_TXT_TITLE_WEIGHT:600;}
+static int v21_opcao_peso(int on){return !on?500:v21_e_ficha(screen)?NV_TXT_TITLE_WEIGHT:600;}
 static float v21_opcao_w(const char *t,int on){return 14+15+7+v21_larg(19,v21_opcao_peso(on),t)+14;}
 static void v21_opcao(int id,const char *icone,const char *t,int on,float x,float y){
   int f=v21_foc(id);
@@ -1125,9 +1128,11 @@ static G5Item *v21_serie_item(void){
 static int v21_e_catalogo(const char *s){
   return !strncmp(s,"vod-",4)&&strcmp(s,"vod-titulo")&&strcmp(s,"vod-serie-temporadas");
 }
-/* Par catalogo <-> serie: a VM7 manda e o fade generico da pagina nao entra. */
+/* Paginas de titulo do VOD: a serie (V-06) e o filme, que usa a mesma pagina. */
+static int v21_e_ficha(const char *s){return !strcmp(s,"vod-titulo")||!strcmp(s,"vod-serie-temporadas");}
+/* Par catalogo <-> titulo: a VM7 manda e o fade generico da pagina nao entra. */
 static int v21_vm7_par(const char *de,const char *para){
-  return (!strcmp(para,"vod-serie-temporadas")&&v21_e_catalogo(de))||(!strcmp(de,"vod-serie-temporadas")&&v21_e_catalogo(para));
+  return (v21_e_ficha(para)&&v21_e_catalogo(de))||(v21_e_ficha(de)&&v21_e_catalogo(para));
 }
 static float v21_vm7_dur(void){return v21_reduzido()?V21_VM7_REDUZ_MS:V21_VM7_MS;}
 static int v21_vm7_ativa(void){return v21_vm7_dir>0?v21_vm7_ms<v21_vm7_dur():v21_vm7_ms>0;}
@@ -1154,13 +1159,13 @@ static void v21_vm7_curva(float *sai,float *entra,float *dy){
 /* Alfa/y do conteudo da serie e das fileiras do catalogo neste quadro. */
 static void v21_vm7_alfas(float *sa,float *sdy,float *ca,float *cdy){
   *sdy=*cdy=0;
-  if(!v21_vm7_ativa()){*sa=!strcmp(screen,"vod-serie-temporadas");*ca=1-*sa;return;}
+  if(!v21_vm7_ativa()){*sa=v21_e_ficha(screen);*ca=1-*sa;return;}
   float sai,entra,dy;v21_vm7_curva(&sai,&entra,&dy);
   if(v21_vm7_modo){*sa=entra;*sdy=dy;*ca=sai;*cdy=0;}else{*ca=entra;*cdy=dy;*sa=sai;*sdy=0;}
 }
 /* Input na lista nova so com alfa >= 0,5 (VM7 inclusivo, f05_vm7_pronto: >= 104 ms). */
 static int v21_vm7_segura_input(void){
-  if(!v21_vm7_ativa())return 0;
+  if(!v21_vm7_ativa()||!strcmp(screen,"vod-titulo"))return 0;   /* a linha do filme ja esta pronta ao abrir */
   double t=(double)v21_vm7_ms;
   int em_serie=!strcmp(screen,"vod-serie-temporadas");
   if(v21_reduzido()){
@@ -1256,6 +1261,18 @@ static void v21_serie_sair(const char *para){
   v21_cw_t=v21_cw_e=0;v21_serie_pend_ativo=0;
   v21_recomecar_pendente=0;v21_recomecar_agora=0;v21_recomecar_chave[0]=0;
   if(v21_e_catalogo(para))v21_vm7_iniciar(0);else{v21_vm7_dir=1;v21_vm7_ms=v21_vm7_dur();}
+}
+/* go(): o filme abre e fecha pela mesma VM7 da serie. */
+static int v21_ficha_filme;   /* a ultima ficha que saiu era de filme */
+static void v21_filme_trocou(const char *de,const char *para){
+  int antes=!strcmp(de,"vod-titulo"),depois=!strcmp(para,"vod-titulo");
+  if(!strcmp(para,"vod-serie-temporadas"))v21_ficha_filme=0;
+  if(antes==depois)return;
+  if(depois)v21_ficha_filme=1;
+  if(depois&&v21_e_catalogo(de)){snprintf(v21_serie_origem,sizeof v21_serie_origem,"%s",de);v21_vm7_iniciar(1);return;}
+  if(antes&&v21_e_catalogo(para)){v21_vm7_iniciar(0);return;}
+  if(depois){v21_serie_origem[0]=0;v21_vm7_modo=1;}
+  v21_vm7_dir=1;v21_vm7_ms=v21_vm7_dur();
 }
 /* Localiza o item por identidade estavel (source + id + kind) para que a
  * escolha Retomar / Recomecar nunca dispare o titulo errado apos reindexacao. */
@@ -1630,6 +1647,66 @@ static void v21_catalogo_saindo(float a){
   }
   snprintf(screen,sizeof screen,"%s",cur);focus=f;nav=n;
 }
+static int v21_heroi_atual(G5Item *heroi);
+/* --- pagina do filme ------------------------------------------------------
+ * Sem prancha propria: segue V-06 (gEhQj). O mesmo heroi com 3 linhas de
+ * sinopse, o horizonte com a capsula e o filme numa linha de episodio, que
+ * em foco e o papel claro com a barra de progresso. OK toca. */
+static struct{int ok;V21Ep ep;}v21_filme_vista;
+static G5Item *v21_filme_item(void){return selected>=0&&selected<count?&inventory[selected]:NULL;}
+/* Ja comecou e ainda nao terminou: OK retoma de onde parou. */
+static int v21_filme_progresso(ProgRegistro *r){
+  G5Item *it=v21_filme_item();char k[160];ProgRegistro tmp;if(!r)r=&tmp;
+  if(!it)return 0;
+  v21_chave_progresso(it,k,sizeof k);
+  return prog_por_chave(k,r)&&v21_cw_valido(r)&&isfinite(r->posSeg)&&isfinite(r->durSeg)&&r->durSeg>=60.0&&r->posSeg>0.0;
+}
+/* O filme com o metadado de get_vod_info que o catalogo ja trouxe. */
+static void v21_filme_atual(G5Item *h){
+  *h=*v21_filme_item();
+  if(vod_size<=0||vod_hero<0||vod_hero>=vod_size||vod_order[vod_hero]<0)return;
+  G5Item meta;v21_heroi_atual(&meta);
+  if(!strcmp(meta.id,h->id)&&!strcmp(meta.source,h->source))*h=meta;
+}
+static void v21_filme_montar(const G5Item *h){
+  V21Ep *v=&v21_filme_vista.ep;ProgRegistro r;
+  memset(v,0,sizeof *v);v21_filme_vista.ok=1;
+  v->idx=-V21_ID_EP;   /* o alvo da linha e a acao 0 desta tela */
+  {char limpo[160];snprintf(v->nome,sizeof v->nome,"%s",guia_nome_limpo(h->name,limpo,sizeof limpo));}
+  snprintf(v->poster,sizeof v->poster,"%s",h->backdrop[0]?h->backdrop:h->poster);
+  char d[32];v21_duracao(h->duration,d,sizeof d);
+  if(v21_filme_progresso(&r)){
+    char f[48];snprintf(f,sizeof f,i18n("faltam %d min"),(int)ceil((r.durSeg-r.posSeg)/60.0));
+    v->prog=(float)f05_sat(r.posSeg/r.durSeg);
+    snprintf(v->dur,sizeof v->dur,d[0]?"%s · %s":"%s%s",d,f);
+  }else snprintf(v->dur,sizeof v->dur,"%s",d);
+  v->foco=focus==0&&nav<0&&!sem_foco;
+}
+static void v21_filme_corpo(float a,float dy){
+  if(!v21_filme_vista.ok||(a<=.002f&&v21_sem_alvo))return;
+  float og=gfx_opacidade_grupo,cy=V21_HORIZ_Y+V21_HORIZ_H*.5f+dy;gfx_opacidade_grupo=og*a;
+  v21_trk(26,700,i18n("Filme"),NV_C_TEXT_PRIMARY,v21_x0,cy-v21_caixa(26)*.5f,v21_caixa(26),-.3f,1);
+  v21_ep_linha(&v21_filme_vista.ep,v21_x0,V21_CORPO_Y+dy);
+  gfx_opacidade_grupo=og;
+}
+/* O retrato da ficha que sai na volta ao catalogo (VM7). */
+static void v21_ficha_saindo(float a){
+  if(v21_ficha_filme){v21_filme_vista.ep.foco=0;v21_filme_corpo(a,0);}
+  else v21_serie_corpo(&v21_vista,a,0);
+}
+static void v21_filme_pagina(void){
+  v21_ctx_checar();
+  if(!v21_filme_item())return;
+  G5Item h;v21_filme_atual(&h);
+  v21_heroi(&h,0);
+  float sa,sdy,ca,cdy;v21_vm7_alfas(&sa,&sdy,&ca,&cdy);
+  if(v21_vm7_modo)v21_catalogo_saindo(ca);
+  {VodRow tmp;memset(&tmp,0,sizeof tmp);tmp.kind=G5_MOVIE;v21_capsula(&tmp);}
+  v21_filme_montar(&h);
+  v21_filme_corpo(sa,sdy);
+  v21_vinheta_baixo();
+  control_count=1;
+}
 static void v21_serie_pagina(void){
   v21_ctx_checar();
   v21_serie_despachar_pendente();
@@ -1852,6 +1929,7 @@ static void v21_foco_restaurar(void){
 }
 static void v21_entrar_conteudo(void){
   nav=-1;
+  if(!strcmp(screen,"vod-titulo")){focus=0;return;}
   vod_filter();
   int acao=v21_acao_estado();
   if(!strcmp(screen,"vod-busca")){
@@ -1985,6 +2063,9 @@ static void v21_topo(void){
     /* A cena e a do poster de origem e nao troca (VM7). */
     G5Item *s=v21_serie_item();
     if(s){v21_cena_passo(v21_heroi_ref,s,0,1,gv_dt);v21_cena_desenhar();}
+  }else if(!strcmp(screen,"vod-titulo")&&v21_filme_item()&&!episodes_mode){
+    G5Item h;v21_filme_atual(&h);
+    v21_cena_passo(v21_heroi_ref,&h,restricted(&h),1,gv_dt);v21_cena_desenhar();
   }else if(v21_com_titulos()||(!strcmp(screen,"vod-busca")&&(vod_filter(),v21_tem_titulo()))){
     G5Item heroi;int meta_ok=v21_heroi_atual(&heroi);
     v21_cena_passo(vod_order[vod_hero],&heroi,restricted(&heroi),meta_ok||!heroi.poster[0],gv_dt);
@@ -2022,7 +2103,7 @@ static int v21_catalogo(int search,int empty,int loading){
   else v21_heroi(&heroi,restricted(&heroi));
   /* VM7 na volta da serie: as fileiras entram e o retrato da serie sai. */
   float sa,sdy,ca,cdy;v21_vm7_alfas(&sa,&sdy,&ca,&cdy);
-  if(!search&&!v21_vm7_modo&&sa>.002f){int s=v21_sem_alvo;v21_sem_alvo=1;v21_serie_corpo(&v21_vista,sa,0);v21_sem_alvo=s;}
+  if(!search&&!v21_vm7_modo&&sa>.002f){int s=v21_sem_alvo;v21_sem_alvo=1;v21_ficha_saindo(sa);v21_sem_alvo=s;}
   v21_dock_dy=cdy;
   v21_horizonte(&vod_layout[ativa],ca);
   {float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*ca;v21_fileiras(ativa,position);gfx_opacidade_grupo=og;}
@@ -2616,7 +2697,9 @@ static int v21_activate(int id){
   }
   if(rules.kids&&(id==803||id==806||id==V21_ID_ADD_FONTE))return 1;
   if(!strcmp(screen,"vod-titulo")){
-    if(id==0&&selected<count&&!restricted(&inventory[selected]))playing=1;else if(id==2){if(pg_n)pg_voltar();else go(rules.kids?"vod-kids":"vod-filmes");}return 1;
+    if(id==0&&selected<count&&!restricted(&inventory[selected]))playing=1;else if(id==2){if(pg_n)pg_voltar();else go(rules.kids?"vod-kids":"vod-filmes");}
+    else if(id==V21_ID_CATEGORIAS){go("vod-filmes");vod_return_focus=VOD_ITEM;vod_sidebar=1;focus=800;}
+    if(id!=V21_ID_FILMES&&id!=V21_ID_SERIES&&id!=V21_ID_BUSCAR&&id!=V21_ID_FONTES)return 1;
   }
   if(!strcmp(screen,"vod-serie-temporadas")){
     /* Pagina de serie (V-06..V-09): episodio toca; a pilula troca a temporada
