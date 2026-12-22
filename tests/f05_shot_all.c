@@ -1561,6 +1561,7 @@ int main(int argc, char **argv) {
   }
 
   shot_agora = fx_antes_e04;
+  semear_guia(1, 0);
   if (quer("D-01")) {
     semear_dvr(1);
     dvr_conf_reset();
