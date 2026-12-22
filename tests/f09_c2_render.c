@@ -133,10 +133,10 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       perfilsel_desenhar(gAgora);
     }
     unsigned char pap[3], ink[3], above5[3], above4[3];
-    px(930, 702, pap);
+    px(930, 575, pap);   /* PIN do Fluxo 00: a tecla 5 em 960x598 */
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     ink[0] = ink[1] = ink[2] = 255;
-    for (int gy = 687; gy <= 717; gy++) {
+    for (int gy = 583; gy <= 613; gy++) {
       for (int gx = 949; gx <= 971; gx++) {
         unsigned char c[3];
         px(gx, gy, c);
@@ -144,8 +144,8 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       }
     }
     assert(ink[0] < 90 && ink[1] < 90 && ink[2] < 90);
-    px(960, 648, above5);
-    px(846, 648, above4);
+    px(960, 552, above5);
+    px(846, 552, above4);
     assert(abs((int)above5[0] - (int)above4[0]) <= 12);
     snprintf(nome, sizeof nome, "c2_seletor_pin_%s", suf);
     salvarPng(dir, nome);
@@ -159,7 +159,7 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       perfilsel_teste_f01_f02("Ana", 4, 1, 2, 4);
       perfilsel_desenhar(gAgora);
     }
-    px(930, 702, pap);
+    px(930, 575, pap);   /* PIN do Fluxo 00: a tecla 5 em 960x598 */
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     snprintf(nome, sizeof nome, "c2_seletor_pin_erro_%s", suf);
     salvarPng(dir, nome);
