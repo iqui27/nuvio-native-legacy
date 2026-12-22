@@ -494,7 +494,7 @@ static void fcTituloTexto(const FdFicha *d, int idx, float a, float dy) {
   fcIcone("aj_star", x, ic, 32.0f, NV_C_GLASS_FG_88, a);
   x += 44.0f + fcTexto(TXT_CB_22B, p, NV_C_GLASS_FG_88, x + 44.0f, y, a) + 28.0f + 24.0f;
   if (c->nota > 0) {
-    snprintf(b, sizeof b, "%d,%d", c->nota / 10, c->nota % 10);
+    badge_nota_texto(b, sizeof b, c->nota);
     x += fcSeloTmdb(x, 434.0f + dy, 34.0f, a) + 10.0f;
     fcTexto(TXT_CB_22B, b, NV_C_GLASS_FG, x, y, a);
   }
@@ -838,7 +838,7 @@ static void fcUnico(const FdFicha *d, int idx, float a) {
   x += 44.0f + fcTexto(TXT_CB_22B, p, NV_C_GLASS_FG_88, x + 44.0f, y + 3.0f, aa) + 12.0f;
   if (c->nota > 0) {
     char nt[16];
-    snprintf(nt, sizeof nt, "%d,%d", c->nota / 10, c->nota % 10);
+    badge_nota_texto(nt, sizeof nt, c->nota);
     x += fcSeloTmdbFc(x, y - 1.0f, 34.0f, aa) + 10.0f;
     fcTexto(TXT_CB_22B, nt, NV_C_GLASS_FG, x, y + 3.0f, aa);
   }

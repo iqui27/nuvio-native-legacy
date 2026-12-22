@@ -26,6 +26,10 @@ typedef struct {
   const char *titulo;     // o fallback do logo
   const char *meta;       // "Crime · Drama · 2025–2026 · 2 seasons", ja traduzida
   const char *imdb;       // "8.3"; NULL ou "" = sem selo
+  const char *tmdb;       // CINEMA B: "8,4" no selo claro do TMDB (CB-01); com
+                          // ela o selo do IMDb nao entra
+  int servidores;         // bits 0 Plex, 1 Jellyfin, 2 Emby: onde a obra existe
+                          // (marca + nome no fim da meta)
   const char *primario;   // "Continue S2:E2", ja traduzido
   int tem[DET_HERO_N];    // quais acoes existem (o primario sempre)
   const char *etiqueta[DET_HERO_N];  // o que a acao em foco diz, ja traduzido
@@ -39,6 +43,7 @@ typedef struct {
   float foco[DET_HERO_N]; // 0..1, quanto cada acao esta em foco (anima)
   int focoEtiqueta;       // DET_HERO_* cuja etiqueta aparece; -1 = nenhuma
   int maisOculto;         // a ilha More nasceu do circular: ele nao se desenha
+  int filme;              // CINEMA B: o primario do filme (CF-01) tem outra folga
   int vitrine;            // CINEMA B (CB-01 OtT0u): a coluna da srj7l a 26 px,
                           // logo 640x106 em y 478, trilho 760x8, sinopse de 3
                           // linhas no fim. 0 = a coluna de base da srj7l.

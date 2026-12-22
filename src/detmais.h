@@ -26,7 +26,7 @@
 // acoes Sense/Farol preservadas depois de "Mais assim": a prancha manda a
 // ordem do miolo; as recomendacoes integradas continuam disponiveis sem
 // remover o contrato novo do hero.
-enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
+enum { DMAIS_FONTES = 0, DMAIS_PLEX, DMAIS_JELLYFIN, DMAIS_EMBY, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
        DMAIS_VISTO, DMAIS_VISTO_SAI, DMAIS_SINOPSE, DMAIS_EXPLORAR, DMAIS_RECOMENDAR,
        DMAIS_ARTE, DMAIS_ESTILO,
        DMAIS_COMPARAR, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
@@ -76,6 +76,8 @@ void detmais_definir_fontes(const char *rotulo);
 // Nome (chave i18n em portugues) e icone de cada acao.
 const char *detmais_rotulo(int acao);
 const char *detmais_icone(int acao);
+// O servidor (0 Plex, 1 Jellyfin, 2 Emby) de DMAIS_PLEX..DMAIS_EMBY; -1 nas outras.
+int detmais_servidor(int acao);
 
 #ifdef NV_SHOT_HOOKS
 // Capturas: para a mola da superficie em `p` (0..1) enquanto aberta; < 0 solta.

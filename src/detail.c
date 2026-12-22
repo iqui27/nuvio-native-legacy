@@ -3597,6 +3597,9 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   // espera a rota do Lote 5 (fica indisponivel ate la).
   if (heroSpecAtivo()) {
     d[DMAIS_FONTES] = cm != NULL;
+    for (int p = 0; p < 3; p++) d[DMAIS_PLEX + p] = cm != NULL && (servidoresDisponiveis & (1 << p));
+    // CB-22 (qIBtq): Assistir Juntos ja e um circular da linha (16/12).
+    if (estiloVitrine()) d[DMAIS_JUNTOS] = 0;
     { CatItem ob;
       d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
     d[DMAIS_TRAILER] = 0;
@@ -3627,12 +3630,19 @@ static int nBotoesTodos(void) {
          + (temMais() ? 1 : 0) + (temJuntos() ? 1 : 0) + (temTravar() ? 1 : 0);
 }
 
+// O hero das capsulas de servidor vale so fora da TV (Mobile e layout de
+// computador). Na TV o titulo que esta no Plex/Jellyfin/Emby usa o MESMO hero
+// [spec] dos outros: a disponibilidade vai no fim da meta (dethero.h,
+// `servidores`) e as fontes de cada servidor no "..." (DMAIS_PLEX..DMAIS_EMBY).
 static int heroServidor(void) {
-  return servidoresDisponiveis && !detalheRetrato() && !carro;
+  if (!servidoresDisponiveis || detalheRetrato() || carro) return 0;
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 1;
+#endif
+  return layout_desktop_ativo();
 }
 // O HERO [spec] DO FLUXO 02 (dethero.h), por MODO explicito: so a interface de
-// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac),
-// sem o hero do servidor. Aberta pelo cartaz da Home Dinamica (carrossel), a
+// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac). Aberta pelo cartaz da Home Dinamica (carrossel), a
 // pagina vira o hero [spec] assim que o cartao esticou para a tela cheia
 // (carCheia): o cartao da fileira continua o do carrossel.
 static int heroSpecAtivo(void) {
@@ -3642,7 +3652,7 @@ static int heroSpecAtivo(void) {
   // CINEMA B (CB-23): no estilo Vitrine o cartao do carrossel ja e o Hero
   // (a coluna dentro da janela, 120 = DHV_X); o ajuste e lido direto porque paginaEstilo()
   // depende desta funcao.
-  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() &&
+  return !detalheRetrato() && !layout_desktop_ativo() &&
          (!carro || carCheia || ajustes_pagina_estilo() == PAGINA_ESTILO_VITRINE);
 }
 // OS ESTILOS DE PAGINA (Fluxo 02, Lote 5 · P-01 Kfdu2): Orbit (0) e a base —
@@ -4301,6 +4311,11 @@ static void executarMais(int dm, int doMais) {
     // pedido (detail_pediu_fontes_ep), nao o foco que a pagina tiver depois.
     pedFontes = 1;
     pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
+  } else if (detmais_servidor(dm) >= 0) {
+    // As fontes de UM servidor (a capsula Plex/Jellyfin/Emby de antes): a
+    // folha do episodio apresentado, ja na aba dele (detail_fonte_servidor).
+    pedFontes = 1; fonteServidorPedida = detmais_servidor(dm);
+    pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
   } else if (dm == DMAIS_LISTA) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
@@ -4649,6 +4664,10 @@ static int abrirEstudio(int i) {
     pasta.sources[0].tmdbId = tmdbId;
     snprintf(pasta.sources[0].midia, sizeof pasta.sources[0].midia,
              "%s", ehSerie() ? "TV" : "MOVIE");
+    // CF-20/CS-09: canal e produtora abrem com os mais populares primeiro (sem
+    // ordem pedida, o /discover de TV vinha por data de estreia).
+    if (estiloVitrine())
+      snprintf(pasta.sources[0].ordenar, sizeof pasta.sources[0].ordenar, "popularity.desc");
     pasta.nSources = 1;
     // Cinema B: a grade do estudio/canal (CF-20, CS-09) com o logo no topo.
     vertudo_estilo_cb(estiloVitrine(), extras_estudio_logo(i));
@@ -7647,6 +7666,13 @@ static void heroSpec(float a, float desloc) {
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
   d.imdb = nota;
+  // CB-01/CF-01: a nota do TMDB no selo claro; sem ela, a do IMDb de antes.
+  { static char nTmdb[16];
+    int nt10 = extras_nota(EX_TMDB) / (extras_fonte_percentual(EX_TMDB) ? 10 : 1);
+    nTmdb[0] = 0;
+    if (estiloVitrine() && nt10 > 0) badge_nota_texto(nTmdb, sizeof nTmdb, nt10);
+    d.tmdb = nTmdb; }
+  d.servidores = servidoresDisponiveis;
   // Primario: a regra da TV (Continue/Watch + episodio; reassistida).
   if (heroSpecEpisodio(&t, &e)) {
     int de = 0;
@@ -7727,6 +7753,7 @@ static void heroSpec(float a, float desloc) {
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
   d.vitrine = estiloVitrine();
+  d.filme = !ehSerie();
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||

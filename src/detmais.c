@@ -95,6 +95,9 @@ void detmais_definir_fontes(const char *rotulo) {
 const char *detmais_rotulo(int acao) {
   switch (acao) {
     case DMAIS_FONTES:     return rotFontes[0] ? rotFontes : "Fontes";
+    case DMAIS_PLEX:       return "Plex";
+    case DMAIS_JELLYFIN:   return "Jellyfin";
+    case DMAIS_EMBY:       return "Emby";
     case DMAIS_LISTA:      return "Adicionar a uma lista";
     case DMAIS_VISTO:      return "Marcar como assistido";
     case DMAIS_VISTO_SAI:  return "Desmarcar como assistido";
@@ -128,6 +131,10 @@ const char *detmais_rotulo(int acao) {
 const char *detmais_icone(int acao) {
   switch (acao) {
     case DMAIS_FONTES:     return "aj_layers";
+    // As marcas moram em art/marcas (gfx_icone conta de art/icones).
+    case DMAIS_PLEX:       return "../marcas/plex";
+    case DMAIS_JELLYFIN:   return "../marcas/jellyfin";
+    case DMAIS_EMBY:       return "../marcas/emby";
     case DMAIS_LISTA:      return "aj_list-plus";
     case DMAIS_VISTO:      return "aj_check-check";
     case DMAIS_VISTO_SAI:  return "aj_x";
@@ -151,6 +158,10 @@ const char *detmais_icone(int acao) {
     case DMAIS_NAO_PARA_MIM: return "aj_x";
   }
   return "";
+}
+
+int detmais_servidor(int acao) {
+  return acao >= DMAIS_PLEX && acao <= DMAIS_EMBY ? acao - DMAIS_PLEX : -1;
 }
 
 static float alturaMenu(void) {
@@ -255,8 +266,7 @@ static int grupoCb(int acao) {
 // linhas entram em cascata ($motion-stagger-ms) depois de a caixa assentar.
 static void linhasCb(GfxRect fim, float pc) {
   int i, visLinhas = linhasVisiveis();
-  TxtEstilo est = txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_LABEL_WEIGHT);
-  TxtEstilo estV = txt_papel(NV_TXT_NUM_SIZE, NV_TXT_LABEL_WEIGHT);
+  TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
   float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
   focoVisivel();
   gfx_recorte(fim.x, fim.y, fim.w, fim.h);
@@ -281,7 +291,7 @@ static void linhasCb(GfxRect fim, float pc) {
     if (ra <= 0.002f) continue;
     gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
               detmais_icone(acao), GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
-    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO) {
+    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO || detmais_servidor(acao) >= 0) {
       gfx_icone((GfxRect){ direita - DM_CB_SETA, l.y + (l.h - DM_CB_SETA) * 0.5f, DM_CB_SETA, DM_CB_SETA },
                 "aj_chevron-right", GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
       direita -= DM_CB_SETA + 18.0f;
@@ -389,6 +399,8 @@ static void superficie(GfxRect r, float raio, float a) {
     if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);
     gfx_vidro_sem_aro = rim; }
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * a);
+  // CB-22 (qIBtq): o fio de 1 px na borda da caixa ($glass-seg).
+  if (estiloCb) gfx_anel(r, raio / r.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
 }
 
 // Num ponto FIXO da animacao o foco ja esta assentado na linha `foco`.

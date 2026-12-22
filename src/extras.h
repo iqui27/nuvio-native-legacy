@@ -157,6 +157,7 @@ int  extras_ep_nota_tmdb(int t, int i);
 const char *extras_ficha_frase(void);
 const char *extras_ficha_roteiro(void);
 const char *extras_ficha_musica(void);
+const char *extras_ficha_direcao(void);         // so serie: diretores dos creditos do TMDB
 double      extras_ficha_orcamento(void);
 double      extras_ficha_bilheteria(void);
 const char *extras_colecao_nome(void);
@@ -177,6 +178,7 @@ const char *extras_colecao_fundo(void);
 const char *extras_colecao_sinopse(void);
 const char *extras_colecao_poster(int i);
 const char *extras_colecao_sinopse_parte(int i);
+const char *extras_colecao_frase_parte(int i);   // a frase do cartaz (tagline)
 int  extras_colecao_nota(int i);
 int  extras_colecao_min(int i);   // duracao em minutos; 0 = nao se sabe
 
@@ -335,6 +337,7 @@ typedef struct {
   double orcamento, bilheteria; int dur;
   const char *colNome, *colCapa, *colFundo, *colSinopse;
   int nCol; const char *const *colTitulo, *const *colAno, *const *colPoster, *const *colSinopseParte;
+  const char *const *colFraseParte;
   const int *colNota, *colMin; const long *colTmdb;
   int nEst; const char *const *estNome, *const *estLogo; const long *estTmdb;
   int nNotas; const int *notaFonte, *notaValor;   // valor como o fio guarda (EX_*)

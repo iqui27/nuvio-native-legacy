@@ -307,6 +307,8 @@ typedef enum {
   TXT_CB_18S,       // selo "Concluído" do episódio visto (CB-02)           18/600
   TXT_CB_14B,       // "VISTO" e "TÍTULOS" nas Conquistas (CF-11, CS-06)    14/700
   TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
+  TXT_CB_28B,       // linhas do menu "..." (CB-22)                         28/600
+  TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
