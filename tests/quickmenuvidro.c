@@ -8,11 +8,13 @@ static void focusFrost(GfxRect r, float radius, float alpha);
 #include "ajustes_ux.h"
 #include <SDL2/SDL_image.h>
 #include <assert.h>
+#include <math.h>
 
 static int failures;
 static void focusFrost(GfxRect r, float radius, float alpha) {
   frostCalls++;
-  assert(r.w == 144 && r.h == CC_BOTAO_H);
+  // A largura do botao sai da folha (CC_W: 640 desde o Fluxo 11), nao de um numero fixo.
+  assert(fabsf(r.w - (CC_W - 2.0f * CC_PAD - (CC_COLS - 1) * CC_GAP) / CC_COLS) < 0.01f && r.h == CC_BOTAO_H);
   assert(radius == CC_BOTAO_R / r.h && alpha > 0);
   gfx_vidro_folha(r, radius, alpha);
 }
