@@ -2976,7 +2976,10 @@ void extras_shot_ficha(const char *id, const char *ficha) {
     for (int i=0;i<n;i++) for (int j=0;j<nTrailer;j++) if (!strcmp(metadados[i].nome,trailer[j].nome)) {
       trailer[j].tipo=metadados[i].tipo;
       trailer[j].oficial=metadados[i].oficial;
+      trailer[j].ano=atoi(metadados[i].pub);
     }
+    js_texto(ficha, fim, "last_air_date", agDataUlt, sizeof agDataUlt);
+    js_texto(ficha, fim, "status", agStatus, sizeof agStatus);
   }
   pthread_mutex_unlock(&trava);
 }
@@ -3066,7 +3069,7 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
   pthread_mutex_lock(&trava);
   if (!strcmp(id, idPedido)) {
 #define EXS_CP(dst, src) snprintf(dst, sizeof dst, "%s", (src) ? (src) : "")
-    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertPais, f->certPais);
+    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertTv, f->cert); EXS_CP(fichaCertPais, f->certPais);
     EXS_CP(fichaLanc, f->lanc); EXS_CP(fichaIdiomaOrig, f->idiomaOrig); EXS_CP(fichaFrase, f->frase);
     EXS_CP(fichaRoteiro, f->roteiro); EXS_CP(fichaMusica, f->musica);
     EXS_CP(colNome, f->colNome); EXS_CP(colCapa, f->colCapa); EXS_CP(colFundo, f->colFundo);
@@ -3090,6 +3093,7 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
       EXS_CP(estudio[i].nome, f->estNome[i]);
       if (f->estLogo) EXS_CP(estudio[i].logo, f->estLogo[i]);
       estudio[i].tmdb = f->estTmdb ? f->estTmdb[i] : 0;
+      estudio[i].rede = f->estRede ? f->estRede[i] : 0;
     }
 #undef EXS_CP
     for (i = 0; i < f->nNotas; i++)

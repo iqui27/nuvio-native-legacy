@@ -173,7 +173,7 @@ static float alturaMenu(void) {
 }
 static int linhasVisiveis(void) {
   float livre = alturaMenu() - DM_PAD * 2.0f + DM_GAP;
-  int v = (int)(livre / (DM_LINHA + DM_GAP));
+  int v = (int)((livre + DM_GAP) / (DM_LINHA + DM_GAP));   // a folga absorve o arredondamento da origem (CB-22: dez linhas)
   if (v < 1) v = 1;
   return v < n ? v : n;
 }

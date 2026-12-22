@@ -1078,6 +1078,13 @@ static int nTemporadasReais(void) {
 }
 static int epNaoExibido(const CatEp *ep);
 static int temLembreteTemporada(void);
+// Temporadas da ficha sem os Especiais (temporada 0). So com Especiais, conta a
+// que ha.
+static int temporadasSemEspeciais(void) {
+  int t, n = 0, total = ehSerie() ? extras_n_temporadas() : 0;
+  for (t = 0; t < total; t++) if (extras_temporada_numero(t) != 0) n++;
+  return n ? n : total;
+}
 // Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
 static int nTemps(void) {
   const CatItem *ci = cat_item(idx);
@@ -7637,9 +7644,16 @@ static void heroSpec(float a, float desloc) {
     }
     const char *ini = g;
     if (p && ehTipo) { ini = p + 2; while (*ini == ' ') ini++; }
-    if (ini) snprintf(meta, sizeof meta, "%s", ini); }
+    if (ini) snprintf(meta, sizeof meta, "%s", ini);
+    // CB-01/CF-01: dois generos no hero; a lista inteira fica em Sobre.
+    if (estiloVitrine()) {
+      char *q = strstr(meta, " \xc2\xb7 ");
+      if (q) q = strstr(q + 4, " \xc2\xb7 ");
+      if (q) *q = 0;
+    } }
   if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
   nt = ehSerie() ? extras_n_temporadas() : 0;
+  if (estiloVitrine()) nt = temporadasSemEspeciais();   // CB-01: "2 temporadas"
   if (nt > 0) {
     char q[48];
     snprintf(q, sizeof q, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
@@ -7657,7 +7671,8 @@ static void heroSpec(float a, float desloc) {
     duracaoEspacada(filmeMinTotal(), q, sizeof q);
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
-  { const char *cert = classificacaoDe(ci);
+  // No Cinema B a classificacao mora em Sobre e em Detalhes (CB-06, CS-08).
+  { const char *cert = estiloVitrine() ? "" : classificacaoDe(ci);
     size_t usado = strlen(meta), sep = usado ? strlen(" · ") : 0;
     size_t precisa = strlen(cert) + sep + 1;
     if (cert[0] && precisa <= sizeof meta - usado)

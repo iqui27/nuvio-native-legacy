@@ -741,16 +741,18 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 29, PESO_MEDIUM  },   // TXT_PA_LIM
   { 25, PESO_MEDIUM  },   // TXT_PA_Q25
   { 25, PESO_BOLD    },   // TXT_LUZ_BTN
-  { 22, PESO_REGULAR },   // TXT_CB_22R
-  { 22, PESO_MEDIUM  },   // TXT_CB_22M
-  { 22, PESO_UI_600  },   // TXT_CB_22B
-  { 22, PESO_BOLD    },   // TXT_CB_22X
-  { 24, PESO_MEDIUM  },   // TXT_CB_24M
-  { 24, PESO_UI_600  },   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
-  { 24, PESO_REGULAR },   // TXT_CB_24R
+  // Ate 32 as pranchas do Cinema B medem na Inter de TEXTO (como o VOD), sem
+  // espacamento; de 48 em diante a Display ja da a largura do -1,3/-1,8 delas.
+  { 22, PESO_TXT_R},   // TXT_CB_22R
+  { 22, PESO_TXT_M},   // TXT_CB_22M
+  { 22, PESO_TXT_S},   // TXT_CB_22B
+  { 22, PESO_TXT_B},   // TXT_CB_22X
+  { 24, PESO_TXT_M},   // TXT_CB_24M
+  { 24, PESO_TXT_S},   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
+  { 24, PESO_TXT_R},   // TXT_CB_24R
   { 28, PESO_LEVE    },   // TXT_CB_28R (300)
   { 32, PESO_LEVE    },   // TXT_CB_32L (200 -> Light, o arquivo mais fino)
-  { 32, PESO_BOLD    },   // TXT_CB_32B
+  { 32, PESO_TXT_B},   // TXT_CB_32B
   { 48, PESO_BOLD    },   // TXT_CB_48B
   { 52, PESO_BOLD    },   // TXT_CB_52B
   { 52, PESO_MEDIUM  },   // TXT_CB_52M
@@ -760,13 +762,13 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 64, PESO_SERIFA  },   // TXT_CB_64S
   { 112, PESO_BOLD   },   // TXT_CB_112B
   { 112, PESO_FINO   },   // TXT_CB_112F (sem o arquivo fino, Regular)
-  { 24, PESO_UI_600  },   // TXT_CB_24S
-  { 24, PESO_BOLD    },   // TXT_CB_24X
-  { 32, PESO_UI_600  },   // TXT_CB_32S
-  { 18, PESO_UI_600  },   // TXT_CB_18S
-  { 14, PESO_BOLD    },   // TXT_CB_14B
+  { 24, PESO_TXT_S},   // TXT_CB_24S
+  { 24, PESO_TXT_B},   // TXT_CB_24X
+  { 32, PESO_TXT_S},   // TXT_CB_32S
+  { 18, PESO_TXT_S},   // TXT_CB_18S
+  { 14, PESO_TXT_B},   // TXT_CB_14B
   { 24, PESO_LEVE    },   // TXT_CB_24L (300)
-  { 28, PESO_UI_600  },   // TXT_CB_28B
+  { 28, PESO_TXT_S},   // TXT_CB_28B
   { 40, PESO_SERIFA  },   // TXT_CB_40S
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B

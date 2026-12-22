@@ -339,7 +339,7 @@ typedef struct {
   int nCol; const char *const *colTitulo, *const *colAno, *const *colPoster, *const *colSinopseParte;
   const char *const *colFraseParte;
   const int *colNota, *colMin; const long *colTmdb;
-  int nEst; const char *const *estNome, *const *estLogo; const long *estTmdb;
+  int nEst; const char *const *estNome, *const *estLogo; const long *estTmdb; const int *estRede;
   int nNotas; const int *notaFonte, *notaValor;   // valor como o fio guarda (EX_*)
 } ExShotFilme;
 void extras_shot_filme(const char *id, const ExShotFilme *f);
