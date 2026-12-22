@@ -610,7 +610,7 @@ static void playerCapsula(void) {
   capturar("XfFd3", "Player, OSD e relógio");
   assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
   player_shot_esconder();
-  player_toast("Dolby Vision didn't start. Using HDR10.", 5000u);
+  player_toast_ex("Dolby Vision didn't start. Using HDR10.", 5000u, "aj_info", 1);   // como app.c ao recuar do Dolby Vision
   assentar(); assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
   capturar("F2Cwo", "Player, chamada real de player_toast com OSD oculto");
   player_shot_toast(agora, NULL, NULL, 0, PLR_ASP_ORIGINAL);
