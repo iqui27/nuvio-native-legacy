@@ -592,6 +592,8 @@ void teclado_contexto(const char *kicker) {
 #ifdef AJUSTES_TESTE
 void teclado_teste_texto(const char *t) { snprintf(texto, sizeof texto, "%s", t); n = (int)strlen(texto); cursorApp = -1; }
 void teclado_teste_foco(int f, int c) { fileira = f; coluna = c; eixoGrade = -1.0f; }
+static void fechar(int r);
+void teclado_teste_concluir(void) { fechar(TECLADO_PRONTO); }
 // O texto que chega do celular ou do teclado do sistema: o MESMO filtro de
 // alfabeto e teto de definirDoSistema (#390).
 static void definirDoSistema(const char *t);
@@ -1018,6 +1020,12 @@ static void okBarra(void) {
     }
   }
   else abrirImeAgora();
+}
+
+void teclado_celular_abrir(void) {
+  if (!teclado_aberto() || !celb_digitar_disponivel()) return;
+  fileira = -1; coluna = TE_B_CEL;
+  okBarra();
 }
 
 // Os modos que existem agora: rotulo e alvo de foco de cada um, na ordem em

@@ -1210,8 +1210,6 @@ static void triDesenhar(void) {
     pgDesenhar(modal);
     triRodape();
     gfx_opacidade_grupo = 1.0f;
-    if (modal && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && !riscoFolha && !teclado_aberto() &&
-        !triSheetModo && triBuscaAuthOp < 0) ajVeuModal();
     ajDesenharModais();
     if (registro_envio_aberto()) registro_envio_desenhar();
     return;

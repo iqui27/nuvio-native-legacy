@@ -46,6 +46,7 @@
 #include "iptvfontes.h"
 #include "perfisessao.h"
 #include "guia.h"
+#include "folhatv.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
@@ -3701,6 +3702,14 @@ static int guiaDoIndice;   // o guia foi aberto por um cartao da grade: Voltar v
 static int uxChipLinha[3];
 static int uxUltimoItem[AJ_MAX_SECOES];
 static int uxAbrirOp = -1, uxAbrirSubacao, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
+// De que folha dos Ajustes a linha foi aberta (1 = Buscar, 2 = Diferentes): Voltar devolve a ela.
+static int uxBuscaLocal;
+static void uxVoltarBusca(void);
+static Folha ajFolha;   // a folha da TV (ajustes_folha.inc)
+static int afSujo = 1;
+static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
+static int triBladeLayout(void);
+static int afDepFoco;   // a dependencia: 0 = ver o ajuste, 1 = fechar
 enum { TRI_BUSCA_SUB_NADA, TRI_BUSCA_SUB_TESTE, TRI_BUSCA_SUB_SERVIDOR, TRI_BUSCA_SUB_EDITOR };
 static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
 static int triSheetModo = 0, triSheetOp = -1, triSheetFoco = 0;
@@ -3758,7 +3767,7 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   else if (op == AJ_EM_SAIR || op == AJ_EM_SERVIDOR) { if (op == AJ_EM_SAIR) subacao = 2; op = AJ_EM_ENTRAR; }
   else if (op == AJ_PX_SAIR || op == AJ_PX_SERVIDOR) { if (op == AJ_PX_SAIR) subacao = 2; op = AJ_PX_ENTRAR; }
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || foraDestaPlataforma(op)) return;
-  uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
+  uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1; uxBuscaLocal = 0;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
 void ajustes_abrir_no_simkl(void) { ajustes_abrir_opcao(AJ_SIMKL); }
@@ -9176,6 +9185,19 @@ static void conferirPadroes(void) {
 }
 
 static void ajMovReiniciar(void);
+// Leva a linha `op` a vista (busca, atalhos, folhas): autorizacao, foco e a subacao pedida.
+static void ajAbrirPedido(int op, int sub) {
+  if (pfBloqueado()) { focarOpcao(op); return; }
+  if ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)) { triAbrirBuscaAutorizacao(op, sub); return; }
+  focarOpcao(op);
+  if (sub == 1 && debIdx(op) >= 0) {
+    if (debrid_origem(DEB_SERV[debIdx(op)]) > 0) adTesteIniciar(debServicoDeOp(op));
+    else addonguia_abrir(AG_CONECTAR, 0, NULL);
+  } else if (sub == 2 && (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR)) {
+    int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+    if (con) { triSheetModo = 3; triSheetOp = op; triSheetFoco = 0; }
+  }
+}
 int ajustes_iniciar(void) {
   ajEpgMemoriaAplicar();
   pediuRelogio = 0;
@@ -9256,21 +9278,7 @@ int ajustes_iniciar(void) {
   { int openOp = uxAbrirOp, openSub = uxAbrirSubacao;
     uxAbrirOp = -1; uxAbrirSubacao = 0;
     uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
-    if (openOp >= 0 && pfBloqueado()) focarOpcao(openOp);
-    else if (openOp >= 0) {
-      if ((uxAvancada(openOp) && !lig(AJ_AVANCADAS)) || uxDepOculta(openOp))
-        triAbrirBuscaAutorizacao(openOp, openSub);
-      else {
-        focarOpcao(openOp);
-        if (openSub == 1 && debIdx(openOp) >= 0) {
-          if (debrid_origem(DEB_SERV[debIdx(openOp)]) > 0) adTesteIniciar(debServicoDeOp(openOp));
-          else addonguia_abrir(AG_CONECTAR, 0, NULL);
-        } else if (openSub == 2 && (openOp == AJ_JF_ENTRAR || openOp == AJ_EM_ENTRAR || openOp == AJ_PX_ENTRAR)) {
-          int con = openOp == AJ_JF_ENTRAR ? jellyfin_conectado() : openOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
-          if (con) { triSheetModo = 3; triSheetOp = openOp; triSheetFoco = 0; }
-        }
-      }
-    }
+    if (openOp >= 0) ajAbrirPedido(openOp, openSub);
   }
   if (uxVoltarOp >= 0) { int op = uxVoltarOp; uxAbrirSubacao = 0; uxVoltarOp = -1; focarOpcao(op); }
   filAberta = 0; filFoco = 0; filCampo = 0; filPegou = 0; filTopo = 0;
@@ -13181,7 +13189,7 @@ static int triBuscaAuthEvento(SDL_Keycode k) {
   if (triBuscaAuthOp < 0) return 0;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
     triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
-    uxVeioBusca = 0; uxPediuBusca = 2;
+    uxVoltarBusca();
     return 1;
   }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -13191,7 +13199,7 @@ static int triBuscaAuthEvento(SDL_Keycode k) {
   if (k == SDLK_UP || k == SDLK_DOWN) return 1;
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (triBuscaAuthFoco == 0) triBuscaAutorizarExecutar();
-    else { triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0; uxVeioBusca = 0; uxPediuBusca = 2; }
+    else { triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0; uxVoltarBusca(); }
     return 1;
   }
   return 1;
@@ -13247,6 +13255,10 @@ static void eventoTela(const SDL_Event *e);
 static int ajModalAberto(void);
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (e->type == SDL_KEYDOWN) {
+    afSujo = 1;
+    if (ajFolhaAbrindo() && uxOk(e->key.keysym.sym)) return;   // a folha ainda sai do relogio
+  }
   if (pgTeclaReter(e)) return;   // a tela ainda entra: a tecla espera a lista
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
@@ -13333,6 +13345,12 @@ static void eventoTela(const SDL_Event *e) {
     int smkAtivo = (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO);
     DisEstado da = discord_estado();
     int disAtivo = (da == DIS_PEDINDO || da == DIS_AGUARDANDO || da == DIS_ERRO);
+    if (triBladeLayout() && (traAtivo || smkAtivo || disAtivo || srvVinculoAtivo())) {
+      int erro = traAtivo ? ta == TRA_ERRO : smkAtivo ? sa == SMK_ERRO : disAtivo && da == DIS_ERRO, r = afVinculoEvento(k, erro);
+      if (r < 0) { if (traAtivo) traktauth_cancelar(); else if (smkAtivo) simklauth_cancelar(); else if (disAtivo) discord_cancelar(); else { jellyfin_cancelar_entrada(); plex_cancelar_entrada(); } }
+      else if (r > 0) { if (traAtivo) traktauth_comecar(); else if (smkAtivo) simklauth_comecar(); else discord_comecar(); }
+      return;
+    }
     if (!traAtivo && !smkAtivo && !disAtivo && srvVinculoAtivo()) {
       // Voltar cancela o login do servidor; o resto da tela espera.
       if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
@@ -13934,6 +13952,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       r=TECLADO_NADA;
     }
     if(ajPenPinAsk && r==TECLADO_CANCELOU)ajPenPinAsk=ajPenPinRepeat=0;
+    if (afBuscaTeclado(r)) r = TECLADO_NADA;
     if(ajPenSaveKeyboard && r!=TECLADO_NADA) {
       if(r==TECLADO_PRONTO && !pfBloqueado() && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
       ajPenSaveKeyboard=0;teclado_esquecer();r=TECLADO_NADA;
@@ -14867,9 +14886,16 @@ static AjPreview familiaPreviaOpcao(int op) {
   }
 }
 
+// A folha da TV: declarada antes de quem desenha as modais (ajustes_folha.inc).
+static void ajFolhaPergunta(int alerta, const char *pergunta, const char *texto, const char *de, const char *para,
+                            const char *sim, const char *nao, int focoSim, PonteiroFn focar);
+static void ajFolhaVinculo(const char *serv, const char *cod, const char *url, const char *falha, int espera);
+static int ajFolhaVisivel(void);
+static void ajFolhaAviso(const char *t);
 #include "ajustes_ux_desenho.inc"
 #include "ajustes_ux_perfil_desenho.inc"
 #include "ajustes_tri_desenho.inc"
+#include "ajustes_folha.inc"
 
 static void byokQrLimpar(void) {
   qrVinDe[0] = 0;
@@ -15183,8 +15209,9 @@ static void ajDesenharTudo(Uint32 agora) {
 
   // A modal de digitacao e a ultima: ela e sempre a pergunta mais recente da
   // tela, e tem de ficar por cima ate do cartao de vinculo.
-  if (apoioAberto) apoioDesenhar();
+  if (apoioAberto) { if (triBladeLayout()) ajFolhaPedir(AF_APOIO, 0); else apoioDesenhar(); }
   if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
+  if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
   if (teclado_aberto()) teclado_desenhar(agora);
 }
 
@@ -15193,6 +15220,7 @@ int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
+  if (ajFolhaVisivel()) return 0;
   if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;

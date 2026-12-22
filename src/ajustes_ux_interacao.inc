@@ -210,7 +210,7 @@ static void uxAbrirEditor(int op) {
   uxOp = op; uxOriginal = uxValorAtual(op); uxPendente = uxOriginal;
   if(op==AJ_IPTV_CONTA || ajIptvGerenciador(op))iptvListaSessao=nv_perfil_sessao_ler();
   if(ajIptvGerenciador(op))iptvTipoPagina=ajIptvTipo(op);
-  uxEditor = inativa(op) ? 2 : 1;
+  uxEditor = inativa(op) ? 2 : 1; afDepFoco = 0;
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   // Simple catalog choices use Cocoa tracking; complex editors retain their routes.
   if (layout_desktop_ativo() && uxEditor == 1 && OPCOES[op].tipo == OP_ESCOLHA &&
@@ -495,6 +495,10 @@ static int uxEvento(SDL_Keycode k) {
       }
       if (k == SDLK_UP || k == SDLK_DOWN) return 1;
     }
+    if (uxEditor == 2 && triBladeLayout()) {   // a pergunta da TV: ver o ajuste necessario ou fechar
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) afDepFoco = k == SDLK_RIGHT && uxRequisito(uxOp) >= 0;
+      if (uxOk(k) && afDepFoco) { uxCancelar(); return 1; }
+    } else
     if (k == SDLK_RIGHT && uxTemPadrao(uxOp)) { uxRodape = 1; return 1; }
     if (k == SDLK_LEFT) { uxRodape = 0; return 1; }
     if (uxOk(k)) {
@@ -536,7 +540,7 @@ static int uxEvento(SDL_Keycode k) {
   }
   if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
   if (uxVoltar(k) && uxVeioBusca && uxRetornarOp < 0) {
-    uxPediuBusca = 2; uxVeioBusca = 0; return 1;
+    uxVoltarBusca(); return 1;
   }
   // #339: o segmentado "Painel | Lista" do cabecalho da categoria (Cima na
   // primeira linha). OK troca; a Direita escolhe Lista e a Esquerda Painel (no

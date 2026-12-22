@@ -34,7 +34,22 @@ const char *extplayer_app_nome(int i) { (void)i; return ""; }
 #include "../src/farolacao_addon.h"
 static int fzKit, fzOs, fzJf, fzTrakt, fzQuar;
 static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar = 0; return 1; }
-#define traktauth_estado() (fzTrakt ? TRA_LIGADO : traktauth_estado())
+static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 Simkl vencido, 5 Trakt pedindo
+#include "../src/simklauth.h"
+#define traktauth_estado() (fzVinc == 1 ? TRA_AGUARDANDO : fzVinc == 2 ? TRA_ERRO : fzVinc == 5 ? TRA_PEDINDO : fzTrakt ? TRA_LIGADO : traktauth_estado())
+#define traktauth_codigo() (fzVinc == 1 ? "7F3C2A9B" : fzVinc ? "" : traktauth_codigo())
+#define traktauth_url() (fzVinc ? "https://trakt.tv/activate" : traktauth_url())
+#define traktauth_erro() (fzVinc == 2 ? "o código expirou" : traktauth_erro())
+#define traktauth_restante_s(t) (fzVinc == 1 ? (*(t) = 600, 540) : traktauth_restante_s(t))
+#define traktauth_cancelar() (fzVinc ? (void)(fzVinc = 0) : traktauth_cancelar())
+#define traktauth_comecar() (fzVinc ? (void)(fzVinc = 1) : traktauth_comecar())
+#define simklauth_estado() (fzVinc == 3 ? SMK_AGUARDANDO : fzVinc == 4 ? SMK_ERRO : simklauth_estado())
+#define simklauth_codigo() (fzVinc == 3 ? "K4M2Q" : fzVinc ? "" : simklauth_codigo())
+#define simklauth_url() (fzVinc ? "https://simkl.com/pin" : simklauth_url())
+#define simklauth_erro() (fzVinc == 4 ? "o código expirou" : simklauth_erro())
+#define simklauth_restante_s() (fzVinc == 3 ? 840 : simklauth_restante_s())
+#define simklauth_cancelar() (fzVinc ? (void)(fzVinc = 0) : simklauth_cancelar())
+#define simklauth_comecar() (fzVinc ? (void)(fzVinc = 3) : simklauth_comecar())
 #define desc_ultimo_ok() (fzTrakt ? 1u : desc_ultimo_ok())
 #define addons_n() (fzQuar ? 3 : addons_n())
 #define addons_nome(i) (fzQuar ? ((const char *[]){ "Cinemeta", "Torrentio", "OpenSubtitles" })[(i) % 3] : addons_nome(i))
@@ -108,6 +123,7 @@ static int opChave(const char *c) {
   return -1;
 }
 static void novo(void) {
+  sair = 0; screenReveal = 1; afBTxt[0] = 0;
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
 // Um valor pelo texto dele, como a prancha o escreve.
@@ -271,6 +287,15 @@ static void ordem(char *l) {
     if (atoi(strtok(NULL, " "))) sensebyok_definir_chave(SENSE_BYOK_GEMINI, "AIzaTESTE0000000000000000000000000003fQ");
     telaMontada = 0; montarTela();
   }
+  else if (!strcmp(cmd, "perfis")) {   // perfis sinteticos da prancha: Marina, Rui, José, Ana
+    static const char *const N[] = { "Marina", "Rui", "José", "Ana" }; static const int P[] = { 0, 0, 0, 0 };
+    void perfis_teste_definir(const char *const *, const int *, int, int);
+    perfis_teste_definir(N, P, 4, 1);
+  }
+  else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));
+  else if (!strcmp(cmd, "digita")) { SDL_Event e = {0}; a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.keysym.scancode = SDL_SCANCODE_RETURN; { void teclado_teste_concluir(void); teclado_teste_concluir(); } }
+  else if (!strcmp(cmd, "preset")) { ajPenSavedLoad(); ajPenSavedSave(strtok(NULL, "")); }
+  else if (!strcmp(cmd, "legal")) registro_legal_abrir();
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }

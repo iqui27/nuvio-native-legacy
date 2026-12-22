@@ -864,7 +864,7 @@ static void pgMenu(float g0) {
   if (p > 0.4f) pgIcCor("aj_sliders-horizontal", dx + triU(100), triU(188), 26, PG_FG, 0.66f * pgSuave((p - 0.4f) / 0.6f));
   for (j = 0; j <= nSecoes && j < 12; j++) {
     GfxRect r = pgSecLinha(j);
-    int foco = naRaiz && triIlha == TRI_SECOES && j == triSecFoco, cor = j == corrente;
+    int foco = naRaiz && !ajFolhaVisivel() && triIlha == TRI_SECOES && j == triSecFoco, cor = j == corrente;
     const char *ic = j == nSecoes ? "aj_shield" : TELA[secIni[j]].icone;
     float yc = r.y + r.h * 0.5f;
     if (naRaiz && triIlha == TRI_SECOES && foco) { pgRastro(1, r, triU(16), g0); gfx_opacidade_grupo = g0; pgFocoNeutro(r, triU(16), 1); }
@@ -915,12 +915,7 @@ static void pgCaminho(float g0, float a) {
   float x = pgDx() + triU(212), y = triU(63), fim = triPx(NV_LAYOUT_REAL_W - 260.0f);
   if (a <= 0.01f) return;
   p[n++] = i18n("Ajustes");
-  if (triUtil == TRI_U_DIF) p[n++] = i18n("Diferentes do padrão");
-  else if (triUtil == TRI_U_PRESETS) p[n++] = i18n("Predefinições");
-  else if (triUtil == TRI_U_REVISAO) {
-    p[n++] = i18n(triUtilVolta == TRI_U_DIF ? "Diferentes do padrão" : "Predefinições");
-    p[n++] = i18n("Prévia da mudança");
-  } else if (pgV.util == TRI_U_PARENTAL) {
+  if (pgV.util == TRI_U_PARENTAL) {
     p[n++] = i18n("Controle parental");
     if (pgV.grupo >= 0) p[n++] = pgV.tit;
   } else if (pgV.util == TRI_U_DIAG) { p[n++] = pgSecNome(secAtual); p[n++] = pgV.tit; }
@@ -1062,13 +1057,13 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, float dy, int viva
   } else pgTx(TXT_VOD_40B, v->tit, ilha.x + triU(36), ilha.y + triU(52) + dy, PG_FG, ilha.w - triU(72), 1);
   for (i = 0; i < v->n; i++) {
     const PgLin *l = &v->l[i];
-    int foco = i == v->foco && viva && triIlha == TRI_LISTA && !focoIndice;
+    int foco = i == v->foco && viva && triIlha == TRI_LISTA && !focoIndice, folha = ajFolhaVisivel();
     GfxRect r;
     if (l->pag != v->pag) continue;
     if (l->cab[0]) pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), ilha.y + triU(l->y - 18.0f) + dy, PG_FG, ilha.w - triU(72), 0.66f);
     r = pgLinhaR(v, i, ilha, dy);
-    if (foco && !(ed && pgEdT > 0.6f)) { pgRastro(3 + v->pag * 4 + (v->sub + 2) * 64, r, triU(16), 1); }
-    if (ed && foco && pgEdT > 0.6f) {   // o editor e o dono do foco: a linha fica em negrito, sem placa
+    if (foco && !folha && !(ed && pgEdT > 0.6f)) { pgRastro(3 + v->pag * 4 + (v->sub + 2) * 64, r, triU(16), 1); }
+    if (foco && (folha || (ed && pgEdT > 0.6f))) {   // o editor (ou a folha) e o dono do foco: a linha fica em negrito, sem placa
       PgVista *m = (PgVista *)v;
       m->l[i].bold = 1;
       { int e0 = m->est21; PgLin t = m->l[i]; (void)e0;
@@ -1280,13 +1275,6 @@ static void pgInspetor(float g0, float a) {
   float t = pgSuave(pgInT), g = 1.0f - exp2f(-10.0f * pgEdT), ae = pgEdT >= 1 ? 1 : triClamp((g - 0.6f) / 0.4f, 0, 1), an = 1.0f - triClamp(g / 0.6f, 0, 1);
   if (pgEdT <= 0) { ae = 0; an = 1; }
   if (a <= 0.01f) return;
-  if (triUtil && !pgUtilPagina()) {
-    gfx_opacidade_grupo = g0 * a;
-    if (pgEdOp >= 0) { pgEditor(m, g0 * a, ae); if (an <= 0.01f) return; }
-    gfx_opacidade_grupo = g0 * a * an;
-    if (triUtil == TRI_U_DIF) aj2InspetorDiferencas(); else triUtilInspetor(triInspMiolo());
-    return;
-  }
   if (ajPenParentEditor >= 0) { gfx_opacidade_grupo = g0 * a; pgCamada(); triParentalEscolha(m); return; }
   if (an > 0.01f) {
     if (!(pgPn.tipo && pgPn.H == pvCena[0].H)) pgPreviaDes(m, g0, a * an);
@@ -1520,23 +1508,8 @@ static void pgDesenhar(int modal) {
   pgCaminho(g0, la);
   if (lista) {
     float sobe = red ? 0 : 24.0f * (1 - anim_suave(la));
-    if (triUtil && !pgUtilPagina()) {
-      int sf = ajPalcoSemFundo;
-      gfx_opacidade_grupo = g0 * la;
-      ajPalcoSemFundo = 1;
-      if (triUtil == TRI_U_DIF) {
-        triListaCabecalho(triIlha2R(), "Diferentes do padrão", uxNDifs ? "" : "Tudo está no padrão", 1);
-        aj2DesenharDiferencas();
-        { static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
-          static const char *const ic[] = { "aj_rotate-ccw", "aj_corner-up-left" };
-          triPilulas(triIlha2R(), rot, ic, 1 + (rvUndoN > 0), triAcao, 1); }
-      } else if (triUtil == TRI_U_PRESETS) triPresetsDesenhar();
-      else triRevisaoDesenhar();
-      ajPalcoSemFundo = sf;
-    } else {
-      if (k < 1 && pgAnt.n && !red) pgListaCorpo(&pgAnt, g0, la * (1 - k), 0, 0);
-      pgListaCorpo(&pgV, g0, la * t, sobe + (red ? 0 : 24.0f * (1 - t)), pgDest);
-    }
+    if (k < 1 && pgAnt.n && !red) pgListaCorpo(&pgAnt, g0, la * (1 - k), 0, 0);
+    pgListaCorpo(&pgV, g0, la * t, sobe + (red ? 0 : 24.0f * (1 - t)), pgDest);
     pgInspetor(g0, la * pgInspA());
   }
   gfx_opacidade_grupo = g0;

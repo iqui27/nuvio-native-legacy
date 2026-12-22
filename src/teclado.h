@@ -74,6 +74,8 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
 // Opt-in after opening an optional field: Concluir may submit empty text to
 // clear its saved value. Every new keyboard resets this to disabled.
 void teclado_permitir_vazio(int permitir);
+// Depois de abrir: ja mostra o QR do "Digitar pelo celular" (a linha da busca).
+void teclado_celular_abrir(void);
 // Depois de teclado_abrir_com: que campo e este. SENHA mostra um ponto por
 // caractere; EMAIL e SENHA pedem o teclado certo ao sistema (Android). A
 // proxima abertura volta a TEXTO.
