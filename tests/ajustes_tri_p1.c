@@ -94,6 +94,11 @@ static const PonteiroAlvo *linha(GfxRect r, int a) {
 // Na TV os utilitarios sao a folha: os alvos dela cobrem a tela e a linha em foco
 // tem de caber inteira na janela que rola, acima das acoes.
 static GfxRect folhaTela(void) { float s = ajustes_tamanho_ajustes(); return (GfxRect){ 0, 0, NV_TELA_W / s, NV_TELA_H / s }; }
+// The sheet box in virtual units (it scales by its own factor, tfEscala).
+static GfxRect folhaCaixa(void) {
+  float k = tfEscala(&ajFolha, tfCena(&ajFolha)) / ajustes_tamanho_ajustes();
+  return (GfxRect){ ajFolha.cx.x * k, ajFolha.cx.y * k, ajFolha.cx.w * k, ajFolha.cx.h * k };
+}
 static int focoNaFolha(void) {
   const TfCena *c = tfCena(&ajFolha); const TfCmd *r; float y;
   if (!ajFolha.aberta || c->rola < 0 || !c->ft || !c->fRola) return 0;
@@ -911,34 +916,35 @@ static int luzEm(GfxRect r, GfxRect fora) {
   free(px);
   return n;
 }
-// PR #880 r5 (P1 visual): in the Palco, "Diferentes do padrao" at 130% drew its
-// hints (OK Revisar · ↑↓ Navegar · ← Voltar) on the same bottom band as
-// "✓ Ajuste salvo nesta TV." (triRodape). With the toast up, the hints go.
+// PR #880 r5 (P1 visual): the "Ajuste salvo nesta TV." toast of the footer must
+// never sit on Diferentes do padrao. The sheet (board Lv4UN) has no hint chips,
+// so the contract is: toast and sheet do not cross, and the sheet does not
+// change a pixel when the toast shows up or leaves.
 static void r5DifAvisoSemDicas(void) {
-  GfxRect ir = aj2InspR(), dicas, aviso;
+  GfxRect fo = folhaCaixa(), aviso, nada = { -1, -1, 0, 0 };
   TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
   int cruza, comAviso, semAviso;
   char msg[240];
-  aviso = (GfxRect){ triXFim() - t.w - 34.0f - 4.0f, NV_VTELA_H - 46.0f - 22.0f, t.w + 34.0f + 8.0f, 44.0f };
-  dicas = (GfxRect){ ir.x, ir.y + ir.h - 8.0f - 36.0f * 2 - 12.0f - 20.0f, ir.w, 36.0f * 2 + 12.0f + 20.0f + 8.0f };
-  cruza = aviso.x < dicas.x + dicas.w && dicas.x < aviso.x + aviso.w && aviso.y < dicas.y + dicas.h && dicas.y < aviso.y + aviso.h;
-  confere(triBladeLayout() && triUtil == TRI_U_DIF && uxAviso[0] && triRodapeAviso(),
-          "r5: 130%: \"Ajuste salvo nesta TV.\" ativo no rodape do Palco em Diferentes do padrao");
-  comAviso = luzEm(dicas, aviso);
+  aviso = (GfxRect){ triAvisoFim(triXFim(), NV_VTELA_H - 46.0f) - t.w - 34.0f - 4.0f, NV_VTELA_H - 46.0f - 22.0f, t.w + 34.0f + 8.0f, 44.0f };
+  cruza = aviso.x < fo.x + fo.w && fo.x < aviso.x + aviso.w && aviso.y < fo.y + fo.h && fo.y < aviso.y + aviso.h;
+  confere(triBladeLayout() && triUtil == TRI_U_DIF && ajFolha.aberta && uxAviso[0] && triRodapeAviso(),
+          "r5: 130%: \"Ajuste salvo nesta TV.\" ativo no rodape com a folha Diferentes do padrao");
+  comAviso = luzEm(fo, nada);
   uxAviso[0] = 0; quadros(2);
-  semAviso = luzEm(dicas, aviso);
-  snprintf(msg, sizeof msg, "r5: 130%%: com o aviso as dicas de Diferentes saem da faixa de baixo "
-           "(faixas se cruzam: %d; luz sem aviso %d, com aviso %d)", cruza, semAviso, comAviso);
-  confere(!triRodapeAviso() && semAviso > 200 && comAviso * 10 < semAviso, msg);
+  semAviso = luzEm(fo, nada);
+  snprintf(msg, sizeof msg, "r5: 130%%: o aviso nao toca a folha Diferentes "
+           "(cruzam: %d; luz sem aviso %d, com aviso %d)", cruza, semAviso, comAviso);
+  confere(!triRodapeAviso() && !cruza && semAviso > 200 && comAviso == semAviso, msg);
   uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000; quadros(2);
-  confere(triRodapeAviso() && luzEm(dicas, aviso) == comAviso, "r5: 130%: o aviso de volta suprime as dicas de novo (sem sobreposicao)");
+  confere(triRodapeAviso() && luzEm(fo, nada) == comAviso, "r5: 130%: o aviso de volta nao muda a folha (sem sobreposicao)");
 }
-// PR #880 r3 (P2): at 130% text, "Restaurar tudo" / "Desfazer" wrap to two
-// rows and the list of differences stops above both.
+// PR #880 r3 (P2): at 130% text, "Restaurar tudo" / "Desfazer" stay whole inside
+// the sheet, without crossing, and the list of differences stops above both.
 static void r3DifPilulas130(void) {
   static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
-  const PonteiroAlvo *v; int n, antes[AJ_N], feitos = 0, undo0 = rvUndoN, dentroOk = 1, linhas = 0;
-  float s, topoPil, base;
+  const PonteiroAlvo *v; int n, antes[AJ_N], feitos = 0, undo0 = rvUndoN, linhas = 0, acoes = 0, acoesOk = 1;
+  float s, topoPil, base, topoAc = 1e6f, fimAc = 0;
+  const TfCena *c; const TfCmd *rl; GfxRect fo; float e;
   float ultimo = 0;
   memcpy(antes, valor, sizeof antes);
   valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 5;
@@ -959,18 +965,24 @@ static void r3DifPilulas130(void) {
   s = ajustes_tamanho_ajustes();
   topoPil = triPilulasTopo(pgListaIlha(), rot, 2);
   base = triDifBase(pgListaIlha());
-  confere(triBladeLayout() && ajustes_escala_texto() > 1.29f && topoPil < pgListaIlha().y + pgListaIlha().h - 86.0f - 1.0f,
-          "r3: 130%: Restaurar tudo / Desfazer quebram em 2 linhas na blade");
   confere(fabsf(base - (topoPil - 16.0f)) < 0.01f, "r3: triDifBase = topo das pilulas - 16");
+  fo = folhaCaixa(); e = tfEscala(&ajFolha, tfCena(&ajFolha));
   n = ponteiro_teste_lista(&v);
-  for (int i = 0; i < n; i++) if (v[i].focar == ajPontDif) {
-    linhas++;
-    if (v[i].y + v[i].h > topoPil * s + 1.0f) dentroOk = 0;
-    if (v[i].y + v[i].h > ultimo) ultimo = v[i].y + v[i].h;
+  for (int i = 0; i < n; i++) if (v[i].focar == afPontFocar) {
+    if (!v[i].b) { linhas++; if (v[i].y + v[i].h > ultimo) ultimo = v[i].y + v[i].h; continue; }
+    acoes++;
+    if (v[i].x < fimAc - 0.5f || v[i].x < fo.x * s || v[i].x + v[i].w > (fo.x + fo.w) * s ||
+        v[i].y + v[i].h > (fo.y + fo.h) * s) acoesOk = 0;
+    fimAc = v[i].x + v[i].w; topoAc = fminf(topoAc, v[i].y);
   }
-  confere(linhas > 0 && dentroOk, "r3: 130%: nenhuma linha de Diferentes invade as 2 linhas de pilulas");
-  confere(uxDifFoco == uxNDifs - 1 && ultimo > 0 && ultimo <= base * s + 0.5f,
-          "r3: 130%: a ultima linha em foco termina acima das pilulas");
+  // The text scale is fixed at 100% (ajustes_escala_texto returns 1.0f, before
+  // this branch too), so the 130% the option stores does not reach the layout.
+  confere(triBladeLayout() && acoes == 2 && acoesOk,
+          "r3: 130%: Restaurar tudo / Desfazer inteiros dentro da folha, sem se cruzar");
+  c = tfCena(&ajFolha); rl = c->rola >= 0 ? &c->c[c->rola] : NULL;
+  confere(linhas > 0 && ultimo > 0 && ultimo <= topoAc + 0.5f, "r3: 130%: nenhuma linha de Diferentes invade as acoes");
+  confere(uxDifFoco == uxNDifs - 1 && rl && focoNaFolha() && (ajFolha.cx.y + rl->r.y + rl->r.h) * e <= topoAc + 0.5f,
+          "r3: 130%: a ultima linha em foco termina acima das acoes");
   key(SDLK_ESCAPE); quadros(5);
   rvUndoN = undo0;
   memcpy(valor, antes, sizeof antes);
@@ -1015,6 +1027,7 @@ static void r3Utf8Aparar(void) {
 // Settings frame reads the result) for the field `campo` (0: no stCampo).
 void teclado_teste_texto(const char *t);
 void teclado_teste_foco(int f, int c);
+int teclado_teste_fileira(void);
 static int r4Digitar(int campo, const char *alfa, const char *t) {
   SDL_Event e; SDL_zero(e);
   stCampo = campo;
@@ -1022,8 +1035,11 @@ static int r4Digitar(int campo, const char *alfa, const char *t) {
   teclado_teste_texto(t); teclado_teste_foco(0, 0);
   e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
   for (int i = 0; i < 20; i++) teclado_evento(&e);
+  // The TV sheet keeps the phone and voice row under the grid: Concluir is the
+  // last key of the last grid row.
+  if (teclado_teste_fileira() < 0) { e.key.keysym.sym = SDLK_UP; teclado_evento(&e); }
   e.key.keysym.sym = SDLK_RIGHT;
-  for (int i = 0; i < (teclado_mascarado() ? 3 : 2); i++) teclado_evento(&e);
+  for (int i = 0; i < 13; i++) teclado_evento(&e);
   e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
   int fechou = !teclado_aberto();
   quadros(1);

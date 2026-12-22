@@ -1103,6 +1103,14 @@ static void triPaletaBlade(GfxRect m) {
 // Palco: o rodape so mostra o aviso ("✓ Ajuste salvo nesta TV.") alinhado a
 // direita; quem desenha dicas nessa faixa de baixo cede a vez a ele.
 static int triRodapeAviso(void) { return triBladeLayout() && uxAviso[0] && !uxEditor; }
+// A folha alta (130%, listas cheias) chega ao rodape: o aviso para antes dela.
+static float triAvisoFim(float xd, float yc) {
+  const TfCena *c = tfCena(&ajFolha);
+  float k;
+  if (!tfVisivel(&ajFolha) || c->pergunta) return xd;
+  k = tfEscala(&ajFolha, c) / ajustes_tamanho_ajustes();
+  return (ajFolha.cx.y + ajFolha.cx.h) * k > yc - 22.0f ? fminf(xd, ajFolha.cx.x * k - (float)MODAL21_FOLHA_MARGEM) : xd;
+}
 static void triRodape(void) {
   AjDica d[4];
   int nd;
@@ -1127,6 +1135,7 @@ static void triRodape(void) {
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
     if (triRodapeAviso()) {
       TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+      xd = triAvisoFim(xd, yc);
       ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f);
       txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);
     }
