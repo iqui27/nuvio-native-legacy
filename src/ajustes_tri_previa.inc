@@ -1,0 +1,886 @@
+// AS PREVIAS DO INSPETOR (Fluxo 08, pranchas 2.1 · 001 a 103 e o nivel 1 do atlas).
+//
+// Cada previa e desenhada UMA vez, em coordenadas da prancha (840 x 408 nas
+// paginas, 840 x 460 no nivel 1), dentro de uma miniatura (GfxMini). Por quadro
+// sobra um retangulo com a textura e o que se move: as linhas de progresso, a
+// onda de audio e o cartaz que cresce (nuvio-f08-preview.glsl, laco de 7 s).
+// Com movimento reduzido so o retangulo. A miniatura e refeita quando muda a
+// pagina, o valor, o idioma ou enquanto uma arte ainda carrega.
+#include "ajustes_tri_dados.inc"
+
+// As cores das pranchas 2.1 que nao tem token: ficam aqui, num lugar so.
+#define PC_TX     245, 247, 251   // titulos e valores
+#define PC_MUDO   179, 191, 210   // legenda, valor em repouso, rotulo do fato
+#define PC_DESC   223, 226, 235   // descricao
+#define PC_MENTA  129, 235, 196   // o que esta ativo dentro da previa
+#define PC_ESCURO  19,  24,  34   // tinta sobre branco
+#define PV_W      840.0f
+#define PV_H21    408.0f
+#define PV_HN1    460.0f
+
+typedef struct {
+  int pg;                 // prancha 2.1 (1 a 103), 0 = nivel 1 do atlas
+  int tipo;               // PV_*
+  int op, fora;           // opcao em foco; fora = nao e a que a prancha mostra em foco
+  int liga;               // -1 nao e interruptor; 0 desligado; 1 ligado
+  char val[96], rot[128];
+  float H;
+} PvEst;
+
+// O que se move por cima da miniatura (anotado durante a pintura).
+enum { PV_VIVO_MAX = 14 };
+typedef struct { GfxRect r; unsigned char cor[3]; } PvLinhaViva;
+typedef struct {
+  GfxMini mini;
+  unsigned chave;
+  int pronta, faltas, onda, zoom, nLin;
+  float idade;            // segundos desde a ultima pintura com arte faltando
+  float oy, H;
+  PvLinhaViva lin[PV_VIVO_MAX];
+} PvCena;
+static PvCena pvCena[2];
+static PvCena *pvAlvo;      // a cena em pintura
+static const PvEst *pvE;    // e o estado dela
+static float pvOy;          // deslocamento vertical do conteudo (460 usa a arte de 408 no meio)
+static float pvRelogio;     // o relogio do laco de 7 s
+static float pvEsc = 1;     // escala com que pvMostrar desenha a cena
+static int pvSemSelo;       // vitrine da raiz: sem o selo "Prévia"
+static void pvIcSense(float x, float y, float lado, float a);
+
+static void pvCor3(GfxRect r, float raioPx, int cr, int cg, int cb, float a) {
+  gfx_cor(r, r.h > 0 ? raioPx / r.h : 0, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
+}
+#define pvCor(r, raio, c, a) pvCor3((r), (raio), c, (a))
+static float pvT3(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float maxW, float a) {
+  TxtLinha t;
+  if (!s || !s[0] || a <= 0.003f) return 0;
+  t = maxW > 0 ? txt_linha_corta(e, s, r, g, b, 255, maxW) : txt_linha(e, s, r, g, b, 255);
+  txt_desenhar_alpha(t, x, y, a);
+  return t.w;
+}
+static void pvC3(TxtEstilo e, const char *s, int r, int g, int b, float cx, float y, float maxW, float a) {
+  TxtLinha t;
+  if (!s || !s[0] || a <= 0.003f) return;
+  t = maxW > 0 ? txt_linha_corta(e, s, r, g, b, 255, maxW) : txt_linha(e, s, r, g, b, 255);
+  txt_desenhar_alpha(t, cx - t.w * 0.5f, y, a);
+}
+#define pvT(e, s, c, x, y, w, a)  pvT3((e), (s), c, (x), (y), (w), (a))
+#define pvC(e, s, c, cx, y, w, a) pvC3((e), (s), c, (cx), (y), (w), (a))
+static void pvD3(TxtEstilo e, const char *s, int r, int g, int b, float xd, float y, float maxW, float a) {
+  TxtLinha t;
+  if (!s || !s[0]) return;
+  t = maxW > 0 ? txt_linha_corta(e, s, r, g, b, 255, maxW) : txt_linha(e, s, r, g, b, 255);
+  txt_desenhar_alpha(t, xd - t.w, y, a);
+}
+#define pvD(e, s, c, xd, y, w, a) pvD3((e), (s), c, (xd), (y), (w), (a))
+static void pvIc(const char *nome, float x, float y, float lado, int r, int g, int b, float a) {
+  char n[64];
+  snprintf(n, sizeof n, "aj_%s", nome);
+  gfx_icone((GfxRect){ x, y, lado, lado }, n, r / 255.0f, g / 255.0f, b / 255.0f, a);
+}
+#define pvIcone(n, x, y, l, c, a) pvIc((n), (x), (y), (l), c, (a))
+
+// "Interestelar|Fontes": cada pedaco traduzido, unidos pelo ponto medio.
+// %s o valor atual, %F a fonte da legenda, %C a conta, %P o perfil.
+static const char *pvTexto(const char *s, char *b, size_t n) {
+  size_t u = 0;
+  b[0] = 0;
+  while (s && *s && u + 1 < n) {
+    const char *f = strchr(s, '|');
+    size_t l = f ? (size_t)(f - s) : strlen(s);
+    char p[200];
+    const char *t, *m;
+    if (l >= sizeof p) l = sizeof p - 1;
+    memcpy(p, s, l); p[l] = 0;
+    t = i18n(p);
+    if (u) u += (size_t)snprintf(b + u, n - u, "   ·   ");
+    if (u >= n) break;
+    m = strchr(t, '%');
+    if (m && (m[1] == 's' || m[1] == 'F' || m[1] == 'C' || m[1] == 'P')) {
+      char nome[128];
+      nome[0] = 0;
+      if (m[1] == 's') snprintf(nome, sizeof nome, "%s", pvE ? pvE->val : "");
+      else if (m[1] == 'F') uxValorTexto(AJ_LEG1_FONTE, uxValorAtual(AJ_LEG1_FONTE), nome, sizeof nome);
+      else if (m[1] == 'C') snprintf(nome, sizeof nome, "%s", iptvAlvo.nome[0] ? iptvAlvo.nome : ajIptvNome(iptv_conta_indice()));
+      else { const ContaPerfil *pf = perfis_item_ativo(); snprintf(nome, sizeof nome, "%s", pf && pf->nome[0] ? pf->nome : "Marina"); }
+      u += (size_t)snprintf(b + u, n - u, "%.*s%s%s", (int)(m - t), t, nome, m + 2);
+    } else u += (size_t)snprintf(b + u, n - u, "%s", t);
+    s = f ? f + 1 : NULL;
+  }
+  return b;
+}
+static const char *pvPath(const char *arq, char *b, size_t n) {
+  char rel[96];
+  snprintf(rel, sizeof rel, "guia20/%s.jpg", arq);
+  gfx_arte_caminho(rel, b, (unsigned)n);
+  return b;
+}
+static void pvImg(const char *arq, GfxRect r, float raio, float a) {
+  char p[1100];
+  ajImg(pvPath(arq, p, sizeof p), r, raio, a);
+}
+// Um recorte da arte: `full` e onde a arte inteira cairia, `r` a janela com
+// cantos de raioPx (o canto sai em faixas de 1 px: so existe na pintura).
+static void pvImgJanela(const char *arq, GfxRect full, GfxRect r, float raio) {
+  char p[1100];
+  int i, n = (int)(raio + 0.5f);
+  GfxRecorteAnt ra = gfx_recorte_dentro(r.x, r.y + raio, r.w, r.h - 2 * raio);
+  pvPath(arq, p, sizeof p);
+  ajImg(p, full, 0, 1);
+  gfx_recorte_voltar(ra);
+  for (i = 0; i < n; i++) {
+    float d = raio - (i + 0.5f), in = raio - sqrtf(fmaxf(0, raio * raio - d * d));
+    ra = gfx_recorte_dentro(r.x + in, r.y + i, r.w - 2 * in, 1);
+    ajImg(p, full, 0, 1);
+    gfx_recorte_voltar(ra);
+    ra = gfx_recorte_dentro(r.x + in, r.y + r.h - 1 - i, r.w - 2 * in, 1);
+    ajImg(p, full, 0, 1);
+    gfx_recorte_voltar(ra);
+  }
+}
+#define PV_HEX(r, g, b, a) (((unsigned)(r) << 24) | ((unsigned)(g) << 16) | ((unsigned)(b) << 8) | (unsigned)((a) * 255.0f + 0.5f))
+static void pvVert(GfxRect r, unsigned c0, unsigned c1) {
+  gfx_degrade(r, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ c0, c1 });
+}
+static void pvVeu(float a0, float am, float pm, float a1) {
+  GfxRect r = { 0, 0, PV_W, pvE->H };
+  gfx_degrade(r, 0, 0, 3, (const float[3]){ 0, pm, 1 },
+              (const unsigned[3]){ PV_HEX(9, 13, 25, a0), PV_HEX(9, 13, 25, am), PV_HEX(9, 13, 25, a1) });
+}
+// O degrade do Pencil com giro (graus, anti-horario; 180 = de cima para baixo),
+// em faixas verticais: cada coluna tem o proprio par de cores exato.
+static unsigned pvMix(unsigned a, unsigned b, float t) {
+  unsigned r = 0;
+  int k;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  for (k = 0; k < 32; k += 8) {
+    float v = ((a >> k) & 255) + (((int)((b >> k) & 255)) - (int)((a >> k) & 255)) * t;
+    r |= ((unsigned)(v + 0.5f) & 255u) << k;
+  }
+  return r;
+}
+static unsigned pvStop(int n, const float *pos, const unsigned *cor, float t) {
+  int i;
+  if (t <= pos[0]) return cor[0];
+  for (i = 1; i < n; i++) if (t <= pos[i]) return pvMix(cor[i - 1], cor[i], (t - pos[i - 1]) / (pos[i] - pos[i - 1] + 1e-6f));
+  return cor[n - 1];
+}
+static void pvGrad(GfxRect r, float raio, float giro, int n, const float *pos, const unsigned *cor) {
+  float th = giro * (float)M_PI / 180.0f, dx = -sinf(th), dy = -cosf(th);
+  float ext = fabsf(dx) * r.w + fabsf(dy) * r.h;
+  int cols = (int)(r.w / 10.0f), i;
+  if (cols < 6) cols = 6;
+  for (i = 0; i < cols; i++) {
+    float x0 = r.w * i / cols, x1 = r.w * (i + 1) / cols, xm = (x0 + x1) * 0.5f - r.w * 0.5f, in = 0;
+    float p[5]; unsigned c[5]; int k;
+    // O canto: a faixa encolhe o tanto que o arco pede naquela coluna.
+    if (raio > 0) {
+      float d = xm < 0 ? raio - x1 * 0.5f - x0 * 0.5f : raio - (r.w - (x0 + x1) * 0.5f);
+      if (d > 0) in = raio - sqrtf(fmaxf(0, raio * raio - d * d));
+    }
+    for (k = 0; k < 5; k++) {
+      float y = in + (r.h - 2 * in) * k / 4.0f - r.h * 0.5f;
+      p[k] = k / 4.0f;
+      c[k] = pvStop(n, pos, cor, (xm * dx + y * dy) / ext + 0.5f);
+    }
+    gfx_degrade((GfxRect){ r.x + x0, r.y + in, x1 - x0 + 0.3f, r.h - 2 * in }, 0, 0, 5, p, c);
+  }
+}
+static void pvGrad2(GfxRect r, float raio, float giro, unsigned c0, unsigned c1) {
+  pvGrad(r, raio, giro, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ c0, c1 });
+}
+// A linha de progresso e viva: nao entra na miniatura, so a posicao dela.
+static void pvLinha3(GfxRect r, int cr, int cg, int cb) {
+  PvLinhaViva *l;
+  if (!pvAlvo || pvAlvo->nLin >= PV_VIVO_MAX) return;
+  l = &pvAlvo->lin[pvAlvo->nLin++];
+  l->r = r; l->cor[0] = (unsigned char)cr; l->cor[1] = (unsigned char)cg; l->cor[2] = (unsigned char)cb;
+}
+#define pvLinha(r, c) pvLinha3((r), c)
+static void pvPilula(GfxRect r, const char *s, TxtEstilo e, int clara) {
+  char b[200];
+  int cc[3] = { 245, 247, 251 }, ce[3] = { 14, 19, 33 };
+  pvTexto(s, b, sizeof b);
+  if (!b[0]) return;
+  if (clara) pvCor3(r, r.h * 0.5f, cc[0], cc[1], cc[2], 1); else pvCor3(r, r.h * 0.5f, ce[0], ce[1], ce[2], 0.90f);
+  { TxtLinha t = clara ? txt_linha_corta(e, b, PC_ESCURO, 255, r.w - 24) : txt_linha_corta(e, b, PC_TX, 255, r.w - 24);
+    txt_desenhar(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f); }
+}
+static void pvFundoNoite(unsigned marca) {
+  GfxRect r = { 0, 0, PV_W, pvE->H };
+  if (marca & PVF_AZUL)
+    pvGrad(r, 0, 155, 3, (const float[3]){ 0, 0.55f, 1 },
+           (const unsigned[3]){ PV_HEX(54, 66, 122, 1), PV_HEX(24, 41, 62, 1), PV_HEX(13, 21, 38, 1) });
+  else pvVert(r, PV_HEX(37, 51, 73, 1), PV_HEX(16, 21, 33, 1));
+}
+// O valor da linha em foco, quando a pagina e de outra opcao: menta, a direita
+// da linha do titulo. Interruptor desligado escreve em cinza.
+static void pvValorTitulo(float y, float xd) {
+  char b[260];
+  if (!pvE->fora || pvE->liga < 0 ? !pvE->fora : 0) return;
+  if (pvE->liga >= 0) snprintf(b, sizeof b, "%s", pvE->rot);
+  else snprintf(b, sizeof b, "%s", pvE->val[0] ? pvE->val : pvE->rot);
+  if (pvE->liga == 0) pvD(TXT_VOD_20S, b, PC_MUDO, xd, y, 420, 0.7f);
+  else pvD(TXT_VOD_20S, b, PC_MENTA, xd, y, 420, 1);
+}
+
+// --- OS MODELOS DAS PAGINAS 2.1 -----------------------------------------------------
+static void pvFluxo(const PgPagina *p) {
+  static const unsigned char ONDA[53] = { 8,11,18,21,14,16,31,37,28,9,30,41,36,18,19,31,30,20,8,15,13,8,10,12,21,27,22,9,28,40,36,18,21,38,39,25,10,24,27,20,11,10,9,13,14,9,22,32,30,16,22,38,22 };
+  char ic[2][40] = { "", "" }, b[240];
+  const char *sep = strchr(p->arte, '|');
+  int off = pvE->liga == 0 && !pvE->fora, i;
+  snprintf(ic[0], sizeof ic[0], "%.*s", sep ? (int)(sep - p->arte) : 40, p->arte);
+  if (sep) snprintf(ic[1], sizeof ic[1], "%s", sep + 1);
+  pvFundoNoite(p->marca);
+  for (i = 0; i < 2; i++) {
+    float x = i ? 582.0f : 146.0f;
+    gfx_cor((GfxRect){ x, 63 + pvOy, 108, 108 }, 32.0f / 108, 1, 1, 1, 0.082f);
+    if (i) pvIcone(ic[1], x + 24, 87 + pvOy, 60, PC_MENTA, off ? 0.45f : 1);
+    else pvIcone(ic[0], x + 24, 87 + pvOy, 60, PC_TX, 1);
+  }
+  pvLinha(((GfxRect){ 280, 116, 268, 5 }), PC_MENTA);
+  pvIcone("chevron-right", 535, 101 + pvOy, 34, PC_MENTA, off ? 0.45f : 1);
+  pvC(TXT_VOD_28B, pvTexto(p->t[0], b, sizeof b), PC_TX, 200, 209 + pvOy, 392, 1);
+  pvC(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 200, 268 + pvOy, 392, 1);
+  if (pvE->fora && pvE->op >= 0) {
+    pvC(TXT_VOD_28B, pvE->rot, PC_TX, 636, 209 + pvOy, 392, 1);
+    pvC(TXT_VOD_21M, pvE->val[0] ? pvE->val : pvTexto(p->t[2], b, sizeof b), PC_MUDO, 636, 268 + pvOy, 392, 1);
+  } else {
+    pvC(TXT_VOD_28B, pvTexto(p->t[2], b, sizeof b), PC_TX, 636, 209 + pvOy, 392, off ? 0.6f : 1);
+    pvC(TXT_VOD_21M, off ? i18n("Desligado") : pvTexto(p->t[3], b, sizeof b), PC_MUDO, 636, 268 + pvOy, 392, 1);
+  }
+  if (p->marca & PVF_ONDA) {
+    for (i = 0; i < 53; i++)
+      pvCor(((GfxRect){ 59.0f + 14.0f * i, 358 + pvOy - ONDA[i] * 0.5f, 6, ONDA[i] }), 3, PC_MENTA, off ? 0.4f : 0.8f);
+    pvAlvo->onda = !off;
+  }
+}
+static void pvLista(const PgPagina *p) {
+  char b[240];
+  int i, n = 0;
+  if (p->arte) {
+    pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+    pvVeu(0.62f, 0.72f, 0.5f, 0.90f);
+  } else pvFundoNoite(p->marca);
+  pvT(TXT_VOD_31B, pvTexto(p->t[0], b, sizeof b), PC_TX, 34, 32 + pvOy, pvE->fora ? 420 : 660, 1);
+  if (p->marca & PVF_MUDO) pvIcone("volume-x", 735, 34 + pvOy, 34, PC_MENTA, 1);
+  else pvValorTitulo(38 + pvOy, 806);
+  while (n < 4 && p->t[1 + 2 * n]) n++;
+  for (i = 0; i < n; i++) {
+    float y = 100 + 68.0f * i + pvOy;
+    TxtLinha d;
+    const char *dir = pvTexto(p->t[2 + 2 * i], b, sizeof b);
+    gfx_cor((GfxRect){ 32, y, 776, 60 }, 14.0f / 60, 1, 1, 1, i ? 0.05f : 0.11f);
+    d = i ? txt_linha_corta(TXT_VOD_20M, dir, PC_MUDO, 255, 330) : txt_linha_corta(TXT_VOD_20M, dir, PC_MENTA, 255, 330);
+    txt_desenhar(d, 32 + 750 - d.w, y + (60 - d.h) * 0.5f);
+    { char e[240];
+      TxtLinha l = txt_linha_corta(TXT_VOD_21S, pvTexto(p->t[1 + 2 * i], e, sizeof e), PC_TX, 255, 700 - d.w);
+      txt_desenhar(l, 52, y + 15);
+      if (!i && (p->marca & PVF_HDSD)) pvPilula((GfxRect){ 224, y + 6, 134, 48 }, "HD  +  SD", TXT_VOD_18M, 0); }
+  }
+  pvLinha(((GfxRect){ 35, 382, 768, 5 }), PC_MENTA);
+}
+static const char *const PV_POSTER[5] = { "dune-part-two-poster", "the-batman-poster", "blade-runner-2049-poster", "interstellar-poster", "past-lives-poster" };
+static const char *const PV_HERO[5] = { "dune-part-two-hero", "the-batman-hero", "blade-runner-2049-hero", "interstellar-hero", "past-lives-hero" };
+static void pvFileira(const PgPagina *p) {
+  static const float PROG[5] = { 122, 100, 78, 56, 34 };
+  char b[240];
+  int i, thumb = p->marca & PVF_THUMB, off = pvE->liga == 0 && !pvE->fora;
+  float ph = thumb ? 120.0f : 208.0f, py = thumb ? (p->marca & PVF_BAIXO ? 154.0f : 154.0f) : 132.0f, raio = 14;
+  pvImg("blade-runner-2049-hero", (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.82f, 0.82f, 0.5f, 0.88f);
+  if (pvE->op == AJ_RAIO_DP) raio = fminf(34.0f, valor[AJ_RAIO_DP] <= 0 ? 0 : 6.0f + 4.0f * valor[AJ_RAIO_DP]);
+  pvT(TXT_VOD_30B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 38 + pvOy, pvE->fora ? 400 : 768, 1);
+  pvValorTitulo(44 + pvOy, 804);
+  for (i = 0; i < 5; i++) {
+    GfxRect r = { 36 + 154.0f * i, py + pvOy, 136, ph };
+    int oculto = (p->marca & PVF_OCULTO) && i == 1 && !off;
+    if ((p->marca & PVF_ZOOM) && i == 2) { pvAlvo->zoom = 1; continue; }
+    if (oculto) {
+      pvCor3(r, raio, 26, 30, 46, 1);
+      pvIcone("eye-off", r.x + 52, r.y + 42, 34, PC_TX, 1);
+    } else pvImg(thumb ? PV_HERO[i] : PV_POSTER[i], r, raio, 1);
+    if ((p->marca & PVF_VISTO) && !(i & 1) && !off) {
+      pvCor(((GfxRect){ r.x + 87, r.y + 12, 36, 36 }), 18, PC_MENTA, 1);
+      pvIcone("check", r.x + 94, r.y + 19, 22, PC_ESCURO, 1);
+    }
+    if (p->marca & PVF_PROG) pvLinha(((GfxRect){ r.x, py + ph - 5, PROG[i], 5 }), PC_MENTA);
+  }
+  if (p->t[1]) pvT(TXT_VOD_26B, pvTexto(p->t[1], b, sizeof b), PC_TX, 36, 337 + pvOy, 700, 1);
+}
+static void pvFoto(const PgPagina *p) {
+  char b[240];
+  const char *pil = p->t[2] && p->t[2][0] ? p->t[2] : NULL;
+  int off = pvE->liga == 0;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.03f, 0.16f, 0.45f, 0.94f);
+  pvT(TXT_VOD_42B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 229 + pvOy, 760, 1);
+  if (!pil && pvE->fora) pvT(TXT_VOD_22M, pvE->val[0] ? pvE->val : pvE->rot, PC_TX, 38, 292 + pvOy, 760, 1);
+  else pvT(TXT_VOD_22M, pvTexto(p->t[1], b, sizeof b), PC_TX, 38, 292 + pvOy, 760, 1);
+  pvLinha(((GfxRect){ 38, 366, 456, 5 }), PC_MENTA);
+  if (p->t[3]) pvIcone(pvE->op == AJ_HERO_TRAILER_SOM && off ? "volume-x" : p->t[3], 733, 46 + pvOy, 48, PC_TX, 1);
+  // A pilula mostra o que a opcao poe na tela: desligada, ela sai.
+  if (pil && !off) {
+    GfxRect r = { 494, 38 + pvOy, 314, 48 };
+    if (pvE->fora) pvPilula(r, pvE->liga == 1 || !pvE->val[0] ? pvE->rot : pvE->val, TXT_VOD_21S, 1);
+    else pvPilula(r, pil, TXT_VOD_21S, 1);
+  }
+}
+static void pvFoto2(const PgPagina *p) {
+  char b[240];
+  int off = pvE->liga == 0 && !pvE->fora;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.03f, 0.22f, 0.45f, 0.95f);
+  pvT(TXT_VOD_50B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 185 + pvOy, 768, 1);
+  pvT(TXT_VOD_22M, pvTexto(p->t[1], b, sizeof b), PC_TX, 38, 258 + pvOy, 768, 1);
+  if (p->t[3]) { if (!off) txt_bloco_corta(TXT_VOD_21M, i18n(p->t[3]), PC_TX, 38, 307 + pvOy, 660, 27, 1, 2); }
+  else pvPilula((GfxRect){ 36, 312 + pvOy, 168, 48 }, p->t[2], TXT_VOD_20S, 1);
+  pvValorTitulo(40 + pvOy, 804);
+}
+static void pvFita(const PgPagina *p) {
+  static const char *const TP[5] = { "01:20:00", "01:21:00", "01:22:00", "01:23:00", "01:24:00" };
+  char b[240];
+  int i, off = pvE->liga == 0 && !pvE->fora;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.30f, 0.42f, 0.5f, 0.92f);
+  pvT(TXT_VOD_34B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 49 + pvOy, pvE->fora ? 420 : 760, 1);
+  pvValorTitulo(58 + pvOy, 804);
+  if (!off) for (i = 0; i < 5; i++) {
+    int m = i == 2;
+    GfxRect r = { 25 + 159.0f * i, (m ? 130.0f : 148.0f) + pvOy, 151, m ? 134.0f : 100.0f };
+    float fh = 236, fw = fh * 16 / 9;
+    pvImgJanela(p->arte, (GfxRect){ r.x - 66.0f * i, r.y - (fh - r.h) * 0.42f, fw, fh }, r, 11);
+    gfx_cor((GfxRect){ r.x + 7, (m ? 189 : 207) + pvOy, 100, 34 }, 0.32f, 0, 0, 0, 0.66f);
+    pvT(TXT_VOD_18M, TP[i], PC_TX, r.x + 16, (m ? 195 : 213) + pvOy, 90, 1);
+  }
+  gfx_cor((GfxRect){ 30, 304 + pvOy, 780, 5 }, 0.5f, 1, 1, 1, 0.31f);
+  pvLinha(((GfxRect){ 30, 304, 390, 5 }), PC_MENTA);
+  pvCor(((GfxRect){ 411, 298.5f + pvOy, 16, 16 }), 8, PC_TX, 1);
+  if (pvE->op >= AJ_OPENSEEK_AJ_M30 && pvE->op <= AJ_OPENSEEK_AJ_P30) pvT(TXT_VOD_21M, pvE->rot, PC_TX, 35, 338 + pvOy, 500, 1);
+  else pvT(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_TX, 35, 338 + pvOy, 500, 1);
+}
+static void pvLegCaixa(GfxRect r, const char *s, TxtEstilo e, int cr, int cg, int cb, float fundo) {
+  TxtLinha t = txt_linha_corta(e, s, cr, cg, cb, 255, 780);
+  if (t.w + 60 > r.w) { r.x -= (t.w + 60 - r.w) * 0.5f; r.w = t.w + 60; }
+  if (fundo > 0) gfx_cor(r, 6.0f / r.h, 0, 0, 0, fundo);
+  else txt_desenhar_tom(t, r.x + (r.w - t.w) * 0.5f + 2, r.y + (r.h - t.h) * 0.5f + 2, 0, 0, 0, 0.85f);
+  txt_desenhar(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f);
+}
+static void pvLegenda(const PgPagina *p) {
+  char b[240];
+  float fundo = 0.84f, y1 = 298;
+  int seg = p->t[2] && (pvE->op == AJ_LEG_LINGUA2 ? uxValorAtual(AJ_LEG_LINGUA2) > 0 : 1);
+  int topo2 = pvE->op != AJ_LEG2_POS || 1;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.05f, 0.22f, 0.5f, 0.90f);
+  // A previa segue o estilo salvo da legenda principal: a placa e a altura.
+  if (ajLegendaPrincipal(pvE->op)) {
+    const VideoLegendaEstilo *es = player_leg_estilo();
+    if (es) fundo = es->fundo ? fmaxf(0.25f, es->fundoOpacidade > 1 ? es->fundoOpacidade / 100.0f : 0.84f) : 0;
+    if (!lig(AJ_LEG_ESTILO_LIGADO)) fundo = 0.84f;
+  }
+  if (pvE->fora && (pvE->val[0] || pvE->liga >= 0))
+    snprintf(b, sizeof b, "%s", pvE->liga == 1 ? pvE->rot : pvE->liga == 0 ? i18n("Desligado") : pvE->val);
+  else pvTexto(p->t[0], b, sizeof b);
+  { float w = fmaxf(228, txt_largura(TXT_VOD_21M, b) + 56.0f);
+    GfxRect r = { 30, 26 + pvOy, fminf(w, 700), 48 };
+    TxtLinha t = txt_linha_corta(TXT_VOD_21M, b, PC_TX, 255, r.w - 40);
+    pvCor3(r, 24, 14, 19, 33, 0.92f);
+    txt_desenhar(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f); }
+  pvLegCaixa((GfxRect){ 248, y1 + pvOy, 344, 57 }, i18n(p->t[1]), TXT_VOD_28B, PC_TX, fundo);
+  if (seg && topo2) pvLegCaixa((GfxRect){ 266, 86 + pvOy, 309, 57 }, p->t[2], TXT_VOD_28B, PC_TX, fundo);
+}
+static void pvTres(const PgPagina *p) {
+  char b[240], ic[3][40] = { "", "", "" };
+  int i, k = 0, u = 0;
+  const char *s;
+  for (s = p->arte; *s && k < 3; s++) { if (*s == '|') { k++; u = 0; } else if (u < 38) { ic[k][u++] = *s; ic[k][u] = 0; } }
+  pvFundoNoite(p->marca);
+  pvT(TXT_VOD_31B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 29 + pvOy, pvE->fora ? 380 : 768, 1);
+  pvValorTitulo(38 + pvOy, 791);
+  for (i = 0; i < 3; i++) {
+    float x = 36 + 256.5f * i;
+    pvCor3((GfxRect){ x, 108 + pvOy, 242, 240 }, 24, 11, 16, 28, 1);
+    pvIcone(ic[i], x + 22, 131 + pvOy, 44, PC_MENTA, 1);
+    pvT(TXT_VOD_22S, pvTexto(p->t[1 + 2 * i], b, sizeof b), PC_TX, x + 22, 208 + pvOy, 204, 1);
+    pvT(TXT_VOD_20M, pvTexto(p->t[2 + 2 * i], b, sizeof b), PC_MUDO, x + 22, 277 + pvOy, 204, 1);
+  }
+  pvLinha(((GfxRect){ 38, 370, 750, 5 }), PC_MENTA);
+}
+static void pvCores(const PgPagina *p) {
+  static const short PL[4] = { AJ_COR_PLAYER_VERMELHA, AJ_COR_PLAYER_VERDE, AJ_COR_PLAYER_AMARELA, AJ_COR_PLAYER_AZUL };
+  static const short GU[4] = { AJ_COR_GUIA_VERMELHA, AJ_COR_GUIA_VERDE, AJ_COR_GUIA_AMARELA, AJ_COR_GUIA_AZUL };
+  static const unsigned char COR[4][3] = { { 255, 123, 114 }, { 92, 220, 165 }, { 255, 219, 112 }, { 108, 180, 255 } };
+  const short *L = p->op == AJ_COR_GUIA_AZUL ? GU : PL;
+  char b[240], v[96];
+  int i;
+  pvFundoNoite(p->marca);
+  pvT(TXT_VOD_34B, pvTexto(p->t[0], b, sizeof b), PC_TX, 38, 40 + pvOy, 760, 1);
+  for (i = 0; i < 4; i++) {
+    float yc = 128 + 66.0f * i + pvOy;
+    pvCor3((GfxRect){ 40, yc - 18, 36, 36 }, 18, COR[i][0], COR[i][1], COR[i][2], 1);
+    pvT(TXT_VOD_23S, pvTexto(p->t[1 + 2 * i], b, sizeof b), PC_TX, 98, yc - 16, 270, 1);
+    uxValorTexto(L[i], uxValorAtual(L[i]), v, sizeof v);
+    if (L[i] == pvE->op) pvT(TXT_VOD_23S, v, PC_MENTA, 383, yc - 16, 420, 1);
+    else pvT(TXT_VOD_23S, v, PC_TX, 383, yc - 16, 420, 1);
+  }
+  pvLinha(((GfxRect){ 40, 375, 754, 5 }), PC_MENTA);
+}
+static void pvPlacar(const PgPagina *p) {
+  char b[240];
+  int oculto = lig(AJ_ESPORTES_SEM_SPOILER);
+  pvFundoNoite(p->marca);
+  pvT(TXT_VOD_26B, pvTexto(p->t[0], b, sizeof b), PC_TX, 40, 33 + pvOy, 700, 1);
+  pvT(TXT_VOD_38B, i18n(p->t[1]), PC_TX, 64, 157 + pvOy, 270, 1);
+  pvT(TXT_VOD_38B, i18n(p->t[2]), PC_TX, 562, 157 + pvOy, 270, 1);
+  if (oculto) {
+    pvIcone("eye-off", 382, 142 + pvOy, 72, PC_MENTA, 1);
+    pvPilula((GfxRect){ 300, 272 + pvOy, 240, 48 }, p->t[3], TXT_VOD_20S, 1);
+  } else pvC(TXT_VOD_50B, "2 - 1", PC_TX, 420, 148 + pvOy, 200, 1);
+  pvLinha(((GfxRect){ 35, 365, 769, 5 }), PC_MENTA);
+}
+static void pvRemover(const PgPagina *p) {
+  char b[240];
+  pvFundoNoite(p->marca);
+  pvIc("trash-2", 49, 60 + pvOy, 48, 255, 180, 162, 1);
+  pvT(TXT_VOD_38B, pvTexto(p->t[0], b, sizeof b), PC_TX, 48, 146 + pvOy, 760, 1);
+  pvT(TXT_VOD_23M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 48, 210 + pvOy, 760, 1);
+  pvPilula((GfxRect){ 48, 300 + pvOy, 200, 48 }, p->t[2], TXT_VOD_20S, 1);
+  pvPilula((GfxRect){ 270, 300 + pvOy, 194, 48 }, p->t[3], TXT_VOD_20S, 0);
+}
+static void pvLateral(const PgPagina *p) {
+  static const char *const IC[5] = { "house", "search", "tv", "trophy", "user" };
+  char b[240];
+  int i;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.03f, 0.20f, 0.45f, 0.95f);
+  pvCor3((GfxRect){ 21, 20 + pvOy, 86, 366 }, 24, 14, 22, 40, 1);
+  for (i = 0; i < 5; i++) {
+    float yc = 65 + 66.3f * i + pvOy;
+    if (i == 3 && (p->marca & PVF_TROFEU)) pvIcone(IC[i], 48, yc - 16, 32, PC_MENTA, 1);
+    else pvIcone(IC[i], 48, yc - 16, 32, PC_TX, 1);
+  }
+  pvT(TXT_VOD_40B, pvTexto(p->t[0], b, sizeof b), PC_TX, 144, 254 + pvOy, 660, 1);
+  pvT(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_TX, 146, 316 + pvOy, 660, 1);
+  pvValorTitulo(40 + pvOy, 804);
+}
+static void pvPerfis(const PgPagina *p) {
+  static const unsigned char COR[4][3] = { { 91, 82, 163 }, { 143, 74, 99 }, { 39, 118, 106 }, { 143, 90, 51 } };
+  static const char *const N[4] = { "Marina", "Rafa", "José", "Ana" };
+  char b[240];
+  int i;
+  pvFundoNoite(p->marca);
+  pvT(TXT_VOD_36B, pvTexto(p->t[0], b, sizeof b), PC_TX, 42, 48 + pvOy, pvE->fora ? 420 : 760, 1);
+  pvValorTitulo(58 + pvOy, 804);
+  for (i = 0; i < 4; i++) {
+    float x = 41 + 191.0f * i;
+    char l[2] = { N[i][0], 0 };
+    TxtLinha t = txt_linha(TXT_VOD_57B, l, PC_TX, 255);
+    pvCor3((GfxRect){ x, 147 + pvOy, 141, 141 }, 70.5f, COR[i][0], COR[i][1], COR[i][2], 1);
+    txt_desenhar(t, x + 70.5f - t.w * 0.5f, 217.5f + pvOy - t.h * 0.5f);
+    pvC(TXT_VOD_21M, N[i], PC_TX, x + 70.5f, 305 + pvOy, 180, 1);
+  }
+}
+static void pvVidro(const PgPagina *p) {
+  char b[240];
+  float a = 0.81f;
+  if (pvE->op == AJ_VIDRO && !ajVid()) a = 1;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.38f, 0.42f, 0.5f, 0.88f);
+  pvValorTitulo(44 + pvOy, 796);
+  pvCor3((GfxRect){ 44, 171 + pvOy, 752, 191 }, 26, 14, 19, 33, a);
+  if (p->marca & PVF_MENOR) pvT(TXT_VOD_34B, pvTexto(p->t[0], b, sizeof b), PC_TX, 72, 197 + pvOy, 690, 1);
+  else pvT(TXT_VOD_40B, pvTexto(p->t[0], b, sizeof b), PC_TX, 72, 193 + pvOy, 690, 1);
+  pvT(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_TX, 74, 259 + pvOy, 690, 1);
+  pvLinha(((GfxRect){ 74, 319, 414, 5 }), PC_MENTA);
+}
+static void pvGrande(const PgPagina *p) {
+  char b[240];
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.10f, 0.42f, 0.5f, 0.95f);
+  pvT(TXT_VOD_68B, pvTexto(p->t[0], b, sizeof b), PC_TX, 42, 184 + pvOy, 760, 1);
+  if (pvE->op == AJ_RELOGIO_12H) pvT(TXT_VOD_23M, pvE->val, PC_TX, 46, 291 + pvOy, 760, 1);
+  else if (pvE->fora) pvT(TXT_VOD_23M, pvE->val[0] ? pvE->val : pvE->rot, PC_TX, 46, 291 + pvOy, 760, 1);
+  else pvT(TXT_VOD_23M, pvTexto(p->t[1], b, sizeof b), PC_TX, 46, 291 + pvOy, 760, 1);
+  pvPilula((GfxRect){ 622, 25 + pvOy, 186, 48 }, p->t[2], TXT_VOD_20S, 1);
+}
+static void pvPagina(const PgPagina *p) {
+  static const char *const CH[4] = { "Órbita", "Abas", "Palco", "Vitrine" };
+  static const char *const V[4] = { "orbita", "abas", "palco", "vitrine" };
+  char b[240];
+  int i, v = -1, trilha = !strcmp(p->t[0], "trilha"), desf;
+  float ey, ew, ep;
+  for (i = 0; i < 4; i++) if (!strcmp(p->t[0], V[i])) v = i;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.38f, 0.45f, 0.45f, 0.97f);
+  if (v >= 0) for (i = 0; i < 4; i++) pvPilula((GfxRect){ 30 + 142.0f * i, 26 + pvOy, 130, 48 }, CH[i], TXT_VOD_21S, i == v);
+  pvT(TXT_VOD_46B, "Ruptura", PC_TX, 34, 108 + pvOy, 500, 1);
+  pvT(TXT_VOD_22M, pvTexto("Temporada 1|Episódio 3 de 9", b, sizeof b), PC_TX, 36, 172 + pvOy, 600, 1);
+  if (trilha) {
+    for (i = 0; i < 8; i++) {
+      if (i < 2) pvCor(((GfxRect){ 65 + 88.0f * i, 262.5f + pvOy, 88, 5 }), 0, PC_MENTA, 0.52f);
+      else pvCor3((GfxRect){ 65 + 88.0f * i, 262.5f + pvOy, 88, 5 }, 0, 120, 128, 150, 0.65f);
+    }
+    for (i = 0; i < 9; i++) {
+      char n[4];
+      TxtLinha t;
+      snprintf(n, sizeof n, "%d", i + 1);
+      if (i < 3) pvCor(((GfxRect){ 45 + 88.0f * i, 245 + pvOy, 40, 40 }), 20, PC_MENTA, 1);
+      else pvCor3((GfxRect){ 45 + 88.0f * i, 245 + pvOy, 40, 40 }, 20, 42, 51, 72, 1);
+      t = i < 3 ? txt_linha(TXT_VOD_18B, n, PC_ESCURO, 255) : txt_linha(TXT_VOD_18B, n, PC_TX, 255);
+      txt_desenhar(t, 65 + 88.0f * i - t.w * 0.5f, 265 + pvOy - t.h * 0.5f);
+    }
+    return;
+  }
+  if (v == 2) {
+    pvCor3((GfxRect){ 32, 227 + pvOy, 774, 149 }, 20, 14, 19, 33, 0.94f);
+    pvImg(p->arte, (GfxRect){ 44, 239 + pvOy, 210, 125 }, 12, 1);
+    pvT(TXT_VOD_24B, "03", PC_TX, 282, 257 + pvOy, 60, 1);
+    pvT(TXT_VOD_24B, i18n("Episódio 3"), PC_TX, 339, 257 + pvOy, 400, 1);
+    pvT(TXT_VOD_21M, i18n("Continuar episódio"), PC_MENTA, 282, 307 + pvOy, 500, 1);
+    return;
+  }
+  ey = v == 1 || v == 3 ? 271.0f : 245.0f; ew = v == 3 ? 143.0f : 182.0f; ep = v == 3 ? 157.0f : 196.0f;
+  if (v == 1) {
+    pvT(TXT_VOD_21S, i18n("Episódios"), PC_TX, 36, 222 + pvOy, 160, 1);
+    pvT(TXT_VOD_21S, i18n("Elenco"), PC_TX, 171, 222 + pvOy, 160, 1);
+    pvT(TXT_VOD_21S, i18n("Detalhes"), PC_TX, 277, 222 + pvOy, 160, 1);
+    pvCor(((GfxRect){ 35, 256 + pvOy, 95, 5 }), 2.5f, PC_MENTA, 0.52f);
+  }
+  if (v == 3) pvT(TXT_VOD_22S, i18n("Episódios da temporada"), PC_TX, 35, 220 + pvOy, 600, 1);
+  desf = pvE->op == AJ_DET_BLUR_NAO_VISTOS ? lig(AJ_DET_BLUR_NAO_VISTOS) : 1;
+  for (i = 0; i < (v == 3 ? 5 : 4); i++) {
+    GfxRect r = { 34 + ep * i, ey + pvOy, ew, 105 };
+    char n[8];
+    if (i < 3 || !desf) {
+      float fh = 190, fw = fh * 16 / 9;
+      pvImgJanela(p->arte, (GfxRect){ r.x - 28.0f * i - (v == 3 ? 10 : 0), r.y - 32, fw, fh }, r, 12);
+      gfx_degrade((GfxRect){ r.x, r.y + 40, r.w, r.h - 40 }, 0, 0, 2, (const float[2]){ 0, 1 },
+                  (const unsigned[2]){ PV_HEX(9, 13, 25, 0), PV_HEX(9, 13, 25, 0.72f) });
+    } else {
+      // A miniatura escondida: manchas da arte, sem a cena (nada de desfoque aqui dentro).
+      pvCor3(r, 12, 58, 74, 88, 1);
+      gfx_degrade_radial(r, r.x + r.w * 0.78f, r.y + 60, 60, 60, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(26, 92, 142, 0.9f), PV_HEX(26, 92, 142, 0) });
+      gfx_degrade_radial(r, r.x + r.w * 0.62f, r.y + 18, 46, 40, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(110, 62, 58, 0.7f), PV_HEX(110, 62, 58, 0) });
+      gfx_degrade_radial(r, r.x + r.w * 0.2f, r.y + 60, 80, 90, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(18, 26, 40, 0.9f), PV_HEX(18, 26, 40, 0) });
+      gfx_degrade(r, 12, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(9, 13, 25, 0.12f), PV_HEX(9, 13, 25, 0.86f) });
+      if (v != 0) pvIcone("eye-off", r.x + r.w * 0.5f - 15, r.y + 33, 30, PC_TX, 1);
+    }
+    snprintf(n, sizeof n, "E%d", i + 1);
+    pvT(TXT_VOD_21S, n, PC_TX, r.x + 14, r.y + 59, 80, 1);
+    if (i < 3) pvLinha(((GfxRect){ r.x + 1, ey + 100, (i < 2 ? 1.0f : 0.42f) * (ew - 2), 5 }), PC_MENTA);
+  }
+}
+static void pvNotas(const PgPagina *p) {
+  static const char *const N[4][2] = { { "IMDb", "8,5" }, { "Trakt", "87%" }, { "TMDB", "8,2" }, { "Letterboxd", "4,4" } };
+  static const float X[4] = { 36, 218, 395, 586 }, W[4] = { 166, 162, 176, 220 };
+  char b[240];
+  int i, sel = 0, fora = 0;
+  switch (pvE->op) {
+    case AJ_NT_TRAKT: case AJ_MDB_TRAKT: sel = 1; break;
+    case AJ_NT_TMDB: case AJ_MDB_TMDB: sel = 2; break;
+    case AJ_NT_LETTER: case AJ_MDB_LETTER: sel = 3; break;
+    case AJ_NT_IMDB: case AJ_MDB_IMDB: case AJ_NT_ORDEM: sel = 0; break;
+    default: sel = pvE->fora ? 3 : 0; fora = pvE->fora; break;
+  }
+  if (pvE->op == p->op) sel = 0;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.03f, 0.20f, 0.45f, 0.95f);
+  pvT(TXT_VOD_44B, pvTexto(p->t[0], b, sizeof b), PC_TX, 38, 199 + pvOy, 760, 1);
+  for (i = 0; i < 4; i++) {
+    GfxRect r = { X[i], 303 + pvOy, W[i], 48 };
+    int on = i == sel;
+    if (i == 3 && fora) snprintf(b, sizeof b, "%s", pvE->rot);
+    else snprintf(b, sizeof b, "%s   %s", N[i][0], N[i][1]);
+    if (on && pvE->liga == 0 && pvE->op != p->op) continue;   // nota desligada: sai da pagina
+    pvPilula(r, b, TXT_VOD_21S, on);
+  }
+}
+static void pvAviso(const PgPagina *p) {
+  char b[240];
+  float a = pvE->liga == 0 ? 0.0f : 1.0f;
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.03f, 0.22f, 0.5f, 0.93f);
+  if (a <= 0) { pvPilula((GfxRect){ 594, 43 + pvOy, 210, 48 }, "Desligado", TXT_VOD_20S, 0); return; }
+  pvCor3((GfxRect){ 198, 43 + pvOy, 605, 104 }, 24, 17, 25, 42, 0.97f);
+  pvIcone(p->t[0], 225, 71 + pvOy, 44, PC_MENTA, 1);
+  pvT(TXT_VOD_26B, pvE->fora ? pvE->rot : pvTexto(p->t[1], b, sizeof b), PC_TX, 298, 60 + pvOy, 480, 1);
+  pvT(TXT_VOD_20M, pvE->fora && pvE->liga < 0 && pvE->val[0] ? pvE->val : pvTexto(p->t[2], b, sizeof b), PC_MUDO, 298, 99 + pvOy, 480, 1);
+}
+static void pvTrava(const PgPagina *p) {
+  char b[240];
+  pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
+  pvVeu(0.05f, 0.22f, 0.5f, 0.90f);
+  pvCor3((GfxRect){ 44, 196 + pvOy, 748, 162 }, 24, 14, 19, 33, 0.94f);
+  pvIcone("lock", 78, 252 + pvOy, 50, PC_TX, 1);
+  pvT(TXT_VOD_30B, pvTexto(p->t[0], b, sizeof b), PC_TX, 166, 232 + pvOy, 600, 1);
+  pvT(TXT_VOD_22M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 166, 285 + pvOy, 600, 1);
+}
+
+// --- O NIVEL 1 DO ATLAS (840 x 460) ---------------------------------------------------
+static void pvN1Selo(const char *s) {
+  TxtLinha t = txt_linha(TXT_VOD_16M, s, 243, 242, 239, 255);
+  gfx_cor((GfxRect){ 24, 24, t.w + 24, 32 }, 8.0f / 32, 11 / 255.0f, 12 / 255.0f, 14 / 255.0f, 0.70f);
+  txt_desenhar_alpha(t, 36, 24 + (32 - t.h) * 0.5f, 0.88f);
+}
+static const GfxRect PV_N1R = { 0, 0, PV_W, PV_HN1 };
+static void pvN1Player(int legenda) {
+  char b[200];
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  if (legenda)
+    pvGrad(PV_N1R, 0, 155, 3, (const float[3]){ 0, 0.55f, 1 }, (const unsigned[3]){ PV_HEX(48, 64, 104, 1), PV_HEX(17, 25, 42, 1), PV_HEX(4, 5, 8, 1) });
+  else {
+    pvGrad(PV_N1R, 0, 155, 3, (const float[3]){ 0, 0.6f, 1 }, (const unsigned[3]){ PV_HEX(91, 53, 80, 1), PV_HEX(33, 20, 42, 1), PV_HEX(11, 12, 14, 1) });
+    gfx_degrade(PV_N1R, 0, 1, 2, (const float[2]){ 0, 0.75f }, (const unsigned[2]){ PV_HEX(0, 0, 0, 0.70f), PV_HEX(0, 0, 0, 0) });
+  }
+  if (legenda) pvLegCaixa((GfxRect){ 186, 224, 470, 46 }, i18n("Ninguém sai daqui sem a senha."), TXT_VOD_26B, 243, 242, 239, 0.62f);
+  pvT3(TXT_VOD_28B, "Fallout", 243, 242, 239, 40, 290, 600, 1);
+  snprintf(b, sizeof b, "T1:E1 · %s", i18n("O Fim"));
+  pvT3(TXT_VOD_16M, b, 243, 242, 239, 40, 329, 600, 0.88f);
+  gfx_cor((GfxRect){ 40, 400, 784, 4 }, 0.5f, 1, 1, 1, 0.2f);
+  gfx_cor((GfxRect){ 40, 400, legenda ? 392 : 420, 4 }, 0.5f, ar, ag, ab, 1);
+}
+static void pvN1Bola(float x, float y, float d, unsigned c) {
+  gfx_cor((GfxRect){ x, y, d, d }, 0.5f, ((c >> 24) & 255) / 255.0f, ((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, 1);
+}
+#define PV_C_ROXO  PV_HEX(61, 48, 116, 1)
+#define PV_C_VINHO PV_HEX(104, 44, 56, 1)
+#define PV_C_VERDE PV_HEX(18, 76, 70, 1)
+#define PV_C_OCRE  PV_HEX(112, 78, 44, 1)
+static void pvN1Perfis(int anel) {
+  static const char *const L[4] = { "M", "R", "J", "A" };
+  const unsigned C[4] = { PV_C_ROXO, PV_C_VINHO, PV_C_VERDE, PV_C_OCRE };
+  int i;
+  pvGrad2(PV_N1R, 0, 155, PV_HEX(50, 38, 70, 1), PV_HEX(12, 13, 17, 1));
+  for (i = 0; i < 4; i++) {
+    float x = 120 + 160.5f * i;
+    TxtLinha t = txt_linha(TXT_VOD_28B, L[i], 243, 242, 239, 255);
+    pvN1Bola(x, 202, 112, C[i]);
+    if (anel == i) gfx_anel_fora((GfxRect){ x, 202, 112, 112 }, 0.5f, -1, 4, 1, 1, 1, 1);
+    txt_desenhar(t, x + 56 - t.w * 0.5f, 258 - t.h * 0.5f);
+  }
+}
+static void pvN1Addons(void) {
+  static const char *const N[4] = { "AIOStreams", "Cinemeta", "OpenSubtitles", "Torrentio" };
+  const unsigned C[4] = { PV_HEX(110, 48, 62, 1), PV_HEX(44, 76, 112, 1), PV_HEX(112, 94, 50, 1), PV_C_ROXO };
+  int i;
+  pvGrad2(PV_N1R, 0, 155, PV_HEX(48, 64, 52, 1), PV_HEX(12, 17, 13, 1));
+  for (i = 0; i < 4; i++) {
+    pvN1Bola(32, 152 + 56.0f * i, 40, C[i]);
+    pvT3(TXT_VOD_20M, N[i], 243, 242, 239, 88, 160 + 56.0f * i, 600, 1);
+  }
+}
+static void pvN1Guia(void) {
+  int l, c;
+  pvGrad2(PV_N1R, 0, 160, PV_HEX(33, 56, 88, 1), PV_HEX(13, 17, 26, 1));
+  for (l = 0; l < 5; l++) {
+    float y = 68 + 75.5f * l;
+    gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 1, 1, 1, l == 1 ? 0.30f : 0.10f);
+    gfx_cor((GfxRect){ 54, y + 11, 40, 40 }, 0.25f, 1, 1, 1, 0.10f);
+    pvIc("tv-minimal-play", 63, y + 20, 22, 243, 242, 239, 0.88f);
+    gfx_cor((GfxRect){ 102, y + 27, 75, 9 }, 0.5f, 1, 1, 1, l == 1 ? 0.60f : 0.50f);
+    for (c = 0; c < 3; c++) {
+      float x = 210 + 205.5f * c;
+      gfx_cor((GfxRect){ x, y, 194, 63 }, 12.0f / 63, 1, 1, 1, 0.08f);
+      gfx_cor((GfxRect){ x + 16, y + 27, c ? 105 : 118, 9 }, 0.5f, 1, 1, 1, 0.50f);
+    }
+  }
+  gfx_cor((GfxRect){ 315, 54, 3, 394 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.9f);
+}
+static void pvN1Fileiras(int fotos) {
+  static const float W[6] = { 63, 82, 31, 100, 44, 60 };
+  static const char *const A[6] = { "dune-part-two-hero", "the-batman-hero", "blade-runner-2049-hero", "interstellar-hero", "past-lives-hero", "oppenheimer-poster" };
+  static const char *const B[6] = { "arrival-hero", "andor-hero", "severance-hero", "interstellar-hero", "past-lives-hero", "dune-part-two-hero" };
+  const unsigned C[6] = { PV_HEX(108, 40, 54, 1), PV_HEX(38, 70, 106, 1), PV_HEX(112, 92, 42, 1), PV_HEX(66, 48, 118, 1), PV_HEX(42, 106, 78, 1), PV_HEX(116, 64, 40, 1) };
+  int i;
+  float th = fotos ? 105 : 79, y1 = fotos ? 117 : 176, y2 = fotos ? 290 : 290;
+  if (fotos) {
+    pvImg("andor-hero", PV_N1R, 0, 1);
+    gfx_cor(PV_N1R, 0, 9 / 255.0f, 13 / 255.0f, 25 / 255.0f, 0.85f);
+  } else pvGrad2(PV_N1R, 0, 160, PV_HEX(72, 40, 76, 1), PV_HEX(14, 13, 18, 1));
+  pvT3(TXT_VOD_16M, i18n("Continuar assistindo"), 243, 242, 239, 32, fotos ? 82 : 150, 600, 0.88f);
+  pvT3(TXT_VOD_16M, i18n("Em alta"), 243, 242, 239, 32, fotos ? 254 : 264, 600, 0.88f);
+  for (i = 0; i < 6; i++) {
+    GfxRect a = { 32 + 130.0f * i, y1, 118, th }, b = { 32 + 130.0f * i, y2, 118, th };
+    if (fotos) {
+      pvImg(A[i], a, 12, 1); pvImg(B[i], b, 12, 1);
+      pvLinha3((GfxRect){ a.x + 8, a.y + th - 4, W[i], 4 }, 243, 242, 239);
+    } else {
+      pvGrad2(a, 12, 160, C[i], PV_HEX(16, 14, 20, 1));
+      pvGrad2(b, 12, 160, C[(i + 3) % 6], PV_HEX(16, 14, 20, 1));
+    }
+  }
+}
+static void pvN1Cores(void) {
+  const unsigned A[5] = { PV_HEX(130, 112, 166, 1), PV_HEX(190, 166, 122, 1), PV_HEX(98, 126, 178, 1), PV_HEX(170, 106, 138, 1), PV_HEX(108, 154, 126, 1) };
+  const unsigned B[5] = { PV_HEX(58, 44, 92, 1), PV_HEX(120, 98, 62, 1), PV_HEX(28, 44, 86, 1), PV_HEX(92, 42, 66, 1), PV_HEX(34, 74, 50, 1) };
+  float ar, ag, ab;
+  int i;
+  ajustes_acento(&ar, &ag, &ab);
+  pvGrad2(PV_N1R, 0, 155, PV_HEX(66, 46, 92, 1), PV_HEX(12, 12, 17, 1));
+  for (i = 0; i < 5; i++) {
+    GfxRect r = { 53 + 152.0f * i, 132, 132, 197 };
+    if (i == 1) gfx_rect((GfxRect){ r.x - 60, r.y - 60, r.w + 120, r.h + 120 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, ar, ag, ab, 0.55f);
+    pvGrad2(r, 14, 175, A[i], B[i]);
+    gfx_cor((GfxRect){ r.x + 16, r.y + 164, 81, 8 }, 0.5f, 1, 1, 1, 0.80f);
+    gfx_cor((GfxRect){ r.x + 16, r.y + 178, 51, 5 }, 0.5f, 1, 1, 1, 0.50f);
+  }
+}
+static void pvN1Notas(void) {
+  const unsigned N[4] = { PV_HEX(240, 200, 72, 1), PV_HEX(232, 92, 76, 1), PV_HEX(228, 66, 80, 1), PV_HEX(86, 148, 232, 1) };
+  const unsigned E[5] = { PV_HEX(78, 80, 100, 1), PV_HEX(104, 78, 100, 1), PV_HEX(126, 78, 100, 1), PV_HEX(148, 78, 98, 1), PV_HEX(172, 78, 98, 1) };
+  int i;
+  pvVert(PV_N1R, PV_HEX(132, 112, 172, 1), PV_HEX(20, 18, 28, 1));
+  gfx_degrade(PV_N1R, 0, 1, 3, (const float[3]){ 0, 0.42f, 0.75f }, (const unsigned[3]){ PV_HEX(14, 13, 20, 0.97f), PV_HEX(14, 13, 20, 0.72f), PV_HEX(14, 13, 20, 0) });
+  gfx_cor((GfxRect){ 45, 78, 276, 39 }, 0.25f, 0.95f, 0.94f, 0.95f, 1);
+  gfx_cor((GfxRect){ 45, 141, 197, 9 }, 0.5f, 1, 1, 1, 0.55f);
+  gfx_cor((GfxRect){ 38, 162, 309, 39 }, 0.28f, 1, 1, 1, 0.20f);
+  for (i = 0; i < 4; i++) {
+    GfxRect r = { 45 + 76.0f * i, 167, 66, 29 };
+    gfx_cor(r, 0.24f, ((N[i] >> 24) & 255) / 255.0f, ((N[i] >> 16) & 255) / 255.0f, ((N[i] >> 8) & 255) / 255.0f, 1);
+    gfx_cor((GfxRect){ r.x + 10, r.y + 11, 32, 7 }, 0.5f, 0, 0, 0, 0.45f);
+  }
+  gfx_cor((GfxRect){ 45, 225, 395, 9 }, 0.5f, 1, 1, 1, 0.55f);
+  gfx_cor((GfxRect){ 45, 242, 340, 9 }, 0.5f, 1, 1, 1, 0.45f);
+  gfx_cor((GfxRect){ 45, 259, 217, 9 }, 0.5f, 1, 1, 1, 0.38f);
+  for (i = 0; i < 5; i++) pvN1Bola(42 + 68.5f * i, 380, 53, E[i]);
+}
+static void pvN1Cartaz(void) {
+  const unsigned C[5] = { PV_HEX(118, 44, 60, 1), PV_HEX(40, 76, 118, 1), PV_HEX(122, 100, 44, 1), PV_HEX(72, 50, 130, 1), PV_HEX(44, 116, 84, 1) };
+  int i;
+  pvGrad2(PV_N1R, 0, 165, PV_HEX(46, 58, 78, 1), PV_HEX(13, 15, 19, 1));
+  for (i = 0; i < 5; i++) {
+    GfxRect r = { 60 + 150.0f * i, 157, 120, 199 };
+    if (i == 2) r = (GfxRect){ 352, 144, 136, 225 };
+    pvGrad2(r, 14, 165, C[i], PV_HEX(14, 14, 18, 1));
+  }
+}
+static void pvN1Diagnostico(void) {
+  static const char *const P[5] = { "Manifestos, catálogos e fontes de vídeo dos add-ons", "Cada fonte de arte: TMDB, Trakt, fanart.tv e outras",
+    "As mesmas artes pelo cache, com o perfil atual", "Aplica o candidato e mede as mesmas artes de novo", "Aplica só se ajudar; senão restaura o perfil anterior" };
+  int i;
+  pvGrad2(PV_N1R, 0, 160, PV_HEX(38, 50, 62, 1), PV_HEX(14, 18, 21, 1));
+  pvT3(TXT_VOD_20S, i18n("O diagnóstico mede, nesta ordem"), 243, 242, 239, 32, 118, 780, 1);
+  for (i = 0; i < 5; i++) {
+    char n[4];
+    TxtLinha t;
+    snprintf(n, sizeof n, "%d", i + 1);
+    gfx_cor((GfxRect){ 32, 157 + 42.0f * i, 32, 32 }, 0.5f, 1, 1, 1, 0.10f);
+    t = txt_linha(TXT_VOD_16S, n, 243, 242, 239, 255);
+    txt_desenhar(t, 48 - t.w * 0.5f, 173 + 42.0f * i - t.h * 0.5f);
+    pvT3(TXT_VOD_20R, i18n(P[i]), 243, 242, 239, 78, 161 + 42.0f * i, 740, 0.88f);
+  }
+  pvT3(TXT_VOD_16M, i18n("Até 3 títulos, 6 fontes e 12 imagens; até 8 minutos."), 243, 242, 239, 32, 380, 780, 0.66f);
+}
+static void pvN1Sense(void) {
+  pvVert(PV_N1R, PV_HEX(16, 17, 21, 1), PV_HEX(12, 13, 16, 1));
+  gfx_degrade((GfxRect){ 0, 0, PV_W, 180 }, 0, 1, 4, (const float[4]){ 0, 0.35f, 0.62f, 1 },
+              (const unsigned[4]){ PV_HEX(20, 92, 98, 1), PV_HEX(26, 44, 104, 1), PV_HEX(48, 30, 98, 1), PV_HEX(82, 32, 102, 1) });
+  gfx_degrade((GfxRect){ 0, 0, PV_W, 181 }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(16, 17, 21, 0), PV_HEX(16, 17, 21, 1) });
+  pvIcSense(396, 234, 48, 1);
+}
+// A gota do Sense com o degrade da marca: ciano, violeta e rosa.
+static void pvIcSense(float x, float y, float lado, float a) {
+  gfx_icone((GfxRect){ x, y, lado, lado }, "aj_farol", 0.62f, 0.42f, 0.98f, a);
+}
+
+// --- A MINIATURA -------------------------------------------------------------------------
+static void pvPintar(const PvEst *e) {
+  const PgPagina *p = &PG_PAGINA[e->pg > 0 && e->pg < PG_N_PAGINAS ? e->pg : 0];
+  pvE = e;
+  pvOy = e->tipo < PV_N21 && e->H > PV_H21 ? (e->H - PV_H21) * 0.5f : 0;
+  switch (e->tipo) {
+    case PV_FLUXO: pvFluxo(p); break;
+    case PV_LISTA: pvLista(p); break;
+    case PV_FILEIRA: pvFileira(p); break;
+    case PV_FOTO: pvFoto(p); break;
+    case PV_FOTO2: pvFoto2(p); break;
+    case PV_FITA: pvFita(p); break;
+    case PV_LEGENDA: pvLegenda(p); break;
+    case PV_TRES: pvTres(p); break;
+    case PV_CORES: pvCores(p); break;
+    case PV_PLACAR: pvPlacar(p); break;
+    case PV_REMOVER: pvRemover(p); break;
+    case PV_LATERAL: pvLateral(p); break;
+    case PV_PERFIS: pvPerfis(p); break;
+    case PV_VIDRO: pvVidro(p); break;
+    case PV_GRANDE: pvGrande(p); break;
+    case PV_PAGINA: pvPagina(p); break;
+    case PV_NOTAS: pvNotas(p); break;
+    case PV_AVISO: pvAviso(p); break;
+    case PV_TRAVA: pvTrava(p); break;
+    case PV_A_PAUSA: pvN1Player(0); break;
+    case PV_A_LEGENDA: pvN1Player(1); break;
+    case PV_A_ADDONS: pvN1Addons(); break;
+    case PV_A_GUIA: pvN1Guia(); break;
+    case PV_A_FILEIRAS: pvN1Fileiras(0); break;
+    case PV_A_CORES: pvN1Cores(); break;
+    case PV_A_NOTAS: pvN1Notas(); break;
+    case PV_A_CARTAZ: pvN1Cartaz(); break;
+    case PV_A_PERFIS: pvN1Perfis(e->op == -3 ? 2 : -1); break;
+    case PV_A_DIAGNOSTICO: pvN1Diagnostico(); break;
+    case PV_A_SENSE: pvN1Sense(); break;
+    default: pvFundoNoite(0); break;
+  }
+  if ((e->pg == 0 || e->H > PV_H21) && !pvSemSelo)
+    pvN1Selo(i18n(e->tipo == PV_A_DIAGNOSTICO ? "Prévia · como funciona" : "Prévia · como está agora"));
+}
+static unsigned pvMistura(unsigned h, const char *s) {
+  while (s && *s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return (h ^ 255u) * 16777619u;
+}
+static unsigned pvChaveDe(const PvEst *e) {
+  char b[160];
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
+           ajVid(), gfx_ctx_geracao(), (int)(ar * 255), (int)(ag * 255), (int)(ab * 255));
+  return pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
+}
+// Refaz a miniatura se preciso. 1 = a cena tem o que mostrar.
+static int pvPrepararEsc(PvCena *c, const PvEst *e, unsigned chave, float reduz) {
+  float esc = gfx_px_por_unidade() * reduz;
+  int w = (int)ceilf(PV_W * esc), h = (int)ceilf(e->H * esc);
+  if (c->pronta && c->chave == chave && !(c->faltas && c->idade > 0.12f)) return 1;
+  if (!gfx_mini_alvo(&c->mini, w, h)) return 0;
+  { int f0 = ajCenaFaltas;
+    float g0 = gfx_opacidade_grupo;
+    ajCenaFaltas = 0; gfx_opacidade_grupo = 1;
+    c->nLin = c->onda = c->zoom = 0;
+    pvAlvo = c;
+    gfx_mini_comecar(&c->mini, 0, 0, esc);
+    pvPintar(e);
+    gfx_mini_terminar();
+    pvAlvo = NULL;
+    c->oy = pvOy; c->H = e->H;
+    c->faltas = ajCenaFaltas; c->idade = 0; c->chave = chave; c->pronta = 1;
+    ajCenaFaltas = f0; gfx_opacidade_grupo = g0; }
+  return 1;
+}
+static int pvPreparar(PvCena *c, const PvEst *e, unsigned chave) { return pvPrepararEsc(c, e, chave, pvEsc); }
+static float pvSuave(float a, float b, float x) { x = triClamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
+// A cena em (x, y): o retangulo da miniatura e o que se move por cima.
+static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, float a) {
+  int i, red = ajustes_animacoes_reduzidas();
+  float fase = fmodf(pvRelogio, 7.0f) / 7.0f, s = pvEsc;
+  if (!c->pronta || a <= 0.004f) return;
+  gfx_mini_desenhar(&c->mini, (GfxRect){ x, y, PV_W * s, H * s }, raio * s, a);
+  for (i = 0; i < c->nLin; i++) {
+    const PvLinhaViva *l = &c->lin[i];
+    GfxRect r = { x + l->r.x * s, y + (l->r.y + c->oy) * s, l->r.w * s, l->r.h * s };
+    float f = red ? 0 : 2.0f * (fase - 0.08f) * 1.08f, k = red ? 0 : 1 - pvSuave(6.4f / 7, 1, fase);
+    pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], 0.52f * a);
+    if (f > 0.01f && k > 0) { r.w *= fminf(1, f); pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], a * k); }
+  }
+  if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (334 + c->oy) * s, 738 * s, 48 * s }, 0, 19 / 255.0f, 25 / 255.0f, 39 / 255.0f, a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
+  if (c->zoom) {
+    float t = fase * 7, z = (red ? 1 : 0.78f + 0.22f * pvSuave(1, 1.55f, t) * (1 - pvSuave(6.1f, 6.75f, t))) * s;
+    pvImg("blade-runner-2049-poster", (GfxRect){ x + 412 * s - 68 * z, y + (235 + c->oy) * s - 130 * z, 136 * z, 260 * z }, 14 * z, a);
+  }
+}
+static void pvLiberar(void) {
+  int i;
+  for (i = 0; i < 2; i++) { gfx_mini_liberar(&pvCena[i].mini); memset(&pvCena[i], 0, sizeof pvCena[i]); }
+}

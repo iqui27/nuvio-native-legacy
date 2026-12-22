@@ -767,5 +767,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_VAITOCAR, 103, "aj_sliders-horizontal" },
   { AJ_LOG_REDE, 103, "aj_wifi" },
   { AJ_DIAGNOSTICS_QR, 103, "aj_activity" },
+#ifdef NV_ANDROID
   { AJ_BAIXAR_REGISTRO, 103, "aj_sliders-horizontal" },
+#endif
 };

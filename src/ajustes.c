@@ -9296,7 +9296,12 @@ void ajustes_suspender(void){
   ajIptvLimparForm();byokEditorFechar();teclado_esquecer();pfSaida();
 }
 void ajustes_retomar(void){sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
-int ajustes_quer_sair(void) { return sair && screenReveal<.002f; }
+static void pgLiberar(void);   // ajustes_tri_pagina.inc: miniaturas e a base assada
+int ajustes_quer_sair(void) {
+  int v = sair && screenReveal<.002f;
+  if (v) pgLiberar();
+  return v;
+}
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 // Valor das linhas so de leitura. O espaco em disco NAO e um numero inventado:
@@ -13228,6 +13233,7 @@ static void eventoTela(const SDL_Event *e);
 static int ajModalAberto(void);
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (pgTeclaReter(e)) return;   // a tela ainda entra: a tecla espera a lista
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
     if (triSegDesde) {
@@ -14148,6 +14154,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
                                   ajustes_animacoes_reduzidas());
   triAtualizar(dt);
   AJ_ESCALA_FIM();
+  pgEntregar();
 }
 
 // Leva a escolha da linha para linguas.c. "Da conta" (indice 0) manda string
