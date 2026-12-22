@@ -26,6 +26,10 @@ typedef struct {
   const char *titulo;     // o fallback do logo
   const char *meta;       // "Crime · Drama · 2025–2026 · 2 seasons", ja traduzida
   const char *imdb;       // "8.3"; NULL ou "" = sem selo
+  const char *tmdb;       // CINEMA B: "8,4" no selo claro do TMDB (CB-01); com
+                          // ela o selo do IMDb nao entra
+  int servidores;         // bits 0 Plex, 1 Jellyfin, 2 Emby: onde a obra existe
+                          // (marca + nome no fim da meta)
   const char *primario;   // "Continue S2:E2", ja traduzido
   int tem[DET_HERO_N];    // quais acoes existem (o primario sempre)
   const char *etiqueta[DET_HERO_N];  // o que a acao em foco diz, ja traduzido
@@ -39,6 +43,7 @@ typedef struct {
   float foco[DET_HERO_N]; // 0..1, quanto cada acao esta em foco (anima)
   int focoEtiqueta;       // DET_HERO_* cuja etiqueta aparece; -1 = nenhuma
   int maisOculto;         // a ilha More nasceu do circular: ele nao se desenha
+  int filme;              // CINEMA B: o primario do filme (CF-01) tem outra folga
   int vitrine;            // CINEMA B (CB-01 OtT0u): a coluna da srj7l a 26 px,
                           // logo 640x106 em y 478, trilho 760x8, sinopse de 3
                           // linhas no fim. 0 = a coluna de base da srj7l.
@@ -51,10 +56,15 @@ typedef struct {
 // A arte em "cover" na tela inteira, sem a vinheta legada (veu 0): os veus da
 // prancha vem de dethero_veus.
 void dethero_fundo(GLuint tex, float aspecto, float a);
+// A mesma arte em `r`, maior que a tela (o zoom das pranchas).
+void dethero_fundo_em(GfxRect r, GLuint tex, float aspecto, float a);
 // Os dois veus da prancha: lateral (da esquerda, $flow00-hero-scrim-95 em 0,
 // -65 em 38%, aberto em 72%) e de base (aberto em 50%, -90 em 86%,
 // $bg-neutral em 100%).
 void dethero_veus(float a);
+// Os mesmos veus dentro de uma janela arredondada sobre o hero (cartao do
+// carrossel, CB-23): `ox` e quanto a arte da janela esta deslocada da tela.
+void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a);
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).

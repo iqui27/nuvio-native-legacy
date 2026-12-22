@@ -105,13 +105,22 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 #define DHV_SIN_W     760.0f
 #define DHV_SIN_LEAD  30.0f
 #define DHV_SIN_LINHAS 3
-#define DHV_PRIM_PAD  43.0f
+// O primario: serie (CB-01) 330 com icone 26, vao 10 e 59 de cada lado, 22/700;
+// filme (CF-01) 236 com icone 28, vao 12, 43 a esquerda e 48 a direita, 22/600.
+#define DHV_PRIM_PAD   59.0f
+#define DHV_PRIM_VAO   10.0f
+#define DHV_PRIMF_PAD  43.0f
+#define DHV_PRIMF_DIR  48.0f
+#define DHV_PRIMF_VAO  12.0f
+#define DHV_PRIMF_ICONE 28.0f
+// Onde a obra existe (servidores): marca de 26 e o nome, no fim da meta.
+#define DHV_SRV_ICONE 26.0f
 #define DHV_ETIQ_GAP  20.0f   // do ultimo circular ate a pilula do nome (CB-19)
 #define DHV_ETIQ_DY   8.0f    // pilula de 47 em y 675
 #define DHV_ETIQ_H    47.0f
 #define DHV_ETIQ_PAD  18.0f
 #define DHV_PISO      (DHV_SIN_Y + DHV_SIN_LEAD * (float)DHV_SIN_LINHAS)
-static int vitrineAtiva = 0;
+static int vitrineAtiva = 0, vitrineFilme = 0;
 static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
 // Cinema B sem a linha do episodio (nada em andamento): a coluna continua
 // ancorada na base. Logo, meta e acoes descem o que a linha e o trilho
@@ -171,10 +180,13 @@ static float textoEm(TxtEstilo est, const char *s, unsigned cor, float x, float 
 // ---------------------------------------------------------------- fundo e veus
 
 void dethero_fundo(GLuint tex, float aspecto, float a) {
-  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  dethero_fundo_em((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, tex, aspecto, a);
+}
+// A mesma arte num retangulo maior que a tela (o zoom das pranchas).
+void dethero_fundo_em(GfxRect r, GLuint tex, float aspecto, float a) {
   if (!tex || a <= 0.002f) return;
   gfx_tex_aspect_atual = aspecto;
-  gfx_rect(tela, tex, GFX_DETALHE, 0.0f, 0, 1, 0.0f, 0, 0, 0, a);
+  gfx_rect(r, tex, GFX_DETALHE, 0.0f, 0, 1, 0.0f, 0, 0, 0, a);
   gfx_tex_aspect_atual = 0.0f;
 }
 
@@ -204,6 +216,25 @@ void dethero_veus(float a) {
            NV_C_BG_NEUTRAL, sobre(b100, b90), b90, a);
 }
 
+static unsigned scrim(float alfa) {
+  return (NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (unsigned)(anim_clamp(alfa, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a) {
+  const float l95 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95), l65 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
+  const float b90 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
+  const float px[3] = { 0.0f, DH_VEU_LADO_MEIO, DH_VEU_LADO_FIM };
+  const float py[3] = { DH_VEU_BASE_INI, DH_VEU_BASE_MEIO, 1.0f };
+  const unsigned cx[3] = { scrim(sobre(l95, l65) * a), scrim(l65 * a), scrim(0.0f) };
+  const unsigned cy[3] = { scrim(0.0f), scrim(b90 * a), scrim(a) };
+  float p[3];
+  int i;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f) return;
+  for (i = 0; i < 3; i++) p[i] = (px[i] * NV_TELA_W + ox - r.x) / r.w;
+  gfx_degrade(r, raioPx, 1, 3, p, cx);
+  for (i = 0; i < 3; i++) p[i] = (py[i] * NV_TELA_H - r.y) / r.h;
+  gfx_degrade(r, raioPx, 0, 3, p, cy);
+}
+
 // ---------------------------------------------------------------- botoes
 
 static const char *iconeAcao(int acao, int salvo) {
@@ -220,9 +251,13 @@ static const char *iconeAcao(int acao, int salvo) {
 }
 
 static float larguraPrimario(const char *rot) {
+  if (vitrineAtiva && vitrineFilme) {
+    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_22B, rot) : 0.0f;
+    return DHV_PRIMF_PAD + DHV_PRIMF_ICONE + DHV_PRIMF_VAO + tw + DHV_PRIMF_DIR;
+  }
   if (vitrineAtiva) {
     float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_22X, rot) : 0.0f;
-    return 2.0f * DHV_PRIM_PAD + DH_ICONE_CIRC + 10.0f + tw;
+    return 2.0f * DHV_PRIM_PAD + DH_ICONE_CIRC + DHV_PRIM_VAO + tw;
   }
   float tw = rot && rot[0] ? (float)txt_largura(DH_TXT(LABEL), rot) : 0.0f;
   return 2.0f * (float)NV_SP_FLOW00_INSET + DH_ICONE_PRIM + (float)NV_SP_BUTTONS + tw;
@@ -256,13 +291,16 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
   fundoFoco(r, r.h * 0.5f, k, a);
   if (acao == DET_HERO_CONTINUAR && vitrineAtiva) {
     // CB-01/CB-19: no foco o texto e $accent-ink sobre $accent-title; em
-    // repouso, vidro $glass-chip com $glass-fg-88. Icone 26 a 43 da borda.
+    // repouso, vidro $glass-chip com $glass-fg-88. O conteudo fica no centro
+    // da pilula tambem quando ela cresce no foco.
     unsigned cor = k >= 0.5f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_88;
-    float x = r.x + DHV_PRIM_PAD;
-    gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_CIRC) * 0.5f, DH_ICONE_CIRC, DH_ICONE_CIRC },
+    TxtEstilo est = vitrineFilme ? TXT_CB_22B : TXT_CB_22X;
+    float ic = vitrineFilme ? DHV_PRIMF_ICONE : DH_ICONE_CIRC;
+    float x = r.x + (vitrineFilme ? DHV_PRIMF_PAD : DHV_PRIM_PAD) + (r.w - larguraPrimario(rotulo)) * 0.5f;
+    gfx_icone((GfxRect){ x, r.y + (r.h - ic) * 0.5f, ic, ic },
               iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
-    x += DH_ICONE_CIRC + 10.0f;
-    textoEm(TXT_CB_22X, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
+    x += ic + (vitrineFilme ? DHV_PRIMF_VAO : DHV_PRIM_VAO);
+    textoEm(est, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
   }
   if (acao == DET_HERO_CONTINUAR) {
@@ -284,6 +322,7 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
   float x;
   int i;
   vitrineAtiva = d->vitrine != 0;
+  vitrineFilme = d->filme != 0;
   x = colX();
   memset(out, 0, sizeof *out);
   for (i = 0; i < DET_HERO_N; i++) {
@@ -390,7 +429,18 @@ static void metaLinha(const DetHeroDados *d, float a) {
   float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
   x += textoEm(vitrineAtiva ? TXT_CB_22M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
                logoW() * 2.0f, a);
-  if (d->imdb && d->imdb[0]) {
+  if (vitrineAtiva && d->tmdb && d->tmdb[0]) {
+    // CB-01 (OtT0u): "TMDB" 22/600 em placa clara de 31 (raio 8), nota 22/600.
+    GfxRect selo;
+    if (d->meta && d->meta[0]) x += (float)NV_SP_ITEMS;
+    selo.w = (float)txt_largura(TXT_CB_22B, "TMDB") + 2.0f * (float)NV_SP_IN_BADGE;
+    selo.h = caixa;
+    selo.x = x; selo.y = my;
+    corRet(selo, (float)NV_R_BADGE, NV_C_GLASS_FG_88, a);
+    textoEm(TXT_CB_22B, "TMDB", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, my, caixa, selo.w, a);
+    x += selo.w + (float)NV_SP_IN_BADGE;
+    x += textoEm(TXT_CB_22B, d->tmdb, NV_C_GLASS_FG, x, my, caixa, logoW(), a);
+  } else if (d->imdb && d->imdb[0]) {
     TxtEstilo est = DH_TXT(CAPTION_STRONG);
     float cs = DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE);
     GfxRect selo;
@@ -402,9 +452,23 @@ static void metaLinha(const DetHeroDados *d, float a) {
     corRet(selo, (float)NV_R_BADGE, NV_C_STATUS_YELLOW, a);
     textoEm(est, "IMDb", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, selo.y, selo.h, selo.w, a);
     x += selo.w + (float)NV_SP_IN_BADGE;
-    textoEm(vitrineAtiva ? TXT_CB_22B : est, d->imdb, vitrineAtiva ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
-            x, my, caixa, logoW(), a);
+    x += textoEm(vitrineAtiva ? TXT_CB_22B : est, d->imdb, vitrineAtiva ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+                 x, my, caixa, logoW(), a);
   }
+  // OS SERVIDORES QUE TEM A OBRA (Plex, Jellyfin, Emby), que o hero antigo
+  // mostrava em capsulas: marca e nome no fim da meta. A escolha das fontes de
+  // cada um fica no "..." (detmais.h, DMAIS_PLEX..DMAIS_EMBY).
+  { static const char *const NOME[] = { "Plex", "Jellyfin", "Emby" };
+    static const char *const MARCA[] = { "../marcas/plex", "../marcas/jellyfin", "../marcas/emby" };
+    TxtEstilo est = vitrineAtiva ? TXT_CB_22B : DH_TXT(BODY_L);
+    int p;
+    for (p = 0; p < 3; p++) if (d->servidores & (1 << p)) {
+      if (x > colX()) x += (float)NV_SP_ITEMS;
+      gfx_icone((GfxRect){ x, my + (caixa - DHV_SRV_ICONE) * 0.5f, DHV_SRV_ICONE, DHV_SRV_ICONE },
+                MARCA[p], GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG) * a);
+      x += DHV_SRV_ICONE + (float)NV_SP_IN_BADGE;
+      x += textoEm(est, NOME[p], NV_C_GLASS_FG_88, x, my, caixa, logoW(), a);
+    } }
 }
 
 static void etiqueta(const char *s, float x, float a) {
