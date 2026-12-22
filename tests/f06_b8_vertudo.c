@@ -526,6 +526,8 @@ float tex_aspecto(const char *caminho) {
   return 2.0f / 3.0f;
 }
 int tex_marca_escura(const char *caminho) { (void)caminho; return 0; }
+int tex_logo_tom_unico(const char *caminho) { (void)caminho; return 1; }
+int tex_luminancia(const char *caminho) { (void)caminho; return 0; }
 GLuint tex_obter_hero(const char *caminho) { return tex_id_por_url(caminho); }
 GLuint tex_obter_larg(const char *caminho, float largLayout) {
   (void)largLayout;
@@ -553,6 +555,7 @@ static TxtLinha txt_medir(const char *s, float maxW) {
   return l;
 }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_HERO_META; }
+int txt_largura(TxtEstilo estilo, const char *s) { (void)estilo; return (int)txt_medir(s, 0.0f).w; }
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
   (void)estilo; (void)r; (void)g; (void)b; (void)a;
   spy_texto_registrar(s);
