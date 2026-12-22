@@ -12284,6 +12284,8 @@ int detail_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = 0; pe
 // detail_pediu_reproduzir do app.c, com a pagina ja aberta por baixo.
 // Preserve an already-queued Detail user Play over router requests.
 void detail_pedir_reproduzir(void) { if (aberto && !saindo && !pedReproduzir) { pedReproduzir = 1; pedReproduzirExterno = 1; } }
+// "Do inicio" pedido de fora (O3-01): o quadro seguinte consome em app.c.
+void detail_pedir_do_inicio(void) { if (aberto && !saindo) pedDoInicio = 1; }
 int detail_pedido_usuario_pendente(void) { return aberto && !saindo && ((pedReproduzir && !pedReproduzirExterno) || pedDoInicio); }
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 

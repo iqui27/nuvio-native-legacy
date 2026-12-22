@@ -12,14 +12,18 @@
 //   NUVIO_SHOT_MOTION=1 grava os quadros da troca de cena.
 //   NUVIO_SHOT_RECTS=1 imprime os retangulos dos alvos (para recortar os cartazes
 //   e retratos das proprias pranchas).
+#include "agenda.h"
 #include "ajustes.h"
+#include "catalogo.h"
 #include "dados.h"
 #include "idioma.h"
 #include "ilha.h"
 #include "perfis.h"
+#include "redesaude.h"
 #include "senseacao.h"
 #include "sensesaude.h"
 #include "senseui.h"
+#include "video.h"
 #include "fluxo00_shot_common.h"
 #include <sys/stat.h>
 #include <time.h>
@@ -47,7 +51,7 @@ static struct {
   int sofa, sofaN, sofaSel, sofaBloq;        /* mascara de marcados; indice impedido */
   int tv, tvPag, tvAplicado;
   int mix, mixFixado;
-  int pag, pagTot, janela, saude, avatares;
+  int pag, pagTot, janela, saude, avatares, real;
   int ilha; const char *ilhaTxt;             /* estado da pilula do relogio (I1/I2) */
 } E;
 static char ARTE[400];
@@ -112,7 +116,19 @@ int __wrap_senseacao_mix_tipo(void) { return 0; }
 int __wrap_senseacao_mix_fixado(void) { return E.mixFixado; }
 int __wrap_senseacao_pagina_atual(void) { return E.pag; }
 int __wrap_senseacao_pagina_total(void) { return E.pagTot; }
-int __wrap_senseacao_janela_segundos(void) { return E.janela * 60; }
+int __real_senseacao_janela_segundos(void);
+int __wrap_senseacao_janela_segundos(void) { return E.real ? __real_senseacao_janela_segundos() : E.janela * 60; }
+/* o player das cenas pelo caminho real (R-*): so o que o motor le dele */
+static struct { int aberto, tocando, falhou; unsigned buf; VideoStats vs; int mbps; unsigned lat; } PL;
+int __wrap_player_aberto(void) { return PL.aberto; }
+int __wrap_video_tocando(void) { return PL.tocando; }
+int __wrap_video_falhou(void) { return PL.falhou; }
+unsigned __wrap_video_bufferando_ms(void) { return PL.buf; }
+void __wrap_video_estatisticas(VideoStats *v) { if (PL.aberto) *v = PL.vs; else video_stats_vazio(v); }
+int __wrap_rede_hosts_ler(RedeHost *h, int max) { if (!PL.lat || max < 1) return 0; memset(h, 0, sizeof *h); h->tipicoMs = PL.lat; return 1; }
+void __wrap_stream_farol_fatos(int *a, int *b, int *c, int *d, int *e, int *f, int *g, int *h, int *i, int *j, int *k, int *v) {
+  *a = *b = *c = *d = *e = *f = *g = *h = *i = *j = *k = 0; *v = PL.mbps;
+}
 unsigned __wrap_sensesaude_prazo_ref_ms(void) { return 1000u; }
 GLuint __wrap_avatar_store_textura(int indice) {
   char p[500];
@@ -217,6 +233,85 @@ static void foto(const char *nome, const char *frase, const char *hora, int foco
     }
   salvar(nome);
 }
+// ---- PELO CAMINHO REAL (R-*): a frase entra em senseacao_pedir, como a voz, o
+//      teclado e os chips, e o motor monta a cena com o catalogo, a hora e o
+//      player. Nada de resposta pronta.
+static time_t HORA;
+static long long horaReal(void) { return (long long)HORA; }
+static void obraCat(CatItem *c, const char *id, const char *tipo, const char *nome, const char *arte, int k, const char *meta, const char *gen, int nota) {
+  memset(c, 0, sizeof *c);
+  snprintf(c->imdb, sizeof c->imdb, "%s", id); snprintf(c->tipo, sizeof c->tipo, "%s", tipo);
+  snprintf(c->titulo, sizeof c->titulo, "%s", nome); snprintf(c->meta, sizeof c->meta, "%s", meta);
+  snprintf(c->genero, sizeof c->genero, "%s", gen); c->nota = nota;
+  snprintf(c->poster, sizeof c->poster, "%s/%s-%d.png", ARTE, arte, k);
+}
+static void catalogoReal(void) {
+  static CatItem c[10];
+  static CatFileira f[1];
+  struct tm lt;
+  obraCat(&c[0], "tt9100001", "series", "Ruptura", "WKvNe", 0, "2022", "Drama", 87);
+  c[0].progresso = 55; c[0].temporada = 2; c[0].episodio = 4; c[0].restanteMin = 22;
+  { time_t o = HORA - 86400; localtime_r(&o, &lt); lt.tm_hour = 23; lt.tm_min = 10; c[0].retomadoMs = (long long)mktime(&lt) * 1000; }
+  snprintf(c[0].sinopse, sizeof c[0].sinopse, "Funcionários de uma empresa esquecem a vida pessoal no trabalho e o trabalho em casa. Quando um colega some, Mark começa a juntar as duas metades.");
+  obraCat(&c[1], "tt9100002", "movie", "Duna: Parte Dois", "tNHPB", 0, "2024 · 166 min", "Ficção científica", 82);
+  snprintf(c[1].provNome, sizeof c[1].provNome, "Max");
+  obraCat(&c[2], "tt9100003", "movie", "Oppenheimer", "z0ztCB", 0, "2023 · 180 min", "Drama", 81);
+  obraCat(&c[3], "tt9100004", "movie", "A Chegada", "UWCYc", 0, "2016 · 116 min", "Ficção científica", 76);
+  snprintf(c[3].provNome, sizeof c[3].provNome, "Prime Video"); snprintf(c[3].direcao, sizeof c[3].direcao, "Denis Villeneuve");
+  obraCat(&c[4], "tt9100005", "movie", "Vidas Passadas", "UWCYc", 1, "2023 · 106 min", "Romance", 78);
+  snprintf(c[4].provNome, sizeof c[4].provNome, "Netflix"); snprintf(c[4].direcao, sizeof c[4].direcao, "Celine Song");
+  obraCat(&c[5], "tt9100006", "movie", "Fale Comigo", "HIAFt", 0, "2023 · 95 min", "Terror", 71);
+  obraCat(&c[6], "tt9100007", "movie", "Cães de Aluguel", "HIAFt", 1, "1992 · 99 min", "Crime", 81);
+  memset(&f[0], 0, sizeof f[0]); f[0].ini = 0; f[0].n = 7;
+  snprintf(f[0].titulo, sizeof f[0].titulo, "Catálogo");
+  cat_definir_tudo(c, 7, f, 1);
+}
+static void fotoReal(const char *nome, const char *frase, const char *hora, int teclasDir) {
+  if (!quer(nome)) return;
+  nova(0); E.real = 1; E.pagTot = 0;
+  senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+  senseui_shot_limpar_frase(); senseui_shot_hora(hora); senseui_shot_inicial("M");
+  senseui_abrir_frase(frase);
+  passo(60);
+  while (teclasDir-- > 0) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; senseui_evento(&e); passo(5); }
+  passo(80);
+  salvar(nome);
+}
+static void tocar(int seg, unsigned buf, int pct) { PL.buf = buf; PL.vs.bufferPct = pct; passo(seg * 50); }
+static void cenasReais(void) {
+  struct tm lt;
+  time_t t = time(NULL);
+  localtime_r(&t, &lt); lt.tm_hour = 21; lt.tm_min = 40; lt.tm_sec = 0; HORA = mktime(&lt);
+  senseacao_teste_relogio(horaReal);
+  catalogoReal();
+  agenda_registrar("tt9100003", "Oppenheimer", "", "", 0, 0, "", "2099-12-12", "");
+  memset(&PL, 0, sizeof PL); video_stats_vazio(&PL.vs);
+  fotoReal("R-O2-01", "me fala sobre Ruptura", "20:14", 0);
+  fotoReal("R-O2-04", "comparar A Chegada e Vidas Passadas", "20:14", 0);
+  fotoReal("R-O2-05", "comparar A Chegada, Vidas Passadas e Oppenheimer", "20:14", 1);
+  fotoReal("R-O3-01", "continuar Ruptura", "20:14", 0);
+  fotoReal("R-O3-02", "abrir Duna Parte Dois", "20:14", 0);
+  fotoReal("R-O3-03", "abrir Oppenheimer", "20:14", 0);
+  fotoReal("R-O6-05", "O que dá tempo de ver até 23h30?", "21:40", 0);
+  fotoReal("R-O6-06", "O que dá tempo de ver até 22h?", "21:40", 0);
+  fotoReal("R-O7-06", "Por que o vídeo está travando?", "20:14", 0);
+  /* a fonte respondeu em 0,4 s e o video falhou antes do 1o quadro */
+  PL.aberto = 1; PL.mbps = 38; PL.lat = 42; PL.vs.primeiroByteMs = 420;
+  passo(150); PL.falhou = 1; passo(60);
+  fotoReal("R-O7-04", "Por que o vídeo não abre?", "20:14", 0);
+  /* Samsung: so a porcentagem; tres pausas em 30 s */
+  memset(&PL, 0, sizeof PL); video_stats_vazio(&PL.vs); passo(10); PL.aberto = PL.tocando = 1;
+  tocar(4, 0, 96); tocar(3, 0, 70); tocar(1, 300, 2); tocar(3, 0, 65); tocar(4, 0, 95); tocar(1, 300, 2);
+  tocar(3, 0, 66); tocar(4, 0, 94); tocar(1, 300, 2); tocar(3, 0, 32); tocar(3, 0, 36);
+  if (quer("R-O7-05")) {   /* a pergunta chega com o historico ja medido */
+    nova(0); E.real = 1; E.pagTot = 0;
+    senseui_shot_limpar_frase(); senseui_shot_hora("20:14"); senseui_shot_inicial("M");
+    senseui_abrir_frase("Por que o vídeo está travando?"); passo(140); salvar("R-O7-05");
+  }
+  memset(&PL, 0, sizeof PL); video_stats_vazio(&PL.vs); passo(60);
+  senseacao_teste_relogio(NULL); senseui_fechar(); passo(80);
+}
+
 // A pilula do relogio com o Sense (I1/I2), sobre o mesmo fundo neutro.
 static void quadroIlha(int fundo) {
   quadro();
@@ -249,6 +344,7 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   perfis_teste_definir(NOMES, NULL, 8, 1);
 
+  if (!FILTRO || strstr(FILTRO, "R-")) cenasReais();
   // ---- O2
   nova(1); B->tipo = SENSE_B_TEXTO; FALA("Yes, if you like slow-burn mystery"); CAB("Yes, if you like slow-burn mystery");
   CORPO("In Severance, office workers forget their personal lives at work. You liked the deliberate pace of Arrival and Past Lives. Expect a similar rhythm across nine 50-minute episodes.");

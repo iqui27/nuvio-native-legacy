@@ -1362,9 +1362,71 @@ static void testarFalhaSemSucesso(void) {
   assert(falhas == 1);
 }
 
+/* O3-01/02, O2-04 e O7-04 pelo caminho da pessoa: a frase, o foco inicial e OK. */
+static int g_playerAberto, g_salvou;
+int player_aberto(void) { return g_playerAberto; }
+int ilhasalvar_perguntar(const CatItem *ci, int entrar) { (void)ci; (void)entrar; return 0; }
+void ilhasalvar_executar(const CatItem *ci, int entrar) { (void)ci; if (entrar) g_salvou++; }
+static void apertar(SDL_Keycode k) { SDL_Event e = tecla(k); senseui_evento(&e); frameSenseUi(0.05f); }
+static void testarObraEDiagnostico(void) {
+  char imdb[64] = "", telaP[64] = "";
+  int cat = -1, t = 0, e = 0, comp[3];
+  CatItem *c = &g_cat[12];
+  c->progresso = 55; c->temporada = 2; c->episodio = 4; c->restanteMin = 22;
+  senseui_abrir_frase("Continuar Série Incrível 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && !strcmp(imdb, c->imdb));
+  assert(senseui_pediu_tocar() == PED_RETOMAR && senseui_pediu_tocar() == 0);
+  senseui_abrir_frase("Continuar Série Incrível 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && senseui_pediu_tocar() == PED_INICIO);
+
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  assert(!senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) && !senseui_pediu_tela(telaP, sizeof telaP));
+  apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && !strcmp(imdb, g_cat[0].imdb));
+  assert(senseui_pediu_tocar() == PED_ABRIR);
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(g_salvou == 1 && !senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e));
+
+  senseui_abrir_frase("Comparar Comédia Clássica 1 e Comédia Clássica 2");
+  frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Abrir no Comparar");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_comparar(comp, 3) == 2 && comp[0] != comp[1]); }
+
+  /* sem player: so consulta, os tres cartoes recebem foco e nada navega */
+  senseui_abrir_frase("Por que o vídeo está travando?");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(!senseui_pediu_tela(telaP, sizeof telaP) && senseui_aberto());
+  /* com o player aberto e sem o 1o quadro: "Ver outras fontes" abre a lista dele */
+  g_playerAberto = 1;
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Ver outras fontes");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "fontes")); }
+  g_playerAberto = 0;
+  senseui_fechar();
+  senseacao_limpar();
+  c->progresso = c->temporada = c->episodio = c->restanteMin = 0;
+  printf("  obra, comparar e diagnostico pelo controle: ok\n");
+}
+
 int main(void) {
   popularAmbiente();
   testarSenseUiFluxos();
+  popularAmbiente();
+  testarObraEDiagnostico();
   popularAmbiente();
   testarFalhaSemSucesso();
   popularAmbiente();
