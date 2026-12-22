@@ -34,6 +34,7 @@ static int pgPnTipo(void) {
   if (triUtil == TRI_U_DIAG && (triLinha == 0 || triLinha >= 3)) return PN_HIST;   // Objetivo e o historico
   return PN_NADA;
 }
+static int pgPnTipoNada(void) { return pgPnTipo() == PN_NADA; }
 // A linha da lista fica em negrito, sem placa, quando o foco esta nas acoes.
 static int pgPnFocado(void) { int t = pgPnTipo(); return t && (t != PN_HIST || pgHistFoco >= 0); }
 static int pgAcoesNoInsp(void) { int t = pgPnTipo(); return (t == PN_DEB || t == PN_BYOK || t == PN_SRV) && !teclado_aberto() && !ajVinculoAtivo(); }
@@ -98,7 +99,7 @@ static void pgPnDebrid(PgPainel *q) {
     pgPnFato(q, i18n("Agora"), f);
   } else pgPnFato(q, i18n("Agora"), i18n("Não configurado"));
   pgPnFato(q, i18n("Padrão"), i18n("Não configurado"));
-  pgPnFato(q, i18n("Vale para"), pgEscopo(uxEscopo(debFolhaOp)));
+  pgPnFato(q, i18n("Vale para"), pgEscopo("Todos os perfis desta TV"));
 }
 static void pgPnServico(PgPainel *q) {
   int op = triSheetOp;
@@ -135,7 +136,7 @@ static void pgPnByok(PgPainel *q) {
   pgPnFato(q, i18n("Agora"), f);
   snprintf(f, sizeof f, "%s · %s", pgTexto("Sem chave", "Não configurado"), i18n(FT_SENSE_BYOK_SERVIDOR));
   pgPnFato(q, i18n("Padrão"), f);
-  pgPnFato(q, i18n("Vale para"), pgEscopo(uxEscopo(AJ_SENSE_BYOK_CHAVE)));
+  pgPnFato(q, i18n("Vale para"), pgEscopo("Todos os perfis desta TV"));
 }
 static void pgPnVinculo(PgPainel *q) {
   int t = pgVinc == AJ_TRAKT;
@@ -151,7 +152,7 @@ static void pgPnVinculo(PgPainel *q) {
   pgPnFato(q, i18n("Agora"), i18n("Conectado"));
   pgPnFato(q, i18n("Padrão"), i18n("Não conectado"));
   if (desc_ultimo_ok()) { pgHora(desc_ultimo_ok(), h, sizeof h); pgPnFato(q, i18n("Sincronizado"), h); }
-  pgPnFato(q, i18n("Vale para"), pgEscopo(uxEscopo(pgVinc)));
+  pgPnFato(q, i18n("Vale para"), pgEscopo("Só este perfil, nesta TV"));
 }
 static void pgPnMontar(void) {
   int t = pgPnTipo();

@@ -247,6 +247,14 @@ static void ordem(char *l) {
     ajSenseMarca[op].ativo = m > 0; ajSenseMarca[op].antes = valor[op]; valor[op] = v; ajSenseMarca[op].depois = m == 1 ? v : v + 1; ajSenseMarca[op].quando = time(NULL);
     telaMontada = 0; montarTela(); pgSujo = 1;
   }
+  else if (!strcmp(cmd, "smb")) {   // smb ok|falha: servidor sintetico e o resultado do teste
+    a = strtok(NULL, " ");
+    ajDvrSmbDefinirCampo(0, "192.168.1.20"); ajDvrSmbDefinirCampo(1, "gravacoes"); ajDvrSmbDefinirCampo(2, "nuvio");
+    valor[AJ_DVR_SMB_ATIVO] = 0;
+    dvrSmbTesteOk = a && !strcmp(a, "ok");
+    snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", dvrSmbTesteOk ? "Servidor SMB acessível em 192.168.1.20/gravacoes" : i18n("Falha ao testar conexão SMB"));
+    telaMontada = 0; montarTela();
+  }
   else if (!strcmp(cmd, "byok")) {
     sensebyok_definir_provedor(SENSE_BYOK_GEMINI); valor[AJ_SENSE_BYOK_PROVEDOR] = SENSE_BYOK_GEMINI;
     if (atoi(strtok(NULL, " "))) sensebyok_definir_chave(SENSE_BYOK_GEMINI, "AIzaTESTE0000000000000000000000000003fQ");
@@ -256,7 +264,7 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }
   else if (!strcmp(cmd, "lista")) {   // inventario: item, opcao, chave, rotulo
-    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC) printf("OP %d %d %s | %s | vis %d\n", i, TELA[i].op, CHAVE[TELA[i].op] ? CHAVE[TELA[i].op] : "-", rotuloOpcao(TELA[i].op), visivel(i));
+    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC) printf("OP %d %d %s | %s | vis %d%s\n", i, TELA[i].op, CHAVE[TELA[i].op] ? CHAVE[TELA[i].op] : "-", rotuloOpcao(TELA[i].op), visivel(i), !strncmp(ajudaOpcao(TELA[i].op), "Use as setas", 12) ? " GEN" : "");
       else printf("IT %d t%d %s vis %d\n", i, TELA[i].tipo, TELA[i].titulo ? TELA[i].titulo : "", visivel(i));
   }
   else if (!strcmp(cmd, "prancha")) {   // prancha 2.1 NNN: vai ate a opcao em foco nela

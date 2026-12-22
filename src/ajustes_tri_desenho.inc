@@ -60,7 +60,7 @@ static int triBladeLayout(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 0;
 #endif
-  if (ajRetrato() || ajustes_layout_lista() || ajTelaCheia()) return 0;
+  if (ajRetrato() || !ajLayoutSelecionavel() || ajTelaCheia()) return 0;   // "Lista" na TV: a mesma tela, ilha larga (pgLista)
   float physAvail = (NV_LAYOUT_REAL_W - 48.0f) - triPalcoX0Phys();
   return physAvail >= 1435.0f * ajEscalaBase();
 }
@@ -83,6 +83,7 @@ static int triTemInsp(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 1;
 #endif
+  if (triBladeLayout()) return 1;
   if (ajustes_layout_lista() || ajRetrato()) return 0;
   return triBladeLayout() || triXFim() - triX0() - TRI_SEC_W - TRI_VAO - TRI_INSP_W - TRI_VAO >= 560.0f;
 }
@@ -1164,8 +1165,9 @@ static void triRodape(void) {
   }
 }
 static void triDesenhar(void) {
-  int modal = ajModalAberto() && !pgAcoesNoInsp();   // as acoes no inspetor nao escurecem a tela
-  float fundoOp = ajModalFundoOpacidade(modal);
+  int noInsp = pgAcoesNoInsp();   // as acoes no inspetor nao escurecem a tela
+  int modal = ajModalAberto() && !noInsp;
+  float fundoOp = noInsp ? 1.0f : ajModalFundoOpacidade(modal);
   float g0;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI

@@ -42,6 +42,7 @@ static PvCena pvCena[2];
 static PvCena *pvAlvo;      // a cena em pintura
 static const PvEst *pvE;    // e o estado dela
 static float pvOy;          // deslocamento vertical do conteudo (460 usa a arte de 408 no meio)
+static int pvCurto(void) { return pvE->H < PV_H21; }
 static float pvRelogio;     // o relogio do laco de 7 s
 static float pvEsc = 1;     // escala com que pvMostrar desenha a cena
 static GfxMini pvGota;      // a marca do Sense de 26, para a lista
@@ -238,6 +239,7 @@ static void pvLinha3(GfxRect r, int cr, int cg, int cb) {
   if (pvSemSelo) { pvCor3((GfxRect){ r.x, r.y + pvOy, r.w, r.h }, r.h * 0.5f, cr, cg, cb, 1); return; }   // vitrine: parada
   if (!pvAlvo || pvAlvo->nLin >= PV_VIVO_MAX) return;
   l = &pvAlvo->lin[pvAlvo->nLin++];
+  if (pvCurto() && r.y + pvOy > pvE->H - 14) r.y = pvE->H - 14 - pvOy;   // a linha do rodape fica dentro
   l->r = r; l->cor[0] = (unsigned char)cr; l->cor[1] = (unsigned char)cg; l->cor[2] = (unsigned char)cb;
 }
 #define pvLinha(r, c) pvLinha3((r), c)
@@ -246,6 +248,7 @@ static void pvPilula(GfxRect r, const char *s, TxtEstilo e, int clara) {
   int cc[3] = { 245, 247, 251 }, ce[3] = { 14, 19, 33 };
   pvTexto(s, b, sizeof b);
   if (!b[0]) return;
+  if (pvCurto() && r.y < 20) r.y = 20;   // na previa curta a etiqueta do alto fica inteira
   if (clara) pvCor3(r, r.h * 0.5f, cc[0], cc[1], cc[2], 1); else pvCor3(r, r.h * 0.5f, ce[0], ce[1], ce[2], 0.90f);
   { TxtLinha t = clara ? txt_linha_corta(e, b, PC_ESCURO, 255, r.w - 24) : txt_linha_corta(e, b, PC_TX, 255, r.w - 24);
     txt_desenhar(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f); }
@@ -261,6 +264,7 @@ static void pvFundoNoite(unsigned marca) {
 // da linha do titulo. Interruptor desligado escreve em cinza.
 static void pvValorTitulo(float y, float xd) {
   char b[260];
+  if (pvCurto() && y < 18) y = 18;
   if (!pvE->fora || pvE->liga < 0 ? !pvE->fora : 0) return;
   if (pvE->liga >= 0) snprintf(b, sizeof b, "%s", pvE->rot);
   else snprintf(b, sizeof b, "%s", pvE->val[0] ? pvE->val : pvE->rot);
@@ -273,6 +277,7 @@ static void pvFluxo(const PgPagina *p) {
   static const unsigned char ONDA[53] = { 8,11,18,21,14,16,31,37,28,9,30,41,36,18,19,31,30,20,8,15,13,8,10,12,21,27,22,9,28,40,36,18,21,38,39,25,10,24,27,20,11,10,9,13,14,9,22,32,30,16,22,38,22 };
   char ic[2][40] = { "", "" }, b[240];
   const char *sep = strchr(p->arte, '|');
+  float ap = pvCurto() ? 20 : 0;
   int off = pvE->liga == 0 && !pvE->fora && p->op != AJ_AJUSTES_DO_PRINCIPAL, i;   // esta desligada = preferencias proprias
   snprintf(ic[0], sizeof ic[0], "%.*s", sep ? (int)(sep - p->arte) : 40, p->arte);
   if (sep) snprintf(ic[1], sizeof ic[1], "%s", sep + 1);
@@ -285,19 +290,19 @@ static void pvFluxo(const PgPagina *p) {
   }
   pvLinha(((GfxRect){ 280, 116, 268, 5 }), PC_MENTA);
   pvIcone("chevron-right", 535, 101 + pvOy, 34, PC_MENTA, off ? 0.45f : 1);
-  pvC(TXT_VOD_28B, pvTexto(p->t[0], b, sizeof b), PC_TX, 200, 209 + pvOy, 392, 1);
-  pvC(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 200, 268 + pvOy, 392, 1);
+  pvC(TXT_VOD_28B, pvTexto(p->t[0], b, sizeof b), PC_TX, 200, 209 - ap * 0.5f + pvOy, 392, 1);
+  pvC(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 200, 268 - ap + pvOy, 392, 1);
   if (pvE->fora && pvE->op >= 0) {
-    pvC(TXT_VOD_28B, pvE->rot, PC_TX, 636, 209 + pvOy, 392, 1);
-    pvC(TXT_VOD_21M, pvE->val[0] ? pvE->val : pvTexto(p->t[2], b, sizeof b), PC_MUDO, 636, 268 + pvOy, 392, 1);
+    pvC(TXT_VOD_28B, pvE->rot, PC_TX, 636, 209 - ap * 0.5f + pvOy, 392, 1);
+    pvC(TXT_VOD_21M, pvE->val[0] ? pvE->val : pvTexto(p->t[2], b, sizeof b), PC_MUDO, 636, 268 - ap + pvOy, 392, 1);
   } else {
-    pvC(TXT_VOD_28B, pvTexto(p->t[2], b, sizeof b), PC_TX, 636, 209 + pvOy, 392, off ? 0.6f : 1);
-    pvC(TXT_VOD_21M, off ? i18n("Desligado") : pvTexto(p->t[3], b, sizeof b), PC_MUDO, 636, 268 + pvOy, 392, 1);
+    pvC(TXT_VOD_28B, pvTexto(p->t[2], b, sizeof b), PC_TX, 636, 209 - ap * 0.5f + pvOy, 392, off ? 0.6f : 1);
+    pvC(TXT_VOD_21M, off ? i18n("Desligado") : pvTexto(p->t[3], b, sizeof b), PC_MUDO, 636, 268 - ap + pvOy, 392, 1);
   }
   if (p->marca & PVF_ONDA) {
     for (i = 0; i < 53; i++)
-      pvCor(((GfxRect){ 59.0f + 14.0f * i, 358 + pvOy - ONDA[i] * 0.5f, 6, ONDA[i] }), 3, PC_MENTA, off ? 0.4f : 0.8f);
-    pvAlvo->onda = !off;
+      pvCor(((GfxRect){ 59.0f + 14.0f * i, 358 - 2.4f * ap + pvOy - ONDA[i] * 0.5f, 6, ONDA[i] }), 3, PC_MENTA, off ? 0.4f : 0.8f);
+    pvAlvo->onda = off ? 0 : 334 - (int)(2.4f * ap);   // o y da onda, para o respiro
   }
 }
 static void pvLista(const PgPagina *p) {
@@ -490,8 +495,8 @@ static void pvRemover(const PgPagina *p) {
   pvIc("trash-2", 49, 60 + pvOy, 48, 255, 180, 162, 1);
   pvT(TXT_VOD_38B, pvTexto(p->t[0], b, sizeof b), PC_TX, 48, 146 + pvOy, 760, 1);
   pvT(TXT_VOD_23M, pvTexto(p->t[1], b, sizeof b), PC_MUDO, 48, 210 + pvOy, 760, 1);
-  pvPilula((GfxRect){ 48, 300 + pvOy, 200, 48 }, p->t[2], TXT_VOD_20S, 1);
-  pvPilula((GfxRect){ 270, 300 + pvOy, 194, 48 }, p->t[3], TXT_VOD_20S, 0);
+  pvPilula((GfxRect){ 48, (pvCurto() ? 272 : 300) + pvOy, 200, 48 }, p->t[2], TXT_VOD_20S, strcmp(pvE->val, i18n("Remover")) != 0);
+  pvPilula((GfxRect){ 270, (pvCurto() ? 272 : 300) + pvOy, 194, 48 }, p->t[3], TXT_VOD_20S, !strcmp(pvE->val, i18n("Remover")));
 }
 static void pvLateral(const PgPagina *p) {
   static const char *const IC[5] = { "house", "search", "tv", "trophy", "user" };
@@ -895,7 +900,9 @@ static void pvIcSense(float x, float y, float lado, float a) {
 static void pvPintar(const PvEst *e) {
   const PgPagina *p = &PG_PAGINA[e->pg > 0 && e->pg < PG_N_PAGINAS ? e->pg : 0];
   pvE = e;
-  pvOy = e->tipo < PV_N21 ? (e->H - PV_H21) * 0.5f : 0;   // o miolo de 408 fica no centro de 460 e de 300
+  // O miolo de 408 fica no centro de 460. Na previa curta do editor (300) o alto
+  // manda: a lista e cortada embaixo, o fluxo e a remocao se apertam (pvCurto).
+  pvOy = e->tipo >= PV_N21 ? 0 : e->H > PV_H21 ? (e->H - PV_H21) * 0.5f : !pvCurto() ? 0 : e->tipo == PV_FLUXO ? -43 : e->tipo == PV_REMOVER ? -40 : e->tipo == PV_LISTA ? -12 : (e->H - PV_H21) * 0.5f;
   switch (e->tipo) {
     case PV_FLUXO: pvFluxo(p); break;
     case PV_LISTA: pvLista(p); break;
@@ -989,7 +996,7 @@ static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, fl
     pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], 0.52f * a);
     if (f > 0.01f && k > 0) { r.w *= fminf(1, f); pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], a * k); }
   }
-  if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (334 + c->oy) * s, 738 * s, 48 * s }, 0, 19 / 255.0f, 25 / 255.0f, 39 / 255.0f, a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
+  if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (c->onda + c->oy) * s, 738 * s, 48 * s }, 0, 19 / 255.0f, 25 / 255.0f, 39 / 255.0f, a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
   if (c->zoom) {
     float t = fase * 7, z = (red ? 1 : 0.78f + 0.22f * pvSuave(1, 1.55f, t) * (1 - pvSuave(6.1f, 6.75f, t))) * s;
     pvImg("blade-runner-2049-poster", (GfxRect){ x + 412 * s - 68 * z, y + (235 + c->oy) * s - 130 * z, 136 * z, 260 * z }, 14 * z, a);

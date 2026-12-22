@@ -3029,6 +3029,7 @@ static void pstAtivar(int op);
 static void pstTesteRecolher(void);
 static const char *pstTexto(int op);
 static char dvrSmbTesteMsg[160];
+static int dvrSmbTesteOk;   // o ultimo teste passou
 static int ajDvrSmbInfo(char *host, size_t nhost, char *share, size_t nshare,
                         char *user, size_t nuser, int *temPass) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
@@ -3105,7 +3106,8 @@ static void dvrSmbAtivar(int op) {
     teclado_tipo(TECLADO_TIPO_SENHA);
     teclado_mascarar(1);
   } else if (op == AJ_DVR_SMB_TESTAR) {
-    if (!ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) && !dvrSmbTesteMsg[0])
+    dvrSmbTesteOk = ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) > 0;
+    if (!dvrSmbTesteOk && !dvrSmbTesteMsg[0])
       snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Falha ao testar conexão SMB"));
     uxNotificar(dvrSmbTesteMsg);
   }
@@ -3264,6 +3266,8 @@ static const char *ajIptvAdicionarNome(int tipo) {
   return tipo==IPTV_XTREAM?"Adicionar conta Xtream":tipo==IPTV_M3U?"Adicionar lista M3U":"Adicionar portal Stalker";
 }
 static void ajIptvNovaAbrir(int op);
+static int ajIptvAlvoAtual(void);
+static int ajIptvLinhaPropria(void);
 static void ajIptvSalvar(void);
 static void ajIptvVoltar(void);
 static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm); }
@@ -3290,6 +3294,12 @@ static char *ajIptvRascunho(int op,size_t *n) {
 }
 static int ajIptvLinhaVisivel(int op) {
   if(ajIptvGerenciador(op))return !iptvForm.tipo;
+  // A TV deitada mostra a pagina inteira das pranchas: a conta escolhida, o
+  // nome, o liga e desliga, os "Adicionar" e a remocao, alem dos gerenciadores.
+  if(triBladeLayout() && !iptvForm.tipo) {
+    if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER || op==AJ_IPTV_ACOES)return iptv_contas(NULL,0)>0;
+    if(ajIptvAdicionar(op))return 1;
+  }
   if(op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR || ajIptvAdicionar(op) || op==AJ_IPTV_CONTA || op==AJ_IPTV_REMOVER)return 0;
   if(op==AJ_IPTV_SALVAR)return iptvForm.tipo && iptvForm.nova;
   if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return iptvForm.tipo!=0;
@@ -10516,9 +10526,11 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_STALKER_PORTAL: return "Os canais do portal entram no Guia de TV, junto com os dos addons. Endereço sem http:// e sem barra no fim: meu-portal.exemplo.tv:8080";
     case AJ_STALKER_MAC: return "O MAC que o provedor cadastrou para você. É credencial: vale como senha, e só aparece nesta tela mascarado.";
     case AJ_STALKER_LIMPAR: return "Apaga o portal e o MAC deste perfil, e os canais dele somem do Guia. Sair da conta também apaga.";
+    case AJ_IPTV_LISTA_XTREAM: case AJ_IPTV_LISTA_M3U: case AJ_IPTV_LISTA_STALKER: case AJ_IPTV_ORDEM: case AJ_IPTV_ACOES:
     case AJ_IPTV_CONTA: case AJ_IPTV_ADD_XTREAM: case AJ_IPTV_ADD_M3U: case AJ_IPTV_ADD_STALKER: case AJ_IPTV_ATIVA:
       return "O Guia de TV reúne todas as contas ativadas deste perfil.";
     case AJ_IPTV_NOME: return "Nome da conta";
+    case AJ_IPTV_EXCLUIR:
     case AJ_IPTV_REMOVER: return "Apaga apenas a conta selecionada e seus canais.";
     case AJ_GUIA_FONTE: return "Fontes exibidas no Guia de TV.";
     case AJ_GUIA_RECARREGAR: return "Mantém os canais disponíveis durante a atualização.";
@@ -13478,6 +13490,8 @@ static void eventoTela(const SDL_Event *e) {
                         iptvForm.nova ? (!mac?iptvForm.servidor:NULL) : (!mac && stalker_configurado()) ? stalker_portal_curto() : NULL);
       return;
     }
+    // Na TV deitada a remocao confirma no editor do inspetor ("Remover a conta X?").
+    if(focoOp==AJ_IPTV_REMOVER && triBladeLayout()) { if(ajIptvAlvoAtual())uxAbrirEditor(AJ_IPTV_EXCLUIR);return; }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
