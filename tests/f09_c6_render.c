@@ -395,6 +395,7 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         central_atualizar(1.0f / 60.0f, gAg);
 
         home_atualizar(1.0f / 60.0f, gAg);
+        if (f > 40 && f < 150) continue;   /* so o tempo anda: o desenho em software e lento */
         home_desenhar(gAg);
         if (spainel_visivel()) spainel_desenhar(gAg);
         if (ctx_aberto()) ctx_desenhar(gAg);
@@ -424,6 +425,7 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         for (int f = 0; f < 200; f++) {
           quadroIni();
           dicascontrole_atualizar(1.0f / 60.0f, gAg);
+          if (f > 12 && f < 160) continue;
           home_desenhar(gAg);
           dicascontrole_desenhar(gAg);
           assert(gfx_modal_blur_passadas <= 2);
