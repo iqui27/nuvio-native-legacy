@@ -805,6 +805,14 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 40, PESO_UI_600  },   // TXT_SENSE_40
+  { 42, PESO_UI_600  },   // TXT_SENSE_42
+  { 48, PESO_UI_600  },   // TXT_SENSE_48
+  { 56, PESO_UI_600  },   // TXT_SENSE_56
+  { 28, PESO_UI_600  },   // TXT_SENSE_28
+  { 26, PESO_UI_600  },   // TXT_SENSE_26
+  { 26, PESO_MEDIUM  },   // TXT_SENSE_26M
+  { 17, PESO_MEDIUM  },   // TXT_SENSE_17M
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

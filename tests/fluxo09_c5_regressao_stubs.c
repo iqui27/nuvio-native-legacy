@@ -89,6 +89,7 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b, floa
   return txt_bloco(estilo, s, r, g, b, x, y, w, leading, alfa, max_linhas);
 }
 #else
+#include "ilha.h"
 #include "perfis.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -117,14 +118,25 @@ void gfx_anel_fora(GfxRect r, float raio, float folga, float esp,
   gfx_anel(externo, raio, esp, cr, cg, cb, ca);
 }
 
+/* Como em gfx.c: o recorte de dentro cruza com o ativo e a volta o restaura. */
+extern GfxRect g_recorte;
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  GfxRect f = g_recorte;
+  GfxRecorteAnt ant = {f.w > 0.0f, {(int)f.x, (int)f.y, (int)f.w, (int)f.h}};
+  if (ant.ativo) {
+    float dx = x + w < f.x + f.w ? x + w : f.x + f.w, dy = y + h < f.y + f.h ? y + h : f.y + f.h;
+    if (x < f.x) x = f.x;
+    if (y < f.y) y = f.y;
+    w = dx > x ? dx - x : 0.0f;
+    h = dy > y ? dy - y : 0.0f;
+  }
   gfx_recorte(x, y, w, h);
-  return (GfxRecorteAnt){0};
+  return ant;
 }
 
 void gfx_recorte_voltar(GfxRecorteAnt ant) {
-  (void)ant;
-  gfx_sem_recorte();
+  if (ant.ativo) gfx_recorte((float)ant.box[0], (float)ant.box[1], (float)ant.box[2], (float)ant.box[3]);
+  else gfx_sem_recorte();
 }
 
 /* Render isolado sem FBO. O código de produção escolhe o caminho alternativo. */
@@ -139,6 +151,50 @@ void gfx_mini_terminar(void) { abort(); }
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
   (void)m; (void)r; (void)raio; (void)a;
   abort();
+}
+
+/* Palco do Sense (pranchas de 22/12): materiais e tracking. As medidas de texto
+ * passam pelos mesmos dublês da suíte; o que é só pintura não faz nada. */
+GfxRect c5PalcoSense;
+int ajustes_vidro_contorno(void) { return 0; }
+int ajustes_relogio_ligado(void) { return 1; }
+GfxRect ilha_relogio_repouso(void) { return (GfxRect){1740.0f, 32.0f, 132.0f, 56.0f}; }
+void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
+  (void)estilo;
+  if (corpo) *corpo = 20;
+  if (peso) *peso = 400;
+}
+float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,
+                   float x, float y, float alpha, float tracking) {
+  TxtLinha l = txt_linha(estilo, s, r, g, b, 255);
+  (void)tracking;
+  if (x != -1.0f) txt_desenhar_alpha(l, x, y, alpha);
+  return (float)l.w;
+}
+void gfx_arco(GfxRect r, float esp, float ini, float frac,
+              float cr, float cg, float cb, float ca) {
+  (void)r; (void)esp; (void)ini; (void)frac; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
+  /* a sombra de 60 e a do palco: guarda o retangulo que a tela desenhou */
+  if (blur == 60.0f) c5PalcoSense = card;
+  (void)raioPx; (void)dx; (void)dy; (void)cor;
+}
+void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raioPx; (void)horizontal; (void)n; (void)pos; (void)cor;
+}
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
+void gfx_vidro_material(GfxRect r, float raio, float dens, float a) {
+  (void)r; (void)raio; (void)dens; (void)a;
+}
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a) {
+  (void)r; (void)raioPx; (void)fase; (void)field; (void)a;
+  return 1;
+}
+int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a) {
+  (void)r; (void)raioPx; (void)mat; (void)still; (void)p1; (void)p2; (void)a;
+  return 1;
 }
 
 static pthread_mutex_t sessao = PTHREAD_MUTEX_INITIALIZER;

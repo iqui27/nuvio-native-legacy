@@ -41,10 +41,12 @@
 #define MAX_TEXTOS_TESTE 512
 
 /* Prancha do Sense em 1920 × 1080. A entrada pertence ao cabeçalho. */
-static const float sensePalcoX = 392.0f, sensePalcoY = 30.0f;
-static const float sensePalcoW = 1480.0f, sensePalcoH = 980.0f;
-static const float senseMargemConteudo = 64.0f;
-static const float senseTopoViewport = 112.0f, senseFimViewport = 1004.0f;
+/* Pranchas de 22/12: palco ancorado a direita (x final 1872, y 31), largura e
+ * altura por cena. O retangulo vem do desenho (dublê de gfx_sombra_caixa). */
+extern GfxRect c5PalcoSense;
+static const float sensePalcoDir = 1872.0f, sensePalcoY = 31.0f, sensePalcoHMax = 980.0f;
+static const float senseMargemConteudo = 24.0f;
+static const float senseTopoViewport = 113.0f, senseFimViewport = 1005.0f;
 
 typedef struct {
   PonteiroAlvo alvos[MAX_ALVOS_TESTE];
@@ -69,7 +71,7 @@ typedef struct {
 } FileiraFixadaReg;
 
 static PonteiroReg g_pt;
-static GfxRect g_recorte;
+GfxRect g_recorte;   /* os dublês cruzam e devolvem o recorte aninhado */
 static TextoDesenhado g_txt[MAX_TEXTOS_TESTE];
 static int g_nTxt = 0;
 
@@ -763,14 +765,17 @@ static int rectsSobrepoem(float x1, float y1, float w1, float h1,
 }
 
 static void assertGeometriaSenseUi(const char *ctx) {
-  const float sx0 = sensePalcoX, sx1 = sx0 + sensePalcoW;
-  const float sy0 = sensePalcoY, sy1 = sy0 + sensePalcoH;
+  for (int i = 0; i < 60; i++) frameSenseUi(0.05f);   /* a mola do palco assenta */
+  const float sx0 = c5PalcoSense.x, sx1 = sx0 + c5PalcoSense.w;
+  const float sy0 = c5PalcoSense.y, sy1 = sy0 + c5PalcoSense.h;
   const float vx0 = sx0 + senseMargemConteudo, vx1 = sx1 - senseMargemConteudo;
 
+  assert(fabsf(sx1 - sensePalcoDir) < 0.5f && fabsf(sy0 - sensePalcoY) < 0.5f);
+  assert(c5PalcoSense.w >= 640.0f && c5PalcoSense.w <= 1480.5f && c5PalcoSense.h <= sensePalcoHMax + 0.5f);
   assert(g_pt.nAlvos >= 2);
   for (int i = 0; i < g_pt.nAlvos; i++) {
     const PonteiroAlvo *a = &g_pt.alvos[i];
-    if (!(a->w > 0.0f && a->h > 0.0f &&
+    if (!(a->w > 0.0f && a->h > 0.0f && a->y + a->h <= sy1 + 0.5f &&
           a->x >= sx0 - 0.5f && a->x + a->w <= sx1 + 0.5f &&
           a->y >= sy0 - 0.5f && a->y + a->h <= senseFimViewport + 0.5f)) {
       fprintf(stderr, "FALHA limites senseui [%s] lang=%d alvo %d (%.1f,%.1f %.1fx%.1f)\n",
@@ -779,8 +784,9 @@ static void assertGeometriaSenseUi(const char *ctx) {
     }
     if (i == 0) {
       /* O primeiro alvo é a entrada fixa, inteiramente acima do viewport. */
-      assert(fabsf(a->x - (sx0 + 32.0f)) < 0.5f && fabsf(a->y - (sy0 + 18.0f)) < 0.5f);
-      assert(fabsf(a->h - 60.0f) < 0.5f && a->y + a->h < senseTopoViewport);
+      assert(fabsf(a->x - (sx0 + 32.0f)) < 0.5f &&
+             (fabsf(a->y - (sy0 + 12.0f)) < 0.5f || fabsf(a->y - (sy0 + 24.0f)) < 0.5f));
+      assert(fabsf(a->h - 56.0f) < 0.5f && a->y + a->h < senseTopoViewport);
       assert(g_pt.recortes[i].w == 0.0f && g_pt.recortes[i].h == 0.0f);
     } else {
       const GfxRect *r = &g_pt.recortes[i];
@@ -814,14 +820,18 @@ static void assertGeometriaSenseUi(const char *ctx) {
 }
 
 static void assertSugestoesRepouso(void) {
+  /* rfEqe: quatro exemplos de acao numa grade 2 x 2 */
   static const char *const sugestoes[] = {
-    FT_SENSE_OV_SUG1, FT_SENSE_OV_SUG2, FT_SENSE_OV_SUG3, FT_SENSE_OV_SUG4
+    "Crie uma lista de ficção científica.", "Me lembre de assistir às 21h.",
+    "Adicione uma fileira de suspense.", "Como ajusto as legendas?"
   };
   assertGeometriaSenseUi("repouso");
   assert(g_pt.nAlvos == 1 + (int)(sizeof sugestoes / sizeof sugestoes[0]));
   for (int i = 1; i < g_pt.nAlvos; i++) {
     const PonteiroAlvo *a = &g_pt.alvos[i];
-    assert(a->focar && a->ativar && a->y > g_pt.alvos[i - 1].y);
+    assert(a->focar && a->ativar);
+    if (i > 2) assert(a->y > g_pt.alvos[i - 2].y && fabsf(a->x - g_pt.alvos[i - 2].x) < 0.5f);
+    if (i == 2 || i == 4) assert(a->x > g_pt.alvos[i - 1].x && fabsf(a->y - g_pt.alvos[i - 1].y) < 0.5f);
     int n = 0;
     for (int j = 0; j < g_nTxt; j++) {
       if (!strcmp(g_txt[j].texto, i18n(sugestoes[i - 1])) &&
@@ -860,22 +870,6 @@ static void assertGeometriaAchaUi(const char *ctx, int expandido, int temPag) {
       }
     }
   }
-}
-
-static int acharAlvoMaisBaixoEDireita(void) {
-  int best = -1;
-  float bestY = -1e9f, bestX = -1e9f;
-  for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (g_pt.alvos[i].y >= 200.0f) {
-      if (g_pt.alvos[i].y > bestY + 0.5f ||
-          (fabs(g_pt.alvos[i].y - bestY) <= 0.5f && g_pt.alvos[i].x > bestX)) {
-        bestY = g_pt.alvos[i].y;
-        bestX = g_pt.alvos[i].x;
-        best = i;
-      }
-    }
-  }
-  return best;
 }
 
 static int contarAlvosNoIntervaloY(float yMin, float yMax) {
@@ -948,7 +942,7 @@ static void testarSenseUiFluxos(void) {
   int mixCardsP1 = 0;
   int primeiroMixCardAlvo = -1;
   for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (fabs(g_pt.alvos[i].h - 376.0f) < 1.0f) {
+    if (fabs(g_pt.alvos[i].h - 361.0f) < 1.0f) {
       if (primeiroMixCardAlvo < 0) primeiroMixCardAlvo = i;
       mixCardsP1++;
     }
@@ -981,7 +975,7 @@ static void testarSenseUiFluxos(void) {
   /* Mixes: paginar ate p2 (ultima pagina) e trocar para chip Series (chip 2) por clique vs D-pad */
   senseui_abrir_frase(FT_SENSE_MIX_TITULO);
   frameSenseUi(0.05f);
-  int pagProxIdx = acharAlvoSensePorRotulo(FT_SENSE_PAG_SEGUINTE);
+  int pagProxIdx = acharAlvoSensePorRotulo("Próxima");
   assert(pagProxIdx >= 0);
   clicarAlvoSense(pagProxIdx);
   assert(senseacao_pagina_atual() == 1);
@@ -990,7 +984,7 @@ static void testarSenseUiFluxos(void) {
   /* Trocar para chip 2 (Series) clicando no chip 2 */
   int chipsMix[4], nChipsMix = 0;
   for (int i = 0; i < g_pt.nAlvos && nChipsMix < 4; i++) {
-    if (fabs(g_pt.alvos[i].h - 44.0f) < 1.0f)
+    if (fabs(g_pt.alvos[i].h - 48.0f) < 1.0f)
       chipsMix[nChipsMix++] = i;
   }
   assert(nChipsMix == 3);
@@ -1027,7 +1021,7 @@ static void testarSenseUiFluxos(void) {
   for (int s = 0; s < 3; s++) {
     int cardIdx = -1, seen = 0;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].h - 214.0f) < 1.0f) {
+      if (fabs(g_pt.alvos[i].h - 289.0f) < 1.0f) {
         if (seen == s) { cardIdx = i; break; }
         seen++;
       }
@@ -1038,22 +1032,21 @@ static void testarSenseUiFluxos(void) {
   }
   /* Ir ate a ultima pagina (e5Pags - 1) via cliques em Proxima pagina e selecionar mais 2 */
   for (int pg = 0; pg + 1 < e5Pags; pg++) {
-    int pBtn = acharAlvoSensePorRotulo(FT_SENSE_PAG_SEGUINTE);
+    int pBtn = acharAlvoSensePorRotulo("Próxima");
     assert(pBtn >= 0);
     clicarAlvoSense(pBtn);
     assert(senseacao_pagina_atual() == pg + 1);
     assertGeometriaSenseUi("e5 pag");
   }
   assert(senseacao_pagina_atual() == e5Pags - 1);
-  int fimE5 = acharAlvoSensePorRotulo(FT_SENSE_PAG_SEGUINTE);
-  assert(fimE5 >= 0);
-  clicarAlvoSense(fimE5);
-  assert(senseacao_pagina_atual() == e5Pags - 1);
+  /* fE6E9: na ultima pagina a Escolha 5 mostra so Anterior */
+  assert(acharAlvoSensePorRotulo("Próxima") == -1);
+  assert(acharAlvoSensePorRotulo("Anterior") >= 0);
 
   for (int s = 0; s < 2; s++) {
     int cardIdx = -1, seen = 0;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].h - 214.0f) < 1.0f) {
+      if (fabs(g_pt.alvos[i].h - 289.0f) < 1.0f) {
         if (seen == s) { cardIdx = i; break; }
         seen++;
       }
@@ -1109,7 +1102,7 @@ static void testarSenseUiFluxos(void) {
   int pagsTv = senseacao_pagina_total();
   assert(pagsTv >= 1);
   for (int pg = 0; pg + 1 < pagsTv; pg++) {
-    int proxTv = acharAlvoSensePorRotulo(FT_SENSE_PAG_SEGUINTE);
+    int proxTv = acharAlvoSensePorRotulo("Próxima");
     assert(proxTv >= 0);
     clicarAlvoSense(proxTv);
     assert(senseacao_pagina_atual() == pg + 1);
@@ -1117,7 +1110,7 @@ static void testarSenseUiFluxos(void) {
   }
   /* Clique/D-pad para aplicar ajustes e depois desfazer tudo */
   if (senseacao_tv_proposta_n() > 0) {
-    int aplIdx = acharAlvoMaisBaixoEDireita();
+    int aplIdx = acharAlvoSensePorRotulo(FT_SENSE_TV_APLICAR);   /* kMHPu: dentro do cartao */
     assert(aplIdx >= 0);
     clicarAlvoSense(aplIdx);
     assert(senseacao_tv_aplicado() == 1);
