@@ -392,6 +392,7 @@ typedef enum {
   TXT_SENSE_26,     // titulo dos cartoes de pergunta e de repouso (O7)     26/600
   TXT_SENSE_26M,    // duracao da janela sob o relogio (O6-05)             26/500
   TXT_SENSE_17M,    // meta dos cartazes e legenda da pagina (O2, O3)      17/500
+  TXT_SENSE_24,     // valores do comparar (os TXT_CB_* sao Inter de texto) 24/600
   // DOCK (Fluxo 04, pranchas D1-D8 de 22/12): os títulos e rótulos da Dock são
   // Inter de texto 600 nestes corpos; 38/700 é o título de "Editar abas".
   TXT_VOD_51S,
