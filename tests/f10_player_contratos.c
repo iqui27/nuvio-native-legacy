@@ -1100,6 +1100,10 @@ int main(void) {
 /* =========================================================================
  * MODO 3: src/travaui.c hook P-23 T41 (540,276 . 840x529, 3 acoes 66px, licenca)
  * ========================================================================= */
+void plrui_folha_leitura(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
+void abrecine_acordou(AbreCine *c, int carregando) { (void)c; (void)carregando; }
+void glem_aviso_curto(const char *t) { (void)t; }
+
 #elif defined(F10_TEST_TRAVA)
 
 #include "travaui.h"
@@ -1222,9 +1226,6 @@ float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a
 float plrui_dicas(const char *const *t, const char *const *r, int n, float x, float yc, int ad, float a) { (void)t; (void)r; (void)n; (void)x; (void)yc; (void)ad; (void)a; return 20.0f; }
 void plrui_anel_solto(float cx, float cy, float d, Uint32 ag, float a) { (void)cx; (void)cy; (void)d; (void)ag; (void)a; }
 int plrui_tinta(void) { return 0; }
-void plrui_folha_leitura(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
-void abrecine_acordou(AbreCine *c, int carregando) { (void)c; (void)carregando; }
-void glem_aviso_curto(const char *t) { (void)t; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)ia; (void)ib; }
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)y0; (void)y1; (void)f; (void)a; (void)ia; (void)ib; }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {

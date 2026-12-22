@@ -740,7 +740,8 @@ int main(int argc, char **argv) {
     player_shot_estado(mockNow, 25, 3430, 1, PLR_PLAY, 0, 0);
     player_shot_esconder();
     intro_shot_definir(&abertura, 1);
-    renderN(win, 30, 1.0f / 60.0f);
+    // Passos largos: o botão some por relógio de parede e 30 quadros podem demorar mais que ele.
+    renderN(win, 9, 0.05f);
     assert(skipAnim > 0.95f && !visivel);
     aguardarArte(win);
     snprintf(fn, sizeof fn, "after-f11-26-N6zH1H-%s.png", mats[mi]);

@@ -225,6 +225,12 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raio, int topo, floa
   (void)r; (void)tex; (void)asp; (void)raio; (void)topo; (void)a;
 }
 void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {
+  if (horizontal) {   // a luz da Linha Nuvio Sense (F11-07): nasce azul na ponta esquerda e apaga
+    assert(r.h >= 52.0f && r.h < 54.0f && fabsf(raio - r.h * 0.5f) < 0.01f && n == 4);
+    assert(pos[0] == 0 && pos[1] < pos[2] && pos[2] < pos[3] && pos[3] == 1);
+    assert((cor[0] & 255u) > (cor[1] & 255u) && (cor[1] & 255u) >= (cor[2] & 255u));
+    return;
+  }
   assert(r.h > 0 && !raio && !horizontal && n == 3);
   assert(pos[0] < pos[1] && pos[1] < pos[2] && pos[2] == 1);
   stVeuPonto = (pos[1] - pos[0]) / (1 - pos[0]);
