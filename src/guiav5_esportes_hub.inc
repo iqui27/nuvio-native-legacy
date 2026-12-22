@@ -224,7 +224,7 @@ static void gs_modalidade_cartao(int id, int m, GfxRect r, const char *apoio) {
     const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 38), GD_COM_ALFA(NV_C_EO_BG, 230)};
     gfx_degrade(r, radPx, 0, 3, pos, cor);
   }
-  if (gv_btn_foc(id)) gv_linha_foco(r, radPx, 1.0f);
+  if (gv_btn_foc(id)) gs_foco_foto(r, radPx);
 
   char icon[64];
   snprintf(icon, sizeof icon, "esp_%s", mod->id);

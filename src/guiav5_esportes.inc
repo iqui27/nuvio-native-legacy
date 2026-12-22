@@ -23,6 +23,13 @@ static void gs_anel(GfxRect r, float raioPx, float esp, unsigned tok, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_anel(r, raioPx / r.h, esp, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
 }
+/* Foco de cartao com foto. No Solido a placa de foco e opaca e tapava a foto: fica
+ * so o veu de linha e o anel. */
+static void gs_foco_foto(GfxRect r, float raioPx) {
+  if (ajustes_vidro()) { gv_linha_foco(r, raioPx, 1.0f); return; }
+  gs_cor(r, raioPx, NV_C_GLASS_ROW_FOCUS, 1.0f);
+  gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 1.0f);
+}
 static void gs_sombra(GfxRect r, float raioPx, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_sombra_sob((GfxRect){r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f},
@@ -1090,7 +1097,7 @@ static void gs_picker_draw(void) {
           const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 26), GD_COM_ALFA(NV_C_EO_BG, 217)};
           gfx_degrade(sr, 18.0f, 0, 3, pos, cor);
         }
-        if (interactive && gv_btn_foc(id)) gv_linha_foco(sr, 18.0f, 1.0f);
+        if (interactive && gv_btn_foc(id)) gs_foco_foto(sr, 18.0f);
         char icon[48];
         snprintf(icon, sizeof icon, "esp_%s", mod->id);
         gd_icone(icon, sr.x + 16.0f, sr.y + 107.0f, 24.0f, NV_C_TEXT_PRIMARY);
@@ -2000,7 +2007,7 @@ static void gs_comp_draw(void) {
         gfx_degrade(r, raio, 1, 2, ph, ch);
         gfx_degrade(r, raio, 0, 4, pv2, cv);
       }
-      if (gv_btn_foc(id)) gv_linha_foco(r, raio, 1.0f);
+      if (gv_btn_foc(id)) gs_foco_foto(r, raio);
       for (int p = 0; p < g->nParticipantes && p < 2; p++)
         gs_team(&g->participantes[p], sport, r.x + 20.0f + (float)p * 48.0f, r.y + 20.0f, 40.0f);
       char nome[260], q[260];
