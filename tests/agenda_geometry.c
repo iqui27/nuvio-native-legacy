@@ -61,7 +61,7 @@ int main(void) {
   AgMes m = agMesMedir();
   AgC1 l = c1();
   assert(m.painel.y > m.gradeY + 6 * m.celH + 5 * m.espacY);
-  assert(m.painel.x == m.x && l.artW == 0 && l.artH == 0);
+  assert(m.painel.x == m.x && l.pnX == l.x0 && l.pnW == m.gradeW);
   layout_tela_definir(1080, 2400);
   m = agMesMedir();
   assert(m.painel.y > m.gradeY + 6 * m.celH + 5 * m.espacY);

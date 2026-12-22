@@ -51,6 +51,7 @@ static TvArea tvArea(void) {
 
 static unsigned tvSup(unsigned vidro, unsigned solido) { return ajustes_vidro() ? vidro : solido; }
 #define TV_INFO  tvSup(NV_C_GLASS_INFO, NV_C_SOLID_INFO)
+#define TV_CARTA tvSup(NV_C_GLASS_INFO, NV_C_SOLID_KEY)   // cartao dentro da folha: $solid-info some sobre ela
 #define TV_CHIP  tvSup(NV_C_GLASS_CHIP, NV_C_SOLID_CHIP)
 #define TV_KEY   tvSup(NV_C_GLASS_KEY, NV_C_SOLID_KEY)
 #define TV_SEG   tvSup(NV_C_GLASS_SEG, NV_C_SOLID_SEG)
@@ -984,7 +985,7 @@ static void tvCapa(const NoticiaTexto *nx, int est, int vindo, const char *veicu
     gfx_esqueleto(r, TV_R_PEQ / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     return;
   }
-  tvCor(r, TV_R_PEQ, TV_INFO, a);
+  tvCor(r, TV_R_PEQ, TV_CARTA, a);
   tvMonograma(veiculo, r.x + (r.w - 96.0f) * 0.5f, r.y + (r.h - 96.0f) * 0.5f, 96.0f, TV_R_CARD, TXT_CB_48B, a);
 }
 
@@ -1096,7 +1097,7 @@ static void tvArtigoTexto(const Noticia *nt, const NoticiaTexto *nx, int est, co
   tvTxt(TXT_DET_META_GEN, buf, TV_APOIO, x + 72.0f, y + 259.0f, 288.0f, a);
   if (onde[0]) {
     float xq = qrUrl[0] ? 158.0f : 16.0f, wq = 344.0f - xq, yq = y + 452.0f;
-    tvCor((GfxRect){ x, yq, 360.0f, 160.0f }, TV_R_CARD, TV_INFO, a);
+    tvCor((GfxRect){ x, yq, 360.0f, 160.0f }, TV_R_CARD, TV_CARTA, a);
     if (qrUrl[0]) {
       tvQr(qrUrl, x + 16.0f, yq + 18.0f, 124.0f, a);
       k = tvBloco(TXT_G26B, i18n("Abrir no celular"), NV_C_GLASS_FG, x + xq, yq + 16.0f, wq, 31.0f, 2, 0.0f, a);
@@ -1132,7 +1133,8 @@ static void tvArtigoTexto(const Noticia *nt, const NoticiaTexto *nx, int est, co
     // O veu do fim do texto sai quando a ultima linha chega.
     const float pos[2] = { 0.0f, 0.62f };
     float falta = tvLim((notRolMax - notRol) / 60.0f) * a;
-    unsigned cor[2] = { NV_C_FLOW00_HERO_SCRIM_OPEN, tvAlfa(tvSup(NV_C_SOLID_SHEET_BG, NV_C_SOLID_LOBBY_BG), falta) };
+    unsigned tom = tvSup(NV_C_SOLID_SHEET_BG, NV_C_SOLID_LOBBY_BG);
+    unsigned cor[2] = { tom & ~255u, tvAlfa(tom, falta) };   // o tom da folha nas duas pontas
     if (falta > 0.002f) gfx_degrade((GfxRect){ xt, y + 452.0f, 680.0f, 160.0f }, 0.0f, 0, 2, pos, cor);
   }
   gfx_sem_recorte();
@@ -1160,7 +1162,7 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
   float x = r.x + 44.0f, y = r.y + 44.0f, xc = r.x + 344.0f, wc = r.w - 388.0f, cx = x + 130.0f, larg;
   int linhas;
   notRolMax = 0.0f;
-  tvCor((GfxRect){ x, y, 260.0f, 502.0f }, TV_R_CARD, TV_INFO, a);
+  tvCor((GfxRect){ x, y, 260.0f, 502.0f }, TV_R_CARD, TV_CARTA, a);
   tvMonograma(veiculo, cx - 48.0f, y + 135.0f, 96.0f, TV_R_CARD, TXT_CB_48B, a);
   tvCentro(TXT_CB_32B, veiculo, NV_C_GLASS_FG, cx, y + 243.0f, 228.0f, a);
   tvCentro(TXT_DET_META_GEN, quando, TV_APOIO, cx, y + 294.0f, 228.0f, a);
@@ -1175,7 +1177,7 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
   if (qrUrl[0]) {
     float xt = xc + 252.0f, wt = wc - 276.0f;
     int k;
-    tvCor((GfxRect){ xc, y, wc, 248.0f }, TV_R_CARD, TV_INFO, a);
+    tvCor((GfxRect){ xc, y, wc, 248.0f }, TV_R_CARD, TV_CARTA, a);
     tvQr(qrUrl, xc + 24.0f, y + 24.0f, 200.0f, a);
     tvTxt(TXT_CB_32B, i18n("Abrir no celular"), NV_C_GLASS_FG, xt, y + 47.0f, wt, a);
     k = tvBloco(TXT_V2_26, i18n("Aponte a câmera do celular para ler a matéria completa."), TV_APOIO, xt, y + 94.0f, wt, 34.0f, 2, 0.0f, a);
@@ -1184,7 +1186,7 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
       tvTxt(TXT_M6_NUM, onde, TV_CLARO, xt + 34.0f, y + 102.0f + 34.0f * (float)k, wt - 34.0f, a);
     }
   } else if (onde[0]) {
-    tvCor((GfxRect){ xc, y, wc, 88.0f }, TV_R_CARD, TV_INFO, a);
+    tvCor((GfxRect){ xc, y, wc, 88.0f }, TV_R_CARD, TV_CARTA, a);
     tvIcone("aj_link", xc + 24.0f, y + 32.0f, 24.0f, TV_APOIO, a);
     tvTxt(TXT_M6_NUM, onde, TV_CLARO, xc + 58.0f, y + 28.0f, wc - 82.0f, a);
   }

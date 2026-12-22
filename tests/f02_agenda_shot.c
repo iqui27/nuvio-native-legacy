@@ -97,8 +97,8 @@ static void quadros(int n, const char *nome) {
   if (nome) {
     int it, pend, q; long b, bq;
     tex_estatisticas(&it, &pend, &b, &q, &bq);
-    printf("[vidro] fosco %d, qualidade %d, com fonte %d, chapados %d\n", ajustes_vidro_fosco(), ajustes_vidro_qualidade(),
-           gfx_vidro_com_fonte, gfx_vidro_chapados);
+    printf("[vidro] fosco %d, qualidade %d, com fonte %d, chapados %d, capturas %d\n", ajustes_vidro_fosco(), ajustes_vidro_qualidade(),
+           gfx_vidro_com_fonte, gfx_vidro_chapados, gfx_vidro_capturas);
     printf("[custo] %s: desenho %.2f ms/quadro de CPU, %d texturas quentes, %ld KB\n", nome, gasto / 5.0, q, bq / 1024);
   }
 }
@@ -122,7 +122,7 @@ static void aponta(int x, int y) {
   e.type = SDL_MOUSEMOTION;
   SDL_Delay(420);
   for (i = 6; i >= 0; i--) {
-    e.motion.x = x + i * 40; e.motion.y = y + i * 40;
+    e.motion.x = x + i * 40; e.motion.y = y;   // de lado: na diagonal ele passaria pelos dias
     ponteiro_evento(&e, entregar);
     SDL_Delay(40);
   }
@@ -321,6 +321,8 @@ int main(int argc, char **argv) {
   FOTO("l8m0R", 90);
   // O controle por ponteiro (LG) poe o foco na barra sem tirar o dia 8 da
   // escolha; pelas setas o caminho do dia 8 passa antes pelo dia 1.
+  aponta(1070, 241);   // acorda o cursor: os alvos so entram com ele a vista
+  quadros(8, NULL);
   aponta(1070, 241);
   FOTO("vKJTM", 60);
   ponteiro_ocultar();
