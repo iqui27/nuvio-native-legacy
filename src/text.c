@@ -805,6 +805,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 28, PESO_UI_600 },  // TXT_AG_28S (Agenda do Fluxo 02)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
