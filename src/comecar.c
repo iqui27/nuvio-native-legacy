@@ -1306,7 +1306,7 @@ static void desenha_rodape(float a) {
   Item it[MAX_ITENS];
   int n = montar(it), i;
   float fim = CM_X, skipX = CM_FIM;
-  const char *dica = passo == 1 && importando() ? "Voltar · cancela esta importação" : DICA[passo];
+  const char *dica = DICA[passo];
   for (i = 0; i < n; i++) {
     int id = it[i].id;
     if (id < B_VOLTAR) continue;

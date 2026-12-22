@@ -830,7 +830,7 @@ static void capturarLote(Fluxo00Shot s, const char *saida, const char *sub, int 
   salvarDiarioShot(s, saida, sub, "G08", 10, 0);
   diarioui_teste_sync_offline(1, 0);
   salvarDiarioShot(s, saida, sub, "G08-nunca", 4, 0);
-  diarioui_teste_sync_offline(-1, 0);
+  diarioui_teste_sync_offline(0, 0);
   diarioui_teste_sync_sim_ex(0, 0, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, 0, 0, 0);
   teclaDiario(SDLK_ESCAPE);
   for (int i = 0; i < 6; i++) diarioui_atualizar(0.05f, (Uint32)(9500 + i * 50));

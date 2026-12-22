@@ -1100,6 +1100,7 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
   float pad = r.w < 260.0f ? (float)NV_SP_FLOW00_COMPACT : LG_PAD;
   l = txt_linha_corta(LG_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 2.0f * pad - iw);
   x = r.x + (r.w - iw - l.w) * 0.5f;
+  alpha *= anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, k);   // repouso em $glass-fg-88
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - LG_ICONE_CTA) * 0.5f, LG_ICONE_CTA, LG_ICONE_CTA },
               icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, alpha);
@@ -1236,7 +1237,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
     aro(b, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f); }
   circulo(x + larg * 0.5f, y + topo, lado, icone, erro, giro);
   yy = y + topo + lado + gap;
-  yy += paragrafo(est, lead, msg, erro && !extra1 ? NV_C_STATUS_RED : NV_C_GLASS_FG,
+  yy += paragrafo(est, lead, msg, extra1 ? NV_C_GLASS_FG : erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88,
                   x + LG_PAD, yy, in, 1, 1.0f, 2);
   if (extra1) {
     yy += (float)NV_SP_IN_BADGE;
@@ -1650,7 +1651,7 @@ static void desenharEmail(void) {
   float leadDica = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL);
   // X2reta: "Entrando…" esmaecido; o QR, inativo no envio, mais apagado ainda.
   float alfaEntrar = enviando ? GFX_TOK_A(NV_C_GLASS_FG_62) : 1.0f;
-  float alfaQr = enviando ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1.0f;
+  float alfaQr = enviando ? GFX_TOK_A(NV_C_GLASS_FG_32) : 1.0f;
   int tipoIme = teclado_credencial_ime();
   int ime = tipoIme == TECLADO_TIPO_EMAIL ? LE_EMAIL : tipoIme == TECLADO_TIPO_SENHA ? LE_SENHA : -1;
   int ctasFocaveis = ime < 0;
@@ -1698,7 +1699,7 @@ static void desenharEmail(void) {
   // A senha foi apagada ao enviar: toda falha remota pede para digitar de novo.
   if (temFalha) {
     y += LG_GAP;
-    linha(LG_TXT(BODY_L), leadDica, "Digite a senha de novo.", NV_C_GLASS_MUT, x, y, in, 1, 1.0f);
+    linha(LG_TXT(BODY), leadDica, "Digite a senha de novo.", NV_C_GLASS_FG_66, x, y, in, 1, 1.0f);
   }
 }
 

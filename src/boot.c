@@ -23,10 +23,10 @@ static struct {
 static struct {
   GLuint programa;
   GLint fase, frente, alfa, acento, base, tinta, centro;
-} shader[2];
+} shader;
 
-/* O quad usa o atributo 0 de gfx. Os dois programas têm custos distintos
- * mesmo em drivers GLES que não eliminam ramos de uniforms. */
+/* O quad usa o atributo 0 de gfx. O véu compacto é o mesmo desenho na metade
+ * da resolução: as três ondas da prancha aparecem nos dois. */
 static const char vertice[] = NV_GLSL_PREFIXO
   "attribute vec2 aPos; varying vec2 v;\n"
   "void main(){ v=vec2(aPos.x,1.0-aPos.y); gl_Position=vec4(2.0*aPos-1.0,0.0,1.0); }\n";
@@ -48,10 +48,7 @@ static const char fragmento[] =
   "              +0.12*tinta*luz((v-vec2(0.85,0.32))/vec2(0.48,0.44));\n"
   " float contraste=1.0-0.68*exp(-16.39*(x-0.5)*(x-0.5));\n"
   " vec3 perola=vec3(0.612)+0.38*acento;\n"
-  " rgb+=contraste*(0.33*perola*veu(x,y,0.0)+0.42*acento*veu(x,y,-1.0));\n"
-  "#ifndef COMPACTO\n"
-  " rgb+=contraste*0.42*acento*veu(x,y,1.0);\n"
-  "#endif\n"
+  " rgb+=contraste*(0.33*perola*veu(x,y,0.0)+0.42*acento*(veu(x,y,-1.0)+veu(x,y,1.0)));\n"
   // Mascara #veil da prancha, a mesma do seletor (p8_veu.c): 60% no centro,
   // 100% no anel de 49% e 40% nas bordas.
   " float raio=sqrt(2.0*(x-0.5)*(x-0.5)+1.486*(y-0.42)*(y-0.42));\n"
@@ -75,10 +72,10 @@ static GLuint compilar(GLenum tipo, const char **fontes, int n) {
   return 0;
 }
 
-static int preparar(int compacto) {
+static int preparar(void) {
   const char *vs[] = { vertice };
-  const char *fs[] = { NV_GLSL_PREFIXO, compacto ? "#define COMPACTO\n" : "", fragmento };
-  GLuint v = compilar(GL_VERTEX_SHADER, vs, 1), f = compilar(GL_FRAGMENT_SHADER, fs, 3);
+  const char *fs[] = { NV_GLSL_PREFIXO, fragmento };
+  GLuint v = compilar(GL_VERTEX_SHADER, vs, 1), f = compilar(GL_FRAGMENT_SHADER, fs, 2);
   GLuint p = 0;
   GLint ok = 0;
   if (v && f) {
@@ -92,14 +89,14 @@ static int preparar(int compacto) {
   if (v) glDeleteShader(v);
   if (f) glDeleteShader(f);
   if (!ok) { if (p) glDeleteProgram(p); return 0; }
-  shader[compacto].programa = p;
-  shader[compacto].fase = glGetUniformLocation(p, "fase");
-  shader[compacto].frente = glGetUniformLocation(p, "frente");
-  shader[compacto].alfa = glGetUniformLocation(p, "alfa");
-  shader[compacto].acento = glGetUniformLocation(p, "acento");
-  shader[compacto].base = glGetUniformLocation(p, "base");
-  shader[compacto].tinta = glGetUniformLocation(p, "tinta");
-  shader[compacto].centro = glGetUniformLocation(p, "centro");
+  shader.programa = p;
+  shader.fase = glGetUniformLocation(p, "fase");
+  shader.frente = glGetUniformLocation(p, "frente");
+  shader.alfa = glGetUniformLocation(p, "alfa");
+  shader.acento = glGetUniformLocation(p, "acento");
+  shader.base = glGetUniformLocation(p, "base");
+  shader.tinta = glGetUniformLocation(p, "tinta");
+  shader.centro = glGetUniformLocation(p, "centro");
   return 1;
 }
 
@@ -177,10 +174,10 @@ GfxRect boot_logo(GfxRect canto, float *alfa) {
 int boot_desenhar(float alfa, float tom) {
   if (!layout_tv_ativo()) return 0;
   int compacto = !cena.habilitado || cena.qualidade != VEU_CHEIO;
-  if (!shader[compacto].programa) {
-    if (cena.tentou & (1 << compacto)) return 0;
-    cena.tentou |= 1 << compacto;
-    if (!preparar(compacto)) return 0;
+  if (!shader.programa) {
+    if (cena.tentou) return 0;
+    cena.tentou = 1;
+    if (!preparar()) return 0;
   }
   float front = boot_ativo() ? cena.frente : 1.16f;
   // Abrir o login pelos Ajustes não reinicia a animação de arranque.
@@ -200,14 +197,14 @@ int boot_desenhar(float alfa, float tom) {
     GLint anterior;
     glGetIntegerv(GL_CURRENT_PROGRAM, &anterior);
     if (compacto) gfx_mini_comecar(&cena.mini, 0, 0, 0.5f);
-    glUseProgram(shader[compacto].programa);
-    glUniform1f(shader[compacto].fase, fase);
-    glUniform1f(shader[compacto].centro, 0.32f + 0.18f * tom);
-    glUniform1f(shader[compacto].frente, front);
-    glUniform1f(shader[compacto].alfa, compacto ? 1 : alfa * op);
-    glUniform3fv(shader[compacto].acento, 1, rgb);
-    glUniform3f(shader[compacto].base, GFX_TOK_RGB(NV_C_P8_VEIL_BASE));
-    glUniform3f(shader[compacto].tinta, GFX_TOK_RGB(NV_C_P8_VEIL_SKY));
+    glUseProgram(shader.programa);
+    glUniform1f(shader.fase, fase);
+    glUniform1f(shader.centro, 0.32f + 0.18f * tom);
+    glUniform1f(shader.frente, front);
+    glUniform1f(shader.alfa, compacto ? 1 : alfa * op);
+    glUniform3fv(shader.acento, 1, rgb);
+    glUniform3f(shader.base, GFX_TOK_RGB(NV_C_P8_VEIL_BASE));
+    glUniform3f(shader.tinta, GFX_TOK_RGB(NV_C_P8_VEIL_SKY));
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glUseProgram((GLuint)anterior);
     if (compacto) gfx_mini_terminar();
