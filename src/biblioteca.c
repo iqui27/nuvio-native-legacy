@@ -499,7 +499,6 @@ static const char *ROT_ORD[BIB_N_ORD] = { "Ordem da lista", "Título: A a Z", "A
                                           "Assistidos primeiro", "Não assistidos primeiro" };
 // Seletor "Exibição".
 enum { VIS_CARTAZ, VIS_LISTA, BIB_N_VIS };
-static const char *ROT_VIS[BIB_N_VIS] = { "Cartazes", "Lista" };
 // Seletor "Origem", so em Para ver: de onde vem a marca de lista do titulo.
 // Um titulo salvo em Trakt e Simkl aparece uma vez, em Todas e nas duas. Salvo
 // so nesta TV (sem fonte remota) conta como Conta Nuvio.

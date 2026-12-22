@@ -269,8 +269,8 @@ static int gFontes(const CatItem *c, int *alt, int *hdr) {
 }
 static int sgDe(const CatItem *c, long *id, char *nome, size_t n) {
   int g = (atoi(c->imdb + 2) - 9000700) / 10;
-  if (g < 0 || g >= N(PR_B106)) return 0;
-  *id = g + 1; snprintf(nome, n, "%s", PR_B106[g].nome); return 1;
+  if (g < 0 || g >= N(PR_SAGAS)) return 0;
+  *id = g + 1; snprintf(nome, n, "%s", PR_SAGAS[g].nome); return 1;
 }
 static void sgPedir(const CatItem *c) { (void)c; }
 static unsigned sgRev(void) { return 1; }
@@ -363,16 +363,16 @@ int main(int argc, char **argv) {
   SE("B1-06") {
     biblioteca_sagas(&gSagas);
     nItens = 0;
-    for (int g = 0; g < N(PR_B106); g++)
-      for (int k = 0; k < PR_B106[g].n; k++) {
+    for (int g = 0; g < N(PR_SAGAS); g++)
+      for (int k = 0; k < PR_SAGAS[g].n; k++) {
         char meta[16]; snprintf(meta, sizeof meta, "%d", 1990 + k);
         CatItem *c = &itens[nItens];
-        item(c, 700 + g * 10 + k, PR_B106[g].nome, k < 4 ? PR_B106[g].capa[k] : 0, meta, "Trakt");
+        item(c, 700 + g * 10 + k, PR_SAGAS[g].nome, k < 4 ? PR_SAGAS[g].capa[k] : 0, meta, "Trakt");
         c->naColecao = 1; nItens++;
       }
     publica();
-    for (int g = 0; g < N(PR_B106); g++)
-      for (int k = 0; k < PR_B106[g].vistos; k++) {
+    for (int g = 0; g < N(PR_SAGAS); g++)
+      for (int k = 0; k < PR_SAGAS[g].vistos; k++) {
         char id[16]; snprintf(id, sizeof id, "tt%07d", 9000700 + g * 10 + k); cat_historico_definir_id(id, "movie", 1);
       }
     entrar(MODO_COLECOES); foto("B1-06");

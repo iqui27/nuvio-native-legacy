@@ -163,7 +163,7 @@ static const PrTit PR_B411[] = {
   { "Fright Night", 90, "12", "" },
 };
 /* Terceira fileira da B3-01/B3-07: so as capas aparecem sob o fade. */
-static const struct { const char *nome; int n, vistos, capa[4]; } PR_B106[] = {
+static const struct { const char *nome; int n, vistos, capa[4]; } PR_SAGAS[] = {
   { "Dune", 2, 1, { 120, 8 } },
   { "John Wick", 4, 4, { 122, 123, 124, 125 } },
   { "Toy Story", 5, 3, { 92, 188, 152, 153 } },
