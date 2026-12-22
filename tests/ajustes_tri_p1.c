@@ -340,21 +340,21 @@ static void inlineToque(void) {
 }
 // Re-review 3, P1 (b): a preview row only previews/selects; only Apply applies.
 static void previaNaoAplica(void) {
-  const PonteiroAlvo *a;
   valor[AJ_DET_BLUR_NAO_VISTOS] = 1; valor[AJ_PAUSA_ELENCO] = 1; valor[AJ_HERO_TRAILER] = 1;
   triIniciar(); assert(triPresetPreparar(2)); triUtilAbrir(TRI_U_REVISAO); triUtilVolta = TRI_U_PRESETS; quadros(30);
   // remote: OK on a row
   key(SDLK_RETURN);
   confere(triUtil == TRI_U_REVISAO && valor[AJ_HERO_TRAILER] == 1, "Previa: OK numa linha nao aplica nada");
   confere(triAcao == 1, "Previa: OK numa linha leva o foco a Aplicar");
-  // touch: tap on a row
+  // Na folha da TV as linhas nao sao alvo: um clique nelas cai no anteparo (FA15K).
   triAcao = 0; triLinha = 0; quadros(20);
-  a = linha(triIlha2R(), 1);
-  confere(a != NULL, "Previa: a 2a linha tem alvo");
-  if (a) { tocar(a); confere(triUtil == TRI_U_REVISAO && valor[AJ_HERO_TRAILER] == 1 && valor[AJ_PAUSA_ELENCO] == 1, "Previa: toque numa linha nao aplica nada"); }
+  { const PonteiroAlvo *v[64]; PonteiroAlvo linhas; int n = listar(folhaTela(), v, 64);
+    confere(n == 2, "Previa: so Aplicar e Manter tem alvo");
+    if (n) { linhas = *v[0]; linhas.y -= linhas.h * 2.0f; tocar(&linhas);
+      confere(triUtil == TRI_U_REVISAO && valor[AJ_HERO_TRAILER] == 1 && valor[AJ_PAUSA_ELENCO] == 1, "Previa: toque numa linha nao aplica nada"); } }
   // only Apply applies
   quadros(10);
-  { const PonteiroAlvo *v[64]; int n = listar(triIlha2R(), v, 64);
+  { const PonteiroAlvo *v[64]; int n = listar(folhaTela(), v, 64);
     if (n >= 2) { tocar(v[n - 2]); confere(triUtil == TRI_U_PRESETS && valor[AJ_HERO_TRAILER] == 0, "Previa: so o toque em Aplicar aplica"); } }
   key(SDLK_ESCAPE); quadros(5); if (triUtil) key(SDLK_ESCAPE);
 }
@@ -832,8 +832,8 @@ static void r3MiniaturasDesligadas(void) {
   assert(openseek_definir_endereco(""));
   valor[AJ_SEEKR_LIGADO] = lig0; valor[AJ_PREVIA_PROVEDOR] = prov0; valor[AJ_AVANCADAS] = av0; previaAplicar();
 }
-// PR #880 r3 (P1): a number and a choice opened from "Diferentes do padrao"
-// stack an editor blade over the route in the Palco (it was invisible).
+// PR #880 r3 (P1): a number and a choice reached from "Diferentes do padrao"
+// must show their editor (it was invisible) and Back must return to the route.
 static void r3DifEditor(void) {
   static const int ops[2] = { AJ_PROXIMO_CONTAGEM, AJ_TELA_ABERTURA };
   int antes[AJ_N];
@@ -852,16 +852,18 @@ static void r3DifEditor(void) {
     confere(idx >= 0, msg);
     if (idx < 0) continue;
     for (int i = 0; i < idx; i++) key(SDLK_DOWN);
+    // The TV sheet takes the row to the option's own page (board Lv4UN); the
+    // editor opens there and Back walks page -> sheet with the row kept.
+    key(SDLK_RETURN); quadros(40);
+    snprintf(msg, sizeof msg, "r3: %s aberto de Diferentes leva a pagina dele com a linha em foco", rotuloOpcao(op));
+    confere(triBladeLayout() && triUtil == TRI_U_NADA && !uxEditor && focoOp == op && triIlha == TRI_LISTA && valor[op] == salvo, msg);
     key(SDLK_RETURN); quadros(40);
     n = triPilha(t, v, p);
-    snprintf(msg, sizeof msg, "r3: Palco: %s aberto de Diferentes empilha TRI_PG_UTIL + TRI_PG_ED (n=%d)", rotuloOpcao(op), n);
-    confere(triBladeLayout() && triUtil == TRI_U_DIF && uxEditor == 1 && uxOp == op &&
-            n == 2 && t[0] == TRI_PG_UTIL && t[1] == TRI_PG_ED && v[1] == op, msg);
+    snprintf(msg, sizeof msg, "r3: %s: o editor abre sobre a pagina (n=%d)", rotuloOpcao(op), n);
+    confere(uxEditor == 1 && uxOp == op && n >= 1 && t[n - 1] == TRI_PG_ED && v[n - 1] == op, msg);
     alvos = listar(pgInspIlha(), lv, 64);
-    snprintf(msg, sizeof msg, "r3: o editor de %s e desenhado na blade 1 com alvos de ponteiro (%d)", rotuloOpcao(op), alvos);
+    snprintf(msg, sizeof msg, "r3: o editor de %s e desenhado com alvos de ponteiro (%d)", rotuloOpcao(op), alvos);
     confere(alvos > 0 && ajPontEditor, msg);
-    confere(triIlha == TRI_LISTA && uxDifs[uxDifFoco] == op,
-            "r3: o foco fica na linha de Diferentes (a rota) com o editor no inspetor");
     p0 = uxPendente;
     // A number moves with LEFT/RIGHT (UP/DOWN go to the "Restaurar" footer);
     // a choice list moves with UP/DOWN (RIGHT goes to the footer).
@@ -870,17 +872,19 @@ static void r3DifEditor(void) {
       if (uxPendente == p0) { key(numero ? SDLK_LEFT : SDLK_DOWN); quadros(4); } }
     confere(uxEditor == 1 && uxPendente != p0 && valor[op] == salvo, "r3: as setas mudam o rascunho do editor sem gravar");
     key(SDLK_ESCAPE); quadros(30);
-    confere(!uxEditor && triUtil == TRI_U_DIF && valor[op] == salvo && triProfundidade() == 0,
-            "r3: Voltar fecha o editor e devolve Diferentes do padrao");
-    for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) uxDifFoco = i;
-    key(SDLK_RETURN); quadros(40);
+    confere(!uxEditor && triUtil == TRI_U_NADA && focoOp == op && valor[op] == salvo,
+            "r3: Voltar fecha o editor e fica na pagina, sem gravar");
+    key(SDLK_ESCAPE); quadros(30);
+    confere(triUtil == TRI_U_DIF && uxNDifs && uxDifs[uxDifFoco] == op && valor[op] == salvo && triProfundidade() == 0,
+            "r3: o segundo Voltar devolve Diferentes do padrao na mesma linha");
+    key(SDLK_RETURN); quadros(40); key(SDLK_RETURN); quadros(40);
     alvos = listar(pgInspIlha(), lv, 64);
     { const PonteiroAlvo *outro = NULL;
       int pAntes = uxPendente;
       for (int i = 0; i < alvos && !outro; i++) if ((lv[i]->ativar || lv[i]->focar) && lv[i]->a != pAntes) outro = lv[i];
       if (outro) clicar(outro);
       confere(outro && (uxPendente != pAntes || valor[op] != salvo || !uxEditor),
-              "r3: o editor na blade 1 responde ao ponteiro"); }
+              "r3: o editor responde ao ponteiro"); }
     if (uxEditor) key(SDLK_ESCAPE);
     quadros(20);
     valor[op] = salvo;

@@ -440,7 +440,7 @@ static void triRevisaoFechar(int aplicou) {
 static int triRevisaoEvento(SDL_Keycode k) {
   if (uxVoltar(k)) { triRevisaoFechar(0); return 1; }
   if (triBladeLayout()) {   // a pergunta nasce em Aplicar; CIMA so quando a lista rola
-    if (!triAcao && k != SDLK_UP && k != SDLK_DOWN) triAcao = 1;
+    if (!triAcao && k != SDLK_UP && k != SDLK_DOWN && !uxOk(k)) triAcao = 1;
     if (k == SDLK_UP && triAcao && rvN <= AF_REV_VIS) return 1;
     if (k == SDLK_UP && triAcao) { triAcao = 0; triLinha = rvN - 1; return 1; }
   }
