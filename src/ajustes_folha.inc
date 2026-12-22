@@ -6,7 +6,7 @@
 // ajFolhaPedir/ajFolhaPergunta: o ULTIMO pedido do quadro e a folha em cena, e um
 // quadro sem pedido fecha a que estava aberta.
 enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO, AF_TECLADO,
-       AF_FILEIRAS, AF_FILTROS, AF_ORDEM, AF_PERMITIDOS, AF_HEROCAT, AF_PERFIL, AF_CONTAS };
+       AF_FILEIRAS, AF_FILTROS, AF_ORDEM, AF_PERMITIDOS, AF_HEROCAT, AF_PERFIL, AF_CONTAS, AF_GUIA };
 #define AF_FG   NV_C_GLASS_FG
 #define AF_88   NV_C_GLASS_FG_88
 #define AF_66   NV_C_GLASS_FG_66
@@ -177,7 +177,10 @@ static void afBuscaDigitar(int celular) {
   teclado_permitir_vazio(1);
   if (celular) teclado_celular_abrir();
 }
+static int gtBuscaTeclado(int r);
+static void gtBuscaVoltar(void);
 static int afBuscaTeclado(int r) {   // o que veio do teclado; 1 = era da busca
+  if (gtBuscaTeclado(r)) return 1;
   if (!afBDigita || r == TECLADO_NADA) return 0;
   afBDigita = 0;
   if (r == TECLADO_PRONTO) {
@@ -469,12 +472,14 @@ static void uxVoltarBusca(void) {
   uxVeioBusca = 0;
   if (uxBuscaLocal == 1) afBuscaVoltar();
   else if (uxBuscaLocal == 2) { int f = uxDifFoco; triUtilAbrir(TRI_U_DIF); uxDifFoco = f < uxNDifs ? f : 0; }
+  else if (uxBuscaLocal == 3) gtBuscaVoltar();
   else uxPediuBusca = 2;
   uxBuscaLocal = 0;
 }
 
 #include "ajustes_folha_listas.inc"
 #include "ajustes_folha_contas.inc"
+#include "ajustes_guia_tv.inc"
 
 // --- O PONTEIRO ------------------------------------------------------------------------------
 static void afPontFocar(int i, int b) {
@@ -486,6 +491,7 @@ static void afPontFocar(int i, int b) {
     case AF_PRESETS: if (triUtil == TRI_U_REVISAO) triAcao = i + 1; else { triLinha = i; triAcao = b; } break;
     case AF_DIF: triAcao = b; if (!b) uxDifFoco = i; break;
     case AF_VINCULO: afVFoco = i; break;
+    case AF_GUIA: gtB.foco = i; break;
   }
 }
 
@@ -514,6 +520,7 @@ static void ajFolhaDesenhar(void) {
       case AF_HEROCAT: afMontarHeroCat(); break;
       case AF_PERFIL: afMontarPerfil(); break;
       case AF_CONTAS: afMontarContas(); break;
+      case AF_GUIA: afMontarGuia(); break;
       case AF_TECLADO: teclado_folha_montar(&ajFolha, AF_TECLADO); break;
     }
   }

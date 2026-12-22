@@ -77,6 +77,8 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
 void teclado_permitir_vazio(int permitir);
 // Depois de abrir: ja mostra o QR do "Digitar pelo celular" (a linha da busca).
 void teclado_celular_abrir(void);
+int  teclado_voz_disponivel(void);   // a TV tem ditado e o teclado pode usa-lo
+void teclado_voz_abrir(void);         // com o teclado aberto: comeca a ouvir, como o botao "Falar"
 // Depois de teclado_abrir_com: que campo e este. SENHA mostra um ponto por
 // caractere; EMAIL e SENHA pedem o teclado certo ao sistema (Android). A
 // proxima abertura volta a TEXTO.

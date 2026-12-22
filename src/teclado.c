@@ -1029,6 +1029,12 @@ static void okBarra(void) {
   else abrirImeAgora();
 }
 
+int teclado_voz_disponivel(void) { return vozOk(); }
+void teclado_voz_abrir(void) {
+  if (!teclado_aberto() || !vozOk()) return;
+  fileira = -1; coluna = TE_B_FALAR;
+  okBarra();
+}
 void teclado_celular_abrir(void) {
   if (!teclado_aberto() || !celb_digitar_disponivel()) return;
   fileira = -1; coluna = TE_B_CEL;

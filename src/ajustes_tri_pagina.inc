@@ -1437,13 +1437,14 @@ static int pgAtalhosEvento(SDL_Keycode k) {
 static GLuint pgBaseTex;
 static int pgBaseW, pgBaseH, pgBasePronta;
 static unsigned pgBaseChave, pgBaseVista;
+static int pgBaseQuem;   // 0 as paginas, 1 o Guia de uso, 2 a grade "O que o Nuvio faz?"
 static unsigned pgBaseConta(void) {
   char b[220];
   float ar, ag, ab;
   GLint vp[4] = { 0 };
   ajustes_acento(&ar, &ag, &ab);
   glGetIntegerv(GL_VIEWPORT, vp);
-  snprintf(b, sizeof b, "%d.%.2f.%d.%d.%d.%d.%d.%u.%.0f.%.0f.%.0f.%.0f.%.3f.%d.%d", pgDest, pgLarg(), ajVid(), ajustes_vidro_contorno(), vp[2], vp[3], (int)ajustes_home_layout(),
+  snprintf(b, sizeof b, "%d.%d.%.2f.%d.%d.%d.%d.%d.%u.%.0f.%.0f.%.0f.%.0f.%.3f.%d.%d", pgBaseQuem, pgDest, pgLarg(), ajVid(), ajustes_vidro_contorno(), vp[2], vp[3], (int)ajustes_home_layout(),
            gfx_ctx_geracao(), ar * 255, ag * 255, ab * 255, pgDx(), ajustes_tamanho_ajustes(), fundo_modo(), ajustes_vidro_fosco());
   return pvMistura(2166136261u, b);
 }
@@ -1496,6 +1497,7 @@ static void pgBaseGuardar(void) {
 static void pgDesenhar(int modal) {
   float g0 = gfx_opacidade_grupo, p = pgProf(), nomes = 1.0f - pgSuave(p / 0.6f), la = pgListaA, k = triClamp(pgTroca * 2, 0, 1), t = pgSuave(pgTroca);
   int red = ajustes_animacoes_reduzidas(), lista = pgDest || la > 0.01f;
+  pgBaseQuem = 0;
   if (!pgBaseUsar()) {
     ajFundo();
     pgIlhaMat(pgMenuR(), 36, 1);
@@ -1556,7 +1558,7 @@ static void pgAtualizar(float dt) {
   if (pgDest) { if (red || pgP >= 0.919f) pgListaA = pgRampa(pgListaA, 1, dt, red ? PG_RED_MS : NV_MOTION_SETTINGS_DEPTH_MS / 2.0f); }
   else pgListaA = pgRampa(pgListaA, 0, dt, PG_SAI_MS);
   // Rastro do foco.
-  if (pgTrOn) {
+  if (pgTrOn && !guiaAberto) {   // no guia quem leva o rastro e o proprio guia
     float e = 1 - expf(-25.0f * dt);
     GfxRect alvo = { 0 };
     int ok = 0;

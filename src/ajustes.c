@@ -15172,11 +15172,13 @@ static void ajDesenharTudo(Uint32 agora) {
   if (ajQuadroPlugins) { AjPluginsVista v = { 0, ajQuadroPlugins - 1, 0, 0, "" }; ajustes_desenhar_plugins(&v); return; }
 #endif
   montarTela();
-  if (guiaAberto) { ponteiro_camada(); guiaDesenhar(); return; }
+  if (triBladeLayout() && guiaAberto && guiaVis > .99f) { ponteiro_camada(); guiaTvDesenhar(1); ajFolhaDesenhar(); return; }
+  if (guiaAberto && !triBladeLayout()) { ponteiro_camada(); guiaDesenhar(); return; }
   if (tourAberto && tourVis > .99f) { ponteiro_camada(); tourDesenhar(); return; }
   triDesenhar();
   // Tour enter/exit: the page fades and rises over v4 instead of cutting.
   if (tourVis > .01f) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
+  if (guiaVis > .01f) { if (guiaAberto) ponteiro_camada(); guiaTvDesenhar(guiaVis); }
 
   // A folha de fileiras cobre a lista; o vinculo cobre as duas, porque ele e a
   // unica coisa aqui com prazo (o codigo do dispositivo expira).

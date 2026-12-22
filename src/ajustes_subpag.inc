@@ -12,6 +12,7 @@ void ajustes_subpag_moldura(int plugins, const char *const *cam, int n, GfxRect 
   sec = uxSecaoDe(plugins ? AJ_PLUGINS : AJ_ADDONS);
   spAtiva = 1; pgDest = 1; pgP = pgListaA = 1;
   *lista = pgListaIlha(); *insp = pgInspIlha();
+  pgBaseQuem = 0;
   if (!pgBaseUsar()) {
     ajFundo();
     pgIlhaMat(pgMenuR(), 36, 1); pgIlhaMat(*lista, 36, 1); pgIlhaMat(*insp, 36, 1);
