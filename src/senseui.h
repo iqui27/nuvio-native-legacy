@@ -13,6 +13,7 @@
 #include "senseacao.h"
 
 void senseui_abrir(int iniciarOuvindo);
+void senseui_abrir_pausa(void);                  // OK no Nuvio Sense do Painel de Pausa
 void senseui_abrir_dock(void);
 void senseui_perguntas_dock(void);
 void senseui_frase_dock(const char *frase);

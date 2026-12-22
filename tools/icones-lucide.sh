@@ -68,7 +68,7 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
-list-music copy-plus circle-user
+list-music copy-plus circle-user target
 cake map-pin id-card drama
 image-off file-pen
 search-x clock-3 calendar-range list-checks
@@ -94,7 +94,7 @@ LOCAIS="farol smile"
 # (JJRj8). SVG da tag 1.48.0 transcritos a mao.
 # "rectangle-horizontal bookmark-plus scan-line list-filter" e do FLUXO 04 (D3-03, D4-05, O1-07,
 # D8-05): o estilo Paisagem, o vazio dos Salvos e o Diagnosticar da Saude. SVG transcritos a mao da tag 1.48.0.
-# A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
+# A linha "list-music copy-plus circle-user target" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"
 # (Anterior da Musica) ja vem na linha do Fluxo 05.
