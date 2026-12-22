@@ -1,7 +1,6 @@
 #include "imdbnota.h"
 #include "vertudo_pag.h"
 #include "vertudo.h"
-#include "memtemp.h"
 #include "servidores.h"
 #include "marcastream.h"
 #include "posterprov.h"
@@ -1174,16 +1173,33 @@ static int celulaAceitaMenu(void) {
   return viewItem(foco, &it);
 }
 static int vistoItem(const CatItem *it) { return cat_visto(it) || desc_filme_visto(it); }
+// Rascunho de contarVistos. Cresce com a lista e fica: a conta se repete a cada
+// 1,5 s com a tela animando, e o vetor cheio eram 1,4 MiB.
+static struct { VcEntrada *ent; char (*ids)[64], (*tipos)[8]; int cap; } vistosRasc;
+static int vistosRascCabe(int n) {
+  int cap = vistosRasc.cap ? vistosRasc.cap : 64;
+  void *p;
+  if (n <= vistosRasc.cap) return 1;
+  while (cap < n) cap *= 2;
+  if (cap > VT_UI_MAX) cap = VT_UI_MAX;
+  // `cap` so sobe com os tres no tamanho novo; um que ja cresceu fica maior.
+  if (!(p = realloc(vistosRasc.ent, sizeof *vistosRasc.ent * (size_t)cap))) return 0;
+  vistosRasc.ent = p;
+  if (!(p = realloc(vistosRasc.ids, sizeof *vistosRasc.ids * (size_t)cap))) return 0;
+  vistosRasc.ids = p;
+  if (!(p = realloc(vistosRasc.tipos, sizeof *vistosRasc.tipos * (size_t)cap))) return 0;
+  vistosRasc.tipos = p;
+  vistosRasc.cap = cap;
+  return 1;
+}
 static void contarVistos(int n) {
   if (n > VT_UI_MAX) n = VT_UI_MAX;
-  // Do tamanho da lista e so durante a conta (o vetor cheio eram 1,4 MiB).
-  VcEntrada *ent NV_TEMP = malloc(sizeof *ent * (size_t)(n > 0 ? n : 1));
-  char (*ids)[64] NV_TEMP = malloc(sizeof *ids * (size_t)(n > 0 ? n : 1));
-  char (*tipos)[8] NV_TEMP = malloc(sizeof *tipos * (size_t)(n > 0 ? n : 1));
   int ne = 0;
-  if (!ent || !ids || !tipos) return;   // ficam as marcas da conta anterior
+  if (!vistosRascCabe(n)) return;   // ficam as marcas da conta anterior
+  VcEntrada *ent = vistosRasc.ent;
+  char (*ids)[64] = vistosRasc.ids, (*tipos)[8] = vistosRasc.tipos;
   sagaVistos = 0;
-  for (int i = 0; i < n && i < VT_UI_MAX; i++) {
+  for (int i = 0; i < n; i++) {
     CatItem it;
     int ok = viewItem(i, &it);
     celVisto[i] = ok && vistoItem(&it);
