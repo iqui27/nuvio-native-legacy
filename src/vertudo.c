@@ -5663,10 +5663,12 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
       if (ap <= 0.0f) ap = 3.0f;
       w = h * ap; if (w > 136.0f * e) { w = 136.0f * e; h = w / ap; }
       gfx_tex_aspect_atual = 0.0f;
-      if (tex_cor_fundo(vtCbLogo, &fr, &fg, &fb) != 1)
-        gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f,
-                 GFX_TOK_RGB(NV_C_GLASS_FG), a);
-      else gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 6.0f / h, 1, 1, 1, a);
+      if (tex_cor_fundo(vtCbLogo, &fr, &fg, &fb) == 1)
+        gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 6.0f / h, 1, 1, 1, a);
+      else if (tex_logo_tom_unico(vtCbLogo) == 0 && tex_luminancia(vtCbLogo) >= 80)   // CF-20: o logo com foto dentro
+        gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      else gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f,
+                    GFX_TOK_RGB(NV_C_GLASS_FG), a);
       x += w + 18.0f * e;
     }
   }

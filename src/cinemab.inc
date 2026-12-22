@@ -1609,19 +1609,20 @@ static float cbTrkLarg(TxtEstilo est, const char *s, float trk) {
 // `corta`: o que passa de `max` linhas sai com reticencias, em vez de 0.
 #define CB_TRK_LIN 6
 static int cbTrkQuebraC(TxtEstilo est, const char *t, float larg, float trk, int max, const char **lin, int corta) {
-  static struct { char de[900], txt[904]; int est, n, max; float larg; short em[CB_TRK_LIN]; } mem[4];
+  static struct { char de[900], txt[904]; int est, n, max, corta; float larg, trk; short em[CB_TRK_LIN]; } mem[4];
   static int vez;
   int k, m;
   if (max > CB_TRK_LIN) max = CB_TRK_LIN;
   if (strlen(t) >= sizeof mem[0].de) return 0;
   for (m = 0; m < 4; m++)
-    if (mem[m].est == (int)est && mem[m].max == max && mem[m].larg == larg && !strcmp(mem[m].de, t)) break;
+    if (mem[m].est == (int)est && mem[m].max == max && mem[m].larg == larg && mem[m].trk == trk &&
+        mem[m].corta == corta && !strcmp(mem[m].de, t)) break;
   if (m == 4) {
     char *p, *ini, *ult = NULL;
     m = vez; vez = (vez + 1) % 4;
     snprintf(mem[m].de, sizeof mem[m].de, "%s", t);
     snprintf(mem[m].txt, sizeof mem[m].txt, "%s", t);
-    mem[m].est = (int)est; mem[m].max = max; mem[m].larg = larg; mem[m].em[0] = 0;
+    mem[m].est = (int)est; mem[m].max = max; mem[m].larg = larg; mem[m].trk = trk; mem[m].corta = corta; mem[m].em[0] = 0;
     mem[m].n = cbCiLatina(t) ? 1 : 0;
     for (ini = p = mem[m].txt; mem[m].n; p++) {
       char c = *p;
@@ -1957,6 +1958,7 @@ static int cbElTecla(SDL_Keycode k, int ok) {
 }
 // CB-07 comeca em 511; CF-05, em 559 (o filme nao tem a linha de episodios).
 static float cbElY(float y) { return ehSerie() ? y : y + 48.0f; }
+static float cbElEpsT;   // 0 sem a linha dos episodios .. 1 aberta
 static void cbElTexto(const CatItem *ci, int i, int n, float dy, float a) {
   char lin[96];
   if (a <= 0.002f) return;
@@ -1975,6 +1977,15 @@ static void cbElTexto(const CatItem *ci, int i, int n, float dy, float a) {
     cbTrkBlocoC(TXT_CB_32L, lin, NV_C_GLASS_FG, 596.0f, (ehSerie() ? 621.0f : 667.0f) + dy, 640.0f, 39.0f,
                 CB_TRK_32L, a, 1, 1);
   }
+  // CB-07: "19 episódios" a 674; cbElEpsT abre a linha quando a contagem chega.
+  if (ehSerie() && cbElEpsT > 0.002f) {
+    int ne = extras_elenco_eps(ci->elenco[i].tmdb, ci->elenco[i].nome);
+    if (ne > 0) {
+      cbIcone("aj_tv-minimal-play", 596.0f, 674.0f + dy, 32.0f, NV_C_GLASS_FG_88, a * cbElEpsT);
+      snprintf(lin, sizeof lin, i18n(ne == 1 ? "%d episódio" : "%d episódios"), ne);
+      cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG_88, 638.0f, 676.0f + dy, a * cbElEpsT);
+    }
+  }
 }
 static void cbElenco(float a) {
   static const GfxRect FOCO = { 120.0f, 206.0f, 420.0f, 630.0f }, FILA = { 1280.0f, 476.0f, 240.0f, 360.0f };
@@ -1983,6 +1994,8 @@ static void cbElenco(float a) {
   float t, sai, ent, rec, a0 = a;
   if (n < 1) return;
   if (cbElFoco >= n) cbElFoco = n - 1;
+  if (!ehSerie() || !extras_elenco_eps_tem()) cbElEpsT = 0.0f;
+  else cbElEpsT = red ? 1.0f : anim_rampa(cbElEpsT, 1.0f, cbDt, (float)NV_MOTION_EXIT_MS);
   // CS-07: com o trilho em foco o Elenco recolhe e o trilho sobe.
   rec = cbRelHost(CB_ELENCO) ? cbRelPasso() : 0.0f;
   a *= 1.0f - rec;
@@ -2037,10 +2050,10 @@ static void cbElenco(float a) {
   }
   if (t < 0.4f && cbElDe >= 0 && cbElDe < n) cbElTexto(ci, cbElDe, n, 0.0f, a * sai);
   cbElTexto(ci, cbElFoco, n, red ? 0.0f : (1.0f - ent) * NV_MOTION_ENTER_DY, a * ent);
-  // CB-07: a prancha poe o botao 34 abaixo da linha "N episodios"; sem essa
-  // contagem no elenco do app, ele fica 34 abaixo do papel. CF-05: a 742, 22/600.
+  // CB-07: o botao fica 34 abaixo da linha "N episodios" (740); enquanto a
+  // contagem nao chega, 34 abaixo do papel (694). CF-05: a 742, 22/600.
   if (ehSerie()) {
-    GfxRect b = { 596.0f, 694.0f, 22.0f + 32.0f + 12.0f + cbTextoLarg(TXT_CB_24B, i18n("Filmografia")) + 30.0f, 64.0f };
+    GfxRect b = { 596.0f, anim_mistura(694.0f, 740.0f, cbElEpsT), 22.0f + 32.0f + 12.0f + cbTextoLarg(TXT_CB_24B, i18n("Filmografia")) + 30.0f, 64.0f };
     cbCapsula(b, NV_C_GLASS_SEG_ON, a);
     cbIcone("aj_clapperboard", b.x + 22.0f, b.y + 16.0f, 32.0f, NV_C_GLASS_FG, a);
     cbTexto(TXT_CB_24B, i18n("Filmografia"), NV_C_GLASS_FG, b.x + 66.0f, b.y + 18.0f, a);
@@ -3756,8 +3769,9 @@ static int cbDeLinhas(CbDeLinha *l) {
   #undef CB_DE_POE
   return n;
 }
-// Marca branca recortada (como os cartoes de estudio); com fundo proprio, como
-// veio. Devolve a largura usada; 0 sem textura.
+// Marca branca recortada (como os cartoes de estudio); com fundo proprio, ou
+// clara e de varios tons (a foto dentro do logo da Alcon, CF-19), como veio.
+// Devolve a largura usada; 0 sem textura.
 static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMax, float a) {
   GLuint t = logo && logo[0] && !tex_falhou(logo) ? tex_obter_larg(logo, wMax) : 0;
   float ap, w, h, fr, fg, fb;
@@ -3766,9 +3780,11 @@ static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMa
   h = hMax; w = h * ap;
   if (w > wMax) { w = wMax; h = w / ap; }
   gfx_tex_aspect_atual = 0.0f;
-  if (tex_cor_fundo(logo, &fr, &fg, &fb) != 1)
-    gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
-  else gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 8.0f / h, 1, 1, 1, a);
+  if (tex_cor_fundo(logo, &fr, &fg, &fb) == 1)
+    gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 8.0f / h, 1, 1, 1, a);
+  else if (tex_logo_tom_unico(logo) == 0 && tex_luminancia(logo) >= 80)
+    gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+  else gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   return w;
 }
 // CF-19: cada logo no seu peso optico (a prancha: 84 de alto no estreito,
@@ -4013,6 +4029,10 @@ static void cbDesenhar(int s) {
   else if (cbTrDono && !trailer_cheia()) cbTrFechar();
   cbFundo(s, a, dt);
   if (nivel) cbPreCarregar();   // a volta ao hero ja pediu na dica
+  if (nivel && ehSerie()) {
+    const CatItem *ci = cat_item(idx);
+    if (ci && ci->nElenco > 0) extras_elenco_eps_pedir(ci->imdb, ci->tmdb);
+  }
   if (anim_borda_passo(&cbBorda, dt, anim_politica_reduzida)) dx = cbBorda.x;
   // O que sai some antes de o novo entrar ($motion-exit-ms).
   if (cbSaida > 0.0f && cbDe > 0 && cbDe <= cbN && cbLista[cbDe] != s) {

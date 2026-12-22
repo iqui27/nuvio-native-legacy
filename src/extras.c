@@ -2304,6 +2304,83 @@ static void *buscarEpComent(void *arg) {
   rede_job_soltar(p->job); free(p);
   return NULL;
 }
+// EPISODIOS DE CADA PESSOA DO ELENCO (Cinema B CB-07, "19 episódios"). Os
+// creditos da ficha nao trazem a contagem; ela so vem de aggregate_credits, um
+// corpo grande nas series longas. Por isso e um pedido a parte, num fio
+// proprio, uma vez por serie e so quando a pagina entra nas secoes: a ficha
+// nunca espera por ele e, sem resposta, a linha apenas nao aparece.
+#define EL_EPS_MAX 160
+static struct { long id; int eps; char nome[48]; } elEps[EL_EPS_MAX];
+static int  elEpsN;
+static char elEpsId[24];
+static unsigned elEpsGer;
+typedef struct { unsigned ger; long tmdb; char chave[96]; } ElEpsPedido;
+// Chamar com `trava`.
+static void elEpsLer(const char *corpo) {
+  elEpsN = 0;
+  for (const char *p = js_array(corpo, NULL, "cast"); p && elEpsN < EL_EPS_MAX; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    int e;
+    if (!f) break;
+    e = js_int(p, f, "total_episode_count", 0);
+    if (e <= 0) continue;
+    elEps[elEpsN].id = (long)js_num(p, f, "id", 0.0);
+    elEps[elEpsN].eps = e;
+    js_texto(p, f, "name", elEps[elEpsN].nome, sizeof elEps[elEpsN].nome);
+    elEpsN++;
+  }
+}
+static void *buscarElEps(void *arg) {
+  ElEpsPedido p = *(ElEpsPedido *)arg;
+  char url[224], *corpo;
+  free(arg);
+  snprintf(url, sizeof url, "https://api.themoviedb.org/3/tv/%ld/aggregate_credits?api_key=%s", p.tmdb, p.chave);
+  corpo = rede_baixar(url, 20);
+  pthread_mutex_lock(&trava);
+  if (corpo && p.ger == elEpsGer) elEpsLer(corpo);
+  pthread_mutex_unlock(&trava);
+  free(corpo);
+  return NULL;
+}
+void extras_elenco_eps_pedir(const char *imdb, long tmdbId) {
+  char id[24];
+  const char *dp;
+  ElEpsPedido *p;
+  pthread_t f;
+  if (!imdb || !imdb[0]) return;
+  snprintf(id, sizeof id, "%s", imdb);
+  if (strncmp(id, "tmdb:", 5) && (dp = strchr(id, ':')) != NULL) id[dp - id] = 0;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, elEpsId)) { pthread_mutex_unlock(&trava); return; }
+  if (elEpsId[0]) { elEpsId[0] = 0; elEpsN = 0; elEpsGer++; }
+  if (tmdbId <= 0 && !strcmp(id, idPedido)) tmdbId = tmdbPedido;
+  // Sem o numero do TMDB ainda (a ficha o resolve): tenta no proximo quadro.
+  if (tmdbId <= 0 || !desc_chave_tmdb()[0] || !ajustes_tmdb_elenco()) { pthread_mutex_unlock(&trava); return; }
+  snprintf(elEpsId, sizeof elEpsId, "%s", id);
+  elEpsGer++;
+  p = calloc(1, sizeof *p);
+  if (p) {
+    p->ger = elEpsGer; p->tmdb = tmdbId;
+    snprintf(p->chave, sizeof p->chave, "%s", desc_chave_tmdb());
+    if (pthread_create(&f, NULL, buscarElEps, p) == 0) pthread_detach(f);
+    else free(p);
+  }
+  pthread_mutex_unlock(&trava);
+}
+int extras_elenco_eps_tem(void) {
+  int n;
+  pthread_mutex_lock(&trava); n = elEpsN; pthread_mutex_unlock(&trava);
+  return n > 0;
+}
+int extras_elenco_eps(long pessoa, const char *nome) {
+  int i, r = 0;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < elEpsN && !r; i++)
+    if ((pessoa > 0 && elEps[i].id == pessoa) || (pessoa <= 0 && nome && nome[0] && !strcmp(elEps[i].nome, nome)))
+      r = elEps[i].eps;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
 static void epIniciar(void) {
   EpPedido *p=calloc(1,sizeof *p); pthread_t f;
   if (!p) { epFioVivo=0; epMais=0; return; }
@@ -2964,6 +3041,11 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
     memset(&trailer[i], 0, sizeof trailer[i]);
     snprintf(trailer[i].nome, sizeof trailer[i].nome, "%s", trailers[i]);
   }
+  pthread_mutex_unlock(&trava);
+}
+void extras_shot_elenco_eps(const char *id, const char *corpo) {
+  pthread_mutex_lock(&trava);
+  snprintf(elEpsId, sizeof elEpsId, "%s", id); elEpsGer++; elEpsLer(corpo);
   pthread_mutex_unlock(&trava);
 }
 void extras_shot_ficha(const char *id, const char *ficha) {

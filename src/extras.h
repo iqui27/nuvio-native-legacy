@@ -306,6 +306,13 @@ const char *extras_agenda_nome_ep(void);
 int         extras_agenda_temporada(void);
 int         extras_agenda_episodio(void);
 
+// Quantos episodios cada pessoa do elenco fez (Cinema B CB-07). O pedido e
+// proprio (aggregate_credits), uma vez por serie; chamar por quadro nao custa.
+// `_tem` = 1 quando a resposta chegou; a contagem e 0 para quem nao esta nela.
+void extras_elenco_eps_pedir(const char *imdb, long tmdbId);
+int  extras_elenco_eps_tem(void);
+int  extras_elenco_eps(long pessoa, const char *nome);
+
 // Titulos relacionados, para a aba "Mais como este".
 int  extras_n_relacionados(void);
 const char *extras_relacionado_titulo(int i);
@@ -322,6 +329,8 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
 void extras_shot_notas_temporada(int temporada, const int *notas, int n);
 void extras_shot_notas_temporada_tmdb(int temporada, const int *notas, int n);
 void extras_shot_ficha(const char *id, const char *ficha);
+// O corpo de /tv/<id>/aggregate_credits, como o fio de CB-07 o leria.
+void extras_shot_elenco_eps(const char *id, const char *corpo);
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas);
 // Publica, sem rede, os comentarios do episodio T/E (o mesmo feed do fio).
 void extras_shot_comentarios_ep(const char *imdb, int t, int e, const char *comentarios);

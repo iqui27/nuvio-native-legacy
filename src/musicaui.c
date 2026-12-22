@@ -142,7 +142,13 @@ int musicaui_previa_em_curso(const char *imdb, int temp, int faixa) {
 // ---- Cinema B (CB-11 a CB-13) ----------------------------------------------
 // Na secao Musica a previa embutida segue pelo album a partir de `faixa`
 // (A seguir), e Pausar segura a faixa em vez de parar.
-void musicaui_estilo_cb(int sim) { estiloCb = sim; }
+void musicaui_estilo_cb(int sim) {
+  estiloCb = sim;
+  if (sim && ui.qrUrl[0]) {   // CB-13: a placa do QR em $glass-fg
+    Qr q;
+    if (qr_gerar(&q, ui.qrUrl)) qr_textura_q_cor(&ui.qr, &q, 0, NV_C_GLASS_FG >> 8);
+  }
+}
 int musicaui_previa_album(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   int i;
   if (faixa < 0 || faixa >= a->n || !suporta()) return 0;
@@ -562,6 +568,7 @@ static void desenharCb(Uint32 agora) {
     txt_bloco_corta_bruto(TXT_CB_22R, i18n("Aponte a câmera do celular para abrir e salvar o álbum"),
                           GFX_TOK_BYTES(NV_C_GLASS_FG_66), 224, 704, 440, 29, c * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   else txtTok(TXT_CB_22R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224, 704, 440, c, 0);
+  txtTok(TXT_CB_22R, ui.a.direitos, NV_C_GLASS_FG_66, 224, 899, 440, c, 0);   // CB-12: "℗ 2022 …"
   // Coluna das faixas (entra da direita).
   {
     float x = 728 + dx, y;

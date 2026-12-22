@@ -171,8 +171,10 @@ int detmais_servidor(int acao) {
 static float alturaMenu(void) {
   float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
   float maxH = NV_TELA_H - DM_BORDA * 2.0f;
-  // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero); o resto rola.
-  if (estiloCb && temOrigem) maxH = origem.y + origem.h - DM_CB_TOPO;
+  // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero). Com mais
+  // linhas (servidores, celular) a caixa desce alem do botao, para nenhuma
+  // ficar escondida; so o que nao cabe na tela rola.
+  if (estiloCb && temOrigem) maxH = NV_TELA_H - DM_BORDA - DM_CB_TOPO;
   return h < maxH ? h : maxH;
 }
 static int linhasVisiveis(void) {

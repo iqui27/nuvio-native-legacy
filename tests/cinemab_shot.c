@@ -124,6 +124,9 @@ static void abrir(void) {
                          .nEst = 6, .estNome = estN, .estLogo = estL, .estTmdb = estId, .estRede = rede,
                          .nNotas = 5, .notaFonte = notaF, .notaValor = notaV };
       extras_shot_filme(ID, &fi); }
+    // CB-07: a contagem de /tv/<id>/aggregate_credits, por pessoa.
+    extras_shot_elenco_eps(ID, "{\"cast\":[{\"id\":36801,\"name\":\"Adam Scott\",\"roles\":[{\"character\":\"Mark Scout\",\"episode_count\":19}],\"total_episode_count\":19},"
+      "{\"id\":1,\"name\":\"Britt Lower\",\"roles\":[],\"total_episode_count\":19},{\"id\":2,\"name\":\"Tramell Tillman\",\"roles\":[],\"total_episode_count\":19}]}");
     extras_shot_ficha(ID,
       "{\"first_air_date\":\"2022-02-17\",\"last_air_date\":\"2025-03-20\",\"tagline\":\"Viver para trabalhar.\",\"status\":\"Returning Series\","
       "\"created_by\":[{\"name\":\"Dan Erickson\"}],\"networks\":[{\"name\":\"Apple TV\"}],"
@@ -185,6 +188,7 @@ int main(int argc, char **argv) {
     cbEpTempo = 0.0f; quadros(6); gravar("CB-03_EZdGK");
     assentar(); tecla(SDLK_UP); assentar(); gravar("CB-25_ntxj5");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 0);
+    vistoep_definir(ID, 1, 2, 1);   // na prancha so o E2 da fila esta em cor, a marca de ja visto
     tecla(SDLK_LEFT); assentar(); assentar(); gravar("CB-26_OmTiT");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
     tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar();
@@ -220,7 +224,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 24; i++) quadro(1.f / 12);
     gravar("CB-12_OdDCo");
     // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    musicaui_fechar(); assentar(); ok();   // reabre: a previa volta ao comeco da faixa 1
+    musicaui_fechar(); assentar(); cbMuTocar(0); ok();   // reabre com a previa no comeco da faixa 1
     { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 24; i++) quadro(1.f / 12);
     gravar("CB-13_mNrxH");
     musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
