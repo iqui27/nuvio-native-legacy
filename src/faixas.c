@@ -3599,7 +3599,7 @@ static void chaveFaixas(float x, float cy, float f, float a) {
 // this file's own audio, or "From another source" (the count and a chevron;
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
 static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
-  int k, tipo = tipoLinha(i, &k), ativo = 0, c = sel ? 255 : 219, cs = 122, entrada = 0;
+  int k, tipo = tipoLinha(i, &k), ativo = 0, c = sel ? 255 : telefoneui_ativo() ? 219 : 243, cs = 122, entrada = 0;
   char nome[112] = "", sub[224] = "", val[24] = "";
   const char *icone = NULL, *idioma = NULL;
   int compact = !telefoneui_ativo();
@@ -4299,9 +4299,10 @@ static void syncAudioRolagem(int nFaixas, int visF) {
   if (foco[0] < nFaixas && visF > 0) {
     if (foco[0] < rolagem[0]) rolagem[0] = foco[0];
     else if (foco[0] >= rolagem[0] + visF) rolagem[0] = foco[0] - visF + 1;
-    if (rolagem[0] > nFaixas - visF) rolagem[0] = nFaixas - visF;
-    if (rolagem[0] < 0) rolagem[0] = 0;
   }
+  // Com o foco nas linhas de baixo a rolagem geral pode ter passado do fim das faixas.
+  if (rolagem[0] > nFaixas - visF) rolagem[0] = nFaixas - visF;
+  if (rolagem[0] < 0) rolagem[0] = 0;
 }
 
 static float alturaLista(int col) {
