@@ -191,6 +191,7 @@ int main(int argc, char **argv) {
   assert(gfx_snap_iniciar(SHOT_W, SHOT_H));
   assert(menu_iniciar());
   carregar(clara); carregar(arrival); carregar(posterA);
+  ajustes_definir_envio_auto(0);   // so desligado a ilha pergunta da queda
   ajustes_definir_vidro(1); cenas("");
   ajustes_definir_vidro(0); cenas("-solido");
   fluxo00_shot_fechar(shot);
