@@ -12,6 +12,7 @@
 #include "ilha.h"
 #include "tela21.h"
 #include "plrui.h"
+#include "plracao.h"
 #include "plrcurva.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -1011,6 +1012,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
       gfx_vidro_sem_aro = prevSemAro; }
+    // P3 · M5: o brilho da capsula anda devagar enquanto o OSD esta no ar.
+    if (d21Pilula && layout_tv_ativo() && !ajustes_animacoes_reduzidas()) {
+      static Uint32 luzT0;
+      if (A < 0.5f || !luzT0) luzT0 = agora;
+      plrLuzPassa(R, raioPx, (float)(agora - luzT0) * 0.001f, ajustes_vidro() ? 18.0f : 21.0f,
+                  R.h * 2.0f, NV_C_GLASS_CHIP, A);
+    }
     if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
       // Guia parental (F11-17): camada lisa, sem a luz de canto das folhas.
       if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);

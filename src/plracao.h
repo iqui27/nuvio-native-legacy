@@ -26,10 +26,27 @@ static inline void plrVeuBase(float w, float h, float altura, float base, float 
   gfx_degrade(r, 0, 0, 3, pos, cor);
 }
 
+// P3 · M5 (prancha u5l3PM): luz que atravessa a peca de ponta a ponta a cada
+// `periodo` segundos; `t` = segundos desde a entrada do painel. t <= 0 (movimento
+// reduzido) ou aparelho fraco: nada. O primeiro quadro e o desenho parado.
+static inline void plrLuzPassa(GfxRect r, float raioPx, float t, float periodo, float alcance,
+                               unsigned cor, float a) {
+  if (t <= 0 || a <= 0.004f || r.w <= 0 || r.h <= 0 || gfx_efeitos_leves()) return;
+  float fase = fmodf(t, periodo) / periodo;
+  gfx_luz_canto(r, raioPx / r.h, r.w * fase, r.h * 0.5f, alcance, GFX_TOK_RGB(cor),
+                GFX_TOK_A(cor) * a * sinf(fase * 3.14159265f));
+}
+
+// Onda de -1 a 1 com esse periodo em segundos; 0 parada.
+static inline float plrOnda(float t, float periodo) {
+  return t > 0 ? sinf(t * 6.2831853f / periodo) : 0;
+}
+
 typedef struct {
   const char *icone, *rotulo, *extra; // extra = contador de cenas ou convite a enviar
   float foco, largura;
   int marcada;
+  float pulso;   // P3 · M5: respiro de 1,4% da pilula em foco (-1..1; 0 = parada)
 } PlrAcaoTV;
 
 static inline PlrAcaoTV plrAcaoMedir(const char *icone, const char *rotulo, float foco,
@@ -75,7 +92,10 @@ static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
   if (f > 0.002f) {
     gfx_rect((GfxRect){x-24, y-16, r.w+48, r.h+48}, 0, GFX_SOMBRA, 1, 0, 0, 0.5f,
              GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * f * a);
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), f * a);
+    // So a caixa respira: o texto fica no lugar e nao perde nitidez.
+    float ew = r.w * 0.007f * b.pulso * f, eh = r.h * 0.007f * b.pulso * f;
+    gfx_cor((GfxRect){r.x - ew, r.y - eh, r.w + ew * 2, r.h + eh * 2}, 0.5f,
+            GFX_TOK_RGB(NV_C_AC_GRAFITE), f * a);
   }
   // Durante a mola a fonte ja pode ter trocado de peso. Ceda primeiro a
   // margem interna, sem cortar as ultimas letras no meio da transicao.

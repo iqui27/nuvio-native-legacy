@@ -110,6 +110,12 @@ static int pausaoReduzido(void) {
   return ajustes_animacoes_reduzidas() || anim_politica_reduzida;
 }
 
+// Relogio das luzes em laco do painel (P3 · M5, prancha u5l3PM): segundos desde
+// a entrada, sem reinicio na troca de foco; parado no primeiro quadro se reduzido.
+static float pausaoLuzT(Uint32 agora) {
+  return pausaoReduzido() ? 0.0f : (float)(agora - comT0) * 0.001f;
+}
+
 static float pausaoFadeLinear(float atual, float alvo, float dt, float durMs) {
   float passo;
   if (durMs <= 0.0f) return alvo;
@@ -666,14 +672,13 @@ static int senseArte(const char *nome, GfxRect r, float a) {
 }
 
 // Desenha a Linha Nuvio Sense D6 (uDcOk, 728 x 52 px): mantem superficie em
-// repouso (Vidro/Solido, zero hex literal), eleva brilho/aurora e escala 1.025
-// ao redor do centro no foco.
-static void desenharLinhaSense(float x, float y, float w, float a, const PausaoCena *cena) {
+// repouso (Vidro/Solido, zero hex literal) e eleva brilho/aurora no foco, sem
+// escala, para o texto nao perder nitidez. `t` move a aurora (6,25 s), a onda
+// (5,5 s), o cintilar da malha (3,1 s), o cometa (7,4 s) e a gota (7,6 s).
+static void desenharLinhaSense(float x, float y, float w, float a, float t, const PausaoCena *cena) {
   float f = senseFocoA;
-  float esc = 1.0f + 0.025f * f;
-  float sw = w * esc, sh = PAUSAO_SENSE_H * esc;
-  float cx = x + w * 0.5f, cy = y + PAUSAO_SENSE_H * 0.5f;
-  GfxRect r = { cx - sw * 0.5f, cy - sh * 0.5f, sw, sh };
+  float cy = y + PAUSAO_SENSE_H * 0.5f;
+  GfxRect r = { x, y, w, PAUSAO_SENSE_H };
   int vid = ajustes_vidro();
   float orbX, orbY;
   GfxRect orb;
@@ -707,12 +712,14 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
 
   // A luz azul entra pela esquerda e some antes do meio; a malha de pontos e o
   // fio da borda vem prontos numa textura (F11-07, tools/sense-linha.py).
-  { static const float pos[4] = { 0.0f, 0.42f, 0.66f, 1.0f };
-    float k = (1.0f + 1.0f * f) * a;
+  { float onda = 0.05f * plrOnda(t, 5.5f);
+    float pos[4] = { 0.0f, 0.42f + onda, 0.66f + onda, 1.0f };
+    float k = (1.0f + 1.0f * f) * (1.0f + 0.22f * plrOnda(t, 6.25f)) * a;
     unsigned cor[4] = { senseTok(NV_C_SENSE_BLUE, 0.21f * k), senseTok(NV_C_SENSE_BLUE, 0.05f * k),
                         senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, 0.04f * k) };
     gfx_degrade(r, r.h * 0.5f, 1, 4, pos, cor); }
-  if (!senseArte("sense-malha", r, a))
+  plrLuzPassa(r, r.h * 0.5f, t, 7.4f, 110.0f, senseTok(NV_C_SENSE_BLUE, 0.22f + 0.14f * f), a);
+  if (!senseArte("sense-malha", r, a * (1.0f - 0.12f * fabsf(plrOnda(t, 6.2f)))))
     gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
   if (f > 0.01f)
     gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * f * a);
@@ -729,6 +736,12 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
     gfx_luz_canto(orb, 0.5f, 20.0f, 20.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.76f * a);
   }
 
+  if (t > 0.0f) {   // perola: a luz da a volta na gota
+    float ang = t * 6.2831853f / 7.6f, vai = 0.5f - 0.5f * cosf(ang);
+    gfx_luz_canto(orb, 0.5f, orb.w * (0.5f + 0.28f * sinf(ang)), orb.h * (0.5f - 0.28f * cosf(ang)),
+                  orb.w * 0.55f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.30f * vai * a);
+  }
+
   // Nome "Nuvio Sense".
   tx = orb.x + orb.w + 14.0f;
   lNome = txt_linha(TXT_PAPEL_BODY_L_STRONG, i18n("Nuvio Sense"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
@@ -737,7 +750,7 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
 
   // Ponto de estado (NV_C_AMBER / token warn).
   { float dotD = 6.0f;
-    float glowA = alerta ? 0.60f : 0.35f;
+    float glowA = (alerta ? 0.60f : 0.35f) * (1.0f + 0.45f * plrOnda(t, 3.5f));
     gfx_rect((GfxRect){ tx - 4.0f, cy - dotD * 0.5f - 4.0f, dotD + 8.0f, dotD + 8.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_AMBER), glowA * a);
     gfx_cor((GfxRect){ tx, cy - dotD * 0.5f, dotD, dotD }, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
@@ -845,12 +858,13 @@ void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   const CatItem *c;
+  float luzT = pausaoLuzT(agora);
   float a = anim, sobe, altEsq = 0.0f, altDir = 0.0f, hSin = 0.0f, hMeta = 0.0f, lw = 0.0f, lh = 0.0f;
   float panelA, ambA, colEsqW, colDirX, colDirW;
   int duasColunas, semIlha;
   const char *marca, *sin;
   GLuint logo = 0;
-  TxtLinha lEp = { 0 };
+  TxtLinha lEp = { 0 }, lFim = { 0 };   // lFim: ano e tempo que falta
   int temEp = 0, temCast, nCom, i;
   int nPessoas = 0, temConvidado = 0;
   PausaoPessoa pessoas[PAUSAO_ELENCO_MAX + NESTE_MAX];
@@ -1032,9 +1046,11 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       plrui_tempo(restante, sizeof restante, fmaxf(0, cena->dur - cena->pos));
       snprintf(falta, sizeof falta, i18n("faltam %s"), restante);
     }
-    snprintf(ponto, sizeof ponto, "%s%s%s%s%s", base, temAno ? " · " : "", temAno ? ano : "",
+    // So o titulo do episodio cede a linha longa; ano e "faltam" ficam (g0crIk).
+    snprintf(ponto, sizeof ponto, "%s%s%s%s", temAno ? " · " : "", temAno ? ano : "",
              falta[0] ? " · " : "", falta);
-    lEp = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, ponto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, colEsqW);
+    if (ponto[0]) lFim = txt_linha(TXT_PAPEL_CAPTION_STRONG, ponto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    lEp = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, base, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, colEsqW - (float)lFim.w);
     temEp = 1;
     altEsq += (float)lEp.h + 16.0f;
   } else if (c->meta[0]) {
@@ -1097,6 +1113,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
     if (temEp) {
       txt_desenhar_alpha(lEp, PAUSAO_X, y, panelA);
+      if (lFim.w > 0) txt_desenhar_alpha(lFim, PAUSAO_X + (float)lEp.w, y, panelA);
       y += (float)lEp.h + 16.0f;
     } else if (hMeta > 0.0f) {
       metaPontos(c->meta, PAUSAO_X, y, colEsqW, panelA);
@@ -1130,7 +1147,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
     // Linha Nuvio Sense D6 (uDcOk), abaixo da sinopse.
     y += 16.0f;
-    desenharLinhaSense(PAUSAO_X, y, senseW, panelA, cena); }
+    desenharLinhaSense(PAUSAO_X, y, senseW, panelA, luzT, cena); }
 
   // --- COLUNA DIREITA (x1040..1824): Comentario Trakt + Elenco ---------------
   if (duasColunas && (nCom > 0 || temCast)) {
@@ -1163,6 +1180,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
           gfx_cor(placa, rPlaca, GFX_TOK_RGB(NV_C_SOLID_CHIP), comFocoA * panelA);
         gfx_anel(placa, rPlaca, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG_45),
                  GFX_TOK_A(NV_C_GLASS_FG_45) * comFocoA * panelA);
+        plrLuzPassa(placa, (float)NV_R_TILE, luzT, ajustes_vidro() ? 18.0f : 21.0f, 220.0f,
+                    NV_C_GLASS_CHIP, comFocoA * panelA);
       }
 
       if (visivel && nCom > 1) {
@@ -1212,6 +1231,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
             gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), panelA);   // disco da prancha: media do degrade
           gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
                    GFX_TOK_A(NV_C_STROKE_SOFT) * 0.7f * panelA);
+          plrLuzPassa(av, av.h * 0.5f, luzT, ajustes_vidro() ? 18.0f : 21.0f, av.w * 0.7f, NV_C_GLASS_CHIP, panelA);
           pausao_iniciais(nome, ini, sizeof ini);
           { TxtLinha li = txt_linha(TXT_G18M, ini, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
             txt_desenhar_alpha(li, av.x + (av.w - (float)li.w) * 0.5f,
@@ -1267,6 +1287,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     }
     plrAcaoEncaixar(tv, nAcoes, livre, PAUSAO_ACOES_GAP);
     for (i = 0; i < nAcoes; ++i) {
+      tv[i].pulso = plrOnda(luzT, 3.1f);
       GfxRect rp = plrAcaoDesenhar(tv[i], ax, PAUSAO_ACOES_Y, panelA);
       if (visivel) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroAcaoFocar, ponteiroAcaoAtivar, i, 0);
       ax += rp.w + PAUSAO_ACOES_GAP;

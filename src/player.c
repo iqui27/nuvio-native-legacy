@@ -9401,7 +9401,8 @@ void player_atualizar(float dt, Uint32 agora) {
                               scrubbing && !capFoco && visivel && !opcoesAberta() && !central_aberta(),
                               220.0f, 180.0f, dt, red);
   }
-  { float alvoF = ((barraFoco && !ponteiroNoPlayer()) || scrubbing || capFoco) ? 0.0f : 1.0f;
+  // M7: com o foco no Pular, as acoes seguem na tela, em repouso.
+  { float alvoF = ((barraFoco && !skipFoco && !ponteiroNoPlayer()) || scrubbing || capFoco) ? 0.0f : 1.0f;
     fileira = playerAnimReduzida()
             ? passoFadeReduzido(fileira, alvoF, dt)
             : anim_mola(fileira, alvoF, dt, alvoF > fileira ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
@@ -13044,6 +13045,14 @@ static void barraTrechoF11(float x, float y, float w, float h, float ini, float 
 
 // P3 · Cena marcada: parada na cena, a agulha vira o losango de 8 px dela.
 static int agulhaCena;
+// P3 · M5 (u5l3PM): relogio do halo da agulha (3 s) e da onda do trecho tocado
+// (8,8 s). Comeca quando a barra acende; parado com movimento reduzido.
+static float barraLuzT(float a) {
+  static Uint32 t0;
+  Uint32 agora = SDL_GetTicks();
+  if (a < 0.5f || !t0) t0 = agora;
+  return ajustes_animacoes_reduzidas() ? 0.0f : (float)(agora - t0) * 0.001f;
+}
 // A altura nao muda com o foco: nas pranchas o foco e a agulha (F11-04, F11-05, M2).
 static void barraProgressoF11(float x, float y, float w, float frac, float bufFrac,
                               const float *chapTicks, int nChap,
@@ -13076,6 +13085,8 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
     const unsigned cor[2] = { base | (unsigned)lroundf(255.0f * BARRA_INICIO_A * a),
                               base | (unsigned)lroundf(255.0f * a) };
     gfx_degrade((GfxRect){x, yy, w * frac, h}, w * frac >= h ? h * 0.5f : 0, 1, 2, pos, cor);
+    plrLuzPassa((GfxRect){x, yy, w * frac, h}, w * frac >= h ? h * 0.5f : 0, barraLuzT(a), 8.8f, 140.0f,
+                NV_C_TEXT_PRIMARY, a);
   }
   for (int i = 0; i < nTrechos; i++)
     barraTrechoF11(x, yy, w, h, trechos[i * 2], trechos[i * 2 + 1], frac, a);
@@ -13097,7 +13108,7 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
   { float cx = x + w * frac, cy = yy + h * 0.5f;
     // GFX_COR normaliza o raio pela altura, inclusive em retangulos verticais.
     gfx_rect((GfxRect){cx - 12, cy - 11, 24, 22}, 0, GFX_SOMBRA, 1, 0, 0, 0.5f,
-             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.34f * a);
+             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.34f * (1.0f + 0.35f * plrOnda(barraLuzT(a), 3.0f)) * a);
     if (agulhaCena) for (int k = 0; k < 4; ++k) {
       float d = 2.0f + k * 2.0f;
       gfx_cor((GfxRect){ cx - d * 0.5f, cy - 4.0f + k, d, 1 }, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
