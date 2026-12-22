@@ -300,7 +300,7 @@ static void avisos(void) {
   assert(ilha_aviso_pediu(chave, sizeof chave) == 2 && !strcmp(chave, "trakt"));
 
   cena(escura);
-  ilha_avisar("trakt-reconectado", ILHA_OK, "aj_link", "Trakt reconnected", 6000u, 0);
+  ilha_avisar("trakt-reconectado", ILHA_OK, "aj_link-2", "Trakt reconnected", 6000u, 0);
   assentar(); capturar("qmFBZ", "Ilha, fixture de autenticação confirmada");
   cena(azul);
   IlhaCartao vivo = cartao(ILHA_VIVO, 0);
@@ -407,10 +407,10 @@ static void sequencias(void) {
   cena(clara); ilha_ponto_enquete(1);
   assentar(); capturar("EZv63", "Ilha");
   IlhaModal convite = modal("There’s a poll for you", "What should we watch on Friday? Answers are anonymous.",
-                            "aj_bell", ILHA_ACENTO, "Reply", "Not now", "Stop receiving polls");
+                            "aj_vote", ILHA_ACENTO, "Reply", "Not now", "Stop receiving polls");
   convite.cabecalho = 1;
   aviso(&(IlhaAvisoEx){.chave = "enquete:convite", .tipo = ILHA_ACENTO, .texto = convite.titulo,
-                       .modal = &convite, .icone = "aj_bell", .ponto = ILHA_PONTO_ENQUETE, .abrir = 1,
+                       .modal = &convite, .icone = "aj_vote", .ponto = ILHA_PONTO_ENQUETE, .abrir = 1,
                        .ms = 60000u}, "n9QLvi", "IZMQB");
   teclaModal(SDLK_ESCAPE); assentar(); ilha_relogio_focar(1); passo(84); capturar("mecIu", "Ilha");
   ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_ponto_pediu());
@@ -738,7 +738,7 @@ static void materialERegras(void) {
   assentar();
   assert(fabsf(rect().h - 60.f) < .1f);
   ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_modal_aberto());
-  passo(16); GfxRect alvo = rect(); assert(alvo.w >= 1119.f);
+  passo(16); GfxRect alvo = rect(); assert(alvo.w >= 639.f);   // o cartao do player minimizado (F11-29)
   int cx = (int)(alvo.x + alvo.w - 24.f), cy = (int)(alvo.y + 24.f);
   float l0 = luminanciaPixel(cx, cy);
   logRect("reduzido abrir", 0, alvo); capturar("motion-reduzido-000", "Movimento");
@@ -802,7 +802,11 @@ int main(int argc, char **argv) {
     const char *l = (const char *const[]){logoAzul, logoEstreia, logoSocial, logoClara}[i];
     if (*l) carregarArte(l);
   }
-  cartoes(); avisos(); sequencias(); atividadeEVoos(); track4(); contextos(); materialERegras(); playerCapsula();
+  // NV_SO="cartoes,avisos" roda so os grupos citados.
+  const char *so = getenv("NV_SO");
+#define GRUPO(f) do { if (!so || !*so || strstr(so, #f)) f(); } while (0)
+  GRUPO(cartoes); GRUPO(avisos); GRUPO(sequencias); GRUPO(atividadeEVoos); GRUPO(track4);
+  GRUPO(contextos); GRUPO(materialERegras); GRUPO(playerCapsula);
   fclose(motion);
   fluxo00_shot_fechar(shot);
   puts("fluxo01_ilha_shot: ok");

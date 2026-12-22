@@ -297,7 +297,7 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Enquete"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê o seu voto, só o total."));
-  snprintf(m.icone, sizeof m.icone, "aj_bell");
+  snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 3;
   m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Responder"));
@@ -305,7 +305,7 @@ static void mostrarConvite(int doPonto) {
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
   memset(&e, 0, sizeof e);
-  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
@@ -325,13 +325,13 @@ static void mostrarOpcoes(void) {
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
   if (cur.arte[0]) tex_obter_larg(cur.arte, 480.0f);   // aquece antes de a pilula crescer
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   prazoTexto(&cur, m.estado, sizeof m.estado);
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar deixa para depois."));
   m.tipo = ILHA_ACENTO; m.nBotoes = cur.n;
   for (i = 0; i < cur.n; i++) snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
   memset(&e, 0, sizeof e);
-  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_OPCOES);
@@ -346,7 +346,7 @@ static void mostrarResultado(void) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Obrigado pelo voto"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.resultado = 1; m.tipo = ILHA_OK;
   for (i = 0; i < cur.n; i++) {
     snprintf(m.lista[i], sizeof m.lista[i], "%s", cur.texto[i]);

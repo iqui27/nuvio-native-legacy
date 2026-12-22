@@ -77,6 +77,7 @@ library-big triangle diamond notebook-pen
 bell-off bell-plus calendar-check
 columns-3 panels-top-left users-round
 rectangle-horizontal bookmark-plus scan-line list-filter
+link-2 vote
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -132,6 +133,8 @@ LOCAIS="farol smile"
 # A linha "bell-off bell-plus calendar-check" e da AGENDA do FLUXO 02 (22/12,
 # AG-01..AG-11): "Sem lembrete", ligar o lembrete no modal e o botao Hoje da
 # barra do mes. SVG da tag 1.48.0 transcritos a mao, como os da trava.
+# A linha "link-2 vote" e da ILHA na TV (fluxo 09, 22/12): Trakt reconectado
+# (qmFBZ) e a enquete (M5YocL). SVG da tag 1.48.0 transcritos a mao.
 # Conferencia: todo aj_* citado em src/ tem de estar em NOMES, e todo NOMES
 # tem de ser citado — senao sobra PNG morto no pacote ou falta icone na tela
 # (gfx_icone falha em silencio).

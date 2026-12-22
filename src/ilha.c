@@ -623,6 +623,12 @@ void ilha_relogio_visivel(int visivel) {
   // O AVISO NAO DEPENDE DO RELOGIO: o toque armado nele segue ate o KEYUP.
   if (okPilula.alvo != OK_AVISO) ilha_ok_cancelar();
 }
+// O corpo da pilula na TV: $glass-island por cima do vidro borrado, na mesma
+// dose da folha das perguntas (plrui_folha_leitura). Sem ela a pilula da Home
+// pegava a cor da arte; nas pranchas ela le escura em qualquer fundo.
+static void ilhaEscura(GfxRect r, float raio, float a) {
+  if (layout_tv_ativo() && ajustes_vidro() && a > 0.002f) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+}
 static void desenharFocoRelogio(GfxRect r, float raio, float alpha) {
   if (!relogioFocado || !relogioQuer || modalT > 0.0f || corpoT > 0.0f) return;
   if (layout_tv_ativo())
@@ -1259,6 +1265,11 @@ static float molaIlha(float *v, float x, float alvo, float dt) {
 // — e um estado, nao uma novidade), ACENTO leva a cor de destaque, OK o verde e
 // ERRO o vermelho. Acento so para estado que pede olhar.
 static void corDoTipo(int tipo, float *r, float *g, float *b) {
+  if (layout_tv_ativo() && (tipo == ILHA_ERRO || tipo == ILHA_OK)) {
+    unsigned c = tipo == ILHA_ERRO ? NV_C_STATUS_RED : NV_C_STATUS_GREEN;
+    *r = GFX_TOK_R(c); *g = GFX_TOK_G(c); *b = GFX_TOK_B(c);
+    return;
+  }
   if (tipo == ILHA_ERRO) { *r = 1.0f; *g = 0.45f; *b = 0.42f; return; }
   if (tipo == ILHA_OK)   { *r = 0.40f; *g = 0.86f; *b = 0.56f; return; }
   if (tipo == ILHA_INFO) { *r = 0.95f; *g = 0.95f; *b = 0.94f; return; }
@@ -4098,7 +4109,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
       else gfx_cor(R,raio,GFX_TOK_RGB(NV_C_HOME21_C_0B0C0F),.96f*camadaA);
-    } else if (repouso) gfx_chrome(R, raio, camadaA);
+    } else if (repouso) {
+      gfx_chrome(R, raio, camadaA);
+      ilhaEscura(R, raio, camadaA);
+    }
     else if (ajustes_vidro()) {
       int camAnt = gfx_vidro_camada;
       float mk = modalT > corpoT ? modalT : corpoT;
@@ -4113,9 +4127,13 @@ static void ilha_desenharCorpo_(Uint32 agora) {
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * tr * camadaA);
       // Pergunta W1WJJ (F11-30): a mesma camada neutra das perguntas do player.
       // A mesma camada das perguntas do player em todo modal da ilha (pranchas
-      // de 22/12: a folha e escura, a arte atras so tinge).
-      else if (modalT > 0.01f && layout_tv_ativo())
-        plrui_folha_leitura(R, raio * R.h, tr * camadaA);
+      // de 22/12: a folha e escura, a arte atras so tinge). Nasce da camada da
+      // pilula, sem salto; no corpo de outra tela ela cede ao material dele.
+      else if (layout_tv_ativo()) {
+        ilhaEscura(R, raio, (1.0f - anim_clamp(corpoT, 0.0f, 1.0f)) * camadaA);
+        if (modalT > 0.01f && !gfx_efeitos_leves() && !gfx_efeitos_minimos())
+          gfx_luz_canto(R, raio, 0, 0, R.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * tr * camadaA);
+      }
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
       gfx_vidro_camada = camAnt;
       // Minimum dark readability backing matching t21_ilha_folha (non-TV only).
@@ -4182,11 +4200,16 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     // AVISO CRITICO NA PILULA (mockup lote 5): a borda vermelha por dentro da
     // capsula, com o aro branco de foco por fora quando ha foco. So em repouso:
     // no modal a luz vermelha do canto ja marca o assunto.
-    if (repouso && mostra == M_AVISO && mostraA.tipo == ILHA_ERRO) {
+    // Na TV critico e o erro que pede uma acao (K8uny: so abre com OK), com o
+    // corpo tingido de vermelho; o erro que so informa (SqP1K) fica sem borda.
+    if (repouso && mostra == M_AVISO && mostraA.tipo == ILHA_ERRO && (!layout_tv_ativo() || mostraA.tecla)) {
       float er, eg, eb;
       corDoTipo(ILHA_ERRO, &er, &eg, &eb);
-      if (layout_tv_ativo()) gfx_anel(R, raio, 2.0f, GFX_TOK_RGB(NV_C_STATUS_RED), camadaA);
-      else gfx_anel(R, raio, 2.5f, er, eg, eb, 0.85f * camadaA);
+      if (layout_tv_ativo()) {
+        float resp = ajustes_animacoes_reduzidas() ? 1.0f : 1.0f + 0.35f * sinf((float)agora * (2.0f * 3.14159265f / 1100.0f));
+        gfx_cor(R, raio, er, eg, eb, GFX_TOK_A(NV_C_STATUS_RED_TINT) * resp * camadaA);
+        gfx_anel(R, raio, 2.0f, er, eg, eb, camadaA);
+      } else gfx_anel(R, raio, 2.5f, er, eg, eb, 0.85f * camadaA);
     }
     // O "vidro": um brilho largo e fraco por cima, branco no relogio e na cor
     // do aviso quando ele abre.
@@ -4197,6 +4220,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float luz = 0.07f;
       if (modalT > 0.3f && modalAviso) tipoLuz = (!layout_tv_ativo() && modalM.tipo == ILHA_ERRO) ? ILHA_ERRO : -1;
       else if (mostra == M_AVISO && mostraA.tipo != ILHA_INFO) tipoLuz = mostraA.tipo;
+      if (layout_tv_ativo()) tipoLuz = -1;   // pranchas: o icone leva a cor, a pilula nao
       if (tipoLuz >= 0) corDoTipo(tipoLuz, &cr, &cg, &cb);
       else { cr = cg = cb = 1.0f; }
       // Aberta, a luz RESPIRA a ~1 Hz (a mesma chamada do toast antigo): "tem

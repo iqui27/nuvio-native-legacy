@@ -355,7 +355,7 @@ static void trakt(void) {
     traktAvisado = 0;
     if (layout_tv_ativo()) {
       ilha_retirar("trakt");
-      ilha_avisar("trakt-reconectado", ILHA_OK, "aj_link", i18n("Trakt reconectado"), 4000u, 0);
+      ilha_avisar("trakt-reconectado", ILHA_OK, "aj_link-2", i18n("Trakt reconectado"), 4000u, 0);
     }
   }
 }

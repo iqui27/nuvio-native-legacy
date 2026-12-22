@@ -282,6 +282,10 @@ void plrilha_hora_atual(char *h, size_t n) {
   hora_tela(h, n, &lt);
 }
 
+// A hora da capsula: 28/700 na TV (VMxv6, XfFd3), o mesmo corpo da pilula de
+// fora do player. Em 21 e em 24 ela ficava pequena a distancia.
+static TxtEstilo horaEst(void) { return layout_tv_ativo() ? TXT_PAPEL_TITLE : TXT_ILHA_NOME; }
+
 static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
   time_t t = time(NULL);
   struct tm lt;
@@ -313,7 +317,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   L->temIcone = p && p->icone;
   L->temTxt = p && p->texto;
   L->temFim = (!p || !p->semFim) && fim[0];
-  L->hora = txt_linha(modoD21 || (p && p->folha) ? TXT_HERO_META : (p && p->tituloP5c ? TXT_PAPEL_BODY : TXT_ILHA_NOME), h,
+  L->hora = txt_linha(modoD21 || (p && p->folha) ? TXT_HERO_META : (p && p->tituloP5c ? TXT_PAPEL_BODY : horaEst()), h,
                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   if (L->temIcone) w += modoD21 ? D21_ICONE + D21_ICONE_VAO : 24.0f + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
@@ -834,7 +838,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     char hStr[16];
     float clockW, leftW;
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
-    clockW = (float)txt_largura(TXT_ILHA_NOME, hStr);
+    clockW = (float)txt_largura(horaEst(), hStr);
     if (liveP0) {
       memset(&novoPil, 0, sizeof novoPil);
       alvoW = 24.0f + clockW + 14.0f + 1.0f + 14.0f + PLRILHA_PAAPC_AV + 16.0f;
@@ -912,8 +916,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       pilFadeSai = 0.0f;
     }
     memset(&L, 0, sizeof L);
-    // Corpo da 2.0.8 (24 Bold): em 21 a hora ficava pequena demais na TV.
-    L.hora = txt_linha(TXT_ILHA_NOME, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    L.hora = txt_linha(horaEst(), hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     L.w = (float)L.hora.w;
   } else {
     pilMorphAtivo = 0;
