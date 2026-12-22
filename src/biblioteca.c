@@ -78,6 +78,9 @@
 #include "detail.h"
 #include "badges.h"
 #include "listas.h"
+// Preto e branco com o alfa da prancha: a cor vem do token, so o alfa e daqui.
+#define COR_PRETO(al)  ((NV_C_BIBLIO_CONTACT & ~0xFFu) | (al))
+#define COR_BRANCO(al) ((NV_C_SURFACE_ACTIVE & ~0xFFu) | (al))
 #ifdef NV_TPK
 #include "torboxbib_ui.h"
 #include "torboxbib.h"
@@ -5603,7 +5606,7 @@ static void desenhaVazioTv(const char *causa, const char *sub, const char *acao,
   float cx = (hdrX() + hdrDir()) * 0.5f, y0 = topo / bibHS();
   const char *label = i18n(acao);
   GfxRect d = { cx - BIB_VZ_CIRCULO * 0.5f, y0 + (comSub ? 158.0f : 187.0f), BIB_VZ_CIRCULO, BIB_VZ_CIRCULO };
-  if (claro && !gfx_efeitos_minimos()) gfx_sombra_caixa(d, d.h * 0.5f, 0.0f, 8.0f, 32.0f, 0x00000080u);
+  if (claro && !gfx_efeitos_minimos()) gfx_sombra_caixa(d, d.h * 0.5f, 0.0f, 8.0f, 32.0f, COR_PRETO(0x80u));
   bibChipFundo(d, 1.0f);
   bibIcone((GfxRect){ d.x + 24.0f, d.y + 24.0f, 40.0f, 40.0f }, icone,
            claro ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, 1.0f);
@@ -5951,7 +5954,7 @@ static void bibSombraFoco(GfxRect c, float raio, float f, float lev, float a) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_sombra_caixa(c, raio, 0.0f, 30.0f, 50.0f, bibCorAlpha(NV_C_BIBLIO_CONTACT, f * a));
-  gfx_sombra_caixa(c, raio, 0.0f, 0.0f, 44.0f, bibCorAlpha(0xFFFFFF2Eu, f * (1.0f - lev) * a));
+  gfx_sombra_caixa(c, raio, 0.0f, 0.0f, 44.0f, bibCorAlpha(COR_BRANCO(0x2Eu), f * (1.0f - lev) * a));
   if (lev > 0.01f) {
     unsigned halo = ((unsigned)(ar * 255.0f + .5f) << 24) | ((unsigned)(ag * 255.0f + .5f) << 16) |
                     ((unsigned)(ab * 255.0f + .5f) << 8) | 0x80u;
@@ -5969,7 +5972,7 @@ static void bibSelo(float x, float y, const char *txt, int acento, float a) {
   GfxRect r = { x, y, (float)l.w + 16.0f, 25.0f };
   float raio = raioPx((float)NV_R_BADGE, r.w, r.h);
   if (acento) bibFocoPlano(r, raio, a);
-  else bibCorRect(r, raio, 0x000000B3u, a);
+  else bibCorRect(r, raio, COR_PRETO(0xB3u), a);
   txt_desenhar_alpha(l, r.x + 8.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
 }
 // UM selo por cartaz: a fonte filtrada quando ha filtro, senao a primeira que
@@ -6042,7 +6045,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
     float fr = 0.0f;
     if (bibProgressoFracao(ci, &fr)) {
       GfxRect t = { card.x, y, card.w, BIB_BARRA_H };
-      bibCorRect(t, 0.5f, 0xFFFFFF2Bu, a);
+      bibCorRect(t, 0.5f, COR_BRANCO(0x2Bu), a);
       t.w = fmaxf(BIB_BARRA_H, t.w * fr);
       bibCorRect(t, 0.5f, NV_C_GLASS_FG, a);
     }
@@ -6956,7 +6959,7 @@ static void desenhaCartaoListaTvOrigem(const LstLista *l, int indice, GfxRect r,
   LstPrevia previa;
   char capas[4][NV_ARTE_URL_MAX] = {{0}};
   int n = 0;
-  if (origem_) { if (!gfx_efeitos_minimos()) gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 12.0f, 32.0f, bibCorAlpha(0x000000B3u, a)); }
+  if (origem_) { if (!gfx_efeitos_minimos()) gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 12.0f, 32.0f, bibCorAlpha(COR_PRETO(0xB3u), a)); }
   else bibMosaicoSombra(arte, f, a);
   memset(&previa, 0, sizeof previa);
   lst_previa(l, &previa);
@@ -6996,8 +6999,8 @@ static void desenhaSagaTv(int i, GfxRect r, float f, float a) {
   int n = 0;
   size_t k = 0;
   if (f > .01f && !gfx_efeitos_minimos()) {
-    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 30.0f, 50.0f, bibCorAlpha(0x000000CCu, f * a));
-    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 0.0f, 44.0f, bibCorAlpha(0xFFFFFF2Eu, f * a));
+    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 30.0f, 50.0f, bibCorAlpha(COR_PRETO(0xCCu), f * a));
+    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 0.0f, 44.0f, bibCorAlpha(COR_BRANCO(0x2Eu), f * a));
   }
   for (int j = 0; j < s->nCapas; j++) {
     CatItem tmp;
@@ -7619,7 +7622,7 @@ static void desenhaOrigensPilula(Uint32 agora) {
   gfx_opacidade_grupo *= p;
   // Painel sempre solido ($glass-solid, 0 blur).
   if (tvOrig && !gfx_efeitos_minimos())
-    gfx_sombra_caixa(panel, (float)NV_R_PANEL, 0.0f, 24.0f, 48.0f, 0x000000B3u);
+    gfx_sombra_caixa(panel, (float)NV_R_PANEL, 0.0f, 24.0f, 48.0f, COR_PRETO(0xB3u));
   bibCorRect(panel, raioPx((float)NV_R_PANEL, panel.w, panel.h), NV_C_GLASS_SOLID, 1.0f);
   txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, tvOrig && modo == MODO_LISTAS ? "Fontes" : "Origem", BIB_FG, 255),
                      panel.x + BIB_ORP_ROT_X, panel.y + (tvOrig ? 24.0f : BIB_ORP_ROT_Y), BIB_FG66);
@@ -8481,7 +8484,7 @@ static void desenhaTrilha(Uint32 agora) {
 // O tema estilizado troca a cor viva do fundo; ai vale a cor dele.
 static unsigned bibFundo(void) {
   if (bibTv() && fabsf(NV_COR_FUNDO_R - 0.051f) < 0.0005f && fabsf(NV_COR_FUNDO_B - 0.051f) < 0.0005f)
-    return NV_C_BG_NEUTRAL & 0xFFFFFF00u;
+    return NV_C_BG_NEUTRAL & ~0xFFu;
   return ((unsigned)(NV_COR_FUNDO_R * 255.0f + 0.5f) << 24)
        | ((unsigned)(NV_COR_FUNDO_G * 255.0f + 0.5f) << 16)
        | ((unsigned)(NV_COR_FUNDO_B * 255.0f + 0.5f) << 8);

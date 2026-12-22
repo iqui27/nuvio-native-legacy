@@ -362,7 +362,7 @@ static void desenhaModalKicker(GfxRect card, const LstLista *l, int comPriv, flo
 // Caixa dos quatro modais de lista (B4-08..B4-11): solida nas duas preferencias.
 static void bibModalCaixa(GfxRect r, float a) {
   if (!gfx_efeitos_minimos())
-    gfx_sombra_caixa(r, (float)NV_R_PANEL, 0.0f, 24.0f, 48.0f, bibCorAlpha(0x000000B3u, a));
+    gfx_sombra_caixa(r, (float)NV_R_PANEL, 0.0f, 24.0f, 48.0f, bibCorAlpha(COR_PRETO(0xB3u), a));
   bibCorRect(r, raioPx((float)NV_R_PANEL, r.w, r.h), NV_C_GLASS_SOLID, 1.0f);
 }
 // Disco com icone, linha forte 21/700 e detalhe 16/500 (B4-09 e B4-10).
@@ -402,7 +402,7 @@ static void desenhaSeloPrivacidade(GfxRect card, int privada, float a) {
   TxtLinha tl = txt_linha_bruta(TXT_VOD_16S, i18n(privada ? "Privada" : "Pública"), GFX_TOK_BYTES(tinta), 255);
   float pw = (float)tl.w + 54.0f;
   GfxRect pill = { card.x + card.w - 40.0f - pw, card.y + 48.0f, pw, 35.0f };
-  bibCorRect(pill, 0.5f, privada ? 0xFFFFFF12u : bibCorAlpha(NV_C_PRESSURE_OK, 0x1F / 255.0f), a);
+  bibCorRect(pill, 0.5f, privada ? COR_BRANCO(0x12u) : bibCorAlpha(NV_C_PRESSURE_OK, 0x1F / 255.0f), a);
   bibIcone((GfxRect){ pill.x + 14.0f, pill.y + 8.5f, 18.0f, 18.0f }, privada ? "aj_lock" : "aj_globe", tinta, a);
   txt_desenhar_alpha(tl, pill.x + 40.0f, pill.y + (pill.h - (float)tl.h) * 0.5f, a * BIB_A(tinta));
 }
@@ -505,7 +505,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
     const float tx = r.x + 300.0f, tw = 560.0f, by = r.y + 406.0f;
     if (p.qr) {
       if (!gfx_efeitos_minimos())
-        gfx_sombra_caixa(qr, (float)NV_R_TILE, 0.0f, 0.0f, 40.0f, bibCorAlpha(0xFFFFFF1Fu, ca));
+        gfx_sombra_caixa(qr, (float)NV_R_TILE, 0.0f, 0.0f, 40.0f, bibCorAlpha(COR_BRANCO(0x1Fu), ca));
       celb_qr_desenhar_placa(urlLista, qr.x, qr.y, qr.w, (float)NV_R_TILE, ca);
     } else {
       bibCorRect(qr, raioPx((float)NV_R_TILE, qr.w, qr.h), NV_C_SOLID_CHIP, ca);
@@ -525,7 +525,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
     }
     GfxRect url = { tx, r.y + 261.0f, tw, 49.0f };
     float rUrl = raioPx((float)NV_R_COMPACT, url.w, url.h);
-    bibCorRect(url, rUrl, 0xFFFFFF0Au, ca);
+    bibCorRect(url, rUrl, COR_BRANCO(0x0Au), ca);
     gfx_anel(url, rUrl, 1.0f, 1.0f, 1.0f, 1.0f, 0x14 / 255.0f * ca);
     bibIcone((GfxRect){ url.x + 16.0f, url.y + 15.5f, 18.0f, 18.0f }, "aj_link", NV_C_GLASS_FG_66, ca);
     if (p.qr) {
@@ -630,7 +630,7 @@ static void desenhaConfirmApagar(Uint32 agora) {
 
   { GfxRect box = { r.x + 40.0f, r.y + 204.0f, 700.0f, 148.0f };
     float rb = raioPx((float)NV_R_TILE, box.w, box.h);
-    bibCorRect(box, rb, 0xFFFFFF08u, ca);
+    bibCorRect(box, rb, COR_BRANCO(0x08u), ca);
     gfx_anel(box, rb, 1.0f, 1.0f, 1.0f, 1.0f, 0x0F / 255.0f * ca);
     bibModalItem(box.x + 20.0f, box.y + 20.0f, 660.0f, 40.0f, "aj_x", bibCorAlpha(BIB_PERIGO, 0x26 / 255.0f), BIB_PERIGO_FG,
                  "Removida do Trakt em todos os dispositivos",

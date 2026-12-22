@@ -43,6 +43,9 @@
 #include "home.h"
 #include "modal21.h"
 #include "modal21_topo.h"
+// Preto e branco com o alfa da prancha: a cor vem do token, so o alfa e daqui.
+#define COR_PRETO(al)  ((NV_C_BIBLIO_CONTACT & ~0xFFu) | (al))
+#define COR_BRANCO(al) ((NV_C_SURFACE_ACTIVE & ~0xFFu) | (al))
 #ifdef NV_DESKTOP_UI
 static float desktopX,desktopY;
 static int desktopIndex=-1,desktopAction;
@@ -2746,7 +2749,8 @@ static void desenhaSolidoF06(const CatItem *ci, float a) {
   menuCaixa = (GfxRect){ x, y, w, alt };
 
   corHomeCtx((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_VEU_TELA_SOLIDO, a);
-  if (temCartaz && cartazArte[0]) {
+  // Na lista aberta (B4-07) o cartaz de origem fica sob o veu, como os outros.
+  if (temCartaz && cartazArte[0] && !doItemLista) {
     GLuint t = tex_obter_larg(cartazArte, cartazRect.w);
     if (t) {
       float raio = ajustes_raio_poster_px() / gfx_escala_ui() / cartazRect.h;
@@ -2761,7 +2765,7 @@ static void desenhaSolidoF06(const CatItem *ci, float a) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
     ponteiro_alvo(x, y, w, alt, NULL, NULL, 0, 0);
   }
-  cartaoSolidoF06((GfxRect){ x, y, w, alt }, (float)NV_R_PANEL, 48.0f, 0x000000B3u, a);
+  cartaoSolidoF06((GfxRect){ x, y, w, alt }, (float)NV_R_PANEL, 48.0f, COR_PRETO(0xB3u), a);
 
   if (doItemLista) {
     if (itemListaNome[0])
@@ -3346,7 +3350,7 @@ static float listaRevelacao(Uint32 chegou, Uint32 duracao) {
 // Esqueleto do menu da lista (B4-03): luz de 12% a 5% na diagonal.
 static void esqueletoListaTv(GfxRect r, float raio, float a) {
   static const float pos[2] = { 0.0f, 1.0f };
-  unsigned cor[2] = { corEscalaAlfa(0xFFFFFF1Fu, a), corEscalaAlfa(0xFFFFFF0Eu, a) };
+  unsigned cor[2] = { corEscalaAlfa(COR_BRANCO(0x1Fu), a), corEscalaAlfa(COR_BRANCO(0x0Eu), a) };
   gfx_degrade(r, raio, r.w > r.h, 2, pos, cor);
 }
 
@@ -3446,7 +3450,7 @@ static void desenhaLista(float a, Uint32 agora) {
     ponteiro_alvo(x, y, largura, alt, NULL, NULL, 0, 0);
   }
   if (tv) {
-    cartaoSolidoF06((GfxRect){ x, y, largura, alt }, (float)NV_R_PANEL, 56.0f, 0x000000CCu, a);
+    cartaoSolidoF06((GfxRect){ x, y, largura, alt }, (float)NV_R_PANEL, 56.0f, COR_PRETO(0xCCu), a);
   } else {
     y += (1.0f - a) * 16.0f;
     ilhaCtx((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
@@ -4150,8 +4154,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   if (temCartaz && !doPainel && !cartazFixo && cartaoDaHome()) {
     /* feito */
   } else
-  // Na lista aberta (B4-07) o cartaz de origem fica sob o veu, como os outros.
-  if (temCartaz && !doPainel && cartazArte[0] && !(doItemLista && layout_tv_ativo())) {
+  if (temCartaz && !doPainel && cartazArte[0]) {
     GLuint t = tex_obter_larg(cartazArte, cartazRect.w);
     if (t) {
       float raio = ajustes_raio_poster_px() / gfx_escala_ui() / cartazRect.h, teto = 0.5f * cartazRect.w / cartazRect.h;

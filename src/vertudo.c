@@ -44,6 +44,9 @@
 #include "extras.h"
 #include "perfisessao.h"
 #include <pthread.h>
+// Preto e branco com o alfa da prancha: a cor vem do token, so o alfa e daqui.
+#define COR_PRETO(al)  ((NV_C_BIBLIO_CONTACT & ~0xFFu) | (al))
+#define COR_BRANCO(al) ((NV_C_SURFACE_ACTIVE & ~0xFFu) | (al))
 #ifdef NV_TOUCH_UI
 #include "perfis.h"
 #include <limits.h>
@@ -147,7 +150,8 @@ static float genRol;
 #define VT_B8_PAN_LOGO_Y     394.0f
 #define VT_B8_PAN_LOGO_H      94.0f
 #define VT_B8_PAN_LOGO_DIR    48.0f
-#define VT_B8_PAN_MARCA_W    418.0f   // teto do logo dentro da faixa de 472
+#define VT_B8_PAN_MARCA_W    418.0f   // teto do logo dentro da faixa de 472 x 94
+#define VT_B8_PAN_MARCA_H     90.0f
 #define VT_B8_PAN_TXT_W      472.0f
 static int vtB8Ativo(void);
 static float vtB8X0(void);
@@ -5225,7 +5229,7 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   /* Foco: profundidade (0,30) blur 50 + halo claro (0,0) blur 44, como na grade da Biblioteca. */
   if (peso > 0.01f && !gfx_efeitos_minimos()) {
     gfx_sombra_caixa(r, raioPx, 0.0f, 30.0f * e, 50.0f * e, vtCorAlfa(NV_C_BIBLIO_CONTACT, peso * ac));
-    gfx_sombra_caixa(r, raioPx, 0.0f, 0.0f, 44.0f * e, vtCorAlfa(0xFFFFFF2Eu, peso * ac));
+    gfx_sombra_caixa(r, raioPx, 0.0f, 0.0f, 44.0f * e, vtCorAlfa(COR_BRANCO(0x2Eu), peso * ac));
   }
 
   t = arteCard[0] ? tex_obter_larg(arteCard, r0.w) : 0;
@@ -5291,7 +5295,7 @@ static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) 
   float ap = tl ? tex_aspecto(it->logo) : 0.0f;
   if (tl && ap > 0.0f) {
     float wL = fminf(logoBox.w, VT_B8_PAN_MARCA_W * e), hL = wL / ap;
-    if (hL > logoBox.h) { hL = logoBox.h; wL = hL * ap; }
+    if (hL > VT_B8_PAN_MARCA_H * e) { hL = VT_B8_PAN_MARCA_H * e; wL = hL * ap; }
     GfxRect rl = { logoBox.x, logoBox.y + e + (logoBox.h - hL) * 0.5f, wL, hL };
     if (tex_marca_escura(it->logo)) {
       gfx_tex_aspect_atual = 0.0f;
@@ -5422,10 +5426,11 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
         TxtEstilo estSin = sinopse_estilo(TXT_VOD_22R);
         float ld = sinopse_entrelinha(estSin, 32.34f * e);
         int maxL = (int)((btnY - 46.0f * e - y) / ld);
+        // A letra sai ~1% mais estreita que na prancha: 8 a menos quebra igual.
         if (maxL > 4) maxL = 4;
         if (maxL < 1) maxL = 1;
         y += txt_bloco_corta_bruto(estSin, ti->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                                   pan.x + padX, y, txtW, ld, GFX_TOK_A(NV_C_GLASS_FG_88) * at, maxL) + 26.0f * e;
+                                   pan.x + padX, y, txtW - 8.0f * e, ld, GFX_TOK_A(NV_C_GLASS_FG_88) * at, maxL) + 26.0f * e;
       }
       if (ti->genero[0] && y + 24.0f * e <= btnY - 16.0f * e) {
         TxtLinha lg = txt_linha_corta_bruta(TXT_VOD_20M, ti->genero, 255, 255, 255, 255, txtW);

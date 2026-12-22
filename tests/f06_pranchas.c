@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
       for (int k = 0; k < PR_SAGAS[g].vistos; k++) {
         char id[16]; snprintf(id, sizeof id, "tt%07d", 9000700 + g * 10 + k); cat_historico_definir_id(id, "movie", 1);
       }
-    entrar(MODO_COLECOES); foto("B1-06");
+    entrar(MODO_COLECOES); tecla(SDLK_DOWN); foto("B1-06"); tecla(SDLK_RETURN);
     biblioteca_sagas(NULL);
   }
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
@@ -413,7 +413,7 @@ int main(int argc, char **argv) {
   SE("B4-08") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B4-08"); }
   SE("B4-09") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-09"); }
   SE("B4-10") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); roda(20); teclas(SDLK_DOWN, 4); tecla(SDLK_RETURN); foto("B4-10"); }
-  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); soltaOk(); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto("B4-06"); tecla(SDLK_ESCAPE); }
+  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); soltaOk(); tecla(SDLK_DOWN); tecla(SDLK_RETURN); roda(30); tecla(SDLK_RETURN); foto("B4-06"); tecla(SDLK_ESCAPE); }
   SE("B4-11") { naListaAte(PR_B411, N(PR_B411), 34); entrarListas(FONTE_TRAKT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-11"); }
   SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("70s horr"); teclas(SDLK_UP, 2); teclas(SDLK_RIGHT, 7); foto("B5-01"); teclado_fechar_imediato(); }
   SE("B5-02") { entrarListas(FONTE_TRAKT); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); digita("For the week"); foto("B5-02"); teclado_fechar_imediato(); }
