@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
   unsigned char papel[4], caret[3][4];
   const unsigned char acento[] = { GFX_TOK_BYTES(NV_C_ACCENT) };
   glReadPixels(777, ALTURA - 1 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, papel);
-  glReadPixels(254, ALTURA - 1 - 425, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, caret);
+  glReadPixels(260, ALTURA - 1 - 425, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, caret);
   const unsigned char claro[] = { GFX_TOK_BYTES(NV_C_P8_MANAGE_FOCUS_B) };
   for (int i = 0; i < 3; i++) assert(papel[i] >= claro[i] - 1);
   assert(!memcmp(caret[1], acento, sizeof acento));

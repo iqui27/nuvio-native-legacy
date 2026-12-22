@@ -2417,8 +2417,25 @@ static int fotoOpaca(const ContaPerfil *p) {
   return P8_TEM(tex_opaca) && p->avatarUrl[0] && tex_opaca(p->avatarUrl);
 }
 
+// Perfil sem foto: disco na cor da conta com a inicial. O mesmo na fila e na
+// lista de 8, para a letra nao ficar solta ao lado dos avatares.
+static void discoInicial(GfxRect r, const ContaPerfil *p, TxtEstilo estilo, float op) {
+  float cr, cg, cb;
+  unsigned cor = NV_C_AVATAR_VIOLET;
+  if (corDe(p->corHex, &cr, &cg, &cb)) {
+    corLegivel(&cr, &cg, &cb);
+    cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
+  }
+  const float pos[] = {0, 1};
+  unsigned cores[] = { (cor & ~255u) | (unsigned)(242 * op), (cor & ~255u) | (unsigned)(140 * op) };
+  gfx_degrade(r, r.h * 0.5f, 0, 2, pos, cores);
+  gfx_anel(r, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
+  char ini[8];
+  inicialDe(p->nome, ini, sizeof ini);
+  perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
+}
+
 static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int focado, float a, Uint32 agora) {
-  float raio = r.h * 0.5f;
   GLuint avLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
   if (avLocal) {
     gfx_tex_aspect_atual = 0.0f;
@@ -2442,21 +2459,7 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     if (fotoOp >= 1.0f) *revela = (RevelaArte){0};
   } else fotoOp = revela_arte(revela, foto != 0, agora);
   if (fotoOp < 1.0f) {
-    float cr, cg, cb;
-    unsigned cor = NV_C_AVATAR_VIOLET;
-    if (corDe(p->corHex, &cr, &cg, &cb)) {
-      corLegivel(&cr, &cg, &cb);
-      cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
-    }
-    float op = (1 - fotoOp) * a;
-    const float pos[] = {0, 1};
-    unsigned cores[] = { (cor & ~255u) | (unsigned)(242 * op), (cor & ~255u) | (unsigned)(140 * op) };
-    gfx_degrade(r, raio, 0, 2, pos, cores);
-    gfx_anel(r, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
-    char ini[8];
-    inicialDe(p->nome, ini, sizeof ini);
-    TxtEstilo estilo = slot < 0 ? F00_TXT(HERO) : TXT_PAPEL_FLOW00_INITIAL;
-    perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
+    discoInicial(r, p, slot < 0 ? F00_TXT(HERO) : TXT_PAPEL_FLOW00_INITIAL, (1 - fotoOp) * a);
   }
   if (fotoOp > 0.0f) {
     int opaca = !(perfilFluxo00() || p8Ativo) || fotoOpaca(p);
@@ -3015,11 +3018,7 @@ static void desenharP8(Uint32 agora, float a) {
       if (!texLocal && fotoOpaca(p)) perfis_ui_foto(caixa, avTex, asp, 1, avOp);
       else perfis_ui_foto(dst, avTex, asp, 0, avOp);
     } else {
-      char ini[8];
-      inicialDe(p->nome, ini, sizeof ini);
-      TxtLinha iniL = txt_linha_bruta(TXT_PAPEL_FLOW00_INITIAL, ini,
-                                      GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      perfis_ui_texto(iniL, caixa, avOp);
+      discoInicial(caixa, p, TXT_PAPEL_FLOW00_INITIAL, avOp);
     }
 
     // Nome em Y=584, centrado em 202 + 216*i (w=192): selo PIN medido primeiro

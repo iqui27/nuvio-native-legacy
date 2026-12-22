@@ -1028,7 +1028,8 @@ static void sombras(const float noite[3], float luz, float a) {
     for (int i = 0; i < 4; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(t, 0, 1, 4, pos, c); }
   { float pos[4] = { 0.0f, 0.36f, 0.63f, 0.80f };   // de cima: 0deg invertido; fecha opaca em 864, senao a arte clara corta em linha
-    unsigned c[4] = { 0x030610BAu, 0x03061019u, 0x070A1100u, 0x070A11FFu };
+    unsigned c[4] = { 0x030610BAu, 0x03061019u, 0x070A1100u, 0x070A11DFu };
+    c[3] = NV_C_HOME21_C_070A11FF;
     for (int i = 0; i < 4; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(t, 0, 0, 4, pos, c);
     cor((GfxRect){ 0, 864.0f, 1920.0f, 216.0f }, 0, NV_C_HOME21_C_070A11FF, a); }
