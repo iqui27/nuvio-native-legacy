@@ -127,8 +127,11 @@ static void sobeAte(int fil) {
   for (int i = 0; i < 12 && (foco.fileira != fil || estadoFoco || focoOrigem || focoPilula); i++) tecla(SDLK_UP);
   if (foco.fileira != fil) printf("NAO SUBIU a %d: %d,%d est=%d origem=%d pil=%d\n", fil, foco.fileira, foco.coluna, estadoFoco, focoOrigem, focoPilula);
 }
+/* Solta o OK que o menu espera quando abre pela tecla Menu. */
+static void soltaOk(void) { SDL_Event e = {0}; e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; ctx_evento(&e); }
 static void digita(const char *s) {
   SDL_Event e = {0};
+  roda(40);   // o teclado so aceita texto depois de abrir
   e.type = SDL_TEXTINPUT; snprintf(e.text.text, sizeof e.text.text, "%s", s);
   biblioteca_evento(&e); roda(3);
 }
@@ -264,6 +267,15 @@ static int gFontes(const CatItem *c, int *alt, int *hdr) {
   for (int i = 0; i < N(q); i++) if (!strcmp(c->titulo, q[i].t)) { *alt = q[i].alt; return q[i].n; }
   return 0;
 }
+static int sgDe(const CatItem *c, long *id, char *nome, size_t n) {
+  int g = (atoi(c->imdb + 2) - 9000700) / 10;
+  if (g < 0 || g >= N(PR_B106)) return 0;
+  *id = g + 1; snprintf(nome, n, "%s", PR_B106[g].nome); return 1;
+}
+static void sgPedir(const CatItem *c) { (void)c; }
+static unsigned sgRev(void) { return 1; }
+static void sgAbrir(long id, const char *n) { printf("abriu saga %ld %s\n", id, n); }
+static const BibSagas gSagas = { sgDe, sgPedir, sgRev, sgAbrir };
 static void vtItens(const PrTit *v, int n, const char *tipo) {
   gVtN = n;
   for (int i = 0; i < n; i++) {
@@ -277,8 +289,8 @@ static void vtItens(const PrTit *v, int n, const char *tipo) {
     snprintf(c->meta, sizeof c->meta, "%s", tipo[0] == 's' ? (i ? "2016 · 1 season" : "2014 · 1 season") : "2008 · 126 min");
     c->nota = tipo[0] == 's' ? (i ? 0 : 93) : 79;
     snprintf(c->sinopse, sizeof c->sinopse, "%s", tipo[0] == 's'
-      ? i ? "From isolated islands to crowded cities, David Attenborough follows animals as they adapt, compete and survive in the most extraordinary habitats on Earth." : "Neil deGrasse Tyson guides a journey through space and time, from the origins of the universe to the future of life."
-      : "After escaping captivity, engineer Tony Stark builds an armored suit and decides to use it to fight evil.");
+      ? i ? "From isolated islands to crowded cities, David Attenborough follows animals as they find food, raise their young and adapt to a changing world." : "Neil deGrasse Tyson guides a journey through space and time, from the origins of the universe to the future of life."
+      : "After escaping captivity, engineer Tony Stark builds an armored suit and decides to use it to protect the world.");
     snprintf(c->genero, sizeof c->genero, "%s", tipo[0] == 's' ? (i ? "Documentary · Nature · Wildlife" : "Documentary · Science · Space") : "Action · Sci-Fi · Superhero");
   }
   for (int i = n; i < 50; i++) { gVtItens[i] = gVtItens[n - 1]; snprintf(gVtItens[i].imdb, sizeof gVtItens[i].imdb, "tt%07d", 9000300 + i); }
@@ -348,6 +360,24 @@ int main(int argc, char **argv) {
     entrar(MODO_ASSISTIDOS); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto("B1-04");
   }
   SE("B1-05") { nItens = 0; publica(); gTrakt = 0; conta[MODO_COLECOES] = 0; entrar(MODO_COLECOES); foto("B1-05"); gTrakt = 1; conta[MODO_COLECOES] = 11; }
+  SE("B1-06") {
+    biblioteca_sagas(&gSagas);
+    nItens = 0;
+    for (int g = 0; g < N(PR_B106); g++)
+      for (int k = 0; k < PR_B106[g].n; k++) {
+        char meta[16]; snprintf(meta, sizeof meta, "%d", 1990 + k);
+        CatItem *c = &itens[nItens];
+        item(c, 700 + g * 10 + k, PR_B106[g].nome, k < 4 ? PR_B106[g].capa[k] : 0, meta, "Trakt");
+        c->naColecao = 1; nItens++;
+      }
+    publica();
+    for (int g = 0; g < N(PR_B106); g++)
+      for (int k = 0; k < PR_B106[g].vistos; k++) {
+        char id[16]; snprintf(id, sizeof id, "tt%07d", 9000700 + g * 10 + k); cat_historico_definir_id(id, "movie", 1);
+      }
+    entrar(MODO_COLECOES); foto("B1-06");
+    biblioteca_sagas(NULL);
+  }
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
   SE("B2-01") { entrar(MODO_PARAVER); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B2-01"); }
   SE("B2-02") { entrar(MODO_PARAVER); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B2-02"); }
@@ -383,23 +413,27 @@ int main(int argc, char **argv) {
   SE("B4-08") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B4-08"); }
   SE("B4-09") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-09"); }
   SE("B4-10") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); roda(20); teclas(SDLK_DOWN, 4); tecla(SDLK_RETURN); foto("B4-10"); }
-  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto("B4-06"); tecla(SDLK_ESCAPE); }
+  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); soltaOk(); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto("B4-06"); tecla(SDLK_ESCAPE); }
   SE("B4-11") { naListaAte(PR_B411, N(PR_B411), 34); entrarListas(FONTE_TRAKT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-11"); }
-  SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("70s horr"); foto("B5-01"); teclado_fechar_imediato(); }
+  SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("70s horr"); teclas(SDLK_UP, 2); teclas(SDLK_RIGHT, 7); foto("B5-01"); teclado_fechar_imediato(); }
   SE("B5-02") { entrarListas(FONTE_TRAKT); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); digita("For the week"); foto("B5-02"); teclado_fechar_imediato(); }
   SE("B5-03") { entrarListas(FONTE_TRAKT); abrirTecladoDescricao(&gListas[0]); digita("Short movies for Saturday night"); foto("B5-03"); teclado_fechar_imediato(); }
 
   naLista(PR_B406, N(PR_B406));
-  SE("B5-04") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); teclas(SDLK_DOWN, 2); tecla(SDLK_RETURN); roda(20); digita("Watch with Ana"); foto("B5-04"); teclado_fechar_imediato(); }
+  SE("B5-04") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); soltaOk(); teclas(SDLK_DOWN, 2); tecla(SDLK_RETURN); roda(20); digita("Watch with Ana"); foto("B5-04"); teclado_fechar_imediato(); }
 
   gVt = 1;
   SE("B8-01") { vtItens(PR_B801, N(PR_B801), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated"); vtFoto("B8-01"); vertudo_fechar_seco(); }
   SE("B8-03") { vtItens(PR_B803, N(PR_B803), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated"); vtFoto("B8-01x"); vtTecla(SDLK_RIGHT); vtFoto("B8-03"); vertudo_fechar_seco(); }
   SE("B8-02") {
-    static ColFolder c; static ColSource s[1];
+    static ColFolder c; static ColSource s[6];
+    static const char *const T[] = { "Marvel Studios", "Marvel Animation", "Marvel Television", "Sony Pictures", "20th Century", "Netflix" };
     vtItens(PR_B802, N(PR_B802), "movie");
-    c.sources = s; c.nSources = 1; snprintf(c.title, sizeof c.title, "Marvel");
-    snprintf(s[0].title, sizeof s[0].title, "Movies"); snprintf(s[0].type, sizeof s[0].type, "movie"); snprintf(s[0].base, sizeof s[0].base, "https://x.example"); snprintf(s[0].catId, sizeof s[0].catId, "m");
+    c.sources = s; c.nSources = 6; snprintf(c.title, sizeof c.title, "Marvel");
+    for (int k = 0; k < 6; k++) {
+      snprintf(s[k].title, sizeof s[k].title, "%s", T[k]); snprintf(s[k].type, sizeof s[k].type, "movie");
+      snprintf(s[k].base, sizeof s[k].base, "https://x.example"); snprintf(s[k].catId, sizeof s[k].catId, "m%d", k);
+    }
     vertudo_colecao(&c); vtFoto("B8-02"); vertudo_fechar_seco();
   }
   return 0;

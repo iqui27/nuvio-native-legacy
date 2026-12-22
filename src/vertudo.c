@@ -147,6 +147,7 @@ static float genRol;
 #define VT_B8_PAN_LOGO_Y     394.0f
 #define VT_B8_PAN_LOGO_H      94.0f
 #define VT_B8_PAN_LOGO_DIR    48.0f
+#define VT_B8_PAN_MARCA_W    418.0f   // teto do logo dentro da faixa de 472
 #define VT_B8_PAN_TXT_W      472.0f
 static int vtB8Ativo(void);
 static float vtB8X0(void);
@@ -5289,9 +5290,9 @@ static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) 
   GLuint tl = it->logo[0] ? tex_obter_logo_larg(it->logo, logoBox.w) : 0;
   float ap = tl ? tex_aspecto(it->logo) : 0.0f;
   if (tl && ap > 0.0f) {
-    float wL = logoBox.w, hL = wL / ap;
+    float wL = fminf(logoBox.w, VT_B8_PAN_MARCA_W * e), hL = wL / ap;
     if (hL > logoBox.h) { hL = logoBox.h; wL = hL * ap; }
-    GfxRect rl = { logoBox.x, logoBox.y + logoBox.h - hL, wL, hL };
+    GfxRect rl = { logoBox.x, logoBox.y + e + (logoBox.h - hL) * 0.5f, wL, hL };
     if (tex_marca_escura(it->logo)) {
       gfx_tex_aspect_atual = 0.0f;
       gfx_rect(rl, tl, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);

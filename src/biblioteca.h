@@ -40,6 +40,15 @@ void biblioteca_servidores_contem(int (*contains)(const CatItem *, int));
 // list availability column. Optional: without it the list asks servidores_info.
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr));
 void biblioteca_servidor_filtrar(int provider);
+// Sagas da aba Coleções (B1-06). Quem sabe de qual saga um filme faz parte e
+// sagas.c; sem ele a aba mostra um mosaico por titulo. Tudo no fio principal.
+typedef struct {
+  int (*de)(const CatItem *ci, long *id, char *nome, size_t n);   // 1 saga, 0 nenhuma, -1 nao se sabe
+  void (*pedir)(const CatItem *ci);
+  unsigned (*revisao)(void);
+  void (*abrir)(long id, const char *nome);
+} BibSagas;
+void biblioteca_sagas(const BibSagas *fonte);
 
 // OK pressionado sobre um poster: consome o pedido e devolve 1, escrevendo em
 // *indiceCatalogo o indice do item NO CATALOGO (nao a posicao na grade — a

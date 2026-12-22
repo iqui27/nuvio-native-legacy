@@ -404,6 +404,7 @@ static float bibVeuA(void) {
 #define BIB_LC_TV_GAP    24.0f
 #define BIB_LC_TV_LINHA 340.0f
 #define BIB_LC_TV_TOPO  272.0f
+#define BIB_SAGA_TOPO   208.0f   // sem chips: os mosaicos sobem (B1-06)
 #define BIB_LC_TV_FOCO    0.0498f   // 402 -> 422
 // 16 e nao 20, e o numero saiu de uma CONTA, nao de gosto: a linha de apoio e
 // ancorada na BASE do cartao para formar coluna com a dos vizinhos, e com pad 20
@@ -550,6 +551,8 @@ static int (*serverQualidade)(const CatItem *, int *, int *);
 static unsigned char serverMembership[CAT_CAP_MAX];
 static int serverFilter = -1;
 void biblioteca_servidores_contem(int (*contains)(const CatItem *, int)) { serverContains = contains; }
+static const BibSagas *sagasFonte;
+void biblioteca_sagas(const BibSagas *fonte_) { sagasFonte = fonte_; }
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr)) { serverQualidade = info; }
 static void reconstruir(void);
 void biblioteca_servidor_filtrar(int provider) {
@@ -967,6 +970,10 @@ static int listaNuvioAbertaTv(void) {
   return listaAbertaTv();
 }
 static int listasTv(void) { return bibTv() && modo == MODO_LISTAS && !temAberta; }
+// Coleções na TV (B1-06): um mosaico por saga, sem chips e sem tabela.
+static int modoMosaico(int m) { return bibTv() && m == MODO_COLECOES; }
+static int sagasTv(void) { return modoMosaico(modo) && !temAberta; }
+static int mosaicosTv(void) { return listasTv() || sagasTv(); }
 static int listasMinhas(void) { return modo == MODO_LISTAS && !temAberta && listaTab == 0 && !bibTv(); }
 // At large text scales the panel gives way so the rows keep ~380 for their titles.
 static float bibDireita(void);
@@ -1201,7 +1208,7 @@ static int colunasCartaz(void) {
   return n < 1 ? 1 : n > bibColunasMax() ? bibColunasMax() : n;
 }
 static int colunasLista(void) {
-  if (listasTv()) return 4;
+  if (mosaicosTv()) return 4;
 #ifdef NV_TOUCH_UI
   if (NV_TELA_W < NV_TELA_H) {
     int n = (int)((bibW() + BIB_LC_PASSO - BIB_LC_W) / BIB_LC_PASSO);
@@ -1211,12 +1218,12 @@ static int colunasLista(void) {
   return BIB_LC_COLS;
 }
 static float espacoCartaoLista(void) {
-  return listasTv() ? ANC(BIB_LC_TV_GAP) : BIB_LC_PASSO - BIB_LC_W;
+  return mosaicosTv() ? ANC(BIB_LC_TV_GAP) : BIB_LC_PASSO - BIB_LC_W;
 }
 static float larguraCartaoLista(void) {
   int n = colunasLista();
   float w = (bibW() - (n - 1) * espacoCartaoLista()) / n;
-  return listasTv() ? w : fminf(w, BIB_LC_W);
+  return mosaicosTv() ? w : fminf(w, BIB_LC_W);
 }
 // A PAGINA DA LISTA (design/2.1/listas.html 6B). Uma lista do Trakt aberta nao e
 // uma grade de cartazes: tem dono, descricao, ordem (`rank`) e nota do curador
@@ -1230,16 +1237,17 @@ static int paginaLista(void) { return !bibTv() && temAberta && aberta.fonte == L
 static float paginaCabH(void) { return BIB_PAG_CAB_H - (aberta.descricao[0] ? 0.0f : BIB_PAG_DESC_H); }
 static int modoLinha(void) {
   if (estado() == EST_LISTAS) return listasMinhas();
+  if (sagasTv()) return 0;
   if (listaAbertaTv()) return 0; // B4-01 / B4-05: lista aberta na TV usa grade 7 colunas
   return exibicao == VIS_LISTA || paginaLista();
 }
 static int colunas(void) {
   if (trilha && temAberta) return 8;
   if (modoLinha()) return 1;
-  return estado() == EST_LISTAS ? colunasLista() : colunasCartaz();
+  return estado() == EST_LISTAS || sagasTv() ? colunasLista() : colunasCartaz();
 }
 static float passoColuna(void) {
-  if (estado() == EST_LISTAS) return larguraCartaoLista() + espacoCartaoLista();
+  if (estado() == EST_LISTAS || sagasTv()) return larguraCartaoLista() + espacoCartaoLista();
   if (bibTv() && colunasCartaz() == 7) return BIB_CARD_W + BIB_CARD_GAP;
   return (bibW() + BIB_CARD_GAP) / (float)colunasCartaz();
 }
@@ -1251,6 +1259,7 @@ static float alturaLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_H : BIB_LL_H)
          : paginaLista() ? BIB_LIN_H : BIB_TL_H;
+  if (sagasTv()) return ANC(BIB_LC_H);
   if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_H) : BIB_LC_H;
   // poster + 10 + o titulo em ate duas linhas (o focado abre a segunda)
   return BIB_POSTER_H + BIB_COLA;
@@ -1259,6 +1268,7 @@ static float passoLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_PASSO : BIB_LL_PASSO)
          : paginaLista() ? BIB_LIN_PASSO : BIB_TL_PASSO;
+  if (sagasTv()) return ANC(BIB_LC_TV_LINHA);
   if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_TV_LINHA) : BIB_LC_LINHA;
   // 456 de fileira a fileira; em andamento a barra pede mais 16 (B1-03).
   if (bibTv()) return (456.0f + (modo == MODO_ANDAMENTO && !temAberta ? 16.0f : 0.0f)) * gfx_poster_k();
@@ -1266,6 +1276,7 @@ static float passoLinha(void) {
 }
 static float gradeY(void) {
   if (listasTv()) return ANC(BIB_LC_TV_TOPO);
+  if (sagasTv()) return ANC(BIB_SAGA_TOPO);
   if (listaAbertaTv()) return ANC(272.0f);
   if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(302.0f);
   if (bibTv() && !modoLinha() && estado() == EST_TITULOS) return ANC(272.0f);
@@ -1898,6 +1909,8 @@ static int bibAnoAtual(void) {
 // para a contagem do trilho, a do painel de origem (contaOrigem e add-ons) e a
 // propria grade: com "Ocultar" o painel diz 16 quando a grade mostra 16.
 static int bibFiltroOk(int m, const CatItem *ci, int anoAtual) {
+  // Sem chips na tela, um filtro escolhido em outra aba nao pode agir aqui.
+  if (modoMosaico(m)) return !(anoAtual && nlanc_meta_futuro(ci->meta, anoAtual));
   if (esconderVistos && m != MODO_ASSISTIDOS && cat_visto(ci)) return 0;
   if (!bibGeneroOk(bibGeneroEfetivo(ci))) return 0;
   if (tipo == TIPO_FILME && ehSerie(ci)) return 0;
@@ -1936,8 +1949,68 @@ static void bibFiltrarVistosFora(int anoAtual) {
 static int bibOrigemAceitaVistosFora(void) {
   return serverFilter < 0 && origem < BIB_N_ORIG && daOrigem(CAT_FONTE_TRAKT);
 }
+// UM MOSAICO POR SAGA (B1-06). `filtro` guarda o primeiro titulo de cada saga,
+// e sagas[] o resto do que o mosaico mostra. Titulo sem saga, ou que ainda nao
+// se sabe, continua na aba com um mosaico so dele.
+typedef struct { long id; char nome[96]; int n, vistos, nCapas, capa[4], ano[4]; } BibSaga;
+static BibSaga *sagas;
+static int nSagas, capSagas;
+static unsigned sagasRev;
+static long bibSagaDe(const CatItem *ci, char *nome, size_t n) {
+  long id = 0;
+  nome[0] = 0;
+  return sagasFonte && !ehSerie(ci) && sagasFonte->de(ci, &id, nome, n) > 0 ? id : 0;
+}
+static void sagasMontar(void) {
+  nSagas = 0;
+  sagasRev = sagasFonte ? sagasFonte->revisao() : 0;
+  for (int i = 0; i < nFiltro; i++) {
+    CatItem tmp;
+    char nome[96];
+    const CatItem *ci = itemFiltro(filtro[i], &tmp);
+    if (!ci) continue;
+    long id = bibSagaDe(ci, nome, sizeof nome);
+    if (!id && sagasFonte && !ehSerie(ci)) sagasFonte->pedir(ci);
+    int g = nSagas;
+    if (id) for (g = 0; g < nSagas && sagas[g].id != id; g++) {}
+    if (g == nSagas) {
+      if (nSagas == capSagas) {
+        int cap = capSagas ? capSagas * 2 : 64;
+        BibSaga *novo = realloc(sagas, (size_t)cap * sizeof *novo);
+        if (!novo) break;
+        sagas = novo; capSagas = cap;
+      }
+      memset(&sagas[g], 0, sizeof sagas[g]);
+      sagas[g].id = id;
+      snprintf(sagas[g].nome, sizeof sagas[g].nome, "%s", id ? nome : ci->titulo);
+      nSagas++;
+    }
+    BibSaga *s = &sagas[g];
+    int ano = bibAnoMeta(ci->meta), k = s->nCapas;
+    s->n++;
+    s->vistos += cat_visto(ci) ? 1 : 0;
+    // As quatro capas mais antigas, na ordem de estreia.
+    while (k > 0 && (ano ? ano : 9999) < (s->ano[k - 1] ? s->ano[k - 1] : 9999)) k--;
+    if (k < 4) {
+      if (s->nCapas < 4) s->nCapas++;
+      for (int j = s->nCapas - 1; j > k; j--) { s->capa[j] = s->capa[j - 1]; s->ano[j] = s->ano[j - 1]; }
+      s->capa[k] = filtro[i]; s->ano[k] = ano;
+    }
+    if (s->n == 1) filtro[g] = filtro[i];
+  }
+  nFiltro = nSagas;
+}
+// Quantos mosaicos a aba teria, sem mexer na grade montada.
+static int sagaNova(long id, long *vistas, int *n, int max) {
+  if (!id) return 1;
+  for (int i = 0; i < *n; i++) if (vistas[i] == id) return 0;
+  if (*n < max) vistas[(*n)++] = id;
+  return 1;
+}
 static int contarModo(int m) {
   int n = cat_n(), total = 0, anoAtual = bibAnoAtual();
+  static long sagaIds[BIB_FILTRO_MAX];
+  int nSagaIds = 0;
   if (n > CAT_CAP_MAX) n = CAT_CAP_MAX;
   bibIdsLimpar();
   for (int i = 0; i < n; i++) {
@@ -1951,6 +2024,10 @@ static int contarModo(int m) {
     if (bibIdJaContado(i)) continue;
     if (nContados < CAT_CAP_MAX) contados[nContados++] = i;
     if (!bibFiltroOk(m, ci, anoAtual)) continue;
+    if (modoMosaico(m)) {
+      char nome[96];
+      if (!sagaNova(bibSagaDe(ci, nome, sizeof nome), sagaIds, &nSagaIds, BIB_FILTRO_MAX)) continue;
+    }
     total++;
   }
   if (m == MODO_PARAVER && serverFilter < 0 && daOrigem(0) && origem < BIB_N_ORIG && !generoSel)
@@ -2123,10 +2200,12 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     if (bibIdJaContado(i)) continue;
     if (nContados < CAT_CAP_MAX) contados[nContados++] = i;
     totalModo++;
-    if (esconderVistos && modo != MODO_ASSISTIDOS && cat_visto(ci)) continue;
-    if (!bibGeneroOk(bibGeneroEfetivo(ci))) continue;   // Assistidos tambem tem Genero (prancha iL4d8)
-    if (tipo == TIPO_FILME && ehSerie(ci)) { exclTipo++; continue; }
-    if (tipo == TIPO_SERIE && !ehSerie(ci)) { exclTipo++; continue; }
+    if (!modoMosaico(modo)) {
+      if (esconderVistos && modo != MODO_ASSISTIDOS && cat_visto(ci)) continue;
+      if (!bibGeneroOk(bibGeneroEfetivo(ci))) continue;   // Assistidos tambem tem Genero (prancha iL4d8)
+      if (tipo == TIPO_FILME && ehSerie(ci)) { exclTipo++; continue; }
+      if (tipo == TIPO_SERIE && !ehSerie(ci)) { exclTipo++; continue; }
+    }
     // Mesmo criterio da Home: so ano futuro conhecido; sem meta permanece.
     if (anoAtual && nlanc_meta_futuro(ci->meta, anoAtual)) { exclMeta++; continue; }
     filtro[nFiltro++] = i;
@@ -2164,7 +2243,8 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     nFiltro += nBibVistosFiltrados;
   }
   // Preserva a ordem de entrada quando a chave de ordenação empata.
-  if (ordem == ORD_VISTO || ordem == ORD_NAO_VISTO) {
+  if (modoMosaico(modo)) sagasMontar();
+  else if (ordem == ORD_VISTO || ordem == ORD_NAO_VISTO) {
     // Duas faixas, ESTAVEL: a ordem de adicao segue dentro de cada uma.
     static int tmpF[BIB_FILTRO_MAX];
     int quer = ordem == ORD_VISTO, k = 0;
@@ -3282,6 +3362,10 @@ static void okNaCelula(int i) {
 #endif
   if (estado() == EST_LISTAS) { abrirLista(i); return; }
   if (estado() == EST_ITENS) { abrirItemDaLista(i); return; }
+  if (sagasTv() && i < nSagas && sagas[i].id && sagasFonte) {
+    sagasFonte->abrir(sagas[i].id, sagas[i].nome);
+    return;
+  }
   { int idx = indiceDaCelula(i);
     if (idx >= 0) pedido = idx; }
 }
@@ -3340,13 +3424,15 @@ static void menuNaCelula(int i) {
     ctx_abrir_item_lista(&tmp, aberta.titulo, rect, arte, abertaPropria);
     return;
   }
+  if (sagasTv() && i < nSagas && sagas[i].id) return;   // o menu e dos titulos, dentro da saga
   { int idx = indiceDaCelula(i);
     CatItem tmp;
     const CatItem *ci;
     if (idx < 0) return;
     ctx_fileira(NULL, NULL);
     ci = itemFiltro(filtro[i], &tmp);
-    if (!modoLinha() && ci) {
+    if (sagasTv()) ctx_abrir_cartaz_bib(idx, (GfxRect){ 0, 0, 0, 0 }, NULL);
+    else if (!modoLinha() && ci) {
       // O poster volta por cima do veu, onde esta na tela agora.
       float esc = bibReduzido() ? 1.0f : (1.0f + BIB_FOCO_ESCALA);
       float w = BIB_CARD_W * esc, h = BIB_POSTER_H * esc;
@@ -4292,7 +4378,8 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
       : DESC_WATCHLIST_INATIVA;
   if (!temAberta && modo != MODO_LISTAS &&
       (bibVistosRev != trakt_vistos_revisao() ||
-       ((modo == MODO_ASSISTIDOS || bibWatchlistVisivel()) &&
+       (sagasTv() && sagasFonte && sagasFonte->revisao() != sagasRev) ||
+       ((modo == MODO_ASSISTIDOS || sagasTv() || bibWatchlistVisivel()) &&
         bibCatalogoRev != cat_revisao_itens())))
     reconstruirFonte(ajustes_fonte_biblioteca(), 1);
   static int listasAuth;
@@ -6865,12 +6952,13 @@ static void bibMosaicoAnel(GfxRect arte, float f, float a) {
   gfx_anel(anel, raioPx(BIB_MOS_RAIO + 3.0f, anel.w, anel.h), 3.0f,
            bibCorR(NV_C_GLASS_FG), bibCorG(NV_C_GLASS_FG), bibCorB(NV_C_GLASS_FG), 0.96f * f * a);
 }
-static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float f, float a) {
+static void desenhaCartaoListaTvOrigem(const LstLista *l, int indice, GfxRect r, float f, float a, int origem_) {
   GfxRect arte = cartaoListaTvArte(r, f);
   LstPrevia previa;
   char capas[4][NV_ARTE_URL_MAX] = {{0}};
   int n = 0;
-  bibMosaicoSombra(arte, f, a);
+  if (origem_) { if (!gfx_efeitos_minimos()) gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 12.0f, 32.0f, bibCorAlpha(0x000000B3u, a)); }
+  else bibMosaicoSombra(arte, f, a);
   memset(&previa, 0, sizeof previa);
   lst_previa(l, &previa);
   for (int k = 0; k < 4; k++) {
@@ -6884,11 +6972,55 @@ static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float
     snprintf(mosaico, sizeof mosaico, "deploy/app/art/listas/mosaico-%u.png", (unsigned)indice % 8 + 1);
     reserva = bibArte(mosaico, arte.w);
   }
-  bibMosaico(arte, capas, n, f, a * bibRepousoA(0.84f, f), reserva);
+  bibMosaico(arte, capas, n, f, a * (origem_ ? 1.0f : bibRepousoA(0.84f, f)), reserva);
   bibMosaicoAnel(arte, f, a);
   char meta[220];
   bibListaMeta(l, meta, sizeof meta);
+  if (origem_) {
+    bibTextoCx(TXT_PAPEL_BODY_L, l->titulo, arte.x, arte.y + arte.h + 10.0f, 27.0f, arte.w, NV_C_GLASS_FG, a);
+    bibTextoCx(TXT_PAPEL_CAPTION, meta, arte.x, arte.y + arte.h + 39.0f, 19.0f, arte.w, NV_C_GLASS_FG_66, a);
+    return;
+  }
   bibMosaicoTexto(arte, l->titulo, meta, fonte != FONTE_FIXADAS && lst_fixada(l), f, a);
+}
+
+static void desenhaCartaoListaTv(const LstLista *l, int indice, GfxRect r, float f, float a) {
+  desenhaCartaoListaTvOrigem(l, indice, r, f, a, 0);
+}
+
+// B1-06. O halo claro do foco e o mesmo do cartaz em foco.
+static void desenhaSagaTv(int i, GfxRect r, float f, float a) {
+  if (i < 0 || i >= nSagas) return;
+  const BibSaga *s = &sagas[i];
+  GfxRect arte = cartaoListaTvArte(r, f);
+  char capas[4][NV_ARTE_URL_MAX] = {{0}}, meta[220] = "", item[80];
+  int n = 0;
+  size_t k = 0;
+  if (f > .01f && !gfx_efeitos_minimos()) {
+    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 30.0f, 50.0f, bibCorAlpha(0x000000CCu, f * a));
+    gfx_sombra_caixa(arte, BIB_MOS_RAIO, 0.0f, 0.0f, 44.0f, bibCorAlpha(0xFFFFFF2Eu, f * a));
+  }
+  for (int j = 0; j < s->nCapas; j++) {
+    CatItem tmp;
+    const CatItem *ci = itemFiltro(s->capa[j], &tmp);
+    const char *url = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
+    if (url && url[0]) snprintf(capas[n++], sizeof capas[0], "%s", url);
+  }
+  bibMosaico(arte, capas, n, f, a * bibRepousoA(0.84f, f), 0);
+  if (f > .01f && !bibReduzido()) gfx_luz_canto(arte, BIB_MOS_RAIO, arte.w, 0.0f, fminf(arte.w, arte.h) * 1.3f, 1.0f, 1.0f, 1.0f, 0.18f * f * a);
+  bibMosaicoAnel(arte, f, a);
+  if (s->id) {
+    acrescentarMeta(meta, sizeof meta, &k, i18n("Coleção"));
+    snprintf(item, sizeof item, i18n(s->n == 1 ? "%d filme" : "%d filmes"), s->n);
+    acrescentarMeta(meta, sizeof meta, &k, item);
+    snprintf(item, sizeof item, i18n(s->vistos == 1 ? "%d assistido" : "%d assistidos"), s->vistos);
+    acrescentarMeta(meta, sizeof meta, &k, item);
+  } else {
+    CatItem tmp;
+    const CatItem *ci = itemFiltro(s->capa[0], &tmp);
+    if (ci) linhaMetaTv(ci, meta, sizeof meta, 1);
+  }
+  bibMosaicoTexto(arte, s->nome, meta, 0, f, a);
 }
 
 static int bibListaMenuAncorada(int i) {
@@ -6897,12 +7029,13 @@ static int bibListaMenuAncorada(int i) {
          i == ctxListaIdx && ctxListaOrigem.w > 0.0f;
 }
 
-// O cartão que abriu o menu continua visível sobre o véu da grade.
+// O cartão que abriu o menu continua visível sobre o véu da grade, já de volta
+// ao tamanho de repouso (B4-03, B4-04).
 static void desenhaOrigemMenuLista(const LstLista *l, float a) {
   if (!listasTv() || !ctx_aberto()) return;
-  (void)a;
   TXT_INI();
-  desenhaCartaoListaTv(l, ctxListaIdx, ctxListaOrigem, ctxListaOrigemFoco, 1.0f);
+  float f = bibReduzido() ? 0.0f : ctxListaOrigemFoco * (1.0f - anim_clamp(a, 0.0f, 1.0f));
+  desenhaCartaoListaTvOrigem(l, ctxListaIdx, ctxListaOrigem, f, 1.0f, 1);
   TXT_FIM();
 }
 static void desenhaCartaoLista(const LstLista *l, int indice, GfxRect r, float f, float a) {
@@ -8265,6 +8398,7 @@ static void desenhaVistaAnterior(Uint32 agora) {
     float a = alpha * cell->alpha;
     if (cell->kind == 0) desenhaCartaz(&cell->item, cell->rect, cell->focus, a, NULL, agora);
     else if (cell->kind == 1) desenhaLinhaTitulo(&cell->item, -1, cell->rect.y, cell->focus, a);
+    else if (cell->kind == 4) desenhaSagaTv(cell->indice, cell->rect, cell->focus, a);
     else if (cell->kind == 2) desenhaCartaoLista(&cell->lista, cell->indice, cell->rect, cell->focus, a);
     else desenhaLinhaLista(&cell->lista, cell->rect.y, cell->focus, a);
   }
@@ -8598,7 +8732,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
       if (r == 0) {
         float gTopo = gy;
         if (passe == 1 && !modoLinha()) {
-          float folga = listasTv() ? larguraCartaoLista() * 9.0f / 16.0f * BIB_LC_TV_FOCO * .5f
+          float folga = mosaicosTv() ? larguraCartaoLista() * 9.0f / 16.0f * BIB_LC_TV_FOCO * .5f
                                    : BIB_POSTER_H * BIB_FOCO_ESCALA * .5f;
           if (estado() == EST_ITENS && edModo == ED_ORDEM && ordem06.alto)
             folga = fmaxf(folga, 38.0f * gfx_poster_k());
@@ -8645,7 +8779,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
         if (passe == 0) {
           GfxRect ra = modoLinha()
             ? (GfxRect){ bibX(), topo, bibW(), alturaLinha() }
-            : estado() == EST_LISTAS
+            : estado() == EST_LISTAS || sagasTv()
               ? (GfxRect){ bibX() + c * passoC, topo, larguraCartaoLista(), alturaLinha() }
               : (GfxRect){ bibX() + c * passoC + fx, topo + fy, BIB_CARD_W, BIB_POSTER_H };
           ponteiro_alvo_faixa(ra.x, ra.y, ra.w, ra.h, gy, BIB_GRADE_BASE, ponteiroCelula, NULL, i, 0);
@@ -8671,6 +8805,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
             CatItem tmp;
             const CatItem *item = itemFiltro(filtro[i], &tmp);
             if (item) cell->item = *item;
+            if (sagasTv()) { cell->kind = 4; cell->rect.w = larguraCartaoLista(); cell->rect.h = alturaLinha(); }
           }
           // MORPH: o primeiro quadro da vista nova mede o retangulo de
           // destino da arte ancora (kind 1 = miniatura na linha, 0 = cartaz).
@@ -8711,6 +8846,12 @@ static void biblioteca_desenhar_(Uint32 agora) {
           }
           continue;
         }
+        if (sagasTv()) {
+          GfxRect rc = { bibX() + c * passoC, ty, larguraCartaoLista(), alturaLinha() };
+          desenhaSagaTv(i, rc, f, ac);
+          if (i == celulaEmFoco() && !sagas[i].id) barraHold(rc, ac);
+          continue;
+        }
         { CatItem tmp;
           const CatItem *ci;
           if (estado() == EST_ITENS) ci = lst_item(i, &tmp) ? &tmp : NULL;
@@ -8736,12 +8877,12 @@ static void biblioteca_desenhar_(Uint32 agora) {
   tex_pedido_fora(0);
   gfx_sem_recorte();
   if (linhas > 0) {
-    float itemFim = (modoLinha() || estado() == EST_LISTAS) ? alturaLinha()
+    float itemFim = (modoLinha() || estado() == EST_LISTAS || sagasTv()) ? alturaLinha()
                   : (BIB_POSTER_H + BIB_TIT_GAP + BIB_TIT_LH);
     float ultimoFim = gy + (float)(linhas - 1) * passoL - scrollY + itemFim;
     if (ultimoFim > BIB_GRADE_BASE)
       bibDesenhaFadeInferior(ANC(!bibTv() ? (listasTv() ? 80.0f : 64.0f)
-                                 : estado() == EST_LISTAS ? 132.0f : modoLinha() ? 66.0f : 160.0f));
+                                 : estado() == EST_LISTAS || sagasTv() ? 132.0f : modoLinha() ? 66.0f : 160.0f));
   }
   bibDesloc = 0.0f;
   desenhaMorph();

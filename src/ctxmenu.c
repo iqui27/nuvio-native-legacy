@@ -3384,10 +3384,11 @@ static void desenhaLista(float a, Uint32 agora) {
     mix[0] = 0;
     if (total >= 0)
       snprintf(mix, sizeof mix, i18n(total == 1 ? "%d título" : "%d títulos"), total);
-    if (l->fonte == LST_TRAKT) {
+    // Lista da conta Nuvio so a propria pessoa ve (B4-04).
+    if (l->fonte == LST_TRAKT || l->fonte == LST_NUVIO) {
       size_t usado = strlen(mix);
       snprintf(mix + usado, sizeof mix - usado, "%s%s", usado ? " · " : "",
-               i18n(l->privada ? "privada" : "pública"));
+               i18n(l->privada || l->fonte == LST_NUVIO ? "privada" : "pública"));
     }
   } else misturaDaLista(l, mix, sizeof mix);
   if (!tv && !mix[0]) {
@@ -3516,7 +3517,8 @@ static void desenhaLista(float a, Uint32 agora) {
       else gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B,
                    (1.0f - capaA) * a);
     }
-    if (capaA > 0.0f) {
+    if (capaA > 0.0f && tv) gfx_arte_cover(r, t, tex_aspecto(u), (float)NV_R_BADGE, 0, a * capaA);
+    else if (capaA > 0.0f) {
       gfx_tex_aspect_atual = tex_aspecto(u);
       gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a * capaA);
       gfx_tex_aspect_atual = 0.0f;
@@ -4148,7 +4150,8 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   if (temCartaz && !doPainel && !cartazFixo && cartaoDaHome()) {
     /* feito */
   } else
-  if (temCartaz && !doPainel && cartazArte[0]) {
+  // Na lista aberta (B4-07) o cartaz de origem fica sob o veu, como os outros.
+  if (temCartaz && !doPainel && cartazArte[0] && !(doItemLista && layout_tv_ativo())) {
     GLuint t = tex_obter_larg(cartazArte, cartazRect.w);
     if (t) {
       float raio = ajustes_raio_poster_px() / gfx_escala_ui() / cartazRect.h, teto = 0.5f * cartazRect.w / cartazRect.h;
