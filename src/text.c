@@ -840,6 +840,15 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 26, PESO_UI_600  },   // TXT_SENSE_26
   { 26, PESO_MEDIUM  },   // TXT_SENSE_26M
   { 17, PESO_MEDIUM  },   // TXT_SENSE_17M
+  { 51, PESO_TXT_S },   // TXT_VOD_51S (Dock)
+  { 46, PESO_TXT_S },   // TXT_VOD_46S (Dock)
+  { 42, PESO_TXT_S },   // TXT_VOD_42S (Dock)
+  { 40, PESO_TXT_S },   // TXT_VOD_40S (Dock)
+  { 38, PESO_TXT_S },   // TXT_VOD_38S (Dock)
+  { 27, PESO_TXT_S },   // TXT_VOD_27S (Dock)
+  { 38, PESO_TXT_B },   // TXT_VOD_38B (Dock)
+  { 36, PESO_TXT_S },   // TXT_VOD_36S (Dock)
+  { 19, PESO_TXT_R },   // TXT_VOD_19R (Dock)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -916,6 +925,21 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
   { 56, 700, TXT_VOD_56B },
   { 66, 700, TXT_VOD_66B },
   { 17, 600, TXT_VOD_17S },
+  { 51, 600, TXT_VOD_51S },
+  { 46, 600, TXT_VOD_46S },
+  { 42, 600, TXT_VOD_42S },
+  { 40, 600, TXT_VOD_40S },
+  { 38, 600, TXT_VOD_38S },
+  { 32, 600, TXT_VOD_32S },
+  { 28, 600, TXT_VOD_28S },
+  { 27, 600, TXT_VOD_27S },
+  { 25, 600, TXT_VOD_25S },
+  { 24, 600, TXT_VOD_24S },
+  { 40, 700, TXT_VOD_40B },
+  { 38, 700, TXT_VOD_38B },
+  { 36, 600, TXT_VOD_36S },
+  { 26, 500, TXT_VOD_26M },
+  { 19, 400, TXT_VOD_19R },
 };
 
 TxtEstilo txt_papel_vod(int corpo, int peso) {
