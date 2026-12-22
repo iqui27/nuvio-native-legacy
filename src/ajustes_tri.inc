@@ -536,7 +536,7 @@ static int triUtilEvento(SDL_Keycode k) {
 // pelo vizinho geometrico (navigationMove), que serve as folhas e o tour.
 static int triSetaSemantica(SDL_Keycode k) {
   if (k != SDLK_UP && k != SDLK_DOWN && k != SDLK_LEFT && k != SDLK_RIGHT) return 0;
-  if (uxEditor || tourAberto || frAberta || filAberta || pfTela || hcAberta || riscoFolha || apoioAberto || guiaAberto) return 0;
+  if (uxEditor || tourAberto || afCt.passo || frAberta || filAberta || pfTela || hcAberta || riscoFolha || apoioAberto || guiaAberto) return 0;
   // O formulario da conta de TV tambem e pagina na TV: pelo vizinho geometrico,
   // ↓ na ultima linha caia num icone do trilho e saia para a raiz.
   if (teclado_aberto() || (iptvForm.tipo && !triBladeLayout()) || ajPenPinAsk) return 0;

@@ -256,6 +256,7 @@ static void ajIptvNovaAbrir(int op) {
   int tipo=ajIptvTipo(op);
   if(iptv_contas(NULL,0)>=IPTV_MAX_CONTAS) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
   uxCancelar();ajIptvLimparForm();
+  if(triBladeLayout()) { afCtAbrir(tipo);return; }
   iptvForm.tipo=tipo;iptvForm.nova=iptvForm.ativa=1;
   iptvForm.sessao=nv_perfil_sessao_ler();
   iptvTipoPagina=tipo;valor[AJ_IPTV_ATIVA]=0;

@@ -76,7 +76,9 @@ static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
-  e.key.keysym.sym = k; e.type = SDL_KEYDOWN; if (!registro_evento(&e)) ajustes_evento(&e);
+  e.key.keysym.sym = k; e.type = SDL_KEYDOWN;
+  if (srvsetup_aberto()) { srvsetup_evento(&e); return; }
+  if (!registro_evento(&e)) ajustes_evento(&e);
   e.type = SDL_KEYUP; if (!registro_evento(&e)) ajustes_evento(&e);
 }
 // `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
@@ -85,11 +87,12 @@ static int inteiro;
 static void quadros(int n) {
   while (n-- > 0) {
     SDL_PumpEvents(); txt_novo_quadro(); gfx_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
-    ajustes_atualizar(1.0f / 60, relogio);
+    ajustes_atualizar(1.0f / 60, relogio); srvsetup_atualizar(relogio);
     if (inteiro || n < 5 || n % 8 == 0) {
       glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
       ponteiro_quadro(relogio);
       ajustes_desenhar(relogio);
+      if (srvsetup_aberto()) { ponteiro_camada(); srvsetup_desenhar(relogio); }
       registro_desenhar();
       ponteiro_desenhar();
     }
@@ -127,9 +130,10 @@ static int opChave(const char *c) {
   if (c[0] == '#') return atoi(c + 1);
   return -1;
 }
+void srvsetup_teste(const char *estado, int quem);
 static void novo(void) {
   sair = 0; screenReveal = 1; afBTxt[0] = 0;
-  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; pfFechar();
+  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); }
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
 // Um valor pelo texto dele, como a prancha o escreve.
@@ -313,6 +317,7 @@ static void ordem(char *l) {
       { int k; for (k = 0; k < fil_n(); k++) if (!strcmp(fil_chave(k), c)) { if (i < 7) { int g = 9; fil_definir_tipo(c, Y[i]); while (fil_linha_tam(k) != M[i] && g--) fil_ciclar_tam(k); } if (i >= 16) fil_remover(k); break; } }
     }
   }
+  else if (!strcmp(cmd, "srv")) { a = strtok(NULL, " "); srvsetup_teste(a, atoi(strtok(NULL, " "))); }
   else if (!strcmp(cmd, "adminok")) pfAdminOk = perfis_ativo();
   else if (!strcmp(cmd, "infantil")) { i = atoi(strtok(NULL, " ")); perfil_infantil_definir(i, 1); a = strtok(NULL, " "); if (a) perfil_ajustes_travar(i, atoi(a)); }
   else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));

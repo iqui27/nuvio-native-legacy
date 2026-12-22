@@ -697,6 +697,7 @@ int   ajustes_det_espaco(void);     // title page row spacing: 0 Compacto, 1 Nor
 float ajustes_escala_texto(void);   // 0,85..1,3 (Escala de texto e componentes); 1 = de sempre
 // Settings only: 0.8/0.9/1.0, default 0.9; independent of global UI zoom.
 float ajustes_tamanho_ajustes(void);
+int   ajustes_tv(void);   // a TV deitada, onde as folhas saem do relogio (folhatv.h)
 // #339: 1 = Settings as a single stacked list (Ajustes › Aparência › Layout dos Ajustes). LOCAL.
 int   ajustes_layout_lista(void);
 int   ajustes_esconder_logo_trailer(void);   // 1 = hide the corner title logo while a trailer plays

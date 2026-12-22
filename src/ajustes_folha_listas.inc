@@ -2,32 +2,12 @@
 // fileiras, Filtros das fontes, as ordens e limites, os permitidos, os capitulos
 // e os catalogos do destaque. O estado e as teclas sao os de sempre; aqui so a cena.
 
-// O interruptor com o botao que corre: o alvo entra na montagem, o andamento no quadro.
-enum { AF_CHV = 64 };
-static float afChvA[AF_CHV];
-static signed char afChvAlvo[AF_CHV];
-static int afChvDe;
+#include "folhatv_assist.h"
 static float afFilOff; static int afFilPos;   // a fileira deslocada corre ate o lugar novo
-static void afChaveDesenhar(GfxRect r, int i, float a) {
-  float on = afChvA[i & (AF_CHV - 1)];
-  gfx_cor(r, 0.5f, (80 + (39 - 80) * on) / 255, (88 + (175 - 88) * on) / 255, (101 + (116 - 101) * on) / 255, a);
-  gfx_cor((GfxRect){ r.x + 3 + (r.w - 30) * on, r.y + 3, 24, 24 }, 0.5f, 1, 1, 1, a);
-}
-static void afChave(TfCena *c, float xd, float yc, int i, int on) {
-  int de = ajFolha.id * 64 + ajFolha.etapa, k = i & (AF_CHV - 1);
-  if (de != afChvDe) { afChvDe = de; memset(afChvAlvo, -1, sizeof afChvAlvo); }
-  if (afChvAlvo[k] < 0) afChvA[k] = on != 0;
-  afChvAlvo[k] = on != 0;
-  tfLivre(c, afChaveDesenhar, (GfxRect){ xd - 52, yc - 15, 52, 30 }, k);
-}
 static void afAtualizar(float dt) {
-  int i, red = ajustes_animacoes_reduzidas();
-  for (i = 0; i < AF_CHV; i++) if (afChvAlvo[i] >= 0 && afChvA[i] != afChvAlvo[i]) {
-    afChvA[i] = red ? afChvAlvo[i] : anim_mola(afChvA[i], afChvAlvo[i], dt, NV_MOLA_FOCO);
-    if (fabsf(afChvA[i] - afChvAlvo[i]) < 0.004f) afChvA[i] = afChvAlvo[i];
-  }
+  tfChavesAtualizar(dt);
   if (afFilOff) {
-    afFilOff = red ? 0 : anim_mola(afFilOff, 0, dt, (float)NV_MOTION_FOCUS_K);
+    afFilOff = tfReduz() ? 0 : anim_mola(afFilOff, 0, dt, (float)NV_MOTION_FOCUS_K);
     if (fabsf(afFilOff) < 0.5f) afFilOff = 0;
     afSujo = 1;
   }
@@ -339,7 +319,7 @@ static void afMontarPermitidos(void) {
     const char *nome = cap ? i18n(i ? CAP_TIPO_NOME[i - 1] : "Desligado") : i ? frNome[i - 1] : i18n(plugin ? "Todos os plugins ligados" : "Todos os add-ons");
     int on = cap ? (i ? (v >> (i - 1)) & 1 : !v) : i ? fonteregra_contem(plugin, frNome[i - 1]) : fonteregra_n(plugin) == 0;
     if (!afNaJanela(i * AF_P72, AF_L72)) continue;
-    afChave(c, c->w - 53, yl + 36, i, on);
+    tfChave(&ajFolha, c, c->w - 53, yl + 36, i, on);
     afL72(c, yl, 0, 0, NULL, nome, !cap && i && frApoio[i - 1][0] ? i18n(frApoio[i - 1]) : "", c->w - 53 - 72, i);
   }
   tfRolaFim(c, n * AF_P72 - 2);
@@ -439,7 +419,7 @@ static void afMontarPerfil(void) {
         tfTexto(c, TXT_VOD_16M, ap, 94, yl + 51, c->w - 160, AF_66, TF_ESQ);
         continue;
       }
-      if (l->ligado >= 0) afChave(c, c->w - 53, yl + 36, l->arg, l->ligado);
+      if (l->ligado >= 0) tfChave(&ajFolha, c, c->w - 53, yl + 36, l->arg, l->ligado);
       if (pfTela == PF_COPIAR && l->marca) tfIcone(c, "aj_check", c->w - 65, yl + 36, 24, AF_FG);
       if (av >= 0) tfLivre(c, afAvatar, (GfxRect){ 45, yl + 16, 40, 40 }, av);
       afLinha(c, yl, AF_L72, i == pfFoco, av >= 0 ? NULL : l->icone ? l->icone : "aj_check", "", "", l->valor, l->ligado < 0 && pfTela != PF_COPIAR && l->id != PL_INFO && l->id != PL_TERMINAR && l->id != PL_REGRA, i);

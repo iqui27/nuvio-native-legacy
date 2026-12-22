@@ -1723,6 +1723,9 @@ static struct {
   char nome[96], servidor[256], usuario[96], senha[96], mac[32];
   char url[1100], epg[1100];
 } iptvForm;
+// O assistente da conta nova na folha da TV (ajustes_folha_contas.inc). `passo` 0 =
+// fechado; a pagina de tras nao muda enquanto ele esta aberto.
+static struct { int passo, foco, campo, mostra, modo, erro, errCampo; } afCt;
 static IptvConta iptvAlvo;
 static NvPerfilSessao iptvAlvoSessao;
 static int iptvTipoPagina;
@@ -3234,7 +3237,7 @@ static void ajIptvEspelhar(void) {
   IptvConta c;
   int existe=iptv_conta_selecionada(&c);
   valor[AJ_IPTV_CONTA]=iptv_conta_indice();
-  valor[AJ_IPTV_ATIVA]=(iptvForm.tipo && iptvForm.nova ? iptvForm.ativa : existe && c.ativa) ? 0 : 1;
+  valor[AJ_IPTV_ATIVA]=(iptvForm.tipo && iptvForm.nova && !afCt.passo ? iptvForm.ativa : existe && c.ativa) ? 0 : 1;
   if(existe) {
     if(c.tipo==IPTV_XTREAM)xtream_fonte_selecionar(c.id);
     else if(c.tipo==IPTV_M3U)m3u_fonte_selecionar(c.id);
@@ -3277,7 +3280,9 @@ static int ajIptvAlvoAtual(void);
 static int ajIptvLinhaPropria(void);
 static void ajIptvSalvar(void);
 static void ajIptvVoltar(void);
-static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm); }
+static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm);memset(&afCt,0,sizeof afCt); }
+// O formulario que ocupa a PAGINA (o da folha da TV nao ocupa).
+static int ajIptvFormPagina(void) { return afCt.passo?0:iptvForm.tipo; }
 static int ajIptvMenu(int op) { return ajIptvGerenciador(op) || op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR; }
 static int ajIptvCampoTipo(int op) {
   if(op==AJ_XTREAM_SERVIDOR || op==AJ_XTREAM_USUARIO || op==AJ_XTREAM_SENHA || op==AJ_XTREAM_CONTA)return IPTV_XTREAM;
@@ -3300,18 +3305,18 @@ static char *ajIptvRascunho(int op,size_t *n) {
   return NULL;
 }
 static int ajIptvLinhaVisivel(int op) {
-  if(ajIptvGerenciador(op))return !iptvForm.tipo;
+  if(ajIptvGerenciador(op))return !ajIptvFormPagina();
   // A TV deitada mostra a pagina inteira das pranchas: a conta escolhida, o
   // nome, o liga e desliga, os "Adicionar" e a remocao, alem dos gerenciadores.
-  if(triBladeLayout() && !iptvForm.tipo) {
+  if(triBladeLayout() && !ajIptvFormPagina()) {
     if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER || op==AJ_IPTV_ACOES)return iptv_contas(NULL,0)>0;
     if(ajIptvAdicionar(op))return 1;
   }
   if(op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR || ajIptvAdicionar(op) || op==AJ_IPTV_CONTA || op==AJ_IPTV_REMOVER)return 0;
-  if(op==AJ_IPTV_SALVAR)return iptvForm.tipo && iptvForm.nova;
-  if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return iptvForm.tipo!=0;
+  if(op==AJ_IPTV_SALVAR)return ajIptvFormPagina() && iptvForm.nova;
+  if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return ajIptvFormPagina()!=0;
   int tipo=ajIptvCampoTipo(op);
-  if(tipo)return iptvForm.tipo==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
+  if(tipo)return ajIptvFormPagina()==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
   /* A dock do Guia v5 fixa a prévia em tela cheia; a preferência antiga fica
    * só como valor append-only de migração e não aparece mais como atalho. */
   if(op==AJ_GUIA_PREVIA_GRANDE)return 0;
@@ -3323,7 +3328,7 @@ static int ajIptvLinhaVisivel(int op) {
      op==AJ_COR_GUIA_VERMELHA || op==AJ_COR_GUIA_VERDE || op==AJ_COR_GUIA_AMARELA || op==AJ_COR_GUIA_AZUL ||
      op==AJ_LIVETV_DIAG || op==AJ_LIVETV_RES || op==AJ_LIVETV_ESPERA ||
      op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL)
-    return !iptvForm.tipo;
+    return !ajIptvFormPagina();
   return 1;
 }
 static void previaAplicar(void);
@@ -3716,6 +3721,7 @@ static int afSujo = 1;
 static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
 static int triBladeLayout(void);
 static void afFilEvento(SDL_Keycode k), afAtualizar(float dt);
+static void afCtAbrir(int tipo), afCtEvento(SDL_Keycode k), afCtDigitado(void);
 static int afDepFoco;   // a dependencia: 0 = ver o ajuste, 1 = fechar
 enum { TRI_BUSCA_SUB_NADA, TRI_BUSCA_SUB_TESTE, TRI_BUSCA_SUB_SERVIDOR, TRI_BUSCA_SUB_EDITOR };
 static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
@@ -4405,9 +4411,9 @@ static int ajOpcaoDisponivel(int op) {
   if(op==AJ_XTREAM_SERVIDOR || op==AJ_XTREAM_USUARIO || op==AJ_XTREAM_SENHA || op==AJ_XTREAM_CONTA)tipo=IPTV_XTREAM;
   if(op==AJ_M3U_URL || op==AJ_M3U_EPG)tipo=IPTV_M3U;
   if(op==AJ_STALKER_PORTAL || op==AJ_STALKER_MAC)tipo=IPTV_STALKER;
-  if(tipo)return iptvForm.tipo && iptvForm.nova ? iptvForm.tipo==tipo : iptv_conta_selecionada(&c) && c.tipo==tipo;
+  if(tipo)return ajIptvFormPagina() && iptvForm.nova ? iptvForm.tipo==tipo : iptv_conta_selecionada(&c) && c.tipo==tipo;
   if(op==AJ_XTREAM_LIMPAR || op==AJ_M3U_LIMPAR || op==AJ_STALKER_LIMPAR)return 0;
-  if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER)return (iptvForm.tipo && iptvForm.nova) || iptv_contas(NULL,0)>0;
+  if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER)return (ajIptvFormPagina() && iptvForm.nova) || iptv_contas(NULL,0)>0;
   if(ajIptvAdicionar(op))return iptv_contas(NULL,0)<IPTV_MAX_CONTAS;
   if(ajIptvGerenciador(op))return 1;
   if(op==AJ_IPTV_ORDEM)return iptv_contas(NULL,0)>0;
@@ -13289,7 +13295,7 @@ void ajustes_evento(const SDL_Event *e) {
     if (triSegDesde && !isOk) triSegCancelar();
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
-        !pfTela && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
+        !pfTela && !afCt.passo && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
         !debFolhaOp &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
@@ -13384,6 +13390,7 @@ static void eventoTela(const SDL_Event *e) {
     } }
   // A folha de aviso de memoria (mais fileiras/itens) e modal e vem antes de tudo.
   if (pfTela) { pfEvento(k); return; }
+  if (afCt.passo) { afCtEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
   if (hcAberta) { hcEvento(k); return; }
   if (capFolha) { capFolhaEvento(k); return; }
@@ -13979,7 +13986,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if(rascunho) {
         if(nv_perfil_sessao_atual(iptvForm.sessao))snprintf(rascunho,cap,"%s",teclado_texto());
         iptvForm.entradaInicial=0;
-        teclado_esquecer();
+        teclado_esquecer();afCtDigitado();
       }
       else if(stCampo==AJ_IPTV_NOME) {
         int ok=iptv_conta_renomear(teclado_texto());ajIptvEspelhar();if(ok)guia_reordenar();
@@ -15194,6 +15201,7 @@ static void ajDesenharTudo(Uint32 agora) {
     if (frAberta) ajFolhaPedir(frAberta == 6 ? AF_FILTROS : frAberta <= 2 ? AF_PERMITIDOS : AF_ORDEM, 0);
     if (capFolha) ajFolhaPedir(AF_PERMITIDOS, 0);
     if (hcAberta) ajFolhaPedir(AF_HEROCAT, 0);
+    if (afCt.passo) ajFolhaPedir(AF_CONTAS, afCt.passo);
   } else if (frAberta == 7) desenhaFolhaOrdem();
   else if (frAberta == 6 || (!frAberta && ffFechando)) desenhaFolhaFiltros();
   else if (frAberta >= 4) desenhaFolhaFalha();
@@ -15231,11 +15239,12 @@ static void ajDesenharTudo(Uint32 agora) {
 }
 
 float ajustes_ilha_x(void) { return aj2X0() * ajustes_tamanho_ajustes(); }
+int ajustes_tv(void) { return triBladeLayout(); }
 int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (ajFolhaVisivel() || registro_legal_aberto()) return 0;
+  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && srvsetup_aberto())) return 0;
   if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;

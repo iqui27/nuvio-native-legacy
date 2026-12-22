@@ -6,14 +6,15 @@
 // ajFolhaPedir/ajFolhaPergunta: o ULTIMO pedido do quadro e a folha em cena, e um
 // quadro sem pedido fecha a que estava aberta.
 enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO, AF_TECLADO,
-       AF_FILEIRAS, AF_FILTROS, AF_ORDEM, AF_PERMITIDOS, AF_HEROCAT, AF_PERFIL };
+       AF_FILEIRAS, AF_FILTROS, AF_ORDEM, AF_PERMITIDOS, AF_HEROCAT, AF_PERFIL, AF_CONTAS };
 #define AF_FG   NV_C_GLASS_FG
 #define AF_88   NV_C_GLASS_FG_88
 #define AF_66   NV_C_GLASS_FG_66
 #define AF_38   NV_C_GLASS_FG_38
 static int afPedido, afEtapa, afQuadro, afVista;
 static void ajFolhaPedir(int id, int etapa) { afPedido = id; afEtapa = etapa; }
-static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha); }
+// Com a folha (daqui ou do assistente de servidores) a linha de tras perde a placa do foco.
+static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && srvsetup_aberto()); }
 // O OK so vale quando a folha ja chegou; a mesma regra vale para o ponteiro.
 static int ajFolhaAbrindo(void) { return ajFolha.aberta && ajFolha.p5.estado == M21_ABRINDO && ajFolha.p5.p < 0.8f; }
 
@@ -473,10 +474,12 @@ static void uxVoltarBusca(void) {
 }
 
 #include "ajustes_folha_listas.inc"
+#include "ajustes_folha_contas.inc"
 
 // --- O PONTEIRO ------------------------------------------------------------------------------
 static void afPontFocar(int i, int b) {
   afSujo = 1;
+  if (ajFolha.id == AF_CONTAS) { afCt.foco = i; return; }
   if (afPontListas(i, b)) return;
   switch (ajFolha.id) {
     case AF_BUSCA: afBFoco = i; break;
@@ -510,6 +513,7 @@ static void ajFolhaDesenhar(void) {
       case AF_PERMITIDOS: afMontarPermitidos(); break;
       case AF_HEROCAT: afMontarHeroCat(); break;
       case AF_PERFIL: afMontarPerfil(); break;
+      case AF_CONTAS: afMontarContas(); break;
       case AF_TECLADO: teclado_folha_montar(&ajFolha, AF_TECLADO); break;
     }
   }
