@@ -816,6 +816,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 25, PESO_TXT_M },   // TXT_F00_25M
   { 23, PESO_TXT_M },   // TXT_F00_23M
   { 17, PESO_TXT_B },   // TXT_F00_17B
+  { 88, PESO_TXT_B },   // TXT_F07_88B
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

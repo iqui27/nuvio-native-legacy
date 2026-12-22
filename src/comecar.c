@@ -473,7 +473,7 @@ static void rodape(Item *it, int *n) {
   }
   { float wv = pilula_w(B_VOLTAR), wp = pilula_w(B_PULAR);
     poe(it, n, B_VOLTAR, CM_X, 948.0f, wv, 56.0f);
-    poe(it, n, B_PRINC, CM_X + wv + (float)NV_SP_BUTTONS, 944.0f, fmaxf(300.0f, pilula_w(B_PRINC)), 64.0f);
+    poe(it, n, B_PRINC, CM_X + wv + (float)NV_SP_ITEMS, 944.0f, fmaxf(300.0f, pilula_w(B_PRINC)), 64.0f);
     poe(it, n, B_PULAR, CM_FIM - wp, 948.0f, wp, 56.0f); }
 }
 
@@ -860,7 +860,8 @@ static void pilula(GfxRect r, const char *rot, const char *ic, float k, unsigned
   // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
   if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
   else { cr = (int)((repouso >> 24) & 255u); cg = (int)((repouso >> 16) & 255u); cb = (int)((repouso >> 8) & 255u); }
-  l = txt_linha_corta(CM_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 32.0f - iw);
+  // A pilula em foco escreve em 700, como na prancha; o peso troca com a tinta.
+  l = txt_linha_corta(k >= 0.5f ? fluxo00_txt(NV_TXT_LABEL_SIZE, 700) : CM_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 32.0f - iw);
   x = r.x + (r.w - iw - l.w) * 0.5f;
   if (ic) {
     gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, ic, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);

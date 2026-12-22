@@ -2638,7 +2638,11 @@ static void estadoLista(Uint32 agora, float a) {
     textoCentro(F00_TXT(BODY_L_STRONG), status, 667, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
     // Na falha a frase ja diz o que o OK faz. As pilulas so aparecem quando a
     // pessoa pede a outra saida (Voltar ou direita: Voltar ao login).
-    if (!cargaComSaida() || (erro && !acaoDaCarga())) return;
+    if (!cargaComSaida() || (erro && !acaoDaCarga())) {
+      // Sem a pilula, o ponteiro e o toque acertam a propria mensagem.
+      if (erro) ponteiro_alvo(cx - 480, 580, 960, 140, cargaFocar, perfisRetentar, 0, 0);
+      return;
+    }
   } else {
     float passo = erro ? 240 : 276;
     for (int i = 0; i < 4; i++) {

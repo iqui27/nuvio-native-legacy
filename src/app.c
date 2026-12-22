@@ -13609,7 +13609,8 @@ void app_desenhar(Uint32 agora) {
     ilhaSocial = relogioSocial();
     ilha_relogio_visivel((ilhaSocial || relogioCabe()) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
-                   (tela == TELA_PERFIL || tela == TELA_DIARIO);
+                   (tela == TELA_PERFIL || tela == TELA_DIARIO ||
+                    (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
     ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo

@@ -1274,7 +1274,7 @@ static void ponte(float a) {
   for (int i = 0; i < nPilha; i++) {
     const CatItem *c = itemDe(pilha[i].ids[pilha[i].pos], NULL);
     if (!c) continue;
-    if (tr[0]) strncat(tr, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof tr - strlen(tr) - 1);
+    if (tr[0]) strncat(tr, " \xe2\x80\xba ", sizeof tr - strlen(tr) - 1);
     strncat(tr, c->titulo, sizeof tr - strlen(tr) - 1);
   }
   linhaCorta(TXT_PA_TRILHA, tr, PA_X, 143.0f + 14.0f, 1748.0f, 0xCCD9ECFFu, a);
@@ -1885,8 +1885,8 @@ static void ficha(float a) {
   linhaCorta(te, c->titulo, x, 257.0f + dy, 1180.0f, 0xF6F8FFFFu, a * al);
   meta[0] = 0;
   if (anoDe(c)) snprintf(meta, sizeof meta, "%d", anoDe(c));
-  if (dur[0]) { if (meta[0]) strncat(meta, "\xe3\x80\x80\xc2\xb7\xe3\x80\x80", sizeof meta - strlen(meta) - 1); strncat(meta, dur, sizeof meta - strlen(meta) - 1); }
-  if (gen[0]) { if (meta[0]) strncat(meta, "\xe3\x80\x80\xc2\xb7\xe3\x80\x80", sizeof meta - strlen(meta) - 1); strncat(meta, gen, sizeof meta - strlen(meta) - 1); }
+  if (dur[0]) { if (meta[0]) strncat(meta, "    \xc2\xb7    ", sizeof meta - strlen(meta) - 1); strncat(meta, dur, sizeof meta - strlen(meta) - 1); }
+  if (gen[0]) { if (meta[0]) strncat(meta, "    \xc2\xb7    ", sizeof meta - strlen(meta) - 1); strncat(meta, gen, sizeof meta - strlen(meta) - 1); }
   al = subir(2, &dy);
   linhaCorta(TXT_PA_META, meta, x, 335.0f + dy, 1180.0f, 0xD3DDEEFFu, a * al);
   float ty = 372.0f;
@@ -1950,12 +1950,12 @@ static void ficha(float a) {
   { int base = nPilha > 0 ? pilha[0].modo : lista.modo;
     const char *nb = base == M_SALVOS ? i18n("Seus salvos") : base == M_MIX ? i18n("Mix surpresa")
                    : i18n("Escolhas do Sense");
-    snprintf(cam, sizeof cam, "%s\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80%s", i18n("Explorar"), nb); }
+    snprintf(cam, sizeof cam, "%s \xe2\x80\xba %s", i18n("Explorar"), nb); }
   for (int i = 1; i < nPilha; i++) {
     const CatItem *k = itemDe(pilha[i].ids[pilha[i].pos], NULL);
-    if (k) { strncat(cam, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof cam - strlen(cam) - 1); strncat(cam, k->titulo, sizeof cam - strlen(cam) - 1); }
+    if (k) { strncat(cam, " \xe2\x80\xba ", sizeof cam - strlen(cam) - 1); strncat(cam, k->titulo, sizeof cam - strlen(cam) - 1); }
   }
-  strncat(cam, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof cam - strlen(cam) - 1);
+  strncat(cam, " \xe2\x80\xba ", sizeof cam - strlen(cam) - 1);
   strncat(cam, c->titulo, sizeof cam - strlen(cam) - 1);
   linhaCorta(TXT_PA_TRILHA, cam, 90.0f, 960.0f, 1650.0f, 0xC8D3E8FFu, a);
   rodape(i18n("Selecionar"), a);

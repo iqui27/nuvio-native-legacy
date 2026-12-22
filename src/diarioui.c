@@ -24,6 +24,7 @@
 #include "simkl.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "fluxo00_ui.h"
 #include "trakt.h"
 #include "perfisessao.h"
 
@@ -313,12 +314,14 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
   *a = (int)(tok & 255u);
 }
 
-static TxtEstilo papelDisplay(void) { return txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT); }
-static TxtEstilo papelTitle(void)   { return txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT); }
-static TxtEstilo papelBodyL(void)   { return txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT); }
-static TxtEstilo papelBody(void)    { return txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT); }
-static TxtEstilo papelCap(void)     { return txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
-static TxtEstilo papelMin(void)     { return txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT); }
+// As pranchas do Fluxo 07 usam a Inter de texto, como Comunidade, Trava e
+// Assistir Juntos ja usam; a Display estreitava as frases e mudava as quebras.
+static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
+static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
+static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
+static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
+static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
+static TxtEstilo papelMin(void)     { return F00_TXT(MIN); }
 
 static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
                          float x, float y, float maxW, float alpha) {
@@ -1366,7 +1369,7 @@ void diarioui_desenhar_foco_trava(void) {
   gfx_rect((GfxRect){ r.x - blur, r.y + dy - blur, r.w + 2 * blur, r.h + 2 * blur },
            0, GFX_SOMBRA, 1.f, 0, 0, .5f, 0, 0, 0, .36f);
   corTok(r, .5f, NV_C_HOME21_C_F4F5F7FF, 1.f);
-  TxtLinha rot = txt_linha_corta_bruta(TXT_PAPEL_T22B, i18n("Ações"),
+  TxtLinha rot = txt_linha_corta_bruta(TXT_VOD_22B, i18n("Ações"),
                                        GFX_TOK_BYTES(NV_C_GLASS_BG), 255,
                                        r.w - DU_CHIP_ICON - DU_CHIP_GAP - 2 * NV_R_COMPACT);
   float x = r.x + (r.w - DU_CHIP_ICON - DU_CHIP_GAP - rot.w) * .5f;

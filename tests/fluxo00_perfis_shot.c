@@ -203,6 +203,33 @@ static void gerenciar(void) {
   for (int i = 0; i < 6; i++) { char n[32]; snprintf(n, sizeof n, "mov-fecha-%d", i); png(n); assentar(3); }
 }
 
+// JgbU7 e F8gvx: a entrada dos 8 perfis (mola, titulo, 1 a 8, Gerenciar, Cinema)
+// e a troca de foco em 420 ms, em instantes nomeados pelo milissegundo.
+static void movimento(void) {
+  static const int entrada[] = { 300, 700, 1300, 1800, 2000, 2200, 2500, 3300, 4200 };
+  static const int foco[] = { 0, 60, 120, 240, 420 };
+  char n[40];
+  semear(1);
+  // Aquece as texturas sem gastar a entrada: o relogio da cena so anda aqui.
+  for (int i = 0; i < 40; i++) { quadro(0); SDL_Delay(20); }
+  for (int i = 0, t = 0; i < (int)(sizeof entrada / sizeof *entrada); i++) {
+    for (; t + 20 <= entrada[i]; t += 20) quadro(20);
+    snprintf(n, sizeof n, "entrada-%04d", entrada[i]); png(n);
+  }
+  tecla(SDLK_RIGHT);
+  for (int i = 0, t = 16; i < (int)(sizeof foco / sizeof *foco); i++) {
+    for (; t + 20 <= foco[i]; t += 20) quadro(20);
+    snprintf(n, sizeof n, "foco-%03d", foco[i]); png(n);
+  }
+  // A primeira seta conclui a entrada e ja move o foco.
+  semear(1);
+  for (int i = 0; i < 20; i++) quadro(20);
+  tecla(SDLK_RIGHT);
+  png("entrada-seta-0");
+  for (int i = 0; i < 25; i++) quadro(20);
+  png("entrada-seta-500");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   saida = argv[1];
@@ -227,9 +254,8 @@ int main(int argc, char **argv) {
   login_recursos(pasta);
   ajustes_teste_tema(-1, !solido);
   printf("vidro=%d fundo=%d reduzidas=%d\n", ajustes_vidro(), ajustes_ps_fundo(), ajustes_animacoes_reduzidas());
-  fila();
-  pin();
-  gerenciar();
+  if ((f = getenv("MOVIMENTO")) && *f == '1') movimento();
+  else { fila(); pin(); gerenciar(); }
   puts("fluxo00_perfis_shot: ok");
   login_soltar();
   fluxo00_shot_encerrar(shot);

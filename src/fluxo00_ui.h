@@ -12,7 +12,7 @@
 static inline TxtEstilo fluxo00_txt(int corpo, int peso) {
   static const struct { short corpo, peso; TxtEstilo estilo; } pares[] = {
     {52, 700, TXT_VOD_52B}, {40, 700, TXT_VOD_40B},
-    {66, 600, TXT_F00_66S}, {32, 600, TXT_F00_32S}, {32, 500, TXT_F00_32M},
+    {88, 700, TXT_F07_88B}, {66, 600, TXT_F00_66S}, {32, 600, TXT_F00_32S}, {32, 500, TXT_F00_32M},
     {30, 600, TXT_F00_30S}, {30, 500, TXT_F00_30M}, {26, 600, TXT_F00_26S},
     {26, 500, TXT_F00_26M}, {25, 600, TXT_F00_25S}, {25, 500, TXT_F00_25M},
     {23, 500, TXT_F00_23M}, {17, 700, TXT_F00_17B},

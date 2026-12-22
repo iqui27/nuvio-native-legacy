@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "layout.h"
 #include "text.h"
+#include "fluxo00_ui.h"
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "ponteiro.h"
@@ -288,15 +289,17 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
   *a = (int)(tok & 255u);
 }
 
-static TxtEstilo papelHero(void)    { return txt_papel(NV_TXT_HERO_SIZE, NV_TXT_HERO_WEIGHT); }
-static TxtEstilo papelDisplay(void) { return txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT); }
-static TxtEstilo papelTitle(void)   { return txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT); }
-static TxtEstilo papelBodyL(void)   { return txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT); }
-static TxtEstilo papelBody(void)    { return txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT); }
-static TxtEstilo papelCap(void)     { return txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
-static TxtEstilo papelCapB(void)    { return txt_papel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT); }
-static TxtEstilo papelMin(void)     { return txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT); }
-static TxtEstilo papelMetric(void)  { return txt_papel(NV_TXT_METRIC_SIZE, NV_TXT_METRIC_WEIGHT); }
+// As pranchas do Fluxo 07 usam a Inter de texto, como Comunidade, Trava e
+// Assistir Juntos ja usam; a Display estreitava as frases e mudava as quebras.
+static TxtEstilo papelHero(void)    { return F00_TXT(HERO); }
+static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
+static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
+static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
+static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
+static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
+static TxtEstilo papelCapB(void)    { return F00_TXT(CAPTION_STRONG); }
+static TxtEstilo papelMin(void)     { return F00_TXT(MIN); }
+static TxtEstilo papelMetric(void)  { return F00_TXT(METRIC); }
 
 static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
                          float x, float y, float maxW, float alpha) {
@@ -1337,7 +1340,7 @@ static void desenharMetricas(Uint32 agora, float a) {
   float ad = a * t9Numero(3, dados.diasAtivosMes, &dias);
   formatarMetricDuracao(minutos, tempoBuf, sizeof tempoBuf);
   snprintf(rotTempo, sizeof rotTempo, i18n("Tempo registrado em %s"), mesCapNome(mesSelMes));
-  wM = (int)escreverTokBruta(papelMetric(), tempoBuf, NV_C_GLASS_FG, x, y + PF_NUM_TEMPO_DY, 280.0f, at);
+  wM = (int)escreverTokBruta(papelMetric(), tempoBuf, NV_C_GLASS_FG, x, y + PF_NUM_TEMPO_DY, 360.0f, at);
   escreverTokBruta(papelCap(), rotTempo, NV_C_GLASS_FG_66, x, yLbl, 280.0f, a);
 
   {
@@ -1355,6 +1358,7 @@ static void desenharMetricas(Uint32 agora, float a) {
 
     float w0 = fmaxf((float)wM, (float)txt_largura_familia(papelCap(), rotTempo, txt_fonte_interface()));
     w0 = fminf(240.f, fmaxf(PF_NUM_TEMPO_MIN, w0));
+    w0 = fmaxf(w0, (float)wM);   // «43 min» passa de 240 px e nao pode encostar em filmes
     float w1 = fmaxf((float)txt_largura_familia(papelTitle(), nf, txt_fonte_interface()),
                      (float)txt_largura_familia(papelCap(), lblF, txt_fonte_interface()));
     float w2 = fmaxf((float)txt_largura_familia(papelTitle(), ne, txt_fonte_interface()),
@@ -1404,7 +1408,7 @@ static void desenharTentarT9(const char *rotulo, float a) {
   float icone = NV_R_CONTAINER, vao = NV_SP_BUTTONS, pad = NV_R_PANEL;
   unsigned tinta = foco ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
                         : NV_C_GLASS_FG;
-  TxtLinha l = txt_linha_corta_bruta(TXT_PAPEL_T22B, rotulo, GFX_TOK_BYTES(tinta), 255,
+  TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22B, rotulo, GFX_TOK_BYTES(tinta), 255,
                                      PF_PAGE_R - PF_PAGE_X - 2 * pad - icone - vao);
   float largura = fmaxf(PF_T9_TENTAR_MIN, 2 * pad + icone + vao + l.w);
   GfxRect r = { PF_PAGE_X, PF_T9_TENTAR_Y, largura, PF_MES_BTN };

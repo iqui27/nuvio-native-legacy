@@ -367,6 +367,7 @@ typedef enum {
   TXT_F00_25M,  // linhas de Gerenciar perfis e do Comecar
   TXT_F00_23M,  // subtitulo do seletor
   TXT_F00_17B,  // linha pequena acima do titulo do seletor
+  TXT_F07_88B,  // tempo registrado no hub do Perfil
   TXT_NFONTES
 } TxtEstilo;
 

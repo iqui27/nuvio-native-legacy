@@ -532,6 +532,7 @@ void busca_normalizar(const char *in, char *out, size_t n) { snprintf(out, n, "%
 int busca_codepoints(const char *s) { return (int)strlen(s ? s : ""); }
 size_t busca_apagar_ultimo(char *s, size_t n) { (void)n; size_t l = strlen(s); if (l) s[--l] = 0; return l; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 const char *desc_chave_tmdb(void) { return ""; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn at, int a, int b) {
   (void)x; (void)y; (void)w; (void)h; (void)fo; (void)at; (void)a; (void)b;

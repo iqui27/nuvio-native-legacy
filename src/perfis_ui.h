@@ -117,7 +117,7 @@ static inline void perfis_ui_selo_pin(float x, float y, int emLinha, int grande,
 // papel elevado, sem aro; em repouso quem chama ja pintou o chip do material.
 static inline void perfis_ui_acao(GfxRect r, const char *rotulo, const char *icone, int foco, float a) {
   unsigned tinta = foco ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG_88;
-  if (foco) { fluxo00_luz(r, a); fluxo00_papel(r, 0.5f, a); }
+  if (foco) { fluxo00_luz(r, a); fluxo00_papel(r, r.h * 0.5f, a); }
   TxtLinha t = txt_linha_bruta(F00_TXT(LABEL), rotulo, GFX_TOK_BYTES(tinta), 255);
   float x = r.x + (r.w - 22 - NV_SP_BUTTONS - t.w) * 0.5f;
   perfis_ui_icone((GfxRect){x, r.y + (r.h - 22) * 0.5f, 22, 22}, icone, tinta, a);

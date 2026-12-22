@@ -375,6 +375,11 @@ TxtEstilo txt_papel(int corpo, int peso) {
   (void)peso;
   return TXT_G21B;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  (void)corpo;
+  (void)peso;
+  return TXT_G21B;
+}
 
 TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia f) {
