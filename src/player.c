@@ -13670,7 +13670,7 @@ void player_shot_buscando(int sim) {
   scrubToque = 0;
   shotBusca = sim; scrubbing = sim; posVisSolto = sim;
   seekAnim = sim ? 1.0f : 0.0f;
-  seekCurva = (PlrCurvaAnim){ seekAnim, seekAnim, sim ? 1 : 0 };
+  seekCurva = (PlrCurvaAnim){ seekAnim, seekAnim, sim ? 1 : 0, 0.0f };
 }
 void player_shot_ep(int t, int e, const char *nomeEp, const char *meta) {
   char epCod[32];
@@ -13716,7 +13716,7 @@ void player_shot_capitulos(Uint32 agora, const MkvCap *caps, int n, int foco, in
   memset(capTexConhecido, 0, sizeof capTexConhecido);
   capPos = (float)capSel; capPosV = 0.0f;
   capAnim = capFoco ? 1.0f : 0.0f;
-  capFocoCurva = (PlrCurvaAnim){ capAnim, capAnim, capFoco };
+  capFocoCurva = (PlrCurvaAnim){ capAnim, capAnim, capFoco, 0.0f };
   if (capFoco) { barraFoco = 1; visivel = 1; ultimoInput = agora; anim = 1.0f; entrada = 1.0f; }
 }
 void player_shot_thumbs(GLuint centerTex, GLuint prevTex, GLuint nextTex,
