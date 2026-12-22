@@ -246,6 +246,7 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   return (GfxRecorteAnt){ 0 };
 }
 void  gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+int   gfx_efeitos_leves(void) { return 0; }
 void  gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
   (void)card; (void)raioPx; (void)dx; (void)dy; (void)blur; (void)cor;
 }
