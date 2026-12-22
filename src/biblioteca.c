@@ -2614,7 +2614,7 @@ static void abrirTecladoNota(int idx) {
     snprintf(tit, sizeof tit, i18n("Nota de “%s”"), it.titulo);
   else
     snprintf(tit, sizeof tit, "%s", i18n("Nota do título"));
-  teclado_abrir_f06(tit, "Vazio apaga a nota.", 190, ALFA_TEXTO, x.nota);
+  teclado_abrir_f06(tit, "Aparece só nesta lista", 190, ALFA_TEXTO, x.nota);
   teclado_aceitar_utf8(1);
   teclado_permitir_vazio(1);
 }
@@ -3496,7 +3496,7 @@ static void aplicarModo(int novo, int imediato) {
 
 static void abrirBuscaListas(void) {
   tecPara = TEC_BUSCA;
-  teclado_abrir_f06("Procurar listas públicas", "Listas de qualquer pessoa no Trakt",
+  teclado_abrir_f06("Procurar listas públicas", "Trakt e MDBList",
                     TECLADO_MAX, ALFA_TEXTO, NULL);
   teclado_aceitar_utf8(1);
   teclado_permitir_vazio(1);
@@ -3644,7 +3644,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
       else if (vazio == LISTA_VAZIA_BUSCA) abrirBuscaListas();
       else if (vazio == LISTA_VAZIA_SEM_LISTAS) {
         tecPara = TEC_NOVA;
-        teclado_abrir_f06("Nova lista", "Nome da lista", 60, ALFA_TEXTO, NULL);
+        teclado_abrir_f06("Nova lista do Trakt", "Lista privada", 60, ALFA_TEXTO, NULL);
         teclado_aceitar_utf8(1);
       }
       else if (vazio == LISTA_VAZIA_FONTES) { estadoFoco = 0; abrirOrigens(); }
@@ -3924,7 +3924,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
           if (!trakt_ativo()) dizer("Conecte sua conta do Trakt em Ajustes para editar listas");
           else {
             tecPara = TEC_NOVA;
-            teclado_abrir_f06("Nova lista", "Nome da lista", 60, ALFA_TEXTO, NULL);
+            teclado_abrir_f06("Nova lista do Trakt", "Lista privada", 60, ALFA_TEXTO, NULL);
             teclado_aceitar_utf8(1);
           }
         }
@@ -3963,7 +3963,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
         } else if (!trakt_ativo()) dizer("Conecte sua conta do Trakt em Ajustes para editar listas");
         else {
           tecPara = TEC_NOVA;
-          teclado_abrir_f06("Nova lista", "Nome da lista", 60, ALFA_TEXTO, NULL);
+          teclado_abrir_f06("Nova lista do Trakt", "Lista privada", 60, ALFA_TEXTO, NULL);
           teclado_aceitar_utf8(1);
         }
       } else {

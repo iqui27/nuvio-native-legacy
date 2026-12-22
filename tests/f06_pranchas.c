@@ -100,7 +100,7 @@ static void quadro(int ctx, int salvar, const char *nome) {
   SDL_GL_SwapWindow(win);
 }
 static void roda(int n) { while (n--) quadro(1, 0, NULL); }
-static void foto(const char *id) { roda(60); for (int i = 0; i < 4; i++) quadro(1, 2, id); quadro(1, 1, id); }
+static void foto(const char *id) { roda(20); for (int i = 0; i < 30; i++) { SDL_Delay(25); quadro(1, 2, id); } roda(60); for (int i = 0; i < 4; i++) quadro(1, 2, id); quadro(1, 1, id); }
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
   int comCtx = ctx_aberto();

@@ -2681,35 +2681,22 @@ static void teF06Desenhar(Uint32 agora) {
 
   // Titulo centrado no topo
   if (tituloAtual[0]) {
-    TxtLinha tit = txt_linha_corta(TE_SPEC_TXT(DISPLAY), tituloAtual,
+    TxtLinha tit = txt_linha_corta(TXT_VOD_40B, tituloAtual,
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 68.0f + dy, p);
+    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 80.0f + (48.0f - (float)tit.h) * 0.5f + dy, p);
   }
 
   // Campo de entrada: (360, 152) 1200x84, margens horizontais 32
   {
     GfxRect campo = { 360.0f, 152.0f + dy, 1200.0f, 84.0f };
-    int nChars = teContarChars(texto);
-    char cntTxt[32];
-    TxtLinha conta = { 0 };
-    int mostrarConta = teclado_contador_visivel() && maxCharsN > 0;
-    float padX = 32.0f;
-    float tx = campo.x + padX;
-    float livre;
-    TxtEstilo estCampo = TE_SPEC_TXT(ROW);
+    // B5-01..04: o limite vai no contexto, sem contador dentro do campo.
+    const float padX = 32.0f;
+    const float tx = campo.x + padX;
+    const float livre = campo.w - 2.0f * padX;
+    TxtEstilo estCampo = TXT_VOD_28M;
     TxtLinha valLinha = { 0 };
     float cursorX = tx;
     teSpecCor(campo, campo.h * 0.5f, NV_C_SOLID_INFO, p);
-    if (mostrarConta) {
-      snprintf(cntTxt, sizeof cntTxt, "%d / %d", nChars, maxCharsN);
-      conta = txt_linha_bruta(TE_SPEC_TXT(CAPTION), cntTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(conta, campo.x + campo.w - padX - conta.w,
-                         campo.y + (campo.h - conta.h) * 0.5f,
-                         GFX_TOK_A(NV_C_GLASS_FG_66) * p);
-      livre = campo.w - 2.0f * padX - conta.w - (float)NV_SP_ITEMS;
-    } else {
-      livre = campo.w - 2.0f * padX;
-    }
     float maxVisW = fmaxf(24.0f, livre - (float)NV_SP_IN_BADGE);
     if (n > 0) {
       TxtFamilia fam = txt_fonte_interface();
@@ -2744,11 +2731,11 @@ static void teF06Desenhar(Uint32 agora) {
     gfx_recorte(tx, campo.y, livre, campo.h);
     if (n > 0) {
       txt_desenhar_alpha(valLinha, tx, campo.y + (campo.h - valLinha.h) * 0.5f, p);
-      cursorX = tx + valLinha.w + 2.0f;
+      cursorX = tx + valLinha.w + 4.0f;
     }
     {
       float op = red ? 0.95f : ((agora / 530u) % 2u ? 0.35f : 0.95f);
-      GfxRect caret = { floorf(cursorX), campo.y + (campo.h - 34.0f) * 0.5f, 2.0f, 34.0f };
+      GfxRect caret = { floorf(cursorX), campo.y + (campo.h - 30.0f) * 0.5f, 2.0f, 30.0f };
       teSpecCor(caret, 1.0f, NV_C_GLASS_FG, op * p);
     }
     gfx_sem_recorte();
@@ -2756,10 +2743,10 @@ static void teF06Desenhar(Uint32 agora) {
 
   // Contexto opcional abaixo do campo (B5-01..04); vazio em Renomear (B5-05)
   if (dicaAtual[0]) {
-    TxtLinha sub = txt_linha_corta(TE_SPEC_TXT(CAPTION), dicaAtual,
+    TxtLinha sub = txt_linha_corta(TXT_VOD_21M, dicaAtual,
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, 262.0f + dy,
-                       GFX_TOK_A(NV_C_GLASS_FG_66) * p);
+    txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, 260.0f + (25.0f - (float)sub.h) * 0.5f + dy,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * p);
   }
 
   // Painel largo solido 1200x605 em (360, 309) ou (360, 260)
@@ -2818,9 +2805,8 @@ static void teF06Desenhar(Uint32 agora) {
       int cr = (int)((tintaRgb >> 16) & 255u);
       int cg = (int)((tintaRgb >> 8) & 255u);
       int cb = (int)(tintaRgb & 255u);
-      TxtEstilo est = (f == 0) ? TE_SPEC_TXT(BODY_L)
-                    : ehAcao   ? (ehConcluir || emFoco ? TE_SPEC_TXT(LABEL) : TE_SPEC_TXT(BODY_L))
-                    : (emFoco ? TE_SPEC_TXT(TITLE) : TE_SPEC_TXT(ROW));
+      TxtEstilo est = (f == 0 || (ehAcao && c != 1)) ? (ehConcluir || emFoco ? TXT_VOD_26B : TXT_VOD_26M)
+                    : (emFoco ? TXT_VOD_32B : TXT_VOD_32M);
       TxtLinha t = bruto
         ? txt_linha_bruta(est, rot, cr, cg, cb, 255)
         : txt_linha_corta(est, rot, cr, cg, cb, 255, r.w - 24.0f);
