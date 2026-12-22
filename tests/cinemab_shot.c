@@ -220,7 +220,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 24; i++) quadro(1.f / 12);
     gravar("CB-12_OdDCo");
     // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 12; i++) quadro(1.f / 12);
+    musicaui_fechar(); assentar(); ok();   // reabre: a previa volta ao comeco da faixa 1
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 24; i++) quadro(1.f / 12);
     gravar("CB-13_mNrxH");
     musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
   }
@@ -231,7 +232,8 @@ int main(int argc, char **argv) {
   }
   if (quer("cit")) {
     CONF(ir_secao(CB_CIT), "Citacoes"); gravar("CB-15_swaSq");
-    cbCiFoco = 11; cbCiDe = -1; assentar(); gravar("CB-15_fala-longa"); cbCiFoco = 0; assentar();
+    shFrase = "Cada vez que você se encontra aqui, é porque escolheu voltar. A sua versão de fora quer que você continue trabalhando.";
+    cbCiDe = -1; assentar(); gravar("CB-15_fala-longa"); shFrase = NULL; assentar();
   }
   if (quer("det")) {
     CONF(ir_secao(CB_DET), "Detalhes"); gravar("CS-08_dzcsV");

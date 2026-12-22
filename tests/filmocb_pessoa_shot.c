@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
   glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
   assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-  gfx_tamanho_alvo(1920, 1080); assert(gfx_iniciar()); assert(txt_iniciar("deploy/app", 1)); tex_iniciar(128);
+  gfx_tamanho_alvo(1920, 1080); assert(gfx_iniciar()); ajustes_teste_vidro_env(); assert(txt_iniciar("deploy/app", 1)); tex_iniciar(128);
   gfx_icones_dir("deploy/app/art"); logoapp_iniciar("deploy/app/art"); extras_carregar("deploy/app/art");
   montar(); filmo_abrir();
   for (int i = 0; i < 60; i++) { quadro(1.f / 30); SDL_Delay(5); }

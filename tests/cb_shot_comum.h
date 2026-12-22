@@ -26,6 +26,9 @@ static int shTrilhoFecha;   // 1 = deixa o trilho de secoes recolher (CB-18)
 #define musicaui_previa_atual() (shPrevia >= 0.0 ? shPreviaFaixa : -1)
 #define musicaui_previa_pausada() (0)
 #define musicaui_previa_pos() (shPrevia)
+static const char *shFrase;   // fala no lugar da citacao em foco (CB-15 com fala longa)
+#include "seriefrases.h"
+#define seriefrases_texto(i) (shFrase ? shFrase : seriefrases_texto(i))
 #include "../src/detail.c"
 #undef video_duracao
 #undef video_pos
@@ -161,6 +164,7 @@ static void shot_iniciar(int argc, char **argv, const char *cor) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, alvo, 0);
   assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   gfx_tamanho_alvo(W, H); assert(gfx_iniciar());
+  ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_OPAC=78 liga o Vidro na GL de software; sem ela sai o Solido
   assert(txt_iniciar("deploy/app", 1)); tex_iniciar(96);
   gfx_icones_dir("deploy/app/art"); logoapp_iniciar("deploy/app/art"); extras_carregar("deploy/app/art");
   app_shot_sessao_pronta(); ponteiro_teste_janela(W, H);

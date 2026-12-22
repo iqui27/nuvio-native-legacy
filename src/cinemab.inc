@@ -3544,7 +3544,9 @@ static int cbCiAtor(const char *quem) {
 // CB-15 (20/12): o bloco parte do alto (posicao a 336, fala a 392); quem
 // fala 24 abaixo da fala, as acoes 96 abaixo de quem fala.
 static float cbCiAcY = 650.0f, cbCiAcAlvo = 650.0f;
-#define CB_CI_TRK (-1.6f)
+// A prancha pede -1,6 na Newsreader de titulo; o arquivo do app e o corte de
+// 16 pt, mais largo: com -2,4 a fala quebra no mesmo ponto.
+#define CB_CI_TRK (-2.4f)
 static void cbCiFala(int i, int n, float e0, float e1, float e2, float a) {
   const CatItem *ci = cat_item(idx);
   const char *quem = seriefrases_quem(i);
