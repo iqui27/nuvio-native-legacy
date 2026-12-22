@@ -370,16 +370,10 @@ int main(void) {
   CatItem itemSer;
   setupSeries(&itemSer, 1);
 
-  // 1. D21 P0 capsule geometry (x1699..1872, y31, h64)
+  // 1. Filme tocando com o OSD fechado: so o video, sem relogio (dono, 22/12/2026).
   player_shot_esconder();
   for (int i = 0; i < 45; i++) renderFrame(1.0f / 60.0f);
-  GfxRect rP0 = {0};
-  assert(plrilha_rect(&rP0) == 1);
-  fprintf(stderr, "[core] P0 rect: x=%.1f y=%.1f w=%.1f h=%.1f\n", rP0.x, rP0.y, rP0.w, rP0.h);
-  assert(fabsf(rP0.x - 1699.0f) <= 2.0f);
-  assert(fabsf(rP0.y - 31.0f) <= 1.0f);
-  assert(fabsf(rP0.h - 64.0f) <= 1.0f);
-  assert(fabsf((rP0.x + rP0.w) - 1872.0f) <= 2.0f);
+  assert(plrilha_rect(NULL) == 0);
 
   // 2. P1 Island expansion ("Termina as") + P6d technical toast
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
@@ -770,6 +764,9 @@ int main(void) {
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
+      // Geometria da capsula D21 (abertura): ancora direita e altura fixas.
+      assert(fabsf(rp.x + rp.w - 1872.0f) <= 2.0f);
+      assert(fabsf(rp.y - 31.0f) <= 1.0f && fabsf(rp.h - 64.0f) <= 1.0f);
       mockNow += 70;
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
