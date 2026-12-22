@@ -110,6 +110,7 @@ static void fila(void) {
   tecla(SDLK_RIGHT);
   salvar("extra-falha-login");
   semear(0);
+  salvar("extra-antes-preparar");   // a cor do véu assenta antes de escolher
   tecla(SDLK_RETURN);
   perfilsel_preparar(1, agora);
   salvar("m3ENQ");
@@ -160,6 +161,7 @@ static void gerenciar(void) {
   salvar("gYQ2X");
   digitar("Ana");
   pronto();
+  mover(SDLK_RIGHT, 4);
   salvar("P2Lp8");
   tecla(SDLK_ESCAPE);
   tecla(SDLK_ESCAPE);

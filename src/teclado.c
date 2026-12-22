@@ -1343,7 +1343,7 @@ static GfxRect retangulo(int f, int c) {
   return r;
 }
 
-enum { TE_SPEC_TECLA = 82, TE_SPEC_NOME_W = 492, TE_SPEC_CRED_W = 480 };
+enum { TE_SPEC_TECLA = 82, TE_SPEC_NOME_W = 480, TE_SPEC_CRED_W = 480 };
 static float teSpecGradeW(void) {
   return nCols * TE_SPEC_TECLA + (nCols - 1) * NV_SP_BUTTONS;
 }
@@ -2467,8 +2467,15 @@ static float teSpecModos(float x, float y, float largura, float a, float ar, flo
     total += medidas[i] + 2.0f * pad;
   }
   if (total > largura) pad = NV_SP_BUTTONS;
-  if (quantidade == 3 && total - 2 * quantidade * (NV_SP_FLOW00_COMPACT - pad) <= largura)
-    pad = (largura - medidas[0] - medidas[1] - medidas[2]) / (2 * quantidade);
+  // Tres modos numa fila so: a pilula tem a largura do conteudo e pode entrar no
+  // vao ate a grade, como na prancha do nome; os respiros so encolhem se precisar.
+  if (quantidade == 3 && !perfilNome) {
+    float soma = medidas[0] + medidas[1] + medidas[2];
+    if (soma + 2 * quantidade * NV_SP_BUTTONS <= largura + NV_SP_BUTTONS) {
+      largura += NV_SP_BUTTONS;
+      pad = fminf(NV_SP_FLOW00_COMPACT, (largura - soma) / (2 * quantidade));
+    }
+  }
   segNFilas = 0;
   for (int inicio = 0; inicio < quantidade; ) {
     int fim = inicio;
@@ -2636,14 +2643,7 @@ static void teSpecDesenhar(void) {
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
   if (comFuroLocal) gfx_furo_limpar();
   if (perfilNome && layout_tv_ativo() && ajustes_vidro()) perfis_ui_modal_fluxo00(p, a);
-  else if (perfilNome) perfis_ui_painel(p, a);
-  else {
-    if (opacoA4)
-      gfx_cor_painel(p, raio / p.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
-                     GFX_TOK_A(NV_C_GLASS_SOLID) * a);
-    else teSpecCor(p, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
-    teSpecAro(p, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
-  }
+  else perfis_ui_painel(p, a);   // o material borra a tela de tras: nada vaza nitido
 
   float x = p.x + pad, y = p.y + pad, base = y + gradeH;
   TxtLinha titulo = txt_linha_corta(TE_SPEC_TXT(TITLE), tituloAtual, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, esq);

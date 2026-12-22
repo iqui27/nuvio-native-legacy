@@ -1268,20 +1268,52 @@ static void previaAtualizar(float dt, Uint32 agora, int reduzida) {
   }
 }
 
+// Com o modal de gerenciar aberto, a luz atrás segue o perfil em edição.
+static void veuDoEditor(int *slot, int *gerenciar) {
+  if (!perfisedit_aberto() || !editorFluxo00()) return;
+  int dono = perfisedit_veu();
+  *gerenciar = dono == PERFISEDIT_VEU_GERENCIAR;
+  if (dono == PERFISEDIT_VEU_ADICIONAR) *slot = perfis_n();
+  for (int i = 0; dono > 0 && i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice == dono) *slot = i;
+  }
+}
+
+// O fundo borrado do modal é uma captura única. Ela só se refaz enquanto a luz
+// troca de dono, no passo do véu (até 10 vezes por segundo), e depois para.
+static void veuDoModal(float dt) {
+  static float cor[3], espera;
+  static int antes;
+  int modal = (perfisedit_aberto() || pinDe >= 0) && modoFundo() == PS_FUNDO_LISTRAS;
+  float dif = 0;
+  for (int i = 0; i < 3; i++) dif = fmaxf(dif, fabsf(p8Cena.rgb[i] - cor[i]));
+  espera += dt;
+  if (modal && (!antes || (dif > 4.0f && espera >= 0.1f))) {
+    gfx_modal_blur_invalidar();
+    memcpy(cor, p8Cena.rgb, sizeof cor);
+    espera = 0;
+  }
+  antes = modal;
+}
+
 static void atualizarFilaTV(float dt, int reduzida) {
   int total = nFila();
+  int slot = foco, gerenciar = !perfis_n() || fase != 0;
+  veuDoEditor(&slot, &gerenciar);
   float d = diametro(total), passo = d + vaoDe(total, d);
-  float centro = 0.5f + (foco - 0.5f * (total - 1)) * passo / NV_TELA_W;
+  float centro = 0.5f + (slot - 0.5f * (total - 1)) * passo / NV_TELA_W;
   if (!p8Cena.initialized && !p8Cena.entering) p8_init(&p8Cena, foco);
-  p8Cena.slot = foco;
-  p8Cena.manage = !perfis_n() || fase != 0;
+  p8Cena.slot = slot;
+  p8Cena.manage = gerenciar;
   // T13: nao pedir arte nem mostrar o historico antes do foco estabilizar.
   P8Input in = p8MontarEntrada(reduzida);
   int aguardando = previaAtual != foco || previaCandidata != foco;
   p8AtualizarMidia(in.allowed, in.blocked || aguardando);
   in = p8MontarEntrada(reduzida);
   in.blocked = in.blocked || aguardando;
-  p8_tick_fila(&p8Cena, in, dt, centro, foco >= perfis_n());
+  p8_tick_fila(&p8Cena, in, dt, centro, slot >= perfis_n());
+  veuDoModal(dt);
 }
 
 static void selecionarSlot(int slot) {
@@ -2187,10 +2219,17 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       p8Cena.manage = (fase != 0);
     }
     p8ModalAbertoAntes = modalAgora;
+    if (modalAgora) {
+      int slot = p8Cena.slot, gerenciar = p8Cena.manage;
+      veuDoEditor(&slot, &gerenciar);
+      p8Cena.slot = slot < P8_COUNT ? slot : p8Cena.slot;
+      p8Cena.manage = gerenciar;
+    }
     P8Input entrada = p8MontarEntrada(reduzida);
     p8AtualizarMidia(entrada.allowed, entrada.blocked ? 1 : 0);
     entrada = p8MontarEntrada(reduzida);
     p8_tick(&p8Cena, entrada, dtCru);
+    veuDoModal(dtCru);
     // A fila cheia tambem respeita o estilo salvo. O veu padrao nao
     // precisa carregar cartazes. A arte privada segue a trava da previa.
     if (ajustes_ps_fundo() != PS_FUNDO_LISTRAS) {
@@ -2509,7 +2548,7 @@ static void desenhaPin(Uint32 agora) {
     tilePerfil((GfxRect){cx - 48, 209, 96, 96}, p, -1, 0, 1, a, agora);
     const char *status = verificando ? i18n("verificando…") : pinRede ? i18n("Sem conexão. Tente novamente.") :
                          pinErrado ? i18n("PIN incorreto") : i18n("4 dígitos");
-    unsigned cor = pinRede || pinErrado ? NV_C_STATUS_RED : NV_C_GLASS_FG_55;
+    unsigned cor = verificando ? NV_C_GLASS_FG_88 : pinRede || pinErrado ? NV_C_STATUS_RED : NV_C_GLASS_FG_55;
     float limite = painel.w - 2 * NV_SP_FLOW00_PANEL;
     TxtLinha nome = txt_linha_corta_bruta(F00_TXT(TITLE), titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
     TxtLinha sub = txt_linha_corta_bruta(F00_TXT(BODY), status, GFX_TOK_BYTES(cor), 255, limite);
@@ -2551,7 +2590,7 @@ static void desenhaPin(Uint32 agora) {
   float passo = PS_TECLA + gap;
   for (int i = 0; i < PS_TECLA_COLS * PS_TECLA_LINS; i++) {
     if (i == PS_PIN_VAZIO) continue;
-    int f = i == pinFoco && !verificando;
+    int f = i == pinFoco && (modal || !verificando);   // no modal o foco fica, apagado com as teclas
     GfxRect r = { cx - PS_TECLA * 0.5f + (i % PS_TECLA_COLS - 1) * passo,
                   (modal ? 463 : 540) + (i / PS_TECLA_COLS) * (altura + gap), PS_TECLA, altura };
     if (f) { r.x += pinBorda.x; r.y += pinBordaY.x; }
@@ -2589,7 +2628,7 @@ static void estadoLista(Uint32 agora, float a) {
   } else if (perfilFluxo00()) {
     float cx = NV_TELA_W * 0.5f;
     if (erro) perfis_ui_icone((GfxRect){cx - 24, 603, 48, 48}, "aj_circle-alert", NV_C_STATUS_RED, a);
-    else perfis_ui_spinner(cx, 605, agora, ajustes_animacoes_reduzidas(), a);
+    else perfis_ui_spinner(cx, 627, 48, agora, ajustes_animacoes_reduzidas(), a);
     const char *status = erro ? i18n("Não foi possível carregar os perfis. OK: tentar novamente") :
                          cargaComSaida() ? i18n("Os perfis estão demorando para chegar") :
                          i18n("Carregando os perfis da sua conta…");
@@ -2606,7 +2645,7 @@ static void estadoLista(Uint32 agora, float a) {
       if (!erro) perfis_ui_cor((GfxRect){cx - 48, 564, 96, 18}, 9, NV_C_GLASS_CHIP, a);
     }
     if (!cargaComSaida()) {
-      perfis_ui_spinner(NV_TELA_W * 0.5f, 700, agora, ajustes_animacoes_reduzidas(), a);
+      perfis_ui_spinner(NV_TELA_W * 0.5f, 722, 48, agora, ajustes_animacoes_reduzidas(), a);
       return;
     }
     textoCentro(F00_TXT(TITLE), i18n(erro ? "Não foi possível carregar os perfis" :
@@ -2903,7 +2942,7 @@ static void rodapePerfisTV(Uint32 agora, float a) {
   // Na espera o rodapé continua no lugar, em repouso e sem alvo.
   if (preparando) {
     float cx = NV_TELA_W * 0.5f;
-    perfis_ui_spinner(cx, 724, agora, ajustes_animacoes_reduzidas(), a);
+    perfis_ui_spinner(cx, 748, 48, agora, ajustes_animacoes_reduzidas(), a);
     textoCentro(F00_TXT(BODY_L_STRONG), i18n("Preparando o perfil…"), 786, NV_C_GLASS_FG_88, a);
   }
   // 5. Botao Gerenciar perfis (p8_manage + p8_intro 9)

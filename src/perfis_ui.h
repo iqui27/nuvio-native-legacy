@@ -124,10 +124,11 @@ static inline void perfis_ui_acao(GfxRect r, const char *rotulo, const char *ico
   txt_desenhar_alpha(t, x + 22 + NV_SP_BUTTONS, r.y + (r.h - t.h) * 0.5f, a * GFX_TOK_A(tinta));
 }
 
-static inline void perfis_ui_spinner(float cx, float y, Uint32 agora, int reduzida, float a) {
-  const float lado = NV_SP_FLOW00_PANEL;
-  GfxRect r = { cx - lado * 0.5f, y, lado, lado };
-  gfx_arco(r, NV_FOCUS_RING_W, reduzida ? 0.0f : (agora % 1100) / 1100.0f, 0.69f,
+// O loader-circle das pranchas: `lado` é a caixa de 24 do ícone, com o traço de 2.
+static inline void perfis_ui_spinner(float cx, float cy, float lado, Uint32 agora, int reduzida, float a) {
+  float d = lado * 20.0f / 24.0f;
+  GfxRect r = { cx - d * 0.5f, cy - d * 0.5f, d, d };
+  gfx_arco(r, lado / 12.0f, reduzida ? 0.25f : (agora % 1100) / 1100.0f, 0.80f,
            GFX_TOK_RGBA(NV_C_GLASS_FG_88) * a);
 }
 

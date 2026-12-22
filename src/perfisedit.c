@@ -307,6 +307,11 @@ void perfisedit_abrir(int opcoes) {
 }
 
 int perfisedit_aberto(void) { return aberto; }
+int perfisedit_veu(void) {
+  if (!aberto) return PERFISEDIT_VEU_GERENCIAR;
+  if (est == PEX_NOVO) return PERFISEDIT_VEU_ADICIONAR;
+  return alvo > 0 && (est == PEX_ACAO || est == PEX_COR || est == PEX_AVATAR) ? alvo : PERFISEDIT_VEU_GERENCIAR;
+}
 int perfisedit_em_studio(void) { return aberto && est == PEX_AVATAR; }
 int perfisedit_foco(void) { return foco; }
 int perfisedit_na_grade(void) { return aberto && est == PEX_LISTA && !tecladoPara; }
@@ -1539,7 +1544,7 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
   const float lado = NV_SP_FLOW00_PANEL;
   if (erro) perfis_ui_icone((GfxRect){ cx - lado * 0.5f, painel.y + 158.5f, lado, lado },
                              "aj_wifi-off", NV_C_STATUS_RED, a);
-  else perfis_ui_spinner(cx, painel.y + 158.5f, agora, ajustes_animacoes_reduzidas(), a);
+  else perfis_ui_spinner(cx, painel.y + 180.5f, lado, agora, ajustes_animacoes_reduzidas(), a);
   unsigned cor = erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88;
   const char *mensagem = i18n("Salvando...");
   if (erro) mensagem = pexCriacaoPendente ? i18n("OK para tentar de novo · Voltar para fechar")
@@ -1547,7 +1552,7 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
                                                        : "Não foi possível salvar");
   TxtLinha t = txt_linha_corta_bruta(F00_TXT(BODY_L_STRONG), mensagem,
       GFX_TOK_BYTES(cor), 255, painel.w - 2 * PEX_PAD);
-  txt_desenhar_alpha(t, cx - t.w * 0.5f, painel.y + 218.5f, a);
+  txt_desenhar_alpha(t, cx - t.w * 0.5f, painel.y + 218.0f, a * GFX_TOK_A(cor));
   if (fluxo00 && erro && !pexCriacaoPendente) {
     const char *acao = alvo < 0 && nomeValido(nomeNovo) ? "Voltar" : "Voltar à lista";
     float y = painel.y + painel.h - NV_SP_FLOW00_PANEL - NV_TXT_BODY_SIZE;

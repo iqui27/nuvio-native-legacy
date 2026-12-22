@@ -29,6 +29,9 @@ enum { PERFISEDIT_ADICIONAR = 1, PERFISEDIT_FLUXO00 = 2 };
 void perfisedit_abrir(int opcoes);
 int  perfisedit_aberto(void);
 int  perfisedit_em_studio(void);
+// De quem é a luz atrás do modal: o índice do perfil em edição, ou um destes.
+enum { PERFISEDIT_VEU_GERENCIAR = -1, PERFISEDIT_VEU_ADICIONAR = -2 };
+int  perfisedit_veu(void);
 void perfisedit_fechar(void);
 void perfisedit_evento(const SDL_Event *e);
 void perfisedit_atualizar(float dt, Uint32 agora);

@@ -782,11 +782,12 @@ static void alvo(GfxRect r, int id) {
   if (aberto && !lendoAnterior && !gfx_transformado() && !gfx_mini_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, id, 0);
 }
 
-// Superficie focavel: $glass-key com fio $glass-divider em repouso; no foco,
-// $glass-seg-on com o anel do acento. A tinta nunca inverte.
-static void superficie(GfxRect r, float raio, float k, float a) {
+// Superficie focavel: $glass-key em repouso; no foco, $glass-seg-on com o anel
+// do acento. A tinta nunca inverte. O fio $glass-divider fica so nos cartoes de
+// acompanhamento e no chip de importar, como nas pranchas.
+static void superficie(GfxRect r, float raio, int fio, float k, float a) {
   corRet(r, raio, NV_C_GLASS_KEY, (1.0f - k) * a);
-  aro(r, raio, NV_C_GLASS_DIVIDER, (1.0f - k) * a);
+  if (fio) aro(r, raio, NV_C_GLASS_DIVIDER, (1.0f - k) * a);
   if (k > 0.01f) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -798,12 +799,13 @@ static void superficie(GfxRect r, float raio, float k, float a) {
   }
 }
 
-// Disco $glass-chip com letra (section) ou icone (26).
+// Disco $glass-chip com letra (section; title no disco de 64) ou icone (26; 32).
 static void disco(float x, float y, float lado, const char *letra, const char *ic, float a) {
   GfxRect b = { x, y, lado, lado };
+  float li = lado > 60.0f ? 32.0f : 26.0f;
   corRet(b, lado * 0.5f, NV_C_GLASS_CHIP, a);
-  if (ic) icone(ic, x + (lado - 26.0f) * 0.5f, y + (lado - 26.0f) * 0.5f, 26.0f, NV_C_GLASS_FG, a);
-  else if (letra) linha_bruta(CM_TXT(SECTION), lado, letra, NV_C_GLASS_FG, x, y, lado, AL_CENTRO, a);
+  if (ic) icone(ic, x + (lado - li) * 0.5f, y + (lado - li) * 0.5f, li, NV_C_GLASS_FG, a);
+  else if (letra) linha_bruta(lado > 60.0f ? CM_TXT(TITLE) : CM_TXT(SECTION), lado, letra, NV_C_GLASS_FG, x, y, lado, AL_CENTRO, a);
 }
 
 static void chevron(float x, float y, float a) { icone("aj_chevron-right", x, y, 28.0f, NV_C_GLASS_FG_45, a); }
@@ -940,7 +942,7 @@ static void titulo(const char *t, int bruto, float a) {
 static unsigned apoio(float k, unsigned repouso) { return k > 0.5f ? NV_C_GLASS_FG_88 : repouso; }
 
 static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, const char *t, const char *d, float a) {
-  superficie(r, (float)NV_R_CONTAINER, k, a);
+  superficie(r, (float)NV_R_CONTAINER, 0, k, a);
   disco(r.x + 28.0f, r.y + 24.0f, 56.0f, letra, ic, a);
   linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, r.w - 200.0f, AL_ESQ, a);
   linha(CM_TXT(BODY), CM_CAIXA(BODY), d, apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
@@ -967,7 +969,7 @@ static void desenha_passo0(float a) {
     if (id >= B_VOLTAR) continue;
     float op = a * entradaItem(i, &r);
     if (id == I_NOME) {
-      superficie(r, (float)NV_R_CONTAINER, k, op);
+      superficie(r, (float)NV_R_CONTAINER, 0, k, op);
       if (dados.nome[0]) {
         float ar, ag, ab, tw = fminf(txt_w(CM_TXT(TITLE), dados.nome), 560.0f);
         linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, op);
@@ -989,7 +991,7 @@ static void desenha_passo0(float a) {
       }
     } else if (id == I_INFANTIL) {
       int trav = cmTravado();
-      superficie(r, (float)NV_R_CONTAINER, k, op);
+      superficie(r, (float)NV_R_CONTAINER, 0, k, op);
       disco(r.x + 28.0f, r.y + 24.0f, 56.0f, NULL, "aj_lock", op);
       if (trav) {   // PIN: o sub quebra em ate duas linhas de 596
         linha(CM_ROW, CM_CAIXA_ROW, i18n("Perfil infantil"), NV_C_GLASS_FG, r.x + 108.0f, r.y + 10.0f, 596.0f, AL_ESQ, op);
@@ -1136,10 +1138,10 @@ static void desenha_passo1(float a) {
 // Chip h56: $glass-key e fio em repouso; no foco, $glass-seg-on e o anel.
 static void chip(GfxRect r, int id, float k, float a) {
   float x = r.x + 20.0f, fim = r.x + r.w - 20.0f;
-  superficie(r, r.h * 0.5f, k, a);
+  superficie(r, id == I_CH_HIST ? (float)NV_R_CARD : r.h * 0.5f, id == I_CH_HIST, k, a);
   if (id == I_CH_HIST) {
     const char *rot = rotulo_chip(id);
-    icone("aj_download", x, r.y + 17.0f, 22.0f, NV_C_GLASS_FG, a);
+    icone("aj_download", x, r.y + 18.0f, 20.0f, NV_C_GLASS_FG, a);
     x += 30.0f;
     linha(CM_TXT(BODY_L), r.h, rot, NV_C_GLASS_FG, x, r.y, fim - x, AL_ESQ, a);
     x += txt_w(CM_TXT(BODY_L), rot) + 8.0f;
@@ -1183,14 +1185,14 @@ static void desenha_passo2(float a) {
       erro = !ligado && e == SMK_ERRO;
       if (aguarda) { cod = cmSmkCodigo(); url = cmSmkUrl(); }
     }
-    superficie(r, (float)NV_R_PANEL, k, op);
+    superficie(r, (float)NV_R_PANEL, 1, k, op);
     disco(r.x + 30.0f, r.y + 30.0f, 64.0f, TK[id].letra, TK[id].icone, op);
     linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n(TK[id].nome), NV_C_GLASS_FG, r.x + 30.0f, r.y + 110.0f, r.w - 60.0f, AL_ESQ, op);
     if (aguarda) {
       char ce[32];
       celb_qr_desenhar_placa(url, r.x + 384.0f, r.y + 30.0f, 120.0f, (float)NV_R_COMPACT, op);
       linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Entre pelo celular com o código:"), apoio(k, NV_C_GLASS_FG_55),
-            r.x + 30.0f, r.y + 160.0f, 338.0f, AL_ESQ, op);
+            r.x + 30.0f, r.y + 160.0f, r.w - 60.0f, AL_ESQ, op);
       codigo_espacado(cod, ce, sizeof ce);
       com_tracking(CM_TXT(TITLE), CM_CAIXA(TITLE), ce, NV_C_GLASS_FG, r.x + 30.0f, r.y + 204.0f,
                    (float)NV_TRACKING_FLOW00_CODE_COMPACT, op);

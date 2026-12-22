@@ -819,6 +819,18 @@ static void capturarLote(Fluxo00Shot s, const char *saida, const char *sub, int 
   diarioui_teste_abrir_sync();
   assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   salvarDiarioShot(s, saida, sub, "D-11", 10, 0);
+  teclaDiario(SDLK_ESCAPE);
+  for (int i = 0; i < 6; i++) diarioui_atualizar(0.05f, (Uint32)(9400 + i * 50));
+
+  // G08: a TV sem rede troca os serviços pela explicação, com e sem data.
+  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 1, 0, 0,
+                             "Offline", 0, 0, 0, 0, 0, 0);
+  diarioui_teste_sync_offline(1, (long long)RELOGIO_FIXO - 3 * 3600);
+  diarioui_teste_abrir_sync();
+  salvarDiarioShot(s, saida, sub, "G08", 10, 0);
+  diarioui_teste_sync_offline(1, 0);
+  salvarDiarioShot(s, saida, sub, "G08-nunca", 4, 0);
+  diarioui_teste_sync_offline(-1, 0);
   diarioui_teste_sync_sim_ex(0, 0, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, 0, 0, 0);
   teclaDiario(SDLK_ESCAPE);
   for (int i = 0; i < 6; i++) diarioui_atualizar(0.05f, (Uint32)(9500 + i * 50));
