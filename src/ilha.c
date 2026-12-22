@@ -3575,8 +3575,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
       if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f)   // F11-29
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
-      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f)                   // F11-30: #181A1F
+      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f) {                 // F11-30: #181A1F
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+        plrui_folha_leitura(R, raio * R.h, anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+      }
     }
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);

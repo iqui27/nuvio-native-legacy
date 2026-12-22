@@ -10665,8 +10665,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
       TxtLinha l = txt_linha(TXT_PAPEL_CAPTION_STRONG, et[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       GfxRect c = { cx, cy, (float)l.w + 24.0f, ABR_CHIP_H };
       if (c.x + c.w > x + w - (float)lf.w * (1.0f - t) - 12.0f * (1.0f - t)) break;
-      if (ajustes_vidro()) gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-      else gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+      gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
       gfx_anel(c, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
       txt_desenhar_alpha(l, c.x + 12.0f, c.y + (c.h - (float)l.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
       cx += c.w + 10.0f;
@@ -12894,9 +12893,9 @@ static void opcoesDesenhar(Uint32 agora) {
   GfxRect R = mDraw.curRect;
   float ac = mDraw.alfaConteudo * a * voltarAlfa;
   float headAlpha = mDraw.formaA * a;
-  plrui_folha_leitura(R, mDraw.curRaio, ac);   // acompanha a abertura da folha
   if (solido && layout_tv_ativo())             // a folha solida e $solid-sheet-bg, como as outras
     gfx_cor(R, fminf(0.5f, mDraw.curRaio / fmaxf(1.0f, R.h)), GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), headAlpha);
+  plrui_folha_leitura(R, mDraw.curRaio, ac);   // acompanha a abertura da folha
 
   { char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);

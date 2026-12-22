@@ -4861,10 +4861,7 @@ static void corpoEstilo(GfxRect c, float a) {
           if (selR) {
             focoLinhaFolha(rRest, 24.0f, ag);
           } else {
-            if (ajustes_vidro())
-              gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ag);
-            else
-              gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), ag);
+            gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ag);
             gfx_anel(rRest, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
                      GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ag);
           }

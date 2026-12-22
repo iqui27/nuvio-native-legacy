@@ -8744,7 +8744,7 @@ static void chipFolha(GfxRect r, const char *rot, float rotW, const char *icone,
     c = ajustes_tinta_foco();
   }
   else if (ligado) gfx_cor(r, .5f, ar, ag, ab, .22f * a);
-  else if (ajustes_vidro()) gfx_cor(r, .5f, 1, 1, 1, .08f * a);
+  else if (ajustes_vidro() || layout_tv_ativo()) gfx_cor(r, .5f, 1, 1, 1, .08f * a);
   else gfx_cor(r, .5f, .14f, .148f, .17f, a);
   cr = cg = cb = c;
   if (!foco && ligado) { cr = (int)(ar * 255); cg = (int)(ag * 255); cb = (int)(ab * 255); }
@@ -9114,10 +9114,10 @@ static void ptAbasF11(float ix, float iw, float a, int ptr) {
                                 GFX_TOK_BYTES(NV_C_GLASS_FG), 255, (iw - 8) / ptNAbas - 28);
     largura += labels[t].w + 28;
   }
-  streamsCorTok((GfxRect){ix, 185, largura, 56}, .5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+  streamsCorTok((GfxRect){ix, 185, largura, 56}, .5f, NV_C_GLASS_SEG, a);
   for (int t = 0; t < ptNAbas; t++) {
     GfxRect r = {x, 189, labels[t].w + 28, 48};
-    if (t == ptAba) streamsCorTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+    if (t == ptAba) streamsCorTok(r, .5f, NV_C_GLASS_SEG_ON, a);
     txt_desenhar_alpha(labels[t], x + 14, r.y + (r.h - labels[t].h) * .5f, t == ptAba ? a : a * GFX_TOK_A(NV_C_GLASS_FG_66));
     if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ptAbaClick, t, 0);
     x += r.w;
@@ -10088,7 +10088,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       abaGap = fmaxf(4.0f, (maxW - 2 * pin - tot) / (float)(fim - ini - 1));
     }
     if (polida) {
-      streamsCorTok((GfxRect){ sx, segY, barW, segH }, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, anim);
+      streamsCorTok((GfxRect){ sx, segY, barW, segH }, 0.5f, NV_C_GLASS_SEG, anim);
     } else if (ajustes_vidro()) gfx_vidro_folha((GfxRect){sx,segY,barW,segH},.5f,anim);
     else gfx_cor((GfxRect){sx,segY,barW,segH},.5f,.113f,.118f,.137f,anim);
     sx+=pin;
@@ -10108,7 +10108,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         if(grupo==0 && vodF11) streamsCorTok(r, 0.5f, NV_C_GLASS_FG_38, anim);   // no player o foco e neutro
         else if(grupo==0) focoFonte(r,.5f,anim);
         else if (polida) {
-          streamsCorTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, anim);
+          streamsCorTok(r, 0.5f, NV_C_GLASS_SEG_ON, anim);
           float dr, dg, db, da; streamsTok(NV_C_GLASS_DIVIDER, &dr, &dg, &db, &da);
           if (!abasVod) gfx_anel(r, 0.5f, 1.0f, dr, dg, db, da * anim);
         }
@@ -10615,7 +10615,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         TxtLinha hl = txt_linha(TXT_PAPEL_CAPTION, hbuf, (int)(hr * 255), (int)(hg * 255), (int)(hb * 255), 255);
         float pw = 12.0f + 16.0f + 8.0f + hl.w + 14.0f;
         GfxRect pr = { lx + 696.0f - pw, footerY + 14.0f, pw, 30.0f };
-        streamsCorTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, anim);
+        streamsCorTok(pr, 0.5f, NV_C_GLASS_CHIP, anim);
         float dr, dg, db, da; streamsTok(NV_C_GLASS_DIVIDER, &dr, &dg, &db, &da);
         gfx_anel(pr, 0.5f, 1.0f, dr, dg, db, da * anim);
         gfx_icone((GfxRect){ pr.x + 12.0f, pr.y + 7.0f, 16.0f, 16.0f }, "aj_eye-off", hr, hg, hb, ha * anim);

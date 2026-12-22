@@ -999,7 +999,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
       gfx_vidro_sem_aro = prevSemAro; }
-    if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
+    if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
+      // Guia parental (F11-17): camada lisa, sem a luz de canto das folhas.
+      if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);
+      else if (!gfx_efeitos_leves() && !gfx_efeitos_minimos())
+        gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * A * corpoA);
+    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);

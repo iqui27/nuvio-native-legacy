@@ -1209,7 +1209,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
           if (ajustes_vidro())
             gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.38f * panelA);
           else
-            gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), panelA);
+            gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), panelA);   // disco da prancha: media do degrade
           gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
                    GFX_TOK_A(NV_C_STROKE_SOFT) * 0.7f * panelA);
           pausao_iniciais(nome, ini, sizeof ini);

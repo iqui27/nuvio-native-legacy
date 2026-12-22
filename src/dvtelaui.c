@@ -74,7 +74,7 @@ static void vidro(GfxRect r, float raioPx, float a) {
   float raio = raioPx / (r.h > 1.0f ? r.h : 1.0f);
   gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a,
                       GFX_TOK_RGB(NV_C_GLASS_MODAL), 1.0f);
-  if (layout_tv_ativo()) plrui_folha_leitura(r, raioPx, a);
+  if (layout_tv_ativo() && ajustes_vidro()) plrui_folha_leitura(r, raioPx, a);
   gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
            GFX_TOK_A(NV_C_STROKE_SOFT) * (ajustes_vidro() ? 0.90f : 0.65f) * a);
 }
@@ -203,10 +203,7 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
     lSelo = txt_linha(TXT_PAPEL_CAPTION_STRONG, seloTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     seloW = (float)lSelo.w + 24.0f;
     { GfxRect rSelo = { tx, cabCY - seloH * 0.5f, seloW, seloH };
-      if (ajustes_vidro())
-        gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-      else
-        gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+      gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
       gfx_anel(rSelo, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
       txt_desenhar_alpha(lSelo, rSelo.x + 12.0f, cabCY - (float)lSelo.h * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_88) * a); }
 
@@ -259,10 +256,7 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
                 GFX_TOK_RGB(NV_C_GLASS_BG), a);
       txt_desenhar_alpha(lBtn, bx + icSz + gap, by - (float)lBtn.h * 0.5f, a);
     } else {
-      if (ajustes_vidro())
-        gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-      else
-        gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+      gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
       gfx_icone((GfxRect){ bx, by - icSz * 0.5f, icSz, icSz }, "aj_tv",
                 GFX_TOK_RGB(NV_C_GLASS_FG), 0.55f * a);
       txt_desenhar_alpha(lBtn, bx + icSz + gap, by - (float)lBtn.h * 0.5f, 0.55f * a);

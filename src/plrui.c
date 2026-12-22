@@ -44,7 +44,10 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
     if (layout_tv_ativo() && modal == 2) {
       gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
       gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
-    } else if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    } else if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    }
     else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }
@@ -469,8 +472,12 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
 
 void plrui_folha_leitura(GfxRect r, float raioPx, float a) {
   float raio;
-  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || !ajustes_vidro() || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
   raio = fminf(0.5f, raioPx / r.h);
+  if (!ajustes_vidro()) {   // no Solido fica so a luz do canto (F11-03, F11-24)
+    gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.04f * a);
+    return;
+  }
   gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
   gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * a);
 }
