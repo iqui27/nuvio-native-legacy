@@ -1414,7 +1414,7 @@ static void fraseDesenhar(const Frase *f, float x, float yc, float a) {
 static void rostoEm(GfxRect r, const char *url, const char *nome, float a) {
   // A letra acompanha o disco: 15 Bold no de 28-36, 28 no de 64, 48 Bold no
   // de 150 (o mockup: 13-16/700, 26/700, 60/700).
-  int es = r.w >= 100.0f ? TXT_TITULO3 : r.w >= 48.0f ? TXT_CALLOUT
+  int es = r.w >= 100.0f ? TXT_TITULO3 : r.w == 56.0f && layout_tv_ativo() ? TXT_PAPEL_BODY_L : r.w >= 48.0f ? TXT_CALLOUT
          : r.w >= 44.0f && layout_tv_ativo() ? TXT_PAPEL_LABEL_S : TXT_MINI;
   rec_avatar_estilo(r, url, nome && nome[0] ? nome : "?", nome, a, es);
 }
@@ -2423,11 +2423,11 @@ static float layoutModalLista(GfxRect m, float a, int desenha) {
         unsigned cor = p ? gfx_mat_foco_tinta() : NV_C_GLASS_FG;
         float suave = p ? 0.72f : GFX_TOK_A(NV_C_GLASS_FG_66);
         if (c->botaoIcone[i][0])
-          gfx_icone((GfxRect){ r.x + 9.0f, r.y + 17.0f, 22.0f, 22.0f }, c->botaoIcone[i], GFX_TOK_RGB(cor), suave * pa);
-        TxtLinha n = txt_linha_corta(p ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, c->botao[i], GFX_TOK_BYTES(cor), 255, w - 68.0f);
-        TxtLinha d = txt_linha_corta(TXT_PAPEL_BODY_L, c->opcaoNota[i], GFX_TOK_BYTES(cor), 255, w - 68.0f);
-        txt_desenhar_alpha(n, r.x + 48.0f, r.y + 29.0f - (float)n.h * 0.5f, pa);
-        if (c->opcaoNota[i][0]) txt_desenhar_alpha(d, r.x + 48.0f, r.y + 61.0f - (float)d.h * 0.5f, suave * pa);
+          gfx_icone((GfxRect){ r.x + 17.0f, r.y + 17.0f, 22.0f, 22.0f }, c->botaoIcone[i], GFX_TOK_RGB(cor), suave * pa);
+        TxtLinha n = txt_linha_corta(p ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, c->botao[i], GFX_TOK_BYTES(cor), 255, w - 76.0f);
+        TxtLinha d = txt_linha_corta(TXT_PAPEL_BODY_L, c->opcaoNota[i], GFX_TOK_BYTES(cor), 255, w - 76.0f);
+        txt_desenhar_alpha(n, r.x + 56.0f, r.y + 28.0f - (float)n.h * 0.5f, pa);
+        if (c->opcaoNota[i][0]) txt_desenhar_alpha(d, r.x + 56.0f, r.y + 60.5f - (float)d.h * 0.5f, suave * pa);
       }
       if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
     }
@@ -2888,7 +2888,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
                                                         cx, -4000.0f, cw, MODAL21_LINHA, 0.0f, 4) : 0.0f;
       y = y0 + fmaxf(0.0f, (ladoH - MODAL21_LINHA - hTexto) * 0.5f);
       TxtLinha td = txt_linha_corta(TXT_PAPEL_BODY_L, deBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw);
-      if (desenha) txt_desenhar_alpha(td, cx, y + (MODAL21_LINHA - (float)td.h) * 0.5f, ad);
+      if (desenha) txt_desenhar_alpha(td, cx, y - 2.0f + (MODAL21_LINHA - (float)td.h) * 0.5f, ad);
       y += MODAL21_LINHA + 6.0f;
     } else if (ehPedido) {
       TxtLinha tn = txt_linha_corta(TXT_PAPEL_BODY_L, c->rostoNome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw);
@@ -2962,7 +2962,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
         y += 26.0f;
       }
     }
-    if (c->chips[0][0]) {
+    if (c->chips[0][0] && !(ehPedido && c->texto[0])) {   // FNpd5: os gostos ja estao na frase
       float chx = cx;
       y += 12.0f;
       for (int i = 0; i < 3 && c->chips[i][0]; i++) {

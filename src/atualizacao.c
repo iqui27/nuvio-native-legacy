@@ -1591,10 +1591,21 @@ int atualizacao_teste_changelog(char out[3][140], int maxItens) {
 }
 
 static float alturaFolhaF03(int est, float pct) {
-  if (est == AT_PRONTO || est == AT_FALHOU) return 262.0f;   // fCZVR, tSZrD
+  if (est == AT_PRONTO || est == AT_FALHOU) {   // fCZVR, tSZrD: 262 com duas linhas
+    char msg[256];
+    if (est == AT_FALHOU)
+      snprintf(msg, sizeof msg, i18n("O download parou antes de terminar. Você segue na %s e nada mudou."), NV_VERSAO);
+    else
+      snprintf(msg, sizeof msg, "%s", soEncenada
+        ? i18n("Reiniciar leva cerca de 10 segundos. O que você via continua de onde parou.")
+        : i18n("Atualizado. Feche e abra o app para usar."));
+    float mh = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 0.0f, -4000.0f,
+                                     MODAL21_FOLHA_W - AT_PADX - MODAL21_FOLHA_DIR, MODAL21_LINHA, 0.0f, 3);
+    return AT_PADY + MODAL21_CAB_H + mh + MODAL21_ACOES_VAO + MODAL21_BOTAO_H + MODAL21_FOLHA_BASE;
+  }
   char itens[3][140];
   int nIt = extrairChangelogItens(itens, 3);
-  float chH = nIt > 0 ? (52.0f + (float)nIt * AT_LEADING - 8.0f) : 0.0f;
+  float chH = nIt > 0 ? (51.0f + (float)nIt * AT_LEADING - 8.0f) : 0.0f;
   if (est == AT_INSTALANDO) {
     float barH = (pct >= 0.0f) ? (14.0f + 16.0f) : 0.0f;
     return AT_PADY + MODAL21_CAB_H + chH + 24.0f + barH + 22.0f + MODAL21_ACOES_VAO + MODAL21_BOTAO_H + MODAL21_FOLHA_BASE;
@@ -1666,7 +1677,7 @@ void atualizacao_desenhar(Uint32 agora) {
 
   const char *ver = tagNova[0] ? tagNova : NV_VERSAO;
   float x = box.x + AT_PADX;
-  float w = box.w - 2.0f * AT_PADX;
+  float w = box.w - AT_PADX - MODAL21_FOLHA_DIR;
 
   if (aberto && ca > 0.5f && ponteiro_ativo()) {
     ponteiro_camada();
@@ -1679,8 +1690,8 @@ void atualizacao_desenhar(Uint32 agora) {
     snprintf(buf, sizeof buf, i18n("O download parou antes de terminar. Você segue na %s e nada mudou."), NV_VERSAO);
     modal21_desenhar_erro(box, tit, buf, foco, visA);
     float by = box.y + box.h - MODAL21_FOLHA_BASE - MODAL21_BOTAO_H;
-    float natW[2] = { modal21_botao_largura(i18n("Tentar de novo"), NULL),
-                      modal21_botao_largura(i18n("Fechar"), NULL) };
+    float natW[2] = { modal21_botao_largura(i18n("Tentar de novo"), NULL) + MODAL21_FOLHA_BOTAO_FOLGA,
+                      modal21_botao_largura(i18n("Fechar"), NULL) + MODAL21_FOLHA_BOTAO_FOLGA };
     float outW[2] = { natW[0], natW[1] };
     modal21_botoes_caber(w, 2, natW, outW);
     if (aberto && ca > 0.5f && ponteiro_ativo()) {
@@ -1720,7 +1731,7 @@ void atualizacao_desenhar(Uint32 agora) {
       }
     } else {
       const char *r0 = i18n("Fechar");
-      float w0 = modal21_botao_largura(r0, NULL);
+      float w0 = modal21_botao_largura(r0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA;
       modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, NULL, 1, MODAL21_BTN_NORMAL, visA);
       if (aberto && ca > 0.5f && ponteiro_ativo())
         ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
@@ -1748,8 +1759,8 @@ void atualizacao_desenhar(Uint32 agora) {
     if (nIt > 0) {
       snprintf(buf, sizeof buf, i18n("Novidades da %s"), ver);
       TxtLinha lNov = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
-      txt_desenhar_alpha(lNov, x, y + 24.0f + (22.0f - (float)lNov.h) * 0.5f, visA * GFX_TOK_A(NV_C_GLASS_FG_66));
-      y += 52.0f;
+      txt_desenhar_alpha(lNov, x, y + 23.0f + (22.0f - (float)lNov.h) * 0.5f, visA * GFX_TOK_A(NV_C_GLASS_FG_66));
+      y += 51.0f;
       notasH = (float)nIt * AT_LEADING;
       vistaH = notasH;
       for (int i = 0; i < nIt; i++) {
@@ -1785,13 +1796,14 @@ void atualizacao_desenhar(Uint32 agora) {
     txt_desenhar_alpha(ls, x, y, visA * GFX_TOK_A(NV_C_GLASS_FG_66));
 
     const char *r0 = i18n("Ocultar");
-    float w0 = modal21_botao_largura(r0, NULL);
+    float w0 = modal21_botao_largura(r0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA;
     modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, NULL, 1, MODAL21_BTN_NORMAL, visA);
     if (aberto && ca > 0.5f && ponteiro_ativo())
       ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
   } else if (podeAgir()) {
     const char *r0 = i18n("Depois"), *r1 = i18n("Atualizar agora");
-    float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+    float natW[2] = { modal21_botao_largura(r0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA,
+                      modal21_botao_largura(r1, NULL) + MODAL21_FOLHA_BOTAO_FOLGA };
     float outW[2] = { natW[0], natW[1] };
     modal21_botoes_caber(w, 2, natW, outW);   // weRF0: os dois no tamanho natural
     modal21_botao((GfxRect){ x, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, visA);
@@ -1817,7 +1829,7 @@ void atualizacao_desenhar(Uint32 agora) {
     txt_desenhar_alpha(u, tx, y + 54.0f, visA);
 
     const char *r0 = i18n("Fechar");
-    float w0 = modal21_botao_largura(r0, NULL);
+    float w0 = modal21_botao_largura(r0, NULL) + MODAL21_FOLHA_BOTAO_FOLGA;
     modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, NULL, 1, MODAL21_BTN_NORMAL, visA);
     if (aberto && ca > 0.5f && ponteiro_ativo())
       ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);

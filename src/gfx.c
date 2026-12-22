@@ -5967,7 +5967,7 @@ static GfxMatPerfil matPerfilTv(int papel) {
     case GFX_MAT_MODAL:
       return (GfxMatPerfil){
         GFX_MAT_MODAL, GFX_VIDRO_PAINEL, 0,
-        0.075f, 0.082f, 0.106f, 0.72f, 0.80f,
+        0.055f, 0.059f, 0.071f, 0.84f, 0.88f,   // $glass-modal (#0E0F12 a .86)
         0.86f, 0.90f, 0.90f,             // sobre o video nao ha desfoque: so a placa protege o texto
         0.094f, 0.102f, 0.122f, 1.00f,   // #181A1F, sempre opaca
         0.105f, 0.80f, 0.88f,
