@@ -405,4 +405,6 @@ static inline void tfDesenhar(Folha *f) {
   modal21_p5_recorte_encerrar(ant);
   gfx_escala_sair(esc);
 }
+// A cena do teclado aberto por teclado_apresentacao(TECLADO_FOLHA_TV).
+void teclado_folha_montar(Folha *f, int id);
 #endif

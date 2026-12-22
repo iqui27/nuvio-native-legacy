@@ -102,6 +102,7 @@ static void pfAbrirPin(const char *titulo, const char *dica) {
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);teclado_ocultar_contador(1);
+  ajPinDono(pfFase==1?admIdx:perfis_ativo());
   stCampo = PF_CAMPO;
 }
 

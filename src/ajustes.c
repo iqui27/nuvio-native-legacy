@@ -1732,6 +1732,12 @@ static const char *V_EPG_MEMORIA[] = { "Automático", "Pouca memória", "Grade c
 static const char *V_GUIA_ORDEM[] = { "Categoria", "Conta" };
 static NvPerfilSessao iptvListaSessao;
 
+// Na TV todo teclado dos Ajustes nasce na folha (teclado_folha.inc), nao na modal central.
+static int triBladeLayout(void);
+static void ajTecladoFolha(void) { if (triBladeLayout()) teclado_apresentacao(TECLADO_FOLHA_TV); }
+#define teclado_abrir_com(...) (ajTecladoFolha(), teclado_abrir_com(__VA_ARGS__))
+static void ajPinDono(int indice);   // de quem e o PIN (ajustes_folha.inc)
+
 // Alfabetos da modal. Sao diferentes porque os campos sao diferentes: endereco
 // precisa de ponto, dois pontos e hifen; MAC so de hexadecimal e dois pontos, e
 // oferecer o resto so daria chance de digitar um MAC invalido.
@@ -12749,6 +12755,7 @@ static void kidPedirPin(void) {
   teclado_abrir_com("PIN do perfil", "Digite o PIN para mudar a marca de perfil infantil.", 8, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);
+  ajPinDono(kidIdx);
   stCampo = AJ_PERFIL_INFANTIL;
 }
 static int kidMudar(int ligado) {
@@ -15212,7 +15219,7 @@ static void ajDesenharTudo(Uint32 agora) {
   if (apoioAberto) { if (triBladeLayout()) ajFolhaPedir(AF_APOIO, 0); else apoioDesenhar(); }
   if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
   if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
-  if (teclado_aberto()) teclado_desenhar(agora);
+  if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
 }
 
 float ajustes_ilha_x(void) { return aj2X0() * ajustes_tamanho_ajustes(); }

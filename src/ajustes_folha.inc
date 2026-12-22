@@ -5,7 +5,7 @@
 // cena (folhatv.h) do que estiver aberto. Quem desenhava a modal antiga passa por
 // ajFolhaPedir/ajFolhaPergunta: o ULTIMO pedido do quadro e a folha em cena, e um
 // quadro sem pedido fecha a que estava aberta.
-enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO };
+enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO, AF_TECLADO };
 #define AF_FG   NV_C_GLASS_FG
 #define AF_88   NV_C_GLASS_FG_88
 #define AF_66   NV_C_GLASS_FG_66
@@ -121,6 +121,37 @@ static void afMontarAcoes(void) {
     tfTexto(c, TXT_VOD_22M, afA.rot[i], 94, y + 36, c->w - 53 - 94, AF_FG, TF_ESQ);
   }
   tfPronta(&ajFolha, y + 24);
+}
+
+// --- PIN: de quem e --------------------------------------------------------------------
+static void afAvatar(GfxRect r, int i, float a) {
+  const ContaPerfil *p = perfis_item(i);
+  unsigned cor = NV_C_AVATAR_VIOLET, rgb;
+  char ini[8] = "";
+  size_t n = 1;
+  if (!p) return;
+  if (p->avatarUrl[0]) {
+    GLuint foto = tex_obter_larg(p->avatarUrl, r.w);
+    if (foto) {
+      float asp = gfx_tex_aspect_atual;
+      gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
+      gfx_rect(r, foto, GFX_AVATAR, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_tex_aspect_atual = asp;
+      return;
+    }
+  }
+  if (p->corHex[0] == '#' && sscanf(p->corHex + 1, "%6x", &rgb) == 1) cor = (rgb << 8) | 255u;
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(cor), a);
+  while (n < sizeof ini - 1 && ((unsigned char)p->nome[n] & 192) == 128) n++;
+  memcpy(ini, p->nome, n);
+  if (n == 1) ini[0] = (char)toupper((unsigned char)ini[0]);
+  { TxtLinha t = txt_linha_bruta(TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, a); }
+}
+static void ajPinDono(int indice) {
+  int i;
+  for (i = 0; i < perfis_n(); i++) { const ContaPerfil *p = perfis_item(i); if (p && p->indice == indice) { teclado_folha_dono(p->nome, afAvatar, i); return; } }
+  teclado_folha_dono("", NULL, 0);
 }
 
 // --- BUSCAR (N-12, N-13) -----------------------------------------------------------------
@@ -455,6 +486,7 @@ static void afPontFocar(int i, int b) {
 static void ajFolhaDesenhar(void) {
   int p = afPedido;
   ajFolha.escala = ajustes_tamanho_ajustes();
+  if (teclado_folha()) p = AF_TECLADO;
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
@@ -468,6 +500,7 @@ static void ajFolhaDesenhar(void) {
       case AF_DIF: afMontarDif(); break;
       case AF_VINCULO: afMontarVinculo(); break;
       case AF_APOIO: afMontarApoio(); break;
+      case AF_TECLADO: teclado_folha_montar(&ajFolha, AF_TECLADO); break;
     }
   }
   afPedido = AF_NADA;

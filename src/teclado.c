@@ -21,6 +21,7 @@
 #include "desktop_native.h"
 #include "nv_tokens.h"
 #include "f06_mov.h"
+#include "folhatv.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -193,7 +194,7 @@ static int tePhoneEvento(const SDL_Event *e);
 static void tePhoneDesenhar(Uint32 agora);
 #endif
 
-static int folhaDireitaPend, folhaDireita;
+static int folhaDireitaPend, folhaDireita, folhaTv;   // folhaTv: teclado_folha.inc
 void teclado_apresentacao(int modo) { folhaDireitaPend = modo; }
 static float gradeW(void) {
   return (float)nCols * TE_TECLA + (float)(nCols - 1) * TE_GAP;   // 504 com 6
@@ -359,10 +360,10 @@ static int   nAtalhos;
 // Alfabeto de uma caixa so (padrao, portal, MAC, e-mail) nao tem camada
 // nenhuma e continua pixel por pixel como era.
 #define TE_COLS_CAMADA 10
-enum { TE_K_CAIXA = 0, TE_K_SINAIS, TE_K_ESPACO, TE_K_HIFEN };
+enum { TE_K_CAIXA = 0, TE_K_SINAIS, TE_K_ESPACO, TE_K_HIFEN, TE_K_COM, TE_K_TV, TE_K_GMAIL, TE_K_HOTMAIL, TE_K_OUTLOOK };
 static char celula[2][TE_FILEIRAS_MAX][TE_COLS_MAX];
 static int  nCel[2][TE_FILEIRAS_MAX];
-static int  emCamadas, camada, teclaCam[4], nTeclasCam;
+static int  emCamadas, camada, teclaCam[8], nTeclasCam;
 // 0 minuscula, 1 so a PROXIMA letra (um toque), 2 travada (dois toques).
 static int  caixa;
 
@@ -397,7 +398,12 @@ static int teEncher(int cam, int f, const char *src, int n, int teto) {
 }
 // Monta a grade a partir do alfabeto: as celulas de cada camada, colunas e
 // fileiras. `email` = a grade de 13 colunas com a fileira de atalhos.
+static void teMontarFolha(int email);
+static const char *teFolhaAtalho(int k);
+static int teFolhaEvento(SDL_Keycode k), tePin(void);
+static void tePinEvento(SDL_Keycode k, int repete);
 static void teMontar(int email) {
+  if (folhaTv) { teMontarFolha(email); return; }
   const char *a = email && fluxo00 ? "abcdefghijklmnopqrstuvwxyz@1234567890._-+" : alfa(), *p;
   int letras = (int)strlen(a), teto, f;
   memset(celula, 0, sizeof celula);
@@ -710,7 +716,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   imeCredencial = imeIndisponivel = 0;
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
-  folhaDireita = folhaDireitaPend == 1; folhaDireitaPend = 0;
+  folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
   teMontar(0);
   aberto = 1;
   fileira = 0; coluna = 0; colunaAntes = 0;
@@ -1008,6 +1014,7 @@ static void okBarra(void) {
     st_fechar(ST_TECLADO);
     if (!celb_embutido(CELB_TECLADO) || celular_estado() != CEL_ESPERANDO)
       celb_abrir_embutido(CELB_TECLADO, tituloAtual);
+    else if (folhaTv) celb_fechar_dono(CELB_TECLADO);   // o botao virou "Fechar QR"
     return;
   }
   celb_fechar_dono(CELB_TECLADO);   // um modo de cada vez
@@ -1405,6 +1412,10 @@ static void aplicar(void) {
     else if (k == TE_K_HIFEN) {
       if (tePodeInserirTexto("-"))
         n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, "-");
+    } else if (teFolhaAtalho(k)) {
+      const char *a = teFolhaAtalho(k);
+      if (a[0] == '@' && strchr(texto, '@')) a++;
+      if (tePodeInserirTexto(a)) n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, a);
     } else if (tePodeInserirTexto(" ")) {
       n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, " ");
     }
@@ -1622,6 +1633,8 @@ static void teclado_evento_(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme() && tePhoneEvento(e)) return;
 #endif
+  if (tePin()) { tePinEvento(k, e->key.repeat); return; }
+  if (folhaTv && teFolhaEvento(k)) return;
   if (fileira < 0) {
     const char *rot[4];
     int col[4], nm = teModos(rot, col), i, ini, fim;
@@ -2347,6 +2360,7 @@ static void deDesenhar(Uint32 agora) {
 #endif
 // TV follows text scale; the virtual viewport keeps the modal centered.
 void teclado_desenhar(Uint32 agora) {
+  if (folhaTv) return;   // quem abriu desenha a folha
   if (teNativo()) return;
 #ifdef NV_DESKTOP_UI
   { TXT_INI(); deDesenhar(agora); TXT_FIM(); }
@@ -2697,27 +2711,14 @@ static void teF06Desenhar(Uint32 agora) {
   // Campo de entrada: (360, 152) 1200x84, margens horizontais 32
   {
     GfxRect campo = { 360.0f, 152.0f + dy, 1200.0f, 84.0f };
-    int nChars = teContarChars(texto);
-    char cntTxt[32];
-    TxtLinha conta = { 0 };
-    int mostrarConta = teclado_contador_visivel() && maxCharsN > 0;
     float padX = 32.0f;
     float tx = campo.x + padX;
     float livre;
-    TxtEstilo estCampo = TE_SPEC_TXT(ROW);
+    TxtEstilo estCampo = TXT_PAPEL_T28M;
     TxtLinha valLinha = { 0 };
     float cursorX = tx;
     teSpecCor(campo, campo.h * 0.5f, NV_C_SOLID_INFO, p);
-    if (mostrarConta) {
-      snprintf(cntTxt, sizeof cntTxt, "%d / %d", nChars, maxCharsN);
-      conta = txt_linha_bruta(TE_SPEC_TXT(CAPTION), cntTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(conta, campo.x + campo.w - padX - conta.w,
-                         campo.y + (campo.h - conta.h) * 0.5f,
-                         GFX_TOK_A(NV_C_GLASS_FG_66) * p);
-      livre = campo.w - 2.0f * padX - conta.w - (float)NV_SP_ITEMS;
-    } else {
-      livre = campo.w - 2.0f * padX;
-    }
+    livre = campo.w - 2.0f * padX;   // sem contador (B5-01 a B5-05): o limite fica na dica
     float maxVisW = fmaxf(24.0f, livre - (float)NV_SP_IN_BADGE);
     if (n > 0) {
       TxtFamilia fam = txt_fonte_interface();
@@ -2764,10 +2765,10 @@ static void teF06Desenhar(Uint32 agora) {
 
   // Contexto opcional abaixo do campo (B5-01..04); vazio em Renomear (B5-05)
   if (dicaAtual[0]) {
-    TxtLinha sub = txt_linha_corta(TE_SPEC_TXT(CAPTION), dicaAtual,
+    TxtLinha sub = txt_linha_corta(TXT_VOD_21M, dicaAtual,
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, 262.0f + dy,
-                       GFX_TOK_A(NV_C_GLASS_FG_66) * p);
+    txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, 260.0f + dy,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * p);
   }
 
   // Painel largo solido 1200x605 em (360, 309) ou (360, 260)
@@ -2826,9 +2827,9 @@ static void teF06Desenhar(Uint32 agora) {
       int cr = (int)((tintaRgb >> 16) & 255u);
       int cg = (int)((tintaRgb >> 8) & 255u);
       int cb = (int)(tintaRgb & 255u);
-      TxtEstilo est = (f == 0) ? TE_SPEC_TXT(BODY_L)
-                    : ehAcao   ? (ehConcluir || emFoco ? TE_SPEC_TXT(LABEL) : TE_SPEC_TXT(BODY_L))
-                    : (emFoco ? TE_SPEC_TXT(TITLE) : TE_SPEC_TXT(ROW));
+      TxtEstilo est = (f == 0) ? TE_SPEC_TXT(ROW)
+                    : ehAcao   ? (ehConcluir || emFoco ? TXT_PAPEL_ROW_FOCUS : TE_SPEC_TXT(ROW))
+                    : (emFoco ? TE_SPEC_TXT(TITLE) : TXT_PAPEL_T28M);
       TxtLinha t = bruto
         ? txt_linha_bruta(est, rot, cr, cg, cb, 255)
         : txt_linha_corta(est, rot, cr, cg, cb, 255, r.w - 24.0f);
@@ -3119,7 +3120,7 @@ static void teDesenhar(Uint32 agora) {
 
 int teclado_painel_furo(float *x, float *y, float *w, float *h) {
   if (!x || !y || !w || !h) return 0;
-  if (!gfx_opt_a4_ativo() || teNativo()) return 0;
+  if (!gfx_opt_a4_ativo() || teNativo() || folhaTv) return 0;
 #ifdef NV_DESKTOP_UI
   return 0;
 #else
@@ -3174,3 +3175,5 @@ int teclado_painel_furo(float *x, float *y, float *w, float *h) {
   return 1;
 #endif
 }
+
+#include "teclado_folha.inc"

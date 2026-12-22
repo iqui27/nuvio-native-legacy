@@ -31,6 +31,7 @@
 #define NV_TECLADO_H
 #include <SDL2/SDL.h>
 #include "arteurl.h"
+#include "gfx.h"
 
 // Os 36 caracteres da grade, em ordem de leitura (6 fileiras de 6).
 const char *teclado_alfabeto(void);
@@ -124,6 +125,12 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// O teclado da folha da TV (teclado_folha.inc): quem abre monta e desenha a folha
+// com teclado_folha_montar (folhatv.h) enquanto teclado_folha() for 1.
+enum { TECLADO_FOLHA_TV = 2 };
+int  teclado_folha(void);
+// PIN (alfabeto so de digitos e tipo SENHA): de quem e. Depois de abrir.
+void teclado_folha_dono(const char *nome, void (*avatar)(GfxRect r, int p, float a), int p);
 // Para testes: foco na coluna da esquerda (0 na grade; 1 campo, 2 Falar,
 // 3 Digitar pelo celular, 4 o segmento Teclado da TV).
 int  teclado_foco_campo(void);
