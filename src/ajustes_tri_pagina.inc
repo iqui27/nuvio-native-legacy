@@ -572,7 +572,7 @@ static void pgMontar(void) {
         memset(l, 0, sizeof *l);
         l->item = -1; l->op = (short)(-40 - i);
         triParentalLinha(i, l->rot, sizeof l->rot, ap, sizeof ap, l->val, sizeof l->val, &l->ic, &lg);
-        if (i == TRI_P_TRAVAR) snprintf(l->sub, sizeof l->sub, "%s", ap);
+        if (i == TRI_P_TRAVAR || (i == TRI_P_REMOVER_PIN && !morto)) snprintf(l->sub, sizeof l->sub, "%s", ap);
         else if (morto) snprintf(l->sub, sizeof l->sub, "%s", pgTexto("Sem PIN definido", "Sem PIN"));
         if (i == TRI_P_PERFIL && !l->val[0]) snprintf(l->val, sizeof l->val, "%s", i18n("Perfil em uso"));
         l->ic = pgIconeParental(i, l->ic);
@@ -710,7 +710,8 @@ static void pgMontarInsp(void) {
   } else if (l->item < 0) {
     if (l->op <= -40) {   // as linhas do controle parental
       triParentalTexto(-40 - l->op, b, sizeof b); desc = b;
-      { const char *n = l->op == -40 - TRI_P_PIN ? pgTexto("Um código de 4 dígitos protege a troca de perfil e o acesso sem administrador. Digitado duas vezes.", "")
+      { const char *n = l->op == -40 - TRI_P_PIN && admin_perfil_pin_definido(perfis_ativo()) ? pgTexto("PIN definido. A troca de perfil e o acesso sem administrador passam a pedir o código.", "")
+                      : l->op == -40 - TRI_P_PIN ? pgTexto("Um código de 4 dígitos protege a troca de perfil e o acesso sem administrador. Digitado duas vezes.", "")
                       : l->op == -40 - TRI_P_PERFIL ? pgTexto("Os limites desta página valem para o perfil escolhido aqui. Cada perfil tem os próprios limites.", "") : "";
         if (n[0]) desc = n; }
       novo.e.tipo = PV_A_PERFIS; novo.e.op = -3; novo.e.H = PV_H21;
@@ -865,7 +866,7 @@ static void pgMenu(float g0) {
   if (p > 0.4f) pgIcCor("aj_sliders-horizontal", dx + triU(100), triU(188), 26, PG_FG, 0.66f * pgSuave((p - 0.4f) / 0.6f));
   for (j = 0; j <= nSecoes && j < 12; j++) {
     GfxRect r = pgSecLinha(j);
-    int foco = naRaiz && !ajFolhaVisivel() && triIlha == TRI_SECOES && j == triSecFoco, cor = j == corrente;
+    int foco = naRaiz && !ajFolhaVisivel() && !registro_legal_aberto() && triIlha == TRI_SECOES && j == triSecFoco, cor = j == corrente;
     const char *ic = j == nSecoes ? "aj_shield" : TELA[secIni[j]].icone;
     float yc = r.y + r.h * 0.5f;
     if (naRaiz && triIlha == TRI_SECOES && foco) { pgRastro(1, r, triU(16), g0); gfx_opacidade_grupo = g0; pgFocoNeutro(r, triU(16), 1); }
@@ -1058,7 +1059,7 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, float dy, int viva
   } else pgTx(TXT_VOD_40B, v->tit, ilha.x + triU(36), ilha.y + triU(52) + dy, PG_FG, ilha.w - triU(72), 1);
   for (i = 0; i < v->n; i++) {
     const PgLin *l = &v->l[i];
-    int foco = i == v->foco && viva && triIlha == TRI_LISTA && !focoIndice, folha = ajFolhaVisivel();
+    int foco = i == v->foco && viva && triIlha == TRI_LISTA && !focoIndice, folha = ajFolhaVisivel() || registro_legal_aberto();
     GfxRect r;
     if (l->pag != v->pag) continue;
     if (l->cab[0]) pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), ilha.y + triU(l->y - 18.0f) + dy, PG_FG, ilha.w - triU(72), 0.66f);

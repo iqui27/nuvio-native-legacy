@@ -390,6 +390,7 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "infantil")) { i = atoi(strtok(NULL, " ")); perfil_infantil_definir(i, 1); a = strtok(NULL, " "); if (a) perfil_ajustes_travar(i, atoi(a)); }
   else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "digita")) { SDL_Event e = {0}; a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.keysym.scancode = SDL_SCANCODE_RETURN; { void teclado_teste_concluir(void); teclado_teste_concluir(); } }
+  else if (!strcmp(cmd, "escreve")) { a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); }   // texto no campo, sem concluir
   else if (!strcmp(cmd, "preset")) { ajPenSavedLoad(); ajPenSavedSave(strtok(NULL, "")); }
   else if (!strcmp(cmd, "legal")) { a = strtok(NULL, ""); if (a) registro_aviso_legal_conta(a); else registro_legal_abrir(); }
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
