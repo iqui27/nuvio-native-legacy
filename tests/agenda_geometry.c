@@ -7,8 +7,16 @@ float gfx_escala_ui_base(void) { return 1.0f; }
 float gfx_escala_txt(void) { return 1.0f; }
 static float rail = 144.0f;
 float ajustes_rail_largura_fixa(void) { return rail; }
-int agenda_n(void) { return 0; }
-const AgItem *agenda_lista(int i) { (void)i; return NULL; }
+static AgItem itens[3];
+static int nItens;
+static const char *depois[3];   // the order the next agenda_montar leaves
+int agenda_n(void) { return nItens; }
+const AgItem *agenda_lista(int i) { return i >= 0 && i < nItens ? &itens[i] : NULL; }
+int agenda_montar(void) {
+  for (nItens = 0; nItens < 3 && depois[nItens]; nItens++)
+    snprintf(itens[nItens].imdb, sizeof itens[0].imdb, "%s", depois[nItens]);
+  return nItens;
+}
 int agenda_dias(const char *data) { (void)data; return -1; }
 
 // Drag a scrollable Agenda list: only Mobile may capture it (TV drag = arrows).
@@ -48,7 +56,25 @@ static void agendaTv(float larguraRail) {
   }
 }
 
+// A refresh can reorder the list while a sheet is open: focus and sheet follow
+// the series, and the sheet closes when its series is gone.
+static void remontagem(void) {
+  depois[0] = "tt1"; depois[1] = "tt2"; depois[2] = "tt3";
+  agenda_montar();
+  foco = 1; ctxItem = 1; ctxAberto = 1;
+  depois[0] = "tt3"; depois[1] = "tt1"; depois[2] = "tt2";
+  remontar();
+  assert(foco == 2 && ctxItem == 2 && ctxAberto == 1);
+  depois[0] = "tt3"; depois[1] = "tt1"; depois[2] = NULL;
+  remontar();
+  assert(ctxAberto == 0);
+  depois[0] = NULL;
+  agenda_montar();
+  foco = 0; ctxItem = -1;
+}
+
 int main(void) {
+  remontagem();
   agendaArrasto(0);
   agendaArrasto(1);
   layout_tela_definir(1920, 1080);

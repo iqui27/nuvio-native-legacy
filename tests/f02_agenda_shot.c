@@ -227,6 +227,7 @@ static void dados(const char *silo, int comDados, const char *lembretes) {
   agendaui_iniciar();
 }
 
+static SDL_atomic_t redeParada;   // 1 = o Cinemeta ainda nao respondeu
 static char *cinemeta(const char *url, int seg, const char *const *cab, int *st) {
   static const struct { int e; const char *nome, *dia, *nota; } V[6] = {
     { 5, "Memory", "2026-07-30", "8.6" },  { 6, "The Drive", "2026-08-06", "8.9" }, { 7, "Radio", "2026-08-13", "8.3" },
@@ -236,6 +237,7 @@ static char *cinemeta(const char *url, int seg, const char *const *cab, int *st)
   int i;
   (void)seg; (void)cab;
   *st = 404;
+  while (SDL_AtomicGet(&redeParada)) SDL_Delay(20);
   if (!strstr(url, "/meta/series/tt3100")) return NULL;
   u = (size_t)snprintf(js, sizeof js, "{\"meta\":{\"name\":\"Silo\",\"videos\":[");
   for (i = 0; i < 6; i++)
@@ -301,6 +303,8 @@ int main(int argc, char **argv) {
 
   dados(S, 0, "");
   FOTO("QTVwT", 90);
+  tecla(SDLK_UP); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  FOTO("x-mes-sem-series", 60);
 
   dados(S, 1, "tt31000003\t2026-11-19\t0\t2026-10-20\n");
   FOTO("rBjFX", 90);
@@ -332,11 +336,18 @@ int main(int argc, char **argv) {
   agendaui_iniciar();
   tecla(SDLK_UP); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RETURN);
   FOTO("TeO8y", 60);
+  tecla(SDLK_RETURN);
+  FOTO("x-modal-titulo-longo", 60);
+  tecla(SDLK_BACKSPACE);
+  quadros(40, NULL);
   tecla(SDLK_BACKSPACE); tecla(SDLK_RIGHT);
   FOTO("x-dia-vazio", 60);
 
   agendaui_iniciar();
+  SDL_AtomicSet(&redeParada, 1);
   tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  FOTO("x-modal-carregando", 60);
+  SDL_AtomicSet(&redeParada, 0);
   for (k = 0; k < 300; k++) { agenda_historico(S, h, 8, &est); if (est == AG_HIST_PRONTO) break; SDL_Delay(10); }
   for (k = 0; k < 6; k++) vistoep_definir(S, 3, 5 + k, 0);
   FOTO("P6BzA", 90);

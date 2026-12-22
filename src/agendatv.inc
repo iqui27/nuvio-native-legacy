@@ -128,6 +128,14 @@ static float tvEsp(TxtEstilo e, const char *s, int r, int g, int b, float x, flo
 static float tvTitulo(TxtEstilo e, const char *s, float esp, float x, float y, float w, float a) {
   return tvEsp(e, s, tvR(NV_C_GLASS_FG), tvG(NV_C_GLASS_FG), tvB(NV_C_GLASS_FG), x, y, w, esp, a);
 }
+// O titulo da serie: 52 como na prancha; o que nao cabe cai para 40 antes de
+// ganhar reticencias ("Dexter: Resurrection" nao cabe em 52 ao lado do cartaz).
+static void tvTituloSerie(const char *s, float x, float y, float w, float a) {
+  int cabe = txt_tracking(TXT_VOD_52B, s, tvR(NV_C_GLASS_FG), tvG(NV_C_GLASS_FG), tvB(NV_C_GLASS_FG),
+                          -1.0f, 0.0f, 1.0f, -1.0f) <= w + 1.0f;
+  if (cabe) tvTitulo(TXT_VOD_52B, s, -1.0f, x, y, w, a);
+  else tvTitulo(TXT_VOD_40B, s, -0.5f, x, y + 9.0f, w, a);
+}
 // Rotulo de secao: 26/700, caixa alta e 1,5 de espaco.
 static float tvRotulo(const char *cru, int sinal, float x, float y, float w, float a) {
   const int c[3] = { TV_SINAL };
@@ -540,7 +548,7 @@ static void tvEsquerda(const TvArea *A) {
     else { tvFalta(it->dataProx, parte, sizeof parte); tvJunta(buf, sizeof buf, parte); }
   } else snprintf(buf, sizeof buf, "%s", i18n("Sem data prevista"));
   tvRotulo(buf, 1, A->x, y, w, a);
-  tvTitulo(TXT_VOD_52B, tvTituloDe(it), -1.0f, A->x, y + 37.0f, w, a);
+  tvTituloSerie(tvTituloDe(it), A->x, y + 37.0f, w, a);
   tvDetalhe(it, 1, buf, sizeof buf);
   if (!buf[0]) tvMeta(it, buf, sizeof buf);
   tvTxt(TXT_AG_28M, buf, TV_CLARO, A->x, y + 106.0f, w, a);
@@ -941,7 +949,7 @@ static void tvModalSerie(const AgItem *it, float a) {
   tvModalFundo(r, a);
 
   tvCartaz(it, (GfxRect){ x, y, 128.0f, 188.0f }, TV_R_PEQ, a);
-  tvTitulo(TXT_VOD_52B, tvTituloDe(it), -1.0f, tx, y + 7.0f, 458.0f, a);
+  tvTituloSerie(tvTituloDe(it), tx, y + 7.0f, 458.0f, a);
   snprintf(buf, sizeof buf, "%s", i18n("Série"));
   tvJunta(buf, sizeof buf, it->rede);
   tvRotulo(buf, 0, tx, y + 76.0f, 458.0f, a);
