@@ -145,6 +145,17 @@ static void painelResetInteracao(void) {
   for (i = 0; i < PAC_N; i++) acaoFoco[i] = (i == 0) ? 1.0f : 0.0f;
 }
 
+// O painel comeca a SAIR: teclas e pedidos voltam a origem ja, mas foco,
+// comentario e elenco ficam como estavam nos 180 ms em que ele apaga (M5). A
+// proxima subida e pausao_fechar zeram o resto.
+static void painelSaindo(void) {
+  acaoIdx = 0;
+  focoZona = PAUSAO_FOCO_ACOES;
+  ambOverride = 0;
+  acaoPendente = 0;
+  sensePedido = 0;
+}
+
 // See pausao.h. Clearing `desdeQuando` makes pausao_atualizar re-arm from NOW
 // on the next frame, which is exactly what the web's schedulePauseOverlay() does.
 void pausao_activity(void) {
@@ -154,7 +165,7 @@ void pausao_activity(void) {
 void pausao_dispensar(void) {
   visivel = 0;
   desdeQuando = 0;
-  painelResetInteracao();
+  painelSaindo();
 }
 
 void pausao_fechar(void) {
@@ -318,10 +329,13 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
                       const char *linhaEp, const char *sinopseEp) {
   int red = pausaoReduzido();
   int i;
+  int saindo = !podeSubir && anim > 0.0f && idx == idxItem && temporada == epTemp && episodio == epEp;
   idxItem = idx;
   snprintf(idItem, sizeof idItem, "%s", imdb ? imdb : "");
   normalizarLinhaEp(epLinha, sizeof epLinha, linhaEp, temporada, episodio);
-  snprintf(epSinopse, sizeof epSinopse, "%s", sinopseEp ? sinopseEp : "");
+  // Quem pausa deixa de mandar a sinopse assim que o painel nao pode subir:
+  // enquanto ele apaga vale a que estava na tela.
+  if (!saindo) snprintf(epSinopse, sizeof epSinopse, "%s", sinopseEp ? sinopseEp : "");
   epTemp = temporada; epEp = episodio;
   // As notas tambem sao pedidas na espera (resumo por IMDb, cache e fio proprios).
   if (podeSubir && ajustes_pausa_overlay() && ajustes_pausa_notas() && imdb && !strncmp(imdb, "tt", 2) && episodio <= 0) {
@@ -351,7 +365,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     // no meio de uma cena.
     visivel = 0;
     desdeQuando = 0;
-    painelResetInteracao();
+    painelSaindo();
   } else {
     if (!desdeQuando) desdeQuando = agora;
     if (!visivel && agora - desdeQuando >= PAUSAO_ESPERA_MS) {
@@ -371,8 +385,10 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red); }
 
   // Foco interno (acoes k4vOg, Linha Sense D6, Comentario Trakt): mola FOCO/DESFOCO
-  // no modo normal, corte em 1 quadro no reduzido (contrato M5).
-  { float alvoSense = (visivel && focoZona == PAUSAO_FOCO_SENSE) ? 1.0f : 0.0f;
+  // no modo normal, corte em 1 quadro no reduzido (contrato M5). Na saida o foco
+  // fica como estava: as acoes nao mudam enquanto o painel apaga.
+  if (visivel || anim <= 0.0f) {
+    float alvoSense = (visivel && focoZona == PAUSAO_FOCO_SENSE) ? 1.0f : 0.0f;
     float alvoCom   = (visivel && focoZona == PAUSAO_FOCO_COM)   ? 1.0f : 0.0f;
     senseFocoA = red ? alvoSense
                      : anim_mola(senseFocoA, alvoSense, dt,
@@ -452,7 +468,7 @@ int pausao_evento(const SDL_Event *e) {
   if (k == SDLK_SPACE) {
     visivel = 0;
     desdeQuando = 0;
-    painelResetInteracao();
+    painelSaindo();
     return PAUSAO_RETOMAR;
   }
 
@@ -505,7 +521,7 @@ int pausao_evento(const SDL_Event *e) {
     // Seta Baixo das acoes derruba P3 (180 ms) e sinaliza focar a barra no OSD.
     visivel = 0;
     desdeQuando = 0;
-    painelResetInteracao();
+    painelSaindo();
     focoBarraPedido = 1;
     return PAUSAO_CONSUMIU;
   }
@@ -531,14 +547,14 @@ int pausao_evento(const SDL_Event *e) {
         default:
           visivel = 0;
           desdeQuando = 0;
-          painelResetInteracao();
+          painelSaindo();
           return PAUSAO_RETOMAR;
       } }
   }
 
   visivel = 0;
   desdeQuando = 0;
-  painelResetInteracao();
+  painelSaindo();
 
   // Qualquer outra tecla (:22218): derruba o painel e devolve os controles. O
   // relogio dos 4s recomeca sozinho no proximo `pausao_atualizar`, porque
