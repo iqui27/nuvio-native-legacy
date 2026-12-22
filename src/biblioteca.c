@@ -4803,6 +4803,16 @@ static void bibFocoPlano(GfxRect r, float raio, float a) {
 static void bibTrilhoFundo(GfxRect r, float a) {
   bibCorRect(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_INFO, a);
 }
+// Sombra de um disco translucido: so do lado de fora, em aneis de 2 px, para o
+// miolo continuar claro como na prancha B4-06 (0 4 12, preto 60%).
+static void bibSombraDisco(GfxRect d, float a) {
+  static const float q[6] = { 0.26f, 0.19f, 0.12f, 0.07f, 0.04f, 0.02f };
+  if (gfx_efeitos_minimos()) return;
+  for (int i = 0; i < 6; i++) {
+    float o = 2.0f * (float)(i + 1);
+    gfx_anel((GfxRect){ d.x - o, d.y - o, d.w + 2.0f * o, d.h + 2.0f * o }, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_BIBLIO_CONTACT), q[i] * a);
+  }
+}
 static void bibChipFundo(GfxRect r, float a) {
   bibCorRect(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
 }
@@ -6033,7 +6043,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
         int pode = lado ? idx + 1 < nCelulas : idx > 0;
         GfxRect d = { (lado ? card.x + card.w : card.x) - (lado ? 11.0f : 49.0f), card.y + card.h * 0.5f - 20.0f, 40.0f, 40.0f };
         float aa = lev * a * (pode ? 1.0f : 0.25f);
-        if (pode && !gfx_efeitos_minimos()) gfx_sombra_caixa(d, 20.0f, 0.0f, 4.0f, 12.0f, bibCorAlpha(COR_PRETO(0x99u), aa));
+        if (pode) bibSombraDisco(d, aa);
         bibChipFundo(d, aa);
         bibIcone((GfxRect){ d.x + 8.0f, d.y + 8.0f, 24.0f, 24.0f }, lado ? "aj_chevron-right" : "aj_chevron-left",
                  NV_C_GLASS_FG, aa);

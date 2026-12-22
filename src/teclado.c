@@ -1130,6 +1130,7 @@ static float teF06PainelY(void) {
   return dicaAtual[0] ? 309.0f : 260.0f;
 }
 
+#define TE_F06_PAINEL_R 44.0f   // canto do painel largo nas pranchas B5
 static GfxRect teF06TeclaRect(int f, int c) {
   const float painelX = 360.0f, painelY = teF06PainelY();
   const float pad = 32.0f, gap = 10.0f;
@@ -1816,6 +1817,18 @@ static void teAcento(GfxRect r, float raioPx, float k, float a) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_rect((GfxRect){ r.x - 12, r.y - 2, r.w + 24, r.h + 26 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.35f * k * a);
+  gfx_cor(r, raioPx / r.h, ar, ag, ab, k * a);
+}
+// Tecla em foco das pranchas B5: acento cheio com o halo dele
+// em volta ($accent-glow com a cor do perfil).
+static void teF06Foco(GfxRect r, float raioPx, float k, float a) {
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  if (!gfx_efeitos_minimos()) {
+    unsigned luz = ((unsigned)(ar * 255.0f + .5f) << 24) | ((unsigned)(ag * 255.0f + .5f) << 16) |
+                   ((unsigned)(ab * 255.0f + .5f) << 8) | (unsigned)((float)(NV_C_ACCENT_GLOW & 255u) * k * a + .5f);
+    gfx_sombra_caixa(r, raioPx, 0.0f, 4.0f, 24.0f, luz);
+  }
   gfx_cor(r, raioPx / r.h, ar, ag, ab, k * a);
 }
 // Rotulo em caixa alta: se o texto traduzido passa da coluna, o espacamento
@@ -2752,9 +2765,9 @@ static void teF06Desenhar(Uint32 agora) {
   // Painel largo solido 1200x605 em (360, 309) ou (360, 260)
   {
     GfxRect painel = { 360.0f, teF06PainelY() + dy, 1200.0f, 605.0f };
-    gfx_sombra_caixa_sob(painel, (float)NV_R_PANEL_LG, 0.0f, 20.0f, 36.0f,
+    gfx_sombra_caixa_sob(painel, TE_F06_PAINEL_R, 0.0f, 20.0f, 36.0f,
                          NV_C_BIBLIO_DEPTH, p);
-    teSpecCor(painel, (float)NV_R_PANEL_LG, NV_C_GLASS_SOLID, p);
+    teSpecCor(painel, TE_F06_PAINEL_R, NV_C_GLASS_SOLID, p);
     // Divisor entre fileira de acentos (60 px) e numeros/QWERTY
     teSpecCor((GfxRect){ painel.x + 32.0f, painel.y + 102.0f, 1136.0f, 1.0f },
               0.0f, NV_C_GLASS_DIVIDER, p);
@@ -2796,10 +2809,10 @@ static void teF06Desenhar(Uint32 agora) {
       }
       if (aberto && !f06TravaAtiva && ponteiro_ativo())
         ponteiro_alvo(r.x, r.y, r.w, r.h, focarF06, ativarF06, f, c);
-      teSpecCor(r, (float)NV_R_CARD, fundo, p);
+      teSpecCor(r, (float)NV_R_TILE, fundo, p);
       if (emFoco || k > 0.01f) {
         float kf = emFoco ? fmaxf(k, 0.85f) : k;
-        teAcento(r, (float)NV_R_CARD, kf, p);
+        teF06Foco(r, (float)NV_R_TILE, kf, p);
       }
       unsigned tintaRgb = emFoco ? ajustes_tinta_sobre_acento() : (NV_C_GLASS_FG >> 8);
       int cr = (int)((tintaRgb >> 16) & 255u);
