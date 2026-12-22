@@ -805,6 +805,10 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 27, PESO_TXT_B },   // TXT_VOD_27B (célula em foco da grade do guia)
+  { 25, PESO_TXT_B },   // TXT_VOD_25B (nome do canal nos cartões do guia)
+  { 34, PESO_TXT_B },   // TXT_VOD_34B (programa abaixo do quadro do Multiview)
+  { 29, PESO_TXT_B },   // TXT_VOD_29B (jogo na troca automática de canal)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -872,6 +876,10 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
   { 21, 600, TXT_VOD_21S },
   { 21, 700, TXT_VOD_21B },
   { 22, 400, TXT_VOD_22R },
+  { 27, 700, TXT_VOD_27B },
+  { 25, 700, TXT_VOD_25B },
+  { 34, 700, TXT_VOD_34B },
+  { 29, 700, TXT_VOD_29B },
 };
 
 TxtEstilo txt_papel_vod(int corpo, int peso) {

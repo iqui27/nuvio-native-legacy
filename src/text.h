@@ -353,6 +353,10 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  TXT_VOD_27B,  // titulo da celula em foco da grade (Fluxo 05, G-01)
+  TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
+  TXT_VOD_34B,  // programa abaixo do quadro do Multiview (Fluxo 05, M-01)
+  TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
   TXT_NFONTES
 } TxtEstilo;
 
