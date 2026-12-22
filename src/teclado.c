@@ -523,7 +523,8 @@ void teclado_tipo(int tipo) {
   tipoIme = tipo == TECLADO_TIPO_EMAIL ? ST_IME_EMAIL : tipo == TECLADO_TIPO_SENHA ? ST_IME_SENHA : ST_IME_TEXTO;
   ehSenha = tipo == TECLADO_TIPO_SENHA || ehSegredo;
   mascarar = ehSenha;
-  semCel = tipo == TECLADO_TIPO_EMAIL || ehSenha;
+  // Na folha da TV (I-41, I-43) a senha tambem pode vir do celular; o PIN e o segredo, nao.
+  semCel = tipo == TECLADO_TIPO_EMAIL || ehSegredo || (ehSenha && !(folhaTv && strcmp(alfa(), "0123456789")));
   // 13 colunas (a-m / n-z / 0-9@._ / -+) + atalhos: 6 fileiras, a altura
   // do teclado padrao, em vez de 8 de 6 colunas.
   if (tipo == TECLADO_TIPO_EMAIL && !ehSegredo) teMontar(1);
@@ -536,7 +537,7 @@ void teclado_tipo(int tipo) {
   // Onde o teclado do sistema abre sozinho (Android), ele ja vem aberto: quem
   // toca no campo de e-mail quer o teclado do aparelho, nao a grade.
   if (aberto && imeOk() && (modoTeclado() == 2 ||
-      (!fluxo00 && semCel && st_abre_sozinho() && modoTeclado() == 0))) {
+      (!fluxo00 && (semCel || ehSenha) && st_abre_sozinho() && modoTeclado() == 0))) {
     voltaF = 0; voltaC = 0;
     fileira = -1; coluna = campoFocavel() ? TE_B_CAMPO : TE_B_IME;
     abrirImeAgora();
@@ -1029,6 +1030,7 @@ static void okBarra(void) {
   else abrirImeAgora();
 }
 
+void teclado_comecar_maiusculas(void) { if (emCamadas) caixa = 2; }
 int teclado_voz_disponivel(void) { return vozOk(); }
 void teclado_voz_abrir(void) {
   if (!teclado_aberto() || !vozOk()) return;

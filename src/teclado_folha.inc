@@ -110,8 +110,12 @@ static void tePinMontar(Folha *f, int id) {
   { static const char *const ic[] = { "aj_eye", "aj_check", NULL };
     const char *rt[] = { mascarar ? "Mostrar" : "Ocultar", "Concluir", "Cancelar" };
     y = 602;
-    for (i = 0; i < 3; i++)
-      tfBotao(c, TF_LADO + i * (w + 12), y, w, TF_BOTAO_H, i18n(rt[i]), i == 0 && !mascarar ? "aj_eye-off" : ic[i], TFF_BRANCO,
+    // Tercos iguais; o rotulo comprido (P-26) toma do vizinho curto o que falta.
+    float lb[3], xb = TF_LADO, falta = 0, sobra = 0;
+    for (i = 0; i < 3; i++) { lb[i] = tfBotaoLarg(i18n(rt[i]), ic[i]); if (lb[i] > w) falta += lb[i] - w; else sobra += w - lb[i]; }
+    for (i = 0; i < 3; i++) if (falta > 0 && lb[i] <= w) lb[i] = w - (w - lb[i]) * fminf(1, falta / fmaxf(sobra, 1)); else if (falta <= 0) lb[i] = w;
+    for (i = 0; i < 3; xb += lb[i] + 12, i++)
+      tfBotao(c, xb, y, lb[i], TF_BOTAO_H, i18n(rt[i]), i == 0 && !mascarar ? "aj_eye-off" : ic[i], TFF_BRANCO,
               fileira == 4 && coluna == i, i != 1 || tePinPronto(), tePinFocar, NULL, 4, i); }
   tfPronta(f, y + TF_BOTAO_H + 32);
 }
@@ -181,7 +185,7 @@ static void teFolhaCaret(GfxRect r, int p, float a) {
 static void teFolhaQr(GfxRect r, int p, float a) {
   (void)p;
   gfx_cor(r, 16 / r.h, 1, 1, 1, a);
-  celb_desenhar_qr_em(CELB_TECLADO, (GfxRect){ r.x + 4, r.y + 4, r.w - 8, r.h - 8 }, a);
+  if (!celb_sem_qr(CELB_TECLADO)) celb_desenhar_qr_em(CELB_TECLADO, (GfxRect){ r.x + 4, r.y + 4, r.w - 8, r.h - 8 }, a);
 }
 static void teFolhaCampo(TfCena *c) {
   GfxRect r = { TF_LADO, 84, TF_TECLADO - 2 * TF_LADO, 64 };

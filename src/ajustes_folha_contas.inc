@@ -25,6 +25,15 @@ static void afCtTipo(int tipo) {
 // "Adicionar conta Xtream" ja diz o tipo: abre nos dados; Voltar mostra a escolha.
 static void afCtAbrir(int tipo) { afCtTipo(tipo); afCtPasso(CT_DADOS, 1); }
 static void afCtFechar(void) { ajIptvLimparForm(); teclado_esquecer(); afSujo = 1; }
+// O titulo e a dica do teclado de cada campo da conta (I-32, I-41, I-78).
+static const char *afXtTitulo(int op) {
+  const char *v = op == AJ_XTREAM_SERVIDOR ? "Servidor Xtream" : op == AJ_XTREAM_SENHA ? "Senha Xtream" : "Usuário Xtream";
+  return !triBladeLayout() ? v : pgTexto(op == AJ_XTREAM_SERVIDOR ? "Servidor da conta Xtream" : op == AJ_XTREAM_SENHA ? "Senha da conta Xtream" : "Usuário da conta Xtream", v);
+}
+static const char *afXtDica(int op) {
+  const char *v = op == AJ_XTREAM_SERVIDOR ? "Endereço e porta, sem http://" : "Como o provedor mandou";
+  return !triBladeLayout() ? v : pgTexto(op == AJ_XTREAM_SERVIDOR ? "Endereço e porta, sem http:// e sem barra no fim." : op == AJ_XTREAM_SENHA ? "A senha fica oculta." : "Como o provedor mandou.", v);
+}
 static void afCtDigitar(int i, int celular) {
   int op[4], n = afCtCampos(op), o;
   if (i < 0 || i >= n) return;
@@ -32,9 +41,9 @@ static void afCtDigitar(int i, int celular) {
   teclado_contexto(i18n(ajIptvAdicionarNome(iptvForm.tipo)));
   switch (o) {
     case AJ_IPTV_NOME: teclado_abrir_com("Nome da conta", "", 95, CUR_ALFA_URL, iptvForm.nome); teclado_permitir_vazio(1); teclado_aceitar_utf8(1); break;
-    case AJ_XTREAM_SERVIDOR: teclado_abrir_com("Servidor Xtream", "Endereço e porta, sem http://", 64, ST_ALFA_PORTAL, iptvForm.servidor); break;
-    case AJ_XTREAM_USUARIO: teclado_abrir_com("Usuário Xtream", "Como o provedor mandou", 48, XT_ALFA_CONTA, iptvForm.usuario); break;
-    case AJ_XTREAM_SENHA: teclado_abrir_com("Senha Xtream", "Como o provedor mandou", 48, XT_ALFA_CONTA, NULL); teclado_tipo(TECLADO_TIPO_SENHA); teclado_mascarar(1); break;
+    case AJ_XTREAM_SERVIDOR: teclado_abrir_com(afXtTitulo(o), afXtDica(o), 64, ST_ALFA_PORTAL, iptvForm.servidor); break;
+    case AJ_XTREAM_USUARIO: teclado_abrir_com(afXtTitulo(o), afXtDica(o), 48, XT_ALFA_CONTA, iptvForm.usuario); break;
+    case AJ_XTREAM_SENHA: teclado_abrir_com(afXtTitulo(o), afXtDica(o), 48, XT_ALFA_CONTA, NULL); teclado_tipo(TECLADO_TIPO_SENHA); teclado_mascarar(1); break;
     case AJ_M3U_URL: teclado_abrir_com("URL da lista M3U", "Endereço HTTP ou HTTPS", 1099, CUR_ALFA_URL, iptvForm.url); teclado_permitir_vazio(1); break;
     case AJ_M3U_EPG: teclado_abrir_com("URL da programação XMLTV", "Vazio usa a programação indicada pela lista M3U.", 1099, CUR_ALFA_URL, iptvForm.epg); teclado_permitir_vazio(1); break;
     case AJ_STALKER_PORTAL: teclado_abrir_com("Portal Stalker (MAC)", "Endereço e porta, sem http://", 64, ST_ALFA_PORTAL, iptvForm.servidor); break;

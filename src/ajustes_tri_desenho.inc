@@ -1173,9 +1173,9 @@ static void triDesenhar(void) {
 #ifdef NV_TOUCH_UI
   ajPontInline = 0;
 #endif
-  if (triBladeLayout() && !filAberta) pgPreparar();   // miniaturas, fora da tela; pgDesenhar pinta o fundo
+  if (triBladeLayout()) pgPreparar();   // miniaturas, fora da tela; pgDesenhar pinta o fundo
   else ajFundo();
-  if (filAberta) return;   // a folha de fileiras ocupa a tela (desenhada depois)
+  if (filAberta && !triBladeLayout()) return;   // fora da TV a folha de fileiras ocupa a tela (desenhada depois)
   if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   if (!triBladeLayout()) triCabecalho();

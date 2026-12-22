@@ -39,7 +39,8 @@ static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 S
 #include "../src/addonguia.h"
 #include "../src/addonsui.h"
 #include "../src/perfisessao.h"
-#include "../src/pluginsui.h" #include "../src/aiostreamsui.h"
+#include "../src/pluginsui.h"
+#include "../src/aiostreamsui.h"
 #include "../src/importarfluxo.h"
 #include "../src/farolacao_addon.h"
 #include "../src/addonstats.h"
@@ -116,6 +117,10 @@ static void addonsCena(const char *q) {
   for (t = 0; t < 6; t++) { if (addons_chave_estatistica(0, k)) addonstats_registrar(k, 9400, 1); if (addons_chave_estatistica(1, k)) addonstats_registrar(k, 120, 1); }
   if (addons_chave_estatistica(3, k)) printf("DBG isolar %d\n", farolacao_addon_isolar(k));
 }
+// O .wgt nao tem "Digitar pelo celular": com -Wl,--wrap=celb_digitar_disponivel, `modos` finge isso tambem fora do teclado.
+static int fzCel = -1;
+int __real_celb_digitar_disponivel(void) __attribute__((weak));
+int __wrap_celb_digitar_disponivel(void) { return fzCel >= 0 ? fzCel : __real_celb_digitar_disponivel ? __real_celb_digitar_disponivel() : 0; }
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
   e.key.keysym.sym = k; e.type = SDL_KEYDOWN;
@@ -133,7 +138,7 @@ static void quadros(int n) {
   while (n-- > 0) {
     SDL_PumpEvents(); txt_novo_quadro(); gfx_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
     if (outraTela == 1) addonsui_atualizar(1.0f / 60, relogio); else if (outraTela == 2) pluginsui_atualizar(1.0f / 60, relogio); else ajustes_atualizar(1.0f / 60, relogio);
-    irTelas(); srvsetup_atualizar(relogio); addonguia_atualizar(0); addonguia_shot_passo(1.0f / 60);
+    irTelas(); celb_atualizar(1.0f / 60); srvsetup_atualizar(relogio); addonguia_atualizar(0); addonguia_shot_passo(1.0f / 60);
     if (inteiro || n < 5 || n % 8 == 0) {
       glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
       ponteiro_quadro(relogio);
@@ -180,7 +185,7 @@ static int opChave(const char *c) {
 void srvsetup_teste(const char *estado, int quem);
 static void novo(void) {
   outraTela = 0; sair = 0; screenReveal = 1; afBTxt[0] = 0;
-  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); } if (addonguia_aberto()) { addonguia_fechar(); quadros(4); }
+  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; if (teclado_aberto()) { teclado_fechar_imediato(); quadros(2); } if (afCt.passo) { afCtPasso(0, 1); ajIptvLimparForm(); } guiaAberto = tourAberto = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); } if (addonguia_aberto()) { addonguia_fechar(); quadros(4); }
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
 // Um valor pelo texto dele, como a prancha o escreve.
@@ -374,6 +379,13 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "importa")) { a = strtok(NULL, " "); i = atoi(strtok(NULL, " "));   // fonte (stremio|aiom) e estado de importarfluxo.h
     importarfluxo_teste(!strcmp(a, "stremio") ? IMPF_STREMIO : IMPF_AIOM, i, !strcmp(a, "stremio") ? "K7QX2M" : "", "https://link.stremio.com", 5, 18); }
   else if (!strcmp(cmd, "srv")) { a = strtok(NULL, " "); srvsetup_teste(a, atoi(strtok(NULL, " "))); }
+  else if (!strcmp(cmd, "modos")) { int m[3]; void teclado_teste_modos(int, int, int);   // modos ime voz cel (-1 = o do aparelho)
+    for (i = 0; i < 3; i++) { a = strtok(NULL, " "); m[i] = a ? atoi(a) : -1; }
+    teclado_teste_modos(m[0], m[1], m[2]); fzCel = m[2]; }
+  else if (!strcmp(cmd, "recebe")) { char c[512]; const char *celular_url(void);   // recebe texto: o celular envia pela pagina do QR
+    a = strtok(NULL, "");
+    snprintf(c, sizeof c, "curl -s -m 5 -o /dev/null -w 'DBG envio %%{http_code}\\n' --data-urlencode 't=%s' '%s'", a ? a : "", celular_url());
+    fflush(stdout); if (system(c)) printf("ERRO recebe\n"); }
   else if (!strcmp(cmd, "adminok")) pfAdminOk = perfis_ativo();
   else if (!strcmp(cmd, "infantil")) { i = atoi(strtok(NULL, " ")); perfil_infantil_definir(i, 1); a = strtok(NULL, " "); if (a) perfil_ajustes_travar(i, atoi(a)); }
   else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));

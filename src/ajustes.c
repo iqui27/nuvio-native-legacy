@@ -1737,6 +1737,7 @@ static NvPerfilSessao iptvListaSessao;
 
 // Na TV todo teclado dos Ajustes nasce na folha (teclado_folha.inc), nao na modal central.
 static int triBladeLayout(void);
+static const char *afXtTitulo(int op), *afXtDica(int op);   // ajustes_folha_contas.inc
 static void ajTecladoFolha(void) { if (triBladeLayout()) teclado_apresentacao(TECLADO_FOLHA_TV); }
 #define teclado_abrir_com(...) (ajTecladoFolha(), teclado_abrir_com(__VA_ARGS__))
 static void ajPinDono(int indice);   // de quem e o PIN (ajustes_folha.inc)
@@ -6490,6 +6491,13 @@ static void debFolhaExecutar(int item) {
     celb_fechar_dono(CELB_ADDON);
     stCampo = debFolhaOp;
     teclado_contexto(debOpNome(debFolhaOp));
+    if (triBladeLayout()) {   // I-43: mascarada, e a do Real-Debrid so tem maiusculas
+      char d[300];
+      snprintf(d, sizeof d, "%s %s", i18n("A chave fica só nesta TV."), i18n(debOpUrlDica(debFolhaOp)));
+      teclado_abrir_com(debQrTitulo(debFolhaOp), d, 199, DEB_ALFA, NULL);
+      teclado_tipo(TECLADO_TIPO_SENHA);
+      if (debFolhaOp == AJ_DEBRID_RD) teclado_comecar_maiusculas();
+    } else
     teclado_abrir_com(debQrTitulo(debFolhaOp), debOpUrlDica(debFolhaOp), 199, DEB_ALFA, NULL);
     return;
   }
@@ -13561,8 +13569,7 @@ static void eventoTela(const SDL_Event *e) {
       // Servidor e usuario voltam para o campo (corrigir uma letra nao pode
       // obrigar a redigitar tudo no D-pad); a senha nao — a modal fica na
       // tela e a tela vira foto.
-      teclado_abrir_com(srv ? "Servidor Xtream" : sen ? "Senha Xtream" : "Usuário Xtream",
-                        srv ? "Endereço e porta, sem http://" : sen ? "Como o provedor mandou" : "Como o provedor mandou",
+      teclado_abrir_com(afXtTitulo(focoOp), afXtDica(focoOp),
                         srv ? 64 : 48,
                         srv ? ST_ALFA_PORTAL : XT_ALFA_CONTA,
                         iptvForm.nova ? (srv?iptvForm.servidor:!sen?iptvForm.usuario:NULL) : srv ? (strcmp(xtream_servidor_curto(), "-") ? xtream_servidor_curto() : NULL)
