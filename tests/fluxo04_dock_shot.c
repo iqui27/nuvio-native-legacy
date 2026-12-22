@@ -701,6 +701,13 @@ static void cenas(int argc, char **argv) {
     agMesFechar(); spainel_fechar(); assentar(60); spainel_abrir(); tira("mov-entra");
     material(0, 1); assentar(20); trocarAba(SP_ABA_SALVOS); tira("mov-red"); material(0, 0);
   }
+  // D8 [motion]: da sugestao a Saude pelo filtro, e o Voltar da busca com o pedido no campo.
+  CENA("mov-d8") {
+    padrao(); saude(2); simples3(0); assentar(60);
+    senseSelecionarChip(SPSENSE_CH_SAUDE); tira("mov-saude");
+    padrao(); c17(SENSE_EST_PENSANDO, NULL); assentar(60);
+    tecla(SDLK_ESCAPE); tira("mov-retorno");
+  }
 }
 
 int main(int argc, char **argv) {
