@@ -309,12 +309,17 @@ static void dvr_fmt_bytes(unsigned long long bytes,char *out,size_t cap){
   else snprintf(out,cap,"%.1f MB",(double)bytes/mb);
   plrui_decimal(out);
 }
+/* «32 GB» e «5,1 GB»: a casa decimal some quando e zero (JyyG9). */
+static void dvr_fmt_gb(double gb,char *out,size_t cap){
+  double d=floor(gb*10.0+.5)/10.0;
+  snprintf(out,cap,d==floor(d)?"%.0f GB":"%.1f GB",d);
+}
 static void dvr_fmt_espaco_par(unsigned long long livre,unsigned long long total,char *out,size_t cap){
   const double gb=1024.0*1024.0*1024.0,mb=1024.0*1024.0;
   char sl[32],st[32];
   if((double)total>=gb){
-    snprintf(sl,sizeof sl,"%.1f GB",(double)livre/gb);
-    snprintf(st,sizeof st,"%.1f GB",(double)total/gb);
+    dvr_fmt_gb((double)livre/gb,sl,sizeof sl);
+    dvr_fmt_gb((double)total/gb,st,sizeof st);
   }else{
     snprintf(sl,sizeof sl,"%.0f MB",(double)livre/mb);
     snprintf(st,sizeof st,"%.0f MB",(double)total/mb);
@@ -683,7 +688,7 @@ static void gv_dvr_sheet(void){
 /* D-04a..d e D-08@DEMJa · Editar canais pelo celular (VM12). Folha 640 em (1232,31):
  * explicacao Body $glass-fg-88 e o bloco eTpej (enviado, QR com aviso, QR sem
  * aviso, QR vencido); com alteracoes pendentes, Revisar alteracoes (DEMJa).
- * Alturas da prancha: enviado 329, QR com aviso 555, QR 515, revisar 291.
+ * Alturas da prancha: enviado 329, QR com aviso 555, QR 515, revisar 290.
  * Troca de bloco: crossfade 160 ms linear + altura 240 ms expo (1-2^(-10u)),
  * topo fixo em y31; no Reduzido, troca no quadro. */
 #define GD_ED_CRUZA_MS 160.0f
@@ -706,7 +711,7 @@ static int gd_ed_tipo(void){
   return gv_ed_modo;
 }
 static float gd_ed_altura(int tipo){
-  return tipo==GV_ED_ENVIADO?329.0f:tipo==GV_ED_QR_AVISO?555.0f:tipo==GV_ED_REVISAR?291.0f:515.0f;
+  return tipo==GV_ED_ENVIADO?329.0f:tipo==GV_ED_QR_AVISO?555.0f:tipo==GV_ED_REVISAR?290.0f:515.0f;
 }
 /* Primeiro caractere UTF-8 do nome, em maiuscula se for ASCII. */
 static void gd_ed_inicial(const char *nome,char *dst,size_t n){
@@ -780,8 +785,12 @@ static void gd_ed_qr(int tipo,float x,float w,float y){
   }
   const char *u=celular_url();
   GfxRect qr={x,y,GD_ED_QR,GD_ED_QR};
-  gd_cor(qr,NV_R_BADGE,NV_C_QR_PAPER,qr_a);
-  if(u&&u[0])celb_qr_desenhar_placa(u,qr.x,qr.y,qr.w,NV_R_BADGE,qr_a);
+  /* Vencido (IWbMr): o papel fica branco e so os modulos esmaecem. */
+  gd_cor(qr,NV_R_BADGE,NV_C_QR_PAPER,1);
+  if(u&&u[0]){
+    celb_qr_desenhar_placa(u,qr.x,qr.y,qr.w,NV_R_BADGE,1);
+    if(qr_a<1.0f)gd_cor(qr,NV_R_BADGE,NV_C_QR_PAPER,1.0f-qr_a);
+  }
   float tx=x+GD_ED_QR+24,tw=w-GD_ED_QR-24;
   const char *end=aviso&&u&&u[0]?gd_ed_endereco():NULL;
   float th=gd_caixa(GD_BODYL)+(end?6+gd_caixa(GD_CAP16):0),ty=y+(GD_ED_QR-th)*.5f;
@@ -831,9 +840,12 @@ static void gd_ed_revisar(float x,float w,float y){
   #undef GD_ED_JUNTA
   int np=edremoto_pendentes();
   snprintf(pend,sizeof pend,i18n("%d alterações pendentes"),np);
-  float lh=txt_bloco(GD_BODY,i18n("Confira as mudanças feitas pelo celular antes de aplicar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y,w,24,1,2);
-  y+=(lh>0?lh:24)+12;
-  gd_linha(0,"aj_list-checks",pend,resumo[0]?resumo:NULL,NULL,x,y,w);
+  float lh=txt_bloco(GD_BODY,i18n("Confira as mudanças feitas pelo celular antes de aplicar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y-2,w,25,1,2);
+  y+=fmaxf(lh,25)+12;
+  /* Linha i2X3z: informativa (sem foco), apoio em $glass-fg-88. */
+  gd_icone("aj_list-checks",x+20,y+20,24,NV_C_GLASS_FG);
+  gd_tx(GD_BODYL,pend,NV_C_GLASS_FG,x+60,y+(resumo[0]?7:18),w-80);
+  if(resumo[0])gd_tx(GD_CAP,resumo,NV_C_GLASS_FG_88,x+60,y+37,w-80);
   y+=64+12+8;
   float bx=x;
   bx+=gd_pilula(2940,"aj_check",i18n("Aplicar alterações"),bx,y,56,0)+12;
