@@ -261,7 +261,7 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
     if (q->campo[0]) {   // S-05: o QR de 136 a esquerda
       celb_qr_desenhar_placa(u, x, y, 136, 14, a);
       pgTx(TXT_VOD_16M, q->q1, x + 158, y + 12, PG_FG, w - 158, 0.66f);
-      gfx_cor((GfxRect){ x + 158, y + 34, 10, 10 }, 0.5f, 242 / 255.0f, 201 / 255.0f, 76 / 255.0f, 1);
+      gfx_cor((GfxRect){ x + 158, y + 34, 10, 10 }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_YELLOW), 1);
       pgTx(TXT_VOD_22M, q->q2, x + 176, y + 39, PG_FG, w - 176, 1);
       bx = x + 158; y += 88;
     } else {             // I-18: o de 200 a direita
@@ -270,7 +270,7 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
       else { ajNeutro(p, 20, 0.08f, AJ_CHIP_SOL, 1); pgIcCor("aj_qr-code", p.x + 100, p.y + 100, 72, PG_FG, 0.4f); }
       pgTx(TXT_VOD_21R, q->q1, x, y + 61, PG_FG, w - 240, 0.88f);
       pgTx(TXT_VOD_28B, q->q2, x, y + 103, PG_FG, w - 240, 1);
-      gfx_cor((GfxRect){ x, y + 136, 10, 10 }, 0.5f, 242 / 255.0f, 201 / 255.0f, 76 / 255.0f, 1);
+      gfx_cor((GfxRect){ x, y + 136, 10, 10 }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_YELLOW), 1);
       pgTx(TXT_VOD_16M, q->q3, x + 20, y + 141, PG_FG, w - 260, 0.88f);
       y += 225;
     }

@@ -103,7 +103,7 @@ static float pgPvEsc(void) {   // com a barra lateral fixa o inspetor encolhe
 static void pgFocoNeutro(GfxRect r, float raio, float a) {
   if (gfx_foco_placa(r, raio / r.h, 1, a)) return;
   if (ajVid()) gfx_cor(r, raio / r.h, 1, 1, 1, (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f * a);
-  else gfx_cor(r, raio / r.h, 0.169f, 0.176f, 0.204f, a);
+  else gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a);
 }
 static float pgSuave(float x) { x = triClamp(x, 0, 1); return x * x * (3 - 2 * x); }
 static float pgProf(void) { return pgP; }
@@ -850,7 +850,7 @@ static void pgRastro(int zona, GfxRect r, float raio, float a) {
   float d = fmaxf(fabsf(pgTr.x - r.x), fabsf(pgTr.y - r.y));
   if (zona != pgTrZona || ajustes_animacoes_reduzidas() || (pgLargT > 0 && pgLargT < 1)) { pgTr = r; pgTrZona = zona; pgTrOn = 0; return; }
   pgTrOn = 1;
-  if (d > 8.0f) gfx_anel(pgTr, raio / fmaxf(1.0f, pgTr.h), 2.0f, 0.953f, 0.949f, 0.937f, 0.38f * a);
+  if (d > 8.0f) gfx_anel(pgTr, raio / fmaxf(1.0f, pgTr.h), 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.38f * a);
 }
 static void pgMenu(float g0) {
   float p = pgProf(), nomes = 1.0f - pgSuave(p / 0.6f), dx = pgDx();
@@ -1029,7 +1029,7 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, in
       else if (c21) xd -= pgTxD(e, l->val, xd, yc, PG_MUDO, mw, a * al) + 20;
       else xd -= pgTxD(e, l->val, xd, yc, PG_FG, mw, a * al * 0.66f) + 20;
       if (l->marca == 1) { pgSenseIc(xd + 4, yc, 18, a); xd -= 22; }
-      else if (l->marca == 2) { gfx_cor((GfxRect){ xd + 3, yc - 4, 8, 8 }, 0.5f, 0.70f, 0.75f, 0.82f, a); xd -= 18; }
+      else if (l->marca == 2) { gfx_cor((GfxRect){ xd + 3, yc - 4, 8, 8 }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_BCC5D3FF), a); xd -= 18; }
     }
   }
   maxW = xd - x;
@@ -1388,7 +1388,7 @@ static void pgRaiz(float g0, float a) {
       GfxRect c = { r.x + (r.w - w) * 0.5f, yy, w, triU(40) };
       gfx_opacidade_grupo = g0 * a;
       gfx_sombra_sob((GfxRect){ r.x - 30, r.y - 18, r.w + 60, r.h + 60 }, 1.0f, 0.0f, 0.5f, 0, 0, 0, 0.5f, r, 14, 1);
-      if (pgRaizPrep <= k || t < 1) gfx_cor(r, 14 / r.h, 0.075f, 0.082f, 0.10f, 1);
+      if (pgRaizPrep <= k || t < 1) gfx_cor(r, 14 / r.h, GFX_TOK_RGB(NV_C_HOME21_C_14161A), 1);
       if (pgRaizPrep > k) { gfx_opacidade_grupo = g0 * a * t; gfx_mini_desenhar(&pgRz[k].mini, r, 14, 1); }
       gfx_opacidade_grupo = g0 * a * (s ? t : 1);
       ajNeutro(c, c.h * 0.5f, 0.12f, AJ_CHIP_SOL, 1);

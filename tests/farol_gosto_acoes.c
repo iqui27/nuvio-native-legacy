@@ -519,12 +519,12 @@ static void testarAjustesEGostoUI(void) {
     int steps = 0;
     while (triSecFoco != AJS_SOBRE && steps++ < AJ_MAX_SECOES) teclaAj(SDLK_DOWN);
     assert(triSecFoco == AJS_SOBRE);
-    teclaAj(SDLK_RETURN);
+    teclaAj(SDLK_RETURN);   // the topic is "Sense" since 22/12/2026 (prancha E2Dt7h)
     assert(triIlha == TRI_LISTA);
     steps = 0;
-    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol")) &&
+    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Sense")) &&
            steps++ < AJ_N_TELA) teclaAj(SDLK_DOWN);
-    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol"));
+    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Sense"));
     teclaAj(SDLK_RETURN);
     assert(triSubmenu >= 0);
     steps = 0;

@@ -663,7 +663,7 @@ static float pvTopoN1(const PvEst *e) { return e->tipo > PV_N21 && e->tipo != PV
 static void pvN1Selo(const char *s) {
   TxtLinha t = txt_linha(TXT_VOD_16M, s, 243, 242, 239, 255);
   float sy = 24 + pvTopoN1(pvE);
-  gfx_cor((GfxRect){ 24, sy, t.w + 24, 32 }, 8.0f / 32, 11 / 255.0f, 12 / 255.0f, 14 / 255.0f, 0.70f);
+  gfx_cor((GfxRect){ 24, sy, t.w + 24, 32 }, 8.0f / 32, GFX_TOK_RGB(NV_C_GLASS_BG), 0.70f);
   txt_desenhar_alpha(t, 36, sy + (32 - t.h) * 0.5f, 0.88f);
 }
 // As seis cores de cartaz do nivel 1 do atlas.
@@ -748,18 +748,18 @@ static void pvN1Guia(void) {
   pvGradCena(PV_N1R, 0, PV_HEX(29, 53, 80, 1), PV_HEX(15, 27, 41, 1));
   for (l = 0; l < 5; l++) {
     float y = 68 + 75.5f * l;
-    if (l == 1) gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 73 / 255.0f, 76 / 255.0f, 82 / 255.0f, 1);
-    else gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, 43 / 255.0f, 46 / 255.0f, 54 / 255.0f, 1);
+    if (l == 1) gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, GFX_TOK_RGB(NV_C_BIBLIO_ROW_SOLID), 1);
+    else gfx_cor((GfxRect){ 40, y, 158, 63 }, 12.0f / 63, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 1);
     gfx_cor((GfxRect){ 54, y + 11, 40, 40 }, 0.25f, 1, 1, 1, 0.10f);
     pvIc("tv-minimal-play", 63, y + 20, 22, 243, 242, 239, 0.88f);
     gfx_cor((GfxRect){ 102, y + 27, 75, 9 }, 0.5f, 1, 1, 1, l == 1 ? 0.60f : 0.50f);
     for (c = 0; c < 3; c++) {
       float x = 210 + 205.5f * c;
-      gfx_cor((GfxRect){ x, y, 194, 63 }, 12.0f / 63, 40 / 255.0f, 42 / 255.0f, 51 / 255.0f, 0.77f);
+      gfx_cor((GfxRect){ x, y, 194, 63 }, 12.0f / 63, GFX_TOK_RGB(NV_C_HOME21_C_292B33), 0.77f);
       gfx_cor((GfxRect){ x + 16, y + 27, c ? 105 : 118, 9 }, 0.5f, 1, 1, 1, 0.50f);
     }
   }
-  gfx_cor((GfxRect){ 315, 54, 3, 394 }, 0, 0.953f, 0.949f, 0.937f, 0.66f);
+  gfx_cor((GfxRect){ 315, 54, 3, 394 }, 0, GFX_TOK_RGB(NV_C_GLASS_FG), 0.66f);
 }
 static void pvN1Fileiras(int fotos) {
   static const float W[6] = { 63, 82, 31, 100, 44, 60 };
@@ -770,7 +770,7 @@ static void pvN1Fileiras(int fotos) {
   float th = fotos ? 105 : 79, y1 = fotos ? 117 : 176, y2 = fotos ? 290 : 290;
   if (fotos) {
     pvImg("andor-hero", PV_N1R, 0, 1);
-    gfx_cor(PV_N1R, 0, 9 / 255.0f, 13 / 255.0f, 25 / 255.0f, 0.85f);
+    gfx_cor(PV_N1R, 0, GFX_TOK_RGB(NV_C_HOME21_C_080D19), 0.85f);
   } else pvGradCena(PV_N1R, 0, PV_HEX(58, 36, 64, 1), PV_HEX(21, 16, 25, 1));
   pvT3(TXT_VOD_16M, i18n("Continuar assistindo"), 243, 242, 239, 32, fotos ? 82 : 150, 600, 0.88f);
   pvT3(TXT_VOD_16M, i18n("Em alta"), 243, 242, 239, 32, fotos ? 254 : 264, 600, 0.88f);
@@ -814,7 +814,7 @@ static void pvN1Notas(void) {
   int i;
   pvVert(PV_N1R, PV_HEX(132, 112, 172, 1), PV_HEX(20, 18, 28, 1));
   gfx_degrade(PV_N1R, 0, 1, 3, (const float[3]){ 0, 0.42f, 0.75f }, (const unsigned[3]){ PV_HEX(14, 13, 20, 0.97f), PV_HEX(14, 13, 20, 0.72f), PV_HEX(14, 13, 20, 0) });
-  gfx_cor((GfxRect){ 45, 78, 276, 39 }, 0.25f, 0.95f, 0.94f, 0.95f, 1);
+  gfx_cor((GfxRect){ 45, 78, 276, 39 }, 0.25f, GFX_TOK_RGB(NV_C_HOME21_C_F2F2F0), 1);
   gfx_cor((GfxRect){ 45, 141, 197, 9 }, 0.5f, 1, 1, 1, 0.55f);
   gfx_cor((GfxRect){ 38, 162, 309, 39 }, 0.28f, 1, 1, 1, 0.20f);
   for (i = 0; i < 4; i++) {
@@ -861,10 +861,10 @@ static void pvN1Material(int solido) {
   float br = solido ? 0.12f : 0.18f;
   gfx_degrade(r, 0, 0, 3, P, (const unsigned[3]){ PV_HEX(48, 34, 68, 1), PV_HEX(24, 18, 32, 1), PV_HEX(11, 12, 14, 1) });
   gfx_degrade_radial(r, 0.80f, 0.12f, 0.62f, 0.95f, 3, P, (const unsigned[3]){ PV_HEX(100, 48, 108, 0.96f), PV_HEX(78, 38, 86, 0.55f), PV_HEX(60, 30, 70, 0) });
-  if (solido) gfx_cor(p, 24.0f / 220, 21 / 255.0f, 22 / 255.0f, 26 / 255.0f, 1);
-  else { gfx_cor(p, 24.0f / 220, 21 / 255.0f, 22 / 255.0f, 26 / 255.0f, 0.46f); gfx_anel(p, 24.0f / 220, 1, 1, 1, 1, 0.14f); }
+  if (solido) gfx_cor(p, 24.0f / 220, GFX_TOK_RGB(NV_C_GLASS_SOLID), 1);
+  else { gfx_cor(p, 24.0f / 220, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.46f); gfx_anel(p, 24.0f / 220, 1, 1, 1, 1, 0.14f); }
   pvT3(TXT_VOD_22M, pvE->val, 243, 242, 239, 64, 62, 330, 1);
-  if (solido) gfx_cor((GfxRect){ 64, 103, 300, 44 }, 10.0f / 44, 43 / 255.0f, 45 / 255.0f, 52 / 255.0f, 1);
+  if (solido) gfx_cor((GfxRect){ 64, 103, 300, 44 }, 10.0f / 44, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 1);
   else gfx_cor((GfxRect){ 64, 103, 300, 44 }, 10.0f / 44, 1, 1, 1, 0.14f);
   gfx_cor((GfxRect){ 64, 159, 240, 12 }, 0.5f, 1, 1, 1, br);
   gfx_cor((GfxRect){ 64, 183, 270, 12 }, 0.5f, 1, 1, 1, br);
@@ -1003,7 +1003,7 @@ static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, fl
     pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], 0.52f * a);
     if (f > 0.01f && k > 0) { r.w *= fminf(1, f); pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], a * k); }
   }
-  if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (c->onda + c->oy) * s, 738 * s, 48 * s }, 0, 19 / 255.0f, 25 / 255.0f, 39 / 255.0f, a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
+  if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (c->onda + c->oy) * s, 738 * s, 48 * s }, 0, GFX_TOK_RGB(NV_C_HOME21_C_121926FF), a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
   if (c->zoom) {
     float t = fase * 7, z = (red ? 1 : 0.78f + 0.22f * pvSuave(1, 1.55f, t) * (1 - pvSuave(6.1f, 6.75f, t))) * s;
     pvImg("blade-runner-2049-poster", (GfxRect){ x + 412 * s - 68 * z, y + (235 + c->oy) * s - 130 * z, 136 * z, 260 * z }, 14 * z, a);
