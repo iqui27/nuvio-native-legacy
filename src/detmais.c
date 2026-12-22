@@ -69,7 +69,11 @@ void detmais_shot_mola(float p) { shotMola = p; }
 void detmais_abrir(const int disp[DMAIS_N]) {
   int i;
   n = 0;
-  for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
+  // Os servidores moram no fim da lista de acoes (a ordem do miolo e a da
+  // prancha), mas aparecem junto de Fontes.
+  if (disp && disp[DMAIS_FONTES]) linhas[n++] = DMAIS_FONTES;
+  for (i = DMAIS_PLEX; i <= DMAIS_EMBY; i++) if (disp && disp[i]) linhas[n++] = i;
+  for (i = DMAIS_FONTES + 1; i < DMAIS_PLEX; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
   aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
   cbT = 0.0f; cbFocoY = -1.0f;

@@ -26,12 +26,13 @@
 // acoes Sense/Farol preservadas depois de "Mais assim": a prancha manda a
 // ordem do miolo; as recomendacoes integradas continuam disponiveis sem
 // remover o contrato novo do hero.
-enum { DMAIS_FONTES = 0, DMAIS_PLEX, DMAIS_JELLYFIN, DMAIS_EMBY, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
+enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
        DMAIS_VISTO, DMAIS_VISTO_SAI, DMAIS_SINOPSE, DMAIS_EXPLORAR, DMAIS_RECOMENDAR,
        DMAIS_ARTE, DMAIS_ESTILO,
        DMAIS_COMPARAR, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
        DMAIS_TRAILER, DMAIS_NOTA, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA,
        DMAIS_RESENHA_CELULAR,
+       DMAIS_PLEX, DMAIS_JELLYFIN, DMAIS_EMBY,   // aparecem logo depois de Fontes (detmais_abrir)
        DMAIS_N };
 
 // Abre com as acoes que existem neste titulo (`disp[i]` != 0), foco na
