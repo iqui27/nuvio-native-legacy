@@ -555,6 +555,15 @@ static void captura_guia(SDL_Window *w, const char *dir, const char *nome, int n
   }
 }
 
+/* Um quadro so, com dt de 50 ms (o teto do guia): quem chama recua o relogio da
+ * transicao em 50 ms para cair exatamente na pose da prancha T1/T6/T8. */
+static void captura_pose(SDL_Window *w, const char *dir, const char *nome) {
+  SDL_Delay(70);
+  quadro_guia();
+  salvar(dir, nome);
+  SDL_GL_SwapWindow(w);
+}
+
 static void pintar_fundo_cheio(const char *imgPath) {
   GLuint t = tex_obter(imgPath);
   if (t) gfx_rect((GfxRect){0, 0, 1920, 1080}, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 1);
@@ -562,12 +571,17 @@ static void pintar_fundo_cheio(const char *imgPath) {
 
 static int quer(const char *code) {
   const char *s = getenv("NUVIO_SHOT_SO");
-  return !s || !*s || !strcmp(s, code);
+  size_t n = strlen(code);
+  if (!s || !*s) return 1;
+  /* Um codigo ou varios separados por espaco. */
+  for (const char *p = strstr(s, code); p; p = strstr(p + 1, code))
+    if ((p == s || p[-1] == ' ') && (!p[n] || p[n] == ' ')) return 1;
+  return 0;
 }
 
 /* --- Fixtures Guia & Canais ----------------------------------------------- */
 typedef struct { const char *id, *nome; int cat, fav, num; const char *p[3]; } FxCh;
-static const FxCh FX_CH[] = {
+static FxCh FX_CH[] = {
   {"c101", "HBO HD 4K",     0, 1, 101, {"The Last of Us", "Dune: Prophecy", "The Batman"}},
   {"c102", "Sky Sports HD", 1, 1, 102, {"Everton × Sevilla FC", "Pós-jogo ao vivo", "F1 Paddock live"}},
   {"c103", "BBC One HD",    2, 1, 103, {"Severance", "BBC News at Ten", "The Graham Norton Show"}},
@@ -629,6 +643,7 @@ static void semear_guia(int com_epg, int tres_fontes) {
       snprintf(fx_nomes[i], sizeof fx_nomes[i], "Canal %d HD", 101 + i);
       c->cat = c2; c->numero = 101 + i;
     }
+    if (i == 10) snprintf(fx_nomes[i], sizeof fx_nomes[i], "ESPN");
     c->id = fx_ids[i];
     c->nome = fx_nomes[i];
     c->base = "";
@@ -728,8 +743,13 @@ static void semear_dvr(int com_itens) {
   }
 }
 
+static void gv_event_mv_baixo(int n) {
+  while (n-- > 0) if (!mv_event_arrow(SDLK_DOWN)) focus = 900 + (npicks > 1);
+}
 static void semear_multiview(int ntelas) {
-  static const int ch_idx[4] = {0, 1, 3, 5};
+  /* Canais e numeros das pranchas M-01..M-06. */
+  static const char *const ch_id[4] = {"c101", "c102", "c111", "c106"};
+  static const char *const ch_nome[4] = {"HBO HD", "Sky Sports", "ESPN", "SporTV"};
   const char *pg = ntelas == 2 ? "multiview-2" : ntelas == 3 ? "multiview-3" : "multiview-4";
   g5ui_open(pg);
   mode = mv_count = ntelas;
@@ -741,11 +761,10 @@ static void semear_multiview(int ntelas) {
   memset(mv_glide, 0, sizeof mv_glide);
   mv_box_mode = 0;
   for (int i = 0; i < ntelas && i < 4; i++) {
-    const FxCh *f = &FX_CH[ch_idx[i]];
     mv_items[i].kind = G5_LIVE;
     mv_items[i].age = -1;
-    snprintf(mv_items[i].id, sizeof mv_items[i].id, "%s", f->id);
-    snprintf(mv_items[i].name, sizeof mv_items[i].name, "%s", f->nome);
+    snprintf(mv_items[i].id, sizeof mv_items[i].id, "%s", ch_id[i]);
+    snprintf(mv_items[i].name, sizeof mv_items[i].name, "%s", ch_nome[i]);
     snprintf(mv_items[i].poster, sizeof mv_items[i].poster, "%s", art_mv_bg[i]);
     snprintf(mv_items[i].source, sizeof mv_items[i].source, "fixture");
     snprintf(mv_fonte[i], sizeof mv_fonte[i], "fixture0");
@@ -791,82 +810,123 @@ static EspEvento make_match(const char *id, const char *mod, const char *ligaId,
   return e;
 }
 
+/* Dados das pranchas E-01..E-07 e C-01..C-08: sexta, 8 de novembro. O relogio
+ * das cenas de Esportes e 15:33 e o do Match Center 21:33. */
+#define FXA "../componentes2.lib-assets-2/"
+#define FXB "../images/f05/logos/"
+static int fx_hora_esportes = 15;
+static time_t fx_hoje(int h, int m, int dias) {
+  struct tm t = {.tm_year = 124, .tm_mon = 10, .tm_mday = 8 + dias, .tm_hour = h, .tm_min = m};
+  return timegm(&t);
+}
+static void fx_liga(int i, int mod, const char *id, const char *nome, const char *logo) {
+  catalogo[i].modalidade = mod;
+  snprintf(catalogo[i].liga.id, sizeof catalogo[i].liga.id, "%s", id);
+  snprintf(catalogo[i].liga.nome, sizeof catalogo[i].liga.nome, "%s", nome);
+  snprintf(catalogo[i].liga.logo, sizeof catalogo[i].liga.logo, "%s", logo);
+}
+static int fx_tenis(void) {
+  for (int i = 0; i < esportes_modalidades_n(); i++) if (!strcmp(esportes_modalidade(i)->id, "tennis")) return i;
+  return 0;
+}
+static int fx_pl; /* E-07: rodada da Premier League */
+static int fx_so_um_fa; /* E-01: a agenda da prancha traz um jogo por liga */
+static void fx_emissoras(EspEvento *e, const char *a, const char *b, const char *c) {
+  const char *v[3] = {a, b, c};
+  e->nEmissoras = 0;
+  for (int i = 0; i < 3; i++)
+    if (v[i]) snprintf(e->emissoras[e->nEmissoras++], sizeof e->emissoras[0], "%s", v[i]);
+}
+
 static void semear_esportes(void) {
+  shot_agora = fx_hoje(fx_hora_esportes, 33, 0);
+  semear_guia(0, 0);
+  {
+    static char bbc[] = FXA "icons8-bbc-cropped.png", sky[] = FXA "sky-sports-mark.png", tnt[] = FXA "tnt-sports-mark.png";
+    snprintf(fx_nomes[1], sizeof fx_nomes[1], "Sky Sports");
+    snprintf(fx_nomes[3], sizeof fx_nomes[3], "TNT Sports");
+    canais[1].logo = sky; canais[2].logo = bbc; canais[3].logo = tnt;
+  }
   esportes_abrir_sessao();
   gs_started = 1;
   gs_start();
 
   free(catalogo);
-  catalogo = calloc(4, sizeof *catalogo);
-  nCatalogo = 4;
+  catalogo = calloc(12, sizeof *catalogo);
+  nCatalogo = 12;
   catalogoIdioma = ajustes_idioma();
   catalogoFeitos = 0xffff;
-
-  catalogo[0].modalidade = 0;
-  snprintf(catalogo[0].liga.id, sizeof catalogo[0].liga.id, "eng.fa");
-  snprintf(catalogo[0].liga.nome, sizeof catalogo[0].liga.nome, "FA Cup");
-  snprintf(catalogo[0].liga.logo, sizeof catalogo[0].liga.logo, "%s", art_team[5]);
-
-  catalogo[1].modalidade = 0;
-  snprintf(catalogo[1].liga.id, sizeof catalogo[1].liga.id, "eng.1");
-  snprintf(catalogo[1].liga.nome, sizeof catalogo[1].liga.nome, "Premier League");
-  snprintf(catalogo[1].liga.logo, sizeof catalogo[1].liga.logo, "%s", art_team[2]);
-
-  catalogo[2].modalidade = 2;
-  snprintf(catalogo[2].liga.id, sizeof catalogo[2].liga.id, "nba");
-  snprintf(catalogo[2].liga.nome, sizeof catalogo[2].liga.nome, "NBA");
-  snprintf(catalogo[2].liga.logo, sizeof catalogo[2].liga.logo, "%s", art_team[3]);
-
-  catalogo[3].modalidade = 7;
-  snprintf(catalogo[3].liga.id, sizeof catalogo[3].liga.id, "f1");
-  snprintf(catalogo[3].liga.nome, sizeof catalogo[3].liga.nome, "Formula 1");
-  snprintf(catalogo[3].liga.logo, sizeof catalogo[3].liga.logo, "%s", art_team[4]);
+  fx_liga(0, 0, "eng.fa", "FA Cup", FXA "fa-cup.jpg");
+  fx_liga(1, 0, "eng.1", "Premier League", FXB "premier-league-logo.png");
+  fx_liga(2, 0, "esp.1", "LALIGA", "");
+  fx_liga(3, 0, "uefa.europa", fx_hora_esportes == 15 ? "UEFA Europa League" : "Europa League", FXB "uefa-europa-league-logo-2024-version.png");
+  fx_liga(4, 2, "nba", "NBA", "");
+  fx_liga(5, 7, "f1", "Formula 1", "");
+  fx_liga(6, 2, "wnba", "WNBA", "");
+  fx_liga(7, 2, "euroliga", "Euroliga", "");
+  fx_liga(8, 7, "wec", "WEC", "");
+  fx_liga(9, fx_tenis(), "atp", "ATP", "");
+  fx_liga(10, fx_tenis(), "wta", "WTA", "");
+  fx_liga(11, fx_tenis(), "slam", "Grand Slams", "");
 
   time_t now = shot_agora;
+  const char *eve = FXA "everton.png", *sev = FXA "sevilla.png", *bri = FXA "bristol-rovers.png", *cam = FXA "cambridge-united.png";
+  int cup = fx_hora_esportes == 15 ? 0 : 1; /* no C-06 o jogo e amanha: o relogio ja passou das 16:30 */
+  EspEvento ev[24];
+  int n = 0;
+  ev[n++] = make_match("ev-live", "soccer", "uefa.europa", catalogo[3].liga.nome, "Everton", "Sevilla FC", "1", "0", eve, sev, 1, now - 4200, "TNT Sports");
+  ev[n++] = make_match("ev-next", "soccer", "eng.fa", "FA Cup", "Bristol Rovers", "Cambridge United", "", "", bri, cam, 0, fx_hoje(16, 30, cup), "BBC One HD");
+  ev[n++] = make_match("ev-done", "soccer", "uefa.europa", catalogo[3].liga.nome, "Everton", "Sevilla FC", "2", "1", eve, sev, 2, now - 9000, "TNT Sports");
+  ev[n++] = make_match("ev-pl1", "soccer", "eng.1", "Premier League", "Liverpool", "Chelsea", "", "", FXB "liverpool-fc.png", FXB "chelsea-fc.png", 0, fx_hoje(9, 30, 1), "Sky Sports");
+  ev[n++] = make_match("ev-ll", "soccer", "esp.1", "LALIGA", "Betis", "Osasuna", "", "", "", "", 0, fx_hoje(21, 0, cup), "");
+  ev[n++] = make_match("ev-nba", "basketball", "nba", "NBA", "Lakers", "Warriors", "", "", "", "", 0, fx_hoje(19, 0, cup), "ESPN");
+  ev[n++] = make_match("ev-fa2", "soccer", "eng.fa", "FA Cup", "Oxford City", "Leicester City", "", "", FXA "oxford-city.png", FXA "leicester-city.png", 0, fx_hoje(16, 45, cup), "ITV1 HD");
+  ev[n++] = make_match("ev-fa3", "soccer", "eng.fa", "FA Cup", "Coventry City", "Everton", "2", "1", FXA "coventry-city.png", eve, 2, fx_hoje(12, 30, 0), "BBC One HD");
+  ev[n++] = make_match("ev-fa4", "soccer", "eng.fa", "FA Cup", "Oxford United", "Leicester Sub-21", "", "", FXB "oxford-united-fc-logo.png", FXB "leicester-city-crest.png", 0, fx_hoje(15, 0, 1), "BBC One HD");
+  ev[4].nEmissoras = 0;
+  int pl = n;
+  if (fx_pl) {
+    ev[3] = make_match("ev-pl1", "soccer", "eng.1", "Premier League", "Liverpool", "Chelsea", "1", "0", FXB "liverpool-fc.png", FXB "chelsea-fc.png", 1, now - 4100, "Sky Sports");
+    snprintf(ev[3].detalhe, sizeof ev[3].detalhe, "67'");
+    ev[n++] = make_match("ev-pl2", "soccer", "eng.1", "Premier League", "Everton", "Leicester City", "", "", eve, FXB "leicester-city-crest.png", 0, fx_hoje(19, 0, 0), "Sky Sports");
+    ev[n++] = make_match("ev-pl3", "soccer", "eng.1", "Premier League", "Manchester City", "Nottingham Forest", "", "", FXB "manchester-city-fc-badge.png", FXB "nottingham-forest-f-c-logo.png", 0, fx_hoje(16, 30, 1), "TNT Sports");
+    ev[n++] = make_match("ev-pl4", "soccer", "eng.1", "Premier League", "Arsenal", "Tottenham", "", "", FXB "arsenal-fc.png", FXB "tottenham-hotspur.png", 0, fx_hoje(13, 0, 2), "Sky Sports");
+  }
+  fx_emissoras(&ev[0], "TNT Sports", "BBC One HD", "Sky Sports");
+  fx_emissoras(&ev[1], "BBC One HD", "Sky Sports", "TNT Sports");
+  snprintf(ev[2].detalhe, sizeof ev[2].detalhe, "90+4'");
+  snprintf(ev[1].local, sizeof ev[1].local, "Memorial Stadium");
+  snprintf(ev[1].cidade, sizeof ev[1].cidade, "Bristol");
+  for (int i = 0; i < 5; i++) { /* forma: V V E D V / D V V E V */
+    static const char *const P[5][4] = {{"2","0","0","1"}, {"1","0","2","0"}, {"1","1","3","1"}, {"0","1","1","1"}, {"3","1","1","0"}};
+    char id[16];
+    snprintf(id, sizeof id, "f-b%d", i);
+    ev[n++] = make_match(id, "soccer", "eng.fa", "FA Cup", "Bristol Rovers", "Rival", P[i][0], P[i][1], bri, "", 2, fx_hoje(12, 0, -40 + 7 * i), "");
+    snprintf(id, sizeof id, "f-c%d", i);
+    ev[n++] = make_match(id, "soccer", "eng.fa", "FA Cup", "Cambridge United", "Rival", P[i][2], P[i][3], cam, "", 2, fx_hoje(12, 0, -39 + 7 * i), "");
+  }
   free(eventos);
-  eventos = calloc(6, sizeof *eventos);
-  nEventos = 6;
+  eventos = calloc((size_t)n, sizeof *eventos);
+  memcpy(eventos, ev, (size_t)n * sizeof *eventos);
+  nEventos = n;
   eventosModalidade = 0;
   eventosIdioma = ajustes_idioma();
   snprintf(eventosLiga, sizeof eventosLiga, "eng.fa");
-
-  eventos[0] = make_match("ev-live", "soccer", "eng.fa", "FA Cup",
-                          "Everton", "Sevilla FC", "1", "0", art_team[0], art_team[1],
-                          1, now - 2400, "TNT Sports HD");
-  time_t kickoff=now-now%86400+16*3600+1800;
-  if(kickoff<=now)kickoff+=86400;
-  eventos[1] = make_match("ev-next", "soccer", "eng.fa", "FA Cup",
-                          "Bristol Rovers", "Cambridge United", "", "",
-                          "../componentes2.lib-assets-2/bristol-rovers.png", "../componentes2.lib-assets-2/NOqCR.png",
-                          0, kickoff, "BBC One HD");
-  eventos[2] = make_match("ev-done", "soccer", "eng.fa", "FA Cup",
-                          "Everton", "Sevilla FC", "2", "1", art_team[0], art_team[1],
-                          2, now - 9000, "TNT Sports HD");
-  eventos[3] = make_match("ev-pl1", "soccer", "eng.1", "Premier League",
-                          "Liverpool", "Chelsea", "1", "0", art_team[2], art_team[3],
-                          1, now - 1800, "Sky Sports HD");
-  eventos[4] = make_match("ev-pl2", "soccer", "eng.1", "Premier League",
-                          "Arsenal", "Sevilla FC", "", "", art_team[4], art_team[1],
-                          0, now + 7200, "Sky Sports HD");
-  eventos[5] = make_match("ev-nba", "basketball", "nba", "NBA",
-                          "Lakers", "Warriors", "", "", art_team[5], art_team[0],
-                          0, now + 5400, "TNT Sports HD");
 
   for (int i = 0; i < 8; i++) {
     free(rowCache[i].eventos);
     rowCache[i] = (EspRowCache){.linha = -1};
   }
-  rowCache[0] = (EspRowCache){.linha = 0, .n = 3, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(3, sizeof *eventos)};
-  memcpy(rowCache[0].eventos, &eventos[0], 3 * sizeof *eventos);
-  rowCache[1] = (EspRowCache){.linha = 1, .n = 2, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(2, sizeof *eventos)};
-  memcpy(rowCache[1].eventos, &eventos[3], 2 * sizeof *eventos);
-  rowCache[2] = (EspRowCache){.linha = 2, .n = 1, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(1, sizeof *eventos)};
-  memcpy(rowCache[2].eventos, &eventos[5], 1 * sizeof *eventos);
+  const int LINHAS[5][4] = {{1, 6, 8, 7}, {3, fx_pl ? pl : -1, pl + 1, pl + 2}, {4, -1, -1, -1}, {0, -1, -1, -1}, {5, -1, -1, -1}};
+  for (int l = 0; l < 5; l++) {
+    rowCache[l] = (EspRowCache){.linha = l, .n = 0, .estado = 1, .dia = 8, .uso = 1, .desde = now, .eventos = calloc(4, sizeof *eventos)};
+    for (int j = 0; j < (fx_so_um_fa ? 1 : 4) && LINHAS[l][j] >= 0; j++) rowCache[l].eventos[rowCache[l].n++] = ev[LINHAS[l][j]];
+  }
 
   nClassif = 4;
   classifEstado = 1;
   classifModalidade = 0;
-  snprintf(classifLiga, sizeof classifLiga, "eng.fa");
+  snprintf(classifLiga, sizeof classifLiga, "uefa.europa");
   classifIdioma = ajustes_idioma();
   classifDesde = now;
   memset(classif, 0, sizeof classif);
@@ -877,7 +937,7 @@ static void semear_esportes(void) {
 
   nStats = 5;
   statsModalidade = 0;
-  snprintf(statsLiga, sizeof statsLiga, "eng.fa");
+  snprintf(statsLiga, sizeof statsLiga, "uefa.europa");
   snprintf(statsEventoId, sizeof statsEventoId, "ev-live");
   statsIdioma = ajustes_idioma();
   statsDesde = now;
@@ -1108,12 +1168,14 @@ int main(int argc, char **argv) {
   const char *dadosDir = getenv("NUVIO_DADOS");
   assert(dadosDir && dadosDir[0]);
   dados_iniciar(dadosDir);
+  ajustes_acento_entrada(AJ_ACENTO_ENTRADA_PADRAO); /* $accent das pranchas */
   dados_gravar("ajustes.txt",
-               "idioma 0\nidiomaAutoLocal 0\nselected_theme 2\n"
+               "idioma 0\nidiomaAutoLocal 0\nselected_theme 24\n"
                "escalaTextoLocal 2\nescalaTextoVersaoLocal 1\nguiaDiasLocal 1\n");
   ajustes_dir(dadosDir);
   gfx_escala_txt_definir(ajustes_escala_texto());
-  ajustes_definir_vidro(1);
+  ajustes_definir_vidro(!getenv("NUVIO_SHOT_SOLIDO"));
+  printf("[f05-shot] material: %s\n", ajustes_vidro() ? "vidro" : "solido");
   ajustes_definir_guia_previa_sem_som(1);
   assert(ajustes_idioma() == 0);
 
@@ -1303,7 +1365,8 @@ int main(int argc, char **argv) {
   }
 
   /* A prancha usa 21h33 no Guia e no Match Center e 15h33 em Esportes. */
-  shot_agora -= 6 * 3600;
+  time_t fx_antes_e04 = shot_agora;
+  shot_agora = fx_hoje(15, 33, 0);
   if (quer("E-04")) {
     Uint32 t0 = SDL_GetTicks();
     glem_abrir_sessao();
@@ -1326,8 +1389,43 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 3. MULTIVIEW, DVR & COMPANION (M-01..03, M-06, D-01, D-01-confirm, D-02, D-04a, D-04c)
    * ========================================================================= */
-  shot_agora += 6 * 3600;
+  shot_agora = fx_hoje(21, 33, 0);
+  if (quer("M-01") || quer("M-02") || quer("M-03") || quer("M-04") || quer("M-05") || quer("M-06") || quer("T8")) {
+    FX_CH[1].p[0] = "Futebol de sexta"; FX_CH[1].p[1] = "Análise pós-jogo";
+    semear_guia(1, 0);
+  }
   if (quer("M-01")) { semear_multiview(2); captura_guia(w, dir, "M-01", 35); }
+  if (quer("T8")) {
+    semear_multiview(2);
+    for (int f = 0; f < 35; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    tex_obter(art_mv_bg[2]);
+    for (int f = 0; f < 20; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    captura_pose(w, dir, "T8-000");
+    {
+      G5Item espn = mv_items[0];
+      mv_boxes_step(SDL_GetTicks());   /* como o OK na pilula: congela a pose antes de trocar */
+      snprintf(espn.id, sizeof espn.id, "c111");
+      snprintf(espn.name, sizeof espn.name, "ESPN");
+      snprintf(espn.poster, sizeof espn.poster, "%s", art_mv_bg[2]);
+      mv_items[2] = espn;
+      snprintf(mv_fonte[2], sizeof mv_fonte[2], "fixture0");
+      mv_disp[2] = mvctl.slot[2].estado = G5_MV_TOCANDO;
+      mode = mv_count = 3;
+      snprintf(screen, sizeof screen, "multiview-3");
+      nav = -1;
+      focus = 801;
+      mv_born[2] = SDL_GetTicks();
+      mv_boxes_step(mv_box_ms);        /* t = 0, com origem nas caixas visiveis */
+      quadro_guia();
+      for (int i = 0; i < 3; i++) mv_box[i].x.t_ms = mv_box[i].y.t_ms = mv_box[i].w.t_ms = mv_box[i].h.t_ms = 0.0;
+      SDL_Delay(60);
+      mv_box_ms = SDL_GetTicks() - 60;
+      mv_born[2] = SDL_GetTicks() - 60;
+      quadro_guia();
+      salvar(dir, "T8-060");
+      captura_guia(w, dir, "T8-320", 40);
+    }
+  }
   if (quer("M-02")) {
     /* M-02 (AiYeE): foco no quadro B (1) enquanto audio segue no quadro A (0) (P2-04). */
     semear_multiview(3);
@@ -1364,15 +1462,31 @@ int main(int argc, char **argv) {
     assert(focus == 3 && !mv_items[3].id[0]);
   }
   if (quer("M-06")) {
+    shot_extras = 0;
     semear_multiview(2);
+    mv_disp[1] = mvctl.slot[1].estado = G5_MV_SEM_DECODER;
     mv_target = 1;
+    memset(mv_alts, 0, sizeof mv_alts); mv_nalt = 1;
+    snprintf(mv_alts[0].it.name, sizeof mv_alts[0].it.name, "Sky Sports HD");
+    snprintf(mv_alts[0].fonte_nome, sizeof mv_alts[0].fonte_nome, "Xtream");
     go("multiview-slot");
     focus = 852; /* Tornar principal */
     mv_slot_ilha_ativo = 0;
+    gd_ilha_forma_a = 0; /* resto do recolhimento de Opcoes: a Ilha do quadro nao pode herdar */
     captura_guia(w, dir, "M-06", 45);
+    /* Folhas do Multiview sem prancha propria, na mesma Ilha. */
+    shot_extras = 3;
+    snprintf(mv_alts[1].fonte_nome, sizeof mv_alts[1].fonte_nome, "Lista M3U"); mv_alts[1].cap = 1; mv_alts[1].disabled = 1; mv_nalt = 2;
+    go("multiview-fonte"); focus = 860; captura_guia(w, dir, "MV-fonte", 45);
+    go("multiview-slot"); focus = 850; g5ui_open("multiview-escolher"); mv_target = 1;
+    for (int k = 0; k < 6; k++) { quadro_guia(); SDL_GL_SwapWindow(w); }
+    gv_event_mv_baixo(3); captura_guia(w, dir, "MV-escolher", 45);
+    go("multiview-2"); go("multiview-limite"); focus = 810; captura_guia(w, dir, "MV-limite", 45);
+    shot_extras = 3; mv_nalt = 0;
     go("multiview-2");
   }
 
+  shot_agora = fx_antes_e04;
   if (quer("D-01")) {
     semear_dvr(1);
     dvr_conf_reset();
@@ -1453,12 +1567,62 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 4. ESPORTES & MATCH CENTER (E-01, E-02, E-03, E-05, C-01, C-03, C-06, C-08)
    * ========================================================================= */
-  shot_agora -= 6 * 3600;
+  time_t fx_agora_antes = shot_agora;
+  fx_hora_esportes = 15;
   if (quer("E-01")) {
+    fx_so_um_fa = 1;
     semear_esportes();
+    fx_so_um_fa = 0;
     g5ui_open("esportes-ligas");
     focus = 2060;
     captura_guia(w, dir, "E-01", 40);
+  }
+  if (quer("EL")) {
+    /* Paginas de lista de Esportes (LT-08), sem prancha propria. */
+    static const struct { const char *tela, *nome; int foco; } EL[] = {
+      {"esportes-hoje", "EL-hoje", 2201}, {"esportes-favoritos", "EL-times", 2200}, {"esportes-modalidades", "EL-modalidades", 2400},
+      {"esportes-catalogo", "EL-ligas", 2503}, {"esportes-visibilidade", "EL-visiveis", 2500}, {"esportes-noticias", "EL-noticias", 2600},
+      {"esportes-canais", "EL-canais", 2700}};
+    semear_esportes();
+    static const char *const nt[] = {"Everton chega às oitavas com time completo", "Calendário das copas nacionais é publicado", "Sevilla anuncia reforço para a segunda fase"};
+    nNoticias = 3; noticiasEstado = 1;
+    for (int i = 0; i < 3; i++) {
+      memset(&noticias[i], 0, sizeof noticias[i]);
+      snprintf(noticias[i].titulo, sizeof noticias[i].titulo, "%s", nt[i]);
+      snprintf(noticias[i].resumo, sizeof noticias[i].resumo, "%s", "Texto de exemplo do resumo da notícia, com duas linhas para medir a quebra e a leitura à distância na TV.");
+    }
+    for (unsigned i = 0; i < sizeof EL / sizeof *EL; i++) {
+      g5ui_open("esportes-ligas");
+      gs_open(EL[i].tela);
+      quadro_guia();
+      focus = EL[i].foco;
+      captura_guia(w, dir, EL[i].nome, 30);
+      if (EL[i].foco == 2600) { gv_event(SDLK_RETURN, 0); captura_guia(w, dir, "EL-artigo", 30); gs_back(); }
+      gs_back();
+    }
+    g5ui_open("esportes-ligas"); gs_open("esportes-hoje"); snprintf(query, sizeof query, "zzz"); gs_revision = ~0u;
+    quadro_guia(); captura_guia(w, dir, "EL-vazio", 30); query[0] = 0; gs_revision = ~0u; gs_back();
+  }
+  if (quer("FP")) {
+    /* Fontes, assistente, celular e parental (LT-05/LT-06), sem prancha atual. */
+    static const struct { const char *tela, *nome; int foco; } FP[] = {
+      {"fontes-gerenciar", "FP-fontes", 100}, {"setup-tipo", "FP-tipo", 0}, {"setup-credenciais", "FP-credenciais", 0},
+      {"setup-categorias", "FP-categorias", 0}, {"setup-pronto", "FP-pronto", 0}, {"parental-ajustes", "FP-parental", 0},
+      {"parental-lista", "FP-parental-lista", 0}, {"parental-canal-bloqueado", "FP-bloqueado", 0},
+      {"parental-desbloqueio", "FP-desbloqueio", 10}, {"parental-perfil-infantil", "FP-infantil", 0}};
+    for (unsigned i = 0; i < sizeof FP / sizeof *FP; i++) {
+      base_guia("grade");
+      /* parental-ajustes pede o PIN no caminho normal: aqui a tela e posta direto. */
+      snprintf(screen, sizeof screen, "%s", FP[i].tela);
+      quadro_guia();
+      focus = FP[i].foco; nav = -1;
+      captura_guia(w, dir, FP[i].nome, 40);
+      if (!i) { focus = 202; captura_guia(w, dir, "FP-fontes-grade", 30); nav = 2; captura_guia(w, dir, "FP-fontes-abas", 30); nav = -1; }
+    }
+    base_guia("grade");
+    snprintf(screen, sizeof screen, "%s", "setup-tipo"); quadro_guia();
+    phone(); captura_guia(w, dir, "FP-celular", 40);
+    phone_stage = 0; celular_fechar(); screen[0] = 0; base_guia("grade");
   }
   if (quer("E-08")) {
     plrilha_esconder();
@@ -1472,7 +1636,7 @@ int main(int argc, char **argv) {
       SDL_GL_SwapWindow(w); SDL_Delay(8);
     }
   }
-  if (quer("E-05") || quer("E-06") || quer("E-02")) {
+  if (quer("E-05") || quer("E-06") || quer("E-02") || quer("T6")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
     focus = 2070;
@@ -1487,6 +1651,20 @@ int main(int argc, char **argv) {
       assert(focus == 3114 && gs_comp_tab == 4 && gs_comp_is_cup(&gs_comp_league));
       captura_guia(w, dir, "E-06", 20);
     }
+    if (quer("T6")) {
+      focus = 3114;
+      for (int i = 0; i < 4; i++) gv_event(SDLK_LEFT, 0);
+      for (int f = 0; f < 30; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+      captura_pose(w, dir, "T6-000");
+      focus = 3100;
+      gv_event(SDLK_RETURN, 0);
+      gs_picker_ilha.t_ms = 0.0;
+      gs_picker_ilha.t_ms -= 6.0;
+      captura_pose(w, dir, "T6-044");
+      captura_guia(w, dir, "T6-320", 40);
+      gv_event(SDLK_ESCAPE, 0);
+      for (int f = 0; f < 60; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    }
     if (quer("E-02")) {
       focus = 3100;
       gv_event(SDLK_RETURN, 0); /* abre T6 sobre E-05 mantendo previa intacta sem veu */
@@ -1495,11 +1673,14 @@ int main(int argc, char **argv) {
     }
   }
   if (quer("E-07")) {
+    fx_pl = 1;
     semear_esportes();
+    fx_pl = 0;
     g5ui_open("esportes-ligas");
     for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
     snprintf(classifLiga, sizeof classifLiga, "eng.1");
     nClassif=6;
+    memset(classif, 0, sizeof classif);
     classif[0]=(EspClassif){.id="liv",.nome="Liverpool",.logo="../images/f05/logos/liverpool-fc.png",.pos=1,.jogos=10,.vitorias=8,.empates=1,.derrotas=1,.saldo=13,.pontos=25};
     classif[1]=(EspClassif){.id="mci",.nome="Manchester City",.logo="../images/f05/logos/manchester-city-fc-badge.png",.pos=2,.jogos=10,.vitorias=7,.empates=2,.derrotas=1,.saldo=10,.pontos=23};
     classif[2]=(EspClassif){.id="nfo",.nome="Nottingham Forest",.logo="../images/f05/logos/nottingham-forest-f-c-logo.png",.pos=3,.jogos=10,.vitorias=5,.empates=4,.derrotas=1,.saldo=7,.pontos=19};
@@ -1525,7 +1706,7 @@ int main(int argc, char **argv) {
     gv_event(SDLK_ESCAPE, 0);
     gs_definir_sem_spoiler(0);
   }
-  shot_agora += 6 * 3600;
+  fx_hora_esportes = 21;
   if (quer("C-01")) {
     semear_esportes();
     g5ui_open("esportes-ligas");
@@ -1536,13 +1717,32 @@ int main(int argc, char **argv) {
     for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(10); }
     captura_guia(w, dir, "C-01", 15);
   }
+  if (quer("T1")) {
+    semear_esportes();
+    g5ui_open("esportes-ligas");
+    for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    gs_event_open_origem(&eventos[0], 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
+    for (int s = 0; s < 6; s++) gs_watch_step();
+    for (int f = 0; f < 65; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    captura_pose(w, dir, "T1-000");
+    /* Uma volta completa antes: a pose mede o arranjo, nao a primeira
+     * rasterizacao dos textos. */
+    focus = 2094;
+    gv_event(SDLK_RETURN, 0);
+    for (int f = 0; f < 50; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    gv_event(SDLK_ESCAPE, 0);
+    for (int f = 0; f < 50; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
+    focus = 2094;
+    gv_event(SDLK_RETURN, 0);
+    gs_morph_rampa.p = 0.1;
+    captura_pose(w, dir, "T1-100");
+    captura_guia(w, dir, "T1-500", 40);
+  }
   if (quer("C-02") || quer("C-03") || quer("C-04") || quer("C-05")) {
       semear_esportes();
       g5ui_open("esportes-ligas");
       for (int f = 0; f < 10; f++) { quadro_guia(); SDL_GL_SwapWindow(w); SDL_Delay(6); }
-      assert(gs_agenda_n > 0);
-      focus = 3000;
-      gv_event(SDLK_RETURN, 0);
+      gs_event_open_origem(&eventos[0], 1, 0, GS_ORIGEM_HUB_AGENDA, (GfxRect){48, 208, 1196, 496});
       assert(gs_mc_fase == GS_MC_T0B && focus == 2090);
       for (int f = 0; f < 65; f++) {
         quadro_guia();
@@ -1550,15 +1750,25 @@ int main(int argc, char **argv) {
         SDL_GL_SwapWindow(w); SDL_Delay(10);
       }
       const char *codes[] = {"C-02", "C-03", "C-04", "C-05"};
+      espcasar_preferir_canal(&eventos[0], -1, "c104", "TNT Sports");
+      shot_c08_play_on = 1;
+      snprintf(shot_c08_play_id, sizeof shot_c08_play_id, "c104");
+      gs_watch_revision = ~0u;
       for (int tab = 0; tab < 4; tab++) {
         if (tab) gv_event(SDLK_RIGHT, 0);
         assert(focus == 2090 + tab && gs_tab == tab && gs_selected.estado == 1);
         if (!quer(codes[tab])) continue;
+        if (tab == 3) {   /* a previa toca o canal principal: «Em exibição» */
+          for (int st = 0; st < 6; st++) gs_watch_step();
+          assert(gs_watch_n > 0);
+          snprintf(shot_c08_play_id, sizeof shot_c08_play_id, "%s", gs_watch[0].id);
+        }
         if (tab == 1) gv_event(SDLK_DOWN, 0);
         assert(focus == (tab == 1 ? 2094 : 2090 + tab));
         captura_guia(w, dir, codes[tab], 20);
         if (tab == 1) gv_event(SDLK_UP, 0);
       }
+      shot_c08_play_on = 0;
   }
   if (quer("C-07")) {
     semear_esportes();
@@ -1595,10 +1805,11 @@ int main(int argc, char **argv) {
     assert(!strcmp(screen, "esportes-onde-assistir") && gs_watch_n > 0 &&
            !strcmp(gs_watch_active_id, gs_watch[0].id));
     focus = 2040;
-    captura_guia(w, dir, "C-08", 40);
+    captura_guia(w, dir, "C-08", 140);
     shot_c08_play_on = 0;
     shot_c08_play_id[0] = 0;
   }
+  shot_agora = fx_agora_antes;
 
   /* =========================================================================
    * 5. VOD & COMPANION (V-01, V-05, V-06, V-10, V-13, V-17)

@@ -33,7 +33,39 @@ __attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_tra
 #define NV_J1_SHOT 1
 #include "../src/perfis.c"
 #undef NV_J1_SHOT
+/* Dados das pranchas que o motor calcula de outro jeito: nome sem o sufixo de
+ * qualidade do provedor, origem do EPG por canal, sugestoes de vinculo, ordem
+ * das linhas e a grade fora da lista visivel (cobertura de 1.419 canais). */
+#include "../src/dvr.h"
+#include "../src/edremoto.h"
+static const char *shot_nome_tela(const char *nome,char *b,size_t n);
+static int shot_tier(const char *id,char *nome,size_t n);
+static int shot_sugerir(const char *nome,int *v,int *pct,int max);
+static const char *shot_epg_nome(int i);
+static const char *shot_epg_fonte(int i);
+static int shot_ordem(char ids[][96],int max);
+static int shot_campos(int i,const char **id,const char **nome,const char **logo,const char **cat,const char **base);
+static int shot_agendados(DvrAgendamento *o,int n){(void)o;(void)n;return 2;}
+static int shot_gravacoes(DvrGravacao *o,int n){(void)o;(void)n;return 3;}
+#define guia_nome_tela shot_nome_tela
+#define guia_canal_epg_tier shot_tier
+#define epg_sugerir_pct shot_sugerir
+#define epg_canal_nome shot_epg_nome
+#define epg_canal_fonte shot_epg_fonte
+#define edremoto_ordem shot_ordem
+#define guia_canal_campos shot_campos
+#define dvr_listar_agendados shot_agendados
+#define dvr_listar_gravacoes shot_gravacoes
 #include "../src/guiav5ui.c"
+#undef guia_nome_tela
+#undef guia_canal_epg_tier
+#undef epg_sugerir_pct
+#undef epg_canal_nome
+#undef epg_canal_fonte
+#undef edremoto_ordem
+#undef guia_canal_campos
+#undef dvr_listar_agendados
+#undef dvr_listar_gravacoes
 #undef time
 #undef epg_casar
 #undef epg_fonte_estado
@@ -61,7 +93,7 @@ static void salvar(const char *dir,const char *nome){
   for(int y=0;y<1080;y++)memcpy((char*)s->pixels+y*s->pitch,px+(1079-y)*1920*4,1920*4);
   assert(IMG_SavePNG(s,path)==0);SDL_FreeSurface(s);free(px);
   /* Escalas efetivas separadas (regra da coordenacao 13/12): UI e Texto. */
-  printf("[shot] %s escala_ui=%.3f escala_texto=%.3f\n",path,gfx_escala_ui_base(),gfx_escala_txt());fflush(stdout);
+  printf("[shot] %s escala_ui=%.3f escala_texto=%.3f preench=%.2f camadas=%d\n",path,gfx_escala_ui_base(),gfx_escala_txt(),gfx_fill,gfx_n_cheio);fflush(stdout);
 }
 /* Assenta molas e entradas em tempo real (90 quadros, ~1,4 s). */
 static void captura(SDL_Window *w,const char *dir,const char *nome){
@@ -70,22 +102,68 @@ static void captura(SDL_Window *w,const char *dir,const char *nome){
 }
 
 /* --- fixture da prancha ---------------------------------------------------- */
-typedef struct{const char *id,*nome;int cat,fav,num;const char *p[3];}Fx;
+enum{ESP,NOT,FIL,INF,TVA};
+typedef struct{const char *id,*nome,*tela;int cat,fav,num,pub;int m[4];const char *p[3];}Fx;
+#define M0 {0,65,120,180}
+#define M1 {0,60,120,180}
+/* Na ordem do inventario: os cinco primeiros so definem a ordem das categorias
+ * da prancha (Esportes, Noticias, Filmes, Infantil, TV aberta). */
 static const Fx FX[]={
-  {"c101","HBO HD 4K",0,1,101,{"The Last of Us","Dune: Prophecy","The Batman"}},
-  {"c102","Sky Sports HD",1,1,102,{"Everton × Sevilla FC","Pós-jogo ao vivo","F1 Paddock live"}},
-  {"c103","BBC One HD",2,1,103,{"Severance","BBC News at Ten","The Graham Norton Show"}},
-  {"c104","TNT Sports HD",1,1,104,{"Champions League tonight","Rugby Premiership","Boxing night live"}},
-  {"c105","Globo HD",4,0,105,{"Jornal Nacional","Novela das nove","Futebol na Globo"}},
-  {"c106","SporTV HD",1,0,106,{"Seleção SporTV","Redação SporTV","Troca de Passes"}},
-  {"c107","CNN Brasil HD",2,0,107,{"CNN Prime Time","Jornal da CNN","CNN Noite"}},
-  {"c108","Record HD",4,0,108,{"Jornal da Record","Reality ao vivo","Câmera Record"}},
-  {"c109","ESPN",1,0,109,{"NBA · Lakers vs Warriors","SportsCenter","UFC ao vivo"}},
+  {"c111","SporTV 2 HD","SporTV 2",ESP,0,111,0,M1,{"Futebol nacional","Futsal","Volei"}},
+  {"c112","GloboNews HD","GloboNews",NOT,0,112,0,M1,{"Jornal das Dez","Em Pauta","Edicao da meia-noite"}},
+  {"c109","Telecine HD","Telecine",FIL,0,109,0,M1,{"Cinema","Sessao","Corujao"}},
+  {"c113","Cartoon HD","Cartoon",INF,0,113,0,M1,{"Desenhos","Aventura","Noite"}},
+  {"c114","SBT HD","SBT",TVA,0,114,0,M1,{"Programa","Jornal","Filme"}},
+  {"c101","HBO HD 4K","HBO HD",FIL,1,101,0,M0,{"The Last of Us","Dune: Prophecy","The Batman"}},
+  {"c102","Sky Sports HD","Sky Sports",ESP,1,102,0,M0,{"Futebol de sexta","Post-match","F1 Paddock live"}},
+  {"c103","BBC One HD","BBC One HD",NOT,1,103,1,M0,{"Severance","BBC News at Ten","The Graham Norton Show"}},
+  {"c104","TNT Sports HD","TNT Sports",ESP,1,104,0,M0,{"Champions League hoje","Rugby Premiership","Boxing night live"}},
+  {"c105","Globo HD 4K","Globo HD",TVA,0,105,0,{-30,30,90,180},{"Jornal Nacional","Novela das nove","Jornal da Globo"}},
+  {"c106","SporTV HD","SporTV",ESP,0,106,1,M1,{"Seleção SporTV","Redação SporTV","Futebol Total"}},
+  {"c107","CNN Brasil HD","CNN Brasil",NOT,0,107,0,M1,{"CNN 360°","Prime Time","Novo Dia"}},
+  {"c108","Record HD","Record",TVA,0,108,0,{0,60,150,210},{"Jornal da Record","A Fazenda","Câmera Record"}},
+  {"c110","ESPN HD","ESPN",ESP,0,110,0,M0,{"NBA · Lakers × Warriors","SportsCenter","NFL Live"}},
 };
-static const char *CATS[]={"Filmes","Esportes","Notícias","Infantil","TV Aberta"};
-static int CAT_N[]={5,6,4,3,6};
-static int fx_n;
-static char fx_ids[160][16],fx_nomes[160][40];
+#define NFX ((int)(sizeof FX/sizeof*FX))
+static const char *CATS[]={"Esportes","Notícias","Filmes","Infantil","TV aberta"};
+static int CAT_N[]={6,4,5,3,6};
+static int fx_n,fx_esportes,fx_resumo;
+static char fx_ids[200][16],fx_nomes[200][40];
+static const Fx *fx_id(const char *id){for(int k=0;k<NFX;k++)if(id&&!strcmp(FX[k].id,id))return &FX[k];return NULL;}
+static const char *shot_nome_tela(const char *nome,char *b,size_t n){
+  for(int k=0;k<NFX;k++)if(nome&&!strcmp(FX[k].nome,nome))nome=FX[k].tela;
+  snprintf(b,n,"%s",nome?nome:"");return b;
+}
+static int shot_tier(const char *id,char *nome,size_t n){
+  if(nome&&n)nome[0]=0;
+  if(id&&id[0]=='x'){int i=atoi(id+1);
+    if(fx_resumo==1)return i<92?EPG_TIER_PROVEDOR:i<98?EPG_TIER_PUBLICO:EPG_TIER_MANUAL;
+    return i<1392?EPG_TIER_PROVEDOR:i<1480?EPG_TIER_PUBLICO:EPG_TIER_MANUAL;}
+  const Fx *f=fx_id(id);
+  if(f&&f->pub)return EPG_TIER_PUBLICO;
+  if(nome&&n)snprintf(nome,n,"%s","Nuvio Prime IPTV");
+  return EPG_TIER_PROVEDOR;
+}
+static int shot_sugerir(const char *nome,int *v,int *pct,int max){
+  (void)nome;static const int p[3]={98,91,72};
+  int n=max<3?max:3;for(int i=0;i<n;i++){v[i]=i;pct[i]=p[i];}return n;
+}
+static const char *shot_epg_nome(int i){static const char *const n[3]={"HBO","HBO HD","HBO 2"};return i>=0&&i<3?n[i]:"";}
+static const char *shot_epg_fonte(int i){return i==2?"Nuvio Prime IPTV":"";}
+static int shot_ordem(char ids[][96],int max){
+  static const char *const o[]={"c101","c102","c103","c104","c105","c106","c107","c108","c110"};
+  int n=(int)(sizeof o/sizeof*o);if(n>max)n=max;
+  for(int i=0;i<n;i++)snprintf(ids[i],96,"%s",o[i]);
+  return n;
+}
+static int shot_campos(int i,const char **id,const char **nome,const char **logo,const char **cat,const char **base){
+  /* So a conta de cobertura (gd_epg_resumo) pede apenas o id. */
+  if(fx_resumo&&id&&!nome&&!logo&&!cat&&!base){
+    static char x[16];int total=fx_resumo==1?100:1492;
+    if(i>=total)return 0;
+    snprintf(x,sizeof x,"x%d",i);*id=x;return 1;}
+  return guia_canal_campos(i,id,nome,logo,cat,base);
+}
 
 static void semear(int com_epg,int tres_fontes){
   /* Grade 21:00-22:05-23:00-00:00 (UTC), mais canais EPG para as sugestoes. */
@@ -93,59 +171,48 @@ static void semear(int com_epg,int tres_fontes){
   char *xml=malloc(64000),a[24],b[24];size_t n=0;assert(xml);
   n+=(size_t)snprintf(xml+n,64000-n,"<?xml version=\"1.0\"?><tv>");
   static const char *extra[]={"HBO","HBO 2"};
-  for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)
+  for(int k=0;k<NFX;k++)
     n+=(size_t)snprintf(xml+n,64000-n,"<channel id=\"%s\"><display-name>%s</display-name></channel>",FX[k].nome,FX[k].nome);
-  for(unsigned k=0;k<2;k++)
-    n+=(size_t)snprintf(xml+n,64000-n,"<channel id=\"%s.us\"><display-name>%s</display-name></channel>",extra[k],extra[k]);
-  if(com_epg){
-    const int ini[4]={0,65,120,180};
-    for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)for(int j=0;j<3;j++){
-      xtv2(a,h+(time_t)ini[j]*60);xtv2(b,h+(time_t)ini[j+1]*60);
-      n+=(size_t)snprintf(xml+n,64000-n,"<programme channel=\"%s\" start=\"%s\" stop=\"%s\"><title>%s</title></programme>",FX[k].nome,a,b,FX[k].p[j]);
-    }
+  if(com_epg)for(int k=0;k<NFX;k++)for(int j=0;j<3;j++){
+    const char *t=FX[k].p[j];
+    if(fx_esportes&&k==6)t=j==0?"Everton × Sevilla FC":j==1?"Pós-jogo ao vivo":t;
+    xtv2(a,h+(time_t)FX[k].m[j]*60);xtv2(b,h+(time_t)FX[k].m[j+1]*60);
+    n+=(size_t)snprintf(xml+n,64000-n,"<programme channel=\"%s\" start=\"%s\" stop=\"%s\"><title>%s</title></programme>",FX[k].nome,a,b,t);
   }
   snprintf(xml+n,64000-n,"</tv>");
   epg_xml_processar(xml);free(xml);
 
   nCats=5;
-  if(!cats)cats=calloc(52,sizeof*cats);
-  if(!canais)canais=calloc(160,sizeof*canais);
-  if(!catIni)catIni=calloc(52,sizeof*catIni);
-  if(!catN)catN=calloc(52,sizeof*catN);
+  if(!cats)cats=calloc(60,sizeof*cats);
+  if(!canais)canais=calloc(200,sizeof*canais);
+  if(!catIni)catIni=calloc(60,sizeof*catIni);
+  if(!catN)catN=calloc(60,sizeof*catN);
   assert(cats&&canais&&catIni&&catN);
-  /* 24 canais: os 9 da prancha e 15 de enchimento, nas 5 categorias. */
-  int porCat[5]={0};fx_n=0;
-  for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)porCat[FX[k].cat]++;
-  for(int k=(int)(sizeof FX/sizeof*FX);k<24;k++){
-    int c=0;while(porCat[c]>=CAT_N[c])c++;porCat[c]++;
-  }
-  memset(porCat,0,sizeof porCat);
-  int ordem[24];int m=0;
-  for(unsigned k=0;k<sizeof FX/sizeof*FX;k++)ordem[m++]=(int)k;
-  for(int k=m;k<24;k++)ordem[k]=-1-k;
+  /* 24 canais: os das pranchas e enchimento ate as contagens por categoria. */
   static const char *marcas[]={"../images/f05/logos/hbo-tv-white.png",
     "../componentes2.lib-assets-2/sky-sports-mark.png",
     "../componentes2.lib-assets-2/icons8-bbc-cropped.png",
     "../componentes2.lib-assets-2/tnt-sports-mark.png"};
+  int cnt[5]={0};
   nCanais=24;
   for(int i=0;i<24;i++){
     GCanal *c=&canais[i];*c=(GCanal){0};
-    if(ordem[i]>=0){const Fx *f=&FX[ordem[i]];
+    if(i<NFX){const Fx *f=&FX[i];
       snprintf(fx_ids[i],sizeof fx_ids[i],"%s",f->id);snprintf(fx_nomes[i],sizeof fx_nomes[i],"%s",f->nome);
       c->cat=f->cat;c->fav=f->fav;c->numero=f->num;}
-    else{int c2=0;int cnt[5]={0};for(int k=0;k<i;k++)cnt[canais[k].cat]++;
-      while(cnt[c2]>=CAT_N[c2])c2++;
-      snprintf(fx_ids[i],sizeof fx_ids[i],"c%d",101+i);snprintf(fx_nomes[i],sizeof fx_nomes[i],"Channel %d HD",101+i);
+    else{int c2=0;while(cnt[c2]>=CAT_N[c2])c2++;
+      snprintf(fx_ids[i],sizeof fx_ids[i],"c%d",101+i);snprintf(fx_nomes[i],sizeof fx_nomes[i],"%s %d",c2==FIL?"Cinemax":c2==INF?"Discovery Kids":c2==TVA?"Rede TV":c2==NOT?"BandNews":"Combate",i);
       c->cat=c2;c->numero=101+i;}
+    cnt[c->cat]++;
     c->id=fx_ids[i];c->nome=fx_nomes[i];c->base="fixture";c->tipo="channel";c->logo=c->desc="";c->epg=-1;c->fonte=0;
-    if(i<(int)(sizeof marcas/sizeof *marcas)){
-      FILE *arquivo=fopen(marcas[i],"rb");
-      if(arquivo){fclose(arquivo);c->logo=marcas[i];}
+    if(i>=5&&i<9){
+      FILE *arquivo=fopen(marcas[i-5],"rb");
+      if(arquivo){fclose(arquivo);c->logo=marcas[i-5];}
     }
   }
   for(int i=0;i<nCats;i++){cats[i]=(GCat){CATS[i],0,i};}
   /* catIni/catN: canais agrupados por categoria na ordem do guia. */
-  {int pos=0;for(int k=0;k<nCats;k++){catIni[k]=pos;int cnt=0;for(int i=0;i<24;i++)if(canais[i].cat==k)cnt++;catN[k]=cnt;pos+=cnt;}}
+  {int pos=0;for(int k=0;k<nCats;k++){catIni[k]=pos;catN[k]=cnt[k];pos+=cnt[k];}}
   nLtvF=tres_fontes?3:1;
   memset(ltvF,0,sizeof ltvF);
   static const char *fn[3]={"Nuvio Prime IPTV","Public EPG (iptv-org)","Manual"};
@@ -191,7 +258,8 @@ int main(int argc,char **argv){
   assert(SDL_GL_CreateContext(w));SDL_GL_SetSwapInterval(0);glViewport(0,0,1920,1080);gfx_tamanho_alvo(1920,1080);
   assert(gfx_iniciar());assert(txt_iniciar("deploy/app",1));tex_iniciar(64);gfx_icones_dir("deploy/app/art");
   dados_iniciar(getenv("NUVIO_DADOS"));
-  dados_gravar("ajustes.txt","idioma 0\nidiomaAutoLocal 0\nselected_theme 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\nguiaDiasLocal 1\n");
+  dados_gravar("ajustes.txt","idioma 0\nidiomaAutoLocal 0\nselected_theme 24\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\nguiaDiasLocal 3\n");
+  ajustes_acento_entrada(AJ_ACENTO_ENTRADA_PADRAO); /* $accent das pranchas */
   ajustes_dir(getenv("NUVIO_DADOS"));
   gfx_escala_txt_definir(ajustes_escala_texto());
   int vidro=!getenv("NUVIO_SHOT_VIDRO")||atoi(getenv("NUVIO_SHOT_VIDRO"));
@@ -202,10 +270,20 @@ int main(int argc,char **argv){
   {const char *nomes[]={"Marina"};setenv("NUVIO_AJ_QUADROS","1",1);perfis_teste_definir(nomes,NULL,1,1);unsetenv("NUVIO_AJ_QUADROS");}
   gd_vivo_fixture=fundo!=NULL;
   ajustes_definir_guia_previa_sem_som(1);   /* as pranchas mostram a previa sem som */
+  badges_carregar("deploy/app/art");
+  gd_letra_fixture=1;gd_categorias_fixture=52;
   semear(1,0);
+  {static const char *rec[]={"c101","c102","c103","c104","c107","c108"};
+   for(int i=0;i<6;i++)guia_registrar_reproducao(rec[i]);}
 
   if(quer("eg21Y")){base("grade");captura(w,dir,"eg21Y");}
   if(quer("hRnRR")){base("grade");gd_doca_alta=1;gd_doca_p=1;captura(w,dir,"hRnRR");}
+  /* T4 aos 65 ms: um quadro com dt de 50 ms (o teto do guia) a partir dos 15. */
+  if(quer("smjVf")){base("grade");for(int f=0;f<60;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    /* uma volta antes: a pose mede o arranjo, nao a primeira rasterizacao. */
+    gd_doca_alta=1;for(int f=0;f<60;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(12);}
+    gd_doca_alta=0;for(int f=0;f<60;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(12);}
+    float y0=gd_doca().y;gd_doca_alta=1;gd_doca_p=.03f;gv_gfoco.y+=gd_doca().y-y0;SDL_Delay(70);quadro();salvar(dir,"smjVf");SDL_GL_SwapWindow(w);gd_doca_alta=0;gd_doca_p=0;}
   if(quer("zlvdD")){base("grade");gv_tempo_passo(1);captura(w,dir,"zlvdD");}
   if(quer("lyYfb")){base("grade");abre("canal-opcoes",1923);abre("vincular-epg",5141);captura(w,dir,"lyYfb");}
   if(quer("M6EJSG")){
@@ -217,7 +295,16 @@ int main(int argc,char **argv){
     /* A prancha mostra 65% do tempo restante: o inicio acompanha cada quadro. */
     for(int f=0;f<90;f++){gv_numero_desde=SDL_GetTicks()-(Uint32)(GD_IRCANAL_MS*.35f);quadro();if(f==89)salvar(dir,"e74x4");SDL_GL_SwapWindow(w);SDL_Delay(8);}
     gv_numero_desde=0;gv_voltar();}
-  if(quer("FEjoL")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");gd_achou_q[0]=1;captura(w,dir,"FEjoL");}
+  if(quer("FEjoL")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");
+    /* Os cinco resultados da prancha, no formato que gd_buscar monta. */
+    gd_buscar();gd_nachados=5;gd_nach_canais=2;gd_busca_completa=1;gd_busca_minuto=shot_agora/60;
+    static const struct{int tipo;const char *n,*s;int dt;}A[5]={
+      {SPOT_TV_CANAL,"SporTV","Canal 106 · HD · agora · Seleção SporTV",0},{SPOT_TV_CANAL,"SporTV 2","Canal 110 · HD · agora · Futebol nacional",0},
+      {SPOT_TV_PROGRAMA,"Seleção SporTV","SporTV · 21:00 – 22:00 · ao vivo",-33},{SPOT_TV_PROGRAMA,"Redação SporTV","SporTV · 22:00 – 23:00",27},
+      {SPOT_TV_PROGRAMA,"Futebol de sexta","Sky Sports · 21:00 – 22:05 · ao vivo",-33}};
+    for(int i=0;i<5;i++){GdAchado *g=&gd_achados[i];memset(g,0,sizeof *g);g->tipo=A[i].tipo;g->ini=shot_agora+A[i].dt*60;
+      snprintf(g->nome,sizeof g->nome,"%s",A[i].n);snprintf(g->sub,sizeof g->sub,"%s",A[i].s);}
+    captura(w,dir,"FEjoL");}
   if(quer("JCjLM")){
     ltvF[0].deCache=1;ltvF[0].saude=LTV_SAUDE_FORA;
     ltvF[0].atualizada=(long long)(shot_agora-83*60);   /* grade salva as 20:10 */
@@ -225,31 +312,34 @@ int main(int argc,char **argv){
     ltvF[0].deCache=0;ltvF[0].saude=LTV_SAUDE_OK;ltvF[0].atualizada=(long long)(shot_agora-240);
   }
   if(quer("IhD6J")){
-    base("grade");
+    fx_esportes=1;semear(1,0);base("grade");
     int i=0;while(i<gv_cats&&strcmp(gv_cat[i],"Esportes"))i++;
     assert(i<gv_cats);
     gv_point_focus(GD_ID_FILTRO+3+i);focus=GD_ID_FILTRO+3+i;gv_activate();
     gv_zone=8;focus=GD_ID_FILTRO+3+i;
     captura(w,dir,"IhD6J");
-    assert(!strcmp(gv_grupo,"Esportes")&&i+3<gd_filtros_visiveis&&gv_match>0);
+    assert(!strcmp(gv_grupo,"Esportes")&&i==0&&gd_filtro_foco()==3&&gv_match==6);
+    fx_esportes=0;semear(1,0);
   }
   if(quer("bYHiZ")){
     static const char *extras[]={"Documentários","Séries","Música","Religiosos","Culinária","Variedades","Desenhos","Animes","Reality","Novelas","Comédia","Ação","Terror","Clássicos","Natureza","Ciência","História","Viagem","Moda","Saúde","Economia","Política","Regionais SP","Regionais RJ","Regionais MG","Regionais Sul","Regionais NE","Portugal","Espanha","Itália","França","Alemanha","Reino Unido","EUA","Argentina","México","Japão","Coreia","Canadá","Chile","Brasil","Índia","Austrália","Suíça","Áustria"};
     for(unsigned k=0;k<sizeof extras/sizeof *extras;k++){
-      int cat=nCats++;
-      cats[cat]=(GCat){extras[k],0,cat};catIni[cat]=nCanais;catN[cat]=3;
-      for(int j=0;j<3;j++){
+      int cat=nCats++,q=2+(int)(k%3);
+      cats[cat]=(GCat){extras[k],0,cat};catIni[cat]=nCanais;catN[cat]=q;
+      for(int j=0;j<q;j++){
         int i=nCanais++;
         snprintf(fx_ids[i],sizeof fx_ids[i],"c%d",101+i);
         snprintf(fx_nomes[i],sizeof fx_nomes[i],"%s %d",extras[k],j+1);
-        canais[i]=canais[7];canais[i].cat=cat;canais[i].numero=101+i;
+        canais[i]=canais[7];canais[i].cat=cat;canais[i].fav=0;canais[i].numero=101+i;
         canais[i].id=fx_ids[i];canais[i].nome=fx_nomes[i];
       }
     }
-    base("grade");gv_zone=1;gv_pin=0;
+    gd_categorias_fixture=0;
+    base("grade");gv_filtrar("Notícias","grade");gv_zone=1;gv_pin=0;
     gv_event(SDLK_LEFT,0);gv_event(SDLK_RETURN,0);
+    assert(focus==GD_ID_CATEGORIA+3);          /* abre na categoria aplicada */
     for(int j=0;j<2;j++)gv_event(SDLK_DOWN,0);
-    for(int j=0;j<4;j++)gv_event(SDLK_RIGHT,0);
+    gv_event(SDLK_RIGHT,0);
     captura(w,dir,"bYHiZ");
     assert(gv_zone==9&&focus==GD_ID_CATEGORIA+14&&gv_cats==50);
     assert(!strcmp(gv_cat[12],"Animes"));
@@ -261,12 +351,42 @@ int main(int argc,char **argv){
     }
     for(int j=0;j<10;j++)gv_event(SDLK_DOWN,0);
     assert(focus==GD_ID_CATEGORIA+51);
-    gv_event(SDLK_ESCAPE,0);assert(gv_zone==8&&focus==GD_ID_TODAS);
-    semear(1,0);
+    gv_event(SDLK_ESCAPE,0);assert(gv_zone==8&&focus==GD_ID_FILTRO+4);
+    /* Poses sem prancha propria: meio da lista segurando a seta, fim da
+     * lista, favoritos vazios e o meio da abertura da grade de categorias. */
+    for(int j=0;j<16;j++)gv_event(SDLK_RIGHT,j>0);
+    assert(gd_faixa_seg.pende&&gd_filtro_ativo()==5);
+    {char g0[64];snprintf(g0,sizeof g0,"%s",gv_grupo);Uint32 t0=gd_faixa_seg.ms;
+     gd_faixa_seg.ms=SDL_GetTicks()+600000;captura(w,dir,"faixa-meio");gd_faixa_seg.ms=t0;
+     assert(!strcmp(g0,gv_grupo));}
+    gv_tecla_solta(SDLK_RIGHT);assert(gd_filtro_foco()==gd_filtro_ativo()&&gd_filtro_ativo()>12);
+    while(gd_filtro_foco()<2+gv_cats)gv_event(SDLK_RIGHT,0);
+    captura(w,dir,"faixa-fim");
+    gd_filtro_aplicar(4);gv_event(SDLK_RETURN,0);assert(gv_zone==9);
+    for(int f=0;f<3;f++){quadro();if(f==2)salvar(dir,"categorias-abrindo");SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    gv_event(SDLK_ESCAPE,0);
+    for(int i=0;i<nCanais;i++)canais[i].fav=0;
+    gv_snap_force=1;gd_filtro_aplicar(1);gv_snap_force=1;
+    captura(w,dir,"favoritos-vazio");assert(gv_zone==8&&gv_match<1);
+    gd_categorias_fixture=52;semear(1,0);
   }
-  if(quer("wA7Od")){base("cartoes");gv_zone=6;gd_cart_lado=0;gv_card=2;captura(w,dir,"wA7Od");}
+  if(quer("wA7Od")){base("cartoes");gv_zone=6;gd_cart_lado=0;gv_card=2;captura(w,dir,"wA7Od");
+    /* LT-18: a lista e as categorias rolam com mola; o papel fica no lugar. */
+    gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+3;captura(w,dir,"cartoes-lista");
+    int topo=gv_off;gv_event(SDLK_DOWN,0);assert(gv_off==topo+1);
+    for(int f=0;f<5;f++){quadro();if(f==4){salvar(dir,"cartoes-rolando");assert(gd_cart_rol_l>topo&&gd_cart_rol_l<topo+1);}SDL_GL_SwapWindow(w);SDL_Delay(12);}
+    captura(w,dir,"cartoes-rolou");assert(gd_cart_rol_l==(float)gv_off);}
+  /* Folhas antigas na Ilha do guia (sem prancha propria). */
+  if(quer("ajustes-grade")){base("grade");abre("opcoes",5134);gv_event(SDLK_RETURN,0);captura(w,dir,"ajustes-grade");
+    gv_event(SDLK_DOWN,0);assert(focus==1944);gv_event(SDLK_RETURN,0);assert(gv_aj_sub==1944);captura(w,dir,"ajustes-previa");
+    gv_event(SDLK_ESCAPE,0);assert(!gv_aj_sub&&focus==1944);
+    gv_event(SDLK_DOWN,0);gv_event(SDLK_DOWN,0);gv_event(SDLK_RETURN,0);captura(w,dir,"ajustes-alcance");
+    gv_event(SDLK_ESCAPE,0);gv_event(SDLK_ESCAPE,0);assert(!strcmp(screen,"opcoes")&&focus==5134);captura(w,dir,"opcoes-volta");
+    base("grade");abre("pastas",1950);captura(w,dir,"pastas");
+    base("grade");abre("epg-falha",1961);captura(w,dir,"xmltv-falha");
+    base("grade");abre("erros",1980);captura(w,dir,"recuperacao");}
   if(quer("R5FjPw")){base("grade");abre("canal-opcoes",1923);captura(w,dir,"R5FjPw");}
-  if(quer("jUcSv")){semear(1,1);base("grade");abre("epg-saude",1970);captura(w,dir,"jUcSv");semear(1,0);}
+  if(quer("jUcSv")){semear(1,1);fx_resumo=2;base("grade");abre("epg-saude",1970);captura(w,dir,"jUcSv");fx_resumo=0;semear(1,0);}
   if(quer("p2ekqc")){
     /* Carregando: lista pronta e grade ainda sem programas; o EPG da fonte baixando. */
     semear(0,0);
@@ -341,7 +461,7 @@ int main(int argc,char **argv){
   }
   /* Lote 6 · G-04 (jI4gr): Opcoes do Guia com a dock escondida, foco no chip
    * «Ao vivo» selecionado. */
-  if(quer("jI4gr")){base("grade");abre("opcoes",5100);captura(w,dir,"jI4gr");assert(focus==5100);}
+  if(quer("jI4gr")){fx_resumo=1;base("grade");abre("opcoes",5100);captura(w,dir,"jI4gr");assert(focus==5100);fx_resumo=0;}
   /* VM6 (A698H) e VM16 (OJeZm), quadro a quadro, contra o contrato jKYPb na
    * tolerancia de 07/12 (tempo ±33 ms, alfa ±0,05, posicao ±2 px).
    * VM6: a dock sai em 180 ms ease-in (.4,0,1,1) com y +24 e volta em 320 ms
