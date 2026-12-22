@@ -1299,7 +1299,13 @@ static void gradeCorTV(float x, float y, int marcada, int base,
       float raio = NV_R_TILE + 3 * f;
       if (f > 0.01f) {
         fluxo00_sombra(r, raio, 9, 20, NV_C_FLOW00_SHADOW, 0x48 / 92.0f * a * f);
-        fluxo00_sombra(r, raio, 3, 24, CORES[i], 0.40f * a * f);
+        // O brilho é a própria cor clareada, a 0x90, como na prancha.
+        unsigned claro = 0xFFu;
+        for (int k = 8; k < 32; k += 8) {
+          unsigned v = (CORES[i] >> k) & 255u;
+          claro |= (v + (255u - v) * 45u / 100u) << k;
+        }
+        fluxo00_sombra(r, raio, 3, 24, claro, 0x90 / 255.0f * a * f);
       }
       perfis_ui_cor(r, raio, CORES[i], a);
       if (i == marcada) {

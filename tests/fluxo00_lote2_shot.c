@@ -290,10 +290,10 @@ int main(int argc, char **argv) {
   quadro();
   tecla(SDLK_RETURN);
   assert(st_dono() == ST_DONO_NENHUM && !texto_sistema_aberto());
-  capturarGrade("osk-nome", '0', 10, 0, 0, 0, "tecla 0 (teclado de 492 px)");
+  capturarGrade("osk-nome", '0', 10, 0, 0, 0, "tecla 0 (coluna de 480 px)");
   unsigned char direita[4], depois[4];
-  glReadPixels(717, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, direita);
-  glReadPixels(726, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, depois);
+  glReadPixels(711, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, direita);
+  glReadPixels(720, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, depois);
   assert(direita[0] > depois[0] + 8);
   unsigned char papel[4], caret[3][4];
   const unsigned char acento[] = { GFX_TOK_BYTES(NV_C_ACCENT) };

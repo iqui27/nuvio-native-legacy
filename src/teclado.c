@@ -2375,7 +2375,7 @@ void teclado_desenhar(Uint32 agora) {
 
 // O teclado do F06 segue na Display; o do Fluxo 00 usa a Inter de texto.
 #define TE_SPEC_TXT(papel) (modoF06 ? txt_papel(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT) : F00_TXT(papel))
-enum { TE_SPEC_CAMPO_H = 76, TE_SPEC_PERFIL_CAMPO_H = 72, TE_SPEC_PERFIL_CEL_W = 292, TE_SPEC_PERFIL_MODO_H = 55, TE_SPEC_PERFIL_ICONE = 22, TE_SPEC_MODO_H = 56, TE_SPEC_CARET_H = 36,
+enum { TE_SPEC_CAMPO_H = 76, TE_SPEC_PERFIL_CAMPO_H = 72, TE_SPEC_PERFIL_CEL_W = 292, TE_SPEC_PERFIL_MODO_H = 55, TE_SPEC_PERFIL_ICONE = 22, TE_SPEC_F00_ICONE = 20, TE_SPEC_PERFIL_APAGAR = 24, TE_SPEC_MODO_H = 56, TE_SPEC_CARET_H = 36,
        TE_SPEC_ICONE = 18, TE_SPEC_HINT_H = 21, TE_SPEC_PONTO = 7 };
 static const float teSpecPassoPonto = 11.7f;
 
@@ -2454,7 +2454,7 @@ static float teSpecModos(float x, float y, float largura, float a, float ar, flo
   const char *rotulo[4];
   int alvos[4], quantidade = teModos(rotulo, alvos);
   float medidas[4], total = 0.0f, pad = NV_SP_FLOW00_COMPACT;
-  float altura = perfilNome ? TE_SPEC_PERFIL_MODO_H : TE_SPEC_MODO_H, ladoIc = perfilNome ? TE_SPEC_PERFIL_ICONE : TE_SPEC_ICONE;
+  float altura = perfilNome ? TE_SPEC_PERFIL_MODO_H : TE_SPEC_MODO_H, ladoIc = perfilNome ? TE_SPEC_PERFIL_ICONE : modoF06 ? TE_SPEC_ICONE : TE_SPEC_F00_ICONE;
   float vaoIc = perfilNome ? NV_SP_BUTTONS : NV_SP_IN_BADGE;
   if (perfilNome) pad = NV_SP_BLOCKS;
   TxtEstilo estilos[4];
@@ -2571,14 +2571,14 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
     float margem = NV_BORDER_FLOW00_EMPHASIS * 0.5f;
     GfxRect aro = { r.x - margem, r.y - margem, r.w + 2 * margem, r.h + 2 * margem };
     gfx_anel(aro, (NV_R_TILE + margem) / aro.h, NV_BORDER_FLOW00_EMPHASIS, ar, ag, ab, a);
-  } else if (!foco && ligado) {
+  } else if (!foco && ligado && modoF06) {   // no Fluxo 00 o ligado é só o papel mais claro
     teSpecAro(r, NV_R_TILE, NV_BORDER_FLOW00_FIELD, NV_C_GLASS_FG_55, a);
   }
   const char *icone = perfilNome && f == nFileiras - 1 ? c == 0 ? "aj_delete" : c == 2 ? "aj_check" : NULL : NULL;
-  float icw = icone ? TE_SPEC_ICONE + NV_SP_IN_BADGE : 0;
+  float icl = c == 0 ? TE_SPEC_PERFIL_APAGAR : TE_SPEC_F00_ICONE, icw = icone ? icl + NV_SP_IN_BADGE : 0;
   float x = r.x + (r.w - t.w - marca - icw) * 0.5f;
   if (icone)
-    perfis_ui_icone((GfxRect){ x, r.y + (r.h - TE_SPEC_ICONE) * 0.5f, TE_SPEC_ICONE, TE_SPEC_ICONE }, icone, tinta, a);
+    perfis_ui_icone((GfxRect){ x, r.y + (r.h - icl) * 0.5f, icl, icl }, icone, tinta, a);
   x += icw;
   if (travado)
     gfx_cor((GfxRect){ x, r.y + (r.h - NV_SP_IN_BADGE) * 0.5f, NV_SP_IN_BADGE, NV_SP_IN_BADGE },
