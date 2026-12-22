@@ -632,6 +632,24 @@ typedef struct {
   int convidado;
 } PausaoPessoa;
 
+// A duracao dentro da linha de metadados ("2024 · 2h 46min · Ficcao · 14"): o
+// primeiro trecho que comeca com algarismo e nao e so numero.
+static void metaDuracao(const char *meta, char *dst, size_t cap) {
+  const char *q = meta;
+  dst[0] = 0;
+  while (q && *q) {
+    const char *f = strstr(q, "\xc2\xb7");
+    size_t n = f ? (size_t)(f - q) : strlen(q);
+    while (n && *q == ' ') { q++; n--; }
+    while (n && q[n - 1] == ' ') n--;
+    if (n && isdigit((unsigned char)*q) && strspn(q, "0123456789") < n && (memchr(q, 'm', n) || memchr(q, 'h', n))) {
+      snprintf(dst, cap, "%.*s", (int)n, q);
+      return;
+    }
+    q = f ? f + 2 : NULL;
+  }
+}
+
 // Token 0xRRGGBBAA com o alfa trocado por `a` (0..1).
 static unsigned senseTok(unsigned c, float a) {
   return (c & ~255u) | (unsigned)(anim_clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -997,16 +1015,24 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     notasui_modo_icone(0); }
 
   // Mede altura da coluna esquerda (ep/meta -> logo -> notas D39 -> sinopse -> Linha Sense D6).
-  if (epLinha[0]) {
-    char ponto[384], restante[24], falta[80] = "";
+  if (epLinha[0] || (!strcmp(c->tipo, "movie") && c->meta[0])) {
+    char ponto[384], restante[24], falta[80] = "", filme[96];
+    const char *base = epLinha;
     char ano[5] = "";
     if (strspn(c->meta, "0123456789") == 4) snprintf(ano, sizeof ano, "%.4s", c->meta);
-    int temAno = ano[0] && !strstr(epLinha, ano);
+    // Filme (P3 · FILME): "Filme · 2017 · 2h 44m · faltam 1:31:20".
+    if (!epLinha[0]) {
+      char dur[40];
+      metaDuracao(c->meta, dur, sizeof dur);
+      snprintf(filme, sizeof filme, "%s%s%s%s%s", i18n("Filme"), ano[0] ? " · " : "", ano, dur[0] ? " · " : "", dur);
+      base = filme;
+    }
+    int temAno = ano[0] && !strstr(base, ano);
     if (cena && cena->dur > 0.0f) {
       plrui_tempo(restante, sizeof restante, fmaxf(0, cena->dur - cena->pos));
       snprintf(falta, sizeof falta, i18n("faltam %s"), restante);
     }
-    snprintf(ponto, sizeof ponto, "%s%s%s%s%s", epLinha, temAno ? " · " : "", temAno ? ano : "",
+    snprintf(ponto, sizeof ponto, "%s%s%s%s%s", base, temAno ? " · " : "", temAno ? ano : "",
              falta[0] ? " · " : "", falta);
     lEp = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, ponto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, colEsqW);
     temEp = 1;

@@ -101,6 +101,7 @@ const char *idioma_iso(int id) { (void)id; return "pt"; }
 // extras / imdbnota / neste / artehero / tex_cache
 void extras_resumo_pedir(const char *id, int s, int sn) { (void)id; (void)s; (void)sn; }
 int  extras_resumo_obter(const char *id, ExResumo *r) { (void)id; (void)r; return 0; }
+const char *extras_caminho_marca_nome(const char *nome) { (void)nome; return ""; }
 int  imdbnota_obter(const char *id, int n, int s) { (void)id; (void)n; (void)s; return 0; }
 void neste_pedir(const char *id, int t, int e) { (void)id; (void)t; (void)e; }
 NesteEstado neste_estado(const char *id, int t, int e, NesteElenco *out) {

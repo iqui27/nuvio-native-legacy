@@ -658,7 +658,8 @@ int main(int argc, char **argv) {
   ajustes_shot_valor("animacoes", 0);
   fclose(lf);
 
-  // P3 completo: o elenco vem do padrão, o perfil de teste usa ambas as notas.
+  // P3 completo: o elenco vem desligado de fábrica; a prancha mostra ele ligado.
+  assert(ajustes_shot_valor("pausaElencoLocal", 0));
   assert(ajustes_pausa_elenco());
   assert(ajustes_shot_valor("notaEpisodio", 3));
   for (int mi = 0; mi < 2; ++mi) {
