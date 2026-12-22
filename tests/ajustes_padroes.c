@@ -329,7 +329,7 @@ int main(void) {
   // Cada opcao nova confere a SUA posicao (depois das ja existentes), sem fixar
   // o fim da lista: duas opcoes acrescentadas em PRs diferentes nao se quebram.
   assert(AJ_PAUSA_COMENTARIOS > AJ_LOG_REDE && AJ_PAUSA_NOTAS == AJ_PAUSA_COMENTARIOS + 1 && AJ_PAUSA_ELENCO == AJ_PAUSA_NOTAS + 1 && AJ_N > AJ_PAUSA_ELENCO);
-  assert(valor[AJ_PAUSA_ELENCO] == 0 && valorPadrao[AJ_PAUSA_ELENCO] == 0 && ajustes_pausa_elenco());
+  assert(valor[AJ_PAUSA_ELENCO] == 1 && valorPadrao[AJ_PAUSA_ELENCO] == 1 && !ajustes_pausa_elenco());   // V_LIGA: 1 = Off
   assert(!strcmp(CHAVE[AJ_PAUSA_ELENCO], "pausaElencoLocal") && somenteDesteAparelho(AJ_PAUSA_ELENCO) && (dePerfil(AJ_PAUSA_ELENCO) == (escopoDe(AJ_PAUSA_ELENCO) == ESC_PERFIL_CONTA || escopoDe(AJ_PAUSA_ELENCO) == ESC_PERFIL_LOCAL)));
   assert(valor[AJ_PAUSA_NOTAS] == 0 && valorPadrao[AJ_PAUSA_NOTAS] == 0 && ajustes_pausa_notas());
   assert(!strcmp(CHAVE[AJ_PAUSA_NOTAS], "pausaNotasLocal") && somenteDesteAparelho(AJ_PAUSA_NOTAS) && (dePerfil(AJ_PAUSA_NOTAS) == (escopoDe(AJ_PAUSA_NOTAS) == ESC_PERFIL_CONTA || escopoDe(AJ_PAUSA_NOTAS) == ESC_PERFIL_LOCAL)));

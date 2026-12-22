@@ -356,7 +356,7 @@
   1, /* save diary to account: mirror of diarionuvem.c, Desligado until the person says yes */
   0, /* Trakt comments on the pause panel: On (V_LIGA 0) */
   0, /* ratings on the pause panel: On (V_LIGA 0) */
-  0, /* F11 P3: exibir elenco quando disponivel (V_LIGA 0) */
+  1, /* cast on the pause panel: Off (V_LIGA 1) */
   PLR_POS_ABAIXO, /* F11 P1: abaixo do episodio */
   0, /* show the audio codec in the format row: On (V_LIGA 0) */
   0, /* gradient smoothing: Automatic */
