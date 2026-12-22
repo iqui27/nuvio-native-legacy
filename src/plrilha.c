@@ -962,7 +962,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       // CABECALHO LIMPO das folhas e perguntas: [Titulo] ... 21:20 | (A). O avatar
       // fecha a linha a direita do relogio, como na pilula; sem avatar (aviso,
       // medidor) a linha encosta nos 28 px de sempre.
-      int cabAv = (corpo || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;
+      int cabAv = (corpo || p == &ult || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;   // `ult`: no quadro em que o corpo zera a hora nao salta
       float bordaD = cabAv ? recuoAvatar + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
       if (conteudoVivo) {
         float lx = R.x + (R.w - L.w) * 0.5f;

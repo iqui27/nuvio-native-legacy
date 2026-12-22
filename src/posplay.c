@@ -7,6 +7,7 @@
 #include "proximopreparo.h"
 #include "jfid.h"
 #include "idioma.h"
+#include "idiomacod.h"
 #include "catalogo.h"
 #include "extras.h"
 #include "posterprov.h"
@@ -832,6 +833,44 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
   return w;
 }
 
+// "25 de fevereiro de 2022" -> "Fev 2022" (F11-27). O episodio so guarda a data
+// por extenso no idioma da interface, entao o mes sai por comparacao com a
+// propria desc_data_extenso; data que nao casa fica como veio. Uma conta por
+// episodio, nao por quadro.
+static const char *dataMesAno(const char *data) {
+  static char ultima[40], curta[40];
+  static int ultIdioma = -1;
+  char ano[5] = "", iso[16], ext[40], mes[24];
+  int nums[4], n = 0, m, i, idi = ajustes_idioma();
+  const char *q;
+  if (!data || !data[0]) return "";
+  if (idi == ultIdioma && !strcmp(data, ultima)) return curta;
+  ultIdioma = idi;
+  snprintf(ultima, sizeof ultima, "%s", data);
+  snprintf(curta, sizeof curta, "%s", data);
+  for (q = data; *q; ) {
+    size_t k = strspn(q, "0123456789");
+    if (k == 4 && !ano[0]) { memcpy(ano, q, 4); ano[4] = 0; }
+    else if (k && k <= 2 && n < 4) nums[n++] = atoi(q);
+    q += k ? k : 1;
+  }
+  for (i = 0; ano[0] && i < n; i++) for (m = 1; m <= 12; m++) {
+    snprintf(iso, sizeof iso, "%s-%02d-%02d", ano, m, nums[i]);
+    desc_data_extenso(iso, ext, sizeof ext);
+    if (strcmp(ext, data)) continue;
+    { const char *mc = idioma_mes_curto(idi, m - 1);
+      char ini[8] = "", mai[12] = "";
+      size_t b = 1;
+      while ((mc[b] & 0xC0) == 0x80 && b < 4) b++;
+      memcpy(ini, mc, b); ini[b] = 0;
+      idioma_maiusc_em(idi, mai, sizeof mai, ini);
+      snprintf(mes, sizeof mes, "%s%s", mai, mc + b); }
+    idioma_mes_ano(idi, mes, atoi(ano), curta, sizeof curta);
+    return curta;
+  }
+  return curta;
+}
+
 static void posplay_desenharCorpo_(Uint32 agora, float baseY);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void posplay_desenhar(Uint32 agora, float baseY) {
@@ -934,7 +973,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                   tx, ty, tw, 34.0f, cardA, 2) + 12.0f;
       if (px && (px->data[0] || dur[0])) {
         char est[96];
-        snprintf(est, sizeof est, "%s%s%s", dur, dur[0] && px->data[0] ? " \xc2\xb7 " : "", px->data);
+        snprintf(est, sizeof est, "%s%s%s", dur, dur[0] && px->data[0] ? " \xc2\xb7 " : "", dataMesAno(px->data));
         TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, est, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
         txt_desenhar_alpha(l, tx, ty + (19.0f - (float)l.h) * 0.5f, secundario);
         ty += 19.0f + 12.0f;
@@ -989,7 +1028,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                      podeCtrl ? "Próximo episódio" : "Aguardando anfitrião",
                                      "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[0], cardA, limite);
           float b1 = posplayBotaoP5b(tx + b0 + 12.0f, by,
-                                     "Ficar nos créditos", "pl_list-video",
+                                     "Ficar nos créditos", "pl_list-end",
                                      pausadoAval ? 0.0f : btnFocoA[1], cardA, limite);
           if (visivel && !pausadoAval && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroProximoBtn, NULL, 0, 0);
