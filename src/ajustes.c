@@ -3715,6 +3715,7 @@ static Folha ajFolha;   // a folha da TV (ajustes_folha.inc)
 static int afSujo = 1;
 static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
 static int triBladeLayout(void);
+static void afFilEvento(SDL_Keycode k), afAtualizar(float dt);
 static int afDepFoco;   // a dependencia: 0 = ver o ajuste, 1 = fechar
 enum { TRI_BUSCA_SUB_NADA, TRI_BUSCA_SUB_TESTE, TRI_BUSCA_SUB_SERVIDOR, TRI_BUSCA_SUB_EDITOR };
 static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
@@ -13389,7 +13390,7 @@ static void eventoTela(const SDL_Event *e) {
   if (frAberta) { frEvento(k); return; }
   if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
-  if (filAberta) { eventoFileiras(k); return; }
+  if (filAberta) { if (triBladeLayout()) afFilEvento(k); else eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
   if (triSheetEvento(k)) return;
   if (uxEvento(k)) return;
@@ -15178,7 +15179,8 @@ static void ajDesenharTudo(Uint32 agora) {
   // atropelam. Ela ja ocupa a tela toda em 100%.
   // Ponteiro (#99): a folha de fileiras tem o teclado; sem alvo proprio, o
   // clique e o OK (ponteiro.h, CAMADAS) — a rail de tras nao pode engoli-lo.
-  if (filAberta) { ponteiro_camada();
+  if (filAberta && triBladeLayout()) ajFolhaPedir(AF_FILEIRAS, 0);
+  else if (filAberta) { ponteiro_camada();
 #ifdef NV_TOUCH_UI
     ajToqueCamada();
 #endif
@@ -15186,14 +15188,19 @@ static void ajDesenharTudo(Uint32 agora) {
   if (riscoFolha) desenhaRiscoFolha();
   if (pfTela) pfDesenhar();
   else pfFaixaEdicao();
-  if (frAberta == 7) desenhaFolhaOrdem();
+  if (triBladeLayout()) {
+    ffFechando = 0;
+    if (frAberta) ajFolhaPedir(frAberta == 6 ? AF_FILTROS : frAberta <= 2 ? AF_PERMITIDOS : AF_ORDEM, 0);
+    if (capFolha) ajFolhaPedir(AF_PERMITIDOS, 0);
+    if (hcAberta) ajFolhaPedir(AF_HEROCAT, 0);
+  } else if (frAberta == 7) desenhaFolhaOrdem();
   else if (frAberta == 6 || (!frAberta && ffFechando)) desenhaFolhaFiltros();
   else if (frAberta >= 4) desenhaFolhaFalha();
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
-  if (capFolha) desenhaFolhaCapitulos();
+  if (capFolha && !triBladeLayout()) desenhaFolhaCapitulos();
   if (debFolhaOp && !triBladeLayout()) desenhaFolhaDebrid();
-  if (hcAberta) desenhaFolhaHeroCat();
+  if (hcAberta && !triBladeLayout()) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
   // da tela.

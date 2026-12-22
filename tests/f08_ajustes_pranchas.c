@@ -129,6 +129,7 @@ static int opChave(const char *c) {
 }
 static void novo(void) {
   sair = 0; screenReveal = 1; afBTxt[0] = 0;
+  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0;
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
 // Um valor pelo texto dele, como a prancha o escreve.
@@ -296,6 +297,21 @@ static void ordem(char *l) {
     static const char *const N[] = { "Marina", "Rui", "José", "Ana" }; static const int P[] = { 0, 0, 0, 0 };
     void perfis_teste_definir(const char *const *, const int *, int, int);
     perfis_teste_definir(N, P, 4, 1);
+  }
+  else if (!strcmp(cmd, "fileiras")) {   // as da prancha P-13: 16 na Home, 24 fora
+    static const char *const T[] = { "Continuar assistindo", "Spotlight no topo", "Em alta", "Minha lista", "Lançamentos", "Kit Cinemateca · Clássicos", "Trakt · Recomendados", "Séries populares", "Documentários", "Animação", "Ficção científica", "Cinema brasileiro", "Suspense", "Comédias", "Entre amigos", "Premiados" };
+    static const int Y[] = { 0, FIL_TIPO_DESTAQUE, FIL_TIPO_CARTAZ, FIL_TIPO_CARTAZ, FIL_TIPO_LARGA, FIL_TIPO_CARTAZ, FIL_TIPO_CARTAZ };
+    static const int M[] = { 1, 2, 1, 1, 1, 0, 1 };
+    char c[64], t[64];
+    a = strtok(NULL, " ");
+    fil_definir_limite(a ? atoi(a) : 16);
+    for (i = 0; i < 40; i++) {
+      snprintf(c, sizeof c, i ? "teste.%s_movie_c%02d" : "continue_watching", i < 20 ? "cinemeta" : "aio", i);
+      snprintf(t, sizeof t, i < 16 ? "%s" : "Catálogo %d", i < 16 ? T[i] : "");
+      if (i >= 16) snprintf(t, sizeof t, "%c Catálogo %d", 'A' + i % 20, i);
+      fil_registrar(c, t, i ? i < 20 ? "Cinemeta" : "AIOMetadata" : "", i ? "Filmes" : "", 20);
+      { int k; for (k = 0; k < fil_n(); k++) if (!strcmp(fil_chave(k), c)) { if (i < 7) { int g = 9; fil_definir_tipo(c, Y[i]); while (fil_linha_tam(k) != M[i] && g--) fil_ciclar_tam(k); } if (i >= 16) fil_remover(k); break; } }
+    }
   }
   else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "digita")) { SDL_Event e = {0}; a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.keysym.scancode = SDL_SCANCODE_RETURN; { void teclado_teste_concluir(void); teclado_teste_concluir(); } }

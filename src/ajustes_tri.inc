@@ -594,6 +594,7 @@ static void triAtualizar(float dt) {
   ajCenaTrocaAtualizar(dt);
   if (triBladeLayout()) pgAtualizar(dt);
   tfAtualizar(&ajFolha, dt);
+  afAtualizar(dt);
 }
 #ifdef AJUSTES_TESTE
 // O andamento do movimento da tela, para o gate de navegacao (nav21): a

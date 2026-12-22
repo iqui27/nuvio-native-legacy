@@ -5,7 +5,8 @@
 // cena (folhatv.h) do que estiver aberto. Quem desenhava a modal antiga passa por
 // ajFolhaPedir/ajFolhaPergunta: o ULTIMO pedido do quadro e a folha em cena, e um
 // quadro sem pedido fecha a que estava aberta.
-enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO, AF_TECLADO };
+enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINCULO, AF_APOIO, AF_TECLADO,
+       AF_FILEIRAS, AF_FILTROS, AF_ORDEM, AF_PERMITIDOS, AF_HEROCAT };
 #define AF_FG   NV_C_GLASS_FG
 #define AF_88   NV_C_GLASS_FG_88
 #define AF_66   NV_C_GLASS_FG_66
@@ -471,9 +472,12 @@ static void uxVoltarBusca(void) {
   uxBuscaLocal = 0;
 }
 
+#include "ajustes_folha_listas.inc"
+
 // --- O PONTEIRO ------------------------------------------------------------------------------
 static void afPontFocar(int i, int b) {
   afSujo = 1;
+  if (afPontListas(i, b)) return;
   switch (ajFolha.id) {
     case AF_BUSCA: afBFoco = i; break;
     case AF_PRESETS: if (triUtil == TRI_U_REVISAO) triAcao = i + 1; else { triLinha = i; triAcao = b; } break;
@@ -500,6 +504,11 @@ static void ajFolhaDesenhar(void) {
       case AF_DIF: afMontarDif(); break;
       case AF_VINCULO: afMontarVinculo(); break;
       case AF_APOIO: afMontarApoio(); break;
+      case AF_FILEIRAS: afMontarFileiras(); break;
+      case AF_FILTROS: afMontarFiltros(); break;
+      case AF_ORDEM: afMontarOrdem(); break;
+      case AF_PERMITIDOS: afMontarPermitidos(); break;
+      case AF_HEROCAT: afMontarHeroCat(); break;
       case AF_TECLADO: teclado_folha_montar(&ajFolha, AF_TECLADO); break;
     }
   }
