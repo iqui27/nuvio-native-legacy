@@ -2517,7 +2517,7 @@ static float homeFileiraX(int r, int c) {
 // NV_DIN_FOLGA_BASE da base (nao sobra vao embaixo; a folga e a do aviso de
 // "cabem mais fileiras"). Lista curta que cabe inteira: fica em zero.
 #define HOME_AVISO_DY    30.0f    // da base da ultima fileira ao aviso de fim
-#define HOME_AVISO_FOLGA 133.0f   // aviso de duas linhas ate a margem segura
+#define HOME_AVISO_FOLGA 140.0f   // aviso de duas linhas ate a margem segura
 static float dinRolagemCentrada(int r, float off) {
   float total = 0.0f, s, sMax;
   int i;
@@ -9682,10 +9682,10 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   i = k->c < FAROL_FM1_CARDS ? k->c : FAROL_FM1_CARDS - 1;
   farolilha_fm1_amostrar(ms, red, i, &pose);
   k2 = *k;
-  { float sx = k->w / 132.0f;   /* a prancha mede o cartaz em 132 */
+  { float sx = k->w / 132.0f, sy = k->h / 198.0f;   /* a prancha mede o cartaz em 132x198 */
     float w2 = k->w * pose.scale, h2 = k->h * pose.scale;
     k2.px = k->px + pose.dx * sx + (k->w - w2) * 0.5f;
-    k2.py = k->py + pose.dy * sx + (k->h - h2) * 0.5f;
+    k2.py = k->py + pose.dy * sy + (k->h - h2) * 0.5f;
     k2.w = w2; k2.h = h2; }
   if (!red && k->c == 0) {
     /* o veu atras das capas: so enquanto a fileira esta em movimento */

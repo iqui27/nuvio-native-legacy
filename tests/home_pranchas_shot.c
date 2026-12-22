@@ -38,7 +38,7 @@ time_t __wrap_time(time_t *t) {
 
 // Relogio de quadros: com ticV ligado, 16 ms por quadro desenhado, para as
 // animacoes medidas em SDL_GetTicks nao pularem na maquina lenta.
-static Uint32 ticV;
+static Uint32 ticV, ticPasso = 16;
 Uint32 __real_SDL_GetTicks(void);
 Uint32 __wrap_SDL_GetTicks(void) { return ticV ? ticV : __real_SDL_GetTicks(); }
 
@@ -114,7 +114,7 @@ static void quadroP(const char *png) {
   const float dt = 1.0f / 60.0f;
   Uint32 agora = SDL_GetTicks();
   int din = ajustes_home_layout() == HOME_LAYOUT_DINAMICA, vt = vertudo_aberta();
-  if (ticV) ticV += 16;
+  if (ticV) ticV += ticPasso;
   SDL_PumpEvents(); tex_bombear(12);
   home_atualizar(dt, agora);
   if (!detail_aberto() && !vt && home_pediu_abrir()) {   // como app.c: OK num cartao abre a pagina
@@ -494,7 +494,7 @@ static int cenaP(void) {
     static FarolUsrItem fi[FAROL_USR_FIL_ITENS]; char chave[192] = "";
     Cena c = C_TOP; c.focoChave = NULL;
     ajustesP(c.layout, 0, 0, 0); montaP(&c, 0); abreP(&c);
-    char s[] = "barbie nope oppenheimer interstellar arrival dune-part-two blade-runner-2049 past-lives";
+    char s[] = "everything-everywhere-all-at-once nope oppenheimer interstellar arrival dune-part-two blade-runner-2049 past-lives";
     int n = 0;
     for (char *p = strtok(s, " "); p && n < 12; p = strtok(NULL, " ")) {
       const Tit *t = tit(p); FarolUsrItem *f = &fi[n];
@@ -512,18 +512,19 @@ static int cenaP(void) {
     c.focoChave = chave; c.focoCol = 0;
     if (!focarCena(&c)) return 0;
     quadrosP(90, arqP("-antes"));
+    ticV = __real_SDL_GetTicks();   // daqui em diante a gravacao do PNG nao conta como tempo
     okLongoHome(); assert(ctx_aberto()); quadrosP(60, arqP("-menu"));
     teclaCtx(SDLK_RETURN);   // "Gerar novamente" e a primeira linha
     fprintf(stderr, "[p] desfazer=%d ctx=%d\n", ilhaacao_tem_desfazer(), ctx_aberto());
-    ticV = __real_SDL_GetTicks();
-    for (int q = 0; q < 128; q++) { char x[12]; snprintf(x, sizeof x, "-m%03d", q); quadroP(q % 8 == 2 ? arqP(x) : NULL); SDL_Delay(4); }
-    quadrosP(60, arqP(NULL));
+    const int filme = eh("UA17h"); if (!filme) ticPasso = 48;
+    for (int q = 0; q < (filme ? 128 : 44); q++) { char x[12]; snprintf(x, sizeof x, "-m%03d", q); quadroP(filme && q % 8 == 2 ? arqP(x) : NULL); SDL_Delay(4); }
+    ticPasso = 16; quadrosP(30, arqP(NULL));
     if (eh("UA17h")) return 1;
     fprintf(stderr, "[p] aviso na tela=%d\n", ilhaacao_tem_desfazer());
-    assert(ilha_aviso_abrir()); quadrosP(80, arqP(eh("RpWOH") ? NULL : "-aviso"));
+    assert(ilha_aviso_abrir()); quadrosP(60, arqP(eh("RpWOH") ? NULL : "-aviso"));
     if (eh("RpWOH")) return 1;
     ilha_modal_fechar(0); ilhaacao_botao(1);
-    quadrosP(30, arqP("-volta")); quadrosP(150, arqP(NULL)); return 1;
+    quadrosP(20, arqP("-volta")); ticPasso = 48; quadrosP(60, arqP(NULL)); return 1;
   }
   // --- EI-14 ---
   if (eh("GAteU")) {
