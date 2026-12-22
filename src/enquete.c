@@ -360,7 +360,7 @@ static void mostrarResultado(void) {
   m.nBotoes = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ok"));
   memset(&e, 0, sizeof e);
-  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "check";
+  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_circle-check";
   e.texto = i18n("Obrigado pelo voto"); e.ms = 30000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_RESULTADO);
@@ -387,7 +387,7 @@ static void optoutFeito(void) {
   ajustes_espelhar_enquetes(0);
   enquete_definir_optout(1);
   memset(&a, 0, sizeof a);
-  a.icone = "aj_bell"; a.frase = i18n("Você não vai mais receber enquetes");
+  a.icone = "aj_bell-off"; a.frase = i18n("Você não vai mais receber enquetes");
   a.titulo = ""; a.onde = i18n("Dá para ligar de novo em Ajustes.");
   a.tipo = ILHA_INFO; a.desfazer = desfazerOptout;
   ilhaacao_feita(&a);
@@ -426,7 +426,7 @@ static void aplicar(const Resp *r) {
       const char *t = r->status == 410 ? i18n("Esta enquete já terminou.")
                                        : i18n("Não deu para enviar o voto. Tente de novo.");
       if (r->status == 410) memset(&cur, 0, sizeof cur);
-      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_triangle-alert", t, 6000u, 0);
+      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_circle-alert", t, 6000u, 0);
       atualizarPonto();
       return;
     }

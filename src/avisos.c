@@ -1376,14 +1376,15 @@ static void anunciarItem(const Aviso *it) {
       // A ARTE 16:9 do titulo quando ele esta no catalogo; senao o cartaz.
       idx = r->imdb[0] ? cat_indice_por_imdb(r->imdb) : -1;
       { const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
-        snprintf(m.arte, sizeof m.arte, "%s", ci && ci->backdrop[0] ? ci->backdrop : r->poster); }
+        snprintf(m.arte, sizeof m.arte, "%s", ci && ci->backdrop[0] ? ci->backdrop : r->poster);
+        if (ci) snprintf(m.logo, sizeof m.logo, "%s", ci->logo); }
       snprintf(m.rosto, sizeof m.rosto, "%s", r->deAvatar);
       snprintf(m.rostoNome, sizeof m.rostoNome, "%s", r->deNome[0] ? r->deNome : "?");
       m.salvos = 1; m.nBotoes = 3;
       snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ver"));
-      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "play");
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "%s", layout_tv_ativo() ? "aj_info" : "play");
       snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Salvar"));
-      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_bookmark");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "%s", layout_tv_ativo() ? "aj_plus" : "aj_bookmark");
       snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Dispensar"));
       e.modal = &m;
       break; }

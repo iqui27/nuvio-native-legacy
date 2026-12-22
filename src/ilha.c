@@ -774,7 +774,7 @@ static const char *rotuloBotao(int i) {
 }
 static const char *iconeBotao(int i) {
   if (modalAviso) return modalM.botaoIcone[i][0] ? modalM.botaoIcone[i] : NULL;
-  if (i == 0) return "play";
+  if (i == 0) return modalQual == ILHA_JUNTOS && layout_tv_ativo() ? "aj_users" : "play";
   if (modalQual == ILHA_ESTREIA) return i == 1 ? "aj_clock" : "aj_x";
   if (i == 1) return "aj_info";
   if (modalQual == ILHA_VIVO && i == 2) return "aj_x";
@@ -2202,11 +2202,21 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
 #define MD_LOGO_W  380.0f
 #define MD_LOGO_H   80.0f
 #define AT_W       640.0f   // painel da atividade (Home loading)
-#define AT_H       340.0f   // cabe cabecalho + barra + chips + botao sem colisao
+#define AT_H       292.0f   // sumw7: 32 + titulo + add-ons + barra + dois quadros + botao + 21
 
 static float modalSinopseExtra(void) {
   return !modalAviso && !modalAtividade && modalC.sinopse[0]
        ? fmaxf(0, sinopse_entrelinha(TXT_CAPTION, 30) - 30) : 0;
+}
+
+// "Feito", recomendacao e as opcoes e o resultado da enquete (KwGrm, bNd7Y,
+// kP22I, CfpGh, o782PK, TlcHt): na TV o aviso e a PILULA CRESCIDA, a mesma forma
+// dos cartoes (1120 no topo). Os que perguntam (Juntos, convite da enquete,
+// conta) seguem a Pergunta de 840 no centro.
+static int avisoFormaIlha(void) {
+  return layout_tv_ativo() && !telefoneui_ativo() && modalAviso && !modalM.cabecalho &&
+         (modalM.salvos || modalM.resultado || (modalM.arte[0] && !strncmp(modalChave, "enquete:", 8)) ||
+          !strcmp(modalChave, ILHA_ACAO_CHAVE));
 }
 
 static float larguraModalAviso(void) {
@@ -2216,7 +2226,7 @@ static float larguraModalAviso(void) {
 
 static GfxRect modalAlvo(GfxRect p, int dir) {
   int compacto = modalAtividade && atvTemCarga;
-  if (!compacto && modalAviso && modalM.cabecalho != 2 && layout_tv_ativo() && !telefoneui_ativo())
+  if (!compacto && modalAviso && modalM.cabecalho != 2 && !avisoFormaIlha() && layout_tv_ativo() && !telefoneui_ativo())
     return (GfxRect){ (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f,
                       roundf((NV_TELA_H - modalAvisoH) * 0.5f),
                       MODAL21_PERGUNTA_W, modalAvisoH };
@@ -2352,6 +2362,17 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
   return natural;
 }
 #endif
+// Botao de modal na TV. O foco cruza na mola do foco (modalFocoA): so durante a
+// troca os dois estados sao desenhados, um por cima do outro.
+static void botaoModalTV(GfxRect r, int i, const char *ic, int est, float a) {
+  float f = est == MODAL21_BTN_DESABILITADO ? 0.0f : anim_clamp(modalFocoA[i], 0.0f, 1.0f);
+  if (ajustes_animacoes_reduzidas() || anim_politica_reduzida) f = i == modalFoco && est != MODAL21_BTN_DESABILITADO ? 1.0f : 0.0f;
+  if (f < 0.98f) modal21_botao(r, rotuloBotao(i), ic, 0, est, a * (f > 0.02f ? 1.0f - f : 1.0f));
+  if (f > 0.02f) modal21_botao(r, rotuloBotao(i), ic, 1, est, a * (f < 0.98f ? f : 1.0f));
+  if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
+    ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
+}
+
 // A variante com cabecalho (IlhaModal.cabecalho): a ilha do relogio crescida (F09 Pergunta na TV).
 // "21:20 | A" no canto direito de um cartao do player. Devolve o x da hora.
 static float ilhaHoraAvatar(float dir, float yc, float a) {
@@ -2408,15 +2429,12 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
       modal21_botoes_dividir(cw, n, natW, outW);
       float bx = x;
       for (int i = 0; i < n; i++) {
-        const char *rot = rotuloBotao(i);
         const char *ic = iconeBotao(i);
         GfxRect r = { bx, by, outW[i], btnH };
         int est = modalEstiloBotao(i);
-        modal21_botao(r, rot, ic, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
+        botaoModalTV(r, i, ic, est, a);
         if (!perigo && i != modalFoco)
           gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
-        if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
-          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       }
     }
@@ -2612,11 +2630,163 @@ static float arteLadoW(const char *url) {
   float asp = url && url[0] ? tex_aspecto(url) : 0.0f;
   return asp > 0.05f && asp < 1.0f ? MD_ARTE_H * (2.0f / 3.0f) : MD_ARTE_W;
 }
+// A PILULA CRESCIDA na TV (gSHzx, EzHTh, Y3eKNA, kP22I, KwGrm, bNd7Y): 32 de
+// margem, a arte 480x270 (ou o cartaz 120x180 com a coluna no meio dele), a
+// coluna com logo de 380x80, a linha forte, o texto em linhas de 28, o estado no
+// pe da arte, e os botoes de 56 a 24 dela. Devolve a altura.
+typedef struct {
+  const char *arte, *logo, *titulo, *linha, *texto, *estado, *rosto, *rostoNome;
+  int temRosto, ponto, salvos, resultado;   // ponto: 1 = acento, 2 = vermelho de "agora"
+} PilulaCrescida;
+#define PC_CARTAZ_W  120.0f
+#define PC_CARTAZ_H  180.0f
+static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, int desenha) {
+  float asp = c->arte && c->arte[0] ? tex_aspecto(c->arte) : 0.0f;
+  int cartaz = asp > 0.05f && asp < 1.0f, semArte = !c->arte || !c->arte[0];
+  float lw = semArte ? 0.0f : cartaz ? PC_CARTAZ_W : MD_ARTE_W, lh = semArte ? 0.0f : cartaz ? PC_CARTAZ_H : MD_ARTE_H;
+  float ax = m.x + MD_PAD, ay = m.y + MD_PAD, cx = ax + lw + (semArte ? 0.0f : cartaz ? 24.0f : 32.0f);
+  float cw = m.x + m.w - MD_PAD - cx, y = ay, by = ay + lh + 24.0f;
+  if (semArte) {   // CfpGh e TlcHt: titulo, frase e, no resultado, as opcoes votadas
+    float ad = desenha ? a : 0.0f;
+    if (ad > 0.0f) {
+      TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw);
+      txt_desenhar_alpha(t, cx, y + 17.0f - (float)t.h * 0.5f, ad);
+    }
+    y += 34.0f;
+    if (c->texto && c->texto[0]) {
+      y += c->resultado ? 24.0f : 7.0f;
+      y += txt_bloco_corta(c->resultado ? TXT_PAPEL_BODY : TXT_PAPEL_BODY_L, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                           cx, y, cw, c->resultado ? 28.0f : 27.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+    }
+    for (int i = 0; c->resultado && i < 3 && modalM.lista[i][0]; i++) {
+      int p = modalM.pct[i] < 0 ? 0 : modalM.pct[i] > 100 ? 100 : modalM.pct[i], meu = modalM.escolha == i + 1;
+      y += i ? 24.0f : 20.0f;
+      if (ad > 0.0f) {
+        char pc[8], nome[160];
+        float f = cw * (float)p / 100.0f;
+        snprintf(pc, sizeof pc, "%d%%", p);
+        snprintf(nome, sizeof nome, meu ? "%s · %s" : "%s", modalM.lista[i], i18n("seu voto"));
+        TxtLinha n = txt_linha(TXT_PAPEL_CAPTION_STRONG, pc, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        TxtLinha t = txt_linha_corta(meu ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, nome,
+                                     GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw - (float)n.w - 24.0f);
+        GfxRect tr = { cx, y + 33.0f, cw, 6.0f };
+        txt_desenhar_alpha(t, cx, y + (27.0f - (float)t.h) * 0.5f, meu ? ad : ad * GFX_TOK_A(NV_C_GLASS_FG_88));
+        txt_desenhar_alpha(n, cx + cw - (float)n.w, y, ad * GFX_TOK_A(NV_C_GLASS_FG_88));
+        gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ad);
+        if (f > 6.0f) {
+          float r = GFX_TOK_R(NV_C_GLASS_FG), g = GFX_TOK_G(NV_C_GLASS_FG), b = GFX_TOK_B(NV_C_GLASS_FG);
+          if (meu) ajustes_acento(&r, &g, &b);
+          gfx_cor((GfxRect){ tr.x, tr.y, f, tr.h }, 0.5f, r, g, b, meu ? ad : ad * GFX_TOK_A(NV_C_GLASS_FG_66));
+        }
+      }
+      y += 39.0f;
+    }
+    by = y + 24.0f;
+  }
+  if (!desenha) return by + MODAL21_BOTAO_H + MD_PAD - m.y;
+  if (a < 0.01f) return 0.0f;
+  if (!semArte) {
+    GfxRect ra = { ax, ay, lw, lh };
+    GLuint tex = c->arte && c->arte[0] ? tex_obter_larg(c->arte, lw) : 0;
+    float r = (cartaz ? 12.0f : 18.0f) / lh;
+    if (tex) {
+      gfx_tex_aspect_atual = asp;
+      gfx_rect(ra, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, r, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else gfx_cor(ra, r, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a); }
+  if (semArte) ;
+  else if (cartaz) {   // titulo 28/700 e a frase, centrados na altura do cartaz
+    y = ay + (lh - 34.0f - 7.0f - 27.0f) * 0.5f;
+    TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw);
+    txt_desenhar_alpha(t, cx, y + 17.0f - (float)t.h * 0.5f, a);
+    y += 34.0f + 7.0f;
+    const char *f = c->texto && c->texto[0] ? c->texto : c->linha;
+    if (f && f[0])
+      txt_bloco_corta(TXT_PAPEL_BODY_L, f, GFX_TOK_BYTES(NV_C_GLASS_FG), cx, y, cw, 27.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+  } else {
+    GLuint lt = c->logo && c->logo[0] ? tex_obter_larg_qualquer(c->logo, MD_LOGO_W) : 0;
+    float al = lt ? tex_aspecto(c->logo) : 0.0f;
+    if (lt && al > 0.0f) {   // contido e centrado na caixa de 380x80
+      float h = MD_LOGO_H, w = h * al;
+      if (w > MD_LOGO_W) { w = MD_LOGO_W; h = w / al; }
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){ cx + (MD_LOGO_W - w) * 0.5f, y + (MD_LOGO_H - h) * 0.5f, w, h }, lt,
+               tex_marca_escura(c->logo) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      y += MD_LOGO_H;
+    } else {
+      // Sem logo, o nome; o longo quebra em duas linhas (DAK98).
+      TxtLinha t = txt_linha(TXT_PAPEL_DISPLAY, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      if ((float)t.w <= cw) { txt_desenhar_alpha(t, cx, y, a); y += (float)t.h; }
+      else y += txt_bloco_corta(TXT_PAPEL_DISPLAY, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), cx, y, cw, (float)t.h * 1.02f, a, 2);
+    }
+    y += 12.0f;
+    if (c->linha && c->linha[0]) {
+      float lx = cx, alt = c->temRosto ? 36.0f : 27.0f;
+      if (c->temRosto) { rostoEm((GfxRect){ cx, y, 36.0f, 36.0f }, c->rosto, c->rostoNome, a); lx += 36.0f + 12.0f; }
+      TxtLinha t = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, c->linha, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cx + cw - lx);
+      txt_desenhar_alpha(t, lx, y + (alt - (float)t.h) * 0.5f, a);
+      y += alt + 12.0f;
+    }
+    float ye = ay + lh - 20.0f;
+    if (c->texto && c->texto[0]) {
+      float lead = sinopse_entrelinha(TXT_PAPEL_BODY, 28.0f);
+      int linhas = (int)((ye - (c->estado && c->estado[0] ? 8.0f : -20.0f) - y) / lead);
+      if (linhas > 3) linhas = 3;
+      if (linhas >= 1)
+        txt_bloco_corta(sinopse_estilo(TXT_PAPEL_BODY), c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), cx, y, cw, lead,
+                        a * GFX_TOK_A(NV_C_GLASS_FG_88), linhas);
+    }
+    if (c->estado && c->estado[0]) {
+      float ex = cx, yc = ye + 10.0f;
+      if (c->ponto) {
+        float r = GFX_TOK_R(NV_C_V3_ERRO), g = GFX_TOK_G(NV_C_V3_ERRO), b = GFX_TOK_B(NV_C_V3_ERRO);
+        if (c->ponto == 1) ajustes_acento(&r, &g, &b);
+        gfx_cor((GfxRect){ cx, yc - 4.0f, 8.0f, 8.0f }, 0.5f, r, g, b, a);
+        ex += 8.0f + 12.0f;
+      }
+      TxtLinha t = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, c->estado, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cx + cw - ex);
+      txt_desenhar_alpha(t, ex, yc - (float)t.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    }
+  }
+  if (a > 0.3f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
+    ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
+  }
+  { float x = ax;
+    for (int i = 0; i < nBotoes(); i++) {
+      GfxRect r = { x, by, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
+      plrui_botao_repouso(r, a * (1.0f - anim_clamp(modalFocoA[i], 0.0f, 1.0f)));
+      botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
+      x += r.w + MODAL21_BOTAO_GAP;
+    } }
+  if (c->salvos) {   // "Salvos" e a seta: o lado para onde a tecla leva
+    float xr = m.x + m.w - MD_PAD, yc = by + MODAL21_BOTAO_H * 0.5f, ap = a * GFX_TOK_A(NV_C_GLASS_FG_66);
+    TxtLinha t = txt_linha(TXT_PAPEL_LABEL_S, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float x0 = xr - 20.0f - 6.0f - (float)t.w;
+    txt_desenhar_alpha(t, x0, yc - (float)t.h * 0.5f, ap);
+    gfx_icone((GfxRect){ xr - 20.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), ap);
+    if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
+  }
+  return m.h;
+}
+
 static float layoutModalAviso(GfxRect m, float a, int desenha) {
   const IlhaModal *c = &modalM;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return modalTelefone(m, c, a, desenha, 0);
 #endif
+  if (avisoFormaIlha()) {
+    char linha[240];
+    snprintf(linha, sizeof linha, "%s%s%s", c->rostoNome, c->rostoNome[0] && c->estado[0] ? " · " : "", c->estado);
+    PilulaCrescida p = { .arte = c->arte, .logo = c->logo, .titulo = c->titulo, .linha = c->rostoNome[0] ? linha : c->linha,
+                         .texto = c->fala[0] ? c->fala : c->texto, .rosto = c->rosto, .rostoNome = c->rostoNome,
+                         .temRosto = c->rostoNome[0] != 0, .salvos = c->salvos, .resultado = c->resultado };
+    if (c->resultado) {   // TlcHt: "Obrigado pelo voto" em cima, a pergunta embaixo, sem arte
+      p.arte = ""; p.titulo = c->kicker; p.texto = c->titulo; p.estado = "";
+    } else if (!c->salvos && strcmp(modalChave, ILHA_ACAO_CHAVE)) p.texto = c->rodape;   // o782PK
+    return layoutPilulaCrescida(m, &p, a, desenha);
+  }
   if (c->cabecalho == 2) return layoutModalPergunta(m, a, desenha);
   if (c->cabecalho) return layoutModalCabecalho(m, a, desenha);
   if (layout_tv_ativo()) {
@@ -2775,12 +2945,9 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
       modal21_botoes_dividir(areaW, n, natW, outW);
       float bx = x;
       for (int i = 0; i < n; i++) {
-        const char *rot = rotuloBotao(i);
         GfxRect r = { bx, by, outW[i], MODAL21_BOTAO_H };
         int est = modalEstiloBotao(i);
-        modal21_botao(r, rot, NULL, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
-        if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
-          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
+        botaoModalTV(r, i, NULL, est, a);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       }
       if (temSalvos) {
@@ -2980,6 +3147,59 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
   return MD_PAD + corpoH + 24.0f + BOTAO_H_SECUNDARIO + MD_PAD;
 }
 
+// PAINEL DA CARGA DA HOME na TV (sumw7, I0slsC; 640x292): titulo e tempo, os
+// add-ons com a contagem, a barra branca de 6, dois quadros de 60 e Fechar.
+static void painelCargaTV(GfxRect m, float a) {
+  const IlhaAtvCarga *k = &atvCarga;
+  float x = m.x + MD_PAD, w = m.w - 2.0f * MD_PAD, dir = x + w, fraco = a * GFX_TOK_A(NV_C_GLASS_FG_66);
+  float alvoB = !k->ativo ? 1.0f : k->total > 0 ? fminf(1.0f, (float)k->prontos / (float)k->total) : 0.18f;
+  int quieto = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  unsigned seg = k->ms / 1000u;
+  char b[32];
+  TxtLinha t;
+  if (a < 0.01f) return;
+  snprintf(b, sizeof b, "%u:%02u", seg / 60u, seg % 60u);
+  t = txt_linha(TXT_PAPEL_CAPTION, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  txt_desenhar_alpha(t, dir - (float)t.w, m.y + 49.5f - (float)t.h * 0.5f, fraco);
+  t = txt_linha_corta(TXT_PAPEL_TITLE, atvTitulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, w - (float)t.w - 24.0f);
+  txt_desenhar_alpha(t, x, m.y + 49.5f - (float)t.h * 0.5f, a);
+  t = txt_linha(TXT_PAPEL_CAPTION, i18n("Add-ons"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  txt_desenhar_alpha(t, x, m.y + 92.5f - (float)t.h * 0.5f, fraco);
+  snprintf(b, sizeof b, "%d / %d", k->prontos, k->total);
+  t = txt_linha(TXT_PAPEL_CAPTION_STRONG, b, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  txt_desenhar_alpha(t, dir - (float)t.w, m.y + 92.5f - (float)t.h * 0.5f, a);
+  atvBarraA = quieto ? alvoB : anim_mola(atvBarraA, alvoB, ilhaDtQuadro, NV_MOTION_VEIL_K);
+  { GfxRect tr = { x, m.y + 117.0f, w, 6.0f };
+    float f = tr.w * anim_clamp(atvBarraA, 0.0f, 1.0f);
+    gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+    if (f > 6.0f) gfx_cor((GfxRect){ tr.x, tr.y, f, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    // A luz que varre o trecho cheio, so enquanto carrega.
+    if (k->ativo && !quieto && f > 40.0f) {
+      float lw = 70.0f, lx = tr.x - lw + (f + lw) * (float)(SDL_GetTicks() % 1400u) / 1400.0f;
+      float l0 = fmaxf(lx, tr.x), l1 = fminf(lx + lw, tr.x + f);
+      if (l1 - l0 > 4.0f) gfx_cor((GfxRect){ l0, tr.y, l1 - l0, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.18f * a);
+    } }
+  for (int i = 0; i < 2; i++) {
+    int v = i ? k->falhas : k->fileiras;
+    GfxRect q = { x + (float)i * ((w - 16.0f) * 0.5f + 16.0f), m.y + 139.0f, (w - 16.0f) * 0.5f, 60.0f };
+    unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+    unsigned tom = i && v > 0 ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
+    gfx_cor(q, 20.0f / q.h, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a);
+    snprintf(b, sizeof b, "%d", v);
+    t = txt_linha(TXT_PAPEL_TITLE, b, GFX_TOK_BYTES(tom), 255);
+    txt_desenhar_alpha(t, q.x + 16.0f, m.y + 159.5f - (float)t.h * 0.5f, a);
+    t = txt_linha(TXT_PAPEL_CAPTION, i18n(i ? "Falhas" : "Fileiras"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(t, q.x + 16.0f, m.y + 187.0f - (float)t.h * 0.5f, fraco);
+  }
+  if (a > 0.3f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
+    ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
+  }
+  botaoModalTV((GfxRect){ x, m.y + 215.0f, modal21_botao_largura(rotuloBotao(0), NULL), MODAL21_BOTAO_H }, 0, NULL,
+               MODAL21_BTN_NORMAL, a);
+}
+
 static void desenharModal(GfxRect m, float a) {
   const IlhaCartao *c = &modalC;
   if (modalAviso) { if (a >= 0.01f) layoutModalAviso(m, a, 1); return; }
@@ -3012,6 +3232,7 @@ static void desenharModal(GfxRect m, float a) {
   int i;
   if (a < 0.01f) return;
   ajustes_acento(&cr, &cg, &cb);
+  if (modalAtividade && atvTemCarga && layout_tv_ativo()) { painelCargaTV(m, a); return; }
   if (modalAtividade && atvTemCarga) {
     // PAINEL COMPACTO da carga da Home: titulo + etapa a esquerda, o tempo
     // como contador ao vivo (m:ss) a direita, a barra fina dos add-ons e dois
@@ -3183,6 +3404,23 @@ static void desenharModal(GfxRect m, float a) {
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       } }
+    return;
+  }
+  if (layout_tv_ativo() && !telefoneui_ativo()) {
+    char linha[240] = "", estado[120] = "";
+    PilulaCrescida p = { .arte = c->arte[0] ? c->arte : c->poster, .logo = c->logo, .titulo = c->titulo,
+                         .linha = linha, .texto = c->sinopse, .estado = estado, .salvos = modalTemSalvos() };
+    if (modalQual == ILHA_JUNTOS) snprintf(linha, sizeof linha, "%s", c->pessoa);
+    else if (modalQual == ILHA_AMIGO) snprintf(linha, sizeof linha, i18n("%s · agora"), c->pessoa);
+    else {
+      if (c->serie && c->t > 0 && c->e > 0) {
+        if (c->epNome[0]) snprintf(linha, sizeof linha, i18n("T%dE%d · %s"), c->t, c->e, c->epNome);
+        else snprintf(linha, sizeof linha, i18n("T%dE%d"), c->t, c->e);
+      }
+      snprintf(estado, sizeof estado, "%s%s%s", i18n("Episódio novo"), c->quando[0] ? " · " : "", c->quando);
+      p.ponto = 1;
+    }
+    layoutPilulaCrescida(m, &p, a, 1);
     return;
   }
   // A arte: o still do episodio quando ha, senao o fundo do titulo, senao o cartaz.
@@ -3874,7 +4112,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       else if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f && layout_tv_ativo())
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * tr * camadaA);
       // Pergunta W1WJJ (F11-30): a mesma camada neutra das perguntas do player.
-      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f && layout_tv_ativo())
+      // A mesma camada das perguntas do player em todo modal da ilha (pranchas
+      // de 22/12: a folha e escura, a arte atras so tinge).
+      else if (modalT > 0.01f && layout_tv_ativo())
         plrui_folha_leitura(R, raio * R.h, tr * camadaA);
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
       gfx_vidro_camada = camAnt;

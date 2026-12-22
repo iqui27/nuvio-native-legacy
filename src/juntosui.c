@@ -1133,11 +1133,13 @@ void juntosui_atualizar(Uint32 agora) {
     const JsMembro *host = NULL;
     int i;
     snprintf(c.chave, sizeof c.chave, "juntos:active:%s", juntos_id());
-    snprintf(c.titulo, sizeof c.titulo, "%s", i18n("Assistir Juntos em andamento"));
+    // Na TV o cartao e do TITULO, com quem abriu a sala na linha (Y3eKNA).
+    int tv = layout_tv_ativo() && juntos_titulo()[0];
+    snprintf(c.titulo, sizeof c.titulo, "%s", tv ? juntos_titulo() : i18n("Assistir Juntos em andamento"));
     for (i = 0; i < sala->sala.n; i++) {
       if (sala->sala.m[i].anf) { host = &sala->sala.m[i]; break; }
     }
-    snprintf(c.pessoa, sizeof c.pessoa, "%s · %s", host ? host->nome : "", juntos_titulo());
+    snprintf(c.pessoa, sizeof c.pessoa, "%s · %s", host ? host->nome : "", tv ? i18n("Assistir Juntos") : juntos_titulo());
     snprintf(c.poster, sizeof c.poster, "%s", sala->sala.poster);
     c.progresso = -1;
     ilha_cartao(ILHA_JUNTOS, &c);

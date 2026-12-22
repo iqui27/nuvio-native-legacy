@@ -83,6 +83,7 @@ typedef struct {
   char chips[3][32];        // generos, em pilulas
   char estado[80];          // na base da coluna ("há 12 min")
   char rodape[120];         // a direita dos botoes ("Recusar não avisa a pessoa.")
+  char logo[512];           // logo do titulo no lugar do nome (so com arte deitada)
   char arte[NV_ARTE_URL_MAX];          // 480x270; com `rosto`, ele vai no canto da arte
   char rosto[256];          // url do avatar (vazio = so a inicial de rostoNome)
   char rostoNome[64];
