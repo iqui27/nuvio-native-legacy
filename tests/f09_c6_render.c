@@ -520,7 +520,7 @@ int main(void) {
   if (cat_n() == 0) popularCatalogo();
   aquecerHome(win, 30);
 
-  capturarGuiaV01V04(win, outDir);
+  if (!getenv("F09_C6_SO_DICAS")) capturarGuiaV01V04(win, outDir);   /* rodada curta so das dicas */
   capturarDicasD01D04(win, outDir);
 
   printf("f09_c6_render: tudo ok\n");

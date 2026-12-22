@@ -919,6 +919,7 @@ void dicascontrole_desenhar(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     modal21_p5_desenhar_fundo(&telaP5, 1.0f);
     gfx_vidro_sem_aro = semAro;
+    if (telaP5.estado == M21_ABERTO || telaP5.estado == M21_ABRINDO) gpc_fundo_tela(telaP5.alfaConteudo);
     if (recortado) rec = modal21_p5_recorte_iniciar(&telaP5);
     if (red) { gesto = ehSegurar(modo, pagina) ? 1 : 0; prensa = 0; }
     desenharTV(modo, prensa, gesto, telaP5.alfaConteudo);
