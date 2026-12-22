@@ -205,7 +205,7 @@ static void gs_agenda_linha(const EspEvento *fx, int id, float x, float y, float
   gd_tx(GD_BODYL, vs, forte, tx, y + 51.0f, tw);
 
   char cid[128], cnome[160];
-  gd_tx(GD_CAP, espcasar_resolver_canal_preferido(fx, cid, sizeof cid, cnome, sizeof cnome, NULL, 0)
+  gd_tx(GD_CAP, gs_canal_pref(fx, cid, sizeof cid, cnome, sizeof cnome)
                   ? cnome : (fx->nEmissoras ? fx->emissoras[0] : i18n("Ver transmissão")), canal, tx, y + 85.0f, tw);
 
   ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);

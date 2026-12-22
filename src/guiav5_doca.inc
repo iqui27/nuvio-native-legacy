@@ -307,8 +307,9 @@ static float gd_cab_m;
  * direto ao destino. Em repouso destaca a pagina ativa; no topo destaca o
  * candidato sem acionar a pagina nem duplicar chip/anel. */
 static struct{double x,w;int ok;Uint32 ms;unsigned quadro;}gd_aba;
+static int gd_aba_sob_folha;   /* cabecalho da pagina real atras de uma folha: a capsula termina o caminho */
 static GfxRect gd_aba_passo(GfxRect alvo){
-  if(gd_cab_fundo||sem_foco||gd_sem_ponteiro){
+  if(gd_cab_fundo||sem_foco||(gd_sem_ponteiro&&!gd_aba_sob_folha)){
     return gd_aba.ok?(GfxRect){(float)gd_aba.x,alvo.y,(float)gd_aba.w,alvo.h}:alvo;
   }
   Uint32 ms=SDL_GetTicks();

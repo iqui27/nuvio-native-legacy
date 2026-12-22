@@ -2462,7 +2462,8 @@ static void gv_snapshot(void){
   int mudou=rev!=ult_rev||lista!=ult_lista;
   Uint32 interval=mudou?250:carregando?2000:10000;
   gv_fonte_validar();
-  if(gv_n && !gv_snap_force && agora-ult<interval && !strcmp(ult_screen,screen))return;
+  /* Filtro vazio com lista carregada (Favoritos sem canal) tambem respeita o intervalo. */
+  if((gv_n||gv_total_n) && !gv_snap_force && agora-ult<interval && !strcmp(ult_screen,screen))return;
   int auto_refresh=!gv_snap_force&&gv_n>0&&!gv_foco_manter[0];
   if(auto_refresh){
     int idx=(!strcmp(gv_pagina,"cartoes")?gd_cart_lin:gv_lin)-gv_off;
@@ -3444,6 +3445,7 @@ static void gv_screen(void){
   float pa=vm5?v21_vm5_entra():anim_suave(gv_pag_t);
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
+  if(ov)gd_aba_sob_folha=1;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
   if(esp){
     gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
@@ -3459,7 +3461,7 @@ static void gv_screen(void){
     gv_reg=topo&&gv_side_open&&!ov;gd_lado();gv_reg=0;
     gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
   }
-  gd_sem_ponteiro=ptr_ant;
+  gd_sem_ponteiro=ptr_ant;gd_aba_sob_folha=0;
   if(ov||sai){
     int e2=ov?err:!strcmp(gv_sai,"fontes-erro")&&gv_fonte_falha(&falha);
     const char *qual=ov?screen:gv_sai;

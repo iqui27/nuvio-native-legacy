@@ -250,6 +250,7 @@ static int gs_watch_id_match(const char *a, const char *b);
 static int gs_canal_info(const char *id, char *logo, size_t nl);
 static const char *gs_canal_quali = "";   /* selo do canal lido por ultimo em gs_canal_info */
 static const char *gs_evento_canal(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn);
+static int gs_canal_pref(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn);
 static int gs_watch_escolher(int idx, int fechar);
 static void gs_watch_sync_active(void);
 static int gs_live(int nth, const char **id, const char **name, const char **group);
@@ -274,7 +275,7 @@ static void gs_preview_desenhar(GfxRect film, const EspEvento *e, int sport, flo
     const char *playingId = player_id_canal();
     if (playingId && playingId[0] && e) {
       if ((gs_watch_active_id[0] && gs_watch_id_match(gs_watch_active_id, playingId)) ||
-          (espcasar_resolver_canal_preferido(e, cid, sizeof cid, NULL, 0, NULL, 0) &&
+          (gs_canal_pref(e, cid, sizeof cid, NULL, 0) &&
            gs_watch_id_match(cid, playingId))) {
         vivo = 1;
       }
@@ -1453,11 +1454,39 @@ static const char *gs_canal_por_nome(const char *nome) {
     }
   return mem[k].id;
 }
+/* Canal preferido do evento para o desenho. A busca varre a lista inteira (dezenas
+ * de milhares de nomes normalizados), entao a resposta vale 500 ms por jogo; as
+ * acoes (Assistir, abrir canal) consultam direto. */
+static int gs_canal_pref(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn) {
+  static struct { char ch[200], id[128], nome[160]; unsigned rev; Uint32 ms; int ok; } mem[16];
+  static int prox;
+  char ch[200];
+  if (cid && nc) cid[0] = 0;
+  if (nome && nn) nome[0] = 0;
+  if (!e || !espcasar_canal_preferido(e, NULL, 0, NULL, 0, NULL, 0)) return 0;
+  unsigned rev = guia_busca_revisao();
+  Uint32 agora = SDL_GetTicks();
+  snprintf(ch, sizeof ch, "%.31s|%.79s|%.85s", e->modalidade, e->ligaId, e->id);
+  int k = -1;
+  for (int i = 0; i < 16; i++) if (mem[i].ch[0] && !strcmp(mem[i].ch, ch)) { k = i; break; }
+  if (k < 0 || mem[k].rev != rev || agora - mem[k].ms >= 500) {
+    if (k < 0) { k = prox; prox = (prox + 1) % 16; }
+    snprintf(mem[k].ch, sizeof mem[k].ch, "%s", ch);
+    mem[k].rev = rev;
+    mem[k].ms = agora;
+    mem[k].ok = espcasar_resolver_canal_preferido(e, mem[k].id, sizeof mem[k].id,
+                                                  mem[k].nome, sizeof mem[k].nome, NULL, 0);
+  }
+  if (!mem[k].ok) return 0;
+  if (cid && nc) snprintf(cid, nc, "%s", mem[k].id);
+  if (nome && nn) snprintf(nome, nn, "%s", mem[k].nome);
+  return 1;
+}
 /* Canal do evento: o da programacao, senao a emissora oficial. */
 static const char *gs_evento_canal(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn) {
   cid[0] = nome[0] = 0;
   if (!e) return "";
-  if (espcasar_resolver_canal_preferido(e, cid, nc, nome, nn, NULL, 0)) return nome;
+  if (gs_canal_pref(e, cid, nc, nome, nn)) return nome;
   cid[0] = 0;
   if (!e->nEmissoras) return "";
   const char *id = gs_canal_por_nome(e->emissoras[0]);
@@ -2227,7 +2256,10 @@ static int gs_arrow(SDL_Keycode k, int repeat) {
         return 1;
       }
       if (tabsOn) focus = gs_tab == 3 && gs_mc_primeiro_pe() ? gs_mc_primeiro_pe() : 2090 + gs_tab;
-      else focus = gs_mc_ramo_futuro && focus == 2095 ? 2088 : 2020;
+      /* No «Ver canais» do cartao sobe para a acao do jogo: Lembrar antes da hora
+       * marcada, Assistir depois dela enquanto o placar nao abre. */
+      else focus = gs_mc_ramo_futuro && focus == 2095 && gs_mc_foco_existe(2088) ? 2088
+                 : gs_mc_ramo_futuro && focus == 2095 && gs_mc_foco_existe(2080) ? 2080 : 2020;
       return 1;
     }
     int at = -1, pick = -1;
