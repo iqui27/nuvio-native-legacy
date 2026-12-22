@@ -444,7 +444,10 @@ int main(void) {
   ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar(); assert(uxVeioBusca);
   ajustes_encerrar(); ajustes_iniciar(); assert(!uxVeioBusca);
   focarOpcao(AJ_TEX_MB);
-  triIlha=TRI_CHIPS; triChip=TRI_C_BUSCA; key(SDLK_RETURN); assert(ajustes_pediu_busca()==1);   // the Spotlight search, in Settings mode
+  triIlha=TRI_CHIPS; triChip=TRI_C_BUSCA; key(SDLK_RETURN);
+  // Na TV a busca e a folha "Buscar ajuste" (Lv4UN), sem sair de Ajustes; Voltar devolve o utilitario.
+  assert(triUtil==TRI_U_BUSCA && !ajustes_pediu_busca());
+  key(SDLK_ESCAPE); assert(!triUtil && triIlha==TRI_CHIPS && triChip==TRI_C_BUSCA);
   triIlha=TRI_LISTA; focoIndice=0;
 
   // Dependência (2.0.3): requisito interruptor, OK liga e o foco fica; requisito

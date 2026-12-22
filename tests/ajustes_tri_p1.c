@@ -91,6 +91,16 @@ static const PonteiroAlvo *linha(GfxRect r, int a) {
   return NULL;
 }
 
+// Na TV os utilitarios sao a folha: os alvos dela cobrem a tela e a linha em foco
+// tem de caber inteira na janela que rola, acima das acoes.
+static GfxRect folhaTela(void) { float s = ajustes_tamanho_ajustes(); return (GfxRect){ 0, 0, NV_TELA_W / s, NV_TELA_H / s }; }
+static int focoNaFolha(void) {
+  const TfCena *c = tfCena(&ajFolha); const TfCmd *r; float y;
+  if (!ajFolha.aberta || c->rola < 0 || !c->ft || !c->fRola) return 0;
+  r = &c->c[c->rola]; y = c->f.y - r->r.y;
+  return y >= ajFolha.rol - 1.0f && y + c->f.h <= ajFolha.rol + r->r.h + 1.0f;
+}
+
 // Portrait uses a grouped section list and opens each section as a page.
 static void retrato(void) {
   const PonteiroAlvo *v; int n, secoes = 0; float y0 = -1; int mesmaLinha = 1;
@@ -127,23 +137,23 @@ static void retrato(void) {
 static void alvosUtil(void) {
   const PonteiroAlvo *v[64], *a; int n;
   triIniciar(); triUtilAbrir(TRI_U_PRESETS); quadros(30); png("p1-presets");
-  n = listar(triIlha2R(), v, 64);
+  n = listar(folhaTela(), v, 64);
   confere(n >= TRI_PRESET_N + 1, "Presets: linhas e pilula registram alvos");
   valor[AJ_DET_BLUR_NAO_VISTOS] = 1; valor[AJ_PAUSA_ELENCO] = 1; valor[AJ_HERO_TRAILER] = 1;
-  a = linha(triIlha2R(), 2);
+  a = linha(folhaTela(), 2);
   confere(a != NULL, "Presets: a 3a linha tem alvo");
   if (a) { clicar(a); confere(triUtilLinhaVolta == 2 && triUtil == TRI_U_REVISAO, "Presets: toque na linha abre a previa desse preset"); }
-  // Review: the pills close or apply; a click on a row is OK = apply.
+  // Review: a pergunta da TV so tem as duas acoes como alvo (FA15K); as linhas so rolam.
   if (triUtil != TRI_U_REVISAO) { assert(triPresetPreparar(2)); triUtilAbrir(TRI_U_REVISAO); triUtilVolta = TRI_U_PRESETS; }
   quadros(30);
-  n = listar(triIlha2R(), v, 64);
-  confere(n >= rvN + 2, "Revisao: linhas e as duas pilulas registram alvos");
+  n = listar(folhaTela(), v, 64);
+  confere(n == 2, "Revisao: so as duas acoes registram alvo");
   if (n >= 2) { clicar(v[n - 1]); confere(triUtil == TRI_U_PRESETS && valor[AJ_HERO_TRAILER] == 1, "Revisao: toque em Manter volta sem mudar nada"); }
   assert(triPresetPreparar(2)); triUtilAbrir(TRI_U_REVISAO); triUtilVolta = TRI_U_PRESETS; quadros(30);
-  n = listar(triIlha2R(), v, 64);
+  n = listar(folhaTela(), v, 64);
   if (n >= 2) { clicar(v[n - 2]); confere(triUtil == TRI_U_PRESETS && valor[AJ_HERO_TRAILER] == 0, "Revisao: toque em Aplicar aplica o preset"); }
   quadros(20);
-  n = listar(triIlha2R(), v, 64);
+  n = listar(folhaTela(), v, 64);
   if (n) { clicar(v[n - 1]); confere(ajPenSaveKeyboard, "Presets: toque na pilula abre o nome do preset novo"); }
   key(SDLK_ESCAPE); quadros(5); key(SDLK_ESCAPE); quadros(5); if (triUtil) key(SDLK_ESCAPE); assert(!triUtil);
   // Parental rows and the chooser in the inspector
@@ -168,21 +178,16 @@ static void alvosUtil(void) {
 
 // P1-3: a long review list scrolls so the focused row stays visible.
 static void rolagem(void) {
-  const PonteiroAlvo *v[64], *a; int n;
   triIniciar(); rvN = 0;
   for (int op = 0; op < AJ_N && rvN < 30; op++)
     if (triMutavel(op) && ajOpcaoDisponivel(op)) { rvOps[rvN] = op; rvAntes[rvN] = valor[op]; rvDepois[rvN] = valor[op]; rvN++; }
   assert(rvN == 30);
   triUtilAbrir(TRI_U_REVISAO); triUtilVolta = 0; triLinha = 29; quadros(120); png("p1-revisao-rolada");
-  n = listar(triIlha2R(), v, 64);
-  a = linha(triIlha2R(), 29);
-  confere(a != NULL, "Revisao longa: a ultima linha em foco e visivel (tem alvo)");
-  if (a && n) confere(a->y + a->h <= v[n - 1]->y + 1.0f, "Revisao longa: a linha em foco fica acima das pilulas");
-  confere(triUtilRol > 100.0f, "Revisao longa: a lista rolou ate o foco");
+  confere(focoNaFolha(), "Revisao longa: a ultima linha em foco e visivel, acima das acoes");
+  confere(ajFolha.rol > 100.0f, "Revisao longa: a lista rolou ate o foco");
   triLinha = 0; quadros(120);
-  confere(triUtilRol < 1.0f, "Revisao longa: volta ao topo com a 1a linha em foco");
-  a = linha(triIlha2R(), 0);
-  confere(a != NULL, "Revisao longa: a 1a linha volta a ser visivel");
+  confere(ajFolha.rol < 1.0f, "Revisao longa: volta ao topo com a 1a linha em foco");
+  confere(focoNaFolha(), "Revisao longa: a 1a linha volta a ser visivel");
   key(SDLK_ESCAPE); triUtil = 0; triIlha = TRI_SECOES; rvN = 0;
 }
 
@@ -259,16 +264,16 @@ static void difJanela(void) {
   assert(uxNDifs >= 16);
   for (int i = 0; i < 12; i++) key(SDLK_DOWN);
   quadros(60); png("p1-diferentes-linha13");
-  n = listar(triIlha2R(), v, 64); assert(n >= 2);
-  { float pilula = v[n - 1]->y, topo = triListaR().y * ajustes_tamanho_ajustes();
-    a = NULL; for (int i = 0; i < n; i++) if (v[i]->focar == ajPontDif && v[i]->a == uxDifFoco) a = v[i];
+  n = listar(folhaTela(), v, 64); assert(n >= 2);
+  { float pilula = v[n - 1]->y;
+    a = NULL; for (int i = 0; i < n; i++) if (v[i]->focar == afPontFocar && !v[i]->b && v[i]->a == uxDifFoco) a = v[i];
     confere(uxDifFoco == 12 && a != NULL, "Diferentes: a 13a linha em foco tem alvo");
-    confere(visivelEm(a, topo, pilula), "Diferentes: a linha em foco fica dentro da ilha, acima das pilulas");
+    confere(focoNaFolha() && a && a->y + a->h <= pilula + 1.0f, "Diferentes: a linha em foco fica dentro da folha, acima das acoes");
     for (int i = 0; i < 12; i++) key(SDLK_UP);
     quadros(60);
-    n = listar(triIlha2R(), v, 64);
-    a = NULL; for (int i = 0; i < n; i++) if (v[i]->focar == ajPontDif && v[i]->a == 0) a = v[i];
-    confere(uxDifFoco == 0 && visivelEm(a, topo, pilula), "Diferentes: de volta ao topo a 1a linha esta visivel"); }
+    n = listar(folhaTela(), v, 64);
+    a = NULL; for (int i = 0; i < n; i++) if (v[i]->focar == afPontFocar && !v[i]->b && v[i]->a == 0) a = v[i];
+    confere(uxDifFoco == 0 && focoNaFolha() && a && a->y + a->h <= pilula + 1.0f, "Diferentes: de volta ao topo a 1a linha esta visivel"); }
   key(SDLK_ESCAPE); quadros(5);
   memcpy(valor, antes, sizeof antes); ajEscalaTestePct = 0;
   gfx_escala_txt_definir(ajustes_escala_texto());
@@ -865,7 +870,7 @@ static void r3DifEditor(void) {
       if (uxPendente == p0) { key(numero ? SDLK_LEFT : SDLK_DOWN); quadros(4); } }
     confere(uxEditor == 1 && uxPendente != p0 && valor[op] == salvo, "r3: as setas mudam o rascunho do editor sem gravar");
     key(SDLK_ESCAPE); quadros(30);
-    confere(!uxEditor && triUtil == TRI_U_DIF && valor[op] == salvo && triProfundidade() == 1,
+    confere(!uxEditor && triUtil == TRI_U_DIF && valor[op] == salvo && triProfundidade() == 0,
             "r3: Voltar fecha o editor e devolve Diferentes do padrao");
     for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) uxDifFoco = i;
     key(SDLK_RETURN); quadros(40);

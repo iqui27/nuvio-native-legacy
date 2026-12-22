@@ -111,9 +111,10 @@ static void movimento(void) {
   triBuscaAuthOp = AJ_ATMOS;   // a folha de autorização: na TV, as ações dos serviços ficam no inspetor
   triModalAvancar(1, .16f, 0);
   assert(triModalTempo == .5f);
-  assert(fabsf(ajModalFundoOpacidade(1) - (0.16f + 0.84f * (1.0f - anim_suave(0.5f)))) < 1e-4f);
+  // Nas ilhas da TV a pagina segue inteira atras da folha: quem escurece e o veu (Lv4UN, FA15K).
+  assert(triBladeLayout() && ajModalFundoOpacidade(1) == 1.0f);
   valor[AJ_ANIM] = 1;
-  assert(ajModalFundoOpacidade(1) == 0.16f);
+  assert(ajModalFundoOpacidade(1) == 1.0f);
   valor[AJ_ANIM] = 0;
   triBuscaAuthOp = -1;
   triModalAvancar(0, .045f, 0);
@@ -123,8 +124,8 @@ static void movimento(void) {
   ajModalSnap.tipo = AJ_MSNAP_CONF;
   triModalAvancar(0, .09f, 0);
   assert(fabsf(triModalTempo - .5f) < .0001f && ajModalSnap.tipo == AJ_MSNAP_CONF);
-  // Durante a saida de 180 ms (modal == 0), o fundo retorna suavemente sem piscar 16% -> 100%.
-  assert(fabsf(ajModalFundoOpacidade(0) - (0.16f + 0.84f * (1.0f - anim_suave(0.5f)))) < 1e-4f);
+  // Durante a saida de 180 ms (modal == 0), a pagina continua inteira: nada pisca no fim.
+  assert(ajModalFundoOpacidade(0) == 1.0f);
   valor[AJ_ANIM] = 1;
   assert(ajModalFundoOpacidade(0) == 1.0f);
   valor[AJ_ANIM] = 0;
@@ -281,9 +282,9 @@ int main(void) {
   key(SDLK_RETURN); assert(valor[op] != v);
   key(SDLK_RETURN); assert(valor[op] == v);
 
-  // A utility route (Presets) is one blade deep.
+  // On TV a utility route (Presets) is a sheet over the root: the stack stays at depth 0.
   triUtilAbrir(TRI_U_PRESETS); settle();
-  assert(triProfundidade() == 1);
+  assert(triProfundidade() == 0);
   printf("PASS: Palco blades: depth, drill rows, Back restores focus, OK-only values, physical scale matrix + rail geometry\n");
   return 0;
 }
