@@ -37,6 +37,13 @@ static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar =
 static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 Simkl vencido, 5 Trakt pedindo
 #include "../src/simklauth.h"
 #include "../src/addonguia.h"
+#include "../src/addonsui.h"
+#include "../src/perfisessao.h"
+#include "../src/pluginsui.h" #include "../src/aiostreamsui.h"
+#include "../src/importarfluxo.h"
+#include "../src/farolacao_addon.h"
+#include "../src/addonstats.h"
+#include "../src/celbotao.h"
 #include "../src/celbotao.h"
 void addonguia_shot_passo(float dt);
 #define traktauth_estado() (fzVinc == 1 ? TRA_AGUARDANDO : fzVinc == 2 ? TRA_ERRO : fzVinc == 5 ? TRA_PEDINDO : fzTrakt ? TRA_LIGADO : traktauth_estado())
@@ -70,6 +77,7 @@ void addonguia_shot_passo(float dt);
 #include <assert.h>
 #include <time.h>
 #include <SDL2/SDL_image.h>
+void ponteiro_teste_relogio(Uint32 (*fn)(void));
 extern int gfx_n_rect, gfx_n_text, gfx_n_outros;
 extern double gfx_fill, gfx_fill_vis;
 static SDL_Window *win;
@@ -77,12 +85,45 @@ static Uint32 relogio = 1000;
 static const char *saida = ".";
 static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
+// Gerenciar add-ons e Plugins sao telas do app: abrem pelo pedido dos Ajustes e voltam a eles.
+static int outraTela;
+static void irTelas(void) {
+  if (!outraTela && ajustes_pediu_addons()) { addonsui_abrir(); outraTela = 1; }
+  if (!outraTela && ajustes_pediu_plugins()) { pluginsui_abrir(); outraTela = 2; }
+  if (outraTela == 1 && addonsui_quer_sair()) { outraTela = 0; ajustes_voltar_de_lista(0); }
+  if (outraTela == 2 && pluginsui_quer_sair()) { outraTela = 0; ajustes_voltar_de_lista(1); }
+}
+#undef addons_n
+#undef addons_nome
+#undef addons_isolado_s
+#undef addons_chave_estatistica
+#undef farolacao_addon_desfazer
+// Quatro add-ons sinteticos, com o manifesto recebido e a memoria de resposta desta TV.
+static void addonsCena(const char *q) {
+  static const char *const N[4] = { "AIOStreams", "Cinemeta", "OpenSubtitles", "Torrentio" }, *const R[4] = { "stream", "catalog\",\"meta", "subtitles", "stream" };
+  static AddonRemoto L[40];
+  char j[400], k[32];
+  int i, t, n = !strcmp(q, "vazio") ? 0 : !strcmp(q, "muitos") ? 40 : 4;
+  memset(L, 0, sizeof L);
+  addons_esquecer();
+  for (i = 0; i < n; i++) { snprintf(L[i].nome, 64, i < 4 ? "%s" : "Add-on de exemplo %d", N[i % 4]); if (i >= 4) snprintf(L[i].nome, 64, "Add-on de exemplo %d", i + 1); snprintf(L[i].url, sizeof L[i].url, i ? "https://a%d.exemplo.app/manifest.json" : "https://aio.exemplo.app/manifest.json", i); L[i].ativo = 1; }
+  if (n) addons_definir_lista(L, n);
+  for (i = 0; i < n; i++) {
+    snprintf(j, sizeof j, "{\"id\":\"org.exemplo.%d\",\"name\":\"%s\",\"version\":\"1.0.0\",\"resources\":[\"%s\"],\"types\":[\"movie\",\"series\"],\"catalogs\":[%s]}", i, L[i].nome, R[i % 4], i % 4 == 1 ? "{\"type\":\"movie\",\"id\":\"top\",\"name\":\"Populares\"}" : "");
+    addons_manifesto_recebido(addons_base(i), addons_versao(), nv_perfil_sessao_ler(), j);
+  }
+  if (strcmp(q, "quar")) return;
+  for (t = 0; t < 6; t++) { if (addons_chave_estatistica(0, k)) addonstats_registrar(k, 9400, 1); if (addons_chave_estatistica(1, k)) addonstats_registrar(k, 120, 1); }
+  if (addons_chave_estatistica(3, k)) printf("DBG isolar %d\n", farolacao_addon_isolar(k));
+}
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
   e.key.keysym.sym = k; e.type = SDL_KEYDOWN;
   if (srvsetup_aberto()) { srvsetup_evento(&e); return; }
   if (addonguia_aberto()) { if (!(celb_evento(&e))) addonguia_evento(&e); return; }
+  if (outraTela) { if (celb_evento(&e)) return; if (outraTela == 1) addonsui_evento(&e); else pluginsui_evento(&e); irTelas(); return; }
   if (!registro_evento(&e)) ajustes_evento(&e);
+  irTelas(); if (outraTela) return;
   e.type = SDL_KEYUP; if (!registro_evento(&e)) ajustes_evento(&e);
 }
 // `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
@@ -91,11 +132,12 @@ static int inteiro;
 static void quadros(int n) {
   while (n-- > 0) {
     SDL_PumpEvents(); txt_novo_quadro(); gfx_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
-    ajustes_atualizar(1.0f / 60, relogio); srvsetup_atualizar(relogio); addonguia_atualizar(0); addonguia_shot_passo(1.0f / 60);
+    if (outraTela == 1) addonsui_atualizar(1.0f / 60, relogio); else if (outraTela == 2) pluginsui_atualizar(1.0f / 60, relogio); else ajustes_atualizar(1.0f / 60, relogio);
+    irTelas(); srvsetup_atualizar(relogio); addonguia_atualizar(0); addonguia_shot_passo(1.0f / 60);
     if (inteiro || n < 5 || n % 8 == 0) {
       glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
       ponteiro_quadro(relogio);
-      ajustes_desenhar(relogio);
+      if (outraTela == 1) addonsui_desenhar(relogio); else if (outraTela == 2) pluginsui_desenhar(relogio); else ajustes_desenhar(relogio);
       if (srvsetup_aberto()) { ponteiro_camada(); srvsetup_desenhar(relogio); }
       if (addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
       registro_desenhar();
@@ -137,7 +179,7 @@ static int opChave(const char *c) {
 }
 void srvsetup_teste(const char *estado, int quem);
 static void novo(void) {
-  sair = 0; screenReveal = 1; afBTxt[0] = 0;
+  outraTela = 0; sair = 0; screenReveal = 1; afBTxt[0] = 0;
   filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); } if (addonguia_aberto()) { addonguia_fechar(); quadros(4); }
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
@@ -260,9 +302,10 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "avancado")) { valor[AJ_AVANCADAS] = atoi(strtok(NULL, " ")) ? 0 : 1; telaMontada = 0; montarTela(); }
   else if (!strcmp(cmd, "idioma")) { idiomaEfetivo = atoi(strtok(NULL, " ")); telaMontada = 0; montarTela(); }
   else if (!strcmp(cmd, "mouse")) {   // Magic Remote: o ponteiro anda ate x y
-    SDL_Event e = {0}; e.type = SDL_MOUSEMOTION; e.motion.x = atoi(strtok(NULL, " ")); e.motion.y = atoi(strtok(NULL, " "));
-    e.motion.xrel = 4; e.motion.yrel = 4; ponteiro_evento(&e, ajustes_evento); quadros(2);
-    e.motion.x += 2; ponteiro_evento(&e, ajustes_evento); quadros(2);
+    SDL_Event e = {0}; int x = atoi(strtok(NULL, " ")), y = atoi(strtok(NULL, " ")), k;
+    void (*fn)(const SDL_Event *) = outraTela == 1 ? addonsui_evento : outraTela == 2 ? pluginsui_evento : ajustes_evento;
+    e.type = SDL_MOUSEMOTION; e.motion.y = y; e.motion.xrel = 4; e.motion.yrel = 4;
+    for (quadros(26), k = 3; k >= 0; k--) { e.motion.x = x - 40 * k; ponteiro_evento(&e, fn); quadros(3); }
   }
   else if (!strcmp(cmd, "prepara")) prepara(atoi(strtok(NULL, " ")));
   else if (!strcmp(cmd, "ir")) {   // ir Rotulo: anda ate a opcao com esse rotulo (o da tela)
@@ -327,6 +370,9 @@ static void ordem(char *l) {
     else if (!strcmp(a, "chegou")) addonguia_folha_chegou();
     else if (!strcmp(a, "validade")) celular_teste_validade_s(atoi(strtok(NULL, " ")));
     else if (!strcmp(a, "dorme")) SDL_Delay(2500); }
+  else if (!strcmp(cmd, "addons")) addonsCena(strtok(NULL, " "));
+  else if (!strcmp(cmd, "importa")) { a = strtok(NULL, " "); i = atoi(strtok(NULL, " "));   // fonte (stremio|aiom) e estado de importarfluxo.h
+    importarfluxo_teste(!strcmp(a, "stremio") ? IMPF_STREMIO : IMPF_AIOM, i, !strcmp(a, "stremio") ? "K7QX2M" : "", "https://link.stremio.com", 5, 18); }
   else if (!strcmp(cmd, "srv")) { a = strtok(NULL, " "); srvsetup_teste(a, atoi(strtok(NULL, " "))); }
   else if (!strcmp(cmd, "adminok")) pfAdminOk = perfis_ativo();
   else if (!strcmp(cmd, "infantil")) { i = atoi(strtok(NULL, " ")); perfil_infantil_definir(i, 1); a = strtok(NULL, " "); if (a) perfil_ajustes_travar(i, atoi(a)); }
@@ -373,11 +419,11 @@ int main(int argc, char **argv) {
   assert(win && SDL_GL_CreateContext(win)); SDL_GL_SetSwapInterval(0);
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(64);
-  gfx_icones_dir("deploy/app/art"); ajustes_recursos("deploy/app/art"); badges_carregar("deploy/app/art");
+  gfx_icones_dir("deploy/app/art"); ajustes_recursos("deploy/app/art"); badges_carregar("deploy/app/art"); aioui_arte("deploy/app/art");
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); idiomaEfetivo = IDIOMA_PT; assert(gravar());
   layout_modo_definir(0); layout_tela_definir(1920, 1080);
-  ponteiro_iniciar(); (void)agoraTeste;
+  ponteiro_iniciar(); ponteiro_teste_relogio(agoraTeste);
   novo();
   f = fopen(argv[1], "r"); assert(f);
   while (fgets(l, sizeof l, f)) { char *a = l, *b; l[strcspn(l, "\r\n")] = 0; for (; a; a = b) { b = strchr(a, ';'); if (b) *b++ = 0; ordem(a); } }

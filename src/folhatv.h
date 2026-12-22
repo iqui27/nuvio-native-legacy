@@ -257,6 +257,21 @@ static inline void tfSumir(Folha *f) { f->aberta = f->montou = 0; f->p5.estado =
 static inline int tfVisivel(const Folha *f) { return f->aberta && f->p5.estado != M21_FECHADO; }
 static inline int tfPronto(const Folha *f) { return f->aberta && f->p5.estado != M21_ABRINDO && f->p5.estado != M21_FECHANDO; }
 
+// A rolagem e o rastro do foco, na folha e no painel.
+static inline void tfMoverFoco(Folha *f, float dt, int red) {
+  const TfCena *c = tfCena(f);
+  { float alvo = tfRolAlvo(c, f->rol);
+    f->rol = red ? alvo : anim_mola(f->rol, alvo, dt, (float)NV_MOTION_FOCUS_K);
+    if (fabsf(f->rol - alvo) < 0.3f) f->rol = alvo; }
+  if (c->ft) {
+    if (!f->fOn || red) { f->f = c->f; f->fOn = 1; }
+    else {
+      float e = 1 - expf(-(float)NV_MOTION_FOCUS_K * dt);
+      f->f.x += (c->f.x - f->f.x) * e; f->f.y += (c->f.y - f->f.y) * e;
+      f->f.w += (c->f.w - f->f.w) * e; f->f.h += (c->f.h - f->f.h) * e;
+    }
+  } else f->fOn = 0;
+}
 // --- O TEMPO ---------------------------------------------------------------------------
 static inline void tfAtualizar(Folha *f, float dt) {
   TfCena *c = tfCena(f);
@@ -275,17 +290,7 @@ static inline void tfAtualizar(Folha *f, float dt) {
     if (fabsf(f->cx.x - d.x) + fabsf(f->cx.y - d.y) + fabsf(f->cx.w - d.w) + fabsf(f->cx.h - d.h) < 0.8f) f->cx = d;
     f->p5.destino = f->cx;
     if (f->p5.estado == M21_ABERTO) f->p5.curRect = f->cx; }
-  { float alvo = tfRolAlvo(c, f->rol);
-    f->rol = red ? alvo : anim_mola(f->rol, alvo, dt, (float)NV_MOTION_FOCUS_K);
-    if (fabsf(f->rol - alvo) < 0.3f) f->rol = alvo; }
-  if (c->ft) {
-    if (!f->fOn || red) { f->f = c->f; f->fOn = 1; }
-    else {
-      float e = 1 - expf(-(float)NV_MOTION_FOCUS_K * dt);
-      f->f.x += (c->f.x - f->f.x) * e; f->f.y += (c->f.y - f->f.y) * e;
-      f->f.w += (c->f.w - f->f.w) * e; f->f.h += (c->f.h - f->f.h) * e;
-    }
-  } else f->fOn = 0;
+  tfMoverFoco(f, dt, red);
 }
 
 // --- DESENHAR --------------------------------------------------------------------------
@@ -407,6 +412,27 @@ static inline void tfDesenhar(Folha *f) {
 #undef TF_X0
   modal21_p5_recorte_encerrar(ant);
   gfx_escala_sair(esc);
+}
+// --- PAINEL: a mesma cena guardada, dentro de uma ilha da pagina e sem folha ------------
+static inline void tfPainelPronto(Folha *f, float altura) {
+  tfCena(f)->h = altura;
+  if (!f->aberta) { f->aberta = 1; f->troca = 1; f->fOn = 0; f->rol = tfRolAlvo(tfCena(f), 0); }
+}
+static inline void tfPainelAtualizar(Folha *f, float dt) {
+  int red = tfReduz();
+  if (!f->aberta) return;
+  f->troca = fminf(1, f->troca + dt * 1000.0f / (red ? (float)NV_MOTION_FADE_REDUCED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
+  tfMoverFoco(f, dt, red);
+}
+static inline void tfPainelDesenhar(Folha *f, GfxRect r, float a, int vivo) {
+  const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];
+  float k = f->troca, entra = tfReduz() ? k : anim_clamp(k * 2 - 0.4f, 0, 1), dy = tfReduz() || k >= 1 ? 0 : (float)NV_MOTION_ENTER_DY * (1 - anim_suave(k));
+  GfxRecorteAnt ant;
+  if (!f->aberta) return;
+  ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+  if (k < 1) tfCenaDesenhar(f, v, r.x, r.y, a * anim_clamp(1 - k * 2, 0, 1), f->rolAnt, 0, r.h);
+  tfCenaDesenhar(f, c, r.x, r.y + dy, a * (k < 1 ? entra : 1), f->rol, vivo, r.h);
+  gfx_recorte_voltar(ant);
 }
 // A cena do teclado aberto por teclado_apresentacao(TECLADO_FOLHA_TV).
 void teclado_folha_montar(Folha *f, int id);

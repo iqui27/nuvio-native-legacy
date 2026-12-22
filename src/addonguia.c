@@ -213,14 +213,15 @@ static void rotas(float x,float y,float w) {
   }
 }
 /* Public configurator only: never put installation credentials in a QR. */
-static int configUrl(char *out,size_t n) {
-  if(indice<0||indice>=addons_n())return 0;
-  const char *base=addons_base(indice), *p=strstr(base,"://");
+int addonguia_config_url(int addon,char *out,size_t n) {
+  if(addon<0||addon>=addons_n())return 0;
+  const char *base=addons_base(addon), *p=strstr(base,"://");
   if(!p || strncmp(base,"https://",8))return 0;
   const char *end=p+3+strcspn(p+3,"/?#");
   if(memchr(p+3,'@',(size_t)(end-p-3)))return 0;
   return snprintf(out,n,"%.*s/configure",(int)(end-base),base)<(int)n;
 }
+static int configUrl(char *out,size_t n) { return addonguia_config_url(indice,out,n); }
 void addonguia_abrir(int t,int addon,const char *tit) {
   abertura=0; saindo=0; ultimaTela=-2; ultimoTick=SDL_GetTicks();
   tela=t; telaVisivel=t; paginaAlpha=0; entradaTempo=0;

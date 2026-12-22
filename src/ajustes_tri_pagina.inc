@@ -78,7 +78,8 @@ static float pgDx(void) {
 static GfxRect pgR(float x, float y, float w, float h) {
   return (GfxRect){ pgDx() + triU(x), triU(y), triU(w), triU(h) };
 }
-static int pgLista(void) { return ajustes_layout_lista(); }
+static int spAtiva;                      // Gerenciar add-ons e Plugins: sempre lista e inspetor (ajustes_subpag.inc)
+static int pgLista(void) { return !spAtiva && ajustes_layout_lista(); }
 static int pgLargAlvo(void) { return pgLista() && !triUtil && !(uxEditor == 1 && uxOp >= 0 && !(ajEmLinha(uxOp) && ajTipo(uxOp) == AJL_TOG)) && pgPnTipoNada(); }
 static float pgLarg(void) { return !pgLista() ? 0 : pgLargT >= 1 ? 1 : pgLargT <= 0 ? 0 : pgLargAlvo() ? 1 - exp2f(-10.0f * pgLargT) : exp2f(-10.0f * (1 - pgLargT)); }
 static float pgInspA(void) { float k = pgLarg(); return k <= 0 ? 1 : k > 0.25f ? 0 : 1 - k * 4; }   // so quando a lista ja saiu da frente
@@ -1664,3 +1665,4 @@ static void pgEntregar(void) {
   for (i = 0; i < n; i++) ajustes_evento(&f[i]);
   pgEntregando = 0;
 }
+#include "ajustes_subpag.inc"
