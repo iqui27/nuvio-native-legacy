@@ -710,7 +710,7 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
   { static const float pos[4] = { 0.0f, 0.42f, 0.66f, 1.0f };
     float k = (1.0f + 1.0f * f) * a;
     unsigned cor[4] = { senseTok(NV_C_SENSE_BLUE, 0.21f * k), senseTok(NV_C_SENSE_BLUE, 0.05f * k),
-                        senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, (0.04f + 0.03f * f) * k) };
+                        senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, 0.04f * k) };
     gfx_degrade(r, r.h * 0.5f, 1, 4, pos, cor); }
   if (!senseArte("sense-malha", r, a))
     gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
