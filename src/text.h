@@ -353,6 +353,21 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  // Ajustes em ilhas (Fluxo 08, pranchas 2.1 · 001 a 103): titulos das previas
+  // e do inspetor, no mesmo corte de texto da Inter.
+  TXT_VOD_68B,
+  TXT_VOD_57B,
+  TXT_VOD_50B,
+  TXT_VOD_46B,
+  TXT_VOD_44B,
+  TXT_VOD_42B,
+  TXT_VOD_38B,
+  TXT_VOD_36B,
+  TXT_VOD_34B,
+  TXT_VOD_31B,
+  TXT_VOD_30B,
+  TXT_VOD_23M,
+  TXT_VOD_23S,
   TXT_NFONTES
 } TxtEstilo;
 

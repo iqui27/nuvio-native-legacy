@@ -73,6 +73,7 @@ cake map-pin id-card drama
 image-off file-pen
 search-x clock-3 calendar-range list-checks
 usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel-left
+headphones cable panel-bottom message-square-text expand award
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -82,6 +83,8 @@ usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
+# A linha "headphones cable ..." e dos AJUSTES em ilhas (Fluxo 08, 22/12): icones
+# dos topicos e das previas. SVG da tag 1.48.0 transcritos a mao.
 # A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"

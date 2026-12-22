@@ -805,6 +805,19 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 68, PESO_TXT_B },   // TXT_VOD_68B (Ajustes em ilhas)
+  { 57, PESO_TXT_B },   // TXT_VOD_57B (Ajustes em ilhas)
+  { 50, PESO_TXT_B },   // TXT_VOD_50B (Ajustes em ilhas)
+  { 46, PESO_TXT_B },   // TXT_VOD_46B (Ajustes em ilhas)
+  { 44, PESO_TXT_B },   // TXT_VOD_44B (Ajustes em ilhas)
+  { 42, PESO_TXT_B },   // TXT_VOD_42B (Ajustes em ilhas)
+  { 38, PESO_TXT_B },   // TXT_VOD_38B (Ajustes em ilhas)
+  { 36, PESO_TXT_B },   // TXT_VOD_36B (Ajustes em ilhas)
+  { 34, PESO_TXT_B },   // TXT_VOD_34B (Ajustes em ilhas)
+  { 31, PESO_TXT_B },   // TXT_VOD_31B (Ajustes em ilhas)
+  { 30, PESO_TXT_B },   // TXT_VOD_30B (Ajustes em ilhas)
+  { 23, PESO_TXT_M },   // TXT_VOD_23M (Ajustes em ilhas)
+  { 23, PESO_TXT_S },   // TXT_VOD_23S (Ajustes em ilhas)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
