@@ -353,7 +353,11 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
-  TXT_AG_28S,   // 28/600 da Agenda (AG-01..AG-10): numero do dia, acoes, episodios
+  // AGENDA (Fluxo 02, AG-01..AG-11): Inter de texto, como o VOD. So os pares que
+  // faltavam; 52, 40, 32, 28 e 26 em 700 sao os TXT_VOD_*B.
+  TXT_AG_28S,   // numero do dia, acoes, episodios
+  TXT_AG_56B, TXT_AG_48B, TXT_AG_36B, TXT_AG_34B, TXT_AG_30B, TXT_AG_30S,
+  TXT_AG_28M, TXT_AG_28R, TXT_AG_26S, TXT_AG_26M, TXT_AG_26R,
   TXT_NFONTES
 } TxtEstilo;
 

@@ -763,14 +763,32 @@ int agendaui_iniciar(void) {
 int agendaui_quer_sair(void) { int s = sair; sair = 0; return s; }
 int agendaui_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
+// REMONTA SEM TROCAR DE SERIE: a ordem pode mudar (uma ganhou data) e uma linha
+// pode sair, entao o foco e o modal aberto seguem o TITULO, nao o indice. Com o
+// modal preso ao indice, o fio que terminava com ele aberto punha outra serie
+// ali, e "Marcar como assistido" valia para ela. Se a do modal saiu, ele fecha.
+static void remontar(void) {
+  char idF[24] = "", idC[24] = "";
+  const AgItem *f = agenda_lista(foco), *c = ctxAberto ? agenda_lista(ctxItem) : NULL;
+  int i, achou = 0;
+  if (f) snprintf(idF, sizeof idF, "%s", f->imdb);
+  if (c) snprintf(idC, sizeof idC, "%s", c->imdb);
+  agenda_montar();
+  for (i = 0; i < agenda_n(); i++) {
+    const char *id = agenda_lista(i)->imdb;
+    if (idF[0] && !strcmp(id, idF)) { foco = i; idF[0] = 0; }
+    if (idC[0] && !achou && !strcmp(id, idC)) { ctxItem = i; achou = 1; }
+  }
+  if (ctxAberto && !achou) ctxAberto = 0;
+}
+
 static void alternarLembrete(void) {
   const AgItem *it = agenda_lista(foco);
   if (it && it->imdb[0]) {
     agenda_alternar_lembrete(it->imdb);
     trocaEm = SDL_GetTicks();
-    // Remonta para o estado do lembrete voltar na linha no mesmo quadro. A
-    // ordem nao muda (a chave e a data), entao o foco continua onde estava.
-    agenda_montar();
+    // Remonta para o estado do lembrete voltar na linha no mesmo quadro.
+    remontar();
   }
 }
 
@@ -956,9 +974,8 @@ void agendaui_evento(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return;
   if (ctxAberto == 3) {           // a noticia aberta
     if (volta || k == SDLK_LEFT) { ctxAberto = 2; return; }
-    float passo = agColunaUnica() ? 132.0f : 126.0f;   // tres linhas do texto
-    if (k == SDLK_DOWN) notRolAlvo += passo;
-    else if (k == SDLK_UP) { notRolAlvo -= passo; if (notRolAlvo < 0.0f) notRolAlvo = 0.0f; }
+    if (k == SDLK_DOWN) notRolAlvo += 132.0f;
+    else if (k == SDLK_UP) { notRolAlvo -= 132.0f; if (notRolAlvo < 0.0f) notRolAlvo = 0.0f; }
     return;
   }
   if (ctxAberto == 2) {           // a lista de manchetes
@@ -1147,15 +1164,7 @@ void agendaui_atualizar(float dt, Uint32 agora) {
   // "TV Show" e o retangulo cinza ate ele sair e voltar. A ordem pode mudar (a
   // serie ganhou data), entao o foco segue o TITULO, nao o indice.
   { int v = agenda_versao();
-    if (v != versaoVista) {
-      char id[24] = "";
-      const AgItem *f = agenda_lista(foco);
-      versaoVista = v;
-      if (f) snprintf(id, sizeof id, "%s", f->imdb);
-      agenda_montar();
-      for (i = 0; id[0] && i < agenda_n(); i++)
-        if (!strcmp(agenda_lista(i)->imdb, id)) { foco = i; break; }
-    } }
+    if (v != versaoVista) { versaoVista = v; remontar(); } }
   n = agenda_n();
   // REDUZIR ANIMACOES: o alvo entra direto, sem mola, tanto no foco quanto na
   // rolagem. Mesma forma de ajustes.c — o estado final e o mesmo e nada da tela

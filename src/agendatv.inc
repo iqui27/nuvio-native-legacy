@@ -8,11 +8,18 @@
 // Tons do texto: a prancha pinta $glass-fg-2 a 66% e $glass-fg-3 a 88%, o
 // inverso de nv_tokens.h. O que vale e o que a prancha mostra, entao o texto de
 // apoio usa NV_C_GLASS_FG_3 e o texto claro NV_C_GLASS_FG_2.
+//
+// O texto e a Inter de TEXTO (TXT_AG_*, TXT_VOD_*), a das pranchas: a
+// InterDisplay do resto da tabela sai de 4 a 8 % mais estreita e quebra as
+// frases noutro ponto.
 #define TV_CLARO  NV_C_GLASS_FG_2
 #define TV_APOIO  NV_C_GLASS_FG_3
 #define TV_ROTULO NV_C_GLASS_FG_45
 #define TV_CTA    NV_C_HOME21_C_F4F5F7FF   // $cta-focus-base
 #define TV_TINTA  NV_C_GLASS_TINTA
+// O $glass-solid da prancha de 22/12 e #1F2127; o de nv_tokens.h ainda e o
+// #15161A antigo. $solid-key (#202127) e o token existente que da o mesmo tom.
+#define TV_FUNDO  NV_C_SOLID_KEY
 #define TV_SOMBRA NV_C_FLOW00_SHADOW       // $shadow-cta-focus
 // $peach, $peach-glow e $peach-text: hoje, lembrete ativo, Estreia e Final. Os
 // tres existem na prancha, mas gen-nv-tokens.py nao os gera; ficam isolados aqui
@@ -126,8 +133,8 @@ static float tvRotulo(const char *cru, int sinal, float x, float y, float w, flo
   const int c[3] = { TV_SINAL };
   char caps[240];
   maiusc(caps, sizeof caps, cru);
-  if (sinal) return tvEsp(TXT_G26B, caps, c[0], c[1], c[2], x, y, w, 1.5f, a);
-  return tvEsp(TXT_G26B, caps, tvR(TV_ROTULO), tvG(TV_ROTULO), tvB(TV_ROTULO), x, y, w, 1.5f,
+  if (sinal) return tvEsp(TXT_VOD_26B, caps, c[0], c[1], c[2], x, y, w, 1.5f, a);
+  return tvEsp(TXT_VOD_26B, caps, tvR(TV_ROTULO), tvG(TV_ROTULO), tvB(TV_ROTULO), x, y, w, 1.5f,
                GFX_TOK_A(TV_ROTULO) * a);
 }
 // Texto corrido pela quebra lembrada (agQuebra), com o meio entrelinha da
@@ -169,14 +176,14 @@ static void tvCta(GfxRect r, float raioPx, float f) {
 }
 // Tecla e o que ela faz. `icone` no lugar do rotulo quando a tecla e a de Voltar.
 static float tvDica(const char *tecla, const char *icone, const char *rot, float x, float y, float a) {
-  float w = icone ? 40.0f : tvLargura(TXT_G26B, tecla, TV_CLARO) + 24.0f;
+  float w = icone ? 40.0f : tvLargura(TXT_VOD_26B, tecla, TV_CLARO) + 24.0f;
   tvCor((GfxRect){ x, y, w, 40.0f }, TV_R_PEQ, TV_KEY, a);
   if (icone) tvIcone(icone, x + 8.0f, y + 8.0f, 24.0f, TV_CLARO, a);
-  else tvTxt(TXT_G26B, tecla, TV_CLARO, x + 12.0f, y + 5.0f, 200.0f, a);
-  return w + 12.0f + tvTxt(TXT_DET_META_GEN, rot, TV_APOIO, x + w + 12.0f, y + 5.0f, 400.0f, a);
+  else tvTxt(TXT_VOD_26B, tecla, TV_CLARO, x + 12.0f, y + 5.0f, 200.0f, a);
+  return w + 12.0f + tvTxt(TXT_AG_26M, rot, TV_APOIO, x + w + 12.0f, y + 5.0f, 400.0f, a);
 }
 static float tvDicaLargura(const char *tecla, const char *rot) {
-  return tvLargura(TXT_G26B, tecla, TV_CLARO) + 36.0f + tvLargura(TXT_DET_META_GEN, rot, TV_APOIO);
+  return tvLargura(TXT_VOD_26B, tecla, TV_CLARO) + 36.0f + tvLargura(TXT_AG_26M, rot, TV_APOIO);
 }
 static int tvComDicas(void) { return !layout_desktop_ativo(); }
 
@@ -187,7 +194,7 @@ static float tvLembrete(const AgItem *it, int comDesde, float x, float y, float 
   if (!temChip(it)) return 0.0f;
   if (!it->lembrete) {
     tvIcone("aj_bell-off", x, y + 2.0f, 28.0f, TV_APOIO, a);
-    return 38.0f + tvTxt(TXT_DET_META_GEN, i18n("Sem lembrete"), TV_APOIO, x + 38.0f, y, w - 38.0f, a);
+    return 38.0f + tvTxt(TXT_AG_26M, i18n("Sem lembrete"), TV_APOIO, x + 38.0f, y, w - 38.0f, a);
   }
   snprintf(frase, sizeof frase, "%s", i18n("Lembrete ativo"));
   if (comDesde) {
@@ -199,7 +206,7 @@ static float tvLembrete(const AgItem *it, int comDesde, float x, float y, float 
     }
   }
   tvIconeSinal("aj_bell-ring", x, y + 2.0f, 28.0f, a);
-  return 38.0f + tvTxtSinal(TXT_DET_META_GEN, frase, x + 38.0f, y, w - 38.0f, a);
+  return 38.0f + tvTxtSinal(TXT_AG_26M, frase, x + 38.0f, y, w - 38.0f, a);
 }
 // O monograma do veiculo: a inicial sobre o chip.
 static void tvMonograma(const char *nome, float x, float y, float lado, float raioPx, TxtEstilo e, float a) {
@@ -247,7 +254,7 @@ static const char *tvCitacao(const char *s, float w) {
   deW = w;
   snprintf(cab, sizeof cab, "\xe2\x80\x9c%s\xe2\x80\x9d", de);
   n = strlen(lim);
-  while (n > 0 && (float)txt_largura(TXT_DET_META_GEN, cab) > w) {
+  while (n > 0 && (float)txt_largura(TXT_AG_26M, cab) > w) {
     while (n > 0 && lim[n - 1] != ' ') n--;
     while (n > 0 && lim[n - 1] == ' ') n--;
     lim[n] = 0;
@@ -476,7 +483,7 @@ static float tvSeletor(float xDir) {
   int k;
   for (k = 0; k < 2; k++) {
     int ativo = (id[k] == AG_CAB_MES) == (vistaMes != 0);
-    w[k] = 56.0f + tvLargura(ativo || tvAbaF[id[k]] > 0.5f ? TXT_G26B : TXT_M6_NUM, rot[k],
+    w[k] = 56.0f + tvLargura(ativo || tvAbaF[id[k]] > 0.5f ? TXT_VOD_26B : TXT_AG_26S, rot[k],
                              tvAbaF[id[k]] > 0.5f ? TV_TINTA : NV_C_GLASS_FG);
   }
   x = xDir - (w[0] + w[1] + 16.0f);
@@ -490,8 +497,8 @@ static float tvSeletor(float xDir) {
     if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCab, NULL, id[k], 0);
     if (ativo) tvCor(r, 26.0f, TV_SEGON, 1.0f - f);
     tvCta(r, 26.0f, f);
-    if (f > 0.5f) tvTxt(TXT_G26B, rot[k], TV_TINTA, x + 28.0f, 65.0f, w[k], 1.0f);
-    else tvTxt(ativo ? TXT_G26B : TXT_M6_NUM, rot[k], ativo ? NV_C_GLASS_FG : TV_APOIO, x + 28.0f, 65.0f, w[k], 1.0f);
+    if (f > 0.5f) tvTxt(TXT_VOD_26B, rot[k], TV_TINTA, x + 28.0f, 65.0f, w[k], 1.0f);
+    else tvTxt(ativo ? TXT_VOD_26B : TXT_AG_26S, rot[k], ativo ? NV_C_GLASS_FG : TV_APOIO, x + 28.0f, 65.0f, w[k], 1.0f);
     x += w[k] + 4.0f;
   }
   return xDir;
@@ -500,14 +507,14 @@ static void tvCabecalho(const TvArea *A, int n) {
   char sub[240] = "";
   float selX = tvSeletor(tvSeletorDir()), w;
   int i, comData = 0;
-  if (!menu_pilula_titulo()) tvTitulo(TXT_TITULO2, i18n("Agenda"), -1.0f, A->x, 48.0f, selX - A->x - 20.0f, 1.0f);
+  if (!menu_pilula_titulo()) tvTitulo(TXT_AG_56B, i18n("Agenda"), -1.0f, A->x, 48.0f, selX - A->x - 20.0f, 1.0f);
   for (i = 0; i < n; i++) if (temData(agenda_lista(i))) comData++;
   if (n) snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                      : "%d séries com data confirmada · %d acompanhadas"), comData, n);
   if (agenda_atualizando()) tvJunta(sub, sizeof sub, i18n("Carregando…"));
-  w = tvTxt(TXT_DET_META_GEN, sub, TV_APOIO, A->x, 122.0f, A->w, 1.0f);
+  w = tvTxt(TXT_AG_26M, sub, TV_APOIO, A->x, 122.0f, A->w, 1.0f);
   // No Mes o aviso de fonte nao tem coluna: segue na mesma linha da contagem.
-  if (vistaMes) tvTxt(TXT_DET_META_GEN, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, 122.0f, A->w - w - 24.0f, 1.0f);
+  if (vistaMes) tvTxt(TXT_AG_26M, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, 122.0f, A->w - w - 24.0f, 1.0f);
 }
 
 // --- AG-01, AG-02: a serie em foco e a lista ---------------------------------
@@ -530,27 +537,27 @@ static void tvEsquerda(const TvArea *A) {
     else { tvFalta(it->dataProx, parte, sizeof parte); tvJunta(buf, sizeof buf, parte); }
   } else snprintf(buf, sizeof buf, "%s", i18n("Sem data prevista"));
   tvRotulo(buf, 1, A->x, y, w, a);
-  tvTitulo(TXT_CB_52B, tvTituloDe(it), -1.0f, A->x, y + 37.0f, w, a);
+  tvTitulo(TXT_VOD_52B, tvTituloDe(it), -1.0f, A->x, y + 37.0f, w, a);
   tvDetalhe(it, 1, buf, sizeof buf);
   if (!buf[0]) tvMeta(it, buf, sizeof buf);
-  tvTxt(TXT_PAPEL_T28M, buf, TV_CLARO, A->x, y + 106.0f, w, a);
+  tvTxt(TXT_AG_28M, buf, TV_CLARO, A->x, y + 106.0f, w, a);
   y += 158.0f;
   if (it->sinopse[0]) {
-    float lead = sinopse_entrelinha(TXT_V2_26, 35.0f);
-    int max = sinopse_linhas(TXT_V2_26, 35.0f, aviso ? 2 : 3);
-    y += lead * (float)tvBloco(sinopse_estilo(TXT_V2_26), it->sinopse, TV_APOIO, A->x, y, w, lead, max, 0.0f, a) + 18.0f;
+    float lead = sinopse_entrelinha(TXT_AG_26R, 35.0f);
+    int max = sinopse_linhas(TXT_AG_26R, 35.0f, aviso ? 2 : 3);
+    y += lead * (float)tvBloco(sinopse_estilo(TXT_AG_26R), it->sinopse, TV_APOIO, A->x, y, w, lead, max, 0.0f, a) + 18.0f;
   }
   { const Noticia *nt = noticias_item(it->imdb, 0);
     if (nt && nt->titulo[0]) {
       tvIcone("aj_newspaper", A->x, y + 3.0f, 26.0f, TV_ROTULO, a);
-      tvTxt(TXT_DET_META_GEN, tvCitacao(nt->titulo, w - 38.0f), NV_C_GLASS_FG_62, A->x + 38.0f, y, w - 38.0f, a);
+      tvTxt(TXT_AG_26M, tvCitacao(nt->titulo, w - 38.0f), NV_C_GLASS_FG_62, A->x + 38.0f, y, w - 38.0f, a);
       y += 49.0f;
     } }
   { float lw = tvLembrete(it, 0, A->x, y + 5.0f, w, a);
     if (tvComDicas()) tvDica("OK", NULL, focoCabecalho ? i18n("Trocar") : i18n("Opções"),
                              A->x + (lw > 0.0f ? lw + 32.0f : 0.0f), y, 1.0f);
     y += 40.0f + 18.0f; }
-  if (aviso) tvBloco(TXT_V2_26, aviso, NV_C_STATUS_YELLOW, A->x, y, w, 31.0f, 2, 0.0f, 1.0f);
+  if (aviso) tvBloco(TXT_AG_26R, aviso, NV_C_STATUS_YELLOW, A->x, y, w, 31.0f, 2, 0.0f, 1.0f);
 }
 
 // O ponto da linha no fio: hoje e o sinal com halo; os outros, um aro que
@@ -584,18 +591,18 @@ static void tvLinha(const AgItem *it, GfxRect r, float f) {
     if (it->lembrete) tvIconeSinal("aj_bell-ring", r.x + r.w - 48.0f, ys, 28.0f, 1.0f);
     else tvIcone("aj_bell", r.x + r.w - 48.0f, ys, 28.0f, NV_C_GLASS_FG_38, 1.0f);
   }
-  tvTxt(grande ? TXT_CB_32B : TXT_PA_H2, tvTituloDe(it), NV_C_GLASS_FG, x, y, w, 1.0f);
+  tvTxt(grande ? TXT_VOD_32B : TXT_AG_30S, tvTituloDe(it), NV_C_GLASS_FG, x, y, w, 1.0f);
   y += 40.0f + 3.0f * f;
   tvMeta(it, meta, sizeof meta);
   if (selo[0]) {
     char s[64];
     float sw;
     snprintf(s, sizeof s, meta[0] ? "%s \xc2\xb7 " : "%s", selo);
-    sw = tvTxtSinal(TXT_G26B, s, x, y, w, 1.0f);
+    sw = tvTxtSinal(TXT_VOD_26B, s, x, y, w, 1.0f);
     x += sw; w -= sw;
   }
   { float claro = GFX_TOK_A(TV_CLARO), apoio = GFX_TOK_A(TV_APOIO);
-    tvTxt(TXT_DET_META_GEN, meta, NV_C_GLASS_FG, x, y, w, apoio + (claro - apoio) * f); }
+    tvTxt(TXT_AG_26M, meta, NV_C_GLASS_FG, x, y, w, apoio + (claro - apoio) * f); }
 }
 
 // O fim da lista: some quando nao ha mais nada abaixo.
@@ -650,7 +657,7 @@ static void tvVazia(const TvArea *A) {
   tvCor(art, TV_R_CARD, TV_INFO, 1.0f);
   tvIcone("aj_bell", art.x + (art.w - 150.0f) * 0.5f, art.y + (art.h - 150.0f) * 0.5f, 150.0f, NV_C_GLASS_FG_32, 1.0f);
   if (!agenda_atualizando())
-    tvBloco(TXT_PAPEL_DISPLAY, i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
+    tvBloco(TXT_VOD_40B, i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
             NV_C_GLASS_FG, A->x, art.y + art.h + 28.0f, art.w, 48.0f, 4, -0.5f, 1.0f);
   tvIlha(ilha);
   tvCor((GfxRect){ ilha.x + 39.0f, ilha.y, 2.0f, ilha.h }, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
@@ -673,7 +680,7 @@ static void tvBotaoMes(int id, GfxRect r, const char *icone, const char *rot) {
   tvCor(r, 30.0f, TV_CHIP, 1.0f - f);
   tvCta(r, 30.0f, f);
   tvIcone(icone, r.x + (rot ? 26.0f : 16.0f), r.y + 16.0f, 28.0f, ic, 1.0f);
-  if (rot) tvTxt(TXT_M6_NUM, rot, f > 0.5f ? TV_TINTA : NV_C_GLASS_FG, r.x + 64.0f, r.y + 15.0f, r.w, 1.0f);
+  if (rot) tvTxt(TXT_AG_26S, rot, f > 0.5f ? TV_TINTA : NV_C_GLASS_FG, r.x + 64.0f, r.y + 15.0f, r.w, 1.0f);
 }
 
 static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgItem *it, int qtd) {
@@ -691,13 +698,13 @@ static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgIt
   } else if (mesmoMes) tvCor(r, TV_R_PEQ, TV_INFO, 1.0f);
   snprintf(num, sizeof num, "%d", agenda_dia(iso));
   if (hoje) {
-    TxtLinha l = txt_linha(TXT_G26B, num, txt[0], txt[1], txt[2], 255);
+    TxtLinha l = txt_linha(TXT_VOD_26B, num, txt[0], txt[1], txt[2], 255);
     tvSinal((GfxRect){ r.x + 8.0f, r.y + 7.0f, 42.0f, 42.0f }, 1.0f);
     txt_desenhar_alpha(l, r.x + 29.0f - (float)l.w * 0.5f, r.y + 13.0f, 1.0f);
   } else tvTxt(TXT_AG_28S, num, !mesmoMes ? NV_C_GLASS_FG_32 : it ? NV_C_TEXT_PRIMARY : TV_CLARO, r.x + 14.0f, r.y + 9.0f, 80.0f, 1.0f);
   if (qtd > 1) {
     snprintf(num, sizeof num, "+%d", qtd - 1);
-    tvTxtDir(TXT_G26B, num, NV_C_TEXT_PRIMARY, r.x + r.w - 14.0f, r.y + r.h - 40.0f, 80.0f, op);
+    tvTxtDir(TXT_VOD_26B, num, NV_C_TEXT_PRIMARY, r.x + r.w - 14.0f, r.y + r.h - 40.0f, 80.0f, op);
   }
   if (c == calCelula && f < 0.998f) gfx_anel(r, TV_R_PEQ / r.h, 2.0f, GFX_TOK_RGB(TV_ROTULO), GFX_TOK_A(TV_ROTULO) * (1.0f - f));
   if (f > 0.002f) gfx_anel(r, TV_R_PEQ / r.h, 4.0f, GFX_TOK_RGB(TV_CTA), f);
@@ -717,10 +724,10 @@ static void tvGrade(const TvArea *A) {
   int cont[42] = { 0 }, ev[42], c, i, semana;
   tvIlha(ilha);
   { const char *hoje = i18n("Hoje");
-    float hw = 90.0f + tvLargura(TXT_M6_NUM, hoje, NV_C_GLASS_FG), xp = dir - 60.0f, xh = xp - 10.0f - hw, xa = xh - 70.0f;
+    float hw = 90.0f + tvLargura(TXT_AG_26S, hoje, NV_C_GLASS_FG), xp = dir - 60.0f, xh = xp - 10.0f - hw, xa = xh - 70.0f;
     capital(nome, sizeof nome, i18n(agenda_mes_nome(calMes)));
     idioma_mes_ano(ajustes_idioma(), nome, calAno, rot, sizeof rot);
-    tvTitulo(TXT_PAPEL_DISPLAY, rot, -0.5f, ilha.x + 28.0f, ilha.y + 34.0f, xa - ilha.x - 48.0f, 1.0f);
+    tvTitulo(TXT_VOD_40B, rot, -0.5f, ilha.x + 28.0f, ilha.y + 34.0f, xa - ilha.x - 48.0f, 1.0f);
     tvBotaoMes(AG_CAB_ANTERIOR, (GfxRect){ xa, ilha.y + 28.0f, 60.0f, 60.0f }, "aj_chevron-left", NULL);
     tvBotaoMes(AG_CAB_HOJE, (GfxRect){ xh, ilha.y + 28.0f, hw, 60.0f }, "aj_calendar-check", hoje);
     tvBotaoMes(AG_CAB_PROXIMO, (GfxRect){ xp, ilha.y + 28.0f, 60.0f, 60.0f }, "aj_chevron-right", NULL); }
@@ -760,9 +767,9 @@ static void tvLancamento(const AgItem *it, GfxRect r, float f) {
   tvCor(r, TV_R_CARD, TV_INFO, 1.0f - f);
   tvCor(r, TV_R_CARD, TV_ROW, f);
   tvArte((GfxRect){ r.x + 16.0f, r.y + 16.0f, w, 208.0f }, it, TV_R_PEQ, 1.0f);
-  tvTxt(TXT_PAPEL_T34B, tvTituloDe(it), NV_C_GLASS_FG, r.x + 16.0f, r.y + 236.0f, w, 1.0f);
+  tvTxt(TXT_AG_34B, tvTituloDe(it), NV_C_GLASS_FG, r.x + 16.0f, r.y + 236.0f, w, 1.0f);
   tvDetalhe(it, 1, det, sizeof det);
-  tvTxt(TXT_DET_META_GEN, det, TV_CLARO, r.x + 16.0f, r.y + 281.0f, w, 1.0f);
+  tvTxt(TXT_AG_26M, det, TV_CLARO, r.x + 16.0f, r.y + 281.0f, w, 1.0f);
   tvLembrete(it, 0, r.x + 16.0f, r.y + 329.0f, w - (f > 0.002f ? 200.0f : 0.0f), 1.0f);
   if (f > 0.002f && tvComDicas())
     tvDica("OK", NULL, i18n("Opções"), r.x + r.w - 16.0f - tvDicaLargura("OK", i18n("Opções")), r.y + 324.0f, f);
@@ -782,7 +789,7 @@ static void tvPainelDia(const TvArea *A) {
   if (agenda_dias(iso) == 0) tvJunta(rot, sizeof rot, i18n("Hoje"));
   tvRotulo(rot, agenda_dias(iso) == 0, x, p.y + 28.0f, w, 1.0f);
   tvDataLonga(calDia, calMes, rot, sizeof rot);
-  tvTitulo(TXT_PAPEL_DISPLAY, rot, -0.5f, x, p.y + 63.0f, w, 1.0f);
+  tvTitulo(TXT_VOD_40B, rot, -0.5f, x, p.y + 63.0f, w, 1.0f);
   gfx_recorte(p.x, topo - 8.0f, p.w, fim - topo + 8.0f);
   y = topo - tvDiaY;
   if (qtd > AG_MAX) qtd = AG_MAX;
@@ -795,7 +802,7 @@ static void tvPainelDia(const TvArea *A) {
   }
   if (!qtd) {
     snprintf(rot, sizeof rot, i18n("%d episódios"), 0);
-    tvTxt(TXT_DET_META_GEN, rot, TV_APOIO, x, y, w, 1.0f);
+    tvTxt(TXT_AG_26M, rot, TV_APOIO, x, y, w, 1.0f);
     y += 47.0f;
   }
   // Os tres seguintes ao dia escolhido, na ordem da propria Agenda.
@@ -812,7 +819,7 @@ static void tvPainelDia(const TvArea *A) {
     tvCartaz(it, (GfxRect){ x, yi + 1.0f, 44.0f, 66.0f }, 8.0f, 1.0f);
     tvTxt(TXT_AG_28S, tvTituloDe(it), NV_C_GLASS_FG, x + 60.0f, yi, w - (it->lembrete ? 102.0f : 60.0f), 1.0f);
     tvQuando(it, rot, sizeof rot);
-    tvTxt(TXT_DET_META_GEN, rot, TV_APOIO, x + 60.0f, yi + 36.0f, w - (it->lembrete ? 102.0f : 60.0f), 1.0f);
+    tvTxt(TXT_AG_26M, rot, TV_APOIO, x + 60.0f, yi + 36.0f, w - (it->lembrete ? 102.0f : 60.0f), 1.0f);
     if (it->lembrete) tvIconeSinal("aj_bell-ring", x + w - 26.0f, yi + 21.0f, 26.0f, 1.0f);
   }
   tvVeuFim(p, y + (prox ? 64.0f + 77.0f * (float)prox - 10.0f : 0.0f) - fim);
@@ -873,12 +880,13 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
   }
   if (m->estado == AG_HIST_PRONTO && m->n > 0 && sabidos == m->n) {
     snprintf(resumo, sizeof resumo, i18n("%d de %d assistidos"), vistos, m->n);
-    if (rw + 24.0f + tvLargura(TXT_DET_META_GEN, resumo, TV_APOIO) <= w)
-      tvTxtDir(TXT_DET_META_GEN, resumo, TV_APOIO, x + w, y, w, a);
+    if (rw + 24.0f + tvLargura(TXT_AG_26M, resumo, TV_APOIO) <= w)
+      tvTxtDir(TXT_AG_26M, resumo, TV_APOIO, x + w, y, w, a);
   }
   y += 45.0f;
   if (m->estado == AG_HIST_BUSCANDO || m->estado == AG_HIST_NADA) {
-    for (i = 0; i < AG_HIST_VIS; i++) {
+    tvTxt(TXT_AG_28M, i18n("Carregando episódios…"), TV_APOIO, x, y + 12.0f, w, a);
+    for (i = 1; i < AG_HIST_VIS; i++) {
       GfxRect sk = { x + 42.0f, y + 58.0f * (float)i + 20.0f, (w - 42.0f) * (i % 3 == 1 ? 0.62f : 0.78f), 18.0f };
       gfx_esqueleto(sk, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     }
@@ -888,7 +896,7 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
     const char *msg = m->estado == AG_HIST_FALHOU ? i18n("Não foi possível carregar os episódios.")
                     : it->lembrete ? i18n("Nada foi lançado desde o lembrete.") : i18n("Nenhum episódio lançado ainda.");
     tvIcone(m->estado == AG_HIST_FALHOU ? "aj_circle-alert" : "aj_calendar-clock", x, y + 158.0f, 32.0f, TV_ROTULO, a);
-    tvTxt(TXT_PAPEL_T28M, msg, TV_APOIO, x + 46.0f, y + 157.0f, w - 46.0f, a);
+    tvTxt(TXT_AG_28M, msg, TV_APOIO, x + 46.0f, y + 157.0f, w - 46.0f, a);
     return;
   }
   for (i = 0; i < m->n; i++, y += 58.0f) {
@@ -900,9 +908,9 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
     if (e->visto >= 0)
       tvIcone(e->visto ? "aj_circle-check" : "aj_circle", x, y + 16.0f, 26.0f, e->visto ? TV_CLARO : NV_C_GLASS_FG_38, a);
     snprintf(cod, sizeof cod, i18n("T%dE%d"), e->temporada, e->episodio);
-    tvTxt(TXT_G26B, cod, TV_APOIO, x + 42.0f, y + 14.0f, 104.0f, a);
+    tvTxt(TXT_VOD_26B, cod, TV_APOIO, x + 42.0f, y + 14.0f, 104.0f, a);
     dataCurtaIso(e->data, dia, sizeof dia);
-    dw = tvTxtDir(TXT_DET_META_GEN, dia, TV_APOIO, dir, y + 14.0f, 200.0f, a);
+    dw = tvTxtDir(TXT_AG_26M, dia, TV_APOIO, dir, y + 14.0f, 200.0f, a);
     tvTxt(TXT_AG_28S, e->nome[0] ? e->nome : cod, e->visto == 1 ? TV_APOIO : NV_C_GLASS_FG, x + 154.0f, y + 12.0f,
           dir - dw - 16.0f - x - 154.0f, a);
     if (e->nota > 0) {
@@ -911,7 +919,7 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
       GfxRect r = { x + w - 76.0f, y + 9.0f, 76.0f, 40.0f };
       snprintf(nota, sizeof nota, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d", e->nota / 10, e->nota % 10);
       tvCor(r, 20.0f, TV_CHIP, a);
-      tvTxt(TXT_G26B, nota, tok, r.x + (r.w - tvLargura(TXT_G26B, nota, tok)) * 0.5f, r.y + 5.0f, r.w, a);
+      tvTxt(TXT_VOD_26B, nota, tok, r.x + (r.w - tvLargura(TXT_VOD_26B, nota, tok)) * 0.5f, r.y + 5.0f, r.w, a);
     }
   }
 }
@@ -930,7 +938,7 @@ static void tvModalSerie(const AgItem *it, float a) {
   tvModalFundo(r, a);
 
   tvCartaz(it, (GfxRect){ x, y, 128.0f, 188.0f }, TV_R_PEQ, a);
-  tvTitulo(TXT_CB_52B, tvTituloDe(it), -1.0f, tx, y + 7.0f, 458.0f, a);
+  tvTitulo(TXT_VOD_52B, tvTituloDe(it), -1.0f, tx, y + 7.0f, 458.0f, a);
   snprintf(buf, sizeof buf, "%s", i18n("Série"));
   tvJunta(buf, sizeof buf, it->rede);
   tvRotulo(buf, 0, tx, y + 76.0f, 458.0f, a);
@@ -939,7 +947,7 @@ static void tvModalSerie(const AgItem *it, float a) {
     tvQuando(it, parte, sizeof parte);
     tvJunta(buf, sizeof buf, parte);
   } else tvMeta(it, buf, sizeof buf);
-  tvTxt(TXT_DET_META_GEN, buf, TV_CLARO, tx, y + 113.0f, 458.0f, a);
+  tvTxt(TXT_AG_26M, buf, TV_CLARO, tx, y + 113.0f, 458.0f, a);
   tvLembrete(it, 1, tx, y + 150.0f, 458.0f, a);
 
   for (i = 0; i < m.nAc; i++) {
@@ -951,7 +959,7 @@ static void tvModalSerie(const AgItem *it, float a) {
     if (a > 0.99f && ctxAberto == 1) ponteiro_alvo(l.x, l.y, l.w, l.h, ponteiroAcao, NULL, i, 0);
     tvCta(l, 20.0f, f * a);
     tvIcone(ic, l.x + 22.0f, l.y + 21.0f, 28.0f, f > 0.5f ? TV_TINTA : TV_APOIO, a);
-    tvTxt(f > 0.5f ? TXT_G28B : TXT_AG_28S, rot, f > 0.5f ? TV_TINTA : TV_CLARO, l.x + 66.0f, l.y + 18.0f, l.w - 88.0f, a);
+    tvTxt(f > 0.5f ? TXT_VOD_28B : TXT_AG_28S, rot, f > 0.5f ? TV_TINTA : TV_CLARO, l.x + 66.0f, l.y + 18.0f, l.w - 88.0f, a);
   }
 
   tvEpisodios(it, &m, xe, y, we, a);
@@ -961,11 +969,11 @@ static void tvModalSerie(const AgItem *it, float a) {
     tvCor((GfxRect){ xe, y + 407.0f, we, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
     tvRotulo(i18n("Onde assistir"), 0, xe, y + 422.0f, we, a);
     for (i = 0; i < tvOnde.n; i++) {
-      float lw = tvLargura(TXT_M6_NUM, tvOnde.nome[i], TV_CLARO) + 70.0f;
+      float lw = tvLargura(TXT_AG_26S, tvOnde.nome[i], TV_CLARO) + 70.0f;
       if (cx + lw > xe + we) { if (i) continue; lw = we; }
       tvCor((GfxRect){ cx, y + 467.0f, lw, 48.0f }, 24.0f, TV_CHIP, a);
       tvIcone("aj_tv", cx + 18.0f, y + 479.0f, 24.0f, TV_APOIO, a);
-      tvTxt(TXT_M6_NUM, tvOnde.nome[i], TV_CLARO, cx + 52.0f, y + 476.0f, lw - 70.0f, a);
+      tvTxt(TXT_AG_26S, tvOnde.nome[i], TV_CLARO, cx + 52.0f, y + 476.0f, lw - 70.0f, a);
       cx += lw + 10.0f;
     }
   }
@@ -986,10 +994,13 @@ static void tvCapa(const NoticiaTexto *nx, int est, int vindo, const char *veicu
     return;
   }
   tvCor(r, TV_R_PEQ, TV_CARTA, a);
-  tvMonograma(veiculo, r.x + (r.w - 96.0f) * 0.5f, r.y + (r.h - 96.0f) * 0.5f, 96.0f, TV_R_CARD, TXT_CB_48B, a);
+  tvMonograma(veiculo, r.x + (r.w - 96.0f) * 0.5f, r.y + (r.h - 96.0f) * 0.5f, 96.0f, TV_R_CARD, TXT_AG_48B, a);
 }
 
-static void tvMancheteFoco(const Noticia *nt, const char *sub, GfxRect r, float a, float at) {
+// `vivo` = a manchete em foco. A que acabou de perder o foco passa por aqui com
+// 0 enquanto encolhe: mostra o que ja tinha, sem pedir pagina nem mexer no
+// portao do trecho, que ja e da nova.
+static void tvMancheteFoco(const Noticia *nt, const char *sub, GfxRect r, int vivo, float a) {
   int est = NTC_NADA, antes, linhas, k;
   const NoticiaTexto *nx;
   const char *trecho = NULL;
@@ -997,28 +1008,29 @@ static void tvMancheteFoco(const Noticia *nt, const char *sub, GfxRect r, float 
   Uint32 parado = SDL_GetTicks() - notDesde;
   // A pagina so e pedida quando o foco para (AGN_ESPERA_MS): e a mesma que o
   // OK abre, entao nada e baixado a toa.
-  if (nt->link[0] && parado >= AGN_ESPERA_MS) noticia_pedir(nt->link);
+  if (vivo && nt->link[0] && parado >= AGN_ESPERA_MS) noticia_pedir(nt->link);
   nx = nt->link[0] ? noticia_texto(nt->link, &est) : NULL;
   if (nx && est == NTC_PRONTA) trecho = nx->l.resumo[0] ? nx->l.resumo : nx->l.n ? nx->l.par[0] : NULL;
-  { int vindo = nt->link[0] && (est == NTC_BUSCANDO || (est == NTC_NADA && parado < AGN_ESPERA_MS + 50u));
+  { int vindo = nt->link[0] && (est == NTC_BUSCANDO || (est == NTC_NADA && (!vivo || parado < AGN_ESPERA_MS + 50u)));
     int comTrecho = vindo || (trecho && trecho[0]);
     tvCapa(nx, est, vindo, nt->fonte, (GfxRect){ r.x + 20.0f, r.y + 20.0f, 294.0f, 196.0f }, a);
-    linhas = agendaui_sinopse_linhas(TXT_G30B, nt->titulo, tw, 2, tvR(NV_C_GLASS_FG), tvG(NV_C_GLASS_FG), tvB(NV_C_GLASS_FG));
+    linhas = agendaui_sinopse_linhas(TXT_AG_30B, nt->titulo, tw, 2, tvR(NV_C_GLASS_FG), tvG(NV_C_GLASS_FG), tvB(NV_C_GLASS_FG));
     th = 39.0f + 36.6f * (float)linhas + (comTrecho ? 76.0f : 0.0f);
     y = r.y + floorf((r.h - th) * 0.5f);
-    tvTxt(TXT_M6_NUM, sub, TV_CLARO, tx, y, tw, at);
-    tvBloco(TXT_G30B, nt->titulo, NV_C_GLASS_FG, tx, y + 39.0f, tw, 36.6f, 2, 0.0f, at);
+    tvTxt(TXT_AG_26S, sub, TV_CLARO, tx, y, tw, a);
+    tvBloco(TXT_AG_30B, nt->titulo, NV_C_GLASS_FG, tx, y + 39.0f, tw, 36.6f, 2, 0.0f, a);
     y += 47.0f + 36.6f * (float)linhas;
-    if (trecho && trecho[0]) {
-      float ga = at * notTrechoA;
+    if (trecho && trecho[0] && !vivo) tvBloco(TXT_AG_26R, trecho, TV_APOIO, tx, y, tw, 33.8f, 2, 0.0f, a);
+    else if (trecho && trecho[0]) {
+      float ga = a * notTrechoA;
       antes = txt_pendentes;
-      tvBloco(TXT_V2_26, trecho, TV_APOIO, tx, y, tw, 33.8f, 2, 0.0f, ga > NV_TXTGATE_AQUECER ? ga : NV_TXTGATE_AQUECER);
+      tvBloco(TXT_AG_26R, trecho, TV_APOIO, tx, y, tw, 33.8f, 2, 0.0f, ga > NV_TXTGATE_AQUECER ? ga : NV_TXTGATE_AQUECER);
       notTrechoA = textogate_passo(&notTrechoGate, txt_pendentes - antes, SDL_GetTicks());
     } else {
-      textogate_reiniciar(&notTrechoGate); notTrechoA = 0.0f;
+      if (vivo) { textogate_reiniciar(&notTrechoGate); notTrechoA = 0.0f; }
       if (vindo) for (k = 0; k < 2; k++)
         gfx_esqueleto((GfxRect){ tx, y + 33.8f * (float)k + 9.0f, tw * (k ? 0.58f : 0.9f), 16.0f }, 0.5f,
-                      NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, at);
+                      NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     } }
 }
 
@@ -1031,17 +1043,17 @@ static void tvManchetes(const AgItem *it, float a) {
   if (n > NOT_MAX) n = NOT_MAX;
   r = tvModalR(1160.0f, 163.0f + janela + 100.0f, a);
   tvModalFundo(r, a);
-  tvTitulo(TXT_CB_48B, tvTituloDe(it), -1.0f, r.x + 44.0f, r.y + 44.0f, 1072.0f, a);
+  tvTitulo(TXT_AG_48B, tvTituloDe(it), -1.0f, r.x + 44.0f, r.y + 44.0f, 1072.0f, a);
   tvRotulo(i18n("Últimas notícias · Google News"), 0, r.x + 44.0f, r.y + 108.0f, 800.0f, a);
   if (n > 0) {
     snprintf(buf, sizeof buf, i18n(n == 1 ? "%d artigo" : "%d artigos"), n);
-    tvTxtDir(TXT_DET_META_GEN, buf, TV_APOIO, r.x + r.w - 44.0f, r.y + 108.0f, 240.0f, a);
+    tvTxtDir(TXT_AG_26M, buf, TV_APOIO, r.x + r.w - 44.0f, r.y + 108.0f, 240.0f, a);
   }
   topo = r.y + 163.0f;
   if (n <= 0) {
     int resp = noticias_respondeu(it->imdb);
     tvIcone(resp ? "aj_newspaper" : "aj_search", r.x + 44.0f, topo + 30.0f, 32.0f, TV_ROTULO, a);
-    tvTxt(TXT_PAPEL_T28M, resp ? i18n("Nada publicado recentemente sobre este título.") : i18n("Procurando…"),
+    tvTxt(TXT_AG_28M, resp ? i18n("Nada publicado recentemente sobre este título.") : i18n("Procurando…"),
           TV_APOIO, r.x + 90.0f, topo + 29.0f, 1026.0f, a);
   } else {
     if (notFoco >= n) notFoco = n - 1;
@@ -1059,12 +1071,12 @@ static void tvManchetes(const AgItem *it, float a) {
       { char q[48]; noticias_quando(nt, agora, q, sizeof q); tvJunta(buf, sizeof buf, q); }
       tvCor(c, TV_R_CARD, TV_ROW, f * a);
       if (f > 0.5f) {
-        if (i == notFoco) tvMancheteFoco(nt, buf, c, a * (f * 2.0f - 1.0f), a * (f * 2.0f - 1.0f));
+        tvMancheteFoco(nt, buf, c, i == notFoco, a * (f * 2.0f - 1.0f));
       } else {
         float s = a * (1.0f - f * 2.0f);
-        tvMonograma(nt->fonte, c.x + 20.0f, c.y + 18.0f, 56.0f, 28.0f, TXT_G26B, s);
+        tvMonograma(nt->fonte, c.x + 20.0f, c.y + 18.0f, 56.0f, 28.0f, TXT_VOD_26B, s);
         tvTxt(TXT_AG_28S, nt->titulo, NV_C_GLASS_FG, c.x + 96.0f, c.y + 13.0f, 956.0f, s);
-        tvTxt(TXT_DET_META_GEN, buf, TV_APOIO, c.x + 96.0f, c.y + 49.0f, 956.0f, s);
+        tvTxt(TXT_AG_26M, buf, TV_APOIO, c.x + 96.0f, c.y + 49.0f, 956.0f, s);
       }
     }
     gfx_sem_recorte();
@@ -1090,19 +1102,19 @@ static void tvArtigoTexto(const Noticia *nt, const NoticiaTexto *nx, int est, co
   char buf[260];
   int k;
   tvCapa(nx, est, est == NTC_NADA, veiculo, (GfxRect){ x, y, 360.0f, 203.0f }, a);
-  tvMonograma(veiculo, x, y + 229.0f, 56.0f, 28.0f, TXT_G26B, a);
-  tvTxt(TXT_G28B, veiculo, NV_C_GLASS_FG, x + 72.0f, y + 223.0f, 288.0f, a);
+  tvMonograma(veiculo, x, y + 229.0f, 56.0f, 28.0f, TXT_VOD_26B, a);
+  tvTxt(TXT_VOD_28B, veiculo, NV_C_GLASS_FG, x + 72.0f, y + 223.0f, 288.0f, a);
   snprintf(buf, sizeof buf, "%s", quando);
   tvJunta(buf, sizeof buf, "Google News");
-  tvTxt(TXT_DET_META_GEN, buf, TV_APOIO, x + 72.0f, y + 259.0f, 288.0f, a);
+  tvTxt(TXT_AG_26M, buf, TV_APOIO, x + 72.0f, y + 259.0f, 288.0f, a);
   if (onde[0]) {
     float xq = qrUrl[0] ? 158.0f : 16.0f, wq = 344.0f - xq, yq = y + 452.0f;
     tvCor((GfxRect){ x, yq, 360.0f, 160.0f }, TV_R_CARD, TV_CARTA, a);
     if (qrUrl[0]) {
       tvQr(qrUrl, x + 16.0f, yq + 18.0f, 124.0f, a);
-      k = tvBloco(TXT_G26B, i18n("Abrir no celular"), NV_C_GLASS_FG, x + xq, yq + 16.0f, wq, 31.0f, 2, 0.0f, a);
-      tvBloco(TXT_DET_META_GEN, onde, TV_APOIO, x + xq, yq + 20.0f + 31.0f * (float)k, wq, 31.0f, 2, 0.0f, a);
-    } else tvBloco(TXT_DET_META_GEN, onde, TV_APOIO, x + xq, yq + 49.0f, wq, 31.0f, 2, 0.0f, a);
+      k = tvBloco(TXT_VOD_26B, i18n("Abrir no celular"), NV_C_GLASS_FG, x + xq, yq + 16.0f, wq, 31.0f, 2, 0.0f, a);
+      tvBloco(TXT_AG_26M, onde, TV_APOIO, x + xq, yq + 20.0f + 31.0f * (float)k, wq, 31.0f, 2, 0.0f, a);
+    } else tvBloco(TXT_AG_26M, onde, TV_APOIO, x + xq, yq + 49.0f, wq, 31.0f, 2, 0.0f, a);
   }
 
   gfx_recorte(xt, y, 680.0f, 612.0f);
@@ -1111,11 +1123,11 @@ static void tvArtigoTexto(const Noticia *nt, const NoticiaTexto *nx, int est, co
     float ga = a * (notGateA > NV_TXTGATE_AQUECER ? notGateA : NV_TXTGATE_AQUECER);
     const char *res = nx->l.resumo;
     yy = y - notRol;
-    yy += 43.0f * (float)tvBloco(TXT_V3_DESC, nx->l.titulo[0] ? nx->l.titulo : nt->titulo, NV_C_GLASS_FG,
+    yy += 43.0f * (float)tvBloco(TXT_AG_36B, nx->l.titulo[0] ? nx->l.titulo : nt->titulo, NV_C_GLASS_FG,
                                  xt, yy, 672.0f, 43.0f, 5, -0.5f, ga) + 22.0f;
     // O resumo ja foi lido na manchete: aqui ele so aparece quando e o unico texto.
     for (k = nx->l.n > 0 || !res[0] ? 0 : -1; k < nx->l.n; k++)
-      yy += txt_bloco_corta_bruto(TXT_G28R, k < 0 ? res : nx->l.par[k], tvR(TV_CLARO), tvG(TV_CLARO), tvB(TV_CLARO),
+      yy += txt_bloco_corta_bruto(TXT_AG_28R, k < 0 ? res : nx->l.par[k], tvR(TV_CLARO), tvG(TV_CLARO), tvB(TV_CLARO),
                                   xt, yy + 4.0f, 672.0f, 42.0f, GFX_TOK_A(TV_CLARO) * ga, 0) + 22.0f;
     notGateA = textogate_passo(&notGate, txt_pendentes - antes, SDL_GetTicks());
     // O fim do texto para acima das dicas.
@@ -1123,8 +1135,8 @@ static void tvArtigoTexto(const Noticia *nt, const NoticiaTexto *nx, int est, co
     if (notRolMax < 0.0f) notRolMax = 0.0f;
   } else {
     notRolMax = 0.0f;
-    yy = y + 43.0f * (float)tvBloco(TXT_V3_DESC, nt->titulo, NV_C_GLASS_FG, xt, y, 672.0f, 43.0f, 5, -0.5f, a) + 22.0f;
-    tvTxt(TXT_PAPEL_T28M, i18n("Carregando a notícia…"), TV_APOIO, xt, yy, 672.0f, a);
+    yy = y + 43.0f * (float)tvBloco(TXT_AG_36B, nt->titulo, NV_C_GLASS_FG, xt, y, 672.0f, 43.0f, 5, -0.5f, a) + 22.0f;
+    tvTxt(TXT_AG_28M, i18n("Carregando a notícia…"), TV_APOIO, xt, yy, 672.0f, a);
     for (k = 0; k < 7; k++)
       gfx_esqueleto((GfxRect){ xt, yy + 60.0f + 42.0f * (float)k, 672.0f * (k % 3 == 2 ? 0.64f : 0.96f), 20.0f }, 0.5f,
                     NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
@@ -1163,32 +1175,32 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
   int linhas;
   notRolMax = 0.0f;
   tvCor((GfxRect){ x, y, 260.0f, 502.0f }, TV_R_CARD, TV_CARTA, a);
-  tvMonograma(veiculo, cx - 48.0f, y + 135.0f, 96.0f, TV_R_CARD, TXT_CB_48B, a);
-  tvCentro(TXT_CB_32B, veiculo, NV_C_GLASS_FG, cx, y + 243.0f, 228.0f, a);
-  tvCentro(TXT_DET_META_GEN, quando, TV_APOIO, cx, y + 294.0f, 228.0f, a);
-  larg = txt_tracking(TXT_G26B, "GOOGLE NEWS", tvR(TV_ROTULO), tvG(TV_ROTULO), tvB(TV_ROTULO), -1.0f, 0.0f, 1.0f, 1.5f);
+  tvMonograma(veiculo, cx - 48.0f, y + 135.0f, 96.0f, TV_R_CARD, TXT_AG_48B, a);
+  tvCentro(TXT_VOD_32B, veiculo, NV_C_GLASS_FG, cx, y + 243.0f, 228.0f, a);
+  tvCentro(TXT_AG_26M, quando, TV_APOIO, cx, y + 294.0f, 228.0f, a);
+  larg = txt_tracking(TXT_VOD_26B, "GOOGLE NEWS", tvR(TV_ROTULO), tvG(TV_ROTULO), tvB(TV_ROTULO), -1.0f, 0.0f, 1.0f, 1.5f);
   tvRotulo("Google News", 0, cx - larg * 0.5f, y + 337.0f, 260.0f, a);
 
-  linhas = tvBloco(TXT_PAPEL_DISPLAY, nt->titulo, NV_C_GLASS_FG, xc, y, wc, 48.0f, 2, -0.5f, a);
+  linhas = tvBloco(TXT_VOD_40B, nt->titulo, NV_C_GLASS_FG, xc, y, wc, 48.0f, 2, -0.5f, a);
   y += linhas == 1 ? 48.0f : 96.0f;
   tvIcone("aj_circle-alert", xc, y + 23.0f, 28.0f, NV_C_STATUS_YELLOW, a);
-  tvTxt(TXT_PAPEL_T28M, i18n("Não deu para trazer o texto desta página."), TV_CLARO, xc + 40.0f, y + 20.0f, wc - 40.0f, a);
+  tvTxt(TXT_AG_28M, i18n("Não deu para trazer o texto desta página."), TV_CLARO, xc + 40.0f, y + 20.0f, wc - 40.0f, a);
   y += 74.0f;
   if (qrUrl[0]) {
     float xt = xc + 252.0f, wt = wc - 276.0f;
     int k;
     tvCor((GfxRect){ xc, y, wc, 248.0f }, TV_R_CARD, TV_CARTA, a);
     tvQr(qrUrl, xc + 24.0f, y + 24.0f, 200.0f, a);
-    tvTxt(TXT_CB_32B, i18n("Abrir no celular"), NV_C_GLASS_FG, xt, y + 47.0f, wt, a);
-    k = tvBloco(TXT_V2_26, i18n("Aponte a câmera do celular para ler a matéria completa."), TV_APOIO, xt, y + 94.0f, wt, 34.0f, 2, 0.0f, a);
+    tvTxt(TXT_VOD_32B, i18n("Abrir no celular"), NV_C_GLASS_FG, xt, y + 47.0f, wt, a);
+    k = tvBloco(TXT_AG_26R, i18n("Aponte a câmera do celular para ler a matéria completa."), TV_APOIO, xt, y + 94.0f, wt, 34.0f, 2, 0.0f, a);
     if (onde[0]) {
       tvIcone("aj_link", xt, y + 106.0f + 34.0f * (float)k, 24.0f, TV_APOIO, a);
-      tvTxt(TXT_M6_NUM, onde, TV_CLARO, xt + 34.0f, y + 102.0f + 34.0f * (float)k, wt - 34.0f, a);
+      tvTxt(TXT_AG_26S, onde, TV_CLARO, xt + 34.0f, y + 102.0f + 34.0f * (float)k, wt - 34.0f, a);
     }
   } else if (onde[0]) {
     tvCor((GfxRect){ xc, y, wc, 88.0f }, TV_R_CARD, TV_CARTA, a);
     tvIcone("aj_link", xc + 24.0f, y + 32.0f, 24.0f, TV_APOIO, a);
-    tvTxt(TXT_M6_NUM, onde, TV_CLARO, xc + 58.0f, y + 28.0f, wc - 82.0f, a);
+    tvTxt(TXT_AG_26S, onde, TV_CLARO, xc + 58.0f, y + 28.0f, wc - 82.0f, a);
   }
   if (tvComDicas()) tvDica(NULL, "aj_arrow-left", i18n("Manchetes"), xc, r.y + r.h - 84.0f, a);
 }
@@ -1226,7 +1238,7 @@ static void tvContexto(float a) {
   if (!it) return;
   // PONTEIRO (#99): o modal e uma camada; a lista de tras deixa de valer.
   if (ctxAberto) ponteiro_camada();
-  tvCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG_NEUTRAL, 0.82f * a);
+  tvCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG_NEUTRAL, (ajustes_vidro() ? 0.82f : 0.74f) * a);
   if (qual == 3) tvArtigo(it, a);
   else if (qual == 2) tvManchetes(it, a);
   else tvModalSerie(it, a);
@@ -1241,7 +1253,7 @@ static void tvDesenhar(void) {
   // na direcao do canto, da a mesma faixa reta numa camada so e opaca.
   { const float K = 6.0f, D = 1.41421f * K, R = D + 0.5f;
     const float pos[2] = { (D - 0.5f) / R, (D + 0.12f) / R };
-    const unsigned cor[2] = { NV_C_GLASS_SOLID, NV_C_GLASS_BG };
+    const unsigned cor[2] = { TV_FUNDO, NV_C_GLASS_BG };
     gfx_degrade_radial((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.5f + K, 0.5f - K, R, R, 2, pos, cor); }
   tvCabecalho(&A, n);
   if (n == 0) tvVazia(&A);
