@@ -684,23 +684,15 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
              1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.28f * f * a);
   }
 
-  // Superficie em repouso + elevacao no foco (Vidro e Solido por tokens NV_C_*).
-  if (vid) {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), (0.68f + 0.14f * f) * a);
-    if (f > 0.01f)
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * 0.58f * f * a);
-  } else {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
-    if (f > 0.01f)
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 0.90f * f * a);
-  }
+  // Superficie escura nos dois estados: o foco nao lava de branco (dono, 09/12).
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), ((vid ? 0.68f : 0.82f) + 0.14f * f) * a);
 
   // A luz azul entra pela esquerda e some antes do meio; a malha de pontos e o
   // fio da borda vem prontos numa textura (F11-07, tools/sense-linha.py).
   { static const float pos[4] = { 0.0f, 0.42f, 0.66f, 1.0f };
-    float k = (1.0f + 0.9f * f) * a;
+    float k = (1.0f + 1.0f * f) * a;
     unsigned cor[4] = { senseTok(NV_C_SENSE_BLUE, 0.21f * k), senseTok(NV_C_SENSE_BLUE, 0.05f * k),
-                        senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, 0.04f * k) };
+                        senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, (0.04f + 0.03f * f) * k) };
     gfx_degrade(r, r.h * 0.5f, 1, 4, pos, cor); }
   if (!senseArte("sense-malha", r, a))
     gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
@@ -1239,7 +1231,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       switch (acaoLista[i]) {
         case PAC_PERDI: tv[i] = plrAcaoMedir("aj_sparkles", i18n("O que eu perdi?"), f, NULL, 0); break;
         case PAC_MARCAR:
-          tv[i] = cena && cena->cenaMarcada ? plrAcaoMedir("pl_bookmark", i18n("Cena marcada"), f, i18n("Enviar"), 1)
+          tv[i] = cena && cena->cenaMarcada ? plrAcaoMedir("pl_bookmark-f", i18n("Cena marcada"), f, i18n("Enviar"), 1)
                                            : plrAcaoMedir("pl_bookmark", i18n("Marcar cena"), f, NULL, 0);
           break;
         case PAC_CENAS: tv[i] = plrAcaoMedir("pl_clapperboard", i18n("Cenas"), f, contagem, 0); break;

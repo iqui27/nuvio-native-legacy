@@ -85,7 +85,9 @@ static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
   pad = fminf(pad, (r.w - tam) * 0.5f);
   float ix = x + pad, tx = ix + tam + 10;
   float disponivel = x + r.w - pad - tx;
-  gfx_icone((GfxRect){ix, cy - tam * 0.5f, tam, tam}, b.icone, GFX_TOK_RGB(tinta),
+  // Em repouso o play e so contorno; cheio e o foco (P3 · poses de foco).
+  gfx_icone((GfxRect){ix, cy - tam * 0.5f, tam, tam},
+            !foco && !strcmp(b.icone, "pl_play-f") ? "aj_play" : b.icone, GFX_TOK_RGB(tinta),
             a * (foco || b.marcada ? 1 : GFX_TOK_A(NV_C_GLASS_FG_66)));
   if (disponivel < 12) return r;
   if (extra + 40 > disponivel) extra = 0;
