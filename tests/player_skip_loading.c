@@ -15,6 +15,8 @@ static int player_carregando(void) { return esperandoFonte || (comVideo && !pron
 static int video_tocando(void) { return playing; }
 static unsigned video_bufferando_ms(void) { return buffering; }
 static int video_iniciando(void) { return iniciando; }
+static int posAberto;
+static int posplay_visivel(void) { return posAberto; }
 static int fontePrincipal(void) { return !switching; }
 static double monoSeg(void) { return 1; }
 typedef int CatEp;
@@ -74,6 +76,7 @@ int main(void) {
     buffering = 100; check(1); buffering = 0; playing = 1;
     erroFonte = 1; check(0); erroFonte = 0;
     saindo = 1; check(0); saindo = 0;
+    posAberto = 1; check(0); posAberto = 0;   // The up-next card owns that corner.
     // Chapter row open: it owns OK and the arrows, so no skip button behind it.
     if (firstFrame) {
       capFoco = 1; skipFoco = 1; renderVisivel = 0;

@@ -8744,7 +8744,7 @@ static void chipFolha(GfxRect r, const char *rot, float rotW, const char *icone,
     c = ajustes_tinta_foco();
   }
   else if (ligado) gfx_cor(r, .5f, ar, ag, ab, .22f * a);
-  else if (ajustes_vidro() || layout_tv_ativo()) gfx_cor(r, .5f, 1, 1, 1, .08f * a);
+  else if (ajustes_vidro() || !folhaFone()) gfx_cor(r, .5f, 1, 1, 1, .08f * a);
   else gfx_cor(r, .5f, .14f, .148f, .17f, a);
   cr = cg = cb = c;
   if (!foco && ligado) { cr = (int)(ar * 255); cg = (int)(ag * 255); cb = (int)(ab * 255); }
