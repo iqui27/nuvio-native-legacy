@@ -1458,12 +1458,28 @@ static int nVistosTrab;
 static char chaveTmdb[96];
 static char idiomaTmdb[12];
 
+// Sob `trava`. O cruzamento parou no meio (sem fio ou sem memoria): o retrato
+// local fica, sem o "cruzando" eterno, e o proximo mapa_pedir tenta de novo.
+static void cruzamentoFalhou(void) {
+  assinaturaFeita = 0;
+  publicado.carregando = 0;
+  publicado.revisao = ++revisaoPub;
+}
+
 static void publicar(const MapaSemente *s, int n, const MapaCreditos *cred, int nCred,
                      const unsigned *vistos, int nVistos, int carregando) {
   static Mapa novo;          // montado fora da trava: o desenho so espera a copia
   MapaSemente *vis NV_TEMP = malloc(sizeof *vis * MAPA_SEM_MAX);
   int i, k = 0;
-  if (!vis) return;          // fica o retrato que ja estava publicado
+  if (!vis) {                // fica o retrato que ja estava publicado
+    // So o retrato final encerra: depois de um parcial ainda vem outro.
+    if (!carregando) {
+      pthread_mutex_lock(&trava);
+      cruzamentoFalhou();
+      pthread_mutex_unlock(&trava);
+    }
+    return;
+  }
   pthread_mutex_lock(&travaMontagem);
   // Semente que so tem o id (o TMDB ainda nao respondeu) nao vira estrela
   // sem nome: fica fora deste retrato e entra no seguinte.
@@ -2008,7 +2024,7 @@ static void *trabalhar(void *arg) {
   (void)arg;
 
   pthread_mutex_lock(&trava);
-  if (!sem) { fioVivo = 0; pthread_mutex_unlock(&trava); return NULL; }
+  if (!sem) { fioVivo = 0; cruzamentoFalhou(); pthread_mutex_unlock(&trava); return NULL; }
   n = nSemTrab; nv = nVistosTrab;
   memcpy(sem, semTrab, sizeof semTrab);
   memcpy(vistos, vistosTrab, sizeof vistos);
@@ -2020,7 +2036,7 @@ static void *trabalhar(void *arg) {
   cache.c = calloc(CACHE_MAX, sizeof *cache.c);
   if (!cache.s || !cache.c) {
     free(cache.s); free(cache.c);
-    pthread_mutex_lock(&trava); fioVivo = 0; pthread_mutex_unlock(&trava);
+    pthread_mutex_lock(&trava); fioVivo = 0; cruzamentoFalhou(); pthread_mutex_unlock(&trava);
     return NULL;
   }
   cacheLer(&cache, CACHE_NOME, idiomaTmdb);
@@ -2153,8 +2169,7 @@ void mapa_pedir(void) {
     if (pthread_create(&fio, &at, trabalhar, NULL) != 0) {
       // Sem fio, o retrato local fica — mas sem o "cruzando" eterno.
       pthread_mutex_lock(&trava);
-      fioVivo = 0; assinaturaFeita = 0;
-      publicado.carregando = 0; publicado.revisao = ++revisaoPub;
+      fioVivo = 0; cruzamentoFalhou();
       pthread_mutex_unlock(&trava);
     } else pthread_detach(fio);
     pthread_attr_destroy(&at); }
