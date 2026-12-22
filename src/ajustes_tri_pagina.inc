@@ -224,7 +224,9 @@ static const char *pgPlataforma(void) {
 static void pgLegenda(int pg, int sec, char *b, size_t n) {
   const char *l = pg > 0 && pg < PG_N_PAGINAS ? PG_PAGINA[pg].legenda : NULL, *s = i18n(TELA[secIni[sec]].titulo), *p = pgPlataforma();
   if (l && l[0] == '*') {
-    if (p && l[1]) snprintf(b, n, "%s · %s", p, pgTexto("conversão", ""));
+    const char *pro = pg == 28 ? "Pro" : pg == 27 ? pgTexto("sem Pro", "") : "";   // 027 e 028: com e sem o TorBox Pro
+    if (p && pro[0]) snprintf(b, n, "%s · %s", p, pro);
+    else if (p && l[1]) snprintf(b, n, "%s · %s", p, pgTexto("conversão", ""));
     else snprintf(b, n, "%s", p ? p : s);
   } else snprintf(b, n, "%s", l && l[0] ? pgTexto(l, TELA[secIni[sec]].titulo) : s);
 }
@@ -239,6 +241,17 @@ static int pgPranchaDe(int op, int v) {
   if (op == AJ_LEG_QUEIMAR) return inativa(op) ? 27 : 28;
   if (op == AJ_LEG_SYNC_AUDIO_MOVEL) return v == 0 ? 30 : 29;
   return pg;
+}
+
+// A frase da prancha que descreve UM valor so serve com ele: com outro, o texto
+// curto e geral da opcao no lugar de uma frase falsa.
+static int pgDescServe(int op, int v) {
+  switch (op) {
+    case AJ_FONTE_PRIORIDADE: case AJ_DESCANSO_ESTILO: return v == 0;   // Equilíbrio; Vitrine
+    case AJ_COR_PLAYER_AMARELA: return v == 4;   // Faixas de áudio e legenda
+    case AJ_COR_GUIA_AZUL: return v == 1;        // Favoritar canal
+    default: return 1;
+  }
 }
 
 // --- OS TOPICOS DO NIVEL 1 -----------------------------------------------------------
@@ -422,6 +435,7 @@ static const char *pgRotulo(int op) {
     case AJ_EXT_AUDIO_COPIAS: n = "Ocultar faixas duplicadas"; break;
     case AJ_EXT_AUDIO_ORDEM: n = "Ordenar como os add-ons"; break;
     case AJ_SYNC: n = "Sincronização"; break;
+    case AJ_LEG_QUEIMAR: n = "Incorporar legendas ASS pelo TorBox"; break;
     case AJ_VIDRO: n = "Interface de vidro"; break;
     case AJ_IPTV_ACOES: return uxEditor && uxOp == op ? i18n(rotuloOpcao(op)) : pgTexto("Ações da conta", "Conta de TV ao vivo");
     case AJ_IPTV_EXCLUIR: n = "Confirmar remoção"; break;
@@ -599,7 +613,7 @@ static void pgMontar(void) {
     v->foco = 0;
     for (i = 0; i < v->n; i++) if (pgFocoLinha(&v->l[i])) v->foco = i;
     if (v->n) {
-      int op = v->l[v->foco].op, pg = op == AJ_PAGINA_ESTILO || op == AJ_DET_PROG_TRILHA ? pgPranchaDe(op, uxValorAtual(op)) : pgCena[op] && pgDe[op] == 71 ? pgCena[op] : pgs[v->foco];
+      int op = v->l[v->foco].op, pg = op == AJ_PAGINA_ESTILO || op == AJ_DET_PROG_TRILHA || op == AJ_LEG_QUEIMAR ? pgPranchaDe(op, uxValorAtual(op)) : pgs[v->foco] == 29 ? pgPranchaDe(AJ_LEG_SYNC_AUDIO_MOVEL, uxValorAtual(AJ_LEG_SYNC_AUDIO_MOVEL)) : pgCena[op] && pgDe[op] == 71 ? pgCena[op] : pgs[v->foco];
       pgLegenda(pg, sec, v->leg, sizeof v->leg);
     }
   } else {
@@ -761,7 +775,7 @@ static void pgMontarInsp(void) {
     int op = l->op, v = uxValorAtual(op), pg = pgPranchaDe(op, v), tp = ajTipo(op), ina = inativa(op), req = ina ? uxRequisito(op) : -1;
     const char *vis = NULL;
     if (tp == AJL_ACAO) pgValorDe(op, b, sizeof b);
-    desc = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : i18n(uxResumo(op));
+    desc = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? (pgDescServe(op, v) ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : i18n(beneficioProprio(op))) : i18n(uxResumo(op));
     if (op == AJ_FONTE_HDR) desc = pgTexto("Preferir, ignorar ou evitar fontes com HDR e Dolby Vision. Só vale para a escolha automática.", desc);
     if (!est21 && op == AJ_DIAGNOSTICO) snprintf(b, sizeof b, "%s", pgTexto("Não iniciado", ""));   // o mesmo da pagina dele
     if (!est21 && op == AJ_DIAGNOSTICO) desc = pgTexto("Testa add-ons, artes e fontes desta TV e ajusta o desempenho. O relatório é enviado ao suporte.", ajudaOpcao(op));   // f8lK6
@@ -1037,7 +1051,7 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, in
     if (branca) txt_bloco_corta_bruto(TXT_VOD_22B, l->rot, PG_ESC, x, yc - 29, maxW, 29, a * al, 2);
     else txt_bloco_corta_bruto(TXT_VOD_22B, l->rot, PG_TX, x, yc - 29, maxW, 29, a * al, 2);
   } else if (branca) pgTx(TXT_VOD_22B, l->rot, x, yc, PG_ESC, maxW, a * al);
-  else pgTx(foco && c21 ? TXT_VOD_22B : TXT_VOD_22M, l->rot, x, yc, PG_FG, maxW, a * al);
+  else pgTx((foco && c21) || l->bold ? TXT_VOD_22B : TXT_VOD_22M, l->rot, x, yc, PG_FG, maxW, a * al);
 }
 static int pgHistFoco = -1;   // Diagnostico: a acao em foco no que o Sense mudou
 static int pgPnFocado(void);
@@ -1068,10 +1082,7 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, float dy, int viva
     if (foco && (folha || (ed && pgEdT > 0.6f))) {   // o editor (ou a folha) e o dono do foco: a linha fica em negrito, sem placa
       PgVista *m = (PgVista *)v;
       m->l[i].bold = 1;
-      { int e0 = m->est21; PgLin t = m->l[i]; (void)e0;
-        pgIcCor(t.ic, r.x + triU(33), r.y + r.h * 0.5f, 26, PG_FG, 1);
-        pgTx(TXT_VOD_22B, t.rot, r.x + triU(62), r.y + r.h * 0.5f, PG_TX, r.w * 0.6f, 1);
-        if (t.liga < 0) pgTxD(TXT_VOD_20M, t.val, r.x + r.w - triU(20), r.y + r.h * 0.5f, PG_MUDO, r.w * 0.36f, 1); }
+      pgLinha(v, i, ilha, dy, 1, 0, 0);
       m->l[i].bold = 0;
     } else pgLinha(v, i, ilha, dy, 1, foco, 0);
     if (viva && ajPontLista && l->item >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ajPonteiroItem, NULL, l->item, 0);
@@ -1211,7 +1222,7 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
     y += triU(26);
     { const char *aj = efeitoOpcao(op);
       int pg = pgPranchaDe(op, pend);
-      if (!aj || !aj[0]) aj = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : ajudaOpcao(op);
+      if (!aj || !aj[0]) aj = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? (pgDescServe(op, pend) ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : beneficioProprio(op)) : ajudaOpcao(op);
       y += txt_bloco_corta(TXT_VOD_21R, aj, PG_FG, x, y, fminf(w, 780), 29.4f, 0.88f, 2) + triU(18); }
   } else {
     y = m.y + triU(46);

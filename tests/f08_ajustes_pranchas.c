@@ -28,11 +28,12 @@ const char *extplayer_app_nome(int i) { (void)i; return ""; }
 #include "../src/openseek.h"
 #include "../src/jellyfin.h"
 #include "../src/plex.h"
+#include "../src/debrid.h"
 #include "../src/addons.h"
 #include "../src/traktauth.h"
 #include "../src/descoberta.h"
 #include "../src/farolacao_addon.h"
-static int fzKit, fzOs, fzJf, fzTrakt, fzQuar;
+static int fzPro, fzKit, fzOs, fzJf, fzTrakt, fzQuar;
 static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar = 0; return 1; }
 static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 Simkl vencido, 5 Trakt pedindo
 #include "../src/simklauth.h"
@@ -67,6 +68,8 @@ void addonguia_shot_passo(float dt);
 #define addons_isolado_s(i) (fzQuar && (i) == 1 ? 1800 : fzQuar ? 0 : addons_isolado_s(i))
 #define addons_chave_estatistica(i, k) (fzQuar ? (snprintf(k, 32, "t%d", (i)), 1) : addons_chave_estatistica(i, k))
 #define farolacao_addon_desfazer fzDesisolar
+#define debrid_tb_plano() (fzPro ? 2 : debrid_tb_plano())
+#define debrid_tb_disponivel() (fzPro ? 1 : debrid_tb_disponivel())
 #define homekit_tem() (fzKit ? 1 : homekit_tem())
 #define openseek_papel() (fzOs ? OS_PAPEL_CONVIDADO : openseek_papel())
 #define openseek_pareado() (fzOs ? 1 : openseek_pareado())
@@ -212,7 +215,8 @@ static void prepara(int n) {
     case 21: L1(AJ_DV7); break;
     case 23: L1(AJ_RAM_OVERLAY); break;
     case 24: L1(AJ_P2P_LIGADO); break;
-    case 28: L1(AJ_LEG_QUEIMAR); break;
+    case 27: L0(AJ_LEG_QUEIMAR); fzPro = 0; break;
+    case 28: L1(AJ_LEG_QUEIMAR); fzPro = 1; break;
     case 29: L1(AJ_LEG_SYNC_AUDIO); L0(AJ_LEG_SYNC_AUDIO_MOVEL); break;
     case 30: L1(AJ_LEG_SYNC_AUDIO); L1(AJ_LEG_SYNC_AUDIO_MOVEL); break;
     case 33: case 34: V(AJ_LEG_LINGUA2, "Inglês"); break;
