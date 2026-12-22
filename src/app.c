@@ -13054,7 +13054,7 @@ static void desenharAtrasDoPainel(void *ctx) {
                  : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                     tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
-                    tela == TELA_PERFIL || tela == TELA_AJUSTES) ? 1.0f : -1.0f;
+                    tela == TELA_AJUSTES) ? 1.0f : -1.0f;   // F07-01: o Perfil tem titulo proprio nesse canto
 #ifdef NV_IOS
     // Telefone em pe: a barra vertical do sistema ja diz a tela e leva as abas
     // (mocks ios-02/08/11 sem pilula); a gaveta abre pelo gesto da borda.

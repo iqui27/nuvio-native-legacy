@@ -72,7 +72,7 @@ list-music copy-plus circle-user
 cake map-pin id-card drama
 image-off file-pen
 search-x clock-3 calendar-range list-checks
-usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel-left
+usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

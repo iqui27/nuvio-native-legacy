@@ -15,6 +15,10 @@
 
 void paraagora_iniciar(void);
 void paraagora_encerrar(void);
+// "Mais como este" da pagina do titulo: abre na ficha da obra (Ver conexoes em
+// foco). Voltar nela pede a pagina de volta por paraagora_pediu_abrir.
+// 0 = obra fora do catalogo; a tela nao muda.
+int  paraagora_abrir_obra(const char *imdb);
 int  paraagora_ativo(void);
 void paraagora_evento(const SDL_Event *e);
 void paraagora_atualizar(float dt, Uint32 agora);

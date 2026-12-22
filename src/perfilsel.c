@@ -143,6 +143,7 @@ typedef struct {
   float x, y, vx, vy, tamanho, cor;
 } PSBurst;
 
+static void desenharMarcaTV(float a);
 static PSMuralCapa muralCapas[PS_MURAL_MAX];
 static PSParticula muralParticulas[PS_PART_MAX];
 static PSBurst muralBurst[PS_BURST_MAX];

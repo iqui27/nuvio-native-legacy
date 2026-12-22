@@ -1433,15 +1433,16 @@ static void desenharTentarT9(const char *rotulo, float a) {
 static void desenharEstadoCentro(float a) {
   float botaoA = a;
   a *= t9AlfaDados();
-  float x = PF_PAGE_X, y = PF_NUM_Y + 4.0f;
+  float x = PF_PAGE_X;
   const char *ico = "aj_circle-alert";
   const char *tit = "";
   const char *sub = "";
   const char *btn = NULL;
-  uint32_t corIco = NV_C_GLASS_FG_66;
-  char titBuf[128], subBuf[200];
+  uint32_t corIco = NV_C_GLASS_FG_88;
+  char titBuf[128];
 
-  if (mesInfantilVazio()) {
+  // H-02 e o mes vazio do perfil infantil: titulo e duas linhas, sem icone.
+  if (mesInfantilVazio() || (!semDadosEstado(estado) && !sessao_logada() && !temDados)) {
     snprintf(titBuf, sizeof titBuf, i18n("Nada visto em %s"), mesCapNome(mesSelMes));
     escreverTokBruta(papelHero(), titBuf, NV_C_GLASS_FG, x, 410.0f, 1500.0f, a);
     txt_bloco_corta(papelBody(),
@@ -1467,7 +1468,7 @@ static void desenharEstadoCentro(float a) {
     sub = i18n("O Trakt não liberou um histórico público para esta conta.");
     btn = i18n("Tentar novamente");
   } else if (estado == PERFIL_ESTADO_SEM_ATIVIDADE) {
-    ico = "aj_calendar";
+    ico = "aj_calendar-x";
     snprintf(titBuf, sizeof titBuf, i18n("Sem atividade em %s"), mesCapNome(mesSelMes));
     tit = titBuf;
     sub = i18n("Nenhum filme ou episódio registrado neste mês.");
@@ -1475,39 +1476,16 @@ static void desenharEstadoCentro(float a) {
     ico = "aj_link-2-off";
     tit = i18n("Seu Diário ainda está vazio");
     sub = i18n("Filmes e episódios que você assiste no Nuvio aparecem aqui.");
-  } else if (!sessao_logada() && !temDados) {
-    // H-02: local vazio, sem icone nem botao
-    snprintf(titBuf, sizeof titBuf, i18n("Nada visto em %s"), mesCapNome(mesSelMes));
-    snprintf(subBuf, sizeof subBuf, "%s",
-             i18n("Filmes e episódios que você assiste no Nuvio caem aqui sozinhos, com tempo, dias e destaques do mês."));
-    escreverTokBruta(papelHero(), titBuf, NV_C_GLASS_FG, x, y + 10.0f, 1100.0f, a);
-    escreverTok(papelBody(), subBuf, NV_C_GLASS_FG_45, x, y + 84.0f, 820.0f, a);
-    return;
   } else {
     return;
   }
 
-  if (estado == PERFIL_ESTADO_DESCONECTADO || estado == PERFIL_ESTADO_INDISPONIVEL) {
-    GfxRect marca = { x, PF_T9_ICONE_Y, NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_SIZE };
-    gfx_icone(marca, ico, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88) * a);
-    escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, PF_T9_TITULO_Y, PF_PAGE_R - x, a);
-    escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_66, x, PF_T9_CORPO_Y, PF_PAGE_R - x, a);
-    if (btn) desenharTentarT9(btn, botaoA);
-    return;
-  }
-  {
-    float ir, ig, ib, ia;
-    tokRgba(corIco, &ir, &ig, &ib, &ia);
-    gfx_icone((GfxRect){ x, y, 36.0f, 36.0f }, ico, ir, ig, ib, ia * a);
-  }
-  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 54.0f, 1100.0f, a);
-  escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_45, x, y + 98.0f, 900.0f, a);
-  if (btn) {
-    float bw = pillBotaoLargura(btn, "aj_rotate-ccw");
-    GfxRect br = { x, y + 150.0f, bw, 56.0f };
-    pillBotao(br, btn, "aj_rotate-ccw", focoZ1 == Z1_TENTAR, botaoA);
-    alvoHub(br.x, br.y, br.w, br.h, NULL, clickTentar, 0, 0);
-  }
+  // H-10 a H-13: a mesma coluna do H-11, com o icone de cada estado.
+  GfxRect marca = { x, PF_T9_ICONE_Y, NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_SIZE };
+  gfx_icone(marca, ico, GFX_TOK_RGB(corIco), GFX_TOK_A(corIco) * a);
+  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, PF_T9_TITULO_Y, PF_PAGE_R - x, a);
+  escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_66, x, PF_T9_CORPO_Y, PF_PAGE_R - x, a);
+  if (btn) desenharTentarT9(btn, botaoA);
 }
 
 // Cache dos 4 destaques: a resolucao de arte/titulo (cat_copiar_por_id,
@@ -1530,12 +1508,13 @@ static const DestCache *destResolver(int i, const PerfilDestaque *h, unsigned ti
   art = h->backdrop[0] ? h->backdrop : "";
   if (!art[0] && h->id[0] && cat_copiar_por_id(h->id, NULL, ci) && ci->backdrop[0]) art = ci->backdrop;
   if (!art[0]) art = h->poster;
-  if ((!h->titulo[0] || !art[0]) && h->id[0] &&
-      diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf)) {
-    if (!art[0]) art = postBuf;
-  }
+  int semNome = h->id[0] && !diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf);
+  if (!art[0]) art = postBuf;
+  // F07-04: o Diario ainda nao guardou o nome. O catalogo sabe; o id cru nunca vai para a tela.
+  if (semNome && cat_copiar_por_id(h->id, NULL, ci) && ci->titulo[0])
+    snprintf(titBuf, sizeof titBuf, "%s", ci->titulo);
   snprintf(c->art, sizeof c->art, "%.*s", (int)sizeof c->art - 1, art);
-  snprintf(c->tit, sizeof c->tit, "%s", h->titulo[0] ? h->titulo : (titBuf[0] ? titBuf : h->id));
+  snprintf(c->tit, sizeof c->tit, "%s", semNome && titBuf[0] ? titBuf : h->titulo[0] ? h->titulo : titBuf);
   if (h->detalhe[0]) snprintf(c->meta, sizeof c->meta, "%s", h->detalhe);
   else if (h->plays > 1) snprintf(c->meta, sizeof c->meta, i18n("%d reproduções"), h->plays);
   else formatarDuracaoMeta(h->minutos, c->meta, sizeof c->meta);
@@ -1792,7 +1771,6 @@ static float t01ProgressoPorta(void) {
 // fica fora do retrato congelado para o seu conteúdo nunca sair em dobro.
 static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
   int falha = t9Origem(T9_FALHA);
-  if (estado == PERFIL_ESTADO_INDISPONIVEL && !falha) return;
   int semDadosMsg = loadingMenos200ms(agora) || skeletonAtivo(agora) || t9Origem(T9_DADOS) || falha;
   float detalhe = t9Origem(T9_DADOS) ? f07_dip_alfa_sai(&t9.dip) : (semDadosMsg ? 1.f : t9AlfaDados());
   int bloq = errosBloqueantesEstado(estado);
@@ -1875,10 +1853,9 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
       // Top-right: badge "Entrar" bloqueado (H-02) ou mini celulares (Item 65)
       if (!infantil && !semDadosMsg && semLogin && estado != PERFIL_ESTADO_DESCONECTADO) {
         const char *bRot = i18n("Entrar");
-        float bw = (float)txt_largura_familia(papelCapB(), bRot, txt_fonte_interface()) + 34.0f;
-        GfxRect br = { dr.x + dr.w - 28.0f - bw, dr.y + 22.0f, bw, 42.0f };
-        corTok(br, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-        escreverTokBruta(papelCapB(), bRot, NV_C_GLASS_FG, br.x + 17.0f, br.y + 11.0f, bw - 20.0f, a);
+        float bw = pillBotaoLargura(bRot, NULL);
+        GfxRect br = { dr.x + dr.w - PF_DOOR_R - bw, dr.y + PF_DOOR_R, bw, PF_MES_BTN };
+        pillBotao(br, bRot, NULL, 0, a);
       } else if (!infantil && !semDadosMsg && !bloq && !semLogin && portaC.nPar > 0) {
         float passo = PF_DOOR_TEL_W + 6.f;
         int n = portaC.nPar > 1 ? 2 : 1;
@@ -1896,7 +1873,9 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
     a = base;
     GfxRect simbolo = { dr.x + PF_DOOR_R, dr.y + PF_DOOR_R, PF_DOOR_ICO, PF_DOOR_ICO };
     if (viajando && idx >= 2) simbolo.x -= (PF_DOOR_R - NV_R_COMPACT) * t01ProgressoPorta();
-    if (ico) gfx_icone(simbolo, ico, fgR, fgG, fgB, fgA * a);
+    // H-02: sem conta nao ha o que parear; o celular fica apagado.
+    if (ico) gfx_icone(simbolo, ico, fgR, fgG, fgB,
+                       (idx == 3 && semLogin && !infantil ? GFX_TOK_A(NV_C_GLASS_FG_45) : fgA) * a);
     else desenharMontanha(simbolo, fgA * a);
     if (!viajando)
       escreverTokBruta(papelTitle(), tituloPorta(idx), NV_C_GLASS_FG,
@@ -2348,7 +2327,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   if (focoZ1 == Z1_TENTAR) {
     if (k == SDLK_LEFT) sair = 1;
     else if (k == SDLK_UP) focoZ1 = Z1_MES;
-    else if (k == SDLK_DOWN && estado != PERFIL_ESTADO_INDISPONIVEL) focoZ1 = Z1_PORTA_DIARIO;
+    else if (k == SDLK_DOWN) focoZ1 = Z1_PORTA_DIARIO;
     else if (ok) clickTentar(0, 0);
     return;
   }
