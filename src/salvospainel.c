@@ -2,6 +2,7 @@
 #include "amigoslista.h"
 #include "ilha.h"
 #include "senseacao.h"
+#include "senseoverlay.h"
 #include "arteurl.h"
 // Painel "Salvos" — a camada da direita que a tecla AZUL abre. Ver salvospainel.h
 // para o que ele substituiu e por que.
@@ -1445,7 +1446,9 @@ static int senseRespLer(void) {
     senseRespMudar(RESP_PRONTO);
     return 1;
   }
-  if (respR.nBlocos == 1 && !strcmp(respR.intencao, "buscar") && (respR.blocos[0].tipo == SENSE_B_TEXTO || ti)) {
+  // Texto COM obra e a ficha de um titulo no palco (O2-01), nao busca vazia.
+  if (respR.nBlocos == 1 && !strcmp(respR.intencao, "buscar") &&
+      ((respR.blocos[0].tipo == SENSE_B_TEXTO && !respR.blocos[0].nTitulos) || ti)) {
     senseRespMudar(RESP_VAZIO);
     return 1;
   }
