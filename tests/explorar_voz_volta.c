@@ -58,6 +58,9 @@ void paraagora_salvo_mudou(void) {}
 void paraagora_foco_do_relogio(void) {}
 void paraagora_ilha_x(float xIlha) { (void)xIlha; }
 
+// So explorar.c e ligado: o relogio das trocas de tela fica parado.
+Uint32 SDL_GetTicks(void) { return 0; }
+
 static void tecla(SDL_Keycode k) {
   SDL_Event e;
   memset(&e, 0, sizeof e);

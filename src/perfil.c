@@ -297,7 +297,6 @@ static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
 static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
 static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
 static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
-static TxtEstilo papelCapB(void)    { return F00_TXT(CAPTION_STRONG); }
 static TxtEstilo papelMin(void)     { return F00_TXT(MIN); }
 static TxtEstilo papelMetric(void)  { return F00_TXT(METRIC); }
 
