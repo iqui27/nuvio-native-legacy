@@ -1,8 +1,8 @@
 // Testes unitarios, de regressao e ASan/UBSan para Onda 1 · Trilha 1A do Fluxo 06:
 // B7 Salvos Dock D1 (geometria, alturas dinamicas ate y=1032, sem rodape legado,
-// materiais Vidro/Solido), Menu "Mais" interno (solido nos 2 modos, ancoragem
-// dinamica abaixo e inversao acima, foco exclusivo em Categoria, acoes reais,
-// ordem de Back sem vazar 2 camadas, ponteiro limpo) e Movimento B0-M1.3
+// materiais Vidro/Solido), menu do OK longo (Fluxo 04 D2-05: o cartao expande no
+// menu do ctxmenu, acoes reais, ordem de Back sem vazar 2 camadas, ponteiro
+// limpo) e Movimento B0-M1.3
 // (280/200 ms, reversao por Back, trava de input + guarda de OK retido, reduzido 120 ms).
 #include "../src/salvospainel.c"
 #include <assert.h>
@@ -20,7 +20,8 @@ static void sendKey(Uint32 type, SDL_Keycode sym, Uint8 repeat) {
   e.key.keysym.sym = sym;
   e.key.repeat = repeat;
   e.key.state = (type == SDL_KEYDOWN) ? SDL_PRESSED : SDL_RELEASED;
-  spainel_evento(&e);
+  // A mesma ordem de app.c: com o menu aberto, o D-pad e dele.
+  if (ctx_aberto()) ctx_evento(&e); else spainel_evento(&e);
 }
 
 static void pressKey(SDL_Keycode sym) {
@@ -33,6 +34,7 @@ static void stepMs(uint32_t totalMs, uint32_t step) {
   while (elapsed < totalMs) {
     uint32_t d = (totalMs - elapsed < step) ? (totalMs - elapsed) : step;
     gTick += d;
+    ctx_atualizar((float)d / 1000.0f, gTick);
     spainel_atualizar((float)d / 1000.0f, gTick);
     elapsed += d;
   }
@@ -195,11 +197,11 @@ static void testGeometryAndDynamicHeights(void) {
   assert(foco == 10);
   assert(scrollY > 100.0f);
 
-  // Materiais em runtime: Vidro (42%) vs Solido (85%)
+  // Materiais em runtime (D1): veu de 45% no Vidro e 78% no Solido
   ajustes_definir_vidro(1);
-  assert(fabsf(SP_VEU - 0.42f) < 0.001f);
+  assert(fabsf(SP_VEU - 0.45f) < 0.001f);
   ajustes_definir_vidro(0);
-  assert(fabsf(SP_VEU - 0.85f) < 0.001f);
+  assert(fabsf(SP_VEU - 0.78f) < 0.001f);
 
   spainel_fechar();
   stepMs(250u, 10u);
@@ -233,7 +235,7 @@ static void testMotionB0M13(void) {
   pressKey(SDLK_DOWN);
   assert(foco == 0);
   pressKey(SDLK_MENU);
-  assert(maisAberto == 0);
+  assert(!ctx_aberto());
   sendKey(SDL_KEYDOWN, SDLK_RETURN, 0);
   assert(okBloqAteSoltar == 1);
   assert(okDesde == 0);
@@ -322,8 +324,7 @@ static void testMotionB0M13(void) {
 }
 
 static void testInternalMaisMenuAndBackLayering(void) {
-  GfxRect rTop, rNoProg, rBottom;
-  int invTop = -1, invNoProg = -1, invBottom = -1;
+  float hCinco;
   char idItem0[24], idItem2[24], idItem3[24];
   int i;
 
@@ -337,53 +338,42 @@ static void testInternalMaisMenuAndBackLayering(void) {
   snprintf(idItem2, sizeof idItem2, "%s", linhas[2].id);
   snprintf(idItem3, sizeof idItem3, "%s", linhas[3].id);
 
-  // 1) Abrir Mais via tecla MENU no item 0 (com progresso): 3 itens, 704x216, x=1148, foco exclusivo em Categoria
+  // 1) A tecla MENU no item 0 abre o menu DENTRO do cartao (D2-05)
   pressKey(SDLK_MENU);
-  assert(maisAberto == 1);
-  assert(!ctx_aberto()); // ZERO acoplamento com ctxmenu.c
-  assert(maisFoco == 0);
-  assert(maisAcoes[0] == SP_MAIS_CATEGORIA);
-  assert(maisAcoes[1] == SP_MAIS_REMOVER);
-  assert(maisAcoes[2] == SP_MAIS_TIRAR_CONT);
-  assert(maisN == 3);
+  assert(ctx_aberto() && ctx_do_painel());
+  assert(!strcmp(menuId, idItem0));
   assert(spPontVale() == 0); // ponteiro atras bloqueado
+  stepMs(400u, 10u);
+  assert(ctx_inline_t() > 0.99f && expIdx() == 0);
+  // Faixa de arte de 162 e cinco linhas de 58 (Abrir, Mover, Marcar como visto,
+  // Tirar de Continuar, Tirar dos salvos): 504 na prancha i7Rsy2.
+  hCinco = spxAltura();
+  assert(fabsf(hCinco - 504.0f) < 1.5f);
 
-  rTop = maisCalcularRect(0.0f, &invTop);
-  assert(fabsf(rTop.x - 1148.0f) < 0.01f);
-  assert(fabsf(rTop.w - 704.0f) < 0.01f);
-  assert(fabsf(rTop.h - 216.0f) < 0.01f);
-  assert(invTop == 0); // ancorado abaixo do item 0
-  assert(rTop.y + rTop.h <= SP_TETO_BASE + 0.01f);
-
-  // Avancar atualizacao: foco de fundo zera (zero 2o foco ativo atras)
-  stepMs(250u, 10u);
-  assert(animFoco[0] < 0.01f);
-  assert(maisAnim[0] > 0.99f);
-
-  // Ponteiro em linha de fundo nao altera foco enquanto Mais esta aberto
+  // Ponteiro em linha de fundo nao altera o foco com o menu aberto
   ponteiroTitulo(2, 0);
   assert(foco == 0);
 
-  // 2) Back fecha APENAS Mais (nao atravessa 2 camadas) e restaura foco no item 0
+  // 2) Voltar fecha SO o menu e o foco fica no item 0
   pressKey(SDLK_ESCAPE);
-  assert(maisAberto == 0);
-  assert(aberto == 1);
-  assert(foco == 0);
-  stepMs(200u, 10u);
+  assert(!ctx_aberto() && aberto == 1 && foco == 0);
+  stepMs(500u, 10u);
+  assert(ctx_inline_t() < 0.01f && expIdx() < 0);
   assert(animFoco[0] > 0.9f);
 
-  // 3) Abertura por OK longo (hold) bloqueia OK retido dentro de Mais
-  abrirMenuModo(1);
-  assert(maisAberto == 1);
-  assert(okBloqAteSoltar == 1);
+  // 3) O OK longo abre no limiar; a repeticao com o dedo no botao nao escolhe
+  abrirMenuModo();
+  assert(ctx_aberto() && ctx_do_painel());
   sendKey(SDL_KEYDOWN, SDLK_RETURN, 1);
-  assert(maisAberto == 1 && pop == POP_NADA);
+  assert(ctx_aberto() && pop == POP_NADA);
   sendKey(SDL_KEYUP, SDLK_RETURN, 0);
-  assert(okBloqAteSoltar == 0 && maisAberto == 1 && pop == POP_NADA);
+  assert(ctx_aberto() && pop == POP_NADA);
 
-  // OK limpo em Categoria (maisFoco == 0) fecha Mais e abre POP_MOVER
+  // "Mover para categoria" (a segunda) fecha o menu e abre POP_MOVER
+  pressKey(SDLK_DOWN);
   pressKey(SDLK_RETURN);
-  assert(maisAberto == 0);
+  stepMs(20u, 10u);
+  assert(!ctx_aberto());
   assert(pop == POP_MOVER);
   assert(strcmp(popItem, idItem0) == 0);
   // Back fecha POP_MOVER sem fechar o Dock
@@ -391,44 +381,38 @@ static void testInternalMaisMenuAndBackLayering(void) {
   assert(pop == POP_NADA);
   assert(aberto == 1);
   assert(foco == 0);
+  stepMs(400u, 10u);
 
-  // 4) Ancoragem em item proximo do rodape (y=1032) inverte ACIMA do item
+  // 4) Perto do rodape a lista rola para o menu inteiro caber
   for (i = 0; i < 6; i++) pressKey(SDLK_DOWN);
   stepMs(400u, 16u);
   assert(foco == 6);
   pressKey(SDLK_MENU);
-  assert(maisAberto == 1);
-  assert(maisN == 2); // item sem progresso: Categoria + Remover dos Salvos
-  rBottom = maisCalcularRect(0.0f, &invBottom);
-  assert(fabsf(rBottom.w - 704.0f) < 0.01f);
-  assert(fabsf(rBottom.h - 152.0f) < 0.01f);
-  assert(invBottom == 1); // inverteu acima para nao vazar de y=1032
-  assert(rBottom.y >= SP_Y + 8.0f - 0.01f);
-  assert(rBottom.y + rBottom.h <= SP_TETO_BASE + 0.01f);
+  assert(ctx_aberto());
+  stepMs(900u, 16u);
+  assert(spxAltura() < hCinco - 50.0f); // sem progresso: quatro acoes
   {
     float itemTop = listaTopo() + SP_FOCO_AR - scrollY + linhas[6].ly;
-    assert(rBottom.y + rBottom.h <= itemTop + 0.01f);
+    assert(itemTop >= listaTopo() - 0.5f);
+    assert(itemTop + spxAltura() <= SP_TETO_BASE + 1.0f);
   }
   pressKey(SDLK_ESCAPE);
-  assert(maisAberto == 0 && aberto == 1 && foco == 6);
+  assert(!ctx_aberto() && aberto == 1 && foco == 6);
+  stepMs(400u, 16u);
 
-  // 5) "Tirar de Continuar" no item 0 zera progresso mas MANTEM nos Salvos
+  // 5) "Tirar de Continuar assistindo" zera o progresso mas MANTEM nos Salvos
   for (i = 0; i < 6; i++) pressKey(SDLK_UP);
   stepMs(300u, 16u);
   assert(foco == 0);
   pressKey(SDLK_MENU);
-  assert(maisAberto == 1 && maisN == 3);
-  pressKey(SDLK_DOWN); // Remover dos Salvos
-  pressKey(SDLK_DOWN); // Tirar de Continuar
-  assert(maisFoco == 2 && maisAcoes[maisFoco] == SP_MAIS_TIRAR_CONT);
+  for (i = 0; i < 3; i++) pressKey(SDLK_DOWN);
   pressKey(SDLK_RETURN);
-  assert(maisAberto == 0);
-  assert(aberto == 1);
+  stepMs(400u, 16u);
+  assert(!ctx_aberto() && aberto == 1);
   assert(salvos_tem(idItem0) == 1); // continua salvo!
   assert(nCont == 1);               // saiu de Continuar!
 
-  // 6) "Remover dos Salvos" em item sem progresso remove dos Salvos e move foco para o vizinho
-  // Ir para o item `idItem2`
+  // 6) "Tirar dos salvos" (a ultima) remove e leva o foco ao vizinho
   {
     int idx2 = -1;
     for (i = 0; i < nLinhas; i++) if (salvos_mesmo_titulo(linhas[i].id, idItem2)) { idx2 = i; break; }
@@ -436,14 +420,10 @@ static void testInternalMaisMenuAndBackLayering(void) {
     foco = idx2;
   }
   pressKey(SDLK_MENU);
-  assert(maisAberto == 1 && maisN == 2);
-  rNoProg = maisCalcularRect(0.0f, &invNoProg);
-  assert(fabsf(rNoProg.h - 152.0f) < 0.01f);
-  pressKey(SDLK_DOWN); // Remover dos Salvos
-  assert(maisFoco == 1 && maisAcoes[maisFoco] == SP_MAIS_REMOVER);
+  for (i = 0; i < 6; i++) pressKey(SDLK_DOWN); // a lista de acoes nao da a volta
   pressKey(SDLK_RETURN);
-  assert(maisAberto == 0);
-  assert(aberto == 1);
+  stepMs(400u, 16u);
+  assert(!ctx_aberto() && aberto == 1);
   assert(salvos_tem(idItem2) == 0);
   assert(nLinhas == 11);
   assert(foco >= 0 && foco < nLinhas);
@@ -469,7 +449,7 @@ static void testInternalMaisMenuAndBackLayering(void) {
   stepMs(250u, 10u);
   assert(!spainel_visivel());
 
-  printf("  [PASS] Menu Mais interno (ancoragem/inversao, foco exclusivo, acoes, Back em camadas, ponteiro)\n");
+  printf("  [PASS] Menu do OK longo dentro do cartao (rolagem, acoes, Back em camadas, ponteiro)\n");
 }
 
 static void testConfirmacaoCategoriaG04(void) {
@@ -519,56 +499,27 @@ static void testConfirmacaoCategoriaG04(void) {
   puts("  [PASS] G04 cancelamento, Voltar, repetição, ponteiro e títulos preservados");
 }
 
-static int dummyBgCalled;
-static void dummyBgCb(int a, int b) { (void)a; (void)b; dummyBgCalled++; }
-
 static void testPointerAndMaterialContracts(void) {
-  GfxRect rVidro, rSolido;
-  int invV = -1, invS = -1;
-
   seedCatalogAndSaved(3, 1);
   setAnimReduzidas(0);
   spainel_abrir();
   stepMs(300u, 10u);
 
-  // Ponteiro: registrar alvo de fundo e abrir Mais; ponteiro_camada limpa fundo
+  // Ponteiro: com o menu do OK longo aberto, o fundo do painel nao responde
   ponteiro_iniciar();
   ponteiro_teste_janela(1920, 1080);
   ponteiro_quadro(gTick);
-  dummyBgCalled = 0;
-  ponteiro_alvo(0.0f, 0.0f, 1920.0f, 1080.0f, dummyBgCb, dummyBgCb, 0, 0);
   pressKey(SDLK_MENU);
-  assert(maisAberto == 1);
-  assert(!ctx_aberto());
-  assert(spPontVale() == 0);
-  // Mesmo com Vidro ou Solido, geometria do Mais e identica e superficie e sempre solida (NV_C_GLASS_SOLID)
+  assert(ctx_aberto() && spPontVale() == 0);
+  // A geometria do menu e a mesma nos dois materiais (D2-05 e D2-05B)
   ajustes_definir_vidro(1);
-  rVidro = maisCalcularRect(0.0f, &invV);
-  ajustes_definir_vidro(0);
-  rSolido = maisCalcularRect(0.0f, &invS);
-  assert(fabsf(rVidro.w - 704.0f) < 0.01f && fabsf(rVidro.h - 216.0f) < 0.01f);
-  assert(fabsf(rSolido.w - 704.0f) < 0.01f && fabsf(rSolido.h - 216.0f) < 0.01f);
-  assert(invV == invS);
-  // Callback de ponteiro do Mais muda maisFoco sem alterar foco de fundo
-  ponteiroMaisFoco(1, 0);
-  assert(maisFoco == 1 && foco == 0);
-  // Limpeza de camada como desenhaMais faz: fundo nao recebe eventos fora do Mais
-  ponteiro_camada();
-  ponteiro_alvo(rSolido.x + SP_MAIS_PAD_X, rSolido.y + SP_MAIS_PAD_Y,
-                rSolido.w - SP_MAIS_PAD_X * 2.0f, SP_MAIS_ROW_H,
-                ponteiroMaisFoco, ponteiroMaisOk, 0, 0);
-  ponteiro_desenhar();
-  {
-    SDL_Event mv;
-    memset(&mv, 0, sizeof mv);
-    mv.type = SDL_MOUSEMOTION;
-    mv.motion.x = 100;
-    mv.motion.y = 100;
-    ponteiro_evento(&mv, spainel_evento);
-  }
-  assert(dummyBgCalled == 0);
+  { float hV = spxAltura();
+    ajustes_definir_vidro(0);
+    assert(fabsf(spxAltura() - hV) < 0.01f); }
+  ponteiroTitulo(1, 0);
+  assert(foco == 0);
   pressKey(SDLK_ESCAPE);
-  assert(maisAberto == 0 && aberto == 1);
+  assert(!ctx_aberto() && aberto == 1);
 
   // Sense continua acessivel via spainel_abrir_sense() mesmo fora das 5 abas padrao
   spainel_abrir_sense();

@@ -353,6 +353,21 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  // DOCK (Fluxo 04, pranchas D1-D8 de 22/12): os títulos e rótulos da Dock são
+  // Inter de texto 600 nestes corpos; 38/700 é o título de "Editar abas".
+  TXT_VOD_51S,
+  TXT_VOD_46S,
+  TXT_VOD_42S,
+  TXT_VOD_40S,
+  TXT_VOD_38S,
+  TXT_VOD_34S,
+  TXT_VOD_32S,
+  TXT_VOD_28S,
+  TXT_VOD_27S,
+  TXT_VOD_26S,
+  TXT_VOD_25S,
+  TXT_VOD_24S,
+  TXT_VOD_38B,
   TXT_NFONTES
 } TxtEstilo;
 

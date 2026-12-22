@@ -1041,6 +1041,16 @@ static int barraValida(int c) {
   for (i = 0; i < k; i++) if (col[i] == c) return 1;
   return 0;
 }
+int teclado_modo_existe(int modo) {
+  return modo == TECLADO_MODO_FALAR ? vozOk() : modo == TECLADO_MODO_CELULAR ? celOk() : 0;
+}
+void teclado_iniciar_modo(int modo) {
+  int c = modo == TECLADO_MODO_FALAR ? TE_B_FALAR : TE_B_CEL;
+  if (!teclado_modo_existe(modo) || !barraValida(c)) return;
+  pendIme = 0;
+  fileira = -1; coluna = c;
+  okBarra();
+}
 static int barraPadrao(void) {
   const char *rot[4];
   int col[4], k = teModos(rot, col);

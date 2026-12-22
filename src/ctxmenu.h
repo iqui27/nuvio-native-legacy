@@ -75,9 +75,14 @@ typedef struct {
   int juntaAssistido;
 } CtxExtra;
 void ctx_abrir_social(const CatItem *titulo, const CtxExtra *extras, int n);
-// A linha da Dock dona do menu social (Atividade/Avisos): o menu vertical
-// nasce 8 abaixo dela. Rect vazio (w 0) volta ao menu de sempre.
+// A linha da Dock dona do menu social (Atividade/Amigos/Avisos): o menu nasce
+// abaixo dela. Rect vazio (w 0) volta ao menu de sempre.
 void ctx_painel_ancora(GfxRect r);
+// A legenda do menu (a frase da linha; "" = o titulo do item) e emLinha 1 = as
+// acoes lado a lado dentro da lista (Avisos, D5-08): ctx_painel_t e a mola 0..1
+// com que o hospedeiro abre o vao de 122 (0 fora desse modo).
+void  ctx_painel_titulo(const char *titulo, int emLinha);
+float ctx_painel_t(void);
 int  ctx_pediu_extra(void);
 // A LINHA EXPANDIDA DO PAINEL DE SALVOS (dono, 06/10): o menu da lista de Salvos
 // nao flutua — a linha em foco se abre DENTRO do painel (acordeao). ctx_inline_t

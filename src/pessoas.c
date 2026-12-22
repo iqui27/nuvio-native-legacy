@@ -486,6 +486,14 @@ int pessoas_abrir_perfil(void) {
   return 1;
 }
 
+static void abrirTeclado(int alvo);
+int pessoas_abrir_busca(int modo) {
+  if (!pessoas_abrir()) return 0;
+  abrirTeclado(A_BUSCAR);
+  if (modo) teclado_iniciar_modo(modo);
+  return 1;
+}
+
 // --- rascunho e publicacao -----------------------------------------------------
 
 // Publicado, cada mudanca vai ao servidor na hora; nao publicado, so muda o

@@ -299,7 +299,9 @@ int main(int argc, char **argv) {
 
   printf("\nremover dos salvos:\n");
   r0 = spainel_n_reconstrucoes();
-  // "Remover dos Salvos" e a PRIMEIRA opcao desde que "Mais informações" saiu.
+  // "Tirar dos Salvos" e a ULTIMA opcao (D2-05: Abrir, Mover, Marcar, Tirar); a
+  // lista nao da a volta, entao Baixo de sobra para nela.
+  for (i = 0; i < 6; i++) toque(w, SDLK_DOWN);
   capturaAssentada(w, "salvos-segurar-remover.png", 20);
   toque(w, SDLK_RETURN);
   quadros(w, 4);
