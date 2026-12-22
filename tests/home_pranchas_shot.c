@@ -337,7 +337,7 @@ static int cenaP(void) {
   // --- amigos ---
   if (eh("z1XtmW") || eh("Ct71c") || eh("CS0gb") || eh("m6uONP") || eh("hSc2e") || eh("KsZMl") ||
       eh("IgzdA") || eh("p3X785") || eh("inQbN")) {
-    int lay = eh("Ct71c") ? HOME_LAYOUT_PADRAO : eh("CS0gb") ? HOME_LAYOUT_DINAMICA : HOME_LAYOUT_MODERNA;
+    int lay = eh("Ct71c") || strstr(idP, "-padrao") ? HOME_LAYOUT_PADRAO : eh("CS0gb") ? HOME_LAYOUT_DINAMICA : HOME_LAYOUT_MODERNA;
     int est = eh("hSc2e") ? 1 : eh("KsZMl") ? 2 : 0;
     int vazio = eh("IgzdA") || eh("p3X785"), carrega = eh("inQbN");
     amigosfil_definir_codigo_proprio("MAYA-4821");
@@ -354,9 +354,10 @@ static int cenaP(void) {
     quadrosP(15, NULL);
     for (int m = 0; m < 5; m++) homefil_mover("social_activity", -1);
     quadrosP(25, NULL);
-    // p3X785: o convite em repouso (foco fora da fileira) — aqui, na hero.
+    // p3X785 e inQbN: a fileira em repouso (o esqueleto nao recebe foco) — aqui, com
+    // o foco na hero. Na Moderna so o topo dela aparece; "-padrao" mostra inteira.
     focarSocial(1, eh("m6uONP") ? 1 : 0);
-    if (eh("p3X785")) home_ir_topo();
+    if (eh("p3X785") || carrega) home_ir_topo();
     quadrosP(120, arqP(NULL));
     fprintf(stderr, "[p] foco=%s col=%d\n", home_fileira_focada(), home_coluna_focada());
     return 1;
