@@ -762,7 +762,7 @@ static void pgMontarInsp(void) {
     desc = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : i18n(uxResumo(op));
     if (op == AJ_FONTE_HDR) desc = pgTexto("Preferir, ignorar ou evitar fontes com HDR e Dolby Vision. Só vale para a escolha automática.", desc);
     if (!est21 && op == AJ_DIAGNOSTICO) snprintf(b, sizeof b, "%s", pgTexto("Não iniciado", ""));   // o mesmo da pagina dele
-    if (!est21 && op == AJ_DIAGNOSTICO) desc = i18n("Testa addons, fontes e artes e sugere um perfil seguro.");   // a longa nao cabe nas duas linhas
+    if (!est21 && op == AJ_DIAGNOSTICO) desc = pgTexto("Testa add-ons, artes e fontes desta TV e ajusta o desempenho. O relatório é enviado ao suporte.", ajudaOpcao(op));   // f8lK6
     if (!est21 && op == AJ_DIAGNOSTICO) { novo.e.tipo = PV_A_DIAGNOSTICO; novo.e.H = PV_HN1; }
     else pgPrevia(&novo.e, op, v, est21 ? PV_H21 : PV_HN1);
     if (ina) {

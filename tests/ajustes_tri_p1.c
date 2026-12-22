@@ -77,9 +77,10 @@ static int dentro(const PonteiroAlvo *v, GfxRect r) {
   float s = ajustes_tamanho_ajustes(), cx = v->x + v->w * 0.5f, cy = v->y + v->h * 0.5f;
   return cx >= r.x * s && cx <= (r.x + r.w) * s && cy >= r.y * s && cy <= (r.y + r.h) * s;
 }
+// So alvos que fazem alguma coisa: o anteparo (focar e ativar NULL) nao conta.
 static int listar(GfxRect r, const PonteiroAlvo **out, int max) {
   const PonteiroAlvo *v; int n = ponteiro_teste_lista(&v), k = 0;
-  for (int i = 0; i < n && k < max; i++) if (dentro(&v[i], r)) out[k++] = &v[i];
+  for (int i = 0; i < n && k < max; i++) if ((v[i].focar || v[i].ativar) && dentro(&v[i], r)) out[k++] = &v[i];
   // by y then x, so "the 3rd from the top" means something
   for (int i = 1; i < k; i++) for (int j = i; j > 0 && (out[j]->y < out[j-1]->y || (out[j]->y == out[j-1]->y && out[j]->x < out[j-1]->x)); j--) { const PonteiroAlvo *t = out[j]; out[j] = out[j-1]; out[j-1] = t; }
   return k;
