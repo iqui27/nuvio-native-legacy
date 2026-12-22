@@ -11,6 +11,7 @@
 #include "idioma.h"
 #include "relogiofim.h"
 #include "plrui.h"
+#include "plrcurva.h"
 #include "plracao.h"
 #include "plrilha.h"
 #include "artehero.h"
@@ -358,16 +359,10 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     }
   }
 
-  // M5 entrada/saida: normal = mola dt-invariante (TELA/DESFOCO); reduzido =
-  // fade linear 120 ms sem deslocamento (nunca corte seco).
-  if (red) {
-    anim = pausaoFadeLinear(anim, visivel ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
-  } else {
-    anim = anim_mola(anim, visivel ? 1.0f : 0.0f, dt,
-                     visivel ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
-    if (!visivel && anim < 0.004f) anim = 0.0f;
-    if (visivel && anim > 0.996f) anim = 1.0f;
-  }
+  // M5 entrada/saida: 320 ms expo-out e 180 ms ease-in; reduzido = fade linear
+  // de 120 ms sem deslocamento (nunca corte seco).
+  { static PlrCurvaAnim curva;
+    anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red); }
 
   // Foco interno (acoes k4vOg, Linha Sense D6, Comentario Trakt): mola FOCO/DESFOCO
   // no modo normal, corte em 1 quadro no reduzido (contrato M5).

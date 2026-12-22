@@ -1137,8 +1137,8 @@ static float luAlturaP4a(int *inicio) {
   return h < limite ? h : limite;
 }
 static void luDesenharSecao(float x, float y, float w, const char *titulo, float a) {
-  TxtLinha t = txt_linha_corta(TXT_VOD_16M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 168, w - 32.0f);
-  txt_desenhar_alpha(t, x + 16.0f, y + 5.0f + (LU_SEC_H - (float)t.h) * 0.5f, a);
+  TxtLinha t = txt_linha_corta(TXT_VOD_16M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 32.0f);
+  txt_desenhar_alpha(t, x + 16.0f, y + 5.0f + (LU_SEC_H - (float)t.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 }
 static void luLinhaFoco(GfxRect lr, float raioPx, float a) {
   plrui_linha_foco(lr, raioPx, a);
@@ -1420,7 +1420,11 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
   float dir = x + w - 16.0f, yc = y + h * 0.5f, aL = a;
   GfxRect lr = { x, y, w, h };
   textoLinha(l, nome, sizeof nome, sub, sizeof sub, &idioma, &icone, &ativo, &apagada);
-  if (l->tipo == LR_NENHUMA) snprintf(nome, sizeof nome, "%s", i18n("Desligado"));
+  if (l->tipo == LR_NENHUMA) { snprintf(nome, sizeof nome, "%s", i18n("Desligado")); icone = "pl_captions-off"; }
+  else if (l->tipo == LR_ATRASO) icone = "aj_timer";
+  else if (l->tipo == LR_SYNC) icone = "pl_audio-waveform";
+  else if (l->tipo == LR_SEGUNDA) icone = "pl_layers-2";
+  else if (l->tipo == LR_MAIS) icone = "aj_list";
   if (apagada) aL = a * 0.55f;
   if (sel) {
     float raio = NV_R_CARD / h;
@@ -1445,12 +1449,12 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
     if (l->tipo == LR_MAIS) {
       char nb[16];
       snprintf(nb, sizeof nb, "%d", nCand);
-      TxtLinha ln = txt_linha(TXT_VOD_21R, nb, GFX_TOK_BYTES(NV_C_GLASS_FG), sel ? 230 : 165);
-      txt_desenhar_alpha(ln, dir - (float)ln.w, yc - (float)ln.h * 0.5f, aL);
+      TxtLinha ln = txt_linha(TXT_VOD_21R, nb, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(ln, dir - (float)ln.w, yc - (float)ln.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
       dir -= (float)ln.w + 12.0f;
     } else if ((l->tipo == LR_SEGUNDA || l->tipo == LR_AUDIO) && sub[0]) {
-      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), sel ? 225 : 165, 190.0f);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL);
+      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 190.0f);
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
       dir -= (float)lv.w + 12.0f;
     }
   } else if (l->tipo == LR_ATRASO) {
@@ -1459,8 +1463,8 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
                 GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.90f * a);
       dir -= 24.0f;
     }
-    { TxtLinha lv = txt_linha(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), sel ? 255 : 195);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL);
+    { TxtLinha lv = txt_linha(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
       dir -= (float)lv.w + 6.0f; }
     if (sel) {
       dir -= 18.0f;
@@ -1479,8 +1483,8 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
       txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL);
       dir -= (float)lv.w + 12.0f;
     } else if (sub[0]) {
-      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), sel ? 225 : 165, 220.0f);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL);
+      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 220.0f);
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
       dir -= (float)lv.w + 12.0f;
     }
   }

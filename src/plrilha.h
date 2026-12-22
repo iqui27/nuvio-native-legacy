@@ -56,6 +56,7 @@ typedef struct {
   float topoPersonalizado;  // topo da folha em px, 0 usa o padrao
   int semDivisor;           // corpo com separadores proprios
   int tituloP5c;            // pergunta de saida com avaliacao
+  int folha;                // folha do player (F11-10..16): titulo $txt-title, hora em peso normal e a camada de leitura sobre o vidro
 } PlrIlhaPedido;
 
 // Titulo delicado (#205, "Central de controle"): #A8ADB5 no vidro escuro (~8:1).
@@ -71,6 +72,8 @@ void plrilha_relogio(float a, double falta);
 // Clean resting D21 capsule for VOD P0 (clock + avatar only, no "Termina as").
 void plrilha_relogio_p0(float a);
 void plrilha_hora_atual(char *h, size_t n);
+// "termina as 21:58" do titulo em reproducao; 0 = sem duracao (canal).
+int  plrilha_fim_atual(char *out, size_t n);
 // Suppress island drawing for this frame while a top-right sheet owns the anchor.
 void plrilha_suprimir_quadro(void);
 // A-01 a A-12. Cede só a cápsula passiva neste quadro, mantendo pedidos,

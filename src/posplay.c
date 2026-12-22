@@ -24,6 +24,8 @@
 #include "vistoep.h"
 #include "player.h"
 #include "plrui.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "modal21.h"
 #include "plrilha.h"
 #include "velocidade.h"
@@ -477,14 +479,9 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   if (creditosSeg <= 1.0) creditosSeg = video_creditos();
   ultimoAgoraPP = agora;
   { int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
-    float alvoAnim = visivel ? 1.0f : 0.0f;
-    if (red) {
-      float passo = dt * (1000.0f / (float)NV_MOTION_FADE_REDUCED_MS);
-      if (alvoAnim > anim) anim = fminf(alvoAnim, anim + passo);
-      else anim = fmaxf(alvoAnim, anim - passo);
-    } else {
-      anim = anim_mola(anim, alvoAnim, dt, visivel ? NV_MOLA_TELA : NV_MOLA_FOCO);
-    }
+    // M8: o cartao entra em 320 ms expo-out e sai em 180 ms ease-in.
+    static PlrCurvaAnim curva;
+    anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
     for (int bi = 0; bi < 2; bi++) {
       float ba = (visivel && !pausadoAval && foco == bi) ? 1.0f : 0.0f;
       btnFocoA[bi] = red ? ba : anim_mola(btnFocoA[bi], ba, dt,
@@ -860,8 +857,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     if (cx < 40.0f) cx = (NV_TELA_W - 1180.0f) * 0.5f;
     GfxRect ilha = { cx, NV_TELA_H - 252.0f + sobe, 1180.0f, 140.0f };
     float by = ilha.y + 40.0f, bw;
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 400.0f, NV_TELA_W, 400.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 400.0f, 0.0f, 0.45f, 0.55f * cardA, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
     bw = posplayBotaoP5b(ilha.x + 28.0f, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA, ilha.w - 56.0f);
     if (visivel && !pausadoAval && a > 0.99f && a < 1.01f)
@@ -886,8 +882,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       if (e && e->temporada == proxT && e->episodio == proxE) { px = e; break; }
     }
     // O VIDEO SEGUE EM TELA CHEIA atras do cartao (R8): veu de 560 px na base.
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 560.0f, NV_TELA_W, 560.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 560.0f, 0.0f, 0.45f, 0.55f * cardA, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
     tr = (GfxRect){ ilha.x + 48.0f, ilha.y + 48.0f, thumbW, thumbW * 9.0f / 16.0f };
     if (thumbW > 0.0f) {
@@ -1014,8 +1009,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     float y = ilha.y + 26.0f, cx;
     if (n > PP_MAX) n = PP_MAX;
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * a);
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 520.0f, NV_TELA_W, 520.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.85f * a);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 520.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
     { float kx = ilha.x + 34.0f, yc = y + 15.0f;
       float kickerW = plrui_kicker("Mais como este", kx, yc - 9.0f, GFX_TOK_BYTES(NV_C_GLASS_FG), a * 0.66f);
       if (telefoneui_ativo()) yc += 34.0f;

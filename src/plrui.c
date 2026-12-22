@@ -461,6 +461,14 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
   }
 }
 
+void plrui_folha_leitura(GfxRect r, float raioPx, float a) {
+  float raio;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || !ajustes_vidro() || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
+  raio = fminf(0.5f, raioPx / r.h);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+  gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * a);
+}
+
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {
   if (cr < 0.0f) ajustes_acento(&cr, &cg, &cb);
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.55f, a);

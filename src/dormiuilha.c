@@ -3,7 +3,8 @@
 // QUANDO: a pagina do titulo assentada num titulo com suspeita aberta no
 // Diario. Uma vez por titulo por sessao do app (ignorar = pergunta de novo na
 // proxima abertura do app, nunca em loop).
-// O QUE: "Voce pegou no sono em <Titulo>?" com o ponto ("Voltar para ~1:12").
+// O QUE: "Voce pegou no sono em <Titulo>?" com o ponto ("Voltar para ~1:12"),
+// ja aberta no meio da tela na TV (F11-30).
 // [Voltar] poe a retomada no ponto (progresso local + conta, o mesmo caminho
 // do player) e confirma o sono. [Nao dormi] apaga a suspeita e ensina o limiar.
 #include "dormiu.h"
@@ -11,6 +12,7 @@
 #include "detail.h"
 #include "idioma.h"
 #include "ilha.h"
+#include "layout.h"
 #include "modal21.h"
 #include "progresso.h"
 #include "perfis.h"
@@ -22,7 +24,7 @@
 static char perguntados[PERGUNTADOS_MAX][DIARIO_ID_MAX];
 static int nPerg, idxVisto = -1, perfilVisto = -1;
 static unsigned donoVisto;
-static struct { int ativo; DiarioEntrada e; } aberta;
+static struct { int ativo, abrir; DiarioEntrada e; } aberta;
 
 static void conferirIdentidade(void) {
   unsigned dono = diario_dono_geracao();
@@ -81,12 +83,26 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   m.nBotoes = 2;
   m.botaoEstilo[0] = MODAL21_BTN_FOCO_BRANCO;
   snprintf(m.botao[0], sizeof m.botao[0], "%s ~%s", i18n("Voltar para"), rot);
-  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-ccw-clock");
+  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-ccw");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não dormi"));
   a.chave = chave; a.tipo = ILHA_ACENTO; a.icone = "aj_moon";
   a.texto = texto; a.ms = 12000u; a.modal = &m; a.capa = poster;
   ilha_avisar_ex(&a);
   aberta.ativo = 1; aberta.e = *e;
+  aberta.abrir = layout_tv_ativo();
+}
+
+// F11-30 (M11a): na TV a pergunta ja nasce aberta da ilha, sem pedir um OK na
+// pilula. So na pagina do titulo assentada e quando o aviso e o da vez; se a
+// pessoa saiu dali antes, ele fica na pilula como qualquer outro.
+static void abrirPergunta(void) {
+  char chave[48];
+  if (!aberta.ativo || !aberta.abrir) return;
+  snprintf(chave, sizeof chave, "dormiu:%s", aberta.e.id);
+  if (!detail_aberto() || !detail_assentado() || !ilha_tem(chave)) { aberta.abrir = 0; return; }
+  if (strcmp(ilha_aviso_vez(), chave) || !ilha_mostrou(chave)) return;
+  aberta.abrir = 0;
+  ilha_aviso_abrir();
 }
 
 void dormiu_passo(void) {
@@ -106,6 +122,7 @@ void dormiu_passo(void) {
     idxVisto = -1;
     return;
   }
+  abrirPergunta();
   if (!detail_aberto() || !detail_assentado()) { idxVisto = -1; return; }
   idx = detail_indice();
   if (idx == idxVisto) return;            // um teste por titulo aberto
