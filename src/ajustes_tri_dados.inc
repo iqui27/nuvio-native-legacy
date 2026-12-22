@@ -52,7 +52,7 @@ static const PgPagina PG_PAGINA[] = {
   /* 014 */ { AJ_PREVIA_PROVEDOR, "Provedor", "Mostra a cena do ponto selecionado enquanto você percorre a barra de tempo.",
     PV_FITA, 0, "interstellar-hero", { "Interestelar", "01:22:00" } },
   /* 015 */ { AJ_OPENSEEK_AJ_M1, "OpenSeek", "Se a prévia chega depois da cena, antecipe as miniaturas. Desfaça o ajuste se elas ficarem adiantadas.",
-    PV_FITA, 0, "interstellar-hero", { "Interestelar", "Ajuste de −1 s" } },
+    PV_FITA, 0, "interstellar-hero", { "Interestelar", NULL } },
   /* 016 */ { AJ_SEEKR_FITA, "Faixa de prévias", "Veja as cenas vizinhas ao avançar ou voltar para encontrar o ponto exato.",
     PV_FITA, 0, "interstellar-hero", { "Interestelar", "01:22:00" } },
   /* 017 */ { AJ_ANDROID_ESTEREO, "*", "Converte o som multicanal para estéreo no próximo vídeo. Desativa o passthrough HDMI e a reprodução em túnel.",

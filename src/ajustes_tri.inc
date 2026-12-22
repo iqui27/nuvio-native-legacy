@@ -346,6 +346,7 @@ static int triSecoesEvento(SDL_Keycode k) {
 }
 static int triListaEvento(SDL_Keycode k) {
   if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) { uxRetornarOp = -1; sairArmado = 0; }
+  if (k == SDLK_LEFT && iptvForm.tipo) { ajIptvVoltar(); return 1; }   // o formulario aberto fecha como em Voltar
   if (uxVoltar(k) || k == SDLK_LEFT) {
     sairArmado = 0;
     if (triSubmenu >= 0) triSubVoltar(); else triIrSecoes();
@@ -519,7 +520,9 @@ static int triUtilEvento(SDL_Keycode k) {
 static int triSetaSemantica(SDL_Keycode k) {
   if (k != SDLK_UP && k != SDLK_DOWN && k != SDLK_LEFT && k != SDLK_RIGHT) return 0;
   if (uxEditor || tourAberto || frAberta || filAberta || pfTela || hcAberta || riscoFolha || apoioAberto || guiaAberto) return 0;
-  if (teclado_aberto() || iptvForm.tipo || ajPenPinAsk) return 0;
+  // O formulario da conta de TV tambem e pagina na TV: pelo vizinho geometrico,
+  // ↓ na ultima linha caia num icone do trilho e saia para a raiz.
+  if (teclado_aberto() || (iptvForm.tipo && !triBladeLayout()) || ajPenPinAsk) return 0;
   return 1;   // inclusive a escolha parental (ajPenParentEvent): ↑↓ trocam o valor
 }
 // Chamado por uxEvento quando nao ha editor aberto. 1 = tratou; 0 = eventoTela

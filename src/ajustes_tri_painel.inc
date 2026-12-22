@@ -441,7 +441,7 @@ static int pgDiagEvento(SDL_Keycode k) {
         pgDesf[1] = pgDesf[0]; pgDesf[0] = d; if (pgNDesf < 2) pgNDesf++;
         snprintf(b, sizeof b, pgTexto("%s de volta", "%s"), d.nome);
         uxNotificar(b);
-        pgHistFoco = -1; return 1;
+        pgHistFoco = -1; triLinha = PG_D_INI; return 1;   // TrkDr
       }
       pgHistFoco = -1; pediuAddons = 1;
     }

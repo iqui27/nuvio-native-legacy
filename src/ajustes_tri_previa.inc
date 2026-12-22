@@ -332,6 +332,8 @@ static void pvLista(const PgPagina *p) {
 }
 static const char *const PV_POSTER[5] = { "dune-part-two-poster", "the-batman-poster", "blade-runner-2049-poster", "interstellar-poster", "past-lives-poster" };
 static const char *const PV_HERO[5] = { "dune-part-two-hero", "the-batman-hero", "blade-runner-2049-hero", "interstellar-hero", "past-lives-hero" };
+static void pgCurto(char *b, size_t n);                             // ajustes_tri_pagina.inc
+static const char *pgTexto(const char *novo, const char *velho);
 static void pvFileira(const PgPagina *p) {
   static const float PROG[5] = { 122, 100, 78, 56, 34 };
   char b[240];
@@ -340,7 +342,7 @@ static void pvFileira(const PgPagina *p) {
   pvImg("blade-runner-2049-hero", (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
   pvVeu(0.82f, 0.82f, 0.5f, 0.88f);
   if (pvE->op == AJ_RAIO_DP) raio = fminf(60.0f, ajustes_raio_poster_dp() * 14.0f / 12.0f);
-  pvT(TXT_VOD_30B, pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 38 + pvOy, pvE->fora ? 400 : 768, 1);
+  pvT(TXT_VOD_30B, pvE->op == AJ_TRAKT || pvE->op == AJ_SIMKL ? pvE->rot : pvTexto(p->t[0], b, sizeof b), PC_TX, 36, 38 + pvOy, pvE->fora ? 400 : 768, 1);
   pvValorTitulo(44 + pvOy, 804);
   for (i = 0; i < 5; i++) {
     GfxRect r = { 36 + 154.0f * i, py + pvOy, 136, ph };
@@ -406,8 +408,12 @@ static void pvFita(const PgPagina *p) {
   gfx_cor((GfxRect){ 30, 304 + pvOy, 780, 5 }, 0.5f, 1, 1, 1, 0.31f);
   pvLinha(((GfxRect){ 30, 304, 390, 5 }), PC_MENTA);
   pvCor(((GfxRect){ 411, 298.5f + pvOy, 16, 16 }), 8, PC_TX, 1);
-  if (pvE->op >= AJ_OPENSEEK_AJ_M30 && pvE->op <= AJ_OPENSEEK_AJ_P30) pvT(TXT_VOD_21M, pvE->rot, PC_TX, 35, 338 + pvOy, 500, 1);
-  else pvT(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_TX, 35, 338 + pvOy, 500, 1);
+  if (pvE->op >= AJ_OPENSEEK_AJ_M30 && pvE->op <= AJ_OPENSEEK_AJ_P30) {
+    static const char *const AJ[6] = { "−30", "−5", "−1", "+1", "+5", "+30" };
+    const char *f = pgTexto("Ajuste de %s s", "");
+    if (f[0]) snprintf(b, sizeof b, f, AJ[pvE->op - AJ_OPENSEEK_AJ_M30]);
+    pvT(TXT_VOD_21M, f[0] ? b : pvE->rot, PC_TX, 35, 338 + pvOy, 500, 1);
+  } else pvT(TXT_VOD_21M, pvTexto(p->t[1], b, sizeof b), PC_TX, 35, 338 + pvOy, 500, 1);
 }
 static void pvLegCaixa(GfxRect r, const char *s, TxtEstilo e, int cr, int cg, int cb, float fundo) {
   TxtLinha t = txt_linha_corta(e, s, cr, cg, cb, 255, 780);
@@ -471,6 +477,7 @@ static void pvCores(const PgPagina *p) {
     pvCor3((GfxRect){ 40, yc - 18, 36, 36 }, 18, COR[i][0], COR[i][1], COR[i][2], 1);
     pvT(TXT_VOD_23S, pvTexto(p->t[1 + 2 * i], b, sizeof b), PC_TX, 98, yc - 16, 270, 1);
     uxValorTexto(L[i], uxValorAtual(L[i]), v, sizeof v);
+    pgCurto(v, sizeof v);   // o mesmo valor da linha
     if (L[i] == pvE->op) pvT(TXT_VOD_23S, v, PC_MENTA, 383, yc - 16, 420, 1);
     else pvT(TXT_VOD_23S, v, PC_TX, 383, yc - 16, 420, 1);
   }

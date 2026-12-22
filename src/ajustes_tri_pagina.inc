@@ -758,6 +758,8 @@ static void pgMontarInsp(void) {
     const char *vis = NULL;
     if (tp == AJL_ACAO) pgValorDe(op, b, sizeof b);
     desc = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : i18n(uxResumo(op));
+    if (op == AJ_FONTE_HDR) desc = pgTexto("Preferir, ignorar ou evitar fontes com HDR e Dolby Vision. Só vale para a escolha automática.", desc);
+    if (!est21 && op == AJ_DIAGNOSTICO) snprintf(b, sizeof b, "%s", pgTexto("Não iniciado", ""));   // o mesmo da pagina dele
     if (!est21 && op == AJ_DIAGNOSTICO) desc = i18n("Testa addons, fontes e artes e sugere um perfil seguro.");   // a longa nao cabe nas duas linhas
     if (!est21 && op == AJ_DIAGNOSTICO) { novo.e.tipo = PV_A_DIAGNOSTICO; novo.e.H = PV_HN1; }
     else pgPrevia(&novo.e, op, v, est21 ? PV_H21 : PV_HN1);
@@ -766,6 +768,7 @@ static void pgMontarInsp(void) {
       novo.avisoTom = req >= 0;
       if (op == AJ_VIDRO_CONTORNO) {
         snprintf(novo.aviso, sizeof novo.aviso, "%s", pgTexto("O contorno do vidro só fica disponível com vidro", "Indisponível"));
+        desc = pgTexto("Traço sutil opcional na borda dos painéis, controles e linhas em foco. Cartazes nunca recebem contorno.", ajudaOpcao(op));
         snprintf(novo.v1, sizeof novo.v1, "%s%s", i18n(v == 0 ? "Ligado" : "Desligado"), pgTexto(" · valor salvo", ""));
       }
       if (req < 0) { snprintf(novo.v1, sizeof novo.v1, "%s", op == AJ_LEG_QUEIMAR ? pgTexto("Requer TorBox Pro", "Indisponível") : i18n("Indisponível")); novo.aviso[0] = 0; }
@@ -1391,7 +1394,11 @@ static void pgRaiz(float g0, float a) {
     char b[400];
     pgTx(TXT_VOD_40B, pgSecNome(s), dx + triU(472), triU(696) + dy, PG_FG, fim - dx - triU(472), 1);
     snprintf(b, sizeof b, "%s", aj);
-    if (lig(AJ_AVANCADAS)) { size_t u = strlen(b); snprintf(b + u, sizeof b - u, " %s", pgTexto("Com Avançado ligado, as opções técnicas aparecem em todas as seções.", "")); }
+    if (lig(AJ_AVANCADAS)) {   // a frase inteira ou nada: nunca com reticencias
+      size_t u = strlen(b);
+      snprintf(b + u, sizeof b - u, " %s", pgTexto("Com Avançado ligado, as opções técnicas aparecem em todas as seções.", ""));
+      if (txt_largura_familia(TXT_VOD_21R, b, txt_fonte_interface()) > fim - dx - triU(472)) b[u] = 0;
+    }
     pgTx(TXT_VOD_21R, b, dx + triU(472), triU(743) + dy, PG_FG, fim - dx - triU(472), 0.88f); }
   for (k = 0; k < pgNAt; k++) {
     int f = triIlha == TRI_ATALHOS && k == pgAt, t8 = ajTinta();

@@ -147,7 +147,12 @@ static void alvosUtil(void) {
   key(SDLK_ESCAPE); quadros(5); key(SDLK_ESCAPE); quadros(5); if (triUtil) key(SDLK_ESCAPE); assert(!triUtil);
   // Parental rows and the chooser in the inspector
   perfil_regras_amostra(); triSecFoco = nSecoes; triEntrar(nSecoes); quadros(30);
-  a = linha(triIlha2R(), TRI_P_TEMPO);
+  // 22/12/2026 (IpV4e, f5mqg): two entries; the time rules live in "Limites".
+  confere(pgParGrupo == -1 && linha(triIlha2R(), -21) != NULL, "Parental: a entrada Limites tem alvo");
+  a = linha(triIlha2R(), -21); if (a) clicar(a);
+  confere(pgParGrupo == 1, "Parental: toque em Limites abre os limites");
+  quadros(60);
+  a = linha(triIlha2R(), -40 - TRI_P_TEMPO);
   confere(a != NULL, "Parental: a linha Tempo de tela tem alvo");
   if (a) { clicar(a); confere(triLinha == TRI_P_TEMPO && ajPenParentEditor == PR_TEMPO, "Parental: toque na linha abre a escolha dela"); }
   if (ajPenParentEditor != PR_TEMPO) ajPenParentOpen(PR_TEMPO);
@@ -179,14 +184,15 @@ static void rolagem(void) {
   key(SDLK_ESCAPE); triUtil = 0; triIlha = TRI_SECOES; rvN = 0;
 }
 
-// P1-4: without the inspector (layout Lista) the parental chooser still appears.
+// P1-4: in "Lista" (22/12/2026: same islands on the TV) the parental chooser still
+// appears, in the inspector.
 static void escolhaSemInspetor(void) {
   const PonteiroAlvo *v[64]; int n;
-  valor[AJ_LAYOUT_AJUSTES] = 1; assert(!triTemInsp());
-  triIniciar(); triSecFoco = nSecoes; triEntrar(nSecoes); triLinha = TRI_P_TEMPO; quadros(20);
+  valor[AJ_LAYOUT_AJUSTES] = 1; assert(triBladeLayout() && pgLista() && triTemInsp());
+  triIniciar(); triSecFoco = nSecoes; triEntrar(nSecoes); pgParGrupo = 1; triLinha = TRI_P_TEMPO; quadros(20);
   ajPenParentOpen(PR_TEMPO); assert(ajPenParentEditor == PR_TEMPO); quadros(30); png("p1-lista-parental-escolha");
-  n = listar(triIlha2R(), v, 64);
-  confere(n >= 7, "Lista: a escolha parental aparece sobre a ilha 2 (7 alvos)");
+  n = listar(triInspR(), v, 64);
+  confere(n >= 7, "Lista: a escolha parental aparece no inspetor (7 alvos)");
   if (n >= 7) { clicar(v[3]); confere(ajPenParentEditor < 0 && perfil_regra(ajPenParentProfile(), PR_TEMPO) == 90, "Lista: toque na 4a escolha grava 90 min"); }
   confere(triLinha == TRI_P_TEMPO && triUtil == TRI_U_PARENTAL, "Lista: a linha parental por baixo nao recebe o toque");
   if (ajPenParentEditor >= 0) key(SDLK_ESCAPE);
@@ -421,10 +427,12 @@ static void palcoProfundoRolado(void) {
           AJ_TOPO + yDoItem(focoItem) > AJ_BASE + 4.0f, "Palco: scrolled opener visible before opening (off screen without scroll)");
   key(SDLK_RETURN); quadros(60);
   confere(uxEditor == 1 && uxOp == AJ_AMIGOS_ESTILO && triProfundidade() == 3, "Palco: OK opens depth-3 choice editor");
-  snprintf(msg, sizeof msg, "Palco choice depth 3 (parent scroll %.0f): opener row visible with focus surface (y %.0f..%.0f, a %.2f)",
-           scrollY, triSupAlvo[1], triSupAlvo[1] + triSupAlvo[3], triSupA);
-  confere(triSupTem && triSupA > 0.9f && triSupDonoAlvo == 1 &&
-          triSupAlvo[1] >= AJ_TOPO - 1.0f && triSupAlvo[1] + triSupAlvo[3] <= AJ_BASE + 1.0f, msg);
+  // 22/12/2026: the list is paged and the editor lives in the inspector; the
+  // opener stays the focused row, whole inside the list island.
+  { GfxRect il = pgListaIlha(), li = pgLinhaR(&pgV, pgV.foco, il, 0);
+    snprintf(msg, sizeof msg, "Palco choice depth 3: opener row focused and visible in the list island (y %.0f..%.0f)", li.y, li.y + li.h);
+    confere(pgV.n > 0 && pgV.l[pgV.foco].op == AJ_AMIGOS_ESTILO && pgListaA > 0.9f &&
+            li.y >= il.y - 1.0f && li.y + li.h <= il.y + il.h + 1.0f, msg); }
   png("p1-palco-prof3-rolado");
   key(SDLK_ESCAPE); quadros(20);
   triIniciar();
@@ -499,24 +507,18 @@ static void openingPreviews(void) {
     ajustes_teste_cena_t(-1.0f); valor[AJ_TELA_ABERTURA] = saved[0]; ajMovReiniciar();
   }
 }
-static float palcoX(void) { return triPalcoR().x; }
+static float palcoX(void) { return pgMenuR().w; }   // what moves with depth: the menu width (400 -> 104)
 static void palcoFrameAssert(int *edgeOk, int *widthOk, int *plateOk, int *ghostOk) {
   float s = ajustes_tamanho_ajustes(), R = NV_LAYOUT_REAL_W - 48.0f;
-  GfxRect p = triPalcoR();
-  TriPalcoGeom g; triPalcoGeomCalc(&g);
+  GfxRect p = pgInspIlha(), m = pgMenuR(), il = pgListaIlha();
   if (fabsf((p.x + p.w) * s - R) > 1.0f) *edgeOk = 0;
-  int prof = triProfundidade();
-  for (int k = 0; k < prof && k < 4; k++)
-    if (g.clip[k].w <= 0.0f && triProfF > (float)k + 0.05f) *widthOk = 0;
-  if (triIlha == TRI_LISTA && (!triSupTem || triSupA <= 0.01f)) *plateOk = 0;
-  if (triPgVivos > prof) {
-    // Exiting ghost blade sits past active stack edge; no pointer list item may target it.
+  if (m.w <= 0.0f || il.w <= 0.0f || p.w <= 0.0f || m.x + m.w > il.x + il.w) *widthOk = 0;
+  if (triIlha == TRI_LISTA && triProfundidade() > 0 && (pgV.n < 1 || pgV.foco < 0 || pgV.foco >= pgV.n)) *plateOk = 0;
+  { // Row targets only inside the list island; none while it is leaving to the root.
     const PonteiroAlvo *t; int nt = ponteiro_teste_lista(&t);
-    int topIdx = triTopoNivel();
-    float activeRight = (prof > 0 ? g.clip[topIdx].x + g.clip[topIdx].w : g.menuR.x + g.menuR.w) * s + 4.0f;
-    for (int i = 0; i < nt; i++) {
-      if (t[i].focar == ajPonteiroItem && t[i].x + t[i].w * 0.5f > activeRight) *ghostOk = 0;
-    }
+    for (int i = 0; i < nt; i++)
+      if (t[i].focar == ajPonteiroItem &&
+          (triProfundidade() == 0 || t[i].x + t[i].w * 0.5f > (il.x + il.w) * s || t[i].x + t[i].w * 0.5f < il.x * s)) *ghostOk = 0;
   }
 }
 static void palcoRetorno(void) {
@@ -525,8 +527,11 @@ static void palcoRetorno(void) {
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   float inicial = palcoX();
   triIrSecoes(); quadros(4);
-  confere(triProfF > 0.1f && triProfF < 0.9f && palcoX() < inicial - 40.0f,
-          "returning stage follows depth while the Playback blade leaves");
+  confere(pgP == 1.0f && palcoX() == inicial && pgListaA > 0.0f && pgListaA < 1.0f,
+          "returning: the Playback list leaves first, with the rail still collapsed");
+  quadros(8);
+  confere(pgP > 0.05f && pgP < 0.95f && palcoX() > inicial + 10.0f && palcoX() < inicial + 290.0f && pgListaA == 0.0f,
+          "returning: the menu then opens following the depth");
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(4);
   float antes = palcoX();
   triIrSecoes();
@@ -550,10 +555,10 @@ static void palcoRetorno(void) {
   key(SDLK_RETURN); quadros(5); // ~50% into depth 2
   focarOpcao(AJ_AUD_LINGUA); int edOp = AJ_AUD_LINGUA; uxAbrirEditor(edOp); quadros(8); // ~75% into depth 3
   antes = palcoX();
-  float profAntes = triProfF;
+  float profAntes = pgP;
   key(SDLK_ESCAPE);
   ajustes_atualizar(0.0f, relogio);
-  confere(triProfF == profAntes && palcoX() == antes, "Palco: dt == 0 reversal causes zero displacement");
+  confere(pgP == profAntes && palcoX() == antes, "Palco: dt == 0 reversal causes zero displacement");
   // Step 3 -> 2 -> 1 -> 0 with mid-flight checks + ghost pointer isolation.
   for (int i = 0; i < 25; i++) {
     quadros(1);
@@ -604,9 +609,9 @@ static void palcoRetorno(void) {
   confere(continuo, "reversing nested entry keeps stage position continuous on every frame");
   valor[AJ_ANIM] = 1;
   triEntrar(AJS_REPRODUCAO); quadros(1);
-  confere(triProfF == 1.0f, "reduced motion opens section immediately");
+  confere(pgP == 1.0f, "reduced motion opens section immediately");
   triIrSecoes(); quadros(1);
-  confere(triProfF == 0.0f && fabs(palcoX() * ajustes_tamanho_ajustes() - 476.0f) < 1.5f,
+  confere(pgP == 0.0f && fabs(palcoX() * ajustes_tamanho_ajustes() - 400.0f) < 1.5f,
           "reduced motion returns the stage immediately");
   valor[AJ_ANIM] = 0;
 }
@@ -684,9 +689,9 @@ static void r2RolagemDoPai(void) {
   for (int i = bloco + 1; i < secFim(AJS_REPRODUCAO) && outro < 0; i++)
     if (i != focoItem && triDono(i) == bloco && focavel(i)) outro = i;
   if (outro < 0) { confere(0, "r2: o topico tem uma segunda linha focavel"); key(SDLK_ESCAPE); return; }
-  triPgRol[0] = 120.0f;
+  triRolPai = 120.0f;
   ajPonteiroItem(outro, 0);
-  confere(triSubmenu == bloco && focoItem == outro && triPgRol[0] == 120.0f,
+  confere(triSubmenu == bloco && focoItem == outro && triRolPai == 120.0f,
           "r2: ponteiro dentro do topico aberto preserva a rolagem salva do pai");
   triSubVoltar();
   confere(triSubmenu < 0 && fabsf(scrollY - 120.0f) < 0.01f, "r2: Voltar restaura a rolagem salva do pai");
@@ -825,10 +830,8 @@ static void r3DifEditor(void) {
   valor[AJ_PROXIMO_CONTAGEM] = valorPadrao[AJ_PROXIMO_CONTAGEM] == 20 ? 30 : 20;
   valor[AJ_TELA_ABERTURA] = (valorPadrao[AJ_TELA_ABERTURA] + 1) % nValores(AJ_TELA_ABERTURA);
   for (int k = 0; k < 2; k++) {
-    int op = ops[k], idx = -1, t[4], v[4], p[4], n, alvos, salvo = valor[op], p0, dono = -2;
+    int op = ops[k], idx = -1, t[4], v[4], p[4], n, alvos, salvo = valor[op], p0;
     const PonteiroAlvo *lv[64];
-    TriPalcoGeom g;
-    GfxRect r, c;
     char msg[200];
     triIniciar(); triUtilAbrir(TRI_U_DIF); quadros(30);
     for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) idx = i;
@@ -841,12 +844,11 @@ static void r3DifEditor(void) {
     snprintf(msg, sizeof msg, "r3: Palco: %s aberto de Diferentes empilha TRI_PG_UTIL + TRI_PG_ED (n=%d)", rotuloOpcao(op), n);
     confere(triBladeLayout() && triUtil == TRI_U_DIF && uxEditor == 1 && uxOp == op &&
             n == 2 && t[0] == TRI_PG_UTIL && t[1] == TRI_PG_ED && v[1] == op, msg);
-    triPalcoGeomCalc(&g);
-    alvos = listar(g.full[1], lv, 64);
+    alvos = listar(pgInspIlha(), lv, 64);
     snprintf(msg, sizeof msg, "r3: o editor de %s e desenhado na blade 1 com alvos de ponteiro (%d)", rotuloOpcao(op), alvos);
     confere(alvos > 0 && ajPontEditor, msg);
-    confere(triSondaAlvoGeom(&r, &c, &dono) && dono == 0,
-            "r3: o realce fica na linha de Diferentes (dono = a rota) com o editor por cima");
+    confere(triIlha == TRI_LISTA && uxDifs[uxDifFoco] == op,
+            "r3: o foco fica na linha de Diferentes (a rota) com o editor no inspetor");
     p0 = uxPendente;
     // A number moves with LEFT/RIGHT (UP/DOWN go to the "Restaurar" footer);
     // a choice list moves with UP/DOWN (RIGHT goes to the footer).
@@ -859,7 +861,7 @@ static void r3DifEditor(void) {
             "r3: Voltar fecha o editor e devolve Diferentes do padrao");
     for (int i = 0; i < uxNDifs; i++) if (uxDifs[i] == op) uxDifFoco = i;
     key(SDLK_RETURN); quadros(40);
-    alvos = listar(g.full[1], lv, 64);
+    alvos = listar(pgInspIlha(), lv, 64);
     { const PonteiroAlvo *outro = NULL;
       int pAntes = uxPendente;
       for (int i = 0; i < alvos && !outro; i++) if ((lv[i]->ativar || lv[i]->focar) && lv[i]->a != pAntes) outro = lv[i];
@@ -919,9 +921,8 @@ static void r5DifAvisoSemDicas(void) {
 static void r3DifPilulas130(void) {
   static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
   const PonteiroAlvo *v; int n, antes[AJ_N], feitos = 0, undo0 = rvUndoN, dentroOk = 1, linhas = 0;
-  TriPalcoGeom g;
   float s, topoPil, base;
-  GfxRect r, c; int dono;
+  float ultimo = 0;
   memcpy(antes, valor, sizeof antes);
   valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 5;
   gfx_escala_txt_definir(ajustes_escala_texto());
@@ -938,22 +939,21 @@ static void r3DifPilulas130(void) {
   uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000;
   quadros(60); png("r3-diferentes-130");
   r5DifAvisoSemDicas();
-  triPalcoGeomCalc(&g);
   s = ajustes_tamanho_ajustes();
-  topoPil = triPilulasTopo(g.full[0], rot, 2);
-  base = triDifBase(g.full[0]);
-  confere(triBladeLayout() && ajustes_escala_texto() > 1.29f && topoPil < g.full[0].y + g.full[0].h - 86.0f - 1.0f,
+  topoPil = triPilulasTopo(pgListaIlha(), rot, 2);
+  base = triDifBase(pgListaIlha());
+  confere(triBladeLayout() && ajustes_escala_texto() > 1.29f && topoPil < pgListaIlha().y + pgListaIlha().h - 86.0f - 1.0f,
           "r3: 130%: Restaurar tudo / Desfazer quebram em 2 linhas na blade");
   confere(fabsf(base - (topoPil - 16.0f)) < 0.01f, "r3: triDifBase = topo das pilulas - 16");
   n = ponteiro_teste_lista(&v);
   for (int i = 0; i < n; i++) if (v[i].focar == ajPontDif) {
     linhas++;
     if (v[i].y + v[i].h > topoPil * s + 1.0f) dentroOk = 0;
+    if (v[i].y + v[i].h > ultimo) ultimo = v[i].y + v[i].h;
   }
   confere(linhas > 0 && dentroOk, "r3: 130%: nenhuma linha de Diferentes invade as 2 linhas de pilulas");
-  confere(uxDifFoco == uxNDifs - 1 && triSondaAlvoGeom(&r, &c, &dono) && dono == 0 &&
-          fabsf(c.y + c.h - base) < 0.5f && r.y + r.h <= base + 0.5f,
-          "r3: 130%: o realce da ultima linha recorta acima das pilulas (triSondaAlvoGeom)");
+  confere(uxDifFoco == uxNDifs - 1 && ultimo > 0 && ultimo <= base * s + 0.5f,
+          "r3: 130%: a ultima linha em foco termina acima das pilulas");
   key(SDLK_ESCAPE); quadros(5);
   rvUndoN = undo0;
   memcpy(valor, antes, sizeof antes);

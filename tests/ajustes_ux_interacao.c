@@ -365,16 +365,18 @@ int main(void) {
   // the screen-width default.
   // 22/12/2026 (prancha L4TDnS): "Lista" na TV usa o esqueleto da TV deitada.
   valor[AJ_LAYOUT_AJUSTES] = 1; assert(triBladeLayout() && pgLista());
-  // Inline segmented control (AJ_HOME_LAYOUT in List): Up/Down stay trapped, Right/Left step draft, Back cancels.
+  // The editor is a vertical list in the inspector: Up/Down step the draft,
+  // Right goes to "Restaurar padrao" and Left returns, the value only changes on OK, Back cancels.
   valor[AJ_HOME_LAYOUT] = 0; assert(gravar());
   original = valor[AJ_HOME_LAYOUT]; antes = arquivo(); abrir(AJ_HOME_LAYOUT);
-  key(SDLK_DOWN); assert(uxPendente == original);
-  key(SDLK_RIGHT); assert(uxPendente != original); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes);
+  key(SDLK_DOWN); assert(uxPendente != original); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes);
+  key(SDLK_UP); assert(uxPendente == original); key(SDLK_RIGHT); assert(uxRodape && uxPendente == original);
+  key(SDLK_LEFT); assert(!uxRodape && uxPendente == original); key(SDLK_DOWN); assert(uxPendente != original); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes);
   SDL_Event repetida = {0}; repetida.type = SDL_KEYDOWN;
   repetida.key.keysym.sym = SDLK_RETURN; repetida.key.repeat = 1;
   ajustes_evento(&repetida); assert(uxEditor && valor[AJ_HOME_LAYOUT] == original); igual(antes);
   key(SDLK_ESCAPE); assert(!uxEditor); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes); free(antes);
-  abrir(AJ_HOME_LAYOUT); key(SDLK_RIGHT); key(SDLK_RETURN);
+  abrir(AJ_HOME_LAYOUT); key(SDLK_DOWN); key(SDLK_RETURN);
   assert(!uxEditor && valor[AJ_HOME_LAYOUT] != original);
   antes = arquivo(); key(SDLK_LEFT); assert(triSubmenu < 0 && triIlha == TRI_LISTA);
   key(SDLK_LEFT); assert(focoIndice && triIlha == TRI_SECOES); igual(antes); free(antes);
@@ -385,10 +387,10 @@ int main(void) {
   assert(valor[AJ_LARGURA_DP] == original); igual(antes); free(antes);
   key(SDLK_RETURN); assert(valor[AJ_LARGURA_DP] == original + 3 * OPCOES[AJ_LARGURA_DP].passo);
 
-  // Eixo horizontal, limites, cancelamento e estado visual continuo (Up/Down stay trapped inline).
+  // Eixo horizontal, limites, cancelamento e estado visual continuo (Down vai a "Restaurar padrao", Up volta).
   abrir(AJ_LARGURA_DP); original = valor[AJ_LARGURA_DP];
   key(SDLK_LEFT); assert(uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
-  key(SDLK_DOWN); assert(!uxRodape && uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
+  key(SDLK_DOWN); assert(uxRodape && uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
   key(SDLK_UP); assert(!uxRodape);
   for (i=0;i<1000;i++) key(SDLK_LEFT);
   assert(uxPendente == OPCOES[AJ_LARGURA_DP].min);
@@ -419,13 +421,13 @@ int main(void) {
   assert(uxIndice == 1 && uxDifFoco == foco && uxNDifs == n);
 
   // Falha de disco deixa o editor aberto e preserva o valor anterior.
-  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_RIGHT);
+  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_DOWN);
   snprintf(bad, sizeof bad, "%s/ausente", dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", bad);
   key(SDLK_RETURN); assert(uxEditor && valor[AJ_HOME_LAYOUT] == original); assert(strstr(uxAviso, "salvar"));
   snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); key(SDLK_ESCAPE);
 
   // Mudança externa durante edição exige rever o candidato antes de aplicar.
-  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); key(SDLK_RIGHT); valor[AJ_HOME_LAYOUT] = 2; assert(gravar());
+  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); key(SDLK_DOWN); valor[AJ_HOME_LAYOUT] = 2; assert(gravar());
   key(SDLK_RETURN); assert(uxEditor && uxPendente == 2); assert(strstr(uxAviso, "outra tela")); key(SDLK_ESCAPE);
 
   // Wave 2: Avançado encontrado pela busca abre autorização global; confirmar revela e foca.
@@ -465,8 +467,11 @@ int main(void) {
   // Category focus memory and global advanced visibility survive presentation changes.
   focarOpcao(AJ_TEX_MB);
   { int sec=secAtual, ti=focoItem;
-    focarSecao(0); focarSecao(sec); assert(focoOp==AJ_TEX_MB);
-    assert(maisItem[sec] < 0); valor[AJ_AVANCADAS]=1;
+    // Back from the topic lands on its row; leaving and returning keeps that row.
+    int topico=triDono(ti); assert(topico>=0 && triSubmenu==topico);
+    key(SDLK_ESCAPE); assert(triSubmenu<0 && focoItem==topico);
+    focarSecao(0); assert(secAtual==0); focarSecao(sec); assert(secAtual==sec && focoItem==topico);
+    assert(maisItem[sec] >= 0 && !maisAberto[sec]); valor[AJ_AVANCADAS]=1;
     assert(!visivel(ti));
     for(i=0;i<AJ_N_TELA;i++)if(TELA[i].tipo==IT_OPC && uxAvancada(TELA[i].op))assert(!visivel(i));
     valor[AJ_AVANCADAS]=0;
@@ -500,10 +505,10 @@ int main(void) {
   assert(animItem[focoItem] == 0);
 
   // Memória: uma confirmação para o valor final; cancelar não salva.
-  valor[AJ_ITENS_FILEIRA] = 0; abrir(AJ_ITENS_FILEIRA); key(SDLK_RIGHT); key(SDLK_RIGHT);
+  valor[AJ_ITENS_FILEIRA] = 0; abrir(AJ_ITENS_FILEIRA); key(SDLK_DOWN); key(SDLK_DOWN);
   antes = arquivo(); key(SDLK_RETURN); assert(uxAvisoRisco && !uxConfirmar); igual(antes);
   key(SDLK_ESCAPE); key(SDLK_ESCAPE); assert(valor[AJ_ITENS_FILEIRA] == 0); igual(antes); free(antes);
-  abrir(AJ_ITENS_FILEIRA); key(SDLK_RIGHT); key(SDLK_RETURN);
+  abrir(AJ_ITENS_FILEIRA); key(SDLK_DOWN); key(SDLK_RETURN);
   key(SDLK_LEFT); key(SDLK_RETURN); assert(!uxEditor && valor[AJ_ITENS_FILEIRA] == 1);
 
   // Guide source selection uses the existing explicit Confirm/Cancel editor.
@@ -586,7 +591,7 @@ int main(void) {
   assert(valor[AJ_RELOGIO] == confirmado);
 
   // Sair da tela descarta rascunho (Spotlight / troca de tela / fechamento).
-  abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_RIGHT);
+  abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_DOWN);
   ajustes_encerrar(); assert(!uxEditor && valor[AJ_HOME_LAYOUT] == original);
   char path[700]; snprintf(path, sizeof path, "%s/ajustes.txt", dir); unlink(path);
   snprintf(path, sizeof path, "%s/ajustes-locais.txt", dir); unlink(path);
