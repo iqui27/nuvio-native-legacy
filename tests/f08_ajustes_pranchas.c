@@ -13,6 +13,18 @@
 //   png nome             captura
 //   perf nome n          n quadros medidos: retangulos, preenchimento, CPU
 //   material 0|1         vidro ou solido
+// Estados que so existem com servico de verdade: aqui, valores sinteticos.
+#include "../src/homekitapp.h"
+#include "../src/openseek.h"
+#include "../src/jellyfin.h"
+#include "../src/plex.h"
+static int fzKit, fzOs, fzJf;
+#define homekit_tem() (fzKit ? 1 : homekit_tem())
+#define openseek_papel() (fzOs ? OS_PAPEL_CONVIDADO : openseek_papel())
+#define openseek_pareado() (fzOs ? 1 : openseek_pareado())
+#define jellyfin_conectado() (fzJf ? 1 : jellyfin_conectado())
+#define emby_conectado() (fzJf ? 1 : emby_conectado())
+#define plex_conectado() (fzJf ? 1 : plex_conectado())
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
@@ -26,18 +38,26 @@ static const char *saida = ".";
 static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
 static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; ajustes_evento(&e); }
+// `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
+// captura andar no rasterizador de software, so um em cada oito e os finais.
+static int inteiro;
 static void quadros(int n) {
   while (n-- > 0) {
     SDL_PumpEvents(); txt_novo_quadro(); gfx_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
-    glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
-    ponteiro_quadro(relogio);
-    ajustes_atualizar(1.0f / 60, relogio); ajustes_desenhar(relogio);
-    ponteiro_desenhar(); relogio += 16;
+    ajustes_atualizar(1.0f / 60, relogio);
+    if (inteiro || n < 5 || n % 8 == 0) {
+      glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
+      ponteiro_quadro(relogio);
+      ajustes_desenhar(relogio);
+      ponteiro_desenhar();
+    }
+    relogio += 16;
   }
 }
 static double cpuMs(clockid_t c) { struct timespec t; clock_gettime(c, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void perf(const char *nome, int n) {
   double r = 0, tx = 0, ou = 0, fi = 0, fv = 0, fp = 0, c0, m0, w0; int i;
+  inteiro = 1;
   glFinish();
   c0 = cpuMs(CLOCK_PROCESS_CPUTIME_ID); m0 = cpuMs(CLOCK_THREAD_CPUTIME_ID); w0 = cpuMs(CLOCK_MONOTONIC);
   for (i = 0; i < n; i++) {
@@ -48,6 +68,7 @@ static void perf(const char *nome, int n) {
   printf("PERF %-26s ret %6.1f txt %5.1f outros %5.1f fill %5.2f (pico %5.2f) vis %5.2f cpu_total %7.1f ms cpu_app %6.2f ms parede %7.1f ms\n",
          nome, r / n, tx / n, ou / n, fi / n, fp, fv / n, (cpuMs(CLOCK_PROCESS_CPUTIME_ID) - c0) / n,
          (cpuMs(CLOCK_THREAD_CPUTIME_ID) - m0) / n, (cpuMs(CLOCK_MONOTONIC) - w0) / n);
+  inteiro = 0;
 }
 static void png(const char *nome) {
   unsigned char *px = malloc(1920 * 1080 * 4); char p[1024]; int y;
@@ -67,18 +88,79 @@ static int opChave(const char *c) {
 static void novo(void) {
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
+// Um valor pelo texto dele, como a prancha o escreve.
+static void V(int op, const char *t) {
+  int i, n = nValores(op); char b[200];
+  for (i = 0; i < n; i++) { uxValorTexto(op, i, b, sizeof b); if (!strcmp(b, t)) { valor[op] = i; return; } }
+  printf("DBG sem valor %s em %s (%d)\n", t, OPCOES[op].rotulo, n);
+}
+#define L1(op) (valor[op] = 0)
+#define L0(op) (valor[op] = 1)
+// O estado que a prancha 2.1 NNN mostra.
+static void prepara(int n) {
+  L1(AJ_DEBRID_LIGADO); L1(AJ_AVANCADAS);
+  switch (n) {
+    case 4: V(AJ_FONTE_TEXTO, "Do addon"); break;
+    case 5: L1(AJ_FONTE_PRECARREGAR); break;
+    case 10: case 11: L1(AJ_PROXIMO_AUTO); break;
+    case 13: case 14: case 16: L1(AJ_SEEKR_LIGADO); valor[AJ_PREVIA_PROVEDOR] = 0; snprintf(seekrChave, sizeof seekrChave, "chave-de-teste"); fzOs = 0; break;
+    case 15: L1(AJ_SEEKR_LIGADO); valor[AJ_PREVIA_PROVEDOR] = 1; fzOs = 1; break;
+    case 17: L1(AJ_ANDROID_ESTEREO); break;
+    case 18: L1(AJ_EXT_AUDIO); L1(AJ_EXT_AUDIO_COPIAS); break;
+    case 19: L1(AJ_EXT_AUDIO); L1(AJ_EXT_AUDIO_COPIAS); L0(AJ_EXT_AUDIO_ORDEM); break;
+    case 20: L1(AJ_EXT_AUDIO); L0(AJ_EXT_AUDIO_COPIAS); L1(AJ_EXT_AUDIO_ORDEM); break;
+    case 21: L1(AJ_DV7); break;
+    case 23: L1(AJ_RAM_OVERLAY); break;
+    case 24: L1(AJ_P2P_LIGADO); break;
+    case 28: L1(AJ_LEG_QUEIMAR); break;
+    case 29: L1(AJ_LEG_SYNC_AUDIO); L0(AJ_LEG_SYNC_AUDIO_MOVEL); break;
+    case 30: L1(AJ_LEG_SYNC_AUDIO); L1(AJ_LEG_SYNC_AUDIO_MOVEL); break;
+    case 33: case 34: V(AJ_LEG_LINGUA2, "Inglês"); break;
+    case 38: case 39: L1(AJ_JF_LIGADO); fzJf = 1; break;
+    case 40: case 41: case 42: case 43: case 44: {
+      static int feito;
+      int t = n == 43 ? IPTV_STALKER : n == 44 ? IPTV_M3U : IPTV_XTREAM, i; IptvConta c[8];
+      if (!feito) { feito = 1; iptv_conta_adicionar(IPTV_XTREAM); iptv_conta_renomear("Casa"); iptv_conta_adicionar(IPTV_STALKER); iptv_conta_renomear("Portal 1"); iptv_conta_adicionar(IPTV_M3U); iptv_conta_renomear("Lista 1"); }
+      for (i = 0; i < iptv_contas(c, 8); i++) if (c[i].tipo == t) iptv_conta_selecionar(i);
+      break; }
+    case 47: L1(AJ_GUIA_PREVIA_SOM); break;
+    case 48: L1(AJ_ESPORTES_SEM_SPOILER); break;
+    case 50: L1(AJ_DVR_SMB_ATIVO); break;
+    case 57: fzKit = 1; break;
+    case 58: L1(AJ_CW_BLUR_PROX); break;
+    case 65: valor[AJ_VIDRO] = 0; V(AJ_TEMA, "Branco"); V(AJ_FUNDO, "Frost"); break;
+    case 71: V(AJ_PAGINA_ESTILO, "Órbita"); L1(AJ_DET_BLUR_NAO_VISTOS); break;
+    case 74: V(AJ_PAGINA_ESTILO, "Vitrine"); L1(AJ_DET_BLUR_NAO_VISTOS); break;
+    case 75: case 77: V(AJ_PAGINA_ESTILO, "Órbita"); V(AJ_DET_PROG_TRILHA, "Barras"); L1(AJ_DET_BLUR_NAO_VISTOS); break;
+    case 76: V(AJ_DET_PROG_TRILHA, "Trilha"); break;
+    case 86: L1(AJ_HERO_ARTE_DIF); break;
+    case 87: valor[AJ_POSTER_PROV] = PP_SPATIAL; break;
+    case 88: L1(AJ_HERO_TRAILER); break;
+    case 89: L1(AJ_HERO_TRAILER); L1(AJ_HERO_TRAILER_SOM); break;
+    case 90: L1(AJ_REMEMBER_PROFILE); break;
+    case 97: L1(AJ_TV_HOME); break;
+    case 100: L1(AJ_FAROL_RECOMENDAR); break;
+    case 103: L1(AJ_VAITOCAR); break;
+    default: break;
+  }
+  telaMontada = 0; montarTela();
+}
 static int irSecao(int s) {
   int g = 40;
   while (triIlha != TRI_SECOES && g--) { tecla(SDLK_ESCAPE); quadros(30); if (sair) { sair = 0; break; } }
   g = 40;
-  while (triSecFoco != s && g--) { tecla(triSecFoco < s ? SDLK_DOWN : SDLK_UP); quadros(2); }
+  while (triSecFoco != s && g--) { tecla(triSecFoco < s ? SDLK_DOWN : SDLK_UP); quadros(1); }
   return triSecFoco == s;
 }
-static int irLinha(int alvo) {   // anda ↓ ou ↑ ate o item
-  int g = 300;
+static int linhaDe(int item) { int i; pgMontar(); for (i = 0; i < pgV.n; i++) if (pgV.l[i].item == item) return i; return -1; }
+static int irLinha(int alvo) {   // anda para baixo ou para cima ate o item, na ordem da tela
+  int g = 300, a, b;
   while (focoItem != alvo && g--) {
-    int a = focoItem; tecla(focoItem < alvo ? SDLK_DOWN : SDLK_UP); quadros(1);
-    if (focoItem == a && triIlha == TRI_LISTA) break;
+    int f = focoItem;
+    a = linhaDe(f); b = linhaDe(alvo);
+    if (b < 0) return 0;
+    tecla(a < b ? SDLK_DOWN : SDLK_UP); quadros(1);
+    if (focoItem == f && triIlha == TRI_LISTA) break;
   }
   return focoItem == alvo;
 }
@@ -87,7 +169,7 @@ static int irItem(int i) {
   if (triIlha == TRI_LISTA && !triUtil && focoItem == i) return 1;
   if (!(triIlha == TRI_LISTA && !triUtil && secAtual == s && triSubmenu == dono)) {
     if (!irSecao(s)) return 0;
-    quadros(20); tecla(SDLK_RIGHT); quadros(40);
+    quadros(20); tecla(SDLK_RETURN); quadros(40);
     if (dono >= 0) {
       if (!irLinha(dono)) return 0;
       tecla(SDLK_RETURN); quadros(40);
@@ -121,11 +203,22 @@ static void ordem(char *l) {
   } else if (!strcmp(cmd, "val")) {
     a = strtok(NULL, " "); { int op = opChave(a); a = strtok(NULL, " "); if (op < 0) { printf("ERRO val\n"); erros++; } else { valor[op] = atoi(a); telaMontada = 0; montarTela(); } }
   } else if (!strcmp(cmd, "material")) { valor[AJ_VIDRO] = atoi(strtok(NULL, " ")) ? 1 : 0; ajustes_teste_vidro_env(); }
+  else if (!strcmp(cmd, "avancado")) { valor[AJ_AVANCADAS] = atoi(strtok(NULL, " ")) ? 0 : 1; telaMontada = 0; montarTela(); }
+  else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }
   else if (!strcmp(cmd, "lista")) {   // inventario: item, opcao, chave, rotulo
     for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC) printf("OP %d %d %s | %s | vis %d\n", i, TELA[i].op, CHAVE[TELA[i].op] ? CHAVE[TELA[i].op] : "-", rotuloOpcao(TELA[i].op), visivel(i));
       else printf("IT %d t%d %s vis %d\n", i, TELA[i].tipo, TELA[i].titulo ? TELA[i].titulo : "", visivel(i));
+  }
+  else if (!strcmp(cmd, "prancha")) {   // prancha 2.1 NNN: vai ate a opcao em foco nela
+    int n = atoi(strtok(NULL, " ")), op = n > 0 && n < PG_N_PAGINAS ? PG_PAGINA[n].op : -1;
+    char nome[16];
+    if (triIlha != TRI_SECOES) { int g = 9; while (triIlha != TRI_SECOES && g--) { tecla(SDLK_ESCAPE); quadros(12); } }
+    prepara(n);
+    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) break;
+    if (op < 0 || i == AJ_N_TELA || !irItem(i)) { printf("ERRO prancha %d (op %d) %s vis %d disp %d av %d ina %d\n", n, op, op >= 0 && CHAVE[op] ? CHAVE[op] : "-", i < AJ_N_TELA && visivel(i), op >= 0 && ajOpcaoDisponivel(op), op >= 0 && uxAvancada(op), op >= 0 && inativa(op)); erros++; }
+    else { quadros(45); snprintf(nome, sizeof nome, "%03d", n); png(nome); }
   }
 #ifdef F08_EXTRA
   else if (f08Extra(cmd)) ;
@@ -152,7 +245,7 @@ int main(int argc, char **argv) {
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(64);
   gfx_icones_dir("deploy/app/art"); ajustes_recursos("deploy/app/art"); badges_carregar("deploy/app/art");
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
-  ajustes_iniciar(); assert(gravar());
+  ajustes_iniciar(); idiomaEfetivo = IDIOMA_PT; assert(gravar());
   layout_modo_definir(0); layout_tela_definir(1920, 1080);
   ponteiro_iniciar(); (void)agoraTeste;
   novo();
