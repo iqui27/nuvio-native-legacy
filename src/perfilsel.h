@@ -45,6 +45,7 @@ int  perfilsel_pediu_repetir(void);
 void perfilsel_preparar(int ligado, Uint32 agora);
 int  perfilsel_preparando(void);
 float perfilsel_transicao_home(void);
+float perfilsel_opacidade_home(void);
 int   perfilsel_em_transicao_home(void);
 
 #ifdef NV_PERFILSEL_TEST

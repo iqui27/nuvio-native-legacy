@@ -1300,6 +1300,10 @@ int sessao_logada(void) { return gLogado; }
 SyncEstado sync_estado(void) { return gSyncSt; }
 void perfisedit_abrir(int add) { (void)add; }
 int perfisedit_aberto(void) { return 0; }
+void perfisedit_fechar(void) {}
+void psestilos_iniciar(void) {}
+void p8_veu_desenhar(const P8 *c, int r, float a) { (void)c; (void)r; (void)a; }
+const ContaPerfil *perfis_item_ativo(void) { for (int i = 0; i < gTotal; i++) if (gPs[i].indice == gAtivo) return &gPs[i]; return NULL; }
 void perfisedit_atualizar(float dt, Uint32 ag) { (void)dt; (void)ag; }
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= gTotal) return PERFIL_ACAO_NADA;
@@ -1403,7 +1407,10 @@ int main(void) {
   memset(&p8Cena, 0, sizeof p8Cena);
   foco = 3;
   p8Cena.slot = 3;
+  gAtivo = 1;
   perfilsel_atualizar(0.016f, 21000u);
+  CHECK(p8Cena.entering && !concluido);
+  for (Uint32 t = 21016u; !concluido && t < 26000u; t += 16u) perfilsel_atualizar(0.016f, t);
   CHECK(concluido == 1);
   CHECK(gArranqueManter == 1);
   CHECK(p8EntradaIdentidade != 0 && p8IdentidadeVista == p8EntradaIdentidade);

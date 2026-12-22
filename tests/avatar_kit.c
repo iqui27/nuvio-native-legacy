@@ -182,15 +182,38 @@ static void testarExemplosERoundTrip(const char *dirArte, const char *dirTmp, co
   printf("ok  8 exemplos OPa2d: direto==cacheado e round-trip PNG zlib bit-exato (0 diffs)\n");
 }
 
+static void testarVariantes(const char *dirArte) {
+  NvLook v = { 0, 2, 0, 3, 0, 1 };
+  int *campos[] = { &v.skin, &v.hair, &v.accent, &v.cut };
+  const int n[] = { AVATAR_KIT_SKIN_N, AVATAR_KIT_HAIR_N, AVATAR_KIT_ACCENT_N, AVATAR_KIT_CUT_N };
+  for (int i = 0; i < 4; i++) {
+    SDL_Surface *anterior = NULL;
+    for (int j = 0; j < n[i]; j++) {
+      *campos[i] = j;
+      SDL_Surface *direto = avatar_kit_compor(dirArte, v);
+      SDL_Surface *cache = avatar_kit_compor_cache(dirArte, v);
+      EXIGIR(direto && cache && contarPixelsDiferentes(direto, cache) == 0,
+             "variante %d/%d divergiu com cache", i, j);
+      if (anterior && direto)
+        EXIGIR(contarPixelsDiferentes(anterior, direto) > 0, "variante repetida %d/%d", i, j);
+      SDL_FreeSurface(anterior);
+      SDL_FreeSurface(cache);
+      anterior = direto;
+    }
+    SDL_FreeSurface(anterior);
+  }
+  avatar_kit_liberar_cache();
+}
+
 static void testarInvalidos(const char *dirArte, const char *dirTmp) {
   static const NvLook invalidos[] = {
     { -1, 0, 0, 0, 0, 0 },
-    {  5, 0, 0, 0, 0, 0 },
-    {  0, 4, 0, 0, 0, 0 },
+    {  AVATAR_KIT_SKIN_N, 0, 0, 0, 0, 0 },
+    {  0, AVATAR_KIT_CUT_N, 0, 0, 0, 0 },
     {  0, -1, 0, 0, 0, 0 },
-    {  0, 0, 5, 0, 0, 0 },
+    {  0, 0, AVATAR_KIT_HAIR_N, 0, 0, 0 },
     {  0, 0, 0, 4, 0, 0 },
-    {  0, 0, 0, 0, 5, 0 },
+    {  0, 0, 0, 0, AVATAR_KIT_ACCENT_N, 0 },
     {  0, 0, 0, 0, 0, 3 },
   };
   for (size_t i = 0; i < sizeof invalidos / sizeof invalidos[0]; i++) {
@@ -235,6 +258,7 @@ int main(int argc, char **argv) {
 
   testar54Camadas(dirArte);
   testarExemplosERoundTrip(dirArte, dirTmp, dirRef);
+  testarVariantes(dirArte);
   testarInvalidos(dirArte, dirTmp);
 
   IMG_Quit();

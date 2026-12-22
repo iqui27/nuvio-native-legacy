@@ -5,6 +5,7 @@
 #endif
 
 #include "avatar_kit.h"
+#include "nv_tokens.h"
 #include "sdlcompat.h"
 #include <SDL2/SDL_image.h>
 #include <zlib.h>
@@ -28,6 +29,39 @@
 #endif
 
 #define AV_NCAMADAS 9
+
+enum { AV_CORES_PNG = 5, AV_TOUCA = 3, AV_SEM_CABELO = 4 };
+
+unsigned avatar_kit_cor_pele(int id) {
+  static const unsigned pele[AV_CORES_PNG] = {
+    NV_C_AV_SKIN_0, NV_C_AV_SKIN_1, NV_C_AV_SKIN_2, NV_C_AV_SKIN_3, NV_C_AV_SKIN_4
+  };
+  if ((unsigned)id >= AVATAR_KIT_SKIN_N) return pele[0];
+  if (id < AV_CORES_PNG) return pele[id];
+  int i = id - AV_CORES_PNG;
+  unsigned cor = 255u;
+  for (int shift = 8; shift <= 24; shift += 8) {
+    unsigned a = (pele[i] >> shift) & 255u, b = (pele[i + 1] >> shift) & 255u;
+    cor |= ((a + b + 1u) / 2u) << shift;
+  }
+  return cor;
+}
+
+unsigned avatar_kit_cor_cabelo(int id) {
+  static const unsigned cabelo[AVATAR_KIT_HAIR_N] = {
+    NV_C_AV_HAIR_0, NV_C_AV_HAIR_1, NV_C_AV_HAIR_2, NV_C_AV_HAIR_3, NV_C_AV_HAIR_4,
+    NV_C_AV_ACCENT_3, NV_C_AC_OCEANO, NV_C_AC_ROSA, NV_C_AC_AMBAR
+  };
+  return cabelo[(unsigned)id < AVATAR_KIT_HAIR_N ? id : 0];
+}
+
+unsigned avatar_kit_cor_acento(int id) {
+  static const unsigned acento[AVATAR_KIT_ACCENT_N] = {
+    NV_C_AV_ACCENT_0, NV_C_AV_ACCENT_1, NV_C_AV_ACCENT_2, NV_C_AV_ACCENT_3, NV_C_AV_ACCENT_4,
+    NV_C_AC_JADE, NV_C_AC_DOURADO, NV_C_AC_ROSA, NV_C_AC_AZUL_ARTICO
+  };
+  return acento[(unsigned)id < AVATAR_KIT_ACCENT_N ? id : 0];
+}
 
 static const char *const AV_PARTES[AV_NCAMADAS] = {
   "back", "band", "skin", "hair", "brows", "face", "nose", "glasses", "phones"
@@ -85,7 +119,9 @@ static void resolverIds(NvLook v, int ids[AV_NCAMADAS]) {
   ids[0] = v.cut == 2 ? v.hair : -1;
   ids[1] = (v.gear & 1) ? v.accent : -1;
   ids[2] = v.skin;
-  ids[3] = v.cut * 5 + (v.cut == 3 ? v.accent : v.hair);
+  // A chave do cache inclui a variante, mesmo quando o PNG base e o mesmo.
+  ids[3] = v.cut == AV_SEM_CABELO ? -1 :
+           v.cut * AVATAR_KIT_HAIR_N + (v.cut == AV_TOUCA ? v.accent : v.hair);
   ids[4] = v.hair;
   ids[5] = v.face;
   ids[6] = v.skin;
@@ -129,6 +165,60 @@ static SDL_Surface *carregarCamada(const char *dir, const char *parte, int id) {
   return conv;
 }
 
+// Preserva o alfa, o preto e o branco dos reflexos. Calcula a curva de cada
+// canal so na troca da camada. Os arquivos e os oito presets v1 ficam intactos.
+static void colorir(SDL_Surface *s, unsigned origem, unsigned destino) {
+  Uint8 curva[3][256];
+  for (int c = 0; c < 3; c++) {
+    int shift = 24 - 8 * c;
+    int de = (origem >> shift) & 255u, para = (destino >> shift) & 255u;
+    for (int x = 0; x < 256; x++) {
+      int v = x < de ? (x * para + de / 2) / de :
+              x == de ? para :
+              para + ((x - de) * (255 - para) + (255 - de) / 2) / (255 - de);
+      curva[c][x] = (Uint8)v;
+    }
+  }
+  for (int y = 0; y < s->h; y++) {
+    Uint8 *p = (Uint8 *)s->pixels + (size_t)y * (size_t)s->pitch;
+    for (int x = 0; x < s->w; x++, p += 4) {
+      if (p[3]) for (int c = 0; c < 3; c++) p[c] = curva[c][p[c]];
+    }
+  }
+}
+
+static SDL_Surface *camadaDoKit(const char *dir, int parte, int id) {
+  int corte = parte == 3 ? id / AVATAR_KIT_HAIR_N : 0;
+  int cor = parte == 3 ? id % AVATAR_KIT_HAIR_N : id;
+  if (cor < AV_CORES_PNG)
+    return carregarCamada(dir, AV_PARTES[parte], corte * AV_CORES_PNG + cor);
+
+  if (parte == 2 || parte == 6) {
+    // Pele e nariz: intercalar tons vizinhos com a mesma iluminacao.
+    int i = cor - AV_CORES_PNG;
+    SDL_Surface *a = carregarCamada(dir, AV_PARTES[parte], i);
+    if (!a) return NULL;
+    SDL_Surface *b = carregarCamada(dir, AV_PARTES[parte], i + 1);
+    if (!b) { SDL_FreeSurface(a); return NULL; }
+    for (int y = 0; y < a->h; y++) {
+      Uint8 *p = (Uint8 *)a->pixels + (size_t)y * (size_t)a->pitch;
+      const Uint8 *q = (const Uint8 *)b->pixels + (size_t)y * (size_t)b->pitch;
+      for (int x = 0; x < a->w * 4; x++) p[x] = (Uint8)((p[x] + q[x] + 1) / 2);
+    }
+    SDL_FreeSurface(b);
+    return a;
+  }
+
+  int acento = parte == 1 || parte == 8 || corte == AV_TOUCA;
+  int base = acento ? 0 : 4;
+  SDL_Surface *s = carregarCamada(dir, AV_PARTES[parte], corte * AV_CORES_PNG + base);
+  if (s) {
+    if (acento) colorir(s, avatar_kit_cor_acento(base), avatar_kit_cor_acento(cor));
+    else colorir(s, avatar_kit_cor_cabelo(base), avatar_kit_cor_cabelo(cor));
+  }
+  return s;
+}
+
 static SDL_Surface *criarTelaLimpa(void) {
   SDL_Surface *out = nv_superficie(0, AVATAR_KIT_LADO, AVATAR_KIT_LADO, 32, AV_FMT_RGBA32);
   if (!out) return NULL;
@@ -148,7 +238,7 @@ SDL_Surface *avatar_kit_compor(const char *dirArte, NvLook v) {
   if (!out) return NULL;
   for (int i = 0; i < AV_NCAMADAS; i++) {
     if (ids[i] < 0) continue;
-    SDL_Surface *camada = carregarCamada(dir, AV_PARTES[i], ids[i]);
+    SDL_Surface *camada = camadaDoKit(dir, i, ids[i]);
     if (!camada) {
       SDL_FreeSurface(out);
       return NULL;
@@ -185,7 +275,7 @@ SDL_Surface *avatar_kit_compor_cache(const char *dirArte, NvLook v) {
   for (int i = 0; i < AV_NCAMADAS; i++) {
     if (ids[i] < 0) continue;
     if (!cacheCamadas[i].surf || cacheCamadas[i].id != ids[i]) {
-      SDL_Surface *nova = carregarCamada(dir, AV_PARTES[i], ids[i]);
+      SDL_Surface *nova = camadaDoKit(dir, i, ids[i]);
       if (!nova) {
         SDL_FreeSurface(out);
         return NULL;

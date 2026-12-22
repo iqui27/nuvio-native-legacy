@@ -914,8 +914,7 @@ int main(int argc, char **argv) {
 
   if (fMotion) fclose(fMotion);
   login_soltar();
-  fluxo00_shot_fechar(shot);
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   if (falhas) {
     fprintf(stderr, "fluxo00_5a7_shot: %d FALHA(s)\n", falhas);
     return 1;

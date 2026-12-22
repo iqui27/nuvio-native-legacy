@@ -105,7 +105,7 @@ P8Action p8_key(P8 *s, P8Input in, P8Key key, bool repeat) {
     return P8_NONE;
 }
 
-void p8_tick(P8 *s, P8Input in, float seconds) {
+static void tick(P8 *s, P8Input in, float seconds, bool fila, float centro, bool adicionar) {
     static const unsigned pal_tok[5] = {
         NV_C_P8_VEIL_PAL_0,
         NV_C_P8_VEIL_PAL_1,
@@ -133,9 +133,12 @@ void p8_tick(P8 *s, P8Input in, float seconds) {
         s->initialized = true;
         s->automatic = in.automatic;
     }
+    // A fila com o + ja passou por T1. A marca fica no canto durante T7.
+    if (fila) s->time = fmaxf(s->time, 3.3f);
     s->time = in.reduced ? 5.0f : fminf(s->time + dt, 3600.0f);
     index = s->manage ? P8_MANAGE : s->slot;
-    if (s->entering) s->landing = in.reduced ? 1.0f : fminf(1.0f, s->landing + dt);
+    if (s->entering && !s->waitingHome)
+        s->landing = in.reduced ? 1.0f : fminf(1.0f, s->landing + dt);
     if (index != s->target) {
         s->target = index;
         s->elapsed = 0.0f;
@@ -148,7 +151,8 @@ void p8_tick(P8 *s, P8Input in, float seconds) {
         float f = (i == P8_MANAGE) ? km : k;
         s->weight[i] = s->from[i] + ((float)(i == index) - s->from[i]) * f;
     }
-    p = in.automatic ? 4 : tone[index];
+    // A luz de chegada é a mesma ao confirmar o perfil ou lembrar o último.
+    p = (in.automatic || s->entering) ? 4 : (adicionar && !s->manage ? 2 : tone[index]);
     mix = in.reduced ? 1.0f : (s->time < 1.24f ? 0.0f : 1.0f - expf(-dt * 2.65f));
     tint = in.reduced ? 0.0f : 0.12f * (1.0f - cosf(fmaxf(0.0f, s->time - 1.0f) * 0.48f));
     for (i = 0; i < 3; i++) {
@@ -160,10 +164,11 @@ void p8_tick(P8 *s, P8Input in, float seconds) {
     x_alvo = in.automatic
         ? 0.55f
         : (s->manage ? 0.85625f : (202.0f + 216.0f * (float)s->slot) / 1920.0f);
+    if (fila && !s->manage && !in.automatic) x_alvo = centro;
     s->x += (x_alvo - s->x) * mix;
     if (!in.reduced)
         s->phase += dt * (0.22f + 0.77f * expf(-2.0f * fmaxf(0.0f, s->time - 1.3f)));
-    if (s->entering || in.automatic || in.blocked || s->manage ||
+    if (adicionar || s->entering || in.automatic || in.blocked || s->manage ||
         !(in.allowed & in.ready & (1u << s->slot))) {
         hide(s);
         return;
@@ -173,7 +178,16 @@ void p8_tick(P8 *s, P8Input in, float seconds) {
         s->preview = s->slot;
     }
     s->age = fminf(1.0f, s->age + dt);
-    s->cinema = p8_intro(s, 10) * (in.reduced ? 1.0f : smooth(s->age / 0.4f));
+    if (fila) s->cinema = smooth(s->age / (in.reduced ? 0.12f : 0.22f));
+    else s->cinema = p8_intro(s, 10) * (in.reduced ? 1.0f : smooth(s->age / 0.4f));
+}
+
+void p8_tick(P8 *s, P8Input in, float seconds) {
+    tick(s, in, seconds, false, 0.0f, false);
+}
+
+void p8_tick_fila(P8 *s, P8Input in, float seconds, float centro, bool adicionar) {
+    tick(s, in, seconds, true, unit(centro), adicionar);
 }
 
 P8Rect p8_avatar(const P8 *s, int i) {
@@ -213,7 +227,7 @@ void p8_enter(P8 *s) {
 
 float p8_home(const P8 *s) {
     if (!s) return 0.0f;
-    if (s->automatic) return smooth((s->time - 1.65f) / 0.94f);
+    if (s->automatic) return smooth((s->time - P8_HOME_AUTO_S) / 0.94f);
     if (s->entering) return smooth(s->landing / 0.94f);
     return 0.0f;
 }

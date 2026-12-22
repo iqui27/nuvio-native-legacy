@@ -29,6 +29,26 @@ static inline void perfis_ui_texto(TxtLinha texto, GfxRect r, float a) {
   txt_desenhar_alpha(texto, r.x + (r.w - texto.w) * 0.5f, r.y + (r.h - texto.h) * 0.5f, a);
 }
 
+// PIN e Gerenciar compartilham o mesmo escurecimento. O cache do vidro
+// captura o seletor antes do modal e reaproveita a textura entre quadros.
+// No solido ou sob pressao, preserva o contraste sem fazer a captura.
+static inline void perfis_ui_veu_fluxo00(float a) {
+  if (a <= 0.002f) return;
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  GLuint fundo = gfx_modal_blur_obter();
+  if (fundo) {
+    // GFX_SNAP compoe o dim da prancha e a imagem em uma unica passada.
+    gfx_rect(tela, fundo, GFX_SNAP, 0.60f, 1, 1, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  } else {
+    perfis_ui_cor(tela, 0, NV_C_BG_NEUTRAL, 0.60f * a);
+  }
+}
+
+static inline void perfis_ui_modal_fluxo00(GfxRect r, float a) {
+  perfis_ui_cor(r, NV_R_ISLAND, ajustes_vidro() ? NV_C_FLOW00_PIN_MODAL : NV_C_GLASS_SOLID, a);
+  gfx_anel(r, NV_R_ISLAND / r.h, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_GLASS_DIVIDER) * a);
+}
+
 static inline void perfis_ui_painel(GfxRect r, float a) {
   int vidro = ajustes_vidro() && !gfx_efeitos_minimos();
   if (vidro) {
@@ -55,6 +75,10 @@ static inline void perfis_ui_brilho(GfxRect r, float raio, float blur, float dy,
 
 static inline void perfis_ui_icone(GfxRect r, const char *nome, unsigned cor, float a) {
   gfx_icone(r, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+
+static inline float perfis_ui_largura_pin(void) {
+  return 14.0f + NV_SP_ICON_LABEL + txt_largura(PERFIS_TXT(MIN), "PIN") + 2 * NV_SP_FLOW00_CAPTION;
 }
 
 static inline void perfis_ui_selo_pin(float x, float y, int emLinha, float a) {

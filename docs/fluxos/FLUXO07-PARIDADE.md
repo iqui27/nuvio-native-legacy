@@ -11,6 +11,8 @@ O [mapa de capturas](../../tests/fluxo07_visual.tsv) relaciona cada quadro a uma
 
 Nove cenas de A usam o mesmo desenho nos dois materiais. A-01, A-10 e A-11 têm desenhos específicos para Sólido. As imagens de fronteira, os roteiros e os contratos escritos ficam fora dessa soma. As 142 comparações dos lotes 1, 2 e 4 têm inventário próprio.
 
+As 11 poses de T11 (linha do lote 5) valem para o fundo Filmes, o único que ainda abre a grade G-08. As pranchas originais partem da fila de 184 px com o botão no centro. O ponto de partida vigente é a fila de 224 px do Fluxo 00, com Gerenciar à direita. O destino não mudou.
+
 ## Controle e privacidade
 
 - **Travas**. S-01 a S-05 e S-32/33 separam as pessoas desta TV dos amigos de outra casa. A pergunta conserva a origem e um único foco. O PIN e o prazo efetivo dependem da autorização do serviço. Uma licença ainda ausente mantém a espera.
@@ -31,7 +33,7 @@ Os contratos vigentes são `U6bQz` (T-01), `UjBNO` (T-02), `bzr8l` (T-03), `JQG5
 | T5 e T6 · Aviso e PIN | O aviso pós-créditos não rouba o controle. O erro do PIN limpa os pontos e oscila por 400 ms. O modo reduzido dispensa a oscilação. |
 | T7 e T8 · Busca e celular | A troca do conteúdo e do foco ocorre no ponto de menor opacidade. A ação de confirmar sempre confere a validade do pedido atual, mesmo durante a animação. |
 | T9 e T10 · Hub e Diário | Na primeira carga sem dados, o esqueleto aguarda 200 ms. Uma atualização com dados preserva o conteúdo. No mural, a direção move o foco no mesmo quadro. O editorial acompanha a seleção e a troca de página. |
-| T11 · Gerenciar | A fileira percorre 138 px em 320 ms. A seleção acompanha a identidade do perfil, inclusive na volta. |
+| T11 · Gerenciar | Vale na TV com o fundo Filmes e até sete perfis. Nos outros fundos, Gerenciar abre o modal do Fluxo 00 sobre a fila e T11 não ocorre. Com a conta em 8/8 e o fundo Filmes, a grade abre sem T11. A fila de 224 px (centro em y456) vira a grade de 184 px (y468) em 320 ms. Com quatro perfis e Adicionar, Ana vai de x300 a x546. O nome passa de 30 para 22 px, e o selo de PIN, o selo infantil e a foto acompanham a mesma curva, sem salto no primeiro nem no último quadro. O modo reduzido troca a geometria de uma vez, no ponto de opacidade zero. A seleção acompanha a identidade do perfil, inclusive na volta. |
 | T-04 · Trava | Entrada pelo Diário ou por J-05. A camada de espera, a confirmação e o PIN separam as ações da origem. Os PNGs `YziKg` e `NqvXE` preservam a transparência da camada. |
 
 ### Decisões de comparação

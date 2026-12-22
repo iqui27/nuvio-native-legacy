@@ -261,6 +261,7 @@ static void okLongoHome(void) {
 }
 
 static int heroLigado = 1;
+static int provaFluxo00;
 static void ajusta(int layout, int socialOn, int amigosEstilo, int reduzido, int traktFonte) {
   char cam[700];
   snprintf(cam, sizeof cam, "%s/salvar-perguntado.txt", dirDados);
@@ -280,6 +281,10 @@ static void ajusta(int layout, int socialOn, int amigosEstilo, int reduzido, int
           "performanceAutoVersaoLocal 1\nvidroOpacVersaoLocal 1\n",
           IDIOMA_EN, layout, socialOn ? 0 : 1, amigosEstilo, heroLigado ? 0 : 1,
           reduzido ? 1 : 0, traktFonte ? 0 : 2, relogio ? 0 : 1);
+  // As três pranchas usam a arte do catálogo em tela cheia. No Automático,
+  // o still do episódio vem da rede e pode substituir o fundo durante o teste.
+  if (provaFluxo00)
+    fprintf(a, "heroFundoLocal %d\nheroDifferentFromCard 1\nmodernHeroFullScreenBackdropEnabled 0\n", ARTEHERO_CATALOGO);
   fclose(a);
   ajustes_dir(dirDados);
   ajustes_definir_vidro(0);
@@ -647,6 +652,8 @@ static int rodarCena(const char *saidaApp, const Cena *cn) {
   char png[900];
   heroLigado = strstr(cn->arquivo, "sem-hero") ? 0 : 1;
   ajusta(cn->layout, 0, 0, 0, 0);
+  if (provaFluxo00)
+    assert(ajustes_hero_cheio() && ajustes_hero_fonte() == ARTEHERO_CATALOGO && !ajustes_hero_arte_diferente());
   if (cn->limite) fil_definir_limite(cn->limite);
   if (cn->colecoes) colecoes(cn->colecoes);
   else col_definir_json("{\"collections\":[]}");
@@ -697,6 +704,10 @@ static int rodarCena(const char *saidaApp, const Cena *cn) {
     }
     snprintf(png, sizeof png, "%s/%s", saidaApp, cn->arquivo);
     quadros(1, png);
+  }
+  if (provaFluxo00) {
+    float alvo = !strcmp(cn->focoChave, "@hero") ? -NV_HOME_HERO_EMPURRA : NV_SHELF_TOP - 712.0f;
+    assert(fabsf(home_scroll_y_dbg() - alvo) < 1.0f);
   }
   printf("[f01] %s %s foco=%s/%s scrollY=%.0f\n", cn->spec, cn->arquivo,
          home_fileira_focada(), home_rastro_foco(), home_scroll_y_dbg());
@@ -1070,7 +1081,7 @@ static int rodarLote4(const char *saidaApp) {
     quadros(80, NULL);
     snprintf(png, sizeof png, "%s/%s", saidaApp, TESTES[i].arq);
     quadros(1, png);
-    printf("[f01] %s %s foco=%s/%s\n", TESTES[i].spec, TESTES[i].arq,
+    printf("[f01] %s %s foco=%s/%s scrollY=%.0f\n", TESTES[i].spec, TESTES[i].arq,
            home_fileira_focada(), home_rastro_foco(), home_scroll_y_dbg());
   }
   heroLigado = 1;
@@ -1174,9 +1185,11 @@ static int rodarF00L8(const char *saidaApp) {
         { "toprated", "Top Rated", FIL_TIPO_CARTAZ, 1, R_CAT, TOPR, 20, 0 } },
       0, "continue_watching", 1, 0, 0 },
   };
+  provaFluxo00 = 1;
   for (int i = 0; i < 3; i++) {
     if (!rodarCena(saidaApp, &cenas[i])) return 0;
   }
+  provaFluxo00 = 0;
 
   // Prova funcional: NUVIO_UI_PREVIEW=1 preserva/projeta CW local em home_abrir_sessao()
   setenv("NUVIO_UI_PREVIEW", "1", 1);

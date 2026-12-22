@@ -13,8 +13,13 @@ int perfis_identidade_atual(uint64_t g) { return g == 1; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
-static int editorOpened, editorAdd;
-void perfisedit_abrir(int add) { editorOpened++; editorAdd = add; }
+int ajustes_ps_fundo(void) { return PS_FUNDO_LISTRAS; }
+static int editorOpened, editorAdd, editorTV;
+void perfisedit_abrir(int opcoes) {
+  editorOpened++;
+  editorAdd = opcoes & PERFISEDIT_ADICIONAR;
+  editorTV = opcoes & PERFISEDIT_FLUXO00;
+}
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= total) return PERFIL_ACAO_NADA;
   if (ps[i].temPin) return PERFIL_ACAO_PIN;
@@ -122,6 +127,8 @@ int main(void) {
   pinDe = -1; total = CONTA_PERFIL_MAX;
   assert(nFila() == CONTA_PERFIL_MAX && !podeAdicionar());
   botaoAtivar(0, 0); assert(editorOpened == 2);
-  botaoAtivar(1, 0); assert(editorOpened == 3 && !editorAdd);
+  botaoAtivar(1, 0); assert(editorOpened == 3 && !editorAdd && !editorTV);
+  p8Ativo = 1;
+  botaoAtivar(1, 0); assert(editorOpened == 4 && !editorAdd && editorTV);
   puts("profiles 2.1: add tile, manage footer, capacity and input guards pass");
 }

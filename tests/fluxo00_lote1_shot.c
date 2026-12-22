@@ -313,7 +313,13 @@ int main(int argc, char **argv) {
   fallbackCartao();
   login_teste_estado(NULL);
   printf("fluxo00_lote1_shot: %s\n", falhas ? "FALHOU" : "ok");
+  login_soltar();
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);
+  IMG_Quit();
+  SDL_Quit();
   return falhas ? 1 : 0;
 }

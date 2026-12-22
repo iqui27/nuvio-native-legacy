@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "psestilos.h"
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
@@ -7092,15 +7093,8 @@ void ajustes_dir(const char *dir) {
   // todo mundo, uma vez. O dono decidiu: quem tinha Listras ou Arte do perfil
   // de antes nunca veria a tela nova. Quem trocar depois, fica. Em GPU fraca
   // perfilsel.c ainda desenha Luz no lugar.
-  { char *m = dados_ler("perfilfundo-20.txt");
-    if (m) free(m);
-    else {
-      if (valor[AJ_PS_FUNDO] != 0)
-        printf("[ajustes] fundo da escolha de perfil -> Filmes (migracao unica da 2.0)\n");
-      valor[AJ_PS_FUNDO] = 0;
-      dados_gravar("perfilfundo-20.txt", "1\n");
-      gravar();
-    } }
+  // 2.1: aposentada a migracao acima. Conservar a escolha explicita inclusive
+  // na primeira leitura do arquivo depois de instalar ou restaurar o app.
   // MIGRACAO UNICA (2.0): a aparencia de quem ja tinha o app vira a de fabrica
   // da 2.0 — Da arte (era Imersiva ate o dono trocar, 05/10), Cor da logo ligada, fundo Frost e interface de vidro
   // desligada. Decisao do dono (05/10/2026): "para novos e antigos usuarios".

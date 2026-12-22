@@ -209,7 +209,9 @@ typedef enum {
   //   uPar.y  = 1 dissolve a base em alfa (o fundo atras aparece);
   //             0 deixa a arte inteira
   //   uCor.r  = inicio do veu inferior em 0..1; 0 usa o padrao 0,38
-  //   uCor.a  = alfa da arte; uCor.g/b nao sao usados
+  //   uCor.a  = alfa da arte; uCor.g/b nao sao usados nos dois casos acima
+  //   uPar.y < 0 (Cinema do Fluxo00) dissolve o topo ate a fracao -uPar.y.
+  //   Nesse caso uCor.rgb traz as opacidades dos veus esquerdo, direito e inferior.
   //   uFoco   = forca do veu de leitura, 0 a 1 (0 = arte pura, sobre o trailer)
   //   uRaio   = canto, como no GFX_CARD (fracao da altura)
   //   uTexAsp = w/h da textura (gfx_tex_aspect_atual)

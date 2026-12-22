@@ -56,14 +56,17 @@ static float veu_hash01(unsigned n) {
     return (float)(n & 65535u) / 65536.0f;
 }
 
+// O gradiente do protótipo interpola a intensidade a 0%, 48% e 100% do raio.
+static float veu_luz(float d2) {
+    float d = sqrtf(d2);
+    return d < 0.48f ? 1.0f - 1.125f * d : (1.0f - d) * (0.46f / 0.52f);
+}
+
 static void veu_rasterizar(float t, float p, float focusX, const float ink[3], int comParticulas) {
     static const float ribK[3] = { -1.0f, 1.0f, 0.0f };
-    static const float ribSpan[3] = { 0.34f, 0.32f, 0.26f };
-    static const float ribInvSpan[3] = { 1.0f / 0.34f, 1.0f / 0.32f, 1.0f / 0.26f };
-    static const float ribForca[3] = { 0.15f, 0.17f, 0.21f };
-    const float invEdge = 1.0f / 0.018f;
-    const float invCristaDn = 1.0f / 0.022f;
-    const float invCristaUp = 1.0f / 0.016f;
+    // O leque muda de direção à medida que cruza a tela. Calcular a
+    // inclinação por coluna evita trigonometria no laço de pixels.
+    float ribInvSpan[3][P8_VEU_W];
     float base[3], pearl[3], sky[3], burst[3], dust[3];
     float b0Col[3], b1Col[3], b2Col[3], crCol[3];
     float ribCor[3][3];
@@ -71,9 +74,10 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
     float b0Amp, b1Amp, b2Amp, crestAmp;
     float crestX, crestY;
     float dx0[P8_VEU_W], dx1[P8_VEU_W], dx2[P8_VEU_W], dx3[P8_VEU_W];
+    float mascaraX[P8_VEU_W];
     float ribCentro[3][P8_VEU_W];
     float ribAmp[3][P8_VEU_W];
-    float cristaAmp[P8_VEU_W];
+    float cristaAmp[3][P8_VEU_W];
     int c, ix, iy, r;
 
     settle = veu_smooth((t - 1.25f) / 1.38f);
@@ -96,9 +100,8 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
         b1Col[c] = sky[c] * b1Amp;
         b2Col[c] = burst[c] * b2Amp;
         crCol[c] = pearl[c] * crestAmp;
-        ribCor[0][c] = 0.65f * ink[c] + 0.35f * sky[c];
-        ribCor[1][c] = 0.72f * ink[c] + 0.28f * pearl[c];
-        ribCor[2][c] = 0.45f * ink[c] + 0.55f * pearl[c];
+        ribCor[0][c] = ribCor[1][c] = ink[c];
+        ribCor[2][c] = pearl[c];
     }
 
     for (ix = 0; ix < P8_VEU_W; ix++) {
@@ -106,9 +109,10 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
         float d0 = (x - focusX) * (1.0f / 0.76f);
         float d1 = (x - 0.85f) * (1.0f / 0.48f);
         float d2 = (x - 0.50f) * (1.0f / 0.22f);
-        float d3 = (x - crestX) * (1.0f / 0.24f);
+        float d3 = (x - crestX) * (1.0f / 0.27f);
         float cx = x - 0.5f;
         float contrast = 1.0f - settle * 0.68f * expf(-(cx * cx) * (1.0f / 0.061f));
+        mascaraX[ix] = 2.0f * cx * cx;
         dx0[ix] = d0 * d0;
         dx1[ix] = d1 * d1;
         dx2[ix] = d2 * d2;
@@ -117,17 +121,22 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             float k = ribK[r];
             float light = 0.55f + 0.45f * cosf(8.0f * x - 1.2f * p + k);
             ribCentro[r][ix] = veu_faixa_centro(x, settle, p, k);
-            ribAmp[r][ix] = ribForca[r] * opening * light * contrast;
-            if (r == 2) cristaAmp[ix] = 0.10f * opening * light * contrast;
+            float span = 0.036f + 0.12f * sinf(4.8f * x + p * 0.78f + k * 1.4f)
+                         + 0.032f * cosf(7.0f * x - p + 0.55f);
+            float op = opening * (0.33f + 0.64f * light) * contrast;
+            ribInvSpan[r][ix] = copysignf(1.0f / fmaxf(fabsf(span), 0.001f), span);
+            ribAmp[r][ix] = (r == 2 ? 0.33f : 0.42f) * op * veu_smooth(fabsf(span) / 0.006f);
+            cristaAmp[r][ix] = (r == 2 ? 0.12f : 0.07f) * op;
         }
     }
 
     for (iy = 0; iy < P8_VEU_H; iy++) {
         float y = ((float)iy + 0.5f) * (1.0f / (float)P8_VEU_H);
+        float mascaraY = (y - 0.42f) * (y - 0.42f) * (0.5f / (0.58f * 0.58f));
         float dy0 = (y - 0.47f) * (1.0f / 0.71f);
         float dy1 = (y - 0.32f) * (1.0f / 0.44f);
         float dy2 = (y - 0.50f) * (1.0f / 0.33f);
-        float dy3 = (y - crestY) * (1.0f / 0.14f);
+        float dy3 = (y - crestY) * (1.0f / 0.085f);
         float dy02 = dy0 * dy0;
         float dy12 = dy1 * dy1;
         float dy22 = dy2 * dy2;
@@ -150,8 +159,7 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             if (hasB0) {
                 d2 = dx0[ix] + dy02;
                 if (d2 < 1.0f) {
-                    float w = 1.0f - d2;
-                    w *= w;
+                    float w = veu_luz(d2);
                     rr += b0Col[0] * w;
                     gg += b0Col[1] * w;
                     bb += b0Col[2] * w;
@@ -160,8 +168,7 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             if (hasB1) {
                 d2 = dx1[ix] + dy12;
                 if (d2 < 1.0f) {
-                    float w = 1.0f - d2;
-                    w *= w;
+                    float w = veu_luz(d2);
                     rr += b1Col[0] * w;
                     gg += b1Col[1] * w;
                     bb += b1Col[2] * w;
@@ -170,8 +177,7 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             if (hasB2) {
                 d2 = dx2[ix] + dy22;
                 if (d2 < 1.0f) {
-                    float w = 1.0f - d2;
-                    w *= w;
+                    float w = veu_luz(d2);
                     rr += b2Col[0] * w;
                     gg += b2Col[1] * w;
                     bb += b2Col[2] * w;
@@ -180,42 +186,24 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
 
             for (r = 0; r < 3; r++) {
                 float dy = y - ribCentro[r][ix];
-                if (dy >= 0.0f) {
-                    if (dy < ribSpan[r]) {
-                        float q = 1.0f - dy * ribInvSpan[r];
-                        float w = q * q * ribAmp[r][ix];
-                        rr += ribCor[r][0] * w;
-                        gg += ribCor[r][1] * w;
-                        bb += ribCor[r][2] * w;
-                    }
-                    if (r == 2 && dy < 0.022f) {
-                        float q = 1.0f - dy * invCristaDn;
-                        float w = q * q * cristaAmp[ix];
-                        rr += pearl[0] * w;
-                        gg += pearl[1] * w;
-                        bb += pearl[2] * w;
-                    }
-                } else if (dy > -0.018f) {
-                    float q = 1.0f + dy * invEdge;
-                    float w = q * q * (3.0f - 2.0f * q) * ribAmp[r][ix];
-                    rr += ribCor[r][0] * w;
-                    gg += ribCor[r][1] * w;
-                    bb += ribCor[r][2] * w;
-                    if (r == 2 && dy > -0.016f) {
-                        float qc = 1.0f + dy * invCristaUp;
-                        float wc = qc * qc * cristaAmp[ix];
-                        rr += pearl[0] * wc;
-                        gg += pearl[1] * wc;
-                        bb += pearl[2] * wc;
-                    }
+                float q = dy * ribInvSpan[r][ix];
+                float d = fabsf(dy) * (float)P8_VEU_H;
+                float w = d < 1.0f ? (1.0f - d) * cristaAmp[r][ix] : 0.0f;
+                if (q >= 0.0f && q < 1.0f) {
+                    float borda = fminf(1.0f, d + 0.5f);
+                    w += (1.0f - q) * (1.0f - q) * borda * ribAmp[r][ix];
+                } else if (q < 0.0f && d < 0.5f) {
+                    w += (0.5f - d) * ribAmp[r][ix];
                 }
+                rr += ribCor[r][0] * w;
+                gg += ribCor[r][1] * w;
+                bb += ribCor[r][2] * w;
             }
 
             if (hasB3) {
                 d2 = dx3[ix] + dy32;
                 if (d2 < 1.0f) {
-                    float w = 1.0f - d2;
-                    w *= w;
+                    float w = veu_luz(d2);
                     rr += crCol[0] * w;
                     gg += crCol[1] * w;
                     bb += crCol[2] * w;
@@ -223,9 +211,15 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             }
 
             dither = (float)(((ix & 1) * 2) ^ ditherRow) * 0.25f + 0.125f;
-            rr += dither;
-            gg += dither;
-            bb += dither;
+            // #veil no Pencil: elipse centrada em (50%, 42%). A intensidade
+            // vai de 60% a 100% e volta a 40% em 5%, 49% e 87% do raio.
+            float raio = sqrtf(mascaraX[ix] + mascaraY);
+            float mascara = raio < 0.49f
+                ? 0.60f + 0.40f * veu_clamp((raio - 0.05f) / 0.44f, 0.0f, 1.0f)
+                : 1.00f - 0.60f * veu_clamp((raio - 0.49f) / 0.38f, 0.0f, 1.0f);
+            rr = base[0] + (rr - base[0]) * mascara + dither;
+            gg = base[1] + (gg - base[1]) * mascara + dither;
+            bb = base[2] + (bb - base[2]) * mascara + dither;
             px[0] = (unsigned char)(rr <= 0.0f ? 0 : (rr >= 255.0f ? 255 : (int)rr));
             px[1] = (unsigned char)(gg <= 0.0f ? 0 : (gg >= 255.0f ? 255 : (int)gg));
             px[2] = (unsigned char)(bb <= 0.0f ? 0 : (bb >= 255.0f ? 255 : (int)bb));
@@ -280,6 +274,15 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
             }
         }
     }
+}
+
+const unsigned char *p8_veu_base(int *w, int *h) {
+    float tinta[3];
+    for (int c = 0; c < 3; c++) tinta[c] = veu_tok_ch(NV_C_P8_VEIL_PAL_3, c);
+    veu_rasterizar(5.0f, 3.72f, 0.85625f, tinta, 0);
+    *w = P8_VEU_W;
+    *h = P8_VEU_H;
+    return veuBuf;
 }
 
 void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
@@ -373,7 +376,13 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
 
     if (precisaPintar) {
         int comParticulas = !redFlag && !efLeves && !efMinimos;
-        veu_rasterizar(t, p, focusX, ink, comParticulas);
+        // No repouso as cristas das quatro pranchas estão em 2,31 / 2,78 /
+        // 3,25 / 3,72 rad. A luz segue o perfil sem reiniciar o relógio.
+        float repouso = 2.31f + 2.67f * (veu_clamp(focusX, 0.328125f, 0.85625f) - 0.328125f);
+        float fase = p;
+        if (!cena->automatic)
+            fase += (repouso - (estatico ? 0.0f : 2.0f)) * veu_smooth((t - 1.25f) / 1.38f);
+        veu_rasterizar(t, fase, focusX, ink, comParticulas);
         if (!veuTex) {
             veuTex = gfx_tex_rgba_criar(P8_VEU_W, P8_VEU_H, veuBuf);
             if (!veuTex) return;

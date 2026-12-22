@@ -6391,7 +6391,7 @@ int app_iniciar(const char *dirArte) {
     // desta linha, e o laco de atualizacao continua alimentando a home por tras
     // da tela de escolha. A tela e uma CAMADA na frente de uma home pronta, nao
     // uma etapa antes dela.
-    if (perfis_precisa_escolher()) {
+    if (perfis_precisa_escolher() || (layout_tv_ativo() && perfis_arranque_automatico_pronto())) {
       tela = TELA_ESCOLHA_PERFIL;
       perfilAntes = perfis_ativo();
       arranque_etapa("app_iniciar/perfilsel_iniciar");
@@ -13085,8 +13085,7 @@ static void desenharTelas(Uint32 agora) {
     perfilsel_desenhar(agora);
     if (!perfilsel_preparando() && perfilsel_em_transicao_home() &&
         perfis_sessao_geracao() == perfilSessaoAplicada) {
-      float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
-      float homeVis = anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
+      float homeVis = perfilsel_opacidade_home();
       if (homeVis > 0.002f) {
         gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
                         1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
