@@ -108,6 +108,31 @@ static void assertFileExists(const char *path) {
   fclose(f);
 }
 
+// DS-01: o Sense e a primeira aba e nasce ligado. A folha v1 (que o gravava no
+// fim e desligado pelo padrao antigo) migra uma vez; depois vale a escolha.
+static void testSenseNaFrenteEMigracao(void) {
+  char *b;
+  abaPerfil = -1; abasCarregar();
+  assert(abaOrdem[0] == SP_ABA_SENSE && abaLiga[SP_ABA_SENSE] == 1);
+  assert(primeiraAba() == SP_ABA_SENSE);
+
+  dados_gravar(abasArquivo(), "# nuvio salvos-abas v1\naba\t0\t1\naba\t3\t1\naba\t2\t0\naba\t1\t1\naba\t4\t1\naba\t5\t0\nultima\t0\n");
+  abaPerfil = -1; abasCarregar();
+  assert(abaOrdem[0] == SP_ABA_SENSE && abaLiga[SP_ABA_SENSE] == 1);
+  assert(abaOrdem[1] == 0 && abaOrdem[2] == 3 && abaLiga[2] == 0);   // o resto da escolha fica
+  assert(abaUltima == 0);
+  b = dados_ler(abasArquivo());
+  assert(b && !strncmp(b, SP_ABAS_V2, strlen(SP_ABAS_V2)));
+  free(b);
+
+  abaLiga[SP_ABA_SENSE] = 0; abasGravar();                           // desligou de proposito
+  abaPerfil = -1; abasCarregar();
+  assert(abaLiga[SP_ABA_SENSE] == 0);
+
+  abasPadrao(); abaUltima = SP_ABA_SALVOS; abasGravar();             // os testes seguintes abrem em Salvos
+  printf("  [PASS] DS-01: Sense na frente, migracao unica e escolha respeitada\n");
+}
+
 static void testGeometryAndDynamicHeights(void) {
   float hAvisosVazio, hSalvos2, hSalvos20, hAtivVazia, hAmigos, hAgendaVazia;
   int i;
@@ -138,7 +163,7 @@ static void testGeometryAndDynamicHeights(void) {
   stepMs(300u, 10u);
   assert(aba == SP_ABA_SALVOS);
   assert(foco == 0);
-  assert(abaLigada(SP_ABA_SENSE) == 0);
+  assert(abaLigada(SP_ABA_SENSE) == 1);
   assert(abaNaFaixa(SP_ABA_SALVOS) == 1);
   assert(abaNaFaixa(SP_ABA_AVISOS) == 1);
   assert(abaNaFaixa(SP_ABA_AGENDA) == 1);
@@ -521,7 +546,7 @@ static void testPointerAndMaterialContracts(void) {
   pressKey(SDLK_ESCAPE);
   assert(!ctx_aberto() && aberto == 1);
 
-  // Sense continua acessivel via spainel_abrir_sense() mesmo fora das 5 abas padrao
+  // spainel_abrir_sense() leva direto a aba do Sense
   spainel_abrir_sense();
   assert(aba == SP_ABA_SENSE);
   assert(abaNaFaixa(SP_ABA_SENSE) == 1);
@@ -539,6 +564,7 @@ int main(void) {
   setAnimReduzidas(0);
 
   printf("Testando F06 B7 Salvos Dock D1 + Menu Mais + B0-M1.3...\n");
+  testSenseNaFrenteEMigracao();
   testGeometryAndDynamicHeights();
   testMotionB0M13();
   testInternalMaisMenuAndBackLayering();

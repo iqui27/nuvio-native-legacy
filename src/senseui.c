@@ -912,6 +912,21 @@ void senseui_pedido_dock(SensePedidoLocal pedido) {
   senseui_abrir_pedido(pedido);
   daDock = 1;
 }
+/* O1-03 "Ver mais" e as respostas que nao cabem no cartao da Dock: a mesma
+ * geracao, sem pedir de novo. */
+void senseui_resposta_dock(const char *frase) {
+  senseui_abrir(0);
+  copiarTxtUi(S.frase, sizeof S.frase, frase);
+  copiarTxtUi(S.ultimoPedido, sizeof S.ultimoPedido, frase);
+  daDock = 1;
+}
+int senseui_pediu_resposta(void) { return S.aberta && !S.ouvindo && S.est != SENSE_EST_LIVRE; }
+/* O1-02: o pedido saiu da escuta; a Dock mostra a resposta no lugar deste palco. */
+void senseui_passar_dock(void) {
+  senseui_fechar();
+  recolhida = 0;
+  S.alpha = 0;
+}
 void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
   daDock = 1;

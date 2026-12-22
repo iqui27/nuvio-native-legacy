@@ -548,6 +548,46 @@ static void c12(void) { palco(SFMT_DUPLA, 2); senseCartas[0] = carta("Vidas Pass
 static void c13(void) { C.jan = 2100; palco(SFMT_RETOMAR, 2); senseCartas[0] = carta("Ruptura", "T2 E4   \xc2\xb7   22 min restantes", "", "severance-hero.jpg", NULL, "", 0, 1, 71); senseCartas[1] = carta("Andor", "T2 E3   \xc2\xb7   31 min restantes", "", "andor-hero.jpg", NULL, "", 0, 1, 42); foco = 0; }
 static void c14(void) { palco(SFMT_CLIMAS, 3); senseCartas[0] = carta("Blade Runner 2049", "", "", NULL, "blade-poster.jpg", "Viajar", 0, 0, 0); senseCartas[1] = carta("Batman", "", "", NULL, "batman-poster.jpg", "Investigar", 0, 0, 0); senseCartas[2] = carta("Não! Não Olhe!", "", "", NULL, "nope-poster.jpg", "Se arrepiar", 0, 0, 0); foco = 0; }
 static void c15(void) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 14, .tm_hour = 22, .tm_min = 26 }; palco(SFMT_DESTAQUE, 1); HORA = mktime(&t); senseChip = senseChipCol = SPSENSE_CH_CURTO; senseCartas[0] = carta("Avatar: A Lenda de Aang", "2005 \xc2\xb7 Série \xc2\xb7 24 min por episódio", "Aang precisa dominar os quatro elementos para restaurar o equilíbrio.", "avatar-hero.jpg", NULL, "", 24, 1, 0); senseContCol = 1; foco = 2; }
+// O1-02 a O1-07: a resposta entra pelo motor (o mesmo caminho da TV) e a Dock
+// decide o estado. A carta usa os dados da prancha.
+extern void senseacao_shot_definir_estado(SenseEstado estado, const SenseResposta *resp);
+static void c17(SenseEstado e, const SenseResposta *r) {
+  c15(); senseContCol = 0;
+  snprintf(respFrase, sizeof respFrase, "terror curto que ainda não vi");
+  senseacao_shot_definir_estado(e, r);
+  assert(senseRespLer());
+  respCarta = senseCartas[0];
+  snprintf(respCarta.sinopse, sizeof respCarta.sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações.");
+  foco = 2;
+}
+static SenseResposta *respSint(const char *intencao, SenseBlocoTipo t, int n) {
+  static SenseResposta r;
+  memset(&r, 0, sizeof r);
+  r.geracao = 41; r.nBlocos = 1;
+  snprintf(r.intencao, sizeof r.intencao, "%s", intencao);
+  r.blocos[0].tipo = t; r.blocos[0].nTitulos = n;
+  for (int i = 0; i < n; i++) {
+    snprintf(r.blocos[0].titulos[i].titulo, sizeof r.blocos[0].titulos[i].titulo, "Avatar: A Lenda de Aang");
+    snprintf(r.blocos[0].titulos[i].tipo, sizeof r.blocos[0].titulos[i].tipo, "series");
+    r.blocos[0].titulos[i].catIndice = -1;
+  }
+  return &r;
+}
+static SenseResposta *respLista(int desfeita) {
+  SenseResposta *r = respSint("criar_lista", SENSE_B_ACAO, 1);
+  r->blocos[0].acaoTipo = SENSE_AC_CRIAR_LISTA; r->blocos[0].acaoExecutada = 1; r->blocos[0].acaoDesfeita = desfeita;
+  r->temUndo = 1; r->undoDisponivel = !desfeita;
+  snprintf(r->blocos[0].acaoAlvo, sizeof r->blocos[0].acaoAlvo, "Para ver");
+  return r;
+}
+static SenseResposta *respVazia(void) {
+  static const char *const S[3] = { "Até 2 h", "Incluir já vistos", "Ver suspense" };
+  SenseResposta *r = respSint("buscar", SENSE_B_TEXTO, 0);
+  snprintf(r->blocos[0].cabecalho, sizeof r->blocos[0].cabecalho, "Nenhum título novo");
+  snprintf(r->blocos[0].corpo, sizeof r->blocos[0].corpo, "Você já viu os 4 filmes de terror de até 90 minutos.");
+  for (r->nSugestoes = 0; r->nSugestoes < 3; r->nSugestoes++) snprintf(r->sugestoes[r->nSugestoes], sizeof r->sugestoes[0], "%s", S[r->nSugestoes]);
+  return r;
+}
 // Quadros do meio de um movimento: `n` quadros de 16 ms depois da tecla.
 static void fotoJa(const char *nome) { char p[900]; snprintf(p, sizeof p, "%s/%s.png", saida, nome); umQuadro(); fluxo00_shot_png(Q, p); printf("[shot] %s\n", nome); }
 // Uma tira de quadros (1, 4, 8, 14 e 24) de `que`, com e sem movimento reduzido.
@@ -587,6 +627,14 @@ static void cenas(int argc, char **argv) {
   CENA("f7PxmB") { padrao(); c14(); foto("f7PxmB"); tecla(SDLK_RIGHT); foto("yASlo"); }
   CENA("s2Onom") { padrao(); c15(); foto("s2Onom"); }
   CENA("HBHMU") { padrao(); c15(); senseWhy = 1; foto("HBHMU"); }
+  // A resposta na Dock
+  CENA("nX81D") { padrao(); c17(SENSE_EST_PENSANDO, NULL); foto("nX81D"); material(1, 0); foto("x-nX81D-vidro"); material(0, 0); tecla(SDLK_ESCAPE); assert(!respEst && senseFrase[0]); foto("x-nX81D-voltar"); }
+  CENA("RTtYK") { padrao(); c17(SENSE_EST_PRONTO, respSint("buscar", SENSE_B_TITULOS, 2)); assert(respEst == RESP_PRONTO); foto("RTtYK"); teclas(SDLK_RIGHT, 2); foto("x-RTtYK-outra"); teclas(SDLK_LEFT, 1); tecla(SDLK_RETURN); foto("x-RTtYK-motivo"); tecla(SDLK_ESCAPE); assert(respEst && !respWhy); tecla(SDLK_UP); foto("x-RTtYK-filtro"); }
+  CENA("b4bJ5z") { padrao(); c17(SENSE_EST_PRONTO, respLista(0)); assert(respEst == RESP_FEITO); foto("b4bJ5z"); material(1, 0); foto("x-b4bJ5z-vidro"); material(0, 0); }
+  CENA("ZtwJg") { padrao(); c17(SENSE_EST_PRONTO, respLista(1)); assert(respEst == RESP_DESFEITO); foto("ZtwJg"); }
+  CENA("xC9fh") { padrao(); c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
+  CENA("lSR68") { padrao(); c17(SENSE_EST_PRONTO, respVazia()); assert(respEst == RESP_VAZIO); foto("lSR68"); }
+  CENA("ejLNw") { padrao(); c15(); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(); assert(respEst == RESP_RETORNO); foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
   // Grade, paisagem, categorias
   CENA("FIqiM") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); foto("FIqiM"); material(1, 0); foto("x-FIqiM-vidro"); material(0, 0); }
   CENA("i7Rsy2") { static CatFileira fl; padrao(); d9(); cat_definir_tudo(CAT, N_TIT, &fl, 1); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 1); tecla(SDLK_MENU); foto("i7Rsy2"); material(1, 0); foto("gy00G"); material(0, 0); tecla(SDLK_ESCAPE); assentar(60); }
@@ -609,14 +657,14 @@ static void cenas(int argc, char **argv) {
   CENA("L1NvZ") { padrao(); nCat = 9; cats3(1); abrir(SP_ABA_SALVOS, 0); gerCats = 1; gerLin = 1; gerCol = 1; assentar(20); popCat = sorg_categoria_id(1); popAbrir(POP_EXCLUIR); foto("L1NvZ"); pop = POP_NADA; gerCats = 0; }
   CENA("D5U0fw") { padrao(); d9(); cats3(1); abrir(SP_ABA_SALVOS, 0); snprintf(popItem, sizeof popItem, "%s", TIT[6].id); popAbrir(POP_MOVER); foto("D5U0fw"); pop = POP_NADA; }
   // Atividade
-  CENA("phv02") { padrao(); abrir(SP_ABA_ATIVIDADE, 0); foto("phv02"); }
+  CENA("phv02") { padrao(); abrir(SP_ABA_ATIVIDADE, 0); foto("phv02"); material(1, 0); foto("Ce1GE"); material(0, 0); }
   CENA("C8eIUP") { padrao(); abrir(SP_ABA_ATIVIDADE, 0); foto("C8eIUP"); material(1, 0); foto("x-C8eIUP-vidro"); material(0, 0); }
   CENA("U6UT0l") { padrao(); abrir(SP_ABA_ATIVIDADE, 0); tecla(SDLK_MENU); foto("U6UT0l"); tecla(SDLK_ESCAPE); assentar(60); }
   CENA("BWoEs") { padrao(); C.semId = 1; cat_historico_definir_id("tt2543164", "movie", 1); abrir(SP_ABA_ATIVIDADE, 2); tecla(SDLK_MENU); foto("BWoEs"); tecla(SDLK_ESCAPE); assentar(60); }
   CENA("p3TOd7") { padrao(); C.evs = 0; abrir(SP_ABA_ATIVIDADE, 0); foto("p3TOd7"); }
   CENA("AKh5z") { padrao(); C.offline = 1; redeBoaEm = 0; abrir(SP_ABA_ATIVIDADE, 0); foto("AKh5z"); }
   // Amigos
-  CENA("OK9s4") { padrao(); abrir(SP_ABA_SOCIAL, 0); foto("OK9s4"); }
+  CENA("OK9s4") { padrao(); abrir(SP_ABA_SOCIAL, 0); foto("OK9s4"); material(1, 0); foto("qNM0F"); material(0, 0); }
   CENA("dAyde") { padrao(); C.apar = REC_APARECER_NAO_PERGUNTADO; abrir(SP_ABA_SOCIAL, 0); foto("dAyde"); }
   CENA("lxM5C") { padrao(); C.alc = REC_ALCANCE_NAO_PERGUNTADO; abrir(SP_ABA_SOCIAL, 0); foto("lxM5C"); }
   CENA("bFgq2") { padrao(); C.peds = 2; C.recs = 4; abrir(SP_ABA_SOCIAL, 0); foto("bFgq2"); }
@@ -625,13 +673,13 @@ static void cenas(int argc, char **argv) {
   CENA("DLpQA") { padrao(); C.recs = 0; C.ctts = 0; C.conts = 1; C.alc = 1; abrir(SP_ABA_SOCIAL, 4); tecla(SDLK_RETURN); foto("DLpQA"); pop = POP_NADA; }
   CENA("E4GPI6") { padrao(); C.banner = 1; C.recs = 4; abrir(SP_ABA_SOCIAL, 0); foto("E4GPI6"); }
   // Avisos
-  CENA("cfdZk") { padrao(); abrir(SP_ABA_AVISOS, 0); foto("cfdZk"); }
+  CENA("cfdZk") { padrao(); abrir(SP_ABA_AVISOS, 0); foto("cfdZk"); material(1, 0); foto("FKTTn"); material(0, 0); }
   CENA("PkOVv") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); foto("PkOVv"); }
   CENA("h0Mdxf") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); foto("h0Mdxf"); }
   CENA("iPrQm") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 4); tecla(SDLK_RETURN); foto("iPrQm"); material(1, 0); foto("x-iPrQm-vidro"); material(0, 0); tecla(SDLK_ESCAPE); }
   CENA("yesP5") { padrao(); avisos_shot_semear(3); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_MENU); foto("yesP5"); tecla(SDLK_ESCAPE); assentar(60); }
   // Agenda
-  CENA("YLor7") { padrao(); abrir(SP_ABA_AGENDA, 0); foto("YLor7"); }
+  CENA("YLor7") { padrao(); abrir(SP_ABA_AGENDA, 0); foto("YLor7"); material(1, 0); foto("rIQOP"); material(0, 0); }
   CENA("BVFzv") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); foto("BVFzv"); }
   CENA("F2Kkx") { padrao(); agCena(2); abrir(SP_ABA_AGENDA, 4); tecla(SDLK_RETURN); foto("F2Kkx"); material(1, 0); foto("x-F2Kkx-vidro"); material(0, 0); tecla(SDLK_UP); foto("x-F2Kkx-filtro"); tecla(SDLK_ESCAPE); }
   CENA("WTHCY") { padrao(); C.ag = 0; abrir(SP_ABA_AGENDA, 0); foto("WTHCY"); }

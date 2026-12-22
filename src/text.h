@@ -368,6 +368,11 @@ typedef enum {
   TXT_VOD_25S,
   TXT_VOD_24S,
   TXT_VOD_38B,
+  // Resposta do Sense na Dock (O1-02 a O1-07)
+  TXT_VOD_36S,
+  TXT_VOD_26M,
+  TXT_VOD_26R,
+  TXT_VOD_19R,
   TXT_NFONTES
 } TxtEstilo;
 

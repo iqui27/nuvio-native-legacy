@@ -18,6 +18,9 @@ void senseui_perguntas_dock(void);
 void senseui_frase_dock(const char *frase);
 void senseui_revelar_dock(float alfa);
 int senseui_voltou_dock(void);
+void senseui_resposta_dock(const char *frase);   // a resposta que a Dock ja tem, aqui por inteiro
+int  senseui_pediu_resposta(void);               // ha um pedido no motor
+void senseui_passar_dock(void);                  // a Dock assume a resposta: some sem recolher
 // I1/I2: o estado do pedido recolhido para a pilula do relogio (0 nada,
 // 1 pensando, 2 pronto aguardando OK, 3 erro, 4 escuta, 5 acao feita com
 // Desfazer por 10 s — I1-07) e o texto a mostrar.
