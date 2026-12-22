@@ -180,10 +180,13 @@ static float textoEm(TxtEstilo est, const char *s, unsigned cor, float x, float 
 // ---------------------------------------------------------------- fundo e veus
 
 void dethero_fundo(GLuint tex, float aspecto, float a) {
-  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  dethero_fundo_em((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, tex, aspecto, a);
+}
+// A mesma arte num retangulo maior que a tela (o zoom das pranchas).
+void dethero_fundo_em(GfxRect r, GLuint tex, float aspecto, float a) {
   if (!tex || a <= 0.002f) return;
   gfx_tex_aspect_atual = aspecto;
-  gfx_rect(tela, tex, GFX_DETALHE, 0.0f, 0, 1, 0.0f, 0, 0, 0, a);
+  gfx_rect(r, tex, GFX_DETALHE, 0.0f, 0, 1, 0.0f, 0, 0, 0, a);
   gfx_tex_aspect_atual = 0.0f;
 }
 

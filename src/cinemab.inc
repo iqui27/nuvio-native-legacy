@@ -75,7 +75,7 @@ static AnimBorda cbBorda;
 static char  cbIdTitulo[64];
 // A arte em cena e a que esta saindo (a troca so comeca com a nova pronta).
 static char  cbArte[512], cbArteAnt[512];
-static float cbArteT = 1.0f;
+static float cbArteT = 1.0f, cbArteZ = 1.0f, cbArteAntZ = 1.0f;
 
 static void cbZerarSecoes(void);   // o foco de cada secao, ao trocar de titulo
 // Pe do bloco de texto (Sobre, Ficha): o quadro anterior mede, o seguinte
@@ -165,7 +165,7 @@ static void cbReiniciar(void) {
   cbAt = 0; cbDe = -1; cbVis = 0.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
   cbMenuW = 1.0f; cbMarcaPronta = 0; cbChegaT = 9.0f;
   cbEntraT = 9.0f; cbEpNaTemp = 0; cbEpTempFoco = 0.0f; cbEpTroca = 1.0f;
-  cbArte[0] = cbArteAnt[0] = 0; cbArteT = 1.0f;
+  cbArte[0] = cbArteAnt[0] = 0; cbArteT = cbArteZ = cbArteAntZ = 1.0f;
   memset(&cbBorda, 0, sizeof cbBorda);
   if (ci) cbartes_pedir(ci, arteDe(idx));
   if (voltaSec >= 0) {
@@ -347,9 +347,15 @@ static void cbVeus(int s, float a, int emTransicao) {
 // a anterior (cinema-b.md · Artes, carga e memoria).
 static float cbTrFade;   // previa do trailer na tela (secao Trailers)
 static void cbMuFundo(float a);
+// CB-16, CB-17 e CS-08: nos Detalhes da serie a arte vai a 1,25, encostada na
+// esquerda e 10% da tela acima do topo. O filme (CF-19) fica em 1.
+static float cbArteZoom(int s) { return s == CB_DET && ehSerie() ? 1.25f : 1.0f; }
+static void cbArteFundo(GLuint tex, float aspecto, float z, float a) {
+  dethero_fundo_em((GfxRect){ 0, z > 1.0f ? -0.1f * NV_TELA_H : 0.0f, NV_TELA_W * z, NV_TELA_H * z }, tex, aspecto, a);
+}
 static void cbFundoFixo(GLuint tex, float aspecto, int s) {
   if (s >= 100) s -= 100;   // a mesma secao, recolhida (outra variante guardada)
-  dethero_fundo(tex, aspecto, 1.0f);
+  cbArteFundo(tex, aspecto, cbArteZoom(s), 1.0f);
   if (s < 0) dethero_veus(1.0f);
   else cbVeus(s, 1.0f, 0);
 }
@@ -357,12 +363,15 @@ static void cbFundo(int s, float a, float dt) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   const char *alvo = cbArteUrl(s);
   GLuint tn = 0, ta = 0;
+  float z = cbArteZoom(s);
   if (!alvo) alvo = "";
-  if (strcmp(alvo, cbArte)) {
+  // O zoom da secao tambem e troca: a mesma arte cruza de um enquadramento ao outro.
+  if (strcmp(alvo, cbArte) || (alvo[0] && z != cbArteZ)) {
     GLuint pronta = alvo[0] ? tex_obter_hero(alvo) : 1;
     if (pronta || (alvo[0] && tex_falhou(alvo))) {
       snprintf(cbArteAnt, sizeof cbArteAnt, "%s", cbArte);
       snprintf(cbArte, sizeof cbArte, "%s", alvo);
+      cbArteAntZ = cbArteZ; cbArteZ = z;
       cbArteT = anim_politica_reduzida ? 1.0f : 0.0f;
     }
   }
@@ -371,23 +380,23 @@ static void cbFundo(int s, float a, float dt) {
   if (cbArteT > 0.995f) { cbArteT = 1.0f; cbArteAnt[0] = 0; }
   if (cbArteAnt[0] && cbArteT < 1.0f) ta = tex_obter_hero(cbArteAnt);
   if (cbArte[0]) tn = tex_obter_hero(cbArte);
-  if (a == 1.0f && tn && !ta && cbArteT == 1.0f &&
+  if (a == 1.0f && tn && !ta && cbArteT == 1.0f && z == cbArteZ &&
       s != CB_MUSICA && s != CB_TRAIL && s != CB_PROG &&
       (cbRelVeu(s) <= 0.0f || cbRelVeu(s) >= 1.0f) &&
       gfx_fundo_fixo(tn, tex_aspecto(cbArte), s + (cbRelVeu(s) >= 1.0f ? 100 : 0), cbFundoFixo)) return;
   float entrada = a * (ta ? cbArteT : 1.0f);
-  if (s == CB_TRAIL || !tn || !gfx_arte_cb(tn, tex_aspecto(cbArte), entrada, ta,
+  if (s == CB_TRAIL || !tn || cbArteZ != 1.0f || (ta && cbArteAntZ != 1.0f) || !gfx_arte_cb(tn, tex_aspecto(cbArte), entrada, ta,
                                             ta ? tex_aspecto(cbArteAnt) : 0.0f, a)) {
     gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
-    if (ta) dethero_fundo(ta, tex_aspecto(cbArteAnt), a);
-    if (tn) dethero_fundo(tn, tex_aspecto(cbArte), entrada);
+    if (ta) cbArteFundo(ta, tex_aspecto(cbArteAnt), cbArteAntZ, a);
+    if (tn) cbArteFundo(tn, tex_aspecto(cbArte), cbArteZ, entrada);
   }
   if (s == CB_MUSICA) cbMuFundo(a);   // a capa desfocada (CB-11)
   // Previa do trailer tocando atras da pagina: o furo, e a arte se apaga por
   // cima dele; os veus continuam por cima, com alfa (como no hero).
   if (s == CB_TRAIL && cbTrFade > 0.005f) {
     gfx_furo(tela);
-    if (cbTrFade < 0.995f && tn) dethero_fundo(tn, tex_aspecto(cbArte), a * (1.0f - cbTrFade));
+    if (cbTrFade < 0.995f && tn) cbArteFundo(tn, tex_aspecto(cbArte), cbArteZ, a * (1.0f - cbTrFade));
   }
   cbVeus(s, a, a < 1.0f || ta != 0);
 }
@@ -1994,8 +2003,10 @@ static void cbElenco(float a) {
   float t, sai, ent, rec, a0 = a;
   if (n < 1) return;
   if (cbElFoco >= n) cbElFoco = n - 1;
+  // Quem nao tem contagem nao abre a linha: o botao fica junto do papel.
   if (!ehSerie() || !extras_elenco_eps_tem()) cbElEpsT = 0.0f;
-  else cbElEpsT = red ? 1.0f : anim_rampa(cbElEpsT, 1.0f, cbDt, (float)NV_MOTION_EXIT_MS);
+  else { float alvo = extras_elenco_eps(ci->elenco[cbElFoco].tmdb, ci->elenco[cbElFoco].nome) > 0 ? 1.0f : 0.0f;
+    cbElEpsT = red ? alvo : anim_rampa(cbElEpsT, alvo, cbDt, (float)NV_MOTION_EXIT_MS); }
   // CS-07: com o trilho em foco o Elenco recolhe e o trilho sobe.
   rec = cbRelHost(CB_ELENCO) ? cbRelPasso() : 0.0f;
   a *= 1.0f - rec;

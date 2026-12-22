@@ -56,6 +56,8 @@ typedef struct {
 // A arte em "cover" na tela inteira, sem a vinheta legada (veu 0): os veus da
 // prancha vem de dethero_veus.
 void dethero_fundo(GLuint tex, float aspecto, float a);
+// A mesma arte em `r`, maior que a tela (o zoom das pranchas).
+void dethero_fundo_em(GfxRect r, GLuint tex, float aspecto, float a);
 // Os dois veus da prancha: lateral (da esquerda, $flow00-hero-scrim-95 em 0,
 // -65 em 38%, aberto em 72%) e de base (aberto em 50%, -90 em 86%,
 // $bg-neutral em 100%).
