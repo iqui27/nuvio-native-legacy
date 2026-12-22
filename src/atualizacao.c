@@ -1765,10 +1765,10 @@ void atualizacao_desenhar(Uint32 agora) {
       vistaH = notasH;
       for (int i = 0; i < nIt; i++) {
         float cy = y + (float)i * AT_LEADING + (AT_LEADING - 8.0f) * 0.5f;
-        gfx_icone((GfxRect){ x, cy - 8.0f, 16.0f, 16.0f }, "aj_check",
+        gfx_icone((GfxRect){ x, cy - 8.0f, 18.0f, 18.0f }, "aj_check",
                   GFX_TOK_RGB(NV_C_GLASS_FG), visA * GFX_TOK_A(NV_C_GLASS_FG_66));
-        TxtLinha li = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, itens[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f);
-        txt_desenhar_alpha(li, x + 24.0f, cy - (float)li.h * 0.5f, visA * GFX_TOK_A(NV_C_GLASS_FG_88));
+        TxtLinha li = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, itens[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 30.0f);
+        txt_desenhar_alpha(li, x + 30.0f, cy - (float)li.h * 0.5f, visA * GFX_TOK_A(NV_C_GLASS_FG_88));
       }
       y += notasH - 8.0f;
     } else {
