@@ -560,6 +560,9 @@ static void contextos(void) {
     ajustes_abrir_opcao(ajustes_teste_op_atualizar()); }
   assert(ajustes_iniciar());
   assentar(); direita(); capturar("dRqQn", "Ajustes e aviso de versão da Ilha");
+  // sGVST: o mesmo aviso que ajustes.c manda quando o PIN do perfil e criado.
+  ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", "PIN do perfil criado", 4500u, 0);
+  assentar(); direita(); capturar("sGVST", "Ajustes e aviso do PIN na Ilha");
   ajustes_encerrar();
 
   cena(clara); contexto = MENU;
