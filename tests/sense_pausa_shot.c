@@ -20,6 +20,7 @@
 #include "iptvfontes.h"
 #include "diagnostico.h"
 #include "sensepausa.h"
+#include "senseacao.h"
 
 int pausaLogin(void) { return 1; }
 int pausaEscolha(void) { return 1; }
@@ -41,12 +42,15 @@ static int segurar = 1;   // ate o OK no Sense: a maquina lenta nao pode cair na
 
 static Uint32 relogioFarol(void) { return SDL_GetTicks(); }
 
+static int semDesenho;    // a espera so atualiza: desenhar 1080p em software leva segundos
 static void quadro(float dt) {
   SDL_PumpEvents();
   agoraT = SDL_GetTicks();
   fluxo00_shot_quadro(shot, agoraT);
   if (segurar) pausao_segurar_ambiente(agoraT);
   app_atualizar(dt, agoraT);
+  if (semDesenho) return;
+  ponteiro_quadro(agoraT);
   /* o quadro parado do video, por baixo de tudo */
   gfx_tex_aspect_atual = 16.0f / 9.0f;
   gfx_card_forcar_cover_atual = 1.0f;
@@ -54,13 +58,16 @@ static void quadro(float dt) {
   gfx_card_forcar_cover_atual = 0.0f;
   gfx_tex_aspect_atual = 0.0f;
   app_desenhar(agoraT);
+  ponteiro_desenhar();
 }
 static void espera(Uint32 ms) {
   // Pelo relogio e pelo tempo somado dos quadros: na maquina de teste um quadro
   // leva mais que um passo da animacao.
   Uint32 t0 = SDL_GetTicks(), ant = t0;
   float soma = 0.0f;
+  int k = 0;
   do {
+    semDesenho = k++ % 6 != 0;
     Uint32 t = SDL_GetTicks();
     float dt = (float)(t - ant) / 1000.0f;
     ant = t;
@@ -69,6 +76,8 @@ static void espera(Uint32 ms) {
     quadro(dt);
     SDL_Delay(4);
   } while (SDL_GetTicks() - t0 < ms || soma * 1000.0f < (float)ms);
+  semDesenho = 0;
+  for (k = 0; k < 3; k++) quadro(0.016f);
 }
 static void foto(const char *id) {
   char c[1024];
@@ -101,6 +110,27 @@ static GLuint carregarTex(const char *p) {
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s->w, s->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
   SDL_FreeSurface(s);
   return t;
+}
+
+static VideoSimulacao *simulado;
+// Os 30 s de antes da pausa, com tres paradas para carregar: o que a amostra do
+// Sense teria visto com o filme andando.
+static void historicoTocando(void) {
+  static const signed char nivel[30] = { 90, 88, 86, 80, 60, 40, 20, 0, 20, 40, 70, 85, 80, 60, 35, 0, 20, 45, 80, 85,
+                                         60, 50, 22, 0, 18, 22, 45, 48, 20, 15 };
+  Uint32 t = SDL_GetTicks() - 31000u;
+  VideoStats s;
+  simulado->tocando = 1;
+  for (int i = 0; i < 30; i++) {
+    video_stats_vazio(&s);
+    s.quadrosPerdidos = 0; s.quadros = 36000; s.bufferPct = nivel[i];
+    video_simular_estatisticas(&s);
+    simulado->bufferandoMs = nivel[i] ? 0 : 900;
+    video_simular(simulado);
+    senseacao_diag_amostrar(t + 1000u * (Uint32)i);
+  }
+  simulado->tocando = 0; simulado->bufferandoMs = 0;
+  video_simular(simulado);
 }
 
 // `sev`: o episodio da prancha S-26 (Severance, em ingles); senao o S-13.
@@ -159,8 +189,8 @@ static void titulo(int sev, int engasgos) {
   player_definir_episodio(1, ep);
   player_erro_fonte();
   player_limpar_erro_fonte();
-  { VideoSimulacao v;
-    memset(&v, 0, sizeof v);
+  { static VideoSimulacao v;
+    simulado = &v;
     v.largura = 3840; v.altura = 2160; v.aceita = 1; v.pronto = 1; v.tocando = 0;
     v.duracao = dur; v.pos = pos; v.bufferFim = pos + 40.0;
     video_simular(&v); }
@@ -231,6 +261,16 @@ static void abrirSense(void) {   // OK na linha do Sense; daqui em diante so o a
   tecla(SDLK_RETURN);
   assert(senseui_aberto());
 }
+// Move a seta como o main.c faz; repete no fim porque ela dorme parada.
+static void apontar(int x, int y) {
+  SDL_Event e = { .type = SDL_MOUSEMOTION };
+  for (int k = 0; k < 2; k++) {
+    e.motion.x = x - 6 + 6 * k; e.motion.y = y; e.motion.xrel = 6;
+    ponteiro_evento(&e, app_evento);
+    if (!k) espera(500);
+  }
+  for (int k = 0; k < 3; k++) quadro(0.05f);
+}
 static void focar(const char *id) {   // anda pela direita, tecla a tecla
   for (int i = 0; i < 12 && strcmp(senseui_shot_foco_id(), id); i++) { tecla(SDLK_DOWN); espera(120); }
   if (strcmp(senseui_shot_foco_id(), id)) for (int i = 0; i < 12 && strcmp(senseui_shot_foco_id(), id); i++) { tecla(SDLK_UP); espera(120); }
@@ -240,17 +280,17 @@ static void velocidade(void) {
   focar("sp-velocidade");
   printf("ADDONS n=%d ativo=%d sondado=%d fonte=%d\n", addons_n(), addons_ativo(0), addons_sondado(0), addons_fornece(0, ADD_STREAM));
   tecla(SDLK_RETURN);
-  espera(300);
-  foto("velocidade-pergunta");
-  { DiagVazaoPausa v;
-    int tirou = 0;
+  DiagVazaoPausa v;
+  int tirou = 0;
+  {
     for (int i = 0; i < 1400; i++) {
-      quadro(0.033f);
+      semDesenho = i % 6 != 0; quadro(0.033f); semDesenho = 0;
       diagnostico_vazao_pausa_ler(&v);
-      if (!tirou && v.estado == DIAG_VP_MEDINDO && v.segundo == 6 && v.kbps > 0) { espera(250); foto("JeojL"); tirou = 1; }
+      if (!tirou && v.estado == DIAG_VP_MEDINDO && v.segundo >= 5 && v.segundo <= 7 && v.kbps > 0) { for (int q = 0; q < 8; q++) quadro(0.05f); foto("JeojL"); tirou = 1; }
       if (v.estado != DIAG_VP_MEDINDO) break;
       SDL_Delay(20);
     } }
+  assert(tirou);
   espera(1200);
   foto("TCipR");
   tecla(SDLK_RETURN);
@@ -342,29 +382,36 @@ int main(int argc, char **argv) {
     plrilha_shot_hora(mktime(&lt)); }
   senseui_shot_hora("21:20");
   if (!sev) senseui_shot_inicial("M");
-  if (!strcmp(cena, "conta")) contaAoVivo();
-  addonDeMentira();
+  if (!strcmp(cena, "conta") || !strcmp(cena, "canais")) contaAoVivo();
   espera(300);
   titulo(sev, !strcmp(cena, "liso") ? 0 : 3);
   fontes();
   if (strcmp(cena, "liso")) { rede(8000); paradas(3); } else rede(60000);
   subirPausa();
+  addonDeMentira();   /* depois do arranque: a sessao de mentira esquece a lista */
   printf("AJUSTES acento=%d reduzido=%d vidro=%d\n", ajustes_foco_acento(), ajustes_animacoes_reduzidas(), ajustes_vidro());
   if (sev) { espera(1500); foto("TOWCD"); return 0; }
   if (!strcmp(cena, "conta")) { voltaCompleta(); return 0; }
+  if (!strcmp(cena, "pergunta")) historicoTocando();
   abrirSense();
   espera(1500);
   foto(!strcmp(cena, "liso") ? "liso" : idioma ? "AkHZr" : "P1zym");
   if (!strcmp(cena, "ponteiro")) {
-    SDL_Event e = { .type = SDL_MOUSEMOTION };
-    e.motion.x = 1071; e.motion.y = 401; e.motion.xrel = 5;
-    app_evento(&e);
-    espera(600);
+    apontar(1040, 397);
     foto("Sn5jb");
-    e.motion.x = 1400; e.motion.y = 700; e.motion.yrel = 5;
-    app_evento(&e);
-    espera(600);
+    assert(!strcmp(senseui_shot_foco_id(), "sp-voltar"));
+    apontar(1400, 700);
     foto("ponteiro-linha");
+    assert(!strcmp(senseui_shot_foco_id(), "sp-relatorio"));
+    apontar(1400, 492);
+    { SDL_Event e = { .type = SDL_MOUSEBUTTONDOWN };
+      e.button.button = SDL_BUTTON_LEFT; e.button.x = 1400; e.button.y = 492; e.button.clicks = 1;
+      ponteiro_evento(&e, app_evento);
+      e.type = SDL_MOUSEBUTTONUP;
+      ponteiro_evento(&e, app_evento); }
+    espera(900);
+    foto("ponteiro-objetivo");
+    assert(!strcmp(senseui_shot_foco_id(), "sp-qualidade"));
   }
   if (!strcmp(cena, "velocidade")) velocidade();
   if (!strcmp(cena, "pergunta")) {
@@ -374,6 +421,12 @@ int main(int argc, char **argv) {
     tecla(SDLK_ESCAPE); espera(900); foto("volta-pausa");
     assert(!senseui_aberto() && pausao_visivel() && pausao_foco_zona() == 1);
   }
-  if (!strcmp(cena, "diagnostico")) { focar("sp-diagnostico"); tecla(SDLK_RETURN); espera(1500); foto("diagnostico"); printf("TELA %d player=%d\n", (int)tela, player_aberto()); }
+  if (!strcmp(cena, "diagnostico") || !strcmp(cena, "canais")) {
+    int canais = !strcmp(cena, "canais");
+    focar(canais ? "sp-canais" : "sp-diagnostico");
+    tecla(SDLK_RETURN); espera(1500); foto(cena);
+    printf("TELA %d player=%d\n", (int)tela, player_aberto());
+    assert(!senseui_aberto() && !player_aberto() && tela == (canais ? TELA_LIVETV_DIAG : TELA_DIAGNOSTICO));
+  }
   return 0;
 }

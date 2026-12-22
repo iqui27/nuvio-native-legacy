@@ -214,8 +214,8 @@ static void psAcionar(const SuiTarg *t) {
   if (!strcmp(id, "sp-voltar")) { psFechar(); return; }
   if (!strcmp(id, "sp-menor")) { psTrocar(1); return; }
   if (!strcmp(id, "sp-outra")) { psTrocar(0); return; }
-  if (!strcmp(id, "sp-diagnostico")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "pausa-diagnostico"); return; }
-  if (!strcmp(id, "sp-canais")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "pausa-canais"); return; }
+  if (!strcmp(id, "sp-diagnostico")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "pausa-diagnostico"); psFechar(); return; }
+  if (!strcmp(id, "sp-canais")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "pausa-canais"); psFechar(); return; }
   if (!strcmp(id, "sp-objetivo") || !strcmp(id, "sp-velocidade") || !strcmp(id, "sp-relatorio")) {
     int c = id[3] == 'o' ? SP_OBJETIVO : id[3] == 'v' ? SP_VELOC : SP_RELAT;
     copiarTxtUi(P.volta, sizeof P.volta, id);
@@ -300,7 +300,7 @@ static void psPasso(float dt, Uint32 agora) {
   } else if (agora - P.lidoEm > PS_FATOS_MS) psLerFatos(0);
 }
 static uint32_t psCenaId(void) {
-  return 0x50000000u + (uint32_t)S.pausa * 64u + (uint32_t)(S.pausa == SP_VELOC ? P.v.estado : S.pausa == SP_RELAT ? P.relEstado : 0);
+  return (5u << 28) + (uint32_t)S.pausa * 64u + (uint32_t)(S.pausa == SP_VELOC ? P.v.estado : S.pausa == SP_RELAT ? P.relEstado : 0);
 }
 
 // ---------------------------------------------------------------- medidas ---
