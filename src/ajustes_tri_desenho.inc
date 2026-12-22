@@ -962,15 +962,15 @@ static void triEditorEscolha(GfxRect m) {
     ajBloco(TXT_V2_18, ajuda, m.x + 24.0f, yAjuda, m.w - 48.0f, 28.0f, 0.55f, (int)((base - yAjuda) / 28.0f) > linhasAjuda ? linhasAjuda : (int)((base - yAjuda) / 28.0f));
   triEditorRodape(m);
 }
-static void triEditorNumero(GfxRect m) {
+// O cartao do numero em (x, y): valor, menos e mais, regua. Devolve a altura.
+static float triNumeroCartao(float x, float y, float w) {
   const Opcao *o = &OPCOES[uxOp];
-  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, ar, ag, ab, base = triEditorBase(m);
+  float ar, ag, ab;
   char v[64], salvo[64], uni[64], sv[96], t[64];
   float fr = ajMovFracao(uxOp, uxPendente), fp = ajPadraoVisual(uxOp) >= 0 ? ajFracao(uxOp, ajPadraoVisual(uxOp)) : -1.0f;
   GfxRect r = { x, y, w, 196.0f };
   float tx = r.x + 24.0f, tw = r.w - 48.0f, cy = r.y + 62.0f, ty = r.y + 134.0f;
   TxtLinha big, u, ls, l;
-  const char *ef = efeitoOpcao(uxOp);
   ajustes_acento(&ar, &ag, &ab);
   snprintf(v, sizeof v, "%d", uxPendente);
   if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
@@ -1013,7 +1013,12 @@ static void triEditorNumero(GfxRect m) {
   if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 9.0f, 3, 26 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
   snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx, ty + 20.0f, 0.5f);
   snprintf(t, sizeof t, "%d", o->max); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx + tw - l.w, ty + 20.0f, 0.5f);
-  y += r.h + 20.0f;
+  return r.h;
+}
+static void triEditorNumero(GfxRect m) {
+  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, base = triEditorBase(m);
+  const char *ef = efeitoOpcao(uxOp);
+  y += triNumeroCartao(x, y, w) + 20.0f;
   if (ef && ef[0] && y + 28.0f * 2 <= base) {
     TxtLinha lp = ajTxt(TXT_V3_INSP_B, "O que muda:");
     txt_desenhar_alpha(lp, x, y, 0.95f); y += lp.h + 4.0f;

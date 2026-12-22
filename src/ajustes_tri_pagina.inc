@@ -1269,6 +1269,17 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
   pgFatosEd(m, op, pend, m.y + triU(748));
   (void)g0;
 }
+// O numero na mesma moldura da escolha: titulo, frase, cartao, padrao e fatos.
+static void pgEditorNumero(GfxRect m, int op, int pend) {
+  float x = m.x + triU(36), w = m.w - triU(72), y = m.y + triU(46);
+  const char *ef = efeitoOpcao(op);
+  pgTx(TXT_VOD_28B, pgRotulo(op), x, y, PG_FG, w, 1);
+  y += triU(26);
+  y += txt_bloco_corta(TXT_VOD_21R, ef && ef[0] ? ef : ajudaOpcao(op), PG_FG, x, y, fminf(w, 780), 29.4f, 0.88f, 4) + triU(24);
+  triNumeroCartao(x, y, w);
+  pgRestaurar(m, op, m.y + triU(682));
+  pgFatosEd(m, op, pend, m.y + triU(748));
+}
 static void pgEditor(GfxRect m, float g0, float a) {
   int ue = uxEditor, uo = uxOp, up = uxPendente, pe = ajPontEditor, op = pgEdOp, sf = ajPalcoSemFundo;
   if (op < 0 || a <= 0.01f) return;
@@ -1278,7 +1289,7 @@ static void pgEditor(GfxRect m, float g0, float a) {
   ajPalcoSemFundo = 1;
   if (ajPaleta(op)) triPaletaBlade(m);
   else if (op == AJ_FIL_LIMITE || op == AJ_P2P_DESTINO || op == AJ_INTERFACE_MODO) aj2DesenharEditor();   // levam painel proprio (fileiras, pendrive)
-  else if (OPCOES[op].tipo == OP_NUMERO) triEditorNumero((GfxRect){ m.x + 12, m.y + 8, m.w - 24, m.h - 24 });
+  else if (OPCOES[op].tipo == OP_NUMERO) pgEditorNumero(m, op, uxPendente);
   else pgEditorEscolha(m, op, uxPendente, g0 * a, 1);
   ajPalcoSemFundo = sf;
   uxEditor = ue; uxOp = uo; uxPendente = up; ajPontEditor = pe;
