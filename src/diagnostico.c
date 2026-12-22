@@ -249,10 +249,9 @@ static int focoModo;
 // O objetivo escolhido no Sense da pausa: a proxima abertura da tela nasce com
 // ele em foco. Fica guardado nesta TV; sem arquivo, o padrao segue Qualidade.
 static int objetivoTv = -1;
-#define DIAG_OBJETIVO_ARQ "diagnostico-objetivo.txt"
 int diagnostico_objetivo(void) {
   if (objetivoTv < 0) {
-    char *s = dados_ler(DIAG_OBJETIVO_ARQ);
+    char *s = dados_ler("diagnostico-objetivo.txt");
     objetivoTv = s && s[0] == '1';
     free(s);
   }
@@ -262,7 +261,7 @@ void diagnostico_definir_objetivo(int modo) {
   int novo = modo == DIAG_DESEMPENHO;
   if (diagnostico_objetivo() == novo) return;
   objetivoTv = novo;
-  dados_gravar(DIAG_OBJETIVO_ARQ, novo ? "1\n" : "0\n");
+  dados_gravar("diagnostico-objetivo.txt", novo ? "1\n" : "0\n");
 }
 // Na escolha do objetivo: 0 = os cartoes de objetivo, 1 = o botao do teste
 // de velocidade embaixo deles (cima e baixo trocam).

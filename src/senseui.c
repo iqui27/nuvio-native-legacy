@@ -57,6 +57,8 @@ extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int ent
 // O Sense aberto do Painel de Pausa (sensepausaui.h). Fracos: os testes montam
 // senseui.c sem o player, o diagnostico nem os avisos.
 #pragma weak pausao_segurar_ambiente
+#pragma weak ajustes_foco_acento
+#pragma weak gfx_foco_placa
 #pragma weak sensepausa_ler
 #pragma weak sensepausa_trocar
 #pragma weak sensepausa_tocando

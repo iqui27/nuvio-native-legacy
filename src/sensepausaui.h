@@ -396,7 +396,7 @@ static float psPlacaFoco(GfxRect r, float raio, float f, float a) {
   float rn = normR(raio, r.h);
   if (f <= 0.01f) return 0.0f;
   gfx_sombra_caixa(r, raio, 0.0f, 10.0f, 24.0f, corPx(0, 0, 0, 0.34f * f * a));
-  if (ajustes_foco_acento() && gfx_foco_placa(r, rn, f, a)) return 0.0f;
+  if (ajustes_foco_acento && gfx_foco_placa && ajustes_foco_acento() && gfx_foco_placa(r, rn, f, a)) return 0.0f;
   gfx_cor(r, rn, 248.0f / 255.0f, 250.0f / 255.0f, 1.0f, f * a);
   if (ajustes_vidro_contorno()) gfx_anel_fora(r, rn, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
   return f;
@@ -478,7 +478,7 @@ static void psDesenharObjetivo(float a) {
     int m = t->idx, tr = tintaMix(255, 16, k), tg = tintaMix(255, 24, k), tb = tintaMix(255, 39, k);
     txtC(m == atual ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, t->frase, tr, tg, tb, t->r.x + 20.0f, t->r.y + 31.0f, 600.0f, a);
     txtC(TXT_PAPEL_BODY, i18n(SUB[m]), tr, tg, tb, t->r.x + 20.0f, t->r.y + 64.0f, 670.0f, 0.88f * a);
-    if (m == atual) gfx_icone((GfxRect){ t->r.x + 703.0f, SDL_floorf(t->r.y + 34.5f), 26.0f, 26.0f }, "aj_check", tr / 255.0f, tg / 255.0f, tb / 255.0f, a);
+    if (m == atual) gfx_icone((GfxRect){ t->r.x + 703.0f, floorf(t->r.y + 34.5f), 26.0f, 26.0f }, "aj_check", tr / 255.0f, tg / 255.0f, tb / 255.0f, a);
     registrarAlvoRecorte(i, t->r);
   }
 }
