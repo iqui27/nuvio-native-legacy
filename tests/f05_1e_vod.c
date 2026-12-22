@@ -1,6 +1,6 @@
 /* Fluxo 05 · Onda 1 · Trilha 1E (VOD Polish V-01..21 exc. V-05; VM1..15).
  * Suite deterministica (relogio controlado, sem X11/OpenGL, sem rede) cobrindo:
- *  - As 14 divergencias V-01..V-21 (exc. V-05) + excecao deliberada V-13 (Decisao B)
+ *  - As 14 divergencias V-01..V-21 (exc. V-05) + V-13 pela prancha eVFHV
  *  - Decisoes A, B, C, D de ref/vod/README.md + ordem Suspense vs Continuar (V-10)
  *  - Movimentos VM1..VM11, VM13, VM15 (normal e reduzido 120 ms, 0 blur no Solido)
  *  - Casos 01..09 (incl. Caso 02 em 30/60/120 Hz e Caso 07 resposta tardia por geracao)
@@ -738,7 +738,7 @@ static void test_v10_and_v10b(void) {
   playing = 0;
 }
 
-/* 7. V-13 (Decisao B), V-14, V-15, V-16 (Caso 08 + R4), V-17, V-18 */
+/* 7. V-13 (eVFHV), V-14, V-15, V-16 (Caso 08 + R4), V-17, V-18 */
 static void test_states_v13_to_v18(void) {
   reset_vod_fixture();
   go("vod-filmes"); focus = VOD_ITEM;
@@ -789,7 +789,7 @@ static void test_states_v13_to_v18(void) {
   CHECK(!strcmp(screen, "vod-filmes") && focus == VOD_ITEM + 2,
         "V-17: Back em 804 retorna ao catalogo e cartao anteriores");
 
-  /* V-13 (Decisao B): catalogo carregando sem titulos -> esqueleto 214x321 passo 242 y549/984 + 0 arte residual. */
+  /* V-13 (eVFHV): catalogo carregando sem titulos -> esqueleto 186x270 passo 220 y554/962 + 0 arte residual. */
   clear_catalog(); vod_filter();
   go("vod-carregando");
   draw_step(16);
@@ -797,14 +797,14 @@ static void test_states_v13_to_v18(void) {
   /* Empate 200 ms ainda segura esqueleto; > 200 ms exibe. */
   draw_step(200); CHECK(v21_esq == 0.0f, "V-13/VM10: aos 200 ms exatos empate favorece conteudo");
   draw_step(1);   CHECK(v21_esq == 1.0f, "V-13/VM10: aos 201 ms exibe esqueleto");
-  int esq_549 = 0, esq_984 = 0;
+  int esq_554 = 0, esq_962 = 0;
   for (int i = 0; i < rec_cor_n; i++) {
-    if (fabsf(rec_cor[i].w - 214.0f) < 0.5f && fabsf(rec_cor[i].h - 321.0f) < 0.5f) {
-      if (fabsf(rec_cor[i].y - 549.0f) < 1.0f) esq_549++;
-      if (fabsf(rec_cor[i].y - 984.0f) < 1.0f) esq_984++;
+    if (fabsf(rec_cor[i].w - 186.0f) < 0.5f && fabsf(rec_cor[i].h - 270.0f) < 0.5f) {
+      if (fabsf(rec_cor[i].y - 554.0f) < 1.0f) esq_554++;
+      if (fabsf(rec_cor[i].y - 962.0f) < 1.0f) esq_962++;
     }
   }
-  CHECK(esq_549 >= 5 && esq_984 >= 5, "V-13 Decisao B: esqueleto usa 214x321 passo 242 nas fileiras y549 e y984");
+  CHECK(esq_554 == 8 && esq_962 == 8, "V-13 (eVFHV): esqueleto usa 186x270 passo 220 nas fileiras y554 e y962");
 
   /* V-15: falha sem titulos -> sem arte residual, nome real da fonte, «Sem conexão», foco 810. */
   snprintf(draft.name, sizeof draft.name, "Minha IPTV Real");

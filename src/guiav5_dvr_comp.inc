@@ -435,7 +435,7 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
     gd_sombra(r,raio,fa);
     gd_material(r,raio,GFX_VIDRO_DENS_MODAL,fa);
     const float p[2]={0,1};
-    const unsigned c[2]={dvr_alfa(editor?NV_C_FLOW00_PIN_MODAL:NV_C_HOME21_C_212636,(vidro?.96f:1)*fa),
+    const unsigned c[2]={dvr_alfa(editor?NV_C_HOME21_C_1B2029:NV_C_HOME21_C_212636,(vidro?.96f:1)*fa),
                          dvr_alfa(editor?NV_C_GLASS_TINTA:NV_C_HOME21_C_14171D,(vidro?.97f:1)*fa)};
     gfx_degrade(r,raio,0,2,p,c);
     if(editor)gd_relogio(r.x+r.w,1);else dvr_relogio_folha(r.x+r.w);
@@ -841,7 +841,7 @@ static void gd_ed_revisar(float x,float w,float y){
   int np=edremoto_pendentes();
   snprintf(pend,sizeof pend,i18n("%d alterações pendentes"),np);
   float lh=txt_bloco(GD_BODY,i18n("Confira as mudanças feitas pelo celular antes de aplicar."),GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y-2,w,25,1,2);
-  y+=fmaxf(lh,25)+12;
+  y+=(lh>40?50:25)+12;
   /* Linha i2X3z: informativa (sem foco), apoio em $glass-fg-88. */
   gd_icone("aj_list-checks",x+20,y+20,24,NV_C_GLASS_FG);
   gd_tx(GD_BODYL,pend,NV_C_GLASS_FG,x+60,y+(resumo[0]?7:18),w-80);
