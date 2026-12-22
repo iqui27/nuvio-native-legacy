@@ -552,7 +552,8 @@ static void c15(void) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday =
 // decide o estado. A carta usa os dados da prancha.
 extern void senseacao_shot_definir_estado(SenseEstado estado, const SenseResposta *resp);
 static void c17(SenseEstado e, const SenseResposta *r) {
-  c15(); senseContCol = 0;
+  c15(); senseContCol = 0; senseFrase[0] = 0;
+  snprintf(senseCartas[0].arte, sizeof senseCartas[0].arte, "%s", arte("avatar-serie.jpg"));
   snprintf(respFrase, sizeof respFrase, "terror curto que ainda não vi");
   senseacao_shot_definir_estado(e, r);
   assert(senseRespLer());
@@ -634,7 +635,7 @@ static void cenas(int argc, char **argv) {
   CENA("ZtwJg") { padrao(); c17(SENSE_EST_PRONTO, respLista(1)); assert(respEst == RESP_DESFEITO); foto("ZtwJg"); }
   CENA("xC9fh") { padrao(); c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
   CENA("lSR68") { padrao(); c17(SENSE_EST_PRONTO, respVazia()); assert(respEst == RESP_VAZIO); foto("lSR68"); }
-  CENA("ejLNw") { padrao(); c15(); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(); assert(respEst == RESP_RETORNO); foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
+  CENA("ejLNw") { padrao(); c15(); senseFrase[0] = 0; snprintf(senseCartas[0].arte, sizeof senseCartas[0].arte, "%s", arte("avatar-serie.jpg")); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(); assert(respEst == RESP_RETORNO); foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
   // Grade, paisagem, categorias
   CENA("FIqiM") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); foto("FIqiM"); material(1, 0); foto("x-FIqiM-vidro"); material(0, 0); }
   CENA("i7Rsy2") { static CatFileira fl; padrao(); d9(); cat_definir_tudo(CAT, N_TIT, &fl, 1); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 1); tecla(SDLK_MENU); foto("i7Rsy2"); material(1, 0); foto("gy00G"); material(0, 0); tecla(SDLK_ESCAPE); assentar(60); }

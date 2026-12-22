@@ -19,7 +19,7 @@ void avisos_shot_semear(int cena) {
   if (cena == 1) {
     snprintf(crashQuando, sizeof crashQuando, "14 de dezembro às 10:14");
     semear(AV_CRASH, "crash", "O app fechou inesperadamente",
-        "O Nuvio parou em 14 de dezembro às 10:14. Envie o registro da sessão para ajudar a corrigir o problema.", "");
+        "O Nuvio parou em 14 de dezembro às 10:14. Envie o registro da sessão para ajudar a identificar a causa.", "");
   } else {
     if (cena == 3) semear(AV_AGENDA, "ag1", "Andor \xc2\xb7 T2 E5 estreia na sexta-feira", "Agenda \xc2\xb7 Lembrete para sexta às 22:00", "tt9253284");
     else semear(AV_AGENDA, "ag1", "Novo episódio de Andor", "T2 E4 \xc2\xb7 Disponível hoje", "tt9253284");

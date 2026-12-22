@@ -2354,8 +2354,11 @@ static int temRodape(void) {
   // da prancha nao tem rodape de dicas em nenhuma aba.
   return 0;
 }
+// D1-12: com um aviso so o painel fecha a 9 px de "Dispensar todos" (378).
+static int avisoUnico(void) { return aba == SP_ABA_AVISOS && !editando && !avisosConf && avisos_lista_n() == 1; }
 static float listaBase(void) {
   if (painelAmigos()) return SP_Y + spAltura() - SP_AM_PAD;
+  if (avisoUnico()) return SP_LISTA_BASE + 14.0f;
   return temRodape() ? (SP_Y + spAltura() - 64.0f) : SP_LISTA_BASE;
 }
 
@@ -6944,6 +6947,7 @@ static void desenhaDia(float x, float y, const char *rot, float a) {
 // 22/700 com o verbo 20/400, o titulo 20/500 e quando 20/400) e o cartaz de
 // 62x93 a direita. O verbo e chave de i18n inteira; a frase com o nome dentro
 // nunca seria.
+static const char *metaEspacada(const char *m, int mais, char *d, size_t tam);
 static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
   const SvEvento *e = socialvis_evento(i);
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f;
@@ -6970,7 +6974,7 @@ static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
   { float nw = dkTexto(22, 700, e->pessoaNome, NV_C_GLASS_FG, tx, y + 10.0f, larg * 0.6f, a);
     dkTexto(20, 400, i18n(socialvis_verbo(e)), NV_C_GLASS_FG_66, tx + nw + 7.0f, y + 12.0f, larg - nw - 7.0f, a);
     dkTexto(20, 500, tit, NV_C_GLASS_FG, tx, y + 42.0f, larg, a);
-    if (linha[0]) dkTexto(20, 400, linha, NV_C_GLASS_FG_62, tx, y + 71.0f, larg, a); }
+    if (linha[0]) dkTexto(20, 400, metaEspacada(linha, 1, tit, sizeof tit), NV_C_GLASS_FG_62, tx, y + 71.0f, larg, a); }
 }
 
 // PILULA DE ACAO (D3-05, D4-*, D5-04, D7-*): 56 de altura, 24 de recuo, icone
@@ -7005,11 +7009,11 @@ static void agLinha(float dx, float y, const AgItem *it, int i, float f, float a
   int prox = i == 0, ultimo = i == nAg - 1, sino;
   char data[200], ep[32];
   unsigned trilho = DK_COR(0x43, 0x43, 0x46, 0xFF);
-  GfxRect d = { x0 + 9.0f, y + 41.0f, 14.0f, 14.0f }, ar = { x0 + 52.0f, y + 13.0f, 126.0f, 71.0f };
+  GfxRect d = { x0 + 7.5f, y + 39.5f, 17.0f, 17.0f }, ar = { x0 + 52.0f, y + 13.0f, 126.0f, 71.0f };
   dkFundo((GfxRect){ x0 + 15.0f, y, 2.0f, 41.0f }, 0.0f, prox ? NV_C_HOME21_C_539AC1 : trilho, a);
   if (!ultimo) dkFundo((GfxRect){ x0 + 15.0f, y + 55.0f, 2.0f, 41.0f }, 0.0f, trilho, a);
-  dkFundo(d, 7.0f, prox ? NV_C_HOME21_C_F6F6FA : NV_C_HOME21_C_181A20, a);
-  dkAro(d, 7.0f, 3.0f, prox ? NV_C_HOME21_C_539AC1 : NV_C_HOME21_C_62656D, a);
+  dkFundo(d, 8.5f, prox ? NV_C_HOME21_C_F6F6FA : NV_C_HOME21_C_181A20, a);
+  dkAro(d, 8.5f, 3.0f, prox ? NV_C_HOME21_C_539AC1 : NV_C_HOME21_C_62656D, a);
   superficieItem((GfxRect){ x0 + 42.0f, y + 4.0f, 654.0f, 89.0f }, 16.0f / 89.0f, f, a);
   agendaui_dock_arte(ar, it, 10.0f, a);
   agendaui_dock_textos(it, data, sizeof data, ep, sizeof ep);
@@ -7885,17 +7889,18 @@ static void senseMudou(GfxRect r, int row, float a) {
   if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
 }
 // A meta dos cartoes do palco com o respiro da prancha entre as partes.
-static const char *senseMetaLarga(const char *m, char *d, size_t tam) {
+static const char *metaEspacada(const char *m, int mais, char *d, size_t tam) {
   size_t k = 0;
   for (; *m && k + 6 < tam; m++) {
     if ((unsigned char)m[0] == 0xC2 && (unsigned char)m[1] == 0xB7 && k && d[k - 1] == ' ' && m[2] == ' ' && m[3] != ' ' && (k < 2 || d[k - 2] != ' ')) {
-      k += (size_t)snprintf(d + k, tam - k, "  \xc2\xb7  ");
+      k += (size_t)snprintf(d + k, tam - k, "%*s\xc2\xb7%*s", mais, "", mais, "");
       m++;
     } else d[k++] = *m;
   }
   d[k] = 0;
   return d;
 }
+static const char *senseMetaLarga(const char *m, char *d, size_t tam) { return metaEspacada(m, 2, d, tam); }
 // D8-11 e D8-15/16: o destaque. Filme ocupa o cartao com a arte; serie mostra a
 // arte em cima e o texto sobre o cartao. "Por que?" recolhe a arte para 112.
 static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, int emRow, int row, Uint32 agora, float a) {
@@ -7911,7 +7916,7 @@ static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, in
   dkFundo(r, 26.0f, DK_COR(0x13, 0x14, 0x17, 0xFF), a);
   { const char *url = c->arte[0] ? c->arte : c->poster;
     GLuint tex = url[0] ? tex_obter_larg(url, (int)r.w) : 0;
-    if (tex) gfx_arte_cover((GfxRect){ r.x, r.y, r.w, artH }, tex, tex_aspecto(url), 26.0f, artH < 380.0f, a); }
+    if (tex) gfx_arte_cover((GfxRect){ r.x + 1.0f, r.y, r.w - 2.0f, artH - 1.0f }, tex, tex_aspecto(url), 26.0f, artH < 380.0f, a); }
   if (artH > 380.0f) {
     const float pos[4] = { 0.0f, 0.38f, 0.68f, 1.0f };
     const unsigned cor[4] = { NV_C_HOME21_C_060A131F, NV_C_HOME21_C_060A1359, NV_C_HOME21_C_070B16C9, NV_C_HOME21_C_05080FF5 };
@@ -8112,10 +8117,11 @@ static void respCartao(GfxRect c, float f, float a) {
   if (titulo) {
     const char *url = respCarta.arte[0] ? respCarta.arte : respCarta.poster;
     GLuint tex = url[0] ? tex_obter_larg(url, (int)c.w) : 0;
-    const float pos[3] = { 0.0f, 0.9f, 1.0f };
+    const float pos[3] = { 0.65f, 0.9f, 1.0f };
     const unsigned cor[3] = { DK_COR(0x1C, 0x1C, 0x1F, 0x00), DK_COR(0x1C, 0x1C, 0x1F, 0xA6), DK_COR(0x1C, 0x1C, 0x1F, 0xFF) };
     GfxRect ar = { c.x, c.y, c.w, 228.0f };
-    if (tex) gfx_arte_cover(ar, tex, tex_aspecto(url), pronto ? 24.0f : 22.0f, 1, a);
+    // A arte nao tem borda suave nos lados: 1 px para dentro nao vaza do cartao.
+    if (tex) gfx_arte_cover((GfxRect){ c.x + 1.0f, c.y, c.w - 2.0f, 227.0f }, tex, tex_aspecto(url), pronto ? 24.0f : 22.0f, 1, a);
     dkDegrade(ar, 0.0f, 0, 3, pos, cor, a);
   } else {
     gfx_sense_material((GfxRect){ c.x, c.y, c.w, 228.0f }, 22.0f, GFX_SM_SEDA, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, a);
@@ -8150,7 +8156,7 @@ static void respCartao(GfxRect c, float f, float a) {
         p = respR.nBlocos && respR.blocos[0].corpo[0] ? respR.blocos[0].corpo : ""; break;
     }
     dkTitulo(40, 600, t, NV_C_GLASS_FG, x, c.y + 225.0f, c.w - 52.0f, -1.25f, a);
-    dkBloco(26, 500, p, NV_C_GLASS_FG_88, x + 2.0f, c.y + 294.0f, c.w - 60.0f, a, 3); }
+    dkBloco(26, 500, p, NV_C_GLASS_FG_88, x + 2.0f, c.y + 294.0f, c.w - 44.0f, a, 3); }
   n = respBotoes(b);
   for (k = 0; k < n; k++) {
     const char *rot = i18n(b[k].rot);
@@ -8202,7 +8208,8 @@ static void desenhaSenseResp(float dx, float a) {
   { int ini = pronto ? -1 : 0, n = SPSENSE_CH_N - ini, corpo = pronto ? 19 : 22;
     float ws[SPSENSE_CH_N + 1], tot = 0.0f, x = lx, y = y0 + respY(1) + (pronto ? 1.0f : 0.0f), vao;
     for (c = ini; c < SPSENSE_CH_N; c++) {
-      ws[c + 1] = dkLargura(corpo, c >= 0 && senseChip == c ? 600 : 500, i18n(c < 0 ? FT_SENSE_TRES_PERGUNTAS : CH_ROT[c])) + (c < 0 ? 30.0f : 0.0f);
+      ws[c + 1] = c < 0 ? 30.0f + dkLargura(corpo, 500, i18n(FT_SENSE_TRES_PERGUNTAS))
+                        : dkTitulo(corpo, senseChip == c ? 600 : 500, i18n(CH_ROT[c]), NV_C_GLASS_FG, -1.0f, 0.0f, 0.0f, -0.5f, 1.0f);
       tot += ws[c + 1];
     }
     vao = fmaxf(12.0f, (w - tot) / (float)(n - 1));
@@ -8214,9 +8221,9 @@ static void desenhaSenseResp(float dx, float a) {
       if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 1, col);
       senseFocoLinha(al, 21.0f, f, a);
       if (c < 0) dkIcone("aj_compass", r.x, r.y + 9.0f, 24.0f, NV_C_GLASS_FG_88, a);
-      dkTexto(corpo, ativo ? 600 : 500, rot, ativo || f > 0.5f ? NV_C_GLASS_FG : pronto ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66,
-              r.x + (c < 0 ? 30.0f : 0.0f), r.y + (pronto ? 10.0f : 8.0f), 0.0f, a);
-      if (ativo) dkFundo((GfxRect){ r.x, r.y + 40.0f, r.w, 2.0f }, 0.0f, NV_C_GLASS_FG, a * (1.0f - focoVisual(f)));
+      dkTitulo(corpo, ativo ? 600 : 500, rot, ativo || f > 0.5f ? NV_C_GLASS_FG : pronto ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66,
+               r.x + (c < 0 ? 30.0f : 0.0f), r.y + (pronto ? 10.0f : 8.0f), 0.0f, c < 0 ? 0.0f : -0.5f, a);
+      if (ativo) dkFundo((GfxRect){ r.x, r.y + (pronto ? 40.0f : 39.5f), r.w, pronto ? 2.0f : 3.0f }, 0.0f, NV_C_GLASS_FG, a * (1.0f - focoVisual(f)));
       x += ws[c + 1] + vao;
     } }
   respCartao((GfxRect){ lx, y0 + respY(2), w, 502.0f }, foco == 2 ? senseAnimFoco(2) : 0.0f, a);
@@ -9012,7 +9019,7 @@ static void desenharPainel(Uint32 agora) {
       y += SPA_H + SPA_VAO;
     }
     spPisoLista = nAtv > 0;
-    if (nAtv > 0) spFim = y - SPA_VAO + scrollY;
+    if (nAtv > 0) spFim = y - SPA_VAO + 10.0f + scrollY;   /* D1-10: painel de 890 */
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AGENDA) {
     // AGENDA DA DOCK (D1-13 YLor7 + D7): fio do tempo de 32 (traco de 2 em
@@ -9052,7 +9059,7 @@ static void desenharPainel(Uint32 agora) {
     avDock(0);
     spPisoLista = avisos_lista_n() > 1;
     spFim = listaTopo() + SP_FOCO_AR + (avisos_lista_n() > 0 ? avDockY(avisos_lista_linhas()) : 60.0f)
-          + (avisosConf ? 42.0f : 0.0f);
+          + (avisosConf ? 42.0f : avisoUnico() ? -14.0f : 0.0f);
     gfx_sem_recorte();
   } else if (aba == SP_ABA_SOCIAL) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());

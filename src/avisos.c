@@ -897,8 +897,11 @@ void avisos_iniciar(void) {
 #endif
     { char id[72], tit[160], txt[420];
       snprintf(id, sizeof id, "crash:%s", crashQuando);
-      snprintf(tit, sizeof tit, "%s", i18n("O app fechou sozinho"));
-      snprintf(txt, sizeof txt, i18n("Em %s o Nuvio parou sem avisar. Se quiser, envie o registro daquela sessão para ajudar a encontrar a causa."), crashQuando);
+      snprintf(tit, sizeof tit, "%s", i18n("O app fechou inesperadamente"));   /* D1-12 */
+      if (agenda_mes(crashQuando) > 0 && strlen(crashQuando) >= 16)
+        snprintf(txt, sizeof txt, i18n("O Nuvio parou em %d de %s às %s. Envie o registro da sessão para ajudar a identificar a causa."),
+                 agenda_dia(crashQuando), i18n(agenda_mes_nome(agenda_mes(crashQuando))), crashQuando + 11);
+      else snprintf(txt, sizeof txt, i18n("Em %s o Nuvio parou sem avisar. Se quiser, envie o registro daquela sessão para ajudar a encontrar a causa."), crashQuando);
       // SEM CARTAO E SEM TOAST NO ARRANQUE (dono, 23/09/2026: "tira a
       // mensagem de enviar o log quando entra no app, ja temos os logs"). A
       // queda fica so na lista de Avisos, em silencio; quem ligou o envio
@@ -1740,7 +1743,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       } else dkDiscoAviso(av, x + 20.0f, y + 20.0f, a);
       dkT(26, 700, av->titulo, NV_C_GLASS_FG, x + 82.0f, y + 20.0f, w - 164.0f, a);
       if (av->texto[0])
-        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66), x + 82.0f, ty - 1.0f, 594.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
+        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
       ty = y + h - 44.0f;
       switch (av->tipo) {
         case AV_REC:    acao = i18n("OK abre Salvos"); break;
@@ -1752,7 +1755,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
         default: break;
       }
       if (acao) { ax += dkT(20, 600, acao, NV_C_GLASS_FG, ax, ty, 0.0f, a) + 8.0f;
-                  ax += dkT(20, 500, "\xc2\xb7 ", NV_C_GLASS_FG_66, ax, ty, 0.0f, a); }
+                  ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_66, ax, ty, 0.0f, a); }
       dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_66, ax, ty, x + w - 20.0f - ax, a);
       if (cx > 0.01f) {   /* Direita tambem chega em Dispensar no cartao aberto */
         const char *d = i18n("Dispensar");
