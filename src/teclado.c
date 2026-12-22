@@ -2713,7 +2713,7 @@ static void teF06Desenhar(Uint32 agora) {
   if (tituloAtual[0]) {
     TxtLinha tit = txt_linha_corta(TE_SPEC_TXT(DISPLAY), tituloAtual,
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 68.0f + dy, p);
+    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 78.5f + dy, p);
   }
 
   // Campo de entrada: (360, 152) 1200x84, margens horizontais 32
@@ -2836,8 +2836,8 @@ static void teF06Desenhar(Uint32 agora) {
       int cg = (int)((tintaRgb >> 8) & 255u);
       int cb = (int)(tintaRgb & 255u);
       TxtEstilo est = (f == 0) ? TE_SPEC_TXT(ROW)
-                    : ehAcao   ? (ehConcluir || emFoco ? TXT_PAPEL_ROW_FOCUS : TE_SPEC_TXT(ROW))
-                    : (emFoco ? TE_SPEC_TXT(TITLE) : TXT_PAPEL_T28M);
+                    : ehAcao && c != 1 ? (ehConcluir || emFoco ? TXT_PAPEL_ROW_FOCUS : TE_SPEC_TXT(ROW))
+                    : (emFoco ? TXT_CB_32S : TXT_V3_LN);   // letras, numeros e "&?!" em 32 (z40Fo6)
       TxtLinha t = bruto
         ? txt_linha_bruta(est, rot, cr, cg, cb, 255)
         : txt_linha_corta(est, rot, cr, cg, cb, 255, r.w - 24.0f);
