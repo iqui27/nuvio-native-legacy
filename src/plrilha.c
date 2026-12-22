@@ -58,13 +58,19 @@ static PlrIlhaPedido ped, ult;      // o deste quadro e o ultimo com corpo
 static int temPed, temUlt, escondida, suprimida, cederRelogio;
 static char pedTexto[200], pedDir[80], pedIcone[32];
 static char ultTexto[200], ultDir[80], ultIcone[32];
-static float relA, p0RelA;          // opacidade do OSD e do estado limpo P0
+static float relA, relAntes, p0RelA;          // opacidade do OSD e do estado limpo P0
 static double falta = -1.0;
 // #202: a velocidade da reproducao (centesimos); fora de 1x vai na pilula,
 // depois do "termina as", no acento.
 static int velCent = VEL_NORMAL;
 static float W, vW, H, vH, A, corpoA, textoA = 1.0f;
 static GfxRect ultRect;
+// Estados das passagens M6 (folha), M11a (pergunta) e M12a (aviso); ver cada funcao.
+static struct { int on, abre, trocando; float deW, deH, paraW, paraH, t, dur; } fol;
+static struct { int on, abre, daPilula; GfxRect origem, de, r; float t, dur, deRaio, raio, deC; } per;
+static GfxRect pilVista;
+static int pilVistaOk;
+static struct { int on, antes; float t, deW; } vol;
 static int ultOk;
 static Uint32 ultQuadro;
 static int dir;
@@ -133,12 +139,13 @@ static int shotTemFim;
 void plrilha_shot_linha(float *t, float *f, int *tf) { *t = shotTxtX; *f = shotFimX; *tf = shotTemFim; }
 void plrilha_shot_reset(void) {
   temPed = temUlt = escondida = suprimida = cederRelogio = 0;
-  relA = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
+  relA = relAntes = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
   W = vW = H = vH = A = corpoA = 0.0f; textoA = 1.0f;
   ultOk = 0; ultQuadro = 0;
   memset(&pilAtual, 0, sizeof pilAtual);
   memset(&pilSaindo, 0, sizeof pilSaindo);
   pilMorphAtivo = 0; pilFadeEntra = 1.0f; pilFadeSai = 0.0f;
+  memset(&fol, 0, sizeof fol); memset(&vol, 0, sizeof vol); memset(&per, 0, sizeof per); pilVistaOk = 0;
   plrilhaLiveGlemEraAtivo = 0; plrilhaLiveGlemFechaMs = 0.0f;
 }
 #endif
@@ -608,7 +615,6 @@ static void plrilha_desenharCorpo_(Uint32 agora);
 // anima so o que mudou, a partir do tamanho atual. Reduzido: a caixa nao se
 // deforma; a folha inteira entra e sai em fade de 120 ms (`trocando` segura o
 // tamanho velho ate o fade zerar).
-static struct { int on, abre, trocando; float deW, deH, paraW, paraH, t, dur; } fol;
 static void formaDoCorpo(float wAntes, float hAntes, float alvoW, float alvoH, int corpo, float dt, int red) {
   float u, c;
   if (!layout_tv_ativo()) { memset(&fol, 0, sizeof fol); return; }
@@ -640,6 +646,43 @@ static void formaDoCorpo(float wAntes, float hAntes, float alvoW, float alvoH, i
   vW = vH = 0.0f;
   if (!fol.abre && u >= 1.0f) fol.on = 0;
 }
+// M11a: a PERGUNTA central (erro de fonte, Retomar) nasce da caixa da Ilha em
+// 320 ms expo-out e volta para ela em 180 ms ease-in; corpo e botoes so nos
+// ultimos 40%. Interrompida, parte da caixa atual. Reduzido: fade no lugar.
+static int perguntaDaIlha(const PlrIlhaPedido *p) {
+  return p->modal == 1 && p->destino.w > 0.0f && layout_tv_ativo() && !player_eh_canal() &&
+         !(anim_politica_reduzida || ajustes_animacoes_reduzidas());
+}
+static void perguntaMorph(int quer, float dt) {
+  float u, c;
+  if (quer && !per.on) {
+    per.on = 1; per.abre = 0;
+    per.daPilula = pilVistaOk;
+    per.origem = per.r = pilVistaOk ? pilVista : modal21_p5_origem_padrao();
+    per.raio = per.origem.h * 0.5f;
+    cenA = per.daPilula ? 1.0f : 0.0f; cenCorpoA = 0.0f;
+  }
+  if (quer != per.abre) {
+    per.abre = quer; per.t = 0.0f; per.dur = quer ? PLR_CURVA_ABRE_MS : PLR_CURVA_FECHA_MS;
+    per.de = per.r; per.deRaio = per.raio; per.deC = cenCorpoA;
+  }
+  per.t = fminf(per.t + dt * 1000.0f, per.dur);
+  u = per.t / per.dur;
+  c = quer ? modal21_curva_abrir(u) : modal21_curva_fechar(u);
+  { GfxRect para = quer ? cenUlt.destino : per.origem;
+    per.r.x = anim_mistura(per.de.x, para.x, c); per.r.y = anim_mistura(per.de.y, para.y, c);
+    per.r.w = anim_mistura(per.de.w, para.w, c); per.r.h = anim_mistura(per.de.h, para.h, c);
+    per.raio = anim_mistura(per.deRaio, quer ? RAIO_CORPO : per.origem.h * 0.5f, c); }
+  if (quer) {
+    cenA = fmaxf(cenA, anim_clamp(u / 0.20f, 0.0f, 1.0f));   // sem a capsula no ar, a caixa acende no comeco
+    cenCorpoA = fmaxf(per.deC, anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f));
+  } else {
+    cenA = fminf(cenA, 1.0f - anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f));
+    cenCorpoA = per.deC * (1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f));
+    if (u >= 1.0f) { cenA = 0.0f; per.on = 0; }
+  }
+  cenW = per.r.w; cenH = per.r.h; cenVW = cenVH = 0.0f;
+}
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 static void cartaoCentro(Uint32 agora) {
   float dt = cenQuadro ? (float)(agora - cenQuadro) / 1000.0f : 1.0f / 60.0f;
@@ -647,11 +690,20 @@ static void cartaoCentro(Uint32 agora) {
   cenQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
   if (temCen) copiar(&cenUlt, &cen, cenUT, cenUD, cenUI);
-  { float alvoW = quer ? cenUlt.w : PIL_H * 0.6f, alvoH = quer ? cenUlt.h : PIL_H * 0.6f;
-    if (cenW <= 0.0f) { cenW = alvoW; cenH = alvoH; }
+  int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  int morph = (quer || per.on) && perguntaDaIlha(&cenUlt);
+  if (!morph) per.on = 0;
+  if (!quer && !per.on) { pilVista = ultRect; pilVistaOk = ultOk && A > 0.5f && H <= CAB_H + 1.0f; }
+  if (morph) perguntaMorph(quer, dt);
+  else {
+    // Reduzido: a caixa some no tamanho dela, sem encolher.
+    float alvoW = quer || red ? cenUlt.w : PIL_H * 0.6f, alvoH = quer || red ? cenUlt.h : PIL_H * 0.6f;
+    if (cenW <= 0.0f || red) { cenW = alvoW; cenH = alvoH; }
     cenW = molaFirme(&cenVW, cenW, alvoW, dt);
     cenH = molaFirme(&cenVH, cenH, alvoH, dt); }
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+  if (morph) {
+    // perguntaMorph ja resolveu caixa e alfas
+  } else if (red) {
     cenA = passoFadeReduzido(cenA, quer ? 1.0f : 0.0f, dt);
     cenCorpoA = cenA;
   } else {
@@ -681,6 +733,13 @@ static void cartaoCentro(Uint32 agora) {
     float raio = RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce);
     if (raio > h * 0.5f) raio = h * 0.5f;
     if (raio > w * 0.5f) raio = w * 0.5f;
+    if (morph) {   // o corpo acompanha a caixa, sem escalar
+      R = per.r; raio = per.raio;
+      F.x = R.x + (R.w - F.w) * 0.5f; F.y = R.y;
+#ifdef NV_SHOT_HOOKS
+      shotCentro = R;
+#endif
+    }
     if (c->semContorno) t21_ilha_folha(R, raio, cenA);
     else if (c->video) plrui_material_video(R, raio, cenA);
     else plrui_material_s(R, raio, c->modal, cenA, c->semSombra);
@@ -695,6 +754,9 @@ void plrilha_desenhar(Uint32 agora) {
   cartaoCentro(agora);
   ESCALA_FIM();
 }
+
+// M12a: o aviso que acaba sem OSD embaixo devolve a pilula a capsula em 180 ms
+// ease-in e apaga no fim do caminho, em vez de sumir num quadro so.
 
 static void plrilha_desenharCorpo_(Uint32 agora) {
   float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
@@ -746,6 +808,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   // pilula apaga no fim do caminho em vez de a folha sumir parada no meio.
   voltando = !quer && !red && !escondida && !corpo && fol.on;
 
+  if (quer || red || escondida || suprimida || temCen || corpo || fol.on || liveCanal) vol.on = 0;
+  else if (vol.antes && !vol.on && W > 0.0f) { vol.on = 1; vol.t = 0.0f; vol.deW = W; }
+  vol.antes = temPed && !corpo && A > 0.5f;
+
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
   dsP = p == &vazio && quer && !liveP0 ? desempenho_forma() : DS_DESLIGADO;
   pilH = liveP0 ? PLRILHA_PAAPC_H : CAB_H;
@@ -775,10 +841,14 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       pilAtual = novoPil;
       pilFadeEntra = 1.0f;
       pilFadeSai = 0.0f;
+    } else if (W <= 0.0f && !temPed && quer) {
+      pilAtual = novoPil;   // o OSD traz a capsula inteira, so por alfa (M1)
+      pilMorphAtivo = 0;
     } else if (!conteudoD21Igual(&pilAtual, &novoPil) && quer) {
-      pilSaindo = pilAtual;
+      if (W > 0.0f) pilSaindo = pilAtual;
+      else memset(&pilSaindo, 0, sizeof pilSaindo);
       pilAtual = novoPil;
-      pilMorphDeW = W > 0.0f ? W : alvoW;
+      pilMorphDeW = W > 0.0f ? W : PIL_MIN_W;   // o aviso cresce da capsula de repouso (M12a)
       pilMorphParaW = alvoW;
       pilMorphExpande = alvoW >= pilMorphDeW;
       pilMorphT = 0.0f;
@@ -811,6 +881,14 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       }
       H = CAB_H;
       vH = 0.0f;
+    } else if (vol.on) {
+      float u;
+      vol.t = fminf(vol.t + dt * 1000.0f, PLR_CURVA_FECHA_MS);
+      u = vol.t / PLR_CURVA_FECHA_MS;
+      W = anim_mistura(vol.deW, PIL_MIN_W, modal21_curva_fechar(u));
+      H = CAB_H; vW = vH = 0.0f;
+      pilMorphAtivo = 0; pilFadeSai = 0.0f;
+      pilFadeEntra = 1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f);
     } else {
       if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; pilMorphAtivo = 0; }
       else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; pilMorphAtivo = 0; }
@@ -847,7 +925,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   if (red) A = passoFadeReduzido(A, quer && !fol.trocando ? 1.0f : 0.0f, dt);
   else if (voltando) A = fol.on ? fminf(A, 1.0f - anim_clamp((fol.t / fol.dur - 0.60f) / 0.40f, 0.0f, 1.0f)) : 0.0f;
+  else if (vol.on) A = fminf(A, 1.0f - anim_clamp((vol.t / PLR_CURVA_FECHA_MS - 0.60f) / 0.40f, 0.0f, 1.0f));
   else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  // M1: so com o OSD por tras, a capsula sai na opacidade dele (era corte no fim).
+  if (relA > 0.01f && relA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !liveP0 && p0RelA <= 0.01f && !horaAte &&
+      central_segurar_progresso(agora) <= 0.0f) A = fminf(A, relA);
+  relAntes = relA;
   if (fol.trocando && A <= 0.01f) { fol.trocando = 0; W = alvoW; H = alvoH; }
 
   { float alvoC = 0.0f;
@@ -860,7 +943,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   textoA = anim_mola(textoA, 1.0f, dt, NV_MOLA_TELA);
 
   { int supF10 = juntosui_suprime_plrilha_player();
-    int sup = suprimida || supF10, esc = escondida;
+    // M11a: a pilula VIRA a pergunta; ela so volta quando a caixa chega de volta.
+    int sup = suprimida || supF10 || (temCen && perguntaDaIlha(&cen)) || per.on, esc = escondida;
     int ceder = cederRelogio && !liveCanal && !temPed && !temUlt && !anelAtivo &&
                 relA <= .01f && dsP == DS_DESLIGADO && central_segurar_progresso(agora) <= 0.f;
     cederRelogio = 0;
@@ -869,15 +953,15 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
     // escondida, ou sem pilula nem corpo (M11b, P6a, P8, P5a sozinho):
     // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
-    if (sup || esc || (temCen && !quer) || (!quer && !voltando && !(temUlt && corpoA > 0.01f) && !red)) {
-      ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = fol.trocando = 0;
+    if (sup || esc || (temCen && !quer) || (!quer && !voltando && !vol.on && !(temUlt && corpoA > 0.01f) && !red)) {
+      ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = fol.trocando = 0; vol.on = 0;
       return;
     }
     // Mantenha a mola em repouso. Ao fim do aviso a cápsula reaparece
     // no mesmo lugar, sem uma segunda entrada ou dois relógios.
     if (ceder) { ultOk = 0; return; }
   }
-  if (A < 0.01f && !fol.trocando && !quer) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = 0; return; }
+  if (A < 0.01f && !fol.trocando && !quer) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = 0; vol.on = 0; return; }
   if (A < 0.01f) { ultOk = 0; return; }
 
   x = liveP0 ? (dir ? PLRILHA_PAAPC_DIR : X_ESQ) : (dir ? NV_TELA_W - X_ESQ : X_ESQ);
@@ -892,7 +976,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     }
     // Sem pedido, OSD, corpo nem hora a ilha so encolhe e some: o miolo vazio
     // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).
-    int conteudoVivo = quer || voltando || (temUlt && corpoA > 0.01f);
+    int conteudoVivo = quer || voltando || vol.on || (temUlt && corpoA > 0.01f);
     float raioPx = h * 0.5f;
     cresce = anim_clamp((h - pilH) / 120.0f, 0.0f, 1.0f);
     if (raioPx > RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce))

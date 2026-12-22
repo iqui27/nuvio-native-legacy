@@ -798,12 +798,10 @@ static void materialCartaoP5b(GfxRect r, float a) {
                    0, 0, 0, 0.45f * a, r, raioPx, a);
     gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), a);
   }
-  gfx_anel(r, raio, (float)NV_BORDER_FLOW00_HAIRLINE,
-           GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
 }
 
 // F11-27 (P5b): botao pilula 60 px — foco em pilula branca ($cta-focus-base / NV_C_AC_GRAFITE)
-// com tinta escura (NV_C_GLASS_BG), repouso com placa sutil e hairline 1 px (z4a9K1.png).
+// com tinta escura (NV_C_GLASS_BG), repouso sem placa, so o fio de 1 px (z4a9K1, XQrYc).
 static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *icone,
                               float foco, float a, float limite) {
   float f = anim_clamp(foco, 0.0f, 1.0f);
@@ -821,12 +819,8 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
   }
   if (f < 0.995f) {
     float ra = a * (1.0f - f);
-    if (ajustes_vidro())
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ra);
-    else
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), ra);
     gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
-             GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ra);
+             GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
   }
   gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(cor), a);
   txt_desenhar_alpha(l, tx + 32.0f, y + (60.0f - (float)l.h) * 0.5f, a);
