@@ -11308,8 +11308,8 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // DEMOROU: uma linha so, curta e calma, fade 120 ms aos 8000 ms (abrecine_demora_alfa).
   { float da = abrecine_demora_alfa(&cine, agora);
     if (da > 0.004f) {
-      TxtLinha l = txt_linha(TXT_G19M, i18n("Só mais um instante…"), 243, 242, 239, 255);
-      txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, 0.62f * v * da);
+      TxtLinha l = txt_linha(TXT_PAPEL_BODY, i18n("Só mais um instante…"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+      txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y - 1.0f, GFX_TOK_A(NV_C_GLASS_FG_88) * v * da);
       y += 34.0f;
     } }
 }
