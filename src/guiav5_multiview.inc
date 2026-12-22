@@ -558,7 +558,12 @@ static float mv_ilha_linha(int id,const char *icon,const char *rot,const char *a
  * de 640 em (1232, 31): abre e recolhe pela T5 e, de uma folha para outra, so a
  * altura anda e o conteudo novo entra. */
 static struct{char tela[32];float h,h_vis,veu;F05Trecho tr;double t_ms;int troca;float k,a,forma;int ptr;}mv_folha;
-static int mv_ilha_aberta(void){return mv_slot_ilha_ativo;}
+/* Sair do Multiview com a folha aberta (Tela cheia) nao desenha o fechamento: a
+ * Ilha termina aqui, senao o relogio do guia e os avisos sumiam ate reabrir. */
+static int mv_ilha_aberta(void){
+  if(mv_slot_ilha_ativo&&strncmp(screen,"multiview-",10))mv_slot_ilha_ativo=0;
+  return mv_slot_ilha_ativo;
+}
 static int mv_folha_abrir(const char *s){
   Uint32 agora=SDL_GetTicks();
   int red=gv_reduzir_movimento(),abrindo=!sem_foco;
@@ -757,7 +762,7 @@ static int mv_activate(int id){
   if(!strcmp(screen,"multiview-slot")){
     if(id==854&&mv_target>=0&&mv_target<4&&mv_items[mv_target].id[0]){
       char cid[128];snprintf(cid,sizeof cid,"%s",mv_items[mv_target].id);
-      video_mv_parar_todos();
+      video_mv_parar_todos();mv_slot_ilha_ativo=0;
       gv_voltar();guia_pedir_canal_id(cid);return 1;
     }
     if(id==850){int t=mv_target;g5ui_open("multiview-escolher");mv_target=t;return 1;}

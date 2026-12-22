@@ -201,7 +201,7 @@ static int gs_so_meus_times;
 
 /* Suppress background header clock/avatar while E-02 or E-03 island is open (F05-P0-02). */
 static int gs_ilha_aberta(void) {
-  return gs_picker_open || gs_picker_ilha.ativa || !strcmp(screen, "esportes-ajustes");
+  return ((gs_picker_open || gs_picker_ilha.ativa) && gv_sports()) || !strcmp(screen, "esportes-ajustes");
 }
 
 static int gs_watch_sheet_mode;
@@ -2149,7 +2149,7 @@ static void gs_watch_sheet_draw(void) {
       GfxRect rr = {px, pr.y + 135.0f + (float)j * 126.0f, rw, 104.0f};
       unsigned t1 = NV_C_GLASS_FG, t2 = NV_C_TEXT_SECONDARY;
       if (foc && ajustes_foco_acento()) { plrui_linha_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = gd_tinta_foco(); }
-      else if (foc) { gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = GD_PAPEL_TINTA; t2 = GD_COM_ALFA(GD_PAPEL_TINTA, 200); }
+      else if (foc) { gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = GD_PAPEL_TINTA; }
       GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
       if (gs_watch[j].logo[0]) gs_marca_papel(gs_watch[j].logo, lb, (float)NV_R_CARD, 4.0f, NV_C_EO_TEXT);
       else gs_cor(lb, (float)NV_R_CARD, NV_C_EO_TEXT, 1.0f);
