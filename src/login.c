@@ -1163,6 +1163,16 @@ void login_vidro_desenhar(GfxRect c, float raio, float alfa, float sombra) {
   aro(c, raio, NV_C_GLASS_DIVIDER, alfa);
 }
 
+// "Entrar na sua conta" com o tracking de -0,6 da prancha.
+static void tituloCartao(float x, float y, float larg, float a) {
+  const char *t = i18n("Entrar na sua conta");
+  TxtLinha l = txt_linha(LG_TXT(DISPLAY), t, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float w = txt_tracking(LG_TXT(DISPLAY), t, GFX_TOK_BYTES(NV_C_GLASS_FG), -1.0f, 0, 1.0f,
+                         (float)NV_TRACKING_FLOW00_DISPLAY);
+  txt_tracking(LG_TXT(DISPLAY), t, GFX_TOK_BYTES(NV_C_GLASS_FG), x + (larg - w) * 0.5f,
+               y + (LG_CAIXA(DISPLAY, LG_LEAD_AUTO) - l.h) * 0.5f, a, (float)NV_TRACKING_FLOW00_DISPLAY);
+}
+
 // Cabecalho: kicker (opcional), titulo e subtitulo (opcional). Devolve a altura.
 static float cabecalho(float x, float y, float larg, const char *kicker, const char *sub, int desenhar) {
   float y0 = y;
@@ -1178,8 +1188,7 @@ static float cabecalho(float x, float y, float larg, const char *kicker, const c
     }
     y += caixa + (float)NV_SP_BUTTONS;
   }
-  if (desenhar && !somenteConteudo) linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta",
-                      NV_C_GLASS_FG, x, y, larg, 1, 1.0f);
+  if (desenhar && !somenteConteudo) tituloCartao(x, y, larg, 1.0f);
   y += LG_CAIXA(DISPLAY, LG_LEAD_AUTO);
   if (sub) {
     y += (float)NV_SP_BUTTONS;
@@ -1218,7 +1227,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
                                 extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
-  float h2 = extra2 ? paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
+  float h2 = extra2 ? paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL),
                                 extra2, NV_C_GLASS_MUT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
   if (!desenhar) return h;
@@ -1236,7 +1245,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   }
   if (extra2) {
     yy += (float)NV_SP_IN_BADGE;
-    paragrafo(LG_TXT(BODY_L), LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL),
+    paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL),
               extra2, NV_C_GLASS_MUT, x + LG_PAD, yy, in, 1, 1.0f, 3);
   }
   return h;
@@ -1422,11 +1431,11 @@ static void colunaQr(float x, float y, float larg, int vidro) {
 static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   const char *cod = lgCodigo(), *pag = lgPagina();
   float y0 = y, a = desenhar ? 1.0f : 0.0f;
-  float leadL = LG_CAIXA(BODY_L, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(HERO, LG_LEAD_AUTO);
+  float leadL = LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(HERO, LG_LEAD_AUTO);
   y += paragrafo(LG_TXT(TITLE), LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT),
                  "Alguém vai configurar esta TV de longe?", NV_C_GLASS_FG, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BUTTONS;
-  y += paragrafo(LG_TXT(BODY_L), leadL, "Diga estes números para a pessoa:", NV_C_GLASS_MUT, x, y, larg, 0, a, 2);
+  y += paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, LG_LEAD_AUTO), "Diga estes números para a pessoa:", NV_C_GLASS_MUT, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BLOCKS;
   if (desenhar) {
     const char *s = cod[0] ? cod : renovando == 1 ? codigoAnterior : "--- ---";
@@ -1443,16 +1452,16 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   y += caixaCod + (float)NV_SP_BLOCKS;
   if (renovando == 2) {
     // iRxk3: o aviso vermelho entre o codigo e o endereco.
-    float ic = LG_CAIXA(BODY_L, 1.0f), iw = ic + (float)NV_SP_IN_BADGE, hAviso;
+    float ic = LG_CAIXA(BODY, 1.0f), iw = ic + (float)NV_SP_IN_BADGE, hAviso;
     if (desenhar)
       gfx_icone((GfxRect){ x, y + (leadL - ic) * 0.5f, ic, ic }, "aj_circle-alert",
                 GFX_TOK_RGBA(NV_C_STATUS_RED));
-    hAviso = paragrafo(LG_TXT(BODY_L), leadL,
+    hAviso = paragrafo(LG_TXT(BODY), leadL,
                        "Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.",
                        NV_C_STATUS_RED, x + iw, y, larg - iw, 0, a, 3);
     y += hAviso + (float)NV_SP_ITEMS;
   }
-  y += paragrafo(LG_TXT(BODY_L), leadL,
+  y += paragrafo(LG_TXT(BODY), leadL,
                  "Ela digita os números neste endereço e entra com a conta que vai ficar nesta TV:",
                  NV_C_GLASS_MUT, x, y, larg, 0, a, 3);
   y += (float)NV_SP_BUTTONS;
@@ -2039,8 +2048,7 @@ void login_desenhar(Uint32 agora) {
     float kicker = visual == LV_EMAIL_MOTION || visual == LV_SEM_SERVIDOR ?
                    LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + NV_SP_BUTTONS : 0;
     if ((visual < LV_D65 || visual == LV_EMAIL_MOTION) && !(visual == LV_EMAIL_MOTION && !teclado_credencial_ime() && teclado_fluxo00_ativo()))
-      linha(LG_TXT(DISPLAY), LG_CAIXA(DISPLAY, LG_LEAD_AUTO), "Entrar na sua conta", NV_C_GLASS_FG,
-            painel.x + LG_PAD, painel.y + LG_PAD + kicker, painel.w - 2 * LG_PAD, 1, 1);
+      tituloCartao(painel.x + LG_PAD, painel.y + LG_PAD + kicker, painel.w - 2 * LG_PAD, 1);
     gfx_opacidade_grupo = grupo;
   }
   if (!usouSnap) desenharVeus();

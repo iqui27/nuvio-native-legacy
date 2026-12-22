@@ -52,6 +52,12 @@ static const char fragmento[] =
   "#ifndef COMPACTO\n"
   " rgb+=contraste*0.42*acento*veu(x,y,1.0);\n"
   "#endif\n"
+  // Mascara #veil da prancha, a mesma do seletor (p8_veu.c): 60% no centro,
+  // 100% no anel de 49% e 40% nas bordas.
+  " float raio=sqrt(2.0*(x-0.5)*(x-0.5)+1.486*(y-0.42)*(y-0.42));\n"
+  " float m=raio<0.49 ? 0.60+0.40*clamp((raio-0.05)/0.44,0.0,1.0)\n"
+  "                   : 1.00-0.60*clamp((raio-0.49)/0.38,0.0,1.0);\n"
+  " rgb=mix(base,rgb,m);\n"
   " float vis=smoothstep(x-0.16,x+0.12,frente);\n"
   " gl_FragColor=vec4(mix(base,rgb,vis),alfa); }\n";
 
