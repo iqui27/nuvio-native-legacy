@@ -303,6 +303,7 @@ static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
 #define D21_ICONE     24.0f
 #define D21_ICONE_VAO 14.0f
 #define D21_SEP_VAO   15.0f
+#define D21_SALA_VAO  10.0f
 static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   char h[16], fim[RELOGIO_FIM_MAX];
   float w = 0.0f;
@@ -349,6 +350,12 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   return w;
 }
 
+// So a sala antes do "Termina as": o filete fica entre os dois (F11-31).
+static int soSalaD21(const PlrPilConteudo *c) {
+  return c->salaAtiva && c->salaNVis > 0 && c->salaRotulo[0] && !c->icone[0] && !c->respira &&
+         !c->texto[0] && c->pontos <= 0 && c->velCent == VEL_NORMAL;
+}
+
 static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   float w = 0.0f;
   if (!c || !c->ativa) return 0.0f;
@@ -356,7 +363,7 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
     float avD = 28.0f, avPasso = 20.0f;
     w += avD + (float)(c->salaNVis - 1) * avPasso;
     if (c->salaRotulo[0]) {
-      w += 10.0f + (float)txt_largura(TXT_G18M, c->salaRotulo);
+      w += 10.0f + (float)txt_largura(TXT_PAPEL_CAPTION_STRONG, c->salaRotulo);
     }
   }
   if (c->icone[0]) {
@@ -383,7 +390,8 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
     w += (float)txt_largura(TXT_HERO_META, v);
   }
   if (c->fim[0]) {
-    if (w > 0.0f) w += c->texto[0] ? D21_SEP_VAO * 2.0f + 1.0f : 16.0f;
+    if (w > 0.0f) w += c->texto[0] ? D21_SEP_VAO * 2.0f + 1.0f :
+                      soSalaD21(c) ? D21_SALA_VAO * 2.0f + 1.0f : 16.0f;
     w += (float)txt_largura(TXT_HERO_META, c->fim);
   }
   return w;
@@ -468,9 +476,9 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     }
     x += avD + (float)(c->salaNVis - 1) * avPasso;
     if (c->salaRotulo[0]) {
-      TxtLinha ls = txt_linha(TXT_G18M, c->salaRotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      TxtLinha ls = txt_linha(TXT_PAPEL_CAPTION_STRONG, c->salaRotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       x += 10.0f;
-      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, 0.92f * a);
+      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, a);
       x += (float)ls.w;
     }
     desenhou = 1;
@@ -533,6 +541,10 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
       gfx_cor((GfxRect){ x + D21_SEP_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
               fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
       x += D21_SEP_VAO * 2.0f + 1.0f;
+    } else if (soSalaD21(c)) {   // "Sala · 3 | Termina as" (F11-31)
+      gfx_cor((GfxRect){ x + D21_SALA_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+      x += D21_SALA_VAO * 2.0f + 1.0f;
     } else if (desenhou) x += 16.0f;
     txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 #ifdef NV_SHOT_HOOKS

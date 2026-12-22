@@ -72,8 +72,10 @@ static const char *nomeCodec(const char *c) {
 // Superficie do cartao P9b: $glass-modal nos dois materiais, opaco no Solido.
 static void vidro(GfxRect r, float raioPx, float a) {
   float raio = raioPx / (r.h > 1.0f ? r.h : 1.0f);
-  gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a,
-                      GFX_TOK_RGB(NV_C_GLASS_MODAL), 1.0f);
+  if (ajustes_vidro())
+    gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_MODAL), 1.0f);
+  else
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
   if (layout_tv_ativo() && ajustes_vidro()) plrui_folha_leitura(r, raioPx, a);
   gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
            GFX_TOK_A(NV_C_STROKE_SOFT) * (ajustes_vidro() ? 0.90f : 0.65f) * a);
