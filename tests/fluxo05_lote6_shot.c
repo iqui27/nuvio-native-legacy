@@ -412,9 +412,10 @@ static void vm_chk(const char *vm,const char *o,float ms,float obtido,VmCurva c,
 }
 static void vm_quadro(SDL_Window *w){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
 static void vm_assenta(SDL_Window *w,int n){for(int f=0;f<n;f++)vm_quadro(w);}
-/* VM11 mede a cor do perfil no framebuffer antes da troca de buffers. */
+/* VM11 mede a cor da barra (acento a 45% do branco, V-10b) no framebuffer
+ * antes da troca de buffers. */
 static float vm_barra(GfxRect m){
-  unsigned cor=v21k_acento(1);
+  unsigned cor=v21_acento_claro();
   int r=cor>>24,g=(cor>>16)&255,b=(cor>>8)&255;
   int x0=(int)m.x+10,x1=(int)(m.x+m.w)-10,best=0;
   for(int y=(int)m.y+300;y<=(int)m.y+312;y++){
@@ -440,6 +441,7 @@ static void vm_tab(SDL_Window *w,const char *dir){
   arte(origem->backdrop,sizeof origem->backdrop,"generated-7.png");
   snprintf(origem->rating,sizeof origem->rating,"7.4");origem->duration=114;origem->age=16;
   snprintf(origem->plot,sizeof origem->plot,"Uma médica de plantão segue um chamado até uma ala que desapareceu dos mapas do hospital.");
+  snprintf(origem->name,sizeof origem->name,"Corredor 9 4K");
   vm_base("vod-filmes",VOD_ITEM+1);vm_assenta(w,60);quadro();
   assert(vod_item(vod_order[1])==origem && vod_item(vod_order[2])==&inventory[2]);
   assert(v21_ncam==1 && !strcmp(v21_cam[0].path,origem->backdrop));
