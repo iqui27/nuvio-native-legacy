@@ -173,6 +173,10 @@ static char vooArte[NV_ARTE_URL_MAX], vooCapa[NV_ARTE_URL_MAX];
 // TCL, 02/10: lento demais para a saida.)
 #define VOO_DISSOLVE_MS 150u
 static int vooDissolve;
+// MOVIMENTO REDUZIDO (M12b): sem voo; a Home aparece em 120 ms com a pilula ja
+// pousada. vooFade = pedido, e o relogio comeca no primeiro quadro desenhado.
+static int vooFade;
+static Uint32 vooFadeDesde, vooFadePedido;
 // SALVAR (ilha_salvar): a capa voa ate o icone do aviso "salvar-aviso".
 #define SALVAR_CHAVE ILHA_ACAO_CHAVE
 static int svooQuer, svoo;           // quer = pedido a espera do aviso na tela
@@ -664,7 +668,7 @@ void ilha_cartao_invalidar(int qual) {
     memset(&pedidoC, 0, sizeof pedidoC);
   }
   if (qual == ILHA_VIVO) {
-    voo = vooDissolve = vooAlvoOk = 0; pousouEm = 0;
+    voo = vooDissolve = vooAlvoOk = vooFade = 0; pousouEm = 0;
     vooArte[0] = vooCapa[0] = 0;
   }
 }
@@ -728,6 +732,17 @@ void ilha_coberta(int c) {
 int ilha_rect(float *x, float *y, float *w, float *h) {
   if (!ultRectOk) return 0;
   *x = ultRect.x; *y = ultRect.y; *w = ultRect.w; *h = ultRect.h;
+  return 1;
+}
+
+// Geometria da mini capa do F11-29, a mesma que desenharModal usa.
+static GfxRect vivoCapa(GfxRect m) { return (GfxRect){ m.x + 28.0f, m.y + 88.0f, 168.0f, 96.0f }; }
+int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) {
+  GfxRect c;
+  if (!modalAberto || modalAviso || modalAtividade || modalQual != ILHA_VIVO || !ultRectOk ||
+      !layout_tv_ativo() || telefoneui_ativo()) return 0;
+  c = vivoCapa(ultRect);
+  *x = c.x; *y = c.y; *w = c.w; *h = c.h;
   return 1;
 }
 
@@ -2882,7 +2897,7 @@ static void desenharModal(GfxRect m, float a) {
     y0 += 60.0f;
     // Mini-capa 16:9 (168x96) + barra de progresso na base + titulo/ep/estado
     { const char *arte = c->arte[0] ? c->arte : c->poster;
-      GfxRect capa = { x0, y0, 168.0f, 96.0f };
+      GfxRect capa = vivoCapa(m);
       GLuint tex = arte[0] ? tex_obter_larg(arte, capa.w) : 0;
       float pr = anim_clamp(c->progresso, 0.0f, 1.0f);
       if (tex) {
@@ -3060,18 +3075,21 @@ int ilha_minimizar(const char *fundoReserva) {
   if (!temCartao[ILHA_VIVO] || !ajustes_relogio_ligado()) return 0;
   altBase = SDL_GetTicks();
   cartaoCiclo = ILHA_VIVO; cartaoMudouEm = altBase;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { voo = 0; return 1; }
   snprintf(vooArte, sizeof vooArte, "%s", c->arte[0] ? c->arte : fundoReserva ? fundoReserva : "");
   // A arte do episodio pode nunca ter sido decodificada nesta sessao (serie
   // aberta pelo Continuar): o fundo do titulo, que a pagina acabou de mostrar.
   if (vooArte[0] && !tex_obter_larg_qualquer(vooArte, 960.0f) && fundoReserva && fundoReserva[0])
     snprintf(vooArte, sizeof vooArte, "%s", fundoReserva);
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+    voo = vooDissolve = 0; vooFade = 1; vooFadeDesde = 0; vooFadePedido = altBase;
+    return 1;
+  }
   snprintf(vooCapa, sizeof vooCapa, "%s", c->poster);
   vooDissolve = 0;
   // vooDesde = 0: o relogio do voo comeca no primeiro quadro DESENHADO. O
   // ultimo quadro da ilha foi antes do player, e um dt de minutos daria o
   // primeiro passo inteiro de uma vez.
-  voo = 1; vooT = 0.0f; vooDesde = 0; vooAlvoOk = 0; pousouEm = 0;
+  voo = 1; vooFade = 0; vooT = 0.0f; vooDesde = 0; vooAlvoOk = 0; pousouEm = 0;
   printf("[ilha] minimizar: %s -> mini capa\n", c->imdb);
   return 1;
 }
@@ -3079,7 +3097,7 @@ int ilha_minimizar(const char *fundoReserva) {
 int ilha_minimizando(void) { return voo; }
 
 void ilha_minimizar_dissolver(int sim) {
-  if (voo) vooDissolve = sim ? 1 : 0;
+  if (voo || vooFade) vooDissolve = sim ? 1 : 0;
   if (voo && sim) printf("[ilha] minimizar: dissolve a partir do video parado\n");
 }
 
@@ -3166,6 +3184,25 @@ static void desenharVoo(GfxRect pilulaFinal, int fase) {
     if (d >= 1.0f) vooDissolve = 0;
     else gfx_dissolver_tela(d * d * (3.0f - 2.0f * d));
   }
+}
+
+// O fade do reduzido. Com o video parado no plano de baixo (Android) o quadro
+// inteiro entra por alfa; sem ele, a arte que abriria o voo (ou o preto)
+// se apaga sobre a Home, com a pilula ja por cima. fase como em desenharVoo.
+static void desenharVooFade(int fase, Uint32 agora) {
+  float d;
+  if (!vooFade) return;
+  // Ilha coberta na saida: o pedido velho nao vira um piscar preto depois.
+  if (!vooFadeDesde && SDL_GetTicks() - vooFadePedido > 500u) { vooFade = vooDissolve = 0; return; }
+  if (!vooFadeDesde) vooFadeDesde = agora ? agora : 1;
+  d = (float)(agora - vooFadeDesde) / (float)NV_MOTION_FADE_REDUCED_MS;
+  if (d >= 1.0f) { vooFade = vooDissolve = 0; return; }
+  if (fase == 0 && !vooDissolve) {
+    GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (vooArte[0] && tex_obter_larg_qualquer(vooArte, 960.0f)) vooArteEm(vooArte, t, 0.0f, 1.0f - d);
+    else gfx_cor(t, 0.0f, 0, 0, 0, 1.0f - d);
+  }
+  else if (fase == 1 && vooDissolve) gfx_dissolver_tela(d);
 }
 
 static void vooPasso(Uint32 agora) {
@@ -3447,9 +3484,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if (!vis) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = NV_ILHA_H * 0.6f; vW = vH = 0.0f; }
       ancDef = 0; ultRectOk = 0; coberta = 0; ultDesenho = 0;
       if (voo) { desenharVoo(pf, 0); desenharVoo(pf, 1); }
+      desenharVooFade(0, agora); desenharVooFade(1, agora);
       return;
     }
     if (voo) desenharVoo(pf, 0);
+    desenharVooFade(0, agora);
     vooPf = pf; }
   ancDef = 0;
   { float w = W < H ? H : W, h = H < 8.0f ? 8.0f : H;
@@ -3564,6 +3603,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     // (com a hora e a mini capa do pouso) passa por cima — nunca o video
     // cobrindo o relogio que e o destino dele.
     if (voo) desenharVoo(vooPf, 1);
+    desenharVooFade(1, agora);
     // At rest (no modal, no body) the island is the A27 top chrome: the same
     // material and tint as the bar and the avatar chip (gfx_chrome).
     if (repouso && clockSocial && mostra == M_RELOGIO && !senseEst && dsMostra == DS_DESLIGADO) {

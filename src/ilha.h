@@ -346,6 +346,9 @@ int  ilha_minimizar(const char *fundoReserva);
 // (sessao retida, Android) e o voo nasce dissolvendo a partir dele.
 void ilha_minimizar_dissolver(int sim);
 int  ilha_minimizando(void);
+// A mini capa do cartao expandido do player minimizado (F11-29), de onde o
+// video volta a crescer. 0 = o cartao nao esta aberto nessa forma.
+int  ilha_vivo_capa_rect(float *x, float *y, float *w, float *h);
 
 // Retangulo da pilula (ou do modal, enquanto ele esta na tela) no ultimo
 // quadro: e de onde o painel de Salvos nasce e para onde ele recolhe. 0 quando

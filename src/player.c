@@ -3176,6 +3176,8 @@ static void janelaMandar(PlrRect r);
 static int     janAtiva;
 static float   janT;
 static Uint32  janEm;
+static Uint32  janMs;                // entre degraus; 0 = o do guia (PLR_ENC_MS)
+static Uint32  cruzaRetidoEm;        // movimento reduzido: a volta da Ilha cruza da pagina
 static PlrRect janDe, janPara, janAgora;
 
 static PlrRect aspectoRectQ(int modo, float q) {
@@ -5594,7 +5596,7 @@ static void janelaAnimar(PlrRect de, PlrRect para) {
   janAtiva = 0;
   aplicarAspecto();
 #else
-  janDe = de; janPara = para; janAgora = de; janT = 0.0f; janEm = 0; janAtiva = 1;
+  janDe = de; janPara = para; janAgora = de; janT = 0.0f; janEm = 0; janMs = 0; janAtiva = 1;
 #endif
 }
 // Um degrau por PLR_ENC_MS. Curva ease-out (1-(1-t)^3): parte rapido e
@@ -5604,17 +5606,41 @@ static void janelaPasso(Uint32 agora) {
   if (!janAtiva || agora < janEm) return;
   janT += 1.0f / (float)PLR_ENC_PASSOS;
   if (janT > 1.0f) janT = 1.0f;
-  u = 1.0f - janT; k = 1.0f - u * u * u;
+  u = 1.0f - janT; k = janMs ? 1.0f - (u > 0.0f ? powf(2.0f, -10.0f * janT) : 0.0f) : 1.0f - u * u * u;
   janAgora.x = janDe.x + (janPara.x - janDe.x) * k;
   janAgora.y = janDe.y + (janPara.y - janDe.y) * k;
   janAgora.w = janDe.w + (janPara.w - janDe.w) * k;
   janAgora.h = janDe.h + (janPara.h - janDe.h) * k;
-  janEm = agora + PLR_ENC_MS;
+  janEm = agora + (janMs ? janMs : PLR_ENC_MS);
   if (janT >= 1.0f) {
     janAtiva = 0;
     if (mini) janelaMandar(miniDestino());
     else aplicarAspecto();
   } else janelaMandar(janAgora);
+}
+
+// A VOLTA DA ILHA (F11-29, M12b): Retomar no cartao do player minimizado. O
+// video cresce da mini capa ate a tela cheia em 320 ms expo-out, com a Home em
+// volta, sem recarregar. Os mesmos degraus do guia, mais juntos. Reduzido:
+// nada anda, a pagina cruza para o video em 120 ms (player_desenhar).
+#define PLR_VOLTA_MS (320u / PLR_ENC_PASSOS)
+void player_crescer_de(float x, float y, float w, float h) {
+  Uint32 agora = SDL_GetTicks();
+  if (!aberto || !comVideo || mini || w < 2.0f || h < 2.0f) return;
+  if (playerAnimReduzida()) { cruzaRetidoEm = agora ? agora : 1; return; }
+  janelaAnimar((PlrRect){ x, y, w, h }, telaCheia());
+  if (!janAtiva) return;
+  janMs = PLR_VOLTA_MS; janEm = agora + janMs;
+  janelaMandar(janAgora);
+}
+// 0..1 da volta com movimento reduzido; 1 = nao ha cruzamento.
+static float cruzaRetido(void) {
+  Uint32 d;
+  if (!cruzaRetidoEm) return 1.0f;
+  d = SDL_GetTicks() - cruzaRetidoEm;
+  if (aberto && !mini && d < NV_MOTION_FADE_REDUCED_MS) return (float)d / (float)NV_MOTION_FADE_REDUCED_MS;
+  cruzaRetidoEm = 0;
+  return 1.0f;
 }
 
 int player_janela_animando(float *x, float *y, float *w, float *h) {
@@ -11206,6 +11232,7 @@ static void fundoAbertura(const CatItem *c, float v, float f, float entradaArte,
 // M10/M10a reduzido: "crossfade direto de 120 ms, sem corte preto". So nesses
 // quadros o app desenha a pagina por baixo do player (app.c).
 int player_abertura_cruzando(void) {
+  if (cruzaRetidoEm && player_visivel() && cruzaRetido() < 1.0f) return 1;
   return aberturaPagina && player_visivel() && playerAnimReduzida() && player_carregando() &&
          !retomandoFundo() && !ehCanal() && !erroFonte && !saindo;
 }
@@ -11493,7 +11520,7 @@ void player_desenhar(Uint32 agora) {
   int furar = (player_com_video() && !esperandoFonte) || quadroMorno;   // abrindo a fonte: sem furo, so preto
   if (retomandoFundo() && !video_pronto() && !ehCanal()) furar = 0;
 #ifdef NV_SHOT_HOOKS
-  if (shotSemFuro && encolhe > 0.999f) furar = 0;   // capturas: a arte faz de video
+  if (shotSemFuro && encolhe > 0.999f && !janAtiva && !cruzaRetidoEm) furar = 0;   // capturas: a arte faz de video
 #endif
 #ifdef NV_TPK
   // O FURO SO COM IMAGEM (#188). O host manda `pronto` ANTES do Start (Video.cs,
@@ -11561,8 +11588,39 @@ void player_desenhar(Uint32 agora) {
     // CRESCENDO DO PREVIEW DO GUIA: o furo segue o retangulo do degrau, com
     // canto arredondado, e fora dele NAO ha preto — o guia continua a vista
     // em volta ate o video tomar a tela.
-    if (janAtiva) {
+    float cruza = cruzaRetido();
+    if (cruza < 1.0f) {
+      // Reduzido: a pagina inteira perde alfa sobre o video, e as tarjas (se a
+      // proporcao deixar) entram em preto na mesma fracao.
+#ifdef NV_SHOT_HOOKS
+      if (shotSemFuro) {
+        const char *arte = c && c->backdrop[0] ? artehero_url(c) : NULL;
+        GLuint tv = arte ? tex_obter_hero(arte) : 0;
+        if (tv) { gfx_tex_aspect_atual = tex_aspecto(arte);
+                  gfx_rect(tela, tv, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, cruza);
+                  gfx_tex_aspect_atual = 0.0f; }
+      } else
+#endif
+      gfx_dissolver_tela(1.0f - cruza);
+      if (furo.y > 0.0f) {
+        gfx_cor((GfxRect){ 0, 0, NV_TELA_W, furo.y }, 0.0f, 0, 0, 0, cruza);
+        gfx_cor((GfxRect){ 0, furo.y + furo.h, NV_TELA_W, NV_TELA_H - furo.y - furo.h }, 0.0f, 0, 0, 0, cruza);
+      }
+      if (furo.x > 0.0f) {
+        gfx_cor((GfxRect){ 0, 0, furo.x, NV_TELA_H }, 0.0f, 0, 0, 0, cruza);
+        gfx_cor((GfxRect){ furo.x + furo.w, 0, NV_TELA_W - furo.x - furo.w, NV_TELA_H }, 0.0f, 0, 0, 0, cruza);
+      }
+    } else if (janAtiva) {
       GfxRect fa = { janAgora.x, janAgora.y, janAgora.w, janAgora.h };
+#ifdef NV_SHOT_HOOKS
+      if (shotSemFuro) {
+        const char *arte = c && c->backdrop[0] ? artehero_url(c) : NULL;
+        GLuint tv = arte ? tex_obter_hero(arte) : 0;
+        if (tv) { gfx_tex_aspect_atual = tex_aspecto(arte);
+                  gfx_rect(fa, tv, GFX_CARD, 0, 0, 0, (16.0f * (1.0f - janT)) / (fa.h > 1.0f ? fa.h : 1.0f), 0, 0, 0, 1.0f);
+                  gfx_tex_aspect_atual = 0.0f; }
+      } else
+#endif
       gfx_furo_raio(fa, (16.0f * (1.0f - janT)) / (fa.h > 1.0f ? fa.h : 1.0f));
     } else {
       // VIDEO RECUADO PARA O "A SEGUIR" / "MAIS COMO ESTE" (Glass UI): em

@@ -421,6 +421,9 @@ int  player_janela_animando(float *x, float *y, float *w, float *h);
 // 1 nos 120 ms da abertura com movimento reduzido (M10a), quando a pagina de
 // onde se abriu ainda precisa ser desenhada por baixo do crossfade.
 int  player_abertura_cruzando(void);
+// Depois de player_retomar_retido: o video cresce deste retangulo (a mini capa
+// do cartao da Ilha) ate a tela cheia, 320 ms expo-out; reduzido, cruza em 120.
+void player_crescer_de(float x, float y, float w, float h);
 
 // --- MODOS DE PROPORCAO -----------------------------------------------------
 // Os OITO modos do app web, na mesma ordem e com os mesmos fatores
