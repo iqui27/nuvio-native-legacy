@@ -131,7 +131,7 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
         snprintf(m.texto, sizeof m.texto, i18n("%s abre no player do Nuvio ou em outro app desta TV."), pendTitulo);
     }
     memset(&e, 0, sizeof e);
-    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_circle-play";
+    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_monitor-play";
     e.texto = i18n("Onde reproduzir?"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
     ilha_avisar_ex(&e);
     perguntaAberta = 1;
