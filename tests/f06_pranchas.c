@@ -296,23 +296,23 @@ static void vtItens(const PrTit *v, int n, const char *tipo) {
   for (int i = n; i < 50; i++) { gVtItens[i] = gVtItens[n - 1]; snprintf(gVtItens[i].imdb, sizeof gVtItens[i].imdb, "tt%07d", 9000300 + i); }
   gVtN = 50;
 }
-static void vtFoto(const char *id) {
-  for (int i = 0; i < 60; i++) {
-    if (i < 30) SDL_Delay(25);
-    rel += 16; vertudo_atualizar(1.0f / 60.0f, rel);
-    SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
-    glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
-    vertudo_desenhar(rel);
-    if (i == 59) {
-      char path[1024]; unsigned char *pix = malloc(1920 * 1080 * 4);
-      SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
-      glFinish(); glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
-      for (int y = 0; y < 1080; y++) memcpy((char *)s->pixels + y * s->pitch, pix + (1079 - y) * 1920 * 4, 1920 * 4);
-      snprintf(path, sizeof path, "%s/%s.png", saida, id); assert(IMG_SavePNG(s, path) == 0); SDL_FreeSurface(s); free(pix);
-      printf("%s\n", id);
-    }
-    SDL_GL_SwapWindow(win);
+static void vtQuadro(const char *id) {
+  rel += 16; vertudo_atualizar(1.0f / 60.0f, rel);
+  SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
+  glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
+  vertudo_desenhar(rel);
+  if (id) {
+    char path[1024]; unsigned char *pix = malloc(1920 * 1080 * 4);
+    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
+    glFinish(); glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
+    for (int y = 0; y < 1080; y++) memcpy((char *)s->pixels + y * s->pitch, pix + (1079 - y) * 1920 * 4, 1920 * 4);
+    snprintf(path, sizeof path, "%s/%s.png", saida, id); assert(IMG_SavePNG(s, path) == 0); SDL_FreeSurface(s); free(pix);
+    printf("%s\n", id);
   }
+  SDL_GL_SwapWindow(win);
+}
+static void vtFoto(const char *id) {
+  for (int i = 0; i < 60; i++) { if (i < 30) SDL_Delay(25); vtQuadro(i == 59 ? id : NULL); }
 }
 static void vtTecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; vertudo_evento(&e); e.type = SDL_KEYUP; vertudo_evento(&e); }
 
@@ -426,6 +426,16 @@ int main(int argc, char **argv) {
   gVt = 1;
   SE("B8-01") { vtItens(PR_B801, N(PR_B801), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated"); vtFoto("B8-01"); vertudo_fechar_seco(); }
   SE("B8-03") { vtItens(PR_B803, N(PR_B803), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated"); vtFoto("B8-01x"); vtTecla(SDLK_RIGHT); vtFoto("B8-03"); vertudo_fechar_seco(); }
+  // B8-M1 nao tem prancha: a troca do painel quadro a quadro (16 ms cada).
+  SE("B8-M1") {
+    vtItens(PR_B803, N(PR_B803), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated");
+    vtFoto("B8-M1-0"); vtTecla(SDLK_RIGHT); vtFoto("B8-M1-x"); vtTecla(SDLK_LEFT); vtFoto("B8-M1-x"); vtTecla(SDLK_RIGHT);
+    for (int q = 1; q <= 13; q++) {
+      char id[24]; snprintf(id, sizeof id, "B8-M1-%d", q * 16);
+      vtQuadro(q % 3 == 1 ? id : NULL);
+    }
+    vertudo_fechar_seco();
+  }
   SE("B8-02") {
     static ColFolder c; static ColSource s[6];
     static const char *const T[] = { "Marvel Studios", "Marvel Animation", "Marvel Television", "Sony Pictures", "20th Century", "Netflix" };

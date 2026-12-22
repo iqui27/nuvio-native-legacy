@@ -741,8 +741,8 @@ static void teste_geometria_e_clamp_parcial(void) {
   assert(spy_recortes_n > 0);
   assert(approx(spy_recortes[0].y + spy_recortes[0].h, 1032.0f, 0.5f));
   /* B8-01 (yRxT0, 22/12): profundidade 0,30 blur 50 e halo claro blur 44 no
-   * cartaz focado, mais a sombra do painel. */
-  assert(spy_sombras_n >= 3);
+   * cartaz focado; o painel nao tem sombra. */
+  assert(spy_sombras_n == 2);
   {
     int fundo = 0, halo = 0;
     for (int i = 0; i < spy_sombras_n; i++) {
