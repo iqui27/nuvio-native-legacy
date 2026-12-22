@@ -941,9 +941,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   else if (vol.on) A = fminf(A, 1.0f - anim_clamp((vol.t / PLR_CURVA_FECHA_MS - 0.60f) / 0.40f, 0.0f, 1.0f));
   else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   // M1: so com o OSD por tras, a capsula sai na opacidade dele (era corte no fim).
-  if (relA > 0.01f && relA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !liveP0 && p0RelA <= 0.01f && !horaAte &&
-      central_segurar_progresso(agora) <= 0.0f) A = fminf(A, relA);
-  relAntes = relA;
+  { float osdA = fmaxf(relA, p0RelA);
+    if (osdA > 0.01f && osdA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !liveP0 && !horaAte &&
+        central_segurar_progresso(agora) <= 0.0f) A = fminf(A, osdA);
+    relAntes = osdA; }
   if (fol.trocando && A <= 0.01f) { fol.trocando = 0; W = alvoW; H = alvoH; }
 
   { float alvoC = 0.0f;

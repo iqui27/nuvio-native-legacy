@@ -418,6 +418,9 @@ void player_mini_guia_preencher(int on);
 int  player_mini_no_guia_ativo(void);
 void player_minimizar_para_guia(float x, float y, float w, float h);
 int  player_janela_animando(float *x, float *y, float *w, float *h);
+// 1 nos 120 ms da abertura com movimento reduzido (M10a), quando a pagina de
+// onde se abriu ainda precisa ser desenhada por baixo do crossfade.
+int  player_abertura_cruzando(void);
 
 // --- MODOS DE PROPORCAO -----------------------------------------------------
 // Os OITO modos do app web, na mesma ordem e com os mesmos fatores

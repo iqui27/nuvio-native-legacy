@@ -521,6 +521,7 @@ static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
 // ou o ponteiro devolve os controles inteiros, como antes. `cheio` e a mola
 // desse resto: 0 com so a barra, 1 com tudo.
 static int   soBarra = 0;
+static PlrCurvaAnim soBarraCurva;   // M2: `anim` enquanto so a barra esta de pe
 static float cheio = 1.0f;
 static float focoB[PLR_NBTNS];     // mola de foco de cada botao
 // A FILEIRA DE BOTOES FECHA COM O FOCO NA BARRA (pedido do dono, 03/10): quem
@@ -1699,6 +1700,7 @@ static float abrindoFundo;   // o preto da abertura, que sai junto com o cartao
 static Uint32 abrindoFundoUlt;
 // A TELA CINEMA da abertura (#205, abrecine.h): no lugar do cartao, por padrao.
 static AbreCine cine;
+static int aberturaPagina;   // aberto por cima de uma pagina: M10 reduzido cruza dela
 // O botao em foco no modal do erro:
 // (P6a, trio canonico: Proxima fonte / Fontes / Nuvio Sense)
 //   2 botoes (sem acao do Farol): 0 = Fontes, 1 = Nuvio Sense.
@@ -3541,6 +3543,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // nao ha cards de episodios nem "Up next". Idempotente com o roteador de app.c.
   desc_episodios_garantir(idx);
   fonteAcaoInvalidar();
+  if (!aberto) aberturaPagina = !mini;
   aberto = 1; saindo = 0; pediuSair = 0; barraFoco = 0;
   playinfo_close();
   // Fileira de capitulos do titulo anterior nao fica aberta no novo (o indice
@@ -8075,7 +8078,9 @@ void player_evento(const SDL_Event *e) {
     }
     if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
       acordar();
-      if (trechoPulavel(NULL)) { skipFoco = 1; barraFoco = 1; }
+      // M7: com o Pular na tela o OSD sobe com o foco no Pausar; CIMA a partir
+      // da barra leva ao Pular. OK com o Pular sozinho ja foi tratado acima.
+      if (trechoPulavel(NULL)) { botao = PLR_PLAY; barraFoco = skipFoco = 0; }
       else if (k == SDLK_DOWN) barraFoco = 0;   // BAIXO revela a fileira
     }
     return;
@@ -9376,7 +9381,9 @@ void player_atualizar(float dt, Uint32 agora) {
 
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
-    anim = red ? passoFadeReduzido(anim, osdAlvo ? 1.0f : 0.0f, dt)
+    // M2: a barra sozinha entra em 320 ms expo-out e sai em 180 ms ease-in; os
+    // controles inteiros, e a promocao da barra a eles, seguem na mola (M1).
+    anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)
                : anim_mola(anim, osdAlvo ? 1.0f : 0.0f, dt,
                            osdAlvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   // ABRINDO A FONTE, SO A ILHA (dono, 03/10: "quando clicar para ver o filme
@@ -10268,12 +10275,8 @@ static void desenharLegendaPrincipal(float *topoPilha){
   if (n <= 0 && faixas_estilo_topo() && !faixas_legenda_eh_pgs()) {
     char preview[sizeof cues[0].texto];
     memset(&cues[0], 0, sizeof cues[0]);
-    if (ajustes_idioma() == IDIOMA_PT)
-      snprintf(preview, sizeof preview, "Assim ficará a\nsua legenda na tela");
-    else
-      snprintf(preview, sizeof preview, "%s", i18n("Assim a legenda vai aparecer"));
-    if (!strchr(preview, '\n')) {
-      size_t len = strlen(preview), melhor = 0, distancia = (size_t)-1;
+    snprintf(preview, sizeof preview, "%s", i18n("Assim a legenda vai aparecer"));
+    { size_t len = strlen(preview), melhor = 0, distancia = (size_t)-1;
       for (size_t k = 1; k < len; k++) if (preview[k] == ' ') {
         size_t d = k > len / 2 ? k - len / 2 : len / 2 - k;
         if (d < distancia) { melhor = k; distancia = d; }
@@ -10471,7 +10474,15 @@ static void desenharAcoesEpisodioCorpo(void){
   // (ofertaProximo). Duas interfaces para a mesma coisa na mesma tela era o
   // defeito de fundo; sobrou uma.
   (void)prox;
-  if(!trecho){skipFoco=0;return;}
+  // M7: ao acabar o trecho, com Back ou passados os 10 s o botao SAI em 180 ms
+  // na pose em que estava; ate aqui ele sumia num quadro so.
+  static int saiTipo, saiSel;
+  int sai = !trecho;
+  if (sai) {
+    skipFoco = 0;
+    if (!skipAnimAtivo || skipAnim <= 0.005f) return;
+    tipo = saiTipo;
+  }
   {
     // P5a: alinhado a direita da fileira. Sobe acima da barra quando o OSD abre.
     // Creditos com cena depois (feat/mkv-chapter-segments, Nuvio TV "Skip to
@@ -10484,7 +10495,8 @@ static void desenharAcoesEpisodioCorpo(void){
                     paraCena?"P\xc3\xb3s-cr\xc3\xa9" "ditos":
                     tipo==INTRO_CREDITOS&&epE<=0?"Pular cr\xc3\xa9" "ditos":
                     tipo==INTRO_CREDITOS?"Pular encerramento":"Pular abertura";
-    int sel=(skipFoco&&visivel)||!visivel;
+    int sel=sai?saiSel:(skipFoco&&visivel)||!visivel;
+    saiTipo=tipo; saiSel=sel;
     float sa = skipAnimAtivo ? skipAnim : 1.0f;
     float dy = playerAnimReduzida() ? 0.0f : (1.0f - sa) * 16.0f;
     PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), sel, NULL, 0);
@@ -10498,7 +10510,7 @@ static void desenharAcoesEpisodioCorpo(void){
       plrVeuBase(NV_VTELA_W, NV_VTELA_H, 300, 0, 0.45f, 0.55f * veu, 0.60f * veu);
     }
     GfxRect p = plrAcaoDesenhar(acao, x, y, alfa);
-    if (ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
+    if (!sai && ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
   }
 }
 
@@ -11191,6 +11203,23 @@ static void fundoAbertura(const CatItem *c, float v, float f, float entradaArte,
 
 }
 
+// M10/M10a reduzido: "crossfade direto de 120 ms, sem corte preto". So nesses
+// quadros o app desenha a pagina por baixo do player (app.c).
+int player_abertura_cruzando(void) {
+  return aberturaPagina && player_visivel() && playerAnimReduzida() && player_carregando() &&
+         !retomandoFundo() && !ehCanal() && !erroFonte && !saindo;
+}
+// O preto por baixo da arte so entra no crossfade quando ela nao cobre a tela.
+static float pretoDoCruzamento(const CatItem *c) {
+  if (abrecine_cinema(&cine) && ajustes_abertura_fundo() == 1) {
+    const char *arte = cinemaArteObter(c);
+    float ar = arte && tex_obter_hero(arte) ? tex_aspecto(arte) : 0.0f;
+    float ra = ar > 0.0f ? ((float)NV_TELA_W / (float)NV_TELA_H) / ar : 0.0f;
+    if (!cinemaPoster && ra >= 0.80f && ra <= 1.25f) return 0.0f;
+  }
+  return cine.veu;
+}
+
 static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
@@ -11501,7 +11530,8 @@ void player_desenhar(Uint32 agora) {
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
     abrecine_passo(&cine, ((player_carregando() && !retomandoFundo()) || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
-    if (erroFonte || saindo || ehCanal()) cine.veu = 0.0f; }
+    if (erroFonte || saindo || ehCanal()) cine.veu = 0.0f;
+    if (aberturaPagina && (cine.veu >= 1.0f || !player_abertura_cruzando())) aberturaPagina = 0; }
   // Live video below (hardware plane): the glass of the frame is translucent
   // flat glass, no capture, no blur; the video shows through the hole.
   if (furar) gfx_vidro_fosco_bloquear();
@@ -11595,7 +11625,8 @@ void player_desenhar(Uint32 agora) {
       // desenhada por baixo do player, aparecia atras da ilha enquanto ele
       // abria — e a cada troca de fonte/tentativa.
       gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f,
-              (player_carregando() && !player_id_canal()[0] && !saindo) ? 1.0f : entrada);
+              aberturaPagina ? pretoDoCruzamento(c)
+              : (player_carregando() && !player_id_canal()[0] && !saindo) ? 1.0f : entrada);
     } else {
       gfx_cor(tela, 0.0f, 0.04f, 0.04f, 0.05f, entrada);
     }
@@ -13242,8 +13273,12 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).
   float eEnt  = 1.0f - (1.0f - entrada) * (1.0f - entrada) * (1.0f - entrada);
-  float desce = playerAnimReduzida() ? 0.0f
-              : ((1.0f - anim) * PLR_DESLIZE + (1.0f - eEnt) * PLR_DESLIZE * 1.4f);
+  // M5: na troca com o painel da pausa a barra e as acoes ficam no lugar; o
+  // titulo e os rotulos daqui cruzam com os do painel, sem um por cima do outro.
+  float pausaA = pausao_anim_alfa();
+  ac *= 1.0f - pausaA;
+  float desce = playerAnimReduzida() || pausaA > 0.01f ? 0.0f
+              : ((1.0f - anim) * ((float)NV_MOTION_ENTER_DY + (PLR_DESLIZE - (float)NV_MOTION_ENTER_DY) * cheio) + (1.0f - eEnt) * PLR_DESLIZE * 1.4f);
 
   float ySo = ajustes_seekr_ligado() ? PLR_BARRA_Y_SEEKR : PLR_BARRA_Y_SO;
   float yCheio = transporteBarraY();
@@ -13518,7 +13553,10 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   { double remPlay = vel_tempo_real((filme ? bTot - bOff : (double)duracaoSeg) - (scrubbing ? scrubInicio : (double)posSeg), velMed.efetiva);
     float relIlha = (cheio > 0.01f || capAnim > 0.01f || seekAnim > 0.01f)
                   ? (a * fmaxf(cheio, fmaxf(capAnim, seekAnim))) : 0.0f;
-    plrilha_relogio(relIlha, ehCanal() ? -1.0 : remPlay); }
+    plrilha_relogio(relIlha, ehCanal() ? -1.0 : remPlay);
+    // M2: com so a barra de pe a capsula fica em repouso (hora e avatar) e
+    // cresce com a busca ou com os controles inteiros.
+    if (!ehCanal() && cheio < 0.99f && ajustes_relogio_ligado()) plrilha_relogio_p0(a); }
 
   // POSICAO "canto" da fileira de formato (Ajustes > Posicao do formato no
   // player): no alto, no canto OPOSTO ao da ilha, centrada na altura dela, no
