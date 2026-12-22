@@ -634,12 +634,12 @@ static void test_series_v06_v09_vm7_and_case07(void) {
   count = 0; v21_serie_estado = 0; episodes_mode = 1;
   v21_nseasons = 2; v21_seasons[0] = 1; v21_seasons[1] = 2; selected_season = 2;
   draw_step(16);
-  char alt_str[48]; snprintf(alt_str, sizeof alt_str, i18n("Temporada %d"), 1);
-  CHECK(rec_has_txt(i18n("Escolha a temporada e o episódio e aperte OK")) && rec_has_txt(alt_str),
+  char alt_str[160]; snprintf(alt_str, sizeof alt_str, i18n("Escolha a temporada %d para ver os episódios disponíveis."), 1);
+  CHECK(rec_has_txt(alt_str),
         "V-09: temporada vazia com v21_nseasons>1 mostra orientacao de temporada alternativa");
   v21_nseasons = 1; v21_seasons[0] = 1; selected_season = 1;
   draw_step(16);
-  CHECK(!rec_has_txt(i18n("Escolha a temporada e o episódio e aperte OK")) &&
+  CHECK(!rec_has_txt(alt_str) &&
         rec_has_txt(i18n("Seu provedor define o conteúdo disponível.")),
         "V-09: temporada vazia com v21_nseasons==1 nao promete temporada alternativa inexistente");
 }
@@ -822,14 +822,16 @@ static void test_states_v13_to_v18(void) {
   go("vod-sem-catalogo");
   draw_step(16);
   CHECK(v21_ncam == 0 && focus == V21_ID_ADD_FONTE && rec_has_txt("Minha IPTV Real") &&
-        !rec_has_txt(i18n("Só TV ao vivo")) && !rec_has_txt(i18n("Só TV ao vivo nesta fonte")) && rec_has_txt(i18n("Indisponível")),
+        !rec_has_txt(i18n("Só TV ao vivo")) && !rec_has_txt(i18n("Sem filmes ou séries")) && !rec_has_txt(i18n("Só TV ao vivo nesta fonte")) && rec_has_txt(i18n("Indisponível")),
         "V-18 sem canais ao vivo: nome real da fonte, «Indisponível» e NUNCA «Só TV ao vivo»");
 
-  /* V-18 com canais ao vivo confirmados: mostra «Só TV ao vivo». */
+  /* V-18 (CTm1e) com canais ao vivo confirmados: título «Só TV ao vivo nesta fonte»
+   * e contagem «Sem filmes ou séries». */
   setup_guide_channels(3);
   draw_step(16);
-  CHECK(rec_has_txt(i18n("Só TV ao vivo")) && rec_has_txt(i18n("Só TV ao vivo nesta fonte")),
-        "V-18 com canais ao vivo confirmados: exibe «Só TV ao vivo»");
+  CHECK(rec_has_txt(i18n("Sem filmes ou séries")) && rec_has_txt(i18n("Só TV ao vivo nesta fonte")) &&
+        !rec_has_txt(i18n("Indisponível")),
+        "V-18 com canais ao vivo confirmados: exibe «Só TV ao vivo nesta fonte»");
 }
 
 /* 8. Caso 06 + Restauracao por identidade estavel + Categoria desaparecida + Invalidacao por perfil/geracao */
