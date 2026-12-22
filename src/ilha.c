@@ -780,7 +780,7 @@ static const char *rotuloBotao(int i) {
 }
 static const char *iconeBotao(int i) {
   if (modalAviso) return modalM.botaoIcone[i][0] ? modalM.botaoIcone[i] : NULL;
-  if (i == 0) return modalQual == ILHA_JUNTOS && layout_tv_ativo() ? "aj_users" : "play";
+  if (i == 0) return modalQual == ILHA_JUNTOS && layout_tv_ativo() ? "aj_users" : layout_tv_ativo() ? "aj_play" : "play";
   if (modalQual == ILHA_ESTREIA) return i == 1 ? "aj_clock" : "aj_x";
   if (i == 1) return "aj_info";
   if (modalQual == ILHA_VIVO && i == 2) return "aj_x";
@@ -2765,9 +2765,10 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
     ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
   }
   { float x = ax;
+    unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
     for (int i = 0; i < nBotoes(); i++) {
       GfxRect r = { x, by, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
-      plrui_botao_repouso(r, a * (1.0f - anim_clamp(modalFocoA[i], 0.0f, 1.0f)));
+      gfx_cor(r, 0.5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - anim_clamp(modalFocoA[i], 0.0f, 1.0f)));
       botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
       x += r.w + MODAL21_BOTAO_GAP;
     } }
