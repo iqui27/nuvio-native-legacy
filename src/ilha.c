@@ -2107,6 +2107,23 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
 }
 #endif
 // A variante com cabecalho (IlhaModal.cabecalho): a ilha do relogio crescida (F09 Pergunta na TV).
+// "21:20 | A" no canto direito de um cartao do player. Devolve o x da hora.
+static float ilhaHoraAvatar(float dir, float yc, float a) {
+  char hora[16];
+  time_t tt = time(NULL);
+  struct tm tmv;
+  localtime_r(&tt, &tmv);
+  hora_tela(hora, sizeof hora, &tmv);
+  float avD = 36.0f, avX = dir - avD, sepX = avX - 14.0f;
+  TxtLinha hl = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float hx = sepX - 14.0f - (float)hl.w;
+  txt_desenhar_alpha(hl, hx, yc - (float)hl.h * 0.5f, a);
+  gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
+          GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+  menu_avatar(avX, yc - avD * 0.5f, avD, a);
+  return hx;
+}
+
 static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
   const IlhaModal *c = &modalM;
   if (layout_tv_ativo() && !telefoneui_ativo()) {
@@ -2117,7 +2134,13 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
     float ad = desenha ? a : 0.0f;
     const char *cabTit = c->titulo[0] ? c->titulo : c->kicker;
     float y = m.y + pad + 40.0f + 24.0f;
-    modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
+    if (perigo) modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
+    else if (ad > 0.002f) {
+      // Mesmo topo das perguntas do player (F11-24/25): hora em $glass-fg, fio e avatar de 36.
+      float esq = ilhaHoraAvatar(m.x + m.w - pad, m.y + pad + 20.0f, ad);
+      modal21_cabecalho((GfxRect){ m.x, m.y, esq - 20.0f + pad - m.x, m.h }, pad, m.y + pad,
+                        cabTit, NULL, NULL, 0, ad);
+    }
     if (c->texto[0]) {
       float th = txt_bloco_corta(TXT_PAPEL_BODY_L, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
                                  x, y, cw, 29.0f, ad * GFX_TOK_A(perigo ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66), 4);
@@ -2850,23 +2873,12 @@ static void desenharModal(GfxRect m, float a) {
   if (!modalAtividade && modalQual == ILHA_VIVO && layout_tv_ativo() && !telefoneui_ativo()) {
     float pad = 28.0f, x0 = m.x + pad, y0 = m.y + 28.0f, iw = m.w - 2.0f * pad;
     // Cabecalho: ponto verde + "Em segundo plano · volta sem recarregar" | 21:20 | A
-    { char hora[16];
-      time_t tt = time(NULL);
-      struct tm tmv;
-      localtime_r(&tt, &tmv);
-      hora_tela(hora, sizeof hora, &tmv);
-      float avD = 36.0f, avX = m.x + m.w - pad - avD, sepX = avX - 14.0f;
-      TxtLinha hl = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      float hx = sepX - 14.0f - (float)hl.w;
-      float yc = y0 + 20.0f;
+    { float yc = y0 + 20.0f, hx = ilhaHoraAvatar(m.x + m.w - pad, yc, a);
       gfx_cor((GfxRect){ x0, yc - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
       { TxtLinha st = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, i18n("Em segundo plano · volta sem recarregar"),
                                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255, hx - x0 - 32.0f);
         txt_desenhar_alpha(st, x0 + 20.0f, yc - (float)st.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
-      txt_desenhar_alpha(hl, hx, yc - (float)hl.h * 0.5f, a);
-      gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
-      menu_avatar(avX, yc - avD * 0.5f, avD, a); }
+    }
     y0 += 60.0f;
     // Mini-capa 16:9 (168x96) + barra de progresso na base + titulo/ep/estado
     { const char *arte = c->arte[0] ? c->arte : c->poster;
@@ -3563,6 +3575,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
       if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f)   // F11-29
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f)                   // F11-30: #181A1F
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
     }
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);

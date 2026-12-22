@@ -3625,10 +3625,11 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
     float hSub = txt_bloco(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, detalhe, c, c, c, tx, 0, tw, 21, 0, 2);
     float ty = fmaxf(y + 6.0f, y + (lh - ((float)titulo.h + 3.0f + hSub)) * 0.5f);
     if (sel) focoLinhaFolha(lr, 16.0f, a);
-    gfx_icone((GfxRect){x + (compact ? 16 : 22), cy - 12, 24, 24}, fonte ? "pl_audio-lines" : "aj_layers", 1, 1, 1, a);
+    gfx_icone((GfxRect){x + (compact ? 16 : 22), cy - 12, 24, 24}, fonte ? "pl_layers" : "pl_replace", 1, 1, 1, (compact && !sel ? 0.66f : 1.0f) * a);
     txt_desenhar_alpha(titulo, tx, ty, a);
-    txt_bloco(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, detalhe, c, c, c, tx, ty + (float)titulo.h + 3.0f, tw, 21, a, 2);
-    if (fonte) gfx_icone((GfxRect){dir - 24, cy - 12, 24, 24}, "pl_chevron-right", 1, 1, 1, a);
+    txt_bloco(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, detalhe, c, c, c, tx, ty + (float)titulo.h + 3.0f, tw, 21,
+              compact && !sel ? 0.66f * a : a, 2);
+    if (fonte) gfx_icone((GfxRect){dir - 24, cy - 12, 24, 24}, "pl_chevron-right", 1, 1, 1, (compact && !sel ? 0.66f : 1.0f) * a);
     else chaveFaixas(dir - 56, cy, chaveAudio, a);
     if (pont) ponteiro_alvo(dir - (fonte ? 40.0f : 64.0f), y, fonte ? 52.0f : 76.0f, lh,
                             ponteiroFaixa, ponteiroExtAcao, i, 0);

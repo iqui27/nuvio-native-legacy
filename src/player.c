@@ -10437,6 +10437,7 @@ static void ponteiroBuscar(int a, int b) {
 // played, pause/scrub keep the button; a new source (tocarFonteInterno) clears it.
 static int skipDisponivel(void) {
   if (player_carregando() || erroFonte || saindo || cine.veu > 0.01f || dvtela_ativa()) return 0;
+  if (posplay_visivel()) return 0;   // F11-27: o cartao "A seguir" ocupa o canto do pular
   if (!comVideo) return 1;   // host/screenshot: no pipeline to wait for
   if (!skipLiberado)
     skipLiberado = fontePrincipal() && retomadaAplicada && video_tocando() && !video_iniciando() &&

@@ -1196,7 +1196,7 @@ static float pilulaSlot(int slot, int temp, float xDir, float yc, int sel, float
 static void juntar(char *dst, size_t n, const char *parte) {
   size_t l = strlen(dst);
   if (!parte || !parte[0] || l + 1 >= n) return;
-  snprintf(dst + l, n - l, "%s%s", l ? LU_SEP : "", parte);
+  snprintf(dst + l, n - l, "%s%s", l ? " \xc2\xb7 " : "", parte);
 }
 
 // ROW TITLE (#511). The track name ("Full", "Signs & Songs", an add-on's
@@ -1319,9 +1319,10 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       }
       for (k = 0; k < nCand; k++)
         if (mesmoGrupo(cand[k].idioma, l->idioma) && ativoNoSlot(0, &cand[k])) {
+          // F11-10: "Principal · SRT · origem"; um titulo proprio ocupa o lugar do papel.
           char t[96];
-          legendasui_titulo(cand, nCand, k, t, sizeof t);
-          juntar(sub, ts, t);
+          juntar(sub, ts, legendasui_titulo(cand, nCand, k, t, sizeof t) ? t : i18n("Principal"));
+          juntar(sub, ts, !strcmp(cand[k].formato, "PGS") ? i18n("Imagem (PGS)") : cand[k].formato);
           juntar(sub, ts, cand[k].embutida ? i18n("Embutida") : cand[k].origem);
           *ativo = 1;
           break;
