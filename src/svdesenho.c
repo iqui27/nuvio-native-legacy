@@ -53,13 +53,17 @@ void svd_ponto_vivo(float cx, float cy, float d, float borda, float a, Uint32 t)
 
 // Cor de fundo da inicial, estavel por pessoa.
 static void corDoId(const char *id, float *r, float *g, float *b) {
-  static const float pal[6][3] = {
-    { .184f, .435f, .878f }, { .545f, .353f, .235f }, { .416f, .298f, .576f },
-    { .204f, .541f, .478f }, { .690f, .325f, .392f }, { .420f, .478f, .200f } };
+  // As seis cores de perfil do design system ($profile-1 a $profile-6): a mesma
+  // pessoa tem a mesma cor em toda tela.
+  static const unsigned pal[6] = { NV_C_PROFILE_1, NV_C_PROFILE_2, NV_C_PROFILE_3,
+                                   NV_C_PROFILE_4, NV_C_PROFILE_5, NV_C_PROFILE_6 };
   unsigned h = 2166136261u;
   const unsigned char *p = (const unsigned char *)(id ? id : "");
   while (*p) { h ^= *p++; h *= 16777619u; }
-  *r = pal[h % 6][0]; *g = pal[h % 6][1]; *b = pal[h % 6][2];
+  h %= 6;
+  *r = GFX_HEXBYTE_F(pal[h] >> 24);
+  *g = GFX_HEXBYTE_F((pal[h] >> 16) & 255u);
+  *b = GFX_HEXBYTE_F((pal[h] >> 8) & 255u);
 }
 
 static void inicial(const char *nome, char *dst, size_t tam) {

@@ -209,6 +209,19 @@ unsigned cat_revisao_itens(void) { return stub_cat_rev; }
 int cat_visto(const CatItem *c) { (void)c; return 0; }
 
 const char *col_banner(const ColFolder *f) { (void)f; return ""; }
+const char *col_capa(const ColFolder *f) { (void)f; return ""; }
+int layout_modo_mobile(void) { return 0; }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return (int)strlen(s) * 10; }
+float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tracking) {
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; return (float)strlen(s) * (10.0f + tracking);
+}
+int tex_logo_tom_unico(const char *c) { (void)c; return 0; }
+int tex_luminancia(const char *c) { (void)c; return -1; }
+void diretor_pedir(const char *n) { (void)n; }
+const char *diretor_foto(const char *n) { (void)n; return ""; }
+const char *diretor_hero(const char *n) { (void)n; return ""; }
+const char *diretor_meta(const char *n) { (void)n; return ""; }
+const char *diretor_conhecido(const char *n) { (void)n; return ""; }
 void col_chave_pasta(const ColFolder *pasta, char *dst, unsigned n) {
   snprintf(dst, n, "%s", pasta ? pasta->title : "");
 }

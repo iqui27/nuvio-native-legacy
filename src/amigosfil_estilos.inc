@@ -641,20 +641,21 @@ static void afRegistrarPonte(void) {
   afPonteOk = 1;
 }
 
-static void afLogoOuTituloB(const CatItem *ci, const char *titulo, GfxRect capa, float f, float a) {
-  float pad = afLerp(18.0f, 19.0f, f);
+static void afLogoOuTituloB(const CatItem *ci, const char *titulo, GfxRect capa, float a) {
+  // Logo 200x64 (contain, no canto) a 20 px da capa.
+  const float pad = 20.0f, maxW = 200.0f, maxH = 64.0f;
   const char *u = ci && ci->logo[0] ? artehero_logo_sessao_larg(ci, 210.0f) : NULL;
   GLuint tl = u ? tex_obter_logo_larg(u, 210.0f) : 0;
   float asp = tl ? tex_aspecto(u) : 0.0f;
   if (tl && asp > 0.01f) {
-    float maxW = afLerp(196.0f, 208.0f, f), maxH = afLerp(54.0f, 58.0f, f);
     float w = maxW, h = w / asp;
     if (h > maxH) { h = maxH; w = h * asp; }
+    GfxRect r = { capa.x + pad, capa.y + pad + (maxH - h) * 0.5f, w, h };
     if (tex_marca_escura(u) == 1) {
       gfx_tex_aspect_atual = 0.0f;
-      gfx_rect((GfxRect){ capa.x + pad, capa.y + pad, w, h }, tl, GFX_MARCA, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      gfx_rect(r, tl, GFX_MARCA, 0, 0, 0, 0.0f, 1, 1, 1, a);
     } else {
-      gfx_logo((GfxRect){ capa.x + pad, capa.y + pad, w, h }, tl, a);
+      gfx_logo(r, tl, a);
     }
     return;
   }
@@ -709,57 +710,60 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
          0.0f, NV_C_FLOW00_HERO_SCRIM_65, 1.0f, NV_C_FLOW00_VIGNETTE_OPEN);
   afVeu2(capa, NV_R_CARD, 0.36f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
 
-  afLogoOuTituloB(ci, b->titulo, capa, f, a);
+  afLogoOuTituloB(ci, b->titulo, capa, a);
 
   int visto = (ci && cat_visto(ci)) || socialvis_meu_estado(b->imdb, NULL, NULL, NULL) == 2;
   if (visto) {
-    TxtLinha lv = afTxt(TXT_M6_CAP_FORTE, i18n("Assistido"), NV_C_GLASS_FG);
-    float pw = 12.0f + 14.0f + 6.0f + (float)lv.w + 12.0f;
-    GfxRect p = { capa.x + capa.w - 14.0f - pw, capa.y + 14.0f, pw, 30.0f };
-    afCorTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
-    gfx_icone((GfxRect){ p.x + 11.0f, p.y + 8.0f, 14.0f, 14.0f }, "check",
-              afCanal(NV_C_GLASS_FG, 24), afCanal(NV_C_GLASS_FG, 16), afCanal(NV_C_GLASS_FG, 8), a);
-    afTxtEm(lv, p.x + 31.0f, p.y + (p.h - (float)lv.h) * 0.5f, a);
+    TxtLinha lv = afTxt(TXT_M6_CAP_FORTE, i18n("Assistido"), NV_C_GLASS_FG_2);
+    float pw = 10.0f + 14.0f + 4.0f + (float)lv.w + 10.0f;
+    GfxRect p = { capa.x + capa.w - 16.0f - pw, capa.y + 16.0f, pw, 28.0f };
+    afCorTok(p, NV_R_PILL, NV_C_GLASS_ISLAND, a);
+    gfx_icone((GfxRect){ p.x + 10.0f, p.y + 7.0f, 14.0f, 14.0f }, "check",
+              afCanal(NV_C_GLASS_FG_2, 24), afCanal(NV_C_GLASS_FG_2, 16), afCanal(NV_C_GLASS_FG_2, 8), a);
+    afTxtEm(lv, p.x + 28.0f, p.y + (p.h - (float)lv.h) * 0.5f, a);
   }
 
+  // Rostos de 44 num disco de 48 na cor do fundo, um a cada 32 px.
   int mostrar = b->nAmigos < 3 ? b->nAmigos : 3;
-  float ay = capa.y + capa.h - 16.0f - 36.0f;
+  float ay = capa.y + capa.h - 16.0f - 46.0f;
   for (int k = 0; k < mostrar; k++) {
-    GfxRect av = { capa.x + 16.0f + (float)k * 26.0f, ay, 36.0f, 36.0f };
+    GfxRect av = { capa.x + 22.0f + (float)k * 32.0f, ay, 44.0f, 44.0f };
     afAvatarM5(av, b->avatares[k], b->nomes[k], b->ids[k], b->aoVivo[k], a);
   }
   if (b->nAmigos > 3) {
     char mais[16];
     snprintf(mais, sizeof mais, "+%d", b->nAmigos - 3);
-    TxtLinha lm = afTxt(TXT_M6_CAP_FORTE, mais, NV_C_GLASS_FG);
-    float pw = fmaxf(38.0f, (float)lm.w + 20.0f);
-    GfxRect pm = { capa.x + 16.0f + (float)mostrar * 26.0f + 14.0f, ay + 3.0f, pw, 30.0f };
-    afCorTok(pm, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
-    afTxtEm(lm, pm.x + (pm.w - (float)lm.w) * 0.5f, pm.y + (pm.h - (float)lm.h) * 0.5f, a);
+    TxtLinha lm = afTxt(TXT_M6_CAP_FORTE, mais, NV_C_TEXT_PRIMARY);
+    GfxRect pm = { capa.x + 20.0f + (float)mostrar * 32.0f + 14.0f, ay + 4.0f, (float)lm.w + 24.0f, 36.0f };
+    afCorTok(pm, NV_R_PILL, NV_C_GLASS_SEG_ON, a);
+    afTxtEm(lm, pm.x + 12.0f, pm.y + (pm.h - (float)lm.h) * 0.5f, a);
   }
 
   if (b->nGostou > 0) {
     char gost[48];
     snprintf(gost, sizeof gost, b->nGostou == 1 ? i18n("%d curtiu") : i18n("%d curtiram"), b->nGostou);
-    TxtLinha lg = afTxt(TXT_M6_CAP_FORTE, gost, NV_C_GLASS_FG);
-    float pw = 12.0f + 15.0f + 6.0f + (float)lg.w + 12.0f;
-    GfxRect pg = { capa.x + capa.w - 14.0f - pw, ay + 3.0f, pw, 30.0f };
+    TxtLinha lg = afTxt(TXT_M6_CAP_FORTE, gost, NV_C_TEXT_PRIMARY);
+    float pw = 12.0f + 16.0f + 6.0f + (float)lg.w + 12.0f;
+    GfxRect pg = { capa.x + capa.w - 20.0f - pw, ay + 8.0f, pw, 32.0f };
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    afCorTok(pg, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
-    gfx_icone((GfxRect){ pg.x + 11.0f, pg.y + 7.5f, 15.0f, 15.0f }, "aj_heart", ar, ag, ab, a);
-    afTxtEm(lg, pg.x + 32.0f, pg.y + (pg.h - (float)lg.h) * 0.5f, a);
+    afCorTok(pg, NV_R_PILL, NV_C_GLASS_ISLAND, a);
+    gfx_icone((GfxRect){ pg.x + 12.0f, pg.y + 8.0f, 16.0f, 16.0f }, "aj_heart", ar, ag, ab, a);
+    afTxtEm(lg, pg.x + 34.0f, pg.y + (pg.h - (float)lg.h) * 0.5f, a);
   }
 
   afContorno(capa, NV_R_CARD, f, a);
 
-  float ty = fmaxf(base.y + base.h, capa.y + capa.h) + 14.0f;
+  // Tres linhas presas a capa, que cresce com o foco: contagem 12 px abaixo e
+  // 12 px entre as linhas.
+  const float tx = capa.x, tw = base.w;
+  float ty = capa.y + capa.h + NV_SP_BUTTONS;
   char l1[96];
   snprintf(l1, sizeof l1, b->nAmigos == 1 ? i18n("%d amigo assistiu") : i18n("%d amigos assistiram"),
            b->nAmigos);
-  TxtLinha t1 = afTxtCorta(TXT_M6_LABEL, l1, NV_C_GLASS_FG, base.w);
-  afTxtEm(t1, base.x, ty, a);
-  ty += (float)t1.h + 8.0f;
+  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2, tw);
+  afTxtEm(t1, tx, ty, a);
+  ty += (float)t1.h + NV_SP_BUTTONS;
 
   if (b->ultTemp > 0 && b->ultEp > 0) {
     char se[32], q[48], l2[192];
@@ -773,18 +777,18 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
       snprintf(l2, sizeof l2, "%s \xc2\xb7 %s, %s", se, b->ultPessoa, q);
     else
       snprintf(l2, sizeof l2, "%s", se);
-    TxtLinha t2 = afTxtCorta(TXT_M6_CAP_FORTE, l2, NV_C_GLASS_FG_88, base.w);
-    afTxtEm(t2, base.x, ty, a);
-    ty += (float)t2.h + 6.0f;
+    TxtLinha t2 = afTxtCorta(TXT_M6_CAP_FORTE, l2, NV_C_GLASS_FG_2, tw);
+    afTxtEm(t2, tx, ty, a);
+    ty += (float)t2.h + NV_SP_BUTTONS;
   }
 
   char l3[192];
   afListaNomesB(b, l3, sizeof l3);
-  TxtLinha t3 = afTxtCorta(TXT_M6_CAP, l3, NV_C_GLASS_FG_55, base.w);
-  afTxtEm(t3, base.x, ty, a);
-  ty += (float)t3.h + 10.0f;
+  TxtLinha t3 = afTxtCorta(TXT_M6_CAP, l3, NV_C_GLASS_FG_5, tw);
+  afTxtEm(t3, tx, ty, a);
+  ty += (float)t3.h + NV_SP_BUTTONS;
 
-  if (m6_dinamica() && b->temVivo && b->vivoPessoa[0]) {
+  if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA && b->temVivo && b->vivoPessoa[0]) {
     char se[32] = "", vendo[96], mins[48] = "", l4[192];
     if (b->vivoTemp > 0 && b->vivoEp > 0)
       snprintf(se, sizeof se, i18n("T%dE%d"), b->vivoTemp, b->vivoEp);
@@ -794,14 +798,14 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
     if (minVistos > 0) snprintf(mins, sizeof mins, i18n("%d min vistos"), minVistos);
     if (mins[0]) snprintf(l4, sizeof l4, "%s \xc2\xb7 %s \xc2\xb7 %s", b->vivoPessoa, vendo, mins);
     else snprintf(l4, sizeof l4, "%s \xc2\xb7 %s", b->vivoPessoa, vendo);
-    TxtLinha t4 = afTxtCorta(TXT_M6_CAP_FORTE, l4, NV_C_GLASS_FG, base.w);
-    afTxtEm(t4, base.x, ty, a);
+    TxtLinha t4 = afTxtCorta(TXT_M6_CAP_FORTE, l4, NV_C_GLASS_FG, tw);
+    afTxtEm(t4, tx, ty, a);
     ty += (float)t4.h + 8.0f;
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     float frac = b->vivoPct > 0 ? afClamp01((float)b->vivoPct / 100.0f) : 0.55f;
-    afCorTok((GfxRect){ base.x, ty, base.w, 4.0f }, NV_R_FLOW00_MICRO, NV_C_GLASS_FG_32, a);
-    gfx_cor((GfxRect){ base.x, ty, fmaxf(8.0f, base.w * frac), 4.0f }, NV_R_FLOW00_MICRO / 4.0f,
+    afCorTok((GfxRect){ tx, ty, base.w, 4.0f }, NV_R_FLOW00_MICRO, NV_C_GLASS_FG_32, a);
+    gfx_cor((GfxRect){ tx, ty, fmaxf(8.0f, base.w * frac), 4.0f }, NV_R_FLOW00_MICRO / 4.0f,
             ar, ag, ab, a);
   }
 }
@@ -842,6 +846,14 @@ static void afDesenharTrilhoDiasC1(float x0, float y, int focada, int coluna, fl
   }
 }
 
+// Superficie do Diario e do convite: no Vidro, $glass-row-focus em foco e
+// $glass-seg em repouso, direto sobre a arte; no Solido, a folha opaca por baixo.
+static void afSuperficie(GfxRect r, float f, float a) {
+  if (!ajustes_vidro()) afCorTok(r, NV_R_CARD, NV_C_GLASS_SOLID, a);
+  afCorTok(r, NV_R_CARD, NV_C_GLASS_SEG, a * (1.0f - f));
+  afCorTok(r, NV_R_CARD, NV_C_GLASS_ROW_FOCUS, a * afClamp01(f));
+}
+
 static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) {
   const SvEvento *e = &afDiario[i];
   const SvAmigo *am = afAmigo(i);
@@ -852,30 +864,31 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
   if (foco) { afFoco = r; afAncoraTela = r; afTemAncora = 1; }
   float s = r.w / base.w;
   m6_sombra(r, NV_R_CARD, f, a);
-  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.82f * a);
-  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+  afSuperficie(r, f, a);
 
-  GfxRect pst = { r.x + 16.0f * s, r.y + (r.h - 192.0f * s) * 0.5f, 128.0f * s, 192.0f * s };
+  (void)s;
+  GfxRect pst = { r.x + 16.0f, r.y + 16.0f, 136.0f, 204.0f };
+  pst.h = fminf(pst.h, r.h - 32.0f);
   const char *pu = afPosterUrl(e);
   GLuint pt = pu && pu[0] ? tex_obter_larg(pu, 140.0f) : 0;
   if (pt) gfx_arte_cover(pst, pt, tex_aspecto(pu), NV_R_COMPACT, 0, a);
   else afCorTok(pst, NV_R_COMPACT, NV_C_GLASS_SOLID, a);
-  afAnelTok(pst, NV_R_COMPACT, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
 
   const char *pnome = e->pessoaNome[0] ? e->pessoaNome : (am ? am->nome : "");
   const char *pid   = e->pessoaId[0] ? e->pessoaId : (am ? am->id : pnome);
   const char *pav   = e->pessoaAvatar[0] ? e->pessoaAvatar : (am ? am->avatar : "");
-  GfxRect av = { pst.x + pst.w - 28.0f * s, pst.y + pst.h - 28.0f * s, 32.0f * s, 32.0f * s };
+  GfxRect av = { pst.x + 94.0f, pst.y + 162.0f, 44.0f, 44.0f };
   afAvatarM5(av, pav, pnome, pid, e->acao == SV_AGORA, a);
 
-  float tx = pst.x + pst.w + 18.0f * s, tw = r.x + r.w - 16.0f * s - tx;
-  float ty = pst.y + 4.0f * s;
+  const float fimTexto = r.y + r.h - 16.0f;
+  float tx = r.x + 168.0f, tw = r.x + r.w - 16.0f - tx;
+  float ty = r.y + 16.0f;
   char curto[48], acao[128];
   afPrimeiroNome(pnome, curto, sizeof curto);
   const char *verbo = e->acao == SV_AGORA ? i18n("está vendo")
                     : e->acao == SV_INICIO ? i18n("começou") : i18n("terminou");
   snprintf(acao, sizeof acao, "%s %s", curto, verbo);
-  TxtLinha t1 = afTxtCorta(TXT_M6_LABEL, acao, NV_C_GLASS_FG, tw);
+  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, acao, NV_C_TEXT_PRIMARY, tw);
   afTxtEm(t1, tx, ty, a);
   ty += (float)t1.h + 6.0f;
 
@@ -887,22 +900,23 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
   } else {
     snprintf(tit, sizeof tit, "%s", e->titulo);
   }
-  ty += txt_bloco(TXT_M6_CORPO, tit, afCanalI(NV_C_GLASS_FG_88, 24), afCanalI(NV_C_GLASS_FG_88, 16),
-                  afCanalI(NV_C_GLASS_FG_88, 8), tx, ty, tw, 26.0f, a, 2) + 8.0f;
+  { unsigned ct = f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2;
+    ty += txt_bloco(TXT_PAPEL_BODY_L, tit, afCanalI(ct, 24), afCanalI(ct, 16), afCanalI(ct, 8),
+                    tx, ty, tw, 27.0f, a * afCanal(ct, 0), 2) + 6.0f; }
 
   if (afEventoGostou(e)) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    TxtLinha lg = afTxtCorta(TXT_M6_CAP, i18n("curtiu"), NV_C_GLASS_FG_88, tw - 20.0f);
-    gfx_icone((GfxRect){ tx, ty + 2.0f, 14.0f, 14.0f }, "aj_heart", ar, ag, ab, a);
-    afTxtEm(lg, tx + 20.0f, ty, a);
+    TxtLinha lg = afTxtCorta(TXT_M6_CAP, i18n("curtiu"), NV_C_GLASS_FG_2, tw - 22.0f);
+    gfx_icone((GfxRect){ tx, ty + ((float)lg.h - 16.0f) * 0.5f, 16.0f, 16.0f }, "aj_heart", ar, ag, ab, a);
+    afTxtEm(lg, tx + 22.0f, ty, a);
   }
 
   char q[48];
   afQuandoCurto(e->quando, q, sizeof q);
   if (q[0]) {
-    TxtLinha tq = afTxtCorta(TXT_M6_CAP, q, NV_C_GLASS_FG_62, tw);
-    afTxtEm(tq, tx, pst.y + pst.h - (float)tq.h - 2.0f, a);
+    TxtLinha tq = afTxtCorta(TXT_M6_CAP, q, NV_C_GLASS_FG_5, tw);
+    afTxtEm(tq, tx, fimTexto - (float)tq.h, a);
   }
 
   afContorno(r, NV_R_CARD, f, a);
@@ -919,53 +933,50 @@ static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) 
   if (!am || !e) return;
   float s = r.w / base.w;
   m6_sombra(r, NV_R_CARD, f, a);
-  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.82f * a);
-  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+  afSuperficie(r, f, a);
 
-  GfxRect av = { r.x + 20.0f * s, r.y + 18.0f * s, 44.0f * s, 44.0f * s };
+  (void)s;
+  GfxRect av = { r.x + 22.0f, r.y + 22.0f, 44.0f, 44.0f };
   afAvatarM5(av, am->avatar, am->nome, am->id, am->agora || e->acao == SV_AGORA, a);
 
-  float hx = av.x + av.w + 14.0f * s, hw = r.x + r.w - 20.0f * s - hx;
-  TxtLinha tn = afTxtCorta(TXT_M6_LABEL, am->nome, NV_C_GLASS_FG, hw);
-  afTxtEm(tn, hx, r.y + 16.0f * s, a);
+  float hx = r.x + 80.0f, hw = r.x + r.w - 20.0f - hx;
+  TxtLinha tn = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, am->nome, NV_C_TEXT_PRIMARY, hw);
+  afTxtEm(tn, hx, r.y + 20.0f, a);
 
   char q[48], ult[96] = "";
   afQuandoCurto(e->quando, q, sizeof q);
   if (q[0]) snprintf(ult, sizeof ult, i18n("Última atividade %s"), q);
   if (ult[0]) {
-    TxtLinha tu = afTxtCorta(TXT_M6_CAP, ult, NV_C_GLASS_FG_62, hw);
-    afTxtEm(tu, hx, r.y + 44.0f * s, a);
+    TxtLinha tu = afTxtCorta(TXT_M6_CAP, ult, NV_C_GLASS_FG_5, hw);
+    afTxtEm(tu, hx, r.y + 49.0f, a);
   }
 
-  GfxRect p0 = { r.x + 20.0f * s, r.y + 84.0f * s, 88.0f * s, 132.0f * s };
+  GfxRect p0 = { r.x + 20.0f, r.y + 84.0f, 88.0f, 132.0f };
   const char *pu0 = afPosterUrl(e);
   GLuint pt0 = pu0 && pu0[0] ? tex_obter_larg(pu0, 100.0f) : 0;
-  if (pt0) gfx_arte_cover(p0, pt0, tex_aspecto(pu0), NV_R_BADGE, 0, a);
-  else afCorTok(p0, NV_R_BADGE, NV_C_GLASS_SOLID, a);
-  afAnelTok(p0, NV_R_BADGE, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+  if (pt0) gfx_arte_cover(p0, pt0, tex_aspecto(pu0), NV_R_COMPACT, 0, a);
+  else afCorTok(p0, NV_R_COMPACT, NV_C_GLASS_SOLID, a);
+  afAnelTok(p0, NV_R_COMPACT, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_FG_3, a);
 
+  // Ate duas capas de contexto, a 262 e 338 px da capa principal, a 70%.
   int ctxIdx[2] = { -1, -1 }, nCtx = 0;
   for (int j = 0; j < am->nTit && nCtx < 2; j++) {
     if (j == afItens[i].titulo || !afEventoElegivel(&am->tit[j])) continue;
     ctxIdx[nCtx++] = j;
   }
-  float dirThumb = r.x + r.w - 20.0f * s;
-  for (int k = nCtx - 1; k >= 0; k--) {
-    float twThumb = 64.0f * s, thThumb = 96.0f * s;
-    GfxRect pk = { dirThumb - twThumb, r.y + 98.0f * s, twThumb, thThumb };
+  for (int k = 0; k < nCtx; k++) {
+    GfxRect pk = { p0.x + 262.0f + (float)k * 76.0f, p0.y, 64.0f, 96.0f };
     const char *puk = afPosterUrl(&am->tit[ctxIdx[k]]);
     GLuint ptk = puk && puk[0] ? tex_obter_larg(puk, 80.0f) : 0;
-    if (ptk) gfx_arte_cover(pk, ptk, tex_aspecto(puk), NV_R_BADGE, 0, 0.88f * a);
-    else afCorTok(pk, NV_R_BADGE, NV_C_GLASS_SOLID, 0.88f * a);
-    afAnelTok(pk, NV_R_BADGE, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, 0.88f * a);
-    dirThumb = pk.x - 12.0f * s;
+    if (ptk) gfx_arte_cover(pk, ptk, tex_aspecto(puk), NV_R_COMPACT, 0, 0.7f * a);
+    else afCorTok(pk, NV_R_COMPACT, NV_C_GLASS_SOLID, 0.7f * a);
   }
 
-  float tx = p0.x + p0.w + 14.0f * s;
-  float tw = fmaxf(96.0f, dirThumb - 12.0f * s - tx);
-  float ty = p0.y + 8.0f * s;
-  ty += txt_bloco(TXT_M6_LABEL, e->titulo, afCanalI(NV_C_GLASS_FG, 24), afCanalI(NV_C_GLASS_FG, 16),
-                  afCanalI(NV_C_GLASS_FG, 8), tx, ty, tw, 27.0f, a, 2) + 6.0f;
+  float tx = p0.x + 100.0f;
+  float tw = nCtx ? 150.0f : r.x + r.w - 20.0f - tx;
+  float ty = p0.y;
+  ty += txt_bloco(TXT_PAPEL_BODY_L_STRONG, e->titulo, afCanalI(NV_C_TEXT_PRIMARY, 24), afCanalI(NV_C_TEXT_PRIMARY, 16),
+                  afCanalI(NV_C_TEXT_PRIMARY, 8), tx, ty, tw, 27.0f, a, 2) + 4.0f;
 
   char st[128], se[32] = "";
   if (e->temporada > 0 && e->episodio > 0)
@@ -980,55 +991,67 @@ static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) 
     snprintf(st, sizeof st, "%s \xc2\xb7 %s", verbo, i18n("curtiu"));
   else
     snprintf(st, sizeof st, "%s", verbo);
-  TxtLinha ts = afTxtCorta(TXT_M6_CAP, st, NV_C_GLASS_FG_88, tw);
+  TxtLinha ts = afTxtCorta(TXT_M6_CAP, st, NV_C_GLASS_FG_2, tw);
   afTxtEm(ts, tx, ty, a);
 
   afContorno(r, NV_R_CARD, f, a);
 }
 
 static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float a) {
+  // O convite cresce PARA A DIREITA: a borda esquerda continua na coluna do
+  // conteudo (IgzdA: 933x250 em x 120; p3X785: 880x236 no mesmo x).
   GfxRect base = { x0, y, 880.0f, 236.0f };
   float f = afFocus[0];
   GfxRect r = afRectCrescido(base, 0, f);
+  r.x = base.x; r.y = base.y;
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[0] = r;
 #endif
   if (focada) { afFoco = r; afAncoraTela = r; afTemAncora = 1; }
-  float s = r.w / base.w;
   m6_sombra(r, NV_R_CARD, f, a);
-  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.85f * a);
-  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+  afSuperficie(r, f, a);
 
-  static const unsigned COR_FANTASMA[3] = { NV_C_AVATAR_VIOLET, NV_C_PROFILE_3, NV_C_ROSE };
-  const float dx[3] = { 44.0f, 98.0f, 152.0f };
-  const float dy[3] = { 8.0f, -10.0f, 8.0f };
-  float cy = r.y + (r.h - 72.0f * s) * 0.5f;
+  // Tres rostos fantasma de 80: $profile-1, $profile-3 e $profile-6.
+  static const unsigned COR_FANTASMA[3] = { NV_C_PROFILE_1, NV_C_PROFILE_3, NV_C_PROFILE_6 };
+  static const float OPAC[3] = { 0.35f, 0.5f, 0.65f }, DX[3] = { 0.0f, 60.0f, 120.0f },
+                     DY[3] = { 20.0f, 0.0f, 20.0f };
+  float cy = r.y + (r.h - 120.0f) * 0.5f;
   for (int k = 0; k < 3; k++) {
-    GfxRect c = { r.x + dx[k] * s, cy + dy[k] * s, 72.0f * s, 72.0f * s };
-    afCorTok((GfxRect){ c.x - 2.0f, c.y - 2.0f, c.w + 4.0f, c.h + 4.0f }, NV_R_PILL, NV_C_GLASS_SOLID, a);
-    afCorTok(c, NV_R_PILL, COR_FANTASMA[k], 0.42f * a);
-    afAnelTok(c, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, COR_FANTASMA[k], 0.75f * a);
-    gfx_icone((GfxRect){ c.x + (c.w - 28.0f * s) * 0.5f, c.y + (c.h - 28.0f * s) * 0.5f, 28.0f * s, 28.0f * s },
-              "aj_user", afCanal(NV_C_GLASS_FG_88, 24), afCanal(NV_C_GLASS_FG_88, 16),
-              afCanal(NV_C_GLASS_FG_88, 8), a);
+    GfxRect c = { r.x + 28.0f + DX[k], cy + DY[k], 80.0f, 80.0f };
+    afCorTok(c, NV_R_PILL, COR_FANTASMA[k], OPAC[k] * a);
+    afAnelTok(c, NV_R_PILL, NV_BORDER_FLOW00_FIELD, NV_C_BG_NEUTRAL, OPAC[k] * a);
+    gfx_icone((GfxRect){ c.x + 23.0f, c.y + 23.0f, 34.0f, 34.0f }, "aj_user",
+              afCanal(NV_C_TEXT_PRIMARY, 24), afCanal(NV_C_TEXT_PRIMARY, 16),
+              afCanal(NV_C_TEXT_PRIMARY, 8), fminf(1.0f, OPAC[k] + 0.2f) * a);
   }
 
-  float tx = r.x + 266.0f * s, tw = r.x + r.w - 32.0f * s - tx;
+  // Titulo, frase (ate duas linhas), acao de 48 e codigo, com 8 px entre eles
+  // e o bloco centrado na altura do cartao.
+  float tx = r.x + 268.0f, tw = r.x + r.w - 28.0f - tx;
   const char *tit = semAtiv ? i18n("Sem atividade recente") : i18n("Adicione amigos");
   const char *sub = semAtiv ? i18n("Quando seus amigos assistirem algo, aparece aqui.")
                             : i18n("Veja o que eles estão assistindo e escolha o próximo título por eles.");
   const char *cta = semAtiv ? i18n("OK · ver amigos") : i18n("OK · adicionar um amigo");
-
-  TxtLinha t1 = afTxtCorta(TXT_M6_TITULO, tit, NV_C_GLASS_FG, tw);
-  afTxtEm(t1, tx, r.y + 34.0f * s, a);
-  TxtLinha t2 = afTxtCorta(TXT_M6_CORPO, sub, NV_C_GLASS_FG_88, tw);
-  afTxtEm(t2, tx, r.y + 74.0f * s, a);
+  const char *cod = afCodigoForcado[0] ? afCodigoForcado : recomenda_meu_codigo();
+  char c2[96] = "";
+  if (!semAtiv && cod && cod[0]) snprintf(c2, sizeof c2, i18n("Seu código: %s"), cod);
+  TxtLinha t1 = afTxtCorta(TXT_M6_TITULO, tit, NV_C_TEXT_PRIMARY, tw);
+  // A quebra vale a largura do repouso: a frase nao muda de linha com o foco.
+  const float wFrase = base.w - 268.0f - 28.0f;
+  float hFrase = txt_bloco_corta(TXT_M6_CORPO, sub, 255, 255, 255, -1, 0, wFrase, 26.0f, 0.0f, 2);
+  TxtLinha tc = c2[0] ? afTxtCorta(TXT_M6_CAP, c2, NV_C_GLASS_FG_5, tw) : (TxtLinha){ 0 };
+  float total = (float)t1.h + 8.0f + hFrase + 8.0f + 48.0f + (c2[0] ? 8.0f + (float)tc.h : 0.0f);
+  float ty = r.y + (r.h - total) * 0.5f;
+  afTxtEm(t1, tx, ty, a);
+  ty += (float)t1.h + 8.0f;
+  txt_bloco_corta(TXT_M6_CORPO, sub, afCanalI(NV_C_GLASS_FG_2, 24), afCanalI(NV_C_GLASS_FG_2, 16),
+                  afCanalI(NV_C_GLASS_FG_2, 8), tx, ty, wFrase, 26.0f, afCanal(NV_C_GLASS_FG_2, 0) * a, 2);
+  ty += hFrase + 8.0f;
 
   int aceso = focada && f > 0.5f;
-  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG_88;
-  TxtLinha tb = afTxt(TXT_M6_CAP_FORTE, cta, tintaBtn);
-  float pw = 18.0f + 18.0f + 8.0f + (float)tb.w + 20.0f;
-  GfxRect pil = { tx, r.y + 114.0f * s, pw, 44.0f * s };
+  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_TEXT_PRIMARY;
+  TxtLinha tb = afTxt(TXT_PAPEL_LABEL_S, cta, tintaBtn);
+  GfxRect pil = { tx, ty, 20.0f + 20.0f + 8.0f + (float)tb.w + 20.0f, 48.0f };
   if (aceso) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -1037,18 +1060,11 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
     afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a);
     afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
   }
-  gfx_icone((GfxRect){ pil.x + 16.0f, pil.y + (pil.h - 18.0f) * 0.5f, 18.0f, 18.0f },
+  gfx_icone((GfxRect){ pil.x + 20.0f, pil.y + 14.0f, 20.0f, 20.0f },
             semAtiv ? "aj_users" : "aj_user-plus",
             afCanal(tintaBtn, 24), afCanal(tintaBtn, 16), afCanal(tintaBtn, 8), a);
-  afTxtEm(tb, pil.x + 42.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, a);
-
-  const char *cod = afCodigoForcado[0] ? afCodigoForcado : recomenda_meu_codigo();
-  if (!semAtiv && cod && cod[0]) {
-    char c2[96];
-    snprintf(c2, sizeof c2, i18n("Seu código: %s"), cod);
-    TxtLinha tc = afTxtCorta(TXT_M6_CAP, c2, NV_C_GLASS_FG_62, tw);
-    afTxtEm(tc, tx, r.y + 174.0f * s, a);
-  }
+  afTxtEm(tb, pil.x + 48.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, a);
+  if (c2[0]) afTxtEm(tc, tx, ty + 48.0f + 8.0f, a);
 
   afContorno(r, NV_R_CARD, f, a);
 }

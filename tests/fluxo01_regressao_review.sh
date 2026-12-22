@@ -166,8 +166,13 @@ s = Path('src/ctxmenu.c').read_text()
 a = s.index('if (gradeMais) {')
 b = s.index('\n  if (teclaOk(k)) {', a)
 trecho = s[a:b]
-assert 'fil_previa_estilo(filChave, gradeTipo, gradeTam, 1);' in trecho
-assert 'aberto = 0;' in trecho
+assert 'if (teclaOk(k)) gradeSalvar();' in trecho
+grade = s[b:s.index('int prox = gradeFoco;', b)]
+assert 'gradeSalvar();' in grade
+c = s.index('static void gradeSalvar(')
+salvar = s[c:s.index('\n}\n', c)]
+assert 'fil_previa_estilo(filChave, gradeTipo, gradeEscala(), 1);' in salvar
+assert 'aberto = 0;' in salvar
 print('mais-estilos-salva: PASS')
 PY
 
