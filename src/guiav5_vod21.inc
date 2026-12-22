@@ -920,9 +920,10 @@ static void v21_cartao(int p,float x,float topo,float f,int ativa){
     GfxRect pil={x,topo+V21_MOLDURA_H+6.0f,w,40.0f};
     v21_cor(pil,NV_R_COMPACT,V21_C_PAPEL,f);
     if(f>.5f){
-      float tw=v21_larg(20,NV_TXT_TITLE_WEIGHT,t),mw=w-16.0f;
-      float tx=pil.x+(tw<mw?(w-tw)*.5f:8.0f);
-      v21_tx(20,NV_TXT_TITLE_WEIGHT,t,V21_C_TINTA,tx,pil.y+(40.0f-v21_caixa(20))*.5f,mw);
+      /* Centraliza pela propria linha desenhada: medir a parte rasterizaria
+       * o mesmo nome duas vezes no quadro em que o foco chega. */
+      TxtLinha l=txt_linha_corta_bruta(txt_papel_vod(20,NV_TXT_TITLE_WEIGHT),t,GFX_TOK_BYTES(V21_C_TINTA),255,w-16.0f);
+      txt_desenhar_alpha(l,pil.x+(w-(float)l.w)*.5f,pil.y+(40.0f-(float)l.h)*.5f,GFX_TOK_A(V21_C_TINTA));
     }
   }
   if(f<=.5f){
