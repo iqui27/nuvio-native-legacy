@@ -7735,16 +7735,18 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   { GfxRect b = { cr.x + 24.0f, cr.y + 123.0f, 0.0f, 44.0f };
     sensePilula(&b, "aj_arrow-right", i18n("Ver saúde da TV"), 600, 16.0f, 1, senseAnimFoco(row), a); }
 }
-// A LUZ DO CARTAO EM FOCO (D8R motion): halo violeta por fora e a linha curta
-// embaixo. As cores sao as do proprio Sense.
+// A LUZ DO CARTAO EM FOCO (D8-12..14 [motion]): um fio de luz curto por fora,
+// violeta de um lado e azul do outro, e a linha que some nas pontas embaixo.
 static void senseHalo(GfxRect r, float raioPx, float v, float a) {
-  unsigned al = (unsigned)(118.0f * anim_clamp(v * a, 0.0f, 1.0f) + 0.5f);
+  unsigned al = (unsigned)(96.0f * anim_clamp(v * a, 0.0f, 1.0f) + 0.5f);
   if (!al) return;
-  gfx_sombra_caixa(r, raioPx, 0.0f, 0.0f, 44.0f, (NV_C_SENSE_VIOLET & ~255u) | al);
-  gfx_sombra_caixa(r, raioPx, 0.0f, 0.0f, 16.0f, (NV_C_SENSE_BLUE & ~255u) | (al * 3u / 4u));
+  gfx_sombra_caixa(r, raioPx, -4.0f, 0.0f, 20.0f, DK_COR(0xA6, 0x8C, 0xF0, 0) | al);
+  gfx_sombra_caixa(r, raioPx, 4.0f, 0.0f, 20.0f, DK_COR(0x6A, 0xB4, 0xE6, 0) | al);
 }
-static void senseLinhaLuz(GfxRect r, float v, float a) {
-  if (v > .001f) dkFundo((GfxRect){ r.x + r.w * .38f, r.y + r.h + 5.0f, r.w * .24f, 3.0f }, 1.5f, DK_COR(0xBD, 0xD4, 0xFF, 0xFF), v * a);
+static void senseLinhaLuz(GfxRect r, float dy, float v, float a) {
+  static const float pos[4] = { 0.0f, 0.40f, 0.62f, 1.0f };
+  static const unsigned cor[4] = { DK_COR(0x8A, 0x9C, 0xFF, 0), DK_COR(0xA6, 0xA7, 0xFF, 0xFF), DK_COR(0xBD, 0x99, 0xFF, 0xFF), DK_COR(0xBD, 0x99, 0xFF, 0) };
+  if (v > .001f) dkDegrade((GfxRect){ r.x + r.w * .32f, r.y + r.h + dy, r.w * .36f, 2.0f }, 0.0f, 1, 4, pos, cor, v * a);
 }
 static void senseEscurece(GfxRect r, float raioPx, float v, float a) {
   if (v > .001f) dkFundo(r, raioPx, DK_COR(0, 0, 0, 0xFF), .27f * v * a);
@@ -8433,7 +8435,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           const float pos[3] = { 0.0f, 0.55f, 1.0f };
           const unsigned cor[3] = { NV_C_HOME21_C_09112100, NV_C_HOME21_C_060B1440, NV_C_HOME21_C_070A10FD };
           float v = pesos[k], tw = dkLargura(20, 600, i18n(c->clima));
-          int duas = dkLargura(25, 600, c->titulo) > r.w - 44.0f;
+          int duas = dkLargura(25, 600, c->titulo) > 297.0f;
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
           r = senseZoom(r, reduzido ? 0.0f : v, 1);
           senseHalo(r, 26.0f, v, a);
@@ -8441,10 +8443,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           dkDegrade(r, 26.0f, 0, 3, pos, cor, a);
           dkFundo((GfxRect){ r.x + 14.0f, r.y + 14.0f, tw + 32.0f, 32.0f }, 16.0f, NV_C_GLASS_MODAL, a);
           dkTexto(20, 600, i18n(c->clima), NV_C_GLASS_FG, r.x + 29.0f, r.y + 20.0f, r.w - 60.0f, a);
-          dkBloco(25, 600, c->titulo, NV_C_GLASS_FG, r.x + 18.0f, r.y + (duas ? 288.0f : 317.0f), r.w - 44.0f, a, 2);
-          dkTexto(20, 500, senseMetaLarga(c->meta, m2, sizeof m2), NV_C_GLASS_FG_88, r.x + 18.0f, r.y + 358.0f, r.w - 36.0f, a);
+          dkBloco(25, 600, c->titulo, NV_C_GLASS_FG, r.x + 18.0f, r.y + r.h - (duas ? 114.0f : 85.0f), 297.0f, a, 2);
+          dkTexto(20, 500, senseMetaLarga(c->meta, m2, sizeof m2), NV_C_GLASS_FG_88, r.x + 18.0f, r.y + r.h - 44.0f, r.w - 36.0f, a);
           senseEscurece(r, 26.0f, total - v, a);
-          senseLinhaLuz(r, v, a);
+          senseLinhaLuz(r, 6.0f, v, a);
         }
       } else if (senseFmt == SFMT_RETOMAR) {   /* D8-13 */
         for (k = 0; k < senseCartasN && k < 2; k++) {
@@ -8453,10 +8455,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           float v = pesos[k];
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
           r = senseZoom(r, reduzido ? 0.0f : v * 0.4f, 1);
+          if (!reduzido) r.y -= 2.0f * v;
           senseHalo(r, 24.0f, v, a);
-          if (v > .001f) dkFundo(r, 24.0f, DK_COR(0x1A, 0x1B, 0x1F, 0xFF), v * a);   /* a luz fica por fora do vidro */
-          dkBranco(r, 24.0f, 0x0B, a);
-          dkBranco(r, 24.0f, 0x16, a * v);
+          dkBranco(r, 24.0f, 0x0B, a * (1.0f - v));
+          if (v > .001f) dkFundo(r, 24.0f, NV_C_HOME21_C_24262B, v * a);
           capaArte((GfxRect){ r.x, r.y, 237.0f, r.h }, c->arte[0] ? c->arte : c->poster, 16.0f, a);
           dkTexto(27, 600, c->titulo, NV_C_GLASS_FG, r.x + 258.0f, r.y + 41.0f, 360.0f, a);
           dkTexto(21, 500, c->meta, NV_C_GLASS_FG_88, r.x + 259.0f, r.y + 84.0f, 360.0f, a);
@@ -8464,12 +8466,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
             dkBranco(tr, 3.0f, 0x25, a);
             dkFundo((GfxRect){ tr.x, tr.y, tr.w * (float)c->prog / 100.0f, tr.h }, 3.0f, NV_C_GLASS_FG, a); }
           pb = (GfxRect){ r.x + 625.0f, r.y + 72.0f, 48.0f, 48.0f };
-          dkBranco(pb, 24.0f, 0x15, a * (1.0f - v));
-          dkFundo(pb, 24.0f, DK_BTN_FOCO, a * v);
-          dkIcone("aj_play", pb.x + 14.0f, pb.y + 14.0f, 20.0f, NV_C_GLASS_FG, a * (1.0f - v));
-          if (v > .001f) dkIcone("aj_play", pb.x + 14.0f, pb.y + 14.0f, 20.0f, DK_COR(0x10, 0x18, 0x2A, 0xFF), a * v);
+          dkBranco(pb, 24.0f, 0x15, a);
+          dkIcone("aj_play", pb.x + 14.0f, pb.y + 14.0f, 20.0f, NV_C_GLASS_FG, a);
           senseEscurece(r, 24.0f, total - v, a);
-          senseLinhaLuz(r, v, a);
+          senseLinhaLuz(r, 9.0f, v, a);
         }
       } else if (senseFmt == SFMT_CLIMAS) {   /* D8-14 */
         for (k = 0; k < senseCartasN && k < 3; k++) {
@@ -8483,10 +8483,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           senseHalo(r, 22.0f, v, a);
           capaArte(r, c->poster[0] ? c->poster : c->arte, 22.0f, a);
           dkDegrade(r, 22.0f, 0, 3, pos, cor, a);
-          dkTexto(25, 600, i18n(c->clima), NV_C_GLASS_FG, r.x + 14.0f, r.y + 301.0f, r.w - 28.0f, a);
+          dkTexto(25, 600, i18n(c->clima), NV_C_GLASS_FG, r.x + 14.0f, r.y + r.h - 53.0f, r.w - 28.0f, a);
           senseEscurece(r, 22.0f, total - v, a);
-          senseLinhaLuz(r, v, a);
-          dkTexto(20, 500, c->titulo, NV_C_GLASS_FG, lx + (float)k * 236.0f + 2.0f, ry + 371.0f, 220.0f, a * (1.0f - 0.45f * (total - v)));
+          senseLinhaLuz(r, 6.0f, v, a);
+          dkTexto(20, 500, c->titulo, NV_C_GLASS_FG, lx + (float)k * 236.0f + 2.0f, ry + 371.0f, 220.0f, a);
         }
       }
       y = ry + senseAltLinha(row);
