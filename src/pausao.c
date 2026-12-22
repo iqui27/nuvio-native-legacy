@@ -661,6 +661,21 @@ static unsigned senseTok(unsigned c, float a) {
   return (c & ~255u) | (unsigned)(anim_clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
+// Sombra so do lado de fora da placa: no Vidro o miolo e translucido e a
+// sombra inteira o escureceria.
+static void sombraEmVolta(GfxRect p, float dy, float blur, unsigned cor) {
+  float m = blur * 1.5f;
+  GfxRect faixa[4] = { { p.x - m, p.y - m, p.w + 2.0f * m, m }, { p.x - m, p.y + p.h, p.w + 2.0f * m, m + dy },
+                       { p.x - m, p.y, m, p.h }, { p.x + p.w, p.y, m, p.h } };
+  int i;
+  if (!(cor & 255u)) return;
+  for (i = 0; i < 4; i++) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(faixa[i].x, faixa[i].y, faixa[i].w, faixa[i].h);
+    gfx_sombra_caixa(p, 0.0f, 0.0f, dy, blur, cor);
+    gfx_recorte_voltar(ant);
+  }
+}
+
 // Textura colorida de art/marcas no retangulo; 0 enquanto nao carregou.
 static int senseArte(const char *nome, GfxRect r, float a) {
   const char *cam = extras_caminho_marca_nome(nome);
@@ -701,11 +716,10 @@ static void desenharLinhaSense(float x, float y, float w, float a, float t, cons
 
   if (a <= 0.004f) return;
 
-  // Sombra/brilho azul no foco ($sense-glow-focus).
-  if (f > 0.01f) {
-    gfx_rect((GfxRect){ r.x - 18.0f, r.y - 10.0f, r.w + 36.0f, r.h + 26.0f }, 0, GFX_SOMBRA,
-             1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.28f * f * a);
-  }
+  // Brilho azul em volta da linha no foco (P3 · Poses de foco): acompanha a
+  // capsula inteira, 26 px de desfoque e 4 px abaixo. Uma passada, so em foco.
+  if (f > 0.01f)
+    gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 4.0f, 26.0f, senseTok(NV_C_SENSE_BLUE, 0.35f * f * a));
 
   // Superficie escura nos dois estados: o foco nao lava de branco (dono, 09/12).
   gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), ((vid ? 0.68f : 0.82f) + 0.14f * f) * a);
@@ -1173,11 +1187,17 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       // Placa de foco expandida 20 px para fora (x1020..1844) sem mover texto.
       if (comFocoA > 0.01f) {
         GfxRect placa = { colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f };
-        float rPlaca = (float)NV_R_TILE / placa.h;
+        float rPlaca = (float)NV_R_TILE / placa.h, fa = comFocoA * panelA;
+        sombraEmVolta(placa, 8.0f, 40.0f, senseTok(NV_C_FLOW00_SHADOW, 0.55f * fa));
         if (ajustes_vidro())
           gfx_cor(placa, rPlaca, GFX_TOK_RGB(NV_C_GLASS_BG), 0.54f * comFocoA * panelA);
         else
           gfx_cor(placa, rPlaca, GFX_TOK_RGB(NV_C_SOLID_CHIP), comFocoA * panelA);
+        { // Luz que sobe da base da placa (u_sheen 0,12 no Vidro e 0,08 no Solido).
+          float pos[4] = { 0.0f, 0.30f, 0.90f, 1.0f };
+          unsigned cor[4] = { senseTok(NV_C_GLASS_FG, 0.0f), senseTok(NV_C_GLASS_FG, 0.008f * fa),
+                              senseTok(NV_C_GLASS_FG, 0.085f * fa), senseTok(NV_C_GLASS_FG, 0.075f * fa) };
+          gfx_degrade(placa, (float)NV_R_TILE, 0, 4, pos, cor); }
         gfx_anel(placa, rPlaca, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG_45),
                  GFX_TOK_A(NV_C_GLASS_FG_45) * comFocoA * panelA);
         plrLuzPassa(placa, (float)NV_R_TILE, luzT, ajustes_vidro() ? 18.0f : 21.0f, 220.0f,

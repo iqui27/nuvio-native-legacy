@@ -241,6 +241,14 @@ void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos,
   stVeuBordaFim = 1 - pos[0];
 }
 void  gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){ 0 };
+}
+void  gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+void  gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
+  (void)card; (void)raioPx; (void)dx; (void)dy; (void)blur; (void)cor;
+}
 void  gfx_sem_recorte(void) {}
 
 // Stubs exigidos por pausacom.c (rede/trakt nunca disparados nos testes locais)
