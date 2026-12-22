@@ -1271,7 +1271,7 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
     if (focado) {
       gfx_cor(btn, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
     } else {
-      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
     }
     txt_desenhar_alpha(ln, btn.x + 32.0f, btn.y + (btn.h - (float)ln.h) * 0.5f, a);
     if (c.aberto && c.modoP5c && a > 0.9f)

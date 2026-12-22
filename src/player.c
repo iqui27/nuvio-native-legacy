@@ -10775,10 +10775,10 @@ static void perguntaBotaoW1WJJ(GfxRect b, const char *chave, const char *icone, 
     TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, b.w - 32.0f - icW - icGap);
     float grpW = icW + icGap + (float)l.w;
     float bx0 = b.x + (b.w - grpW) * 0.5f;
-    gfx_anel(b, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+    gfx_anel(b, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
     if (icone)
-      gfx_icone((GfxRect){ bx0, b.y + (b.h - icW) * 0.5f, icW, icW }, icone, GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * a);
-    txt_desenhar_alpha(l, bx0 + icW + icGap, b.y + (b.h - (float)l.h) * 0.5f, 0.92f * a);
+      gfx_icone((GfxRect){ bx0, b.y + (b.h - icW) * 0.5f, icW, icW }, icone, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    txt_desenhar_alpha(l, bx0 + icW + icGap, b.y + (b.h - (float)l.h) * 0.5f, a);
   }
 }
 
