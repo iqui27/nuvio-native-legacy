@@ -1311,7 +1311,7 @@ int main(int argc, char **argv) {
     static const char *LT[] = {"LT-15-numero", "LT-15-meio", "LT-15-sem-canal", "LT-15-zap", "LT-15-salto", "LT-15-erro"};
     for (int i = 0; so && i < 6; i++) if (!strcmp(so, LT[i])) {
       const char *logo = "../images/f05/logos/hbo-tv-white.png";
-      int n = i == 1 ? 4 : 60;
+      int n = i == 1 ? 3 : 60;
       for (int f = 0; f < n; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
         glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
