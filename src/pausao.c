@@ -632,6 +632,21 @@ typedef struct {
   int convidado;
 } PausaoPessoa;
 
+// Token 0xRRGGBBAA com o alfa trocado por `a` (0..1).
+static unsigned senseTok(unsigned c, float a) {
+  return (c & ~255u) | (unsigned)(anim_clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+// Textura colorida de art/marcas no retangulo; 0 enquanto nao carregou.
+static int senseArte(const char *nome, GfxRect r, float a) {
+  const char *cam = extras_caminho_marca_nome(nome);
+  GLuint t = cam && cam[0] ? tex_obter_larg(cam, r.w) : 0;
+  if (!t) return 0;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(r, t, GFX_ARTE, 0, 0, 0, 0.0f, 0, 0, 0, a);
+  return 1;
+}
+
 // Desenha a Linha Nuvio Sense D6 (uDcOk, 728 x 52 px): mantem superficie em
 // repouso (Vidro/Solido, zero hex literal), eleva brilho/aurora e escala 1.025
 // ao redor do centro no foco.
@@ -680,15 +695,17 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 0.90f * f * a);
   }
 
-  // Aurora sutil em repouso, mais viva no foco (u_focus 0 -> 1).
-  { float au = (0.16f + 0.24f * f) * a;
-    gfx_luz_canto(r, 0.5f, 38.0f, r.h * 0.5f, 160.0f, GFX_TOK_RGB(NV_C_SENSE_BLUE), au);
-    gfx_luz_canto(r, 0.5f, r.w * 0.38f, r.h * 0.25f, 190.0f, GFX_TOK_RGB(NV_C_SENSE_VIOLET), au * 0.78f);
-    gfx_luz_canto(r, 0.5f, r.w * 0.78f, r.h * 0.75f, 170.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), au * 0.62f); }
-
-  // Fio sutil de borda (NV_C_STROKE_SOFT em repouso, mais claro no foco).
-  gfx_anel(r, 0.5f, 1.0f + 0.5f * f, GFX_TOK_RGB(NV_C_GLASS_FG),
-           anim_mistura(GFX_TOK_A(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_GLASS_FG_66), f) * a);
+  // A luz azul entra pela esquerda e some antes do meio; a malha de pontos e o
+  // fio da borda vem prontos numa textura (F11-07, tools/sense-linha.py).
+  { static const float pos[4] = { 0.0f, 0.42f, 0.66f, 1.0f };
+    float k = (1.0f + 0.9f * f) * a;
+    unsigned cor[4] = { senseTok(NV_C_SENSE_BLUE, 0.21f * k), senseTok(NV_C_SENSE_BLUE, 0.05f * k),
+                        senseTok(NV_C_SENSE_VIOLET, 0.02f * k), senseTok(NV_C_SENSE_VIOLET, 0.04f * k) };
+    gfx_degrade(r, r.h * 0.5f, 1, 4, pos, cor); }
+  if (!senseArte("sense-malha", r, a))
+    gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+  if (f > 0.01f)
+    gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * f * a);
 
   // Gota Nuvio Sense 26 px + brilho suave.
   orbX = r.x + 20.0f;
@@ -696,9 +713,11 @@ static void desenharLinhaSense(float x, float y, float w, float a, const PausaoC
   orb = (GfxRect){ orbX, orbY, PAUSAO_SENSE_ORB, PAUSAO_SENSE_ORB };
   gfx_rect((GfxRect){ orb.x - 8.0f, orb.y - 8.0f, orb.w + 16.0f, orb.h + 16.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), (0.35f + 0.25f * f) * a);
-  gfx_cor(orb, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.94f * a);
-  gfx_luz_canto(orb, 0.5f, 7.0f, 7.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.85f * a);
-  gfx_luz_canto(orb, 0.5f, 20.0f, 20.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.76f * a);
+  if (!senseArte("sense-gota", orb, a)) {   // arte ainda carregando: a esfera de luz
+    gfx_cor(orb, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.94f * a);
+    gfx_luz_canto(orb, 0.5f, 7.0f, 7.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.85f * a);
+    gfx_luz_canto(orb, 0.5f, 20.0f, 20.0f, 18.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.76f * a);
+  }
 
   // Nome "Nuvio Sense".
   tx = orb.x + orb.w + 14.0f;
