@@ -808,6 +808,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_TXT_M },   // TXT_VOD_28M (campo do teclado do fluxo 06)
   { 26, PESO_TXT_M },   // TXT_VOD_26M (acentos e ações do teclado do fluxo 06)
   { 32, PESO_TXT_M },   // TXT_VOD_32M (teclas do teclado do fluxo 06)
+  { 24, PESO_TXT_S },   // TXT_VOD_24S (ações do painel do Ver tudo)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

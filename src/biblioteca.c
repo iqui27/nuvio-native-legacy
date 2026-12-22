@@ -4738,12 +4738,14 @@ static float bibAcaoW(const char *rotulo, const char *icone, float f) {
   return (float)txt_linha_bruta(f > .5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo, BIB_FG, 255).w
        + 64.0f + (icone ? 32.0f : 0.0f);
 }
-static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, float a) {
+static void bibAcaoTom(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, unsigned tom, float a) {
   int foc = f > .5f, tf = ajustes_tinta_foco();
   int cr = foc ? tf : BIB_FG_R, cg = foc ? tf : BIB_FG_G, cb = foc ? tf : BIB_FG_B;
   if (fundo) bibChipFundo(r, (1.0f - anim_clamp(f, 0.0f, 1.0f)) * a);
   bibFocoControle(r, f, a);
-  TxtLinha l = txt_linha_bruta(foc ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo, cr, cg, cb, 255);
+  TxtLinha l = txt_linha_bruta(foc ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo,
+                               foc ? tf : (int)(tom >> 24), foc ? tf : (int)((tom >> 16) & 255u),
+                               foc ? tf : (int)((tom >> 8) & 255u), 255);
   float x = r.x + (r.w - (float)l.w - (icone ? 32.0f : 0.0f)) * 0.5f;
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
@@ -4751,6 +4753,9 @@ static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, i
     x += 32.0f;
   }
   txt_desenhar_alpha(l, x, r.y + (r.h - (float)l.h) * 0.5f, a);
+}
+static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, float a) {
+  bibAcaoTom(r, rotulo, icone, f, fundo, NV_C_GLASS_FG, a);
 }
 static void bibIcone(GfxRect r, const char *nome, unsigned cor, float a) {
   gfx_icone(r, nome, bibCorR(cor), bibCorG(cor), bibCorB(cor), bibCorA(cor) * a);
@@ -4864,6 +4869,8 @@ static void textoModo(int a, char *num, size_t n) {
 // Contagem de cada aba para o plrui_seg (-1 = sem numero).
 static int contagemModo(int a) {
   char num[16];
+  // B3-07: a fonte Publicas e um catalogo aberto; contar a pagina enganaria.
+  if (bibTv() && a == MODO_LISTAS && modo == MODO_LISTAS && fonte == FONTE_PUB) return -1;
   textoModo(a, num, sizeof num);
   return num[0] ? atoi(num) : -1;
 }
@@ -5009,7 +5016,8 @@ static void desenhaModosTv(void) {
   float xs[BIB_N_MODOS], ws[BIB_N_MODOS], y = BIB_FAIXA_Y, h = BIB_SEG_H, ih = 48.0f;
   float x = modosX() + BIB_PL_PAD, iy = y + (h - ih) * 0.5f;
   int aberta_ = listaAbertaTv(), selF = (int)(animModoPos + 0.5f), tinta = ajustes_tinta_foco();
-  float ed = (aberta_ || bibCamadaSobre()) ? 0.0f : anim_clamp(animListaEd, 0.0f, 1.0f);
+  // B9-01: enquanto carrega o foco vai nascer no primeiro titulo; nada acende.
+  float ed = (aberta_ || bibCamadaSobre() || bibWatchlistCarregando()) ? 0.0f : anim_clamp(animListaEd, 0.0f, 1.0f);
   bibTrilhoFundo((GfxRect){ modosX(), y, larguraSeletor(), h }, 1.0f);
   for (int a = 0; a < BIB_N_MODOS; a++) { ws[a] = bibModoLarg(a); xs[a] = x; x += ws[a] + BIB_SEG_ITEM_GAP; }
   if (ed > 0.005f) {
@@ -7513,9 +7521,11 @@ static void desenhaOrigensPilula(Uint32 agora) {
                forte ? NV_C_GLASS_FG : apagada ? NV_C_GLASS_FG_45 : NV_C_GLASS_FG_66, 1.0f);
       if (count > 0) {
         char num[16]; snprintf(num, sizeof num, "%d", count);
-        ct = txt_linha(TXT_PAPEL_BODY_L, num, BIB_FG, 255);
+        // B3-02: em Listas a fonte ATUAL traz a contagem forte; no resto, apoio.
+        int atual = modo == MODO_LISTAS && escolhida;
+        ct = txt_linha(atual ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, num, BIB_FG, 255);
         dir -= (float)ct.w;
-        txt_desenhar_alpha(ct, dir, row.y + (row.h - (float)ct.h) * 0.5f, BIB_FG66);
+        txt_desenhar_alpha(ct, dir, row.y + (row.h - (float)ct.h) * 0.5f, atual ? 1.0f : BIB_FG66);
         dir -= 16.0f;
       }
       TxtLinha nm = txt_linha_corta(forte ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, i18n(name), BIB_FG, 255, dir - tx);
@@ -7550,7 +7560,7 @@ static void desenhaOrigensPilula(Uint32 agora) {
     if (start > 0)
       gfx_degrade((GfxRect){panel.x, panel.y + cab, panel.w, 24.0f}, 0, 0, 2, pos, alto);
     if (start + vis < n)
-      gfx_degrade((GfxRect){panel.x, fim - fade, panel.w, fade}, 0, 0, 2, pos, baixo);
+      gfx_degrade((GfxRect){panel.x, fim - fade, panel.w, fade}, (float)NV_R_PANEL, 0, 2, pos, baixo);
     gfx_recorte_voltar(recorte);
     float trilho = (float)vis * passo;
     // Limite da prancha s4pn8 para distinguir as duas extremidades do trilho.
@@ -7651,6 +7661,7 @@ static void desenhaCabecalhoTv(void) {
     bibEstadoItem(hdrDir(), "aj_circle-alert", NV_C_PRESSURE_WARN, status, quando);
     return;
   }
+  if (bibWatchlistCarregando()) return;   // B9-01: sem resumo e sem sincronia
   // Trakt/Simkl chegam pelo ciclo de descoberta, a conta pelo sync.c: vale o
   // instante mais recente dos dois. Sem instante nao ha linha: "ha 0 min"
   // inventaria relogio.

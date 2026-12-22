@@ -148,3 +148,19 @@ static const PrLista PR_B106[] = {
   { "Harry Potter", "Collection · 8 movies · 8 watched", { 192, 130, 131, 132 } },
   { "Jurassic Park", "Collection · 6 movies · 2 watched", { 112, 136, 137, 138 } },
 };
+static const PrTit PR_B411[] = {
+  { "The Thing", 79, "1", "" },
+  { "Halloween III", 80, "2", "" },
+  { "The Fog", 81, "3", "" },
+  { "Poltergeist", 82, "4", "" },
+  { "The Shining", 83, "5", "" },
+  { "Evil Dead II", 84, "6", "" },
+  { "A Nightmare on Elm Street", 85, "7", "" },
+  { "Hellraiser", 86, "8", "" },
+  { "The Fly", 87, "9", "" },
+  { "Gremlins", 88, "10", "" },
+  { "Re-Animator", 89, "11", "" },
+  { "Fright Night", 90, "12", "" },
+};
+/* Terceira fileira da B3-01/B3-07: so as capas aparecem sob o fade. */
+static const int PR_FILA3[4][4] = { { 116, 117, 118, 119 }, { 43, 44, 45, 46 }, { 14, 13, 83, 84 }, { 55, 56, 61, 63 } };

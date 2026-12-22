@@ -27,7 +27,7 @@ static int gWlHttp;
 static LstLista gListas[80];
 static LstPrevia gPrev[80];
 static int gNListas;
-static CatItem gVtItens[24];
+static CatItem gVtItens[50];
 
 int __wrap_trakt_ativo(void) { return gTrakt; }
 int __wrap_trakt_recusada(void) { return 0; }
@@ -38,7 +38,8 @@ const ContaPerfil *__wrap_perfis_item_ativo(void) {
   static ContaPerfil p; snprintf(p.nome, sizeof p.nome, "Ana"); return &p;
 }
 DescWatchlistEstado __wrap_desc_watchlist_estado(unsigned *ok, unsigned long long *pedido, int *http) {
-  if (ok) *ok = gWl == DESC_WATCHLIST_OK ? 60000u : 0; if (pedido) *pedido = 1; if (http) *http = gWlHttp;
+  /* B9-03: a ultima sincronia foi ha 2 h (relogio de 32 bits do SDL, com volta). */
+  if (ok) *ok = gWl == DESC_WATCHLIST_OK ? 60000u : gWl == DESC_WATCHLIST_FALHOU ? SDL_GetTicks() - 7200000u : 0; if (pedido) *pedido = 1; if (http) *http = gWlHttp;
   return gWl;
 }
 void __wrap_desc_repetir_silencioso(void) {}
@@ -50,6 +51,17 @@ const char *__wrap_lst_aviso(void) { return ""; }
 int __wrap_lst_previa(const LstLista *l, LstPrevia *o) {
   for (int i = 0; i < gNListas; i++) if (l && !strcmp(l->titulo, gListas[i].titulo)) { *o = gPrev[i]; return 1; }
   memset(o, 0, sizeof *o); return 0;
+}
+int __wrap_lst_n_fixadas(void) { return 2; }
+int __wrap_desc_genero_opcoes(const char *b, const char *t, const char *id, char (*out)[128], int max) {
+  static const char *const g[] = { "Drama", "Documentary", "Animation", "Crime", "Sci-Fi" };
+  (void)b; (void)id; if (strcmp(t, "series")) return 0;
+  int n = 0; for (; n < 5 && n < max; n++) snprintf(out[n], 128, "%s", g[n]);
+  return n;
+}
+static int semServidores(int i, const char **n, const char **s, int *q) {
+  static const char *const N3[] = { "Plex", "Jellyfin", "Emby" };
+  if (i > 2) return 0; *n = N3[i]; *s = "servidor local"; *q = -1; return 1;
 }
 void __wrap_lst_pedir(int f) { (void)f; }
 void __wrap_lst_pedir_fixadas(void) {}
@@ -169,7 +181,7 @@ static void semear(const PrTit *v, int n, int m) {
   completa(m == MODO_PARAVER ? 22 : m == MODO_ANDAMENTO ? 51 : n);
   publica();
 }
-static void listas(const PrLista *v, int n, int fonteL, int propria, int semTotal) {
+static void listas(const PrLista *v, int n, int fonteL, int propria, int ate) {
   gNListas = 0;
   memset(gPrev, 0, sizeof gPrev);
   for (int i = 0; i < n; i++) {
@@ -192,20 +204,29 @@ static void listas(const PrLista *v, int n, int fonteL, int propria, int semTota
     for (int k = 0; k < 4; k++) if (v[i].capa[k]) { poeArte(p->poster[p->n], sizeof p->poster[0], v[i].capa[k]); p->n++; }
     p->vistos = -1;
   }
-  (void)semTotal;
+  for (int k = 0; gNListas < ate; k++, gNListas++) {
+    gListas[gNListas] = gListas[0]; gPrev[gNListas] = gPrev[0]; gPrev[gNListas].n = 4;
+    snprintf(gListas[gNListas].titulo, sizeof gListas[0].titulo, "List %d", gNListas + 1);
+    snprintf(gListas[gNListas].colId, sizeof gListas[0].colId, "col%d", gNListas);
+    for (int c = 0; c < 4; c++) poeArte(gPrev[gNListas].poster[c], sizeof gPrev[0].poster[0], PR_FILA3[k % 4][c]);
+  }
 }
-static void naLista(const PrTit *v, int n) {
-  static CatItem it[14]; static DescItemLista ex[14];
-  static const int min[] = { 115, 127, 118, 128, 105, 150, 124 };
+static void naListaAte(const PrTit *v, int n, int ate) {
+  static CatItem it[64]; static DescItemLista ex[64];
   for (int i = 0; i < n; i++) {
     char m[40]; snprintf(m, sizeof m, "%s", v[i].meta[0] ? "" : "2023 · 106 min");
     if (v[i].meta[0]) snprintf(m, sizeof m, "%s", strstr(v[i].meta, " · ") + 4);
     item(&it[i], 100 + i, v[i].titulo, v[i].img, m, v[i].selo);
     memset(&ex[i], 0, sizeof ex[i]); ex[i].itemId = 1001 + i; ex[i].rank = i + 1;
   }
-  (void)min;
-  lst_teste_itens(it, n); if (n) lst_teste_extras(ex, n);
+  for (int i = n; i < ate; i++) {
+    it[i] = it[n - 1]; ex[i] = ex[n - 1]; ex[i].itemId = 1001 + i; ex[i].rank = i + 1;
+    snprintf(it[i].imdb, sizeof it[i].imdb, "tt%07d", 9000100 + i);
+  }
+  if (ate < n) ate = n;
+  lst_teste_itens(it, ate); if (ate) lst_teste_extras(ex, ate);
 }
+static void naLista(const PrTit *v, int n) { naListaAte(v, n, n); }
 static void ajustar(int vidro) {
   char b[512];
   snprintf(b, sizeof b, "idioma 1\nidiomaAutoLocal 0\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\nhomeLayoutLocal 2\n"
@@ -248,10 +269,24 @@ static void vtItens(const PrTit *v, int n, const char *tipo) {
   for (int i = 0; i < n; i++) {
     item(&gVtItens[i], 300 + i, v[i].titulo, v[i].img, "2014", "Nuvio");
     snprintf(gVtItens[i].tipo, sizeof gVtItens[i].tipo, "%s", tipo);
+    if (i > 1) continue;
+    const char *fundo = !i ? (tipo[0] == 's' ? "55b.jpg" : "65b.jpg") : "planet.jpg", *marca = !i ? (tipo[0] == 's' ? "cosmos.png" : "ironman.png") : "planet.png";
+    CatItem *c = &gVtItens[i];
+    snprintf(c->backdrop, sizeof c->backdrop, "%s/%s", arte, fundo);
+    snprintf(c->logo, sizeof c->logo, "%s/%s", arte, marca);
+    snprintf(c->meta, sizeof c->meta, "%s", tipo[0] == 's' ? (i ? "2016 · 1 season" : "2014 · 1 season") : "2008 · 126 min");
+    c->nota = tipo[0] == 's' ? (i ? 0 : 93) : 79;
+    snprintf(c->sinopse, sizeof c->sinopse, "%s", tipo[0] == 's'
+      ? i ? "From isolated islands to crowded cities, David Attenborough follows animals as they adapt, compete and survive in the most extraordinary habitats on Earth." : "Neil deGrasse Tyson guides a journey through space and time, from the origins of the universe to the future of life."
+      : "After escaping captivity, engineer Tony Stark builds an armored suit and decides to use it to fight evil.");
+    snprintf(c->genero, sizeof c->genero, "%s", tipo[0] == 's' ? (i ? "Documentary · Nature · Wildlife" : "Documentary · Science · Space") : "Action · Sci-Fi · Superhero");
   }
+  for (int i = n; i < 50; i++) { gVtItens[i] = gVtItens[n - 1]; snprintf(gVtItens[i].imdb, sizeof gVtItens[i].imdb, "tt%07d", 9000300 + i); }
+  gVtN = 50;
 }
 static void vtFoto(const char *id) {
   for (int i = 0; i < 60; i++) {
+    if (i < 30) SDL_Delay(25);
     rel += 16; vertudo_atualizar(1.0f / 60.0f, rel);
     SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
     glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
@@ -281,10 +316,10 @@ int main(int argc, char **argv) {
   layout_modo_definir(0); layout_tela_definir(1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar()); assert(gfx_snap_iniciar(1920, 1080)); assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(160); gfx_icones_dir("deploy/app/art"); dados_iniciar(getenv("NUVIO_DADOS"));
+  biblioteca_origens_servidores(semServidores, NULL);
   ajustar(getenv("SOLIDO") ? 0 : 1); gReduz = getenv("REDUZIDO") != NULL; salvos_iniciar();
 
-  listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0);
-  gNListas = 64;
+  listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 64);
 
   SE("B1-01") { semear(PR_B101, N(PR_B101), MODO_PARAVER); entrar(MODO_PARAVER); foto("B1-01"); }
   SE("B1-03") { semear(PR_B103, N(PR_B103), MODO_ANDAMENTO); entrar(MODO_ANDAMENTO); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto("B1-03"); }
@@ -295,7 +330,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 7; i++) { snprintf(itens[i].meta, sizeof itens[i].meta, "%s", L[i].m); itens[i].progresso = L[i].prog; itens[i].restanteMin = L[i].resta; }
     publica(); cat_historico_definir_id("tt9000002", "movie", 1);
     biblioteca_servidores_qualidade(gFontes);
-    entrar(MODO_PARAVER); incluirAndamentoHome = 1; reconstruir(); roda(4);
+    entrar(MODO_PARAVER); incluirAndamentoHome = 1; reconstruir(); focoInicialPendente = 1; roda(8);
     sobeAte(BIB_FIL_PICK);
     teclas(SDLK_RIGHT, 6); tecla(SDLK_RETURN); roda(30); tecla(SDLK_DOWN); incluirAndamentoHome = 1; reconstruir();
     foco.fileira = gradeIni(); foco.coluna = 0; foto("B1-02");
@@ -322,22 +357,22 @@ int main(int argc, char **argv) {
   semear(PR_B101, N(PR_B101), MODO_PARAVER);
   SE("B9-03") { gWl = DESC_WATCHLIST_FALHOU; entrar(MODO_PARAVER); foto("B9-03"); gWl = DESC_WATCHLIST_OK; }
 
-  SE("B3-01") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0); entrarListas(FONTE_NUVIO); foto("B3-01"); }
-  SE("B3-02") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0); entrarListas(FONTE_NUVIO); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B3-02"); }
+  SE("B3-01") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 64); entrarListas(FONTE_NUVIO); foto("B3-01"); }
+  SE("B3-02") { listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 64); entrarListas(FONTE_NUVIO); sobeAte(BIB_FIL_MODO); teclas(SDLK_RIGHT, 5); tecla(SDLK_RETURN); foto("B3-02"); }
   SE("B3-05") { listas(PR_B305, N(PR_B305), LST_TRAKT, 1, 0); entrarListas(FONTE_TRAKT); foto("B3-05"); }
   SE("B3-06") { listas(PR_B306, N(PR_B306), LST_SIMKL, 0, 0); entrarListas(FONTE_SIMKL); foto("B3-06"); }
-  SE("B3-07") { listas(PR_B307, N(PR_B307), LST_TRAKT, 0, 0); entrarListas(FONTE_PUB); foto("B3-07"); }
+  SE("B3-07") { listas(PR_B307, N(PR_B307), LST_TRAKT, 0, 12); entrarListas(FONTE_PUB); foto("B3-07"); }
   SE("B3-09") { listas(PR_B309, N(PR_B309), -1, 0, 0); entrarListas(FONTE_FIXADAS); foto("B3-09"); }
   gNListas = 0;
   SE("B3-03") { entrarListas(FONTE_MDBLIST); foto("B3-03"); }
   SE("B3-04") { entrarListas(FONTE_PLEX); foto("B3-04"); }
   SE("B3-10") { entrarListas(FONTE_JELLYFIN); foto("B3-10"); }
   SE("B3-11") { entrarListas(FONTE_EMBY); foto("B3-11"); }
-  SE("B3-08") { entrarListas(FONTE_PUB); snprintf(listaBusca, sizeof listaBusca, "qwerty horror"); focoListaPendente = 1; remapear(0); foto("B3-08"); listaBusca[0] = 0; }
+  SE("B3-08") { entrarListas(FONTE_PUB); snprintf(listaBusca, sizeof listaBusca, "70s horror"); focoListaPendente = 1; remapear(0); foto("B3-08"); listaBusca[0] = 0; }
 
-  listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0);
+  listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 64);
   naLista(PR_B401, N(PR_B401));
-  SE("B4-01") { entrarListas(FONTE_NUVIO); tecla(SDLK_RETURN); roda(60); foto("B4-01"); }
+  SE("B4-01") { naListaAte(PR_B401, N(PR_B401), 50); entrarListas(FONTE_NUVIO); tecla(SDLK_RETURN); roda(60); foto("B4-01"); }
   SE("B4-03") { naLista(PR_B401, 0); gItensCarrega = 1; entrarListas(FONTE_NUVIO); tecla(SDLK_MENU); foto("B4-03"); gItensCarrega = 0; naLista(PR_B401, N(PR_B401)); }
   SE("B4-04") { entrarListas(FONTE_NUVIO); tecla(SDLK_MENU); foto("B4-04"); }
   SE("B4-02") { snprintf(gListas[0].titulo, sizeof gListas[0].titulo, "Watch later"); gListas[0].itens = 0; naLista(PR_B401, 0); entrarListas(FONTE_NUVIO); tecla(SDLK_RETURN); roda(60); foto("B4-02"); }
@@ -348,11 +383,14 @@ int main(int argc, char **argv) {
   SE("B4-08") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B4-08"); }
   SE("B4-09") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-09"); }
   SE("B4-10") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); roda(20); teclas(SDLK_DOWN, 4); tecla(SDLK_RETURN); foto("B4-10"); }
-  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); tecla(SDLK_DOWN); tecla(SDLK_RETURN); roda(20); tecla(SDLK_RETURN); foto("B4-06"); }
-  SE("B4-11") { entrarListas(FONTE_TRAKT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-11"); }
+  SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto("B4-06"); tecla(SDLK_ESCAPE); }
+  SE("B4-11") { naListaAte(PR_B411, N(PR_B411), 34); entrarListas(FONTE_TRAKT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-11"); }
   SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("70s horr"); foto("B5-01"); teclado_fechar_imediato(); }
-  SE("B5-02") { entrarListas(FONTE_TRAKT); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B5-02"); teclado_fechar_imediato(); }
-  SE("B5-03") { entrarListas(FONTE_TRAKT); abrirTecladoDescricao(&gListas[0]); foto("B5-03"); teclado_fechar_imediato(); }
+  SE("B5-02") { entrarListas(FONTE_TRAKT); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); digita("For the week"); foto("B5-02"); teclado_fechar_imediato(); }
+  SE("B5-03") { entrarListas(FONTE_TRAKT); abrirTecladoDescricao(&gListas[0]); digita("Short movies for Saturday night"); foto("B5-03"); teclado_fechar_imediato(); }
+
+  naLista(PR_B406, N(PR_B406));
+  SE("B5-04") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); teclas(SDLK_DOWN, 2); tecla(SDLK_RETURN); roda(20); digita("Watch with Ana"); foto("B5-04"); teclado_fechar_imediato(); }
 
   gVt = 1;
   SE("B8-01") { vtItens(PR_B801, N(PR_B801), "series"); vertudo_abrir("https://x.example", "series", "top", "Top rated"); vtFoto("B8-01"); vertudo_fechar_seco(); }

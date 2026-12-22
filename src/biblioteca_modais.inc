@@ -324,7 +324,7 @@ static void desenhaQrPrivadoIlustrativo(GfxRect box, float a) {
   GLuint tex = qrFalsoTextura();
   if (tex) {
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ box.x - QRF_BORDA, box.y - QRF_BORDA, QRF_TOTAL, QRF_TOTAL }, tex, GFX_SNAP,
+    gfx_rect((GfxRect){ box.x - QRF_BORDA, box.y - QRF_BORDA, QRF_TOTAL, QRF_TOTAL }, tex, GFX_TEXTO,
              0, 0.0f, 0.0f, 0.0f, 0, 0, 0, a);
   }
   GfxRect circ = { box.x + (box.w - 64.0f) * 0.5f, box.y + (box.h - 64.0f) * 0.5f, 64.0f, 64.0f };
@@ -381,7 +381,7 @@ static void bibModalErro(float x, float base, float larg, float a) {
 }
 // Os dois botoes do rodape. `perigo` so muda a tinta do segundo em repouso.
 static void bibModalBotoes(GfxRect r, float by, const char *rot0, const char *rot1, const char *ic1,
-                           int comSegundo, int podeSegundo, float alvo, float a) {
+                           unsigned tom1, int comSegundo, int podeSegundo, float alvo, float a) {
   float w0 = bibAcaoW(i18n(rot0), NULL, modal06.secundario ? 0.0f : 1.0f);
   float w1 = comSegundo ? bibAcaoW(i18n(rot1), ic1, modal06.secundario ? 1.0f : 0.0f) : 0.0f;
   GfxRect b0 = { r.x + 40.0f, by, w0, 56.0f }, b1 = { b0.x + w0 + 12.0f, by, w1, 56.0f };
@@ -390,9 +390,10 @@ static void bibModalBotoes(GfxRect r, float by, const char *rot0, const char *ro
     if (comSegundo && podeSegundo)
       ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, ponteiroModal06BtnFoco, ponteiroModal06BtnAtiva, 1, 0);
   }
-  bibAcao(b0, i18n(rot0), NULL, modal06.secundario ? 0.0f : 1.0f, 1, a);
+  // Repouso sem superficie: so a acao em foco ganha a pilula do acento.
+  bibAcao(b0, i18n(rot0), NULL, modal06.secundario ? 0.0f : 1.0f, 0, a);
   if (comSegundo)
-    bibAcao(b1, i18n(rot1), ic1, modal06.secundario ? 1.0f : 0.0f, 1, podeSegundo && !modal06.pendente ? a : a * 0.45f);
+    bibAcaoTom(b1, i18n(rot1), ic1, modal06.secundario ? 1.0f : 0.0f, 0, tom1, podeSegundo && !modal06.pendente ? a : a * 0.45f);
 }
 
 // Selo "Private" / "Public" no canto do cabecalho (35 de altura).
@@ -494,7 +495,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
     bibModalItem(tx, r.y + 282.0f, tw, 36.0f, "aj_rotate-ccw", NV_C_GLASS_CHIP, NV_C_GLASS_FG_88,
                  "Você pode torná-la privada novamente", "Escolha Tornar privada na próxima tela.", ca);
     bibModalErro(tx, by, tw, ca);
-    bibModalBotoes(r, by, "Cancelar", modal06.pendente == PUBLICAR06 ? "Salvando…" : "Tornar pública", "aj_globe",
+    bibModalBotoes(r, by, "Cancelar", modal06.pendente == PUBLICAR06 ? "Salvando…" : "Tornar pública", "aj_globe", NV_C_GLASS_FG,
                    1, podeEditar, p.alpha, ca);
   } else {
     // B4-11. p.qr governa tanto o codigo quanto o endereco (MODAIS.md).
@@ -535,7 +536,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
       bibTextoCx(TXT_VOD_21M, i18n("URL indisponível"), url.x + 44.0f, url.y + 12.0f, 25.0f, url.w - 60.0f, NV_C_GLASS_FG_66, ca);
     desenhaCapasCompartilhar(r, 300.0f, 324.0f, ca);
     bibModalErro(tx, by, tw, ca);
-    bibModalBotoes(r, by, "Pronto", modal06.pendente == RESTRINGIR06 ? "Salvando…" : "Tornar privada", "aj_lock",
+    bibModalBotoes(r, by, "Pronto", modal06.pendente == RESTRINGIR06 ? "Salvando…" : "Tornar privada", "aj_lock", NV_C_GLASS_FG,
                    podeEditar, podeEditar, p.alpha, ca);
     TxtLinha hl = txt_linha(TXT_VOD_16R, "Qualquer pessoa com o link pode ver", BIB_FG, 255);
     float hx = r.x + r.w - 40.0f - (float)hl.w;
@@ -639,7 +640,7 @@ static void desenhaConfirmApagar(Uint32 agora) {
   }
   { const float by = r.y + 380.0f;
     bibModalErro(r.x + 40.0f, by, r.w - 80.0f, ca);
-    bibModalBotoes(r, by, "Cancelar", modal06.pendente == APAGAR06 ? "Salvando…" : "Excluir lista", "aj_trash-2",
+    bibModalBotoes(r, by, "Cancelar", modal06.pendente == APAGAR06 ? "Salvando…" : "Excluir lista", "aj_trash-2", NV_C_PRESSURE_CRIT,
                    1, bibModal06PodeEditar(), p.alpha, ca);
   }
 

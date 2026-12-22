@@ -356,6 +356,7 @@ typedef enum {
   TXT_VOD_28M,
   TXT_VOD_26M,
   TXT_VOD_32M,
+  TXT_VOD_24S,
   TXT_NFONTES
 } TxtEstilo;
 
