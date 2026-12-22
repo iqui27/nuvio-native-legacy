@@ -35,6 +35,7 @@
 #include "tela21.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "papel_texto.h"
 #include "juntosui_sala.inc"
 #include "juntosui_player.inc"
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
@@ -1502,6 +1503,12 @@ void juntosui_shot_folha(int idx, const char *const *nomes, int n) {
   f10.camada = F10_CAM_FOLHA;
   f10.camadaVisual = F10_CAM_FOLHA;
   foco = 1;
+}
+
+void juntosui_shot_amigo(int i, const char *id, const char *avatar) {
+  if (i < 0 || i >= f10.nAmigos) return;
+  snprintf(f10.amigos[i].id, sizeof f10.amigos[0].id, "%s", id ? id : "");
+  snprintf(f10.amigos[i].av, sizeof f10.amigos[0].av, "%s", avatar ? avatar : "");
 }
 
 void juntosui_shot_bolhas(void) {

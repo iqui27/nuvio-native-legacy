@@ -99,6 +99,7 @@ float juntosui_shot_cinema(void);
 const char *juntosui_shot_ilha(void);
 void juntosui_shot_player(int sim);
 void juntosui_shot_folha(int idx, const char *const *nomes, int n);
+void juntosui_shot_amigo(int i, const char *id, const char *avatar);
 void juntosui_shot_bolhas(void);
 void juntosui_shot_camada(int c, int f);
 float juntosui_shot_entrada(void);
