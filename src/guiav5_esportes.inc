@@ -2736,8 +2736,11 @@ static void gv_sports_screen_base(void) {
       int k = gs_indices[i], m = esportes_catalogo_modalidade(k);
       const EspLiga *l = esportes_catalogo_liga(k);
       int config = !strcmp(screen, "esportes-visibilidade");
-      gs_lista_linha(id, l->logo, m, "aj_trophy", l->nome, i18n(esportes_modalidade(m)->nome),
+      /* Emblema sobre papel, como em E-02 e no topo da competicao: a marca escura da
+       * Premier League sumia no fundo. */
+      gs_lista_linha(id, NULL, 0, l->logo[0] ? NULL : "aj_trophy", l->nome, i18n(esportes_modalidade(m)->nome),
                      config ? i18n(esportes_liga_habilitada(m, l->id) ? "Ligado" : "Desligado") : NULL, config ? NULL : "aj_chevron-right", c);
+      if (l->logo[0]) gs_marca_papel(l->logo, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f}, (float)NV_R_COMPACT, 6.0f, NV_C_QR_PAPER);
     } else {
       const EspNoticia *a = esportes_noticia(i);
       gs_lista_linha(id, NULL, 0, "aj_scroll-text", a->titulo, a->origem[0] ? a->origem : "ESPN", NULL, "aj_chevron-right", c);
