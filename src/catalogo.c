@@ -325,6 +325,7 @@ typedef struct {
   char tipo[8];
   int conhecido;
   int visto;
+  int presumido; // 1: ms e "agora"; 2: instantaneo sem data. Os dois cedem a data real
   long long ms;
 } CatHistorico;
 
@@ -418,6 +419,7 @@ static int historico_pos(const char *imdb, const char *tipo, int criar) {
   snprintf(historico[nHistorico].tipo, sizeof historico[nHistorico].tipo, "%s", tb);
   historico[nHistorico].conhecido = 0;
   historico[nHistorico].visto = 0;
+  historico[nHistorico].presumido = 0;
   historico[nHistorico].ms = 0;
   histBalde[b] = nHistorico + 1;
   return nHistorico++;
@@ -456,13 +458,31 @@ int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms
   return contapend_estado ? contapend_estado(imdb, tipo, 0, 0, 0, estado) : estado;
 }
 
+// A data que uma FONTE deu (ou o instante da marca feita aqui). 0 quando a marca
+// veio de um instantaneo sem data: a tela nao inventa "hoje" no lugar dela.
+long long cat_historico_data_id(const char *imdb, const char *tipo) {
+  long long ms = 0;
+  if (!imdb || !imdb[0]) return 0;
+  pthread_mutex_lock(&histTrava);
+  int p = historico_pos(imdb, tipo ? tipo : "movie", 0);
+  if (p >= 0 && historico[p].conhecido && historico[p].presumido != 2) ms = historico[p].ms;
+  pthread_mutex_unlock(&histTrava);
+  return ms;
+}
+
 // Sob histTrava. Ausencia num snapshot Trakt nao apaga uma marca que veio
 // da conta ou de acao local: cada fonte continua acrescentando suas provas.
 static void historico_definir(const char *imdb, const char *tipo, int visto, long long ms) {
   int p = historico_pos(imdb, tipo, 1);
   if (p < 0) return;
-  if (ms > 0 && historico[p].ms > ms) return;
-  if (!ms) {
+  int presumido = 0;
+  // Um snapshot sem data grava "agora". Quando a fonte manda a data de verdade
+  // do MESMO estado, ela substitui o palpite, ainda que mais antiga.
+  int corrige = ms > 0 && historico[p].conhecido && historico[p].presumido &&
+                historico[p].visto == (visto ? 1 : 0);
+  if (ms > 0 && !corrige && historico[p].ms > ms) return;
+  if (ms <= 0) {
+    presumido = ms < 0 ? 2 : 1;
     // Snapshot repetido conserva a data; um jornal fornece a data original.
     if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0)) return;
     struct timespec ts;
@@ -471,6 +491,7 @@ static void historico_definir(const char *imdb, const char *tipo, int visto, lon
   }
   if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms) return;
   historico[p].ms = ms;
+  historico[p].presumido = presumido;
   historico[p].visto = visto ? 1 : 0;
   historico[p].conhecido = 1;
   mudou();
@@ -491,7 +512,7 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
   int atual;
   pthread_mutex_lock(&histTrava);
   atual = geracao == histGeracao;
-  if (atual) historico_definir(imdb, tipo, visto, 0);
+  if (atual) historico_definir(imdb, tipo, visto, -1); // instantaneo: sem data
   pthread_mutex_unlock(&histTrava);
   return atual;
 }

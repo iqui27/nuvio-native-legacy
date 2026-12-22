@@ -3093,7 +3093,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     // A fila do Fluxo00 repousa em outra base. Sem ela, y já é o centro de G-08.
     y = t11Lerp(y, destino.y - destino.diametro * 0.5f, pose.progresso);
     float repouso = fluxo00 ? t11Lerp(0.76f, 1, pose.progresso) : 1;
-    PerfisFila fila = { TXT_F00_30M, TXT_F00_30S, NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY,
+    PerfisFila fila = { TXT_VOD_30M, TXT_VOD_30S, NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY,
                         limiteNome, pose.progresso, pose.fileira, pose.extras };
     PerfisGrade grade = { x, d, gap, pose.fileira * repouso, pose.tituloGrade, pose.selos,
                           gestao.reduzida, y + d * 0.5f, fluxo00 ? &fila : NULL };
@@ -3158,7 +3158,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     int comPin = p && perfis_acesso_protegido(p);
     const float seloVao = NV_SP_ITEMS + NV_SP_FLOW00_HAIRLINE;
     float seloW = fluxo00 && comPin ? perfis_ui_largura_pin(1) + seloVao : 0;
-    TxtEstilo estilo = fluxo00 ? (f > 0.5f ? TXT_F00_30S : TXT_F00_30M) : F00_TXT(BODY_L);
+    TxtEstilo estilo = fluxo00 ? (f > 0.5f ? TXT_VOD_30S : TXT_VOD_30M) : F00_TXT(BODY_L);
     unsigned cor = fluxo00 ? (f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_P8_NAME_REST) : NV_C_GLASS_FG;
     const char *rotulo = p ? p->nome : (fluxo00 ? i18n("Adicionar perfil") : i18n("Adicionar"));
     if (fluxo00 && !p && txt_largura(estilo, rotulo) > limite)

@@ -24,7 +24,7 @@ __attribute__((weak)) void salvos_remover_remoto(const char *id) { (void)id; }
 // Nao esta em catalogo.h — ctxmenu.c e trakt.c ja a declaram assim. Repetir a
 // declaracao em vez de mexer no cabecalho mantem a mudanca dentro dos arquivos
 // deste conserto; o lugar certo dela e catalogo.h, e isso esta no relatorio.
-extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
+extern void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
 
 // O TIPO DAS COPIAS DO TITULO NO CATALOGO (catalogo.c), para a linha de
 // titulo sem content_type: fraco porque os testes deste modulo nao linkam o
@@ -726,7 +726,9 @@ int contalib_aplicar_vistos(void) {
       ke++;
       continue;
     }
-    cat_historico_definir_id(vistos[i].id, tipo, 1);
+    // A data da conta viaja junto: sem ela a coluna "Assistido em" da Biblioteca
+    // mostrava o dia da importacao (hoje) em toda linha.
+    cat_historico_definir_tempo(vistos[i].id, tipo, 1, vistos[i].vistoMs > 0 ? vistos[i].vistoMs : -1);
     k++;
   }
   if (ambiguos > 4) printf("[visto] conta: %d linhas de titulo ambiguas ignoradas\n", ambiguos);
