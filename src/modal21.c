@@ -41,7 +41,7 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
       corTxt = NV_C_GLASS_BG;
     } else {
       gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
-      corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      corTxt = gfx_mat_foco_tinta();
     }
   } else {
     if (estilo == MODAL21_BTN_PERIGO) corTxt = NV_C_PRESSURE_CRIT;
@@ -157,7 +157,7 @@ void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
     float frac = modal21_p6_fio_frac(p, agora, red);
     float maxW = r.w - 2.0f * MODAL21_P6_FIO_INSET;
     if (frac > 0.0f && maxW > 1.0f) {
-      unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      unsigned ink = gfx_mat_foco_tinta();
       GfxRect fio = {
         r.x + MODAL21_P6_FIO_INSET,
         r.y + r.h - MODAL21_P6_FIO_MARGEM - MODAL21_P6_FIO_H,

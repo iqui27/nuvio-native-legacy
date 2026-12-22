@@ -1144,6 +1144,7 @@ void ilha_ancorar(float x, float y, int daDireita) {
 // relógio, mas tem margens e avatar próprios. O medidor e os avisos
 // continuam no compositor da Ilha e preservam a área do ponteiro.
 enum {
+  AGENDA_MARGEM_D = 80,
   PERFIL_MARGEM_D = 60, PERFIL_TOPO = 31, PERFIL_ALTURA = 58,
   PERFIL_HORA_MIN = 58, PERFIL_PAD_E = 24, PERFIL_PAD_D = 16,
   PERFIL_SEPARADOR_H = 20, PERFIL_VAO = 14, PERFIL_AVATAR = 38
@@ -1154,9 +1155,26 @@ enum {
 #define REL_AVATAR   38.0f
 #define REL_FIO_H    20.0f
 #define REL_VAO      18.0f
-#define REL_PERFIL_W (REL_VAO + 1.0f + REL_VAO + REL_AVATAR)
 #define SENSE_VAO    14.0f
-static int clockProfile,clockSettings,clockSocial;
+static int clockProfile,clockSettings,clockSocial,clockPagina;
+
+/* As medidas da capsula do relogio, por prancha. A hora e 28/700 em todas (dono,
+   22/12: nunca menor que isso); os recuos absorvem a diferenca de largura para a
+   caixa das pranchas seguir a mesma.
+     Home (BhYHS 113x60) e Ajustes (rNe5V 184x60, avatar 38): 21 | hora | 16 fio 16 | avatar | 21
+     Biblioteca e Ver tudo (TgMew 130x60, topo 48, direita 1872): 24 | hora | 24
+     Agenda (rBjFX 187x64, topo 48, direita 1840): 24 | hora 76 | 16 fio 16 | avatar 44 | 10 */
+typedef struct { float padE, padD, vao, fioH, avatar, horaMin, h; } RelogioMed;
+static RelogioMed relogioMed(void) {
+  if (clockSocial)
+    return (RelogioMed){ PERFIL_PAD_E, PERFIL_PAD_D, PERFIL_VAO, PERFIL_SEPARADOR_H, PERFIL_AVATAR, PERFIL_HORA_MIN, PERFIL_ALTURA };
+  if (!layout_tv_ativo()) return (RelogioMed){ 22.0f, 22.0f, REL_VAO, REL_FIO_H, REL_AVATAR, 0.0f, NV_ILHA_H };
+  if (clockPagina == ILHA_POS_AGENDA) return (RelogioMed){ 24.0f, 10.0f, 16.0f, 24.0f, 44.0f, 76.0f, 64.0f };
+  if (clockPagina == ILHA_POS_BIBLIOTECA) return (RelogioMed){ 24.0f, 24.0f, 16.0f, REL_FIO_H, REL_AVATAR, 0.0f, NV_ILHA_H };
+  return (RelogioMed){ 21.0f, 21.0f, 16.0f, REL_FIO_H, REL_AVATAR, 0.0f, NV_ILHA_H };
+}
+/* A hora: 28/700 na TV; fora dela o corpo de sempre. */
+static TxtEstilo horaEstilo(void) { return layout_tv_ativo() ? TXT_PAPEL_TITLE : TXT_PG_RELOGIO; }
 
 static float larguraHoraPerfil(float texto) {
   return PERFIL_PAD_E + fmaxf(texto, PERFIL_HORA_MIN) + 2 * PERFIL_VAO +
@@ -1165,10 +1183,16 @@ static float larguraHoraPerfil(float texto) {
 void ilha_posicionar(int guia) {
   clockSettings = guia == 3;
   clockSocial = guia == ILHA_POS_PERFIL && layout_tv_ativo();
-  clockProfile = guia == 2 || clockSettings || clockSocial;
+  clockPagina = layout_tv_ativo() && (guia == ILHA_POS_BIBLIOTECA || guia == ILHA_POS_AGENDA) ? guia : 0;
+  // Na TV a pagina do titulo (2) mostra so a hora (fluxo 02); o avatar fica em
+  // Ajustes, Agenda e nas paginas do Perfil.
+  clockProfile = (guia == 2 && !layout_tv_ativo()) || clockSettings || clockSocial || clockPagina == ILHA_POS_AGENDA;
   if (clockSocial)
     ilha_ancorar(NV_TELA_W - nv_inset_d - PERFIL_MARGEM_D / gfx_escala_txt(),
                  nv_inset_t + PERFIL_TOPO / gfx_escala_txt(), 1);
+  else if (clockPagina == ILHA_POS_AGENDA)
+    ilha_ancorar(NV_TELA_W - nv_inset_d - AGENDA_MARGEM_D / gfx_escala_txt(),
+                 nv_inset_t + NV_SP_TV_SAFE / gfx_escala_txt(), 1);
   else if (layout_tv_ativo())
     ilha_ancorar(NV_TELA_W - nv_inset_d - NV_ILHA_MARGEM_D / gfx_escala_txt(),
                  nv_inset_t + NV_ILHA_Y / gfx_escala_txt(), 1);
@@ -1269,6 +1293,16 @@ static void atualizarHora(void) {
 #define DUO_SOBRE 8.0f          // a capa entra 8 px por cima do rosto
 #define PONTO_VIVO 10.0f
 
+// O PONTO DE ENQUETE. Na TV ele mora FORA da pilula, a esquerda (EZv63: disco
+// escuro de 18 com o miolo de 10 no acento, a 4 da pilula; 16 com o aro do foco,
+// wYHpz). Fora da TV segue dentro dela, depois da hora.
+#define PONTO_ENQ_ARO 18.0f
+#define PONTO_ENQ_VAO  4.0f
+static float pontoEnqueteW(void) {
+  if (!pontoEnquete) return 0.0f;
+  return layout_tv_ativo() ? PONTO_ENQ_ARO + PONTO_ENQ_VAO : 12.0f + PONTO_ENQ;
+}
+
 // Largura da pilula em repouso, para o menu do topo reservar (TOPO_RELOGIO):
 // a hora + o ponto de enquete + o MEDIDOR DE DESEMPENHO quando ligado — sem
 // ele a barra do topo cobre a ilha que cresceu ~200 px a esquerda. Em Menor/
@@ -1277,12 +1311,13 @@ float ilha_relogio_largura(void) {
   int ds = desempenho_forma();
   float w, bw, bh;
   atualizarHora();
-  if (clockSocial) w = larguraHoraPerfil((float)txt_largura(TXT_PG_RELOGIO, hora));
+  if (clockSocial) w = larguraHoraPerfil((float)txt_largura(horaEstilo(), hora));
   else {
-    w = PAD_E + PAD_D + (float)txt_largura(TXT_PG_RELOGIO, hora);
-    if (layout_tv_ativo() && clockProfile) w += REL_PERFIL_W;
+    RelogioMed m = relogioMed();
+    w = m.padE + m.padD + fmaxf(m.horaMin, (float)txt_largura(horaEstilo(), hora));
+    if (layout_tv_ativo() && clockProfile) w += m.vao * 2.0f + 1.0f + m.avatar;
   }
-  w += (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + desempenho_linha_w(ds);
+  w += pontoEnqueteW() + desempenho_linha_w(ds);
   desempenho_corpo_tam(ds, &bw, &bh);
   if (bw > w) w = bw;
   return w * gfx_escala_ui();
@@ -1302,6 +1337,7 @@ float ilha_relogio_largura(void) {
 typedef struct { TxtLinha l[FRASE_TRECHOS]; float x[FRASE_TRECHOS]; int n; float w, h; } Frase;
 static float larguraEspaco(void) {
   static float e = -1.0f;
+  if (layout_tv_ativo()) return 5.0f;   // o espaco da Inter 22/500
   if (e < 0.0f) {
     e = (float)(txt_largura(TXT_BODY, "a a") - txt_largura(TXT_BODY, "aa"));
     if (e <= 0.0f) e = 7.0f;
@@ -1320,7 +1356,7 @@ static void fraseMontar(Frase *f, const char *s, float maxW) {
     if (len && *ini == ' ') { vao = larguraEspaco(); while (len && *ini == ' ') { ini++; len--; } }
     if (len) {
       char seg[240];
-      TxtEstilo es = forte ? TXT_ILHA_FORTE : TXT_BODY;
+      TxtEstilo es = layout_tv_ativo() ? TXT_PAPEL_BODY_L : forte ? TXT_ILHA_FORTE : TXT_BODY;
       int fimEsp = 0;
       float resta;
       TxtLinha l;
@@ -1330,8 +1366,11 @@ static void fraseMontar(Frase *f, const char *s, float maxW) {
       if (f->n == 0) vao = 0.0f;
       resta = maxW - f->w - vao;
       if (resta < 8.0f) break;
-      l = txt_linha(es, seg, 240, 242, 246, 255);
-      if ((float)l.w > resta) l = txt_linha_corta(es, seg, 240, 242, 246, 255, resta);
+      l = layout_tv_ativo() ? txt_linha(es, seg, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255)
+                            : txt_linha(es, seg, 240, 242, 246, 255);
+      if ((float)l.w > resta)
+        l = layout_tv_ativo() ? txt_linha_corta(es, seg, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, resta)
+                              : txt_linha_corta(es, seg, 240, 242, 246, 255, resta);
       f->x[f->n] = f->w + vao;
       f->l[f->n++] = l;
       f->w += vao + (float)l.w;
@@ -1356,7 +1395,8 @@ static void fraseDesenhar(const Frase *f, float x, float yc, float a) {
 static void rostoEm(GfxRect r, const char *url, const char *nome, float a) {
   // A letra acompanha o disco: 15 Bold no de 28-36, 28 no de 64, 48 Bold no
   // de 150 (o mockup: 13-16/700, 26/700, 60/700).
-  int es = r.w >= 100.0f ? TXT_TITULO3 : r.w >= 48.0f ? TXT_CALLOUT : TXT_MINI;
+  int es = r.w >= 100.0f ? TXT_TITULO3 : r.w >= 48.0f ? TXT_CALLOUT
+         : r.w >= 44.0f && layout_tv_ativo() ? TXT_PAPEL_LABEL_S : TXT_MINI;
   rec_avatar_estilo(r, url, nome && nome[0] ? nome : "?", nome, a, es);
 }
 static void capaEm(GfxRect r, const char *url, float a) {
@@ -1369,7 +1409,17 @@ static void capaEm(GfxRect r, const char *url, float a) {
   } else gfx_cor(r, 6.0f / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
 }
 static int temRosto(const Aviso *v) { return v->rosto[0] || v->rostoNome[0]; }
+// AVISO NA TV (K8uny, FQXVs, qjN8q): rosto de 44 e capa lado a lado com 12 de
+// vao; rosto e capa entram a 10 da borda, o icone a 22; a direita sobram 26.
+#define AV_ROSTO 44.0f
+#define AV_PAD_LEAD 10.0f
+#define AV_PAD_D 26.0f
+static float avisoPadE(const Aviso *v) {
+  return layout_tv_ativo() && (temRosto(v) || v->capa[0]) ? AV_PAD_LEAD : PAD_E;
+}
+static float avisoPadD(void) { return layout_tv_ativo() ? AV_PAD_D : PAD_D; }
 static float larguraLead(const Aviso *v) {
+  if (layout_tv_ativo() && temRosto(v)) return AV_ROSTO + (v->capa[0] ? VAO + MINI_W : 0.0f);
   if (temRosto(v) && v->capa[0]) return ROSTO + MINI_W - DUO_SOBRE;
   if (temRosto(v)) return ROSTO;
   if (v->capa[0]) return MINI_W;
@@ -1378,6 +1428,11 @@ static float larguraLead(const Aviso *v) {
 // O "duo" (rosto + capa) e o rosto sozinho; a capa sozinha; ou o icone.
 static void desenharLead(const Aviso *v, float x, float yc, float a) {
   float cr, cg, cb;
+  if (layout_tv_ativo() && temRosto(v)) {
+    rostoEm((GfxRect){ x, yc - AV_ROSTO * 0.5f, AV_ROSTO, AV_ROSTO }, v->rosto, v->rostoNome, a);
+    if (v->capa[0]) capaEm((GfxRect){ x + AV_ROSTO + VAO, yc - MINI_H * 0.5f, MINI_W, MINI_H }, v->capa, a);
+    return;
+  }
   if (temRosto(v)) {
     GfxRect ro = { x, yc - ROSTO * 0.5f, ROSTO, ROSTO };
     if (v->capa[0]) {
@@ -1420,17 +1475,22 @@ static void desenharLead(const Aviso *v, float x, float yc, float a) {
 // pilula certa e o desenho centrar o bloco inteiro (recuos inclusos).
 #define V2_AV_H   84.0f
 #define V2_ATV_H  72.0f
+#define ATV_PONTO 10.0f
 #define V2_BARRA 180.0f
+// A TECLA "OK" do aviso (K8uny): selo de 41 x 24, raio 8, 16/600, sem aro.
+static float larguraTeclaAviso(const Aviso *v) {
+  if (!layout_tv_ativo() || (!v->temModal && !v->cartao && !v->acao)) return TECLA;
+  return (float)txt_largura(TXT_PAPEL_CAPTION_STRONG, i18n("OK")) + 2.0f * NV_SP_IN_BADGE;
+}
 static void desenharTeclaAviso(const Aviso *v, float x, float yc, float a) {
   if (!layout_tv_ativo() || (!v->temModal && !v->cartao && !v->acao)) {
     sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
     return;
   }
-  TxtLinha ok = txt_linha(TXT_CAPTION2, i18n("OK"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-  GfxRect chip = { x, yc - NV_SP_ITEMS, TECLA, 2 * NV_SP_ITEMS };
-  gfx_cor(chip, 0.5f, GFX_TOK_RGB(NV_C_ISLAND_SOLID_FILL_MODAL), a);
-  gfx_anel(chip, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-  txt_desenhar_alpha(ok, x + (TECLA - ok.w) * 0.5f, yc - ok.h * 0.5f, a);
+  TxtLinha ok = txt_linha(TXT_PAPEL_CAPTION_STRONG, i18n("OK"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  GfxRect chip = { x, yc - NV_SP_BLOCKS * 0.5f, larguraTeclaAviso(v), NV_SP_BLOCKS };
+  gfx_cor(chip, 8.0f / chip.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
+  txt_desenhar_alpha(ok, x + (chip.w - ok.w) * 0.5f, yc - ok.h * 0.5f, a);
 }
 static int avisoV2(const Aviso *v) { return v->titulo[0] || v->kicker[0]; }
 static float v2PadE(const Aviso *v) { return v->titulo[0] ? 16.0f : 22.0f; }
@@ -1448,8 +1508,43 @@ static float kickerV2(const char *s, float x, float y, float cr, float cg, float
                       x < 0.0f ? -10000.0f : x, y, x < 0.0f ? 0.0f : a, 2.0f);
 }
 typedef struct { TxtLinha t1, t2, dica; float kw; } LinhasV2;
+// NA TV (dRqQn, Jo1Tn): o icone de 28 na cor do tipo, sem disco, e duas linhas,
+// 22/600 em cima ("Em dia" ou o titulo) e 16/500 apagada embaixo.
+static const char *iconeV2TV(const Aviso *v) {
+  const char *ic = iconeDo(v);
+  return v->tipo == ILHA_OK && !strcmp(ic, "check") ? "aj_circle-check" : ic;
+}
+static float larguraAvisoV2TV(const Aviso *v, LinhasV2 *L) {
+  float w;
+  memset(L, 0, sizeof *L);
+  L->t1 = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, v->titulo[0] ? v->titulo : v->kicker,
+                          GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
+  L->t2 = txt_linha_corta(TXT_PAPEL_CAPTION, v->texto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
+  w = ICONE + VAO + (float)(L->t1.w > L->t2.w ? L->t1.w : L->t2.w);
+  if (v->tecla) {
+    L->dica = txt_linha(TXT_PAPEL_CAPTION, v->dica[0] ? v->dica : i18n("abre"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    w += VAO + larguraTeclaAviso(v) + 6.0f + (float)L->dica.w;
+  }
+  return w + avisoPadD() - PAD_D;
+}
+static void desenharAvisoV2TV(const Aviso *v, GfxRect r, float a) {
+  LinhasV2 L;
+  float cw = larguraAvisoV2TV(v, &L), x = r.x + (r.w - cw - PAD_E - PAD_D) * 0.5f + PAD_E, yc = r.y + r.h * 0.5f;
+  float cr, cg, cb;
+  corDoTipo(v->tipo, &cr, &cg, &cb);
+  gfx_icone((GfxRect){ x, yc - ICONE * 0.5f, ICONE, ICONE }, iconeV2TV(v), cr, cg, cb, a);
+  x += ICONE + VAO;
+  txt_desenhar_alpha(L.t1, x, yc - 10.0f - (float)L.t1.h * 0.5f, a);
+  txt_desenhar_alpha(L.t2, x, yc + 15.0f - (float)L.t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  if (v->tecla) {
+    x += (float)(L.t1.w > L.t2.w ? L.t1.w : L.t2.w) + VAO;
+    desenharTeclaAviso(v, x, yc, a);
+    txt_desenhar_alpha(L.dica, x + larguraTeclaAviso(v) + 6.0f, yc - (float)L.dica.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  }
+}
 static float larguraAvisoV2(const Aviso *v, LinhasV2 *L) {
   float disco = v->titulo[0] ? 56.0f : 40.0f, vao = v->titulo[0] ? 18.0f : 16.0f, col, w;
+  if (layout_tv_ativo()) return larguraAvisoV2TV(v, L);
   memset(L, 0, sizeof *L);
   if (v->titulo[0]) {
     L->t1 = txt_linha_corta(TXT_G28B, v->titulo, 243, 242, 239, 255, NV_ILHA_TEXTO_MAX);
@@ -1471,6 +1566,7 @@ static float larguraAvisoV2(const Aviso *v, LinhasV2 *L) {
 }
 static void desenharAvisoV2(const Aviso *v, GfxRect r, float a) {
   LinhasV2 L;
+  if (layout_tv_ativo()) { desenharAvisoV2TV(v, r, a); return; }
   float pe = v2PadE(v), tot = larguraAvisoV2(v, &L) + PAD_E + PAD_D;
   float x = r.x + (r.w - tot) * 0.5f + pe, yc = r.y + r.h * 0.5f, cr, cg, cb;
   float disco = v->titulo[0] ? 56.0f : 40.0f, ic = v->titulo[0] ? 26.0f : 22.0f;
@@ -1505,6 +1601,27 @@ static float larguraAviso(const Aviso *v, int nMais, LinhasAviso *L) {
   memset(&L->abre, 0, sizeof L->abre);
   fraseMontar(&L->f, v->texto, NV_ILHA_TEXTO_MAX);
   w += L->f.w;
+  if (layout_tv_ativo()) {
+    // K8uny: frase, 12, tecla OK, 6, "abre", 12, "+N" (selo de 28).
+    w += avisoPadE(v) - PAD_E + avisoPadD() - PAD_D;
+    if (v->meta[0]) {
+      L->meta = txt_linha(TXT_PAPEL_CAPTION, v->meta, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      w += VAO + (float)L->meta.w;
+    }
+    if (v->vivo) w += VAO + PONTO_VIVO;
+    if (v->tecla) {
+      L->abre = txt_linha(TXT_PAPEL_CAPTION, v->dica[0] ? v->dica : i18n("abre"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      w += VAO + larguraTeclaAviso(v) + 6.0f + (float)L->abre.w;
+    }
+    L->nMais = nMais >= 2 ? nMais : 0;
+    if (L->nMais) {
+      char b[12];
+      snprintf(b, sizeof b, "+%d", L->nMais);
+      L->mais = txt_linha(TXT_PAPEL_CAPTION_STRONG, b, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      w += VAO + (float)L->mais.w + 2.0f * NV_SP_FLOW00_CAPTION;
+    }
+    return w;
+  }
   if (v->meta[0]) {
     L->meta = txt_linha(TXT_CAPTION2, v->meta, 176, 180, 190, 255);
     w += VAO + (float)L->meta.w;
@@ -1533,6 +1650,35 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   if (avisoV2(v)) { desenharAvisoV2(v, r, a); return; }
   cw = larguraAviso(v, esperando(), &L);
   float x = r.x + (r.w - cw) * 0.5f, yc = r.y + r.h * 0.5f;
+  if (layout_tv_ativo()) {
+    const float apagado = a * GFX_TOK_A(NV_C_GLASS_FG_66);
+    x += avisoPadE(v) - PAD_E;
+    desenharLead(v, x, yc, a);
+    x += larguraLead(v) + VAO;
+    fraseDesenhar(&L.f, x, yc, a);
+    x += L.f.w;
+    if (v->meta[0]) {
+      txt_desenhar_alpha(L.meta, x + VAO, yc - (float)L.meta.h * 0.5f, apagado);
+      x += VAO + (float)L.meta.w;
+    }
+    if (v->vivo) {
+      gfx_cor((GfxRect){ x + VAO, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, GFX_TOK_RGB(NV_C_V3_ERRO), a);
+      x += VAO + PONTO_VIVO;
+    }
+    if (v->tecla) {
+      x += VAO;
+      desenharTeclaAviso(v, x, yc, a);
+      x += larguraTeclaAviso(v) + 6.0f;
+      txt_desenhar_alpha(L.abre, x, yc - (float)L.abre.h * 0.5f, apagado);
+      x += (float)L.abre.w;
+    }
+    if (L.nMais) {
+      GfxRect mais = { x + VAO, yc - 14.0f, (float)L.mais.w + 2.0f * NV_SP_FLOW00_CAPTION, 28.0f };
+      gfx_cor(mais, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+      txt_desenhar_alpha(L.mais, mais.x + NV_SP_FLOW00_CAPTION, yc - (float)L.mais.h * 0.5f, a);
+    }
+    return;
+  }
   desenharLead(v, x, yc, a);
   x += larguraLead(v) + VAO;
   fraseDesenhar(&L.f, x, yc, a);
@@ -1674,26 +1820,49 @@ static int relogioSenseTv(void) { return layout_tv_ativo() && !clockSocial && re
 static float relogioRostoW(void) {
   if (relogioSenseTv()) return SENSE_VAO + REL_AVATAR;
   if (!clockProfile) return 0.0f;
-  return layout_tv_ativo() ? REL_PERFIL_W : 54.0f;
+  if (!layout_tv_ativo()) return 54.0f;
+  { RelogioMed m = relogioMed(); return m.vao * 2.0f + 1.0f + m.avatar; }
 }
 static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
   t1->w = t1->h = 0; t2->w = t2->h = 0;
   if (m == M_RELOGIO) {
-    // Um corpo so em todas as telas (26, o da 2.0.8).
-    if (clockSocial) *t1 = txt_linha(TXT_PG_RELOGIO, hora, 255, 255, 255, 255);
-    else *t1 = txt_linha(TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
+    // Um corpo so em todas as telas (28/700 na TV).
+    RelogioMed med = relogioMed();
+    if (layout_tv_ativo()) *t1 = txt_linha(horaEstilo(), hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    else *t1 = txt_linha(horaEstilo(), hora, 244, 245, 248, 255);
     { float pw = sensePrefixoW();
       // Relogio desligado com o Sense na pilula: sem hora, enquete nem perfil;
       // a escuta (4) guarda a medida virtual de repouso para a faixa.
       if (!relogioQuer && senseEst && senseEst != 4) return pw; }
     float miolo = clockSocial ? larguraHoraPerfil(t1->w) - PAD_E - PAD_D :
-                   (float)t1->w + relogioRostoW();
-    return sensePreW + miolo + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f);
+                   med.padE + med.padD - PAD_E - PAD_D + fmaxf(med.horaMin, (float)t1->w) + relogioRostoW();
+    return sensePreW + miolo + (layout_tv_ativo() ? 0.0f : pontoEnqueteW());
   }
-  if (atvV2 && clockSettings && layout_tv_ativo() && !atvIcone[0]) {
-    *t1 = txt_linha_corta(TXT_BODY, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
-    return 12.0f + VAO + (float)t1->w;   // o ponto que respira entra na conta
+  if (layout_tv_ativo()) {
+    // Fluxo 09: 22/500 nas tres formas. Sem icone (BLP7i) so o texto; com icone
+    // (yJuTi) 28 + texto + porcentagem 16/600 e o trilho de 180 x 6 sob o texto;
+    // a da Home (J7lfYx) leva o ponto branco e " · Detalhes" no mesmo corpo.
+    w = avisoPadD() - PAD_D;
+    *t1 = txt_linha_corta(TXT_PAPEL_BODY_L, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
+    if (atvIcone[0]) w += ICONE + VAO;
+    else if (!atvV2) w += ATV_PONTO + VAO;
+    w += atvIcone[0] && atvProg >= 0.0f ? fmaxf((float)t1->w, V2_BARRA) : (float)t1->w;
+    if (atvProg >= 0.0f) {
+      char n[8];
+      snprintf(n, sizeof n, "%d%%", (int)(atvProg * 100.0f + 0.5f));
+      *t2 = txt_linha(TXT_PAPEL_CAPTION_STRONG, n, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      w += VAO + (float)t2->w;
+    }
+    atvDetLinha.w = atvDetLinha.h = 0; atvDetalhesW = 0.0f;
+    if (!atvV2 && ilha_atividade_expansivel()) {
+      char det[48];
+      snprintf(det, sizeof det, "· %s", i18n("Detalhes"));
+      atvDetLinha = txt_linha(TXT_PAPEL_BODY_L, det, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      atvDetalhesW = VAO + (float)atvDetLinha.w;
+      w += atvDetalhesW;
+    }
+    return w;
   }
   if (atvV2) {
     // v2: recuo de 30 dos dois lados (a diferenca para PAD_E/PAD_D entra aqui).
@@ -1719,17 +1888,6 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
     snprintf(n, sizeof n, "%d%%", (int)(atvProg * 100.0f + 0.5f));
     *t2 = txt_linha(TXT_CAPTION2, n, 176, 180, 190, 255);
     w += 14.0f + (float)t2->w;
-  }
-  // A pilula de atividade abre o painel dela no OK: o sufixo apagado
-  // " · Details" anuncia isso (mockups J7lfYx/PEeZO dos lotes).
-  atvDetLinha.w = atvDetLinha.h = 0; atvDetalhesW = 0.0f;
-  if (layout_tv_ativo()) {
-    // "Detalhes" ja e chave i18n; o separador " · " e pontuacao, nao palavra.
-    char det[48];
-    snprintf(det, sizeof det, " · %s", i18n("Detalhes"));
-    atvDetLinha = txt_linha(TXT_CAPTION2, det, 176, 180, 190, 255);
-    atvDetalhesW = 10.0f + (float)atvDetLinha.w;
-    w += atvDetalhesW;
   }
   return w;
 }
@@ -1757,17 +1915,16 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       }
       if (senseEst != 4) sensePrefixo(x, yc, a);
       x += pw; cw -= pw; }
-    if (clockSocial) {
-      x += PERFIL_PAD_E - PAD_E;
-      cw += PAD_E + PAD_D - PERFIL_PAD_E - PERFIL_PAD_D;
-    }
+    RelogioMed med = relogioMed();
+    x += med.padE - PAD_E;
+    cw += PAD_E + PAD_D - med.padE - med.padD;
     txt_desenhar_alpha(t1, x, yc - (float)t1.h * 0.5f, a);
-    if (pontoEnquete) {
+    if (pontoEnquete && !layout_tv_ativo()) {
       float cr, cg, cb;
       ajustes_acento(&cr, &cg, &cb);
       gfx_cor((GfxRect){ x + (float)t1.w + 12.0f, yc - PONTO_ENQ * 0.5f, PONTO_ENQ, PONTO_ENQ }, 0.5f, cr, cg, cb, a);
     }
-    desempenho_linha(dsMostra, x + (float)t1.w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f), yc, a);
+    desempenho_linha(dsMostra, x + (float)t1.w + (layout_tv_ativo() ? 0.0f : pontoEnqueteW()), yc, a);
     if (clockSocial) {
       float avX = x + cw + dw - PERFIL_AVATAR;
       gfx_cor((GfxRect){avX - PERFIL_VAO - 1, yc - PERFIL_SEPARADOR_H * .5f, 1, PERFIL_SEPARADOR_H},
@@ -1775,11 +1932,11 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       menu_avatar_perfil(avX, yc - PERFIL_AVATAR * .5f, PERFIL_AVATAR, a);
     } else if (layout_tv_ativo() && (clockProfile || relogioSenseTv())) {
       /* disco colado no recuo direito; com o Sense o fio ja veio antes da hora */
-      float avX = x + cw + dw - REL_AVATAR;
+      float avX = x + cw + dw - med.avatar;
       if (!relogioSenseTv())
-        gfx_cor((GfxRect){ avX - REL_VAO - 1.0f, yc - REL_FIO_H * 0.5f, 1.0f, REL_FIO_H }, 0.0f,
+        gfx_cor((GfxRect){ avX - med.vao - 1.0f, yc - med.fioH * 0.5f, 1.0f, med.fioH }, 0.0f,
                 GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
-      menu_avatar(avX, yc - REL_AVATAR * 0.5f, REL_AVATAR, a);
+      menu_avatar(avX, yc - med.avatar * 0.5f, med.avatar, a);
     } else if (clockProfile) {
       // O divisor no meio do vao de 18 entre a hora e o avatar (cw reserva
       // 18 + 36). Estava em cw-60, 6 px DENTRO do texto da hora.
@@ -1789,11 +1946,33 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     if (bh > 0.0f) desempenho_corpo(dsMostra, (GfxRect){ r.x, r.y + NV_ILHA_H, r.w, r.h - NV_ILHA_H }, a);
     return;
   }
-  if (atvV2 && clockSettings && layout_tv_ativo() && !atvIcone[0]) {
-    // O ponto que respira anuncia a atividade em curso (BLP7i do Pencil):
-    // medido em larguraConteudo, desenhado antes do texto.
-    plrui_respira(x + 6.0f, yc, 12.0f, agora, a);
-    txt_desenhar_alpha(t1, x + 12.0f + VAO, yc - t1.h * 0.5f, a);
+  if (layout_tv_ativo()) {
+    int trilho = atvIcone[0] && atvProg >= 0.0f;
+    float coluna = trilho ? fmaxf((float)t1.w, V2_BARRA) : (float)t1.w;
+    if (atvIcone[0]) {
+      gfx_icone((GfxRect){ x, yc - ICONE * 0.5f, ICONE, ICONE }, atvIcone, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+      x += ICONE + VAO;
+    } else if (!atvV2) {
+      // O ponto que respira: "esta acontecendo", branco e sem halo.
+      float p = ajustes_animacoes_reduzidas() ? 1.0f
+              : 0.55f + 0.45f * sinf((float)agora * (2.0f * 3.14159265f / 1200.0f));
+      gfx_cor((GfxRect){ x, yc - ATV_PONTO * 0.5f, ATV_PONTO, ATV_PONTO }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * p);
+      x += ATV_PONTO + VAO;
+    }
+    txt_desenhar_alpha(t1, x, yc - (trilho ? 6.0f : 0.0f) - (float)t1.h * 0.5f, a);
+    if (trilho) {
+      float pr = anim_clamp(atvProg, 0.0f, 1.0f);
+      GfxRect tr = { x, yc + 13.5f, V2_BARRA, 6.0f };
+      gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+      if (tr.w * pr > tr.h) gfx_cor((GfxRect){ tr.x, tr.y, tr.w * pr, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    }
+    x += coluna;
+    if (atvProg >= 0.0f) {
+      txt_desenhar_alpha(t2, x + VAO, yc - (float)t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+      x += VAO + (float)t2.w;
+    }
+    if (atvDetalhesW > 0.0f)
+      txt_desenhar_alpha(atvDetLinha, x + VAO, yc - (float)atvDetLinha.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
     return;
   }
   if (atvV2) {
@@ -1827,10 +2006,6 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     gfx_cor((GfxRect){ x, yc - 6.0f, 12.0f, 12.0f }, 0.5f, cr, cg, cb, a * p);
     x += 12.0f + VAO;
     txt_desenhar_alpha(t1, x, yc - (float)t1.h * 0.5f, a);
-    { float xsuf = x + (float)t1.w;
-      if (atvProg >= 0.0f) xsuf += 14.0f + (float)t2.w;
-      if (atvDetalhesW > 0.0f)
-        txt_desenhar_alpha(atvDetLinha, xsuf + 10.0f, yc - (float)atvDetLinha.h * 0.5f, a * 0.85f); }
     if (atvProg >= 0.0f) {
       float pr = atvProg > 1.0f ? 1.0f : atvProg;
       GfxRect trilho = { r.x + PAD_E, r.y + r.h - 11.0f, r.w - PAD_E - PAD_D, 3.0f };
@@ -1882,9 +2057,29 @@ static void metaCartao(const IlhaCartao *c, int qual, char *b, size_t n) {
     else snprintf(b, n, i18n("%d min restantes"), m); }
 }
 
+// NA TV (HIU93, 311x60): hora, 12, fio de 1 x 24, 12, capa 30x44 (ou o que o
+// cartao traz), 12 e DUAS linhas de 16: o titulo em 600 e o meta apagado.
+#define CTV_VAO 12.0f
+static float leadCartaoTV(int qual) {
+  return qual == ILHA_VIVO ? CT_CAPA_W : qual == ILHA_AMIGO ? AV_ROSTO + VAO + MINI_W : ICONE;
+}
 static float larguraCartao(const IlhaCartao *c, int qual, LinhasCartao *L) {
   char meta[96];
   float w;
+  if (layout_tv_ativo()) {
+    RelogioMed med = relogioMed();
+    L->hora = txt_linha(horaEstilo(), hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    L->tit = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, qual == ILHA_AMIGO ? c->pessoa : c->titulo,
+                             GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, CT_TIT_MAX);
+    metaCartao(c, qual, meta, sizeof meta);
+    L->meta = txt_linha_corta(TXT_PAPEL_CAPTION, meta, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, CT_TIT_MAX);
+    w = med.padE + med.padD - PAD_E - PAD_D + (float)L->hora.w + CTV_VAO + 1.0f + CTV_VAO + leadCartaoTV(qual) + VAO +
+        (float)(L->tit.w > L->meta.w ? L->tit.w : L->meta.w);
+    if (qual == ILHA_ESTREIA || qual == ILHA_AMIGO) w += VAO + PONTO_VIVO;
+    L->ds = dsCartao ? desempenho_linha_w(DS_MINIMO) : 0.0f;
+    if (L->ds > 0.0f && PAD_E + PAD_D + w + L->ds > DS_CARTAO_MAX) L->ds = 0.0f;
+    return w + L->ds;
+  }
   L->hora = txt_linha(TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
   // No cartao do amigo o nome vai em destaque e o titulo vira a meta.
   L->tit = qual == ILHA_AMIGO
@@ -1908,6 +2103,8 @@ static GfxRect capaNaPilula(const IlhaCartao *c, GfxRect r) {
   LinhasCartao L;
   float cw = larguraCartao(c, ILHA_VIVO, &L);
   float x = r.x + (r.w - cw) * 0.5f + (float)L.hora.w + CT_VAO + 1.5f + CT_VAO;
+  if (layout_tv_ativo())
+    x = r.x + (r.w - cw) * 0.5f + relogioMed().padE - PAD_E + (float)L.hora.w + CTV_VAO + 1.0f + CTV_VAO;
   return (GfxRect){ x, r.y + r.h * 0.5f - CT_CAPA_H * 0.5f, CT_CAPA_W, CT_CAPA_H };
 }
 
@@ -1917,13 +2114,17 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
   float x = r.x + (r.w - cw) * 0.5f, yc = r.y + r.h * 0.5f, cr, cg, cb, xTexto;
   int barra = qual == ILHA_VIVO && c->progresso >= 0.0f;
   float yt = barra ? yc - 3.0f : yc;
+  int tv = layout_tv_ativo();
+  float vaoFio = tv ? CTV_VAO : CT_VAO;
   if (a < 0.01f) return;
   ajustes_acento(&cr, &cg, &cb);
+  if (tv) x += relogioMed().padE - PAD_E;
   txt_desenhar_alpha(L.hora, x, yc - (float)L.hora.h * 0.5f, a);
-  x += (float)L.hora.w + CT_VAO;
+  x += (float)L.hora.w + vaoFio;
   // Fio entre o relogio e o cartao: e a mesma pilula, com duas coisas dentro.
-  gfx_cor((GfxRect){ x, yc - 13.0f, 1.5f, 26.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
-  x += 1.5f + CT_VAO;
+  if (tv) gfx_cor((GfxRect){ x, yc - 12.0f, 1.0f, 24.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+  else gfx_cor((GfxRect){ x, yc - 13.0f, 1.5f, 26.0f }, 0.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
+  x += (tv ? 1.0f : 1.5f) + vaoFio;
   if (qual == ILHA_VIVO) {
     GfxRect capa = { x, yc - CT_CAPA_H * 0.5f, CT_CAPA_W, CT_CAPA_H };
     GLuint tex = c->poster[0] ? tex_obter_larg(c->poster, CT_CAPA_W) : 0;
@@ -1946,10 +2147,23 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
     snprintf(duo.rostoNome, sizeof duo.rostoNome, "%s", c->pessoa[0] ? c->pessoa : "?");
     snprintf(duo.capa, sizeof duo.capa, "%s", c->poster[0] ? c->poster : "-");
     desenharLead(&duo, x, yc, a);
-    x += ROSTO + MINI_W - DUO_SOBRE + VAO;
+    x += larguraLead(&duo) + VAO;
   } else {
     gfx_icone((GfxRect){ x, yc - ICONE * 0.5f, ICONE, ICONE }, qual == ILHA_JUNTOS ? "aj_users" : "aj_calendar", cr, cg, cb, a);
     x += ICONE + VAO;
+  }
+  if (tv) {
+    float col = (float)(L.tit.w > L.meta.w ? L.tit.w : L.meta.w);
+    txt_desenhar_alpha(L.tit, x, yc - 10.0f - (float)L.tit.h * 0.5f, a);
+    txt_desenhar_alpha(L.meta, x, yc + 11.0f - (float)L.meta.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    x += col;
+    if (qual == ILHA_ESTREIA || qual == ILHA_AMIGO) {
+      if (qual == ILHA_AMIGO) { cr = GFX_TOK_R(NV_C_V3_ERRO); cg = GFX_TOK_G(NV_C_V3_ERRO); cb = GFX_TOK_B(NV_C_V3_ERRO); }
+      gfx_cor((GfxRect){ x + VAO, yc - PONTO_VIVO * 0.5f, PONTO_VIVO, PONTO_VIVO }, 0.5f, cr, cg, cb, a);
+      x += VAO + PONTO_VIVO;
+    }
+    if (L.ds > 0.0f) desempenho_linha(DS_MINIMO, x, yc, a);
+    return;
   }
   xTexto = x;
   txt_desenhar_alpha(L.tit, x, yt - (float)L.tit.h * 0.5f, a);
@@ -2265,7 +2479,7 @@ static void cabecalhoDiario(GfxRect m, float a) {
   float x = m.x + m.w - 24.0f - PERFIL_AVATAR;
   float y = m.y + 16.0f, cy = y + PERFIL_AVATAR * .5f;
   float divisor = x - PERFIL_VAO - 1;
-  TxtLinha l = txt_linha(TXT_PG_RELOGIO, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha l = txt_linha(horaEstilo(), hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   txt_desenhar_alpha(l, divisor - PERFIL_VAO - l.w, cy - l.h * .5f, a);
   gfx_cor((GfxRect){divisor, cy - PERFIL_SEPARADOR_H * .5f, 1, PERFIL_SEPARADOR_H},
           0, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
@@ -3287,8 +3501,11 @@ void ilha_corpo_sem_sombra(void) { corpoSemSombra = 1; }
 GfxRect ilha_relogio_repouso(void) {
   TxtLinha t1, t2;
   float w = PAD_E + PAD_D + larguraConteudo(M_RELOGIO, &t1, &t2);
+  float h = relogioMed().h;
+  if (!ancDef && clockPagina == ILHA_POS_AGENDA)
+    return (GfxRect){ NV_TELA_W - AGENDA_MARGEM_D - w, NV_SP_TV_SAFE, w, h };
   if (!ancDef) return (GfxRect){ NV_TELA_W - NV_ILHA_MARGEM_D - w, NV_ILHA_Y, w, NV_ILHA_H };
-  return (GfxRect){ ancDir ? ancX - w : ancX, ancY, w, clockSocial ? PERFIL_ALTURA : NV_ILHA_H };
+  return (GfxRect){ ancDir ? ancX - w : ancX, ancY, w, h };
 }
 
 // A hora da pilula em repouso, no lugar exato dela: com o corpo aberto e a
@@ -3298,7 +3515,8 @@ static void horaNoLugar(float x, int dir, float y, float a) {
   float w = PAD_E + PAD_D + larguraConteudo(M_RELOGIO, &t1, &t2);
   GfxRect r = { dir ? x - w : x, y, w, NV_ILHA_H };
   if (a < 0.01f) return;
-  txt_desenhar_alpha(t1, r.x + (r.w - (w - PAD_E - PAD_D)) * 0.5f, r.y + (r.h - (float)t1.h) * 0.5f, a);
+  r.h = relogioMed().h;
+  txt_desenhar_alpha(t1, r.x + relogioMed().padE + sensePreW, r.y + (r.h - (float)t1.h) * 0.5f, a);
 }
 
 void ilha_desenhar(Uint32 agora) {
@@ -3419,13 +3637,15 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     else if (alvo == M_AVISO) mostraA = cur;                       // texto trocado no lugar
   }
 
-  alvoH = alvo == M_RELOGIO ? (clockSocial ? PERFIL_ALTURA :
-          clockSettings && !layout_tv_ativo() ? 56 : NV_ILHA_H) : NV_ILHA_H_ABERTA;
+  alvoH = alvo == M_RELOGIO ? (clockSettings && !layout_tv_ativo() ? 56 : relogioMed().h) : NV_ILHA_H_ABERTA;
+  // Na TV so o aviso cresce para 64; cartao e atividade seguem nos 60 do repouso
+  // (HIU93, J7lfYx, BLP7i).
+  if (layout_tv_ativo() && (alvo == M_CARTAO || alvo == M_ATIVIDADE)) alvoH = NV_ILHA_H;
   /* atualizacao 15/12 jRBBS: relogio em repouso 60; com atividade do Sense
      (Pensando, Pronto, Erro, Feito) 64. */
   if (alvo == M_RELOGIO && senseEst && senseEst != 4) alvoH = NV_ILHA_H_ABERTA;
   if (alvo == M_AVISO && avisoV2(&cur)) alvoH = V2_AV_H;
-  if (alvo == M_ATIVIDADE && atvV2 && !(layout_tv_ativo() && clockSettings && !atvIcone[0])) alvoH = V2_ATV_H;
+  if (alvo == M_ATIVIDADE && atvV2 && !(layout_tv_ativo() && !atvIcone[0])) alvoH = V2_ATV_H;
   if (alvo == M_CARTAO) { LinhasCartao L; alvoW = PAD_E + PAD_D + larguraCartao(&cartoes[cartaoVez], cartaoVez, &L); }
   else if (alvo == M_AVISO) { LinhasAviso L; alvoW = PAD_E + PAD_D + larguraAviso(&cur, esperando(), &L); }
   else alvoW = PAD_E + PAD_D + larguraConteudo(alvo, &t1, &t2);
@@ -3495,7 +3715,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   // do voo: quando o quadro pousa, ela ja esta la).
   { LinhasCartao Lv;
     float pw = voo ? PAD_E + PAD_D + larguraCartao(&cartoes[ILHA_VIVO], ILHA_VIVO, &Lv) : alvoW;
-    GfxRect pf = { dir ? x - pw : x, y, pw, NV_ILHA_H_ABERTA };
+    GfxRect pf = { dir ? x - pw : x, y, pw, layout_tv_ativo() ? NV_ILHA_H : NV_ILHA_H_ABERTA };
     vooPasso(agora);
     if (A < 0.01f && (!reduz || !vis)) {
       if (!vis) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = NV_ILHA_H * 0.6f; vW = vH = 0.0f; }
@@ -3516,7 +3736,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       x = NV_TELA_W - nv_inset_d - 48.0f / gfx_escala_txt();
       y = nv_inset_t + PERFIL_TOPO / gfx_escala_txt();
       dir = 1;
-      w = fmaxf(177.0f, (float)txt_largura(TXT_PG_RELOGIO, hora) + 115.0f);
+      w = fmaxf(177.0f, (float)txt_largura(horaEstilo(), hora) + 115.0f);
       h = 70.0f;
     }
     GfxRect r = { dir ? x - w : x, y, w, h }, R = r;
@@ -3712,13 +3932,21 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       gfx_anel(R, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f * aS);   /* fio de 1 px da prancha */
     }
     desenharFocoRelogio(R, raio, camadaA);
+    if (pontoEnquete && layout_tv_ativo() && mostra == M_RELOGIO && repouso) {
+      float d = PONTO_ENQ_ARO, pa = camadaA * conteudoA, pr, pg, pb;
+      float px = R.x - PONTO_ENQ_VAO - (relogioFocado ? 12.0f : 0.0f) - d, py = R.y + (R.h - d) * 0.5f;
+      ajustes_acento(&pr, &pg, &pb);
+      gfx_cor((GfxRect){ px, py, d, d }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), pa);
+      gfx_cor((GfxRect){ px + 4.0f, py + 4.0f, PONTO_ENQ, PONTO_ENQ }, 0.5f, pr, pg, pb, pa);
+    }
     // AVISO CRITICO NA PILULA (mockup lote 5): a borda vermelha por dentro da
     // capsula, com o aro branco de foco por fora quando ha foco. So em repouso:
     // no modal a luz vermelha do canto ja marca o assunto.
     if (repouso && mostra == M_AVISO && mostraA.tipo == ILHA_ERRO) {
       float er, eg, eb;
       corDoTipo(ILHA_ERRO, &er, &eg, &eb);
-      gfx_anel(R, raio, 2.5f, er, eg, eb, 0.85f * camadaA);
+      if (layout_tv_ativo()) gfx_anel(R, raio, 2.0f, GFX_TOK_RGB(NV_C_STATUS_RED), camadaA);
+      else gfx_anel(R, raio, 2.5f, er, eg, eb, 0.85f * camadaA);
     }
     // O "vidro": um brilho largo e fraco por cima, branco no relogio e na cor
     // do aviso quando ele abre.

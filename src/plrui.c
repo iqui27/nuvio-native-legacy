@@ -70,21 +70,21 @@ static unsigned tokAlfa(unsigned c, float a) {
   return (c & ~255u) | (unsigned)(a * 255.0f + 0.5f);
 }
 
-// Linha focada das folhas (P4a/P4b/P4c/Fontes): a placa do foco SEMPRE leva o
-// contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so tinta/check)
-// nunca se confunde com a FOCADA (placa + aro branco). O desktop (mouse/aro
-// de acento proprio, gfx_foco_placa) segue como antes.
+// Linha focada comum: so a superficie sobe, sem aro.
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
-  float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
-  if (gfx_foco_placa(r, raio, 1.0f, a)) {
-    if (!layout_desktop_ativo())
-      gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-    return;
-  }
-  gfx_vidro_foco(r, raio, 1.0f, a);
+  gfx_vidro_foco(r, raioDe(r, raioPx), 1.0f, a);
+}
+
+// Linha focada das folhas do player (P4a/P4b/P4c/Fontes): a placa do foco leva
+// o contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so
+// tinta/check) nunca se confunde com a FOCADA (placa + aro branco). O desktop
+// (mouse/aro de acento proprio, gfx_foco_placa) segue sem ele.
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  plrui_linha_foco(r, raioPx, a);
   if (!layout_desktop_ativo())
-    gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    gfx_anel(r, raioDe(r, raioPx), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
 static void pilulaFoco(GfxRect r, float a, int video);
@@ -98,7 +98,7 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (!video && layout_tv_ativo()) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);

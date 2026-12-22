@@ -82,7 +82,7 @@ static inline void colecao_botao_material(GfxRect r, const char *rot, const char
   unsigned cor = NV_C_GLASS_FG;
   if (foco) {
     if (halo) {
-      if (SENSE_TEM(gfx_material_tv)) gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+      if (SENSE_TEM(gfx_material_tv)) gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
     } else if (SENSE_TEM(ajustes_acento)) {
       float fr, fg, fb;
       ajustes_acento(&fr, &fg, &fb);
