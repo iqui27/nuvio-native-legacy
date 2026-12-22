@@ -602,8 +602,12 @@ static void playerCapsula(void) {
   player_shot_estado(agora, 900.f, 3600.f, 1, 0, 0, 0);
   assentar();
   GfxRect r;
+  // O guia parental da abertura passa antes da capsula em repouso.
+  for (int i = 0; i < 40 && plrilha_rect(&r) && r.h > 100.f; i++) {
+    player_shot_estado(agora, 900.f, 3600.f, 1, 0, 0, 0);
+    assentar();
+  }
   capturar("XfFd3", "Player, OSD e relógio");
-  if (plrilha_rect(&r)) printf("player: %.0f,%.0f %.0fx%.0f\n", r.x, r.y, r.w, r.h);
   assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
   player_shot_esconder();
   player_toast("Dolby Vision didn't start. Using HDR10.", 5000u);
