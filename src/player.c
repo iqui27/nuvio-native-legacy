@@ -13040,6 +13040,8 @@ static void barraTrechoF11(float x, float y, float w, float h, float ini, float 
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), BARRA_TRECHO_FALTA * a);
 }
 
+// P3 · Cena marcada: parada na cena, a agulha vira o losango de 8 px dela.
+static int agulhaCena;
 // A altura nao muda com o foco: nas pranchas o foco e a agulha (F11-04, F11-05, M2).
 static void barraProgressoF11(float x, float y, float w, float frac, float bufFrac,
                               const float *chapTicks, int nChap,
@@ -13081,6 +13083,7 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
   for (int i = 0; i < nMarcas; i++) {
     if (marcas[i] <= 0.002f || marcas[i] >= 0.998f) continue;
     float mx = x + w * marcas[i];
+    if (agulhaCena && fabsf(marcas[i] - frac) * w < 8.0f) continue;
     // O6ZZHA: diamante acima do trilho, separado dos cortes e capitulos.
     for (int k = 0; k < 3; ++k) {
       float d = 1.0f + k * 2.0f;
@@ -13093,7 +13096,12 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
     // GFX_COR normaliza o raio pela altura, inclusive em retangulos verticais.
     gfx_rect((GfxRect){cx - 12, cy - 11, 24, 22}, 0, GFX_SOMBRA, 1, 0, 0, 0.5f,
              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.34f * a);
-    gfx_cor((GfxRect){ cx - 2.5f, cy - 9.0f, 5.0f, 18.0f },
+    if (agulhaCena) for (int k = 0; k < 4; ++k) {
+      float d = 2.0f + k * 2.0f;
+      gfx_cor((GfxRect){ cx - d * 0.5f, cy - 4.0f + k, d, 1 }, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+      gfx_cor((GfxRect){ cx - d * 0.5f, cy + 3.0f - k, d, 1 }, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    }
+    else gfx_cor((GfxRect){ cx - 2.5f, cy - 9.0f, 5.0f, 18.0f },
             2.5f / 18.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a); }
 }
 
@@ -13162,7 +13170,9 @@ static void barraPausa(float x, float y, float w, float a) {
   int nTrechos = trechosBarra(trechos, filme, bOff, bTot);
   int nMarcas = (ajustes_marcar_cena() && duracaoSeg > 0.0f)
               ? cenasMarcasBarra(marcas, 16, 0.0, filme ? bTot : duracaoSeg, NULL, NULL) : 0;
+  if (nMarcas) cenasMarcasBarra(NULL, 0, filme ? bOff : 0.0, 0.0, NULL, &agulhaCena);
   barraProgressoF11(x, y, w, frac, bufFrac, chapTicks, nChap, trechos, nTrechos, marcas, nMarcas, a);
+  agulhaCena = 0;
 }
 
 static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, float a, float ac) {
