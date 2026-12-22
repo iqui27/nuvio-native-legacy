@@ -2,8 +2,8 @@
 # Icones do PLAYER no Glass UI (mockup aprovado em 03/10, player-mockup.html).
 #
 # Os SVG de deploy/app/art/icones/player/ sao os do mockup: desenhos do Lucide
-# (lucide.dev, licenca ISC — deploy/app/art/icones/lucide/LICENSE) mais tres
-# do proprio mockup (play-f e pause-f cheios, ratio). Traco 2 (2,4 no check e
+# (lucide.dev, licenca ISC — deploy/app/art/icones/lucide/LICENSE) mais dois
+# do proprio mockup (play-f e pause-f cheios). Traco 2 (2,4 no check e
 # nas setas, como no mockup) em grade 24.
 #
 # Rasteriza cada um em deploy/app/art/icones/pl_<nome>.png, 128x128, BRANCO

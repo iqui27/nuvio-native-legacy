@@ -36,8 +36,13 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
   unsigned corTxt = NV_C_GLASS_FG;
   float alfaTxt = a;
   if (ativoFoco) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
-    corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
+    if (estilo == MODAL21_BTN_FOCO_BRANCO) {
+      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+      corTxt = NV_C_GLASS_BG;
+    } else {
+      gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+      corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
+    }
   } else {
     if (estilo == MODAL21_BTN_PERIGO) corTxt = NV_C_PRESSURE_CRIT;
     else if (estilo == MODAL21_BTN_DESABILITADO) corTxt = NV_C_GLASS_FG_38;

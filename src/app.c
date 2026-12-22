@@ -10808,8 +10808,10 @@ void app_atualizar(float dt, Uint32 agora) {
       if (o == ILHA_PEDIU_TOCAR && qual == ILHA_VIVO &&
           player_retomar_retido(ic.imdb, ic.serie ? ic.t : 0, ic.serie ? ic.e : 0)) {
         farolPendCancelar();
+        float cx, cy, cw, ch;
         if (detail_aberto()) detail_fechar_seco();
         if (menu_aberto()) menu_fechar();
+        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) player_crescer_de(cx, cy, cw, ch);
         ilha_modal_fechar(1);
       } else if (idx >= 0) {
         if (abrirPorIndice(idx)) {
@@ -13196,8 +13198,10 @@ static void desenharTelas(Uint32 agora) {
   // O player cobre tudo; desenhar o que esta atras dele e trabalho jogado fora
   // — a mesma conta que ja valia para o cartao de detalhe esticado.
   // ...exceto enquanto o video do preview do guia CRESCE para a tela cheia: ai
-  // o guia continua em volta do furo que anda (player_desenhar).
-  if (!juntosui_cobre_tela() && (!player_visivel() || player_janela_animando(NULL, NULL, NULL, NULL))) {
+  // o guia continua em volta do furo que anda (player_desenhar). E nos 120 ms da
+  // abertura com movimento reduzido, que cruza direto da pagina (M10a).
+  if (!juntosui_cobre_tela() && (!player_visivel() || player_janela_animando(NULL, NULL, NULL, NULL) ||
+                                  player_abertura_cruzando())) {
     // O FUNDO PARADO DO PAINEL DE SALVOS: com o painel inteiro na tela, tudo
     // que fica atras dele e pintado UMA vez num FBO, ja com o veu, e os quadros
     // seguintes desenham so a copia e o painel. Ver spainel_fundo em

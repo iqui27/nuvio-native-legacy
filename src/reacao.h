@@ -91,6 +91,8 @@ int  reacao_aberta(void);
 int  reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio);
 int  reacao_p5c_ativa(void);
 int  reacao_p5c_salvo_ativo(void);
+// Altura do corpo da folha P5c no estado inicial de cinco escolhas.
+float reacao_p5c_altura_corpo(void);
 
 // --- pagina do titulo ----------------------------------------------------------
 // 1 quando ha pergunta pendente para `ci` (e o ajuste esta ligado).

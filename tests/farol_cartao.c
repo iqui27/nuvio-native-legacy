@@ -390,6 +390,7 @@ int posplay_evento(const SDL_Event *e) { (void)e; return 0; }
 void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
+float pausao_anim_alfa(void) { return 0.0f; }
 void pausao_fechar(void) {}
 void pausao_dispensar(void) {}
 void pausao_activity(void) {}
