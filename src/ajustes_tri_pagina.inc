@@ -790,7 +790,7 @@ static void pgMontarInsp(void) {
     if (!est21) {
       char agora[sizeof novo.v1];
       snprintf(agora, sizeof agora, "%s", novo.v1);
-      pgFatosL1(&novo, agora, uxEscopo(op));
+      pgFatosL1(&novo, agora, op == AJ_DIAGNOSTICO ? "Todos os perfis desta TV" : uxEscopo(op));
       if (tp == AJL_ACAO && !l->val[0] && !b[0]) {   // a acao sem estado so diz para quem vale
         snprintf(novo.r1, sizeof novo.r1, "%s", novo.r2); memcpy(novo.v1, novo.v2, sizeof novo.v1 < sizeof novo.v2 ? sizeof novo.v1 : sizeof novo.v2);
         novo.v1[sizeof novo.v1 - 1] = 0; novo.r2[0] = novo.v2[0] = 0;
@@ -1091,6 +1091,12 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, float dy, int viva
   }
 }
 
+// So o que o inspetor registrar recebe o ponteiro; fora dele, um anteparo (uma
+// camada sem alvo ali faria o clique valer OK e gravar o rascunho).
+static void pgCamada(void) {
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, NULL, 0, 0);
+}
 #include "ajustes_tri_painel.inc"
 // --- O INSPETOR (desenho) -------------------------------------------------------------------
 static void pgInspTexto(const PgInsp *q, GfxRect m, float g0, float a, float dy) {
@@ -1260,7 +1266,7 @@ static void pgEditor(GfxRect m, float g0, float a) {
   if (op < 0 || a <= 0.01f) return;
   gfx_opacidade_grupo = g0 * a;
   if (!(uxEditor == 1 && uxOp == op)) { uxEditor = 1; uxOp = op; uxPendente = pgEdPend; ajPontEditor = 0; }
-  else ponteiro_camada();
+  else pgCamada();
   ajPalcoSemFundo = 1;
   if (ajPaleta(op)) triPaletaBlade(m);
   else if (op == AJ_FIL_LIMITE || op == AJ_P2P_DESTINO || op == AJ_INTERFACE_MODO) aj2DesenharEditor();   // levam painel proprio (fileiras, pendrive)
@@ -1281,7 +1287,7 @@ static void pgInspetor(float g0, float a) {
     if (triUtil == TRI_U_DIF) aj2InspetorDiferencas(); else triUtilInspetor(triInspMiolo());
     return;
   }
-  if (ajPenParentEditor >= 0) { gfx_opacidade_grupo = g0 * a; ponteiro_camada(); triParentalEscolha(m); return; }
+  if (ajPenParentEditor >= 0) { gfx_opacidade_grupo = g0 * a; pgCamada(); triParentalEscolha(m); return; }
   if (an > 0.01f) {
     if (!(pgPn.tipo && pgPn.H == pvCena[0].H)) pgPreviaDes(m, g0, a * an);
     if (pgInT < 0.5f && pgIAnt.tit[0] && !ajustes_animacoes_reduzidas()) pgInspTexto(&pgIAnt, m, g0, a * an * (1 - 2 * pgInT), 0);

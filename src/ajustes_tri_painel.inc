@@ -235,7 +235,7 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   int i, viva = pgPnOn && a > 0.5f;
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
-  if (viva) ponteiro_camada();
+  if (viva) pgCamada();
   if (q->H > 0) {
     float e = pgPvEsc();
     GfxRect r = { x, m.y + triU(28), PV_W * e, q->H * e };
