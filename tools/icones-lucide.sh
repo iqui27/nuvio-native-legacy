@@ -79,6 +79,7 @@ columns-3 panels-top-left users-round
 rectangle-horizontal bookmark-plus scan-line list-filter
 headphones cable panel-bottom message-square-text expand award target corner-down-right arrow-big-up arrow-big-up-dash filter-x heart-pulse radar router
 git-compare circle-x chart-gantt rectangle-vertical
+target
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -100,6 +101,8 @@ LOCAIS="farol smile"
 # D8-05): o estilo Paisagem, o vazio dos Salvos e o Diagnosticar da Saude. SVG transcritos a mao da tag 1.48.0.
 # A linha "git-compare circle-x ..." e do MENU DO CARTAO e do ESTILO DA FILEIRA da Home (M9 e ufo31;
 # 22/12): Comparar com..., Tirar de Continuar assistindo, Linha do tempo e Pôster grande. SVG transcritos a mao.
+# "target" e o Objetivo do Sense aberto da pausa (fluxo 08 S-27, 22/12). SVG da
+# tag 1.48.0 transcrito a mao; so circulos, o PNG saiu dos tres aneis a 16x.
 # A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"
