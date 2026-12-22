@@ -511,6 +511,9 @@ static void tvCabecalho(const TvArea *A, int n) {
   for (i = 0; i < n; i++) if (temData(agenda_lista(i))) comData++;
   if (n) snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                      : "%d séries com data confirmada · %d acompanhadas"), comData, n);
+  // Mes sem nenhuma serie: a grade continua (o foco mora nela) e a frase do
+  // vazio, que na Lista tem lugar proprio, vai na linha da contagem.
+  else if (vistaMes) snprintf(sub, sizeof sub, "%s", i18n("Salve uma série ou comece a assistir para ela aparecer aqui"));
   if (agenda_atualizando()) tvJunta(sub, sizeof sub, i18n("Carregando…"));
   w = tvTxt(TXT_AG_26M, sub, TV_APOIO, A->x, 122.0f, A->w, 1.0f);
   // No Mes o aviso de fonte nao tem coluna: segue na mesma linha da contagem.
@@ -658,7 +661,7 @@ static void tvVazia(const TvArea *A) {
   tvIcone("aj_bell", art.x + (art.w - 150.0f) * 0.5f, art.y + (art.h - 150.0f) * 0.5f, 150.0f, NV_C_GLASS_FG_32, 1.0f);
   if (!agenda_atualizando())
     tvBloco(TXT_VOD_40B, i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
-            NV_C_GLASS_FG, A->x, art.y + art.h + 28.0f, art.w, 48.0f, 4, -0.5f, 1.0f);
+            NV_C_GLASS_FG, A->x, art.y + art.h + 28.0f, art.w - 12.0f, 48.0f, 4, -0.5f, 1.0f);   // 12 = a quebra da prancha
   tvIlha(ilha);
   tvCor((GfxRect){ ilha.x + 39.0f, ilha.y, 2.0f, ilha.h }, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
   tvRotulo(i18n("Hoje"), 0, ilha.x + 74.0f, ilha.y + 28.0f, ilha.w - 98.0f, 1.0f);
@@ -680,7 +683,7 @@ static void tvBotaoMes(int id, GfxRect r, const char *icone, const char *rot) {
   tvCor(r, 30.0f, TV_CHIP, 1.0f - f);
   tvCta(r, 30.0f, f);
   tvIcone(icone, r.x + (rot ? 26.0f : 16.0f), r.y + 16.0f, 28.0f, ic, 1.0f);
-  if (rot) tvTxt(TXT_AG_26S, rot, f > 0.5f ? TV_TINTA : NV_C_GLASS_FG, r.x + 64.0f, r.y + 15.0f, r.w, 1.0f);
+  if (rot) tvTxt(f > 0.5f ? TXT_VOD_26B : TXT_AG_26S, rot, f > 0.5f ? TV_TINTA : NV_C_GLASS_FG, r.x + 64.0f, r.y + 15.0f, r.w, 1.0f);
 }
 
 static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgItem *it, int qtd) {
@@ -1256,8 +1259,8 @@ static void tvDesenhar(void) {
     const unsigned cor[2] = { TV_FUNDO, NV_C_GLASS_BG };
     gfx_degrade_radial((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.5f + K, 0.5f - K, R, R, 2, pos, cor); }
   tvCabecalho(&A, n);
-  if (n == 0) tvVazia(&A);
-  else if (vistaMes) { tvGrade(&A); tvPainelDia(&A); }
+  if (vistaMes) { tvGrade(&A); tvPainelDia(&A); }
+  else if (n == 0) tvVazia(&A);
   else { tvEsquerda(&A); tvLista(&A, n); }
   if (ctxA > 0.01f) tvContexto(ctxA);
 }
