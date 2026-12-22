@@ -15244,7 +15244,7 @@ int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && srvsetup_aberto())) return 0;
+  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto()))) return 0;
   if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;

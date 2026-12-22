@@ -333,7 +333,10 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
         txt_desenhar_alpha(t, x, r.y - t.h * 0.5f, k); break; }
       case TFC_IC: gfx_icone(r, c->s + m->s, GFX_TOK_RGB(m->cor), k); break;
       case TFC_RET: tfCorR(r, m->raio, m->cor, m->a * a); break;
-      case TFC_QR: celb_qr_desenhar_placa(c->s + m->s, r.x, r.y, r.w, 16, m->a * a); break;
+      case TFC_QR:
+        celb_qr_desenhar_placa(c->s + m->s, r.x, r.y, r.w, 16, a);
+        if (m->a < 1) gfx_cor(r, 16 / r.h, GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), (1 - m->a) * a);   // apagado por cima: o QR sai em duas camadas
+        break;
       case TFC_LIVRE: m->livre(r, m->p, m->a * a); break;
       case TFC_ALVO:
         if (!vivo || !ponteiro_ativo()) break;

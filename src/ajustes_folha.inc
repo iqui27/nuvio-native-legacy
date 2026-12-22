@@ -14,7 +14,7 @@ enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINC
 static int afPedido, afEtapa, afQuadro, afVista;
 static void ajFolhaPedir(int id, int etapa) { afPedido = id; afEtapa = etapa; }
 // Com a folha (daqui ou do assistente de servidores) a linha de tras perde a placa do foco.
-static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && srvsetup_aberto()); }
+static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto())); }
 // O OK so vale quando a folha ja chegou; a mesma regra vale para o ponteiro.
 static int ajFolhaAbrindo(void) { return ajFolha.aberta && ajFolha.p5.estado == M21_ABRINDO && ajFolha.p5.p < 0.8f; }
 
