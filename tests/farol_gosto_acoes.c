@@ -62,6 +62,7 @@ static SDL_Event mkKey(SDL_Keycode sym, int repeat) {
 
 static void teclaAj(SDL_Keycode sym) {
   SDL_Event e = mkKey(sym, 0);
+  for (int q = 0; q < 60; q++) ajustes_atualizar(0.016f, gMs);   // keys wait for the page to open (320 ms)
   ajustes_evento(&e);
   ajustes_atualizar(0.016f, gMs);
 }
