@@ -15186,7 +15186,8 @@ static void ajDesenharTudo(Uint32 agora) {
 #endif
     ESCALA_REAL_INI(); desenhaFileiras(); ESCALA_REAL_FIM(); }
   if (riscoFolha) desenhaRiscoFolha();
-  if (pfTela) pfDesenhar();
+  if (pfTela && triBladeLayout()) afPerfilPedir();
+  else if (pfTela) pfDesenhar();
   else pfFaixaEdicao();
   if (triBladeLayout()) {
     ffFechando = 0;

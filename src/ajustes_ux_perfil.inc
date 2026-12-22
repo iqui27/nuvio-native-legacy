@@ -538,6 +538,8 @@ static void pfEvento(SDL_Keycode k) {
     return;
   }
   if (!n) return;
+  // Na folha da TV a pergunta tem os botoes lado a lado.
+  if (triBladeLayout() && (pfTela == PF_CONFIRMA || pfTela == PF_BLOQUEIO)) k = k == SDLK_LEFT ? SDLK_UP : k == SDLK_RIGHT ? SDLK_DOWN : k;
   if (k == SDLK_UP || k == SDLK_DOWN) {
     int d = k == SDLK_UP ? -1 : 1;
     int p = pfProximo(L, n, pfFoco + d, d);

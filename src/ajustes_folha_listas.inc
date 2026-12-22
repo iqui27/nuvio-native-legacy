@@ -383,6 +383,73 @@ static void afMontarHeroCat(void) {
   tfPronta(&ajFolha, y + jan + 24);
 }
 
+// --- O PERFIL: as acoes, a escolha de perfil, a copia, o infantil e as regras ------------
+static int afPfPos(int indice) { int i; for (i = 0; i < perfis_n(); i++) { const ContaPerfil *p = perfis_item(i); if (p && p->indice == indice) return i; } return -1; }
+static void afPontPf(int sim, int b) { PfLinha L[PF_MAX]; int n = pfMontarLinhas(L), i = !sim; (void)b; if (i < n) pfFocar(L, i); afSujo = 1; }
+static void afPerfilPedir(void) {
+  PfLinha L[PF_MAX];
+  char kick[160], corpo[400];
+  const char *tit[1] = { "" };
+  int n = pfLinhas(L);
+  if (pfTela != PF_CONFIRMA && pfTela != PF_BLOQUEIO) { ajFolhaPedir(AF_PERFIL, pfRegraAtual() ? 100 + pfChave.regra : pfTela); return; }
+  if (n < 2) return;
+  pfTextos(kick, sizeof kick, tit, corpo, sizeof corpo);
+  ajFolhaPergunta(pfTela == PF_BLOQUEIO, tit[0], corpo, NULL, NULL, L[0].rot, L[1].rot, pfFoco == 0, afPontPf);
+}
+static void afMontarPerfil(void) {
+  PfLinha L[PF_MAX];
+  char tit[160], corpo[400] = "", kick[160];
+  const char *t0[1] = { "" };
+  int n = pfLinhas(L), regra = pfRegraAtual(), ed = ajustes_edicao_perfil(), i, vals = 0, bin = 0;
+  const int *V = NULL;
+  TfCena *c;
+  float y, jan;
+  if (regra) {
+    int r = pfChave.regra;
+    bin = r == PR_BUSCA_LIVRE || r == PR_COMPRAS; V = r == PR_TEMPO ? AJ_PEN_TIME : AJ_PEN_AGE;
+    vals = bin ? 2 : r == PR_TEMPO ? 7 : 6;
+    snprintf(tit, sizeof tit, "%s", n ? i18n(L[pfFoco].rot) : "");
+    snprintf(corpo, sizeof corpo, "%s", pfNome(pfParentalTarget));
+  } else if (pfTela == PF_MENU) { if (ed) pfRotuloChip(tit, sizeof tit); else snprintf(tit, sizeof tit, "%s", i18n("Perfil")); }
+  else if (pfTela == PF_INFANTIL) snprintf(tit, sizeof tit, "%s", i18n("Perfil infantil"));
+  else { pfTextos(kick, sizeof kick, t0, corpo, sizeof corpo); snprintf(tit, sizeof tit, "%s", t0[0]); }
+  c = tfMontar(&ajFolha, AF_PERFIL, regra ? 100 + pfChave.regra : pfTela, TF_LISTA, tit, 0);
+  y = afIntro(c, corpo);
+  if (regra) n = vals;
+  jan = afJan(y, n, 32);
+  tfRolaIni(c, y, y + jan);
+  for (i = 0; i < n; i++) {
+    float yl = y + i * AF_P72;
+    if (regra) {
+      int v = bin ? i : V[i];
+      char b[120];
+      pfRegraValor(pfChave.regra, v, b, sizeof b);
+      if (v == ajPenParentDraft) tfFoco(c, TFF_LINHA, afR72(c, yl), TF_R_LINHA);
+      if (v == perfil_regra(pfParentalTarget, pfChave.regra)) tfIcone(c, "aj_check", c->w - 65, yl + 36, 24, AF_FG);
+      afL72(c, yl, 0, 0, NULL, b, "", c->w - 97, i);
+      continue;
+    }
+    { const PfLinha *l = &L[i];
+      int bruto = l->id == PL_INFO || l->id == PL_PERFIL || l->id == PL_TERMINAR || l->id == PL_RESTAURAR_ED, av = l->id == PL_PERFIL || l->id == PL_INFO ? afPfPos(l->arg) : -1;
+      const char *ap = l->id == PL_REGRA || l->id == PL_PERFIL ? l->apoio : i18n(l->apoio);
+      if (l->id == PL_COPIAR_AGORA && !l->ativa) {   // sem perfil marcado: apagado, e diz por que
+        if (i == pfFoco) tfFoco(c, TFF_LINHA, afR72(c, yl), TF_R_LINHA);
+        tfAlvo(c, afR72(c, yl), afPontFocar, NULL, i, 0);
+        tfTexto(c, TXT_VOD_22M, i18n(l->rot), 94, yl + 25, c->w - 160, AF_38, TF_ESQ);
+        tfTexto(c, TXT_VOD_16M, ap, 94, yl + 51, c->w - 160, AF_66, TF_ESQ);
+        continue;
+      }
+      if (l->ligado >= 0) afChave(c, c->w - 53, yl + 36, l->arg, l->ligado);
+      if (pfTela == PF_COPIAR && l->marca) tfIcone(c, "aj_check", c->w - 65, yl + 36, 24, AF_FG);
+      if (av >= 0) tfLivre(c, afAvatar, (GfxRect){ 45, yl + 16, 40, 40 }, av);
+      afLinha(c, yl, AF_L72, i == pfFoco, av >= 0 ? NULL : l->icone ? l->icone : "aj_check", "", "", l->valor, l->ligado < 0 && pfTela != PF_COPIAR && l->id != PL_INFO && l->id != PL_TERMINAR && l->id != PL_REGRA, i);
+      tfTexto(c, TXT_VOD_22M, bruto ? l->rot : i18n(l->rot), 94 + (av >= 0 ? 4 : 0), ap[0] ? yl + 25 : yl + 36, c->w - 94 - (l->valor[0] ? 270 : 130), AF_FG, TF_ESQ);
+      if (ap[0]) tfTexto(c, TXT_VOD_16M, ap, 94 + (av >= 0 ? 4 : 0), yl + 51, c->w - 94 - (l->valor[0] ? 270 : 130), AF_66, TF_ESQ); }
+  }
+  tfRolaFim(c, n * AF_P72 - 2);
+  tfPronta(&ajFolha, y + jan + 24);
+}
+
 // O ponteiro nas listas: a mesma variavel que as setas mexem.
 static int afPontListas(int i, int b) {
   switch (ajFolha.id) {
@@ -397,6 +464,12 @@ static int afPontListas(int i, int b) {
       else { frFoco = i; if (b >= 0) frCol = b; }
       return 1;
     case AF_PERMITIDOS: if (capFolha) capFolhaFoco = i; else frFoco = i; return 1;
+    case AF_PERFIL: {
+      PfLinha L[PF_MAX];
+      if (pfRegraAtual()) ajPenParentDraft = pfChave.regra == PR_BUSCA_LIVRE || pfChave.regra == PR_COMPRAS ? i : (pfChave.regra == PR_TEMPO ? AJ_PEN_TIME : AJ_PEN_AGE)[i];
+      else if (i < pfLinhas(L) && pfFocavel(&L[i])) pfFocar(L, i);
+      return 1;
+    }
     case AF_HEROCAT: if (hcFocavel(i)) hcFoco = i; return 1;
   }
   return 0;
