@@ -538,7 +538,8 @@ int main(void) {
   key(SDLK_ESCAPE); assert(!apoioAberto && focoOp == AJ_APOIAR);
   key(SDLK_RETURN); assert(apoioAberto); key(SDLK_RETURN); assert(!apoioAberto && focoOp == AJ_APOIAR);
 
-  // Wave 3: Ordered controls arm inline on OK; Up/Down stay trapped, draft never
+  // Ordered controls open the inspector editor on OK (22/12/2026: on the TV nothing edits on
+  // the row); Down goes to "Restaurar padrao" and Up returns; draft never
   // mutates player_leg_estilo() or disk until OK; nominal 32-language list keeps active UI language until OK.
   {
     int layoutAntes = valor[AJ_LAYOUT_AJUSTES];
@@ -547,11 +548,12 @@ int main(void) {
       int tamOrig = player_leg_estilo()->tamanho;
       int atrOrig = player_leg_estilo()->atrasoMs;
       focarOpcao(AJ_LEG1_TAMANHO);
-      assert(ajOrdenada(AJ_LEG1_TAMANHO) && ajEmLinha(AJ_LEG1_TAMANHO));
+      assert(ajOrdenada(AJ_LEG1_TAMANHO) && !ajEmLinha(AJ_LEG1_TAMANHO));
       antes = arquivo();
-      key(SDLK_RIGHT); assert(!uxEditor && player_leg_estilo()->tamanho == tamOrig);
-      key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_LEG1_TAMANHO && !triEditorBlade());
-      key(SDLK_UP); key(SDLK_DOWN);
+      key(SDLK_RIGHT); assert(uxEditor == 1 && uxPendente == tamOrig && player_leg_estilo()->tamanho == tamOrig);   // Right also opens it, untouched
+      key(SDLK_ESCAPE); assert(!uxEditor);
+      key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_LEG1_TAMANHO && triEditorBlade());
+      key(SDLK_DOWN); assert(uxRodape); key(SDLK_UP); assert(!uxRodape);
       assert(uxEditor == 1 && uxOp == AJ_LEG1_TAMANHO && focoOp == AJ_LEG1_TAMANHO && player_leg_estilo()->tamanho == tamOrig);
       key(SDLK_RIGHT);
       assert(uxPendente == tamOrig + OPCOES[AJ_LEG1_TAMANHO].passo && player_leg_estilo()->tamanho == tamOrig);
@@ -561,9 +563,9 @@ int main(void) {
       igual(antes);
       key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_RETURN);
       assert(!uxEditor && player_leg_estilo()->tamanho == tamOrig + OPCOES[AJ_LEG1_TAMANHO].passo);
-      // Signed offset (AJ_LEG1_ATRASO): negative + positive steps work inline, cancel restores.
+      // Signed offset (AJ_LEG1_ATRASO): negative + positive steps work, cancel restores.
       focarOpcao(AJ_LEG1_ATRASO);
-      assert(ajAssinado(AJ_LEG1_ATRASO) && ajOrdenada(AJ_LEG1_ATRASO) && ajEmLinha(AJ_LEG1_ATRASO));
+      assert(ajAssinado(AJ_LEG1_ATRASO) && ajOrdenada(AJ_LEG1_ATRASO) && !ajEmLinha(AJ_LEG1_ATRASO));
       key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_LEG1_ATRASO);
       key(SDLK_LEFT); assert(uxPendente == atrOrig - OPCOES[AJ_LEG1_ATRASO].passo && uxPendente < 0);
       assert(player_leg_estilo()->atrasoMs == atrOrig);

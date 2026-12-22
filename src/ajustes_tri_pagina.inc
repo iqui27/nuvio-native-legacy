@@ -43,6 +43,8 @@ static PgInsp pgI, pgIAnt;
 static int pgSujo = 1, pgQuadros;
 static unsigned pgVistaChave;
 static PvEst pgPvE; static unsigned pgPvChave; static int pgPvQuer, pgPvOp, pgPvPg;   // a previa pedida e a assada
+#define PG_RED_MS ((float)NV_MOTION_FADE_REDUCED_MS)   // movimento reduzido
+#define PG_SAI_MS ((float)NV_MOTION_FADE_REDUCED_MS)   // a lista sai antes de o menu abrir
 static int pgDest;                       // 0 raiz, 1 pagina
 static float pgP, pgPDe, pgPT = 1;       // raiz -> pagina
 static float pgListaA;                   // ilhas da pagina
@@ -1559,7 +1561,7 @@ static void pgAtualizar(float dt) {
   dt = fmaxf(0, dt);
   if (triUtil != TRI_U_PARENTAL) pgParGrupo = -1;
   if (dest != pgDest) {
-    pgDest = dest; pgSujo = 1; pgPDe = pgP; pgPT = dest ? 0 : -0.120f / 0.320f;   // a volta espera a lista sair
+    pgDest = dest; pgSujo = 1; pgPDe = pgP; pgPT = dest ? 0 : -PG_SAI_MS / (float)NV_MOTION_SETTINGS_DEPTH_MS;   // a volta espera a lista sair
     if (red) { pgP = (float)dest; pgPT = 1; }
     pgTrZona = -1; pgTroca = 1;
   }
@@ -1567,8 +1569,8 @@ static void pgAtualizar(float dt) {
     pgPT = fminf(1, pgPT + dt / TRI_SETTINGS_DEPTH_SEC);
     pgP = pgPT >= 1 ? (float)pgDest : pgPT <= 0 ? pgPDe : pgPDe + ((float)pgDest - pgPDe) * (1 - exp2f(-10.0f * pgPT));
   }
-  if (pgDest) { if (red || pgP >= 0.919f) pgListaA = pgRampa(pgListaA, 1, dt, red ? 120.0f : 160.0f); }
-  else pgListaA = pgRampa(pgListaA, 0, dt, 120.0f);
+  if (pgDest) { if (red || pgP >= 0.919f) pgListaA = pgRampa(pgListaA, 1, dt, red ? PG_RED_MS : NV_MOTION_SETTINGS_DEPTH_MS / 2.0f); }
+  else pgListaA = pgRampa(pgListaA, 0, dt, PG_SAI_MS);
   // Rastro do foco.
   if (pgTrOn) {
     float e = 1 - expf(-25.0f * dt);
@@ -1602,17 +1604,17 @@ static void pgAtualizar(float dt) {
   }
   pgRaizT = fminf(1, pgRaizT + dt / (NV_MOTION_SETTINGS_SCENE_MS / 1000.0f));
   pgSujo = 0;
-  pgTroca = fminf(1, pgTroca + dt / (red ? 0.120f : NV_MOTION_SETTINGS_SCENE_MS / 1000.0f));
-  pgInT = fminf(1, pgInT + dt / (red ? 0.120f : NV_MOTION_SETTINGS_SCENE_MS / 1000.0f));
+  pgTroca = fminf(1, pgTroca + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
+  pgInT = fminf(1, pgInT + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   // O editor no lugar do inspetor.
   { int ed = uxEditor == 1 && uxOp >= 0 && !(ajEmLinha(uxOp) && ajTipo(uxOp) == AJL_TOG);
     if (ed) { pgEdOp = uxOp; pgEdPend = uxPendente; }
     if (pgPnOn != (pgPnTipo() != PN_NADA) || pgSujo0 || pgQuadros % 12 == 0) pgPnMontar();
     if (pgPnOn) ed = 1;
     else if (pgPn.tipo && pgEdT <= 0) pgPn.tipo = PN_NADA;
-    pgEdT = red ? pgRampa(pgEdT, (float)ed, dt, 120.0f) : pgRampa(pgEdT, (float)ed, dt, (float)NV_MOTION_SETTINGS_DEPTH_MS);
+    pgEdT = red ? pgRampa(pgEdT, (float)ed, dt, PG_RED_MS) : pgRampa(pgEdT, (float)ed, dt, (float)NV_MOTION_SETTINGS_DEPTH_MS);
     if (!ed && pgEdT <= 0) pgEdOp = -1;
-    pgLargT = !pgDest ? (float)pgLargAlvo() : pgRampa(pgLargT, (float)pgLargAlvo(), dt, red ? 120.0f : (float)NV_MOTION_SETTINGS_DEPTH_MS); }
+    pgLargT = !pgDest ? (float)pgLargAlvo() : pgRampa(pgLargT, (float)pgLargAlvo(), dt, red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_DEPTH_MS); }
   // A previa: a velha sai em 110 ms, a nova e assada fora da tela e entra em 110 ms.
   { PvEst e = pgI.e;
     unsigned ch = pgI.pv;

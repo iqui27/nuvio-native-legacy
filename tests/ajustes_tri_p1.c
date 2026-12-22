@@ -161,6 +161,7 @@ static void alvosUtil(void) {
   confere(n >= 7, "Parental: as escolhas na ilha 3 registram alvos");
   if (n >= 7) { clicar(v[2]); confere(ajPenParentEditor < 0 && perfil_regra(ajPenParentProfile(), PR_TEMPO) == 60, "Parental: toque na 3a escolha grava 60 min"); }
   if (ajPenParentEditor >= 0) key(SDLK_ESCAPE);
+  key(SDLK_ESCAPE); confere(triUtil == TRI_U_PARENTAL && pgParGrupo == -1, "Parental: Voltar dos limites devolve as duas entradas");
   key(SDLK_ESCAPE); assert(!triUtil);
 }
 
@@ -196,7 +197,7 @@ static void escolhaSemInspetor(void) {
   if (n >= 7) { clicar(v[3]); confere(ajPenParentEditor < 0 && perfil_regra(ajPenParentProfile(), PR_TEMPO) == 90, "Lista: toque na 4a escolha grava 90 min"); }
   confere(triLinha == TRI_P_TEMPO && triUtil == TRI_U_PARENTAL, "Lista: a linha parental por baixo nao recebe o toque");
   if (ajPenParentEditor >= 0) key(SDLK_ESCAPE);
-  key(SDLK_ESCAPE); valor[AJ_LAYOUT_AJUSTES] = 0;
+  key(SDLK_ESCAPE); key(SDLK_ESCAPE); assert(!triUtil); valor[AJ_LAYOUT_AJUSTES] = 0;
 }
 
 // Re-review P1 (a): the portrait rail and the long route lists scroll by finger;
@@ -219,7 +220,7 @@ static void toque(void) {
   quadros(20);
   a = linha(triIlha2R(), TRI_P_N - 1);
   confere(a != NULL, "Toque: a ultima linha parental tem alvo");
-  if (a) { clicar(a); confere(pfTela == PF_LIMITES, "Toque: a ultima linha parental abre pelo toque"); key(SDLK_ESCAPE); quadros(5); }
+  if (a) { clicar(a); /* 22/12/2026: o perfil e a 1a linha dos limites */ confere(ajPenParentEditor == PR_FILMES, "Toque: a ultima linha parental abre pelo toque"); key(SDLK_ESCAPE); quadros(5); }
   key(SDLK_ESCAPE); quadros(5); if (triUtil) key(SDLK_ESCAPE); quadros(5);
   // a 30-row review: the last row only by dragging the list
   rvN = 0;
@@ -401,12 +402,17 @@ static void palcoSegmentada(void) {
   memcpy(antes, valor, sizeof antes);
   layout_modo_definir(0); tela(1920, 1080);
   confere(triBladeLayout(), "Palco: 1920x1080 TV is the blade layout");
-  confere(ajSegmentada(op), "Palco: statistics side uses the inline value and pips at TV blade width");
-  if (!ajSegmentada(op)) return;
   triIniciar(); focarOpcao(op); triFocar(op); quadros(40);
-  prof = triProfundidade(); v = valor[op]; esperado = (v + 1) % nValores(op);
+  // 22/12/2026: short choices no longer cycle on the row; OK opens the inspector editor,
+  // the arrows move the draft and OK applies it.
+  prof = triProfundidade(); v = valor[op]; esperado = v + 1 < nValores(op) ? v + 1 : v - 1;
   key(SDLK_RETURN); quadros(40);
-  snprintf(msg, sizeof msg, "Palco %s: OK cycles the value inline (%d -> %d), no editor blade", CHAVE[op], v, valor[op]);
+  confere(uxEditor == 1 && uxOp == op && triEditorBlade() && triProfundidade() == prof + 1 && valor[op] == v,
+          "Palco: OK opens the choice in the inspector without changing it");
+  key(esperado > v ? SDLK_DOWN : SDLK_UP); quadros(4);
+  confere(uxPendente == esperado && valor[op] == v, "Palco: the arrow moves the draft only");
+  key(SDLK_RETURN); quadros(40);
+  snprintf(msg, sizeof msg, "Palco %s: OK applies the draft (%d -> %d) and closes the editor", CHAVE[op], v, valor[op]);
   confere(valor[op] == esperado && !uxEditor && triProfundidade() == prof, msg);
   png("p1-palco-segmentada");
   if (uxEditor) { key(SDLK_ESCAPE); quadros(20); }
@@ -635,7 +641,7 @@ static void r2EditoresFolha(void) {
   if (uxEditor) uxCancelar();
   frAberta = 0; faRetornarFolha = 0; quadros(4);
   assert(ajOrdenada(AJ_LEG1_TAMANHO) && !ajSegmentada(AJ_LEG1_TAMANHO));
-  confere(ajEmLinha(AJ_LEG1_TAMANHO), "r2: TV: AJ_LEG1_TAMANHO segue no trilho inline");
+  confere(!ajEmLinha(AJ_LEG1_TAMANHO), "r2: TV: AJ_LEG1_TAMANHO edita no inspetor, nunca na linha");
   layout_modo_definir(1); tela(1080, 1920); quadros(4);
   confere(layout_modo_mobile() && !ajEmLinha(AJ_LEG1_TAMANHO),
           "r2: Mobile: valor ordenado (AJ_LEG1_TAMANHO) abre o painel tatil, nao o trilho");
@@ -650,12 +656,12 @@ static void r2CliqueSecaoNaoGrava(void) {
   triIniciar(); focarOpcao(AJ_ESCALA_TEXTO); triFocar(AJ_ESCALA_TEXTO); quadros(30);
   sec = secAtual; salvo = valor[AJ_ESCALA_TEXTO];
   key(SDLK_RETURN); quadros(30);
-  confere(uxEditor == 1 && ajEditandoLinha(AJ_ESCALA_TEXTO), "r2: AJ_ESCALA_TEXTO edita na linha");
-  key(uxPendente > 0 ? SDLK_LEFT : SDLK_RIGHT); quadros(10);
-  confere(uxPendente != salvo && valor[AJ_ESCALA_TEXTO] == salvo, "r2: o rascunho inline mudou sem gravar");
+  confere(uxEditor == 1 && uxOp == AJ_ESCALA_TEXTO && triEditorBlade(), "r2: AJ_ESCALA_TEXTO edita no inspetor");
+  key(uxPendente > 0 ? SDLK_UP : SDLK_DOWN); quadros(10);
+  confere(uxPendente != salvo && valor[AJ_ESCALA_TEXTO] == salvo, "r2: o rascunho mudou sem gravar");
   n = ponteiro_teste_lista(&v);
   for (int i = 0; i < n; i++) if (v[i].focar == triPontSecao || v[i].ativar == triPontSecaoAbrir || v[i].focar == triPontChip) alvos++;
-  confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao inline");
+  confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao");
   for (int j = 0; j <= nSecoes && alvo < 0; j++) if (j != sec && !triParental(j)) alvo = j;
   if (alvo >= 0 && triSecRowRect(triSecR(), alvo, &r, NULL, NULL, NULL)) {
     float s = ajustes_tamanho_ajustes();
@@ -670,7 +676,7 @@ static void r2CliqueSecaoNaoGrava(void) {
   }
   else confere(0, "r2: ha outra secao com retangulo para clicar");
   confere(valor[AJ_ESCALA_TEXTO] == salvo && secAtual == sec,
-          "r2: clicar em outra secao durante a edicao inline nao confirma nem grava o rascunho");
+          "r2: clicar em outra secao durante a edicao nao confirma nem grava o rascunho");
   if (uxEditor) key(SDLK_ESCAPE);
   quadros(10);
   valor[AJ_ESCALA_TEXTO] = salvo;
