@@ -80,11 +80,13 @@ static void quadro(int ctx, int salvar, const char *nome) {
   ctx_atualizar(1.0f / 60.0f, rel);
   if (teclado_aberto()) teclado_atualizar(1.0f / 60.0f, rel);
   for (int i = 0; i < MODO_LISTAS; i++) contaModo[i] = conta[i];
+  // Mesa por software: entre as fotos basta desenhar um quadro a cada cinco.
+  static int pula; if (!salvar && ++pula % 5) return;
   SDL_PumpEvents(); tex_bombear(16); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_sem_recorte();
   glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1); glClear(GL_COLOR_BUFFER_BIT);
   biblioteca_desenhar(rel);
   if (ctx && ctx_aberto()) ctx_desenhar(rel);
-  if (salvar) {
+  if (salvar == 1) {
     char path[1024];
     unsigned char *pix = malloc(1920 * 1080 * 4);
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
@@ -98,7 +100,7 @@ static void quadro(int ctx, int salvar, const char *nome) {
   SDL_GL_SwapWindow(win);
 }
 static void roda(int n) { while (n--) quadro(1, 0, NULL); }
-static void foto(const char *id) { roda(50); quadro(1, 1, id); }
+static void foto(const char *id) { roda(60); for (int i = 0; i < 4; i++) quadro(1, 2, id); quadro(1, 1, id); }
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
   int comCtx = ctx_aberto();

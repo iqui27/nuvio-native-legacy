@@ -218,6 +218,19 @@ __attribute__((weak)) int ctx_pediu_item_lista_acao(void) {
 #define BIB_FIL_GRADE  2
 #define BIB_MAX_LINHAS (FOCUS_MAX_FILEIRAS - BIB_FIL_GRADE)
 static int bibTv(void);
+// CORTE DE TEXTO DA PRANCHA: na TV os papeis saem na Inter de texto (os mesmos
+// arquivos do VOD), que e a das pranchas do Fluxo 06. A Display da folha de
+// papeis e ~8% mais estreita e tirava do lugar cada pilula, chip e coluna.
+// Celular e desktop seguem nos papeis. Macro nao se expande dentro dela mesma.
+#define TXT_PAPEL_DISPLAY       (bibTv() ? TXT_VOD_40B : TXT_PAPEL_DISPLAY)
+#define TXT_PAPEL_TITLE         (bibTv() ? TXT_VOD_28B : TXT_PAPEL_TITLE)
+#define TXT_PAPEL_T22B          (bibTv() ? TXT_VOD_22B : TXT_PAPEL_T22B)
+#define TXT_PAPEL_BODY_L        (bibTv() ? TXT_VOD_22M : TXT_PAPEL_BODY_L)
+#define TXT_PAPEL_BODY_L_STRONG (bibTv() ? TXT_VOD_22B : TXT_PAPEL_BODY_L_STRONG)
+#define TXT_PAPEL_BODY          (bibTv() ? TXT_VOD_21R : TXT_PAPEL_BODY)
+#define TXT_PAPEL_CAPTION       (bibTv() ? TXT_VOD_16M : TXT_PAPEL_CAPTION)
+#define TXT_PAPEL_T16B          (bibTv() ? TXT_VOD_16B : TXT_PAPEL_T16B)
+#define TXT_PAPEL_MIN           (bibTv() ? TXT_VOD_14B : TXT_PAPEL_MIN)
 #define BIB_GRADE_BASE (bibTv() ? ANC((float)NV_LAYOUT_REAL_H - (float)NV_SP_TV_SAFE) : (NV_TELA_H - NV_MARGEM_Y))
 // Em quantos px a linha esmaece enquanto sai do viewport da grade.
 #define BIB_FADE       90.0f
@@ -6538,18 +6551,18 @@ static void desenhaLinhaTv(const CatItem *ci, float y, float f, float a) {
   float c3 = r.x + 944.0f * K, fr = 0.0f;
   if (cat_visto(ci)) {
     bibIcone((GfxRect){ c3, y + 40.0f * K, 24.0f * K, 24.0f * K }, "aj_circle-check", NV_C_PRESSURE_OK, a);
-    bibTextoCx(TXT_PAPEL_T21M, i18n("Assistido"), c3 + 33.0f * K, y + 40.0f * K, 25.0f * K, 343.0f * K, NV_C_PRESSURE_OK, a);
+    bibTextoCx(TXT_VOD_21M, i18n("Assistido"), c3 + 33.0f * K, y + 40.0f * K, 25.0f * K, 343.0f * K, NV_C_PRESSURE_OK, a);
   } else if (bibProgressoFracao(ci, &fr) || (ci->progresso > 0 && ci->progresso < 100)) {
     if (fr <= 0.0f) fr = (float)ci->progresso / 100.0f;
     if (ci->restanteMin > 0) snprintf(s, sizeof s, i18n("%d min restantes"), ci->restanteMin);
     else snprintf(s, sizeof s, i18n("%d%% assistido"), (int)(fr * 100.0f + 0.5f));
-    bibTextoCx(TXT_PAPEL_T21M, s, c3, y + 31.0f * K, 25.0f * K, 376.0f * K, NV_C_GLASS_FG, a);
+    bibTextoCx(TXT_VOD_21M, s, c3, y + 31.0f * K, 25.0f * K, 376.0f * K, NV_C_GLASS_FG, a);
     GfxRect t = { c3, y + 65.0f * K, 320.0f * K, 8.0f * K };
     bibCorRect(t, 0.5f, NV_C_GLASS_ROW_FOCUS, a);
     t.w = fmaxf(t.h, t.w * fr);
     bibCorRect(t, 0.5f, NV_C_GLASS_FG, a);
   } else
-    bibTextoCx(TXT_PAPEL_T21M, i18n("Não começado"), c3, y + 40.0f * K, 25.0f * K, 376.0f * K,
+    bibTextoCx(TXT_VOD_21M, i18n("Não começado"), c3, y + 40.0f * K, 25.0f * K, 376.0f * K,
                foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, a);
   const char *qual;
   int nf = bibDisponivel(ci, &qual);
@@ -8479,7 +8492,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
       const char *rA[] = { "Título", "Fonte", "Progresso", "Disponibilidade" };
       const char *rW[] = { "Título", "Assistido em", "Fontes" };
       for (int i = 0; i < nCols; i++)
-        txt_desenhar_alpha(txt_linha(TXT_PAPEL_T21M, vis ? rW[i] : rA[i], BIB_FG, 255),
+        txt_desenhar_alpha(txt_linha(TXT_VOD_21M, vis ? rW[i] : rA[i], BIB_FG, 255),
                            x + (vis ? xW[i] : xA[i]) * bibTlK(), ANC(256.0f), BIB_A(NV_C_GLASS_FG_88));
       nCols = 0;
     }

@@ -353,7 +353,6 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
-  TXT_PAPEL_T21M, // cabecalho e apoio da Biblioteca (B1-02, B5) 21/500
   TXT_NFONTES
 } TxtEstilo;
 
