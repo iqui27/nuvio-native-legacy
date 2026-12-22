@@ -5488,8 +5488,11 @@ static int mnMontar(MnFonte *f) {
       // ja e a definitiva (a mesma regra do Continuar assistindo direto).
       int k = cat_indice_titulo(c->imdb, i);
       ProxSugestao px;
-      if (k < 0 || !cat_episodios_finais(k, c->imdb) ||
-          !prox_seguinte(c, cat_episodio(k, 0), cat_n_episodios(k), lim,
+      const CatEp *eps;
+      int nEps;
+      if (k < 0 || !cat_episodios_finais(k, c->imdb)) continue;
+      eps = cat_episodios(k, &nEps);
+      if (!prox_seguinte(c, eps, nEps, lim,
                          (long long)time(NULL) * 1000LL, &px)) continue;
       e.origem = MN_SERIE; e.temporada = px.temporada; e.episodio = px.episodio;
     } else if (c->naLista && c->progresso < lim) {
@@ -11417,7 +11420,9 @@ void app_atualizar(float dt, Uint32 agora) {
                 tocar = 0;
                 cwTocarT = cwTocarE = 0;
                 if (cat_episodios_finais(k, cw->imdb)) {
-                  if (prox_seguinte(cw, cat_episodio(k, 0), cat_n_episodios(k),
+                  int nEps;
+                  const CatEp *eps = cat_episodios(k, &nEps);
+                  if (prox_seguinte(cw, eps, nEps,
                                     ajustes_cw_concluido(),
                                     (long long)time(NULL) * 1000LL, &prox)) {
                     cwTocarT = prox.temporada; cwTocarE = prox.episodio;
@@ -11609,13 +11614,14 @@ void app_atualizar(float dt, Uint32 agora) {
           (cwEspera != 2 || cat_episodio_existe_final(k, cwEsperaItem.imdb,
                              cwEsperaItem.temporada, cwEsperaItem.episodio))) {
         ProxSugestao prox;
-        int retomar = cwEspera == 2;
+        int retomar = cwEspera == 2, nEps;
+        const CatEp *eps = cat_episodios(k, &nEps);
         cwEspera = 0; cwTocarT = cwTocarE = 0;
         if (retomar) {
           cwTocarT = cwEsperaItem.temporada; cwTocarE = cwEsperaItem.episodio;
           detail_pedir_reproduzir();
           if (farolPendExec) farolPendPediu = 1;
-        } else if (prox_seguinte(&cwEsperaItem, cat_episodio(k, 0), cat_n_episodios(k),
+        } else if (prox_seguinte(&cwEsperaItem, eps, nEps,
                           ajustes_cw_concluido(),
                           (long long)time(NULL) * 1000LL, &prox)) {
           cwTocarT = prox.temporada; cwTocarE = prox.episodio;

@@ -739,6 +739,11 @@ unsigned      cat_revisao_itens(void);
 unsigned      cat_revisao_conteudo(void);
 int           cat_n_episodios(int indiceItem);
 const CatEp  *cat_episodio(int indiceItem, int i);   // indice circular; NULL se o catalogo esta vazio
+// A lista inteira: ponteiro e quantidade da MESMA publicacao. Quem percorre a
+// partir do ponteiro usa esta, nunca cat_episodio(k, 0) com cat_n_episodios(k):
+// entre as duas outro fio publica uma lista maior e o ponteiro velho anda com o
+// tamanho novo, alem do fim do bloco. NULL e *n = 0 sem episodio.
+const CatEp  *cat_episodios(int indiceItem, int *n);
 // O id que se pede aos addons de FONTE para o episodio (t,e) do item. Serie do
 // IMDb: "tt:T:E" (o id do video so vale se tambem for "tt"); serie de outro
 // espaco de ids ("kitsu:41370"): o id do video que o /meta trouxe, e na falta

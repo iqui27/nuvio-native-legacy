@@ -4354,8 +4354,9 @@ static int montarContinuar(CatItem *saida, int max) {
       snprintf(c->titulo,sizeof c->titulo,"%s",i18n("Programa de TV"));
     }
     int k=cat_indice_titulo(id,-1);
-    if (!rewatch_alvo(id,cat_episodio(k,0),cat_n_episodios(k),&t,&e,&p)) {
-      if (cat_n_episodios(k)>0) continue; // concluida: encerra na pagina
+    int nEps; const CatEp *eps=cat_episodios(k,&nEps);
+    if (!rewatch_alvo(id,eps,nEps,&t,&e,&p)) {
+      if (nEps>0) continue; // concluida: encerra na pagina
       if (!rewatch_parcial_de(id,&t,&e,&p)) { t=1; e=1; }
     }
     snprintf(c->imdb,sizeof c->imdb,"%s",id);

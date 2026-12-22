@@ -80,9 +80,11 @@ static const CatItem *resolverAlvo(const CatItem *ci, int idx, int pedir,
   if (!ci) return NULL;
   if (!ci->rewatch && idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
       ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
-    if (cat_n_episodios(idx) <= 0) {
+    int nEps;
+    const CatEp *eps = cat_episodios(idx, &nEps);
+    if (!eps) {
       if (pedir) pedirEpisodios(idx, ci->imdb);
-    } else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
+    } else if (prox_seguinte(ci, eps, nEps,
                            ajustes_cw_concluido(),
                            (long long)time(NULL) * 1000LL, &prox)) {
       *copia = *ci;

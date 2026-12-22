@@ -283,15 +283,16 @@ static int  *epIni, *epQtd, nEps;
 // ORDEM DAS TRAVAS (de fora para dentro; nunca o contrario):
 //   contTrava (descoberta.c)  ->  pubTrava  ->  epTrava
 // epTrava e FOLHA: com ela presa nao se chama nada que trave. histTrava
-// (abaixo) nunca e tomada junto com pubTrava/epTrava. cat_n_episodios e
-// cat_episodio podem ser chamados com pubTrava presa (respeitam a ordem).
+// (abaixo) nunca e tomada junto com pubTrava/epTrava. cat_n_episodios,
+// cat_episodio e cat_episodios podem ser chamados com pubTrava presa (respeitam a ordem).
 // As travas de fora deste arquivo que andam perto (verTrava em streams.c, a
 // `trava` de vistoep.c) podem estar presas quando se pega epTrava; o contrario
 // nunca acontece, porque com epTrava presa nao se sai de catalogo.c.
 //
 // O que o leitor recebe de cat_episodio e um ponteiro para dentro de um bloco,
 // que nunca e liberado, entao guardar o ponteiro pelo quadro nao e uso
-// de memoria liberada. O conteudo de uma vaga so e reescrito quando o vetor
+// de memoria liberada. Quem anda a partir dele precisa da quantidade da mesma
+// publicacao: cat_episodios le os dois de uma vez. O conteudo de uma vaga so e reescrito quando o vetor
 // da a volta (nEps + qtd > CAT_EP_MAX), e por isso a troca de catalogo NAO
 // zera mais nEps — so as faixas. Ver cat_definir_episodios.
 // O que RESTA (aceito, nao provado em TV): quem segura o ponteiro enquanto a
@@ -2508,6 +2509,22 @@ const CatEp *cat_episodio(int indiceItem, int i) {
   if (epQtd && epIni && indiceItem < nFaixas && i < epQtd[indiceItem] &&
       epIni[indiceItem] + i < CAT_EP_MAX)
     e = &epFaixa[epIni[indiceItem]][i];
+  pthread_mutex_unlock(&epTrava);
+  return e;
+}
+
+const CatEp *cat_episodios(int indiceItem, int *qtd) {
+  int m = cat_n();
+  const CatEp *e = NULL;
+  *qtd = 0;
+  if (m < 1) return NULL;
+  indiceItem = ((indiceItem % m) + m) % m;
+  pthread_mutex_lock(&epTrava);
+  if (epQtd && epIni && indiceItem < nFaixas && epQtd[indiceItem] > 0 &&
+      epIni[indiceItem] < CAT_EP_MAX) {
+    e = epFaixa[epIni[indiceItem]];
+    if (e) *qtd = epQtd[indiceItem];
+  }
   pthread_mutex_unlock(&epTrava);
   return e;
 }
