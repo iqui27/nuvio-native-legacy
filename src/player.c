@@ -12022,8 +12022,9 @@ void player_desenhar(Uint32 agora) {
   // em 2/3 do tempo. A ilha tambem mostra a velocidade quando nao e 1x.
   plrilha_relogio(0.0f, ehCanal() ? -1.0 : vel_tempo_real((double)(duracaoSeg - posSeg), velMed.efetiva));
   // P6c-D e P9a/b mantem o relogio no canto durante a abertura.
-  // F11-26 (P5a): sozinho (OSD fechado) o "Pular" deixa o video LIMPO, sem a Ilha no canto.
-  if (!ehCanal() && (!player_carregando() || dvtela_visivel() || (cine.detalhada && cine.viva)) &&
+  // Com o filme tocando e os controles escondidos fica so o video, sem relogio
+  // (dono, 22/12/2026; substitui o repouso da F11-01). A hora volta com o OSD.
+  if (!ehCanal() && (dvtela_visivel() || (player_carregando() && cine.detalhada && cine.viva)) &&
       !erroFonte && !retomarDialogo && !saindo &&
       !pausao_visivel() && !posplay_visivel() && !reacao_visivel() &&
       !(skipAnim > 0.01f && !visivel) &&

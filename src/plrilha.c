@@ -696,7 +696,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     char hStr[16];
     float clockW, leftW;
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
-    clockW = (float)txt_largura(TXT_HERO_META, hStr);
+    clockW = (float)txt_largura(TXT_ILHA_NOME, hStr);
     if (liveP0) {
       memset(&novoPil, 0, sizeof novoPil);
       alvoW = 24.0f + clockW + 14.0f + 1.0f + 14.0f + PLRILHA_PAAPC_AV + 16.0f;
@@ -761,7 +761,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       pilFadeSai = 0.0f;
     }
     memset(&L, 0, sizeof L);
-    L.hora = txt_linha(TXT_HERO_META, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    // Corpo da 2.0.8 (24 Bold): em 21 a hora ficava pequena demais na TV.
+    L.hora = txt_linha(TXT_ILHA_NOME, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     L.w = (float)L.hora.w;
   } else {
     pilMorphAtivo = 0;
