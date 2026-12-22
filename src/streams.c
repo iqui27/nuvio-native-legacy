@@ -9328,7 +9328,7 @@ static void desenhaPartes(float x, float w, int ptr, Uint32 agora, float folhaA)
             direita -= l.w + 20;
           }
           if (ln->idx == tocando) desenharAudioBars(ix + 18, ry + 20, 20, a, agora);
-          else gfx_icone((GfxRect){ix + 18, ry + 20, 20, 20}, "aj_film", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+          else gfx_icone((GfxRect){ix + 16, ry + 18, 24, 24}, "aj_film", GFX_TOK_RGB(NV_C_GLASS_FG), a);
           int num = partes_numero(&ptL, ln->idx);
           if (num > 0 && dois < 2) snprintf(parte, sizeof parte, i18n("Parte %d"), num);
           char nome[PARTES_NOME + 64];
