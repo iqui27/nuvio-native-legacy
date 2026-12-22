@@ -4862,11 +4862,9 @@ static void corpoEstilo(GfxRect c, float a) {
             focoLinhaFolha(rRest, 24.0f, ag);
           } else {
             gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ag);
-            gfx_anel(rRest, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
-                     GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ag);
           }
           gfx_icone((GfxRect){ rRest.x + 20.0f, yc - 10.0f, 20.0f, 20.0f }, "pl_rotate-ccw",
-                    GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (selR ? 1.0f : 0.85f) * ag);
+                    GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ag);
           txt_desenhar_alpha(lr, rRest.x + 20.0f + 20.0f + 10.0f, yc - (float)lr.h * 0.5f, ag);
           if (assentada && ctlAnim < 0.01f)
             ponteiro_alvo(rRest.x, rRest.y, rRest.w, rRest.h, ponteiroEstilo, NULL, posRest, 0); }
