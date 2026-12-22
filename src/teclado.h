@@ -102,6 +102,8 @@ void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
 void teclado_limite_caracteres(int maxChars);
 int  teclado_f06_ativo(void);
 void teclado_perfis_abrir(const char *nome, int max, int criando);
+// O véu que o editor de perfis já tinha na tela e se o fundo pode desfocar.
+void teclado_perfis_veu(float presenca, int desfoque);
 int teclado_credencial_ime(void);
 int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
@@ -134,6 +136,12 @@ enum { TECLADO_FOLHA_TV = 2 };
 int  teclado_folha(void);
 // PIN (alfabeto so de digitos e tipo SENHA): de quem e. Depois de abrir.
 void teclado_folha_dono(const char *nome, void (*avatar)(GfxRect r, int p, float a), int p);
+// Os botoes de fora que ja dizem COMO escrever (Dock, D3-05: "Falar" e "Pelo
+// celular"): teclado_modo_existe diz se o aparelho tem o modo, e
+// teclado_iniciar_modo, chamado depois de abrir, entra nele direto.
+enum { TECLADO_MODO_FALAR = 1, TECLADO_MODO_CELULAR };
+int  teclado_modo_existe(int modo);
+void teclado_iniciar_modo(int modo);
 // Para testes: foco na coluna da esquerda (0 na grade; 1 campo, 2 Falar,
 // 3 Digitar pelo celular, 4 o segmento Teclado da TV).
 int  teclado_foco_campo(void);

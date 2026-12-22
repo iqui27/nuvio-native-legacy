@@ -248,6 +248,15 @@ static void add_gr(const char *id, const char *tit, int smb) {
   g->smbEstado = smb;
 }
 
+/* Tela cheia sai do Multiview com a folha do quadro aberta: o fechamento nao e
+ * desenhado, e a Ilha presa escondia o relogio do guia e segurava os avisos. */
+static void test_mv_ilha_saida(void) {
+  g5ui_open("grade");
+  mv_slot_ilha_ativo = 1;
+  CHECK(!gd_ilha_aberta() && !g5ui_cobre_ilha() && !mv_slot_ilha_ativo,
+        "leaving Multiview with a sheet open does not keep the island alive");
+}
+
 static void test_dvr_all(void) {
   /* D-03: unsupported TV -> focus 2930, OK closes. */
   fk_dvr_sup = 0; fk_nag = 0; fk_ngr = 0;
@@ -550,6 +559,7 @@ int main(void) {
   context();
   seed_guide();
 
+  test_mv_ilha_saida();
   test_dvr_all();
   test_companion_all();
 

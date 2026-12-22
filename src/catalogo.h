@@ -492,6 +492,8 @@ int cat_historico_estado_id(const char *imdb, const char *tipo);
 // observacao; fontes com data (jornal) devem fornecer o instante original.
 int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms);
 void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
+// Data dada por uma fonte (ou o instante da marca local); 0 = sem data conhecida.
+long long cat_historico_data_id(const char *imdb, const char *tipo);
 int cat_historico_estado_item(int indice);
 void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 // Worker captura geracao ANTES da rede. A resposta so pertence ao mapa se a

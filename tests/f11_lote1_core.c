@@ -348,12 +348,16 @@ int main(void) {
   ajustes_iniciar();
   ajustes_shot_valor("escalaTextoLocal", 2);
   ajustes_shot_valor("chaptersKindsLocal", 7);
+  // A linha de formato da prancha F11-02 (o padrao de fabrica segue nas marcas).
+  ajustes_shot_valor("plrFormatoLocal", PLR_FMT_TEXTO);
+  ajustes_shot_valor("plrFormatoPosLocal", PLR_POS_ABAIXO);
   gfx_escala_txt_definir(1.0f);
   gfx_escala_ui_definir(1.0f);
   ajustes_definir_vidro(1);
   perfis_carregar_ativo();
   assert(perfis_item_ativo() != NULL);
   assert(strcmp(perfis_item_ativo()->nome, "Ana") == 0);
+  assert(ajustes_plr_formato_pos() == PLR_POS_ABAIXO && ajustes_plr_formato() == PLR_FMT_TEXTO);
   assert(ajustes_perdi() == 1);
   assert(ajustes_marcar_cena() == 1);
 
@@ -370,16 +374,10 @@ int main(void) {
   CatItem itemSer;
   setupSeries(&itemSer, 1);
 
-  // 1. D21 P0 capsule geometry (x1699..1872, y31, h64)
+  // 1. Filme tocando com o OSD fechado: so o video, sem relogio (dono, 22/12/2026).
   player_shot_esconder();
   for (int i = 0; i < 45; i++) renderFrame(1.0f / 60.0f);
-  GfxRect rP0 = {0};
-  assert(plrilha_rect(&rP0) == 1);
-  fprintf(stderr, "[core] P0 rect: x=%.1f y=%.1f w=%.1f h=%.1f\n", rP0.x, rP0.y, rP0.w, rP0.h);
-  assert(fabsf(rP0.x - 1699.0f) <= 2.0f);
-  assert(fabsf(rP0.y - 31.0f) <= 1.0f);
-  assert(fabsf(rP0.h - 64.0f) <= 1.0f);
-  assert(fabsf((rP0.x + rP0.w) - 1872.0f) <= 2.0f);
+  assert(plrilha_rect(NULL) == 0);
 
   // 2. P1 Island expansion ("Termina as") + P6d technical toast
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
@@ -404,7 +402,7 @@ int main(void) {
   player_shot_esconder();
   for (int i = 0; i < 40; i++) renderFrame(1.0f / 60.0f);
 
-  // 3. 6-action transport row, #13 parts preservation, 48px pills, and bar y=900 zero-jump
+  // 3. 6-action transport row, #13 parts preservation, 60px labeled actions, and bar y=900 zero-jump
   {
     PlrAcao ac[PLR_NBTNS];
     int n = transporteAcoes(ac);
@@ -444,10 +442,17 @@ int main(void) {
     assert(findSpyBtn(PLR_CC, &ccBtn));
     assert(findSpyBtn(PLR_OPTIONS, &optBtn));
     assert(findSpyBar(&barOsd));
-    assert(fabsf(playBtn.h - 48.0f) < 0.5f);
-    assert(playBtn.w > 70.0f);
-    assert(fabsf(ccBtn.w - 48.0f) < 0.5f && fabsf(ccBtn.h - 48.0f) < 0.5f);
-    assert(fabsf(optBtn.w - 48.0f) < 0.5f && fabsf(optBtn.h - 48.0f) < 0.5f);
+    assert(fabsf(playBtn.x - 96.0f) < 0.5f && fabsf(playBtn.y - 944.0f) < 0.5f);
+    assert(fabsf(playBtn.h - 60.0f) < 0.5f);
+    assert(fabsf(playBtn.w - (89 + txt_largura(TXT_G21B, i18n("Pausar")))) < 1.0f);
+    assert(fabsf(ccBtn.w - (66 + txt_largura(TXT_G20M, i18n("Legendas e áudio")))) < 1.0f);
+    assert(fabsf(optBtn.h - 60.0f) < 0.5f && optBtn.w > 100.0f);
+    assert(optBtn.x + optBtn.w < 1640.0f);
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
+    for (int i = 0; i < 35; ++i) renderFrame(1.0f / 60.0f);
+    assert(findSpyBtn(PLR_PLAY, &playBtn) && findSpyBtn(PLR_OPTIONS, &optBtn));
+    assert(playBtn.w > 100.0f && optBtn.w > 125.0f);
+    assert(fabsf(optBtn.y - 944.0f) < 0.5f && optBtn.x + optBtn.w < 1640.0f);
     float barOsdY = barOsd.y + (barOsd.h - 6.0f) * 0.5f;
     assert(fabsf(barOsdY - 900.0f) < 0.5f);
 
@@ -472,6 +477,13 @@ int main(void) {
   for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
   assert(opcoes.p5.estado == M21_ABERTO);
   assert(opcoes.ultimoN == 9);
+  assert(fabsf(opcoes.p5.destino.h - 781) < 0.5f);
+  {
+    float y[OP_N], h[OP_N], total;
+    opcoesLayoutMedidas(opcoes.ultimoItens, opcoes.ultimoN, NULL, y, h, &total);
+    assert(y[0] == 41 && h[0] == 55 && y[1] - y[0] == 59);
+    assert(h[8] == 78 && y[8] + h[8] == total && total == 673);
+  }
   {
     GfxRect rSup = {0};
     assert(plrilha_rect(&rSup) == 0);
@@ -556,6 +568,8 @@ int main(void) {
   assert(!opcoesAberta());
   assert(central_aberta());
   assert(central_veio_de_opcoes() == 1);
+  assert(fabsf(central_rotulo_w() - ((640.0f - 2.0f * 20.0f - 10.0f * (3 - 1)) / 3.0f - 24.0f)) < 0.01f);
+  assert(central_previa_altura() > 0.0f && central_previa_altura() < NV_TELA_H);
   assert(!visivel && anim <= 0.001f);
   for (int i = 0; i < 15; i++) {
     renderFrame(1.0f / 60.0f);
@@ -770,6 +784,9 @@ int main(void) {
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
+      // Geometria da capsula D21 (abertura): ancora direita e altura fixas.
+      assert(fabsf(rp.x + rp.w - 1872.0f) <= 2.0f);
+      assert(fabsf(rp.y - 31.0f) <= 1.0f && fabsf(rp.h - 64.0f) <= 1.0f);
       mockNow += 70;
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
@@ -841,8 +858,13 @@ int main(void) {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glDeleteFramebuffers(1, &fbo);
   glDeleteTextures(1, &fboTex);
+  // As threads de decodificação usam as condições da SDL até tex_encerrar().
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);
+  IMG_Quit();
   SDL_Quit();
 
   puts("f11_lote1_core: PASS");

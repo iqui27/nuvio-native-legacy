@@ -692,9 +692,11 @@ static float  trailerFade = 0.0f;
 #define CAR_MOLA        8.5f
 #define CAR_MOLA_PAG    9.0f   // cartao -> pagina cheia e a volta
 // A folha: cinza escuro frio, o da Apple TV atras do cartao.
-#define CAR_FOLHA_R     0.105f
-#define CAR_FOLHA_G     0.110f
-#define CAR_FOLHA_B     0.125f
+#define CAR_FOLHA_R     0.122f   // CB-23
+#define CAR_FOLHA_G     0.129f
+#define CAR_FOLHA_B     0.153f
+#define CAR_RELOGIO_D   72.0f    // pilula do relogio: da borda direita do cartao
+#define CAR_RELOGIO_Y   36.0f    // e do topo dele
 static int   carro;                 // 1 = esta abertura e o carrossel
 static int   carN, carIdx[CAR_MAX];  // titulos da fileira (indices do catalogo)
 static int   carPos;                // titulo pedido pelo D-pad
@@ -1078,6 +1080,13 @@ static int nTemporadasReais(void) {
 }
 static int epNaoExibido(const CatEp *ep);
 static int temLembreteTemporada(void);
+// Temporadas da ficha sem os Especiais (temporada 0). So com Especiais, conta a
+// que ha.
+static int temporadasSemEspeciais(void) {
+  int t, n = 0, total = ehSerie() ? extras_n_temporadas() : 0;
+  for (t = 0; t < total; t++) if (extras_temporada_numero(t) != 0) n++;
+  return n ? n : total;
+}
 // Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
 static int nTemps(void) {
   const CatItem *ci = cat_item(idx);
@@ -2591,7 +2600,18 @@ int detail_cobre_ilha(void) {
                                        sinopse_ficha_aberta() || sinopse_comentario_aberto() ||
                                        sinopse_frase_aberta());
 }
-int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
+int detail_relogio_oculto(void) {
+  return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0 && !estiloVitrine());
+}
+// CB-23/CB-24: a pilula do relogio mora no canto do cartao (72 da direita, 36 do
+// topo) e acompanha a janela ate a margem da pagina. Chamar depois de
+// ilha_posicionar.
+void detail_relogio_ancorar(void) {
+  float k = aberto && carro && estiloVitrine() && layout_tv_ativo() ? cartao * suave(t) : 0.0f;
+  if (k <= 0.002f) return;
+  ilha_ancorar(NV_TELA_W - NV_ILHA_MARGEM_D - (CAR_X + CAR_RELOGIO_D - NV_ILHA_MARGEM_D) * k,
+               NV_ILHA_Y + (CAR_Y + CAR_RELOGIO_Y - NV_ILHA_Y) * k, 1);
+}
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.
@@ -3597,6 +3617,9 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   // espera a rota do Lote 5 (fica indisponivel ate la).
   if (heroSpecAtivo()) {
     d[DMAIS_FONTES] = cm != NULL;
+    for (int p = 0; p < 3; p++) d[DMAIS_PLEX + p] = cm != NULL && (servidoresDisponiveis & (1 << p));
+    // CB-22 (qIBtq): Assistir Juntos ja e um circular da linha (16/12).
+    if (estiloVitrine()) d[DMAIS_JUNTOS] = 0;
     { CatItem ob;
       d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
     d[DMAIS_TRAILER] = 0;
@@ -3627,12 +3650,19 @@ static int nBotoesTodos(void) {
          + (temMais() ? 1 : 0) + (temJuntos() ? 1 : 0) + (temTravar() ? 1 : 0);
 }
 
+// O hero das capsulas de servidor vale so fora da TV (Mobile e layout de
+// computador). Na TV o titulo que esta no Plex/Jellyfin/Emby usa o MESMO hero
+// [spec] dos outros: a disponibilidade vai no fim da meta (dethero.h,
+// `servidores`) e as fontes de cada servidor no "..." (DMAIS_PLEX..DMAIS_EMBY).
 static int heroServidor(void) {
-  return servidoresDisponiveis && !detalheRetrato() && !carro;
+  if (!servidoresDisponiveis || detalheRetrato() || carro) return 0;
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 1;
+#endif
+  return layout_desktop_ativo();
 }
 // O HERO [spec] DO FLUXO 02 (dethero.h), por MODO explicito: so a interface de
-// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac),
-// sem o hero do servidor. Aberta pelo cartaz da Home Dinamica (carrossel), a
+// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac). Aberta pelo cartaz da Home Dinamica (carrossel), a
 // pagina vira o hero [spec] assim que o cartao esticou para a tela cheia
 // (carCheia): o cartao da fileira continua o do carrossel.
 static int heroSpecAtivo(void) {
@@ -3642,7 +3672,7 @@ static int heroSpecAtivo(void) {
   // CINEMA B (CB-23): no estilo Vitrine o cartao do carrossel ja e o Hero
   // (a coluna dentro da janela, 120 = DHV_X); o ajuste e lido direto porque paginaEstilo()
   // depende desta funcao.
-  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() &&
+  return !detalheRetrato() && !layout_desktop_ativo() &&
          (!carro || carCheia || ajustes_pagina_estilo() == PAGINA_ESTILO_VITRINE);
 }
 // OS ESTILOS DE PAGINA (Fluxo 02, Lote 5 · P-01 Kfdu2): Orbit (0) e a base —
@@ -4301,6 +4331,11 @@ static void executarMais(int dm, int doMais) {
     // pedido (detail_pediu_fontes_ep), nao o foco que a pagina tiver depois.
     pedFontes = 1;
     pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
+  } else if (detmais_servidor(dm) >= 0) {
+    // As fontes de UM servidor (a capsula Plex/Jellyfin/Emby de antes): a
+    // folha do episodio apresentado, ja na aba dele (detail_fonte_servidor).
+    pedFontes = 1; fonteServidorPedida = detmais_servidor(dm);
+    pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
   } else if (dm == DMAIS_LISTA) {
     // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
     // com o titulo salvo, o "+" o tiraria da watchlist.
@@ -4649,6 +4684,10 @@ static int abrirEstudio(int i) {
     pasta.sources[0].tmdbId = tmdbId;
     snprintf(pasta.sources[0].midia, sizeof pasta.sources[0].midia,
              "%s", ehSerie() ? "TV" : "MOVIE");
+    // CF-20/CS-09: canal e produtora abrem com os mais populares primeiro (sem
+    // ordem pedida, o /discover de TV vinha por data de estreia).
+    if (estiloVitrine())
+      snprintf(pasta.sources[0].ordenar, sizeof pasta.sources[0].ordenar, "popularity.desc");
     pasta.nSources = 1;
     // Cinema B: a grade do estudio/canal (CF-20, CS-09) com o logo no topo.
     vertudo_estilo_cb(estiloVitrine(), extras_estudio_logo(i));
@@ -7618,9 +7657,16 @@ static void heroSpec(float a, float desloc) {
     }
     const char *ini = g;
     if (p && ehTipo) { ini = p + 2; while (*ini == ' ') ini++; }
-    if (ini) snprintf(meta, sizeof meta, "%s", ini); }
+    if (ini) snprintf(meta, sizeof meta, "%s", ini);
+    // CB-01/CF-01: dois generos no hero; a lista inteira fica em Sobre.
+    if (estiloVitrine()) {
+      char *q = strstr(meta, " \xc2\xb7 ");
+      if (q) q = strstr(q + 4, " \xc2\xb7 ");
+      if (q) *q = 0;
+    } }
   if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
   nt = ehSerie() ? extras_n_temporadas() : 0;
+  if (estiloVitrine()) nt = temporadasSemEspeciais();   // CB-01: "2 temporadas"
   if (nt > 0) {
     char q[48];
     snprintf(q, sizeof q, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
@@ -7638,7 +7684,8 @@ static void heroSpec(float a, float desloc) {
     duracaoEspacada(filmeMinTotal(), q, sizeof q);
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
-  { const char *cert = classificacaoDe(ci);
+  // No Cinema B a classificacao mora em Sobre e em Detalhes (CB-06, CS-08).
+  { const char *cert = estiloVitrine() ? "" : classificacaoDe(ci);
     size_t usado = strlen(meta), sep = usado ? strlen(" · ") : 0;
     size_t precisa = strlen(cert) + sep + 1;
     if (cert[0] && precisa <= sizeof meta - usado)
@@ -7647,6 +7694,13 @@ static void heroSpec(float a, float desloc) {
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
   d.imdb = nota;
+  // CB-01/CF-01: a nota do TMDB no selo claro; sem ela, a do IMDb de antes.
+  { static char nTmdb[16];
+    int nt10 = extras_nota(EX_TMDB) / (extras_fonte_percentual(EX_TMDB) ? 10 : 1);
+    nTmdb[0] = 0;
+    if (estiloVitrine() && nt10 > 0) badge_nota_texto(nTmdb, sizeof nTmdb, nt10);
+    d.tmdb = nTmdb; }
+  d.servidores = servidoresDisponiveis;
   // Primario: a regra da TV (Continue/Watch + episodio; reassistida).
   if (heroSpecEpisodio(&t, &e)) {
     int de = 0;
@@ -7727,6 +7781,7 @@ static void heroSpec(float a, float desloc) {
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
   d.vitrine = estiloVitrine();
+  d.filme = !ehSerie();
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
@@ -11785,48 +11840,56 @@ static void fundoEsperaArte(GfxRect r, float alpha) {
 static int fundoCarEspecial(void) {
   const char *arte = arteDe(idx);
   int modo = fundo_modo();
+  // Cinema B: a pagina assentada mostra a arte limpa em qualquer Fundo
+  // (detalheFundo); o cartao dela tambem.
+  if (estiloVitrine() && heroSpecAtivo() && arte && tex_obter_hero(arte) && !arteDetalheEhPoster(idx)) return 0;
   return modo == FUNDO_FROST || (modo == FUNDO_BORRADA && arte && tex_obter_hero(arte) && !arteDetalheEhPoster(idx));
 }
+// CB-23/CB-24: no Cinema B o cartao e uma janela sobre o hero, com os MESMOS
+// veus da pagina (dethero_veus) presos a arte. Nao ha troca de veu ao esticar.
+static int carVeusCb(void) {
+  return carDesenhaFundo() && estiloVitrine() && heroSpecAtivo() && !fundoCarEspecial();
+}
 static void carFundo(void) {
+  int veusCb = carVeusCb();
   float s = suave(t), raio, passo, veuPag, veu, a;
   GfxRect h = carBuraco(&raio), tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  float expandida = 1.0f - cartao, salvaAmb = nv_ambiente_forca;
+  float expandida = 1.0f - cartao, chao = veusCb ? 0.0f : expandida, salvaAmb = nv_ambiente_forca;
   const char *arteAtual = arteDe(idx);
   GLuint texAtual = arteAtual ? tex_obter_hero(arteAtual) : 0;
   float arteAlpha = revela_arte(&revFundo, texAtual != 0, SDL_GetTicks());
-  int k, modo = fundo_modo();
+  int k;
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
-  int especial = !comTrailer && (modo == FUNDO_FROST ||
-      (modo == FUNDO_BORRADA && texAtual && !arteDetalheEhPoster(idx)));
+  int especial = !comTrailer && fundoCarEspecial();
   // A FOLHA FECHA EM UM TERCO DA ABERTURA (e abre so no ultimo terco da
   // volta): e quando ela fica opaca que a home deixa de ser desenhada, e home +
   // folha misturada + cartoes no mesmo quadro passava de 40 ms na C9 (medido,
   // 01/10). O video da Apple faz o mesmo: a home some em dois quadros.
   gfx_cor(tela, 0.0f,
-          CAR_FOLHA_R + (NV_COR_FUNDO_R - CAR_FOLHA_R) * expandida,
-          CAR_FOLHA_G + (NV_COR_FUNDO_G - CAR_FOLHA_G) * expandida,
-          CAR_FOLHA_B + (NV_COR_FUNDO_B - CAR_FOLHA_B) * expandida, carFolha());
+          CAR_FOLHA_R + (NV_COR_FUNDO_R - CAR_FOLHA_R) * chao,
+          CAR_FOLHA_G + (NV_COR_FUNDO_G - CAR_FOLHA_G) * chao,
+          CAR_FOLHA_B + (NV_COR_FUNDO_B - CAR_FOLHA_B) * chao, carFolha());
   passo = h.w + CAR_VAO;
   a = anim_clamp(s * 3.0f, 0.0f, 1.0f);
   // A folha cinza vira a base da pagina enquanto o cartao cresce. Assim o
   // GFX_JANELA encontra os mesmos pixels sob a arte ao chegar ao detalhe;
   // a pagina assentada continua usando uma unica passada de arte.
-  if (expandida > 0.0f) {
+  if (chao > 0.0f) {   // no Cinema B (CB-24) a folha segue lisa ate a janela cobrir a tela
     if (especial) {
       fundo_borrada_veu(DET_VEU_BORRADA);
-      fundo_desenhar_modo(modo, tela, 0.0f, arteAtual, expandida * a);
+      fundo_desenhar_modo(fundo_modo(), tela, 0.0f, arteAtual, expandida * a);
       fundo_borrada_veu(-1.0f);
       if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * expandida * a);
       nv_ambiente_forca = 1.0f;
     } else gfx_ambiente(expandida * a);
   }
   if (!especial && !comTrailer)
-    fundoEsperaArte(tela, expandida * a * (1.0f - arteAlpha));
+    fundoEsperaArte(tela, chao * a * (1.0f - arteAlpha));
   // Hero [spec]: a pagina assentada nao tem o veu do cartao, so os veus da
   // prancha (dethero_veus). O do cartao some enquanto os da pagina entram
   // (detail_desenhar), para o quadro em que o cartao assenta ser o mesmo pixel.
   veuPag = especial ? 1.0f : heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
-  veu = veuPag + (CAR_VEU - veuPag) * cartao;
+  veu = veusCb ? 0.0f : veuPag + (CAR_VEU - veuPag) * cartao;
   gfx_janela_atual[0] = h.x / NV_TELA_W; gfx_janela_atual[1] = h.y / NV_TELA_H;
   gfx_janela_atual[2] = h.w / NV_TELA_W; gfx_janela_atual[3] = h.h / NV_TELA_H;
   for (k = 0; k < carN; k++) {
@@ -11848,9 +11911,14 @@ static void carFundo(void) {
         gfx_tex_aspect_atual = tex ? tex_aspecto(arte) : 0.0f;
         if (tex && trailerFade < 0.995f)
           gfx_rect(r, tex, GFX_JANELA, veu, 0.85f * pg, 1.0f - cartao, raio / r.h, 1, 1, 1, ak * (1.0f - trailerFade));
-        gfx_rect(r, 0, GFX_JANELA,
+        if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak);
+        else gfx_rect(r, 0, GFX_JANELA,
                  veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema) * expandida),
                  0.85f * pg, expandida, raio / r.h, 0, 0, 0, ak * trailerFade);
+        continue;
+      }
+      if (!tex && veusCb) {   // a placa dos vizinhos nas pranchas: $bg-neutral
+        gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), ak * cartao);
         continue;
       }
       if (!tex) {
@@ -11875,7 +11943,8 @@ static void carFundo(void) {
         continue;
       }
       gfx_rect(r, tex, GFX_JANELA, veu, (especial ? pg : 0.85f * pg), expandida,
-               raio / r.h, 1, 1, 1, ak * (especial ? 1.0f - 0.002f * expandida : 1.0f)); }
+               raio / r.h, 1, 1, 1, ak * (especial ? 1.0f - 0.002f * expandida : 1.0f));
+      if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak); }
   }
   nv_ambiente_forca = salvaAmb;
   gfx_tex_aspect_atual = 0.0f;
@@ -12074,7 +12143,7 @@ static void detail_desenhar_(Uint32 agora) {
   } else {
     int veusFixos = detalheFundo(s);
     if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s, veusFixos);
-    else if (heroSpecAtivo() && !fundoCarEspecial()) dethero_veus(s * anim_suave(1.0f - cartao));
+    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(s * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
@@ -12284,6 +12353,8 @@ int detail_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = 0; pe
 // detail_pediu_reproduzir do app.c, com a pagina ja aberta por baixo.
 // Preserve an already-queued Detail user Play over router requests.
 void detail_pedir_reproduzir(void) { if (aberto && !saindo && !pedReproduzir) { pedReproduzir = 1; pedReproduzirExterno = 1; } }
+// "Do inicio" pedido de fora (O3-01): o quadro seguinte consome em app.c.
+void detail_pedir_do_inicio(void) { if (aberto && !saindo) pedDoInicio = 1; }
 int detail_pedido_usuario_pendente(void) { return aberto && !saindo && ((pedReproduzir && !pedReproduzirExterno) || pedDoInicio); }
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 

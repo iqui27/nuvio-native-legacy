@@ -2,8 +2,17 @@
  * e contratos de movimento T0/T0b/T0b-R/T1..T3/T5/T6/T7 via src/f05_mov.h. */
 #define ESPOLIR_IMPLEMENTED 1
 #include "esportes_casar.h"
-#define GS_CARD_W ((GV_MW-48)/3)
-#define GS_CARD_STEP (GS_CARD_W+24)
+/* Paginas de lista de Esportes (agenda, times, ligas, noticias, canais): duas
+ * colunas da linha de agenda do Hub (E-01). gs_page e a primeira linha visivel
+ * e o id do foco conta a partir dela. */
+#define GS_LISTA_COLS 2
+#define GS_LISTA_LIN 6
+#define GS_LISTA_VIS (GS_LISTA_COLS*GS_LISTA_LIN)
+#define GS_LISTA_Y 216.0f
+#define GS_LISTA_H 128.0f
+#define GS_LISTA_VAO 56.0f
+#define GS_MOD_COLS 4
+#define GS_MOD_LIN 3
 
 /* --- Shared NV_* token & material helpers (0 hex literals, 0 blur in Solid) --- */
 static void gs_cor(GfxRect r, float raioPx, unsigned tok, float a) {
@@ -14,58 +23,134 @@ static void gs_anel(GfxRect r, float raioPx, float esp, unsigned tok, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_anel(r, raioPx / r.h, esp, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
 }
+/* Foco de cartao com foto. No Solido a placa de foco e opaca e tapava a foto: fica
+ * so o veu de linha e o anel. */
+static void gs_foco_foto(GfxRect r, float raioPx) {
+  if (ajustes_vidro()) { gv_linha_foco(r, raioPx, 1.0f); return; }
+  gs_cor(r, raioPx, NV_C_GLASS_ROW_FOCUS, 1.0f);
+  gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 1.0f);
+}
 static void gs_sombra(GfxRect r, float raioPx, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_sombra_sob((GfxRect){r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f},
                  1.0f, 0.0f, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
                  GFX_TOK_A(NV_C_FLOW00_SHADOW) * a, r, raioPx, a);
 }
-static void gs_material_modal(GfxRect r, float raioPx, float a) {
-  if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
-  if (ajustes_vidro()) {
-    if (!gfx_vidro_fosco_efetivo()) gs_cor(r, raioPx, NV_C_FLOW00_HERO_SCRIM_90, a);
-    gfx_vidro_material(r, raioPx / r.h, GFX_VIDRO_DENS_MODAL, a);
-    gs_cor(r, raioPx, NV_C_GLASS_MODAL, a);
-  } else {
-    gs_cor(r, raioPx, NV_C_GLASS_SOLID, a);
+/* Pilula das pranchas de Esportes: repouso neutro na superficie pedida (0 = sem
+ * fundo), marcada em $glass-seg-on e foco unico no acento com texto 700. */
+#define GS_PILULA_H 56.0f
+static float gs_pilula_ico = 22.0f;
+static float gs_pilula_w(const char *t, const char *icone, float pad, float gap, int forte) {
+  return ceilf(gd_larg(forte ? GD_BODYL_SEL : GD_BODYL, t)) + pad * 2.0f + ((icone && *icone) ? gs_pilula_ico + gap : 0.0f);
+}
+static void gs_pilula_fx(int id, const char *t, const char *icone, int icone_fim, float x, float y, float w,
+                         float pad, float gap, unsigned fundo, int marcada, int claro) {
+  GfxRect r = {x, y, w, GS_PILULA_H};
+  /* marcada 2: acao principal da pagina sob uma folha; o foco esta na folha e
+   * ela segue no acento (E-03). */
+  int foc = gv_btn_foc(id) || marcada == 2;
+  unsigned tinta = foc ? (claro ? GD_PAPEL_TINTA : gd_tinta_foco()) : NV_C_GLASS_FG;
+  if (foc) {
+    GfxRect f = gv_foco_folha(r);
+    if (claro) gd_papel_foco(f, f.h * 0.5f, 1.0f); else plrui_pilula_foco(f, 1.0f);
+  } else if (marcada) gs_cor(r, r.h * 0.5f, NV_C_GLASS_SEG_ON, 1.0f);
+  else if (fundo) gs_cor(r, r.h * 0.5f, fundo, 1.0f);
+  TxtEstilo e = foc && !claro ? GD_BODYL_SEL : GD_BODYL;
+  float ico = (icone && *icone) ? gs_pilula_ico : 0.0f;
+  float maxw = w - pad * 2.0f - (ico > 0.0f ? ico + gap : 0.0f) + 6.0f;
+  float tw = fminf(gd_larg(e, t), maxw);
+  float ix = x + (w - (tw + (ico > 0.0f ? ico + gap : 0.0f))) * 0.5f;
+  if (ico > 0.0f) {
+    gd_icone(icone, icone_fim ? ix + tw + gap : ix, y + (GS_PILULA_H - ico) * 0.5f, ico, tinta);
+    if (!icone_fim) ix += ico + gap;
   }
-  gs_anel(r, raioPx, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, a);
+  gd_tx(e, t, tinta, ix, y + 15.0f, maxw);
+  ponteiro_alvo(x, y, w, r.h, point_focus, point_activate, id, 0);
+  gv_registra(id, x, y, w, r.h);
 }
-static void gs_material_solido(GfxRect r, float raioPx, float a) {
-  if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
-  gs_sombra(r, raioPx, a);
-  gs_cor(r, raioPx, NV_C_PANEL, a);
-  gs_anel(r, raioPx, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, a);
+static void gs_pilula(int id, const char *t, const char *icone, float x, float y, float w, unsigned fundo, int marcada) {
+  gs_pilula_fx(id, t, icone, 0, x, y, w, 20.0f, 10.0f, fundo, marcada, 0);
 }
-static void gs_tx(TxtEstilo st, const char *s, unsigned tok, float x, float y, float maxw) {
-  if (!s || !*s || maxw < 8.0f) return;
-  TxtLinha l = txt_linha_corta_bruta(st, s, GFX_TOK_BYTES(tok), 255, maxw);
-  txt_desenhar_alpha(l, x, y, GFX_TOK_A(tok));
+/* Marca (canal ou liga) no azulejo de papel, com as cores dela: esportesui_logo
+ * tinge de branco a marca escura e a apagava sobre o papel. A marca clara de um
+ * tom so recebe o azulejo de vidro. */
+static void gs_marca_papel(const char *url, GfxRect az, float raio, float folga, unsigned papel) {
+  int clara = tex_luminancia(url) > 215 && tex_logo_tom_unico(url) == 1;
+  gs_cor(az, raio, clara ? NV_C_GLASS_SEG_ON : papel, 1.0f);
+  GfxRect r = {az.x + folga, az.y + folga, az.w - folga * 2.0f, az.h - folga * 2.0f};
+  GLuint t = tex_obter_larg(url, r.w);
+  float ap = tex_aspecto(url);
+  if (!t || ap <= 0.0f) return;
+  float w = r.w, h = w / ap;
+  if (h > r.h) { h = r.h; w = h * ap; }
+  gfx_rect((GfxRect){r.x + (r.w - w) * 0.5f, r.y + (r.h - h) * 0.5f, w, h}, t, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, 1);
 }
-static float gs_pill_btn_w(const char *txt, const char *icon) {
-  TxtLinha l = txt_linha_bruta(TXT_ILHA_CORPO, txt ? txt : "", 255, 255, 255, 255);
-  return ceilf((float)l.w) + ((icon && *icon) ? 74.0f : 48.0f);
+/* Disco de audio da previa ($glass-island). */
+static void gs_disco(GfxRect r, const char *icone, float lado) {
+  gs_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, 1.0f);
+  gd_icone(icone, r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, NV_C_GLASS_FG);
 }
-static float gs_sheet_btn_w(const char *txt, const char *icon) {
-  TxtLinha l = txt_linha_bruta(TXT_ILHA_CORPO, txt ? txt : "", 255, 255, 255, 255);
-  return ceilf((float)l.w) + ((icon && *icon) ? 66.0f : 36.0f);
+/* Direita: encosta o texto na borda x. */
+static float gs_tx_dir(TxtEstilo e, const char *s, unsigned cor, float x, float y, float maxw) {
+  float w = fminf(gd_larg(e, s), maxw);
+  gd_tx(e, s, cor, x - w, y, maxw + 1.0f);
+  return w;
 }
-/* Clock + divider + avatar pair pinned inside T5/T6 islands (always alpha 1). */
-static void gs_relogio_ilha(float dir, float yc, float a) {
-  char hh[16];
-  hora_tela_t(hh, sizeof hh, time(NULL));
-  float og = gfx_opacidade_grupo;
-  gfx_opacidade_grupo = a;
-  float av = 36.0f, pad = 22.0f, gap = 14.0f, hw = 64.0f;
-  float ax = dir - pad - av;
-  float fx = ax - gap - 1.0f;
-  float hx = fx - gap - hw;
-  TxtLinha hl = txt_linha_bruta(TXT_ILHA_NOME, hh, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar(hl, hx + fmaxf(0.0f, hw - (float)hl.w) * 0.5f, yc - (float)hl.h * 0.5f);
-  gs_cor((GfxRect){fx, yc - 10.0f, 1.0f, 20.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-  menu_avatar_d21(ax, yc - av * 0.5f, av, a);
-  gfx_opacidade_grupo = og;
+/* «Sex., 8 nov.» na ordem de cada idioma. */
+static const char *gs_data(time_t t) {
+  static const char *const DIAS[7] = {"Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"};
+  static char b[4][64];
+  static int bi;
+  struct tm tm;
+  bi = (bi + 1) & 3;
+  b[bi][0] = 0;
+  if (!localtime_r(&t, &tm)) return b[bi];
+  int id = ajustes_idioma();
+  const char *dia = i18n(DIAS[tm.tm_wday % 7]), *mes = idioma_mes_curto(id, tm.tm_mon);
+  if (idioma_data_asiatica(id)) snprintf(b[bi], sizeof b[bi], "%s%d日 %s", mes, tm.tm_mday, dia);
+  else if (id == IDIOMA_EN) snprintf(b[bi], sizeof b[bi], "%s, %s %d", dia, mes, tm.tm_mday);
+  else if (id == IDIOMA_PT) snprintf(b[bi], sizeof b[bi], "%s., %d %s.", dia, tm.tm_mday, mes);
+  else snprintf(b[bi], sizeof b[bi], "%s, %d %s", dia, tm.tm_mday, mes);
+  return b[bi];
 }
+static int gs_dias_ate(time_t t) {
+  struct tm a, b;
+  time_t agora = time(NULL);
+  if (!localtime_r(&t, &a) || !localtime_r(&agora, &b)) return 999;
+  a.tm_hour = b.tm_hour = 12; a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0; a.tm_isdst = b.tm_isdst = -1;
+  return (int)lround(difftime(mktime(&a), mktime(&b)) / 86400.0);
+}
+/* «Hoje», «Amanhã», «Domingo» (na semana) ou a data curta. */
+static const char *gs_dia(time_t t) {
+  static const char *const DIAS[7] = {"Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"};
+  int d = gs_dias_ate(t);
+  struct tm tm;
+  if (d == 0) return i18n("Hoje");
+  if (d == 1) return i18n("Amanhã");
+  if (d > 1 && d < 7 && localtime_r(&t, &tm)) return i18n(DIAS[tm.tm_wday % 7]);
+  return gs_data(t);
+}
+/* «1 jogo» / «3 jogos». */
+static const char *gs_n_jogos(int n) {
+  static char b[4][48];
+  static int bi;
+  bi = (bi + 1) & 3;
+  if (n == 1) return i18n("1 jogo");
+  snprintf(b[bi], sizeof b[bi], i18n("%d jogos"), n);
+  return b[bi];
+}
+static const char *gs_hora(time_t t) {
+  static char b[4][16];
+  static int bi;
+  struct tm tm;
+  bi = (bi + 1) & 3;
+  b[bi][0] = 0;
+  if (localtime_r(&t, &tm)) hora_tela(b[bi], sizeof b[bi], &tm);
+  return b[bi];
+}
+static void gd_linha(int id, const char *icone, const char *rot, const char *apoio, const char *estado, float x, float y, float w);
+static void gd_grupo(const char *t, float x, float y);
+static void gd_relogio_cresce(float dir, float k, int fio_depois);
 
 static int gs_choosing;
 static float gs_scroll, gs_scroll_v, gs_grid_row, gs_grid_v;
@@ -118,7 +203,7 @@ static int gs_so_meus_times;
 
 /* Suppress background header clock/avatar while E-02 or E-03 island is open (F05-P0-02). */
 static int gs_ilha_aberta(void) {
-  return gs_picker_open || gs_picker_ilha.ativa || !strcmp(screen, "esportes-ajustes");
+  return ((gs_picker_open || gs_picker_ilha.ativa) && gv_sports()) || !strcmp(screen, "esportes-ajustes");
 }
 
 static int gs_watch_sheet_mode;
@@ -155,20 +240,28 @@ typedef struct {
 } GST7;
 static GST7 gs_t7;
 
-static void gs_cards_clear(void);
 static void gs_hub_draw_backdrop_only(void);
 static void gs_hub_agenda_sync(void);
+static int gs_hub_agenda_ini(void);
+static void gs_hub_hero_select(int idx);
 static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha, int spoiler, int interactive);
 static void gs_picker_abrir(int opener_focus, int sport, int start_col);
 static void gs_picker_fechar(void);
 static void gs_watch_abrir(const EspEvento *ev, GfxRect previewRect);
 static int gs_watch_id_match(const char *a, const char *b);
+static int gs_canal_info(const char *id, char *logo, size_t nl);
+static const char *gs_canal_quali = "";   /* selo do canal lido por ultimo em gs_canal_info */
+static const char *gs_evento_canal(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn);
+static int gs_canal_pref(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn);
+static int gs_watch_escolher(int idx, int fechar);
 static void gs_watch_sync_active(void);
 static int gs_live(int nth, const char **id, const char **name, const char **group);
 static int gs_sport_id(const char *id);
 
 /* Shared video/artwork preview renderer: reuses single live session by moving
  * only the rectangle when channel matches; otherwise draws venue art cleanly. */
+static float gs_preview_c06; /* 1 = discos nas posicoes do C-06 */
+static int gs_preview_veu;   /* veu de leitura dos controles (136 px) */
 static void gs_preview_desenhar(GfxRect film, const EspEvento *e, int sport, float alpha,
                                 float radPx, int show_mute, int show_expand, int show_channel_tag) {
   if (film.w <= 0.0f || film.h <= 0.0f || alpha <= 0.005f) return;
@@ -184,7 +277,7 @@ static void gs_preview_desenhar(GfxRect film, const EspEvento *e, int sport, flo
     const char *playingId = player_id_canal();
     if (playingId && playingId[0] && e) {
       if ((gs_watch_active_id[0] && gs_watch_id_match(gs_watch_active_id, playingId)) ||
-          (espcasar_resolver_canal_preferido(e, cid, sizeof cid, NULL, 0, NULL, 0) &&
+          (gs_canal_pref(e, cid, sizeof cid, NULL, 0) &&
            gs_watch_id_match(cid, playingId))) {
         vivo = 1;
       }
@@ -202,30 +295,29 @@ static void gs_preview_desenhar(GfxRect film, const EspEvento *e, int sport, flo
     if(gs_preview_fixture)gfx_arte_cover(film,gs_preview_fixture,gs_preview_fixture_asp,radPx,0,1);
     else
 #endif
-    esportesui_fundo(film, sport >= 0 ? sport : 0, 1);
-    gs_cor((GfxRect){film.x, film.y + film.h * 0.55f, film.w, film.h * 0.45f},
-           0.0f, NV_C_FLOW00_TITLE_SCRIM, 0.72f);
+    esportesui_fundo_limpo(film, sport >= 0 ? sport : 0, radPx);
     gfx_recorte_voltar(fa);
   }
-  gs_anel(film, radPx, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.85f);
-
-  if (show_mute) {
-    GfxRect mr = {film.x + film.w - 52.0f, film.y + 18.0f, 34.0f, 34.0f};
-    gs_cor(mr, 17.0f, NV_C_FLOW00_MEDIA_LABEL_SCRIM, 1.0f);
-    gfx_icone((GfxRect){mr.x + 8.0f, mr.y + 8.0f, 18.0f, 18.0f}, "aj_volume-x", GFX_TOK_RGBA(NV_C_GLASS_FG));
+  if (gs_preview_veu && film.h > 0.0f) {
+    const float pos[3] = {0.0f, fmaxf(0.0f, 1.0f - 136.0f / film.h), 1.0f};
+    const unsigned cor[3] = {GD_COM_ALFA(NV_C_HOME21_C_080B12, 0), GD_COM_ALFA(NV_C_HOME21_C_080B12, 0),
+                             GD_COM_ALFA(NV_C_HOME21_C_080B12, 184)};
+    gfx_degrade(film, radPx, 0, 3, pos, cor);
   }
-  if (show_expand) {
-    GfxRect er = {film.x + film.w - 52.0f, film.y + film.h - 52.0f, 34.0f, 34.0f};
-    gs_cor(er, 17.0f, NV_C_FLOW00_MEDIA_LABEL_SCRIM, 1.0f);
-    gfx_icone((GfxRect){er.x + 8.0f, er.y + 8.0f, 18.0f, 18.0f}, "aj_maximize-2", GFX_TOK_RGBA(NV_C_GLASS_FG));
-  }
+  /* show_mute: 1 = disco de 48 a 24 px da borda (E-01, E-05), 2 = 44 com
+   * respiro de 14 (Match Center). */
+  if (show_mute == 1)
+    gs_disco((GfxRect){film.x + film.w - 72.0f, film.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 22.0f);
+  else if (show_mute)
+    gs_disco((GfxRect){film.x + film.w - 88.0f + 24.0f * gs_preview_c06, film.y + 14.0f + 6.0f * gs_preview_c06, 44.0f, 44.0f}, "aj_volume-x", 20.0f);
+  if (show_expand)
+    gs_disco((GfxRect){film.x + film.w - 91.0f - 145.0f * gs_preview_c06, film.y + film.h - 72.0f, 48.0f, 48.0f}, "aj_maximize-2", 22.0f);
   (void)show_channel_tag;
   gfx_opacidade_grupo = og;
 }
 
 static void gs_reset(void) {
   gs_choosing = 0;
-  gs_cards_clear();
   if (gs_started) esportesui_fechar();
   gs_started = gs_depth = gs_page = gs_n = gs_count = 0;
   gs_sport = gs_league = -1;
@@ -262,10 +354,9 @@ static void gs_reset(void) {
   memset(&gs_t7, 0, sizeof gs_t7);
 }
 
-static const char *gs_sections[] = {"Ao vivo / Jogos de hoje", "Meus times", "Próximos jogos", "Resultados", "Por liga", "Notícias"};
+static const char *gs_sections[] = {"Ao vivo / Jogos de hoje", "Meus times", "Próximos jogos", "Resultados", "Por modalidade", "Notícias"};
 static const char *gs_icons[] = {"aj_activity", "aj_star", "aj_calendar", "aj_trophy", "aj_rows-3", "aj_scroll-text"};
 static const char *gs_pages[] = {"esportes-hoje", "esportes-favoritos", "esportes-proximos", "esportes-resultados", "esportes-modalidades", "esportes-noticias"};
-static int gs_team_arrow(SDL_Keycode k);
 
 static void gs_follow_toggle(const EspEvento *e) {
   if (!esportes_seguir_jogo(e, !esportes_segue_jogo(e))) glem_aviso_curto(i18n("Não foi possível salvar"));
@@ -383,10 +474,12 @@ static void gs_back_pop(void) {
             break;
           }
         }
-        if (found >= 0) focus = 3000 + found;
+        if (found >= gs_hub_agenda_ini()) focus = 3000 + found;
+        else if (found == 0) { focus = 2060; gs_hub_hero_select(0); } /* virou o destaque: o foco acompanha o evento */
         else if (gs_agenda_n > 0) {
           int idx = s.focus >= 3000 ? s.focus - 3000 : 0;
           if (idx >= gs_agenda_n) idx = gs_agenda_n - 1;
+          if (idx < gs_hub_agenda_ini()) idx = gs_hub_agenda_ini();
           focus = 3000 + idx;
         } else focus = 2010;
       } else if (gs_agenda_n == 0 && (focus == 2060 || focus == 2061 || (focus >= 3000 && focus < 3004))) {
@@ -412,7 +505,7 @@ static void gs_back_pop(void) {
       if (gs_sport >= 0 && gs_comp_league.id[0] && !esportes_liga_habilitada(gs_sport, gs_comp_league.id)) {
         focus = 3100;
       }
-    } else if (s.event_id[0] && s.focus >= 2200 && s.focus < 2206) {
+    } else if (s.event_id[0] && s.focus >= 2200 && s.focus < 2200 + GS_LISTA_VIS) {
       int found = -1;
       for (int i = 0; i < gs_n; i++) {
         if (!strcmp(gs_games[i].id, s.event_id) && !strcmp(gs_games[i].modalidade, s.event_mod) &&
@@ -422,13 +515,13 @@ static void gs_back_pop(void) {
         }
       }
       if (found >= 0) {
-        gs_page = found / 3;
-        focus = 2200 + found - gs_page * 3;
+        gs_page = found / GS_LISTA_COLS;
+        focus = 2200 + found - gs_page * GS_LISTA_COLS;
       } else if (gs_n > 0) {
-        int clamped = s.offset * 3 + (s.focus - 2200);
+        int clamped = s.offset * GS_LISTA_COLS + (s.focus - 2200);
         if (clamped >= gs_n) clamped = gs_n - 1;
-        gs_page = clamped / 3;
-        focus = 2200 + clamped - gs_page * 3;
+        gs_page = clamped / GS_LISTA_COLS;
+        focus = 2200 + clamped - gs_page * GS_LISTA_COLS;
       } else {
         focus = 2020;
       }
@@ -517,7 +610,7 @@ static void gs_add(const EspEvento *e) {
 static void gs_collect(void) {
   char selected[100] = "", sport[32] = "", league[80] = "";
   if (strcmp(gs_collection_page, screen)) gs_n = 0;
-  int old = focus >= 2200 && focus < 2206 ? gs_page * 3 + focus - 2200 : -1;
+  int old = focus >= 2200 && focus < 2200 + GS_LISTA_VIS ? gs_page * GS_LISTA_COLS + focus - 2200 : -1;
   if (old >= 0 && old < gs_n) {
     snprintf(selected, sizeof selected, "%s", gs_games[old].id);
     snprintf(sport, sizeof sport, "%s", gs_games[old].modalidade);
@@ -568,8 +661,8 @@ static void gs_collect(void) {
   if (selected[0]) {
     for (int i = 0; i < gs_n; i++) {
       if (!strcmp(selected, gs_games[i].id) && !strcmp(sport, gs_games[i].modalidade) && !strcmp(league, gs_games[i].ligaId)) {
-        if (i < gs_page * 3 || i >= gs_page * 3 + 6) gs_page = i / 3;
-        focus = 2200 + i - gs_page * 3;
+        if (i < gs_page * GS_LISTA_COLS || i >= gs_page * GS_LISTA_COLS + GS_LISTA_VIS) gs_page = i / GS_LISTA_COLS;
+        focus = 2200 + i - gs_page * GS_LISTA_COLS;
         break;
       }
     }
@@ -591,7 +684,7 @@ static void gs_prepare(void) {
       strcmp(gs_collection_league, curLig) || gs_collection_minute != time(NULL) / 60) gs_collect();
 }
 
-static int gs_team_recent_form(const char *teamNome, char out[5]) {
+static int gs_team_forma_calc(const char *teamNome, char out[5]) {
   if (!teamNome || !teamNome[0]) return 0;
   char norm[128] = "";
   busca_normalizar(teamNome, norm, sizeof norm);
@@ -649,20 +742,35 @@ static int gs_team_recent_form(const char *teamNome, char out[5]) {
   return n;
 }
 
+/* A forma varre e normaliza todos os jogos: guarda por time ate a lista mudar. */
+static int gs_team_recent_form(const char *teamNome, char out[5]) {
+  static struct { char nome[128], f[5]; int n, total; unsigned rev; } mem[8];
+  static int prox;
+  if (!teamNome || !teamNome[0]) return 0;
+  unsigned rev = esportes_revisao();
+  for (int i = 0; i < 8; i++)
+    if (mem[i].nome[0] && mem[i].rev == rev && mem[i].total == gs_n && !strcmp(mem[i].nome, teamNome)) {
+      memcpy(out, mem[i].f, sizeof mem[i].f);
+      return mem[i].n;
+    }
+  int k = prox;
+  prox = (prox + 1) % 8;
+  snprintf(mem[k].nome, sizeof mem[k].nome, "%s", teamNome);
+  mem[k].rev = rev;
+  mem[k].total = gs_n;
+  mem[k].n = gs_team_forma_calc(teamNome, mem[k].f);
+  memcpy(out, mem[k].f, sizeof mem[k].f);
+  return mem[k].n;
+}
+
 static void gs_draw_form_badges(const char *res, int n, float x, float y, float sz, float gap, float rad) {
   for (int i = 0; i < n; i++) {
     GfxRect br = {x + (float)i * (sz + gap), y, sz, sz};
     char ch[2] = {res[i], 0};
-    unsigned fillTok = res[i] == 'V' ? NV_C_STATUS_GREEN
-                     : res[i] == 'D' ? NV_C_STATUS_RED : NV_C_GLASS_SEG_ON;
-    unsigned txtTok = res[i] == 'V' ? NV_C_STATUS_GREEN
-                    : res[i] == 'D' ? NV_C_STATUS_RED : NV_C_GLASS_FG_88;
-    float fillA = (res[i] == 'E') ? 0.85f : 0.22f;
-    float brdA = (res[i] == 'E') ? 0.75f : 0.55f;
-    gs_cor(br, rad, fillTok, fillA);
-    gs_anel(br, rad, 1.0f, res[i] == 'E' ? NV_C_STROKE_SOFT : fillTok, brdA);
-    TxtLinha l = txt_linha_bruta(TXT_G16B, ch, GFX_TOK_BYTES(txtTok), 255);
-    txt_desenhar(l, br.x + (br.w - (float)l.w) * 0.5f, br.y + (br.h - (float)l.h) * 0.5f);
+    unsigned cor = res[i] == 'V' ? NV_C_GREEN : res[i] == 'D' ? NV_C_STATUS_RED : NV_C_GLASS_ROW_FOCUS;
+    gs_cor(br, rad, cor, res[i] == 'E' ? 1.0f : 0.2f);
+    const char *t = i18n(ch);
+    gd_tx(GD_MIN, t, res[i] == 'E' ? NV_C_TEXT_MUTED : cor, br.x + (br.w - gd_larg(GD_MIN, t)) * 0.5f, br.y + (br.h - 17.0f) * 0.5f, br.w);
   }
 }
 
@@ -788,10 +896,32 @@ static void gs_watch_abrir(const EspEvento *ev, GfxRect previewRect) {
  * Product decision: NEVER moves the E-05 preview (1152,324,720,405) and never
  * dims the preview. Clock & avatar travel inside the Island at alpha 1. */
 static int gs_picker_sports(int out[16]) {
+  /* Mesma ordem do hub: Futebol, Basquete, Automobilismo, Tenis e as demais. */
+  static const char *const ORDEM[] = {"soccer", "basketball", "racing", "tennis"};
   int n = 0;
-  for (int m = 0; m < esportes_modalidades_n() && n < 16; m++)
-    if (esportes_habilitado(m)) out[n++] = m;
+  for (int i = 0; i < 4 + esportes_modalidades_n() && n < 16; i++) {
+    int m = i < 4 ? gs_sport_id(ORDEM[i]) : i - 4, dup = 0;
+    if (m < 0 || !esportes_habilitado(m)) continue;
+    for (int j = 0; j < n; j++) if (out[j] == m) dup = 1;
+    if (!dup) out[n++] = m;
+  }
   return n;
+}
+/* Quatro modalidades e quatro competicoes por vez; a lista corre atras do foco. */
+#define GS_PICKER_JANELA 4
+static float gs_picker_sp_y, gs_picker_lg_y;
+static unsigned gs_picker_gen_y;
+static int gs_picker_sp_off(int nSp) {
+  int at = focus >= 3200 && focus < 3216 ? focus - 3200 : -1;
+  static int off;
+  if (at < 0) {
+    int ids[16], n = gs_picker_sports(ids);
+    for (int i = 0; i < n; i++) if (ids[i] == gs_picker_sport) at = i;
+  }
+  if (at >= 0 && at < off) off = at;
+  if (at >= off + GS_PICKER_JANELA) off = at - GS_PICKER_JANELA + 1;
+  if (off > nSp - GS_PICKER_JANELA) off = nSp > GS_PICKER_JANELA ? nSp - GS_PICKER_JANELA : 0;
+  return off < 0 ? 0 : off;
 }
 static int gs_picker_leagues(int sport, int out[64]) {
   int n = 0;
@@ -842,7 +972,7 @@ static void gs_picker_abrir(int opener_focus, int sport, int start_col) {
     for (int i = 0; i < nLg; i++) {
       if (esportes_catalogo_eventos_n(lgIdx[i]) > 0) { bestLg = i; break; }
     }
-    if (bestLg >= 6) gs_picker_league = bestLg - 5;
+    if (bestLg >= GS_PICKER_JANELA) gs_picker_league = bestLg - GS_PICKER_JANELA + 1;
     focus = start_col ? (3240 + (bestLg - gs_picker_league)) : 3200;
     if (!start_col) {
       for (int i = 0; i < nSp; i++) if (spIds[i] == gs_picker_sport) { focus = 3200 + i; break; }
@@ -885,198 +1015,202 @@ static void gs_picker_draw(void) {
                        ? (float)f05_ilha_conteudo_alfa_atual(&gs_picker_ilha)
                        : (float)f05_ilha_t6_fechar_conteudo_alfa(gs_picker_ilha.origem_conteudo, gs_picker_ilha.t_ms));
 
-  /* Scrim: on Competition page, NEVER cover or darken the fixed preview (1152,324,720,405)! */
+  /* Na pagina da liga o veu contorna a previa (1152,324,720,405), que segue
+   * limpa; no hub cobre a tela inteira. */
   if (!strcmp(screen, "esportes-liga")) {
     GfxRect pv = {1152.0f, 324.0f, 720.0f, 405.0f};
-    gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, pv.y}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
-    gs_cor((GfxRect){0.0f, pv.y + pv.h, NV_TELA_W, NV_TELA_H - (pv.y + pv.h)}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
-    gs_cor((GfxRect){0.0f, pv.y, pv.x, pv.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
-    gs_cor((GfxRect){pv.x + pv.w, pv.y, NV_TELA_W - (pv.x + pv.w), pv.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
+    unsigned veu = NV_C_FLOW00_HERO_SCRIM_90;
+    gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, pv.y}, 0.0f, veu, veuA);
+    gs_cor((GfxRect){0.0f, pv.y + pv.h, NV_TELA_W, NV_TELA_H - (pv.y + pv.h)}, 0.0f, veu, veuA);
+    gs_cor((GfxRect){0.0f, pv.y, pv.x, pv.h}, 0.0f, veu, veuA);
+    gs_cor((GfxRect){pv.x + pv.w, pv.y, NV_TELA_W - (pv.x + pv.w), pv.h}, 0.0f, veu, veuA);
   } else {
     gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
   }
 
   GfxRect pr = gs_picker_rect_atual();
-  float radPx = (float)NV_R_ISLAND;
-  gs_sombra(pr, radPx, formaA);
-  gs_material_modal(pr, radPx, formaA);
+  float k = (float)f05_ilha_caixa_frac(&gs_picker_ilha);
+  float radPx = (float)f05_mix(29.0, NV_R_ISLAND, k);
+  gd_sombra(pr, radPx, formaA);
+  gd_painel(pr, radPx, 1, formaA);
 
-  /* Single clock + avatar pair travels inside Island at alpha 1 (never fades or duplicates). */
-  gs_relogio_ilha(pr.x + pr.w, pr.y + 32.0f, 1.0f);
+  /* A hora e o avatar viajam com a ilha, sem apagar nem duplicar. */
+  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, pr.y - 31.0f);
+  gd_relogio_cresce(pr.x + pr.w, k, 2);
+  gfx_sem_transformar();
 
+  /* O titulo e da linha da hora: entra assim que a capsula tem largura para os
+   * dois (T6, 44 ms); o conteudo segue a janela de 120 a 280 ms. */
+  float titA = formaA * (float)f05_sat(((double)pr.w - 420.0) / 200.0);
+  if (titA > 0.01f) {
+    float og = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = og * titA;
+    gd_tx(GD_TITLE, i18n("Esportes e ligas"), NV_C_TEXT_PRIMARY, pr.x + 32.0f, pr.y + 15.0f, fminf(520.0f, pr.w - 190.0f));
+    gfx_opacidade_grupo = og;
+  }
   if (contA > 0.01f && pr.w > 220.0f && pr.h > 140.0f) {
     float og = gfx_opacidade_grupo;
     gfx_opacidade_grupo = og * contA;
     GfxRecorteAnt clip = gfx_recorte_dentro(pr.x, pr.y, pr.w, pr.h);
-
-    float px = pr.x + 28.0f;
-    gs_tx(TXT_G28B, i18n("Esportes e ligas"), NV_C_GLASS_FG, px, pr.y + 18.0f, 520.0f);
-    gs_cor((GfxRect){pr.x, pr.y + 66.0f, pr.w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+    float ox = pr.x - 48.0f, oy = pr.y - 28.0f, px = ox + 80.0f;
+    int red = gv_reduzir_movimento();
 
     int spIds[16], nSp = gs_picker_sports(spIds);
-    int spShow = nSp > 6 ? 6 : nSp;
     int foundSp = 0;
     for (int i = 0; i < nSp; i++) if (spIds[i] == gs_picker_sport) { foundSp = 1; break; }
     if (!foundSp && nSp > 0) {
       gs_picker_sport = spIds[0];
       gs_picker_req_sport = gs_picker_sport;
     }
-
-    /* Left column: Esportes cards (244 px wide, clean 19 px label with zero truncation) */
-    gs_tx(TXT_ILHA_SUB, i18n("Esportes"), NV_C_GLASS_FG_66, px, pr.y + 84.0f, 240.0f);
-    for (int i = 0; i < spShow; i++) {
-      int m = spIds[i];
-      const EspModalidade *mod = esportes_modalidade(m);
-      int id = 3200 + i;
-      int foc = interactive && gv_btn_foc(id);
-      int sel = (gs_picker_sport == m);
-      GfxRect sr = {px, pr.y + 118.0f + (float)i * 116.0f, 244.0f, 104.0f};
-      gs_cor(sr, (float)NV_R_CARD, NV_C_SOLID_INFO, 1.0f);
-      {
-        GfxRecorteAnt ca = gfx_recorte_dentro(sr.x, sr.y, sr.w, sr.h);
-        esportesui_fundo(sr, m, foc || sel);
-        gs_cor((GfxRect){sr.x, sr.y + 42.0f, sr.w, sr.h - 42.0f}, 0.0f, NV_C_FLOW00_TITLE_SCRIM, 0.9f);
-        gfx_recorte_voltar(ca);
-      }
-      if (foc) gv_linha_foco(sr, (float)NV_R_CARD, 1.0f);
-      else gs_anel(sr, (float)NV_R_CARD, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.8f);
-      char icon[48];
-      snprintf(icon, sizeof icon, "esp_%s", mod->id);
-      gfx_icone((GfxRect){sr.x + 14.0f, sr.y + sr.h - 32.0f, 20.0f, 20.0f}, icon, GFX_TOK_RGBA(NV_C_GLASS_FG));
-      gs_tx(TXT_ILHA_SEG, i18n(mod->nome), NV_C_GLASS_FG, sr.x + 40.0f, sr.y + sr.h - 34.0f,
-            sr.w - (sel ? 78.0f : 50.0f));
-      if (sel) {
-        float ar, ag, ab;
-        ajustes_acento(&ar, &ag, &ab);
-        GfxRect ck = {sr.x + sr.w - 32.0f, sr.y + sr.h - 32.0f, 22.0f, 22.0f};
-        gfx_cor(ck, 0.5f, ar, ag, ab, 1.0f);
-        gfx_icone((GfxRect){ck.x + 4.0f, ck.y + 4.0f, 14.0f, 14.0f}, "aj_check", GFX_TOK_RGBA(NV_C_ACCENT_INK));
-      }
-      if (interactive) {
-        ponteiro_alvo(sr.x, sr.y, sr.w, sr.h, point_focus, point_activate, id, 0);
-        gv_registra(id, sr.x, sr.y, sr.w, sr.h);
-      }
-    }
-
-    /* Right column: Sport banner + search + competition list */
-    float lx = px + 266.0f;
-    float lw = pr.w - (lx - pr.x) - 28.0f;
     int lgIdx[64], nLg = 0;
     /* Generation guard: only display leagues for the currently selected sport. */
-    if (gs_picker_req_sport == gs_picker_sport) {
-      nLg = gs_picker_leagues(gs_picker_sport, lgIdx);
+    if (gs_picker_req_sport == gs_picker_sport) nLg = gs_picker_leagues(gs_picker_sport, lgIdx);
+    int off = gs_picker_league;
+    if (off < 0 || nLg <= GS_PICKER_JANELA) off = 0;
+    if (off > 0 && off > nLg - GS_PICKER_JANELA) off = nLg - GS_PICKER_JANELA;
+    gs_picker_league = off;
+    int spOff = gs_picker_sp_off(nSp);
+    if (gs_picker_gen_y != gs_picker_gen || red) gs_picker_lg_y = (float)off * 118.0f;
+    else gs_picker_lg_y = (float)f05_mola1_passo(gs_picker_lg_y, off * 118.0, gv_dt, 14.0);
+    if (red || gs_picker_ilha.ativa) gs_picker_sp_y = (float)spOff * 163.0f;
+    else gs_picker_sp_y = (float)f05_mola1_passo(gs_picker_sp_y, spOff * 163.0, gv_dt, 14.0);
+    gs_picker_gen_y = gs_picker_gen;
+
+    /* Modalidades: cartoes 242x148 com a arte do estadio. */
+    gd_tx(GD_PAPEL(22, 600), i18n("Esportes"), NV_C_TEXT_SECONDARY, px, oy + 120.0f, 240.0f);
+    {
+      GfxRecorteAnt cs = gfx_recorte_dentro(px - 6.0f, oy + 156.0f, 254.0f, 650.0f);
+      for (int i = 0; i < nSp; i++) {
+        GfxRect sr = {px, oy + 162.0f + (float)i * 163.0f - gs_picker_sp_y, 242.0f, 148.0f};
+        if (sr.y + sr.h < oy + 156.0f || sr.y > oy + 846.0f) continue;
+        int m = spIds[i], id = 3200 + i, sel = gs_picker_sport == m;
+        const EspModalidade *mod = esportes_modalidade(m);
+        gs_cor(sr, 18.0f, NV_C_SOLID_INFO, 1.0f);
+        esportesui_fundo_limpo(sr, m, 18.0f);
+        {
+          static const float pos[3] = {0.0f, 0.45f, 1.0f};
+          const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 26), GD_COM_ALFA(NV_C_EO_BG, 217)};
+          gfx_degrade(sr, 18.0f, 0, 3, pos, cor);
+        }
+        if (interactive && gv_btn_foc(id)) gs_foco_foto(sr, 18.0f);
+        char icon[48];
+        snprintf(icon, sizeof icon, "esp_%s", mod->id);
+        gd_icone(icon, sr.x + 16.0f, sr.y + 107.0f, 24.0f, NV_C_TEXT_PRIMARY);
+        gd_tx(GD_BODYL, i18n(mod->nome), NV_C_TEXT_PRIMARY, sr.x + 50.0f, sr.y + 105.0f, sel ? 146.0f : 180.0f);
+        if (sel) {
+          float ar, ag, ab;
+          ajustes_acento(&ar, &ag, &ab);
+          GfxRect ck = {sr.x + 200.0f, sr.y + 106.0f, 26.0f, 26.0f};
+          gfx_cor(ck, 0.5f, ar, ag, ab, 1.0f);
+          gd_icone("aj_check", ck.x + 4.5f, ck.y + 4.5f, 17.0f, gd_tinta_foco());
+        }
+        if (interactive && i >= spOff && i < spOff + GS_PICKER_JANELA) {
+          float vy = oy + 162.0f + (float)(i - spOff) * 163.0f;
+          ponteiro_alvo(sr.x, vy, sr.w, sr.h, point_focus, point_activate, id, 0);
+          gv_registra(id, sr.x, vy, sr.w, sr.h);
+        }
+      }
+      gfx_recorte_voltar(cs);
     }
 
+    /* Coluna da direita: faixa da modalidade, busca e competicoes. */
+    float lx = ox + 354.0f, lw = 602.0f;
     const EspModalidade *selMod = esportes_modalidade(gs_picker_sport);
-    GfxRect ban = {lx, pr.y + 84.0f, lw, 134.0f};
-    gs_cor(ban, (float)NV_R_CARD, NV_C_SOLID_INFO, 1.0f);
+    GfxRect ban = {lx, oy + 120.0f, lw, 164.0f};
+    gs_cor(ban, 18.0f, NV_C_SOLID_INFO, 1.0f);
+    esportesui_fundo_limpo(ban, gs_picker_sport, 18.0f);
     {
-      GfxRecorteAnt ba = gfx_recorte_dentro(ban.x, ban.y, ban.w, ban.h);
-      esportesui_fundo(ban, gs_picker_sport, 1);
-      gs_cor((GfxRect){ban.x, ban.y, ban.w, ban.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, 0.78f);
-      gfx_recorte_voltar(ba);
+      static const float pos[2] = {0.0f, 1.0f};
+      const unsigned cor[2] = {GD_COM_ALFA(NV_C_HOME21_C_080B12, 178), GD_COM_ALFA(NV_C_HOME21_C_080B12, 51)};
+      gfx_degrade(ban, 18.0f, 1, 2, pos, cor);
     }
-    gs_tx(TXT_ILHA_TITULO, selMod ? i18n(selMod->nome) : i18n("Ligas"), NV_C_GLASS_FG, ban.x + 22.0f, ban.y + 28.0f, lw - 44.0f);
+    gd_tx(TXT_VOD_40B, selMod ? i18n(selMod->nome) : i18n("Ligas"), NV_C_TEXT_PRIMARY, lx + 28.0f, oy + 184.0f, lw - 56.0f);
     {
       int totEv = 0;
       for (int i = 0; i < nLg; i++) totEv += esportes_catalogo_eventos_n(lgIdx[i]);
       char cntLbl[96];
-      snprintf(cntLbl, sizeof cntLbl, "%d %s · %d %s",
-               nLg, i18n(nLg == 1 ? "competição" : "competições"),
-               totEv, i18n(totEv == 1 ? "partida" : "partidas"));
-      gs_tx(TXT_ILHA_SUB, cntLbl, NV_C_GLASS_FG_88, ban.x + 22.0f, ban.y + 84.0f, lw - 44.0f);
+      snprintf(cntLbl, sizeof cntLbl, "%d %s  ·  %s", nLg, i18n(nLg == 1 ? "competição" : "competições"), gs_n_jogos(totEv));
+      gd_tx(GD_PAPEL(20, 500), cntLbl, NV_C_TEXT_PRIMARY, lx + 28.0f, oy + 240.0f, lw - 56.0f);
     }
 
-    gv_button(3239, gs_picker_query[0] ? gs_picker_query : i18n("Buscar competições"), "aj_search",
-              lx, pr.y + 232.0f, lw, gs_picker_query[0] != 0, 1);
-
-    int off = gs_picker_league;
-    if (off < 0) off = 0;
-    if (off > 0 && off >= nLg) off = nLg > 5 ? nLg - 5 : 0;
-    gs_picker_league = off;
-    for (int j = 0; j < 5 && off + j < nLg; j++) {
-      int k = lgIdx[off + j];
-      const EspLiga *l = esportes_catalogo_liga(k);
-      if (!l) continue;
-      int id = 3240 + j;
-      int foc = interactive && gv_btn_foc(id);
-      int sel = (!strcmp(screen, "esportes-liga") && !strcmp(gs_comp_league.id, l->id)) ||
-                (!strcmp(screen, "esportes-ligas") && !strcmp(gs_hub_league, l->id));
-      GfxRect rr = {lx, pr.y + 298.0f + (float)j * 98.0f, lw, 86.0f};
-      if (foc) plrui_pilula_foco(gv_foco_folha(rr), 1.0f);
-      else if (sel) gs_cor(rr, (float)NV_R_CARD, NV_C_GLASS_SEG_ON, 1.0f);
-      else gs_cor(rr, (float)NV_R_CARD, NV_C_CARD_SOFT, 1.0f);
-
-      gs_cor((GfxRect){rr.x + 14.0f, rr.y + 12.0f, 62.0f, 62.0f}, (float)NV_R_COMPACT, NV_C_SOLID_CHIP, 1.0f);
-      if (l->logo[0]) {
-        esportesui_logo(l->logo, gs_picker_sport, (GfxRect){rr.x + 20.0f, rr.y + 18.0f, 50.0f, 50.0f});
-      } else {
-        char mg[8];
-        gs_picker_monogram(l->nome, mg);
-        TxtLinha mgl = txt_linha_bruta(TXT_ILHA_NOME, mg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        txt_desenhar(mgl, rr.x + 14.0f + (62.0f - (float)mgl.w) * 0.5f, rr.y + 12.0f + (62.0f - (float)mgl.h) * 0.5f);
-      }
-      float cr, cg, cb;
-      gv_tinta(foc, 0, &cr, &cg, &cb);
-      TxtLinha nl = txt_linha_corta_bruta(TXT_ILHA_NOME, l->nome, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, lw - 240.0f);
-      txt_desenhar(nl, rr.x + 92.0f, rr.y + (rr.h - (float)nl.h) * 0.5f);
-
-      int nEv = esportes_catalogo_eventos_n(k), nLive = 0;
-      for (int e = 0; e < nEv; e++) {
-        const EspEvento *ev = esportes_catalogo_evento(k, e);
-        if (ev && ev->estado == 1) nLive++;
-      }
-      char evTxt[48];
-      if (nLive > 0) snprintf(evTxt, sizeof evTxt, "%d %s", nLive, i18n("ao vivo"));
-      else snprintf(evTxt, sizeof evTxt, "%d %s", nEv, i18n(nEv == 1 ? "partida" : "partidas"));
-      TxtLinha el = txt_linha_bruta(TXT_ILHA_SUB, evTxt,
-                                    nLive > 0 && !foc ? GFX_TOK_R(NV_C_STATUS_RED) * 255 : (int)(cr * 200),
-                                    nLive > 0 && !foc ? GFX_TOK_G(NV_C_STATUS_RED) * 255 : (int)(cg * 200),
-                                    nLive > 0 && !foc ? GFX_TOK_B(NV_C_STATUS_RED) * 255 : (int)(cb * 200), 255);
-      txt_desenhar(el, rr.x + lw - 42.0f - (float)el.w, rr.y + (rr.h - (float)el.h) * 0.5f);
-      gfx_icone((GfxRect){rr.x + lw - 32.0f, rr.y + (rr.h - 18.0f) * 0.5f, 18.0f, 18.0f},
-                "aj_chevron-right", cr, cg, cb, 0.8f);
+    {
+      GfxRect br = {lx, oy + 300.0f, lw, 60.0f};
+      int foc = interactive && gv_btn_foc(3239);
+      if (foc) gd_papel_foco(gv_foco_folha(br), 16.0f, 1.0f);
+      else gs_cor(br, 16.0f, NV_C_GLASS_INFO, 1.0f);
+      unsigned tinta = foc ? GD_PAPEL_TINTA : gs_picker_query[0] ? NV_C_GLASS_FG : NV_C_TEXT_SECONDARY;
+      gd_icone("aj_search", br.x + 20.0f, br.y + 17.0f, 26.0f, tinta);
+      gd_tx(GD_BODY, gs_picker_query[0] ? gs_picker_query : i18n("Buscar competições"), tinta, br.x + 60.0f, br.y + 18.0f, lw - 90.0f);
       if (interactive) {
-        ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);
-        gv_registra(id, rr.x, rr.y, rr.w, rr.h);
+        ponteiro_alvo(br.x, br.y, br.w, br.h, point_focus, point_activate, 3239, 0);
+        gv_registra(3239, br.x, br.y, br.w, br.h);
       }
+    }
+
+    {
+      GfxRecorteAnt cl = gfx_recorte_dentro(lx - 16.0f, oy + 366.0f, lw + 32.0f, 484.0f);
+      for (int i = 0; i < nLg; i++) {
+        GfxRect rr = {lx, oy + 376.0f + (float)i * 118.0f - gs_picker_lg_y, lw, 104.0f};
+        if (rr.y + rr.h < oy + 366.0f || rr.y > oy + 850.0f) continue;
+        int kc = lgIdx[i], vis = i >= off && i < off + GS_PICKER_JANELA, id = 3240 + i - off;
+        const EspLiga *l = esportes_catalogo_liga(kc);
+        if (!l) continue;
+        int foc = vis && interactive && gv_btn_foc(id);
+        if (foc) gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f);
+        unsigned forte = foc ? GD_PAPEL_TINTA : NV_C_TEXT_PRIMARY;
+        GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
+        if (l->logo[0]) {
+          gs_marca_papel(l->logo, lb, 18.0f, 9.0f, NV_C_QR_PAPER);
+        } else {
+          char mg[8];
+          gs_cor(lb, 18.0f, NV_C_SOLID_CHIP, 1.0f);
+          gs_picker_monogram(l->nome, mg);
+          gd_tx(GD_BODYL_SEL, mg, NV_C_TEXT_PRIMARY, lb.x + (72.0f - gd_larg(GD_BODYL_SEL, mg)) * 0.5f, lb.y + 22.0f, 72.0f);
+        }
+        int nEv = esportes_catalogo_eventos_n(kc), nLive = 0;
+        for (int e = 0; e < nEv; e++) {
+          const EspEvento *ev = esportes_catalogo_evento(kc, e);
+          if (ev && ev->estado == 1) nLive++;
+        }
+        char evTxt[48];
+        if (nLive > 0) snprintf(evTxt, sizeof evTxt, "%d %s", nLive, i18n("ao vivo"));
+        else snprintf(evTxt, sizeof evTxt, "%s", gs_n_jogos(nEv));
+        float cw = gs_tx_dir(GD_PAPEL(20, 500), evTxt,
+                             foc ? forte : nLive > 0 ? NV_C_HOME21_C_F5A3A3 : NV_C_TEXT_SECONDARY,
+                             rr.x + 530.0f, rr.y + 40.0f, 200.0f);
+        if (nLive > 0) gs_cor((GfxRect){rr.x + 530.0f - cw - 16.0f, rr.y + 48.0f, 8.0f, 8.0f}, 4.0f, NV_C_STATUS_RED, 1.0f);
+        gd_tx(GD_TITLE, l->nome, forte, rr.x + 112.0f, rr.y + 35.0f, 530.0f - 112.0f - cw - 40.0f);
+        gd_icone("aj_chevron-right", rr.x + 554.0f, rr.y + 40.0f, 24.0f, foc ? forte : NV_C_GLASS_FG_66);
+        if (interactive && vis) {
+          float vy = oy + 376.0f + (float)(i - off) * 118.0f;
+          ponteiro_alvo(rr.x, vy, rr.w, rr.h, point_focus, point_activate, id, 0);
+          gv_registra(id, rr.x, vy, rr.w, rr.h);
+        }
+      }
+      gfx_recorte_voltar(cl);
     }
     if (!nLg) {
-      gs_tx(TXT_ILHA_CORPO,
-            i18n(esportes_catalogo_carregando() ? "Carregando…" : "Nenhuma competição encontrada."),
-            NV_C_GLASS_FG_66, lx, pr.y + 314.0f, lw);
+      gd_tx(GD_BODYL, i18n(esportes_catalogo_carregando() ? "Carregando…" : "Nenhuma competição encontrada."),
+            NV_C_GLASS_FG_66, lx + 16.0f, oy + 400.0f, lw - 32.0f);
     }
 
-    /* Footer hints (subtle keycaps) + Todas as competicoes (3290, dynamic width) */
-    gs_cor((GfxRect){px, pr.y + pr.h - 82.0f, pr.w - 56.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+    /* Rodape: atalhos do controle e «Todas as competicoes». */
     {
-      float fx = px, fy = pr.y + pr.h - 56.0f;
-      const char *k1 = i18n("OK"), *l1 = i18n("Selecionar");
-      const char *k2 = i18n("Voltar"), *l2 = i18n("Fechar");
-      TxtLinha tk1 = txt_linha_bruta(TXT_G16B, k1, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      GfxRect kc1 = {fx, fy, (float)tk1.w + 20.0f, 28.0f};
-      gs_cor(kc1, 7.0f, NV_C_GLASS_KEY, 1.0f);
-      gs_anel(kc1, 7.0f, 1.0f, NV_C_STROKE_SOFT, 0.8f);
-      txt_desenhar(tk1, kc1.x + 10.0f, kc1.y + (kc1.h - (float)tk1.h) * 0.5f);
-      fx += kc1.w + 10.0f;
-      TxtLinha tl1 = txt_linha_bruta(TXT_ILHA_SUB, l1, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
-      txt_desenhar(tl1, fx, fy + (28.0f - (float)tl1.h) * 0.5f);
-      fx += (float)tl1.w + 20.0f;
-      TxtLinha tk2 = txt_linha_bruta(TXT_G16B, k2, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      GfxRect kc2 = {fx, fy, (float)tk2.w + 20.0f, 28.0f};
-      gs_cor(kc2, 7.0f, NV_C_GLASS_KEY, 1.0f);
-      gs_anel(kc2, 7.0f, 1.0f, NV_C_STROKE_SOFT, 0.8f);
-      txt_desenhar(tk2, kc2.x + 10.0f, kc2.y + (kc2.h - (float)tk2.h) * 0.5f);
-      fx += kc2.w + 10.0f;
-      TxtLinha tl2 = txt_linha_bruta(TXT_ILHA_SUB, l2, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
-      txt_desenhar(tl2, fx, fy + (28.0f - (float)tl2.h) * 0.5f);
-    }
-    {
+      const char *tec[2] = {i18n("OK"), i18n("Voltar")}, *rot[2] = {i18n("Selecionar"), i18n("Fechar")};
+      TxtEstilo et = GD_PAPEL(18, NV_TXT_MIN_WEIGHT);
+      float fx = px, fy = oy + 869.0f;
+      for (int i = 0; i < 2; i++) {
+        float tw = gd_larg(et, tec[i]), kw = fmaxf(52.0f, tw + 26.0f);
+        gs_cor((GfxRect){fx, fy, kw, 36.0f}, 8.0f, NV_C_GLASS_KEY, 1.0f);
+        gd_tx(et, tec[i], NV_C_GLASS_FG, fx + (kw - tw) * 0.5f, fy + 7.0f, tw + 4.0f);
+        fx += kw + 10.0f;
+        fx += gd_tx(GD_APOIO, rot[i], NV_C_TEXT_SECONDARY, fx, fy + 7.0f, 200.0f) + 22.0f;
+      }
       const char *allTxt = i18n("Todas as competições");
-      float bwAll = fmaxf(266.0f, gs_pill_btn_w(allTxt, NULL));
-      gv_button(3290, allTxt, NULL, pr.x + pr.w - 28.0f - bwAll, pr.y + pr.h - 68.0f, bwAll,
-                !gs_hub_league[0] && gs_sport < 0 && strcmp(screen, "esportes-liga") != 0, 1);
+      float bw = gs_pilula_w(allTxt, NULL, 22.0f, 0.0f, 0);
+      gs_pilula_fx(3290, allTxt, NULL, 0, ox + 956.0f - bw, oy + 859.0f, bw, 22.0f, 0.0f, NV_C_GLASS_CHIP, 0, 0);
     }
+    gs_cor((GfxRect){px, oy + 947.0f, 876.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
 
     gfx_recorte_voltar(clip);
     gfx_opacidade_grupo = og;
@@ -1088,11 +1222,14 @@ static void gs_picker_draw(void) {
 
 static int gs_picker_arrow(SDL_Keycode k) {
   if (!gs_picker_open) return 0;
-  int spIds[16], nSp = gs_picker_sports(spIds), spShow = nSp > 6 ? 6 : nSp;
+  int spIds[16], nSp = gs_picker_sports(spIds), spShow = nSp;
   int lgIdx[64], nLg = gs_picker_leagues(gs_picker_sport, lgIdx);
   if (focus == 3290) {
-    if (k == SDLK_UP) focus = nLg > 0 ? 3240 + (nLg - gs_picker_league > 5 ? 4 : nLg - gs_picker_league - 1) : 3239;
-    else if (k == SDLK_LEFT && spShow > 0) focus = 3200;
+    if (k == SDLK_UP) focus = nLg > 0 ? 3240 + (nLg - gs_picker_league > GS_PICKER_JANELA ? GS_PICKER_JANELA - 1 : nLg - gs_picker_league - 1) : 3239;
+    else if (k == SDLK_LEFT && spShow > 0) {
+      focus = 3200;
+      for (int i = 0; i < spShow; i++) if (spIds[i] == gs_picker_sport) focus = 3200 + i;
+    }
     return 1;
   }
   if (focus == 3239) {
@@ -1141,7 +1278,7 @@ static int gs_picker_arrow(SDL_Keycode k) {
     if (k == SDLK_DOWN) {
       if (at + 1 < nLg) {
         at++;
-        if (at >= gs_picker_league + 5) gs_picker_league = at - 4;
+        if (at >= gs_picker_league + GS_PICKER_JANELA) gs_picker_league = at - GS_PICKER_JANELA + 1;
         focus = 3240 + (at - gs_picker_league);
       } else {
         focus = 3290;
@@ -1268,6 +1405,145 @@ static int gs_picker_activate(void) {
   return 1;
 }
 
+/* Numero e logo de um canal do guia. A varredura so roda quando o id ou a
+ * lista muda; o quadro le a memoria. */
+static int gs_canal_info(const char *id, char *logo, size_t nl) {
+  static struct { char id[128], logo[512]; int num; unsigned rev; const char *quali; } mem[6];
+  static int prox;
+  unsigned rev = guia_busca_revisao();
+  if (logo && nl) logo[0] = 0;
+  gs_canal_quali = "";
+  if (!id || !id[0]) return 0;
+  int k = -1;
+  for (int i = 0; i < 6; i++) if (mem[i].rev == rev && !strcmp(mem[i].id, id)) { k = i; break; }
+  if (k < 0) {
+    const char *cid, *nm, *lg;
+    k = prox;
+    prox = (prox + 1) % 6;
+    memset(&mem[k], 0, sizeof mem[k]);
+    snprintf(mem[k].id, sizeof mem[k].id, "%s", id);
+    mem[k].rev = rev;
+    mem[k].quali = "";
+    for (int i = 0; guia_canal_campos(i, &cid, &nm, &lg, NULL, NULL); i++)
+      if (cid && gs_watch_id_match(cid, id)) {
+        mem[k].num = guia_canal_numero(i);
+        mem[k].quali = gv_quali(nm ? nm : "");
+        if (lg) snprintf(mem[k].logo, sizeof mem[k].logo, "%s", lg);
+        break;
+      }
+  }
+  if (logo && nl) snprintf(logo, nl, "%s", mem[k].logo);
+  gs_canal_quali = mem[k].quali;
+  return mem[k].num;
+}
+/* Canal do guia com o mesmo nome da emissora; a busca corre uma vez por lista. */
+static const char *gs_canal_por_nome(const char *nome) {
+  static struct { char nome[80], id[128]; unsigned rev; } mem[6];
+  static int prox;
+  unsigned rev = guia_busca_revisao();
+  if (!nome || !nome[0]) return "";
+  for (int i = 0; i < 6; i++) if (mem[i].nome[0] && mem[i].rev == rev && !strcmp(mem[i].nome, nome)) return mem[i].id;
+  int k = prox;
+  prox = (prox + 1) % 6;
+  snprintf(mem[k].nome, sizeof mem[k].nome, "%s", nome);
+  mem[k].rev = rev;
+  mem[k].id[0] = 0;
+  const char *id, *n, *grupo, *base;
+  for (int i = 0; guia_canal_campos(i, &id, &n, NULL, &grupo, &base); i++)
+    if (id && n && !SDL_strcasecmp(n, nome) && guia_busca_elegivel(i) && g5ui_channel_allowed(id, n, grupo, base)) {
+      snprintf(mem[k].id, sizeof mem[k].id, "%s", id);
+      break;
+    }
+  return mem[k].id;
+}
+/* Canal preferido do evento para o desenho. A busca varre a lista inteira (dezenas
+ * de milhares de nomes normalizados), entao a resposta vale 500 ms por jogo; as
+ * acoes (Assistir, abrir canal) consultam direto. */
+static int gs_canal_pref(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn) {
+  static struct { char ch[200], id[128], nome[160]; unsigned rev; Uint32 ms; int ok; } mem[16];
+  static int prox;
+  char ch[200];
+  if (cid && nc) cid[0] = 0;
+  if (nome && nn) nome[0] = 0;
+  if (!e || !espcasar_canal_preferido(e, NULL, 0, NULL, 0, NULL, 0)) return 0;
+  unsigned rev = guia_busca_revisao();
+  Uint32 agora = SDL_GetTicks();
+  snprintf(ch, sizeof ch, "%.31s|%.79s|%.85s", e->modalidade, e->ligaId, e->id);
+  int k = -1;
+  for (int i = 0; i < 16; i++) if (mem[i].ch[0] && !strcmp(mem[i].ch, ch)) { k = i; break; }
+  if (k < 0 || mem[k].rev != rev || agora - mem[k].ms >= 500) {
+    if (k < 0) { k = prox; prox = (prox + 1) % 16; }
+    snprintf(mem[k].ch, sizeof mem[k].ch, "%s", ch);
+    mem[k].rev = rev;
+    mem[k].ms = agora;
+    mem[k].ok = espcasar_resolver_canal_preferido(e, mem[k].id, sizeof mem[k].id,
+                                                  mem[k].nome, sizeof mem[k].nome, NULL, 0);
+  }
+  if (!mem[k].ok) return 0;
+  if (cid && nc) snprintf(cid, nc, "%s", mem[k].id);
+  if (nome && nn) snprintf(nome, nn, "%s", mem[k].nome);
+  return 1;
+}
+/* Canal do evento: o da programacao, senao a emissora oficial. */
+static const char *gs_evento_canal(const EspEvento *e, char *cid, size_t nc, char *nome, size_t nn) {
+  cid[0] = nome[0] = 0;
+  if (!e) return "";
+  if (gs_canal_pref(e, cid, nc, nome, nn)) return nome;
+  cid[0] = 0;
+  if (!e->nEmissoras) return "";
+  const char *id = gs_canal_por_nome(e->emissoras[0]);
+  if (id[0]) snprintf(cid, nc, "%s", id);
+  return e->emissoras[0];
+}
+/* «Hoje · 16:30 · BBC One HD», «Ao vivo · 67′ · Sky Sports», «Encerrado · 2–1». */
+static void gs_evento_quando(const EspEvento *g, int spoiler, int com_canal, char *d, size_t n) {
+  if (g->estado == 2) {
+    if (!spoiler && g->nParticipantes == 2 && g->participantes[0].pontos[0])
+      snprintf(d, n, "%s · %s–%s", i18n("Encerrado"), g->participantes[0].pontos, g->participantes[1].pontos);
+    else snprintf(d, n, "%s", i18n("Encerrado"));
+    return;
+  }
+  char cid[128], nome[160];
+  const char *c = com_canal ? gs_evento_canal(g, cid, sizeof cid, nome, sizeof nome) : "";
+  if (g->estado == 1) {
+    int det = !spoiler && g->detalhe[0];
+    snprintf(d, n, "%s%s%s%s%s", i18n("Ao vivo"), det ? " · " : "", det ? gs_detalhe(g) : "", c[0] ? " · " : "", c);
+  } else if (g->estado == 3) snprintf(d, n, "%s", g->detalhe[0] ? gs_detalhe(g) : i18n("Encerrado"));
+  else snprintf(d, n, "%s · %s%s%s", gs_dia(g->inicio), gs_hora(g->inicio), c[0] ? " · " : "", c);
+}
+/* «Temporada 2026/27 · 11ª rodada». A rodada so existe na liga com tabela: o
+ * provedor nao informa a fase da copa. */
+static void gs_comp_temporada(int sport, int copa, char *d, size_t n) {
+  static const char *const ANO_CIVIL[] = {"bra.", "usa.", "arg.", "chi.", "col.", "uru.", "per.", "ecu.", "jpn.",
+                                          "kor.", "chn.", "swe.", "nor.", "fin.", "irl.", "conmebol.", "fifa."};
+  const EspModalidade *mod = esportes_modalidade(sport);
+  time_t agora = time(NULL);
+  struct tm t;
+  if (!localtime_r(&agora, &t)) { d[0] = 0; return; }
+  int ano = t.tm_year + 1900;
+  int cruza = mod && (!strcmp(mod->id, "soccer") || !strcmp(mod->id, "basketball") || !strcmp(mod->id, "hockey") ||
+                      !strcmp(mod->id, "football") || !strcmp(mod->id, "rugby") || !strcmp(mod->id, "volleyball"));
+  if (mod && !strcmp(mod->id, "soccer"))
+    for (size_t i = 0; i < sizeof ANO_CIVIL / sizeof *ANO_CIVIL; i++)
+      if (!strncmp(gs_comp_league.id, ANO_CIVIL[i], strlen(ANO_CIVIL[i]))) cruza = 0;
+  int u;
+  if (cruza) {
+    int ini = t.tm_mon >= 6 ? ano : ano - 1;
+    u = snprintf(d, n, "%s %d/%02d", i18n("Temporada"), ini, (ini + 1) % 100);
+  } else u = snprintf(d, n, "%s %d", i18n("Temporada"), ano);
+  int nc = esportes_classificacao_n(), mj = 0;
+  if (!copa) for (int i = 0; i < nc; i++) {
+    const EspClassif *it = esportes_classificacao_item(i);
+    if (it && it->jogos > mj) mj = it->jogos;
+  }
+  if (mj > 0 && u > 0 && (size_t)u < n) {
+    char r[48];
+    int fim = 2 * (nc - 1);
+    snprintf(r, sizeof r, i18n("%dª rodada"), nc > 2 && mj >= fim ? mj : mj + 1);
+    snprintf(d + u, n - (size_t)u, " · %s", r);
+  }
+}
+
 /* --- E-05 / E-06 / E-07 Competition Page + T7 --- */
 static int gs_comp_is_cup(const EspLiga *l) {
   if (!l) return 0;
@@ -1322,210 +1598,230 @@ static void gs_comp_t7_avancar(void) {
   }
 }
 
-static void gs_comp_draw_stage_jogos(const int *tabIds, int nTab, int sport, int spoiler, GfxRect stage) {
+/* Cinco discos de forma (V/E/D) de 48 a cada 56. */
+static void gs_comp_forma(const char *res, int n, float x, float y) {
+  for (int i = 0; i < n; i++) {
+    char ch[2] = {res[i], 0};
+    const char *t = i18n(ch);
+    unsigned cor = res[i] == 'V' ? NV_C_PRESSURE_OK : res[i] == 'D' ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN;
+    GfxRect r = {x + (float)i * 56.0f, y, 48.0f, 48.0f};
+    gs_cor(r, 24.0f, NV_C_GLASS_SEG_ON, 1.0f);
+    gd_tx(GD_BODYL, t, cor, r.x + (48.0f - gd_larg(GD_BODYL, t)) * 0.5f, r.y + 11.0f, 44.0f);
+  }
+}
+
+static void gs_comp_draw_stage_jogos(const int *tabIds, int nTab, int sport, int spoiler, GfxRect st) {
   if (nTab <= 0) {
-    gs_tx(TXT_ILHA_CORPO, i18n(esportes_carregando() ? "Carregando…" : "Nenhum resultado"),
-          NV_C_GLASS_FG_66, stage.x, stage.y + 40.0f, stage.w);
+    gd_tx(GD_BODYL, i18n(esportes_carregando() ? "Carregando…" : "Nenhum resultado"),
+          NV_C_GLASS_FG_66, st.x, st.y, st.w);
     return;
   }
+  /* Palco: em «Jogos» o proximo que interessa (ao vivo, depois agendado). */
   const EspEvento *feat = &gs_games[tabIds[0]];
-  char cid[128], cnome[160];
-  const char *src = espcasar_resolver_canal_preferido(feat, cid, sizeof cid, cnome, sizeof cnome, NULL, 0)
-                      ? cnome : (feat->nEmissoras ? feat->emissoras[0] : "");
-  char meta[220];
-  snprintf(meta, sizeof meta, "%s%s%s",
-           i18n(feat->estado == 1 ? "Ao vivo" : feat->estado == 2 ? "Encerrado" : "Próximos"),
-           src[0] ? " · " : "", src);
-  gs_tx(TXT_ILHA_SUB, meta, NV_C_GLASS_FG_66, stage.x, stage.y, 460.0f);
+  char cid[128], cnome[160], meta[260];
+  const char *src = gs_evento_canal(feat, cid, sizeof cid, cnome, sizeof cnome);
+  if (feat->estado == 0)
+    snprintf(meta, sizeof meta, "%s · %s%s%s", i18n("Próximo jogo"),
+             gs_dias_ate(feat->inicio) == 0 ? i18n("hoje") : gs_dia(feat->inicio), src[0] ? " · " : "", src);
+  else snprintf(meta, sizeof meta, "%s%s%s", i18n(feat->estado == 1 ? "Ao vivo" : "Encerrado"), src[0] ? " · " : "", src);
+  gd_tx(GD_BODYL, meta, NV_C_GLASS_FG_88, st.x, st.y, 540.0f);
 
-  float ty = stage.y + 42.0f;
   if (feat->nParticipantes == 2) {
     for (int p = 0; p < 2; p++) {
-      gs_team(&feat->participantes[p], sport, stage.x, ty + (float)p * 74.0f, 52.0f);
-      gs_tx(TXT_ILHA_NOME, feat->participantes[p].nome, NV_C_GLASS_FG,
-            stage.x + 68.0f, ty + (float)p * 74.0f + 10.0f, 340.0f);
-      if (feat->estado != 0) {
+      float y = st.y + 47.0f + (float)p * 92.0f, dir = 0.0f;
+      gs_team(&feat->participantes[p], sport, st.x, y, 72.0f);
+      if (feat->estado == 1 || feat->estado == 2) {
         const char *pts = spoiler ? "–" : (feat->participantes[p].pontos[0] ? feat->participantes[p].pontos : "0");
-        TxtLinha pl = txt_linha_bruta(TXT_TITULO2, pts, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        txt_desenhar(pl, stage.x + 454.0f - (float)pl.w, ty + (float)p * 74.0f + 4.0f);
+        dir = gs_tx_dir(TXT_VOD_40B, pts, NV_C_GLASS_FG, st.x + 504.0f, y + 12.0f, 120.0f) + 20.0f;
       }
+      gd_tx(GD_TITLE, feat->participantes[p].nome, NV_C_GLASS_FG, st.x + 92.0f, y + 19.0f, 412.0f - dir);
     }
   } else {
-    gs_tx(TXT_ILHA_NOME, feat->nome, NV_C_GLASS_FG, stage.x, ty + 16.0f, 450.0f);
+    txt_bloco(GD_TITLE, feat->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), st.x, st.y + 66.0f, 504.0f, 36.0f, 1.0f, 3);
   }
 
-  char kick[24] = "";
-  struct tm lt;
-  if (localtime_r(&feat->inicio, &lt)) hora_tela(kick, sizeof kick, &lt);
-  if (feat->estado == 1) {
-    /* Live match: show live minute / period rather than a misleading start time (P2-07). */
-    const char *liveClk = (!spoiler && feat->detalhe[0]) ? feat->detalhe : i18n("Ao vivo");
-    gs_tx(TXT_ILHA_NOME, liveClk, NV_C_GLASS_FG, stage.x, stage.y + 210.0f, 460.0f);
-    if (feat->local[0]) gs_tx(TXT_ILHA_SUB, feat->local, NV_C_GLASS_FG_66, stage.x, stage.y + 244.0f, 460.0f);
-  } else if (kick[0]) {
-    TxtLinha kl = txt_linha_bruta(TXT_AJ_NUM58, kick, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar(kl, stage.x, stage.y + 206.0f);
-    if (feat->local[0]) gs_tx(TXT_ILHA_SUB, feat->local, NV_C_GLASS_FG_66, stage.x + (float)kl.w + 20.0f, stage.y + 228.0f, 280.0f);
+  {
+    const char *grande = feat->estado == 1 ? (!spoiler && feat->detalhe[0] ? gs_detalhe(feat) : i18n("Ao vivo"))
+                       : feat->estado == 2 ? i18n("Encerrado") : gs_hora(feat->inicio);
+    TxtEstilo e = feat->estado == 0 ? TXT_VOD_52B : TXT_VOD_40B;
+    float hy = st.y + 231.0f + (63.0f - gd_caixa(e)) * 0.5f;
+    float w = gd_tx(e, grande, NV_C_GLASS_FG, st.x, hy, 500.0f);
+    if (feat->local[0]) {
+      char loc[300];
+      snprintf(loc, sizeof loc, "%s%s%s", feat->local, feat->cidade[0] ? ", " : "", feat->cidade);
+      gd_tx(GD_BODY, loc, NV_C_GLASS_FG_88, st.x + w + 16.0f, st.y + 250.0f, 540.0f - w - 16.0f);
+    }
   }
 
-  /* Stage actions: 3120 Lembrar-me / Assistir ao vivo, 3121 Detalhes (dynamic widths, zero truncation) */
-  float ay = stage.y + 296.0f;
-  float bx = stage.x;
+  float ay = st.y + 314.0f, bx = st.x;
   if (feat->estado == 0 && feat->inicio > time(NULL)) {
-    const char *tBtn = i18n("Lembrar-me");
-    float bw0 = fmaxf(194.0f, gs_pill_btn_w(tBtn, "aj_bell"));
-    gv_button(3120, tBtn, "aj_bell", bx, ay, bw0, 0, 1);
-    bx += bw0 + 14.0f;
+    const char *t = i18n("Lembrar");
+    float w = gs_pilula_w(t, "aj_bell", 24.0f, 10.0f, 0);
+    gs_pilula_fx(3120, t, "aj_bell", 0, bx, ay, w, 24.0f, 10.0f, NV_C_GLASS_KEY, 0, 0);
+    bx += w + 12.0f;
   } else if (feat->estado == 1) {
-    const char *tBtn = i18n("Assistir ao vivo");
-    float bw0 = fmaxf(218.0f, gs_pill_btn_w(tBtn, "pl_play-f"));
-    gv_button(3120, tBtn, "pl_play-f", bx, ay, bw0, 0, 1);
-    bx += bw0 + 14.0f;
+    const char *t = i18n("Assistir");
+    float w = gs_pilula_w(t, "aj_play", 24.0f, 10.0f, 1);
+    gs_pilula_fx(3120, t, "aj_play", 0, bx, ay, w, 24.0f, 10.0f, NV_C_GLASS_KEY, 0, 0);
+    bx += w + 12.0f;
   }
   {
-    const char *tDet = i18n("Detalhes");
-    float bw1 = fmaxf(176.0f, gs_pill_btn_w(tDet, "aj_info"));
-    gv_button(3121, tDet, "aj_info", bx, ay, bw1, 0, 1);
+    const char *t = i18n("Detalhes");
+    gs_pilula_fx(3121, t, "aj_info", 0, bx, ay, gs_pilula_w(t, "aj_info", 24.0f, 10.0f, 0), 24.0f, 10.0f, NV_C_GLASS_KEY, 0, 0);
   }
 
-  /* Right half of left stage: recent form V/E/D badges + finished results ONLY (P2-07) */
-  float rx = stage.x + 516.0f, rw = stage.w - 516.0f;
-  float curY = stage.y;
-  int drewForm = 0;
+  /* Direita: «Ultimos 5 jogos» dos dois times; sem historico (ou com placares
+   * ocultos), os resultados da liga. */
+  float rx = st.x + 560.0f, rw = st.w - 560.0f;
   if (gs_comp_tab != 3 && !spoiler && feat->nParticipantes == 2) {
-    char f0[5], f1[5];
-    int n0 = gs_team_recent_form(feat->participantes[0].nome, f0);
-    int n1 = gs_team_recent_form(feat->participantes[1].nome, f1);
-    if (n0 > 0 || n1 > 0) {
-      drewForm = 1;
-      gs_tx(TXT_ILHA_SUB, i18n("Resultados"), NV_C_GLASS_FG_66, rx, curY, rw);
-      curY += 34.0f;
+    char f[2][5];
+    int n[2] = {gs_team_recent_form(feat->participantes[0].nome, f[0]), gs_team_recent_form(feat->participantes[1].nome, f[1])};
+    if (n[0] > 0 || n[1] > 0) {
+      gd_tx(GD_BODYL, i18n("Últimos 5 jogos"), NV_C_GLASS_FG_88, rx, st.y, rw);
       for (int p = 0; p < 2; p++) {
-        const char *fArr = p == 0 ? f0 : f1;
-        int fCnt = p == 0 ? n0 : n1;
-        gs_team(&feat->participantes[p], sport, rx, curY, 32.0f);
-        gs_tx(TXT_ILHA_CORPO, feat->participantes[p].nome, NV_C_GLASS_FG, rx + 42.0f, curY + 2.0f, rw - 42.0f);
-        if (fCnt > 0) gs_draw_form_badges(fArr, fCnt, rx, curY + 40.0f, 34.0f, 10.0f, 17.0f);
-        else gs_tx(TXT_ILHA_SUB, "\xe2\x80\x94", NV_C_GLASS_FG_55, rx, curY + 44.0f, rw);
-        curY += 92.0f;
+        float y = st.y + 43.0f + (float)p * 131.0f;
+        gs_team(&feat->participantes[p], sport, rx, y, 40.0f);
+        gd_tx(GD_BODYL, feat->participantes[p].nome, NV_C_GLASS_FG, rx + 52.0f, y + 7.0f, rw - 52.0f);
+        if (n[p] > 0) gs_comp_forma(f[p], n[p], rx, y + 50.0f);
+        else gd_tx(GD_BODYL, "–", NV_C_GLASS_FG_66, rx, y + 61.0f, rw);
+        gs_cor((GfxRect){rx, y + 114.0f, rw, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
       }
-      gs_cor((GfxRect){rx, curY - 8.0f, rw, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-      curY += 8.0f;
+      gd_tx(GD_CAP, i18n("V vitória · E empate · D derrota"), NV_C_GLASS_FG_66, rx, st.y + 305.0f, rw);
+      return;
     }
   }
-  if (!drewForm) {
-    gs_tx(TXT_ILHA_SUB, i18n("Resultados"), NV_C_GLASS_FG_66, rx, curY, rw);
-    curY += 40.0f;
-  }
-  int shown = 0, maxFin = drewForm ? 2 : 4;
-  for (int i = 0; i < nTab && shown < maxFin; i++) {
+  gd_tx(GD_BODYL, i18n("Resultados"), NV_C_GLASS_FG_88, rx, st.y, rw);
+  int shown = 0;
+  for (int i = 0; i < nTab && shown < 4; i++) {
     const EspEvento *g = &gs_games[tabIds[i]];
-    if (g->estado != 2) continue; /* NEVER list upcoming/live games under Resultados! */
-    float ry = curY + (float)shown * 78.0f;
-    if (ry + 68.0f > stage.y + stage.h) break;
-    gs_cor((GfxRect){rx, ry + 68.0f, rw, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-    char line[240];
-    if (g->nParticipantes == 2) {
-      const char *s0 = spoiler ? "–" : g->participantes[0].pontos;
-      const char *s1 = spoiler ? "–" : g->participantes[1].pontos;
-      if (s0[0] && s1[0]) snprintf(line, sizeof line, "%s %s × %s %s", g->participantes[0].nome, s0, s1, g->participantes[1].nome);
-      else snprintf(line, sizeof line, "%s × %s", g->participantes[0].nome, g->participantes[1].nome);
-    } else snprintf(line, sizeof line, "%s", g->nome);
-    gs_tx(TXT_ILHA_CORPO, line, NV_C_GLASS_FG, rx, ry + 6.0f, rw);
-    gs_tx(TXT_ILHA_SUB, i18n("Encerrado"), NV_C_GLASS_FG_66, rx, ry + 36.0f, rw);
+    if (g->estado != 2) continue;
+    float ry = st.y + 43.0f + (float)shown * 84.0f;
+    char line[280], sub[160];
+    if (g->nParticipantes == 2) snprintf(line, sizeof line, "%s × %s", g->participantes[0].nome, g->participantes[1].nome);
+    else snprintf(line, sizeof line, "%s", g->nome);
+    gs_evento_quando(g, spoiler, 0, sub, sizeof sub);
+    gd_tx(GD_BODYL, line, NV_C_GLASS_FG, rx, ry, rw);
+    gd_tx(GD_CAP, sub, NV_C_GLASS_FG_66, rx, ry + 33.0f, rw);
+    gs_cor((GfxRect){rx, ry + 67.0f, rw, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
     shown++;
   }
-  if (!drewForm && !shown) {
-    gs_tx(TXT_ILHA_SUB, i18n("Nenhum resultado"), NV_C_GLASS_FG_66, rx, curY + 8.0f, rw);
-  }
+  if (!shown) gd_tx(GD_CAP, i18n("Nenhum resultado"), NV_C_GLASS_FG_66, rx, st.y + 43.0f, rw);
 }
 
-/* E-06 Cup Bracket stage (informational, no focusable items inside) */
-static void gs_comp_draw_stage_chave(const int *allIds, int nAll, int sport, int spoiler, GfxRect stage) {
-  float colW = 324.0f, colGap = 42.0f;
-  for (int c = 0; c < 3; c++) {
-    char colHdr[16];
-    snprintf(colHdr, sizeof colHdr, "%d", c + 1);
-    gs_tx(TXT_ILHA_SUB, colHdr, NV_C_GLASS_FG_66, stage.x + (float)c * (colW + colGap), stage.y, colW);
+/* E-06 · Chave: confrontos sem placa, ligacoes em fio e vagas seguintes. */
+static void gs_comp_chave_time(const EspParticipante *t, const char *sigla, const char *nome, int sport,
+                               float x, float y, const char *dir, int dir_forte, int apagado) {
+  unsigned cor = apagado ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG;
+  float dw = 0.0f;
+  if (dir && dir[0]) dw = gs_tx_dir(dir_forte ? GD_BODYL : GD_CAP, dir, dir_forte ? cor : NV_C_GLASS_FG_66,
+                                    x + 304.0f, y + (dir_forte ? 4.0f : 8.0f), 120.0f) + 12.0f;
+  if (t) gs_team(t, sport, x, y + 3.0f, 28.0f);
+  else {
+    gs_cor((GfxRect){x, y + 3.0f, 28.0f, 28.0f}, 14.0f, NV_C_GLASS_SEG_ON, 1.0f);
+    gd_tx(GD_CAP, sigla, NV_C_GLASS_FG, x + (28.0f - gd_larg(GD_CAP, sigla)) * 0.5f, y + 7.0f, 28.0f);
   }
+  gd_tx(GD_BODYL, nome, cor, x + 40.0f, y + 4.0f, 264.0f - dw);
+}
+static int gs_chave_vencedor(const EspEvento *g) {
+  if (g->estado != 2 || g->nParticipantes < 2 || !g->participantes[0].pontos[0]) return -1;
+  int a = atoi(g->participantes[0].pontos), b = atoi(g->participantes[1].pontos);
+  return a == b ? -1 : a > b ? 0 : 1;
+}
+static void gs_comp_draw_stage_chave(const int *allIds, int nAll, int sport, int spoiler, GfxRect st) {
   int slots = nAll > 4 ? 4 : nAll;
+  if (!slots) {
+    gd_tx(GD_BODYL, i18n(esportes_carregando() ? "Carregando…" : "Nenhum resultado"), NV_C_GLASS_FG_66, st.x, st.y, st.w);
+    return;
+  }
+  for (int c = 0; c < 3; c++) {
+    char h[48];
+    snprintf(h, sizeof h, i18n("%dª rodada"), c + 1);
+    gd_tx(GD_CAP, h, NV_C_GLASS_FG_66, st.x + (float)c * 364.0f, st.y, 300.0f);
+  }
+  unsigned fio = NV_C_GLASS_DIVIDER;
   for (int i = 0; i < slots; i++) {
     const EspEvento *g = &gs_games[allIds[i]];
-    float ry = stage.y + 34.0f + (float)i * 92.0f;
-    for (int p = 0; p < g->nParticipantes && p < 2; p++) {
-      float py = ry + (float)p * 36.0f;
-      gs_team(&g->participantes[p], sport, stage.x, py + 2.0f, 26.0f);
-      gs_tx(TXT_ILHA_CORPO, g->participantes[p].nome, NV_C_GLASS_FG, stage.x + 36.0f, py + 4.0f, colW - 108.0f);
-      if (g->estado != 0) {
-        const char *pts = spoiler ? "–" : g->participantes[p].pontos;
-        TxtLinha pl = txt_linha_bruta(TXT_ILHA_CORPO, pts, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        txt_desenhar(pl, stage.x + colW - 12.0f - (float)pl.w, py + 4.0f);
+    float y = st.y + 31.0f + (float)i * 93.0f;
+    int v = spoiler ? -1 : gs_chave_vencedor(g);
+    char q[96] = "";
+    if (g->estado == 0) {
+      static const char *const DIAS[7] = {"Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"};
+      int d = gs_dias_ate(g->inicio);
+      struct tm tm;
+      if (d == 0) snprintf(q, sizeof q, "%s · %s", i18n("Hoje"), gs_hora(g->inicio));
+      else if (d < 7 && localtime_r(&g->inicio, &tm))
+        snprintf(q, sizeof q, "%s%s %s", i18n(DIAS[tm.tm_wday % 7]), ajustes_idioma() == IDIOMA_PT ? "." : "", gs_hora(g->inicio));
+      else snprintf(q, sizeof q, "%s", gs_data(g->inicio));
+    }
+    if (g->nParticipantes == 2)
+      for (int p = 0; p < 2; p++) {
+        const char *d = g->estado == 0 ? (p ? "" : q) : spoiler ? "–" : g->participantes[p].pontos;
+        gs_comp_chave_time(&g->participantes[p], "", g->participantes[p].nome, sport, st.x + 16.0f,
+                           y + 8.0f + 34.0f * (float)p, d, g->estado != 0, v >= 0 && v != p);
       }
+    else gd_tx(GD_BODYL, g->nome, NV_C_GLASS_FG, st.x + 16.0f, y + 12.0f, 304.0f);
+    gs_cor((GfxRect){st.x + 336.0f, y + 44.0f, 14.0f, 1.0f}, 0.0f, fio, 1.0f);
+  }
+  int pares = (slots + 1) / 2;
+  for (int r = 0; r < pares; r++) {
+    float y0 = st.y + 31.0f + (float)r * 186.0f, y = y0 + 46.0f, x = st.x + 364.0f;
+    if (r * 2 + 1 < slots) gs_cor((GfxRect){st.x + 350.0f, y0 + 44.0f, 1.0f, 93.0f}, 0.0f, fio, 1.0f);
+    gs_cor((GfxRect){st.x + 350.0f, y0 + 91.0f, 14.0f, 1.0f}, 0.0f, fio, 1.0f);
+    for (int p = 0; p < 2; p++) {
+      int at = r * 2 + p;
+      const EspEvento *g = at < slots ? &gs_games[allIds[at]] : NULL;
+      int v = g && !spoiler ? gs_chave_vencedor(g) : -1;
+      char nome[64];
+      snprintf(nome, sizeof nome, i18n("Vencedor %d"), at + 1);
+      gs_comp_chave_time(v >= 0 ? &g->participantes[v] : NULL, "V", v >= 0 ? g->participantes[v].nome : nome,
+                         sport, x + 16.0f, y + 8.0f + 34.0f * (float)p, "", 0, 0);
     }
-    /* Bracket connector lines to column 2 */
-    float midY = ry + 32.0f;
-    gs_cor((GfxRect){stage.x + colW + 4.0f, midY, 18.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-    if (i % 2 == 0 && i + 1 < slots) {
-      gs_cor((GfxRect){stage.x + colW + 22.0f, midY, 1.0f, 92.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-      gs_cor((GfxRect){stage.x + colW + 22.0f, midY + 46.0f, 18.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-    }
+    gs_cor((GfxRect){x + 336.0f, y + 44.0f, 14.0f, 1.0f}, 0.0f, fio, 1.0f);
   }
-  /* Column 2 & 3 structural slots (no fabricated scores) */
-  for (int r = 0; r < 2 && slots > r * 2; r++) {
-    float cx2 = stage.x + colW + colGap;
-    float cy2 = stage.y + 80.0f + (float)r * 184.0f;
-    gs_tx(TXT_ILHA_SUB, i18n("Em breve"), NV_C_GLASS_FG_66, cx2, cy2, colW);
-    gs_cor((GfxRect){cx2 + colW + 4.0f, cy2 + 12.0f, 18.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-  }
-  if (slots >= 2) {
-    float cx3 = stage.x + 2.0f * (colW + colGap);
-    gs_tx(TXT_ILHA_SUB, i18n("Em breve"), NV_C_GLASS_FG_66, cx3, stage.y + 172.0f, colW);
-  }
-  if (!slots) {
-    gs_tx(TXT_ILHA_CORPO, i18n("Nenhum resultado"), NV_C_GLASS_FG_66, stage.x, stage.y + 44.0f, stage.w);
+  if (pares > 1) {
+    float x = st.x + 728.0f, y = st.y + 170.0f;
+    gs_cor((GfxRect){x - 14.0f, st.y + 121.0f, 1.0f, 186.0f}, 0.0f, fio, 1.0f);
+    gs_cor((GfxRect){x - 14.0f, y + 44.0f, 14.0f, 1.0f}, 0.0f, fio, 1.0f);
+    for (int p = 0; p < 2; p++)
+      gs_comp_chave_time(NULL, "T", i18n("A definir"), sport, x + 16.0f, y + 8.0f + 34.0f * (float)p, "", 0, 0);
   }
 }
 
-/* E-07 League Standings stage (reuses esportes_classificacao_*, spoiler-masked, informational) */
-static void gs_comp_draw_stage_tabela(int sport, int spoiler, GfxRect stage) {
+/* E-07 · Tabela: seis linhas de 56 a cada 57, com a posicao do time seguido
+ * preservada pela ordem do provedor. Com placares ocultos, so posicao e clube. */
+static void gs_comp_draw_stage_tabela(int sport, int spoiler, GfxRect st) {
+  static const float COL[6] = {532.0f, 616.0f, 700.0f, 784.0f, 876.0f, 976.0f};
+  static const char *const CAB[6] = {"J", "V", "E", "D", "SG", "Pts"};
   int nc = esportes_classificacao_n();
-  gs_tx(TXT_ILHA_SUB, "#", NV_C_GLASS_FG_66, stage.x, stage.y, 44.0f);
-  gs_tx(TXT_ILHA_SUB, i18n("Times"), NV_C_GLASS_FG_66, stage.x + 56.0f, stage.y, 420.0f);
-  if (!spoiler) {
-    const float colX[6] = {540.0f, 624.0f, 708.0f, 792.0f, 882.0f, 976.0f};
-    const char *hdr[6] = {"J", "V", "E", "D", "SG", "Pts"};
-    for (int c = 0; c < 6; c++) gs_tx(TXT_ILHA_SUB, hdr[c], NV_C_GLASS_FG_66, stage.x + colX[c], stage.y, 76.0f);
+  if (nc <= 0) {
+    gd_tx(GD_BODYL, i18n(esportes_classificacao_carregando() ? "Carregando…" : "Nenhum resultado"), NV_C_GLASS_FG_66, st.x, st.y, st.w);
+    return;
   }
-  if (nc > 0) {
-    int rows = nc > 6 ? 6 : nc;
-    for (int i = 0; i < rows; i++) {
-      const EspClassif *it = esportes_classificacao_item(i);
-      float ry = stage.y + 34.0f + (float)i * 58.0f;
-      gs_cor((GfxRect){stage.x, ry + 54.0f, stage.w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-      char rk[16];
-      snprintf(rk, sizeof rk, "%d", it->pos > 0 ? it->pos : i + 1);
-      gs_tx(TXT_ILHA_CORPO, rk, NV_C_GLASS_FG_88, stage.x, ry + 14.0f, 44.0f);
-      if (it->logo[0]) esportesui_logo(it->logo, sport, (GfxRect){stage.x + 54.0f, ry + 10.0f, 34.0f, 34.0f});
-      gs_tx(TXT_ILHA_CORPO, it->nome, NV_C_GLASS_FG, stage.x + 102.0f, ry + 14.0f, 410.0f);
-      if (!spoiler) {
-        char vals[6][24];
-        snprintf(vals[0], sizeof vals[0], "%d", it->jogos);
-        snprintf(vals[1], sizeof vals[1], "%d", it->vitorias);
-        snprintf(vals[2], sizeof vals[2], "%d", it->empates);
-        snprintf(vals[3], sizeof vals[3], "%d", it->derrotas);
-        snprintf(vals[4], sizeof vals[4], "%+d", it->saldo);
-        snprintf(vals[5], sizeof vals[5], "%d", it->pontos);
-        const float colX[6] = {540.0f, 624.0f, 708.0f, 792.0f, 882.0f, 976.0f};
-        for (int c = 0; c < 6; c++) {
-          gs_tx(c == 5 ? TXT_ILHA_NOME : TXT_ILHA_CORPO, vals[c],
-                c == 5 ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, stage.x + colX[c], ry + (c == 5 ? 12.0f : 14.0f), 76.0f);
-        }
+  gd_tx(GD_CAP, i18n("Pos"), NV_C_GLASS_FG_66, st.x + 16.0f, st.y + 11.0f, 60.0f);
+  gd_tx(GD_CAP, i18n("Clube"), NV_C_GLASS_FG_66, st.x + 84.0f, st.y + 11.0f, 400.0f);
+  if (!spoiler) for (int c = 0; c < 6; c++) {
+    const char *h = i18n(CAB[c]);
+    gs_tx_dir(GD_CAP, h, NV_C_GLASS_FG_66, st.x + COL[c] + (c >= 4 ? 72.0f : 64.0f), st.y + 11.0f, 72.0f);
+  }
+  int rows = nc > 6 ? 6 : nc;
+  for (int i = 0; i < rows; i++) {
+    const EspClassif *it = esportes_classificacao_item(i);
+    float ry = st.y + 40.0f + (float)i * 57.0f;
+    char v[24];
+    snprintf(v, sizeof v, "%d", it->pos > 0 ? it->pos : i + 1);
+    gd_tx(GD_BODYL, v, NV_C_GLASS_FG, st.x + 16.0f, ry + 15.0f, 60.0f);
+    if (it->logo[0]) esportesui_logo(it->logo, sport, (GfxRect){st.x + 84.0f, ry + 8.0f, 40.0f, 40.0f});
+    gd_tx(GD_BODYL, it->nome, NV_C_GLASS_FG, st.x + 138.0f, ry + 15.0f, 400.0f);
+    if (!spoiler) {
+      const int val[6] = {it->jogos, it->vitorias, it->empates, it->derrotas, it->saldo, it->pontos};
+      for (int c = 0; c < 6; c++) {
+        if (c == 4 && val[c] < 0) snprintf(v, sizeof v, "−%d", -val[c]);
+        else snprintf(v, sizeof v, c == 4 && val[c] > 0 ? "+%d" : "%d", val[c]);
+        gs_tx_dir(c == 5 ? GD_TITLE : GD_BODYL, v, NV_C_GLASS_FG,
+                  st.x + COL[c] + (c >= 4 ? 72.0f : 64.0f), ry + (c == 5 ? 11.0f : 15.0f), 100.0f);
       }
     }
-  } else if (esportes_classificacao_carregando()) {
-    gs_tx(TXT_ILHA_CORPO, i18n("Carregando…"), NV_C_GLASS_FG_66, stage.x, stage.y + 48.0f, stage.w);
-  } else {
-    gs_tx(TXT_ILHA_CORPO, i18n("Nenhum resultado"), NV_C_GLASS_FG_66, stage.x, stage.y + 48.0f, stage.w);
+    gs_cor((GfxRect){st.x, ry + 56.0f, st.w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
   }
 }
 
@@ -1583,58 +1879,42 @@ static void gs_comp_draw(void) {
 
   gfx_opacidade_grupo = og * compAlpha;
 
-  /* 1. Competition header (96x96 logo + Display name + Esportes e ligas 3100) */
+  /* 1. Cabecalho: logo 96 em papel, nome 40/700, temporada e o seletor (3100). */
   {
-    GfxRect logoBox = {48.0f, 112.0f + shiftY, 96.0f, 96.0f};
-    gs_cor(logoBox, (float)NV_R_CARD, NV_C_EO_TEXT, 1.0f);
-    esportesui_logo(gs_comp_league.logo, sport, (GfxRect){logoBox.x + 10.0f, logoBox.y + 10.0f, 76.0f, 76.0f});
-    gs_tx(TXT_ILHA_TITULO, gs_comp_league.nome[0] ? gs_comp_league.nome : i18n("Ligas"),
-          NV_C_GLASS_FG, 166.0f, 114.0f + shiftY, 1100.0f);
-    const EspModalidade *mod = esportes_modalidade(sport);
-    gs_tx(TXT_ILHA_SUB, mod ? i18n(mod->nome) : i18n("Temporada"),
-          NV_C_GLASS_FG_66, 166.0f, 168.0f + shiftY, 800.0f);
-    const char *pickerTxt = i18n("Esportes e ligas");
-    float bwPicker = fmaxf(244.0f, gs_pill_btn_w(pickerTxt, "aj_trophy"));
-    gv_button(3100, pickerTxt, "aj_trophy", 1872.0f - bwPicker, 128.0f, bwPicker, 0, 1);
+    GfxRect lb = {48.0f, 116.0f + shiftY, 96.0f, 96.0f};
+    if (gs_comp_league.logo[0]) gs_marca_papel(gs_comp_league.logo, lb, 21.0f, 12.0f, NV_C_QR_PAPER);
+    else {
+      gs_cor(lb, 21.0f, NV_C_QR_PAPER, 1.0f);
+      char mg[8];
+      gs_picker_monogram(gs_comp_league.nome, mg);
+      gd_tx(GD_TITLE, mg, GD_PAPEL_TINTA, lb.x + (96.0f - gd_larg(GD_TITLE, mg)) * 0.5f, lb.y + 31.0f, 96.0f);
+    }
+    gd_tx(TXT_VOD_40B, gs_comp_league.nome[0] ? gs_comp_league.nome : i18n("Ligas"),
+          NV_C_GLASS_FG, 168.0f, 126.0f + shiftY, 1380.0f);
+    char temp[120];
+    gs_comp_temporada(sport, isCup, temp, sizeof temp);
+    gd_tx(GD_BODY, temp, NV_C_GLASS_FG_88, 168.0f, 178.0f + shiftY, 1380.0f);
+    const char *t = i18n("Esportes e ligas");
+    float w = gs_pilula_w(t, "aj_trophy", 24.0f, 10.0f, 0);
+    gs_pilula_fx(3100, t, "aj_trophy", 0, 1872.0f - w, 136.0f, w, 24.0f, 10.0f, NV_C_GLASS_KEY, 0, 0);
   }
 
-  /* 2. Internal Competition Tabs (3110..3114, h=56, INSTANT 0ms switch on <-/->!) */
+  /* 2. Abas da competicao (3110..3114): foco no acento, a pagina ativa em
+   * $glass-seg-on quando o foco esta noutro lugar, demais sem placa. */
   {
-    char liveLbl[48];
-    if (nLive > 0) snprintf(liveLbl, sizeof liveLbl, "%s · %d", i18n("Ao vivo"), nLive);
-    else snprintf(liveLbl, sizeof liveLbl, "%s", i18n("Ao vivo"));
-    const char *tabNames[5] = {
-      i18n("Jogos"), liveLbl, i18n("Próximos"), i18n("Resultados"),
-      i18n(isCup ? "Chave" : "Tabela")
-    };
+    char aoVivo[48];
+    if (nLive > 0) snprintf(aoVivo, sizeof aoVivo, "%s · %d", i18n("Ao vivo"), nLive);
+    else snprintf(aoVivo, sizeof aoVivo, "%s", i18n("Ao vivo"));
+    const char *abas[5] = {i18n("Jogos"), aoVivo, i18n("Próximos"), i18n("Resultados"), i18n(isCup ? "Chave" : "Tabela")};
     float tx = 48.0f;
     for (int i = 0; i < 5; i++) {
-      TxtLinha ml = txt_linha_bruta(TXT_ILHA_CORPO, tabNames[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      float tw = fmaxf(114.0f, (float)ml.w + 48.0f);
-      GfxRect tr = {tx, 232.0f, tw, 56.0f};
-      int id = 3110 + i;
-      int foc = gv_btn_foc(id);
-      int act = (gs_comp_tab == i);
-      float cr, cg, cb;
-      if (foc) {
-        plrui_pilula_foco(gv_foco_folha(tr), 1.0f);
-        cr = cg = cb = (float)ajustes_tinta_foco() / 255.0f;
-      } else if (act) {
-        gs_cor(tr, 28.0f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, 1.0f);
-        cr = GFX_TOK_R(NV_C_GLASS_FG); cg = GFX_TOK_G(NV_C_GLASS_FG); cb = GFX_TOK_B(NV_C_GLASS_FG);
-      } else {
-        cr = GFX_TOK_R(NV_C_GLASS_FG_88); cg = GFX_TOK_G(NV_C_GLASS_FG_88); cb = GFX_TOK_B(NV_C_GLASS_FG_88);
-      }
-      TxtLinha tl = txt_linha_corta_bruta(TXT_ILHA_CORPO, tabNames[i],
-                                          (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, tw - 24.0f);
-      txt_desenhar(tl, tr.x + (tw - (float)tl.w) * 0.5f, tr.y + (tr.h - (float)tl.h) * 0.5f);
-      ponteiro_alvo(tr.x, tr.y, tr.w, tr.h, point_focus, point_activate, id, 0);
-      gv_registra(id, tr.x, tr.y, tr.w, tr.h);
-      tx += tw + 12.0f;
+      float w = gs_pilula_w(abas[i], NULL, 24.0f, 0.0f, gs_comp_tab == i);
+      gs_pilula_fx(3110 + i, abas[i], NULL, 0, tx, 236.0f, w, 24.0f, 0.0f, 0, gs_comp_tab == i, 0);
+      tx += w + 12.0f;
     }
   }
 
-  /* 3. Left Stage (48, 324, 1064, 405) — ONLY this stage swaps between tabs! */
+  /* 3. Palco (48, 324, 1064, 405): so ele troca entre as abas. */
   {
     GfxRect stage = {48.0f, 324.0f + shiftY, 1064.0f * sx, 405.0f};
     if (gs_comp_tab == 4) {
@@ -1645,96 +1925,92 @@ static void gs_comp_draw(void) {
     }
   }
 
-  /* 4. Fixed Right Preview (1152, 324, 720, 405) & Onde assistir (1152, 745, 720, 56) */
+  /* 4. Previa fixa (1152, 324, 720, 405) e «Onde assistir» (1152, 745, 720, 56). */
   {
     const EspEvento *pvEv = nAll > 0 ? &gs_games[allIds[gs_comp_sel_idx]] : NULL;
     GfxRect pv = {1152.0f, 324.0f, 720.0f, 405.0f};
-    gs_preview_desenhar(pv, pvEv, sport, 1.0f, (float)NV_R_CONTAINER, 1, 0, 0);
+    gs_preview_desenhar(pv, pvEv, sport, 1.0f, (float)NV_R_PANEL, 0, 0, 0);
+    {
+      static const float pos[3] = {0.0f, 0.62f, 1.0f};
+      const unsigned cor[3] = {GD_COM_ALFA(NV_C_FLOW00_HERO_SCRIM_90, 0), GD_COM_ALFA(NV_C_FLOW00_HERO_SCRIM_90, 0),
+                               GD_COM_ALFA(NV_C_FLOW00_HERO_SCRIM_90, 230)};
+      gfx_degrade(pv, (float)NV_R_PANEL, 0, 3, pos, cor);
+    }
+    gs_disco((GfxRect){pv.x + pv.w - 72.0f, pv.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 20.0f);
     if (pvEv) {
-      char cap[260], kick[24] = "";
-      struct tm lt;
-      if (localtime_r(&pvEv->inicio, &lt)) hora_tela(kick, sizeof kick, &lt);
-      const char *sub = (pvEv->estado == 1) ? i18n("Ao vivo")
-                      : (pvEv->estado == 2) ? i18n("Encerrado") : kick;
-      gs_tx(TXT_ILHA_SUB, sub, NV_C_GLASS_FG_88, pv.x + 22.0f, pv.y + pv.h - 72.0f, pv.w - 44.0f);
-      if (pvEv->nParticipantes == 2 && pvEv->estado != 0 && !spoiler && pvEv->participantes[0].pontos[0]) {
+      char cap[280], q[160];
+      gs_evento_quando(pvEv, spoiler, 0, q, sizeof q);
+      gd_tx(GD_APOIO, q, NV_C_GLASS_FG_88, pv.x + 24.0f, pv.y + 325.0f, pv.w - 48.0f);
+      if (pvEv->nParticipantes == 2 && pvEv->estado != 0 && !spoiler && pvEv->participantes[0].pontos[0])
         snprintf(cap, sizeof cap, "%s %s–%s %s", pvEv->participantes[0].nome, pvEv->participantes[0].pontos,
                  pvEv->participantes[1].pontos, pvEv->participantes[1].nome);
-      } else {
-        snprintf(cap, sizeof cap, "%s", pvEv->nome);
-      }
-      gs_tx(TXT_ILHA_NOME, cap, NV_C_GLASS_FG, pv.x + 22.0f, pv.y + pv.h - 44.0f, pv.w - 44.0f);
+      else if (pvEv->nParticipantes == 2)
+        snprintf(cap, sizeof cap, "%s × %s", pvEv->participantes[0].nome, pvEv->participantes[1].nome);
+      else snprintf(cap, sizeof cap, "%s", pvEv->nome);
+      gd_tx(GD_BODYL, cap, NV_C_GLASS_FG, pv.x + 24.0f, pv.y + 349.0f, pv.w - 48.0f);
     }
 
-    /* Onde assistir integrated bar (1152, 745, 720, 56) */
     GfxRect ow = {1152.0f, 745.0f, 720.0f, 56.0f};
     int foc = gv_btn_foc(3130);
     if (foc) plrui_pilula_foco(gv_foco_folha(ow), 1.0f);
-    else gs_cor(ow, (float)NV_R_CARD, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 1.0f);
-    float cr, cg, cb;
-    gv_tinta(foc, 0, &cr, &cg, &cb);
-    gfx_icone((GfxRect){ow.x + 18.0f, ow.y + 16.0f, 24.0f, 24.0f}, "aj_tv", cr, cg, cb, 1.0f);
-    char owLbl[200], cid[128], cnome[160];
-    const char *actCh = NULL;
-    if (pvEv && gs_watch_active_id[0] && !strcmp(pvEv->id, gs_selected.id)) {
-      for (int j = 0; j < gs_watch_n; j++) {
-        if (gs_watch_id_match(gs_watch[j].id, gs_watch_active_id)) { actCh = gs_watch[j].name; break; }
-      }
+    else gs_cor(ow, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
+    unsigned tinta = foc ? gd_tinta_foco() : NV_C_GLASS_FG;
+    char cid[128], cnome[160], rot[260], logo[512];
+    const char *ch = NULL;
+    if (pvEv && gs_watch_active_id[0] && !strcmp(pvEv->id, gs_selected.id))
+      for (int j = 0; j < gs_watch_n; j++)
+        if (gs_watch_id_match(gs_watch[j].id, gs_watch_active_id)) {
+          ch = gs_watch[j].name;
+          snprintf(cid, sizeof cid, "%s", gs_watch[j].id);
+          break;
+        }
+    if (!ch) ch = gs_evento_canal(pvEv, cid, sizeof cid, cnome, sizeof cnome);
+    int num = gs_canal_info(cid, logo, sizeof logo);
+    int u = snprintf(rot, sizeof rot, "%s%s%s", i18n("Onde assistir"), ch[0] ? " · " : "", ch);
+    if (num > 0 && u > 0 && u < (int)sizeof rot) {
+      snprintf(rot + u, sizeof rot - (size_t)u, " · ");
+      size_t v = strlen(rot);
+      snprintf(rot + v, sizeof rot - v, i18n("canal %d"), num);
     }
-    const char *ch = actCh ? actCh
-                   : (pvEv && espcasar_resolver_canal_preferido(pvEv, cid, sizeof cid, cnome, sizeof cnome, NULL, 0))
-                     ? cnome : (pvEv && pvEv->nEmissoras ? pvEv->emissoras[0] : "");
-    snprintf(owLbl, sizeof owLbl, "%s%s%s", i18n("Onde assistir"), ch[0] ? " · " : "", ch);
-    TxtLinha ol = txt_linha_corta_bruta(TXT_ILHA_CORPO, owLbl, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, ow.w - 92.0f);
-    txt_desenhar(ol, ow.x + 54.0f, ow.y + (ow.h - (float)ol.h) * 0.5f);
-    gfx_icone((GfxRect){ow.x + ow.w - 34.0f, ow.y + 19.0f, 18.0f, 18.0f}, "aj_chevron-right", cr, cg, cb, 0.85f);
+    GfxRect disco = {ow.x + 8.0f, ow.y + 8.0f, 40.0f, 40.0f};
+    if (logo[0]) gs_marca_papel(logo, disco, 20.0f, 4.0f, NV_C_QR_PAPER);
+    else gs_cor(disco, 20.0f, NV_C_GLASS_SEG_ON, 1.0f);
+    if (!logo[0]) gd_icone("aj_tv", disco.x + 9.0f, disco.y + 9.0f, 22.0f, tinta);
+    gd_tx(foc ? GD_BODYL_SEL : GD_BODYL, rot, tinta, ow.x + 62.0f, ow.y + 15.0f, ow.w - 120.0f);
+    gd_icone("aj_chevron-right", ow.x + ow.w - 42.0f, ow.y + 17.0f, 22.0f, foc ? tinta : NV_C_GLASS_FG_66);
     ponteiro_alvo(ow.x, ow.y, ow.w, ow.h, point_focus, point_activate, 3130, 0);
     gv_registra(3130, ow.x, ow.y, ow.w, ow.h);
   }
 
-  /* 5. Bottom shelf "Hoje e próximos" (4 cards y=860..1016, IDs 3140..3143) */
+  /* 5. «Hoje e a seguir»: quatro cartoes 444x156 a cada 460 (3140..3143). */
   {
-    gs_tx(TXT_ILHA_NOME, i18n("Hoje e próximos"), NV_C_GLASS_FG, 48.0f, 822.0f, 600.0f);
-    float cw = (1824.0f - 60.0f) / 4.0f * sx;
-    float gap = 20.0f * sx;
+    gd_tx(GD_TITLE, i18n("Hoje e a seguir"), NV_C_GLASS_FG, 48.0f, 817.0f, 900.0f);
+    float cw = (GV_MW - 48.0f) / 4.0f, raio = (float)NV_R_TILE;
     int show = nAll > 4 ? 4 : nAll;
     for (int i = 0; i < show; i++) {
       const EspEvento *g = &gs_games[allIds[i]];
       int id = 3140 + i;
-      int foc = gv_btn_foc(id);
-      GfxRect r = {48.0f + (float)i * (cw + gap), 860.0f, cw, 156.0f};
-      gs_cor(r, (float)NV_R_CARD, NV_C_SOLID_INFO, 1.0f);
+      GfxRect r = {48.0f + (float)i * (cw + 16.0f), 860.0f, cw, 156.0f};
+      gs_cor(r, raio, NV_C_SOLID_INFO, 1.0f);
+      esportesui_fundo_limpo(r, sport, raio);
       {
-        GfxRecorteAnt ca = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-        esportesui_fundo(r, sport, foc);
-        gs_cor((GfxRect){r.x, r.y + 42.0f, r.w, r.h - 42.0f}, 0.0f, NV_C_FLOW00_TITLE_SCRIM, 0.94f);
-        gfx_recorte_voltar(ca);
+        /* Faixa do texto do meio para baixo e sombra da esquerda, uma so passada cada. */
+        static const float ph[2] = {0.15f, 1.0f}, pv2[4] = {0.0f, 0.41f, 0.4101f, 1.0f};
+        const unsigned ch[2] = {NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_35};
+        const unsigned cv[4] = {GD_COM_ALFA(NV_C_FLOW00_TITLE_SCRIM, 0), GD_COM_ALFA(NV_C_FLOW00_TITLE_SCRIM, 0),
+                                NV_C_FLOW00_TITLE_SCRIM, NV_C_FLOW00_TITLE_SCRIM};
+        gfx_degrade(r, raio, 1, 2, ph, ch);
+        gfx_degrade(r, raio, 0, 4, pv2, cv);
       }
-      if (foc) gv_linha_foco(r, (float)NV_R_CARD, 1.0f);
-      else gs_anel(r, (float)NV_R_CARD, (float)NV_BORDER_FLOW00_HAIRLINE, NV_C_STROKE_SOFT, 0.85f);
-
-      for (int p = 0; p < g->nParticipantes && p < 2; p++) {
-        gs_team(&g->participantes[p], sport, r.x + 18.0f + (float)p * 42.0f, r.y + 18.0f, 36.0f);
-      }
-      gs_tx(TXT_ILHA_CORPO, g->nome, NV_C_GLASS_FG, r.x + 18.0f, r.y + 72.0f, cw - 36.0f);
-
-      char sub[160], kick[24] = "";
-      struct tm lt;
-      if (localtime_r(&g->inicio, &lt)) hora_tela(kick, sizeof kick, &lt);
-      if (g->estado == 2) {
-        if (!spoiler && g->nParticipantes == 2 && g->participantes[0].pontos[0]) {
-          snprintf(sub, sizeof sub, "%s · %s–%s", i18n("Encerrado"), g->participantes[0].pontos, g->participantes[1].pontos);
-        } else {
-          snprintf(sub, sizeof sub, "%s", i18n("Encerrado"));
-        }
-      } else if (g->estado == 1) {
-        snprintf(sub, sizeof sub, "%s%s%s", i18n("Ao vivo"),
-                 g->nEmissoras ? " · " : "", g->nEmissoras ? g->emissoras[0] : "");
-      } else {
-        snprintf(sub, sizeof sub, "%s%s%s", kick[0] ? kick : i18n("Em breve"),
-                 g->nEmissoras ? " · " : "", g->nEmissoras ? g->emissoras[0] : "");
-      }
-      gs_tx(TXT_ILHA_SUB, sub, NV_C_GLASS_FG_88, r.x + 18.0f, r.y + 108.0f, cw - 36.0f);
+      if (gv_btn_foc(id)) gs_foco_foto(r, raio);
+      for (int p = 0; p < g->nParticipantes && p < 2; p++)
+        gs_team(&g->participantes[p], sport, r.x + 20.0f + (float)p * 48.0f, r.y + 20.0f, 40.0f);
+      char nome[260], q[260];
+      if (g->nParticipantes == 2) snprintf(nome, sizeof nome, "%s × %s", g->participantes[0].nome, g->participantes[1].nome);
+      else snprintf(nome, sizeof nome, "%s", g->nome);
+      gd_tx(GD_BODYL, nome, NV_C_GLASS_FG, r.x + 20.0f, r.y + 66.0f, cw - 40.0f);
+      gs_evento_quando(g, spoiler, 1, q, sizeof q);
+      gd_tx(GD_CAP, q, NV_C_GLASS_FG_88, r.x + 20.0f, r.y + 99.0f, cw - 40.0f);
       ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
       ponteiro_alvo_segurar(gs_comp_hold);
       gv_registra(id, r.x, r.y, r.w, r.h);
@@ -1750,38 +2026,6 @@ static GfxRect gs_ajustes_rect_atual(float targetH) {
   return gs_mix_rect(gs_ajustes_origem, dest, k);
 }
 
-static void gs_ajustes_draw_row(int id, const char *icon, const char *title, const char *sub,
-                                const char *val, float x, float y, float w) {
-  float h = sub && sub[0] ? 64.0f : 52.0f;
-  GfxRect r = {x, y, w, h};
-  int foc = gv_btn_foc(id);
-  float cr, cg, cb;
-  if (foc) {
-    plrui_pilula_foco(gv_foco_folha(r), 1.0f);
-    cr = cg = cb = (float)ajustes_tinta_foco() / 255.0f;
-  } else {
-    cr = GFX_TOK_R(NV_C_GLASS_FG); cg = GFX_TOK_G(NV_C_GLASS_FG); cb = GFX_TOK_B(NV_C_GLASS_FG);
-  }
-  if (icon && icon[0]) gfx_icone((GfxRect){x + 18.0f, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, icon, cr, cg, cb, 1.0f);
-  float vw = val && val[0] ? (float)txt_linha_bruta(TXT_ILHA_SUB, val, 255, 255, 255, 255).w + 24.0f : 0.0f;
-  float tw = w - 56.0f - vw - 16.0f;
-  if (sub && sub[0]) {
-    TxtLinha l1 = txt_linha_corta_bruta(TXT_ILHA_CORPO, title, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, tw);
-    txt_desenhar(l1, x + 54.0f, y + 8.0f);
-    TxtLinha l2 = txt_linha_corta_bruta(TXT_ILHA_SUB, sub, (int)(cr * 195), (int)(cg * 195), (int)(cb * 195), 255, tw);
-    txt_desenhar(l2, x + 54.0f, y + 36.0f);
-  } else {
-    TxtLinha l1 = txt_linha_corta_bruta(TXT_ILHA_CORPO, title, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, tw);
-    txt_desenhar(l1, x + 54.0f, y + (h - (float)l1.h) * 0.5f);
-  }
-  if (val && val[0]) {
-    TxtLinha vl = txt_linha_bruta(TXT_ILHA_SUB, val, (int)(cr * 220), (int)(cg * 220), (int)(cb * 220), 255);
-    txt_desenhar(vl, x + w - 18.0f - (float)vl.w, y + (h - (float)vl.h) * 0.5f);
-  }
-  ponteiro_alvo(x, y, w, h, point_focus, point_activate, id, 0);
-  gv_registra(id, x, y, w, h);
-}
-
 static void gs_ajustes_draw(void) {
   /* Override guiav5ui.c legacy .96->1 transform so E-03 runs authentic T5 Clock Island. */
   gfx_sem_transformar();
@@ -1795,62 +2039,66 @@ static void gs_ajustes_draw(void) {
   }
   gs_ajustes_montar_ligas();
   if (gv_reg && focus < 0) focus = gs_ajustes_nligas > 0 ? 2050 : 2036;
-  float targetH = 108.0f + (gs_ajustes_nligas > 0 ? 32.0f + (float)gs_ajustes_nligas * 68.0f : 0.0f) + 32.0f + 4.0f * 68.0f + 24.0f;
-  if (targetH > 960.0f) targetH = 960.0f;
+  float targetH = 87.0f + (gs_ajustes_nligas > 0 ? 38.0f + (float)gs_ajustes_nligas * 83.0f : 0.0f) + 38.0f + 4.0f * 83.0f - 16.0f + 28.0f;
+  if (targetH > 1018.0f) targetH = 1018.0f;
 
   GfxRect ir = gs_ajustes_rect_atual(targetH);
   float veuA = (float)f05_ilha_veu_alfa_atual(&gs_ajustes_ilha);
   float formaA = (float)f05_ilha_forma_alfa(&gs_ajustes_ilha);
   float contA = (float)f05_ilha_conteudo_alfa_atual(&gs_ajustes_ilha);
+  float k = (float)f05_ilha_caixa_frac(&gs_ajustes_ilha);
+  float raio = (float)f05_mix(29.0, NV_R_ISLAND, k);
 
   if (gv_reg) ponteiro_camada();
-  /* Dark scrim over background + dense backing under T5 island so agenda does not bleed through (P2-06). */
   gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
-  gs_sombra(ir, (float)NV_R_ISLAND, formaA);
-  gs_cor(ir, (float)NV_R_ISLAND, NV_C_FLOW00_HERO_SCRIM_90, formaA * 0.84f);
-  gs_material_modal(ir, (float)NV_R_ISLAND, formaA);
-  gs_relogio_ilha(ir.x + ir.w, 63.0f, 1.0f);
+  gd_sombra(ir, raio, formaA);
+  gd_painel(ir, raio, 1, formaA);
+  gd_relogio_cresce(ir.x + ir.w, k, 0);
 
   if (contA > 0.01f) {
     gfx_opacidade_grupo = contA;
     GfxRecorteAnt clip = gfx_recorte_dentro(ir.x, ir.y, ir.w, ir.h);
-    float px = ir.x + 28.0f, rw = ir.w - 56.0f;
-    gs_tx(TXT_G28B, i18n("Ajustes de esportes"), NV_C_GLASS_FG, px, ir.y + 18.0f, 410.0f);
-    gs_cor((GfxRect){ir.x, ir.y + 66.0f, ir.w, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-
-    float cy = ir.y + 84.0f;
+    float px = 1260.0f, rw = 584.0f, cy = 118.0f;
+    gd_tx(GD_TITLE, i18n("Ajustes de esportes"), NV_C_GLASS_FG, px, 47.0f, 420.0f);
+    gs_cor((GfxRect){1232.0f, 97.0f, 640.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
     if (gs_ajustes_nligas > 0) {
-      gs_tx(TXT_ILHA_SUB, i18n("Ligas visíveis"), NV_C_GLASS_FG_66, px, cy, rw);
-      cy += 30.0f;
+      gd_grupo(i18n("Ligas visíveis"), px, cy);
+      cy += 38.0f;
       for (int i = 0; i < gs_ajustes_nligas; i++) {
-        int k = gs_ajustes_ligas[i];
-        int m = esportes_catalogo_modalidade(k);
-        const EspLiga *l = esportes_catalogo_liga(k);
+        int kc = gs_ajustes_ligas[i], m = esportes_catalogo_modalidade(kc), nEv = 0;
+        const EspLiga *l = esportes_catalogo_liga(kc);
+        const EspModalidade *mod = esportes_modalidade(m);
         int vis = l && esportes_liga_habilitada(m, l->id);
-        int nEv = esportes_catalogo_eventos_n(k);
-        char sub[128];
-        snprintf(sub, sizeof sub, "%s · %d %s",
-                 i18n(esportes_modalidade(m)->nome), nEv, i18n(nEv == 1 ? "partida" : "partidas"));
-        gs_ajustes_draw_row(2050 + i, vis ? "aj_eye" : "aj_eye-off", l ? l->nome : "",
-                            sub, i18n(vis ? "Visível" : "Oculto"), px, cy, rw);
-        cy += 68.0f;
+        for (int e = 0; e < esportes_catalogo_eventos_n(kc); e++) {
+          const EspEvento *ev = esportes_catalogo_evento(kc, e);
+          if (ev && gs_today(ev->inicio)) nEv++;
+        }
+        char hoje[48], sub[128];
+        if (nEv > 1) snprintf(hoje, sizeof hoje, i18n("%d jogos hoje"), nEv);
+        else snprintf(hoje, sizeof hoje, "%s", i18n(nEv ? "1 jogo hoje" : mod && !strcmp(mod->id, "racing") ? "sem corrida hoje" : "sem jogos hoje"));
+        snprintf(sub, sizeof sub, "%s · %s", mod ? i18n(mod->nome) : "", hoje);
+        gd_linha(2050 + i, vis ? "aj_eye" : "aj_eye-off", l ? l->nome : "", sub, i18n(vis ? "Visível" : "Oculta"), px, cy, rw);
+        cy += 83.0f;
       }
-      cy += 8.0f;
     }
-
-    gs_tx(TXT_ILHA_SUB, i18n("Agenda"), NV_C_GLASS_FG_66, px, cy, rw);
-    cy += 30.0f;
-    gs_ajustes_draw_row(2036, "aj_eye-off", i18n("Ocultar placares"), i18n("Sem spoilers"),
-                        i18n(gs_sem_spoiler() ? "Sim" : "Não"), px, cy, rw);
-    cy += 68.0f;
-    gs_ajustes_draw_row(2038, "aj_star", i18n("Só meus times"), i18n("Meus times"),
-                        i18n(gs_so_meus_times ? "Sim" : "Não"), px, cy, rw);
-    cy += 68.0f;
-    gs_ajustes_draw_row(2037, "aj_radio", i18n("Troca automática"), i18n("Agenda"),
-                        i18n(glem_autosintonia_ativa() ? "Sim" : "Não"), px, cy, rw);
-    cy += 68.0f;
-    gs_ajustes_draw_row(2035, "aj_check", i18n("Conferir canal"), i18n("Jogo no canal certo"),
-                        i18n(espcasar_ligado() ? "Sim" : "Não"), px, cy, rw);
+    gd_grupo(i18n("Agenda"), px, cy);
+    cy += 38.0f;
+    gd_linha(2036, "aj_eye-off", i18n("Ocultar placares"), i18n("Esconde gols e resultados"),
+             i18n(gs_sem_spoiler() ? "Sim" : "Não"), px, cy, rw);
+    cy += 83.0f;
+    {
+      char seg[64];
+      int n = esportes_favoritos_times();
+      if (n == 1) snprintf(seg, sizeof seg, "%s", i18n("1 time seguido"));
+      else snprintf(seg, sizeof seg, i18n("%d times seguidos"), n);
+      gd_linha(2038, "aj_star", i18n("Só meus times"), seg, i18n(gs_so_meus_times ? "Sim" : "Não"), px, cy, rw);
+    }
+    cy += 83.0f;
+    gd_linha(2037, "aj_radio", i18n("Troca automática"), i18n("Muda de canal no início do jogo"),
+             i18n(glem_autosintonia_ativa() ? "Sim" : "Não"), px, cy, rw);
+    cy += 83.0f;
+    gd_linha(2035, "aj_check-check", i18n("Conferir canal"), i18n("Verifica a programação antes de abrir"),
+             i18n(espcasar_ligado() ? "Sim" : "Não"), px, cy, rw);
     gfx_recorte_voltar(clip);
   }
   gfx_opacidade_grupo = ogIn;
@@ -1865,72 +2113,59 @@ static void gs_watch_sheet_draw(void) {
   gfx_opacidade_grupo = 1.0f;
   if (gv_reg) ponteiro_camada();
 
-  /* Dim background around the preview without touching a single pixel of the preview! */
+  /* Veu 90% em volta da previa, que fica intacta. */
   {
     GfxRect pv = gs_watch_preview_rect;
-    float tw = 1920.0f, th = 1080.0f;
-    if (pv.y > 0.0f) gs_cor((GfxRect){0.0f, 0.0f, tw, pv.y}, 0.0f, NV_C_FLOW00_HERO_SCRIM_90, 0.86f);
-    if (pv.y + pv.h < th) gs_cor((GfxRect){0.0f, pv.y + pv.h, tw, th - (pv.y + pv.h)}, 0.0f, NV_C_FLOW00_HERO_SCRIM_90, 0.86f);
-    if (pv.x > 0.0f) gs_cor((GfxRect){0.0f, pv.y, pv.x, pv.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_90, 0.86f);
-    if (pv.x + pv.w < tw) gs_cor((GfxRect){pv.x + pv.w, pv.y, tw - (pv.x + pv.w), pv.h}, 0.0f, NV_C_FLOW00_HERO_SCRIM_90, 0.86f);
+    const float tw = 1920.0f, th = 1080.0f;
+    const unsigned v = NV_C_FLOW00_HERO_SCRIM_90;
+    if (pv.y > 0.0f) gs_cor((GfxRect){0.0f, 0.0f, tw, pv.y}, 0.0f, v, 1.0f);
+    if (pv.y + pv.h < th) gs_cor((GfxRect){0.0f, pv.y + pv.h, tw, th - (pv.y + pv.h)}, 0.0f, v, 1.0f);
+    if (pv.x > 0.0f) gs_cor((GfxRect){0.0f, pv.y, pv.x, pv.h}, 0.0f, v, 1.0f);
+    if (pv.x + pv.w < tw) gs_cor((GfxRect){pv.x + pv.w, pv.y, tw - (pv.x + pv.w), pv.h}, 0.0f, v, 1.0f);
   }
-
-  /* Re-draw crisp preview above the dim layer so ZERO scrim darkens the preview! */
   int sport = gs_sport_id(gs_selected.modalidade);
   if (sport < 0) sport = 0;
-  gs_preview_desenhar(gs_watch_preview_rect, &gs_selected, sport, 1.0f, (float)NV_R_CONTAINER, 1, 1, 0);
+  gs_preview_veu = 1;
+  gs_preview_c06 = gs_mc_ramo_futuro ? 1.0f : 0.0f;
+  gs_preview_desenhar(gs_watch_preview_rect, &gs_selected, sport, 1.0f, (float)NV_R_CONTAINER, 2, 1, 0);
+  gs_preview_veu = 0;
+  gs_preview_c06 = 0.0f;
 
-  /* Solid dark panel (68, 160, <=760, 519) strictly to the left of the preview (0 blur). */
+  /* Folha (68, 160, 760), sempre a esquerda da previa. */
   float prW = 760.0f;
-  if (gs_watch_preview_rect.x > 400.0f && 68.0f + prW > gs_watch_preview_rect.x - 24.0f) {
+  if (gs_watch_preview_rect.x > 400.0f && 68.0f + prW > gs_watch_preview_rect.x - 24.0f)
     prW = gs_watch_preview_rect.x - 68.0f - 24.0f;
-  }
-  GfxRect pr = {68.0f, 160.0f, prW, 519.0f};
-  gs_material_solido(pr, (float)NV_R_PANEL, 1.0f);
+  int show = gs_watch_n > 4 ? 4 : gs_watch_n;
+  GfxRect pr = {68.0f, 160.0f, prW, gs_watch_sheet_mode && show > 3 ? 519.0f + 126.0f * (float)(show - 3) : 519.0f};
+  gd_sombra(pr, (float)NV_R_ISLAND, 1.0f);
+  gd_material(pr, (float)NV_R_ISLAND, GFX_VIDRO_DENS_MODAL, 1.0f);
 
-  float px = pr.x + 32.0f, rw = pr.w - 64.0f;
+  float px = pr.x + 28.0f, rw = pr.w - 56.0f;
   if (gs_watch_sheet_mode) {
-    gs_tx(TXT_G28B, i18n("Onde assistir"), NV_C_GLASS_FG, px, pr.y + 28.0f, rw);
-    gs_tx(TXT_ILHA_SUB, gs_selected.nome, NV_C_GLASS_FG_66, px, pr.y + 72.0f, rw);
-
-    int show = gs_watch_n > 4 ? 4 : gs_watch_n;
+    gd_tx(GD_TITLE, i18n("Onde assistir"), NV_C_GLASS_FG, px, pr.y + 28.0f, rw);
+    if (show) gd_tx(GD_BODY, i18n("Escolha o canal sem perder a posição do vídeo."), NV_C_TEXT_SECONDARY, px, pr.y + 86.0f, rw);
     for (int j = 0; j < show; j++) {
-      int id = 2040 + j;
-      int foc = gv_btn_foc(id);
+      int id = 2040 + j, foc = gv_btn_foc(id);
       int isActive = gs_watch_active_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_active_id) : 0;
       int isPending = gs_watch_pending_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_pending_id) : 0;
-      GfxRect rr = {px, pr.y + 114.0f + (float)j * 92.0f, rw, 80.0f};
-      float cr, cg, cb;
-      if (foc) {
-        plrui_pilula_foco(gv_foco_folha(rr), 1.0f);
-        cr = cg = cb = (float)ajustes_tinta_foco() / 255.0f;
-      } else {
-        gs_cor(rr, (float)NV_R_CARD, NV_C_SOLID_INFO, 1.0f);
-        cr = GFX_TOK_R(NV_C_GLASS_FG); cg = GFX_TOK_G(NV_C_GLASS_FG); cb = GFX_TOK_B(NV_C_GLASS_FG);
-      }
-      GfxRect lb = {rr.x + 14.0f, rr.y + 14.0f, 52.0f, 52.0f};
-      gs_cor(lb, (float)NV_R_COMPACT, NV_C_EO_TEXT, 1.0f);
-      if (gs_watch[j].logo[0]) {
-        esportesui_logo(gs_watch[j].logo, sport, (GfxRect){lb.x + 6.0f, lb.y + 6.0f, 40.0f, 40.0f});
-      } else {
-        gfx_icone((GfxRect){lb.x + 14.0f, lb.y + 14.0f, 24.0f, 24.0f}, "aj_tv", GFX_TOK_RGBA(NV_C_GLASS_TINTA));
-      }
-      TxtLinha nl = txt_linha_corta_bruta(TXT_ILHA_NOME, gs_watch[j].name, (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), 255, rw - 140.0f);
-      txt_desenhar(nl, rr.x + 82.0f, rr.y + 14.0f);
-      char sub[180];
-      if (isPending) {
-        snprintf(sub, sizeof sub, "%s · %s",
-                 i18n(j == 0 ? "Principal" : "Alternativa"),
-                 i18n("Abrindo…"));
-      } else {
-        snprintf(sub, sizeof sub, "%s · %s",
-                 i18n(j == 0 ? "Principal" : "Alternativa"),
-                 i18n(gs_watch[j].confirmed ? "Confirmado na grade" : "Emissora oficial"));
-      }
-      TxtLinha sl = txt_linha_corta_bruta(TXT_ILHA_SUB, sub, (int)(cr * 195), (int)(cg * 195), (int)(cb * 195), 255, rw - 140.0f);
-      txt_desenhar(sl, rr.x + 82.0f, rr.y + 46.0f);
-      gfx_icone((GfxRect){rr.x + rw - 38.0f, rr.y + 29.0f, 22.0f, 22.0f},
-                isActive ? "aj_check" : "aj_chevron-right", cr, cg, cb, 1.0f);
+      GfxRect rr = {px, pr.y + 135.0f + (float)j * 126.0f, rw, 104.0f};
+      unsigned t1 = NV_C_GLASS_FG, t2 = NV_C_TEXT_SECONDARY;
+      if (foc && ajustes_foco_acento()) { plrui_linha_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = gd_tinta_foco(); }
+      else if (foc) { gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = GD_PAPEL_TINTA; }
+      GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
+      if (gs_watch[j].logo[0]) gs_marca_papel(gs_watch[j].logo, lb, (float)NV_R_CARD, 4.0f, NV_C_EO_TEXT);
+      else gs_cor(lb, (float)NV_R_CARD, NV_C_EO_TEXT, 1.0f);
+      if (!gs_watch[j].logo[0]) gd_icone("aj_tv", lb.x + 20.0f, lb.y + 20.0f, 32.0f, NV_C_GLASS_TINTA);
+      gd_tx(GD_TITLE, gs_watch[j].name, t1, rr.x + 112.0f, rr.y + 23.0f, rw - 112.0f - 76.0f);
+      char sub[180], num[48] = "";
+      int canal = gs_canal_info(gs_watch[j].id, NULL, 0);
+      /* C-08: o selo do canal; sem selo no nome do provedor, o numero. */
+      if (gs_canal_quali[0]) snprintf(num, sizeof num, "%s", gs_canal_quali);
+      else if (canal > 0) snprintf(num, sizeof num, i18n("canal %d"), canal);
+      snprintf(sub, sizeof sub, "%s%s%s", i18n(j == 0 ? "Principal" : "Alternativa"), isPending || num[0] ? " · " : "",
+               isPending ? i18n("Abrindo…") : num);
+      gd_tx(GD_CAP, sub, t2, rr.x + 112.0f, rr.y + 63.0f, rw - 112.0f - 76.0f);
+      gd_icone(isActive ? "aj_check" : "aj_chevron-right", rr.x + rw - 48.0f, rr.y + 40.0f, 24.0f, t1);
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);
       gv_registra(id, rr.x, rr.y, rr.w, rr.h);
     }
@@ -1940,13 +2175,13 @@ static void gs_watch_sheet_draw(void) {
         size_t bn = strlen(broadcasters);
         snprintf(broadcasters + bn, sizeof broadcasters - bn, "%s%s", j ? " · " : "", gs_selected.emissoras[j]);
       }
-      gs_tx(TXT_ILHA_CORPO, broadcasters[0] ? broadcasters : i18n("Nenhum canal encontrado para este evento"),
-            NV_C_GLASS_FG_66, px, pr.y + 124.0f, rw);
+      gd_tx(GD_BODYL, broadcasters[0] ? broadcasters : i18n("Nenhum canal encontrado para este evento"),
+            NV_C_TEXT_SECONDARY, px, pr.y + 84.0f, rw);
       gv_button(2049, i18n("Voltar"), "pl_chevron-left", px, pr.y + 202.0f, 200.0f, 0, 1);
     }
   } else {
-    gs_tx(TXT_G28B, i18n("Favoritos"), NV_C_GLASS_FG, px, pr.y + 28.0f, rw);
-    gs_tx(TXT_ILHA_SUB, gs_selected.nome, NV_C_GLASS_FG_66, px, pr.y + 72.0f, rw);
+    gd_tx(GD_TITLE, i18n("Favoritos"), NV_C_GLASS_FG, px, pr.y + 28.0f, rw);
+    gd_tx(GD_BODY, gs_selected.nome, NV_C_TEXT_SECONDARY, px, pr.y + 76.0f, rw);
     for (int p = 0; p < gs_selected.nParticipantes; p++) {
       gv_opt(2040 + p, "aj_star", gs_selected.participantes[p].nome,
              i18n(esportes_favorito(&gs_selected, p) ? "Remover dos favoritos" : "Adicionar aos favoritos"),
@@ -1959,12 +2194,24 @@ static void gs_watch_sheet_draw(void) {
   gfx_opacidade_grupo = ogIn;
 }
 
+static int gs_mc_foco_existe(int id) {
+  for (int i = 0; i < num_focus; i++) if (next_focus[i] == id) return 1;
+  return 0;
+}
+/* Primeira acao desenhada no pe da aba Transmissao, 0 se nenhuma. */
+static int gs_mc_primeiro_pe(void) {
+  if (gs_watch_n > 3 && gs_mc_foco_existe(2095)) return 2095;
+  return gs_mc_foco_existe(2089) ? 2089 : gs_mc_foco_existe(2096) ? 2096 : 0;
+}
+/* Acao que recebe o foco ao descer do conteudo: a primeira da faixa. */
+static int gs_mc_acao(void) { return gs_mc_foco_existe(2094) ? 2094 : 2020; }
+
+static int gs_lista_arrow(SDL_Keycode k);
 static int gs_arrow(SDL_Keycode k, int repeat) {
   Uint32 now = SDL_GetTicks();
   if (!repeat || k != gs_key) { gs_key = k; gs_repeat_at = now + (repeat ? 120 : 300); }
   else { if ((Sint32)(now - gs_repeat_at) < 0) return 1; gs_repeat_at = now + 120; }
   if (gs_picker_arrow(k)) return 1;
-  if (gs_team_arrow(k)) return 1;
 
   /* Match Center (C-01..C-07): strict T1 B>0.5 threshold & T3 0ms instant tabs */
   if (!strcmp(screen, "esportes-evento")) {
@@ -1982,48 +2229,39 @@ static int gs_arrow(SDL_Keycode k, int repeat) {
       }
       if (k == SDLK_UP) { focus = 2020; return 1; }
       if (k == SDLK_DOWN) {
-        for (int i = 0; i < num_focus; i++) if (next_focus[i] == 2096) { focus = 2096; return 1; }
-        focus = 2094;
+        focus = gs_tab == 3 && gs_mc_foco_existe(GS_MC_CANAL) ? GS_MC_CANAL
+              : gs_tab == 3 && gs_mc_primeiro_pe() ? gs_mc_primeiro_pe() : gs_mc_acao();
         return 1;
       }
       return 1;
     }
-    /* Action row -> Down / Up enters tabs ONLY when tabsOn (B > 0.5 && opening).
-     * In collapsed live C-01 (!isOpen && !futuro), Row 1 (2080/2094) <-> Row 2 (2095/2089) stay inside x < 720. */
-    int liveCollapsed2Rows = (!tabsOn && !gs_mc_ramo_futuro && gs_selected.estado != 2 &&
-                              gs_mc_fase != GS_MC_T0B && gs_morph_rampa.alvo == 0);
-    if ((focus == 2094 || focus == 2080 || focus == 2095 || focus == 2088 || focus == 2089) &&
-        (k == SDLK_DOWN || k == SDLK_UP)) {
-      if (k == SDLK_DOWN) {
-        if (tabsOn) { focus = 2090 + gs_tab; return 1; }
-        if (liveCollapsed2Rows && (focus == 2080 || focus == 2094)) {
-          int want = (focus == 2094 && gs_follow_action) ? 2089 : 2095;
-          for (int i = 0; i < num_focus; i++) if (next_focus[i] == want) { focus = want; return 1; }
-          for (int i = 0; i < num_focus; i++) if (next_focus[i] == 2095) { focus = 2095; return 1; }
-        }
-        /* Future C-06 collapsed pre-game card button 2095 reachable below */
-        if (gs_mc_ramo_futuro && gs_morph_rampa.alvo == 0) {
-          for (int i = 0; i < num_focus; i++) if (next_focus[i] == 2095) { focus = 2095; return 1; }
-        }
-        return 1;
-      }
-      if (k == SDLK_UP) {
-        if (tabsOn) {
-          for (int i = 0; i < num_focus; i++) if (next_focus[i] == 2096) { focus = 2096; return 1; }
-          focus = 2090 + gs_tab;
-          return 1;
-        }
-        if (liveCollapsed2Rows && (focus == 2095 || focus == 2089)) {
-          int want = (focus == 2089) ? 2094 : (gs_watch_n > 0 ? 2080 : 2094);
-          for (int i = 0; i < num_focus; i++) if (next_focus[i] == want) { focus = want; return 1; }
-        }
-        focus = 2020;
-        return 1;
-      }
+    /* Aba Transmissao: canais em coluna e, embaixo, a faixa de acoes do jogo. */
+    if (tabsOn && focus >= GS_MC_CANAL && focus < GS_MC_CANAL + 3) {
+      if (k == SDLK_UP) focus = focus > GS_MC_CANAL ? focus - 1 : 2090 + gs_tab;
+      else if (k == SDLK_DOWN) focus = gs_mc_foco_existe(focus + 1) && focus < GS_MC_CANAL + 2 ? focus + 1
+                                     : gs_mc_primeiro_pe() ? gs_mc_primeiro_pe() : gs_mc_acao();
+      return 1;
     }
-    if (focus == 2096) {
-      if (k == SDLK_UP && tabsOn) { focus = 2090 + gs_tab; return 1; }
-      if (k == SDLK_DOWN) { focus = 2094; return 1; }
+    if (tabsOn && gs_tab == 3 && (focus == 2089 || focus == 2096 || (focus == 2095 && gs_watch_n > 3)) &&
+        (k == SDLK_UP || k == SDLK_DOWN)) {
+      if (k == SDLK_DOWN) { focus = gs_mc_acao(); return 1; }
+      focus = 2090 + gs_tab;
+      for (int j = 2; j >= 0; j--) if (gs_mc_foco_existe(GS_MC_CANAL + j)) { focus = GS_MC_CANAL + j; break; }
+      return 1;
+    }
+    /* Faixa de acoes: Up entra nas abas so com B > 0.5; no C-06 Down leva ao
+     * «Ver canais» do cartao. */
+    if ((focus == 2094 || focus == 2080 || focus == 2095 || focus == 2088) && (k == SDLK_DOWN || k == SDLK_UP)) {
+      if (k == SDLK_DOWN) {
+        if (tabsOn) focus = 2090 + gs_tab;
+        else if (gs_mc_ramo_futuro && focus != 2095 && gs_mc_foco_existe(2095)) focus = 2095;
+        return 1;
+      }
+      if (tabsOn) focus = gs_tab == 3 && gs_mc_primeiro_pe() ? gs_mc_primeiro_pe() : 2090 + gs_tab;
+      /* No «Ver canais» do cartao sobe para a acao do jogo: Lembrar antes da hora
+       * marcada, Assistir depois dela enquanto o placar nao abre. */
+      else focus = gs_mc_ramo_futuro && focus == 2095 && gs_mc_foco_existe(2088) ? 2088
+                 : gs_mc_ramo_futuro && focus == 2095 && gs_mc_foco_existe(2080) ? 2080 : 2020;
       return 1;
     }
     int at = -1, pick = -1;
@@ -2162,20 +2400,15 @@ static int gs_arrow(SDL_Keycode k, int repeat) {
     if (focus == 2002 && k == SDLK_RIGHT) { focus = 2003; return 1; }
     if (focus == 2003 && k == SDLK_LEFT) { focus = 2002; return 1; }
     if ((focus == 2060 || focus == 2061) && k == SDLK_UP) { focus = 2021; return 1; }
-    if (k == SDLK_LEFT && (focus == 2060 || focus == 2062 || focus == 2070)) {
-      gv_side_enter();
-      return 1;
-    }
-    if (focus == 2061 && k == SDLK_RIGHT && gs_agenda_n > 0) { focus = 3000; return 1; }
+    if (k == SDLK_LEFT && (focus == 2060 || focus == 2062 || focus == 2070)) return 1;
+    if (focus == 2061 && k == SDLK_RIGHT && gs_agenda_n > 0) { focus = 3000 + gs_hub_agenda_ini(); return 1; }
     if (focus >= 3000 && focus < 3004) {
       if (k == SDLK_LEFT) { focus = 2060; return 1; }
-      if (k == SDLK_UP && focus == 3000) { focus = 2001; return 1; }
+      if (k == SDLK_UP && focus == 3000 + gs_hub_agenda_ini()) { focus = 2001; return 1; }
       if (k == SDLK_DOWN && focus == 3000 + gs_agenda_n - 1) { focus = 2072; return 1; }
     }
-    if (!nav_spatial(k)) {
-      if (k == SDLK_LEFT) gv_side_enter();
-      else if (k == SDLK_UP) focus = 1102;
-    }
+    /* Subir para as abas cai sempre na aba da pagina, nunca na mais proxima. */
+    if ((!nav_spatial(k) || (focus >= 1100 && focus <= 1107)) && k == SDLK_UP) focus = 1102;
     return 1;
   }
 
@@ -2196,44 +2429,11 @@ static int gs_arrow(SDL_Keycode k, int repeat) {
     return 1;
   }
 
-  if (focus >= 2200 && focus < 2206) {
-    gs_prepare();
-    int at = focus - 2200, i = gs_page * 3 + at, next = i;
-    if (k == SDLK_LEFT) { if (at % 3 == 0) { gv_side_enter(); return 1; } next--; }
-    else if (k == SDLK_RIGHT) { if (at % 3 == 2) return 1; next++; }
-    else if (k == SDLK_UP) { if (i < 3) { nav_spatial(k); return 1; } next -= 3; }
-    else if (k == SDLK_DOWN) next += 3;
-    if (next >= 0 && next < gs_n) {
-      if (next < gs_page * 3) gs_page--;
-      if (next >= gs_page * 3 + 6) gs_page++;
-      focus = 2200 + next - gs_page * 3;
-    }
-    return 1;
-  }
-  int catalog = focus >= 2500 && focus < 2506, news = focus >= 2600 && focus < 2606;
-  int live = focus >= 2700 && focus < 2706;
-  int sports = focus >= 2400 && focus < 2416;
-  if (catalog || news || sports || live) {
-    int ids[16], n = 0;
-    if (sports) {
-      for (int i = 0; i < esportes_modalidades_n(); i++)
-        if ((!strcmp(screen, "esportes-modalidades-config") || esportes_habilitado(i)) &&
-            gs_contains(i18n(esportes_modalidade(i)->nome))) ids[n++] = i;
-    } else n = catalog ? gs_count : live ? gs_live(-1, NULL, NULL, NULL) : esportes_noticias_n();
-    int base = catalog ? 2500 : news ? 2600 : live ? 2700 : 2400;
-    int at = gs_page * 6 + focus - base;
-    if (sports) { at = -1; for (int i = 0; i < n; i++) if (ids[i] == focus - base) at = i; }
-    if (k == SDLK_LEFT && at % 3 == 0) { gv_side_enter(); return 1; }
-    if (k == SDLK_RIGHT && at % 3 == 2) return 1;
-    int next = at + (k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 : k == SDLK_UP ? -3 : 3);
-    if (k == SDLK_UP && at < 3) { nav_spatial(k); return 1; }
-    if (next >= 0 && next < n) { gs_page = next / 6; focus = base + (sports ? ids[next] : next % 6); }
-    return 1;
-  }
+  if (gs_lista_arrow(k)) return 1;
   if (focus == 2076) { nav_spatial(k); return 1; }
   if (focus >= 2070 && focus < 2076) {
     int i = focus - 2070, j = i;
-    if (k == SDLK_LEFT && i == 0) { gv_side_enter(); return 1; }
+    if (k == SDLK_LEFT && i == 0) return 1;
     if (k == SDLK_LEFT && i > 0) j--;
     else if (k == SDLK_RIGHT && i < 5) j++;
     else if (k == SDLK_DOWN) { int at = i / 2; if (at >= gs_shelf_n[0]) at = gs_shelf_n[0] ? gs_shelf_n[0] - 1 : 0; focus = 3000 + at; return 1; }
@@ -2275,15 +2475,6 @@ static void gs_tick(void) {
   }
 }
 
-static void gv_sports_header(const char *title, const char *sub, const char *unused) {
-  (void)unused;
-  if (!strcmp(screen, "esportes-ligas") || !strcmp(screen, "esportes-liga")) return;
-  gv_label(TXT_ILHA_TITULO, title, GV_MX, 214, 920, 0);
-  if (sub && *sub) gv_label(TXT_ILHA_CORPO, sub, GV_MX, 272, 920, 1);
-  gv_button(2001, i18n("Meus times"), "aj_star", GV_MX + GV_MW - 410, 190, 210, 0, 1);
-  gv_button(2002, i18n("Ajustes"), "aj_sliders-horizontal", GV_MX + GV_MW - 188, 190, 188, 0, 1);
-}
-
 static int gs_empty_state(const char *page) {
   if (!strcmp(page, "esportes-canais")) return 0;
   if (!strcmp(page, "esportes-noticias")) return esportes_noticias_estado() == 0 ? 1 : esportes_noticias_estado() < 0 ? -1 : 0;
@@ -2306,94 +2497,30 @@ static void gs_retry(void) {
   }
 }
 
-static void gs_empty_draw(float y, int state, int action) {
+/* Lista sem itens: o mesmo painel do destaque vazio do Hub, com a acao que
+ * resta (Atualizar, quando a busca falhou). */
+static void gs_empty_draw(float y, int state, const char *titulo, const char *corpo, int acao, const char *rotulo, const char *icone) {
+  GfxRect r = {GV_MX, y, GV_MW, 296.0f};
+  float cx = r.x + 32.0f, w = r.w - 124.0f;
+  gs_cor(r, (float)NV_R_CONTAINER, NV_C_GLASS_INFO, 1.0f);
   if (state > 0) {
-    float alpha = 0.06f + 0.025f * sinf(SDL_GetTicks() * 0.003f);
-    for (int j = 0; j < 3; j++) {
-      float x = GV_MX + j * GS_CARD_STEP;
-      plrui_cartao((GfxRect){x, y, GS_CARD_W, 290}, 22, 1);
-      if (!j) {
-        plrui_anel_solto(x + 36, y + 33, 22, SDL_GetTicks(), 0.8f);
-        gv_label(TXT_ILHA_SUB, i18n("Carregando…"), x + 58, y + 22, GS_CARD_W - 82, 1);
-      } else gs_cor((GfxRect){x + 24, y + 24, 210, 14}, 7.0f, NV_C_TEXT_PRIMARY, alpha);
-      for (int p = 0; p < 2; p++) {
-        gs_cor((GfxRect){x + 24, y + 64 + p * 76, 60, 60}, 30.0f, NV_C_TEXT_PRIMARY, alpha);
-        gs_cor((GfxRect){x + 104, y + 86 + p * 76, 240, 18}, 9.0f, NV_C_TEXT_PRIMARY, alpha);
-      }
-      gs_cor((GfxRect){x + 24, y + 244, 170, 14}, 7.0f, NV_C_TEXT_PRIMARY, alpha);
-    }
+    plrui_anel_solto(cx + 22.0f, y + 72.0f, 22.0f, SDL_GetTicks(), 0.85f);
+    gd_tx(TXT_VOD_40B, i18n("Carregando…"), NV_C_GLASS_FG, cx + 68.0f, y + 48.0f, w);
     return;
   }
-  int failed = state < 0;
-  GfxRect r = {GV_MX, y, GV_MW, 230};
-  plrui_cartao(r, (float)NV_R_PANEL, 1);
-  gfx_icone((GfxRect){r.x + 32, y + 40, 48, 48}, failed ? "aj_wifi-off" : "aj_calendar", GFX_TOK_RGBA(NV_C_GLASS_FG_66));
-  gv_label(TXT_ILHA_NOME, i18n(failed ? "Não foi possível atualizar os eventos" : "Nenhum resultado"), r.x + 108, y + 42, r.w - 150, 0);
-  if (failed) {
-    gv_label(TXT_ILHA_SUB, i18n("Não foi possível carregar. Use Atualizar para tentar novamente."), r.x + 108, y + 90, r.w - 150, 1);
-    gv_button(action, i18n("Atualizar"), "aj_rotate-cw", r.x + 108, y + 144, 210, 0, 0);
+  gd_icone(state < 0 ? "aj_wifi-off" : icone, cx, y + 50.0f, 44.0f, NV_C_GLASS_FG_66);
+  gd_tx(TXT_VOD_40B, i18n(state < 0 ? "Não foi possível atualizar os eventos" : titulo), NV_C_GLASS_FG, cx + 60.0f, y + 48.0f, w);
+  if (state < 0) { corpo = "Não foi possível carregar. Use Atualizar para tentar novamente."; acao = 2034; rotulo = "Atualizar"; icone = "aj_rotate-cw"; }
+  if (corpo) gd_tx(GD_BODYL, i18n(corpo), NV_C_GLASS_FG_88, cx + 60.0f, y + 108.0f, w);
+  if (acao) {
+    const char *b = i18n(rotulo);
+    gs_pilula(acao, b, icone, cx + 60.0f, y + 164.0f, gs_pilula_w(b, icone, 20.0f, 10.0f, 1), NV_C_GLASS_CHIP, 0);
   }
 }
-static void gs_empty(float y) { gs_empty_draw(y, gs_empty_state(screen), 2034); }
+static void gs_empty(void) { gs_empty_draw(GS_LISTA_Y, gs_empty_state(screen), "Nenhum resultado", NULL, 0, NULL, "aj_calendar"); }
 
-typedef struct {
-  GfxMini image;
-  char title[300], sub[200], icon[80];
-  float scale, textScale, focus;
-  int glass, focused;
-  unsigned missing;
-  Uint32 retry;
-} GSCard;
-static GSCard gs_cards[6];
-static unsigned gs_card_next;
-static void gs_cards_clear(void) {
-  for (int i = 0; i < 6; i++) { gfx_mini_liberar(&gs_cards[i].image); gs_cards[i].title[0] = 0; }
-}
-static void gs_card_content(const char *title, const char *sub, const char *icon, float x, float y) {
-  if (icon && *icon) gfx_icone((GfxRect){x + 24, y + 24, 48, 48}, icon, GFX_TOK_RGBA(NV_C_GLASS_FG_88));
-  txt_bloco_bruto(TXT_ILHA_NOME, title, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 24, y + 100, GS_CARD_W - 48, 32.0f, 1, 2);
-  gv_label(TXT_ILHA_SUB, sub, x + 24, y + 186, GS_CARD_W - 48, 1);
-}
-static void gs_card(int id, const char *title, const char *sub, const char *icon, float x, float y) {
-  GfxRect r = {x, y, GS_CARD_W, 232};
-  GSCard *c = NULL;
-  int focused = gv_btn_foc(id);
-  for (int i = 0; i < 6; i++)
-    if (!strcmp(gs_cards[i].title, title) && !strcmp(gs_cards[i].sub, sub) && !strcmp(gs_cards[i].icon, icon)) { c = &gs_cards[i]; break; }
-  if (!c) { c = &gs_cards[gs_card_next++ % 6]; c->focus = 0; }
-  c->focus = gv_reduzir_movimento() ? (float)focused : (float)f05_mola1_passo(c->focus, focused ? 1.0 : 0.0, gv_dt, F05_K_FOCO);
-  float k = 1.0f + 0.08f * c->focus;
-  GfxRect raised = {r.x - (k - 1) * r.w * 0.5f, r.y - (k - 1) * r.h * 0.5f, r.w * k, r.h * k};
-  plrui_cartao(raised, (float)NV_R_CONTAINER, 1);
-  if (c->focus > 0.002f) gv_linha_foco(raised, (float)NV_R_CONTAINER, c->focus);
-  float scale = gfx_escala();
-  int dirty = !c->image.tex || strcmp(c->title, title) || strcmp(c->sub, sub) || strcmp(c->icon, icon) ||
-    c->image.w != (int)ceilf(r.w * scale) || c->scale != scale || c->textScale != gfx_escala_txt() ||
-    c->glass != ajustes_vidro() || c->focused != focused || (c->missing && SDL_GetTicks() - c->retry >= 250);
-  if (!gfx_mini_ativo() && gfx_mini_alvo(&c->image, (int)ceilf(r.w * scale), (int)ceilf(r.h * scale))) {
-    if (dirty) {
-      unsigned missing = tex_n_falta;
-      int pending = txt_pendentes;
-      float opacity = gfx_opacidade_grupo;
-      gfx_opacidade_grupo = 1;
-      gfx_mini_comecar(&c->image, 0, 0, scale);
-      gs_card_content(title, sub, icon, 0, 0);
-      gfx_mini_terminar();
-      gfx_opacidade_grupo = opacity;
-      snprintf(c->title, sizeof c->title, "%s", title);
-      snprintf(c->sub, sizeof c->sub, "%s", sub);
-      snprintf(c->icon, sizeof c->icon, "%s", icon);
-      c->scale = scale; c->textScale = gfx_escala_txt(); c->glass = ajustes_vidro();
-      c->focused = focused; c->missing = tex_n_falta != missing || txt_pendentes != pending;
-      c->retry = SDL_GetTicks();
-    }
-    gfx_mini_desenhar(&c->image, raised, (float)NV_R_CONTAINER, 1);
-  } else gs_card_content(title, sub, icon, x, y);
-  ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
-  gv_registra(id, r.x, r.y, r.w, r.h);
-}
-static void gs_pager(int n, int per) {
-  int max = n ? (n - 1) / per : 0;
+static void gs_pager(int linhas, int vis) {
+  int max = linhas > vis ? linhas - vis : 0;
   if (gs_page > max) gs_page = max;
 }
 static int gs_live(int nth, const char **id, const char **name, const char **group) {
@@ -2428,10 +2555,126 @@ static int gs_live(int nth, const char **id, const char **name, const char **gro
 static void gs_hold(int id, int unused) {
   (void)unused;
   focus = id;
-  int i = gs_page * 3 + id - 2200;
+  int i = gs_page * GS_LISTA_COLS + id - 2200;
   if (i >= 0 && i < gs_n) {
     gs_watch_abrir(&gs_games[i], (GfxRect){1152.0f, 324.0f, 720.0f, 405.0f});
   }
+}
+
+/* Modalidades visiveis na pagina de escolha, na ordem do catalogo. */
+static int gs_modalidades(int ids[16]) {
+  int n = 0, config = !strcmp(screen, "esportes-modalidades-config");
+  for (int m = 0; m < esportes_modalidades_n() && n < 16; m++)
+    if ((config || esportes_habilitado(m)) && gs_contains(i18n(esportes_modalidade(m)->nome))) ids[n++] = m;
+  return n;
+}
+/* Lista da pagina: primeiro id e total de itens. 0 fora de uma lista. */
+static int gs_lista_base(int *total) {
+  int base = 0, n = 0;
+  if (!strcmp(screen, "esportes-canais")) { base = 2700; n = gs_live(-1, NULL, NULL, NULL); }
+  else if (!strcmp(screen, "esportes-times")) { gs_team_collect(); base = 2800; n = gs_team_n; }
+  else if (!strcmp(screen, "esportes-catalogo") || !strcmp(screen, "esportes-visibilidade")) { base = 2500; n = gs_count; }
+  else if (!strcmp(screen, "esportes-noticias")) { base = 2600; n = esportes_noticias_n(); }
+  else if (!strcmp(screen, "esportes-favoritos") || !strcmp(screen, "esportes-hoje") ||
+           !strcmp(screen, "esportes-proximos") || !strcmp(screen, "esportes-resultados")) { base = 2200; n = gs_n; }
+  *total = n;
+  return base;
+}
+static int gs_lista_arrow(SDL_Keycode k) {
+  int ids[16], n = 0, at = -1, cols = GS_LISTA_COLS, vis = GS_LISTA_LIN, base = 0;
+  if (!strcmp(screen, "esportes-modalidades") || !strcmp(screen, "esportes-modalidades-config")) {
+    if (focus < 2400 || focus >= 2416) return 0;
+    cols = GS_MOD_COLS; vis = GS_MOD_LIN; n = gs_modalidades(ids);
+    for (int i = 0; i < n; i++) if (ids[i] == focus - 2400) at = i;
+    if (at < 0) return 0;
+  } else {
+    gs_prepare();
+    base = gs_lista_base(&n);
+    if (!base || focus < base || focus >= base + GS_LISTA_VIS) return 0;
+    at = gs_page * cols + focus - base;
+  }
+  int prox = at;
+  if (k == SDLK_LEFT) { if (at % cols == 0) return 1; prox--; }
+  else if (k == SDLK_RIGHT) { if (at % cols == cols - 1) return 1; prox++; }
+  else if (k == SDLK_UP) { if (at < cols) { nav_spatial(k); return 1; } prox -= cols; }
+  else if (k == SDLK_DOWN) { prox += cols; if (prox >= n && at / cols < (n - 1) / cols) prox = n - 1; }
+  else return 0;
+  if (prox < 0 || prox >= n) return 1;
+  int lin = prox / cols;
+  if (lin < gs_page) gs_page = lin;
+  if (lin >= gs_page + vis) gs_page = lin - vis + 1;
+  focus = base ? base + prox - gs_page * cols : 2400 + ids[prox];
+  return 1;
+}
+/* A linha que rola: mola da grade, um passo por quadro; troca de pagina assenta. */
+static float gs_lista_rola(void) {
+  if (strcmp(gs_grid_page, screen)) { snprintf(gs_grid_page, sizeof gs_grid_page, "%s", screen); gs_grid_row = (float)gs_page; gs_grid_v = 0; }
+  if (gv_reduzir_movimento()) { gs_grid_row = (float)gs_page; gs_grid_v = 0; }
+  else gs_grid_row = anim_mola2(&gs_grid_v, gs_grid_row, (float)gs_page, gv_dt, T21_SCROLL);
+  /* Segurando a seta, a mola atrasa no maximo quase uma linha: a linha em foco
+   * continua desenhada e registrada. */
+  gs_grid_row = fmaxf((float)gs_page - 0.9f, fminf(gs_grid_row, (float)gs_page + 0.9f));
+  return gs_grid_row;
+}
+static GfxRect gs_lista_rect(int i, float rola) {
+  float w = (GV_MW - GS_LISTA_VAO) * 0.5f;
+  return (GfxRect){GV_MX + (float)(i % GS_LISTA_COLS) * (w + GS_LISTA_VAO), GS_LISTA_Y + ((float)(i / GS_LISTA_COLS) - rola) * GS_LISTA_H, w, GS_LISTA_H};
+}
+static void gs_lista_alvo(int id, GfxRect r, void (*segurar)(int, int)) {
+  ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
+  if (segurar) ponteiro_alvo_segurar(segurar);
+  gv_registra(id, r.x, r.y, r.w, r.h);
+}
+/* Linha de lista na gramatica da agenda do Hub: emblema de 48, nome, apoio e o
+ * estado a direita; o foco e a folha clara. */
+static void gs_lista_linha(int id, const char *logo, int m, const char *icone, const char *nome, const char *apoio, const char *estado, const char *marca, GfxRect c) {
+  GfxRect rr = {c.x - 16.0f, c.y + 4.0f, c.w + 16.0f, 120.0f};
+  int foc = gv_btn_foc(id);
+  if (foc) gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f);
+  unsigned forte = foc ? GD_PAPEL_TINTA : NV_C_GLASS_FG;
+  unsigned fraco = foc ? GD_COM_ALFA(GD_PAPEL_TINTA, 178) : NV_C_GLASS_MUT;
+  if (logo && logo[0]) esportesui_logo(logo, m, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f});
+  else if (icone) gd_icone(icone, c.x + 10.0f, c.y + 50.0f, 28.0f, forte);
+  float ew = estado && estado[0] ? gd_larg(GD_CAP, estado) + 24.0f : 0.0f, mw = marca ? 40.0f : 0.0f;
+  float tx = c.x + 72.0f, tw = c.w - 72.0f - 20.0f - ew - mw;
+  gd_tx(GD_BODYL, nome, forte, tx, c.y + (apoio && apoio[0] ? 35.0f : 50.0f), tw);
+  if (apoio && apoio[0]) gd_tx(GD_CAP, apoio, fraco, tx, c.y + 69.0f, tw);
+  if (ew > 0) gd_tx(GD_CAP, estado, fraco, c.x + c.w - 20.0f - (ew - 24.0f), c.y + (GS_LISTA_H - gd_caixa(GD_CAP)) * 0.5f, ew);
+  if (marca) gd_icone(marca, c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, forte);
+  gs_lista_alvo(id, rr, NULL);
+}
+/* Titulo e acoes na altura dos atalhos do Hub: a volta em pilula, como no Match
+ * Center do futuro, e as acoes a direita. */
+static void gs_lista_cabecalho(const char *titulo, const char *apoio, int times) {
+  float tx = gs_trilha_pilula(titulo, 124.0f);
+  if (apoio && apoio[0]) gd_tx(GD_BODYL, apoio, NV_C_GLASS_MUT, tx + 16.0f, 139.0f, 400.0f);
+  struct { int id, lit; const char *t, *ico; } p[3] = {
+    {2021, query[0] != 0, query[0] ? query : i18n("Buscar"), "aj_search"},
+    {2022, 0, i18n("Escolher times"), "aj_plus"},
+    {2002, gs_sem_spoiler() || gs_so_meus_times, i18n("Filtros"), "aj_sliders-horizontal"}};
+  float x = GV_MX + GV_MW;
+  for (int i = 2; i >= 0; i--) {
+    if (i == 1 && !times) continue;
+    float w = gs_pilula_w(p[i].t, p[i].ico, 20.0f, 10.0f, 0);
+    if (!i) w = fminf(w, 260.0f);
+    x -= w;
+    gs_pilula(p[i].id, p[i].t, p[i].ico, x, 124.0f, w, NV_C_GLASS_CHIP, p[i].lit);
+    x -= 24.0f;
+  }
+}
+static void gs_lista_modalidades(void) {
+  int config = !strcmp(screen, "esportes-modalidades-config"), ids[16], n = gs_modalidades(ids);
+  gs_pager((n + GS_MOD_COLS - 1) / GS_MOD_COLS, GS_MOD_LIN);
+  float rola = gs_lista_rola(), cw = (GV_MW - 72.0f) / (float)GS_MOD_COLS;
+  if (!n) { gs_empty(); return; }
+  GfxRecorteAnt clip = gfx_recorte_dentro(GV_MX - 24.0f, GS_LISTA_Y - 16.0f, GV_MW + 48.0f, NV_TELA_H - GS_LISTA_Y + 16.0f);
+  for (int i = 0; i < n; i++) {
+    float y = GS_LISTA_Y + 8.0f + ((float)(i / GS_MOD_COLS) - rola) * 242.0f;
+    if (y < GS_LISTA_Y - 218.0f || y > NV_TELA_H) continue;
+    gs_modalidade_cartao(2400 + ids[i], ids[i], (GfxRect){GV_MX + (float)(i % GS_MOD_COLS) * (cw + 24.0f), y, cw, 218.0f},
+                         config ? i18n(esportes_habilitado(ids[i]) ? "Ligado" : "Desligado") : gs_hub_sport_ligas(ids[i]));
+  }
+  gfx_recorte_voltar(clip);
 }
 
 static void gv_sports_screen_base(void) {
@@ -2442,116 +2685,75 @@ static void gv_sports_screen_base(void) {
   if (!strcmp(screen, "esportes-ligas")) { gs_hub(); return; }
   if (!strcmp(screen, "esportes-liga")) { gs_comp_draw(); return; }
 
-  int per = (!strcmp(screen, "esportes-favoritos") || !strcmp(screen, "esportes-hoje") ||
-             !strcmp(screen, "esportes-proximos") || !strcmp(screen, "esportes-resultados")) ? 3 : 6;
-  int n = per == 3 ? gs_n : !strcmp(screen, "esportes-noticias") ? esportes_noticias_n() : gs_count;
-  if (per == 3 && gs_page * per >= n) gs_page = n ? (n - 1) / per : 0;
-
   const char *title = i18n("Esportes"), *sub = "";
   for (int i = 0; i < 6; i++) if (!strcmp(screen, gs_pages[i])) title = i18n(gs_sections[i]);
   if (!strcmp(screen, "esportes-catalogo")) { title = i18n("Ligas"); sub = gs_sport >= 0 ? i18n(esportes_modalidade(gs_sport)->nome) : i18n("Todos"); }
   if (!strcmp(screen, "esportes-visibilidade")) title = i18n("Ligas visíveis");
   if (!strcmp(screen, "esportes-modalidades-config")) title = i18n("Esportes neste perfil");
   if (!strcmp(screen, "esportes-canais")) title = i18n("Canais ao vivo");
-  if (!strcmp(screen, "esportes-times")) title = i18n("Escolher times");
-  gv_sports_header(title, sub, NULL);
+  if (!strcmp(screen, "esportes-times")) { const EspLiga *l = esportes_catalogo_liga(gs_league); title = i18n("Escolher times"); sub = l ? l->nome : ""; }
+  int favoritos = !strcmp(screen, "esportes-favoritos");
+  gs_lista_cabecalho(title, sub, favoritos);
 
-  int live = !strcmp(screen, "esportes-canais") ? gs_live(-1, NULL, NULL, NULL) : 0;
-  gv_button(2020, i18n("Voltar"), "pl_chevron-left", GV_MX, 314, 180, 0, 1);
-  gv_button(2021, i18n("Buscar esportes"), "aj_search", GV_MX + 196, 314, 260, 0, 1);
-  if (!strcmp(screen, "esportes-canais")) {
-    if (gs_page * 6 >= live) gs_page = 0;
-    for (int j = 0; j < 6 && gs_page * 6 + j < live; j++) {
-      const char *id = NULL, *name = NULL, *group = NULL;
-      gs_live(gs_page * 6 + j, &id, &name, &group);
-      gs_card(2700 + j, name, group, "aj_activity", GV_MX + (j % 3) * GS_CARD_STEP, 392 + (j / 3) * 264);
-    }
-    if (!live) gs_empty(410);
-    gs_pager(live, 6);
-    return;
-  }
-  if (!strcmp(screen, "esportes-favoritos")) gv_button(2022, i18n("Escolher times"), "aj_plus", GV_MX + 472, 314, 300, 0, 1);
-  if (!strcmp(screen, "esportes-times")) { gs_team_draw(); return; }
-  if (!strcmp(screen, "esportes-favoritos") && !gs_n) {
-    if (esportes_favoritos_carregando() || esportes_favoritos_erro()) { gs_empty(412); return; }
-    float x = gv_sheet_base(GV_MX, 412, GV_MW, 300);
-    gfx_icone((GfxRect){x, 450, 48, 48}, "aj_star", GFX_TOK_RGBA(NV_C_GLASS_FG_88));
-    int has_teams = esportes_favoritos_times() > 0;
-    gv_label(TXT_ILHA_NOME, i18n(has_teams ? "Nenhum jogo ao vivo ou próximo" : "Escolha seus times favoritos"), x + 76, 448, 1100, 0);
-    if (has_teams) gv_label(TXT_ILHA_SUB, i18n("Escolha seus times favoritos"), x + 76, 500, 1200, 1);
-    return;
-  }
   if (!strcmp(screen, "esportes-artigo")) {
     const EspNoticia *a = esportes_noticia(gs_article);
     if (!a) return;
-    gv_label(TXT_ILHA_SUB, a->origem[0] ? a->origem : "ESPN", GV_MX, 400, GV_MW, 1);
-    txt_bloco_bruto(TXT_ILHA_NOME, a->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), GV_MX, 448, GV_MW, 38.0f, 1, 4);
-    txt_bloco_bruto(TXT_ILHA_CORPO, a->resumo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), GV_MX, 610, GV_MW, 34.0f, 1, 8);
+    gd_tx(GD_CAP, a->origem[0] ? a->origem : "ESPN", NV_C_GLASS_MUT, GV_MX, 232.0f, GV_MW);
+    float h = txt_bloco_bruto(TXT_VOD_40B, a->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), GV_MX, 268.0f, 1200.0f, 48.0f, 1, 4);
+    txt_bloco_bruto(GD_BODYL, a->resumo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), GV_MX, 268.0f + h + 24.0f, 1200.0f, 34.0f, 1, 12);
     return;
   }
-  if (!strcmp(screen, "esportes-modalidades") || !strcmp(screen, "esportes-modalidades-config")) {
-    int config = !strcmp(screen, "esportes-modalidades-config"), ids[16], nMod = 0;
-    for (int m = 0; m < esportes_modalidades_n(); m++)
-      if ((config || esportes_habilitado(m)) && gs_contains(i18n(esportes_modalidade(m)->nome))) ids[nMod++] = m;
-    for (int j = 0; j < 6 && gs_page * 6 + j < nMod; j++) {
-      int m = ids[gs_page * 6 + j];
-      const EspModalidade *s = esportes_modalidade(m);
-      char icon[80];
-      snprintf(icon, sizeof icon, "esp_%s", s->id);
-      gs_card(2400 + m, i18n(s->nome), i18n(config ? (esportes_habilitado(m) ? "Ligado" : "Desligado") : "Ligas"),
-              icon, GV_MX + (j % 3) * GS_CARD_STEP, 392 + (j / 3) * 264);
-    }
-    gs_pager(nMod, 6);
-    return;
-  }
-  if (!strcmp(screen, "esportes-catalogo") || !strcmp(screen, "esportes-visibilidade")) {
-    int config = !strcmp(screen, "esportes-visibilidade");
-    for (int j = 0; j < 6 && gs_page * 6 + j < gs_count; j++) {
-      int k = gs_indices[gs_page * 6 + j], m = esportes_catalogo_modalidade(k);
-      const EspLiga *l = esportes_catalogo_liga(k);
-      float x = GV_MX + (j % 3) * GS_CARD_STEP, y = 392 + (j / 3) * 264;
-      gs_card(2500 + j, l->nome, i18n(config ? (esportes_liga_habilitada(m, l->id) ? "Ligado" : "Desligado") : esportes_modalidade(m)->nome), "", x, y);
-      esportesui_fundo((GfxRect){x + 300, y + 16, 140, 76}, m, 0);
-      esportesui_logo(l->logo, m, (GfxRect){x + 24, y + 18, 68, 68});
-    }
-    if (!gs_count) gs_empty(410);
-    gs_pager(gs_count, 6);
-    return;
-  }
-  if (!strcmp(screen, "esportes-noticias")) {
-    int nNews = esportes_noticias_n();
-    for (int j = 0; j < 6 && gs_page * 6 + j < nNews; j++) {
-      const EspNoticia *a = esportes_noticia(gs_page * 6 + j);
-      gs_card(2600 + j, a->titulo, a->origem[0] ? a->origem : "ESPN", "aj_scroll-text",
-              GV_MX + (j % 3) * GS_CARD_STEP, 392 + (j / 3) * 264);
-    }
-    if (!nNews) gs_empty(410);
-    gs_pager(nNews, 6);
-    return;
-  }
+  if (!strcmp(screen, "esportes-modalidades") || !strcmp(screen, "esportes-modalidades-config")) { gs_lista_modalidades(); return; }
 
-  if (strcmp(gs_grid_page, screen)) { snprintf(gs_grid_page, sizeof gs_grid_page, "%s", screen); gs_grid_row = (float)gs_page; gs_grid_v = 0; }
-  gs_grid_row = anim_mola2(&gs_grid_v, gs_grid_row, (float)gs_page, gv_dt, T21_SCROLL);
-  int first = (int)floorf(fmaxf(0, gs_grid_row)) * 3;
-  gfx_recorte(GV_MX - 24, 388, GV_MW + 48, 636);
-  for (int i = first; i < gs_n && i < first + 9; i++) {
-    int j = i - gs_page * 3, id = 2200 + j;
-    GfxRect r = {GV_MX + (i % 3) * GS_CARD_STEP, 410 + (i / 3 - gs_grid_row) * 312, GS_CARD_W, 282};
-    esportesui_cartao(&gs_games[i], r, j >= 0 && j < 6 && gv_btn_foc(id), 24 + i % 8);
-    gs_follow_badge(&gs_games[i], r);
-    if (j >= 0 && j < 6) {
-      ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
-      ponteiro_alvo_segurar(gs_hold);
-      gv_registra(id, GV_MX + (i % 3) * GS_CARD_STEP, 410 + (j / 3) * 312, GS_CARD_W, 282);
+  int n = 0, base = gs_lista_base(&n), spoiler = gs_sem_spoiler();
+  gs_pager((n + GS_LISTA_COLS - 1) / GS_LISTA_COLS, GS_LISTA_LIN);
+  if (!n) {
+    if (favoritos && !esportes_favoritos_carregando() && !esportes_favoritos_erro()) {
+      int times = esportes_favoritos_times() > 0;
+      gs_empty_draw(GS_LISTA_Y, 0, times ? "Nenhum jogo ao vivo ou próximo" : "Escolha seus times favoritos",
+                    times ? "Escolha seus times favoritos" : NULL, 0, NULL, "aj_star");
+    } else gs_empty();
+    return;
+  }
+  float rola = gs_lista_rola();
+  int first = (int)floorf(fmaxf(0, rola)) * GS_LISTA_COLS;
+  GfxRecorteAnt clip = gfx_recorte_dentro(GV_MX - 24.0f, GS_LISTA_Y - 8.0f, GV_MW + 48.0f, GS_LISTA_H * GS_LISTA_LIN + 16.0f);
+  for (int i = first; i < n && i < first + GS_LISTA_VIS + GS_LISTA_COLS; i++) {
+    int j = i - gs_page * GS_LISTA_COLS, id = base + j, reg = gv_reg;
+    GfxRect c = gs_lista_rect(i, rola);
+    if (j < 0 || j >= GS_LISTA_VIS) { gv_reg = 0; id = -9; }   /* linha que so aparece na rolagem */
+    if (base == 2200) {
+      const EspEvento *e = &gs_games[i];
+      gs_agenda_linha(e, id, c.x, c.y, c.w, spoiler, gs_hold);
+      if (esportes_segue_evento(e)) gd_icone(esportes_segue_jogo(e) ? "pl_bell" : "aj_star", c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, gv_btn_foc(id) ? GD_PAPEL_TINTA : NV_C_GLASS_FG_88);
+    } else if (base == 2700) {
+      const char *cid = NULL, *nome = NULL, *grupo = NULL;
+      gs_live(i, &cid, &nome, &grupo);
+      if (nome) { char b[160]; gs_lista_linha(id, NULL, 0, "aj_tv", guia_nome_tela(nome, b, sizeof b), grupo, NULL, NULL, c); }
+    } else if (base == 2800) {
+      const EspParticipante *t = esportes_time(gs_team_ids[i]);
+      EspEvento e = gs_team_event(gs_team_ids[i]);
+      gs_lista_linha(id, t->logo, gs_sport, "aj_star", t->nome, NULL, NULL, esportes_segue_time(&e, 0) ? "aj_check" : "aj_plus", c);
+    } else if (base == 2500) {
+      int k = gs_indices[i], m = esportes_catalogo_modalidade(k);
+      const EspLiga *l = esportes_catalogo_liga(k);
+      int config = !strcmp(screen, "esportes-visibilidade");
+      /* Emblema sobre papel, como em E-02 e no topo da competicao: a marca escura da
+       * Premier League sumia no fundo. */
+      gs_lista_linha(id, NULL, 0, l->logo[0] ? NULL : "aj_trophy", l->nome, i18n(esportes_modalidade(m)->nome),
+                     config ? i18n(esportes_liga_habilitada(m, l->id) ? "Ligado" : "Desligado") : NULL, config ? NULL : "aj_chevron-right", c);
+      if (l->logo[0]) gs_marca_papel(l->logo, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f}, (float)NV_R_COMPACT, 6.0f, NV_C_QR_PAPER);
+    } else {
+      const EspNoticia *a = esportes_noticia(i);
+      gs_lista_linha(id, NULL, 0, "aj_scroll-text", a->titulo, a->origem[0] ? a->origem : "ESPN", NULL, "aj_chevron-right", c);
     }
+    gv_reg = reg;
   }
-  gfx_sem_recorte();
-  if (!gs_n) gs_empty(420);
-  if (esportes_erro() && gs_n) {
-    gfx_icone((GfxRect){GV_MX, 372, 22, 22}, "aj_wifi-off", GFX_TOK_RGBA(NV_C_GLASS_FG_66));
-    gv_label(TXT_ILHA_SUB, i18n("Não foi possível atualizar os eventos"), GV_MX + 34, 372, GV_MW - 34, 1);
+  gfx_recorte_voltar(clip);
+  if (base == 2200 && esportes_erro()) {
+    gd_icone("aj_wifi-off", GV_MX, 1000.0f, 22.0f, NV_C_GLASS_FG_66);
+    gd_tx(GD_CAP, i18n("Não foi possível atualizar os eventos"), NV_C_GLASS_FG_66, GV_MX + 34.0f, 1002.0f, GV_MW - 34.0f);
   }
-  gs_pager(gs_n, 3);
 }
 
 static void gv_sports_screen(void) {
@@ -2560,6 +2762,34 @@ static void gv_sports_screen(void) {
   gv_sports_screen_base();
   gv_reg = regSaved;
   if ((gs_picker_open || gs_picker_ilha.ativa) && !gv_overlay()) gs_picker_draw();
+}
+
+/* Troca o canal do jogo mantendo a previa: a preferencia so e gravada quando o
+ * player confirma. `fechar` volta da folha C-08 ao confirmar. */
+static int gs_watch_escolher(int idx, int fechar) {
+  char playing[128] = "";
+  if (idx < 0 || idx >= gs_watch_n) return 1;
+  if (gs_watch_player_confirmed(playing, sizeof playing) && gs_watch_id_match(playing, gs_watch[idx].id)) {
+    snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", gs_watch[idx].id);
+    espcasar_preferir_canal(&gs_selected, -1, gs_watch[idx].id, gs_watch[idx].name);
+    gs_watch_clear_pending();
+    if (fechar) gs_back();
+    return 1;
+  }
+  if (guia_pedir_canal_id(gs_watch[idx].id)) {
+    snprintf(gs_watch_pending_id, sizeof gs_watch_pending_id, "%s", gs_watch[idx].id);
+    snprintf(gs_watch_pending_name, sizeof gs_watch_pending_name, "%s", gs_watch[idx].name);
+    gs_watch_pending_close = fechar;
+    gs_watch_pending_stale_fail = video_falhou() ? 1 : 0;
+    snprintf(gs_watch_pending_stale_id, sizeof gs_watch_pending_stale_id, "%s", player_id_canal() ? player_id_canal() : "");
+    gs_watch_keep_after_fail = 0;
+    gs_watch_sync_active();
+  } else {
+    gs_watch_clear_pending();
+    glem_aviso_curto(i18n("Não foi possível salvar"));
+    if (fechar) gs_watch_restore_focus_active();
+  }
+  return 1;
 }
 
 static int gs_activate(void) {
@@ -2623,15 +2853,17 @@ static int gs_activate(void) {
     else if (focus == 2095) gs_watch_abrir(&gs_selected, gs_evento_video_rect_atual());
     else if (focus == 2096) gs_dvr_alternar();
     else if (focus >= 2090 && focus <= 2093) gs_tab_definir(focus - 2090);
-    else if (focus >= 2080 && focus < 2080 + gs_watch_n) guia_pedir_canal_id(gs_watch[focus - 2080].id);
+    else if (focus == 2080 && gs_watch_n > 0) guia_pedir_canal_id(gs_watch[0].id);
+    else if (focus >= GS_MC_CANAL && focus < GS_MC_CANAL + 3 && focus - GS_MC_CANAL < gs_watch_n)
+      gs_watch_escolher(focus - GS_MC_CANAL, 0);
     else if (focus == 2088) gs_remind();
     else if (focus == 2089 && gs_follow_action && gs_selected.estado <= 1) gs_follow_action(&gs_selected);
     return 1;
   }
 
-  if (focus >= 2700 && focus < 2706) {
+  if (focus >= 2700 && focus < 2700 + GS_LISTA_VIS) {
     const char *id = NULL;
-    gs_live(gs_page * 6 + focus - 2700, &id, NULL, NULL);
+    gs_live(gs_page * GS_LISTA_COLS + focus - 2700, &id, NULL, NULL);
     if (id) guia_pedir_canal_id(id);
     return 1;
   }
@@ -2691,34 +2923,7 @@ static int gs_activate(void) {
   if (!strcmp(screen, "esportes-onde-assistir")) {
     if (focus == 2049) { gs_back(); return 1; }
     if (gs_watch_sheet_mode && gs_watch_n > 0 && focus >= 2040 && focus < 2040 + (gs_watch_n > 4 ? 4 : gs_watch_n)) {
-      int idx = focus - 2040;
-      char playing[128] = "";
-      if (gs_watch_player_confirmed(playing, sizeof playing) &&
-          gs_watch_id_match(playing, gs_watch[idx].id)) {
-        snprintf(gs_watch_active_id, sizeof gs_watch_active_id, "%s", gs_watch[idx].id);
-        espcasar_preferir_canal(&gs_selected, -1, gs_watch[idx].id, gs_watch[idx].name);
-        gs_watch_clear_pending();
-        gs_back();
-        return 1;
-      }
-      int enqueued = guia_pedir_canal_id(gs_watch[idx].id);
-      if (enqueued) {
-        /* Request enqueued: mark pending, do NOT set gs_watch_active_id or save pref yet! */
-        snprintf(gs_watch_pending_id, sizeof gs_watch_pending_id, "%s", gs_watch[idx].id);
-        snprintf(gs_watch_pending_name, sizeof gs_watch_pending_name, "%s", gs_watch[idx].name);
-        gs_watch_pending_close = 1;
-        gs_watch_pending_stale_fail = video_falhou() ? 1 : 0;
-        snprintf(gs_watch_pending_stale_id, sizeof gs_watch_pending_stale_id, "%s",
-                 player_id_canal() ? player_id_canal() : "");
-        gs_watch_keep_after_fail = 0;
-        gs_watch_sync_active();
-      } else {
-        /* Enqueue failed: preserve previous active channel & restore focus to it. */
-        gs_watch_clear_pending();
-        glem_aviso_curto(i18n("Não foi possível salvar"));
-        gs_watch_restore_focus_active();
-      }
-      return 1;
+      return gs_watch_escolher(focus - 2040, 1);
     }
     if (focus >= 2040 && focus < 2040 + gs_selected.nParticipantes) {
       if (!esportes_alternar_favorito(&gs_selected, focus - 2040)) glem_aviso_curto(i18n("Não foi possível salvar"));
@@ -2742,8 +2947,8 @@ static int gs_activate(void) {
     }
     return 1;
   }
-  if (focus >= 2500 && focus < 2506) {
-    int pos = gs_page * 6 + focus - 2500;
+  if (focus >= 2500 && focus < 2500 + GS_LISTA_VIS) {
+    int pos = gs_page * GS_LISTA_COLS + focus - 2500;
     if (pos >= gs_count) return 1;
     int k = gs_indices[pos], m = esportes_catalogo_modalidade(k);
     const EspLiga *l = esportes_catalogo_liga(k);
@@ -2769,18 +2974,18 @@ static int gs_activate(void) {
     }
     return 1;
   }
-  if (focus >= 2800 && focus < 2806 && !strcmp(screen, "esportes-times")) {
+  if (focus >= 2800 && focus < 2800 + GS_LISTA_VIS && !strcmp(screen, "esportes-times")) {
     gs_team_collect();
-    int at = gs_page * 6 + focus - 2800;
+    int at = gs_page * GS_LISTA_COLS + focus - 2800;
     if (at < gs_team_n) {
       EspEvento e = gs_team_event(gs_team_ids[at]);
       if (!esportes_seguir_time(&e, 0, !esportes_segue_time(&e, 0))) glem_aviso_curto(i18n("Não foi possível salvar"));
     }
     return 1;
   }
-  if (focus >= 2600 && focus < 2606) { gs_article = gs_page * 6 + focus - 2600; gs_open("esportes-artigo"); return 1; }
-  if (focus >= 2200 && focus < 2206) {
-    int i = gs_page * 3 + focus - 2200;
+  if (focus >= 2600 && focus < 2600 + GS_LISTA_VIS) { gs_article = gs_page * GS_LISTA_COLS + focus - 2600; gs_open("esportes-artigo"); return 1; }
+  if (focus >= 2200 && focus < 2200 + GS_LISTA_VIS) {
+    int i = gs_page * GS_LISTA_COLS + focus - 2200;
     if (i < gs_n) gs_event_open(&gs_games[i]);
     return 1;
   }

@@ -51,6 +51,9 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 }
 void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, float cg, float cb,
                     float ca, GfxRect clip, float raioClip, float a) {}
+int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {}
 static void check(int ok, const char *message) {
   if (!ok) { printf("FAIL: %s (alfa=%.4f fill %.3f %.3f %.3f)\n", message, alfa, fill[0], fill[1], fill[2]); exit(1); }
 }

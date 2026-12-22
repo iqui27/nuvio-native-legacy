@@ -40,7 +40,9 @@ done
 grep -qF 'if (tipoLuz >= 0 || (!repouso && !ajustes_vidro()))' "$raiz/src/ilha.c" || { echo "FAIL ilha.c: own white light on glass"; fail=1; }
 grep -nE 'gfx_brilho_topo\(R, raioPx' "$raiz/src/menu.c" && { echo "FAIL menu.c: sidebar own top light"; fail=1; }
 # Chips, badges, focus backings and progress tracks: glass through gfx_vidro_chip.
-for f in plrui badges streams home guia episodios posplay detail biblioteca salvospainel ilha agendaui; do
+# The Dock (salvospainel) is out: its boards (D1-01B, D1-02B, D8-11 on glass) paint
+# chips flat with $glass-chip over the panel's own glass sheet.
+for f in plrui badges streams home guia episodios posplay detail biblioteca ilha agendaui; do
   grep -q "gfx_vidro_chip(" "$raiz/src/$f.c" || { echo "FAIL $f: no gfx_vidro_chip"; fail=1; }
 done
 # The two private panel tones are gone.

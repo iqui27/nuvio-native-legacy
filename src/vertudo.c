@@ -44,6 +44,9 @@
 #include "extras.h"
 #include "perfisessao.h"
 #include <pthread.h>
+// Preto e branco com o alfa da prancha: a cor vem do token, so o alfa e daqui.
+#define COR_PRETO(al)  ((NV_C_BIBLIO_CONTACT & ~0xFFu) | (al))
+#define COR_BRANCO(al) ((NV_C_SURFACE_ACTIVE & ~0xFFu) | (al))
 #ifdef NV_TOUCH_UI
 #include "perfis.h"
 #include <limits.h>
@@ -147,6 +150,8 @@ static float genRol;
 #define VT_B8_PAN_LOGO_Y     394.0f
 #define VT_B8_PAN_LOGO_H      94.0f
 #define VT_B8_PAN_LOGO_DIR    48.0f
+#define VT_B8_PAN_MARCA_W    418.0f   // teto do logo dentro da faixa de 472 x 94
+#define VT_B8_PAN_MARCA_H     90.0f
 #define VT_B8_PAN_TXT_W      472.0f
 static int vtB8Ativo(void);
 static float vtB8X0(void);
@@ -156,6 +161,14 @@ static float vtB8CardW(void);
 static float vtB8CardH(void);
 static float vtB8PassoX(void);
 static float vtB8PassoY(void);
+static float vtB8Esc(void);
+static int vtCb;
+// CINEMA B (CF-20): a linha da grade mede 480 (cartaz 384, nome de uma linha de
+// 26 e a meta de 28, com 14 de placa em cima e embaixo); com um nome de duas
+// linhas na fileira, 506.
+#define VT_CB_PASSO_Y 480.0f
+#define VT_CB_NOME_LD  26.0f
+#define VT_CB_PLACA    14.0f
 static GfxRect vtB8PanRect(void);
 static GfxRect vtB8ChipsRect(void);
 static void vtB8LimparEstado(void);
@@ -338,7 +351,7 @@ static int exibAberta, exibCursor;
 // Detalhes. A Grade sem o painel: 6 colunas de 256 x 384, nome e «ano · TMDB»
 // embaixo, a placa de vidro no foco, o logo e o nome no cabecalho e
 // «Carregar mais» no fim (20 por pagina, sem pedir sozinho).
-static int vtCb, vtCbPend, vtCbMais, vtCbMaisN;
+static int vtCbPend, vtCbMais, vtCbMaisN;
 static char vtCbLogo[512], vtCbLogoPend[512];
 static float vtCbPl[4], vtCbPlV[4], vtCbMaisA, vtCbExibA;
 static float vtCbT = 10.0f;   // desde a abertura: cabecalho e cascata da grade (M-17)
@@ -361,6 +374,9 @@ static float ddAnim, ddMenuX, ddMenuW, ddMenuY, ddAreaW, barraX, barraW = -1.0f,
 // sessao. genSel=-1 e "Todos"; senao indice em genOps.
 #define GEN_MAX 32
 static char genOps[GEN_MAX][128], vtBase[NV_ADDON_URL_MAX], vtTipo[24];
+// B8: 1 = o foco mora na grade ou no painel (os cartazes em repouso recuam
+// para 83%); 0 = nos chips do topo.
+static float vtRepouso = 1.0f;
 static int genN, genSel = -1, genAtivo, genObrigatorio, genTemCustom, genPend;
 static Uint32 genPendEm;
 static float genAnim;
@@ -1326,6 +1342,21 @@ static void montar(int n) {
         float h = channel ? w * 9.0f / 16.0f : vtB8CardH();
         float px = vtB8PassoX();
         float py = channel ? h + (VT_B8_PASSO_Y - VT_B8_CARD_H) / gfx_escala_txt() : vtB8PassoY();
+        if (vtCb && !channel) {
+          // A altura de cada fileira sai do nome mais alto dela (medido aqui,
+          // uma vez por montagem).
+          float y = 0.0f, e = vtB8Esc();
+          for (int ini = 0; ini < n; ini += cols) {
+            int duas = 0;
+            for (i = ini; i < n && i < ini + cols; i++) {
+              CatItem it;
+              cel(i, (i - ini) * px, y, w, h, ini / cols, i - ini);
+              if (!duas && viewItem(i, &it) && (float)txt_largura(TXT_CB_22B, it.titulo) > w) duas = 1;
+            }
+            y += py + (duas ? VT_CB_NOME_LD * e : 0.0f);
+          }
+          break;
+        }
         for (i = 0; i < n; i++)
           cel(i, (i % cols) * px, (i / cols) * py, w, h, i / cols, i % cols);
       } else {
@@ -3143,6 +3174,8 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   float alvo, maxY;
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
+  vtRepouso = ajustes_animacoes_reduzidas() ? (tabFocus ? 0.0f : 1.0f)
+                                            : anim_mola(vtRepouso, tabFocus ? 0.0f : 1.0f, dt, NV_MOLA_FOCO);
   if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); pastaFechar(); aberta = 0; vtLimparReproduzirPendente(); return; }
   servidorOrdenar();
   if (servidorAtivo && servidorN < 10 && !desc_vertudo_fim() && !desc_vertudo_erro())
@@ -4633,6 +4666,8 @@ static int vtB8Ativo(void) {
          (!collection || estiloAbas() == VT_AB_CHIPS);
 }
 
+int vertudo_cabecalho_b8(void) { return vertudo_aberta() && vtB8Ativo() && !vtCb; }
+
 static float vtB8Esc(void) {
   float s = gfx_escala_txt();
   return s > 0.01f ? 1.0f / s : 1.0f;
@@ -4665,7 +4700,7 @@ static GfxRect vtB8ChipsRect(void) {
 
 static float vtB8GradeY(void) {
   float e = vtB8Esc();
-  if (vtCb) return 226.0f * e;
+  if (vtCb) return 220.0f * e;   // CF-20: cartazes em y 220
   float y = VT_B8_GRADE_Y * e;
   if (nAbas() > 0 && genTem()) y += 68.0f * e;
   return y;
@@ -4673,8 +4708,8 @@ static float vtB8GradeY(void) {
 
 static float vtB8CardW(void) { return (vtCb ? 256.0f : VT_B8_CARD_W) * vtB8Esc(); }
 static float vtB8CardH(void) { return (vtCb ? 384.0f : VT_B8_CARD_H) * vtB8Esc(); }
-static float vtB8PassoX(void) { return (vtCb ? 284.0f : VT_B8_PASSO_X) * vtB8Esc(); }
-static float vtB8PassoY(void) { return (vtCb ? 546.0f : VT_B8_PASSO_Y) * vtB8Esc(); }
+static float vtB8PassoX(void) { return (vtCb ? 284.8f : VT_B8_PASSO_X) * vtB8Esc(); }
+static float vtB8PassoY(void) { return (vtCb ? VT_CB_PASSO_Y : VT_B8_PASSO_Y) * vtB8Esc(); }
 
 static int vtB8Cols(void) {
   float e = vtB8Esc();
@@ -5044,12 +5079,12 @@ static void vtB8DesenharCabecalho(float a, int n) {
   float ico = 24.0f * e;
   GfxRect btVoltar = { x, y, 44.0f * e, h };
   ponteiro_alvo(btVoltar.x, btVoltar.y, btVoltar.w, btVoltar.h, NULL, ponteiroVoltar, 0, 0);
-  gfx_icone((GfxRect){ x + 8.0f * e, y + (h - ico) * 0.5f, ico, ico },
+  gfx_icone((GfxRect){ x, y + (h - ico) * 0.5f, ico, ico },
             "aj_chevron-left", GFX_TOK_RGB(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG_66) * a);
 
-  float tx = x + 44.0f * e;
-  TxtEstilo estTit = txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT);
-  TxtEstilo estSub = txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
+  float tx = x + 40.0f * e;
+  // O corte de texto da Inter (TXT_VOD_*) e o das pranchas B8.
+  TxtEstilo estTit = TXT_VOD_40B, estSub = TXT_VOD_21R;
   char subTxt[220];
   if (semFonte) {
     snprintf(subTxt, sizeof subTxt, "%s",
@@ -5066,7 +5101,7 @@ static void vtB8DesenharCabecalho(float a, int n) {
     snprintf(subTxt, sizeof subTxt, "%s · %s", i18n(vtOrigemRotulo()), cont);
   }
   TxtLinha subMed = txt_linha_corta_bruta(estSub, subTxt, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 520.0f * e);
-  float gap = (float)NV_SP_ITEMS * e;
+  float gap = 16.0f * e;
   float maxTitW = fmaxf(160.0f * e, dirLimite - tx - gap - (float)subMed.w);
   TxtLinha tt = txt_linha_corta_bruta(estTit, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, maxTitW);
   float ty = y + (h - (float)tt.h) * 0.5f;
@@ -5077,7 +5112,7 @@ static void vtB8DesenharCabecalho(float a, int n) {
     float sx = tx + (float)tt.w + gap;
     float maxSubW = fmaxf(80.0f * e, dirLimite - sx);
     TxtLinha sub = txt_linha_corta_bruta(estSub, subTxt, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, maxSubW);
-    float sy = ty + (float)tt.h - (float)sub.h - 4.0f * e;
+    float sy = y + (h - (float)sub.h) * 0.5f;
     txt_desenhar_alpha(sub, sx, sy, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
     cabEb = (GfxRect){ sx, sy, (float)sub.w, (float)sub.h };
   }
@@ -5085,37 +5120,30 @@ static void vtB8DesenharCabecalho(float a, int n) {
 
 static void vtB8DesenharChip(GfxRect p, const char *rotulo, int focado, int selecionado, float a, float padX) {
   float e = vtB8Esc();
-  int vidro = ajustes_vidro();
   if (focado) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     gfx_cor(p, NV_RAIO_PILL, ar, ag, ab, a);
-    int ink = ajustes_tinta_foco();
-    TxtEstilo est = txt_papel(NV_TXT_BODY_L_SIZE, 700);
-    TxtLinha t = txt_linha_corta_bruta(est, rotulo, ink, ink, ink, 255, fmaxf(20.0f * e, p.w - padX * 2.0f));
-    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f, a);
-    return;
-  }
-  if (selecionado) {
-    unsigned bg = vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON;
+  } else {
+    // Selecao sem superficie propria: o chip escolhido so ganha peso e tinta.
+    unsigned bg = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
     gfx_cor(p, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
-    TxtEstilo est = txt_papel(NV_TXT_BODY_L_SIZE, 700);
-    TxtLinha t = txt_linha_corta_bruta(est, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fmaxf(20.0f * e, p.w - padX * 2.0f));
-    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f, a);
-    return;
   }
   {
-    unsigned bg = vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-    gfx_cor(p, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
-    TxtEstilo est = txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
-    TxtLinha t = txt_linha_corta_bruta(est, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, fmaxf(20.0f * e, p.w - padX * 2.0f));
-    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+    int forte = focado || selecionado, ink = ajustes_tinta_foco();
+    TxtLinha t = txt_linha_corta_bruta(forte ? TXT_VOD_22B : TXT_VOD_22M, rotulo,
+                                       focado ? ink : (int)(NV_C_GLASS_FG >> 24),
+                                       focado ? ink : (int)((NV_C_GLASS_FG >> 16) & 255u),
+                                       focado ? ink : (int)((NV_C_GLASS_FG >> 8) & 255u), 255,
+                                       fmaxf(20.0f * e, p.w - padX));
+    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f,
+                       (forte ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
   }
 }
 
 static void vtB8DesenharFadeChips(GfxRect area, int maisEsq, int maisDir, float a) {
   float e = vtB8Esc();
-  float fw = 84.0f * e;
+  float fw = 160.0f * e;
   if (fw > area.w * 0.4f) fw = area.w * 0.4f;
   static const float pos[2] = { 0.0f, 1.0f };
   if (maisDir) {
@@ -5136,8 +5164,8 @@ static void vtB8DesenharChipsFontes(float a, GfxRect area) {
   static char rot[COL_SOURCE_MAX][180];
   int na = collection->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : collection->nSources;
   abaRotulos(rot, na);
-  TxtEstilo estMed = txt_papel(NV_TXT_BODY_L_SIZE, 700);
   for (int i = 0; i < na; i++) {
+    TxtEstilo estMed = i == source ? TXT_VOD_22B : TXT_VOD_22M;
     larg[i] = (float)txt_linha_corta_bruta(estMed, rot[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, textoW).w + pad * 2.0f;
     pos[i] = px;
     px += larg[i] + gap;
@@ -5178,12 +5206,11 @@ static void vtB8DesenharChipsGenero(float a, GfxRect area) {
   int sels[GEN_MAX + 2];
   float larg[GEN_MAX + 2], pos[GEN_MAX + 2], px = 0.0f;
   int nc = 0, alvoIdx = 0;
-  TxtEstilo estMed = txt_papel(NV_TXT_BODY_L_SIZE, 700);
   for (int s = lo; s < genN && nc < GEN_MAX + 2; s++) {
     if (s == -1 && genObrigatorio) continue;
     const char *lbl = vtGeneroRotuloDe(s);
     sels[nc] = s;
-    larg[nc] = (float)txt_linha_corta_bruta(estMed, lbl, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, textoW).w + pad * 2.0f;
+    larg[nc] = (float)txt_linha_corta_bruta(s == genSel ? TXT_VOD_22B : TXT_VOD_22M, lbl, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, textoW).w + pad * 2.0f;
     pos[nc] = px;
     if (s == genSel) alvoIdx = nc;
     px += larg[nc] + gap;
@@ -5216,41 +5243,41 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   float e = vtB8Esc();
   if (vtCb) { (void)peso; (void)reduzido; vtCbCartaz(i, it, r0, ac, agora, sel); return; }
   GfxRect r = vtB8CartazFocoRect(r0, peso, reduzido);
-  float raioPx = (float)NV_R_CARD * e;
+  float raioPx = (float)NV_R_TILE * e;
   float raio = raioPx / r.h;
+  // Em repouso o cartaz recua para 83% enquanto o foco mora na grade ou no painel.
+  const float aRep = ac * anim_mistura(1.0f - 0.17f * vtRepouso, 1.0f, anim_clamp(peso, 0.0f, 1.0f));
   const char *arteCard = artePoster(it);
   GLuint t;
   float aArte;
 
-  /* Foco sem contorno: profundidade (0,20) blur 36 + contato (0,5) blur 10 + luz suave (0,18) blur 90. */
-  if (peso > 0.01f) {
-    gfx_sombra_caixa_sob(r, raioPx, 0.0f, 20.0f * e, 36.0f * e,
-                         vtCorAlfa(NV_C_BIBLIO_DEPTH, peso * ac), ac);
-    gfx_sombra_caixa_sob(r, raioPx, 0.0f, 5.0f * e, 10.0f * e,
-                         vtCorAlfa(NV_C_BIBLIO_CONTACT, peso * ac), ac);
-    gfx_sombra_caixa_sob(r, raioPx, 0.0f, 18.0f * e, 90.0f * e,
-                         vtCorAlfa(NV_C_BIBLIO_LIGHT, peso * ac), ac);
+  /* Foco: profundidade (0,30) blur 50 + halo claro (0,0) blur 44, como na grade da Biblioteca. */
+  if (peso > 0.01f && !gfx_efeitos_minimos()) {
+    gfx_sombra_caixa(r, raioPx, 0.0f, 30.0f * e, 50.0f * e, vtCorAlfa(NV_C_BIBLIO_CONTACT, peso * ac));
+    gfx_sombra_caixa(r, raioPx, 0.0f, 0.0f, 44.0f * e, vtCorAlfa(COR_BRANCO(0x2Eu), peso * ac));
   }
 
   t = arteCard[0] ? tex_obter_larg(arteCard, r0.w) : 0;
   aArte = i < VT_UI_MAX ? revela_arte(&revArte[i], t != 0, agora) : 1.0f;
   if (!t || aArte < 0.999f) {
-    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), ac);
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), aRep);
     if (!t) {
       float ico = 36.0f * e;
       gfx_icone((GfxRect){ r.x + (r.w - ico) * 0.5f, r.y + (r.h - ico) * 0.5f, ico, ico },
-                "aj_image-off", GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ac);
+                "aj_image-off", GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * aRep);
     }
   }
   if (t) {
-    gfx_arte_cover(r, t, tex_aspecto(arteCard), raioPx, 0, ac * aArte);
+    gfx_arte_cover(r, t, tex_aspecto(arteCard), raioPx, 0, aRep * aArte);
   }
 
-  /* Reflexo diagonal suave (18%) e fio de luz no topo sem aro decorativo. */
-  if (peso > 0.01f) {
-    gfx_brilho_topo(r, raio, 0.28f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.18f * peso * ac);
-    gfx_anel(r, raio, 1.5f * e, GFX_TOK_RGB(NV_C_TEXT_PRIMARY),
-             (reduzido ? 0.45f : 0.35f) * peso * ac);
+  /* Reflexo: luz de 18% entrando pelo canto de cima, sem contorno. */
+  if (peso > 0.01f && !gfx_efeitos_minimos())
+    gfx_luz_canto(r, raio, r.w, 0.0f, fminf(r.w, r.h) * 1.3f, 1.0f, 1.0f, 1.0f, 0.18f * peso * ac);
+  /* Movimento reduzido: sem escala, o foco e o mesmo anel nitido da Biblioteca. */
+  if (peso > 0.01f && reduzido) {
+    GfxRect anel = { r.x - 3.0f * e, r.y - 3.0f * e, r.w + 6.0f * e, r.h + 6.0f * e };
+    gfx_anel(anel, (raioPx + 3.0f * e) / anel.h, 3.0f * e, GFX_TOK_RGB(NV_C_GLASS_FG), 0.96f * peso * ac);
   }
 
   marcaEstado(r, it, ac);
@@ -5269,12 +5296,11 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   /* Titulo abaixo do cartaz: negrito e mais claro no foco, deslocado sob a caixa ampliada. */
   {
     int forte = sel || peso >= 0.5f;
-    TxtEstilo est = forte ? txt_papel(NV_TXT_BODY_L_SIZE, 700)
-                          : txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
+    TxtEstilo est = forte ? TXT_VOD_22B : TXT_VOD_22M;
     unsigned corTok = forte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
     float ty = r.y + r.h + 12.0f * e;
-    TxtLinha l = txt_linha_corta_bruta(est, it->titulo, GFX_TOK_BYTES(corTok), 255, r0.w);
-    txt_desenhar_alpha(l, r0.x, ty, GFX_TOK_A(corTok) * ac);
+    TxtLinha l = txt_linha_corta_bruta(est, it->titulo, GFX_TOK_BYTES(corTok), 255, r.w);
+    txt_desenhar_alpha(l, r.x, ty, GFX_TOK_A(corTok) * ac);
   }
 }
 
@@ -5298,9 +5324,9 @@ static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) 
   GLuint tl = it->logo[0] ? tex_obter_logo_larg(it->logo, logoBox.w) : 0;
   float ap = tl ? tex_aspecto(it->logo) : 0.0f;
   if (tl && ap > 0.0f) {
-    float wL = logoBox.w, hL = wL / ap;
-    if (hL > logoBox.h) { hL = logoBox.h; wL = hL * ap; }
-    GfxRect rl = { logoBox.x, logoBox.y + logoBox.h - hL, wL, hL };
+    float wL = fminf(logoBox.w, VT_B8_PAN_MARCA_W * e), hL = wL / ap;
+    if (hL > VT_B8_PAN_MARCA_H * e) { hL = VT_B8_PAN_MARCA_H * e; wL = hL * ap; }
+    GfxRect rl = { logoBox.x, logoBox.y + e + (logoBox.h - hL) * 0.5f, wL, hL };
     if (tex_marca_escura(it->logo)) {
       gfx_tex_aspect_atual = 0.0f;
       gfx_rect(rl, tl, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
@@ -5310,10 +5336,10 @@ static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) 
     return;
   }
   /* Sem textura de logo: manter a caixa fixa de 94 px e usar o titulo em texto. */
-  TxtEstilo est = txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT);
+  TxtEstilo est = TXT_VOD_40B;
   float ld = 44.0f * e;
   if (txt_bloco_bruto(est, it->titulo, 0, 0, 0, 0, 0, logoBox.w, ld, 0.0f, 0) > logoBox.h + 2.0f) {
-    est = txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT);
+    est = TXT_VOD_28B;
     ld = 34.0f * e;
   }
   float hTxt = txt_bloco_corta_bruto(est, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
@@ -5365,9 +5391,7 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
   vtPainelAmostra(agora, red);
   if (!panB8.valido || !panB8.textoItem) return;
 
-  /* Superficie do painel lateral: NV_C_GLASS_SOLID, sem aro decorativo. */
-  gfx_sombra_caixa_sob(pan, raioPx, 0.0f, 16.0f * e, 36.0f * e,
-                       vtCorAlfa(NV_C_BIBLIO_DEPTH, a), a);
+  /* Superficie do painel lateral: NV_C_GLASS_SOLID, sem aro nem sombra. */
   gfx_cor(pan, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
 
   /* Arte superior (552x490) com crossfade linear B8-M1, escalaNova e fade inferior para NV_C_GLASS_SOLID. */
@@ -5398,10 +5422,9 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
     if (pos < 1) pos = 1;
     if (pos > n) pos = n;
     snprintf(posTxt, sizeof posTxt, i18n("%d de %d"), pos, n);
-    TxtEstilo estPos = txt_papel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
-    TxtLinha lp = txt_linha_bruta(estPos, posTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float ph = 34.0f * e, pw = (float)lp.w + 28.0f * e;
-    GfxRect pill = { pan.x + pan.w - 20.0f * e - pw, pan.y + 20.0f * e, pw, ph };
+    TxtLinha lp = txt_linha_bruta(TXT_VOD_18S, posTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float ph = 40.0f * e, pw = (float)lp.w + 52.0f * e;
+    GfxRect pill = { pan.x + pan.w - 24.0f * e - pw, pan.y + 24.0f * e, pw, ph };
     float ap = a * panB8.amostra.alphaTexto;
     gfx_cor(pill, NV_RAIO_PILL, GFX_TOK_RGB(NV_C_GLASS_ISLAND), GFX_TOK_A(NV_C_GLASS_ISLAND) * ap);
     txt_desenhar_alpha(lp, pill.x + (pill.w - (float)lp.w) * 0.5f,
@@ -5418,31 +5441,30 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
   {
     const CatItem *ti = panB8.textoItem;
     float at = a * panB8.amostra.alphaTexto;
-    float btnH = (float)NV_CTRL_H * e;
+    float btnH = 64.0f * e;
     float btnY = pan.y + pan.h - padB - btnH;
-    float y = logoBox.y + logoBox.h + 26.0f * e;
+    float y = logoBox.y + logoBox.h + 28.0f * e;   // 516 = 394 + 96 + vao 26
     if (ti && at > 0.005f) {
       char metaTxt[200];
       vtB8MontarMeta(ti, metaTxt, sizeof metaTxt);
       if (metaTxt[0]) {
-        TxtEstilo estMeta = txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
-        TxtLinha lm = txt_linha_corta_bruta(estMeta, metaTxt, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, txtW);
+        TxtLinha lm = txt_linha_corta_bruta(TXT_VOD_21M, metaTxt, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, txtW);
         txt_desenhar_alpha(lm, pan.x + padX, y, GFX_TOK_A(NV_C_GLASS_FG_88) * at);
-        y += (float)lm.h + 20.0f * e;
+        y += 51.0f * e;   // linha 25 + vao 26
       }
       if (ti->sinopse[0] && y + 32.0f * e < btnY - 24.0f * e) {
-        TxtEstilo estSin = sinopse_estilo(txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT));
-        float ld = sinopse_entrelinha(estSin, 30.0f * e);
+        TxtEstilo estSin = sinopse_estilo(TXT_VOD_22R);
+        float ld = sinopse_entrelinha(estSin, 32.34f * e);
         int maxL = (int)((btnY - 46.0f * e - y) / ld);
-        if (maxL > 3) maxL = 3;
+        // A letra sai ~1% mais estreita que na prancha: 8 a menos quebra igual.
+        if (maxL > 4) maxL = 4;
         if (maxL < 1) maxL = 1;
         y += txt_bloco_corta_bruto(estSin, ti->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
-                                   pan.x + padX, y, txtW, ld, GFX_TOK_A(NV_C_GLASS_FG_88) * at, maxL) + 18.0f * e;
+                                   pan.x + padX, y, txtW - 8.0f * e, ld, GFX_TOK_A(NV_C_GLASS_FG_88) * at, maxL) + 26.0f * e;
       }
       if (ti->genero[0] && y + 24.0f * e <= btnY - 16.0f * e) {
-        TxtEstilo estGen = txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
-        TxtLinha lg = txt_linha_corta_bruta(estGen, ti->genero, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, txtW);
-        txt_desenhar_alpha(lg, pan.x + padX, y, GFX_TOK_A(NV_C_GLASS_FG_66) * at);
+        TxtLinha lg = txt_linha_corta_bruta(TXT_VOD_20M, ti->genero, 255, 255, 255, 255, txtW);
+        txt_desenhar_alpha(lg, pan.x + padX, y, 0.5f * at);
       }
     }
 
@@ -5453,14 +5475,14 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
       int vidro = ajustes_vidro();
       float bx = pan.x + padX;
       float gap = (float)NV_SP_BUTTONS * e;
-      float ico = 22.0f * e;
+      float ico = 24.0f * e;
       float ar, ag, ab;
       ajustes_acento(&ar, &ag, &ab);
-      TxtEstilo estBtn = txt_papel(NV_TXT_BODY_L_SIZE, 700);
+      TxtEstilo estBtn = TXT_VOD_24S;
       const char *rotPlay = i18n("Reproduzir");
       const char *rotDet = i18n("Detalhes");
-      float wPlay = (float)txt_linha_bruta(estBtn, rotPlay, GFX_TOK_BYTES(NV_C_BG_NEUTRAL), 255).w + ico + 54.0f * e;
-      float wDet = (float)txt_linha_bruta(estBtn, rotDet, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w + ico + 54.0f * e;
+      float wPlay = (float)txt_linha_bruta(estBtn, rotPlay, GFX_TOK_BYTES(NV_C_BG_NEUTRAL), 255).w + ico + 76.0f * e;
+      float wDet = (float)txt_linha_bruta(estBtn, rotDet, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w + ico + 64.0f * e;
       float wPlus = btnH;
       if (wPlay + wDet + wPlus + 2.0f * gap > txtW) {
         float disp = fmaxf(120.0f * e, txtW - wPlus - 2.0f * gap);
@@ -5478,15 +5500,15 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
           int ink = ajustes_tinta_foco();
           float ic = (float)ink / 255.0f;
           TxtLinha t = txt_linha_corta_bruta(estBtn, rotPlay, ink, ink, ink, 255, fmaxf(20.0f * e, bp.w - ico - 32.0f * e));
-          float cx = bp.x + (bp.w - (ico + 10.0f * e + (float)t.w)) * 0.5f;
+          float cx = bp.x + (bp.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
           gfx_icone((GfxRect){ cx, bp.y + (bp.h - ico) * 0.5f, ico, ico }, "aj_play", ic, ic, ic, a);
-          txt_desenhar_alpha(t, cx + ico + 10.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
+          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
         } else {
           gfx_cor(bp, NV_RAIO_PILL, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
           TxtLinha t = txt_linha_corta_bruta(estBtn, rotPlay, GFX_TOK_BYTES(NV_C_BG_NEUTRAL), 255, fmaxf(20.0f * e, bp.w - ico - 32.0f * e));
-          float cx = bp.x + (bp.w - (ico + 10.0f * e + (float)t.w)) * 0.5f;
+          float cx = bp.x + (bp.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
           gfx_icone((GfxRect){ cx, bp.y + (bp.h - ico) * 0.5f, ico, ico }, "aj_play", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
-          txt_desenhar_alpha(t, cx + ico + 10.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
+          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
         }
         bx += bp.w + gap;
       }
@@ -5501,15 +5523,15 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
           int ink = ajustes_tinta_foco();
           float ic = (float)ink / 255.0f;
           TxtLinha t = txt_linha_corta_bruta(estBtn, rotDet, ink, ink, ink, 255, fmaxf(20.0f * e, bd.w - ico - 32.0f * e));
-          float cx = bd.x + (bd.w - (ico + 10.0f * e + (float)t.w)) * 0.5f;
+          float cx = bd.x + (bd.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
           gfx_icone((GfxRect){ cx, bd.y + (bd.h - ico) * 0.5f, ico, ico }, "aj_info", ic, ic, ic, a);
-          txt_desenhar_alpha(t, cx + ico + 10.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
+          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
         } else {
           gfx_cor(bd, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
           TxtLinha t = txt_linha_corta_bruta(estBtn, rotDet, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fmaxf(20.0f * e, bd.w - ico - 32.0f * e));
-          float cx = bd.x + (bd.w - (ico + 10.0f * e + (float)t.w)) * 0.5f;
+          float cx = bd.x + (bd.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
           gfx_icone((GfxRect){ cx, bd.y + (bd.h - ico) * 0.5f, ico, ico }, "aj_info", GFX_TOK_RGB(NV_C_GLASS_FG), a);
-          txt_desenhar_alpha(t, cx + ico + 10.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
+          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
         }
         bx += bd.w + gap;
       }
@@ -5518,6 +5540,7 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
         GfxRect bs = { bx, btnY, wPlus, btnH };
         int f = panAcaoFoco && panAcao == VT_PAN_ACAO_SALVAR;
         unsigned bg = vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+        const float ico = 26.0f * e;
         const char *icNome = salvo ? "aj_check" : "aj_plus";
         ponteiro_alvo(bs.x, bs.y, bs.w, bs.h, ponteiroPanAcaoHover, ponteiroPanAcaoClick, VT_PAN_ACAO_SALVAR, 0);
         if (f) {
@@ -5561,31 +5584,44 @@ static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 ago
   float aArte = i < VT_UI_MAX ? revela_arte(&revArte[i], t != 0, agora) : 1.0f;
   char meta[64] = "";
   int ano = yearOf(it);
-  TxtLinha uma = txt_linha_bruta(TXT_CB_24B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  float hTit = (float)uma.w > tw ? 68.0f : 34.0f;
-  if (ano > 0 && it->nota > 0) snprintf(meta, sizeof meta, "%d  \xc2\xb7  TMDB %d,%d", ano, it->nota / 10, it->nota % 10);
-  else if (ano > 0) snprintf(meta, sizeof meta, "%d  \xc2\xb7  %s", ano, i18n("Sem nota"));
-  else if (it->nota > 0) snprintf(meta, sizeof meta, "%s  \xc2\xb7  TMDB %d,%d", i18n("Sem data"), it->nota / 10, it->nota % 10);
-  else snprintf(meta, sizeof meta, "%s", i18n("Sem data nem nota"));
+  TxtLinha uma = txt_linha_bruta(TXT_CB_22B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float hTit = (float)uma.w > tw ? 2.0f * VT_CB_NOME_LD : VT_CB_NOME_LD;
+  if (ano > 0 && it->nota > 0) { char nt[8]; badge_nota_texto(nt, sizeof nt, it->nota); snprintf(meta, sizeof meta, "%d   \xc2\xb7   TMDB %s", ano, nt); }
+  else if (ano > 0) snprintf(meta, sizeof meta, "%d   \xc2\xb7   %s", ano, i18n("Sem nota"));
+  else if (it->nota > 0) { char nt[8]; badge_nota_texto(nt, sizeof nt, it->nota); snprintf(meta, sizeof meta, "%s   \xc2\xb7   TMDB %s", i18n("Sem data"), nt); }
+  else snprintf(meta, sizeof meta, "%s   \xc2\xb7   %s", i18n("Sem data"), i18n("Sem nota"));
   if (sel) {
     if (vtCbFocoDe != i) { vtCbFocoDe = i; vtCbFocoT = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f; }
     vtCbFocoT = anim_rampa(vtCbFocoT, 1.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);
-    GfxRect pl = { r.x - 12.0f * e, r.y - 12.0f * e, r.w + 24.0f * e, r.h + (12.0f + 8.0f + 30.0f + 12.0f) * e + hTit * e };
-    if (ajustes_vidro()) gfx_vidro_chip(pl, ((float)NV_R_CARD + 8.0f) * e / pl.h, 0.0f, ac * vtCbFocoT);
-    gfx_cor(pl, ((float)NV_R_CARD + 8.0f) * e / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ac * vtCbFocoT);
+    // CF-20: placa de 284 (14 de cada lado), raio $r-container, $glass-seg-on.
+    float p = VT_CB_PLACA * e;
+    GfxRect pl = { r.x - p, r.y - p, r.w + 2.0f * p, r.h + (12.0f + 2.0f + 28.0f) * e + hTit * e + 2.0f * p };
+    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER * e / pl.h, 0.0f, ac * vtCbFocoT);
+    gfx_cor(pl, (float)NV_R_CONTAINER * e / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ac * vtCbFocoT);
   }
   if (!t || aArte < 0.999f) {
-    gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), ac);
-    if (!t) txt_bloco_centro_bruto(TXT_CB_24M, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f * e,
-                                   r.y + r.h * 0.5f - 34.0f * e, r.w - 40.0f * e, 34.0f * e, ac, 3);
+    // CS-10: sem cartaz no TMDB, placa $glass-chip com o nome no alto do meio.
+    gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ac);
+    if (!t) txt_bloco_centro_bruto(TXT_CB_22B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f * e,
+                                   r.y + 150.0f * e, r.w - 40.0f * e, VT_CB_NOME_LD * e, ac, 3);
   }
   if (t) gfx_arte_cover(r, t, tex_aspecto(arte), raioPx, 0, ac * aArte);
-  marcaEstado(r, it, ac);
-  { float ty = r.y + r.h + 12.0f * e, h;
-    h = txt_bloco_corta_bruto(TXT_CB_24B, it->titulo, GFX_TOK_BYTES(sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_88),
-                              r.x, ty, tw, 34.0f * e, ac, 2);
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_22M, meta, GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255, tw),
-                       r.x, ty + h + 4.0f * e, ac * GFX_TOK_A(NV_C_GLASS_FG_62)); }
+  if (vistoItem(it)) marcaEstado(r, it, ac);
+  else if (it->progresso > 0) {
+    // CF-20: andamento de 8 a 16 das bordas do cartaz, no destaque.
+    float ar, ag, ab, p = anim_clamp(it->progresso / 100.0f, 0.0f, 1.0f);
+    GfxRect b = { r.x + 16.0f * e, r.y + r.h - 24.0f * e, r.w - 32.0f * e, 8.0f * e };
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * ac);
+    b.w = fmaxf(b.w * p, b.h);
+    gfx_cor(b, 0.5f, ar, ag, ab, ac);
+  }
+  { float ty = r.y + r.h + 12.0f * e;
+    unsigned cm = sel ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62;
+    txt_bloco_corta_bruto(TXT_CB_22B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                          r.x, ty, tw, VT_CB_NOME_LD * e, ac, 2);
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_22M, meta, GFX_TOK_BYTES(cm), 255, tw),
+                       r.x, ty + (hTit + 2.0f) * e, ac * GFX_TOK_A(cm)); }
 }
 // «Carregar mais» abaixo da ultima linha, enquanto ha pagina por vir.
 static void vtCbCarregarMais(float a, float x0, float gradeY, int n) {
@@ -5618,23 +5654,26 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
   char linha[240] = "", tmp[64];
   int tot = fs ? desc_estudio_total(fs->tmdbId, !strcasecmp(fs->tmdbTipo, "NETWORK"),
                                     !strcasecmp(fs->midia, "TV")) : 0;
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, 210.0f * e }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, 204.0f * e }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);   // a placa do foco nasce em 206
   if (vtCbLogo[0] && !tex_falhou(vtCbLogo)) {
     GLuint t = tex_obter_larg(vtCbLogo, 160.0f);
     if (t) {
-      float ap = tex_aspecto(vtCbLogo), h = 40.0f * e, w, fr, fg, fb;
+      // CF-20/21: logo de ate 136 x 56 centrado em y 62; CS-09/10: 40 de alto.
+      float ap = tex_aspecto(vtCbLogo), h = (fs && !strcasecmp(fs->midia, "TV") ? 40.0f : 56.0f) * e, w, fr, fg, fb;
       if (ap <= 0.0f) ap = 3.0f;
-      w = h * ap; if (w > 160.0f * e) { w = 160.0f * e; h = w / ap; }
+      w = h * ap; if (w > 136.0f * e) { w = 136.0f * e; h = w / ap; }
       gfx_tex_aspect_atual = 0.0f;
-      if (tex_cor_fundo(vtCbLogo, &fr, &fg, &fb) != 1)
-        gfx_rect((GfxRect){ x, 48.0f * e + (40.0f * e - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f,
-                 GFX_TOK_RGB(NV_C_GLASS_FG), a);
-      else gfx_rect((GfxRect){ x, 48.0f * e + (40.0f * e - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 6.0f / h, 1, 1, 1, a);
+      if (tex_cor_fundo(vtCbLogo, &fr, &fg, &fb) == 1)
+        gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 6.0f / h, 1, 1, 1, a);
+      else if (tex_logo_tom_unico(vtCbLogo) == 0 && tex_luminancia(vtCbLogo) >= 80)   // CF-20: o logo com foto dentro
+        gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      else gfx_rect((GfxRect){ x, 62.0f * e - h * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f,
+                    GFX_TOK_RGB(NV_C_GLASS_FG), a);
       x += w + 18.0f * e;
     }
   }
   txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24B, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1100.0f * e),
-                     x, 51.0f * e, a);
+                     x, 48.0f * e, a);
   if (semFonte || desc_vertudo_erro())
     snprintf(linha, sizeof linha, "%s", n ? i18n("Indisponível") : i18n("Não foi possível carregar. OK para tentar novamente."));
   else if (!n)
@@ -5644,27 +5683,28 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
     snprintf(linha, sizeof linha, i18n(t == 1 ? "%d título" : "%d títulos"), t);
     if (!desc_vertudo_fim() || tot > n) {
       snprintf(tmp, sizeof tmp, i18n("%d carregados"), n);
-      snprintf(linha + strlen(linha), sizeof linha - strlen(linha), "  \xc2\xb7  %s", tmp);
+      snprintf(linha + strlen(linha), sizeof linha - strlen(linha), "   \xc2\xb7   %s", tmp);
     }
-    snprintf(linha + strlen(linha), sizeof linha - strlen(linha), "  \xc2\xb7  %s",
+    snprintf(linha + strlen(linha), sizeof linha - strlen(linha), "   \xc2\xb7   %s",
              i18n(fs && !strcasecmp(fs->tmdbTipo, "NETWORK") && !fs->ordenar[0] ? "mais recentes primeiro"
                                                                                 : "mais populares primeiro"));
   }
-  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24M, linha, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 1300.0f * e),
-                     120.0f * e, 150.0f * e, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24B, linha, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 1300.0f * e),
+                     120.0f * e, 146.0f * e, a * GFX_TOK_A(NV_C_GLASS_FG_88));
   // Exibição: focavel com ↑ na primeira linha; OK abre o trilho de exibicoes.
   { int foc = collection && tabFocus == 1 && tabCursor == cabN();
-    if (foc && exibAberta) { botaoExibicao(a, 166.0f * e); return; }
-    TxtLinha r1 = txt_linha_bruta(TXT_CB_24M, i18n("Exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255);
-    TxtLinha r2 = txt_linha_bruta(TXT_CB_24B, i18n(LAY_NOME[lay]), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float w = (20.0f + 28.0f + 10.0f + 30.0f + 8.0f) * e + (float)r1.w + (float)r2.w;
-    GfxRect b = { NV_TELA_W - 120.0f * e - w, 136.0f * e, w, 60.0f * e };
+    if (foc && exibAberta) { botaoExibicao(a, 160.0f * e); return; }
+    // CF-20: capsula de 64 em y 128 (26 · icone 28 · 12 · rotulo · 12 · valor · 32).
+    TxtLinha r1 = txt_linha_bruta(TXT_CB_22B, i18n("Exibição"), GFX_TOK_BYTES(NV_C_GLASS_FG_62), 255);
+    TxtLinha r2 = txt_linha_bruta(TXT_CB_22B, i18n(LAY_NOME[lay]), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float w = (26.0f + 28.0f + 12.0f + 12.0f + 32.0f) * e + (float)r1.w + (float)r2.w;
+    GfxRect b = { NV_TELA_W - 120.0f * e - w, 128.0f * e, w, 64.0f * e };
     vtCbExibA = anim_rampa(vtCbExibA, foc ? 1.0f : 0.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);
     vtCbCapsula(b, foc, a);
-    gfx_icone((GfxRect){ b.x + 20.0f * e, b.y + 16.0f * e, 28.0f * e, 28.0f * e }, LAY_ICONE[lay],
+    gfx_icone((GfxRect){ b.x + 26.0f * e, b.y + 18.0f * e, 28.0f * e, 28.0f * e }, LAY_ICONE[lay],
               GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG) * a);
-    txt_desenhar_alpha(r1, b.x + 58.0f * e, b.y + (b.h - (float)r1.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_62));
-    txt_desenhar_alpha(r2, b.x + 66.0f * e + (float)r1.w, b.y + (b.h - (float)r2.h) * 0.5f, a); }
+    txt_desenhar_alpha(r1, b.x + 66.0f * e, b.y + (b.h - (float)r1.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_62));
+    txt_desenhar_alpha(r2, b.x + 78.0f * e + (float)r1.w, b.y + (b.h - (float)r2.h) * 0.5f, a); }
 }
 
 static void vtB8Desenhar(float a, Uint32 agora) {
@@ -5676,7 +5716,7 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   GfxRect pan = vtB8PanRect();
   GfxRect chips = vtB8ChipsRect();
   float corteW = vtCb ? NV_TELA_W : fminf(VT_B8_CORTE_W * e, pan.x - 20.0f * e);
-  float corteY = VT_B8_CORTE_Y * e;
+  float corteY = vtCb ? NV_TELA_H : VT_B8_CORTE_Y * e;
   float corteTopo = scrollY > 0.5f ? (gradeY - 32.0f * e) : 0.0f;
   int lin0 = -1;
   int focoVisIdx = -1;
@@ -5751,7 +5791,7 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   if (!n && desc_vertudo_carregando()) {
     int cols = vtB8Cols();
     float w = vtB8CardW(), h = vtB8CardH(), px = vtB8PassoX();
-    float raio = ((float)NV_R_CARD * e) / h;
+    float raio = ((float)NV_R_TILE * e) / h;
     for (int i = 0; i < cols; i++) {
       gfx_cor((GfxRect){ x0 + (float)i * px, gradeY, w, h }, raio,
               GFX_TOK_RGB(NV_C_BIBLIO_LOAD), GFX_TOK_A(NV_C_BIBLIO_LOAD) * a);
@@ -5762,7 +5802,7 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   if (n > 0 && (gradeY + celFim + 56.0f * e - scrollY > corteY + 1.0f || !desc_vertudo_fim())) {
     static const float fpos[2] = { 0.0f, 1.0f };
     unsigned fcor[2] = { vtCorAlfa(NV_C_BG_NEUTRAL, 0.0f), vtCorAlfa(NV_C_BG_NEUTRAL, a) };
-    float fadeY = VT_B8_FADE_Y * e;
+    float fadeY = (vtCb ? 900.0f : VT_B8_FADE_Y) * e;   // CF-20: 900..1080
     gfx_degrade((GfxRect){ 0.0f, fadeY, corteW, corteY - fadeY }, 0.0f, 0, 2, fpos, fcor);
   }
   gfx_sem_recorte();

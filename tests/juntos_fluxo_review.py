@@ -61,7 +61,7 @@ checks = {
         'ctx->camada = ctx->lobbyAberto ? F10_CAM_SALA : F10_CAM_NADA;' in stay,
     'P12: one island, right-aligned chat with a shadow and M7 tray motion':
         'desenharRostos' not in ui + chat and 'int juntosui_ilha_resumo(' in ui and
-        'gfx_vidro_painel' not in bubbles and 'GFX_SOMBRA' in bubbles and
+        'gfx_vidro_painel' not in bubbles and 'f10p_chat_sombra(sombra)' in bubbles and
         '1872.0f' in bubbles and 'f10_m7_base_y(trayG, ctx->reduzido)' in chat,
     'P2: Play compares full room movie/episode identity':
         'strcmp(salaJ->sala.ep, alvoJ)' in app and

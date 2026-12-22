@@ -31,7 +31,7 @@ typedef struct { float x,y,w,h; } GfxRect;
  X(player_aberto) X(player_mini_ativo) X(menu_aberto) X(spainel_aberto) \
  X(central_aberta) X(ilha_modal_aberto) X(registro_aberto) X(registro_envio_aberto) \
  X(estatvivo_aberto) X(spot_aberto) X(teclado_aberto) X(celb_aberto) X(avisos_aberto) \
- X(ctx_aberto) X(faixas_aberta) X(episodios_aberto) X(stream_folha_aberta) \
+ X(ctx_aberto) X(ctx_sob_relogio) X(faixas_aberta) X(episodios_aberto) X(stream_folha_aberta) \
  X(guia_overlay_aberta) X(detail_aberto) X(detail_relogio_navegavel) \
  X(ajustes_relogio_navegavel) X(busca_relogio_navegavel) X(agendaui_menu_aberto) \
  X(vertudo_aberta) X(ajustes_relogio_cabe) X(detail_relogio_oculto) \
@@ -290,6 +290,13 @@ int main(void) {
   CHECK(relogioSocial() && !relogioFocoPedir(1), "Pessoas nao transfere controle a Home");
   state_layout_tv_ativo=0;
   CHECK(!relogioSocial(), "layout fora de TV preservado");
+  // Biblioteca da TV: o relogio continua sob o veu dos menus dela, sem foco.
+  limpar(); state_layout_tv_ativo=1; tela=TELA_BIBLIOTECA; state_ctx_aberto=1;
+  CHECK(!relogioCabe(), "menu comum esconde o relogio");
+  state_ctx_sob_relogio=1;
+  CHECK(relogioCabe() && !relogioFocoPedir(1), "menu da Biblioteca mantem o relogio sem foco");
+  state_detail_aberto=1;
+  CHECK(!relogioCabe(), "pagina do titulo sobre a Biblioteca segue a regra geral");
   printf("relogio_foco: %d checks passed\n",checks);
   return 0;
 }

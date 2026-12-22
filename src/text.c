@@ -741,16 +741,18 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 29, PESO_MEDIUM  },   // TXT_PA_LIM
   { 25, PESO_MEDIUM  },   // TXT_PA_Q25
   { 25, PESO_BOLD    },   // TXT_LUZ_BTN
-  { 22, PESO_REGULAR },   // TXT_CB_22R
-  { 22, PESO_MEDIUM  },   // TXT_CB_22M
-  { 22, PESO_UI_600  },   // TXT_CB_22B
-  { 22, PESO_BOLD    },   // TXT_CB_22X
-  { 24, PESO_MEDIUM  },   // TXT_CB_24M
-  { 24, PESO_UI_600  },   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
-  { 24, PESO_REGULAR },   // TXT_CB_24R
+  // Ate 32 as pranchas do Cinema B medem na Inter de TEXTO (como o VOD), sem
+  // espacamento; de 48 em diante a Display ja da a largura do -1,3/-1,8 delas.
+  { 22, PESO_TXT_R},   // TXT_CB_22R
+  { 22, PESO_TXT_M},   // TXT_CB_22M
+  { 22, PESO_TXT_S},   // TXT_CB_22B
+  { 22, PESO_TXT_B},   // TXT_CB_22X
+  { 24, PESO_TXT_M},   // TXT_CB_24M
+  { 24, PESO_TXT_S},   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
+  { 24, PESO_TXT_R},   // TXT_CB_24R
   { 28, PESO_LEVE    },   // TXT_CB_28R (300)
   { 32, PESO_LEVE    },   // TXT_CB_32L (200 -> Light, o arquivo mais fino)
-  { 32, PESO_BOLD    },   // TXT_CB_32B
+  { 32, PESO_TXT_B},   // TXT_CB_32B
   { 48, PESO_BOLD    },   // TXT_CB_48B
   { 52, PESO_BOLD    },   // TXT_CB_52B
   { 52, PESO_MEDIUM  },   // TXT_CB_52M
@@ -760,12 +762,14 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 64, PESO_SERIFA  },   // TXT_CB_64S
   { 112, PESO_BOLD   },   // TXT_CB_112B
   { 112, PESO_FINO   },   // TXT_CB_112F (sem o arquivo fino, Regular)
-  { 24, PESO_UI_600  },   // TXT_CB_24S
-  { 24, PESO_BOLD    },   // TXT_CB_24X
-  { 32, PESO_UI_600  },   // TXT_CB_32S
-  { 18, PESO_UI_600  },   // TXT_CB_18S
-  { 14, PESO_BOLD    },   // TXT_CB_14B
+  { 24, PESO_TXT_S},   // TXT_CB_24S
+  { 24, PESO_TXT_B},   // TXT_CB_24X
+  { 32, PESO_TXT_S},   // TXT_CB_32S
+  { 18, PESO_TXT_S},   // TXT_CB_18S
+  { 14, PESO_TXT_B},   // TXT_CB_14B
   { 24, PESO_LEVE    },   // TXT_CB_24L (300)
+  { 28, PESO_TXT_S},   // TXT_CB_28B
+  { 40, PESO_SERIFA  },   // TXT_CB_40S
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -811,13 +815,56 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 46, PESO_TXT_B },   // TXT_VOD_46B (Ajustes em ilhas)
   { 44, PESO_TXT_B },   // TXT_VOD_44B (Ajustes em ilhas)
   { 42, PESO_TXT_B },   // TXT_VOD_42B (Ajustes em ilhas)
-  { 38, PESO_TXT_B },   // TXT_VOD_38B (Ajustes em ilhas)
-  { 36, PESO_TXT_B },   // TXT_VOD_36B (Ajustes em ilhas)
-  { 34, PESO_TXT_B },   // TXT_VOD_34B (Ajustes em ilhas)
   { 31, PESO_TXT_B },   // TXT_VOD_31B (Ajustes em ilhas)
-  { 30, PESO_TXT_B },   // TXT_VOD_30B (Ajustes em ilhas)
-  { 23, PESO_TXT_M },   // TXT_VOD_23M (Ajustes em ilhas)
   { 23, PESO_TXT_S },   // TXT_VOD_23S (Ajustes em ilhas)
+  { 66, PESO_TXT_S },   // TXT_VOD_66S
+  { 32, PESO_TXT_S },   // TXT_VOD_32S
+  { 32, PESO_TXT_M },   // TXT_VOD_32M
+  { 30, PESO_TXT_S },   // TXT_VOD_30S
+  { 30, PESO_TXT_M },   // TXT_VOD_30M
+  { 26, PESO_TXT_S },   // TXT_VOD_26S
+  { 26, PESO_TXT_M },   // TXT_VOD_26M
+  { 25, PESO_TXT_S },   // TXT_VOD_25S
+  { 25, PESO_TXT_M },   // TXT_VOD_25M
+  { 23, PESO_TXT_M },   // TXT_VOD_23M
+  { 17, PESO_TXT_B },   // TXT_VOD_17B
+  { 88, PESO_TXT_B },   // TXT_VOD_88B
+  { 28, PESO_TXT_M },   // TXT_VOD_28M (campo do teclado do fluxo 06)
+  { 24, PESO_TXT_S },   // TXT_VOD_24S (ações do painel do Ver tudo)
+  { 28, PESO_TXT_S },   // TXT_VOD_28S (Agenda do Fluxo 02)
+  { 56, PESO_TXT_B },   // TXT_VOD_56B
+  { 48, PESO_TXT_B },   // TXT_VOD_48B
+  { 36, PESO_TXT_B },   // TXT_VOD_36B
+  { 34, PESO_TXT_B },   // TXT_VOD_34B
+  { 30, PESO_TXT_B },   // TXT_VOD_30B
+  { 28, PESO_TXT_R },   // TXT_VOD_28R
+  { 26, PESO_TXT_R },   // TXT_VOD_26R
+  { 19, PESO_TXT_B },   // TXT_VOD_19B
+  { 20, PESO_TXT_B },   // TXT_VOD_20B
+  { 34, PESO_TXT_S },   // TXT_VOD_34S
+  { 66, PESO_TXT_B },   // TXT_VOD_66B
+  { 17, PESO_TXT_S },   // TXT_VOD_17S
+  { 40, PESO_UI_600  },   // TXT_SENSE_40
+  { 42, PESO_UI_600  },   // TXT_SENSE_42
+  { 48, PESO_UI_600  },   // TXT_SENSE_48
+  { 56, PESO_UI_600  },   // TXT_SENSE_56
+  { 28, PESO_UI_600  },   // TXT_SENSE_28
+  { 26, PESO_UI_600  },   // TXT_SENSE_26
+  { 26, PESO_MEDIUM  },   // TXT_SENSE_26M
+  { 17, PESO_MEDIUM  },   // TXT_SENSE_17M
+  { 24, PESO_UI_600  },   // TXT_SENSE_24
+  { 51, PESO_TXT_S },   // TXT_VOD_51S (Dock)
+  { 46, PESO_TXT_S },   // TXT_VOD_46S (Dock)
+  { 42, PESO_TXT_S },   // TXT_VOD_42S (Dock)
+  { 40, PESO_TXT_S },   // TXT_VOD_40S (Dock)
+  { 38, PESO_TXT_S },   // TXT_VOD_38S (Dock)
+  { 27, PESO_TXT_S },   // TXT_VOD_27S (Dock)
+  { 38, PESO_TXT_B },   // TXT_VOD_38B (Dock)
+  { 36, PESO_TXT_S },   // TXT_VOD_36S (Dock)
+  { 19, PESO_TXT_R },   // TXT_VOD_19R (Dock)
+  { 27, PESO_TXT_B },   // TXT_VOD_27B (célula em foco da grade do guia)
+  { 25, PESO_TXT_B },   // TXT_VOD_25B (nome do canal nos cartões do guia)
+  { 29, PESO_TXT_B },   // TXT_VOD_29B (jogo na troca automática de canal)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -885,6 +932,34 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
   { 21, 600, TXT_VOD_21S },
   { 21, 700, TXT_VOD_21B },
   { 22, 400, TXT_VOD_22R },
+  { 19, 700, TXT_VOD_19B },
+  { 20, 700, TXT_VOD_20B },
+  { 26, 400, TXT_VOD_26R },
+  { 26, 600, TXT_VOD_26S },
+  { 34, 600, TXT_VOD_34S },
+  { 36, 700, TXT_VOD_36B },
+  { 56, 700, TXT_VOD_56B },
+  { 66, 700, TXT_VOD_66B },
+  { 17, 600, TXT_VOD_17S },
+  { 51, 600, TXT_VOD_51S },
+  { 46, 600, TXT_VOD_46S },
+  { 42, 600, TXT_VOD_42S },
+  { 40, 600, TXT_VOD_40S },
+  { 38, 600, TXT_VOD_38S },
+  { 32, 600, TXT_VOD_32S },
+  { 28, 600, TXT_VOD_28S },
+  { 27, 600, TXT_VOD_27S },
+  { 25, 600, TXT_VOD_25S },
+  { 24, 600, TXT_VOD_24S },
+  { 40, 700, TXT_VOD_40B },
+  { 38, 700, TXT_VOD_38B },
+  { 36, 600, TXT_VOD_36S },
+  { 26, 500, TXT_VOD_26M },
+  { 19, 400, TXT_VOD_19R },
+  { 27, 700, TXT_VOD_27B },
+  { 25, 700, TXT_VOD_25B },
+  { 34, 700, TXT_VOD_34B },
+  { 29, 700, TXT_VOD_29B },
 };
 
 TxtEstilo txt_papel_vod(int corpo, int peso) {
@@ -1159,7 +1234,7 @@ static TTF_Font *reservaDe(Escrita e, TxtEstilo estilo, const char *s) {
 // (idioma da interface) e com o texto, entao cabe numa tabela direta chaveada
 // pelo hash do texto, como a do i18n. ASCII puro nem entra: sai na varredura.
 #define FD_MEM 512
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var, cam; TTF_Font *f; } fdMem[FD_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, var, cam; TTF_Font *f; } fdMem[FD_MEM];
 // LARGURA MEDIDA, GUARDADA (#191). larguraLinha (abaixo) e TTF_SizeUTF8, que
 // passa o texto inteiro pelo HarfBuzz; txt_bloco mede CADA prefixo de CADA
 // paragrafo e txt_linha_corta mede cada corte, e isso a cada quadro. Nativo
@@ -1171,7 +1246,7 @@ static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var
 // tabela e esquecida junto com a de fonteDe.
 #define LG_MEM 4096
 #define LG_VIAS 4
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
 static unsigned lgRelogio, addonLayoutRevisao;
 // COBERTURA DAS FORMAS ARABES (bidi.c). Um bit por codepoint de FB50-FEFF, por
 // fonte: "ja perguntei" e "tem". Chaveado pelo ponteiro da fonte, esquecido junto
@@ -1309,7 +1384,7 @@ static TTF_Font *fonteDe(TxtFamilia familia, TxtEstilo estilo, const char *s) {
       return fdMem[slot].f;
     r = fonteDeLento(familia, estilo, s, principal);
     fdMem[slot].h = h; fdMem[slot].n = n; fdMem[slot].fam = (unsigned char)familia;
-    fdMem[slot].estilo = (unsigned char)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
+    fdMem[slot].estilo = (unsigned short)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
     fdMem[slot].cam = (unsigned char)camada;
     return r; }
 }
@@ -3194,7 +3269,7 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
     slot = velha; }
   w = larguraLinhaMedir(estilo, s, familia, enfase);
   lgMem[slot].h = h; lgMem[slot].n = n; lgMem[slot].fam = (unsigned char)familia;
-  lgMem[slot].estilo = (unsigned char)estilo; lgMem[slot].enf = (unsigned char)enfase;
+  lgMem[slot].estilo = (unsigned short)estilo; lgMem[slot].enf = (unsigned char)enfase;
   lgMem[slot].var = var; lgMem[slot].w = w; lgMem[slot].ok = 1;
   lgMem[slot].uso = ++lgRelogio;
   lgMem[slot].cam = (unsigned char)camada;

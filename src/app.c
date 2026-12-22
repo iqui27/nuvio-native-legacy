@@ -16,6 +16,7 @@
 #include "celbotao.h"
 #include "pecatv.h"
 #include "salaui.h"
+#include "sagas.h"
 #include "central.h"
 #include "estatvivoui.h"
 #include "playinfo.h"
@@ -309,6 +310,7 @@ void app_abrir_sense(const char *frase, int iniciarOuvindo) {
   else senseui_abrir(iniciarOuvindo);
 }
 
+static int senseDockPedido;   // qual pedido da Dock abriu o Sense (SP_SENSE_*)
 static int aguardandoFonte;
 // ESCOLHA AUTOMATICA COM A LISTA AINDA ENCHENDO (#221). A busca publica cada
 // addon que responde (addons.c); a escolha de VOD nao espera mais o ultimo.
@@ -537,6 +539,7 @@ static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
 static int cwRewatch = -1;
+static int senseFontes;   // o diagnostico do Sense pediu a lista de fontes do player
 // O pedido de reproducao veio do card de Continuar assistindo (ou da ilha):
 // "Reusar o ultimo link" toca a fonte guardada mesmo com "Escolher a fonte ao
 // reproduzir" ligado — e o "Remember last selected source in Continue
@@ -1893,7 +1896,7 @@ static void trocarTela(Tela nova) {
     case TELA_EXPLORAR:   explorar_iniciar();   break;
     case TELA_GUIA:       guia_abrir();         break;
     case TELA_BUSCA:      busca_iniciar();      break;
-    case TELA_BIBLIOTECA: srvsetup_ligar_biblioteca(); biblioteca_iniciar(); break;
+    case TELA_BIBLIOTECA: srvsetup_ligar_biblioteca(); sagas_ligar(); biblioteca_iniciar(); break;
     case TELA_AGENDA:     agendaui_iniciar();   break;
     case TELA_ESPORTES:   esportesui_iniciar(); break;
     case TELA_PERFIL:     perfil_abrir(); pedirPerfil(); diarionuvem_perguntar_se_preciso(); break;
@@ -5537,22 +5540,20 @@ static int mnTemPosicaoValida(void) {
 }
 
 // Par ordenado por acao (D-07): retomada (MN_GESTO_DAQUI) sempre em primeiro
-// quando ha posicao valida; sem posicao valida, apenas "Assistir do inicio".
+// quando ha posicao valida; sem posicao valida, apenas "Ver do inicio".
 static int mnMontarAcoes(MnAcao out[2]) {
-  int ep = mnOfertaE > 0 ? mnOfertaE : mnSessE;
   if (mnTemPosicaoValida()) {
     out[0].gesto = MN_GESTO_DAQUI;
-    out[0].icone = "pl_play-f";
-    if (ep > 0) snprintf(out[0].rotulo, sizeof out[0].rotulo, i18n("Retomar episódio %d"), ep);
-    else snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir daqui"));
+    out[0].icone = "aj_play";
+    snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Continuar"));
     out[1].gesto = MN_GESTO_DO_INICIO;
     out[1].icone = "aj_skip-back";
-    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Assistir do início"));
+    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Ver do início"));
     return 2;
   }
   out[0].gesto = MN_GESTO_DO_INICIO;
   out[0].icone = "aj_skip-back";
-  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir do início"));
+  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Ver do início"));
   return 1;
 }
 
@@ -5742,7 +5743,7 @@ static void mnDesenhar(Uint32 agora) {
     MnAcao ac[2];
     int nAc = mnMontarAcoes(ac), i;
     float w = 760.0f, h = 279.0f, x = 580.0f, y = 734.0f;
-    float ar, ag, ab, bx, by, maxBw, gap = 16.0f;
+    float ar, ag, ab, bx, by, maxBw, gap = 12.0f;
     GfxRect painel = { x, y, w, h };
     GfxRect scrim = { 0.0f, 560.0f, NV_TELA_W, 520.0f };
     char tit[140], apoio[128];
@@ -5756,9 +5757,17 @@ static void mnDesenhar(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     plrui_material(painel, (float)NV_R_PANEL_LG, 1, oa);
     gfx_vidro_sem_aro = semAroAnt;
-    t1 = txt_linha(TXT_G18M, i18n("Minha noite"),
-                   (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-    txt_desenhar_alpha(t1, x + 32.0f, y + 26.0f, oa);
+    // Corpo da folha (YxTRE): degrade #242732 -> #13151C sobre o material.
+    { const float pp[2] = { 0.0f, 1.0f };
+      const unsigned pa = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * oa * 255.0f + 0.5f);
+      const unsigned pc[2] = { (NV_C_HOME21_C_212636 & ~255u) | pa, (NV_C_HOME21_C_14171D & ~255u) | pa };
+      gfx_degrade(painel, (float)NV_R_PANEL_LG, 0, 2, pp, pc); }
+    // Titulo da folha no acento clareado (60% de branco); a barra usa 50%.
+    t1 = txt_linha(txt_papel_vod(21, 600), i18n("Minha noite"),
+                   (int)(anim_mistura(ar, 1.0f, 0.6f) * 255.0f),
+                   (int)(anim_mistura(ag, 1.0f, 0.6f) * 255.0f),
+                   (int)(anim_mistura(ab, 1.0f, 0.6f) * 255.0f), 255);
+    txt_desenhar_alpha(t1, x + 32.0f, y + 28.0f + (25.0f - (float)t1.h) * 0.5f, oa);
     if (mnOfertaT > 0 && mnOfertaE > 0) {
       char epTxt[32];
       snprintf(epTxt, sizeof epTxt, i18n("T%d E%d"), mnOfertaT, mnOfertaE);
@@ -5766,8 +5775,8 @@ static void mnDesenhar(Uint32 agora) {
     } else {
       snprintf(tit, sizeof tit, "%s", mnTitulo);
     }
-    t2 = txt_linha_corta_bruta(TXT_G30B, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
-    txt_desenhar_alpha(t2, x + 32.0f, y + 58.0f, oa);
+    t2 = txt_linha_corta_bruta(txt_papel_vod(36, 700), tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
+    txt_desenhar_alpha(t2, x + 32.0f, y + 67.0f + (44.0f - (float)t2.h) * 0.5f, oa);
     apoio[0] = 0;
     if (mnTemPosicaoValida()) {
       char tPos[24], tFalta[48];
@@ -5777,39 +5786,45 @@ static void mnDesenhar(Uint32 agora) {
         int faltaMin = (int)((dur - pos + 30.0) / 60.0);
         if (faltaMin < 1) faltaMin = 1;
         snprintf(tFalta, sizeof tFalta, i18n("Faltam %d min"), faltaMin);
-        snprintf(apoio, sizeof apoio, "%s \xc2\xb7 %s", tPos, tFalta);
+        snprintf(apoio, sizeof apoio, "%s %s \xc2\xb7 %s", i18n("Você parou em"), tPos, tFalta);
       } else {
-        snprintf(apoio, sizeof apoio, "%s", tPos);
+        snprintf(apoio, sizeof apoio, "%s %s", i18n("Você parou em"), tPos);
       }
-      { TxtLinha tApoio = txt_linha_corta_bruta(TXT_G20M, apoio,
-                                                GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w - 64.0f);
-        txt_desenhar_alpha(tApoio, x + 32.0f, y + 106.0f, oa); }
-      plrui_trilho((GfxRect){ x + 32.0f, y + 146.0f, w - 64.0f, 5.0f }, frac,
-                   -1.0f, -1.0f, -1.0f, oa);
+      { TxtLinha tApoio = txt_linha_corta_bruta(txt_papel_vod(21, 400), apoio,
+                                                GFX_TOK_BYTES(NV_C_TEXT_SECONDARY), 255, w - 64.0f);
+        txt_desenhar_alpha(tApoio, x + 32.0f, y + 125.0f + (25.0f - (float)tApoio.h) * 0.5f, oa); }
+      { GfxRect tr = { x + 32.0f, y + 164.0f, w - 64.0f, 5.0f };
+        unsigned trilho = ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON;
+        gfx_cor(tr, 0.5f, GFX_TOK_RGB(trilho), GFX_TOK_A(trilho) * oa);
+        if (tr.w * frac >= tr.h)
+          gfx_cor((GfxRect){ tr.x, tr.y, tr.w * frac, tr.h }, 0.5f, anim_mistura(ar, 1.0f, 0.5f),
+                  anim_mistura(ag, 1.0f, 0.5f), anim_mistura(ab, 1.0f, 0.5f), oa); }
     }
     if (mnOferta && oa > 0.99f) ponteiro_camada();
     bx = x + 32.0f;
-    by = y + h - 56.0f - 28.0f;
+    by = y + 191.0f;
     maxBw = nAc > 1 ? (w - 64.0f - gap) * 0.5f : (w - 64.0f);
     for (i = 0; i < nAc; i++) {
       int foco = i == mnOfertaFoco;
       int ink = foco ? plrui_tinta() : (int)((NV_C_GLASS_FG >> 24) & 255u);
       float inkF = (float)ink / 255.0f;
-      TxtLinha t = txt_linha_corta_bruta(TXT_G21B, ac[i].rotulo, ink, ink, ink, 255,
-                                         maxBw - 74.0f);
+      TxtLinha t = txt_linha_corta_bruta(txt_papel_vod(22, foco ? 700 : 500), ac[i].rotulo,
+                                         ink, ink, ink, 255, maxBw - 76.0f);
       float bw = (float)t.w + 76.0f;
       float cx;
       GfxRect b;
-      if (bw < 180.0f) bw = 180.0f;
       if (bw > maxBw) bw = maxBw;
       b = (GfxRect){ bx, by, bw, 56.0f };
       if (mnOferta && oa > 0.99f) ponteiro_alvo(b.x, b.y, b.w, b.h, mnPonteiroFoco, NULL, i, 0);
-      if (foco) plrui_pilula_foco(b, oa); else plrui_botao_repouso(b, oa);
-      cx = b.x + (b.w - (20.0f + 10.0f + (float)t.w)) * 0.5f;
-      if (cx < b.x + 18.0f) cx = b.x + 18.0f;
+      if (foco) gfx_cor(b, 0.5f, ar, ag, ab, oa);
+      else {
+        unsigned tecla = ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
+        gfx_cor(b, 0.5f, GFX_TOK_RGB(tecla), GFX_TOK_A(tecla) * oa);
+      }
+      cx = b.x + 24.0f;
       gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
                 ac[i].icone, inkF, inkF, inkF, oa);
-      txt_desenhar_alpha(t, cx + 30.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
+      txt_desenhar_alpha(t, cx + 28.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
       bx += bw + gap;
     }
     return;
@@ -7239,7 +7254,11 @@ void app_evento(const SDL_Event *e) {
   }
   if (senseui_aberto()) {
     senseui_evento(e);
-    if (senseui_voltou_dock()) spainel_retomar_sense();
+    if (senseui_voltou_dock()) {
+      spainel_retomar_sense();
+      if (senseDockPedido == SP_SENSE_PERGUNTAS) spainel_sense_voltou_perguntas();   /* I1-08 */
+      senseDockPedido = SP_SENSE_NADA;
+    }
     return;
   }
   if (central_aberta()) { central_evento(e); return; }
@@ -10063,6 +10082,17 @@ void app_atualizar(float dt, Uint32 agora) {
   central_segurar_cor_sense(ajustes_segurar_ilha() == 0);
   central_atualizar(dt, agora);
   senseui_atualizar(dt, agora);
+  // O1-01 -> O1-02: a escuta que nasceu na Dock devolve o pedido a ela assim que
+  // a frase vai ao motor. O que nao cabe no cartao segue no overlay.
+  if (senseDockPedido == SP_SENSE_PEDIR) {
+    if (!senseui_aberto()) senseDockPedido = SP_SENSE_NADA;
+    else if (senseui_pediu_resposta()) {
+      char frase[SENSE_FRASE_MAX] = "";
+      senseui_frase_atual(frase, sizeof frase);
+      if (spainel_sense_assumir(frase)) { senseui_passar_dock(); spainel_retomar_sense(); }
+      senseDockPedido = SP_SENSE_NADA;
+    }
+  }
   if (senseui_pediu_central()) central_abrir();
   {
     char simdb[64] = "";
@@ -10072,6 +10102,16 @@ void app_atualizar(float dt, Uint32 agora) {
       if (sCatIdx >= 0) abrirPorIndice(sCatIdx);
       else app_abrir_titulo(simdb);
       if (sEpE > 0) detail_selecionar_episodio(sEpT, sEpE);
+      /* O3-01: Retomar e Do inicio, pelo mesmo caminho do cartao de retomada.
+         O indice e conferido de novo: o catalogo pode ter mudado no meio. */
+      { int sTocar = senseui_pediu_tocar(), k = sTocar ? cat_indice_por_imdb(simdb) : -1;
+        const CatItem *c = k >= 0 ? cat_item(k) : NULL;
+        if (c && detail_aberto() && detail_indice() == k && perfilPermiteReproduzir(k)) {
+          cwEspera = 0; cwRewatch = -1;
+          if (c->episodio > 0) { cwTocarT = c->temporada; cwTocarE = c->episodio; }
+          if (sTocar == PED_INICIO) detail_pedir_do_inicio();
+          else detail_pedir_reproduzir();
+        } }
     }
   }
   {
@@ -10082,6 +10122,7 @@ void app_atualizar(float dt, Uint32 agora) {
     char sTela[64] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "fontes")) senseFontes = 1;   /* O7-04/05: a lista do player */
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
       else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
       else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
@@ -10767,8 +10808,10 @@ void app_atualizar(float dt, Uint32 agora) {
       if (o == ILHA_PEDIU_TOCAR && qual == ILHA_VIVO &&
           player_retomar_retido(ic.imdb, ic.serie ? ic.t : 0, ic.serie ? ic.e : 0)) {
         farolPendCancelar();
+        float cx, cy, cw, ch;
         if (detail_aberto()) detail_fechar_seco();
         if (menu_aberto()) menu_fechar();
+        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) player_crescer_de(cx, cy, cw, ch);
         ilha_modal_fechar(1);
       } else if (idx >= 0) {
         if (abrirPorIndice(idx)) {
@@ -11020,6 +11063,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
     if (sAcao) {
+      senseDockPedido = sAcao;
       if (spainel_aberto()) spainel_fechar();
       if (sAcao == SP_SENSE_PEDIR) {
         spainel_recolher_sense();
@@ -11027,6 +11071,9 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if (sAcao == SP_SENSE_FRASE) {
         if (central_aberta()) central_fechar();
         senseui_frase_dock(spainel_sense_frase());
+      } else if (sAcao == SP_SENSE_RESPOSTA) {
+        if (central_aberta()) central_fechar();
+        senseui_resposta_dock(spainel_sense_frase());
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
         if (app_central_pode()) {
           if (central_aberta()) central_fechar();
@@ -12369,13 +12416,15 @@ void app_atualizar(float dt, Uint32 agora) {
       player_pausar(1);
   }
   cenas_atualizar();
-  if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes())) {
+  { int daSense = senseFontes && player_aberto();
+  senseFontes = 0;
+  if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes() || daSense)) {
     char base[24];
     stream_folha_contexto(player_linha_episodio());
     idBaseDoTitulo(base, sizeof base);
     stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
     nomeParaFolha(); stream_folha_abrir();
-  }
+  } }
   if (player_pediu_sense() && player_aberto()) {
     senseui_abrir(0);
   }
@@ -13053,8 +13102,8 @@ static void desenharAtrasDoPainel(void *ctx) {
                  : (tela == TELA_EXPLORAR && explorar_resultados_ativos()) ? -1.0f   // F-04: a barra do Sense mora nesse canto
                  : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
-                    tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
-                    tela == TELA_PERFIL || tela == TELA_AJUSTES) ? 1.0f : -1.0f;
+                    (tela == TELA_BIBLIOTECA && !layout_tv_ativo()) || tela == TELA_AGENDA ||   // a Biblioteca da TV tem pilula propria
+                    tela == TELA_AJUSTES) ? 1.0f : -1.0f;   // F07-01: o Perfil tem titulo proprio nesse canto
 #ifdef NV_IOS
     // Telefone em pe: a barra vertical do sistema ja diz a tela e leva as abas
     // (mocks ios-02/08/11 sem pilula); a gaveta abre pelo gesto da borda.
@@ -13149,8 +13198,10 @@ static void desenharTelas(Uint32 agora) {
   // O player cobre tudo; desenhar o que esta atras dele e trabalho jogado fora
   // — a mesma conta que ja valia para o cartao de detalhe esticado.
   // ...exceto enquanto o video do preview do guia CRESCE para a tela cheia: ai
-  // o guia continua em volta do furo que anda (player_desenhar).
-  if (!juntosui_cobre_tela() && (!player_visivel() || player_janela_animando(NULL, NULL, NULL, NULL))) {
+  // o guia continua em volta do furo que anda (player_desenhar). E nos 120 ms da
+  // abertura com movimento reduzido, que cruza direto da pagina (M10a).
+  if (!juntosui_cobre_tela() && (!player_visivel() || player_janela_animando(NULL, NULL, NULL, NULL) ||
+                                  player_abertura_cruzando())) {
     // O FUNDO PARADO DO PAINEL DE SALVOS: com o painel inteiro na tela, tudo
     // que fica atras dele e pintado UMA vez num FBO, ja com o veu, e os quadros
     // seguintes desenham so a copia e o painel. Ver spainel_fundo em
@@ -13281,6 +13332,10 @@ int app_home_recebe_teclas(void) {
       !guia_overlay_aberta();
 }
 
+// Biblioteca da TV: os menus dela apagam o relogio com o veu, nao o escondem.
+static int relogioSobVeu(void) {
+  return layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta() && ctx_sob_relogio();
+}
 static int relogioCabe(void) {
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_IOS
@@ -13296,8 +13351,8 @@ static int relogioCabe(void) {
   // canto mostrava a mesma hora duas vezes (captura da TCL, 11:29 + 11:29).
   if (!menu_relogio_cabe()) return 0;
   // CARROSSEL DE TITULOS DA APPLE TV (cartao de vizinhos, sem expandir): sem
-  // relogio (dono, 04/10). Ele volta, pela animacao da ilha, quando o cartao
-  // estica para a pagina.
+  // relogio (dono, 04/10), menos no Cinema B, em que a pilula mora no canto do
+  // cartao (CB-23) e acompanha a janela ate a pagina (CB-24).
   if (detail_aberto() && detail_relogio_oculto()) return 0;
   if (tela == TELA_DIARIO && diarioui_cobre_ilha()) return 0;
   if (tela == TELA_HOME) { if (!homePronta) return 0; }
@@ -13307,7 +13362,7 @@ static int relogioCabe(void) {
   // O MENU ABERTO NAO ESCONDE MAIS O RELOGIO (Glass UI, mockup "ilha" tela 1):
   // a ilha do menu nasce logo abaixo da do relogio, na mesma margem
   // (ilha_posicionar), e as duas formam a coluna da esquerda.
-  if (ctx_aberto() || spainel_visivel() || stream_folha_aberta() || faixas_aberta() || episodios_aberto()) return 0;
+  if ((ctx_aberto() && !relogioSobVeu()) || spainel_visivel() || stream_folha_aberta() || faixas_aberta() || episodios_aberto()) return 0;
   if (relogioCamadaAberta() || (tela == TELA_PLUGINS && teclado_aberto())) return 0;   // a folha do teclado ja tem a hora
   if (sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
@@ -13609,9 +13664,13 @@ void app_desenhar(Uint32 agora) {
     ilhaSocial = relogioSocial();
     ilha_relogio_visivel((ilhaSocial || relogioCabe()) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
-                   (tela == TELA_PERFIL || tela == TELA_DIARIO);
+                   (tela == TELA_PERFIL || tela == TELA_DIARIO ||
+                    (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
     ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
+    if (!ilhaSocial && layout_tv_ativo() && !detail_aberto() &&
+        (vertudo_aberta() ? vertudo_cabecalho_b8() : tela == TELA_BIBLIOTECA)) biblioteca_ancorar_relogio();
+    detail_relogio_ancorar();
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
     { float ix = 0, iy = 0, iw = 0, ih = 0;
@@ -13625,13 +13684,20 @@ void app_desenhar(Uint32 agora) {
                  novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
-                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
+                 home_cobre_ilha() || g5ui_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
                  juntosui_cobre_ilha() || travaui_cobre_ilha() ||
-                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto()))));
+                 (layout_tv_ativo() && ((ctx_aberto() && !relogioSobVeu()) || teclado_aberto() || avisos_aberto() ||
+                                         (tela == TELA_AGENDA && agendaui_menu_aberto())))));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
-    if (!ilhaSocial) ilha_desenhar(agora);
+    if (!ilhaSocial) {
+      float opIlha = gfx_opacidade_grupo;
+      if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
+        gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
+      ilha_desenhar(agora);
+      gfx_opacidade_grupo = opIlha;
+    }
   }
   // As Conquistas: tela inteira (ou o esmaecer de saida) e, por baixo de tudo
   // que e aviso, o aviso depois dos creditos, que nao e camada do ponteiro.

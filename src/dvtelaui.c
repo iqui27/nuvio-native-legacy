@@ -25,11 +25,15 @@
 #include <string.h>
 
 #define C_W        DVT_CARTAO_W          // 720 px (spec P9b / iz24m)
-#define C_H         476.0f
+#define C_H         436.0f                  // cartao cheio: as 5 etapas
+#define C_Y         344.0f
 #define C_RAIO     ((float)NV_R_ISLAND_MODAL)
-#define C_PAD        36.0f
-#define LIN_H        42.0f
+#define C_PAD        32.0f
+#define LIN_H        41.0f
+#define DICA_H       34.0f
 #define ANEL_D       32.0f
+#define DV_MARCA     TXT_AJ_KBD   // 15/700
+#define DV_TRACK     4.0f
 
 static char arteUrl[600];
 static Uint32 ultQuadro;
@@ -65,11 +69,14 @@ static const char *nomeCodec(const char *c) {
   return c[0] == 'A' && c[1] == '_' ? c + 2 : c;
 }
 
-// Superficie modal do cartao P9b: Vidro denso ou Solido 100% opaco (NV_C_GLASS_SOLID).
+// Superficie do cartao P9b: $glass-modal nos dois materiais, opaco no Solido.
 static void vidro(GfxRect r, float raioPx, float a) {
   float raio = raioPx / (r.h > 1.0f ? r.h : 1.0f);
-  gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a,
-                      GFX_TOK_RGB(NV_C_GLASS_SOLID), 1.0f);
+  if (ajustes_vidro())
+    gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_MODAL), 1.0f);
+  else
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
+  if (layout_tv_ativo() && ajustes_vidro()) plrui_folha_leitura(r, raioPx, a);
   gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
            GFX_TOK_A(NV_C_STROKE_SOFT) * (ajustes_vidro() ? 0.90f : 0.65f) * a);
 }
@@ -128,18 +135,18 @@ static void passos(const DvtelaEstado *e, const Molas *m, float x, float y, floa
   for (i = 0; i < DVT_PASSOS; i++) {
     float vis = i == DVT_PASSO_AUDIO ? m->linhaAudio : (L[i].visivel ? 1.0f : 0.0f);
     float cy = yy + LIN_H * 0.5f, f = m->feito[i];
-    float dotD = 8.0f;
-    float dotA, txtA;
-    float feitoF = anim_clamp(f, 0.0f, 1.0f);
+    float dotD = 10.0f, feitoF = anim_clamp(f, 0.0f, 1.0f), dotA, txtA;
     if (vis <= 0.01f) continue;
-    // F11-22 (P9b): etapas futuras ainda nao iniciadas ficam claramente esmaecidas (~0.42).
-    dotA = L[i].atual ? 1.0f : (0.25f + 0.40f * feitoF);
-    txtA = L[i].atual ? 1.0f : (0.42f + 0.34f * feitoF);
-    gfx_cor((GfxRect){ x, cy - dotD * 0.5f, dotD, dotD }, 0.5f,
-            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), dotA * a * vis);
-    { TxtLinha l = txt_linha_corta(L[i].atual ? TXT_V3_LN_B : TXT_V3_LN, L[i].rot,
-                                   GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, w - 28.0f);
-      txt_desenhar_alpha(l, x + 22.0f, cy - (float)l.h * 0.5f, txtA * a * vis); }
+    // F11-22: a etapa atual em $glass-fg, a feita em 66 e a futura em 38 com o
+    // marcador apagado (preto).
+    dotA = L[i].atual ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66) * feitoF;
+    txtA = L[i].atual ? 1.0f : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_66), feitoF);
+    { GfxRect d = { x, cy - dotD * 0.5f, dotD, dotD };
+      if (dotA < 0.99f) gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), (1.0f - feitoF) * a * vis);
+      gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), dotA * a * vis); }
+    { TxtLinha l = txt_linha_corta(L[i].atual ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, L[i].rot,
+                                   GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f);
+      txt_desenhar_alpha(l, x + 24.0f, cy - (float)l.h * 0.5f, txtA * a * vis); }
     yy += LIN_H * vis;
   }
 }
@@ -173,8 +180,9 @@ static void molasZerar(Molas *m) {
 // barra de progresso e botao TpX3G 60 px "Tocar em HDR10" sem dica "Voltar · Sair".
 static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a, float cx0, float cy0,
                    float dica, int foco, int comPonteiro, int pronto) {
-  GfxRect c = { cx0, cy0, C_W, C_H };
-  float tx = cx0 + C_PAD, ty = cy0 + 30.0f;
+  // Sem a troca de audio a lista tem uma etapa a menos; a dica dos 60 s pede uma linha.
+  GfxRect c = { cx0, cy0, C_W, C_H - LIN_H * (1.0f - m->linhaAudio) + DICA_H * dica };
+  float tx = cx0 + C_PAD, ty = cy0 + C_PAD, base = cy0 + c.h;
   float innerW = C_W - 2.0f * C_PAD;
   float prog = 0.25f;
   int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
@@ -186,7 +194,7 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
   // Cabecalho: selo "Dolby Vision · Perfil N" + titulo "Preparando a reproducao" + anel.
   { char seloTxt[64];
     TxtLinha lSelo, lTit;
-    float seloW, seloH = 30.0f, cabCY = ty + 18.0f;
+    float seloW, seloH = 31.0f, cabCY = ty + 17.0f;
     if (e->perfil > 0) {
       char perfBuf[24];
       snprintf(perfBuf, sizeof perfBuf, i18n("Perfil %d"), e->perfil);
@@ -194,42 +202,38 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
     } else {
       snprintf(seloTxt, sizeof seloTxt, "%s", i18n("Dolby Vision"));
     }
-    lSelo = txt_linha(TXT_G14B, seloTxt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 235);
-    seloW = (float)lSelo.w + 22.0f;
+    lSelo = txt_linha(TXT_PAPEL_CAPTION_STRONG, seloTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    seloW = (float)lSelo.w + 24.0f;
     { GfxRect rSelo = { tx, cabCY - seloH * 0.5f, seloW, seloH };
-      if (ajustes_vidro())
-        gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * 1.4f * a);
-      else
-        gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
-      gfx_anel(rSelo, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-               GFX_TOK_A(NV_C_STROKE_SOFT) * 0.7f * a);
-      txt_desenhar_alpha(lSelo, rSelo.x + 11.0f, cabCY - (float)lSelo.h * 0.5f, a); }
+      gfx_cor(rSelo, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
+      gfx_anel(rSelo, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+      txt_desenhar_alpha(lSelo, rSelo.x + 12.0f, cabCY - (float)lSelo.h * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_88) * a); }
 
-    lTit = txt_linha_corta(TXT_G26B, i18n("Preparando a reprodução"),
+    lTit = txt_linha_corta(TXT_PAPEL_TITLE, i18n("Preparando a reprodução"),
                            GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, innerW - seloW - ANEL_D - 28.0f);
     txt_desenhar_alpha(lTit, tx + seloW + 14.0f, cabCY - (float)lTit.h * 0.5f, a);
 
     // Anel de espera (32 px): gira a 1,2 s/volta no normal, parado em 110 deg no reduzido.
     { GfxRect rAnel = { tx + innerW - ANEL_D, cabCY - ANEL_D * 0.5f, ANEL_D, ANEL_D };
       float ini = dvtela_anel_inicio(agora, red);
-      gfx_anel(rAnel, 0.5f, 2.5f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-               GFX_TOK_A(NV_C_STROKE_SOFT) * a);
-      gfx_arco(rAnel, 2.5f, ini, 0.28f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * a); } }
+      gfx_anel(rAnel, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+      gfx_arco(rAnel, 3.0f, ini, 0.28f, GFX_TOK_RGB(NV_C_GLASS_FG), a); } }
 
   // 5 etapas reais do preparo DV.
-  passos(e, m, tx, ty + 52.0f, innerW, a, &prog);
+  passos(e, m, tx, ty + 48.0f, innerW, a, &prog);
 
   // Barra fina de progresso das etapas.
-  { float yProg = cy0 + C_H - C_PAD - DVT_BOTAO_H - 30.0f;
-    GfxRect tr = { tx, yProg, innerW, 4.0f };
-    gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+  { float yProg = base - 137.0f;
+    gfx_cor((GfxRect){ tx, yProg, innerW, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
+            GFX_TOK_A(NV_C_FLOW00_PROGRESS_TRACK) * a);
     if (innerW * prog > 2.0f)
-      gfx_cor((GfxRect){ tx, yProg, innerW * prog, 4.0f }, 0.5f,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * a); }
+      gfx_cor((GfxRect){ tx, yProg, innerW * prog, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    gfx_cor((GfxRect){ tx, yProg + 24.0f, innerW, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+            GFX_TOK_A(NV_C_GLASS_DIVIDER) * a); }
 
   // Dica calma apos 60 s sem mudanca (em ambar via NV_C_AMBER).
   if (dica > 0.01f) {
-    float yd = cy0 + C_H - C_PAD - DVT_BOTAO_H - 58.0f;
+    float yd = base - 137.0f - DICA_H;
     gfx_icone((GfxRect){ tx, yd + 2.0f, 18.0f, 18.0f }, "aj_clock", GFX_TOK_RGB(NV_C_AMBER), dica * a);
     txt_bloco_corta(TXT_CAPTION2, i18n("A fonte está lenta. Dá para esperar ou assistir em HDR10."),
                     GFX_TOK_BYTES(NV_C_AMBER), tx + 26.0f, yd, innerW - 26.0f, 22.0f, 0.92f * dica * a, 1);
@@ -237,10 +241,10 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
 
   // Botao TpX3G 60 px "Tocar em HDR10" (liberado apos 800 ms, SEM dica "Voltar · Sair").
   { const char *rot = i18n("Tocar em HDR10");
-    GfxRect b = { tx, cy0 + C_H - C_PAD - DVT_BOTAO_H, innerW, DVT_BOTAO_H };
+    GfxRect b = { tx, base - C_PAD - DVT_BOTAO_H, innerW, DVT_BOTAO_H };
     int ativo = foco && pronto;
     unsigned btnTok = ativo ? NV_C_GLASS_BG : NV_C_GLASS_FG;
-    TxtLinha lBtn = txt_linha(TXT_G21B, rot, GFX_TOK_BYTES(btnTok), 255);
+    TxtLinha lBtn = txt_linha(TXT_PAPEL_BODY_L_STRONG, rot, GFX_TOK_BYTES(btnTok), 255);
     float icSz = 22.0f, gap = 12.0f;
     float totW = icSz + gap + (float)lBtn.w;
     float bx = b.x + (b.w - totW) * 0.5f;
@@ -250,15 +254,12 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
       gfx_rect((GfxRect){ b.x - 16.0f, b.y - 4.0f, b.w + 32.0f, b.h + 24.0f }, 0, GFX_SOMBRA,
                1.0f, 0, 0, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW), 0.55f * a);
       gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
-      gfx_icone((GfxRect){ bx, by - icSz * 0.5f, icSz, icSz }, "aj_tv-minimal-play",
+      gfx_icone((GfxRect){ bx, by - icSz * 0.5f, icSz, icSz }, "aj_tv",
                 GFX_TOK_RGB(NV_C_GLASS_BG), a);
       txt_desenhar_alpha(lBtn, bx + icSz + gap, by - (float)lBtn.h * 0.5f, a);
     } else {
-      if (ajustes_vidro())
-        gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-      else
-        gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
-      gfx_icone((GfxRect){ bx, by - icSz * 0.5f, icSz, icSz }, "aj_tv-minimal-play",
+      gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
+      gfx_icone((GfxRect){ bx, by - icSz * 0.5f, icSz, icSz }, "aj_tv",
                 GFX_TOK_RGB(NV_C_GLASS_FG), 0.55f * a);
       txt_desenhar_alpha(lBtn, bx + icSz + gap, by - (float)lBtn.h * 0.5f, 0.55f * a);
     } }
@@ -281,23 +282,19 @@ void dvtela_abertura_zonas(float marca[4], float linha[4]) {
 
 // A marca: — DOLBY VISION — espacada entre fios de 52 px acima do logo.
 void dvtela_abertura_marca(int canto, float x, float topo, float a) {
-  float r, g, b, luz = molas.luz;
+  float luz = molas.luz;
   a *= dvtela_alfa();
   ZONA(zonaMarca, ((GfxRect){ 0, 0, 0, 0 }));
   if (a < 0.004f) return;
-  ajustes_acento(&r, &g, &b);
-  { TxtLinha l = txt_linha(TXT_V3_SELO, "DOLBY VISION", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float mx = canto ? x : x - l.w * 0.5f, my = topo - (canto ? 40.0f : 52.0f), aw = (0.62f + 0.38f * luz) * a;
-    ZONA(zonaMarca, ((GfxRect){ mx - 76.0f, my - 22.0f, l.w + 152.0f, l.h + 44.0f }));
-    if (luz > 0.01f)
-      gfx_rect((GfxRect){ mx - 60.0f, my - 22.0f, l.w + 120.0f, l.h + 44.0f }, 0, GFX_SOMBRA,
-               1.0f, 0, 0, 0.5f, r, g, b, 0.22f * luz * a);
-    txt_desenhar_alpha(l, mx, my, aw);
-    gfx_cor((GfxRect){ mx + l.w + 20.0f, my + l.h * 0.5f, 56.0f, 1.0f }, 0.5f,
-            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.35f * aw);
+  { float larg;   // 15/700 espacada, entre dois fios de 56 px
+    float mx, my = topo - (canto ? 31.0f : 43.0f), aw = (0.62f + 0.38f * luz) * a, fio = GFX_TOK_A(NV_C_GLASS_FG_45) * aw;
+    larg = txt_tracking(DV_MARCA, "DOLBY VISION", GFX_TOK_BYTES(NV_C_GLASS_FG), -1.0f, 0.0f, 0.0f, DV_TRACK) - DV_TRACK;
+    mx = canto ? x : x - larg * 0.5f;
+    ZONA(zonaMarca, ((GfxRect){ mx - 76.0f, my - 30.0f, larg + 152.0f, 60.0f }));
+    txt_tracking(DV_MARCA, "DOLBY VISION", GFX_TOK_BYTES(NV_C_GLASS_FG), mx, my - 9.0f, aw, DV_TRACK);
+    gfx_cor((GfxRect){ mx + larg + 20.0f, my, 56.0f, 1.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), fio);
     if (!canto)
-      gfx_cor((GfxRect){ mx - 76.0f, my + l.h * 0.5f, 56.0f, 1.0f }, 0.5f,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.35f * aw); }
+      gfx_cor((GfxRect){ mx - 76.0f, my, 56.0f, 1.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), fio); }
 }
 
 // UMA linha calma de passo (P9a/P9a-B), so com o sinal real.
@@ -363,8 +360,7 @@ void dvtela_desenhar(Uint32 agora) {
   // a Ilha do relogio no topo direito nem o logo do titulo.
   { ESCALA_SE_COUBER_INI(C_W, C_H);
     float sobe = red ? 0.0f : (1.0f - a) * 18.0f;
-    float cy = (NV_TELA_H - C_H) * 0.5f + 42.0f + sobe;
-    if (cy + C_H > NV_TELA_H - 48.0f) cy = NV_TELA_H - C_H - 48.0f;
+    float cy = C_Y + sobe;
     cartao(e, &molas, agora, a, (NV_TELA_W - C_W) * 0.5f, cy,
            dvtela_dica_alfa(), dvtela_foco_botao(), dvtPont, dvtela_ok_pronto(agora));
     ESCALA_SE_COUBER_FIM(); }

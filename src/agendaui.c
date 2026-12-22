@@ -1,5 +1,10 @@
 // Tela AGENDA — a LINHA DO TEMPO das series acompanhadas.
 //
+// DOIS DESENHOS: o da TV (Fluxo 02, AG-01 a AG-11, pranchas de 22/12) esta em
+// agendatv.inc; os deste arquivo sao os do telefone (coluna unica) e as pecas
+// que o Social e a Dock pedem. Dados, foco, teclas e ponteiro sao um so, aqui.
+// O historico abaixo conta como a tela chegou ao desenho do telefone.
+//
 // ---------------------------------------------------------------------------
 // O ACABAMENTO DO MOCKUP (Glass UI "ilha", tela 8; out/2026)
 //
@@ -152,11 +157,11 @@
 // numeral. "A definir" escrito onde deveria haver um dia e metadado inventado.
 #include "menu.h"
 #include "agendaui.h"
-#include "botoes.h"
 #include "plrui.h"
 #include "tela21.h"
 #include "agenda.h"
 #include "gfx.h"
+#include "ilha.h"
 #include "text.h"
 #include "sinopse.h"
 #include "tex_cache.h"
@@ -167,7 +172,6 @@
 #include "noticias.h"
 #include "idiomacod.h"
 #include "catalogo.h"
-#include "badges.h"
 #include "descoberta.h"
 #include "noticia.h"
 #include "leitura.h"
@@ -185,18 +189,16 @@
 #include <string.h>
 #include <math.h>
 
-// TAMANHO DA INTERFACE, COM PISO DE 120% (pedido do dono: a Agenda nasce a
-// 120%). A escala efetiva e escala_min(1,2) (escala.h): 120% no padrao,
-// acompanha o ajuste acima disso. A tela virtual da Agenda e sempre 1920/s x
-// 1080/s, na medida, no evento e no desenho, e e so o desenho publico que liga
-// a escala (AG_ESC_INI/FIM), como escala.h manda.
+// TAMANHO DA INTERFACE. Na TV a tela e a das pranchas AG-01..AG-11 (Fluxo 02,
+// 22/12), medida e desenhada em 1920x1080 sem ampliacao: ver agendatv.inc. O
+// piso de 120% abaixo vale so para a coluna unica do telefone, que continua com
+// a tela virtual de 1920/s x 1080/s (escala.h) ligada pelo desenho publico.
 #define AG_ESCALA_MIN 1.2f
 // Escala forcada so enquanto o painel Social desenha a lista da Agenda com as
 // MESMAS pecas desta tela (agendaui_painel_*): ali a unidade ja e o pixel da
 // tela virtual do painel, e P() tem de ser a identidade.
 static float escForcada;
 static float escModal;
-static float agEscala(void) { return escForcada > 0.0f ? escForcada : escModal > 0.0f ? escModal : escala_min(AG_ESCALA_MIN); }
 static int agColunaUnica(void) {
 #ifdef NV_TOUCH_UI
   float w = NV_LAYOUT_REAL_W, h = NV_LAYOUT_REAL_H;
@@ -206,6 +208,11 @@ static int agColunaUnica(void) {
   return 0;
 #endif
 }
+static float agEscala(void) {
+  if (escForcada > 0.0f) return escForcada;
+  if (escModal > 0.0f) return escModal;
+  return agColunaUnica() ? escala_min(AG_ESCALA_MIN) : 1.0f;
+}
 #define AG_ESC_INI() ESCALA_MIN_INI(AG_ESCALA_MIN)
 #define AG_ESC_FIM() ESCALA_MIN_FIM()
 #undef NV_TELA_W
@@ -213,55 +220,8 @@ static int agColunaUnica(void) {
 #define NV_TELA_W (NV_LAYOUT_REAL_W / agEscala())
 #define NV_TELA_H (NV_LAYOUT_REAL_H / agEscala())
 
-// --- AS MEDIDAS DO MOCKUP APROVADO (Glass UI "ilha", tela 8; out/2026) -----
-//
-// Dono, olhando a captura ao lado do mockup: "o mockup ta bem mais polido que a
-// build, nao podemos errar". Os numeros daqui sao os do glass-ilha.html em
-// pixel de 1920x1080, e nao uma releitura: pagina com 64 de topo, coluna de
-// datas de 96 alinhada a direita, 28 de vao ate um fio de 2 px e mais 28 ate os
-// cartoes; cartao de canto 26 com recuo 16/22; cartaz de 70x100 em repouso e
-// 90x130 em foco; 14 entre cartoes. O cartao vai ate a margem direita — o
-// mockup aprovado (02/10) e posterior ao pedido de cartao estreito (21/09).
-#define AG_TOPO         64.0f
-// A MARGEM do MES: 80 virtuais = os 96 reais da C1 (ver c1()), para a grade do
-// mes comecar na mesma coluna do titulo. A rail fixa (144 reais) entra
-// dividida pela escala: a tela virtual e menor.
-#define AG_MARGEM 80.0f
-static float agX(void) { return ajustes_rail_largura_fixa() / agEscala() +
-                              (agColunaUnica() ? 48.0f / agEscala() : AG_MARGEM); }
-static float agFim(void) { return NV_TELA_W - (agColunaUnica() ? 48.0f / agEscala() : AG_MARGEM); }
-#define AG_LISTA_Y     218.0f   // reserva uma faixa abaixo do subtitulo para os controles
-#define AG_EST_W        96.0f   // coluna de datas
-#define AG_EIXO_GAP     28.0f
-#define AG_EIXO_W        2.0f
-#define AG_CARD_RAIO    26.0f
-#define AG_CARD_PX      22.0f
-#define AG_CARD_PY      16.0f
-// A ALTURA DA LINHA sai do cartaz: 16 + 100 + 16 em repouso. Em foco o mockup
-// pede min-height 150 + 2 x 16 = 182, que e onde cabem a sinopse de uma linha e
-// o cartaz de 130; sinopse de duas linhas ou a dica da noticia passam disso, e
-// ai a altura e a medida (alturaFoco).
-#define AG_LINHA_H     132.0f
-#define AG_FOCO_H      182.0f
-#define AG_LINHA_GAP    14.0f
-#define AG_CZ_W0        70.0f
-#define AG_CZ_H0       100.0f
-#define AG_CZ_W1        90.0f
-#define AG_CZ_H1       130.0f
-#define AG_CZ_RAIO      14.0f
-#define AG_CZ_GAP       24.0f   // cartaz -> texto, e texto -> chip
-#define AG_CHIP_H       44.0f
-#define AG_SIN_W       880.0f   // max-width da sinopse
-#define AG_SIN_LD17     25.5f   // 17 px x line-height 1,5
-#define AG_FAIXA_H      56.0f   // o separador "SEM DATA PREVISTA"
-#define AG_TRACO        10.0f   // traco e vao do fio tracejado
-#define AG_PONTO        14.0f   // o ponto de hoje no fio; o halo tem +6 de cada lado
-// CORPOS QUE O text.c NAO TEM. O mockup usa 36/800 no numeral, 26-30/700 no
-// titulo, 17/16/15 nos apoios — nenhum e estilo da tabela, e um estilo novo la
-// seria conflito com quem mexe em text.c em paralelo. Entao o texto e
-// rasterizado no estilo mais proximo ACIMA, com o mesmo peso, e desenhado
-// reduzido (txtEsc): reduzir 5-25% com GL_LINEAR nao borra; ampliar borraria.
-#define AG_CIT_MAX          2
+static float agX(void) { return ajustes_rail_largura_fixa() / agEscala() + 48.0f / agEscala(); }
+static float agFim(void) { return NV_TELA_W - 48.0f / agEscala(); }
 // O passo das linhas de texto corrido dos paineis (manchete, noticia) e o teto
 // do cache de quebra (AG_SIN_MAX, tambem o tamanho do buffer de agQuebra).
 #define AG_SIN_LD       30.0f
@@ -340,9 +300,10 @@ void agendaui_despertador(GfxRect r, int ligado, float cr, float cg, float cb,
 // linha em foco a chama duas vezes por quadro (medir e desenhar) para a
 // sinopse ou a citacao — na C9 isso era ~11 ms de CPU por quadro em
 // agendaui_desenhar (des=11,5 com gfx=0,0 no nuvio-fps.txt de 21/09/2026),
-// e a tela parada ficava em 30 fps. Oito entradas bastam: o foco esta numa
-// linha, e o texto/largura/estilo so mudam quando ele anda.
-#define AGQ_CACHE 8
+// e a tela parada ficava em 30 fps. Vinte e quatro entradas: com o modal de
+// noticias aberto, a sinopse da coluna, as manchetes e os textos do artigo
+// convivem no mesmo quadro, e o texto/largura/estilo so mudam quando o foco anda.
+#define AGQ_CACHE 24
 typedef struct {
   unsigned hash; float larg, escala; int estilo, max, familia, idioma, n;
   char linhas[AG_SIN_MAX][512];
@@ -551,8 +512,9 @@ static float  arteT = 1.0f;
 
 enum { AG_CAB_LISTA = 1, AG_CAB_MES, AG_CAB_ANTERIOR, AG_CAB_HOJE, AG_CAB_PROXIMO };
 
-// Onde a grade do MES termina (a lista da C1 mede pela ilha, ver c1()).
-static float listaBase(void) { return NV_TELA_H - NV_MARGEM_Y; }
+// A versao de TV (agendatv.inc).
+static void tvReiniciar(void);
+static void tvAtualizar(float dt, int reduz);
 
 static int temData(const AgItem *it) {
   return it && it->dataProx[0] && agenda_dias(it->dataProx) >= 0;
@@ -640,7 +602,6 @@ static int eventosDoDia(int *indices, int max) {
 // agendaui_evento; o OK do clique chega depois pelo caminho de sempre (linha
 // abre o modal, Lista/Mes troca a vista, dia abre o painel do dia, acao do
 // modal age). Todas validam o estado e nao mexem em nada se ja e o foco.
-static int calIniFixo = -1;   // janela do painel do dia parada sob o ponteiro
 static void ponteiroCab(int id, int b) {
   (void)b;
   if (ctxAberto || focoCabecalho == id) return;
@@ -664,66 +625,39 @@ static void ponteiroDia(int c, int b) {
   focoCabecalho = 0; calPainel = 0;
   if (c != calCelula) selecionaCelula(c);
 }
-// `ini` = a primeira linha que o painel desenhou: a janela fica parada ali
-// enquanto o ponteiro anda dentro dela (centrar no foco a cada passo poria
-// outra linha debaixo do cursor).
-static void ponteiroEvento(int linha, int ini) {
+static void ponteiroEvento(int linha, int b) {
+  (void)b;
   if (ctxAberto || !vistaMes || linha < 0 || linha >= eventosDoDia(NULL, 0)) return;
   if (calPainel && calEvento == linha && !focoCabecalho) return;
-  focoCabecalho = 0; calPainel = 1; calEvento = linha; calIniFixo = ini;
+  focoCabecalho = 0; calPainel = 1; calEvento = linha;
 }
 
-// --- C1: A GEOMETRIA DA TELA (dono aprovou a variacao C1 de agenda-v2.html) --
+// --- A GEOMETRIA DO TELEFONE -------------------------------------------------
 //
-// A mesma divisao dos Ajustes A3: a ESQUERDA mostra o episodio em foco grande
-// (arte, quando, titulo, episodio, sinopse, lembrete) e a DIREITA e uma ilha
-// com a lista compacta agrupada (Hoje / Esta semana / Mais tarde / sem data)
-// sobre o fio do tempo. As medidas sao as do mockup em pixel REAL de
-// 1920x1080 (Montserrat, a fonte da TV do dono): P() converte para a tela
-// virtual da Agenda, que continua com o piso de 120% para o mes e os paineis.
-// Assim a lista sai do tamanho que o dono aprovou em qualquer escala.
+// Coluna unica: titulo e contagem, seletor e a ilha com a lista agrupada (Hoje /
+// Esta semana / Mais tarde / sem data) sobre o fio do tempo. P() converte o
+// pixel real para a tela virtual, que no telefone segue com o piso de 120%. A
+// geometria da TV mora em agendatv.inc.
 static float P(float px) { return px / agEscala(); }
 static float agTelefonePx(float px) { return px * gfx_escala_ui(); }
 
 typedef struct {
-  float x0;                     // margem esquerda (rail + 96)
-  float artY, artW, artH;       // a arte grande
-  float infoY;                  // o bloco de texto da esquerda
-  float pnX, pnY, pnW, pnH;     // a ilha da direita
+  float x0;                     // margem esquerda
+  float pnX, pnY, pnW, pnH;     // a ilha
   float lsX, lsY, lsW, lsH;     // a lista (dentro da ilha, abaixo do cabecalho)
 } AgC1;
 
 static AgC1 c1(void) {
   AgC1 L;
-  float dir = NV_TELA_W - P(56), avail;
-  L.x0 = ajustes_rail_largura_fixa() / agEscala() + P(96);
-  avail = dir - L.x0;
-  // 760 de arte, 74 de vao e 934 de ilha no mockup (1768 sem rail): com a rail
-  // fixa as tres partes encolhem juntas, na mesma proporcao.
-  L.artW = avail * 760.0f / 1768.0f;
-  L.artH = L.artW * 428.0f / 760.0f;
-  L.artY = P(150);
-  L.infoY = L.artY + L.artH + P(28);
-  L.pnX = L.x0 + L.artW + avail * 74.0f / 1768.0f;
-  L.pnY = P(112);
-  L.pnW = dir - L.pnX;
+  L.x0 = agX();
+  L.pnX = L.x0;
+  L.pnW = agFim() - L.pnX;
+  L.pnY = P(agTelefonePx(142));
   L.pnH = NV_TELA_H - P(44) - L.pnY;
-  if (agColunaUnica()) {
-    L.x0 = agX();
-    L.artW = L.artH = 0.0f;
-    L.pnX = L.x0;
-    L.pnW = agFim() - L.pnX;
-    L.pnY = P(agTelefonePx(142));
-    L.pnH = NV_TELA_H - P(44) - L.pnY;
-  }
   L.lsX = L.pnX + P(22);
-  L.lsY = L.pnY + P(22) + P(44) + P(8);
   L.lsW = L.pnW - P(44);
+  L.lsY = L.pnY + P(agTelefonePx(264));
   L.lsH = L.pnY + L.pnH - P(22) - L.lsY;
-  if (agColunaUnica()) {
-    L.lsY = L.pnY + P(agTelefonePx(264));
-    L.lsH = L.pnY + L.pnH - P(22) - L.lsY;
-  }
   return L;
 }
 
@@ -741,8 +675,8 @@ static int grupo(int i) { return grupoDe(agenda_lista(i)); }
 #define AG_ROW_H   116.0f   // 96 de miniatura + 10 em cima e embaixo
 #define AG_GRP_H    51.0f   // .grp: 18 + texto + 6 + fio + 6
 #define AG_GAP       4.0f
-// A lista da TV mede em pixels reais. No telefone, texto, linhas e botoes
-// acompanham o tamanho da interface, sem alterar a lista do painel Social.
+// A lista do painel Social mede em pixels reais. No telefone, texto, linhas e
+// botoes acompanham o tamanho da interface.
 static float agLinhaH(void) { return P(agColunaUnica() ? agTelefonePx(184) : AG_ROW_H); }
 static float agGrupoH(void) { return P(agColunaUnica() ? agTelefonePx(72) : AG_GRP_H); }
 static float agLinhaGap(void) { return P(agColunaUnica() ? agTelefonePx(12) : AG_GAP); }
@@ -785,7 +719,6 @@ static void agInterfaceAtualizar(void) {
   scrollY = velY = 0.0f;
   notRol = notRolAlvo = notRolMax = notVel = 0.0f;
   notH = escModal = 0.0f;
-  calIniFixo = -1;
 #endif
 }
 
@@ -809,6 +742,7 @@ int agendaui_iniciar(void) {
   for (i = 0; i < AG_MAX; i++) animFoco[i] = 0.0f;
   memset(&arteCur, 0, sizeof arteCur); memset(&arteAnt, 0, sizeof arteAnt);
   arteT = 1.0f;
+  tvReiniciar();
   agenda_iniciar();
   agenda_montar();
   versaoVista = agenda_versao();
@@ -829,14 +763,32 @@ int agendaui_iniciar(void) {
 int agendaui_quer_sair(void) { int s = sair; sair = 0; return s; }
 int agendaui_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
+// REMONTA SEM TROCAR DE SERIE: a ordem pode mudar (uma ganhou data) e uma linha
+// pode sair, entao o foco e o modal aberto seguem o TITULO, nao o indice. Com o
+// modal preso ao indice, o fio que terminava com ele aberto punha outra serie
+// ali, e "Marcar como assistido" valia para ela. Se a do modal saiu, ele fecha.
+static void remontar(void) {
+  char idF[24] = "", idC[24] = "";
+  const AgItem *f = agenda_lista(foco), *c = ctxAberto ? agenda_lista(ctxItem) : NULL;
+  int i, achou = 0;
+  if (f) snprintf(idF, sizeof idF, "%s", f->imdb);
+  if (c) snprintf(idC, sizeof idC, "%s", c->imdb);
+  agenda_montar();
+  for (i = 0; i < agenda_n(); i++) {
+    const char *id = agenda_lista(i)->imdb;
+    if (idF[0] && !strcmp(id, idF)) { foco = i; idF[0] = 0; }
+    if (idC[0] && !achou && !strcmp(id, idC)) { ctxItem = i; achou = 1; }
+  }
+  if (ctxAberto && !achou) ctxAberto = 0;
+}
+
 static void alternarLembrete(void) {
   const AgItem *it = agenda_lista(foco);
   if (it && it->imdb[0]) {
     agenda_alternar_lembrete(it->imdb);
     trocaEm = SDL_GetTicks();
-    // Remonta para o estado do lembrete voltar na linha no mesmo quadro. A
-    // ordem nao muda (a chave e a data), entao o foco continua onde estava.
-    agenda_montar();
+    // Remonta para o estado do lembrete voltar na linha no mesmo quadro.
+    remontar();
   }
 }
 
@@ -1020,7 +972,6 @@ void agendaui_evento(const SDL_Event *e) {
   volta = (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE);
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER);
   if (e->type != SDL_KEYDOWN) return;
-  if (!ok) calIniFixo = -1;   // seta: a janela do dia volta a seguir o foco
   if (ctxAberto == 3) {           // a noticia aberta
     if (volta || k == SDLK_LEFT) { ctxAberto = 2; return; }
     if (k == SDLK_DOWN) notRolAlvo += 132.0f;
@@ -1213,15 +1164,7 @@ void agendaui_atualizar(float dt, Uint32 agora) {
   // "TV Show" e o retangulo cinza ate ele sair e voltar. A ordem pode mudar (a
   // serie ganhou data), entao o foco segue o TITULO, nao o indice.
   { int v = agenda_versao();
-    if (v != versaoVista) {
-      char id[24] = "";
-      const AgItem *f = agenda_lista(foco);
-      versaoVista = v;
-      if (f) snprintf(id, sizeof id, "%s", f->imdb);
-      agenda_montar();
-      for (i = 0; id[0] && i < agenda_n(); i++)
-        if (!strcmp(agenda_lista(i)->imdb, id)) { foco = i; break; }
-    } }
+    if (v != versaoVista) { versaoVista = v; remontar(); } }
   n = agenda_n();
   // REDUZIR ANIMACOES: o alvo entra direto, sem mola, tanto no foco quanto na
   // rolagem. Mesma forma de ajustes.c — o estado final e o mesmo e nada da tela
@@ -1248,6 +1191,19 @@ void agendaui_atualizar(float dt, Uint32 agora) {
                         : anim_mola(animFoco[i], a, dt,
                                     a > animFoco[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
+  // A ESQUERDA ACOMPANHA O FOCO com um esvanecer curto da arte: a anterior fica
+  // por baixo ate a nova cobrir. Guardada por COPIA (o ponteiro de agenda_lista
+  // nao sobrevive a uma remontagem).
+  { const AgItem *f = agenda_lista(foco);
+    if (f && strcmp(f->imdb, arteCur.imdb)) {
+      if (arteCur.imdb[0]) { arteAnt = arteCur; arteT = 0.0f; }
+      else arteT = 1.0f;
+    }
+    if (f) arteCur = *f;
+    else memset(&arteCur, 0, sizeof arteCur);
+    arteT = reduz ? 1.0f : arteT + dt * 5.0f;
+    if (arteT > 1.0f) arteT = 1.0f; }
+  if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
   // ROLAGEM MINIMA para a linha focada caber, e nao "alinhar ao topo" — mesma
   // regra da Biblioteca. Quando a linha abre um grupo, o cabecalho dele entra
   // junto: "Qui 17" sem o "Esta semana" em cima perde o contexto.
@@ -1264,20 +1220,8 @@ void agendaui_atualizar(float dt, Uint32 agora) {
     if (maxY < 0.0f) maxY = 0.0f;
     if (alvoY > maxY) alvoY = maxY;
     if (alvoY < 0.0f) alvoY = 0.0f; }
-  // A ESQUERDA ACOMPANHA O FOCO com um esvanecer curto da arte: a anterior fica
-  // por baixo ate a nova cobrir. Guardada por COPIA (o ponteiro de agenda_lista
-  // nao sobrevive a uma remontagem).
-  { const AgItem *f = agenda_lista(foco);
-    if (f && strcmp(f->imdb, arteCur.imdb)) {
-      if (arteCur.imdb[0]) { arteAnt = arteCur; arteT = 0.0f; }
-      else arteT = 1.0f;
-    }
-    if (f) arteCur = *f;
-    else memset(&arteCur, 0, sizeof arteCur);
-    arteT = reduz ? 1.0f : arteT + dt * 5.0f;
-    if (arteT > 1.0f) arteT = 1.0f; }
 #ifdef NV_TOUCH_UI
-  if (!agColunaUnica() || !toquerol_livre(&toqueAgenda))
+  if (!toquerol_livre(&toqueAgenda))
 #endif
     scrollY = anim_mola2_reduzida(&velY, scrollY, alvoY, dt, NV_MOLA2_SCROLL, reduz);
 }
@@ -1311,11 +1255,6 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
   txt_desenhar_rect(l, r, 1, 1, 1, a);
 }
 static float altLinha(TxtEstilo e, int c);
-// O ROTULO EM CAIXA ALTA do mockup (.cap2: 15/600, letter-spacing .06em): o
-// TXT_MINI (15 bold) espacado. `x` < 0 so mede.
-static float kicker(const char *s, int r, int g, int b, float x, float y, float a) {
-  return txt_tracking(TXT_MINI, s, r, g, b, x, y, a, 0.9f);
-}
 static void acentoInt(int *r, int *g, int *b) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
@@ -1512,24 +1451,6 @@ static float seloC1(const char *s, float x, float y, int escuro, float a, int de
   return w;
 }
 
-// O CHIP do mockup (.chip / .chip.on): pilula de 22/600; `on` = branco cheio
-// com texto escuro. O sino Lucide (aj_bell) entra quando `sino`.
-static float chipC1(const char *s, float x, float y, int on, int sino, float a) {
-  float padX = P(22), padY = P(12), ic = sino ? P(23) + P(10) : 0.0f;
-  int c = on ? 17 : 244;
-  float tw = txC1(TXT_AJ_SEG, 20, s, c, c, c, -1.0f, 0, 22.0f, P(400), 1.0f);
-  float th = hC1(TXT_AJ_SEG, 20, 22.0f, c);
-  GfxRect r = { x, y, padX * 2.0f + ic + tw, padY * 2.0f + th };
-  if (on) gfx_cor(r, 0.5f, 1, 1, 1, a);
-  else if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.07f * a);
-  else gfx_cor(r, 0.5f, .141f, .149f, .173f, a);
-  if (sino)
-    gfx_icone((GfxRect){ x + padX, y + (r.h - P(23)) * 0.5f, P(23), P(23) }, "aj_bell",
-              c / 255.0f, c / 255.0f, c / 255.0f, a);
-  txC1(TXT_AJ_SEG, 20, s, c, c, c, x + padX + ic, y + padY, 22.0f, P(400), a);
-  return r.w;
-}
-
 static int temChip(const AgItem *it) {
   return it->lembrete || agenda_pode_lembrar(it->imdb);
 }
@@ -1557,162 +1478,6 @@ static const char *avisoFonte(void) {
       : i18n("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries"); }
 }
 
-// A ESQUERDA: a arte grande do item em foco (com o esvanecer da anterior), o
-// selo, e embaixo o quando, o titulo, o episodio, a sinopse e os chips.
-static void desenhaEsquerda(const AgC1 *L, float a) {
-  const AgItem *it = arteCur.imdb[0] ? &arteCur : NULL;
-  GfxRect art = { L->x0, L->artY, L->artW, L->artH };
-  float t = arteT * arteT * (3.0f - 2.0f * arteT);
-  float y = L->infoY, w = L->artW;
-  const char *aviso = avisoFonte();
-  char buf[400], marco[64];
-  int maxSin;
-
-  if (t < 1.0f && arteAnt.imdb[0]) arteItem(art, &arteAnt, 24.0f, a);
-  arteItem(art, it, 24.0f, a * (arteAnt.imdb[0] ? t : 1.0f));
-  if (!it) return;
-  a *= 0.25f + 0.75f * t;
-
-  // O selo: o marco do episodio; sem data, a situacao da serie.
-  marco[0] = 0;
-  if (!agenda_marco(it, marco, sizeof marco) && !temData(it) && situacaoTxt(it))
-    snprintf(marco, sizeof marco, "%s", situacaoTxt(it));
-  if (marco[0]) seloC1(marco, art.x + P(26), art.y + P(26), 1, a, 1);
-
-  // O QUANDO, no acento clareado e em caixa alta: "QUA 16 · HOJE",
-  // "QUA 4/11 · EM 7 SEMANAS". Sem data: "SEM DATA PREVISTA".
-  { char cru[160], dl[48], falta[64];
-    int kr, kg, kb;
-    acentoClaro(0.45f, &kr, &kg, &kb);
-    cru[0] = 0;
-    if (temData(it)) {
-      char sem[24];
-      const char *hj = agenda_hoje();
-      int d = agenda_dia(it->dataProx), m = agenda_mes(it->dataProx);
-      snprintf(sem, sizeof sem, "%s", i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
-      if (hj && (agenda_mes(hj) != m || agenda_ano(hj) != agenda_ano(it->dataProx)))
-        snprintf(dl, sizeof dl, "%s %d/%d", sem, d, m);
-      else snprintf(dl, sizeof dl, "%s %d", sem, d);
-      agenda_falta(it->dataProx, falta, sizeof falta);
-      snprintf(cru, sizeof cru, falta[0] ? "%s \xc2\xb7 %s" : "%s", dl, falta);
-    } else {
-      // A situacao ja esta no selo da arte: aqui vai o que ela significa.
-      snprintf(cru, sizeof cru, "%s", i18n("Sem data prevista"));
-    }
-    maiusc(buf, sizeof buf, cru);
-    txt_tracking(TXT_AJ_CAPS13, buf, kr, kg, kb, L->x0, y, 0.8f * a, 1.8f);
-    y += altLinha(TXT_AJ_CAPS13, kr) + P(10); }
-
-  // O titulo, 46/700.
-  txC1(TXT_ILHA_TITULO, 40, it->titulo[0] ? it->titulo : i18n("Série"), AG_INK,
-       L->x0, y, 46.0f, w, a);
-  y += hC1(TXT_ILHA_TITULO, 40, 46.0f, 244) + P(8);
-
-  // "T3 E9 · The Last Empress · Apple TV+ · 58 min" (o marco ja esta no selo).
-  { char ep[220], apoio[240];
-    linhaEpisodio(it, ep, sizeof ep);
-    agenda_apoio(it, apoio, sizeof apoio);
-    if (ep[0] && apoio[0]) snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", ep, apoio);
-    else snprintf(buf, sizeof buf, "%s", ep[0] ? ep : apoio);
-    if (buf[0]) {
-      txC1(TXT_V2_24, 24, buf, AG_INK2, L->x0, y, 24.0f, w, a);
-      y += hC1(TXT_V2_24, 24, 24.0f, 179) + P(12);
-    } }
-
-  // A sinopse (21, ate 3 linhas) e, quando ha, a ultima manchete como citacao
-  // com a dica de abrir — o que o cartao focado dizia antes. OK abre o modal
-  // da linha, e "Ultimas noticias" mora nele.
-  { const Noticia *nt = noticias_item(it->imdb, 0);
-    int temNot = nt && nt->titulo[0];
-    maxSin = temNot ? 2 : 3;
-    if (aviso) maxSin--;
-    if (it->sinopse[0]) {
-      float lead = sinopse_entrelinha(TXT_AJ_ESTADO, 30);
-      float px = sinopse_entrelinha(TXT_AJ_ESTADO, 21);
-      int max = sinopse_linhas(TXT_AJ_ESTADO, 30, maxSin);
-      int k = blocoC1(TXT_AJ_ESTADO, 18, it->sinopse, L->x0, y, px, w, lead, max, AG_INK2, a);
-      y += P(lead) * (float)k + P(6);
-    }
-    if (temNot) {
-      const char *dica = i18n("OK para ler mais");
-      float dw = txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, -1.0f, 0, 18.0f, w, 1.0f);
-      float qw;
-      snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", nt->titulo);
-      qw = txC1(TXT_AJ_ESTADO, 18, buf, 205, 208, 214, L->x0, y, 21.0f, w - dw - P(14), a);
-      txC1(TXT_ILHA_APOIO, 16, dica, AG_INK3, L->x0 + qw + P(14), y + P(3), 18.0f, dw + 1.0f, a);
-      y += P(30) + P(6);
-    } }
-
-  // Os chips: o estado do lembrete e "Ver serie". Sao ESTADO, nao foco — o
-  // D-pad mora na lista; OK abre o modal, onde ligar/desligar e abrir o titulo
-  // continuam sendo acoes (mesmo caminho de antes).
-  y += P(10);
-  { float x = L->x0;
-    if (temChip(it))
-      x += chipC1(it->lembrete ? i18n("Lembrete ativo") : i18n("Lembrar-me"), x, y,
-                  it->lembrete, 1, a) + P(12);
-    chipC1(i18n("Ver série"), x, y, 0, 0, a); }
-
-  if (aviso) {
-    // Ambar apagado e nao o acento: e informacao, nao erro. No pe da coluna.
-    float lh = P(23), base = (!agColunaUnica() && !layout_desktop_ativo()) ? 86.0f : 44.0f;
-    int nl = agendaui_sinopse_linhas(TXT_ILHA_HORA, aviso, w / escDe(16.0f, 15), 2, 214, 178, 110);
-    if (nl < 1) nl = 1;
-    blocoC1(TXT_ILHA_HORA, 15, aviso, L->x0, NV_TELA_H - P(base) - lh * (float)nl,
-            16.0f, w, 23.0f, 2, 214, 178, 110, a);
-  }
-}
-
-// O SEGMENTADO Lista/Mes do mockup (.seg): trilho de vidro, o item ATIVO em
-// branco cheio com texto escuro. Com o foco no cabecalho, o item FOCADO e o
-// branco; o ativo nao focado fica no degrau claro com o texto no acento — o
-// estado continua legivel sem anel de foco.
-static float segC1(float xDir, float yc, int desenhar) {
-  const char *rot[2] = { i18n("Lista"), i18n("Mês") };
-  int id[2] = { AG_CAB_LISTA, AG_CAB_MES };
-  int telefone = agColunaUnica();
-  float corpo = telefone ? agTelefonePx(32) : 21;
-  TxtEstilo estilo = telefone ? TXT_G30M : TXT_AJ_SEG;
-  float fonte = telefone ? 30 : 20;
-  float padX = P(telefone ? agTelefonePx(24) : 16), padY = P(telefone ? agTelefonePx(16) : 6);
-  float pad = P(4), gap = P(telefone ? agTelefonePx(8) : 4), w[2], h, total, x;
-  int k, ar, ag, ab;
-  acentoInt(&ar, &ag, &ab);
-  h = hC1(estilo, fonte, corpo, 17) + 2.0f * padY;
-  if (telefone && h < P(agTelefonePx(120))) h = P(agTelefonePx(120));
-  for (k = 0; k < 2; k++) {
-    w[k] = txC1(estilo, fonte, rot[k], 17, 17, 17, -1.0f, 0, corpo, P(300), 1.0f) + 2.0f * padX;
-    // Um pixel da fonte evita que o arredondamento da escala corte o rotulo.
-    if (telefone) w[k] += escDe(corpo, fonte);
-  }
-  total = pad * 2.0f + w[0] + gap + w[1];
-  if (!desenhar) return total;
-  { GfxRect tr = { xDir - total, yc - h * 0.5f - pad, total, h + pad * 2.0f };
-    if (ajustes_vidro()) gfx_vidro_folha(tr, 0.5f, 1.0f);
-    else gfx_cor(tr, 0.5f, .141f, .149f, .173f, 1.0f);
-    x = tr.x + pad; }
-  for (k = 0; k < 2; k++) {
-    int ativo = (id[k] == AG_CAB_MES) == (vistaMes != 0);
-    int foc = focoCabecalho == id[k];
-    int branco = focoCabecalho ? foc : ativo;
-    GfxRect ir = { x, yc - h * 0.5f, w[k], h };
-    if (!ctxAberto) ponteiro_alvo(ir.x, ir.y, ir.w, ir.h, ponteiroCab, NULL, id[k], 0);
-    if (branco) gfx_cor(ir, 0.5f, 1, 1, 1, 1.0f);
-    else if (ativo) gfx_cor(ir, 0.5f, 1, 1, 1, 0.12f);
-    if (branco)
-      txC1(estilo, fonte, rot[k], 17, 17, 17, x + padX,
-           telefone ? ir.y + (ir.h - hC1(estilo, fonte, corpo, 17)) * .5f : ir.y + padY, corpo, telefone ? w[k] - padX * 2 : P(300), 1.0f);
-    else if (ativo)
-      txC1(estilo, fonte, rot[k], ar, ag, ab, x + padX,
-           telefone ? ir.y + (ir.h - hC1(estilo, fonte, corpo, ar)) * .5f : ir.y + padY, corpo, telefone ? w[k] - padX * 2 : P(300), 1.0f);
-    else
-      txC1(telefone ? TXT_G30M : TXT_AJ_SUB, fonte, rot[k], AG_INK2, x + padX,
-           telefone ? ir.y + (ir.h - hC1(estilo, fonte, corpo, 179)) * .5f : ir.y + padY, corpo, telefone ? w[k] - padX * 2 : P(300), 1.0f);
-    x += w[k] + gap;
-  }
-  return total;
-}
-
 // A ILHA DA DIREITA: o material das ilhas (salvospainel.c, painelFlutuante):
 // sombra curta, miolo de vidro (gfx_vidro_folha) ou solido e a luz larga e
 // fraca no canto de cima. Sem aro.
@@ -1720,14 +1485,11 @@ static void ilhaC1(GfxRect p) {
   t21_ilha_folha(p, P(36), 1.0f);
 }
 
-// O cabecalho da ilha: a contagem a esquerda e o seletor a direita.
+// O cabecalho da ilha do telefone: a contagem e, abaixo dela, o seletor.
 static void seletorAgendaTelefone(float x, float xDir, float y);
 static void cabecalhoIlha(const AgC1 *L) {
   char sub[200];
   int i, n = agenda_n(), comData = 0;
-  float yc = L->pnY + P(22) + P(22);
-  float segW = 0;
-  if (!agColunaUnica()) segW = segC1(L->pnX + L->pnW - P(22), yc, 1);
   for (i = 0; i < n; i++) if (temData(agenda_lista(i))) comData++;
   if (n == 0)
     snprintf(sub, sizeof sub, "%s", i18n("Salve uma série ou comece a assistir para ela aparecer aqui"));
@@ -1739,15 +1501,9 @@ static void cabecalhoIlha(const AgC1 *L) {
     size_t sl = strlen(sub);
     snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
   }
-  if (agColunaUnica()) {
-    blocoC1(TXT_G28R, 28, sub, L->pnX + P(22), L->pnY + P(agTelefonePx(24)),
-            agTelefonePx(28), L->pnW - P(44), agTelefonePx(40), 2, AG_INK2, 1);
-    seletorAgendaTelefone(L->pnX + P(22), L->pnX + L->pnW - P(22), L->pnY + P(agTelefonePx(120)));
-    return;
-  }
-  txC1(TXT_AJ_ESTADO, 18, sub, AG_INK2, L->pnX + P(22),
-       yc - hC1(TXT_AJ_ESTADO, 18, 20.0f, 179) * 0.5f, 20.0f,
-       L->pnW - P(44) - segW - P(20), 1.0f);
+  blocoC1(TXT_G28R, 28, sub, L->pnX + P(22), L->pnY + P(agTelefonePx(24)),
+          agTelefonePx(28), L->pnW - P(44), agTelefonePx(40), 2, AG_INK2, 1);
+  seletorAgendaTelefone(L->pnX + P(22), L->pnX + L->pnW - P(22), L->pnY + P(agTelefonePx(120)));
 }
 
 // O FIO DO TEMPO: 3 px a 18 do inicio da lista, no acento no topo e
@@ -2009,10 +1765,12 @@ static GfxRect agModalR(float w, float h, float a) {
   h = fminf(h, NV_TELA_H - 2 * margem);
   return (GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f + (1 - a) * 24, w, h};
 }
+#ifdef NV_TOUCH_UI
 static GfxRect agModalCorpo(GfxRect r) {
   float y = r.y + AGC_PAD + AG_CARTAZ_H + 44;
   return (GfxRect){r.x + AGC_PAD, y, r.w - 2 * AGC_PAD, r.y + r.h - AGC_PAD - y};
 }
+#endif
 static int tintaF(void)  { return 255; }
 static int tintaF2(void) { return 200; }
 
@@ -2751,14 +2509,8 @@ static void desenhaContexto(float a) {
 static void botaoAgenda(GfxRect r, const char *rotulo, int ativo, int foco,
                         int acento) {
   float ar, ag, ab;
-  TxtLinha t;
   int c = ajustes_vidro() ? 230 : 220;
   ajustes_acento(&ar, &ag, &ab);
-  if (!agColunaUnica()) {
-    botao_pilula(r, rotulo, NULL, foco, 0, 0, 1.0f);
-    if (ativo && !foco) gfx_cor((GfxRect){r.x+r.w*.5f-3,r.y+r.h-9,6,6},.5f,ar,ag,ab,1);
-    return;
-  }
   if (ajustes_vidro()) {
     gfx_vidro_painel(r, 0.5f, ativo ? 0.58f : 0.36f, 1.0f);
     if (ativo) gfx_cor(r, 0.5f, ar, ag, ab, 0.17f);
@@ -2768,24 +2520,13 @@ static void botaoAgenda(GfxRect r, const char *rotulo, int ativo, int foco,
             ativo ? ab : 0.11f, ativo ? 0.24f : 0.92f);
     if (foco) gfx_anel(r, 0.5f, 2.0f, ar, ag, ab, 0.92f);
   }
-  if (acento || (ativo && !foco))
-    t = txt_linha(TXT_HERO_SEC, rotulo,
-                  (int)(ar * 255.0f + 0.5f), (int)(ag * 255.0f + 0.5f),
-                  (int)(ab * 255.0f + 0.5f), 255);
-  else
-    t = txt_linha(TXT_HERO_SEC, rotulo, c, c, c, 255);
-  if (agColunaUnica()) {
-    int cr = acento || (ativo && !foco) ? (int)(ar * 255.0f + .5f) : c;
+  { int cr = acento || (ativo && !foco) ? (int)(ar * 255.0f + .5f) : c;
     int cg = acento || (ativo && !foco) ? (int)(ag * 255.0f + .5f) : c;
     int cb = acento || (ativo && !foco) ? (int)(ab * 255.0f + .5f) : c;
     float corpo = agTelefonePx(32);
     float w = txC1(TXT_G30M, 30, rotulo, cr, cg, cb, -1, 0, corpo, r.w - P(24), 1);
     txC1(TXT_G30M, 30, rotulo, cr, cg, cb, r.x + (r.w - w) * .5f,
-         r.y + (r.h - hC1(TXT_G30M, 30, corpo, cr)) * .5f, corpo, r.w - P(24), 1);
-    return;
-  }
-  txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f,
-                     r.y + (r.h - t.h) * 0.5f, 1.0f);
+         r.y + (r.h - hC1(TXT_G30M, 30, corpo, cr)) * .5f, corpo, r.w - P(24), 1); }
 }
 
 static void seletorAgendaTelefone(float x, float xDir, float y) {
@@ -2804,58 +2545,24 @@ static void seletorAgendaTelefone(float x, float xDir, float y) {
 }
 
 static void desenhaBarraCalendario(float x, float xDir) {
-  if (agColunaUnica()) {
-    float h = P(agTelefonePx(112)), gap = P(agTelefonePx(12)), y;
-    seletorAgendaTelefone(x, xDir, P(agTelefonePx(192)));
-    if (vistaMes) {
-      char rot[96], cru[96];
-      float seta = P(agTelefonePx(112));
-      y = P(agTelefonePx(320));
-      GfxRect ant = {x, y, seta, h}, prox = {xDir - seta, y, seta, h};
-      GfxRect centro = {x + seta + gap, y, xDir - x - 2 * (seta + gap), h};
-      snprintf(cru, sizeof cru, "%s %d", i18n(agenda_mes_nome(calMes)), calAno);
-      maiusc(rot, sizeof rot, cru);
-      if (!ctxAberto) {
-        ponteiro_alvo(ant.x, ant.y, ant.w, ant.h, ponteiroCab, NULL, AG_CAB_ANTERIOR, 0);
-        ponteiro_alvo(centro.x, centro.y, centro.w, centro.h, ponteiroCab, NULL, AG_CAB_HOJE, 0);
-        ponteiro_alvo(prox.x, prox.y, prox.w, prox.h, ponteiroCab, NULL, AG_CAB_PROXIMO, 0);
-      }
-      botaoAgenda(ant, "‹", focoCabecalho == AG_CAB_ANTERIOR, focoCabecalho == AG_CAB_ANTERIOR, 0);
-      botaoAgenda(centro, rot, 1, focoCabecalho == AG_CAB_HOJE, 0);
-      botaoAgenda(prox, "›", focoCabecalho == AG_CAB_PROXIMO, focoCabecalho == AG_CAB_PROXIMO, 0);
-    }
-    return;
-  }
-  const float u = agColunaUnica() ? P(1) : 1.0f;
-  const float y = (AG_LISTA_Y - 46.0f) * u, h = 42.0f * u;
-  int focandoMes = focoCabecalho == AG_CAB_HOJE;
+  float h = P(agTelefonePx(112)), gap = P(agTelefonePx(12)), y;
+  seletorAgendaTelefone(x, xDir, P(agTelefonePx(192)));
   if (vistaMes) {
-    char mes[96], mesBruto[96];
-    GfxRect ant = { x, y, 46.0f * u, h };
-    GfxRect centro = { x + 54.0f * u, y, 238.0f * u, h };
-    GfxRect prox = { x + 300.0f * u, y, 46.0f * u, h };
-    snprintf(mesBruto, sizeof mesBruto, "%s %d", i18n(agenda_mes_nome(calMes)), calAno);
-    maiusc(mes, sizeof mes, mesBruto);
+    char rot[96], cru[96];
+    float seta = P(agTelefonePx(112));
+    y = P(agTelefonePx(320));
+    GfxRect ant = {x, y, seta, h}, prox = {xDir - seta, y, seta, h};
+    GfxRect centro = {x + seta + gap, y, xDir - x - 2 * (seta + gap), h};
+    snprintf(cru, sizeof cru, "%s %d", i18n(agenda_mes_nome(calMes)), calAno);
+    maiusc(rot, sizeof rot, cru);
     if (!ctxAberto) {
       ponteiro_alvo(ant.x, ant.y, ant.w, ant.h, ponteiroCab, NULL, AG_CAB_ANTERIOR, 0);
       ponteiro_alvo(centro.x, centro.y, centro.w, centro.h, ponteiroCab, NULL, AG_CAB_HOJE, 0);
       ponteiro_alvo(prox.x, prox.y, prox.w, prox.h, ponteiroCab, NULL, AG_CAB_PROXIMO, 0);
     }
     botaoAgenda(ant, "‹", focoCabecalho == AG_CAB_ANTERIOR, focoCabecalho == AG_CAB_ANTERIOR, 0);
-    botaoAgenda(centro, mes, 1, focandoMes, 0);
+    botaoAgenda(centro, rot, 1, focoCabecalho == AG_CAB_HOJE, 0);
     botaoAgenda(prox, "›", focoCabecalho == AG_CAB_PROXIMO, focoCabecalho == AG_CAB_PROXIMO, 0);
-  }
-  { float w = 94.0f * u, gap = 8.0f * u;
-    GfxRect lista = { xDir - w * 2.0f - gap, y, w, h };
-    GfxRect mes = { xDir - w, y, w, h };
-    if (!ctxAberto) {
-      ponteiro_alvo(lista.x, lista.y, lista.w, lista.h, ponteiroCab, NULL, AG_CAB_LISTA, 0);
-      ponteiro_alvo(mes.x, mes.y, mes.w, mes.h, ponteiroCab, NULL, AG_CAB_MES, 0);
-    }
-    botaoAgenda(lista, i18n("Lista"), !vistaMes, focoCabecalho == AG_CAB_LISTA,
-                !vistaMes && focoCabecalho != AG_CAB_LISTA);
-    botaoAgenda(mes, i18n("Mês"), vistaMes, focoCabecalho == AG_CAB_MES,
-                vistaMes && focoCabecalho != AG_CAB_MES);
   }
 }
 
@@ -2864,7 +2571,6 @@ static void desenhaDiaCalendario(GfxRect r, int dia, int mesmoMes,
   float ar, ag, ab;
   int cor = mesmoMes ? 232 : 116;
   char num[8], qtd[16];
-  TxtLinha t;
   ajustes_acento(&ar, &ag, &ab);
   if (ajustes_vidro()) {
     gfx_cor(r, 0.14f, 1, 1, 1, selecionado ? 0.12f : 0.035f);
@@ -2874,96 +2580,52 @@ static void desenhaDiaCalendario(GfxRect r, int dia, int mesmoMes,
     if (selecionado) plrui_linha_foco(r, r.h*.14f, 1.0f);
   }
   snprintf(num, sizeof num, "%d", dia);
-  if (agColunaUnica()) {
-    float corpo = agTelefonePx(36);
-    float nw = txC1(TXT_G30B, 30, num, cor, cor, cor, -1, 0, corpo, r.w - P(16), 1);
-    txC1(TXT_G30B, 30, num,
-         hoje ? (int)(ar * 255) : cor, hoje ? (int)(ag * 255) : cor,
-         hoje ? (int)(ab * 255) : cor, r.x + (r.w - nw) * .5f, r.y + P(agTelefonePx(18)),
-         corpo, r.w - P(16), 1);
-    if (hoje) gfx_cor((GfxRect){r.x + r.w * .5f - P(4), r.y + r.h - P(agTelefonePx(22)), P(8), P(8)}, .5f, ar, ag, ab, 1);
-    if (eventos > 0) {
-      int vis = eventos > 3 ? 3 : eventos;
-      for (int i = 0; i < vis; i++)
-        gfx_cor((GfxRect){r.x + P(14 + i * 14), r.y + r.h - P(agTelefonePx(12)), P(8), P(8)}, .5f, ar, ag, ab, .9f);
-      if (eventos > 3) {
-        snprintf(qtd, sizeof qtd, "+%d", eventos - 3);
-        float w = txC1(TXT_G20M, 20, qtd, 190, 190, 193, -1, 0, agTelefonePx(20), r.w - P(58), 1);
-        txC1(TXT_G20M, 20, qtd, 190, 190, 193, r.x + r.w - w - P(8),
-             r.y + r.h - P(agTelefonePx(32)), agTelefonePx(20), r.w - P(58), 1);
-      }
-    }
-    return;
-  }
-  t = txt_linha(TXT_HERO_SEC, num,
-                hoje ? (int)(ar * 255.0f) : cor,
-                hoje ? (int)(ag * 255.0f) : cor,
-                hoje ? (int)(ab * 255.0f) : cor, 255);
-  txt_desenhar_alpha(t, r.x + 14.0f + (hoje ? 12.0f : 0.0f), r.y + 10.0f, 1.0f);
-  if (hoje)
-    gfx_cor((GfxRect){ r.x + 14.0f, r.y + 20.0f, 7.0f, 7.0f }, 0.5f, ar, ag, ab, 1.0f);
+  float corpo = agTelefonePx(36);
+  float nw = txC1(TXT_G30B, 30, num, cor, cor, cor, -1, 0, corpo, r.w - P(16), 1);
+  txC1(TXT_G30B, 30, num,
+       hoje ? (int)(ar * 255) : cor, hoje ? (int)(ag * 255) : cor,
+       hoje ? (int)(ab * 255) : cor, r.x + (r.w - nw) * .5f, r.y + P(agTelefonePx(18)),
+       corpo, r.w - P(16), 1);
+  if (hoje) gfx_cor((GfxRect){r.x + r.w * .5f - P(4), r.y + r.h - P(agTelefonePx(22)), P(8), P(8)}, .5f, ar, ag, ab, 1);
   if (eventos > 0) {
-    int i, vis = eventos > 3 ? 3 : eventos;
-    for (i = 0; i < vis; i++)
-      gfx_cor((GfxRect){ r.x + 14.0f + i * 11.0f, r.y + r.h - 14.0f,
-                         5.0f, 5.0f }, 0.5f, ar, ag, ab, 0.9f);
+    int vis = eventos > 3 ? 3 : eventos;
+    for (int i = 0; i < vis; i++)
+      gfx_cor((GfxRect){r.x + P(14 + i * 14), r.y + r.h - P(agTelefonePx(12)), P(8), P(8)}, .5f, ar, ag, ab, .9f);
     if (eventos > 3) {
       snprintf(qtd, sizeof qtd, "+%d", eventos - 3);
-      t = txt_linha(TXT_MINI, qtd, 190, 190, 193, 255);
-      txt_desenhar_alpha(t, r.x + r.w - t.w - 10.0f, r.y + r.h - t.h - 7.0f, 1.0f);
+      float w = txC1(TXT_G20M, 20, qtd, 190, 190, 193, -1, 0, agTelefonePx(20), r.w - P(58), 1);
+      txC1(TXT_G20M, 20, qtd, 190, 190, 193, r.x + r.w - w - P(8),
+           r.y + r.h - P(agTelefonePx(32)), agTelefonePx(20), r.w - P(58), 1);
     }
   }
 }
 
 static void desenhaEventoCalendario(GfxRect r, const AgItem *it, int foco) {
   char ep[220];
-  TxtLinha t, subt;
   GfxRect cartaz;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_cor(r, 0.16f, 1, 1, 1, foco ? 0.095f : 0.035f);
   if (foco) plrui_linha_foco(r, r.h*.16f, 1.0f);
-  const float u = agColunaUnica() ? P(1) : 1.0f;
-  cartaz = (GfxRect){ r.x + 9.0f * u, r.y + 7.0f * u, 38.0f * u, r.h - 14.0f * u };
-  if (it->poster[0] && !agColunaUnica()) {
-    GLuint tex = tex_obter_larg(it->poster, 42);
+  cartaz = (GfxRect){r.x + P(agTelefonePx(14)), r.y + P(agTelefonePx(14)),
+                     P(agTelefonePx(76)), r.h - P(agTelefonePx(28))};
+  if (it->poster[0]) {
+    GLuint tex = tex_obter_larg(it->poster, cartaz.w);
     if (tex) {
       gfx_tex_aspect_atual = cartaz.w / cartaz.h;
-      gfx_rect(cartaz, tex, GFX_CARD, 0, 0, 0, 12.0f / cartaz.h, 0, 0, 0, 1.0f);
-      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect(cartaz, tex, GFX_CARD, 0, 0, 0, P(12) / cartaz.h, 0, 0, 0, 1);
+      gfx_tex_aspect_atual = 0;
     }
   }
-  if (agColunaUnica()) {
-    cartaz = (GfxRect){r.x + P(agTelefonePx(14)), r.y + P(agTelefonePx(14)),
-                       P(agTelefonePx(76)), r.h - P(agTelefonePx(28))};
-    if (it->poster[0]) {
-      GLuint tex = tex_obter_larg(it->poster, cartaz.w);
-      if (tex) {
-        gfx_tex_aspect_atual = cartaz.w / cartaz.h;
-        gfx_rect(cartaz, tex, GFX_CARD, 0, 0, 0, P(12) / cartaz.h, 0, 0, 0, 1);
-        gfx_tex_aspect_atual = 0;
-      }
-    }
-    txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Série"),
-         foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224,
-         r.x + P(agTelefonePx(112)), r.y + P(agTelefonePx(14)),
-         agTelefonePx(40), r.w - P(agTelefonePx(132)), 1);
-    linhaEpisodio(it, ep, sizeof ep);
-    if (!ep[0]) snprintf(ep, sizeof ep, "%s", i18n("Próximo episódio"));
-    txC1(TXT_G28R, 28, ep, (int)(ar * 220), (int)(ag * 220), (int)(ab * 220),
-         r.x + P(agTelefonePx(112)), r.y + P(agTelefonePx(78)), agTelefonePx(32),
-         r.w - P(agTelefonePx(132)), 1);
-    return;
-  }
-  t = txt_linha_corta(TXT_HERO_SEC, it->titulo[0] ? it->titulo : i18n("Série"),
-                      foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224, 255,
-                      r.w - 68.0f);
-  txt_desenhar_alpha(t, r.x + 58.0f, r.y + 9.0f, 1.0f);
+  txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Série"),
+       foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224,
+       r.x + P(agTelefonePx(112)), r.y + P(agTelefonePx(14)),
+       agTelefonePx(40), r.w - P(agTelefonePx(132)), 1);
   linhaEpisodio(it, ep, sizeof ep);
   if (!ep[0]) snprintf(ep, sizeof ep, "%s", i18n("Próximo episódio"));
-  subt = txt_linha_corta(TXT_CAPTION2, ep, (int)(ar * 220), (int)(ag * 220),
-                         (int)(ab * 220), 255, r.w - 68.0f);
-  txt_desenhar_alpha(subt, r.x + 58.0f, r.y + 12.0f + t.h, 1.0f);
+  txC1(TXT_G28R, 28, ep, (int)(ar * 220), (int)(ag * 220), (int)(ab * 220),
+       r.x + P(agTelefonePx(112)), r.y + P(agTelefonePx(78)), agTelefonePx(32),
+       r.w - P(agTelefonePx(132)), 1);
 }
 
 typedef struct {
@@ -2973,47 +2635,27 @@ typedef struct {
 
 static AgMes agMesMedir(void) {
   AgMes M;
-  const float x = agX(), xDir = agFim();
-  const float painelW = 366.0f, vao = 22.0f;
-  const float semanaY = AG_LISTA_Y + 4.0f;
-  const float gradeY = semanaY + 34.0f;
-  const float base = listaBase() - 8.0f;
-  float disponivel = xDir - x;
-  float gradeW = disponivel - painelW - vao;
-  float espacX = 8.0f, espacY = 8.0f;
-  float celW = (gradeW - espacX * 6.0f) / 7.0f;
-  float celH = (base - gradeY - espacY * 5.0f) / 6.0f;
-  float painelX = x + gradeW + vao, painelH = base - semanaY;
-  if (gradeW < 450.0f) { gradeW = disponivel * 0.68f; celW = (gradeW - espacX * 6.0f) / 7.0f; }
-  if (celH < 44.0f) celH = 44.0f;
-  M = (AgMes){x, semanaY, gradeY, gradeW, celW, celH, espacX, espacY,
-              {painelX, semanaY, painelW, painelH}};
-  if (agColunaUnica()) {
-    M.semanaY = P(agTelefonePx(456)); M.gradeY = M.semanaY + P(agTelefonePx(46));
-    M.gradeW = disponivel; M.espacX = M.espacY = P(8);
-    M.celW = (M.gradeW - M.espacX * 6) / 7; M.celH = P(agTelefonePx(128));
-    float y = M.gradeY + M.celH * 6 + M.espacY * 5 + P(24);
-    int qtd = eventosDoDia(NULL, 0);
-    float docH = P(agTelefonePx(144)) + fmaxf(P(agTelefonePx(156)), qtd * P(agTelefonePx(156))) + P(20);
-    M.painel = (GfxRect){x, y, disponivel, docH};
-  }
+  const float x = agX(), larg = agFim() - x;
+  int qtd = eventosDoDia(NULL, 0);
+  M.x = x; M.gradeW = larg;
+  M.semanaY = P(agTelefonePx(456)); M.gradeY = M.semanaY + P(agTelefonePx(46));
+  M.espacX = M.espacY = P(8);
+  M.celW = (M.gradeW - M.espacX * 6) / 7; M.celH = P(agTelefonePx(128));
+  M.painel = (GfxRect){ x, M.gradeY + M.celH * 6 + M.espacY * 5 + P(24), larg,
+                        P(agTelefonePx(144)) + fmaxf(P(agTelefonePx(156)), qtd * P(agTelefonePx(156))) + P(20) };
   return M;
 }
 
 static GfxRect agMesEventos(const AgMes *M) {
-  if (agColunaUnica()) {
-    float topo = P(agTelefonePx(144));
-    return (GfxRect){M->painel.x, M->painel.y + topo, M->painel.w, M->painel.h - topo - P(20)};
-  }
-  float u = agColunaUnica() ? P(1) : 1.0f;
-  return (GfxRect){M->painel.x, M->painel.y + 104 * u, M->painel.w, M->painel.h - 114 * u};
+  float topo = P(agTelefonePx(144));
+  return (GfxRect){M->painel.x, M->painel.y + topo, M->painel.w, M->painel.h - topo - P(20)};
 }
 
 static void desenhaCalendarioMensal(void) {
   AgMes M = agMesMedir();
 #ifdef NV_TOUCH_UI
   GfxRect corpo = {M.x, M.semanaY, M.gradeW, NV_TELA_H - P(44) - M.semanaY};
-  if (agColunaUnica()) {
+  {
     float max = M.painel.y + M.painel.h - corpo.y - corpo.h;
     if (!toquerol_livre(&toqueCalendario)) {
       if (!calPainel) {
@@ -3038,7 +2680,7 @@ static void desenhaCalendarioMensal(void) {
 #endif
   const float x = M.x, semanaY = M.semanaY, gradeY = M.gradeY;
   const float celW = M.celW, celH = M.celH, espacX = M.espacX, espacY = M.espacY;
-  const float u = agColunaUnica() ? P(1) : 1.0f;
+  const float u = P(1);
   char datas[42][12], selecionada[12], rot[112], tmp[96];
   int cont[42] = { 0 }, total[AG_MAX], nTotal, i, c, linha;
   static const int DIAS[] = { 0,1,2,3,4,5,6 };
@@ -3075,10 +2717,8 @@ static void desenhaCalendarioMensal(void) {
   for (c = 0; c < 7; c++) {
     char sem[24];
     maiusc(sem, sizeof sem, i18n(agenda_semana_nome(DIAS[c])));
-    if (agColunaUnica())
-      txC1(TXT_G28B, 28, sem, 135, 138, 146, x + c * (celW + espacX) + P(8),
-           semanaY, agTelefonePx(28), celW - P(16), 1);
-    else kicker(sem, 135, 138, 146, x + c * (celW + espacX) + 12.0f, semanaY, 1.0f);
+    txC1(TXT_G28B, 28, sem, 135, 138, 146, x + c * (celW + espacX) + P(8),
+         semanaY, agTelefonePx(28), celW - P(16), 1);
   }
   for (c = 0; c < 42; c++) {
     int linha = c / 7, coluna = c % 7;
@@ -3090,10 +2730,10 @@ static void desenhaCalendarioMensal(void) {
     // So os dias DO MES: um dia vizinho trocaria o mes debaixo do cursor.
     if (mesmoMes && !ctxAberto) {
 #ifdef NV_TOUCH_UI
-      if (agColunaUnica()) ponteiro_alvo_faixa(cel.x, cel.y, cel.w, cel.h, corpo.y, corpo.y + corpo.h, ponteiroDia, NULL, c, 0);
-      else
+      ponteiro_alvo_faixa(cel.x, cel.y, cel.w, cel.h, corpo.y, corpo.y + corpo.h, ponteiroDia, NULL, c, 0);
+#else
+      ponteiro_alvo(cel.x, cel.y, cel.w, cel.h, ponteiroDia, NULL, c, 0);
 #endif
-        ponteiro_alvo(cel.x, cel.y, cel.w, cel.h, ponteiroDia, NULL, c, 0);
     }
     desenhaDiaCalendario(cel, dia, mesmoMes, hoje, cont[c], c == calCelula && !calPainel);
   }
@@ -3107,84 +2747,48 @@ static void desenhaCalendarioMensal(void) {
   else gfx_cor(painel, 28.0f / painel.h, .065f, .07f, .082f, .96f);
   snprintf(rot, sizeof rot, "%d %s %d", calDia,
            idioma_mes_data(calMes, agenda_mes_nome(calMes)), calAno);
-  if (agColunaUnica())
-    txC1(TXT_TITULO3, 48, rot, 246, 247, 250, painel.x + P(22), painel.y + P(agTelefonePx(18)),
-         agTelefonePx(40), painel.w - P(44), 1);
-  else { TxtLinha titulo = txt_linha_corta(TXT_HERO_SEC, rot, 246, 247, 250, 255,
-                                       painel.w - 44.0f);
-    txt_desenhar_alpha(titulo, painel.x + 22.0f, painel.y + 18.0f, 1.0f); }
+  txC1(TXT_TITULO3, 48, rot, 246, 247, 250, painel.x + P(22), painel.y + P(agTelefonePx(18)),
+       agTelefonePx(40), painel.w - P(44), 1);
   nTotal = eventosDoDia(total, AG_MAX);
   snprintf(tmp, sizeof tmp, i18n(nTotal == 1 ? "%d episódio" : "%d episódios"), nTotal);
-  if (agColunaUnica())
-    txC1(TXT_G28R, 28, tmp, 150, 153, 162, painel.x + P(22), painel.y + P(agTelefonePx(84)),
-         agTelefonePx(28), painel.w - P(44), 1);
-  else { TxtLinha sub = txt_linha_corta(TXT_CAPTION2, tmp, 150, 153, 162, 255,
-                                    painel.w - 44.0f);
-    txt_desenhar_alpha(sub, painel.x + 22.0f, painel.y + 66.0f, 1.0f); }
+  txC1(TXT_G28R, 28, tmp, 150, 153, 162, painel.x + P(22), painel.y + P(agTelefonePx(84)),
+       agTelefonePx(28), painel.w - P(44), 1);
   if (nTotal == 0) {
 #ifdef NV_TOUCH_UI
-    if (agColunaUnica()) gfx_sem_recorte();
+    gfx_sem_recorte();
 #endif
     return;
   }
   { GfxRect eventos = agMesEventos(&M);
-    float y = eventos.y;
-    float passo = 78.0f * u;
-    int maxLinhas = (int)(eventos.h / passo);
-    int inicio = calEvento - maxLinhas / 2;
-    if (maxLinhas < 1) maxLinhas = 1;
-    if (calIniFixo >= 0 && calPainel && calEvento >= calIniFixo && calEvento < calIniFixo + maxLinhas)
-      inicio = calIniFixo;
-    else calIniFixo = -1;
-    if (inicio < 0) inicio = 0;
-    if (inicio > nTotal - maxLinhas) inicio = nTotal - maxLinhas;
-    if (inicio < 0) inicio = 0;
+    float y = eventos.y, passo = P(agTelefonePx(156));
+      for (linha = 0; linha < nTotal; linha++, y += passo) {
+      GfxRect r = { painel.x + 12.0f * u, y, painel.w - 24.0f * u, P(agTelefonePx(142)) };
 #ifdef NV_TOUCH_UI
-    if (agColunaUnica()) {
-      inicio = 0; maxLinhas = nTotal; passo = P(agTelefonePx(156));
+      if (r.y + r.h <= corpo.y || r.y >= corpo.y + corpo.h) continue;
+      if (!ctxAberto) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, corpo.y, corpo.y + corpo.h,
+                                        ponteiroEvento, NULL, linha, 0);
+#endif
+      desenhaEventoCalendario(r, agenda_lista(total[linha]), calPainel && linha == calEvento);
     }
-#endif
-    for (linha = inicio; linha < nTotal && linha < inicio + maxLinhas; linha++, y += passo) {
-      GfxRect r = { painel.x + 12.0f * u, y, painel.w - 24.0f * u, 70.0f * u };
-      if (agColunaUnica()) r.h = P(agTelefonePx(142));
-      int emFoco = calPainel && linha == calEvento;
-#ifdef NV_TOUCH_UI
-      if (agColunaUnica()) {
-        if (r.y + r.h <= corpo.y || r.y >= corpo.y + corpo.h) continue;
-        if (!ctxAberto) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, corpo.y, corpo.y + corpo.h,
-                                          ponteiroEvento, NULL, linha, inicio);
-      } else
-#endif
-      {
-        if (r.y + r.h > painel.y + painel.h - 4.0f) break;
-        if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEvento, NULL, linha, inicio);
-      }
-      desenhaEventoCalendario(r, agenda_lista(total[linha]), emFoco);
-    }
-#ifdef NV_TOUCH_UI
-    if (agColunaUnica()) gfx_sem_recorte();
-#endif
   }
+#ifdef NV_TOUCH_UI
+  gfx_sem_recorte();
+#endif
 }
 
+#include "agendatv.inc"
+
+// A tela do TELEFONE (coluna unica). A da TV e tvDesenhar, em agendatv.inc.
 static void desenharNaEscala(Uint32 agora) {
   AgC1 L = c1();
   int n = agenda_n();
   relogio = agora;
 
-  // O TITULO pequeno no canto (C1, como nos Ajustes A3): 40/700. Na Dinamica
-  // ele mora na pilula da barra.
   if (!menu_pilula_titulo())
-    txC1(agColunaUnica() ? TXT_TITULO2 : TXT_ILHA_TITULO,
-         agColunaUnica() ? 57 : 40, i18n("Agenda"), AG_INK, L.x0, P(agColunaUnica() ? 44 : 56),
-         agColunaUnica() ? agTelefonePx(52) : 40.0f,
-         agColunaUnica() ? L.pnW : L.artW, 1.0f);
+    txC1(TXT_TITULO2, 57, i18n("Agenda"), AG_INK, L.x0, P(44), agTelefonePx(52), L.pnW, 1.0f);
 
-  // MES: a grade de sempre (o mesmo layout e a mesma navegacao de antes), com
-  // a contagem e o aviso de fonte sob o titulo. Ver o relatorio da C1: a grade
-  // nao coube dentro da ilha sem refazer a navegacao do mes.
   if (vistaMes) {
-    float x = agX(), xDir = agFim(), yc = P(agColunaUnica() ? agTelefonePx(124) : 110);
+    float x = agX(), xDir = agFim(), yc = P(agTelefonePx(124));
     char sub[200];
     const char *aviso = avisoFonte();
     int i, comData = 0;
@@ -3199,62 +2803,41 @@ static void desenharNaEscala(Uint32 agora) {
       size_t sl = strlen(sub);
       snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
     }
-    txC1(agColunaUnica() ? TXT_G28R : TXT_AJ_ESTADO, agColunaUnica() ? 28 : 18,
-         sub, AG_INK2, x, yc, agColunaUnica() ? agTelefonePx(28) : 20.0f, xDir - x, 1.0f);
+    txC1(TXT_G28R, 28, sub, AG_INK2, x, yc, agTelefonePx(28), xDir - x, 1.0f);
     if (aviso)
       txC1(TXT_ILHA_HORA, 15, aviso, 214, 178, 110, x,
-           yc + P(agColunaUnica() ? agTelefonePx(40) : 30),
-           agColunaUnica() ? agTelefonePx(20) : 16.0f, xDir - x, 1.0f);
+           yc + P(agTelefonePx(40)), agTelefonePx(20), xDir - x, 1.0f);
     desenhaBarraCalendario(x, xDir);
     if (n > 0) desenhaCalendarioMensal();
-    if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
-      const char *k[] = { "OK", "Voltar" }, *r[] = { "Abrir", "Lista" };
-      plrui_dicas(k, r, 2, agX(), NV_TELA_H - P(34), 0, 1.0f);
-    }
     if (ctxA > 0.01f) desenhaContexto(ctxA);
     return;
   }
 
   ilhaC1((GfxRect){ L.pnX, L.pnY, L.pnW, L.pnH });
   cabecalhoIlha(&L);
-
-  // ESTADO VAZIO: o sino grande e apagado no lugar da arte, e a frase de
-  // sempre (no cabecalho da ilha). A tela diz do que trata antes de ler.
-  if (n == 0) {
-    if (agColunaUnica()) return;
-    GfxRect art = { L.x0, L.artY, L.artW, L.artH };
-    float lado = L.artH * 0.42f;
-    gfx_cor(art, P(24) / art.h, 1, 1, 1, ajustes_vidro() ? 0.05f : 0.04f);
-    agendaui_despertador((GfxRect){ art.x + (art.w - lado) * 0.5f, art.y + (art.h - lado) * 0.5f,
-                                    lado, lado }, 0, 0.30f, 0.30f, 0.30f, 0.55f, agora, 0);
-    blocoC1(TXT_AJ_ESTADO, 18,
-            i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
-            L.x0, L.infoY, 21.0f, L.artW, 30.0f, 3, AG_INK2, 1.0f);
-    if (!layout_desktop_ativo() && ctxA <= 0.01f) {
-      const char *k[] = { "OK", "Voltar" }, *r[] = { "Trocar", "Fechar" };
-      plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
-    }
-    return;
-  }
-
-  if (!agColunaUnica()) desenhaEsquerda(&L, 1.0f);
+  if (n == 0) return;
   desenhaLista(&L);
-  if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
-    const char *k[] = { "OK", "Voltar" };
-    const char *r[] = { focoCabecalho ? "Trocar" : "Opções", "Fechar" };
-    plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
-  }
   if (ctxA > 0.01f) desenhaContexto(ctxA);
 }
 
-// O desenho publico liga a escala (piso de 120%) e o layout mede pela tela
-// virtual — o mesmo modulo que mede e o que liga, como pede escala.h.
+// O desenho publico liga a escala e o layout mede pela tela virtual — o mesmo
+// modulo que mede e o que liga, como pede escala.h: 1 na TV (as pranchas ja sao
+// da tela inteira), piso de 120% no telefone.
 void agendaui_desenhar(Uint32 agora) {
   int rim=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;
   agInterfaceAtualizar();
 #ifdef NV_TOUCH_UI
   toqueAgenda.offset = toqueNoticia.offset = toqueCalendario.offset = toqueManchetes.offset = toqueModal.offset = NULL;
 #endif
+  if (!agColunaUnica()) {
+    float ant = gfx_escala();
+    gfx_escala_sair(1.0f);
+    relogio = agora;
+    tvDesenhar();
+    gfx_escala_sair(ant);
+    gfx_vidro_sem_aro=rim;
+    return;
+  }
   AG_ESC_INI();
   desenharNaEscala(agora);
   AG_ESC_FIM();
@@ -3292,7 +2875,44 @@ void agendaui_painel_linha(float lsX, float lsW, const AgItem *it, float y, floa
 }
 // A AGENDA DA DOCK (Fluxo 04 D1-13/D7, YLor7) desenha a linha na propria Dock;
 // daqui saem so os dados e a arte, para a data e a rede serem as desta tela.
-// `data` = "Sex, 18 dez · Apple TV+"; `ep` = "T2 E5".
+// `data` = "Sex., 18 de dez.   ·   Apple TV+"; `ep` = "T2 E5".
+// "Sex., 18 de dez." (D1-13): o primeiro dia do mes leva o ordinal.
+static void dockData(const AgItem *it, char *dst, size_t tam) {
+  static const char *MES[12] = { "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
+                                 "jul.", "ago.", "set.", "out.", "nov.", "dez." };
+  char sem[24];
+  int d = agenda_dia(it->dataProx), m = agenda_mes(it->dataProx);
+  if (agenda_dias(it->dataProx) == 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
+  capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
+  if (d == 1) snprintf(dst, tam, i18n("%s., 1º de %s"), sem, i18n(MES[m - 1]));
+  else snprintf(dst, tam, i18n("%s., %d de %s"), sem, d, i18n(MES[m - 1]));
+}
+// "Hoje · Sexta-feira, 4 de dezembro" (D7-01), com as chaves da tela de descanso.
+void agendaui_dock_hoje(char *dst, size_t tam) {
+  static const char *DIA[7] = { "domingo", "segunda-feira", "ter\xc3\xa7" "a-feira", "quarta-feira",
+                                "quinta-feira", "sexta-feira", "s\xc3\xa1" "bado" };
+  const char *hj = agenda_hoje();
+  int s = agenda_semana(hj);
+  char dia[48], data[72];
+  if (s < 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
+  capital(dia, sizeof dia, i18n(DIA[s]));
+  snprintf(data, sizeof data, i18n("%s, %d de %s"), dia, agenda_dia(hj), i18n(agenda_mes_nome(agenda_mes(hj))));
+  snprintf(dst, tam, "%s \xc2\xb7 %s", i18n("Hoje"), data);
+}
+// O cabecalho de mes de D7-02: "Dezembro".
+void agendaui_dock_mes(const AgItem *it, char *dst, size_t tam) {
+  capital(dst, tam, i18n(agenda_mes_nome(agenda_mes(it->dataProx))));
+}
+// A linha de D7-02: o mes esta no cabecalho, entao so "Sex., 4 · Apple TV+".
+void agendaui_dock_dia(const AgItem *it, char *dst, size_t tam, char *ep, size_t te) {
+  char sem[24];
+  int u;
+  ep[0] = 0;
+  if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
+  capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
+  u = snprintf(dst, tam, "%s., %d", sem, agenda_dia(it->dataProx));
+  if (it->rede[0] && u > 0 && (size_t)u < tam) snprintf(dst + u, tam - (size_t)u, " \xc2\xb7 %s", it->rede);
+}
 void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, size_t te) {
   char dl[48];
   size_t u = 0;
@@ -3300,7 +2920,7 @@ void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, siz
   if (!it) return;
   if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
   if (temData(it)) {
-    dataLinha(it, dl, sizeof dl);
+    dockData(it, dl, sizeof dl);
     u = (size_t)snprintf(data, td, "%s", dl);
   } else {
     const char *sit = situacaoTxt(it);

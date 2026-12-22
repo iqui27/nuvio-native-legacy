@@ -21,6 +21,7 @@ float ajustes_conteudo_x(void) { return 80.0f; }
 int ajustes_menu_topo(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int cat_n(void) { return 0; }
+int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 unsigned cat_revisao(void) { return 1; }
 void desc_pedir_titulo(const char *imdb) { (void)imdb; }
 void desc_pedir_titulo_tmdb(long tmdbId, const char *tipo) { (void)tmdbId; (void)tipo; }
@@ -40,6 +41,25 @@ void mapa_vizinhos_pedir_genero(const MapaObra *foco, long pessoaPref, const cha
   (void)foco; (void)pessoaPref; (void)temaPref; (void)temaEhGenero; (void)generoId;
 }
 int mapa_vizinhos_copiar(MapaVizinhos *dst, unsigned *revisao) { (void)dst; (void)revisao; return 0; }
+
+// O Para agora fica fora desta prova: a Voz mora nas telas do Sense.
+void paraagora_iniciar(void) {}
+void paraagora_encerrar(void) {}
+int  paraagora_abrir_obra(const char *imdb) { (void)imdb; return 0; }
+int  paraagora_ativo(void) { return 0; }
+void paraagora_evento(const SDL_Event *e) { (void)e; }
+void paraagora_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
+void paraagora_desenhar(Uint32 agora) { (void)agora; }
+int  paraagora_quer_sair(void) { return 0; }
+int  paraagora_pediu_relogio(void) { return 0; }
+int  paraagora_pediu_salvar(int *catIdx) { (void)catIdx; return 0; }
+int  paraagora_pediu_abrir(int *idx) { (void)idx; return 0; }
+void paraagora_salvo_mudou(void) {}
+void paraagora_foco_do_relogio(void) {}
+void paraagora_ilha_x(float xIlha) { (void)xIlha; }
+
+// So explorar.c e ligado: o relogio das trocas de tela fica parado.
+Uint32 SDL_GetTicks(void) { return 0; }
 
 static void tecla(SDL_Keycode k) {
   SDL_Event e;
