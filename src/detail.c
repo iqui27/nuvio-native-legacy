@@ -692,9 +692,11 @@ static float  trailerFade = 0.0f;
 #define CAR_MOLA        8.5f
 #define CAR_MOLA_PAG    9.0f   // cartao -> pagina cheia e a volta
 // A folha: cinza escuro frio, o da Apple TV atras do cartao.
-#define CAR_FOLHA_R     0.105f
-#define CAR_FOLHA_G     0.110f
-#define CAR_FOLHA_B     0.125f
+#define CAR_FOLHA_R     0.122f   // CB-23
+#define CAR_FOLHA_G     0.129f
+#define CAR_FOLHA_B     0.153f
+#define CAR_RELOGIO_D   72.0f    // pilula do relogio: da borda direita do cartao
+#define CAR_RELOGIO_Y   36.0f    // e do topo dele
 static int   carro;                 // 1 = esta abertura e o carrossel
 static int   carN, carIdx[CAR_MAX];  // titulos da fileira (indices do catalogo)
 static int   carPos;                // titulo pedido pelo D-pad
@@ -2598,7 +2600,18 @@ int detail_cobre_ilha(void) {
                                        sinopse_ficha_aberta() || sinopse_comentario_aberto() ||
                                        sinopse_frase_aberta());
 }
-int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
+int detail_relogio_oculto(void) {
+  return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0 && !estiloVitrine());
+}
+// CB-23/CB-24: a pilula do relogio mora no canto do cartao (72 da direita, 36 do
+// topo) e acompanha a janela ate a margem da pagina. Chamar depois de
+// ilha_posicionar.
+void detail_relogio_ancorar(void) {
+  float k = aberto && carro && estiloVitrine() && layout_tv_ativo() ? cartao * suave(t) : 0.0f;
+  if (k <= 0.002f) return;
+  ilha_ancorar(NV_TELA_W - NV_ILHA_MARGEM_D - (CAR_X + CAR_RELOGIO_D - NV_ILHA_MARGEM_D) * k,
+               NV_ILHA_Y + (CAR_Y + CAR_RELOGIO_Y - NV_ILHA_Y) * k, 1);
+}
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.
@@ -11827,48 +11840,56 @@ static void fundoEsperaArte(GfxRect r, float alpha) {
 static int fundoCarEspecial(void) {
   const char *arte = arteDe(idx);
   int modo = fundo_modo();
+  // Cinema B: a pagina assentada mostra a arte limpa em qualquer Fundo
+  // (detalheFundo); o cartao dela tambem.
+  if (estiloVitrine() && heroSpecAtivo() && arte && tex_obter_hero(arte) && !arteDetalheEhPoster(idx)) return 0;
   return modo == FUNDO_FROST || (modo == FUNDO_BORRADA && arte && tex_obter_hero(arte) && !arteDetalheEhPoster(idx));
 }
+// CB-23/CB-24: no Cinema B o cartao e uma janela sobre o hero, com os MESMOS
+// veus da pagina (dethero_veus) presos a arte. Nao ha troca de veu ao esticar.
+static int carVeusCb(void) {
+  return carDesenhaFundo() && estiloVitrine() && heroSpecAtivo() && !fundoCarEspecial();
+}
 static void carFundo(void) {
+  int veusCb = carVeusCb();
   float s = suave(t), raio, passo, veuPag, veu, a;
   GfxRect h = carBuraco(&raio), tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  float expandida = 1.0f - cartao, salvaAmb = nv_ambiente_forca;
+  float expandida = 1.0f - cartao, chao = veusCb ? 0.0f : expandida, salvaAmb = nv_ambiente_forca;
   const char *arteAtual = arteDe(idx);
   GLuint texAtual = arteAtual ? tex_obter_hero(arteAtual) : 0;
   float arteAlpha = revela_arte(&revFundo, texAtual != 0, SDL_GetTicks());
-  int k, modo = fundo_modo();
+  int k;
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
-  int especial = !comTrailer && (modo == FUNDO_FROST ||
-      (modo == FUNDO_BORRADA && texAtual && !arteDetalheEhPoster(idx)));
+  int especial = !comTrailer && fundoCarEspecial();
   // A FOLHA FECHA EM UM TERCO DA ABERTURA (e abre so no ultimo terco da
   // volta): e quando ela fica opaca que a home deixa de ser desenhada, e home +
   // folha misturada + cartoes no mesmo quadro passava de 40 ms na C9 (medido,
   // 01/10). O video da Apple faz o mesmo: a home some em dois quadros.
   gfx_cor(tela, 0.0f,
-          CAR_FOLHA_R + (NV_COR_FUNDO_R - CAR_FOLHA_R) * expandida,
-          CAR_FOLHA_G + (NV_COR_FUNDO_G - CAR_FOLHA_G) * expandida,
-          CAR_FOLHA_B + (NV_COR_FUNDO_B - CAR_FOLHA_B) * expandida, carFolha());
+          CAR_FOLHA_R + (NV_COR_FUNDO_R - CAR_FOLHA_R) * chao,
+          CAR_FOLHA_G + (NV_COR_FUNDO_G - CAR_FOLHA_G) * chao,
+          CAR_FOLHA_B + (NV_COR_FUNDO_B - CAR_FOLHA_B) * chao, carFolha());
   passo = h.w + CAR_VAO;
   a = anim_clamp(s * 3.0f, 0.0f, 1.0f);
   // A folha cinza vira a base da pagina enquanto o cartao cresce. Assim o
   // GFX_JANELA encontra os mesmos pixels sob a arte ao chegar ao detalhe;
   // a pagina assentada continua usando uma unica passada de arte.
-  if (expandida > 0.0f) {
+  if (chao > 0.0f) {   // no Cinema B (CB-24) a folha segue lisa ate a janela cobrir a tela
     if (especial) {
       fundo_borrada_veu(DET_VEU_BORRADA);
-      fundo_desenhar_modo(modo, tela, 0.0f, arteAtual, expandida * a);
+      fundo_desenhar_modo(fundo_modo(), tela, 0.0f, arteAtual, expandida * a);
       fundo_borrada_veu(-1.0f);
       if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * expandida * a);
       nv_ambiente_forca = 1.0f;
     } else gfx_ambiente(expandida * a);
   }
   if (!especial && !comTrailer)
-    fundoEsperaArte(tela, expandida * a * (1.0f - arteAlpha));
+    fundoEsperaArte(tela, chao * a * (1.0f - arteAlpha));
   // Hero [spec]: a pagina assentada nao tem o veu do cartao, so os veus da
   // prancha (dethero_veus). O do cartao some enquanto os da pagina entram
   // (detail_desenhar), para o quadro em que o cartao assenta ser o mesmo pixel.
   veuPag = especial ? 1.0f : heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
-  veu = veuPag + (CAR_VEU - veuPag) * cartao;
+  veu = veusCb ? 0.0f : veuPag + (CAR_VEU - veuPag) * cartao;
   gfx_janela_atual[0] = h.x / NV_TELA_W; gfx_janela_atual[1] = h.y / NV_TELA_H;
   gfx_janela_atual[2] = h.w / NV_TELA_W; gfx_janela_atual[3] = h.h / NV_TELA_H;
   for (k = 0; k < carN; k++) {
@@ -11890,9 +11911,14 @@ static void carFundo(void) {
         gfx_tex_aspect_atual = tex ? tex_aspecto(arte) : 0.0f;
         if (tex && trailerFade < 0.995f)
           gfx_rect(r, tex, GFX_JANELA, veu, 0.85f * pg, 1.0f - cartao, raio / r.h, 1, 1, 1, ak * (1.0f - trailerFade));
-        gfx_rect(r, 0, GFX_JANELA,
+        if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak);
+        else gfx_rect(r, 0, GFX_JANELA,
                  veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema) * expandida),
                  0.85f * pg, expandida, raio / r.h, 0, 0, 0, ak * trailerFade);
+        continue;
+      }
+      if (!tex && veusCb) {   // a placa dos vizinhos nas pranchas: $bg-neutral
+        gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), ak * cartao);
         continue;
       }
       if (!tex) {
@@ -11917,7 +11943,8 @@ static void carFundo(void) {
         continue;
       }
       gfx_rect(r, tex, GFX_JANELA, veu, (especial ? pg : 0.85f * pg), expandida,
-               raio / r.h, 1, 1, 1, ak * (especial ? 1.0f - 0.002f * expandida : 1.0f)); }
+               raio / r.h, 1, 1, 1, ak * (especial ? 1.0f - 0.002f * expandida : 1.0f));
+      if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak); }
   }
   nv_ambiente_forca = salvaAmb;
   gfx_tex_aspect_atual = 0.0f;
@@ -12116,7 +12143,7 @@ static void detail_desenhar_(Uint32 agora) {
   } else {
     int veusFixos = detalheFundo(s);
     if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s, veusFixos);
-    else if (heroSpecAtivo() && !fundoCarEspecial()) dethero_veus(s * anim_suave(1.0f - cartao));
+    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(s * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));

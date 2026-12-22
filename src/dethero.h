@@ -60,6 +60,9 @@ void dethero_fundo(GLuint tex, float aspecto, float a);
 // -65 em 38%, aberto em 72%) e de base (aberto em 50%, -90 em 86%,
 // $bg-neutral em 100%).
 void dethero_veus(float a);
+// Os mesmos veus dentro de uma janela arredondada sobre o hero (cartao do
+// carrossel, CB-23): `ox` e quanto a arte da janela esta deslocada da tela.
+void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a);
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).

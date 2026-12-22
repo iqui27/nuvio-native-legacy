@@ -1,12 +1,23 @@
+// ligar: -Wl,--wrap=desc_chave_tmdb -Wl,--wrap=desc_estudio_total -Wl,--wrap=desc_vertudo_carregando -Wl,--wrap=desc_vertudo_erro -Wl,--wrap=desc_vertudo_fim -Wl,--wrap=desc_vertudo_fonte_desde -Wl,--wrap=desc_vertudo_item -Wl,--wrap=desc_vertudo_item_bruto -Wl,--wrap=desc_vertudo_mais -Wl,--wrap=desc_vertudo_n -Wl,--wrap=desc_vertudo_n_bruto -Wl,--wrap=desc_vertudo_pagina -Wl,--wrap=desc_vertudo_revisao -Wl,--wrap=desc_vertudo_servidor_total -Wl,--wrap=home_fileira_titulos -Wl,--wrap=ajustes_home_layout
 // Cinema B · todas as telas da serie (Ruptura, T2:E4) desenhadas pelo fluxo de
 // producao, com os mesmos dados das pranchas CB e CS do Fluxo02.pen, para
 // comparar lado a lado. Abre o detalhe com detail_abrir, anda com as teclas e
 // grava um PNG 1920 x 1080 por estado (<specId>.png). Sem rede nem conta.
 // Uso: bash tests/cinemab_shot.sh <dir de saida>   (CB_SO=<parte> so aquela)
 #include "cb_shot_comum.h"
+#include "cb_estudio_fix.h"
 
 #define ID "tt11280740"
 
+// CB-23/CB-24: aberto do cartaz de uma fileira da Dinamica (so com CB_SO=carro).
+static int shCarro;
+extern int __real_ajustes_home_layout(void);
+int __wrap_ajustes_home_layout(void) { return shCarro ? HOME_LAYOUT_DINAMICA : __real_ajustes_home_layout(); }
+int __wrap_home_fileira_titulos(int *out, int max, int *pos) {
+  if (!shCarro || max < 3) return 0;
+  out[0] = 1; out[1] = 0; out[2] = 2; *pos = 1;
+  return 3;
+}
 static void abrir(void) {
   static CatItem ci;
   memset(&ci, 0, sizeof ci);
@@ -33,7 +44,13 @@ static void abrir(void) {
   ci.nTemporadas = 3; ci.temporadas[0] = 1; ci.temporadas[1] = 2; ci.temporadas[2] = 0;
   ci.nota = 84; ci.temporada = 2; ci.episodio = 4; ci.progresso = 50; ci.restanteMin = 27;
   strcpy(ci.nomeEpisodio, "Vale da aflição");
-  cat_definir_tudo(&ci, 1, NULL, 0);
+  { static CatItem tres[3];   // CB-23: os vizinhos do cartao na fileira
+    tres[0] = ci;
+    strcpy(tres[1].imdb, "tt9000001"); strcpy(tres[1].tipo, "movie"); strcpy(tres[1].titulo, "Blade Runner 2049");
+    arq(tres[1].backdrop, sizeof tres[1].backdrop, "../blade-runner-2049/fundo-hero.jpg"); strcpy(tres[1].backdropCatalogo, tres[1].backdrop);
+    strcpy(tres[2].imdb, "tt9000002"); strcpy(tres[2].tipo, "series"); strcpy(tres[2].titulo, "Xógum");
+    arq(tres[2].backdrop, sizeof tres[2].backdrop, "../xogum/s1e09-original.jpg"); strcpy(tres[2].backdropCatalogo, tres[2].backdrop);
+    cat_definir_tudo(tres, shCarro ? 3 : 1, NULL, 0); }
   { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg" };
     const char *p[6];
     for (int i = 0; i < 6; i++) p[i] = arqs(f[i]);
@@ -98,7 +115,7 @@ static void abrir(void) {
       "[{\"id\":417593,\"username\":\"Cortney\",\"language\":\"en\",\"created_at\":\"2022-04-26T12:00:00Z\",\"comment\":\"Give it time! This show is a slow burn and I have to admit, it almost lost me a couple of episodes in.\\n\\n[…] Wow, was I wrong.\",\"likes\":124,\"user_rating\":9},"
       "{\"id\":417594,\"username\":\"No\",\"language\":\"en\",\"created_at\":\"2022-04-30T12:00:00Z\",\"comment\":\"Not for me, the pace never picks up.\",\"likes\":37,\"user_rating\":2},"
       "{\"id\":417595,\"username\":\"mayer\",\"language\":\"en\",\"created_at\":\"2022-05-02T12:00:00Z\",\"comment\":\"The ending reveals who Ms. Casey really is.\",\"likes\":5,\"user_rating\":0,\"spoiler\":true}]", mini);
-    { const char *estN[] = { "Apple TV", "Endeavor Content", "Red Hour Productions", "Fifth Season", "Westward", "Animals & People" };
+    { const char *estN[] = { "Apple TV", "Endeavor Content", "Red Hour", "Fifth Season", "Westward", "Animals & People" };
       const char *estL[] = { arqs("rede-apple-tv.png"), arqs("prod-endeavor-content.png"), arqs("prod-red-hour.png"), arqs("prod-fifth-season.png"), arqs("prod-westward.png"), "" };
       const long estId[] = { 2552, 1, 2, 3, 4, 5 }; const int rede[] = { 1, 0, 0, 0, 0, 0 };
       const int notaF[] = { EX_IMDB, EX_TOMATOES, EX_METACRITIC, EX_AUDIENCE, EX_TMDB }, notaV[] = { 86, 950, 850, 800, 840 };
@@ -136,7 +153,20 @@ static void vai(int *p, int n) { while (n-- > 0) { tecla(*p); quadros(12); } }
 int main(int argc, char **argv) {
   shJuntos = 1;
   shot_iniciar(argc, argv, "2D7CA4");
+  shCarro = getenv("CB_SO") && strstr(getenv("CB_SO"), "carro");
   abrir();
+  if (shCarro) {
+    const char *im[] = { "../blade-runner-2049/fundo-hero.jpg", "../xogum/s1e09-original.jpg" };
+    CONF(carro && carregar(im, 2), "cartao do carrossel com os vizinhos");
+    printf("vizinhos: [%s] [%s]\n", arteDe(1) ? arteDe(1) : "-", arteDe(2) ? arteDe(2) : "-");
+    assentar(); assentar(); gravar("CB-23_aGUK0");
+    // O primeiro Baixo estica o cartao ate o Hero (M-13): a janela a 50%.
+    tecla(SDLK_DOWN);
+    for (int i = 0; i < 400 && cartao > 0.5f; i++) quadro(1.f / 240);
+    gravar("CB-24_r1BLFw");
+    assentar(); CONF(carCheia && cartao < 0.01f, "cartao virou o Hero"); gravar("CB-24_hero");
+    return falhas ? 1 : 0;
+  }
   if (quer("hero")) {
     gravar("CB-01_OtT0u");
     tecla(SDLK_RIGHT); assentar(); gravar("CB-19_T6Sdw");
@@ -155,7 +185,7 @@ int main(int argc, char **argv) {
     cbEpTempo = 0.0f; quadros(6); gravar("CB-03_EZdGK");
     assentar(); tecla(SDLK_UP); assentar(); gravar("CB-25_ntxj5");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 0);
-    tecla(SDLK_LEFT); assentar(); gravar("CB-26_OmTiT");
+    tecla(SDLK_LEFT); assentar(); assentar(); gravar("CB-26_OmTiT");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
     tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar();
     // CB-02: o mesmo episodio, concluido.
@@ -187,7 +217,7 @@ int main(int argc, char **argv) {
     CONF(ir_secao(CB_MUSICA), "Musica"); shPrevia = 12.0; shPreviaFaixa = 0; assentar(); gravar("CB-11_u2h42");
     { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); gravar("CB-12_OdDCo");
     // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    tecla(SDLK_ESCAPE); assentar(); ok(); { int d = SDLK_RIGHT; vai(&d, 2); } ok(); quadros(60); gravar("CB-13_mNrxH");
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); quadros(60); gravar("CB-13_mNrxH");
     musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
   }
   if (quer("resen")) {
@@ -201,6 +231,11 @@ int main(int argc, char **argv) {
   }
   if (quer("det")) {
     CONF(ir_secao(CB_DET), "Detalhes"); gravar("CS-08_dzcsV");
+    // OK numa placa de Canal e producao: a grade do canal e a do estudio.
+    while (cbDeFoco > 0) tecla(SDLK_UP), tecla(SDLK_LEFT);
+    fxChave = 1; fxEst[2].id = 2552; fxEst[3].id = 2;
+    ok(); assentar(); assentar(); gravar("CS-09_t6aAM"); tecla(SDLK_ESCAPE); assentar();
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); assentar(); gravar("CS-10_o0uOa"); tecla(SDLK_ESCAPE); assentar();
     tecla(SDLK_DOWN); assentar(); gravar("CB-16_ftH4Y");
     ok(); assentar(); assentar(); gravar("CB-17_g3AyG8");
   }

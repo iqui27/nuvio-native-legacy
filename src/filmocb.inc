@@ -163,7 +163,7 @@ static void fcCartaz(const FmCredito *c, GfxRect r, const char *tam, float a) {
 static void fcVistoCartaz(GfxRect r, float a) {
   float cx = r.x + r.w * 0.5f, y = r.y + (r.h - 119.0f) * 0.5f, raio = ajustes_raio_poster_px() / r.h;
   float pos[2] = { 0.0f, 1.0f };
-  unsigned cor[2] = { 0x00000000u, (unsigned)(179.0f * a) };
+  unsigned cor[2] = { NV_C_FLOW00_TRANSPARENT, NV_C_FLOW00_TRANSPARENT | (unsigned)(179.0f * a) };
   const char *v = i18n("VISTO");
   if (a <= 0.002f) return;
   gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_BG), 0.65f * a);

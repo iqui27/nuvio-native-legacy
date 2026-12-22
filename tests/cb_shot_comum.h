@@ -76,12 +76,13 @@ static void quadro(float dt) {
   if (shServidores >= 0) servidoresDisponiveis = (unsigned char)shServidores;
   if (!shTrilhoFecha) cbUltTecla = agora;   // a prancha mostra o trilho aberto
   detail_atualizar(dt, agora);
+  if (vertudo_aberta()) vertudo_atualizar(dt, agora);   // a grade do estudio (CF-20), como em app.c
   txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); ponteiro_quadro(agora);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, W, H);
   glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
   detail_desenhar(agora);
   // Como app.c: com o detalhe aberto na TV a pilula fica na posicao 2.
-  ilha_relogio_visivel(!detail_relogio_oculto() && !trailer_cheia()); ilha_posicionar(2);
+  ilha_relogio_visivel(!detail_relogio_oculto() && !trailer_cheia()); ilha_posicionar(2); detail_relogio_ancorar();
   ilha_coberta(detail_cobre_ilha()); ilha_desenhar(agora);
 }
 static void quadros(int n) { while (n-- > 0) { quadro(1.f / 60); SDL_Delay(4); } }

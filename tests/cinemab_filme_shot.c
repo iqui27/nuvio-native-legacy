@@ -1,9 +1,11 @@
+// ligar: -Wl,--wrap=desc_chave_tmdb -Wl,--wrap=desc_estudio_total -Wl,--wrap=desc_vertudo_carregando -Wl,--wrap=desc_vertudo_erro -Wl,--wrap=desc_vertudo_fim -Wl,--wrap=desc_vertudo_fonte_desde -Wl,--wrap=desc_vertudo_item -Wl,--wrap=desc_vertudo_item_bruto -Wl,--wrap=desc_vertudo_mais -Wl,--wrap=desc_vertudo_n -Wl,--wrap=desc_vertudo_n_bruto -Wl,--wrap=desc_vertudo_pagina -Wl,--wrap=desc_vertudo_revisao -Wl,--wrap=desc_vertudo_servidor_total
 // Cinema B · todas as telas do FILME (Blade Runner 2049, 56% visto) pelo fluxo
 // de producao, com os mesmos dados das pranchas CF do Fluxo02.pen, para
 // comparar lado a lado. Abre o detalhe com detail_abrir, anda com as teclas e
 // grava um PNG 1920 x 1080 por estado (<specId>.png). Sem rede nem conta.
 // Uso: bash tests/cinemab_filme_shot.sh <dir de saida>   (CB_SO=<parte> so aquela)
 #include "cb_shot_comum.h"
+#include "cb_estudio_fix.h"
 
 #define ID "tt1856101"
 
@@ -153,7 +155,12 @@ int main(int argc, char **argv) {
     vai(SDLK_RIGHT, 2); shTrakt = 1; ok(); assentar(); cbRwNota = 9; assentar(); gravar("CF-17c_n5m1P"); tecla(SDLK_ESCAPE); assentar(); shTrakt = 0;
   }
   if (quer("cit")) { CONF(ir_secao(CB_CIT), "Citacoes"); assentar(); gravar("CF-18_LNm7m"); }
-  if (quer("det")) { CONF(ir_secao(CB_DET), "Detalhes"); assentar(); gravar("CF-19_Che8Q"); }
+  if (quer("det")) { CONF(ir_secao(CB_DET), "Detalhes"); assentar(); gravar("CF-19_Che8Q");
+    // OK na placa da produtora: Alcon (a primeira) e Scott Free (a terceira).
+    fxChave = 1; fxEst[0].id = extras_estudio_tmdb(0); fxEst[1].id = extras_estudio_tmdb(2);
+    while (cbDeFoco > 0) tecla(SDLK_UP), tecla(SDLK_LEFT);
+    ok(); assentar(); assentar(); gravar("CF-20_oyMvJ"); tecla(SDLK_ESCAPE); assentar();
+    vai(SDLK_RIGHT, 2); ok(); assentar(); assentar(); gravar("CF-21_uI1HV"); tecla(SDLK_ESCAPE); assentar(); }
   printf("cinemab_filme_shot: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }

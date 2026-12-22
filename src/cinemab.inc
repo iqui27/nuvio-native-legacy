@@ -2926,6 +2926,7 @@ static void cbReMeta(int i, int n, float y, float a) {
 // somando palavras; dois guardados (na troca o que sai e o que entra).
 #define CB_RE_TRK  (-0.6f)
 #define CB_RE_LARG 1040.0f
+#define CB_RE_QUEBRA 1050.0f   // a largura soma as letras sem o kerning da prancha (CB-14)
 static const char *cbReTrechoTexto(const char *t) {
   static struct { char ent[1400], sai[600]; } mem[2];
   static int vez;
@@ -2956,7 +2957,7 @@ static const char *cbReTrechoTexto(const char *t) {
     if (n >= sizeof pal) { coube = 0; break; }
     snprintf(pal, sizeof pal, "%.*s", (int)n, plano + i);
     w = cbTrkLarg(TXT_CB_24R, pal, CB_RE_TRK);
-    if (i && x + esp + w > CB_RE_LARG) { lin++; x = w; } else x += (i ? esp : 0.0f) + w;
+    if (i && x + esp + w > CB_RE_QUEBRA) { lin++; x = w; } else x += (i ? esp : 0.0f) + w;
     if (lin > 2) { coube = 0; break; }
     i += n;
     if (lin < 2 || x + fim <= CB_RE_LARG) corte = i;
@@ -2978,7 +2979,7 @@ static void cbReTrecho(int i, float dx, float a) {
                           GFX_TOK_BYTES(NV_C_GLASS_FG_62), 120.0f + dx, 580.0f, 1040.0f, 31.0f, a, 2);
     return;
   }
-  cbTrkBloco(TXT_CB_24R, cbReTrechoTexto(t), NV_C_GLASS_FG, 120.0f + dx, 580.0f, CB_RE_LARG, 31.0f, CB_RE_TRK, a, 2);
+  cbTrkBloco(TXT_CB_24R, cbReTrechoTexto(t), NV_C_GLASS_FG, 120.0f + dx, 580.0f, CB_RE_QUEBRA, 31.0f, CB_RE_TRK, a, 2);
 }
 static void cbReNota(int i, float dy, float a) {
   int nota = extras_comentario_nota(i);
