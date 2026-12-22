@@ -199,6 +199,7 @@ static void ordem(char *l) {
                     !strcmp(a, "RIGHT") ? SDLK_RIGHT : !strcmp(a, "OK") ? SDLK_RETURN : SDLK_ESCAPE;
     tecla(k); quadros(1);
   }
+  else if (!strcmp(cmd, "estado")) printf("DBG ilha=%d sec=%d item=%d op=%d sub=%d vis=%d ed=%d util=%d\n", triIlha, secAtual, focoItem, focoOp, triSubmenu, focoItem >= 0 ? visivel(focoItem) : -1, uxEditor, triUtil);
   else if (!strcmp(cmd, "f")) quadros(atoi(strtok(NULL, " ")));
   else if (!strcmp(cmd, "secao")) {
     a = strtok(NULL, "");

@@ -10193,8 +10193,7 @@ static int uxDepOculta(int op) {
   if (op == AJ_POSTER_CHAVE && valor[AJ_POSTER_PROV] != PP_RPDB) return 1;
   if (op == AJ_POSTER_MODELO && valor[AJ_POSTER_PROV] != PP_MODELO) return 1;
   if (!lig(AJ_VIDRO) &&
-      ((op == AJ_VIDRO_CONTORNO && !triBladeLayout()) ||   // na TV a linha fica, indisponivel (lRxKt)
-       op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE))
+      (op == AJ_VIDRO_CONTORNO || op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE))
     return 1;
   if (!ajustes_tmdb_ligado() &&
       (op == AJ_TMDB_IDIOMA || (op >= AJ_TMDB_ARTE && op <= AJ_TMDB_EPS) ||
@@ -10245,7 +10244,8 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
+    if (uxDepOculta(op) && !(op == AJ_VIDRO_CONTORNO && triBladeLayout()) &&   // na TV fica, indisponivel (lRxKt)
+        (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
   // A linha "Mais opcoes" some com a pilula Avancadas ligada (ja esta tudo a
   // vista): sem ela e a porta das avancadas da categoria (maisAberto).

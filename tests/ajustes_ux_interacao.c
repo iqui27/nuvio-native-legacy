@@ -291,7 +291,7 @@ int main(void) {
   }
   assert(inativa(AJ_VIDRO_CONTORNO));
   assert(uxRequisito(AJ_VIDRO_CONTORNO) == AJ_VIDRO);
-  assert(strstr(ajudaOpcao(AJ_VIDRO_CONTORNO), "Ative a interface de vidro"));
+  assert(strstr(ajudaOpcao(AJ_VIDRO_CONTORNO), "Escolha Automática em Material da interface"));   // texto da TV (d616e5089)
   // Search deep-link to a dependency-hidden row prompts to authorize its parent.
   antes = arquivo();
   ajustes_abrir_opcao(AJ_VIDRO_CONTORNO); ajustes_iniciar();

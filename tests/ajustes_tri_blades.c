@@ -63,27 +63,36 @@ static void movimento(void) {
   int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
   valor[AJ_ANIM] = 0;
   for (int hz = 30; hz <= 120; hz *= 2) {
-    triIniciar();
-    float dt = 1.0f / hz;
-    for (int i = 0; i < hz/10; ++i) triProfAvancar(1, dt, 0);
-    float antes = triProfF;
-    float esp = (1.0f - exp2f(-1.5625f)) / (1.0f - 0.03125f);
-    assert(fabsf(antes - esp) < .00001f);
-    triProfAvancar(0, 0, 0);
-    assert(triProfF == antes);
-    triProfAvancar(0, dt, 0);
-    assert(triProfF > 0 && triProfF < antes);
-    // Chegada continua sem salto final de 3.1% em 320 ms.
-    triIniciar();
-    int passos = (int)floorf(0.320f * hz);
-    for (int i = 0; i < passos; ++i) triProfAvancar(1, dt, 0);
-    float penult = triProfF;
-    triProfAvancar(1, dt, 0);
-    assert(triProfF == 1.0f && 1.0f - penult < 0.01f);
-    triProfAvancar(2, .32f, 0);
-    assert(triProfF == 2);
-    triProfAvancar(0, 0, 1);
-    assert(triProfF == 0);
+    float dt = 1.0f / hz, antes;
+    // Entrar numa seção: 1 - 2^(-10t) em $motion-settings-depth-ms, igual em qualquer taxa.
+    triIniciar(); triIrSecoes(); pgAtualizar(0);
+    assert(pgDest == 0 && pgP == 0);
+    triEntrar(AJS_APARENCIA); pgAtualizar(0);
+    assert(pgDest == 1 && pgP == 0);   // sem salto no quadro da tecla
+    for (int i = 0; i < hz/10; ++i) pgAtualizar(dt);
+    antes = pgP;
+    assert(fabsf(antes - (1.0f - exp2f(-10.0f * (hz/10) * dt / TRI_SETTINGS_DEPTH_SEC))) < .0001f);
+    pgAtualizar(0);
+    assert(pgP == antes);
+    // Voltar no meio parte de onde está: a lista sai (120 ms) e só então o menu abre.
+    triIrSecoes(); pgAtualizar(0);
+    assert(pgP == antes);
+    for (int i = 0; i < hz/10; ++i) pgAtualizar(dt);
+    assert(fabsf(pgP - antes) < .00001f && pgListaA < 0.2f);
+    for (int i = 0; i < hz/5; ++i) pgAtualizar(dt);
+    assert(pgP > 0 && pgP < antes);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgP == 0 && pgListaA == 0);
+    // Seção nova: a lista só aparece com o trilho quase recolhido; depois a troca cruza.
+    triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgListaA == 0);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgP == 1 && pgListaA == 1 && pgTroca == 1);
+    focar(block(AJS_APARENCIA, "Cores e vidro")); triSubEntrar(focoItem); pgSujo = 1; pgAtualizar(dt);
+    assert(pgTroca > 0 && pgTroca < 0.5f && pgP == 1);   // só o conteúdo muda
+    // Movimento reduzido: o trilho chega no mesmo quadro.
+    valor[AJ_ANIM] = 1; triIrSecoes(); pgAtualizar(dt); assert(pgP == 0);
+    triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgP == 1);
+    valor[AJ_ANIM] = 0;
 
     ajMovReiniciar();
     valor[AJ_ATMOS] = 1;
@@ -99,22 +108,14 @@ static void movimento(void) {
     assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
     valor[AJ_ANIM] = 0;
   }
-  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 0);
-  triCenaTempo = triTempo(0, .055f, .22f, 0);
-  float peso = triCenaF = anim_suave(triCenaTempo);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
-  assert(fabsf(triCenaF + peso - 1) < .00001f && triCenaOp[1] == AJ_DV);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 1);
-  assert(triCenaF == 1 && triCenaSec[1] == -2);
-  triSheetModo = 1; triSheetOp = AJ_ATMOS;
+  triBuscaAuthOp = AJ_ATMOS;   // a folha de autorização: na TV, as ações dos serviços ficam no inspetor
   triModalAvancar(1, .16f, 0);
   assert(triModalTempo == .5f);
   assert(fabsf(ajModalFundoOpacidade(1) - (0.16f + 0.84f * (1.0f - anim_suave(0.5f)))) < 1e-4f);
   valor[AJ_ANIM] = 1;
   assert(ajModalFundoOpacidade(1) == 0.16f);
   valor[AJ_ANIM] = 0;
-  triSheetModo = 0; triSheetOp = -1;
+  triBuscaAuthOp = -1;
   triModalAvancar(0, .045f, 0);
   assert(triModalTempo == .25f);
   triModalAvancar(1, 0, 1);
