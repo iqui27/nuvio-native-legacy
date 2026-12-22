@@ -190,7 +190,7 @@ static void semearResumo(const char *imdb, const char *sinopse) {
 // que conta quadros de 1/60 s e nao o relogio.
 static void abrirSalvos(SDL_Window *w) {
   spainel_abrir();
-  spainel_ir_aba(SP_ABA_SALVOS);
+  spainel_ir_aba(0);   /* SP_ABA_SALVOS (salvospainel.c) */
   quadros(w, 40);
 }
 

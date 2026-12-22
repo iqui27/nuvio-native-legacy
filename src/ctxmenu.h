@@ -54,6 +54,10 @@ const CatItem *ctx_titulo(void);
 // espelho), "Mover para categoria" e, quando da, "Marcar como assistido". O
 // toque na linha abre o titulo, como antes.
 void ctx_abrir_salvo(const CatItem *titulo);
+// O menu nasce esperando soltar o OK que o abriu. Quem abre sem OK na mao (a
+// tecla Menu, ou o OK longo medido na soltura) avisa aqui; sem isto o primeiro
+// OK dentro do menu nao faria nada.
+void ctx_ok_solto(void);
 // O MESMO MENU NAS ABAS ATIVIDADE E AMIGOS do painel (modo social). Com IMDb
 // sao as acoes do titulo do modo painel (sem "Mover para categoria") e, por
 // ultimo, as `extras` da linha; sem IMDb (a linha de um amigo: `titulo` e o

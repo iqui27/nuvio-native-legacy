@@ -4360,7 +4360,7 @@ void spainel_evento(const SDL_Event *e) {
       if (okDesde) {
         Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesde;
         okDesde = 0;
-        if (dur >= NV_HOLD_MS) abrirMenuModo();
+        if (dur >= NV_HOLD_MS) { abrirMenuModo(); ctx_ok_solto(); }
         else abrirLinha();
       }
     }
@@ -4464,7 +4464,7 @@ void spainel_evento(const SDL_Event *e) {
   if (k == SDLK_MENU || k == SDLK_APPLICATION) {
     if (!e->key.repeat && (linhaSeguravel() || linhaSocialSeguravel() || linhaAvisoSeguravel())) {
       okDesde = 0;
-      abrirMenuModo();
+      abrirMenuModo(); ctx_ok_solto();
     }
     return;
   }
@@ -5918,7 +5918,7 @@ static float abasLarguraD1(void) {
   float extra = 0.0f, iw = faixaMist(D1_ITEM_W, 50.0f);
   /* A pilula da aba ativa cresce com o numero: a faixa inteira precisa saber,
      senao o lapis sai pelo lado de fora. */
-  if (!editando) { int c0 = contaDaAba(aba, &nv);
+  if (!editando && abaNaFaixa(aba)) { int c0 = contaDaAba(aba, &nv);
     if (c0 > 0) extra = abaAtivaW(c0) - iw; }
   return D1_PAD * 2.0f + (float)n * iw + (float)(n - 1) * D1_GAP + extra;
 }

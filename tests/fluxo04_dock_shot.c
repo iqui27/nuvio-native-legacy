@@ -623,9 +623,9 @@ static void cenas(int argc, char **argv) {
   CENA("VkLgt") { padrao(); snprintf(senseFrase, sizeof senseFrase, "algo curto para hoje"); simples3(0); foto("VkLgt"); }
   CENA("G175v") { padrao(); snprintf(senseFrase, sizeof senseFrase, "algo curto para hoje"); simples3(0); senseFraseVoltou = 1; foto("G175v"); }
   CENA("MCmkG") { padrao(); c11(); foto("MCmkG"); material(1, 0); foto("tmgcn"); material(0, 0); tecla(SDLK_RIGHT); foto("Nfd8f"); }
-  CENA("WS2py") { padrao(); c12(); foto("WS2py"); tecla(SDLK_RIGHT); foto("cZr29"); }
-  CENA("gMBJy") { padrao(); c13(); foto("gMBJy"); tecla(SDLK_DOWN); foto("XHJpH"); }
-  CENA("f7PxmB") { padrao(); c14(); foto("f7PxmB"); tecla(SDLK_RIGHT); foto("yASlo"); }
+  CENA("WS2py") { padrao(); c12(); foto("WS2py"); foco = 2; assentar(20); tecla(SDLK_RIGHT); assert(foco == 2 && senseContCol == 1); foto("cZr29"); }
+  CENA("gMBJy") { padrao(); c13(); foto("gMBJy"); foco = 2; assentar(20); teclas(SDLK_DOWN, 1); foto("XHJpH"); }
+  CENA("f7PxmB") { padrao(); c14(); foto("f7PxmB"); foco = 2; assentar(20); tecla(SDLK_RIGHT); assert(foco == 2 && senseContCol == 1); foto("yASlo"); }
   CENA("s2Onom") { padrao(); c15(); foto("s2Onom"); }
   CENA("HBHMU") { padrao(); c15(); senseWhy = 1; foto("HBHMU"); }
   // A resposta na Dock

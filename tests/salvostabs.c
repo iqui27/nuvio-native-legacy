@@ -92,7 +92,8 @@ int main(int argc, char **argv) {
       check(!spComKicker || SP_KICK_Y + 24.0f <= SP_CAB_Y, "summary above the title row", scales[s], g, c, l, t);
       check(SP_ABAS_Y >= SP_CAB_Y && SP_ABAS_Y + 50.0f <= SP_CAB_Y + SP_CAB_H && SP_TIT_Y >= SP_CAB_Y,
             "tabs share the title row", scales[s], g, c, l, t);
-      if (t != 5) {
+      /* Friends leaves the strip without an account (abaNaFaixa): no pill to sample. */
+      if (t != 5 && abaNaFaixa(aba)) {
         /* Sample inside the moving selection, clear of its icon/count and rim. */
         previous = gfx_escala_entrar();
         int px = (int)roundf((SP_X + SP_W - 32.0f - abasLarguraD1() + pilX + pilW / 2) * scale);

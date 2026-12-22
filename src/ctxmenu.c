@@ -1237,6 +1237,7 @@ void ctx_abrir_continuar(int indice) {
   holdPronto = 0; holdAtivo = 0;
   abrirF06Com(indice, ci, NULL, -1);
 }
+void ctx_ok_solto(void) { esperandoSoltura = 0; }
 int ctx_cobre_ilha(void) {
   return (aberto && (f06Ativo || pagina == 2)) || f06P5.estado != M21_FECHADO;
 }
@@ -1778,8 +1779,9 @@ static void aplicar(void) {
   // simultaneas na mesma superficie e que nao podem acontecer.
   if (estadoOperacao == CTX_PENDENTE) return;
   // Tirar so depois da confirmacao: o primeiro OK abre a pagina 2, e e ela
-  // que chama aplicar() de novo, com a pagina ainda em 2.
-  if (acao == OP_TIRAR_CONTINUAR && pagina != 2) {
+  // que chama aplicar() de novo, com a pagina ainda em 2. No menu dentro da
+  // linha da Dock (D2-05) nao ha pagina de confirmacao: o titulo fica nos Salvos.
+  if (acao == OP_TIRAR_CONTINUAR && pagina != 2 && !modoInline()) {
     pagina = 2; confFoco = 0;
     confAnim[0] = confAnim[1] = 0.0f;
     return;
