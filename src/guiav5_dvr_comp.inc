@@ -582,7 +582,9 @@ static void gv_dvr_sheet(void){
       if(fy+fh-alvo>bot-28.0f)alvo=fy+fh-(bot-28.0f);
       if(fy-alvo<top+18.0f)alvo=fy-(top+18.0f);
     }
-    if(si==dvr_idx_scroll(dvr_foco_chegada(ag,nag,ng)))alvo=0.0f;   /* a 1a linha leva o titulo do grupo */
+    /* A linha de chegada leva o titulo do grupo, desde que caiba com a rolagem
+     * no topo: agendamentos encerrados acima dela podem empurra-la para fora. */
+    if(si>=0&&si==dvr_idx_scroll(dvr_foco_chegada(ag,nag,ng))&&dvr_item_y[si]+dvr_item_h[si]<=bot-28.0f)alvo=0.0f;
     if(alvo<0.0f)alvo=0.0f;
     if(alvo>limite)alvo=limite;
     dvr_scroll=red?alvo:anim_mola2(&dvr_scroll_v,dvr_scroll,alvo,gv_dt,T21_SCROLL);

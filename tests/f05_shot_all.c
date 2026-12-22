@@ -1127,11 +1127,11 @@ int main(int argc, char **argv) {
   assert(dadosDir && dadosDir[0]);
   dados_iniciar(dadosDir);
   dados_gravar("ajustes.txt",
-               "idioma 0\nidiomaAutoLocal 0\nselected_theme 2\n"
+               "idioma 0\nidiomaAutoLocal 0\nselected_theme 6\n"
                "escalaTextoLocal 2\nescalaTextoVersaoLocal 1\nguiaDiasLocal 1\n");
   ajustes_dir(dadosDir);
   gfx_escala_txt_definir(ajustes_escala_texto());
-  ajustes_definir_vidro(1);
+  ajustes_definir_vidro(!getenv("NUVIO_SHOT_SOLIDO"));
   ajustes_definir_guia_previa_sem_som(1);
   assert(ajustes_idioma() == 0);
 
@@ -1308,8 +1308,8 @@ int main(int argc, char **argv) {
   /* LT-15: numero, zapping e erro do canal, sem prancha propria (seguem G-07 e
    * D-05). So saem pedidos pelo nome: o lote continua com os 51 PNGs de sempre. */
   { const char *so = getenv("NUVIO_SHOT_SO");
-    static const char *LT[] = {"LT-15-numero", "LT-15-meio", "LT-15-sem-canal", "LT-15-zap", "LT-15-salto", "LT-15-erro"};
-    for (int i = 0; so && i < 6; i++) if (!strcmp(so, LT[i])) {
+    static const char *LT[] = {"LT-15-numero", "LT-15-meio", "LT-15-sem-canal", "LT-15-zap", "LT-15-salto", "LT-15-erro", "LT-15-largura"};
+    for (int i = 0; so && i < 7; i++) if (!strcmp(so, LT[i])) {
       const char *logo = "../images/f05/logos/hbo-tv-white.png";
       int n = i == 1 ? 3 : 60;
       for (int f = 0; f < n; f++) {
@@ -1318,10 +1318,12 @@ int main(int argc, char **argv) {
         pintar_fundo_cheio(art_live_bg);
         if (i <= 1) { aovivo_numero_contexto(logo, 0.62f); aovivo_numero_desenhar("1 0 1", "HBO HD", "", 1.0f); }
         else if (i == 2) { aovivo_numero_contexto(NULL, 0.62f); aovivo_numero_desenhar("9 9 9", NULL, "", 1.0f); }
-        else if (i <= 4) {
+        else if (i <= 4 || i == 6) {
+          /* LT-15-largura: nome curto por 50 quadros e o comprido nos ultimos: a caixa vai em mola. */
+          int longo = i == 4 || (i == 6 && f >= n - 4);
           AoVivoBanner b; memset(&b, 0, sizeof b);
-          b.nome = i == 4 ? "National Geographic Wild UHD Leste" : "HBO HD"; b.logo = logo; b.agoraTit = "The Last of Us";
-          b.numero = 101; b.salto = i == 4 ? 3 : 1;
+          b.nome = longo ? "National Geographic Wild UHD Leste" : "HBO HD"; b.logo = logo; b.agoraTit = "The Last of Us";
+          b.numero = 101; b.salto = longo ? 3 : 1;
           aovivo_banner_desenhar(&b, 1.0f);
         } else {
           aovivo_erro_foco(0);
@@ -1432,6 +1434,27 @@ int main(int argc, char **argv) {
     gv_event(SDLK_DOWN, 0);
     captura_guia(w, dir, "D-01", 45);
     assert(focus == 2920);
+    dvr_aberto = 0;
+  }
+  /* So pelo nome: sete agendamentos encerrados acima do que esta gravando. O
+   * foco de chegada precisa aparecer inteiro na folha. */
+  if (getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-01-encerrados")) {
+    semear_dvr(1);
+    fk_ag[7] = fk_ag[0];
+    for (int i = 0; i < 7; i++) {
+      fk_ag[i] = fk_ag[7];
+      fk_ag[i].ini -= (7 - i) * 86400; fk_ag[i].fim -= (7 - i) * 86400;
+      fk_ag[i].estado = DVR_AG_CONCLUIDO;
+    }
+    fk_nag = 8;
+    dvr_conf_reset();
+    base_guia("grade");
+    abre_folha("dvr-lista", 2907);
+    captura_guia(w, dir, "D-01-encerrados", 90);
+    assert(focus == 2907);
+    printf("D-01-encerrados linha y %.0f..%.0f folha ate %.0f\n", dvr_item_y[7] - dvr_scroll,
+           dvr_item_y[7] + dvr_item_h[7] - dvr_scroll, GD_ILHA_Y + (float)GV_DVR_D1_H);
+    assert(dvr_item_y[7] + dvr_item_h[7] - dvr_scroll <= GD_ILHA_Y + (float)GV_DVR_D1_H);
     dvr_aberto = 0;
   }
   if (quer("D-01-confirm")) {

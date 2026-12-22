@@ -5791,7 +5791,8 @@ static void mnDesenhar(Uint32 agora) {
                                                 GFX_TOK_BYTES(NV_C_TEXT_SECONDARY), 255, w - 64.0f);
         txt_desenhar_alpha(tApoio, x + 32.0f, y + 125.0f + (25.0f - (float)tApoio.h) * 0.5f, oa); }
       { GfxRect tr = { x + 32.0f, y + 164.0f, w - 64.0f, 5.0f };
-        gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * oa);
+        unsigned trilho = ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON;
+        gfx_cor(tr, 0.5f, GFX_TOK_RGB(trilho), GFX_TOK_A(trilho) * oa);
         if (tr.w * frac >= tr.h)
           gfx_cor((GfxRect){ tr.x, tr.y, tr.w * frac, tr.h }, 0.5f, anim_mistura(ar, 1.0f, 0.5f),
                   anim_mistura(ag, 1.0f, 0.5f), anim_mistura(ab, 1.0f, 0.5f), oa); }
@@ -5813,7 +5814,10 @@ static void mnDesenhar(Uint32 agora) {
       b = (GfxRect){ bx, by, bw, 56.0f };
       if (mnOferta && oa > 0.99f) ponteiro_alvo(b.x, b.y, b.w, b.h, mnPonteiroFoco, NULL, i, 0);
       if (foco) gfx_cor(b, 0.5f, ar, ag, ab, oa);
-      else gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_KEY), GFX_TOK_A(NV_C_GLASS_KEY) * oa);
+      else {
+        unsigned tecla = ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
+        gfx_cor(b, 0.5f, GFX_TOK_RGB(tecla), GFX_TOK_A(tecla) * oa);
+      }
       cx = b.x + 24.0f;
       gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
                 ac[i].icone, inkF, inkF, inkF, oa);

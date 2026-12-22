@@ -1676,7 +1676,7 @@ static void v21_filme_montar(const G5Item *h){
   snprintf(v->poster,sizeof v->poster,"%s",h->backdrop[0]?h->backdrop:h->poster);
   char d[32];v21_duracao(h->duration,d,sizeof d);
   if(v21_filme_progresso(&r)){
-    char f[48];snprintf(f,sizeof f,i18n("faltam %d min"),(int)ceil((r.durSeg-r.posSeg)/60.0));
+    char f[48];v21_faltam(&r,f,sizeof f);   /* a mesma escrita do selo de V-10 */
     v->prog=(float)f05_sat(r.posSeg/r.durSeg);
     snprintf(v->dur,sizeof v->dur,d[0]?"%s · %s":"%s%s",d,f);
   }else snprintf(v->dur,sizeof v->dur,"%s",d);

@@ -674,6 +674,8 @@ typedef struct {
 static AvTroca troca;
 static F05Ilha trocaIlha;
 static Uint32  trocaTic;
+static float   trocaW, trocaH;   // a caixa aberta: muda de tamanho em mola
+static float   trocaDt;          // passo deste quadro, em segundos
 static int     trocaPedida;
 static char    numLogo[480];
 static float   numResta = 1.0f;
@@ -688,6 +690,7 @@ static void trocaPasso(void) {
   float dt = trocaTic ? (float)(agora - trocaTic) : 0.0f;
   trocaTic = agora;
   if (dt > 100.0f) dt = 100.0f;
+  trocaDt = dt / 1000.0f;
   f05_ilha_avancar(&trocaIlha, (double)dt);
 }
 static void trocaCorpo(float a) {
@@ -695,7 +698,7 @@ static void trocaCorpo(float a) {
   float k = (float)f05_ilha_caixa_frac(&trocaIlha);
   float fa = (float)f05_ilha_forma_alfa(&trocaIlha) * a;
   float ca = (float)f05_ilha_conteudo_alfa_atual(&trocaIlha) * a;
-  float w = AV_TR_W, h = t->zap ? AV_TR_H_ZAP : AV_TR_H, x, tx, dirX, relW, yc = AV_TR_Y + 33.0f;
+  float w = AV_TR_W, wFim, h = t->zap ? AV_TR_H_ZAP : AV_TR_H, x, tx, dirX, relW, yc = AV_TR_Y + 33.0f;
   char hh[16], num[20];
   TxtLinha lh, ld, ln;
   if (fa <= 0.004f) return;
@@ -715,6 +718,13 @@ static void trocaCorpo(float a) {
      : txt_linha_corta(txt_papel_vod(18, 500), t->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 420.0f);
   { float quer = 78.0f + (num[0] ? (float)ld.w + 28.0f : 0.0f) + (float)ln.w + 14.0f + relW;
     w = quer < AV_TR_W ? AV_TR_W : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
+  // Outro nome ou a linha do zapping com a ilha ja aberta: a caixa vai em mola.
+  if (trocaW <= 0.0f || trocaReduzida()) { trocaW = w; trocaH = h; }
+  else {
+    trocaW = anim_mola(trocaW, w, trocaDt, NV_MOLA_FOCO);
+    trocaH = anim_mola(trocaH, h, trocaDt, NV_MOLA_FOCO);
+  }
+  wFim = w; w = trocaW; h = trocaH;
   { float rw = (float)f05_mix(AV_TR_CAPS_W, w, k), rh = (float)f05_mix(AV_TR_CAPS_H, h, k);
     float raio = (float)f05_mix(AV_TR_CAPS_H * 0.5f, 40.0, k);
     GfxRect R = { AV_TR_DIR - rw, AV_TR_Y, rw, rh };
@@ -765,7 +775,8 @@ static void trocaCorpo(float a) {
       plrui_respira_cor(sx - 16.0f, yl, 8.0f, SDL_GetTicks(), ca, NV_C_GLASS_FG);
       txt_desenhar_alpha(st, sx, yl - (float)st.h * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
       if (t->agora[0]) {
-        TxtLinha ag = txt_linha_corta(txt_papel_vod(18, 500), t->agora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, sx - 36.0f - (x + 32.0f));
+        TxtLinha ag = txt_linha_corta(txt_papel_vod(18, 500), t->agora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                      sx - 36.0f - (AV_TR_DIR - wFim + 32.0f));   // corte pela largura final: 1 textura
         txt_desenhar_alpha(ag, x + 32.0f, yl - (float)ag.h * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_88));
       }
     } else {
@@ -785,7 +796,7 @@ static void trocaDesenhar(float a) {
 }
 static void trocaPedir(const AvTroca *n, float a) {
   // Tempo parado (a ilha fechada ha um tempo) nao conta para a entrada nova.
-  if (!trocaIlha.ativa) trocaTic = 0;
+  if (!trocaIlha.ativa) { trocaTic = 0; trocaW = trocaH = 0.0f; }
   if (n->zap && trocaPedida && !troca.zap) return;   // o numero digitado manda no quadro
   if (!trocaIlha.ativa || !trocaIlha.abrindo) {
     // Reabrir no meio do fechamento segue da largura em que ela esta.
@@ -803,6 +814,8 @@ static void trocaPedir(const AvTroca *n, float a) {
 void aovivo_troca_fechar(float a) {
   if (trocaPedida) { trocaPedida = 0; return; }
   if (!trocaIlha.ativa) return;
+  // O player fechou com a ilha aberta: nao encolher a de outra sessao.
+  if (trocaTic && SDL_GetTicks() - trocaTic > 1000u) { trocaIlha.ativa = 0; return; }
   if (trocaIlha.abrindo) f05_ilha_iniciar_fechar(&trocaIlha, trocaReduzida());
   trocaPasso();
   if (trocaIlha.ativa) trocaDesenhar(a);
