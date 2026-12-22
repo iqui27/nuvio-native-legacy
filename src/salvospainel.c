@@ -505,6 +505,8 @@ static int temPedidoAgenda, temPedidoExplorar;
 // folha "Gerenciar categorias" (gerLin = linha, n = "Nova categoria";
 // gerCol 0 = Renomear, 1 = Excluir).
 static int catFiltro = -1, gerCats, gerLin, gerCol;
+// Contados ANTES do filtro tirar as outras linhas: por categoria e no total.
+static int catTotal[SORG_CAT_MAX], nSalvosTodos;
 static int temPedidoGrupo;
 // Cabecalho de DATA antes da primeira linha de cada dia (como a tela Agenda):
 // altura do cabecalho que precede a linha `i`, 0 quando o dia nao muda.
@@ -665,6 +667,8 @@ int spainel_aberto(void)  { return aberto; }
 static int abaExiste(int a);
 static void trocarAba(int nova);
 static int nVisiveis(void);
+static int filtroVazio(void);
+#define SP_FOCO_BARRA  (-2)   /* a barra de opcoes, entre as abas e a lista */
 int spainel_aba_atual(void) { return aba; }
 int spainel_foco_indice(void) { return foco; }
 void spainel_ir_aba(int a) {
@@ -1889,7 +1893,10 @@ static void reconstruir(void) {
       if (salvos_mesmo_titulo(linhas[i].id, seguirId)) { foco = i; break; }
     seguirId[0] = 0;
   }
-  if (foco >= 0 && foco >= nLinhas) foco = nLinhas > 0 ? nLinhas - 1 : 0;
+  // So a aba Salvos: nas outras `foco` conta as linhas DELAS, e o catalogo
+  // chegando por tras puxaria o dedo para outra linha.
+  if (aba == SP_ABA_SALVOS && foco >= 0 && foco >= nVisiveis())
+    foco = nVisiveis() > 0 ? nVisiveis() - 1 : filtroVazio() ? SP_FOCO_BARRA : 0;
 }
 
 // --- ORGANIZAR: grupos, ordem e o lugar de cada celula ------------------------
@@ -2127,6 +2134,12 @@ static void organizar(void) {
   // "Por categoria" sem nenhuma categoria criada e o mesmo que nenhum grupo:
   // uma secao "Sem categoria" sozinha nao diz nada.
   if (grupoAtual == SORG_GRUPO_CATEGORIA && sorg_n_categorias() < 1) grupoAtual = SORG_GRUPO_NENHUM;
+  memset(catTotal, 0, sizeof catTotal);
+  nSalvosTodos = nLinhas;
+  for (i = 0; i < nLinhas; i++) {
+    int c = linhas[i].cat ? sorg_categoria_indice(linhas[i].cat) : -1;
+    if (c >= 0 && c < SORG_CAT_MAX) catTotal[c]++;
+  }
   // Filtro por categoria (D3): so as linhas da categoria escolhida ficam.
   if (catFiltro >= 0 && (catFiltro == 0 || sorg_categoria_indice(catFiltro) >= 0)) {
     int k = 0;
@@ -2297,8 +2310,15 @@ static int primeiraAba(void) {
 // A lista desta TV esta vazia e a do Simkl ainda vem: "sua lista esta vazia"
 // seria mentira ate a primeira leitura do Plan to Watch.
 static int salvosCarregando(void) {
-  return aba == SP_ABA_SALVOS && nLinhas == 0 && simklauth_token()[0] &&
+  return aba == SP_ABA_SALVOS && nSalvosTodos == 0 && simklauth_token()[0] &&
          !simkl_plantowatch_pronto() && simkl_biblioteca_carregando();
+}
+
+// O FILTRO DEU EM NADA ("Infantil · 0", ou o ultimo titulo saiu da categoria):
+// a lista nao esta vazia, so nao ha o que mostrar aqui. A barra continua, senao
+// a pessoa ficaria com "Sua lista está vazia" e sem o chip que tira o filtro.
+static int filtroVazio(void) {
+  return aba == SP_ABA_SALVOS && catFiltro >= 0 && nLinhas == 0 && nSalvosTodos > 0;
 }
 
 // Quantas linhas a aba corrente desenha. Uma funcao so para as duas, senao a
@@ -2316,7 +2336,7 @@ static int nVisiveis(void) {
   if (aba == SP_ABA_AVISOS) return avisos_lista_linhas();   // + "Dispensar todos"
   if (aba == SP_ABA_ATIVIDADE) return nAtv > 0 ? nAtv : 1;   // vazia: "Encontrar amigos" (D5-04)
   if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : agenda_atualizando() ? 0 : rede_saude_offline() ? 1 : 2;   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir; carregando: nada (D7-04)
-  if (salvosCarregando()) return 0;                                       // D7-04
+  if (salvosCarregando() || filtroVazio()) return 0;                      // D7-04
   if (aba == SP_ABA_SALVOS && nLinhas == 0) return 1 + simklCartao();     // D4-05: "Abrir o Explorar" (+ Simkl, D4-07)
   if (aba == SP_ABA_SALVOS) return nLinhas + simklCartao();                // D4-06
   return nLinhas;
@@ -2324,7 +2344,6 @@ static int nVisiveis(void) {
 
 // A BARRA DE OPCOES (Ordenar, Agrupar, Estilo, categorias) mora entre as abas
 // e a lista, e empurra a lista SP_OPC_EXTRA para baixo so quando existe.
-#define SP_FOCO_BARRA  (-2)
 #define SP_OPC_Y     (SP_CAB_Y + SP_CAB_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f))   /* vgCDw: chips em y182; OK9s4: 174 */
 #define SP_INTERNO_D2 696.0f
 #define SP_OPC_H     (aba == SP_ABA_SOCIAL ? 40.0f : 44.0f)   /* vgCDw: 44; OK9s4: 40 */
@@ -2372,8 +2391,8 @@ static int comResumo(void) {
   if (editando || gerCats || agMes || catFormAberto() || addAberto || painelAmigos()) return 0;
   switch (aba) {
     case SP_ABA_SALVOS:    return nLinhas > 0;
-    case SP_ABA_ATIVIDADE: return nAtv > 0;
-    case SP_ABA_SOCIAL:    return !consentindo() && !perguntandoAlcance();
+    case SP_ABA_ATIVIDADE: return nAtv > 0 && (socialvis_n_amigos() > 0 || socialvis_n_ao_vivo() > 0);
+    case SP_ABA_SOCIAL:    return !consentindo() && !perguntandoAlcance() && (nRecs > 0 || nPeds > 0);
     case SP_ABA_AVISOS:    return avisos_lista_n() > 0;
     case SP_ABA_AGENDA:    return nAg > 0;
     default:               return 0;
@@ -3015,7 +3034,7 @@ static const char *SOCIAL_LONGO[SORG_SOCIAL_N] = {
 
 static int barraSemRede(void);
 static int temBarra(void) {
-  if (aba == SP_ABA_SALVOS) return nLinhas > 0;
+  if (aba == SP_ABA_SALVOS) return nLinhas > 0 || filtroVazio();
   if (aba == SP_ABA_SOCIAL) return !consentindo() && !perguntandoAlcance() && nRecs >= 2;
   return barraSemRede();
 }
@@ -3100,11 +3119,10 @@ static float popLargura(void) {
   }
 }
 
-// Quantos titulos da lista montada estao na categoria `id`.
+// Quantos salvos estao na categoria `id`, com ou sem filtro aplicado.
 static int contaNaCategoria(int id) {
-  int i, n = 0;
-  for (i = 0; i < nLinhas; i++) if (linhas[i].cat == id) n++;
-  return n;
+  int i = sorg_categoria_indice(id);
+  return i >= 0 && i < SORG_CAT_MAX ? catTotal[i] : 0;
 }
 
 static void popAbrir(int tipo) {
@@ -4729,7 +4747,7 @@ void spainel_evento(const SDL_Event *e) {
       okDesde = SDL_GetTicks();
       if (!okDesde) okDesde = 1;
     }
-    if (aba == SP_ABA_SALVOS && nLinhas == 0 && foco == 0 && !e->key.repeat) abrirLinha();
+    if (aba == SP_ABA_SALVOS && nLinhas == 0 && !filtroVazio() && foco == 0 && !e->key.repeat) abrirLinha();
     return;
   }
 }
@@ -5728,7 +5746,7 @@ static const char *iconeAba(int i) {
 static int contaDaAba(int i, int *novo) {
   int n;
   *novo = 0;
-  if (i == SP_ABA_SALVOS) return nLinhas;
+  if (i == SP_ABA_SALVOS) return nSalvosTodos;
   if (i == SP_ABA_SOCIAL) {
     // PEDIDO DE AMIZADE CONTA COMO NOVIDADE da aba (06/10): o numero aceso no
     // acento e o primeiro sinal, antes de abrir, de que alguem te adicionou.
@@ -6017,7 +6035,10 @@ static ChipD1 chipD1(int k) {
     case SPB_ESTILO: c.val = ESTILO_CURTO[sorg_estilo()]; break;
     default:
       if (sorg_n_categorias() < 1) { c.val = "Categoria"; c.icone = "aj_plus"; c.seta = 0; c.vazado = 1; }
-      else c.val = "Categorias";
+      else {   // como os outros, o valor de agora: com filtro, a categoria escolhida
+        const char *cat = catFiltro > 0 ? sorg_categoria_nome_id(catFiltro) : NULL;
+        c.val = cat && cat[0] ? cat : "Categorias";
+      }
       break;
   }
   return c;
@@ -7641,7 +7662,7 @@ static void senseCampo(GfxRect r, float f, int fio, float a) {
   if (!gfx_sense_material(r, 32.0f, GFX_SM_FLUIDO, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, a * (0.72f + 0.28f * v)))
     dkFundo(r, 32.0f, NV_C_GLASS_CHIP, a * v);
   if (fio) dkAroBranco(r, 32.0f, 0x38, a * (1.0f - v));
-  spAroFoco(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
+  dkAro(r, 32.0f, 2.0f, NV_C_TEXT_PRIMARY, v * a);   // DS-07: so a luz nao dizia onde o foco esta
 }
 // D8-07: a frase digitada em 21/500, com o cursor quando o campo tem foco; vazio
 // mostra o convite em 26/600. O Enviar acende so com frase.
@@ -7725,9 +7746,15 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   else if (nFora + nLento == 1) snprintf(tit, sizeof tit, i18n(nFora ? "%s está fora do ar" : "%s está lento"), senseAvLin[nFora ? iF : iL].nome);
   else if (nFora + nLento > 1) snprintf(tit, sizeof tit, i18n("%d serviços precisam de atenção"), nFora + nLento);
   else snprintf(tit, sizeof tit, "%s", i18n("O Sense ajustou esta TV"));
-  if (iQ >= 0 && farolacao_rede_hdr_desligado_ativo())
-    snprintf(corpo, sizeof corpo, i18n("O Sense desativou o HDR e isolou o %s. Você pode desfazer isso em Saúde da TV."), senseAvLin[iQ].nome);
-  else if (iQ >= 0) snprintf(corpo, sizeof corpo, i18n("O Sense isolou o %s. Você pode desfazer isso em Saúde da TV."), senseAvLin[iQ].nome);
+  if (iQ >= 0) {
+    // A HORA sai do prazo: toda quarentena dura FAAD_ISOLA_S. A do HDR nao fica
+    // gravada, entao a frase so data o isolamento.
+    time_t ini = time(NULL) + (time_t)senseAvLin[iQ].restamS - (time_t)FAAD_ISOLA_S; struct tm tmI; char hi[16] = "";
+    if (localtime_r(&ini, &tmI)) strftime(hi, sizeof hi, "%H:%M", &tmI);
+    snprintf(corpo, sizeof corpo, i18n(farolacao_rede_hdr_desligado_ativo()
+      ? "O Sense desativou o HDR e, às %s, isolou o %s. Você pode desfazer isso em Saúde da TV."
+      : "Às %s, o Sense isolou o %s. Você pode desfazer isso em Saúde da TV."), hi, senseAvLin[iQ].nome);
+  }
   else if (farolacao_rede_hdr_desligado_ativo()) snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desativou o HDR. Você pode desfazer isso em Saúde da TV."));
   else snprintf(corpo, sizeof corpo, "%s", i18n("Veja os detalhes e diagnostique na Saúde."));
   senseCaixaAviso(cr, "aj_activity", NV_C_AMBER, tit, 600, 24.0f, 0x12, a);
@@ -8186,7 +8213,7 @@ static void desenhaSenseResp(float dx, float a) {
       dkFundo(r, 32.0f, DK_COR(0x08, 0x0D, 0x19, 0xD9), a);
       if (v > 0.001f) gfx_sense_material(r, 32.0f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a * v);
       gfx_sense_material(r, 32.0f, GFX_SM_RIM, red ? 1.0f : 0.0f, 0, 0, a);
-      spAroFoco(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
+      dkAro(r, 32.0f, 2.0f, NV_C_TEXT_PRIMARY, v * a);
     }
     if (senseFrase[0]) {
       senseDesenharFrase(r, r.x + 24.0f, r.w - 88.0f, f0, a);
@@ -8904,11 +8931,11 @@ static void desenharPainel(Uint32 agora) {
     else snprintf(buf, sizeof buf, i18n("%d próximos episódios"), nAg);
   }
   else if (nCont > 0) {
-    snprintf(buf, sizeof buf, "%d %s \xc2\xb7 %d %s", nLinhas,
-             i18n(nLinhas == 1 ? "título" : "títulos"),
+    snprintf(buf, sizeof buf, "%d %s \xc2\xb7 %d %s", nSalvosTodos,
+             i18n(nSalvosTodos == 1 ? "título" : "títulos"),
              nCont, i18n("para continuar"));
   }
-  else snprintf(buf, sizeof buf, "%d %s", nLinhas, i18n(nLinhas == 1 ? "título" : "títulos"));
+  else snprintf(buf, sizeof buf, "%d %s", nSalvosTodos, i18n(nSalvosTodos == 1 ? "título" : "títulos"));
   xp = x;
   // A TROCA DE ABA (e de/para a folha Editar). `tt` e a mola do corpo, `ft` o
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
@@ -9143,6 +9170,15 @@ static void desenharPainel(Uint32 agora) {
   } else if (salvosCarregando()) {
     spPisoLista = 0;
     spFim = desenhaSalvosCarregando(x, a); gfx_sem_recorte();
+  } else if (filtroVazio()) {   /* D2-04: a secao vazia, sozinha */
+    const char *cat = sorg_categoria_nome_id(catFiltro);
+    char rot[SORG_NOME_MAX + 8];
+    y = listaTopo() + SP_FOCO_AR;
+    snprintf(rot, sizeof rot, "%s \xc2\xb7 0", cat ? cat : i18n("Sem categoria"));
+    dkTexto(21, 500, rot, NV_C_TEXT_PRIMARY, SP_X + x + 32.0f, y, SP_INTERNO_D2, a);
+    dkTexto(21, 400, i18n("Nenhum título nesta categoria."), NV_C_GLASS_FG_66, SP_X + x + 32.0f, y + 33.0f, SP_INTERNO_D2, a);
+    spPisoLista = 0; spFim = y + 33.0f + 26.0f;
+    gfx_sem_recorte();
   } else if (nLinhas == 0) {
     desenhaVazio(x, a);
     spPisoLista = 0;

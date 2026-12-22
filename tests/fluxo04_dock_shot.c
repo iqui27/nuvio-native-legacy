@@ -391,6 +391,8 @@ int sensesaude_listar(SenseSaudeLinha *o, int max, unsigned *rev) {
   int i, n = C.saude ? 8 : 0;
   if (rev) *rev = 1u + (unsigned)C.saude;
   for (i = 0; o && i < n && i < max; i++) o[i] = SAU[i];
+  // O aviso (D1-07/D8-04) data o isolamento: isolado agora = 24 h pela frente.
+  if (o && n && max > 0 && C.saude == 1) o[0].restamS = FAAD_ISOLA_S;
   return n;
 }
 int farolacao_rede_hdr_desligado_ativo(void) { return C.saude == 1; }
@@ -651,6 +653,11 @@ static void cenas(int argc, char **argv) {
   CENA("UUK5z") { padrao(); ordem(9, D3); sorg_definir_ordem(SORG_ORDEM_RECENTES); abrir(SP_ABA_SALVOS, 0); foco = SP_FOCO_BARRA; barraFoco = 1; assentar(20); tecla(SDLK_RETURN); tecla(SDLK_DOWN); foto("UUK5z"); }
   CENA("j0O1N") { padrao(); ordem(9, D3); sorg_definir_ordem(SORG_ORDEM_RECENTES); abrir(SP_ABA_SALVOS, 0); foco = SP_FOCO_BARRA; barraFoco = 2; assentar(20); tecla(SDLK_RETURN); tecla(SDLK_DOWN); foto("j0O1N"); sorg_definir_ordem(SORG_ORDEM_SALVOU); }
   CENA("CrY0H") { padrao(); ordem(9, D3); cats3(1); abrir(SP_ABA_SALVOS, 0); foco = SP_FOCO_BARRA; barraFoco = 3; assentar(20); tecla(SDLK_RETURN); foto("CrY0H"); }
+  // Filtrar por uma categoria sem titulo: a barra fica e o OK na lista nao vai ao Explorar.
+  CENA("x-filtro") { padrao(); ordem(9, D3); cats3(1); abrir(SP_ABA_SALVOS, 0); foco = SP_FOCO_BARRA; barraFoco = 3; assentar(20);
+    tecla(SDLK_RETURN); teclas(SDLK_DOWN, 1); tecla(SDLK_RETURN); assert(nLinhas == 3 && contaNaCategoria(sorg_categoria_id(1)) == 2); foto("x-filtro-ana");
+    tecla(SDLK_RETURN); teclas(SDLK_DOWN, 2); tecla(SDLK_RETURN); assert(filtroVazio() && foco == SP_FOCO_BARRA && temBarra()); foto("x-filtro-vazio");
+    tecla(SDLK_DOWN); assert(foco == SP_FOCO_BARRA); tecla(SDLK_RETURN); teclas(SDLK_UP, 3); tecla(SDLK_RETURN); assert(nLinhas == 9 && !filtroVazio()); }
   CENA("SCbwb") { padrao(); abrir(SP_ABA_SALVOS, 0); catForm = TK_CRIAR; catFormFoco = CF_OK; snprintf(catFormTxt, sizeof catFormTxt, "Com a Ana"); foto("SCbwb"); catForm = 0; }
   CENA("L040BX") { static const int O[5] = { 0, 2, 3, 5, 8 }; padrao(); ordem(5, O); cats3(1); sorg_definir_estilo(SORG_ESTILO_GRADE); sorg_definir_grupo(SORG_GRUPO_CATEGORIA); abrir(SP_ABA_SALVOS, 0); foto("L040BX"); }
   CENA("v5bTVz") { padrao(); nCat = 9; cats3(1); abrir(SP_ABA_SALVOS, 0); gerCats = 1; gerLin = 0; gerCol = 0; foto("v5bTVz"); }
@@ -663,7 +670,7 @@ static void cenas(int argc, char **argv) {
   CENA("U6UT0l") { padrao(); abrir(SP_ABA_ATIVIDADE, 0); tecla(SDLK_MENU); foto("U6UT0l"); tecla(SDLK_ESCAPE); assentar(60); }
   CENA("BWoEs") { padrao(); C.semId = 1; cat_historico_definir_id("tt2543164", "movie", 1); abrir(SP_ABA_ATIVIDADE, 2); tecla(SDLK_MENU); foto("BWoEs"); tecla(SDLK_ESCAPE); assentar(60); }
   CENA("p3TOd7") { padrao(); C.evs = 0; abrir(SP_ABA_ATIVIDADE, 0); foto("p3TOd7"); }
-  CENA("AKh5z") { padrao(); C.offline = 1; redeBoaEm = 0; abrir(SP_ABA_ATIVIDADE, 0); foto("AKh5z"); }
+  CENA("AKh5z") { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 16, .tm_hour = 20, .tm_min = 10 }; padrao(); C.offline = 1; redeBoaEm = mktime(&t); abrir(SP_ABA_ATIVIDADE, 0); foto("AKh5z"); redeBoaEm = 0; foto("x-AKh5z-semhora"); }
   // Amigos
   CENA("OK9s4") { padrao(); abrir(SP_ABA_SOCIAL, 0); foto("OK9s4"); material(1, 0); foto("qNM0F"); material(0, 0); }
   CENA("dAyde") { padrao(); C.apar = REC_APARECER_NAO_PERGUNTADO; abrir(SP_ABA_SOCIAL, 0); foto("dAyde"); }
@@ -684,7 +691,7 @@ static void cenas(int argc, char **argv) {
   CENA("BVFzv") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); foto("BVFzv"); }
   CENA("F2Kkx") { padrao(); agCena(2); abrir(SP_ABA_AGENDA, 4); tecla(SDLK_RETURN); foto("F2Kkx"); material(1, 0); foto("x-F2Kkx-vidro"); material(0, 0); tecla(SDLK_UP); foto("x-F2Kkx-filtro"); tecla(SDLK_ESCAPE); }
   CENA("WTHCY") { padrao(); C.ag = 0; abrir(SP_ABA_AGENDA, 0); foto("WTHCY"); }
-  CENA("pUOy5") { padrao(); C.ag = 0; C.agCarrega = 1; abrir(SP_ABA_AGENDA, SP_FOCO_ABAS); foto("x-pUOy5-agenda"); padrao(); nCat = 0; C.svCarrega = 1; abrir(SP_ABA_SALVOS, SP_FOCO_ABAS); foto("pUOy5"); }
+  CENA("pUOy5") { padrao(); C.ag = 0; C.agCarrega = 1; abrir(SP_ABA_AGENDA, SP_FOCO_ABAS); foto("x-pUOy5-agenda"); padrao(); nCat = 0; C.svCarrega = 1; abrir(SP_ABA_SALVOS, SP_FOCO_ABAS); focoTitulo = 0; faixaExpandida = 1; foto("pUOy5"); }
   CENA("VGgyD") { padrao(); C.ag = 0; C.offline = 1; abrir(SP_ABA_AGENDA, 0); foto("VGgyD"); }
   // Movimento: troca de aba, agenda completa, entrada do painel e o reduzido.
   CENA("mov") {
