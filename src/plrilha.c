@@ -222,7 +222,10 @@ int plrilha_fim_atual(char *out, size_t n) {
   if (!out || !n) return 0;
   out[0] = 0;
   if (falta < 0.0) return 0;
-  t = horaFixa ? horaFixa : time(NULL);
+  t = time(NULL);
+#ifdef NV_SHOT_HOOKS
+  if (horaFixa) t = horaFixa;
+#endif
   relogio_fim_ilha(out, n, t, falta);
   return out[0] != 0;
 }
@@ -912,7 +915,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
       gfx_vidro_sem_aro = prevSemAro; }
-    if (temUlt && ult.folha && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
+    if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);

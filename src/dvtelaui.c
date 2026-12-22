@@ -69,11 +69,12 @@ static const char *nomeCodec(const char *c) {
   return c[0] == 'A' && c[1] == '_' ? c + 2 : c;
 }
 
-// Superficie modal do cartao P9b: Vidro denso ou Solido 100% opaco (NV_C_GLASS_SOLID).
+// Superficie do cartao P9b: $glass-modal nos dois materiais, opaco no Solido.
 static void vidro(GfxRect r, float raioPx, float a) {
   float raio = raioPx / (r.h > 1.0f ? r.h : 1.0f);
   gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS_MODAL, a,
-                      GFX_TOK_RGB(NV_C_GLASS_SOLID), 1.0f);
+                      GFX_TOK_RGB(NV_C_GLASS_MODAL), 1.0f);
+  if (layout_tv_ativo()) plrui_folha_leitura(r, raioPx, a);
   gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT),
            GFX_TOK_A(NV_C_STROKE_SOFT) * (ajustes_vidro() ? 0.90f : 0.65f) * a);
 }

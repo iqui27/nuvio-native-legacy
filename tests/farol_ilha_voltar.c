@@ -56,6 +56,7 @@ static int stubPlayerAberto, stubPlayerRetido, stubPlayerMini, stubResolver;
 int player_aberto(void)       { return stubPlayerAberto; }
 int player_retido(void)       { return stubPlayerRetido; }
 int player_mini_ativo(void)   { return stubPlayerMini; }
+void plrui_tempo(char *b, size_t n, double s) { if (b && n) snprintf(b, n, "%d", (int)s); }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
   (void)out; (void)temporada; (void)episodio; return 0;
 }

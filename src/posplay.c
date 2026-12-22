@@ -796,7 +796,7 @@ static void materialCartaoP5b(GfxRect r, float a) {
   } else {
     gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raioPx, a);
-    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_PANEL), a);
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), a);
   }
   gfx_anel(r, raio, (float)NV_BORDER_FLOW00_HAIRLINE,
            GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);

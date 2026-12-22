@@ -33,12 +33,18 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
   if (ajustes_vidro()) {
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
-    else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
+    if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      // $glass-modal e neutro: sem esta camada o desfoque sai azulado.
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    } else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    if (layout_tv_ativo() && modal == 2) {
+      gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
+      gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    } else if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
     else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }

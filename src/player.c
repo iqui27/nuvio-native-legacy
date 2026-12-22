@@ -11756,7 +11756,7 @@ void player_desenhar(Uint32 agora) {
       memset(&pd, 0, sizeof pd);
       pd.semFim = 1;
       pd.centro = 1;   // cartao no meio da tela, sem relogio no corpo (P6c-D 680 px)
-      pd.modal = 1;    // #181A1F Solido / $glass-modal Vidro
+      pd.modal = 2;    // $glass-modal nos dois materiais (opaco no Solido)
       pd.ancoraTopo = 1;
       pd.w = 680.0f; pd.h = alturaCarregando();
       pd.topoPersonalizado = (NV_VTELA_H - pd.h) * 0.5f - 32.0f * abrindoT;   // F11-19: 32 px acima do centro
@@ -12894,6 +12894,8 @@ static void opcoesDesenhar(Uint32 agora) {
   float ac = mDraw.alfaConteudo * a * voltarAlfa;
   float headAlpha = mDraw.formaA * a;
   plrui_folha_leitura(R, mDraw.curRaio, ac);   // acompanha a abertura da folha
+  if (solido && layout_tv_ativo())             // a folha solida e $solid-sheet-bg, como as outras
+    gfx_cor(R, fminf(0.5f, mDraw.curRaio / fmaxf(1.0f, R.h)), GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), headAlpha);
 
   { char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);

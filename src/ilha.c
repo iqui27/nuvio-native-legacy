@@ -2120,7 +2120,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
     modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
     if (c->texto[0]) {
       float th = txt_bloco_corta(TXT_PAPEL_BODY_L, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                 x, y, cw, 29.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), 4);
+                                 x, y, cw, 29.0f, ad * GFX_TOK_A(perigo ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66), 4);
       y += th;
     }
     y += perigo ? 40.0f : 36.0f;
@@ -2144,6 +2144,8 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
         GfxRect r = { bx, by, outW[i], btnH };
         int est = modalEstiloBotao(i);
         modal21_botao(r, rot, ic, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
+        if (!perigo && i != modalFoco)
+          gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
         if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
           ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
@@ -3557,7 +3559,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       gfx_cor(R, raio, GFX_TOK_RGB(tom), GFX_TOK_A(tom) * camadaA);
     } else if (diario && !ajustes_vidro())
       gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), camadaA);
-    else if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
+    else if (layout_tv_ativo() && !ajustes_vidro()) {
+      ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
+      if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f)   // F11-29
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+    }
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
       else gfx_cor(R,raio,GFX_TOK_RGB(NV_C_HOME21_C_0B0C0F),.96f*camadaA);
@@ -3574,6 +3580,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       // F11-29: o cartao do player minimizado e $glass-modal sobre a Home.
       else if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f && layout_tv_ativo())
         gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * tr * camadaA);
+      // Pergunta W1WJJ (F11-30): a mesma camada neutra das perguntas do player.
+      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f && layout_tv_ativo())
+        plrui_folha_leitura(R, raio * R.h, tr * camadaA);
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
       gfx_vidro_camada = camAnt;
       // Minimum dark readability backing matching t21_ilha_folha (non-TV only).
