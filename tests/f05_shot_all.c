@@ -583,6 +583,18 @@ static int quer(const char *code) {
   return !s || !*s || !strcmp(s, code);
 }
 
+/* A fileira inteira que player.c (avBotoes) monta: a captura prova a tela do
+ * player, nao so as quatro acoes da prancha. */
+static int botoes_reais(int *ids, int atraso) {
+  static const int resto[] = {AV_B_GUIA, AV_B_PROX, AV_B_ANT, AV_B_FAV, AV_B_AUDIO, AV_B_LEGENDA,
+                              AV_B_INFO, AV_B_RECARREGAR, AV_B_FONTE, AV_B_ULTIMO, AV_B_ASPECTO};
+  int n = 0;
+  ids[n++] = AV_B_PAUSA;
+  if (atraso) { ids[n++] = AV_B_VOLTAR30; ids[n++] = AV_B_AOVIVO; }
+  for (size_t i = 0; i < sizeof resto / sizeof *resto; i++) ids[n++] = resto[i];
+  return n;
+}
+
 /* --- Fixtures Guia & Canais ----------------------------------------------- */
 typedef struct { const char *id, *nome; int cat, fav, num; const char *p[3]; } FxCh;
 static const FxCh FX_CH[] = {
@@ -1239,7 +1251,7 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 2. LIVE PLAYER / TIMESHIFT / MINHA NOITE / LEMBRETE (D-05, D-06, D-07, E-04)
    * ========================================================================= */
-  if (quer("D-05") || quer("D-06")) {
+  if (quer("D-05") || quer("D-05-atraso") || quer("D-06") || quer("D-06-mais")) {
     time_t h = shot_agora - shot_agora % 3600;
     AoVivoOsd osd;
     memset(&osd, 0, sizeof osd);
@@ -1265,11 +1277,7 @@ int main(int argc, char **argv) {
       osd.atrasoS = 134;
       osd.janelaS = 1800;
       osd.tsUsbEstado = 1;
-      osd.nBotoes = 4;
-      osd.botoes[0] = AV_B_PAUSA;
-      osd.botoes[1] = AV_B_VOLTAR30;
-      osd.botoes[2] = AV_B_AOVIVO;
-      osd.botoes[3] = AV_B_GUIA;
+      osd.nBotoes = botoes_reais(osd.botoes, 1);
       osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
@@ -1281,25 +1289,37 @@ int main(int argc, char **argv) {
         SDL_GL_SwapWindow(w); SDL_Delay(6);
       }
     }
-    if (quer("D-06")) {
-      /* D-06 (K5fgf): sem USB, exibe Pausar, Guia, Canal +, Canal - (P2-03). */
-      osd.pausado = 0;
-      osd.atrasoS = 0;
-      osd.janelaS = 0;
-      osd.tsUsbEstado = 2; /* Sem USB: icone aj_usb + aviso padronizado */
-      osd.nBotoes = 4;
-      osd.botoes[0] = AV_B_PAUSA;
-      osd.botoes[1] = AV_B_GUIA;
-      osd.botoes[2] = AV_B_PROX;
-      osd.botoes[3] = AV_B_ANT;
-      osd.foco = 0;
+    if (getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-05-atraso")) {
+      /* s7FBCc: tocando atrasado, com Pausar no lugar de Retomar. */
+      osd.pausado = 0; osd.atrasoS = 134; osd.janelaS = 1800; osd.tsUsbEstado = 1;
+      osd.nBotoes = botoes_reais(osd.botoes, 1); osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
         glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
         pintar_fundo_cheio(art_live_bg);
         aovivo_osd_desenhar(&osd, 1.0f);
         plrilha_desenhar(SDL_GetTicks());
-        if (f == 29) salvar(dir, "D-06");
+        if (f == 29) salvar(dir, "D-05-atraso");
+        SDL_GL_SwapWindow(w); SDL_Delay(6);
+      }
+    }
+    if (quer("D-06") || quer("D-06-mais")) {
+      /* D-06-mais: o foco na 4a acao revela as outras da fileira. */
+      int mais = getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-06-mais");
+      /* D-06 (K5fgf): sem USB, exibe Pausar, Guia, Canal +, Canal - (P2-03). */
+      osd.pausado = 0;
+      osd.atrasoS = 0;
+      osd.janelaS = 0;
+      osd.tsUsbEstado = 2; /* Sem USB: icone aj_usb + aviso padronizado */
+      osd.nBotoes = botoes_reais(osd.botoes, 0);
+      osd.foco = mais ? 3 : 0;
+      for (int f = 0; f < 30; f++) {
+        SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
+        glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
+        pintar_fundo_cheio(art_live_bg);
+        aovivo_osd_desenhar(&osd, 1.0f);
+        plrilha_desenhar(SDL_GetTicks());
+        if (f == 29) salvar(dir, mais ? "D-06-mais" : "D-06");
         SDL_GL_SwapWindow(w); SDL_Delay(6);
       }
     }

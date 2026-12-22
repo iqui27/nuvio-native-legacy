@@ -205,6 +205,12 @@ static unsigned char osdFocoPronto[AV_B_N], erroFocoPronto[3];
 static Uint32 osdUlt, erroUlt;
 static unsigned osdQuadro, erroQuadro;
 static int osdFocoAlvo = -1, erroFocoAlvo = -1;
+// D-05 / D-06: a fileira em repouso tem quatro acoes. As demais (faixas,
+// informacoes, fonte...) continuam na mesma ordem e entram quando o foco chega a
+// quarta: nenhuma sai do player, so nao disputam o quadro da prancha.
+#define AV_BTN_PRIM 4
+static float osdExtra;
+static int   osdExtraAlvo, osdExtraPronto;
 static void osdPasso(float dt) {
   int i, red = ajustes_animacoes_reduzidas();
   for (i = 0; i < AV_B_N; i++) {
@@ -215,6 +221,8 @@ static void osdPasso(float dt) {
     if (!osdFocoPronto[i]) { osdFoco[i] = alvo; osdFocoPronto[i] = 1; }
     else osdFoco[i] = red ? alvo : anim_mola(osdFoco[i], alvo, dt, NV_MOLA_FOCO);
   }
+  if (!osdExtraPronto || red) { osdExtra = (float)osdExtraAlvo; osdExtraPronto = 1; }
+  else osdExtra = anim_mola(osdExtra, (float)osdExtraAlvo, dt, NV_MOLA_FOCO);
   if (osdFocoAlvo < 0) memset(osdFocoPronto, 0, sizeof osdFocoPronto);
 }
 static void erroPasso(float dt) {
@@ -240,7 +248,7 @@ static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
 static void osdTic(void) {
   int reapareceu;
   float dt = tic(&osdUlt, &osdQuadro, &reapareceu);
-  if (reapareceu) memset(osdFocoPronto, 0, sizeof osdFocoPronto);
+  if (reapareceu) { memset(osdFocoPronto, 0, sizeof osdFocoPronto); osdExtraPronto = 0; }
   osdPasso(dt);
 }
 static void erroTic(void) {
@@ -335,14 +343,15 @@ static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, floa
   return 0.0f;
 }
 
-static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float a) {
+static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) {
   float x = AV_OSD_X, rowW = maxX - AV_OSD_X, tvScroll = 0.0f;
   int i, clipped = 0;
   if (rowW < 120.0f) rowW = 120.0f;
 #ifdef NV_TOUCH_UI
-  int phone = telefoneui_ativo(), pont = phone && toqueAcao && a > .99f;
+  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f;
   GfxRect faixa = { AV_OSD_X, y, rowW, AV_BTN_D };
   if (phone) {
+    osdExtra = 1.0f;
     if (toqueFoco != o->foco) { toquerol_limpar(&toqueLista); toqueFoco = o->foco; }
     float total = 0, fx = 0, fw = 0;
     for (i = 0; i < o->nBotoes; i++) {
@@ -377,6 +386,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float a) {
   }
   for (i = 0; i < o->nBotoes; i++) {
     int b = o->botoes[i];
+    float a = i < AV_BTN_PRIM ? aFila : aFila * osdExtra;
     // FOCO EM MOLA: 0..1 interpola largura, disco/pilula, icone e rotulo.
     // A tinta do TEXTO troca no ponto medio (convencao: rasterizado nao
     // recolore por quadro); superficie e icone crossfadezam de verdade.
@@ -392,6 +402,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float a) {
     if (!clipped && x + w > maxX) break;
     if (clipped && (x + w <= AV_OSD_X || x >= maxX)) { x += w + 14.0f; continue; }
 #endif
+    if (a <= 0.004f) { x += w + 14.0f; continue; }
     // Foco do OSD ao vivo (D-05/D-06): papel claro com tinta escura e a sombra
     // curta do CTA, nos dois materiais.
     if (f > 0.005f) {
@@ -554,6 +565,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   // O alvo das molas e o foco DESTE quadro; o relogio e interno porque o
   // desenho nao recebe dt (o player chama por quadro, o shot fotografa).
   osdFocoAlvo = o->nBotoes > 0 && o->foco >= 0 ? o->botoes[o->foco] : -1;
+  osdExtraAlvo = o->foco >= AV_BTN_PRIM - 1;
   osdTic();
 
   // Passa o tempo restante do programa para a ilha do relogio unica (1542, 31, 330, 64).
