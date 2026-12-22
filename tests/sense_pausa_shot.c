@@ -284,9 +284,9 @@ static void velocidade(void) {
   int tirou = 0;
   {
     for (int i = 0; i < 1400; i++) {
-      semDesenho = i % 6 != 0; quadro(0.033f); semDesenho = 0;
+      semDesenho = i > 0; quadro(0.033f); semDesenho = 0;
       diagnostico_vazao_pausa_ler(&v);
-      if (!tirou && v.estado == DIAG_VP_MEDINDO && v.segundo >= 5 && v.segundo <= 7 && v.kbps > 0) { for (int q = 0; q < 8; q++) quadro(0.05f); foto("JeojL"); tirou = 1; }
+      if (!tirou && v.estado == DIAG_VP_MEDINDO && v.segundo >= 5 && v.segundo <= 7 && v.kbps > 0) { for (int q = 0; q < 10; q++) { semDesenho = q < 8; quadro(0.05f); } foto("JeojL"); tirou = 1; }
       if (v.estado != DIAG_VP_MEDINDO) break;
       SDL_Delay(20);
     } }
@@ -395,7 +395,7 @@ int main(int argc, char **argv) {
   if (!strcmp(cena, "pergunta")) historicoTocando();
   abrirSense();
   espera(1500);
-  foto(!strcmp(cena, "liso") ? "liso" : idioma ? "AkHZr" : "P1zym");
+  foto(!strcmp(cena, "liso") ? "liso" : !strcmp(cena, "canais") ? "canais-resumo" : idioma ? "AkHZr" : "P1zym");
   if (!strcmp(cena, "ponteiro")) {
     apontar(1040, 397);
     foto("Sn5jb");
