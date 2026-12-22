@@ -26,7 +26,7 @@ static DescWatchlistEstado gWl = DESC_WATCHLIST_OK;
 static int gWlHttp;
 static LstLista gListas[80];
 static LstPrevia gPrev[80];
-static int gNListas, gContListas = 64;
+static int gNListas;
 static CatItem gVtItens[24];
 
 int __wrap_trakt_ativo(void) { return gTrakt; }
@@ -197,7 +197,9 @@ static void ajustar(int vidro) {
 }
 static void entrar(int m) {
   ctx_abrir_sessao(); if (teclado_aberto()) teclado_fechar_imediato();
-  biblioteca_abrir_sessao(); biblioteca_iniciar(); roda(6);
+  biblioteca_abrir_sessao(); biblioteca_iniciar();
+  if (m == MODO_PARAVER) { tipo = TIPO_FILME; reconstruir(); focoInicialPendente = 1; }
+  roda(6);
   if (m != MODO_PARAVER) {
     while (foco.fileira != BIB_FIL_MODO || estadoFoco) tecla(SDLK_UP);
     teclas(SDLK_RIGHT, m); tecla(SDLK_RETURN); roda(30);
@@ -264,7 +266,7 @@ int main(int argc, char **argv) {
   ajustar(getenv("SOLIDO") ? 0 : 1); gReduz = getenv("REDUZIDO") != NULL; salvos_iniciar();
 
   listas(PR_B301, N(PR_B301), LST_NUVIO, 0, 0);
-  gNListas = 64; tipo = TIPO_FILMES;
+  gNListas = 64;
 
   SE("B1-01") { semear(PR_B101, N(PR_B101), MODO_PARAVER); entrar(MODO_PARAVER); foto("B1-01"); }
   SE("B1-03") { semear(PR_B103, N(PR_B103), MODO_ANDAMENTO); entrar(MODO_ANDAMENTO); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto("B1-03"); }
@@ -330,7 +332,7 @@ int main(int argc, char **argv) {
   SE("B4-10") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); roda(20); teclas(SDLK_DOWN, 4); tecla(SDLK_RETURN); foto("B4-10"); }
   SE("B4-06") { entrarListas(FONTE_TRAKT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_MENU); roda(20); tecla(SDLK_DOWN); tecla(SDLK_RETURN); roda(20); tecla(SDLK_RETURN); foto("B4-06"); }
   SE("B4-11") { entrarListas(FONTE_TRAKT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); roda(60); tecla(SDLK_UP); teclas(SDLK_RIGHT, 2); tecla(SDLK_RETURN); foto("B4-11"); }
-  SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("horror"); foto("B5-01"); teclado_fechar_imediato(); }
+  SE("B5-01") { entrarListas(FONTE_TRAKT); abrirBuscaListas(); digita("70s horr"); foto("B5-01"); teclado_fechar_imediato(); }
   SE("B5-02") { entrarListas(FONTE_TRAKT); tecla(SDLK_UP); teclas(SDLK_RIGHT, 3); tecla(SDLK_RETURN); foto("B5-02"); teclado_fechar_imediato(); }
   SE("B5-03") { entrarListas(FONTE_TRAKT); abrirTecladoDescricao(&gListas[0]); foto("B5-03"); teclado_fechar_imediato(); }
 
