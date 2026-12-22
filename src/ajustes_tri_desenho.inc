@@ -1164,7 +1164,7 @@ static void triRodape(void) {
   }
 }
 static void triDesenhar(void) {
-  int modal = ajModalAberto();
+  int modal = ajModalAberto() && !pgAcoesNoInsp();   // as acoes no inspetor nao escurecem a tela
   float fundoOp = ajModalFundoOpacidade(modal);
   float g0;
   ponteiro_camada();

@@ -23,7 +23,7 @@ static void ajCenaTrocaAtualizar(float dt);  // ajustes_ux_secoes.inc
 
 enum { TRI_CHIPS = 0, TRI_SECOES, TRI_LISTA, TRI_ATALHOS };   // ATALHOS: os da vitrine da raiz (TV)
 enum { TRI_C_BUSCA = 0, TRI_C_AV, TRI_C_PRESETS, TRI_C_DIF, TRI_C_TOUR, TRI_C_N };
-enum { TRI_U_NADA = 0, TRI_U_DIF, TRI_U_PRESETS, TRI_U_REVISAO, TRI_U_PARENTAL };
+enum { TRI_U_NADA = 0, TRI_U_DIF, TRI_U_PRESETS, TRI_U_REVISAO, TRI_U_PARENTAL, TRI_U_DIAG };
 // As linhas da rota "Controle parental" (ilha 2), na ordem da tela.
 enum { TRI_P_INFANTIL = 0, TRI_P_TRAVAR, TRI_P_PIN, TRI_P_REMOVER_PIN, TRI_P_PERFIL, TRI_P_TEMPO, TRI_P_IDADE,
        TRI_P_BUSCA, TRI_P_COMPRAS, TRI_P_FILMES, TRI_P_N };
@@ -49,6 +49,15 @@ static int pgAtalhosEvento(SDL_Keycode k);
 static int pgTemAtalhos(void);
 static int pgTeclaReter(const SDL_Event *e);
 static void pgEntregar(void);
+// As acoes no inspetor e a pagina do Diagnostico: ajustes_tri_painel.inc.
+static int pgVinc, pgVincFoco;
+static int pgDiagEvento(SDL_Keycode k);
+static void pgDiagAbrir(void);
+static void pgDebAbrir(int op);
+static void pgDebEvento(SDL_Keycode k);
+static int pgVincEvento(SDL_Keycode k);
+static int pgVincConectado(int op);
+static int pgAcoesNoInsp(void);
 static int triEditorLargo(int op); // idem: editores que tomam o palco (nao viram blade)
 enum { TRI_PG_SEC = 1, TRI_PG_SUB, TRI_PG_ED, TRI_PG_UTIL };
 #define TRI_SETTINGS_DEPTH_SEC (NV_MOTION_SETTINGS_DEPTH_MS / 1000.0f)
@@ -501,6 +510,7 @@ static int triUtilEvento(SDL_Keycode k) {
     case TRI_U_PRESETS: return triPresetsEvento(k);
     case TRI_U_REVISAO: return triRevisaoEvento(k);
     case TRI_U_PARENTAL: return triParentalEvento(k);
+    case TRI_U_DIAG: return pgDiagEvento(k);
     default: return 0;
   }
 }
@@ -515,6 +525,7 @@ static int triSetaSemantica(SDL_Keycode k) {
 // Chamado por uxEvento quando nao ha editor aberto. 1 = tratou; 0 = eventoTela
 // segue (acoes, teclados, "Mais opcoes", editor de escolha/numero).
 static int triEvento(SDL_Keycode k) {
+  if (pgVinc >= 0 && triBladeLayout()) return pgVincEvento(k);
   if (triUtil) return triUtilEvento(k);
   if (uxVeioBusca && uxVoltar(k)) { uxPediuBusca = 2; uxVeioBusca = 0; return 1; }
   if (uxVoltar(k) && uxRetornarOp >= 0) { int op = uxRetornarOp; uxRetornarOp = -1; focarOpcao(op); return 1; }

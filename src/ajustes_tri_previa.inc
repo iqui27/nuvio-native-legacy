@@ -129,22 +129,34 @@ static void pvImg(const char *arq, GfxRect r, float raio, float a) {
 }
 // Um recorte da arte: `full` e onde a arte inteira cairia, `r` a janela com
 // cantos de raioPx (o canto sai em faixas de 1 px: so existe na pintura).
+static float pvJanelaA = 1;
 static void pvImgJanela(const char *arq, GfxRect full, GfxRect r, float raio) {
   char p[1100];
   int i, n = (int)(raio + 0.5f);
   GfxRecorteAnt ra = gfx_recorte_dentro(r.x, r.y + raio, r.w, r.h - 2 * raio);
   pvPath(arq, p, sizeof p);
-  ajImg(p, full, 0, 1);
+  ajImg(p, full, 0, pvJanelaA);
   gfx_recorte_voltar(ra);
   for (i = 0; i < n; i++) {
     float d = raio - (i + 0.5f), in = raio - sqrtf(fmaxf(0, raio * raio - d * d));
     ra = gfx_recorte_dentro(r.x + in, r.y + i, r.w - 2 * in, 1);
-    ajImg(p, full, 0, 1);
+    ajImg(p, full, 0, pvJanelaA);
     gfx_recorte_voltar(ra);
     ra = gfx_recorte_dentro(r.x + in, r.y + r.h - 1 - i, r.w - 2 * in, 1);
-    ajImg(p, full, 0, 1);
+    ajImg(p, full, 0, pvJanelaA);
     gfx_recorte_voltar(ra);
   }
+}
+// A arte desfocada: a mesma janela somada em 16 posicoes de uma espiral. So
+// roda quando a previa e assada; na tela ela e uma textura pronta.
+static void pvImgFosca(const char *arq, GfxRect full, GfxRect r, float raio, float alcance) {
+  int i;
+  for (i = 0; i < 16; i++) {
+    float g = 2.39996f * i, d = alcance * sqrtf((i + 0.5f) / 16.0f);
+    pvJanelaA = 1.0f / (i + 1);
+    pvImgJanela(arq, (GfxRect){ full.x + cosf(g) * d, full.y + sinf(g) * d, full.w, full.h }, r, raio);
+  }
+  pvJanelaA = 1;
 }
 #define PV_HEX(r, g, b, a) (((unsigned)(r) << 24) | ((unsigned)(g) << 16) | ((unsigned)(b) << 8) | (unsigned)((a) * 255.0f + 0.5f))
 static void pvVert(GfxRect r, unsigned c0, unsigned c1) {
@@ -558,7 +570,7 @@ static void pvPagina(const PgPagina *p) {
       char n[4];
       TxtLinha t;
       snprintf(n, sizeof n, "%d", i + 1);
-      if (i < 3) pvCor(((GfxRect){ 45 + 88.0f * i, 245 + pvOy, 40, 40 }), 20, PC_MENTA, 1);
+      if (i < 3) pvCor(((GfxRect){ 45 + 88.0f * i, 283 + pvOy, 40, 40 }), 20, PC_MENTA, 1);
       else pvCor3((GfxRect){ 45 + 88.0f * i, 283 + pvOy, 40, 40 }, 20, 52, 60, 76, 1);
       t = i < 3 ? txt_linha(TXT_VOD_18B, n, PC_ESCURO, 255) : txt_linha(TXT_VOD_18B, n, PC_TX, 255);
       txt_desenhar(t, 65 + 88.0f * i - t.w * 0.5f, 303 + pvOy - t.h * 0.5f);
@@ -577,11 +589,8 @@ static void pvPagina(const PgPagina *p) {
       gfx_degrade((GfxRect){ r.x, r.y + 40, r.w, r.h - 40 }, 0, 0, 2, (const float[2]){ 0, 1 },
                   (const unsigned[2]){ PV_HEX(9, 13, 25, 0), PV_HEX(9, 13, 25, 0.72f) });
     } else {
-      // A miniatura escondida: manchas da arte, sem a cena (nada de desfoque aqui dentro).
-      pvCor3(r, 12, 58, 74, 88, 1);
-      gfx_degrade_radial(r, r.x + r.w * 0.78f, r.y + 60, 60, 60, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(26, 92, 142, 0.9f), PV_HEX(26, 92, 142, 0) });
-      gfx_degrade_radial(r, r.x + r.w * 0.62f, r.y + 18, 46, 40, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(110, 62, 58, 0.7f), PV_HEX(110, 62, 58, 0) });
-      gfx_degrade_radial(r, r.x + r.w * 0.2f, r.y + 60, 80, 90, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(18, 26, 40, 0.9f), PV_HEX(18, 26, 40, 0) });
+      float fh = 190, fw = fh * 16 / 9;   // a miniatura escondida: a mesma arte, desfocada
+      pvImgFosca(p->arte, (GfxRect){ r.x - 28.0f * i - (v == 0 ? 10 : 0), r.y - 32, fw, fh }, r, 12, 18);
       gfx_degrade(r, 12, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(9, 13, 25, 0.12f), PV_HEX(9, 13, 25, 0.86f) });
       if (v != 1) pvIcone("eye-off", r.x + r.w * 0.5f - 15, r.y + 33, 30, PC_TX, 1);
     }

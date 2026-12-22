@@ -3183,7 +3183,7 @@ static int valor[] = {
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
 // o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
 // tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
-static struct { int ativo, depois; time_t quando; } ajSenseMarca[AJ_N];
+static struct { int ativo, antes, depois; time_t quando; } ajSenseMarca[AJ_N];
 static int ajSenseMarcaValor(int op) {
   return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
 }
@@ -10183,7 +10183,8 @@ static int uxDepOculta(int op) {
   if (op == AJ_POSTER_CHAVE && valor[AJ_POSTER_PROV] != PP_RPDB) return 1;
   if (op == AJ_POSTER_MODELO && valor[AJ_POSTER_PROV] != PP_MODELO) return 1;
   if (!lig(AJ_VIDRO) &&
-      (op == AJ_VIDRO_CONTORNO || op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE))
+      ((op == AJ_VIDRO_CONTORNO && !triBladeLayout()) ||   // na TV a linha fica, indisponivel (lRxKt)
+       op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE))
     return 1;
   if (!ajustes_tmdb_ligado() &&
       (op == AJ_TMDB_IDIOMA || (op >= AJ_TMDB_ARTE && op <= AJ_TMDB_EPS) ||
@@ -13092,6 +13093,7 @@ static void triSrvTestarConexao(int op) {
 static void triAbrirAcaoCurta(int op) {
   int di = debIdx(op);
   if (di >= 0) {
+    if (triBladeLayout()) { pgDebAbrir(op); return; }   // TV: chave, teste e QR no inspetor
     if (debrid_origem(DEB_SERV[di]) == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
     else { triSheetModo = 1; triSheetOp = op; triSheetFoco = 0; }
     return;
@@ -13348,7 +13350,7 @@ static void eventoTela(const SDL_Event *e) {
   if (hcAberta) { hcEvento(k); return; }
   if (capFolha) { capFolhaEvento(k); return; }
   if (frAberta) { frEvento(k); return; }
-  if (debFolhaOp) { debFolhaEvento(k); return; }
+  if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
@@ -13442,7 +13444,7 @@ static void eventoTela(const SDL_Event *e) {
       frAbrir(focoOp == AJ_FONTE_PLUGINS_PERM); return;
     }
     if (focoOp == AJ_FONTE_REGEX_PADRAO) { frRegexAbrir(); return; }
-    if (focoOp == AJ_DIAGNOSTICO) { pediuDiagnostico = 1; return; }
+    if (focoOp == AJ_DIAGNOSTICO) { if (triBladeLayout()) pgDiagAbrir(); else pediuDiagnostico = 1; return; }
     if (focoOp == AJ_LEG1_RESTAURAR || focoOp == AJ_LEG2_RESTAURAR) {
       int ok;
       if (focoOp == AJ_LEG1_RESTAURAR) {
@@ -13682,10 +13684,11 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
     if (focoOp >= AJ_DVR_SMB_HOST && focoOp <= AJ_DVR_SMB_TESTAR) { dvrSmbAtivar(focoOp); return; }
     if (debIdx(focoOp) >= 0) {
-      debFolhaAbrir(focoOp);
+      if (triBladeLayout()) pgDebAbrir(focoOp); else debFolhaAbrir(focoOp);
       return;
     }
     if (debTesteServico(focoOp) >= 0) { adTesteIniciar(debTesteServico(focoOp)); return; }
+    if (triBladeLayout() && (focoOp == AJ_TRAKT || focoOp == AJ_SIMKL) && pgVincConectado(focoOp)) { pgVinc = focoOp; pgVincFoco = 0; return; }
     if (focoOp == AJ_TRAKT) {
       if (traktauth_estado() == TRA_LIGADO || (traktauth_estado() == TRA_PARADO && trakt_ativo())) { traktauth_desconectar(); desc_repetir(); }
       else traktauth_comecar();
@@ -15142,7 +15145,7 @@ static void ajDesenharTudo(Uint32 agora) {
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
   if (capFolha) desenhaFolhaCapitulos();
-  if (debFolhaOp) desenhaFolhaDebrid();
+  if (debFolhaOp && !triBladeLayout()) desenhaFolhaDebrid();
   if (hcAberta) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
@@ -15167,7 +15170,7 @@ static void ajDesenharTudo(Uint32 agora) {
   // A modal de digitacao e a ultima: ela e sempre a pergunta mais recente da
   // tela, e tem de ficar por cima ate do cartao de vinculo.
   if (apoioAberto) apoioDesenhar();
-  if (byokEditorAberto) byokEditorDesenhar();
+  if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
   if (teclado_aberto()) teclado_desenhar(agora);
 }
 
@@ -15176,7 +15179,7 @@ int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (teclado_aberto() || (ajModalAberto() && !filAberta)) return 0;
+  if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;
   if (srvVinculoAtivo()) return 0;
@@ -15870,6 +15873,7 @@ static int ajSenseTransacao(const AjSensePacote *p, int desfazer) {
   for (i = 0; i < p->n; i++) {
     int ajIdx = ajSenseOpParaAj(p->itens[i].op, NULL);
     ajSenseMarca[ajIdx].ativo = !desfazer;
+    ajSenseMarca[ajIdx].antes = p->itens[i].antes;
     ajSenseMarca[ajIdx].depois = p->itens[i].depois;
     ajSenseMarca[ajIdx].quando = time(NULL);
   }

@@ -2010,6 +2010,14 @@ static void juntarFios(int esperarTodos) {
   }
 }
 
+// O objetivo escolhido em Ajustes (pagina Diagnostico e otimizacao): a tela
+// abre com ele em foco. Vale na sessao. novo < 0 = so ler.
+static int objetivoPedido;
+int diagnostico_objetivo(int novo) {
+  if (novo >= 0) objetivoPedido = novo ? 1 : 0;
+  return objetivoPedido;
+}
+
 void diagnostico_iniciar(void) {
   // VOLTAR A TELA NO MEIO DE UM TESTE nao pode zerar o estado: o fio ainda
   // escreve em `d`. A barra lateral deixa sair durante o teste.
@@ -2033,7 +2041,7 @@ void diagnostico_iniciar(void) {
   memset(&d, 0, sizeof d);
   if (vz.fio) { SDL_WaitThread(vz.fio, NULL); vz.fio = NULL; }
   memset(&vz, 0, sizeof vz);
-  focoModo = 0;
+  focoModo = objetivoPedido;
   focoLinha = 0;
   sairTela = 0;
   d.intro = !apresentacaoVista();

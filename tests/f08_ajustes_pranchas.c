@@ -18,7 +18,19 @@
 #include "../src/openseek.h"
 #include "../src/jellyfin.h"
 #include "../src/plex.h"
-static int fzKit, fzOs, fzJf;
+#include "../src/addons.h"
+#include "../src/traktauth.h"
+#include "../src/descoberta.h"
+#include "../src/farolacao_addon.h"
+static int fzKit, fzOs, fzJf, fzTrakt, fzQuar;
+static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar = 0; return 1; }
+#define traktauth_estado() (fzTrakt ? TRA_LIGADO : traktauth_estado())
+#define desc_ultimo_ok() (fzTrakt ? 1u : desc_ultimo_ok())
+#define addons_n() (fzQuar ? 3 : addons_n())
+#define addons_nome(i) (fzQuar ? ((const char *[]){ "Cinemeta", "Torrentio", "OpenSubtitles" })[(i) % 3] : addons_nome(i))
+#define addons_isolado_s(i) (fzQuar && (i) == 1 ? 1800 : fzQuar ? 0 : addons_isolado_s(i))
+#define addons_chave_estatistica(i, k) (fzQuar ? (snprintf(k, 32, "t%d", (i)), 1) : addons_chave_estatistica(i, k))
+#define farolacao_addon_desfazer fzDesisolar
 #define homekit_tem() (fzKit ? 1 : homekit_tem())
 #define openseek_papel() (fzOs ? OS_PAPEL_CONVIDADO : openseek_papel())
 #define openseek_pareado() (fzOs ? 1 : openseek_pareado())
@@ -37,7 +49,7 @@ static Uint32 relogio = 1000;
 static const char *saida = ".";
 static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
-static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; ajustes_evento(&e); }
+static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e); }
 // `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
 // captura andar no rasterizador de software, so um em cada oito e os finais.
 static int inteiro;
@@ -215,6 +227,30 @@ static void ordem(char *l) {
     a = strtok(NULL, "");
     for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && visivel(i) && (!strcmp(pgRotulo(TELA[i].op), a) || !strcmp(rotuloOpcao(TELA[i].op), a))) break;
     if (i == AJ_N_TELA || !irItem(i)) { printf("ERRO ir %s (%d)\n", a, i); erros++; }
+  }
+  else if (!strcmp(cmd, "trakt")) fzTrakt = atoi(strtok(NULL, " "));
+  else if (!strcmp(cmd, "quarentena")) fzQuar = atoi(strtok(NULL, " "));
+  else if (!strcmp(cmd, "debrid")) {   // debrid chave|ok|falha|roda|limpa, no Real-Debrid
+    DebTesteSlot *sl = &debTesteSlot[DEBRID_RD]; a = strtok(NULL, " ");
+    if (!strcmp(a, "chave")) debDefinir(AJ_DEBRID_RD, "TESTE0000000000000000000000000000000000000000009F3Q");
+    else if (!strcmp(a, "limpa")) debDefinir(AJ_DEBRID_RD, "");
+    else {
+      sl->servico = DEBRID_RD; debrid_contexto_capturar(&sl->ctx); sl->sessao = sl->ctx.sessao;
+      sl->escopo = valor[AJ_PROVEDORES_ESCOPO]; sl->chaveMarca = debChaveMarca(sl->ctx.chave[DEBRID_RD]);
+      sl->ok = !strcmp(a, "ok"); snprintf(sl->data, sizeof sl->data, "%s", sl->ok ? "12/03/2027" : ""); snprintf(sl->msg, sizeof sl->msg, "%s", sl->ok ? "" : "sem resposta do servidor");
+      atomic_store(&sl->est, !strcmp(a, "roda") ? 1 : 2);
+    }
+    pgSujo = 1;
+  }
+  else if (!strcmp(cmd, "sense")) {   // sense chave valor marca: 1 posto pelo Sense, 2 mudado depois
+    int op = opChave(strtok(NULL, " ")), v = atoi(strtok(NULL, " ")), m = atoi(strtok(NULL, " "));
+    ajSenseMarca[op].ativo = m > 0; ajSenseMarca[op].antes = valor[op]; valor[op] = v; ajSenseMarca[op].depois = m == 1 ? v : v + 1; ajSenseMarca[op].quando = time(NULL);
+    telaMontada = 0; montarTela(); pgSujo = 1;
+  }
+  else if (!strcmp(cmd, "byok")) {
+    sensebyok_definir_provedor(SENSE_BYOK_GEMINI); valor[AJ_SENSE_BYOK_PROVEDOR] = SENSE_BYOK_GEMINI;
+    if (atoi(strtok(NULL, " "))) sensebyok_definir_chave(SENSE_BYOK_GEMINI, "AIzaTESTE0000000000000000000000000003fQ");
+    telaMontada = 0; montarTela();
   }
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
