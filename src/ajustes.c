@@ -13804,6 +13804,15 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   guiaAtualizar(dt);
   tourAtualizar(dt);
   ffAtualizar(dt);
+  // P-19 (sGVST): na TV o PIN criado e dito pela pilula do relogio, sem o ponto final.
+  if (uxAviso[0] && layout_tv_ativo() && !telefoneui_ativo() && !strcmp(uxAviso, "PIN do perfil criado.")) {
+    char dito[160];
+    snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
+    size_t n = strlen(dito);
+    if (n && dito[n - 1] == '.') dito[n - 1] = 0;
+    ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", dito, 4500u, 0);
+    uxAviso[0] = 0;
+  }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
