@@ -109,6 +109,7 @@ int juntosui_shot_camada_atual(void);
 void juntosui_shot_arte(const char *caminho);
 void juntosui_shot_contagem(int n);
 void juntosui_shot_reset(void);
+uint64_t juntosui_shot_relogio(void);   /* relogio interno da sala, em ms */
 void juntosui_shot_hora(const char *hhmm);
 void juntosui_shot_perfil(const char *inicial);
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha);

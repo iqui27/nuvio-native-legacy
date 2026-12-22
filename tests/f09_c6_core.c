@@ -367,9 +367,9 @@ static void testarDicasControleD01D04(void) {
   dicascontrole_abrir();
   dicascontrole_atualizar(0.016f, 9000u);
   assert(dicascontrole_aberto() && dicascontrole_visivel());
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 1);
-  enviarTecla(SDLK_RETURN, 0, dicascontrole_evento);
+  enviarTecla(SDLK_ESCAPE, 0, dicascontrole_evento);
   dicascontrole_atualizar(0.016f, 9016u);
   assert(!dicascontrole_aberto() && !dicascontrole_visivel());
   valor[AJ_ANIM] = 0;
@@ -475,7 +475,7 @@ static void testarT7bDicasCrossfade(void) {
   for (int i = 0; i < 20; i++) dicascontrole_atualizar(1.0f / 60.0f, 11000u + (Uint32)(i * 16));
   assert(dicascontrole_troca_alfa() > 0.99f);
 
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 1 && fabsf(dicascontrole_troca_alfa() - 0.55f) < 0.01f);
   dicascontrole_atualizar(0.080f, 12000u);
   float mid = dicascontrole_troca_alfa();
@@ -484,7 +484,7 @@ static void testarT7bDicasCrossfade(void) {
   assert(dicascontrole_troca_alfa() > 0.99f);
 
   valor[AJ_ANIM] = 1;
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 2 && dicascontrole_troca_alfa() > 0.99f);
   valor[AJ_ANIM] = 0;
   dicascontrole_atualizar(0.016f, 12116u);

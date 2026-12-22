@@ -607,12 +607,15 @@ static void capturarPlayerPorTema(int vid) {
     renderFrames(24, 0, 1, 0);
   }
   motor.sala.rel.estado = JSE_ESPERANDO;
-  motor.n05PrazoLocalMs = nv_ticks64() + 17000u;
+  motor.n05PrazoLocalMs = juntosui_shot_relogio() + 17000u;
   snprintf(motor.n05Quem, sizeof motor.n05Quem, "nuvio:1");
   snprintf(motor.n05Nome, sizeof motor.n05Nome, "Rafa");
   juntosui_shot_ilha_aviso((int)F10_AVISO_N05_ESPERA, "Rafa", "Esperando Rafa · 12 s", 12);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
+  /* O relógio da sala é o real: acerta o prazo no fim para a captura mostrar os 12 s da prancha. */
+  motor.n05PrazoLocalMs = juntosui_shot_relogio() + 12000u;
+  renderFrames(2, 0, 1, 0);
   capturaPlayer(12, vid);
   pausao_fechar();
 
@@ -630,12 +633,14 @@ static void capturarPlayerPorTema(int vid) {
 
   // P-14 (vidro & solido): Ilha N02 anfitriao saiu + contagem de posse
   setupBaseRoom(0);
-  motor.n02PrazoLocalMs = nv_ticks64() + 24000u;
+  motor.n02PrazoLocalMs = juntosui_shot_relogio() + 24000u;
   snprintf(motor.n02AntigoAnf, sizeof motor.n02AntigoAnf, "Rafa");
   snprintf(motor.n02ProximoAnf, sizeof motor.n02ProximoAnf, "nuvio:eu");
   juntosui_shot_ilha_aviso((int)F10_AVISO_N02_CONTROLE, "Rafa", "Rafa saiu · controle em 24 s", 24);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
+  motor.n02PrazoLocalMs = juntosui_shot_relogio() + 24000u;
+  renderFrames(2, 0, 1, 0);
   capturaPlayer(14, vid);
 
   // P-15 (vidro & solido): Ilha N02 posse confirmada ("Voce controla a sala") com avatar do usuario
@@ -698,6 +703,7 @@ static void capturarPlayerPorTema(int vid) {
   // P-21 (vidro & solido): Perfil infantil -> Regua compacta 672x80 (so 5 reacoes, coracao #F34468) + chat filtrado
   setupBaseRoom(0);
   jsm_definir_infantil(&motor, 1);
+  motor.sala.m[1].cel = 0; /* a prancha não mostra "pelo celular" no perfil infantil */
   {
     JsEvento evR = {0}, evC = {0};
     evR.tipo = JSV_REACAO;

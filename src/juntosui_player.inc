@@ -236,6 +236,16 @@ static const char *f10p_av_membro(const JsMotor *m, const char *id) {
   return (p && p->av[0]) ? p->av : "";
 }
 
+/* O aviso do N02 guarda so o nome de quem saiu; o rosto vem do membro com esse nome. */
+static const char *f10p_av_nome(const JsMotor *m, const char *nome) {
+  int i;
+  if (!m || !m->temSala || !nome || !nome[0]) return "";
+  for (i = 0; i < m->sala.n; i++) {
+    if (!strcmp(m->sala.m[i].nome, nome)) return m->sala.m[i].av;
+  }
+  return "";
+}
+
 static int f10p_prox_espera(const JsMotor *m) {
   int cur = (m && m->temSala && m->sala.espera > 0) ? m->sala.espera : 20;
   return cur == 20 ? 60 : (cur == 60 ? 10 : 20);
@@ -703,6 +713,7 @@ static void f10p_ilha_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
       alvoTipo = F10_AVISO_N02_CONTROLE;
       ic = "aj_crown";
       rNome = ctx->island.n02_prev_host;
+      rUrl = f10p_av_nome(m, rNome);
       snprintf(txt, sizeof txt, i18n("%s saiu · o controle passa para você em %d s"),
                ctx->island.n02_prev_host[0] ? ctx->island.n02_prev_host : "?",
                (int)n02Seg);
@@ -783,7 +794,8 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
     float contentLeft = r.x + 22.0f;
     float textoX = contentLeft + 24.0f + 14.0f;
     float sepX = r.x + r.w - 22.0f - 129.0f - 15.0f;
-    float maxTxtW = sepX - 15.0f - textoX;
+    /* No N05 a pilula tem largura fixa (453): a folga ate o fio cobre os digitos mais largos. */
+    float maxTxtW = sepX - (ctx->ilhaAvisoAtual == F10_AVISO_N05_ESPERA ? 6.0f : 15.0f) - textoX;
     GfxRect marca = { contentLeft, r.y + 20.0f, 24.0f, 24.0f };
     GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 8.0f, r.y, r.w - 16.0f, r.h);
 
@@ -1714,9 +1726,9 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
       }
     }
 
-    /* Barra inline de 5 reacoes + divisor + Frases (esmaecida em P-11 / P-19) */
+    /* Barra inline de 5 reacoes + divisor + Frases (esmaecida em P-11; em P-19 fica sem foco, com a tinta normal da prancha) */
     {
-      float barA = (modoQueda || recon) ? (bodyA * 0.36f) : bodyA;
+      float barA = modoQueda ? (bodyA * 0.36f) : bodyA;
       float rx = bx + 8.0f;
       const float celW = 86.0f, step = 94.0f;
       const char *rotR = inf ? i18n("Reagir") : i18n("Frases");
@@ -1742,9 +1754,9 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
       y += reactStep;
     }
 
-    /* 4. Linha de controles em 2 colunas (esmaecida em P-11 / P-19) */
+    /* 4. Linha de controles em 2 colunas (esmaecida em P-11; em P-19 fica sem foco, com a tinta normal da prancha) */
     {
-      float ctrlA = (modoQueda || recon) ? (bodyA * 0.36f) : bodyA;
+      float ctrlA = modoQueda ? (bodyA * 0.36f) : bodyA;
       y += ctrlPreGap;
       if (souAnf || modoQueda) {
         int fCtrl = (!modoQueda && !recon && ctx->camada == F10_CAM_PAINEL && fr.focus && idxCtrl >= 0 && focoIdx == idxCtrl);

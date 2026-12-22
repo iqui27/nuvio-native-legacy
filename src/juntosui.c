@@ -1575,6 +1575,8 @@ void juntosui_shot_contagem(int n) {
   }
 }
 
+uint64_t juntosui_shot_relogio(void) { return f10RelogioMs; }
+
 void juntosui_shot_reset(void) {
   codPos = 0;
   origemCodigo = CODIGO_SALA;
