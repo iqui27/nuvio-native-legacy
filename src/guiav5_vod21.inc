@@ -110,6 +110,19 @@ static float v21_tx(int corpo,int peso,const char *s,unsigned cor,float x,float 
   txt_desenhar_alpha(l,x,y+(v21_caixa(corpo)-(float)l.h)*.5f,GFX_TOK_A(cor));
   return (float)l.w;
 }
+/* Deixa a linha pronta no cache sem desenhar: a legenda do cartao muda de peso
+ * e de tinta com o foco, e sem isto a superficie clara podia aparecer vazia no
+ * primeiro quadro, quando o texto do heroi ja gastou o orcamento. */
+static void v21_tx_aquece(int corpo,int peso,const char *s,unsigned cor,float maxw){
+  if(s&&*s&&maxw>=8)txt_linha_corta_bruta(txt_papel_vod(corpo,peso),s,GFX_TOK_BYTES(cor),255,maxw);
+}
+static float v21_foco_de(int id);
+/* 1: vizinho do cartao em foco (vai ganhar foco); 2: o proprio (vai perder).
+ * So com o foco assentado, para nao disputar quadro com a transicao. */
+static int v21_aquecer(int id){
+  if(nav>=0||vod_sidebar||v21_sem_alvo||v21_foco_de(focus)<.998f)return 0;
+  return id==focus?2:id==focus-1||id==focus+1;
+}
 static float v21_larg(int corpo,int peso,const char *s){
   if(!s||!*s)return 0;
   return (float)txt_linha_bruta(txt_papel_vod(corpo,peso),s,255,255,255,255).w;
@@ -781,6 +794,9 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
       v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,sub,NV_C_GLASS_FG_88,tx,r.y+r.h-56,tw);
     }else v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,ct,tx,r.y+r.h-60,tw);
   }
+  {int q=v21_aquecer(id);
+   if(q==1){v21_tx_aquece(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_TITLE_WEIGHT,t,NV_C_OSK_FOCUS_INK,tw-28);v21_tx_aquece(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,sub,NV_C_OSK_FOCUS_INK,tw-28);}
+   else if(q==2){v21_tx_aquece(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,tex?NV_C_GLASS_FG:NV_C_GLASS_FG_88,tw);v21_tx_aquece(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,sub,NV_C_GLASS_FG_88,tw);}}
   if(tem){
     float frac=(float)f05_sat(reg.posSeg/reg.durSeg);
     /* V-10: barra neutra 4 px a 18 das bordas e 14 do fundo, sem trilha. */
@@ -913,6 +929,9 @@ static void v21_cartao(int p,float x,float topo,float f,int ativa){
     float ty=topo+V21_MOLDURA_H+11.0f;
     v21_tx(19,500,t,V21_C_ROTULO,x,ty,w);
   }
+  {int q=v21_aquecer(id);
+   if(q==1)v21_tx_aquece(20,NV_TXT_TITLE_WEIGHT,t,V21_C_TINTA,V21_CARTAO_W+V21_FOCO_DW-16.0f);
+   else if(q==2)v21_tx_aquece(19,500,t,V21_C_ROTULO,V21_CARTAO_W);}
   if(v21_sem_alvo||vod_sidebar||v21_cw_menu.ativo)return;
   ponteiro_alvo(x,topo,w,V21_MOLDURA_H+46.0f,point_focus,point_activate,id,0);
   reg_focus(id,x,topo,w,V21_MOLDURA_H+46.0f);
