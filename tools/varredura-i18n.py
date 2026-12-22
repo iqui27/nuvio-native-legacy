@@ -638,6 +638,8 @@ IGNORAR = {
     "youtube.com", "youtube-nocookie.com",
     # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
     "debrid-link.com", "easydebrid.com", "offcloud.com",
+    # senseacao.c: id da pilula Fechar do sofa (G6MdXo), lido por senseui.c; o rotulo vai a parte.
+    "pill:fechar",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.
     "You are the recap feature of a TV media player. The viewer stepped away and asks what they missed. "
     "You receive the subtitle text of the title from its beginning up to the current playback position, "
