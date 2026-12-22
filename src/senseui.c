@@ -46,6 +46,7 @@ extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
 #include "sensesaude.h"
 extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
+extern __attribute__((weak)) void menu_avatar(float x, float y, float size, float alpha);
 extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
@@ -225,6 +226,7 @@ static int perguntaNovidade(const SenseBloco *bl);
 static void dialLarguras(float w[3]);
 static int cenaJanela(void);
 static int minutosDe(const SenseTitulo *st);
+static int tintaMix(int de, int para, float f);
 static void desenharPassosGuia(const SenseBloco *bl, float cx, float yc, float a);
 static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0]; }
 static int acaoEHero(const SenseBloco *b);
@@ -533,6 +535,36 @@ static float acaoPilulasY(const SenseBloco *bl) {
 static int tvTemStatusCorpo(const SenseBloco *bl) {
   return bl && bl->corpo[0] && strcmp(bl->corpo, i18n(FT_SENSE_TV_PROPOSTA)) != 0;
 }
+// O que aconteceu com o pacote, lido da mensagem curta do motor.
+enum { TV_ST_NADA = 0, TV_ST_APLICADO, TV_ST_CONFLITO, TV_ST_FALHA, TV_ST_DESFEITO, TV_ST_OUTRO };
+static int tvStatus(const SenseBloco *bl) {
+  if (!bl || bl->tipo != SENSE_B_TV) return TV_ST_NADA;
+  if (S.resp.undoDesfeito || !strcmp(bl->corpo, i18n(FT_SENSE_OV_DESFEITO))) return TV_ST_DESFEITO;
+  if (!tvTemStatusCorpo(bl)) return TV_ST_NADA;
+  if (strstr(bl->corpo, i18n(FT_SENSE_TV_CONFLITO))) return TV_ST_CONFLITO;
+  if (strstr(bl->corpo, i18n(FT_SENSE_FALHA_GRAVAR))) return TV_ST_FALHA;
+  if (!strcmp(bl->corpo, i18n(FT_SENSE_OV_CONCLUIDO))) return TV_ST_APLICADO;
+  return TV_ST_OUTRO;
+}
+// ULSpU/lNeHX/TX63f/z2rMRb: a frase inteira sob o cartao.
+static void tvStatusFrase(const SenseBloco *bl, char *dst, size_t cap) {
+  int st = tvStatus(bl), n = senseacao_tv_proposta_n();
+  const char *k = NULL;
+  if (st == TV_ST_CONFLITO && senseacao_tv_aplicado())
+    k = n == 1 ? "O ajuste mudou em outro lugar. Mantivemos sua escolha mais recente."
+               : "Os ajustes mudaram em outro lugar. Mantivemos suas escolhas mais recentes.";
+  else if (st == TV_ST_FALHA && senseacao_tv_aplicado())
+    k = n == 1 ? "Não foi possível desfazer. O ajuste continua ativo."
+      : n == 2 ? "Não foi possível desfazer. Os dois ajustes continuam ativos."
+               : "Não foi possível desfazer. Os %d ajustes continuam ativos.";
+  else if (st == TV_ST_APLICADO)
+    k = n == 1 ? "O ajuste foi aplicado" : n == 2 ? "Os dois ajustes foram aplicados" : "Os %d ajustes foram aplicados";
+  else if (st == TV_ST_DESFEITO)
+    k = n == 1 ? "O ajuste foi desfeito" : n == 2 ? "Os dois ajustes foram desfeitos" : "Os %d ajustes foram desfeitos";
+  if (!k) copiarTxtUi(dst, cap, bl ? bl->corpo : "");
+  else if (strchr(k, '%')) snprintf(dst, cap, i18n(k), n);
+  else copiarTxtUi(dst, cap, i18n(k));
+}
 #define TV_LINHAS_Y 186.0f
 #define TV_PASSO     70.0f
 static int tvLinhasVisiveis(void) { int n = senseacao_tv_linha_n(); return n > 8 ? 8 : n > 0 ? n : 0; }
@@ -628,7 +660,7 @@ static float folgaPe(void) {
       return 32.0f;
     case SENSE_B_ESCOLHA5: return 32.0f;
     case SENSE_B_COMPARAR: return b->nTitulos >= 3 ? 55.0f : 39.0f;
-    case SENSE_B_TV: return senseacao_tv_aplicado() || S.resp.undoDesfeito ? 78.0f : tvLinhasVisiveis() >= 4 ? 46.0f : 52.0f;
+    case SENSE_B_TV: return senseacao_tv_aplicado() || tvStatus(b) == TV_ST_DESFEITO ? 78.0f : tvLinhasVisiveis() >= 4 ? 46.0f : 52.0f;
     case SENSE_B_MIX: return 45.0f;
     case SENSE_B_PERGUNTA: return perguntaNovidade(b) ? 48.0f : 49.0f;
     case SENSE_B_DIAG: return diagTemPilula(b) ? 28.0f : 26.0f;
@@ -658,6 +690,9 @@ static const char *tituloCena(void) {
       return i18n(FT_SENSE_OV_CONCLUIDO);
     return S.resp.fala;
   }
+  // swGsx/o9z2A/pKO1L e kMHPu..z2rMRb: a manchete e da cena, nao do pedido.
+  if (S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_SOFA) return i18n("Quem vai assistir?");
+  if (S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_TV) return i18n("Diagnóstico da TV");
   for (int i = 0; i < S.resp.nBlocos; i++) {
     const SenseBloco *bl = &S.resp.blocos[i];
     if (bl->cabecalho[0]) return bl->cabecalho;
@@ -1029,7 +1064,7 @@ static void postarFeitoIlha(void) {
   if (!b) return;
   feitoIlhaGer = S.resp.geracao;
   copiarTxtUi(feitoTxt, sizeof feitoTxt,
-              i18n(b->acaoTipo == SENSE_AC_MIX ? "Mix embaralhado" : "Fileira criada"));
+              i18n(b->acaoTipo == SENSE_AC_MIX ? "Mix sorteado" : "Fileira criada"));
   feitoAte = SDL_GetTicks() + 10000u;
   if (!feitoAte) feitoAte = 1;
 }
@@ -1366,6 +1401,8 @@ static float mixBarraLargura(void) {
   return w + 56.0f + 32.0f;
 }
 static void construirTargets(float dt) {
+  static unsigned montagens = 1u;
+  montagens++;
   int prevCount = S.nTargs;
   SuiTargTipo oldFocusedTipo = (S.foco >= 0 && S.foco < prevCount) ? S.targs[S.foco].tipo : TARG_NENHUM;
   int oldFocusedIdx = (S.foco >= 0 && S.foco < prevCount) ? S.targs[S.foco].idx : 0;
@@ -1524,8 +1561,9 @@ static void construirTargets(float dt) {
         float diam = 120.0f, gapX = ns > 5 ? 76.0f : 48.0f;
         int perRow = 8;
         float bx = SUI_X + 62.0f, passoS = diam + gapX;   /* centros em +122 */
-        int sIdx = 0, colFoco = 0;
-        static float sofaRol;
+        int sIdx = 0, colFoco = -1;
+        static float sofaRol, sofaAlvo;
+        static unsigned sofaVisto;   /* cena nova = o trilho nao estava na montagem anterior */
         /* SENSE.md 9: com 8 perfis, 7 visiveis; o trilho rola ate revelar o foco */
         int nCol = 0;
         for (int i = 0; i < ns && i < 14; i++) {
@@ -1536,10 +1574,21 @@ static void construirTargets(float dt) {
         }
         { int vis = (int)((SUI_CONT_W + gapX) / passoS);
           if (vis < 1) vis = 1;
-          if ((float)colFoco * passoS - sofaRol > (float)(vis - 1) * passoS) sofaRol = (float)(colFoco - vis + 1) * passoS;
-          if ((float)colFoco * passoS < sofaRol) sofaRol = (float)colFoco * passoS;
-          if (sofaRol > (float)(nCol - vis) * passoS) sofaRol = (float)(nCol - vis) * passoS;
-          if (sofaRol < 0.0f) sofaRol = 0.0f; }
+          /* com o foco fora dos retratos o trilho fica onde estava */
+          if (colFoco >= 0) {
+            if ((float)colFoco * passoS - sofaAlvo > (float)(vis - 1) * passoS) sofaAlvo = (float)(colFoco - vis + 1) * passoS;
+            if ((float)colFoco * passoS < sofaAlvo) sofaAlvo = (float)colFoco * passoS;
+          }
+          if (sofaAlvo > (float)(nCol - vis) * passoS) sofaAlvo = (float)(nCol - vis) * passoS;
+          if (sofaAlvo < 0.0f) sofaAlvo = 0.0f;
+          /* desliza na mesma mola da rolagem da cena; reduzido e cena nova, direto */
+          if (sofaVisto + 1u != montagens || S.alpha <= 0.01f) { if (colFoco < 0) sofaAlvo = 0.0f; sofaRol = sofaAlvo; }
+          else if (ajustes_animacoes_reduzidas()) sofaRol = sofaAlvo;
+          else if (dt > 0.0f) {
+            sofaRol = anim_mola(sofaRol, sofaAlvo, dt, 14.0f);
+            if (fabsf(sofaRol - sofaAlvo) < 0.3f) sofaRol = sofaAlvo;
+          }
+          sofaVisto = montagens; }
         for (int i = 0; i < ns && i < 14; i++) {
           int idxSlot = 0, estSlot = 0, selSlot = 0;
           char nomeSlot[64];
@@ -1954,6 +2003,15 @@ static void construirTargets(float dt) {
   animarFocoAlvos(dt);
 }
 
+static void encerrarSofa(void) {
+  if (!senseacao_sofa_encerrar()) return;
+  S.est = senseacao_overlay_estado(&S.resp);
+  S.scrollY = 0.0f;
+  S.scrollAlvo = 0.0f;
+  S.ultimaGenFoco = 0;
+  construirTargets(0.0f);
+  garantirFocoValido();
+}
 static void acionarTarget(int tIdx) {
   if (tIdx < 0 || tIdx >= S.nTargs) return;
   const SuiTarg *t = &S.targs[tIdx];
@@ -2134,17 +2192,7 @@ static void acionarTarget(int tIdx) {
     }
     return;
   }
-  if (t->tipo == TARG_SOFA_ENCERRAR) {
-    if (senseacao_sofa_encerrar()) {
-      S.est = senseacao_overlay_estado(&S.resp);
-      S.scrollY = 0.0f;
-      S.scrollAlvo = 0.0f;
-      S.ultimaGenFoco = 0;
-      construirTargets(0.0f);
-      garantirFocoValido();
-    }
-    return;
-  }
+  if (t->tipo == TARG_SOFA_ENCERRAR) { encerrarSofa(); return; }
   if (t->tipo == TARG_TV_APLICAR) {
     senseacao_tv_aplicar();
     S.est = senseacao_overlay_estado(&S.resp);
@@ -2316,6 +2364,10 @@ static void acionarTarget(int tIdx) {
         }
       }
     }
+    /* W9f8qA/G6MdXo: as acoes da sessao do sofa */
+    if (!strcmp(t->id, "trocar")) { senseui_abrir_pedido((SensePedidoLocal){ .tipo = SENSE_PED_SOFA }); return; }
+    if (!strcmp(t->id, "fechar")) { senseui_fechar(); return; }
+    if (!strcmp(t->id, "encerrar")) { encerrarSofa(); return; }
     garantirFocoValido();
     return;
   }
@@ -2707,10 +2759,11 @@ static int senseWashEstado(void) {
       if (bl->acaoDesfeita || S.resp.undoDesfeito) return 3;
       if (bl->acaoExecutada) return 1;
     } else if (bl->tipo == SENSE_B_TV) {
-      if (S.resp.undoDesfeito) return 3;
+      int st = tvStatus(bl);
+      if (st == TV_ST_DESFEITO) return 3;
       /* lNeHX: conflito fica com a marca simples; TX63f: falha ao gravar, selo vermelho */
-      if (strstr(bl->corpo, i18n(FT_SENSE_TV_CONFLITO))) return 0;
-      if (strstr(bl->corpo, i18n(FT_SENSE_FALHA_GRAVAR))) return 2;
+      if (st == TV_ST_CONFLITO) return 0;
+      if (st == TV_ST_FALHA) return 2;
       if (senseacao_tv_aplicado()) return 1;
     } else if (bl->tipo == SENSE_B_MIX && senseacao_mix_fixado()) {
       return 1;
@@ -3155,9 +3208,17 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     /* enviar (36, centro a 30 da ponta); apagado com o campo vazio */
     { GfxRect ev = { r.x + r.w - 48.0f, cy - 18.0f, 36.0f, 36.0f };
       float k = visTexto || S.ouvindo ? 1.0f : 0.5f;
-      corTok(ev, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 1.2f * a);
+      /* O campo em foco: o enviar vira papel, como as outras pilulas do palco. No
+         repouso (rfEqe) o campo e o foco inicial da cena e fica como na prancha. */
+      float f = 0.0f;
+      if (!S.ouvindo && (S.est != SENSE_EST_LIVRE || visTexto))
+        for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { f = S.animTarg[i]; break; }
+      f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+      corTok(ev, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 1.2f * (1.0f - f) * a);
+      if (f > 0.01f) gfx_cor(ev, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
+      k = 0.78f * k * (1.0f - f) + f;
       gfx_icone((GfxRect){ ev.x + 9.0f, ev.y + 9.0f, 18.0f, 18.0f }, S.ouvindo ? "aj_mic" : "aj_arrow-up",
-                GFX_TOK_RGB(NV_C_GLASS_FG), 0.78f * k * a); } }
+                tintaMix(243, 16, f) / 255.0f, tintaMix(242, 24, f) / 255.0f, tintaMix(239, 39, f) / 255.0f, k * a); } }
 
   // foco de verdade no alvo
   for (int i = 0; i < S.nTargs; i++) {
@@ -3497,12 +3558,12 @@ static void desenharCenaTv(float curY, float a) {
   }
   /* o pacote: cartao azul com fio, contagem e as mudancas uma por linha */
   { GfxRect c = { L, curY + tvCartaoY(), W, tvCartaoH() };
-    int conflito = aplicado && btv && strstr(btv->corpo, i18n(FT_SENSE_TV_CONFLITO)) != NULL;
+    int st = tvStatus(btv), conflito = aplicado && st == TV_ST_CONFLITO;
     char cab[160];
     gfx_cor(c, normR(18.0f, c.h), 29.0f / 255.0f, 43.0f / 255.0f, 67.0f / 255.0f, a);
     gfx_anel(c, normR(18.0f, c.h), 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.20f * a);
     if (conflito) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Histórico de %d ajuste anterior" : "Histórico de %d ajustes anteriores"), nProp);
-    else if (S.resp.undoDesfeito) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Revisão concluída · %d ajuste para aplicar" : "Revisão concluída · %d ajustes para aplicar juntos"), nProp);
+    else if (st == TV_ST_DESFEITO) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Revisão concluída · %d ajuste para aplicar" : "Revisão concluída · %d ajustes para aplicar juntos"), nProp);
     else if (aplicado) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "%d ajuste aplicado" : "%d ajustes aplicados"), nProp);
     else snprintf(cab, sizeof cab, i18n(nProp == 1 ? "%d ajuste sugerido" : "%d ajustes sugeridos para aplicar juntos"), nProp);
     txtC(TXT_VOD_21M, cab, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), c.x + 24.0f, c.y + 33.0f, W - 48.0f, a);
@@ -3514,10 +3575,12 @@ static void desenharCenaTv(float curY, float a) {
     if (tvTemStatusCorpo(btv)) {
       /* ULSpU/lNeHX/TX63f/z2rMRb: aplicado verde, conflito ambar, falha rosa, desfeito azul */
       int cr = 137, cg = 226, cb = 197;
-      if (strstr(btv->corpo, i18n(FT_SENSE_TV_CONFLITO))) { cr = 255; cg = 210; cb = 153; }
-      else if (strstr(btv->corpo, i18n(FT_SENSE_FALHA_GRAVAR))) { cr = 255; cg = 180; cb = 172; }
-      else if (S.resp.undoDesfeito) { cr = 169; cg = 208; cb = 255; }
-      txtC(TXT_PAPEL_BODY_L_STRONG, btv->corpo, cr, cg, cb, L, c.y + c.h + 33.0f, W, a);
+      char frase[200];
+      if (st == TV_ST_CONFLITO) { cr = 255; cg = 210; cb = 153; }
+      else if (st == TV_ST_FALHA) { cr = 255; cg = 180; cb = 172; }
+      else if (st == TV_ST_DESFEITO) { cr = 169; cg = 208; cb = 255; }
+      tvStatusFrase(btv, frase, sizeof frase);
+      txtC(TXT_PAPEL_BODY_L_STRONG, frase, cr, cg, cb, L, c.y + c.h + 33.0f, W, a);
     } }
 }
 
@@ -4294,7 +4357,8 @@ static void desenharEscutaCompacta(float a) {
   char hora[12] = "";
   float wt = (float)txt_largura(TXT_VOD_20M, rot), wh = 0.0f, w, x, yc, u = red ? 1.0f : a, ct;
   if (rel) { horaBarra(hora, sizeof hora); wh = (float)txt_largura(TXT_VOD_21S, hora); }
-  w = 50.0f + wt + (rel ? 17.0f + wh + 8.0f + 36.0f + 14.0f : 18.0f);
+  /* unHGa: 17 ate o fio, 9 ate a hora, 13 ate o rosto de 36 e 14 de recuo */
+  w = 50.0f + wt + (rel ? 26.0f + wh + 13.0f + 36.0f + 14.0f : 18.0f);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
   r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, 56.0f };
   r.x = c.x + c.w - r.w; yc = r.y + 28.0f;
@@ -4306,16 +4370,18 @@ static void desenharEscutaCompacta(float a) {
   x = r.x + r.w - w;   /* o conteudo fica ancorado a direita enquanto ela abre */
   if (rel) {
     const ContaPerfil *cp = perfis_item_ativo();
-    float xh = x + 50.0f + wt + 17.0f;
+    float xh = x + 50.0f + wt + 26.0f;
     txtC(TXT_VOD_21S, hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), xh, yc, wh + 4.0f, a);
-    avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ xh + wh + 8.0f, yc - 18.0f, 36.0f, 36.0f },
+    /* o mesmo rosto da pilula do relogio, na cor do perfil ($profile) */
+    if (menu_avatar) menu_avatar(xh + wh + 13.0f, yc - 18.0f, 36.0f, a);
+    else avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ xh + wh + 13.0f, yc - 18.0f, 36.0f, 36.0f },
                 TXT_PAPEL_CAPTION_STRONG, a);
   }
   ct = anim_clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (ct < 0.01f) return;
   marcaSense((GfxRect){ x + 14.0f, yc - 14.0f, 28.0f, 28.0f }, ct);
   txtC(TXT_VOD_20M, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 50.0f, yc, wt + 4.0f, ct);
-  if (rel) corTok((GfxRect){ x + 58.0f + wt, yc - 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_SEG_ON, ct);
+  if (rel) corTok((GfxRect){ x + 67.0f + wt, yc - 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_SEG_ON, ct);
 }
 
 void senseui_desenhar(Uint32 agora) {

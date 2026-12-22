@@ -1,4 +1,5 @@
-// SENSE · sobreposicao com as pranchas do Fluxo 04 (O2..O7 e D8-09/10).
+// SENSE · sobreposicao com as pranchas do Fluxo 04 (O1-01, O2..O7, D8-09/10 e a
+// pilula da ilha I1/I2).
 //
 // Cada cena e montada com os MESMOS textos, numeros e cartazes da prancha: as
 // respostas entram pelo gancho de captura e o estado das cenas interativas
@@ -9,6 +10,8 @@
 //   NUVIO_SHOT_SOLIDO=1 captura no material Solido; NUVIO_SHOT_CONTORNO=1 liga o
 //   Contorno do vidro; NUVIO_SHOT_REDUZIDO=1 liga o movimento reduzido;
 //   NUVIO_SHOT_MOTION=1 grava os quadros da troca de cena.
+//   NUVIO_SHOT_RECTS=1 imprime os retangulos dos alvos (para recortar os cartazes
+//   e retratos das proprias pranchas).
 #include "ajustes.h"
 #include "dados.h"
 #include "idioma.h"
@@ -28,6 +31,8 @@ void senseui_shot_hora(const char *hhmm);
 void senseui_shot_inicial(const char *inicial);
 void senseui_shot_definir_frase(const char *txt);
 void senseui_shot_set_ouvindo(int on);
+int  senseui_shot_n_alvos(void);
+int  senseui_shot_targ_rect(int tipo, int idx, float *x, float *y, float *w, float *h);
 void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos, int ativo_);
 
 // Mesma ordem do enum de alvos de senseui.c.
@@ -43,6 +48,7 @@ static struct {
   int tv, tvPag, tvAplicado;
   int mix, mixFixado;
   int pag, pagTot, janela, saude, avatares;
+  int ilha; const char *ilhaTxt;             /* estado da pilula do relogio (I1/I2) */
 } E;
 static char ARTE[400];
 
@@ -87,6 +93,19 @@ int __wrap_senseacao_tv_linha(int pos, char *nome, size_t nc, char *res, size_t 
   snprintf(nome, nc, "%s", L[k].n); snprintf(res, rc, "%s", ""); snprintf(val, vc, "%s", L[k].v); snprintf(just, jc, "%s", L[k].j);
   *est = L[k].e;
   return 1;
+}
+int __real_senseui_ilha_estado(char *txt, size_t tam);
+int __wrap_senseui_ilha_estado(char *txt, size_t tam) {
+  if (!E.ilha) return __real_senseui_ilha_estado(txt, tam);
+  if (txt && tam) snprintf(txt, tam, "%s", E.ilhaTxt ? E.ilhaTxt : "");
+  return E.ilha;
+}
+static int horaPrancha;   /* o relogio da ilha marca 21:33, como nas pranchas */
+struct tm *__real_localtime_r(const time_t *t, struct tm *lt);
+struct tm *__wrap_localtime_r(const time_t *t, struct tm *lt) {
+  struct tm *r = __real_localtime_r(t, lt);
+  if (r && horaPrancha) { r->tm_hour = 21; r->tm_min = 33; }
+  return r;
 }
 int __wrap_senseacao_mix_ativo(void) { return E.mix; }
 int __wrap_senseacao_mix_tipo(void) { return 0; }
@@ -189,7 +208,34 @@ static void foto(const char *nome, const char *frase, const char *hora, int foco
   passo(60);
   if (foco) senseui_shot_definir_foco(foco, idx);
   passo(80);
+  if (getenv("NUVIO_SHOT_RECTS"))
+    for (int k = 0; k < 24; k++) {
+      static const int T[4] = { T_TITULO, T_E5, T_MIX_CARD, T_SOFA };
+      float x, y, w, h;
+      for (int t = 0; t < 4; t++)
+        if (senseui_shot_targ_rect(T[t], k, &x, &y, &w, &h)) printf("RECT %s %d %d %.1f %.1f %.1f %.1f\n", nome, t, k, x, y, w, h);
+    }
   salvar(nome);
+}
+// A pilula do relogio com o Sense (I1/I2), sobre o mesmo fundo neutro.
+static void quadroIlha(int fundo) {
+  quadro();
+  if (fundo) gfx_cor((GfxRect){ 0, 0, 1920, 1080 }, 0, 0.27f, 0.25f, 0.15f, 1);
+  ilha_relogio_visivel(1);
+  ilha_posicionar(fundo == 2 ? 2 : 1);
+  ilha_desenhar(REL);
+}
+static void ilhaRodar(int n, int fundo) { while (n--) { REL += 20; SDL_Delay(16); quadroIlha(fundo); } }
+static void ilhaFoto(const char *nome, int fundo) {
+  char p[900];
+  snprintf(p, sizeof p, "%s/%s.png", SAIDA, nome);
+  fluxo00_shot_png(Q, p);
+  printf("[shot] %s\n", nome);
+}
+static void perfilUm(const char *nome) {
+  const char *const um[1] = { nome };
+  perfis_teste_definir(um, NULL, 1, 1);
+  snprintf(((ContaPerfil *)perfis_item(0))->corHex, 8, "#7C5CFF");
 }
 
 int main(int argc, char **argv) {
@@ -254,7 +300,7 @@ int main(int argc, char **argv) {
 
   // ---- O4
   for (int v = 0; v < 3; v++) {
-    nova(0); B->tipo = SENSE_B_SOFA; FALA("Quem vai assistir?"); CAB("Quem vai assistir?");
+    nova(0); B->tipo = SENSE_B_SOFA; FALA("Selecione ao menos 2 perfis elegíveis."); CAB("Quem está no sofá?");
     E.sofa = 1; E.avatares = 1; E.sofaN = v ? 8 : 5; E.sofaSel = v == 0 ? 6 : 2; E.sofaBloq = v == 2 ? 8 : 0;
     if (v == 0) foto("O4-01", "Quem está no sofá?", "20:14", T_COMBINAR, -1);
     else if (v == 1) foto("O4-02", "Quem está no sofá?", "20:14", T_SOFA, 2);
@@ -263,7 +309,7 @@ int main(int argc, char **argv) {
   for (int v = 0; v < 2; v++) {
     nova(0); E.avatares = 1; B->tipo = SENSE_B_ACAO; B->acaoTipo = SENSE_AC_SOFA; B->acaoExecutada = v; B->acaoDesfeita = v;
     FALA(v ? "Você, Ana e Bruno estão juntos de novo" : "4 sugestões para vocês"); RESUMO("Você, Ana e Bruno · juntos desde 20:40");
-    fato("part:V", "Você"); fato("part:A", "Ana"); fato("part:B", "Bruno"); fato("pill:sec", "Trocar perfis"); fato("pill:encerrar", "Encerrar sessão");
+    fato("part:V", "Você"); fato("part:A", "Ana"); fato("part:B", "Bruno"); fato("pill:trocar", "Trocar perfis"); fato("pill:encerrar", "Encerrar sessão");
     R.nBlocos = 2; R.blocos[1].tipo = SENSE_B_TITULOS;
     tit(&R.blocos[1], "W9f8qA", 0, "Everything Everywhere", "Os três avaliaram bem"); tit(&R.blocos[1], "W9f8qA", 1, "Spider-Man: No Way Home", "Ana e Bruno querem ver");
     tit(&R.blocos[1], "W9f8qA", 2, "The Bear", "Série · 30 min por episódio"); tit(&R.blocos[1], "W9f8qA", 3, "Kill Bill: Vol. 1", "Você e Bruno adoraram");
@@ -271,15 +317,16 @@ int main(int argc, char **argv) {
   }
   nova(0); E.avatares = 1; B->tipo = SENSE_B_ACAO; B->acaoTipo = SENSE_AC_SOFA; B->acaoExecutada = 1; FALA("Sessão encerrada");
   RESUMO("As sugestões voltaram a ser só suas. Ana e Bruno não receberam nada."); CORPO("Você pode desfazer até o próximo pedido.");
-  R.temUndo = R.undoDisponivel = 1; fato("pill:desfazer", "Desfazer"); fato("pill:sec", "Fechar");
+  R.temUndo = R.undoDisponivel = 1; fato("pill:desfazer", "Desfazer"); fato("pill:fechar", "Fechar");
   foto("O4-05", "Encerrar sessão", "21:12", T_DESFAZER, -1);
 
   // ---- O5
   for (int v = 0; v < 6; v++) {
     static const char *N[6] = { "O5-01", "O5-02", "O5-03", "O5-04", "O5-05", "O5-06" };
-    static const char *C[6] = { "", "", "Os dois ajustes foram aplicados", "Ajuste mudou depois; não desfiz.", "Falha ao gravar.", "Os dois ajustes foram desfeitos" };
-    nova(0); B->tipo = SENSE_B_TV; FALA("Diagnóstico da TV"); CAB("Diagnóstico da TV"); CORPO(C[v]);
-    E.tv = 1; E.pagTot = 2; E.pag = E.tvPag = v == 1; E.tvAplicado = v >= 2 && v <= 4; R.undoDesfeito = v == 5;
+    /* as mensagens curtas que senseacao_tv_* grava; a frase da prancha sai da UI */
+    static const char *C[6] = { "", "", "Concluído", "Ajuste mudou depois; não desfiz.", "Falha ao gravar.", "Desfeito" };
+    nova(0); B->tipo = SENSE_B_TV; FALA("Avaliação da TV"); CAB("Avaliação da TV"); CORPO(C[v]);
+    E.tv = 1; E.pagTot = 2; E.pag = E.tvPag = v == 1; E.tvAplicado = v >= 2 && v <= 4;
     foto(N[v], "Avalie minha TV", "20:14", v == 0 || v == 5 ? T_TV_APLICAR : v == 1 ? T_ANT : T_TV_DESFAZER, -1);
   }
 
@@ -350,9 +397,31 @@ int main(int argc, char **argv) {
   // ---- O1-01: a escuta vive na pilula do relogio, sem palco
   if (quer("O1-01")) {
     nova(0); senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL); senseui_shot_limpar_frase(); senseui_shot_hora("20:14"); senseui_shot_inicial("M");
-    senseui_fechar(); passo(80);
+    senseui_fechar(); passo(80); perfilUm("Marina");
     senseui_abrir_dock(); senseui_shot_set_ouvindo(1); passo(100); senseui_shot_set_ouvindo(1); passo(2); salvar("O1-01");
-    senseui_shot_set_ouvindo(0); senseui_fechar(); passo(80);
+    senseui_shot_set_ouvindo(0); senseui_fechar(); passo(80); perfis_teste_definir(NOMES, NULL, 8, 1);
+  }
+  // ---- I1/I2: a pilula do relogio com o Sense
+  horaPrancha = 1;
+  { static const struct { const char *id; int est; const char *txt; int fundo; } IL[] = {
+      { "I1-01", 1, "Curto, sem terror", 1 }, { "I1-02", 2, "3 títulos curtos", 1 }, { "I1-04", 0, NULL, 2 },
+      { "I1-07", 5, "Mix sorteado", 1 }, { "I2-01", 3, NULL, 1 } };
+    for (unsigned k = 0; k < sizeof IL / sizeof *IL; k++) {
+      if (!quer(IL[k].id)) continue;
+      nova(0); perfilUm("Alex"); E.ilha = IL[k].est; E.ilhaTxt = IL[k].txt;
+      ilhaRodar(90, IL[k].fundo); ilhaFoto(IL[k].id, IL[k].fundo);
+    }
+    if (quer("I-MOTION")) {   /* repouso -> pensando -> pronto -> feito -> erro -> repouso */
+      static const int SEQ[6] = { 0, 1, 2, 5, 3, 0 };
+      static const char *const TX[6] = { NULL, "Curto, sem terror", "3 títulos curtos", "Mix sorteado", NULL, NULL };
+      nova(0); perfilUm("Alex"); ilhaRodar(60, 1);
+      for (int e = 1; e < 6; e++) {
+        E.ilha = SEQ[e]; E.ilhaTxt = TX[e];
+        for (int q = 0; q < 6; q++) { char n[40]; ilhaRodar(4, 1); snprintf(n, sizeof n, "I-MOTION-%d-%d", e, q); ilhaFoto(n, 1); }
+        ilhaRodar(50, 1);
+      }
+    }
+    E.ilha = 0; horaPrancha = 0; perfis_teste_definir(NOMES, NULL, 8, 1);
   }
   // ---- Pensando, no palco
   if (quer("PENSANDO")) {
@@ -384,15 +453,44 @@ int main(int argc, char **argv) {
     foto(v ? "D8-10" : "D8-09", "Como está minha TV?", "21:14", v ? T_ANT : T_PROX, -1);
   }
 
-  // ---- movimento: respostas -> pacote, quadro a quadro
+  // ---- movimento: o palco muda de tamanho e de conteudo entre as cenas
   if (getenv("NUVIO_SHOT_MOTION")) {
-    nova(1); B->tipo = SENSE_B_TEXTO; FALA("Yes, if you like slow-burn mystery"); CAB(R.fala); CORPO("In Severance, office workers forget their personal lives at work.");
-    tit(B, "ECIpi", 0, "Severance", NULL); sug("Where did I stop?");
-    FILTRO = NULL; foto("motion-00", "is Severance worth watching?", "20:14", T_SUG, 0);
-    nova(1); B->tipo = SENSE_B_TITULOS; FALA("The 5 movies your friends loved most"); CAB(R.fala);
-    for (int i = 0; i < 5; i++) tit(B, "WGjOU", i, "Oppenheimer", "180 min · drama");
-    sug("Compare the top three"); R.geracao = ++GEN; senseacao_shot_definir_estado(SENSE_EST_PRONTO, &R); senseui_shot_definir_frase("movies my friends loved");
-    for (int i = 1; i <= 12; i++) { char n[32]; passo(2); snprintf(n, sizeof n, "motion-%02d", i); salvar(n); }
+    static const char *const PASSOS[] = { "escuta", "texto", "comparar", "escolha5", "sofa", "sofa8", "tv", "tvdepois", "mix", "guiada", "diag", "saude", "saude2", "fechar" };
+    FILTRO = NULL;
+    senseui_fechar(); passo(80); nova(0); senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL); senseui_shot_limpar_frase(); senseui_shot_hora("20:14");
+    for (unsigned k = 0; k < sizeof PASSOS / sizeof *PASSOS; k++) {
+      const char *q = PASSOS[k];
+      if (strcmp(q, "fechar")) nova(0);
+      senseui_shot_set_ouvindo(0);
+      if (!strcmp(q, "escuta")) { senseui_abrir_dock(); senseui_shot_set_ouvindo(1); }
+      else if (!strcmp(q, "fechar")) senseui_fechar();
+      else {
+        if (!strcmp(q, "texto")) { B->tipo = SENSE_B_TEXTO; FALA("Vale, se você gosta de mistério sem pressa"); CAB(R.fala); CORPO("Em Ruptura, funcionários esquecem a vida pessoal no trabalho."); tit(B, "ECIpi", 0, "Ruptura", NULL); sug("Onde eu parei?"); }
+        else if (!strcmp(q, "comparar")) { B->tipo = SENSE_B_COMPARAR; FALA("A Chegada é mais cerebral."); tit(B, "UWCYc", 0, "A Chegada", "116 min"); tit(B, "UWCYc", 1, "Vidas Passadas", "106 min"); fato("Nota", "8,1"); fato("Nota", "7,8"); sug("Abrir no Comparar"); }
+        else if (!strcmp(q, "escolha5")) { B->tipo = SENSE_B_ESCOLHA5; CAB("Escolha 5 para começar"); for (int i = 0; i < 6; i++) tit(B, "QktOE", i, "Título", NULL); E.e5 = 1; E.e5n = 2; E.e5sel = "14"; E.pagTot = 3; }
+        else if (!strncmp(q, "sofa", 4)) { B->tipo = SENSE_B_SOFA; CAB("Quem está no sofá?"); E.sofa = 1; E.avatares = 1; E.sofaN = q[4] ? 8 : 5; E.sofaSel = 2; }
+        else if (!strncmp(q, "tv", 2)) { B->tipo = SENSE_B_TV; CAB("Avaliação da TV"); E.tv = 1; E.pagTot = 2; E.tvAplicado = q[2] != 0; CORPO(q[2] ? "Concluído" : ""); }
+        else if (!strcmp(q, "mix")) { B->tipo = SENSE_B_MIX; CAB("Mix de comédia · 8 títulos"); E.mix = 1; for (int i = 0; i < 6; i++) tit(B, "Ltnmh", i, "Título", "2019 · 100 min"); }
+        else if (!strcmp(q, "guiada")) { B->tipo = SENSE_B_PERGUNTA; CAB("Quanto tempo você tem?"); snprintf(B->acaoValor, 64, "2,3"); snprintf(B->acaoAlvo, 64, "escolha guiada|tempo"); fato("1 h", ""); fato("2 h", ""); }
+        else if (!strcmp(q, "diag")) { B->tipo = SENSE_B_DIAG; FALA("3 pausas em 30 segundos"); CAB(R.fala); fato("EV_BUFFER 36", ""); fato("Conexão da TV", "TV conectada."); fato("Resposta da fonte", "Respondeu."); fato("Reprodução", "Buffer baixo."); fato("chart:999-962-269-962-2699662-226622", ""); fato("pauses:7,15,23", ""); }
+        else { snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.pagTot = 2; E.pag = q[5] != 0; }
+        R.geracao = ++GEN; senseacao_shot_definir_estado(SENSE_EST_PRONTO, &R); senseui_shot_definir_frase("pedido");
+      }
+      for (int i = 0; i < 6; i++) {
+        char n[48];
+        passo(i ? 3 : 1);
+        for (int w = 0; w < 20; w++) { int pend = 0; quadro(); senseui_desenhar(REL); tex_bombear(8); SDL_Delay(3); tex_estatisticas(NULL, &pend, NULL, NULL, NULL); if (!pend && w > 2) break; }
+        snprintf(n, sizeof n, "motion-%02u-%s-%d", k, q, i);
+        quadro(); senseui_desenhar(REL); { char p[900]; snprintf(p, sizeof p, "%s/%s.png", SAIDA, n); fluxo00_shot_png(Q, p); }
+      }
+      passo(90);
+    }
+    /* o trilho do sofa desliza ate o oitavo perfil */
+    nova(0); B->tipo = SENSE_B_SOFA; CAB("Quem está no sofá?"); E.sofa = 1; E.avatares = 1; E.sofaN = 8; E.sofaSel = 2;
+    foto("motion-20-trilho-antes", "Quem está no sofá?", "20:14", T_SOFA, 2);
+    passo(1);   /* a captura parou o relogio: a cena volta a rodar antes do foco andar */
+    senseui_shot_definir_foco(T_SOFA, 8);
+    for (int i = 0; i < 6; i++) { char n[48], p[900]; passo(i ? 3 : 1); snprintf(n, sizeof n, "motion-20-trilho-%d", i); quadro(); senseui_desenhar(REL); snprintf(p, sizeof p, "%s/%s.png", SAIDA, n); fluxo00_shot_png(Q, p); }
   }
   fluxo00_shot_encerrar(Q);
   return 0;

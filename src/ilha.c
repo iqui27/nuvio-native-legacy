@@ -1132,6 +1132,14 @@ enum {
   PERFIL_HORA_MIN = 58, PERFIL_PAD_E = 24, PERFIL_PAD_D = 16,
   PERFIL_SEPARADOR_H = 20, PERFIL_VAO = 14, PERFIL_AVATAR = 38
 };
+/* Relogio com avatar na TV (TlIUr/k2aeP/BPG9N, x31DFL, T9SMm): hora, 18, fio
+   1 x 20, 18, disco de 38. Com o Sense na pilula (IDRAT/U6h8j/ZaJR6/x5FexH) os
+   vaos em volta do fio e do disco sao de 14. */
+#define REL_AVATAR   38.0f
+#define REL_FIO_H    20.0f
+#define REL_VAO      18.0f
+#define REL_PERFIL_W (REL_VAO + 1.0f + REL_VAO + REL_AVATAR)
+#define SENSE_VAO    14.0f
 static int clockProfile,clockSettings,clockSocial;
 
 static float larguraHoraPerfil(float texto) {
@@ -1256,7 +1264,7 @@ float ilha_relogio_largura(void) {
   if (clockSocial) w = larguraHoraPerfil((float)txt_largura(TXT_VOD_22M, hora));
   else {
     w = PAD_E + PAD_D + (float)txt_largura(TXT_PG_RELOGIO, hora);
-    if (layout_tv_ativo() && clockProfile) w += NV_SP_FLOW00_ROW + NV_TXT_NUM_SIZE;
+    if (layout_tv_ativo() && clockProfile) w += REL_PERFIL_W;
   }
   w += (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + desempenho_linha_w(ds);
   desempenho_corpo_tam(ds, &bw, &bh);
@@ -1551,46 +1559,52 @@ extern __attribute__((weak)) int senseui_ilha_estado(char *txt, size_t tam);
 static int senseEst;
 static char senseTxt[120];
 static TxtLinha senseLin;
-/* I1-07 (ZaJR6 · YrPpl): Feito — check 40 px em degrade ciano -> verde com o
-   check escuro, resumo 21/500, capsula Desfazer de vidro (undo-2 18 px +
-   texto 21/500, 40 de altura, recuo 12/16, vao 8), fio e a hora; vaos de 14. */
-static TxtLinha feitoUndo;
-static float senseFeitoW(void) {
-  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 260.0f);
-  feitoUndo = txt_linha(TXT_HERO_META, i18n("Desfazer"), 0xFF, 0xFF, 0xFF, 255);
-  return 40.0f + 14.0f + (float)senseLin.w + 14.0f + (12.0f + 18.0f + 8.0f + (float)feitoUndo.w + 16.0f) +
-         (relogioQuer ? 14.0f + 1.0f + 14.0f : 0.0f);
+/* Medidas das pranchas I1/I2 (export de 22/12): marca de 32 (Feito e Erro: disco
+   de 40), 14 ate o texto 22/600; 44 ate a capsula de 36 (OK, Desfazer; 18/600 com
+   14 de recuo) ou 28 ate o fio; 14 de cada lado do fio. */
+#define SENSE_MARCA    32.0f
+#define SENSE_DISCO    40.0f
+#define SENSE_TXT_FIO  28.0f
+#define SENSE_TXT_CAPS 44.0f
+#define SENSE_CAPS_H   36.0f
+#define SENSE_CAPS_PAD 14.0f
+static TxtLinha senseCaps;     /* rotulo da capsula do estado */
+static float sensePreW;        /* largura do trecho antes da hora, medida por ultimo */
+static float senseCapsula(float x, float yc, float a) {
+  float w = SENSE_CAPS_PAD * 2.0f + (float)senseCaps.w;
+  GfxRect c = { x, yc - SENSE_CAPS_H * 0.5f, w, SENSE_CAPS_H };
+  /* $glass-seg-on; com a ilha focada (Cima ate ela) a capsula acende */
+  gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * (relogioFocado ? 1.8f : 0.92f) * a);
+  gfx_anel(c, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+  txt_desenhar_alpha(senseCaps, x + SENSE_CAPS_PAD, yc - (float)senseCaps.h * 0.5f, a);
+  return w;
+}
+static void senseFio(float x, float yc, float a) {
+  if (relogioQuer) gfx_cor((GfxRect){ x + SENSE_VAO, yc - REL_FIO_H * 0.5f, 1.0f, REL_FIO_H }, 0.0f,
+                           GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
 }
 static void senseFeito(float x, float yc, float a) {
   float pos[2] = { 0.0f, 1.0f };
   unsigned al = (unsigned)(255.0f * (a > 1.0f ? 1.0f : a));
   unsigned cor[2] = { 0x12F2FF00u | al, 0x3DDC8400u | al };
-  GfxRect d = { x, yc - 20.0f, 40.0f, 40.0f };
-  gfx_degrade(d, 20.0f, 1, 2, pos, cor);
-  gfx_icone((GfxRect){ x + 9.0f, yc - 11.0f, 22.0f, 22.0f }, "aj_check", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
-  x += 54.0f;
+  gfx_degrade((GfxRect){ x, yc - SENSE_DISCO * 0.5f, SENSE_DISCO, SENSE_DISCO }, SENSE_DISCO * 0.5f, 1, 2, pos, cor);
+  gfx_icone((GfxRect){ x + 8.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  x += SENSE_DISCO + SENSE_VAO;
   txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
-  x += (float)senseLin.w + 14.0f;
-  { float uw = 12.0f + 18.0f + 8.0f + (float)feitoUndo.w + 16.0f;
-    GfxRect c = { x, yc - 20.0f, uw, 40.0f };
-    /* $glass-seg 5,1 %; com a ilha focada (Cima ate ela) a capsula acende ($glass-seg-on) */
-    gfx_cor(c, 0.5f, 1, 1, 1, (relogioFocado ? 0.141f : 0.051f) * a);
-    gfx_icone((GfxRect){ x + 12.0f, yc - 9.0f, 18.0f, 18.0f }, "aj_undo-2", GFX_HEXBYTE_F(0xF3), GFX_HEXBYTE_F(0xF2), GFX_HEXBYTE_F(0xEF), 0.878f * a);
-    txt_desenhar_alpha(feitoUndo, x + 38.0f, yc - (float)feitoUndo.h * 0.5f, a);
-    x += uw; }
-  if (relogioQuer) gfx_cor((GfxRect){ x + 14.0f, yc - 10.0f, 1.0f, 20.0f }, 0.0f, 1, 1, 1, 0.078f * a);
+  x += (float)senseLin.w + SENSE_TXT_CAPS;
+  x += senseCapsula(x, yc, a);
+  senseFio(x, yc, a);
 }
 static float sensePrefixoW(void) {
+  float w, fio = relogioQuer ? SENSE_VAO + 1.0f + SENSE_VAO : 0.0f;
   senseEst = senseui_ilha_estado ? senseui_ilha_estado(senseTxt, sizeof senseTxt) : 0;
-  if (!senseEst || senseEst == 4) return 0.0f;
-  if (senseEst == 5) return senseFeitoW();
-  // Relogio desligado: so o pedido, sem divisor nem hora.
-  if (senseEst == 3) return relogioQuer ? 36.0f + 16.0f + 1.0f + 16.0f : 36.0f;
-  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 300.0f);   /* 21/500 branco (ihx9N/wHrI5) */
-  if (!relogioQuer) return 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f);
-  if (senseEst == 3) return 36.0f + 16.0f + 1.0f + 16.0f;
-  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 300.0f);   /* 21/500 branco (ihx9N/wHrI5) */
-  return 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 12.0f + 42.0f : 0.0f) + 16.0f + 1.0f + 16.0f;
+  if (!senseEst || senseEst == 4) return sensePreW = 0.0f;
+  if (senseEst == 3) return sensePreW = SENSE_DISCO + fio;
+  senseLin = txt_linha_corta(TXT_CB_22B, senseTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, senseEst == 5 ? 270.0f : 310.0f);   /* 22/600 */
+  w = (senseEst == 5 ? SENSE_DISCO : SENSE_MARCA) + SENSE_VAO + (float)senseLin.w;
+  if (senseEst == 1) return sensePreW = w + (relogioQuer ? fio + SENSE_TXT_FIO - SENSE_VAO : 0.0f);
+  senseCaps = txt_linha(TXT_CB_18S, senseEst == 5 ? i18n("Desfazer") : "OK", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  return sensePreW = w + SENSE_TXT_CAPS + SENSE_CAPS_PAD * 2.0f + (float)senseCaps.w + fio;
 }
 // O1 relogio: o glifo entra em 240 ms a cada troca de estado e o Pronto da
 // um pulso unico de 400 ms. Reduzido: direto, sem pulso.
@@ -1609,10 +1623,10 @@ static void senseGlifo(float x, float yc, float a) {
   }
   a *= u * u * (3.0f - 2.0f * u);
   /* I1 (IDRAT/U6h8j): a marca do Sense (sense-o1-mark-v1), disco em
-     degrade azul -> gelo com a estrela de 4 pontas vazada, 36 px (U4FGs);
+     degrade azul -> gelo com a estrela de 4 pontas vazada, caixa de 32;
      sem shader, o disco e a faisca */
-  { float d = 36.0f * s, o = (d - 32.0f) * 0.5f;
-    GfxRect m = { x - o - 2.0f, yc - 18.0f - (d - 36.0f) * 0.5f, d, d };
+  { float d = SENSE_MARCA * s, o = (d - SENSE_MARCA) * 0.5f;
+    GfxRect m = { x - o, yc - d * 0.5f, d, d };
     if (!gfx_sense_fluxo(m, 0.0f, 0.0f, 5, a)) {
       gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5C80F2), a);
       gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a);
@@ -1623,25 +1637,28 @@ static void sensePrefixo(float x, float yc, float a) {
   if (senseEst == 5) { senseFeito(x, yc, a); return; }
   if (senseEst == 4) { senseGlifo(x, yc, a); return; }   /* relogio desligado: so o glifo */
   if (senseEst == 3) {
-    gfx_cor((GfxRect){ x, yc - 18.0f, 36.0f, 36.0f }, 0.5f, 1, 1, 1, 0.08f * a);
-    gfx_icone((GfxRect){ x + 8.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_cloud-off", 0.85f, 0.87f, 0.9f, a);
-    if (relogioQuer) gfx_cor((GfxRect){ x + 52.0f, yc - 14.0f, 1.0f, 28.0f }, 0.0f, 1, 1, 1, 0.14f * a);
+    gfx_cor((GfxRect){ x, yc - SENSE_DISCO * 0.5f, SENSE_DISCO, SENSE_DISCO }, 0.5f, 1, 1, 1, 0.08f * a);
+    gfx_icone((GfxRect){ x + 8.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_GLASS_FG), 0.878f * a);
+    senseFio(x + SENSE_DISCO, yc, a);
     return;
   }
   senseGlifo(x, yc, a);
-  x += 44.0f;
+  x += SENSE_MARCA + SENSE_VAO;
   txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
   x += (float)senseLin.w;
   if (senseEst == 2) {
-    /* b6NhO: dica OK 41 x 32, vidro 5,1 % com fio 7,8 %, OK 14/700 */
-    TxtLinha ok = txt_linha(TXT_G14B, "OK", 0xFF, 0xFF, 0xFF, 255);
-    GfxRect c = { x + 12.0f, yc - 16.0f, 41.0f, 32.0f };
-    gfx_cor(c, 0.5f, 1, 1, 1, 0.051f * a);
-    gfx_anel(c, 0.5f, 1.0f, 1, 1, 1, 0.078f * a);
-    txt_desenhar_alpha(ok, c.x + (c.w - (float)ok.w) * 0.5f, yc - (float)ok.h * 0.5f, a);
-    x += 54.0f;
-  }
-  if (relogioQuer) gfx_cor((GfxRect){ x + 16.0f, yc - 14.0f, 1.0f, 28.0f }, 0.0f, 1, 1, 1, 0.14f * a);
+    x += SENSE_TXT_CAPS;
+    x += senseCapsula(x, yc, a);
+  } else x += SENSE_TXT_FIO - SENSE_VAO;
+  senseFio(x, yc, a);
+}
+/* O rosto depois da hora: o do relogio com perfil e, na TV, sempre que o Sense
+   esta na pilula (IDRAT, U6h8j, ZaJR6, x5FexH, aFASq, ZrH5R). */
+static int relogioSenseTv(void) { return layout_tv_ativo() && !clockSocial && relogioQuer && senseEst && senseEst != 4; }
+static float relogioRostoW(void) {
+  if (relogioSenseTv()) return SENSE_VAO + REL_AVATAR;
+  if (!clockProfile) return 0.0f;
+  return layout_tv_ativo() ? REL_PERFIL_W : 54.0f;
 }
 static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
@@ -1654,8 +1671,8 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
       // a escuta (4) guarda a medida virtual de repouso para a faixa.
       if (!relogioQuer && senseEst && senseEst != 4) return pw; }
     float miolo = clockSocial ? larguraHoraPerfil(t1->w) - PAD_E - PAD_D :
-                   (float)t1->w + (clockProfile ? 54.0f : 0);
-    return sensePrefixoW() + miolo + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f);
+                   (float)t1->w + relogioRostoW();
+    return sensePreW + miolo + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f);
   }
   if (atvV2 && clockSettings && layout_tv_ativo() && !atvIcone[0]) {
     *t1 = txt_linha_corta(TXT_BODY, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
@@ -1715,15 +1732,7 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     desempenho_corpo_tam(dsMostra, &bw, &bh);
     if (bh > 0.0f) yc = r.y + NV_ILHA_H * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
-    { float pw = (senseEst && senseEst != 4) ? (senseEst == 5 ? senseFeitoW() : senseEst == 3 ? 69.0f : 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f) + 33.0f) : 0.0f;
-      /* I1/I2 (IDRAT/U6h8j/x5FexH): com o Sense na pilula o corpo vira o
-         degrade azul -> lilas -> azul do Sense com a luz correndo e o fio claro */
-      if (senseEst && senseEst != 4) {
-        int red = ajustes_animacoes_reduzidas();
-        /* atualizacao 15/12 I1-01 (IDRAT): na Pensando so a luz inferior do
-           fluido corre; a fileira de pontos (island-wave) saiu da ilha. */
-        (void)red;
-      }
+    { float pw = sensePreW;   /* o mesmo que larguraConteudo acabou de medir */
       if (!relogioQuer && senseEst) {
         if (senseEst == 4) sensePrefixo(r.x + (r.w - 32.0f) * 0.5f, yc, a);
         else sensePrefixo(r.x + (r.w - cw) * 0.5f, yc, a);
@@ -1747,6 +1756,13 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       gfx_cor((GfxRect){avX - PERFIL_VAO - 1, yc - PERFIL_SEPARADOR_H * .5f, 1, PERFIL_SEPARADOR_H},
               0, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
       menu_avatar_perfil(avX, yc - PERFIL_AVATAR * .5f, PERFIL_AVATAR, a);
+    } else if (layout_tv_ativo() && (clockProfile || relogioSenseTv())) {
+      /* disco colado no recuo direito; com o Sense o fio ja veio antes da hora */
+      float avX = x + cw + dw - REL_AVATAR;
+      if (!relogioSenseTv())
+        gfx_cor((GfxRect){ avX - REL_VAO - 1.0f, yc - REL_FIO_H * 0.5f, 1.0f, REL_FIO_H }, 0.0f,
+                GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+      menu_avatar(avX, yc - REL_AVATAR * 0.5f, REL_AVATAR, a);
     } else if (clockProfile) {
       // O divisor no meio do vao de 18 entre a hora e o avatar (cw reserva
       // 18 + 36). Estava em cw-60, 6 px DENTRO do texto da hora.
@@ -3342,7 +3358,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     float bw, bh;
     desempenho_corpo_tam(dsVez, &bw, &bh);
     alvoW += desempenho_linha_w(dsVez);
-    if (dsVez == DS_GRANDE) alvoW = 28.0f * 2.0f + (float)t1.w + desempenho_linha_w(dsVez);
+    if (dsVez == DS_GRANDE) alvoW = 28.0f * 2.0f + sensePreW + (float)t1.w + desempenho_linha_w(dsVez) + relogioRostoW();
     if (bw > alvoW) alvoW = bw;
     if (bh > 0.0f) alvoH = NV_ILHA_H + bh;
   }
@@ -3586,8 +3602,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float aS = camadaA * conteudoA * aPil;
       float rpx = raio <= 0.5f ? raio * R.h : raio;
       int ok;
+      /* o corpo escuro vale para os quatro estados: a luz so pinta a ponta */
+      gfx_cor(R, raio, GFX_TOK_RGB(NV_C_HOME21_C_0A101F), (GFX_HEXBYTE_F(0xEE)) * aS);
       if (senseEst == 1) {
-        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_HOME21_C_0A101F), (GFX_HEXBYTE_F(0xEE)) * aS);
         ok = gfx_sense_material(R, rpx, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, aS);
       } else {
         float est = senseEst == 2 ? 1.0f : senseEst == 5 ? 2.0f : 3.0f;
@@ -3599,6 +3616,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
         unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
         gfx_degrade(R, rpx, 1, 3, pos, cor);
       }
+      gfx_anel(R, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f * aS);   /* fio de 1 px da prancha */
     }
     desenharFocoRelogio(R, raio, camadaA);
     // AVISO CRITICO NA PILULA (mockup lote 5): a borda vermelha por dentro da

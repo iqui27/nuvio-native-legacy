@@ -2215,6 +2215,80 @@ static void montarRespostaSofaDeSlots(unsigned mask, SenseResposta *out) {
                 txtLoc(cnt >= 2 ? FT_SENSE_SOFA_COMBINAR : FT_SENSE_SOFA_MINIMO));
 }
 
+// O4-04/05/06 (W9f8qA, G6MdXo, s9twd): a sessao do sofa na propria cena. Os
+// participantes vao em fatos "part:<n>" (o perfil desta TV primeiro) e as acoes
+// em "pill:<tipo>"; `sofaDesde` e a hora em que o grupo se juntou nesta TV.
+static time_t sofaDesde;
+static int    sofaDesdePerfil;
+static int sofaNomes(unsigned mask, int comEu, char nomes[][64], int max) {
+  int np = perfis_n ? perfis_n() : 0, eu = perfis_ativo ? perfis_ativo() : 1, n = 0;
+  if (comEu && max > 0 && eu >= 1 && (mask & (1u << (eu - 1)))) copiarTxt(nomes[n++], 64, txtLoc("Você"));
+  for (int i = 0; i < np && n < max; i++) {
+    const ContaPerfil *cp = perfis_item ? perfis_item(i) : NULL;
+    if (!cp || cp->indice < 1 || cp->indice > SENSE_SOFA_MAX || cp->indice == eu) continue;
+    if (mask & (1u << (cp->indice - 1))) copiarTxt(nomes[n++], 64, cp->nome);
+  }
+  return n;
+}
+// "Você, Ana e Bruno".
+static void sofaJuntarNomes(char nomes[][64], int n, char *dst, size_t cap) {
+  char ini[256] = "";
+  if (cap) dst[0] = 0;
+  if (n <= 0) return;
+  if (n == 1) { copiarTxt(dst, cap, nomes[0]); return; }
+  for (int i = 0; i < n - 1; i++) {
+    size_t u = strlen(ini);
+    snprintf(ini + u, sizeof ini - u, "%s%s", i ? ", " : "", nomes[i]);
+  }
+  snprintf(dst, cap, txtLoc("%s e %s"), ini, nomes[n - 1]);
+}
+// Monta a sessao com ate quatro sugestoes. Sem titulo no catalogo devolve 0.
+static int sofaMontarSessao(unsigned mask, int retomada, SenseResposta *out) {
+  char nomes[SENSE_SOFA_MAX][64], quem[320];
+  int n = sofaNomes(mask, 1, nomes, SENSE_SOFA_MAX), nr;
+  SenseTitulo recs[SENSE_TITULOS_MAX];
+  SenseBloco *ba = &out->blocos[0], *bt = &out->blocos[1];
+  if (n < 2) return 0;
+  memset(recs, 0, sizeof recs);
+  nr = buscarNoCatalogo("", 4, 0, 0, 0, 0, recs);
+  if (nr <= 0) return 0;
+  if (nr > 4) nr = 4;
+  memset(out, 0, sizeof *out);
+  copiarTxt(out->intencao, sizeof out->intencao, "sofa");
+  sofaJuntarNomes(nomes, n, quem, sizeof quem);
+  if (retomada) snprintf(out->fala, sizeof out->fala, txtLoc("%s estão juntos de novo"), quem);
+  else if (nr == 1) copiarTxt(out->fala, sizeof out->fala, txtLoc("1 sugestão para vocês"));
+  else snprintf(out->fala, sizeof out->fala, txtLoc("%d sugestões para vocês"), nr);
+  out->nBlocos = 2;
+  ba->tipo = SENSE_B_ACAO;
+  ba->acaoTipo = SENSE_AC_SOFA;
+  ba->acaoExecutada = 1;
+  ba->acaoDesfeita = retomada;
+  copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc(FT_SENSE_SOFA_QUEM));
+  if (sofaDesde && sofaDesdePerfil == (perfis_ativo ? perfis_ativo() : 0)) {
+    struct tm tmv; char hm[8] = "", res[420];
+#if defined(_WIN32)
+    if (localtime_s(&tmv, &sofaDesde) == 0) strftime(hm, sizeof hm, "%H:%M", &tmv);
+#else
+    if (localtime_r(&sofaDesde, &tmv)) strftime(hm, sizeof hm, "%H:%M", &tmv);
+#endif
+    snprintf(res, sizeof res, txtLoc("%s · juntos desde %s"), quem, hm);
+    copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, res);   /* corta em caractere inteiro */
+  } else copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, quem);
+  for (int i = 0; i < n && i < 6; i++) {
+    char k[16];
+    snprintf(k, sizeof k, "part:%d", i);
+    adicionarFato(ba, k, nomes[i]);
+  }
+  adicionarFato(ba, "pill:trocar", txtLoc("Trocar perfis"));
+  adicionarFato(ba, "pill:encerrar", txtLoc("Encerrar sessão"));
+  bt->tipo = SENSE_B_TITULOS;
+  copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_PARA_AGORA));
+  bt->nTitulos = nr;
+  for (int i = 0; i < nr; i++) bt->titulos[i] = recs[i];
+  return 1;
+}
+
 static void preencherRespostaFamilia(int ligou, SenseResposta *out) {
   SenseBloco *ba;
   SenseTitulo recs[SENSE_TITULOS_MAX];
@@ -3791,6 +3865,23 @@ int senseacao_desfazer(void) {
     }
   }
 
+  if (rev && u.tipo == SENSE_AC_SOFA && u.sofaPrevMask) {
+    /* s9twd: desfazer o encerramento devolve a sessao inteira a cena */
+    SenseResposta de;
+    memset(&de, 0, sizeof de);
+    if (sofaMontarSessao(u.sofaPrevMask, 1, &de)) {
+      pthread_mutex_lock(&trava);
+      sincronizarSessaoSemTrava(pNow, gNow);
+      if (respAtual.geracao == u.geracao) {
+        de.geracao = respAtual.geracao;
+        de.undoDesfeito = 1;
+        respAtual = de;
+      }
+      pthread_mutex_unlock(&trava);
+      registrarContextoTitulos(&de);
+      return rev;
+    }
+  }
   if (rev) {
     pthread_mutex_lock(&trava);
     respAtual.undoDesfeito = 1;
@@ -4456,15 +4547,25 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
       sofaEncerrado = 1;
       memset(&resp, 0, sizeof resp);
       copiarTxt(resp.intencao, sizeof resp.intencao, "sofa");
-      copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_SOFA_ENCERRAR));
+      copiarTxt(resp.fala, sizeof resp.fala, txtLoc("Sessão encerrada"));
       resp.nBlocos = 1;
       resp.blocos[0].tipo = SENSE_B_ACAO;
       resp.blocos[0].acaoTipo = SENSE_AC_SOFA;
       resp.blocos[0].acaoExecutada = 1;
       copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
                 txtLoc(FT_SENSE_SOFA_QUEM));
-      copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo,
-                txtLoc(FT_SENSE_SOFA_ENCERRAR));
+      /* G6MdXo: o que muda, quem nao recebeu nada e ate quando da para voltar */
+      { char nomes[SENSE_SOFA_MAX][64], quem[200];
+        int no = sofaNomes(prevMask, 0, nomes, SENSE_SOFA_MAX);
+        SenseBloco *be = &resp.blocos[0];
+        sofaJuntarNomes(nomes, no, quem, sizeof quem);
+        if (no > 3) copiarTxt(be->acaoResumo, sizeof be->acaoResumo, txtLoc("As sugestões voltaram a ser só suas. Os outros perfis não receberam nada."));
+        else if (no > 1) snprintf(be->acaoResumo, sizeof be->acaoResumo, txtLoc("As sugestões voltaram a ser só suas. %s não receberam nada."), quem);
+        else if (no == 1) snprintf(be->acaoResumo, sizeof be->acaoResumo, txtLoc("As sugestões voltaram a ser só suas. %s não recebeu nada."), quem);
+        else copiarTxt(be->acaoResumo, sizeof be->acaoResumo, txtLoc("As sugestões voltaram a ser só suas."));
+        copiarTxt(be->corpo, sizeof be->corpo, txtLoc("Você pode desfazer até o próximo pedido."));
+        adicionarFato(be, "pill:desfazer", txtLoc("Desfazer"));
+        adicionarFato(be, "pill:fechar", txtLoc("Fechar")); }
       resp.temUndo = 1;
       resp.undoDisponivel = 1;
       copiarTxt(resp.undoResumo, sizeof resp.undoResumo, resp.blocos[0].acaoResumo);
@@ -5377,8 +5478,6 @@ int senseacao_sofa_combinar(void) {
   int prevFam = 0, cnt = 0;
   SenseSofa prev;
   SenseResposta resp;
-  SenseTitulo recs[SENSE_TITULOS_MAX];
-  int nr = 0;
   char exp[128];
 
   if (!sensesofa_definir) return 0;
@@ -5415,25 +5514,22 @@ int senseacao_sofa_combinar(void) {
   else
     copiarTxt(resp.fala, sizeof resp.fala, txtLoc(FT_SENSE_SOFA_SEM_GOSTO));
 
-  resp.nBlocos = 1;
-  resp.blocos[0].tipo = SENSE_B_ACAO;
-  resp.blocos[0].acaoTipo = SENSE_AC_SOFA;
-  resp.blocos[0].acaoExecutada = 1;
-  copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
-            txtLoc(FT_SENSE_SOFA_QUEM));
-  copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo, resp.fala);
-  resp.temUndo = 1;
-  resp.undoDisponivel = 1;
-  copiarTxt(resp.undoResumo, sizeof resp.undoResumo, resp.fala);
-
-  nr = buscarNoCatalogo("", SENSE_TITULOS_MAX, 0, 0, 0, 0, recs);
-  if (nr > 0) {
-    SenseBloco *bt = &resp.blocos[resp.nBlocos++];
-    bt->tipo = SENSE_B_TITULOS;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc(FT_SENSE_PARA_AGORA));
-    bt->nTitulos = nr;
-    for (int i = 0; i < nr; i++) bt->titulos[i] = recs[i];
-  }
+  sofaDesde = testeRelogioFn ? (time_t)testeRelogioFn() : time(NULL);
+  sofaDesdePerfil = pNow;
+  { char resumo[160];
+    copiarTxt(resumo, sizeof resumo, resp.fala);
+    if (!sofaMontarSessao(mask, 0, &resp)) {   /* sem catalogo: so a explicacao */
+      resp.nBlocos = 1;
+      resp.blocos[0].tipo = SENSE_B_ACAO;
+      resp.blocos[0].acaoTipo = SENSE_AC_SOFA;
+      resp.blocos[0].acaoExecutada = 1;
+      copiarTxt(resp.blocos[0].cabecalho, sizeof resp.blocos[0].cabecalho,
+                txtLoc(FT_SENSE_SOFA_QUEM));
+      copiarTxt(resp.blocos[0].acaoResumo, sizeof resp.blocos[0].acaoResumo, resp.fala);
+    }
+    resp.temUndo = 1;
+    resp.undoDisponivel = 1;
+    copiarTxt(resp.undoResumo, sizeof resp.undoResumo, resumo); }
 
   pthread_mutex_lock(&trava);
   sincronizarSessaoSemTrava(pNow, gNow);

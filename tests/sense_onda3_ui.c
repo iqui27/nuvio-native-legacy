@@ -1084,6 +1084,36 @@ static void testarSenseUiFluxos(void) {
   senseui_evento(&ev);
   frameSenseUi(0.05f);
   assert(sensesofa_ativo() == 1);
+  /* W9f8qA/G6MdXo/s9twd: a sessao traz os participantes e as acoes; Encerrar,
+     Desfazer e Trocar perfis fazem o que dizem. */
+  {
+    SenseResposta rs;
+    int nPart = 0, ix;
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && rs.nBlocos == 2);
+    for (int k = 0; k < rs.blocos[0].nFatos; k++) nPart += !strncmp(rs.blocos[0].fatos[k][0], "part:", 5);
+    assert(nPart == 2 && rs.blocos[1].nTitulos > 0 && rs.blocos[1].nTitulos <= 4);
+    assert(strstr(rs.blocos[0].acaoResumo, "juntos desde"));
+    assertGeometriaSenseUi("sofa sessao");
+    ix = acharAlvoSensePorRotulo("Encerrar sessão");
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(sensesofa_ativo() == 0);
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && !strcmp(rs.fala, "Sessão encerrada"));
+    assertGeometriaSenseUi("sofa encerrado");
+    ix = acharAlvoSensePorRotulo(FT_SENSE_OV_DESFAZER);
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(sensesofa_ativo() == 1);
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && rs.nBlocos == 2 && rs.blocos[0].acaoDesfeita);
+    assert(strstr(rs.fala, "juntos de novo"));
+    ix = acharAlvoSensePorRotulo("Trocar perfis");
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(senseacao_sofa_ativo() == 1 && senseacao_sofa_contagem() == 2);
+  }
 
   /* Reabrir Sofa -> Encerrar sofa visivel -> encerrar via clique */
   senseui_abrir_frase(FT_SENSE_SOFA_QUEM);
