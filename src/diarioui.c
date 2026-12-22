@@ -1204,12 +1204,13 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
         if (ajustes_vidro()) gfx_anel(mr, 0.5f, 1.0f, 1, 1, 1, 0.13f * a * fv);
       }
     }
-    gfx_icone((GfxRect){ mr.x + 14.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
+    gfx_icone((GfxRect){ mr.x + 12.0f, mr.y + 12.0f, 24.0f, 24.0f }, "pl_chevron-left",
+              hr, hg, hb, (emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
     escreverTokBruta(papelBodyL(), per, emMes ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
                      mr.x + 48.0f, mr.y + 10.0f, (float)pw + 8.0f, a);
-    gfx_icone((GfxRect){ mr.x + mw - 34.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-right",
-              hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
+    gfx_icone((GfxRect){ mr.x + mw - 36.0f, mr.y + 12.0f, 24.0f, 24.0f }, "pl_chevron-right",
+              hr, hg, hb,
+              (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
     if (ptr) {
       ponteiro_alvo(mr.x, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_ANT);
       if (!noLim) ponteiro_alvo(mr.x + mr.w * 0.5f, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_PROX);
@@ -1235,7 +1236,8 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
       if (fv < 0.98f) corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
       if (fv > 0.02f) plrui_linha_foco(cr, 28.0f, a * fv); }
     (void)emCofre;
-    gfx_icone((GfxRect){ cr.x + NV_R_CONTAINER, cr.y + NV_R_CARD, DU_CHIP_ICON, DU_CHIP_ICON }, "aj_cloud",
+    gfx_icone((GfxRect){ cr.x + NV_R_CONTAINER, cr.y + NV_R_CARD, DU_CHIP_ICON, DU_CHIP_ICON },
+              st.disponivel && st.ligado && !st.erro ? "aj_cloud-check" : "aj_cloud",
               hr, hg, hb, 0.85f * a);
     escreverTokBruta(papelBodyL(), cofLbl, NV_C_GLASS_FG, cr.x + DU_CHIP_H, cr.y + 14.f, (float)cw1 + 8.0f, a);
     escreverTokBruta(papelCap(), stLbl, stCor, cr.x + DU_CHIP_H + (float)cw1 + NV_R_COMPACT, cr.y + 19.0f, (float)cw2 + 8.0f, a);
@@ -1494,10 +1496,10 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
     gfx_icone((GfxRect){ px, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (pagD > 0 ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD > 0 ? 0.85f : GFX_TOK_A(NV_C_GLASS_FG_45)) * a);
     float pw = escreverTokBruta(papelCap(), pStr, NV_C_GLASS_FG_66, px + 28.0f, DU_PAG_Y, 100.0f, a);
     gfx_icone((GfxRect){ px + 36.0f + pw, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-right",
-              hr, hg, hb, (pagD + 1 < totPag ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD + 1 < totPag ? 0.85f : GFX_TOK_A(NV_C_GLASS_FG_45)) * a);
     if (ptr) {
       ponteiro_alvo(px - 8.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 0);
       ponteiro_alvo(px + pw + 24.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 1);

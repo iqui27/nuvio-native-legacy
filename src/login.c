@@ -1179,13 +1179,13 @@ static float cabecalho(float x, float y, float larg, const char *kicker, const c
   float y0 = y;
   if (kicker) {
     const char *k = i18n(kicker);
-    float w = txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), -1.0f, 0, 1.0f,
+    float w = txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_FG_55), -1.0f, 0, 1.0f,
                            (float)NV_TRACKING_FLOW00_KICKER);
     float caixa = LG_CAIXA(LABEL_S, LG_LEAD_AUTO);
     if (desenhar) {
-      TxtLinha l = txt_linha(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
-      txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_MUT), x + (larg - w) * 0.5f,
-                   y + (caixa - l.h) * 0.5f, 1.0f, (float)NV_TRACKING_FLOW00_KICKER);
+      TxtLinha l = txt_linha(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
+      txt_tracking(LG_TXT(LABEL_S), k, GFX_TOK_BYTES(NV_C_GLASS_FG_55), x + (larg - w) * 0.5f,
+                   y + (caixa - l.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_55), (float)NV_TRACKING_FLOW00_KICKER);
     }
     y += caixa + (float)NV_SP_BUTTONS;
   }
@@ -1229,7 +1229,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
                                 extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   float h2 = extra2 ? paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL),
-                                extra2, NV_C_GLASS_MUT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
+                                extra2, NV_C_GLASS_FG_66, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
   if (!desenhar) return h;
   { GfxRect b = { x, y, larg, h };
@@ -1247,7 +1247,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   if (extra2) {
     yy += (float)NV_SP_IN_BADGE;
     paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL),
-              extra2, NV_C_GLASS_MUT, x + LG_PAD, yy, in, 1, 1.0f, 3);
+              extra2, NV_C_GLASS_FG_66, x + LG_PAD, yy, in, 1, 1.0f, 3);
   }
   return h;
 }
@@ -1259,13 +1259,13 @@ static float dicaTecla(float x, float y, float larg, const char *tecla, const ch
   float cw, total, xx;
   if (!desenhar) return caixa;
   t = txt_linha(LG_TXT(CAPTION_STRONG), tecla, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  a = txt_linha(LG_TXT(CAPTION), acao, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+  a = txt_linha(LG_TXT(CAPTION), acao, GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
   cw = t.w + 2.0f * (float)NV_SP_IN_BADGE;
   total = cw + (float)NV_SP_IN_BADGE + a.w;
   xx = x + (larg - total) * 0.5f;
   corRet((GfxRect){ xx, y, cw, caixa }, (float)NV_R_BADGE, NV_C_GLASS_KEY, 1.0f);
   txt_desenhar_alpha(t, xx + (float)NV_SP_IN_BADGE, y + (caixa - t.h) * 0.5f, 1.0f);
-  txt_desenhar_alpha(a, xx + cw + (float)NV_SP_IN_BADGE, y + (caixa - a.h) * 0.5f, 1.0f);
+  txt_desenhar_alpha(a, xx + cw + (float)NV_SP_IN_BADGE, y + (caixa - a.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_55));
   return caixa;
 }
 
@@ -1408,12 +1408,12 @@ static void colunaQr(float x, float y, float larg, int vidro) {
   y += LG_QR_MOLDURA + (float)NV_SP_BUTTONS;
   // O endereco em texto e a saida de emergencia de quem nao tem camera — nao
   // e o caminho principal, e por isso vem em corpo pequeno.
-  if (url[0]) linha(LG_TXT(CAPTION), LG_CAIXA_CAPTION, url, NV_C_GLASS_MUT, x, y, larg, 1, 1.0f);
+  if (url[0]) linha(LG_TXT(CAPTION), LG_CAIXA_CAPTION, url, NV_C_GLASS_FG_66, x, y, larg, 1, 1.0f);
   y += LG_CAIXA_CAPTION + (float)NV_SP_BUTTONS;
   // Sinal de vida. Sem ele a tela fica parada por minutos e parece travada —
   // e a pessoa reinicia o app no meio do login. Respiracao lenta (ciclo de
   // 2s), nao piscada: piscar em texto de espera le como alerta.
-  { TxtLinha l = txt_linha(LG_TXT(CAPTION), "Aguardando a autorização…", GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+  { TxtLinha l = txt_linha(LG_TXT(CAPTION), "Aguardando a autorização…", GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
     float ponto = 2.0f * (float)NV_R_FLOW00_DOT, gap = (float)NV_SP_IN_BADGE;
     float total = ponto + gap + l.w, xx = cx - total * 0.5f;
     float a = ajustes_animacoes_reduzidas() ? 0.85f : 0.65f + 0.20f * sinf(pulso * 6.2831853f * 1000.0f / NV_MOTION_BREATHE_MS);
@@ -1436,7 +1436,7 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   y += paragrafo(LG_TXT(TITLE), LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT),
                  "Alguém vai configurar esta TV de longe?", NV_C_GLASS_FG, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BUTTONS;
-  y += paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, LG_LEAD_AUTO), "Diga estes números para a pessoa:", NV_C_GLASS_MUT, x, y, larg, 0, a, 2);
+  y += paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, LG_LEAD_AUTO), "Diga estes números para a pessoa:", NV_C_GLASS_FG_66, x, y, larg, 0, a, 2);
   y += (float)NV_SP_BLOCKS;
   if (desenhar) {
     const char *s = cod[0] ? cod : renovando == 1 ? codigoAnterior : "--- ---";
@@ -1448,7 +1448,7 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
                    codigoOp * codigoChegada, (float)NV_TRACKING_FLOW00_CODE);
     }
     if (renovando == 1)
-      linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_MUT, x, y, larg, 0, 1 - codigoOp);
+      linha(LG_TXT(TITLE), caixaCod, "Gerando um código novo…", NV_C_GLASS_FG_45, x, y, larg, 0, 1 - codigoOp);
   }
   y += caixaCod + (float)NV_SP_BLOCKS;
   if (renovando == 2) {
@@ -1464,7 +1464,7 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
   }
   y += paragrafo(LG_TXT(BODY), leadL,
                  "Ela digita os números neste endereço e entra com a conta que vai ficar nesta TV:",
-                 NV_C_GLASS_MUT, x, y, larg, 0, a, 3);
+                 NV_C_GLASS_FG_66, x, y, larg, 0, a, 3);
   y += (float)NV_SP_BUTTONS;
   if (desenhar) {
     TxtLinha l = txt_linha_corta(LG_TXT(SECTION), pag, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
@@ -1560,12 +1560,12 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
     }
     float cursor = 0.0f;
     if (visivel[0]) {
-      t = txt_linha_bruta(LG_TXT(BODY), visivel, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      t = txt_linha_bruta(LG_TXT(BODY_L), visivel, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       cursor = t.w;
       if (editando) {
         char prefixo[sizeof pontos];
         if (st_cursor_prefixo(ST_TECLADO, visivel, prefixo, sizeof prefixo))
-          cursor = txt_linha_bruta(LG_TXT(BODY), prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
+          cursor = txt_linha_bruta(LG_TXT(BODY_L), prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
       }
     }
     float reserva = editando ? NV_SP_ICON_LABEL + NV_FOCUS_RING_W : 0.0f;
@@ -1633,7 +1633,7 @@ static const char *iconeErro(SesEmailErro c) {
 static float linhaErro(float x, float y, float larg, const char *msg, const char *icone, int local, int desenhar) {
   float lead = LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL), ic = LG_CAIXA(BODY_L, 1.0f);
   float pad = (float)NV_SP_BLOCKS, iw = ic + (float)NV_SP_IN_BADGE;
-  unsigned cor = local ? NV_C_GLASS_MUT : NV_C_STATUS_RED;
+  unsigned cor = local ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED;
   TxtEstilo est = local ? LG_TXT(BODY_L) : LG_TXT(BODY_L_STRONG);
   float h = txt_bloco_corta(est, msg, GFX_TOK_BYTES(cor), x + pad + iw, y, larg - 2.0f * pad - iw, lead,
                             desenhar ? GFX_TOK_A(cor) : 0.0f, 3);

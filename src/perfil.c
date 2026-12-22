@@ -958,7 +958,7 @@ static void desenharCabecalhoPerfil(Uint32 agora, float a) {
                              NV_C_GLASS_FG_66, ox, oy, 200.0f, a);
     }
   } else {
-    gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_book-open", fr, fg, fb, fa * a);
+    gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_hard-drive", fr, fg, fb, fa * a);
     ox += 24.0f;
     ox += escreverTok(papelCap(), i18n("Diário local"), NV_C_GLASS_FG_66, ox, oy, 300.0f, a);
   }
@@ -1050,12 +1050,13 @@ static void desenharLinhaControles(float a, float segY) {
       if (ajustes_vidro()) corTok(pill, 0.5f, NV_C_GLASS_ROW_FOCUS, a);
       else corTok(pill, 0.5f, NV_C_SOLID_ROW_FOCUS, a);
     }
-    gfx_icone((GfxRect){ mx + 18.0f, my + 18.0f, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
+    gfx_icone((GfxRect){ mx + 16.0f, my + 16.0f, 24.0f, 24.0f }, "pl_chevron-left",
+              hr, hg, hb, (emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
     escreverTokBruta(papelBodyL(), per, NV_C_GLASS_FG,
                      mx + PF_MES_BTN + PF_SEG_PAD, my + 14.0f, 260.0f, a);
-    gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 18.0f, my + 18.0f, 20.0f, 20.0f },
-              "pl_chevron-right", hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
+    gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 16.0f, my + 16.0f, 24.0f, 24.0f },
+              "pl_chevron-right", hr, hg, hb,
+              (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
 
     alvoHub(mx, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, -1, 0);
     if (!noLim) alvoHub(mx + totW - PF_MES_BTN, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, 1, 0);

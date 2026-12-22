@@ -522,6 +522,7 @@ int gfx_efeitos_minimos(void) { return 0; }
 const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
 unsigned cat_revisao_itens(void) { return 0u; }
+int cat_n(void) { return 0; }
 void spotpessoa_pedir(const char *q, Uint32 ag) { (void)q; (void)ag; }
 void spotpessoa_atualizar(Uint32 ag) { (void)ag; }
 unsigned spotpessoa_geracao(void) { return 0u; }
@@ -1105,7 +1106,6 @@ void detail_pedir_reproduzir(void) {}
 int player_aberto(void) { return 0; }
 const CatItem *cat_item(int i) { return i == 0 ? &stubItens[0] : NULL; }
 int cat_indice_por_imdb(const char *id) { (void)id; return 0; }
-int cat_n(void) { return 0; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
 int vistoep_estado(const char *id, int t, int e) { (void)id; (void)t; (void)e; return -1; }
@@ -1309,6 +1309,8 @@ void psestilos_iniciar(void) {}
 void p8_veu_desenhar(const P8 *c, int r, float a) { (void)c; (void)r; (void)a; }
 const ContaPerfil *perfis_item_ativo(void) { for (int i = 0; i < gTotal; i++) if (gPs[i].indice == gAtivo) return &gPs[i]; return NULL; }
 void perfisedit_atualizar(float dt, Uint32 ag) { (void)dt; (void)ag; }
+int perfisedit_veu(void) { return PERFISEDIT_VEU_GERENCIAR; }
+void gfx_modal_blur_invalidar(void) {}
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= gTotal) return PERFIL_ACAO_NADA;
   if (gPs[i].temPin) return PERFIL_ACAO_PIN;
