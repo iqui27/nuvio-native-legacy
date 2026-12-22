@@ -329,7 +329,7 @@ static int observarHold(void *u, SDL_Event *e) {
 // cromado alem das acoes. O teto tem de cobrir acoes + cromado, senao o proprio
 // agrupamento expulsa "Row options" do menu.
 #ifdef NV_DESKTOP_UI
-#define CTX_MAX 20
+#define CTX_MAX 22
 #else
 #define CTX_MAX 20
 #endif

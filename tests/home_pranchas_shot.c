@@ -512,8 +512,9 @@ static int cenaP(void) {
     c.focoChave = chave; c.focoCol = 0;
     if (!focarCena(&c)) return 0;
     quadrosP(90, arqP("-antes"));
+    okLongoHome(); assert(ctx_aberto());
     ticV = __real_SDL_GetTicks();   // daqui em diante a gravacao do PNG nao conta como tempo
-    okLongoHome(); assert(ctx_aberto()); quadrosP(60, arqP("-menu"));
+    quadrosP(60, arqP("-menu"));
     teclaCtx(SDLK_RETURN);   // "Gerar novamente" e a primeira linha
     fprintf(stderr, "[p] desfazer=%d ctx=%d\n", ilhaacao_tem_desfazer(), ctx_aberto());
     const int filme = eh("UA17h"); if (!filme) ticPasso = 48;
