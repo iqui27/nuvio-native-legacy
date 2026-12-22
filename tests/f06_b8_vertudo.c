@@ -746,7 +746,7 @@ static void teste_geometria_e_clamp_parcial(void) {
   {
     int fundo = 0, halo = 0;
     for (int i = 0; i < spy_sombras_n; i++) {
-      if (!approx(spy_sombras[i].card.w, 222.0f, 0.5f)) continue;
+      if (!approx(spy_sombras[i].r.w, 222.0f, 0.5f)) continue;
       if (approx(spy_sombras[i].dy, 30.0f, 0.1f) && approx(spy_sombras[i].blur, 50.0f, 0.1f)) fundo++;
       if (approx(spy_sombras[i].dy, 0.0f, 0.1f) && approx(spy_sombras[i].blur, 44.0f, 0.1f)) halo++;
     }
