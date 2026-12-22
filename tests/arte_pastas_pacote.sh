@@ -31,10 +31,12 @@ for d in $pedidas; do [ -d "$stage/$d" ] || falta="$falta $d"; done
 
 # Os dois arquivos que src/aiostreamsui.c monta (aioui_arte): sem eles a pasta
 # entra vazia e o painel continua sem cara.
-# O Guia 2.0 usa as capas em V01 e o destaque de Interstellar em V03.
+# O Guia 2.0 usa as capas em V01, o destaque de Interstellar em V03 e as cenas
+# dos capítulos (V02), que as dicas do controle também desenham.
 for f in aiostreams/backdrop.jpg aiostreams/logo.png \
-         guia20/{past-lives-hero.jpg,past-lives-logo.png,andor-hero.jpg,interstellar-hero.jpg} \
-         guia20/{oppenheimer,pulp-fiction,the-batman,dune-part-two,interstellar,past-lives,arrival,reservoir-dogs,talk-to-me,smile}-poster.jpg; do
+         guia20/{past-lives,andor,interstellar,dune-part-two,severance,blade-runner-2049}-hero.jpg \
+         guia20/{past-lives,andor,dune-part-two,severance}-logo.png \
+         guia20/{oppenheimer,pulp-fiction,the-batman,dune-part-two,interstellar,past-lives,arrival,reservoir-dogs,talk-to-me,smile,andor,severance,blade-runner-2049,the-bear}-poster.jpg; do
   [ -s "$stage/$f" ] || { echo "arte pacote: $f ausente do pacote FAIL"; exit 1; }
 done
 

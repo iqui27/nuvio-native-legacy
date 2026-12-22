@@ -301,13 +301,16 @@ static void mensagemRafa(void) {
   juntosui_evento(&ev);
 }
 
-static void seedChat3(void) {
+/* `nova`: 1 = a reacao de Bia chega por ultimo. A pilha do video poe a mais nova
+ * em cima (P-01 e P-02); o painel lista da mais antiga para a mais nova (P-03). */
+static void seedChat3Ordem(int nova) {
   JsEvento ev1 = {0}, ev2 = {0};
   ev1.tipo = JSV_REACAO;
   snprintf(ev1.quem, sizeof ev1.quem, "nuvio:2");
   snprintf(ev1.nome, sizeof ev1.nome, "Bia");
   snprintf(ev1.k, sizeof ev1.k, "coracao");
-  juntosui_evento(&ev1);
+  if (!nova) juntosui_evento(&ev1);
+  else mensagemRafa();
 
   ev2.tipo = JSV_FRASE;
   snprintf(ev2.quem, sizeof ev2.quem, "nuvio:1");
@@ -318,8 +321,10 @@ static void seedChat3(void) {
   juntosui_evento(&ev2);
 
   motor.sala.m[1].cel = 1;
-  mensagemRafa();
+  if (!nova) mensagemRafa();
+  else juntosui_evento(&ev1);
 }
+static void seedChat3(void) { seedChat3Ordem(0); }
 
 /* Rostos sinteticos das pranchas (arquivos locais), se a pasta vier no ambiente. */
 static const char *rosto(const char *arquivo) {
@@ -503,14 +508,14 @@ static void capturarPlayerPorTema(int vid) {
   ajustes_definir_vidro(vid);
   // P-01 (vidro & solido): Chat M7 a direita sem superficie (reacao + frase + texto), Ilha em repouso
   setupBaseRoom(0);
-  seedChat3();
+  seedChat3Ordem(1);
   juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   renderFrames(16, 0, 1, 0);
   capturaPlayer(1, vid);
 
   // P-02 (vidro & solido): Regua M8 (1200x80, 5 reacoes + 3 frases, foco 0 = coracao, sem veu)
   setupBaseRoom(0);
-  seedChat3();
+  seedChat3Ordem(1);
   juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   juntosui_shot_abrir_regua(0);
   renderFrames(24, 0, 1, 0);
@@ -936,7 +941,8 @@ int main(int argc, char **argv) {
     setupBaseRoom(1);
     snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "pronto");
     motor.sala.rel.estado = JSE_TOCANDO;
-    motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 3000.0;
+    motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) + 3000.0;
+    juntosui_shot_arte(heroPath);   /* a prancha usa a arte inteira, sem o recorte da sala */
     juntosui_shot_contagem(3);
     renderFrames(12, 0, 0, 0);
     captura(vid ? "f10-C-01-vidro.png" : "f10-C-01-solido.png");
@@ -951,7 +957,8 @@ int main(int argc, char **argv) {
       setupBaseRoom(1);
       snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "pronto");
       motor.sala.rel.estado = JSE_TOCANDO;
-      motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 1000.0 * n;
+      motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) + 1000.0 * n;
+      juntosui_shot_arte(heroPath);
       juntosui_shot_contagem(n);
       renderFrames(12, 0, 0, 0);
       snprintf(nome, sizeof nome, "f10-C-%02d-%s.png", 4 - n, vid ? "vidro" : "solido");
@@ -966,7 +973,8 @@ int main(int argc, char **argv) {
   snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, "tocando");
   snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "tocando");
   motor.sala.rel.estado = JSE_TOCANDO;
-  motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) - 5000.0;
+  motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) - 5000.0;
+  juntosui_shot_arte(heroPath);
   motor.prontoAnterior = 1;
   motor.playArmado = 0;
   juntosui_shot_cinema_frame(heroPath);
