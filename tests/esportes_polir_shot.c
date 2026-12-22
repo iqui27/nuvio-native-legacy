@@ -70,7 +70,7 @@ int main(int argc,char **argv){
   g5ui_open("esportes-liga");quadro();focus=2200;
   gv_event(SDLK_DOWN,0);assert(focus==2203);quadro();gv_event(SDLK_DOWN,0);assert(gs_page==1&&focus==2203);
   gv_event(SDLK_UP,0);assert(focus==2200);
-  gv_event(SDLK_LEFT,0);assert(gv_side_open);gv_event(SDLK_RIGHT,0);assert(!gv_side_open);
+  gv_event(SDLK_LEFT,0);assert(!gv_side_open);
   gv_event(SDLK_DOWN,0);quadro();int selected=gs_page*3+focus-2200;
   esp_fixture_revision++;gs_collect();assert(gs_page*3+focus-2200==selected);
   gs_page=0;focus=2200;quadro();

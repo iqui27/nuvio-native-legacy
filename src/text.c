@@ -849,6 +849,9 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 38, PESO_TXT_B },   // TXT_VOD_38B (Dock)
   { 36, PESO_TXT_S },   // TXT_VOD_36S (Dock)
   { 19, PESO_TXT_R },   // TXT_VOD_19R (Dock)
+  { 27, PESO_TXT_B },   // TXT_VOD_27B (célula em foco da grade do guia)
+  { 25, PESO_TXT_B },   // TXT_VOD_25B (nome do canal nos cartões do guia)
+  { 29, PESO_TXT_B },   // TXT_VOD_29B (jogo na troca automática de canal)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -940,6 +943,10 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
   { 36, 600, TXT_VOD_36S },
   { 26, 500, TXT_VOD_26M },
   { 19, 400, TXT_VOD_19R },
+  { 27, 700, TXT_VOD_27B },
+  { 25, 700, TXT_VOD_25B },
+  { 34, 700, TXT_VOD_34B },
+  { 29, 700, TXT_VOD_29B },
 };
 
 TxtEstilo txt_papel_vod(int corpo, int peso) {
