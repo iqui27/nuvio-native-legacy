@@ -681,11 +681,13 @@ int main(int argc,char **argv){
   for(int cw=0;cw<2;cw++)if(tem(cw?&FILME_CW:&FILME)){
     /* LT-09: OK no cartao abre a ficha com o foco no filme; OK de novo toca. */
     if(cw)filme_progresso(&inventory[2],2280,114*60);
-    base("vod-filmes",VOD_ITEM+2);for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    base("vod-filmes",VOD_ITEM+2);focus=VOD_ITEM+pos_nome("Rua sem Saída 4K");vod_return_focus=focus;vod_hero=focus-VOD_ITEM;
+    for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
     activate(focus);assert(!strcmp(screen,"vod-titulo")&&selected==2&&focus==0);
     captura(w,dir,spec_de(cw?&FILME_CW:&FILME));
     assert(v21_filme_progresso(NULL)==cw&&focus==0&&nav<0);
-    go("vod-filmes");progresso_limpar();
+    tecla(SDLK_ESCAPE,0);assert(!strcmp(screen,"vod-filmes")&&focus>=VOD_ITEM&&!strcmp(vod_item(vod_order[focus-VOD_ITEM])->name,"Rua sem Saída 4K"));
+    progresso_limpar();
   }
   if(tem(&V03)){
     /* V-03: lateral aberta pelo ← no 1º cartao, foco em «Filmes» (800). */

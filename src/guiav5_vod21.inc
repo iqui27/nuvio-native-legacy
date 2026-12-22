@@ -1550,8 +1550,8 @@ static void v21_ep_linha(const V21Ep *v,float x,float y){
   unsigned cnum=f?V21_C_TINTA:NV_C_GLASS_FG_66;
   unsigned ctit=f?V21_C_TINTA:NV_C_GLASS_FG;
   unsigned cdur=f?V21_C_TINTA:NV_C_GLASS_FG_66;
-  float nw=v21_tx(22,600,v->num,cnum,tx,ty,200);
-  v21_tx(22,f?NV_TXT_TITLE_WEIGHT:500,v->nome,ctit,tx+nw+12,ty,fim-(tx+nw+12));
+  float nx=tx+(v->num[0]?v21_tx(22,600,v->num,cnum,tx,ty,200)+12:0);
+  v21_tx(22,f?NV_TXT_TITLE_WEIGHT:500,v->nome,ctit,nx,ty,fim-nx);
   v21_tx(16,500,v->dur,cdur,tx,ty+v21_caixa(22)+6,fim-tx);
   if(v->visto)gd_icone("aj_check",x+V21_LISTA_W-24-24,y+(V21_EP_H-24)*.5f,24,cdur);
   if(!v21_sem_alvo){

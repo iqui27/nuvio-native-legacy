@@ -762,7 +762,7 @@ static void trocaCorpo(float a) {
       else snprintf(s, sizeof s, "%s", i18n("Trocando de canal…"));
       st = txt_linha(txt_papel_vod(18, 500), s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       sx = AV_TR_DIR - 32.0f - (float)st.w;
-      plrui_respira(sx - 16.0f, yl, 8.0f, SDL_GetTicks(), ca);
+      plrui_respira_cor(sx - 16.0f, yl, 8.0f, SDL_GetTicks(), ca, NV_C_GLASS_FG);
       txt_desenhar_alpha(st, sx, yl - (float)st.h * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
       if (t->agora[0]) {
         TxtLinha ag = txt_linha_corta(txt_papel_vod(18, 500), t->agora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, sx - 36.0f - (x + 32.0f));
