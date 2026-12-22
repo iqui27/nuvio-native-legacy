@@ -7,11 +7,13 @@
 #include <string.h>
 
 enum { BOOT_LOGO_MS = 350, BOOT_REPOUSO_MS = 950, BOOT_PAINEL_ASSENTAR_MS = 517 };
-enum { VEU_CHEIO, VEU_COMPACTO, VEU_PARADO };
+// Sob pressao o veu nao para: a imagem so muda 10 vezes por segundo.
+enum { BOOT_VEU_PASSO_MS = 100 };
+enum { VEU_CHEIO, VEU_COMPACTO, VEU_ESPACADO };
 
 static struct {
   int habilitado, reduzido, qualidade, tentou;
-  float tempo, painelDesde, repousoDesde, fase, velocidade, pressao;
+  float tempo, painelDesde, repousoDesde, fase, velocidade, pressao, espera;
   float frente, frenteV, alfa, alfaV, logo, logoV, canto, cantoV;
   float fasePintada, frentePintada, rgbPintada[3];
   int imagem;
@@ -100,7 +102,7 @@ void boot_iniciar(int reduzido) {
   cena.reduzido = reduzido;
   const char *cheio = getenv("NUVIO_BOOT_CHEIO");
   cena.qualidade = cheio && !strcmp(cheio, "1") ? VEU_CHEIO : VEU_COMPACTO;
-  cena.tempo = cena.fase = cena.pressao = 0;
+  cena.tempo = cena.fase = cena.pressao = cena.espera = 0;
   cena.painelDesde = reduzido ? 0 : NV_MOTION_BOOT_PANEL_MS / 1000.0f;
   cena.repousoDesde = reduzido ? 0 : BOOT_REPOUSO_MS / 1000.0f;
   cena.velocidade = reduzido ? NV_MOTION_VEIL_SPEED_REST : NV_MOTION_VEIL_SPEED_BOOT;
@@ -124,9 +126,10 @@ void boot_pular(void) {
 
 void boot_atualizar(float dt, int reduzido) {
   if (!cena.habilitado) return;
-  if (!reduzido && dt > 1.0f / 30 && dt < 0.25f) {
+  // Os quadros do arranque sobem texturas e compilam shaders: nao contam.
+  if (!reduzido && !boot_ativo() && dt > 1.0f / 30 && dt < 0.25f) {
     cena.pressao += dt;
-    if (cena.pressao >= 1 && cena.qualidade != VEU_PARADO) {
+    if (cena.pressao >= 1 && cena.qualidade != VEU_ESPACADO) {
       cena.qualidade++;
       cena.pressao = 0;
       printf("[boot] veus qualidade=%d\n", cena.qualidade);
@@ -150,8 +153,11 @@ void boot_atualizar(float dt, int reduzido) {
     cena.canto = anim_mola2(&cena.cantoV, cena.canto, 1, dt, NV_MOTION_GLIDE_W);
     cena.velocidade = anim_mola(cena.velocidade, NV_MOTION_VEIL_SPEED_REST, dt, NV_MOLA_PAGINA);
   }
-  if (cena.qualidade != VEU_PARADO)
-    cena.fase = fmodf(cena.fase + cena.velocidade * dt, 6.2831853f);
+  cena.espera += dt;
+  if (cena.qualidade != VEU_ESPACADO || cena.espera >= BOOT_VEU_PASSO_MS / 1000.0f) {
+    cena.fase = fmodf(cena.fase + cena.velocidade * cena.espera, 6.2831853f);
+    cena.espera = 0;
+  }
 }
 
 GfxRect boot_logo(GfxRect canto, float *alfa) {
@@ -219,7 +225,7 @@ void boot_fundo_info(BootFundoInfo *out) {
   out->ativo = layout_tv_ativo();
   out->opaco = out->ativo && (!cena.habilitado || cena.alfa >= 0.999f);
   out->estatico = out->opaco && !boot_ativo() &&
-                  (!cena.habilitado || cena.reduzido || cena.qualidade == VEU_PARADO);
+                  (!cena.habilitado || cena.reduzido || cena.qualidade == VEU_ESPACADO);
   out->compacto = !cena.habilitado || cena.qualidade != VEU_CHEIO;
   out->qualidade = cena.qualidade;
   out->fase = cena.fase;

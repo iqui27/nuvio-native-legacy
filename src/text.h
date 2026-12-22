@@ -353,6 +353,20 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  // FLUXO 00 (pranchas de 22/12): login, Comecar, seletor, PIN e gerenciar
+  // perfis tambem desenham na Inter de TEXTO. So os pares que faltavam na
+  // lista do VOD; quem desenha pede por fluxo00_txt (fluxo00_ui.h).
+  TXT_F00_66S,  // "Quem está assistindo?" no seletor
+  TXT_F00_32S,  // tecla do teclado em foco
+  TXT_F00_32M,  // tecla do teclado em repouso
+  TXT_F00_30S,  // nome do perfil em foco na fila
+  TXT_F00_30M,  // nome do perfil em repouso na fila
+  TXT_F00_26S,  // digitos do PIN e nome em foco com 8 perfis
+  TXT_F00_26M,  // nome em repouso com 8 perfis
+  TXT_F00_25S,  // titulo de linha em foco no Comecar
+  TXT_F00_25M,  // linhas de Gerenciar perfis e do Comecar
+  TXT_F00_23M,  // subtitulo do seletor
+  TXT_F00_17B,  // linha pequena acima do titulo do seletor
   TXT_NFONTES
 } TxtEstilo;
 

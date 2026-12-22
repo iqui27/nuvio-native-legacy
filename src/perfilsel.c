@@ -68,6 +68,7 @@ extern GLuint   tex_obter_hero(const char *caminho) P8_WEAK;
 extern GLuint   tex_obter_logo_larg_qualquer(const char *caminho, float largLayout) P8_WEAK;
 extern int      tex_falhou(const char *caminho) P8_WEAK;
 extern float    tex_aspecto(const char *caminho) P8_WEAK;
+extern int      tex_opaca(const char *caminho) P8_WEAK;
 extern int      tex_marca_escura(const char *caminho) P8_WEAK;
 extern int      tex_logo_tom_unico(const char *caminho) P8_WEAK;
 #endif
@@ -84,7 +85,7 @@ extern int      tex_logo_tom_unico(const char *caminho) P8_WEAK;
 #define PS_AV_MAX       184.0f
 #define PS_AV_TV        224.0f
 #define PS_AV_TV_FOCO   264.0f
-#define PS_AV_TV_BASE   568.0f
+#define PS_AV_TV_BASE   569.0f
 #define PS_GAP_TV       106.0f
 #define PS_AV_CHEIO     168.0f
 #define PS_GAP_CHEIO     36.0f
@@ -398,10 +399,8 @@ static int perfilFluxo00(void) {
          P8_TEM(p8_veu_desenhar);
 }
 
-// O mural do Fluxo07 ainda usa a grade e o teclado compactos de edicao.
-static int editorFluxo00(void) {
-  return (p8Ativo || perfilFluxo00()) && ajustes_ps_fundo() != PS_FUNDO_FILMES;
-}
+// Gerenciar, adicionar e renomear abrem o modal do Fluxo 00 em qualquer fundo.
+static int editorFluxo00(void) { return p8Ativo || perfilFluxo00(); }
 
 static int p8PodeAtivar(void) {
   if (!P8_TEM(p8_init) || !P8_TEM(p8_key) || !P8_TEM(p8_tick) || !P8_TEM(p8_home))
@@ -447,6 +446,15 @@ static P8Input p8MontarEntrada(int reduzida) {
   return in;
 }
 
+// O catalogo usa "Filme" ou "Serie" quando ainda nao sabe o nome da obra.
+static int tituloDeVerdade(const PerfilCont *c) {
+  static const char *const genericos[] = { "Filme", "Filmes", "Série", "Séries" };
+  if (!c->titulo[0] || !strcmp(c->titulo, c->contentId) || !strncmp(c->titulo, "tt", 2)) return 0;
+  for (unsigned i = 0; i < sizeof genericos / sizeof *genericos; i++)
+    if (!strcmp(c->titulo, genericos[i]) || !strcmp(c->titulo, i18n(genericos[i]))) return 0;
+  return strcmp(c->titulo, "Movie") && strcmp(c->titulo, "Series");
+}
+
 static void p8AtualizarMidia(unsigned allowed, int bloqueado) {
   int i, m = perfis_n();
   for (i = 0; i < CONTA_PERFIL_MAX; i++) {
@@ -485,7 +493,9 @@ static void p8AtualizarMidia(unsigned allowed, int bloqueado) {
     } else {
       p8Midia[i].texLogo = 0;
     }
-    p8Midia[i].pronto = (bgOk && lgOk) ? 1 : 0;
+    // Sem a arte ou sem o nome (logo ou titulo) a previa nao aparece.
+    p8Midia[i].pronto = bgOk && lgOk && p8Midia[i].texBackdrop &&
+                        (p8Midia[i].texLogo || tituloDeVerdade(c));
   }
 }
 #ifdef AJUSTES_TESTE
@@ -1040,7 +1050,7 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   if (af < 0.01f) return;
   if (!k->tem) {
     if (nada) {
-      TxtLinha l = txt_linha_bruta(PERFIS_TXT(CAPTION), i18n("Nada a continuar"),
+      TxtLinha l = txt_linha_bruta(F00_TXT(CAPTION), i18n("Nada a continuar"),
                                   GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
       if (k->c.travaAviso[0]) {
         float yn = yTopo + PS_CONT_H * 0.25f;
@@ -1076,9 +1086,9 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   // O TEXTO NA BASE, como no cartao da Home: titulo em cima da meta, a barra
   // embaixo dos dois.
   livre = w - PS_CONT_PAD * 2.0f;
-  tit = txt_linha_corta_bruta(PERFIS_TXT(CAPTION_STRONG), k->c.titulo,
+  tit = txt_linha_corta_bruta(F00_TXT(CAPTION_STRONG), k->c.titulo,
                               GFX_TOK_BYTES(NV_C_GLASS_FG), 255, livre);
-  meta = txt_linha_corta_bruta(PERFIS_TXT(MIN), k->meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, livre);
+  meta = txt_linha_corta_bruta(F00_TXT(MIN), k->meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, livre);
   y = yTopo + ch - PS_CONT_PAD - PS_CONT_BAR - 6.0f
       - (float)meta.h - 4.0f - (float)tit.h;
   txt_desenhar_alpha(tit, x + PS_CONT_PAD, y, af);
@@ -2363,6 +2373,10 @@ static GLuint texturaAvatar(GfxRect a, const ContaPerfil *p, int focado) {
   return foto;
 }
 
+static int fotoOpaca(const ContaPerfil *p) {
+  return P8_TEM(tex_opaca) && p->avatarUrl[0] && tex_opaca(p->avatarUrl);
+}
+
 static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int focado, float a, Uint32 agora) {
   float raio = r.h * 0.5f;
   GLuint avLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
@@ -2401,20 +2415,12 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     gfx_anel(r, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
     char ini[8];
     inicialDe(p->nome, ini, sizeof ini);
-    TxtEstilo estilo = slot < 0 ? PERFIS_TXT(HERO) : TXT_PAPEL_FLOW00_INITIAL;
+    TxtEstilo estilo = slot < 0 ? F00_TXT(HERO) : TXT_PAPEL_FLOW00_INITIAL;
     perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
   }
   if (fotoOp > 0.0f) {
-    gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
-    if (perfilFluxo00() || p8Ativo) {
-      // O recorte do PNG é a máscara do rosto. Não aplique o fundo opaco do card.
-      gfx_rect(r, foto, GFX_ARTE, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), fotoOp * a);
-    } else {
-      gfx_card_forcar_cover_atual = 1;
-      gfx_rect(r, foto, GFX_CARD, 0, 0, 0, raio / r.h, 0, 0, 0, fotoOp * a);
-      gfx_card_forcar_cover_atual = 0;
-    }
-    gfx_tex_aspect_atual = 0;
+    int opaca = !(perfilFluxo00() || p8Ativo) || fotoOpaca(p);
+    perfis_ui_foto(r, foto, tex_aspecto(p->avatarUrl), opaca, fotoOp * a);
   }
   if (f > 0.01f)
     gfx_anel_fora(r, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
@@ -2496,15 +2502,16 @@ static void desenhaPin(Uint32 agora) {
     // alternaria a chave entre as capas e o seletor, quadro a quadro.
     if (modoFundo() == PS_FUNDO_FILMES)
       perfis_ui_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, NV_C_BG_NEUTRAL, 0.60f * animPin);
-    else perfis_ui_veu_fluxo00(animPin);
+    else perfis_ui_veu_fluxo00(animPin, 1);
+    desenharMarcaTV(1 - 0.60f * animPin);
     perfis_ui_modal_fluxo00(painel, a);
     tilePerfil((GfxRect){cx - 48, 209, 96, 96}, p, -1, 0, 1, a, agora);
     const char *status = verificando ? i18n("verificando…") : pinRede ? i18n("Sem conexão. Tente novamente.") :
                          pinErrado ? i18n("PIN incorreto") : i18n("4 dígitos");
-    unsigned cor = pinRede || pinErrado ? NV_C_STATUS_RED : NV_C_GLASS_FG_66;
+    unsigned cor = pinRede || pinErrado ? NV_C_STATUS_RED : NV_C_GLASS_FG_55;
     float limite = painel.w - 2 * NV_SP_FLOW00_PANEL;
-    TxtLinha nome = txt_linha_corta_bruta(PERFIS_TXT(TITLE), titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
-    TxtLinha sub = txt_linha_corta_bruta(PERFIS_TXT(BODY), status, GFX_TOK_BYTES(cor), 255, limite);
+    TxtLinha nome = txt_linha_corta_bruta(F00_TXT(TITLE), titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite);
+    TxtLinha sub = txt_linha_corta_bruta(F00_TXT(BODY), status, GFX_TOK_BYTES(cor), 255, limite);
     txt_desenhar_alpha(nome, cx - nome.w * 0.5f, 329, a);
     // T6: o aviso de PIN incorreto entra em 120 ms também no modal.
     float opStatus = !verificando && !pinRede && pinErrado ? a * pinErroAlfa : a;
@@ -2513,7 +2520,7 @@ static void desenhaPin(Uint32 agora) {
                    pin[0] ? "Apagar dígito" : "Cancelar", 1, a);
   } else {
     tilePerfil((GfxRect){cx - 66, 176, 132, 132}, p, -1, 0, 1, a, agora);
-    textoCentro(PERFIS_TXT(DISPLAY), titulo, 338, NV_C_GLASS_FG, a);
+    textoCentro(F00_TXT(DISPLAY), titulo, 338, NV_C_GLASS_FG, a);
   }
   float diam = modal ? 18.0f : PS_PONTO;
   float passoPonto = modal ? diam + NV_SP_ITEMS : PS_PONTO_PASSO;
@@ -2521,16 +2528,16 @@ static void desenhaPin(Uint32 agora) {
   px += pinDeslocamento();                    // T6: sin(50 t) * 18 * (1 - t/0,4), 400 ms
   for (int i = 0; i < PS_PIN_LEN; i++) {
     GfxRect ponto = {px + i * passoPonto, modal ? 421 : 434, diam, diam};
-    if (modal && pinErrado) gfx_arco(ponto, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+    if (modal && (pinErrado || pinRede)) gfx_arco(ponto, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_STATUS_RED), a);
     else {
       perfis_ui_cor(ponto, diam * 0.5f, modal ? NV_C_GLASS_FG_32 : NV_C_SURFACE_ACTIVE, a);
       perfis_ui_cor(ponto, diam * 0.5f, NV_C_GLASS_FG, pinPontos[i] * a);
     }
   }
-  if (!modal && verificando) textoCentro(PERFIS_TXT(BODY), i18n("verificando…"), 480, NV_C_GLASS_FG_88, a);
+  if (!modal && verificando) textoCentro(F00_TXT(BODY), i18n("verificando…"), 480, NV_C_GLASS_FG_88, a);
   else if (!modal && (pinErrado || pinRede)) {
     const char *msg = i18n(pinRede ? "Sem conexão. Tente novamente." : "PIN incorreto");
-    TxtLinha aviso = txt_linha_corta_bruta(PERFIS_TXT(BODY), msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+    TxtLinha aviso = txt_linha_corta_bruta(F00_TXT(BODY), msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                            NV_TELA_W - 2 * NV_SP_TV_SAFE - NV_SP_FLOW00_INSET);
     float x = cx - (aviso.w + NV_SP_FLOW00_INSET) * 0.5f;
     float op = pinRede ? a : a * pinErroAlfa;
@@ -2552,7 +2559,7 @@ static void desenhaPin(Uint32 agora) {
     unsigned tinta = f ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
     if (modal) {
       tinta = f ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG;
-      if (f) fluxo00_papel(r, NV_R_TILE, op);
+      if (f) { fluxo00_elevar(r, NV_R_TILE, op); fluxo00_papel(r, NV_R_TILE, op); }
       else perfis_ui_cor(r, NV_R_TILE, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, op);
     } else if (f) {
       float ar, ag, ab;
@@ -2568,7 +2575,7 @@ static void desenhaPin(Uint32 agora) {
       perfis_ui_icone((GfxRect){ r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado },
                       "aj_delete", tinta, op);
     } else {
-      perfis_ui_texto(txt_linha_bruta(modal ? PERFIS_TXT(NUM) : PERFIS_TXT(TITLE), teclas[i], GFX_TOK_BYTES(tinta), 255), r, op);
+      perfis_ui_texto(txt_linha_bruta(modal ? F00_TXT(NUM) : F00_TXT(TITLE), teclas[i], GFX_TOK_BYTES(tinta), 255), r, op);
     }
   }
 }
@@ -2576,17 +2583,19 @@ static void desenhaPin(Uint32 agora) {
 static void estadoLista(Uint32 agora, float a) {
   int login = semConta(), erro = estadoSync() == SYNC_FALHOU;
   if (login) {
-    textoCentro(PERFIS_TXT(BODY), i18n("Os perfis moram na conta Nuvio. Entre para escolher quem está assistindo."),
+    textoCentro(F00_TXT(BODY), i18n("Os perfis moram na conta Nuvio. Entre para escolher quem está assistindo."),
                 330, NV_C_GLASS_FG_66, a);
   } else if (perfilFluxo00()) {
     float cx = NV_TELA_W * 0.5f;
-    if (erro) perfis_ui_icone((GfxRect){cx - 22, 604, 44, 44}, "aj_circle-alert", NV_C_STATUS_RED, a);
-    else perfis_ui_spinner(cx, 604, agora, ajustes_animacoes_reduzidas(), a);
+    if (erro) perfis_ui_icone((GfxRect){cx - 24, 603, 48, 48}, "aj_circle-alert", NV_C_STATUS_RED, a);
+    else perfis_ui_spinner(cx, 605, agora, ajustes_animacoes_reduzidas(), a);
     const char *status = erro ? i18n("Não foi possível carregar os perfis. OK: tentar novamente") :
                          cargaComSaida() ? i18n("Os perfis estão demorando para chegar") :
                          i18n("Carregando os perfis da sua conta…");
-    textoCentro(PERFIS_TXT(BODY_L), status, 666, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
-    if (!cargaComSaida()) return;
+    textoCentro(F00_TXT(BODY_L_STRONG), status, 667, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, a);
+    // Na falha a frase ja diz o que o OK faz. As pilulas so aparecem quando a
+    // pessoa pede a outra saida (Voltar ou direita: Voltar ao login).
+    if (!cargaComSaida() || (erro && !acaoDaCarga())) return;
   } else {
     float passo = erro ? 240 : 276;
     for (int i = 0; i < 4; i++) {
@@ -2599,9 +2608,9 @@ static void estadoLista(Uint32 agora, float a) {
       perfis_ui_spinner(NV_TELA_W * 0.5f, 700, agora, ajustes_animacoes_reduzidas(), a);
       return;
     }
-    textoCentro(PERFIS_TXT(TITLE), i18n(erro ? "Não foi possível carregar os perfis" :
+    textoCentro(F00_TXT(TITLE), i18n(erro ? "Não foi possível carregar os perfis" :
                 "Os perfis estão demorando para chegar"), erro ? 620 : 700, NV_C_GLASS_FG, a);
-    if (erro) textoCentro(PERFIS_TXT(BODY), i18n("Confira a conexão da TV."), 675, NV_C_GLASS_FG_66, a);
+    if (erro) textoCentro(F00_TXT(BODY), i18n("Confira a conexão da TV."), 675, NV_C_GLASS_FG_66, a);
   }
   const char *nomes[] = {i18n("Tentar novamente"), i18n(login ? "Entrar" : "Voltar ao login")};
   const char *icones[] = {"aj_refresh-cw", login ? "aj_log-in" : "aj_log-out"};
@@ -2612,7 +2621,8 @@ static void estadoLista(Uint32 agora, float a) {
     int focado = acaoDaCarga() == i;
     if (!focado)
       perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
+    if (p8EhTv()) perfis_ui_acao(r, nomes[i], icones[i], focado, a);
+    else modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
     ponteiro_alvo(r.x, r.y, r.w, r.h, cargaFocar, i ? voltarLogin : perfisRetentar, i, 0);
     x += r.w + NV_SP_BUTTONS;
   }
@@ -2725,30 +2735,17 @@ static void p8DesenharCinema(float a) {
   // Ponte suave a partir de Y=630. Como em martian-fade, a arte passa
   // de transparente a opaca nos primeiros 45% e deixa o veu vivo por baixo.
   GfxRect painel = { 0.0f, 630.0f, 1920.0f, 450.0f };
-  GLuint texBg = md->texBackdrop;
-  if (texBg) {
-    float asp = (P8_TEM(tex_aspecto) && md->backdropUrl[0]) ? tex_aspecto(md->backdropUrl) : (16.0f / 9.0f);
-    if (asp <= 0.01f) asp = 16.0f / 9.0f;
-    gfx_tex_aspect_atual = asp;
-    gfx_rect(painel, texBg, GFX_VITRINE, 0.0f, 0.59f, -0.45f, 0.0f,
-             GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
-             GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B), cinA);
-    gfx_tex_aspect_atual = 0.0f;
-  } else {
-    // Sem arte, mantem o contraste dos textos sem cobrir o topo do painel.
-    const float pos[2] = { 0.0f, 0.45f };
-    const unsigned cores[2] = {
-      NV_C_P8_CINEMA_SCRIM_B & ~255u,
-      p8CorAlfa(NV_C_P8_CINEMA_SCRIM_B, cinA)
-    };
-    gfx_degrade(painel, 0.0f, 0, 2, pos, cores);
-  }
+  float asp = P8_TEM(tex_aspecto) ? tex_aspecto(md->backdropUrl) : (16.0f / 9.0f);
+  gfx_tex_aspect_atual = asp > 0.01f ? asp : 16.0f / 9.0f;
+  gfx_rect(painel, md->texBackdrop, GFX_VITRINE, 0.0f, 0.59f, -0.45f, 0.0f,
+           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
+           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B), cinA);
+  gfx_tex_aspect_atual = 0.0f;
 
   // Kicker em X=128, Y=805
-  txt_tracking(TXT_PAPEL_CAPTION_STRONG, i18n("CONTINUAR ASSISTINDO"),
+  txt_tracking(fluxo00_txt(17, 700), i18n("CONTINUAR ASSISTINDO"),
                GFX_TOK_BYTES(NV_C_P8_CINEMA_KICKER),
-               128.0f, 805.0f, cinA * GFX_TOK_A(NV_C_P8_CINEMA_KICKER),
-               (float)NV_TRACKING_FLOW00_KICKER);
+               128.0f, 805.0f, cinA * GFX_TOK_A(NV_C_P8_CINEMA_KICKER), 2.1f);
 
   // Logotipo em X=128, Y=844 (490x82 contain) ou fallback titulo 40/700
   GLuint texLg = md->texLogo;
@@ -2765,7 +2762,7 @@ static void p8DesenharCinema(float a) {
     gfx_rect(lr, texLg, escura ? GFX_MARCA : GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), cinA);
   } else {
-    TxtLinha tit = txt_linha_corta_bruta(TXT_PAPEL_DISPLAY, k->c.titulo,
+    TxtLinha tit = txt_linha_corta_bruta(F00_TXT(DISPLAY), k->c.titulo,
                                          GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 490.0f);
     txt_desenhar_alpha(tit, 128.0f, 844.0f + (82.0f - (float)tit.h) * 0.5f,
                        cinA * GFX_TOK_A(NV_C_TEXT_PRIMARY));
@@ -2791,18 +2788,17 @@ static void p8DesenharCinema(float a) {
     if (frac > 1.0) frac = 1.0;
     char pctTxt[16];
     snprintf(pctTxt, sizeof pctTxt, "%d%%", (int)(frac * 100.0 + 0.5));
-    TxtLinha pctL = txt_linha_bruta(TXT_PAPEL_BODY_L_STRONG, pctTxt,
-                                    GFX_TOK_BYTES(NV_C_P8_CINEMA_KICKER), 255);
+    TxtLinha pctL = txt_linha_bruta(txt_papel_vod(20, 600), pctTxt,
+                                    GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     pctW = (float)pctL.w + 16.0f;
-    txt_desenhar_alpha(pctL, 618.0f - (float)pctL.w, 946.0f,
-                       cinA * GFX_TOK_A(NV_C_P8_CINEMA_KICKER));
+    txt_desenhar_alpha(pctL, 618.0f - (float)pctL.w, 946.0f, cinA);
   }
   {
     float maxMeta = 490.0f - pctW;
     if (maxMeta < 80.0f) maxMeta = 80.0f;
-    TxtLinha metaL = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, metaTxt,
-                                           GFX_TOK_BYTES(NV_C_P8_SUBTITLE), 255, maxMeta);
-    txt_desenhar_alpha(metaL, 128.0f, 946.0f, cinA * GFX_TOK_A(NV_C_P8_SUBTITLE));
+    TxtLinha metaL = txt_linha_corta_bruta(txt_papel_vod(20, 500), metaTxt,
+                                           GFX_TOK_BYTES(NV_C_GLASS_FG), 255, maxMeta);
+    txt_desenhar_alpha(metaL, 128.0f, 946.0f, cinA * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
 
   // Trilho Y=986 (490x6) somente quando durSeg > 0
@@ -2841,41 +2837,41 @@ static void desenharMarcaTV(float a) {
   }
 }
 
+// Texto de uma linha centrado numa caixa da prancha (x central, topo, altura).
+static void linhaTracking(TxtEstilo estilo, const char *s, unsigned cor, float cy, float tracking, float a) {
+  float w = txt_tracking(estilo, s, GFX_TOK_BYTES(cor), -1.0f, 0, 1.0f, tracking);
+  int corpo;
+  txt_estilo_medidas(estilo, &corpo, NULL);
+  txt_tracking(estilo, s, GFX_TOK_BYTES(cor), (NV_TELA_W - w) * 0.5f, cy - corpo * 0.605f,
+               a * GFX_TOK_A(cor), tracking);
+}
+
 static void cabecalhoPerfisTV(float a) {
   // 1. Painel Cinema (atras da fila/logo/cabecalho/gerenciar)
   p8DesenharCinema(a);
 
-  desenharMarcaTV(a);
+  // Com o PIN ou o editor na frente, a marca vai nitida por cima do desfoque.
+  if (pinDe < 0 && !(pinVisivel >= 0 && pinCartao > 0.004f) && !perfisedit_aberto() && editorVeuMs <= 0.5f)
+    desenharMarcaTV(a);
 
-  // 3. Cabecalho (p8_intro 0): x=610, y=98 + 22*(1-intro), w=700
-  if (P8_TEM(p8_intro)) {
-    float intro0 = p8Ativo ? p8_intro(&p8Cena, 0) : perfilGlide(0);
-    float hOp = p8Ativo ? intro0 * a : a;
-    if (hOp > 0.004f) {
-      float hw = 1120.0f;
-      float hcx = NV_TELA_W * 0.5f, hx = hcx - hw * 0.5f;
-      float hy = (perfis_n() ? 98.0f : 390.0f) + 22.0f * (1.0f - intro0);
-      const char *kicker = i18n("BEM-VINDO DE VOLTA");
-      float kw = txt_tracking(TXT_PAPEL_CAPTION_STRONG, kicker,
-                              GFX_TOK_BYTES(NV_C_P8_KICKER),
-                              -1.0f, hy, 1.0f, (float)NV_TRACKING_FLOW00_KICKER);
-      txt_tracking(TXT_PAPEL_CAPTION_STRONG, kicker,
-                   GFX_TOK_BYTES(NV_C_P8_KICKER),
-                   hcx - kw * 0.5f, hy, hOp * GFX_TOK_A(NV_C_P8_KICKER),
-                   (float)NV_TRACKING_FLOW00_KICKER);
-      TxtLinha tit = txt_linha_corta_bruta(perfis_n() ? TXT_AJ_NUM64 : TXT_PAPEL_HERO, i18n("Quem está assistindo?"),
-                                           GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, hw);
-      float ty = hy + 30.0f;
-      txt_desenhar_alpha(tit, hcx - (float)tit.w * 0.5f, ty,
-                         hOp * GFX_TOK_A(NV_C_TEXT_PRIMARY));
-      float sy = ty + (float)tit.h + 14.0f;
-      txt_bloco_centro_bruto(TXT_PAPEL_BODY_L,
-                             i18n("Cada perfil tem sua própria lista e seu próprio progresso."),
-                             GFX_TOK_BYTES(NV_C_P8_SUBTITLE),
-                             hx, sy, hw, 28.0f,
-                             hOp * GFX_TOK_A(NV_C_P8_SUBTITLE), 2);
-    }
-  }
+  // 3. Cabecalho (p8_intro 0). A fila traz o titulo maior no alto; sem perfis
+  // (carregando e falha) o mesmo texto desce para o meio, no corpo de titulo.
+  if (!P8_TEM(p8_intro)) return;
+  float intro0 = p8Ativo ? p8_intro(&p8Cena, 0) : perfilGlide(0);
+  float hOp = p8Ativo ? intro0 * a : a;
+  if (hOp <= 0.004f) return;
+  int fila = perfis_n() > 0;
+  float y = (fila ? 98.0f : 387.0f) + 22.0f * (1.0f - intro0);
+  linhaTracking(fila ? fluxo00_txt(17, 700) : F00_TXT(LABEL_S), i18n("BEM-VINDO DE VOLTA"),
+                NV_C_GLASS_FG_55, y + 10.5f, fila ? 3.4f : (float)NV_TRACKING_FLOW00_KICKER, hOp);
+  linhaTracking(fila ? fluxo00_txt(66, 600) : F00_TXT(HERO), i18n("Quem está assistindo?"),
+                NV_C_GLASS_FG, y + (fila ? 74.0f : 65.5f), fila ? -2.4f : (float)NV_TRACKING_FLOW00_HERO, hOp);
+  unsigned cor = fila ? NV_C_P8_SUBTITLE : NV_C_GLASS_FG_66;
+  const float larg = 1120.0f;
+  txt_bloco_centro_bruto(fila ? fluxo00_txt(23, 500) : F00_TXT(BODY_L),
+                         i18n("Cada perfil tem sua própria lista e seu próprio progresso."),
+                         GFX_TOK_BYTES(cor), (NV_TELA_W - larg) * 0.5f, y + (fila ? 127.0f : 109.0f),
+                         larg, 28.0f, hOp * GFX_TOK_A(cor), 2);
 }
 
 static void haloPerfilTV(GfxRect ar, const ContaPerfil *p, int i, float f, float opBase) {
@@ -2903,17 +2899,14 @@ static void haloPerfilTV(GfxRect ar, const ContaPerfil *p, int i, float f, float
 }
 
 static void rodapePerfisTV(Uint32 agora, float a) {
-  // A espera substitui só o rodapé. Não remontar a fila nem reexibir
-  // Gerenciar entre o fim da preparação e o primeiro quadro da Home.
+  // Na espera o rodapé continua no lugar, em repouso e sem alvo.
   if (preparando) {
     float cx = NV_TELA_W * 0.5f;
     perfis_ui_spinner(cx, 724, agora, ajustes_animacoes_reduzidas(), a);
-    textoCentro(PERFIS_TXT(BODY_L), i18n("Preparando o perfil…"), 786, NV_C_GLASS_FG_88, a);
-    return;
+    textoCentro(F00_TXT(BODY_L_STRONG), i18n("Preparando o perfil…"), 786, NV_C_GLASS_FG_88, a);
   }
-  if (p8Cena.entering) return;
   // 5. Botao Gerenciar perfis (p8_manage + p8_intro 9)
-  if (rodapeVisivel() && P8_TEM(p8_manage)) {
+  if (perfis_n() > 0 && P8_TEM(p8_manage)) {
     float introM = p8Ativo ? (P8_TEM(p8_intro) ? p8_intro(&p8Cena, 9) : 1.0f)
                            : perfilGlide(nFila() + 1);
     float mOp = introM * a;
@@ -2924,6 +2917,7 @@ static void rodapePerfisTV(Uint32 agora, float a) {
       float mf = perfisedit_aberto() ? 0.0f : p8Cena.weight[P8_MANAGE];
       int focada = mf > 0.5f;
       if (mf > 0.01f) fluxo00_luz(r, mf * mOp);
+      if (!focada) fluxo00_sombra(r, r.h * 0.5f, 8, 18, NV_C_FLOW00_SHADOW, 0x22 / 92.0f * mOp);
       if (focada) {
         fluxo00_papel(r, r.h * 0.5f, mOp);
       } else {
@@ -2931,9 +2925,8 @@ static void rodapePerfisTV(Uint32 agora, float a) {
                 GFX_TOK_A(NV_C_P8_MANAGE_BG) * mOp);
       }
       unsigned tinta = focada ? NV_C_P8_MANAGE_INK : NV_C_P8_MANAGE_FG;
-      TxtEstilo estM = focada ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
-      const float ic = 20.0f, gap = 12.0f;
-      TxtLinha rot = txt_linha_corta_bruta(estM, i18n("Gerenciar perfis"),
+      const float ic = 22.0f, gap = NV_SP_BUTTONS;
+      TxtLinha rot = txt_linha_corta_bruta(F00_TXT(LABEL), i18n("Gerenciar perfis"),
                                            GFX_TOK_BYTES(tinta), 255, r.w - ic - gap - 32.0f);
       float totW = ic + gap + (float)rot.w;
       float rx = r.x + (r.w - totW) * 0.5f;
@@ -2979,9 +2972,8 @@ static void desenharP8(Uint32 agora, float a) {
       if (asp > 1.0f) dh = dw / asp;
       else if (asp < 1.0f) dw = dh * asp;
       GfxRect dst = { ar.x + (ar.w - dw) * 0.5f, 553.0f - dh, dw, dh };
-      gfx_tex_aspect_atual = 0.0f;
-      gfx_rect(dst, avTex, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
-               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), avOp);
+      if (!texLocal && fotoOpaca(p)) perfis_ui_foto(caixa, avTex, asp, 1, avOp);
+      else perfis_ui_foto(dst, avTex, asp, 0, avOp);
     } else {
       char ini[8];
       inicialDe(p->nome, ini, sizeof ini);
@@ -2993,32 +2985,15 @@ static void desenharP8(Uint32 agora, float a) {
     // Nome em Y=584, centrado em 202 + 216*i (w=192): selo PIN medido primeiro
     float cxCol = 202.0f + 216.0f * (float)i;
     int emFoco = f > 0.5f;
-    TxtEstilo estNome = emFoco ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+    TxtEstilo estNome = fluxo00_txt(26, emFoco ? 600 : 500);
     unsigned corNome = emFoco ? NV_C_TEXT_PRIMARY : NV_C_P8_NAME_REST;
-    int temPin = perfis_acesso_protegido(p);
-    const float pinIc = 14.0f, pinInGap = 4.0f, pinGap = 8.0f;
-    TxtLinha pinL = {0};
-    float pinW = 0.0f;
-    if (temPin) {
-      pinL = txt_linha_bruta(TXT_PAPEL_MIN, "PIN", GFX_TOK_BYTES(NV_C_P8_PIN_FG), 255);
-      pinW = pinGap + pinIc + pinInGap + (float)pinL.w;
-    }
-    float maxNomeW = 192.0f - pinW;
-    if (maxNomeW < 24.0f) maxNomeW = 24.0f;
+    float pinW = perfis_acesso_protegido(p) ? perfis_ui_largura_pin(0) + NV_SP_ITEMS : 0.0f;
     char nomeBuf[128];
-    p8TruncarGrafemas(estNome, p->nome, maxNomeW, nomeBuf, sizeof nomeBuf);
+    p8TruncarGrafemas(estNome, p->nome, fmaxf(24.0f, 192.0f - pinW), nomeBuf, sizeof nomeBuf);
     TxtLinha nomeL = txt_linha_bruta(estNome, nomeBuf, GFX_TOK_BYTES(corNome), 255);
-    float totW = (float)nomeL.w + pinW;
-    float nx = cxCol - totW * 0.5f;
+    float nx = cxCol - ((float)nomeL.w + pinW) * 0.5f;
     txt_desenhar_alpha(nomeL, nx, 584.0f, opBase * GFX_TOK_A(corNome));
-    if (temPin) {
-      float px = nx + (float)nomeL.w + pinGap;
-      perfis_ui_icone((GfxRect){ px, 584.0f + ((float)nomeL.h - pinIc) * 0.5f, pinIc, pinIc },
-                      "aj_lock", NV_C_P8_PIN_FG, opBase);
-      txt_desenhar_alpha(pinL, px + pinIc + pinInGap,
-                         584.0f + ((float)nomeL.h - (float)pinL.h) * 0.5f,
-                         opBase * GFX_TOK_A(NV_C_P8_PIN_FG));
-    }
+    if (pinW > 0) perfis_ui_selo_pin(nx + nomeL.w + NV_SP_ITEMS, 584.0f + nomeL.h * 0.5f, 1, 0, opBase);
 
     if (!preparando && pinDe < 0 && !perfisedit_aberto() && !p8Cena.entering && !gfx_transformado()) {
       ponteiro_alvo(ar.x, ar.y, ar.w, (584.0f + (float)nomeL.h) - ar.y,
@@ -3036,7 +3011,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   if (preparando && !p8Ativo && (!fluxo00 || !m)) {
     const ContaPerfil *p = perfis_item(foco);
     if (p) tilePerfil((GfxRect){cx - 108, 300, 216, 216}, p, foco, 0, 1, a, agora);
-    textoCentro(PERFIS_TXT(TITLE), i18n("Preparando o perfil…"), 544, NV_C_GLASS_FG, a);
+    textoCentro(F00_TXT(TITLE), i18n("Preparando o perfil…"), 544, NV_C_GLASS_FG, a);
     int ativo = ajustes_animacoes_reduzidas() ? 0 : (agora / 320) % 3;
     for (int i = 0; i < 3; i++) {
       GfxRect ponto = {cx - 5 + (i - 1) * NV_SP_FLOW00_COMPACT, 606, 10, 10};
@@ -3055,7 +3030,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
   if (!transicao || pose.tituloSeletor > 0) {
     float opTitulo = transicao ? pose.tituloSeletor : a;
     if (fluxo00) cabecalhoPerfisTV(opTitulo);
-    else textoCentro(PERFIS_TXT(DISPLAY), i18n(!m && semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
+    else textoCentro(F00_TXT(DISPLAY), i18n(!m && semConta() ? "Nenhuma conta conectada" : "Quem está assistindo?"),
                      PS_TITULO_Y + subida, NV_C_GLASS_FG, opTitulo);
   }
   if (!m) { estadoLista(agora, a); return; }
@@ -3075,7 +3050,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     // A fila do Fluxo00 repousa em outra base. Sem ela, y já é o centro de G-08.
     y = t11Lerp(y, destino.y - destino.diametro * 0.5f, pose.progresso);
     float repouso = fluxo00 ? t11Lerp(0.76f, 1, pose.progresso) : 1;
-    PerfisFila fila = { TXT_G30M, TXT_G30B, NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY,
+    PerfisFila fila = { TXT_F00_30M, TXT_F00_30S, NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY,
                         limiteNome, pose.progresso, pose.fileira, pose.extras };
     PerfisGrade grade = { x, d, gap, pose.fileira * repouso, pose.tituloGrade, pose.selos,
                           gestao.reduzida, y + d * 0.5f, fluxo00 ? &fila : NULL };
@@ -3107,6 +3082,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     float entra = transicao ? 1 : perfilGlide(i + 1);
     float op = transicao ? pose.extras : (ajustes_animacoes_reduzidas() ? a : fminf(a, entra));
     float topo = y + (d - lado) * (fluxo00 ? 1.0f : 0.5f) + (1 - entra) * NV_MOTION_ENTER_DY;
+    if (fluxo00) topo -= 2 * f;   // a base do rosto em foco sobe de 569 para 567
     GfxRect av = { coluna - lado * 0.5f, topo, lado, lado };
     if (i == foco) av.x += perfilBorda.x;
     if (p) {
@@ -3116,10 +3092,11 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
         tilePerfil(av, p, i, 0, i == foco, op * (0.76f + 0.24f * f), agora);
       } else if (!transicao) tilePerfil(av, p, i, f, i == foco, op, agora);
     } else if (fluxo00) {
-      float ic = lado * (102.0f / PS_AV_TV);
-      float recuo = (lado - ic) * 0.5f;
-      perfis_ui_icone((GfxRect){ av.x + recuo, av.y + recuo, ic, ic }, "aj_plus",
-                      NV_C_TEXT_PRIMARY, (0.76f + 0.24f * f) * op);
+      // O sinal cresce do centro dele, 5 px acima do meio da celula.
+      float esc = d / PS_AV_TV, ic = (102.0f + 18.0f * f) * esc;
+      GfxRect mais = { av.x + (lado - ic) * 0.5f, y + (61.0f - 23.0f * f) * esc + (1 - entra) * NV_MOTION_ENTER_DY, ic, ic };
+      perfis_ui_icone(mais, "aj_plus", NV_C_GLASS_FG_88, (1 - f) * op);
+      if (f > 0.004f) perfis_ui_icone(mais, "aj_plus", NV_C_TEXT_PRIMARY, f * op);
     } else {
       perfis_ui_cor(av, lado * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
       gfx_anel(av, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
@@ -3129,21 +3106,22 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                                 PS_ADD_ICONE, PS_ADD_ICONE}, "aj_plus", NV_C_GLASS_FG_88, op);
     }
     if (!transicao && p && perfil_infantil(p->indice)) {
-      TxtLinha kids = txt_linha_bruta(PERFIS_TXT(MIN), i18n("Infantil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      TxtLinha kids = txt_linha_bruta(F00_TXT(MIN), i18n("Infantil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       GfxRect selo = {av.x + lado * 0.7f, av.y + lado * 0.75f, kids.w + NV_SP_FLOW00_COMPACT, 32};
       perfis_ui_cor(selo, NV_R_BADGE, NV_C_GLASS_SOLID, op);
       perfis_ui_texto(kids, selo, op);
     }
     float limite = d + gap - NV_SP_IN_BADGE;
     int comPin = p && perfis_acesso_protegido(p);
-    float seloW = fluxo00 && comPin ? perfis_ui_largura_pin() + NV_SP_IN_BADGE : 0;
-    TxtEstilo estilo = fluxo00 ? (f > 0.5f ? TXT_G30B : TXT_G30M) : PERFIS_TXT(BODY_L);
+    const float seloVao = NV_SP_ITEMS + NV_SP_FLOW00_HAIRLINE;
+    float seloW = fluxo00 && comPin ? perfis_ui_largura_pin(1) + seloVao : 0;
+    TxtEstilo estilo = fluxo00 ? (f > 0.5f ? TXT_F00_30S : TXT_F00_30M) : F00_TXT(BODY_L);
     unsigned cor = fluxo00 ? (f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_P8_NAME_REST) : NV_C_GLASS_FG;
     const char *rotulo = p ? p->nome : (fluxo00 ? i18n("Adicionar perfil") : i18n("Adicionar"));
     if (fluxo00 && !p && txt_largura(estilo, rotulo) > limite)
       rotulo = i18n("Adicionar");
     TxtLinha nome = txt_linha_corta_bruta(estilo, rotulo, GFX_TOK_BYTES(cor), 255, limite - seloW);
-    float ny = y + d + NV_SP_FLOW00_INSET + (1 - entra) * NV_MOTION_ENTER_DY;
+    float ny = y + d + NV_SP_FLOW00_INSET - (fluxo00 ? NV_SP_FLOW00_HAIRLINE : 0) + (1 - entra) * NV_MOTION_ENTER_DY;
     float nx = coluna - (nome.w + seloW) * 0.5f;
     // Em T11 a grade leva o nome e o selo da fila até o lugar deles.
     if (!transicao || !p) {
@@ -3151,7 +3129,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       txt_desenhar_alpha(nome, nx, ny, op * (fluxo00 ? GFX_TOK_A(cor) : tv ? t11Lerp(aNome, 1, f) : 1));
     }
     if (seloW > 0 && !transicao)
-      perfis_ui_selo_pin(nx + nome.w + NV_SP_IN_BADGE, ny + nome.h * 0.5f, 1, op);
+      perfis_ui_selo_pin(nx + nome.w + seloVao, ny + nome.h * 0.5f, 1, 1, op);
     float metaY = ny + nome.h + PS_NOME_GAP;
     if (!preparando && !p8Cena.entering && pinDe < 0 && !editor &&
         (!transicao || (gestao.passou && op > 0)))
@@ -3159,14 +3137,14 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                     p ? perfilFocar : tileFocar, p ? perfilAtivar : tileAtivar, i, p ? p->indice : 0);
     if (!p) continue;
     if (comPin) {
-      if (!fluxo00) perfis_ui_selo_pin(coluna, metaY, 0, op);
+      if (!fluxo00) perfis_ui_selo_pin(coluna, metaY, 0, 0, op);
       continue;
     }
     if (!fluxo00 && contQuer && perfis_acao(i) == PERFIL_ACAO_ENTRAR) {
       const PSCont *k = &contCard[i];
       const char *meta = k->tem ? k->meta : i18n("Nada a continuar");
       float ic = k->tem ? NV_TXT_MIN_SIZE + NV_SP_ICON_LABEL : 0;
-      TxtLinha l = txt_linha_corta_bruta(PERFIS_TXT(CAPTION), meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite - ic);
+      TxtLinha l = txt_linha_corta_bruta(F00_TXT(CAPTION), meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, limite - ic);
       float lx = coluna - (l.w + ic) * 0.5f;
       if (k->tem) perfis_ui_icone((GfxRect){lx, metaY + (l.h - NV_TXT_MIN_SIZE) * 0.5f, NV_TXT_MIN_SIZE, NV_TXT_MIN_SIZE},
                                   "aj_play", NV_C_GLASS_FG_66, op);
@@ -3326,9 +3304,14 @@ void perfilsel_desenhar(Uint32 agora) {
     else if (perfisedit_aberto() || editorVeuMs > 0.5f) {
       // O seletor permanece como contexto do modal do Fluxo00. A camada superior
       // é dona dos alvos. O Studio ocupa a tela inteira, inclusive na entrada.
-      if (editorFluxo00() && !perfisedit_em_studio() && !preparando)
-        desenharSeletor(agora, a * (0.64f + 0.36f * f07_t11_alfa(editorVeuMs, reduzida, perfisedit_aberto())), subida);
+      int contexto = editorFluxo00() && !perfisedit_em_studio() && !preparando;
+      float solto = f07_t11_alfa(editorVeuMs, reduzida, perfisedit_aberto());
+      if (contexto) desenharSeletor(agora, a * (0.64f + 0.36f * solto), subida);
+      perfisedit_sem_desfoque(modo == PS_FUNDO_FILMES);
       if (perfisedit_aberto()) perfisedit_desenhar(agora);
+      // O modal sai de uma vez; o véu que ele deixou se desfaz com o seletor.
+      else if (contexto) perfis_ui_veu_fluxo00(1 - solto, modo != PS_FUNDO_FILMES);
+      if (contexto) desenharMarcaTV(a * (0.40f + 0.60f * solto));
     }
     else if (!preparando && (pinDe >= 0 || (pinVisivel >= 0 && pinCartao > 0.004f))) {
       float transicao = anim_clamp(pinCartao, 0, 1);

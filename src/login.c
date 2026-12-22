@@ -54,7 +54,7 @@
 #define LG_LOGO_X           64.0f
 #define LG_LOGO_Y           52.0f
 
-#define LG_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
+#define LG_TXT(P) F00_TXT(P)
 // LINE-HEIGHT "AUTO" DO PENCIL: os textos de uma linha das pranchas (kicker,
 // titulo, subtitulo, rotulos) nao trazem lineHeight; a caixa e a da propria
 // fonte, Inter (ascender 0,96875 + descender 0,2421875 do em). Metrica da
@@ -569,6 +569,8 @@ static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
 static void desenharVeusAlfa(float alfa) {
   if (veusFeitos) return;
   veusFeitos = 1;
+  // Na TV o fundo é só o véu: ele já traz a própria luz e as bordas.
+  if (layout_tv_ativo()) return;
   gfx_rect((GfxRect){ LG_HALO_X - LG_HALO_BLUR, LG_HALO_Y - LG_HALO_BLUR,
                       LG_HALO + 2.0f * LG_HALO_BLUR, LG_HALO + 2.0f * LG_HALO_BLUR },
            0, GFX_SOMBRA, 1.0f, 2.0f * LG_HALO_BLUR, 0, 0.5f,
@@ -1927,16 +1929,15 @@ static void desenharD65(LgVista v) {
     y += 386;
   }
   if (criando) {
+    // Sem alvo enquanto cria: a pílula fica no material de repouso.
     GfxRect r = {x, y, w, LG_CTA_H};
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    unsigned tinta = (ajustes_tinta_sobre_acento() << 8) | 255u;
-    gfx_cor(r, 0.5f, ar, ag, ab, 1.0f);
+    unsigned tinta = NV_C_GLASS_FG_88;
+    corRet(r, r.h * 0.5f, vidroMotion ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 1);
     TxtLinha l = txt_linha_corta(LG_TXT(LABEL), "Iniciando…", GFX_TOK_BYTES(tinta), 255, w - 2 * LG_PAD);
     float iw = LG_ICONE_CTA + (float)NV_SP_BUTTONS, xx = r.x + (r.w - iw - l.w) * 0.5f;
     gfx_icone((GfxRect){xx, r.y + (r.h - LG_ICONE_CTA) * 0.5f, LG_ICONE_CTA, LG_ICONE_CTA},
               "aj_loader-circle", GFX_TOK_RGBA(tinta));
-    txt_desenhar_alpha(l, xx + iw, r.y + (r.h - l.h) * 0.5f, 1.0f);
+    txt_desenhar_alpha(l, xx + iw, r.y + (r.h - l.h) * 0.5f, GFX_TOK_A(tinta));
     cta((GfxRect){x, y + 76, w, LG_CTA_H}, "Voltar para o login", "aj_log-in", 0.0f, 0, 1,
         GFX_TOK_A(NV_C_GLASS_FG_45), NULL, QF_CANCELAR);
   } else {

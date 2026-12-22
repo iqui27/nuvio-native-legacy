@@ -93,9 +93,8 @@ static const char *cmTCaixaN[16];
 // em regioes so de fundo da a3a55 (ganho 0,465 nos tres canais).
 #define CM_SHADE         0.54f
 #define CM_FIM         1800.0f // borda direita do conteudo
-#define CM_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
-// $txt-row (25/500) nao e papel do Pencil: TXT_BODY usa NV_TXT_ROW_SIZE/WEIGHT (text.c).
-#define CM_ROW TXT_BODY
+#define CM_TXT(P) F00_TXT(P)
+#define CM_ROW F00_TXT(ROW)
 // Caixa de uma linha: o "auto" do Pencil (corpo x 1,2109375), como no login.
 #define CM_LEAD 1.2109375f
 #define CM_CAIXA(P) ((float)NV_TXT_##P##_SIZE * CM_LEAD)
@@ -938,11 +937,13 @@ static void titulo(const char *t, int bruto, float a) {
 
 // Linha de opcao (passos 1 e 2): disco 56 em (28,24), titulo row em x+108,
 // subtitulo body $glass-fg-55.
+static unsigned apoio(float k, unsigned repouso) { return k > 0.5f ? NV_C_GLASS_FG_88 : repouso; }
+
 static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, const char *t, const char *d, float a) {
   superficie(r, (float)NV_R_CONTAINER, k, a);
   disco(r.x + 28.0f, r.y + 24.0f, 56.0f, letra, ic, a);
   linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, r.w - 200.0f, AL_ESQ, a);
-  linha(CM_TXT(BODY), CM_CAIXA(BODY), d, NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
+  linha(CM_TXT(BODY), CM_CAIXA(BODY), d, apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
 }
 
 static float entradaItem(int i, GfxRect *r) {
@@ -972,8 +973,8 @@ static void desenha_passo0(float a) {
         linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, op);
         ajustes_acento(&ar, &ag, &ab);   // cursor no acento enquanto o campo tem foco
         if (k > 0.01f) gfx_cor((GfxRect){ r.x + 28.0f + tw + 6.0f, r.y + 23.0f, 3.0f, 38.0f }, 0, ar, ag, ab, k * op);
-      } else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n("Seu nome"), NV_C_GLASS_FG_62, r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, op);
-      linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("ou digite pelo celular"), NV_C_GLASS_FG_55,
+      } else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n("Seu nome"), apoio(k, NV_C_GLASS_FG_62), r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, op);
+      linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("ou digite pelo celular"), apoio(k, NV_C_GLASS_FG_55),
             r.x + 452.0f, r.y + 32.5f, 340.0f, AL_DIR, op);
     } else if (id >= I_COR0 && id < I_COR0 + COMECAR_CORES) {
       int c = id - I_COR0;
@@ -993,11 +994,11 @@ static void desenha_passo0(float a) {
       if (trav) {   // PIN: o sub quebra em ate duas linhas de 596
         linha(CM_ROW, CM_CAIXA_ROW, i18n("Perfil infantil"), NV_C_GLASS_FG, r.x + 108.0f, r.y + 10.0f, 596.0f, AL_ESQ, op);
         paragrafo(CM_TXT(BODY), 25.0f, i18n("Este perfil tem PIN: mude em Ajustes › Interface e conta"),
-                  NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 44.5f, 596.0f, op, 2);
+                  apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 44.5f, 596.0f, op, 2);
       } else {
         linha(CM_ROW, CM_CAIXA_ROW, i18n("Perfil infantil"), NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, 596.0f, AL_ESQ, op);
         linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Só classificação livre e 10 anos; sem TV ao vivo"),
-              NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 56.5f, 596.0f, AL_ESQ, op);
+              apoio(k, NV_C_GLASS_FG_55), r.x + 108.0f, r.y + 56.5f, 596.0f, AL_ESQ, op);
       }
       interruptor(r.x + 728.0f, r.y + 34.0f, cmInfantil(), trav ? op * GFX_TOK_A(NV_C_GLASS_FG_45) : op);
     } else if (id == I_IDIOMA) {
@@ -1012,7 +1013,7 @@ static void desenha_passo0(float a) {
   // A previa: o perfil como vai ficar.
   { GfxRect p = { 1160.0f, 250.0f, 520.0f, 379.0f };
     vidro(p, (float)NV_R_ISLAND, a);
-    avatar((GfxRect){ p.x + 160.0f, p.y + 44.0f, 200.0f, 200.0f }, (float)NV_R_PANEL_LG, dados.cor, txt_papel(NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT), a);
+    avatar((GfxRect){ p.x + 160.0f, p.y + 44.0f, 200.0f, 200.0f }, (float)NV_R_PANEL_LG, dados.cor, fluxo00_txt(NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT), a);
     if (dados.nome[0]) linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
     else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), nome_exibido(), NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
     linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Perfil principal · desta TV"), NV_C_GLASS_FG_55,
@@ -1188,14 +1189,14 @@ static void desenha_passo2(float a) {
     if (aguarda) {
       char ce[32];
       celb_qr_desenhar_placa(url, r.x + 384.0f, r.y + 30.0f, 120.0f, (float)NV_R_COMPACT, op);
-      linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Entre pelo celular com o código:"), NV_C_GLASS_FG_55,
+      linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Entre pelo celular com o código:"), apoio(k, NV_C_GLASS_FG_55),
             r.x + 30.0f, r.y + 160.0f, 338.0f, AL_ESQ, op);
       codigo_espacado(cod, ce, sizeof ce);
       com_tracking(CM_TXT(TITLE), CM_CAIXA(TITLE), ce, NV_C_GLASS_FG, r.x + 30.0f, r.y + 204.0f,
                    (float)NV_TRACKING_FLOW00_CODE_COMPACT, op);
       linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Esperando"), NV_C_GLASS_FG_88, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, op);
     } else {
-      paragrafo(CM_TXT(BODY), 28.0f, i18n(TK[id].desc), NV_C_GLASS_FG_55, r.x + 30.0f, r.y + 160.0f, r.w - 60.0f, op, 2);
+      paragrafo(CM_TXT(BODY), 28.0f, i18n(TK[id].desc), apoio(k, NV_C_GLASS_FG_55), r.x + 30.0f, r.y + 160.0f, r.w - 60.0f, op, 2);
       if (id == I_TV)
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Sempre ligado"), NV_C_GLASS_FG_62, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, op);
       else if (ligado) {
@@ -1296,7 +1297,7 @@ static void desenha_passo3(float a) {
 static void desenha_rodape(float a) {
   static const char *const DICA[PASSOS] = {
     "Leva uns 2 minutos · tudo pode mudar depois em Ajustes",
-    "Voltar · passo anterior",
+    "Back volta um passo, nada é perdido",
     "Simkl pode ser ligado depois em Ajustes › Contas",
     "O tour mostra o menu, a ilha do relógio e o botão de Fontes",
   };
@@ -1307,7 +1308,8 @@ static void desenha_rodape(float a) {
   for (i = 0; i < n; i++) {
     int id = it[i].id;
     if (id < B_VOLTAR) continue;
-    pilula(it[i].r, rotulo_botao(id), botao_icone(id), focoAnim[id], id == B_VOLTAR ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG, a);
+    pilula(it[i].r, rotulo_botao(id), botao_icone(id), focoAnim[id], NV_C_GLASS_FG_88,
+           id == B_PULAR ? a * (0.72f + 0.28f * focoAnim[id]) : a);
     alvo(it[i].r, id);
     if (id == B_PULAR) skipX = it[i].r.x;
     else fim = fmaxf(fim, it[i].r.x + it[i].r.w);
