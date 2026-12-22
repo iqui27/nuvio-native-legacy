@@ -129,8 +129,14 @@ static int faixa(float *xmin, float *xmax) {
   int n = alvos(&v), c = 0;
   *xmin = 1e9f; *xmax = -1e9f;
   for (int i = 0; i < n; i++) {
-    if (v[i].y > 330.0f) continue;
+    if (v[i].y > 260.0f) continue;   // a grade comeca em 272 (B1-01)
     c++;
+    // A seta (48) e a pilula Biblioteca (88) ficam a esquerda da faixa de 120:
+    // so elas, e so na linha de cima (48..108).
+    if (v[i].x < NV_BIB_X && v[i].y >= 40.0f && v[i].y + v[i].h <= 116.0f) {
+      CONFERE(v[i].x >= 48.0f - 0.5f && v[i].x + v[i].w <= 290.5f, "pilula da pagina entre 48 e 290");
+      continue;
+    }
     if (v[i].x < *xmin) *xmin = v[i].x;
     if (v[i].x + v[i].w > *xmax) *xmax = v[i].x + v[i].w;
   }
