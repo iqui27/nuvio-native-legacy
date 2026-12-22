@@ -506,7 +506,8 @@ static void testarMotionM5(void) {
   for (int i = 0; i < 10; i++)
     pausao_atualizar(0.016f, 64000u + (Uint32)i * 16u, 1, 0, "tt11280740", 1, 4, "", "");
   a60 = pausao_anim_alfa();
-  assert(a60 > 0.5f && a60 < 0.95f && pausao_anim_desloc() > 0.0f);
+  // M5: expo-out de 320 ms; na metade do tempo a curva vale 1 - 2^-5.
+  assert(fabsf(a60 - 0.969f) < 0.02f && pausao_anim_desloc() > 0.0f);
 
   pausao_fechar();
   pausao_atualizar(1.0f / 120.0f, 70000u, 1, 0, "tt11280740", 1, 4, "", "");
