@@ -1765,10 +1765,12 @@ static GfxRect agModalR(float w, float h, float a) {
   h = fminf(h, NV_TELA_H - 2 * margem);
   return (GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f + (1 - a) * 24, w, h};
 }
+#ifdef NV_TOUCH_UI
 static GfxRect agModalCorpo(GfxRect r) {
   float y = r.y + AGC_PAD + AG_CARTAZ_H + 44;
   return (GfxRect){r.x + AGC_PAD, y, r.w - 2 * AGC_PAD, r.y + r.h - AGC_PAD - y};
 }
+#endif
 static int tintaF(void)  { return 255; }
 static int tintaF2(void) { return 200; }
 
