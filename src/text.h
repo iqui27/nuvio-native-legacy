@@ -353,6 +353,16 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  // Pranchas V-01..V-18 e D-01..D-07 (22/12): pares que caiam em Body 21/400.
+  TXT_VOD_19B,
+  TXT_VOD_20B,
+  TXT_VOD_26R,
+  TXT_VOD_26S,
+  TXT_VOD_34S,
+  TXT_VOD_36B,
+  TXT_VOD_56B,
+  TXT_VOD_66B,
+  TXT_VOD_17S,
   TXT_NFONTES
 } TxtEstilo;
 

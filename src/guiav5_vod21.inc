@@ -14,6 +14,13 @@
 #define V21_CENA_H 760.0f
 #define V21_HEROI_Y 138.0f       /* V-01 (KxNf8): heroi x64 y138 w760 */
 #define V21_HEROI_Y_2L 114.0f    /* titulo em 2 linhas (N7WE0R) */
+/* Cores soltas das pranchas de 22/12 no token existente mais proximo. */
+#define V21_C_FICHA NV_C_TEXT_SECONDARY       /* #CBD0DB: ficha, contagem, escopo e origem */
+#define V21_C_ROTULO NV_C_HOME21_C_DBDDE0     /* #E1E4EB: titulo do cartao em repouso */
+#define V21_C_PAPEL NV_C_HOME21_C_F4F5F7FF    /* #F4F5F8: superficie clara do foco */
+#define V21_C_TINTA NV_C_HOME21_C_14171D      /* #141821 / #161821: tinta sobre o papel */
+#define V21_C_CONTEXTO NV_C_P8_NAME_REST      /* #C6C6CE: apoio dos estados sem titulo */
+#define V21_C_CAMPO NV_C_HOME21_C_24252B      /* #25252A: campo de busca de V-17 */
 #define V21_HEROI_W 760.0f
 #define V21_HORIZ_Y 461.0f       /* V-01 (KxNf8): horizonte x64 y461 w1792 h56 */
 #define V21_HORIZ_H 56.0f
@@ -41,10 +48,12 @@
 #define V21_LADO_MS ((float)F05_DUR_LATERAL_MS)      /* VM4: 280 ms expo */
 #define V21_LADO_REDUZ_MS ((float)F05_DUR_REDUZIDO_MS) /* VM4 Reduzido: 120 ms */
 #define V21_CENA_BLUR 22.0f      /* R1fmX: cena desfocada com o palco aberto */
+#define V21_CENA_BLUR_KIDS 3.0f  /* JLyFX (V-11) */
 #define V21_CAMPO_Y 190.0f       /* V-17 (kkPRY): campo 804 (64,190,852,88,r44) */
 #define V21_CAMPO_W 852.0f
 #define V21_CAMPO_H 88.0f
 #define V21_CAMPO_R 44.0f
+#define V21_CTX_Y 168.0f         /* V-12, V-15, V-18: contexto x64 y168, apoio 82 abaixo */
 #define V21_ID_CW_RETOMAR 890
 #define V21_ID_CW_RECOMECAR 891
 static float v21_x0=V21_M;       /* borda esquerda do palco no quadro (VM4) */
@@ -81,6 +90,7 @@ static int v21_pil_de(int temporada);
 static void v21_esq_zerar(void);
 static void v21_cena_reset(void);
 static unsigned v21k_acento(float a);
+static unsigned v21_acento_claro(void);
 static void v21_ctx_checar(void);
 /* «  ·  » da prancha: o texto junta espacos duplos, o NBSP segura a largura. */
 #define V21_SEP " \xc2\xa0" "·" "\xc2\xa0 "
@@ -208,8 +218,8 @@ static void v21_cena_pintar(void){
     if(t)gfx_arte_cover(cena,t,asp,0,0,c->a);
     /* VM4: com o palco aberto a cena desfoca no Vidro (R1fmX, blur 22); Solido: 0 blur. */
     if(ajustes_vidro()&&t&&!c->desfoca&&gv_side>.002f){
-      char k[500];snprintf(k,sizeof k,"%s#palco",c->path);
-      GLuint b=gfx_desfocado_tela(t,k,V21_CENA_BLUR);
+      char k[500];snprintf(k,sizeof k,rules.kids?"%s#palcokids":"%s#palco",c->path);
+      GLuint b=gfx_desfocado_tela(t,k,rules.kids?V21_CENA_BLUR_KIDS:V21_CENA_BLUR);
       if(b)gfx_arte_cover(cena,b,asp,0,0,c->a*gv_side);
     }
   }
@@ -364,7 +374,6 @@ static void v21_selo(float x,float cy,const char *s){
   float w=9+v21_trk(16,700,s,NV_C_GLASS_FG_88,0,0,0,.5f,0)+9;
   GfxRect r={x,cy-13,w,26};
   if(!ajustes_vidro())v21_cor(r,6,NV_C_SOLID_INFO,1);
-  v21_borda(r,6,1,NV_C_STROKE_SOFT,1);
   v21_trk(16,700,s,NV_C_GLASS_FG_88,x+9,r.y,26,.5f,1);
 }
 static float v21_selo_w(const char *s){return 18+v21_trk(16,700,s,NV_C_GLASS_FG_88,0,0,0,.5f,0);}
@@ -373,14 +382,13 @@ static void v21_duracao(int min,char *d,size_t n){
   if(min<60)snprintf(d,n,i18n("%d min"),min);
   else snprintf(d,n,i18n("%dh %02dm"),min/60,min%60);
 }
-/* Tecla OK das dicas (E5n5V3): h26, glass-chip, aro glass-highlight. */
+/* Tecla OK do heroi bloqueado (E5n5V3): 43 x 26, glass-chip, 16/700, sem aro. */
 static float v21_tecla_ok(float x,float cy,int desenha){
-  float w=9+v21_trk(12,700,"OK",NV_C_TEXT_PRIMARY,0,0,0,.5f,0)+9;
+  float w=9+v21_trk(16,700,"OK",NV_C_TEXT_PRIMARY,0,0,0,.5f,0)+9;
   if(desenha){
     GfxRect r={x,cy-13,w,26};
     v21_cor(r,6,ajustes_vidro()?NV_C_GLASS_CHIP:NV_C_SOLID_CHIP,1);
-    v21_borda(r,6,1,ajustes_vidro()?NV_C_GLASS_HIGHLIGHT:NV_C_STROKE_SOFT,1);
-    v21_trk(12,700,"OK",NV_C_TEXT_PRIMARY,x+9,r.y,26,.5f,1);
+    v21_trk(16,700,"OK",NV_C_TEXT_PRIMARY,x+9,r.y,26,.5f,1);
   }
   return w;
 }
@@ -390,28 +398,26 @@ static void v21_heroi_bloqueado(const G5Item *h){
   int vidro=ajustes_vidro();
   float x=v21_x0,y=V21_HEROI_Y,cy=y+14;
   {const char *s=i18n("CONTROLE PARENTAL");
-   float tw=v21_trk(12,700,s,NV_C_AMBER,0,0,0,1.4f,0);
+   float tw=v21_trk(18,700,s,NV_C_AMBER,0,0,0,1.4f,0);
    GfxRect r={x,y,11+13+6+tw+11,28};
    v21_cor(r,6,NV_C_AMBER,.102f/GFX_TOK_A(NV_C_AMBER));
-   v21_borda(r,6,1,v21_alfa(NV_C_AMBER,.349f),1);
    gd_icone("aj_lock",x+11,cy-6.5f,13,NV_C_AMBER);
-   v21_trk(12,700,s,NV_C_AMBER,x+11+13+6,y,28,1.4f,1);
+   v21_trk(18,700,s,NV_C_AMBER,x+11+13+6,y,28,1.4f,1);
    char cat[200];snprintf(cat,sizeof cat,"%s" V21_SEP "%s",i18n(h->kind==G5_SERIES?"Séries":"Filmes"),vod_category(h->group));
    v21_tx(15,500,cat,NV_C_GLASS_FG_55,r.x+r.w+12,cy-v21_caixa(15)*.5f,V21_HEROI_W);}
-  y+=28+13;
+  y+=28+9;
   v21_trk(58,700,i18n("Conteúdo bloqueado"),NV_C_TEXT_PRIMARY,x,y,58*1.06f,-1.3f,1);
-  y+=58*1.06f+13;
+  y+=58*1.06f+9;
   {float lh=20*1.45f;
    y+=txt_bloco_bruto(txt_papel_vod(20,400),i18n("Bloqueado pelo controle parental deste perfil. Abrir o título pede o PIN."),
-     GFX_TOK_BYTES(NV_C_GLASS_FG_66),x,y+(lh-v21_caixa(20))*.5f,520,lh,GFX_TOK_A(NV_C_GLASS_FG_66),3)+13;}
+     GFX_TOK_BYTES(NV_C_GLASS_FG_66),x,y+(lh-v21_caixa(20))*.5f,520,lh,GFX_TOK_A(NV_C_GLASS_FG_66),3)+9;}
   y+=8;cy=y+22;
   {const char *t=i18n("Digitar PIN para abrir");
    float kw=v21_tecla_ok(0,0,0);
-   GfxRect r={x,y,10+kw+10+v21_larg(16,600,t)+18,44};
+   GfxRect r={x,y,10+kw+10+v21_larg(20,600,t)+18,44};
    v21_cor(r,22,vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,1);
-   v21_borda(r,22,1,NV_C_STROKE_SOFT,1);
    v21_tecla_ok(x+10,cy,1);
-   v21_tx(16,600,t,NV_C_TEXT_PRIMARY,x+10+kw+10,cy-v21_caixa(16)*.5f,400);
+   v21_tx(20,600,t,NV_C_TEXT_PRIMARY,x+10+kw+10,cy-v21_caixa(20)*.5f,400);
    x+=r.w+18;}
   {char o[200];const char *q=gv_quali(h->name);
    snprintf(o,sizeof o,"%s%s%s%s",draft.name[0]?draft.name:i18n("Do seu IPTV"),q[0]?V21_SEP:"",q,h->ext[0]?V21_SEP:"");
@@ -421,7 +427,7 @@ static void v21_heroi_bloqueado(const G5Item *h){
 static int v21_cw(const VodRow *row);
 static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
   *tecla_out="OK";
-  if(vod_sidebar){*tecla_out="→";snprintf(texto,cap,"%s",i18n("Voltar"));return;}
+  if(vod_sidebar){*tecla_out="→";snprintf(texto,cap,"%s",i18n(!strcmp(screen,"vod-series")?"Voltar às séries":"Voltar aos filmes"));return;}
   if(!strcmp(screen,"vod-serie-temporadas")){
     if(episodes_mode&&focus>=V21_ID_EP&&focus<V21_ID_EP+count){
       int i=focus-V21_ID_EP,num=v21_ep_num(i);
@@ -431,9 +437,9 @@ static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
       }
       snprintf(texto,cap,"%s",i18n("Assistir"));return;
     }
-    if(v21_serie_estado==1){*tecla_out="↩";snprintf(texto,cap,"%s",i18n("Voltar"));return;}
+    if(v21_serie_estado==1){*tecla_out="↩";snprintf(texto,cap,"%s",i18n("Voltar ao catálogo"));return;}
     if(v21_serie_estado==2){snprintf(texto,cap,"%s",i18n("Tentar novamente"));return;}
-    if(v21_serie_estado==0&&!count){*tecla_out="↑ ↓";snprintf(texto,cap,"%s",i18n("Temporadas"));return;}
+    if(v21_serie_estado==0&&!count){*tecla_out="↑ ↓";snprintf(texto,cap,"%s",i18n("Escolher temporada"));return;}
     snprintf(texto,cap,"%s",i18n("Assistir"));return;
   }
   if(vod_rows&&vod_layout&&vod_size>0){
@@ -457,7 +463,7 @@ static void v21_heroi(const G5Item *h,int locked){
   idioma_maiusc_em(lang,up,sizeof up,kick);
   char nome[160],l1[160];const char *titulo=guia_nome_limpo(h->name,nome,sizeof nome),*l2=NULL;
   /* Titulo em ate 2 linhas (N7WE0R): quebra na ultima palavra que cabe em
-   * 760; com 2 linhas o heroi sobe a y114 e os vaos caem de 9 para 8. */
+   * 760; com 2 linhas o heroi sobe a y114. */
   if(v21_trk(60,700,titulo,NV_C_TEXT_PRIMARY,0,0,0,-1.4f,0)>V21_HEROI_W){
     size_t corte=0;
     for(size_t i=1;titulo[i];i++)if(titulo[i]==' '&&i<sizeof l1){
@@ -466,7 +472,7 @@ static void v21_heroi(const G5Item *h,int locked){
     }
     if(corte){memcpy(l1,titulo,corte);l1[corte]=0;l2=titulo+corte+1;titulo=l1;}
   }
-  float vao=l2?8.0f:9.0f;if(l2)y=V21_HEROI_Y_2L;
+  float vao=9.0f;if(l2)y=V21_HEROI_Y_2L;
   v21_trk(18,600,up,NV_C_GLASS_FG_62,x,y,v21_caixa(18),NV_TRACKING_FLOW00_KICKER,1);
   y+=v21_caixa(18)+vao;
   for(int ln=0;ln<(l2?2:1);ln++){
@@ -483,7 +489,6 @@ static void v21_heroi(const G5Item *h,int locked){
       char nota[16];snprintf(nota,sizeof nota,"%s",h->rating);idioma_decimal_texto(nota,lang);
       float w=11+14+6+v21_larg(19,700,nota)+11;GfxRect r={mx,cy-15,w,30};
       v21_cor(r,NV_R_BADGE,vidro?NV_C_GLASS_CHIP:NV_C_SOLID_CHIP,1);
-      v21_borda(r,NV_R_BADGE,1,vidro?NV_C_GLASS_HIGHLIGHT:NV_C_STROKE_SOFT,1);
       gd_icone("aj_star",mx+11,cy-7,14,NV_C_GOLD);
       v21_tx(19,700,nota,NV_C_TEXT_PRIMARY,mx+31,cy-v21_caixa(19)*.5f,80);
       mx+=w+12;
@@ -493,13 +498,14 @@ static void v21_heroi(const G5Item *h,int locked){
     if(h->kind==G5_SERIES){dur[0]=0;if(!strcmp(screen,"vod-serie-temporadas")&&v21_nseasons)snprintf(dur,sizeof dur,i18n(v21_nseasons==1?"%d temporada":"%d temporadas"),v21_nseasons);}
     const char *partes[3]={h->year,h->genre,dur};
     for(int i=0;i<3;i++)if(partes[i][0]){size_t n=strlen(ficha);snprintf(ficha+n,sizeof ficha-n,"%s%s",n?V21_SEP:"",partes[i]);}
-    if(ficha[0])mx+=v21_tx(21,500,ficha,NV_C_GLASS_FG_88,mx,cy-v21_caixa(21)*.5f,V21_HEROI_W-(mx-x))+12;
+    if(ficha[0])mx+=v21_tx(21,500,ficha,V21_C_FICHA,mx,cy-v21_caixa(21)*.5f,V21_HEROI_W-(mx-x))+12;
     if(h->age>=0){char idade[16];if(h->age>0)snprintf(idade,sizeof idade,i18n("%d+"),h->age);else snprintf(idade,sizeof idade,"%s",i18n("L"));v21_selo(mx,cy,idade);mx+=v21_selo_w(idade)+12;}
     const char *q=gv_quali(h->name);if(q[0]){v21_selo(mx,cy,q);mx+=v21_selo_w(q)+12;}
     y+=34+vao;
     if(h->plot[0]){
-      float lh=22*1.44f;
-      float used=txt_bloco_bruto(txt_papel_vod(22,400),h->plot,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+(lh-v21_caixa(22))*.5f,650,lh,GFX_TOK_A(NV_C_GLASS_FG_88),2);
+      /* Sinopse em 2 linhas no catalogo e em ate 3 na pagina de serie (J5gnH). */
+      int linhas=!strcmp(screen,"vod-serie-temporadas")?3:2;float lh=22*1.44f;
+      float used=txt_bloco_bruto(txt_papel_vod(22,400),h->plot,GFX_TOK_BYTES(NV_C_GLASS_FG_88),x,y+(lh-v21_caixa(22))*.5f,650,lh,GFX_TOK_A(NV_C_GLASS_FG_88),linhas);
       y+=used+vao;
     }
   }
@@ -510,7 +516,6 @@ static void v21_heroi(const G5Item *h,int locked){
    float kw=8+v21_trk(16,700,tk,NV_C_TEXT_PRIMARY,0,0,0,.4f,0)+8;
    float w=10+kw+10+v21_larg(20,600,ver)+16;GfxRect r={x,y,w,40};
    v21_cor(r,20,vidro?NV_C_GLASS_CHIP:NV_C_SOLID_CHIP,1);
-   v21_borda(r,20,1,vidro?NV_C_GLASS_HIGHLIGHT:NV_C_STROKE_SOFT,1);
    v21_cor((GfxRect){x+10,cy-12,kw,24},6,vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,1);
    v21_trk(16,700,tk,NV_C_TEXT_PRIMARY,x+18,cy-12,24,.4f,1);
    v21_tx(20,600,ver,NV_C_TEXT_PRIMARY,x+10+kw+10,cy-v21_caixa(20)*.5f,360);
@@ -520,12 +525,14 @@ static void v21_heroi(const G5Item *h,int locked){
    /* Extensao do container em maiusculas (mkv -> MKV), como a prancha. */
    char *ext=strstr(up2,V21_SEP);if(ext)for(char *s=ext;*s;s++)*s=(char)toupper((unsigned char)*s);
    gd_icone("aj_tv",x,cy-7.5f,15,NV_C_GLASS_FG_45);
-   v21_tx(18,500,up2,NV_C_GLASS_FG_55,x+22,cy-v21_caixa(18)*.5f,600);}
+   v21_tx(18,500,up2,V21_C_FICHA,x+22,cy-v21_caixa(18)*.5f,600);}
 }
 
 /* --- horizonte: genero da fileira ativa + capsula de controles (SgMvi) ---- */
 static int v21_foc(int id){return nav<0&&focus==id&&!vod_sidebar&&!sem_foco&&!v21_cw_menu.ativo;}
-/* Acao em foco (Q85pR): acento e 19/700; repouso 19/500 (KxNf8). */
+/* Foco na capsula (V-12, V-13): superficie clara #F4F5F8 com tinta escura e
+ * 19/700, sem acento; repouso 19/500 (KxNf8). */
+static void v21_foco_papel(GfxRect r){v21_cor(gv_foco_folha(r),r.h*.5f,V21_C_PAPEL,1);foco_visto=1;}
 static float v21_acao_w(const char *t,float icone,int f){return 14+icone+7+v21_larg(19,f?NV_TXT_TITLE_WEIGHT:500,t)+14;}
 static void v21_alvo(int id,GfxRect r){
   if(v21_sem_alvo||vod_sidebar||v21_cw_menu.ativo)return;
@@ -535,19 +542,21 @@ static void v21_alvo(int id,GfxRect r){
 static void v21_acao(int id,const char *icone,const char *t,float x,float y,unsigned ci,unsigned ct){
   int f=v21_foc(id);
   GfxRect r={x,y,v21_acao_w(t,16,f),40};
-  if(f){plrui_pilula_foco(gv_foco_folha(r),1);foco_visto=1;ci=ct=gd_tinta_foco();}
+  if(f){v21_foco_papel(r);ci=ct=V21_C_TINTA;}
   gd_icone(icone,x+14,y+12,16,ci);
   v21_tx(19,f?NV_TXT_TITLE_WEIGHT:500,t,ct,x+14+16+7,y+(40-v21_caixa(19))*.5f,300);
   v21_alvo(id,r);
 }
-static float v21_opcao_w(const char *t,int on){return 14+15+7+v21_larg(19,on?600:500,t)+14;}
+/* Aba ativa 600 no catalogo (V-01) e 700 na pagina de serie (V-06). */
+static int v21_opcao_peso(int on){return !on?500:!strcmp(screen,"vod-serie-temporadas")?NV_TXT_TITLE_WEIGHT:600;}
+static float v21_opcao_w(const char *t,int on){return 14+15+7+v21_larg(19,v21_opcao_peso(on),t)+14;}
 static void v21_opcao(int id,const char *icone,const char *t,int on,float x,float y){
   int f=v21_foc(id);
   GfxRect r={x,y,v21_opcao_w(t,on),34};
   unsigned ci=on?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_55,ct=on?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_62;
-  if(f){plrui_pilula_foco(gv_foco_folha(r),1);foco_visto=1;ci=ct=gd_tinta_foco();}
+  if(f){v21_foco_papel(r);ci=ct=V21_C_TINTA;}
   gd_icone(icone,x+14,y+9.5f,15,ci);
-  v21_tx(19,f?NV_TXT_TITLE_WEIGHT:(on?600:500),t,ct,x+14+15+7,y+(34-v21_caixa(19))*.5f,300);
+  v21_tx(19,f?NV_TXT_TITLE_WEIGHT:v21_opcao_peso(on),t,ct,x+14+15+7,y+(34-v21_caixa(19))*.5f,300);
   v21_alvo(id,(GfxRect){r.x,y-3,r.w,40});
 }
 /* Decisao D: pilula indicadora local (811 Filmes | 812 Series) anda pela mola
@@ -565,7 +574,6 @@ static void v21_capsula_cheia(void){
   float raio=V21_HORIZ_H*.5f;
   gfx_sombra_caixa(r,raio,0,10,28,NV_C_FLOW00_SHADOW);
   gd_material(r,raio,GFX_VIDRO_DENS_MODAL,1);
-  v21_borda(r,raio,1,NV_C_STROKE_SOFT,1);
   float x=r.x+6,y=r.y+(r.h-40.0f)*.5f;
   v21_cor((GfxRect){x,y,seg,40},20,vidro?NV_C_GLASS_SEG:NV_C_SOLID_SEG,1);
   float ax=series?x+3+wf+2:x+3,aw=series?ws:wf;
@@ -597,7 +605,6 @@ static void v21_capsula_recolhida(const VodRow *row){
   float w=16+we+(fontes?10+1+10+wfo:0)+16;
   GfxRect r={NV_TELA_W-V21_M-w,V21_HORIZ_Y+(V21_HORIZ_H-44)*.5f,w,44};
   gd_material(r,22,GFX_VIDRO_DENS_MODAL,1);
-  v21_borda(r,22,1,NV_C_STROKE_SOFT,1);
   float x=r.x+16,cy=r.y+22;
   v21_tx(18,500,esc,NV_C_GLASS_FG_66,x,cy-v21_caixa(18)*.5f,we+4);x+=we+10;
   if(!fontes)return;
@@ -721,7 +728,7 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
   G5Item *it=vod_item(vod_order[p]);if(!it)return;
   int locked=restricted(it);
   ProgRegistro reg;int tem=!locked&&p<V21_CW_MAX&&prog_por_chave(v21_cw_chave[p],&reg)&&isfinite(reg.posSeg)&&isfinite(reg.durSeg)&&reg.durSeg>=60.0&&reg.posSeg>=0.0;
-  if(f>.002f)gfx_sombra_caixa(r,NV_R_CARD,0,18*f,40*f,v21_alfa(NV_C_FLOW00_SHADOW,GFX_TOK_A(NV_C_FLOW00_SHADOW)*f));
+  if(f>.002f)gfx_sombra_caixa(r,NV_R_CARD,0,20*f,48*f,v21_alfa(NV_C_FLOW00_SHADOW,.722f*f));
   const char *arte=locked?"":(it->backdrop[0]?it->backdrop:it->poster);
   GLuint tex=arte[0]?tex_obter_larg(arte,480):0;
   if(tex)gfx_arte_cover(r,tex,tex_aspecto(arte),NV_R_CARD,0,1);
@@ -736,10 +743,13 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
   float tx=r.x+18,tw=r.w-36;
   if(tem){
     char s[64];v21_faltam(&reg,s,sizeof s);
-    GfxRect b={r.x+r.w-18-150,r.y+18,150,32};
-    v21_cor(b,NV_R_FLOW00_CW_BADGE,NV_C_FLOW00_MEDIA_LABEL_SCRIM,1);
-    float sw=v21_larg(NV_TXT_CAPTION_STRONG_SIZE,NV_TXT_CAPTION_STRONG_WEIGHT,s);
-    v21_tx(NV_TXT_CAPTION_STRONG_SIZE,NV_TXT_CAPTION_STRONG_WEIGHT,s,NV_C_GLASS_FG,b.x+fmaxf(8,(b.w-sw)*.5f),b.y+(b.h-v21_caixa(NV_TXT_CAPTION_STRONG_SIZE))*.5f,b.w-16);
+    /* Selo 150 x 32 (16/600) no repouso; no foco 180 x 40 (18/600), quase opaco. */
+    float bw=150+30*f,bh=32+8*f;int corpo=f>.5f?18:NV_TXT_CAPTION_STRONG_SIZE;
+    GfxRect b={r.x+r.w-18-bw,r.y+18,bw,bh};
+    if(f<.998f)v21_cor(b,NV_R_FLOW00_CW_BADGE,NV_C_FLOW00_MEDIA_LABEL_SCRIM,1-f);
+    if(f>.002f)v21_cor(b,NV_R_BADGE,V21_C_TINTA,.95f*f);
+    float sw=v21_larg(corpo,NV_TXT_CAPTION_STRONG_WEIGHT,s);
+    v21_tx(corpo,NV_TXT_CAPTION_STRONG_WEIGHT,s,NV_C_GLASS_FG,b.x+fmaxf(8,(b.w-sw)*.5f),b.y+(b.h-v21_caixa(corpo))*.5f,b.w-16);
   }
   char nome[160];const char *t=locked?i18n("Bloqueado"):guia_nome_limpo(it->name,nome,sizeof nome);
   int tem_ep=tem&&reg.temporada>=0&&reg.episodio>0;
@@ -750,9 +760,9 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
   }
   if(f>.002f){
     /* V-10 (tJ3Bl): cartao de retomada focado destaca titulo em pilula clara. */
-    float ph=tem_ep?58.0f:42.0f,py=r.y+r.h-25.0f-ph;
+    float ph=tem_ep?58.0f:43.0f,py=r.y+r.h-33.0f-ph;
     GfxRect pil={tx,py,tw,ph};
-    v21_cor(pil,NV_R_COMPACT,NV_C_AC_GRAFITE,f);
+    v21_cor(pil,NV_R_COMPACT,V21_C_PAPEL,f);
     if(f>.5f){
       if(tem_ep){
         v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_TITLE_WEIGHT,t,NV_C_OSK_FOCUS_INK,pil.x+14,pil.y+7,pil.w-28);
@@ -763,15 +773,15 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
   if(f<=.5f){
     unsigned ct=tex?NV_C_GLASS_FG:NV_C_GLASS_FG_88;
     if(tem_ep){
-      v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,ct,tx,r.y+r.h-90,tw);
-      v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,sub,NV_C_GLASS_FG_88,tx,r.y+r.h-90+v21_caixa(NV_TXT_BODY_L_STRONG_SIZE)+NV_SP_ICON_LABEL,tw);
-    }else v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,ct,tx,r.y+r.h-62,tw);
+      v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,ct,tx,r.y+r.h-88,tw);
+      v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,sub,NV_C_GLASS_FG_88,tx,r.y+r.h-56,tw);
+    }else v21_tx(NV_TXT_BODY_L_STRONG_SIZE,NV_TXT_BODY_L_STRONG_WEIGHT,t,ct,tx,r.y+r.h-60,tw);
   }
   if(tem){
     float frac=(float)f05_sat(reg.posSeg/reg.durSeg);
-    GfxRect tr={r.x+10.0f,r.y+r.h-17.0f,r.w-20.0f,7.0f};
-    v21_cor(tr,4.0f,v21_alfa(NV_C_TEXT_PRIMARY,.333f),1);
-    if(frac>0.0f){float pw=fmaxf(7.0f,frac*tr.w);v21_cor((GfxRect){tr.x,tr.y,fminf(tr.w,pw),tr.h},4.0f,v21k_acento(1.0f),1);}
+    /* V-10: barra neutra 4 px a 18 das bordas e 14 do fundo, sem trilha. */
+    GfxRect tr={r.x+18.0f,r.y+r.h-14.0f,r.w-36.0f,4.0f};
+    if(frac>0.0f){float pw=fmaxf(4.0f,frac*tr.w);v21_cor((GfxRect){tr.x,tr.y,fminf(tr.w,pw),tr.h},NV_R_FLOW00_MICRO,NV_C_GLASS_FG,1);}
   }
   if(v21_sem_alvo||vod_sidebar||v21_cw_menu.ativo)return;
   ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);
@@ -779,7 +789,7 @@ static void v21_cw_cartao(int p,float x,float topo,float f){
 }
 /* V-10b (R2eFub): progresso no poster do filme — inset 10, h 7, r 4,
  * offsets y 301 (repouso) / 330 (foco) relativos ao topo do cartao, trilha
- * clara translucida e preenchimento no acento ajustavel do perfil. */
+ * clara translucida com sombra 0/1/6 e preenchimento no acento clareado. */
 #define V21_PB_INSET 10.0f
 #define V21_PB_H 7.0f
 #define V21_PB_R 4.0f
@@ -792,10 +802,11 @@ static void v21_poster_progresso(const G5Item *it,float x,float topo,float w,flo
   if(!prog_por_chave(k,&r)||!v21_cw_valido(&r)||!isfinite(r.posSeg)||!isfinite(r.durSeg)||r.durSeg<60.0||r.posSeg<=0.0)return;
   float frac=(float)f05_sat(r.posSeg/r.durSeg);
   GfxRect t={x+V21_PB_INSET,topo+V21_PB_Y_REPOUSO+(V21_PB_Y_FOCO-V21_PB_Y_REPOUSO)*f,w-2.0f*V21_PB_INSET,V21_PB_H};
+  gfx_sombra_caixa(t,V21_PB_R,0,1,6,v21_alfa(NV_C_FLOW00_SHADOW,.851f));
   v21_cor(t,V21_PB_R,V21_PB_TRILHA,1);
   if(frac>0.0f){
     float fw=fminf(t.w,fmaxf(V21_PB_H,t.w*frac));
-    v21_cor((GfxRect){t.x,t.y,fw,t.h},V21_PB_R,v21k_acento(1.0f),1);
+    v21_cor((GfxRect){t.x,t.y,fw,t.h},V21_PB_R,v21_acento_claro(),1);
   }
 }
 static int v21_total_tipo(int kind){
@@ -805,18 +816,19 @@ static int v21_total_tipo(int kind){
   }return n;
 }
 /* Horizonte: nome 26/700, contagem 18/500 e escopo 18/500 (some com a
- * lateral aberta). Sem escopo dado, o da categoria ativa ou o total do tipo. */
+ * lateral aberta). Escopo NULL: o da categoria ativa ou o total do tipo;
+ * vazio: sem escopo (V-12, V-13, V-15, V-17 e V-18). */
 static void v21_horizonte_txt(const char *nome,const char *conta,const char *escopo,int kind,float a){
   float og0=gfx_opacidade_grupo;gfx_opacidade_grupo=og0*a;
   float cy=V21_HORIZ_Y+V21_HORIZ_H*.5f+v21_dock_dy,x=v21_x0;
   x+=v21_trk(26,700,nome,NV_C_TEXT_PRIMARY,x,cy-v21_caixa(26)*.5f,v21_caixa(26),-.3f,1)+12;
-  if(conta&&conta[0])x+=v21_tx(18,500,conta,NV_C_GLASS_FG_55,x,cy-v21_caixa(18)*.5f,300)+12;
+  if(conta&&conta[0])x+=v21_tx(18,500,conta,V21_C_FICHA,x,cy-v21_caixa(18)*.5f,300)+12;
   char t[160];
   if(escopo)snprintf(t,sizeof t,"·" "\xc2\xa0 " "%s",escopo);
   else if(catalog_group[0])snprintf(t,sizeof t,"·" "\xc2\xa0 " "%s",vod_category(catalog_group));
   else{char n[24];idioma_inteiro(ajustes_idioma(),v21_total_tipo(kind),n,sizeof n);char e[96];snprintf(e,sizeof e,i18n("Todas as categorias (%s)"),n);snprintf(t,sizeof t,"·" "\xc2\xa0 " "%s",e);}
   {float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*(1-gv_side);
-   if(gv_side<.998f)v21_tx(18,500,t,NV_C_GLASS_FG_45,x,cy-v21_caixa(18)*.5f,500);
+   if(gv_side<.998f&&!(escopo&&!escopo[0]))v21_tx(18,500,t,V21_C_FICHA,x,cy-v21_caixa(18)*.5f,500);
    gfx_opacidade_grupo=og;}
   gfx_opacidade_grupo=og0;
   VodRow tmp;memset(&tmp,0,sizeof tmp);tmp.kind=kind;
@@ -854,8 +866,9 @@ static void v21_cartao(int p,float x,float topo,float f,int ativa){
   }
   G5Item *it=vod_item(vod_order[p]);if(!it)return;
   int locked=restricted(it);
-  /* VM1: sombra proporcional ao foco (f > 0,002) na fileira ativa; sem anel padrao. */
-  if(ativa&&f>.002f)gfx_sombra_caixa(poster,NV_R_CARD,0,18*f,40*f,v21_alfa(NV_C_FLOW00_SHADOW,GFX_TOK_A(NV_C_FLOW00_SHADOW)*f));
+  /* VM1: na fileira ativa a sombra vai de 0/8/20 (33%) a 0/20/48 (72%) com o
+   * foco (KxNf8); sem anel padrao. */
+  if(ativa)gfx_sombra_caixa(poster,NV_R_CARD,0,8+12*f,20+28*f,v21_alfa(NV_C_FLOW00_SHADOW,.333f+.389f*f));
   GLuint tex=!locked&&it->poster[0]?tex_obter_larg(it->poster,240):0;
   if(tex)gfx_arte_cover(poster,tex,tex_aspecto(it->poster),NV_R_CARD,0,1);
   else if(locked){
@@ -867,10 +880,8 @@ static void v21_cartao(int p,float x,float topo,float f,int ativa){
     const char *pin=i18n("PEDE PIN");
     float bloco=84+16+v21_caixa(12),cx=poster.x+poster.w*.5f,by=poster.y+(poster.h-bloco)*.5f;
     GfxRect anel={cx-42,by,84,84},disco={cx-30,by+12,60,60};
-    v21_cor(anel,42,NV_C_GLASS_FG,.031f/GFX_TOK_A(NV_C_GLASS_FG));
-    v21_borda(anel,42,1,NV_C_GLASS_DIVIDER,1);
+    v21_cor(anel,42,v21_alfa(NV_C_TEXT_PRIMARY,.031f),1);
     v21_cor(disco,30,ajustes_vidro()?NV_C_GLASS_CHIP:NV_C_SOLID_CHIP,1);
-    v21_borda(disco,30,1,NV_C_STROKE_SOFT,1);
     gd_icone("aj_lock",cx-12,by+30,24,NV_C_TEXT_PRIMARY);
     float pw=v21_trk(12,700,pin,NV_C_GLASS_FG_62,0,0,0,1.8f,0);
     v21_trk(12,700,pin,NV_C_GLASS_FG_62,cx-pw*.5f,by+84+16,v21_caixa(12),1.8f,1);
@@ -887,16 +898,16 @@ static void v21_cartao(int p,float x,float topo,float f,int ativa){
    * arte com legenda escura 20/700 centralizada. */
   if(f>.002f){
     GfxRect pil={x,topo+V21_MOLDURA_H+6.0f,w,40.0f};
-    v21_cor(pil,NV_R_COMPACT,NV_C_AC_GRAFITE,f);
+    v21_cor(pil,NV_R_COMPACT,V21_C_PAPEL,f);
     if(f>.5f){
       float tw=v21_larg(20,NV_TXT_TITLE_WEIGHT,t),mw=w-16.0f;
       float tx=pil.x+(tw<mw?(w-tw)*.5f:8.0f);
-      v21_tx(20,NV_TXT_TITLE_WEIGHT,t,NV_C_OSK_FOCUS_INK,tx,pil.y+(40.0f-v21_caixa(20))*.5f,mw);
+      v21_tx(20,NV_TXT_TITLE_WEIGHT,t,V21_C_TINTA,tx,pil.y+(40.0f-v21_caixa(20))*.5f,mw);
     }
   }
   if(f<=.5f){
     float ty=topo+V21_MOLDURA_H+11.0f;
-    v21_tx(19,500,t,NV_C_GLASS_FG_88,x,ty,w);
+    v21_tx(19,500,t,V21_C_ROTULO,x,ty,w);
   }
   if(v21_sem_alvo||vod_sidebar||v21_cw_menu.ativo)return;
   ponteiro_alvo(x,topo,w,V21_MOLDURA_H+46.0f,point_focus,point_activate,id,0);
@@ -1009,7 +1020,6 @@ static void v21_lado(void){
   GfxRect p={x,V21_LADO_Y,V21_LADO_W,V21_LADO_H};
   gfx_sombra_caixa(p,NV_R_PANEL,0,16,36,NV_C_FLOW00_SHADOW);
   gd_material(p,NV_R_PANEL,GFX_VIDRO_DENS_MODAL,1);
-  v21_borda(p,NV_R_PANEL,1,NV_C_STROKE_SOFT,1);
   int series=!strcmp(screen,"vod-series");
   float lx=x+NV_SP_BLOCKS,y=V21_LADO_Y+NV_SP_BLOCKS;
   v21_grupo(i18n("Catálogo"),lx,y);y+=v21_caixa(16)+8;
@@ -1067,7 +1077,7 @@ typedef struct{
 }V21Lista;
 typedef struct{
   int ok,npil,sel,pil[V21_TEMPORADAS];
-  char horiz[96],conta[48],escopo[96];
+  char horiz[96];
   V21Lista lista,ant;float cruza;
 }V21Vista;
 static V21Vista v21_vista;          /* a ultima vista desenhada ao vivo */
@@ -1311,7 +1321,6 @@ static void v21_cw_menu_desenhar(void){
   GfxRect p={(NV_TELA_W-pw)*.5f,(NV_TELA_H-ph)*.5f,pw,ph};
   gfx_sombra_caixa(p,NV_R_ISLAND,0,18,40,NV_C_FLOW00_SHADOW);
   gd_material(p,NV_R_ISLAND,GFX_VIDRO_DENS_MODAL,1);
-  v21_borda(p,NV_R_ISLAND,1,NV_C_STROKE_SOFT,1);
   float x=p.x+28.0f,y=p.y+26.0f,w=pw-56.0f;
   v21_tx(24,700,v21_cw_menu.nome,NV_C_TEXT_PRIMARY,x,y,w);y+=v21_caixa(24)+6.0f;
   if(tem_ep){
@@ -1330,9 +1339,9 @@ static void v21_cw_menu_desenhar(void){
     int f=(focus==ids[k]||(focus!=V21_ID_CW_RETOMAR&&focus!=V21_ID_CW_RECOMECAR&&v21_cw_menu.foco==k))&&!v21_sem_alvo;
     GfxRect b={x,y+k*64.0f,w,54.0f};
     unsigned ink=NV_C_TEXT_PRIMARY;
-    if(f){v21_cor(b,27.0f,NV_C_AC_GRAFITE,1);ink=NV_C_OSK_FOCUS_INK;foco_visto=1;
+    if(f){v21_cor(b,27.0f,V21_C_PAPEL,1);ink=V21_C_TINTA;foco_visto=1;
       if(ajustes_borda_foco())v21_borda(b,27.0f,2.0f,NV_C_TEXT_PRIMARY,1);}
-    else{v21_cor(b,27.0f,vidro?NV_C_GLASS_KEY:NV_C_SOLID_KEY,1);v21_borda(b,27.0f,1,NV_C_STROKE_SOFT,1);}
+    else v21_cor(b,27.0f,vidro?NV_C_GLASS_KEY:NV_C_SOLID_KEY,1);
     gd_icone(ic[k],b.x+20.0f,b.y+17.0f,20.0f,ink);
     v21_tx(21,f?700:500,rot[k],ink,b.x+50.0f,b.y+(b.h-v21_caixa(21))*.5f,b.w-64.0f);
     if(!v21_sem_alvo){
@@ -1418,9 +1427,6 @@ static void v21_vista_montar(V21Vista *v){
   for(int k=0;k<v->npil;k++)v->pil[k]=v21_nseasons?v21_seasons[k]:selected_season;
   v->sel=v21_nseasons?v21_pil_de(selected_season):0;
 
-  v->conta[0]=0;if(v21_nseasons)snprintf(v->conta,sizeof v->conta,i18n(v21_nseasons==1?"%d temporada":"%d temporadas"),v21_nseasons);
-  {char n[24];idioma_inteiro(ajustes_idioma(),v21_total_tipo(G5_SERIES),n,sizeof n);char e[80];snprintf(e,sizeof e,i18n("Todas as categorias (%s)"),n);
-   snprintf(v->escopo,sizeof v->escopo,"·" "\xc2\xa0 " "%s",catalog_group[0]?vod_category(catalog_group):e);}
   V21Lista L;v21_lista_montar(&L);
   if(L.estado==0||L.estado==3)v21_temporada_lista=L.temporada;
   /* V-06..09 / VM8: temporada confirmada atualiza o cabecalho imediatamente. */
@@ -1445,7 +1451,7 @@ static void v21_pilula(int id,const char *icone,const char *t,int sel,float x,fl
   GfxRect r={x,y,v21_pilula_w(t,f),V21_PIL_H};
   unsigned ink=NV_C_TEXT_PRIMARY;
   if(f){plrui_pilula_foco(gv_foco_folha(r),1);foco_visto=1;ink=gd_tinta_foco();}
-  else v21_cor(r,V21_PIL_H*.5f,sel?(vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON):(vidro?NV_C_GLASS_KEY:NV_C_SOLID_KEY),1);
+  else v21_cor(r,V21_PIL_H*.5f,sel?(vidro?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON):(vidro?NV_C_GLASS_INFO:NV_C_SOLID_KEY),1);
   gd_icone(icone,x+16,y+(V21_PIL_H-19)*.5f,19,ink);
   v21_tx(22,f?600:500,t,ink,x+16+19+8,y+(V21_PIL_H-v21_caixa(22))*.5f,600);
   if(!v21_sem_alvo)v21_alvo(id,r);
@@ -1481,7 +1487,8 @@ static void v21_ep_linha(const V21Ep *v,float x,float y){
   int f=v->foco&&!v21_sem_alvo;
   GfxRect r={x,y,V21_LISTA_W,V21_EP_H},m={x+12,y+12,240,135};
   if(f){
-    v21_cor(r,NV_R_TILE,NV_C_AC_GRAFITE,1);
+    gfx_sombra_caixa(r,NV_R_TILE,0,8,24,v21_alfa(NV_C_FLOW00_SHADOW,.322f));
+    v21_cor(r,NV_R_TILE,V21_C_PAPEL,1);
     if(ajustes_borda_foco())v21_borda(r,NV_R_TILE,2,NV_C_TEXT_PRIMARY,1);
     foco_visto=1;
   }
@@ -1491,14 +1498,15 @@ static void v21_ep_linha(const V21Ep *v,float x,float y){
   else if(v->poster[0])v21_esq_cor(m,NV_R_COMPACT,1);   /* VM10: arte a caminho */
   else gd_icone("aj_film",m.x+104,m.y+52,32,NV_C_GLASS_FG_32);
   if(v->prog>0){
-    v21_cor((GfxRect){m.x,m.y+131,240,4},NV_R_FLOW00_MICRO,V21_PB_TRILHA,1);
-    v21_cor((GfxRect){m.x,m.y+131,roundf(240*fminf(1,v->prog)),4},NV_R_FLOW00_MICRO,v21k_acento(1.0f),1);
+    /* V-06: progresso neutro (branco) no pe da miniatura. */
+    v21_cor((GfxRect){m.x,m.y+131,240,4},NV_R_FLOW00_MICRO,NV_C_GLASS_SEG_ON,1);
+    v21_cor((GfxRect){m.x,m.y+131,roundf(240*fminf(1,v->prog)),4},NV_R_FLOW00_MICRO,NV_C_TEXT_PRIMARY,1);
   }
   float tx=x+12+240+24,ty=y+(V21_EP_H-(v21_caixa(22)+6+v21_caixa(16)))*.5f;
   float fim=x+V21_LISTA_W-24-(v->visto?24+24:0);
-  unsigned cnum=f?v21_alfa(NV_C_OSK_FOCUS_INK,.72f):NV_C_GLASS_FG_66;
-  unsigned ctit=f?NV_C_OSK_FOCUS_INK:NV_C_GLASS_FG;
-  unsigned cdur=f?v21_alfa(NV_C_OSK_FOCUS_INK,.72f):NV_C_GLASS_FG_66;
+  unsigned cnum=f?V21_C_TINTA:NV_C_GLASS_FG_66;
+  unsigned ctit=f?V21_C_TINTA:NV_C_GLASS_FG;
+  unsigned cdur=f?V21_C_TINTA:NV_C_GLASS_FG_66;
   float nw=v21_tx(22,600,v->num,cnum,tx,ty,200);
   v21_tx(22,f?NV_TXT_TITLE_WEIGHT:500,v->nome,ctit,tx+nw+12,ty,fim-(tx+nw+12));
   v21_tx(16,500,v->dur,cdur,tx,ty+v21_caixa(22)+6,fim-tx);
@@ -1528,18 +1536,17 @@ static void v21_vazio_apoio_temporada(char *dst,size_t cap){
   if(v21_nseasons>1){
     int alt=v21_seasons[0];
     for(int k=0;k<v21_nseasons;k++)if(v21_seasons[k]!=selected_season){alt=v21_seasons[k];break;}
-    char tb[48];snprintf(tb,sizeof tb,i18n("Temporada %d"),alt);
-    snprintf(dst,cap,"%s · %s",tb,i18n("Escolha a temporada e o episódio e aperte OK"));
+    snprintf(dst,cap,i18n("Escolha a temporada %d para ver os episódios disponíveis."),alt);
   }else snprintf(dst,cap,"%s",i18n("Seu provedor define o conteúdo disponível."));
 }
 /* Estado da lista de episodios: centrado na area da lista. */
 static void v21_lista_estado(const V21Lista *L,float dy){
   V21Estado e={.ci=NV_C_GLASS_FG_66};
-  char apoio_vazio[200];
-  if(L->estado==1){e.ic="aj_loader-circle";e.gira=1;e.tit=i18n("Carregando episódios…");e.apoio=i18n("Buscando a temporada no seu provedor.");}
-  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_V3_ERRO;e.tit=i18n("Não foi possível carregar os episódios");e.apoio=i18n("Verifique a conexão e tente de novo.");
+  char apoio_vazio[200];e.apoio=apoio_vazio;
+  if(L->estado==1){e.ic="aj_loader-circle";e.gira=1;e.tit=i18n("Carregando episódios…");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Buscando a temporada %d no seu provedor."),L->temporada);}
+  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_V3_ERRO;e.tit=i18n("Não foi possível carregar os episódios");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Verifique a conexão e tente carregar a temporada %d de novo."),L->temporada);
     e.acao=V21_ID_DE_NOVO;e.aic="aj_rotate-ccw";e.atx=i18n("Tentar novamente");}
-  else{e.ic="aj_search-x";e.tit=i18n("Esta temporada ainda não tem episódios");v21_vazio_apoio_temporada(apoio_vazio,sizeof apoio_vazio);e.apoio=apoio_vazio;}
+  else{e.ic="aj_search-x";e.tit=i18n("Esta temporada ainda não tem episódios");v21_vazio_apoio_temporada(apoio_vazio,sizeof apoio_vazio);}
   v21_estado_bloco(&e,v21_x0+V21_LISTA_DX+V21_ESTADO_W*.5f,V21_CORPO_Y+dy,V21_CORPO_FIM+2+dy);
 }
 static void v21_lista_desenhar(const V21Lista *L,float a,float dy){
@@ -1560,9 +1567,7 @@ static void v21_lista_desenhar(const V21Lista *L,float a,float dy){
 }
 static void v21_horizonte_serie(const V21Vista *v,float dy){
   float cy=V21_HORIZ_Y+V21_HORIZ_H*.5f+dy,x=v21_x0;
-  x+=v21_trk(26,700,v->horiz,NV_C_TEXT_PRIMARY,x,cy-v21_caixa(26)*.5f,v21_caixa(26),-.3f,1)+12;
-  if(v->conta[0])x+=v21_tx(16,500,v->conta,NV_C_GLASS_FG_55,x,cy-v21_caixa(16)*.5f,300)+12;
-  v21_tx(16,500,v->escopo,NV_C_GLASS_FG_38,x,cy-v21_caixa(16)*.5f,500);
+  v21_trk(26,700,v->horiz,NV_C_TEXT_PRIMARY,x,cy-v21_caixa(26)*.5f,v21_caixa(26),-.3f,1);
 }
 /* O conteudo da serie na dock: horizonte, coluna e lista (com o crossfade). */
 static void v21_serie_corpo(const V21Vista *v,float a,float dy){
@@ -1593,7 +1598,7 @@ static void v21_catalogo_saindo(float a){
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
     {VodRow *row=&vod_layout[ativa];float cy=V21_HORIZ_Y+V21_HORIZ_H*.5f,x=v21_x0;
      x+=v21_trk(26,700,v21_fileira_nome(row),NV_C_TEXT_PRIMARY,x,cy-v21_caixa(26)*.5f,v21_caixa(26),-.3f,1)+12;
-     char t[64];snprintf(t,sizeof t,i18n("%d títulos"),row->count);v21_tx(16,500,t,NV_C_GLASS_FG_55,x,cy-v21_caixa(16)*.5f,300);}
+     char t[64];snprintf(t,sizeof t,i18n("%d títulos"),row->count);v21_tx(18,500,t,V21_C_FICHA,x,cy-v21_caixa(18)*.5f,300);}
     v21_fileiras(ativa,position);
     gfx_opacidade_grupo=og;v21_sem_alvo=0;
   }
@@ -1664,29 +1669,28 @@ static float v21_esq_passo(int carregando){
   }
   return v21_esq;
 }
-/* Esqueleto (VM10, Decisao B — excecao deliberada de V-13): heroi em y138 e
- * posteres 214x321 (nome 160x20 a 14 abaixo), passo 242, nas fileiras y549 e
- * y984, coerentes com a geometria real de V-01/V-01S (sem salto na chegada). */
-#define V21_ESQ_HEROI_Y V21_HEROI_Y
-#define V21_ESQ_POSTER_W V21_CARTAO_W
-#define V21_ESQ_POSTER_H V21_CARTAO_H
-#define V21_ESQ_PASSO V21_PASSO
+/* Esqueleto (VM10; V-13 eVFHV): heroi em y146 e posteres 186x270 (nome
+ * 149x20 a 14 abaixo), passo 220, nas fileiras y554 e y962. */
+#define V21_ESQ_HEROI_Y 146.0f
+#define V21_ESQ_POSTER_W 186.0f
+#define V21_ESQ_POSTER_H 270.0f
+#define V21_ESQ_PASSO 220.0f
 static void v21_esqueleto(float a){
   if(a<=.002f)return;
   float x=v21_x0,y=V21_ESQ_HEROI_Y;
-  static const float heroi[6][3]={{16,180,18},{44,520,58},{114,340,22},{160,650,22},{190,560,22},{232,220,20}};
+  static const float heroi[6][3]={{16,180,16},{42,520,55},{109,340,22},{156,780,20},{184,600,20},{225,220,19}};
   for(int i=0;i<6;i++)v21_esq_cor((GfxRect){x,y+heroi[i][0],heroi[i][1],heroi[i][2]},NV_R_BADGE,a);
-  static const float filas[2]={549.0f,984.0f};
+  static const float filas[2]={554.0f,962.0f};
   for(int f=0;f<2;f++)for(float px=x;px+V21_ESQ_POSTER_W<=NV_TELA_W-V21_M;px+=V21_ESQ_PASSO){
     v21_esq_cor((GfxRect){px,filas[f],V21_ESQ_POSTER_W,V21_ESQ_POSTER_H},NV_R_CARD,a);
-    v21_esq_cor((GfxRect){px,filas[f]+V21_ESQ_POSTER_H+14.0f,160.0f,20.0f},NV_R_BADGE,a);
+    v21_esq_cor((GfxRect){px,filas[f]+V21_ESQ_POSTER_H+14.0f,149.0f,20.0f},NV_R_BADGE,a);
   }
 }
 /* Aviso compacto de recarga (DUQuI, V-16 kirNR): a recarga falhou com o
  * catalogo na tela; a ilha fica sob o rodape do heroi e acima do horizonte
- * (y401, h58 -> fim 459 < V21_HORIZ_Y 461) com a pilula «Tentar novamente» (810). */
-#define V21_AVISO_Y 401.0f
-#define V21_AVISO_H 58.0f
+ * (E5fxqW: 600 x 64 em y414) com a pilula «Tentar novamente» (810). */
+#define V21_AVISO_Y 414.0f
+#define V21_AVISO_H 64.0f
 static int v21_aviso_recarga(void){return vod_failed&&v21_com_titulos();}
 static void v21_aviso(float a){
   if(a<=.002f)return;
@@ -1696,7 +1700,6 @@ static void v21_aviso(float a){
   GfxRect r={v21_x0,V21_AVISO_Y,22+18+12+mw+12+pw+4,V21_AVISO_H};
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
   gd_material(r,r.h*.5f,GFX_VIDRO_DENS,1);
-  v21_borda(r,r.h*.5f,1,NV_C_STROKE_SOFT,1);
   float cy=r.y+r.h*.5f,x=r.x+22;
   gd_icone("aj_wifi-off",x,cy-9,18,NV_C_V3_ERRO);x+=18+12;
   v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,msg,NV_C_GLASS_FG,x,cy-v21_caixa(NV_TXT_CAPTION_SIZE)*.5f,mw+1);x+=mw+12;
@@ -1721,24 +1724,21 @@ static int v21_tem_canais_vivo(void){
 /* V-17 (kkPRY): campo de busca 804 (64, 190, 852, 88, raio 44). Preserva a
  * consulta apos resultado vazio; OK abre o teclado; Voltar sai ao catalogo. */
 static void v21_campo_busca(void){
-  int vidro=ajustes_vidro(),f=!v21_sem_alvo&&!vod_sidebar&&!v21_cw_menu.ativo&&v21_foc(804);
+  int f=!v21_sem_alvo&&!vod_sidebar&&!v21_cw_menu.ativo&&v21_foc(804);
   GfxRect r={v21_x0,V21_CAMPO_Y,V21_CAMPO_W,V21_CAMPO_H};
   if(f){
-    v21_cor(r,V21_CAMPO_R,NV_C_AC_GRAFITE,1);
+    v21_cor(r,V21_CAMPO_R,V21_C_PAPEL,1);
     if(ajustes_borda_foco())v21_borda(r,V21_CAMPO_R,2.0f,NV_C_TEXT_PRIMARY,1);
     foco_visto=1;
-  }else{
-    gd_material(r,V21_CAMPO_R,GFX_VIDRO_DENS_MODAL,1);
-    v21_borda(r,V21_CAMPO_R,1,vidro?NV_C_STROKE_SOFT:NV_C_SOLID_SEG_ON,1);
-  }
-  unsigned cic=f?NV_C_OSK_FOCUS_INK:NV_C_GLASS_FG_66;
-  unsigned ctx=f?NV_C_OSK_FOCUS_INK:(query[0]?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_55);
-  unsigned cdica=f?v21_alfa(NV_C_OSK_FOCUS_INK,.72f):NV_C_GLASS_FG_45;
-  const char *dica=i18n("↑   Campo de busca");
-  float dw=v21_larg(18,500,dica);
-  gd_icone("aj_search",r.x+28.0f,r.y+(r.h-24.0f)*.5f,24.0f,cic);
-  v21_tx(24,query[0]?600:500,query[0]?query:i18n("Buscar canais, filmes e séries"),ctx,r.x+68.0f,r.y+(r.h-v21_caixa(24))*.5f,r.w-68.0f-dw-40.0f);
-  v21_tx(18,500,dica,cdica,r.x+r.w-28.0f-dw,r.y+(r.h-v21_caixa(18))*.5f,dw+4.0f);
+  }else v21_cor(r,V21_CAMPO_R,V21_C_CAMPO,1);
+  unsigned cic=f?V21_C_TINTA:NV_C_TEXT_PRIMARY;
+  unsigned ctx=f?V21_C_TINTA:(query[0]?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_55);
+  unsigned cdica=f?V21_C_TINTA:V21_C_ROTULO;
+  char dica[96];snprintf(dica,sizeof dica,"↑\xc2\xa0\xc2\xa0%s",i18n("Editar busca"));
+  float dw=v21_larg(22,500,dica);
+  gd_icone("aj_search",r.x+32.0f,r.y+(r.h-34.0f)*.5f,34.0f,cic);
+  v21_tx(34,600,query[0]?query:i18n("Buscar canais, filmes e séries"),ctx,r.x+86.0f,r.y+(r.h-v21_caixa(34))*.5f,r.w-86.0f-dw-52.0f);
+  v21_tx(22,500,dica,cdica,r.x+r.w-32.0f-dw,r.y+(r.h-v21_caixa(22))*.5f,dw+4.0f);
   v21_alvo(804,r);
 }
 static void v21_busca_sair(void){
@@ -1848,30 +1848,30 @@ static int v21_tela_estado(void){
 }
 static int v21_estado_catalogo(V21EstadoCat *s){
   static char hz_fonte[128];
-  memset(s,0,sizeof *s);s->e.ci=NV_C_GLASS_FG_66;
+  memset(s,0,sizeof *s);s->e.ci=NV_C_GLASS_FG_66;s->escopo="";
   if(!v21_tela_estado())return 0;
   vod_filter();
   if(v21_tem_titulo()||v21_carregando())return 0;
   if(vod_failed){
     /* V-15 (n7qvL3): nome real da fonte, «Sem conexão» e nova tentativa. */
-    s->e.ic="aj_wifi-off";s->e.ci=NV_C_V3_ERRO;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão e tente de novo.");
+    s->e.ic="aj_wifi-off";s->e.ci=NV_C_V3_ERRO;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão da TV e tente novamente.");
     s->e.acao=810;s->e.aic="aj_rotate-ccw";s->e.atx=i18n("Tentar novamente");
     s->hz=v21_fonte_nome_real(hz_fonte,sizeof hz_fonte);s->conta=i18n("Sem conexão");
   }else if(query[0]){
     /* V-17 (kkPRY): «Limpar busca» (815), campo 804 acima com o termo preservado. */
-    s->e.ic="aj_search-x";s->e.tit=i18n("Nenhum resultado");s->e.apoio=i18n("Tente outro nome ou limpe a busca.");
+    s->e.ic="aj_search-x";s->e.tit=i18n("Nenhum resultado");s->e.apoio=i18n("Confira a grafia ou tente outro título.");
     s->e.acao=V21_ID_LIMPAR;s->e.aic="aj_x";s->e.atx=i18n("Limpar busca");
     s->hz=i18n("Resultados da busca");s->conta=i18n("0 títulos");
   }else if(rules.kids){
     /* V-12 (x5L0u5): nada liberado; sem acao, o foco fica em Buscar. */
     s->e.ic="aj_search-x";s->e.tit=i18n("Nada liberado para este perfil");s->e.apoio=i18n("Peça a um responsável para liberar títulos no Controle parental.");
-    s->hz=i18n("Perfil Kids");s->conta=i18n("0 títulos");s->escopo=i18n("Perfil Kids");
+    s->hz=i18n("Perfil Kids");s->conta=i18n("0 títulos");
   }else{
-    /* V-18 (CTm1e): fonte real, «Só TV ao vivo» somente com canais confirmados. */
+    /* V-18 (CTm1e): fonte real; «Sem filmes ou séries» com canais confirmados. */
     int tem_vivo=v21_tem_canais_vivo();
-    s->e.ic="aj_triangle-alert";s->e.ci=NV_C_PRESSURE_WARN;s->e.tit=i18n("Esta fonte não tem catálogo VOD");s->e.apoio=i18n("Seu provedor define o conteúdo disponível.");
+    s->e.ic="aj_triangle-alert";s->e.ci=NV_C_PRESSURE_WARN;s->e.tit=i18n("Esta fonte não tem catálogo VOD");s->e.apoio=i18n("Adicione outra fonte para assistir a filmes e séries.");
     s->e.acao=V21_ID_ADD_FONTE;s->e.aic="aj_plus";s->e.atx=i18n("Adicionar fonte");
-    s->hz=v21_fonte_nome_real(hz_fonte,sizeof hz_fonte);s->conta=i18n(tem_vivo?"Só TV ao vivo":"Indisponível");
+    s->hz=v21_fonte_nome_real(hz_fonte,sizeof hz_fonte);s->conta=i18n(tem_vivo?"Sem filmes ou séries":"Indisponível");
   }
   return 1;
 }
@@ -1890,18 +1890,18 @@ static void v21_catalogo_estado(const V21EstadoCat *s,float esq){
     const char *titulo=NULL,*apoio=NULL;
     if(vod_failed){
       titulo=i18n("Seu catálogo está offline");
-      apoio=i18n("Os filmes e as séries reaparecem quando a conexão voltar.");
+      apoio=i18n("Os filmes e as séries aparecem aqui quando a conexão voltar.");
     }else if(rules.kids){
       titulo=i18n("Filmes e séries para crianças");
-      apoio=i18n("A pessoa adulta responsável escolhe os títulos deste perfil.");
+      apoio=i18n("A busca mostra apenas títulos liberados para este perfil.");
     }else if(v21_tem_canais_vivo()){
       titulo=i18n("Só TV ao vivo nesta fonte");
       apoio=i18n("Volte à Grade para assistir aos canais ou adicione outra fonte.");
     }
     if(titulo){
       float largura=NV_TELA_W-V21_M-v21_x0;
-      v21_tx(58,700,titulo,NV_C_TEXT_PRIMARY,v21_x0,V21_HEROI_Y,largura);
-      v21_tx(21,500,apoio,NV_C_GLASS_FG_88,v21_x0,V21_HEROI_Y+74,largura);
+      v21_tx(56,700,titulo,V21_C_PAPEL,v21_x0,V21_CTX_Y,largura);
+      v21_tx(26,400,apoio,V21_C_CONTEXTO,v21_x0,V21_CTX_Y+82,largura);
     }
   }
   int series=!strcmp(screen,"vod-series");
@@ -1919,7 +1919,7 @@ static void v21_catalogo_carregando(float esq){
   int na_capsula=focus==V21_ID_FILMES||focus==V21_ID_SERIES||focus==V21_ID_BUSCAR||focus==V21_ID_CATEGORIAS||focus==V21_ID_FONTES;
   if(nav<0&&!vod_sidebar&&!na_capsula)focus=V21_ID_BUSCAR;
   int series=!strcmp(screen,"vod-series");
-  v21_horizonte_txt(i18n("Carregando catálogo…"),"",NULL,series?G5_SERIES:G5_MOVIE,1);
+  v21_horizonte_txt(i18n("Carregando catálogo…"),"","",series?G5_SERIES:G5_MOVIE,1);
   v21_esqueleto(esq);
   v21_vinheta_baixo();
   v21_lado();
@@ -2164,6 +2164,13 @@ static float v21k_fila_passo(void){return V21K_CH+24+v21_caixa(NV_TXT_BODY_SIZE)
 static unsigned v21k_acento(float a){
   float r,g,b;ajustes_acento(&r,&g,&b);
   return ((unsigned)(r*255.0f+.5f)<<24)|((unsigned)(g*255.0f+.5f)<<16)|((unsigned)(b*255.0f+.5f)<<8)|(unsigned)(a*255.0f+.5f);
+}
+/* O acento do perfil a 45% do branco (#F790D6 para o rosa padrao): progresso
+ * sobre a arte (V-10b). */
+static unsigned v21_acento_claro(void){
+  float r,g,b;ajustes_acento(&r,&g,&b);
+  r+=(1-r)*.45f;g+=(1-g)*.45f;b+=(1-b)*.45f;
+  return ((unsigned)(r*255.0f+.5f)<<24)|((unsigned)(g*255.0f+.5f)<<16)|((unsigned)(b*255.0f+.5f)<<8)|255u;
 }
 static void v21k_montar(void){
   vod_filter();

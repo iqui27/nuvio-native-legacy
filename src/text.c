@@ -805,6 +805,15 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 19, PESO_TXT_B },   // TXT_VOD_19B
+  { 20, PESO_TXT_B },   // TXT_VOD_20B
+  { 26, PESO_TXT_R },   // TXT_VOD_26R
+  { 26, PESO_TXT_S },   // TXT_VOD_26S
+  { 34, PESO_TXT_S },   // TXT_VOD_34S
+  { 36, PESO_TXT_B },   // TXT_VOD_36B
+  { 56, PESO_TXT_B },   // TXT_VOD_56B
+  { 66, PESO_TXT_B },   // TXT_VOD_66B
+  { 17, PESO_TXT_S },   // TXT_VOD_17S
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -872,6 +881,15 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
   { 21, 600, TXT_VOD_21S },
   { 21, 700, TXT_VOD_21B },
   { 22, 400, TXT_VOD_22R },
+  { 19, 700, TXT_VOD_19B },
+  { 20, 700, TXT_VOD_20B },
+  { 26, 400, TXT_VOD_26R },
+  { 26, 600, TXT_VOD_26S },
+  { 34, 600, TXT_VOD_34S },
+  { 36, 700, TXT_VOD_36B },
+  { 56, 700, TXT_VOD_56B },
+  { 66, 700, TXT_VOD_66B },
+  { 17, 600, TXT_VOD_17S },
 };
 
 TxtEstilo txt_papel_vod(int corpo, int peso) {

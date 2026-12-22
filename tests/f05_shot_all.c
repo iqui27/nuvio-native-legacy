@@ -40,10 +40,10 @@ void f05_shot_render_d07(Uint32 agora) {
   snprintf(mnSessId, sizeof mnSessId, "tt31510819");
   mnSessT = 2;
   mnSessE = 4;
-  mnSessDurS = 57 * 60;
+  mnSessDurS = 3192;
   mnOfertaT = 2;
   mnOfertaE = 4;
-  mnFracao = 35.0 / 57.0;
+  mnFracao = 1872.0 / 3192.0;   /* 31:12, faltam 22 min (YxTRE) */
   mnOferta = 1;
   mnOfertaFoco = 0;
   mnOfertaFechando = 0;
@@ -1230,8 +1230,8 @@ int main(int argc, char **argv) {
     osd.logo = "../images/f05/logos/hbo-tv-white.png";
     osd.numero = 101;
     osd.total = 24;
-    osd.favorito = 1;
-    snprintf(osd.res, sizeof osd.res, "4K");
+    osd.favorito = 0;
+    snprintf(osd.res, sizeof osd.res, "HD");
     osd.epg.temAgora = 1;
     osd.epg.temProx = 1;
     snprintf(osd.epg.agoraTit, sizeof osd.epg.agoraTit, "The Last of Us");

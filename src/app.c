@@ -5537,22 +5537,20 @@ static int mnTemPosicaoValida(void) {
 }
 
 // Par ordenado por acao (D-07): retomada (MN_GESTO_DAQUI) sempre em primeiro
-// quando ha posicao valida; sem posicao valida, apenas "Assistir do inicio".
+// quando ha posicao valida; sem posicao valida, apenas "Ver do inicio".
 static int mnMontarAcoes(MnAcao out[2]) {
-  int ep = mnOfertaE > 0 ? mnOfertaE : mnSessE;
   if (mnTemPosicaoValida()) {
     out[0].gesto = MN_GESTO_DAQUI;
-    out[0].icone = "pl_play-f";
-    if (ep > 0) snprintf(out[0].rotulo, sizeof out[0].rotulo, i18n("Retomar episódio %d"), ep);
-    else snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir daqui"));
+    out[0].icone = "aj_play";
+    snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Continuar"));
     out[1].gesto = MN_GESTO_DO_INICIO;
     out[1].icone = "aj_skip-back";
-    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Assistir do início"));
+    snprintf(out[1].rotulo, sizeof out[1].rotulo, "%s", i18n("Ver do início"));
     return 2;
   }
   out[0].gesto = MN_GESTO_DO_INICIO;
   out[0].icone = "aj_skip-back";
-  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Assistir do início"));
+  snprintf(out[0].rotulo, sizeof out[0].rotulo, "%s", i18n("Ver do início"));
   return 1;
 }
 
@@ -5742,7 +5740,7 @@ static void mnDesenhar(Uint32 agora) {
     MnAcao ac[2];
     int nAc = mnMontarAcoes(ac), i;
     float w = 760.0f, h = 279.0f, x = 580.0f, y = 734.0f;
-    float ar, ag, ab, bx, by, maxBw, gap = 16.0f;
+    float ar, ag, ab, bx, by, maxBw, gap = 12.0f;
     GfxRect painel = { x, y, w, h };
     GfxRect scrim = { 0.0f, 560.0f, NV_TELA_W, 520.0f };
     char tit[140], apoio[128];
@@ -5756,9 +5754,17 @@ static void mnDesenhar(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     plrui_material(painel, (float)NV_R_PANEL_LG, 1, oa);
     gfx_vidro_sem_aro = semAroAnt;
-    t1 = txt_linha(TXT_G18M, i18n("Minha noite"),
-                   (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-    txt_desenhar_alpha(t1, x + 32.0f, y + 26.0f, oa);
+    // Folha neutra da prancha: degrade 24262B -> 131519 sobre o material.
+    { const float pp[2] = { 0.0f, 1.0f };
+      const unsigned pa = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * oa * 255.0f + 0.5f);
+      const unsigned pc[2] = { (NV_C_HOME21_C_24262B & ~255u) | pa, (NV_C_HOME21_C_131519 & ~255u) | pa };
+      gfx_degrade(painel, (float)NV_R_PANEL_LG, 0, 2, pp, pc); }
+    // Titulo da folha no acento clareado (60% de branco); a barra usa 50%.
+    t1 = txt_linha(txt_papel_vod(21, 600), i18n("Minha noite"),
+                   (int)(anim_mistura(ar, 1.0f, 0.6f) * 255.0f),
+                   (int)(anim_mistura(ag, 1.0f, 0.6f) * 255.0f),
+                   (int)(anim_mistura(ab, 1.0f, 0.6f) * 255.0f), 255);
+    txt_desenhar_alpha(t1, x + 32.0f, y + 28.0f + (25.0f - (float)t1.h) * 0.5f, oa);
     if (mnOfertaT > 0 && mnOfertaE > 0) {
       char epTxt[32];
       snprintf(epTxt, sizeof epTxt, i18n("T%d E%d"), mnOfertaT, mnOfertaE);
@@ -5766,8 +5772,8 @@ static void mnDesenhar(Uint32 agora) {
     } else {
       snprintf(tit, sizeof tit, "%s", mnTitulo);
     }
-    t2 = txt_linha_corta_bruta(TXT_G30B, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
-    txt_desenhar_alpha(t2, x + 32.0f, y + 58.0f, oa);
+    t2 = txt_linha_corta_bruta(txt_papel_vod(36, 700), tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 64.0f);
+    txt_desenhar_alpha(t2, x + 32.0f, y + 67.0f + (44.0f - (float)t2.h) * 0.5f, oa);
     apoio[0] = 0;
     if (mnTemPosicaoValida()) {
       char tPos[24], tFalta[48];
@@ -5777,39 +5783,41 @@ static void mnDesenhar(Uint32 agora) {
         int faltaMin = (int)((dur - pos + 30.0) / 60.0);
         if (faltaMin < 1) faltaMin = 1;
         snprintf(tFalta, sizeof tFalta, i18n("Faltam %d min"), faltaMin);
-        snprintf(apoio, sizeof apoio, "%s \xc2\xb7 %s", tPos, tFalta);
+        snprintf(apoio, sizeof apoio, "%s %s \xc2\xb7 %s", i18n("Você parou em"), tPos, tFalta);
       } else {
-        snprintf(apoio, sizeof apoio, "%s", tPos);
+        snprintf(apoio, sizeof apoio, "%s %s", i18n("Você parou em"), tPos);
       }
-      { TxtLinha tApoio = txt_linha_corta_bruta(TXT_G20M, apoio,
-                                                GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, w - 64.0f);
-        txt_desenhar_alpha(tApoio, x + 32.0f, y + 106.0f, oa); }
-      plrui_trilho((GfxRect){ x + 32.0f, y + 146.0f, w - 64.0f, 5.0f }, frac,
-                   -1.0f, -1.0f, -1.0f, oa);
+      { TxtLinha tApoio = txt_linha_corta_bruta(txt_papel_vod(21, 400), apoio,
+                                                GFX_TOK_BYTES(NV_C_TEXT_SECONDARY), 255, w - 64.0f);
+        txt_desenhar_alpha(tApoio, x + 32.0f, y + 125.0f + (25.0f - (float)tApoio.h) * 0.5f, oa); }
+      { GfxRect tr = { x + 32.0f, y + 164.0f, w - 64.0f, 5.0f };
+        gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * oa);
+        if (tr.w * frac >= tr.h)
+          gfx_cor((GfxRect){ tr.x, tr.y, tr.w * frac, tr.h }, 0.5f, anim_mistura(ar, 1.0f, 0.5f),
+                  anim_mistura(ag, 1.0f, 0.5f), anim_mistura(ab, 1.0f, 0.5f), oa); }
     }
     if (mnOferta && oa > 0.99f) ponteiro_camada();
     bx = x + 32.0f;
-    by = y + h - 56.0f - 28.0f;
+    by = y + 191.0f;
     maxBw = nAc > 1 ? (w - 64.0f - gap) * 0.5f : (w - 64.0f);
     for (i = 0; i < nAc; i++) {
       int foco = i == mnOfertaFoco;
       int ink = foco ? plrui_tinta() : (int)((NV_C_GLASS_FG >> 24) & 255u);
       float inkF = (float)ink / 255.0f;
-      TxtLinha t = txt_linha_corta_bruta(TXT_G21B, ac[i].rotulo, ink, ink, ink, 255,
-                                         maxBw - 74.0f);
+      TxtLinha t = txt_linha_corta_bruta(txt_papel_vod(22, foco ? 700 : 500), ac[i].rotulo,
+                                         ink, ink, ink, 255, maxBw - 76.0f);
       float bw = (float)t.w + 76.0f;
       float cx;
       GfxRect b;
-      if (bw < 180.0f) bw = 180.0f;
       if (bw > maxBw) bw = maxBw;
       b = (GfxRect){ bx, by, bw, 56.0f };
       if (mnOferta && oa > 0.99f) ponteiro_alvo(b.x, b.y, b.w, b.h, mnPonteiroFoco, NULL, i, 0);
-      if (foco) plrui_pilula_foco(b, oa); else plrui_botao_repouso(b, oa);
-      cx = b.x + (b.w - (20.0f + 10.0f + (float)t.w)) * 0.5f;
-      if (cx < b.x + 18.0f) cx = b.x + 18.0f;
+      if (foco) gfx_cor(b, 0.5f, ar, ag, ab, oa);
+      else gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_GLASS_KEY), GFX_TOK_A(NV_C_GLASS_KEY) * oa);
+      cx = b.x + 24.0f;
       gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
                 ac[i].icone, inkF, inkF, inkF, oa);
-      txt_desenhar_alpha(t, cx + 30.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
+      txt_desenhar_alpha(t, cx + 28.0f, b.y + (b.h - (float)t.h) * 0.5f, oa);
       bx += bw + gap;
     }
     return;
