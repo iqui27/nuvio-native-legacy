@@ -699,7 +699,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   PlrIlhaPedido vazio;
   Linha L;
   float alvoW, alvoH, pilH, x, conteudoW, cresce, wAntes, hAntes;
-  int corpo, quer, d21Pilula, red, liveCanal, liveP0, glemAtivo;
+  int corpo, quer, voltando, d21Pilula, red, liveCanal, liveP0, glemAtivo;
   PlrPilConteudo novoPil;
   ultQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
@@ -738,6 +738,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                         anelAtivo ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
+
+  // M6: sem OSD embaixo a folha tambem VOLTA para a caixa da Ilha em 180 ms; a
+  // pilula apaga no fim do caminho em vez de a folha sumir parada no meio.
+  voltando = !quer && !red && !escondida && !corpo && fol.on;
 
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
   dsP = p == &vazio && quer && !liveP0 ? desempenho_forma() : DS_DESLIGADO;
@@ -805,7 +809,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       H = CAB_H;
       vH = 0.0f;
     } else {
-      if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; pilMorphAtivo = 0; }
+      if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; pilMorphAtivo = 0; }
+      else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; pilMorphAtivo = 0; }
       if (W <= 0.0f) { W = alvoW; H = alvoH; }
       W = molaFirme(&vW, W, alvoW, dt);
       H = molaFirme(&vH, H, alvoH, dt);
@@ -829,7 +834,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
           : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, NV_MOLA_TELA); }
-    if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; }
+    if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; }
+    else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; }
     if (W <= 0.0f) { W = alvoW; H = alvoH; }
     W = molaFirme(&vW, W, alvoW, dt);
     H = molaFirme(&vH, H, alvoH, dt);
@@ -837,6 +843,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   formaDoCorpo(wAntes, hAntes, alvoW, alvoH, corpo, dt, red);
 
   if (red) A = passoFadeReduzido(A, quer && !fol.trocando ? 1.0f : 0.0f, dt);
+  else if (voltando) A = fol.on ? fminf(A, 1.0f - anim_clamp((fol.t / fol.dur - 0.60f) / 0.40f, 0.0f, 1.0f)) : 0.0f;
   else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (fol.trocando && A <= 0.01f) { fol.trocando = 0; W = alvoW; H = alvoH; }
 
@@ -859,7 +866,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
     // escondida, ou sem pilula nem corpo (M11b, P6a, P8, P5a sozinho):
     // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
-    if (sup || esc || (temCen && !quer) || (!quer && !(temUlt && corpoA > 0.01f) && !red)) {
+    if (sup || esc || (temCen && !quer) || (!quer && !voltando && !(temUlt && corpoA > 0.01f) && !red)) {
       ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = fol.trocando = 0;
       return;
     }
@@ -882,7 +889,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     }
     // Sem pedido, OSD, corpo nem hora a ilha so encolhe e some: o miolo vazio
     // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).
-    int conteudoVivo = quer || (temUlt && corpoA > 0.01f);
+    int conteudoVivo = quer || voltando || (temUlt && corpoA > 0.01f);
     float raioPx = h * 0.5f;
     cresce = anim_clamp((h - pilH) / 120.0f, 0.0f, 1.0f);
     if (raioPx > RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce))
