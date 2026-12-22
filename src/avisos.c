@@ -1435,6 +1435,11 @@ static void anunciarItem(const Aviso *it) {
       m.focoInicial = 0;
       snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
       snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Enviar registro"));
+      if (layout_tv_ativo()) {   // G09 (f7aEUi)
+        snprintf(m.titulo, sizeof m.titulo, "%s", i18n("O Nuvio fechou de repente"));
+        snprintf(m.texto, sizeof m.texto, "%s",
+                 i18n("Enviar o registro ajuda a encontrar a causa. Ele some sozinho em 30 dias."));
+      }
       e.modal = &m;
       break;
     default:

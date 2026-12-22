@@ -20,6 +20,19 @@
 
 #define MODAL21_PERGUNTA_W       840.0f
 #define MODAL21_FOLHA_W          640.0f
+// Topo comum das Perguntas (840) e das Folhas (640) do Fluxo 09: margem interna,
+// avatar de 36, fio de 20 e o texto 64 abaixo do comeco do cabecalho.
+#define MODAL21_PERGUNTA_PAD     48.0f
+#define MODAL21_FOLHA_PADX       40.0f
+#define MODAL21_FOLHA_PADY       12.0f
+#define MODAL21_FOLHA_BASE       32.0f
+#define MODAL21_CAB_H            64.0f
+#define MODAL21_CAB_AVATAR       36.0f
+#define MODAL21_CAB_VAO          14.0f
+#define MODAL21_ACOES_VAO        40.0f
+#define MODAL21_LINHA            29.0f
+// `inicial` de modal21_cabecalho: guarda o lugar do avatar para quem o desenha.
+#define MODAL21_AVATAR_RESERVA   " "
 #define MODAL21_FOLHA_LISTA_W    760.0f
 #define MODAL21_FOLHA_MARGEM     48.0f
 #define MODAL21_FOLHA_TOPO       31.0f

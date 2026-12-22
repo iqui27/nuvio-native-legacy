@@ -71,7 +71,7 @@ enum { ILHA_P1 = 1, ILHA_P2, ILHA_P3 };
 // com 1 a 3 botoes e, no lugar da arte 16:9, o ROSTO de alguem (pedido de
 // amizade) ou um ICONE num ladrilho (versao nova, Trakt, aviso do dono). Todos
 // os campos sao opcionais menos `titulo` e um botao; vazio = a linha some.
-#define ILHA_MODAL_BOTOES 3
+#define ILHA_MODAL_BOTOES 4
 typedef struct {
   char kicker[80];          // linha pequena em maiusculas acima do titulo
   char titulo[160];         // grande (a "logo" do modal)
@@ -110,6 +110,11 @@ typedef struct {
   // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
   int  focoInicial;
   int  botaoEstilo[ILHA_MODAL_BOTOES];
+  // I02 (opXol): os `opcoes` primeiros botoes viram linhas de uma Folha de 640
+  // no topo direito (icone, nome e `opcaoNota`); o ultimo botao fica embaixo.
+  // So na TV; nas outras telas os botoes seguem lado a lado.
+  int  opcoes;
+  char opcaoNota[3][96];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai

@@ -304,6 +304,10 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.botao[1], sizeof m.botao[1], "%s", doPonto ? i18n("Dispensar") : i18n("Agora não"));
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
+  if (layout_tv_ativo()) {   // I04 (bmJgC)
+    snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê seu voto, só o total."));
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Sem enquetes"));
+  }
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;

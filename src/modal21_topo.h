@@ -4,6 +4,7 @@
 #include "modal21.h"
 #include "horafmt.h"
 #include "perfis.h"
+#include "menu.h"
 #include "idioma.h"
 #include <stddef.h>
 #include <time.h>
@@ -52,23 +53,24 @@ static inline void modal21_perfil_badge_(char *ini, size_t tam, unsigned *corOut
 static inline float modal21_cabecalho_relogio(GfxRect box, float padX, float topoY,
                                               const char *titulo, float a) {
   char hora[16] = "";
-  char ini[8] = "";
-  unsigned corBadge = NV_C_AVATAR_VIOLET;
   hora_tela_t(hora, sizeof hora, time(NULL));
-  modal21_perfil_badge_(ini, sizeof ini, &corBadge);
-  return modal21_cabecalho(box, padX, topoY, titulo, hora, ini, corBadge, a);
+  // O mesmo avatar da pilula do relogio (foto do perfil ou inicial).
+  if (a > 0.002f)
+    menu_avatar(box.x + box.w - padX - MODAL21_CAB_AVATAR, topoY + 2.0f, MODAL21_CAB_AVATAR, a);
+  return modal21_cabecalho(box, padX, topoY, titulo, hora, MODAL21_AVATAR_RESERVA, 0, a);
 }
 
 
 static inline void modal21_desenhar_erro(GfxRect box, const char *titulo, const char *mensagem,
                                          int foco, float a) {
   char hora[16] = "";
-  char ini[8] = "";
-  unsigned corBadge = NV_C_AVATAR_VIOLET;
+  int folha = box.w <= MODAL21_FOLHA_W;
   hora_tela_t(hora, sizeof hora, time(NULL));
-  modal21_perfil_badge_(ini, sizeof ini, &corBadge);
+  if (a > 0.002f)
+    menu_avatar(box.x + box.w - (folha ? MODAL21_FOLHA_PADX : MODAL21_PERGUNTA_PAD) - MODAL21_CAB_AVATAR,
+                box.y + (folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD) + 2.0f, MODAL21_CAB_AVATAR, a);
   modal21_desenhar_erro_rotulos(box, (titulo && titulo[0]) ? titulo : i18n("Erro"),
-                                mensagem, hora, ini, corBadge,
+                                mensagem, hora, MODAL21_AVATAR_RESERVA, 0,
                                 i18n("Tentar de novo"), i18n("Fechar"), foco, a);
 }
 
