@@ -75,9 +75,9 @@ int main(int argc,char **argv){
     assert(next_focus[i]!=807&&next_focus[i]!=808&&next_focus[i]!=809);
     assert(focus_rect[i].y<138||focus_rect[i].y>=461);
   }
-  /* Decisao B (V-13) e geometria V-01. */
+  /* Geometria de V-01 e esqueleto de V-13 (prancha eVFHV). */
   assert(V21_HEROI_Y==138.0f&&V21_HORIZ_Y==461.0f&&V21_HORIZ_H==56.0f);
-  assert(V21_ESQ_POSTER_W==214.0f&&V21_ESQ_POSTER_H==321.0f&&V21_ESQ_PASSO==242.0f);
+  assert(V21_ESQ_POSTER_W==186.0f&&V21_ESQ_POSTER_H==270.0f&&V21_ESQ_PASSO==220.0f);
   assert(!strcmp(vod_category("FILMES: Adventure"),"Adventure"));
   assert(!strcmp(vod_category("SERIES:"),i18n("Outros")));
   assert(!strcmp(vod_category("  FILMES: Adventure"),"Adventure"));
