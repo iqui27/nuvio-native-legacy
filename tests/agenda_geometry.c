@@ -5,7 +5,8 @@
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala_ui_base(void) { return 1.0f; }
 float gfx_escala_txt(void) { return 1.0f; }
-float ajustes_rail_largura_fixa(void) { return 144.0f; }
+static float rail = 144.0f;
+float ajustes_rail_largura_fixa(void) { return rail; }
 int agenda_n(void) { return 0; }
 const AgItem *agenda_lista(int i) { (void)i; return NULL; }
 int agenda_dias(const char *data) { (void)data; return -1; }
@@ -23,27 +24,42 @@ static void agendaArrasto(int mobile) {
   else assert(captura == 0 && scrollY == 0.0f && !toqueAgenda.livre && !toqueAgAtiva);
 }
 
+// The TV pages (boards AG-01 and AG-03): every surface inside the 1920x1080
+// screen, side by side, and the 42 days inside the calendar without touching.
+static void agendaTv(float larguraRail) {
+  rail = larguraRail;
+  assert(!agColunaUnica() && agEscala() == 1.0f);
+  TvArea A = tvArea();
+  GfxRect grade = tvGradeIlha(&A), dia = tvDiaIlha(&A), lista = tvListaIlha(&A);
+  float base = TV_Y + A.h;
+  printf("TV (rail %.0f): calendar %.0f..%.0f, day panel %.0f..%.0f, bottom %.0f\n", rail,
+         grade.x, grade.x + grade.w, dia.x, dia.x + dia.w, base);
+  fflush(stdout);
+  assert(grade.x == rail + 80.0f && base == 1080.0f - 56.0f);
+  assert(dia.x >= grade.x + grade.w && dia.w > 0);
+  assert(lista.x >= A.x + 700.0f * A.k && 394.0f * A.k > 0);
+  assert(fabsf(dia.x + dia.w - 1840.0f) < 0.5f && fabsf(lista.x + lista.w - 1840.0f) < 0.5f);
+  for (int c = 0; c < 42; c++) {
+    GfxRect r = tvCelulaR(grade, c);
+    assert(r.x >= grade.x && r.x + r.w <= grade.x + grade.w);
+    assert(r.y >= grade.y && r.y + r.h <= grade.y + grade.h);
+    if (c % 7) assert(r.x > tvCelulaR(grade, c - 1).x + r.w);
+    if (c >= 7) assert(r.y > tvCelulaR(grade, c - 7).y + r.h);
+  }
+}
+
 int main(void) {
   agendaArrasto(0);
   agendaArrasto(1);
   layout_tela_definir(1920, 1080);
   layout_modo_definir(0);
-  AgMes m = agMesMedir();
-  float calendarBottom = (m.gradeY + 6 * m.celH + 5 * m.espacY) * agEscala();
-  printf("TV: calendar bottom=%.0f, episode panel top=%.0f, bottom=%.0f\n",
-         calendarBottom, m.painel.y * agEscala(),
-         (m.painel.y + m.painel.h) * agEscala());
-  fflush(stdout);
-  assert(calendarBottom <= 1080.0f);
-  assert(m.painel.y >= 0 && m.painel.h > 0);
-  assert((m.painel.y + m.painel.h) * agEscala() <= 1080.0f);
-  assert(m.painel.x >= m.x + m.gradeW);
-  AgC1 l = c1();
-  assert(l.artW > 0 && l.artH > 0 && l.pnX >= l.x0 + l.artW);
+  agendaTv(0.0f);     // the boards
+  agendaTv(144.0f);   // the sidebar pinned open
 
   // Same aspect ratio in Mobile retains the stacked, scrollable calendar.
   layout_modo_definir(1);
-  m = agMesMedir(); l = c1();
+  AgMes m = agMesMedir();
+  AgC1 l = c1();
   assert(m.painel.y > m.gradeY + 6 * m.celH + 5 * m.espacY);
   assert(m.painel.x == m.x && l.artW == 0 && l.artH == 0);
   layout_tela_definir(1080, 2400);

@@ -13627,7 +13627,8 @@ void app_desenhar(Uint32 agora) {
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
                  home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
                  juntosui_cobre_ilha() || travaui_cobre_ilha() ||
-                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto()))));
+                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto() ||
+                                         (tela == TELA_AGENDA && agendaui_menu_aberto())))));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
