@@ -12208,11 +12208,13 @@ void player_desenhar(Uint32 agora) {
   }
 
   // Single bottom edge veil (300 px solo-bar -> 520 px OSD), zero top veil.
+  // The pause panel has its own edge veil: during M5 they cross, never stack.
   { ESCALA_INI();
+    float av = a * (1.0f - pausao_anim_alfa());
     float expandido = fmaxf(cheio, fmaxf(seekAnim, capAnim));
     float vh = 300.0f + 220.0f * expandido + 100.0f * capAnim;
     float baseA = ajustes_vidro() ? (0.60f + 0.25f * expandido) : (0.66f + 0.22f * expandido);
-    plrVeuBase(NV_VTELA_W, NV_VTELA_H, vh, 0, 0.45f, 0.55f * a, baseA * a);
+    plrVeuBase(NV_VTELA_W, NV_VTELA_H, vh, 0, 0.45f, 0.55f * av, baseA * av);
     ESCALA_FIM(); }
 
   desenharLegendaExterna();
