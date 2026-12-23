@@ -902,6 +902,29 @@ static void retomadaPausaVelha(void) {
   HOLD = WATCHING_ANIME; WATCHING_ANIME = NADA;
   n = refazerRetomada(v, 16);
   assert(!temCartao(v, n, "tt71:0:1", 45) && !temCartao(v, n, "tt73:0:2", 45) && !temCartao(v, n, "tt76:2:1", 45));
+  // A special goes once that same one is watched after the pause (tt71 by
+  // Simkl's season 0, tt73 by TVDB's, tt70 a regular show's), and not for
+  // another one (tt76) or for a regular episode with its number (tt77, tt80). Seen
+  // before the pause, it is being watched again (tt78). A special watched, even
+  // numbered among the others, ends no regular pause (tt79).
+#define EP(n, t, e, quando) "{\"number\":" n ",\"watched_at\":\"" quando "\",\"tvdb\":{\"season\":" t ",\"episode\":" e "}}"
+#define VIU(n) "{\"number\":" n ",\"watched_at\":\"" NOVO "\"}"
+#define TEMP(t, eps) "{\"number\":" t ",\"episodes\":[" eps "]}"
+#define COM(id, temps) UM3("\"E8\"", NOVO, id, "\"seasons\":[" temps "]")
+  PLAYBACK = "[" ESPECIAL("83", "71", "0", "1", "0", "1") "," ESPECIAL("84", "73", "1", "5", "0", "2") ","
+    PAUSA("85", "show", "70", "3", "0", "3") "," ESPECIAL("86", "76", "0", "1", "0", "1") ","
+    ESPECIAL("87", "77", "1", "5", "0", "2") "," ESPECIAL("88", "78", "0", "1", "0", "1") "," PAUSA("89", "anime", "79", "5", "2", "17") ","
+    PAUSA("90", "show", "80", "3", "0", "3") "]";
+  HOLD = NADA;
+  WATCHING = "{\"shows\":[" UM3("\"S01E08\"", NOVO, "70", "\"seasons\":[" TEMP("0", VIU("3")) "]") ","
+    UM3("\"S01E08\"", NOVO, "80", "\"seasons\":[" TEMP("1", VIU("3") "," VIU("4")) "]") "]}";
+  WATCHING_ANIME = "{\"anime\":[" COM("71", TEMP("0", EP("1", "0", "1", NOVO))) "," COM("73", TEMP("1", EP("5", "0", "2", NOVO))) ","
+    COM("76", TEMP("0", EP("2", "0", "2", NOVO)) "," TEMP("1", EP("1", "2", "1", NOVO))) "," COM("77", TEMP("1", EP("5", "2", "5", NOVO))) ","
+    COM("78", TEMP("0", EP("1", "0", "1", VELHO))) "," COM("79", TEMP("0", EP("9", "0", "9", NOVO)) "," TEMP("1", EP("7", "0", "4", NOVO))) "]}";
+  n = refazerRetomada(v, 16);
+  assert(!temCartao(v, n, "tt71:0:1", 45)); assert(!temCartao(v, n, "tt73:0:2", 45)); assert(!temCartao(v, n, "tt70:0:3", 45));
+  assert(temCartao(v, n, "tt76:0:1", 45)); assert(temCartao(v, n, "tt77:0:2", 45)); assert(temCartao(v, n, "tt78:0:1", 45));
+  assert(temCartao(v, n, "tt79:2:17", 45)); assert(temCartao(v, n, "tt80:0:3", 45));
   // Many at once, in another order than the library: each has its own answer.
   // tt75 is not in the library, and tt74 was dropped.
   PLAYBACK = "[" PAUSA("91", "show", "75", "5", "1", "5") "," PAUSA("92", "anime", "73", "5", "2", "17") ","
