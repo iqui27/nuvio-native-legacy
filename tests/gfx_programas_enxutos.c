@@ -137,10 +137,24 @@ static void cArteVeu(void) {
   gfx_arte_cover_veu((GfxRect){ 900, 100, 400, 600 }, arte, 16.0f / 9.0f, 24, 1, 364, 236, 3, p3, c3);
 }
 
+// Os fundos opacos de tela cheia: a diagonal da Agenda e uma mancha curta.
+static void cRadial(void) {
+  const float K = 6.0f, D = 1.41421f * K, R = D + 0.5f;
+  const float pos[2] = { (D - 0.5f) / R, (D + 0.12f) / R };
+  const unsigned cor[2] = { 0x15161AFFu, 0x0B0C0EFFu };
+  gfx_degrade_radial((GfxRect){ 0, 0, W, H }, 0.5f + K, 0.5f - K, R, R, 2, pos, cor);
+}
+static void cRadial3(void) {
+  const float pos[3] = { 0, .4f, 1 };
+  const unsigned cor[3] = { 0x64306CFFu, 0x2A1A30FFu, 0x0B0C0EFFu };
+  gfx_degrade_radial((GfxRect){ 0, 0, W, H }, .2f, .3f, .8f, .9f, 3, pos, cor);
+}
+
 static unsigned char *pinta(void (*f)(void), unsigned desligadas) {
   unsigned char *b = malloc(W * H * 4);
   assert(b);
   gfx_var_desligadas = desligadas;
+  gfx_fundo_assado_desligado = desligadas != 0;
   gfx_novo_quadro();
   glClearColor(0.16f, 0.10f, 0.05f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -200,7 +214,7 @@ int main(void) {
   for (int i = 0; i < 24; i++) gfx_aquecer();
   assert(gfx_programas_enxutos() == 7);
   arte = textura(512, 288); arteAlta = textura(200, 300);
-  falhou |= caso("card", cCard, 1, 0);
+  falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
   falhou |= caso("card+veu", cCardVeu, 1, 0);
   falhou |= caso("fundo", cFundo, 1, 0);
@@ -208,6 +222,11 @@ int main(void) {
   falhou |= caso("brilho", cBrilho, 1, 0);
   falhou |= caso("arte", cArte, 1, 0);
   falhou |= caso("arte+veu", cArteVeu, 2, 6000);
+  falhou |= caso("radial", cRadial, 2, 0);
+  falhou |= caso("radial3", cRadial3, 2, 0);
+  { int antes = gfx_n_fundo_assados;   // assado uma vez, nao por quadro
+    for (int i = 0; i < 5; i++) free(pinta(cRadial, 0));
+    if (gfx_n_fundo_assados != antes + 1) { puts("FALHOU radial assado por quadro"); falhou = 1; } }
   gfx_encerrar();
   SDL_GL_DeleteContext(c); SDL_DestroyWindow(w); SDL_Quit();
   puts(falhou ? "FALHOU" : "OK programas enxutos");

@@ -769,9 +769,8 @@ static void q43(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
   float x = r.x + lerp(32.0f, 34.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (k->estilo == M6_PAIS_L) {
     if (k->logo)

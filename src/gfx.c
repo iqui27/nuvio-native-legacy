@@ -658,7 +658,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // contain e sem os veus da tela de perfis. O mesmo pixel do corpo inteiro.
   "#ifdef NV_VAR_REPOUSO\n"
   "void main(){\n"
-  "  float m = borda(sdf(vUv, uRaio, uAspect));\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb * 0.80;\n"
   "#ifdef NV_VAR_VEU\n"
   "  float yb = 1.0 - vUv.y;\n"
@@ -3626,6 +3626,34 @@ static int varEscolher(GfxModo modo, float foco, float parx, float ca, float raz
   return v;
 }
 
+// O MIOLO DO CARTAO SEM MISTURA. A arte opaca so precisa misturar na borda; com a
+// mistura ligada no cartao inteiro a GPU le a tela e sombreia tambem o fundo que ele
+// esconde. O mesmo retangulo sai em cinco pedacos uSub (como gfx_cor_painel): o
+// miolo opaco e sem SDF, e a moldura (raio + 1 px) como antes. As arestas comuns
+// sao a mesma conta, entao nao ha fresta nem pixel pintado duas vezes.
+#define VAR_MIOLO PV_N   // bit em gfx_var_desligadas
+static int varMiolo(GfxRect r, float raio, float ca) {
+  return !((gfx_var_desligadas >> VAR_MIOLO) & 1u) && raio > 0.0f && raio < 0.4f && !giroOn &&
+         ca * gfx_opacidade_grupo >= 0.999f && r.w * r.h >= 0.015f * NV_TELA_W * NV_TELA_H && r.w > 64.0f &&
+         subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
+}
+static void desenharMiolo(Programa *P, GfxRect r, float raio) {
+  float px = NV_TELA_H / (float)(telaH > 0 ? telaH : 1);   // 1 px do alvo em px do layout
+  float x = 2.0f * px / r.w, y = raio + px / r.h;
+  const float moldura[4][4] = {
+    { 0, 0, 1, y }, { 0, 1.0f - y, 1, 1 }, { 0, y, x, 1.0f - y }, { 1.0f - x, y, 1, 1.0f - y } };
+  for (int i = 0; i < 4; i++) {
+    glUniform4fv(P->sub, 1, moldura[i]);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+  glUniform4f(P->sub, x, y, 1.0f - x, 1.0f - y);
+  glUniform1f(P->raio, 0.0f);
+  glDisable(GL_BLEND);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glEnable(GL_BLEND);
+  glUniform4f(P->sub, 0.0f, 0.0f, 1.0f, 1.0f);   // o que P->subAtual ja diz
+}
+
 void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
                     float parx, float pary, float raio, float cr, float cg,
                     float cb, float ca, const GfxRect *furos, int n) {
@@ -4063,7 +4091,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       }
     }
   }
+  int miolo = 0;
   { int v = varEscolher(modo, foco, parx, ca, r.h > 0.0f ? r.w / r.h : 1.0f, &tex);
+    miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
     if (v >= 0) { P = &progsVar[v]; progId = GFX_NMODOS + 2 + v; } }
   if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
   // Uniform que o shader do modo nao declara volta como -1 do link; passar -1
@@ -4242,7 +4272,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       perftv_blur += modo == GFX_BLUR;
       perftv_glass += modo == GFX_VIDRO;
     }
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (miolo) desenharMiolo(P, r, raio);
+    else glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     if (semMistura) glEnable(GL_BLEND); }
   if (comAmb || veuAmb) {
     // Solta a luz da unidade 1: ela volta a ser ALVO em gfx_ambiente_preparar,
@@ -6542,7 +6573,9 @@ void gfx_vidro_elevacao(GfxRect r, float foco, float a) {
 // passada (uFoco do GFX_SNAP), e o quadro sem veu e a fonte do vidro fosco.
 // fundo.c ainda confere UMA vez o pixel da tela contra a conta feita no CPU
 // e, se errar, volta ao desenho direto pela sessao (ver fundo.c).
-#define CAN_N 2      // canais: 0 Arte borrada, 1 Frost (a imersiva e o ambTex)
+#define CAN_N 3      // canais: 0 Arte borrada, 1 Frost (a imersiva e o ambTex),
+                     // 2 o degrade radial opaco de tela cheia (gfx_degrade_radial)
+#define CAN_RADIAL 2
 #define CAN_ALVOS 2  // conteudo parado: dois alvos alternados bastam
 static GLuint canTex[CAN_N][CAN_ALVOS], canFbo[CAN_N][CAN_ALVOS];
 static int canLado[CAN_N], canPronto[CAN_N], canLeve[CAN_N], canFalhou;
@@ -7820,11 +7853,45 @@ void gfx_aquecer(void) {
 // paradas. Centro (cx,cy) e semi-eixos (rx,ry) em fracao do retangulo `r`
 // (vUv, y para baixo). t = clamp(|(uv - c) / raio|, 0, 1). A geometria vai
 // em uG4c3; a 4a parada nao existe (uG4p.w > 1).
+typedef struct { float c[4], pos[3]; unsigned cor[3]; int n; } RadialTela;
+static void pintarRadialTela(void *ctx) {
+  const RadialTela *d = ctx;
+  gfx_degrade_radial((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H },
+                     d->c[0], d->c[1], d->c[2], d->c[3], d->n, d->pos, d->cor);
+}
+// O FUNDO OPACO DE TELA CHEIA e assado uma vez (o quadro pequeno do Frost) e
+// lido como textura, sem mistura. Desenhado direto ele custava a tela inteira
+// de GFX_GRAD4 COM mistura e ainda a luz de ambiente por baixo, que ele cobre:
+// a Agenda parada ficava em 22-25 fps na TCL (23/12). 0 = desenhe direto.
+static int radialDeTela(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  RadialTela d = { { cx, cy, rx, ry }, { 0 }, { 0 }, n };
+  float k[20], c[4];
+  int m = 0;
+  GLuint t;
+  if (assandoAmb || snapAtivo || miniAtiva || recorteAtivo || giroOn || efeitosMinimos ||
+      gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo < 0.999f ||
+      r.x > 0.0f || r.y > 0.0f || r.x + r.w < NV_TELA_W || r.y + r.h < NV_TELA_H ||
+      r.w > NV_TELA_W || r.h > NV_TELA_H) return 0;
+  k[m++] = cx; k[m++] = cy; k[m++] = rx; k[m++] = ry; k[m++] = (float)n;
+  for (int i = 0; i < n; i++) {
+    corRgba(cor[i], c);
+    if (c[3] < 0.999f) return 0;
+    d.pos[i] = pos[i]; d.cor[i] = cor[i];
+    k[m++] = pos[i]; k[m++] = c[0]; k[m++] = c[1]; k[m++] = c[2];
+  }
+  t = gfx_luz_canal(CAN_RADIAL, k, m, pintarRadialTela, &d);
+  if (!t) return 0;
+  if (!gfx_luz_canal_adiar(t, 1)) gfx_luz_canal_desenhar(t, 1.0f, NULL, 1);
+  return 1;
+}
+
 void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
                         int n, const float *pos, const unsigned *cor) {
   if (n < 1 || !pos || !cor || r.w <= 0.0f || r.h <= 0.0f || rx <= 0.0f || ry <= 0.0f ||
       !progM6(GFX_GRAD4)) return;
   if (n > 3) n = 3;
+  if (radialDeTela(r, cx, cy, rx, ry, n, pos, cor)) return;
   for (int i = 0; i < 3; i++) {
     corRgba(cor[i < n ? i : n - 1], gfxG4c[i]);
     gfxG4p[i] = i < n ? pos[i] : 1.0f + (float)i;
