@@ -2938,9 +2938,10 @@ void senseui_atualizar(float dt, Uint32 agora) {
       }
       S.cenaId = id;
     }
-    { float meio = red ? (float)NV_MOTION_FADE_REDUCED_MS * 0.5f : 0.0f;
-      if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / (red ? meio : CENA_SAI_MS));
-      if (cenaSaiA <= (red ? 0.0f : 0.5f)) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
+    { float sai = red ? NV_MOTION_FADE_REDUCED_MS * 0.5f : CENA_SAI_MS;
+      float entra = red ? NV_MOTION_FADE_REDUCED_MS * 0.75f : CENA_ENTRA_MS;   /* meia saida + entrada = o fade inteiro */
+      if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / sai);
+      if (cenaSaiA <= 0.5f) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / entra); }
     { float alvo = palcoTipo() == PALCO_RESPOSTA ? 0.94f : 0.854f;
       S.veu = red || S.veu <= 0.0f ? alvo : anim_mola(S.veu, alvo, dt, NV_MOTION_VEIL_K); } }
   // Guardada no fim do passo: a tecla do proximo quadro ja pode mudar a resposta.
