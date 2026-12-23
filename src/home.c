@@ -2497,23 +2497,23 @@ static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
 }
 // A FILEIRA DE CIMA SOBE POUCO E DEVAGAR. Ela so aparecia nos ultimos 80 px da
 // rolagem: subindo, a faixa das fileiras ficava vazia ~270 ms e o titulo entrava
-// depois da mola quase parada. Os mesmos 80 px de esvanecer agora cobrem metade
+// depois da mola quase parada. Os mesmos 80 px de esvanecer agora cobrem 3/4
 // do passo, entao a de cima ja acende enquanto a de baixo desce.
 #define HOME_SUBIDA 80.0f
-static float subidaMeio(int r) {
+static float subidaTrecho(int r) {
   if (m6_ativo() || layoutHome() == HOME_LAYOUT_DINAMICA || layout_rolagem_livre() || r < 0 || r >= nFileiras) return 0.0f;
-  float meio = (HOME_CAB_H + alturaTotalFil(r) + fileiraGap()) * 0.5f;
-  return meio > HOME_SUBIDA ? meio : 0.0f;
+  float trecho = (HOME_CAB_H + alturaTotalFil(r) + fileiraGap()) * 0.75f;
+  return trecho > HOME_SUBIDA ? trecho : 0.0f;
 }
 static float subidaFileira(int r, float y, float topo) {
-  float meio = subidaMeio(r), off = topo - y;
-  if (meio <= 0.0f || off <= 0.0f) return y;
-  return off < meio ? topo - off * HOME_SUBIDA / meio : y + meio - HOME_SUBIDA;
+  float trecho = subidaTrecho(r), off = topo - y;
+  if (trecho <= 0.0f || off <= 0.0f) return y;
+  return off < trecho ? topo - off * HOME_SUBIDA / trecho : y + trecho - HOME_SUBIDA;
 }
 // Quanto a fileira anda na tela por px de rolagem.
 static float subidaFator(int r) {
-  float meio = subidaMeio(r);
-  return meio > 0.0f && subidaAtiva[r] ? HOME_SUBIDA / meio : 1.0f;
+  float trecho = subidaTrecho(r);
+  return trecho > 0.0f && subidaAtiva[r] ? HOME_SUBIDA / trecho : 1.0f;
 }
 static float passoFil(int r) {
   if (m6FileiraAtiva(r)) return m6MedFil(r).passo;
