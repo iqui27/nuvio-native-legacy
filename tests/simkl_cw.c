@@ -846,16 +846,26 @@ static void retomadaListaLonga(void) {
 static void retomadaPausaVelha(void) {
 #define PAUSA(id, tipo, simkl, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
   "\"episode\":{\"season\":1,\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"" tipo "\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
-#define UM(prox, quando, id) "{\"next_to_watch\":" prox ",\"last_watched_at\":\"" quando "\",\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"}}}"
+// E3 and the special S0E9 watched `antes`, E7 watched `depois`.
+#define VISTOS(antes, depois) "\"seasons\":[{\"number\":0,\"episodes\":[{\"number\":9,\"watched_at\":\"" antes "\"}]}," \
+  "{\"number\":1,\"episodes\":[{\"number\":3,\"watched_at\":\"" antes "\"},{\"number\":7,\"watched_at\":\"" depois "\"}]}]"
+#define UM3(prox, quando, id, eps) "{\"next_to_watch\":" prox ",\"last_watched_at\":\"" quando "\"," eps ",\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"}}}"
+#define UM(prox, quando, id) UM3(prox, quando, id, VISTOS("2026-11-08T10:00:00Z", quando))
 #define SERIE(prox, quando) "{\"shows\":[" UM(prox, quando, "70") "]}"
 #define ANIME(prox, quando) "{\"anime\":[" UM(prox, quando, "71") "]}"
+#define VELHO "2026-11-09T10:00:00Z"
+#define NOVO "2026-11-20T10:00:00Z"
+#define SERIE_ANTES(prox) "{\"shows\":[" UM3(prox, NOVO, "70", VISTOS(NOVO, VELHO)) "]}"
+#define ANIME_ANTES(prox) "{\"anime\":[" UM3(prox, NOVO, "71", VISTOS(NOVO, VELHO)) "]}"
 #define NADA "{\"shows\":[],\"anime\":[]}"
   const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
   static CatItem v[16];
   int n;
   static const struct { const char *nome, *assiste, *anime, *feito, *feitoA, *hold, *drop, *ativ; int serie, anim; const char *entra; } casos[] = {
     { "nothing since",       SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), ANIME("\"E5\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
-    { "earlier one watched", SERIE("\"S01E05\"", "2026-11-20T10:00:00Z"), ANIME("\"E5\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    // Watched already, with an episode before it or a special watched since.
+    { "earlier one watched", SERIE_ANTES("\"S01E08\""), ANIME_ANTES("\"E8\""), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "earlier, all done",   0, 0, SERIE_ANTES("null"), ANIME_ANTES("null"), 0, 0, 0, 1, 1, 0 },
     { "watched past it",     SERIE("\"S01E08\"", "2026-11-20T10:00:00Z"), ANIME("\"E8\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
     { "past, then paused",   SERIE("\"S01E08\"", "2026-11-09T10:00:00Z"), ANIME("\"E8\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
     { "finished",            0, 0, SERIE("null", "2026-11-20T10:00:00Z"), ANIME("null", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0 },

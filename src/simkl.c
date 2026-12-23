@@ -2473,8 +2473,8 @@ static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
     }
 }
 
-// The paused episode's number inside Simkl's own entry, which is how an anime's
-// next_to_watch counts. 0 = not known.
+// The paused episode's number inside Simkl's own entry, which is how the library
+// counts an anime's episodes. 0 = not known.
 static int pausaNumero(const char *play, long long id) {
   const char *v, *vf, *ei, *ef;
   if (id <= 0) return 0;
@@ -2489,6 +2489,24 @@ static int pausaNumero(const char *play, long long id) {
   return 0;
 }
 
+// Whether that episode, or one after it in the same season or a later one, was
+// watched after `ms`. Each has its own date: the item's last_watched_at also
+// moves with an earlier one or a special. A paused special is left alone.
+static int vistoDepois(const char *p, const char *f, int t, int e, long long ms) {
+  char quando[40];
+  if (t <= 0 || e <= 0) return 0;
+  for (const char *s = js_array(p, f, "seasons"), *sf; s && *s == '{'; s = js_prox(sf)) {
+    int st = js_int(s, sf = js_fim(s), "number", 0);
+    if (st < t) continue;
+    for (const char *x = js_array(s, sf, "episodes"), *xf; x && *x == '{'; x = js_prox(xf)) {
+      xf = js_fim(x);
+      if ((st > t || js_int(x, xf, "number", 0) >= e) &&
+          js_texto_raiz_em(x, xf, "watched_at", quando, sizeof quando) && js_ms_iso(quando) >= ms) return 1;
+    }
+  }
+  return 0;
+}
+
 // Why a paused item no longer belongs in the row, or NULL. Simkl leaves out a
 // pause once that item is watched, but not one of a title put on hold or
 // dropped, or of an episode the person went past; and the answer kept here can
@@ -2496,8 +2514,7 @@ static int pausaNumero(const char *play, long long id) {
 static const char *pausaVencida(const CatItem *d, const BibOnde *b, int numero, const char *ativ) {
   static const char *const blocos[3] = { "tv_shows", "anime", "movies" };
   const char *p = b->p, *f = b->f, *o, *of, *af;
-  char estado[24] = "", quando[40] = "", prox[16] = "";
-  int t = 0, e = 0;
+  char estado[24] = "", quando[40] = "";
   if (!p) return NULL;
   js_texto_raiz_em(p, f, "status", estado, sizeof estado);
   if (!strcmp(estado, "hold") || !strcmp(estado, "dropped")) {
@@ -2509,12 +2526,10 @@ static const char *pausaVencida(const CatItem *d, const BibOnde *b, int numero, 
   }
   if (d->retomadoMs <= 0 || !js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) ||
       js_ms_iso(quando) < d->retomadoMs) return NULL;
-  if (!strcmp(estado, "completed")) return "finished after the pause";
-  if (d->episodio <= 0) return NULL;
-  if (b->lista == 1 && (e = proximoAbsoluto(p, f, prox, sizeof prox)) > 0)
-    return numero > 0 && e > numero ? "watched past it" : NULL;
-  if (js_texto_raiz_em(p, f, "next_to_watch", prox, sizeof prox) && sscanf(prox, "S%dE%d", &t, &e) == 2 &&
-      (t > d->temporada || (t == d->temporada && e > d->episodio))) return "watched past it";
+  if (d->episodio <= 0) return !strcmp(estado, "completed") ? "finished after the pause" : NULL;
+  // An anime entry has its episodes in season 1, by Simkl's own number.
+  if (b->lista == 1 ? vistoDepois(p, f, 1, numero, d->retomadoMs)
+                    : vistoDepois(p, f, d->temporada, d->episodio, d->retomadoMs)) return "watched past it";
   return NULL;
 }
 
