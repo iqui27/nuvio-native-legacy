@@ -41,7 +41,7 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
       corTxt = NV_C_GLASS_BG;
     } else {
       gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
-      corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      corTxt = gfx_mat_foco_tinta();
     }
   } else {
     if (estilo == MODAL21_BTN_PERIGO) corTxt = NV_C_PRESSURE_CRIT;
@@ -157,7 +157,7 @@ void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
     float frac = modal21_p6_fio_frac(p, agora, red);
     float maxW = r.w - 2.0f * MODAL21_P6_FIO_INSET;
     if (frac > 0.0f && maxW > 1.0f) {
-      unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      unsigned ink = gfx_mat_foco_tinta();
       GfxRect fio = {
         r.x + MODAL21_P6_FIO_INSET,
         r.y + r.h - MODAL21_P6_FIO_MARGEM - MODAL21_P6_FIO_H,
@@ -554,56 +554,70 @@ float modal21_crossfade(float tMs, float durMs, int reduzida) {
   return 0.55f + 0.45f * u;
 }
 
+// f09-I07 (GkdCj, weRF0): titulo 28, "21:33", fio e avatar de 36 no canto.
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
                         const char *hora, const char *inicial, unsigned corBadge, float a) {
-  float hCab = 34.0f;
-  float cy = topoY + hCab * 0.5f;
-  if (a <= 0.002f) return topoY + hCab + 18.0f;
+  float cy = topoY + 20.0f;
+  // Nas Folhas o titulo divide a linha com a hora; nas Perguntas ele senta 2 px acima.
+  float cyTit = topoY + (box.w > MODAL21_FOLHA_W ? 17.0f : 19.0f);
+  if (a <= 0.002f) return topoY + MODAL21_CAB_H;
 
-  float rightX = box.x + box.w - padX;
+  float rightX = box.x + box.w - modal21_cab_dir(box, padX);
   if (inicial && inicial[0]) {
-    float sz = 34.0f;
-    unsigned badgeTok = corBadge ? corBadge : NV_C_AVATAR_VIOLET;
-    GfxRect br = { rightX - sz, cy - sz * 0.5f, sz, sz };
-    gfx_cor(br, 0.5f, GFX_TOK_RGB(badgeTok), a);
-    TxtLinha bi = txt_linha(TXT_PAPEL_LABEL_S, inicial, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-    txt_desenhar_alpha(bi, br.x + (sz - (float)bi.w) * 0.5f, cy - (float)bi.h * 0.5f, a);
-    rightX -= sz + 16.0f;
+    float sz = MODAL21_CAB_AVATAR;
+    if (inicial[0] != ' ') {
+      unsigned badgeTok = corBadge ? corBadge : NV_C_AVATAR_VIOLET;
+      GfxRect br = { rightX - sz, cy - sz * 0.5f, sz, sz };
+      gfx_cor(br, 0.5f, GFX_TOK_RGB(badgeTok), a);
+      TxtLinha bi = txt_linha(TXT_PAPEL_LABEL_S, inicial, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      txt_desenhar_alpha(bi, br.x + (sz - (float)bi.w) * 0.5f, cy - (float)bi.h * 0.5f, a);
+    }
+    rightX -= sz + MODAL21_CAB_VAO;
+    if (hora && hora[0])
+      gfx_cor((GfxRect){ rightX, cy - 10.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+    rightX -= MODAL21_CAB_VAO;
   }
   if (hora && hora[0]) {
-    TxtLinha hl = txt_linha(TXT_PAPEL_BODY_L, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(hl, rightX - (float)hl.w, cy - (float)hl.h * 0.5f, a * 0.72f);
+    TxtLinha hl = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(hl, rightX - (float)hl.w, cy - (float)hl.h * 0.5f, a);
     rightX -= (float)hl.w + 20.0f;
   }
   if (titulo && titulo[0]) {
     float maxW = rightX - (box.x + padX);
     if (maxW > 8.0f) {
-      GfxRecorteAnt ant = gfx_recorte_dentro(box.x + padX, topoY - 6.0f, maxW, hCab + 12.0f);
+      GfxRecorteAnt ant = gfx_recorte_dentro(box.x + padX, topoY - 6.0f, maxW, 52.0f);
       TxtLinha tl = txt_linha(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(tl, box.x + padX, cy - (float)tl.h * 0.5f, a);
+      txt_desenhar_alpha(tl, box.x + padX, cyTit - (float)tl.h * 0.5f, a);
       gfx_recorte_voltar(ant);
     }
   }
-  return topoY + hCab + 18.0f;
+  return topoY + MODAL21_CAB_H;
 }
 
 void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *mensagem,
                                    const char *hora, const char *inicial, unsigned corBadge,
                                    const char *rot0, const char *rot1, int foco, float a) {
   if (a <= 0.002f) return;
-  float padX = 32.0f, padY = 32.0f;
-  float areaW = box.w - 2.0f * padX;
-  float y = modal21_cabecalho(box, padX, box.y + padY, titulo, hora, inicial, corBadge, a);
+  int folha = box.w <= MODAL21_FOLHA_W;
+  float padX = folha ? MODAL21_FOLHA_PADX : MODAL21_PERGUNTA_PAD;
+  float topo = folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD;
+  float padY = folha ? MODAL21_FOLHA_BASE : MODAL21_PERGUNTA_PAD;
+  float areaW = box.w - padX - modal21_cab_dir(box, padX);
+  float y = modal21_cabecalho(box, padX, box.y + topo, titulo, hora, inicial, corBadge, a);
   if (mensagem && mensagem[0]) {
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                          box.x + padX, y, areaW, 28.0f,
-                          a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+                          box.x + padX, y, areaW, MODAL21_LINHA,
+                          a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   }
   const char *r0 = (rot0 && rot0[0]) ? rot0 : "Tentar de novo";
   const char *r1 = (rot1 && rot1[0]) ? rot1 : "Fechar";
-  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float folga = folha ? MODAL21_FOLHA_BOTAO_FOLGA : 0.0f;
+  float natW[2] = { modal21_botao_largura(r0, NULL) + folga, modal21_botao_largura(r1, NULL) + folga };
   float outW[2] = { natW[0], natW[1] };
-  modal21_botoes_dividir(areaW, 2, natW, outW);
+  // PdEOG divide a largura; a Folha do U5 (tSZrD) deixa os dois no tamanho natural.
+  if (folha) modal21_botoes_caber(areaW, 2, natW, outW);
+  else modal21_botoes_dividir(areaW, 2, natW, outW);
   float by = box.y + box.h - padY - MODAL21_BOTAO_H;
   float bx = box.x + padX;
   modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
