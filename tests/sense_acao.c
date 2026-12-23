@@ -769,6 +769,25 @@ static void testar_cenas_do_palco(void) {
   assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
   assert(r.nBlocos == 1 && b->tipo == SENSE_B_TEXTO && b->nTitulos == 1 && strstr(b->corpo, "Denis Villeneuve"));
   assert(!strcmp(r.sugestoes[0], "Abrir Duna"));
+  /* o atalho volta como pergunta e abre a obra em qualquer idioma, com o verbo
+     antes, depois ou colado no titulo */
+  { static const int LINGUA[] = { IDIOMA_PT, IDIOMA_EN, IDIOMA_FR, IDIOMA_DE, IDIOMA_RU, IDIOMA_TR, IDIOMA_JA, IDIOMA_AR };
+    for (size_t i = 0; i < sizeof LINGUA / sizeof *LINGUA; i++) {
+      char atalho[80];
+      mockIdioma = LINGUA[i];
+      assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      snprintf(atalho, sizeof atalho, i18n("Abrir %s"), "Duna");
+      assert(r.nSugestoes > 0 && !strcmp(r.sugestoes[0], atalho));
+      assert(senseacao_pedir(atalho) > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      assert(!strcmp(r.intencao, "obra") && b->nTitulos == 1 && !strcmp(b->titulos[0].titulo, "Duna"));
+    }
+    mockIdioma = IDIOMA_FR;
+    senseacao_resolver_local("ouvrir duna", &r);
+    assert(!strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_JA;
+    senseacao_resolver_local("Duna", &r);
+    assert(strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_PT; }
   mockConsent = FAROL_CONSENT_SIM;
 
   /* O2-04: quatro linhas posicionais, a vazia fica vazia; o mais curto na manchete */
@@ -794,9 +813,28 @@ static void testar_cenas_do_palco(void) {
     assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
     assert(b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 22h"));
     assert(strstr(b->corpo, "20 minutos") && strstr(b->corpo, "95 minutos") && !strcmp(r.sugestoes[0], "Até 22h30"));
+    /* a exclusao de genero vale tambem na busca por horario: Matrix (acao, 95 min)
+       caberia, mas fica fora, e a duracao mais curta citada e a de quem sobrou */
+    senseacao_resolver_local("Filmes sem ação até 23h30", &r);
+    assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 23h30"));
+    assert(strstr(b->corpo, "110 minutos") && strstr(b->corpo, "153 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem ação até 23h30", &r);
+    assert(b->tipo == SENSE_B_TEXTO && strstr(b->corpo, "110 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem anime até 23h30", &r);
+    assert(b->tipo == SENSE_B_TITULOS && !strcmp(b->titulos[0].titulo, "Matrix"));
     /* a propria sugestao e um pedido */
     senseacao_resolver_local("Até meia-noite", &r);
     assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TITULOS && strstr(r.fala, "0h"));
+    /* as 21h40, "ate 11h" passa das 12 h: nao vira uma duracao de 11 horas nem
+       reaproveita o tempo dito antes */
+    mockConsent = FAROL_CONSENT_SO_TV;
+    senseacao_janela_definir(3600);
+    assert(senseacao_pedir("O que dá tempo de ver até 11h?") > 0);
+    assert(senseacao_janela_segundos() == 0);
+    senseacao_resolver_local("O que dá tempo de ver até 11h?", &r);
+    assert(strcmp(r.intencao, "janela"));
+    assert(senseacao_pedir("Tenho 2 horas") > 0 && senseacao_janela_segundos() == 7200);
+    mockConsent = FAROL_CONSENT_SIM;
     static const char *const DURACAO[] = { "filmes de até 90 min", "filmes de até 2h", "algo de até 2 horas", "filme até 2 horas" };
     for (int i = 0; i < 4; i++) { senseacao_resolver_local(DURACAO[i], &r); assert(strcmp(r.intencao, "janela")); }
     senseacao_janela_definir(0);
