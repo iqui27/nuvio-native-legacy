@@ -152,6 +152,7 @@ typedef struct CompPushPendente {
   int  ativo;
   char celId[COMP_ID_MAX];
   char motivo[32];
+  char exceto[COMP_MAX_DISPOSITIVOS * 33 + 1]; /* celIds já avisados, por vírgula */
 } CompPushPendente;
 
 /* Pure protocol & state engine (no SDL, no network, no threads). */

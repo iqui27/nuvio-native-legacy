@@ -334,6 +334,19 @@ test("TvLogica: ponte sala_bilhete, supressao de Web Push com visivel=1, custo z
   assert.equal(pr2.enviadosWs, 1);
   assert.equal(pr2.dispararPush, 0);
 
+  // Um celular viu na tela, o outro nao: a TV recebe quem excluir do push
+  const c3 = l.conectar({ tipo: "cel", tvId: TV_ID, celId: "cel-3", conta: "nuvio:acc1", escopo: "casa", nome: "iPad", pendente: 0 });
+  l.mensagem(c3.cx, { t: "visivel", v: 0 });
+  const push3 = l.mensagem(tvCx, { t: "chamar_celular", motivo: "chamar_busca" });
+  assert.equal(enviosPara(push3, "tv", "push_resultado")[0].pushExceto, "cel-1");
+  assert.equal(pr2.pushExceto, undefined);
+  const canc = l.mensagem(tvCx, { t: "chamar_celular", motivo: "cancelado" });
+  assert.equal(enviosPara(canc, "tv", "push_resultado")[0].pushExceto, undefined);
+  // O proprio celular encerra o pareamento
+  const saiu = l.mensagem(c3.cx, { t: "desconectar" });
+  assert.equal(saiu.fechar[0].codigo, 4403);
+  assert.equal(l.serializar().celulares["cel-3"], undefined);
+
   // Simula restauracao pos-hibernacao preservando visivel do attachment
   const l2 = new TvLogica();
   l2.restaurar(JSON.parse(JSON.stringify(l.serializar())));
@@ -770,6 +783,8 @@ test("Companion: clicar no push de busca volta ao controle e foca o teclado", as
   st.tab = "grupo";
   await clicar("desconhecido");
   assert.equal(st.tab, "grupo");
+  await clicar("chamar_resenha", "/c#resenha");
+  assert.equal(st.tab, "resenha");
   await clicar("chamar_grupo", "/c#votacao");
   assert.match(app.innerHTML, /id="votacaoLocal"/);
   clients.matchAll = async () => [];

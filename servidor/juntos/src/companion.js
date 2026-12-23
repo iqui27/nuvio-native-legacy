@@ -746,7 +746,7 @@ self.addEventListener("push", (event) => {
       body: corpo,
       tag,
       renotify: true,
-      data: { url, motivo: dados.motivo === "chamar_busca" ? "chamar_busca" : null },
+      data: { url, motivo: typeof dados.motivo === "string" ? dados.motivo : null },
     })
   );
 });
@@ -762,8 +762,8 @@ self.addEventListener("notificationclick", (event) => {
           const u = new URL(c.url);
           if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) {
             if (alvo === "/c#votacao") c.postMessage({ t: "votacao_local" });
-            else if (event.notification.data?.motivo === "chamar_busca")
-              c.postMessage({ t: "chamado", motivo: "chamar_busca" });
+            else if (event.notification.data?.motivo)
+              c.postMessage({ t: "chamado", motivo: event.notification.data.motivo });
             return c.focus();
           }
         } catch {}
@@ -1151,8 +1151,18 @@ function salvarGrupoSessao(o) {
 const credInicial = lerCredencial();
 const sessaoGrupoSalva = lerGrupoSessao();
 
+// Tela que o aviso abre com o app fechado (mesmos hashes de PUSH_POR_MOTIVO no servidor).
+const HASH_MOTIVO = {
+  "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
+};
+const ABA_MOTIVO = {
+  chamar_busca: "controle", chamar_central: "controle", convite_sala: "controle", convite_trava: "controle",
+  chamar_resenha: "resenha", chamar_diario: "letterboxd", convite_grupo: "grupo",
+};
+function abaDoMotivo(motivo) { return Object.hasOwn(ABA_MOTIVO, motivo) ? ABA_MOTIVO[motivo] : ""; }
+
 const st = {
-  tab: MODO_INICIAL === "grupo" ? "grupo" : "controle",
+  tab: abaDoMotivo(HASH_MOTIVO[location.hash]) || (MODO_INICIAL === "grupo" ? "grupo" : "controle"),
   semTvMostrarParear: MODO_INICIAL !== "grupo",
   cred: credInicial,
   codigoUrl: MODO_INICIAL === "controle" ? CODIGO_URL : "",
@@ -1170,7 +1180,7 @@ const st = {
   textoLocal: "",
   posLocal: 0,
   posBaseEm: 0,
-  chamado: location.hash === "#votacao" ? { motivo: "chamar_grupo" } : null,
+  chamado: HASH_MOTIVO[location.hash] ? { motivo: HASH_MOTIVO[location.hash] } : null,
   salaUrl: "",
   salaSalaId: "",
   pedindoSala: false,
@@ -1531,11 +1541,8 @@ function tratarMensagemWs(m) {
     return;
   }
   if (m.t === "chamado") {
-    st.chamado = m;
-    if (m.motivo === "chamar_busca") st.tab = "controle";
-    else if (m.motivo === "chamar_resenha") st.tab = "resenha";
-    else if (m.motivo === "chamar_diario") st.tab = "letterboxd";
-    else if (m.motivo === "convite_grupo") st.tab = "grupo";
+    st.chamado = m.motivo === "cancelado" ? null : m;
+    st.tab = abaDoMotivo(m.motivo) || st.tab;
     render();
     if (m.motivo === "chamar_busca") $("query")?.focus();
     return;
@@ -1554,6 +1561,17 @@ function tratarMensagemWs(m) {
       desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
     }
   }
+}
+
+// Sair pelo celular tambem encerra o pareamento no servidor, para os avisos pararem.
+function sairDaTv() {
+  const cred = st.cred;
+  enviarWs({ t: "desconectar" });
+  desconectarLocal("");
+  if (!cred) return;
+  const cancelarPush = () => swReg?.pushManager.getSubscription().then((s) => s?.unsubscribe()).catch(() => {});
+  postApi("/v1/companion/celular/desconectar", { tvId: cred.tvId, celId: cred.celId, celSegredo: cred.celSegredo })
+    .then((res) => { if (!res.ok) cancelarPush(); }, cancelarPush);
 }
 
 function desconectarLocal(motivo = "") {
@@ -2765,8 +2783,8 @@ document.addEventListener("input", (ev) => {
 });
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
-  if (event.data?.t === "chamado" && event.data.motivo === "chamar_busca") {
-    tratarMensagemWs({ t: "chamado", motivo: "chamar_busca" });
+  if (event.data?.t === "chamado" && abaDoMotivo(event.data.motivo)) {
+    tratarMensagemWs({ t: "chamado", motivo: event.data.motivo });
     return;
   }
   if (event.data?.t !== "votacao_local") return;
@@ -2848,16 +2866,16 @@ document.addEventListener("click", async (ev) => {
   if (!b || b.disabled) return;
   const act = b.dataset.act || "";
 
-  if (act === "desconectar") { desconectarLocal(""); return; }
+  if (act === "desconectar") { sairDaTv(); return; }
   if (act === "ativar-avisos") { ativarAvisos(); return; }
   if (act === "fechar-chamado") {
-    if (location.hash === "#votacao") history.replaceState(null, "", location.pathname + location.search);
+    if (HASH_MOTIVO[location.hash]) history.replaceState(null, "", location.pathname + location.search);
     st.chamado = null;
     render();
     return;
   }
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
-  if (act === "usar-novo-codigo") { desconectarLocal(""); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
+  if (act === "usar-novo-codigo") { sairDaTv(); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
   if (act === "manter-tv") {
     st.codigoUrl = "";
     st.substituirConfirmado = true;
