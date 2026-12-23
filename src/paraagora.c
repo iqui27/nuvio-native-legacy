@@ -1076,6 +1076,13 @@ static float chegada(const char *url, int pronta) {
   return falta[i].u;
 }
 
+// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na outra.
+static float logoEntra(const char *url, int pronto, float *nome) {
+  float u = url[0] ? chegada(url, pronto) : 0.0f;
+  *nome = 1.0f - anim_clamp(u * 2.0f, 0, 1);
+  return anim_clamp(u * 2.0f - 1.0f, 0, 1);
+}
+
 static void imagem(const char *url, GfxRect r, float raio, float a, float larg) {
   GLuint t = url && url[0] ? tex_obter_larg(url, larg) : 0;
   if (!t && url && url[0] && larg > 220.0f) t = tex_obter_larg(url, 220.0f);   // a da fileira, ate a grande chegar
@@ -1381,16 +1388,16 @@ static void destaque(const CatItem *c, float a, float dy) {
   // Logo em contain a esquerda (738 x 136); sem logo, o nome em 88.
   GfxRect lr = { PA_X + 1.0f, y + 40.0f, 738.0f, 136.0f };
   GLuint lt = c->logo[0] ? tex_obter_logo_larg(c->logo, 738.0f) : 0;
-  if (lt) {
+  float nome, la = logoEntra(c->logo, lt != 0, &nome);
+  if (la > 0.0f) {
     float asp = tex_aspecto(c->logo);
     float w = lr.w, h = asp > 0 ? w / asp : lr.h;
     if (h > lr.h) { h = lr.h; w = h * asp; }
     gfx_tex_aspect_atual = asp;
-    gfx_rect((GfxRect){ lr.x, lr.y + (lr.h - h) * 0.5f, w, h }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+    gfx_rect((GfxRect){ lr.x, lr.y + (lr.h - h) * 0.5f, w, h }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
     gfx_tex_aspect_atual = 0.0f;
-  } else {
-    linhaCorta(TXT_PA_TIT74, c->titulo, lr.x, lr.y + lr.h * 0.5f, 1000.0f, 0xF6F8FFFFu, a);
   }
+  if (nome > 0.0f) linhaCorta(TXT_PA_TIT74, c->titulo, lr.x, lr.y + lr.h * 0.5f, 1000.0f, 0xF6F8FFFFu, a * nome);
   // Nome · ano · duracao · genero, pontos de 5 px a 19 de cada lado.
   float x = PA_X + 1.0f, cy = y + 206.0f;
   const char *partes[4]; int np = 0;
@@ -1533,19 +1540,16 @@ static void metaPontos(TxtEstilo e, const char **partes, int np, float x, float 
 static void mixFilme(const CatItem *c, float a, float y) {
   float x = PA_X;
   if (c) {
-    float my;
     GLuint lt = c->logo[0] ? tex_obter_logo_larg(c->logo, 480.0f) : 0;
-    if (lt) {
+    float nome, la = logoEntra(c->logo, lt != 0, &nome), my = anim_mistura(825.0f, 762.0f, nome);
+    if (la > 0.0f) {
       float asp = tex_aspecto(c->logo), lw = 480.0f, lh = asp > 0 ? lw / asp : 108.0f;
       if (lh > 108.0f) { lh = 108.0f; lw = lh * asp; }
       gfx_tex_aspect_atual = asp;
-      gfx_rect((GfxRect){ x, 690.0f + y + (108.0f - lh), lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_rect((GfxRect){ x, 690.0f + y + (108.0f - lh), lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
       gfx_tex_aspect_atual = 0.0f;
-      my = 825.0f;
-    } else {
-      linhaCorta(TXT_PA_ESC, c->titulo, x, 711.0f + y, 630.0f, 0xF6F8FFFFu, a);
-      my = 762.0f;
     }
+    if (nome > 0.0f) linhaCorta(TXT_PA_ESC, c->titulo, x, 711.0f + y, 630.0f, 0xF6F8FFFFu, a * nome);
     char ano[8] = "", dur[32], gen[64];
     if (anoDe(c)) snprintf(ano, sizeof ano, "%d", anoDe(c));
     duracaoTxt(minutosDe(c), dur, sizeof dur);
@@ -1876,15 +1880,17 @@ static void quizFrente(float a) {
   if (f) {
     float cx = 1920.0f - 95.0f - 370.0f;
     GLuint lt = f->logo[0] ? tex_obter_logo_larg(f->logo, 490.0f) : 0;
-    if (lt) {
+    float nome, la = logoEntra(f->logo, lt != 0, &nome);
+    if (la > 0.0f) {
       float asp = tex_aspecto(f->logo), lw = 490.0f, lh = asp > 0 ? lw / asp : 152.0f;
       if (lh > 152.0f) { lh = 152.0f; lw = lh * asp; }
       gfx_tex_aspect_atual = asp;
-      gfx_rect((GfxRect){ cx - lw * 0.5f, 916.0f - lh, lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_rect((GfxRect){ cx - lw * 0.5f, 916.0f - lh, lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
       gfx_tex_aspect_atual = 0.0f;
-    } else {
+    }
+    if (nome > 0.0f) {
       float w = fminf(textoW(TXT_PA_ESC, f->titulo), 740.0f);
-      linhaCorta(TXT_PA_ESC, f->titulo, cx - w * 0.5f, 880.0f, 740.0f, 0xF6F8FFFFu, a);
+      linhaCorta(TXT_PA_ESC, f->titulo, cx - w * 0.5f, 880.0f, 740.0f, 0xF6F8FFFFu, a * nome);
     }
     char ano[8] = "", dur[32];
     if (anoDe(f)) snprintf(ano, sizeof ano, "%d", anoDe(f));
