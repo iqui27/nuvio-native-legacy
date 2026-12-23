@@ -1649,10 +1649,79 @@ static int heroArtePlana(const CatItem *item, const char *path, float *asp) {
   return 1;
 }
 
+// O LOGO DA PASTA NUM AZULEJO (M7: C0fpc, BpAGi). O logo recortado (borda
+// transparente) vai inteiro sobre a placa clara $glass-fg-88, com a cor dele;
+// marca clara de um tom so sumiria nela e fica sem placa. Capa que ja e uma
+// composicao fechada (borda opaca) nao passa por aqui.
+static int logoRecortado(const char *url) { return url && url[0] && tex_cor_fundo(url, NULL, NULL, NULL) == 2; }
+static int logoClaro(const char *url) { return tex_luminancia(url) >= 200 && tex_logo_tom_unico(url) == 1; }
+static void logoContido(GfxRect caixa, GLuint t, float asp, int esquerda, float a) {
+  float w = caixa.w, h;
+  if (!t || asp <= 0.0f) return;
+  h = w / asp;
+  if (h > caixa.h) { h = caixa.h; w = h * asp; }
+  gfx_logo((GfxRect){ esquerda ? caixa.x : caixa.x + (caixa.w - w) * 0.5f, caixa.y + (caixa.h - h) * 0.5f, w, h }, t, a);
+}
+static void colecaoLinha(TxtEstilo e, const char *txt, unsigned cor, float x, float meio, float larg, float a) {
+  TxtLinha l;
+  if (!txt || !txt[0]) return;
+  l = txt_linha_corta(e, txt, GFX_TOK_BYTES(cor), 255, larg);
+  txt_desenhar_alpha(l, x, meio - (float)l.h * 0.5f, a * GFX_TOK_A(cor));
+}
+// O TEXTO DO DESTAQUE COM UMA PASTA EM FOCO (C0fpc, BpAGi, onLTC): o grupo em
+// caixa alta, o logo na placa (ou o nome), a ficha do diretor e a dica do OK.
+static void colecaoHeroTexto(const ColFolder *folder, float a, int ehDiretor, int details) {
+  const float x = homeConteudoX(), larg = homeTextoLargura(860.0f);
+  const float k = !layout_tv_ativo() ? 190.0f : layoutHome() == HOME_LAYOUT_PADRAO ? NV_COLLECTION_HERO_PADRAO_Y
+                                                                                   : NV_COLLECTION_HERO_GROUP_Y;
+  float base;
+  const char *url = !ehDiretor && folder->logo[0] ? artehero_url_logo_larg(folder->logo, NV_COLLECTION_HERO_PLACA_W) : NULL;
+  GLuint logo = url ? tex_obter_logo_larg(url, NV_COLLECTION_HERO_PLACA_W) : 0;
+  if (details) {
+    char alto[96];
+    const char *gr = ehDiretor ? i18n("Diretores")
+                   : !strcasecmp(folder->group, "Studios") ? i18n("Estúdios")
+                   : !strcasecmp(folder->group, "Awards") ? i18n("Prêmios")
+                   : !strcasecmp(folder->group, "Franchises") ? i18n("Franquias")
+                   : !strcasecmp(folder->group, "Collections") ? i18n("Coleções")
+                   : folder->group;
+    idioma_maiusc_em(ajustes_idioma(), alto, sizeof alto, gr);
+    txt_tracking(TXT_PAPEL_LABEL_S, alto, GFX_TOK_BYTES(NV_C_GLASS_FG_4), x, k - 11.0f,
+                 a * GFX_TOK_A(NV_C_GLASS_FG_4), NV_TRACKING_FLOW00_KICKER);
+  }
+  if (logo && tex_aspecto(url) > 0.0f) {
+    const GfxRect placa = { x, k + 28.0f, NV_COLLECTION_HERO_PLACA_W, NV_COLLECTION_HERO_PLACA_H };
+    const int solto = !logoRecortado(url) || logoClaro(url);
+    if (!solto) gfx_cor(placa, (float)NV_R_CARD / placa.h, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+    logoContido(solto ? placa : (GfxRect){ placa.x + placa.w * 0.19f, placa.y + placa.h * 0.16f, placa.w * 0.62f, placa.h * 0.68f },
+                logo, tex_aspecto(url), solto, a);
+    base = k + 207.0f;
+  } else {
+    colecaoLinha(TXT_TITULO2, folder->title, NV_C_GLASS_FG, x, k + 59.0f, larg, a);
+    base = k + 120.0f;
+  }
+  if (!details) return;
+  if (ehDiretor) {
+    // A ficha do TMDB chega em segundo plano; ate chegar, a dica fica logo
+    // abaixo do nome e desce quando as linhas entram.
+    diretor_pedir(folder->title);
+    if (diretor_pronto(folder->title)) {
+      const char *meta = diretor_meta(folder->title), *con = diretor_conhecido(folder->title);
+      if (meta[0]) { colecaoLinha(TXT_PAPEL_BODY_L, meta, NV_C_GLASS_FG_2, x, base, larg, a); base += 42.0f; }
+      if (con[0]) {
+        char l[300];
+        snprintf(l, sizeof l, i18n("Conhecido por  %s"), con);
+        colecaoLinha(TXT_PAPEL_BODY, l, NV_C_GLASS_FG_5, x, base, larg, a); base += 42.0f;
+      }
+    }
+  }
+  { char dica[96];
+    snprintf(dica, sizeof dica, i18n("%d %s · OK para explorar"), folder->nSources, i18n(folder->nSources == 1 ? "lista" : "listas"));
+    colecaoLinha(TXT_PAPEL_BODY_L, dica, NV_C_GLASS_FG_2, x, base, larg, a); }
+}
+
 static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
                                    int esperando) {
-  GfxRect bloco = { r.x + r.w * 0.58f, r.y + 32.0f,
-                    r.w * 0.34f, r.h - 64.0f };
   // A CAMINHO, NADA (#164). O bloco "Carregando arte…" entrava a cada troca
   // de foco em que a arte passava do prazo — na Samsung o decode de uma arte
   // de destaque leva 300-900 ms, entao era quase toda troca — e o bloco
@@ -1661,18 +1730,49 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
   // nao ha mais um cartao por cima do vazio; a arte nova entra quando chegar.
   // "Arte indisponível" (titulo sem arte nenhuma) continua sendo desenhado.
   if (esperando) return;
-  gfx_cor(bloco, 0.035f, GFX_TOK_RGB(NV_C_HOME21_C_131519), alpha * 0.92f);
-  { TxtLinha t = txt_linha(TXT_HERO_META,
-                            esperando ? "Carregando arte…" : "Arte indisponível",
-                            185, 191, 204, 255);
-    txt_desenhar_alpha(t, bloco.x + 28.0f,
-                       bloco.y + bloco.h * 0.5f - t.h * 0.5f,
-                       alpha); }
-  if (item && item->titulo[0]) {
-    TxtLinha t = txt_linha_corta(TXT_CAPTION, item->titulo,
-                                 211, 216, 226, 255, bloco.w - 56.0f);
-    txt_desenhar_alpha(t, bloco.x + 28.0f,
-                       bloco.y + bloco.h * 0.5f + 20.0f, alpha * 0.76f);
+  // v7dCk/LcYKo/E56AGw: a area da arte fica na superficie $glass-solid, com o
+  // icone e a frase no centro. Na Moderna ela so existe na metade direita: a
+  // esquerda e a base seguem na cor da pagina, como os veus da arte de verdade.
+  const int moderna = layoutHome() == HOME_LAYOUT_MODERNA;
+  const float cx = r.x + r.w * (moderna && r.w > 1200.0f ? 0.75f : 0.5f), cy = r.y + r.h * 0.5f;
+  (void)item;
+  gfx_cor(r, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SOLID), alpha);
+  if (moderna) {
+    static const float pos[3] = { 0.0f, 0.45f, 0.62f };
+    const unsigned v = NV_C_BG_NEUTRAL & ~255u, c = v | (unsigned)(anim_clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+    const unsigned lado[3] = { c, c, v };
+    static const float posB[2] = { 0.6f, 1.0f };
+    const unsigned base[2] = { v, c };
+    if (r.w > 1200.0f) gfx_degrade(r, 0.0f, 1, 3, pos, lado);
+    if (r.h > 700.0f) gfx_degrade(r, 0.0f, 0, 2, posB, base);
+  }
+  gfx_icone((GfxRect){ cx - 20.0f, cy - 35.0f, 40.0f, 40.0f }, "aj_image-off",
+            GFX_TOK_RGB(NV_C_GLASS_FG_4), GFX_TOK_A(NV_C_GLASS_FG_4) * alpha);
+  { TxtLinha t = txt_linha(TXT_PAPEL_CAPTION, "Arte indisponível", GFX_TOK_BYTES(NV_C_GLASS_FG_5), 255);
+    txt_desenhar_alpha(t, cx - (float)t.w * 0.5f, cy + 17.0f, GFX_TOK_A(NV_C_GLASS_FG_5) * alpha); }
+}
+
+// A HOME CARREGANDO (M2): a pagina abriu pelo teto do arranque e as fileiras
+// ainda estao a caminho. Duas fileiras de esqueleto no lugar delas — a primeira
+// deitada, a segunda em cartaz —, com a mesma luz dos cartoes que carregam.
+static int homeCarregando(void) { return nFileiras < 1 && layout_tv_ativo() && desc_montando(); }
+static void desenhaFileirasEsqueleto(float y0, float a) {
+  const float x0 = homeConteudoX(), vao = (float)NV_SP_BLOCKS;
+  const int din = layoutHome() == HOME_LAYOUT_DINAMICA;
+  float y = y0;
+  if (a <= 0.003f) return;
+  for (int f = 0; f < 2 && y < NV_TELA_H; f++) {
+    const float w = din ? 640.0f : f ? 212.0f : 419.0f, h = din ? 360.0f : f ? 322.0f : 236.0f;
+    if (!din) {
+      gfx_cor((GfxRect){ x0, y, 260.0f, 28.0f }, (float)NV_R_BADGE / 28.0f, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+      y += 52.0f;
+    }
+    for (float x = x0; x < NV_TELA_W; x += w + vao) {
+      GfxRect c = { x, y, w, h };
+      gfx_esqueleto(c, (float)NV_R_CARD / h, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
+      gfx_anel(c, (float)NV_R_CARD / h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    }
+    y += h + 60.0f;
   }
 }
 
@@ -2321,6 +2421,10 @@ static float alturaTotalFil(int r) {
     }
     return h + m6VaoFil(r);
   }
+  // Fileira de amigos: cartao de 236 mais as tres linhas (M5); o cabecalho
+  // seguinte fica 384 px abaixo do topo dos cartoes (z1XtmW: 556 e 940).
+  if (fileiras[r].tipo == FILEIRA_SOCIAL)
+    return m6_social_altura_total(layoutHome() == HOME_LAYOUT_DINAMICA) - fileiraGap();
   if (r == 0 && retomadaInicialTV())
     return alturaFil(r) * (1.0f + HOME_CW_FOCO) + NV_SP_BLOCKS;
   int rotulo = temRotulo(fileiras[r].tipo) ||
@@ -2328,7 +2432,14 @@ static float alturaTotalFil(int r) {
   return alturaFil(r) + (rotulo && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
+static float alfaFileiraHomeBase(int r, float y, float topo, float corte);
+// ROW STYLE ABERTO: a previa e a fileira inteira, mesmo quando ela sobe acima do
+// lugar de sempre para caber (o esvanecer do topo a apagava); as de cima saem.
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
+  const float fade = alfaFileiraHomeBase(r, y, topo, corte), t = ctx_estilo_t();
+  return t <= 0.0f ? fade : r >= foco.fileira ? fmaxf(fade, t) : fade * (1.0f - t);
+}
+static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
   // M6: a pilha subiu para o aviso de fim caber; a referencia do
   // esvanecer sobe junto (como corteFileiras), senao a ultima fileira em foco
   // passava de y 480 e apagava.
@@ -2405,6 +2516,8 @@ static float homeFileiraX(int r, int c) {
 // sobra vao em cima) e nunca alem do ponto em que a ultima fica a
 // NV_DIN_FOLGA_BASE da base (nao sobra vao embaixo; a folga e a do aviso de
 // "cabem mais fileiras"). Lista curta que cabe inteira: fica em zero.
+#define HOME_AVISO_DY    30.0f    // da base da ultima fileira ao aviso de fim
+#define HOME_AVISO_FOLGA 140.0f   // aviso de duas linhas ate a margem segura
 static float dinRolagemCentrada(int r, float off) {
   float total = 0.0f, s, sMax;
   int i;
@@ -2422,7 +2535,10 @@ static float dinRolagemCentrada(int r, float off) {
     total += HOME_CAB_H + alturaTotalFil(i) + (i ? fileiraGap() : 0.0f);
   s = ANC(NV_DIN_TOPO_FIL) + off + 0.5f * (HOME_CAB_H + alturaTotalFil(r))
     - ANC(NV_DIN_CENTRO_FIL);
-  sMax = ANC(NV_DIN_TOPO_FIL) + total - (NV_TELA_H - ANC(NV_DIN_FOLGA_BASE));
+  // Com o aviso de fim na TV, a ultima fileira para acima dele (G93hW).
+  const int fora = layout_tv_ativo() ? desc_catalogos_fora() + cortadasPeloLimite : 0;
+  sMax = ANC(NV_DIN_TOPO_FIL) + total -
+         (NV_TELA_H - ANC(fora > 0 ? HOME_AVISO_FOLGA : NV_DIN_FOLGA_BASE));
   if (s > sMax) s = sMax;
   if (s < 0.0f) s = 0.0f;
   return s;
@@ -4745,6 +4861,29 @@ int home_fileira_n(const char *chave) {
   return -1;
 }
 
+// As artes dos primeiros itens da fileira (deitadas ou cartazes), para as
+// miniaturas do Estilo da fileira. Ponteiros do catalogo: valem neste quadro.
+int home_fileira_artes(const char *chave, int deitada, const char **url, int max) {
+  int k = 0;
+  for (int r = 0; r < nFileiras; r++) {
+    const Fileira *f = &fileiras[r];
+    if (strcmp(f->chave, chave)) continue;
+    for (int c = 0; c < f->n && k < max; c++) {
+      const char *u = NULL;
+      if (f->tipo == FILEIRA_CATALOGOS) {
+        const ColFolder *p = col_folder(f->folders[c]);
+        if (p) u = p->cover;
+      } else {
+        const CatItem *ci = cat_item(fileiraItemIndice(f, c));
+        if (ci) u = deitada && ci->backdrop[0] ? ci->backdrop : ci->poster[0] ? ci->poster : ci->backdrop;
+      }
+      if (u && u[0]) url[k++] = u;
+    }
+    break;
+  }
+  return k;
+}
+
 // A HOME DE OUTRO PERFIL ABRE NO TOPO, como no arranque: destaque em foco,
 // fileira 0 no primeiro cartaz, sem rolagem, e a memoria de posicao da sessao
 // esquecida — ela e das fileiras do perfil anterior, e a proxima remontagem a
@@ -4790,6 +4929,9 @@ static int homePainel, homePainelFoi;
 void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
 static int homeSobMenu;
 static float sobMenuFade = 1.0f;
+// A copia do destaque sai sob a barra e com Row style aberto: a fileira da previa
+// sobe para o lugar dela.
+static float copiaHeroAlfa(void) { return sobMenuFade * (1.0f - ctx_estilo_t()); }
 void home_sob_menu(int sim) { homeSobMenu = sim ? 1 : 0; }
 
 // Pede (uma vez por posicao) a arte do hero de heroAtual+-1, em prioridade
@@ -5043,7 +5185,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // M6 (hero fixo): com o foco nas fileiras o hero e o do titulo delas. No
     // See all e nas pastas (alvo < 0) ele fica no ultimo titulo em repouso
     // (A3hG4P = Tetvd, J04Sv3 = wClgk); o carrossel so volta no destaque.
-    const int m6HeroParado = m6_ativo() && !focoHero;
+    // O mesmo na fileira de amigos vazia ou carregando (IgzdA, inQbN).
+    const int m6HeroParado = !focoHero && (m6_ativo() ||
+        (foco.fileira >= 0 && foco.fileira < nFileiras &&
+         fileiras[foco.fileira].tipo == FILEIRA_SOCIAL));
     if (alvo >= 0 && agora - heroPendenteEm >= 300u)
       heroPreBuscarInfo(alvo);
     else if (focoHero && agora - heroUltTecla >= 300u)
@@ -5782,6 +5927,21 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
 // A largura do logo do titulo no destaque, por layout. Partilhada pelo
 // desenho e pelos pedidos antecipados (heroPedirLogo): o MESMO teto cai no
 // MESMO item do cache, sem promocao nem segundo decode.
+// Quanto da arte do destaque ja esta em TELA CHEIA (1) contra a faixa (0), e a
+// largura do logo que acompanha. So a Moderna com o ajuste desligado anda.
+static float heroCheioT = -1.0f;
+static Uint32 heroCheioEm;
+static void heroCheioPasso(int lay, int cheio, Uint32 agora) {
+  float dt = (float)(agora - heroCheioEm) / 1000.0f;
+  int parado = heroCheioT < 0.0f || agora - heroCheioEm > 250u || lay != HOME_LAYOUT_MODERNA;
+  heroCheioEm = agora;
+  if (parado) { heroCheioT = cheio ? 1.0f : 0.0f; return; }
+  // A mistura e um esvanecimento, entao vale tambem com movimento reduzido, no
+  // prazo dele ($motion-fade-reduced-ms).
+  float passo = dt * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS
+                                                              : NV_HERO_FADE_MS);
+  heroCheioT = anim_clamp(heroCheioT + (cheio ? passo : -passo), 0.0f, 1.0f);
+}
 static float heroLogoMaxW(int lay, int cheio) {
   float e = ajustes_hero_escala_logo();
   if (homeRetratoTelefone()) return homeTextoLargura(retPt(RET_LOGO_W_PT) * e);
@@ -5866,6 +6026,7 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
 
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
+static float heroBaseTexto;   // base do botao do destaque no ultimo quadro (x44Mh)
 // O BRILHO DO FOCO, um quadro atrasado (ver o ponto de brilhoGuardar no laco
 // das fileiras): guardado durante o desenho, pintado antes da primeira fileira.
 #define HOME_BRILHO_MAX 12
@@ -5895,6 +6056,29 @@ static void brilhosPintar(void) {
     }
   homeBrilhoN = 0;
   gfx_opacidade_grupo = grupo;
+}
+// A linha de amigos do destaque, ou NULL fora da fileira de amigos (a Dinamica
+// nao mostra destaque com o foco nas fileiras). O texto so troca quando o
+// destaque ja e o do cartao em foco: durante o repouso e o esvanecimento a
+// linha continua sendo a do titulo que esta na tela.
+static const char *heroLinhaAmigos(const CatItem *ci, int principal) {
+  static char linha[200], anterior[200];
+  if (focoHero || layoutHome() == HOME_LAYOUT_DINAMICA || foco.fileira < 0 ||
+      foco.fileira >= nFileiras || fileiras[foco.fileira].tipo != FILEIRA_SOCIAL) {
+    linha[0] = anterior[0] = 0;
+    return NULL;
+  }
+  if (!principal) return anterior;
+  int alvo = fileiraItemIndice(&fileiras[foco.fileira], foco.coluna);
+  if (alvo < 0 || cat_item_exato(alvo) == ci || !linha[0]) {
+    char nova[sizeof linha];
+    m6_social_linha_hero(nova, sizeof nova);
+    if (strcmp(nova, linha)) {
+      snprintf(anterior, sizeof anterior, "%s", linha);
+      snprintf(linha, sizeof linha, "%s", nova);
+    }
+  }
+  return linha;
 }
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float base, int lay, int cheio, float logoH,
@@ -5956,7 +6140,11 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // "Mostrar notas no destaque" desligado: nem o selo, nem a nota na linha
   // secundaria (nota[0] fica 0 e temSec nao conta com ela).
   if (ajustes_hero_notas() && imdbRating > 0) { snprintf(nota, sizeof nota, "%.1f", imdbRating / 10.0f); idioma_decimal_texto(nota, ajustes_idioma()); }
-  int temSec = (destaque[0] || selo || nota[0]);
+  // FILEIRA DE AMIGOS: a linha de quem assistiu, com o ponto do acento, ocupa a
+  // linha secundaria (z1XtmW, hSc2e, IgzdA) no lugar de selo, nota e rostos.
+  const char *linhaAmigos = heroLinhaAmigos(ci, principal);
+  if (linhaAmigos) { destaque[0] = 0; selo = NULL; nota[0] = 0; }
+  int temSec = (destaque[0] || selo || nota[0] || (linhaAmigos && linhaAmigos[0]));
 
   // "Mostrar sinopse no destaque" desligado: hSin fica 0 e o layout (heroCopyLayout)
   // recolhe o espaco — o que esta embaixo sobe, sem buraco.
@@ -5985,8 +6173,18 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                               ? artehero_logo_sessao(ci)
                               : artehero_logo_sessao_observar(ci)) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
-  if (destaqueRetomadaTV())
+  // Durante a troca de enquadramento o decode pede a largura maior (uma textura
+  // so) e o desenho mistura as duas larguras junto com a arte.
+  float larguraLogo = maxWLogo;
+  if (lay == HOME_LAYOUT_MODERNA && heroCheioT > 0.0f && heroCheioT < 1.0f) {
+    float t = anim_suave(heroCheioT);
+    maxWLogo = heroLogoMaxW(lay, 1);
+    larguraLogo = anim_mistura(heroLogoMaxW(lay, 0), maxWLogo, t);
+  }
+  if (destaqueRetomadaTV()) {
     maxWLogo = fminf(maxWLogo, 420.0f * ajustes_hero_escala_logo());
+    larguraLogo = fminf(larguraLogo, maxWLogo);
+  }
   // Durante a promoção para o hero, entregar a textura menor já pronta evita
   // um quadro vazio; o cache continua reprocessando para o teto final.
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
@@ -6017,7 +6215,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   if (!heroCompactoTelefone() && !homeRetratoTelefone() && sinopse[0])
     hSin += txt_linha(heroSinEstilo(), "Ag", 255, 255, 255, 255).h - heroSinEntrelinha();
   AmigosTitulo amigos;
-  int temAmigos = ci && ci->imdb[0] && amigostitulo_obter(ci->imdb, &amigos);
+  int temAmigos = !linhaAmigos && ci && ci->imdb[0] && amigostitulo_obter(ci->imdb, &amigos);
   float friendsH = temAmigos ? NV_AMIGOS_HERO_H : 0.0f;
   if (vitTeto > minTop) minTop = vitTeto;
   HeroCopyLayout copy = heroCopyLayout(base, hSin, metaLinha[0] != 0, temSec,
@@ -6076,7 +6274,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     float ap = tex_aspecto(urlLogo);
     if (ap <= 0.0f) ap = 4.0f;
     float hTit = logoH, wTit = hTit * ap;
-    if (wTit > maxWLogo) { wTit = maxWLogo; hTit = wTit / ap; }
+    if (wTit > larguraLogo) { wTit = larguraLogo; hTit = wTit / ap; }
     // Align the image to the slot base so actions sit directly below even
     // when a wide logo uses less than the maximum reserved height.
     GfxRect rl = { x, logoY + logoH - hTit, wTit, hTit };
@@ -6161,6 +6359,15 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     float scale = ajustes_hero_escala_info();
     float rowW = sinW / scale;
     if (scale != 1.0f) gfx_transformar(x, ySec, scale, 0, 0);
+    if (linhaAmigos && linhaAmigos[0]) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      TxtLinha la = txt_linha_corta(TXT_PAPEL_LABEL_S, linhaAmigos,
+                                    GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, rowW - 22.0f);
+      float cy = ySec + heroSecLinha() / scale * 0.5f;
+      gfx_cor((GfxRect){ cx, cy - 5.0f, 10.0f, 10.0f }, 0.5f, ar, ag, ab, a);
+      txt_desenhar_alpha(la, cx + 10.0f + NV_SP_BUTTONS, cy - la.h * 0.5f, a);
+    }
     if (destaque[0]) {
       // .home-modern-hero-highlight: branco cheio, peso 600, tracking 0.04em.
       cx += txt_tracking(TXT_HERO_SEC, destaque, 255, 255, 255, cx, ySec, a,
@@ -6767,9 +6974,8 @@ static void desenhaHero(Uint32 agora, float saida) {
   // O DESTAQUE PRINCIPAL DA MODERNA E SEMPRE TELA CHEIA (dono, 04/10): com o
   // foco no proprio destaque ele e outra coisa que o resto da home. O ajuste
   // "Fundo em tela cheia" so decide a arte quando o foco esta nas fileiras.
-  // A fileira de AMIGOS tambem: o destaque dela e outra tela (fundo social,
-  // autoria, ficha) desenhada para a arte inteira; na faixa a arte parava no
-  // meio e sobrava o fundo social dos lados (dono, 05/10).
+  // A fileira de AMIGOS tambem (dono, 05/10): o destaque dela e o do titulo em
+  // foco, com a arte inteira (pranchas z1XtmW, hSc2e, IgzdA).
   int cheio = homeRetratoTelefone() || ajustes_hero_cheio() ||
               (lay == HOME_LAYOUT_MODERNA &&
                (focoHero || (foco.fileira >= 0 && foco.fileira < nFileiras &&
@@ -6777,6 +6983,10 @@ static void desenhaHero(Uint32 agora, float saida) {
   // Em tela cheia o bloco sobe 70px (ver layout.h).
   GfxModo modoHero = cheio ? GFX_HERO_CHEIO : GFX_HERO;
   GfxRect r = heroArtworkRect(lay, cheio);
+  // Ajuste desligado: a arte troca entre a tela cheia (foco no destaque) e a
+  // faixa (foco nas fileiras). As duas tem veus diferentes, e a troca seca lia
+  // como um salto do degrade ao descer; heroCheioT mistura uma na outra.
+  heroCheioPasso(lay, cheio, agora);
   // LAYOUTS NOVOS. O destaque deles e sempre "de titulo" (a arte do titulo em
   // foco) e nunca o de colecao/social da Moderna, que sao telas cheias de
   // outro assunto. Medidas do bloco de texto: a Moderna as le das constantes
@@ -6834,92 +7044,6 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
   }
   sinW = homeTextoLargura(sinW);
-  // M6: o hero e sempre o de titulo (m1XN3K: foco em Streaming, hero Past Lives).
-  if(!m6_ativo() && !focoHero && lay==HOME_LAYOUT_MODERNA && foco.fileira>=0 && foco.fileira<nFileiras && fileiras[foco.fileira].tipo==FILEIRA_SOCIAL) {
-    float fade = heroEspecialAlpha[foco.fileira];
-    float x=homeConteudoX(),a=(1-saida)*heroVisivelToque()*fade*sobMenuFade;
-    aArte *= fade;
-    const Fileira *s=&fileiras[foco.fileira];
-    int column = heroEspecialCol[foco.fileira];
-    const CatItem *p=(fileiraItemIndice(s, column) >= 0)
-                    ?cat_item_exato(fileiraItemIndice(s, column)):NULL;
-    const char *arte=p?arte_hero_do_item(p):NULL;   // tela cheia: arte grande
-    GLuint ta=arte?tex_obter_hero(arte):0;
-    // O fundo social so onde a arte NAO cobre. Com a arte do titulo opaca por
-    // cima (tela cheia), ele era uma tela inteira pintada e escondida: a C9
-    // parada na fileira "Entre amigos" ficava a 34 fps (29/09).
-    // (Compor fundo e arte numa passada so, gfx_hero_camadas, foi MEDIDO na
-    // C9 em 30/09 e saiu PIOR: 30 fps contra 38-45 deste caminho.)
-    if (!ta || aArte < 0.999f || r.w < NV_TELA_W || r.h < NV_TELA_H ||
-        nv_ambiente_forca > 0.001f)   // imersivo: o hero deixa o fundo vazar (uVaza)
-      gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_SOCIAL,0,0,0,0,1,1,1,1);
-    if(p) {
-      if(arte)corviva_definir(arte,CORVIVA_HOME);
-      // A atividade continua com um ambiente discreto, mas quando o Trakt
-      // trouxe arte real ela vira o assunto do hero. A pessoa fica apenas na
-      // ficha social, onde o avatar tem contexto e não compete com o titulo.
-      if(ta){gfx_tex_aspect_atual=tex_aspecto(arte);
-        gfx_rect(r,ta,modoHero,0,0,0,0,0,0,0,aArte);gfx_tex_aspect_atual=0;}
-      else if (!arte) desenhaArteAusente(r, 0.0f, p, aArte);
-
-      const char *nome=p->socialNome[0]&&strcmp(p->socialNome,"Amigo")?p->socialNome:NULL;
-      char autoria[240];
-      // A ACAO VEM EM PORTUGUES DO trakt.c ("assistiu", "assistindo agora") e
-      // e montada aqui numa frase so: sem i18n() na peca, o txt_linha traduzia
-      // a frase inteira — que nao e chave — e o "Pedro · assistiu" saia em
-      // portugues numa home em ingles (C9, 22/09). Mesmo defeito que social.c
-      // ja tinha corrigido no cartao.
-      const char *acaoTr=p->socialAcao[0]?i18n(p->socialAcao):"";
-      if(nome&&acaoTr[0])snprintf(autoria,sizeof autoria,"%s  ·  %s",nome,acaoTr);
-      else if(nome)snprintf(autoria,sizeof autoria,"%s",nome);
-      else snprintf(autoria,sizeof autoria,"%s",acaoTr);
-      txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,autoria,210,210,221,255,homeTextoLargura(680)),x,146,a);
-
-      const char *urlPl=p->logo[0]?artehero_url_logo_larg(p->logo,520):NULL;
-      GLuint tl=urlPl?tex_obter_larg(urlPl,520):0;
-      if(tl&&tex_aspecto(urlPl)>0){
-        float ap=tex_aspecto(urlPl),w=520,h=w/ap;
-        if(h>104){h=104;w=h*ap;}
-        gfx_rect((GfxRect){x,208,w,h},tl,tex_marca_escura(urlPl)?GFX_MARCA:GFX_TEXTO,
-                 0,0,0,0,1,1,1,a);
-      } else if(p->titulo[0]) {
-        txt_desenhar_alpha(txt_linha_corta(TXT_TITULO1,p->titulo,244,243,247,255,homeTextoLargura(680)),x,208,a);
-      }
-      // Os mesmos ajustes do destaque (sinopse, ano e duracao, cada um no
-      // seu), SEM BURACO: o que some fecha o espaco e o de baixo sobe.
-      { float yS = 326.0f; char mSoc[96];
-        char ano[28], dur[64];
-        mSoc[0] = 0;
-        if (p->meta[0]) {
-          partirMeta(p->meta, ano, sizeof ano, dur, sizeof dur);
-          if (ajustes_hero_ano() && ano[0]) snprintf(mSoc, sizeof mSoc, "%s", ano);
-          if (ajustes_hero_duracao() && dur[0])
-            snprintf(mSoc + strlen(mSoc), sizeof mSoc - strlen(mSoc), "%s%s",
-                     mSoc[0] ? "  \xc2\xb7  " : "", dur);
-        }
-        if(p->direcao[0]) {
-          txt_desenhar_alpha(txt_linha_corta(TXT_CALLOUT,p->direcao,230,231,238,255,homeTextoLargura(680)),x,yS,a);
-          yS += 38.0f;
-        }
-        if(mSoc[0]) {
-          txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,mSoc,190,194,205,255,homeTextoLargura(680)),x,yS,a);
-          yS += 38.0f;
-        }
-        if(p->sinopse[0] && ajustes_hero_sinopse())
-          sinopse_bloco(TXT_HERO_SIN,p->sinopse,229,231,237,x,yS,homeTextoLargura(700),31,a,2);
-      }
-    } else {
-      // Sem a marca do Trakt: a fonte nao aparece na home (amigosfil.h).
-      txt_desenhar_alpha(txt_linha(TXT_HERO_META,"SUA COMUNIDADE",210,191,199,255),x,154,a);
-      txt_desenhar_alpha(homeRetratoTelefone()
-        ? txt_linha_corta(TXT_TITULO1,"Boas histórias conectam.",244,243,247,255,homeTextoLargura(900))
-        : txt_linha(TXT_TITULO1,"Boas histórias conectam.",244,243,247,255),x,226,a);
-      txt_bloco(TXT_HERO_SIN,"Descubra o que seus amigos estão vendo.\nUma nova recomendação pode começar aqui.",187,190,202,x,330,homeTextoLargura(740),36,a,2);
-    }
-    heroArteRect=r;
-    return;
-  }
-
   // COLECAO EM FOCO: o destaque vira o banner da pasta. Moderna e Padrao; a
   // Dinamica nao tem destaque parado no topo e mostra o mesmo banner por tras
   // do cabecalho da fileira (dinArteColecao).
@@ -6932,7 +7056,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       if(folder->editorial) {
         /* Art is authored for this rectangle, not cropped as a movie backdrop.
            The neutral canvas continues below it; no art behind the shelves. */
-        float x=homeConteudoX(),a=(1-saida)*heroVisivelToque()*fade*sobMenuFade;
+        float x=homeConteudoX(),a=(1-saida)*heroVisivelToque()*fade*copiaHeroAlfa();
         GLuint art=tex_obter_hero(folder->hero);
         GfxRect header=heroArtworkOverlayRect(heroEditorialRect(folder->editorial,
                       folder->editorial==2 ? tex_aspecto(folder->hero) : 0.0f), r);
@@ -6976,63 +7100,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         else gfx_rect(r,t,modoHero,0,0,0,0,0,0,0,aArte);
         gfx_tex_aspect_atual=0;}
       heroArteRect=r;
-      float x=homeConteudoX(),a=(1-saida)*heroVisivelToque()*fade*sobMenuFade;
-      if(details) {
-        const char *gr = !strcasecmp(folder->group, "Directors") ? i18n("Diretores")
-                       : !strcasecmp(folder->group, "Studios") ? i18n("Estúdios")
-                       : !strcasecmp(folder->group, "Awards") ? i18n("Prêmios")
-                       : !strcasecmp(folder->group, "Franchises") ? i18n("Franquias")
-                       : !strcasecmp(folder->group, "Collections") ? i18n("Coleções")
-                       : folder->group;
-        TxtLinha group=txt_linha_bruta(TXT_HERO_META,gr,201,206,218,255);
-        txt_desenhar_alpha(group,x,NV_COLLECTION_HERO_GROUP_Y,a);
-      }
-      // As logos de colecao sao arte, nao texto rasterizado. O limite de
-      // decode fica acima do tamanho desenhado para preservar nitidez quando
-      // a proporcao da logo pede a altura maxima.
-      const char *urlFl=(!ehDiretor && folder->logo[0])
-        ?artehero_url_logo_larg(folder->logo,NV_COLLECTION_HERO_LOGO_MAX_W+40.0f):NULL;
-      GLuint logo=urlFl?tex_obter_logo_larg(urlFl,NV_COLLECTION_HERO_LOGO_MAX_W+40.0f):0;
-      float ap=logo?tex_aspecto(urlFl):0;
-      float fimTitulo=NV_COLLECTION_HERO_LOGO_Y+NV_COLLECTION_HERO_LOGO_MAX_H;
-      if(logo&&ap>0){
-        float w=NV_COLLECTION_HERO_LOGO_MAX_W,h=w/ap;
-        if(h>NV_COLLECTION_HERO_LOGO_MAX_H){h=NV_COLLECTION_HERO_LOGO_MAX_H;w=h*ap;}
-        gfx_rect((GfxRect){x,NV_COLLECTION_HERO_LOGO_Y,w,h},logo,
-                 tex_marca_escura(urlFl)?GFX_MARCA:GFX_TEXTO,
-                 0,0,0,0,.96f,.97f,.98f,a);
-        fimTitulo=NV_COLLECTION_HERO_LOGO_Y+h;
-      } else {
-        TxtLinha name=txt_linha_corta(TXT_TITULO1,folder->title,241,243,247,255,homeTextoLargura(700));
-        txt_desenhar_alpha(name,x,NV_COLLECTION_HERO_LOGO_Y,a);
-        fimTitulo=NV_COLLECTION_HERO_LOGO_Y+name.h;
-      }
-      if(!details) return;
-      char caption[96];snprintf(caption,sizeof caption,i18n("%d %s · OK para explorar"),folder->nSources,i18n(folder->nSources==1?"lista":"listas"));
-      float yCap=NV_COLLECTION_HERO_CAPTION_Y;
-      if(ehDiretor) {
-        // Ficha do TMDB abaixo do nome: quem e, quando e onde nasceu, tres
-        // linhas de bio e os titulos por que e conhecido. Chega em segundo
-        // plano; ate chegar a legenda fica onde sempre ficou.
-        diretor_pedir(folder->title);
-        if(diretor_pronto(folder->title)) {
-          // O bloco comeca logo abaixo do nome e TERMINA antes do cabecalho da
-          // fileira (NV_SHELF_TOP): o numero de linhas da bio e o que cede.
-          // Largura 780: fica aquem do cartao da capa (que comeca em 1096).
-          float yy=fimTitulo+30,teto=ANC(NV_SHELF_TOP)-30,larg=780;
-          const char *meta=diretor_meta(folder->title),*bio=diretor_bio(folder->title),*con=diretor_conhecido(folder->title);
-          float fixo=(meta[0]?38:0)+(con[0]?38:0)+34;   // meta + conhecido + legenda
-          int linhas=(int)((teto-yy-fixo-12)/31);if(linhas>3)linhas=3;
-          if(meta[0]){txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,meta,201,206,218,255,larg),x,yy,a);yy+=38;}
-          if(bio[0]&&linhas>0){yy+=txt_bloco(TXT_HERO_SIN,bio,222,225,232,x,yy,larg,31,a,linhas)+12;}
-          if(con[0]){char l[300];snprintf(l,sizeof l,i18n("Conhecido por  %s"),con);
-            txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,l,236,232,244,255,larg),x,yy,a);yy+=38;}
-          yCap=yy;
-        }
-      }
-      TxtLinha sub=homeRetratoTelefone()
-        ?txt_linha_corta(TXT_HERO_SIN,caption,205,210,221,255,homeTextoLargura(900))
-        :txt_linha(TXT_HERO_SIN,caption,205,210,221,255);txt_desenhar_alpha(sub,x,yCap,a);
+      colecaoHeroTexto(folder,(1-saida)*heroVisivelToque()*fade*copiaHeroAlfa(),ehDiretor,details);
       return;
     }
   }
@@ -7230,6 +7298,21 @@ static void desenhaHero(Uint32 agora, float saida) {
     aArte *= (1.0f - aTrailer);
   }
   int heroM6Unico = 0;
+  // FAIXA E TELA CHEIA NA MESMA TROCA: a faixa opaca embaixo e a tela cheia por
+  // cima com o alfa da troca. Fora dela e uma camada so, como sempre. Com o
+  // trailer no ar o furo e do retangulo final, e nao ha mistura.
+  const GfxRect rFinal = r;
+  const GfxModo modoFinal = modoHero;
+  const float aArteFinal = aArte;
+  int enquadres = 1;
+  if (!m6_ativo() && lay == HOME_LAYOUT_MODERNA && aTrailer <= 0.0f &&
+      heroCheioT > 0.0f && heroCheioT < 1.0f) enquadres = 2;
+  for (int enq = 0; enq < enquadres; enq++) {
+  if (enquadres == 2) {
+    r = heroArtworkRect(lay, enq);
+    modoHero = enq ? GFX_HERO_CHEIO : GFX_HERO;
+    aArte = enq ? aArteFinal * anim_suave(heroCheioT) : aArteFinal;
+  }
   if (deslizando) {
     m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
@@ -7322,6 +7405,8 @@ static void desenhaHero(Uint32 agora, float saida) {
   }
   }
   }
+  }
+  r = rFinal; modoHero = modoFinal; aArte = aArteFinal;
   // RAMPAS SOBRE O TRAILER (#290, dono 06/10: "vamos colocar o gradiente
   // mesmo, vamos fazer ficar bonito"). Sem elas o video era um retangulo de
   // borda dura ao lado do painel do texto. Aqui so as RAMPAS do proprio hero
@@ -7395,7 +7480,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   heroTrailerAtualizaRect(r, saida);
 #endif
 
-  float aTexto = (1.0f - saida) * aVis * heroVisivelToque() * sobMenuFade;
+  float aTexto = (1.0f - saida) * aVis * heroVisivelToque() * copiaHeroAlfa();
   // Herói dividido em foco: o painel da fileira já mostra logo/meta/sinopse;
   // fica só o fundo, para a ficha aparecer uma vez.
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
@@ -7531,6 +7616,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         }
         float by = actionY;
         GfxRect bt = { x, by, bw, bh };
+        heroBaseTexto = by + bh;
         // O botao pode ficar abaixo do alvo amplo do destaque. Seu proprio
         // retangulo mantem toque e Magic Remote corretos, sem cobrir a primeira fileira.
         alvoAcaoHero(bt, saida, cin, aBtn);
@@ -7770,6 +7856,7 @@ static void desenhaAtalhos(int r, float y) {
     if (!redonda) gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1);
     const ColFolder *folder=col_folder(fileiras[r].folders[c]);if(!folder)continue;
     const char *arte = col_capa(folder);
+    if ((!arte || !arte[0]) && folder->logo[0]) arte = folder->logo;
     // POR CARTAZ, e nao estatico: diz se ESTE quadro esta desenhando o GIF, e a
     // resposta muda de cartaz para cartaz dentro do mesmo laco.
     int gifDesenhando = 0;
@@ -7891,7 +7978,12 @@ static void desenhaAtalhos(int r, float y) {
                      (GfxRect){x0, y, w, h}, card, f, folder->title);
       continue;
     }
-    if (tex) {
+    if (tex && tex != seqTex && !gifDesenhando && logoRecortado(arte)) {
+      // Studios (C0fpc): o logo inteiro na placa clara, sem o corte do cover.
+      if (!logoClaro(arte)) gfx_cor(card, raio, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88));
+      logoContido((GfxRect){ card.x + cw * 0.10f, card.y + ch * 0.155f, cw * 0.80f, ch * 0.69f }, tex, tex_aspecto(arte), 0, 1.0f);
+      if (f > 0.01f) gfx_anel(card, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f);
+    } else if (tex) {
       gfx_tex_aspect_atual = gifDesenhando ? 0.0f : tex_aspecto(arte);
       // PASSA O FOCO, como a fileira de cartazes faz. Antes ia 0 fixo: o card
       // de COLECAO era o unico formato que nao clareava, nao ganhava o
@@ -7900,6 +7992,18 @@ static void desenhaAtalhos(int r, float y) {
       // diferente; a resposta ao foco, nao.
       gfx_rect(card, tex, GFX_CARD, f, 0, 0, raio, 0, 0, 0, 1);
       gfx_tex_aspect_atual = 0;
+    }
+    if (!folder->hideTitle && (!strcasecmp(folder->group, "Directors") || !arte || !arte[0])) {
+      // Diretores (onLTC): a foto nao diz de quem e; o nome vai na base, em caixa
+      // alta. Pasta sem capa e sem logo tambem se identifica pelo nome.
+      static const float pos[2] = { 0.55f, 1.0f };
+      static const unsigned cor[2] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_FLOW00_TITLE_SCRIM };
+      char alto[160];
+      TxtLinha n;
+      idioma_maiusc_em(ajustes_idioma(), alto, sizeof alto, folder->title);
+      if (tex) gfx_degrade(card, raio * ch, 0, 2, pos, cor);
+      n = txt_linha_corta(TXT_M6_CAP_FORTE, alto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 16.0f);
+      txt_desenhar(n, x0 + (w - (float)n.w) * 0.5f, cy + ch - 22.0f - (float)n.h * 0.5f);
     }
     // A propria capa e a identidade do catalogo. O nome/logo vinha sendo
     // desenhado novamente por cima dela e criava exatamente a duplicacao que
@@ -9359,7 +9463,13 @@ static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
   if (f > 0.01f && layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(disco, .5f, f, 1.0f);
   gfx_rect(disco, 0, GFX_DISCO, 0, 0, 0, 0, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
            NV_COR_ESQUELETO_B, 1);
-  if (t) {
+  if (t && !ci && logoRecortado(caminho)) {
+    // Streaming (C0fpc): disco claro com o logo inteiro no meio.
+    if (!logoClaro(caminho))
+      gfx_rect(disco, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88));
+    logoContido((GfxRect){ disco.x + disco.w * 0.195f, disco.y + disco.h * 0.30f, disco.w * 0.61f, disco.h * 0.40f },
+                t, tex_aspecto(caminho), 0, 1.0f);
+  } else if (t) {
     gfx_tex_aspect_atual = caminho ? tex_aspecto(caminho) : 0.0f;
     // Collection covers stay centered; catalog portraits keep their face crop.
     gfx_rect(disco, t, GFX_AVATAR, 0, 0.0f, ci ? 0.10f : 0.0f, 0, 1, 1, 1, 1);
@@ -9572,10 +9682,10 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   i = k->c < FAROL_FM1_CARDS ? k->c : FAROL_FM1_CARDS - 1;
   farolilha_fm1_amostrar(ms, red, i, &pose);
   k2 = *k;
-  { float sx = k->w / 132.0f;   /* a prancha mede o cartaz em 132 */
+  { float sx = k->w / 132.0f, sy = k->h / 198.0f;   /* a prancha mede o cartaz em 132x198 */
     float w2 = k->w * pose.scale, h2 = k->h * pose.scale;
     k2.px = k->px + pose.dx * sx + (k->w - w2) * 0.5f;
-    k2.py = k->py + pose.dy * sx + (k->h - h2) * 0.5f;
+    k2.py = k->py + pose.dy * sy + (k->h - h2) * 0.5f;
     k2.w = w2; k2.h = h2; }
   if (!red && k->c == 0) {
     /* o veu atras das capas: so enquanto a fileira esta em movimento */
@@ -9585,7 +9695,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   }
   /* capa velha desconhecida depois da troca: o verso do cartao ate a nova virar */
   if (pose.novaCapaAlpha < 0.999f)
-    gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio / (k2.h > 1.0f ? k2.h : 1.0f), GFX_TOK_RGB(NV_C_HOME21_C_212636),
+    gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio, GFX_TOK_RGB(NV_C_HOME21_C_212636),
             (1.0f - pose.novaCapaAlpha) * k->aArte);
   k2.aArte = k->aArte * pose.novaCapaAlpha;
   if (pose.rotDeg != 0.0f) gfx_girar(pose.rotDeg * 0.0174533f, k2.px + k2.w * 0.5f, k2.py + k2.h * 0.5f);
@@ -10519,7 +10629,7 @@ static void home_desenhar_(Uint32 agora) {
   // O port desenhava as fileiras soltas sobre a tela inteira, e por isso a
   // fileira que saia por cima aparecia atravessada no bloco do hero em vez de
   // sumir. O hero nao rola: so o conteudo dele muda com o foco.
-  const float corte = corteFileiras();
+  const float corte = corteFileiras() * (1.0f - ctx_estilo_t());
   // Desktop rows clip at the persistent sidebar.
   float recorteX = layout_desktop_ativo() ? ANC(NV_DESKTOP_RAIL_W) : 0;
   gfx_recorte(recorteX, corte, NV_TELA_W - recorteX, NV_TELA_H - corte);
@@ -10536,14 +10646,19 @@ static void home_desenhar_(Uint32 agora) {
     gfx_sem_recorte();
     homevazio_desenhar(1.0f - pd);
     gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
+  } else if (homeCarregando() && !fileirasOcultas) {
+    desenhaFileirasEsqueleto(y, 1.0f - pd);
   } else if (nFileiras < 1 && !fileirasOcultas) {
-    float tx = homeConteudoX();
-    TxtLinha t = txt_linha(TXT_ROW_TITULO, "Nenhuma fileira ativa", 240, 241, 245, 255);
-    txt_desenhar(t, tx, topoFil);
-    txt_bloco(TXT_CAPTION,
+    // x44Mh: as duas linhas logo abaixo do botao do destaque, que e o que ficou
+    // na tela; sem destaque, no lugar da primeira fileira.
+    float tx = homeConteudoX(), ty = topoFil;
+    if (layout_tv_ativo() && ajustes_hero_ligado() && heroBaseTexto > 0.0f) ty = heroBaseTexto + (float)NV_SP_ITEMS;
+    TxtLinha t = txt_linha(TXT_PAPEL_LABEL, "Nenhuma fileira ativa", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar(t, tx, ty);
+    txt_bloco(TXT_PAPEL_CAPTION,
               "Ative fileiras em Ajustes, na categoria Fileiras da Home.",
-              183, 186, 194, tx, topoFil + t.h + 14.0f,
-              homeConteudoDireita() - tx, 34, 1, 2);
+              GFX_TOK_BYTES(NV_C_GLASS_FG_5), tx, ty + t.h + 14.0f,
+              homeConteudoDireita() - tx, 22, GFX_TOK_A(NV_C_GLASS_FG_5), 2);
   }
   // ENTRADA EM CASCATA. Reentra quando as fileiras ficaram fora da tela por
   // um tempo — MAS NAO na volta do detalhe: ali elas ja sobem de volta pela
@@ -10630,6 +10745,10 @@ static void home_desenhar_(Uint32 agora) {
       // TITULO DA FILEIRA: BRANCO na fileira focada, cinza secundario nas
       // outras (o #A8ADB5 do titulo do Centro de Controle), esmaecendo pela
       // mola animFocoFil quando o foco muda de fileira.
+      if (tipo == FILEIRA_SOCIAL) {
+        const char *ts = m6_social_titulo_fileira();
+        if (ts && ts[0]) rotFil = ts;
+      }
       TxtLinha tl;
       float fimTit;
       // PRANCHA (dono, 14/12/2026; MM6l2, B9tD42): o titulo fica no MESMO tom
@@ -10761,8 +10880,9 @@ static void home_desenhar_(Uint32 agora) {
         // Dica de colecoes: o que segurar OK faz.
         if (fileiras[r].tipo == FILEIRA_CATALOGOS && foco.fileira == r && !focoHero &&
             strncmp(fileiras[r].chave, CF_PREFIXO, strlen(CF_PREFIXO))) {
-          TxtLinha lh = txt_linha(TXT_HERO_META, i18n("Segure OK: fixar na Home · mover · ocultar"), 183, 192, 219, 200);
-          txt_desenhar(lh, chipX, y + (tl.h - lh.h) * .5f);
+          TxtLinha lh = txt_linha(TXT_M6_CAP, i18n("Segure OK: fixar na Home · mover · ocultar"),
+                                  GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
+          txt_desenhar(lh, chipX - 4.0f, y + (tl.h - lh.h) * .5f + 6.0f);
         }
       }
       if (foco.fileira == r && !focoHero && tipo == FILEIRA_PALCO) {
@@ -10782,6 +10902,16 @@ static void home_desenhar_(Uint32 agora) {
           float x = homeConteudoDireita() - n.w - t.w;
           txt_desenhar(n, x, y + (tl.h - n.h) * .5f);
           txt_desenhar(t, x + n.w, y + (tl.h - t.h) * .5f);
+        }
+      } else if (tipo == FILEIRA_SOCIAL) {
+        // Contador solto, sem pilula, e nenhum no convite, no vazio ou
+        // carregando (z1XtmW, hSc2e, IgzdA, inQbN).
+        if (fileiras[r].n > 0 && !m6_social_carregando() && !amigosfil_convite() && !m6_social_sem_atividade()) {
+          char pos[32];
+          if (foco.fileira == r && !focoHero) snprintf(pos, sizeof pos, "%d / %d", foco.coluna + 1, fileiras[r].n);
+          else snprintf(pos, sizeof pos, "%d", fileiras[r].n);
+          TxtLinha lp = txt_linha(TXT_M6_CAP_FORTE, pos, GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
+          txt_desenhar(lp, homeConteudoDireita() - lp.w, y + (tl.h - lp.h) * .5f);
         }
       } else if (!(foco.fileira == r && !focoHero) && tipo != FILEIRA_HEROI &&
                  tipo != FILEIRA_FICHA &&
@@ -10804,6 +10934,14 @@ static void home_desenhar_(Uint32 agora) {
         else if (foco.coluna < fileiras[r].n)
           snprintf(pos, sizeof pos, "%d / %d", foco.coluna + (temD ? 0 : 1), nTit);
         else snprintf(pos, sizeof pos, "%s", i18n("Ver tudo"));
+        // Pastas (C0fpc, onLTC): contador solto, como o dos amigos.
+        if (tipo == FILEIRA_CATALOGOS) {
+          TxtLinha lc = txt_linha(TXT_M6_CAP_FORTE, pos, GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
+          txt_desenhar(lc, homeConteudoDireita() - lc.w, y + (tl.h - lc.h) * .5f);
+          desenhaAtalhos(r, cardY);
+          y += HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
+          continue;
+        }
         TxtLinha lp = txt_linha(TXT_HERO_META, pos, 238, 240, 245, 255);
         float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
         // xJ7IO: o "See all" do cabecalho e texto solto (sem pilula), como o
@@ -10860,6 +10998,16 @@ static void home_desenhar_(Uint32 agora) {
             if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(r0, raio, f, 1.0f);
           }
           float lum = (tipo == FILEIRA_PALCO ? 0.035f : 0.06f) + 0.10f * f;
+          // GAteU: o cartao nao tem arte; a luz atras dele e a do ultimo item da
+          // fileira, na mesma vaga e na mesma mola do brilho dos outros cartoes.
+          if (f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL && tipo != FILEIRA_CATALOGOS && ajustes_brilho_cartao()) {
+            const CatItem *ult = cat_item(fileiraItemIndice(&fileiras[r], fileiras[r].n - 1));
+            const char *luz = ult ? (ult->backdrop[0] ? ult->backdrop : ult->poster) : NULL;
+            if (luz && luz[0]) {
+              float asp = tex_aspecto(luz), wF = lw * (1.0f + escalaDe(tipo)), hF = artH * (1.0f + escalaDe(tipo));
+              brilhoGuardar(r0, (GfxRect){ cx - wF * 0.5f, cy - hF * 0.5f, wF, hF }, luz, lw, asp > 0.01f ? asp : w / h, f);
+            }
+          }
           gfx_cor(r0, raio, 1, 1, 1, lum);
           if (tipo != FILEIRA_PALCO)
             gfx_rect(r0, 0, GFX_ANEL, 0, 2.0f / h, 0, raio,
@@ -11307,12 +11455,11 @@ static void home_desenhar_(Uint32 agora) {
       char aviso[160];
       m6_aviso_fim(y - m6VaoFil(nFileiras - 1) + M6_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
                    M6_AVISO_CAMINHO, 1.0f - cinema);
-    } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr &&
-               layoutHome() == HOME_LAYOUT_DINAMICA) {
-      // Dinamica fora da M6: o MESMO aviso centrado da prancha (akq49, A5XOip;
-      // dono, 14/12/2026), e nao o texto solto a esquerda.
+    } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr && layout_tv_ativo()) {
+      // Fora da M6: o MESMO aviso centrado da prancha (G93hW) nos tres layouts,
+      // e nao o texto solto a esquerda.
       char aviso[160];
-      m6_aviso_fim(y + 8.0f, m6AvisoFimTexto(aviso, sizeof aviso, fora),
+      m6_aviso_fim(y - fileiraGap() + HOME_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
                    M6_AVISO_CAMINHO, 1.0f - cinema);
     } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr) {
       char aviso[160];
@@ -11811,7 +11958,21 @@ void home_trailer_passo(int topo, float dt, Uint32 agora) { TXT_INI(); home_trai
 void home_desenhar(Uint32 agora) {
   TXT_INI();
   if (m6_ativo()) { float a = gfx_escala(); gfx_escala_sair(1.0f); home_desenhar_(agora); gfx_escala_sair(a); }
-  else home_desenhar_(agora);
+  else {
+    // UMA COR DE FUNDO SO. A base da Moderna e do Padrao e $bg-neutral e as
+    // rampas do destaque dissolviam em NV_COR_FUNDO, um cinza um pouco mais
+    // claro: na borda da arte sobrava uma emenda vertical. Durante o desenho da
+    // Home a rampa usa a mesma cor da base; a Dinamica tem fundo proprio.
+    float antes[3];
+    memcpy(antes, nv_cor_fundo_viva, sizeof antes);
+    if (layoutHome() != HOME_LAYOUT_DINAMICA) {
+      nv_cor_fundo_viva[0] = GFX_HEXBYTE_F(NV_C_BG_NEUTRAL >> 24);
+      nv_cor_fundo_viva[1] = GFX_HEXBYTE_F((NV_C_BG_NEUTRAL >> 16) & 255u);
+      nv_cor_fundo_viva[2] = GFX_HEXBYTE_F((NV_C_BG_NEUTRAL >> 8) & 255u);
+    }
+    home_desenhar_(agora);
+    memcpy(nv_cor_fundo_viva, antes, sizeof antes);
+  }
   TXT_FIM();
 }
 int home_cartao_foco_por_cima(int indice) {

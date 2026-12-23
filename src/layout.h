@@ -319,16 +319,12 @@ void layout_insets_definir(float e, float t, float d, float b);
 // 560 a linha de meta de um episodio quebrava em duas ou tres linhas.
 #define NV_HERO_SIN_W    640.0f
 
-// HERO EDITORIAL DE COLECOES. A arte de uma colecao ja e uma composicao 16:9
-// pronta (gradiente, luz e area de respiro); o texto nao deve competir com uma
-// segunda capa grande no lado direito. As posicoes seguem a referencia da tela
-// de Awards: grupo no alto, logo real da lista no centro-esquerdo e a acao
-// encostando antes do cabecalho da fileira.
-#define NV_COLLECTION_HERO_GROUP_Y      182.0f
-#define NV_COLLECTION_HERO_LOGO_Y       258.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_W   520.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_H   150.0f
-#define NV_COLLECTION_HERO_CAPTION_Y    448.0f
+// HERO DE UMA PASTA DE COLECAO (C0fpc, BpAGi, onLTC). Meio da linha do grupo na
+// Moderna e no Padrao, e a placa do logo; o resto do bloco sai destes tres.
+#define NV_COLLECTION_HERO_GROUP_Y      130.0f
+#define NV_COLLECTION_HERO_PADRAO_Y     106.0f
+#define NV_COLLECTION_HERO_PLACA_W      420.0f
+#define NV_COLLECTION_HERO_PLACA_H      150.0f
 // line-height do CSS: sinopse 22*1.35, meta 21*1.25, secundaria 18*1.35.
 #define NV_LD_HERO_SIN   30
 #define NV_LD_HERO_META  26

@@ -10,6 +10,7 @@
 
 static IlhaDesfazer ultFn;
 static void *ultCtx;
+static char ultDesfeito[96];
 
 int ilhaacao_tem_desfazer(void) { return ultFn != NULL; }
 
@@ -27,6 +28,7 @@ void ilhaacao_feita(const IlhaAcao *a) {
       if (ultCtx) { memcpy(ultCtx, a->ctx, a->ctxN); ultFn = a->desfazer; }
     } else ultFn = a->desfazer;
   }
+  snprintf(ultDesfeito, sizeof ultDesfeito, "%s", a->desfeito ? a->desfeito : i18n("Desfeito"));
   memset(&m, 0, sizeof m);
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Feito"));
   snprintf(m.titulo, sizeof m.titulo, "%s", a->titulo && a->titulo[0] ? a->titulo : a->frase);
@@ -59,6 +61,6 @@ void ilhaacao_botao(int botao) {
     ultFn = NULL; ultCtx = NULL;   // uma vez so
     fn(c);
     free(c);
-    ilha_acao("aj_rotate-cw", i18n("Desfeito"), ILHA_INFO, NULL, NULL, NULL);
+    ilha_acao("aj_rotate-cw", ultDesfeito, ILHA_INFO, NULL, NULL, NULL);
   } else if (layout_tv_ativo()) ilhaacao_abrir_sessao();
 }

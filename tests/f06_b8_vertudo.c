@@ -209,6 +209,19 @@ unsigned cat_revisao_itens(void) { return stub_cat_rev; }
 int cat_visto(const CatItem *c) { (void)c; return 0; }
 
 const char *col_banner(const ColFolder *f) { (void)f; return ""; }
+const char *col_capa(const ColFolder *f) { (void)f; return ""; }
+int layout_modo_mobile(void) { return 0; }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return (int)strlen(s) * 10; }
+float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tracking) {
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; return (float)strlen(s) * (10.0f + tracking);
+}
+int tex_logo_tom_unico(const char *c) { (void)c; return 0; }
+int tex_luminancia(const char *c) { (void)c; return -1; }
+void diretor_pedir(const char *n) { (void)n; }
+const char *diretor_foto(const char *n) { (void)n; return ""; }
+const char *diretor_hero(const char *n) { (void)n; return ""; }
+const char *diretor_meta(const char *n) { (void)n; return ""; }
+const char *diretor_conhecido(const char *n) { (void)n; return ""; }
 void col_chave_pasta(const ColFolder *pasta, char *dst, unsigned n) {
   snprintf(dst, n, "%s", pasta ? pasta->title : "");
 }
@@ -303,7 +316,8 @@ int desc_vertudo_item(int i, CatItem *dst) {
   return 1;
 }
 int desc_vertudo_item_bruto(int i, CatItem *dst) { return desc_vertudo_item(i, dst); }
-void desc_vertudo_mais(void) {}
+static int stub_desc_pedidos;
+void desc_vertudo_mais(void) { stub_desc_pedidos++; }
 int desc_vertudo_n(void) { return stub_desc_n; }
 int desc_vertudo_n_bruto(void) { return stub_desc_n; }
 int desc_vertudo_pagina(void) { return 0; }
@@ -526,6 +540,8 @@ float tex_aspecto(const char *caminho) {
   return 2.0f / 3.0f;
 }
 int tex_marca_escura(const char *caminho) { (void)caminho; return 0; }
+int tex_logo_tom_unico(const char *caminho) { (void)caminho; return 1; }
+int tex_luminancia(const char *caminho) { (void)caminho; return 0; }
 GLuint tex_obter_hero(const char *caminho) { return tex_id_por_url(caminho); }
 GLuint tex_obter_larg(const char *caminho, float largLayout) {
   (void)largLayout;
@@ -553,6 +569,7 @@ static TxtLinha txt_medir(const char *s, float maxW) {
   return l;
 }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_HERO_META; }
+int txt_largura(TxtEstilo estilo, const char *s) { (void)estilo; return (int)txt_medir(s, 0.0f).w; }
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
   (void)estilo; (void)r; (void)g; (void)b; (void)a;
   spy_texto_registrar(s);
@@ -1300,11 +1317,57 @@ static void teste_reproduzir_tmdb_intencao(void) {
   vertudo_fechar_seco();
 }
 
+/* 5. Colecao de diretor sem fonte nesta TV: a lista da tela anterior nao pode
+ * virar "A seguir" nem cartaz da colecao aberta. */
+static void teste_diretor_sem_fonte(void) {
+  resetar_fixtures();
+  montar_itens_teste(7, "movie");
+  vertudo_abrir("https://cinemeta.example", "movie", "popular", "Popular");
+  assert(atualizarGrade() == 7);
+
+  ColSource fonte;
+  memset(&fonte, 0, sizeof fonte);   /* o addon dela nao esta instalado: sem endereco */
+  snprintf(fonte.type, sizeof fonte.type, "movie");
+  snprintf(fonte.catId, sizeof fonte.catId, "diretor");
+  ColFolder pasta;
+  memset(&pasta, 0, sizeof pasta);
+  snprintf(pasta.title, sizeof pasta.title, "Diretora");
+  snprintf(pasta.group, sizeof pasta.group, "Directors");
+  pasta.sources = &fonte;
+  pasta.nSources = 1;
+  vertudo_colecao(&pasta);
+  anim = 1.0f;
+  assert(semFonte && vtDirAtivo());
+  assert(atualizarGrade() == 0);
+  assert(dirSeguinte < 0);
+  spy_limpar();
+  vertudo_desenhar(1200u);
+  assert(!spy_texto_contem("A seguir"));
+  dirCur = DIR_SEGUIR; vtDirOk();
+  enviar_tecla(SDLK_DOWN); enviar_tecla(SDLK_RETURN);
+  assert(vertudo_pediu_reproduzir() == -1 && vertudo_pediu_abrir() == -1);
+  /* Nem pede a pagina seguinte do catalogo anterior, por quadro ou por tecla. */
+  stub_desc_fim = 0; stub_desc_pedidos = 0;
+  vertudo_atualizar(0.016f, 1300u);
+  tabFocus = 0; enviar_tecla(SDLK_DOWN);
+  assert(!stub_desc_pedidos);
+  stub_desc_fim = 1;
+
+  /* Com endereco, a mesma colecao volta a ter "A seguir". */
+  snprintf(fonte.base, sizeof fonte.base, "https://nuvio.example");
+  vertudo_colecao(&pasta);
+  assert(!semFonte && atualizarGrade() == 7 && dirSeguinte == 0);
+  vtDirOk();
+  assert(vertudo_pediu_reproduzir() >= 0);
+  vertudo_fechar_seco();
+}
+
 int main(void) {
   teste_geometria_e_clamp_parcial();
   teste_b8_m1_e_descarte_download();
   teste_acoes_rotulos_e_retorno();
   teste_reproduzir_tmdb_intencao();
-  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play)");
+  teste_diretor_sem_fonte();
+  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play, diretor sem fonte)");
   return 0;
 }
