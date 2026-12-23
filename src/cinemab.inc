@@ -3151,7 +3151,7 @@ static void cbMusica(float a) {
     { const char *m = extras_caminho_marca_nome("apple-music-ouca");
       GLuint t = m[0] ? tex_obter(m) : 0;
       float asp = t ? tex_aspecto(m) : 4.64f, bw = 40.0f * (asp > 0 ? asp : 4.64f), bx = 896.0f + w + 16.0f;
-      if (tintafoco(NV_C_GLASS_FG) == NV_C_GLASS_FG) cbMuBotao(4, NULL, bx, yC, bw + 46.0f, 0, a);
+      if (tintafoco_contraste(NV_C_ACCENT_INK) >= 3.0f) cbMuBotao(4, NULL, bx, yC, bw + 46.0f, 0, a);
       else {   // o selo da Apple e branco: sobre acento claro o foco fica no aro
         GfxRect b = { bx, yC, bw + 46.0f, 64.0f };
         float ar, ag, ab;
