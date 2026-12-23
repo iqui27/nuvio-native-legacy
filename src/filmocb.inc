@@ -76,10 +76,27 @@ static float fcTextoCorta(TxtEstilo est, const char *s, unsigned cor, float x, f
   if (a > 0.002f) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
   return (float)l.w;
 }
+// Um trecho da meta escrito por desc_duracao_min, lido pelo mesmo molde do
+// idioma ("1 時間 35 分", "1t 35min"). 0 = nao e uma duracao.
+static int fcDuracaoLida(const char *s) {
+  static const char *const MOLDE[3] = { "%dh %dmin", "%dh", "%dmin" };
+  for (int k = 0; k < 3; k++) {
+    char m[96];
+    int a = 0, b = 0, fim = 0;
+    snprintf(m, sizeof m, "%s%%n", i18n(MOLDE[k]));
+    if (k ? sscanf(s, m, &a, &fim) != 1 : sscanf(s, m, &a, &b, &fim) != 2) continue;
+    while (fim && s[fim] == ' ') fim++;
+    if (fim && (!s[fim] || !strncmp(s + fim, "\xc2\xb7", 2))) return k == 0 ? a * 60 + b : k == 1 ? a * 60 : a;
+  }
+  return 0;
+}
 // Minutos do fim da meta do filme ("2015 · 1h 35min"); 0 = o catalogo nao tem.
 static int fcMetaMin(const CatItem *it) {
   const char *s = it && !strcmp(it->tipo, "movie") ? strstr(it->meta, "\xc2\xb7") : NULL;
   int total = 0;
+  for (const char *p = s; p; p = strstr(p + 2, "\xc2\xb7"))
+    if ((total = fcDuracaoLida(p + 2)) > 0) return total;
+  // Meta de outra origem ou gravada noutro idioma: "1h 35min", "95 min".
   for (s = s ? s + 2 : ""; *s;) {
     int v = 0;
     if (*s < '0' || *s > '9') { s++; continue; }
@@ -169,7 +186,7 @@ static void fcCartaz(const FmCredito *c, GfxRect r, const char *tam, float a) {
   } else {
     gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
     txt_bloco_centro_bruto(TXT_CB_22B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f,
-                           r.y + r.h * 0.39f, r.w - 40.0f, 26.0f, a, 3);
+                           r.y + r.h * 0.39f, r.w - 40.0f, 26.0f, a * anim_clamp(1.0f - 2.5f * f, 0.0f, 1.0f), 3);   // sai antes de o cartaz se ler
   }
 }
 // Visto no cartaz (CF-06, CF-07): a arte apagada, o disco com o check no meio,
@@ -831,6 +848,10 @@ static void fcPersonagem(const FmCredito *c, char *dst, size_t n) {
   else if (c->voz) { if (per[0]) snprintf(dst, n, i18n("voz de %s"), per); else snprintf(dst, n, "%s", i18n("narração")); }
   else if (per[0]) snprintf(dst, n, i18n("como %s"), per);
 }
+// Linhas do personagem sob o cartaz: duas quando cabem antes da fileira de
+// baixo, uma quando o titulo e os papeis ja tomaram duas cada. `h` = do titulo
+// ao fim dos papeis.
+static int fcPersonagemLinhas(float h) { return FC_GR_H + 2.0f + h + 2.0f * 28.0f > FC_GR_PASSO_Y ? 1 : 2; }
 // Quantos titulos do nucleo tem o papel (os chips de Outros papeis).
 static int fcPapelN(const FdFicha *d, int papel) {
   int n = 0;
@@ -1016,7 +1037,7 @@ static void fcGrade(const FdFicha *d, float a) {
     h += 14.0f + fcPapeis(b, rr.x, rr.y + FC_GR_H + 14.0f + h, FC_GR_W, a * e);
     fcPersonagem(c, b, sizeof b);
     txt_bloco_corta_bruto(TXT_CB_22M, b, GFX_TOK_BYTES(NV_C_GLASS_FG_62), rr.x, rr.y + FC_GR_H + 2.0f + h,
-                          FC_GR_W, 28.0f, a * e * GFX_TOK_A(NV_C_GLASS_FG_62), 2);
+                          FC_GR_W, 28.0f, a * e * GFX_TOK_A(NV_C_GLASS_FG_62), fcPersonagemLinhas(h));
   }
   // Outros papeis: depois da ultima linha, com papel filtrado (CF-09).
   if (filtro.papel != FM_P_TODOS) {
