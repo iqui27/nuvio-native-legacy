@@ -194,6 +194,11 @@ char *nuvem_rpc_com(const char *fn, const char *corpo, const char *jwt, int *st)
 }
 
 static void zerar(void) { nPost = nOutro = nRpc = 0; }
+static int gestos, gestoN;
+static void aoMarcar(const char *id, const char *tipo, const VistoPar *p, int n, int v) {
+  (void)tipo; (void)p; (void)v;
+  if (!strcmp(id, "tt5480100")) { gestos++; gestoN = n; }
+}
 static int conta(const char *s, const char *sub) {
   int k = 0; for (s = strstr(s, sub); s; s = strstr(s + 1, sub)) k++; return k;
 }
@@ -311,6 +316,31 @@ int main(void) {
     assert(conta(post[1].corpo, "\"number\":2,\"episodes\"") == 1);
     assert(conta(rpc[0].corpo, "\"season\":2,\"episode\"") == 12);
     OK("(c) temporada de 12: 1 POST no Trakt, 1 no Simkl, 1 RPC na conta, todos com os 12"); }
+
+  // A season Simkl has a part of: it is not sent that part again, the others
+  // get all of it, and whoever listens hears of one gesture (Watch Together's
+  // "Undo" takes back only the last one).
+  { static const unsigned char tem[3] = { 1, 0, 1 };
+    int antes = contapend_pendentes();
+    visto_ao_marcar(aoMarcar);
+    zerar();
+    assert(visto_episodios_item_simkl(-1, "tt5480100", "series", tres, tem, 3, 1, visto_destinos()));
+    assert(gestos == 1 && gestoN == 3 && nWorkers == 2);
+    for (int i = 0; i < 2; i++) workers[i].run(workers[i].arg);
+    nWorkers = 0;
+    int trakt = 0, simkl = 0;
+    for (int i = 0; i < nPost; i++) {
+      int k = conta(post[i].corpo, "{\"number\":") - 1;   // less the season's own
+      if (strstr(post[i].url, "simkl")) { simkl += k; assert(strstr(post[i].corpo, "\"episodes\":[{\"number\":2}]")); }
+      else trakt += k;
+    }
+    assert(trakt == 3 && simkl == 1 && contapend_pendentes() == antes);
+    // All of it there already, and Simkl the only service: nothing to send.
+    static const unsigned char todos[3] = { 1, 1, 1 };
+    zerar();
+    assert(visto_episodios_item_simkl(-1, "tt5480100", "series", tres, todos, 3, 1, VISTO_SIMKL));
+    assert(gestos == 2 && !nWorkers && !nPost && !nRpc);
+    OK("Simkl has a part of the season: one gesture, and only the rest goes there"); }
 
   // ---------- (d) caminho do Trakt: mesma URL e mesmo corpo de 226af57
   { VistoPar cruza[3] = { {2, 5}, {1, 9}, {2, 6} };

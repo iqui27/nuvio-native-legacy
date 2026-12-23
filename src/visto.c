@@ -222,13 +222,8 @@ static void capturarDestinos(Envio *e) { // caller holds the profile opening gat
   if ((e->destinos & VISTO_TRAKT) && trakt_destino_capturar && !trakt_destino_capturar(&e->trakt)) e->destinos &= ~VISTO_TRAKT;
   if ((e->destinos & VISTO_SIMKL) && simkl_destino_capturar && !simkl_destino_capturar(&e->simkl)) e->destinos &= ~VISTO_SIMKL;
 }
-static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
+static int episodiosMandar(int indice, const char *imdb, const char *tipo,
                            const VistoPar *pares, int n, int visto, int destinos) {
-  if (!imdb || !imdb[0] || !pares || n < 1) return 0;
-  // O GESTO, antes de qualquer destino (inclusive sem nenhum): a trava de
-  // serie anda a posicao do perfil e, no modo Juntos, marca para os outros;
-  // o Farol converte em sinal de gosto (farolsinal.c).
-  avisar(imdb, tipo, pares, n, visto);
   if (!destinos) return 1;   // so local: nao ha o que mandar
   if (n > VT_LOTE) n = VT_LOTE;
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
@@ -271,6 +266,29 @@ static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
   capturarDestinos(e);
   int ok = lancar(e);
   nv_perfil_sessao_destravar(); return ok;
+}
+static int episodiosEnviar(int indice, const char *imdb, const char *tipo,
+                           const VistoPar *pares, int n, int visto, int destinos) {
+  if (!imdb || !imdb[0] || !pares || n < 1) return 0;
+  // O GESTO, antes de qualquer destino (inclusive sem nenhum): a trava de
+  // serie anda a posicao do perfil e, no modo Juntos, marca para os outros;
+  // o Farol converte em sinal de gosto (farolsinal.c).
+  avisar(imdb, tipo, pares, n, visto);
+  return episodiosMandar(indice, imdb, tipo, pares, n, visto, destinos);
+}
+int visto_episodios_item_simkl(int indice, const char *imdb, const char *tipo,
+                               const VistoPar *pares, const unsigned char *tem,
+                               int n, int visto, int destinos) {
+  VistoPar parte[2][VT_LOTE];
+  int k[2] = {0, 0}, ok = 1;
+  if (!imdb || !imdb[0] || !pares || !tem || n < 1) return 0;
+  // Once, with all of them: "Undo" in Watch Together keeps only the last gesture.
+  avisar(imdb, tipo, pares, n, visto);
+  if (n > VT_LOTE) n = VT_LOTE;
+  for (int i = 0; i < n; i++) { int q = tem[i] != 0; parte[q][k[q]++] = pares[i]; }
+  if (k[0]) ok &= episodiosMandar(indice, imdb, tipo, parte[0], k[0], visto, destinos);
+  if (k[1]) ok &= episodiosMandar(indice, imdb, tipo, parte[1], k[1], visto, destinos & ~VISTO_SIMKL);
+  return ok;
 }
 int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
                     int n, int visto, int destinos) {

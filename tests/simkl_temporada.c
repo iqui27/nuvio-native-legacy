@@ -2,9 +2,11 @@
 // show as watched here, but Trakt and the Nuvio account still need them. The
 // real menu, map and journal rules; only the sending is captured.
 #define visto_episodios_item capturarEnvio
+#define visto_episodios_item_simkl capturarEnvioSimkl
 #define visto_destinos destinosTeste
 #include "../src/episodios.c"
 #undef visto_episodios_item
+#undef visto_episodios_item_simkl
 #undef visto_destinos
 #include "vistonao.h"
 #include <assert.h>
@@ -12,18 +14,24 @@
 #define SILO "tt14688458"
 static int falhas, chamadas, totalEnviados;
 static VistoPar paresEnviados[VE_LOTE_MAX];
-static int paraOutros;   // how many of them went to every service but Simkl
+static unsigned char temEnviados[VE_LOTE_MAX];
+static int paraOutros;   // how many of them are on Simkl already
 #define CHECK(c) do { if (!(c)) { printf("FAILED %d: %s\n", __LINE__, #c); falhas++; } } while (0)
 int destinosTeste(void) { return VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA; }
 int capturarEnvio(int indice, const char *id, const char *tipo, const VistoPar *p, int n, int v, int d) {
   (void)indice;
   CHECK(!strcmp(id, SILO) && !strcmp(tipo, "series") && n <= SMK_LOTE_MAX);
-  CHECK(d == destinosTeste() || (v && d == (destinosTeste() & ~VISTO_SIMKL)));
-  if (d != destinosTeste()) paraOutros += n;
+  CHECK(d == destinosTeste());
   assert(totalEnviados + n <= VE_LOTE_MAX);
   memcpy(paresEnviados + totalEnviados, p, (size_t)n * sizeof *p);
   totalEnviados += n; chamadas++;
   return 1;
+}
+int capturarEnvioSimkl(int indice, const char *id, const char *tipo, const VistoPar *p,
+                       const unsigned char *tem, int n, int v, int d) {
+  CHECK(v == 1);
+  for (int i = 0; i < n; i++) paraOutros += temEnviados[totalEnviados + i] = tem[i];
+  return capturarEnvio(indice, id, tipo, p, n, v, d);
 }
 static void teclaTeste(SDL_Keycode k) {
   SDL_Event ev = {0};
@@ -52,10 +60,25 @@ static void soNoSimkl(void) {
     menuAbrirTemporada(0, SILO, 1, 1);
     vmFoco = 0; teclaTeste(SDLK_RETURN);
     CHECK(vmFeito && vmFeitoVisto == 1 && vmFeitoN == (vez ? 0 : 5));
-    CHECK(totalEnviados == (vez ? 0 : 5) && paraOutros == (vez ? 0 : 2) && chamadas == (vez ? 0 : 2));
-    for (int i = 0; i < totalEnviados; i++) CHECK(paresEnviados[i].episodio == (i < 2 ? i + 1 : i + 2));
+    CHECK(totalEnviados == (vez ? 0 : 5) && paraOutros == (vez ? 0 : 2) && chamadas == (vez ? 0 : 1));   // one gesture
+    for (int i = 0; i < totalEnviados; i++)
+      CHECK(paresEnviados[i].episodio == (i < 2 ? i + 1 : i + 2) && temEnviados[i] == (i < 2));
     CHECK(vistoep_contar(SILO) == 6 && vistoep_contar_sem_simkl(SILO) == 6);
   }
+  // Mixed the other way round, as after skipping some.
+  vistoep_esquecer(); vistonao_gesto(SILO, NULL, 0, 1);
+  vistoep_simkl(SILO, p + 3, NULL, NULL, 2, NULL, nv_perfil_sessao_ler());
+  chamadas = totalEnviados = paraOutros = 0;
+  menuAbrirTemporada(0, SILO, 1, 1);
+  vmFoco = 0; teclaTeste(SDLK_RETURN);
+  CHECK(chamadas == 1 && totalEnviados == 6 && paraOutros == 2);
+  { int vistos = 0;   // the batch has its own order: what the map knows first
+    for (int i = 0; i < totalEnviados; i++) {
+      int e = paresEnviados[i].episodio;
+      vistos |= 1 << e;
+      CHECK(temEnviados[i] == (e == 4 || e == 5));
+    }
+    CHECK(vistos == 0x7e); }
   // "Not watched" goes to all of them, Simkl too.
   vistoep_esquecer(); vistonao_gesto(SILO, NULL, 0, 1);
   vistoep_simkl(SILO, p, NULL, NULL, 3, NULL, nv_perfil_sessao_ler());
