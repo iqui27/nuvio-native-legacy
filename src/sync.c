@@ -1195,16 +1195,20 @@ static void empurrarAjustes(void) {
   char *mesclado = NULL, *r;
   Jsw w;
   int st = 0;
+  // Credential copies left by older versions leave the account even when
+  // nothing changed on this TV. Each pulled blob is checked once.
+  static unsigned blobConferido;
+  int conferir = blobConferido != ajustesBlobGeracao;
   if (rewatch_sujo()) rewatchPendente = 1;
-  if (!sujoAjustes && !rewatchPendente) return;
-  if ((!sujoAjustes && !rewatchPendente) || !temAjustesPerfil || temAjustesBlob ||
+  if ((!sujoAjustes && !rewatchPendente && !conferir) || !temAjustesPerfil || temAjustesBlob ||
       __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   if (ajustes_edicao_perfil()) return;
   if (jaAusente("sync_push_profile_settings_blob")) return;
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
   if (!ajustesBlob) {
     nv_perfil_sessao_destravar();
-    printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
+    if (sujoAjustes || rewatchPendente)
+      printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
     return;
   }
   if (sujoAjustes && (ajustes_mesclar_blob(ajustesBlob, &mesclado) <= 0 || !mesclado)) {
@@ -1220,6 +1224,14 @@ static void empurrarAjustes(void) {
     char *com = rewatch_blob_costurar(base);
     if (com && strcmp(com, base)) { free(mesclado); mesclado = com; }
     else { free(com); rewatchPendente = 0; }
+  }
+  {
+    char *limpo = NULL;
+    int n = ajustes_limpar_segredos(mesclado ? mesclado : ajustesBlob, &limpo);
+    if (n > 0) {
+      free(mesclado); mesclado = limpo;
+      printf("[sync] backup da conta: %d copia(s) de credencial a remover\n", n);
+    } else blobConferido = ajustesBlobGeracao;
   }
   nv_perfil_sessao_destravar();
   if (!mesclado) return;

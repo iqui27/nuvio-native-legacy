@@ -127,6 +127,14 @@ static char *ajJsonMerge(const char *base, const char *be, const char *patch, co
 }
 
 #define AJ_DEVICE_FILES 34
+// Keys, passwords and list URLs (which usually carry both) never go to the
+// account: the snapshot has no encryption of its own. The slots stay numbered
+// because older snapshots use them; ajustesSemSegredos removes their copies.
+static int ajusteDeviceSecreto(int k) {
+  return (k >= 2 && k <= 4) ||    // fanart, seekr, posteres
+         k == 7 || k == 21 ||     // debrid, shared and per account/profile
+         (k >= 10 && k <= 16);    // ltv-urls, stalker, xtream, jellyfin, emby, plex, discord
+}
 static void ajusteDeviceFile(int k, char *name, size_t cap) {
   // Fixed allowlist: sense-byok.txt and sense-byok-ipc.secret stay out of device
   // backup/restore and cloud sync by design so API keys never leave this TV.
@@ -142,7 +150,7 @@ static void ajusteDeviceFile(int k, char *name, size_t cap) {
   };
   // Shared rules/filters are restored only from c_settings_v1, including when
   // an older client left whole-file copies in these device slots.
-  if (k == 22 || k == 24 || k == 25) { name[0] = 0; return; }
+  if (k == 22 || k == 24 || k == 25 || ajusteDeviceSecreto(k)) { name[0] = 0; return; }
   if (k < 8) snprintf(name, cap, "%s", fixed[k]);
   else if (k < 21) snprintf(name, cap, profile[k - 8], perfis_ativo());
   else if (k == 21) ajustes_provedores_arquivo(name, (unsigned)cap, "debrid");
@@ -232,6 +240,8 @@ static char *ajustesDeviceSnapshot(void) {
   farolsinal_gravar();
   jsw_chave(&w, "files"); jsw_obj_ini(&w);
   for (int i = 0; i < AJ_DEVICE_FILES; i++) {
+    // Absent, not null: an older version of the app deletes the file on null.
+    if (ajusteDeviceSecreto(i)) continue;
     char name[128] = "", key[24]; ajusteDeviceFile(i, name, sizeof name);
     char *s = i == 26 ? strdup(valor[AJ_PROVEDORES_ESCOPO] ? "1\n" : "0\n") :
               (*name ? dados_ler(name) : NULL);
@@ -241,6 +251,48 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_obj_fim(&w); jsw_obj_fim(&w);
   const char *s = jsw_texto_final(&w); char *out = s ? strdup(s) : NULL;
   jsw_livre(&w); return out;
+}
+
+// Copies obj without the secret slots of any device. Levels: 0 blob,
+// 1 c_devices_v1, 2 one device, 3 its files. Other TVs of the account count
+// too: one that is off or gone would never clean its own copy.
+static int ajusteSemSegredos(Jsw *w, const char *obj, const char *end, int level, int *removed) {
+  const char *p = obj, *v, *f;
+  size_t cap = (size_t)(end - obj) + 1;
+  char *key = malloc(cap); if (!key) return 0;
+  jsw_obj_ini(w);
+  while (ajJsonNext(&p, end, key, cap, &v, &f)) {
+    if (level == 3 && !strncmp(key, "file", 4)) {
+      char *tail; long k = strtol(key + 4, &tail, 10);
+      if (tail != key + 4 && !*tail && k >= 0 && k < AJ_DEVICE_FILES && ajusteDeviceSecreto((int)k)) {
+        (*removed)++; continue;
+      }
+    }
+    jsw_chave(w, key);
+    int enter = *v == '{' && (level == 1 || (level == 0 && !strcmp(key, "c_devices_v1")) ||
+                              (level == 2 && !strcmp(key, "files")));
+    if (enter) {
+      if (!ajusteSemSegredos(w, v, f, level + 1, removed)) { free(key); return 0; }
+    } else {
+      char *raw = strndup(v, (size_t)(f - v));
+      if (!raw) { free(key); return 0; }
+      jsw_bruto(w, raw); free(raw);
+    }
+  }
+  free(key); jsw_obj_fim(w);
+  return 1;
+}
+int ajustes_limpar_segredos(const char *base, char **saida) {
+  if (saida) *saida = NULL;
+  if (!base || *base != '{' || !saida || !strstr(base, "\"c_devices_v1\"")) return 0;
+  const char *end = js_fim(base);
+  if (!end || end <= base + 1 || end[-1] != '}') return 0;
+  Jsw w; jsw_iniciar(&w); int removed = 0;
+  int ok = ajusteSemSegredos(&w, base, end, 0, &removed);
+  const char *s = ok && removed ? jsw_texto_final(&w) : NULL;
+  if (s) *saida = strdup(s);
+  jsw_livre(&w);
+  return *saida ? removed : 0;
 }
 
 static void ajustesSnapshotAtual(void) {
