@@ -910,6 +910,22 @@ static void test_ficha_nova(void) {
   CHECK(!strcmp(screen, "vod-titulo") && focus == 0, "Ficha pela busca: foco na acao principal, nao em Buscar");
   focus = 813; go("vod-busca"); go("vod-titulo");
   CHECK(focus == 813, "Voltar a mesma ficha devolve o foco em Buscar");
+
+  /* A cena assentada do catalogo e a do titulo em foco: a ficha dele nao a
+   * troca, e a de outro titulo (toque, Kids) cruza para a arte dele. */
+  reset_vod_fixture();
+  go("vod-filmes"); focus = VOD_ITEM + vod_layout[1].start; draw_step(16); draw_advance(700, 20);
+  int hero = vod_slot(vod_hero), outro = hero == 2 ? 3 : 2;
+  select_item(hero); draw_step(16);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[hero].backdrop), "Ficha do titulo em foco: mesma cena");
+  draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[hero].backdrop), "Ficha do titulo em foco: a cena nao troca");
+  go("vod-filmes"); draw_step(16); draw_advance(700, 20);
+  select_item(outro); draw_step(16); draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[outro].backdrop), "Ficha de outro titulo: a cena passa a ser a dele");
+  go("vod-series"); draw_step(16); draw_advance(700, 20);
+  select_item(17); draw_step(16); draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, "backdrop_17.jpg"), "Pagina de outra serie: a cena passa a ser a dela");
 }
 
 int main(void) {

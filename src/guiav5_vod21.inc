@@ -2094,6 +2094,22 @@ static int v21_heroi_atual(G5Item *heroi){
   }
   return meta_ok;
 }
+/* De quem e a cena da ficha: do titulo em foco no catalogo, quando a ficha e a
+ * dele (a cena ja certa nao recomeca), ou do proprio titulo, quando ela abriu
+ * por outro caminho (toque noutro poster, Kids, busca). Com a lista de
+ * episodios no lugar do inventario, o catalogo esta em series_catalog. */
+static int v21_ficha_ref(const G5Item *it){
+  int ref=vod_hero>=0&&vod_hero<vod_size?vod_order[vod_hero]:-1;
+  if(ref>=0&&ref<vod_data.count){
+    int k=vod_data.refs[ref].item,eps=episodes_mode&&series_catalog;
+    const G5Item *h=k<0?vod_item(ref):k<(eps?series_count:count)?&(eps?series_catalog:inventory)[k]:NULL;
+    if(h&&!strcmp(h->id,it->id)&&!strcmp(h->source,it->source))return ref;
+  }
+  unsigned s=5381;
+  for(const char *p=it->id;*p;p++)s=s*33+(unsigned char)*p;
+  for(const char *p=it->source;*p;p++)s=s*33+(unsigned char)*p;
+  return -10-(int)(s&0x3fffffffu);
+}
 /* Topo do VOD (chamado por top(), fora da subida da pagina): a cena do titulo
  * e o veu, sob o cabecalho do Guia. A cena nao sobe com a pagina (VM5). Sem
  * titulos (V-12, V-13, V-15, V-17, V-18), limpa qualquer arte residual. */
@@ -2104,10 +2120,10 @@ static void v21_topo(void){
   if(!strcmp(screen,"vod-serie-temporadas")){
     /* A cena e a do poster de origem e nao troca (VM7). */
     G5Item *s=v21_serie_item();
-    if(s){v21_cena_passo(v21_heroi_ref,s,0,1,gv_dt);v21_cena_desenhar();}
+    if(s){v21_cena_passo(v21_ficha_ref(s),s,0,1,gv_dt);v21_cena_desenhar();}
   }else if(!strcmp(screen,"vod-titulo")&&v21_filme_item()&&!episodes_mode){
     G5Item h;v21_filme_atual(&h);
-    v21_cena_passo(v21_heroi_ref,&h,restricted(&h),1,gv_dt);v21_cena_desenhar();
+    v21_cena_passo(v21_ficha_ref(&h),&h,restricted(&h),1,gv_dt);v21_cena_desenhar();
   }else if(v21_com_titulos()||(!strcmp(screen,"vod-busca")&&(vod_filter(),v21_tem_titulo()))){
     G5Item heroi;int meta_ok=v21_heroi_atual(&heroi);
     v21_cena_passo(vod_order[vod_hero],&heroi,restricted(&heroi),meta_ok||!heroi.poster[0],gv_dt);
