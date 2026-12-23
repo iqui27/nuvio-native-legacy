@@ -91,6 +91,7 @@ static void tefApaga(TfCena *c, int desde, float k) { for (; desde < c->n; desde
 static void tefFoco(TfCena *c, int tipo, GfxRect r, float raio, float f) {
   int n0 = c->n;
   if (f <= 0) return;
+  c->luzPropria = 1;   // sem isto a folha nao acha a luz e devolve a tinta clara a tecla acesa
   tfLivre(c, tefLuz, r, tipo | (int)raio << 4);
   tefApaga(c, n0, f);
 }

@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "fusao.h"
 #include "avatar_inicial.h"
 #include "layout.h"
 #include "relogiocap.h"
@@ -274,6 +275,9 @@ static Uint32 buscaDesde;
 enum { CONTA_TROCAR, CONTA_PERFIL, CONTA_AJUSTES, CONTA_N };
 static int   conta = 0, contaLinha = 0, contaSoltarOk = 0;
 static float contaAbre = 0.0f;
+// Escolheu em Sua conta: a barra fecha escondida, em vez de reacender por baixo.
+static int   contaEscolheu;
+static float corpoA = 1.0f;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
 static int  tvAtivo(void);
@@ -626,6 +630,7 @@ int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 static int contaMostra(int i) { return i != CONTA_PERFIL || mostra(MENU_PERFIL); }
 static void contaAtivar(void) {
   conta = 0;
+  contaEscolheu = 1;
   if (contaLinha == CONTA_TROCAR) {
     escolheu = 1;
     pediuTrocar = 1;
@@ -732,11 +737,9 @@ void menu_evento(const SDL_Event *e) {
 
 void menu_atualizar(float dt, Uint32 agora) {
   if (!aberto) conta = 0;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
-    contaAbre = conta ? 1.0f : 0.0f;
-  } else {
-    contaAbre = anim_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
-  }
+  contaAbre = fusao_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
+  if (contaEscolheu && (aberto || (contaAbre < 0.01f && expande < 0.01f))) contaEscolheu = 0;
+  corpoA = contaEscolheu ? 0.0f : fusao_rampa(corpoA, 1.0f, dt, 160.0f);
   if (buscaOk && !buscaLongo && aberto && segurar_venceu(agora, buscaDesde ? buscaDesde : 1, "menu busca")) {
     buscaLongo = 1;
     pediuSpot = 1;   // o Spotlight abre por cima de tudo: nao fecha a camada
@@ -973,6 +976,7 @@ static void contaDesenhar(float a) {
   float tw = NV_LAYOUT_REAL_W / gfx_escala(), th = NV_LAYOUT_REAL_H / gfx_escala();
   float vr, vg, vb, va, y = 120.0f + 8.0f * (1.0f - a);
   int vidro = ajustes_vidro(), k = 0;
+  float pa = anim_clamp(a * 1.8f, 0.0f, 1.0f);   // a placa cobre a da barra antes de ela sair
   GfxRect painel = { 48.0f, y, 400.0f, 354.0f };
   GfxRect av = { 76.0f, y + 28.0f, 56.0f, 56.0f };
   float raio = (float)NV_R_PANEL_LG / painel.h;
@@ -988,16 +992,17 @@ static void contaDesenhar(float a) {
   { float b = 40.0f, dy = 14.0f;
     GfxRect s = { painel.x - b, painel.y + dy - b, painel.w + 2.0f * b, painel.h + 2.0f * b };
     gfx_sombra_sob(s, 1.0f, b * 1.41f * gfx_escala(), ((float)NV_R_PANEL_LG + b) / s.h,
-                   0, 0, 0, (vidro ? 0.36f : 0.45f) * a, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : a); }
+                   0, 0, 0, (vidro ? 0.36f : 0.45f) * pa, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : pa); }
   if (vidro) {
     gfx_vidro_camada = 1;
-    gfx_vidro_material(painel, raio, .86f, a);
+    gfx_vidro_material(painel, raio, .86f, pa);
     gfx_vidro_camada = 0;
   } else {
     float sr, sg, sb, sa;
     contaTok(NV_C_SOLID_INFO, &sr, &sg, &sb, &sa);
-    gfx_cor(painel, raio, sr, sg, sb, sa * a);
+    gfx_cor(painel, raio, sr, sg, sb, sa * pa);
   }
+  a = anim_suave(anim_clamp((a - 0.35f) / 0.65f, 0.0f, 1.0f));   // o conteudo, depois da placa
 
   { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
     GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
@@ -1061,9 +1066,11 @@ void menu_desenhar(Uint32 agora) {
   if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
   float ant = gfx_escala();
   // O corpo do menu e "Sua conta" se fundem: nenhum dos dois some num quadro.
-  if (contaAbre < 0.99f) {
+  // As linhas ocupam o mesmo lugar: as da barra saem antes de as da conta acenderem.
+  float corpo = corpoA * (1.0f - anim_suave(anim_clamp(contaAbre / 0.6f, 0.0f, 1.0f)));
+  if (corpo > 0.002f) {
     const float og = gfx_opacidade_grupo;
-    gfx_opacidade_grupo = og * (1.0f - contaAbre);
+    gfx_opacidade_grupo = og * corpo;
     gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
     menu_desenharCorpo_(agora);
     gfx_escala_sair(ant);
@@ -1715,10 +1722,16 @@ static void desktopDesenhar(void) {
 // vez e pelo shader mais barato (GFX_COR). MEDIDO na C9 (01/10): com uma
 // sombra radial (GFX_LUZ, 1000x1080) + aro no painel a barra aberta ficava em
 // 47-49 fps contra 60 fechada.
-static void tvSombra(float a) {
+// `R` = o painel. Solido (Vidro desligado, a 98%), o veu embaixo dele nao se ve:
+// so as faixas em volta sao pintadas.
+static void tvSombra(float a, GfxRect R, float raioPx) {
   if (a <= 0.01f) return;
-  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f;
-  gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
+  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f, m = raioPx * 0.3f + 2.0f;
+  float x0 = ceilf(R.x + m), y0 = ceilf(R.y + m), x1 = floorf(R.x + R.w - m), y1 = floorf(R.y + R.h - m);
+  if (!ajustes_vidro() && a * gfx_opacidade_grupo >= 0.999f && x1 > x0 && y1 > y0 && x0 >= 0.0f && y0 >= 0.0f && x1 <= edge && y1 <= NV_TELA_H) {
+    const GfxRect miolo = { x0, y0, x1 - x0, y1 - y0 };
+    gfx_rect_furos((GfxRect){ 0, 0, edge, NV_TELA_H }, 0, GFX_COR, 0, 0, 0, 0.0f, 0, 0, 0, 0.22f * a, &miolo, 1);
+  } else gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
   gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }
 
@@ -1774,8 +1787,6 @@ static void tvDesenhar(void) {
     if (pa <= 0.01f) return;
   }
 
-  tvSombra(s);
-
   // O painel NASCE da pilula: o retangulo e o raio vao de um ao outro na mola.
   R.x = anim_mistura(P.x, Q.x, s);
   R.y = anim_mistura(P.y, Q.y, s);
@@ -1783,6 +1794,7 @@ static void tvDesenhar(void) {
   R.h = anim_mistura(P.h, qh, s);
   raioPx = anim_mistura(P.h * 0.5f, TV_RAIO, s);
   A = pa + (1.0f - pa) * (s * 3.0f > 1.0f ? 1.0f : s * 3.0f);
+  tvSombra(s, R, raioPx);
 
   if (aberto) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
@@ -2099,7 +2111,7 @@ void menu_topo_geo(MenuTopoGeo *o) {
 // aro, blur nem sombra; a de foco, #F3F2EF opaco, a excecao ao material.
 static void topoCapsula(GfxRect r, int foco, float a) {
   if (a <= 0.004f) return;
-  gfx_cor(r, 0.5f, 0xf3 / 255.0f, 0xf2 / 255.0f, 0xef / 255.0f, (foco ? 1.0f : .18f) * a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (foco ? 1.0f : .18f) * a);
 }
 
 static void topoDesenhar(void) {
