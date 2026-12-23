@@ -12,6 +12,7 @@
 #include "escala.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
+#include <math.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,14 +127,23 @@ static void povoar(void) {
 // Maior x+w e menor x dos alvos da faixa (acima da grade). Devolve quantos.
 static int faixa(float *xmin, float *xmax) {
   const PonteiroAlvo *v;
-  int n = alvos(&v), c = 0;
+  int n = alvos(&v), c = 0, seta = 0;
   *xmin = 1e9f; *xmax = -1e9f;
   for (int i = 0; i < n; i++) {
-    if (v[i].y > 330.0f) continue;
+    if (v[i].y > (direita > 1000.0f ? 260.0f : 330.0f)) continue;   // na TV a grade comeca em 272 (B1-01)
     c++;
+    // A pilula Biblioteca (88..274, com a seta em 48) fica a esquerda da faixa
+    // de 120: so ela, e so na linha de cima. O topo acompanha a escala da tela.
+    if (v[i].x < NV_BIB_X && v[i].y < 100.0f) {
+      CONFERE(v[i].x >= 87.5f && v[i].x + v[i].w <= 88.0f + 190.0f * fmaxf(1.0f, gfx_escala_ui() * 1.2f),
+              "pilula da pagina a esquerda do trilho");
+      seta++;
+      continue;
+    }
     if (v[i].x < *xmin) *xmin = v[i].x;
     if (v[i].x + v[i].w > *xmax) *xmax = v[i].x + v[i].w;
   }
+  if (direita > 1000.0f) CONFERE(seta == 1, "uma pilula da pagina, e nada mais fora da faixa");
   return c;
 }
 

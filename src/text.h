@@ -356,18 +356,20 @@ typedef enum {
   // FLUXO 00 (pranchas de 22/12): login, Comecar, seletor, PIN e gerenciar
   // perfis tambem desenham na Inter de TEXTO. So os pares que faltavam na
   // lista do VOD; quem desenha pede por fluxo00_txt (fluxo00_ui.h).
-  TXT_F00_66S,  // "Quem está assistindo?" no seletor
-  TXT_F00_32S,  // tecla do teclado em foco
-  TXT_F00_32M,  // tecla do teclado em repouso
-  TXT_F00_30S,  // nome do perfil em foco na fila
-  TXT_F00_30M,  // nome do perfil em repouso na fila
-  TXT_F00_26S,  // digitos do PIN e nome em foco com 8 perfis
-  TXT_F00_26M,  // nome em repouso com 8 perfis
-  TXT_F00_25S,  // titulo de linha em foco no Comecar
-  TXT_F00_25M,  // linhas de Gerenciar perfis e do Comecar
-  TXT_F00_23M,  // subtitulo do seletor
-  TXT_F00_17B,  // linha pequena acima do titulo do seletor
-  TXT_F07_88B,  // tempo registrado no hub do Perfil
+  TXT_VOD_66S,  // "Quem está assistindo?" no seletor
+  TXT_VOD_32S,  // tecla do teclado em foco
+  TXT_VOD_32M,  // tecla do teclado em repouso
+  TXT_VOD_30S,  // nome do perfil em foco na fila
+  TXT_VOD_30M,  // nome do perfil em repouso na fila
+  TXT_VOD_26S,  // digitos do PIN e nome em foco com 8 perfis
+  TXT_VOD_26M,  // nome em repouso com 8 perfis
+  TXT_VOD_25S,  // titulo de linha em foco no Comecar
+  TXT_VOD_25M,  // linhas de Gerenciar perfis e do Comecar
+  TXT_VOD_23M,  // subtitulo do seletor
+  TXT_VOD_17B,  // linha pequena acima do titulo do seletor
+  TXT_VOD_88B,  // tempo registrado no hub do Perfil
+  TXT_VOD_28M,
+  TXT_VOD_24S,
   TXT_NFONTES
 } TxtEstilo;
 

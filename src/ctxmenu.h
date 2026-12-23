@@ -210,6 +210,10 @@ void ctx_comparar_limpar(void);
 // F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
 void ctx_abrir_continuar(int indice);
 int  ctx_cobre_ilha(void);
+// Os menus da Biblioteca (titulo, titulo na lista, lista) escurecem a tela com
+// o relogio junto, em vez de esconde-lo. ctx_veu: alfa desse veu neste quadro.
+int  ctx_sob_relogio(void);
+float ctx_veu(void);
 int  ctx_pediu_reproduzir(int *indiceOut);
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
 int  ctx_f06_ativo(void);
