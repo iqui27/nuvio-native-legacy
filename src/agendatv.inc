@@ -1364,7 +1364,10 @@ static void tvContexto(float a) {
     if (mudou && !anim_politica_reduzida && anim_dt_quadro > 0.0f) { sai = era; tvFolhaDe = tvFolhaR; tvFolhaT = 0.0f; }
     if (a <= 0.5f && !ctxAberto) tvFolhaT = 1.0f;
     era = qual;
-    tvFolhaA = a;
+    // A folha cobre a pagina antes de o texto dela entrar e so descobre depois
+    // de ele sair: os dois textos nao se leem um sobre o outro.
+    tvFolhaA = tvLim(a * 1.6f);
+    a = tvLim((a - 0.45f) / 0.55f);
     if (tvFolhaT >= 1.0f) { tvModal(it, qual, a); return; }
     { float ms = tvFolhaT * 260.0f;
       tvModal(it, qual, a * tvLim((ms - 60.0f) / 180.0f));

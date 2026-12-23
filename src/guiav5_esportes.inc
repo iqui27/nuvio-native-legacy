@@ -2774,9 +2774,10 @@ static void gv_sports_screen_base(void) {
 
 static void gv_sports_screen(void) {
   int regSaved = gv_reg;
-  if (gs_picker_open && !gv_overlay()) gv_reg = 0;
+  int sf = sem_foco;
+  if (gs_picker_open && !gv_overlay()) { gv_reg = 0; sem_foco = 1; }   /* focus aponta para dentro da folha */
   gv_sports_screen_base();
-  gv_reg = regSaved;
+  gv_reg = regSaved; sem_foco = sf;
   if ((gs_picker_open || gs_picker_ilha.ativa) && !gv_overlay()) gs_picker_draw();
 }
 
