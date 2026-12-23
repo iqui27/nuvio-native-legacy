@@ -760,8 +760,16 @@ int ilha_rect(float *x, float *y, float *w, float *h) {
 
 // Geometria da mini capa do F11-29, a mesma que desenharModal usa.
 static GfxRect vivoCapa(GfxRect m) { return (GfxRect){ m.x + 28.0f, m.y + 88.0f, 168.0f, 96.0f }; }
+// A capa no instante do Retomar: o modal ja recolhe quando o app consome o
+// pedido, e e dali que o player cresce. Vale ate o fechar seco do app.
+static GfxRect capaPedida;
+static int capaPedidaOk;
 int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) {
   GfxRect c;
+  if (!modalAberto && capaPedidaOk) {
+    *x = capaPedida.x; *y = capaPedida.y; *w = capaPedida.w; *h = capaPedida.h;
+    return 1;
+  }
   if (!modalAberto || modalAviso || modalAtividade || modalQual != ILHA_VIVO || !ultRectOk ||
       !layout_tv_ativo() || telefoneui_ativo()) return 0;
   c = vivoCapa(ultRect);
@@ -992,6 +1000,7 @@ void ilha_modal_fechar(int seco) {
   if (seco) {
     modalT = 0.0f; modalV = 0.0f; fadeModal = (IlhaFade){0};
     modalAviso = 0; modalChave[0] = 0;
+    capaPedidaOk = 0;
   }
 }
 
@@ -1010,6 +1019,9 @@ const char *ilha_shot_modal_texto(void) {
 
 static void pedir(int o) {
   pedido = o; pedidoC = modalC; pedidoQual = modalQual;
+  capaPedidaOk = 0;
+  if (o == ILHA_PEDIU_TOCAR)
+    capaPedidaOk = ilha_vivo_capa_rect(&capaPedida.x, &capaPedida.y, &capaPedida.w, &capaPedida.h);
 }
 
 int ilha_pediu(IlhaCartao *c, int *qual) {
