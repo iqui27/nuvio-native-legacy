@@ -551,6 +551,15 @@ static void testPointerAndMaterialContracts(void) {
   assert(aba == SP_ABA_SENSE);
   assert(abaNaFaixa(SP_ABA_SENSE) == 1);
 
+  // Pedido falado no campo de Saude da TV: a Dock sai do filtro e mostra a resposta
+  senseSelecionarChip(SPSENSE_CH_SAUDE);
+  assert(senseacao_pedir("Algo curto") > 0);
+  assert(spainel_sense_assumir("Algo curto") == 1 && senseChip == SPSENSE_CH_AGORA);
+  assert(respEst != RESP_NADA && !strcmp(respFrase, "Algo curto"));
+  for (int i = 0; i < 700 && respEst == RESP_PENSANDO; i++) { SDL_Delay(10); stepMs(10u, 10u); }
+  assert(respEst != RESP_PENSANDO);
+  senseRespLimpar(0);
+
   spainel_fechar();
   stepMs(250u, 10u);
   assert(!spainel_visivel());

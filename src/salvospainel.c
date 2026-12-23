@@ -1500,6 +1500,9 @@ static void senseRespPedir(const char *txt, const char *ped) {
 int spainel_sense_assumir(const char *frase) {
   SenseEstado e = senseacao_overlay_estado(&respR);
   if (e == SENSE_EST_LIVRE) return 0;
+  // Falado em Saude da TV: sai do filtro, como a frase digitada. Nele a Dock
+  // so acompanha a saude, e a resposta nao teria onde aparecer.
+  if (senseChip == SPSENSE_CH_SAUDE) senseSelecionarChip(SPSENSE_CH_AGORA);
   snprintf(respFrase, sizeof respFrase, "%s", frase ? frase : "");
   snprintf(respPedido, sizeof respPedido, "%s", respFrase);
   senseFrase[0] = 0;
