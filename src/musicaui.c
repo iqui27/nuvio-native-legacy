@@ -283,6 +283,9 @@ static void eventoCb(const SDL_Event *e) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (e->key.repeat) return;
     if (f == 3) { ui.qrMostra = !ui.qrMostra; return; }
+    // A previa veio pausada da secao Musica (CB-12): OK nela continua de onde
+    // parou, em vez de encerrar.
+    if (ui.p.ativa && ui.pausado && (f == 1 || f - 5 == ui.p.faixa)) { musicaui_previa_pausar(0); return; }
     if (f == 1 || f == 2) { if (ui.p.ativa) parar(); else tocar(-1, f == 2); ui.foco = f; return; }
     if (f >= 5) { if (ui.p.ativa && ui.p.faixa == f - 5) parar(); else tocarDesde(f - 5); ui.foco = f; }
     return;
