@@ -484,7 +484,7 @@ static void testQuarentenaBoundaryERetomar(void) {
 
 static void testSensePaginacaoParidadeESessao(void) {
   limparTudo();
-  // 10 add-ons + 1 debrid em uso = 11 linhas -> 2 paginas (6 + 5). Os debrids sem
+  // 10 add-ons + 1 debrid em uso = 11 linhas -> 2 paginas (8 + 3). Os debrids sem
   // conta ficam de fora do painel (D8-09), embora sigam no snapshot.
   for (int i = 0; i < 10; i++) {
     char nm[32], ch[32];
@@ -510,9 +510,9 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(r.usouServidor == 0 && strcmp(r.intencao, "saude") == 0);
   assert(senseacao_pagina_total() == 2 && senseacao_pagina_atual() == 0);
   assert(r.nBlocos >= 2);
-  assert(r.blocos[0].tipo == SENSE_B_FICHA && r.blocos[0].nFatos == 6);
+  assert(r.blocos[0].tipo == SENSE_B_FICHA && r.blocos[0].nFatos == 8);
   // Nomes e ordem coincidem exatamente com o snapshot
-  for (int i = 0; i < 6; i++)
+  for (int i = 0; i < 8; i++)
     assert(strcmp(r.blocos[0].fatos[i][0], snap[i].nome) == 0);
   // Quarentena NAO e executada automaticamente (exige OK explicito)
   assert(r.blocos[1].tipo == SENSE_B_ACAO);
@@ -520,13 +520,13 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(r.blocos[1].acaoExecutada == 0);
   assert(farolacao_addon_isolado("ch_p_00", NULL) == 1);
 
-  // Navega pelas paginas (6 + 5)
+  // Navega pelas paginas (8 + 3)
   assert(senseacao_pagina_mover(-1) == 0);
   assert(senseacao_pagina_mover(1) == 1);
   assert(senseacao_pagina_atual() == 1);
   assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
-  assert(r.blocos[0].nFatos == 5 && strcmp(r.blocos[0].fatos[0][0], snap[6].nome) == 0);
-  assert(strcmp(r.blocos[0].fatos[4][0], "TorBox") == 0);
+  assert(r.blocos[0].nFatos == 3 && strcmp(r.blocos[0].fatos[0][0], snap[8].nome) == 0);
+  assert(strcmp(r.blocos[0].fatos[2][0], "TorBox") == 0);
   assert(senseacao_pagina_mover(1) == 0);
 
   // Volta para pagina 0 e retoma addon manualmente

@@ -263,7 +263,7 @@ extern __attribute__((weak)) void stream_farol_fatos(int *fonteDv, int *fonteHdr
 #define SENSE_HTTP_MAX 32768u
 #define SENSE_UNDO_ITEMS 8
 #define SENSE_SAUDE_CACHE_MAX 132
-#define SENSE_SAUDE_POR_PAGINA 6
+#define SENSE_SAUDE_POR_PAGINA 8   /* D8-09: ate oito sem paginar (SAU_POR_PAG) */
 
 typedef struct {
   int         ativa;
@@ -1805,8 +1805,9 @@ static const char *estadoSaudeKey(SenseSaudeEstado e) {
 static void adicionarFato(SenseBloco *b, const char *k, const char *v);
 
 static int saudeGravidade(const SenseSaudeLinha *l) {
-  /* yBL1F: lento e fora sobem juntos, na ordem dos add-ons */
-  if (sensesaude_linha_fora(l) || l->estado == SENSE_SAUDE_LENTO) return 0;
+  /* yBL1F: fora, depois lento, em dia e o resto */
+  if (sensesaude_linha_fora(l)) return 0;
+  if (l->estado == SENSE_SAUDE_LENTO) return 1;
   if (l->estado == SENSE_SAUDE_OK) return 2;
   return 3;
 }
@@ -3284,7 +3285,7 @@ static void construirDiagReproducao(SenseResposta *out) {
     }
     graf[u] = 0;
     if (nPausa == 0) copiarTxt(out->fala, sizeof out->fala, txtLoc("Nenhuma pausa em 30 segundos"));
-    else snprintf(out->fala, sizeof out->fala, txtLoc(nPausa == 1 ? "%d pausa em 30 segundos" : "%d pausas em 30 segundos"), nPausa);
+    else snprintf(out->fala, sizeof out->fala, txtLoc(nPausa == 1 ? "O vídeo parou %d vez em 30 segundos" : "O vídeo parou %d vezes em 30 segundos"), nPausa);
     if (!eF) { copiarTxt(fonte, sizeof fonte, txtLoc(temNivel ? "A fonte respondeu. A TV informa apenas o nível do buffer." : "A fonte respondeu.")); eF = 1; }
     if (dgn.falhou) { copiarTxt(repro, sizeof repro, txtLoc("A reprodução parou. Tente outra fonte.")); eP = 2; }
     else if (temNivel && nivel < 50 && nPausa) { copiarTxt(repro, sizeof repro, txtLoc("Buffer baixo. Tente outra fonte para evitar pausas.")); eP = 2; }
@@ -7031,6 +7032,18 @@ int senseacao_overlay_lista(uint64_t geracao, int criar) {
   }
   pthread_mutex_unlock(&trava);
   return ok;
+}
+
+// O8-04: a gravacao falhou e a pessoa pediu de novo. Volta a mesma resposta, com
+// os mesmos titulos, para senseacao_overlay_lista tentar outra vez.
+void senseacao_overlay_refazer(const SenseResposta *r) {
+  int perfil = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  if (!r) return;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(perfil, sessao);
+  if (respAtual.geracao == r->geracao) { respAtual = *r; estadoAtual = SENSE_EST_PRONTO; }
+  pthread_mutex_unlock(&trava);
 }
 
 int senseacao_overlay_resultados(uint64_t geracao) {

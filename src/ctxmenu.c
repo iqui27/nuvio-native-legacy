@@ -1714,6 +1714,7 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
 }
 
 // Desfazer do mix: a ordem de antes volta com o mesmo embaralhar.
+extern __attribute__((weak)) void senseui_ilha_feito(const char *txt);
 static void desfazerEmbaralhar(const void *ctx) {
   const char *chave = ctx;
   if (sensefileira_desfazer(chave)) home_fm1_iniciar(chave);
@@ -1762,6 +1763,11 @@ static void aplicar(void) {
           a.ctxN = strlen(filChave) + 1;
           ilha_acao_prazo(10000u);   // F-02: a volta fica 10 s a mao
           ilhaacao_feita(&a);
+          // F-46/F-02: na TV o Feito mora na pilula do relogio, e Cima + OK desfaz direto.
+          if (layout_tv_ativo() && senseui_ilha_feito && ilhaacao_tem_desfazer()) {
+            ilha_retirar(ILHA_ACAO_CHAVE);
+            senseui_ilha_feito(i18n("Fileira renovada"));
+          }
         }
       } else senseAviso = "Não foi possível atualizar";
     }
