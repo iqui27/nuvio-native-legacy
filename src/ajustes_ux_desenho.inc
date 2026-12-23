@@ -648,7 +648,7 @@ static int ajTemaNovo(int v) { return v >= 16 && v <= 21; }
 // Bolinha de um acento fixo: 56 (o mockup a 1,15x); a em foco 1,18x com o
 // anel escuro de 3 e o claro de 2 por fora; a gravada leva o visto na tinta.
 static float aj2BolinhaK = 1.0f;   // escala (o blade da paleta do Palco: 9 por fileira em 500)
-static void aj2Bolinha(int v, float cx, float cy, float f, int gravada, int eAcento, float a) {
+static void aj2Bolinha(int v, float cx, float cy, float f, float gravada, int eAcento, float a) {
   float r, g, b, d = (56.0f + 10.0f * f) * aj2BolinhaK;
   corDeHex(TEMA_ACENTO[v].fill, &r, &g, &b);
   if (f > 0.004f) {
@@ -657,9 +657,9 @@ static void aj2Bolinha(int v, float cx, float cy, float f, int gravada, int eAce
     gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, 0.055f, 0.059f, 0.071f, f * a);
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, r, g, b, a);
-  if (gravada) {
+  if (gravada > 0.004f) {
     unsigned tinta = eAcento ? tintaAcentoFixo(v) : GFX_CINZA_RGB(TEMA_ACENTO[v].fam == 'c' ? 18 : 255);
-    gfx_icone((GfxRect){ cx - 12, cy - 12, 24, 24 }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
+    gfx_icone((GfxRect){ cx - 12, cy - 12, 24, 24 }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a * gravada);
   }
   if (ajTemaNovo(v)) {   // as seis novas: o ponto claro no canto
     float px = cx + d * 0.5f * 0.707f, py = cy - d * 0.5f * 0.707f;
