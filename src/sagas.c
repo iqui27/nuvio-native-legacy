@@ -177,8 +177,12 @@ static int fio(void *arg) {
 
 int sagas_de(const CatItem *ci, long *id, char *nome, size_t n) {
   char chave[20];
+  const char *api = desc_chave_tmdb();
   int r = -1;
   if (!montarChave(ci, chave)) return 0;
+  // Sem o TMDB a saga guardada nao abre (a lista dela vem de la): cada filme
+  // fica no proprio mosaico, senao os da saga somem atras de uma porta fechada.
+  if (!api || !api[0]) return -1;
   if (!pronto()) return -1;
   Saga *s = achar(chave, 0);
   if (s && s->estado == SG_SEM) r = 0;

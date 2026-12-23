@@ -164,8 +164,10 @@ void diariofontes_player_saiu(double pos, double dur, int concluiu) {
 
 // ------------------------------------------------------------------- conta
 
+#define DIARIOFONTES_NOMES_QUADRO 48
 void diariofontes_passo(void) {
   static unsigned revCat, revCatCont, revVista;
+  static int nomeCursor, nomesFaltam;
   static int nLibUlt = -1, perfilVisto = -1, perfilImportado = -1, perfilBloqueado = -1;
   static long long importacaoBloqueadaAte;
   unsigned rCat = cat_revisao_itens(), rCont = cat_revisao_conteudo();
@@ -174,10 +176,20 @@ void diariofontes_passo(void) {
   int perfil = perfis_ativo(), n, i, k = 0;
   static DiarioEntrada lote[512];
   // Nomes do catalogo ja carregado (Continue Watching, fileiras da Home, busca).
+  // Em fatias: o catalogo muda varias vezes por segundo na entrada da Home, e
+  // reler centenas de titulos no mesmo quadro segurava o desenho. A volta e
+  // circular: mudanca nova pede outra volta inteira sem recomecar do primeiro.
   if (rCat != revCat || rCont != revCatCont) {
-    int nc = cat_n();
     revCat = rCat; revCatCont = rCont;
-    for (i = 0; i < nc; i++) diariofontes_nome(cat_item(i));
+    nomesFaltam = cat_n();
+  }
+  if (nomesFaltam > 0) {
+    int nc = cat_n();
+    if (nomesFaltam > nc) nomesFaltam = nc;
+    for (i = 0; i < DIARIOFONTES_NOMES_QUADRO && nomesFaltam > 0; i++, nomesFaltam--) {
+      if (nomeCursor >= nc) nomeCursor = 0;
+      diariofontes_nome(cat_item(nomeCursor++));
+    }
   }
   // Nomes da biblioteca da conta: de graca, ja estao na memoria.
   if (nLib != nLibUlt || perfil != perfilVisto) {

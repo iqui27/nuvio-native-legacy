@@ -6,7 +6,8 @@ void biblioteca_sagas(const BibSagas *s) { (void)s; }
 char *dados_ler(const char *n) { (void)n; return strdup("pt-BR\ntt1\t10\tDuna\ntt2\t0\t\nquebrada\n"); }
 static char gravado[256];
 int dados_gravar_leve(const char *n, const char *t) { (void)n; snprintf(gravado, sizeof gravado, "%s", t); return 1; }
-const char *desc_chave_tmdb(void) { return "x"; }
+static const char *chaveTmdb = "x";
+const char *desc_chave_tmdb(void) { return chaveTmdb; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 static SDL_atomic_t pedidos;
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
@@ -28,6 +29,11 @@ int main(void) {
   assert(sagas_ler("{}", &id, n, sizeof n) == -1 && sagas_ler(NULL, &id, n, sizeof n) == -1);
   CatItem a = item("tt1", "movie"), b = item("tt2", "movie"), c = item("tt3", "movie"), d = item("tt4", "movie"), s = item("tt5", "series");
   assert(sagas_de(&a, &id, n, sizeof n) == 1 && id == 10 && !strcmp(n, "Duna"));
+  // TMDB desligado: a saga em cache nao junta os filmes; religou, junta de novo.
+  chaveTmdb = "";
+  assert(sagas_de(&a, &id, n, sizeof n) == -1);
+  chaveTmdb = "x";
+  assert(sagas_de(&a, &id, n, sizeof n) == 1 && id == 10);
   assert(sagas_de(&b, &id, n, sizeof n) == 0);
   assert(sagas_de(&c, &id, n, sizeof n) == -1 && sagas_de(&s, &id, n, sizeof n) == 0);
   unsigned rev = sagas_revisao();
