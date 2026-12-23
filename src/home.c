@@ -5596,7 +5596,7 @@ static const char *dinArteDaCor(void) {
             f->tipo == FILEIRA_HEROI ||
             f->tipo == FILEIRA_CONTINUE || f->tipo == FILEIRA_RETORNO ||
             (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_TOP10_NUM &&
-             f->tipo != FILEIRA_TOP10 && ajustes_posteres_deitados());
+             f->tipo != FILEIRA_TOP10 && f->tipo != FILEIRA_LINHA_TEMPO && ajustes_posteres_deitados());
   return arte_por_identidade(idx, deitado);
 }
 // O BANNER DA COLECAO NA DINAMICA. Com o foco num grupo de colecao o destaque
@@ -10099,7 +10099,7 @@ static void homeResidencia(void) {
     float lw = larguraFil(r);
     int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
       (tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE &&
-       tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && ajustes_posteres_deitados());
+       tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_LINHA_TEMPO && ajustes_posteres_deitados());
     for (int c = 0; c < fileiras[r].n; c++) {
       float x = homeFileiraX(r, c);
       if (x < -lw * 1.5f || x > NV_TELA_W + lw) continue;
@@ -10716,7 +10716,8 @@ static void home_desenhar_(Uint32 agora) {
                        tipo == FILEIRA_HEROI_DIVIDIDO ? 59.0f : HOME_CAB_H);
 
     int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
-                  ((tipo != FILEIRA_POSTER && tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_PALCO) &&
+                  ((tipo != FILEIRA_POSTER && tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_PALCO &&
+                    tipo != FILEIRA_LINHA_TEMPO) &&   // o cartao dela e sempre em pe (ufo31)
                    ajustes_posteres_deitados());
     int rotuloFora = temRotulo(tipo);
     if (m6FileiraAtiva(r)) {
@@ -11564,7 +11565,7 @@ static void home_desenhar_(Uint32 agora) {
       float lw = larguraFil(r);
       int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
                     (tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 &&
-                     tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO &&
+                     tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_LINHA_TEMPO &&
                      ajustes_posteres_deitados());
       for (int c = 0; c < fileiras[r].n && !pediu; c++) {
         float x = homeFileiraX(r, c);
