@@ -1071,16 +1071,16 @@ static void ilhaNotaDesenhar(float baseY, float a) {
     float bx = tx, by = ty + 62;
     for (int i = first; i < TAG_N && i < first + TAG_PAGINA; i++) {
       int bit = TAG_ORDEM[i], selected = (c.tags & (1u << bit)) != 0;
-      float f = salvo && c.tagFoco == i ? 1 : 0;
-      int ink = f ? 33 : selected ? 230 : 207;
-      TxtLinha l = txt_linha(TXT_G18R, TAGS[bit], ink, ink, ink, 255);
+      float f = modal21_foco(&c.tagFoco, i, salvo && c.tagFoco == i);
+      float ink = anim_mistura(selected ? 230 : 207, 33, modal21_tinta(f)) / 255.0f;
+      TxtLinha l = txt_linha(TXT_G18R, TAGS[bit], 255, 255, 255, 255);
       float cw = l.w + 34 + (selected ? 23 : 0);
       if (i > first && ((i - first) % TAG_COLS == 0 || bx + cw > tx + 642)) { bx = tx; by += 54; }
-      gfx_cor((GfxRect){bx, by, cw, 44}, .5f, selected || f ? ar : .953f,
-              selected || f ? ag : .949f, selected || f ? ab : .937f,
-              (f ? 1 : selected ? .16f : .08f) * a);
+      if (f < 0.998f) gfx_cor((GfxRect){bx, by, cw, 44}, .5f, selected ? ar : .953f, selected ? ag : .949f,
+                              selected ? ab : .937f, (selected ? .16f : .08f) * (1.0f - f) * a);
+      if (f > 0.002f) gfx_cor((GfxRect){bx, by, cw, 44}, .5f, ar, ag, ab, f * a);
       if (selected) gfx_icone((GfxRect){bx + 17, by + 13, 17, 17}, "aj_check", ar, ag, ab, a);
-      txt_desenhar_alpha(l, bx + 17 + (selected ? 23 : 0), by + (44 - l.h) * .5f, a);
+      txt_desenhar_tom(l, bx + 17 + (selected ? 23 : 0), by + (44 - l.h) * .5f, ink, ink, ink, a);
       if (c.aberto && a > .99f && a < 1.01f) ponteiro_alvo(bx, by, cw, 44, ponteiroTag, NULL, i, 0);
       bx += cw + 10;
     }
@@ -1223,17 +1223,17 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
   float passo = (p5cAlturaCorpo() - 167.0f) * 0.25f;
   for (int i = 0; i < 4; i++) {
     GfxRect row = { x, y, w, passo - 4.0f };
-    int focado = c.foco == i;
+    float f = modal21_foco(&c.foco, i, c.foco == i);
     int ativo = (i < 3 && estAtual == VALOR[i]);
     float cy = row.y + row.h * 0.5f;
     float textoW = w - 56.0f - 16.0f;
-    if (focado) {
-      gfx_cor(row, (float)NV_R_CARD / row.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a);
+    if (f > 0.002f) {
+      gfx_cor(row, (float)NV_R_CARD / row.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a * f);
       gfx_anel(row, (float)NV_R_CARD / row.h, (float)NV_BORDER_FLOW00_FIELD,
-               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
     }
     gfx_icone((GfxRect){ row.x + 16.0f, cy - 12.0f, 24.0f, 24.0f },
-              P5C_ICO[i], GFX_TOK_RGB(NV_C_GLASS_FG), (focado ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
+              P5C_ICO[i], GFX_TOK_RGB(NV_C_GLASS_FG), anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f) * a);
     if (i == 3) {
       char valTxt[48];
       if (notaAtual > 0) {
@@ -1248,13 +1248,13 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
       txt_desenhar_alpha(lv, row.x + row.w - 54.0f - (float)lv.w, cy - (float)lv.h * 0.5f,
                          a * GFX_TOK_A(NV_C_GLASS_FG_66));
       textoW -= 54.0f + (float)lv.w;
-    } else if (ativo && !focado) {
+    } else if (ativo && f < 0.998f) {
       float ar, ag, ab;
       ajustes_acento(&ar, &ag, &ab);
-      gfx_icone((GfxRect){ row.x + row.w - 36.0f, cy - 10.0f, 20.0f, 20.0f }, "aj_check", ar, ag, ab, a);
-      textoW -= 36.0f;
+      gfx_icone((GfxRect){ row.x + row.w - 36.0f, cy - 10.0f, 20.0f, 20.0f }, "aj_check", ar, ag, ab, a * (1.0f - f));
+      if (f <= 0.5f) textoW -= 36.0f;
     }
-    { TxtEstilo est = focado ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L;
+    { TxtEstilo est = f > 0.5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L;
       TxtLinha l = txt_linha_corta(est, P5C_ROT[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, textoW);
       txt_desenhar_alpha(l, row.x + 56.0f, cy - (float)l.h * 0.5f, a); }
     if (c.aberto && a > 0.9f)
@@ -1263,17 +1263,17 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
   }
   y += 28.0f;
   // TpX3G: 32 px de cada lado e 60 px de altura, com a mesma area de toque.
-  { int focado = c.modoP5c && c.foco == 4;
-    unsigned cor = focado ? NV_C_GLASS_BG : NV_C_GLASS_FG;
-    TxtLinha ln = txt_linha_corta(focado ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L,
-                                  "Agora não", GFX_TOK_BYTES(cor), 255, w - 88.0f);
-    GfxRect btn = { x + 24.0f, y, (float)ln.w + 64.0f, 60.0f };
-    if (focado) {
-      gfx_cor(btn, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
-    } else {
-      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
-    }
-    txt_desenhar_alpha(ln, btn.x + 32.0f, btn.y + (btn.h - (float)ln.h) * 0.5f, a);
+  { float f = modal21_foco(&c.foco, 4, c.modoP5c && c.foco == 4), t = modal21_tinta(f);
+    const float c0[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, c1[3] = { GFX_TOK_RGB(NV_C_GLASS_BG) };
+    TxtLinha lr = txt_linha_corta(TXT_PAPEL_BODY_L, "Agora não", 255, 255, 255, 255, w - 88.0f);
+    TxtLinha lf = txt_linha_corta(TXT_PAPEL_T22B, "Agora não", 255, 255, 255, 255, w - 88.0f);
+    TxtLinha ln = f > 0.5f ? lf : lr;
+    GfxRect btn = { x + 24.0f, y, anim_mistura((float)lr.w, (float)lf.w, f) + 64.0f, 60.0f };
+    if (f > 0.002f) gfx_cor(btn, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a * f);
+    if (f < 0.998f)
+      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - f));
+    txt_desenhar_tom(ln, btn.x + (btn.w - (float)ln.w) * 0.5f, btn.y + (btn.h - (float)ln.h) * 0.5f,
+                     anim_mistura(c0[0], c1[0], t), anim_mistura(c0[1], c1[1], t), anim_mistura(c0[2], c1[2], t), a);
     if (c.aberto && c.modoP5c && a > 0.9f)
       ponteiro_alvo(btn.x, btn.y, btn.w, btn.h, ponteiroP5cItem, NULL, 4, 0); }
 }

@@ -576,17 +576,17 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   for (int i = 0; i < 4; i++) {
     float cy = 544 + i * 57.3f;
     int on = i == pagina;
-    float k = on ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66);
+    float f = modal21_foco(&pagina, i, on), k = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f);
     char num[8];
     snprintf(num, sizeof num, "%02d", i + 1);
-    disco(x + 7, cy, on ? 6 : 5, NV_C_GLASS_FG, (on ? 1.0f : .2f) * a);
+    disco(x + 7, cy, 5 + f, NV_C_GLASS_FG, anim_mistura(.2f, 1.0f, f) * a);
     TxtLinha n = txt_linha_bruta(TXT_VOD_14S, num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     TxtLinha d = txt_linha_corta(TXT_PAPEL_CAPTION, DESTINO[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 200);
-    TxtLinha l = txt_linha_corta(on ? TXT_VOD_22S : TXT_VOD_22M, acaoTV(modo, i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+    TxtLinha l = txt_linha_corta(f > 0.5f ? TXT_VOD_22S : TXT_VOD_22M, acaoTV(modo, i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                  w - 80 - d.w);
-    txt_desenhar_alpha(n, x + 24, cy - n.h * .5f, (on ? 1.0f : .5f) * a);
+    txt_desenhar_alpha(n, x + 24, cy - n.h * .5f, anim_mistura(.5f, 1.0f, f) * a);
     txt_desenhar_alpha(l, x + 56, cy - l.h * .5f, k * a);
-    txt_desenhar_alpha(d, x + w - 5 - d.w, cy - d.h * .5f, (on ? GFX_TOK_A(NV_C_GLASS_FG_88) : .5f) * a);
+    txt_desenhar_alpha(d, x + w - 5 - d.w, cy - d.h * .5f, anim_mistura(.5f, GFX_TOK_A(NV_C_GLASS_FG_88), f) * a);
     if (i < 3) quad(x, cy + 28, w, 1, 0, NV_C_GLASS_DIVIDER, a);
     if (aberto) ponteiro_alvo(x, cy - 28, w, 56, NULL, ptIrTV, i, 0);
   }
@@ -626,8 +626,9 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   {
     float dx = x;
     for (int i = 0; i < 4; i++) {
-      float dw = i == pagina ? 48 : 22;
-      quad(dx, 1020, dw, 5, 2.5f, i == pagina ? NV_C_GLASS_FG : i < pagina ? NV_C_GLASS_FG_45 : NV_C_GLASS_HIGHLIGHT, a);
+      float f = modal21_foco(&pagina, i, i == pagina), dw = anim_mistura(22, 48, f);
+      if (f < 0.998f) quad(dx, 1020, dw, 5, 2.5f, i < pagina ? NV_C_GLASS_FG_45 : NV_C_GLASS_HIGHLIGHT, a * (1.0f - f));
+      if (f > 0.002f) quad(dx, 1020, dw, 5, 2.5f, NV_C_GLASS_FG, a * f);
       if (aberto) ponteiro_alvo(dx - 2, 1006, dw + 4, 32, NULL, ptIrTV, i, 0);
       dx += dw + 8;
     }

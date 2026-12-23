@@ -8,6 +8,7 @@
 #include "f07_social.h"
 #include <time.h>
 #include "ajustes.h"
+#include "modal21.h"
 #include "anim.h"
 #include "celbotao.h"
 #include "gfx.h"
@@ -1158,37 +1159,40 @@ static void cabecalho(const char *s, float dx, float a) {
  * pertence ao destino, inclusive quando o resto da página está em alfa 0. */
 typedef struct { float a, foco, dx; int ptr; } Camada;
 
-static float largura_botao(const char *rotulo, const char *ico, int foco) {
-  TxtLinha l = txt_linha_bruta(foco ? TXT_VOD_22B : TXT_VOD_22M, rotulo,
-                              GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  return l.w + 2 * NV_SP_FLOW00_ROW + (ico ? NV_TXT_BODY_L_SIZE + NV_SP_BUTTONS : 0);
+// O peso muda com o foco: a largura anda junto, sem empurrar o vizinho num salto.
+static float largura_botao(const char *rotulo, const char *ico, float foco) {
+  float w = (float)txt_linha_bruta(TXT_VOD_22M, rotulo, 255, 255, 255, 255).w;
+  if (foco > 0.0f) w = anim_mistura(w, (float)txt_linha_bruta(TXT_VOD_22B, rotulo, 255, 255, 255, 255).w, foco);
+  return w + 2 * NV_SP_FLOW00_ROW + (ico ? NV_TXT_BODY_L_SIZE + NV_SP_BUTTONS : 0);
 }
 
-static void pilula(GfxRect r, const char *texto, const char *ico, int foco, float a) {
+static void pilula(GfxRect r, const char *texto, const char *ico, float f, float a) {
   if (a <= 0) return;
-  unsigned cor = NV_C_GLASS_FG;
-  if (foco) {
-    float rr, gg, bb;
+  float rr, gg, bb, t = modal21_tinta(f), tom[3];
+  if (f < 0.998f && r.h == NV_CTRL_H)
+    tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
+  if (f > 0.002f) {
     ajustes_acento(&rr, &gg, &bb);
-    gfx_cor(r, NV_RAIO_PILL, rr, gg, bb, a);
-    cor = plrui_tinta() == 255 ? NV_C_ACCENT_INK : NV_C_GLASS_TINTA;
-  } else if (r.h == NV_CTRL_H) {
-    tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    gfx_cor(r, NV_RAIO_PILL, rr, gg, bb, a * f);
   }
+  { unsigned foc = plrui_tinta() == 255 ? NV_C_ACCENT_INK : NV_C_GLASS_TINTA;
+    const float c0[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, c1[3] = { GFX_TOK_RGB(foc) };
+    for (int i = 0; i < 3; i++) tom[i] = anim_mistura(c0[i], c1[i], t); }
   float extra = ico ? NV_TXT_BODY_L_SIZE + NV_SP_BUTTONS : 0;
-  TxtLinha l = txt_linha_corta_bruta(foco ? TXT_VOD_22B : TXT_VOD_22M,
-                                     texto, GFX_TOK_BYTES(cor), 255, r.w - extra - NV_SP_ITEMS);
+  TxtLinha l = txt_linha_corta_bruta(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M,
+                                     texto, 255, 255, 255, 255, r.w - extra - NV_SP_ITEMS);
   float x = r.x + (r.w - l.w - extra) * .5f;
-  if (ico) icone(ico, x + NV_TXT_BODY_L_SIZE * .5f, r.y + r.h * .5f,
-                 NV_TXT_BODY_L_SIZE, cor, a);
-  txt_desenhar_alpha(l, x + extra, r.y + (r.h - l.h) * .5f, a);
+  if (ico) gfx_icone((GfxRect){ x, r.y + (r.h - NV_TXT_BODY_L_SIZE) * .5f, NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_SIZE },
+                     ico, tom[0], tom[1], tom[2], a);
+  txt_desenhar_tom(l, x + extra, r.y + (r.h - l.h) * .5f, tom[0], tom[1], tom[2], a);
 }
+static float camadaFoco(Camada c, float f) { return anim_mistura(c.a, c.foco, f); }
 
 static void botao(Camada c, float x, float y, float w, const char *rotulo, const char *ico,
-                  int foco, PonteiroFn focar, PonteiroFn ativar, int p, int q) {
+                  float f, PonteiroFn focar, PonteiroFn ativar, int p, int q) {
   GfxRect r = { x + c.dx, y, w, NV_CTRL_H };
-  pilula(r, rotulo, ico, foco, foco ? c.foco : c.a);
-  if (c.ptr && (foco || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, p, q);
+  pilula(r, rotulo, ico, f, camadaFoco(c, f));
+  if (c.ptr && (f > 0.5f || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, p, q);
 }
 
 static void metadados(const CompDispositivo *d, char *dst, size_t n) {
@@ -1221,7 +1225,7 @@ static void desenhar_lista(Camada c, int comFoco) {
     if (y + NV_CP_LINHA_H <= NV_CP_LISTA_Y || y >= NV_CP_LISTA_Y + altura) continue;
     const CompDispositivo *d = &U.disps[i];
     int linhaFoco = comFoco && U.gerRow == i;
-    int f0 = linhaFoco && !U.gerCol, f1 = linhaFoco && U.gerCol;
+    float f0 = modal21_foco(&U.gerRow, 2 * i, linhaFoco && !U.gerCol), f1 = modal21_foco(&U.gerRow, 2 * i + 1, linhaFoco && U.gerCol);
     float w0 = largura_botao(chamar, "aj_bell-ring", f0), w1 = largura_botao(revogar, NULL, f1);
     float x1 = NV_CP_LISTA_X + NV_CP_LISTA_W - NV_SP_BLOCKS - w1, x0 = x1 - NV_SP_BUTTONS - w0;
     float cy = y + NV_CP_LINHA_H * .5f, tx = NV_CP_SAFE_X + c.dx;
@@ -1276,8 +1280,9 @@ static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) 
   /* Se o aparelho saiu, uma tecla anterior ao redesenho não pode
    * acionar o rodapé que ainda não foi apresentado ao usuário. */
   if (sel && c.ptr && c.foco > 0) U.gerPerdeuAlvo = 0;
-  botao(c, NV_CP_SAFE_X, yAcao, largura_botao(texto, "aj_plus", sel), texto, "aj_plus",
-        sel, ptr_ger_focar, ptr_ger_ativar, 2 * U.nDisps, versaoAlvos);
+  float fs = modal21_foco(&U.gerRow, -1, sel);
+  botao(c, NV_CP_SAFE_X, yAcao, largura_botao(texto, "aj_plus", fs), texto, "aj_plus",
+        fs, ptr_ger_focar, ptr_ger_ativar, 2 * U.nDisps, versaoAlvos);
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
     desenhar_pill_aviso(NV_TELA_W * .5f + c.dx, NV_CP_TOAST_Y, U.toast, c.a);
 }
@@ -1344,13 +1349,17 @@ static void escopo(Camada c, float y) {
   GfxRect r = { x, y, w[0] + w[1] + 3 * pad, NV_CTRL_H };
   tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, c.a);
   float pos = U.parSeg.red ? (float)U.parEscopo : U.parSeg.atual;
-  GfxRect placa = { x + pad + pos * (w[0] + pad), y + pad, w[0] + pos * (w[1] - w[0]), r.h - 2 * pad };
-  tok_cor(placa, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, c.a);
+  // A opcao marcada acende no lugar; a placa nao atravessa o controle.
   for (int i = 0; i < 2; i++) {
-    int f = focado == i;
+    float on = anim_clamp(1.0f - fabsf(pos - (float)i), 0.0f, 1.0f);
+    if (on > 0.002f) tok_cor((GfxRect){ x + pad + i * (w[0] + pad), y + pad, w[i], r.h - 2 * pad }, NV_RAIO_PILL,
+                             ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, c.a * on);
+  }
+  for (int i = 0; i < 2; i++) {
+    float f = modal21_foco(&U.parCol, i, focado == i);
     GfxRect chip = { x + pad, y + pad, w[i], r.h - 2 * pad };
-    pilula(chip, rot[i], NULL, f, f ? c.foco : c.a);
-    if (c.ptr && (f || c.a > 0))
+    pilula(chip, rot[i], NULL, f, camadaFoco(c, f));
+    if (c.ptr && (f > 0.5f || c.a > 0))
       ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
     x += w[i] + pad;
   }
@@ -1491,14 +1500,15 @@ static void desenhar_folha(Camada c, float h, float a, const char *nome, int cas
                   x, yCorpo, largura, entrelinha, c.a * GFX_TOK_A(NV_C_GLASS_FG_66), 8);
 
   int f0 = !U.folhaSaindo && !col, f1 = !U.folhaSaindo && col;
-  float w0 = largura_botao(b0, ico, !col), w1 = largura_botao(b1, NULL, col);
+  float v0 = U.folhaSaindo ? f0 : modal21_foco(&U.folha, 0, f0), v1 = U.folhaSaindo ? f1 : modal21_foco(&U.folha, 1, f1);
+  float w0 = largura_botao(b0, ico, U.folhaSaindo ? !col : v0), w1 = largura_botao(b1, NULL, U.folhaSaindo ? col : v1);
   if (w0 + w1 + NV_SP_BUTTONS > largura) {
     w1 = fminf(w1, largura * .5f);
     w0 = fminf(w0, largura - w1 - NV_SP_BUTTONS);
   }
   GfxRect r0 = {x, yBtn, w0, NV_CTRL_H}, r1 = {x + w0 + NV_SP_BUTTONS, yBtn, w1, NV_CTRL_H};
-  pilula(r0, b0, ico, f0, f0 ? c.foco : c.a);
-  pilula(r1, b1, NULL, f1, f1 ? c.foco : c.a);
+  pilula(r0, b0, ico, v0, camadaFoco(c, v0));
+  pilula(r1, b1, NULL, v1, camadaFoco(c, v1));
   if (c.ptr && (f0 || c.a > 0)) alvo_folha(r0, fr, fator, focar, ativar, 0);
   if (c.ptr && (f1 || c.a > 0)) alvo_folha(r1, fr, fator, focar, ativar, 1);
   if (escala) gfx_sem_transformar();
