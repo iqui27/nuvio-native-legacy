@@ -165,8 +165,9 @@ static float pgTxD(TxtEstilo e, const char *s, float xd, float yc, int r, int g,
   return t.w;
 }
 // A tinta sobre a placa clara ou de acento: vira enquanto a placa passa do meio,
-// para o texto nunca ficar da cor dela.
-static float pgTinta(float f) { return pgSuave((f - 0.3f) / 0.4f); }
+// para o texto nunca ficar da cor dela. A janela e curta: com a tecla segurada as linhas
+// passam quadros a meio tom, e na de 0.3 a 0.7 o texto sumia nelas.
+static float pgTinta(float f) { return pgSuave((f - 0.42f) / 0.16f); }
 typedef struct { int r, g, b; } PgCor;
 #define PG_COR(...) ((PgCor){ __VA_ARGS__ })
 #define PG_RGB(c) (c).r, (c).g, (c).b
