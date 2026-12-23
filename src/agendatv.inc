@@ -1041,6 +1041,11 @@ static void tvModalSerie(const AgItem *it, float a) {
   montaModal(it, &m);
   if (ctxFoco >= m.nAc) ctxFoco = m.nAc > 0 ? m.nAc - 1 : 0;
   tvAcaoFoco = m.nAc > 0 ? m.ac[ctxFoco] : 0;
+  { // Os episodios podem chegar com a folha ainda abrindo e por "Assistir" na
+    // frente da lista: o foco ja nasce nele, sem passar pela acao de baixo.
+    static int nAcAntes;
+    if (a < 0.99f && m.nAc != nAcAntes) tvAcaoEncaixa = 1;
+    nAcAntes = m.nAc; }
   if (tvAcaoEncaixa) { for (i = 0; i < AC_N; i++) tvAcaoF[i] = i == tvAcaoFoco; tvAcaoEncaixa = 0; }
   tvModalFundo(r, a);
 
