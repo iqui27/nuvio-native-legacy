@@ -918,12 +918,15 @@ static void fcmp_coluna(int c, GfxRect card, float a) {
     }
   }
   char abrir[192];
-  if (f) snprintf(abrir, sizeof abrir, i18n("Abrir %s"), it->titulo);
-  else snprintf(abrir, sizeof abrir, "%s", i18n("Abrir"));
-  GfxRect btn = {x, fminf(limite, y + margemBotao),
-                 fminf(w, colecao_botao_largura(abrir, "aj_play")), MODAL21_BOTAO_H};
+  snprintf(abrir, sizeof abrir, i18n("Abrir %s"), it->titulo);
   unsigned repouso = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-  colecao_botao_material(btn, abrir, "aj_play", f, repouso, 0, a);
+  float fb = foco_vivo(&S.focoBotao, c, f);
+  for (int p = fb >= 1.0f; p <= (fb > 0.0f); p++) {
+    const char *rot = p ? abrir : i18n("Abrir");
+    GfxRect btn = {x, fminf(limite, y + margemBotao),
+                   fminf(w, colecao_botao_largura(rot, "aj_play")), MODAL21_BOTAO_H};
+    colecao_botao_pintar(btn, rot, "aj_play", p, repouso, 0, a * (p ? fb : farol_repouso(fb)));
+  }
   if (S.aberto && a > .5f)
     ponteiro_alvo(card.x, card.y, card.w, card.h, fcmp_focar_col, fcmp_ativar_col, c, 0);
 }

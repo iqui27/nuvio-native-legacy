@@ -2081,7 +2081,8 @@ static void desenharSobreDireita(float a) {
         char titEp[192], sub[160], rot[24] = "", dat[40] = "";
         time_t tx = (time_t)sn->quando;
         struct tm tmS;
-        if (em) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, 1.0f, a);
+        float fs = foco_vivo(&sonoIdx, i, em);
+        if (fs > 0.0f) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, fs, a);
         {
           CatItem ci;
           const char *art = "";
@@ -2109,8 +2110,8 @@ static void desenharSobreDireita(float a) {
         plrui_limpar_sep(sub);
         escreverTokBruta(papelBodyL(), titEp, NV_C_GLASS_FG, lr.x + 140.0f, lr.y + 12.0f, 620.0f, a);
         escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_45, lr.x + 140.0f, lr.y + 44.0f, 620.0f, a);
-        escreverTok(papelCap(), i18n("Retomar"), em ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
-                    lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f, a);
+        escreverTok(papelCap(), i18n("Retomar"), NV_C_GLASS_FG, lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f,
+                    a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, fs));
       }
     }
   }
@@ -2120,7 +2121,8 @@ static void desenharSobreDireita(float a) {
     GfxRect mr = { SB_MAPA_X, SB_MAPA_Y, SB_MAPA_W, SB_MAPA_H };
     int k, maxQ = 1;
     char leg[128];
-    if (focoZ2 == Z2_MAPA) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, 1.0f, a);
+    float fm = foco_vivo(&mapaDados, 0, focoZ2 == Z2_MAPA);
+    if (fm > 0.0f) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, fm, a);
     escreverTok(papelTitle(), i18n("Mapa de Descobertas"), NV_C_GLASS_FG, mr.x, mr.y, mr.w, a);
     for (k = 0; k < CQD_DECADAS; k++) if (mapaDados.decadaQtd[k] > maxQ) maxQ = mapaDados.decadaQtd[k];
     for (k = 0; k < CQD_DECADAS; k++) {
@@ -2170,8 +2172,8 @@ static void desenharMapaTelaCheia(float a) {
     snprintf(anoS, sizeof anoS, "%d", CQD_DECADA_INI + k * 10);
     if (q == 1) snprintf(qtdS, sizeof qtdS, "%s", i18n("1 título"));
     else snprintf(qtdS, sizeof qtdS, i18n("%d títulos"), q);
-    escreverTokBruta(papelBodyL(), anoS, q > 0 || f > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_45,
-                     cr.x + 18.0f, cr.y + 20.0f, 100.0f, a);
+    escreverTokBruta(papelBodyL(), anoS, NV_C_GLASS_FG, cr.x + 18.0f, cr.y + 20.0f, 100.0f,
+                     a * (q > 0 ? 1.0f : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_45), 1.0f, f)));
     escreverTokBruta(papelCap(), qtdS, NV_C_GLASS_FG_66, cr.x + 18.0f, cr.y + 68.0f, 110.0f, a);
 
     // Barra na base do card

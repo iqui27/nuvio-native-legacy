@@ -4,6 +4,8 @@
 #include "ajustes.h"
 #include "gfx.h"
 #include "farolficha.h"
+#include "farolfoco.h"
+#include "artechega.h"
 #include "farolgosto.h"
 #include "layout.h"
 #include "escala.h"
@@ -76,8 +78,8 @@ static inline float colecao_botao_largura(const char *rot, const char *icone) {
   return modal21_botao_largura(rot, icone);
 }
 
-static inline void colecao_botao_material(GfxRect r, const char *rot, const char *icone,
-                                          int foco, unsigned repouso, int halo, float a) {
+static inline void colecao_botao_pintar(GfxRect r, const char *rot, const char *icone,
+                                        int foco, unsigned repouso, int halo, float a) {
   if (!foco && repouso) colecao_cor(r, 0.5f, repouso, a);
   unsigned cor = NV_C_GLASS_FG;
   if (foco) {
@@ -100,6 +102,13 @@ static inline void colecao_botao_material(GfxRect r, const char *rot, const char
   txt_desenhar_alpha(l, x, r.y + (r.h - l.h) / 2, a);
 }
 
+static inline void colecao_botao_material(GfxRect r, const char *rot, const char *icone,
+                                          int foco, unsigned repouso, int halo, float a) {
+  float f = farol_foco(rot, foco);
+  if (f < 1.0f) colecao_botao_pintar(r, rot, icone, 0, repouso, halo, a * farol_repouso(f));
+  if (f > 0.0f) colecao_botao_pintar(r, rot, icone, 1, repouso, halo, a * f);
+}
+
 static inline void colecao_botao(GfxRect r, const char *rot, const char *icone,
                                  int foco, int superficie, float a) {
   unsigned repouso = superficie ? (ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP) : 0;
@@ -114,9 +123,9 @@ static inline void colecao_titulos(float x, float y, float w, const char *titulo
 }
 
 // Linha de escolha com superfície de papel (o botão-pílula usa acento/D25).
-static inline void colecao_linha_opcao(GfxRect r, int foco, const char *icone,
-                                       const char *titulo, const char *meta,
-                                       float reservaDireita, int seta, float a) {
+static inline void colecao_linha_pintar(GfxRect r, int foco, const char *icone,
+                                        const char *titulo, const char *meta,
+                                        float reservaDireita, int seta, float a) {
   unsigned fg = foco ? NV_COLECAO_TINTA : NV_C_GLASS_FG;
   unsigned fg2 = foco ? NV_COLECAO_TINTA : NV_C_GLASS_FG_66;
   float x = r.x + NV_SP_BLOCKS;
@@ -134,6 +143,14 @@ static inline void colecao_linha_opcao(GfxRect r, int foco, const char *icone,
   if (seta)
     colecao_icone((GfxRect){r.x + r.w - NV_SP_BLOCKS - 22, r.y + (r.h - 22) / 2, 22, 22},
                    "aj_chevron-right", foco ? fg : NV_C_GLASS_FG_32, a);
+}
+
+static inline void colecao_linha_opcao(GfxRect r, int foco, const char *icone,
+                                       const char *titulo, const char *meta,
+                                       float reservaDireita, int seta, float a) {
+  float f = farol_foco(titulo, foco);
+  if (f < 1.0f) colecao_linha_pintar(r, 0, icone, titulo, meta, reservaDireita, seta, a * farol_repouso(f));
+  if (f > 0.0f) colecao_linha_pintar(r, 1, icone, titulo, meta, reservaDireita, seta, a * f);
 }
 
 // Os pesos do modelo são centrados em zero. Só publica um percentual
@@ -178,23 +195,24 @@ static inline void colecao_atmosfera(GfxRect palco, const char *url, float a) {
   gfx_recorte_voltar(recorte);
 }
 
-static inline void colecao_arte(GfxRect r, const char *url, int foco, float a) {
+static inline void colecao_arte(GfxRect r, const char *url, float foco, float a) {
   float raio = (float)NV_R_CARD / (r.w < r.h ? r.w : r.h);
   GLuint tex = url && url[0] ? tex_obter_larg(url, r.w) : 0;
-  if (tex) {
-    if (SENSE_TEM(gfx_arte_cover)) gfx_arte_cover(r, tex, tex_aspecto(url), NV_R_CARD, 0, a);
-  } else {
+  float chega = arte_chega(url, tex != 0, SDL_GetTicks());
+  if (chega < 1.0f) {
     colecao_cor(r, raio, ajustes_vidro() ? NV_C_CARD_SOFT : NV_C_SOLID_INFO, a);
     colecao_icone((GfxRect){r.x + (r.w - 32) / 2, r.y + (r.h - 32) / 2, 32, 32},
                    "aj_film", NV_C_GLASS_FG_45, a);
   }
-  if (foco) {
+  if (tex && SENSE_TEM(gfx_arte_cover))
+    gfx_arte_cover(r, tex, tex_aspecto(url), NV_R_CARD, 0, a * chega);
+  if (foco > 0.0f) {
     const float esp = NV_FOCUS_RING_W;
     GfxRect externo = {r.x - esp, r.y - esp, r.w + 2 * esp, r.h + 2 * esp};
-    gfx_anel(externo, (NV_R_CARD + esp) / externo.h, esp, GFX_TOK_RGB(NV_COLECAO_PAPEL), a);
-  } else {
-    gfx_anel(r, raio, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-             GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    gfx_anel(externo, (NV_R_CARD + esp) / externo.h, esp, GFX_TOK_RGB(NV_COLECAO_PAPEL), a * foco);
   }
+  if (foco < 1.0f)
+    gfx_anel(r, raio, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+             GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - foco));
 }
 #endif

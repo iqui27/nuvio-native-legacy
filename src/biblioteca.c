@@ -6578,6 +6578,15 @@ static void origemNomes(const CatItem *ci, char *dst, size_t n) {
   if (bits & CAT_FONTE_SIMKL) acrescentarMeta(dst, n, &k, "Simkl");
   if (bits & CAT_FONTE_NUVIO) acrescentarMeta(dst, n, &k, "Nuvio");
 }
+// O peso muda com o foco: as duas linhas prontas partem do mesmo x e se cruzam.
+static void bibPesoFoco(TxtEstilo leve, TxtEstilo forte, const char *s, float larg,
+                        float x, float y, float alto, float f, float a) {
+  f = anim_clamp(f, 0.0f, 1.0f);
+  for (int p = f >= 1.0f; p <= (f > 0.0f); p++) {
+    TxtLinha l = txt_linha_corta(p ? forte : leve, s, BIB_FG, 255, larg);
+    txt_desenhar_alpha(l, x, y + (alto - (float)l.h) * 0.5f, a * (p ? f : 1.0f - f));
+  }
+}
 // Miniatura, titulo e meta da tabela: o mesmo inicio de linha nos dois modos.
 static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, float limite) {
   GfxRect mini = { r.x + BIB_TL_PAD, r.y + (BIB_TL_H - BIB_TL_MINI_H) * 0.5f, BIB_TL_MINI_W, BIB_TL_MINI_H };
@@ -6597,12 +6606,11 @@ static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, f
   if (!ci) return tx;
   // Titulo + meta como UM bloco centrado na linha pela altura real do texto:
   // com a escala de texto em 100-130% a linha fixa (104) nao sobrepoe os dois.
-  TxtLinha tt = txt_linha_corta(v > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
-                                ci->titulo, BIB_FG, 255, larg);
+  TxtLinha tt = txt_linha_corta(TXT_PAPEL_BODY_L, ci->titulo, BIB_FG, 255, larg);
   linhaMetaLista(ci, sub, sizeof sub);
   TxtLinha tm = txt_linha_corta(TXT_PAPEL_CAPTION, sub, BIB_FG, 255, larg);
   float ty = r.y + (BIB_TL_H - ((float)tt.h + BIB_TL_META_GAP + (float)tm.h)) * 0.5f;
-  txt_desenhar_alpha(tt, tx, ty, a);
+  bibPesoFoco(TXT_PAPEL_BODY_L, TXT_PAPEL_BODY_L_STRONG, ci->titulo, larg, tx, ty, (float)tt.h, v, a);
   txt_desenhar_alpha(tm, tx, ty + (float)tt.h + BIB_TL_META_GAP, a * BIB_FG66);
   return tx;
 }
@@ -7737,8 +7745,8 @@ static void desenhaOrigensPilula(Uint32 agora) {
         txt_desenhar_alpha(ct, dir, row.y + (row.h - (float)ct.h) * 0.5f, atual ? 1.0f : BIB_FG66);
         dir -= 16.0f;
       }
-      TxtLinha nm = txt_linha_corta(forte > .5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, i18n(name), BIB_FG, 255, dir - tx);
-      txt_desenhar_alpha(nm, tx, row.y + 14.0f + (27.0f - (float)nm.h) * 0.5f, anim_mistura(BIB_A(tom), 1.0f, forte));
+      bibPesoFoco(TXT_PAPEL_BODY_L, TXT_PAPEL_T22B, i18n(name), dir - tx, tx, row.y + 14.0f, 27.0f,
+                  forte, anim_mistura(BIB_A(tom), 1.0f, forte));
       TxtLinha ds = txt_linha_corta(TXT_PAPEL_CAPTION, i18n(description), BIB_FG, 255, dir - tx);
       txt_desenhar_alpha(ds, tx, row.y + 43.0f + (19.0f - (float)ds.h) * 0.5f, BIB_FG66);
       continue;
