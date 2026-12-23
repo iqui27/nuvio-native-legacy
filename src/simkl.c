@@ -2460,9 +2460,8 @@ int simkl_eps_vistos(const char *titulo, SimklepsEp **eps, long long **ms, uint6
   if (!corpo) return -1;
   for (int k = 0; k < 2; k++)
     for (const char *p = js_array(corpo, NULL, tipos[k]); ok && p && *p == '{'; p = js_prox(js_fim(p))) {
-      const char *f = js_fim(p), *o, *of, *i, *ifim;
-      if ((!objetoRaiz(p, f, "show", &o, &of) && !objetoRaiz(p, f, "anime", &o, &of)) ||
-          !objetoRaiz(o, of, "ids", &i, &ifim) || !entradaE(p, f, k, i, ifim, titulo)) continue;
+      const char *f = js_fim(p), *i, *ifim;
+      if (!itemIds(p, f, &i, &ifim) || !entradaE(p, f, k, i, ifim, titulo)) continue;
       int entrada = (int)js_num(i, ifim, "simkl", 0);
       for (const char *t = arrayRaiz(p, f, "seasons"); ok && t; t = js_prox(js_fim(t))) {
         const char *tf = js_fim(t);

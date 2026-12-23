@@ -181,7 +181,9 @@ static void refazer(Vaga *v) {
     for (int i = 0; i < n; i++) {
       if (linha[i] < 0) continue;
       pares[k] = (VistoPar){ (short)l.l[linha[i]].t, (short)l.l[linha[i]].e };
-      origens[k] = (VistoOrigem){ eps[i].entrada, (short)eps[i].simkl.t, (short)eps[i].simkl.e };
+      // Without it, "not watched" on this row takes nothing back from Simkl.
+      origens[k] = r.incerto ? (VistoOrigem){0}
+                 : (VistoOrigem){ eps[i].entrada, (short)eps[i].simkl.t, (short)eps[i].simkl.e };
       ms[k++] = ms[i];
     }
     v->falta = r.falta;
@@ -265,7 +267,9 @@ void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, 
   Lista nova;
   Vaga *v;
   char id[24];
-  if (!tituloDe(imdb, id, sizeof id) || !simkl_ativo() || !listaLer(corpo, &nova)) return;
+  // Kept with Simkl not linked too: once it is, a page opened before does not
+  // load its list again, so nothing else would bring it here.
+  if (!tituloDe(imdb, id, sizeof id) || !listaLer(corpo, &nova)) return;
   pthread_mutex_lock(&trava);
   v = vagaPara(id, sessao);
   // The same show again keeps what it was compared with, so its marks do not
@@ -276,7 +280,7 @@ void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, 
   if (!v->buscando) v->pedidas = 0;
   refazer(v);
   pthread_mutex_unlock(&trava);
-  simkl_biblioteca_conferir();
+  if (simkl_ativo()) simkl_biblioteca_conferir();
 }
 
 static void *reabertaFio(void *arg) {

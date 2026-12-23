@@ -130,6 +130,27 @@ int main(void) {
   assert(nPost == 1 && saiu(0, 1, CORPO(DE200("{\"number\":1}"))) && !contapend_pendentes());
   OK("a TMDB page takes it back too");
 
+  // The Office: TMDB joins "Fun Run (2)", TVDB's S4E2, to the first half, and
+  // its own S4E2 is the next episode. Seen alone, that one gets the mark;
+  // clearing it must not delete the episode that was seen.
+#define SO(n) "{\"number\":" #n ",\"watched_at\":\"2020-01-01T00:00:00Z\"}"
+#define SHOW(eps) "{\"shows\":[{\"show\":{\"ids\":{\"simkl\":300,\"imdb\":\"tt0000001\",\"tmdb\":\"77\"}},\"seasons\":[{\"number\":1,\"episodes\":[" eps "]}]}],\"anime\":[]}"
+  for (int tm = 0; tm < 2; tm++) {
+    const char *id = tm ? TM : ID;
+    VistoPar e2 = {1,2};
+    comecar(id); biblioteca(SHOW(SO(2))); pagina(id);
+    assert(vistoep_estado(id, 1, 2) == 1);
+    assert(gesto(id, &e2, 1, 0));
+    assert(nPost == 0 && !contapend_pendentes() && vistoep_estado(id, 1, 2) == 0);
+    simklvisto_refazer();
+    assert(vistoep_estado(id, 1, 2) == 0);   // cleared here all the same
+    // Money Heist: TMDB has a number for none of them, so TVDB's are the page's.
+    comecar(id); biblioteca(SHOW(SO(1) "," SO(2) "," SO(3))); pagina(id);
+    assert(gesto(id, &e2, 1, 0));
+    assert(nPost == 1 && saiu(0, 1, CORPO("{\"ids\":{\"simkl\":300},\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2}]}]}")));
+  }
+  OK("an uncertain mark is cleared without deleting another episode");
+
   // Another session's marks, and an unlinked account's, leave no origin behind.
   comecar(ID);
   { VistoOrigem o;

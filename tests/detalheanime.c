@@ -1497,8 +1497,8 @@ int main(void) {
     SMK_PREPARAR();
     simklLigado = 0;
     rota("catalog.nuvio.tv", NUVIO);
-    abrir();
-    assert(smkListas == 0);
+    abrir();   // not linked: the list is handed over all the same, for when it is
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO && !smkCedo);
 
     SMK_PREPARAR();
     rota("catalog.nuvio.tv", NUVIO);

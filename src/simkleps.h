@@ -57,6 +57,10 @@ typedef struct {
   // show with no TMDB numbers. Only episodes confirmed by date or title were
   // kept.
   unsigned char conferido;
+  // A few watched episodes, none with a TMDB number, on a list that may follow
+  // TMDB: the rows go by TVDB's number alone and can be another episode's (The
+  // Office S4E2). Good enough to show, not to change anything in Simkl by.
+  unsigned char incerto;
   // Reference lists that were not given and would settle more episodes; 0 =
   // nothing to gain. Fetch Nuvio's first and call again: it is enough for almost
   // every show, and Cinemeta's is then no longer asked for.

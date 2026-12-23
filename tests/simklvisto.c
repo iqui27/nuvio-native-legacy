@@ -298,16 +298,24 @@ int main(void) {
     assert(vistoep_n() == 0); }
   puts("ok  a list of an earlier session writes nothing");
 
+  // Opened with Simkl not linked: linked afterwards, its marks come with the
+  // library, though the page does not load its list again.
   zerar();
-  ativo = 0;
+  ativo = temBib = 0;
   simklvisto_lista("tt1", SIMKLEPS_NUVIO, TMDB, sessao);
-  ativo = 1;
+  assert(vistoep_n() == 0 && !conferidas);
+  ativo = temBib = 1;
+  simklvisto_refazer();
+  assert(visto(1,1) == 1 && visto(1,3) == 1);
+  puts("ok  a page opened before linking has its marks after it");
+
+  zerar();
   simklvisto_lista("kitsu:1", SIMKLEPS_ADDON, TMDB, sessao);
   simklvisto_lista(NULL, SIMKLEPS_ADDON, TMDB, sessao);
   simklvisto_lista("tt1", SIMKLEPS_ADDON, NULL, sessao);
   simklvisto_lista("tt1", SIMKLEPS_ADDON, "{\"meta\":{\"videos\":[]}}", sessao);
   assert(vistoep_n() == 0);
-  puts("ok  not linked, other IDs and empty lists do nothing");
+  puts("ok  other IDs and empty lists do nothing");
 
   // A page known only by its TMDB number, as some catalogues open them.
   zerar();

@@ -5,6 +5,9 @@
 #include <string.h>
 
 #define NOME_MAX 120
+// This many watched episodes, and TMDB has a number for none: it does not number
+// the show at all. With fewer they may be second halves it joins to the first.
+#define SEM_TMDB_MIN 3
 
 static int temPar(SimklepsPar p) { return p.t > 0 && p.e > 0; }
 static int igual(SimklepsPar a, SimklepsPar b) { return a.t == b.t && a.e == b.e; }
@@ -217,8 +220,9 @@ int simkleps_casar(const SimklepsEp *eps, int n, SimklepsFonte fonte,
   if (n < 0 || !eps || !linha) n = 0;
   for (int i = 0; i < n; i++) linha[i] = -1;
   if (n && !vazia(lista)) {
-    int temTmdb = 0, difere = 0, dica = 0, dicaN = 0, tFim = -1, fim = 0;
-    for (int i = 0; i < n; i++) temTmdb |= temPar(eps[i].tmdb);
+    int temTmdb = 0, comTvdb = 0, difere = 0, dica = 0, dicaN = 0, tFim = -1, fim = 0;
+    for (int i = 0; i < n; i++) { temTmdb |= temPar(eps[i].tmdb); comTvdb += temPar(eps[i].tvdb); }
+    s.incerto = fonte != SIMKLEPS_CINEMETA && !temTmdb && comTvdb < SEM_TMDB_MIN;
     difere = simkleps_diferem(eps, n);
     if (fonte == SIMKLEPS_NUVIO) s.numeracao = SIMKLEPS_POR_TMDB;
     else if (fonte == SIMKLEPS_ADDON && temTmdb && difere)

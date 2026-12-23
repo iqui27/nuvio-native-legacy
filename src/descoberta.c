@@ -9520,7 +9520,7 @@ typedef struct {
 // from an add-on.
 static void tempsListaDe(TempsPub *tp, const char *corpo, int geral) {
   int quem = geral ? metaprov_quem(corpo) : -1;
-  if (!simklvisto_lista || !corpo || !simkl_ativo()) return;
+  if (!simklvisto_lista || !corpo) return;
   free(tp->lista);
   tp->lista = strdup(corpo);
   tp->fonte = quem == METAPROV_NUVIO ? SIMKLEPS_NUVIO

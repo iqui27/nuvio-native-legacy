@@ -230,6 +230,26 @@ static void regras(void) {
   SimklepsEp semT[] = {{{1,1},{0,0}},{{1,2},{0,0}}};
   OK(simkleps_casar(semT, 2, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r) == 2, "no TMDB number in the show: Simkl's own");
 
+  OK(r.incerto, "two episodes without a TMDB number prove nothing about the show");
+  // The second half of a double episode, the only one seen: S1E2 is another one.
+  SimklepsEp meia[] = {{{1,2},{0,0}}};
+  SimklepsLinha tj[] = {{1,1,"2020-01-01","Run (1)"},{1,2,"2020-02-01","Bravo"},{1,3,"2020-03-01","Charlie"}};
+  SimklepsLista lj = {tj, N(tj)};
+  simkleps_casar(meia, 1, SIMKLEPS_NUVIO, &lj, NULL, NULL, o, &r);
+  OK(o[0] == 1 && r.incerto, "second half alone, Nuvio's list: uncertain");
+  simkleps_casar(meia, 1, SIMKLEPS_ADDON, &lj, &lj, NULL, o, &r);
+  OK(o[0] == 1 && r.incerto, "second half alone, an add-on in TMDB order: uncertain");
+  simkleps_casar(meia, 1, SIMKLEPS_CINEMETA, &lj, &lj, NULL, o, &r);
+  OK(o[0] == 1 && !r.incerto, "Cinemeta uses TVDB numbers: certain");
+  SimklepsEp nenhum[] = {{{1,1},{0,0}},{{0,1},{0,0}},{{1,2},{0,0}},{{1,3},{0,0}}};
+  simkleps_casar(nenhum, 3, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(r.incerto, "a special does not count");
+  simkleps_casar(nenhum, 4, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(r.marcados == 3 && !r.incerto, "three without one: TMDB does not number the show");
+  SimklepsEp um[] = {{{1,2},{0,0}},{{1,1},{1,1}}};
+  simkleps_casar(um, 2, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(o[0] < 0 && o[1] == 0 && !r.incerto, "one TMDB number: the others are left out");
+
   // Cinemeta splitting the seasons in another way than Simkl.
   SimklepsLinha cu[] = {{1,1,"2020-01-01","Alpha"},{1,2,"2020-02-01","Bravo"},{2,1,"2020-03-01","Charlie"},{2,2,"2020-04-01","Delta"}};
   SimklepsLista lc = {cu, N(cu)};

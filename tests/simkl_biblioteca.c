@@ -131,7 +131,10 @@ int main(void) {
       "{\"show\":{\"ids\":{\"simkl\":39,\"imdb\":\"tt2\"}},\"seasons\":[{\"number\":1,\"episodes\":["
       "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:06Z\",\"tvdb\":{\"season\":2,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":13}},"
       "{\"number\":2,\"watched_at\":\"1970-01-01T00:00:07Z\"}]}]},"
-      "{\"show\":{\"ids\":{\"imdb\":\"tt3\"}}}],\"movies\":[]}";
+      "{\"show\":{\"ids\":{\"imdb\":\"tt3\"}}},"
+      // the IDs in the entry itself, as the library's other readers accept
+      "{\"title\":\"Flat\",\"ids\":{\"simkl\":40,\"imdb\":\"tt4\",\"tmdb\":\"44\"},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":3,\"watched_at\":\"1970-01-01T00:00:08Z\",\"tvdb\":{\"season\":2,\"episode\":3},\"tmdb\":{\"season\":1,\"episode\":15}}]}]}],\"movies\":[]}";
     pthread_mutex_lock(&trava);
     trocar(&bibCorpo, strdup(lib)); bibSessao = 41; bibGeracao = cacheGeracao;
     pthread_mutex_unlock(&trava);
@@ -146,6 +149,10 @@ int main(void) {
     assert(e[0].entrada == 38 && e[1].entrada == 39 && e[1].simkl.t == 1 && e[1].simkl.e == 1 && e[2].simkl.e == 2);
     free(e); free(ms);
     assert(simkl_eps_vistos("tt3", &e, &ms, 41) == 0 && !e && !ms);
+    for (int q = 0; q < 2; q++) {
+      assert(simkl_eps_vistos(q ? "tmdb:44" : "tt4", &e, &ms, 41) == 1);
+      assert(e[0].entrada == 40 && e[0].tvdb.e == 3 && e[0].tmdb.e == 15 && ms[0] == 8000);
+      free(e); free(ms); }
     assert(simkl_eps_vistos("tt404", &e, &ms, 41) == 0);
     assert(simkl_eps_vistos("tt1", &e, &ms, 42) == -1);   // another profile's session
     // The same shows by TMDB number. A film's number can be equal to a show's.
