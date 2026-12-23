@@ -547,6 +547,12 @@ static int lembreteSerieEh(int i, const char *id) {
          !strncmp(lembretes[i].imdb, id, (size_t)(c - id));
 }
 
+// Lembretes de DATA (episodio ou estreia) nunca casam com o alerta de FONTE
+// de filme: os dois podem existir para o mesmo IMDb e `filme` e o que os separa.
+static int lembreteDataEh(int i, const char *id) {
+  return !lembretes[i].filme && lembreteSerieEh(i, id);
+}
+
 
 void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
                       const char *statusCru, int temporada, int episodio,
@@ -748,8 +754,7 @@ int agenda_lembrete(const char *imdb) {
   if (!id[0]) return 0;
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (lembretes[i].filme ? !strcmp(lembretes[i].imdb, imdb)
-                          : lembreteSerieEh(i, id)) { tem = 1; break; }
+    if (lembreteDataEh(i, id)) { tem = 1; break; }
   pthread_mutex_unlock(&trava);
   return tem;
 }
@@ -765,7 +770,7 @@ int agenda_filme_alternar(const char *imdb, const char *titulo, const char *post
   if (!imdb || !*imdb || strlen(imdb) >= sizeof lembretes[0].imdb) return 0;
   agenda_iniciar();
   pthread_mutex_lock(&trava);
-  for (int i = 0; i < nLembretes; i++) if (!strcmp(lembretes[i].imdb, imdb)) {
+  for (int i = 0; i < nLembretes; i++) if (lembretes[i].filme && !strcmp(lembretes[i].imdb, imdb)) {
     lembretes[i] = lembretes[--nLembretes]; filmesRevisao++;
     gravarLembretes(); pthread_mutex_unlock(&trava); return 0;
   }
@@ -896,7 +901,7 @@ int agenda_alternar_lembrete(const char *imdb) {
   snprintf(hoje, sizeof hoje, "%s", agenda_hoje());
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (lembreteSerieEh(i, id)) { achou = i; break; }
+    if (lembreteDataEh(i, id)) { achou = i; break; }
   if (achou >= 0) {
     lembretes[achou] = lembretes[--nLembretes];
     novo = 0;
@@ -919,10 +924,8 @@ void agenda_marcar_avisado(const char *imdb) {
   serieDe(id, sizeof id, imdb);
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (lembretes[i].filme ? !strcmp(lembretes[i].imdb, imdb)
-                          : lembreteSerieEh(i, id)) {
-      if (lembretes[i].filme) lembretes[i] = lembretes[--nLembretes];
-      else lembretes[i].avisado = 1;
+    if (lembreteDataEh(i, id)) {
+      lembretes[i].avisado = 1;
       break;
     }
   gravarLembretes();
@@ -945,7 +948,7 @@ int agenda_devidos(const AgItem **saida, int max) {
     { int j, avisado = 0;
       pthread_mutex_lock(&trava);
       for (j = 0; j < nLembretes; j++)
-        if (lembreteSerieEh(j, lista[i].imdb)) { avisado = lembretes[j].avisado; break; }
+        if (lembreteDataEh(j, lista[i].imdb)) { avisado = lembretes[j].avisado; break; }
       pthread_mutex_unlock(&trava);
       if (avisado) continue; }
     d = agenda_dias(lista[i].dataProx);
@@ -1919,7 +1922,7 @@ const char *agenda_lembrete_desde(const char *imdb) {
   serieDe(id, sizeof id, imdb);
   pthread_mutex_lock(&trava);
   for (i = 0; i < nLembretes; i++)
-    if (lembreteSerieEh(i, id)) {
+    if (lembreteDataEh(i, id)) {
       snprintf(d, sizeof d, "%s", lembretes[i].desde[0] ? lembretes[i].desde : lembretes[i].data);
       break;
     }
