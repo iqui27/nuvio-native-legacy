@@ -405,8 +405,15 @@ static void hubCenaAssentar(void) {
   memset(focoAnim, 0, sizeof focoAnim);
   if (foco >= 0 && foco < AIO_DETAIL_MAX + 40) focoAnim[lateral != 0][foco] = 1.0f;
 }
+// O detalhe a direita troca de assunto com o foco: a tinta nova sobe em 160 ms em vez
+// de saltar. So o texto; a ilha, os botoes e a troca de pagina seguem com o que e deles.
+#define HUB_DETALHE_S 0.160f
+static unsigned detalheDe;
+static float detalheT = 1.0f;
+static float detalheA(void) { return 0.4f + 0.6f * anim_suave(detalheT); }
 static void movimento(float dt) {
   int red = hubReduzido();
+  detalheT = red ? 1.0f : fminf(1.0f, detalheT + dt / HUB_DETALHE_S);
   abertura=t21_entrada(abertura,dt,!saindo);
   dashboardMovimento(dt);
   sidebarOpen=anim_mola(sidebarOpen,lateral?1:0,dt,NV_MOLA_FOCO);
@@ -446,7 +453,8 @@ static void movimento(float dt) {
     float falta = 1.0f - corpoIn;
     corpo = 1.0f - (1.0f - HUB_MV02_PISO) * (red ? falta : falta * falta * falta);
   } else {
-    corpo = hubTroca.ativa ? anim_suave((hubTroca.t - 0.2f) / 0.6f) : 1.0f;
+    // Nunca zero: o texto novo ja se apronta por baixo da copia, e nao depois dela.
+    corpo = !hubTroca.ativa ? 1.0f : fmaxf(0.01f, red ? (hubTroca.t - 0.15f) / 0.85f : anim_suave((hubTroca.t - 0.2f) / 0.6f));
   }
   entradaTempo+=dt;
   if (red) { scrollFoco = (float)(lateral ? 0 : foco); scrollVel = 0.0f; }
@@ -4359,7 +4367,7 @@ static void secMoldura(void) {
   hubIlha((GfxRect){secFX, HUB_ISLAND_Y, secFW, HUB_ISLAND_H});
 }
 static float secTexto(const char *s, float y, int linhas) {
-  float a = gfx_opacidade_grupo; gfx_opacidade_grupo = a * .72f;
+  float a = gfx_opacidade_grupo; gfx_opacidade_grupo = a * .72f * detalheA();
   float h = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, secFX + 36.0f, y, secFW - 72.0f, 28.0f, linhas);
   gfx_opacidade_grupo = a; return h;
 }
@@ -4371,15 +4379,18 @@ static void secTopo(const char *kicker, const char *grande, const float *cor, in
   if (cor == aioOk) hTok = NV_C_STATUS_GREEN;
   else if (cor == aioWarn) hTok = NV_C_STATUS_YELLOW;
   else if (cor == aioErr) hTok = NV_C_STATUS_RED;
-  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), heading, secFX + 36.0f, secFY, secFW - 72.0f, hTok, 1.0f, 0);
+  { unsigned h = 2166136261u;
+    for (const char *p = heading; p && *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+    if (h != detalheDe) { detalheDe = h; detalheT = hubTroca.ativa || corpo < 1.0f || hubReduzido() ? 1.0f : 0.0f; } }
+  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), heading, secFX + 36.0f, secFY, secFW - 72.0f, hTok, detalheA(), 0);
   secFY += 46.0f;
   if (txt && *txt) secFY += 12.0f + secTexto(txt, secFY, 4);
   secFY += 22.0f;
 }
 static void secFato(const char *a, const char *b, const float *cor) {
   unsigned vTok = cor == aioOk ? NV_C_STATUS_GREEN : cor == aioWarn ? NV_C_STATUS_YELLOW : cor == aioErr ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
-  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + 36.0f, secFY, 172.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), b, secFX + 216.0f, secFY - 1.0f, secFW - 252.0f, vTok, 1.0f, 0);
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + 36.0f, secFY, 172.0f, NV_C_TEXT_MUTED, detalheA(), 0);
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), b, secFX + 216.0f, secFY - 1.0f, secFW - 252.0f, vTok, detalheA(), 0);
   secFY += 38.0f;
 }
 static void secBotoesFatos(int config, int atualizar) {
@@ -5376,8 +5387,9 @@ static void desenhar(Uint32 agora) {
   hubPerguntaDesenhar();
   hub4PerguntaDesenhar(nowDraw);
   if (hubTroca.ativa) {
-    float falta = fmaxf(0.0f, 1.0f - hubTroca.t / 0.6f);
-    gfx_mini_desenhar(&hubTroca.m, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, falta * sqrtf(falta));
+    int red = hubReduzido();   // 120 ms: a mesma rampa em 8 quadros daria um tranco
+    float falta = fmaxf(0.0f, 1.0f - hubTroca.t / (red ? 0.85f : 0.6f));
+    gfx_mini_desenhar(&hubTroca.m, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, red ? falta : falta * sqrtf(falta));
   }
   gfx_opacidade_grupo = alpha;
   if (teclado_aberto()) teclado_desenhar(agora);
