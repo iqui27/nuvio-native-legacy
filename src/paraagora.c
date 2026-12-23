@@ -1051,12 +1051,39 @@ static void cor(GfxRect r, float raio, unsigned c, float a) {
   gfx_cor(r, raio, cr, cg, cb, ca * a);
 }
 
+// Capa que faltava quando o lugar apareceu acende sobre o esqueleto (200 ms) em
+// vez de estalar. Quem ja estava pronta entra inteira: nao ha registro dela.
+static float chegada(const char *url, int pronta) {
+  static struct { unsigned h, q; float u; } falta[32];
+  unsigned h = 2166136261u;
+  int i, livre = 0;
+  if (!url || !url[0]) return pronta ? 1.0f : 0.0f;
+  for (const char *p = url; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+  if (!h) h = 1;
+  for (i = 0; i < 32 && falta[i].h != h; i++) {
+    if (falta[livre].h && (!falta[i].h || anim_quadro_id - falta[i].q > anim_quadro_id - falta[livre].q)) livre = i;
+  }
+  if (!pronta) {
+    if (i == 32) { i = livre; falta[i].h = h; }
+    falta[i].u = 0.0f; falta[i].q = anim_quadro_id;
+    return 0.0f;
+  }
+  if (i == 32) return 1.0f;
+  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
+  else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / 0.2f;
+  falta[i].q = anim_quadro_id;
+  if (falta[i].u >= 1.0f) { falta[i].h = 0; return 1.0f; }
+  return falta[i].u;
+}
+
 static void imagem(const char *url, GfxRect r, float raio, float a, float larg) {
   GLuint t = url && url[0] ? tex_obter_larg(url, larg) : 0;
   if (!t && url && url[0] && larg > 220.0f) t = tex_obter_larg(url, 220.0f);   // a da fileira, ate a grande chegar
-  if (!t) { cor(r, raio, NV_C_HOME21_C_202839FF, a); return; }
+  float u = chegada(url, t != 0);
+  if (u < 1.0f) cor(r, raio, NV_C_HOME21_C_202839FF, a);
+  if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 1, 1, 1, a);
+  gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 1, 1, 1, a * u);
   gfx_tex_aspect_atual = 0.0f;
 }
 
@@ -1747,9 +1774,10 @@ static void qLeque(float cx, float cy, float a) {
     gfx_sombra_caixa(r, 18.0f, 0, 20.0f, 36.0f, NV_C_HOME21_C_00000088);
     const char *url = capaUrl(f);
     GLuint t = url && url[0] ? tex_obter_larg(url, 240.0f) : 0;
+    float ch = chegada(url, t != 0);
+    if (ch < 1.0f) cor(r, 18.0f / w, NV_C_HOME21_C_202839FF, ca);
     if (t) { gfx_tex_aspect_atual = tex_aspecto(url);
-             gfx_rect(r, t, GFX_CARD, 0, 0, 0, 18.0f / w, luz, luz, luz, ca); gfx_tex_aspect_atual = 0.0f; }
-    else cor(r, 18.0f / w, NV_C_HOME21_C_202839FF, ca);
+             gfx_rect(r, t, GFX_CARD, 0, 0, 0, 18.0f / w, luz, luz, luz, ca * ch); gfx_tex_aspect_atual = 0.0f; }
     gfx_sem_girar();
   }
   float claro = qF(0);
