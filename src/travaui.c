@@ -1919,7 +1919,9 @@ static void sombraFolha(GfxRect p, float a) {
 // A superficie da folha/pergunta. `mat` 0..1 = material da Ilha -> modal; as
 // duas fontes tem o mesmo rgb, entao o alfa pre-multiplicado e so uma rampa
 // (nada de RGBA direto = clarao cinza). Sem desfoque recalculado por quadro.
+static int folhaMorfa;   // a superficie da troca ja foi desenhada
 static void material(GfxRect p, float raioPx, float a, float mat) {
+  if (folhaMorfa) return;
   float raio = raioPx / (p.h > 1.0f ? p.h : 1.0f);
   if (raio > .5f) raio = .5f;
   if (a <= .002f || p.w <= 0.0f || p.h <= 0.0f) return;
@@ -2104,6 +2106,7 @@ static void rectAmigo(int slot, float lx, float ly, float iw, GfxRect *out) {
                     cw, TU_AMIGO_H };
 }
 
+static char selAnim[2];   // quem esta marcado (perfis, amigos)
 static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
   const TravaPerfil *p = trava_perfil(slot);
   float f = focoAnim[R_PESSOAS][slot < 16 ? slot : 15];
@@ -2111,6 +2114,7 @@ static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
   char sub[48];
   float ar, ag, ab;
   if (!p) return;
+  float on = foco_vivo(&selAnim[0], slot, sel[slot]);
   acentoRGB(&ar, &ag, &ab);
   plrui_linha_foco(fundo, 22.0f, f * a);
   textoSubPessoa(p->indice, eu, sub, sizeof sub);
@@ -2118,16 +2122,16 @@ static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
     float avD = 68.0f;
     GfxRect av = { fundo.x + 12.0f, fundo.y + (fundo.h - avD) * .5f, avD, avD };
     float tx = av.x + avD + 14.0f, tw = fundo.x + fundo.w - 10.0f - tx;
-    rostoPerfil(av, p->indice, (sel[slot] ? 1.0f : .55f) * a);
-    if (sel[slot]) {
-      gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a);
+    rostoPerfil(av, p->indice, anim_mistura(.55f, 1.0f, on) * a);
+    if (on > .005f) {
+      gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a * on);
       { GfxRect ck = { av.x + avD - 22.0f, av.y + avD - 22.0f, 24.0f, 24.0f };
-        gfx_cor(ck, .5f, ar, ag, ab, a);
+        gfx_cor(ck, .5f, ar, ag, ab, a * on);
         { float k = plrui_tinta() / 255.0f;
-          gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", k, k, k, a); } }
+          gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", k, k, k, a * on); } }
     }
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, tw),
-                       tx, fundo.y + 14.0f, (sel[slot] ? 1.0f : .66f + .34f * f) * a);
+                       tx, fundo.y + 14.0f, anim_mistura(.66f + .34f * f, 1.0f, on) * a);
     if (sub[0])
       txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, tw),
                          tx, fundo.y + 46.0f, .62f * a);
@@ -2135,17 +2139,17 @@ static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
     return;
   }
   { GfxRect av = { fundo.x + (TU_PESSOA_W - TU_AV) * .5f, fundo.y + 14.0f, TU_AV, TU_AV };
-    rostoPerfil(av, p->indice, (sel[slot] ? 1.0f : .55f) * a);
-    if (sel[slot]) {
-      gfx_anel_fora(av, .5f, 4.0f, 3.0f, ar, ag, ab, a);
+    rostoPerfil(av, p->indice, anim_mistura(.55f, 1.0f, on) * a);
+    if (on > .005f) {
+      gfx_anel_fora(av, .5f, 4.0f, 3.0f, ar, ag, ab, a * on);
       { GfxRect ck = { av.x + TU_AV - 26.0f, av.y + TU_AV - 26.0f, 30.0f, 30.0f };
-        gfx_cor(ck, .5f, ar, ag, ab, a);
+        gfx_cor(ck, .5f, ar, ag, ab, a * on);
         { float k = plrui_tinta() / 255.0f;
-          gfx_icone((GfxRect){ ck.x + 6.0f, ck.y + 6.0f, 18.0f, 18.0f }, "aj_check", k, k, k, a); } }
+          gfx_icone((GfxRect){ ck.x + 6.0f, ck.y + 6.0f, 18.0f, 18.0f }, "aj_check", k, k, k, a * on); } }
     }
     { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, TU_PESSOA_W - 16.0f);
       txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 12.0f,
-                         (sel[slot] ? 1.0f : .66f + .34f * f) * a); }
+                         anim_mistura(.66f + .34f * f, 1.0f, on) * a); }
     if (sub[0]) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, TU_PESSOA_W - 12.0f);
       txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 44.0f, .62f * a);
@@ -2163,21 +2167,22 @@ static void desenhaAmigoModal(GfxRect fundo, int slot, float a) {
   GfxRect av = { fundo.x + 12.0f, fundo.y + (fundo.h - avD) * .5f, avD, avD };
   float tx = av.x + avD + 12.0f, tw = fundo.x + fundo.w - 10.0f - tx;
   const char *sub = am->convidado ? "Convidado" : am->agora ? "Assistindo" : "Outra casa";
+  float on = foco_vivo(&selAnim[1], slot, selAmigos[slot]);
   acentoRGB(&ar, &ag, &ab);
   tuCorTok(fundo, 28.0f / TU_AMIGO_H,
-           ajustes_vidro() ? (selAmigos[slot] ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG)
-                           : (selAmigos[slot] ? NV_C_SOLID_SEG_ON : NV_C_SOLID_SEG), a);
+           ajustes_vidro() ? tuMisturaPlaca(NV_C_GLASS_SEG, NV_C_GLASS_SEG_ON, on)
+                           : tuMisturaPlaca(NV_C_SOLID_SEG, NV_C_SOLID_SEG_ON, on), a);
   plrui_linha_foco(fundo, 28.0f, f * a);
-  rec_avatar_estilo(av, am->avatar, am->nome, am->id, (selAmigos[slot] ? 1.0f : .62f) * a, TXT_ILHA_INICIAL);
-  if (selAmigos[slot]) {
-    gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a);
+  rec_avatar_estilo(av, am->avatar, am->nome, am->id, anim_mistura(.62f, 1.0f, on) * a, TXT_ILHA_INICIAL);
+  if (on > .005f) {
+    gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a * on);
     { GfxRect ck = { av.x + avD - 18.0f, av.y + avD - 18.0f, 20.0f, 20.0f };
-      gfx_cor(ck, .5f, ar, ag, ab, a);
+      gfx_cor(ck, .5f, ar, ag, ab, a * on);
       { float k = plrui_tinta() / 255.0f;
-        gfx_icone((GfxRect){ ck.x + 4.0f, ck.y + 4.0f, 12.0f, 12.0f }, "aj_check", k, k, k, a); } }
+        gfx_icone((GfxRect){ ck.x + 4.0f, ck.y + 4.0f, 12.0f, 12.0f }, "aj_check", k, k, k, a * on); } }
   }
   txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, am->nome, 243, 242, 239, 255, tw),
-                     tx, fundo.y + 14.0f, (selAmigos[slot] ? 1.0f : .72f + .28f * f) * a);
+                     tx, fundo.y + 14.0f, anim_mistura(.72f + .28f * f, 1.0f, on) * a);
   txt_desenhar_alpha(txt_linha_corta(TXT_MINI, sub, 243, 242, 239, 255, tw),
                      tx, fundo.y + 42.0f, (am->agora ? .82f : .56f) * a);
 }
@@ -2194,14 +2199,16 @@ static void desenhaModo(float x, float y, float w, int qual, float a) {
        ? "Com amigos de outra casa, o modo é Sem passar na frente."
        : "Mesma TV · marca o episódio como visto para todos.")
     : "Cada um no seu perfil · quem está à frente espera os outros.";
+  static char dono;
+  float on = foco_vivo(&dono, qual, escolhido);
   acentoRGB(&ar, &ag, &ab);
   // Selecao = placa seg-on (sem contorno); o foco e a superficie mais clara.
   tuCorTok(r, 28.0f / TU_MODO_H,
-           ajustes_vidro() ? (escolhido ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG)
-                           : (escolhido ? NV_C_SOLID_SEG_ON : NV_C_SOLID_SEG), a * op);
+           ajustes_vidro() ? tuMisturaPlaca(NV_C_GLASS_SEG, NV_C_GLASS_SEG_ON, on)
+                           : tuMisturaPlaca(NV_C_SOLID_SEG, NV_C_SOLID_SEG_ON, on), a * op);
   plrui_linha_foco(r, 28.0f, f * a * (bloqueado ? .45f : 1.0f));
   gfx_icone((GfxRect){ x + 24.0f, y + 22.0f, 30.0f, 30.0f }, qual == 0 ? "aj_users" : "aj_lock",
-            escolhido ? ar : .95f, escolhido ? ag : .95f, escolhido ? ab : .95f, a * op);
+            anim_mistura(.95f, ar, on), anim_mistura(.95f, ag, on), anim_mistura(.95f, ab, on), a * op);
   txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, nome, 243, 242, 239, 255, w - 100.0f),
                      x + 68.0f, y + 22.0f, a * op);
   txt_bloco_corta(TXT_ILHA_SUB, txt, 243, 242, 239, x + 24.0f, y + 62.0f, w - 48.0f, 25.0f,
@@ -2393,7 +2400,6 @@ static void alvoCriacao(TuFolha f, GfxRect r, int l, int c) {
 
 // S-04. O recorte da fileira acompanha o mesmo grupo de quatro que o
 // controle percorre em cima/baixo. A largura de cada pílula vem dos dados.
-static char selAnim[2];
 static void grupoCriacaoPag(int l, int inicio, float x, float y, float w, float a, TuFolha f) {
   int amigos = l == R_AMIGOS;
   int n = amigos ? nModalAmigos : perfisModalN();
@@ -2531,6 +2537,21 @@ static void pinCriacao(float x, float y, float w, float a, TuFolha f) {
   }
 }
 
+// A frase muda com cada pessoa marcada: a velha apaga antes de a nova acender.
+static float fraseViva(const char *nova, const char **t) {
+  static struct { char t[512]; float v; unsigned q; } fr;
+  if (anim_quadro_id - fr.q > FOCO_VIVO_VAO || anim_dt_quadro <= 0.f || anim_politica_reduzida) {
+    snprintf(fr.t, sizeof fr.t, "%s", nova); fr.v = 1.f;
+  } else if (fr.q != anim_quadro_id) {
+    int mesma = !strcmp(fr.t, nova);
+    fr.v = anim_rampa(fr.v, mesma ? 1.f : 0.f, anim_dt_quadro, 80.f);
+    if (!mesma && fr.v <= 0.f) snprintf(fr.t, sizeof fr.t, "%s", nova);
+  }
+  fr.q = anim_quadro_id;
+  *t = fr.t;
+  return fr.v;
+}
+
 static float alturaCriacao(void) {
   float h = TU_CRIAR_H;
   if (!perfisModalN()) h -= TU_CRIAR_GRUPO;
@@ -2569,16 +2590,9 @@ static void desenhaCriacao(float a, int ptr) {
     if (t.n >= 2) trava_frase(&t, eu, nomeModalIdx, ordem, nota, sizeof nota);
     else snprintf(nota, sizeof nota, "%s", i18n("Escolha com quem travar."));
   }
-  // A frase muda com cada pessoa marcada: a velha apaga antes de a nova acender.
-  static struct { char t[512]; float v; unsigned q; } fr;
-  if (anim_quadro_id - fr.q > FOCO_VIVO_VAO || anim_dt_quadro <= 0.f || anim_politica_reduzida) { snprintf(fr.t, sizeof fr.t, "%s", nota); fr.v = 1.f; }
-  else if (fr.q != anim_quadro_id) {
-    int mesma = !strcmp(fr.t, nota);
-    fr.v = anim_rampa(fr.v, mesma ? 1.f : 0.f, anim_dt_quadro, 80.f);
-    if (!mesma && fr.v <= 0.f) snprintf(fr.t, sizeof fr.t, "%s", nota);
-  }
-  fr.q = anim_quadro_id;
-  linhaTrava(TU_TXT_CAPTION, fr.t, x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a * fr.v);
+  const char *fr;
+  float frA = fraseViva(nota, &fr);
+  linhaTrava(TU_TXT_CAPTION, fr, x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a * frA);
   y += NV_SP_FLOW00_PANEL - 1.f;
   pinCriacao(x, y, w, a, f);
   y += NV_SP_FLOW00_INSET + NV_SP_BLOCKS;
@@ -2676,7 +2690,9 @@ static void desenhaModal(float a, Uint32 agora, int interativo) {
     } else snprintf(frase, sizeof frase, "%s", i18n("Escolha com quem travar."));
     if (aviso[0]) snprintf(frase, sizeof frase, "%s", aviso);
     gfx_cor((GfxRect){ lx + 4.0f, ly + 18.0f, 12.0f, 12.0f }, .5f, ar, ag, ab, a);
-    txt_bloco_corta(TXT_ILHA_TEXTO, frase, 243, 242, 239, lx + 30.0f, ly + 6.0f, iw - 30.0f, 28.0f, .9f * a, 2); }
+    const char *fr;
+    float frA = fraseViva(frase, &fr);
+    txt_bloco_corta(TXT_ILHA_TEXTO, fr, 243, 242, 239, lx + 30.0f, ly + 6.0f, iw - 30.0f, 28.0f, .9f * a * frA, 2); }
   ly += 54.0f;
   if (tela == TU_GERENCIAR && pinEstado != PIN_NADA) desenhaPinCaixa(lx, ly, iw, a, ptr, agora);
   else desenhaAcoes(lx, ly, a, ptr);
@@ -3116,6 +3132,15 @@ static void veuTrava(int qual, float peso, int criacao) {
   if (vidro) gfx_vidro_cobrir();
 }
 
+// Onde assenta a folha `qual`; as tres dividem raio e material.
+static GfxRect rectFolha(int qual) {
+  if (qual == 1) return (GfxRect){(NV_TELA_W - TU_PIN_TELA_W) * .5f, TU_PIN_TELA_Y, TU_PIN_TELA_W, TU_PIN_TELA_H};
+  if (qual) return (GfxRect){TU_DES_X, TU_DES_Y, TU_DES_W, TU_DES_H};
+  if (esp.vivo) return espRect(1.f);
+  float h = alturaModal();
+  return (GfxRect){(NV_TELA_W - TU_W) * .5f, h <= NV_TELA_H - TU_Y - 48.0f ? TU_Y : (NV_TELA_H - h) * .5f, TU_W, h};
+}
+
 static void folhaTrava(int qual, float a, int criacao, Uint32 agora) {
   if (qual == 1) desenhaTecladoPin(a, agora);
   else if (qual == 2) desenhaDesfazer(a, !folhaSaindo);
@@ -3161,13 +3186,13 @@ void travaui_desenhar(Uint32 agora) {
   }
   { ESCALA_SE_COUBER_INI(tela == TU_ESPERA || esp.vivo ? TU_ESP_W : TU_W,
                          tela == TU_ESPERA || esp.vivo ? TU_ESP_H + 40.0f : alturaModal() + 48.0f);
-    // A pergunta, o PIN e o «desfazer» trocam de folha: a que sai some em 80 ms
-    // e a outra espera 40. So o veu cruza inteiro, para o fundo nao piscar.
+    // A pergunta, o PIN e o «desfazer» sao uma folha so: ela anda ate a caixa
+    // nova, o conteudo velho some em 80 ms e o outro espera 40.
     static struct { int de, para; float ms; unsigned q; } tr;
     int qual = !espModoF10 && travaui_pin_ativo() ? 1 : !espModoF10 && confirmarSair ? 2
              : !esp.vivo && !criacao && tela == TU_GERENCIAR && confirmarApagar ? 3 : 0;
     if (tr.q != anim_quadro_id) {
-      if (anim_quadro_id - tr.q > FOCO_VIVO_VAO || !tela || anim_dt_quadro <= 0.f) tr.ms = 1e3f;
+      if (anim_quadro_id - tr.q > FOCO_VIVO_VAO || !tela || anim_dt_quadro <= 0.f || criacao || anim < .99f) tr.ms = 1e3f;
       else if (qual != tr.para) { tr.de = tr.para; tr.ms = 0.f; }
       tr.para = qual; tr.q = anim_quadro_id;
       tr.ms += anim_dt_quadro * 1000.f;
@@ -3175,6 +3200,12 @@ void travaui_desenhar(Uint32 agora) {
     float og = gfx_opacidade_grupo, m = anim_suave(tr.ms / 160.f);
     if (m < 1.f) veuTrava(tr.de, 1.f - m, criacao);
     veuTrava(qual, m, criacao);
+    if (m < 1.f && !anim_politica_reduzida) {
+      GfxRect u = rectFolha(tr.de), v = rectFolha(qual);
+      material((GfxRect){anim_mistura(u.x, v.x, m), anim_mistura(u.y, v.y, m), anim_mistura(u.w, v.w, m),
+                         anim_mistura(u.h, v.h, m)}, TU_RAIO, 1.f, 1.f);
+      folhaMorfa = 1;
+    }
     if (tr.ms < 80.f) {
       folhaSaindo = 1; gfx_opacidade_grupo = og * (1.f - tr.ms / 80.f);
       folhaTrava(tr.de, a, criacao, agora);
@@ -3182,7 +3213,7 @@ void travaui_desenhar(Uint32 agora) {
     }
     gfx_opacidade_grupo = og * anim_suave((tr.ms - 40.f) / 120.f);
     folhaTrava(qual, a, criacao, agora);
-    gfx_opacidade_grupo = og;
+    gfx_opacidade_grupo = og; folhaMorfa = 0;
     ESCALA_SE_COUBER_FIM(); }
 }
 
