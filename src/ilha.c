@@ -3970,7 +3970,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (trocando) {
       conteudoA -= reduz ? dt * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f) : dt / CONTEUDO_SAI_S;
       if (conteudoA < 0.02f) {
-        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = reduz ? 0 : 2; conteudoDesde = agora;
+        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = reduz ? 0 : 2;
+        conteudoDesde = agora - (Uint32)(dt * 1000.0f);   // ja acende neste quadro
         snprintf(mostraChave, sizeof mostraChave, "%s", ch);
         if (alvo == M_CARTAO) { mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez; }
         if (alvo == M_AVISO) mostraA = cur;
