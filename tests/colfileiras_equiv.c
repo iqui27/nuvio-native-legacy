@@ -5,7 +5,7 @@
 // troca de perfil e de conta, escolhas na TV, listas fixadas — e, a cada passo, o
 // estado inteiro entra numa soma: chaves, ordem, visibilidade, revisoes, fontes e
 // cada gravacao em disco. OURO foi anotado com o codigo ANTERIOR a mudanca
-// (7160bd3ef). Mudou uma regra de proposito? NV_OURO=1 imprime a soma nova.
+// (4d0d9c84e~1, na pilha da PR 1344). Mudou uma regra de proposito? NV_OURO=1 imprime a soma nova.
 #include "colfileiras.h"
 #include "colecoes.h"
 #include "catordem.h"
@@ -18,7 +18,7 @@
 #include <string.h>
 #include <time.h>
 
-#define OURO UINT64_C(0x062d1c5bf3d29ed2)
+#define OURO UINT64_C(0x906d73c1710b3444)
 
 static uint64_t soma = 14695981039346656037ull;
 static void s_(const char *s) { do soma = (soma ^ (unsigned char)*s) * 1099511628211ull; while (*s++); }
