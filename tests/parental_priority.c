@@ -1,7 +1,12 @@
 // Offline temporal regression for the opening content guide, not PIN/lock UI.
 // Include the real state machines to assert selection and deadlines directly.
 #include "../src/player.c"
+// Both files carry the same weak fallbacks for the Together module.
+#define juntosui_suprime_plrilha_player plrilha_juntosui_suprime
+#define juntosui_anel_carga_player plrilha_juntosui_anel
 #include "../src/plrilha.c"
+#undef juntosui_suprime_plrilha_player
+#undef juntosui_anel_carga_player
 #include <SDL2/SDL_image.h>
 #include <assert.h>
 
@@ -138,6 +143,15 @@ int main(void) {
   frame(); assert(!plrilha_baixa_visivel() && toastAte > now);
   opening(); frame(); notice(0, 4000); player_sair();
   frame(); assert(saindo && !plrilha_baixa_visivel());
+
+  // The guide belongs to one title. A live channel opened after that film never
+  // shows it, and a session without an IMDb id drops the previous rows.
+  opening(); canalSessao = 1;
+  frame(); assert(!pgDesde && !plrilha_baixa_visivel());
+  assert(!skipDisponivel());
+  canalSessao = 0;
+  parental_shot(labels, severity, 4); parental_pedir("tmdb:42"); assert(parental_n() == 0);
+  parental_shot(labels, severity, 4); parental_pedir(NULL); assert(parental_n() == 0);
 
   parental_shot(NULL, NULL, 0);
   SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit();
