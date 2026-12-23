@@ -41,6 +41,8 @@ extern int sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute_
 
 #ifndef NV_FAROLDICA_PURO
 #include "ajustes.h"
+#include "modal21.h"
+#include "anim.h"
 #include "text.h"
 #include "focoprof.h"
 #include "ponteiro.h"
@@ -1282,20 +1284,17 @@ void faroldica_desenhar(const FarolDica *d, GfxRect r, float raio,
       rot = (d->acao == FP_ACAO_SALVAR && salvo)
           ? i18n("Salvo") : faroldica_rotulo_acao(d->acao);
       if (rot && rot[0]) {
-        int tf = kFoco > 0.5f ? ajustes_tinta_foco() : 243;
-        int tg = kFoco > 0.5f ? tf : 242;
-        int tb = kFoco > 0.5f ? tf : 239;
-        TxtLinha la = txt_linha_corta(TXT_MINI, rot, tf, tg, tb, 255,
+        float tf = (float)ajustes_tinta_foco() / 255.0f, tk = modal21_tinta(kFoco);
+        TxtLinha la = txt_linha_corta(TXT_MINI, rot, 255, 255, 255, 255,
                                       innerW - 20.0f);
         float ph = la.h + (horiz ? 6.0f : 10.0f);
         float pw = fminf(innerW, la.w + 22.0f);
         GfxRect pill = { r.x + pad, r.y + r.h - pad - ph, pw, ph };
-        if (kFoco > 0.5f)
-          gfx_cor(pill, 0.5f, ar, ag, ab, 0.92f * alpha);
-        else
-          gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * alpha);
-        txt_desenhar_alpha(la, pill.x + (pill.w - la.w) * 0.5f,
-                           pill.y + (pill.h - la.h) * 0.5f, alpha);
+        if (kFoco < 0.998f) gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * (1.0f - kFoco) * alpha);
+        if (kFoco > 0.002f) gfx_cor(pill, 0.5f, ar, ag, ab, 0.92f * kFoco * alpha);
+        txt_desenhar_tom(la, pill.x + (pill.w - la.w) * 0.5f, pill.y + (pill.h - la.h) * 0.5f,
+                         anim_mistura(243.0f / 255.0f, tf, tk), anim_mistura(242.0f / 255.0f, tf, tk),
+                         anim_mistura(239.0f / 255.0f, tf, tk), alpha);
       }
     }
   }

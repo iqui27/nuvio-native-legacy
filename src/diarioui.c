@@ -6,6 +6,7 @@
 #include "dormiu.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "f07_motion.h"
 #include "f07_hubdiario.h"
 #include "corviva.h"
@@ -1003,27 +1004,26 @@ static void desenharSuperficie(GfxRect r, float raioPx, int modal, float a) {
   plrui_material(r, raioPx, modal, a);
 }
 
+// Superficie de repouso que cede ao acento, e a mesma linha nas duas tintas.
+static void fundoFoco(GfxRect r, unsigned repouso, float f, float a) {
+  if (f < 0.995f) corTok(r, 0.5f, repouso, a * (1.0f - f));
+  if (f > 0.005f) plrui_pilula_foco(r, a * f);
+}
+static uint32_t tintaSobreFoco(void) { return ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK; }
+static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, float x, float y, float w, float a) {
+  if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
+  if (f > 0.005f) escreverTokBruta(e, s, tintaSobreFoco(), x, y, w, a * f);
+}
 static void desenharChip(GfxRect r, const char *rot, const char *ico,
-                         int emFoco, float ajuste, float af) {
-  if (emFoco) {
-    plrui_pilula_foco(r, af);
-  } else {
-    corTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, af);
+                         float f, float ajuste, float af) {
+  fundoFoco(r, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, af);
+  float ink = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+  float cx = r.x + DU_CHIP_PAD + ajuste;
+  if (ico && ico[0]) {
+    gfx_icone((GfxRect){ cx, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON }, ico, ink, ink, ink, af);
+    cx += DU_CHIP_ICON + DU_CHIP_GAP;
   }
-  {
-    int ink = emFoco ? ajustes_tinta_foco() : 243;
-    float cx = r.x + DU_CHIP_PAD + ajuste;
-    if (ico && ico[0]) {
-      gfx_icone((GfxRect){ cx, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON }, ico,
-                (float)ink / 255.0f, (float)ink / 255.0f, (float)ink / 255.0f, af);
-      cx += DU_CHIP_ICON + DU_CHIP_GAP;
-    }
-    uint32_t tc = emFoco
-                  ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
-                  : NV_C_GLASS_FG;
-    escreverTokBruta(papelBodyL(), rot, tc, cx, r.y + (r.h - NV_R_PANEL) * .5f,
-                     r.w - (cx - r.x) - 16.0f, af);
-  }
+  escreverFoco(papelBodyL(), rot, NV_C_GLASS_FG, f, cx, r.y + (r.h - NV_R_PANEL) * .5f, r.w - (cx - r.x) - 16.0f, af);
 }
 
 static float largChip(const char *rot, const char *ico) {
@@ -1305,7 +1305,6 @@ static void desenharFiltros(float a, int ptr) {
     int nw = txt_largura_familia(papelCap(), num, txt_fonte_interface());
     float pw = 2 * NV_R_CONTAINER + (float)rw + DU_CHIP_GAP + (float)nw;
     GfxRect pr = { x, y, pw, DU_CHIP_H };
-    int em = focoNaZona(Z_FILTROS) && S.focoIdx == f;
     int ativo = (S.filtro == f);
 
     float fv = focoValor(DU_FOCO_FILTRO + f);
@@ -1313,15 +1312,8 @@ static void desenharFiltros(float a, int ptr) {
       corTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (1.0f - fv));
     }
     if (fv > 0.02f) plrui_pilula_foco(pr, a * fv);
-    if (fv > 0.5f) em = 1;
-    {
-      int ink = em ? ajustes_tinta_foco() : 243;
-      uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
-                       : (ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66);
-      escreverTokBruta(papelBodyL(), rot, tc, pr.x + 22.0f, pr.y + 14.f, (float)rw + 8.0f, a);
-      escreverTokBruta(papelCap(), num, em ? tc : NV_C_GLASS_FG_66,
-                       pr.x + 22.0f + (float)rw + 10.0f, pr.y + 18.f, (float)nw + 8.0f, a);
-    }
+    escreverFoco(papelBodyL(), rot, ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, fv, pr.x + 22.0f, pr.y + 14.f, (float)rw + 8.0f, a);
+    escreverFoco(papelCap(), num, NV_C_GLASS_FG_66, fv, pr.x + 22.0f + (float)rw + 10.0f, pr.y + 18.f, (float)nw + 8.0f, a);
     if (ptr) ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, NULL, ptrFiltro, Z_FILTROS, f);
     x += pw + 10.0f;
   }
@@ -1440,7 +1432,7 @@ static void desenharEditorial(float a, int ptr, int paginaAtiva) {
         S.focoTravaQuadro = gfx_quadro_n;
         S.focoTravaRect = (GfxRect){ br.x, br.y + (br.h - DU_T04_H) * .5f, DU_T04_W, DU_T04_H };
       } else {
-        desenharChip(br, rot[i], ico[i], em, fmaxf(0.f, bw - natural) * .5f, em ? a : aEd);
+        desenharChip(br, rot[i], ico[i], foco_vivo(&S.acaoLinha, i, em), fmaxf(0.f, bw - natural) * .5f, em ? a : aEd);
         if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrAcao, Z_ACOES, i);
       }
       bx += bw + NV_R_COMPACT;
@@ -1471,7 +1463,8 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     float a0 = a;
     a = em ? a0 : a0 * aCel;
     // No fade reduzido o foco troca no KEYDOWN, antes de o conteúdo entrar.
-    if (em) f07_hd_foco(cell, NV_R_CONTAINER, fadeT01 ? (float)S.aberto : a0);
+    float fc = fadeT01 ? (float)em : foco_vivo(S.itens, slot, em);
+    if (fc > 0.005f) f07_hd_foco(cell, NV_R_CONTAINER, fc * (fadeT01 ? (float)S.aberto : em ? a0 : a));
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
     if (tex) {
@@ -1482,8 +1475,9 @@ static void desenharMural(float a, int ptr, int fadeT01) {
       desenharSuperficie(artR, 14.0f, 0, a);
     }
 
-    escreverTokBruta(papelBodyL(), tit, em ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
-                     cx + 2.f, cy + DU_SLOT_ART_H + DU_SLOT_PAD, DU_SLOT_W - 4.f, a);
+    escreverTokBruta(papelBodyL(), tit, NV_C_GLASS_FG,
+                     cx + 2.f, cy + DU_SLOT_ART_H + DU_SLOT_PAD, DU_SLOT_W - 4.f,
+                     a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, fc));
     formatarMetaCartao(e, meta, sizeof meta);
     escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_66,
                      cx + 2.f, cy + DU_SLOT_ART_H + DU_SLOT_PAD + NV_R_PANEL, DU_SLOT_W - 4.f, a);
@@ -1591,19 +1585,19 @@ static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
     if (idx < 0 || idx >= S.nDiasFolha) break;
     const PerfilDiaAtivo *dv = &S.diasFolha[idx];
     GfxRect lr = { x, ry + (float)i * 86.0f - off, w, 78.0f };
-    int em = (idx == S.diasSel);
+    float f = foco_vivo(S.diasFolha, idx, idx == S.diasSel);
     int wday = 0;
     char dCurta[32] = "", cabDia[64], durS[32];
 
-    if (em) plrui_linha_foco(lr, 16.0f, a);
+    if (f > 0.005f) plrui_linha_foco(lr, 16.0f, a * f);
     diaSemanaEpoch(S.ano, S.mes, dv->dia, &wday);
     idioma_data_curta(ajustes_idioma(), dv->dia, idioma_mes_curto(ajustes_idioma(), dv->mes - 1),
                       0, dCurta, sizeof dCurta);
     snprintf(cabDia, sizeof cabDia, "%s · %s", dCurta, i18n(DIAS_SEM[wday]));
     formatarDuracaoCol(dv->totalMinutos, durS, sizeof durS);
 
-    escreverTokBruta(papelBodyL(), cabDia, em ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
-                     lr.x + 18.0f, lr.y + 12.0f, lr.w - 150.0f, a);
+    escreverTokBruta(papelBodyL(), cabDia, NV_C_GLASS_FG, lr.x + 18.0f, lr.y + 12.0f, lr.w - 150.0f,
+                     a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, f));
     escreverTokBruta(papelCap(), dv->resumo, NV_C_GLASS_FG_45,
                      lr.x + 18.0f, lr.y + 44.0f, lr.w - 150.0f, a);
     escreverDirTok(papelCap(), durS, NV_C_GLASS_FG_66,
@@ -1652,18 +1646,13 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
     int em = (S.notaLinha == 0 && S.notaCol == n);
     int sel = (S.folhaEnt.nota10 == n && n > 0) || (n == 0 && S.folhaEnt.nota10 == 0 && em);
     char num[16];
-    if (em) {
-      gfx_cor(cr, 0.5f, ar, ag, ab, a);
-    } else if (sel) {
-      corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-    } else {
-      corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    }
+    float f = foco_vivo(&S.notaCol, n, em);
+    corTok(cr, 0.5f, sel ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON)
+                         : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
+    if (f > 0.005f) gfx_cor(cr, 0.5f, ar, ag, ab, a * f);
     snprintf(num, sizeof num, "%d", n);
     int nw = txt_largura_familia(papelBodyL(), num, txt_fonte_interface());
-    int ink = em ? ajustes_tinta_foco() : 243;
-    uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
-    escreverTokBruta(papelBodyL(), num, tc, cr.x + (cr.w - (float)nw) * 0.5f, cr.y + 22.0f, 40.0f, a);
+    escreverFoco(papelBodyL(), num, NV_C_GLASS_FG, f, cr.x + (cr.w - (float)nw) * 0.5f, cr.y + 22.0f, 40.0f, a);
     if (ptr) ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, clickNota, n, 0);
   }
 
@@ -1674,13 +1663,15 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
     int on = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
     float fr, fg, fb, fa;
     tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
-    if (em) plrui_linha_foco((GfxRect){ x - 12.0f, y - 6.0f, 240.0f, 52.0f }, 26.0f, a);
+    float f = foco_vivo(&S.notaCol, 100, em);
+    if (f > 0.005f) plrui_linha_foco((GfxRect){ x - 12.0f, y - 6.0f, 240.0f, 52.0f }, 26.0f, a * f);
     gfx_icone((GfxRect){ x, y + 10.0f, 20.0f, 20.0f }, "aj_heart", fr, fg, fb, fa * a);
     float cw = escreverTok(papelBody(), i18n("Coração"), NV_C_GLASS_FG, x + 32.0f, y + 6.0f, 160.0f, a);
     GfxRect swR = { x + 48.0f + cw, y + 6.0f, 52.0f, 28.0f };
-    if (on) gfx_cor(swR, 0.5f, ar, ag, ab, a);
-    else corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-    corTok((GfxRect){ swR.x + (on ? 27.0f : 3.0f), swR.y + 3.0f, 22.0f, 22.0f },
+    float lig = foco_vivo(&S.notaCol, 101, on);   // o botao corre ate o outro lado
+    corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (1.0f - lig));
+    gfx_cor(swR, 0.5f, ar, ag, ab, a * lig);
+    corTok((GfxRect){ swR.x + 3.0f + 24.0f * lig, swR.y + 3.0f, 22.0f, 22.0f },
            0.5f, NV_C_ACCENT_INK, a);
     if (ptr) ponteiro_alvo(x, y, 240.0f, 44.0f, NULL, clickCoracao, 0, 0);
   }
@@ -1701,17 +1692,11 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
       if (on) snprintf(rotBuf, sizeof rotBuf, "✓ %s", i18n(TAG_ROT[t]));
       else snprintf(rotBuf, sizeof rotBuf, "%s", i18n(TAG_ROT[t]));
 
-      if (em) {
-        plrui_pilula_foco(tr, a);
-      } else if (on) {
-        corTok(tr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-      } else {
-        corTok(tr, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-      }
-      int ink = em ? ajustes_tinta_foco() : 243;
-      uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
+      float f = foco_vivo(&S.notaCol, 200 + t, em);
+      fundoFoco(tr, on ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON)
+                       : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, a);
       int rw = txt_largura_familia(papelBody(), rotBuf, txt_fonte_interface());
-      escreverTokBruta(papelBody(), rotBuf, tc,
+      escreverFoco(papelBody(), rotBuf, NV_C_GLASS_FG, f,
                        tr.x + (tr.w - (float)rw) * 0.5f, tr.y + 13.0f, tr.w - 16.0f, a);
       if (ptr) ponteiro_alvo(tr.x, tr.y, tr.w, tr.h, NULL, clickTag, t, 0);
     }
@@ -1919,7 +1904,8 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
     uint32_t tc = NV_C_GLASS_FG;
     char dStr[112] = "";
 
-    if (em) plrui_linha_foco(lr, 18.0f, a);
+    { float f = foco_vivo(&S.acaoLinha, 100 + i, em);
+      if (f > 0.005f) plrui_linha_foco(lr, 18.0f, a * f); }
 
     if (id == ACT_DATA) {
       ico = "aj_calendar";

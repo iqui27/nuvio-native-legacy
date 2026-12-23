@@ -225,6 +225,15 @@ typedef struct {
 } SenseUi;
 
 static SenseUi S;
+// TROCA DE CENA: o estado como foi desenhado no quadro anterior e o da cena que
+// esta saindo. Sem ele a resposta nova apagava a velha em um quadro.
+static SenseUi cenaAntes, cenaVelha;
+static int     cenaAntesPs[2], cenaVelhaPs[2], cenaSemAlvos;
+static float   cenaSaiA;                 /* alfa da cena que sai; 0 = nenhuma */
+static float   cenaSegura;               /* s restantes com a pergunta anterior no ar enquanto a proxima nao chega */
+#define SUI_FOCO_K     17.0f
+#define CENA_SAI_MS    80.0f
+#define CENA_ENTRA_MS  160.0f
 static int daDock, voltarDock;
 // RECOLHIDO (I1): Voltar em Pensando/Pronto fecha o overlay e o pedido segue;
 // a pilula do relogio mostra o estado ate o usuario reabrir ou o pedido
@@ -290,6 +299,8 @@ static void psAcionar(const SuiTarg *t);
 static int psEvento(const SDL_Event *e);
 static void psPasso(float dt, Uint32 agora);
 static uint32_t psCenaId(void);
+static void psEstados(int *veloc, int *relatorio);
+static void psPorEstados(int veloc, int relatorio);
 static void psDesenhar(float a);
 static const char *psCampo(void);
 static void psAbrir(void);
@@ -892,6 +903,7 @@ static void pararVozSeAtiva(void) {
 static void pedirGuiada(const char *estado) {
   S.scrollY = S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
+  cenaSegura = 0.6f;
   senseacao_pedir(estado);
   S.est = senseacao_overlay_estado(&S.resp);
   construirTargets(0.0f);
@@ -1207,7 +1219,7 @@ static void garantirFocoValido(void) {
 static void animarFocoAlvos(float dt) {
   for (int i = 0; i < SUI_TARG_MAX; i++) {
     float alvo = (i == S.foco && i < S.nTargs) ? 1.0f : 0.0f;
-    if (dt > 0.0f) S.animTarg[i] = anim_mola(S.animTarg[i], alvo, dt, 18.0f);
+    if (dt > 0.0f) S.animTarg[i] = anim_mola(S.animTarg[i], alvo, dt, SUI_FOCO_K);
     else S.animTarg[i] = alvo;
   }
 }
@@ -2590,6 +2602,7 @@ static void acionarTarget(int tIdx) {
 }
 
 static void registrarAlvoRecorte(int idx, GfxRect r) {
+  if (cenaSemAlvos) return;
   float vx0 = SUI_X + SUI_PAD_X;
   float vx1 = SUI_X + SUI_W - SUI_PAD_BASE;
   float vy0 = SUI_VIEW_Y;
@@ -2836,6 +2849,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
     S.dotAlpha = 0.0f;
     S.palcoW = S.veu = 0.0f;
     S.cenaId = 0;
+    cenaSaiA = cenaSegura = 0.0f;
     liberarMinis();
     return;
   }
@@ -2901,17 +2915,40 @@ void senseui_atualizar(float dt, Uint32 agora) {
   { float w = SUI_W, h = S.stageH > 8.0f ? S.stageH : 220.0f;
     uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u;
     if (S.pausa) id = psCenaId();
+    if (S.est != SENSE_EST_PENSANDO || !S.cenaId) cenaSegura = 0.0f;
+    else if (cenaSegura > 0.0f) {   /* passo da guiada: nada de palco vazio no meio */
+      cenaSegura = fmaxf(0.0f, cenaSegura - dt);
+      id = S.cenaId;
+      w = S.palcoW; h = S.palcoH;
+    }
     if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
       S.palcoW = anim_mola2(&S.palcoVW, S.palcoW, w, dt, NV_MOTION_GLIDE_W);
       S.palcoH = anim_mola2(&S.palcoVH, S.palcoH, h, dt, NV_MOTION_GLIDE_W);
     }
-    if (id != S.cenaId) { S.cenaT = S.cenaId && S.alpha > 0.05f ? 0.0f : 1.0f; S.cenaId = id; }
-    S.cenaT += dt * 1000.0f / (red ? (float)NV_MOTION_FADE_REDUCED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    if (S.cenaT > 1.0f) S.cenaT = 1.0f;
+    if (id != S.cenaId) {
+      if (!S.cenaId || S.alpha <= 0.05f) { S.cenaT = 1.0f; cenaSaiA = 0.0f; }
+      else {
+        if (cenaSaiA <= 0.0f && S.cenaT > 0.05f) {   /* trocar no meio parte do alfa de agora */
+          float u = S.cenaT;
+          cenaVelha = cenaAntes;
+          memcpy(cenaVelhaPs, cenaAntesPs, sizeof cenaVelhaPs);
+          cenaSaiA = u * u * (3.0f - 2.0f * u);
+        }
+        S.cenaT = 0.0f;
+      }
+      S.cenaId = id;
+    }
+    { float meio = red ? (float)NV_MOTION_FADE_REDUCED_MS * 0.5f : 0.0f;
+      if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / (red ? meio : CENA_SAI_MS));
+      if (cenaSaiA <= (red ? 0.0f : 0.5f)) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
     { float alvo = palcoTipo() == PALCO_RESPOSTA ? 0.94f : 0.854f;
       S.veu = red || S.veu <= 0.0f ? alvo : anim_mola(S.veu, alvo, dt, NV_MOTION_VEIL_K); } }
-
+  // Guardada no fim do passo: a tecla do proximo quadro ja pode mudar a resposta.
+  if (S.cenaId && S.alpha > 0.05f && cenaSaiA <= 0.0f && cenaSegura <= 0.0f) {
+    cenaAntes = S;
+    psEstados(&cenaAntesPs[0], &cenaAntesPs[1]);
+  }
 }
 
 // ------------------------------------------------------------ desenho --------
@@ -3081,8 +3118,9 @@ static void marcaSense(GfxRect r, float a) {
 static float txtC(TxtEstilo est, const char *s, int cr, int cg, int cb, float x, float yc, float larg, float a) {
   TxtLinha l;
   if (!s || !s[0]) return 0.0f;
-  l = txt_linha_corta_bruta(est, s, cr, cg, cb, 255, larg);
-  txt_desenhar_alpha(l, x, yc - (float)l.h * 0.5f, a);
+  /* linha branca tingida: a tinta que muda com o foco nao gera textura por passo */
+  l = txt_linha_corta_bruta(est, s, 255, 255, 255, 255, larg);
+  txt_desenhar_tom(l, x, yc - (float)l.h * 0.5f, (float)cr / 255.0f, (float)cg / 255.0f, (float)cb / 255.0f, a);
   return (float)l.w;
 }
 // Manchete de 40 e 48: as pranchas fecham o entreletra em 2 % do corpo. Uma
@@ -3259,8 +3297,8 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
     TxtLinha tl;
     float x;
     if (maxW < 16.0f) maxW = 16.0f;
-    tl = ehChaveI18n ? txt_linha_corta(est, rotulo, tr, tg, tb, 255, maxW)
-                     : txt_linha_corta_bruta(est, rotulo, tr, tg, tb, 255, maxW);
+    tl = ehChaveI18n ? txt_linha_corta(est, rotulo, 255, 255, 255, 255, maxW)
+                     : txt_linha_corta_bruta(est, rotulo, 255, 255, 255, 255, maxW);
     x = r.x + (r.w - (float)tl.w) * 0.5f;
     if (temIco) {   /* a sobra diz a familia da pilula (ver pillLarguraTxt) */
       float sobra = r.w - (float)tl.w;
@@ -3271,7 +3309,8 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
       else gfx_icone(ir, icone, (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a);
       x = r.x + (sobra < 79.0f ? 54.0f : 56.0f);
     }
-    txt_desenhar_alpha(tl, x, r.y + (r.h - (float)tl.h) * 0.5f, a); }
+    txt_desenhar_tom(tl, x, r.y + (r.h - (float)tl.h) * 0.5f,
+                     (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a); }
 }
 
 static void desenharPilhaVidro(GfxRect r, const char *rotulo, int ehChaveI18n,
@@ -3353,9 +3392,12 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   barraFundo(r, a);
   /* rfEqe: o campo em foco acende a propria luz do Sense (nao vira chapa
      azul); o aro claro so com Contorno do vidro. */
-  if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
-      S.targs[S.foco].tipo == TARG_INPUT && ajustes_vidro_contorno())
-    gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * a);
+  if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && ajustes_vidro_contorno())
+    for (int i = 0; i < S.nTargs; i++)
+      if (S.targs[i].tipo == TARG_INPUT) {
+        if (S.animTarg[i] > 0.01f) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fminf(1.0f, S.animTarg[i]) * a);
+        break;
+      }
 
   /* marca de 32; com estado (feito, erro, desfeito) ela encolhe para 20 dentro
      de um aro de 32 e ganha o selo de 20 no canto (G6MdXo, D8S0lj, s9twd) */
@@ -4080,15 +4122,12 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
 static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
   /* F-22M (x1tW71/uv2vG): cada etapa troca em 240 ms — indicador, texto e
      cartoes juntos, subindo 8 px; reduzido troca direto. O ancoradouro do
-     painel (topo direito) nao se mexe. */
-  { static uint64_t genVista; static Uint32 tEtapa;
-    Uint32 agora = SDL_GetTicks();
-    if (S.resp.geracao != genVista) { genVista = S.resp.geracao; tEtapa = agora; }
-    if (!ajustes_animacoes_reduzidas() && agora - tEtapa < 240u) {
-      float u = (float)(agora - tEtapa) / 240.0f, ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
-      a *= ec;
-      curY += 8.0f * (1.0f - ec);
-    } }
+     painel (topo direito) nao se mexe. A opacidade ja vem da troca de cena
+     (80 de saida + 160 de entrada): aqui so os 8 px, no mesmo relogio. */
+  if (!ajustes_animacoes_reduzidas()) {
+    float v = 1.0f - anim_clamp(S.cenaT, 0.0f, 1.0f);
+    curY += 8.0f * v * v * v;
+  }
   if (perguntaTempo(bl)) desenharCenaTempo(bl, curY, a);
   else desenharCenaGuiada(bl, curY, a);
 }
@@ -4354,7 +4393,9 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     }
     if (bl->nFatos > 1 + n) {
       txtC(TXT_SENSE_24, bl->fatos[1 + n][0], tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), r.x + 22.0f, r.y + 100.0f, r.w - 44.0f, a);
-      blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], tintaMix(194, 74, f), tintaMix(206, 85, f), tintaMix(227, 112, f), r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a, 2);
+      /* bloco nao tem tom: as duas tintas prontas cruzam no mesmo lugar */
+      if (f < 0.99f) blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], 194, 206, 227, r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a * (1.0f - f), 2);
+      if (f > 0.01f) blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], 74, 85, 112, r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a * (f < 0.99f ? f : 1.0f), 2);
     }
     registrarAlvoRecorte(i, r);
   }
@@ -4564,41 +4605,8 @@ static void desenharEscutaCompacta(float a) {
 
 #include "sensepausaui.h"
 
-void senseui_desenhar(Uint32 agora) {
-  float a = S.alpha * S.alpha * (3.0f - 2.0f * S.alpha);   /* desaceleracao suave */
-  a *= daDock ? revelarDock : 1;
-  if (daDock && a < .001f) return;
-  if (!S.aberta && a < 0.01f) return;
-
-  ponteiro_camada();
-
-  // Escuta compacta (O1-01): a pilula do relogio cresce para a esquerda.
-  if (escutaCompacta()) { desenharEscutaCompacta(a); return; }
-
-  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
-  if (S.daPausa) psFundo(tela, a);
-  gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), (S.veu > 0.0f ? S.veu : 0.854f) * a);
-  gfx_vidro_cobrir();
-  float stageH = S.palcoH > 8.0f ? S.palcoH : S.stageH > 8.0f ? S.stageH : 220.0f;
-  float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
-  GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
-  S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
-  desenharPalco(stage, a);
-
-  // Barra superior: pilula da frase + chrome da direita
-  desenharPilhaFrase(a, agora);
-  desenharChromeDireita(a);
-
-  // o conteudo novo entra enquanto o palco se ajusta
-  { float u = S.cenaT <= 0.0f ? 0.0f : S.cenaT;
-    a *= 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u); }
-
-  // Conteudo dentro de area recortada
-  if (stageH > 84.0f)
-    gfx_recorte(stage.x + 4.0f, SUI_VIEW_Y - 2.0f, stage.w - 8.0f, stageH - 82.0f);
-  else
-    gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
-
+// O que ha dentro do palco, abaixo da barra.
+static void desenharCena(float a) {
   if (S.pausa) {
     psDesenhar(a);
   } else if (S.overlay) {
@@ -4838,7 +4846,61 @@ void senseui_desenhar(Uint32 agora) {
   } else {
     desenharCenaRepouso(a);
   }
+}
+// A cena anterior, pelo estado guardado quando ela trocou (80 ms de saida).
+static void desenharCenaVelha(const SenseUi *cena, const int *ps, float a) {
+  static SenseUi atual;
+  int v, r;
+  atual = S;
+  psEstados(&v, &r);
+  S = *cena;
+  psPorEstados(ps[0], ps[1]);
+  cenaSemAlvos = 1;
+  desenharCena(a);
+  cenaSemAlvos = 0;
+  psPorEstados(v, r);
+  S = atual;
+}
 
+void senseui_desenhar(Uint32 agora) {
+  float a = S.alpha * S.alpha * (3.0f - 2.0f * S.alpha);   /* desaceleracao suave */
+  a *= daDock ? revelarDock : 1;
+  if (daDock && a < .001f) return;
+  if (!S.aberta && a < 0.01f) return;
+
+  ponteiro_camada();
+
+  // Escuta compacta (O1-01): a pilula do relogio cresce para a esquerda.
+  if (escutaCompacta()) { desenharEscutaCompacta(a); return; }
+
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  if (S.daPausa) psFundo(tela, a);
+  gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), (S.veu > 0.0f ? S.veu : 0.854f) * a);
+  gfx_vidro_cobrir();
+  float stageH = S.palcoH > 8.0f ? S.palcoH : S.stageH > 8.0f ? S.stageH : 220.0f;
+  float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
+  GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
+  S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
+  desenharPalco(stage, a);
+
+  // Barra superior: pilula da frase + chrome da direita
+  desenharPilhaFrase(a, agora);
+  desenharChromeDireita(a);
+
+  // Conteudo dentro de area recortada
+  if (stageH > 84.0f)
+    gfx_recorte(stage.x + 4.0f, SUI_VIEW_Y - 2.0f, stage.w - 8.0f, stageH - 82.0f);
+  else
+    gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
+
+  // A que sai apaga no lugar e a nova comeca nos ultimos 40 ms dela: nem um quadro
+  // de palco vazio, nem duas perguntas legiveis ao mesmo tempo.
+  if (cenaSegura > 0.0f) desenharCenaVelha(&cenaAntes, cenaAntesPs, a);
+  else {
+    float u = anim_clamp(S.cenaT, 0.0f, 1.0f);
+    if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
+    if (cenaSaiA <= 0.0f || u > 0.0f) desenharCena(a * u * u * (3.0f - 2.0f * u));
+  }
   gfx_sem_recorte();
 }
 

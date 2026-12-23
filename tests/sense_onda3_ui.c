@@ -20,6 +20,7 @@
 #include "farolgosto.h"
 #include "farolsinal.h"
 #include "faroltexto.h"
+#include "agenda.h"
 #include "ajustes.h"
 #include "botoes.h"
 #include "catalogo.h"
@@ -716,11 +717,15 @@ static SDL_Event tecla(SDL_Keycode k) {
   return e;
 }
 
+// Um passo e os quadros da troca de cena: a anterior apaga em 80 ms, sem alvos,
+// antes de a nova entrar.
 static void frameSenseUi(float dt) {
-  g_nTxt = 0;
-  senseui_atualizar(dt, g_ticks);
-  senseui_desenhar(g_ticks);
-  g_ticks += 33u;
+  for (int i = 0; i < (dt > 0.0f ? 5 : 1); i++) {
+    g_nTxt = 0;
+    senseui_atualizar(dt, g_ticks);
+    senseui_desenhar(g_ticks);
+    g_ticks += 33u;
+  }
 }
 
 static void frameAchaUi(float dt) {
@@ -1367,6 +1372,12 @@ static int g_playerAberto, g_salvou;
 int player_aberto(void) { return g_playerAberto; }
 int ilhasalvar_perguntar(const CatItem *ci, int entrar) { (void)ci; (void)entrar; return 0; }
 void ilhasalvar_executar(const CatItem *ci, int entrar) { (void)ci; if (entrar) g_salvou++; }
+static AgItem g_estreia;
+static int g_avisoLigado;
+const AgItem *agenda_registro(const char *imdb) { return g_estreia.imdb[0] && !strcmp(imdb, g_estreia.imdb) ? &g_estreia : NULL; }
+int agenda_pode_lembrar(const char *imdb) { return agenda_registro(imdb) != NULL; }
+int agenda_lembrete(const char *imdb) { return agenda_registro(imdb) && g_avisoLigado; }
+int agenda_alternar_lembrete(const char *imdb) { return agenda_registro(imdb) ? (g_avisoLigado = !g_avisoLigado) : 0; }
 static void apertar(SDL_Keycode k) { SDL_Event e = tecla(k); senseui_evento(&e); frameSenseUi(0.05f); }
 static void testarObraEDiagnostico(void) {
   char imdb[64] = "", telaP[64] = "";
@@ -1394,6 +1405,19 @@ static void testarObraEDiagnostico(void) {
   apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
   assert(g_salvou == 1 && !senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e));
 
+  /* z0ztCB: filme por estrear. "Abrir" fica apagado e fora do foco e do
+     ponteiro; de "Avisar na estreia", ESQUERDA vai ao campo e DIREITA volta. */
+  snprintf(g_estreia.imdb, sizeof g_estreia.imdb, "%s", g_cat[0].imdb);
+  snprintf(g_estreia.dataProx, sizeof g_estreia.dataProx, "2099-12-12");
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  assert(acharAlvoSensePorRotulo("Avisar na estreia") >= 0 && acharAlvoSensePorRotulo("Abrir") < 0);
+  apertar(SDLK_RETURN);
+  assert(g_avisoLigado == 1);
+  apertar(SDLK_LEFT); apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(g_avisoLigado == 0 && senseui_aberto() && !senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e));
+  g_estreia.imdb[0] = 0;
+
   senseui_abrir_frase("Comparar Comédia Clássica 1 e Comédia Clássica 2");
   frameSenseUi(0.05f);
   { int alvo = acharAlvoSensePorRotulo("Abrir no Comparar");
@@ -1415,6 +1439,16 @@ static void testarObraEDiagnostico(void) {
     assert(alvo >= 0);
     clicarAlvoSense(alvo);
     assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "fontes")); }
+  /* e "Tentar de novo" reinicia a reproducao, sem repetir a pergunta */
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Tentar de novo");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "tentar"));
+    for (int i = 0; i < 20; i++) frameSenseUi(0.05f);   // a saida apaga
+    assert(!senseui_aberto()); }
   g_playerAberto = 0;
   senseui_fechar();
   senseacao_limpar();
