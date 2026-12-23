@@ -2845,6 +2845,10 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
     const char *f = c->texto && c->texto[0] ? c->texto : c->linha;
     if (f && f[0])
       txt_bloco_corta(TXT_PAPEL_BODY_L, f, GFX_TOK_BYTES(NV_C_GLASS_FG), cx, y, cw, 27.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+    if (modalAviso && c->estado && c->estado[0]) {   // o prazo da enquete, no pe do cartaz
+      TxtLinha e = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, c->estado, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw);
+      txt_desenhar_alpha(e, cx, ay + lh - 10.0f - (float)e.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    }
   } else {
     GLuint lt = c->logo && c->logo[0] ? tex_obter_larg_qualquer(c->logo, MD_LOGO_W) : 0;
     float al = lt ? tex_aspecto(c->logo) : 0.0f;
@@ -2902,6 +2906,11 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
       gfx_cor(r, 0.5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - focoModal(i)));
       botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
     } }
+  if (c->resultado && c->estado && c->estado[0]) {   // total de votos e prazo, na ponta da linha do Ok
+    TxtLinha t = txt_linha(TXT_PAPEL_LABEL_S, c->estado, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(t, m.x + m.w - MD_PAD - (float)t.w, by + (MODAL21_BOTAO_H - (float)t.h) * 0.5f,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  }
   if (c->salvos) {   // "Salvos" e a seta: o lado para onde a tecla leva
     float xr = m.x + m.w - MD_PAD, yc = by + MODAL21_BOTAO_H * 0.5f, ap = a * GFX_TOK_A(NV_C_GLASS_FG_66);
     TxtLinha t = txt_linha(TXT_PAPEL_LABEL_S, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
@@ -2925,8 +2934,9 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
                          .texto = c->fala[0] ? c->fala : c->texto, .rosto = c->rosto, .rostoNome = c->rostoNome,
                          .temRosto = c->rostoNome[0] != 0, .salvos = c->salvos, .resultado = c->resultado };
     if (c->resultado) {   // TlcHt: "Obrigado pelo voto" em cima, a pergunta embaixo, sem arte
-      p.arte = ""; p.titulo = c->kicker; p.texto = c->titulo; p.estado = "";
-    } else if (!c->salvos && strcmp(modalChave, ILHA_ACAO_CHAVE)) p.texto = c->rodape;   // o782PK
+      snprintf(linha, sizeof linha, "%s%s%s", c->estado, c->estado[0] && c->linha[0] ? " · " : "", c->linha);
+      p.arte = ""; p.titulo = c->kicker; p.texto = c->titulo; p.estado = linha;
+    } else if (!c->salvos && strcmp(modalChave, ILHA_ACAO_CHAVE)) { p.texto = c->rodape; p.estado = c->estado; }   // o782PK
     return layoutPilulaCrescida(m, &p, a, desenha);
   }
   if (desenha) modalBotaoLinhas = 1;
