@@ -62,6 +62,8 @@ void legimagem_valores(int *l, int *p, int *a) {
 #define VARIANTE "tv-webos"
 #elif defined(NV_TOUCH_UI)
 #define VARIANTE "touch"
+#elif defined(NV_ANDROID)
+#define VARIANTE "android"
 #else
 #define VARIANTE "desktop"
 #endif
@@ -116,7 +118,11 @@ Uint32 SDL_GetTicks(void) { return fakeTicks; }
 const char *i18n(const char *s) { return s; }
 int perfis_ativo(void) { return 0; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
-int ajustes_audio_externo(void) { return 1; }
+static int mockExt = 1;
+int ajustes_audio_externo(void) { return mockExt; }
+#ifdef NV_ANDROID
+int ajustes_rapido_op(const char *chave) { return !strcmp(chave, "externalAudioLocal") ? 7001 : -1; }
+#endif
 int ajustes_audio_externo_avisar_grande(void) { return 0; }
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
 int ajustes_audio_externo_ocultar_copias(void) { return 1; }
@@ -158,12 +164,14 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
+#ifdef NV_TB_QUEIMA
+int video_tpk_queimada(void) { return -1; }
+int video_tpk_doador_na_queima(void) { return 0; }
+#endif
 #if TV_AUDIO
 int doa_disponivel(void) { return 1; }
 int doa_faixas_arquivo(DoaRendicao *out, int max) { (void)out; (void)max; return 0; }
 int video_tv_dts(void) { return 0; }
-int video_tpk_queimada(void) { return -1; }
-int video_tpk_doador_na_queima(void) { return 0; }
 int video_audio_arquivo(VideoFaixa *out, int max) {
   int n = arqN_ < max ? arqN_ : max;
   memcpy(out, arqF_, sizeof *out * (size_t)n);
@@ -253,7 +261,11 @@ int ajustes_leg2_op(int campo) { static int z; return z; }
 void ajustes_leg2_restaurar(void) { }
 unsigned ajustes_leg_borda_rgb(int corBorda) { static unsigned z; return z; }
 int ajustes_modo_noite(void) { static int z; return z; }
-int ajustes_op_definir(int op, int v) { static int z; return z; }
+int ajustes_op_definir(int op, int v) {
+#ifdef NV_ANDROID
+  if (op == 7001 && v == 0) return mockExt = 1;
+#endif
+  (void)op; (void)v; return 0; }
 int ajustes_op_indice(int op) { static int z; return z; }
 int ajustes_op_n(int op) { static int z; return z; }
 const char * ajustes_op_texto(int op) { return ""; }
@@ -299,6 +311,8 @@ void legenda_desligar(void) { }
 const char * legenda_idioma(const char *idioma, const char *arquivo) { return ""; }
 void legendasui_abrir(void) { }
 float legendasui_altura(void) { static float z; return z; }
+int legendasui_pagina(void) { return 0; }
+void legendasui_corpo_de(int pagina, GfxRect corpo, float a) { (void)pagina; (void)corpo; (void)a; }
 void legendasui_corpo(GfxRect corpo, float a) { }
 int legendasui_evento(const SDL_Event *e) { static int z; return z; }
 void legendasui_id_addon(const Legenda *l, char out[24]) { out[0] = 0; }
@@ -331,6 +345,7 @@ void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) { if (a > 0.0f) focoDesenhado = r; }
 void plrui_material(GfxRect r, float raioPx, int modal, float a) { }
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a) { static float z; return z; }
 float plrui_seg_largura(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a, float largura) { static float z; return z; }
@@ -347,6 +362,17 @@ int tex_falhou(const char *caminho) { static int z; return z; }
 GLuint tex_obter_larg(const char *caminho, float largLayout) { static GLuint z; return z; }
 float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
+  (void)l; (void)q; (void)r; (void)g; (void)b; (void)a;
+}
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){0};
+}
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { }
 int txt_largura(TxtEstilo estilo, const char *s) { static int z; return z; }
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW, TxtFamilia familia) { (void)familia; return txt_linha_corta(estilo, s, r, g, b, a, maxW); }
@@ -534,6 +560,29 @@ int main(void) {
   mk_faixa(1, "de", "ac3", 6);
   audioext_alvo("tt0120737");
   audioext_inicio_reproducao(curVideoUrl);
+
+#ifdef NV_ANDROID
+  /* 0. The setting is off out of the box: the switch is still on the sheet
+   * while there are other sources, and OK on it turns the setting on. */
+  mockExt = 0;
+  totalSources = 1;
+  faixas_abrir_em(0);
+  quadro();
+  CHECA(!focarLinha(FXA_ENTRADA, NULL), "no other source: no row");
+  totalSources = 3;
+  faixas_abrir_em(0);
+  quadro();
+  CHECA(viu("Áudio de outra versão"), "the row is drawn with the setting off");
+  CHECA(focarLinha(FXA_ENTRADA, NULL), "the row takes the focus with the setting off");
+  tecla(SDLK_RETURN);
+  CHECA(mockExt == 1, "OK turns the setting on");
+  CHECA(exPagAtiva() && exPag == EXP_LISTA, "and opens the other source's page");
+  quadro();
+  CHECA(viu("Library 1080p PL"), "with its versions");
+  while (exPagAtiva()) tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  OK("0. the row is offered with the setting off and OK turns it on");
+#endif
 
   /* 1. The sheet, then the other source's page. */
   faixas_abrir_em(0);

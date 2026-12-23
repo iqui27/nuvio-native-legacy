@@ -376,10 +376,10 @@ static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,f
   float h=56.0f,pad=24.0f;
   float w=(icon?pad+20.0f+8.0f:pad)+gd_larg(GD_BODYL,txt)+pad;
   GfxRect r={x,y,w,h};
-  int f=id&&gv_btn_foc(id);
+  float f=id?gv_ff(id):0;
   int sol=!ajustes_vidro();
-  if(f)gd_cor(r,h*0.5f,dvr_perigo(),1);
-  else gd_cor(r,h*0.5f,sol?NV_C_SOLID_KEY:NV_C_GLASS_KEY,1);
+  if(f<1)gd_cor(r,h*0.5f,sol?NV_C_SOLID_KEY:NV_C_GLASS_KEY,1);
+  gd_cor(r,h*0.5f,dvr_perigo(),f);
   unsigned ink=NV_C_TEXT_PRIMARY;
   float tx=x+pad;
   if(icon){gd_icone(icon,tx,y+(h-20.0f)*0.5f,20.0f,ink);tx+=28.0f;}
@@ -389,20 +389,6 @@ static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,f
 }
 /* Relogio das folhas D-01..D-03: fio, hora em Title/700 e avatar cheio de 38 a
  * 24 da borda (iMdRh). */
-static void dvr_relogio_folha(float dir){
-  time_t now=time(NULL);char hh[16];hora_tela_t(hh,sizeof hh,now);
-  float ax=dir-24.0f-38.0f,w=gd_larg(GD_TITLE,hh),hx=ax-14.0f-w;
-  gd_cor((GfxRect){hx-15.0f,54.0f,1,20},0,NV_C_GLASS_DIVIDER,1);
-  gd_tx(GD_TITLE,hh,NV_C_GLASS_FG,hx,47.0f,w+4.0f);
-  const ContaPerfil *p=perfis_item_ativo();
-  if(p&&p->avatarUrl[0]){menu_avatar_d21(ax,45.0f,38.0f,1);return;}
-  unsigned cor=NV_C_AVATAR_VIOLET,v=0;
-  if(p&&p->corHex[0]&&sscanf(p->corHex[0]=='#'?p->corHex+1:p->corHex,"%6x",&v)==1)cor=(v<<8)|255u;
-  gd_cor((GfxRect){ax,45.0f,38,38},19.0f,cor,1);
-  char ini[8];gv_iniciais(p&&p->nome[0]?p->nome:"?",ini,sizeof ini);
-  TxtEstilo e=dvr_f(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT);
-  dvr_tx(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT,ini,NV_C_ACCENT_INK,ax+(38.0f-gd_larg(e,ini))*.5f,45.0f+(38.0f-dvr_caixa(NV_TXT_CAPTION_SIZE))*.5f,38.0f);
-}
 /* Folhas D-01..D-04d: a forma e a morph T5 da folha comum, com o corpo em
  * degrade neutro, sem traco. `editor` = familia D-04a..d (raio 36, fio sob o
  * titulo e o relogio compacto da capsula). */
@@ -438,7 +424,7 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
     const unsigned c[2]={dvr_alfa(editor?NV_C_HOME21_C_1B2029:NV_C_HOME21_C_212636,(vidro?.96f:1)*fa),
                          dvr_alfa(editor?NV_C_GLASS_TINTA:NV_C_HOME21_C_14171D,(vidro?.97f:1)*fa)};
     gfx_degrade(r,raio,0,2,p,c);
-    if(editor)gd_relogio(r.x+r.w,1);else dvr_relogio_folha(r.x+r.w);
+    gd_relogio(r.x+r.w,1);
   }
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
   gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;
@@ -613,7 +599,7 @@ static void gv_dvr_sheet(void){
       const TxtEstilo t_st=dvr_f(18,grava?600:500);
       float rh=72.0f;
       dvr_marca_scroll(i,y,rh);
-      if(eleg&&gv_btn_foc(2900+i))gd_cor((GfxRect){x,y,w,rh},DVR_R_LINHA,c_linha,1);
+      if(eleg)gd_cor((GfxRect){x,y,w,rh},DVR_R_LINHA,c_linha,gv_ff(2900+i));
       float bw=eleg?gd_pilula_w("aj_x",i18n("Cancelar"),56.0f):0.0f;
       float stw=gd_larg(t_st,i18n(st)),stx=x+w-20.0f-(eleg?bw+16.0f:0.0f)-stw;
       gd_icone(ic,x+20.0f,y+24.0f,24.0f,NV_C_GLASS_FG);
@@ -642,11 +628,11 @@ static void gv_dvr_sheet(void){
                        grav[i].smbEstado==DVR_SMB_ERRO?NV_C_PRESSURE_CRIT:DVR_C_APOIO;
       float rh=67.0f;
       dvr_marca_scroll(8+i,y,rh);
-      int foc_play=gv_btn_foc(2910+i),foc_del=gv_btn_foc(2920+i);
-      if(foc_play||foc_del)gd_cor((GfxRect){x,y,w,rh},DVR_R_LINHA,c_linha,1);
-      float play_w=w-bw-12.0f,ics=foc_play||foc_del?32.0f:24.0f;
+      float f_play=gv_ff(2910+i),f_lin=fminf(1,f_play+gv_ff(2920+i));
+      gd_cor((GfxRect){x,y,w,rh},DVR_R_LINHA,c_linha,f_lin);
+      float play_w=w-bw-12.0f,ics=anim_mistura(24.0f,32.0f,f_lin);
       GfxRect play_r={x,y,play_w,rh};
-      if(foc_play)gv_linha_foco(gv_foco_folha(play_r),NV_R_TILE,1);
+      gv_linha_foco(play_r,NV_R_TILE,f_play);
       gd_icone("aj_play",x+20.0f,y+(rh-ics)*0.5f,ics,NV_C_GLASS_FG);
       float tx=x+20.0f+ics+16.0f,stw=gd_larg(t_apoio,i18n(smbs)),stx=x+play_w-20.0f-stw,tw=stx-tx-16.0f;
       dvr_tx(22,600,grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,NV_C_GLASS_FG,tx,y+8.0f,tw);

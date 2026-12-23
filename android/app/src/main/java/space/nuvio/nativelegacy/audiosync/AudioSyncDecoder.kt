@@ -16,6 +16,12 @@ import androidx.media3.decoder.ffmpeg.AudioSyncFfmpegDecoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Takes the decoded mono audio, in presentation order. */
+internal interface AnalisadorPcm {
+    fun reset()
+    fun accept(samples: FloatArray, count: Int, sampleRate: Int, timeUs: Long)
+}
+
 /**
  * Decodes the copied compressed audio on its own low-priority thread with a private [MediaCodec]
  * and feeds mono PCM to [analyzer]. The same thread also analyses the player's own decoded audio
@@ -27,8 +33,8 @@ import java.nio.ByteOrder
  * queues are bounded; if analysis falls behind, input is dropped and the gap is left unknown.
  */
 internal class AudioSyncDecoder(
-    private val analyzer: SpeechAnalyzer,
-    private val liveAnalyzer: SpeechAnalyzer,
+    private val analyzer: AnalisadorPcm,
+    private val liveAnalyzer: AnalisadorPcm,
     /**
      * Whether a vendor decoder that allows several instances may be used. Off for extra decoders
      * next to the look-ahead one, which keep to platform software decoders and FFmpeg.

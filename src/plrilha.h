@@ -76,6 +76,9 @@ void plrilha_hora_atual(char *h, size_t n);
 int  plrilha_fim_atual(char *out, size_t n);
 // Suppress island drawing for this frame while a top-right sheet owns the anchor.
 void plrilha_suprimir_quadro(void);
+// Quem suprimiu e esta recolhendo ate a capsula: no quadro em que sair, ela
+// continua deste retangulo, inteira, em vez de acender do zero.
+void plrilha_nascer_de(GfxRect r);
 // A-01 a A-12. Cede só a cápsula passiva neste quadro, mantendo pedidos,
 // avisos, OSD, progresso de pressão e anel de carregamento.
 void plrilha_ceder_relogio(void);

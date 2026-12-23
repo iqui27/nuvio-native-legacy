@@ -21,6 +21,8 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "focovivo.h"
+#include "plracao.h"
 #include "layout.h"
 #include "legenda.h"
 #include "mkvass.h"
@@ -123,6 +125,7 @@ static void exPasso(Uint32 agora);
 static void exEpPreparar(void);
 #endif
 static float anim;
+static float veuA;
 // 0..1: a folha de legenda virando a BARRA DE ESTILO no topo (barra_desenhar).
 static float animTopo;
 #define FX_BARRA_COLS 4
@@ -1023,13 +1026,18 @@ static unsigned extEpGerVisto;
 static int extFontesN(void) { return exEpN > 0 ? audioextep_n() : stream_n(); }
 static const Stream *extFonte(int i) { return exEpN > 0 ? audioextep_item(i) : stream_item(i); }
 static int extMenu(void) {
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
-  return ajustes_audio_externo() && !player_id_canal()[0];
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
+  return !queimando() && ajustes_audio_externo() && !player_id_canal()[0];
 #else
   return 0;
 #endif
 #endif
 }
+#ifdef NV_ANDROID
+// The setting is off out of the box: with other sources in hand the Audio
+// sheet still shows its switch, off, and OK there turns the setting on.
+static int extOferta(void) { return !queimando() && !ajustes_audio_externo() && !player_id_canal()[0] && stream_n() > 1; }
+#endif
 // The version's cut against the picture playing: -1 the same length
 // (measured this session), 1 another cut (measured, or a cut name the
 // picture does not share), 0 unknown. *seg: the measured difference.
@@ -1150,8 +1158,13 @@ static void extMontar(int forcar) {
   o.semDts = 0;
 #endif
 #else
-  // DTS conversion off: another version's DTS only on a TV that decodes it.
+  // DTS conversion off: another version's DTS only on a TV that decodes it
+  // (the Android player always does: passthrough or its own decoder).
+#ifdef NV_ANDROID
+  o.semDts = 0;
+#else
   o.semDts = ajustes_dts_desligado() && !video_tv_dts();
+#endif
 #endif
   o.ocultarCopias = ajustes_audio_externo_ocultar_copias();
   o.ordemAddon = ajustes_audio_externo_ordem_addon();
@@ -1185,7 +1198,11 @@ static int auGrupoDe(const char *l) {
   return -1;
 #else
 static int nExtras(void) {
+#ifdef NV_ANDROID
+  if (!extMenu()) return extOferta();
+#else
   if (!extMenu()) return 0;
+#endif
   return (audioext_tocando() ? 2 : 0) + audioOutraVersao() + (extEntradaVisivel() ? 1 : 0);
 #endif
 }
@@ -2577,6 +2594,12 @@ static void ativarExterna(int row) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
     exAbrir(-1);  // all external versions, independent of the language pages
 #else
+#ifdef NV_ANDROID
+    if (!ajustes_audio_externo()) {
+      int op = ajustes_rapido_op("externalAudioLocal");
+      if (op < 0 || !ajustes_op_definir(op, 0)) return;
+    }
+#endif
     exAbrir();
 #endif
   }
@@ -3224,6 +3247,9 @@ void faixas_atualizar(float dt, Uint32 agora) {
   { static PlrCurvaAnim curva;   // M6: a folha nasce da Ilha
     anim = passoCurvaAnim(&curva, anim, aberta, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt,
                           anim_politica_reduzida || ajustes_animacoes_reduzidas()); }
+  // O veu tem a mola dele: na curva da caixa ele clareava a tela toda no ultimo quadro.
+  veuA = anim_politica_reduzida || ajustes_animacoes_reduzidas() ? anim
+       : anim_mola(veuA, aberta ? 1.0f : 0.0f, dt, aberta ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
@@ -3406,16 +3432,25 @@ void faixas_atualizar(float dt, Uint32 agora) {
 }
 
 // Traz a linha focada para dentro da janela visivel, mexendo o MINIMO: so
-// quando o foco passa de uma das bordas. Rolar sempre para centralizar faria a
+// quando o foco chega a uma das bordas. Rolar sempre para centralizar faria a
 // lista inteira andar a cada tecla, que num D-pad e desorientador.
 static void ajustarRolagem(void) {
-  int n = nLinhas(coluna), f = foco[coluna], *r = &rolagem[coluna];
   if (visiveis < 1) return;
-  if (f < *r) *r = f;
-  else if (f >= *r + visiveis) *r = f - visiveis + 1;
-  if (*r > n - visiveis) *r = n - visiveis;
-  if (*r < 0) *r = 0;
+  rolagem[coluna] = plrRolaTopo(rolagem[coluna], foco[coluna], nLinhas(coluna), visiveis);
 }
+
+// O FOCO DAS FOLHAS: um valor por linha, que acende e apaga no lugar. A chave
+// separa as listas; a linha e o indice do dado.
+enum { FV_LISTA = 0, FV_SOM = 1000, FV_ESTILO = 1100, FV_AMOSTRA = 1200, FV_FONTE = 1300,
+       FV_SCAN = 1600, FV_SINC = 1700, FV_EXT = 1800, FV_EXT_FAIXA = 4000, FV_CHAVE = 5000 };
+static const char fvFolha;
+static float fv(int chave, int sel) { return foco_vivo(&fvFolha, chave, sel); }
+// Linha branca + tinta no desenho: `c` de 0 a 255, com o azul um ponto abaixo.
+static void txtTom(TxtLinha l, float x, float y, float c, float a) {
+  txt_desenhar_tom(l, x, y, c / 255.0f, c / 255.0f, (c < 254.0f ? c - 2.0f : 253.0f) / 255.0f, a);
+}
+static TxtLinha branca(TxtEstilo e, const char *t) { return txt_linha(e, t, 255, 255, 255, 255); }
+static TxtLinha brancaCorta(TxtEstilo e, const char *t, float w) { return txt_linha_corta(e, t, 255, 255, 255, 255, w); }
 
 // --- O DESENHO: A ILHA DO RELOGIO CRESCIDA (Glass UI, mockup de 03/10) ---------
 //
@@ -3481,17 +3516,17 @@ static void partirRotulo(const char *r, char *nome, size_t tn, char *sub, size_t
 }
 
 // O "rosto" do idioma: o codigo em caixa alta num quadrado de 52.
-static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, int sel, float a) {
-  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, (sel ? 0.12f : 0.07f) * a);
-  else if (sel) gfx_cor(r, 16.0f / r.h, 0.22f, 0.227f, 0.259f, a);
-  else gfx_cor(r, 16.0f / r.h, 0.125f, 0.129f, 0.153f, a);
+static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, float f, float a) {
+  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, anim_mistura(0.07f, 0.12f, f) * a);
+  else gfx_cor(r, 16.0f / r.h, anim_mistura(0.125f, 0.22f, f), anim_mistura(0.129f, 0.227f, f),
+               anim_mistura(0.153f, 0.259f, f), a);
   if (icone) {
-    gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
+    gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, anim_mistura(0.7f, 1.0f, f) * a);
   } else if (idioma && idioma[0]) {
     const char *c = ling_selo(idioma);
-    int k = sel ? 255 : 178;
-    TxtLinha l = txt_linha(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c, k, k, k, 255);
-    txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
+    float k = anim_mistura(178.0f, 255.0f, f) / 255.0f;
+    TxtLinha l = branca(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c);
+    txt_desenhar_tom(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, k, k, k, a);
   }
 }
 
@@ -3543,6 +3578,8 @@ static void extDetalhes(int indice, const char *idioma, char *sub, size_t tam, i
 #ifdef NV_TPK
   // DTS, TrueHD and the others reach the TV as AC-3 5.1 or AAC stereo.
   if (audioext_converte(en->codec)) {
+#elif defined(NV_ANDROID)
+  if (0) {   // the Android player opens every codec as it is
 #else
   // DTS, TrueHD and the others reach the TV as AC-3 5.1 or AAC stereo; DTS
   // as it is when conversion is off and the TV decodes DTS.
@@ -3582,6 +3619,7 @@ static const char *extNomeIdioma(const char *idioma) {
 
 // F11-11 / F11-12: placa de foco com anel branco 2 px ($text-primary) nas folhas P4b/P4c.
 static void focoLinhaFolha(GfxRect lr, float raioPx, float a) {
+  if (a <= 0.002f) return;
   if (telefoneui_ativo()) plrui_linha_foco_aro(lr, raioPx, a);
   else gfx_cor(lr, raioPx / lr.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a);
   gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
@@ -3598,7 +3636,7 @@ static void chaveFaixas(float x, float cy, float f, float a) {
 // A row of the audio of another source: Audio sync, Match automatically,
 // this file's own audio, or "From another source" (the count and a chevron;
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
-static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
+static void linhaExterna(int i, float x, float y, float w, int sel, float f, float a) {
   int k, tipo = tipoLinha(i, &k), ativo = 0, c = sel ? 255 : telefoneui_ativo() ? 219 : 243, cs = 122, entrada = 0;
   char nome[112] = "", sub[224] = "", val[24] = "";
   const char *icone = NULL, *idioma = NULL;
@@ -3624,12 +3662,12 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
     TxtLinha titulo = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n(fonte ? "Fonte" : "Áudio de outra versão"), c, c, c, 255, tw);
     float hSub = txt_bloco(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, detalhe, c, c, c, tx, 0, tw, 21, 0, 2);
     float ty = fmaxf(y + 6.0f, y + (lh - ((float)titulo.h + 3.0f + hSub)) * 0.5f);
-    if (sel) focoLinhaFolha(lr, 16.0f, a);
-    gfx_icone((GfxRect){x + (compact ? 16 : 22), cy - 12, 24, 24}, fonte ? "pl_layers" : "pl_replace", 1, 1, 1, (compact && !sel ? 0.66f : 1.0f) * a);
+    focoLinhaFolha(lr, 16.0f, a * f);
+    gfx_icone((GfxRect){x + (compact ? 16 : 22), cy - 12, 24, 24}, fonte ? "pl_layers" : "pl_replace", 1, 1, 1, (compact ? anim_mistura(0.66f, 1.0f, f) : 1.0f) * a);
     txt_desenhar_alpha(titulo, tx, ty, a);
     txt_bloco(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, detalhe, c, c, c, tx, ty + (float)titulo.h + 3.0f, tw, 21,
-              compact && !sel ? 0.66f * a : a, 2);
-    if (fonte) gfx_icone((GfxRect){dir - 24, cy - 12, 24, 24}, "pl_chevron-right", 1, 1, 1, (compact && !sel ? 0.66f : 1.0f) * a);
+              compact ? anim_mistura(0.66f, 1.0f, f) * a : a, 2);
+    if (fonte) gfx_icone((GfxRect){dir - 24, cy - 12, 24, 24}, "pl_chevron-right", 1, 1, 1, (compact ? anim_mistura(0.66f, 1.0f, f) : 1.0f) * a);
     else chaveFaixas(dir - 56, cy, chaveAudio, a);
     if (pont) ponteiro_alvo(dir - (fonte ? 40.0f : 64.0f), y, fonte ? 52.0f : 76.0f, lh,
                             ponteiroFaixa, ponteiroExtAcao, i, 0);
@@ -3677,15 +3715,15 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
   }
   if (entrada) {
     float yc = y + lh * 0.5f;
-    if (sel) focoLinhaFolha(lr, 16.0f, a);
+    focoLinhaFolha(lr, 16.0f, a * f);
 #if defined(NV_TPK) || defined(NV_WEBOS)
     if (compact) gfx_icone((GfxRect){ x + 16, yc - 12, 24, 24 }, icone ? icone : "pl_audio-lines",
-                           GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * a);
-    else rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
+                           GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * a);
+    else rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, a);
 #else
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, icone, sel, a);
+    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, icone, f, a);
 #endif
-    gfx_icone((GfxRect){ dir - 24.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 1.0f : 0.55f) * a);
+    gfx_icone((GfxRect){ dir - 24.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.55f, 1.0f, f) * a);
     dir -= 24.0f + 10.0f;
 #if defined(NV_TPK) || defined(NV_WEBOS)
     if (ativo) {
@@ -3709,13 +3747,13 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
       txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a); }
     return;
   }
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
-  rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, da);
+  focoLinhaFolha(lr, 16.0f, a * f);
+  rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, da);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (tipo == FXA_SINC) {
     // OK opens the sync editor (owner 18/11: rows that open a page say so,
     // like the language rows).
-    gfx_icone((GfxRect){ dir - 24.0f, y + lh * 0.5f - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 1.0f : 0.55f) * a);
+    gfx_icone((GfxRect){ dir - 24.0f, y + lh * 0.5f - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.55f, 1.0f, f) * a);
     dir -= 24.0f + 10.0f;
   }
 #else
@@ -3807,7 +3845,7 @@ static void linhaLista(int i, float x, float y, float w, float a) {
 #endif
   int ativo;
   int compact = !telefoneui_ativo();
-  float lh = compact ? AU_FAIXA_H : IL_LN_H;
+  float lh = compact ? AU_FAIXA_H : IL_LN_H, f = fv(FV_LISTA + i, sel);
   GfxRect lr = { x, y, w, lh };
   nome[0] = sub[0] = 0;
   if ((tbaVis() && i >= video_n_audio()) || linhaTba(i)) {
@@ -3815,7 +3853,7 @@ static void linhaLista(int i, float x, float y, float w, float a) {
     video_tpk_tba_rotulo(i - video_n_audio(), nome, sizeof nome, sub, sizeof sub);
 #endif
     icone = "pl_audio-lines";
-  } else if (tipoLinha(i, NULL) != FXA_FAIXA) { linhaExterna(i, x, y, w, sel, a); return; }
+  } else if (tipoLinha(i, NULL) != FXA_FAIXA) { linhaExterna(i, x, y, w, sel, f, a); return; }
   else {
     const VideoFaixa *f = video_audio(i);
     partirRotulo(f ? f->rotulo : "", nome, sizeof nome, sub, sizeof sub);
@@ -3823,22 +3861,23 @@ static void linhaLista(int i, float x, float y, float w, float a) {
     idioma = f ? f->idioma : NULL;
     if (!idioma || !idioma[0]) icone = "pl_audio-lines";
   }
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (compact) {
     gfx_icone((GfxRect){ x + 16.0f, y + (lh - 24.0f) * 0.5f, 24.0f, 24.0f },
-              "pl_audio-lines", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * a);
+              "pl_audio-lines", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * a);
   } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
+    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, a);
   }
   ativo = i < video_n_audio() && i == video_audio_atual();
   { float tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
     float tw = w - (tx - x) - 22.0f - (ativo ? 40.0f : 0.0f);
-    int c = sel ? 255 : compact ? 243 : 225, cs = compact ? (sel ? 255 : 168) : 135;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
-    TxtLinha ls = txt_linha_corta(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
-    float th = (float)ln.h + (sub[0] ? 4.0f + (float)ls.h : 0.0f), ty = y + (lh - th) * 0.5f;
-    txt_desenhar_alpha(ln, tx, ty, a);
-    if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 4.0f, a); }
+    float c = anim_mistura(compact ? 243.0f : 225.0f, 255.0f, f), cs = compact ? anim_mistura(168.0f, 255.0f, f) : 135.0f;
+    TxtLinha l0 = brancaCorta(compact ? TXT_VOD_22M : TXT_ILHA_FORTE, nome, tw);
+    TxtLinha l1 = compact && f > 0.002f ? brancaCorta(TXT_VOD_22B, nome, tw) : l0;
+    TxtLinha ls = brancaCorta(compact ? TXT_VOD_16M : TXT_ILHA_GENERO, sub, tw);
+    float th = (float)l0.h + (sub[0] ? 4.0f + (float)ls.h : 0.0f), ty = y + (lh - th) * 0.5f;
+    plrTextoMorfa(l0, l1, f, tx, ty + (float)l0.h * 0.5f, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, a);
+    if (sub[0]) txtTom(ls, tx, ty + (float)l0.h + 4.0f, cs, a); }
   if (ativo) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -3913,6 +3952,56 @@ static void alvoDisco(GfxRect d, PonteiroFn focar, PonteiroFn ativar, int passo)
 #define VOL_BARRA_W 112.0f
 #define VOL_VAO     12.0f   // gap between the volume row and the track list
 
+// As pecas das linhas de som. `f` e o foco da linha (0..1).
+static void iconeLinha(GfxRect lr, const char *icone, const char *grande, float f, float a) {
+  float yc = lr.y + lr.h * 0.5f;
+  if (!telefoneui_ativo())
+    gfx_icone((GfxRect){ lr.x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, icone,
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * a);
+  else rostoIdioma((GfxRect){ lr.x + 22.0f, lr.y + (lr.h - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, grande, f, a);
+}
+static void discoLinha(GfxRect d, int dir, float a) {
+  if (a <= 0.002f) return;
+  gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
+  gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, dir ? "pl_chevron-right" : "pl_chevron-left", 1, 1, 1, a);
+}
+// O nome engrossa no lugar; o corte usa a largura da pose de chegada.
+static void nomeLinha(const char *nome, const char *sub, GfxRect lr, float tw, float f, float a, float subR, float subG,
+                      float subB, float subA) {
+  int compact = !telefoneui_ativo();
+  float tx = lr.x + (compact ? 56.0f : 22.0f + 52.0f + 18.0f), yc = lr.y + lr.h * 0.5f;
+  if (compact) {
+    float c = anim_mistura(243.0f, 255.0f, f) / 255.0f;
+    TxtLinha l0 = brancaCorta(TXT_VOD_22M, nome, tw), l1 = f > 0.002f ? brancaCorta(TXT_VOD_22B, nome, tw) : l0;
+    plrTextoMorfa(l0, l1, f, tx, yc, c, c, c - 2.0f / 255.0f, a);
+  } else {
+    TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, nome, tw), ls = brancaCorta(TXT_ILHA_GENERO, sub, tw);
+    float th = (float)ln.h + 5.0f + (float)ls.h, ty = lr.y + (lr.h - th) * 0.5f;
+    txtTom(ln, tx, ty, anim_mistura(225.0f, 255.0f, f), a);
+    txt_desenhar_tom(ls, tx, ty + (float)ln.h + 5.0f, subR / 255.0f, subG / 255.0f, subB / 255.0f, subA);
+  }
+}
+// O valor da linha: em repouso encostado na borda; com o foco, no meio do vao
+// entre os discos < >, que acendem com ele. Devolve onde o nome tem de parar.
+static float valorLinha(const char *val, const char *larga, int acento, GfxRect lr, int sel, float f, float a, float aRep,
+                        int pont, PonteiroFn focar, PonteiroFn passo) {
+  int compact = !telefoneui_ativo();
+  float dir = lr.x + lr.w - (compact ? 16.0f : 22.0f), yc = lr.y + lr.h * 0.5f, slot, x0, x1;
+  float base = compact ? 168.0f : 219.0f, c[3];
+  TxtLinha l1 = branca(TXT_ILHA_FORTE, val), l0 = compact && !acento ? branca(TXT_VOD_21R, val) : l1;
+  if (acento) ajustes_acento(&c[0], &c[1], &c[2]);
+  else { c[0] = c[1] = anim_mistura(base, 255.0f, f) / 255.0f; c[2] = c[0] - 2.0f / 255.0f; }
+  slot = (float)txt_largura(TXT_ILHA_FORTE, larga);
+  if ((float)l1.w > slot) slot = (float)l1.w;
+  x0 = dir - (float)l0.w; x1 = dir - 44.0f - slot + (slot - (float)l1.w) * 0.5f;
+  { GfxRect dd = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f }, de = { dir - 44.0f - slot - 10.0f - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+    discoLinha(dd, 1, a * f); discoLinha(de, 0, a * f);
+    if (sel && pont) { alvoDisco(dd, focar, passo, 1); alvoDisco(de, focar, passo, -1); }
+    plrTextoMorfa(l0, l1, f, anim_mistura(x0, x1, f), yc, c[0], c[1], c[2],
+                  anim_mistura(aRep, a, f));
+    return sel ? de.x - 18.0f : x0 - 10.0f - 18.0f; }
+}
+
 // The volume row: the same anatomy as a track row (face, name, line below)
 // and, on the right, the 0-200% bar with the 100% tick and the value. Above
 // 100 the value and the part of the bar past the tick turn red.
@@ -3920,77 +4009,54 @@ static void linhaVolume(float x, float y, float w, float a) {
   int disp = volFocavel(), pt = cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
   int sel = disp && volFoco && !modo, v = cacheboost_volume(), acima = v > CB_VOL_NORMAL;
   int compact = !telefoneui_ativo();
-  float lh = compact ? AU_SOM_H : IL_LN_H;
-  float da = disp ? a : a * 0.48f, dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, tx, tw;
+  float lh = compact ? AU_SOM_H : IL_LN_H, f = fv(FV_SOM + 1, sel);
+  float da = disp ? a : a * 0.48f, dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, dirAlvo;
   GfxRect lr = { x, y, w, lh };
   int pont = a > 0.99f && ponteiro_ativo();   // so com a ilha assentada
   const char *sub = !disp ? i18n("Indisponível nesta TV")
                   : pt    ? i18n("Passthrough: o receptor controla o volume")
                   : acima ? i18n("Reforço ativo, só neste vídeo") : i18n("Só neste vídeo");
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (pont && disp && !modo) ponteiro_alvo(x, y, w, lh, ponteiroVol, ponteiroVol, 0, 0);
-  if (compact) {
-    gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_volume-2",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * da);
-  } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "pl_audio-lines", sel, da);
-  }
+  iconeLinha(lr, "aj_volume-2", "pl_audio-lines", f, da);
+  dirAlvo = dir;
   if (!disp && compact) {
     TxtLinha ls = txt_linha(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 243);
     txt_desenhar_alpha(ls, dir - (float)ls.w, yc - (float)ls.h * 0.5f, da);
-    dir -= (float)ls.w + 16.0f;
+    dirAlvo = dir - (float)ls.w - 16.0f;
   } else if (disp) {
     char val[16];
     float bx, fr = (float)v / (float)CB_VOL_MAX, meio;
-    int c = sel ? 255 : 219;
+    // The value has a fixed slot ("200%") so the bar does not walk while it changes.
+    float slot = (float)txt_largura(TXT_ILHA_FORTE, "200%");
     TxtLinha lv;
     snprintf(val, sizeof val, "%d%%", v);
-    lv = acima ? txt_linha(TXT_ILHA_FORTE, val, 255, 90, 82, 255) : txt_linha(TXT_ILHA_FORTE, val, c, c, c - 2, 255);
-    // The value has a fixed slot ("200%") so the bar does not walk while it changes.
-    { float slot = (float)txt_largura(TXT_ILHA_FORTE, "200%");
-      if (sel) {
-        GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-        gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-        gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
-        if (pont) alvoDisco(d, ponteiroVol, ponteiroVolPasso, 1);
-        dir -= 34.0f + 10.0f;
-      }
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, a);
-      dir -= slot + 16.0f;
-      if (sel) {
-        GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-        gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-        gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
-        if (pont) alvoDisco(d, ponteiroVol, ponteiroVolPasso, -1);
-        dir -= 34.0f + 14.0f;
-      } }
+    lv = branca(TXT_ILHA_FORTE, val);
+    // Os discos < > abrem lugar para si: valor e barra recuam com o mesmo foco.
+    { GfxRect dd = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f }, de = { dir - 44.0f - slot - 16.0f - 34.0f, yc - 17.0f, 34.0f, 34.0f };
+      float vx = dir - 44.0f * f;
+      discoLinha(dd, 1, a * f); discoLinha(de, 0, a * f);
+      if (sel && pont) { alvoDisco(dd, ponteiroVol, ponteiroVolPasso, 1); alvoDisco(de, ponteiroVol, ponteiroVolPasso, -1); }
+      if (acima) txt_desenhar_tom(lv, vx - (float)lv.w, yc - (float)lv.h * 0.5f, 1.0f, 90.0f / 255.0f, 82.0f / 255.0f, a);
+      else txtTom(lv, vx - (float)lv.w, yc - (float)lv.h * 0.5f, anim_mistura(219.0f, 255.0f, f), a); }
+    dirAlvo = dir - slot - 16.0f - (sel ? 44.0f + 48.0f : 0.0f);
+    dir -= slot + 16.0f + (44.0f + 48.0f) * f;
     // Passthrough: no bar (there is no boost to show); the reason gets the room.
-    if (pt) goto semBarra;
-    bx = dir - VOL_BARRA_W;
-    meio = bx + VOL_BARRA_W * 0.5f;
-    gfx_cor((GfxRect){ bx, yc - 3.0f, VOL_BARRA_W, 6.0f }, 0.5f, 1, 1, 1, 0.16f * a);
-    if (fr > 0.0f) {
-      float fim = bx + VOL_BARRA_W * (fr > 1.0f ? 1.0f : fr);
-      gfx_cor((GfxRect){ bx, yc - 3.0f, (fim < meio ? fim : meio) - bx, 6.0f }, 0.5f, 1, 1, 1, 0.85f * a);
-      if (fim > meio) gfx_cor((GfxRect){ meio, yc - 3.0f, fim - meio, 6.0f }, 0.5f, VOL_VERMELHO, a);
+    if (!pt) {
+      bx = dir - VOL_BARRA_W;
+      meio = bx + VOL_BARRA_W * 0.5f;
+      gfx_cor((GfxRect){ bx, yc - 3.0f, VOL_BARRA_W, 6.0f }, 0.5f, 1, 1, 1, 0.16f * a);
+      if (fr > 0.0f) {
+        float fim = bx + VOL_BARRA_W * (fr > 1.0f ? 1.0f : fr);
+        gfx_cor((GfxRect){ bx, yc - 3.0f, (fim < meio ? fim : meio) - bx, 6.0f }, 0.5f, 1, 1, 1, 0.85f * a);
+        if (fim > meio) gfx_cor((GfxRect){ meio, yc - 3.0f, fim - meio, 6.0f }, 0.5f, VOL_VERMELHO, a);
+      }
+      // Tick at 100%: the boundary between the normal volume and the boost.
+      gfx_cor((GfxRect){ meio - 1.0f, yc - 9.0f, 2.0f, 18.0f }, 0.0f, 1, 1, 1, 0.45f * a);
+      dirAlvo -= VOL_BARRA_W + 18.0f;
     }
-    // Tick at 100%: the boundary between the normal volume and the boost.
-    gfx_cor((GfxRect){ meio - 1.0f, yc - 9.0f, 2.0f, 18.0f }, 0.0f, 1, 1, 1, (pt ? 0.25f : 0.45f) * a);
-    dir = bx - 18.0f;
-  semBarra:;
   }
-  tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
-  tw = dir - tx;
-  { int c = sel ? 255 : compact ? 243 : 225, cs = 122;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n("Volume"), c, c, c - 2, 255, tw);
-    if (compact) {
-      txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, da);
-    } else {
-      TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
-      float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (lh - th) * 0.5f;
-      txt_desenhar_alpha(ln, tx, ty, da);
-      txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da);
-    } }
+  nomeLinha(i18n("Volume"), sub, lr, dirAlvo - (x + (compact ? 56.0f : 92.0f)), f, da, 122, 122, 120, da);
 }
 
 // #202: the speed row, the volume row's anatomy (face, name, line below) with
@@ -3999,64 +4065,21 @@ static void linhaVolume(float x, float y, float w, float a) {
 static void linhaVelocidade(float x, float y, float w, float a) {
   int bloq = video_velocidade_bloqueada();
   int sel = velFoco && !modo && !bloq, v = video_velocidade_atual();
-  int compact = !telefoneui_ativo();
-  float lh = compact ? AU_SOM_H : IL_LN_H;
-  float da = bloq ? a * 0.5f : a, dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, tx, tw;
+  float lh = !telefoneui_ativo() ? AU_SOM_H : IL_LN_H, f = fv(FV_SOM + 2, sel);
+  float da = bloq ? a * 0.5f : a, fim, tx = x + (!telefoneui_ativo() ? 56.0f : 92.0f);
   GfxRect lr = { x, y, w, lh };
   int pont = a > 0.99f && ponteiro_ativo() && !bloq && !modo;   // so com a ilha assentada
-  char val[16];
-  TxtLinha lv;
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  char val[16], larga[16];
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (pont) ponteiro_alvo(x, y, w, lh, ponteiroVel, ponteiroVel, 0, 0);
-  if (compact) {
-    gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_gauge",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * da);
-  } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_gauge", sel, da);
-  }
+  iconeLinha(lr, "aj_gauge", "aj_gauge", f, da);
   vel_rotulo(val, sizeof val, v);
   plrui_decimal(val);
-  if (v != VEL_NORMAL) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    lv = txt_linha(TXT_ILHA_FORTE, val, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-  } else { int c = sel ? 255 : compact ? 168 : 219; lv = txt_linha(compact ? TXT_VOD_21R : TXT_ILHA_FORTE, val, c, c, c - 2, 255); }
   // Fixed slot ("1,75x") so the discs do not walk while the value changes.
-  { char larga[16]; float slot;
-    vel_rotulo(larga, sizeof larga, 175); plrui_decimal(larga);
-    slot = (float)txt_largura(TXT_ILHA_FORTE, larga);
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroVel, ponteiroVelPasso, 1);
-      dir -= 34.0f + 10.0f;
-    }
-    txt_desenhar_alpha(lv, sel ? (dir - slot + (slot - (float)lv.w) * 0.5f) : (dir - (float)lv.w),
-                       yc - (float)lv.h * 0.5f, da);
-    dir -= (sel ? slot : (float)lv.w) + 10.0f;
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroVel, ponteiroVelPasso, -1);
-      dir -= 34.0f;
-    }
-    dir -= 18.0f; }
-  tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
-  tw = dir - tx;
-  { int c = sel ? 255 : compact ? 243 : 225, cs = 122;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n("Velocidade"), c, c, c - 2, 255, tw);
-    if (compact) {
-      txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, da);
-    } else {
-      TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, bloq ? "Indisponível com áudio pelo receptor"
-                                    : v == VEL_NORMAL ? "Normal" : "Só neste vídeo",
-                                    cs, cs, cs - 2, 255, tw);
-      float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (lh - th) * 0.5f;
-      txt_desenhar_alpha(ln, tx, ty, da);
-      txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da);
-    } }
+  vel_rotulo(larga, sizeof larga, 175); plrui_decimal(larga);
+  fim = valorLinha(val, larga, v != VEL_NORMAL, lr, sel, f, da, da, pont, ponteiroVel, ponteiroVelPasso);
+  nomeLinha(i18n("Velocidade"), bloq ? "Indisponível com áudio pelo receptor" : v == VEL_NORMAL ? "Normal" : "Só neste vídeo",
+            lr, fim - tx, f, da, 122, 122, 120, da);
 }
 
 static void linhaNoite(float x, float y, float w, float a) {
@@ -4064,134 +4087,43 @@ static void linhaNoite(float x, float y, float w, float a) {
   int pt = proc && cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
   int nivel = ajustes_modo_noite();
   int sel = noiteFoco && !modo;
-  int compact = !telefoneui_ativo();
-  float lh = compact ? AU_SOM_H : IL_LN_H;
-  float dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, tx, tw;
+  float lh = !telefoneui_ativo() ? AU_SOM_H : IL_LN_H, f = fv(FV_SOM + 3, sel);
+  float fim, tx = x + (!telefoneui_ativo() ? 56.0f : 92.0f);
   GfxRect lr = { x, y, w, lh };
   int pont = a > 0.99f && ponteiro_ativo() && !modo;
   const char *vrot, *sub;
-  TxtLinha lv;
   if (!proc && nivel > 1) nivel = 1;
   vrot = proc ? (nivel == 0 ? "Desligado" : nivel == 1 ? "Leve" : "Forte")
               : (nivel > 0 ? "Ligado" : "Desligado");
   sub = pt ? i18n("Indisponível com áudio pelo receptor")
            : proc ? i18n("Diálogo mais claro e explosões mais baixas.")
                   : i18n("Prefere faixa estéreo (diálogo mais nítido)");
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (pont) ponteiro_alvo(x, y, w, lh, ponteiroNoite, ponteiroNoite, 0, 0);
-  if (compact) {
-    gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_moon",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * a);
-  } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_moon", sel, a);
-  }
-  if (nivel > 0) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    lv = txt_linha(TXT_ILHA_FORTE, i18n(vrot), (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-  } else {
-    int c = sel ? 255 : compact ? 168 : 219;
-    lv = txt_linha(compact ? TXT_VOD_21R : TXT_ILHA_FORTE, i18n(vrot), c, c, c - 2, 255);
-  }
-  { float slot = (float)txt_largura(TXT_ILHA_FORTE, i18n("Desligado"));
-    if ((float)lv.w > slot) slot = (float)lv.w;
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroNoite, ponteiroNoitePasso, 1);
-      dir -= 34.0f + 10.0f;
-    }
-    txt_desenhar_alpha(lv, sel ? (dir - slot + (slot - (float)lv.w) * 0.5f) : (dir - (float)lv.w),
-                       yc - (float)lv.h * 0.5f, a);
-    dir -= (sel ? slot : (float)lv.w) + 10.0f;
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroNoite, ponteiroNoitePasso, -1);
-      dir -= 34.0f;
-    }
-    dir -= 18.0f; }
-  tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
-  tw = dir - tx;
-  { int c = sel ? 255 : compact ? 243 : 225;
-    int sr = pt && nivel > 0 ? 245 : 122, sg = pt && nivel > 0 ? 185 : 122, sb = pt && nivel > 0 ? 75 : 120;
-    float sa = pt && nivel == 0 ? a * 0.65f : a;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n("Modo noite"), c, c, c - 2, 255, tw);
-    if (compact) {
-      txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, a);
-    } else {
-      TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, sr, sg, sb, 255, tw);
-      float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (lh - th) * 0.5f;
-      txt_desenhar_alpha(ln, tx, ty, a);
-      txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, sa);
-    } }
+  iconeLinha(lr, "aj_moon", "aj_moon", f, a);
+  fim = valorLinha(i18n(vrot), i18n("Desligado"), nivel > 0, lr, sel, f, a, a, pont, ponteiroNoite, ponteiroNoitePasso);
+  nomeLinha(i18n("Modo noite"), sub, lr, fim - tx, f, a, pt && nivel > 0 ? 245 : 122, pt && nivel > 0 ? 185 : 122,
+            pt && nivel > 0 ? 75 : 120, pt && nivel == 0 ? a * 0.65f : a);
 }
 
 static void linhaAtrasoAudio(float x, float y, float w, float a) {
   int ms = video_audio_atraso_obter();
   int sel = atrasoFoco && !modo;
-  int compact = !telefoneui_ativo();
-  float lh = compact ? AU_SOM_H : IL_LN_H;
-  float dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, tx, tw;
+  float lh = !telefoneui_ativo() ? AU_SOM_H : IL_LN_H, f = fv(FV_SOM + 4, sel);
+  float fim, tx = x + (!telefoneui_ativo() ? 56.0f : 92.0f);
   GfxRect lr = { x, y, w, lh };
   int pont = a > 0.99f && ponteiro_ativo() && !modo;
   char val[24];
   const char *sub = ms > 0 ? i18n("Áudio depois")
                   : ms < 0 ? i18n("Áudio antes")
                            : i18n("Em sincronia");
-  TxtLinha lv;
   if (ms > 0) snprintf(val, sizeof val, "+%d ms", ms);
   else snprintf(val, sizeof val, "%d ms", ms);
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (pont) ponteiro_alvo(x, y, w, lh, ponteiroAtrasoAudio, ponteiroAtrasoAudio, 0, 0);
-  if (compact) {
-    gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_timer",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * a);
-  } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_timer", sel, a);
-  }
-  if (ms != 0) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    lv = txt_linha(TXT_ILHA_FORTE, val, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
-  } else {
-    int c = sel ? 255 : compact ? 168 : 219;
-    lv = txt_linha(compact ? TXT_VOD_21R : TXT_ILHA_FORTE, val, c, c, c - 2, 255);
-  }
-  { float slot = (float)txt_largura(TXT_ILHA_FORTE, "+5000 ms");
-    if ((float)lv.w > slot) slot = (float)lv.w;
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-right", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroAtrasoAudio, ponteiroAtrasoAudioPasso, 1);
-      dir -= 34.0f + 10.0f;
-    }
-    txt_desenhar_alpha(lv, sel ? (dir - slot + (slot - (float)lv.w) * 0.5f) : (dir - (float)lv.w),
-                       yc - (float)lv.h * 0.5f, a);
-    dir -= (sel ? slot : (float)lv.w) + 10.0f;
-    if (sel) {
-      GfxRect d = { dir - 34.0f, yc - 17.0f, 34.0f, 34.0f };
-      gfx_cor(d, 0.5f, 1, 1, 1, 0.10f * a);
-      gfx_icone((GfxRect){ d.x + 7.0f, d.y + 7.0f, 20.0f, 20.0f }, "pl_chevron-left", 1, 1, 1, a);
-      if (pont) alvoDisco(d, ponteiroAtrasoAudio, ponteiroAtrasoAudioPasso, -1);
-      dir -= 34.0f;
-    }
-    dir -= 18.0f; }
-  tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
-  tw = dir - tx;
-  { int c = sel ? 255 : compact ? 243 : 225, cs = 122;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n("Atraso do áudio"), c, c, c - 2, 255, tw);
-    if (compact) {
-      txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, a);
-    } else {
-      TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
-      float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (lh - th) * 0.5f;
-      txt_desenhar_alpha(ln, tx, ty, a);
-      txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a);
-    } }
+  iconeLinha(lr, "aj_timer", "aj_timer", f, a);
+  fim = valorLinha(val, "+5000 ms", ms != 0, lr, sel, f, a, a, pont, ponteiroAtrasoAudio, ponteiroAtrasoAudioPasso);
+  nomeLinha(i18n("Atraso do áudio"), sub, lr, fim - tx, f, a, 122, 122, 120, a);
 }
 
 // F11-12 (C4l4Jb.png): atalho "Legendas >" na base da secao Mais na folha de Audio.
@@ -4199,7 +4131,7 @@ static void linhaLegendasAtalho(float x, float y, float w, float a) {
   int sel = legAtalhoFoco && !modo;
   int compact = !telefoneui_ativo();
   float lh = compact ? AU_SOM_H : IL_LN_H;
-  float dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f;
+  float dir = x + w - (compact ? 16.0f : 22.0f), yc = y + lh * 0.5f, f = fv(FV_SOM + 5, sel);
   GfxRect lr = { x, y, w, lh };
   int pont = a > 0.99f && ponteiro_ativo() && !modo;
   const char *val = NULL;
@@ -4211,26 +4143,22 @@ static void linhaLegendasAtalho(float x, float y, float w, float a) {
     else { const Legenda *l = addons_legenda(la - emb); cod = l ? l->idioma : NULL; }
     if (cod && cod[0] && ling_tem_nome(cod)) val = i18n(ling_nome(cod));
   }
-  if (sel) focoLinhaFolha(lr, 16.0f, a);
+  focoLinhaFolha(lr, 16.0f, a * f);
   if (pont) ponteiro_alvo(x, y, w, lh, ponteiroLegAtalho, ponteiroLegAtalhoAbrir, 0, 0);
-  if (compact) {
-    gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_captions",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * a);
-  } else {
-    rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "pl_captions", sel, a);
-  }
+  iconeLinha(lr, "pl_captions", "pl_captions", f, a);
   gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-right",
-            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.55f) * a);
+            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.55f, 1.0f, f) * a);
   dir -= 22.0f + 10.0f;
   if (val && val[0]) {
     TxtLinha lv = txt_linha_corta(compact ? TXT_VOD_21R : TXT_ILHA_GENERO, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 243, 180.0f);
-    txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, (sel ? 0.92f : 0.68f) * a);
+    txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, anim_mistura(0.68f, 0.92f, f) * a);
     dir -= (float)lv.w + 14.0f;
   }
-  { float tx = compact ? (x + 56.0f) : (x + 22.0f + 52.0f + 18.0f);
-    int c = sel ? 255 : compact ? 243 : 225;
-    TxtLinha ln = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n("Legendas"), c, c, c - 2, 255, dir - tx);
-    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, a); }
+  if (compact) nomeLinha(i18n("Legendas"), "", lr, dir - (x + 56.0f), f, a, 0, 0, 0, 0);
+  else {
+    TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, i18n("Legendas"), dir - (x + 92.0f));
+    txtTom(ln, x + 92.0f, yc - (float)ln.h * 0.5f, anim_mistura(225.0f, 255.0f, f), a);
+  }
 }
 
 static void secaoLista(float x, float y, float w, float h, const char *titulo, float a) {
@@ -4241,14 +4169,14 @@ static void secaoLista(float x, float y, float w, float h, const char *titulo, f
 }
 
 static int extInicioSecao(void) {
-  if (!extMenu()) return -1;
 #if defined(NV_TPK) || defined(NV_WEBOS)
+  if (!extMenu()) return -1;
   auMontar();
   for (int i = 0; i < auLN; i++)
     if (auL[i].tipo != FXA_IDIOMA && auL[i].tipo != FXA_FAIXA) return i;
   return -1;
 #else
-  return video_n_audio();
+  return nExtras() ? video_n_audio() : -1;
 #endif
 }
 
@@ -4296,10 +4224,7 @@ static GradeAudio gradeAudio(void) {
 
 static void syncAudioRolagem(int nFaixas, int visF) {
   visiveis = visF > 0 ? visF : 1;
-  if (foco[0] < nFaixas && visF > 0) {
-    if (foco[0] < rolagem[0]) rolagem[0] = foco[0];
-    else if (foco[0] >= rolagem[0] + visF) rolagem[0] = foco[0] - visF + 1;
-  }
+  if (foco[0] < nFaixas && visF > 0) rolagem[0] = plrRolaTopo(rolagem[0], foco[0], nFaixas, visF);
   // Com o foco nas linhas de baixo a rolagem geral pode ter passado do fim das faixas.
   if (rolagem[0] > nFaixas - visF) rolagem[0] = nFaixas - visF;
   if (rolagem[0] < 0) rolagem[0] = 0;
@@ -4323,7 +4248,7 @@ static void ponteiroFaixa(int i, int b) {
 }
 
 static void corpoLista(GfxRect c, float a) {
-  int r, fim, i;
+  int i;
   if (!modo) {
     GradeAudio g = gradeAudio();
     int nFaixas = g.nFaixas, visF = g.visF;
@@ -4361,15 +4286,18 @@ static void corpoLista(GfxRect c, float a) {
       } else
 #endif
       {
-        r = rolagem[0];
-        fim = r + visF;
-        if (fim > nFaixas) fim = nFaixas;
-        for (i = r; i < fim; i++) {
-          if (a > 0.99f) ponteiro_alvo(x0, y, w, fh, ponteiroFaixa, NULL, i, 0);
-          linhaLista(i, x0, y, w, a);
-          y += fh + (i + 1 < fim ? IL_LN_VAO : 0.0f);
+        static PlrRola rola;
+        float rol = plrRola(&rola, (float)rolagem[0]), passo = fh + IL_LN_VAO, area = (float)visF * passo - IL_LN_VAO;
+        int rolando = rol != (float)rolagem[0];
+        GfxRecorteAnt recRol = {0};
+        if (rolando) recRol = plrRecorte((GfxRect){ x0, y, w, area });
+        for (i = (int)rol; i < nFaixas && (float)i < rol + (float)visF; i++) {
+          float ry = y + ((float)i - rol) * passo;
+          if (!rolando && a > 0.99f) ponteiro_alvo(x0, ry, w, fh, ponteiroFaixa, NULL, i, 0);
+          linhaLista(i, x0, ry, w, a);
         }
-        y += g.intervalo;
+        if (rolando) gfx_recorte_voltar(recRol);
+        y += area + g.intervalo;
       }
     } else {
       txt_bloco(TXT_ILHA_TEXTO, i18n("Nenhuma faixa disponível nesta fonte."), 160, 160, 158,
@@ -4399,13 +4327,21 @@ static void corpoLista(GfxRect c, float a) {
     secaoLista(x0, y, w, g.secao, i18n("Mais"), a);
     y += g.secao;
     if (g.iniExt < g.fimExt) {
-      for (i = g.iniExt; i < g.fimExt; i++) {
+      static PlrRola rola;
+      float rol = plrRola(&rola, (float)g.iniExt), passo = fh + IL_LN_VAO, area = (float)(g.fimExt - g.iniExt) * passo;
+      int rolando = rol != (float)g.iniExt;
+      GfxRecorteAnt recRol = {0};
+      if (rolando) recRol = plrRecorte((GfxRect){ x0, y, w, area - IL_LN_VAO });
+      for (i = (int)rol; i < nLinhas(0) && (float)i < rol + (float)(g.fimExt - g.iniExt); i++) {
         int ti = tipoLinha(i, NULL);
+        float ry = y + ((float)i - rol) * passo;
         PonteiroFn act = (ti == FXA_ORIGINAL || ti == FXA_ENTRADA) ? ponteiroExtAcao : NULL;
-        if (a > 0.99f) ponteiro_alvo(x0, y, w, fh, ponteiroFaixa, act, i, 0);
-        linhaLista(i, x0, y, w, a);
-        y += fh + IL_LN_VAO;
+        if (i < g.nFaixas) continue;
+        if (!rolando && a > 0.99f) ponteiro_alvo(x0, ry, w, fh, ponteiroFaixa, act, i, 0);
+        linhaLista(i, x0, ry, w, a);
       }
+      if (rolando) gfx_recorte_voltar(recRol);
+      y += area;
     }
     linhaLegendasAtalho(x0, y, w, a);
     return;
@@ -4435,8 +4371,8 @@ static void ponteiroSlider(int a, int b) {
 static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
-  float x = r.x + 20, w = r.w - 40;
-  if (sel) plrui_linha_foco_aro(r, 22, a);
+  float x = r.x + 20, w = r.w - 40, f = fv(FV_ESTILO + i + (pos < 0 ? 50 : 0), sel);
+  plrui_linha_foco_aro(r, 22, a * f);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
@@ -4444,16 +4380,16 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
     float h = txt_bloco_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, 0, 0, tw, 24, 0, compacto ? 2 : 3);
     gfx_icone((GfxRect){compacto ? r.x + (r.w - 22) * .5f : r.x + 20,
                        compacto ? r.y + 8 : r.y + (r.h - 22) * .5f, 22, 22},
-              "pl_rotate-ccw", 1, 1, 1, (sel ? 1 : .75f) * a);
+              "pl_rotate-ccw", 1, 1, 1, anim_mistura(.75f, 1, f) * a);
     txt_bloco_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, tx,
                     compacto ? r.y + 36 : r.y + (r.h - h) * .5f, tw, 24, a, compacto ? 2 : 3);
     return;
   }
   char v[48];
-  int cor = (i == EST_COR || i == EST_COR_BORDA) && !pres, c = pres ? 120 : sel ? 255 : 217;
+  int cor = (i == EST_COR || i == EST_COR_BORDA) && !pres;
   valorEstilo(i, v, sizeof v);
   float lh = txt_bloco_corta(TXT_G16B, EST_ROT[i], 243, 242, 239, 0, 0, w, 20, 0, 2);
-  TxtLinha lv = txt_linha_corta(TXT_ILHA_SECAO, v, c, c, c - 2, 255, w - (cor ? 30 : 0));
+  TxtLinha lv = brancaCorta(TXT_ILHA_SECAO, v, w - (cor ? 30 : 0));
   float vh = lv.h, total = lh + 6 + vh, y = r.y + (r.h - total) * .5f;
   txt_bloco_corta(TXT_G16B, EST_ROT[i], 243, 242, 239, x, y, w, 20, a * .5f, 2);
   float yv = y + lh + 6;
@@ -4464,7 +4400,7 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
     gfx_cor((GfxRect){x,yv+(vh-20)*.5f,20,20},.5f,cr/255.0f,cg/255.0f,cb/255.0f,a);
     x += 30;
   }
-  txt_desenhar_alpha(lv, x, yv, a);
+  txtTom(lv, x, yv, pres ? 120.0f : anim_mistura(217.0f, 255.0f, f), a);
 }
 #endif
 
@@ -4496,13 +4432,14 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   int bloqueada = i == EST_FUNDO_OPAC && !player_leg_estilo()->fundo;
+  float f = fv(FV_ESTILO + i + (pos < 0 ? 50 : 0), sel);   // a celula do controle aberto e outra
   if (bloqueada) a *= .48f;
-  if (sel) focoLinhaFolha(r, 16.0f, a);
+  focoLinhaFolha(r, 16.0f, a * f);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
-    TxtLinha l = txt_linha(TXT_G20B, i18n(EST_ROT[i]), 243, 242, 239, sel ? 255 : 191);
-    gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_rotate-ccw", 1, 1, 1, (sel ? 1.0f : 0.75f) * a);
-    txt_desenhar_alpha(l, r.x + 20.0f + 22.0f + 12.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
+    TxtLinha l = txt_linha(TXT_G20B, i18n(EST_ROT[i]), 243, 242, 239, 255);
+    gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_rotate-ccw", 1, 1, 1, anim_mistura(0.75f, 1.0f, f) * a);
+    txt_desenhar_alpha(l, r.x + 20.0f + 22.0f + 12.0f, r.y + (r.h - (float)l.h) * 0.5f, anim_mistura(0.75f, 1.0f, f) * a);
     return;
   }
   { char v[48];
@@ -4512,16 +4449,19 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
     };
     const char *icone = i >= 0 && i <= EST_FUNDO_OPAC && r.w >= 372 ? icones[i] : NULL;
     int iconeB = (i == 8 && r.w >= 372);
-    TxtLinha lr = txt_linha_corta(telefoneui_ativo() ? TXT_G20B : sel ? TXT_VOD_21S : TXT_VOD_21M, i18n(EST_ROT[i]), 243, 242, 239, 255,
-                                  r.w - ((icone || iconeB) ? 76.0f : 40.0f)), lv;
+    // Rotulo e valor engrossam no lugar: r0/v0 em repouso, r1/v1 com o foco.
+    float maxRot = r.w - ((icone || iconeB) ? 76.0f : 40.0f), rotH, valW, valH;
+    TxtLinha r0 = brancaCorta(TXT_VOD_21M, i18n(EST_ROT[i]), maxRot), v0, v1;
+    TxtLinha r1 = f > 0.002f ? brancaCorta(TXT_VOD_21S, i18n(EST_ROT[i]), maxRot) : r0;
     float inset = telefoneui_ativo() ? 20.0f : 16.0f;
     float x = r.x + inset, yc = r.y + r.h * 0.5f, yv;
-    int c = pres ? 120 : sel ? 255 : 217;
+    float c = pres ? 120.0f : anim_mistura(217.0f, 255.0f, f);
+    rotH = anim_mistura((float)r0.h, (float)r1.h, f);
     valorEstilo(i, v, sizeof v);
     int cor = (i == EST_COR || i == EST_COR_BORDA) && !pres;
     int escala = r.w >= 360 && !pres && !bloqueada && (i == 3 || i == 5 || i == EST_FUNDO_OPAC);
     int chave = i == 8 && !pres;
-    int setas = sel && pos >= 0 && estSlider(i) && !escala && !bloqueada && !pres;
+    int setas = pos >= 0 && estSlider(i) && !escala && !bloqueada && !pres;
 #if ASS_NOVO
     if (i == EST_LIBASS) chave = 1;
 #endif
@@ -4530,46 +4470,47 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
     if (bloqueada) snprintf(v, sizeof v, "—");
     if (chave) v[0] = 0;   // F11-11 (yZEJz.png): Negrito mostra so a chave, sem "Desligado" redundante.
     if (icone) {
-      gfx_icone((GfxRect){ x, yc - 12.0f, 24.0f, 24.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.82f) * a);
+      gfx_icone((GfxRect){ x, yc - 12.0f, 24.0f, 24.0f }, icone, 1, 1, 1, anim_mistura(0.82f, 1.0f, f) * a);
       x += 34.0f;
     } else if (iconeB) {
       TxtLinha lb = txt_linha(TXT_ILHA_NOME, "B", GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      txt_desenhar_alpha(lb, x + (24.0f - (float)lb.w) * 0.5f, yc - (float)lb.h * 0.5f, (sel ? 1.0f : 0.90f) * a);
+      txt_desenhar_alpha(lb, x + (24.0f - (float)lb.w) * 0.5f, yc - (float)lb.h * 0.5f, anim_mistura(0.90f, 1.0f, f) * a);
       x += 34.0f;
     }
     if (chave) {
-      float f = chaveNegrito;
+      float ligada = chaveNegrito;
 #if ASS_NOVO
-      if (i == EST_LIBASS) f = chaveLibass;
+      if (i == EST_LIBASS) ligada = chaveLibass;
 #endif
-      txt_desenhar_alpha(lr, x, yc - (float)lr.h * 0.5f, a);
-      chaveFaixas(r.x + r.w - inset - 56.0f, yc, f, a);
+      plrTextoMorfa(r0, r1, f, x, yc, 243 / 255.0f, 242 / 255.0f, 239 / 255.0f, a);
+      chaveFaixas(r.x + r.w - inset - 56.0f, yc, ligada, a);
       return;
     }
     { float dir = r.x + r.w - inset;
       int nSeg = i == 5 ? 8 : 10;
       float escalaW = escala ? ((float)nSeg * 11.0f + 12.0f) : 0.0f;
-      float setasW = setas ? 68.0f : 0.0f;
+      float setasW = setas ? 68.0f * f : 0.0f, setasAlvo = setas && sel ? 68.0f : 0.0f;
       float corW = cor || nenhum ? 36.0f : 0.0f;
       if (abreLista) {
-        gfx_icone((GfxRect){ dir - 20.0f, yc - 10.0f, 20.0f, 20.0f }, "pl_chevron-down", 1, 1, 1, (sel ? 1.0f : 0.78f) * a);
+        gfx_icone((GfxRect){ dir - 20.0f, yc - 10.0f, 20.0f, 20.0f }, "pl_chevron-down", 1, 1, 1, anim_mistura(0.78f, 1.0f, f) * a);
         dir -= 30.0f;
       }
-      float maxValW = dir - x - corW - setasW - escalaW;
+      float maxValW = dir - x - corW - setasAlvo - escalaW;
       if (maxValW < 60.0f) maxValW = 60.0f;
-      lv = txt_linha_corta(telefoneui_ativo() ? TXT_ILHA_SECAO : sel ? TXT_VOD_22B : TXT_VOD_21M, v, c, c, c - 2, 255, maxValW);
-      if (x + (float)lr.w + 14.0f + (float)lv.w + corW + setasW + escalaW <= dir && pos >= 0) {
-        txt_desenhar_alpha(lr, x, yc - (float)lr.h * 0.5f, a);
-        yv = yc - (float)lv.h * 0.5f;
+      v0 = brancaCorta(TXT_VOD_21M, v, maxValW);
+      v1 = f > 0.002f ? brancaCorta(TXT_VOD_22B, v, maxValW) : v0;
+      valW = anim_mistura((float)v0.w, (float)v1.w, f); valH = anim_mistura((float)v0.h, (float)v1.h, f);
+      if (x + (float)(sel ? r1.w : r0.w) + 14.0f + (float)(sel ? v1.w : v0.w) + corW + setasAlvo + escalaW <= dir && pos >= 0) {
+        plrTextoMorfa(r0, r1, f, x, yc, 243 / 255.0f, 242 / 255.0f, 239 / 255.0f, a);
         if (setas) {
-          gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, 0.90f * a);
-          dir -= 34.0f;
+          gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, 0.90f * a * f);
+          dir -= setasW * 0.5f;
         }
-        txt_desenhar_alpha(lv, dir - (float)lv.w, yv, a);
-        dir -= (float)lv.w;
+        plrTextoMorfa(v0, v1, f, dir - valW, yc, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, a);
+        dir -= valW;
         if (setas) {
-          dir -= 34.0f;
-          gfx_icone((GfxRect){ dir, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-left", 1, 1, 1, 0.90f * a);
+          dir -= setasW * 0.5f;
+          gfx_icone((GfxRect){ dir, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-left", 1, 1, 1, 0.90f * a * f);
         }
         if (cor) {
           int cr, cg, cb;
@@ -4581,7 +4522,7 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
           gfx_anel(sw, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
                    GFX_TOK_RGB(NV_C_STROKE_SOFT), fminf(1.0f, GFX_TOK_A(NV_C_STROKE_SOFT) * 2.4f) * a);
         } else if (nenhum) {
-          gfx_icone((GfxRect){ dir - 36.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_ban", 1, 1, 1, (sel ? 1.0f : 0.85f) * a);
+          gfx_icone((GfxRect){ dir - 36.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_ban", 1, 1, 1, anim_mistura(0.85f, 1.0f, f) * a);
         } else if (escala) {
           int nivel = i == 5 ? estLer(i) + 1 : (estLer(i) + 9) / 10;
           float bx = dir - 12.0f - (float)nSeg * 11.0f;
@@ -4590,12 +4531,12 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
                     0.25f, 1, 1, 1, (j < nivel ? 1.0f : 0.23f) * a);
         }
       } else {
-        yv = r.y + (r.h - (float)lr.h - 4.0f - (float)lv.h) * 0.5f;
-        txt_desenhar_alpha(lr, x, yv, a);
-        yv += (float)lr.h + 4.0f;
+        yv = r.y + (r.h - rotH - 4.0f - valH) * 0.5f;
+        plrTextoMorfa(r0, r1, f, x, yv + rotH * 0.5f, 243 / 255.0f, 242 / 255.0f, 239 / 255.0f, a);
+        yv += rotH + 4.0f;
         if (cor) {
           int cr, cg, cb;
-          GfxRect sw = { x, yv + ((float)lv.h - 20.0f) * 0.5f, 20.0f, 20.0f };
+          GfxRect sw = { x, yv + (valH - 20.0f) * 0.5f, 20.0f, 20.0f };
           if (i == EST_COR_BORDA) { unsigned rgb = video_legenda_borda_rgb(player_leg_estilo()->corBorda); cr = (rgb >> 16) & 255; cg = (rgb >> 8) & 255; cb = rgb & 255; }
           else corLegenda(player_leg_estilo()->cor, &cr, &cg, &cb);
           gfx_cor(sw, 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
@@ -4603,7 +4544,7 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
                    GFX_TOK_RGB(NV_C_STROKE_SOFT), fminf(1.0f, GFX_TOK_A(NV_C_STROKE_SOFT) * 2.4f) * a);
           x += 30.0f;
         }
-        txt_desenhar_alpha(lv, x, yv, a);
+        plrTextoMorfa(v0, v1, f, x, yv + valH * 0.5f, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, a);
       } } }
 }
 
@@ -4735,7 +4676,7 @@ static void paletaCtl(GfxRect r, float a, int ativo) {
     gfx_cor(c, 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, ai);
     gfx_anel(c, 0.5f, 1.0f, 1, 1, 1, 0.22f * ai);                 // a amostra escura nao some no fundo
     if (i == (ctlVis == EST_COR_BORDA ? player_leg_estilo()->corBorda : player_leg_estilo()->cor)) gfx_anel_fora(c, 0.5f, 5.0f, 3.0f, ar, ag, ab, ai);   // a em uso
-    else if (i == ctlSub) gfx_anel_fora(c, 0.5f, 5.0f, 2.0f, 1, 1, 1, 0.7f * ai);            // so o foco
+    else if (s > 0.004f) gfx_anel_fora(c, 0.5f, 5.0f, 2.0f, 1, 1, 1, 0.7f * ai * s);         // so o foco
     if (ativo) {
       if (telefone) ponteiro_alvo(x + cw * (i % cols), r.y + (ch + 6.0f) * (i / cols), cw, ch, ponteiroSub, ponteiroEscolher, i, 0);
       else ponteiro_alvo(x - 12.0f, r.y, d + 24.0f, r.h, ponteiroSub, ponteiroEscolher, i, 0);
@@ -4758,14 +4699,14 @@ static void fontesCtl(GfxRect r, float a, int ativo) {
     int importada = i >= TXT_FAMILIA_N;
     int em = importada ? fonteLocal == i - TXT_FAMILIA_N
                        : fonteLocal < 0 && i == player_leg_estilo()->familia;
-    int sel = i == ctlSub;
-    float tw = cw - 40.0f - 34.0f;
+    float tw = cw - 40.0f - 34.0f, f = fv(FV_FONTE + i, i == ctlSub);
     const char *nome = importada ? legfontes_nome(i - TXT_FAMILIA_N) : TXT_FAMILIAS_PT[i];
     TxtLinha n = importada
-               ? txt_linha_corta(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw)
-               : txt_linha_corta_familia(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw, (TxtFamilia)i);
-    if (sel) plrui_linha_foco_aro(c, 22.0f, ai); else fundoCtl(c, ai);
-    txt_desenhar_alpha(n, c.x + 22.0f, c.y + (c.h - (float)n.h) * 0.5f, ai);
+               ? txt_linha_corta(TXT_G30B, nome, 243, 242, 239, 255, tw)
+               : txt_linha_corta_familia(TXT_G30B, nome, 243, 242, 239, 255, tw, (TxtFamilia)i);
+    if (f < 0.998f) fundoCtl(c, ai * (1.0f - f));
+    plrui_linha_foco_aro(c, 22.0f, ai * f);
+    txt_desenhar_alpha(n, c.x + 22.0f, c.y + (c.h - (float)n.h) * 0.5f, ai * anim_mistura(220.0f / 255.0f, 1.0f, f));
     if (em) gfx_icone((GfxRect){ c.x + c.w - 22.0f - 26.0f, c.y + (c.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "pl_check", ar, ag, ab, ai);
     if (ativo) ponteiro_alvo(c.x, c.y, c.w, c.h, ponteiroSub, ponteiroEscolher, i, 0);
   }
@@ -4782,15 +4723,14 @@ static void sincCtl(GfxRect r, float a, int ativo) {
   for (k = 0; k < 2; k++) {
     GfxRect c = { r.x + 12.0f + k * (r.w - 18.0f) * 0.5f, r.y + 8.0f, (r.w - 30.0f) * 0.5f, r.h - 16.0f };
     char v[24];
-    int sel = k == sincPesada;
-    TxtLinha lr = txt_linha(TXT_G16B, k ? "Cenas agitadas" : "Cenas normais", 243, 242, 239, sel ? 200 : 128), lv2;
-    float yv;
+    TxtLinha lr = txt_linha(TXT_G16B, k ? "Cenas agitadas" : "Cenas normais", 243, 242, 239, 255), lv2;
+    float yv, f = fv(FV_AMOSTRA + k, k == sincPesada);
     snprintf(v, sizeof v, "%d ms", k ? ps : lv);
-    lv2 = txt_linha(TXT_ILHA_SECAO, v, 243, 242, 239, sel ? 255 : 150);
-    if (sel) plrui_linha_foco_aro(c, 22.0f, a);
+    lv2 = txt_linha(TXT_ILHA_SECAO, v, 243, 242, 239, 255);
+    plrui_linha_foco_aro(c, 22.0f, a * f);
     yv = c.y + (c.h - ((float)lr.h + 6.0f + (float)lv2.h)) * 0.5f;
-    txt_desenhar_alpha(lr, c.x + 20.0f, yv, a);
-    txt_desenhar_alpha(lv2, c.x + 20.0f, yv + (float)lr.h + 6.0f, a);
+    txt_desenhar_alpha(lr, c.x + 20.0f, yv, a * anim_mistura(128.0f, 200.0f, f) / 255.0f);
+    txt_desenhar_alpha(lv2, c.x + 20.0f, yv + (float)lr.h + 6.0f, a * anim_mistura(150.0f, 255.0f, f) / 255.0f);
     if (ativo) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, ponteiroSinc, k, 0);
   }
 }
@@ -4853,16 +4793,13 @@ static void corpoEstilo(GfxRect c, float a) {
               GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ag);
       if (posRest >= 0) {
         int idR = estId(posRest);
-        int selR = coluna == FX_COL_ESTILO && foco[FX_COL_ESTILO] == posRest;
+        float fR = fv(FV_ESTILO + 90, coluna == FX_COL_ESTILO && foco[FX_COL_ESTILO] == posRest);
         TxtLinha lr = txt_linha(TXT_PAPEL_BODY_L, i18n(EST_ROT[idR]), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
         restW = 20.0f + 20.0f + 10.0f + (float)lr.w + 22.0f;
         restX = x0 + w - restW - (telefoneui_ativo() ? 0.0f : 16.0f);
         { GfxRect rRest = { restX, yc - 24.0f, restW, 48.0f };
-          if (selR) {
-            focoLinhaFolha(rRest, 24.0f, ag);
-          } else {
-            gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ag);
-          }
+          if (fR < 0.998f) gfx_cor(rRest, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ag * (1.0f - fR));
+          focoLinhaFolha(rRest, 24.0f, ag * fR);
           gfx_icone((GfxRect){ rRest.x + 20.0f, yc - 10.0f, 20.0f, 20.0f }, "pl_rotate-ccw",
                     GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ag);
           txt_desenhar_alpha(lr, rRest.x + 20.0f + 20.0f + 10.0f, yc - (float)lr.h * 0.5f, ag);
@@ -4880,7 +4817,7 @@ static void corpoEstilo(GfxRect c, float a) {
 #if ASS_NOVO
           if (posLibass >= 0) swF = chaveLibass;
 #endif
-          if (selA) focoLinhaFolha(rAss, 16.0f, ag);
+          focoLinhaFolha(rAss, 16.0f, ag * fv(FV_ESTILO + 91, selA));
           if (posLibass >= 0 && assentada && ctlAnim < 0.01f)
             ponteiro_alvo(rAss.x, rAss.y, rAss.w, rAss.h, ponteiroEstilo, NULL, posLibass, 0);
           gfx_icone((GfxRect){ rAss.x + 16.0f, yc - 11.0f, 22.0f, 22.0f }, "aj_captions",
@@ -4932,15 +4869,15 @@ static float alturaSinc(void) {
 // edge shows where it is (a remux has a dozen tracks).
 static void overlayScan(GfxRect c, GfxRect linha, float a) {
   float ar, ag, ab, x, y, h, topo = c.y + IL_PAD_Y + IL_TIT_H + 6.0f, base = c.y + c.h - IL_PAD_Y - IL_PE_H - 8.0f;
-  int atual = scanAtual(), n = scanN + 1, vis = (int)((base - topo - 14.0f - 40.0f - 12.0f) / SCAN_LN_H), fim, rolar;
+  int atual = scanAtual(), n = scanN + 1, vis = (int)((base - topo - 14.0f - 40.0f - 12.0f) / SCAN_LN_H), rolar;
   ajustes_acento(&ar, &ag, &ab);
   if (vis < 1) vis = 1;
   if (vis > n) vis = n;
   rolar = n > vis;
-  if (scanFoco < scanRol) scanRol = scanFoco;
-  else if (scanFoco >= scanRol + vis) scanRol = scanFoco - vis + 1;
-  if (scanRol > n - vis) scanRol = n - vis;
-  if (scanRol < 0) scanRol = 0;
+  static PlrRola rola;
+  float rol;
+  scanRol = plrRolaTopo(scanRol, scanFoco, n, vis);
+  rol = plrRola(&rola, (float)scanRol);
   h = 14.0f + 40.0f + vis * SCAN_LN_H + 12.0f;
   x = linha.x + linha.w - SCAN_W - 8.0f;
   y = linha.y + linha.h * 0.5f - h * 0.5f;
@@ -4953,28 +4890,29 @@ static void overlayScan(GfxRect c, GfxRect linha, float a) {
   if (rolar) {   // the scrollbar: the track, and the thumb for the rows shown
     float th = vis * SCAN_LN_H, tx = x + SCAN_W - 12.0f;
     gfx_cor((GfxRect){ tx, y, 4.0f, th }, 0.0f, 1, 1, 1, 0.10f * a);
-    gfx_cor((GfxRect){ tx, y + th * (float)scanRol / (float)n, 4.0f, th * (float)vis / (float)n }, 0.0f, 1, 1, 1, 0.55f * a);
+    gfx_cor((GfxRect){ tx, y + th * rol / (float)n, 4.0f, th * (float)vis / (float)n }, 0.0f, 1, 1, 1, 0.55f * a);
   }
-  fim = scanRol + vis;
-  for (int i = scanRol; i < fim; i++, y += SCAN_LN_H) {
-    GfxRect r = { x + 8.0f, y, SCAN_W - 16.0f - (rolar ? 12.0f : 0.0f), SCAN_LN_H };
-    int sel = i == scanFoco, cc = sel ? 255 : 219;
+  GfxRecorteAnt recRol = {0};
+  if (rol != (float)scanRol) recRol = plrRecorte((GfxRect){ x, y, SCAN_W, vis * SCAN_LN_H });
+  for (int i = (int)rol; i < n && (float)i < rol + (float)vis; i++) {
+    GfxRect r = { x + 8.0f, y + ((float)i - rol) * SCAN_LN_H, SCAN_W - 16.0f - (rolar ? 12.0f : 0.0f), SCAN_LN_H };
     char nome[96], val[64];
-    float dir = r.x + r.w - 14.0f;
+    float dir = r.x + r.w - 14.0f, f = fv(FV_SCAN + i, i == scanFoco), cc = anim_mistura(219.0f, 255.0f, f);
     scanRotulo(i, nome, sizeof nome, val, sizeof val);
-    if (sel) plrui_linha_foco_aro(r, 14.0f, a);
+    plrui_linha_foco_aro(r, 14.0f, a * f);
     if (i == atual) {
       gfx_icone((GfxRect){ dir - 22.0f, r.y + (SCAN_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
       dir -= 22.0f + 10.0f;
     }
     if (val[0]) {
-      TxtLinha l = txt_linha(TXT_G18R, val, cc, cc, cc - 2, sel ? 255 : 190);
-      txt_desenhar_alpha(l, dir - (float)l.w, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, a);
+      TxtLinha l = branca(TXT_G18R, val);
+      txtTom(l, dir - (float)l.w, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, cc, a * anim_mistura(190.0f / 255.0f, 1.0f, f));
       dir -= (float)l.w + 12.0f;
     }
-    { TxtLinha l = txt_linha_corta(TXT_ILHA_FORTE, nome, cc, cc, cc - 2, 255, dir - (r.x + 16.0f));
-      txt_desenhar_alpha(l, r.x + 16.0f, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, a); }
+    { TxtLinha l = brancaCorta(TXT_ILHA_FORTE, nome, dir - (r.x + 16.0f));
+      txtTom(l, r.x + 16.0f, r.y + (SCAN_LN_H - (float)l.h) * 0.5f, cc, a); }
   }
+  if (rol != (float)scanRol) gfx_recorte_voltar(recRol);
 }
 #else
 #endif
@@ -5003,14 +4941,19 @@ static void corpoSinc(GfxRect c, float a) {
     txt_desenhar_alpha(l, x0 + w - 10.0f - l.w, y + (float)t.h - (float)l.h - 8.0f, a); }
   y += IL_TIT_H + 14.0f;
   int vis = sincVisiveis(n);
-  int inicio = sincFoco >= vis ? sincFoco - vis + 1 : 0;
-  for (int i = inicio; i < inicio + vis; i++, y += SED_LN_H + SED_LN_VAO) {
-    GfxRect r = { x0, y, w, SED_LN_H };
+  static PlrRola rola;
+  static int topo;
+  topo = plrRolaTopo(topo, sincFoco, n, vis);
+  float rol = plrRola(&rola, (float)topo);
+  GfxRecorteAnt recRol = {0};
+  if (rol != (float)topo) recRol = plrRecorte((GfxRect){ x0, y, w, vis * (SED_LN_H + SED_LN_VAO) - SED_LN_VAO });
+  for (int i = (int)rol; i < n && (float)i < rol + (float)vis; i++) {
+    GfxRect r = { x0, y + ((float)i - rol) * (SED_LN_H + SED_LN_VAO), w, SED_LN_H };
 #if defined(NV_TPK) || defined(NV_WEBOS)
-    int sel = i == sincFoco, c = sel ? 255 : 219, setas = 0, marca = 0, pagina = 0;
+    int setas = 0, marca = 0, pagina = 0;
     if (tipo[i] == SED_SCAN) linhaScan = r;
 #else
-    int sel = i == sincFoco, c = sel ? 255 : 219, setas = 0, marca = 0;
+    int setas = 0, marca = 0;
 #endif
     char nome[96] = "", val[64] = "";
     const char *icone = NULL;
@@ -5054,14 +4997,16 @@ static void corpoSinc(GfxRect c, float a) {
         if (z) sincFmt(z, val, sizeof val);   // another cut: back to the last match, shown
         icone = "pl_rotate-ccw"; marca = o == z; break; }
     }
-    if (sel) plrui_linha_foco_aro(r, 18.0f, a);
-    if (icone) gfx_icone((GfxRect){ r.x + 18.0f, r.y + (SED_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
-    { TxtLinha l = txt_linha(TXT_ILHA_FORTE, nome, c, c, c - 2, 255);
-      txt_desenhar_alpha(l, r.x + 58.0f, r.y + (SED_LN_H - (float)l.h) * 0.5f, a); }
+    // A linha do foco acende no lugar; `f` tambem abre os discos do valor.
+    float f = fv(FV_SINC + i, i == sincFoco), cc = anim_mistura(219.0f, 255.0f, f);
+    plrui_linha_foco_aro(r, 18.0f, a * f);
+    if (icone) gfx_icone((GfxRect){ r.x + 18.0f, r.y + (SED_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, 1, 1, 1, anim_mistura(0.7f, 1.0f, f) * a);
+    { TxtLinha l = branca(TXT_ILHA_FORTE, nome);
+      txtTom(l, r.x + 58.0f, r.y + (SED_LN_H - (float)l.h) * 0.5f, cc, a); }
     float dir = r.x + r.w - 18.0f;
 #if defined(NV_TPK) || defined(NV_WEBOS)
     if (pagina) {   // opens a page (owner 18/11: the ">" marker)
-      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 1.0f : 0.55f) * a);
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.55f, 1.0f, f) * a);
       dir -= 22.0f + 10.0f;
     }
 #else
@@ -5070,21 +5015,23 @@ static void corpoSinc(GfxRect c, float a) {
       gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
       dir -= 22.0f + 12.0f;
     }
-    if (setas && sel) {
-      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, a);
-      dir -= 22.0f + 8.0f;
+    if (setas) {
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-right", 1, 1, 1, a * f);
+      dir -= (22.0f + 8.0f) * f;
     }
     if (val[0]) {
       int destaque = tipo[i] == SED_OFFSET && o;
       TxtLinha l = destaque ? txt_linha(TXT_ILHA_FORTE, val, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255)
-                            : txt_linha(tipo[i] == SED_OFFSET ? TXT_ILHA_FORTE : TXT_G18R, val, c, c, c - 2, sel ? 255 : 200);
-      txt_desenhar_alpha(l, dir - (float)l.w, r.y + (SED_LN_H - (float)l.h) * 0.5f, a);
+                            : branca(tipo[i] == SED_OFFSET ? TXT_ILHA_FORTE : TXT_G18R, val);
+      if (destaque) txt_desenhar_alpha(l, dir - (float)l.w, r.y + (SED_LN_H - (float)l.h) * 0.5f, a);
+      else txtTom(l, dir - (float)l.w, r.y + (SED_LN_H - (float)l.h) * 0.5f, cc, a * anim_mistura(200.0f / 255.0f, 1.0f, f));
       dir -= (float)l.w + 8.0f;
     }
-    if (setas && sel)
-      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-left", 1, 1, 1, a);
+    if (setas)
+      gfx_icone((GfxRect){ dir - 22.0f, r.y + (SED_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_chevron-left", 1, 1, 1, a * f);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   }
+  if (rol != (float)topo) gfx_recorte_voltar(recRol);
   if (scanPag && linhaScan.w > 0) {
     float yc = c.y + c.h - IL_PAD_Y - IL_PE_H * 0.5f;
     const char *k[2] = { "OK", "Voltar" };
@@ -5093,6 +5040,9 @@ static void corpoSinc(GfxRect c, float a) {
     plrui_dicas(k, rt, 2, x0 + w - 10.0f, yc, 1, a);
     return;
 #else
+  }
+  if (rol != (float)topo) gfx_recorte_voltar(recRol);
+  {
 #endif
   }
   { float yc = c.y + c.h - IL_PAD_Y - IL_PE_H * 0.5f;
@@ -5102,13 +5052,45 @@ static void corpoSinc(GfxRect c, float a) {
 }
 #include "faixas_fonte.inc"
 
+// TROCA DE PAGINA DENTRO DA MESMA ILHA: o corpo antigo sai em 80 ms e o novo
+// entra em 160, cada um no tamanho FINAL dele e preso a borda direita. A caixa
+// muda em volta; o texto nao estica nem anda com ela.
+enum { PG_NADA, PG_ESTILO, PG_LEGENDAS, PG_SINC, PG_FONTE, PG_AUDIO, PG_N };
+static struct { int pag, sub, antes, subAntes; float ms, w[PG_N], h[PG_N]; unsigned quadro; } ilPag;
+
+static int pagDeAgora(void) {
+  if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) return PG_ESTILO;
+  return modo ? PG_LEGENDAS : sincEd ? PG_SINC : exPagAtiva() ? PG_FONTE : PG_AUDIO;
+}
+static void corpoPagina(int pag, int sub, GfxRect c, float a) {
+  float w = ilPag.w[pag], h = ilPag.h[pag];
+  if (a <= 0.002f) return;
+  if (w > 0.0f && !telefoneui_ativo()) c = (GfxRect){ c.x + (c.w - w) * (plrilha_direita() ? 1.0f : 0.0f), c.y, w, h };
+  if (pag == PG_ESTILO) corpoEstilo(c, a);
+  else if (pag == PG_LEGENDAS) {
+    if (modo && sub == legendasui_pagina()) legendasui_corpo(c, a);
+    else legendasui_corpo_de(sub, c, a);
+  } else if (pag == PG_SINC) corpoSinc(c, a);
+  else if (pag == PG_FONTE) corpoExt(c, a);
+  else { int m = modo; modo = 0; corpoLista(c, a); modo = m; }
+}
 static void corpoIlha(GfxRect c, float a, void *u) {
+  int pag = pagDeAgora(), sub = pag == PG_LEGENDAS ? legendasui_pagina() : 0;
   (void)u;
-  if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
-  else if (modo) legendasui_corpo(c, a);
-  else if (sincEd) corpoSinc(c, a);
-  else if (exPagAtiva()) corpoExt(c, a);
-  else corpoLista(c, a);
+  if (!anim_quadro_id || ilPag.quadro != anim_quadro_id) {
+    ilPag.ms = fminf(1000.0f, ilPag.ms + anim_dt_quadro * 1000.0f);
+    if (anim_dt_quadro <= 0.0f || anim_quadro_id - ilPag.quadro > 12u) {   // a ilha acabou de abrir
+      ilPag.pag = pag; ilPag.sub = sub; ilPag.ms = 1000.0f;
+    } else if (pag != ilPag.pag || sub != ilPag.sub) {
+      ilPag.antes = ilPag.pag; ilPag.subAntes = ilPag.sub; ilPag.pag = pag; ilPag.sub = sub; ilPag.ms = 0.0f;
+      // A pagina de fonte e a de sincronia ja perderam o estado: so entra a nova.
+      if (ilPag.antes == PG_FONTE || ilPag.antes == PG_SINC) ilPag.antes = PG_NADA;
+    }
+    ilPag.quadro = anim_quadro_id;
+  }
+  if (ilPag.antes && ilPag.ms < 80.0f)
+    corpoPagina(ilPag.antes, ilPag.subAntes, c, a * (1.0f - (ilPag.ms + 16.0f) / 96.0f));
+  corpoPagina(pag, sub, c, a * anim_clamp((ilPag.ms - (ilPag.antes ? 56.0f : -16.0f)) / (ilPag.antes ? 144.0f : 160.0f), 0.0f, 1.0f));
 }
 
 static void faixas_desenharCorpo_(Uint32 agora);
@@ -5127,9 +5109,9 @@ static void faixas_desenharCorpo_(Uint32 agora) {
     int folha = !telefoneui_ativo() && !sincEd && !exPagAtiva();
     if (folha) {
       unsigned veu = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * anim);
-    } else if (est) gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * anim);
-    else gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, dir ? 3 : 2, 1.38f, 1.0f, 0.42f * anim);
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * veuA);
+    } else if (est) gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * veuA);
+    else gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, dir ? 3 : 2, 1.38f, 1.0f, 0.42f * veuA);
     if (est && !telefoneui_ativo() && player_legenda_sobre_veu) player_legenda_sobre_veu();
     if (!aberta) return;   // fechando: a ilha encolhe com o ultimo corpo
     { PlrIlhaPedido p;
@@ -5152,6 +5134,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       }
       p.w = est ? NV_TELA_W - 144.0f : (!sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
+      { int pg = pagDeAgora(); ilPag.w[pg] = p.w; ilPag.h[pg] = p.h; }
       p.corpo = corpoIlha;
       plrilha_pedir(&p); } }
 }

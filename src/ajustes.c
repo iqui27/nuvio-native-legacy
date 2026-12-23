@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "relogiocap.h"
 #include "psestilos.h"
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
@@ -47,6 +48,7 @@
 #include "perfisessao.h"
 #include "guia.h"
 #include "folhatv.h"
+#include "ajustes_folha_foco.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
@@ -9107,7 +9109,15 @@ static int foraDestaPlataforma(int op) {
 #if !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION) || !defined(NV_MP4_BD_TEST) || defined(NV_TPK) || defined(NV_ANDROID)
   if (op == AJ_MP4_BD_TEST) return 1;
 #endif
-#if defined(NV_TPK) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
+  // Audio from another version: neither player reads the audio alone from a
+  // file, and only the LG/Samsung servers follow another cut while it plays.
+#if defined(NV_TPK) || defined(NV_ANDROID)
+  if (op == AJ_EXT_AUDIO_MODO) return 1;
+#endif
+#ifdef NV_ANDROID
+  if (op == AJ_EXT_AUDIO_SEGUIR || op == AJ_EXT_AUDIO_AVISO) return 1;
+#endif
+#ifdef __EMSCRIPTEN__
   if ((op >= AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return 1;
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
@@ -13873,7 +13883,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
     size_t n = strlen(dito);
     if (n && dito[n - 1] == '.') dito[n - 1] = 0;
-    ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", dito, 4500u, 0);
+    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-pin", .tipo = ILHA_OK, .icone = "aj_check",
+                                   .texto = dito, .ms = 4500u, .comHora = 1 });
     uxAviso[0] = 0;
   }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;

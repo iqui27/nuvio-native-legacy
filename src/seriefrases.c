@@ -36,6 +36,8 @@
 #include "layout.h"
 #include "idioma.h"
 #include "ajustes.h"
+#include "focovivo.h"
+#include "plrui.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -966,8 +968,8 @@ static float sfBloco(TxtEstilo est, const char *s, int r, int g, int b,
       // ULTIMA LINHA: txt_linha_corta mede, corta por palavra e fecha com "…"
       // — e nao faz nada disso quando o resto ja cabe.
       if (desenhar)
-        txt_desenhar(txt_linha_corta(est, p, r, g, b, 255, larg),
-                     x, y + lead * (float)linha);
+        txt_desenhar_tom(txt_linha_corta(est, p, 255, 255, 255, 255, larg),
+                         x, y + lead * (float)linha, r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
       linha++;
       break;
     }
@@ -990,7 +992,7 @@ static float sfBloco(TxtEstilo est, const char *s, int r, int g, int b,
         // glifo erra em nome proprio e em maiuscula, e o erro sai como uma
         // linha estourando a coluna — o defeito que este corte existe para
         // evitar.
-        if ((float)txt_linha(est, tent, r, g, b, 255).w > larg && l[0]) {
+        if ((float)txt_linha(est, tent, 255, 255, 255, 255).w > larg && l[0]) {
           p = ini;
           break;
         }
@@ -1000,7 +1002,8 @@ static float sfBloco(TxtEstilo est, const char *s, int r, int g, int b,
       }
       if (!l[0]) break;
       if (desenhar)
-        txt_desenhar(txt_linha(est, l, r, g, b, 255), x, y + lead * (float)linha);
+        txt_desenhar_tom(txt_linha(est, l, 255, 255, 255, 255), x, y + lead * (float)linha,
+                         r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
       linha++; }
   }
   return (float)linha * lead;
@@ -1091,7 +1094,7 @@ float seriefrases_desenhar(GfxRect r) {
   }
 
   for (i = 0; i < nFrases; i++) {
-    int sel = (i == selecionado);
+    float f = foco_vivo(&selecionado, i, i == selecionado);
     // Texto quase branco fora do foco, quase preto dentro dele. A atribuicao
     // fica um degrau mais apagada dos dois lados: ela e credito, nao fala.
     //
@@ -1102,8 +1105,10 @@ float seriefrases_desenhar(GfxRect r) {
     // que a Agenda usa na linha secundaria da linha focada (AG_TEXTO_ESCURO e
     // 20, o secundario dela e 62) — aguenta o tema mais escuro e continua um
     // degrau claro abaixo do 18 da fala.
-    int cr = sel ? ajustes_tinta_foco() : 232, cg = sel ? ajustes_tinta_foco() : 234, cb = sel ? ajustes_tinta_foco() : 240;
-    int ar = sel ? ajustes_tinta_foco2() : 150, ag = sel ? ajustes_tinta_foco2() : 153, ab = sel ? ajustes_tinta_foco2() : 162;
+    float tf = (float)ajustes_tinta_foco(), tf2 = (float)ajustes_tinta_foco2();
+    float kt = plrui_tinta_f(f);
+    int cr = (int)anim_mistura(232, tf, kt), cg = (int)anim_mistura(234, tf, kt), cb = (int)anim_mistura(240, tf, kt);
+    int ar = (int)anim_mistura(150, tf2, kt), ag = (int)anim_mistura(153, tf2, kt), ab = (int)anim_mistura(162, tf2, kt);
     float largTexto = r.w - SF_VAO - 24.0f;
     float alturaTexto, conteudoH;
     float xTexto = r.x + SF_VAO;
@@ -1121,13 +1126,13 @@ float seriefrases_desenhar(GfxRect r) {
     // espaco nem desloca a proxima citacao — a altura e somada so quando existe.
     if (frases[i].quem[0]) {
       snprintf(assinatura, sizeof assinatura, "— %s", frases[i].quem);
-      atrib = txt_linha_corta(TXT_DET_META2, assinatura, ar, ag, ab, 255,
+      atrib = txt_linha_corta(TXT_DET_META2, assinatura, 255, 255, 255, 255,
                               largTexto);
       conteudoH += SF_ATRIB + (float)atrib.h;
     }
 
-    // FOCO: superficie clara PREENCHIDA com texto escuro, sem contorno, em
-    // DEGRAU. E o vocabulario decidido em 16/09 e escrito em layout.h. Ela
+    // FOCO: superficie clara PREENCHIDA com texto escuro, sem contorno, acesa
+    // no lugar por `f` (era em degrau). E o vocabulario decidido em 16/09 e escrito em layout.h. Ela
     // avanca SF_PAD_H para a esquerda para engolir a coluna da aspa: uma
     // superficie que comecasse na coluna do texto deixaria a aspa da fala
     // selecionada clara sobre o claro, invisivel.
@@ -1143,7 +1148,7 @@ float seriefrases_desenhar(GfxRect r) {
     // de NV_COR_FOCO ("FOCO = preenchimento na COR DE REALCE (ajustes_acento,
     // branco por padrao) com texto escuro, SEM anel"), e streams.c, agendaui.c,
     // salvospainel.c e ajustes.c todos chamam ajustes_acento aqui.
-    if (sel) {
+    if (f > 0.002f) {
       GfxRect caixa;
       float ar_, ag_, ab_;
       ajustes_acento(&ar_, &ag_, &ab_);
@@ -1154,18 +1159,19 @@ float seriefrases_desenhar(GfxRect r) {
       // O raio do gfx_cor e FRACAO DA ALTURA, nao pixeis: 14 px so viram 14 px
       // depois de divididos pela altura viva desta citacao, que muda com o
       // numero de linhas.
-      gfx_cor(caixa, 14.0f / caixa.h, ar_, ag_, ab_, 1.0f);
+      gfx_cor(caixa, 14.0f / caixa.h, ar_, ag_, ab_, f);
     }
 
-    { TxtLinha aspa = txt_linha(TXT_TITULO1, "\xe2\x80\x9c", cr, cg, cb, 255);
+    { TxtLinha aspa = txt_linha(TXT_TITULO1, "\xe2\x80\x9c", 255, 255, 255, 255);
       // A aspa desce SF_ASPA_Y para o desenho dela alinhar com a PRIMEIRA LINHA
       // da fala: o glifo mora no alto da caixa da fonte de 76 px, e a fala tem
       // 28.
-      txt_desenhar_alpha(aspa, r.x - 8.0f, y + SF_ASPA_Y, sel ? 0.20f : 0.24f); }
+      txt_desenhar_tom(aspa, r.x - 8.0f, y + SF_ASPA_Y, cr / 255.0f, cg / 255.0f, cb / 255.0f,
+                       anim_mistura(0.24f, 0.20f, f)); }
 
     sfBloco(TXT_CALLOUT, frases[i].texto, cr, cg, cb,
             xTexto, y, largTexto, SF_LEAD, SF_LINHAS, 1);
-    if (atrib.h) txt_desenhar(atrib, xTexto, y + alturaTexto + SF_ATRIB);
+    if (atrib.h) txt_desenhar_tom(atrib, xTexto, y + alturaTexto + SF_ATRIB, ar / 255.0f, ag / 255.0f, ab / 255.0f, 1.0f);
 
     y += conteudoH + SF_PAD_V * 2.0f;
     // FILETE no meio do vao, e nunca depois da ultima: um filete sob o ultimo
@@ -1181,7 +1187,7 @@ float seriefrases_desenhar(GfxRect r) {
     // resolvido TIRANDO OS DOIS, que e o que o desenho quer dizer: a superficie
     // clara ja separa esta citacao das vizinhas, e um filete encostado nela
     // seria o mesmo trabalho feito duas vezes.
-    if (i + 1 < nFrases && !sel && i + 1 != selecionado)
+    if (i + 1 < nFrases && i != selecionado && i + 1 != selecionado)
       sfFilete(r.x, y + SF_GAP * 0.5f, r.w);
     y += SF_GAP;
   }

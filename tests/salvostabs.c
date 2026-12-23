@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
       int x0 = (int)roundf(SP_X * scale), y0 = (int)roundf(SP_Y * scale), y;
       gfx_escala_sair(previous);
       aba = t == 5 ? SP_ABA_SOCIAL : t; editando = t == 5; foco = 0;
-      editLapis = 0; pilIni = 0; nAg = 0; nSocial = nAtv = 0;
+      editLapis = 0; nAg = 0; nSocial = nAtv = 0;
       for (k = 0; k < 2; k++) { frame(); SDL_Delay(2); }
       /* D1-01/D1-13: summary line on top, then title and tab strip share one 56 px row. */
       check(!spComKicker || SP_KICK_Y + 24.0f <= SP_CAB_Y, "summary above the title row", scales[s], g, c, l, t);
@@ -94,9 +94,16 @@ int main(int argc, char **argv) {
             "tabs share the title row", scales[s], g, c, l, t);
       /* Friends leaves the strip without an account (abaNaFaixa): no pill to sample. */
       if (t != 5 && abaNaFaixa(aba)) {
-        /* Sample inside the moving selection, clear of its icon/count and rim. */
+        /* Sample inside the lit tab, clear of its icon/count and rim. */
         previous = gfx_escala_entrar();
-        int px = (int)roundf((SP_X + SP_W - 32.0f - abasLarguraD1() + pilX + pilW / 2) * scale);
+        float tabX = SP_X + SP_W - 32.0f - abasLarguraD1() + D1_PAD, tabW = 0;
+        for (int pos = 0, count; pos < SP_ABA_N; pos++) {
+          if (!abaNaFaixa(abaOrdem[pos])) continue;
+          tabW = abaLarguraItem(abaOrdem[pos], abaAcesa(abaOrdem[pos]), &count);
+          if (abaOrdem[pos] == aba) break;
+          tabX += tabW + D1_GAP;
+        }
+        int px = (int)roundf((tabX + tabW / 2) * scale);
         int py = (int)roundf((SP_ABAS_Y + SP_SEG_PAD + 6) * scale);
         gfx_escala_sair(previous);
         const unsigned char *p = pixels + ((1079 - py) * 1920 + px) * 4;

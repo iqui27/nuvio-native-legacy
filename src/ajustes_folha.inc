@@ -523,6 +523,7 @@ static void ajFolhaDesenhar(void) {
       case AF_GUIA: afMontarGuia(); break;
       case AF_TECLADO: teclado_folha_montar(&ajFolha, AF_TECLADO); break;
     }
+    affMontada(&ajFolha);
   }
   afPedido = AF_NADA;
   tfDesenhar(&ajFolha);

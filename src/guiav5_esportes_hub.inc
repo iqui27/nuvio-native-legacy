@@ -108,6 +108,9 @@ static void gs_hub_hold(int id, int unused) {
   }
 }
 
+/* Na troca o cartao antigo segura a arte inteira por baixo e so o texto dele
+ * sai: a imagem nao escurece no meio do caminho. */
+static float gs_hub_hero_txt = 1.0f;
 static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha, int spoiler, int interactive) {
   if (!e || alpha <= 0.01f) return;
   float og = gfx_opacidade_grupo;
@@ -125,6 +128,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
     gfx_degrade(heroR, radPx, 1, 4, pos, cor);
   }
   gs_disco((GfxRect){heroR.x + heroR.w - 76.0f, heroR.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 22.0f);
+  gfx_opacidade_grupo = og * alpha * gs_hub_hero_txt;
 
   float cx = heroR.x + 32.0f, dir = cx + 520.0f;
   float cy = heroR.y + 97.0f;
@@ -161,7 +165,8 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
     gd_tx(TXT_VOD_40B, e->nome, NV_C_GLASS_FG, cx, ty + 20.0f, 620.0f);
   }
 
-  if (interactive) {
+  if (interactive) {   /* os mesmos botoes nos dois cartoes: nao piscam */
+    gfx_opacidade_grupo = og;
     float by = heroR.y + 343.0f;
     const char *tPlay = i18n("Assistir"), *tDet = i18n("Detalhes");
     float bwPlay = gs_pilula_w(tPlay, "aj_play", 24.0f, 14.0f, 1);
@@ -177,12 +182,13 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
 /* Linha da agenda (600x128): horario a esquerda, liga, confronto e canal. Sem
  * placa em repouso; o foco e a folha clara do Guia. */
 static void gs_agenda_linha(const EspEvento *fx, int id, float x, float y, float w, int spoiler, void (*segurar)(int, int)) {
-  int foc = gv_btn_foc(id);
+  float f = gs_ff(id), v = gv_ff_tinta(f);
   GfxRect rr = {x - 16.0f, y + 4.0f, w + 16.0f, 120.0f};
-  if (foc) gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f);
-  unsigned forte = foc ? GD_PAPEL_TINTA : NV_C_GLASS_FG;
-  unsigned fraco = foc ? GD_COM_ALFA(GD_PAPEL_TINTA, 178) : NV_C_GLASS_MUT;
-  unsigned canal = foc ? GD_COM_ALFA(GD_PAPEL_TINTA, 215) : NV_C_GLASS_FG_88;
+  gd_papel_foco(gv_ff_ceder(rr, f), (float)NV_R_TILE, f);
+  x += gv_edge_x * f; y += gv_edge_y * f;
+  unsigned forte = gd_mistura(NV_C_GLASS_FG, GD_PAPEL_TINTA, v);
+  unsigned fraco = gd_mistura(NV_C_GLASS_MUT, GD_COM_ALFA(GD_PAPEL_TINTA, 178), v);
+  unsigned canal = gd_mistura(NV_C_GLASS_FG_88, GD_COM_ALFA(GD_PAPEL_TINTA, 215), v);
 
   if (fx->estado == 1) gd_tx(GD_BODYL_SEL, i18n("Ao vivo"), forte, x, y + 39.0f, 100.0f);
   else gd_tx(GD_TITLE, gs_hora(fx->inicio)[0] ? gs_hora(fx->inicio) : "–", forte, x, y + 35.0f, 100.0f);
@@ -224,7 +230,7 @@ static void gs_modalidade_cartao(int id, int m, GfxRect r, const char *apoio) {
     const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 38), GD_COM_ALFA(NV_C_EO_BG, 230)};
     gfx_degrade(r, radPx, 0, 3, pos, cor);
   }
-  if (gv_btn_foc(id)) gs_foco_foto(r, radPx);
+  gs_foco_foto(r, radPx, gv_ff(id));
 
   char icon[64];
   snprintf(icon, sizeof icon, "esp_%s", mod->id);
@@ -288,7 +294,9 @@ static void gs_hub_draw_inner(int draw_hero) {
     if (draw_hero) {
       if (gs_agenda_n > 0) {
         if (gs_hero_prev >= 0 && gs_hero_prev < gs_agenda_n && gs_hero_t < 1.0f) {
-          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_prev]], heroR, 1.0f - gs_hero_t, spoiler, 0);
+          gs_hub_hero_txt = 1.0f - gs_hero_t;
+          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_prev]], heroR, 1.0f, spoiler, 0);
+          gs_hub_hero_txt = 1.0f;
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, gs_hero_t, spoiler, 1);
         } else {
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, 1.0f, spoiler, 1);

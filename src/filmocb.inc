@@ -21,6 +21,8 @@
 //
 // Incluido por filmo.c (le os estaticos da ficha): nada aqui e publico.
 
+#include "detail_troca.inc"
+
 #define FC_TXT_X   576.0f     // coluna de texto ao lado do cartaz
 #define FC_FILA_X 1280.0f     // fila / coluna da direita
 #define FC_FIM    1800.0f     // margem direita (120 da borda)
@@ -31,17 +33,27 @@
 #define FC_GR_Y 276.0f
 #define FC_GR_PASSO_Y 541.0f
 
-static int   fcZona = 1, fcCol, fcAcao, fcPapel, fcAtual = -1, fcAnt = -1, fcDir;
+static int   fcZona = 1, fcCol, fcAcao, fcPapel, fcAtual = -1, fcAnt = -1;
 static int   fcOrd[FM_MAX], fcNo;           // sequencia da Historia (por data)
 static long  fcPessoa = -1;
-static float fcTroca = 10.0f;               // segundos desde a troca de titulo
+static CbTroca fcTxt = CB_TROCA_PRONTA;     // o texto do titulo: fcAnt sai, fcAtual entra
 static float fcAbaT = 10.0f;                // segundos desde a troca de aba/filtro
-static float fcMarcaX, fcMarcaV, fcMarcaW, fcMarcaWV; static int fcMarcaPronta;
+static float fcAbaDe = 1.0f;                // quanto a aba que sai ja aparecia
+static int   fcSaindo;                      // desenhando a aba que sai: tudo ja entrou
 static float fcBotX, fcBotV; static int fcBotPronto;     // bolinha da regua
-static float fcFila, fcFilaV;               // a fila anda um passo (M-14)
+static float fcFila, fcFilaV;               // a fila corre (M-14): soma um passo por toque
 // M-14: o cartaz novo cresce por mola ($motion-glide-w); o fundo cruza por
-// mola ($motion-veil-k) a partir de 120 ms. M-15: a capsula do filtro afunda.
+// mola ($motion-veil-k) a partir de 120 ms. Cada um cruza do que ESTA na tela
+// para o titulo em foco, e com a tecla presa os dois esperam ela parar.
+// M-15: a capsula do filtro afunda.
+static int   fcCz = -1, fcCzAnt = -1, fcFu = -1, fcFuAnt = -1, fcFuPronto = 1, fcSegura;
 static float fcCartazK = 1.0f, fcCartazV, fcFundoK = 1.0f, fcFiltroAfunda;
+static float fcPasso = 10.0f;               // segundos desde o ultimo passo na Historia
+// A grade de antes do filtro (ou da aba), enquanto some.
+static int   fcGrAnt[FM_MAX], fcGrAntN, fcGrAntPapel;
+static float fcGrAntRol;
+#define FC_SAI_S    0.11f                   // o conteudo antigo some neste tempo
+#define FC_CHEGA_S  0.05f                   // e o novo comeca aqui
 static float fcTrilha, fcTrilhaV;           // Conquistas: a regua enche (M-15)
 static int   fcColGr;                       // ultimo cartao antes de Outros papeis
 static float fcRolar, fcRolarV;             // grade
@@ -54,7 +66,7 @@ static float fcFocoCq[FC_CQ_FILA];
 static float fcCacK, fcCacV;              // Cacar abre o rotulo com foco
 static AnimBorda fcBorda;
 static float fcDt;
-static float fcFiltroT = 10.0f; static int fcFiltroUlt = -1, fcColChip = 2, fcAbaAnt = -1;
+static int fcColChip = 2, fcAbaAnt = -1;
 static void fcRegua(const FdFicha *d, float a);
 static float fcTabX[4], fcTabW[4];
 // Atualizacao R (17/12/2026): Seguir e Cacar no cabecalho, nas quatro abas
@@ -125,6 +137,25 @@ static void fcCapsula(GfxRect r, unsigned cor, float a) {
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
   gfx_cor(r, 0.5f, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
 }
+// Foco da ficha: cada peca acende e apaga no lugar, e tudo nela sai do mesmo f.
+static const char fcFocoDono;
+static float fcFoco(int chave, int foco) { return foco_vivo(&fcFocoDono, chave, foco && !camada); }
+static void fcCapsulaF(GfxRect r, float f, float a) {
+  if (f < 0.996f) fcCapsula(r, NV_C_GLASS_CHIP, a);
+  if (f > 0.004f) fcCapsula(r, NV_C_GLASS_SEG_ON, a * f);
+}
+// As tintas da ficha sao a mesma cor com outra opacidade: a mistura nao cria texto novo.
+static unsigned fcTinta(unsigned a, unsigned b, float f) {
+  return (a & 0xFFFFFF00u) | (unsigned)(anim_mistura((float)(a & 255u), (float)(b & 255u), f) + 0.5f);
+}
+// Largura que acompanha o rotulo novo sem saltar.
+typedef struct { float w, v; unsigned q; } FcLarg;
+static float fcLargViva(FcLarg *l, float alvo) {
+  if (anim_dt_quadro <= 0.0f || anim_quadro_id - l->q > FOCO_VIVO_VAO) { l->w = alvo; l->v = 0.0f; }
+  else if (l->q != anim_quadro_id) l->w = anim_mola2(&l->v, l->w, alvo, anim_dt_quadro, 20.0f);
+  l->q = anim_quadro_id;
+  return l->w;
+}
 static const char *fcUrlTam(const char *u, const char *tam) {
   static char buf[4][512];
   static int k;
@@ -141,17 +172,19 @@ static float fcRampa(float t, float de, float dur) { return anim_clamp((t - de) 
 // Acao em capsula de vidro, 64 de altura (CS-01, 20/12): 26 | icone 28 |
 // $sp-buttons | rotulo 22/600 | 32; o numero depois de "   ·   ".
 static float fcAcaoW(const char *rot) { return 26.0f + 28.0f + NV_SP_BUTTONS + fcLarg(TXT_CB_22B, rot) + 32.0f; }
-static float fcAcaoBotao(float x, float y, const char *ico, const char *rot, const char *extra, int foco, float a) {
-  float w = fcAcaoW(rot) + (extra ? 32.0f + fcLarg(TXT_CB_22B, "·") + fcLarg(TXT_CB_22B, extra) : 0.0f);
+static float fcAcaoBotao(int qual, float x, float y, const char *ico, const char *rot, const char *extra, float f, float a) {
+  static CbTxt tr[3], te[3];
+  static FcLarg lw[3];
+  float w = fcLargViva(&lw[qual], fcAcaoW(rot) + (extra ? 32.0f + fcLarg(TXT_CB_22B, "·") + fcLarg(TXT_CB_22B, extra) : 0.0f));
   GfxRect b = { x, y, w, 64.0f };
   if (a <= 0.002f) return w;
-  fcCapsula(b, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+  fcCapsulaF(b, f, a);
   fcIcone(ico, x + 26.0f, y + 18.0f, 28.0f, NV_C_GLASS_FG, a);
   x += 26.0f + 28.0f + NV_SP_BUTTONS;
-  x += fcTexto(TXT_CB_22B, rot, NV_C_GLASS_FG, x, y + 18.0f, a);
+  x += cbTextoVivo(&tr[qual], TXT_CB_22B, rot, NV_C_GLASS_FG, x, y + 18.0f, 0.0f, 0, a);
   if (extra) {
     x += fcSep(TXT_CB_22B, x, y + 18.0f, a);
-    fcTexto(TXT_CB_22B, extra, NV_C_GLASS_FG, x, y + 18.0f, a);
+    cbTextoVivo(&te[qual], TXT_CB_22B, extra, NV_C_GLASS_FG, x, y + 18.0f, 0.0f, 0, a);
   }
   return w;
 }
@@ -315,45 +348,67 @@ static void fcEntrar(const FdFicha *d) {
   nc = fm_conquistas(d->pessoa, pessoa_nome(), d->c, d->st, d->n, cq);
   fcAtual = fm_proximo(d->c, d->st, d->n, FM_ATUA, cq, nc, &motivo, &nivel);
   if (fcAtual < 0 || fcPos(fcAtual) < 0) fcAtual = fcNo ? fcOrd[fcNo - 1] : -1;
-  fcAnt = -1; fcTroca = 10.0f; fcBotPronto = 0; fcFila = 0; fcFilaV = 0; fcCartazK = fcFundoK = 1.0f; fcCartazV = 0.0f;
+  fcAnt = fcCzAnt = fcFuAnt = -1; fcCz = fcFu = fcAtual; fcTxt = (CbTroca)CB_TROCA_PRONTA; fcPasso = 10.0f; fcSegura = 0;
+  fcBotPronto = 0; fcFila = 0; fcFilaV = 0; fcCartazK = fcFundoK = 1.0f; fcCartazV = 0.0f;
 }
 static void fcAbrirFicha(void) {
   if (fcPessoa != pessoa_id()) {
     fcPessoa = pessoa_id();
     fcPapel = 0; fcAtual = -1; fcAcao = 0; fcCol = 0;
   }
-  fcZona = 1; fcAbaT = 0.0f; fcMarcaPronta = 0; fcBotPronto = 0; fcCqCol = -1;
+  fcZona = 1; fcAbaT = 0.0f; fcAbaAnt = -1; fcGrAntN = 0; fcBotPronto = 0; fcCqCol = -1;
   fcRolar = fcRolarV = 0; memset(fcFocoGr, 0, sizeof fcFocoGr);
   memset(&fcBorda, 0, sizeof fcBorda);
 }
 static void fcTrocarTitulo(int novo, int dir) {
   if (novo == fcAtual) return;
-  fcAnt = fcAtual; fcAtual = novo; fcDir = dir; fcTroca = 0.0f;
-  if (!anim_politica_reduzida) { fcFila = (float)dir * 264.0f; fcFilaV = 0.0f; fcCartazK = 0.0f; fcCartazV = 0.0f; fcFundoK = 0.0f; }
+  if (cbTrocaVai(&fcTxt)) fcAnt = fcAtual;
+  fcSegura = fcPasso < 0.2f;
+  fcAtual = novo; fcPasso = 0.0f;
+  if (!anim_politica_reduzida) fcFila = anim_clamp(fcFila + (float)dir * 264.0f, -528.0f, 528.0f);
+}
+// Do titulo que esta na tela para o que tem o foco. `passa`: a troca em curso
+// ja mostra quase so o novo, e outra pode comecar dali.
+static void fcArteVai(int *na, int *ant, float *k, float passa) {
+  if (*na == fcAtual) return;
+  if (*na < 0 || anim_politica_reduzida) { *na = fcAtual; *ant = -1; *k = 1.0f; return; }
+  if (*k < passa || (fcSegura && fcPasso < CB_TROCA_CORRE_S)) return;
+  *ant = *na; *na = fcAtual; *k = 0.0f;
 }
 static void fcBater(int dir) { anim_borda_bater(&fcBorda, (float)(dir * NV_MOTION_SHAKE_PX)); }
+static void fcGradeGuardar(void) {
+  memcpy(fcGrAnt, indices, sizeof(int) * (size_t)ni);
+  fcGrAntN = ni; fcGrAntPapel = filtro.papel; fcGrAntRol = fcRolar;
+}
+static float fcCascata(int k);
 static void fcTrocarAba(int nova) {
   if (nova == aba) return;
-  aba = nova; fcAbaT = 0.0f; topo = 0; filtro.ano = 0; fcRolar = 0;
+  fcAbaDe = fcCascata(0);
+  if (aba == 1) fcGradeGuardar();
+  if (nova == 1) { fcRolar = fcRolarV = 0; fcGrAntN = 0; }
+  aba = nova; fcAbaT = 0.0f; topo = 0; filtro.ano = 0;
   if (aba == 2) fd_sobre();
   fcTrilha = 0.0f; fcTrilhaV = 0.0f;
 }
 static void fcAtualizar(float dt) {
   const FdFicha *d = fd_ficha();
-  fcDt = dt; fcTroca += dt; fcAbaT += dt; fcFiltroT += dt;
+  fcDt = dt; fcPasso += dt; fcAbaT += dt;
+  cbTrocaPasso(&fcTxt, dt);
   if (d->pronto && (fcAtual < 0 || fcAtual >= d->n)) fcEntrar(d);
   fcFila = anim_mola2(&fcFilaV, fcFila, 0.0f, dt, NV_MOTION_GLIDE_W);
-  if (anim_politica_reduzida) { fcCartazK = fcFundoK = 1.0f; fcCartazV = 0.0f; }
-  else {
-    fcCartazK = anim_mola2(&fcCartazV, fcCartazK, 1.0f, dt, NV_MOTION_GLIDE_W);
-    if (fcTroca >= 0.12f) fcFundoK = anim_mola(fcFundoK, 1.0f, dt, NV_MOTION_VEIL_K);
-  }
+  { float antes = fcCartazK;
+    fcArteVai(&fcCz, &fcCzAnt, &fcCartazK, 0.85f);
+    if (fcCartazK < antes) fcCartazV = 0.0f;
+    fcArteVai(&fcFu, &fcFuAnt, &fcFundoK, 0.9f); }
+  fcCartazK = anim_mola2(&fcCartazV, fcCartazK, 1.0f, dt, NV_MOTION_GLIDE_W);
+  if (fcFundoK > 0.0f || (fcPasso >= 0.12f && fcFuPronto)) fcFundoK = anim_mola(fcFundoK, 1.0f, dt, NV_MOTION_VEIL_K);
+  if (fcFundoK > 0.98f) fcFundoK = 1.0f;
   fcFiltroAfunda = anim_rampa(fcFiltroAfunda, 0.0f, dt, 160.0f);
   anim_borda_passo(&fcBorda, dt, anim_politica_reduzida);
   { float alvo = fcZona == 4 && fcHdr == 1 && !camada ? 1.0f : 0.0f;
     fcCacK = anim_politica_reduzida ? alvo : anim_mola2(&fcCacV, fcCacK, alvo, dt, NV_MOTION_GLIDE_W); }
   { int linha = aba == 1 && fcZona == 2 ? fcCol / FC_GR_COLS : aba == 1 && fcZona == 6 ? fcColGr / FC_GR_COLS : 0;
-    fcRolar = anim_mola2(&fcRolarV, fcRolar, (float)linha * FC_GR_PASSO_Y, dt, NV_MOTION_GLIDE_W); }
+    if (aba == 1) fcRolar = anim_mola2(&fcRolarV, fcRolar, (float)linha * FC_GR_PASSO_Y, dt, NV_MOTION_GLIDE_W); }
   for (int i = 0; i < FM_MAX; i++) {
     int f = aba == 1 && fcZona == 2 && !camada && i < ni && i == fcCol;
     fcFocoGr[i] = anim_politica_reduzida ? (float)f : anim_mola(fcFocoGr[i], (float)f, dt, NV_MOTION_FOCUS_K);
@@ -387,12 +442,12 @@ static void fcCacar(const FdFicha *d) {
 // Seguir (CS-01, 20/12): capsula de vidro 64 de altura em y 28, 26 | icone 28
 // | 12 | rotulo 22/600 | 32; em foco, a cor de destaque.
 static float fcHdrW(const char *rot) { return 26.0f + 28.0f + NV_SP_BUTTONS + fcLarg(TXT_CB_22B, rot) + 32.0f; }
-static void fcHdrBotao(float x, const char *ico, const char *rot, int foco, float a) {
-  float w = fcHdrW(rot);
-  TxtLinha l = txt_linha_bruta(TXT_CB_22B, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  fcCapsula((GfxRect){ x, 28.0f, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+static void fcHdrBotao(float x, float w, const char *ico, const char *rot, float f, float a) {
+  static CbTxt tx;
+  fcCapsulaF((GfxRect){ x, 28.0f, w, 64.0f }, f, a);
   fcIcone(ico, x + 26.0f, 46.0f, 28.0f, NV_C_GLASS_FG, a);
-  if (a > 0.002f) txt_desenhar_alpha(l, x + 26.0f + 28.0f + NV_SP_BUTTONS, 60.0f - (float)l.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG));
+  cbTextoVivo(&tx, TXT_CB_22B, rot, NV_C_GLASS_FG, x + 26.0f + 28.0f + NV_SP_BUTTONS,
+              60.0f - (float)txt_linha_bruta(TXT_CB_22B, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).h * 0.5f, 0.0f, 0, a);
 }
 // Cacar (CS-01): utilitario. Em repouso so o icone num circulo de 64 com aro
 // fino; com foco abre o rotulo (20 | icone 28 | 12 | rotulo | 28) na cor de
@@ -404,7 +459,7 @@ static void fcCacBotao(float x, const char *rot, float a) {
   if (a <= 0.002f) return;
   gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_SURFACE_ACTIVE), GFX_TOK_A(NV_C_SURFACE_ACTIVE) * a * (1.0f - k));
   if (k > 0.002f) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(r, 0.5f, ar, ag, ab, a * k); }
-  fcIcone("aj_crosshair", x + 18.0f + 2.0f * k, 46.0f, 28.0f, k > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, a);
+  fcIcone("aj_crosshair", x + 18.0f + 2.0f * k, 46.0f, 28.0f, fcTinta(NV_C_GLASS_FG_88, NV_C_GLASS_FG, k), a);
   if (k > 0.002f) {
     float lw = w - 60.0f - 28.0f;
     if (lw > 4.0f) {
@@ -418,7 +473,9 @@ static void fcBarra(float a) {
   const char *f = pessoa_foto();
   GfxRect av = { 120.0f, 34.0f, 56.0f, 56.0f };
   GLuint t = f[0] ? tex_obter_larg(f, 56) : 0;
-  float total = 12.0f, x, selX = 0, selW = 0, tabX, wS, wC, xS, xC, cw[4];
+  static const char abaVivo;
+  static FcLarg larSeg;
+  float total = 12.0f, x, tabX, wS, wC, xS, xC, cw[4], sel[4];
   const char *seg = i18n(d->seguindo ? "Seguindo" : "Seguir");
   const char *cac = i18n(caca_achar(fcCacaTipo(), d->pessoa, "") >= 0 ? "Na caçada" : "Caçar");
   char cont[4][24], sub[48], anos[32];
@@ -444,22 +501,24 @@ static void fcBarra(float a) {
     }
   }
   // Seguir e Cacar encostados no relogio (Cacar termina em x 1727).
-  wS = fcHdrW(seg); wC = fcCacW(cac);
+  wS = fcLargViva(&larSeg, fcHdrW(seg)); wC = fcCacW(cac);
   xC = 1727.0f - wC;
   // A ilha do relogio cresce com o avatar do perfil ou a enquete: Cacar
   // termina 16 antes dela (a prancha: x 1727 com a ilha em x 1743). Mede o
   // relogio em repouso, nao a pilula: um aviso da ilha passa por cima sem
   // mexer no cabecalho.
   if (ajustes_relogio_ligado()) {
-    float esq = (NV_LAYOUT_REAL_W - NV_ILHA_MARGEM_D - ilha_relogio_largura()) * NV_TELA_W / NV_LAYOUT_REAL_W;
+    float esq = (NV_LAYOUT_REAL_W - REL_MARGEM_D - ilha_relogio_largura()) * NV_TELA_W / NV_LAYOUT_REAL_W;
     if (esq - 16.0f < 1727.0f) xC = esq - 16.0f - wC;
   }
   xS = xC - 16.0f - wS;
   // Abas (CS-01, 20/12): sem capsula por fora; 6 | aba | 4 | aba ... | 6, cada
-  // aba 22 | rotulo 22 | 10 | contagem | 22. So a selecionada tem a pilula.
+  // aba 22 | rotulo 22 | 10 | contagem | 22. So a selecionada tem a pilula, e o
+  // rotulo dela e mais pesado: a largura vai junto, sem empurrar as vizinhas.
   for (int i = 0; i < 4; i++) {
     cw[i] = cont[i][0] ? 10.0f + fcLarg(TXT_CB_22M, cont[i]) : 0.0f;
-    fcTabW[i] = fcLarg(i == aba ? TXT_CB_22X : TXT_CB_22B, i18n(abas[i])) + cw[i] + 44.0f; total += fcTabW[i] + (i ? 4.0f : 0.0f);
+    sel[i] = foco_vivo(&abaVivo, i, i == aba);
+    fcTabW[i] = anim_mistura(fcLarg(TXT_CB_22B, i18n(abas[i])), fcLarg(TXT_CB_22X, i18n(abas[i])), sel[i]) + cw[i] + 44.0f; total += fcTabW[i] + (i ? 4.0f : 0.0f);
   }
   // As abas ficam no centro; se Seguindo / Na caçada (ou texto ampliado)
   // encostariam, as abas recuam e o nome corta antes delas.
@@ -480,38 +539,45 @@ static void fcBarra(float a) {
       }
     } }
   x = tabX + 6.0f;
-  for (int i = 0; i < 4; i++) { fcTabX[i] = x; if (i == aba) { selX = x; selW = fcTabW[i]; } x += fcTabW[i] + 4.0f; }
-  if (!fcMarcaPronta) { fcMarcaX = selX; fcMarcaW = selW; fcMarcaV = fcMarcaWV = 0; fcMarcaPronta = 1; }
-  // M-15: a marca desliza ate a aba nova (NV_MOLA_FOCO); reduzido, de uma vez.
-  if (anim_politica_reduzida) { fcMarcaX = selX; fcMarcaW = selW; }
-  else { fcMarcaX = anim_mola(fcMarcaX, selX, fcDt, NV_MOLA_FOCO); fcMarcaW = anim_mola(fcMarcaW, selW, fcDt, NV_MOLA_FOCO); }
-  { GfxRect m = { fcMarcaX, 34.0f, fcMarcaW, 56.0f };
-    gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
-    // Com o foco nas abas, a selecionada ganha o contorno de destaque (CF-11).
-    if (fcZona == 0 && !camada) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_anel(m, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a); } }
-  for (int i = 0; i < 4; i++) {
-    float w = fcTexto(i == aba ? TXT_CB_22X : TXT_CB_22B, i18n(abas[i]), i == aba ? NV_C_GLASS_FG : NV_C_GLASS_FG_62, fcTabX[i] + 22.0f, 48.0f, a);
-    if (cont[i][0]) fcTexto(TXT_CB_22M, cont[i], NV_C_GLASS_FG_62, fcTabX[i] + 32.0f + w, 48.0f, a);
-  }
-  fcHdrBotao(xS, d->seguindo ? "visto" : "mais", seg, fcZona == 4 && fcHdr == 0 && !camada, a);
+  for (int i = 0; i < 4; i++) { fcTabX[i] = x; x += fcTabW[i] + 4.0f; }
+  // M-15: a pilula acende na aba nova enquanto a antiga apaga; com o foco nas
+  // abas, a selecionada ganha o contorno de destaque (CF-11).
+  { float f0 = fcFoco(0, fcZona == 0), ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    for (int i = 0; i < 4; i++) {
+      GfxRect m = { fcTabX[i], 34.0f, fcTabW[i], 56.0f };
+      float s = sel[i], w = fcTabW[i] - cw[i] - 44.0f;
+      if (s > 0.004f) {
+        gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a * s);
+        if (f0 > 0.004f) gfx_anel(m, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a * s * f0);
+      }
+      if (s < 0.996f) fcTexto(TXT_CB_22B, i18n(abas[i]), NV_C_GLASS_FG_62, fcTabX[i] + 22.0f, 48.0f, a * (1.0f - s));
+      if (s > 0.004f) fcTexto(TXT_CB_22X, i18n(abas[i]), NV_C_GLASS_FG, fcTabX[i] + 22.0f, 48.0f, a * s);
+      if (cont[i][0]) fcTexto(TXT_CB_22M, cont[i], NV_C_GLASS_FG_62, fcTabX[i] + 32.0f + w, 48.0f, a);
+    } }
+  fcHdrBotao(xS, wS, d->seguindo ? "visto" : "mais", seg, fcFoco(400, fcZona == 4 && fcHdr == 0), a);
   fcCacBotao(xC, cac, a);
 }
 
 // ---- Historia (CF-06, CS-01) ------------------------------------------------
 // `unico` >= 0: a arte do titulo unico do filtro (CF-08), sem troca.
 static void fcFundo(const FdFicha *d, int unico, float a) {
-  float k = anim_politica_reduzida || unico >= 0 ? 1.0f : anim_clamp(fcFundoK, 0.0f, 1.0f);
-  int lado[2] = { fcAnt, unico >= 0 ? unico : fcAtual };
-  float al[2] = { 1.0f - k, k };
+  float k = anim_politica_reduzida || unico >= 0 ? 1.0f : fcFundoK;
+  int lado[2] = { fcFuAnt, unico >= 0 ? unico : fcFu };
+  const FmCredito *c1 = lado[1] >= 0 && lado[1] < d->n ? &d->c[lado[1]] : NULL;
+  GLuint novo = c1 && c1->fundo[0] ? tex_obter_larg(c1->fundo, 1280) : 0;
+  // Sob um veu de 90% a arte que entra com a mesma opacidade dele passa clara
+  // demais no meio do caminho: ela sobe so ate onde o veu a deixaria.
+  float art = a * 0.1f / (1.0f - 0.9f * a);
   if (a <= 0.002f) return;
-  for (int s = 0; s < 2; s++) {
-    const FmCredito *c = lado[s] >= 0 && lado[s] < d->n ? &d->c[lado[s]] : NULL;
-    GLuint t;
-    if (!c || !c->fundo[0] || al[s] <= 0.002f) continue;
-    t = tex_obter_larg(c->fundo, 1280);
-    if (!t) continue;
-    gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, tex_aspecto(c->fundo), 0.0f, 0, a * al[s]);
+  // O fundo antigo fica inteiro por baixo ate o novo cobrir; sem arte nova, ele apaga.
+  if (unico < 0) fcFuPronto = novo || !c1 || !c1->fundo[0] || fcPasso > 1.5f;
+  if (k < 1.0f && lado[0] >= 0 && lado[0] < d->n && d->c[lado[0]].fundo[0]) {
+    const char *u = d->c[lado[0]].fundo;
+    GLuint t = tex_obter_larg(u, 1280);
+    if (t) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, tex_aspecto(u), 0.0f, 0, art * (novo ? 1.0f : 1.0f - k));
   }
+  if (novo && k > 0.002f) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, novo, tex_aspecto(c1->fundo), 0.0f, 0, art * k);
   // CS-01 (20/12): a arte inteira sob o veu $flow00-hero-scrim-90 ate a
   // metade, fechando em $bg-neutral a partir de 90%.
   { float pos[4] = { 0, 0.5f, 0.9f, 1 };
@@ -589,36 +655,44 @@ static const char *fcRotuloAcao(const FmEstado *s) {
 }
 static void fcHistoria(const FdFicha *d, float a) {
   static const char *const PAPEL[5] = { "Todas", "Atuação", "Direção", "Roteiro", "Voz" };
-  float ar, ag, ab, kTxtSai, kTxtEntra, kCartaz;
+  static FcLarg larPapel;
+  static CbTxt txPapel, txVistos;
+  float ar, ag, ab, kCartaz;
   int pos;
   if (fcAtual < 0 || fcAtual >= d->n) return;
   if (fcPos(fcAtual) < 0) fcMontar(d);
   pos = fcPos(fcAtual);
   ajustes_acento(&ar, &ag, &ab);
-  kTxtSai = anim_politica_reduzida ? (fcTroca * 1000.0f >= NV_MOTION_FADE_REDUCED_MS ? 0.0f : 1.0f - fcTroca * 1000.0f / NV_MOTION_FADE_REDUCED_MS)
-                                   : 1.0f - fcRampa(fcTroca, 0.0f, NV_MOTION_EXIT_MS / 1000.0f);
-  kTxtEntra = anim_politica_reduzida ? fcRampa(fcTroca, 0.0f, NV_MOTION_FADE_REDUCED_MS / 1000.0f)
-                                     : fcRampa(fcTroca, 0.36f, 0.40f);
-  kCartaz = anim_politica_reduzida ? 1.0f : anim_clamp(fcCartazK, 0.0f, 1.0f);
+  kCartaz = anim_clamp(fcCartazK, 0.0f, 1.0f);
   // Cartaz grande, 400x600, e o andamento embaixo.
-  { const FmCredito *c = &d->c[fcAtual];
-    const FmEstado *s = &d->st[fcAtual];
-    GfxRect r = { 120.0f, 140.0f, 400.0f, 600.0f };
-    if (fcAnt >= 0 && fcAnt < d->n && kCartaz < 1.0f) fcCartaz(&d->c[fcAnt], r, "w500", a * (1.0f - kCartaz));
-    { float e = 0.94f + 0.06f * fcCartazK;   // a mola pode passar um pouco: o cartaz assenta
+  { GfxRect r = { 120.0f, 140.0f, 400.0f, 600.0f };
+    int na = fcCz >= 0 && fcCz < d->n ? fcCz : fcAtual, ant = fcCzAnt >= 0 && fcCzAnt < d->n && kCartaz < 0.998f ? fcCzAnt : -1;
+    float v[2] = { 0, 0 }, tem[2] = { 0, 0 };
+    // O antigo fica inteiro por baixo ate o novo cobrir: sem buraco no meio.
+    if (ant >= 0) fcCartaz(&d->c[ant], r, "w500", a);
+    { float e = 0.94f + 0.06f * kCartaz;
       GfxRect g = { r.x + r.w * (1 - e) * 0.5f, r.y + r.h * (1 - e) * 0.5f, r.w * e, r.h * e };
-      fcCartaz(c, g, "w500", a * kCartaz); }
-    if (s->estado == FM_ANDA || s->estado == FM_VISTO) {
-      float v = s->estado == FM_VISTO ? 1.0f : c->tv && c->eps ? (float)s->epsVistos / (float)c->eps : (float)s->pct / 100.0f;
-      GfxRect tr = { 120.0f, 756.0f, 400.0f, 8.0f };
-      gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_SURFACE_ACTIVE), GFX_TOK_A(NV_C_SURFACE_ACTIVE) * a);
-      tr.w = 400.0f * anim_clamp(v, 0, 1);
-      if (tr.w > 0.5f) gfx_cor(tr, 0.5f, ar, ag, ab, a);
+      fcCartaz(&d->c[na], g, "w500", ant >= 0 ? a * kCartaz : a); }
+    for (int i = 0; i < 2; i++) {
+      int q = i ? na : ant;
+      const FmEstado *s = q >= 0 ? &d->st[q] : NULL;
+      if (!s || (s->estado != FM_ANDA && s->estado != FM_VISTO)) continue;
+      tem[i] = 1.0f;
+      v[i] = s->estado == FM_VISTO ? 1.0f : d->c[q].tv && d->c[q].eps ? (float)s->epsVistos / (float)d->c[q].eps : (float)s->pct / 100.0f;
     }
+    if (ant < 0) { v[0] = v[1]; tem[0] = tem[1]; }
+    { float at = a * anim_mistura(tem[0], tem[1], kCartaz);
+      float vv = tem[0] == 0.0f ? v[1] : tem[1] == 0.0f ? v[0] : anim_mistura(v[0], v[1], kCartaz);
+      GfxRect tr = { 120.0f, 756.0f, 400.0f, 8.0f };
+      if (at > 0.002f) {
+        gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_SURFACE_ACTIVE), GFX_TOK_A(NV_C_SURFACE_ACTIVE) * at);
+        tr.w = 400.0f * anim_clamp(vv, 0, 1);
+        if (tr.w > 0.5f) gfx_cor(tr, 0.5f, ar, ag, ab, at);
+      } }
   }
   // Texto: o antigo sai, o novo entra subindo (M-14).
-  if (fcAnt >= 0 && fcAnt < d->n && kTxtSai > 0.002f) fcTituloTexto(d, fcAnt, a * kTxtSai, 0.0f);
-  fcTituloTexto(d, fcAtual, a * kTxtEntra, (1.0f - kTxtEntra) * NV_MOTION_ENTER_DY);
+  if (fcAnt >= 0 && fcAnt < d->n && fcTxt.sai > 0.002f) fcTituloTexto(d, fcAnt, a * fcTxt.sai, 0.0f);
+  fcTituloTexto(d, fcAtual, a * fcTxt.ent, cbTrocaDy(anim_saida(fcTxt.ent)));
   // Acoes.
   { const FmEstado *s = &d->st[fcAtual];
     char n[16];
@@ -626,21 +700,24 @@ static void fcHistoria(const FdFicha *d, float a) {
     int vv, tt;
     fcVistoPapel(d, fcPapel, &vv, &tt);   // sem os lancamentos futuros, como o "Você viu"
     snprintf(n, sizeof n, "%d", tt);
-    x += fcAcaoBotao(x, 690.0f, "aj_play", i18n(fcRotuloAcao(s)), NULL, fcZona == 1 && fcAcao == 0 && !camada, a) + 24.0f;
-    fcAcaoBotao(x, 690.0f, "aj_layout-grid", i18n("Ver todos"), n, fcZona == 1 && fcAcao == 1 && !camada, a); }
-  // Fila: os seguintes na ordem, 240x360; anda um passo na troca.
-  for (int k = 0; k < 4 && pos + 1 + k < fcNo; k++) {
+    x += fcAcaoBotao(0, x, 690.0f, "aj_play", i18n(fcRotuloAcao(s)), NULL, fcFoco(100, aba == 0 && fcZona == 1 && fcAcao == 0), a) + 24.0f;
+    fcAcaoBotao(1, x, 690.0f, "aj_layout-grid", i18n("Ver todos"), n, fcFoco(101, aba == 0 && fcZona == 1 && fcAcao == 1), a); }
+  // Fila: os seguintes na ordem, 240x360; corre um passo por toque, e o que
+  // passa da ponta some ali.
+  for (int k = -1 - (int)(fmaxf(fcFila, 0.0f) / 264.0f); k < 6 && pos + 1 + k < fcNo; k++) {
+    if (pos + 1 + k < 0) continue;
     int idx = fcOrd[pos + 1 + k];
     const FmCredito *c = &d->c[idx];
     float x = FC_FILA_X + 264.0f * (float)k + fcFila;
     GfxRect r = { x, 380.0f, 240.0f, 360.0f };
     char b[200], p[120];
-    float al = a * (k == 0 && fcFila < 0 ? anim_clamp(1.0f + fcFila / 264.0f, 0, 1) : 1.0f), alC, alT;
+    float al = a * anim_clamp(1.0f + (x - FC_FILA_X) / 190.0f, 0, 1), alC, alT;
     // CF-06 e CS-01: o segundo a 85%, os outros a 60%; o texto, 85%.
     { float p2 = anim_clamp((x - FC_FILA_X) / 264.0f, 0.0f, 2.0f);
       alC = al * (p2 < 1.0f ? 1.0f - 0.15f * p2 : 0.85f - 0.25f * (p2 - 1.0f));
       alT = al * (1.0f - 0.15f * fminf(p2, 1.0f)); }
     if (x > NV_TELA_W) break;
+    if (al <= 0.002f) continue;
     fcCartaz(c, r, "w342", alC);
     if (d->st[idx].estado == FM_VISTO) fcVistoCartaz(r, alC);
     else if (d->st[idx].estado == FM_ANDA) {
@@ -661,18 +738,19 @@ static void fcHistoria(const FdFicha *d, float a) {
   { float x = 120.0f, y = 854.0f, w;
     int v, t;
     char b[64];
-    int foco = fcZona == 2 && !camada;
+    float f = fcFoco(200, aba == 0 && fcZona == 2);
+    unsigned tinta = fcTinta(NV_C_GLASS_FG_62, NV_C_GLASS_FG_88, f);
     const char *rp = i18n("Papel"), *rv = i18n(PAPEL[fcPapel]);
     fcVistoPapel(d, fcPapel, &v, &t);
     snprintf(b, sizeof b, i18n("%d de %d vistos"), v, t);
     w = 26.0f + 28.0f + NV_SP_BUTTONS + fcLarg(TXT_CB_22B, rp) + 10.0f + fcLarg(TXT_CB_22B, rv) + 32.0f + fcLarg(TXT_CB_22M, "·") + fcLarg(TXT_CB_22M, b) + 32.0f;
-    fcCapsula((GfxRect){ x, y, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+    fcCapsulaF((GfxRect){ x, y, fcLargViva(&larPapel, w), 64.0f }, f, a);
     fcIcone("aj_drama", x + 26.0f, y + 18.0f, 28.0f, NV_C_GLASS_FG, a);
     x += 26.0f + 28.0f + NV_SP_BUTTONS;
-    x += fcTexto(TXT_CB_22B, rp, foco ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62, x, y + 18.0f, a) + 10.0f;
-    x += fcTexto(TXT_CB_22B, rv, NV_C_GLASS_FG, x, y + 18.0f, a);
+    x += fcTexto(TXT_CB_22B, rp, tinta, x, y + 18.0f, a) + 10.0f;
+    x += cbTextoVivo(&txPapel, TXT_CB_22B, rv, NV_C_GLASS_FG, x, y + 18.0f, 0.0f, 0, a);
     x += fcSep(TXT_CB_22M, x, y + 18.0f, a);
-    fcTexto(TXT_CB_22M, b, foco ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62, x, y + 18.0f, a);
+    cbTextoVivo(&txVistos, TXT_CB_22M, b, tinta, x, y + 18.0f, 0.0f, 0, a);
   }
   fcRegua(d, a);
 }
@@ -721,7 +799,9 @@ static void fcRegua(const FdFicha *d, float a) {
   FmCap caps[FM_CAP_MAX];
   int nm, nc = fcCaps(d, m, &nm, caps), a0 = 0, a1 = 0, ci = -1, marco[FM_CAP_MAX];
   float y0, y1, ar, ag, ab, xs[FM_CAP_MAX + 1];
-  int foco = fcZona == 5 && !camada;
+  static const char capVivo;
+  static CbTxt txCap;
+  float foco = fcFoco(500, aba == 0 && fcZona == 5);
   char b[96];
   const FmCredito *cur = &d->c[fcAtual];
   for (int i = 0; i < d->n; i++) {
@@ -741,7 +821,6 @@ static void fcRegua(const FdFicha *d, float a) {
   // «Capítulo · você viu X de Y» (titulos da sequencia no capitulo).
   if (ci >= 0) {
     int v = 0, t = 0;
-    float w;
     for (int k = 0; k < fcNo; k++) {
       const FmCredito *c = &d->c[fcOrd[k]];
       if (c->ano < caps[ci].de || c->ano > caps[ci].ate) continue;
@@ -749,15 +828,13 @@ static void fcRegua(const FdFicha *d, float a) {
     }
     snprintf(b, sizeof b, i18n("%s · você viu %d de %d"), i18n(fm_capitulo_nome(caps[ci].tipo)), v, t);
     fcEspacar(b, sizeof b);
-    w = fcLarg(TXT_CB_22B, b);
-    if (w > 700.0f) w = 700.0f;
-    fcTextoCorta(TXT_CB_22B, b, NV_C_GLASS_FG, FC_FIM - w, FC_RG_Y + 9.0f, 700.0f, a);
-  }
+  } else b[0] = 0;
+  cbTextoVivo(&txCap, TXT_CB_22B, b, NV_C_GLASS_FG, FC_FIM, FC_RG_Y + 9.0f, 700.0f, 1, a);
   // Trechos.
   for (int i = 0; i < nc; i++) {
     float x0 = fcReguaX((float)caps[i].de, y0, y1) + (i ? 3.0f : 0.0f);
     float x1 = fcReguaX((float)caps[i].ate + 1.0f, y0, y1) - (i < nc - 1 ? 3.0f : 0.0f);
-    unsigned cor = i == ci ? (foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_88) : NV_C_GLASS_FG_32;
+    unsigned cor = fcTinta(NV_C_GLASS_FG_32, fcTinta(NV_C_GLASS_FG_88, NV_C_GLASS_FG, foco), foco_vivo(&capVivo, i, i == ci));
     xs[i] = x0;
     if (x1 > x0) gfx_cor((GfxRect){ x0, FC_RG_Y + 94.0f, x1 - x0, 8.0f }, 0.5f, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
   }
@@ -807,7 +884,7 @@ static void fcRegua(const FdFicha *d, float a) {
         if (x + w > lim) x = lim - w;
       }
       if (x < prev + 16.0f || x < 120.0f) continue;
-      fcTexto(TXT_CB_22B, b, i == ci && foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_62, x, ly, a);
+      fcTexto(TXT_CB_22B, b, fcTinta(NV_C_GLASS_FG_62, NV_C_GLASS_FG, foco * foco_vivo(&capVivo, i, i == ci)), x, ly, a);
       prev = x + w;
     }
     if (temUlt && fimAno >= prev + 16.0f) fcTexto(TXT_CB_22B, ult, NV_C_GLASS_FG_62, fimAno, ly, a);
@@ -816,10 +893,11 @@ static void fcRegua(const FdFicha *d, float a) {
 
 // ---- Filmografia (CF-07..09, CS-02..04) -------------------------------------
 static float fcCascata(int k) {
+  if (fcSaindo) return 1.0f;
   if (anim_politica_reduzida) return fcRampa(fcAbaT, 0.0f, NV_MOTION_FADE_REDUCED_MS / 1000.0f);
-  return anim_atraso(fcAbaT - 0.18f, k, NV_MOTION_STAGGER_MS, 400.0f);
+  return anim_saida(anim_atraso(fcAbaT - FC_CHEGA_S, k, NV_MOTION_STAGGER_MS, 320.0f));
 }
-static float fcCqBotao(float x, float y, const char *ico, const char *rot, int foco, float a);
+static float fcCqBotao(float x, float y, const char *ico, const char *rot, float f, float a);
 static float fcLinha(const char *const *p, int np, unsigned cor, float x, float y, float wmax, float a);
 // "como Ken" / "voz de Blue Penguin" / "narração" (voz sem personagem).
 static void fcPersonagem(const FmCredito *c, char *dst, size_t n) {
@@ -854,14 +932,13 @@ static void fcOutrosPapeis(const FdFicha *d, float y, float a) {
   fcTexto(TXT_CB_22B, i18n("Outros papéis"), NV_C_GLASS_FG_62, 120.0f, y + 19.0f, a);
   for (int i = 0; i < n; i++) {
     const char *nm = i18n(FC_PAP_NOME[l[i]]);
-    int foco = fcZona == 6 && fcCol == i && !camada;
-    float w;
+    float w, f = fcFoco(600 + l[i], fcZona == 6 && fcCol == i);
     snprintf(c, sizeof c, "%d", fcPapelN(d, l[i]));
     w = 66.0f + fcLarg(TXT_CB_22B, nm) + 12.0f + fcLarg(TXT_CB_22B, c) + 32.0f;
-    fcCapsula((GfxRect){ x, y, w, 64.0f }, foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
+    fcCapsulaF((GfxRect){ x, y, w, 64.0f }, f, a);
     fcIcone(FC_PAP_ICO[l[i]], x + 26.0f, y + 18.0f, 28.0f, NV_C_GLASS_FG, a);
     x += 66.0f + fcTexto(TXT_CB_22B, nm, NV_C_GLASS_FG, x + 66.0f, y + 19.0f, a) + 12.0f;
-    x += fcTexto(TXT_CB_22B, c, foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_62, x, y + 19.0f, a) + 32.0f + 12.0f;
+    x += fcTexto(TXT_CB_22B, c, fcTinta(NV_C_GLASS_FG_62, NV_C_GLASS_FG, f), x, y + 19.0f, a) + 32.0f + 12.0f;
   }
 }
 // CF-08: filtro com um titulo so. Cartaz 320 x 480 e o detalhe ao lado.
@@ -916,77 +993,28 @@ static void fcUnico(const FdFicha *d, int idx, float a) {
   snprintf(b, sizeof b, i18n("%s %d de %d"), i18n(FC_PAP_NOME[filtro.papel]), vis, tot);
   { const char *pp[2] = { i18n(s->estado == FM_VISTO ? "Visto" : s->estado == FM_ANDA ? "Em andamento" : "Não visto"), b };
     fcLinha(pp, 2, NV_C_GLASS_FG_88, x + 26.0f, y, 1000.0f, aa); }
-  fcCqBotao(x, y + 57.0f, "aj_info", i18n("Ver título"), fcZona == 2 && !camada, aa);
+  fcCqBotao(x, y + 57.0f, "aj_info", i18n("Ver título"), fcFoco(202, aba == 1 && fcZona == 2), aa);
 }
-static void fcGrade(const FdFicha *d, float a) {
-  static const char *const ORD[] = { "Mais recentes", "Mais antigos", "Mais votados" };
-  static const char *const TIPO[] = { "Todos", "Filmes", "Séries" };
-  static const char *const PAP[] = { "Todas", "Atuação", "Direção", "Roteiro", "Voz" };
-  static const char *const ST[] = { "Todos", "Vistos", "Não vistos" };
-  static const char *const ROT[] = { "Ordem", "Tipo", "Papel", "Status", "Participações" };
-  static const char *const ICO[] = { "aj_arrow-up-down", "aj_clapperboard", "aj_drama", "aj_eye", "aj_users" };
-  char par[48], b[200];
-  int nr = 0, core = 0, breve = 0;
-  float x = 120.0f, ar, ag, ab;
-  const char *val[5];
-  FmResumo r;
+static void fcGradeLista(const FdFicha *d, const int *lista, int n, float rolar, float a) {
+  float ar, ag, ab;
+  char b[200];
   ajustes_acento(&ar, &ag, &ab);
-  for (int i = 0; i < d->n; i++) {
-    if (d->c[i].ruido) { nr++; continue; }
-    core++; breve += d->c[i].proximo != 0;
-  }
-  snprintf(par, sizeof par, i18n(ruido ? "Visíveis · %d" : "Ocultas · %d"), nr);
-  val[0] = i18n(ORD[filtro.ordem]); val[1] = i18n(TIPO[filtro.tipo]); val[2] = i18n(PAP[filtro.papel]);
-  val[3] = i18n(ST[filtro.status]); val[4] = par;
-  for (int i = 0; i < 5; i++) {
-    const char *rot = i18n(ROT[i]);
-    float lw = fcLarg(TXT_CB_22B, rot), vw = fcLarg(TXT_CB_22B, val[i]);
-    float w = 66.0f + lw + 12.0f + vw + 32.0f, k = 1.0f;
-    int foco = fcZona == 1 && fcCol == i && !camada;
-    if (i == fcFiltroUlt) k = anim_politica_reduzida ? fcRampa(fcFiltroT, 0, NV_MOTION_FADE_REDUCED_MS / 1000.0f)
-                                                      : fcRampa(fcFiltroT, 0.0f, NV_MOTION_EXIT_MS / 1000.0f);
-    { float es = foco ? 1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * fcFiltroAfunda : 1.0f;   // OK: afunda (M-15)
-      fcCapsula((GfxRect){ x + w * (1.0f - es) * 0.5f, 136.0f + 32.0f * (1.0f - es), w * es, 64.0f * es },
-                foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a); }
-    fcIcone(ICO[i], x + 26.0f, 154.0f, 28.0f, foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, a);
-    fcTexto(TXT_CB_22B, rot, foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_62, x + 66.0f, 155.0f, a);
-    fcTexto(TXT_CB_22B, val[i], NV_C_GLASS_FG, x + 78.0f + lw, 155.0f, a * k);
-    x += w + 16.0f;
-  }
-  fm_resumo(d->c, d->st, d->n, &r);
-  { static const char *const PR[3] = { "Atuação", "Direção", "Roteiro" };
-    x = 120.0f;
-    snprintf(b, sizeof b, i18n("Você já viu %d de %d"), r.visto, r.total);
-    x += fcTexto(TXT_CB_22M, b, NV_C_GLASS_FG_62, x, 216.0f, a);
-    for (int i = 0; i < 3; i++) {
-      if (!r.papelTotal[i]) continue;
-      x += fcSep(TXT_CB_22M, x, 216.0f, a);
-      snprintf(b, sizeof b, "%s %d/%d", i18n(PR[i]), r.papelVisto[i], r.papelTotal[i]);
-      x += fcTexto(TXT_CB_22M, b, NV_C_GLASS_FG_62, x, 216.0f, a);
-    }
-    if (filtro.papel != FM_P_TODOS || filtro.tipo != FM_T_TODOS || filtro.status != FM_S_TODOS)
-      { snprintf(b, sizeof b, i18n(ni == 1 ? "%d título" : "%d títulos"), ni);
-        breve = 0; for (int i = 0; i < ni; i++) breve += d->c[indices[i]].proximo != 0; }   // CS-04: so os da lista
-    else snprintf(b, sizeof b, i18n("%d títulos"), core);
-    if (breve) { char t[48]; snprintf(t, sizeof t, i18n("%d em breve"), breve);
-      snprintf(b + strlen(b), sizeof b - strlen(b), "   ·   %s", t); }
-    fcTexto(TXT_CB_22B, b, NV_C_GLASS_FG_88, FC_FIM - fcLarg(TXT_CB_22B, b), 216.0f, a); }
-  if (!ni) {
+  if (!n) {
     fcTexto(TXT_CB_24M, i18n("Nenhum título com esses filtros. Mude um filtro acima."), NV_C_GLASS_FG_62, 120.0f, 300.0f, a);
     return;
   }
-  if (ni == 1 && filtro.papel != FM_P_TODOS) { fcUnico(d, indices[0], a); fcOutrosPapeis(d, 812.0f, a); return; }
+  if (n == 1 && filtro.papel != FM_P_TODOS) { fcUnico(d, lista[0], a); fcOutrosPapeis(d, 812.0f, a); return; }
   gfx_recorte(0, 262.0f, NV_TELA_W, NV_TELA_H - 262.0f);
-  for (int i = 0; i < ni; i++) {
-    int idx = indices[i], lin = i / FC_GR_COLS, cl = i % FC_GR_COLS;
+  for (int i = 0; i < n; i++) {
+    int idx = lista[i], lin = i / FC_GR_COLS, cl = i % FC_GR_COLS;
     const FmCredito *c = &d->c[idx];
     const FmEstado *s = &d->st[idx];
-    float y = FC_GR_Y + (float)lin * FC_GR_PASSO_Y - fcRolar, e, f = fcFocoGr[i], sc, h;
+    float y = FC_GR_Y + (float)lin * FC_GR_PASSO_Y - rolar, e, f = fcSaindo ? 0.0f : fcFocoGr[i], sc, h;
     GfxRect rr, g;
     char p[120];
     if (y > NV_TELA_H) break;
     if (y + FC_GR_PASSO_Y < 262.0f) continue;
-    e = fcCascata(lin * FC_GR_COLS + cl - (int)(fcRolar / FC_GR_PASSO_Y) * FC_GR_COLS);
+    e = fcCascata(lin * FC_GR_COLS + cl - (int)(rolar / FC_GR_PASSO_Y) * FC_GR_COLS);
     if (e <= 0.002f) continue;
     rr = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl, y + (1.0f - e) * NV_MOTION_ENTER_DY, FC_GR_W, FC_GR_H };
     sc = 1.0f + (NV_FOCUS_SCALE - 1.0f) * f;
@@ -1020,16 +1048,77 @@ static void fcGrade(const FdFicha *d, float a) {
   }
   // Outros papeis: depois da ultima linha, com papel filtrado (CF-09).
   if (filtro.papel != FM_P_TODOS) {
-    int lin = (ni + FC_GR_COLS - 1) / FC_GR_COLS;
-    fcOutrosPapeis(d, FC_GR_Y + (float)(lin - 1) * FC_GR_PASSO_Y + FC_GR_H + 173.0f - fcRolar, a);
+    int lin = (n + FC_GR_COLS - 1) / FC_GR_COLS;
+    fcOutrosPapeis(d, FC_GR_Y + (float)(lin - 1) * FC_GR_PASSO_Y + FC_GR_H + 173.0f - rolar, a);
   }
   // CF-07 e CS-02: a grade que continua abaixo apaga no fim da tela.
-  if (FC_GR_Y + (float)((ni - 1) / FC_GR_COLS) * FC_GR_PASSO_Y + FC_GR_H - fcRolar > NV_TELA_H) {
+  { float resta = FC_GR_Y + (float)((n - 1) / FC_GR_COLS) * FC_GR_PASSO_Y + FC_GR_H - rolar - NV_TELA_H;
+    if (resta > 0.0f) {
     float pos[2] = { 0.0f, 1.0f };
-    unsigned cor[2] = { NV_C_BG_NEUTRAL & 0xFFFFFF00u, (NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (unsigned)(255.0f * a) };
+    unsigned cor[2] = { NV_C_BG_NEUTRAL & 0xFFFFFF00u, (NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (unsigned)(255.0f * a * fminf(resta / 160.0f, 1.0f)) };
     gfx_degrade((GfxRect){ 0, 900.0f, NV_TELA_W, 180.0f }, 0.0f, 0, 2, pos, cor);
-  }
+  } }
   gfx_sem_recorte();
+}
+static void fcGrade(const FdFicha *d, float a) {
+  static const char *const ORD[] = { "Mais recentes", "Mais antigos", "Mais votados" };
+  static const char *const TIPO[] = { "Todos", "Filmes", "Séries" };
+  static const char *const PAP[] = { "Todas", "Atuação", "Direção", "Roteiro", "Voz" };
+  static const char *const ST[] = { "Todos", "Vistos", "Não vistos" };
+  static const char *const ROT[] = { "Ordem", "Tipo", "Papel", "Status", "Participações" };
+  static const char *const ICO[] = { "aj_arrow-up-down", "aj_clapperboard", "aj_drama", "aj_eye", "aj_users" };
+  char par[48], b[200];
+  int nr = 0, core = 0, breve = 0;
+  float x = 120.0f;
+  const char *val[5];
+  FmResumo r;
+  for (int i = 0; i < d->n; i++) {
+    if (d->c[i].ruido) { nr++; continue; }
+    core++; breve += d->c[i].proximo != 0;
+  }
+  snprintf(par, sizeof par, i18n(ruido ? "Visíveis · %d" : "Ocultas · %d"), nr);
+  val[0] = i18n(ORD[filtro.ordem]); val[1] = i18n(TIPO[filtro.tipo]); val[2] = i18n(PAP[filtro.papel]);
+  val[3] = i18n(ST[filtro.status]); val[4] = par;
+  for (int i = 0; i < 5; i++) {
+    static FcLarg lar[5];
+    static CbTxt tx[5];
+    const char *rot = i18n(ROT[i]);
+    float lw = fcLarg(TXT_CB_22B, rot), w = fcLargViva(&lar[i], 66.0f + lw + 12.0f + fcLarg(TXT_CB_22B, val[i]) + 32.0f);
+    float f = fcFoco(110 + i, fcZona == 1 && fcCol == i && aba == 1);
+    { float es = 1.0f - (1.0f - NV_MOTION_SHEET_SCALE) * fcFiltroAfunda * f;   // OK: afunda (M-15)
+      fcCapsulaF((GfxRect){ x + w * (1.0f - es) * 0.5f, 136.0f + 32.0f * (1.0f - es), w * es, 64.0f * es }, f, a); }
+    fcIcone(ICO[i], x + 26.0f, 154.0f, 28.0f, fcTinta(NV_C_GLASS_FG_88, NV_C_GLASS_FG, f), a);
+    fcTexto(TXT_CB_22B, rot, fcTinta(NV_C_GLASS_FG_62, NV_C_GLASS_FG, f), x + 66.0f, 155.0f, a);
+    cbTextoVivo(&tx[i], TXT_CB_22B, val[i], NV_C_GLASS_FG, x + 78.0f + lw, 155.0f, 0.0f, 0, a);
+    x += w + 16.0f;
+  }
+  fm_resumo(d->c, d->st, d->n, &r);
+  { static const char *const PR[3] = { "Atuação", "Direção", "Roteiro" };
+    x = 120.0f;
+    snprintf(b, sizeof b, i18n("Você já viu %d de %d"), r.visto, r.total);
+    x += fcTexto(TXT_CB_22M, b, NV_C_GLASS_FG_62, x, 216.0f, a);
+    for (int i = 0; i < 3; i++) {
+      if (!r.papelTotal[i]) continue;
+      x += fcSep(TXT_CB_22M, x, 216.0f, a);
+      snprintf(b, sizeof b, "%s %d/%d", i18n(PR[i]), r.papelVisto[i], r.papelTotal[i]);
+      x += fcTexto(TXT_CB_22M, b, NV_C_GLASS_FG_62, x, 216.0f, a);
+    }
+    if (filtro.papel != FM_P_TODOS || filtro.tipo != FM_T_TODOS || filtro.status != FM_S_TODOS)
+      { snprintf(b, sizeof b, i18n(ni == 1 ? "%d título" : "%d títulos"), ni);
+        breve = 0; for (int i = 0; i < ni; i++) breve += d->c[indices[i]].proximo != 0; }   // CS-04: so os da lista
+    else snprintf(b, sizeof b, i18n("%d títulos"), core);
+    if (breve) { char t[48]; snprintf(t, sizeof t, i18n("%d em breve"), breve);
+      snprintf(b + strlen(b), sizeof b - strlen(b), "   ·   %s", t); }
+    { static CbTxt tx; cbTextoVivo(&tx, TXT_CB_22B, b, NV_C_GLASS_FG_88, FC_FIM, 216.0f, 0.0f, 1, a); } }
+  // Filtro novo: a grade de antes some enquanto a nova entra em cascata.
+  if (!fcSaindo && fcGrAntN && fcAbaT < FC_SAI_S) {
+    int papel = filtro.papel;
+    fcSaindo = 1; filtro.papel = fcGrAntPapel;
+    fcGradeLista(d, fcGrAnt, fcGrAntN, fcGrAntRol, a * (1.0f - fcAbaT / FC_SAI_S));
+    fcSaindo = 0; filtro.papel = papel;
+  }
+  if (fcSaindo) fcGradeLista(d, fcGrAnt, fcGrAntN, fcGrAntRol, a);
+  else fcGradeLista(d, indices, ni, fcRolar, a);
 }
 
 // ---- Sobre (CF-10, CS-05) ---------------------------------------------------
@@ -1082,7 +1171,7 @@ static void fcSobre(const FdFicha *d, float a) {
                             GFX_TOK_BYTES(NV_C_GLASS_FG_62), FC_TXT_X, y + 8.0f, 660.0f, 30.0f,
                             aa * GFX_TOK_A(NV_C_GLASS_FG_62), 2);
     y += 26.0f;
-    fcAcaoBotao(FC_TXT_X, y, "aj_book-open", i18n("Ler biografia completa"), NULL, fcZona == 1 && !camada, aa);
+    fcAcaoBotao(2, FC_TXT_X, y, "aj_book-open", i18n("Ler biografia completa"), NULL, fcFoco(120, fcZona == 1 && aba == 2), aa);
     y += 64.0f + 34.0f;
     s[0] = 0;
     if (pessoa_nascimento()[0]) {
@@ -1166,12 +1255,12 @@ static int fcTrilhaPapel(const FmConquista *cq, int n, int *tr) {
 }
 static int fcNaTrilha(const FmCredito *c, int papel) { return !c->ruido && !c->proximo && (c->papeis & papel); }
 // Botao das Conquistas (CF-11): 64 de alto, icone 28, rotulo 22/600; em foco na cor de destaque.
-static float fcCqBotao(float x, float y, const char *ico, const char *rot, int foco, float a) {
+static float fcCqBotao(float x, float y, const char *ico, const char *rot, float f, float a) {
   float w = 66.0f + fcLarg(TXT_CB_22B, rot) + 32.0f;
   GfxRect b = { x, y, w, 64.0f };
   if (a <= 0.002f) return w;
-  if (foco) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(b, 0.5f, ar, ag, ab, a); }
-  else { fcCapsula(b, NV_C_GLASS_CHIP, a); gfx_anel(b, 0.5f, 1.0f, 1, 1, 1, 0.14f * a); }
+  fcCapsulaF(b, f, a);
+  gfx_anel(b, 0.5f, 1.0f, 1, 1, 1, 0.14f * a * (1.0f - f));
   fcIcone(ico, x + 26.0f, y + 18.0f, 28.0f, NV_C_GLASS_FG, a);
   fcTexto(TXT_CB_22B, rot, NV_C_GLASS_FG, x + 66.0f, y + 19.0f, a);
   return w;
@@ -1430,8 +1519,8 @@ static void fcConquistas(const FdFicha *d, float a) {
       p3[0] = a1; p3[1] = conta;
       fcLinha(p3, 2, NV_C_GLASS_FG_62, 120.0f, y + 117.0f, 640.0f, aa);
       { float bx = 120.0f;
-        bx += fcCqBotao(bx, y + 164.0f, "aj_play", i18n(fcRotuloAcao(s)), fcZona == 1 && !camada && fcAcao == 0, aa) + 12.0f;
-        fcCqBotao(bx, y + 164.0f, "aj_check", i18n("Já vi"), fcZona == 1 && !camada && fcAcao == 1, aa); }
+        bx += fcCqBotao(bx, y + 164.0f, "aj_play", i18n(fcRotuloAcao(s)), fcFoco(130, fcZona == 1 && fcAcao == 0 && aba == 3), aa) + 12.0f;
+        fcCqBotao(bx, y + 164.0f, "aj_check", i18n("Já vi"), fcFoco(131, fcZona == 1 && fcAcao == 1 && aba == 3), aa); }
     } else
       txt_bloco(TXT_CB_22M, "Você já viu todos os títulos desta trilha.", GFX_TOK_BYTES(NV_C_GLASS_FG_88),
                 120.0f, y + 35.0f, 640.0f, 27.0f, aa * GFX_TOK_A(NV_C_GLASS_FG_88), 3); }
@@ -1579,8 +1668,9 @@ static int fcEvento(const SDL_Event *e) {
       else if (k == SDLK_RIGHT) { if (fcCol < 4) fcCol++; else fcBater(1); fcColChip = fcCol; }
       else if (k == SDLK_DOWN) { if (ni) { fcColChip = fcCol; fcZona = 2; fcCol = 0; } }
       else if (ok) {
+        fcGradeGuardar();
         if (fcCol < 4) fm_girar(&filtro, fcCol); else ruido = !ruido;
-        fcFiltroUlt = fcCol; fcFiltroT = 0.0f; fcAbaT = 0.0f; fcRolar = 0; fcFiltroAfunda = 1.0f;
+        fcAbaT = 0.0f; fcRolar = fcRolarV = 0; fcFiltroAfunda = 1.0f;
       }
     } else if (fcZona == 6) {
       // Outros papeis (CF-08/09): OK troca o filtro de papel.
@@ -1591,8 +1681,9 @@ static int fcEvento(const SDL_Event *e) {
       else if (k == SDLK_RIGHT) { if (fcCol + 1 < n) fcCol++; else fcBater(1); }
       else if (k == SDLK_DOWN) fcBater(0);
       else if (ok && n) {
+        fcGradeGuardar();
         filtro.papel = l[fcCol];
-        fcFiltroUlt = 2; fcFiltroT = 0.0f; fcAbaT = 0.0f; fcRolar = 0; fcFiltroAfunda = 1.0f;
+        fcAbaT = 0.0f; fcRolar = fcRolarV = 0; fcFiltroAfunda = 1.0f;
         fcZona = 1; fcCol = fcColChip = 2;
       }
     } else {
@@ -1688,12 +1779,13 @@ static void fcDesenhar(float a) {
     return;
   }
   if (dx != 0.0f) gfx_transformar(0, 0, 1, dx, 0);
-  // A aba que sai some em $motion-exit-ms; a nova entra em cascata (M-15).
-  if (fcAbaAnt >= 0 && fcAbaAnt != aba && fcAbaT * 1000.0f < (anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS)) {
-    int z = fcZona; fcZona = -1;
-    fcAba(d, fcAbaAnt, a * (1.0f - fcAbaT * 1000.0f / (anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS)));
-    fcZona = z;
-  }
+  // A aba que sai some da pose em que estava enquanto a nova entra em cascata (M-15).
+  { float dur = anim_politica_reduzida ? NV_MOTION_FADE_REDUCED_MS / 1000.0f : FC_SAI_S;
+    if (fcAbaAnt >= 0 && fcAbaAnt != aba && fcAbaT < dur) {
+      fcSaindo = 1;
+      fcAba(d, fcAbaAnt, a * fcAbaDe * (1.0f - fcAbaT / dur));
+      fcSaindo = 0;
+    } }
   fcAba(d, aba, a);
   if (dx != 0.0f) gfx_sem_transformar();
 }

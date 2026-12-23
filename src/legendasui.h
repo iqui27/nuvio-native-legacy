@@ -37,6 +37,9 @@ enum { LEGUI_NADA = 0, LEGUI_TRATADO, LEGUI_FECHAR, LEGUI_ESTILO, LEGUI_AUDIO };
 int   legendasui_evento(const SDL_Event *e);
 float legendasui_altura(void);
 void  legendasui_corpo(GfxRect corpo, float a);
+// A pagina de agora (raiz, todas, versoes...) e o desenho de uma pagina que esta saindo.
+int   legendasui_pagina(void);
+void  legendasui_corpo_de(int pagina, GfxRect corpo, float a);
 // Media change (faixas_reiniciar): drops the second subtitle and the focus.
 void  legendasui_reiniciar(void);
 // Tests (#99 pointer): focused row index (-1 = panel closed), and the "Usar

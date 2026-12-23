@@ -452,7 +452,7 @@ static void gs_morph_avancar(float dt) {
      * input, sem atravessar a tela. */
     if (gs_mc_foco_aba && gs_evento_abas_ativas()) {
       gs_mc_foco_aba = 0;
-      if (focus == 2094 && gs_morph_rampa.alvo) { focus = 2090 + gs_tab; gv_gfolha.ok = 0; }
+      if (focus == 2094 && gs_morph_rampa.alvo) { focus = 2090 + gs_tab; }
     }
   }
 
@@ -870,20 +870,13 @@ static void gs_mc_btn(int id, const char *t, const char *icone, float x, float y
 static void gs_mc_tab_pill(int id, const char *text, float x, float y, float w, int active, int interactive) {
   const float h = 48.0f, raio = 14.0f;
   GfxRect r = {x, y, w, h};
-  int foc = interactive && gv_btn_foc(id);
-  unsigned tinta = active ? NV_C_GLASS_FG : NV_C_TEXT_SECONDARY;
-  TxtEstilo e = GD_BODYL;
-  if (foc && !ajustes_foco_acento()) {
-    gd_papel_foco(gv_foco_folha(r), raio, 1.0f);
-    tinta = GD_PAPEL_TINTA;
-  } else if (foc) {
-    plrui_pilula_foco(gv_foco_folha(r), 1.0f);
-    tinta = gd_tinta_foco();
-    e = GD_BODYL_SEL;
-  } else if (active) {
-    gs_cor(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, 1.0f);
-  }
-  float tw = fminf(gd_larg(e, text), w - 16.0f);
+  static char dono;
+  float f = gv_ff_de(gv_ff_dono(id), id, interactive && gv_btn_foc(id)), on = gv_ff_de(&dono, id, active);
+  int acento = ajustes_foco_acento();
+  gs_cor(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, on * (1.0f - f));
+  unsigned tinta = gs_foco_placa(r, raio, f, 1, gd_mistura(NV_C_TEXT_SECONDARY, NV_C_GLASS_FG, on));
+  TxtEstilo e = acento && f > 0.5f ? GD_BODYL_SEL : GD_BODYL;
+  float tw = fminf(acento ? gd_larg_f(text, f) : gd_larg(e, text), w - 16.0f);
   gd_tx(e, text, tinta, x + (w - tw) * 0.5f, y + 11.0f, w - 15.0f);
   if (interactive) {
     ponteiro_alvo(x, y, w, h, point_focus, point_activate, id, 0);
@@ -1108,13 +1101,10 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, float x, float y,
     int show = gs_watch_n > 3 ? 3 : gs_watch_n;
     for (int j = 0; j < show; j++) {
       float ry = y + (float)j * 71.0f;
-      int id = GS_MC_CANAL + j, foc = interactive && gv_btn_foc(id);
+      int id = GS_MC_CANAL + j;
       GfxRect rr = {x, ry, w, 67.0f};
-      unsigned t1 = NV_C_GLASS_FG, t2 = NV_C_TEXT_SECONDARY;
-      if (foc) {
-        if (ajustes_foco_acento()) { plrui_linha_foco(gv_foco_folha(rr), (float)NV_R_COMPACT, 1.0f); t1 = t2 = gd_tinta_foco(); }
-        else { gd_papel_foco(gv_foco_folha(rr), (float)NV_R_COMPACT, 1.0f); t1 = t2 = GD_PAPEL_TINTA; }
-      }
+      float f = gv_ff_de(gv_ff_dono(id), id, interactive && gv_btn_foc(id));
+      unsigned t1 = gs_foco_placa(rr, (float)NV_R_COMPACT, f, 0, NV_C_GLASS_FG), t2 = gs_foco_tinta(f, NV_C_TEXT_SECONDARY);
       char d[200], num[48] = "";
       int canal = gs_canal_info(gs_watch[j].id, NULL, 0);
       int ativo = gs_watch_active_id[0] && gs_watch_id_match(gs_watch[j].id, gs_watch_active_id);
@@ -1239,11 +1229,9 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
       const char *t = i18n("Ver canais");
       float tw2 = gd_larg(GD_CAP, t), bw = ceilf(tw2) + 36.0f;
       GfxRect b = {x, cy + 127.0f, bw, GS_PILULA_H};
-      int foc = gv_btn_foc(2095);
-      unsigned tinta = NV_C_GLASS_FG;
-      if (foc && ajustes_foco_acento()) { plrui_pilula_foco(gv_foco_folha(b), 1.0f); tinta = gd_tinta_foco(); }
-      else if (foc) { gd_papel_foco(gv_foco_folha(b), b.h * 0.5f, 1.0f); tinta = GD_PAPEL_TINTA; }
-      else gs_cor(b, b.h * 0.5f, vidro ? NV_C_SURFACE : NV_C_SOLID_CHIP, 1.0f);
+      float f = gv_ff(2095);
+      if (f < 1.0f) gs_cor(b, b.h * 0.5f, vidro ? NV_C_SURFACE : NV_C_SOLID_CHIP, 1.0f);
+      unsigned tinta = gs_foco_placa(b, b.h * 0.5f, f, 1, NV_C_GLASS_FG);
       gd_tx(GD_CAP, t, tinta, b.x + 18.0f, b.y + 19.0f, bw);
       ponteiro_alvo(b.x, b.y, b.w, b.h, point_focus, point_activate, 2095, 0);
       gv_registra(2095, b.x, b.y, b.w, b.h);
@@ -1257,11 +1245,9 @@ static float gs_trilha_pilula(const char *t, float y) {
   const char *o = i18n("Esportes");
   float tw = gd_larg(GD_BODY, o), w = ceilf(tw) + 72.0f;
   GfxRect r = {GV_MX, y, w, GS_PILULA_H};
-  int foc = gv_btn_foc(2020);
-  unsigned tinta = NV_C_GLASS_FG;
-  if (foc && ajustes_foco_acento()) { plrui_pilula_foco(gv_foco_folha(r), 1.0f); tinta = gd_tinta_foco(); }
-  else if (foc) { gd_papel_foco(gv_foco_folha(r), 28.0f, 1.0f); tinta = GD_PAPEL_TINTA; }
-  else gs_cor(r, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
+  float f = gv_ff(2020);
+  if (f < 1.0f) gs_cor(r, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
+  unsigned tinta = gs_foco_placa(r, 28.0f, f, 1, NV_C_GLASS_FG);
   gd_icone("pl_chevron-left", r.x + 18.0f, r.y + 16.0f, 24.0f, tinta);
   gd_tx(GD_BODY, o, tinta, r.x + 52.0f, r.y + 16.0f, tw + 8.0f);
   float fim = r.x + w + 24.0f;
@@ -1276,10 +1262,7 @@ static void gs_mc_trilha(int fut) {
   if (fut) { gs_trilha_pilula(t, 115.0f); return; }
   float tw = gd_larg(GD_BODYL, o);
   GfxRect r = {GV_MX - 14.0f, 96.0f, tw + 62.0f, 42.0f};
-  int foc = gv_btn_foc(2020);
-  unsigned tinta = NV_C_GLASS_FG_66;
-  if (foc && ajustes_foco_acento()) { plrui_pilula_foco(gv_foco_folha(r), 1.0f); tinta = gd_tinta_foco(); }
-  else if (foc) { gd_papel_foco(gv_foco_folha(r), 21.0f, 1.0f); tinta = GD_PAPEL_TINTA; }
+  unsigned tinta = gs_foco_placa(r, 21.0f, gv_ff(2020), 1, NV_C_GLASS_FG_66);
   gd_icone("pl_chevron-left", GV_MX, 107.0f, 20.0f, tinta);
   gd_tx(GD_BODYL, o, tinta, GV_MX + 32.0f, 104.0f, tw + 8.0f);
   gd_tx(GD_TITLE, t, NV_C_GLASS_FG, GV_MX + 32.0f + ceilf(tw) + 12.0f, 100.0f, 700.0f);

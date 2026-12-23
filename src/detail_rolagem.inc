@@ -89,8 +89,10 @@ static void rolagemPosicao(int c, int n, float y, float a) {
   int inicio = c > 16 ? c - 16 : 0, fim = n < inicio + 18 ? n : inicio + 18;
   float x = NV_TELA_W*.5f - ((fim-inicio)*17 + 20)*.5f;
   for (int i=inicio; i<fim; i++) {
-    float w = i == c ? 26 : 7;
-    rolagemCor((GfxRect){x,y,w,7},NV_R_PILL,i == c ? NV_C_GLASS_FG : NV_C_GLASS_FG_32,a);
+    static const char posVivo;
+    float f = foco_vivo(&posVivo,n*1000+i,i == c), w = 7+19*f;   // a soma das larguras nao muda
+    rolagemCor((GfxRect){x,y,w,7},NV_R_PILL,NV_C_GLASS_FG_32,a*(1-f));
+    if (f>0) rolagemCor((GfxRect){x,y,w,7},NV_R_PILL,NV_C_GLASS_FG,a*f);
     x += w + NV_SP_FLOW00_CAPTION;
   }
 }
@@ -262,7 +264,7 @@ static void rolagemAbas(float y, float a) {
   // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
   // de abas sai de cena enquanto ela está visível (abertura, aberta e saída),
   // como nas pranchas; o mesmo portão do botão More do hero (maisOculto).
-  if (detmais_visivel() >= .003f) return;
+  if (detmais_cobre()) return;
   for (int c=0; c<n; c++) {
     largura[c]=txt_largura(ROL_TXT(LABEL),rolagemRotulo(rolagemSecaoDaAba(c)))+2*NV_SP_BLOCKS;
     total+=largura[c];
@@ -598,9 +600,13 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
   int focoReacao = r==SEC_NOTAS && rolagemReacao>=0 && rolagemReacaoValida(c);
   char meta[256], id[96], titulo[300];
   for (int lado=2; lado>=0; lado--) for (int i=(int)centro-3; i<=(int)centro+3; i++) {
-    if (i<0 || i>=n || (i == c ? lado != 0 : lado != (fabsf(i-centro) > 1.5f ? 2 : 1))) continue;
-    float f = i == c && secaoAlvo(r) ? animFoco[r][i] : 0;
-    float alpha = a*(lado == 2 ? .47f : lado == 1 ? .76f : 1);
+    // A ordem, a opacidade e o tamanho saem da distancia ao centro: o cartao que
+    // perde o foco recua junto com a tira, e nada troca no quadro da tecla.
+    const float dist = fabsf(i-centro);
+    if (i<0 || i>=n || lado != (i == (int)floorf(centro+.5f) ? 0 : dist > 1.5f ? 2 : 1)) continue;
+    float f = i<N_ITENS ? animFoco[r][i] : 0;
+    const float aCartao = a*(dist < 1 ? 1-.24f*dist : .76f-.29f*fminf(dist-1,1));
+    float alpha = aCartao;
     GfxRect box = rolagemRect(r,y,i-centro,f);
     if (box.x+box.w<0 || box.x>NV_TELA_W || box.y+box.h<0 || box.y>NV_TELA_H) continue;
     const CatEp *ep = r == SEC_EPISODIOS || r == SEC_NOTAS ? rolagemEp(i) : NULL;
@@ -622,6 +628,11 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     }
     if (i == c && r == SEC_MUSICAS) musicaOrigem = box;
     if (!rolagemMostraRotulo(box) || (!rolagemTransitando() && fabsf(i-centro)>1.7f && r!=SEC_ELENCO && r!=SEC_MUSICAS)) continue;
+    // O rotulo do cartao do centro e o dos vizinhos sao dois desenhos: cruzam.
+    static const char rotuloVivo;
+    const float fRotulo = foco_vivo(&rotuloVivo,r*1000+i,i == c);
+    FOCO_PASSOS(cen,fRotulo) {
+    alpha = aCartao*focoPassoA(cen,fRotulo);
     if (r == SEC_COMENTARIOS) {
       if (i >= nCartoesCom()) {
         rolagemTexto(ROL_TXT(TITLE),i18n("Ver todos"),NV_C_GLASS_FG,box.x,box.y+85,box.w,1,alpha);
@@ -649,19 +660,19 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
         rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("Contém spoiler"),NV_C_GLASS_FG,protegido.x+46,protegido.y+16,protegido.w-58,0,alpha);
         rolagemTexto(ROL_TXT(CAPTION),i18n("O texto contém detalhes da história."),NV_C_GLASS_FG_66,protegido.x+14,protegido.y+54,protegido.w-28,0,alpha);
       } else {
-        rolagemBloco(i == c ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),extras_comentario_texto(i),NV_C_GLASS_FG,
-                     (GfxRect){box.x+44,box.y+108,box.w-88,0},36,i == c ? 4 : 3,alpha);
+        rolagemBloco(cen ? ROL_TXT(TITLE) : ROL_TXT(BODY_L),extras_comentario_texto(i),NV_C_GLASS_FG,
+                     (GfxRect){box.x+44,box.y+108,box.w-88,0},36,cen ? 4 : 3,alpha);
         snprintf(meta,sizeof meta,i18n("%d curtidas"),extras_comentario_curtidas(i));
         gfx_icone((GfxRect){box.x+42,box.y+box.h-47,18,18},"aj_thumbs-up",GFX_TOK_RGB(NV_C_GLASS_FG_62),alpha);
         rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,box.x+68,box.y+box.h-47,box.w-110,0,alpha);
       }
     } else if (r == SEC_FRASES) {
       snprintf(titulo,sizeof titulo,"“%s”",seriefrases_texto(i));
-      float ladoFoto=i==c ? 96 : 48;
-      float x=i==c ? box.x+(box.w-ladoFoto)*.5f : box.x+20;
+      float ladoFoto=cen ? 96 : 48;
+      float x=cen ? box.x+(box.w-ladoFoto)*.5f : box.x+20;
       int retrato=rolagemRetratoDaFrase(ci,i,(GfxRect){x,box.y,ladoFoto,ladoFoto},alpha);
       quoteCredit(i,meta,sizeof meta);
-      if (i==c) {
+      if (cen) {
         txt_bloco_centro_bruto(ROL_TXT(DISPLAY),titulo,GFX_TOK_BYTES(NV_C_GLASS_FG),
                               box.x+20,box.y+130,box.w-40,50,alpha,3);
         rolagemTexto(ROL_TXT(BODY),meta,NV_C_GLASS_FG_66,box.x,box.y+282,box.w,1,alpha);
@@ -672,7 +683,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
                      (GfxRect){box.x+20,box.y+56,box.w-40,0},29,3,alpha);
       }
     } else if (r == SEC_ELENCO || r == SEC_MUSICAS) {
-      if (i == c) {
+      if (cen) {
         if (tocando) {
           const float margem = NV_SP_FLOW00_COMPACT, pad = NV_SP_BUTTONS;
           const float ico = NV_SP_ITEMS, gap = NV_SP_IN_BADGE;
@@ -699,11 +710,11 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
       rolagemTexto(ROL_TXT(CAPTION_STRONG),nome,NV_C_GLASS_FG,box.x,box.y+box.h+8,box.w,1,alpha);
       rolagemTexto(ROL_TXT(CAPTION),sub,NV_C_GLASS_FG_66,box.x,box.y+box.h+32,box.w,1,alpha);
     } else {
-      if (r==SEC_NOTAS && i==c && ep) {
+      if (r==SEC_NOTAS && cen && ep) {
         rolagemNotaPrincipal(box,ci,ep,rolagemNota(i),alpha);
         continue;
       }
-      if (r==SEC_TRAILERS && i==c) {
+      if (r==SEC_TRAILERS && cen) {
         float cx=box.x+box.w*.5f, cy=box.y+box.h*.5f;
         rolagemCor((GfxRect){cx-27,cy-27,54,54},NV_R_PILL,NV_C_GLASS_ISLAND,alpha);
         gfx_rect((GfxRect){cx-14,cy-14,28,28},0,GFX_PLAY,0,0,0,0,GFX_TOK_RGB(NV_C_GLASS_FG),alpha);
@@ -745,6 +756,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
           rolagemCor(barra,NV_R_PILL,NV_C_GLASS_FG,a);
         }
       }
+    }
     }
   }
   if (rolagemTransitando() || y+685 > NV_TELA_H-NV_SP_TV_SAFE) return;
@@ -1498,7 +1510,7 @@ static void vitrineCartoes(float a) {
     dx = vitrineDx; }
   // S-03 (eMZh8): com o More visivel os cartoes seguem no quadro, mas a ilha
   // e quem recebe o ponteiro — o mesmo portao da barra de chips das Tabs.
-  int alvos = !rolagemTransitando() && detmais_visivel() < .003f;
+  int alvos = !rolagemTransitando() && !detmais_cobre();
   for (int c = 0; c < n; c++) {
     int sec = rolagemSecaoDaAba(c);
     float x = 96.0f + c * passo - dx;
@@ -1669,20 +1681,25 @@ static void vitrineEpisodios(const CatItem *ci, float a) {
   if (inicio < 0) inicio = 0;
   if (inicio + 4 > n) inicio = n - 4;
   if (inicio < 0) inicio = 0;
-  for (int i = inicio; i < inicio + 4 && i < n; i++) {
+  // A tira corre de baixo do foco; o cartao que passa da borda se apaga.
+  static struct { float y, v; unsigned q; } tira;
+  if (anim_politica_reduzida || anim_dt_quadro <= 0 || anim_quadro_id - tira.q > FOCO_VIVO_VAO) { tira.y = inicio; tira.v = 0; }
+  else if (tira.q != anim_quadro_id) tira.y = anim_mola2(&tira.v, tira.y, (float)inicio, anim_dt_quadro, NV_MOLA2_SCROLL);
+  tira.q = anim_quadro_id;
+  const float aTira = a;
+  for (int i = (int)tira.y; i < (int)tira.y + 5 && i < n; i++) {
     const CatEp *e = rolagemEp(i);
     if (!e) continue;
-    float x = 96.0f + (i - inicio) * 438.0f;
+    float k = i - tira.y, x = 96.0f + k * 438.0f, f = foco_vivo(&tira, i, i == c);
     GfxRect box = {x, 711, 414, 226};
-    int f = i == c;
-    if (f) {
-      m6_sombra(box, NV_R_CARD, 1, a);
-      menuOrigem = box; menuOrigemCol = i; menuOrigemA = a; menuOrigemF = 0;
-    }
+    a = aTira * (1 - anim_clamp(fmaxf(-k, k - 3) * 1.6f, 0, 1));
+    if (a <= .002f) continue;
+    if (f > 0) m6_sombra(box, NV_R_CARD, 1, a * f);
+    if (i == c) { menuOrigem = box; menuOrigemCol = i; menuOrigemA = a; menuOrigemF = 0; }
     rolagemCartao(box, epOculto(e) ? "" : e->thumb, 0, a);
     // L3G4Tb: o foco aqui é o anel de vidro de 1 px com sombra — o anel de
     // acento da órbita é o que o spec proíbe nesta tira.
-    if (f) gfx_anel(box, NV_R_CARD / box.h, 1.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), 4.0f * a * GFX_TOK_A(NV_C_GLASS_ROW_FOCUS));
+    if (f > 0) gfx_anel(box, NV_R_CARD / box.h, 1.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), 4.0f * a * f * GFX_TOK_A(NV_C_GLASS_ROW_FOCUS));
     char nome[200];
     snprintf(nome, sizeof nome, i18n("E%d · %s"), e->episodio, rolagemEpNome(e));
     if (vistoep_estado(ci->imdb, e->temporada, e->episodio) == 1) {
@@ -1694,6 +1711,7 @@ static void vitrineEpisodios(const CatItem *ci, float a) {
     if (!rolagemTransitando())
       ponteiro_alvo(box.x, box.y, box.w, box.h, ponteiroDetalhe, NULL, SEC_EPISODIOS, i);
   }
+  a = aTira;
 
   // As dicas da base (y1000): seções, episódios, OK e a temporada seguinte.
   float x = NV_TELA_W * .5f - 420.0f, y = 1000.0f;

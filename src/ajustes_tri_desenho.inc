@@ -802,9 +802,11 @@ static void triParentalEscolha(GfxRect m) {
     TxtLinha t;
     ajPenParentText(rule, value, label, sizeof label);
     ponteiro_alvo(r.x, r.y, r.w, r.h, triPontParentalValor, NULL, value, 0);
-    if (foco) ajFocoLinha(r, 18.0f, 1, 1);
-    t = ajTxtC(foco ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
-    txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, foco ? 1.0f : 0.8f);
+    { static char dono;
+      float f = foco_vivo(&dono, rule * 1024 + i, foco);
+      ajFocoLinha(r, 18.0f, f, 1);
+      t = ajTxtC(f > 0.5f ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
+      txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f); }
     y += 64.0f;
   }
   { AjDica d[3] = { { "↑ ↓", "Escolher" }, { "OK", "Confirmar" }, { "Voltar", "Cancelar" } };
@@ -1042,17 +1044,17 @@ static void triPontSwatch(int v, int b) {
 // Amostra de uma dinamica (Dinamicas/Textura): TEMA_ACENTO dela nao tem cor
 // (o disco saia preto, vazio). O disco leva a cor que ela tiraria da arte agora
 // (aj2CorDin, como a regua antiga) e o icone do que ela faz.
-static void triBolinhaDin(int v, float cx, float cy, int foco, int gravada) {
+static void triBolinhaDin(int v, float cx, float cy, float f, int gravada) {
   static const char *const IC[5] = { "aj_pipette", "aj_blend", "aj_spotlight", "aj_paint-roller", "aj_feather" };
   const char *ic = v == AJ_TEMA_DINAMICA ? IC[0] : v == AJ_TEMA_GRADIENTE ? IC[1] : v == AJ_TEMA_IMERSIVA ? IC[2] :
                    v == AJ_TEMA_TEXTURA ? IC[3] : IC[4];
-  float c1[3], c2[3], k, d = (foco ? 66.0f : 56.0f) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
+  float c1[3], c2[3], k, d = (56.0f + 10.0f * f) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
   int i;
   aj2CorDin(v, ajFundoArte(), c1, c2);
   if (v == AJ_TEMA_GRADIENTE) for (i = 0; i < 3; i++) c1[i] = (c1[i] + c2[i]) * 0.5f;
-  if (foco) {
-    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.92f);
-    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, 0.055f, 0.059f, 0.071f, 1);
+  if (f > 0.004f) {
+    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.92f * f);
+    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, 0.055f, 0.059f, 0.071f, f);
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, c1[0], c1[1], c1[2], 1);
   k = 0.2126f * c1[0] + 0.7152f * c1[1] + 0.0722f * c1[2] > 0.6f ? 18.0f / 255.0f : 1.0f;
@@ -1083,15 +1085,16 @@ static void triPaletaBlade(GfxRect m) {
     { float d = fminf(64.0f, (w - 8.0f * (float)(n - 1)) / (float)(n > 0 ? n : 1)), lx = x;
       aj2BolinhaK = d / 64.0f;
       for (k = 0; k < n; k++) {
+        static char dono;
         int v = L[k], foco = v == alvo;
-        float cx = lx + d * 0.5f, cy = y + d * 0.5f;
+        float cx = lx + d * 0.5f, cy = y + d * 0.5f, fv = foco_vivo(&dono, uxOp * 1024 + v, foco);
         GfxRect r = { lx, y, d, d };
         if (ajPontEditor) ponteiro_alvo(r.x, r.y, r.w, r.h, triPontSwatch, NULL, v, 0);
 #ifdef NV_TOUCH_UI
         if (f < 2) ajToqueEscolhaAlvo(r, v, uxOp, AJ_TOPO, AJ_BASE);
 #endif
-        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, foco, v == sel && !foco);
-        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, foco, v == sel && !foco, uxOp != AJ_FUNDO_DIN_COR, 1);
+        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, fv, v == sel && !foco);
+        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, fv, v == sel && !foco, uxOp != AJ_FUNDO_DIN_COR, 1);
         lx += d + 8.0f;
       }
       aj2BolinhaK = 1.0f;

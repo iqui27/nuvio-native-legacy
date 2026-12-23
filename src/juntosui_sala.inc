@@ -2094,51 +2094,62 @@ static void f10s_ptr_ativar_cinema(int idx, int b) {
 }
 
 /* ---- Desenho: Fundo do lobby (Vidro x Solido + M13 + M14) ---------------- */
-/* `rampas`: 1 no lobby; na contagem as rampas do topo e da base somem com o
- * veu do momento, que e chapado (C-01). */
-static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, int semVeu, float rampas) {
+#define F10S_VEU_LOBBY_VIDRO 0.5f
+/* `lobby`: 1 no lobby, 0 na contagem assentada. O veu da tela, a sombra da
+ * esquerda e as rampas do topo e da base somem com ele, porque o veu da
+ * contagem e chapado (C-01). */
+static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, float lobby) {
   GfxRect tela = f10s_tela_real(ctx);
   int vid = f10s_vidro(ctx);
   int red = f10s_reduzido(ctx);
   double artAlpha = vid ? 1.0 : ctx->artFade.alpha;
   double pushScale = f10_m13_scale(ctx->pushInSec, red);
+  float aa = (float)artAlpha * a;
 
-  if (ctx && ctx->host.desenhar_fundo_lobby) {
+  if (ctx->host.desenhar_fundo_lobby) {
     ctx->host.desenhar_fundo_lobby(ctx->host.u, tela, a, pushScale, artAlpha);
-    return;
+  } else {
+    /* Base chapada Solido (#181A1F = NV_C_SOLID_LOBBY_BG, zero blur). */
+    f10s_cor_tok(tela, 0.0f, NV_C_SOLID_LOBBY_BG, a);
+    if (artAlpha > 0.005) {
+      const CatItem *ci = f10s_item_sala(m);
+      const char *arte = (ci && ci->backdrop[0]) ? ci->backdrop : NULL;
+      GLuint t = arte ? tex_obter_hero(arte) : 0;
+      if (t) {
+        float z = (float)(pushScale - 1.0);
+        GfxRect zr = {
+          tela.x - tela.w * z * 0.5f,
+          tela.y - tela.h * z * 0.5f,
+          tela.w * (1.0f + z),
+          tela.h * (1.0f + z)
+        };
+        gfx_arte_cover(zr, t, tex_aspecto(arte), 0.0f, 0, aa);
+      }
+    }
   }
-
-  /* Base chapada Solido (#181A1F = NV_C_SOLID_LOBBY_BG, zero blur). */
-  f10s_cor_tok(tela, 0.0f, NV_C_SOLID_LOBBY_BG, a);
-  if (artAlpha > 0.005) {
-    const CatItem *ci = f10s_item_sala(m);
-    const char *arte = (ci && ci->backdrop[0]) ? ci->backdrop : NULL;
-    GLuint t = arte ? tex_obter_hero(arte) : 0;
-    float aa = (float)artAlpha * a;
-    if (t) {
-      float z = (float)(pushScale - 1.0);
-      GfxRect zr = {
-        tela.x - tela.w * z * 0.5f,
-        tela.y - tela.h * z * 0.5f,
-        tela.w * (1.0f + z),
-        tela.h * (1.0f + z)
-      };
-      gfx_arte_cover(zr, t, tex_aspecto(arte), 0.0f, 0, aa);
-    }
-    if (!semVeu) {
-      f10s_cor_tok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, aa);
-    }
-    if (rampas > 0.005f) {
-      const float posB[2] = { 0.0f, 1.0f };
-      const unsigned corB[2] = { f10s_pack_rgba(0, 0, 0, 0), f10s_pack_rgba(0, 0, 0, (int)(204.0f * aa * rampas)) };
-      float yB = tela.y + tela.h * (560.0f / 1080.0f);
-      gfx_degrade((GfxRect){ tela.x, yB, tela.w, (tela.y + tela.h) - yB + 2.0f }, 0.0f, 0, 2, posB, corB);
-    }
-    if (rampas > 0.005f) {
-      const float posT[2] = { 0.0f, 1.0f };
-      const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(89.0f * aa * rampas)), f10s_pack_rgba(0, 0, 0, 0) };
-      gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
-    }
+  if (artAlpha <= 0.005 || lobby <= 0.005f) return;
+  aa *= lobby;
+  /* L-01: no Vidro o veu da tela entra pela metade; no Solido, inteiro (L-03). */
+  f10s_cor_tok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO,
+               vid ? aa * F10S_VEU_LOBBY_VIDRO : aa);
+  {
+    /* Sombra da esquerda, por tras do logo e do titulo da tela. */
+    const float pos[3] = { 0.0f, 0.5f, 1.0f };
+    const unsigned cor[3] = { f10s_pack_rgba(3, 7, 11, (int)(55.7f * aa)),
+                              f10s_pack_rgba(3, 7, 11, (int)(44.6f * aa)),
+                              f10s_pack_rgba(3, 7, 11, (int)(4.8f * aa)) };
+    gfx_degrade((GfxRect){ tela.x, tela.y, tela.w * (1420.0f / 1920.0f), tela.h }, 0.0f, 1, 3, pos, cor);
+  }
+  {
+    const float posB[2] = { 0.0f, 1.0f };
+    const unsigned corB[2] = { f10s_pack_rgba(0, 0, 0, 0), f10s_pack_rgba(0, 0, 0, (int)(204.0f * aa)) };
+    float yB = tela.y + tela.h * (560.0f / 1080.0f);
+    gfx_degrade((GfxRect){ tela.x, yB, tela.w, (tela.y + tela.h) - yB + 2.0f }, 0.0f, 0, 2, posB, corB);
+  }
+  {
+    const float posT[2] = { 0.0f, 1.0f };
+    const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(89.0f * aa)), f10s_pack_rgba(0, 0, 0, 0) };
+    gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
   }
 }
 
@@ -2824,7 +2835,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   if (islandA <= 0.005f) return;
 
   /* 1. Fundo em tela cheia (Solido #181A1F chapado ou Vidro com arte + M13/M14) */
-  f10s_desenhar_fundo(ctx, m, islandA, 0, 1.0f);
+  f10s_desenhar_fundo(ctx, m, islandA, 1.0f);
 
   /* 2. Topo esquerdo: "Assistir Juntos" */
   f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_30B : TXT_PAPEL_TITLE, i18n("Assistir Juntos"),
@@ -3142,13 +3153,14 @@ void f10_sala_desenhar_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
   enterMs = (agoraMs >= ctx->cdEnterMs) ? (double)(agoraMs - ctx->cdEnterMs) : 0.0;
   ent = f10_m5_enter(enterMs, vid, red);
 
-  /* Vidro: arte + veu unico 30% -> 60% exato (NV_C_VEU_MOMENTO_VIDRO). Solido: chapado #181A1F sem blur! */
+  /* Vidro: a arte do lobby com o veu passando ao NV_C_VEU_MOMENTO_VIDRO (60%).
+   * O veu e as rampas do lobby saem na mesma curva em que o da contagem entra.
+   * Solido: chapado #181A1F sem blur! */
   if (vid) {
-    float veilRatio = (float)(ent.veil / F10_VEIL_GLASS_COUNTDOWN);
-    f10s_desenhar_fundo(ctx, m, 1.0f, 1, fmaxf(0.0f, fminf(1.0f, (1.0f - veilRatio) * 2.0f)));
-    if (veilRatio > 0.002f) {
-      f10s_cor_tok(tela, 0.0f, NV_C_VEU_MOMENTO_VIDRO, veilRatio);
-    }
+    float momento = (float)f10_unit((ent.veil - F10_VEIL_GLASS_LOBBY) /
+                                    (F10_VEIL_GLASS_COUNTDOWN - F10_VEIL_GLASS_LOBBY));
+    f10s_desenhar_fundo(ctx, m, 1.0f, 1.0f - momento);
+    f10s_cor_tok(tela, 0.0f, NV_C_VEU_MOMENTO_VIDRO, momento);
   } else {
     f10s_cor_tok(tela, 0.0f, NV_C_SOLID_LOBBY_BG, 1.0f);
   }

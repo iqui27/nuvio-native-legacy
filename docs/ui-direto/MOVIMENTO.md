@@ -22,7 +22,7 @@ Três defeitos de construção: o foco virou 0/1 e a placa salta; um contorno ou
 4. **Quem anda é o conteúdo.** Lista maior que a tela rola com `anim_mola2` e `NV_MOLA2_SCROLL`, sem virar página. O item em foco continua no lugar de leitura e o vizinho aparece antes de receber o foco. Segurar a tecla rola contínuo.
 5. **Troca de conteúdo é fusão, nunca buraco.** A cena nova entra por cima da anterior, que só sai quando a nova já cobre (~200 ms). Dois textos no mesmo lugar não ficam os dois a meio tom: o antigo sai em 80 ms, o novo entra em 160 ms. Com a tecla segurada, a cena pesada espera o foco parar; o título e a linha respondem na hora.
 6. **Superfície abre e fecha com um movimento só.** Posição, tamanho e opacidade partem juntos de onde a superfície nasce; o conteúdo entra nos últimos 40%. Sair é mais rápido que entrar. Inverter no meio parte da pose atual.
-7. **Resposta no primeiro quadro.** A tecla muda algo visível no quadro seguinte. Nenhum quadro leva mais de 25% da mudança de um passo de foco.
+7. **Resposta no primeiro quadro.** A tecla muda algo visível no quadro seguinte. O primeiro quadro de um passo de foco leva cerca de 34% (é a mola 25 da 2.0.8, a 60 fps) e nenhum quadro passa disso; superfícies e cenas ficam abaixo de 25%.
 8. **Reduzidas:** o foco troca direto; superfícies e cenas usam fusão de 120 ms. Nada desliza.
 9. **Custo.** Durante o movimento não entra camada de tela cheia nova, textura nova nem desfoque recalculado. O que vai aparecer é preparado antes de se mover.
 

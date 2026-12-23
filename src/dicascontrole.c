@@ -27,6 +27,7 @@
 #include "dados.h"
 #include "gfx.h"
 #include "guiapecas.h"
+#include "tex_cache.h"
 #include "home.h"
 #include "idioma.h"
 #include "ilha.h"
@@ -70,6 +71,8 @@ static int compPedido; // ja mandou abrir o componente nesta dica
 static Modal21P5 telaP5;
 static int focoAcao, manual, saiPag;
 static float previaA, saiA;
+static float arteA; static int arteOk;   // a foto do palco acende quando chega, em vez de estalar
+static float textoMs = MODAL21_TROCA_MS, textoK = 1.0f;   // relogio da troca do texto e o alfa que ele tinha
 
 int dicascontrole_modo(void) {
   if (modoTeste >= 0) return modoTeste;
@@ -151,7 +154,8 @@ void dicascontrole_abrir(void) {
   entrada = 0; tempo = 0; espera = 0;
   trocaMs = 160.0f; troca = 1.0f;
   compAberto = -1; compPedido = 0;
-  focoAcao = 0; manual = 0; saiPag = -1; previaA = 0; saiA = 0;
+  focoAcao = 0; manual = 0; saiPag = -1; previaA = 0; saiA = 0; textoMs = MODAL21_TROCA_MS;
+  arteA = 0; arteOk = 0;
   if (dicascontrole_modo() != DICAS_TOQUE) {
     GfxRect orig = { 0 };
     if (!ilha_rect(&orig.x, &orig.y, &orig.w, &orig.h) || orig.w < 10.0f)
@@ -202,6 +206,8 @@ static void ir(int p, int b) {
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
   saiPag = pagina; saiA = previaA; previaA = 0;
+  { float s; modal21_troca(textoMs, &s, &textoK); }
+  textoMs = ajustes_animacoes_reduzidas() ? MODAL21_TROCA_MS : 0.0f;
   pagina = p;
   focoAcao = p == 3;
   if (ajustes_animacoes_reduzidas()) {
@@ -259,6 +265,8 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
     modal21_p5_atualizar(&telaP5, dt);
     entrada = telaP5.estado == M21_FECHADO ? 0.0f : telaP5.alfaConteudo;
   } else entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? 320 : 180);
+  if (arteOk && arteA < 1.0f) arteA = dt > 0.0f && !red ? anim_rampa(arteA, 1.0f, dt, 240.0f) : 1.0f;
+  if (textoMs < MODAL21_TROCA_MS) textoMs = red ? MODAL21_TROCA_MS : textoMs + (dt > 0.0f ? dt * 1000.0f : 0.0f);
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
@@ -440,13 +448,15 @@ static void par(float x, float y, float w, float h, const char *mais, const char
     rotulo(TXT_VOD_18S, menos, x + w * .5f, y + h - 24, NV_C_GLASS_FG, .5f * a);
     return;
   }
-  // A apagada antes: o brilho da acesa passa por cima dela.
-  if (tk != TK_CHMAIS) metade(x, y, w, h * .5f, 1, mais, "CH+", 0, g, a);
-  if (tk != TK_CHMENOS) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 0, g, a);
-  if (tk == TK_CHMAIS) metade(x, y, w, h * .5f, 1, mais, "CH+", 1, g, a);
-  if (tk == TK_CHMENOS) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 1, g, a);
+  // A apagada antes: o brilho da acesa passa por cima dela. Na troca de dica uma
+  // tecla apaga enquanto a outra acende, cada uma no seu lugar.
+  float fm = modal21_foco(&saiPag, TK_CHMAIS, tk == TK_CHMAIS), fn = modal21_foco(&saiPag, TK_CHMENOS, tk == TK_CHMENOS);
+  if (fm < 0.998f) metade(x, y, w, h * .5f, 1, mais, "CH+", 0, g, a);
+  if (fn < 0.998f) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 0, g, a);
+  if (fm > 0.002f) metade(x, y, w, h * .5f, 1, mais, "CH+", 1, g, a * fm);
+  if (fn > 0.002f) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 1, g, a * fn);
 }
-static void roda(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
+static void rodaDesenhar(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
   disco(cx, cy, d, NV_C_GLASS_BG, .42f * a);
   aro(cx - d * .5f, cy - d * .5f, d, d, d * .5f, .5f * a);
   anotar("OK", on);
@@ -454,6 +464,11 @@ static void roda(float cx, float cy, float d, float miolo, int oval, int on, Ges
   if (oval && !on) quad(cx - 11, cy - 28, 22, 56, 11, NV_C_HOME21_C_2C3649, a);
   else disco(cx, cy, miolo - 2 * g.prensa * on * 2.5f, on ? NV_C_GLASS_FG : NV_C_HOME21_C_2C3649, a);
   if (on) rotulo(TXT_VOD_16S, "OK", cx, cy, NV_C_GLASS_TINTA, a);
+}
+static void roda(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
+  float f = modal21_foco(&saiPag, TK_OK, on);
+  if (f < 0.998f) rodaDesenhar(cx, cy, d, miolo, oval, 0, g, a);
+  if (f > 0.002f) rodaDesenhar(cx, cy, d, miolo, oval, 1, g, a * f);
 }
 static void corpo(float x, float y, float w, float h, float raio, unsigned topo, unsigned base, float a) {
   const float pos[] = { 0, 1 };
@@ -543,7 +558,9 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   static const char *const modoAbre[] = { "Abre deslizando à direita", "Abre no centro da tela",
                                           "Cresce a partir do relógio", "Abre por cima da tela" };
   int vid = ajustes_vidro();
-  float x = 120, w = 576;
+  float x = 120, w = 576, sai, entra;
+  modal21_troca(textoMs, &sai, &entra);
+  sai *= saiPag >= 0 ? textoK : 0.0f;
 
   // Topo: titulo, qual dica e o relogio, como no guia.
   {
@@ -565,28 +582,30 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
     txt_desenhar_alpha(l, r.x + 40, r.y + (r.h - l.h) * .5f, a);
   }
   // Titulo e frase da dica trocam juntos (T7b).
-  {
-    float y = 353, at = a * troca;
+  for (int k = 0; k < 2; k++) {
+    int p = k ? pagina : saiPag;
+    float y = 353, at = a * (k ? entra : sai);
+    if (at <= 0.002f) continue;
     /* A quarta acao nao cabe em 50 numa linha: o titulo diz a tecla, a lista diz onde. */
-    y += txt_bloco_corta(TXT_PAPEL_HERO, pagina == 3 ? "Segure OK" : acaoTV(modo, pagina), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 57, at, 1) + 13;
-    txt_bloco_corta(TXT_PAPEL_BODY_L, frases[pagina], GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 32,
+    y += txt_bloco_corta(TXT_PAPEL_HERO, p == 3 ? "Segure OK" : acaoTV(modo, p), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 57, at, 1) + 13;
+    txt_bloco_corta(TXT_PAPEL_BODY_L, frases[p], GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 32,
                     at * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   }
   // As quatro dicas.
   for (int i = 0; i < 4; i++) {
     float cy = 544 + i * 57.3f;
     int on = i == pagina;
-    float k = on ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66);
+    float f = modal21_foco(&pagina, i, on), k = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f);
     char num[8];
     snprintf(num, sizeof num, "%02d", i + 1);
-    disco(x + 7, cy, on ? 6 : 5, NV_C_GLASS_FG, (on ? 1.0f : .2f) * a);
+    disco(x + 7, cy, 5 + f, NV_C_GLASS_FG, anim_mistura(.2f, 1.0f, f) * a);
     TxtLinha n = txt_linha_bruta(TXT_VOD_14S, num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     TxtLinha d = txt_linha_corta(TXT_PAPEL_CAPTION, DESTINO[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 200);
-    TxtLinha l = txt_linha_corta(on ? TXT_VOD_22S : TXT_VOD_22M, acaoTV(modo, i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+    TxtLinha l = txt_linha_corta(f > 0.5f ? TXT_VOD_22S : TXT_VOD_22M, acaoTV(modo, i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                  w - 80 - d.w);
-    txt_desenhar_alpha(n, x + 24, cy - n.h * .5f, (on ? 1.0f : .5f) * a);
+    txt_desenhar_alpha(n, x + 24, cy - n.h * .5f, anim_mistura(.5f, 1.0f, f) * a);
     txt_desenhar_alpha(l, x + 56, cy - l.h * .5f, k * a);
-    txt_desenhar_alpha(d, x + w - 5 - d.w, cy - d.h * .5f, (on ? GFX_TOK_A(NV_C_GLASS_FG_88) : .5f) * a);
+    txt_desenhar_alpha(d, x + w - 5 - d.w, cy - d.h * .5f, anim_mistura(.5f, GFX_TOK_A(NV_C_GLASS_FG_88), f) * a);
     if (i < 3) quad(x, cy + 28, w, 1, 0, NV_C_GLASS_DIVIDER, a);
     if (aberto) ponteiro_alvo(x, cy - 28, w, 56, NULL, ptIrTV, i, 0);
   }
@@ -606,7 +625,12 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
                                (NV_C_GLASS_BG & ~255u) | (unsigned)(205 * a + .5f) };
     Gesto g = { prensa, gesto, ehSegurar(modo, pagina) };
     GfxRecorteAnt rec;
-    gpc_img("guia20/past-lives-hero.jpg", r, NV_R_PANEL, a);
+    // A pelicula escura vem por cima com o mesmo alfa: sem a compensacao a foto
+    // passava clara no meio da abertura e so depois escurecia.
+    { float ai = a * anim_suave(arteA);
+      arteOk = tex_obter_larg(gpc_arte("guia20/past-lives-hero.jpg"), fmaxf(r.w, r.h * 1.78f)) != 0;
+      if (ai < 0.998f) gfx_cor(r, NV_R_PANEL / r.h, GFX_TOK_RGB(NV_C_GLASS_BG), a);
+      gpc_img("guia20/past-lives-hero.jpg", r, NV_R_PANEL, arteOk ? ai * 0.1f / (1.0f - 0.9f * ai) : a); }
     gfx_degrade(r, NV_R_PANEL, 1, 3, pos, cores);
     controle(modo, r.x, r.y, teclaDaDica(pagina), g, a);
     rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
@@ -615,10 +639,12 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
     gfx_recorte_voltar(rec);
     {
       TxtLinha l = txt_linha_corta(TXT_VOD_16S, modoAbre[pagina], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 420);
-      GfxRect c = { r.x + 344, r.y + 632, l.w + 56, 33 };
+      TxtLinha v = sai > 0.002f ? txt_linha_corta(TXT_VOD_16S, modoAbre[saiPag], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 420) : l;
+      GfxRect c = { r.x + 344, r.y + 632, anim_mistura(v.w, l.w, entra) + 56, 33 };
       gpc_cartao(c, 16.5f, a);
-      gfx_icone((GfxRect){ c.x + 16, c.y + 9, 15, 15 }, "aj_arrow-right", GFX_TOK_RGB(NV_C_GLASS_FG), a * troca);
-      txt_desenhar_alpha(l, c.x + 39, c.y + (c.h - l.h) * .5f, a * troca);
+      gfx_icone((GfxRect){ c.x + 16, c.y + 9, 15, 15 }, "aj_arrow-right", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+      if (sai > 0.002f) txt_desenhar_alpha(v, c.x + 39, c.y + (c.h - v.h) * .5f, a * sai);
+      txt_desenhar_alpha(l, c.x + 39, c.y + (c.h - l.h) * .5f, a * entra);
     }
     gfx_anel(r, NV_R_PANEL / r.h, 1, GFX_TOK_RGB(filete), GFX_TOK_A(filete) * a);
   }
@@ -626,8 +652,9 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   {
     float dx = x;
     for (int i = 0; i < 4; i++) {
-      float dw = i == pagina ? 48 : 22;
-      quad(dx, 1020, dw, 5, 2.5f, i == pagina ? NV_C_GLASS_FG : i < pagina ? NV_C_GLASS_FG_45 : NV_C_GLASS_HIGHLIGHT, a);
+      float f = modal21_foco(&pagina, i, i == pagina), dw = anim_mistura(22, 48, f);
+      if (f < 0.998f) quad(dx, 1020, dw, 5, 2.5f, i < pagina ? NV_C_GLASS_FG_45 : NV_C_GLASS_HIGHLIGHT, a * (1.0f - f));
+      if (f > 0.002f) quad(dx, 1020, dw, 5, 2.5f, NV_C_GLASS_FG, a * f);
       if (aberto) ponteiro_alvo(dx - 2, 1006, dw + 4, 32, NULL, ptIrTV, i, 0);
       dx += dw + 8;
     }

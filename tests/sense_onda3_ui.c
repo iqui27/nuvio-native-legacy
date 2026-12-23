@@ -716,11 +716,15 @@ static SDL_Event tecla(SDL_Keycode k) {
   return e;
 }
 
+// Um passo e os quadros da troca de cena: a anterior apaga em 80 ms, sem alvos,
+// antes de a nova entrar.
 static void frameSenseUi(float dt) {
-  g_nTxt = 0;
-  senseui_atualizar(dt, g_ticks);
-  senseui_desenhar(g_ticks);
-  g_ticks += 33u;
+  for (int i = 0; i < (dt > 0.0f ? 5 : 1); i++) {
+    g_nTxt = 0;
+    senseui_atualizar(dt, g_ticks);
+    senseui_desenhar(g_ticks);
+    g_ticks += 33u;
+  }
 }
 
 static void frameAchaUi(float dt) {

@@ -1491,6 +1491,7 @@ static int podeAbrirPorIndice(const CatItem *c) {
   return c && (c->backdrop[0] || c->poster[0]);
 }
 
+static void trocaCongelar(void);
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (!it || (exigeArte && !it->arte)) return 0;
   if (farolPendExec) farolPendCancelar();
@@ -1499,6 +1500,9 @@ static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (descartarRetido) player_descartar_retido();
   // Discovery serves native tmdb: ids through Nuvio, including titles with
   // no IMDb mapping. Open the existing card and let its metadata load there.
+  // De um titulo para outro (relacionado, credito, voltar): a pagina que sai se
+  // funde na nova, em vez de cortar para o fundo vazio ate a arte chegar.
+  if (detail_aberto()) trocaCongelar();
   detail_abrir(it);
   cenaPainelAssociarFicha(it->indice >= 0 ? cat_item(it->indice) : NULL);
   return 1;
@@ -7067,7 +7071,22 @@ static int celebracaoCoberta(void) {
          grupoui_visivel() || recenviar_aberto() || recomenda_aberta() || musicaui_visivel();
 }
 
+// TRABALHO QUE PODE ESPERAR A MAO PARAR. Aplicar um ciclo de sync, ou montar as
+// recomendacoes da Home do Android, toma dezenas de ms do fio de desenho: no meio
+// de uma rolagem e um tranco. Espera meio segundo sem tecla, com um teto para nao
+// ficar para sempre atras de quem navega sem parar.
+#define MAO_PARADA_MS 600u
+#define MAO_TETO_MS  5000u
+static Uint32 maoEm;
+static int maoParada(Uint32 *ultimo, Uint32 agora) {
+  // (Sint32): `agora` e o do inicio do quadro e a tecla pode ser mais nova.
+  if (maoEm && (Sint32)(agora - maoEm) < (Sint32)MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
+  *ultimo = agora;
+  return 1;
+}
+
 void app_evento(const SDL_Event *e) {
+  if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -10034,7 +10053,8 @@ void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
 #ifdef NV_ANDROID
-  android_tv_home(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
+  { static Uint32 ultimo;
+    if (maoParada(&ultimo, agora)) android_tv_home(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL); }
   APP_TEMPO("android-home");
 #endif
   aioui_atualizar(dt, agora);
@@ -10073,8 +10093,6 @@ void app_atualizar(float dt, Uint32 agora) {
   // Animacoes reduzidas valem para TODA mola e rampa do app (anim.h), nao so
   // para as telas que lembravam de perguntar. Uma leitura por quadro.
   anim_politica_reduzida = ajustes_animacoes_reduzidas();
-  anim_dt_quadro = dt;
-  anim_quadro_id++;
   // Os quatro ajustes da memoria de fonte (Reproducao > Escolha da fonte),
   // tambem uma leitura por quadro: fontepref.h.
   // "Preferir o mesmo grupo de fonte" governa as duas memorias: a escolha a
@@ -10415,7 +10433,8 @@ void app_atualizar(float dt, Uint32 agora) {
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
   APP_TEMPO("sessao");
-  sync_passo((unsigned)agora);
+  { static Uint32 ultimo;
+    if (maoParada(&ultimo, agora)) sync_passo((unsigned)agora); }
   APP_TEMPO("sync");
   agenda_filmes_atualizar();
   // SERVIDOR DA CONTA FORA DO AR (#215): um aviso discreto na ilha, uma vez
@@ -13600,6 +13619,8 @@ void app_desenhar(Uint32 agora) {
   // refeita quando o catalogo muda e em 0,4 / 1,5 / 4 s, para a arte que
   // ainda chegava aparecer. Nada de congelar com video no ar (o PiP pinta o
   // furo) nem com o painel de Salvos, que usa o mesmo FBO.
+  // O SENSE por cima da tela segue a mesma regra, sem o veu na copia (o dele anima):
+  // a Home inteira era redesenhada em todo quadro atras de um veu de 85%.
   { static int pronto, refeitas, regCongelado;
 #ifdef NV_TOUCH_UI
     static float fundoW, fundoH;
@@ -13612,28 +13633,34 @@ void app_desenhar(Uint32 agora) {
     static unsigned revPronta;
     static Uint32 desde;
     static const Uint32 REFAZ[] = { 400, 1500, 4000 };
-    int parar = !registro_aberto() && spot_cheio() && gfx_snap_ok() &&
+    static int origem;
+    // Fora do Guia e com o trailer calado: o furo do video nao vai para a textura.
+    int sense = senseui_aberto() && !spot_aberto() && tela != TELA_LOGIN && tela != TELA_GUIA &&
+                tela != TELA_ESCOLHA_PERFIL && !player_visivel() && !trailer_tocando();
+    int de = sense ? 1 + tela * 2 + detail_aberto() : 0;
+    int parar = !registro_aberto() && (spot_cheio() || sense) && gfx_snap_ok() &&
                 !player_mini_ativo() && !player_aberto() && !spainel_visivel();
     spotVeuPronto = 0;
-    if (!parar) { pronto = 0; refeitas = 0; }
+    if (!parar || de != origem) { pronto = 0; refeitas = 0; }
     else if (revPronta != cat_revisao()) pronto = 0;
     else if (pronto && refeitas < 3 && SDL_GetTicks() - desde >= REFAZ[refeitas]) {
       pronto = 0; refeitas++;
     }
-    if (parar && pronto) { gfx_snap_desenhar(); spotVeuPronto = 1; }
+    origem = de;
+    if (parar && pronto) { gfx_snap_desenhar(); spotVeuPronto = !sense; }
     else if (parar) {
       gfx_snap_comecar();
       gfx_sem_recorte();
       glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
       glClear(GL_COLOR_BUFFER_BIT);
       desenharTelas(agora);
-      spot_veu();
+      if (!sense) spot_veu();
       gfx_sem_recorte();
       gfx_snap_terminar();
       gfx_snap_desenhar();
       if (!refeitas) desde = SDL_GetTicks();
       pronto = 1; revPronta = cat_revisao();
-      spotVeuPronto = 1;
+      spotVeuPronto = !sense;
     } else if (registro_aberto()) {
       // O PAINEL DE REGISTRO E VIDRO (03/10): a tela de tras e pintada UMA vez
       // no FBO do snapshot ao abrir e os quadros seguintes so copiam. Com o
@@ -13791,7 +13818,6 @@ void app_desenhar(Uint32 agora) {
                       tela == TELA_AGENDA && !vertudo_aberta() ? ILHA_POS_AGENDA : 0;
     ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : cabecalhoTv ? cabecalhoTv : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
-    if (cabecalhoTv == ILHA_POS_BIBLIOTECA) biblioteca_ancorar_relogio();
     detail_relogio_ancorar();
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.

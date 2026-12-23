@@ -21,6 +21,7 @@
 #include "juntos.h"
 #include "juntosfonte.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "nv_ticks.h"
 #include "nv_tokens.h"
 #include "perfis.h"
@@ -135,11 +136,6 @@ static void unpackTok(uint32_t tok, float *r, float *g, float *b, float *a) {
   if (a) *a = (float)(tok & 255u) / 255.0f;
 }
 
-static unsigned packRGBA(int r, int g, int b, int a) {
-  return ((unsigned)(r & 255) << 24) | ((unsigned)(g & 255) << 16) |
-         ((unsigned)(b & 255) << 8) | (unsigned)(a & 255);
-}
-
 static void corTok(GfxRect r, float raio, uint32_t tok, float aMult) {
   float cr, cg, cb, ca;
   unpackTok(tok, &cr, &cg, &cb, &ca);
@@ -184,8 +180,9 @@ static void hostDesenharRelogio(void *u, float rightEdge, float y, float a) {
   juntosui_desenhar_relogio(rightEdge, y, a);
 }
 
+/* So a base e a arte: o veu e as rampas sao de f10s_desenhar_fundo, que sabe se
+ * a tela e o lobby ou a contagem. */
 static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushScale, double artAlpha) {
-  int vid = ajustes_vidro() ? 1 : 0;
   (void)u;
   corTok(tela, 0.0f, NV_C_SOLID_LOBBY_BG, a);
   if (artAlpha > 0.005) {
@@ -201,18 +198,6 @@ static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushSc
         tela.h * (1.0f + z)
       };
       gfx_arte_cover(zr, t, tex_aspecto(arte), 0.0f, 0, aa);
-    }
-    corTok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, aa);
-    {
-      const float posB[2] = { 0.0f, 1.0f };
-      const unsigned corB[2] = { packRGBA(0, 0, 0, 0), packRGBA(0, 0, 0, (int)(210.0f * aa)) };
-      float yB = tela.y + tela.h * 0.50f;
-      gfx_degrade((GfxRect){ tela.x, yB, tela.w, (tela.y + tela.h) - yB + 2.0f }, 0.0f, 0, 2, posB, corB);
-    }
-    {
-      const float posT[2] = { 0.0f, 1.0f };
-      const unsigned corT[2] = { packRGBA(0, 0, 0, (int)(92.0f * aa)), packRGBA(0, 0, 0, 0) };
-      gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
     }
   }
 }
@@ -291,16 +276,14 @@ static void obterInicialPerfil(char *out, size_t n, const char **urlOut, const c
 void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
   char hora[16], inic[8];
   const char *avUrl = NULL, *avNome = NULL;
-  float x = rightEdge - 129.0f;
-  TxtLinha th;
+  float yc = y + 20.0f, fim = rightEdge - REL_COLA;   // fim da vaga da hora
   GfxRect av;
   if (a <= 0.005f) return;
   obterHoraTexto(hora, sizeof hora);
   obterInicialPerfil(inic, sizeof inic, &avUrl, &avNome);
-  th = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(th, x + (64.0f - (float)th.w) * 0.5f, y + (40.0f - (float)th.h) * 0.5f, a);
-  corTok((GfxRect){ x + 78.0f, y + 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
-  av = (GfxRect){ x + 93.0f, y + 2.0f, 36.0f, 36.0f };
+  rel_so_hora(fim, yc, hora, a);
+  rel_fio(fim + REL_GAP, yc, a);
+  av = (GfxRect){ rightEdge - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV };
   if (avUrl && avUrl[0] && tex_obter_larg(avUrl, 36.0f)) {
     rec_avatar(av, avUrl, avNome, avNome, a);
   } else {

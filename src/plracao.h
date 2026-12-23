@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "gfx.h"
 #include "nv_tokens.h"
+#include "plrui.h"
 #include "text.h"
 #include <math.h>
 #include <string.h>
@@ -42,6 +43,48 @@ static inline float plrOnda(float t, float periodo) {
   return t > 0 ? sinf(t * 6.2831853f / periodo) : 0;
 }
 
+// Lista das folhas do player: a posicao vai ate a linha de cima numa mola so, 1
+// passo por quadro, e segurar a tecla rola sem parar. Folha que acabou de abrir
+// (ou sem relogio, ou reduzido) ja nasce no lugar.
+typedef struct { float pos, vel; unsigned quadro; } PlrRola;
+static inline float plrRola(PlrRola *r, float alvo) {
+  if (anim_quadro_id && r->quadro == anim_quadro_id) return r->pos;
+  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f || anim_quadro_id - r->quadro > 12u) {
+    r->pos = alvo; r->vel = 0;
+  } else r->pos = anim_mola2(&r->vel, r->pos, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
+  if (fabsf(alvo - r->pos) < 0.002f) { r->pos = alvo; r->vel = 0; }
+  r->quadro = anim_quadro_id;
+  return r->pos;
+}
+// A linha de cima para `foco` ficar a vista com a vizinha ja aparecendo: so nas
+// pontas da lista o foco encosta na borda.
+static inline int plrRolaTopo(int topo, int foco, int n, int vis) {
+  int folga = vis >= 3 ? 1 : 0;
+  if (foco < topo + folga) topo = foco - folga;
+  else if (foco > topo + vis - 1 - folga) topo = foco - vis + 1 + folga;
+  if (topo > n - vis) topo = n - vis;
+  return topo < 0 ? 0 : topo;
+}
+// Enquanto rola, a lista fica dentro da sua area E da ilha que a contem.
+static inline GfxRecorteAnt plrRecorte(GfxRect a) {
+  return gfx_recorte_dentro(a.x, a.y, a.w, a.h);
+}
+
+// Troca de texto no mesmo lugar: o antigo sai em 80 ms e o novo entra em 160.
+// Trocas mais rapidas que isso (tecla segurada) mostram o novo na hora.
+typedef struct { int atual, antes; float ms; unsigned quadro; } PlrTroca;
+static inline void plrTroca(PlrTroca *t, int id, float *sai, float *entra) {
+  if (!anim_quadro_id || t->quadro != anim_quadro_id) {
+    int parado = anim_dt_quadro <= 0.0f || anim_quadro_id - t->quadro > 12u;
+    t->ms = fminf(1000.0f, t->ms + anim_dt_quadro * 1000.0f);
+    if (parado) { t->atual = t->antes = id; t->ms = 1000.0f; }
+    else if (id != t->atual) { t->ms = t->ms < 200.0f ? 1000.0f : 0.0f; t->antes = t->atual; t->atual = id; }
+    t->quadro = anim_quadro_id;
+  }
+  *sai = t->antes != t->atual ? 1.0f - anim_clamp(t->ms / 80.0f, 0.0f, 1.0f) : 0.0f;
+  *entra = anim_clamp((t->ms + 16.0f) / 160.0f, 0.0f, 1.0f);
+}
+
 typedef struct {
   const char *icone, *rotulo, *extra; // extra = contador de cenas ou convite a enviar
   float foco, largura;
@@ -60,7 +103,7 @@ static inline PlrAcaoTV plrAcaoMedir(const char *icone, const char *rotulo, floa
     repouso += (marcada ? 24 : 12) + w;
     ativo += (marcada ? 44 : 12) + w;
   }
-  return (PlrAcaoTV){icone, rotulo, extra, f, roundf(anim_mistura(repouso, ativo, f)), marcada, 0.0f};
+  return (PlrAcaoTV){icone, rotulo, extra, f, f <= 0 || f >= 1 ? roundf(anim_mistura(repouso, ativo, f)) : anim_mistura(repouso, ativo, f), marcada, 0.0f};
 }
 
 // Preserve as acoes curtas. So as mais largas dividem o espaco que sobrou.
@@ -81,13 +124,36 @@ static inline void plrAcaoEncaixar(PlrAcaoTV *lista, int n, float espaco, float 
   for (int i = 0; i < n; ++i) lista[i].largura = fmaxf(0, fminf(lista[i].largura, teto));
 }
 
+// A mesma palavra em dois papeis (peso ou corpo): as duas linhas ocupam o mesmo
+// retangulo, que vai de um tamanho ao outro, e a tinta entra no desenho. A letra
+// engrossa no lugar, sem salto de largura nem textura nova.
+static inline void plrTextoMorfa(TxtLinha de, TxtLinha para, float f, float x, float cy,
+                                 float r, float g, float b, float a) {
+  if (f <= 0.002f) { txt_desenhar_tom(de, x, cy - de.h * 0.5f, r, g, b, a); return; }
+  if (f >= 0.998f) { txt_desenhar_tom(para, x, cy - para.h * 0.5f, r, g, b, a); return; }
+  float w = anim_mistura(de.w, para.w, f), h = anim_mistura(de.h, para.h, f);
+  float k = anim_clamp((f - 0.2f) / 0.6f, 0, 1);
+  GfxRect q = {x, cy - h * 0.5f, w, h};
+  if (k < 0.998f) txt_desenhar_rect(de, q, r, g, b, a * (1 - k * k));
+  if (k > 0.002f) txt_desenhar_rect(para, q, r, g, b, a * k);
+}
+
+static inline float plrTokMistura(unsigned de, unsigned para, float f, int canal) {
+  float p[3] = {GFX_TOK_RGB(de)}, q[3] = {GFX_TOK_RGB(para)};
+  return anim_mistura(p[canal], q[canal], plrui_tinta_f(f));
+}
+
+// Tudo sai do mesmo `foco`: placa, sombra, largura, tinta, tamanho do icone,
+// peso da letra e os adornos do contador.
 static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
   GfxRect r = {x, y, b.largura, PLR_ACAO_H};
   float f = b.foco, cy = y + r.h * 0.5f;
-  int foco = f >= 0.5f;
-  unsigned tinta = foco ? NV_C_GLASS_BG : b.marcada ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG;
-  TxtEstilo estilo = foco ? TXT_G21B : b.marcada ? TXT_G20B : TXT_G20M;
-  float tam = foco ? (b.marcada || !strcmp(b.icone, "pl_play-f") ? 18 : 19) : b.marcada ? 19 : 20;
+  int play = !strcmp(b.icone, "pl_play-f");
+  TxtEstilo estR = b.marcada ? TXT_G20B : TXT_G20M;
+  unsigned tintaR = b.marcada ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG;
+  float tr = plrTokMistura(tintaR, NV_C_GLASS_BG, f, 0), tg = plrTokMistura(tintaR, NV_C_GLASS_BG, f, 1),
+        tb = plrTokMistura(tintaR, NV_C_GLASS_BG, f, 2);
+  float tam = anim_mistura(b.marcada ? 19 : 20, b.marcada || play ? 18 : 19, f);
   if (a <= 0.002f || r.w < tam) return r;
   if (f > 0.002f) {
     gfx_rect((GfxRect){x-24, y-16, r.w+48, r.h+48}, 0, GFX_SOMBRA, 1, 0, 0, 0.5f,
@@ -97,36 +163,44 @@ static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
     gfx_cor((GfxRect){r.x - ew, r.y - eh, r.w + ew * 2, r.h + eh * 2}, 0.5f,
             GFX_TOK_RGB(NV_C_AC_GRAFITE), f * a);
   }
-  // Durante a mola a fonte ja pode ter trocado de peso. Ceda primeiro a
-  // margem interna, sem cortar as ultimas letras no meio da transicao.
-  float extra = b.extra ? (b.marcada ? (foco ? 44 : 24) : 12) + txt_largura(TXT_G18M, b.extra) : 0;
-  float conteudo = tam + 10 + txt_largura(estilo, b.rotulo) + extra;
+  // Quando a fila aperta a caixa, ceda primeiro a margem interna.
+  float extra = b.extra ? (b.marcada ? anim_mistura(24, 44, f) : 12) + txt_largura(TXT_G18M, b.extra) : 0;
+  float rotulo = anim_mistura(txt_largura(estR, b.rotulo), txt_largura(TXT_G21B, b.rotulo), f);
+  float conteudo = tam + 10 + rotulo + extra;
   float pad = fminf(anim_mistura(18, b.marcada ? 26 : 30, f), fmaxf(8, (r.w - conteudo) * 0.5f));
   pad = fminf(pad, (r.w - tam) * 0.5f);
   float ix = x + pad, tx = ix + tam + 10;
   float disponivel = x + r.w - pad - tx;
+  GfxRect ic = {ix, cy - tam * 0.5f, tam, tam};
+  float ia = a * (b.marcada ? 1 : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1, f));
   // Em repouso o play e so contorno; cheio e o foco (P3 · poses de foco).
-  gfx_icone((GfxRect){ix, cy - tam * 0.5f, tam, tam},
-            !foco && !strcmp(b.icone, "pl_play-f") ? "aj_play" : b.icone, GFX_TOK_RGB(tinta),
-            a * (foco || b.marcada ? 1 : GFX_TOK_A(NV_C_GLASS_FG_66)));
+  if (play) {
+    if (f < 0.998f) gfx_icone(ic, "aj_play", tr, tg, tb, ia * (1 - f));
+    if (f > 0.002f) gfx_icone(ic, b.icone, tr, tg, tb, ia * f);
+  } else gfx_icone(ic, b.icone, tr, tg, tb, ia);
   if (disponivel < 12) return r;
   if (extra + 40 > disponivel) extra = 0;
-  TxtLinha l = txt_linha_corta(estilo, b.rotulo, GFX_TOK_BYTES(tinta), 255, disponivel - extra + 0.5f);
-  txt_desenhar_alpha(l, tx, cy - l.h * 0.5f, a * (foco || b.marcada ? 1 : GFX_TOK_A(NV_C_GLASS_FG_88)));
+  // So corta quando a palavra nao cabe, e entao em degraus: a largura muda a
+  // cada quadro da mola e cada corte diferente seria uma textura nova.
+  float cabe = disponivel - extra + 1;
+  if (cabe >= rotulo) cabe = 1e6f;
+  else cabe = fmaxf(12, floorf(cabe / 16) * 16);
+  TxtLinha de = txt_linha_corta(estR, b.rotulo, 255, 255, 255, 255, cabe);
+  TxtLinha para = f > 0.002f ? txt_linha_corta(TXT_G21B, b.rotulo, 255, 255, 255, 255, cabe) : de;
+  plrTextoMorfa(de, para, f, tx, cy, tr, tg, tb,
+                a * (b.marcada ? 1 : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1, f)));
   if (extra) {
-    float ex = tx + l.w + 12;
+    float ex = tx + anim_mistura(de.w, para.w, f) + 12;
     if (b.marcada) {
-      if (foco) {
-        gfx_cor((GfxRect){ex-2, cy-9, 1, 18}, 0, GFX_TOK_RGB(tinta), 0.24f*a);
-        gfx_icone((GfxRect){ex+9, cy-8, 16, 16}, "aj_send", GFX_TOK_RGB(tinta), a);
-        ex += 32;
-      } else {
-        gfx_cor((GfxRect){ex-2, cy-2, 4, 4}, 0.5f, GFX_TOK_RGB(tinta), a);
-        ex += 12;
+      if (f < 0.998f) gfx_cor((GfxRect){ex-2, cy-2, 4, 4}, 0.5f, tr, tg, tb, a * (1 - f));
+      if (f > 0.002f) {
+        gfx_cor((GfxRect){ex-2, cy-9, 1, 18}, 0, tr, tg, tb, 0.24f*a*f);
+        gfx_icone((GfxRect){ex+9, cy-8, 16, 16}, "aj_send", tr, tg, tb, a * f);
       }
+      ex += anim_mistura(12, 32, f);
     }
-    TxtLinha item = txt_linha(TXT_G18M, b.extra, GFX_TOK_BYTES(tinta), 255);
-    txt_desenhar_alpha(item, ex, cy - item.h * 0.5f, a * (foco ? 1 : GFX_TOK_A(NV_C_GLASS_FG_55)));
+    TxtLinha item = txt_linha(TXT_G18M, b.extra, 255, 255, 255, 255);
+    txt_desenhar_tom(item, ex, cy - item.h * 0.5f, tr, tg, tb, a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_55), 1, f));
   }
   return r;
 }

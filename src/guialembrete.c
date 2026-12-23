@@ -16,7 +16,9 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "idioma.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
@@ -448,9 +450,9 @@ static float glemTx(TxtEstilo e, const char *t, unsigned cor, float x, float y, 
   TxtLinha l;
   if (!t || !*t || maxw < 8.0f) return 0.0f;
   txt_estilo_medidas(e, &corpo, NULL);
-  l = txt_linha_corta_bruta(e, t, GFX_TOK_BYTES(cor), 255, maxw);
-  txt_desenhar_alpha(l, x, y + (SDL_roundf((float)corpo * 1.21f) - (float)l.h) * 0.5f - (corpo <= 16 ? 0.0f : 1.0f),
-                     GFX_TOK_A(cor) * a);
+  l = txt_linha_corta_bruta(e, t, 255, 255, 255, 255, maxw);
+  txt_desenhar_tom(l, x, y + (SDL_roundf((float)corpo * 1.21f) - (float)l.h) * 0.5f - (corpo <= 16 ? 0.0f : 1.0f),
+                   GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
   return (float)l.w;
 }
 static float glemLarg(TxtEstilo e, const char *t) {
@@ -479,14 +481,19 @@ static int glemNumero(void) {
 
 static void glemDesenharBotao(GfxRect b, const char *rotulo, const char *icone,
                               int emFoco, float a) {
-  unsigned t = (unsigned)plrui_tinta() & 255u;
-  unsigned cor = emFoco ? (t << 24) | (t << 16) | (t << 8) | 255u : NV_C_GLASS_FG;
-  TxtEstilo e = emFoco ? TXT_VOD_22B : TXT_VOD_22S;
+  static const char dono;
+  // O foco acende no botao; a tinta vira no meio do caminho.
+  float f = foco_vivo(&dono, (int)b.x, emFoco), v = anim_clamp((f - 0.42f) * 8.0f, 0.0f, 1.0f);
+  float t = (float)((unsigned)plrui_tinta() & 255u);
+  unsigned cor = 255u;
+  for (int i = 8; i < 32; i += 8)
+    cor |= (unsigned)(anim_mistura((float)(NV_C_GLASS_FG >> i & 255u), t, v) + 0.5f) << i;
+  TxtEstilo e = f > 0.5f ? TXT_VOD_22B : TXT_VOD_22S;
   float ic = icone ? 28.0f : 0.0f, maxw = b.w - 40.0f - ic;
   float w = SDL_min(glemLarg(e, rotulo), maxw), x = b.x + (b.w - w - ic) * 0.5f;
-  if (emFoco) plrui_pilula_foco(b, a);
-  else gfx_cor(b, 0.5f, GFX_TOK_RGB(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP),
+  if (f < 1.0f) gfx_cor(b, 0.5f, GFX_TOK_RGB(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP),
                GFX_TOK_A(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP) * a);
+  plrui_pilula_foco(b, f * a);
   if (icone) gfx_icone((GfxRect){ x, b.y + 19.0f, 18.0f, 18.0f }, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
   glemTx(e, rotulo, cor, x + ic, b.y + 15.0f, maxw + 1.0f, a);
 }
@@ -568,11 +575,7 @@ static void glem_desenharCorpo_(Uint32 agora) {
     // Ancora fixa no topo direito: a hora, o divisor e o avatar ficam nos mesmos
     // pixels da capsula de repouso (E-08) durante toda a abertura.
     hora_tela_t(hora, sizeof hora, time(NULL));
-    hrX = 1781.0f - glemLarg(TXT_VOD_28B, hora);
-    glemTx(TXT_VOD_28B, hora, NV_C_GLASS_FG, hrX, 47.0f, 200.0f, shapeA);
-    gfx_cor((GfxRect){ 1795.0f, 54.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON),
-            GFX_TOK_A(NV_C_GLASS_SEG_ON) * shapeA);
-    menu_avatar_d21(1810.0f, 45.0f, 38.0f, shapeA);
+    hrX = rel_desenhar(NV_TELA_W - REL_MARGEM_D - REL_PAD, REL_YC, hora, shapeA);
 
     if (contA > 0.01f) {
       Uint32 dur = autoModo ? GLEM_AUTOTUNE_MS : GLEM_CARTAO_MS;

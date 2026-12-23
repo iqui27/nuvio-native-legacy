@@ -119,7 +119,6 @@ static void passo(Uint32 ms) {
   ilha_relogio_visivel(contexto != CONTEXTO && contexto != PAINEL && contexto != CENTRAL);
   ilha_posicionar(contexto == AJUSTES ? 3 : contexto == DETALHE ? 2 : contexto == BIBLIOTECA ? ILHA_POS_BIBLIOTECA :
                   contexto == AGENDA ? ILHA_POS_AGENDA : 1);
-  if (contexto == BIBLIOTECA) biblioteca_ancorar_relogio();
   ilha_coberta(contexto == CONTEXTO || contexto == PAINEL || contexto == CENTRAL);
   ilha_desenhar(agora);
   if (contexto == PAINEL) { spainel_atualizar(ms / 1000.f, agora); spainel_desenhar(agora); }
@@ -421,6 +420,7 @@ static void sequencias(void) {
   IlhaModal opcoes = modal("What should we watch on Friday?", "", NULL, ILHA_ACENTO,
                             "Dune: Part Two", "Past Lives", "Nope");
   snprintf(opcoes.arte, sizeof opcoes.arte, "%s", clara);
+  botoesIcones(&opcoes, "aj_circle", "aj_circle", "aj_circle");   // enquete.c, escolha unica
   snprintf(opcoes.rodape, sizeof opcoes.rodape, "Back leaves it for later.");
   aviso(&(IlhaAvisoEx){.chave = "enquete:v2", .tipo = ILHA_ACENTO, .icone = "aj_vote", .texto = convite.titulo,
                        .modal = &opcoes, .ms = 60000u, .abrir = 1}, "aVJuV", "N996uM");
@@ -561,8 +561,9 @@ static void contextos(void) {
   assert(ajustes_iniciar());
   assentar(); direita(); capturar("dRqQn", "Ajustes e aviso de versão da Ilha");
   // sGVST: o mesmo aviso que ajustes.c manda quando o PIN do perfil e criado.
-  ilha_avisar("atualizacao", 0, NULL, NULL, 0, 0); assentar();
-  ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", "PIN do perfil criado", 4500u, 0);
+  ilha_retirar("atualizacao"); assentar();
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = "ajustes-pin", .tipo = ILHA_OK, .icone = "aj_check",
+    .texto = "PIN do perfil criado", .ms = 4500u, .comHora = 1});
   assentar(); direita(); capturar("sGVST", "Ajustes e aviso do PIN na Ilha");
   ajustes_encerrar();
 

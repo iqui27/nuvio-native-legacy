@@ -11,6 +11,7 @@
 static int stVidro = 1, stContorno = 1, stReduzida = 0, stLeves = 0, stMinimos = 0;
 static unsigned stTintaAcento = NV_C_OSK_FOCUS_INK >> 8;
 int gfx_vidro_sem_aro = 0;
+int layout_modo_mobile(void) { return 0; }
 static int cntFocoDraw = 0, cntMatTv = 0, cntBlurObter = 0, cntCor = 0, cntTxtDraw = 0;
 static int cntRecortePush = 0, cntRecortePop = 0;
 static GfxRect lastRecorte = {0};
@@ -105,6 +106,12 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
   cntTxtDraw++;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, alpha);
+}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
 
 static SDL_Event mkKey(Uint32 tipo, SDL_Keycode sym, int repeat) {
   SDL_Event e;

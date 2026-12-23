@@ -233,6 +233,7 @@ void gfx_luz_canto(GfxRect r, float raio, float x, float y, float alcance,
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 float botao_largura(const char *rot, const char *ic, int pri) {
   (void)rot; (void)ic; (void)pri; return 180.0f;
 }
@@ -252,6 +253,9 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float mw) {
   TxtLinha l; memset(&l, 0, sizeof l); (void)e; (void)r; (void)g; (void)b; (void)a; (void)mw;
   anotar_txt(s); return l;
+}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) {

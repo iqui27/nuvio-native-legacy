@@ -11,8 +11,8 @@ grep -Eq 'fmaxf\(AJ2_CONTROL_MIN_H, 50\.0f \+ 8\.0f \* f\)' src/ajustes_ux_v2.in
 grep -Eq 'pgTroca = fminf\(1, pgTroca \+ dt \* 1000\.0f / \(red \? PG_RED_MS : \(float\)NV_MOTION_SETTINGS_SCENE_MS\)\);' src/ajustes_tri_pagina.inc && pass 'scene transition reads the token' || fail 'scene transition is hard-coded'
 grep -Eq 'NV_MOTION_SETTINGS_DEPTH_MS / 1000\.0f' src/ajustes_tri.inc && pass 'depth transition reads the token' || fail 'depth transition is hard-coded'
 grep -Eq 'return triBladeLayout\(\) \? TRI_P_TOPO \+ TRI_P_H : NV_VTELA_H - 80\.0f;' src/ajustes_tri_desenho.inc && pass 'island base keeps the bottom safe area' || fail 'island base safe area drifted'
-grep -Eq '^#define PG_RED_MS \(\(float\)NV_MOTION_FADE_REDUCED_MS\)' src/ajustes_tri_pagina.inc && grep -Eq 'if \(red\) \{ pgP = \(float\)dest; pgPT = 1; \}' src/ajustes_tri_pagina.inc && pass 'reduced motion still uses the shared transition policy' || fail 'reduced motion transition policy missing'
-grep -Eq 'pgPT = fminf\(1, pgPT \+ dt / TRI_SETTINGS_DEPTH_SEC\);' src/ajustes_tri_pagina.inc && grep -Eq 'pgP = pgPT >= 1 \? \(float\)pgDest' src/ajustes_tri_pagina.inc && pass 'depth transition reaches the exact endpoint' || fail 'depth transition endpoint is hard-coded'
+grep -Eq '^#define PG_RED_MS \(\(float\)NV_MOTION_FADE_REDUCED_MS\)' src/ajustes_tri_pagina.inc && grep -Eq 'if \(red\) \{ pgP = \(float\)pgDest; pgPV = 0; pgListaA = pgRampa\(pgListaA, pgP, dt, PG_RED_MS\); \}' src/ajustes_tri_pagina.inc && pass 'reduced motion still uses the shared transition policy' || fail 'reduced motion transition policy missing'
+grep -Eq 'PG_W[[:space:]]+\(5\.2f / TRI_SETTINGS_DEPTH_SEC\)' src/ajustes_tri_pagina.inc && grep -Eq 'if \(fabsf\(x - alvo\) < 0\.003f && fabsf\(\*v\) < 0\.06f\) \{ x = alvo; \*v = 0; \}' src/ajustes_tri_pagina.inc && pass 'depth transition reaches the exact endpoint' || fail 'depth transition endpoint is hard-coded'
 python3 -c "
 import json,collections,sys
 s=json.load(open('docs/fluxo08/spec-nodes.json',encoding='utf-8'))['specs']

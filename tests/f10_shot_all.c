@@ -230,7 +230,7 @@ static void keyPress(SDL_Keycode k) {
 }
 
 static void refreshAuto12s(void) {
-  motor.sala.autoMs = jsr_servidor(&motor.rel, (double)fakeTick) + 12000.0 + 24.0 * 16.0;
+  motor.sala.autoMs = jsr_servidor(&motor.rel, (double)juntosui_shot_relogio()) + 12000.0 + 24.0 * 16.0;
 }
 
 static void setupCatalogAndPlayer(void) {
