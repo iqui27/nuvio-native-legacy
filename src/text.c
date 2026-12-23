@@ -1793,11 +1793,18 @@ static int carregarFamilia(TxtFamilia familia) {
       return 0;
     }
   }
-  for (int i = 0; i < TXT_NFONTES; i++) {
+  // So UM estilo de cada peso basico abre aqui, para provar que os tres arquivos
+  // prestam (senao a familia inteira cai na reserva, como sempre). Os outros
+  // abrem no primeiro uso (abrirEstiloCamada, em fonteDe). Cada TTF_Font aberta
+  // custa 0,7 MB com a Inter e 1,1 MB com a Montserrat: abrir os 397 estilos das
+  // duas ocupava uns 700 MB antes do primeiro quadro (TCL de 2,4 GB, 22/12/2026).
+  for (int i = 0, visto = 0; i < TXT_NFONTES && visto != 7; i++) {
     int peso = ESTILOS[i].peso;
     const unsigned char *buf;
     size_t tam;
     SDL_RWops *rw;
+    if (peso < 0 || peso > 2 || (visto & (1 << peso))) continue;
+    visto |= 1 << peso;
     bytesDoPeso(familia, &peso, &buf, &tam);
     rw = SDL_RWFromConstMem(buf, (int)tam);
     fontes[familia][i] = rw
@@ -1818,7 +1825,7 @@ static int carregarFamilia(TxtFamilia familia) {
       TTF_SetFontStyle(fontes[familia][i], TTF_STYLE_BOLD);
   }
   familiaCarregada[familia] = 1;
-  printf("fonte: %s (%d estilos, 3 arquivos)\n", TXT_FAMILIAS_PT[familia], TXT_NFONTES);
+  printf("fonte: %s (%d estilos sob demanda, 3 arquivos)\n", TXT_FAMILIAS_PT[familia], TXT_NFONTES);
   return 1;
 }
 
