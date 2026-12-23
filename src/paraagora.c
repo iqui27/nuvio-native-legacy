@@ -87,7 +87,7 @@ static int salvoAntes;                 // naLista antes do pedido de salvar
 // Vigia do Desfazer do salvar: o Desfazer acontece no modal da ilha
 // (ilhasalvar), entao a tela percebe pela volta do naLista.
 static struct { char imdb[64]; int estado, deSalvos; Uint32 ate; } vigia;
-static int nSalvos;                    // filmes salvos (rotulo "Salvos · N")
+static int nSalvos;                    // itens salvos (rotulo "Salvos · N")
 // O que esta salvo, pelo mesmo criterio do "+" do app (biblioteca_na_lista:
 // naLista com o bit do destino de Ajustes), relido a cada 500 ms e logo
 // depois de salvar. biblioteca_na_lista varre o catalogo por item; aqui a
@@ -185,7 +185,7 @@ static void salvosLer(void) {
     for (int k = 0; k < nSalvosIds; k++) if (!strcmp(salvosIds[k], c->imdb)) { rep = 1; break; }
     if (rep) continue;
     snprintf(salvosIds[nSalvosIds++], sizeof salvosIds[0], "%s", c->imdb);
-    if (ehFilme(c)) nSalvos++;
+    nSalvos++;
   }
 }
 static int ehSalvo(const CatItem *c) {
@@ -194,13 +194,13 @@ static int ehSalvo(const CatItem *c) {
   return 0;
 }
 
-// Seus salvos: os filmes da lista, na ordem do catalogo (chave canonica IMDb).
+// Seus salvos: os titulos da lista, na ordem do catalogo (chave canonica IMDb).
 static int montarSalvos(PaNivel *out) {
   memset(out, 0, sizeof *out);
   out->modo = M_SALVOS;
   for (int i = 0; i < cat_n() && out->n < PA_LISTA; i++) {
     const CatItem *c = cat_item(i);
-    if (!c || !ehFilme(c) || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
+    if (!c || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
     int rep = 0;
     for (int k = 0; k < out->n; k++) if (!strcmp(out->ids[k], c->imdb)) { rep = 1; break; }
     if (!rep) snprintf(out->ids[out->n++], 64, "%s", c->imdb);
