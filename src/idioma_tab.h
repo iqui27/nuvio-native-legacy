@@ -2645,7 +2645,7 @@
   { "Basic em RAM", "Basic in RAM" },
   { "Basquete", "Basketball" },
   { "Basquete, tênis e automobilismo", "Basketball, tennis and motorsport" },
-  { "Batman", "The Batman" },
+  { "Batman", "Batman" },
   { "Beisebol", "Baseball" },
   { "Bem avaliado", "Top rated" },
   { "Bem avaliado no catálogo.", "Highly rated in the catalog." },

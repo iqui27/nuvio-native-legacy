@@ -2674,7 +2674,7 @@
   T("Bitstream DTS-HD", "Bitni tok DTS-HD"),
   T("Bitstream Dolby TrueHD", "Bitni tok Dolby TrueHD"),
   T("Bitstream E-AC-3 (DD+)", "Bitni tok E-AC-3 (DD+)"),
-  T("Blade Runner 2049", "Iztrebljevalec 2049"),
+  T("Blade Runner 2049", "Blade Runner 2049"),
   T("Bloco do addon", "Blok dodatka"),
   T("Blocos", "Bloki"),
   T("Blocos prontos de filtros, ordenação e formato. Você vê a prévia antes de aplicar.", "Pripravljeni bloki filtrov, razvrščanja in oblike. Pred uveljavitvijo vidite predogled."),

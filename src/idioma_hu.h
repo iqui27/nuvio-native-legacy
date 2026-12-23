@@ -2674,7 +2674,7 @@
   T("Bitstream DTS-HD", "DTS-HD bitstream"),
   T("Bitstream Dolby TrueHD", "Dolby TrueHD bitstream"),
   T("Bitstream E-AC-3 (DD+)", "E-AC-3 (DD+) bitstream"),
-  T("Blade Runner 2049", "Szárnyas fejvadász 2049"),
+  T("Blade Runner 2049", "Blade Runner 2049"),
   T("Bloco do addon", "Bővítményblokk"),
   T("Blocos", "Blokkok"),
   T("Blocos prontos de filtros, ordenação e formato. Você vê a prévia antes de aplicar.", "Kész szűrő-, rendezési és formátumblokkok. Alkalmazás előtt előnézetet látsz."),

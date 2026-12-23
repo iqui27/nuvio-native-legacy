@@ -2645,7 +2645,7 @@
   T("Basic em RAM", ""),
   T("Basquete", "Basketball"),
   T("Basquete, tênis e automobilismo", "Basketball, tennis and motorsport"),
-  T("Batman", "The Batman"),
+  T("Batman", "Batman"),
   T("Beisebol", "Baseball"),
   T("Bem avaliado", "Peringkat tinggi"),
   T("Bem avaliado no catálogo.", ""),
