@@ -907,7 +907,6 @@ static void carregarFonte(void) {
       printf("[vertudo] fonte %s sem servico configurado: %s\n",
              s->prov, s->title);
       fflush(stdout);
-      desc_vertudo_limpar();
       return;
     }
     desc_vertudo_fonte_desde(s, vitPaginaFonte());
@@ -926,7 +925,6 @@ static void carregarFonte(void) {
     printf("[vertudo] fonte sem endereco: addonId=\"%s\" cat=%s/%s\n",
            s->addonId, s->type, s->catId);
     fflush(stdout);
-    desc_vertudo_limpar();
     return;
   }
   char serverKey[192];

@@ -60,7 +60,4 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
-servidores = [S((host, PORTA), H) for host in ("127.0.0.1", "127.0.0.2", "127.0.0.3")]
-for servidor in servidores[1:]:
-    threading.Thread(target=servidor.serve_forever, daemon=True).start()
-servidores[0].serve_forever()
+S(("0.0.0.0", PORTA), H).serve_forever()
