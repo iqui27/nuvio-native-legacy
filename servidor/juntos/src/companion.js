@@ -1058,7 +1058,7 @@ input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28p
 .folha img{width:64px;height:64px;border-radius:15px;justify-self:center}
 .folha ol{margin:0;padding:0 0 0 24px;text-align:left;display:grid;gap:12px;font-size:15px;line-height:1.35}
 .folha .ajustes{text-align:left;max-height:88dvh;overflow:auto}
-.folha .hora{width:120px;flex:none;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:#2b2c31;color:var(--ink);font:inherit;color-scheme:dark}
+.folha .hora{width:136px;flex:none;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:#2b2c31;color:var(--ink);font:inherit;color-scheme:dark}
 .ajustes .check{min-height:44px;font-size:15px}
 .ajustes .check input[type=checkbox]{width:22px;height:22px}
 #recado{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));z-index:6;transform:translate(-50%,20px);max-width:88vw;padding:12px 18px;
