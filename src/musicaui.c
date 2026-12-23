@@ -428,6 +428,22 @@ static void faixasVisiveis(int *ini, int *fim) {
 static float faixaBorda(float k) {
   return 1.0f - anim_clamp(fmaxf(-k, k - (float)(MUS_POR_PAGINA - 1)) * 1.4f, 0.0f, 1.0f);
 }
+// Com a tecla segurada o foco corre na frente da lista. A placa dele espera na
+// ponta da janela (*vaga) e as faixas passam por baixo, em vez de sumir com ele.
+static float focoPreso(float *vaga) {
+  int alvo = ui.foco - 5, k = (int)ui.rolY, fim = (int)ceilf(ui.rolY) + MUS_POR_PAGINA - 1;
+  float v = 0.0f;
+  *vaga = 0.0f;
+  if (alvo >= 0 && alvo < k) k = alvo;
+  if (alvo > fim) fim = alvo;
+  for (; k <= fim && k < ui.a.n; k++) {
+    float lin = (float)k - ui.rolY, f;
+    if (lin >= 0.0f && lin <= (float)(MUS_POR_PAGINA - 1)) continue;
+    f = focoDe(5 + k);
+    if (f > v) { v = f; *vaga = lin < 0.0f ? 0.0f : (float)(MUS_POR_PAGINA - 1); }
+  }
+  return v;
+}
 static float ease(float t) { if (t < 0) return 0; if (t > 1) return 1; return 1 - powf(1 - t, 5); }
 static void texto(TxtEstilo estilo, const char *s, float x, float y, float w, float alpha) {
   TxtLinha l = txt_linha_corta(estilo, s, 243, 242, 239, 255, w);
@@ -632,7 +648,9 @@ static void desenharCb(Uint32 agora) {
     {
       int f, ini7, fim7;
       static const char tocaVivo;
+      float vaga, preso = focoPreso(&vaga);
       faixasVisiveis(&ini7, &fim7);
+      corTok((GfxRect){ x, 438.0f + 64.0f * vaga, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, c * preso);
       for (f = ini7; f <= fim7; f++) {
         int toca = ui.p.ativa && ui.p.faixa == f;
         float lin = (float)f - ui.rolY, fo = focoDe(5 + f), tv = foco_vivo(&tocaVivo, f, toca);
@@ -645,7 +663,7 @@ static void desenharCb(Uint32 agora) {
         y = 438.0f + 64.0f * lin;
         ry = y + (1.0f - e) * (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1 ? (float)NV_MOTION_ENTER_DY : 0.0f);
         corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG, e * tv * (1.0f - fo));
-        corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
+        if (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1) corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
         if (lin > 0.5f)
           corTok((GfxRect){ x + 20, ry, 928, 1 }, 0, NV_C_GLASS_SEG, e * (1.0f - forte) * (1.0f - fmaxf(fAnt, tAnt)));
         if (tv > 0.002f) equalizador(x + 20, ry + 16, !ui.pendente && !ui.pausado, e * tv);
@@ -746,10 +764,12 @@ void musicaui_desenhar(Uint32 agora) {
   float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
   float tinta = ajustes_tinta_foco()/243.0f;
   faixasVisiveis(&ini1, &fim1);
-  float grupo = gfx_opacidade_grupo;
+  float grupo = gfx_opacidade_grupo, vaga, preso = focoPreso(&vaga);
+  if (preso > 0) gfx_cor((GfxRect){x,344+vaga*58+hy,w,58},20.0f/58,ar,ag,ab,preso);
   for (int k = ini1; k <= fim1; k++) {
     int playing = ui.p.ativa && ui.p.faixa == k;
-    float j = k-ui.rolY, y = 344+j*58+hy, f = focoDe(5+k), tom = 1+(tinta-1)*f;
+    float j = k-ui.rolY, y = 344+j*58+hy, dentro = j >= 0 && j <= MUS_POR_PAGINA-1, f = dentro ? focoDe(5+k) : 0;
+    float tom = 1+(tinta-1)*fmaxf(f, preso*anim_clamp(1-fabsf(j-vaga),0,1));
     gfx_opacidade_grupo = grupo*faixaBorda(j);
     // Focused row takes the accent fill like the buttons, text flips to the focus ink.
     if (f > 0) gfx_cor((GfxRect){x,y,w,58},20.0f/58,ar,ag,ab,f);

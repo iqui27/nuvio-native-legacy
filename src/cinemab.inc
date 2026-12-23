@@ -2625,18 +2625,22 @@ static void cbListaSaga(float a0) {
   for (i = 0; i < n; i++) {
     float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e;
     GfxRect pl = { CB_LS_X, CB_LS_Y0 + (float)i * CB_LS_PASSO - cbLsRol, 1100.0f, CB_LS_H };
-    if (f <= 0.0f || pl.y > 955.0f || pl.y + pl.h < 175.0f) continue;
+    if (f <= 0.0f) continue;
+    // Saga comprida com a tecla segurada: a placa espera na ponta, meio a vista.
+    pl.y = anim_clamp(pl.y, 251.0f - CB_LS_H, 879.0f);
     e = f * (red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, colListaFoco - (int)(cbLsRol / CB_LS_PASSO) + 1, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS));
     if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER / pl.h, 0.0f, aT * e);
     gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * aT * e);
     cbIcone("aj_chevron-right", pl.x + pl.w - 60.0f, pl.y + pl.h * 0.5f - 20.0f, 40.0f, NV_C_GLASS_FG, aT * e);
   }
-  for (i = 0; i < n; i++) {
+  // Os textos antes: o cartaz que ainda voa passa por cima deles, nao por baixo.
+  for (int passo = 0; passo < 2; passo++) for (i = 0; i < n; i++) {
     float y = CB_LS_Y0 + (float)i * CB_LS_PASSO - cbLsRol, e;
     GfxRect fim = { CB_LS_X + 20.0f, y + 20.0f, 120.0f, 180.0f }, r = fim, ini;
     const char *po = extras_colecao_poster(i);
     if (y > 955.0f || y + CB_LS_H < 175.0f) continue;
     e = red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, i - (int)(cbLsRol / CB_LS_PASSO) + 1, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS);
+    if (!passo) { cbListaLinha(i, atual, y, foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e, aT); continue; }
     // O voo: do leque ate a linha (quem nao esta no leque so aparece).
     if (cbLequeRect(i, &ini) && cbLsVoo < 0.999f) {
       r.x = anim_mistura(ini.x, fim.x, cbLsVoo); r.y = anim_mistura(ini.y, fim.y, cbLsVoo);
@@ -2645,7 +2649,6 @@ static void cbListaSaga(float a0) {
       cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
     } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, a * (cbLequeRect(i, &ini) ? 1.0f : e));
-    cbListaLinha(i, atual, y, foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e, aT);
   }
   gfx_sem_recorte();
   if (dy != 0.0f) gfx_sem_transformar();
