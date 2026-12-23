@@ -482,7 +482,7 @@ void catordem_situacao(const char *const *chaves, int n, int *ocultas, char *naO
     // Sem itens as cabecas podem estar zeradas (catordem_esquecer), nao vazias.
     if (!b->no || !chaves[i] || !chaves[i][0]) continue;
     for (x = b->ordCab[hashChave(chaves[i]) & (CATORD_HASH - 1u)]; x != CATORD_VAZIO; x = b->ordProx[x])
-      if (!strcmp(BANCA_ORD(b, x), chaves[i])) { naOrdem[i] = 1; break; }
+      if (!strcmp(b->ord[x], chaves[i])) { naOrdem[i] = 1; break; }
   }
   pthread_mutex_unlock(&trava);
 }
