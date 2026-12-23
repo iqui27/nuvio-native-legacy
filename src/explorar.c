@@ -2386,7 +2386,7 @@ void explorar_iniciar(void) {
 }
 
 // Na TV a obra entra pela ficha do Para agora (EI-01); a toca antiga fica no
-// telefone e para a obra que o catalogo ainda nao tem.
+// telefone, para a obra que o catalogo ainda nao tem e para o selo do Farol.
 static int abrirNoParaAgora(const MapaObra *o) {
   return paraagoraHabilitado() && o && o->imdb[0] && paraagora_abrir_obra(o->imdb);
 }
@@ -2414,7 +2414,9 @@ void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int tema
     return;
   }
   pediuRelogio = 0;
-  if (abrirNoParaAgora(o)) return;
+  // O Para agora liga as obras so pelo catalogo (direcao, genero, ano) e nao
+  // sabe de palavra-chave nem de genero escolhido: com o fio do selo, a toca
+  // continua sendo quem filtra, na TV tambem.
   paraagora_encerrar();
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) { mapa_climas_pedir(); mapa_climas_copiar(&climas, &climasRev); }
