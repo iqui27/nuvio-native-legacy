@@ -292,6 +292,7 @@ static int startWorker(int kind) {
 }
 static int sfTv(void);
 static int sfAtivar(void);
+static int sfMostra;   // "Mostrar" da senha na folha da TV
 static void change(int next) {
   if (opened && !sfTv() && entry > .99f && !gfx_mini_ativo() &&
       !ajustes_animacoes_reduzidas() && gfx_mini_alvo(&previousPage, 1920, 1080)) {
@@ -299,6 +300,9 @@ static void change(int next) {
     srvsetup_desenhar(SDL_GetTicks());
     gfx_mini_terminar();
   }
+  // A senha e o "Mostrar" valem so para o passo em que foram pedidos: outro
+  // servidor, outra conta ou outro login comecam vazios e ocultos.
+  wipe(password, sizeof password); sfMostra = 0;
   int restore = -1;
   if (next != screen && !keepHistory) {
     int i = 0;

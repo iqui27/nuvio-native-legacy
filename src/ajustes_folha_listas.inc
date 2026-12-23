@@ -23,21 +23,26 @@ static void afJanela(TfCena *c, float total, float jan) {
 }
 static int afNaJanela(float y, float h) { return (y + h > afJanDe && y < afJanAte) || (y + h > afJanDe2 && y < afJanAte2); }
 
-// A linha de 72: numero ou nada, titulo, apoio e o valor a direita. Devolve onde o texto acaba.
+// A linha de 72: numero ou nada, titulo, apoio e o valor a direita. `fim` e onde o texto acaba.
+// Com botao na linha, o alvo dela entra ANTES do deles (o ultimo registrado ganha o ponteiro).
 #define AF_L72  72.0f
 #define AF_P72  74.0f
-static void afL72(TfCena *c, float y, int foco, int fixo, const char *num, const char *tit, const char *sub, float fim, int i) {
-  GfxRect r = { 32, y, c->w - 64, AF_L72 };
+static GfxRect afR72(const TfCena *c, float y) { return (GfxRect){ 32, y, c->w - 64, AF_L72 }; }
+static void afAlvo72(TfCena *c, float y, int i) { tfAlvo(c, afR72(c, y), afPontFocar, NULL, i, -1); }
+static void afL72SemAlvo(TfCena *c, float y, int foco, int fixo, const char *num, const char *tit, const char *sub, float fim) {
+  GfxRect r = afR72(c, y);
   float x = num ? 100 : 52;
   if (foco && fixo) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS);
-  tfAlvo(c, r, afPontFocar, NULL, i, -1);
   if (num) tfTexto(c, TXT_VOD_22M, num, 59, y + 36, 0, AF_66, TF_CEN);
   if (sub && sub[0]) {
     tfTexto(c, TXT_VOD_22M, tit, x, y + 25, fim - x, AF_FG, TF_ESQ);
     tfTexto(c, TXT_VOD_16M, sub, x, y + 51, fim - x, AF_66, TF_ESQ);
   } else tfTexto(c, TXT_VOD_22M, tit, x, y + 36, fim - x, AF_FG, TF_ESQ);
 }
-static GfxRect afR72(const TfCena *c, float y) { return (GfxRect){ 32, y, c->w - 64, AF_L72 }; }
+static void afL72(TfCena *c, float y, int foco, int fixo, const char *num, const char *tit, const char *sub, float fim, int i) {
+  afAlvo72(c, y, i);
+  afL72SemAlvo(c, y, foco, fixo, num, tit, sub, fim);
+}
 // O botao da linha (seta, valor que se troca): pilula branca quando e a vez dele.
 static float afCelula(TfCena *c, float xd, float yc, const char *t, const char *ic, int foco, int fraco, int i, int col) {
   float w = ic ? 48 : tfLargura(foco ? TXT_VOD_22B : TXT_VOD_22M, t) + 40;
@@ -148,10 +153,10 @@ static void afMontarFileiras(void) {
       if (!afNaJanela(total, AF_L72)) continue;
       yl = y + total + (afFilOff && i == afFilPos ? afFilOff : 0); yc = yl + 36;
       fNome = foco && filCampo > 0 && !filPegou;
+      afAlvo72(c, yl, i);
       if (idx == AJ_FIL_DESTAQUE) {
         const char *v = heroFonteRotulo();
         float lv = fminf(tfLargura(TXT_VOD_22M, v), 280);
-        tfAlvo(c, afR72(c, yl), afPontFocar, NULL, i, -1);
         tfIcone(c, "aj_panel-top", 59, yc, 24, AF_66);
         tfTexto(c, TXT_VOD_22M, i18n("Destaque do topo"), 100, yl + 25, fim - lv - 24 - 100, AF_FG, TF_ESQ);
         tfTexto(c, TXT_VOD_16M, i18n("O que aparece no destaque da Home"), 100, yl + 51, fim - lv - 24 - 100, AF_66, TF_ESQ);
@@ -166,12 +171,11 @@ static void afMontarFileiras(void) {
         if (fNome) for (int q = 3; q; q--) fim -= afCelula(c, fim + (q == 3 ? 12 : 0), yc, cel[q], NULL, filCampo == q, 0, i, q) + (q == 3 ? -12 : 0);
         else { float lv; const char *v = i18n(fila ? "Na fila" : "Na Home"); lv = tfLargura(TXT_VOD_22M, v); tfTexto(c, TXT_VOD_22M, v, fim, yc, 0, AF_66, TF_DIR); fim -= lv + 20; }
         if (pego) {
-          tfAlvo(c, afR72(c, yl), afPontFocar, NULL, i, -1);
           tfTexto(c, TXT_VOD_22M, t, 59, yc, 0, AF_66, TF_CEN);
           tfIcone(c, "aj_arrow-up-down", 112, yc, 24, AF_FG);
           tfTexto(c, TXT_VOD_22M, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), 140, yl + 25, fim - 140, AF_FG, TF_ESQ);
           tfTexto(c, TXT_VOD_16M, s, 140, yl + 51, fim - 140, AF_66, TF_ESQ);
-        } else afL72(c, yl, foco, fNome, t, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), s, fim, i);
+        } else afL72SemAlvo(c, yl, foco, fNome, t, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), s, fim);
       } else {
         int it = fil_linha_itens(idx);
         const char *cont = fil_linha_conteudo(idx), *base = cont && cont[0] ? i18n(cont) : i18n(fil_origem_rotulo(fil_linha_origem(idx)));
@@ -180,7 +184,7 @@ static void afMontarFileiras(void) {
         if (!filForaAgrupada && fil_linha_addon(idx)[0]) { size_t u = strlen(s); snprintf(s + u, sizeof s - u, " · %s", fil_linha_addon(idx)); }
         if (foco && filCampo == FIL_CAMPO_REGUA) { t[0] = filLetra(idx); t[1] = 0; fim -= afCelula(c, fim + 12, yc, t, NULL, 1, 0, i, 2) + 8; }
         else if (foco) fim -= afCelula(c, fim + 12, yc, i18n("Adicionar à Home"), NULL, filCampo == 1, 0, i, 1) + 8;
-        afL72(c, yl, foco, fNome, NULL, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), s, fim, i);
+        afL72SemAlvo(c, yl, foco, fNome, NULL, fil_titulo(idx)[0] ? fil_titulo(idx) : fil_chave(idx), s, fim);
       }
     }
     tfRolaFim(c, total - 2);
@@ -278,6 +282,7 @@ static void afMontarOrdem(void) {
     float yl = y + i * AF_P72, yc = yl + 36, fim = c->w - 53;
     int f = i == foco;
     if (!afNaJanela(i * AF_P72, AF_L72)) continue;
+    afAlvo72(c, yl, i);
     if (fa) {
       const char *ap = faItem[i].apoio;
       if (f) tfRet(c, afR72(c, yl), TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS);
@@ -285,15 +290,15 @@ static void afMontarOrdem(void) {
         fim -= afCelula(c, fim + 20, yc, s, NULL, f && faCol == 2, 0, i, 2) - 20 - 4; }
       afSetas(c, &fim, yc, f, faCol, i == 0, i + 1 == n, i);
       if (frAberta == 4 && !ap[0]) { if (i) snprintf(s, sizeof s, i18n("Depois do %s"), faItem[i - 1].nome); else snprintf(s, sizeof s, "%s", i18n("Tenta primeiro")); ap = s; }
-      afL72(c, yl, 0, 0, NULL, faItem[i].nome, ap, fim - 12, i);
+      afL72SemAlvo(c, yl, 0, 0, NULL, faItem[i].nome, ap, fim - 12);
     } else if (i == 0) {
       if (f) tfFoco(c, TFF_LINHA, afR72(c, yl), TF_R_LINHA);
-      afL72(c, yl, 0, 0, NULL, i18n(frAberta == 7 ? "Padrão" : "Sem ordem"), "", fim, 0);
+      afL72SemAlvo(c, yl, 0, 0, NULL, i18n(frAberta == 7 ? "Padrão" : "Sem ordem"), "", fim);
     } else {
       if (f) tfRet(c, afR72(c, yl), TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS);
       afSetas(c, &fim, yc, f, frCol, i == 1, i == frN, i);
       snprintf(s, sizeof s, "%d", i);
-      afL72(c, yl, 0, 0, s, frNome[i - 1], frApoio[i - 1][0] ? i18n(frApoio[i - 1]) : "", fim - 12, i);
+      afL72SemAlvo(c, yl, 0, 0, s, frNome[i - 1], frApoio[i - 1][0] ? i18n(frApoio[i - 1]) : "", fim - 12);
     }
   }
   tfRolaFim(c, n * AF_P72 - 2);

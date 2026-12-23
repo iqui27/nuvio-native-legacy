@@ -5,7 +5,7 @@
 #include "folhatv_assist.h"
 
 enum { SF_CANCELAR = 200, SF_SERVIDOR, SF_MOSTRAR, SF_TENTAR, SF_ENDERECO, SF_CONCLUIR };
-static int sfSujo, sfMostra, sfQuadro, sfPadrao;
+static int sfSujo, sfQuadro, sfPadrao;
 static unsigned sfResumo;
 static const char *const SF_ENTRAR[] = { "Entrar no Plex", "Entrar no Jellyfin", "Entrar no Emby" };
 
@@ -482,6 +482,7 @@ static void sfDesenhar(Uint32 now) {
 static void sfAtualizar(float dt) {
   tfAtualizar(&sf, dt);
   tfChavesAtualizar(dt);
-  // Servidor que nao lista usuarios: direto ao formulario com os campos.
-  if (opened && screen == LOGIN && !worker.alive && worker.kind == JOB_USERS && !nUsers && !authReturned && !message[0]) { username[0] = 0; replaceScreen(PASSWORD); selected = 0; sfSujo = 1; }
+  // Servidor que nao lista usuarios: direto ao formulario com os campos, tanto ao
+  // conectar quanto no "Usar usuário e senha" do codigo e da conexao recusada.
+  if (opened && (screen == LOGIN || screen == USERS) && !worker.alive && worker.kind == JOB_USERS && !nUsers && !authReturned && !message[0]) { username[0] = 0; replaceScreen(PASSWORD); selected = 0; sfSujo = 1; }
 }
