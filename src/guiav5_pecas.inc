@@ -58,13 +58,31 @@ static float gd_tx_y(TxtEstilo e,const TxtLinha *l,float y){
 /* Texto de um papel com o topo da caixa da prancha em y. Devolve a largura. */
 static float gd_tx(TxtEstilo e,const char *s,unsigned cor,float x,float y,float maxw){
   if(!s||!*s||maxw<8)return 0;
-  TxtLinha l=txt_linha_corta_bruta(e,s,GFX_TOK_BYTES(cor),255,maxw);
-  txt_desenhar_alpha(l,x,gd_tx_y(e,&l,y),GFX_TOK_A(cor));
+  /* Linha branca pintada no desenho: a tinta anda com o foco sem textura nova. */
+  TxtLinha l=txt_linha_corta_bruta(e,s,255,255,255,255,maxw);
+  txt_desenhar_tom(l,x,gd_tx_y(e,&l,y),GFX_TOK_RGB(cor),GFX_TOK_A(cor));
   return (float)l.w;
 }
 static float gd_larg(TxtEstilo e,const char *s){
   if(!s||!*s)return 0;
   TxtLinha l=txt_linha_bruta(e,s,255,255,255,255);return (float)l.w;
+}
+/* Largura de um rotulo que passa de 500 a 700 no foco, no meio do caminho. */
+static float gd_larg_f(const char *s,float f){
+  if(f<=0)return gd_larg(GD_BODYL,s);
+  float b=gd_larg(GD_BODYL_SEL,s);
+  return f>=1?b:anim_mistura(gd_larg(GD_BODYL,s),b,f);
+}
+/* Titulo que cresce do papel e0 ao e1: uma linha so, escalada; o peso troca no
+ * meio e a largura desenhada continua a mesma dos dois lados da troca. */
+static float gd_tx_cresce(TxtEstilo e0,TxtEstilo e1,float f,const char *s,unsigned cor,float x,float y,float maxw){
+  if(f<=0||f>=1)return gd_tx(f>=1?e1:e0,s,cor,x,y,maxw);
+  if(!s||!*s||maxw<8)return 0;
+  TxtLinha a=txt_linha_corta_bruta(e0,s,255,255,255,255,maxw),b=txt_linha_corta_bruta(e1,s,255,255,255,255,maxw);
+  float w=anim_mistura(a.w,b.w,f),h=anim_mistura(a.h,b.h,f);
+  float ty=anim_mistura(gd_tx_y(e0,&a,0),gd_tx_y(e1,&b,0),f);
+  txt_desenhar_rect(f>.5f?b:a,(GfxRect){x,y+ty,w,h},GFX_TOK_RGB(cor),GFX_TOK_A(cor));
+  return w;
 }
 static void gd_icone(const char *nome,float x,float y,float lado,unsigned cor){
   gfx_icone((GfxRect){x,y,lado,lado},nome,GFX_TOK_RGB(cor),GFX_TOK_A(cor));

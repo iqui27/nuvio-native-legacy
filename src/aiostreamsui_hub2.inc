@@ -2168,7 +2168,7 @@ static void hub2ResDesenhar(Uint32 agora) {
   {
     GfxRect rr = {rowX, y, rowW, 64.0f};
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == 0);
-    if (foc) hubFocusSurface(rr, NV_R_CARD, 1.0f, 1.0f, ringOk);
+    hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, 0, foc), 1.0f, ringOk);
     disco("aj_power", rr.x + 16.0f, rr.y + 10.0f, 44.0f);
     hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Ativado"),
            rr.x + 76.0f, rr.y + 8.0f, rowW - 176.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -2214,7 +2214,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     int isUltimo = on && (ligados <= 1u);
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == rowIdx);
     GfxRect rr = {rowX, y, rowW, 62.0f};
-    if (foc) hubFocusSurface(rr, NV_R_CARD, 1.0f, 1.0f, ringOk);
+    hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, rowIdx, foc), 1.0f, ringOk);
 
     float rowA = sup ? 1.0f : 0.45f;
     hubCor((GfxRect){rr.x + 16.0f, rr.y + 9.0f, 44.0f, 44.0f}, NV_R_COMPACT, hubKeyTok(), rowA);
@@ -2264,7 +2264,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     int isUltimo = on && (tiposLigados <= 1u);
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == rowIdx);
     GfxRect rr = {rowX, y, rowW, 56.0f};
-    if (foc) hubFocusSurface(rr, NV_R_CARD, 1.0f, 1.0f, ringOk);
+    hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, rowIdx, foc), 1.0f, ringOk);
 
     disco(kTypeIc[i], rr.x + 16.0f, rr.y + 8.0f, 40.0f);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), kTypeLbl[i],
@@ -2382,7 +2382,8 @@ static void hub2ResDesenhar(Uint32 agora) {
     GfxRect rbr = {warn.x + warn.w - rbw - 14.0f, warn.y + 10.0f, rbw, 44.0f};
     int rFoc = (hub2Res.focoTipo == 2);
     hubCor(rbr, NV_R_PILL, hubChipTok(), 1.0f);
-    if (rFoc) hubFocusSurface(rbr, NV_R_PILL, 1.0f, 1.0f, ringOk);
+    const float rf = foco_vivo(&hub2ResFoco, 100, rFoc);
+    hubFocusSurface(rbr, NV_R_PILL, rf, 1.0f, ringOk);
     gfx_icone((GfxRect){rbr.x + 16.0f, rbr.y + 12.0f, 20.0f, 20.0f}, "aj_rotate-cw",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f);
     hubTxtBruta(bEst, retryLbl, rbr.x + 44.0f, rbr.y + 10.0f, rbw - 52.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -2455,11 +2456,12 @@ static void hub2ResDesenhar(Uint32 agora) {
       float bw = largura(bEst, revTxt) + 74.0f;
       GfxRect rbr = {rx, 856.0f, bw, 52.0f};
       int rFoc = (hub2Res.focoTipo == 2);
-      if (rFoc) hubFocusSurface(rbr, NV_R_PILL, 1.0f, 1.0f, ringOk);
+      const float rf = foco_vivo(&hub2ResFoco, 100, rFoc);
+      hubFocusSurface(rbr, NV_R_PILL, rf, 1.0f, ringOk);
       gfx_icone((GfxRect){rbr.x + 18.0f, rbr.y + 15.0f, 22.0f, 22.0f}, "aj_list",
-                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), rFoc ? 1.0f : 0.85f);
+                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.85f + 0.15f * rf);
       hubTxtBruta(bEst, revTxt, rbr.x + 48.0f, rbr.y + 13.0f, bw - 60.0f,
-                  NV_C_TEXT_PRIMARY, rFoc ? 1.0f : 0.90f, 0);
+                  NV_C_TEXT_PRIMARY, 0.90f + 0.10f * rf, 0);
       ponteiro_alvo(rbr.x, rbr.y, rbr.w, rbr.h, hub2ResPtrFocus, hub2ResPtrClick, 0, 2);
     }
   }

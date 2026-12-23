@@ -288,6 +288,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float entrelinha, float a, int maxLinhas) {
@@ -1037,6 +1038,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 
 int main(void) {
   int itens[OP_N];
@@ -1244,6 +1246,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float el, float a, int ml) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)ml;

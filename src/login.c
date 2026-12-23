@@ -100,7 +100,8 @@ static float sucessoTempo;
 static float saida = 1.0f;
 static float codigoOp, codigoChegada, codigoVel;
 static char codigoAnterior[16], codigoMostrado[16];
-static int telaMotion, telaAnterior;
+static int telaMotion, telaAnterior, largoMostrado;
+static float antesOp, tituloRecuo, tituloVel;
 static int medirPainel, somenteConteudo, vidroMotion, conteudoAntigo;
 static float entradaColuna[3];
 static GfxRect painelAlvo;
@@ -150,7 +151,12 @@ static int lgExpirou(void) {
 }
 static const char *lgCodigo(void) { return LG_T(codigo, parear_rede_codigo()); }
 static const char *lgPagina(void) { return LG_T(pagina, parear_rede_pagina()); }
-static const char *lgPaginaExibicao(void) { return lgPagina()[0] ? lgPagina() : "nuvio.app/tv"; }
+// Quem sai da tela de espera ja apagou codigo e pagina: a vista que se despede
+// continua mostrando os ultimos, senao vira coluna unica no meio da troca.
+static char paginaMostrada[200];
+static const char *codigoVista(void) { return conteudoAntigo ? codigoMostrado : lgCodigo(); }
+static const char *paginaVista(void) { return conteudoAntigo ? paginaMostrada : lgPagina(); }
+static const char *lgPaginaExibicao(void) { return paginaVista()[0] ? paginaVista() : "nuvio.app/tv"; }
 static int lgConvidado(void) { return layout_tv_ativo() && lgNuvem() && LG_T(convidado, convidadoHabilitado); }
 static int lgRedeFalhou(void) { return LG_T(codigoFalhou, parear_rede_falhou()); }
 static const char *lgErroEmail(void) { return LG_T(erroEmail, sessao_erro_email()); }
@@ -902,6 +908,16 @@ void login_evento(const SDL_Event *e) {
   else eventoQr(k, ok, voltar);
 }
 
+// Peso de quem sai e de quem entra no cartao, a partir do relogio da troca.
+static float trocaSaida(int red) { return red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca); }
+static float trocaEntrada(int red) { return red ? troca : anim_clamp((troca - 0.25f) / 0.75f, 0, 1); }
+static int temTitulo(int v) { return v == LV_EMAIL_MOTION || (v >= 0 && v < LV_D65); }
+// O titulo desce para dar lugar ao kicker; em cima da troca ele desliza.
+static float recuoTitulo(int v) {
+  return v == LV_EMAIL_MOTION || v == LV_SEM_SERVIDOR ?
+         LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + (float)NV_SP_BUTTONS : 0.0f;
+}
+
 void login_atualizar(float dt, Uint32 agora) {
   int i, r;
   LgVista v;
@@ -938,6 +954,7 @@ void login_atualizar(float dt, Uint32 agora) {
     float t = fmaxf(0.0f, sucessoTempo - 0.360f);
     saida = anim_clamp(t * 1000.0f / (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS), 0, 1);
   } else sucessoTempo = saida = 0.0f;
+  if (lgPagina()[0]) snprintf(paginaMostrada, sizeof paginaMostrada, "%s", lgPagina());
   if (lgCodigo()[0] && strcmp(codigoMostrado, lgCodigo())) {
     snprintf(codigoMostrado, sizeof codigoMostrado, "%s", lgCodigo());
     codigoChegada = codigoAnterior[0] ? 0.0f : 1.0f;
@@ -992,11 +1009,17 @@ void login_atualizar(float dt, Uint32 agora) {
   }
   int visual = modo == LG_EMAIL && lgNuvem() && !lgLogada() ? LV_EMAIL_MOTION : (int)v;
   if (visual != telaMotion) {
-    telaAnterior = telaMotion;
+    // Trocar no meio de outra troca: despede-se quem estava mais visivel, do
+    // ponto em que estava. A que mal tinha aparecido nao acende para sair.
+    float saiAntes = telaAnterior >= 0 ? antesOp * trocaSaida(red) : 0.0f, mostrada = trocaEntrada(red);
+    if (telaAnterior >= 0 && saiAntes >= mostrada) antesOp = saiAntes;
+    else { telaAnterior = telaMotion; antesOp = mostrada; }
+    if (telaAnterior < 0) tituloRecuo = recuoTitulo(visual);
     telaMotion = visual;
     troca = telaAnterior < 0 ? 1.0f : 0.0f;
     trocaVel = 0.0f;
   }
+  tituloRecuo = anim_mola2_reduzida(&tituloVel, tituloRecuo, recuoTitulo(visual), dt, NV_MOTION_GLIDE_W, red);
   troca = red ? fminf(1, troca + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS) :
           anim_mola2(&trocaVel, troca, 1, dt, NV_MOTION_GLIDE_W);
   if (painelAlvo.w > 0.0f) {
@@ -1068,11 +1091,19 @@ static void loginAcentoFocado(float ar, float ag, float ab, int principal,
   }
 }
 
+// Do repouso ao foco sem degrau: a linha e branca e a cor entra no desenho.
+static unsigned tomLogin(unsigned repouso, unsigned foco, float k) {
+  unsigned r = 0;
+  int s;
+  for (s = 0; s < 32; s += 8)
+    r |= (unsigned)lroundf(anim_mistura((float)((repouso >> s) & 255u), (float)((foco >> s) & 255u), k)) << s;
+  return r;
+}
+
 // PILULA DE ACAO (CTA): vidro em repouso; no foco, acento e tinta adaptativa.
 static void cta(GfxRect r, const char *rot, const char *icone, float k, int focado,
                 int principal, float alpha, PonteiroFn focar, int alvo) {
   float ar, ag, ab, fr, fg, fb, iw = icone ? LG_ICONE_CTA + (float)NV_SP_BUTTONS : 0.0f, x;
-  int cr, cg, cb;
   unsigned tinta = tintaFocoLogin();
   TxtLinha l;
   if (focar && !conteudoAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
@@ -1093,20 +1124,17 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
     if (papel) fluxo00_papel(r, r.h * 0.5f, k * alpha);
     else gfx_cor(r, 0.5f, fr, fg, fb, k * alpha);
   }
-  // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
-  if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
-  else { cr = (int)((NV_C_GLASS_FG >> 24) & 255u); cg = (int)((NV_C_GLASS_FG >> 16) & 255u);
-         cb = (int)((NV_C_GLASS_FG >> 8) & 255u); }
+  tinta = tomLogin(NV_C_GLASS_FG_88, (tinta << 8) | 255u, k);   // repouso em $glass-fg-88
   float pad = r.w < 260.0f ? (float)NV_SP_FLOW00_COMPACT : LG_PAD;
-  l = txt_linha_corta(LG_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 2.0f * pad - iw);
+  l = txt_linha_corta(LG_TXT(LABEL), rot, 255, 255, 255, 255, r.w - 2.0f * pad - iw);
   x = r.x + (r.w - iw - l.w) * 0.5f;
-  alpha *= anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, k);   // repouso em $glass-fg-88
+  alpha *= GFX_TOK_A(tinta);
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - LG_ICONE_CTA) * 0.5f, LG_ICONE_CTA, LG_ICONE_CTA },
-              icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, alpha);
+              icone, GFX_TOK_RGB(tinta), alpha);
     x += iw;
   }
-  txt_desenhar_alpha(l, x, r.y + (r.h - l.h) * 0.5f, alpha);
+  txt_desenhar_tom(l, x, r.y + (r.h - l.h) * 0.5f, GFX_TOK_RGB(tinta), alpha);
 }
 
 // O CARTAO DE VIDRO (Dowc0/b8yM9/i3XWA): sombra externa $flow00-shadow com
@@ -1430,7 +1458,7 @@ static void colunaQr(float x, float y, float larg, int vidro) {
 // A coluna fica disponivel durante a renovacao. Devolve a altura; `desenhar`
 // 0 so mede.
 static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
-  const char *cod = lgCodigo(), *pag = lgPagina();
+  const char *cod = codigoVista(), *pag = paginaVista();
   float y0 = y, a = desenhar ? 1.0f : 0.0f;
   float leadL = LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL), caixaCod = LG_CAIXA(HERO, LG_LEAD_AUTO);
   y += paragrafo(LG_TXT(TITLE), LG_CAIXA(TITLE, NV_LEADING_FLOW00_TIGHT),
@@ -1481,7 +1509,8 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
 }
 
 static void desenharAguardando(void) {
-  int largo = qrTemNovo();
+  int largo = conteudoAntigo ? largoMostrado : qrTemNovo();
+  largoMostrado = largo;
   float w = largo ? lgCartaoLargoW((float)NV_TELA_W) : LG_CARTAO_W, in = w - 2.0f * LG_PAD;
   const char *sub = "Aponte a câmera do celular para o código:";
   float hCab = cabecalho(0, 0, in, NULL, sub, 0), hCol = colunaQrAltura(), hDir = 0.0f, hCorpo, x, y;
@@ -1519,7 +1548,6 @@ static void desenharAguardando(void) {
 // 0/$sp-buttons/0/$sp-blocks; valor $txt-body. Entre os campos, $sp-blocks.
 #define LG_CAIXA_ROTULO LG_CAIXA(LABEL, LG_LEAD_AUTO)
 static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE + LG_CAMPO_H; }
-static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && !teclado_aberto() && lgEstado() != SES_EMAIL; }
 static float mostrarLargura(void);
 
 static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor,
@@ -1527,9 +1555,10 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
   int editando = ime == i;
   float k = ime < 0 ? animFoco[i] : (float)editando, ar, ag, ab;
   GfxRect cx = { x, y + LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE, larg, LG_CAMPO_H };
-  linha(LG_TXT(BODY_L), LG_CAIXA_ROTULO, rotulo,
-        editando || campoFocado(i) || (i == LE_SENHA && campoFocado(LE_MOSTRAR)) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
-        x, y, larg, 0, 1.0f);
+  { float kr = ime >= 0 ? k : i == LE_SENHA ? fminf(1.0f, k + animFoco[LE_MOSTRAR]) : k;
+    unsigned cor = tomLogin(NV_C_GLASS_FG_66, NV_C_GLASS_FG, kr);
+    TxtLinha l = txt_linha_corta(LG_TXT(BODY_L), rotulo, 255, 255, 255, 255, larg);
+    txt_desenhar_tom(l, x, y + (LG_CAIXA_ROTULO - l.h) * 0.5f, GFX_TOK_RGB(cor), GFX_TOK_A(cor)); }
   if (!teclado_aberto() && !conteudoAntigo && !gfx_transformado()) {
     ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
     cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
@@ -1612,16 +1641,13 @@ static void mostrar(float xCampo, float yCampo, float larg, int ime) {
       fluxo00_papel(b, b.h * 0.5f, k * alpha);
     } else {
       loginAcentoFocado(ar, ag, ab, 0, &fr, &fg, &fb);
-      gfx_cor(b, 0.5f, fr, fg, fb, k);
+      gfx_cor(b, 0.5f, fr, fg, fb, k * alpha);
     }
   }
-  if (k >= 0.5f)
-    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar",
-                  (int)((tinta >> 16) & 255u), (int)((tinta >> 8) & 255u), (int)(tinta & 255u), 255);
-  else
-    l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
-  txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f,
-                     alpha * (k >= 0.5f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)));
+  tinta = tomLogin(NV_C_GLASS_FG_88, (tinta << 8) | 255u, k);
+  l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", 255, 255, 255, 255);
+  txt_desenhar_tom(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f, GFX_TOK_RGB(tinta),
+                   alpha * GFX_TOK_A(tinta));
 }
 
 // A linha de erro do formulario: icone e texto, a esquerda, alinhados ao texto
@@ -1643,7 +1669,7 @@ static float linhaErro(float x, float y, float larg, const char *msg, const char
 
 static void desenharEmail(void) {
   SesEstado st = lgEstado();
-  int enviando = st == SES_EMAIL;
+  int enviando = st == SES_EMAIL || (conteudoAntigo && lgLogada());
   const char *falha = mostrarErroEmail && !enviando ? lgErroEmail() : "";
   int temAviso = aviso[0] != 0, temFalha = !temAviso && falha[0];
   float in = LG_CARTAO_W - 2.0f * LG_PAD, hErro = 0.0f, h, x, y;
@@ -1825,7 +1851,7 @@ static void desenharD64(LgVista v) {
     corRet(selo, selo.h / 2, NV_C_BG_NEUTRAL, 1);
     linha(LG_TXT(LABEL_S), selo.h, "Escaneado", NV_C_GLASS_FG, selo.x, selo.y, selo.w, 1, 1);
   }
-  const char *codCurto = d64Codigo[0] ? d64Codigo : lgCodigo();
+  const char *codCurto = d64Codigo[0] ? d64Codigo : codigoVista();
   const char *paginaCurta = lgPaginaExibicao();
   if (!scan && !expirado)
     linha(LG_TXT(TITLE), 34, paginaCurta, NV_C_GLASS_FG_88, x, y + 406.5f, col, 1, 1);
@@ -1864,8 +1890,8 @@ static void desenharD64(LgVista v) {
     GfxRect caixa = {rx, meio, w, 124};
     corRet(caixa, NV_R_PANEL, info, 1);
     aro(caixa, NV_R_PANEL, NV_C_GLASS_DIVIDER, 1);
-    const int legado = lgCodigo()[0] && !parear_codigo_d64(lgCodigo());
-    const char *codigo = legado ? lgCodigo() : codCurto;
+    const int legado = codigoVista()[0] && !parear_codigo_d64(codigoVista());
+    const char *codigo = legado ? codigoVista() : codCurto;
     if (renovando == 1) codigo = codigoAnterior;
     float botaoW = fminf(207, w * 0.51f), tx = rx + NV_SP_FLOW00_COMPACT, tw = w - botaoW - 3 * NV_SP_FLOW00_COMPACT;
     linha(LG_TXT(BODY), 25, "Ou diga estes números:", NV_C_GLASS_FG_66, tx, meio + 16, tw, 0, 1);
@@ -1879,7 +1905,7 @@ static void desenharD64(LgVista v) {
     char prazo[64];
     snprintf(prazo, sizeof prazo, i18n("Válido por %d:%02d"), (d64Restante > 0 ? d64Restante : 0) / 60,
              (d64Restante > 0 ? d64Restante : 0) % 60);
-    linha(LG_TXT(BODY), 25, lgPagina()[0] ? lgPagina() : prazo, NV_C_GLASS_FG_66, tx, meio + 83, tw, 0, 1);
+    linha(LG_TXT(BODY), 25, paginaVista()[0] ? paginaVista() : prazo, NV_C_GLASS_FG_66, tx, meio + 83, tw, 0, 1);
     if (alvoExiste(QF_NOVO) || conteudoAntigo)
       ctaQr((GfxRect){rx + w - botaoW - NV_SP_FLOW00_COMPACT, meio + 30, botaoW, LG_CTA_H},
             "Novo código", "aj_refresh-cw", QF_NOVO, 1);
@@ -2026,10 +2052,9 @@ void login_desenhar(Uint32 agora) {
     }
     for (int i = 0; i < 3; i++)
       entradaColuna[i] = red ? 1 : glideTempo(entradaTempo - i * NV_MOTION_STAGGER_MS / 1000.0f);
-    float ant = red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca);
-    float atual = red ? troca : anim_clamp((troca - 0.25f) / 0.75f, 0, 1);
+    float ant = antesOp * trocaSaida(red), atual = trocaEntrada(red);
     somenteConteudo = 1;
-    if (telaAnterior >= 0 && telaAnterior != LV_EMAIL_MOTION && ant > 0.001f) {
+    if (telaAnterior >= 0 && ant > 0.001f) {
       gfx_opacidade_grupo = op * ant;
       conteudoAntigo = 1;
       gfx_recorte(painel.x, painel.y, painel.w, painel.h);
@@ -2046,10 +2071,10 @@ void login_desenhar(Uint32 agora) {
     if (fabsf(desloc) > 0.05f) gfx_sem_transformar();
     somenteConteudo = 0;
     gfx_opacidade_grupo = op;
-    float kicker = visual == LV_EMAIL_MOTION || visual == LV_SEM_SERVIDOR ?
-                   LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + NV_SP_BUTTONS : 0;
-    if ((visual < LV_D65 || visual == LV_EMAIL_MOTION) && !(visual == LV_EMAIL_MOTION && !teclado_credencial_ime() && teclado_fluxo00_ativo()))
-      tituloCartao(painel.x + LG_PAD, painel.y + LG_PAD + kicker, painel.w - 2 * LG_PAD, 1);
+    float aTitulo = temTitulo(visual) ? (telaAnterior < 0 || temTitulo(telaAnterior) ? 1.0f : atual) :
+                    temTitulo(telaAnterior) ? ant : 0.0f;
+    if (aTitulo > 0.001f && !(visual == LV_EMAIL_MOTION && !teclado_credencial_ime() && teclado_fluxo00_ativo()))
+      tituloCartao(painel.x + LG_PAD, painel.y + LG_PAD + tituloRecuo, painel.w - 2 * LG_PAD, aTitulo);
     gfx_opacidade_grupo = grupo;
   }
   if (!usouSnap) desenharVeus();

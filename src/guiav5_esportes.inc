@@ -25,10 +25,25 @@ static void gs_anel(GfxRect r, float raioPx, float esp, unsigned tok, float a) {
 }
 /* Foco de cartao com foto. No Solido a placa de foco e opaca e tapava a foto: fica
  * so o veu de linha e o anel. */
-static void gs_foco_foto(GfxRect r, float raioPx) {
-  if (ajustes_vidro()) { gv_linha_foco(r, raioPx, 1.0f); return; }
-  gs_cor(r, raioPx, NV_C_GLASS_ROW_FOCUS, 1.0f);
-  gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 1.0f);
+static void gs_foco_foto(GfxRect r, float raioPx, float f) {
+  if (ajustes_vidro()) { gv_linha_foco(r, raioPx, f); return; }
+  gs_cor(r, raioPx, NV_C_GLASS_ROW_FOCUS, f);
+  gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, f);
+}
+/* Nas listas que rolam o id do foco e a posicao na tela; a chave e o item, para
+ * o foco apagar na linha que saiu e nao na que tomou o lugar dela. */
+static int gs_chave;
+static float gs_ff(int id) { return gv_ff_de(gv_ff_dono(id), gs_chave ? gs_chave : id, gv_btn_foc(id)); }
+/* Placa de foco em papel claro ou no acento, conforme o ajuste, e a tinta dela. */
+static unsigned gs_foco_tinta(float f, unsigned repouso) {
+  return gd_mistura(repouso, ajustes_foco_acento() ? gd_tinta_foco() : GD_PAPEL_TINTA, gv_ff_tinta(f));
+}
+static unsigned gs_foco_placa(GfxRect r, float raio, float f, int pilula, unsigned repouso) {
+  int acento = ajustes_foco_acento();
+  if (!acento) gd_papel_foco(r, raio, f);
+  else if (pilula) plrui_pilula_foco(r, f);
+  else plrui_linha_foco(r, raio, f);
+  return gs_foco_tinta(f, repouso);
 }
 static void gs_sombra(GfxRect r, float raioPx, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
@@ -48,25 +63,23 @@ static void gs_pilula_fx(int id, const char *t, const char *icone, int icone_fim
   GfxRect r = {x, y, w, GS_PILULA_H};
   /* marcada 2: acao principal da pagina sob uma folha; o foco esta na folha e
    * ela segue no acento (E-03). */
-  int foc = gv_btn_foc(id) || marcada == 2;
-  unsigned tinta = foc ? (claro ? GD_PAPEL_TINTA : gd_tinta_foco()) : NV_C_GLASS_FG;
-  if (foc) {
-    GfxRect f = gv_foco_folha(r);
-    if (claro) gd_papel_foco(f, f.h * 0.5f, 1.0f); else plrui_pilula_foco(f, 1.0f);
-  } else if (marcada) gs_cor(r, r.h * 0.5f, NV_C_GLASS_SEG_ON, 1.0f);
-  else if (fundo) gs_cor(r, r.h * 0.5f, fundo, 1.0f);
-  TxtEstilo e = foc && !claro ? GD_BODYL_SEL : GD_BODYL;
+  float f = gv_ff_de(gv_ff_dono(id), id, gv_btn_foc(id) || marcada == 2), ax = x, ay = y;
+  r = gv_ff_ceder(r, f); x = r.x; y = r.y;
+  unsigned tinta = gd_mistura(NV_C_GLASS_FG, claro ? GD_PAPEL_TINTA : gd_tinta_foco(), gv_ff_tinta(f));
+  if (f < 1.0f && (marcada || fundo)) gs_cor(r, r.h * 0.5f, marcada ? NV_C_GLASS_SEG_ON : fundo, 1.0f);
+  if (claro) gd_papel_foco(r, r.h * 0.5f, f); else plrui_pilula_foco(r, f);
+  TxtEstilo e = f > 0.5f && !claro ? GD_BODYL_SEL : GD_BODYL;
   float ico = (icone && *icone) ? gs_pilula_ico : 0.0f;
   float maxw = w - pad * 2.0f - (ico > 0.0f ? ico + gap : 0.0f) + 6.0f;
-  float tw = fminf(gd_larg(e, t), maxw);
+  float tw = fminf(claro ? gd_larg(e, t) : gd_larg_f(t, f), maxw);
   float ix = x + (w - (tw + (ico > 0.0f ? ico + gap : 0.0f))) * 0.5f;
   if (ico > 0.0f) {
     gd_icone(icone, icone_fim ? ix + tw + gap : ix, y + (GS_PILULA_H - ico) * 0.5f, ico, tinta);
     if (!icone_fim) ix += ico + gap;
   }
   gd_tx(e, t, tinta, ix, y + 15.0f, maxw);
-  ponteiro_alvo(x, y, w, r.h, point_focus, point_activate, id, 0);
-  gv_registra(id, x, y, w, r.h);
+  ponteiro_alvo(ax, ay, w, r.h, point_focus, point_activate, id, 0);
+  gv_registra(id, ax, ay, w, r.h);
 }
 static void gs_pilula(int id, const char *t, const char *icone, float x, float y, float w, unsigned fundo, int marcada) {
   gs_pilula_fx(id, t, icone, 0, x, y, w, 20.0f, 10.0f, fundo, marcada, 0);
@@ -1040,7 +1053,7 @@ static void gs_picker_draw(void) {
   gfx_sem_transformar();
 
   /* O titulo e da linha da hora: entra assim que a capsula tem largura para os
-   * dois (T6, 44 ms); o conteudo segue a janela de 120 a 280 ms. */
+   * dois (T6, 44 ms); o conteudo segue a janela de 40 a 200 ms. */
   float titA = formaA * (float)f05_sat(((double)pr.w - 420.0) / 200.0);
   if (titA > 0.01f) {
     float og = gfx_opacidade_grupo;
@@ -1092,7 +1105,7 @@ static void gs_picker_draw(void) {
           const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 26), GD_COM_ALFA(NV_C_EO_BG, 217)};
           gfx_degrade(sr, 18.0f, 0, 3, pos, cor);
         }
-        if (interactive && gv_btn_foc(id)) gs_foco_foto(sr, 18.0f);
+        gs_foco_foto(sr, 18.0f, gv_ff_de(gv_ff_dono(id), id, interactive && gv_btn_foc(id)));
         char icon[48];
         snprintf(icon, sizeof icon, "esp_%s", mod->id);
         gd_icone(icon, sr.x + 16.0f, sr.y + 107.0f, 24.0f, NV_C_TEXT_PRIMARY);
@@ -1135,10 +1148,10 @@ static void gs_picker_draw(void) {
 
     {
       GfxRect br = {lx, oy + 300.0f, lw, 60.0f};
-      int foc = interactive && gv_btn_foc(3239);
-      if (foc) gd_papel_foco(gv_foco_folha(br), 16.0f, 1.0f);
-      else gs_cor(br, 16.0f, NV_C_GLASS_INFO, 1.0f);
-      unsigned tinta = foc ? GD_PAPEL_TINTA : gs_picker_query[0] ? NV_C_GLASS_FG : NV_C_TEXT_SECONDARY;
+      float f = gv_ff_de(gv_ff_dono(3239), 3239, interactive && gv_btn_foc(3239));
+      if (f < 1.0f) gs_cor(br, 16.0f, NV_C_GLASS_INFO, 1.0f);
+      gd_papel_foco(br, 16.0f, f);
+      unsigned tinta = gd_mistura(gs_picker_query[0] ? NV_C_GLASS_FG : NV_C_TEXT_SECONDARY, GD_PAPEL_TINTA, gv_ff_tinta(f));
       gd_icone("aj_search", br.x + 20.0f, br.y + 17.0f, 26.0f, tinta);
       gd_tx(GD_BODY, gs_picker_query[0] ? gs_picker_query : i18n("Buscar competições"), tinta, br.x + 60.0f, br.y + 18.0f, lw - 90.0f);
       if (interactive) {
@@ -1155,9 +1168,10 @@ static void gs_picker_draw(void) {
         int kc = lgIdx[i], vis = i >= off && i < off + GS_PICKER_JANELA, id = 3240 + i - off;
         const EspLiga *l = esportes_catalogo_liga(kc);
         if (!l) continue;
-        int foc = vis && interactive && gv_btn_foc(id);
-        if (foc) gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f);
-        unsigned forte = foc ? GD_PAPEL_TINTA : NV_C_TEXT_PRIMARY;
+        float f = gv_ff_de(gv_ff_dono(id), 0x4000000 + i, vis && interactive && gv_btn_foc(id)), v = gv_ff_tinta(f);
+        rr = gv_ff_ceder(rr, f);
+        gd_papel_foco(rr, (float)NV_R_TILE, f);
+        unsigned forte = gd_mistura(NV_C_TEXT_PRIMARY, GD_PAPEL_TINTA, v);
         GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
         if (l->logo[0]) {
           gs_marca_papel(l->logo, lb, 18.0f, 9.0f, NV_C_QR_PAPER);
@@ -1176,11 +1190,11 @@ static void gs_picker_draw(void) {
         if (nLive > 0) snprintf(evTxt, sizeof evTxt, "%d %s", nLive, i18n("ao vivo"));
         else snprintf(evTxt, sizeof evTxt, "%s", gs_n_jogos(nEv));
         float cw = gs_tx_dir(GD_PAPEL(20, 500), evTxt,
-                             foc ? forte : nLive > 0 ? NV_C_HOME21_C_F5A3A3 : NV_C_TEXT_SECONDARY,
+                             gd_mistura(nLive > 0 ? NV_C_HOME21_C_F5A3A3 : NV_C_TEXT_SECONDARY, GD_PAPEL_TINTA, v),
                              rr.x + 530.0f, rr.y + 40.0f, 200.0f);
         if (nLive > 0) gs_cor((GfxRect){rr.x + 530.0f - cw - 16.0f, rr.y + 48.0f, 8.0f, 8.0f}, 4.0f, NV_C_STATUS_RED, 1.0f);
         gd_tx(GD_TITLE, l->nome, forte, rr.x + 112.0f, rr.y + 35.0f, 530.0f - 112.0f - cw - 40.0f);
-        gd_icone("aj_chevron-right", rr.x + 554.0f, rr.y + 40.0f, 24.0f, foc ? forte : NV_C_GLASS_FG_66);
+        gd_icone("aj_chevron-right", rr.x + 554.0f, rr.y + 40.0f, 24.0f, gd_mistura(NV_C_GLASS_FG_66, GD_PAPEL_TINTA, v));
         if (interactive && vis) {
           float vy = oy + 376.0f + (float)(i - off) * 118.0f;
           ponteiro_alvo(rr.x, vy, rr.w, rr.h, point_focus, point_activate, id, 0);
@@ -1951,10 +1965,10 @@ static void gs_comp_draw(void) {
     }
 
     GfxRect ow = {1152.0f, 745.0f, 720.0f, 56.0f};
-    int foc = gv_btn_foc(3130);
-    if (foc) plrui_pilula_foco(gv_foco_folha(ow), 1.0f);
-    else gs_cor(ow, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
-    unsigned tinta = foc ? gd_tinta_foco() : NV_C_GLASS_FG;
+    float f = gv_ff(3130), v = gv_ff_tinta(f);
+    if (f < 1.0f) gs_cor(ow, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
+    plrui_pilula_foco(ow, f);
+    unsigned tinta = gd_mistura(NV_C_GLASS_FG, gd_tinta_foco(), v);
     char cid[128], cnome[160], rot[260], logo[512];
     const char *ch = NULL;
     if (pvEv && gs_watch_active_id[0] && !strcmp(pvEv->id, gs_selected.id))
@@ -1976,8 +1990,8 @@ static void gs_comp_draw(void) {
     if (logo[0]) gs_marca_papel(logo, disco, 20.0f, 4.0f, NV_C_QR_PAPER);
     else gs_cor(disco, 20.0f, NV_C_GLASS_SEG_ON, 1.0f);
     if (!logo[0]) gd_icone("aj_tv", disco.x + 9.0f, disco.y + 9.0f, 22.0f, tinta);
-    gd_tx(foc ? GD_BODYL_SEL : GD_BODYL, rot, tinta, ow.x + 62.0f, ow.y + 15.0f, ow.w - 120.0f);
-    gd_icone("aj_chevron-right", ow.x + ow.w - 42.0f, ow.y + 17.0f, 22.0f, foc ? tinta : NV_C_GLASS_FG_66);
+    gd_tx(f > 0.5f ? GD_BODYL_SEL : GD_BODYL, rot, tinta, ow.x + 62.0f, ow.y + 15.0f, ow.w - 120.0f);
+    gd_icone("aj_chevron-right", ow.x + ow.w - 42.0f, ow.y + 17.0f, 22.0f, gd_mistura(NV_C_GLASS_FG_66, gd_tinta_foco(), v));
     ponteiro_alvo(ow.x, ow.y, ow.w, ow.h, point_focus, point_activate, 3130, 0);
     gv_registra(3130, ow.x, ow.y, ow.w, ow.h);
   }
@@ -2002,7 +2016,7 @@ static void gs_comp_draw(void) {
         gfx_degrade(r, raio, 1, 2, ph, ch);
         gfx_degrade(r, raio, 0, 4, pv2, cv);
       }
-      if (gv_btn_foc(id)) gs_foco_foto(r, raio);
+      gs_foco_foto(r, raio, gv_ff(id));
       for (int p = 0; p < g->nParticipantes && p < 2; p++)
         gs_team(&g->participantes[p], sport, r.x + 20.0f + (float)p * 48.0f, r.y + 20.0f, 40.0f);
       char nome[260], q[260];
@@ -2145,13 +2159,14 @@ static void gs_watch_sheet_draw(void) {
     gd_tx(GD_TITLE, i18n("Onde assistir"), NV_C_GLASS_FG, px, pr.y + 28.0f, rw);
     if (show) gd_tx(GD_BODY, i18n("Escolha o canal sem perder a posição do vídeo."), NV_C_TEXT_SECONDARY, px, pr.y + 86.0f, rw);
     for (int j = 0; j < show; j++) {
-      int id = 2040 + j, foc = gv_btn_foc(id);
+      int id = 2040 + j;
       int isActive = gs_watch_active_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_active_id) : 0;
       int isPending = gs_watch_pending_id[0] ? gs_watch_id_match(gs_watch[j].id, gs_watch_pending_id) : 0;
       GfxRect rr = {px, pr.y + 135.0f + (float)j * 126.0f, rw, 104.0f};
-      unsigned t1 = NV_C_GLASS_FG, t2 = NV_C_TEXT_SECONDARY;
-      if (foc && ajustes_foco_acento()) { plrui_linha_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = gd_tinta_foco(); }
-      else if (foc) { gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f); t1 = t2 = GD_PAPEL_TINTA; }
+      float f = gv_ff(id);
+      rr = gv_ff_ceder(rr, f);
+      unsigned t1 = gs_foco_placa(rr, (float)NV_R_TILE, f, 0, NV_C_GLASS_FG);
+      unsigned t2 = gs_foco_tinta(f, NV_C_TEXT_SECONDARY);
       GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
       if (gs_watch[j].logo[0]) gs_marca_papel(gs_watch[j].logo, lb, (float)NV_R_CARD, 4.0f, NV_C_EO_TEXT);
       else gs_cor(lb, (float)NV_R_CARD, NV_C_EO_TEXT, 1.0f);
@@ -2601,8 +2616,7 @@ static int gs_lista_arrow(SDL_Keycode k) {
   else return 0;
   if (prox < 0 || prox >= n) return 1;
   int lin = prox / cols;
-  if (lin < gs_page) gs_page = lin;
-  if (lin >= gs_page + vis) gs_page = lin - vis + 1;
+  gs_page = gd_topo(gs_page, lin, vis, (n + cols - 1) / cols, 1);
   focus = base ? base + prox - gs_page * cols : 2400 + ids[prox];
   return 1;
 }
@@ -2610,10 +2624,7 @@ static int gs_lista_arrow(SDL_Keycode k) {
 static float gs_lista_rola(void) {
   if (strcmp(gs_grid_page, screen)) { snprintf(gs_grid_page, sizeof gs_grid_page, "%s", screen); gs_grid_row = (float)gs_page; gs_grid_v = 0; }
   if (gv_reduzir_movimento()) { gs_grid_row = (float)gs_page; gs_grid_v = 0; }
-  else gs_grid_row = anim_mola2(&gs_grid_v, gs_grid_row, (float)gs_page, gv_dt, T21_SCROLL);
-  /* Segurando a seta, a mola atrasa no maximo quase uma linha: a linha em foco
-   * continua desenhada e registrada. */
-  gs_grid_row = fmaxf((float)gs_page - 0.9f, fminf(gs_grid_row, (float)gs_page + 0.9f));
+  else gs_grid_row = gd_rolar(&gs_grid_v, gs_grid_row, (float)gs_page);
   return gs_grid_row;
 }
 static GfxRect gs_lista_rect(int i, float rola) {
@@ -2629,10 +2640,11 @@ static void gs_lista_alvo(int id, GfxRect r, void (*segurar)(int, int)) {
  * estado a direita; o foco e a folha clara. */
 static void gs_lista_linha(int id, const char *logo, int m, const char *icone, const char *nome, const char *apoio, const char *estado, const char *marca, GfxRect c) {
   GfxRect rr = {c.x - 16.0f, c.y + 4.0f, c.w + 16.0f, 120.0f};
-  int foc = gv_btn_foc(id);
-  if (foc) gd_papel_foco(gv_foco_folha(rr), (float)NV_R_TILE, 1.0f);
-  unsigned forte = foc ? GD_PAPEL_TINTA : NV_C_GLASS_FG;
-  unsigned fraco = foc ? GD_COM_ALFA(GD_PAPEL_TINTA, 178) : NV_C_GLASS_MUT;
+  float f = gs_ff(id), v = gv_ff_tinta(f);
+  gd_papel_foco(gv_ff_ceder(rr, f), (float)NV_R_TILE, f);
+  c = gv_ff_ceder(c, f);
+  unsigned forte = gd_mistura(NV_C_GLASS_FG, GD_PAPEL_TINTA, v);
+  unsigned fraco = gd_mistura(NV_C_GLASS_MUT, GD_COM_ALFA(GD_PAPEL_TINTA, 178), v);
   if (logo && logo[0]) esportesui_logo(logo, m, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f});
   else if (icone) gd_icone(icone, c.x + 10.0f, c.y + 50.0f, 28.0f, forte);
   float ew = estado && estado[0] ? gd_larg(GD_CAP, estado) + 24.0f : 0.0f, mw = marca ? 40.0f : 0.0f;
@@ -2722,10 +2734,11 @@ static void gv_sports_screen_base(void) {
     int j = i - gs_page * GS_LISTA_COLS, id = base + j, reg = gv_reg;
     GfxRect c = gs_lista_rect(i, rola);
     if (j < 0 || j >= GS_LISTA_VIS) { gv_reg = 0; id = -9; }   /* linha que so aparece na rolagem */
+    gs_chave = 0x4000000 + base * 4096 + i;
     if (base == 2200) {
       const EspEvento *e = &gs_games[i];
       gs_agenda_linha(e, id, c.x, c.y, c.w, spoiler, gs_hold);
-      if (esportes_segue_evento(e)) gd_icone(esportes_segue_jogo(e) ? "pl_bell" : "aj_star", c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, gv_btn_foc(id) ? GD_PAPEL_TINTA : NV_C_GLASS_FG_88);
+      if (esportes_segue_evento(e)) gd_icone(esportes_segue_jogo(e) ? "pl_bell" : "aj_star", c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, gd_mistura(NV_C_GLASS_FG_88, GD_PAPEL_TINTA, gv_ff_tinta(gs_ff(id))));
     } else if (base == 2700) {
       const char *cid = NULL, *nome = NULL, *grupo = NULL;
       gs_live(i, &cid, &nome, &grupo);
@@ -2749,6 +2762,7 @@ static void gv_sports_screen_base(void) {
     }
     gv_reg = reg;
   }
+  gs_chave = 0;
   gfx_recorte_voltar(clip);
   if (base == 2200 && esportes_erro()) {
     gd_icone("aj_wifi-off", GV_MX, 1000.0f, 22.0f, NV_C_GLASS_FG_66);
