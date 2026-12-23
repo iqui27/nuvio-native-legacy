@@ -106,6 +106,7 @@ static double durEstavel;
 // player abre outro titulo.
 static int    dispensado;
 static float  anim;
+static PlrCurvaAnim curva;
 static float  btnFocoA[2];
 static float  escurecerFator = 1.0f;
 static int    pausadoAval;
@@ -199,7 +200,7 @@ static void esconder(void) {
   // O pedido Next consome no roteador antes de encerrar o player. Back/Down
   // descartam; uma escolha explicita de Next conserva o mesmo worker/token.
   if (!temPedidoEpisodio()) proximopreparo_cancelar();
-  visivel = 0; fecharEm = 0; fecharRestaMs = 0; foco = 0; dispensado = 1;
+  visivel = 0; fecharEm = 0; fecharRestaMs = 0; dispensado = 1;   // o foco fica onde esta enquanto sai; abrir o zera
   pausadoAval = 0; escurecerFator = 1.0f;
 }
 
@@ -482,9 +483,9 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   ultimoAgoraPP = agora;
   { int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
     // M8: o cartao entra em 320 ms expo-out e sai em 180 ms ease-in.
-    static PlrCurvaAnim curva;
     anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
     for (int bi = 0; bi < 2; bi++) {
+      if (!visivel && anim > 0.0f) break;   // saindo, o botao vai como estava
       float ba = (visivel && !pausadoAval && foco == bi) ? 1.0f : 0.0f;
       btnFocoA[bi] = red ? ba : anim_mola(btnFocoA[bi], ba, dt,
                                           ba > btnFocoA[bi] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
@@ -878,6 +879,9 @@ void posplay_desenhar(Uint32 agora, float baseY) {
 static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
   int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   float a = anim, x = NV_ILHA_MARGEM_D;   // a margem do player (PLR_MARGEM)
+  // A posicao acelera na saida; o veu e os cartoes apagam por igual, senao quase
+  // tudo sumia nos dois ultimos quadros.
+  if (!visivel && !red && curva.de > 0.0f) a = curva.de * (1.0f - curva.u);
   float cardA = a * escurecerFator;
   (void)baseY;
   if (a < 0.01f) return;
@@ -888,7 +892,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
 
   // FILME COM CENA POS-CREDITOS: uma ilha so com o botao, sobre o video cheio.
   if (!serie && aguardaCena) {
-    float sobe = red ? 0.0f : (1.0f - a) * 20.0f;
+    float sobe = red ? 0.0f : (1.0f - anim) * 20.0f;
     float cx = NV_TELA_W - NV_ILHA_MARGEM_D - 1180.0f;
     if (cx < 40.0f) cx = (NV_TELA_W - 1180.0f) * 0.5f;
     GfxRect ilha = { cx, NV_TELA_H - 252.0f + sobe, 1180.0f, 140.0f };
@@ -905,7 +909,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     const CatItem *ci = cat_item(idx);
     const CatEp *px = NULL;
     int i, n = cat_n_episodios(idx);
-    float sobe = red ? 0.0f : (1.0f - a) * 20.0f;
+    float sobe = red ? 0.0f : (1.0f - anim) * 20.0f;
     GfxRect ilha = cartaoP5b(NV_TELA_W, NV_TELA_H), tr;
     float thumbW = fminf(448.0f, ilha.w - 672.0f);
     if (thumbW < 160.0f) thumbW = 0.0f;
@@ -1038,7 +1042,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
   // Entrada 320 ms expo-out (y+40->0), reduzido fade 120 ms (dy=0, sem escala),
   // veu de leitura ($veu-tela-vidro 30% / $veu-tela-solido 42% + base) e cartoes 1.06x sem aro.
   { int n = extras_n_relacionados(), i;
-    float sobe = red ? 0.0f : (1.0f - a) * 40.0f;
+    float sobe = red ? 0.0f : (1.0f - anim) * 40.0f;
     float extra = telefoneui_ativo() ? 40.0f : 0.0f;
     unsigned veuTok = ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO;
     GfxRect ilha = { x, NV_TELA_H - 444.0f - extra + sobe, NV_TELA_W - 2.0f * x, 444.0f + extra - 40.0f };
@@ -1050,7 +1054,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       float kickerW = plrui_kicker("Mais como este", kx, yc - 9.0f, GFX_TOK_BYTES(NV_C_GLASS_FG), a * 0.66f);
       if (telefoneui_ativo()) yc += 34.0f;
       else kx += kickerW + 16.0f;
-      if (foco < n) {
+      if (foco < n && kickerW > 0.0f) {
         float nomeW = 700.0f;
         static PlrTroca troca;
         float ta[2], kx0 = kx;

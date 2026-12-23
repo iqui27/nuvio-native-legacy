@@ -1148,15 +1148,17 @@ static void desenharVirtual(Uint32 agora) {
     dicaA = 0.0f;
   }
   for (i = 0; i < 4; i++) ret[i] = anim_mola2(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET);
-  // O miolo que sai apaga em 80 ms; o que chega, e o rodape, acendem com a
-  // caixa ja perto do tamanho: um nunca passa por cima do outro.
-  { int perto = fmaxf(fabsf(ret[2] - alvoRet[2]) / alvoRet[2], fabsf(ret[3] - alvoRet[3]) / alvoRet[3]) < 0.4f;
-    for (i = 0; i <= EV_TAM_N; i++) if (i != atual && contA[i] > 0.0f) perto = 0;
+  // O miolo que sai apaga em 80 ms; o que chega, e o rodape, acendem quando
+  // a caixa ja os comporta: um nunca passa por cima do outro.
+  { float fw = ret[2] / alvoRet[2], fh = ret[3] / alvoRet[3];
+    int cabe = fw > 0.6f && fh > 0.6f, chegou = fabsf(fw - 1.0f) < 0.12f && fabsf(fh - 1.0f) < 0.12f;
+    for (i = 0; i <= EV_TAM_N; i++) if (i != atual && contA[i] > 0.35f) cabe = 0;
     for (i = 0; i <= EV_TAM_N; i++) {
-      int entra = i == atual && (perto || contA[i] > 0.0f);
+      int entra = i == atual && (cabe || contA[i] > 0.0f);
       contA[i] = anim_rampa(contA[i], entra ? 1.0f : 0.0f, dtq, entra ? 160.0f : 80.0f);
     }
-    dicaA = anim_rampa(dicaA, aberto && !editando && perto ? 1.0f : 0.0f, dtq, perto ? 160.0f : 80.0f); }
+    chegou = chegou && aberto && !editando;
+    dicaA = anim_rampa(dicaA, chegou ? 1.0f : 0.0f, dtq, chegou ? 160.0f : 80.0f); }
   p = (GfxRect){ ret[0], ret[1], ret[2], ret[3] };
   // So o painel de pe ocupa o canto da ilha. Fechado (lado padrao e a
   // direita) a pilula do relogio e as folhas (Audio, Legendas, Fontes)

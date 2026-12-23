@@ -345,7 +345,7 @@ void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
-void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) { if (a > 0.0f) focoDesenhado = r; }
 void plrui_material(GfxRect r, float raioPx, int modal, float a) { }
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a) { static float z; return z; }
 float plrui_seg_largura(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a, float largura) { static float z; return z; }
