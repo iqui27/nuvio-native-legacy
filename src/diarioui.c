@@ -2177,11 +2177,13 @@ static void desenharFolhaOverlay(float a) {
   ponteiro_alvo(sh.x, sh.y, sh.w, sh.h, NULL, NULL, 0, 0);
 
   int ptr = S.aberto && S.folha != FOLHA_NADA && ka > 0.5f;
-  if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, ka, ptr);
-  else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, ka, ptr);
-  else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, ka, ptr);
-  else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, ka, ptr);
-  else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, ka, ptr);
+  // A superficie chega primeiro; o texto entra quando ela ja cobre a pagina.
+  float kc = red ? ka : anim_clamp((S.folhaAnim - 0.35f) / 0.65f, 0.0f, 1.0f) * a;
+  if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, kc, ptr);
+  else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, kc, ptr);
+  else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, kc, ptr);
+  else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, kc, ptr);
+  else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, kc, ptr);
 }
 
 // --- Eventos e teclado -----------------------------------------------------

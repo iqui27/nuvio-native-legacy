@@ -19,7 +19,7 @@
 #include "nv_tokens.h"
 #include "f06_mov.h"
 #include "anim.h"
-#include "focovivo.h"
+#include "focovivo.h" #include "artechega.h"
 #include "revela.h"
 #include "ajustes.h"
 #include "diretor.h"
@@ -4060,7 +4060,7 @@ static void estadoLinha(const CatItem *it, int visto, char *dst, size_t cap) {
 
 static void timelineCard(int i,float cy,float a,float x0) {
   CatItem it;if(!viewItem(i,&it))return;
-  int sel=i==foco&&!tabFocus;float r,g,b;corColecao(&r,&g,&b);
+  float r,g,b;corColecao(&r,&g,&b);
   // A linha organiza a cronologia; não é uma borda decorativa de card. O
   // trecho ate o ano em foco fica preenchido (o tempo que ja passou), com
   // tiques entre um ano e o seguinte.
@@ -4078,8 +4078,8 @@ static void timelineCard(int i,float cy,float a,float x0) {
     if(visto)badges_check_disco(rx+1,pc,26.0f,a);
     else{
       if(t>.01f)gfx_cor((GfxRect){rx+1-(d+14)*.5f,pc-(d+14)*.5f,d+14,d+14},.5f,r,g,b,a*.28f*t);
-      gfx_cor((GfxRect){rx+1-d*.5f,pc-d*.5f,d,d},.5f,sel?.95f:passou?r:.30f,sel?.95f:passou?g:.30f,
-              sel?.97f:passou?b:.32f,a); } }
+      gfx_cor((GfxRect){rx+1-d*.5f,pc-d*.5f,d,d},.5f,anim_mistura(passou?r:.30f,.95f,t),anim_mistura(passou?g:.30f,.95f,t),
+              anim_mistura(passou?b:.32f,.97f,t),a); } }
   // O ano em foco sobe UM degrau da escala (21 -> 28) e acende; os outros
   // ficam apagados. Centrado no ponto, ancorado a direita, rente a linha.
   char year[16];int y=yearOf(&it);if(y==9999)snprintf(year,sizeof year,"—");else snprintf(year,sizeof year,"%d",y);
@@ -4110,7 +4110,9 @@ static void timelineCard(int i,float cy,float a,float x0) {
   GLuint fundo=tex&&!it.backdrop[0]?gfx_desfocado(tex,art):tex;
   if(fundo){gfx_card_forcar_cover_atual=1;gfx_tex_aspect_atual=tex_aspecto(art);
     gfx_rect(artRect,fundo,GFX_CARD,0,0,0,ra,0,0,0,a);gfx_card_forcar_cover_atual=0;gfx_tex_aspect_atual=0;}
-  else gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a);
+  float chega=arte_chega(art,tex!=0,SDL_GetTicks());
+  if(fundo&&chega<1.0f)gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a*(1.0f-chega));
+  if(!fundo)gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a);
   if(tex&&!it.backdrop[0]){float pw=artRect.h*fminf(1.0f,tex_aspecto(art));
     gfx_cor(artRect,ra,0,0,0,.25f*a);
     gfx_tex_aspect_atual=tex_aspecto(art);
@@ -4593,24 +4595,25 @@ static void vitDesenhar(float a, float x0) {
         if (cx + w < 0.0f) continue;
         if (cx > NV_TELA_W) break;
         float left = fmaxf(base.x, x0), right = fminf(base.x + base.w, NV_TELA_W);
-        if (sel) {
-          card = foco_zoom(base, 1.0f);
+        float fv = foco_vivo(&vitFC, r * 256 + c, sel);
+        if (fv > 0.0f) {
+          card = foco_zoom(base, fv);
           if (!redonda || c == l->n) {
-            gfx_vidro_elevacao(card, 1.0f, a);
+            gfx_vidro_elevacao(card, fv, a);
             if (layout_desktop_ativo() && !ponteiro_mouse())
-              foco_anel(card, ajustes_raio_poster_px() / (card.w < card.h ? card.w : card.h), 1.0f, a);
+              foco_anel(card, ajustes_raio_poster_px() / (card.w < card.h ? card.w : card.h), fv, a);
           }
         }
         if (c == l->n) {
           float raio = ajustes_raio_poster_px() / card.h;
-          gfx_cor(card, raio, 1, 1, 1, ac * (sel ? .16f : .06f));
+          gfx_cor(card, raio, 1, 1, 1, ac * anim_mistura(.06f, .16f, fv));
           gfx_rect(card, 0, GFX_ANEL, 0, 2.0f / card.h, 0, raio, 1, 1, 1, ac * .12f);
           TxtLinha seta = txt_linha(TXT_TITULO2, "→", 236, 237, 242, 255);
           TxtLinha rotulo = txt_linha_corta(TXT_ROW_TITULO, i18n("Ver tudo"), 238, 240, 245, 255, w - 24.0f);
           float by = card.y + (card.h - seta.h - 14.0f - rotulo.h) * .5f;
           txt_desenhar_alpha(seta, card.x + (card.w - seta.w) * .5f, by, ac);
           txt_desenhar_alpha(rotulo, card.x + (card.w - rotulo.w) * .5f, by + seta.h + 14.0f, ac);
-        } else home_vitrine_cartao(vitItem(r, c), base, card, ac, redonda, sel ? 1.0f : 0.0f);
+        } else home_vitrine_cartao(vitItem(r, c), base, card, ac, redonda, fv);
 #ifdef NV_TOUCH_UI
         if (vtTelefone() && right > left && base.y + base.h > corteTopo && base.y < NV_TELA_H) {
             if (c == l->n) {
