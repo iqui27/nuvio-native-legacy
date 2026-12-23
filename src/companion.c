@@ -1625,6 +1625,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       if (rr->status >= 200 && rr->status < 300 && c) {
         int env = js_int(c, fim, "enviados", 0.0);
         int semVapid = js_num(c, fim, "semVapid", 0.0) ? 1 : 0;
+        if (env <= 0) G.motor.chamadoId = 0;   /* o motivo ja vai na tela: sem "Sem resposta" depois */
         if (env > 0)
           push_aviso_motor(&G.motor, i18n("Chamado enviado para o celular."));
         else if (semVapid)
@@ -1634,6 +1635,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
         else
           push_aviso_motor(&G.motor, i18n("Este celular ainda não ativou notificações."));
       } else {
+        G.motor.chamadoId = 0;
         push_aviso_motor(&G.motor, i18n("Não foi possível chamar o celular agora."));
       }
       break;

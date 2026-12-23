@@ -40,7 +40,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const rota = url.pathname;
-    if (rota === "/saude") return Response.json({ ok: 1, t: Date.now() }, { headers: SEM_CACHE });
+    if (rota === "/saude") return Response.json({ ok: 1, t: Date.now(), commit: env.COMMIT || "" }, { headers: SEM_CACHE });
 
     // Consulta interna do nuvio-recomendacoes: o Durable Object e a fonte
     // autoritativa do anfitriao atual depois de uma transferencia de controle.

@@ -9378,7 +9378,9 @@ static void companionPasso(float dt, Uint32 agora) {
     char av[COMP_AVISO_MAX];
     while (companion_pegar_aviso(av, sizeof av)) {
       if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
-        if (player_aberto() && !juntosui_cobre_tela())
+        if (central_aberta())
+          central_avisar(av);
+        else if (player_aberto() && !juntosui_cobre_tela())
           player_toast_ex(av, 3000u, "aj_smartphone", 0);
         else
           ilha_avisar("companion", ILHA_INFO, "aj_smartphone", av, 3000u, 0);

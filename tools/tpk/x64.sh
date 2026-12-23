@@ -14,6 +14,9 @@ ctr_image_exists "$SDK_X64" ||
   ctr_build --platform linux/amd64 -f tools/tpk/Dockerfile.x64 -t "$SDK_X64" tools/tpk/
 
 source tools/tpk/libass-nv/preparar.sh
+# The extra flags tune for the TV's ARM core; the x86_64 compiler rejects them.
+sed "s/-mtune=[^ ]*//" "$CACHE/src/libass-nv/.nv-cflags" > "$CACHE/nv-cflags.x64"
+mv "$CACHE/nv-cflags.x64" "$CACHE/src/libass-nv/.nv-cflags"
 
 if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_ttf.a" ] ||
    [ ! -f "$CACHE/prefix/lib/.sdl-pulse-dinamico" ] ||
@@ -40,7 +43,8 @@ echo "[1/3] libnuvio.so (x86_64, glibc <= 2.28)"
 ENVF=$(mktemp "${TMPDIR:-/tmp}/nuvio-tpk-x64-env.XXXXXXXX")
 trap 'rm -f "$ENVF"' EXIT
 tools/env.sh --env-file "$ENVF"
-ctr_run --rm --platform linux/amd64 --env-file "$ENVF" \
+# The default Apple Container VM (1 GB) gets cc1 killed on qjs.c.
+ctr_run --rm --platform linux/amd64 --memory "${NUVIO_TPK_MEMORIA:-8g}" --env-file "$ENVF" \
   -e NUVIO_BUILD_JOBS="${NUVIO_BUILD_JOBS:-6}" \
   -e NUVIO_SDK_ID="$(ctr_image_inspect "$SDK_X64"):$CACHE" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \

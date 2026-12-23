@@ -21,7 +21,7 @@
 #define COMP_LISTA_FAIXAS      12
 #define COMP_LISTA_RECENTES    6
 #define COMP_SALTO_POS_S       5   /* pulo maior que isto reenvia a posicao */
-#define COMP_MAX_DISPOSITIVOS  16
+#define COMP_MAX_DISPOSITIVOS  20  /* = DISPOSITIVOS_MAX do servidor */
 #define COMP_MAX_CMDS          8
 #define COMP_MAX_CONFS         4
 #define COMP_MAX_AVISOS        4
