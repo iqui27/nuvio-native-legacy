@@ -2450,14 +2450,21 @@ static void grupoCriacaoPag(int l, int inicio, float x, float y, float w, float 
     x += largura + gap;
   }
 }
-// Passar para outros quatro funde os dois grupos no lugar.
+// Passar para outros quatro funde os dois grupos no lugar: o que sai some em
+// 80 ms e o outro espera 40, para os nomes nao se lerem um sobre o outro.
 static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
-  static char dono[2];
-  int amigos = l == R_AMIGOS, n = amigos ? nModalAmigos : perfisModalN(), atual = linha == l ? coluna / 4 : 0;
-  for (int p = 0; p * 4 < n; p++) {
-    float k = foco_vivo(&dono[amigos], p, p == atual);
-    if (k > .3f) grupoCriacaoPag(l, p * 4, x, y, w, a * (k - .3f) / .7f, f);
+  static struct { int de, para; float ms; unsigned q; } g[2];
+  int k = l == R_AMIGOS, atual = linha == l ? coluna / 4 : 0;
+  if (g[k].q != anim_quadro_id) {
+    int nova = anim_quadro_id - g[k].q > FOCO_VIVO_VAO || anim_politica_reduzida || anim_dt_quadro <= 0.f;
+    if (nova) g[k].ms = 1e3f;
+    else if (atual != g[k].para) { g[k].de = g[k].para; g[k].ms = 0.f; }
+    g[k].para = atual; g[k].q = anim_quadro_id;
+    g[k].ms += anim_dt_quadro * 1000.f;
   }
+  if (g[k].ms < 80.f) grupoCriacaoPag(l, g[k].de * 4, x, y, w, a * (1.f - g[k].ms / 80.f), f);
+  float e = anim_suave((g[k].ms - 40.f) / 120.f);
+  if (e > 0.f) grupoCriacaoPag(l, g[k].para * 4, x, y, w, a * e, f);
 }
 
 static void modosCriacao(float x, float y, float w, float a, TuFolha f) {

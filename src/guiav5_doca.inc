@@ -982,7 +982,7 @@ static void gd_filtro_vazio(GfxRect d,int saindo){
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */
 static void gd_faixa_desenhar(GfxRect d){
   int tipo=gd_faixa_tipo,viva=gd_faixa()==tipo;float og=gfx_opacidade_grupo,a=gd_faixa_alfa();
-  if(!tipo||a<=0)return;
+  if(!tipo||(!viva&&a<=0))return;   /* a que chega ja tem os alvos do foco */
   GfxRect r={d.x+GD_PAD,d.y+134,d.w-2*GD_PAD,72};
   static char t[200],s[200];   /* de saida ela guarda o texto que tinha */
   gfx_opacidade_grupo=og*a;

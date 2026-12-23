@@ -1642,7 +1642,7 @@ int g5ui_draw(void){
     v21_vm5_trocou(ult,screen);
     if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10))){
       page_t=0;g5_sai_ms=1e3f;
-      if(!gv_reduzir_movimento()&&(gv_is(ult)?!strcmp(ult,gv_pagina)&&gv_pag_fantasma(ult)&&!gv_is(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
+      if(!gv_reduzir_movimento()&&(gv_is(ult)?(gv_overlay_nome(ult)||!strcmp(ult,gv_pag_ult))&&gv_pag_fantasma(gv_pag_ult)&&!gv_is(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
         g5_sai_ms=0;snprintf(g5_sai,sizeof g5_sai,"%s",ult);
       }
     }   /* V-21: a entrada e a do VM15; a da aba, a do VM5; entre 2, 1 + 2 e 2 x 2 so as caixas andam (T8) */
@@ -3243,7 +3243,8 @@ static void gv_pag_copiar(const char *nova){
   if(gfx_mini_ativo()||gfx_snap_ativo()||!gfx_mini_alvo(&gv_pag_copia,(int)(NV_TELA_W*esc+.5f),(int)(NV_TELA_H*esc+.5f)))return;
   gfx_mini_comecar(&gv_pag_copia,0,0,esc);
   gfx_opacidade_grupo=1;
-  gv_saindo(screen,gv_sports_screen,0);
+  char de[48];snprintf(de,sizeof de,"%s",screen);   /* gv_como escreve em screen */
+  gv_saindo(de,gv_sports_screen,0);
   gfx_opacidade_grupo=og;
   if(!gfx_mini_ativo()){gv_pag_copia_soltar();return;}
   gfx_mini_terminar();
@@ -3255,7 +3256,6 @@ static void gv_pag_copia_desenhar(void){
   if(gv_pag_copia_ms>=80||!gv_sports()){gv_pag_copia_soltar();return;}
   gfx_mini_desenhar(&gv_pag_copia,(GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,1-gv_pag_copia_ms/80);
 }
-static void g5_sai_guia(void){gd_cabecalho();gv_pag_desenhar_velha();}
 static void g5_sai_desenhar(float dt,void (*f)(void)){
   if(g5_sai_ms>=80)return;
   g5_sai_ms+=dt*1000;gv_saindo(g5_sai,f,g5_sai_ms);
@@ -3265,6 +3265,13 @@ static void gv_folha(void){
   char nome[48];snprintf(nome,sizeof nome,"%s",screen);gv_ff_camada=nome;
   if(gv_sports())gv_sports_screen();else gv_draw_sheet(!strcmp(screen,"fontes-erro"));
   gv_ff_camada=NULL;
+}
+static void g5_sai_guia(void){
+  if(!gv_overlay()){gd_cabecalho();gv_pag_desenhar_velha();return;}
+  gv_como(gv_pag_ult,gv_pag_desenhar_velha);gd_cabecalho();   /* a folha sai com a pagina dela */
+  if(!gv_ilha_nome(screen))gv_dim(0,.42f);
+  else if(strcmp(screen,"numero"))gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,gv_veu_t);
+  gv_sem_veu=1;gv_folha();gv_sem_veu=0;
 }
 /* Island sheets grow from the clock capsule (T5/T10); the others keep the
  * T21 scale-and-fade entrance. */
