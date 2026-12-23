@@ -1431,6 +1431,7 @@ class NuvioActivity : SDLActivity() {
 
     // Controle remoto: troca a tecla ANTES do SDL, para cair no SDLK que o app espera.
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        NvPlayer.ultimaTecla = android.os.SystemClock.elapsedRealtime()
         if (ev.action == KeyEvent.ACTION_DOWN && !campoAberto && mSurface?.isFocused == false) {
             Log.w("Nuvio", "foco fora da SDLSurface: devolvendo antes da tecla ${ev.keyCode}")
             devolverFoco()

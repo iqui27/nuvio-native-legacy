@@ -2045,6 +2045,7 @@ object NvPlayer {
                 // abertura nova solta antes (soltarAdiado).
                 try { p.playWhenReady = false } catch (e: Exception) { Log.w(TAG, "pausa do adiado: $e") }
                 adiado = soltar
+                adiadoEm = SystemClock.elapsedRealtime()
                 principal.postDelayed(soltarNoPrazo, ADIA_SOLTAR_MS)
             } else soltar.run()
         }
@@ -2108,9 +2109,23 @@ object NvPlayer {
         }
     }
 
+    // Espera o controle PARAR, nao um prazo fixo: quem passa os destaques um a
+    // um cairia com a tela presa no meio do movimento seguinte. O teto evita
+    // segurar o decoder enquanto alguem percorre uma fileira longa.
     private const val ADIA_SOLTAR_MS = 600L
+    private const val ADIA_SOLTAR_TETO_MS = 6000L
+    @Volatile @JvmField var ultimaTecla = 0L
     private var adiado: Runnable? = null
-    private val soltarNoPrazo = Runnable { soltarAdiado() }
+    private var adiadoEm = 0L
+    private val soltarNoPrazo: Runnable = object : Runnable {
+        override fun run() {
+            if (adiado == null) return
+            val agora = SystemClock.elapsedRealtime()
+            val falta = ADIA_SOLTAR_MS - (agora - ultimaTecla)
+            if (falta > 0 && agora - adiadoEm < ADIA_SOLTAR_TETO_MS) principal.postDelayed(this, falta)
+            else soltarAdiado()
+        }
+    }
     private fun soltarAdiado() {
         val r = adiado ?: return
         adiado = null
