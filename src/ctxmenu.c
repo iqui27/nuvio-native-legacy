@@ -2730,7 +2730,6 @@ static void desenhaTamanhos(GfxRect r, int i, float a) {
 static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   float tinta = 0.95f + (0.1f - 0.95f) * tintaVira(k);      // claro em repouso, escuro na pilula
-  int t8 = (int)(tinta * 255.0f + 0.5f);
   float lum = (0.72f + 0.28f * k) * a;
   float tx = r.x + 16.0f + EST_GLIFO + 12.0f;
   TxtLinha t;
@@ -2739,8 +2738,8 @@ static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) 
     estGlifo((GfxRect){ r.x + 16.0f, r.y + (r.h - EST_GLIFO) * 0.5f, EST_GLIFO, EST_GLIFO },
              tipo, tinta, lum);
   else tx = r.x + 20.0f;
-  t = txt_linha_corta(TXT_PG_ROTULO, rot, t8, t8, t8, 255, r.x + r.w - 14.0f - tx);
-  txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, lum);
+  t = txt_linha_corta(TXT_PG_ROTULO, rot, 255, 255, 255, 255, r.x + r.w - 14.0f - tx);
+  txt_desenhar_tom(t, tx, r.y + (r.h - t.h) * 0.5f, tinta, tinta, tinta, lum);
 }
 
 // Onde a ilha cabe: ao lado da fileira (direita; sem lugar, esquerda; sem
