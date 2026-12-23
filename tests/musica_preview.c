@@ -25,6 +25,8 @@ int trailer_com_som(void){return 0;}
 void trailer_fechar(void){trailer=0;active=0;}
 void trailer_bloquear_musica(int sim){blocked=sim;}
 int video_ativo(void){return active;}
+static int paused, resumes;
+void video_pausar(int p){paused=p;if(!p)resumes++;}
 void video_parar(void){active=0;stops++;}
 void video_volume(int v){vol=v;}
 void video_definir_cabecalhos(const char *s){assert(!s[0] || (strstr(s,"User-Agent: Mozilla/5.0") && strstr(s,"Referer: https://www.deezer.com/")));}
@@ -91,5 +93,21 @@ int main(void){
  for(int i=0;i<1000&&ui.p.ativa;i++){ musicaui_atualizar(++tick); SDL_Delay(1); }
  assert(starts==before&&!ui.p.ativa&&ui.indisponivel[0]);
  musicaui_fechar();
+ // Cinema B: a previa que chega pausada ao modal continua com OK; o segundo OK para.
+ apiFails=failed=ended=0;seconds=0;ready=1;
+ for(int i=0;i<2;i++)strcpy(a.faixa[i].previa,"https://preview/audio.m4a");
+ a.n=2;a.deezer[0]=0;
+ for(int alvo=0;alvo<2;alvo++){
+  musicaui_abrir(&a,"tt1","Film",2008,0);musicaui_estilo_cb(1);
+  ui.foco=1;key(SDLK_RETURN);musicaui_atualizar(++tick);musicaui_atualizar(++tick);
+  assert(active&&ui.p.ativa&&!ui.pendente);
+  musicaui_previa_pausar(1);assert(paused&&ui.pausado);
+  int faixa=ui.p.faixa,parou=stops,voltou=resumes;
+  ui.foco=alvo?5+faixa:1;key(SDLK_RETURN);
+  assert(!paused&&!ui.pausado&&resumes==voltou+1&&stops==parou);
+  assert(active&&ui.p.ativa&&ui.p.faixa==faixa&&ui.foco==(alvo?5+faixa:1));
+  key(SDLK_RETURN);assert(!ui.p.ativa&&!active);
+  musicaui_fechar();
+ }
  puts("music preview ownership and Deezer refresh: ok");return 0;
 }

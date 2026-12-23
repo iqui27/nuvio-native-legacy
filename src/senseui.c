@@ -3846,13 +3846,13 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
   desenharPassosGuia(bl, cx, curY + 161.0f, a);
   blocoTit(TXT_SENSE_56, bl->cabecalho, cx - 2.0f, curY + 241.0f, 450.0f, 66.0f, a, 2);
   if (!dialResp)
-    blocoC(TXT_CB_24R, i18n("Use as setas para ajustar o tempo de 15 em 15 minutos."), 183, 195, 218, cx, curY + 386.0f, 378.0f, 28.0f, a, 2);
+    blocoC(TXT_V2_24, i18n("Use as setas para ajustar o tempo de 15 em 15 minutos."), 183, 195, 218, cx, curY + 386.0f, 378.0f, 28.0f, a, 2);
   else {
     char d[120], h[16];
     if (dialResp > 0) { dialHora(dialResp, h, sizeof h); snprintf(d, sizeof d, i18n("✓ %d minutos · até %s"), dialResp, h); }
     else if (dialResp == -1) snprintf(d, sizeof d, "%s", i18n("✓ A noite toda, sem limite"));
     else snprintf(d, sizeof d, "%s", i18n("✓ Pergunta de tempo pulada"));
-    txtC(TXT_CB_24R, d, TINTA_CIANO, cx, curY + 386.0f, 450.0f, a);
+    txtC(TXT_V2_24, d, TINTA_CIANO, cx, curY + 386.0f, 450.0f, a);
   }
   /* com o foco no mostrador, OK confirma: a pilula Continuar acende junto */
   dialPilula(rOk, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"), dialResp > 0 ? NULL : "OK", fOk > fDial ? fOk : fDial, a);
@@ -3919,7 +3919,7 @@ static void desenharPassosGuia(const SenseBloco *bl, float cx, float yc, float a
     else gfx_cor(r, .5f, 1, 1, 1, (i + 1 == passo ? 1.0f : .22f) * a);
   }
   snprintf(pb, sizeof pb, i18n("Pergunta %d de %d"), passo, total);
-  txtC(TXT_CB_24R, pb, 184, 201, 233, cx + (float)total * 48.0f + 14.0f, yc, 300.0f, a);
+  txtC(TXT_V2_24, pb, 184, 201, 233, cx + (float)total * 48.0f + 14.0f, yc, 300.0f, a);
 }
 // Cartao neutro das cenas guiadas: branco 5 % no palco (solido: $solid-info);
 // `tom` acende de leve o canto alto direito na cor do icone; foco = papel claro
@@ -3954,10 +3954,10 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
   desenharPassosGuia(bl, cx, curY + (nov ? 153.0f : 161.0f), a);
   if (nov) {
     int n = blocoTit(TXT_SENSE_56, bl->cabecalho, cx - 2.0f, curY + 234.0f, 372.0f, 63.0f, a, 2);
-    blocoC(TXT_CB_22R, bl->corpo, 183, 195, 218, cx, curY + 359.0f - (n < 2 ? 63.0f : 0.0f), 375.0f, 29.0f, a, 2);
+    blocoC(TXT_ILHA_SUB_L, bl->corpo, 183, 195, 218, cx, curY + 359.0f - (n < 2 ? 63.0f : 0.0f), 375.0f, 29.0f, a, 2);
   } else {
     int n = blocoTit(TXT_SENSE_56, bl->cabecalho, cx - 2.0f, curY + 241.0f, 480.0f, 66.0f, a, 2);
-    blocoC(TXT_CB_24R, bl->corpo, 183, 195, 218, cx, curY + 386.0f - (n < 2 ? 66.0f : 0.0f), 470.0f, 28.0f, a, 2);
+    blocoC(TXT_V2_24, bl->corpo, 183, 195, 218, cx, curY + 386.0f - (n < 2 ? 66.0f : 0.0f), 470.0f, 28.0f, a, 2);
   }
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
@@ -4264,7 +4264,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
       gfx_icone((GfxRect){ bg.x + 4.0f, bg.y + 4.0f, 14.0f, 14.0f }, estNo == 1 ? "aj_check" : "aj_triangle-alert", 16.0f / 255.0f, 24.0f / 255.0f, 39.0f / 255.0f, a);
     }
     if (bl->nFatos > 1 + n) {
-      txtC(TXT_CB_24B, bl->fatos[1 + n][0], tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), r.x + 22.0f, r.y + 100.0f, r.w - 44.0f, a);
+      txtC(TXT_SENSE_24, bl->fatos[1 + n][0], tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), r.x + 22.0f, r.y + 100.0f, r.w - 44.0f, a);
       blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], tintaMix(194, 74, f), tintaMix(206, 85, f), tintaMix(227, 112, f), r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a, 2);
     }
     registrarAlvoRecorte(i, r);
