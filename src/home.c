@@ -7760,7 +7760,10 @@ static void desenhaHero(Uint32 agora, float saida) {
       }
       // Em cinema o botao e o contador nao se desenham (o itemFoco la embaixo
       // segue valendo: a tecla que devolve a UI nao pode abrir o titulo errado).
-      float aBtn = aBotao * (1.0f - cin) * heroVisivelToque();
+      // Na Moderna ele apaga nos primeiros 60 % da rolagem: ate o fim, a pilula a
+      // meio tom ficava por tras do titulo da fileira que sobe.
+      float aBtn = (lay == HOME_LAYOUT_MODERNA && !retomada ? anim_clamp((aBotao - 0.4f) / 0.6f, 0.0f, 1.0f) : aBotao) *
+                   (1.0f - cin) * heroVisivelToque();
       if (aBtn > 0.004f) {
         // Nos layouts novos o botao existe SEMPRE; so aceso (na cor de realce)
         // com o foco no destaque. Na Moderna ele so aparece com o foco la.
