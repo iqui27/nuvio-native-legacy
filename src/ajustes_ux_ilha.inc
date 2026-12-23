@@ -559,6 +559,7 @@ static void ajPontRisco(int sim, int b) { (void)b; if (riscoFolha) riscoFolhaFoc
 static void ajConfirmacao(const char *kick, int alerta, const char *pergunta, const char *texto,
                           const char *de, const char *para, const char *sim, const char *nao, int focoSim,
                           PonteiroFn focar) {
+  if (triBladeLayout()) { ajFolhaPergunta(alerta, pergunta, texto, de, para, sim, nao, focoSim, focar); return; }
   GfxRect m = { 560, 300, 800, 0 };
   float x = m.x + 44, y, hTxt;
   hTxt = txt_bloco(TXT_AJ_TEXTO, texto, 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
@@ -747,9 +748,12 @@ typedef struct {
   char sheetIco[3][40];
   char aviso[160];
 } AjModalSnap;
+static void ajFolhaAcoes(const AjModalSnap *s, PonteiroFn focar);
+static void ajFolhaDependencia(const AjModalSnap *s);
 static AjModalSnap ajModalSnap;
 static void ajModalSnapLimpar(void) { ajModalSnap.tipo = AJ_MSNAP_NADA; }
 static void ajModalDepDesenhar(const AjModalSnap *s, int comPonteiro) {
+  if (triBladeLayout()) { ajFolhaDependencia(s); return; }
   GfxRect m = { 560, 0, 800, 0 };
   float x = m.x + 44, y, hTxt;
   hTxt = s->depUsb ? ajUsbPainel(0, 0, m.w - 88, 0) : txt_bloco(TXT_AJ_TEXTO, s->texto, 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
@@ -829,6 +833,7 @@ static void ajModalConfirmar(const char *kick, int alerta, const char *pergunta,
   ajConfirmacao(kick, alerta, pergunta, texto, de, para, sim, nao, focoSim, focar);
 }
 static void ajModalSheetDesenhar(const AjModalSnap *s, int comPonteiro) {
+  if (triBladeLayout()) { ajFolhaAcoes(s, triPontSheetRow); return; }
   int i;
   float mh = 250.0f + s->sheetN * 70.0f;
   GfxRect m = { (NV_VTELA_W - 640.0f) * 0.5f, (NV_VTELA_H - mh) * 0.5f, 640.0f, mh };
@@ -968,6 +973,7 @@ static void ajConteudoModal(void) {
       ajModalConfirmar(rotuloOpcao(uxOp), 0, "Restaurar este ajuste?", texto, de, padrao, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
     }
   } else if (uxEditor == 2) ajDependencia();
+  if (uxAviso[0] && triBladeLayout()) { ajFolhaAviso(uxAviso); return; }
   if (uxAviso[0]) {
     TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
     snprintf(ajModalSnap.aviso, sizeof ajModalSnap.aviso, "%s", uxAviso);
@@ -984,6 +990,7 @@ static int triModalVisivel(void) {
 static void ajDesenharModais(void) {
   int aberto = triModalVisivel();
   float g = gfx_opacidade_grupo;
+  if (triBladeLayout()) { if (aberto) ajConteudoModal(); return; }   // a folha da TV entra e sai sozinha
   if (ajustes_animacoes_reduzidas()) triModalTempo = (float)aberto;
   if (!aberto && triModalTempo <= 0) { ajModalSnapLimpar(); return; }
   float k = anim_suave(triModalTempo);
@@ -1006,7 +1013,7 @@ static void desenhaRiscoFolha(void) {
   int fil = riscoFolha == SEG_AVISO_FILEIRAS;
   int v = riscoAtual(riscoFolhaOp), nv = v + riscoFolhaDir * (OPCOES[riscoFolhaOp].tipo == OP_NUMERO ? OPCOES[riscoFolhaOp].passo : 1);
   ponteiro_camada();
-  ajVeuModal();
+  if (!triBladeLayout()) ajVeuModal();
   if (fil) { snprintf(de, sizeof de, i18n("%d fileiras"), v); snprintf(para, sizeof para, i18n("%d fileiras"), nv); }
   else { uxValorTexto(riscoFolhaOp, v, de, sizeof de); uxValorTexto(riscoFolhaOp, nv, para, sizeof para); }
   ajConfirmacao(fil ? "Tela inicial · Fileiras" : uxCaminho(riscoFolhaOp), 1, riscoFolhaTitulo(), i18n(riscoFolhaTexto()),
@@ -1022,6 +1029,7 @@ static int ajVinculoTeste;
 #endif
 static void desenhaVinculo(const char *servico, const char *codigo,
                            const char *endereco, const char *falha, int esperando) {
+  if (triBladeLayout()) { ajFolhaVinculo(servico, codigo, endereco, falha, esperando); return; }
   GfxRect m = { 410, 230, 1100, 620 };
   if (ajRetrato()) m.h = 1040.0f;
   float x, y;
@@ -1586,8 +1594,8 @@ static void aj2InspetorDiferencas(void) {
 
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalOutroAberto(void) {
-  return riscoFolha || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
-         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || byokEditorAberto ||
+  return riscoFolha || afCt.passo || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
+         pfTela || teclado_aberto() || registro_envio_aberto() || registro_legal_aberto() || apoioAberto || byokEditorAberto ||
          addonsui_folha_aberta();
 }
 static int ajModalAberto(void) {
@@ -1599,6 +1607,7 @@ static int ajModalAberto(void) {
 // piscar 16% -> 100% no quadro 0 do fechamento. Modais sem triModalTempo
 // mantem o recuo imediato em 16%.
 static float ajModalFundoOpacidade(int modal) {
+  if (triBladeLayout()) return 1.0f;   // o veu da folha escurece a pagina, que segue visivel
   int vis = triModalVisivel();
   if (ajModalOutroAberto() || (modal && !vis)) return 0.16f;
   float t = ajustes_animacoes_reduzidas() ? (float)vis : triModalTempo;

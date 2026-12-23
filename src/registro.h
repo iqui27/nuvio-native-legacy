@@ -72,6 +72,8 @@ void registro_abrir(void);
 // Mesma ilha de leitura; aviso informativo apos adicionar fonte, uma vez por TV.
 void registro_legal_abrir(void);
 void registro_aviso_legal(void);
+// O mesmo aviso com o nome da conta que se acabou de salvar.
+void registro_aviso_legal_conta(const char *nome);
 int registro_legal_aberto(void);
 // 1 depois que o painel foi aberto por Ajustes uma vez (o "NOVO" da linha).
 int  registro_ja_aberto(void);
