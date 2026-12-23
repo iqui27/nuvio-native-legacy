@@ -191,6 +191,10 @@ object NvPlayer {
     @JvmStatic external fun nativeFaixa(tipo: Int, idx: Int, lingua: String, flags: Int, nome: String, mime: String, canais: Int, trilhaMkv: Int)
     @JvmStatic external fun nativeFaixasFim(selAudio: Int, selLeg: Int)
     @JvmStatic external fun nativeDoador(geracao: Int, evento: Int, a: Int, texto: String)
+    // The matcher of the LG and Samsung players (src/dts/dts_match.inc), for CasadorAudio.
+    @JvmStatic external fun nativeCasarAbrir(lado: Int, taxa: Int, max: Int): Int
+    @JvmStatic external fun nativeCasarMono(lado: Int, mono: FloatArray, n: Int)
+    @JvmStatic external fun nativeCasar(inicio: Double, inicioDoador: Double, centro: Double, raio: Double): String
     @JvmStatic external fun nativeLegenda(texto: String, durMs: Int)
     @JvmStatic external fun nativeLive(): Boolean
     @JvmStatic external fun nativeLiveRequest(geracao: Int)
@@ -2975,6 +2979,7 @@ object NvPlayer {
     private const val DOA_FALHOU = 2
     private const val DOA_CENA = 3
     private const val DOA_LENTO = 4
+    private const val DOA_CASOU = 5
     // A donor that holds the picture this long is dropped, before the core's own reconnection (30 s).
     private const val DOA_TRAVA_MS = 15_000L
 
@@ -3023,6 +3028,31 @@ object NvPlayer {
             r.seletor?.refazer()
         }
     }
+
+    // "Match automatically": both files read around the picture, next to playback.
+    private var doadorCasando: CasadorAudio? = null
+    @JvmStatic fun doadorCasar(offsetMs: Int, dicaMs: Int) {
+        principal.post {
+            val ped = doadorPedido ?: return@post
+            val act = activity ?: return@post
+            val p = player ?: return@post
+            doadorCasando?.cancelar()
+            val c = CasadorAudio(act.applicationContext, urlAtual, cabAtual, audioEscolhido, ped.url, ped.cab, ped.faixa,
+                p.currentPosition, offsetMs, dicaMs)
+            doadorCasando = c
+            relatarAudio(sessao, "outra fonte: casando em ${p.currentPosition} ms, sincronia $offsetMs ms, dica $dicaMs ms")
+            Thread({
+                val res = c.executar()
+                principal.post {
+                    if (doadorCasando !== c) return@post
+                    doadorCasando = null
+                    if (doadorPedido?.url == ped.url) doadorPedido?.let { avisarDoador(it, DOA_CASOU, 0, res) }
+                }
+            }, "nv-doador-casa").start()
+        }
+    }
+    @JvmStatic fun doadorCasarParar() { principal.post { pararDeCasar() } }
+    private fun pararDeCasar() { doadorCasando?.cancelar(); doadorCasando = null }
 
     private fun montarPar(act: Activity, r: RecursosPlayer, url: String, ped: PedidoDoador, posMs: Long): MediaSource {
         val d = DoadorAudio(ped.url, ped.offsetMs) { principal.post { player?.let { p -> avaliarDoador(p) } } }
@@ -3075,6 +3105,7 @@ object NvPlayer {
 
     // The pair stays joined: coming back to the other file costs nothing.
     private fun usarProprio() {
+        pararDeCasar()
         doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
         if (doadorPedido == null) return
         doadorPedido = null
@@ -3092,6 +3123,7 @@ object NvPlayer {
     }
 
     private fun esquecerDoador() {
+        pararDeCasar()
         doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
         doadorPedido = null; doador = null
         doadorTocando = false; trocandoPar = false; devolverLista = false
@@ -3106,6 +3138,7 @@ object NvPlayer {
     private fun doadorSaiu(motivo: String) {
         val ped = doadorPedido ?: return
         doadorPedido = null; doador?.cair(motivo); doadorTocando = false
+        pararDeCasar()
         soltarEscolha()
         avisarDoador(ped, DOA_FALHOU, 0, motivo)
     }

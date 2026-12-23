@@ -101,7 +101,7 @@ internal fun codecCurto(mime: String?): String = when (mime) {
     else -> mime.removePrefix("audio/").take(23)
 }
 
-private fun idiomaCurto(codigo: String?): String {
+internal fun idiomaCurto(codigo: String?): String {
     val c = codigo?.trim().orEmpty()
     if (c.isEmpty() || c == "und" || c == "unknown" || c == "zxx") return ""
     return when (val n = Util.normalizeLanguageCode(c).orEmpty().substringBefore('-').substringBefore('_')) {

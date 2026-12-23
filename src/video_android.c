@@ -47,6 +47,7 @@
 #include "linguas.h"
 #include "audioescolha.h"
 #include "audioext.h"
+#include "dts/dts_match.inc"
 #include "streamfitpassiva.h"
 #include "legsync.h"
 #ifdef LEGSYNC_AUDIO_TRECHOS
@@ -98,7 +99,8 @@ static jmethodID mTitulo, mDescartar, mMorno, mQuadro;
 static jmethodID mVelocidade;
 // Audio from another source (AudioDeOutraFonte.kt; optional as a set): a shell
 // without them never registers the track reader, and the menus stay hidden.
-static jmethodID mOutroAudio, mDoadorAjustar, mDoadorSondar, mDoadorSondaResultado, mDoadorSondaCancelar;
+static jmethodID mOutroAudio, mDoadorAjustar, mDoadorSondar, mDoadorSondaResultado, mDoadorSondaCancelar,
+                 mDoadorCasar, mDoadorCasarParar;
 
 #ifdef LEGSYNC_AUDIO_TRECHOS
 static jmethodID mAudioSyncArmar, mAudioSyncAssumir, mAudioSyncParar;
@@ -182,6 +184,10 @@ static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondaResultado = NULL; }
   mDoadorSondaCancelar = (*env)->GetStaticMethodID(env, cls, "doadorSondaCancelar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondaCancelar = NULL; }
+  mDoadorCasar = (*env)->GetStaticMethodID(env, cls, "doadorCasar", "(II)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorCasar = NULL; }
+  mDoadorCasarParar = (*env)->GetStaticMethodID(env, cls, "doadorCasarParar", "()V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorCasarParar = NULL; }
 #ifdef LEGSYNC_AUDIO_TRECHOS
   mAudioSyncArmar = (*env)->GetStaticMethodID(env, cls, "audioSyncArmar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAudioSyncArmar = NULL; }
@@ -822,7 +828,7 @@ void video_escolher_audio(int i);
 // --- audio from another source (audioext.h) ------------------------------------
 // The state lives in audioext.c and belongs to the app's thread; the Kotlin
 // player (main thread) only leaves events here, video_bombear hands them over.
-enum { DOA_TOCANDO = 1, DOA_FALHOU = 2, DOA_CENA = 3, DOA_LENTO = 4 };
+enum { DOA_TOCANDO = 1, DOA_FALHOU = 2, DOA_CENA = 3, DOA_LENTO = 4, DOA_CASOU = 5 };
 typedef struct { int ger, evento, a; char texto[160]; } DoaEvento;
 #define DOA_FILA 16
 static DoaEvento doaFila[DOA_FILA];
@@ -833,6 +839,7 @@ static int doaProximo;                // the last open went with one: the next m
 static int doaLigado;                 // the Kotlin player was asked for another file's audio
 static unsigned doaPedidoVisto, doaOffsetVisto;
 static int doaOffsetEnviado;
+static int doaAutoFeito, doaAuto;     // the match at start (Settings), once per version; the one running is it
 static Uint32 doaOffsetEm;            // last CH+/CH- press not applied yet (0 none)
 #define DOA_OFFSET_ESPERA_MS 250u     // held key: one re-read of the audio, not one per press
 // The audio list the app reads is the other file's; the file's own choice waits here.
@@ -858,7 +865,7 @@ static void doadorPedir(int vivo) {
   // The one picked for this title, the one remembered by hand, the account's two.
   snprintf(langs, sizeof langs, "%s,%s,%s,%s", audioext_idioma(), lem && lem->idioma[0] ? lem->idioma : "", ling_audio(), ling_audio2());
   doaGer++;
-  doaLigado = quer;
+  doaLigado = quer; doaAutoFeito = doaAuto = 0;
   doaOffsetVisto = audioext_offset_geracao(); doaOffsetEm = 0; doaOffsetEnviado = audioext_offset_ms();
   audioext_tocando_definir(0); audioext_carregando_definir(quer);
   u = paraJString(env, quer ? nv_media_url(audioext_url()) : ""); c = paraJString(env, quer ? audioext_cabecalhos() : "");
@@ -894,6 +901,67 @@ static int doaTomar(DoaEvento *e) {
   pthread_mutex_unlock(&travaDoa);
   return tem;
 }
+// The matcher (dts/dts_match.inc): side 0 this file, 1 the other version. One
+// match at a time (CasadorAudio holds the lock); its thread is the only user.
+static DtsMatchEnv casaEnv[2];
+JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeCasarAbrir(JNIEnv *env, jclass cls, jint lado, jint taxa, jint max) {
+  float *v[DTS_MATCH_BANDS];
+  int b;
+  (void)env; (void)cls;
+  if (lado < 0 || lado > 1 || max <= 0 || taxa <= 0) return 0;
+  for (b = 0; b < DTS_MATCH_BANDS; b++) free(casaEnv[lado].env[b]);
+  memset(&casaEnv[lado], 0, sizeof casaEnv[lado]);
+  for (b = 0; b < DTS_MATCH_BANDS; b++)
+    if (!(v[b] = malloc(sizeof(float) * (size_t)max))) { while (b--) free(v[b]); return 0; }
+  dts_match_env_init(&casaEnv[lado], taxa, v, max);
+  return 1;
+}
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeCasarMono(JNIEnv *env, jclass cls, jint lado, jfloatArray mono, jint n) {
+  jfloat *p;
+  (void)cls;
+  if (lado < 0 || lado > 1 || !casaEnv[lado].max || !(p = (*env)->GetFloatArrayElements(env, mono, NULL))) return;
+  dts_match_env_push(&casaEnv[lado], p, n);
+  (*env)->ReleaseFloatArrayElements(env, mono, p, JNI_ABORT);
+}
+// "sure;ms;place ms;percent;..." ("0" when the two could not be compared).
+JNIEXPORT jstring JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeCasar(JNIEnv *env, jclass cls, jdouble t0, jdouble t0d, jdouble centro, jdouble raio) {
+  DtsMatchSig m, d;
+  DtsMatchResult r;
+  char t[160] = "0";
+  int b, i, n;
+  (void)cls;
+  for (b = 0; b < DTS_MATCH_BANDS; b++) { m.env[b] = casaEnv[0].env[b]; d.env[b] = casaEnv[1].env[b]; }
+  m.n = casaEnv[0].n; m.t0 = t0; d.n = casaEnv[1].n; d.t0 = t0d;
+  if (casaEnv[0].max && casaEnv[1].max && dts_match_search(&m, &d, 1.0, centro, raio, &r)) {
+    // Not sure: is one of its places confirmed on the two halves (match_try_verify)?
+    for (i = 0; !r.confident && i < r.ncand; i++)
+      if (r.cand_score[i] >= 0.10 && dts_match_verify(&m, &d, 1.0, r.cand_off[i])) { r.confident = 1; r.offset_s = r.cand_off[i]; }
+    n = snprintf(t, sizeof t, "%d;%ld", r.confident, lround(r.offset_s * 1000.0));
+    for (i = 0; i < r.ncand; i++) n += snprintf(t + n, sizeof t - (size_t)n, ";%ld;%d", lround(r.cand_off[i] * 1000.0), (int)lround(r.cand_score[i] * 100.0));
+  }
+  return (*env)->NewStringUTF(env, t);
+}
+static void doadorCasar(int automatico) {
+  if (!mDoadorCasar) { if (!automatico) audioext_dopasuj_resultado(0, NULL); return; }
+  doaAuto = automatico;
+  { JNIEnv *env = ambiente();
+    if (!env) return;
+    (*env)->CallStaticVoidMethod(env, gCls, mDoadorCasar, (jint)audioext_offset_ms(), (jint)audioext_dica_ms());
+    fimChamada(env); }
+}
+// "ok;ms;how;hint ms;too heavy;place ms;percent;..." (CasadorAudio.kt)
+static void doadorCasou(const char *t) {
+  AudioExtDopasuj r;
+  int v[11] = { 0 }, n = 0;
+  memset(&r, 0, sizeof r);
+  for (const char *p = t; p && n < 11; p = strchr(p, ';'), p = p ? p + 1 : NULL) v[n++] = atoi(p);
+  r.ms = v[1]; r.como = v[2]; r.dica_ms = v[3]; r.pesado = v[4]; r.automatico = doaAuto;
+  for (int i = 5; i + 1 < n; i += 2) { r.kand_ms[r.nkand] = v[i]; r.kand_pct[r.nkand++] = v[i + 1]; }
+  doaAuto = 0;
+  printf("[ext-audio] android: match result %d: offset %d ms how %d hint %d ms heavy %d\n", v[0], r.ms, r.como, r.dica_ms, r.pesado);
+  fflush(stdout);
+  audioext_dopasuj_resultado(v[0], &r);
+}
 static void doadorBombear(double pos) {
   DoaEvento e;
   unsigned g;
@@ -902,6 +970,7 @@ static void doadorBombear(double pos) {
     if (e.evento == DOA_TOCANDO) {
       audioext_carregando_definir(0); audioext_tocando_definir(1);
       audioext_diferenca(e.a, 0);
+      if (!doaAutoFeito && ajustes_audio_externo_auto()) { doaAutoFeito = 1; doadorCasar(1); }
     } else if (e.evento == DOA_FALHOU) {
       doaLigado = 0;
       audioext_tocando_definir(0); audioext_carregando_definir(0);
@@ -909,11 +978,20 @@ static void doadorBombear(double pos) {
       audioext_falhou(!strcmp(e.texto, "timeout") ? i18n("A fonte não respondeu a tempo.") : e.texto);
     } else if (e.evento == DOA_CENA) audioext_seguir_evento(e.a, audioext_offset_ms());
     else if (e.evento == DOA_LENTO) audioext_lento_marcar(e.a);
+    else if (e.evento == DOA_CASOU) doadorCasou(e.texto);
   }
   if (!playerSessao || !video_ativo()) return;
   g = audioext_pedido_geracao();
   if (g != doaPedidoVisto) { doaPedidoVisto = g; doadorPedir(1); }
-  if (!doaLigado) return;
+  if (audioext_dopasuj_parar_consumir() && mDoadorCasarParar) {
+    JNIEnv *env = ambiente();
+    if (env) { (*env)->CallStaticVoidMethod(env, gCls, mDoadorCasarParar); fimChamada(env); }
+  }
+  if (audioext_dopasuj_pedido_consumir()) {
+    if (doaLigado) doadorCasar(0);
+    else audioext_dopasuj_resultado(0, NULL);
+  }
+  if (!doaLigado) { if (audioext_dopasuj_ativo()) audioext_dopasuj_resultado(0, NULL); return; }
   if (audioext_tocando()) audioext_posicao(pos);
   g = audioext_offset_geracao();
   if (g != doaOffsetVisto) { doaOffsetVisto = g; doaOffsetEm = SDL_GetTicks() | 1; }
