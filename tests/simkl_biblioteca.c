@@ -115,6 +115,43 @@ int main(void) {
     assert(!bibLista(NULL, "shows", "watching")); }
   printf("ok  status lists: by status, without the episode history, any key order\n");
 
+  // A show's watched episodes with both numbers, from every entry with its IMDb.
+  { SimklepsEp *e = NULL; long long *ms = NULL;
+    static const char lib[] =
+      "{\"shows\":[{\"show\":{\"title\":\"imdb tt9\",\"ids\":{\"imdb\":\"tt1\"}},\"seasons\":[{\"number\":2,\"episodes\":["
+      "{\"number\":5,\"watched_at\":\"1970-01-01T00:00:02Z\",\"tmdb\":{\"season\":1,\"episode\":15},\"ids\":{\"tvdb_id\":7}},"
+      "{\"number\":6,\"watched_at\":null},"
+      "{\"tmdb\":{\"episode\":17,\"season\":1},\"watched_at\":\"1970-01-01T00:00:03Z\",\"number\":7},"
+      "{\"number\":8,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]},"
+      "{\"show\":{\"ids\":{\"imdb\":\"tt11\"}},\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]}],"
+      "\"anime\":[{\"show\":{\"ids\":{\"imdb\":\"tt2\"},"
+      // as Simkl sends it: another "seasons" inside the title's block
+      "\"ext_ids\":{\"x\":{\"seasons\":[0],\"episodes\":[1]}}},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:05Z\",\"tvdb\":{\"season\":1,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":1}}]}]},"
+      "{\"show\":{\"ids\":{\"imdb\":\"tt2\"}},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:06Z\",\"tvdb\":{\"season\":2,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":13}},"
+      "{\"number\":2,\"watched_at\":\"1970-01-01T00:00:07Z\"}]}]},"
+      "{\"show\":{\"ids\":{\"imdb\":\"tt3\"}}}],\"movies\":[]}";
+    pthread_mutex_lock(&trava);
+    trocar(&bibCorpo, strdup(lib)); bibSessao = 41; bibGeracao = cacheGeracao;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 41) == 3);
+    assert(e[0].tvdb.t == 2 && e[0].tvdb.e == 5 && e[0].tmdb.t == 1 && e[0].tmdb.e == 15 && ms[0] == 2000);
+    assert(e[1].tvdb.e == 7 && e[1].tmdb.e == 17 && e[2].tvdb.e == 8 && e[2].tmdb.e == 0 && ms[2] == 4000);
+    free(e); free(ms);
+    assert(simkl_eps_vistos("tt2", &e, &ms, 41) == 3);
+    assert(e[0].tvdb.t == 1 && e[1].tvdb.t == 2 && e[1].tmdb.e == 13);
+    assert(e[2].tvdb.e == 0 && e[2].tmdb.e == 0);   // AniDB's own number is neither
+    free(e); free(ms);
+    assert(simkl_eps_vistos("tt3", &e, &ms, 41) == 0 && !e && !ms);
+    assert(simkl_eps_vistos("tt404", &e, &ms, 41) == 0);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 42) == -1);   // another profile's session
+    pthread_mutex_lock(&trava);
+    trocar(&bibCorpo, NULL); bibSessao = 0; bibGeracao = 0;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 41) == -1); }
+  printf("ok  a show's watched episodes carry both numbers; no guess for an anime without them\n");
+
   // The merge, by Simkl ID across the three lists.
   { const char *lib =
       "{\"shows\":[{\"status\":\"watching\",\"show\":{\"title\":\"X\",\"ids\":{\"simkl\":1}}},"

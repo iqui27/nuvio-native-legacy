@@ -49,6 +49,12 @@ int metaprov_meta_valido(const char *corpo);
 // O corpo e uma busca valida? (tem o array "metas"; vazio e valido).
 int metaprov_busca_valida(const char *corpo);
 
+// Who wrote this series body? The caches keep the body and not the provider,
+// and the two number episodes in different ways (simkleps.h). METAPROV_NUVIO,
+// METAPROV_CINEMETA, or -1 when it carries neither one's mark. Only for a body
+// that came from metaprov_meta: an add-on's may look like either.
+int metaprov_quem(const char *corpo);
+
 // /meta com reserva. `seg_cine` = prazo do Cinemeta (o do chamador de sempre).
 // *prov (opcional) diz quem respondeu; NULL em corpo = ninguem.
 char *metaprov_meta_com(const char *tipo, const char *id, int seg_cine,

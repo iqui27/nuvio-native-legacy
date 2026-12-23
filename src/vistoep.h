@@ -78,6 +78,17 @@ int  vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
 int vistoep_fonte_se_sessao(const char *imdb, int temporada, int episodio,
                           int visto, long long remotoMs, VistoFonte *c,
                           uint64_t sessao);
+// SIMKL'S ANSWER for a show, kept apart from every other source's: the whole
+// set of watched episodes, replacing the one before (n = 0: none). An episode
+// is watched when Simkl or anyone else says so; `ms[i]` is when it was watched,
+// for the person's own "not watched" to win. Returns how many it marks, -1 when
+// `sessao` is over.
+int  vistoep_simkl(const char *imdb, const VistoPar *pares, const long long *ms, int n,
+                   VistoFonte *c, uint64_t sessao);
+// Simkl was unlinked: its answer goes, for every show. The others' stay.
+void vistoep_simkl_esquecer(void);
+// vistoep_contar without the episodes that only Simkl has.
+int  vistoep_contar_sem_simkl(const char *imdb);
 // DESMARCAR GANHA (vistonao.h). app.c liga aqui o juiz das desmarcacoes:
 //   barra(imdb, t, e, remotoMs): 1 = ha desmarcacao da pessoa e o visto da
 //     fonte nao e mais novo que ela (barrado); 0 = nao ha; -1 = havia e o

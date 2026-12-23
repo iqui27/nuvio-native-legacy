@@ -54,6 +54,7 @@
 #include "catalogo.h"
 #include "farolsinal.h"
 #include "perfildados.h"
+#include "simkleps.h"
 #include "vistoep.h"
 #include <stddef.h>
 #include <time.h>
@@ -226,6 +227,13 @@ int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporada
 // (simklbib.h) primeiro, e a rede so quando /sync/activities mudou. Nao
 // bloqueia.
 void simkl_biblioteca_iniciar(void);
+// The same check for a show page: only when the last one is over 10 minutes old.
+void simkl_biblioteca_conferir(void);
+// The watched episodes of a show (regular or anime) in the library in memory,
+// with both of Simkl's numbers, and when each was watched. No network. Returns
+// how many, 0 when the show has none, -1 without a library for `sessao`. The
+// caller frees *eps and *ms.
+int simkl_eps_vistos(const char *imdb, SimklepsEp **eps, long long **ms, uint64_t sessao);
 // Uma lista de estado da biblioteca, na forma de /sync/all-items/<tipo>/<estado>
 // ({"<tipo>":[...]}, sem o historico de episodios): tipo "shows", "anime" ou
 // "movies"; estado "watching", "plantowatch", "hold", "completed", "dropped".
