@@ -1018,7 +1018,7 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
 static void desenharChip(GfxRect r, const char *rot, const char *ico,
                          float f, float ajuste, float af) {
   fundoFoco(r, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, af);
-  float ink = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+  float ink = anim_mistura(243.0f, f > 0.0f ? (float)ajustes_tinta_foco() : 243.0f, f) / 255.0f;
   float cx = r.x + DU_CHIP_PAD + ajuste;
   if (ico && ico[0]) {
     gfx_icone((GfxRect){ cx, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON }, ico, ink, ink, ink, af);
