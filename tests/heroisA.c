@@ -102,7 +102,7 @@ static void setup(int split, int glass) {
   animFocoFil[1] = 0;
   snprintf(fileiras[1].titulo, sizeof fileiras[1].titulo, "Latest Horror - Movie");
   fileiras[1].n = 8;
-  scrollY = dinRolagemCentrada(0, 0);
+  scrollY = dinRolagemTopo(0, 0);
   fileirasVistasEm = 1000;
   filNAntes[0] = filNAntes[1] = 8;
   memset(filEntraEm, 0, sizeof filEntraEm);
@@ -314,7 +314,7 @@ int main(int argc,char **argv) {
     snprintf(fileiras[0].titulo,sizeof fileiras[0].titulo,"Previous row");
     foco.fileira = 1;
     scrollX[1] = alvoScrollFil(1,0,0,0);
-    scrollY = dinRolagemCentrada(1,NV_LEGACY_ROW_HEAD_H+alturaTotalFil(0)+fileiraGap());
+    scrollY = dinRolagemTopo(1,NV_LEGACY_ROW_HEAD_H+alturaTotalFil(0)+fileiraGap());
     renderHome(split,0);
   }
   setup(0,0); dinUlt = 0; renderHome(0,1);

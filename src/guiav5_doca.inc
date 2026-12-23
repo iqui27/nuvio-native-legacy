@@ -317,6 +317,14 @@ static float gd_doca_p;          /* T4: 0 baixa, 1 alta */
 static int gd_doca_alta;         /* escolha do usuario (t / Opcoes) */
 static float gd_doca_fade=1;     /* compatibilidade: doca fica 1.0 no reduzido */
 static F05Rampa gd_doca_rampa={0.0,F05_DUR_MORF_MS,0};
+/* B(p) arranca rapido e assenta devagar. Lida de tras para a frente a caixa
+ * custava a sair e batia no fim: quem chegou a 1 volta pela mesma curva, so que
+ * a partir de la. Invertida no meio, refaz o caminho por onde veio. */
+static double gd_ida_volta(double p,int *volta){
+  if(p>=1)*volta=1;else if(p<=0)*volta=0;
+  return *volta?1-f05_B(1-p):f05_B(p);
+}
+static double gd_doca_b(void){static int volta;return gd_ida_volta((double)gd_doca_p,&volta);}
 static F05Trecho gd_heroi_red_tr={1.0,1.0,F05_DUR_REDUZIDO_MS,F05_DUR_REDUZIDO_MS};
 static float gd_lado_alfa,gd_lado_dx;
 static float gd_lado_red_t;
@@ -347,7 +355,7 @@ static int gd_doca_t5_oculta_visual(void){
 
 static float gd_doca_opcoes_curva(float t,int ocultar,int reduzido){
   if(t>=1)return ocultar?0:1;
-  if(reduzido)return ocultar?1-t:t;
+  if(reduzido)return anim_clamp(ocultar?1-1.5f*t:1.5f*t-.5f,0,1);   /* sai em 80 ms; volta depois da folha */
   if(ocultar)return 1-gv_bezier_eval(t,.4f,0,1,1);
   return 1-exp2f(-10*t);
 }
@@ -390,8 +398,9 @@ static int gd_faixa_i;           /* zona 7: botao focado da faixa */
 static int gd_doca_alvo(void){return gd_doca_alta||gv_side_open;}
 static void gd_cat_passo(float dt);
 static void gd_cart_passo(float dt);static float gd_cart_geo;
+static void gd_faixa_passo(float dt);
 static void gd_doca_passo(float dt){
-  gd_cat_passo(dt);gd_cart_passo(dt);
+  gd_cat_passo(dt);gd_cart_passo(dt);gd_faixa_passo(dt);
   int alvo=gd_doca_alvo();
   int red=gv_reduzir_movimento();
   gd_doca_rampa.p=f05_sat((double)gd_doca_p);
@@ -399,7 +408,7 @@ static void gd_doca_passo(float dt){
   f05_rampa_alvo(&gd_doca_rampa,alvo);
   gd_doca_fade=1.0f;
   if(red){
-    double heroi_alvo=alvo?0.0:1.0;
+    double heroi_alvo=alvo&&!gv_cartoes()?0.0:1.0;
     if(gd_doca_p!=(float)alvo||fabs(gd_heroi_red_tr.alvo-heroi_alvo)>1e-6){
       double cur_a=f05_trecho_valor_linear(&gd_heroi_red_tr);
       gd_doca_p=(float)alvo;
@@ -411,12 +420,12 @@ static void gd_doca_passo(float dt){
   }
   f05_rampa_avancar(&gd_doca_rampa,(double)dt*1000.0,0);
   gd_doca_p=(float)gd_doca_rampa.p;
-  {double ha=f05_t4_heroi_alfa(f05_rampa_B(&gd_doca_rampa));
+  {double ha=f05_t4_heroi_alfa(gd_doca_b());
    f05_trecho_iniciar(&gd_heroi_red_tr,ha,ha,0.0);}
 }
 static float gd_heroi_alfa(void){
-  float a=gv_reduzir_movimento()?(float)f05_trecho_valor_linear(&gd_heroi_red_tr):(float)f05_t4_heroi_alfa(f05_B((double)gd_doca_p));
-  return anim_mistura(a,1,gd_cart_geo);
+  if(gv_reduzir_movimento())return (float)f05_trecho_valor_linear(&gd_heroi_red_tr);
+  return anim_mistura((float)f05_t4_heroi_alfa(gd_doca_b()),1,gd_cart_geo);
 }
 /* Faixa dentro da dock: 2 = erro de fonte (grade salva), 1 = Smart Pin. */
 static int gv_fonte_falha(GuiaFonteSaude *f);
@@ -439,6 +448,23 @@ static int gd_faixa(void){
   if(gd_faixa_quadro<2)gd_faixa_quadro=2+gd_faixa_calc();
   return gd_faixa_quadro-2;
 }
+/* A faixa chega e sai com a grade aberta: as linhas abrem o vao e o conteudo
+ * dela acende no fim; ao sair ele apaga antes de o vao fechar. No reduzido o
+ * vao assenta e so o conteudo cruza. Fora do desenho vale a pose final. */
+static float gd_faixa_p;static int gd_faixa_tipo;
+static void gd_faixa_passo(float dt){
+  int f=gd_faixa(),liga=f&&(!gd_faixa_tipo||f==gd_faixa_tipo);
+  if(!gv_pag_ult[0]||dt<=0){gd_faixa_p=f?1:0;gd_faixa_tipo=f;return;}
+  if(liga)gd_faixa_tipo=f;
+  float passo=dt*1000/(gv_reduzir_movimento()?(float)F05_DUR_REDUZIDO_MS:200.0f);
+  gd_faixa_p=anim_clamp(gd_faixa_p+(liga?passo:-passo),0,1);
+  if(!liga&&gd_faixa_p<=0)gd_faixa_tipo=0;
+}
+static float gd_faixa_vao(void){
+  if(!gd_faixa_quadro||gv_reduzir_movimento())return gd_faixa()?1:0;
+  return anim_suave(gd_faixa_p);
+}
+static float gd_faixa_alfa(void){return gv_reduzir_movimento()?gd_faixa_p:anim_clamp((gd_faixa_p-.65f)/.35f,0,1);}
 static int gd_vazio(void){return !gv_total_n&&!gv_sports();}
 static float gd_vazio_topo(void){return GD_FUNDO-289.0f;}
 /* Altura extra da linha em foco (0 com todas em 68, 1 com a de 106): a dock
@@ -476,7 +502,8 @@ static void gd_troca_bater(GDTroca *t){
   t->ult=a?a:1;
 }
 static float gd_troca_sai(const GDTroca *t){return t->tem?anim_clamp(1-t->ms/80,0,1):0;}
-static float gd_troca_entra(const GDTroca *t){return t->ult?anim_suave(t->ms/160):1;}
+/* Entra 40 ms depois: dois textos no mesmo lugar nunca ficam ambos a meio tom. */
+static float gd_troca_entra(const GDTroca *t){return t->ult?anim_suave((t->ms-40)/110):1;}
 /* G-17: «Todas as categorias» cresce da pose atual ate a dock cheia com a
  * mesma rampa da T4. gd_cat_geo leva a caixa, gd_cat_mix cruza o conteudo;
  * no reduzido a caixa assenta e so o conteudo cruza em 120 ms. */
@@ -487,7 +514,8 @@ static void gd_cat_passo(float dt){
   gd_cat_rampa.dur_ms=red?F05_DUR_REDUZIDO_MS:F05_DUR_MORF_MS;
   f05_rampa_alvo(&gd_cat_rampa,alvo);
   f05_rampa_avancar(&gd_cat_rampa,(double)dt*1000.0,0);
-  gd_cat_mix=(float)(red?gd_cat_rampa.p:f05_rampa_B(&gd_cat_rampa));
+  static int volta;double b=gd_ida_volta(gd_cat_rampa.p,&volta);
+  gd_cat_mix=(float)(red?gd_cat_rampa.p:b);
   gd_cat_geo=red?(float)alvo:gd_cat_mix;
 }
 /* Grade <-> Cartoes: a dock e uma so, com heroi e controles parados; ela muda de
@@ -499,20 +527,20 @@ static void gd_cart_passo(float dt){
   if(c!=gd_cart_visto){gd_cart_visto=c;gd_troca_bater(&gd_troca_cart);}
   gd_troca_cart.ms+=dt*1000;
   gd_cart_t=gv_reduzir_movimento()?(float)c:gv_ramp_ms(gd_cart_t,dt,c,(float)F05_DUR_MORF_MS);
-  gd_cart_geo=(float)f05_B((double)gd_cart_t);
+  static int volta;gd_cart_geo=(float)gd_ida_volta((double)gd_cart_t,&volta);
 }
 static GfxRect gd_doca_em(float cart){
   float x=GV_X+GD_LADO_DX*gv_side,w=GV_W-GD_LADO_DX*gv_side;
   float top;
   if(gd_vazio())top=gd_vazio_topo();
   else{
-    double b=f05_B((double)gd_doca_p);
-    top=gd_faixa()?(float)f05_mix((double)GD_TOPO_FAIXA,(double)GD_TOPO_ALTA,b):(float)f05_t4_dock_y(b);
+    double b=gd_doca_b();
+    top=anim_mistura((float)f05_t4_dock_y(b),(float)f05_mix((double)GD_TOPO_FAIXA,(double)GD_TOPO_ALTA,b),gd_faixa_vao());
     top=anim_mistura(top,GD_TOPO_CARTOES,cart);
   }
   float base=GD_FUNDO;
   if(!gd_vazio()&&!gv_sports())
-    base-=(GV_ROW_H_FOC-GV_ROW_H)*(1-gd_linha_k)*(1-(float)f05_B((double)gd_doca_p))*(1-cart);
+    base-=(GV_ROW_H_FOC-GV_ROW_H)*(1-gd_linha_k)*(1-(float)gd_doca_b())*(1-cart);
   if(!gd_vazio()&&!gv_sports()&&gd_cat_geo>0){
     top=(float)f05_mix((double)top,(double)GD_TOPO_ALTA,(double)gd_cat_geo);
     base=(float)f05_mix((double)base,(double)GD_FUNDO,(double)gd_cat_geo);
@@ -523,7 +551,7 @@ static GfxRect gd_doca(void){return gd_doca_em(gd_cart_geo);}
 /* Contas de quantas linhas cabem valem a dock assentada. */
 static GfxRect gd_doca_parada(GfxRect d){return gd_cart_geo==(float)gv_cartoes()?d:gd_doca_em((float)gv_cartoes());}
 /* Geometria da grade a partir da dock. */
-static float gd_lin_y(GfxRect d){return d.y+172.0f+(gd_faixa()?80.0f:0.0f);}
+static float gd_lin_y(GfxRect d){return d.y+172.0f+80.0f*gd_faixa_vao();}
 static float gd_col_x(GfxRect d){return d.x+GD_PAD;}
 static float gd_grade_x(GfxRect d){return d.x+GD_PAD+GD_COL+GD_COL_VAO;}
 static float gd_grade_fim(GfxRect d){return d.x+d.w-GD_PAD;}
@@ -537,9 +565,9 @@ static int gd_linha_alta(void){
 }
 static int gd_vis(GfxRect d){
   d=gd_doca_parada(d);
-  float av=gd_lin_fim(d)-gd_lin_y(d);
+  float av=gd_lin_fim(d)-(d.y+172.0f+(gd_faixa()?80.0f:0.0f));
   /* A conta vale a dock assentada, nao a altura do meio da mola. */
-  if(gd_linha_alta())av+=(GV_ROW_H_FOC-GV_ROW_H)*(1-gd_linha_k)*(1-(float)f05_B((double)gd_doca_p));
+  if(gd_linha_alta())av+=(GV_ROW_H_FOC-GV_ROW_H)*(1-gd_linha_k)*(1-(float)gd_doca_b());
   int n=gd_linha_alta()?1+(int)floorf((av-GV_ROW_H_FOC)/(GV_ROW_H+GD_LIN_VAO))
                        :(int)floorf((av+GD_LIN_VAO)/(GV_ROW_H+GD_LIN_VAO));
   return n<1?1:n;
@@ -962,16 +990,19 @@ static void gd_filtro_vazio(GfxRect d,int saindo){
 }
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */
 static void gd_faixa_desenhar(GfxRect d){
-  int tipo=gd_faixa();if(!tipo)return;
+  int tipo=gd_faixa_tipo,viva=gd_faixa()==tipo;float og=gfx_opacidade_grupo,a=gd_faixa_alfa();
+  if(!tipo||(!viva&&a<=0))return;   /* a que chega ja tem os alvos do foco */
   GfxRect r={d.x+GD_PAD,d.y+134,d.w-2*GD_PAD,72};
-  char t[200],s[200];
+  static char t[200],s[200];   /* de saida ela guarda o texto que tinha */
+  gfx_opacidade_grupo=og*a;
   const char *icone,*b1,*i1,*b2,*i2;int id1,id2;
   if(tipo==2){
-    GuiaFonteSaude f;gv_fonte_falha(&f);
+    GuiaFonteSaude f;viva=viva&&gv_fonte_falha(&f);
     gd_cor(r,NV_R_TILE,NV_C_STATUS_RED_TINT,1);
     icone="aj_wifi-off";
-    snprintf(t,sizeof t,i18n("%s não respondeu"),f.nome);
-    if(f.atualizada){char hh[16];hora_tela_t(hh,sizeof hh,(time_t)f.atualizada);snprintf(s,sizeof s,i18n("Exibindo a grade salva às %s"),hh);}
+    if(viva)snprintf(t,sizeof t,i18n("%s não respondeu"),f.nome);
+    if(!viva){}
+    else if(f.atualizada){char hh[16];hora_tela_t(hh,sizeof hh,(time_t)f.atualizada);snprintf(s,sizeof s,i18n("Exibindo a grade salva às %s"),hh);}
     else snprintf(s,sizeof s,"%s",i18n("Exibindo a grade salva"));
     b1=i18n("Tentar novamente");i1="aj_rotate-ccw";id1=1710;b2=i18n("Diagnóstico");i2="aj_activity";id2=1711;
   }else{
@@ -979,10 +1010,14 @@ static void gd_faixa_desenhar(GfxRect d){
     char disp[160];
     gd_cor(r,NV_R_TILE,NV_C_GLASS_INFO,1);
     icone="aj_pin";
-    snprintf(t,sizeof t,i18n("Fixar %s no guia?"),c?gv_nome_disp(c,disp,sizeof disp):"");
-    snprintf(s,sizeof s,i18n("Você assistiu a esse canal %d vezes nesta semana."),c?guia_canal_reproducoes(c->id):0);
+    viva=viva&&c;
+    if(viva){
+      snprintf(t,sizeof t,i18n("Fixar %s no guia?"),gv_nome_disp(c,disp,sizeof disp));
+      snprintf(s,sizeof s,i18n("Você assistiu a esse canal %d vezes nesta semana."),guia_canal_reproducoes(c->id));
+    }
     b1=i18n("Fixar");i1="aj_pin";id1=1410;b2=i18n("Agora não");i2=NULL;id2=1411;
   }
+  if(!viva)id1=id2=-1;   /* ja sem alvo */
   gd_icone(icone,r.x+20,r.y+24,24,tipo==2?NV_C_STATUS_RED:NV_C_GLASS_FG);
   float w2=gd_pilula_wf(id2,i2,b2,56),w1=gd_pilula_wf(id1,i1,b1,56);
   float x2=r.x+r.w-8-w2,x1=x2-16-w1;
@@ -990,6 +1025,7 @@ static void gd_faixa_desenhar(GfxRect d){
   gd_tx(tipo==2?GD_APOIO:GD_CAP,s,NV_C_TEXT_SECONDARY,r.x+60,r.y+40,x1-r.x-76);
   gd_pilula(id1,i1,b1,x1,r.y+8,56,0);
   gd_pilula(id2,i2,b2,x2,r.y+8,56,0);
+  gfx_opacidade_grupo=og;
 }
 
 /* --- grade: regua, canais e programas --------------------------------------- */
@@ -1143,7 +1179,17 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       gfx_opacidade_grupo=og*em;gd_tx(es,q,sc,x+20,my,maxw);
     }
     gfx_opacidade_grupo=og;
-    if(bell)gd_icone("aj_bell",r-38,by+anim_mistura((h-GV_ROW_H)*.5f,0,f)+14,22,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v));
+    /* OK na celula em foco cria ou desfaz o lembrete ali mesmo: o sino acende e apaga. */
+    float sino=bell>0;
+    if(f>.5f&&gv_reg){
+      static unsigned de;static float t;unsigned eu=gv_ff_hash(c->id)^(unsigned)p->ini;
+      t=eu==de?anim_clamp(t+(bell>0?gv_dt:-gv_dt)*1000/120,0,1):sino;de=eu;sino=anim_suave(t);
+    }
+    if(sino>0){
+      gfx_opacidade_grupo=og*sino;
+      gd_icone("aj_bell",r-38,by+anim_mistura((h-GV_ROW_H)*.5f,0,f)+14,22,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v));
+      gfx_opacidade_grupo=og;
+    }
     if(rolando)gfx_recorte_voltar(corte);
   }
 }
@@ -1157,7 +1203,8 @@ static GfxRect gd_cel_rect(GfxRect d,const EpgProg *p,float y,float h){
 static GVCh *gd_sai_ch;static int gd_sai_n,gd_sai_vazio;static float gd_sai_dy;static GDTroca gd_troca_grade;
 static void gd_grade_guardar(void){
   int i0=(int)gv_rol-gv_off,n=0;
-  if(gv_cartoes()||gv_reduzir_movimento()){gd_troca_grade=(GDTroca){0};return;}
+  /* Escolhida em «Todas as categorias», a grade velha nem estava a vista. */
+  if(gv_cartoes()||gd_cat_mix>.5f){gd_troca_grade=(GDTroca){0};return;}
   if(!gd_sai_ch)gd_sai_ch=calloc(GD_SAI_N,sizeof *gd_sai_ch);
   for(int i=i0;gd_sai_ch&&i>=0&&i<gv_n&&n<GD_SAI_N;i++,n++){
     GVCh *s=&gd_sai_ch[n];*s=gv_ch[i];
@@ -1373,7 +1420,7 @@ static void gd_cart_rol_passo(int topo_l,int topo_t){
   char chave[128];snprintf(chave,sizeof chave,"%s|%s",gv_grupo,gv_fonte);
   /* Entrar na pagina ou trocar de filtro assenta na hora: mola so para rolar. */
   int novo=strcmp(chave,gd_cart_rol_chave)||g5_quadro_seq-gd_cart_rol_quadro>1;
-  if(g5_quadro_seq-gd_cart_rol_quadro>1||gv_reduzir_movimento())gd_troca_lista=(GDTroca){0};
+  if(g5_quadro_seq-gd_cart_rol_quadro>1)gd_troca_lista=(GDTroca){0};
   else if(novo)gd_cart_lista_guardar();
   if(novo){snprintf(gd_cart_rol_chave,sizeof gd_cart_rol_chave,"%s",chave);for(int k=0;k<16;k++)gd_cart_guardada[k].i=-1;}
   int primeiro=g5_quadro_seq!=gd_cart_rol_quadro;gd_cart_rol_quadro=g5_quadro_seq;
@@ -1622,7 +1669,7 @@ static void gd_pagina(int folha_fechando){
     }
     gv_reg=reg9;gd_sem_ponteiro=ponteiro||sem_input;
     if(m>0){
-      gfx_opacidade_grupo=oc*m;
+      gfx_opacidade_grupo=oc*anim_clamp((m-.3f)/.7f,0,1);
       if(!cat){gv_reg=0;gd_sem_ponteiro=1;}
       gd_categorias(d);
       gv_reg=reg9;
@@ -1668,6 +1715,8 @@ static void gd_ilha_sync_est(void){
   gd_ilha_k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
+  /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
+  if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
 static void gd_folha_troca_iniciar(const char *ant){
   if(ant&&ant[0])snprintf(gd_folha_ant,sizeof gd_folha_ant,"%s",ant);

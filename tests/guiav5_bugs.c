@@ -354,6 +354,7 @@ int main(void) {
   test_grid_focus();
   /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
    * video describes the focused cell, not the stream behind the dock. */
+  gv_dt=0;   /* pose assentada: com relogio andando o texto novo espera o velho sair */
   saw_channel_a=saw_channel_b=0;gd_heroi(1);
   CHECK(saw_channel_a&&!saw_channel_b,"hero describes the focused row while another channel plays");
   float px,py,pw,ph;guia_preview_rect(&px,&py,&pw,&ph);

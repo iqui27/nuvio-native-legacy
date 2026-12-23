@@ -2722,8 +2722,8 @@ static float vitConteudoH(void) {
 }
 
 // Rolagem vertical da Vitrine. Na Dinamica a primeira fileira continua na
-// embocadura de sempre para apresentar o destaque; ao descer, a fileira em
-// foco centra titulo+cartazes como na Home Dinamica (#711), presa nos extremos.
+// embocadura de sempre para apresentar o destaque; ao descer, a lista rola como
+// na Home Dinamica (#711), sempre a partir de uma fileira inteira.
 static float vitAlvoRolagem(void) {
   float pas = vitPasso();
   int r = vitFR;
@@ -2732,10 +2732,14 @@ static float vitAlvoRolagem(void) {
   if (home_vitrine_layout() != HOME_LAYOUT_DINAMICA || r <= 0 || vitN <= 0)
     return r > 0 ? (float)r * pas : 0.0f;
   float conteudo = vitConteudoH();
-  float alvo = vitTopo() + (float)r * pas + conteudo * 0.5f - vitAnc(NV_DIN_CENTRO_FIL);
+  // A mesma regra da Home (dinRolagemTopo): comeca numa fileira inteira, a
+  // anterior quando as duas cabem.
+  float base = vitTopo() - vitAnc(NV_DIN_TOPO_FIL);
   float baseUltima = vitTopo() + (float)(vitN - 1) * pas + conteudo;
   float maximo = baseUltima - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE));
-  if (alvo > maximo) alvo = maximo;
+  int p = vitAnc(NV_DIN_TOPO_FIL) + pas + conteudo <= NV_TELA_H - 40.0f ? r - 1 : r;
+  while (p > 0 && base + (float)(p - 1) * pas >= maximo) p--;
+  float alvo = base + (float)p * pas;
   if (alvo < 0.0f) alvo = 0.0f;
   return alvo;
 }
