@@ -2658,6 +2658,13 @@ static void sauMover(int dx, int dy) {
   else if (dy < 0) for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; return; }
 }
 
+// z0ztCB: a primeira pilula da acao bloqueada ("Abrir") e desenhada apagada e
+// sem foco; as setas e o ponteiro passam direto por ela.
+static int alvoInerte(const SuiTarg *t) {
+  const SenseBloco *bl = t->bloco >= 0 && t->bloco < S.resp.nBlocos ? &S.resp.blocos[t->bloco] : NULL;
+  return bl && t->tipo == TARG_ACAO_SEC && bl->tipo == SENSE_B_ACAO && bl->acaoBloqueada && t->idx == primeiroPillIdx(bl);
+}
+
 static void moverFocoVertical(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
@@ -2672,6 +2679,7 @@ static void moverFocoVertical(int dir) {
     int r = S.targs[i].row;
     if (dir > 0 && r <= curRow) continue;
     if (dir < 0 && r >= curRow) continue;
+    if (alvoInerte(&S.targs[i])) continue;
     float cx = S.targs[i].r.x + S.targs[i].r.w * 0.5f;
     float dist = fabsf(cx - curCx);
     int closerRow = dir > 0 ? (r < bestRow) : (r > bestRow);
@@ -2699,8 +2707,8 @@ static void moverFocoHorizontal(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
   if (cenaSaude()) { sauMover(dir, 0); return; }
-  if (dir > 0 && S.foco + 1 < S.nTargs) S.foco++;
-  else if (dir < 0 && S.foco > 0) S.foco--;
+  for (int i = S.foco + dir; i >= 0 && i < S.nTargs; i += dir)
+    if (!alvoInerte(&S.targs[i])) { S.foco = i; return; }
 }
 
 // -------------------------------------------------- eventos e atualizacao ----
@@ -3660,7 +3668,7 @@ static void desenharCenaAcao(const SenseBloco *bl, float curY, float a) {
                       : !strcmp(t->id, "desfazer-voltar") ? "aj_undo-2"
                       : iconeDoRotulo(bl->fatos[t->idx][1]);
       desenharPilhaVidroIco(t->r, bl->fatos[t->idx][1], 0, fPill, aPill, prim, 0, ico);
-      registrarAlvoRecorte(i, t->r);
+      if (!inerte) registrarAlvoRecorte(i, t->r);
     }
   }
 }
