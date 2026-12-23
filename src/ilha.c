@@ -3961,14 +3961,16 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       snprintf(mostraChave, sizeof mostraChave, "%s", ch);
       mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez;
     }
-    if (reduz && (trocando || !reduziu)) {
+    // No reduzido o conteudo velho apaga em 48 ms, com a pilula parada, e o novo
+    // acende nos 72 que faltam: trocar os dois num quadro deixava a pilula vazia.
+    if (reduz && (!reduziu || A < 0.05f) && (trocando || !reduziu)) {
       mostra = alvo; conteudoDesde = agora; dsMostra = dsVez; trocando = 0;
       snprintf(mostraChave, sizeof mostraChave, "%s", ch);
     }
     if (trocando) {
-      conteudoA = ajustes_animacoes_reduzidas() ? 0.0f : conteudoA - dt / CONTEUDO_SAI_S;
+      conteudoA -= reduz ? dt * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f) : dt / CONTEUDO_SAI_S;
       if (conteudoA < 0.02f) {
-        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = 2;
+        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = reduz ? 0 : 2; conteudoDesde = agora;
         snprintf(mostraChave, sizeof mostraChave, "%s", ch);
         if (alvo == M_CARTAO) { mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez; }
         if (alvo == M_AVISO) mostraA = cur;
@@ -4009,10 +4011,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       fadeModal = (IlhaFade){agora, anim_clamp(modalT, 0.0f, 1.0f), modalT >= 1.0f};
       fadeCorpo = (IlhaFade){agora, anim_clamp(corpoT, 0.0f, 1.0f), corpoT >= 1.0f};
     }
-    if (vis || A <= 0.0f) { W = alvoW; H = alvoH; }
+    if (!trocando && (vis || A <= 0.0f)) { W = alvoW; H = alvoH; }
     vW = vH = 0.0f;
     A = ilha_fade_passo(&fadeVis, agora, vis);
-    conteudoA = anim_clamp((float)(agora - conteudoDesde) / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    if (!trocando) conteudoA = anim_clamp((float)(agora - conteudoDesde) / (NV_MOTION_FADE_REDUCED_MS * 0.6f), 0.0f, 1.0f);
     alfaModal = ilha_fade_passo(&fadeModal, agora, modalAberto);
     alfaCorpo = ilha_fade_passo(&fadeCorpo, agora, corpoT > 0.0f);
     corpoT = alfaCorpo > REDUZ_TROCA ? 1.0f : 0.0f;

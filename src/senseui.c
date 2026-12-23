@@ -229,6 +229,10 @@ static SenseUi S;
 // esta saindo. Sem ele a resposta nova apagava a velha em um quadro.
 static SenseUi cenaAntes, cenaVelha;
 static int     cenaAntesPs[2], cenaVelhaPs[2], cenaSemAlvos;
+/* Reduzido: o palco nao anda. Mudou de tamanho, o velho apaga por baixo do novo. */
+static float   palcoTroca = 1.0f;
+static GfxRect palcoDe;
+static int     palcoComCena;             /* mudou junto com a cena: a barra velha e a de cenaVelha */
 static float   cenaSaiA;                 /* alfa da cena que sai; 0 = nenhuma */
 static float   cenaSegura;               /* s restantes com a pergunta anterior no ar enquanto a proxima nao chega */
 #define SUI_FOCO_K     17.0f
@@ -2919,9 +2923,13 @@ void senseui_atualizar(float dt, Uint32 agora) {
       id = S.cenaId;
       w = S.palcoW; h = S.palcoH;
     }
-    int segura = red && S.palcoW >= 1.0f && S.alpha >= 0.05f && ((S.cenaId && id != S.cenaId) || cenaSaiA > 0.3f);
-    if (segura) { }   /* reduzido: o palco so muda de tamanho com a cena velha ja apagada */
-    else if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
+    if (palcoTroca < 1.0f) palcoTroca = fminf(1.0f, palcoTroca + dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS);
+    if (red && palcoTroca >= 1.0f && S.palcoW >= 1.0f && S.alpha >= 0.05f &&
+        (fabsf(w - S.palcoW) > 1.0f || fabsf(h - S.palcoH) > 1.0f)) {
+      palcoDe = (GfxRect){ 1872.0f - S.palcoW, SUI_Y, S.palcoW, S.palcoH };
+      palcoTroca = 0.0f; palcoComCena = S.cenaId && id != S.cenaId;
+    }
+    if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
       S.palcoW = anim_mola2(&S.palcoVW, S.palcoW, w, dt, NV_MOTION_GLIDE_W);
       S.palcoH = anim_mola2(&S.palcoVH, S.palcoH, h, dt, NV_MOTION_GLIDE_W);
@@ -4882,10 +4890,24 @@ void senseui_desenhar(Uint32 agora) {
   float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
   GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
   S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
-  desenharPalco(stage, a);
+  float troca = palcoTroca, barraA = a;
+  if (troca < 1.0f) desenharPalco(palcoDe, a * (1.0f - troca));
+  desenharPalco(stage, a * troca);
 
   // Barra superior: pilula da frase + chrome da direita
-  desenharPilhaFrase(a, agora);
+  if (troca < 1.0f && fabsf(palcoDe.w - stageW) > 1.0f) {
+    static SenseUi atual;
+    float velhaA = anim_clamp(1.0f - troca * 2.2f, 0.0f, 1.0f);
+    barraA = a * anim_clamp((troca - 0.4f) / 0.6f, 0.0f, 1.0f);
+    if (velhaA > 0.0f) {
+      atual = S;
+      if (palcoComCena) S = cenaVelha;
+      S.palcoW = palcoDe.w;
+      desenharPilhaFrase(a * velhaA, agora);
+      S = atual;
+    }
+  }
+  desenharPilhaFrase(barraA, agora);
   desenharChromeDireita(a);
 
   // Conteudo dentro de area recortada
