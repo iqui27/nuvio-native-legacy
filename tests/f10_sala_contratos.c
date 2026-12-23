@@ -507,6 +507,13 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
     g_nTxts++;
   }
 }
+/* A cor vem no desenho: anota a cor pedida, e nao o branco da linha. */
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  g_lastMeasuredRGB[0] = (int)(r * 255.0f + 0.5f);
+  g_lastMeasuredRGB[1] = (int)(g * 255.0f + 0.5f);
+  g_lastMeasuredRGB[2] = (int)(b * 255.0f + 0.5f);
+  txt_desenhar_alpha(l, x, y, a);
+}
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b,
                       float x, float y, float w, float lh, float a, int maxLinhas) {
   int lines = 1;
