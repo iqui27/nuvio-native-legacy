@@ -504,32 +504,30 @@ static void ajModalFundoFolha(GfxRect m, float raioPx) {
   if (ajVid()) gfx_cor(m, raioPx / m.h, 0.055f, 0.060f, 0.075f, 0.90f);
   ajIlha(m, raioPx, 1.0f, 1);
 }
+// A pilula acende e apaga no lugar; a chave e o rotulo, porque quem chama nao tem indice.
+static float ajPilulaViva(TxtEstilo e, const char *rot, const char *icone, float x, float y, float h, float borda, float ic, int foco, float a) {
+  static char dono;
+  unsigned k = 2166136261u;
+  const char *q;
+  float f, w, repouso = h > 58 ? 0.88f : 0.85f;
+  TxtLinha t;
+  for (q = rot; q && *q; q++) k = (k ^ (unsigned char)*q) * 16777619u;
+  f = foco_vivo(&dono, (int)(k >> 1), foco);
+  t = f > 0.5f ? ajTxtT(e, rot) : ajTxt(e, rot);
+  w = borda * 2 + (icone ? ic + 10 : 0) + t.w;
+  if (f < 0.996f) ajNeutro((GfxRect){ x, y, w, h }, h * 0.5f, 0.08f, AJ_CHIP_SOL, (1 - f) * a);
+  if (f > 0.004f) ajPilulaAcento((GfxRect){ x, y, w, h }, h * 0.5f, f * a);
+  if (icone) {
+    if (f > 0.5f) ajIconeT(icone, x + borda, y + (h - ic) * 0.5f, ic, a);
+    else ajIcone(icone, x + borda, y + (h - ic) * 0.5f, ic, repouso * a);
+  }
+  txt_desenhar_alpha(t, x + borda + (icone ? ic + 10 : 0), y + (h - t.h) * 0.5f, (repouso + (1 - repouso) * f) * a);
+  return w;
+}
 // Botao pilula 60 (21/600): o focado cheio no acento, o outro neutro 8%.
-static float ajBotao(const char *rot, const char *icone, float x, float y, int foco, float a) {
-  TxtLinha t = foco ? ajTxtT(TXT_ILHA_ITEM, rot) : ajTxt(TXT_ILHA_ITEM, rot);
-  float w = 28 + (icone ? 22 + 10 : 0) + t.w + 28;
-  if (foco) ajPilulaAcento((GfxRect){ x, y, w, 60 }, 30, a);
-  else ajNeutro((GfxRect){ x, y, w, 60 }, 30, 0.08f, AJ_CHIP_SOL, a);
-  if (icone) {
-    if (foco) ajIconeT(icone, x + 28, y + 19, 22, a);
-    else ajIcone(icone, x + 28, y + 19, 22, 0.88f * a);
-  }
-  txt_desenhar_alpha(t, x + 28 + (icone ? 32 : 0), y + (60 - t.h) * 0.5f, (foco ? 1.0f : 0.88f) * a);
-  return w;
-}
+static float ajBotao(const char *rot, const char *icone, float x, float y, int foco, float a) { return ajPilulaViva(TXT_ILHA_ITEM, rot, icone, x, y, 60, 28, 22, foco, a); }
 // Chip 56 (19/600) com icone: "Restaurar padrao" no rodape dos editores.
-static float ajChip(const char *rot, const char *icone, float x, float y, int foco, float a) {
-  TxtLinha t = foco ? ajTxtT(TXT_AJ_SEG, rot) : ajTxt(TXT_AJ_SEG, rot);
-  float w = 22 + (icone ? 20 + 10 : 0) + t.w + 22;
-  if (foco) ajPilulaAcento((GfxRect){ x, y, w, 56 }, 28, a);
-  else ajNeutro((GfxRect){ x, y, w, 56 }, 28, 0.08f, AJ_CHIP_SOL, a);
-  if (icone) {
-    if (foco) ajIconeT(icone, x + 22, y + 18, 20, a);
-    else ajIcone(icone, x + 22, y + 18, 20, 0.85f * a);
-  }
-  txt_desenhar_alpha(t, x + 22 + (icone ? 30 : 0), y + (56 - t.h) * 0.5f, (foco ? 1.0f : 0.85f) * a);
-  return w;
-}
+static float ajChip(const char *rot, const char *icone, float x, float y, int foco, float a) { return ajPilulaViva(TXT_AJ_SEG, rot, icone, x, y, 56, 22, 20, foco, a); }
 // A previa da opcao com o valor PENDENTE (so o desenho; nada e gravado).
 static float aj2PreviaEditor(int op, float x, float y, float w);
 static float aj2PreviaPendente(float x, float y, float w) {
