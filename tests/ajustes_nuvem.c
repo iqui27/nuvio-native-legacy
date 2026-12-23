@@ -26,7 +26,8 @@ static const int localOnly[] = {
   AJ_SHOW_SKIP_RECAP, AJ_SHOW_SKIP_CREDITS, AJ_SOURCE_BADGE_POSITION,
   AJ_DV7_MAPPING, AJ_DV_AUDIO, AJ_MP4_BD_TEST,
   AJ_EXT_AUDIO, AJ_EXT_AUDIO_CACHE, AJ_EXT_AUDIO_PASSO, AJ_EXT_AUDIO_GRANDE, AJ_EXT_AUDIO_MODO,
-  AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR, AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO
+  AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR, AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO,
+  AJ_EXT_AUDIO_COPIAS, AJ_EXT_AUDIO_ORDEM
 };
 #define N_LOCAL_ONLY ((int)(sizeof localOnly / sizeof *localOnly))
 // Integrated prefix stays put: B's group right after E's badge position, D's
@@ -114,7 +115,7 @@ static int recoveryStage(const char *dir, const char *stage) {
               (valor[i] == OPCOES[i].min ? OPCOES[i].max : OPCOES[i].min);
       valor[i] = limita(i, v);
     }
-    valor[AJ_RESOLUCAO] = RES_4K; valor[AJ_VIDRO] = 0;
+    valor[AJ_RESOLUCAO] = RES_4K; valor[AJ_VIDRO] = 1; // 0 is migrated to 2 on a TV layout.
     valor[AJ_GPU_EFEITOS] = 1; valor[AJ_TEMA] = AJ_TEMA_DINAMICA;
     valor[AJ_IDIOMA] = 4; valor[AJ_PROVEDORES_ESCOPO] = 1;
     valor[AJ_DET_TRAILER_SOM] = 1; // Retired setting; only unified trailer sound is configurable.
