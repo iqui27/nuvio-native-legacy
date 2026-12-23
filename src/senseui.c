@@ -1028,6 +1028,9 @@ int senseui_voltou_dock(void) {
 static float duracaoA = .24f;
 static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
+  /* reaberto por dentro (limpar, tentar, outra pergunta): segue sendo da pausa */
+  int daPausa = S.aberta && S.daPausa;
+  if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   daDock = voltarDock = 0;
   abertaDaIlha = recolhida && !iniciarOuvindo;
   duracaoA = recolhida ? .48f : .24f;
@@ -1035,7 +1038,8 @@ void senseui_abrir(int iniciarOuvindo) {
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
   S.aberta = 1;
-  S.pausa = S.daPausa = SP_NADA;
+  S.pausa = SP_NADA;
+  S.daPausa = daPausa;
   S.pediuCentral = 0;
   S.temPedTitulo = 0;
   S.pedTocar = 0;
@@ -1074,9 +1078,10 @@ void senseui_abrir_pausa(void) {
   senseui_abrir(0);
   if (!sensepausa_ler) return;
   S.daPausa = 1;
-  S.frase[0] = S.parcial[0] = 0;
   psAbrir();
-  if (!pendente) psIr(SP_RESUMO);
+  if (pendente) return;   /* a pilula segue com a frase do pedido */
+  S.frase[0] = S.parcial[0] = 0;
+  psIr(SP_RESUMO);
 }
 
 void senseui_abrir_frase(const char *frase) {
@@ -2138,6 +2143,7 @@ static void acionarTarget(int tIdx) {
     /* I1-04 (TlIUr): o pedido reaberto pela pilula e cancelado volta ao
        relogio neutro e devolve o controle a origem */
     if (abertaDaIlha) { abertaDaIlha = 0; senseui_fechar(); return; }
+    if (S.daPausa) { S.frase[0] = S.parcial[0] = 0; psIr(SP_RESUMO); return; }
     S.est = senseacao_overlay_estado(&S.resp);
     construirTargets(0.0f);
     garantirFocoValido();
