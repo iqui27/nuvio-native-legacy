@@ -209,6 +209,8 @@ void gfx_degrade(GfxRect r, float raio, int h, int n, const float *pos, const un
 void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; (void)a; }
 int ponteiro_ativo(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
+TxtFamilia txt_fonte_interface(void) { return (TxtFamilia)0; }
+size_t txt_token_tam(const char *s) { return strlen(s); }
 int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) { (void)f; return txt_largura(e, s); }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;

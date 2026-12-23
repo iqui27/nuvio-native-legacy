@@ -2911,7 +2911,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
   // ancorado no canto direito; o conteudo novo entra por cima. Reduzido: troca
   // sem deslocamento, so a opacidade.
   { float w = SUI_W, h = S.stageH > 8.0f ? S.stageH : 220.0f;
-    uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u;
+    uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u + (S.ouvindo ? 524287u : 0u);
     if (S.pausa) id = psCenaId();
     if (S.est != SENSE_EST_PENSANDO || !S.cenaId) cenaSegura = 0.0f;
     else if (cenaSegura > 0.0f) {   /* passo da guiada: nada de palco vazio no meio */
@@ -2919,7 +2919,9 @@ void senseui_atualizar(float dt, Uint32 agora) {
       id = S.cenaId;
       w = S.palcoW; h = S.palcoH;
     }
-    if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
+    int segura = red && S.palcoW >= 1.0f && S.alpha >= 0.05f && ((S.cenaId && id != S.cenaId) || cenaSaiA > 0.3f);
+    if (segura) { }   /* reduzido: o palco so muda de tamanho com a cena velha ja apagada */
+    else if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
       S.palcoW = anim_mola2(&S.palcoVW, S.palcoW, w, dt, NV_MOTION_GLIDE_W);
       S.palcoH = anim_mola2(&S.palcoVH, S.palcoH, h, dt, NV_MOTION_GLIDE_W);
