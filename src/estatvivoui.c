@@ -153,6 +153,7 @@ static EvEstado vis;    // o que se DESENHA: os numeros andam ate ela na mola
 static EvTela tela;
 // Animacao: retangulo do painel (x y w h) com a velocidade de cada, alfa geral,
 // alfa de cada tamanho e os numeros suavizados (-1 = ainda sem valor).
+static float palcoA = 1.0f;
 static float ret[4], retV[4], alvoRet[4], entraA, contA[EV_TAM_N + 1], dicaA;   // o ultimo e a edicao
 static float sm[5], dtq = 1.0f / 60.0f;
 static float larg[EV_TAM_N * 8], larguraI, escP = 1, escT[EV_TAM_N + 1];
@@ -1149,10 +1150,24 @@ static void desenharVirtual(Uint32 agora) {
     for (i = 0; i <= EV_TAM_N; i++) contA[i] = red && i == atual ? 1.0f : 0.0f;
     dicaA = 0.0f;
   }
-  for (i = 0; i < 4; i++) ret[i] = anim_mola2(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET);
+  // Reduzido: trocar de tamanho ou de lado apaga o painel onde esta e acende no
+  // lugar novo; a caixa saltava com o miolo velho cortado dentro dela.
+  int segura = 0;
+  if (red && !inicial) {
+    float longe = 0;
+    for (i = 0; i < 4; i++) longe = fmaxf(longe, fabsf(alvoRet[i] - ret[i]));
+    if (longe > 24.0f && palcoA > 0.0f) {
+      palcoA = fmaxf(0.0f, palcoA - dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f));
+      segura = palcoA > 0.0f;
+      if (!segura) { for (i = 0; i <= EV_TAM_N; i++) contA[i] = i == atual ? 1.0f : 0.0f; dicaA = aberto && !editando ? 1.0f : 0.0f; }
+    } else palcoA = fminf(1.0f, palcoA + dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f));
+  } else palcoA = 1.0f;
+  o *= palcoA;
+  if (!segura) for (i = 0; i < 4; i++) ret[i] = anim_mola2_reduzida(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET, red);
   // O miolo que sai apaga em 80 ms; o que chega, e o rodape, acendem quando
   // a caixa ja os comporta: um nunca passa por cima do outro.
-  { float fw = ret[2] / alvoRet[2], fh = ret[3] / alvoRet[3];
+  if (!segura) {
+    float fw = ret[2] / alvoRet[2], fh = ret[3] / alvoRet[3];
     int cabe = fw > 0.6f && fh > 0.6f, chegou = fabsf(fw - 1.0f) < 0.12f && fabsf(fh - 1.0f) < 0.12f;
     for (i = 0; i <= EV_TAM_N; i++) if (i != atual && contA[i] > 0.35f) cabe = 0;
     for (i = 0; i <= EV_TAM_N; i++) {
