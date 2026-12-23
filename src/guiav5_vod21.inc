@@ -278,11 +278,11 @@ static void v21_cena_pintar(void){
 
 /* --- VM5: troca de aba Grade/Cartoes <-> VOD -------------------------------- */
 /* Navegacao, capsula e dock ficam; so o conteudo troca. O conteudo que sai
- * (heroi e dock) apaga em 120 ms e o que entra vem com alfa
- * clamp((t - 120) / 160), sem subir; a cena cruza em 200 ms linear (na ida,
+ * (heroi e dock) apaga em 120 ms e o que entra comeca aos 80, sem subir,
+ * para nenhum quadro ficar vazio; a cena cruza em 200 ms linear (na ida,
  * do fundo do Guia para o backdrop; na volta, do backdrop para o video,
  * quando a previa reabre, com teto de 1.200 ms). Reduzido: cena no quadro,
- * heroi e dock em fade de 120 ms. Troca no meio inverte dos alfas atuais. */
+ * heroi e dock saem em 80 ms e entram dos 40 aos 120. Troca no meio inverte dos alfas atuais. */
 #define V21_VM5_SAI_MS 120.0f
 #define V21_VM5_ENTRA_MS 160.0f
 #define V21_VM5_CENA_MS 200.0f
@@ -300,12 +300,12 @@ static int v21_vm5_guia(const char *s){return !strcmp(s,"grade")||!strcmp(s,"car
 static int v21_vm5_vod(const char *s){return v21_e_catalogo(s)&&strcmp(s,"vod-kids");}
 static float v21_vm5_t(void){return (float)(SDL_GetTicks()-v21_vm5.t0);}
 static float v21_vm5_sai(void){
-  return 1.0f-(float)f05_reduzido_alfa((double)v21_vm5_t());
+  return 1.0f-anim_clamp(v21_vm5_t()/(v21_reduzido()?80.0f:V21_VM5_SAI_MS),0,1);
 }
 static float v21_vm5_entra(void){
-  double t=(double)v21_vm5_t();
-  if(v21_reduzido())return (float)f05_reduzido_alfa(t);
-  return (float)f05_vm5_alfa(t);
+  float t=v21_vm5_t();
+  if(v21_reduzido())return anim_clamp((t-40.0f)/80.0f,0,1);
+  return anim_suave((t-80.0f)/V21_VM5_ENTRA_MS);   /* a tecla segue presa ate f05_vm5_alfa passar de .5 */
 }
 /* Progresso da cena do VOD na tela (1 = o backdrop inteiro). */
 static float v21_vm5_cena(void){
@@ -355,8 +355,8 @@ static void v21_vm5_trocou(const char *de,const char *para){
       float ent=(float)f05_reduzido_alfa((double)t);
       t0=agora-(Uint32)((1.0f-ent)*F05_DUR_REDUZIDO_MS);
     }else{
-      float sai=1.0f-(float)f05_sat((double)t/V21_VM5_SAI_MS),entra=(float)f05_vm5_alfa((double)t);
-      float tn=sai>0?V21_VM5_SAI_MS+V21_VM5_ENTRA_MS*sai:V21_VM5_SAI_MS*(1-entra);
+      float sai=1.0f-(float)f05_sat((double)t/V21_VM5_SAI_MS),entra=anim_suave((t-80.0f)/V21_VM5_ENTRA_MS);
+      float tn=sai>0?80.0f+V21_VM5_ENTRA_MS*(.5f-sinf(asinf(1-2*sai)/3)):V21_VM5_SAI_MS*(1-entra);
       t0=agora-(Uint32)tn;
     }
   }

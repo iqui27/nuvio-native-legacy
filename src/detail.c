@@ -690,6 +690,7 @@ static float  trailerFade = 0.0f;
 #define CAR_RAIO_HOME  22.0f   // canto do cartaz da fileira, de onde ele abre
 #define CAR_TEXTO_PAD  72.0f   // borda do cartao -> coluna do texto
 #define CAR_TEXTO_SOBE 64.0f   // o bloco de texto sobe para dentro do cartao
+#define CAR_TEXTO_BASE 72.0f   // hero [spec]: da ultima linha a base do cartao, a mesma margem da esquerda (dono, 23/12)
 #define CAR_VEU         0.86f  // veu do canto de baixo a esquerda, sob o texto
 // Tira de filme: ~0,78 s ate assentar (1-(1+wt)e^-wt chega a 99% em wt ~ 6,6).
 #define CAR_MOLA        8.5f
@@ -11976,7 +11977,7 @@ static void carFundo(void) {
 // summary); the mock's "Sua nota" tile is the prompt, so only the open card draws.
 static void reacaoPendente(float s) {
   (void)s;
-  if (reacao_aberta()) reacao_detalhe_dica(cat_item(idx), 0.0f);
+  if (reacao_detalhe_visivel()) reacao_detalhe_dica(cat_item(idx), 0.0f);
 }
 
 // O FUNDO DA PAGINA DO TITULO, inteiro, numa funcao so.
@@ -12228,7 +12229,8 @@ static void detail_desenhar_(Uint32 agora) {
           // da pagina, junto com a arte.
           heroDx = (hb.x - CAR_X * cartao) + ((float)carAplicado - carOff) * passo +
                    (CAR_X + CAR_TEXTO_PAD - 96.0f) * carTxt;
-          dyCar = -CAR_TEXTO_SOBE * carTxt;
+          dyCar = (heroSpecAtivo() ? NV_TELA_H - CAR_BAIXO - CAR_TEXTO_BASE - dethero_piso()
+                                   : -CAR_TEXTO_SOBE) * carTxt;
           aCar = anim_clamp(1.0f - fabsf(carOff - (float)carAplicado) * 4.0f, 0.0f, 1.0f);
         }
         // 2.1 TV: the bottom-anchored info would peek at the top edge once the

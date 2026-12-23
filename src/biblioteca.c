@@ -2549,7 +2549,7 @@ void biblioteca_alternar_lista(int i) {
   if (modo != MODO_LISTAS) reconstruir();
 }
 
-int biblioteca_quer_sair(void) { return sair && animTela < .005f; }
+int biblioteca_quer_sair(void) { return sair; }
 int biblioteca_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 int biblioteca_pediu_trakt(void) { int v = pediuTrakt; pediuTrakt = 0; return v; }
 int biblioteca_pediu_mdblist(void) { int v = pediuMdblist; pediuMdblist = 0; return v; }

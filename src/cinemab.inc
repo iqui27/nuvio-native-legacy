@@ -2318,39 +2318,70 @@ static void cbElenco(float a) {
 // deste titulo na frente com o andamento. Embaixo espia o trilho Mais como
 // este (SEC_RELACIONADOS).
 #define CB_COL_LINHAS 4
+// A JANELA e o LEQUE da saga (estudo do dono: PTHbW, jq224, Nc6kl, Xb39R). O
+// leque mora inteiro entre x 980 e 1600 com a base em 666, para o nome e as
+// partes terem ate x 900. Passo e tamanho mudam com o numero de filmes:
+//   2: frente 360 x 540, passo 260 · 3: a mesma frente, passo 130 ·
+//   4 ou mais: frente 320 x 480, passo 100. Cada um atras e 17 % menor.
+// O titulo aberto vai na frente; os outros, em ordem de lancamento da esquerda
+// para a direita. Com mais de 4, a janela comeca no filme anterior ao aberto.
+#define CB_COL_TEXTO_D 900.0f
+static int cbColJanela(int *ini) {
+  int n = extras_n_colecao(), atual = parteAtualColecao(), nl = n < CB_COL_LINHAS ? n : CB_COL_LINHAS;
+  int p = n > nl && atual > 0 ? atual - 1 : 0;
+  if (p > n - nl) p = n - nl;
+  *ini = p < 0 ? 0 : p;
+  return nl;
+}
+// Preenche `ordem` da frente para tras e devolve quantos sao.
+static int cbLequeOrdem(int ordem[CB_COL_LINHAS]) {
+  int ini, nl = cbColJanela(&ini), atual = parteAtualColecao(), no = 0, i;
+  if (atual >= ini && atual < ini + nl) ordem[no++] = atual;
+  for (i = ini + nl - 1; i >= ini; i--) if (i != atual) ordem[no++] = i;
+  return no;
+}
+static GfxRect cbLequePose(int i, int no) {
+  float w0 = no > 3 ? 320.0f : 360.0f, passo = no > 3 ? 100.0f : no == 3 ? 130.0f : 260.0f;
+  float w = w0 * powf(0.833f, (float)i), h = w * 1.5f;
+  return (GfxRect){ 1600.0f - w0 - passo * (float)i, 666.0f - h, w, h };
+}
 static int cbColTecla(SDL_Keycode k, int ok) {
   if (cbRelZona) return cbRelTecla(k, ok);
   if (ok == 2) { abrirListaColecao(); return 1; }
   return ok ? 1 : 0;
 }
+static void cbColAno(GfxRect r, int parte, int aberto, float a) {
+  const char *an = extras_colecao_ano(parte);
+  char t[96];
+  if (!an || !an[0]) return;
+  if (aberto) snprintf(t, sizeof t, "%s  \xc2\xb7  %s", an, i18n("aberto"));
+  else snprintf(t, sizeof t, "%s", an);
+  { GfxRect b = { r.x + 12.0f, r.y + 12.0f, cbTextoLarg(TXT_CB_22B, t) + 28.0f, 40.0f };
+    gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_MEDIA_LABEL_SCRIM), GFX_TOK_A(NV_C_FLOW00_MEDIA_LABEL_SCRIM) * a);
+    cbTexto(TXT_CB_22B, t, NV_C_GLASS_FG, b.x + 14.0f, b.y + 7.0f, a); }
+}
 static void cbColecao(float a) {
   const CatItem *ci = cat_item(idx);
-  int n = extras_n_colecao(), atual = parteAtualColecao(), i, nl;
+  int n = extras_n_colecao(), atual = parteAtualColecao(), i, ini, nl = cbColJanela(&ini), resto = n - nl;
   float y, x, rec = cbRelPasso(), lk = 1.0f - rec, fs = anim_mistura(1.0f, 0.5f, rec);
   char lin[160];
   if (!ci || n < 2) return;
-  y = anim_mistura(300.0f, 150.0f, rec);
-  // O leque: o deste titulo na frente (360 x 540, base em 666), os outros
-  // atras (o da frente em x 1240, livre do trilho de secoes), 260 a esquerda e 17 % menores cada.
-  { int ordem[4], no = 0, d;
-    if (atual >= 0) ordem[no++] = atual;
-    for (d = 1; d < n && no < 4; d++) {
-      if (atual - d >= 0 && no < 4) ordem[no++] = atual - d;
-      if (atual + d < n && atual >= 0 && no < 4) ordem[no++] = atual + d;
-    }
-    if (atual < 0) for (i = 1; i < n && no < 4; i++) ordem[no++] = i;
+  // O botao fica parado (560) e o bloco cresce para cima com as linhas.
+  const float sobe = 42.0f * (float)(nl + (resto > 0) - 2);
+  y = anim_mistura(300.0f - sobe, 150.0f, rec);
+  // De tras para a frente; o deste titulo por ultimo.
+  { int ordem[CB_COL_LINHAS], no = cbLequeOrdem(ordem);
     for (i = no - 1; i >= 0; i--) {
-      float esc = powf(0.833f, (float)i), w = 360.0f * esc, h = w * 1.5f;
-      float px = 1240.0f;
-      int j;
-      for (j = 1; j <= i; j++) px -= (260.0f - 20.0f * rec) * powf(0.833f, (float)(j - 1));
-      { GfxRect r = { px, 666.0f - h, w, h };
+      { GfxRect r = cbLequePose(i, no);
         const char *po = extras_colecao_poster(ordem[i]);
+        if (no == 2 && i) r.x += 20.0f * rec;
         // Recolhida (CF-14): o leque vai para o canto, na metade.
         r.x = 1600.0f + (r.x - 1600.0f) * fs; r.y = 126.0f + (r.y - 126.0f) * fs + 14.0f * rec;
         r.w *= fs; r.h *= fs;
         gfx_sombra_caixa(r, (float)NV_R_CARD, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
         cartazColecao(r, po ? cbUrlTam(po, "w500") : "", a);
+        // Com 3 ou mais o vizinho so mostra uma faixa: o ano diz qual e.
+        if (no > 2 && lk > 0.0f) cbColAno(r, ordem[i], ordem[i] == atual, a * lk);
         // Andamento no cartaz deste titulo.
         if (ordem[i] == atual && ci->progresso > 0 && ci->progresso < 100) {
           float ar, ag, ab;
@@ -2378,36 +2409,50 @@ static void cbColecao(float a) {
     cbTexto(TXT_CB_24B, kk, NV_C_GLASS_FG_88, 120.0f, y, a * rec); }
   // O nome: 52 aberta e recolhida (CF-12, CF-14); so sobe.
   txt_cabe_bruta(TXT_CB_52B, extras_colecao_nome(), GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f,
-                 anim_mistura(339.0f, 191.0f, rec) - CB_TOPO(52.0f, 1.05f), 1000.0f, 0.6f, a);
+                 anim_mistura(339.0f - sobe, 191.0f, rec) - CB_TOPO(52.0f, 1.05f), CB_COL_TEXTO_D - 120.0f, 0.6f, a);
   // As partes: somem quando a secao recolhe.
   { float a0 = a; a *= lk;
-  y = 422.0f - 120.0f * rec; x = 120.0f;
+  y = 422.0f - sobe - 120.0f * rec; x = 120.0f;
   x += cbTexto(TXT_CB_22B, i18n("Nesta coleção"), NV_C_GLASS_FG_62, x, y, a);
   x += cbSep(TXT_CB_22B, x, y, a);
   cbTexto(TXT_CB_22B, i18n("ordem de lançamento"), NV_C_GLASS_FG_62, x, y, a);
-  y = 457.0f - 120.0f * rec;
-  nl = n < CB_COL_LINHAS ? n : CB_COL_LINHAS;
-  { int ini = 0;   // a janela de 4 segura o titulo aberto
-    if (atual >= nl) ini = atual - nl + 1;
+  y = 457.0f - sobe - 120.0f * rec;
+  { const char *aq = i18n("Você está aqui");
+    float aqW = cbTextoLarg(TXT_CB_22B, aq) + 32.0f;
+    int comDur = 1;
+    // A duracao so entra se couber em todas as linhas sem cortar titulo.
+    for (i = ini; i < ini + nl && comDur; i++) {
+      char dur[32];
+      float w = 212.0f + cbTextoLarg(TXT_CB_22B, extras_colecao_titulo(i)) + (i == atual ? 20.0f + aqW : 0.0f);
+      if (extras_colecao_min(i) > 0) {
+        duracaoEspacada(extras_colecao_min(i), dur, sizeof dur);
+        w += 20.0f + cbTextoLarg(TXT_CB_22M, dur);
+      }
+      if (w > CB_COL_TEXTO_D) comDur = 0;
+    }
     for (i = ini; i < ini + nl; i++) {
       const char *an = extras_colecao_ano(i);
-      x = 120.0f;
-      cbTexto(TXT_CB_22M, an && an[0] ? an : i18n("Sem data"), NV_C_GLASS_FG_62, x, y, a);
+      cbTexto(TXT_CB_22M, an && an[0] ? an : i18n("Sem data"), NV_C_GLASS_FG_62, 120.0f, y, a);
       x = 212.0f;
-      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_22B, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 700.0f);
+      { TxtLinha l = txt_linha_corta_bruta(TXT_CB_22B, extras_colecao_titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                           CB_COL_TEXTO_D - x - (i == atual ? 20.0f + aqW : 0.0f));
         txt_desenhar_alpha(l, x, y, a);
         x += (float)l.w + 20.0f; }
-      if (extras_colecao_min(i) > 0) {
+      if (comDur && extras_colecao_min(i) > 0) {
         char dur[32];
         duracaoEspacada(extras_colecao_min(i), dur, sizeof dur);
         x += cbTexto(TXT_CB_22M, dur, NV_C_GLASS_FG_62, x, y, a) + 20.0f;
       }
       if (i == atual) {
-        const char *aq = i18n("Você está aqui");
-        GfxRect b = { x, y - 7.0f, cbTextoLarg(TXT_CB_22B, aq) + 32.0f, 40.0f };
+        GfxRect b = { x, y - 7.0f, aqW, 40.0f };
         cbCapsula(b, NV_C_GLASS_CHIP, a);
         cbTexto(TXT_CB_22B, aq, NV_C_GLASS_FG, b.x + 16.0f, y, a);
       }
+      y += 42.0f;
+    }
+    if (resto > 0) {
+      snprintf(lin, sizeof lin, i18n(resto == 1 ? "+ %d filme em Ver coleção" : "+ %d filmes em Ver coleção"), resto);
+      cbTexto(TXT_CB_22M, lin, NV_C_GLASS_FG_62, 212.0f, y, a);
       y += 42.0f;
     } }
   a = a0; }
@@ -2433,21 +2478,8 @@ static float cbLsParado = 9.0f;       // segundos com o foco na mesma linha
 static AnimBorda cbLsBorda;
 // Onde a parte `p` esta no leque da Colecao (aberta); 0 = fora do leque.
 static int cbLequeRect(int p, GfxRect *out) {
-  int n = extras_n_colecao(), atual = parteAtualColecao(), ordem[4], no = 0, d, i;
-  if (atual >= 0) ordem[no++] = atual;
-  for (d = 1; d < n && no < 4; d++) {
-    if (atual - d >= 0 && no < 4) ordem[no++] = atual - d;
-    if (atual + d < n && atual >= 0 && no < 4) ordem[no++] = atual + d;
-  }
-  if (atual < 0) for (i = 1; i < n && no < 4; i++) ordem[no++] = i;
-  for (i = 0; i < no; i++) {
-    if (ordem[i] != p) continue;
-    { float esc = powf(0.833f, (float)i), w = 360.0f * esc, h = w * 1.5f, px = 1240.0f;
-      int j;
-      for (j = 1; j <= i; j++) px -= 260.0f * powf(0.833f, (float)(j - 1));
-      *out = (GfxRect){ px, 666.0f - h, w, h }; }
-    return 1;
-  }
+  int ordem[CB_COL_LINHAS], no = cbLequeOrdem(ordem), i;
+  for (i = 0; i < no; i++) if (ordem[i] == p) { *out = cbLequePose(i, no); return 1; }
   return 0;
 }
 static int cbListaTecla(const SDL_Event *e) {

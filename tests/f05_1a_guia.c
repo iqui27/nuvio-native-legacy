@@ -382,7 +382,7 @@ int main(void) {
   anim_politica_reduzida = 1;
   gv_go("opcoes");
   step_draw(30); step_draw(30); /* 60 ms (dt <= 50 ms por quadro) */
-  CHECK(gd_ilha_k == 1.0f && fabsf(gd_ilha_forma_a - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.5f) < 0.02f && spy_avatar_n == 1,
+  CHECK(gd_ilha_k == 1.0f && fabsf(gd_ilha_forma_a - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f && spy_avatar_n == 1,
         "T5 reduzido posiciona caixa imediatamente e aplica fade 120 ms com relogio 1x");
   tap(SDLK_ESCAPE);
   step_draw(40); step_draw(40); step_draw(40);
