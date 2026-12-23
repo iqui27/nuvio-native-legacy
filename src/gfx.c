@@ -87,7 +87,7 @@ static int b3Ativo = -1;
 // quadro: sombra 6,8 ms, cartao 6,4, degrade 5,7, brilho 4,3. gfx_rect troca de
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
-       PV_VITRINE_DIN, PV_VEU_CSS, PV_N };
+       PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
   [PV_CARD_VEU] = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n#define NV_VAR_VEU 1\n" },
@@ -101,6 +101,7 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_FUNDO_TAB] = { GFX_FUNDO_DIN, "#define NV_VAR_TAB 1\n" },
   [PV_VITRINE_DIN] = { GFX_VITRINE_DIN, "#define NV_VAR_PARADA 1\n" },
   [PV_VEU_CSS]   = { GFX_VEU_CSS,  "#define NV_VAR_RETA 1\n" },
+  [PV_VITRINE_DUAS] = { GFX_VITRINE_DIN, "#define NV_VAR_PARADA 1\n#define NV_VAR_DUAS 1\n" },
 };
 static Programa progsVar[PV_N];
 static int varFalhou[PV_N];
@@ -110,6 +111,7 @@ static struct { GLuint tex[3]; int lado, h; float chave[7]; short *ruido; unsign
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
 static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
+static int vitrineDuas;        // gfx_vitrine_duas: 1 = o proximo GFX_VITRINE leva a arte que sai; 2 = coube
 
 static int gfxModoB3Idx(int m) {
   if (m == GFX_VINHETA) return 0;
@@ -1529,9 +1531,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec2 uv = vec2(vUv.x - uDesliza, vUv.y);\n"
+  "  NV_HP vec2 uv = vec2(vUv.x - uDesliza, vUv.y);\n"   // como no GFX_VITRINE_DIN: em mediump a arte tremia 1 texel
   "  float dentro = step(0.0, uv.x) * step(uv.x, 1.0);\n"
-  "  float ra = uAspect / max(uTexAsp, 0.01);\n"
+  "  NV_HP float ra = uAspect / max(uTexAsp, 0.01);\n"
   "  if (uTexAsp > 0.0) {\n"
   "    if (ra > 1.0) uv.y = uv.y / ra + uPar.x * (1.0 - 1.0 / ra);\n"
   "    else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
@@ -1895,14 +1897,25 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Variante enxuta: canto vivo e sem deslize (o destaque assentado). O cover vem
   // pronto em uG4p (varEscolher).
   "#ifdef NV_VAR_PARADA\n"
+  // NV_VAR_DUAS (gfx_vitrine_duas): a troca de destaque, com a arte que sai
+  // (uTexB/uAlfaB, cover em uG4c0) entre o fundo e a que entra.
   "uniform NV_HP vec4 uG4p;\n"
+  "#ifdef NV_VAR_DUAS\n"
+  "uniform NV_HP vec4 uG4c0;\n"
+  "#endif\n"
   "void main(){\n"
   "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0)).rgb;\n"
-  "  c *= 1.0 - smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
-  "  c *= 1.0 - smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
+  "  float luz = 1.0 - smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
+  "  luz *= 1.0 - smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
+  "  c *= luz;\n"
   "  float d = smoothstep(0.66, 1.0, vUv.y);\n"
-  "  float a = clamp(uCor.a * (1.0 - uPar.y * d * d), 0.0, 1.0);\n"
+  "  float base = 1.0 - uPar.y * d * d;\n"
+  "  float a = clamp(uCor.a * base, 0.0, 1.0);\n"
   "  vec3 bg = uDin.rgb * mix(1.0, uDin.a, smoothstep(0.0, 1.0, 1.0 - vAmb.y));\n"
+  "#ifdef NV_VAR_DUAS\n"
+  "  vec3 cB = texture2D(uTexB, clamp(uG4c0.xy + vUv * uG4c0.zw, 0.0, 1.0)).rgb * luz;\n"
+  "  bg = mix(bg, cB, clamp(uAlfaB * base, 0.0, 1.0));\n"
+  "#endif\n"
   "  vec3 o = mix(bg, c, a);\n"
   "  gl_FragColor = (uLeve > 0.5 && a > 0.5) ? vec4(o, 1.0) : nv_dither(o, 1.0);\n"
   "}\n"
@@ -3731,6 +3744,13 @@ int gfx_programas_enxutos(void) {   // quantos estao prontos
 }
 // O programa enxuto deste desenho, ou -1. Nunca liga um programa aqui: quem monta
 // e gfx_aquecer, com a tela parada; ate la vale o corpo inteiro, que da o mesmo pixel.
+// O cover do destaque (ancora vertical `anc`) como deslocamento e escala do uv.
+static void vitrineCover(float *o, float razao, float asp, float anc) {
+  float ra = razao / fmaxf(asp, 0.01f);
+  o[0] = o[1] = 0.0f; o[2] = o[3] = 1.0f;
+  if (asp > 0.0f && ra > 1.0f) { o[1] = anc * (1.0f - 1.0f / ra); o[3] = 1.0f / ra; }
+  else if (asp > 0.0f) { o[0] = 0.5f - 0.5f * ra; o[2] = ra; }
+}
 static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float parx, const float *cor, float ca, GLuint *tex) {
   float razao = r.h > 0.0f ? r.w / r.h : 1.0f;
   int v = -1;
@@ -3746,11 +3766,9 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
     }
   } else if (modo == GFX_VITRINE_DIN) {
     if (raio <= 0.0f && gfx_desliza_atual == 0.0f) {
-      float asp = gfx_tex_aspect_atual, ra = razao / fmaxf(asp, 0.01f);
-      gfxG4p[0] = gfxG4p[1] = 0.0f; gfxG4p[2] = gfxG4p[3] = 1.0f;
-      if (asp > 0.0f && ra > 1.0f) { gfxG4p[1] = parx * (1.0f - 1.0f / ra); gfxG4p[3] = 1.0f / ra; }
-      else if (asp > 0.0f) { gfxG4p[0] = 0.5f - 0.5f * ra; gfxG4p[2] = ra; }
+      vitrineCover(gfxG4p, razao, gfx_tex_aspect_atual, parx);
       v = PV_VITRINE_DIN;
+      if (vitrineDuas) { vitrineCover(gfxG4c[0], razao, camAspB, parx); v = PV_VITRINE_DUAS; }
     }
   } else if (modo == GFX_VEU_CSS) {
     if (foco == 1.0f) v = PV_VEU_CSS;
@@ -4052,18 +4070,20 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       }
     }
     if (modo == GFX_VITRINE && pary >= 0.0f && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
-        raio <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f &&
+        raio <= 0.0f && (vitrineDuas || ca * gfx_opacidade_grupo >= 0.999f) && gfx_desliza_atual == 0.0f &&
         progs[GFX_VITRINE_DIN].din >= 0 && !((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull)) {
       float rx = r.x, ry = r.y, rw = r.w, rh = r.h;   // r ja em coordenadas de tela
       if (rx <= 0.0f && rx + rw >= NV_TELA_W && ry <= 0.0f && rh > 0.0f) {
         memcpy(din, dinPend, sizeof din);
         dinPendente = 0; dinAdiado = 0;
         modo = GFX_VITRINE_DIN;
+        if (vitrineDuas) vitrineDuas = 2;
         if (ry + rh < NV_TELA_H) dinResto = (ry + rh) / NV_TELA_H;
       }
     }
     if (modo != GFX_VITRINE_DIN && !dinAdiado) dinDescarregar();   // adiado: fica para o fim
   }
+  if (vitrineDuas == 1) return;   // nao coube numa passada: quem pediu desenha as duas artes
   // VEU DE TELA CHEIA SOBRE O FUNDO PENDENTE (a luz imersiva, ou o Frost
   // adiado): o "dt-cobre" de 55% da pagina do titulo rolada era uma tela
   // inteira misturada sobre a passada opaca do fundo. Aqui o fundo sai com o
@@ -4149,6 +4169,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
+  if (vitrineDuas) duplo = 1;
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
@@ -5112,6 +5133,30 @@ int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alf
   glBindTexture(GL_TEXTURE_2D, 0);
   glActiveTexture(GL_TEXTURE0);
   return 1;
+}
+// A TROCA DE DESTAQUE DA DINAMICA. O fundo pendente, a arte que sai e a que
+// entra eram tres telas cheias, duas delas misturadas: 22 ms de GPU por quadro
+// na TCL Smart TV Pro (Mali-G52, 23/12/2026), quadros de 17 e 33 ms alternados
+// em toda a fusao. Aqui saem num fragmento opaco. Devolve 0 sem desenhar as
+// artes quando nao cabe (fundo ja pintado, recorte, programa ainda nao pronto).
+int gfx_vitrine_duas(GfxRect r, GLuint texA, float aspA, float alfaA, GLuint texB, float aspB, float alfaB,
+                     float veu, float ancora, float dissolve, float raio, float veuIni) {
+  int coube;
+  if (!texA || !texB || !dinPendente || gfx_modos_desligados || raio > 0.0f || gfx_desliza_atual != 0.0f ||
+      !progsVar[PV_VITRINE_DUAS].prog || ((gfx_var_desligadas >> PV_VITRINE_DUAS) & 1u)) return 0;
+  camTexB = texB; camAspB = aspB; camAlfaB = alfaB;
+  vitrineDuas = 1;
+  gfx_tex_aspect_atual = aspA;
+  gfx_rect(r, texA, GFX_VITRINE, veu, ancora, dissolve, raio, veuIni, 0, 0, alfaA);
+  gfx_tex_aspect_atual = 0.0f;
+  coube = vitrineDuas == 2;
+  vitrineDuas = 0;
+  if (coube) {   // solta a unidade 2, como em gfx_hero_camadas
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+  }
+  return coube;
 }
 // A LUZ DA "DINAMICA IMERSIVA" E ASSADA NUM QUADRO PEQUENO. MEDIDO na C9 do
 // dono em 26/09/2026: com o tema ligado a home parada caia para 34 fps, pior
@@ -8454,7 +8499,7 @@ int gfx_janela_veus(GfxRect r, GLuint tex, float texAsp, float raioPx, float pg,
 }
 void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
                         float y0, float h, int n, const float *pos, const unsigned *cor) {
-  int junta = tex && n >= 2 && n <= 4 && raioPx > 0.0f && r.w > 0.0f && r.h > 0.0f && a >= 0.999f &&
+  int junta = tex && n >= 2 && n <= 4 && raioPx > 0.0f && r.w > 0.0f && r.h > 0.0f && a * gfx_opacidade_grupo >= 0.999f &&
               blendLigado && !misturaEspecial && !gfx_modos_desligados && progM6(GFX_ARTE_M6) &&
               progsVar[PV_ARTE_VEU].prog && !((gfx_var_desligadas >> PV_ARTE_VEU) & 1u) &&
               (y0 <= 0.5f || !(cor[0] & 255u)) && (y0 + h >= r.h - 1.0f || !(cor[n - 1] & 255u));

@@ -127,6 +127,21 @@ static void vitrine(void) {   // o destaque da Home e a sobra do fundo embaixo d
 }
 static void cVitrine(void) { vitrine(); }
 static void cVitrineLeve(void) { gfx_definir_efeitos_leves(1); vitrine(); gfx_definir_efeitos_leves(0); }
+static void duas(float a, float b, GLuint outra, float asp) {   // a troca de destaque
+  GfxRect r = { 0, 0, W, 860 };
+  cFundo();
+  if (!gfx_vitrine_duas(r, arte, 16.0f / 9.0f, a, outra, asp, b, 1, .3f, 1, 0, .4f)) {
+    gfx_tex_aspect_atual = asp;
+    gfx_rect(r, outra, GFX_VITRINE, 1, .3f, 1, 0, .4f, 0, 0, b);
+    gfx_tex_aspect_atual = 16.0f / 9.0f;
+    gfx_rect(r, arte, GFX_VITRINE, 1, .3f, 1, 0, .4f, 0, 0, a);
+    gfx_tex_aspect_atual = 0;
+  }
+  gfx_ambiente_descarregar();
+}
+static void cDuasIni(void)  { duas(.1f, 1.0f, arteAlta, 2.0f / 3.0f); }
+static void cDuasMeio(void) { duas(.6f, .7f, arteAlta, 2.0f / 3.0f); }
+static void cDuasFim(void)  { duas(.98f, .1f, arteAlta, 2.4f); }
 static void cVeuCss(void) {
   gfx_veu_css_base((GfxRect){ 0, 0, 900, H }, 2, 1.0f, 1.0f, 0.60f, 0.0f);
   gfx_veu_css_base((GfxRect){ 900, 0, 900, 700 }, 1, 0.5f, 1.0f, 0.60f, 0.45f);
@@ -152,6 +167,8 @@ static void cArteVeu(void) {
   gfx_arte_cover_veu((GfxRect){ 100, 100, 640, 360 }, arte, 16.0f / 9.0f, 14, 1, 0, 360, 2, p2, c2);
   gfx_arte_cover_veu((GfxRect){ 900, 100, 400, 600 }, arte, 16.0f / 9.0f, 24, 1, 364, 236, 3, p3, c3);
 }
+
+static void cArteVeuGrupo(void) { gfx_opacidade_grupo = 0.5f; cArteVeu(); gfx_opacidade_grupo = 1.0f; }   // a fileira entrando
 
 // Os fundos opacos de tela cheia: a diagonal da Agenda e uma mancha curta.
 static void cRadial(void) {
@@ -255,7 +272,7 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 12);
+  assert(gfx_programas_enxutos() == 13);
   arte = textura(512, 288); arteAlta = textura(200, 300);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
@@ -264,11 +281,15 @@ int main(void) {
   falhou |= caso("fundo tab", cFundoTab, 1, 0);
   falhou |= caso("vitrine", cVitrine, 1, 4);
   falhou |= caso("vitrine lv", cVitrineLeve, 1, 4);   // arredondamento
+  falhou |= caso("duas ini", cDuasIni, 2, 64);   // o caminho velho arredonda duas vezes
+  falhou |= caso("duas meio", cDuasMeio, 2, 0);
+  falhou |= caso("duas fim", cDuasFim, 2, 0);
   falhou |= caso("veu css", cVeuCss, 1, 0);
   falhou |= caso("sombra", cSombra, 1, 64);   // a tabela e de 8 bits
   falhou |= caso("brilho", cBrilho, 1, 0);
   falhou |= caso("arte", cArte, 1, 0);
   falhou |= caso("arte+veu", cArteVeu, 2, 6000);
+  falhou |= caso("arte+veu g", cArteVeuGrupo, 2, 0);
   falhou |= caso("janela", cJanela, 3, 6000);   // a franja clara do canto some
   falhou |= caso("radial", cRadial, 2, 0);
   falhou |= caso("radial3", cRadial3, 2, 0);

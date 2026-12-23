@@ -1728,15 +1728,9 @@ static void tvSombra(float a, GfxRect R, float raioPx) {
   if (a <= 0.01f) return;
   float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f, m = raioPx * 0.3f + 2.0f;
   float x0 = ceilf(R.x + m), y0 = ceilf(R.y + m), x1 = floorf(R.x + R.w - m), y1 = floorf(R.y + R.h - m);
-  if (!ajustes_vidro() && a >= 0.999f && x1 > x0 && y1 > y0 && x0 >= 0.0f && y0 >= 0.0f && x1 <= edge && y1 <= NV_TELA_H) {
-    const GfxRect f[4] = { { 0, 0, edge, y0 }, { 0, y0, x0, y1 - y0 }, { x1, y0, edge - x1, y1 - y0 },
-                           { 0, y1, edge, NV_TELA_H - y1 } };
-    for (int i = 0; i < 4; i++) {
-      if (f[i].w <= 0.0f || f[i].h <= 0.0f) continue;
-      GfxRecorteAnt ant = gfx_recorte_dentro(f[i].x, f[i].y, f[i].w, f[i].h);
-      gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
-      gfx_recorte_voltar(ant);
-    }
+  if (!ajustes_vidro() && a * gfx_opacidade_grupo >= 0.999f && x1 > x0 && y1 > y0 && x0 >= 0.0f && y0 >= 0.0f && x1 <= edge && y1 <= NV_TELA_H) {
+    const GfxRect miolo = { x0, y0, x1 - x0, y1 - y0 };
+    gfx_rect_furos((GfxRect){ 0, 0, edge, NV_TELA_H }, 0, GFX_COR, 0, 0, 0, 0.0f, 0, 0, 0, 0.22f * a, &miolo, 1);
   } else gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
   gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }

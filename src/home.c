@@ -5716,6 +5716,10 @@ static float dinPasso(Uint32 agora, const char *arte) {
   e = (primeiro || ajustes_animacoes_reduzidas()) ? 1.0f : 1.0f - expf(-dt / tau);
   for (int k = 0; k < 3; k++) dinCor[k] += (dinAlvo[k] - dinCor[k]) * e;
   dinQueda += (dinQuedaAlvo - dinQueda) * e;
+  // Encaixa no alvo a menos de 1/4 de nivel: a exponencial mexia nos bits por 4 s
+  // depois de a cor parar aos olhos, e a tabela do fundo (gfx.c) era refeita todo quadro.
+  for (int k = 0; k < 3; k++) if (fabsf(dinAlvo[k] - dinCor[k]) < 0.25f / 255.0f) dinCor[k] = dinAlvo[k];
+  if (fabsf(dinQuedaAlvo - dinQueda) < 0.001f) dinQueda = dinQuedaAlvo;
   return dt;
 }
 // A arte de onde a cor sai: a do destaque no ar, ou (sem destaque) a do
@@ -7596,8 +7600,11 @@ static void desenhaHero(Uint32 agora, float saida) {
   if (enq == 0 && tAnt && tAtu && heroSai > 0.004f && heroEntra > 0.0f && aArte > 0.004f) {
     float aspA = 0.0f, aspB = 0.0f;
     if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
-      camadas = gfx_hero_camadas(r, modoHero, tAtu, aspA, anim_suave(heroEntra) * aArte,
-                                 tAnt, aspB, heroSaiAlfa() * aArte);
+      camadas = modoHero == GFX_VITRINE
+        ? gfx_vitrine_duas(r, tAtu, aspA, anim_suave(heroEntra) * aArte, tAnt, aspB, heroSaiAlfa() * aArte,
+                           vitVeu, vitAncora, vitDissolve, vitRaio, vitVeuIni)
+        : gfx_hero_camadas(r, modoHero, tAtu, aspA, anim_suave(heroEntra) * aArte,
+                           tAnt, aspB, heroSaiAlfa() * aArte);
   }
   if (camadas) {
   } else if (tAnt) {
@@ -11638,6 +11645,7 @@ static void home_desenhar_(Uint32 agora) {
               // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
               if (homeBrilhoN > antes)
                 homeBrilho[antes].opaco = !fixa && mist <= 0.0f && aArte >= 0.999f && gfx_opacidade_grupo >= 0.999f &&
+                                          !fm1Pede && !(fm1Chave[0] && !strcmp(fileiras[r].chave, fm1Chave)) &&   // F-M1: o cartao anda
                                           !strstr(caminho, ".png") && !strstr(caminho, ".webp") && !strstr(caminho, ".gif");
             }
             if (mist > 0.0f) {
