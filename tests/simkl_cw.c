@@ -739,7 +739,8 @@ static void retomadaDupAlias(void) {
   // traz imdb E simkl; o plantowatch traz SO o mesmo simkl — e o mesmo anime.
   // Nao pode entrar duplicado: so o episodio pausado, com o progresso dele.
   static const char *ptwAlias =
-    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    // Watched before the pause (2024-01-14): a later one would make it stale.
+    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2024-01-13T20:00:00Z\","
     "\"next_to_watch\":\"S02E04\",\"anime\":{\"title\":\"Attack on Titan\","
     "\"ids\":{\"simkl\":98765}}},"
     // Controle: obra DISTINTA so com simkl tem de continuar entrando.
@@ -793,6 +794,108 @@ static void retomadaCheia(void) {
   }
   assert(profundo == 1); // o titulo com historico no fundo da fatia entra
   assert(nunca == 0);    // e nenhum nunca-iniciado vem junto
+}
+
+// A new library: the lists of the fixtures as they are now.
+static int refazerRetomada(CatItem *v, int max) {
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  return simkl_continuar(v, max);
+}
+static int temCartao(const CatItem *v, int n, const char *id, int progresso) {
+  for (int i = 0; i < n; i++) if (!strcmp(v[i].imdb, id) && v[i].progresso == progresso) return 1;
+  return 0;
+}
+
+// More shows being watched than are read at once, the last one watched at the
+// end as a merged library has it: the newest stay, an anime has its place, and
+// every card is known as a next episode (the page drops one at 0% that is not).
+static void retomadaListaLonga(void) {
+  const char *antes = WATCHING, *antesA = WATCHING_ANIME, *antesP = PLAYBACK, *antesF = FEITO_ANIME;
+  static const int vendo[] = { 64, 70, 300 };
+  static char muitas[50000];
+  static CatItem v[40];
+  PLAYBACK = "[]";
+  FEITO_ANIME = "{\"anime\":[]}";
+  WATCHING_ANIME = "{\"anime\":[{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"2026-01-01T00:00:00Z\","
+    "\"show\":{\"title\":\"A\",\"ids\":{\"simkl\":7001,\"imdb\":\"tt7001\"}}}]}";
+  for (int c = 0; c < 3; c++) {
+    size_t k = (size_t)snprintf(muitas, sizeof muitas, "{\"shows\":[");
+    int n, w = 0;
+    for (int i = 0; i < vendo[c]; i++)
+      k += (size_t)snprintf(muitas + k, sizeof muitas - k, "%s{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"2025-%02d-%02dT00:00:00Z\","
+        "\"show\":{\"title\":\"W\",\"ids\":{\"imdb\":\"tt8%03d\"}}}", i ? "," : "", 1 + i / 28, 1 + i % 28, i);
+    snprintf(muitas + k, sizeof muitas - k, "]}");
+    WATCHING = muitas;
+    n = refazerRetomada(v, 40);
+    assert(n == 40 && temCartao(v, n, "tt7001:1:5", 0));
+    for (int i = 0; i < n; i++) { w += !strncmp(v[i].imdb, "tt8", 3); assert(simkl_e_a_seguir(v[i].imdb)); }
+    assert(w >= 30);
+    for (int i = vendo[c] - w; i < vendo[c]; i++) {
+      char id[24];
+      snprintf(id, sizeof id, "tt8%03d:1:5", i);
+      assert(temCartao(v, n, id, 0));
+    }
+  }
+  WATCHING = antes; WATCHING_ANIME = antesA; PLAYBACK = antesP; FEITO_ANIME = antesF;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("long list: the shows just watched stay, and every card is a next episode");
+}
+
+// A pause left behind goes, and what follows takes its place; one newer than
+// that is someone watching, and stays.
+static void retomadaPausaVelha(void) {
+#define PAUSA(id, tipo, simkl, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
+  "\"episode\":{\"season\":1,\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"" tipo "\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
+#define UM(prox, quando, id) "{\"next_to_watch\":" prox ",\"last_watched_at\":\"" quando "\",\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"}}}"
+#define SERIE(prox, quando) "{\"shows\":[" UM(prox, quando, "70") "]}"
+#define ANIME(prox, quando) "{\"anime\":[" UM(prox, quando, "71") "]}"
+#define NADA "{\"shows\":[],\"anime\":[]}"
+  const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
+  static CatItem v[16];
+  int n;
+  static const struct { const char *nome, *assiste, *anime, *feito, *feitoA, *hold, *drop, *ativ; int serie, anim; const char *entra; } casos[] = {
+    { "nothing since",       SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), ANIME("\"E5\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "earlier one watched", SERIE("\"S01E05\"", "2026-11-20T10:00:00Z"), ANIME("\"E5\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "watched past it",     SERIE("\"S01E08\"", "2026-11-20T10:00:00Z"), ANIME("\"E8\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
+    { "past, then paused",   SERIE("\"S01E08\"", "2026-11-09T10:00:00Z"), ANIME("\"E8\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "finished",            0, 0, SERIE("null", "2026-11-20T10:00:00Z"), ANIME("null", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0 },
+    { "watched again",       0, 0, SERIE("null", "2026-11-09T10:00:00Z"), ANIME("null", "2026-11-09T10:00:00Z"), 0, 0, 0, 1, 1, 0 },
+    { "on hold",             0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, "{\"all\":\"a\",\"tv_shows\":{\"hold\":\"2026-11-15T10:00:00Z\"}}", 0, 1, 0 },
+    { "hold, then paused",   0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, "{\"all\":\"a\",\"tv_shows\":{\"hold\":\"2026-11-09T10:00:00Z\"}}", 1, 1, 0 },
+    { "hold, no date",       0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 1, 0 },
+    { "dropped",             0, 0, 0, 0, 0, ANIME("\"E5\"", "2026-11-09T10:00:00Z"), 0, 1, 0, 0 } };
+  // The anime's fifth episode is S2E17 on TVDB: its next, "E8", is not before it.
+  PLAYBACK = "[" PAUSA("81", "show", "70", "5", "1", "5") "," PAUSA("82", "anime", "71", "5", "2", "17") "]";
+  for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+    WATCHING = casos[i].assiste ? casos[i].assiste : NADA; WATCHING_ANIME = casos[i].anime ? casos[i].anime : NADA;
+    FEITO_SERIES = casos[i].feito ? casos[i].feito : NADA; FEITO_ANIME = casos[i].feitoA ? casos[i].feitoA : NADA;
+    HOLD = casos[i].hold ? casos[i].hold : NADA; DROPPED = casos[i].drop ? casos[i].drop : NADA;
+    atividadesInteiras = casos[i].ativ;
+    n = refazerRetomada(v, 16);
+    if (temCartao(v, n, "tt70:1:5", 45) != casos[i].serie || temCartao(v, n, "tt71:2:17", 45) != casos[i].anim ||
+        (casos[i].entra && !(temCartao(v, n, casos[i].entra, 0) && simkl_e_a_seguir(casos[i].entra)))) {
+      fprintf(stderr, "stale pause: %s\n", casos[i].nome);
+      assert(0);
+    }
+  }
+  // Many at once, in another order than the library: each has its own answer.
+  // tt75 is not in the library, and tt74 was dropped.
+  PLAYBACK = "[" PAUSA("91", "show", "75", "5", "1", "5") "," PAUSA("92", "anime", "73", "5", "2", "17") ","
+    PAUSA("93", "show", "70", "5", "1", "5") "," PAUSA("94", "show", "72", "5", "1", "5") ","
+    PAUSA("95", "show", "74", "5", "1", "5") "," PAUSA("96", "anime", "71", "5", "2", "17") ","
+    PAUSA("97", "show", "77", "5", "1", "5") "]";
+  WATCHING = "{\"shows\":[" UM("\"S01E05\"", "2026-11-09T10:00:00Z", "77") "," UM("\"S01E05\"", "2026-11-09T10:00:00Z", "72") "," UM("\"S01E08\"", "2026-11-20T10:00:00Z", "70") "]}";
+  WATCHING_ANIME = "{\"anime\":[" UM("\"E8\"", "2026-11-20T10:00:00Z", "71") "," UM("\"E5\"", "2026-11-09T10:00:00Z", "73") "]}";
+  FEITO_SERIES = FEITO_ANIME = HOLD = NADA; DROPPED = "{\"shows\":[" UM("\"S01E05\"", "2026-11-09T10:00:00Z", "74") "]}";
+  atividadesInteiras = NULL;
+  n = refazerRetomada(v, 16);
+  { int pausados = 0;
+    for (int i = 0; i < n; i++) pausados += v[i].progresso == 45;
+    assert(pausados == 4 && temCartao(v, n, "tt70:1:8", 0) && temCartao(v, n, "tt75:1:5", 45) &&
+           temCartao(v, n, "tt73:2:17", 45) && temCartao(v, n, "tt72:1:5", 45) && temCartao(v, n, "tt77:1:5", 45)); }
+  WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("a pause left behind goes; one newer than the library stays");
 }
 
 static void maisMenos(void) {
@@ -1368,6 +1471,8 @@ int main(int argc, char **argv) {
   retomadaDupAlias();
   retomadaCheia();
   OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
+  retomadaListaLonga();
+  retomadaPausaVelha();
   printf("simkl_cw: tudo ok\n");
   return 0;
 }

@@ -48,6 +48,7 @@ extern void farol_gosto_atualizado_fundo(void) NV_PERFIL_OPCIONAL;
 // Retomada: o mesmo teto da fileira (CONT_MAX de descoberta.c) com folga para
 // o "a seguir" disputar lugar com os pausados.
 #define SMK_PLAY_MAX 64
+#define SMK_PROX_MAX (4 * SMK_PLAY_MAX)   // next-up candidates: each list has its own places
 // Plan to Watch conhecido, para a guarda do "-". 400 ids x 24 B = ~10 KB; a
 // lista de "quero ver" de uma pessoa real cabe com sobra.
 #define SMK_PTW_MAX 400
@@ -281,6 +282,24 @@ static int animeAbsoluto(const char *id, int absoluto, int *t, int *e) {
   return ok;
 }
 
+// An anime's next episode as Simkl's own bare number ("E1123", "1123" or 1123)
+// for that entry; 0 = none, or a season and episode. `prox` gets the text.
+static int proximoAbsoluto(const char *p, const char *f, char *prox, size_t cap) {
+  const char *vi, *vf, *ini;
+  char *fim;
+  long n;
+  prox[0] = 0;
+  if (!js_texto_raiz_em(p, f, "next_to_watch", prox, cap)) {
+    if (!valorRaiz(p, f, "next_to_watch", &vi, &vf) || *vi < '0' || *vi > '9') return 0;
+    while (vf > vi && (unsigned char)vf[-1] <= ' ') vf--;
+    if (vf - vi >= (int)cap) return 0;
+    snprintf(prox, cap, "%.*s", (int)(vf - vi), vi);
+  }
+  ini = prox + (prox[0] == 'E');
+  n = strtol(ini, &fim, 10);
+  return fim == ini || *fim || n <= 0 || n > INT_MAX ? 0 : (int)n;
+}
+
 static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico) {
   // O Simkl guarda anime num terceiro tipo: /sync/all-items/anime/<estado>
   // devolve a raiz "anime" e o objeto interno tambem se chama "anime".
@@ -288,7 +307,8 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
   static const char *chaves[]  = { "show", "anime" };
   const char *p;
   int n = 0, k, animeEntries = 0, animeKept = 0;
-  if (!json || !dst) return 0;
+  CatItem *extra = NULL;
+  if (!json || !dst || max <= 0) return 0;
   // Sem nada em "watching" o Simkl responde `null` ou `{}` — js_array devolve
   // NULL e o laco nem comeca.
   for (k = 0; k < 2; k++)
@@ -300,29 +320,26 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
     const char *reason = "missing next_to_watch";
     int t = 0, e = 0, absoluto = 0;
     if (k == 1) animeEntries++;
-    if (n >= max) { reason = "candidate limit"; goto watchingDropped; }
+    int vaga = n;
     d = &dst[n];
+    if (n >= max) {
+      // Full: the one watched longest ago gives its place. The lists come in no
+      // order, and a merged library has what was just watched at the end.
+      long long ms = js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) ? js_ms_iso(quando) : 0;
+      reason = "candidate limit";
+      vaga = 0;
+      for (int i = 1; i < n; i++) if (dst[i].retomadoMs < dst[vaga].retomadoMs) vaga = i;
+      if (ms <= dst[vaga].retomadoMs || (!extra && !(extra = malloc(sizeof *extra)))) goto watchingDropped;
+      d = extra;
+    }
     memset(d, 0, sizeof *d);
-    // Anime may return a bare absolute number, as a JSON number or string.
-    if (!js_texto_raiz_em(p, f, "next_to_watch", prox, sizeof prox)) {
-      const char *vi, *vf;
-      if (k != 1 || !valorRaiz(p, f, "next_to_watch", &vi, &vf) ||
-          *vi < '0' || *vi > '9') goto watchingDropped;
-      while (vf > vi && (unsigned char)vf[-1] <= ' ') vf--;
-      if (vf - vi >= (int)sizeof prox) goto watchingDropped;
-      snprintf(prox, sizeof prox, "%.*s", (int)(vf - vi), vi);
+    // Season and episode, or an anime's bare absolute number.
+    if (k == 1) absoluto = e = proximoAbsoluto(p, f, prox, sizeof prox);
+    if (!absoluto) {
+      if (!prox[0] && !js_texto_raiz_em(p, f, "next_to_watch", prox, sizeof prox)) goto watchingDropped;
+      reason = "invalid next_to_watch";
+      if (sscanf(prox, "S%dE%d", &t, &e) != 2 || t < 0 || e <= 0) goto watchingDropped;
     }
-    reason = "invalid next_to_watch";
-    if (sscanf(prox, "S%dE%d", &t, &e) != 2) {
-      char *end;
-      long number;
-      if (k != 1) goto watchingDropped;
-      const char *start = prox + (prox[0] == 'E');
-      number = strtol(start, &end, 10);
-      if (end == start || *end || number <= 0 || number > INT_MAX) goto watchingDropped;
-      absoluto = e = (int)number;
-    }
-    if (t < 0 || e <= 0) goto watchingDropped;
     reason = "missing title object";
     if (!obraDeAssistindo(p, f, k == 1, chaves[k], &oi, &of)) goto watchingDropped;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) {
@@ -357,7 +374,8 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
       printf("[simkl] plantowatch id=%s: skipped (sem historico no titulo)\n", imdb);
       continue;
     }
-    n++;
+    if (d == extra) dst[vaga] = *extra;
+    else n++;
     if (k == 1) {
       animeKept++;
       printf("[simkl] anime watching #%d id=%s next=%s: candidate (%s)\n",
@@ -370,6 +388,7 @@ watchingDropped:
   }
   printf("[simkl] anime watching: %d entries, %d candidates, %d dropped\n",
          animeEntries, animeKept, animeEntries - animeKept);
+  free(extra);
   return n;
 }
 
@@ -2439,6 +2458,66 @@ static int mesmaSerie(const char *a, const char *b) {
   return la == lb && !strncmp(a, b, la);
 }
 
+// Where the library has each of these Simkl ids: the item, and its list in
+// bibTipos. p = NULL: not there. One walk for all: it is the slow part.
+typedef struct { const char *p, *f; int lista; } BibOnde;
+static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
+  int faltam = 0;
+  for (int i = 0; i < n; i++) { o[i] = (BibOnde){0}; faltam += ids[i] > 0; }
+  for (int k = 0; lib && k < 3; k++)
+    for (const char *p = js_array(lib, NULL, bibTipos[k]), *f; faltam > 0 && p && *p == '{'; p = js_prox(f)) {
+      f = js_fim(p);
+      long id = itemSimkl(p, f);
+      for (int i = 0; id > 0 && i < n; i++)
+        if (ids[i] == id && !o[i].p) { o[i] = (BibOnde){ p, f, k }; faltam--; }
+    }
+}
+
+// The paused episode's number inside Simkl's own entry, which is how an anime's
+// next_to_watch counts. 0 = not known.
+static int pausaNumero(const char *play, long long id) {
+  const char *v, *vf, *ei, *ef;
+  if (id <= 0) return 0;
+  for (const char *p = js_raiz_array(play); p && *p == '{'; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    int e;
+    if (!valorRaiz(p, f, "id", &v, &vf) || (long long)atof(v) != id) continue;
+    if (!objetoRaiz(p, f, "episode", &ei, &ef)) return 0;
+    e = js_int(ei, ef, "episode", 0.0);
+    return e > 0 ? e : js_int(ei, ef, "number", 0.0);
+  }
+  return 0;
+}
+
+// Why a paused item no longer belongs in the row, or NULL. Simkl leaves out a
+// pause once that item is watched, but not one of a title put on hold or
+// dropped, or of an episode the person went past; and the answer kept here can
+// be older than the library. A pause newer than all that is someone watching.
+static const char *pausaVencida(const CatItem *d, const BibOnde *b, int numero, const char *ativ) {
+  static const char *const blocos[3] = { "tv_shows", "anime", "movies" };
+  const char *p = b->p, *f = b->f, *o, *of, *af;
+  char estado[24] = "", quando[40] = "", prox[16] = "";
+  int t = 0, e = 0;
+  if (!p) return NULL;
+  js_texto_raiz_em(p, f, "status", estado, sizeof estado);
+  if (!strcmp(estado, "hold") || !strcmp(estado, "dropped")) {
+    // An item has no date for this; the last one of its whole list does.
+    if (ativ && (af = js_fim(ativ)) && objetoRaiz(ativ, af, blocos[b->lista], &o, &of))
+      js_texto_raiz_em(o, of, estado, quando, sizeof quando);
+    if (quando[0] && d->retomadoMs > js_ms_iso(quando)) return NULL;
+    return estado[0] == 'h' ? "on hold" : "dropped";
+  }
+  if (d->retomadoMs <= 0 || !js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) ||
+      js_ms_iso(quando) < d->retomadoMs) return NULL;
+  if (!strcmp(estado, "completed")) return "finished after the pause";
+  if (d->episodio <= 0) return NULL;
+  if (b->lista == 1 && (e = proximoAbsoluto(p, f, prox, sizeof prox)) > 0)
+    return numero > 0 && e > numero ? "watched past it" : NULL;
+  if (js_texto_raiz_em(p, f, "next_to_watch", prox, sizeof prox) && sscanf(prox, "S%dE%d", &t, &e) == 2 &&
+      (t > d->temporada || (t == d->temporada && e > d->episodio))) return "watched past it";
+  return NULL;
+}
+
 int simkl_continuar(CatItem *saida, int max) {
   CatItem *prox;
   long long ids[SMK_PLAY_MAX];
@@ -2486,21 +2565,30 @@ int simkl_continuar(CatItem *saida, int max) {
   // fica fora da retomada, como sempre.
   char *cPtwS = bibLista(lib, "shows", "plantowatch");
   char *cPtwA = bibLista(lib, "anime", "plantowatch");
-  free(ativ); free(lib);
   if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
-    free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
+    free(ativ); free(lib); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
   long long simklPausados[SMK_PLAY_MAX] = {0};
   n = simkl_ler_playback_ids(cPlay, saida, ids, simklPausados, max);
+  BibOnde onde[SMK_PLAY_MAX];
+  bibAchar(lib, simklPausados, n, onde);
+  for (i = k = 0; i < n; i++) {
+    const char *motivo = pausaVencida(&saida[i], &onde[i], pausaNumero(cPlay, ids[i]), ativ);
+    if (motivo) { printf("[simkl] paused id=%s: dropped (%s)\n", saida[i].imdb, motivo); continue; }
+    if (k != i) { saida[k] = saida[i]; ids[k] = ids[i]; simklPausados[k] = simklPausados[i]; }
+    k++;
+  }
+  n = k;
+  free(ativ);
   int nPausados = n;
-  prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
+  prox = malloc(sizeof(CatItem) * SMK_PROX_MAX);
   nP = prox && ajustes_cw_proximo() ? simkl_ler_assistindo(cAssist, prox, SMK_PLAY_MAX) : 0;
   // O mesmo leitor aceita a raiz "anime"; funde aqui, dedup por serie, para
   // nao repetir um titulo que o endpoint de shows ja tenha trazido.
   if (!prox || !ajustes_cw_proximo())
     printf("[simkl] anime watching: skipped (%s)\n", prox ? "next-up disabled" : "allocation failed");
   if (prox && ajustes_cw_proximo()) {
-    nA = simkl_ler_assistindo(cAnime, prox + nP, SMK_PLAY_MAX - nP);
+    nA = simkl_ler_assistindo(cAnime, prox + nP, SMK_PLAY_MAX);
     for (k = nP; k < nP + nA; k++) {
       int j, ja = 0;
       for (j = 0; j < nP && !ja; j++) ja = mesmaSerie(prox[j].imdb, prox[k].imdb);
@@ -2525,10 +2613,10 @@ int simkl_continuar(CatItem *saida, int max) {
       int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1) : 0;
       int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1) : 0;
       int fatia, total = nS + nA2;
-      for (fatia = 0; fatia < 2 && nP < SMK_PLAY_MAX; fatia++) {
+      for (fatia = 0; fatia < 2 && nP < SMK_PROX_MAX; fatia++) {
         CatItem *ptw = fatia ? ptwA : ptwS;
         int nF = fatia ? nA2 : nS;
-        for (k = 0; k < nF && nP < SMK_PLAY_MAX; k++) {
+        for (k = 0; k < nF && nP < SMK_PROX_MAX; k++) {
           int j, ja = 0;
           for (j = 0; j < nP && !ja; j++) ja = mesmaSerie(prox[j].imdb, ptw[k].imdb);
           if (ja) {
@@ -2571,10 +2659,13 @@ int simkl_continuar(CatItem *saida, int max) {
       alvo = vel;
     }
     saida[alvo] = prox[k];
-    if (nProxLocal < SMK_PLAY_MAX)
-      snprintf(proxLocal[nProxLocal++], sizeof proxLocal[0], "%s", prox[k].imdb);
   }
-  free(prox); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA);
+  // From the finished row: more candidates pass through it than fit here, and
+  // one left out would be taken for a paused item at 0% and dropped.
+  for (i = 0; i < n && nProxLocal < SMK_PLAY_MAX; i++)
+    if (saida[i].progresso == 0)
+      snprintf(proxLocal[nProxLocal++], sizeof proxLocal[0], "%.27s", saida[i].imdb);
+  free(lib); free(prox); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA);
   if (!pedidoTravar(pedido)) return 0;
   nPlay = 0;
   for (i = 0; i < nPausados; i++)
