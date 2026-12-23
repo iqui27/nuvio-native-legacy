@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "已保存"),
   T("Salvos (botão +)", "已保存（+ 按钮）"),
+  T("Salvos e Avisos", "已保存和通知"),
   T("Salvos e Trakt ao mesmo tempo", "同时存到已保存和 Trakt"),
   T("Salvos mais antigos primeiro", "已保存（最早优先）"),
   T("Salvos mais recentes primeiro", "已保存（最新优先）"),

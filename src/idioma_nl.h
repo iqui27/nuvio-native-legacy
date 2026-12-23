@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Bewaard"),
   T("Salvos (botão +)", "Opgeslagen (knop +)"),
+  T("Salvos e Avisos", "Bewaard en meldingen"),
   T("Salvos e Trakt ao mesmo tempo", "Bewaard en Trakt tegelijk"),
   T("Salvos mais antigos primeiro", "Oudste bewaarde eerst"),
   T("Salvos mais recentes primeiro", "Nieuwste bewaarde eerst"),

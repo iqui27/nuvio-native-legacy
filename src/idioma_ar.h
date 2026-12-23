@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "محفوظ: %s · من %d إلى %d%s"),
   T("Salvos", "المحفوظات"),
   T("Salvos (botão +)", "المحفوظات (زر +)"),
+  T("Salvos e Avisos", "المحفوظات والتنبيهات"),
   T("Salvos e Trakt ao mesmo tempo", "المحفوظات وTrakt في الوقت نفسه"),
   T("Salvos mais antigos primeiro", "الأقدم حفظًا أولًا"),
   T("Salvos mais recentes primeiro", "الأحدث حفظًا أولًا"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Sačuvano"),
   T("Salvos (botão +)", "Sačuvano (dugme +)"),
+  T("Salvos e Avisos", "Sačuvano i obaveštenja"),
   T("Salvos e Trakt ao mesmo tempo", "Sačuvano i Trakt istovremeno"),
   T("Salvos mais antigos primeiro", "Najstarije sačuvano prvo"),
   T("Salvos mais recentes primeiro", "Najnovije sačuvano prvo"),

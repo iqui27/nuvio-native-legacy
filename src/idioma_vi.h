@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Đã lưu"),
   T("Salvos (botão +)", "Đã lưu (nút +)"),
+  T("Salvos e Avisos", "Đã lưu và thông báo"),
   T("Salvos e Trakt ao mesmo tempo", "Đã lưu và Trakt cùng lúc"),
   T("Salvos mais antigos primeiro", "Đã lưu cũ nhất trước"),
   T("Salvos mais recentes primeiro", "Đã lưu mới nhất trước"),

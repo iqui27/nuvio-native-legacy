@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Salvate"),
   T("Salvos (botão +)", "Salvate (butonul +)"),
+  T("Salvos e Avisos", "Salvate și notificări"),
   T("Salvos e Trakt ao mesmo tempo", "Salvate și Trakt în același timp"),
   T("Salvos mais antigos primeiro", "Cele mai vechi salvate primele"),
   T("Salvos mais recentes primeiro", "Cele mai recente salvate primele"),

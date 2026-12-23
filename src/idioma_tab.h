@@ -11533,6 +11533,7 @@
   { "Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s" },
   { "Salvos", "Saved" },
   { "Salvos (botão +)", "Saved (+ button)" },
+  { "Salvos e Avisos", "Saved and Alerts" },
   { "Salvos e Trakt ao mesmo tempo", "Saved and Trakt at the same time" },
   { "Salvos mais antigos primeiro", "Oldest saved first" },
   { "Salvos mais recentes primeiro", "Newest saved first" },

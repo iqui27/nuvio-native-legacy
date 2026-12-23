@@ -77,7 +77,16 @@ for cod in idiomas.IDIOMAS:
     irma = {pt: v for _, pt, v in idiomas.ler_irma(cod)}
     falta += ["%s: %s" % (cod, c) for c in chaves
               if not irma.get(c, "").strip() or irma[c] == c]
+# Where each key leads: same screen, also read from an array. A name such as
+# Spotlight stays the same in every language, so only the key is required.
+corpo = src[src.index("DESTINO[4] = {"):]
+destinos = re.findall(r'"([^"]+)"', corpo[:corpo.index("}")])
+assert len(destinos) == 4, destinos
+falta += ["en: " + c for c in destinos if not mestra.get(c, "").strip()]
+for cod in idiomas.IDIOMAS:
+    irma = {pt: v for _, pt, v in idiomas.ler_irma(cod)}
+    falta += ["%s: %s" % (cod, c) for c in destinos if not irma.get(c, "").strip()]
 assert not falta, "remote guide without translation: %s" % falta[:8]
-print("i18n: guia do controle presente (%d frases)" % len(chaves))
+print("i18n: guia do controle presente (%d frases)" % (len(chaves) + len(destinos)))
 PY
 echo "i18n: tudo ok"

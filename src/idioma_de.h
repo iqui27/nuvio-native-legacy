@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Gespeichert"),
   T("Salvos (botão +)", "Gespeichert (Taste +)"),
+  T("Salvos e Avisos", "Gespeichert und Meldungen"),
   T("Salvos e Trakt ao mesmo tempo", "Gespeichert und Trakt gleichzeitig"),
   T("Salvos mais antigos primeiro", "Älteste Gespeicherte zuerst"),
   T("Salvos mais recentes primeiro", "Neueste Gespeicherte zuerst"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Tersimpan"),
   T("Salvos (botão +)", "Tersimpan (tombol +)"),
+  T("Salvos e Avisos", "Tersimpan dan pemberitahuan"),
   T("Salvos e Trakt ao mesmo tempo", "Tersimpan dan Trakt sekaligus"),
   T("Salvos mais antigos primeiro", "Tersimpan terlama dulu"),
   T("Salvos mais recentes primeiro", "Tersimpan terbaru dulu"),

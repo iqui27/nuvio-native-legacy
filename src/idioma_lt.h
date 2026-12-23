@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Išsaugota"),
   T("Salvos (botão +)", "Išsaugoti (mygtukas +)"),
+  T("Salvos e Avisos", "Išsaugota ir pranešimai"),
   T("Salvos e Trakt ao mesmo tempo", "Išsaugota ir Trakt vienu metu"),
   T("Salvos mais antigos primeiro", "Seniausi išsaugoti pirma"),
   T("Salvos mais recentes primeiro", "Naujausi išsaugoti pirma"),

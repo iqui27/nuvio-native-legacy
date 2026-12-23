@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Uložené"),
   T("Salvos (botão +)", "Uložené (tlačidlo +)"),
+  T("Salvos e Avisos", "Uložené a upozornenia"),
   T("Salvos e Trakt ao mesmo tempo", "Uložené a Trakt naraz"),
   T("Salvos mais antigos primeiro", "Najstaršie uložené prvé"),
   T("Salvos mais recentes primeiro", "Najnovšie uložené prvé"),

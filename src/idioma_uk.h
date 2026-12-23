@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Збережене"),
   T("Salvos (botão +)", "Збережене (кнопка +)"),
+  T("Salvos e Avisos", "Збережене й сповіщення"),
   T("Salvos e Trakt ao mesmo tempo", "Збережене і Trakt одночасно"),
   T("Salvos mais antigos primeiro", "Спочатку найстаріші збережені"),
   T("Salvos mais recentes primeiro", "Спочатку найновіші збережені"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Αποθηκευμένα"),
   T("Salvos (botão +)", "Αποθηκευμένα (κουμπί +)"),
+  T("Salvos e Avisos", "Αποθηκευμένα και ειδοποιήσεις"),
   T("Salvos e Trakt ao mesmo tempo", "Αποθηκευμένα και Trakt ταυτόχρονα"),
   T("Salvos mais antigos primeiro", "Πρώτα τα παλαιότερα αποθηκευμένα"),
   T("Salvos mais recentes primeiro", "Πρώτα τα πιο πρόσφατα αποθηκευμένα"),

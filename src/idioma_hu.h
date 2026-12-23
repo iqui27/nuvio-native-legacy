@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Mentettek"),
   T("Salvos (botão +)", "Mentettek (+ gomb)"),
+  T("Salvos e Avisos", "Mentettek és figyelmeztetések"),
   T("Salvos e Trakt ao mesmo tempo", "Mentettek és Trakt egyszerre"),
   T("Salvos mais antigos primeiro", "Legrégebbi mentések elöl"),
   T("Salvos mais recentes primeiro", "Legújabb mentések elöl"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Kaydedilenler"),
   T("Salvos (botão +)", "Kaydedilenler (+ düğmesi)"),
+  T("Salvos e Avisos", "Kaydedilenler ve uyarılar"),
   T("Salvos e Trakt ao mesmo tempo", "Kaydedilenler ve Trakt aynı anda"),
   T("Salvos mais antigos primeiro", "Önce en eski kaydedilenler"),
   T("Salvos mais recentes primeiro", "Önce en yeni kaydedilenler"),

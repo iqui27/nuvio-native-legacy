@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Lagret"),
   T("Salvos (botão +)", "Lagret (knappen +)"),
+  T("Salvos e Avisos", "Lagret og varsler"),
   T("Salvos e Trakt ao mesmo tempo", "Lagret og Trakt samtidig"),
   T("Salvos mais antigos primeiro", "Eldste lagrede først"),
   T("Salvos mais recentes primeiro", "Nyeste lagrede først"),

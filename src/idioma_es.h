@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Guardado: %s · De %d a %d%s"),
   T("Salvos", "Guardados"),
   T("Salvos (botão +)", "Guardados (botón +)"),
+  T("Salvos e Avisos", "Guardados y avisos"),
   T("Salvos e Trakt ao mesmo tempo", "Guardados y Trakt al mismo tiempo"),
   T("Salvos mais antigos primeiro", "Guardados más antiguos primero"),
   T("Salvos mais recentes primeiro", "Guardados más recientes primero"),

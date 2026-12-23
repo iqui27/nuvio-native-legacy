@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "保存済み"),
   T("Salvos (botão +)", "保存 (+ ボタン)"),
+  T("Salvos e Avisos", "保存済みとお知らせ"),
   T("Salvos e Trakt ao mesmo tempo", "保存済みと Trakt の両方に"),
   T("Salvos mais antigos primeiro", "保存済み（古い順）"),
   T("Salvos mais recentes primeiro", "保存済み（新しい順）"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Desat: %s · De %d a %d%s"),
   T("Salvos", "Desat"),
   T("Salvos (botão +)", "Desat (botó +)"),
+  T("Salvos e Avisos", "Desat i alertes"),
   T("Salvos e Trakt ao mesmo tempo", "Desat i Trakt alhora"),
   T("Salvos mais antigos primeiro", "El més antic es guarda primer"),
   T("Salvos mais recentes primeiro", "El més nou es guarda primer"),

@@ -11533,6 +11533,7 @@
   T("Salvo: %s · De %d a %d%s", "Saved: %s · From %d to %d%s"),
   T("Salvos", "Enregistrés"),
   T("Salvos (botão +)", "Enregistrés (bouton +)"),
+  T("Salvos e Avisos", "Enregistrés et notifications"),
   T("Salvos e Trakt ao mesmo tempo", "Enregistrés et Trakt en même temps"),
   T("Salvos mais antigos primeiro", "Enregistrés les plus anciens d’abord"),
   T("Salvos mais recentes primeiro", "Enregistrés les plus récents d’abord"),
