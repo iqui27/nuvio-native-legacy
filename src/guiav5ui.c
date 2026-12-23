@@ -118,7 +118,7 @@ static struct {
 static G5Item *inventory, *staging;
 static int count, staging_count, staging_total, total, profile=-1, dirty;
 static char account[96], screen[48], previous[48], query[140], message[160], catalog_group[64];
-static int focus, nav=-1, selected, edit=-1, playing, selected_season=1, credential_field;
+static int focus, nav=-1, selected, edit=-1, playing, selected_season=1, credential_field, credential_caixa;
 static unsigned g5_quadro_seq;
 static int gv_ok_pressionado, gv_ok_solta_consumir;
 static Uint32 gv_ok_desde;static int gv_ok_longo;
@@ -737,6 +737,16 @@ static void input(int field,const char *title,const char *initial,int senha){
   teclado_contexto("Guia TV");teclado_abrir_com(title,"",field==1||field==2?95:TECLADO_LONGO,alphabet,initial);
   if(senha){teclado_tipo(TECLADO_TIPO_SENHA);teclado_mascarar(1);}
 }
+/* Teclas ao lado dos campos de "Dados do provedor": as mesmas 7 colunas, com o
+ * que um endereco real leva. Servidor, URL, usuario e senha comecam em
+ * minusculas e o nome da fonte em maiusculas; a seta troca, como no teclado. */
+static const char cred_teclas[]="abcdefghijklmnopqrstuvwxyz1234567890.:/-@_?=&%~";
+enum{CRED_CAIXA=sizeof cred_teclas-1,CRED_APAGA,CRED_TECLAS};
+static int cred_maiuscula(void){return (credential_field==6)!=credential_caixa;}
+static char cred_tecla(int i){
+  char c=cred_teclas[i];
+  return cred_maiuscula()&&c>='a'&&c<='z'?(char)(c-32):c;
+}
 static void input_fechar(void){
   if(edit<0&&!edit_saida)return;
   if(edit>=0||!teclado_aberto())teclado_fechar_imediato();
@@ -1121,8 +1131,11 @@ static void wizard(void){
     g5p_bloco(i18n("Leia o QR e continue no celular."),1288,362,510,32,2);
     button(4,i18n("Configurar pelo celular"),"aj_smartphone",1218,471,610,60,0);
 #ifndef NV_DESKTOP_UI /* desktop types in the field itself */
-    const char *keys="ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890.:/-@";
-    for(int i=0;i<42;i++){char key[2]={i<41?keys[i]:'<',0};button(100+i,key,NULL,1218+(i%7)*88,549+(i/7)*56,80,48,0);}
+    for(int i=0;i<CRED_TECLAS;i++){
+      char key[2]={i==CRED_APAGA?'<':i==CRED_CAIXA?0:cred_tecla(i),0};
+      button_lit=i==CRED_CAIXA&&cred_maiuscula();
+      button(100+i,i==CRED_CAIXA?"\xE2\x87\xA7":key,NULL,1218+(i%7)*88,549+(i/7)*56,80,48,0);
+    }
 #endif
     button(5,i18n("Voltar"),"pl_chevron-left",474,880,150,60,0);
     button(3,i18n("Testar conexão"),"aj_chevron-right",646,880,330,60,0);
@@ -1796,19 +1809,20 @@ static void activate(int id){
   if(!strcmp(screen,"setup-arquivo")){if(id==0)phone();else{draft.type=1;go("setup-credenciais");}return;}
   if(!strcmp(screen,"setup-celular-tv")){if(id==4){celular_fechar();go("setup-credenciais");}else if(id==5)phone();return;}
   if(!strcmp(screen,"setup-credenciais")){
-    if(id>=100&&id<142){
+    if(id>=100&&id<100+CRED_TECLAS){
+      if(id==100+CRED_CAIXA){credential_caixa=!credential_caixa;return;}
       char *value=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
       size_t cap=credential_field==6?sizeof draft.name:credential_field==1?sizeof draft.user:credential_field==2?sizeof draft.password:draft.type?sizeof draft.playlist:sizeof draft.server;
-      size_t n=strlen(value);const char *keys="ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890.:/-@";
-      if(id==141){if(n)value[n-1]=0;}else if(n+1<cap){value[n]=keys[id-100];value[n+1]=0;}use_saved=0;return;
+      size_t n=strlen(value);
+      if(id==100+CRED_APAGA){if(n)value[n-1]=0;}else if(n+1<cap){value[n]=cred_tecla(id-100);value[n+1]=0;}use_saved=0;return;
     }
     if(id==5){pg_tras();return;}
-    if(id==6){credential_field=6;input(6,"Nome",draft.name,0);return;}
+    if(id==6){credential_field=6;credential_caixa=0;input(6,"Nome",draft.name,0);return;}
     if(id==4){phone();return;}if(id==3){
       if(draft.type==0&&!g5_http_url(draft.server)){snprintf(message,sizeof message,"%s",i18n("Endereço inválido"));return;}
       if(draft.type==0&&(!draft.user[0]||!draft.password[0])){snprintf(message,sizeof message,"%s",i18n("Preencha usuário e senha"));return;}
       go("setup-teste");test_ok=0;start(1);return;}
-    credential_field=id;
+    credential_field=id;credential_caixa=0;
     if(draft.type==0)input(id,id==0?"Servidor":id==1?"Usuário":"Senha",id==0?draft.server:id==1?draft.user:draft.password,id==2);
     else input(3,"URL da lista M3U",draft.playlist,0);return;
   }
