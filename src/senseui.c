@@ -1027,7 +1027,6 @@ int senseui_disponivel_pausa(void) { return !(seguro_perfil_ativo && seguro_perf
 void senseui_abrir_dock(void) {
   senseui_abrir(1);
   daDock = 1;
-  if (ajustes_animacoes_reduzidas()) S.alpha = 1;
 }
 void senseui_revelar_dock(float alfa) { revelarDock = alfa; }
 int senseui_voltou_dock(void) {
@@ -1126,7 +1125,7 @@ int senseui_pediu_resposta(void) { return S.aberta && !S.ouvindo && S.est != SEN
 void senseui_passar_dock(void) {
   senseui_fechar();
   recolhida = 0;
-  S.alpha = 0;
+  if (!ajustes_animacoes_reduzidas()) S.alpha = 0;
 }
 void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
@@ -2743,7 +2742,7 @@ void senseui_evento(const SDL_Event *e) {
     duracaoA = .24f;
     senseui_fechar();
     senseacao_limpar();
-    if (voltarDock) S.alpha = 0;
+    if (voltarDock && !ajustes_animacoes_reduzidas()) S.alpha = 0;   // reduzido: dissolve sobre a Dock
     return;
   }
 
@@ -2768,7 +2767,7 @@ void senseui_evento(const SDL_Event *e) {
       recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;
       duracaoA = recolhida ? .36f : .24f;
       senseui_fechar();
-      if (voltarDock) S.alpha = 0;
+      if (voltarDock && !ajustes_animacoes_reduzidas()) S.alpha = 0;   // reduzido: dissolve sobre a Dock
     }
     return;
   }
