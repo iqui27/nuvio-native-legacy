@@ -26,7 +26,17 @@ const CODIGO_TTL_S = 300;
 const BILHETE_TTL_S = 300;
 const REVOGADO_RETENCAO_S = 30 * 86400;
 const DISPOSITIVOS_MAX = 20;
-const MOTIVOS_PUSH = new Set(["chamar_busca", "chamar_central", "convite_sala", "convite_trava", "chamar_grupo"]);
+// ttl: por quanto tempo o servico de push guarda o aviso se o celular estiver sem rede.
+// url: tela que o toque abre no Companion.
+const PUSH_POR_MOTIVO = {
+  chamar_busca: { ttl: 120, urgency: "high", url: "/c" },
+  chamar_central: { ttl: 120, urgency: "high", url: "/c" },
+  chamar_grupo: { ttl: 300, urgency: "high", url: "/c#votacao" },
+  convite_sala: { ttl: 600, urgency: "high", url: "/c#sala" },
+  convite_trava: { ttl: 3600, urgency: "normal", url: "/c" },
+  chamar_resenha: { ttl: 43200, urgency: "normal", url: "/c#resenha" },
+  chamar_diario: { ttl: 43200, urgency: "normal", url: "/c#diario" },
+};
 const enc = new TextEncoder();
 
 const contaDe = (id) => String(id || "").replace(/^(nuvio:[^:]+):\d{1,2}$/, "$1");
@@ -211,6 +221,10 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
       return { title: cab, body: tit ? `Convite para assistir junto: ${tit}` : "Convite para assistir junto na TV" };
     case "convite_trava":
       return { title: cab, body: tit ? `Pedido na Trava de Série: ${tit}` : "Pedido pendente na Trava de Série" };
+    case "chamar_resenha":
+      return { title: cab, body: tit ? `Escreva sua resenha: ${tit}` : "Escreva sua resenha pelo celular" };
+    case "chamar_diario":
+      return { title: cab, body: "Seu Diário está pronto para sincronizar" };
     default:
       return null;
   }
@@ -221,6 +235,7 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
 const ROTAS_PUBLICAS = new Set([
   "/v1/companion/parear/resgatar",
   "/v1/companion/celular/sessao",
+  "/v1/companion/celular/desconectar",
   "/v1/companion/push/assinar",
   "/v1/companion/celular/resenha",
   "/v1/companion/celular/resenha/obter",
@@ -343,6 +358,21 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         bilhete,
         vapidPublica: vapidPublicaDe(env),
       }));
+    }
+
+    // O proprio celular sai: vale tambem para quem ainda espera a confirmacao da TV.
+    if (rota === "/v1/companion/celular/desconectar") {
+      const t = h.agora();
+      if (!(await limitar(env, `comp-cel:${ip}`, 120, 600, t))) return noStore(h.erro("limite", 429));
+      const dev = await autenticarCelular(env, corpo);
+      if (!dev) return noStore(h.erro("nao autorizado", 403));
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ? WHERE tv_id = ? AND cel_id = ?"
+        ).bind(t, dev.tv_id, dev.cel_id),
+        env.DB.prepare("DELETE FROM companion_push WHERE tv_id = ? AND cel_id = ?").bind(dev.tv_id, dev.cel_id),
+      ]);
+      return noStore(h.json({ ok: 1 }));
     }
 
     if (rota === "/v1/companion/push/assinar") {
@@ -673,7 +703,7 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       if (celId && !ID_HEX_32.test(celId)) return noStore(h.erro("celId invalido", 400));
 
       const motivo = typeof corpo?.motivo === "string" ? corpo.motivo : "";
-      if (!MOTIVOS_PUSH.has(motivo)) return noStore(h.erro("motivo invalido", 400));
+      if (!Object.hasOwn(PUSH_POR_MOTIVO, motivo)) return noStore(h.erro("motivo invalido", 400));
 
       const { tv, falha } = await exigirTvDaConta(env, tvId, conta, h);
       if (falha) return falha;
@@ -686,24 +716,32 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
         return noStore(h.erro("limite", 429));
       }
 
+      // Celular de um perfil so recebe aviso quando esse perfil esta aberto na TV.
+      const perfil = quem.perfil || Number(tv.perfil_ativo) || 0;
       const sql =
         "SELECT p.tv_id, p.cel_id, p.endpoint, p.p256dh, p.auth " +
         "FROM companion_push p " +
         "JOIN companion_dispositivo d ON d.tv_id = p.tv_id AND d.cel_id = p.cel_id " +
-        "WHERE p.tv_id = ? AND d.conta = ? AND d.revogado = 0 AND d.estado = 'ativo'" +
+        "WHERE p.tv_id = ? AND d.conta = ? AND d.revogado = 0 AND d.estado = 'ativo' " +
+        "AND (d.escopo = 'casa' OR CAST(d.perfil_dono AS INTEGER) = ?)" +
         (celId ? " AND p.cel_id = ?" : "");
       const q = celId
-        ? await env.DB.prepare(sql).bind(tvId, conta, celId).all()
-        : await env.DB.prepare(sql).bind(tvId, conta).all();
-      const subs = q.results || [];
+        ? await env.DB.prepare(sql).bind(tvId, conta, perfil, celId).all()
+        : await env.DB.prepare(sql).bind(tvId, conta, perfil).all();
+      // Celulares que ja receberam o chamado com o app aberto.
+      const exceto = new Set(typeof corpo?.exceto === "string" ? corpo.exceto.split(",") : []);
+      const subs = (q.results || []).filter((s) => !exceto.has(s.cel_id));
       if (!subs.length) return noStore(h.json({ ok: 1, enviados: 0, removidos: 0 }));
 
-      const msg = textoNotificacao(motivo, tv.nome_tv, corpo?.perfilNome, corpo?.titulo);
+      // Tela bloqueada: sem titulo nem perfil. O celular so mostra `detalhe` se a pessoa ligar a opcao.
+      const msg = textoNotificacao(motivo, tv.nome_tv);
+      const detalhe = textoNotificacao(motivo, tv.nome_tv, corpo?.perfilNome, corpo?.titulo);
       const payload = {
         title: msg.title,
         body: msg.body,
-        url: motivo === "chamar_grupo" ? "/c#votacao" : "/c",
-        tag: `nuvio-companion-${tvId}`,
+        ...(detalhe.title !== msg.title || detalhe.body !== msg.body ? { detalhe } : {}),
+        url: PUSH_POR_MOTIVO[motivo].url,
+        tag: `nuvio-companion-${tvId}-${motivo}`,
         motivo,
         tvId,
       };
@@ -711,7 +749,7 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       let enviados = 0;
       const paraApagar = [];
       for (const s of subs) {
-        const res = await enviarWebPush(s, payload, env, t);
+        const res = await enviarWebPush(s, payload, env, t, PUSH_POR_MOTIVO[motivo]);
         if (res.ok) enviados++;
         if (res.apagar) paraApagar.push(s.cel_id);
       }

@@ -86,6 +86,8 @@ const TEXTOS = {
     ativarAvisos: "Ativar avisos",
     ativandoAvisos: "Ativando…",
     avisosAtivos: "Avisos ativados ✓",
+    detalhesMostrar: "Mostrar título e perfil nos avisos",
+    detalhesEsconder: "Esconder título e perfil nos avisos",
     avisosBloqueados: "Avisos bloqueados no navegador",
     avisosIosDica: "No iPhone, adicione à Tela de Início para receber avisos.",
     avisosErro: "Não foi possível ativar os avisos agora.",
@@ -297,6 +299,8 @@ const TEXTOS = {
     ativarAvisos: "Enable alerts",
     ativandoAvisos: "Enabling…",
     avisosAtivos: "Alerts enabled ✓",
+    detalhesMostrar: "Show title and profile in alerts",
+    detalhesEsconder: "Hide title and profile in alerts",
     avisosBloqueados: "Alerts blocked in browser",
     avisosIosDica: "On iPhone, add to Home Screen to receive alerts.",
     avisosErro: "Could not enable alerts right now.",
@@ -508,6 +512,8 @@ const TEXTOS = {
     ativarAvisos: "Activar avisos",
     ativandoAvisos: "Activando…",
     avisosAtivos: "Avisos activados ✓",
+    detalhesMostrar: "Mostrar título y perfil en los avisos",
+    detalhesEsconder: "Ocultar título y perfil en los avisos",
     avisosBloqueados: "Avisos bloqueados en el navegador",
     avisosIosDica: "En iPhone, añádelo a la pantalla de inicio para recibir avisos.",
     avisosErro: "No se pudieron activar los avisos ahora.",
@@ -717,7 +723,12 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener("push", (event) => {
+// Titulo e perfil so aparecem se a pessoa ligou a opcao neste celular.
+async function querDetalhes() {
+  try { return !!(await (await caches.open("nuvio-prefs")).match("/c/pref/detalhes")); } catch { return false; }
+}
+
+async function avisar(event) {
   const T = textosSw();
   let dados = {};
   if (event.data) {
@@ -726,6 +737,7 @@ self.addEventListener("push", (event) => {
       try { dados = { body: event.data.text() }; } catch { dados = {}; }
     }
   }
+  if (dados.detalhe && typeof dados.detalhe === "object" && await querDetalhes()) dados = { ...dados, ...dados.detalhe };
   const titulo = typeof dados.title === "string" && dados.title ? dados.title
     : (typeof dados.titulo === "string" && dados.titulo ? dados.titulo
       : (typeof dados.nomeTv === "string" && dados.nomeTv ? dados.nomeTv : T.titulo));
@@ -741,14 +753,16 @@ self.addEventListener("push", (event) => {
   }
   const url = typeof dados.url === "string" && (dados.url.startsWith("/c") || dados.url.startsWith("/g")) ? dados.url : "/c";
   const tag = typeof dados.tag === "string" && dados.tag ? dados.tag : "nuvio-companion";
-  event.waitUntil(
-    self.registration.showNotification(titulo, {
-      body: corpo,
-      tag,
-      renotify: true,
-      data: { url, motivo: dados.motivo === "chamar_busca" ? "chamar_busca" : null },
-    })
-  );
+  return self.registration.showNotification(titulo, {
+    body: corpo,
+    tag,
+    renotify: true,
+    data: { url, motivo: typeof dados.motivo === "string" ? dados.motivo : null },
+  });
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(avisar(event));
 });
 
 self.addEventListener("notificationclick", (event) => {
@@ -762,8 +776,8 @@ self.addEventListener("notificationclick", (event) => {
           const u = new URL(c.url);
           if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) {
             if (alvo === "/c#votacao") c.postMessage({ t: "votacao_local" });
-            else if (event.notification.data?.motivo === "chamar_busca")
-              c.postMessage({ t: "chamado", motivo: "chamar_busca" });
+            else if (event.notification.data?.motivo)
+              c.postMessage({ t: "chamado", motivo: event.notification.data.motivo });
             return c.focus();
           }
         } catch {}
@@ -1151,8 +1165,18 @@ function salvarGrupoSessao(o) {
 const credInicial = lerCredencial();
 const sessaoGrupoSalva = lerGrupoSessao();
 
+// Tela que o aviso abre com o app fechado (mesmos hashes de PUSH_POR_MOTIVO no servidor).
+const HASH_MOTIVO = {
+  "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
+};
+const ABA_MOTIVO = {
+  chamar_busca: "controle", chamar_central: "controle", convite_sala: "controle", convite_trava: "controle",
+  chamar_resenha: "resenha", chamar_diario: "letterboxd", convite_grupo: "grupo",
+};
+function abaDoMotivo(motivo) { return Object.hasOwn(ABA_MOTIVO, motivo) ? ABA_MOTIVO[motivo] : ""; }
+
 const st = {
-  tab: MODO_INICIAL === "grupo" ? "grupo" : "controle",
+  tab: abaDoMotivo(HASH_MOTIVO[location.hash]) || (MODO_INICIAL === "grupo" ? "grupo" : "controle"),
   semTvMostrarParear: MODO_INICIAL !== "grupo",
   cred: credInicial,
   codigoUrl: MODO_INICIAL === "controle" ? CODIGO_URL : "",
@@ -1170,10 +1194,11 @@ const st = {
   textoLocal: "",
   posLocal: 0,
   posBaseEm: 0,
-  chamado: location.hash === "#votacao" ? { motivo: "chamar_grupo" } : null,
+  chamado: HASH_MOTIVO[location.hash] ? { motivo: HASH_MOTIVO[location.hash] } : null,
   salaUrl: "",
   salaSalaId: "",
   pedindoSala: false,
+  detalhes: false,
   pushEstado: "idle",
   avisoErro: "",
 
@@ -1531,11 +1556,8 @@ function tratarMensagemWs(m) {
     return;
   }
   if (m.t === "chamado") {
-    st.chamado = m;
-    if (m.motivo === "chamar_busca") st.tab = "controle";
-    else if (m.motivo === "chamar_resenha") st.tab = "resenha";
-    else if (m.motivo === "chamar_diario") st.tab = "letterboxd";
-    else if (m.motivo === "convite_grupo") st.tab = "grupo";
+    st.chamado = m.motivo === "cancelado" ? null : m;
+    st.tab = abaDoMotivo(m.motivo) || st.tab;
     render();
     if (m.motivo === "chamar_busca") $("query")?.focus();
     return;
@@ -1554,6 +1576,18 @@ function tratarMensagemWs(m) {
       desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
     }
   }
+}
+
+// Sair pelo celular tambem encerra o pareamento no servidor, para os avisos pararem.
+function sairDaTv() {
+  const cred = st.cred;
+  enviarWs({ t: "desconectar" });
+  desconectarLocal("");
+  salvarDetalhes(false);
+  if (!cred) return;
+  const cancelarPush = () => swReg?.pushManager.getSubscription().then((s) => s?.unsubscribe()).catch(() => {});
+  postApi("/v1/companion/celular/desconectar", { tvId: cred.tvId, celId: cred.celId, celSegredo: cred.celSegredo })
+    .then((res) => { if (!res.ok) cancelarPush(); }, cancelarPush);
 }
 
 function desconectarLocal(motivo = "") {
@@ -2048,6 +2082,19 @@ function pushSuportado() {
   return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
 }
 
+// Fica no Cache Storage porque o service worker nao le localStorage.
+const PREF_DETALHES = "/c/pref/detalhes";
+async function lerDetalhes() {
+  try { return !!(await (await caches.open("nuvio-prefs")).match(PREF_DETALHES)); } catch { return false; }
+}
+async function salvarDetalhes(v) {
+  try {
+    const c = await caches.open("nuvio-prefs");
+    if (v) await c.put(PREF_DETALHES, new Response("1")); else await c.delete(PREF_DETALHES);
+  } catch {}
+  st.detalhes = await lerDetalhes();
+}
+
 async function detectarPush() {
   if (!st.cred || !st.vapidPublica) return;
   if (!pushSuportado()) {
@@ -2067,6 +2114,7 @@ async function detectarPush() {
     const sub = await swReg.pushManager.getSubscription();
     if (sub) {
       await enviarAssinaturaPush(sub);
+      st.detalhes = await lerDetalhes();
       st.pushEstado = "ok";
       render();
     }
@@ -2586,7 +2634,8 @@ function renderRodapeAcoes() {
   let pushBloco = "";
   if (st.vapidPublica && st.snap && st.snap.status === "ativo") {
     if (st.pushEstado === "ok") {
-      pushBloco = '<span class="push-note">' + esc(T.avisosAtivos) + '</span>';
+      pushBloco = '<div class="push-row"><span class="push-note">' + esc(T.avisosAtivos) + '</span>' +
+        '<button type="button" class="ghost" data-act="detalhes-avisos">' + esc(st.detalhes ? T.detalhesEsconder : T.detalhesMostrar) + '</button></div>';
     } else if (st.pushEstado === "denied") {
       pushBloco = '<span class="push-note">' + esc(T.avisosBloqueados) + '</span>';
     } else if (st.pushEstado === "ios_hint") {
@@ -2765,8 +2814,8 @@ document.addEventListener("input", (ev) => {
 });
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
-  if (event.data?.t === "chamado" && event.data.motivo === "chamar_busca") {
-    tratarMensagemWs({ t: "chamado", motivo: "chamar_busca" });
+  if (event.data?.t === "chamado" && abaDoMotivo(event.data.motivo)) {
+    tratarMensagemWs({ t: "chamado", motivo: event.data.motivo });
     return;
   }
   if (event.data?.t !== "votacao_local") return;
@@ -2848,16 +2897,17 @@ document.addEventListener("click", async (ev) => {
   if (!b || b.disabled) return;
   const act = b.dataset.act || "";
 
-  if (act === "desconectar") { desconectarLocal(""); return; }
+  if (act === "desconectar") { sairDaTv(); return; }
   if (act === "ativar-avisos") { ativarAvisos(); return; }
+  if (act === "detalhes-avisos") { await salvarDetalhes(!st.detalhes); render(); return; }
   if (act === "fechar-chamado") {
-    if (location.hash === "#votacao") history.replaceState(null, "", location.pathname + location.search);
+    if (HASH_MOTIVO[location.hash]) history.replaceState(null, "", location.pathname + location.search);
     st.chamado = null;
     render();
     return;
   }
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
-  if (act === "usar-novo-codigo") { desconectarLocal(""); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
+  if (act === "usar-novo-codigo") { sairDaTv(); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
   if (act === "manter-tv") {
     st.codigoUrl = "";
     st.substituirConfirmado = true;
