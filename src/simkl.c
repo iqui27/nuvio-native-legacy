@@ -528,6 +528,37 @@ int simkl_corpo_historico_eps(char *dst, size_t tam, const char *imdb,
   return anexar(dst, tam, &u, "]}]}", 0, 0);
 }
 
+// {"shows":[{"ids":{"simkl":ID},"seasons":[{"number":1,"episodes":[{"number":5}]}]}]}
+// Each entry and each season once, whatever the order of `o`.
+int simkl_corpo_desmarcar_origens(char *dst, size_t tam, const VistoOrigem *o, int n) {
+  char feito[SMK_LOTE_MAX] = {0};
+  size_t u = 0;
+  int i, j, k, entradas = 0;
+  if (!dst || !tam || !o || n < 1 || n > SMK_LOTE_MAX) return 0;
+  for (i = 0; i < n; i++) if (o[i].entrada <= 0 || o[i].temp < 0 || o[i].ep < 1) return 0;
+  if (!anexar(dst, tam, &u, "{\"shows\":[", 0, 0)) return 0;
+  for (i = 0; i < n; i++) {
+    int temps = 0;
+    if (feito[i]) continue;
+    if (!anexar(dst, tam, &u, entradas++ ? ",{\"ids\":{\"simkl\":%d},\"seasons\":["
+                                         : "{\"ids\":{\"simkl\":%d},\"seasons\":[", o[i].entrada, 0)) return 0;
+    for (j = i; j < n; j++) {
+      int eps = 0;
+      if (feito[j] || o[j].entrada != o[i].entrada) continue;
+      if (!anexar(dst, tam, &u, temps++ ? ",{\"number\":%d,\"episodes\":["
+                                        : "{\"number\":%d,\"episodes\":[", o[j].temp, 0)) return 0;
+      for (k = j; k < n; k++) {
+        if (feito[k] || o[k].entrada != o[j].entrada || o[k].temp != o[j].temp) continue;
+        feito[k] = 1;
+        if (!anexar(dst, tam, &u, eps++ ? ",{\"number\":%d}" : "{\"number\":%d}", o[k].ep, 0)) return 0;
+      }
+      if (!anexar(dst, tam, &u, "]}", 0, 0)) return 0;
+    }
+    if (!anexar(dst, tam, &u, "]}", 0, 0)) return 0;
+  }
+  return anexar(dst, tam, &u, "]}", 0, 0);
+}
+
 int simkl_corpo_historico_titulo(char *dst, size_t tam, const char *imdb,
                                  const char *tipo, const int *temporadas,
                                  int nt, int visto) {
@@ -2432,6 +2463,7 @@ int simkl_eps_vistos(const char *titulo, SimklepsEp **eps, long long **ms, uint6
       const char *f = js_fim(p), *o, *of, *i, *ifim;
       if ((!objetoRaiz(p, f, "show", &o, &of) && !objetoRaiz(p, f, "anime", &o, &of)) ||
           !objetoRaiz(o, of, "ids", &i, &ifim) || !entradaE(p, f, k, i, ifim, titulo)) continue;
+      int entrada = (int)js_num(i, ifim, "simkl", 0);
       for (const char *t = arrayRaiz(p, f, "seasons"); ok && t; t = js_prox(js_fim(t))) {
         const char *tf = js_fim(t);
         int temp = numRaiz(t, tf, "number");
@@ -2443,9 +2475,11 @@ int simkl_eps_vistos(const char *titulo, SimklepsEp **eps, long long **ms, uint6
           if (!quando[0]) continue;
           x.tvdb = epPar(e, ef, "tvdb");
           x.tmdb = epPar(e, ef, "tmdb");
+          x.entrada = entrada;
+          x.simkl = (SimklepsPar){ temp, numRaiz(e, ef, "number") };
           // A regular show's own numbers are TVDB's. An anime's are AniDB's,
           // one season per entry: without the tvdb pair it has no number.
-          if (!k && x.tvdb.e <= 0) x.tvdb = (SimklepsPar){ temp, numRaiz(e, ef, "number") };
+          if (!k && x.tvdb.e <= 0) x.tvdb = x.simkl;
           if (n == cap) {
             int novo = cap ? cap * 2 : 128;
             SimklepsEp *a = realloc(*eps, (size_t)novo * sizeof *a);
@@ -3210,6 +3244,59 @@ int simkl_episodios_marcar_destino(const SimklDestino *destino, const char *imdb
   }
   ok = postarHistorico(pedido, corpo, visto, imdb, qtd > SMK_LOTE_MAX ? SMK_LOTE_MAX : qtd, 1);
   pthread_mutex_unlock(&travaCorpo);
+  return ok;
+}
+
+// Could Simkl read the page's number `p` as another episode the person watched?
+// Its own number, TVDB's and TMDB's can each be `p` for a different one.
+static int numeroAlheio(const SimklepsEp *eps, int n, VistoPar p) {
+  for (int i = 0; i < n; i++) {
+    const SimklepsPar *v[] = { &eps[i].simkl, &eps[i].tvdb, &eps[i].tmdb };
+    int k = 0;
+    for (int j = 0; j < 3; j++) k += v[j]->t == p.temporada && v[j]->e == p.episodio;
+    if (k && k < 3) return 1;
+  }
+  return 0;
+}
+
+int simkl_episodios_desmarcar_destino(const SimklDestino *destino, const char *titulo, const VistoPar *pares,
+                                      const VistoOrigem *origens, int qtd) {
+  VistoOrigem com[SMK_LOTE_MAX];
+  VistoPar sem[SMK_LOTE_MAX];
+  int nCom = 0, nSem = 0, ok = 1;
+  if (!destino || !destino->aut[0] || !titulo || !pares || qtd < 1) return 0;
+  if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
+  for (int i = 0; i < qtd; i++)
+    if (origens && origens[i].entrada > 0) com[nCom++] = origens[i];
+    else sem[nSem++] = pares[i];
+  // Simkl does not know the page's id, so it never got a mark by it.
+  if (!imdbValido(titulo)) nSem = 0;
+  if (nSem) {
+    SimklepsEp *eps = NULL;
+    long long *ms = NULL;
+    char id[24];
+    int k = 0, n = baseImdb(titulo, id, sizeof id) ? simkl_eps_vistos(id, &eps, &ms, destino->sessao) : -1;
+    // No library (n < 0): none of the marks on screen came from it.
+    for (int i = 0; i < nSem; i++) if (!numeroAlheio(eps, n, sem[i])) sem[k++] = sem[i];
+    if (k < nSem) {
+      printf("[simkl] %s: %d of %d episodes not taken back, their numbers are another episode's there\n",
+             id, nSem - k, qtd);
+      fflush(stdout);
+    }
+    nSem = k;
+    free(eps); free(ms);
+  }
+  if (nCom) {
+    size_t tam = SMK_LOTE_MAX * 100 + 64;   // each in an entry of its own
+    char *corpo = malloc(tam);
+    SmkPedido pedido = *destino;
+    pthread_mutex_lock(&travaCorpo);
+    ok = corpo && simkl_corpo_desmarcar_origens(corpo, tam, com, nCom) &&
+         postarHistorico(pedido, corpo, 0, titulo, nCom, 1);
+    pthread_mutex_unlock(&travaCorpo);
+    free(corpo);
+  }
+  if (nSem) ok &= simkl_episodios_marcar_destino(destino, titulo, sem, nSem, 0);
   return ok;
 }
 

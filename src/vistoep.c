@@ -24,8 +24,9 @@
 // `smk`: Simkl's, which always arrives as the show's whole set
 // (vistoep_simkl), so what Simkl drops goes without touching what another
 // source said, whichever of them wrote first. Watched = either.
-typedef struct { char id[16]; short temp, ep; unsigned char visto, smk; } Marca;
-enum { SMK_VISTO = 1, SMK_SO = 2 /* nobody but Simkl knows this row */, SMK_NOVO = 4 };
+typedef struct { char id[16]; short temp, ep; unsigned char visto, smk; VistoOrigem origem; } Marca;
+enum { SMK_VISTO = 1, SMK_SO = 2 /* nobody but Simkl knows this row */, SMK_NOVO = 4,
+       SMK_TEM = 8 /* Simkl has it, though the person's "not watched" wins */ };
 static int marcado(const Marca *m) { return m->visto || (m->smk & SMK_VISTO); }
 static Marca *mapa;
 static int n, cap, avisouTeto;
@@ -244,6 +245,19 @@ int vistoep_estado(const char *imdb, int temporada, int episodio) {
   return r;
 }
 
+int vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o) {
+  char id[16];
+  int i;
+  *o = (VistoOrigem){0};
+  base(imdb, id, sizeof id);
+  if (!id[0]) return 0;
+  veTravar();
+  i = achar(id, temporada, episodio);
+  if (i >= 0) *o = mapa[i].origem;
+  veDestravar();
+  return o->entrada > 0;
+}
+
 // ------------------------------------------------------------------ fontes
 
 static void contarFonte(VistoFonte *c, int temporada, int episodio, int entrou, int juiz) {
@@ -281,8 +295,8 @@ int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
   return ok;
 }
 
-int vistoep_simkl(const char *imdb, const VistoPar *pares, const long long *ms, int np,
-                  VistoFonte *c, uint64_t sessao) {
+int vistoep_simkl(const char *imdb, const VistoPar *pares, const VistoOrigem *origens,
+                  const long long *ms, int np, VistoFonte *c, uint64_t sessao) {
   char id[16];
   unsigned char *sim;
   int i, w, k = 0;
@@ -301,14 +315,18 @@ int vistoep_simkl(const char *imdb, const VistoPar *pares, const long long *ms, 
   if (!nv_perfil_sessao_travar(sessao)) { free(sim); return -1; }
   veTravar();
   for (i = 0; i < np; i++) {
-    int p = sim[i] ? linhaDe(id, pares[i].temporada, pares[i].episodio) : -1;
-    if (p >= 0) mapa[p].smk |= SMK_NOVO;
+    int p = sim[i] ? linhaDe(id, pares[i].temporada, pares[i].episodio)
+                   : achar(id, pares[i].temporada, pares[i].episodio);
+    if (p < 0) continue;
+    mapa[p].smk |= sim[i] ? SMK_NOVO : SMK_TEM;
+    mapa[p].origem = origens ? origens[i] : (VistoOrigem){0};
   }
   // The set is replaced. A row that was only Simkl's leaves the map: it may be
   // a number of another list of the show, which "mark the season" must not see.
   for (i = w = 0; i < n; i++) {
     if (!strcmp(mapa[i].id, id)) {
       int antes = marcado(&mapa[i]), novo = mapa[i].smk & SMK_NOVO;
+      if (!(mapa[i].smk & (SMK_NOVO | SMK_TEM))) mapa[i].origem = (VistoOrigem){0};
       mapa[i].smk = (unsigned char)((mapa[i].smk & SMK_SO) | (novo ? SMK_VISTO : 0));
       if (marcado(&mapa[i]) != antes) revisao++;
       if (mapa[i].smk == SMK_SO) continue;
@@ -331,6 +349,7 @@ void vistoep_simkl_esquecer(void) {
     if (marcado(&mapa[i]) && !mapa[i].visto) revisao++;
     if (mapa[i].smk & SMK_SO) continue;
     mapa[i].smk = 0;
+    mapa[i].origem = (VistoOrigem){0};
     if (w != i) mapa[w] = mapa[i];
     w++;
   }

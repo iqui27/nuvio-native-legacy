@@ -166,6 +166,7 @@ static void refazer(Vaga *v) {
   long long *ms = NULL;
   int *linha = NULL, n, k = 0;
   VistoPar *pares = NULL;
+  VistoOrigem *origens = NULL;
   VistoFonte c = {0};
   SimklepsLista l = ver(&v->lista), nuvio = ver(&v->ref[SIMKLEPS_NUVIO]), cine = ver(&v->ref[SIMKLEPS_CINEMETA]);
   SimklepsResumo r;
@@ -174,11 +175,13 @@ static void refazer(Vaga *v) {
   if (n < 0) return;   // no library yet: it calls simklvisto_refazer
   linha = malloc((size_t)(n + 1) * sizeof *linha);
   pares = malloc((size_t)(n + 1) * sizeof *pares);
-  if (linha && pares) {
+  origens = malloc((size_t)(n + 1) * sizeof *origens);
+  if (linha && pares && origens) {
     simkleps_casar(eps, n, v->fonte, &l, &nuvio, &cine, linha, &r);
     for (int i = 0; i < n; i++) {
       if (linha[i] < 0) continue;
       pares[k] = (VistoPar){ (short)l.l[linha[i]].t, (short)l.l[linha[i]].e };
+      origens[k] = (VistoOrigem){ eps[i].entrada, (short)eps[i].simkl.t, (short)eps[i].simkl.e };
       ms[k++] = ms[i];
     }
     v->falta = r.falta;
@@ -188,7 +191,7 @@ static void refazer(Vaga *v) {
     int espera = v->buscando && (r.falta & (~v->pedidas | v->voando)) &&
                  (!v->escrita || v->escrita == 1 + (int)v->fonte);
     if (!espera) {
-      vistoep_simkl(v->id, pares, ms, k, &c, v->sessao);
+      vistoep_simkl(v->id, pares, origens, ms, k, &c, v->sessao);
       v->escrita = 1 + (int)v->fonte;
     }
     if (n) {
@@ -205,7 +208,7 @@ static void refazer(Vaga *v) {
     }
     fflush(stdout);
   }
-  free(linha); free(pares); free(eps); free(ms);
+  free(linha); free(pares); free(origens); free(eps); free(ms);
 }
 
 void simklvisto_refazer(void) {

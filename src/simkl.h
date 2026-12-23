@@ -218,6 +218,15 @@ typedef struct {
 int simkl_destino_capturar(SimklDestino *);
 int simkl_episodios_marcar_destino(const SimklDestino *, const char *, const VistoPar *, int, int);
 int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const char *, const int *, int, int);
+// Takes watched marks back. `origens[i]` is the Simkl episode behind the page's
+// row `pares[i]` (vistoep_origem), and that one is removed: the page may number
+// it in another way. Without an origin the page's number goes, unless Simkl may
+// read it as another episode the person watched; that one is left out and does
+// not fail the batch.
+int simkl_episodios_desmarcar_destino(const SimklDestino *, const char *titulo, const VistoPar *pares,
+                                      const VistoOrigem *origens, int n);
+// Its body for the episodes with an origin, by entry and season.
+int simkl_corpo_desmarcar_origens(char *dst, size_t tam, const VistoOrigem *o, int n);
 int simkl_episodios_marcar(const char *imdb, const VistoPar *pares, int qtd, int visto);
 int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporadas,
                         int nt, int visto);

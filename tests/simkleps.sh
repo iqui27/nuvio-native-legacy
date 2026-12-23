@@ -7,5 +7,5 @@ flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-simkleps.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
-cc ${flags[@]+"${flags[@]}"} tests/simkleps.c -Isrc -o "$dir/t" -O1 -g -Wall -Wextra
+cc ${flags[@]+"${flags[@]}"} tests/simkleps.c -Isrc -o "$dir/t" -O1 -g -Wall -Wextra -Wno-missing-field-initializers
 "$dir/t" tests/simkleps_casos.tsv

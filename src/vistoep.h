@@ -51,6 +51,9 @@ int  vistoep_ler_progresso(const char *imdb, const char *json);
 
 // Um episodio, para os lotes dos gestos da tela.
 typedef struct { short temporada, episodio; } VistoPar;
+// The Simkl episode behind a row: Simkl's entry and its own season and number
+// there, which are not always the row's. entrada 0 = not known.
+typedef struct { int entrada; short temp, ep; } VistoOrigem;
 
 // ---- o que as FONTES dizem (Trakt, conta Nuvio, jornal da conta) ------------
 //
@@ -81,10 +84,13 @@ int vistoep_fonte_se_sessao(const char *imdb, int temporada, int episodio,
 // SIMKL'S ANSWER for a show, kept apart from every other source's: the whole
 // set of watched episodes, replacing the one before (n = 0: none). An episode
 // is watched when Simkl or anyone else says so; `ms[i]` is when it was watched,
-// for the person's own "not watched" to win. Returns how many it marks, -1 when
-// `sessao` is over.
-int  vistoep_simkl(const char *imdb, const VistoPar *pares, const long long *ms, int n,
-                   VistoFonte *c, uint64_t sessao);
+// for the person's own "not watched" to win. `origens` may be NULL. Returns how
+// many it marks, -1 when `sessao` is over.
+int  vistoep_simkl(const char *imdb, const VistoPar *pares, const VistoOrigem *origens,
+                   const long long *ms, int n, VistoFonte *c, uint64_t sessao);
+// Which Simkl episode the row is, from the last answer; the person's own "not
+// watched" does not erase it. 0 = Simkl did not have the row.
+int  vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o);
 // Simkl was unlinked: its answer goes, for every show. The others' stay.
 void vistoep_simkl_esquecer(void);
 // vistoep_contar without the episodes that only Simkl has.

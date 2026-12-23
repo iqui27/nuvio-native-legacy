@@ -61,6 +61,7 @@ const char *sessao_usuario(void) { return logada ? "usuario-teste" : ""; }
 char *contacache_ler(const char *s, int p, const char *u, long *q) { (void)s; (void)p; (void)u; (void)q; return NULL; }
 int perfis_ativo(void) { return perfil; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
+int diario_provedor_revogar(int destino, int perfil) { (void)destino; (void)perfil; return 1; }
 
 // Capture workers instead of scheduling threads; tests choose their exact order.
 static struct { void *(*run)(void *); void *arg; } workers[2];

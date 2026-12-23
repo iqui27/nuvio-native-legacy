@@ -46,7 +46,7 @@ static void pagina(void) {
 }
 static int topo(void) { int v = -1, e = -1; return extras_progresso_serie(&v, &e) && e == 6 ? v : -1; }
 static int proximo(void) { int t = 0, e = 0; return extras_proximo_episodio(&t, &e) ? t * 100 + e : 0; }
-static int simkl(int n) { return vistoep_simkl("tt0000777", S, NULL, n, NULL, nv_perfil_sessao_ler()); }
+static int simkl(int n) { return vistoep_simkl("tt0000777", S, NULL, NULL, n, NULL, nv_perfil_sessao_ler()); }
 
 int main(int argc, char **argv) {
   (void)argc; (void)argv;

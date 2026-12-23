@@ -19,6 +19,10 @@ typedef struct { int t, e; } SimklepsPar;   // t or e <= 0 = Simkl has no number
 typedef struct {
   // For a regular show Simkl's own season/number IS the TVDB one.
   SimklepsPar tvdb, tmdb;
+  // Its place in Simkl: the entry and the number there. An anime has one entry
+  // per season. Not used to find the row.
+  int entrada;
+  SimklepsPar simkl;
 } SimklepsEp;
 
 typedef struct {

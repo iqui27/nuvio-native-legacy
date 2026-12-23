@@ -124,11 +124,11 @@ int main(void) {
       "{\"tmdb\":{\"episode\":17,\"season\":1},\"watched_at\":\"1970-01-01T00:00:03Z\",\"number\":7},"
       "{\"number\":8,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]},"
       "{\"show\":{\"ids\":{\"imdb\":\"tt11\"}},\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]}],"
-      "\"anime\":[{\"show\":{\"ids\":{\"imdb\":\"tt2\"},"
+      "\"anime\":[{\"show\":{\"ids\":{\"simkl\":38,\"imdb\":\"tt2\"},"
       // as Simkl sends it: another "seasons" inside the title's block
       "\"ext_ids\":{\"x\":{\"seasons\":[0],\"episodes\":[1]}}},\"seasons\":[{\"number\":1,\"episodes\":["
       "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:05Z\",\"tvdb\":{\"season\":1,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":1}}]}]},"
-      "{\"show\":{\"ids\":{\"imdb\":\"tt2\"}},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"show\":{\"ids\":{\"simkl\":39,\"imdb\":\"tt2\"}},\"seasons\":[{\"number\":1,\"episodes\":["
       "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:06Z\",\"tvdb\":{\"season\":2,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":13}},"
       "{\"number\":2,\"watched_at\":\"1970-01-01T00:00:07Z\"}]}]},"
       "{\"show\":{\"ids\":{\"imdb\":\"tt3\"}}}],\"movies\":[]}";
@@ -137,11 +137,13 @@ int main(void) {
     pthread_mutex_unlock(&trava);
     assert(simkl_eps_vistos("tt1", &e, &ms, 41) == 3);
     assert(e[0].tvdb.t == 2 && e[0].tvdb.e == 5 && e[0].tmdb.t == 1 && e[0].tmdb.e == 15 && ms[0] == 2000);
+    assert(e[1].simkl.t == 2 && e[1].simkl.e == 7 && e[1].entrada == 0);   // its own place in Simkl
     assert(e[1].tvdb.e == 7 && e[1].tmdb.e == 17 && e[2].tvdb.e == 8 && e[2].tmdb.e == 0 && ms[2] == 4000);
     free(e); free(ms);
     assert(simkl_eps_vistos("tt2", &e, &ms, 41) == 3);
     assert(e[0].tvdb.t == 1 && e[1].tvdb.t == 2 && e[1].tmdb.e == 13);
     assert(e[2].tvdb.e == 0 && e[2].tmdb.e == 0);   // AniDB's own number is neither
+    assert(e[0].entrada == 38 && e[1].entrada == 39 && e[1].simkl.t == 1 && e[1].simkl.e == 1 && e[2].simkl.e == 2);
     free(e); free(ms);
     assert(simkl_eps_vistos("tt3", &e, &ms, 41) == 0 && !e && !ms);
     assert(simkl_eps_vistos("tt404", &e, &ms, 41) == 0);

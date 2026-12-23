@@ -18,6 +18,8 @@ extern int cat_episodio_tvdb(int, const char *, int, int) NV_PERFIL_OPCIONAL;
 extern unsigned cat_versao_episodios(void) NV_PERFIL_OPCIONAL;
 extern int simkl_destino_capturar(SimklDestino *) NV_PERFIL_OPCIONAL;
 extern int simkl_episodios_marcar_destino(const SimklDestino *, const char *, const VistoPar *, int, int) NV_PERFIL_OPCIONAL;
+extern int simkl_episodios_desmarcar_destino(const SimklDestino *, const char *, const VistoPar *, const VistoOrigem *, int) NV_PERFIL_OPCIONAL;
+extern int contapend_origem(const char *, int, int, VistoOrigem *) NV_PERFIL_OPCIONAL;
 extern int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const char *, const int *, int, int) NV_PERFIL_OPCIONAL;
 
 // Teto do lote: o mesmo do Simkl, que e o menor dos tres (Trakt aceita 256
@@ -34,6 +36,17 @@ int visto_destinos(void) {
          // "Enviar histórico para a conta Nuvio" (por perfil): desligado, o visto
          // deste perfil so vai para o Trakt e o Simkl que ele tiver vinculados.
          (sessao_logada() && ajustes_hist_conta() ? VISTO_CONTA : 0);
+}
+
+// "Not watched" goes to Simkl with the episode the mark came from: the page's
+// number can be another episode's there. The gesture is in the journal by now.
+static int simklEpisodios(const SimklDestino *d, const char *imdb, const VistoPar *pares, int n, int visto) {
+  VistoOrigem o[VT_LOTE] = {{0}};
+  if (visto || !simkl_episodios_desmarcar_destino)
+    return simkl_episodios_marcar_destino(d, imdb, pares, n, visto);
+  for (int i = 0; i < n && i < VT_LOTE && contapend_origem; i++)
+    contapend_origem(imdb, pares[i].temporada, pares[i].episodio, &o[i]);
+  return simkl_episodios_desmarcar_destino(d, imdb, pares, o, n);
 }
 
 // Retry uses the same synchronous service writers as the first attempt.
@@ -68,7 +81,7 @@ int visto_reenviar(const char *imdb, const char *tipo, const VistoPar *pares, in
   if (destinos & VISTO_SIMKL) {
     SimklDestino d;
     if (simkl_destino_capturar && simkl_destino_capturar(&d) &&
-        (n ? simkl_episodios_marcar_destino(&d, imdb, pares, n, visto)
+        (n ? simklEpisodios(&d, imdb, pares, n, visto)
            : simkl_titulo_marcar_destino(&d, imdb, tipo, temps, nt, visto))) ok |= VISTO_SIMKL;
   }
   return ok;
@@ -173,7 +186,7 @@ static void *fio(void *u) {
       ok = simkl_titulo_marcar_destino ? simkl_titulo_marcar_destino(&e->simkl, e->imdb, e->tipo, e->temps, e->nt, e->visto)
            : simkl_titulo_marcar(e->imdb, e->tipo, e->temps, e->nt, e->visto);
     else
-      ok = simkl_episodios_marcar_destino ? simkl_episodios_marcar_destino(&e->simkl, e->imdb, e->pares, e->n, e->visto)
+      ok = simkl_episodios_marcar_destino ? simklEpisodios(&e->simkl, e->imdb, e->pares, e->n, e->visto)
            : simkl_episodios_marcar(e->imdb, e->pares, e->n, e->visto);
     if (ok) enviados |= VISTO_SIMKL;
   }
