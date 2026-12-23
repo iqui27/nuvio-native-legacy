@@ -30,6 +30,7 @@
 #include "horafmt.h"
 #include "idioma.h"
 #include "layout.h"
+#include "modal21.h"
 #include "perfiltv.h"
 #include "plrui.h"
 #include "ponteiro.h"
@@ -672,7 +673,7 @@ static void rodape(float y0, float a) {
     r.h = prim ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO;
     r.x = xd - r.w;
     r.y = yBase - BOTAO_H_PRIMARIO * 0.5f - r.h * 0.5f;
-    botao_pilula(r, rot[i], NULL, foco == i ? 1.0f : 0.0f, prim, 0, a);
+    botao_pilula(r, rot[i], NULL, modal21_foco(&foco, i, foco == i), prim, 0, a);
     if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ptFoco, NULL, i, 0);
     xd = r.x - BOTAO_GAP;
   }
