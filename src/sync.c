@@ -1240,8 +1240,18 @@ static int puxarAjustesPerfil(const char *corpo) {
 // A base guardada e trocada pelo que foi ACEITO: sem isso, o ciclo seguinte
 // costuraria sobre um blob que o servidor ja nao tem mais e mandaria a mesma
 // diferenca de novo.
+//
+// A COSTURA RODA FORA DA TRAVA DA SESSAO. Ela le o blob inteiro (centenas de
+// KB) por opcao e uns 40 arquivos; com a trava tomada, o desenho que pedisse a
+// sessao nesse meio (a fileira Sense da Home, uma vez por minuto) esperava
+// tudo: quadro de 240 ms na TCL logo depois de sair do player. A trava so
+// copia a base e, no fim, confere que ela ainda e a mesma; perfil trocado,
+// conta fechada ou base solta no meio (sync_reaplicar_ajustes) descartam a
+// costura sem mexer nas pendencias, que ja sao de quem entrou.
 static void empurrarAjustes(void) {
-  char *mesclado = NULL, *r;
+  char *mesclado = NULL, *base, *r;
+  unsigned geracao;
+  int semAjustes = 0, semRewatch = 0;
   Jsw w;
   int st = 0;
   if (rewatch_sujo()) rewatchPendente = 1;
@@ -1256,20 +1266,33 @@ static void empurrarAjustes(void) {
     printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
     return;
   }
-  if (sujoAjustes && (ajustes_mesclar_blob(ajustesBlob, &mesclado) <= 0 || !mesclado)) {
+  base = strdup(ajustesBlob);
+  geracao = ajustesBlobGeracao;
+  nv_perfil_sessao_destravar();
+  if (!base) return;   // sem memoria: a pendencia fica para o proximo ciclo
+  if (sujoAjustes && (ajustes_mesclar_blob(base, &mesclado) <= 0 || !mesclado)) {
     // Nada diferente do que a conta ja tem: pendencia resolvida sem viagem.
     free(mesclado);
     mesclado = NULL;
-    sujoAjustes = 0;
+    semAjustes = 1;
   }
   if (rewatchPendente) {
     // As sessoes de reassistir entram como UMA chave nova do blob (rewatch.h),
     // sobre a base ja costurada. Igual ao que a conta tem: sem viagem.
-    const char *base = mesclado ? mesclado : ajustesBlob;
-    char *com = rewatch_blob_costurar(base);
-    if (com && strcmp(com, base)) { free(mesclado); mesclado = com; }
-    else { free(com); rewatchPendente = 0; }
+    const char *sobre = mesclado ? mesclado : base;
+    char *com = rewatch_blob_costurar(sobre);
+    if (com && strcmp(com, sobre)) { free(mesclado); mesclado = com; }
+    else { free(com); semRewatch = 1; }
   }
+  free(base);
+  if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(mesclado); return; }
+  if (!ajustesBlob || ajustesBlobGeracao != geracao) {
+    nv_perfil_sessao_destravar();
+    free(mesclado);
+    return;
+  }
+  if (semAjustes) sujoAjustes = 0;
+  if (semRewatch) rewatchPendente = 0;
   nv_perfil_sessao_destravar();
   if (!mesclado) return;
   jsw_iniciar(&w);
