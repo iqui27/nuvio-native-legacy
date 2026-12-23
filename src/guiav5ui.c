@@ -4199,6 +4199,11 @@ static int gv_event(SDL_Keycode k,int repeat){
     return 1;
   }
   if(ok){
+    /* Abas e controles nao tem acao de segurar: respondem ao apertar. */
+    if(gv_zone==5&&!gv_overlay()&&!gv_side_open){
+      if(repeat)return 1;
+      gv_ok_desde=0;gv_ok_solta_consumir=gv_ok_pressionado;return gv_activate();
+    }
     if(!repeat){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;}
     return 1;}
   int chp=k==SDLK_PAGEUP||k==SDLK_PAGEDOWN;

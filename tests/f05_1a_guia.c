@@ -348,15 +348,15 @@ int main(void) {
   CHECK(fabsf(gd_heroi_alfa()) < 0.01f, "T4 reduzido conclui fade do heroi em 120 ms");
   anim_politica_reduzida = 0; gd_doca_alta = 0; gd_doca_p = 0.0f;
 
-  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 120-280 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
+  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 40-200 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
   gv_go("grade"); gv_zone = 0; gv_lin = 2;
   step_draw(16);
   gv_go("opcoes");
   CHECK(gd_ilha_est.ativa && gd_ilha_est.abrindo && fabs(gd_ilha_est.dur_ms - 320.0) < 1e-6,
         "T5 Opcoes inicia abertura em F05Ilha de 320 ms");
   step_draw(40); step_draw(40); /* 80 ms */
-  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && gd_ilha_a == 0.0f,
-        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo ainda em 0");
+  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f,
+        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo entrando com a caixa");
   CHECK(spy_avatar_n == 1 && !spy_tem_alvo(1100) && !spy_tem_alvo(GD_ID_LINHA + 0),
         "T5 com folha aberta desenha relogio/avatar UMA unica vez e zera hitboxes do fundo");
   CHECK(spy_saw_altura_dock && spy_saw_editar_celular,

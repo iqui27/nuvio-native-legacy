@@ -333,12 +333,12 @@ static void testar_ilha_t10_curvas(void) {
   f05_ilha_iniciar_abrir(&il, 0);
   CONFERE(il.ativa && f05_ilha_caixa_frac(&il) == 0.0 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
           "abertura normal parte de frac=0 e conteudo=0");
-  f05_ilha_avancar(&il, 120.0);
-  CONFERE(f05_ilha_caixa_frac(&il) > 0.5 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
-          "ate 120 ms a caixa expande e conteudo permanece 0");
-  f05_ilha_avancar(&il, 40.0);   // t = 160 ms (50% de 320 ms)
-  CONFERE(fabs(f05_ilha_conteudo_alfa_atual(&il) - 0.25) < 1e-6,
-          "em 160 ms conteudo tem alfa 0.25 (janela 120-280 ms)");
+  f05_ilha_avancar(&il, 40.0);
+  CONFERE(f05_ilha_caixa_frac(&il) > 0.4 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
+          "ate 40 ms so a caixa expande");
+  f05_ilha_avancar(&il, 120.0);   // t = 160 ms (50% de 320 ms)
+  CONFERE(fabs(f05_ilha_conteudo_alfa_atual(&il) - 0.75) < 1e-6,
+          "em 160 ms conteudo tem alfa 0.75 (janela 40-200 ms)");
   f05_ilha_iniciar_fechar(&il, 0);
   CONFERE(fabs(il.dur_ms - 90.0) < 1e-6,
           "interromper aos 50% fecha em 180*0.5 = 90 ms");

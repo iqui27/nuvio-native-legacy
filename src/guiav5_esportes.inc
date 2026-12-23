@@ -1053,7 +1053,7 @@ static void gs_picker_draw(void) {
   gfx_sem_transformar();
 
   /* O titulo e da linha da hora: entra assim que a capsula tem largura para os
-   * dois (T6, 44 ms); o conteudo segue a janela de 120 a 280 ms. */
+   * dois (T6, 44 ms); o conteudo segue a janela de 40 a 200 ms. */
   float titA = formaA * (float)f05_sat(((double)pr.w - 420.0) / 200.0);
   if (titA > 0.01f) {
     float og = gfx_opacidade_grupo;

@@ -758,11 +758,24 @@ int main(void) {
   { EpgProg curto={0};curto.ini=gd_t_base()+3600;curto.fim=curto.ini+900;curto.titulo="Portrait short";curto.desc="";
     GVCh estreito={0};snprintf(estreito.id,sizeof estreito.id,"portrait-short");snprintf(estreito.nome,sizeof estreito.nome,"Portrait");
     estreito.np=1;estreito.p[0]=curto;saw_short_program=0;
-    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,NULL,0);
+    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,&(GDLinhaFoco){0},0);
     CHECK(saw_short_program,"portrait short programme keeps a compact visible title"); }
   /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
    * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
-  gv_go("cartoes");
+  {/* Grade <-> Cartoes: uma dock so. Ela desce quadro a quadro, inverte da pose
+    * em que esta e as contas de linha valem a dock assentada desde o 1o quadro. */
+    char ult0[48];snprintf(ult0,sizeof ult0,"%s",gv_pag_ult);
+    gv_pag_ult[0]=0;gd_cart_passo(0);snprintf(gv_pag_ult,sizeof gv_pag_ult,"grade");
+    float ini=gd_doca().y,ant=ini,maior=0,meio;int sobe=1,vis_ok=1,k=0;
+    gv_go("cartoes");
+    int rows=gd_cart_rows(gd_doca_em(1));
+    for(;k<8;k++){gd_cart_passo(1/60.0f);float y=gd_doca().y;sobe&=y>ant;maior=fmaxf(maior,y-ant);ant=y;vis_ok&=gd_cart_rows(gd_doca())==rows;}
+    meio=ant;gv_go("grade");gd_cart_passo(1/60.0f);
+    CHECK(sobe&&vis_ok&&meio<GD_TOPO_CARTOES&&maior<(GD_TOPO_CARTOES-ini)*.25f,"Grade to Cards moves one dock from the first frame, without a jump");
+    CHECK(gd_doca().y<meio&&meio-gd_doca().y<maior*1.5f,"going back midway starts from the current dock pose");
+    gv_go("cartoes");for(k=0;k<60;k++)gd_cart_passo(1/60.0f);
+    CHECK(gd_doca().y==GD_TOPO_CARTOES,"Cards dock settles at its board height");
+    snprintf(gv_pag_ult,sizeof gv_pag_ult,"%s",ult0);}
   gd_cart_lado=1;gd_cart_lin=gv_lin=2;gv_zone=6;focus=-1;
   CHECK(gv_tfoc==0,"entering Cards clears explicit future time focus");
   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);

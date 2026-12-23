@@ -652,12 +652,13 @@ static void gd_heroi_titulo(const char *t){
  * saindo por baixo do novo sem consultar o canal de novo. */
 typedef struct{
   char logo[600],base[160],nome[160],antes[260],titulo[256],tempo[260],depois[400],quali[16];
-  float barra;int estado;   /* 0 sem programa, 1 fora do ar, 2 no ar */
+  float barra;int estado;   /* -1 sem canal em foco (filtro vazio), 0 sem programa, 1 fora do ar, 2 no ar */
   unsigned chave;
 }GDHeroi;
 static void gd_heroi_montar(GDHeroi *h,GVCh *c){
-  EpgProg *p=gv_prog(c);time_t now=time(NULL);char hi[16],hf[16];
   memset(h,0,sizeof *h);
+  if(!c){h->estado=-1;return;}
+  EpgProg *p=gv_prog(c);time_t now=time(NULL);char hi[16],hf[16];
   {const char *n=gv_nome_disp(c,h->nome,sizeof h->nome);if(n!=h->nome)snprintf(h->nome,sizeof h->nome,"%s",n);}
   snprintf(h->logo,sizeof h->logo,"%s",c->logo);snprintf(h->base,sizeof h->base,"%s",c->nome);
   snprintf(h->quali,sizeof h->quali,"%s",gv_quali(c->nome));
@@ -687,7 +688,7 @@ static void gd_heroi_montar(GDHeroi *h,GVCh *c){
     snprintf(h->depois,sizeof h->depois,i18n("A seguir · %s · %s"),hi,next.titulo);}
 }
 static void gd_heroi_pintar(const GDHeroi *h,float a,float marca){
-  if(a<=.01f)return;
+  if(a<=.01f||h->estado<0)return;
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*marca;
   /* Logo do canal solta sobre a cena, sem disco (capsula ZqI3x transparente). */
   if(h->logo[0])guia_logo_desenhar(h->logo,h->base,(GfxRect){67,114,56,56},56,56,1,1);
@@ -715,7 +716,7 @@ static void gd_heroi_pintar(const GDHeroi *h,float a,float marca){
 }
 static void gd_heroi(float a){
   if(a<=.01f)return;
-  GVCh *c=gd_canal_heroi();if(!c)return;
+  GVCh *c=gd_canal_heroi();
   static GDHeroi cena[2];static int k;static GDTroca troca;static unsigned visto;
   GDHeroi nova;gd_heroi_montar(&nova,c);
   /* So troca com fusao quem ja estava na tela. */
@@ -731,7 +732,7 @@ static void gd_heroi(float a){
   gd_heroi_pintar(&cena[k],entra,mesma?1:entra);
   /* Som da previa: o disco so aparece com o video tocando. */
   /* O mudo some junto com a dock quando uma folha abre (VM6, spec nota 8). */
-  if((guia_preview_no_ar()||gd_vivo_fixture)&&gd_doca_opcoes.alfa>.002f){
+  if(c&&(guia_preview_no_ar()||gd_vivo_fixture)&&gd_doca_opcoes.alfa>.002f){
     GfxRect m={1802+GD_DX,353,54,54};
     float om=gfx_opacidade_grupo;gfx_opacidade_grupo=om*gd_doca_opcoes.alfa;
     gfx_cor(m,.5f,0,0,0,.4f);
@@ -967,7 +968,11 @@ static void gd_favoritos(GfxRect d){
   }
   gd_faixa_mola.x=xr;
   if(gv_reduzir_movimento()||gv_dt<=0){gd_faixa_mola.off=gd_faixa_mola.v=0;}
-  else gd_faixa_mola.off=anim_mola2(&gd_faixa_mola.v,gd_faixa_mola.off,0,gv_dt,T21_SCROLL);
+  else{
+    gd_faixa_mola.off=140*gd_rolar(&gd_faixa_mola.v,gd_faixa_mola.off/140,0);
+    /* Tecla segurada: a faixa atrasa, mas o chip em foco nunca sai da vista. */
+    if(foco>=0)gd_faixa_mola.off=anim_clamp(gd_faixa_mola.off,fminf(0,x0-xr),fmaxf(0,x1-wr-xr));
+  }
   float off=gd_faixa_mola.off,xt=fminf(fim+4,x1+4);
   int a=ref;float xa=xr+off;
   while(a>0&&xa>x0){a--;xa-=gd_faixa_w(a,conta,sizeof conta)+4;}
@@ -2344,7 +2349,7 @@ static void gd_erros_folha(void){
   gd_texto_inter=0;gd_folha_fim();
 }
 
-/* Progresso da ilha via f05_mov.h: abre 320 ms expo, conteudo 120-280 ms;
+/* Progresso da ilha via f05_mov.h: abre 320 ms expo, conteudo 40-200 ms;
  * recolhe 180 ms ease-in; reduzido: caixa no lugar e fade 120 ms. */
 static void gd_ilha_passo(float t,int abrindo){
   double u=f05_sat((double)t);
