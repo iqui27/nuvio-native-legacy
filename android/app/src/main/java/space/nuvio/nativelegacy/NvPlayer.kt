@@ -860,6 +860,7 @@ object NvPlayer {
 
     private fun prepararMain(s: Preparo, espera: Long) {
         if (!preparoAtual(s)) return
+        soltarAdiado()
         val act = activity
         if (!s.proximo && liberacoesEmCurso.get() > 0 && SystemClock.elapsedRealtime() - espera < 3000L) {
             principal.postDelayed({ prepararMain(s, espera) }, 25)
@@ -1281,6 +1282,13 @@ object NvPlayer {
         cancelarPreparo(0)
         val pedido = pedidos.incrementAndGet()
         principal.post { if (pedido == pedidos.get()) liberar() }
+    }
+    // O trailer que sai de cena: some na hora, mas o decoder so e solto depois
+    // da animacao de quem o fechou (ver ADIA_SOLTAR_MS).
+    @JvmStatic fun pararDepois() {
+        cancelarPreparo(0)
+        val pedido = pedidos.incrementAndGet()
+        principal.post { if (pedido == pedidos.get()) liberar(adiar = true) }
     }
     @Volatile private var pausaPedida = false
     @Volatile private var miniaturaTocou = false
@@ -1981,7 +1989,8 @@ object NvPlayer {
 
     // Sobe a sessao e solta tudo; qualquer callback pendente do player velho
     // morre na conferencia do numero.
-    private fun liberar() {
+    private fun liberar(adiar: Boolean = false) {
+        soltarAdiado()
         AudioFeedDiagnostics.report(force=true)
         recuperacaoLive?.cancel()
         recuperacaoLive = null
@@ -2021,11 +2030,24 @@ object NvPlayer {
             // Remove listeners before posting stop/release to the application looper.
             try { if (ouv != null) p.removeListener(ouv) } catch (e: Exception) { }
             try { if (ana != null) p.removeAnalyticsListener(ana) } catch (e: Exception) { }
-            // Esconde sem destruir a superficie (destruir acorda o callback do Media3).
-            try { sv?.layoutParams = FrameLayout.LayoutParams(1, 1) } catch (e: Exception) { }
             // A superficie velha fica com o player velho; a proxima abertura cria outra.
             superficie = null
-            liberarEmFundo(p, sv) { recursos?.let { liberarFontePreparo(it) } }
+            val soltar = Runnable {
+                // Esconde sem destruir a superficie (destruir acorda o callback do Media3).
+                try { sv?.layoutParams = FrameLayout.LayoutParams(1, 1) } catch (e: Exception) { }
+                liberarEmFundo(p, sv) { recursos?.let { liberarFontePreparo(it) } }
+            }
+            if (adiar) {
+                // O fim do decoder segura a GPU por um quadro inteiro (190-207 ms
+                // na TCL, 23/12), bem no comeco da animacao de quem fechou o
+                // trailer (o menu abrindo). O som para ja, a tela ja cobre o
+                // video, e o player so e solto depois da animacao. Qualquer
+                // abertura nova solta antes (soltarAdiado).
+                try { p.playWhenReady = false } catch (e: Exception) { Log.w(TAG, "pausa do adiado: $e") }
+                adiado = soltar
+                adiadoEm = SystemClock.elapsedRealtime()
+                principal.postDelayed(soltarNoPrazo, ADIA_SOLTAR_MS)
+            } else soltar.run()
         }
         // F07: the session cache goes with its player (released and deleted
         // off the main thread, after the canceled loaders unwind).
@@ -2085,6 +2107,30 @@ object NvPlayer {
         override fun surfaceDestroyed(h: SurfaceHolder) {
             Log.i(TAG, "[player] superficie destruida: Media3 segurou o fio principal por ${SystemClock.elapsedRealtime() - destruirIni} ms")
         }
+    }
+
+    // Espera o controle PARAR, nao um prazo fixo: quem passa os destaques um a
+    // um cairia com a tela presa no meio do movimento seguinte. O teto evita
+    // segurar o decoder enquanto alguem percorre uma fileira longa.
+    private const val ADIA_SOLTAR_MS = 600L
+    private const val ADIA_SOLTAR_TETO_MS = 6000L
+    @Volatile @JvmField var ultimaTecla = 0L
+    private var adiado: Runnable? = null
+    private var adiadoEm = 0L
+    private val soltarNoPrazo: Runnable = object : Runnable {
+        override fun run() {
+            if (adiado == null) return
+            val agora = SystemClock.elapsedRealtime()
+            val falta = ADIA_SOLTAR_MS - (agora - ultimaTecla)
+            if (falta > 0 && agora - adiadoEm < ADIA_SOLTAR_TETO_MS) principal.postDelayed(this, falta)
+            else soltarAdiado()
+        }
+    }
+    private fun soltarAdiado() {
+        val r = adiado ?: return
+        adiado = null
+        principal.removeCallbacks(soltarNoPrazo)
+        r.run()
     }
 
     // Media3 requires both calls on its application looper. Heavy renderer
@@ -2274,7 +2320,11 @@ object NvPlayer {
         lp.gravity = gravidade
         lp.leftMargin = x0
         lp.topMargin = y0
+        // A superficie que ainda nao existe nasce com este layout: nao ha plano
+        // preso na geometria de antes, entao nao ha o que recriar.
+        val nasce = !quadroVisto && sv.holder.surface?.isValid != true
         sv.layoutParams = lp
+        if (nasce) return
         // A TCL PRENDE A GEOMETRIA DO PLANO DE VIDEO: aplica o primeiro tamanho
         // e posicao da superficie e ignora as mudancas seguintes (o dono: "entra
         // recortado e nao sai; entra no esticar e fica esticado"). Recriar a
@@ -3091,7 +3141,7 @@ object NvPlayer {
         }
         // Its header first, over what plays: a dead link or a clip in place of
         // the file is known before the picture stops for anything.
-        val s = SondaDoador(act.applicationContext, ped.url, ped.cab)
+        val s = SondaDoador(act.applicationContext, ped.url, ped.cab, (player?.let { duracaoMs(it) } ?: 0) / 1000L)
         doadorPreAbrindo = s; doadorPendente = ped
         val minha = sessao
         Thread({
@@ -3269,9 +3319,10 @@ object NvPlayer {
     // Tracks of a version for the menus (audioext_sondar). C polls from its own thread.
     private val sondas = java.util.concurrent.ConcurrentHashMap<Int, SondaDoador>()
     private val sondaSeq = AtomicInteger()
-    @JvmStatic fun doadorSondar(url: String, cab: String): Int {
+    // videoMs: the length of the title that plays, 0 none.
+    @JvmStatic fun doadorSondar(url: String, cab: String, videoMs: Int): Int {
         val ctx = contexto() ?: return 0
-        val s = SondaDoador(ctx, url, cab)
+        val s = SondaDoador(ctx, url, cab, videoMs / 1000L)
         val id = sondaSeq.incrementAndGet()
         sondas[id] = s
         Thread({ s.executar() }, "nv-doador-sonda").start()
