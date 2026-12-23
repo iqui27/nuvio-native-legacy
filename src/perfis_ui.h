@@ -3,6 +3,7 @@
 
 #include "ajustes.h"
 #include "fluxo00_ui.h"
+#include "focovivo.h"
 #include "gfx.h"
 #include "layout.h"
 #include "nv_tokens.h"
@@ -24,6 +25,28 @@ static inline int perfis_ui_voltar_toque_ativo(void) {
 
 static inline void perfis_ui_cor(GfxRect r, float raio, unsigned cor, float a) {
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+
+// Foco de 0 a 1 (focovivo.h): a cor do meio entre o repouso e o foco, e a mesma
+// linha BRANCA tingida por ela. Interpolar em txt_linha criaria textura por quadro.
+static inline unsigned perfis_ui_meio(unsigned repouso, unsigned foco, float f) {
+  unsigned r = 0;
+  if (f <= 0.0f) return repouso;
+  if (f >= 1.0f) return foco;
+  for (int k = 0; k < 32; k += 8) {
+    float a = (float)((repouso >> k) & 255u), b = (float)((foco >> k) & 255u);
+    r |= (unsigned)(a + (b - a) * f + 0.5f) << k;
+  }
+  return r;
+}
+static inline void perfis_ui_tom(TxtLinha branca, float x, float y, unsigned cor, float a) {
+  txt_desenhar_tom(branca, x, y, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+// Dois pesos do mesmo texto: um cede ao outro no lugar, sem empurrar ninguem.
+static inline void perfis_ui_peso(TxtLinha repouso, float xr, TxtLinha foco, float xf, float y,
+                                  unsigned cor, float f, float a) {
+  if (f < 0.996f) perfis_ui_tom(repouso, xr, y, cor, a * (1.0f - f));
+  if (f > 0.004f) perfis_ui_tom(foco, xf, y, cor, a * f);
 }
 
 static inline void perfis_ui_texto(TxtLinha texto, GfxRect r, float a) {
@@ -115,13 +138,13 @@ static inline void perfis_ui_selo_pin(float x, float y, int emLinha, int grande,
 
 // Acao em pilula do Fluxo 00: icone de 22 e rotulo LABEL, centrados. O foco e o
 // papel elevado, sem aro; em repouso quem chama ja pintou o chip do material.
-static inline void perfis_ui_acao(GfxRect r, const char *rotulo, const char *icone, int foco, float a) {
-  unsigned tinta = foco ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG_88;
-  if (foco) { fluxo00_luz(r, a); fluxo00_papel(r, r.h * 0.5f, a); }
-  TxtLinha t = txt_linha_bruta(F00_TXT(LABEL), rotulo, GFX_TOK_BYTES(tinta), 255);
+static inline void perfis_ui_acao(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
+  unsigned tinta = perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f);
+  if (f > 0.004f) { fluxo00_luz(r, a * f); fluxo00_papel(r, r.h * 0.5f, a * f); }
+  TxtLinha t = txt_linha_bruta(F00_TXT(LABEL), rotulo, 255, 255, 255, 255);
   float x = r.x + (r.w - 22 - NV_SP_BUTTONS - t.w) * 0.5f;
   perfis_ui_icone((GfxRect){x, r.y + (r.h - 22) * 0.5f, 22, 22}, icone, tinta, a);
-  txt_desenhar_alpha(t, x + 22 + NV_SP_BUTTONS, r.y + (r.h - t.h) * 0.5f, a * GFX_TOK_A(tinta));
+  perfis_ui_tom(t, x + 22 + NV_SP_BUTTONS, r.y + (r.h - t.h) * 0.5f, tinta, a);
 }
 
 // O loader-circle das pranchas: `lado` é a caixa de 24 do ícone, com o traço de 2.

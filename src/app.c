@@ -1841,6 +1841,7 @@ static const char *appLiveTvMotivo(void) {
 
 static void appAbrirTelaInicialPerfil(void);
 static void trocaCongelar(void);
+static void trocaCongelarTudo(void);
 static int  appTratarTeclaCor(const SDL_Event *e, int contexto);
 static void abrirTelaFilha(Tela nova);
 static void trocarTela(Tela nova) {
@@ -11346,7 +11347,7 @@ void app_atualizar(float dt, Uint32 agora) {
       (roteiro_pediu_trocar_perfil && roteiro_pediu_trocar_perfil())) {
     player_descartar_retido();
     fontevolta_esquecer("troca de usuario");
-    trocaCongelar();
+    trocaCongelarTudo();
     invalidarPerfil();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
@@ -13081,7 +13082,7 @@ static void trocaPintar(void) {
   float falta = 1.0f - troca.t;
   gfx_mini_desenhar(&troca.m, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, falta * falta);
 }
-static void trocaCongelar(void) {
+static void trocaCongelarCom(int tudo) {
   GfxMini novo = {0};
   float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
   Uint32 agora = SDL_GetTicks();
@@ -13097,6 +13098,8 @@ static void trocaCongelar(void) {
     if (srvsetup_aberto()) srvsetup_desenhar(agora);
     if (!detail_cobre_tela()) vertudo_desenhar(agora);
     detail_desenhar(agora);
+    if (tudo && menu_visivel() && sidebar_permitida()) menu_desenhar(agora);
+    if (tudo) ilha_desenhar(agora);
   }
   if (troca.ativa) trocaPintar();
   gfx_mini_terminar();
@@ -13106,6 +13109,10 @@ static void trocaCongelar(void) {
   troca.t = 0.0f;
   troca.ativa = troca.inteira = 1;
 }
+static void trocaCongelar(void) { trocaCongelarCom(0); }
+// Para o login e a escolha de perfil, que nao desenham menu nem ilha: os dois saem
+// junto com a cena, em vez de sumirem num quadro.
+static void trocaCongelarTudo(void) { trocaCongelarCom(1); }
 // Por cima da cena nova. O primeiro quadro mostra so a copia (trocaSoCopia): pintar
 // a cena velha, a nova e a copia no mesmo quadro daria um tranco na hora da tecla.
 static void trocaDesenhar(void) {
