@@ -269,6 +269,7 @@ typedef struct {
   float w;                 // largura do conteudo (sem o recuo)
   float ds;                // o trecho do medidor no fim da linha (0 = nada)
   int temIcone, temTxt, temFim, temVel;
+  float daPil;   // 1 = o cabecalho ainda e a capsula (hora grande, sem titulo); 0 = e o da folha
 } Linha;
 
 void plrilha_hora_atual(char *h, size_t n) {
@@ -562,6 +563,21 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
 // tOff/tK: o texto sai da linha (#205, `insetEsq`): ele desenha em x+tOff e
 // abre mao do seu espaco na razao tK (1 = fora da linha; o resto encolhe para
 // a direita, onde o relogio continua encostado).
+// A capsula vira o cabecalho da folha (e volta) em 120 ms: a hora vai de um corpo
+// ao outro encostada no avatar, o "Termina as" sai e o titulo entra.
+static float cabK;
+static char cabTitulo[160];
+static float cabX;
+static PlrPilConteudo cabPil;
+// O titulo espera o "Termina as" sair: na caixa ainda estreita os dois se cruzam.
+static float cabTituloA(float k) { return anim_clamp((k - 0.3f) / 0.7f, 0.0f, 1.0f); }
+static void horaCabecalho(float direita, float yc, float k, float a) {
+  char h[16];
+  horaAgora(h, sizeof h, NULL, 0, 1);
+  TxtLinha g = txt_linha(horaEst(), h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha m = txt_linha(TXT_HERO_META, h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  plrTextoMorfa(g, m, k, direita - anim_mistura((float)g.w, (float)m.w, k), yc, 1, 1, 1, a);
+}
 static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float yc, float a, float tOff, float tK) {
   float cr = 1, cg = 1, cb = 1;
   if (a < 0.01f) return;
@@ -577,7 +593,8 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
   }
   if (L->temTxt) {
     // Na folha a linha de base do titulo fica 3 px acima da da hora (F11-03).
-    txt_desenhar_alpha(L->txt, x + tOff, yc - (float)L->txt.h * 0.5f - (p->folha || p->tituloP5c ? 3.0f : 0.0f), a);
+    txt_desenhar_alpha(L->txt, x + tOff, yc - (float)L->txt.h * 0.5f - (p->folha || p->tituloP5c ? 3.0f : 0.0f),
+                       a * cabTituloA(1.0f - L->daPil));
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x + tOff;
 #endif
@@ -604,7 +621,8 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     if (ks > 0.01f) plrui_sep(x, yc, a * ks);
     x += (1.0f + 12.0f) * ks;
   }
-  txt_desenhar_alpha(L->hora, x, yc - (float)L->hora.h * 0.5f, a);
+  if (L->daPil > 0.0f) horaCabecalho(x + (float)L->hora.w, yc, 1.0f - L->daPil, a);
+  else txt_desenhar_alpha(L->hora, x, yc - (float)L->hora.h * 0.5f, a);
   x += (float)L->hora.w;
   if (L->temFim) {
     x += 12.0f;
@@ -834,6 +852,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   pilH = liveP0 ? PLRILHA_PAAPC_H : CAB_H;
   d21Pilula = !corpo && dsP == DS_DESLIGADO && !(p->insetEsq > 0.0f);
 
+  { int folha = !d21Pilula && p->folha && p->insetEsq > 0.0f && p->texto;
+    if (folha && cabK <= 0.0f) cabPil = pilAtual;
+    cabK = anim_clamp(cabK + (folha ? dt : -dt) / 0.12f, 0.0f, 1.0f);
+    if (folha && (red || hAntes <= 0.0f)) cabK = 1.0f;
+    if (red && !folha) cabK = 0.0f;
+    if (folha) { snprintf(cabTitulo, sizeof cabTitulo, "%s", p->texto); cabX = p->insetEsq; } }
+
   if (d21Pilula) {
     char hStr[16];
     float clockW, leftW;
@@ -886,8 +911,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         float curva = pilMorphExpande ? modal21_curva_abrir(u) : modal21_curva_fechar(u);
         W = anim_mistura(pilMorphDeW, pilMorphParaW, curva);
         vW = 0.0f;
-        pilFadeSai = 1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f);
-        pilFadeEntra = anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f);
+        // Fusao: o que sai ainda some quando o novo ja aparece; a capsula nunca fica vazia.
+        pilFadeSai = 1.0f - anim_clamp(pilMorphT / 80.0f, 0.0f, 1.0f);
+        pilFadeEntra = anim_clamp((pilMorphT - 60.0f) / fminf(160.0f, pilMorphDur - 60.0f), 0.0f, 1.0f);
       }
       if (u >= 1.0f) {
         pilMorphAtivo = 0;
@@ -1048,7 +1074,11 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       shotTxtX = hx; shotFimX = hx + (float)L.hora.w; shotTemFim = 0;
 #endif
       if (conteudoVivo) {
-      txt_desenhar_alpha(L.hora, hx, yc - (float)L.hora.h * 0.5f, A);
+      if (cabK > 0.0f) {   // a folha que acabou de recolher ainda entrega o titulo
+        TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, cabTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
+        horaCabecalho(hx + (float)L.hora.w, yc, cabK, A);
+        txt_desenhar_alpha(t, R.x + cabX, yc - (float)t.h * 0.5f - 3.0f, A * cabTituloA(cabK));
+      } else txt_desenhar_alpha(L.hora, hx, yc - (float)L.hora.h * 0.5f, A);
       gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
               GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A);
       menu_avatar(ax, ay, avD, A);
@@ -1063,6 +1093,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
           desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
           if (pilFadeEntra > leftA) leftA = pilFadeEntra;
         }
+        if (pilMorphAtivo && pilSaindo.ativa && pilAtual.ativa) leftA = 1.0f;   // o divisor e dos dois
         if (leftA > 0.01f) {
           gfx_cor((GfxRect){ leftSepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
                   GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
@@ -1087,6 +1118,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         float wAnc = L.w - (ins ? (float)L.txt.w + 12.0f + (p->pontos > 0 ? 0.0f : 13.0f) : 0.0f);
         float ex = R.x + R.w - bordaD - wAnc;
         k = anim_clamp((R.w - (wAnc + 28.0f + bordaD)) / 40.0f, 0.0f, 1.0f);
+        L.daPil = ins && p->folha ? 1.0f - cabK : 0.0f;
+        if (L.daPil > 0.0f && cabPil.ativa)
+          desenharEsquerdaD21(&cabPil, R.x + R.w - bordaD - (float)L.hora.w - 2.0f * PIL_AVATAR_GAP - 1.0f, yc,
+                              A * anim_clamp(1.0f - cabK * 2.5f, 0.0f, 1.0f));
         lx = lx + (ex - lx) * k;
         desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f);
         if (cabAv && k > 0.0f) {
