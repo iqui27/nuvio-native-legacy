@@ -1043,7 +1043,7 @@ static void okBarra(void) {
 }
 
 void teclado_comecar_maiusculas(void) { if (emCamadas) caixa = 2; }
-int teclado_voz_disponivel(void) { return vozOk(); }
+int teclado_voz_disponivel(void) { return teclado_modo_existe(TECLADO_MODO_FALAR); }
 void teclado_voz_abrir(void) {
   if (!teclado_aberto() || !vozOk()) return;
   fileira = -1; coluna = TE_B_FALAR;
