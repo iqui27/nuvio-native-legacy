@@ -1,5 +1,5 @@
 // Ficha da pessoa no Cinema B, sem renderer: a duracao do filme sai da meta em
-// qualquer idioma do app.
+// qualquer idioma do app, e o texto sob o cartaz acaba antes da fileira de baixo.
 #include "../src/filmo.c"
 #include <assert.h>
 #include "descoberta.h"
@@ -30,8 +30,20 @@ static void duracoes(void) {
   idioma = 0;
 }
 
+// Titulo de 29 por linha, papeis de 27, personagem de 28 (fcGrade).
+static void textoSobOCartaz(void) {
+  for (int t = 1; t <= 2; t++)
+    for (int p = 1; p <= 2; p++) {
+      float h = 29.0f * (float)t + 14.0f + 27.0f * (float)p;
+      int n = fcPersonagemLinhas(h);
+      assert(FC_GR_H + 2.0f + h + 28.0f * (float)n <= FC_GR_PASSO_Y);
+      assert(n == (t == 2 && p == 2 ? 1 : 2));
+    }
+}
+
 int main(void) {
   duracoes();
+  textoSobOCartaz();
   puts("filmocb_grade: OK");
   return 0;
 }

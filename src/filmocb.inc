@@ -930,6 +930,10 @@ static void fcPersonagem(const FmCredito *c, char *dst, size_t n) {
   else if (c->voz) { if (per[0]) snprintf(dst, n, i18n("voz de %s"), per); else snprintf(dst, n, "%s", i18n("narração")); }
   else if (per[0]) snprintf(dst, n, i18n("como %s"), per);
 }
+// Linhas do personagem sob o cartaz: duas quando cabem antes da fileira de
+// baixo, uma quando o titulo e os papeis ja tomaram duas cada. `h` = do titulo
+// ao fim dos papeis.
+static int fcPersonagemLinhas(float h) { return FC_GR_H + 2.0f + h + 2.0f * 28.0f > FC_GR_PASSO_Y ? 1 : 2; }
 // Quantos titulos do nucleo tem o papel (os chips de Outros papeis).
 static int fcPapelN(const FdFicha *d, int papel) {
   int n = 0;
@@ -1066,7 +1070,7 @@ static void fcGradeLista(const FdFicha *d, const int *lista, int n, float rolar,
     h += 14.0f + fcPapeis(b, rr.x, rr.y + FC_GR_H + 14.0f + h, FC_GR_W, a * e);
     fcPersonagem(c, b, sizeof b);
     txt_bloco_corta_bruto(TXT_CB_22M, b, GFX_TOK_BYTES(NV_C_GLASS_FG_62), rr.x, rr.y + FC_GR_H + 2.0f + h,
-                          FC_GR_W, 28.0f, a * e * GFX_TOK_A(NV_C_GLASS_FG_62), 2);
+                          FC_GR_W, 28.0f, a * e * GFX_TOK_A(NV_C_GLASS_FG_62), fcPersonagemLinhas(h));
   }
   // Outros papeis: depois da ultima linha, com papel filtrado (CF-09).
   if (filtro.papel != FM_P_TODOS) {
