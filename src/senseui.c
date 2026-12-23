@@ -16,6 +16,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "nv_tokens.h"
 #include "perfis.h"
 #include "perfisessao.h"
@@ -46,7 +47,7 @@ extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
 #include "sensesaude.h"
 extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
-extern __attribute__((weak)) void menu_avatar(float x, float y, float size, float alpha);
+extern __attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha);
 extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
@@ -802,8 +803,8 @@ static float proximoBlocoY(int b, float curY) {
 // A pilula da frase na barra superior: largura pelo texto em todos os
 // estados; no Ouvindo ela estica ate perto do botao de microfone.
 static float larguraPilhaFrase(void) {
-  /* todas as pranchas: a barra vai de palco+32 a x 1638, seja qual for a largura */
-  return SUI_W - 266.0f;
+  /* a barra vai de palco+32 ate 12 antes do botao de ajustes, em qualquer largura */
+  return SUI_W - 32.0f - (REL_PAD + REL_COLA + REL_VAGA + 16.0f + 48.0f) - 12.0f;
 }
 
 static void pararVozSeAtiva(void);
@@ -1029,6 +1030,9 @@ int senseui_voltou_dock(void) {
 static float duracaoA = .24f;
 static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
+  /* reaberto por dentro (limpar, tentar, outra pergunta): segue sendo da pausa */
+  int daPausa = S.aberta && S.daPausa;
+  if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   daDock = voltarDock = 0;
   abertaDaIlha = recolhida && !iniciarOuvindo;
   duracaoA = recolhida ? .48f : .24f;
@@ -1036,7 +1040,8 @@ void senseui_abrir(int iniciarOuvindo) {
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
   S.aberta = 1;
-  S.pausa = S.daPausa = SP_NADA;
+  S.pausa = SP_NADA;
+  S.daPausa = daPausa;
   S.pediuCentral = 0;
   S.temPedTitulo = 0;
   S.pedTocar = 0;
@@ -1075,9 +1080,10 @@ void senseui_abrir_pausa(void) {
   senseui_abrir(0);
   if (!sensepausa_ler) return;
   S.daPausa = 1;
-  S.frase[0] = S.parcial[0] = 0;
   psAbrir();
-  if (!pendente) psIr(SP_RESUMO);
+  if (pendente) return;   /* a pilula segue com a frase do pedido */
+  S.frase[0] = S.parcial[0] = 0;
+  psIr(SP_RESUMO);
 }
 
 void senseui_abrir_frase(const char *frase) {
@@ -2139,6 +2145,7 @@ static void acionarTarget(int tIdx) {
     /* I1-04 (TlIUr): o pedido reaberto pela pilula e cancelado volta ao
        relogio neutro e devolve o controle a origem */
     if (abertaDaIlha) { abertaDaIlha = 0; senseui_fechar(); return; }
+    if (S.daPausa) { S.frase[0] = S.parcial[0] = 0; psIr(SP_RESUMO); return; }
     S.est = senseacao_overlay_estado(&S.resp);
     construirTargets(0.0f);
     garantirFocoValido();
@@ -3275,6 +3282,15 @@ static void desenharPilhaVidro(GfxRect r, const char *rotulo, int ehChaveI18n,
 // Chrome da direita: ajustes do Sense, relogio e avatar (seta de recolher fica
 // integrada na propria pilula da frase, como nos refs).
 static void avatarSense(int indice, const char *nome, GfxRect av, TxtEstilo est, float a);
+// O rosto da capsula do relogio: o MESMO disco de todas as telas, para a pilula
+// da Home virar a barra do Sense sem trocar de avatar no caminho.
+static void avatarRelogio(float dir, float yc, float a) {
+  const ContaPerfil *cp;
+  if (menu_avatar_d21) { menu_avatar_d21(dir - REL_AV, yc - REL_AV * 0.5f, REL_AV, a); return; }
+  cp = perfis_item_ativo();
+  avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ dir - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV },
+              TXT_PAPEL_CAPTION_STRONG, a);
+}
 static void horaBarra(char *hora, size_t cap) {
   time_t agoraSeg = time(NULL);
   struct tm tmv;
@@ -3289,22 +3305,17 @@ static void horaBarra(char *hora, size_t cap) {
 #endif
 }
 static void desenharChromeDireita(float a) {
-  /* medidas das pranchas a partir da borda direita do palco: ajustes 48 com
-     centro em -198, hora centrada em -130, divisor em -83 e avatar 36 em -51 */
+  /* a capsula do relogio (relogiocap.h) no canto do palco; ajustes de 48 antes dela */
   float cy = SUI_BAR_PILL_Y + SUI_BAR_H * 0.5f, dir = SUI_X + SUI_W;
-  { GfxRect aj = { dir - 222.0f, cy - 24.0f, 48.0f, 48.0f };
+  { GfxRect aj = { dir - REL_PAD - REL_COLA - REL_VAGA - 16.0f - 48.0f, cy - 24.0f, 48.0f, 48.0f };
     corTok(aj, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
     gfx_icone((GfxRect){ aj.x + 14.0f, aj.y + 14.0f, 20.0f, 20.0f }, "aj_sliders-horizontal",
               GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * a); }
   { char hora[8];
     horaBarra(hora, sizeof hora);
-    TxtLinha th = txt_linha_bruta(TXT_PAPEL_BODY_L, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(th, dir - 130.0f - (float)th.w * 0.5f, cy - (float)th.h * 0.5f, a); }
-  corTok((GfxRect){ dir - 83.0f, cy - 10.0f, 1.0f, 20.0f }, 0.0f,
-         ajustes_vidro() ? NV_C_GLASS_DIVIDER : NV_C_ISLAND_SOLID_STROKE, a);
-  { const ContaPerfil *cp = perfis_item_ativo();
-    avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ dir - 69.0f, cy - 18.0f, 36.0f, 36.0f },
-                TXT_PAPEL_CAPTION_STRONG, a); }
+    rel_so_hora(dir - REL_PAD - REL_COLA, cy, hora, a); }
+  rel_fio(dir - REL_PAD - REL_AV - REL_GAP - 1.0f, cy, a);
+  avatarRelogio(dir - REL_PAD, cy, a);
 }
 
 // A pilula da frase com o glifo vivo, ondas de voz / seta integrada e badge no orbe.
@@ -4525,26 +4536,24 @@ static void desenharEscutaCompacta(float a) {
   const char *rot = i18n("Ouvindo…");
   char hora[12] = "";
   float wt = (float)txt_largura(TXT_VOD_20M, rot), wh = 0.0f, w, x, yc, u = red ? 1.0f : a, ct;
-  if (rel) { horaBarra(hora, sizeof hora); wh = (float)txt_largura(TXT_VOD_21S, hora); }
-  /* unHGa: 17 ate o fio, 9 ate a hora, 13 ate o rosto de 36 e 14 de recuo */
-  w = 50.0f + wt + (rel ? 26.0f + wh + 13.0f + 36.0f + 14.0f : 18.0f);
+  if (rel) { horaBarra(hora, sizeof hora); wh = rel_vaga(rel_hora_w(hora)); }
+  /* 17 ate o fio, 9 ate a vaga da hora; dai em diante, a capsula em repouso */
+  w = 50.0f + wt + (rel ? 26.0f + wh + REL_COLA + REL_PAD : 18.0f);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
-  r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, 56.0f };
-  r.x = c.x + c.w - r.w; yc = r.y + 28.0f;
-  gfx_sombra_caixa(r, 28.0f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
+  r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, c.h };
+  r.x = c.x + c.w - r.w; yc = r.y + r.h * 0.5f;
+  gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
   gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_0B1120), a);
-  if (!gfx_sense_material(r, 28.0f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
-    gfx_cor((GfxRect){ r.x + 28.0f, r.y + 47.0f, r.w - 56.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a);
+  if (!gfx_sense_material(r, r.h * 0.5f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
+    gfx_cor((GfxRect){ r.x + 28.0f, r.y + r.h - 9.0f, r.w - 56.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a);
   gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);
   x = r.x + r.w - w;   /* o conteudo fica ancorado a direita enquanto ela abre */
   if (rel) {
-    const ContaPerfil *cp = perfis_item_ativo();
     float xh = x + 50.0f + wt + 26.0f;
-    txtC(TXT_VOD_21S, hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), xh, yc, wh + 4.0f, a);
+    rel_so_hora(xh + wh, yc, hora, a);
+    rel_fio(xh + wh + REL_GAP, yc, a);
     /* o mesmo rosto da pilula do relogio, na cor do perfil ($profile) */
-    if (menu_avatar) menu_avatar(xh + wh + 13.0f, yc - 18.0f, 36.0f, a);
-    else avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ xh + wh + 13.0f, yc - 18.0f, 36.0f, 36.0f },
-                TXT_PAPEL_CAPTION_STRONG, a);
+    avatarRelogio(xh + wh + REL_COLA, yc, a);
   }
   ct = anim_clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (ct < 0.01f) return;

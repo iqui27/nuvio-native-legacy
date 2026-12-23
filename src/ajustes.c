@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "relogiocap.h"
 #include "psestilos.h"
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
@@ -47,6 +48,7 @@
 #include "perfisessao.h"
 #include "guia.h"
 #include "folhatv.h"
+#include "ajustes_folha_foco.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
@@ -13873,7 +13875,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
     size_t n = strlen(dito);
     if (n && dito[n - 1] == '.') dito[n - 1] = 0;
-    ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", dito, 4500u, 0);
+    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-pin", .tipo = ILHA_OK, .icone = "aj_check",
+                                   .texto = dito, .ms = 4500u, .comHora = 1 });
     uxAviso[0] = 0;
   }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;

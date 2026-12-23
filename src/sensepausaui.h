@@ -154,11 +154,13 @@ static void psMotivoEnvio(int motivo, int http) {
 }
 static void psEnvioPasso(Uint32 agora) {
   AvisosEnvio i;
-  if (P.relEstado != 1 || !avisos_envio_info) return;
-  if (P.relLidoEm && agora - P.relLidoEm < PS_ENVIO_MS) return;
+  if ((P.relEstado != 1 && P.relEstado != 3) || !avisos_envio_info) return;
+  /* depois da falha a leitura e espacada: o app reenvia sozinho quando a rede volta */
+  if (P.relLidoEm && agora - P.relLidoEm < (P.relEstado == 3 ? 4u : 1u) * PS_ENVIO_MS) return;
   P.relLidoEm = agora ? agora : 1u;
   avisos_envio_info(&i);
-  if (i.quando < P.relDesde || i.estado == 0 || i.estado == 1) return;
+  if (i.quando < P.relDesde || i.estado == 0) return;
+  if (i.estado == 1) { P.relEstado = 1; return; }
   if (i.estado == 2) {
     P.relEstado = 2;
     if (!i.codigo[0] || !resolverregra_codigo_exibir || !resolverregra_codigo_exibir(i.codigo, P.relCodigo, sizeof P.relCodigo))
@@ -170,14 +172,26 @@ static void psEnvioPasso(Uint32 agora) {
 static void psFocar(const char *id) {
   for (int i = 0; i < S.nTargs; i++) if (!strcmp(S.targs[i].id, id)) { S.foco = i; animarFocoAlvos(0.0f); return; }
 }
+// Sair da resposta para o resumo a descarta (nada mais a reabre), menos quando
+// ela ainda tem um Desfazer a oferecer na ilha ao fechar.
+static void psLargarResposta(void) {
+  if (senseacao_escolha5_ativo()) { senseacao_escolha5_guardar(); senseacao_escolha5_descartar(); }
+  if (senseacao_sofa_ativo()) senseacao_sofa_descartar();
+  if (senseacao_mix_ativo()) senseacao_mix_descartar();
+  if (S.resp.temUndo && S.resp.undoDisponivel && !S.resp.undoDesfeito) return;
+  senseacao_limpar();
+  memset(&S.resp, 0, sizeof S.resp);
+  S.ultimaGenPronta = S.ultimaGenFoco = 0;
+}
 static void psIr(int cena) {
   int de = S.pausa;
+  if (de == SP_NADA) psLargarResposta();
   if (de == SP_VELOC && cena != SP_VELOC && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   S.pausa = cena;
   S.est = SENSE_EST_LIVRE;
   S.overlay = OVERLAY_NENHUM;
   S.scrollY = S.scrollAlvo = 0.0f;
-  if (cena == SP_VELOC) { memset(&P.v, 0, sizeof P.v); P.barra = 0.0f; diagnostico_vazao_pausa_iniciar(); P.v.estado = DIAG_VP_MEDINDO; }
+  if (cena == SP_VELOC) { memset(&P.v, 0, sizeof P.v); P.v.kbps = P.v.esperaMs = -1; P.barra = 0.0f; diagnostico_vazao_pausa_iniciar(); P.v.estado = DIAG_VP_MEDINDO; }
   if (cena == SP_RELAT) psEnviar();
   construirTargets(0.0f);
   psFocar(cena == SP_RESUMO ? (de > SP_RESUMO && P.volta[0] ? P.volta : "sp-voltar")
@@ -283,9 +297,11 @@ static void psPasso(float dt, Uint32 agora) {
   S.est = SENSE_EST_LIVRE;
   if (sensepausa_tocando() && S.pausa == SP_VELOC && P.v.estado == DIAG_VP_MEDINDO) { psIr(SP_RESUMO); return; }
   if (S.pausa == SP_VELOC) {
-    int antes = P.v.estado;
+    int antes = P.v.estado, kbps = P.v.kbps;
     float alvo;
     diagnostico_vazao_pausa_ler(&P.v);
+    /* entre uma fonte e a outra fica o ultimo numero: o corpo de 88 nao pisca */
+    if (antes == DIAG_VP_MEDINDO && P.v.estado == DIAG_VP_MEDINDO && P.v.kbps < 0) P.v.kbps = kbps;
     alvo = P.v.estado == DIAG_VP_MEDINDO && P.v.janela > 0 && P.v.fonte[0] ? (float)P.v.segundo / (float)P.v.janela : 0.0f;
     P.barra = anim_politica_reduzida ? alvo : anim_mola(P.barra, alvo, dt, 8.0f);
     if (P.v.estado != antes) {

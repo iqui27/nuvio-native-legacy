@@ -18,6 +18,7 @@
 #include "idioma.h"
 #include "js.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "nv_tokens.h"
 #include "nuvem.h"
 #include "tela21.h"
@@ -5194,23 +5195,20 @@ static void hubTopChrome(Uint32 agora, int busy, float entry) {
   }
 
   if (pendente || busy) {
-    plrui_anel(1540.0f, 64.0f, 24.0f, 1, agora, entry);
-    hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Conferindo…"), 1564.0f, 54.0f, 128.0f, NV_C_GLASS_MUT, entry, 0);
+    plrui_anel(1516.0f, 64.0f, 24.0f, 1, agora, entry);
+    hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Conferindo…"), 1540.0f, 54.0f, 128.0f, NV_C_GLASS_MUT, entry, 0);
   }
 
-  GfxRect pill = {1700.0f, 32.0f, 172.0f, 64.0f};
-  if (hubVidro()) plrui_material(pill, 32.0f, 0, entry);
-  else {
-    hubCor(pill, 32.0f, NV_C_SOLID_CHIP, entry);
-    hubAnel(pill, 32.0f, 1.0f, NV_C_ISLAND_SOLID_STROKE, entry);
-  }
   char hhmm[16], init[8];
   hubClockAvatarGet(hhmm, sizeof hhmm, init, sizeof init);
-  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), hhmm, 1726.0f, 49.0f, 70.0f, NV_C_TEXT_PRIMARY, entry, 0);
-  hubCor((GfxRect){1801.0f, 46.0f, 1.0f, 36.0f}, 0.0f, NV_C_GLASS_DIVIDER, entry);
-  hubCor((GfxRect){1813.0f, 45.0f, 38.0f, 38.0f}, NV_R_PILL, NV_C_AVATAR_VIOLET, entry);
-  TxtEstilo ie = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
-  hubTxtBruta(ie, init, 1832.0f - largura(ie, init) * 0.5f, 54.0f, 30.0f, NV_C_TEXT_PRIMARY, entry, 0);
+  float pw = rel_largura(hhmm);
+  GfxRect pill = {NV_TELA_W - REL_MARGEM_D - pw, REL_TOPO, pw, REL_H};
+  if (hubVidro()) plrui_material(pill, REL_H / 2, 0, entry);
+  else {
+    hubCor(pill, REL_H / 2, NV_C_SOLID_CHIP, entry);
+    hubAnel(pill, REL_H / 2, 1.0f, NV_C_ISLAND_SOLID_STROKE, entry);
+  }
+  rel_desenhar(pill.x + pill.w - REL_PAD, REL_YC, hhmm, entry);
 }
 
 static void desenhar(Uint32 agora);

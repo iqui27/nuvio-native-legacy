@@ -495,18 +495,18 @@ static float tvSeletor(float xDir) {
                              tvAbaF[id[k]] > 0.5f ? TV_TINTA : NV_C_GLASS_FG);
   }
   x = xDir - (w[0] + w[1] + 16.0f);
-  tvCor((GfxRect){ x, 48.0f, w[0] + w[1] + 16.0f, 64.0f }, 32.0f, TV_SEG, 1.0f);
+  tvCor((GfxRect){ x, REL_TOPO, w[0] + w[1] + 16.0f, REL_H }, REL_H * 0.5f, TV_SEG, 1.0f);
   xDir = x;
   x += 6.0f;
   for (k = 0; k < 2; k++) {
     int ativo = (id[k] == AG_CAB_MES) == (vistaMes != 0);
     float f = tvAbaF[id[k]];
-    GfxRect r = { x, 54.0f, w[k], 52.0f };
+    GfxRect r = { x, REL_TOPO + 6.0f, w[k], 52.0f };
     if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCab, NULL, id[k], 0);
     if (ativo) tvCor(r, 26.0f, TV_SEGON, 1.0f - f);
     tvCta(r, 26.0f, f);
-    if (f > 0.5f) tvTxt(TXT_VOD_26B, rot[k], TV_TINTA, x + 28.0f, 65.0f, w[k], 1.0f);
-    else tvTxt(ativo ? TXT_VOD_26B : TXT_VOD_26S, rot[k], ativo ? NV_C_GLASS_FG : TV_APOIO, x + 28.0f, 65.0f, w[k], 1.0f);
+    if (f > 0.5f) tvTxt(TXT_VOD_26B, rot[k], TV_TINTA, x + 28.0f, REL_TOPO + 17.0f, w[k], 1.0f);
+    else tvTxt(ativo ? TXT_VOD_26B : TXT_VOD_26S, rot[k], ativo ? NV_C_GLASS_FG : TV_APOIO, x + 28.0f, REL_TOPO + 17.0f, w[k], 1.0f);
     x += w[k] + 4.0f;
   }
   return xDir;
@@ -515,7 +515,7 @@ static void tvCabecalho(const TvArea *A, int n) {
   char sub[240] = "";
   float selX = tvSeletor(tvSeletorDir()), w;
   int i, comData = 0;
-  if (!menu_pilula_titulo()) tvTitulo(TXT_VOD_56B, i18n("Agenda"), -1.0f, A->x, 48.0f, selX - A->x - 20.0f, 1.0f);
+  if (!menu_pilula_titulo()) tvTitulo(TXT_VOD_56B, i18n("Agenda"), -1.0f, A->x, REL_TOPO, selX - A->x - 20.0f, 1.0f);
   for (i = 0; i < n; i++) if (temData(agenda_lista(i))) comData++;
   if (n) snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                      : "%d séries com data confirmada · %d acompanhadas"), comData, n);
@@ -523,9 +523,9 @@ static void tvCabecalho(const TvArea *A, int n) {
   // vazio, que na Lista tem lugar proprio, vai na linha da contagem.
   else if (vistaMes) snprintf(sub, sizeof sub, "%s", i18n("Salve uma série ou comece a assistir para ela aparecer aqui"));
   if (agenda_atualizando()) tvJunta(sub, sizeof sub, i18n("Carregando…"));
-  w = tvTxt(TXT_VOD_26M, sub, TV_APOIO, A->x, 122.0f, A->w, 1.0f);
+  w = tvTxt(TXT_VOD_26M, sub, TV_APOIO, A->x, REL_TOPO + 74.0f, A->w, 1.0f);
   // No Mes o aviso de fonte nao tem coluna: segue na mesma linha da contagem.
-  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, 122.0f, A->w - w - 24.0f, 1.0f);
+  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, REL_TOPO + 74.0f, A->w - w - 24.0f, 1.0f);
 }
 
 // --- AG-01, AG-02: a serie em foco e a lista ---------------------------------

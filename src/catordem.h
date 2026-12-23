@@ -47,6 +47,10 @@ const char *catordem_chave(int i);        // "" fora da faixa
 // a curta (<addonId>_<tipo>_<catalogoId>) e a de desativar, que carrega a URL
 // base e o nome do catalogo.
 int catordem_oculta(const char *chave, const char *chaveDesativar);
+// As duas perguntas da reconciliacao para uma lista inteira, numa trava so:
+// `ocultas[i]` = catordem_oculta(chaves[i], chaves[i]); `naOrdem[i]` = a chave
+// esta na ordem da conta.
+void catordem_situacao(const char *const *chaves, int n, int *ocultas, char *naOrdem);
 
 // A REGRA, num lugar so. Recebe as chaves locais na ordem em que ja estavam e
 // escreve em `saida` os INDICES delas na ordem final: primeiro as que o remoto

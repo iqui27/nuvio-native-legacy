@@ -39,7 +39,7 @@ for path in (motion['contractBoard'], motion['framesBoard']):
 header=(ROOT/'src/nv_tokens.h').read_text()
 tri=(ROOT/'src/ajustes_tri.inc').read_text()+(ROOT/'src/ajustes_tri_pagina.inc').read_text()
 ux=(ROOT/'src/ajustes_ux_v2.inc').read_text()
-checks=[(r'^#define NV_MOTION_SETTINGS_SCENE_MS\s+220\b',header,'scene 220 ms'),(r'^#define NV_MOTION_SETTINGS_DEPTH_MS\s+320\b',header,'depth 320 ms'),(r'^#define NV_MOTION_FADE_REDUCED_MS\s+120\b',header,'reduced fade 120 ms'),(r'pgP = pgPT >= 1 \? \(float\)pgDest',tri,'exact depth endpoint'),(r'ajustes_animacoes_reduzidas\(\).*120\.0f',ux,'reduced branch')]
+checks=[(r'^#define NV_MOTION_SETTINGS_SCENE_MS\s+220\b',header,'scene 220 ms'),(r'^#define NV_MOTION_SETTINGS_DEPTH_MS\s+320\b',header,'depth 320 ms'),(r'^#define NV_MOTION_FADE_REDUCED_MS\s+120\b',header,'reduced fade 120 ms'),(r'pgP = pgMola\(&pgPV, pgP, \(float\)pgDest, dt, PG_W\)',tri,'exact depth endpoint'),(r'ajustes_animacoes_reduzidas\(\).*120\.0f',ux,'reduced branch')]
 for pat,text,label in checks:
     if not re.search(pat,text,re.M|re.S): die(label)
 print(f"PASS: {len(manifest['pairs'])} PNG pairs at 1920x1080 ({fresh} fresh native app captures)")

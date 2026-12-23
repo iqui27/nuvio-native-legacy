@@ -68,7 +68,6 @@ int  biblioteca_comprado(int indiceCatalogo);
 // excluir): app.c desenha o relogio por cima e o apaga na mesma medida.
 float biblioteca_veu(void);
 // Poe o relogio na linha do cabecalho destas telas (depois de ilha_posicionar).
-void biblioteca_ancorar_relogio(void);
 
 // Estado da lista aberta para os testes de tela: modo de edicao (0 nada, 1 ordem,
 // 2 notas), chip em foco, posicao do titulo pego (-1 solto), QR na tela, fileira.

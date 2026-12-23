@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ajustes.h"
+#include "relogiocap.h"
 #include "anim.h"
 #include "celbotao.h"
 #include "fluxo00_ui.h"
@@ -360,21 +361,10 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
 }
 // O relogio e o perfil acompanham o canto enquanto a capsula vira folha.
 static inline void tfTopo(GfxRect r, float perg, float p, float a) {
-  char hora[16] = "", ini[8] = "";
-  unsigned cor = NV_C_AVATAR_VIOLET;
-  float xc, yc;
-  TxtLinha t;
+  char hora[16] = "";
   if (a <= 0.004f) return;
   hora_tela_t(hora, sizeof hora, time(NULL));
-  modal21_perfil_badge_(ini, sizeof ini, &cor);
-  xc = r.x + r.w - anim_mistura(32, 40 + 26 * perg, p);
-  yc = r.y + anim_mistura(32, 32 + 36 * perg, p);
-  gfx_cor((GfxRect){ xc - 18, yc - 18, 36, 36 }, 0.5f, GFX_TOK_RGB(cor), a);
-  t = txt_linha_bruta(TXT_VOD_16S, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-  txt_desenhar_alpha(t, xc - t.w * 0.5f, yc - t.h * 0.5f, a);
-  tfCorR((GfxRect){ xc - 33, yc - 10, 1, 20 }, 0, NV_C_GLASS_DIVIDER, a);
-  t = txt_linha_bruta(TXT_VOD_22M, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(t, xc - 52 - t.w, yc - t.h * 0.5f, a);
+  rel_desenhar(r.x + r.w - REL_PAD - 26 * perg * p, r.y + REL_H * 0.5f + 36 * perg * p, hora, a);
 }
 static inline void tfDesenhar(Folha *f) {
   const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];

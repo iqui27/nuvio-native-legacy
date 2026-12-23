@@ -170,6 +170,25 @@ static void confirmarCtxAposDescer(int passos) {
   teclaCtx(SDLK_RETURN, 0);
 }
 
+// Comecada na pagina do titulo (detail.c), a comparacao continua na Home: as duas
+// telas somam em ctx_comparar_somar, e a selecao e uma so.
+static void testarComparacaoEntreTelas(void) {
+  montarCatalogoComFarol();
+  ctx_comparar_limpar();
+  ctx_comparar_somar(2, cat_item(2)); // tt0000103, na pagina do titulo
+  assert(ctx_comparar_contar() == 1 && !farolcompara_aberto());
+  ctx_comparar_somar(2, cat_item(2)); // repetido nao conta
+  assert(ctx_comparar_contar() == 1 && !farolcompara_aberto());
+  ctx_comparar_somar(1, cat_item(1)); // tt0000102, no menu do cartaz
+  assert(ctx_comparar_contar() == 2 && farolcompara_aberto());
+  assert(farolcompara_n_colunas() == 2);
+  farolcompara_fechar();
+  esperarComparaFios();
+  ctx_comparar_limpar();
+  avancarIlha(7000);   // o aviso "(1/2)" sai antes do proximo teste
+  puts("  comparacao comecada nos detalhes continua na Home: ok");
+}
+
 // Na Home de TV, a abertura foca Ver detalhes. D-pad passa por Salvar e
 // Marcar como assistido antes de Descobrir. Os separadores nao recebem foco.
 static void testarCtxMenuGostoECompara(void) {
@@ -600,7 +619,7 @@ static void testarAjustesEGostoUI(void) {
   montarCatalogoComFarol();
   teclaAj(SDLK_RETURN);
   assert(farolgostoui_modo() == 2 && farolgostoui_foco() == 1);
-  teclaFgui(SDLK_LEFT, 0);
+  teclaFgui(SDLK_RIGHT, 0);   // G12: "Cancelar" a esquerda, "Zerar gosto" a direita
   assert(farolgostoui_foco() == 0);
   teclaFgui(SDLK_RETURN, 1); // repeat ignorado
   assert(farolgostoui_modo() == 2);
@@ -853,6 +872,7 @@ int main(int argc, char **argv) {
   tex_iniciar(16);
 #endif
 
+  testarComparacaoEntreTelas();
   testarCtxMenuGostoECompara();
   testarCtxInfoP6();
   testarAjustesEGostoUI();

@@ -17,6 +17,7 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "idioma.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
@@ -568,11 +569,7 @@ static void glem_desenharCorpo_(Uint32 agora) {
     // Ancora fixa no topo direito: a hora, o divisor e o avatar ficam nos mesmos
     // pixels da capsula de repouso (E-08) durante toda a abertura.
     hora_tela_t(hora, sizeof hora, time(NULL));
-    hrX = 1781.0f - glemLarg(TXT_VOD_28B, hora);
-    glemTx(TXT_VOD_28B, hora, NV_C_GLASS_FG, hrX, 47.0f, 200.0f, shapeA);
-    gfx_cor((GfxRect){ 1795.0f, 54.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON),
-            GFX_TOK_A(NV_C_GLASS_SEG_ON) * shapeA);
-    menu_avatar_d21(1810.0f, 45.0f, 38.0f, shapeA);
+    hrX = rel_desenhar(NV_TELA_W - REL_MARGEM_D - REL_PAD, REL_YC, hora, shapeA);
 
     if (contA > 0.01f) {
       Uint32 dur = autoModo ? GLEM_AUTOTUNE_MS : GLEM_CARTAO_MS;
