@@ -219,7 +219,7 @@ static void regras(void) {
   OK(simkleps_casar(esp, 4, SIMKLEPS_ADDON, &lm, NULL, NULL, o, &r) == 2 && !r.falta && o[1] < 0 && o[2] < 0, "specials do not ask for a reference");
 
   // A single hole between neighbours is filled; anything wider is not.
-  SimklepsEp b1[] = {{{1,1},{1,1}},{{1,9},{0,0}},{{1,3},{1,3}}};
+  SimklepsEp b1[] = {{{1,1},{1,1}},{{1,2},{0,0}},{{1,3},{1,3}}};
   simkleps_casar(b1, 3, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
   OK(o[1] == 1, "single gap filled");
   SimklepsEp b2[] = {{{1,1},{1,1}},{{1,9},{0,0}},{{1,4},{1,4}}};
@@ -227,6 +227,16 @@ static void regras(void) {
   OK(o[1] < 0, "wider gap stays unmarked");
   simkleps_casar(b1, 2, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
   OK(o[1] < 0, "gap at the end stays unmarked");
+  // TMDB joins TVDB's E2 to E1, so its own E2 is TVDB's E3, which was skipped.
+  SimklepsEp b3[] = {{{1,1},{1,1}},{{1,2},{0,0}},{{1,4},{1,3}}};
+  simkleps_casar(b3, 3, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(o[0] == 0 && o[1] < 0 && o[2] == 2, "a skipped episode owns the gap: unmarked");
+  SimklepsEp b4[] = {{{1,1},{1,1}},{{1,3},{0,0}},{{1,4},{1,3}}};
+  simkleps_casar(b4, 3, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(o[1] < 0, "the same with the hole on the other side");
+  SimklepsEp b5[] = {{{1,1},{1,1}},{{2,1},{0,0}},{{2,2},{1,3}}};
+  simkleps_casar(b5, 3, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r);
+  OK(o[1] < 0, "nor across TVDB's seasons");
   SimklepsEp semT[] = {{{1,1},{0,0}},{{1,2},{0,0}}};
   OK(simkleps_casar(semT, 2, SIMKLEPS_NUVIO, &lm, NULL, NULL, o, &r) == 2, "no TMDB number in the show: Simkl's own");
 

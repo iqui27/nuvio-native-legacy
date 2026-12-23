@@ -4,10 +4,13 @@
 #define visto_episodios_item capturarEnvio
 #define visto_episodios_item_simkl capturarEnvioSimkl
 #define visto_destinos destinosTeste
+#define vistoep_so_simkl soSimklTeste
 #include "../src/episodios.c"
 #undef visto_episodios_item
 #undef visto_episodios_item_simkl
 #undef visto_destinos
+#undef vistoep_so_simkl
+int vistoep_so_simkl(const char *imdb, int temporada, int episodio);
 #include "vistonao.h"
 #include <assert.h>
 
@@ -33,6 +36,8 @@ int capturarEnvioSimkl(int indice, const char *id, const char *tipo, const Visto
   for (int i = 0; i < n; i++) paraOutros += temEnviados[totalEnviados + i] = tem[i];
   return capturarEnvio(indice, id, tipo, p, n, v, d);
 }
+static int saiu;   // an episode whose Simkl mark leaves right after it was looked at
+int soSimklTeste(const char *imdb, int t, int e) { return e == saiu || vistoep_so_simkl(imdb, t, e); }
 static void teclaTeste(SDL_Keycode k) {
   SDL_Event ev = {0};
   ev.type = SDL_KEYDOWN; ev.key.keysym.sym = k;
@@ -79,6 +84,16 @@ static void soNoSimkl(void) {
       CHECK(temEnviados[i] == (e == 4 || e == 5));
     }
     CHECK(vistos == 0x7e); }
+  // Simkl's news in the middle of the gesture take a mark away: that episode is
+  // sent to everyone, and the ones after it are not lost.
+  vistoep_esquecer(); vistonao_gesto(SILO, NULL, 0, 1);
+  vistoep_simkl(SILO, p + 4, NULL, NULL, 1, NULL, nv_perfil_sessao_ler());
+  chamadas = totalEnviados = paraOutros = 0; saiu = 1;
+  menuAbrirTemporada(0, SILO, 1, 1);
+  vmFoco = 0; teclaTeste(SDLK_RETURN);
+  saiu = 0;
+  CHECK(chamadas == 1 && totalEnviados == 6 && paraOutros == 1);
+  for (int i = 0; i < totalEnviados; i++) CHECK(temEnviados[i] == (paresEnviados[i].episodio == 5));
   // "Not watched" goes to all of them, Simkl too.
   vistoep_esquecer(); vistonao_gesto(SILO, NULL, 0, 1);
   vistoep_simkl(SILO, p, NULL, NULL, 3, NULL, nv_perfil_sessao_ler());

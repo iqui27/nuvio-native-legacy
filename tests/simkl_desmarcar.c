@@ -149,6 +149,14 @@ int main(void) {
     assert(gesto(id, &e2, 1, 0));
     assert(nPost == 1 && saiu(0, 1, CORPO("{\"ids\":{\"simkl\":300},\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2}]}]}")));
   }
+  // E1, E2 and E4 seen, E3 skipped; TMDB joins E2 to E1. Its S1E2 is E3: no
+  // mark there, and clearing the row deletes nothing.
+#define COM(n, m) "{\"number\":" #n ",\"watched_at\":\"2020-01-01T00:00:00Z\",\"tmdb\":{\"season\":1,\"episode\":" #m "}}"
+  { VistoPar e2 = {1,2};
+    comecar(ID); biblioteca(SHOW(COM(1,1) "," SO(2) "," COM(4,3))); pagina(ID);
+    assert(vistoep_estado(ID, 1, 1) == 1 && vistoep_estado(ID, 1, 2) != 1 && vistoep_estado(ID, 1, 3) == 1);
+    vistoep_fonte(ID, 1, 2, 1, 0, NULL);   // marked by another service
+    assert(gesto(ID, &e2, 1, 0) && nPost == 0); }
   OK("an uncertain mark is cleared without deleting another episode");
 
   // Another session's marks, and an unlinked account's, leave no origin behind.

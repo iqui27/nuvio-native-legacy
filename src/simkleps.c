@@ -153,10 +153,14 @@ static SimklepsPar numero(const SimklepsEp *eps, int n, int i, SimklepsNumeracao
   // A show with no TMDB number at all: Simkl's own is all there is.
   if (q == SIMKLEPS_POR_TVDB || !temTmdb) return eps[i].tvdb;
   if (temPar(eps[i].tmdb)) return eps[i].tmdb;
-  // One missing number between two neighbours has only one place to go.
+  // One missing number between two neighbours has only one place to go. By
+  // TVDB's numbers too: these are only the watched episodes, and one that was
+  // skipped can be the owner of that place.
   if (i > 0 && i < n - 1) {
     SimklepsPar a = eps[i - 1].tmdb, b = eps[i + 1].tmdb;
-    if (temPar(a) && temPar(b) && a.t == b.t && b.e == a.e + 2)
+    SimklepsPar va = eps[i - 1].tvdb, v = eps[i].tvdb, vb = eps[i + 1].tvdb;
+    if (temPar(a) && temPar(b) && a.t == b.t && b.e == a.e + 2 &&
+        temPar(va) && va.t == v.t && v.t == vb.t && v.e == va.e + 1 && vb.e == v.e + 1)
       return (SimklepsPar){ a.t, a.e + 1 };
   }
   return nada;

@@ -634,7 +634,8 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
   // One gesture, in the batch's order, whoever each episode still has to reach.
   int total = 0;
   for (int i = 0, k = 0; nSo && i < n; i++) {
-    int novo = !tem[i] && k < mudou && envio[k].temporada == lote[i].temporada && envio[k].episodio == lote[i].episodio;
+    // What changed goes to all: Simkl's mark can have left between the two looks.
+    int novo = k < mudou && envio[k].temporada == lote[i].temporada && envio[k].episodio == lote[i].episodio;
     if (!tem[i] && !novo) continue;
     k += novo;
     todos[total] = lote[i]; tem[total++] = !novo;
@@ -647,7 +648,7 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
     else visto_episodios_item(dica, imdb, tipo && tipo[0] ? tipo : "series",
                          envio + i, qtd, visto, visto_destinos());
   }
-  return mudou + nSo;
+  return nSo ? total : mudou;
 }
 static int aplicarVisto(int modo, int visto) {
   CatItem copia;
