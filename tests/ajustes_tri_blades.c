@@ -222,6 +222,32 @@ static void movimento(void) {
   triIniciar();
 }
 
+// Diagnóstico: o inspetor acompanha a linha em foco sem tomar o ponteiro da lista,
+// e nem um clique fora dos alvos vira OK no botão do painel.
+static void diagnosticoPonteiro(void) {
+  const PonteiroAlvo *v;
+  int n, linha = -1, botoes = 0, i;
+  ponteiro_teste_toque(1);
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); assert(triLinha == PG_D_OBJ); settle();
+  assert(pgPnOn && pgPn.tipo == PN_HIST && pgPn.nb == 2 && pgHistFoco < 0);
+  ponteiro_quadro(1000);
+  ponteiro_alvo(200, 300, 700, 64, pgPontPar, NULL, -60 - PG_D_INI, 0);   // Iniciar diagnóstico, na lista
+  pgPnDesenhar(pgInspIlha(), 1, 1);
+  ponteiro_desenhar();
+  n = ponteiro_teste_lista(&v);
+  linha = ponteiro_teste_hit(400, 330);
+  assert(linha >= 0 && v[linha].focar == pgPontPar && v[linha].a == -60 - PG_D_INI);
+  for (i = 0; i < n; i++) if (v[i].focar == pgPnFocar) botoes++;
+  assert(botoes == 2 && n == 3);
+  // Do botão do painel o ponteiro volta para a lista.
+  pgPnFocar(1, 0); assert(pgHistFoco == 1);
+  v[linha].focar(v[linha].a, v[linha].b);
+  assert(triLinha == PG_D_INI && pgHistFoco < 0);
+  pgDiagFechar(); settle();
+  ponteiro_teste_toque(0);
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -231,6 +257,7 @@ int main(void) {
   ajustes_iniciar(); assert(gravar());
   movimento();
   gfx_escala_txt_definir(ajustes_escala_texto());
+  diagnosticoPonteiro();
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;

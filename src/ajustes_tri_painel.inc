@@ -238,7 +238,8 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   int i, viva = pgPnOn && a > 0.5f;
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
-  if (viva) pgCamada();
+  // No Diagnostico o painel segue a linha em foco: a lista ao lado continua clicavel.
+  if (viva && q->tipo != PN_HIST) pgCamada();
   if (q->H > 0) y = m.y + triU(q->H + 23.0f);   // o quadro da previa e de pgPreviaDes
   if (q->sense) pgSenseIc(x + 15, y + triU(44), 30, 1);
   pgTx(TXT_VOD_28B, q->tit, x + (q->sense ? 41 : 0), y + triU(45), PG_FG, w, 1);
