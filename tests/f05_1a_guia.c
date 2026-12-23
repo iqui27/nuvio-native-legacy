@@ -605,6 +605,32 @@ int main(void) {
   anim_politica_reduzida = 1;
   CHECK(gd_caps_pulso() == 1.0f, "VM16 ponto fica estatico no movimento reduzido");
   anim_politica_reduzida = 0; gd_vivo_fixture = 0;
+  /* A previa pedida e ainda sem imagem: a mesma capsula diz o canal e
+   * «Sintonizando…»; quando a imagem chega, o texto troca no lugar. */
+  go("grade"); gv_snap_force = 1; gv_snapshot(); f05_ticks += 1000; (void)gd_capsula(); f05_ticks += 1000;
+  {
+    float so_relogio = gd_capsula().w;
+    CatItem tv = {.tipo = "channel", .imdb = "sem-imagem", .titulo = "Canal que sintoniza"};
+    player_mini_no_guia(0, 0, 1920, 1080); player_manter_mini();
+    cat_acrescentar(&tv); player_abrir(cat_indice_por_imdb("sem-imagem"), NULL); player_marcar_canal(&tv);
+    (void)gd_capsula(); f05_ticks += 1000;
+    float com_texto = gd_capsula().w;
+    CHECK(gd_sintonizando() && gd_status_vivo() == 0 && com_texto > so_relogio + 100 && gd_caps_txt.sint &&
+          !strcmp(gd_caps_txt.nome, "Canal que sintoniza"),
+          "previa sem imagem: a capsula diz o canal e Sintonizando");
+    float cheia = gd_caps_tw(&gd_caps_txt), teto = gd_caps_teto;
+    gd_caps_teto = 160;
+    CHECK(gd_caps_tw(&gd_caps_txt) < cheia, "nome comprido cede para a fileira de abas");
+    gd_caps_teto = teto;
+    static const VideoSimulacao no_ar = {.aceita = 1, .pronto = 1, .tocando = 1};
+    video_simular(&no_ar); player_definir_fonte("https://example.invalid/live.m3u8");
+    float antes = gd_capsula().w; f05_ticks += 1000;
+    CHECK(!gd_sintonizando() && gd_status_vivo() && !gd_caps_txt.sint && fabsf(antes - com_texto) < 1 &&
+          gd_capsula().w < com_texto, "com imagem o texto vira Previa ao vivo sem salto de largura");
+    player_fechar_mini(); video_simular(NULL);
+    CHECK(!gd_sintonizando(), "previa fechada nao fica sintonizando");
+    (void)gd_capsula(); f05_ticks += 1000; (void)gd_capsula();
+  }
 
   /* 13. V-05: PIN parental na Ilha 640x700 em (1232,31), prioridade sobre lateral, 1 relogio, repeat bloqueado. */
   gv_go("grade"); gv_side_open = 1; /* mesmo se lateral estivesse marcada */
