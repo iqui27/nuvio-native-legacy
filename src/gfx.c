@@ -823,7 +823,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "      float a = h.a * uCor.a * step(0.0, p.x) * step(p.x, 1.0);\n"
   "      rgb = h.rgb * a + rgb * (1.0-a); g.a = a + g.a * (1.0-a);\n"
   "    }\n"
-  "    gl_FragColor = vec4(rgb / max(g.a, 0.00001) * (1.0-uFoco), g.a); return;\n"
+  "    gl_FragColor = vec4(rgb / max(g.a, 0.00001) * uCor.rgb * (1.0-uFoco), g.a); return;\n"
   "  }\n"
   // Positive uPar.y enables sub-rect UV scaling (uPar = active/bucket scale,
   // uRaio = half-texel inset) for bucketed RGBA subtitle textures.

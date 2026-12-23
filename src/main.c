@@ -1176,6 +1176,27 @@ static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void
 }
 #endif
 
+// O TEXTO CONFORME A TELA (text.h): pouco por quadro enquanto ela anda, e com ela
+// parada adianta letras e fontes. A lista de estilos usados fica gravada para a
+// proxima abertura ja comecar com eles prontos.
+#define TXT_ESTILOS_ARQ "txt-estilos"
+#define TEXTO_ANDANDO_MS  450u
+#define TEXTO_PARADO_MS  1000u
+#define TEXTO_AQUECE_MS   2.0
+static void textoRitmo(Uint32 semGesto, int transicao) {
+  static int gravado;
+  static Uint32 gravadoEm;
+  txt_movimento(semGesto < TEXTO_ANDANDO_MS || transicao);
+  if (semGesto < TEXTO_PARADO_MS || transicao || player_aberto() || !nvPrimeiroQuadroFeito) return;
+  txt_aquecer(TEXTO_AQUECE_MS);
+  if (SDL_GetTicks() - gravadoEm > 60000u) {
+    char lista[256];
+    int rev = txt_estilos_usados(lista, sizeof lista);
+    gravadoEm = SDL_GetTicks();
+    if (rev != gravado && lista[0]) { gravado = rev; dados_gravar_leve(TXT_ESTILOS_ARQ, lista); }
+  }
+}
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -1420,6 +1441,7 @@ int main(int argc, char **argv) {
 #endif
   dados_espaco_iniciar(dirArte);
   negcache_disco(dados_ler, dados_gravar_leve);   // 404 de API de metadados lembrado entre arranques
+  { char *e = dados_ler(TXT_ESTILOS_ARQ); txt_estilos_prever(e); free(e); }
   #ifdef NV_LEVE
   printf("[leve] build de diagnostico: pool de fios 12, sem canal de avisos, sem recomendacoes, sem sync periodico, sem GIF de foco\n");
 #endif
@@ -2156,6 +2178,7 @@ int main(int argc, char **argv) {
   double pPrep=0, pGlClr=0;
   // Dentro de `des`: quanto e travessia de GL e quanto e busca no cache.
   double fFill=0, pFill=0; int fNCheio=0, pNCheio=0;
+  Uint32 ultimoGesto = 0;   // a tela anda por alguns decimos depois de cada tecla
   const char *fTela = "?", *pTela = "?", *fTrans = "-", *pTrans = "-";   // tela/transicao do quadro
   double fGfxMs=0, fTexMs=0, fOutMs=0; int fNRect=0, fNProg=0, fNBind=0, fNBusca=0, fNOut=0;
   double pGfxMs=0, pTexMs=0, pOutMs=0; int pNRect=0, pNProg=0, pNBind=0, pNBusca=0, pNOut=0;
@@ -2430,6 +2453,8 @@ int main(int argc, char **argv) {
       // UMA vez por sessao: um controle de TV repete a tecla sozinho e um log
       // por evento afogaria o resto.
       if (e.type == SDL_KEYDOWN) abertura_tecla();   // a pessoa quer entrar: a marca sai
+      if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEWHEEL || e.type == SDL_FINGERMOTION)
+        ultimoGesto = SDL_GetTicks();
       if (e.type == SDL_KEYDOWN) {
         static unsigned char visto[512];
         SDL_Scancode sc = e.key.keysym.scancode;
@@ -2703,6 +2728,7 @@ int main(int argc, char **argv) {
     gfx_ambiente(1.0f);
     fClr = NV_DT(t0);
     t0 = NV_T0();
+    textoRitmo(SDL_GetTicks() - ultimoGesto, strcmp(detail_transicao(), "-") != 0);
     txt_novo_quadro();
     ponteiro_quadro(agora);
     desktop_native_sidebar(0,0);
