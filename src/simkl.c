@@ -2474,7 +2474,8 @@ static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
 }
 
 // The paused episode's number inside Simkl's own entry, which is how the library
-// counts an anime's episodes. 0 = not known.
+// counts an anime's episodes. 0 = not known, or a special for Simkl or TVDB: it
+// has no place among the others, and its number is not one of theirs.
 static int pausaNumero(const char *play, long long id) {
   const char *v, *vf, *ei, *ef;
   if (id <= 0) return 0;
@@ -2482,7 +2483,8 @@ static int pausaNumero(const char *play, long long id) {
     const char *f = js_fim(p);
     int e;
     if (!valorRaiz(p, f, "id", &v, &vf) || (long long)atof(v) != id) continue;
-    if (!objetoRaiz(p, f, "episode", &ei, &ef)) return 0;
+    if (!objetoRaiz(p, f, "episode", &ei, &ef) || !js_int(ei, ef, "season", 1.0) ||
+        !js_int(ei, ef, "tvdb_season", 1.0)) return 0;
     e = js_int(ei, ef, "episode", 0.0);
     return e > 0 ? e : js_int(ei, ef, "number", 0.0);
   }

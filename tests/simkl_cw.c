@@ -846,6 +846,8 @@ static void retomadaListaLonga(void) {
 static void retomadaPausaVelha(void) {
 #define PAUSA(id, tipo, simkl, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
   "\"episode\":{\"season\":1,\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"" tipo "\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
+#define ESPECIAL(id, simkl, s, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
+  "\"episode\":{\"season\":" s ",\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"anime\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
 // E3 and the special S0E9 watched `antes`, E7 watched `depois`.
 #define VISTOS(antes, depois) "\"seasons\":[{\"number\":0,\"episodes\":[{\"number\":9,\"watched_at\":\"" antes "\"}]}," \
   "{\"number\":1,\"episodes\":[{\"number\":3,\"watched_at\":\"" antes "\"},{\"number\":7,\"watched_at\":\"" depois "\"}]}]"
@@ -888,6 +890,18 @@ static void retomadaPausaVelha(void) {
       assert(0);
     }
   }
+  // A paused special stays whatever regular episode is watched: Simkl has it in
+  // season 0 (tt71) or, with only TVDB calling it one, among the others (tt73).
+  // tt76 is a special for Simkl alone. On hold they go like the rest.
+  PLAYBACK = "[" ESPECIAL("83", "71", "0", "1", "0", "1") "," ESPECIAL("84", "73", "1", "5", "0", "2") ","
+    ESPECIAL("85", "76", "0", "1", "2", "1") "]";
+  FEITO_SERIES = FEITO_ANIME = HOLD = DROPPED = WATCHING = NADA; atividadesInteiras = NULL;
+  WATCHING_ANIME = "{\"anime\":[" UM("\"E8\"", NOVO, "71") "," UM("\"E8\"", NOVO, "73") "," UM("\"E8\"", NOVO, "76") "]}";
+  n = refazerRetomada(v, 16);
+  assert(temCartao(v, n, "tt71:0:1", 45)); assert(temCartao(v, n, "tt73:0:2", 45)); assert(temCartao(v, n, "tt76:2:1", 45));
+  HOLD = WATCHING_ANIME; WATCHING_ANIME = NADA;
+  n = refazerRetomada(v, 16);
+  assert(!temCartao(v, n, "tt71:0:1", 45) && !temCartao(v, n, "tt73:0:2", 45) && !temCartao(v, n, "tt76:2:1", 45));
   // Many at once, in another order than the library: each has its own answer.
   // tt75 is not in the library, and tt74 was dropped.
   PLAYBACK = "[" PAUSA("91", "show", "75", "5", "1", "5") "," PAUSA("92", "anime", "73", "5", "2", "17") ","
