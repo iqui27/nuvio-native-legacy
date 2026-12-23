@@ -2769,7 +2769,7 @@ static void scanTecla(SDL_Keycode k) {
   // A scan in progress gives way to this one (owner 28/11: it could not be stopped).
   if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
   audioext_dopasuj_pedir();
-  player_toast(i18n("Scanning the sync again: subtitles, then about 40 s of audio"), 4000);
+  player_toast(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000);
   sincEd = 0; aberta = 0;
 }
 #else
@@ -2850,7 +2850,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       printf("[ext-audio] sync editor: match here from %d ms\n", audioext_offset_ms()); fflush(stdout);
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 40 s)"), 4000);
+        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
       }
       sincEd = 0; aberta = 0; return;
     }
@@ -3112,7 +3112,7 @@ void faixas_evento(const SDL_Event *e) {
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_DOPASUJ) {
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 40 s)"), 4000);
+        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
       }
       aberta = 0; return;
 #endif
@@ -3712,7 +3712,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
   } else if (tipo == FXA_DOPASUJ) {
     int ativa = audioext_dopasuj_ativo();
     snprintf(nome, sizeof nome, "%s", i18n(ativa ? "Matching automatically…" : "Match automatically"));
-    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
+    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 2 min)"));
     icone = "aj_zap";
     if (ativa) da = a * 0.6f;
 #endif
