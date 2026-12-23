@@ -12927,7 +12927,7 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_DIAGNOSTICO: diagnostico_atualizar(dt, agora); break;
     case TELA_LIVETV_DIAG: livetvdiag_atualizar(dt, agora); break;
     default:              home_sob_menu(!detail_aberto() && tela == TELA_HOME && menu_aberto() && !ajustes_menu_topo());
-                          home_painel_aberto(spainel_aberto() || menu_aberto());
+                          home_painel_aberto(spainel_aberto() || senseui_aberto() || spot_aberto() ? 2 : menu_aberto());
                           NV_PASSO("app: home_atualizar");
                           home_atualizar(dt, agora);       break;
   }
@@ -13666,6 +13666,10 @@ void app_desenhar(Uint32 agora) {
       pronto = 0; refeitas++;
     }
     origem = de;
+    // A Home parada na copia continua a vista: sem isto a copia refeita aos 4 s e
+    // o fechar liam a ausencia como volta de outra tela, e as fileiras sumiam
+    // um quadro para entrar de novo em cascata.
+    if ((parar ? pronto : regCongelado) && tela == TELA_HOME && !detail_aberto()) home_fileiras_vistas(SDL_GetTicks());
     if (parar && pronto) { gfx_snap_desenhar(); spotVeuPronto = !sense; }
     else if (parar) {
       gfx_snap_comecar();

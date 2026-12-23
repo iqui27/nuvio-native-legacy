@@ -5028,8 +5028,11 @@ void home_oculta(int oculta) { homeOculta = oculta ? 1 : 0; }
 // quadro inicial dela (texto em opacidade 0, arte velha ja despejada), que a
 // copia guardava ate fechar o painel (relato do dono, 13/10: sem fileiras e sem
 // destaque atras do painel).
+// 2 = a copia parada esta na tela (Salvos, Sense, Busca cheia): nem a troca do
+// destaque nem a abertura do cartao em foco andam por baixo, senao ao fechar a
+// Home sai da copia ja noutra pose, num corte. 1 = o menu, com a Home viva atras.
 static int homePainel, homePainelFoi;
-void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
+void home_painel_aberto(int aberto) { homePainel = aberto; }
 static int homeSobMenu;
 static float sobMenuFade = 1.0f;
 // A copia do destaque sai sob a barra e com Row style aberto: a fileira da previa
@@ -5250,7 +5253,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   //
   // Sob o menu a troca que o cartao em foco ja pediu termina: parada, a Home voltava
   // de outra tela com o destaque anterior e so entao trocava.
-  const int soMenu = homePainel && !detail_aberto() && !player_aberto() && !homeOculta;
+  const int soMenu = homePainel == 1 && !detail_aberto() && !player_aberto() && !homeOculta;
   if ((!heroOculto || (soMenu && !focoHero && foco.fileira >= 0))
 #ifdef NV_TOUCH_UI
       && !toqueHero.estado
@@ -5412,7 +5415,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // fica onde esta: o que ja abriu continua aberto, o que nao abriu espera.
     // Ao fechar, a contagem do atraso recomeca do zero — sem salto. O que foi
     // pego no meio da abertura so termina de abrir.
-    if (ctx_aberto() || (okPressionando && okHold > 0.0f)) {
+    if (ctx_aberto() || homePainel == 2 || (okPressionando && okHold > 0.0f)) {
       if (expAbre < 0.02f) expDesde = agora;
     } else
     { float atraso = ajustes_expandir_poster_atraso();

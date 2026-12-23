@@ -1390,6 +1390,18 @@ static void pgPvCena(int i, GfxRect r, float raio, float a) {
   pvEsc = 1;
 }
 static int pgPvCobre(int i, GfxRect r) { float k = pvCena[i].H > 0 ? r.h / r.w * PV_W / pvCena[i].H : 0; return k > 1 / PG_CEDE - 0.004f && k < PG_CEDE + 0.004f; }
+// Reduzido: o quadro nao desliza de altura, entao cada cena fica na altura dela e
+// uma funde na outra. A velha posta de uma vez na altura nova encolhia num corte.
+static void pgPvFundir(GfxRect m, float a) {
+  float e = pgPvEsc();
+  int j;
+  if (!pgPvTem) return;
+  for (j = 0; j < 2; j++) {
+    int i = j ? pgPvC : 1 - pgPvC;
+    float H = pvCena[i].H > 0 ? pvCena[i].H : PV_H21, k = j ? pgSuave(pgPvK / 0.7f) : pgPvTem > 1 ? 1 - pgSuave((pgPvK - 0.3f) / 0.7f) : 0;
+    if (k > 0.004f) pgPvCena(i, (GfxRect){ m.x + triU(36), m.y + triU(28), PV_W * e, H * e }, (H > PV_H21 || H == 300.0f ? 20.0f : 24.0f) * e, a * k);
+  }
+}
 static void pgPvMostrarEm(GfxRect r, float raio, float a) {
   float k = pgPvTem ? pgSuave(pgPvK) : 0, sai = 1 - k;
   int cobre = pgPvTem && pgPvCobre(pgPvC, r);
@@ -1413,6 +1425,7 @@ static void pgPreviaDes(GfxRect m, float g0, float a) {
   if (H2 > 0) { float f = 1 - pgEdT; H = anim_mistura(H, H2, 1 - f * f * f); } else a *= pgInA;   // o quadro sai da frente antes de o texto do editor acender
   if (a <= 0.01f) return;
   gfx_opacidade_grupo = g0;
+  if (ajustes_animacoes_reduzidas() && pgPvTem) { pgPvFundir(m, a); return; }
   pgPvMostrarEm((GfxRect){ m.x + triU(36), m.y + triU(28), PV_W * e, H * e }, (H > PV_H21 || H2 == 300.0f ? 20.0f : 24.0f) * e, a);
 }
 // --- O EDITOR NO INSPETOR -----------------------------------------------------------------
