@@ -92,6 +92,7 @@
 #include "teclado.h"
 #include "trakt.h"
 #include "artechega.h"
+#include "textopeso.h"
 #include <pthread.h>
 #include "simkl.h"
 #include "gfx.h"
@@ -1674,7 +1675,9 @@ static float bibEase(float t) { return bibBezier(anim_clamp(t, 0.0f, 1.0f), 0.2f
 // lista) so fundem. Reduzido: fade de 120 ms, sem deslocamento.
 static float vistaVelhaA(void) {
   if (vistaTipo == 1) return valor06(modoSaiA, bibRelogioAtual());
-  return 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
+  float v = 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
+  // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes.
+  return vistaTipo == 2 ? v * v * v : v;
 }
 static float vistaVelhaX(void) {
   if (vistaTipo == 1) return valor06(modoSaiX, bibRelogioAtual());
@@ -4843,8 +4846,7 @@ static void bibAcaoTom(GfxRect r, const char *rotulo, const char *icone, float f
   BibTom ti = bibTomFoco(f, NV_C_GLASS_FG);
   if (fundo) bibChipFundo(r, (1.0f - f) * a);
   bibFocoControle(r, f, a);
-  // Os dois pesos partem do mesmo ponto e se fundem: trocar um pelo outro no meio
-  // do foco, centrados, fazia o nome andar de lado.
+  // Trocar um peso pelo outro no meio do foco, centrados, fazia o nome andar de lado.
   TxtLinha l0 = txt_linha_bruta(TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255);
   TxtLinha l1 = f > 0.0f ? txt_linha_bruta(TXT_PAPEL_T22B, rotulo, 255, 255, 255, 255) : l0;
   float x = r.x + (r.w - anim_mistura((float)l0.w, (float)l1.w, f) - (icone ? 32.0f : 0.0f)) * 0.5f;
@@ -4852,8 +4854,8 @@ static void bibAcaoTom(GfxRect r, const char *rotulo, const char *icone, float f
     gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone, ti.r, ti.g, ti.b, a);
     x += 32.0f;
   }
-  if (f < 0.995f) bibLinhaTom(l0, x, r.y + (r.h - (float)l0.h) * 0.5f, bibTomFoco(f, tom), a * (1.0f - f));
-  if (f > 0.005f) bibLinhaTom(l1, x, r.y + (r.h - (float)l1.h) * 0.5f, bibTomFoco(f, tom), a * f);
+  BibTom tt = bibTomFoco(f, tom);
+  texto_peso(l0, l1, x, r.y + r.h * 0.5f, f, tt.r, tt.g, tt.b, a);
 }
 static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, float a) {
   bibAcaoTom(r, rotulo, icone, f, fundo, NV_C_GLASS_FG, a);
@@ -6578,14 +6580,13 @@ static void origemNomes(const CatItem *ci, char *dst, size_t n) {
   if (bits & CAT_FONTE_SIMKL) acrescentarMeta(dst, n, &k, "Simkl");
   if (bits & CAT_FONTE_NUVIO) acrescentarMeta(dst, n, &k, "Nuvio");
 }
-// O peso muda com o foco: as duas linhas prontas partem do mesmo x e se cruzam.
+// O peso muda com o foco (textopeso.h).
 static void bibPesoFoco(TxtEstilo leve, TxtEstilo forte, const char *s, float larg,
                         float x, float y, float alto, float f, float a) {
   f = anim_clamp(f, 0.0f, 1.0f);
-  for (int p = f >= 1.0f; p <= (f > 0.0f); p++) {
-    TxtLinha l = txt_linha_corta(p ? forte : leve, s, BIB_FG, 255, larg);
-    txt_desenhar_alpha(l, x, y + (alto - (float)l.h) * 0.5f, a * (p ? f : 1.0f - f));
-  }
+  TxtLinha l0 = txt_linha_corta(leve, s, BIB_FG, 255, larg);
+  TxtLinha l1 = f > 0.0f ? txt_linha_corta(forte, s, BIB_FG, 255, larg) : l0;
+  texto_peso(l0, l1, x, y + alto * 0.5f, f, 1.0f, 1.0f, 1.0f, a);
 }
 // Miniatura, titulo e meta da tabela: o mesmo inicio de linha nos dois modos.
 static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, float limite) {

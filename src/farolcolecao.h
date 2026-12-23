@@ -5,6 +5,7 @@
 #include "gfx.h"
 #include "farolficha.h"
 #include "farolfoco.h"
+#include "textopeso.h"
 #include "artechega.h"
 #include "farolgosto.h"
 #include "layout.h"
@@ -105,8 +106,19 @@ static inline void colecao_botao_pintar(GfxRect r, const char *rot, const char *
 static inline void colecao_botao_material(GfxRect r, const char *rot, const char *icone,
                                           int foco, unsigned repouso, int halo, float a) {
   float f = farol_foco(rot, foco);
-  if (f < 1.0f) colecao_botao_pintar(r, rot, icone, 0, repouso, halo, a * farol_repouso(f));
-  if (f > 0.0f) colecao_botao_pintar(r, rot, icone, 1, repouso, halo, a * f);
+  if (f <= 0.0f || f >= 1.0f) { colecao_botao_pintar(r, rot, icone, f > 0.0f, repouso, halo, a); return; }
+  colecao_botao_pintar(r, NULL, NULL, 0, repouso, halo, a * farol_repouso(f));
+  colecao_botao_pintar(r, NULL, NULL, 1, repouso, halo, a * f);
+  unsigned tinta = SENSE_TEM(ajustes_tinta_sobre_acento) ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG;
+  float w = r.w - (icone ? 54 : 24), recuo = icone ? 30 : 0, cy = r.y + r.h / 2;
+  TxtLinha l0 = colecao_linha(TXT_PAPEL_BODY_L, rot, w, NV_C_GLASS_FG);
+  TxtLinha l1 = colecao_linha(TXT_PAPEL_T22B, rot, w, tinta);
+  float x = r.x + (r.w - texto_peso_larg(l0, l1, f) - recuo) / 2;
+  if (icone) {
+    colecao_icone((GfxRect){x, cy - 10, 20, 20}, icone, NV_C_GLASS_FG, a * farol_repouso(f));
+    colecao_icone((GfxRect){x, cy - 10, 20, 20}, icone, tinta, a * f);
+  }
+  texto_peso(l0, l1, x + recuo, cy, f, 1, 1, 1, a);
 }
 
 static inline void colecao_botao(GfxRect r, const char *rot, const char *icone,
@@ -149,8 +161,18 @@ static inline void colecao_linha_opcao(GfxRect r, int foco, const char *icone,
                                        const char *titulo, const char *meta,
                                        float reservaDireita, int seta, float a) {
   float f = farol_foco(titulo, foco);
-  if (f < 1.0f) colecao_linha_pintar(r, 0, icone, titulo, meta, reservaDireita, seta, a * farol_repouso(f));
-  if (f > 0.0f) colecao_linha_pintar(r, 1, icone, titulo, meta, reservaDireita, seta, a * f);
+  if (f <= 0.0f || f >= 1.0f) {
+    colecao_linha_pintar(r, f > 0.0f, icone, titulo, meta, reservaDireita, seta, a);
+    return;
+  }
+  colecao_linha_pintar(r, 0, icone, NULL, meta, reservaDireita, seta, a * farol_repouso(f));
+  colecao_linha_pintar(r, 1, icone, NULL, meta, reservaDireita, seta, a * f);
+  float x = r.x + NV_SP_BLOCKS + (icone ? 46 : 0);
+  float w = r.x + r.w - x - NV_SP_BLOCKS - reservaDireita - (seta ? 42 : 0);
+  TxtLinha l0 = colecao_linha(TXT_PAPEL_ROW, titulo, w, NV_C_GLASS_FG);
+  TxtLinha l1 = colecao_linha(TXT_AJ_NOME, titulo, w, NV_COLECAO_TINTA);
+  float y = r.y + (r.h - 54) / 2;
+  texto_peso(l0, l1, x, y + anim_mistura(l0.h, l1.h, f) / 2, f, 1, 1, 1, a);
 }
 
 // Os pesos do modelo são centrados em zero. Só publica um percentual

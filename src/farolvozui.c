@@ -3,6 +3,7 @@
 // Sem armazenamento por thread, sem printf/log de frase/token/perfil.
 #include "farolvozui.h"
 #include "farolfoco.h"
+#include "textopeso.h"
 #include "farolvozmov.h"
 #include "farolachaui.h"
 #include "farolbusca.h"
@@ -701,24 +702,18 @@ static const char *rotuloAcao(FarolVozEstado estado, int id) {
   }
 }
 
-static void pintarBotao(GfxRect r, const char *rotulo, int foco, float a) {
+static void desenharBotao(GfxRect r, const char *rotulo, int foco, float a) {
+  float f = farol_foco(rotulo, foco), larg = r.w - MODAL21_BOTAO_PAD_X;
   unsigned cor = NV_C_GLASS_FG;
-  if (foco) {
+  if (f > 0.0f) {
     float vermelho, verde, azul;
     ajustes_acento(&vermelho, &verde, &azul);
-    gfx_cor(r, 0.5f, vermelho, verde, azul, a);
+    gfx_cor(r, 0.5f, vermelho, verde, azul, a * f);
     cor = (ajustes_tinta_sobre_acento() << 8) | 255u;
   }
-  TxtLinha l = txt_linha_corta_bruta(foco ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo,
-                                   GFX_TOK_BYTES(cor), 255, r.w - MODAL21_BOTAO_PAD_X);
-  txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f,
-                    GFX_TOK_A(cor) * a);
-}
-
-static void desenharBotao(GfxRect r, const char *rotulo, int foco, float a) {
-  float f = farol_foco(rotulo, foco);
-  if (f < 1.0f) pintarBotao(r, rotulo, 0, a * farol_repouso(f));
-  if (f > 0.0f) pintarBotao(r, rotulo, 1, a * f);
+  TxtLinha l0 = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+  TxtLinha l1 = f > 0.0f ? txt_linha_corta_bruta(TXT_PAPEL_T22B, rotulo, GFX_TOK_BYTES(cor), 255, larg) : l0;
+  texto_peso(l0, l1, r.x + (r.w - texto_peso_larg(l0, l1, f)) * 0.5f, r.y + r.h * 0.5f, f, 1, 1, 1, a);
 }
 
 static void desenharAcoes(FarolVozEstado estado, int foco, float x, float y,

@@ -3,6 +3,7 @@
 
 #include "ajustes.h"
 #include "farolfoco.h"
+#include "textopeso.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "layout.h"
@@ -98,8 +99,13 @@ static inline void fr_botao_pintar(GfxRect r, const char *s, int foco, unsigned 
 
 static inline void fr_botao(GfxRect r, const char *s, int foco, unsigned repouso, float alfa) {
   float f = farol_foco(s, foco);
-  if (f < 1.f) fr_botao_pintar(r, s, 0, repouso, alfa * farol_repouso(f));
-  if (f > 0.f) fr_botao_pintar(r, s, 1, repouso, alfa * f);
+  if (alfa <= .002f || f <= 0.f || f >= 1.f) { fr_botao_pintar(r, s, f > 0.f, repouso, alfa); return; }
+  float ar, ag, ab;
+  int t = (int)(ajustes_acento_tinta(&ar, &ag, &ab) * 255);
+  gfx_cor(r, .5f, ar, ag, ab, alfa * f);
+  TxtLinha l0 = txt_linha_corta(TXT_PAPEL_BODY_L, s, GFX_TOK_BYTES(repouso), 255, r.w - 24);
+  TxtLinha l1 = txt_linha_corta(TXT_PAPEL_T22B, s, t, t, t, 255, r.w - 24);
+  texto_peso(l0, l1, r.x + (r.w - texto_peso_larg(l0, l1, f)) * .5f, r.y + r.h * .5f, f, 1, 1, 1, alfa);
 }
 
 #endif
