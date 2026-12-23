@@ -3096,6 +3096,8 @@ static float heroA = 1.0f;
 static float  bandaLin, bandaLinV, bandaMin, bandaMinV;
 static int    bandaL0, bandaC0;
 static Uint32 bandaTick;
+// A faixa esta na tela: continua verdadeira na saida, com `overlay` ja em 0.
+static int    bandaNaTela;
 
 // Modo lista: deslocamento da janela de tempo (min, multiplo de 30) e a
 // rolagem vertical propria — a de cartoes anda em fileiras, esta em linhas de
@@ -3480,7 +3482,8 @@ void guia_overlay_abrir(void) {
   toqueLimpar();
 #endif
   guia_carregar();
-  overlay = 1; overlayCheio = 0; overlayTransp = 0; entrada = 0.0f;
+  if (!guia_overlay_saindo()) entrada = 0.0f;   // reaberta no meio da saida: segue de onde esta
+  overlay = 1; overlayCheio = 0; overlayTransp = 0;
   overlayDesde = bandaUlt = SDL_GetTicks();
   okDesde = 0; okLongo = 0;
   focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
@@ -3513,6 +3516,7 @@ int guia_overlay_transparente(void) {
 
 int guia_aberta(void)         { return aberta; }
 int guia_overlay_aberta(void) { return overlay; }
+int guia_overlay_saindo(void) { return bandaNaTela && !guia_visivel() && entrada > 0.01f; }
 int guia_visivel(void)        { return aberta || overlay; }
 int guia_quer_sair(void)      { int q = querSair; querSair = 0; return q; }
 // Testes do ponteiro (#99): o chip da barra de cima em foco, ou -1.
@@ -5402,7 +5406,13 @@ void guia_atualizar(float dt, Uint32 agora) {
     if (fioVivo) recarregarPend=1; else { estado=G_PARADO; iniciarCarga(); }
   }
   if (guia_visivel()) gTopoMedir();
-  entrada = anim_mola(entrada, guia_visivel() ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  if (guia_visivel() && (!overlay || overlayCheio)) bandaNaTela = 0;
+  { float alvo = guia_visivel() ? 1.0f : 0.0f;
+    // No reduzido a faixa nao anda, mas ainda acende e apaga em 120 ms.
+    if (anim_politica_reduzida && dt > 0.0f && (bandaNaTela || (overlay && !overlayCheio)))
+      entrada = alvo > entrada ? fminf(alvo, entrada + dt / 0.12f) : fmaxf(alvo, entrada - dt / 0.12f);
+    else entrada = anim_mola(entrada, alvo, dt, NV_MOLA_TELA);
+    if (!guia_visivel() && entrada <= 0.01f) bandaNaTela = 0; }
   int prontoPend = atomic_load_explicit(&pendPronto, memory_order_acquire);
   if (recargaDoPainel && !fioVivo && !recarregarPend && !prontoPend) recargaDoPainel = 0;
   int escolha=ajustes_guia_fonte();
@@ -7601,6 +7611,8 @@ static void desenharBanda(float a, Uint32 agora) {
   bandaL0 = ll[0]; bandaC0 = cc[0];
   if (!direto) bandaLin = bandaRolar(&bandaLinV, bandaLin, 0.0f);
   int anda = fabsf(bandaLin) > 0.002f;
+  // O resto da mola ainda puxava uma linha de sobra, ja sem o recorte.
+  if (!anda) bandaLin = 0.0f;
   for (; bandaLin > (float)acima && acima < G_B_SOBRA; acima++) {
     int l = ll[0], c = cc[0];
     if (!vizinhoLista(&l, &c, -1)) break;
@@ -8094,8 +8106,8 @@ void guia_desenhar(Uint32 agora) {
   time_t tFoco = instanteFoco(agoraT);
   float a = entrada;
   int l, i, temLinhas;
-  if (a < 0.01f || !guia_visivel()) return;
-  if (overlay && !overlayCheio) { desenharBanda(a, agora); return; }
+  if (a < 0.01f || (!guia_visivel() && !guia_overlay_saindo())) return;
+  if (!guia_visivel() || (overlay && !overlayCheio)) { bandaNaTela = 1; desenharBanda(a, agora); return; }
   if (g5ui_draw()) return;
   gTopoMedir();
   temLinhas = (estado == G_PRONTO || estado == G_BAIXANDO) && nLinhas() > 0;
@@ -8536,7 +8548,7 @@ void guia_abrir_sessao(void) {
   previewPreso = pedPreview = pedPararPreview = pedRestaurar = pedGuiaCheio = 0;
   previewUltLin = previewUltCol = -1; previewFocoMudou = 0;
   memset(&pedido, 0, sizeof pedido); memset(&pedPreviewItem, 0, sizeof pedPreviewItem);
-  bandaTick = 0;
+  bandaTick = 0; bandaNaTela = 0;
   janelaDesl = painel = paFoco = paMexeu = paLigou = paN = paErroCheio = 0;
   paErro = -1; paRol = paVelRol = 0.0f; paOkTick = 0;
   ultTentativa = overlayDesde = bandaUlt = dicaDesde = 0;
