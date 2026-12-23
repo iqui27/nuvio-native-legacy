@@ -566,6 +566,25 @@ static void testPointerAndMaterialContracts(void) {
   printf("  [PASS] Contratos de ponteiro limpo, solido nos 2 materiais e acesso a Sense\n");
 }
 
+// "Pelo celular" e "Falar" de Adicionar amigo respondem pelo aparelho: o campo
+// de senha que passou pelo teclado antes nao os esconde.
+extern void teclado_teste_modos(int ime, int voz, int cel);
+static void testBotoesDepoisDeUmaSenha(void) {
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  teclado_teste_modos(0, 1, 1);
+  teclado_abrir_com("Senha", "", 32, NULL, NULL);
+  teclado_tipo(TECLADO_TIPO_SENHA);
+  assert(teclado_aberto() && !teclado_modo_existe(TECLADO_MODO_CELULAR));
+  e.key.keysym.sym = SDLK_ESCAPE;
+  teclado_evento(&e);
+  assert(!teclado_aberto());
+  assert(addTem(AD_CELULAR) && addTem(AD_FALAR));
+  teclado_teste_modos(0, 0, 0);
+  assert(!addTem(AD_CELULAR) && !addTem(AD_FALAR));
+  teclado_teste_modos(-1, -1, -1);
+  printf("  [PASS] Botoes do teclado fechado nao herdam o campo de senha\n");
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   assert(dir && dir[0]);
@@ -579,6 +598,7 @@ int main(void) {
   testInternalMaisMenuAndBackLayering();
   testPointerAndMaterialContracts();
   testConfirmacaoCategoriaG04();
+  testBotoesDepoisDeUmaSenha();
   printf("PASSOU: todos os cenarios de F06 B7 Salvos Dock D1 + B0-M1.3.\n");
   return 0;
 }
