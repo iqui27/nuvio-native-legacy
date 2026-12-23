@@ -20,6 +20,21 @@
 
 #define MODAL21_PERGUNTA_W       840.0f
 #define MODAL21_FOLHA_W          640.0f
+// Topo comum das Perguntas (840) e das Folhas (640) do Fluxo 09: margem interna,
+// avatar de 36, fio de 20 e o texto 64 abaixo do comeco do cabecalho.
+#define MODAL21_PERGUNTA_PAD     48.0f
+#define MODAL21_FOLHA_PADX       32.0f
+#define MODAL21_FOLHA_DIR        22.0f   // a direita da folha: o avatar e a coluna de acoes
+#define MODAL21_FOLHA_BOTAO_FOLGA 8.0f   // na folha o rotulo tem 32 de cada lado, nao 28
+#define MODAL21_FOLHA_PADY       12.0f
+#define MODAL21_FOLHA_BASE       32.0f
+#define MODAL21_CAB_H            64.0f
+#define MODAL21_CAB_AVATAR       36.0f
+#define MODAL21_CAB_VAO          14.0f
+#define MODAL21_ACOES_VAO        40.0f
+#define MODAL21_LINHA            29.0f
+// `inicial` de modal21_cabecalho: guarda o lugar do avatar para quem o desenha.
+#define MODAL21_AVATAR_RESERVA   " "
 #define MODAL21_FOLHA_LISTA_W    760.0f
 #define MODAL21_FOLHA_MARGEM     48.0f
 #define MODAL21_FOLHA_TOPO       31.0f
@@ -190,6 +205,11 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
 void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a);
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
 void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
+
+// Margem direita do cabecalho: a Folha de 640 encosta o avatar a 22 da borda.
+static inline float modal21_cab_dir(GfxRect box, float padX) {
+  return box.w <= MODAL21_FOLHA_W && padX == MODAL21_FOLHA_PADX ? MODAL21_FOLHA_DIR : padX;
+}
 
 // Modal / sheet header with title on the left and single clock + profile badge on the right.
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,

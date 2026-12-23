@@ -500,7 +500,7 @@ static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, int se
   float da, dir = x + w - 22.0f;
   extDetalhes(c->indice, c->idioma, sub, sizeof sub, &dim);
   da = dim ? a * 0.5f : a;
-  if (sel) plrui_linha_foco((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
+  if (sel) plrui_linha_foco_aro((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f },
               c->idioma[0] ? c->idioma : "?", NULL, sel, da);
   if (ativo) dir -= 46.0f;
@@ -539,7 +539,7 @@ static void exLinhaFaixa(int k, float x, float y, float w, int sel, float a) {
   sub[0] = 0;
   extJuntar(sub, sizeof sub, i18n("In this file"));
   extJuntar(sub, sizeof sub, t);
-  if (sel) plrui_linha_foco((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
+  if (sel) plrui_linha_foco_aro((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, f && auCod(f->idioma)[0] ? f->idioma : "?", NULL, sel, a);
   if (ativo) dir -= 46.0f;
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
@@ -577,7 +577,7 @@ static void exLinhaEp(float x, float y, float w, float a) {
   int sel = exFoco < 0, ep = exEpMostrado(), cc = sel ? 255 : 219, cs = 122;
   char nome[200], q[240], sub[240];
   GfxRect r = { x, y, w, EX_EP_H };
-  if (sel) plrui_linha_foco(r, 22.0f, a);
+  if (sel) plrui_linha_foco_aro(r, 22.0f, a);
   else gfx_cor(r, 22.0f / EX_EP_H, 1, 1, 1, 0.04f * a);
   // The still of the episode listed; the series' backdrop without one.
   { const CatEp *c = exEpCat(exEpT, ep);
@@ -710,7 +710,7 @@ static void corpoExt(GfxRect c, float a) {
                            : exFxN == 0 ? "No audio track this TV can play"
                            : exFxN < 0 ? "Could not read the audio tracks" : exFxRot[i];
         if (pont && exFxN > 0) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
-        if (sel) plrui_linha_foco((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a);
+        if (sel) plrui_linha_foco_aro((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         rostoIdioma((GfxRect){ x0 + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL,
                     exFxN > 0 || exFxN == -2 ? "pl_audio-lines" : "aj_triangle-alert", sel, a);

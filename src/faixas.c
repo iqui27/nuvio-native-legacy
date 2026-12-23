@@ -3582,7 +3582,7 @@ static const char *extNomeIdioma(const char *idioma) {
 
 // F11-11 / F11-12: placa de foco com anel branco 2 px ($text-primary) nas folhas P4b/P4c.
 static void focoLinhaFolha(GfxRect lr, float raioPx, float a) {
-  if (telefoneui_ativo()) plrui_linha_foco(lr, raioPx, a);
+  if (telefoneui_ativo()) plrui_linha_foco_aro(lr, raioPx, a);
   else gfx_cor(lr, raioPx / lr.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a);
   gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
@@ -4436,7 +4436,7 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   float x = r.x + 20, w = r.w - 40;
-  if (sel) plrui_linha_foco(r, 22, a);
+  if (sel) plrui_linha_foco_aro(r, 22, a);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
@@ -4764,7 +4764,7 @@ static void fontesCtl(GfxRect r, float a, int ativo) {
     TxtLinha n = importada
                ? txt_linha_corta(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw)
                : txt_linha_corta_familia(TXT_G30B, nome, 243, 242, 239, sel ? 255 : 220, tw, (TxtFamilia)i);
-    if (sel) plrui_linha_foco(c, 22.0f, ai); else fundoCtl(c, ai);
+    if (sel) plrui_linha_foco_aro(c, 22.0f, ai); else fundoCtl(c, ai);
     txt_desenhar_alpha(n, c.x + 22.0f, c.y + (c.h - (float)n.h) * 0.5f, ai);
     if (em) gfx_icone((GfxRect){ c.x + c.w - 22.0f - 26.0f, c.y + (c.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "pl_check", ar, ag, ab, ai);
     if (ativo) ponteiro_alvo(c.x, c.y, c.w, c.h, ponteiroSub, ponteiroEscolher, i, 0);
@@ -4787,7 +4787,7 @@ static void sincCtl(GfxRect r, float a, int ativo) {
     float yv;
     snprintf(v, sizeof v, "%d ms", k ? ps : lv);
     lv2 = txt_linha(TXT_ILHA_SECAO, v, 243, 242, 239, sel ? 255 : 150);
-    if (sel) plrui_linha_foco(c, 22.0f, a);
+    if (sel) plrui_linha_foco_aro(c, 22.0f, a);
     yv = c.y + (c.h - ((float)lr.h + 6.0f + (float)lv2.h)) * 0.5f;
     txt_desenhar_alpha(lr, c.x + 20.0f, yv, a);
     txt_desenhar_alpha(lv2, c.x + 20.0f, yv + (float)lr.h + 6.0f, a);
@@ -4962,7 +4962,7 @@ static void overlayScan(GfxRect c, GfxRect linha, float a) {
     char nome[96], val[64];
     float dir = r.x + r.w - 14.0f;
     scanRotulo(i, nome, sizeof nome, val, sizeof val);
-    if (sel) plrui_linha_foco(r, 14.0f, a);
+    if (sel) plrui_linha_foco_aro(r, 14.0f, a);
     if (i == atual) {
       gfx_icone((GfxRect){ dir - 22.0f, r.y + (SCAN_LN_H - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
       dir -= 22.0f + 10.0f;
@@ -5054,7 +5054,7 @@ static void corpoSinc(GfxRect c, float a) {
         if (z) sincFmt(z, val, sizeof val);   // another cut: back to the last match, shown
         icone = "pl_rotate-ccw"; marca = o == z; break; }
     }
-    if (sel) plrui_linha_foco(r, 18.0f, a);
+    if (sel) plrui_linha_foco_aro(r, 18.0f, a);
     if (icone) gfx_icone((GfxRect){ r.x + 18.0f, r.y + (SED_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
     { TxtLinha l = txt_linha(TXT_ILHA_FORTE, nome, c, c, c - 2, 255);
       txt_desenhar_alpha(l, r.x + 58.0f, r.y + (SED_LN_H - (float)l.h) * 0.5f, a); }
