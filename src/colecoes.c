@@ -129,19 +129,21 @@ static void fecharMontagem(void) {
 // Uma impressao digital do conjunto, para decidir se a Home remonta. Era um
 // memcmp das pastas com as fontes embutidas; agora as fontes estao fora, e o
 // ponteiro muda a cada montagem mesmo com o mesmo conteudo.
+static unsigned long long somarPasta(unsigned long long h, const ColFolder *p) {
+  ColFolder f = *p;
+  const unsigned char *b;
+  size_t k;
+  f.sources = NULL;
+  b = (const unsigned char *)&f;
+  for (k = 0; k < sizeof f; k++) h = (h ^ b[k]) * 1099511628211ULL;
+  b = (const unsigned char *)p->sources;
+  for (k = 0; b && k < sizeof(ColSource) * (size_t)p->nSources; k++)
+    h = (h ^ b[k]) * 1099511628211ULL;
+  return h;
+}
 static unsigned long long assinatura(void) {
   unsigned long long h = 1469598103934665603ULL;
-  for (int i = 0; i < count; i++) {
-    ColFolder f = PASTA(i);
-    const unsigned char *b;
-    size_t k;
-    f.sources = NULL;
-    b = (const unsigned char *)&f;
-    for (k = 0; k < sizeof f; k++) h = (h ^ b[k]) * 1099511628211ULL;
-    b = (const unsigned char *)PASTA(i).sources;
-    for (k = 0; b && k < sizeof(ColSource) * (size_t)PASTA(i).nSources; k++)
-      h = (h ^ b[k]) * 1099511628211ULL;
-  }
+  for (int i = 0; i < count; i++) h = somarPasta(h, &PASTA(i));
   return h;
 }
 // TROCA DE PERFIL (col_esquecer_perfil). A pasta do pacote fica guardada para a
@@ -244,6 +246,13 @@ static int substituirExtras(const char *grupo, size_t prefixo, const ColFolder *
   if (prefixo && n)
     for (int i = base; i < base + k; i++) if (!reservarPasta(i)) goto fim;
   if (persistir && !persistir(contexto)) goto fim;
+  // O MESMO GRUPO DE NOVO nao e troca: cada sync republica Listas e as fixadas, e
+  // o bump cego remontava a Home e invalidava a resposta da conta ja aplicada
+  // (55 ms relendo 500 KB no fio de desenho, a cada 5 min, na TCL).
+  { unsigned long long a = 1469598103934665603ULL, b = a;
+    for (int i = 0; i < nExtras; i++) if (grupoExtraIgual(&extras[i], grupo, prefixo)) a = somarPasta(a, &extras[i]);
+    for (int i = preservadas; i < k; i++) b = somarPasta(b, &novas[i]);
+    if (a == b && k == nExtras) { resultado = nExtras; goto fim; } }
   velho = extrasFontes;
   extrasFontes = bloco;
   bloco = NULL;
