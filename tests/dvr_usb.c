@@ -113,7 +113,10 @@ int main(int argc, char **argv) {
   rel = 3000; prox = 0;
   assert(dvr_agendar("c2", "Canal", "Filme", 3000, 4000, 0));
   dvr_passo(); esperarPartes(1);
+  { unsigned long long b = 0; for (int i = 0; i < 300 && !b; i++) { usleep(10000); proxyts_dvr_parte(vaga(), 0, NULL, 0, &b); } assert(b); }
   snprintf(p, sizeof p, "%s/Nuvio/Gravacoes", usb); assert(!chmod(p, 0555));
+  // E a parte em escrita: a falha cai no meio dela, nao so na troca de parte.
+  { char q[512]; assert(proxyts_dvr_parte(vaga(), partes(vaga()) - 1, q, sizeof q, NULL)); chmod(q, 0444); }
   esperarPartes(3);
   rel = 4001; dvr_passo(); chmod(p, 0755);
   n = dvr_listar_gravacoes(g, 64);

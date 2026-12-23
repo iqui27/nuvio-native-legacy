@@ -1985,6 +1985,7 @@ int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <fcntl.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -1993,6 +1994,7 @@ int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long 
 #define DVR_CAP_SLOTS 4
 #define DVR_SEG_VISTO_CAP 128
 #define DVR_PARTES 16
+#define DVR_FILA (188u * 2800)     // ~512 KB, em pacotes TS inteiros
 // Teto de uma parte, multiplo de 188: FAT32 recusa 4 GiB, e um Android de 32
 // bits recusa 2 GiB (off_t de 32 bits).
 #ifndef DVR_PARTE_MAX
@@ -2017,7 +2019,11 @@ typedef struct {
   char partes[DVR_PARTES][512];
   uint64_t parteBytes[DVR_PARTES];
   int nPartes;
-  FILE *fp;                      // a parte em escrita; so o fio da captura mexe
+  // So o fio da captura mexe daqui ate `gravadoEm`.
+  int temParte;                  // a ultima de `partes` aceita escrita
+  char *fila;                    // ainda fora do disco: ver dvrDescarregar
+  size_t nFila;
+  time_t gravadoEm;
   pthread_t fio;
   int fioValido;
 } DvrCapSlot;
@@ -2115,7 +2121,7 @@ static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
   char nome[512];
   struct stat st;
   int n;
-  if (s->fp) { fclose(s->fp); s->fp = NULL; }
+  s->temParte = 0;
   if (base != s->base) snprintf(s->base, sizeof s->base, "%s", base);
   for (n = 1; s->nPartes < DVR_PARTES; n++) {
     uint64_t tem = 0;
@@ -2125,17 +2131,19 @@ static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
     if (ja) continue;
     if (stat(nome, &st) == 0) tem = (uint64_t)st.st_size;
     if (tem + 188 <= DVR_PARTE_MAX) {
-      s->fp = fopen(nome, "ab");
-      if (!s->fp) return 0;
+      int fd = open(nome, O_WRONLY | O_CREAT | O_APPEND, 0644);
+      if (fd < 0) return 0;
       // Um corte no meio do pacote (queda de energia) desalinharia o resto.
-      if (tem % 188 && ftruncate(fileno(s->fp), (off_t)(tem / 188 * 188)) == 0) tem = tem / 188 * 188;
+      if (tem % 188 && ftruncate(fd, (off_t)(tem / 188 * 188)) == 0) tem = tem / 188 * 188;
+      close(fd);
+      s->temParte = 1;
     }
     pthread_mutex_lock(&dvrCapTrava);
     snprintf(s->partes[s->nPartes], sizeof s->partes[0], "%s", nome);
     s->parteBytes[s->nPartes++] = tem;
     s->bytes += tem;
     pthread_mutex_unlock(&dvrCapTrava);
-    if (s->fp) return 1;
+    if (s->temParte) return 1;
   }
   errno = EFBIG;
   return 0;
@@ -2156,27 +2164,46 @@ static int dvrIrParaReserva(DvrCapSlot *s) {
   return 1;
 }
 
-// Toda escrita da captura passa aqui: troca de parte no teto e de destino na
-// falha. 1 = gravado.
-static int dvrEscrever(DvrCapSlot *s, const char *b, size_t n) {
+// Leva a fila ao disco: troca de parte no teto e de destino na falha. O arquivo
+// so fica aberto durante a escrita: no Android, tirar o pendrive com um arquivo
+// aberto nele faz o sistema matar o app inteiro (vold). So saem pacotes TS
+// inteiros, para a parte seguinte comecar num pacote; o resto espera. 1 = gravado.
+static int dvrDescarregar(DvrCapSlot *s) {
+  const char *b = s->fila;
+  size_t n = s->nFila / 188 * 188, resto = s->nFila - n;
+  s->gravadoEm = time(NULL);
   while (n) {
-    int i = s->nPartes - 1;
+    int i = s->nPartes - 1, fd, e;
     uint64_t cabe = i >= 0 && s->parteBytes[i] < DVR_PARTE_MAX ? DVR_PARTE_MAX - s->parteBytes[i] : 0;
-    size_t k = (uint64_t)n < cabe ? n : (size_t)cabe;
-    if (!s->fp || !k) {
+    size_t k = (uint64_t)n < cabe ? n : (size_t)cabe, feito = 0;
+    if (!s->temParte || !k) {
       if (dvrAbrirParte(s, s->base) || dvrIrParaReserva(s)) continue;
       goto falhou;
     }
-    if (fwrite(b, 1, k, s->fp) != k || fflush(s->fp)) {
+    // Sem O_CREAT: se a parte sumiu, o destino sumiu.
+    fd = open(s->partes[i], O_WRONLY | O_APPEND);
+    e = fd < 0 ? errno : 0;
+    while (!e && feito < k) {
+      ssize_t w = write(fd, b + feito, k - feito);
+      if (w > 0) feito += (size_t)w;
+      else if (w == 0) e = ENOSPC;
+      else if (errno != EINTR) e = errno;
+    }
+    if (fd >= 0 && close(fd) && !e) e = errno;
+    feito = feito / 188 * 188;   // pacote cortado pela falha: repete inteiro no destino novo
+    pthread_mutex_lock(&dvrCapTrava);
+    s->parteBytes[i] += feito;
+    s->bytes += feito;
+    pthread_mutex_unlock(&dvrCapTrava);
+    b += feito; n -= feito;
+    if (e) {
+      errno = e;
       if (dvrIrParaReserva(s)) continue;
       goto falhou;
     }
-    pthread_mutex_lock(&dvrCapTrava);
-    s->parteBytes[i] += k;
-    s->bytes += k;
-    pthread_mutex_unlock(&dvrCapTrava);
-    b += k; n -= k;
   }
+  memmove(s->fila, b, resto);
+  s->nFila = resto;
   return 1;
 falhou:
   { int e = errno;
@@ -2185,6 +2212,19 @@ falhou:
     snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro ao gravar no arquivo local (%s)"), strerror(e));
     pthread_mutex_unlock(&dvrCapTrava); }
   return 0;
+}
+
+// Toda escrita da captura passa aqui: enche a fila e grava a cada 512 KB ou 1 s.
+static int dvrEscrever(DvrCapSlot *s, const char *b, size_t n) {
+  if (s->erro) return 0;
+  while (n) {
+    size_t k = DVR_FILA - s->nFila;
+    if (k > n) k = n;
+    memcpy(s->fila + s->nFila, b, k);
+    s->nFila += k; b += k; n -= k;
+    if ((s->nFila == DVR_FILA || (s->nFila >= 188 && time(NULL) != s->gravadoEm)) && !dvrDescarregar(s)) return 0;
+  }
+  return 1;
 }
 
 static int dvrSinkCb(const char *dados, size_t n, void *u) {
@@ -2291,7 +2331,9 @@ static void *dvrCapFio(void *u) {
   uint64_t vistos[DVR_SEG_VISTO_CAP];
   int nVistos = 0, vistoCur = 0;
   int modoHls = 0, falhas = 0, recebeu = 0;
-  if (!dvrAbrirParte(s, s->arquivo) && !dvrIrParaReserva(s)) {
+  s->fila = malloc(DVR_FILA);
+  if (!s->fila || (!dvrAbrirParte(s, s->arquivo) && !dvrIrParaReserva(s))) {
+    free(s->fila); s->fila = NULL;
     pthread_mutex_lock(&dvrCapTrava);
     s->erro = 1;
     s->ativo = 0;
@@ -2406,7 +2448,8 @@ static void *dvrCapFio(void *u) {
       }
     }
   }
-  if (s->fp) { fclose(s->fp); s->fp = NULL; }
+  if (!s->erro) dvrDescarregar(s);
+  free(s->fila); s->fila = NULL;
   pthread_mutex_lock(&dvrCapTrava);
   s->ativo = 0;
   s->concluiu = !s->erro;
