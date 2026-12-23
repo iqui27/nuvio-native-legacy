@@ -307,6 +307,8 @@ typedef enum {
   TXT_CB_18S,       // selo "Concluído" do episódio visto (CB-02)           18/600
   TXT_CB_14B,       // "VISTO" e "TÍTULOS" nas Conquistas (CF-11, CS-06)    14/700
   TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
+  TXT_CB_28B,       // linhas do menu "..." (CB-22)                         28/600
+  TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
@@ -390,6 +392,7 @@ typedef enum {
   TXT_SENSE_26,     // titulo dos cartoes de pergunta e de repouso (O7)     26/600
   TXT_SENSE_26M,    // duracao da janela sob o relogio (O6-05)             26/500
   TXT_SENSE_17M,    // meta dos cartazes e legenda da pagina (O2, O3)      17/500
+  TXT_SENSE_24,     // valores do comparar (os TXT_CB_* sao Inter de texto) 24/600
   // DOCK (Fluxo 04, pranchas D1-D8 de 22/12): os títulos e rótulos da Dock são
   // Inter de texto 600 nestes corpos; 38/700 é o título de "Editar abas".
   TXT_VOD_51S,
