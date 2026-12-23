@@ -4045,7 +4045,7 @@ static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMa
   gfx_tex_aspect_atual = 0.0f;
   if (tex_cor_fundo(logo, &fr, &fg, &fb) == 1)
     gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 8.0f / h, 1, 1, 1, a);
-  else if (tex_logo_tom_unico(logo) == 0 && tex_luminancia(logo) >= 80)
+  else if (tex_logo_tom_unico(logo) == 0 && (tex_luminancia(logo) >= 80 || !tex_marca_escura(logo)))   // colorida (Breaking Bad): tingir a forma do alfa vira bloco branco
     gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
   else gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   return w;
