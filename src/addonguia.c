@@ -337,7 +337,8 @@ void addonguia_atualizar(int permitir) {
   if(saindo)return;
   addonmodo_preparar(perfis_dono()[0]?perfis_dono():sessao_usuario(),perfis_ativo_addons());
   if(tela==AG_CONECTAR) {
-    if(!celb_disponivel()&&debrid_ativo()&&(!agFolha()||!agAvulso||(syncDebridPedido&&!sync_manual_addons_rodando()))&&
+    // Outro servico ativo nao e a conta pedida: so a chave de `serv` confirma.
+    if(!celb_disponivel()&&debrid_ativo()&&debrid_origem(CHAVES[serv])&&(!agFolha()||!agAvulso||(syncDebridPedido&&!sync_manual_addons_rodando()))&&
        (!repetirAposDebrid||(syncDebridPedido&&!sync_manual_addons_rodando())))
       agFolha()?agChegou():debrid_conectado();
     char chave[256];
