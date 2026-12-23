@@ -68,6 +68,31 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
+a-large-small align-center align-left align-vertical-space-between app-window arrow-down-a-z
+arrow-down-to-line arrow-down-wide-narrow arrow-left-right arrow-right-left arrow-up-right
+arrow-up-to-line audio-waveform baby badge ban bell-off bell-ring bookmark-plus bookmark-x bot box
+brain brush building-2 cable calendar-clock calendar-days calendar-off calendar-plus calendar-range
+calendar-x captions-off chart-no-axes-column chart-no-axes-gantt cherry chevron-left chevrons-left
+chevrons-right chevrons-up-down circle-check-big circle-dashed circle-stop clipboard-list clock-12
+cloud-fog cloud-off cloud-upload columns-3 copy copy-check copy-minus copy-plus database-zap drama
+droplets ear ear-off equal equal-not eraser expand external-link fast-forward file-audio file-video
+filter fingerprint flame flame-kindling flask-conical flask-conical-off focus folder folder-down
+folder-heart folder-minus folder-open gallery-horizontal gallery-horizontal-end gallery-vertical-end
+gem gift git-branch git-merge grid-2x2 grid-3x3 group hand handshake hard-drive-upload hash
+headphone-off headphones heart-handshake heart-off history hourglass house-plug image-off image-play
+lightbulb lightbulb-off list list-checks list-end list-filter list-music list-restart lock-keyhole
+maximize message-square-off messages-square mic-off mic-vocal minimize monitor monitor-smartphone
+mouse-pointer-click move-vertical notebook-pen notepad-text-dashed package-check package-minus
+package-open package-plus package-x paintbrush panel-bottom panel-left-close panel-right
+panels-top-left pen-line pen-tool pencil-line picture-in-picture pin plug-zap popcorn power
+proportions radio rectangle-horizontal rectangle-vertical redo-2 refresh-ccw refresh-cw
+refresh-cw-off regex repeat-1 rewind rocket rotate-ccw route route-off ruler satellite-dish save
+scaling scan scan-search search-check search-x settings share-2 shield-off shopping-bag shrink sigma
+skip-forward speaker spline square star-half star-off step-forward sun sun-medium swords tags text
+text-cursor ticket timer timer-reset trash-2 tv-minimal undo-2 unfold-horizontal unfold-vertical
+ungroup usb user user-check user-minus user-round-check user-round-cog user-round-x user-search
+user-x users-round video-off volleyball vote wallpaper waves waypoints weight wrench zap-off zoom-in
+zoom-out
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -76,7 +101,10 @@ smile list-plus check-check layout-template thumbs-down
 # "smile" e do Lucide 1.48.0, mas a arvore icons/ da tag nao tem o arquivo (so
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
-LOCAIS="farol smile"
+LOCAIS="farol smile align-left align-center building-2 file-audio file-video filter fingerprint history text trash-2 waves"
+# Os onze depois de "smile" tem o mesmo caso: vieram de lucide-static@1.48.0.
+# Do "a-large-small" em diante, NOMES e do FLUXO 08 rodada 2: um icone por menu
+# e por funcao dos Ajustes (src/ajustes_r2_icones.inc).
 # A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
 # 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
 # uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".

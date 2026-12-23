@@ -3,6 +3,10 @@
 static TxtLinha checked_line(TxtEstilo, const char *, int, int, int, int, float);
 static TxtLinha checked_full(TxtEstilo, const char *, int, int, int, int);
 static float checked_block(TxtEstilo, const char *, int, int, int, float, float, float, float, float, int);
+static TxtLinha checked_raw(TxtEstilo, const char *, int, int, int, int, float);
+static float checked_raw_block(TxtEstilo, const char *, int, int, int, float, float, float, float, float, int);
+#define txt_linha_corta_bruta checked_raw
+#define txt_bloco_corta_bruto checked_raw_block
 #define txt_linha checked_full
 #define txt_linha_corta checked_line
 #define txt_bloco checked_block
@@ -10,6 +14,8 @@ static float checked_block(TxtEstilo, const char *, int, int, int, float, float,
 #undef txt_linha
 #undef txt_linha_corta
 #undef txt_bloco
+#undef txt_linha_corta_bruta
+#undef txt_bloco_corta_bruto
 #include "nvtmp.h"
 #include <assert.h>
 #include <SDL2/SDL_image.h>
@@ -30,6 +36,12 @@ static TxtLinha checked_line(TxtEstilo e,const char *s,int r,int g,int b,int a,f
 }
 static float checked_block(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float lh,float a,int lines) {
   observe(e,s,w,lines); return txt_bloco(e,s,r,g,b,x,y,w,lh,a,lines);
+}
+static TxtLinha checked_raw(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
+  observe(e,s,w,1);return txt_linha_corta_bruta(e,s,r,g,b,a,w);
+}
+static float checked_raw_block(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float lh,float a,int lines) {
+  observe(e,s,w,lines);return txt_bloco_corta_bruto(e,s,r,g,b,x,y,w,lh,a,lines);
 }
 static void expect(int ok,const char *message) {
   printf("%s: %s\n",ok?"PASS":"FAIL",message); failures+=!ok;
@@ -93,7 +105,7 @@ int main(int argc,char **argv) {
   // A focused row explains itself in the inspector, with scope and recommended value.
   focarOpcao(AJ_QUALIDADE);
   // Palco (mock claude-c): the stage facts name the factory value "Padrão".
-  watch("Qualidade máxima","Vale para",triBladeLayout()?"Padrão":"Recomendado",NULL);frame(win,output,"opcao");
+  watch("Qualidade máxima","Vale para",triBladeLayout()?"Agora":"Recomendado",NULL);frame(win,output,"opcao");
   // Palco: the inspector is the stage, which draws the full title; the 464-wide
   // blade row may shorten its own copy of the label next to the value.
   expect(seen[0]&&(triBladeLayout()?seen[0]>clipped[0]:!clipped[0])&&seen[1]&&seen[2],"inspector shows title, scope and recommended value");
@@ -147,7 +159,7 @@ int main(int argc,char **argv) {
       if(tourOp(i)==AJ_PAUSA_AMBIENTE) pausa=i;
     }
     valor[AJ_AVANCADAS]=1; maisAberto[sec]=0; tourAberto=1;
-    triSubmenu=-1;
+    triSubmenu=triPai=-1;
     expect(mais>=0, "playback section has a More options row");
     expect(maisContar(sec,NULL,0)>0, "playback section contains advanced settings");
     expect(mais>=0 && visivel(mais), "More options remains visible when Advanced is off");

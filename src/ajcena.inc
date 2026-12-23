@@ -40,6 +40,11 @@ static const float MATIZ[AJC_NMATIZ][3] = {
   { 0.34f, 0.38f, 0.46f },   // ardosia
 };
 
+// 2.1 (Palco): as pecas "de filme" do kit (o video, o cartaz, o fundo do
+// quadro) usam a ARTE do bloco da opcao em vez do bloco de cor. -1 = desligado
+// (os outros layouts seguem no desenho puro). Quem liga: triCenaPintar.
+static int ajcArteN = -1;
+static int ajcArteImg(int tipo, int n, float x, float y, float w, float h, float raio, float a);
 #ifdef AJUSTES_TESTE
 static float ajcTesteT = -1.0f;
 #endif
@@ -90,12 +95,23 @@ static float ajc_comecar(float x, float y, float w, float a) {
   // O palco: um cinza-azulado escuro, com a luz do acento entrando do canto de
   // cima e uma segunda luz fria embaixo (profundidade sem foto).
   gfx_cor(q, 22.0f * C.s / C.h, 0.075f, 0.082f, 0.102f, a);
+  // A arte do bloco, bem apagada, da profundidade ao quadro sem competir com o desenho.
+  if (ajcArteN >= 0 && ajcArteImg(AJA_FUNDO, ajcArteN, 0, 0, AJC_W, AJC_H, 22, 1))
+    gfx_cor(q, 22.0f * C.s / C.h, 0.043f, 0.047f, 0.063f, 0.90f * a);
   gfx_luz_canto(q, 22.0f * C.s / C.h, w * 0.86f, -C.h * 0.25f, C.h * 1.05f, C.ar, C.ag, C.ab, 0.20f * a);
   gfx_luz_canto(q, 22.0f * C.s / C.h, w * 0.08f, C.h * 1.15f, C.h * 0.9f, 0.45f, 0.55f, 0.75f, 0.07f * a);
   ajcRecorteAnt = gfx_recorte_dentro(x, y, w, C.h);   // dentro do recorte de quem chama (o corte do estagio)
   return C.h;
 }
 static void ajc_fim(void) { gfx_recorte_voltar(ajcRecorteAnt); }
+static int ajcArteImg(int tipo, int n, float x, float y, float w, float h, float raio, float a) {
+  const char *c = ajArte(tipo, n);
+  GfxRect q = { C.x + x * C.s, C.y + y * C.s, w * C.s, h * C.s };
+  float rp = raio * C.s, m = (q.h < q.w ? q.h : q.w) * 0.5f;
+  if (!c || !c[0] || !tex_obter_larg(c, q.w > q.h * 1.78f ? q.w : q.h * 1.78f)) return 0;   // ainda nao veio: o desenho puro
+  if (rp > m) rp = m;
+  return ajImg(c, q, rp, a * C.a);
+}
 static float subX, subY, subS;
 static void ajc_sub(float x, float y, float escala) {
   subX = C.x; subY = C.y; subS = C.s;
@@ -151,6 +167,12 @@ static void ajc_cartaz(float x, float y, float w, float h, int matiz, float a) {
   GfxRect q = ajc_r(x, y, w, h);
   ajc_matiz(matiz, &r, &g, &b);
   if (raio > 10) raio = 10;
+  if (ajcArteN >= 0 && w >= 24 && h >= 24 &&
+      ajcArteImg(w < h * 1.15f ? AJA_POSTER : AJA_FUNDO, ajcArteN + 1 + matiz, x, y, w, h, raio, a)) {
+    if (h > 40 && w >= h * 1.15f) gfx_veu_css((GfxRect){ q.x, q.y + q.h * 0.6f, q.w, q.h * 0.4f }, 0, 0, 1.0f, 0.35f * a * C.a);
+    gfx_anel(q, raio * C.s / q.h, 1.0f, 1, 1, 1, 0.10f * a * C.a);
+    return;
+  }
   ajc_ret(x, y, w, h, raio, r * 0.75f, g * 0.75f, b * 0.75f, a);
   gfx_luz_canto(q, raio * C.s / q.h, q.w * 0.25f, -q.h * 0.15f, q.h * 0.95f,
                 r + (1 - r) * 0.35f, g + (1 - g) * 0.35f, b + (1 - b) * 0.35f, 0.55f * a * C.a);
@@ -172,6 +194,14 @@ static void ajc_video(float x, float y, float w, float h, float raio, float a) {
   float f = ajc_fase(3.2f), o = ajc_onda(5.0f);
   float r1, g1, b1, r2, g2, b2;
   ajc_matiz(2, &r1, &g1, &b1); ajc_matiz(0, &r2, &g2, &b2);
+  if (ajcArteN >= 0 && w >= 40 && ajcArteImg(AJA_FUNDO, ajcArteN, x, y, w, h, raio, a)) {
+    // o quadro de um filme de verdade; a faixa de luz continua dizendo "tocando"
+    // escurecida como atras do painel do player: o que a cena desenha por cima precisa ler
+    ajc_ret(x, y, w, h, raio, 0.02f, 0.02f, 0.03f, (h >= 200 ? 0.46f : 0.12f) * a);
+    if (h >= 200) ajc_veu(x, y + h * 0.5f, w, h * 0.5f, 0, 0.55f * a);
+    ajc_luz(x, y, w, h, raio, w * (-0.3f + 1.6f * f), h * 0.5f, h * 0.45f, 1, 1, 1, 0.06f * a);
+    return;
+  }
   ajc_ret(x, y, w, h, raio, C.ar * 0.35f + 0.05f, C.ag * 0.35f + 0.05f, C.ab * 0.35f + 0.06f, a);
   ajc_luz(x, y, w, h, raio, w * (0.15f + 0.5f * o), h * 0.3f, h * 0.9f, r1, g1, b1, 0.75f * a);
   ajc_luz(x, y, w, h, raio, w * (0.95f - 0.45f * o), h * 0.85f, h * 0.8f, r2, g2, b2, 0.65f * a);

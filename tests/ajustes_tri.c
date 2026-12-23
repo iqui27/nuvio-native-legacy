@@ -23,12 +23,28 @@ static int itemDe(int op) {
 static int countBlockVisible(int sec, const char *titulo) {
   int inBlock = 0, c = 0;
   for (int i = secIni[sec] + 1; i < secFim(sec); i++) {
-    if (TELA[i].tipo == IT_ROT) {
+    if (TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_SUB) {
       if (inBlock) break;
       inBlock = !strcmp(TELA[i].titulo, titulo);
     } else if (inBlock && TELA[i].tipo == IT_OPC && visivel(i)) c++;
   }
   return c;
+}
+// Percorre a lista aberta por Baixo e desce em todo submenu e grupo.
+static void percorrer(unsigned char *seen, int nivel) {
+  assert(nivel < 3);
+  for (int steps = 0; steps < AJ_N_TELA; steps++) {
+    int item = focoItem;
+    if (focoOp >= 0) seen[focoOp] = 1;
+    if (triTopico(item)) {
+      key(SDLK_RETURN); assert(focoItem != item);
+      percorrer(seen, nivel + 1);
+      key(SDLK_ESCAPE); assert(focoItem == item && "Back returns to the row that opened the menu");
+    }
+    key(SDLK_DOWN);
+    if (focoItem == item) return;
+  }
+  assert(!"list never ends");
 }
 int main(void) {
   char dir[1024];
@@ -53,10 +69,13 @@ int main(void) {
   key(SDLK_UP); assert(triIlha == TRI_CHIPS && triChip == 0);
   key(SDLK_DOWN); assert(triIlha == TRI_SECOES);
   key(SDLK_ESCAPE); assert(sair); sair = 0;
-  // Up from the first row of the list reaches the header chips; Down comes back.
+  // Palco: focus stops at the end of a column. Up from the first row stays put;
+  // the header buttons belong to the sections level.
   triEntrar(0); assert(focoItem == primeiroDaSecao(0));
-  key(SDLK_UP); assert(triIlha == TRI_CHIPS);
-  key(SDLK_DOWN); assert(triIlha == TRI_SECOES && triSecFoco == 0);
+  { int item = focoItem; key(SDLK_UP);
+    if (triBladeLayout()) { assert(triIlha == TRI_LISTA && focoItem == item); triIrSecoes(); }
+    else { assert(triIlha == TRI_CHIPS); key(SDLK_DOWN); } }
+  assert(triIlha == TRI_SECOES && triSecFoco == 0);
   // Right in the list never changes a value; in the Palco it opens the
   // drill-in (the choice editor as a blade) without touching the value.
   triEntrar(0); if (triTopico(focoItem)) { key(SDLK_RIGHT); assert(triSubmenu >= 0 && focoOp >= 0); }
@@ -69,25 +88,9 @@ int main(void) {
   valor[AJ_AVANCADAS] = 0;   // 0 = Avancado ligado
   for (int s = 0; s < nSecoes; s++) {
     unsigned char seen[AJ_N] = {0};
-    int steps = 0;
     triEntrar(s);
     focar(primeiroDaSecao(s));
-    for (;;) {
-      int item = focoItem;
-      if (focoOp >= 0) seen[focoOp] = 1;
-      if (triTopico(item)) {
-        key(SDLK_RETURN); assert(triSubmenu == item);
-        for (int childSteps = 0; childSteps < AJ_N_TELA; childSteps++) {
-          int child = focoItem;
-          if (focoOp >= 0) seen[focoOp] = 1;
-          key(SDLK_DOWN);
-          if (child == focoItem) break;
-        }
-        key(SDLK_ESCAPE); assert(triSubmenu < 0 && focoItem == item);
-      }
-      key(SDLK_DOWN);
-      if (focoItem == item || ++steps > AJ_N_TELA) break;
-    }
+    percorrer(seen, 0);
     for (int i = secIni[s] + 1; i < secFim(s); i++)
       if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable by Down");
     key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == s);

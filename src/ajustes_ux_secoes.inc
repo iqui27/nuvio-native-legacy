@@ -78,6 +78,12 @@ static float ajCenaTroca(int quadro, int sec, int op, float x, float y, float w,
     e->mostra = ped; e->trocando = 0; e->pedida = ped.chave; e->desde = AJ_TROCA_RAPIDO;
   }
   e->quadro = ajTrocaQuadro; e->w = w;
+  if (ajustes_animacoes_reduzidas()) {
+    e->mostra = ped; e->pedida = ped.chave;
+    e->trocando = e->rapido = e->memoPronta = 0;
+    e->desde = AJ_TROCA_RAPIDO;
+    return e->h = ajCenaTrocaDesenhar(quadro, ped, x, y, w, corte);
+  }
   if (novoQuadro) e->desde += ajTrocaDt;
   if (ped.chave != e->pedida) {
     e->rapido = e->desde < AJ_TROCA_RAPIDO;
@@ -123,7 +129,6 @@ static float ajCenaTroca(int quadro, int sec, int op, float x, float y, float w,
     if (novoQuadro) e->espera += ajTrocaDt;
     if (faltas > 0 && e->espera < AJ_TROCA_ESPERA) return h;
     if (e->rapido && e->desde < AJ_TROCA_ASSENTA) return h;
-    if (ajustes_animacoes_reduzidas()) { e->mostra = e->alvo; e->trocando = 0; return h; }
     e->t = 0.0001f;   // pronta: comeca a entrar no proximo quadro
     return h;
   }
@@ -706,7 +711,7 @@ static void ajcCarOrigem(int A) {
   if (f) gfx_anel_fora(CR(352, 36, 118, 177), 12.0f / 177, 3 * ajc.s, 2.5f * ajc.s, ajc.ar, ajc.ag, ajc.ab, 1);
   CVID(490, 36, 114, 70, 14);
   ajLogo(ajArte(AJA_LOGO, A), CX(502), CY(48), 90 * ajc.s, 46 * ajc.s, 1);
-  ajcTxt(lig(AJ_ADDON_LOGO) ? "Addon" : "TMDB", 13, 1, 490, 116, 114, 1);
+  ajcTxt(lig(AJ_ADDON_LOGO) ? "Add-on" : "TMDB", 13, 1, 490, 116, 114, 1);
   ajcFoco(AJ_ADDON_LOGO, 490, 36, 114, 70, 14);
   for (k = 2; k >= 0; k--) CIMG(ajArte(AJA_POSTER, AJ_POS[(A + k) % 14]), 500 + k * 14, 186 - k * 6, 64, 96, 8, lig(AJ_COL_ARTE_CONTA) ? 1.0f - k * 0.2f : 0.35f);
   ajcFoco(AJ_COL_ARTE_CONTA, 500, 174, 92, 108, 8);

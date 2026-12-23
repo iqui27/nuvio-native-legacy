@@ -99,7 +99,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_TRAILER_ASPECTO: return "aj_maximize-2";
     case AJ_DET_VEU: return "aj_file-text";
     case AJ_DET_DATA_CHEIA: return "aj_file-text";
-    case AJ_DET_BLUR_NAO_VISTOS: return "aj_file-text";
+    case AJ_DET_BLUR_NAO_VISTOS: return "aj_eye-off";
+    case AJ_DET_PROG_TRILHA: return "aj_activity";
+    case AJ_PAGINA_ESTILO: return "aj_layout-dashboard";
     case AJ_NT_IMDB: return "aj_star";
     case AJ_NT_TOMATES: return "aj_star";
     case AJ_NT_AUDIENCIA: return "aj_star";
@@ -238,7 +240,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_INTERFACE_MODO: return "aj_smartphone";
     case AJ_AVANCADAS: return "aj_eye";
     case AJ_LOGO_TRAILER: return "aj_eye-off";
-    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: return "aj_audio-lines";
+    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: return "aj_audio-lines";
+    case AJ_LEG_SYNC_AUDIO_MOVEL: return "aj_smartphone";
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA: case AJ_LEG_CONTORNO_COR: return "aj_captions";
     case AJ_LEG_QUEIMAR: return "aj_captions";
     case AJ_ICONE_APP: return "aj_image-plus";
@@ -260,7 +263,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_AUDIO:
     case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3: return "aj_audio-lines";
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
-    case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: return "aj_audio-lines";
+    case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_AUTO: return "aj_audio-lines";
+    case AJ_EXT_AUDIO_COPIAS: return "aj_layers";
+    case AJ_EXT_AUDIO_ORDEM: return "aj_arrow-up-down";
     case AJ_EXT_AUDIO_CACHE: return "aj_database";
     case AJ_EXT_AUDIO_GRANDE: return "aj_info";
     case AJ_EXT_AUDIO_MODO: return "aj_download";
@@ -414,16 +419,16 @@ static TxtEstilo ajEstiloPxS(float px, int forte) { return ajEstiloPx(px < 6.0f 
 // um bloco basico: e a mesma parte do app, so que tecnica.
 static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
   { 18,  7, 22, 22, 22, 22, 32, 18, 19, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
-  { 21, 34, 24, -1, -1, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idiomas, Legenda principal, Segunda legenda
+  { 21, 34, 34, 34, 24, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idioma e audio, Legenda automatica, Sincronia, Legenda principal, Segunda legenda
   {  5, 28, 37, 10, -1, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores
   {  2, 19, 19, 19, 19, 19, 14, -1, -1, -1 },   // TV ao vivo: Contas, Fontes, Exibicao, Esportes, Teclas do guia, DVR, Se o canal nao abre
   { 12,  0, 29, 20,  1, 31, -1, -1, -1, -1 },   // Tela inicial: Estilo, Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil
-  {  9, 39, 38,  6, 11,  3, -1, -1, -1, -1 },   // Aparencia: Cores e vidro, Logo e abertura, Texto e tamanho, Movimento e relogio, Tela de descanso, Pagina do titulo (divide a arte da familia 3)
+  {  9, 38,  6,  3, 39, 11, 38, -1, -1, -1 },   // Aparencia: Cores e vidro, Texto e tamanho, Movimento e relogio, Pagina do titulo, Logo e abertura, Tela de descanso, Modo e teclado
   {  3,  4, 17, -1, -1, -1, -1, -1, -1, -1 },   // Pagina do titulo: O que aparece, Notas, Dados do titulo
   { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem
-  { 23, 33,  8, 28, 28, 23, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Servidor Nuvio, Notificacoes, Conquistas, Sessao
-  { 26, -1, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV (Memoria)
-  { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol e Sense compartilham a arte; App; Registro
+  { 23, 33, 28, 28, 23,  8, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Conquistas, Notificacoes, Sessao, Servidor Nuvio
+  { 26, 26, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV: Tela e imagem, Diagnostico e memoria
+  { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Ajuda, Sense, App, Registro
   { 15, 16, -1, -1, -1, -1, -1, -1, -1, -1 },   // (cena) Trailers: Onde toca, Som e imagem
 };
 static int ajCenaArteN(int sec) {
@@ -439,7 +444,7 @@ static int ajCenaArteOp(int op) {
   for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) break;
   if (i >= AJ_N_TELA) return 12;
   sec = secDoItem[i];
-  for (j = secIni[sec] + 1; j < i; j++) if (TELA[j].tipo == IT_ROT) g++;
+  for (j = secIni[sec] + 1; j < i; j++) if (TELA[j].tipo == IT_SUB || (TELA[j].tipo == IT_ROT && !TELA[j].grupo)) g++;   // submenus; os grupos dividem a arte
   if (g < 0) g = 0;
   if (g >= AJ_ARTE_BLOCOS) g = AJ_ARTE_BLOCOS - 1;
   n = sec >= 0 && sec < AJS_N ? AJ_ARTE_SEC[sec][g] : 12;
@@ -516,11 +521,14 @@ static float ajSecaoDesenhar(int cena, int op, float x, float y, float w);
 static int ajcSecA = -1;   // a arte da categoria para uma cena de bloco sem opcao
 static float ajFontesResumo(int A, float x, float y, float w);   // ajustes_ux_secoes.inc
 static float ajCenaGerada(int sec, int op, float x, float y, float w);   // ajustes_ux_cenas.inc
+static int ajVisualArte;
 static float ajVisualCena(int sec, int op, float x, float y, float w) {
   // 2.0.2 (dono: "essas fotos reais dos settings atrapalham mais do que
   // ajudam"): toda cena dos Ajustes e o desenho gerado. O desenho com as
   // artes de amostra abaixo ficou so como referencia do que cada cena mostra.
-  if (sec >= 0 || op >= 0) return ajCenaGerada(sec, op, x, y, w);
+  // 2.1 (prancha do Fluxo 08): no Palco a CATEGORIA volta a ter a cena com a
+  // arte (ajVisualArte, ligado so por triCenaPintar); a opcao segue gerada.
+  if ((sec >= 0 || op >= 0) && !(ajVisualArte && op < 0)) return ajCenaGerada(sec, op, x, y, w);
   float s = w / 640.0f, h = w * 9.0f / 16.0f, rr = 22.0f, ar, ag, ab;
   GfxRect q = { x, y, w, h };
   int i, j;

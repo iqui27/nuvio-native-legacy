@@ -324,23 +324,7 @@ static void ajDesenharMais(int item, float y, float f, float a) {
   TxtLinha r, v;
   if (a <= 0.004f) return;
   ajFocoLinha(ln, 20.0f, f, aTx);
-  if (ajFocoCompart && aj2FocoNaLista(item)) triSupReportar(ln);
   if (aTx <= 0.004f) return;
-  if (triBladeLayout()) {   // Palco (mockup claude-c): "Mais opcoes   3 tecnicas ›"
-    char q[48];
-    ajIcone("aj_sliders-horizontal", ln.x + 18.0f, yc - 14.0f, 28.0f, (f > 0.5f ? 0.95f : 0.62f) * aTx);
-    // Label and count share the row (ru "Другие параметры" + "39 технических" overlapped).
-    float livre = xDir - 34.0f - (ln.x + AJ_PALCO_TX) - 16.0f;
-    snprintf(q, sizeof q, i18n("%d técnicas"), n);
-    if (txt_largura(TXT_AJ_VALOR, q) > livre - txt_largura(TXT_AJ_ROTULO, "Mais opções")) snprintf(q, sizeof q, "%d", n);   // "39", never "39…"
-    v = ajTxtC(TXT_AJ_VALOR, aberto ? i18n("Esconder") : q,
-               fmaxf(120.0f, fminf(220.0f, livre - (float)txt_largura(TXT_AJ_ROTULO, "Mais opções"))));
-    r = ajTxtC(TXT_AJ_ROTULO, "Mais opções", livre - v.w);
-    txt_desenhar_alpha(r, ln.x + AJ_PALCO_TX, yc - r.h * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aTx);
-    aj2Chevron(xDir, yc, (f > 0.5f ? 0.7f : 0.32f) * aTx);
-    txt_desenhar_alpha(v, xDir - 34.0f - v.w, yc - v.h * 0.5f, (f > 0.5f ? 0.95f : 0.72f) * aTx);
-    return;
-  }
   ajIcone("aj_sliders-horizontal", ln.x + 20.0f, yc - 12.0f, 24.0f, (f > 0.5f ? 0.9f : 0.6f) * aTx);
   snprintf(rot, sizeof rot, "%s · %d", i18n("Mais opções"), n);
 #ifdef NV_DESKTOP_UI
@@ -363,7 +347,8 @@ static void ajDesenharMais(int item, float y, float f, float a) {
 
 static float ajAlturaItem(int i) {
   if (!triMostrar(i) || !visivel(i)) return 0.0f;
-  if (triTopico(i)) return AJ2_LN_GAP + AJ2_LN_H + (triBladeLayout() && ajRotDuas(i) ? AJ_ROT_LH * animItem[i] : 0.0f);
+  if (triBladeLayout()) return AJ2_LN_GAP + AJ2_LN_H;
+  if (triTopico(i)) return AJ2_LN_GAP + AJ2_LN_H;
   switch (TELA[i].tipo) {
     case IT_SEC: return 0.0f;
     case IT_ROT: return AJ2_GRUPO_H;
@@ -798,13 +783,12 @@ static int triBuscaReqDisabled(int op) {
   }
   return req;
 }
-static void ajDesenharModais(void) {
+static void ajConteudoModal(void) {
   if (triBuscaAuthOp >= 0) {
     char perg[220], txt[320];
     int adv = uxAvancada(triBuscaAuthOp) && !lig(AJ_AVANCADAS);
     int req = triBuscaReqDisabled(triBuscaAuthOp);
     ponteiro_camada();
-    ajVeuModal();
     snprintf(perg, sizeof perg, i18n("Ativar para abrir \"%s\"?"), i18n(rotuloOpcao(triBuscaAuthOp)));
     if (adv && req >= 0)
       snprintf(txt, sizeof txt, i18n("Esta opção exige Avançado e \"%s\" ligados. Deseja ativar e abrir agora?"), i18n(rotuloOpcao(req)));
@@ -820,7 +804,6 @@ static void ajDesenharModais(void) {
   }
   if (triSheetModo > 0 && triSheetOp >= 0) {
     ponteiro_camada();
-    ajVeuModal();
     if (triSheetModo == 3) {
       char perg[200];
       snprintf(perg, sizeof perg, i18n("Desconectar %s?"), i18n(rotuloOpcao(triSheetOp)));
@@ -885,7 +868,6 @@ static void ajDesenharModais(void) {
   // ficam so as perguntas — confirmar, restaurar e a dependencia.
   if (!uxRestaurar && !uxAvisoRisco && uxEditor != 2) return;
   ponteiro_camada();   // a pergunta tem o teclado: o editor por baixo nao vale
-  ajVeuModal();
   if (uxRestaurar || uxAvisoRisco) {
     char padrao[160], de[96], para[96], texto[500];
     uxValorTexto(uxOp, uxValorPadrao(uxOp), padrao, sizeof padrao);
@@ -904,7 +886,7 @@ static void ajDesenharModais(void) {
                     de, para, "Continuar", "Cancelar", uxConfirmar, ajPontConfirmar);
     } else {
       snprintf(texto, sizeof texto, i18n("O valor voltará para “%s”. %s"), padrao,
-        !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Conta/perfil") ? i18n("Esta preferência participa dos ajustes do perfil. Nenhum serviço será desconectado.")
+        !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Este perfil, em todas as TVs") ? i18n("Esta preferência participa dos ajustes do perfil. Nenhum serviço será desconectado.")
           : !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Só este perfil, nesta TV") ? i18n("A mudança vale só para este perfil, nesta TV. Nenhum serviço será desconectado.")
           : i18n("A mudança vale para todos os perfis desta TV. Nenhum serviço será desconectado."));
       uxValorTexto(uxOp, uxValorAtual(uxOp), de, sizeof de);
@@ -915,6 +897,29 @@ static void ajDesenharModais(void) {
     TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
     txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 70, 0.8f);
   }
+}
+
+static int triModalVisivel(void) {
+  return triBuscaAuthOp >= 0 || (triSheetModo > 0 && triSheetOp >= 0) ||
+         (uxEditor && !ajEditandoLinha(uxOp) && (uxRestaurar || uxAvisoRisco || uxEditor == 2));
+}
+
+static void ajDesenharModais(void) {
+  int aberto = triModalVisivel();
+  float g = gfx_opacidade_grupo;
+  if (ajustes_animacoes_reduzidas()) triModalTempo = (float)aberto;
+  if (!aberto && triModalTempo <= 0) return;
+  float k = anim_suave(triModalTempo);
+  gfx_opacidade_grupo = g * k;
+  ajVeuModal();
+  if (aberto) {
+    // Nunca substituir a transformacao externa da tela.
+    int zoom = k < 1 && !gfx_transformado();
+    if (zoom) gfx_transformar(NV_VTELA_W * .5f, NV_VTELA_H * .5f, .975f + .025f*k, 0, 0);
+    ajConteudoModal();
+    if (zoom) gfx_sem_transformar();
+  }
+  gfx_opacidade_grupo = g;
 }
 
 // A folha do aviso de memoria das setas (riscoFolha), no mesmo modal.
@@ -947,7 +952,7 @@ static void desenhaVinculo(const char *servico, const char *codigo,
   ajIlha(m, 36, 1, 1);
   x = m.x + 56 + 356 + 56; y = m.y + 50;
   if (ajRetrato()) { x = m.x + 56; y += 396.0f; }
-  ajKicker("Fontes e addons", x, y, 1);
+  ajKicker("Fontes e add-ons", x, y, 1);
   y += 22 + 4;
   snprintf(t, sizeof t, i18n("Conectar %s"), servico);
   { TxtLinha l = ajTxtC(TXT_ILHA_TITULO, t, m.x + m.w - 56 - x); txt_desenhar(l, x, y); y += 48; }
@@ -1816,9 +1821,9 @@ static float ajSubInspetor(int op, const char *kick, const char *titulo, const c
   return y;
 }
 static const char *ajSyncAddonsApoio(void) {
-  if (!sessao_logada()) return "Entre na conta Nuvio para sincronizar os addons.";
+  if (!sessao_logada()) return "Entre na conta Nuvio para sincronizar os add-ons.";
   if (sync_manual_addons_rodando()) return "Sincronizando…";
-  return "Busca agora os addons da sua conta, sem esperar a volta automática.";
+  return "Busca agora os add-ons da sua conta, sem esperar a volta automática.";
 }
 static void ajDesenharAddonFolha(int a) {
   AddonSheetAcao ac[8];
@@ -1838,7 +1843,7 @@ static void ajDesenharAddonFolha(int a) {
 #endif
   ajCentraModal(&m);
   ajModalFundoFolha(m, 36.0f);
-  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Ações do add-on"));
+  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e add-ons"), i18n("Ações do add-on"));
   st = addons_estado_texto(a);
   snprintf(sub, sizeof sub, "%s%s%s", ajAddonFornece(a), st[0] ? " · " : "", st[0] ? st : "");
   topo = ajCabecalhoFolha(m, kick, addons_nome(a), sub, 0.0f, 1.0f);
@@ -1916,7 +1921,7 @@ static void desenhaFolhaDebrid(void) {
 #endif
   ajCentraModal(&m);
   ajModalFundoFolha(m, 36.0f);
-  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e addons"), i18n("Debrid"));
+  snprintf(kick, sizeof kick, "%s · %s", i18n("Fontes e add-ons"), i18n("Debrid"));
   kv = debValor(debFolhaOp);
   tv = adTesteTexto(debServicoDeOp(debFolhaOp));
   snprintf(sub, sizeof sub, "%s · %s", kv && kv[0] ? kv : i18n("Não configurado"), tv ? tv : "");
@@ -2012,8 +2017,8 @@ static void ajDesenharAddons(int foco) {
   for (i = 0; i < n; i++) if (addons_ativo(i)) lig++;
   ajFundoPagina();
   snprintf(val, sizeof val, i18n("%d de %d"), lig, n);
-  snprintf(sub, sizeof sub, "%s", n ? i18n("Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
-  ajSubCabecalho("aj_puzzle", "Fontes e addons", "Addons", n ? val : "", sub);
+  snprintf(sub, sizeof sub, "%s", n ? i18n("Ligados nesta TV") : i18n("Nenhum add-on nesta conta."));
+  ajSubCabecalho("aj_puzzle", "Fontes e add-ons", "Add-ons", n ? val : "", sub);
   if (foco > n) foco = n;
   if (foco < 0) foco = 0;
   for (i = 0; i < n; i++) {
@@ -2029,13 +2034,13 @@ static void ajDesenharAddons(int foco) {
     AjDica d[3] = {
       { "OK", noRod ? (rc == 1 ? "Configurar AIOStreams" : "Sincronizar add-ons") : "Ações" },
       { noRod ? "← →" : "↑ ↓", noRod ? "Rodapé" : "Navegar" },
-      { "Voltar", "Fontes e addons" }
+      { "Voltar", "Fontes e add-ons" }
     };
     ajSubListaEx(L, n, !folha && foco < n ? foco : -1, foco < n ? foco : (n > 0 ? n - 1 : 0),
                  d, 3, NULL, addonsui_ponteiro, 82.0f); }
   ajSubGeometria(NULL, &fr, NULL);
   if (n == 0) {
-    TxtLinha vz = ajTxtC(TXT_V3_LN, "Nenhum addon nesta conta.", fr.w - 80.0f);
+    TxtLinha vz = ajTxtC(TXT_V3_LN, "Nenhum add-on nesta conta.", fr.w - 80.0f);
     TxtLinha vs = ajTxtC(TXT_V3_BEN, "Use Sincronizar add-ons ou Configurar AIOStreams no rodapé.", fr.w - 80.0f);
     float ty = fr.y + (fr.h - AJ_A3_RODAPE - 82.0f) * 0.45f;
     txt_desenhar_alpha(vz, fr.x + 40.0f, ty, 0.85f);
@@ -2059,7 +2064,7 @@ static void ajDesenharAddons(int foco) {
       ajIcone(bIco[i], br.x + 20.0f, br.y + (br.h - 22.0f) * 0.5f, 22.0f, f ? 0.95f : 0.72f);
       txt_desenhar_alpha(bt, br.x + 54.0f, br.y + (br.h - bt.h) * 0.5f, f ? 1.0f : 0.82f);
     } }
-  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
+  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e add-ons"), i18n("Add-ons"));
   if (foco == n && rc == 1) {
     ajSubInspetor(AJ_ADDONS, k, "Configurar AIOStreams", i18n("Abre o hub para configurar instâncias, ordem, histórico e diagnóstico."));
   } else if (foco == n) {
@@ -2084,7 +2089,7 @@ static void ajDesenharAddons(int foco) {
       y += aj2Meta(i18n("Filtros VOD"), i18n(addonsui_addon_ao_vivo(foco) ? "Isento" : "Aplicados"), ir.x, y, ir.w, 1);
       if (y + 57.0f <= ir.y + ir.h) aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
     }
-  } else ajSubInspetor(AJ_ADDONS, k, "Addons", i18n("Nenhum addon nesta conta."));
+  } else ajSubInspetor(AJ_ADDONS, k, "Add-ons", i18n("Nenhum add-on nesta conta."));
   if (folha) ajDesenharAddonFolha(addonsui_folha_addon());
 }
 
@@ -2113,7 +2118,7 @@ static void desenhaFolhaPermitidos(void) {
     ? "Nenhum marcado = todos. Os marcados vêm primeiro; os outros só tocam se eles não tiverem fonte."
     : "Nenhum marcado = todos. Só os marcados tocam no automático; sem fonte neles, a lista abre."));
   { char k[160];
-    snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Escolha da fonte"));
+    snprintf(k, sizeof k, "%s · %s", i18n("Fontes e add-ons"), i18n("Escolha da fonte"));
     topo = ajCabecalhoFolha(m, k, plugin ? "Plugins permitidos" : "Add-ons permitidos", sub, 0, 1); }
   base = m.y + m.h - 96.0f;
   alvo = frFoco * 84.0f - (base - topo - 80.0f) * 0.5f;
@@ -2216,7 +2221,7 @@ static void desenhaFolhaHeroCat(void) {
   ajVeuModal();
   ajCentraModal(&m);
   ajIlha(m, 36, 1, 1);
-  snprintf(sub, sizeof sub, "%s", i18n("Escolha de onde vêm os títulos do destaque. Busque pelo nome do catálogo ou do addon."));
+  snprintf(sub, sizeof sub, "%s", i18n("Escolha de onde vêm os títulos do destaque. Busque pelo nome do catálogo ou do add-on."));
   { char k[160];
     snprintf(k, sizeof k, "%s · %s", i18n("Ajustes"), i18n("Destaque"));
     topo = ajCabecalhoFolha(m, k, "Catálogos do destaque", sub, 0, 1); }
@@ -2305,7 +2310,7 @@ static void desenhaFolhaOrdem(void) {
   snprintf(sub, sizeof sub, "%s", frAberta == 7
     ? i18n("Esquerda e direita escolhem subir ou descer; OK move.")
     : i18n("Esquerda e direita escolhem subir ou descer; OK move. Quem está fora da ordem toca depois de todos."));
-  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Escolha da fonte"));
+  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e add-ons"), i18n("Escolha da fonte"));
   topo = ajCabecalhoFolha(m, k, frAberta == 7 ? "Ordem das notas na linha do título" : "Ordem dos add-ons", sub, 0, 1);
   base = m.y + m.h - 96.0f;
   alvo = frFoco * 84.0f - (base - topo - 80.0f) * 0.5f;
@@ -2376,7 +2381,7 @@ static void desenhaFolhaFalha(void) {
   if(frAberta==8 && !nv_perfil_sessao_atual(faIptvSessao)) { frAberta=0;return; }
   int contas=frAberta==8;
   faMontar(); ponteiro_camada(); ajVeuModal(); ajCentraModal(&m); ajIlha(m, 36, 1, 1);
-  topo = ajCabecalhoFolha(m, contas?"TV ao vivo":"Fontes e addons", contas?"Contas de TV ao vivo":frAberta == 4 ? "Ordem e limites dos provedores" : "Ordem e limites dos add-ons",
+  topo = ajCabecalhoFolha(m, contas?"TV ao vivo":"Fontes e add-ons", contas?"Contas de TV ao vivo":frAberta == 4 ? "Ordem e limites dos provedores" : "Ordem e limites dos add-ons",
                          contas?"":i18n("Limites contam links distintos, incluindo o primeiro. Use as setas para ordenar e o número para ajustar."), 0, 1);
   base = m.y + m.h - 96.0f;
   alvo = faFoco * 84.0f - (base - topo - 80.0f) * 0.5f;
@@ -2462,7 +2467,7 @@ static void desenhaFolhaFiltros(void) {
   if (escala) gfx_transformar(m.x + m.w * 0.5f, m.y + m.h * 0.5f, anim_mistura(0.96f, 1.0f, ffForma), 0, 0);
   ptr = vivo && !escala;
   ajIlha(m, 36.0f, 1.0f, 1.0f);
-  topo = ajCabecalhoFolha(m, ffCategoria >= 0 ? "Filtros das fontes" : "Fontes e addons",
+  topo = ajCabecalhoFolha(m, ffCategoria >= 0 ? "Filtros das fontes" : "Fontes e add-ons",
                          ffCategoria >= 0 ? ffCategoriaNome() : "Filtros das fontes",
                          ffCategoria == FF_CACHE
                            ? ffCacheAjuda()
@@ -2582,7 +2587,7 @@ static void ajDesenharPlugins(const AjPluginsVista *v) {
     int lig, tot = plugins_repo_scrapers(v->repo, &lig);
     snprintf(sub, sizeof sub, i18n("%d scrapers · %d ligados"), tot, lig);
   }
-  ajSubCabecalho("aj_plug", v->nivel == 1 ? "Plugins" : "Fontes e addons",
+  ajSubCabecalho("aj_plug", v->nivel == 1 ? "Plugins" : "Fontes e add-ons",
                  v->nivel == 1 ? (rp.nome[0] ? rp.nome : rp.url) : "Plugins", val, sub);
   n = !disp ? 1 : v->nivel == 0 ? 2 + nr : 1 + plugins_repo_scrapers(v->repo, NULL);
   if (n > 96) n = 96;
@@ -2615,16 +2620,16 @@ static void ajDesenharPlugins(const AjPluginsVista *v) {
       }
     }
   }
-  if (!disp) { AjDica d[1] = { { "Voltar", "Fontes e addons" } }; ajSubLista(L, n, foco, d, 1, v->aviso, pluginsui_ponteiro); }
+  if (!disp) { AjDica d[1] = { { "Voltar", "Fontes e add-ons" } }; ajSubLista(L, n, foco, d, 1, v->aviso, pluginsui_ponteiro); }
   else if (v->nivel == 0) {
-    AjDica d[3] = { { "OK", foco == 1 ? "Adicionar" : "Mudar" }, { "→", "Scrapers" }, { "Voltar", "Fontes e addons" } };
+    AjDica d[3] = { { "OK", foco == 1 ? "Adicionar" : "Mudar" }, { "→", "Scrapers" }, { "Voltar", "Fontes e add-ons" } };
     if (foco < 2) d[1] = d[2];
     ajSubLista(L, n, foco, d, foco >= 2 ? 3 : 2, v->aviso, pluginsui_ponteiro);
   } else {
     AjDica d[2] = { { "OK", foco == 0 ? "Remover" : "Mudar" }, { "Voltar", "Repositórios" } };
     ajSubLista(L, n, foco, d, 2, v->aviso, pluginsui_ponteiro);
   }
-  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Plugins"));
+  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e add-ons"), i18n("Plugins"));
   { GfxRect ir;
     ajSubGeometria(NULL, NULL, &ir);
     float y;

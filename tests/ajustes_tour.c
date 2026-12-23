@@ -105,15 +105,17 @@ static void tourNavigation(void) {
     key(SDLK_ESCAPE);
     tourAtualizar(dt);
     // 2.1: the pending "Where it is" lands on the row first; each Back goes up
-    // one level, never out of Settings. Since topic submenus (502a111b5) the
-    // Seekr row sits inside a topic: Back -> topic row, Back -> sections island.
+    // one level, never out of Settings. The Seekr row sits in a group of its
+    // submenu: Back -> group row, Back -> submenu row, Back -> sections.
     assert(!sair && !tourPend && !tourAberto && !uxEditor && !focoIndice);
-    assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_LISTA && triSubmenu < 0 && triTopico(focoItem));
+    assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_LISTA && triSubmenu < 0 && triPai >= 0 && triTopico(focoItem));
     assert(tourVis > 0 && tourVis < 1);
+    key(SDLK_ESCAPE);
+    assert(!sair && !focoIndice && triPai < 0 && TELA[focoItem].tipo == IT_SUB);
     key(SDLK_ESCAPE);
     assert(!sair && focoIndice);
     assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_SECOES && triSecFoco == secAtual);
-    key(SDLK_RIGHT); key(SDLK_RIGHT);
+    key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT);
     assert(!focoIndice && focoOp == AJ_SEEKR_LIGADO && !sair);
   }
 

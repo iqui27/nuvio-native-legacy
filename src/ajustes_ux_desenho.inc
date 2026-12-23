@@ -185,21 +185,12 @@ static void ajIlhaMiolo(GfxRect r, float raioPx, float miolo) {
     gfx_vidro_material(r, raio, miolo, 1);
   } else gfx_cor_painel(r, raio, 0.082f, 0.086f, 0.102f, 1);
 }
-// PALCO: a superficie de foco e UMA so (triSup, ajustes_tri.inc). Enquanto o
-// menu e os blades desenham as linhas, ajFocoCompart cala a placa de cada
-// linha; a linha em foco so informa onde esta (triSupReportar) e o desenho
-// do dono (ajSupNivel: -1 o menu, k o blade) poe a placa deslizante por baixo.
 static const char *ajVisualIcone(int op);   // ajustes_ux_visual.inc
-static int ajFocoCompart, ajSupNivel = -2;
 static int ajFocoMudo;   // Palco parent/ghost list blades: no per-row focus plate
 static int ajPalcoSemFundo;
 static float ajAjudaOpF(int op) { return op >= 0 && op == triAjudaOp ? triAjudaF : 1.0f; }
-static void triSupReportar(GfxRect r) {
-  triSupAlvo[0] = r.x; triSupAlvo[1] = r.y; triSupAlvo[2] = r.w; triSupAlvo[3] = r.h;
-  triSupTem = 1; triSupDonoAlvo = ajSupNivel;
-}
 static void ajFocoLinha(GfxRect r, float raioPx, float f, float a) {
-  if (f <= 0.01f || ajFocoCompart || ajFocoMudo) return;
+  if (f <= 0.01f || ajFocoMudo) return;
   gfx_vidro_foco(r, raioPx / r.h, f, a);
 }
 // Neutro claro sobre a ilha: branco a `vidA` no vidro, o cinza opaco no solido.
@@ -437,9 +428,9 @@ static float aj2X0(void) {
 }
 // A3: linhas compactas (58 + 2 de vao, rotulo 24), o dobro de linhas na tela.
 #ifdef NV_DESKTOP_UI
-#define AJ2_LN_H        (layout_desktop_ativo() ? (152.0f / 3.0f) / AJ2_S : ajRetrato() ? 96.0f : (triBladeLayout() ? 70.0f : 60.0f))
+#define AJ2_LN_H        (layout_desktop_ativo() ? (152.0f / 3.0f) / AJ2_S : ajRetrato() ? 96.0f : (triBladeLayout() ? 64.0f : 60.0f))
 #else
-#define AJ2_LN_H        (ajRetrato() ? 96.0f : (triBladeLayout() ? 70.0f : 60.0f))
+#define AJ2_LN_H        (ajRetrato() ? 96.0f : (triBladeLayout() ? 64.0f : 60.0f))
 #endif
 #define AJ2_LN_GAP       2.0f
 #define AJ2_LN_SUB      (ajRetrato() ? 120.0f : 76.0f)
@@ -995,6 +986,7 @@ static int ajAvisoLinhas(int i) {
 static float ajLinhaH(int i) {
   int op = TELA[i].op;
   float h = AJ2_LN_H, baixo = 0;
+  if (triBladeLayout()) return h;   // colunas fixas: a ajuda mora no inspetor
   // 2.0.3: a linha dependente diz na propria linha o que falta ("Precisa ligar
   // X — OK liga as duas"), no lugar da modal.
   if (op == AJ_GUIA) h = AJ2_LN_SUB;
@@ -1006,16 +998,6 @@ static float ajLinhaH(int i) {
     baixo += op == AJ_FUNDO_DIN_COR ? 2 * AJ_REGUA_FILA + 4 : AJ_REGUA_H;
   if (op == AJ_FUNDO && aj2FocoNaLista(i) && !triBladeLayout()) baixo += AJ2_FUNDO_BAIXO;
   if (baixo > 0) return AJ2_LN_LINHA1 + 20.0f + baixo;
-  // Palco (mockup claude-c): a linha em foco CRESCE com a mola do foco e mostra
-  // a ajuda (ate 3 linhas); a que perde o foco encolhe no mesmo passo.
-  if (triBladeLayout()) {
-    if (op != AJ_GUIA && animItem[i] > 0.002f) {
-      float b = ajPalcoAjudaH(op), af = ajAjudaOpF(op);
-      if (b > 0.0f) h = AJ2_LN_H + (b + 6.0f) * animItem[i] * af;
-      if (ajRotDuas(i)) h += AJ_ROT_LH * animItem[i];   // the wrapped label's 2nd line
-    }
-    return h;
-  }
   if (!aj2TemInsp() && aj2FocoNaLista(i) && op != AJ_GUIA) return AJ2_LN_LINHA1 - 6.0f + ajAjudaLinhaH(op) + 18.0f;
   // 2.0.3: a linha em foco ganha a frase de beneficio embaixo do rotulo.
   if (h == AJ2_LN_H && aj2TemInsp() && aj2FocoNaLista(i) && op != AJ_GUIA) {
@@ -1070,7 +1052,7 @@ static void ajDesenharIndice(void) {
     y += 62.0f;
   }
   if (indRecorte) gfx_sem_recorte();
-  // Rodape: quem esta usando (as preferencias "Conta/perfil" sao dele).
+  // Rodape: quem esta usando (as preferencias "Este perfil, em todas as TVs" sao dele).
   { const ContaPerfil *p = perfis_item_ativo();
     const char *nome = p && p->nome[0] ? p->nome : NULL;
     char ini[8], nb[80];
@@ -1096,7 +1078,7 @@ static void ajDesenharIndice(void) {
     l = txt_linha(TXT_ILHA_INICIAL, ini, 255, 255, 255, 255);
     txt_desenhar(l, ax + (40 - l.w) * 0.5f, cy - l.h * 0.5f);
     n = txt_linha_corta(TXT_AJ_SEG, nb, AJ_TX, ilha.w - 110.0f);
-    s = ajTxt(TXT_ILHA_APOIO, "Conta/perfil");
+    s = ajTxt(TXT_ILHA_APOIO, "Este perfil, em todas as TVs");
     { float ty = cy - (n.h + 2 + s.h) * 0.5f;
       txt_desenhar(n, ax + 54.0f, ty);
       txt_desenhar_alpha(s, ax + 54.0f, ty + n.h + 2, 0.45f); } }
@@ -1273,10 +1255,11 @@ static float ajMovFracao(int op, int alvo) {
 }
 static void ajMovAtualizar(float dt) {
   int op;
-  float k = 1.0f - expf(-22.0f * fmaxf(0.0f, dt));
+  int red = ajustes_animacoes_reduzidas();
+  float k = 1.0f - expf(-25.0f * fmaxf(0.0f, dt));
   for (op = 0; op < AJ_N; op++) if (ajMovPronto[op]) {
     float alvo = uxEditor == 1 && uxOp == op ? uxPendente : uxValorAtual(op);
-    if (ajustes_animacoes_reduzidas() || fabsf(alvo-ajMovValor[op]) < 0.001f) ajMovValor[op] = alvo;
+    if (red || fabsf(alvo-ajMovValor[op]) < 0.001f) ajMovValor[op] = alvo;
     else ajMovValor[op] += (alvo-ajMovValor[op])*k;
   }
 }
@@ -1316,18 +1299,17 @@ static float aj2PilulaEstado(int op, float xDir, float yc, int ligado, float a) 
 #endif
   return ajustes_ui_interruptor(xDir, yc, op >= 0 ? aj2PilulaOn(op, ligado) : (float)(ligado ? 1 : 0), a);
 }
-// Palco (mockup claude-c): 60 x 34, botao 24. `on` pode passar de 0..1 (a mola
-// com passagem): o botao vai alem e volta, o trilho satura.
-static float triInterruptor(float xDir, float yc, float on, float a) {
-  float ar, ag, ab, c = on < 0 ? 0 : on > 1 ? 1 : on;
-  GfxRect r = { xDir - 60.0f, yc - 17.0f, 60.0f, 34.0f };
-  ajustes_acento(&ar, &ag, &ab);
-  gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * (1.0f - c) * a);
-  if (c > 0.005f) gfx_cor(r, 0.5f, ar, ag, ab, c * a);
-  // A light accent (white/cream themes) would swallow the white knob: go dark on it.
-  float k = 0.953f - (0.299f * ar + 0.587f * ag + 0.114f * ab > 0.72f ? 0.82f * c : 0.0f);
-  gfx_cor((GfxRect){ r.x + 5.0f + 26.0f * on, yc - 12.0f, 24.0f, 24.0f }, 0.5f, k, k, k * 0.99f, (0.8f + 0.2f * c) * a);
-  return 60.0f;
+// Palco: uma unica posicao por opcao. A linha e a previa leem a mesma
+// interpolacao mesmo se o foco sair antes do fim ou o usuario apertar OK de novo.
+static float triInterruptor(int op, float xDir, float yc, float a) {
+  float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
+  GfxRect r = { xDir - 56, yc - 16, 56, 32 };
+  float x = r.x + 3 + 24 * on;
+  gfx_cor(r, 0.5f, .32f - .17f*on, .34f + .36f*on, .38f + .08f*on, a);
+  gfx_cor((GfxRect){ x, yc - 13, 26, 26 }, 0.5f, 1, 1, 1, a);
+  gfx_icone((GfxRect){ x + 4, yc - 9, 18, 18 }, ajVisualIcone(op),
+            .30f - .27f*on, .34f, .39f - .18f*on, a);
+  return r.w;
 }
 float ajustes_ui_interruptor(float xDir, float yc, float on, float a) {
   float ar, ag, ab;
@@ -1440,6 +1422,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
   int desligada = inativa(op), emFoco = f > 0.5f, ed = ajEditandoLinha(op);
   int sub = op == AJ_GUIA, aviso = ajLinhaAviso(item), filha = ajLinhaFilha(item);
   int palco = triBladeLayout();
+  if (palco) emFoco = aj2FocoNaLista(item) && triIlha == TRI_LISTA;
   int abre = !palco && h > AJ2_LN_SUB + 0.5f && !aviso && !(aj2TemInsp() && aj2FocoNaLista(item) && op != AJ_FUNDO && !(ajPaleta(op) && ed));
   int beneficio = !palco && !sub && !aviso && aj2TemInsp() && aj2FocoNaLista(item) && op != AJ_FUNDO && !(ajPaleta(op) && ed) && h > AJ2_LN_H + 0.5f;
   float recuo = filha ? 34.0f : 0.0f;
@@ -1461,7 +1444,6 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
   // superficie): aTx leva esse alfa; a superficie de foco fica.
   aT *= aj2TextoLista;
   ajFocoLinha(ln, 20.0f, f, aTx);
-  if (ajFocoCompart && aj2FocoNaLista(item)) triSupReportar(ln);
   if (aTx <= 0.004f) return;
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR))
@@ -1492,13 +1474,7 @@ static void ajDesenharLinha(int item, float y, float f, float a) {
     txt_desenhar_alpha(t, xDir - t.w, yc - t.h * 0.5f, 0.72f * aT);
     cauda = t.w;
   } else if (tipo == AJL_TOG && palco) {
-    // Palco: interruptor 60 x 34, botao 24; o da linha em foco passa do ponto e volta.
-    float on = aj2PilulaOn(op, lig(op));
-    if (emFoco) {
-      if (triChaveOp != op) { triChaveOp = op; triChaveP = lig(op) ? 1.0f : 0.0f; triChaveV = 0.0f; }
-      on = triChaveP;
-    }
-    cauda = triInterruptor(xDir, yc, on, aT);   // o custo mora nos fatos do estagio
+    cauda = triInterruptor(op, xDir, yc, aT);
   } else if (tipo == AJL_TOG) {
     cauda = aj2PilulaEstado(op, xDir, yc, lig(op), aT);
     cauda += ajCustoIcones(op, xDir - cauda - 14.0f, yc, aT) + (ajCusto(op) ? 14.0f : 0.0f);
@@ -1737,9 +1713,9 @@ static void ajDesenharGrupo(int item, float y, float a) {
       char b[200];
       snprintf(b, sizeof b, i18n("Mais opções · %s"), i18n(TELA[item].titulo));
       t = ajTxtC(TXT_W20_24B, b, w - 44.0f);
-    } else t = ajTxt(TXT_W20_24B, TELA[item].titulo); }
+    } else { char b[240]; t = ajTxtC(TXT_W20_24B, triMenuNome(item, b, sizeof b), w - 44.0f); } }
   txt_desenhar_alpha(t, x + 22, yc - t.h * 0.5f, a);
-  if (TELA[item].sub && TELA[item].sub[0]) {
+  if (TELA[item].sub && TELA[item].sub[0] && !TELA[item].peca) {
     TxtLinha c = ajTxtC(TXT_V2_24, TELA[item].sub, w - 44.0f - t.w - 24.0f);
     txt_desenhar_alpha(c, x + w - 22 - c.w, yc - c.h * 0.5f + 1.0f, 0.60f * a);
   }
