@@ -10,6 +10,7 @@
 #include "js.h"
 #include "gfx.h"
 #include "modal21.h"
+#include "plrcurva.h"
 #include "botoes.h"
 #include "seguro.h"
 #include "text.h"
@@ -1052,7 +1053,7 @@ static void cartaoPhoneDesenhar(float a) {
 
 static void cartaoDesenhar(void) {
   const float W = 980.0f, H = 336.0f;
-  float a = cartaoA, x = (NV_TELA_W - W) * 0.5f, y = (NV_TELA_H - H) * 0.5f + (1.0f - a) * 30.0f;
+  float a = cartaoA, x = (NV_TELA_W - W) * 0.5f, y = (NV_TELA_H - H) * 0.5f + (ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - a) * 30.0f);
   float ar, ag, ab, bx;
   int alvos = cartao && a > 0.99f;
   char txt[300];
@@ -1174,8 +1175,9 @@ static void colherLocais(void) {
 
 void avisos_atualizar(float dt, Uint32 agora) {
   static Uint32 ultColheita;
-  entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
-  cartaoA = anim_mola(cartaoA, cartao ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  entrada = red ? passoFadeReduzido(entrada, aberto ? 1.0f : 0.0f, dt) : anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  cartaoA = red ? passoFadeReduzido(cartaoA, cartao ? 1.0f : 0.0f, dt) : anim_mola(cartaoA, cartao ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (agora - ultColheita > 2000) { ultColheita = agora; colherLocais(); }
 #ifdef NV_LEVE
   canalProximo = agora + AV_CANAL_INTERVALO_MS;   // build de diagnostico: sem canal
@@ -2110,7 +2112,7 @@ static void avisos_desenharCorpo_(Uint32 agora) {
   // esta atras nao recebe o ponteiro, nem durante a entrada.
   if (aberto) ponteiro_camada();
   if (a < 0.01f) { cartaoDesenhar(); return; }
-  dx = (1.0f - a) * 80.0f;
+  dx = anim_politica_reduzida || ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - a) * 80.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.45f * a);
   // O painel continua com luz ambiente suave; os cartoes e controles adotam
   // a nova superficie tonal sem retirar a profundidade aprovada da camada.

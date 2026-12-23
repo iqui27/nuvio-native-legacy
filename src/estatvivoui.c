@@ -2,6 +2,7 @@
 // pixels de layout 1920x1080.
 #include "estatvivoui.h"
 #include "ajustes.h"
+#include "plrcurva.h"
 #include "audioinfo.h"
 #include "badges.h"
 #include "linguas.h"
@@ -1099,7 +1100,7 @@ static void desenhaEdicao(GfxRect p, float a) {
 
 static void desenharVirtual(Uint32 agora) {
   int i, quer = aberto || fixado, desenho = tamanho, atual = editando ? EV_TAM_N : desenho;
-  int inicial = entraA == 0;
+  int inicial = entraA == 0, red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   float fase, o;
   GfxRect p;
 #ifndef ESTATVIVO_TESTE
@@ -1111,7 +1112,8 @@ static void desenharVirtual(Uint32 agora) {
   dtq = quadroEm ? anim_clamp((float)(Sint32)(agora - quadroEm) / 1000.0f, 0.0f, 0.05f) : 1.0f / 60.0f;
 #endif
   quadroEm = agora;
-  entraA = anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
+  entraA = red ? passoFadeReduzido(entraA, quer ? 1.0f : 0.0f, dtq)
+               : anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
   if (!quer && entraA < 0.01f) { entraA = 0; zerarAnim(); return; }
   o = entraA;
   if (!tela.titulo[0] && !tela.addon[0] && temSessao) montarTela(0);
@@ -1144,7 +1146,7 @@ static void desenharVirtual(Uint32 agora) {
     plrilha_rect(&clock);
     ret[0] = clock.x * k; ret[1] = clock.y * k; ret[2] = clock.w * k; ret[3] = clock.h * k;
     for (i = 0; i < 4; i++) retV[i] = 0;
-    for (i = 0; i <= EV_TAM_N; i++) contA[i] = 0.0f;
+    for (i = 0; i <= EV_TAM_N; i++) contA[i] = red && i == atual ? 1.0f : 0.0f;
     dicaA = 0.0f;
   }
   for (i = 0; i < 4; i++) ret[i] = anim_mola2(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET);
@@ -1155,10 +1157,12 @@ static void desenharVirtual(Uint32 agora) {
     for (i = 0; i <= EV_TAM_N; i++) if (i != atual && contA[i] > 0.35f) cabe = 0;
     for (i = 0; i <= EV_TAM_N; i++) {
       int entra = i == atual && (cabe || contA[i] > 0.0f);
-      contA[i] = anim_rampa(contA[i], entra ? 1.0f : 0.0f, dtq, entra ? 160.0f : 80.0f);
+      contA[i] = red ? passoFadeReduzido(contA[i], entra ? 1.0f : 0.0f, dtq)
+                     : anim_rampa(contA[i], entra ? 1.0f : 0.0f, dtq, entra ? 160.0f : 80.0f);
     }
     chegou = chegou && aberto && !editando;
-    dicaA = anim_rampa(dicaA, chegou ? 1.0f : 0.0f, dtq, chegou ? 160.0f : 80.0f); }
+    dicaA = red ? passoFadeReduzido(dicaA, chegou ? 1.0f : 0.0f, dtq)
+                : anim_rampa(dicaA, chegou ? 1.0f : 0.0f, dtq, chegou ? 160.0f : 80.0f); }
   p = (GfxRect){ ret[0], ret[1], ret[2], ret[3] };
   // So o painel de pe ocupa o canto da ilha. Fechado (lado padrao e a
   // direita) a pilula do relogio e as folhas (Audio, Legendas, Fontes)

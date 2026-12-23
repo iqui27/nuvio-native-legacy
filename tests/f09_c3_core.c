@@ -199,6 +199,11 @@ void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,
 }
 void ponteiro_camada(void) { spyNAlvos = 0; spyCamadaCount++; }
 
+int layout_modo_mobile(void) { return 0; }
+void menu_avatar_d21(float x, float y, float size, float a) { (void)x; (void)y; (void)size; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)r; (void)g; (void)b; txt_desenhar_alpha(l, x, y, a); }
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;
 }
