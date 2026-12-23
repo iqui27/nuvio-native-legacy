@@ -765,6 +765,21 @@ test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxim
   assert.deepEqual(vars, {});
 });
 
+test("Companion: depois de parear, o codigo usado sai do endereco", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const trocas = [];
+  ctx.history = { replaceState: (a, b, url) => trocas.push(url) };
+  Object.assign(ctx.location, { pathname: "/c/203563", search: "?api=x", hash: "#busca" });
+  const st = vm.runInContext("st", ctx);
+  st.codigoUrl = "203563";
+  vm.runInContext("limparCodigoDaUrl()", ctx);
+  assert.equal(st.codigoUrl, "");
+  assert.deepEqual(trocas, ["/c?api=x#busca"]);
+  ctx.location.pathname = "/c";
+  vm.runInContext("limparCodigoDaUrl()", ctx);
+  assert.equal(trocas.length, 1);
+});
+
 test("Companion: clicar no push de busca volta ao controle e foca o teclado", async () => {
   let receberMensagem;
   const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1], {
