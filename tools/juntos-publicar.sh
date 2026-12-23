@@ -37,7 +37,7 @@ if [ "${1:-}" = "--segredo" ]; then
 fi
 
 (cd "$DIR" && for t in teste-*.mjs; do node --test "$t" || exit 1; done)
-"$W" deploy --config "$DIR/wrangler.toml"
+"$W" deploy --config "$DIR/wrangler.toml" --var "COMMIT:$(git rev-parse --short=12 HEAD)"
 
 curl -fsS "$URL/saude" | grep -q '"ok":1' || { echo "juntos-publicar.sh: ERRO — $URL/saude nao responde" >&2; exit 1; }
 # A pagina do Companion e o service worker tambem precisam estar no ar.
