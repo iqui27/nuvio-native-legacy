@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "segurar.h"
 #include "anim.h"
+#include "fusao.h"
 #include "movimento.h"
 #include "ajustes.h"
 #include "progresso.h"
@@ -4239,29 +4240,27 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   infoDesenhada = 0;
   // So no painel de Salvos (dicaCx): na home o cartao pressionado ja tem a
   // propria barra (home.c), e esta, no meio da tela, era a sobra duplicada.
-  if (!aberto && holdAtivo && dicaCx >= 0.0f) {
-    float p = (float)(SDL_GetTicks() - holdDesde) / (float)NV_HOLD_MS;
-    TxtLinha t;
-    // O centro e o da tela, ou o do painel de Salvos quando e nele que o dedo
-    // esta (ctx_centro_dica): centrada na tela a barra ficava metade no veu,
-    // metade sob o painel.
-    float cx = dicaCx >= 0.0f ? dicaCx : NV_TELA_W * 0.5f;
-    if (p > 1.0f) p = 1.0f;
-    t = txt_linha(TXT_CAPTION2,
-                  p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
-                  220, 224, 232, 255);
-    // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
-    // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
-    // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
-    if (dicaCx >= 0.0f)
+  // O toque curto nao a mostra: acendendo com a tecla, a placa piscava a cada OK.
+  { static float dA, p, cx;
+    Uint32 seg = SDL_GetTicks() - holdDesde;
+    int viva = !aberto && holdAtivo && dicaCx >= 0.0f && seg >= 150u;
+    if (viva) { cx = dicaCx; p = fminf(1.0f, (float)seg / (float)NV_HOLD_MS); }
+    dA = fusao_rampa(dA, viva, anim_dt_quadro, FUSAO_REDUZIDA_MS);
+    if (dA > 0.004f) {
+      TxtLinha t = txt_linha(TXT_CAPTION2,
+                    p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
+                    220, 224, 232, 255);
+      // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
+      // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
+      // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
       gfx_cor((GfxRect){ cx - 250.0f, NV_TELA_H - 140.0f, 500.0f, 84.0f },
-              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
-    txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f * p, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f);
-  }
+              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f * dA);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, 420.0f, 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, fmaxf(8.0f, 420.0f * p), 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f * dA);
+    } }
   if (a < 0.01f) { iconesProntos(agora); return; }
   if (modoInline() && pagina == 0) return;   // a linha do painel se abre sozinha (salvospainel.c)
   if (painelVertical()) { desenhaPainelVertical(a); return; }

@@ -427,7 +427,7 @@ static inline void tfDesenhar(Folha *f) {
   if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);
   ant = modal21_p5_recorte_iniciar(&f->p5);
 #define TF_X0(q) ((q)->pergunta ? r.x + (r.w - (q)->w) * 0.5f : r.x + r.w - (q)->w)
-  { float k = f->troca, sai = anim_clamp(1 - k * 2, 0, 1), entra = red ? k : anim_clamp(k * 2 - 0.4f, 0, 1);
+  { float k = f->troca, sai = anim_clamp(1 - k * 2.5f, 0, 1), entra = red ? k : anim_clamp(k * 1.7f - 0.6f, 0, 1);
     float x = c->pergunta ? 48 : TF_LADO, ty = c->pergunta ? 68 : 32;
     float vx = v->pergunta ? 48 : TF_LADO, vy = v->pergunta ? 68 : 32;
     int mesmo = c->pergunta == v->pergunta && !strcmp(c->s + c->tit, v->s + v->tit);
@@ -457,11 +457,11 @@ static inline void tfPainelAtualizar(Folha *f, float dt) {
 }
 static inline void tfPainelDesenhar(Folha *f, GfxRect r, float a, int vivo) {
   const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];
-  float k = f->troca, entra = tfReduz() ? k : anim_clamp(k * 2 - 0.4f, 0, 1), dy = tfReduz() || k >= 1 ? 0 : (float)NV_MOTION_ENTER_DY * (1 - anim_suave(k));
+  float k = f->troca, entra = tfReduz() ? k : anim_clamp(k * 1.7f - 0.6f, 0, 1), dy = tfReduz() || k >= 1 ? 0 : (float)NV_MOTION_ENTER_DY * (1 - anim_suave(k));
   GfxRecorteAnt ant;
   if (!f->aberta) return;
   ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-  if (k < 1) tfCenaDesenhar(f, v, r.x, r.y, a * anim_clamp(1 - k * 2, 0, 1), f->rolAnt, 0, r.h);
+  if (k < 1) tfCenaDesenhar(f, v, r.x, r.y, a * anim_clamp(1 - k * 2.5f, 0, 1), f->rolAnt, 0, r.h);
   tfCenaDesenhar(f, c, r.x, r.y + dy, a * (k < 1 ? entra : 1), f->rol, vivo, r.h);
   gfx_recorte_voltar(ant);
 }

@@ -5021,6 +5021,9 @@ static void detail_evento_(const SDL_Event *e) {
       return;
     }
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
+    // Solto o OK, "Solte para abrir opcoes" sai ja: os 400 ms do vencimento dela
+    // passavam por cima da folha de Fontes abrindo.
+    if (dur >= 150u) ilha_atividade("", -1.0f);
     { int armada = okAcaoArmada;
       HeroAlvo alvo = okAlvo;
       okLimpar();
