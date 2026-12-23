@@ -73,7 +73,10 @@ int __wrap_desc_vertudo_carregando(void) { return vtFalso ? 0 : __real_desc_vert
 int __real_desc_vertudo_fim(void);
 int __wrap_desc_vertudo_fim(void) { return vtFalso ? 1 : __real_desc_vertudo_fim(); }
 int __real_desc_vertudo_erro(void);
-int __wrap_desc_vertudo_erro(void) { return vtFalso ? 0 : __real_desc_vertudo_erro(); }
+static int vtErroFalso, vtTentou;
+int __wrap_desc_vertudo_erro(void) { return vtFalso ? vtErroFalso : __real_desc_vertudo_erro(); }
+void __real_desc_vertudo_mais(void);
+void __wrap_desc_vertudo_mais(void) { if (vtFalso) vtTentou++; else __real_desc_vertudo_mais(); }
 
 // A Home montando (as fileiras a caminho) e a ficha de um diretor.
 static int montandoFalso, diretorFalso;
@@ -138,7 +141,6 @@ static void quadroP(const char *png) {
   }
   // Como app.c (relogioCabe): com um menu aberto a pilula do relogio sai.
   ilha_relogio_visivel(!ctx_aberto() && !home_sair_modal_aberto()); ilha_posicionar(1);
-  if (vt && vertudo_cabecalho_b8()) biblioteca_ancorar_relogio();
   if (detail_aberto()) detail_relogio_ancorar();
   ctx_atualizar(dt, agora);
   if (ctx_aberto()) ilha_desenhar(agora);
@@ -337,7 +339,7 @@ static int cenaP(void) {
   // --- amigos ---
   if (eh("z1XtmW") || eh("Ct71c") || eh("CS0gb") || eh("m6uONP") || eh("hSc2e") || eh("KsZMl") ||
       eh("IgzdA") || eh("p3X785") || eh("inQbN")) {
-    int lay = eh("Ct71c") ? HOME_LAYOUT_PADRAO : eh("CS0gb") ? HOME_LAYOUT_DINAMICA : HOME_LAYOUT_MODERNA;
+    int lay = eh("Ct71c") || strstr(idP, "-padrao") ? HOME_LAYOUT_PADRAO : eh("CS0gb") ? HOME_LAYOUT_DINAMICA : HOME_LAYOUT_MODERNA;
     int est = eh("hSc2e") ? 1 : eh("KsZMl") ? 2 : 0;
     int vazio = eh("IgzdA") || eh("p3X785"), carrega = eh("inQbN");
     amigosfil_definir_codigo_proprio("MAYA-4821");
@@ -354,9 +356,10 @@ static int cenaP(void) {
     quadrosP(15, NULL);
     for (int m = 0; m < 5; m++) homefil_mover("social_activity", -1);
     quadrosP(25, NULL);
-    // p3X785: o convite em repouso (foco fora da fileira) — aqui, na hero.
+    // p3X785 e inQbN: a fileira em repouso (o esqueleto nao recebe foco) — aqui, com
+    // o foco na hero. Na Moderna so o topo dela aparece; "-padrao" mostra inteira.
     focarSocial(1, eh("m6uONP") ? 1 : 0);
-    if (eh("p3X785")) home_ir_topo();
+    if (eh("p3X785") || carrega) home_ir_topo();
     quadrosP(120, arqP(NULL));
     fprintf(stderr, "[p] foco=%s col=%d\n", home_fileira_focada(), home_coluna_focada());
     return 1;
@@ -391,7 +394,10 @@ static int cenaP(void) {
     cat_definir_tudo(itens, 1, fils, 0);
     montandoFalso = 1;
     home_abrir_sessao(); home_teste_carrossel_parado(1);
-    quadrosP(120, arqP(NULL)); return 1;
+    quadrosP(120, arqP(NULL));
+    if (strstr(idP, "-luz"))                     // uma volta inteira da luz do esqueleto, 150 ms por quadro
+      for (int i = 0; i < 12; i++) { char s[16]; snprintf(s, sizeof s, "-%02d", i); ticV = SDL_GetTicks(); ticPasso = 150; quadroP(arqP(s)); }
+    return 1;
   }
   // --- M7/M8 ---
   if (eh("C0fpc") || eh("BpAGi") || eh("U20QTv") || eh("onLTC")) {
@@ -431,8 +437,9 @@ static int cenaP(void) {
     }
     perfisFalso = 2;
     okLongoHome(); assert(ctx_aberto()); quadrosP(60, eh("YBbhc") || eh("Dl9tO") ? NULL : arqP(NULL));
-    // Salvar e gravado na hora no app (salvos.h); a espera na linha existe em
-    // "Marcar como assistido", que so confirma com a resposta da conta.
+    // Salvar e marcar como assistido gravam primeiro na TV e confirmam no mesmo
+    // quadro (a conta segue por uma fila), entao "Salvando..." nao chega a
+    // aparecer: a captura e o estado que o OK deixa na linha.
     if (eh("Dl9tO")) { mockTraktEstado = 1; for (int i = 0; i < 3; i++) { teclaCtx(SDLK_DOWN); quadrosP(10, NULL); } teclaCtx(SDLK_RETURN); quadrosP(40, arqP(NULL)); }
     if (eh("YBbhc")) { teclaCtx(SDLK_DOWN); quadrosP(10, NULL); teclaCtx(SDLK_RETURN); for (int i = 0; i < 12; i++) { char s[8]; snprintf(s, sizeof s, "-m%02d", i); quadroP(i % 3 == 1 ? arqP(s) : NULL); SDL_Delay(14); } quadrosP(60, arqP(NULL)); }
     return 1;
@@ -579,8 +586,16 @@ static int cenaP(void) {
       assert(!system(cmd));
     }
     if (eh("OglJy")) { vtN = 0; vtFalso = 0; }
+    // -erro: a lista falhou, o OK tenta de novo. -vistos: tudo visto, sem "A seguir".
+    if (eh("E17lE") && strstr(idP, "-erro")) { vtN = 0; vtErroFalso = 1; }
+    if (eh("E17lE") && strstr(idP, "-vistos")) for (int i = 0; i < 6; i++) cat_historico_definir_id(vtItens[i].imdb, "movie", 1);
     vertudo_colecao(&p);
-    quadrosP(140, arqP(NULL)); return 1;
+    quadrosP(140, arqP(NULL));
+    if (vtErroFalso) { vtTecla(SDLK_RETURN); fprintf(stderr, "[p] tentou=%d\n", vtTentou); assert(vtTentou == 1); }
+    if (eh("E17lE") && strstr(idP, "-anda")) {   // o "A seguir" visto na sessao da lugar ao proximo
+      cat_historico_definir_id(vtItens[2].imdb, "movie", 1); SDL_Delay(1600); quadrosP(60, arqP("-depois"));
+    }
+    return 1;
   }
   fprintf(stderr, "[p] id desconhecido %s\n", idP);
   return 0;

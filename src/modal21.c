@@ -3,6 +3,7 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "okgesto.h"
 #include "text.h"
 #include <math.h>
@@ -206,7 +207,7 @@ float modal21_curva_fechar(float t) { return modal21_bezier(0.40f, 0.0f, 1.00f, 
 float modal21_curva_tela(float t)   { return modal21_bezier(0.20f, 0.80f, 0.20f, 1.0f, t); }
 
 GfxRect modal21_p5_origem_padrao(void) {
-  return (GfxRect){ 1709.0f, 31.0f, 163.0f, 64.0f };
+  return (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };   // a capsula do relogio
 }
 
 GfxRect modal21_p5_destino_pergunta(float altura) {
@@ -573,15 +574,11 @@ float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo
       txt_desenhar_alpha(bi, br.x + (sz - (float)bi.w) * 0.5f, cy - (float)bi.h * 0.5f, a);
     }
     rightX -= sz + MODAL21_CAB_VAO;
-    if (hora && hora[0])
-      gfx_cor((GfxRect){ rightX, cy - 10.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+    if (hora && hora[0]) rel_fio(rightX, cy, a);
     rightX -= MODAL21_CAB_VAO;
   }
   if (hora && hora[0]) {
-    TxtLinha hl = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(hl, rightX - (float)hl.w, cy - (float)hl.h * 0.5f, a);
-    rightX -= (float)hl.w + 20.0f;
+    rightX = rel_so_hora(rightX, cy, hora, a) - 20.0f;
   }
   if (titulo && titulo[0]) {
     float maxW = rightX - (box.x + padX);

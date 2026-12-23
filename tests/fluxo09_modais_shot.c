@@ -133,7 +133,7 @@ static void cenas(const char *suf) {
     m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Player do Nuvio"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Outro app"));
-    e.chave = "extplayer:onde"; e.tipo = ILHA_ACENTO; e.icone = "aj_circle-play"; e.texto = m.titulo;
+    e.chave = "extplayer:onde"; e.tipo = ILHA_ACENTO; e.icone = "aj_monitor-play"; e.texto = m.titulo;
     e.ms = 60000u; e.modal = &m; e.abrir = 1;
     ilha_avisar_ex(&e); modalDaIlha(ID("a0z1Rl"), 0); }
   limpar();

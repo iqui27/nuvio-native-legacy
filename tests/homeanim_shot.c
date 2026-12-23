@@ -158,8 +158,9 @@ static void exercise(int r, const char *name) {
           "Right scroll uses official Home spring without snapping");
   }
   if (!baseline && (fileiras[r].tipo == FILEIRA_SOCIAL || fileiras[r].tipo == FILEIRA_CATALOGOS))
-    check(heroEspecialCol[r] == previous && heroEspecialAlpha[r] > 0 && heroEspecialAlpha[r] < 1,
-          "hero title and metadata fade before changing identity");
+    check(heroEspecialCol[r] == foco.coluna && heroEspecialAnt[r] == previous &&
+          heroEspecialAlpha[r] > 0 && heroEspecialAlpha[r] < 1,
+          "folder banner crossfades over the outgoing one");
   for (int i = 1; i < 5; i++) { frames(i == 1 ? 3 : 4); capture(strip, i); }
   char path[1024]; snprintf(path, sizeof path, "%s/%s-%s.png", output, name, baseline ? "before" : "after");
   assert(IMG_SavePNG(strip, path) == 0); SDL_FreeSurface(strip);

@@ -8,6 +8,7 @@
 #include "trailerfonte.h"
 #include "extras.h"
 #include "linguas.h"
+#include "focovivo.h"
 #include "video.h"      // trailer_osd_desenhar reads video_pos/duracao on every target
 #ifdef NV_WEBOS
 #include "escala.h"
@@ -1196,8 +1197,12 @@ int trailer_osd_visivel(void) {
   return osdAte != 0;
 }
 void trailer_osd_desenhar(const char *titulo, float a) {
-  const int emPausa = trailer_pausado();
-  if (!trailer_osd_visivel() || a < 0.01f) return;
+  // Entra e sai por opacidade; saindo, conserva o arranjo com que estava.
+  static int emPausa;
+  const int visivel = trailer_osd_visivel();
+  a *= foco_vivo_k(&osdAte, 0, visivel, 16.0f);
+  if (visivel) emPausa = trailer_pausado();
+  if (a < 0.01f) return;
   double pos = video_pos(), dur = video_duracao();
 #ifdef NV_WEBOS
   ESCALA_INI();

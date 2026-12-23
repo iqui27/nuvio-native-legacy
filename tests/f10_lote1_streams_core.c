@@ -382,6 +382,18 @@ float txt_addon_altura(TxtEstilo st, const char *s, float w, int ml) { (void)st;
 float txt_addon_bloco(TxtEstilo st, const char *s, float x, float y, float w, int g, float a, int *l, float ct, float cb) {
   (void)st; (void)s; (void)x; (void)y; (void)w; (void)g; (void)a; (void)l; (void)ct; (void)cb; return 24.0f;
 }
+int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
+float gfx_opacidade_grupo = 1.0f;
+float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
+float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
+  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
   (void)e; (void)x; (void)y; (void)w; (void)a; (void)n;
   recordTextDraw(s, r, g, b, 255);

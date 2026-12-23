@@ -36,6 +36,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "menu.h"
 #include "idioma.h"
 #include "plrui.h"
@@ -676,7 +677,7 @@ void aovivo_info_corpo(GfxRect c, float a, void *u) {
 #define AV_TR_WMAX  820.0f
 #define AV_TR_H     80.0f
 #define AV_TR_H_ZAP 122.0f
-#define AV_TR_CAPS_W 173.0f                 // a capsula do relogio (plrilha.c)
+#define AV_TR_CAPS_W REL_W                 // a capsula do relogio (plrilha.c)
 #define AV_TR_CAPS_H 64.0f
 typedef struct {
   int zap, numero, salto, achou;
@@ -712,13 +713,12 @@ static void trocaCorpo(float a) {
   float ca = (float)f05_ilha_conteudo_alfa_atual(&trocaIlha) * a;
   float w = AV_TR_W, wFim, h = t->zap ? AV_TR_H_ZAP : AV_TR_H, x, tx, dirX, relW, yc = AV_TR_Y + 33.0f;
   char hh[16], num[20];
-  TxtLinha lh, ld, ln;
+  TxtLinha ld, ln;
   if (fa <= 0.004f) return;
   // A ilha E a capsula do relogio esticada: a do player cede o quadro.
   plrilha_suprimir_quadro();
   plrilha_hora_atual(hh, sizeof hh);
-  lh = txt_linha(TXT_HERO_META, hh, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  relW = 14.0f + (float)lh.w + 14.0f + 1.0f + 14.0f + 36.0f + 22.0f;
+  relW = rel_largura(hh) - REL_PAD + REL_GAP;
   num[0] = 0;
   if (t->zap) { if (t->numero > 0) snprintf(num, sizeof num, "%d", t->numero); }
   else snprintf(num, sizeof num, "%s", t->dig);
@@ -750,10 +750,7 @@ static void trocaCorpo(float a) {
     gfx_degrade(R, raio, 0, 2, gp, gc);
     gfx_recorte(R.x, R.y, R.w, R.h); }
   // Relogio e avatar: na mesma ancora da capsula, sempre opacos.
-  { float ax = AV_TR_DIR - 22.0f - 36.0f, fx = ax - 14.0f - 1.0f;
-    txt_desenhar_alpha(lh, fx - 14.0f - (float)lh.w, yc - 1.0f - (float)lh.h * 0.5f, fa);
-    gfx_cor((GfxRect){ fx, yc - 11.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * fa);
-    menu_avatar(ax, yc - 1.0f - 18.0f, 36.0f, fa); }
+  rel_desenhar(AV_TR_DIR - REL_PAD, REL_YC, hh, fa);
   x = AV_TR_DIR - w;
   dirX = AV_TR_DIR - relW;
   if (ca > 0.004f) {

@@ -431,7 +431,12 @@ typedef enum {
 // w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
 // so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
 // tex indica uma linha valida; o atlas pode devolver um identificador interno.
-typedef struct { GLuint tex; int w, h; int pw, ph; } TxtLinha;
+// Linha pedida e ainda sem textura (orcamento do quadro): tex 0 com w/h ja certos.
+// corR..corB: a cor pedida, aplicada ao desenhar quando `tinta` (a textura e branca).
+typedef struct {
+  GLuint tex; int w, h; int pw, ph;
+  unsigned char tinta, corR, corG, corB;
+} TxtLinha;
 
 // A selecao de interface e legenda usa IDs compartilhados, mas preferencias
 // independentes. Preserve os IDs legados: ficam gravados em dados existentes.
@@ -514,6 +519,16 @@ void txt_encerrar(void);
 // Zera o orcamento de rasterizacao do quadro. Chamar uma vez por quadro, antes
 // de desenhar; sem isso o orcamento se esgota e o texto some.
 void txt_novo_quadro(void);
+// Diz se a tela esta andando neste quadro: o texto novo gasta menos por quadro.
+void txt_movimento(int andando);
+// Adianta trabalho com a tela parada, por ate `ms`: poe no atlas as letras comuns
+// dos estilos em uso, para a proxima fileira nao rasterizar durante a rolagem.
+void txt_aquecer(double ms);
+// Os estilos que ja apareceram na tela, em texto: quem grava (main.c) devolve na
+// proxima abertura, e txt_aquecer os abre com a tela parada em vez de no meio de
+// uma animacao. O retorno muda quando a lista muda.
+int txt_estilos_usados(char *out, size_t cap);
+void txt_estilos_prever(const char *lista);
 
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a);
 // Verbatim add-on block with color emoji, unlimited wrapping and measured height.

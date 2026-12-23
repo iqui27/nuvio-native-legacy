@@ -823,7 +823,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "      float a = h.a * uCor.a * step(0.0, p.x) * step(p.x, 1.0);\n"
   "      rgb = h.rgb * a + rgb * (1.0-a); g.a = a + g.a * (1.0-a);\n"
   "    }\n"
-  "    gl_FragColor = vec4(rgb / max(g.a, 0.00001) * (1.0-uFoco), g.a); return;\n"
+  "    gl_FragColor = vec4(rgb / max(g.a, 0.00001) * uCor.rgb * (1.0-uFoco), g.a); return;\n"
   "  }\n"
   // Positive uPar.y enables sub-rect UV scaling (uPar = active/bucket scale,
   // uRaio = half-texel inset) for bucketed RGBA subtitle textures.
@@ -2511,6 +2511,7 @@ unsigned long long gfx_modos_desligados = 0;
 unsigned gfx_shot_sombras = 0;  // sheet-sized GFX_SOMBRA draws, for tests
 #endif
 int    gfx_n_cheio = 0;   // desenhos que cobrem >= 50% da tela
+int    gfx_n_cheio_gpu = 0;   // o mesmo, sem as passadas que pintam um alvo pequeno
 // So na medida (tests/fluidez_perf.c, -DNV_FLUIDEZ_PERF): quantos desses foram
 // desenhados COM mistura, que e a leitura da tela que a Mali paga a mais.
 int    gfx_n_cheio_mistura = 0;
@@ -3236,7 +3237,7 @@ void gfx_novo_quadro(void) {
   gfx_ms_rect = gfx_ms_outros = 0.0;
   gfx_fill = 0.0; gfx_fill_vis = 0.0; gfx_n_cheio = 0; gfx_n_cheio_mistura = 0;
   gfx_fill_gpu_ult = gfx_fill_gpu; gfx_fill_gpu_mist_ult = gfx_fill_gpu_mist;
-  gfx_fill_gpu = 0.0; gfx_fill_gpu_mist = 0.0;
+  gfx_fill_gpu = 0.0; gfx_fill_gpu_mist = 0.0; gfx_n_cheio_gpu = 0;
   memcpy(gfx_fill_modo_ult, gfx_fill_modo, sizeof gfx_fill_modo);
   memset(gfx_fill_modo, 0, sizeof gfx_fill_modo);
   desfGeradosQuadro = 0;
@@ -3829,6 +3830,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (!miniAtiva) {
     double ag = fillGpuArea(r, subAtual);
     gfx_fill_gpu += ag;
+    gfx_n_cheio_gpu += ag >= 0.5;
     if (blendLigado && !comAmb && !opaco) gfx_fill_gpu_mist += ag;
   }
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
@@ -6187,9 +6189,16 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (papel == GFX_MAT_FOCO || papel == GFX_MAT_FOCO_ACENTO) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    if (!efeitosMinimos)
-      gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
-               1.0f, 0, 0, 0.5f, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * a);
+    // O brilho colorido so sai com "Cor do foco" no acento; sem ele a pilula de
+    // acento leva a sombra neutra das pranchas ($shadow-cta-focus, 6 / 22).
+    if (!efeitosMinimos) {
+      if (focoNoAcento())
+        gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab,
+                 GFX_TOK_A(NV_C_ACCENT_GLOW) * a);
+      else
+        gfx_rect((GfxRect){ r.x - 22.0f, r.y - 16.0f, r.w + 44.0f, r.h + 44.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
+                 GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
+    }
     gfx_cor(r, raio, ar, ag, ab, a);
     return;
   }
@@ -7761,6 +7770,8 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   float og = gfx_opacidade_grupo;
   gfx_opacidade_grupo = 1.0f;
   glGetIntegerv(GL_VIEWPORT, vpAnt);
+  int telaWAnt = telaW, telaHAnt = telaH;
+  telaW = w; telaH = h;   // o preenchimento conta pelo alvo de 256 px, nao pela tela
   gfxBlend(0);
   glViewport(0, 0, w, h);
   glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[0]);
@@ -7815,6 +7826,7 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
     gfx_brilho_geracoes++;
     gfx_brilho_fbo_trocas += 7;
   }
+  telaW = telaWAnt; telaH = telaHAnt;
   gfxBlend(1);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fboAnt);
   glViewport(vpAnt[0], vpAnt[1], vpAnt[2], vpAnt[3]);

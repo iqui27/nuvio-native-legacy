@@ -24,6 +24,7 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) { if (e) modalVisto = (IlhaModal *)e->
 int ilha_tem(const char *c) { (void)c; return 0; }
 int ilha_modal_aberto(void) { return 0; }
 int ilha_modal_visivel(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
 Uint32 SDL_GetTicks(void) { return relogio; }
 #endif
 

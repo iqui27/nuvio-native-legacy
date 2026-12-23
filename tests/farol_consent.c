@@ -233,6 +233,7 @@ void gfx_luz_canto(GfxRect r, float raio, float x, float y, float alcance,
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 float botao_largura(const char *rot, const char *ic, int pri) {
   (void)rot; (void)ic; (void)pri; return 180.0f;
 }

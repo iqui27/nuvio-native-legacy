@@ -42,7 +42,7 @@ static int tourFoco, tourBtn, tourTopo;
 static float tourRol, tourRolV, tourRolAlvo;
 // Springs: page visibility (enter and the retained exit over v4), each card's
 // focus and the focus sliding between the two pills of the focused card.
-static float tourVis, tourBtnA, tourFocoA[TOUR_N];
+static float tourVis, tourVisV, tourBtnA, tourFocoA[TOUR_N];
 static long tourInicio;
 
 int tourN(void) { return TOUR_N; }
@@ -110,16 +110,17 @@ static void tourAbrir(void) {
   tourPend = uxAbrirEdicao = 0;
   tourAberto = 1; tourFoco = 0; tourBtn = 0; tourTopo = 0;
   tourRol = tourRolV = tourRolAlvo = 0;
-  tourVis = tourBtnA = 0;
+  tourVis = tourVisV = tourBtnA = 0;
   memset(tourFocoA, 0, sizeof tourFocoA);
 }
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
 
+static float pgMola(float *v, float x, float alvo, float dt, float w);
 static void tourTvAtualizar(float dt);
 static void tourTvDesenhar(float a);
 static void tourAtualizar(float dt) {
-  tourVis = anim_mola(tourVis, tourAberto ? 1.0f : 0.0f, dt, 14.0f);
-  if (!tourAberto && tourVis < 0.01f) tourVis = 0;
+  tourVis = pgMola(&tourVisV, tourVis, tourAberto ? 1.0f : 0.0f, dt, PG_W_SOBRE);
+  if (!tourAberto && tourVis < 0.01f) tourVis = tourVisV = 0;
   tourTvAtualizar(dt);
   if (tourPend && !tourAberto) {
     int op = uxAbrirOp == AJ_XTREAM_SERVIDOR ? AJ_IPTV_LISTA_XTREAM : uxAbrirOp, editar = uxAbrirEdicao;

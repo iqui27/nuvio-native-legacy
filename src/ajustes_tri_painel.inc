@@ -225,8 +225,11 @@ static float pgPnPilula(float x, float y, const char *ic, const char *rot, int f
     if (pgPn.tipo == PN_BYOK) ponteiro_alvo(r.x, r.y, r.w, r.h, byokPontBotao, byokPontAtivar, i, 0);
     else ponteiro_alvo(r.x, r.y, r.w, r.h, pgPnFocar, NULL, i, 0);
   }
-  if (foco && !off) { int t = ajTinta(); ajPilulaAcento(r, r.h * 0.5f, 1); pgIcCor(ic, x + 32, yc, 24, t, t, t, 1); pgTx(TXT_VOD_22B, s, x + tx, yc, t, t, t, 0, 1); }
-  else { float a = off ? 0.38f : 1.0f; pgIcCor(ic, x + 32, yc, 24, PG_FG, a); pgTx(TXT_VOD_22M, s, x + tx, yc, PG_FG, 0, a); }
+  { float f = foco_vivo(pgDono + PGD_PN, pgPn.tipo * 64 + pgPn.op * 512 + i, foco && !off), tt = pgTinta(f), a = off ? 0.38f : 1.0f;
+    PgCor c = pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), tt);
+    if (f > 0.004f) ajPilulaAcento(r, r.h * 0.5f, f);
+    pgIcCor(ic, x + 32, yc, 24, PG_RGB(c), a);
+    pgTx(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, s, x + tx, yc, PG_RGB(c), 0, a); }
   return w;
 }
 static void pgPnDesenhar(GfxRect m, float g0, float a) {
@@ -236,13 +239,7 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
   if (viva) pgCamada();
-  if (q->H > 0) {
-    float e = pgPvEsc();
-    GfxRect r = { x, m.y + triU(28), PV_W * e, q->H * e };
-    if (pgPvA < 0.999f) gfx_cor(r, 20 * e / r.h, 1, 1, 1, 0.05f);
-    pvEsc = e; pvMostrar(&pvCena[0], r.x, r.y, q->H, 20.0f, pgPvA); pvEsc = 1;
-    y = m.y + triU(q->H + 23.0f);
-  }
+  if (q->H > 0) y = m.y + triU(q->H + 23.0f);   // o quadro da previa e de pgPreviaDes
   if (q->sense) pgSenseIc(x + 15, y + triU(44), 30, 1);
   pgTx(TXT_VOD_28B, q->tit, x + (q->sense ? 41 : 0), y + triU(45), PG_FG, w, 1);
   for (i = 0; i < q->nDesc; i++) pgTx(TXT_VOD_21R, q->desc[i], x, y + triU((q->sense ? 100 : 87) + 29.4f * i), PG_FG, 0, 0.88f);
