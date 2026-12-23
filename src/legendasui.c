@@ -1626,8 +1626,8 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float f, float x,
     if (v) gfx_cor((GfxRect){ v > 0 ? tx + tw * 0.5f : px, cy - 3.0f, fabsf(px - (tx + tw * 0.5f)), 6.0f }, 0.5f, ar, ag, ab, al);
     gfx_cor((GfxRect){ tx + tw * 0.5f - 1.0f, cy - 9.0f, 2.0f, 18.0f }, 0, 1, 1, 1, 0.38f * al);
     { float rb = anim_mistura(6.0f, 9.0f, f), rf = rb + 3.0f;   // o botao cresce no lugar
-      gfx_cor((GfxRect){ px - rf, cy - rf, rf * 2.0f, rf * 2.0f }, 0.5f, 0.055f, 0.059f, 0.071f, a * f);
-      gfx_cor((GfxRect){ px - rb, cy - rb, rb * 2.0f, rb * 2.0f }, 0.5f, 0.953f, 0.949f, 0.937f, al); }
+      gfx_cor((GfxRect){ px - rf, cy - rf, rf * 2.0f, rf * 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), a * f);
+      gfx_cor((GfxRect){ px - rb, cy - rb, rb * 2.0f, rb * 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), al); }
     if (pont) ponteiro_alvo(tx - 12.0f, y, tw + 24.0f, LU_LN_H, ponteiroLinha, ponteiroAtraso, idx,
                             (int)((tx + tw * 0.5f) * gfx_escala()));
     dir = tx - 18.0f;
