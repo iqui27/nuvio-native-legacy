@@ -152,7 +152,8 @@ static void tick(P8 *s, P8Input in, float seconds, bool fila, float centro, bool
         s->weight[i] = s->from[i] + ((float)(i == index) - s->from[i]) * f;
     }
     // A luz de chegada é a mesma ao confirmar o perfil ou lembrar o último.
-    p = (in.automatic || s->entering) ? 4 : (adicionar && !s->manage ? 2 : tone[index]);
+    // Enquanto o perfil prepara, a luz continua a dele.
+    p = (in.automatic || (s->entering && !s->waitingHome)) ? 4 : (adicionar && !s->manage ? 2 : tone[index]);
     mix = in.reduced ? 1.0f : (s->time < 1.24f ? 0.0f : 1.0f - expf(-dt * 2.65f));
     tint = in.reduced ? 0.0f : 0.12f * (1.0f - cosf(fmaxf(0.0f, s->time - 1.0f) * 0.48f));
     for (i = 0; i < 3; i++) {

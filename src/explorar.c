@@ -2394,9 +2394,16 @@ void explorar_iniciar(void) {
   if (paraagoraHabilitado()) paraagora_iniciar();
 }
 
+// Na TV a obra entra pela ficha do Para agora (EI-01); a toca antiga fica no
+// telefone e para a obra que o catalogo ainda nao tem.
+static int abrirNoParaAgora(const MapaObra *o) {
+  return paraagoraHabilitado() && o && o->imdb[0] && paraagora_abrir_obra(o->imdb);
+}
+
 void explorar_abrir_titulo(const MapaObra *o) {
-  paraagora_encerrar();
   pediuRelogio = 0;
+  if (abrirNoParaAgora(o)) return;
+  paraagora_encerrar();
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) {
     mapa_climas_pedir();
@@ -2415,8 +2422,9 @@ void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int tema
     explorar_abrir_titulo(o);
     return;
   }
-  paraagora_encerrar();
   pediuRelogio = 0;
+  if (abrirNoParaAgora(o)) return;
+  paraagora_encerrar();
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) { mapa_climas_pedir(); mapa_climas_copiar(&climas, &climasRev); }
   clAberto = -1;

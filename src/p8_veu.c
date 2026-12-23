@@ -1,4 +1,6 @@
-/* Veu continuo GPU-friendly do Perfis 8/8 (raster 320x180 <= 20 Hz + 1 quad). */
+/* Veu continuo GPU-friendly do Perfis 8/8 (raster 320x180 + 1 quad). O raster
+ * custa 15 a 20 ms na TCL (amostrado em 23/12): fica em fio proprio, a 30 Hz, e
+ * o fio de desenho so sobe a textura pronta. Sem fio (.wgt, testes), <= 20 Hz. */
 #include "p8_veu.h"
 #include "gfx.h"
 #include "layout.h"
@@ -9,7 +11,14 @@
 #define P8_VEU_W 320
 #define P8_VEU_H 180
 #define P8_VEU_PART_N 40
+#if defined(__EMSCRIPTEN__) || defined(P8_VEU_SINCRONO)
+#define P8_VEU_FIO 0
 #define P8_VEU_INTERVALO_SEG 0.05 /* 50,000 ms estrito (<= 20 Hz) */
+#else
+#include <pthread.h>
+#define P8_VEU_FIO 1
+#define P8_VEU_INTERVALO_SEG 0.033
+#endif
 
 static unsigned char veuBuf[P8_VEU_W * P8_VEU_H * 4];
 static GLuint veuTex;
@@ -62,7 +71,7 @@ static float veu_luz(float d2) {
     return d < 0.48f ? 1.0f - 1.125f * d : (1.0f - d) * (0.46f / 0.52f);
 }
 
-static void veu_rasterizar(float t, float p, float focusX, const float ink[3], int comParticulas) {
+static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, const float ink[3], int comParticulas) {
     static const float ribK[3] = { -1.0f, 1.0f, 0.0f };
     // O leque muda de direção à medida que cruza a tela. Calcular a
     // inclinação por coluna evita trigonometria no laço de pixels.
@@ -146,7 +155,7 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
         int hasB2 = (b2Amp > 0.0005f) && (dy22 < 1.0f);
         int hasB3 = (crestAmp > 0.0005f) && (dy32 < 1.0f);
         int ditherRow = iy & 1;
-        unsigned char *row = veuBuf + (size_t)iy * (size_t)P8_VEU_W * 4u;
+        unsigned char *row = buf + (size_t)iy * (size_t)P8_VEU_W * 4u;
 
         for (ix = 0; ix < P8_VEU_W; ix++) {
             float rr = base[0];
@@ -264,7 +273,7 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
                     float dist2 = (dx * dx + dy * dy) / (rad * rad);
                     if (dist2 < 1.0f) {
                         float w = (1.0f - dist2);
-                        unsigned char *dst = veuBuf + ((size_t)py * (size_t)P8_VEU_W + (size_t)pxI) * 4u;
+                        unsigned char *dst = buf + ((size_t)py * (size_t)P8_VEU_W + (size_t)pxI) * 4u;
                         w = w * w * a;
                         dst[0] = (unsigned char)veu_clamp((float)dst[0] + dust[0] * w, 0.0f, 255.0f);
                         dst[1] = (unsigned char)veu_clamp((float)dst[1] + dust[1] * w, 0.0f, 255.0f);
@@ -276,10 +285,64 @@ static void veu_rasterizar(float t, float p, float focusX, const float ink[3], i
     }
 }
 
+#if P8_VEU_FIO
+typedef struct { float t, p, x, ink[3]; int particulas; unsigned ger; } VeuPedido;
+static unsigned char veuBufFio[P8_VEU_W * P8_VEU_H * 4];
+static pthread_mutex_t veuTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t veuCond = PTHREAD_COND_INITIALIZER;
+static VeuPedido veuPed;
+static enum { VEU_LIVRE, VEU_PEDIDO, VEU_PRONTO } veuEstado;
+static int veuFioVivo;      // 1 = criado, -1 = nao deu: rasteriza no proprio desenho
+static unsigned veuGer;     // sobe ao liberar: o raster de uma visita antiga nao sobe
+static void *veuFio(void *u) {
+    (void)u;
+    pthread_mutex_lock(&veuTrava);
+    for (;;) {
+        VeuPedido d;
+        while (veuEstado != VEU_PEDIDO) pthread_cond_wait(&veuCond, &veuTrava);
+        d = veuPed;
+        pthread_mutex_unlock(&veuTrava);
+        veu_rasterizar(veuBufFio, d.t, d.p, d.x, d.ink, d.particulas);
+        pthread_mutex_lock(&veuTrava);
+        veuEstado = VEU_PRONTO;
+    }
+    return NULL;
+}
+static int veuFioPedir(float t, float p, float x, const float ink[3], int particulas) {
+    if (!veuFioVivo) {
+        pthread_t f;
+        veuFioVivo = pthread_create(&f, NULL, veuFio, NULL) == 0 ? 1 : -1;
+        if (veuFioVivo == 1) pthread_detach(f);
+    }
+    if (veuFioVivo != 1) return 0;
+    pthread_mutex_lock(&veuTrava);
+    if (veuEstado == VEU_LIVRE) {
+        veuPed = (VeuPedido){ t, p, x, { ink[0], ink[1], ink[2] }, particulas, veuGer };
+        veuEstado = VEU_PEDIDO;
+        pthread_cond_signal(&veuCond);
+    }
+    pthread_mutex_unlock(&veuTrava);
+    return 1;
+}
+static int veuFioOcupado(void) {
+    pthread_mutex_lock(&veuTrava);
+    int r = veuEstado != VEU_LIVRE;
+    pthread_mutex_unlock(&veuTrava);
+    return r;
+}
+#endif
+
+static void veuSubir(const unsigned char *px) {
+    glBindTexture(GL_TEXTURE_2D, veuTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, P8_VEU_W, P8_VEU_H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    gfx_tex_esquecer(0);
+}
+
 const unsigned char *p8_veu_base(int *w, int *h) {
     float tinta[3];
     for (int c = 0; c < 3; c++) tinta[c] = veu_tok_ch(NV_C_P8_VEIL_PAL_3, c);
-    veu_rasterizar(5.0f, 3.72f, 0.85625f, tinta, 0);
+    veu_rasterizar(veuBuf, 5.0f, 3.72f, 0.85625f, tinta, 0);
     *w = P8_VEU_W;
     *h = P8_VEU_H;
     return veuBuf;
@@ -374,6 +437,20 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
         }
     }
 
+#if P8_VEU_FIO
+    if (veuTex && veuFioVivo == 1) {
+        pthread_mutex_lock(&veuTrava);
+        int pronto = veuEstado == VEU_PRONTO, atual = veuPed.ger == veuGer;
+        pthread_mutex_unlock(&veuTrava);
+        if (pronto) {
+            if (atual) veuSubir(veuBufFio);   // o fio espera: o buffer e nosso ate liberar
+            pthread_mutex_lock(&veuTrava);
+            veuEstado = VEU_LIVRE;
+            pthread_mutex_unlock(&veuTrava);
+        }
+        if (precisaPintar && veuFioOcupado()) precisaPintar = 0;   // o acumulado fica
+    }
+#endif
     if (precisaPintar) {
         int comParticulas = !redFlag && !efLeves && !efMinimos;
         // No repouso as cristas das quatro pranchas estão em 2,31 / 2,78 /
@@ -382,17 +459,17 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
         float fase = p;
         if (!cena->automatic)
             fase += (repouso - (estatico ? 0.0f : 2.0f)) * veu_smooth((t - 1.25f) / 1.38f);
-        veu_rasterizar(t, fase, focusX, ink, comParticulas);
+#if P8_VEU_FIO
+        if (veuTex && veuFioPedir(t, fase, focusX, ink, comParticulas)) goto pedido;
+#endif
+        veu_rasterizar(veuBuf, t, fase, focusX, ink, comParticulas);
         if (!veuTex) {
             veuTex = gfx_tex_rgba_criar(P8_VEU_W, P8_VEU_H, veuBuf);
             if (!veuTex) return;
-        } else {
-            glBindTexture(GL_TEXTURE_2D, veuTex);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, P8_VEU_W, P8_VEU_H,
-                            GL_RGBA, GL_UNSIGNED_BYTE, veuBuf);
-            gfx_tex_esquecer(0);
-        }
+        } else veuSubir(veuBuf);
+#if P8_VEU_FIO
+    pedido:
+#endif
         veuTemQuadro = 1;
         veuAcumSeg = 0.0;
         veuUltClock = clk;
@@ -422,6 +499,9 @@ void p8_veu_liberar(void) {
             gfx_tex_rgba_destruir(veuTex);
         veuTex = 0;
     }
+#if P8_VEU_FIO
+    veuGer++;
+#endif
     veuCtxGen = 0u;
     veuTemQuadro = 0;
     veuUltClock = 0.0;

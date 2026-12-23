@@ -289,6 +289,55 @@ static char *bibBlob;
 static int   temBibBlob, bibPullFresco;
 static char *vistosBlob;
 static int   temVistosBlob;
+// OS TRES CORPOS JA LIDOS NO FIO DO CICLO. Interpreta-los em sync_passo parava um
+// quadro da TCL por ~80 ms (biblioteca e vistos) e outro por ~45 ms (colecoes) na
+// entrada da Home. O corpo cru continua ao lado: sem memoria para preparar, o
+// principal o le como antes. Aceitar ou recusar segue sendo decidido na adocao.
+static ColFilPronta *colPronta;
+static ContaBibPronta *bibPronta;
+static ContaVistosPronta *vistosPronta;
+#if defined(__GNUC__) || defined(__clang__)
+// So para os testes que nao linkam os leitores: sem preparado, vale o corpo cru.
+__attribute__((weak)) ColFilPronta *colfileiras_preparar(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int colfileiras_adotar(ColFilPronta *p, int f, int s) { (void)p; (void)f; (void)s; return 0; }
+__attribute__((weak)) void colfileiras_soltar(ColFilPronta *p) { (void)p; }
+__attribute__((weak)) ContaBibPronta *contalib_preparar_biblioteca(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int contalib_adotar_biblioteca(ContaBibPronta *b, const char *j) { (void)b; (void)j; return -1; }
+__attribute__((weak)) void contalib_soltar_biblioteca(ContaBibPronta *b) { (void)b; }
+__attribute__((weak)) int contalib_mantidos_prontos(const ContaBibPronta *b, const char *j) { (void)b; (void)j; return 0; }
+__attribute__((weak)) ContaVistosPronta *contalib_preparar_vistos(const char *j) { (void)j; return NULL; }
+__attribute__((weak)) int contalib_adotar_vistos(ContaVistosPronta *v) { (void)v; return -1; }
+__attribute__((weak)) void contalib_soltar_vistos(ContaVistosPronta *v) { (void)v; }
+#endif
+// O logout solta as caixas com o fio ainda no ar. O fio le os corpos dele em
+// ponteiros proprios e so os troca pelas caixas aqui dentro.
+static pthread_mutex_t corposTrava = PTHREAD_MUTEX_INITIALIZER;
+static void colEntregar(char *corpo) {
+  ColFilPronta *p = corpo ? colfileiras_preparar(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(colBlob); colfileiras_soltar(colPronta);
+  colBlob = corpo; colPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void bibEntregar(char *corpo) {
+  ContaBibPronta *p = corpo ? contalib_preparar_biblioteca(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(bibBlob); contalib_soltar_biblioteca(bibPronta);
+  bibBlob = corpo; bibPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void vistosEntregar(char *corpo) {
+  ContaVistosPronta *p = corpo ? contalib_preparar_vistos(corpo) : NULL;
+  pthread_mutex_lock(&corposTrava);
+  free(vistosBlob); contalib_soltar_vistos(vistosPronta);
+  vistosBlob = corpo; vistosPronta = p;
+  pthread_mutex_unlock(&corposTrava);
+}
+static void corposSoltar(void) {
+  colEntregar(NULL);    temColBlob = 0; colBlobSemente = 0;
+  bibEntregar(NULL);    temBibBlob = 0;
+  vistosEntregar(NULL); temVistosBlob = 0;
+}
 
 // SERVIDOR DA CONTA FORA DO AR (#215, 02/10/2026: api.nuvio.tv em 504/502).
 // O fio escreve as variaveis "Ciclo"; sync_passo publica nas outras quando o
@@ -1356,24 +1405,27 @@ static char *sementeColecoesRede(int principal, const char *usuario) {
   return seed;
 }
 
+// Biblioteca e vistos crus, do fio do ciclo: so viram caixa em entregarBiblioteca.
+static char *bibDoFio, *vistosDoFio;
+
 static void puxarSoLeitura(void) {
-  char corpo[160];
+  char corpo[160], *col = NULL;
   int perfil = perfis_ativo();
 
   int principal = perfis_principal();
   snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", perfil);
-  cColecoes = puxarBlob("sync_pull_collections", corpo, &colBlob);
+  cColecoes = puxarBlob("sync_pull_collections", corpo, &col);
   colBlobFresco = cColecoes >= 0 && ultimoSt >= 200 && ultimoSt < 300;
   colBlobSemente = 0;
   int semLinha = colBlobFresco && cColecoes == 0 && perfil != principal &&
-                 jsonArrayVazio(colBlob);
+                 jsonArrayVazio(col);
   int stAtivo = ultimoSt;
   if (semLinha) {
     // A RPC sem linha nao e uma resposta do perfil. Se ja ha colecoes na
     // memoria, conserva a tela como antes; se a memoria esta vazia (primeira
     // entrada nesta TV), usa a copia herdada uma unica vez.
-    free(colBlob);
-    colBlob = NULL;
+    free(col);
+    col = NULL;
     cColecoes = 0;
     if (colVazioNoInicio) {
       char *seed = sementeColecoesLocal(perfil, principal, usuarioDoCiclo);
@@ -1385,26 +1437,27 @@ static void puxarSoLeitura(void) {
         ultimoSt = stAtivo;
       }
       if (seed && perfilDoCicloAtual()) {
-        colBlob = seed;
+        col = seed;
         cColecoes = 1;
         colBlobFresco = 0;
         colBlobSemente = 1;
       } else free(seed);
     }
   } else {
-    cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
+    cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &col);
     if (cColecoes < 0 && contacache_falha_transitoria(ultimoSt)) {
       char *seed = sementeColecoesGuardada(perfil, principal, usuarioDoCiclo);
       if (seed) {
-        free(colBlob);
-        colBlob = seed;
+        free(col);
+        col = seed;
         cColecoes = 1;
         colBlobSemente = 1;
       }
     }
   }
   // Collections RPC may return an object: a zero array count is still a successful blob.
-  if (cColecoes >= 0 && colBlob) temColBlob = 1;
+  if (cColecoes >= 0 && col) temColBlob = 1;
+  colEntregar(col);
 
   // A BIBLIOTECA E PAGINADA, e o codigo antigo nao mandava a pagina.
   //
@@ -1428,18 +1481,16 @@ static void puxarSoLeitura(void) {
   // o servidor nao promete ordem, entao a primeira pagina nao e a dos mais
   // novos (issue do Owlphibia29, "o contador nunca passou de 205"). As paginas
   // sao COLADAS num array so e o contalib guarda as CONTALIB_MAX mais recentes.
-  cBiblio = puxarBiblioteca(perfil, &bibBlob);
+  cBiblio = puxarBiblioteca(perfil, &bibDoFio);
   bibPullFresco = cBiblio > 0 && ultimoSt >= 200 && ultimoSt < 300;
-  cBiblio = guardarOuCopia(CC_BIBLIOTECA, perfil, cBiblio, &bibBlob);
-  if (cBiblio >= 0) temBibBlob = 1;
+  cBiblio = guardarOuCopia(CC_BIBLIOTECA, perfil, cBiblio, &bibDoFio);
 
   // MEDIDO: `p_page` comeca em 1. Com 0 o servidor responde 400 "OFFSET must
   // not be negative" — a conta dele e (p_page - 1) * p_page_size.
   // 900 e o tamanho de pagina do web (WATCHED_ITEMS_PAGE_SIZE), nao um numero
   // escolhido aqui. Todas as paginas, como o web (puxarVistos, issue #199).
-  cVistos = puxarVistos(perfil, &vistosBlob);
-  cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  cVistos = puxarVistos(perfil, &vistosDoFio);
+  cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosDoFio);
 
   snprintf(corpo, sizeof corpo,
            "{\"p_profile_id\":%d,\"p_platform\":\"tv\"}", perfil);
@@ -1450,6 +1501,14 @@ static void puxarSoLeitura(void) {
   temCatHome = puxarCatHome(corpo);
 }
 
+// Depois de publicar a estrutura: a Home nao espera a leitura destas duas.
+static void entregarBiblioteca(void) {
+  if (cBiblio >= 0) temBibBlob = 1;
+  if (cVistos >= 0) temVistosBlob = 1;
+  bibEntregar(bibDoFio);       bibDoFio = NULL;
+  vistosEntregar(vistosDoFio); vistosDoFio = NULL;
+}
+
 // O SERVIDOR DA CONTA CAIU NO MEIO DO CICLO (os addons falharam com 5xx/429/
 // sem resposta): o resto do ciclo NAO vai a rede. Cada RPC esperaria o mesmo
 // 504 (ate 25 s cada, ~10 RPCs: minutos de home vazia) e martelaria um
@@ -1457,24 +1516,25 @@ static void puxarSoLeitura(void) {
 // sobe — subir exige a base que o servidor nao deu.
 static void soLeituraDaCopia(int st) {
   int perfil = perfis_ativo();
+  char *col = NULL;
   colBlobFresco = 0;
   colBlobSemente = 0;
-  cColecoes = copiaBlob(CC_COLECOES, perfil, st, &colBlob);
+  cColecoes = copiaBlob(CC_COLECOES, perfil, st, &col);
   if (cColecoes < 0) {
     char *seed = sementeColecoesGuardada(perfil, perfis_principal(), usuarioDoCiclo);
     if (seed) {
-      free(colBlob);
-      colBlob = seed;
+      free(col);
+      col = seed;
       cColecoes = 1;
       colBlobSemente = 1;
     }
   }
   // Collections RPC may return an object: a zero array count is still a successful blob.
-  if (cColecoes >= 0 && colBlob) temColBlob = 1;
-  cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibBlob);
-  if (cBiblio >= 0) temBibBlob = 1;
-  cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  if (cColecoes >= 0 && col) temColBlob = 1;
+  colEntregar(col);
+  cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibDoFio);
+  cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosDoFio);
+  entregarBiblioteca();
   if (catordem_tem_ordem())
     printf("[sync] ordem de catalogos: fica a guardada neste aparelho\n");
 }
@@ -1611,6 +1671,7 @@ static void *rodar(void *u) {
   // Somente estes dois corpos passam ao principal. Os pushes nao os leem;
   // ajustesBlob, credenciais e as demais caixas conservam a porteira final.
   PRONTO_PUBLICAR(estruturaCedo, 1);
+  entregarBiblioteca();
   // O dono do ciclo nao sai nem comeca push antes de o pull de progresso
   // terminar. Assim nenhum pedido sobrevive aos seus dados ou a um novo sync.
   if (progresso) {
@@ -1838,7 +1899,10 @@ static int aplicarEstruturaDaConta(int medir) {
   if (medir) spMarcar(SP_ORDEM);
   if (temColBlob && colBlob) {
     unsigned antes = col_revisao();
-    if (colBlobSemente) colfileiras_receber_semente(colBlob);
+    ColFilPronta *p = colPronta;
+    colPronta = NULL;
+    if (p) colfileiras_adotar(p, colBlobFresco, colBlobSemente);
+    else if (colBlobSemente) colfileiras_receber_semente(colBlob);
     else if (colBlobFresco) colfileiras_receber(colBlob);
     else colfileiras_receber_cache(colBlob);
     if (antes != col_revisao()) mudou = 1;
@@ -1938,9 +2002,7 @@ void sync_passo(unsigned agoraMs) {
     temTraktRem = 0; traktTok[0] = 0;
     temTmdb = temMdb = temDebridRem = temAnimeskip = 0;
     free(catHomeBlob); catHomeBlob = NULL; temCatHomeBlob = 0;
-    free(colBlob);     colBlob = NULL;     temColBlob = 0; colBlobSemente = 0;
-    free(bibBlob);     bibBlob = NULL;     temBibBlob = 0;
-    free(vistosBlob);  vistosBlob = NULL;  temVistosBlob = 0;
+    corposSoltar();
     temAjustesBlob = 0;
     // O blob que o ciclo descartado trouxe e do perfil anterior: nao fica
     // como base da costura nem como "Da conta" do perfil novo (#378).
@@ -2045,11 +2107,14 @@ void sync_passo(unsigned agoraMs) {
     // (#639); they would reappear on the next fresh pull, seesawing salvos.
     // Fresh pulls stay authoritative; a cold mirror still takes the cache.
     printf("[sync] cached library snapshot not applied over live mirror\n");
-    free(bibBlob); bibBlob = NULL; temBibBlob = 0;
+    bibEntregar(NULL); temBibBlob = 0;
   }
   if (temBibBlob && bibBlob) {
-    int before = contalib_n(), kept = contalib_mantidos_contar(bibBlob);
-    int accepted = contalib_ler_biblioteca(bibBlob);
+    ContaBibPronta *p = bibPronta;
+    bibPronta = NULL;
+    int before = contalib_n();
+    int kept = p ? contalib_mantidos_prontos(p, bibBlob) : contalib_mantidos_contar(bibBlob);
+    int accepted = p ? contalib_adotar_biblioteca(p, bibBlob) : contalib_ler_biblioteca(bibBlob);
     if (accepted > 0 && bibPullFresco) contapend_podar(cicloInicioMs);
     if (accepted > 0) contalib_aplicar_catalogo();
     printf("[library-sync] source=account profile=%d effective=%d added=%d removed=%d kept=%d accepted=%d\n",
@@ -2073,7 +2138,9 @@ void sync_passo(unsigned agoraMs) {
   // ela nao existia: era a mesma queixa do issue por outro angulo.
   if (temVistosBlob && vistosBlob) {
     unsigned rev = contalib_vistos_revisao();
-    if (contalib_ler_vistos(vistosBlob) > 0 && !trakt_ativo())
+    ContaVistosPronta *p = vistosPronta;
+    vistosPronta = NULL;
+    if ((p ? contalib_adotar_vistos(p) : contalib_ler_vistos(vistosBlob)) > 0 && !trakt_ativo())
       contalib_aplicar_vistos();
     free(vistosBlob); vistosBlob = NULL; temVistosBlob = 0;
     // O "a seguir" da conta (issue #199) sai destes vistos. Vistos novos e
@@ -2725,13 +2792,11 @@ void sync_esquecer_usuario(void) {
   // o que a pessoa procurou — a proxima a entrar abriria a Busca com a lista
   // de quem saiu nas pilulas, a um OK de refazer cada uma.
   buscasrec_esquecer();
-  free(bibBlob);    bibBlob = NULL;    temBibBlob = 0;
-  free(vistosBlob); vistosBlob = NULL; temVistosBlob = 0;
   // colBlob estava de fora desta lista desde que foi criado, ao lado de um
   // catHomeBlob que ja era liberado. Um ciclo que terminou logo antes do logout
   // deixava as colecoes da conta anterior esperando o proximo sync_passo, que
   // as aplicaria na sessao seguinte.
-  free(colBlob);    colBlob = NULL;    temColBlob = 0; colBlobSemente = 0;
+  corposSoltar();
   addons_esquecer();
   plugins_esquecer();
   desc_esquecer();   // solta a cache de manifestos da conta que saiu

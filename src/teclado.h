@@ -96,6 +96,8 @@ void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
 void teclado_limite_caracteres(int maxChars);
 int  teclado_f06_ativo(void);
 void teclado_perfis_abrir(const char *nome, int max, int criando);
+// O véu que o editor de perfis já tinha na tela e se o fundo pode desfocar.
+void teclado_perfis_veu(float presenca, int desfoque);
 int teclado_credencial_ime(void);
 int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
