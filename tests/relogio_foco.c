@@ -22,6 +22,7 @@ typedef struct { float x,y,w,h; } GfxRect;
 #include "relogio_tela.inc"
 #include "relogio_ok.inc"
 #include "../src/nv_tokens.h"
+#include "../src/anim.h"
 #define GFX_TOK_RGB(c) ((c >> 24) & 255u)/255.f, ((c >> 16) & 255u)/255.f, ((c >> 8) & 255u)/255.f
 
 // Cada booleano e uma fronteira independente: nenhuma regra de elegibilidade
@@ -64,7 +65,7 @@ const CatItem *cat_item(int i) { return i == detailIdx ? &item : NULL; }
 static int layout_modo_mobile(void) { return mobile; }
 #endif
 static int relogioQuer, relogioFocado;
-static float modalT, corpoT;
+static float modalT, corpoT, relogioFocoA = 1.0f;
 static int anelN;
 static GfxRect anelRect;
 static void gfx_anel_fora(GfxRect r, float raio, float folga, float esp,
@@ -265,7 +266,8 @@ int main(void) {
 
   limpar(); focar(); GfxRect r={100,20,140,52}; desenharFocoRelogio(r,26,1);
   CHECK(anelN==1 && anelRect.x==100 && anelRect.w==140,"foco desenha contorno na pilula real");
-  modalT=.1f; desenharFocoRelogio(r,26,1); modalT=0; corpoT=.1f; desenharFocoRelogio(r,26,1);
+  // o contorno apaga no primeiro quarto do crescimento
+  modalT=.25f; desenharFocoRelogio(r,26,1); modalT=0; corpoT=.25f; desenharFocoRelogio(r,26,1);
   CHECK(anelN==1,"contorno nao aparece sobre modal ou corpo expandindo");
   corpoT=0; ilha_relogio_visivel(0); desenharFocoRelogio(r,26,1);
   CHECK(!ilha_relogio_focado() && anelN==1,"ocultar relogio limpa foco e contorno");
