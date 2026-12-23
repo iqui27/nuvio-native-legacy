@@ -248,6 +248,22 @@ static void diagnosticoPonteiro(void) {
   ponteiro_teste_toque(0);
 }
 
+// Em árabe os botões do inspetor ficam na mesma ordem: as setas seguem a tela.
+static void diagnosticoArabe(void) {
+  int idioma = valor[AJ_IDIOMA];
+  valor[AJ_IDIOMA] = 1 + IDIOMA_AR;
+  assert(triRTL());
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); key(SDLK_RETURN);
+  assert(triLinha == PG_D_OBJ && pgHistFoco == 0);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_LEFT); assert(pgHistFoco == 0);
+  key(SDLK_LEFT); assert(pgHistFoco < 0 && triUtil == TRI_U_DIAG);   // o painel está à direita da lista
+  pgDiagFechar();
+  valor[AJ_IDIOMA] = idioma;
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -258,6 +274,7 @@ int main(void) {
   movimento();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
+  diagnosticoArabe();
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;
