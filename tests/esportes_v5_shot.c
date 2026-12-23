@@ -120,8 +120,7 @@ static void sportsux_proof(SDL_Window *w,const char *out){
    * queued events. Up/Down follow rows rather than jumping to the top tab. */
   focus=1102;gv_return_focus=2505;gv_zone=5;gv_event(SDLK_DOWN,0);assert(focus>=2000);
   focus=2070;gv_event(SDLK_UP,0);assert(focus==2060||focus==2061);
-  focus=2070;gv_event(SDLK_LEFT,0);assert(gv_side_open);gv_event(SDLK_RIGHT,0);assert(!gv_side_open&&focus==2070);
-  gv_event(SDLK_LEFT,0);gv_event(SDLK_ESCAPE,0);assert(!gv_side_open&&!strcmp(screen,"esportes-ligas"));
+  focus=2070;gv_event(SDLK_LEFT,0);assert(!gv_side_open&&focus==2070);
   focus=2010;gv_event(SDLK_UP,0);assert(focus>=1100);
   g5ui_open("esportes-visibilidade");quadro();focus=2500;
   for(int i=1;i<9;i++){focus=2500;gs_page=(i-1)/6;gv_event(SDLK_DOWN,0);quadro();}

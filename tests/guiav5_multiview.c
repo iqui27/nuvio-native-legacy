@@ -189,7 +189,7 @@ static void mv_t1c_test_fluxo05(void) {
   /* M-04: singular/plural hardware & source limit i18n copy (1 vs N). */
   char buf[160];
   mv_txt_decoders(1, buf, sizeof buf);
-  assert(!strcmp(buf, i18n("Esta TV decodifica 1 canal por vez")));
+  assert(!strcmp(buf, i18n("Esta TV reproduz um canal por vez")));
   mv_txt_decoders(3, buf, sizeof buf);
   assert(strstr(buf, "3") && !strstr(buf, "canal(is)"));
   mv_txt_fonte_cap(1, buf, sizeof buf);
