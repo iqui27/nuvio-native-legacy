@@ -396,6 +396,7 @@ static void gs_ajustes_montar_ligas(void) {
 }
 
 static void gs_open(const char *page) {
+  gv_pag_copiar(page);
   if (gs_depth < 12) {
     GSStep *s = &gs_history[gs_depth++];
     memset(s, 0, sizeof *s);
@@ -445,6 +446,7 @@ static void gs_t7_reverter(void) {
 static void gs_back_pop(void) {
   if (gs_depth) {
     GSStep s = gs_history[--gs_depth];
+    gv_pag_copiar(s.page);
     if (gv_overlay()) gv_voltar();
     if (!strcmp(screen, "esportes-ajustes")) gs_ajustes_ilha.ativa = 0;
     if (!strcmp(screen, "esportes-onde-assistir")) {

@@ -947,6 +947,10 @@ static int gd_topo(int topo,int lin,int vis,int n,int margem);
 static float gd_rolar(float *v,float x,float alvo);
 static void gd_grade_guardar(void);
 static unsigned gv_foco_pose(void);
+/* Foco comum das telas proprias (PIN, fontes, limites): papel claro, ou o acento
+ * com "Foco na cor de destaque" ligado. A tinta vai de 0 a 255. */
+static void gv_pilula_foco(GfxRect r,float f);
+static float gv_pilula_tinta(void);
 static int button_lit;   /* next button is the selected one of a segment */
 static void button(int id,const char *text,const char *icon,float x,float y,float w,float h,int row){
   GfxRect r={x,y,w,h};int focused=nav<0&&focus==id&&!sem_foco,lit=button_lit&&!row;button_lit=0;
@@ -960,9 +964,9 @@ static void button(int id,const char *text,const char *icon,float x,float y,floa
     if(lit)gfx_cor(r,.5f,ar,ag,ab,.22f);
     else if(h<=54)gfx_cor(r,.5f,.141f,.149f,.173f,1);
     else plrui_botao_repouso(r,1);
-    plrui_pilula_foco(r,f);
+    gv_pilula_foco(r,f);
   }
-  float tint=ajustes_tinta_foco()/255.0f,rep=240/255.0f;
+  float tint=gv_pilula_tinta(),rep=240/255.0f;
   if(row)v=0;
   float ir=anim_mistura(lit?ar:rep,tint,v),ig=anim_mistura(lit?ag:rep,tint,v),ib=anim_mistura(lit?ab:rep,tint,v);
   if(icon&&*icon)gfx_icone((GfxRect){x+24,y+(h-28)/2,28,28},icon,ir,ig,ib,1);
@@ -2625,7 +2629,8 @@ static void gv_registra(int id,float x,float y,float w,float h){if(gv_reg)reg_fo
  * anel $text-primary de 2 px sobre a superficie de foco. */
 static void gv_linha_foco(GfxRect r,float raioPx,float a){
   plrui_linha_foco(r,raioPx,a);
-  if(a>.002f&&r.h>0&&!ajustes_vidro_contorno())gfx_anel(r,raioPx/r.h,2.0f,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),GFX_TOK_A(NV_C_TEXT_PRIMARY)*a);
+  /* Com o contorno ligado quem traca e o vidro; o Solido nao traca sozinho. */
+  if(a>.002f&&r.h>0&&!(ajustes_vidro()&&ajustes_vidro_contorno()))gfx_anel(r,raioPx/r.h,2.0f,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),GFX_TOK_A(NV_C_TEXT_PRIMARY)*a);
 }
 static int gv_btn_foc(int id){
   if(!strcmp(screen,"parental-pin"))return !sem_foco&&nav<0&&focus==id;
@@ -2643,7 +2648,7 @@ static void gv_label(TxtEstilo st,const char *t,float x,float y,float w,int dim)
 /* Chip (DESIGN 5): repouso branco 8% / #24262C, ligado = acento 22% com texto
  * no acento, foco = pilula cheia no acento com a tinta de contraste. */
 static void gv_tinta(float f,int sel,float *cr,float *cg,float *cb){
-  float t=ajustes_tinta_foco()/255.0f,v=gv_ff_tinta(f);
+  float t=gv_pilula_tinta(),v=gv_ff_tinta(f);
   if(sel)ajustes_acento(cr,cg,cb);
   else{*cr=.953f;*cg=.949f;*cb=.937f;}
   *cr=anim_mistura(*cr,t,v);*cg=anim_mistura(*cg,t,v);*cb=anim_mistura(*cb,t,v);
@@ -2656,7 +2661,7 @@ static void gv_button(int id,const char *text,const char *icon,float x,float y,f
   float h=small?50.0f:56.0f,f=gv_ff(id),ax=x,ay=y;GfxRect r=gv_ff_ceder((GfxRect){x,y,w,h},f);float cr,cg,cb;
   x=r.x;y=r.y;
   if(f<1){if(lit)gv_fundo_ctrl(r,1);else plrui_botao_repouso(r,1);}
-  plrui_pilula_foco(r,f);
+  gv_pilula_foco(r,f);
   gv_tinta(f,lit,&cr,&cg,&cb);
   if(icon&&*icon)gfx_icone((GfxRect){x+18,y+(h-25)/2,25,25},icon,cr,cg,cb,1);
   {TxtLinha l=txt_linha_corta_bruta(TXT_ILHA_CORPO,text,255,255,255,255,w-(icon?70:44));
@@ -2688,8 +2693,8 @@ static void gv_topbar(void){
     GfxRect r={x,GV_TOP_Y+4,ws[i],GV_TOP_H-8};
     int on=i==ativa;float f=gv_ff_de(gv_ff_dono(1100+i),1100+i,g?gv_btn_foc(1100+i):nav==i);
     if(on&&f<1){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,.204f,.212f,.243f,1);}
-    plrui_pilula_foco(r,f);
-    float c=anim_mistura(on?.953f:.62f,ajustes_tinta_foco()/255.0f,gv_ff_tinta(f));
+    gv_pilula_foco(r,f);
+    float c=anim_mistura(on?.953f:.62f,gv_pilula_tinta(),gv_ff_tinta(f));
     int quiet_vod=!g&&ativa==3&&on;
     if(!quiet_vod)gfx_icone((GfxRect){x+18,GV_TOP_Y+14,28,28},icons[i],c,c,c,1);
     {TxtLinha l=txt_linha_corta(TXT_ILHA_CORPO,names[i],255,255,255,255,ws[i]-66);
@@ -2902,9 +2907,9 @@ static void gv_ajustes_sheet(void){
   gv_label(TXT_ILHA_TITULO,gv_aj_title(gv_aj_sub),x,y+64,w-80,0);
   /* Header disc is the only action above the list: Up reaches it, Back closes. */
   GfxRect back={x+w-56,y+30,56,56};
-  float bf=gv_ff(1936),ink=anim_mistura(.953f,ajustes_tinta_foco()/255.0f,gv_ff_tinta(bf));
+  float bf=gv_ff(1936),ink=anim_mistura(.953f,gv_pilula_tinta(),gv_ff_tinta(bf));
   if(bf<1)plrui_botao_repouso(back,1);
-  plrui_pilula_foco(back,bf);
+  gv_pilula_foco(back,bf);
   gfx_icone((GfxRect){back.x+16,back.y+16,24,24},gv_aj_sub?"aj_arrow-left":"aj_x",ink,ink,ink,1);
   if(gv_reg)ponteiro_camada();
   gv_aj_target(1936,back);
@@ -3047,6 +3052,9 @@ static void gv_fontes_erro_modal(void){
 }
 
 #include "guiav5_pecas.inc"
+static void gv_pilula_foco(GfxRect r,float f){if(ajustes_foco_acento())plrui_pilula_foco(r,f);else gd_papel_foco(r,r.h*.5f,f);}
+static float gv_pilula_tinta(void){return ajustes_foco_acento()?ajustes_tinta_foco()/255.0f:(float)(GD_PAPEL_TINTA>>24)/255.0f;}
+static void gv_pag_copiar(const char *nova);
 #include "guiav5_esportes.inc"
 
 /* TV search adapters: the scope itself lives in Spotlight. */
@@ -3170,9 +3178,9 @@ static void g5p_botao(int id,const char *text,const char *icon,GfxRect r,int row
     return;
   }
   TxtEstilo e=f>.5f?GD_BODYL_SEL:GD_BODYL;
-  unsigned ink=gd_mistura(NV_C_GLASS_FG,gd_tinta_foco(),v);
+  unsigned ink=gd_mistura(NV_C_GLASS_FG,ajustes_foco_acento()?gd_tinta_foco():GD_PAPEL_TINTA,v);
   if(f<1)gd_cor(r,r.h*.5f,lit?ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON:ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP,1);
-  plrui_pilula_foco(r,f);
+  gv_pilula_foco(r,f);
   /* O rotulo centrado engorda no foco: a posicao sai da largura intermediaria. */
   float ic=icon&&*icon?28.0f:0.0f,tw=fminf(gd_larg_f(text,f),r.w-32-ic),x=r.x+(r.w-ic-tw)*.5f;
   if(ic>0)gd_icone(icon,x,r.y+(r.h-20)*.5f,20,ink);
@@ -3214,6 +3222,31 @@ static void gv_pag_trocar(const char *nova,int vm5){
   if(gv_pag_ms>=80)return;
   gv_pag_ms+=gv_dt*1000;
   gv_saindo(gv_pag_de,gv_pag_desenhar_velha,gv_pag_ms);
+}
+/* As paginas de Esportes repartem lista, filtro e rolagem: a que sai nao pode ser
+ * redesenhada com o estado da nova, entao fica uma copia dela para a fusao. */
+static GfxMini gv_pag_copia;static float gv_pag_copia_ms=1e3f;
+static void gv_pag_copia_soltar(void){gfx_mini_liberar(&gv_pag_copia);gv_pag_copia_ms=1e3f;}
+static void gv_pag_copiar(const char *nova){
+  /* jogo e competicao saem do proprio cartao (T0b, T7); folha nao troca de pagina */
+  if(gv_overlay()||gv_overlay_nome(nova)||strncmp(screen,"esportes-",9)||strcmp(gv_pag_ult,screen)||gs_t7.ativo||
+     !strcmp(screen,"esportes-evento")||!strcmp(screen,"esportes-liga")||!strcmp(nova,"esportes-evento")||!strcmp(nova,"esportes-liga"))return;
+  gv_pag_copia_soltar();
+  float esc=gfx_px_por_unidade(),og=gfx_opacidade_grupo;
+  if(gfx_mini_ativo()||gfx_snap_ativo()||!gfx_mini_alvo(&gv_pag_copia,(int)(NV_TELA_W*esc+.5f),(int)(NV_TELA_H*esc+.5f)))return;
+  gfx_mini_comecar(&gv_pag_copia,0,0,esc);
+  gfx_opacidade_grupo=1;
+  gv_saindo(screen,gv_sports_screen,0);
+  gfx_opacidade_grupo=og;
+  if(!gfx_mini_ativo()){gv_pag_copia_soltar();return;}
+  gfx_mini_terminar();
+  gv_pag_copia_ms=0;
+}
+static void gv_pag_copia_desenhar(void){
+  if(gv_pag_copia_ms>=80)return;
+  gv_pag_copia_ms+=gv_dt*1000;
+  if(gv_pag_copia_ms>=80||!gv_sports()){gv_pag_copia_soltar();return;}
+  gfx_mini_desenhar(&gv_pag_copia,(GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,1-gv_pag_copia_ms/80);
 }
 static void g5_sai_guia(void){gd_cabecalho();gv_pag_desenhar_velha();}
 static void g5_sai_desenhar(float dt,void (*f)(void)){
@@ -3454,6 +3487,7 @@ static void gv_screen(void){
   if(gv_pag_t>=1)g5_sai_ms=1e3f;
   float cab=g5_sai_ms<1e3f?og*pa:og;   /* vindo do Multiview o cabecalho entra com a pagina */
   gv_pag_trocar(ov?gv_pagina:screen,vm5);
+  gv_pag_copia_desenhar();
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
@@ -3578,7 +3612,7 @@ static void gv_abrir(const char *name){
   snprintf(gv_pagina,sizeof gv_pagina,"%s",name);
   gd_ilha_est.ativa=0;gd_ilha_est.abrindo=0;gv_sai[0]=0;gv_sai_t=0;
   gd_folha_troca_reset();gd_ilha_troca=0;
-  gv_pag_ult[0]=0;gv_pag_ms=1e3f;
+  gv_pag_ult[0]=0;gv_pag_ms=1e3f;gv_pag_copia_soltar();
   gv_pag_t=0;gv_tdesl=0;gv_tfoc=0;gv_tmin=0;gv_pfoco=-1;gv_side_t=0;gd_lado_red_t=0;gd_lado_alfa=0;gd_lado_dx=0;
   gv_zone=!strcmp(name,"cartoes")?6:0;gv_side_open=0;gv_exit_armed=0;gv_prev_trava[0]=0;
   focus=-1;   /* o foco da tela anterior nao vira pilula: OK na linha sintoniza */
