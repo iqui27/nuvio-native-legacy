@@ -90,8 +90,8 @@ static void afTxtEm(TxtLinha l, float x, float y, float a) {
 }
 
 static void afContorno(GfxRect r, float raioPx, float f, float a) {
-  afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE,
-            f > 0.5f ? NV_C_GLASS_ROW_FOCUS : NV_C_GLASS_DIVIDER, a);
+  if (f < 1.0f) afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a * (1.0f - f));
+  if (f > 0.0f) afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_ROW_FOCUS, a * f);
 }
 
 static void afPrimeiroNome(const char *nome, char *dst, size_t tam) {
@@ -761,8 +761,9 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   char l1[96];
   snprintf(l1, sizeof l1, b->nAmigos == 1 ? i18n("%d amigo assistiu") : i18n("%d amigos assistiram"),
            b->nAmigos);
-  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2, tw);
-  afTxtEm(t1, tx, ty, a);
+  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, NV_C_GLASS_FG_2, tw);
+  if (f < 1.0f) afTxtEm(t1, tx, ty, a);
+  if (f > 0.0f) afTxtEm(afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, NV_C_TEXT_PRIMARY, tw), tx, ty, a * f);
   ty += (float)t1.h + NV_SP_BUTTONS;
 
   if (b->ultTemp > 0 && b->ultEp > 0) {
@@ -900,9 +901,13 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
   } else {
     snprintf(tit, sizeof tit, "%s", e->titulo);
   }
-  { unsigned ct = f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2;
-    ty += txt_bloco(TXT_PAPEL_BODY_L, tit, afCanalI(ct, 24), afCanalI(ct, 16), afCanalI(ct, 8),
-                    tx, ty, tw, 27.0f, a * afCanal(ct, 0), 2) + 6.0f; }
+  { float hTit = 0.0f;
+    for (int k = f >= 1.0f; k <= (f > 0.0f); k++) {
+      const unsigned ct = k ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2;
+      hTit = txt_bloco(TXT_PAPEL_BODY_L, tit, afCanalI(ct, 24), afCanalI(ct, 16), afCanalI(ct, 8),
+                       tx, ty, tw, 27.0f, a * (k ? f : 1.0f) * afCanal(ct, 0), 2);
+    }
+    ty += hTit + 6.0f; }
 
   if (afEventoGostou(e)) {
     float ar, ag, ab;
@@ -1048,22 +1053,28 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
                   afCanalI(NV_C_GLASS_FG_2, 8), tx, ty, wFrase, 26.0f, afCanal(NV_C_GLASS_FG_2, 0) * a, 2);
   ty += hFrase + 8.0f;
 
-  int aceso = focada && f > 0.5f;
-  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_TEXT_PRIMARY;
-  TxtLinha tb = afTxt(TXT_PAPEL_LABEL_S, cta, tintaBtn);
+  // A pilula acende com a mola do cartao, e a tinta vira com ela.
+  const float tinta = modal21_tinta(f);
+  const unsigned sobre = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  TxtLinha tb = afTxt(TXT_PAPEL_LABEL_S, cta, NV_C_TEXT_PRIMARY), ts = tinta > 0.0f ? afTxt(TXT_PAPEL_LABEL_S, cta, sobre) : tb;
   GfxRect pil = { tx, ty, 20.0f + 20.0f + 8.0f + (float)tb.w + 20.0f, 48.0f };
-  if (aceso) {
+  if (f < 1.0f) {
+    afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a * (1.0f - f));
+    afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a * (1.0f - f));
+  }
+  if (f > 0.0f) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(pil, 0.5f, ar, ag, ab, a);
-  } else {
-    afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a);
-    afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+    gfx_cor(pil, 0.5f, ar, ag, ab, a * f);
   }
-  gfx_icone((GfxRect){ pil.x + 20.0f, pil.y + 14.0f, 20.0f, 20.0f },
-            semAtiv ? "aj_users" : "aj_user-plus",
-            afCanal(tintaBtn, 24), afCanal(tintaBtn, 16), afCanal(tintaBtn, 8), a);
-  afTxtEm(tb, pil.x + 48.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, a);
+  for (int k = 0; k < 2; k++) {
+    const float ka = a * (k ? tinta : 1.0f - tinta);
+    const unsigned c = k ? sobre : NV_C_TEXT_PRIMARY;
+    if (ka <= 0.0f) continue;
+    gfx_icone((GfxRect){ pil.x + 20.0f, pil.y + 14.0f, 20.0f, 20.0f }, semAtiv ? "aj_users" : "aj_user-plus",
+              afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), ka);
+    afTxtEm(k ? ts : tb, pil.x + 48.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, ka);
+  }
   if (c2[0]) afTxtEm(tc, tx, ty + 48.0f + 8.0f, a);
 
   afContorno(r, NV_R_CARD, f, a);
