@@ -8587,6 +8587,14 @@ static void bibDesenhaFadeInferior(float altura) {
               0.0f, 0, 4, stops, cores);
 }
 
+// A grade que sai na fusao leva o seu fade ate o fim: sem isto as capas da
+// ultima linha acendiam inteiras no primeiro quadro de um filtro curto.
+static void bibFadeBase(int transborda, float altura) {
+  static int era; static float eraAltura;
+  if (vistaMs >= BIB_FUSAO_VELHA_MS) { era = transborda; eraAltura = altura; }
+  if (transborda || era) bibDesenhaFadeInferior(transborda ? altura : eraAltura);
+}
+
 static void desenhaWatchlistEsqueleto(void) {
   float inicio = gradeY();
   gfx_recorte(0, inicio, NV_TELA_W, BIB_GRADE_BASE - inicio);
@@ -8779,6 +8787,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
     if (!temAberta) gfx_opacidade_grupo = op * vistaNovaA();
     desenhaVazio();
     gfx_opacidade_grupo = op;
+    if (!temAberta) bibFadeBase(0, 0.0f);
     desenhaVazioSaindoTv();
     if (morphListaRecorte) gfx_recorte_voltar(morphRecAnt);
     gfx_opacidade_grupo = morphListaOp;
@@ -8991,9 +9000,12 @@ static void biblioteca_desenhar_(Uint32 agora) {
     float itemFim = (modoLinha() || estado() == EST_LISTAS || sagasTv()) ? alturaLinha()
                   : (BIB_POSTER_H + BIB_TIT_GAP + BIB_TIT_LH);
     float ultimoFim = gy + (float)(linhas - 1) * passoL - scrollY + itemFim;
-    if (ultimoFim > BIB_GRADE_BASE)
-      bibDesenhaFadeInferior(ANC(!bibTv() ? (listasTv() ? 80.0f : 64.0f)
-                                 : estado() == EST_LISTAS || sagasTv() ? 132.0f : modoLinha() ? 66.0f : 160.0f));
+    float nova = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = opacidade;
+    bibFadeBase(ultimoFim > BIB_GRADE_BASE,
+                ANC(!bibTv() ? (listasTv() ? 80.0f : 64.0f)
+                    : estado() == EST_LISTAS || sagasTv() ? 132.0f : modoLinha() ? 66.0f : 160.0f));
+    gfx_opacidade_grupo = nova;
   }
   bibDesloc = 0.0f;
   desenhaMorph();
