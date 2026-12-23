@@ -5422,10 +5422,13 @@ static void ambPintar(float alfa) {
   // ler a tela para misturar. MEDIDO na C9: o mesmo quad com mistura custava o
   // bastante para a home parada cair de 60 para 48 fps.
   if (alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f) {
-    int intacta = ambIntacta;
+    int intacta = ambIntacta, bl = blendLigado;
     gfxBlend(0);
     gfx_rect(tela, ambPendTex, GFX_SNAP, 0, ambPendPont ? 1.0f : 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
-    gfxBlend(1);
+    // Volta como estava, e nao ligada: quem disparou este fundo pode ser um furo, que
+    // e desenhado SEM mistura. Religada aqui, o alfa 0 dele nao escrevia nada e a luz
+    // ficava no lugar do video (previa do Guia no Android, 23/12/2026).
+    gfxBlend(bl);
     // A luz pintada sobre o clear continua sendo "so a luz": o destaque que
     // vier depois ainda pode misturar com ela pelo uAmb.
     ambIntacta = intacta;
@@ -7304,9 +7307,16 @@ void gfx_furo_raio(GfxRect r, float raio) {
   // O fundo adiado sai ANTES do buraco, como no gfx_furo: resolvido depois,
   // o ONE_MINUS_DST_ALPHA pintaria o degrade dentro do furo e o video sumiria.
   GfxRect t = r;
-  dinDescarregar();
   GFX_TR_RECT(t.x, t.y, t.w, t.h);
   if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
+  // De tela cheia e canto vivo (a previa do Guia): o clear, que tambem dispensa a luz
+  // pendente. Nenhum pixel dela apareceria.
+  if (raio <= 0.0f && !giroOn && !miniAtiva && !snapAtivo && !recorteAtivo &&
+      t.x <= 0.0f && t.y <= 0.0f && t.x + t.w >= NV_TELA_W && t.y + t.h >= NV_TELA_H) {
+    gfx_furo(r);
+    return;
+  }
+  gfx_ambiente_descarregar();
   vidroFuro(t);
   gfxBlend(0);
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, 0, 0, 0, 0);
