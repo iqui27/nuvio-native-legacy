@@ -145,7 +145,7 @@ static int gfxOptContem(const char *texto, const char *chave) {
 static int gfxOptB3Ler(void) {
   const char *env = getenv("NUVIO_OPT_OFF");
   if (env && gfxOptContem(env, "b3")) return 0;
-  FILE *f = fopen("/tmp/nuvio-opt-off", "r");
+  FILE *f = nv_opt_arquivo();
   if (f) {
     char buf[256];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
@@ -3383,7 +3383,7 @@ static int a5TokenOff(const char *texto) {
 }
 
 static void a5AtualizarArquivo(void) {
-  FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+  FILE *arq = nv_opt_arquivo();
   int off = 0;
   if (arq) {
     char buf[256];
@@ -3604,7 +3604,7 @@ int gfx_opt_a4_ativo(void) {
   if (arqQuadro != gfx_quadro_n) {
     arqQuadro = gfx_quadro_n;
     arqDesliga = 0;
-    FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+    FILE *arq = nv_opt_arquivo();
     if (arq) {
       char buf[256];
       size_t lido = fread(buf, 1, sizeof buf - 1, arq);
@@ -7768,7 +7768,7 @@ static int a2_opt_ativo(void) {
   if (!arqLido || gfx_quadro_n == 0 || arqQuadro != gfx_quadro_n) {
     char buf[512];
     int desativado = 0;
-    FILE *arquivo = fopen("/tmp/nuvio-opt-off", "r");
+    FILE *arquivo = nv_opt_arquivo();
     if (arquivo) {
       size_t lidos = fread(buf, 1, sizeof buf - 1, arquivo);
       buf[lidos] = '\0';
@@ -8187,7 +8187,7 @@ static int briOptTokenOff(const char *s) {
 
 static int briOptB1Ativo(void) {
   if (briOptTokenOff(getenv("NUVIO_OPT_OFF"))) return 0;
-  FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+  FILE *arq = nv_opt_arquivo();
   if (arq) {
     char buf[256];
     size_t lido = fread(buf, 1, sizeof buf - 1, arq);
@@ -8500,7 +8500,7 @@ static int optContemToken(const char *s, const char *chave) {
 int gfx_opt_a3_ativo(void) {
   const char *env = getenv("NUVIO_OPT_OFF");
   if (env && optContemToken(env, "a3")) return 0;
-  FILE *f = fopen("/tmp/nuvio-opt-off", "r");
+  FILE *f = nv_opt_arquivo();
   if (f) {
     char buf[256];
     size_t n = fread(buf, 1, sizeof buf - 1, f);
