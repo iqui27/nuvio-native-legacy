@@ -1179,7 +1179,17 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       gfx_opacidade_grupo=og*em;gd_tx(es,q,sc,x+20,my,maxw);
     }
     gfx_opacidade_grupo=og;
-    if(bell)gd_icone("aj_bell",r-38,by+anim_mistura((h-GV_ROW_H)*.5f,0,f)+14,22,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v));
+    /* OK na celula em foco cria ou desfaz o lembrete ali mesmo: o sino acende e apaga. */
+    float sino=bell>0;
+    if(f>.5f&&gv_reg){
+      static unsigned de;static float t;unsigned eu=gv_ff_hash(c->id)^(unsigned)p->ini;
+      t=eu==de?gv_ramp_ms(t,gv_dt,bell>0,120):sino;de=eu;sino=anim_suave(t);
+    }
+    if(sino>0){
+      gfx_opacidade_grupo=og*sino;
+      gd_icone("aj_bell",r-38,by+anim_mistura((h-GV_ROW_H)*.5f,0,f)+14,22,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v));
+      gfx_opacidade_grupo=og;
+    }
     if(rolando)gfx_recorte_voltar(corte);
   }
 }
@@ -1194,7 +1204,7 @@ static GVCh *gd_sai_ch;static int gd_sai_n,gd_sai_vazio;static float gd_sai_dy;s
 static void gd_grade_guardar(void){
   int i0=(int)gv_rol-gv_off,n=0;
   /* Escolhida em «Todas as categorias», a grade velha nem estava a vista. */
-  if(gv_cartoes()||gv_reduzir_movimento()||gd_cat_mix>.5f){gd_troca_grade=(GDTroca){0};return;}
+  if(gv_cartoes()||gd_cat_mix>.5f){gd_troca_grade=(GDTroca){0};return;}
   if(!gd_sai_ch)gd_sai_ch=calloc(GD_SAI_N,sizeof *gd_sai_ch);
   for(int i=i0;gd_sai_ch&&i>=0&&i<gv_n&&n<GD_SAI_N;i++,n++){
     GVCh *s=&gd_sai_ch[n];*s=gv_ch[i];
@@ -1410,7 +1420,7 @@ static void gd_cart_rol_passo(int topo_l,int topo_t){
   char chave[128];snprintf(chave,sizeof chave,"%s|%s",gv_grupo,gv_fonte);
   /* Entrar na pagina ou trocar de filtro assenta na hora: mola so para rolar. */
   int novo=strcmp(chave,gd_cart_rol_chave)||g5_quadro_seq-gd_cart_rol_quadro>1;
-  if(g5_quadro_seq-gd_cart_rol_quadro>1||gv_reduzir_movimento())gd_troca_lista=(GDTroca){0};
+  if(g5_quadro_seq-gd_cart_rol_quadro>1)gd_troca_lista=(GDTroca){0};
   else if(novo)gd_cart_lista_guardar();
   if(novo){snprintf(gd_cart_rol_chave,sizeof gd_cart_rol_chave,"%s",chave);for(int k=0;k<16;k++)gd_cart_guardada[k].i=-1;}
   int primeiro=g5_quadro_seq!=gd_cart_rol_quadro;gd_cart_rol_quadro=g5_quadro_seq;
