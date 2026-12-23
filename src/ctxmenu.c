@@ -389,7 +389,9 @@ static const char *senseAviso;
 // o menu aberto (op).
 static int dispensarPend, dispensarOp;
 static int  pagina, soFileira;
-static float opsScroll;
+static float opsScroll, opsScrollV;
+#define NV_MOLA_CTX_ALTURA 14.9f   // a altura da extensao, o mesmo passo de 22 % a 60 q/s
+#define NV_MOLA_CTX_FECHA  16.0f   // a ilha sai mais depressa do que entra
 // PAGINA 3: "ADICIONAR A UMA LISTA" (Trakt). As linhas sao as listas da pessoa
 // (lst_minha), no mesmo ops[]; o rotulo e o titulo, que mora aqui porque ops[].rot
 // so guarda o ponteiro. Sete linhas visiveis; cima/baixo rolam a janela.
@@ -2273,13 +2275,13 @@ void ctx_atualizar(float dt, Uint32 agora) {
       anim = mov_mola_assenta(&animV, anim, abertoMenu ? 1.0f : 0.0f, dt, MOV_PILULA_W, MOV_PILULA_Z);
       if (anim > 1.0f) anim = 1.0f;
     } else
-      anim = anim_mola(anim, abertoMenu ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+      anim = anim_mola(anim, abertoMenu ? 1.0f : 0.0f, dt, abertoMenu ? NV_MOLA_TELA : NV_MOLA_CTX_FECHA);
   }
   // A extensao sai da borda do menu DEPOIS que ele assentou (meio caminho da
   // mola): primeiro as opcoes, logo em seguida as informacoes.
   { float alvo = (abertoMenu && pagina == 0 && !menuTv() && infoPossivel(itemAtual()) && anim > 0.5f) ? 1.0f : 0.0f;
     if (!abertoMenu) alvo = 0.0f;
-    infoT = ajustes_animacoes_reduzidas() ? alvo : anim_mola(infoT, alvo, dt, NV_MOLA_TELA); }
+    infoT = ajustes_animacoes_reduzidas() ? alvo : anim_mola(infoT, alvo, dt, abertoMenu ? NV_MOLA_TELA : NV_MOLA_CTX_FECHA); }
   for (i = 0; i < CTX_MAX; i++)
     focoAnim[i] = ajustes_animacoes_reduzidas()
       ? (abertoMenu && foco == i ? 1.0f : 0.0f)
@@ -2524,6 +2526,25 @@ static void kickerCtx(const char *t, float x, float y, float a) {
 // a 1 = a linha SOBRE UMA SUPERFICIE CHEIA (o painel da aba, no realce): texto
 // e icone nessa tinta e o foco e a propria tinta a 12 %, que escurece o
 // realce claro e clareia o escuro.
+static unsigned corMistura(unsigned de, unsigned ate, float k) {
+  unsigned out = 0;
+  for (int d = 24; d >= 0; d -= 8)
+    out |= (unsigned)(anim_mistura((float)((de >> d) & 255u), (float)((ate >> d) & 255u), k) + 0.5f) << d;
+  return out;
+}
+// O PESO DO FOCO FUNDE, NAO TROCA. As duas linhas prontas (leve e forte) ficam
+// no mesmo lugar e se revezam com o foco; a tinta e so tom, nao textura nova.
+static void rotuloPesos(TxtEstilo leve, TxtEstilo forte, const char *rot, float maxW,
+                        float x, float cy, float cr, float cg, float cb, float a, float k) {
+  if (k < 0.99f) {
+    TxtLinha t = txt_linha_corta(leve, rot, 255, 255, 255, 255, maxW);
+    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k > 0.01f ? 1.0f - k : 1.0f));
+  }
+  if (k > 0.01f) {
+    TxtLinha t = txt_linha_corta(forte, rot, 255, 255, 255, 255, maxW);
+    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k < 0.99f ? k : 1.0f));
+  }
+}
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
                           float tinta, int listaTv) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
@@ -2549,13 +2570,12 @@ static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f
   }
   const float recuo = listaTv ? 16.0f : 20.0f;
   const float textoX = recuo + CTX_ICONE + (listaTv ? 16.0f : 18.0f);
-  const TxtEstilo estilo = listaTv ? (k > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L)
-                                   : TXT_PG_ROTULO;
   if (icone && icone[0])
     gfx_icone((GfxRect){ r.x + recuo, r.y + (r.h - CTX_ICONE) * 0.5f, CTX_ICONE, CTX_ICONE },
               icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a);
-  { TxtLinha t = txt_linha_corta(estilo, rot, cr, cg, cb, 255, r.w - textoX - recuo);
-    txt_desenhar_alpha(t, r.x + textoX, r.y + (r.h - t.h) * 0.5f, lum * a); }
+  rotuloPesos(listaTv ? TXT_PAPEL_BODY_L : TXT_PG_ROTULO, listaTv ? TXT_PAPEL_BODY_L_STRONG : TXT_PG_ROTULO,
+              rot, r.w - textoX - recuo, r.x + textoX, r.y + r.h * 0.5f,
+              cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a, listaTv ? k : 0.0f);
 }
 static void linhaCtx(GfxRect r, const char *rot, const char *icone, float f, float a) {
   linhaCtxTinta(r, rot, icone, f, a, -1.0f, 0);
@@ -2771,9 +2791,8 @@ static void linhaCtxAcento(GfxRect r, const char *rot, const char *icone, float 
     gfx_icone(q, icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a);
     if (rodar) gfx_sem_girar();
   }
-  { TxtLinha t = txt_linha_corta(k > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, rot,
-                                 cr, cg, cb, 255, r.w - 62.0f - 20.0f);
-    txt_desenhar_alpha(t, r.x + 62.0f, r.y + (r.h - (float)t.h) * 0.5f, lum * a); }
+  rotuloPesos(TXT_PAPEL_BODY_L, TXT_PAPEL_BODY_L_STRONG, rot, r.w - 62.0f - 20.0f, r.x + 62.0f,
+              r.y + r.h * 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a, k);
 }
 
 static void corHomeCtx(GfxRect r, float raio, unsigned cor, float a) {
@@ -2808,8 +2827,6 @@ static void linhaCtxSolida(GfxRect r, const char *rot, const char *icone, float 
   const float textoX = recuo + CTX_ICONE + 16.0f;
   const float aRot = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, k);
   const float aIco = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, k);
-  const TxtEstilo estilo = k > 0.5f ? estSolidoF06(TXT_PAPEL_BODY_L_STRONG, TXT_VOD_22B)
-                                    : estSolidoF06(TXT_PAPEL_BODY_L, TXT_VOD_22M);
   if (k > 0.01f) {
     gfx_sombra_caixa_sob(r, (float)NV_R_TILE, 0.0f, 5.0f, 14.0f,
                          corEscalaAlfa(NV_C_BIBLIO_DEPTH, k * a), k * a);
@@ -2818,9 +2835,9 @@ static void linhaCtxSolida(GfxRect r, const char *rot, const char *icone, float 
   if (icone && icone[0])
     gfx_icone((GfxRect){ r.x + recuo, r.y + (r.h - CTX_ICONE) * 0.5f, CTX_ICONE, CTX_ICONE },
               icone, GFX_TOK_RGB(NV_C_GLASS_FG), aIco * a);
-  { TxtLinha t = txt_linha_corta(estilo, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
-                                 r.w - textoX - recuo);
-    txt_desenhar_alpha(t, r.x + textoX, r.y + (r.h - (float)t.h) * 0.5f, aRot * a); }
+  rotuloPesos(estSolidoF06(TXT_PAPEL_BODY_L, TXT_VOD_22M), estSolidoF06(TXT_PAPEL_BODY_L_STRONG, TXT_VOD_22B),
+              rot, r.w - textoX - recuo, r.x + textoX, r.y + r.h * 0.5f,
+              GFX_TOK_RGB(NV_C_GLASS_FG), aRot * a, k);
 }
 
 static void desenhaSolidoF06(const CatItem *ci, float a) {
@@ -2934,10 +2951,10 @@ static float gradeAplicado(float dir, float cy, float f, float a) {
   int cr = (int)anim_mistura((float)((NV_C_GLASS_FG >> 24) & 255u), (float)((tinta >> 16) & 255u), k);
   int cg = (int)anim_mistura((float)((NV_C_GLASS_FG >> 16) & 255u), (float)((tinta >> 8) & 255u), k);
   int cb = (int)anim_mistura((float)((NV_C_GLASS_FG >> 8) & 255u), (float)(tinta & 255u), k);
-  TxtLinha t = txt_linha(TXT_M6_CAP, i18n("Aplicado"), cr, cg, cb, 255);
+  TxtLinha t = txt_linha(TXT_M6_CAP, i18n("Aplicado"), 255, 255, 255, 255);
   float w = (float)t.w + 24.0f;
   gfx_icone((GfxRect){dir - w, cy - 8.0f, 16.0f, 16.0f}, "aj_check", cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
-  txt_desenhar_alpha(t, dir - (float)t.w, cy - (float)t.h * 0.5f, a);
+  txt_desenhar_tom(t, dir - (float)t.w, cy - (float)t.h * 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
   return w;
 }
 // A MINIATURA DE UMA FORMA (mHmxn), com as artes da propria fileira: Rico 3,
@@ -3118,9 +3135,12 @@ static void desenhaGrade(float a) {
     corHomeCtx((GfxRect){sx + 4.0f + 58.0f * gradeTamX, cy - 18.0f, 58.0f, 36.0f}, NV_R_BADGE, NV_C_GLASS_FG, a);
     for (int i = 0; i < FIL_TAM_N; ++i) {
       GfxRect r = {sx + 4.0f + 58.0f * (float)i, cy - 18.0f, 58.0f, 36.0f};
-      int cr = gradeTam == i ? 20 : 243, cg = gradeTam == i ? 22 : 242, cb = gradeTam == i ? 26 : 239;
-      TxtLinha t = txt_linha(TXT_M6_CAP_FORTE, tamanhos[i], cr, cg, cb, 255);
-      txt_desenhar_alpha(t, r.x + (r.w - (float)t.w) * 0.5f, cy - (float)t.h * 0.5f, (gradeTam == i ? 1.0f : i > maxTam ? .30f : .66f) * a);
+      // A letra escurece conforme o bloco claro chega embaixo dela.
+      float kt = anim_clamp(1.0f - fabsf(gradeTamX - (float)i), 0.0f, 1.0f);
+      TxtLinha t = txt_linha(TXT_M6_CAP_FORTE, tamanhos[i], 255, 255, 255, 255);
+      txt_desenhar_tom(t, r.x + (r.w - (float)t.w) * 0.5f, cy - (float)t.h * 0.5f,
+                       anim_mistura(243, 20, kt) / 255.0f, anim_mistura(242, 22, kt) / 255.0f, anim_mistura(239, 26, kt) / 255.0f,
+                       anim_mistura(i > maxTam ? .30f : .66f, 1.0f, kt) * a);
       if (!gradeMais && gradeFoco == EST_TAMANHO + i) gfx_anel(r, (float)NV_R_BADGE / r.h, NV_FOCUS_RING_W, ar, ag, ab, a);
     }
     { TxtLinha tk = txt_linha(TXT_M6_CAP_FORTE, "OK", GFX_TOK_BYTES(NV_C_GLASS_FG_2), 255);
@@ -3315,15 +3335,18 @@ static void confMenuBotao(GfxRect r, const char *rot, const char *icone, float f
   int cg = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 16) & 255u), (float)((tinta >> 8) & 255u), k);
   int cb = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 8) & 255u), (float)(tinta & 255u), k);
   float lum = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_2), 1.0f, k) * a;
-  TxtLinha t = txt_linha_corta(k > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_LABEL, rot, cr, cg, cb, 255, r.w - 96.0f);
-  float lw = (float)t.w + (icone ? 24.0f + (float)NV_SP_BUTTONS : 0.0f), x = r.x + (r.w - lw) * 0.5f;
+  // O miolo e centrado: a largura anda com o foco, sem pular na troca de peso.
+  float tw = anim_mistura((float)txt_linha_corta(TXT_PAPEL_LABEL, rot, 255, 255, 255, 255, r.w - 96.0f).w,
+                          (float)txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, rot, 255, 255, 255, 255, r.w - 96.0f).w, k);
+  float lw = tw + (icone ? 24.0f + (float)NV_SP_BUTTONS : 0.0f), x = r.x + (r.w - lw) * 0.5f;
   if (k < 0.99f) corHomeCtx(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, (1.0f - k) * a);
   placaAcento(r, k, a);
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum);
     x += 24.0f + (float)NV_SP_BUTTONS;
   }
-  txt_desenhar_alpha(t, x, r.y + (r.h - (float)t.h) * 0.5f, lum);
+  rotuloPesos(TXT_PAPEL_LABEL, TXT_PAPEL_BODY_L_STRONG, rot, r.w - 96.0f, x, r.y + r.h * 0.5f,
+              cr / 255.0f, cg / 255.0f, cb / 255.0f, lum, k);
 }
 static void confMenuDesenhar(const CatItem *ci, GfxRect p, float a) {
   if (a <= 0.004f) return;
@@ -3817,9 +3840,9 @@ float ctx_inline_altura(float w, float faixaH) {
 #define CTX_DK_PERIGO_IC CTX_DK_COR(0xFF, 0xB9, 0xB4)
 #define CTX_DK_PERIGO_TX CTX_DK_COR(0xFF, 0xC6, 0xC1)
 static float dkCtxTexto(int corpo, int peso, const char *txt, unsigned cor, float x, float y, float h, float maxW, float a) {
-  TxtLinha t = maxW > 0.0f ? txt_linha_corta(txt_papel_vod(corpo, peso), txt, GFX_TOK_BYTES(cor), 255, maxW)
-                           : txt_linha(txt_papel_vod(corpo, peso), txt, GFX_TOK_BYTES(cor), 255);
-  txt_desenhar_alpha(t, x, y + (h - (float)t.h) * 0.5f, GFX_TOK_A(cor) * a);
+  TxtLinha t = maxW > 0.0f ? txt_linha_corta(txt_papel_vod(corpo, peso), txt, 255, 255, 255, 255, maxW)
+                           : txt_linha(txt_papel_vod(corpo, peso), txt, 255, 255, 255, 255);
+  txt_desenhar_tom(t, x, y + (h - (float)t.h) * 0.5f, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
   return (float)t.w;
 }
 void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
@@ -3841,7 +3864,7 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
     if (divY >= 0.0f) gfx_cor((GfxRect){ x, y + divY, w, 1.0f }, 0.0f, 1, 1, 1, 0.102f * a);
     for (i = 0; i < nOps; i++) {
       GfxRect r = { x + acoes[i].x, y + acoes[i].y, acoes[i].w, acoes[i].h };
-      float f = focoAnim[i], v = f > 0.5f ? 1.0f : 0.0f;
+      float f = anim_clamp(focoAnim[i], 0.0f, 1.0f);
       int perigo = ops[i].acao == OP_LISTA && tituloSalvo(ci), seta = ops[i].acao == OP_P_ABRIR || ops[i].acao == OP_CATEGORIA;
       const char *icone = "aj_info";
       // D2-05: icone $glass-fg-88, seta $glass-fg-66 e rotulo $glass-fg.
@@ -3858,10 +3881,11 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
       // Foco do menu (D2-05 i7Rsy2/gy00G): #F4F5F7, raio 16, tinta #101934, sem
       // contorno.
       if (f > 0.01f) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), f * a);
-      if (v > 0.5f) icCor = txCor = stCor = CTX_DK_TINTA;
+      icCor = corMistura(icCor, CTX_DK_TINTA, f); txCor = corMistura(txCor, CTX_DK_TINTA, f); stCor = corMistura(stCor, CTX_DK_TINTA, f);
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
       gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.5f, 23.0f, 23.0f }, icone, GFX_TOK_RGB(icCor), GFX_TOK_A(icCor) * a);
-      dkCtxTexto(21, v > 0.5f ? 600 : 500, i18n(pilulaRot(i, ci)), txCor, r.x + 61.0f, r.y, r.h, r.w - 61.0f - 50.0f, a);
+      rotuloPesos(txt_papel_vod(21, 500), txt_papel_vod(21, 600), i18n(pilulaRot(i, ci)), r.w - 61.0f - 50.0f,
+                  r.x + 61.0f, r.y + r.h * 0.5f, GFX_TOK_RGB(txCor), GFX_TOK_A(txCor) * a, f);
       if (seta) gfx_icone((GfxRect){ r.x + r.w - 42.0f, r.y + 18.0f, 22.0f, 22.0f }, "aj_chevron-right",
                           GFX_TOK_RGB(stCor), GFX_TOK_A(stCor) * a);
     }
@@ -3964,15 +3988,17 @@ static void desenhaPainelVertical(float a) {
     for (i = 0; i < nOps; i++) {
       const char *rot = painelRot(i, ci, buf, sizeof buf);
       float f = anim_clamp(focoAnim[i], 0.0f, 1.0f);
-      int v = f > 0.5f;
-      unsigned cor = v ? CTX_DK_TINTA_BTN : NV_C_TEXT_PRIMARY;
-      GfxRect r = { x, p.y + 46.0f, 70.0f + (float)txt_largura(txt_papel_vod(21, v ? 600 : 500), rot), 52.0f };
+      unsigned cor = corMistura(NV_C_TEXT_PRIMARY, CTX_DK_TINTA_BTN, f);
+      // A largura anda com o foco: o vizinho nao pula quando o peso troca.
+      GfxRect r = { x, p.y + 46.0f, 70.0f + anim_mistura((float)txt_largura(txt_papel_vod(21, 500), rot),
+                                                         (float)txt_largura(txt_papel_vod(21, 600), rot), f), 52.0f };
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), GFX_TOK_A(NV_C_GLASS_ISLAND) * (1.0f - f) * a);
       painelSombra(r, 26.0f, 6.0f, 18.0f, 56.0f, f * a);
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), f * a);
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
       gfx_icone((GfxRect){ r.x + 20.0f, r.y + 16.0f, 20.0f, 20.0f }, painelIcone(i, ci), GFX_TOK_RGB(cor), a);
-      dkCtxTexto(21, v ? 600 : 500, rot, cor, r.x + 50.0f, r.y, r.h, 0.0f, a);
+      rotuloPesos(txt_papel_vod(21, 500), txt_papel_vod(21, 600), rot, r.w, r.x + 50.0f, r.y + r.h * 0.5f,
+                  GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a, f);
       x += r.w + 12.0f;
     }
     return;
@@ -4306,8 +4332,8 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     hAlvo = grande ? ctxinfo_sobre_altura(ci, &est, wCart) : ctxinfo_altura(ci, &est, wCart);
     if (grande && hAlvo < cartazRect.h * 1.22f) hAlvo = cartazRect.h * 1.22f;
     if (hAlvo < cartazRect.h) hAlvo = cartazRect.h;   // do tamanho do conteudo
-    if (infoH < 1.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
-    else infoH += (hAlvo - infoH) * 0.22f;
+    if (infoH < 1.0f || anim_dt_quadro <= 0.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
+    else infoH = anim_mola(infoH, hAlvo, anim_dt_quadro, NV_MOLA_CTX_ALTURA);
     ctxinfo_cartao_geo_w(&cartazRect, wCart, infoH, larg, &cg);
     x = cg.menuX; y = cg.cartao.y;
     grupoH = cg.cartao.h > alt ? cg.cartao.h : alt;
@@ -4320,8 +4346,8 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       float hAlvo = ctxinfo_altura(ci, &est, geo.infoW);
       if (hAlvo < alt) hAlvo = alt;          // nunca mais baixa que o menu
       // A altura anda com o que chega (notas, sinopse), sem pular.
-      if (infoH < 1.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
-      else infoH += (hAlvo - infoH) * 0.22f;
+      if (infoH < 1.0f || anim_dt_quadro <= 0.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
+      else infoH = anim_mola(infoH, hAlvo, anim_dt_quadro, NV_MOLA_CTX_ALTURA);
       if (infoH > grupoH) grupoH = infoH;
       if (!(temCartaz && !doPainel)) y = (NV_TELA_H - grupoH) * 0.5f;
     }
@@ -4470,10 +4496,10 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       if (itemBot > alvo + listaH) alvo = itemBot - listaH;
       if (alvo < 0.0f) alvo = 0.0f;
       if (alvo > maxScroll) alvo = maxScroll;
-      if (ajustes_animacoes_reduzidas()) opsScroll = alvo;
-      else opsScroll += (alvo - opsScroll) * 0.28f;
+      if (ajustes_animacoes_reduzidas() || anim_dt_quadro <= 0.0f) { opsScroll = alvo; opsScrollV = 0.0f; }
+      else opsScroll = anim_mola2(&opsScrollV, opsScroll, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
     } else {
-      opsScroll = 0.0f;
+      opsScroll = opsScrollV = 0.0f;
     }
     if (opsScroll < 0.0f) opsScroll = 0.0f;
     if (opsScroll > maxScroll) opsScroll = maxScroll;
