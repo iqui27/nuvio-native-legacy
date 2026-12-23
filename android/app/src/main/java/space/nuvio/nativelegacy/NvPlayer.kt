@@ -3165,13 +3165,13 @@ object NvPlayer {
         val ped = doadorPedido ?: return
         d.motivo?.let { doadorSaiu(it); return }
         if (trocandoPar || !d.preparado || p.currentTracks.groups.isEmpty()) return
-        if (audiosDoador.isEmpty()) { doadorSaiu("no decoder for its audio"); return }
+        if (audiosDoador.isEmpty()) { doadorSaiu("sem decodificador para o áudio dela"); return }
         val dur = d.duracaoUs / 1_000_000L; val video = d.videoFimUs / 1_000_000L
         if (!doadorConferido && d.duracaoUs != C.TIME_UNSET && d.videoFimUs != C.TIME_UNSET) {
             doadorConferido = true
             // The same two checks as the converter (doador_tpk.c conferirDoador).
             if (dur < DOADOR_CLIPE_S && video > 600) { doadorSaiu(DOADOR_NAO_PRONTO); return }
-            if (dur < video / 2) { doadorSaiu("External audio: the other version lasts $dur s, this one $video s"); return }
+            if (dur < video / 2) { doadorSaiu("a outra versão dura $dur s e este arquivo $video s"); return }
         }
         cobrirDoador(p, p.currentPosition)
         if (p.playbackState != Player.STATE_READY) return

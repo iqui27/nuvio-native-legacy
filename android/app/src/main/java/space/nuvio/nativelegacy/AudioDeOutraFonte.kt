@@ -529,7 +529,7 @@ internal class SondaDoador(private val context: Context, private val url: String
             }
             synchronized(mapa) { faixas.addAll(mapa.values) }
             if (durS in 1 until DOADOR_CLIPE_S.toLong()) { motivo = DOADOR_NAO_PRONTO; n = -3 }
-            else { if (faixas.isEmpty()) motivo = "no audio track"; n = faixas.size }
+            else { if (faixas.isEmpty()) motivo = "sem faixa de áudio"; n = faixas.size }
         } catch (t: Exception) {
             motivo = if (t.message == "timeout") "timeout" else motivoDoErro(t)
             n = -1
