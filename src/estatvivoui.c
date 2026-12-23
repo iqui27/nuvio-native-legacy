@@ -155,7 +155,7 @@ static EvTela tela;
 // alfa de cada tamanho e os numeros suavizados (-1 = ainda sem valor).
 static float ret[4], retV[4], alvoRet[4], entraA, contA[EV_TAM_N];
 static float sm[5], dtq = 1.0f / 60.0f;
-static float larg[EV_TAM_N * 8], larguraI, escP = 1;
+static float larg[EV_TAM_N * 8], larguraI, escP = 1, escT[EV_TAM_N];
 static int larguraBase;
 #ifdef ESTATVIVO_TESTE
 static int teste;
@@ -1128,7 +1128,13 @@ static void desenharVirtual(Uint32 agora) {
     estatvivo_retangulo_atual(alvoRet);
     alvo = fminf(s, fminf(dw / (px * (alvoRet[2] + 2 * EVU_MARG)),
                          dh / (px * (alvoRet[3] + 2 * EVU_TOPO))));
-    escP = inicial ? alvo : anim_mola(escP, alvo, dtq, EVU_K_CONT);
+    // A escala vai direto: na mola ela mudava o corpo de TODOS os textos a cada
+    // quadro (46 texturas novas por quadro ao abrir). O painel converte o ponto
+    // em que esta, entao nada salta na tela.
+    if (!inicial && fabsf(alvo - escP) > 0.001f)
+      for (i = 0; i < 4; i++) { ret[i] *= escP / alvo; retV[i] *= escP / alvo; }
+    if (inicial || fabsf(alvo - escP) > 0.001f) escP = alvo;
+    escT[desenho] = escP;
     gfx_escala_sair(escP);
   }
   estatvivo_retangulo_atual(alvoRet);
@@ -1170,10 +1176,17 @@ static void desenharVirtual(Uint32 agora) {
     float a = o * contA[i];
     if (a < 0.01f) continue;
     larguraBase = i * 8; larguraI = 0;
-    if (i == EV_TAM_COMPLETO) conteudoCompleto(ancora(&p, EVU_W), p.y, fase, a);
-    else if (i == EV_TAM_COMPACTO) conteudoCompacto(ancora(&p, EVU_CW), p.y, a);
-    else conteudoMinimo(ancora(&p, EVU_MW), p.y, fase, a);
+    // Cada tamanho sai na escala em que estava.
+    float k = escT[i] > 0.0f ? escP / escT[i] : 1.0f;
+    GfxRect c = { p.x * k, p.y * k, p.w * k, p.h * k };
+    gfx_escala_sair(escP / k);
+    gfx_recorte(c.x, c.y, c.w, c.h);
+    if (i == EV_TAM_COMPLETO) conteudoCompleto(ancora(&c, EVU_W), c.y, fase, a);
+    else if (i == EV_TAM_COMPACTO) conteudoCompacto(ancora(&c, EVU_CW), c.y, a);
+    else conteudoMinimo(ancora(&c, EVU_MW), c.y, fase, a);
   }
+  gfx_escala_sair(escP);
+  gfx_recorte(p.x, p.y, p.w, p.h);
   if (aberto && !editando) dicas(p, o);
   gfx_sem_recorte();
 }
