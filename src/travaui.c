@@ -3202,9 +3202,10 @@ void travaui_desenhar(Uint32 agora) {
     veuTrava(qual, m, criacao);
     if (m < 1.f && !anim_politica_reduzida) {
       GfxRect u = rectFolha(tr.de), v = rectFolha(qual);
-      material((GfxRect){anim_mistura(u.x, v.x, m), anim_mistura(u.y, v.y, m), anim_mistura(u.w, v.w, m),
-                         anim_mistura(u.h, v.h, m)}, TU_RAIO, 1.f, 1.f);
+      GfxRect c = {anim_mistura(u.x, v.x, m), anim_mistura(u.y, v.y, m), anim_mistura(u.w, v.w, m), anim_mistura(u.h, v.h, m)};
+      material(c, TU_RAIO, 1.f, 1.f);
       folhaMorfa = 1;
+      gfx_recorte(c.x, c.y, c.w, c.h);
     }
     if (tr.ms < 80.f) {
       folhaSaindo = 1; gfx_opacidade_grupo = og * (1.f - tr.ms / 80.f);
@@ -3213,7 +3214,9 @@ void travaui_desenhar(Uint32 agora) {
     }
     gfx_opacidade_grupo = og * anim_suave((tr.ms - 40.f) / 120.f);
     folhaTrava(qual, a, criacao, agora);
-    gfx_opacidade_grupo = og; folhaMorfa = 0;
+    gfx_opacidade_grupo = og;
+    if (folhaMorfa) gfx_sem_recorte();
+    folhaMorfa = 0;
     ESCALA_SE_COUBER_FIM(); }
 }
 
