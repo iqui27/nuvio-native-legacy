@@ -1127,7 +1127,8 @@ static void cbEpData(const CatEp *e, char *ano, size_t na, char *dia, size_t nd)
     n -= 4;
     while (n > 0 && e->data[n - 1] == ' ') n--;
     if (n >= 3 && !strncmp(e->data + n - 3, " de", 3)) n -= 3;
-    while (n > 0 && (e->data[n - 1] == ' ' || e->data[n - 1] == ',')) n--;
+    // "11/04/2024" vira "11/04", sem a barra solta no fim.
+    while (n > 0 && strchr(" ,/.-", e->data[n - 1])) n--;
     snprintf(dia, nd, "%.*s", (int)n, e->data);
   } else snprintf(dia, nd, "%s", e->data);
 }
