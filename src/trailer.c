@@ -374,6 +374,23 @@ static int tocouFonte;
 // desta TV prende o plano em mais de um ponto depois do load (bind do ACB,
 // `playing`), e um recorte pedido cedo demais pode ser engolido por um deles.
 static Uint32 reaplicarAte, reaplicarEm, tocandoDesde;
+// O respiro entre `tocando` e o recorte e uma exigencia do plano da LG (ver
+// nativoAplicar). No Android o recorte e a janela da propria superficie: vale
+// assim que o tamanho do video e conhecido.
+#ifdef NV_ANDROID
+#define NV_TRAILER_RECORTE_MS 0
+// O DESTAQUE SO MOSTRA O VIDEO COM A JANELA ASSENTADA. Na TCL a janela nova
+// recria a superficie, e ligar o plano de video segura a tela por ~200 ms
+// (medido em 23/12/2026). Com o trailer ja a vista isso era um pisca preto e
+// um congelamento um segundo depois da entrada; atras da arte parada, ninguem
+// ve. Passado o prazo, mostra como estiver.
+#define NV_TRAILER_ASSENTA_MS 300
+#define NV_TRAILER_JANELA_PRAZO_MS 2500
+static Uint32 janelaProntaDesde;
+static int    janelaVista;   // pegajoso por fonte: uma mudanca depois nao esconde
+#else
+#define NV_TRAILER_RECORTE_MS 800
+#endif
 static int quadroInteiroEnviado;
 #ifdef NV_TPK
 // O PLANO ESCONDIDO ATE O RECORTE ASSENTAR (#178, trailer_mostra_video).
@@ -463,7 +480,7 @@ static void nativoAplicar(void) {
   }
   if (recortePendente && video_tocando() && !tocandoDesde) tocandoDesde = SDL_GetTicks();
   if (recortePendente && video_pronto() && video_largura() > 0 && video_altura() > 0 &&
-      tocandoDesde && SDL_GetTicks() - tocandoDesde >= 800) {
+      tocandoDesde && SDL_GetTicks() - tocandoDesde >= NV_TRAILER_RECORTE_MS) {
     int sw, sh, sx, sy;
 #ifdef NV_TPK
     // O cartao e cover puro (zoom 1): video_tpk.c recorta a fonte onde ha
@@ -523,6 +540,9 @@ static void nativoResetar(void) {
   tocouFonte = 0;
   volumePendente = 1; recortePendente = 1; pausado = 0; reaplicarAte = 0;
   tocandoDesde = 0; quadroInteiroEnviado = 0;
+#ifdef NV_ANDROID
+  janelaProntaDesde = 0; janelaVista = 0;
+#endif
 #ifdef NV_TPK
   recorteEnviadoEm = 0; mostraLogado = 0; imagemVista = 0; tocandoVisto = 0;
   volumeTocandoEnviado = 0;
@@ -938,7 +958,15 @@ int trailer_mostra_video(void) {
   if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 0;
 #endif
 #ifdef NV_ANDROID
-  if (noCartao && !video_janela_pronta()) return 0;
+  if (noCartao) return video_janela_pronta();
+  if (aberto && !janelaVista) {
+    Uint32 t = SDL_GetTicks();
+    if (recortePendente || !video_janela_pronta()) janelaProntaDesde = 0;
+    else if (!janelaProntaDesde) janelaProntaDesde = t | 1;
+    janelaVista = (janelaProntaDesde && (Sint32)(t - janelaProntaDesde) >= NV_TRAILER_ASSENTA_MS) ||
+                  (tocandoDesde && (Sint32)(t - tocandoDesde) >= NV_TRAILER_JANELA_PRAZO_MS);
+    if (!janelaVista) return 0;
+  }
 #endif
 #if defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   Uint32 t = SDL_GetTicks();
