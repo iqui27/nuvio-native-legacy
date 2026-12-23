@@ -29,13 +29,15 @@ static int alturaMenor(void) {
 }
 
 // A rede das ultimas 24 barras de 5 s: a menor velocidade numa barra com parada
-// (ou na vizinha dela); sem parada medida, a barra mais nova com numero.
+// (ou na vizinha dela); sem parada medida, a barra mais nova com numero. O anel
+// atravessa reproducoes: so valem as barras inteiras desde que esta abriu.
 static void rede(SensePausaFatos *o) {
   SenseRede r;
-  int pior = 0, nova = 0;
+  unsigned barras = player_aberto_ha_ms() / 5000u;
+  int pior = 0, nova = 0, ini = barras < 24u ? 24 - (int)barras : 0;
   sense_rede_ler(&r);
-  for (int i = 0; i < 24; i++) {
-    int perto = r.pausas[i] || (i > 0 && r.pausas[i - 1]) || (i < 23 && r.pausas[i + 1]);
+  for (int i = ini; i < 24; i++) {
+    int perto = r.pausas[i] || (i > ini && r.pausas[i - 1]) || (i < 23 && r.pausas[i + 1]);
     if (r.mbps[i] <= 0) continue;
     nova = r.mbps[i];
     if (perto && (!pior || r.mbps[i] < pior)) pior = r.mbps[i];
