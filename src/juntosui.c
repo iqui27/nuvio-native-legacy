@@ -41,6 +41,7 @@
 #include "juntosui_player.inc"
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 extern __attribute__((weak)) int travaui_aberta(void);
+extern __attribute__((weak)) void app_cena_congelar(void);
 extern __attribute__((weak)) int travaui_abrir_espera(int idxCat, int t, int e);
 extern __attribute__((weak)) int player_opcoes_aberta(void);
 #else
@@ -202,6 +203,17 @@ static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushSc
   }
 }
 
+/* A sala cobre a tela inteira: sair dela dissolve o que se via no que havia
+ * por baixo, como toda troca de tela. */
+static void hostCongelarCena(void *u) {
+  (void)u;
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  if (app_cena_congelar && juntos_motor() && juntosui_cobre_tela()) app_cena_congelar();
+#else
+  if (juntos_motor() && juntosui_cobre_tela()) app_cena_congelar();
+#endif
+}
+
 static void hostAbrirFontes(void *u) {
   (void)u;
   f10.pediuFontes = 1;
@@ -250,6 +262,7 @@ static void f10GarantirInit(void) {
   f10.host.desenhar_foco_linha = NULL;
   f10.host.desenhar_ilha_aviso = NULL;
   f10.host.abrir_fontes = hostAbrirFontes;
+  f10.host.congelar_cena = hostCongelarCena;
   f10.host.abrir_trava = hostAbrirTrava;
   f10.host.encaminhar_ok_curto = hostEncaminharOkCurto;
   f10_sala_init(&f10);
@@ -601,6 +614,7 @@ void juntosui_sala_abriu(void) {
 
 void juntosui_sala_fechou(void) {
   f10GarantirInit();
+  hostCongelarCena(NULL);
   ilha_cartao(ILHA_JUNTOS, NULL);
   ilha_avisar("juntos:active", 0, NULL, NULL, 0, 0);
   f10_sala_fechar(&f10);
@@ -1473,7 +1487,7 @@ static void desenharJuntos(Uint32 agora) {
     GfxRect tela = { -origemX, -origemY, NV_VTELA_W, NV_VTELA_H };
     GfxRect modalR = { 610.0f, 360.0f, 700.0f, 340.0f };
     corTok(tela, 0.0f, vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, 1.0f);
-    f10s_desenhar_superficie(modalR, NV_R_ISLAND, vid, NV_C_SOLID_SHEET_BG, 1.0f);
+    f10s_desenhar_superficie(modalR, NV_R_ISLAND, vid, NV_C_SOLID_SHEET_BG, 1.0f, 1);
     ponteiro_camada();
     desenharPedido();
   }

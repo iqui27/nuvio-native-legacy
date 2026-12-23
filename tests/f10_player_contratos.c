@@ -25,6 +25,7 @@ float gfx_tex_aspect_atual = 0.0f;
 float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
 
 static int s_vidro = 1;
 static int s_reduzido = 0;

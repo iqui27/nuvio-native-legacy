@@ -13,6 +13,7 @@ float gfx_tex_aspect_atual = 0.0f;
 float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -363,6 +364,7 @@ int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 
 int stream_folha_aberta(void) { return 0; }
+float stream_folha_anim(void) { return 0.0f; }
 int stream_lista_do_alvo(const char *a) { (void)a; return 0; }
 const Stream *stream_item(int i) { (void)i; return NULL; }
 int stream_atual(void) { return -1; }
