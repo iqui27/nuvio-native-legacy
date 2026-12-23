@@ -1,4 +1,6 @@
 // Testes unitarios do motor de intencoes e acoes reversiveis (Nuvio Sense Onda 2).
+#include "agenda.h"
+#include "video.h"
 #include "../src/senseacao.h"
 #include "../src/senseoverlay.h"
 #include "../src/catalogo.h"
@@ -681,6 +683,195 @@ static void testar_montagens_utf8(void) {
 }
 
 #ifndef SENSE_ACAO_SEM_MAIN
+// ---- os produtores das cenas do palco (Fluxo 04, O2..O7) -------------------
+static struct { int aberto, tocando, falhou, fonte; unsigned buf; VideoStats vs; } mockPl;
+int player_aberto(void) { return mockPl.aberto; }
+int stream_atual(void) { return mockPl.fonte; }
+int video_tocando(void) { return mockPl.tocando; }
+int video_falhou(void) { return mockPl.falhou; }
+unsigned video_bufferando_ms(void) { return mockPl.buf; }
+void video_estatisticas(VideoStats *v) { *v = mockPl.vs; }
+static int mockComMinutos;   /* os demais testes rodam sem o leitor de duracao */
+int farolacha_minutos_meta(const char *meta) {
+  const char *m = mockComMinutos ? strstr(meta, " min") : NULL;
+  while (m && m > meta && m[-1] >= '0' && m[-1] <= '9') m--;
+  return m ? atoi(m) : 0;
+}
+static AgItem mockAg;
+static int mockAgLigado;
+const AgItem *agenda_registro(const char *imdb) { return !strcmp(imdb, mockAg.imdb) ? &mockAg : NULL; }
+int agenda_pode_lembrar(const char *imdb) { return !strcmp(imdb, mockAg.imdb) && mockAg.dataProx[0]; }
+int agenda_lembrete(const char *imdb) { return !strcmp(imdb, mockAg.imdb) && mockAgLigado; }
+int agenda_alternar_lembrete(const char *imdb) { if (strcmp(imdb, mockAg.imdb)) return 0; return mockAgLigado = !mockAgLigado; }
+
+static const char *fatoDe(const SenseBloco *b, const char *k) {
+  for (int i = 0; i < b->nFatos; i++) if (!strncmp(b->fatos[i][0], k, strlen(k))) return b->fatos[i][1][0] ? b->fatos[i][1] : b->fatos[i][0];
+  return NULL;
+}
+static unsigned relPl = 5000;
+static void rodarPlayer(int seg, unsigned buf) {
+  for (int q = 0; q < seg * 10; q++) { mockPl.buf = buf; relPl += 100; senseacao_diag_amostrar(relPl); }
+}
+static void testar_cenas_do_palco(void) {
+  SenseResposta r;
+  const SenseBloco *b = &r.blocos[0];
+  struct tm d;
+  time_t base;
+  popularCatalogo();
+  mockConsent = FAROL_CONSENT_SIM;   /* com servidor disponivel, estas seguem locais */
+  int http = mockHttpChamadas;
+  mockComMinutos = 1;
+
+  /* O3-02: abrir pelo titulo exato, sem navegar sozinho */
+  assert(senseacao_pedir("Abrir Duna") > 0);
+  assert(senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(b->tipo == SENSE_B_ACAO && b->acaoTipo == SENSE_AC_NENHUMA && !b->acaoExecutada && b->nTitulos == 1);
+  assert(!strcmp(r.fala, "Duna") && !strcmp(b->fatos[0][0], "hero"));
+  assert(fatoDe(b, "pill:nav") && fatoDe(b, "pill:salvar") && !strcmp(b->corpo, "2021   ·   2 h 35 min"));
+  { char nav[48]; assert(!senseacao_consumir_navegacao(nav, sizeof nav)); }
+  /* sem o titulo exato, a frase segue o caminho de antes */
+  senseacao_resolver_local("Abrir Ajustes", &r);
+  assert(!strcmp(r.intencao, "abrir_central"));
+  senseacao_resolver_local("Abrir filme que nao existe", &r);
+  assert(strcmp(r.intencao, "obra"));
+
+  /* O3-01: em andamento, com episodio, restante e a hora de ontem */
+  snprintf(mockCat[1].tipo, sizeof mockCat[1].tipo, "series");
+  snprintf(mockCat[1].titulo, sizeof mockCat[1].titulo, "Ruptura");
+  mockCat[1].progresso = 55; mockCat[1].temporada = 2; mockCat[1].episodio = 4; mockCat[1].restanteMin = 22;
+  base = (time_t)mockRelogioSec; localtime_r(&base, &d);
+  d.tm_mday--; d.tm_hour = 23; d.tm_min = 10; d.tm_isdst = -1;
+  mockCat[1].retomadoMs = (long long)mktime(&d) * 1000;
+  assert(senseacao_pedir("Continuar Ruptura de onde parei") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(b->tipo == SENSE_B_ACAO && !strcmp(b->fatos[0][0], "progresso") && !strcmp(b->fatos[0][1], "55"));
+  assert(strstr(b->acaoResumo, "22 min restantes") && strstr(b->acaoResumo, "ontem às 23:10"));
+  assert(!strcmp(fatoDe(b, "pill:retomar"), "Retomar T2 E4") && fatoDe(b, "pill:inicio"));
+
+  /* O3-03: filme com estreia futura; o aviso liga e desliga */
+  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%s", mockCat[2].imdb);
+  snprintf(mockAg.dataProx, sizeof mockAg.dataProx, "2099-12-12");
+  assert(senseacao_pedir("abrir os suspeitos") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(b->acaoBloqueada && strstr(b->acaoResumo, "12/12/2099") && fatoDe(b, "pill:parecidos"));
+  assert(!strcmp(fatoDe(b, "pill:avisar"), "Avisar na estreia"));
+  assert(senseacao_avisar_titulo() == 1 && mockAgLigado);
+  senseacao_overlay_estado(&r);
+  assert(!strcmp(fatoDe(b, "pill:avisar"), "Aviso ligado"));
+  assert(senseacao_avisar_titulo() == 0 && !mockAgLigado);
+  mockAg.imdb[0] = 0;
+
+  senseacao_resolver_local("Algo parecido com Duna", &r);
+  assert(!strcmp(r.intencao, "parecidos") && b->nTitulos >= 1);
+  for (int i = 0; i < b->nTitulos; i++) assert(strcmp(b->titulos[i].titulo, "Duna"));
+
+  /* O2-01: a ficha vira capa + texto no palco */
+  snprintf(mockCat[0].poster, sizeof mockCat[0].poster, "p.png");
+  mockConsent = FAROL_CONSENT_SO_TV;
+  assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(r.nBlocos == 1 && b->tipo == SENSE_B_TEXTO && b->nTitulos == 1 && strstr(b->corpo, "Denis Villeneuve"));
+  assert(!strcmp(r.sugestoes[0], "Abrir Duna"));
+  /* o atalho volta como pergunta e abre a obra em qualquer idioma, com o verbo
+     antes, depois ou colado no titulo */
+  { static const int LINGUA[] = { IDIOMA_PT, IDIOMA_EN, IDIOMA_FR, IDIOMA_DE, IDIOMA_RU, IDIOMA_TR, IDIOMA_JA, IDIOMA_AR };
+    for (size_t i = 0; i < sizeof LINGUA / sizeof *LINGUA; i++) {
+      char atalho[80];
+      mockIdioma = LINGUA[i];
+      assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      snprintf(atalho, sizeof atalho, i18n("Abrir %s"), "Duna");
+      assert(r.nSugestoes > 0 && !strcmp(r.sugestoes[0], atalho));
+      assert(senseacao_pedir(atalho) > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      assert(!strcmp(r.intencao, "obra") && b->nTitulos == 1 && !strcmp(b->titulos[0].titulo, "Duna"));
+    }
+    mockIdioma = IDIOMA_FR;
+    senseacao_resolver_local("ouvrir duna", &r);
+    assert(!strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_JA;
+    senseacao_resolver_local("Duna", &r);
+    assert(strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_PT; }
+  mockConsent = FAROL_CONSENT_SIM;
+
+  /* O2-04: quatro linhas posicionais, a vazia fica vazia; o mais curto na manchete */
+  senseacao_resolver_local("Comparar Duna e Matrix", &r);
+  assert(b->nFatos == 8 && !strcmp(b->fatos[0][1], "84%") && !strcmp(b->fatos[1][1], "88%"));
+  assert(!b->fatos[2][1][0] && !strcmp(b->fatos[6][1], "Denis Villeneuve") && !b->fatos[7][1][0]);
+  assert(!strcmp(r.fala, "Matrix é a opção mais curta, com 1 h 35 min."));
+
+  /* O6-05/06: as 21h40, ate 23h30 cabem 110 minutos */
+  { long long antes = mockRelogioSec;
+    base = (time_t)mockRelogioSec; localtime_r(&base, &d);
+    d.tm_hour = 21; d.tm_min = 40; d.tm_sec = 0; d.tm_isdst = -1;
+    mockRelogioSec = (long long)mktime(&d);
+    popularCatalogo();
+    mockCat[2].meta[0] = 0;
+    assert(senseacao_pedir("O que dá tempo de ver até 23h30?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+    assert(senseacao_janela_segundos() == 110 * 60);
+    assert(b->tipo == SENSE_B_TITULOS && b->nTitulos == 2 && !strcmp(r.fala, "1 filme que termina até 23h30"));
+    assert(!strcmp(b->titulos[0].motivo, "95 min · termina às 23h15") && !strcmp(b->titulos[1].motivo, "Sem duração"));
+    assert(strstr(b->corpo, "21h40") && strstr(b->corpo, "110 minutos"));
+    assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+    popularCatalogo();
+    assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+    assert(b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 22h"));
+    assert(strstr(b->corpo, "20 minutos") && strstr(b->corpo, "95 minutos") && !strcmp(r.sugestoes[0], "Até 22h30"));
+    /* a exclusao de genero vale tambem na busca por horario: Matrix (acao, 95 min)
+       caberia, mas fica fora, e a duracao mais curta citada e a de quem sobrou */
+    senseacao_resolver_local("Filmes sem ação até 23h30", &r);
+    assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 23h30"));
+    assert(strstr(b->corpo, "110 minutos") && strstr(b->corpo, "153 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem ação até 23h30", &r);
+    assert(b->tipo == SENSE_B_TEXTO && strstr(b->corpo, "110 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem anime até 23h30", &r);
+    assert(b->tipo == SENSE_B_TITULOS && !strcmp(b->titulos[0].titulo, "Matrix"));
+    /* a propria sugestao e um pedido */
+    senseacao_resolver_local("Até meia-noite", &r);
+    assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TITULOS && strstr(r.fala, "0h"));
+    /* as 21h40, "ate 11h" passa das 12 h: nao vira uma duracao de 11 horas nem
+       reaproveita o tempo dito antes */
+    mockConsent = FAROL_CONSENT_SO_TV;
+    senseacao_janela_definir(3600);
+    assert(senseacao_pedir("O que dá tempo de ver até 11h?") > 0);
+    assert(senseacao_janela_segundos() == 0);
+    senseacao_resolver_local("O que dá tempo de ver até 11h?", &r);
+    assert(strcmp(r.intencao, "janela"));
+    assert(senseacao_pedir("Tenho 2 horas") > 0 && senseacao_janela_segundos() == 7200);
+    mockConsent = FAROL_CONSENT_SIM;
+    static const char *const DURACAO[] = { "filmes de até 90 min", "filmes de até 2h", "algo de até 2 horas", "filme até 2 horas" };
+    for (int i = 0; i < 4; i++) { senseacao_resolver_local(DURACAO[i], &r); assert(strcmp(r.intencao, "janela")); }
+    senseacao_janela_definir(0);
+    mockRelogioSec = antes; }
+
+  /* O7-06 sem sessao, O7-04 sem 1o quadro, O7-05 com 3 pausas medidas */
+  memset(&mockPl, 0, sizeof mockPl); video_stats_vazio(&mockPl.vs);
+  rodarPlayer(1, 0);
+  assert(senseacao_pedir("Por que o vídeo está travando?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(b->tipo == SENSE_B_DIAG && !fatoDe(b, "pill:") && !strcmp(fatoDe(b, "est"), "1,0,0"));
+  mockPl.aberto = 1; mockPl.vs.primeiroByteMs = 420; rodarPlayer(2, 0);
+  mockPl.falhou = 1; rodarPlayer(1, 0); mockPl.aberto = 0; rodarPlayer(1, 0);
+  assert(senseacao_pedir("Por que o vídeo não abre?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(!strcmp(r.fala, "O vídeo não iniciou") && !strcmp(b->fatos[2][1], "Respondeu em 0,4 s."));
+  assert(!strcmp(fatoDe(b, "est"), "1,1,2") && fatoDe(b, "pill:tentar") && !fatoDe(b, "chart:"));
+  video_stats_vazio(&mockPl.vs);
+  mockPl.falhou = 0; mockPl.aberto = 1; mockPl.tocando = 1; mockPl.fonte = 1; mockPl.vs.bufferPct = 90;
+  rodarPlayer(20, 0);
+  for (int p = 0; p < 3; p++) { mockPl.vs.bufferPct = 4; rodarPlayer(1, 300); mockPl.vs.bufferPct = 36; rodarPlayer(4, 0); }
+  assert(senseacao_pedir("Por que o vídeo está travando?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  assert(!strcmp(r.fala, "3 pausas em 30 segundos") && !strcmp(b->fatos[0][0], "EV_BUFFER 36"));
+  { const char *g = fatoDe(b, "chart:"); int v = 0;
+    assert(g && strlen(g) == 6 + 30);
+    for (; *g; g++) v += *g == '-';
+    assert(v >= 3 && v <= 6 && fatoDe(b, "pauses:")); }   /* uma pausa pode pegar a virada do segundo */
+  mockPl.fonte = 2; rodarPlayer(2, 0);   /* outra fonte: comeca do zero */
+  senseacao_resolver_local("Por que o vídeo está travando?", &r);
+  assert(!strcmp(r.fala, "Nenhuma pausa em 30 segundos"));
+  memset(&mockPl, 0, sizeof mockPl); video_stats_vazio(&mockPl.vs); rodarPlayer(1, 0);
+
+  assert(mockHttpChamadas == http);
+  mockComMinutos = 0;
+  mockConsent = FAROL_CONSENT_SO_TV;
+  popularCatalogo();
+  puts("  cenas do palco (obra, comparar, janela, diagnostico): ok");
+}
+
 int main(void) {
   SenseResposta r;
   popularCatalogo();
@@ -691,6 +882,7 @@ int main(void) {
   testar_sequencia_offline();
   testar_montagens_utf8();
   testar_lista_previa_catalogo_trocado();
+  testar_cenas_do_palco();
 
   mockIdioma = IDIOMA_EN;
   senseacao_resolver_local("Como configurar legendas?", &r);
@@ -860,6 +1052,9 @@ int main(void) {
 
   senseacao_resolver_local("Meu vídeo está travando", &r);
   assert(!strcmp(r.intencao, "diagnosticar"));
+  /* O7-06 (wQKcx): sem player, a resposta e do palco e nao leva a pessoa embora */
+  assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_DIAG && r.blocos[0].acaoTipo == SENSE_AC_NENHUMA);
+  senseacao_resolver_local("Abrir o diagnóstico completo", &r);
   assert(r.blocos[0].tipo == SENSE_B_ACAO && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);
 
   senseacao_resolver_local("Abrir central de controle", &r);
