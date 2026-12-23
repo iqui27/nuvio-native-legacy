@@ -91,7 +91,7 @@ typedef struct {
   int  tipo;                // a luz do canto (ILHA_ERRO no Trakt), como na pilula
   int  salvos;              // 1 = "Salvos ›" na ponta, como nos cartoes
   int  nBotoes;
-  char botao[ILHA_MODAL_BOTOES][40];       // rotulo JA traduzido
+  char botao[ILHA_MODAL_BOTOES][64];       // rotulo JA traduzido (a opcao da enquete tem ate 63)
   char botaoIcone[ILHA_MODAL_BOTOES][32];  // "" = sem icone
   // A ILHA DO RELOGIO CRESCIDA (mockup do registro, quadro 14): 880 de largura,
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
@@ -224,6 +224,9 @@ int  ilha_ponto_pediu(void);
 // Onde o relogio pode ficar, decidido por quadro por app.c (a home tem o topo
 // esquerdo livre; Ajustes e Explorar tem titulo ali).
 void ilha_relogio_visivel(int visivel);
+// 0 = desenhar a pilula sob um véu sem registrar o clique dela; a camada da
+// frente recebe o toque e se fecha, em vez de o painel abrir por cima dela.
+void ilha_relogio_clicavel(int clicavel);
 // O roteador concede foco ao sair pelo topo de uma pagina; nao altera os
 // cartoes nem o caminho existente de toque/AZUL/CH+.
 void ilha_relogio_focar(int foco);

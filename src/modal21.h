@@ -172,6 +172,20 @@ static inline void modal21_botoes_caber(float areaW, int n, const float *natW, f
   modal21_botoes_dividir(areaW, n, natW, outW);
 }
 
+// Rows for buttons whose label must not be cut (poll options): fills each row with
+// natural widths and moves on to the next when the button does not fit. Writes the
+// row of each button in `linha` and returns how many rows there are.
+static inline int modal21_botoes_linhas(float areaW, int n, const float *natW, int *linha) {
+  int l = 0;
+  float x = 0.0f;
+  for (int i = 0; i < n; i++) {
+    if (x > 0.0f && x + natW[i] > areaW) { l++; x = 0.0f; }
+    linha[i] = l;
+    x += natW[i] + MODAL21_BOTAO_GAP;
+  }
+  return l + 1;
+}
+
 // P6: two-step confirmation button (safe initial focus, 3 s hairline, repeat-proof).
 void  modal21_p6_resetar(Modal21P6 *p);
 int   modal21_p6_foco(Modal21P6 *p, int focado);
