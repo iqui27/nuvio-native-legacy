@@ -5791,7 +5791,7 @@ void guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
     else       gfx_cor(az, 0.22f, 1.0f, 1.0f, 1.0f, 0.075f * a);
     if (ini[0]) {
       l = claro ? txt_linha_corta_bruta(lado >= 80.0f ? TXT_HEADLINE : TXT_PG_ROTULO, ini, 70, 72, 80, 255, lado - 8.0f)
-                : gNaBanda ? txt_linha_corta_bruta(TXT_PG_ROTULO, ini, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, lado - 2.0f)
+                : gNaBanda ? txt_linha_corta_bruta(TXT_PG_ROTULO, ini, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, lado)
                 : txt_linha_corta_bruta(lado >= 80.0f ? TXT_HEADLINE : TXT_PG_ROTULO, ini, 150, 153, 162, 255, lado - 8.0f);
       txt_desenhar_alpha(l, az.x + (az.w - (float)l.w) * 0.5f, az.y + (az.h - (float)l.h) * 0.5f, a);
     }
