@@ -17,6 +17,10 @@
 #define COMP_SALA_COD_MAX      32
 #define COMP_TRACK_MAX         48
 #define COMP_AVISO_MAX         160
+#define COMP_CHAMADO_SEM_RESPOSTA_MS 20000u
+#define COMP_LISTA_FAIXAS      12
+#define COMP_LISTA_RECENTES    6
+#define COMP_SALTO_POS_S       5   /* pulo maior que isto reenvia a posicao */
 #define COMP_MAX_DISPOSITIVOS  16
 #define COMP_MAX_CMDS          8
 #define COMP_MAX_CONFS         4
@@ -100,6 +104,11 @@ typedef struct CompEstadoTela {
   char acento[8];
   char acentoTinta[8];
   char acentoMarca[8];
+  int  salvo;
+  /* Listas para o celular escolher; a primeira posicao vazia encerra. */
+  char legendas[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char audios[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char recentes[COMP_LISTA_RECENTES][COMP_TRACK_MAX];
 } CompEstadoTela;
 
 /* Segura a cor enquanto ela anima: so sai a que ficou parada. */
@@ -206,6 +215,8 @@ typedef struct CompMotor {
   int                nRevogados;
 
   CompPushPendente   pushPend;
+  int                chamadoId;     /* chamado urgente esperando o celular abrir */
+  uint32_t           chamadoEm;     /* 0 = o relogio comeca no proximo quadro */
 
   uint32_t           backoffTentativa;
   uint32_t           backoffSemente;

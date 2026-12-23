@@ -147,6 +147,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "busca.h"
 #include "spotlight.h"
 #include "biblioteca.h"
+#include "buscasrec.h"
 #include "srvsetup.h"
 #include "explorar.h"
 #include "paraagora.h"
@@ -8693,6 +8694,17 @@ static void companionAcento(CompEstadoTela *st) {
   compCopiar(st->acentoMarca, sizeof st->acentoMarca, marca);
 }
 
+// Acrescenta sem repetir: o celular escolhe pelo texto.
+static void compListaPor(char itens[][COMP_TRACK_MAX], int cap, const char *s) {
+  char t[COMP_TRACK_MAX];
+  if (!s || !s[0]) return;
+  compCopiar(t, sizeof t, s);
+  for (int i = 0; i < cap; i++) {
+    if (!itens[i][0]) { memcpy(itens[i], t, strlen(t) + 1); return; }
+    if (!strcmp(itens[i], t)) return;
+  }
+}
+
 static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
@@ -8739,7 +8751,7 @@ static void companionPublicarEstado(void) {
   else if (detail_aberto()) {
     const CatItem *dci = cat_item(detail_indice());
     compCopiar(st.tela, sizeof st.tela,
-               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "home");
+               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "detalhe");
   } else if (grupoui_aberta()) {
     compCopiar(st.tela, sizeof st.tela, "grupo");
   } else {
@@ -8789,6 +8801,18 @@ static void companionPublicarEstado(void) {
         const VideoFaixa *af = video_audio(aa);
         if (af) compCopiar(st.audio, sizeof st.audio, af->rotulo[0] ? af->rotulo : af->idioma);
       }
+      for (int i = 0; i < nEmb; i++) {
+        const VideoFaixa *f = video_legenda(i);
+        if (f) compListaPor(st.legendas, COMP_LISTA_FAIXAS, f->rotulo[0] ? f->rotulo : f->idioma);
+      }
+      for (int i = 0; i < addons_n_legendas(); i++) {
+        const Legenda *lg = addons_legenda(i);
+        if (lg) compListaPor(st.legendas, COMP_LISTA_FAIXAS, lg->rotulo[0] ? lg->rotulo : lg->idioma);
+      }
+      for (int i = 0; i < video_n_audio(); i++) {
+        const VideoFaixa *f = video_audio(i);
+        if (f) compListaPor(st.audios, COMP_LISTA_FAIXAS, f->rotulo[0] ? f->rotulo : f->idioma);
+      }
     }
   } else if (detail_aberto()) {
     const CatItem *dci = cat_item(detail_indice());
@@ -8801,6 +8825,14 @@ static void companionPublicarEstado(void) {
         st.trava = 1;
     }
   }
+
+  {
+    int si = player_aberto() ? (player_eh_canal() ? -1 : player_indice())
+                             : (detail_aberto() ? detail_indice() : -1);
+    if (si >= 0) st.salvo = biblioteca_na_lista(si) ? 1 : 0;
+  }
+  for (int i = 0; i < buscasrec_n(); i++)
+    compListaPor(st.recentes, COMP_LISTA_RECENTES, buscasrec_termo(i));
 
   if (juntos_ativo()) {
     const JsMotor *jm = juntos_motor();

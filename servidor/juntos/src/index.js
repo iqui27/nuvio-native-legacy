@@ -18,6 +18,8 @@
 //   GET /g                       PWA Nuvio Companion direto em Votar em grupo
 //   GET /g/:codigo               PWA Nuvio Companion direto no grupo com codigo de 6 digitos
 //   GET /c/manifest.webmanifest  manifest PWA
+//   GET /c/icone-*.png          icones do app instalado
+//   POST /c/passagem[/abrir]    leva o pareamento do Safari ao app instalado (iPhone)
 //   GET /c/sw.js                 Service Worker (Web Push)
 //   GET /interno/anfitriao?s=<sala>&b=<bilhete interno>  anfitriao atual (para nuvio-recomendacoes)
 //   GET /saude
@@ -27,6 +29,7 @@
 import { conferir, conferirCompanion, conferirGrupo } from "./bilhete.js";
 import { paginaCelular } from "./celular.js";
 import { respostaCompanion } from "./companion.js";
+import { respostaPassagem } from "./passagem.js";
 export { Sala } from "./sala.js";
 export { Tv } from "./tv.js";
 export { Grupo } from "./grupo.js";
@@ -104,6 +107,9 @@ export default {
         },
       });
     }
+
+    const passagem = await respostaPassagem(req, url, env);
+    if (passagem) return passagem;
 
     const compResp = respostaCompanion(req, url, env);
     if (compResp) return compResp;

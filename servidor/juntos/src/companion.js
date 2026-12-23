@@ -2,6 +2,7 @@
 // Autocontido (HTML + CSS + JS inline, zero CDN, zero framework), visual escuro
 // (#0d0d0d / #ffd06c) fiel aos mockups aprovados, PT/EN/ES via navigator.language
 // e zero jargao tecnico exposto ao usuario.
+import { ICONES_PWA } from "./icones-pwa.js";
 
 const TEXTOS = {
   pt: {
@@ -18,7 +19,7 @@ const TEXTOS = {
     codLabel: "Código de 6 dígitos",
     nomeLabel: "Nome deste aparelho",
     conectarBtn: "Conectar à TV",
-    conectarDica: "Abra Configurações › Celulares na TV para ver o código e o QR.",
+    conectarDica: "Na TV, abra Perfil e Stats › Celulares para ver o código e o QR.",
     ouIrGrupo: "Ou entrar em votação em grupo por código",
     irParearTv: "Conectar a uma TV",
     codInvalido: "Digite os 6 números mostrados na TV.",
@@ -86,11 +87,42 @@ const TEXTOS = {
     ativarAvisos: "Ativar avisos",
     ativandoAvisos: "Ativando…",
     avisosAtivos: "Avisos ativados ✓",
-    detalhesMostrar: "Mostrar título e perfil nos avisos",
-    detalhesEsconder: "Esconder título e perfil nos avisos",
-    avisosBloqueados: "Avisos bloqueados no navegador",
+    avisosBloqueados: "Avisos bloqueados. Libere o Nuvio nos ajustes de notificações do celular.",
     avisosIosDica: "No iPhone, adicione à Tela de Início para receber avisos.",
     avisosErro: "Não foi possível ativar os avisos agora.",
+    avisosFora: "Avisos indisponíveis agora",
+    verComoInstalar: "Ver como adicionar",
+    ajustarAvisos: "Ajustar avisos",
+    avTitulo: "Avisos neste celular",
+    avTexto: "A TV pede um texto ou o controle",
+    avConvites: "Convites para assistir junto",
+    avVotacao: "Votação em grupo",
+    avResenha: "Resenha depois do filme (até uma por dia)",
+    avDetalhes: "Mostrar título e perfil na tela bloqueada",
+    avSilencio: "Silêncio em um horário",
+    avDas: "Das",
+    avAs: "às",
+    avTestar: "Enviar um aviso de teste",
+    avTesteOk: "Aviso enviado. Deve aparecer em instantes.",
+    avDesligar: "Desligar avisos",
+    avFalhou: "Não foi possível salvar. Tente de novo.",
+    pronto: "Pronto",
+    instalarApp: "Adicionar à Tela de Início",
+    editorLocal: "No mesmo Wi-Fi, digite o endereço que aparece na TV para editar os canais.",
+    recGeracao: "A TV mudou de tela. Tente de novo.",
+    recFoco: "Outro celular está digitando na TV.",
+    recRapido: "Muitos toques seguidos. Espere um instante.",
+    recPerfil: "A TV está em outro perfil.",
+    instTitulo: "Nuvio na Tela de Início",
+    instSub: "Assim a TV consegue chamar este celular. Depois, abra pelo ícone novo.",
+    instIos: ["Toque em Compartilhar (ou em ··· e Compartilhar)", "Escolha Adicionar à Tela de Início", "Toque em Adicionar"],
+    instAndroid: ["Abra o menu do navegador", "Toque em Instalar app ou Adicionar à tela inicial"],
+    instDentroTitulo: "Abra no navegador",
+    instDentroSub: "Este app não deixa instalar. Copie o link e abra no Safari ou no Chrome.",
+    instBtn: "Instalar",
+    instCopiar: "Copiar link",
+    instCopiado: "Link copiado",
+    agoraNao: "Agora não",
     desconectarTv: "Desconectar esta TV",
     cancelar: "Cancelar",
     substituirTitle: "Conectar a outra TV?",
@@ -231,7 +263,7 @@ const TEXTOS = {
     codLabel: "6-digit code",
     nomeLabel: "Device name",
     conectarBtn: "Connect to TV",
-    conectarDica: "Open Settings › Phones on your TV to see the code and QR.",
+    conectarDica: "On your TV, open Profile & Stats › Phones to see the code and QR.",
     ouIrGrupo: "Or join a group vote with a code",
     irParearTv: "Connect to a TV",
     codInvalido: "Enter the 6 digits shown on your TV.",
@@ -299,11 +331,42 @@ const TEXTOS = {
     ativarAvisos: "Enable alerts",
     ativandoAvisos: "Enabling…",
     avisosAtivos: "Alerts enabled ✓",
-    detalhesMostrar: "Show title and profile in alerts",
-    detalhesEsconder: "Hide title and profile in alerts",
-    avisosBloqueados: "Alerts blocked in browser",
+    avisosBloqueados: "Alerts are blocked. Allow Nuvio in your phone's notification settings.",
     avisosIosDica: "On iPhone, add to Home Screen to receive alerts.",
     avisosErro: "Could not enable alerts right now.",
+    avisosFora: "Alerts are unavailable right now",
+    verComoInstalar: "See how to add",
+    ajustarAvisos: "Alert settings",
+    avTitulo: "Alerts on this phone",
+    avTexto: "TV asks for text or the remote",
+    avConvites: "Invites to watch together",
+    avVotacao: "Group voting",
+    avResenha: "Review after a movie (up to one a day)",
+    avDetalhes: "Show title and profile on the lock screen",
+    avSilencio: "Quiet hours",
+    avDas: "From",
+    avAs: "to",
+    avTestar: "Send a test alert",
+    avTesteOk: "Alert sent. It should appear shortly.",
+    avDesligar: "Turn alerts off",
+    avFalhou: "Could not save. Try again.",
+    pronto: "Done",
+    instalarApp: "Add to Home Screen",
+    editorLocal: "On the same Wi-Fi, enter the address shown on the TV to edit channels.",
+    recGeracao: "The TV changed screens. Try again.",
+    recFoco: "Another phone is typing on the TV.",
+    recRapido: "Too many taps. Wait a moment.",
+    recPerfil: "The TV is on another profile.",
+    instTitulo: "Nuvio on your Home Screen",
+    instSub: "This lets the TV call this phone. Then open it from the new icon.",
+    instIos: ["Tap Share (or ··· and then Share)", "Choose Add to Home Screen", "Tap Add"],
+    instAndroid: ["Open the browser menu", "Tap Install app or Add to Home screen"],
+    instDentroTitulo: "Open in your browser",
+    instDentroSub: "This app does not allow installing. Copy the link and open it in Safari or Chrome.",
+    instBtn: "Install",
+    instCopiar: "Copy link",
+    instCopiado: "Link copied",
+    agoraNao: "Not now",
     desconectarTv: "Disconnect this TV",
     cancelar: "Cancel",
     substituirTitle: "Connect to another TV?",
@@ -444,7 +507,7 @@ const TEXTOS = {
     codLabel: "Código de 6 dígitos",
     nomeLabel: "Nombre de este dispositivo",
     conectarBtn: "Conectar a la TV",
-    conectarDica: "Abre Ajustes › Teléfonos en la TV para ver el código y el QR.",
+    conectarDica: "En la TV, abre Perfil y Stats › Móviles para ver el código y el QR.",
     ouIrGrupo: "O entrar a votación en grupo con código",
     irParearTv: "Conectar a una TV",
     codInvalido: "Escribe los 6 números mostrados en la TV.",
@@ -512,11 +575,42 @@ const TEXTOS = {
     ativarAvisos: "Activar avisos",
     ativandoAvisos: "Activando…",
     avisosAtivos: "Avisos activados ✓",
-    detalhesMostrar: "Mostrar título y perfil en los avisos",
-    detalhesEsconder: "Ocultar título y perfil en los avisos",
-    avisosBloqueados: "Avisos bloqueados en el navegador",
+    avisosBloqueados: "Avisos bloqueados. Permite Nuvio en los ajustes de notificaciones del móvil.",
     avisosIosDica: "En iPhone, añádelo a la pantalla de inicio para recibir avisos.",
     avisosErro: "No se pudieron activar los avisos ahora.",
+    avisosFora: "Avisos no disponibles ahora",
+    verComoInstalar: "Ver cómo añadir",
+    ajustarAvisos: "Ajustar avisos",
+    avTitulo: "Avisos en este móvil",
+    avTexto: "La TV pide un texto o el control",
+    avConvites: "Invitaciones para ver juntos",
+    avVotacao: "Votación en grupo",
+    avResenha: "Reseña después de la película (hasta una al día)",
+    avDetalhes: "Mostrar título y perfil en la pantalla bloqueada",
+    avSilencio: "Horario de silencio",
+    avDas: "De",
+    avAs: "a",
+    avTestar: "Enviar un aviso de prueba",
+    avTesteOk: "Aviso enviado. Aparecerá en unos instantes.",
+    avDesligar: "Desactivar avisos",
+    avFalhou: "No se pudo guardar. Inténtalo de nuevo.",
+    pronto: "Listo",
+    instalarApp: "Añadir a la pantalla de inicio",
+    editorLocal: "En la misma red Wi-Fi, escribe la dirección que aparece en la TV para editar los canales.",
+    recGeracao: "La TV cambió de pantalla. Inténtalo de nuevo.",
+    recFoco: "Otro móvil está escribiendo en la TV.",
+    recRapido: "Demasiados toques seguidos. Espera un momento.",
+    recPerfil: "La TV está en otro perfil.",
+    instTitulo: "Nuvio en tu pantalla de inicio",
+    instSub: "Así la TV puede llamar a este móvil. Después, ábrelo desde el icono nuevo.",
+    instIos: ["Toca Compartir (o ··· y Compartir)", "Elige Añadir a pantalla de inicio", "Toca Añadir"],
+    instAndroid: ["Abre el menú del navegador", "Toca Instalar aplicación o Añadir a pantalla de inicio"],
+    instDentroTitulo: "Ábrelo en el navegador",
+    instDentroSub: "Esta app no permite instalar. Copia el enlace y ábrelo en Safari o Chrome.",
+    instBtn: "Instalar",
+    instCopiar: "Copiar enlace",
+    instCopiado: "Enlace copiado",
+    agoraNao: "Ahora no",
     desconectarTv: "Desconectar esta TV",
     cancelar: "Cancelar",
     substituirTitle: "¿Conectar a otra TV?",
@@ -669,30 +763,21 @@ const ICONE_PWA_SVG =
   "</svg>";
 
 export function manifestCompanion() {
-  const iconeUrl = "data:image/svg+xml," + encodeURIComponent(ICONE_PWA_SVG);
   return JSON.stringify(
     {
+      id: "/c",
       name: "Nuvio Companion",
       short_name: "Nuvio",
       description: "Controle a busca, reprodução, votação em grupo, resenhas e salas da sua TV Nuvio.",
       start_url: "/c",
-      scope: "/c",
+      scope: "/",   // /g (votacao) e /j (sala) abrem dentro do app
       display: "standalone",
       background_color: "#0d0d0d",
       theme_color: "#141518",
       icons: [
-        {
-          src: iconeUrl,
-          sizes: "192x192",
-          type: "image/svg+xml",
-          purpose: "any maskable",
-        },
-        {
-          src: iconeUrl,
-          sizes: "512x512",
-          type: "image/svg+xml",
-          purpose: "any maskable",
-        },
+        { src: "/c/icone-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/c/icone-512.png", sizes: "512x512", type: "image/png" },
+        { src: "/c/icone-512-m.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
       ],
     },
     null,
@@ -716,7 +801,37 @@ function textosSw() {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
+  self.skipWaiting();
+  event.waitUntil(caches.open("nuvio-casca").then((c) => c.add("/c")).catch(() => {}));
+});
+
+// Sem rede, o app ainda abre e explica. So a pagina /c e guardada: nunca codigos nem dados.
+self.addEventListener("fetch", (event) => {
+  if (event.request.mode !== "navigate") return;
+  const u = new URL(event.request.url);
+  event.respondWith(fetch(event.request).then((resp) => {
+    if (resp.ok && u.pathname === "/c" && !u.search) {
+      const copia = resp.clone();
+      event.waitUntil(caches.open("nuvio-casca").then((c) => c.put("/c", copia)).catch(() => {}));
+    }
+    return resp;
+  }).catch(async () => (await (await caches.open("nuvio-casca")).match("/c")) || Response.error()));
+});
+
+// O navegador trocou a assinatura: refaz e avisa o servidor, sem esperar o app abrir.
+const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).split("+").join("-").split("/").join("_").split("=").join("");
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil((async () => {
+    const r = await (await caches.open("nuvio-prefs")).match("/c/pref/cred");
+    if (!r) return;
+    const { api, chave, ...cred } = await r.json();
+    const sub = event.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    await fetch(api + "/v1/companion/push/assinar", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...cred, endpoint: sub.endpoint, p256dh: b64u(sub.getKey("p256dh")), auth: b64u(sub.getKey("auth")) }),
+    });
+  })().catch(() => {}));
 });
 
 self.addEventListener("activate", (event) => {
@@ -755,6 +870,7 @@ async function avisar(event) {
   const tag = typeof dados.tag === "string" && dados.tag ? dados.tag : "nuvio-companion";
   return self.registration.showNotification(titulo, {
     body: corpo,
+    icon: "/c/icone-192.png",
     tag,
     renotify: true,
     data: { url, motivo: typeof dados.motivo === "string" ? dados.motivo : null },
@@ -807,6 +923,8 @@ export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" }
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/c/manifest.webmanifest">
 <link rel="icon" href="${iconeUrl}">
+<link rel="apple-touch-icon" href="/c/icone-180.png">
+<meta name="apple-mobile-web-app-title" content="Nuvio">
 <title>Nuvio Companion</title>
 <style>
 :root{
@@ -935,10 +1053,22 @@ input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28p
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @media(max-width:460px){body{padding:0}.phone{border-radius:0;min-height:100dvh;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.folha{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-end;justify-content:center;background:#000a}
+.folha>div{width:100%;max-width:420px;padding:22px 18px max(18px,env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:#1d1e22;display:grid;gap:14px;text-align:center}
+.folha img{width:64px;height:64px;border-radius:15px;justify-self:center}
+.folha ol{margin:0;padding:0 0 0 24px;text-align:left;display:grid;gap:12px;font-size:15px;line-height:1.35}
+.folha .ajustes{text-align:left;max-height:88dvh;overflow:auto}
+.folha .hora{width:136px;flex:none;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:#2b2c31;color:var(--ink);font:inherit;color-scheme:dark}
+.ajustes .check{min-height:44px;font-size:15px}
+.ajustes .check input[type=checkbox]{width:22px;height:22px}
+#recado{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));z-index:6;transform:translate(-50%,20px);max-width:88vw;padding:12px 18px;
+  border-radius:999px;background:#f3f2ef;color:#141518;font-size:14px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#recado.on{opacity:1;transform:translate(-50%,0)}
 </style>
 </head>
 <body>
 <main><article class="phone" id="app"></article></main>
+<div id="recado" role="status"></div>
 <script>
 "use strict";
 const TEXTOS = ${JSON.stringify(TEXTOS)};
@@ -1181,10 +1311,11 @@ const sessaoGrupoSalva = lerGrupoSessao();
 
 // Tela que o aviso abre com o app fechado (mesmos hashes de PUSH_POR_MOTIVO no servidor).
 const HASH_MOTIVO = {
-  "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
+  "#editor": "chamar_editor", "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
 };
 const ABA_MOTIVO = {
   chamar_busca: "controle", chamar_central: "controle", convite_sala: "controle", convite_trava: "controle",
+  chamar_editor: "controle",
   chamar_resenha: "resenha", chamar_diario: "letterboxd", convite_grupo: "grupo",
 };
 function abaDoMotivo(motivo) { return Object.hasOwn(ABA_MOTIVO, motivo) ? ABA_MOTIVO[motivo] : ""; }
@@ -1213,6 +1344,9 @@ const st = {
   salaSalaId: "",
   pedindoSala: false,
   detalhes: false,
+  instalar: false,
+  ajAvisos: false,
+  prefs: null,
   pushEstado: "idle",
   avisoErro: "",
 
@@ -1296,6 +1430,75 @@ function fecharGrupoWs() {
     try { gWs.onopen = gWs.onmessage = gWs.onclose = gWs.onerror = null; gWs.close(); } catch {}
     gWs = null;
   }
+}
+
+let recadoTimer = 0;
+function dizer(texto) {
+  const el = $("recado");
+  if (!el) return;
+  el.textContent = texto;
+  el.className = "on";
+  clearTimeout(recadoTimer);
+  recadoTimer = setTimeout(() => { el.className = ""; }, 3500);
+}
+
+// ---- Instalar na Tela de Inicio ---------------------------------------------
+const UA = navigator.userAgent || "";
+const EH_IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const EH_CELULAR = EH_IOS || /Android/.test(UA);
+const DENTRO_DE_APP = /Instagram|FBAN|FBAV|Line[/]/.test(UA);
+const CHAVE_INSTALAR = "nuvio_instalar_v1";
+let conviteInstalar = null;
+let instalarVisto = false;
+function instalado() {
+  return navigator.standalone === true || !!window.matchMedia?.("(display-mode: standalone)").matches;
+}
+window.addEventListener?.("beforeinstallprompt", (e) => { e.preventDefault(); conviteInstalar = e; });
+window.addEventListener?.("appinstalled", () => { conviteInstalar = null; st.instalar = false; render(); });
+
+// Oferece sozinho so depois de pareado, fora de chamado, e no maximo duas vezes, com 14 dias entre elas.
+function talvezInstalar(tela) {
+  if (instalarVisto || st.chamado || st.tab !== "controle" || tela !== "home" || !EH_CELULAR || instalado()) return;
+  if (!EH_IOS && !conviteInstalar) return;
+  instalarVisto = true;
+  let r = {};
+  try { r = JSON.parse(localStorage.getItem(CHAVE_INSTALAR)) || {}; } catch {}
+  if (r.n >= 2 || Date.now() - (r.em || 0) < 14 * 86400000) return;
+  st.instalar = true;
+}
+function recusarInstalar() {
+  st.instalar = false;
+  try {
+    const r = JSON.parse(localStorage.getItem(CHAVE_INSTALAR)) || {};
+    localStorage.setItem(CHAVE_INSTALAR, JSON.stringify({ n: (r.n || 0) + 1, em: Date.now() }));
+  } catch {}
+  render();
+}
+// O iPhone leva so os cookies para o app instalado (ver passagem.js).
+async function passagem(rota, corpo) {
+  try {
+    const r = await fetch(rota, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+let passagemDe = "";
+function deixarPassagem() {
+  passagemDe = st.cred?.celId || "";
+  if (EH_IOS && !instalado()) passagem("/c/passagem", { cred: st.cred });
+}
+function renderInstalar() {
+  if (!st.instalar) return "";
+  const direto = !EH_IOS && conviteInstalar;
+  const passos = DENTRO_DE_APP || direto ? [] : (EH_IOS ? T.instIos : T.instAndroid);
+  return '<div class="folha" role="dialog" aria-modal="true" aria-label="' + esc(T.instTitulo) + '"><div>' +
+    '<img src="/c/icone-192.png" alt="">' +
+    '<h2>' + esc(DENTRO_DE_APP ? T.instDentroTitulo : T.instTitulo) + '</h2>' +
+    '<p>' + esc(DENTRO_DE_APP ? T.instDentroSub : T.instSub) + '</p>' +
+    (passos.length ? '<ol>' + passos.map((p) => '<li>' + esc(p) + '</li>').join("") + '</ol>' : '') +
+    (DENTRO_DE_APP ? '<button type="button" class="primary" data-act="instalar-copiar">' + esc(T.instCopiar) + '</button>'
+      : direto ? '<button type="button" class="primary" data-act="instalar-ja">' + esc(T.instBtn) + '</button>' : '') +
+    '<button type="button" class="' + (passos.length ? "primary" : "ghost") + '" data-act="instalar-fechar">' + esc(passos.length ? T.fecharAviso : T.agoraNao) + '</button>' +
+    '</div></div>';
 }
 
 function enviarWs(obj) {
@@ -1548,6 +1751,8 @@ function tratarMensagemWs(m) {
         st.lb.totalTitulos = e.diarioTotal;
       }
       if (!swReg && st.vapidPublica) detectarPush();
+      if (passagemDe !== st.cred?.celId) deixarPassagem();
+      talvezInstalar(nextTela);
     } else {
       st.textoLocal = "";
       if (m.status === "restrito" || m.status === "pausado_perfil") {
@@ -1582,6 +1787,8 @@ function tratarMensagemWs(m) {
   if (m.t === "chamado") {
     st.chamado = m.motivo === "cancelado" ? null : m;
     st.tab = abaDoMotivo(m.motivo) || st.tab;
+    if (st.chamado) st.instalar = false;
+    if (m.id) enviarWs({ t: "chamado_aberto", id: m.id });
     render();
     if (m.motivo === "chamar_busca") $("query")?.focus();
     return;
@@ -1598,7 +1805,10 @@ function tratarMensagemWs(m) {
   if (m.t === "recusado") {
     if (m.motivo === "revogado" || m.motivo === "recusado_tv") {
       desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
+      return;
     }
+    const porque = { rapido: T.recRapido, sem_foco: T.recFoco, geracao: T.recGeracao, perfil: T.recPerfil }[m.motivo];
+    if (porque) dizer(porque);
   }
 }
 
@@ -1628,7 +1838,11 @@ function desconectarLocal(motivo = "") {
   st.salaSalaId = "";
   st.pedindoSala = false;
   st.wsStatus = "idle";
+  st.instalar = false;
+  st.ajAvisos = false;
   st.erroParear = motivo || "";
+  deixarPassagem();
+  (async () => (await caches.open("nuvio-prefs")).delete(PREF_CRED))().catch(() => {});
   st.lb.pendentes = null;
   st.lb.resumoCarregado = false;
   render();
@@ -2108,6 +2322,7 @@ function pushSuportado() {
 
 // Fica no Cache Storage porque o service worker nao le localStorage.
 const PREF_DETALHES = "/c/pref/detalhes";
+const PREF_CRED = "/c/pref/cred";
 async function lerDetalhes() {
   try { return !!(await (await caches.open("nuvio-prefs")).match(PREF_DETALHES)); } catch { return false; }
 }
@@ -2158,6 +2373,14 @@ async function enviarAssinaturaPush(sub) {
     p256dh: bytesParaB64u(kP256),
     auth: bytesParaB64u(kAuth),
   });
+  if (res.ok) {
+    // O service worker usa isto se o navegador trocar a assinatura com o app fechado.
+    try {
+      await (await caches.open("nuvio-prefs")).put(PREF_CRED, new Response(JSON.stringify({
+        api: API_BASE, chave: st.vapidPublica, tvId: st.cred.tvId, celId: st.cred.celId, celSegredo: st.cred.celSegredo,
+      })));
+    } catch {}
+  }
   return res.ok;
 }
 
@@ -2172,15 +2395,16 @@ async function ativarAvisos() {
   st.avisoErro = "";
   render();
   try {
-    const reg = swReg || (await navigator.serviceWorker.register("/c/sw.js", { scope: "/c" }));
-    swReg = reg;
-    await navigator.serviceWorker.ready;
+    // Primeira espera do toque: o iPhone so aceita o pedido logo depois dele.
     const perm = await Notification.requestPermission();
     if (perm !== "granted") {
       st.pushEstado = perm === "denied" ? "denied" : "idle";
       render();
       return;
     }
+    const reg = swReg || (await navigator.serviceWorker.register("/c/sw.js", { scope: "/c" }));
+    swReg = reg;
+    await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
       sub = await reg.pushManager.subscribe({
@@ -2194,6 +2418,66 @@ async function ativarAvisos() {
     st.pushEstado = "erro";
   }
   render();
+}
+
+// ---- Ajustes dos avisos ------------------------------------------------------
+function credCorpo(extra) {
+  return { tvId: st.cred.tvId, celId: st.cred.celId, celSegredo: st.cred.celSegredo, ...extra };
+}
+async function salvarPrefs(mudanca) {
+  let fuso = "";
+  try { fuso = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
+  const res = await postApi("/v1/companion/push/preferencias", credCorpo({ ...mudanca, fuso }));
+  const d = res.ok ? res.dados : null;
+  if (d && d.tipos) st.prefs = { tipos: d.tipos, silencio: d.silencio };
+  else dizer(T.avFalhou);
+  render();
+  return !!d;
+}
+async function abrirAjustesAvisos() {
+  st.detalhes = await lerDetalhes();
+  if (await salvarPrefs({})) { st.ajAvisos = true; render(); }
+}
+async function desligarAvisos() {
+  const res = await postApi("/v1/companion/push/cancelar", credCorpo());
+  if (!res.ok) { dizer(T.avFalhou); return; }
+  try {
+    const sub = await swReg?.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    await (await caches.open("nuvio-prefs")).delete(PREF_CRED);
+  } catch {}
+  st.ajAvisos = false;
+  st.pushEstado = "idle";
+  render();
+}
+const paraHora = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+const deHora = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+document.addEventListener("change", (ev) => {
+  const k = ev.target?.dataset?.pref;
+  if (!k || !st.prefs) return;
+  if (k === "detalhes") { salvarDetalhes(ev.target.checked).then(render); return; }
+  if (k === "silencio") { salvarPrefs({ silencio: ev.target.checked ? { ini: 1380, fim: 480 } : null }); return; }
+  if (k === "ini" || k === "fim") {
+    if (ev.target.value && st.prefs.silencio) salvarPrefs({ silencio: { ...st.prefs.silencio, [k]: deHora(ev.target.value) } });
+    return;
+  }
+  salvarPrefs({ tipos: { [k]: ev.target.checked ? 1 : 0 } });
+});
+function renderAjustesAvisos() {
+  if (!st.ajAvisos || !st.prefs) return "";
+  const { tipos, silencio } = st.prefs;
+  const linha = (k, rot, on) => '<label class="check"><input type="checkbox" data-pref="' + k + '" ' + (on ? "checked" : "") + '>' + esc(rot) + '</label>';
+  const hora = (k, rot) => '<label class="check">' + esc(rot) + ' <input type="time" class="hora" data-pref="' + k + '" value="' + paraHora(silencio[k]) + '"></label>';
+  return '<div class="folha" role="dialog" aria-modal="true" aria-label="' + esc(T.avTitulo) + '"><div class="ajustes">' +
+    '<h2>' + esc(T.avTitulo) + '</h2>' +
+    linha("texto", T.avTexto, tipos.texto) + linha("convites", T.avConvites, tipos.convites) +
+    linha("votacao", T.avVotacao, tipos.votacao) + linha("resenha", T.avResenha, tipos.resenha) +
+    linha("detalhes", T.avDetalhes, st.detalhes) + linha("silencio", T.avSilencio, silencio) +
+    (silencio ? '<div class="push-row">' + hora("ini", T.avDas) + hora("fim", T.avAs) + '</div>' : '') +
+    '<button type="button" class="primary" data-act="avisos-fechar">' + esc(T.pronto) + '</button>' +
+    '<div class="push-row"><button type="button" class="ghost" data-act="avisos-teste">' + esc(T.avTestar) + '</button>' +
+    '<button type="button" class="danger" data-act="avisos-desligar">' + esc(T.avDesligar) + '</button></div>' +
+    '</div></div>';
 }
 
 // ---- Renderizacao -----------------------------------------------------------
@@ -2314,7 +2598,7 @@ function renderBusca(s, e) {
   const foco = s.focoTeclado;
   const bloqueado = !!(foco && foco.celId && foco.celId !== st.cred?.celId);
   const nomeOutro = foco && foco.nome ? foco.nome : T.celPadrao;
-  const chips = (Array.isArray(e.recentes) && e.recentes.length ? e.recentes : ["Severance", "Fallout", "Matrix"]).slice(0, 6);
+  const chips = (Array.isArray(e.recentes) ? e.recentes : []).slice(0, 6);
   const pops = Array.isArray(e.populares) ? e.populares.slice(0, 3) : [];
 
   return '<div class="stack"><span class="ey">' + esc(s.nomeTv || T.tvPadrao) + '</span><h2>' + esc(T.buscarTitulo) + '</h2></div>' +
@@ -2324,9 +2608,9 @@ function renderBusca(s, e) {
     (bloqueado
       ? '<div class="notice"><p>' + esc(fmt(T.outroDigitando, { n: nomeOutro })) + '</p><button type="button" data-act="assumir-foco">' + esc(T.assumirTeclado) + '</button></div>'
       : '<p>' + esc(T.buscarDica) + '</p>') +
-    '<div class="stack"><h3>' + esc(T.buscasRapidas) + '</h3><div class="suggest">' +
+    (chips.length ? '<div class="stack"><h3>' + esc(T.buscasRapidas) + '</h3><div class="suggest">' +
     chips.map((c) => '<button type="button" data-quick="' + esc(c) + '" ' + (bloqueado ? "disabled" : "") + '>' + esc(c) + '</button>').join("") +
-    '</div></div>' +
+    '</div></div>' : '') +
     (pops.length
       ? '<div class="stack"><span class="ey">' + esc(T.popularesNaTv) + '</span><div class="mini-posters">' +
         pops.map((p) => {
@@ -2659,11 +2943,12 @@ function renderRodapeAcoes() {
   if (st.vapidPublica && st.snap && st.snap.status === "ativo") {
     if (st.pushEstado === "ok") {
       pushBloco = '<div class="push-row"><span class="push-note">' + esc(T.avisosAtivos) + '</span>' +
-        '<button type="button" class="ghost" data-act="detalhes-avisos">' + esc(st.detalhes ? T.detalhesEsconder : T.detalhesMostrar) + '</button></div>';
+        '<button type="button" class="ghost" data-act="ajustar-avisos">' + esc(T.ajustarAvisos) + '</button></div>';
     } else if (st.pushEstado === "denied") {
       pushBloco = '<span class="push-note">' + esc(T.avisosBloqueados) + '</span>';
     } else if (st.pushEstado === "ios_hint") {
-      pushBloco = '<span class="push-note">' + esc(T.avisosIosDica) + '</span>';
+      pushBloco = '<div class="push-row"><span class="push-note">' + esc(T.avisosIosDica) + '</span>' +
+        '<button type="button" class="ghost" data-act="instalar">' + esc(T.verComoInstalar) + '</button></div>';
     } else {
       pushBloco = '<div class="push-row"><button type="button" class="ghost" data-act="ativar-avisos" ' +
         (st.pushEstado === "busy" ? "disabled" : "") + '>' + ic("bell") + ' ' +
@@ -2672,10 +2957,37 @@ function renderRodapeAcoes() {
         '</div>';
     }
   }
+  if (!st.vapidPublica && st.wsUrl && st.snap && st.snap.status === "ativo")
+    pushBloco = '<span class="push-note">' + esc(T.avisosFora) + '</span>';
+  if (EH_CELULAR && !instalado() && st.pushEstado !== "ios_hint" && st.snap && st.snap.status === "ativo")
+    pushBloco += '<button type="button" class="ghost" data-act="instalar">' + ic("phone") + ' ' + esc(T.instalarApp) + '</button>';
   return '<div class="footer-actions">' +
     pushBloco +
     '<button type="button" class="danger" data-act="desconectar">' + esc(st.snap && st.snap.status === "pendente" ? T.cancelar : T.desconectarTv) + '</button>' +
     '</div>';
+}
+
+// Muda so o que mudou: a rolagem, o cursor e os menus abertos sobrevivem ao estado da TV.
+function casar(a, b) {
+  const velhos = [...a.childNodes], novos = [...b.childNodes];
+  for (let i = 0; i < Math.max(velhos.length, novos.length); i++) {
+    const x = velhos[i], y = novos[i];
+    if (!y) { x.remove(); continue; }
+    if (!x) { a.append(y); continue; }
+    if (x.nodeName !== y.nodeName || x.id !== y.id || x.type !== y.type) { x.replaceWith(y); continue; }
+    if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+    for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    casar(x, y);
+    if (x.nodeName === "INPUT" && x.type === "checkbox") x.checked = y.checked;
+    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.nodeName) && x.type !== "file" && x.value !== y.value) x.value = y.value;
+  }
+}
+function pintar(app, html) {
+  if (!app.firstElementChild) { app.innerHTML = html; return; }
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  casar(app, t.content);
 }
 
 function render() {
@@ -2687,15 +2999,15 @@ function render() {
   const enderecoLocal = $("enderecoLocal")?.value;
 
   if (!st.cred && st.tab === "controle") {
-    app.innerHTML = '<header><div><b class="place">' + ic("tv") + ' ' + esc(T.tituloApp) + '</b></div></header>' +
-      '<div class="phone-body">' + renderParear() + '</div>';
+    pintar(app, '<header><div><b class="place">' + ic("tv") + ' ' + esc(T.tituloApp) + '</b></div></header>' +
+      '<div class="phone-body">' + renderParear() + '</div>');
     if (oldId && $(oldId)) $(oldId).focus({ preventScroll: true });
     return;
   }
 
   if (st.cred && st.codigoUrl && !st.substituirConfirmado) {
-    app.innerHTML = '<header><div><b class="place">' + ic("tv") + ' ' + esc(st.cred.nomeTv || T.tvPadrao) + '</b></div></header>' +
-      '<div class="phone-body">' + renderTrocaCodigo() + '</div>';
+    pintar(app, '<header><div><b class="place">' + ic("tv") + ' ' + esc(st.cred.nomeTv || T.tvPadrao) + '</b></div></header>' +
+      '<div class="phone-body">' + renderTrocaCodigo() + '</div>');
     return;
   }
 
@@ -2707,11 +3019,12 @@ function render() {
 
   let banner = "";
   if (st.chamado && st.cred && s.status === "ativo") {
-    const local = st.chamado.motivo === "chamar_grupo";
-    banner = '<div class="call-banner" role="status"><b>' + ic("bell") + ' ' + esc(local ? T.votacaoLocal : T.tvChamando) + '</b>' +
+    const editor = st.chamado.motivo === "chamar_editor";
+    const local = editor || st.chamado.motivo === "chamar_grupo";
+    banner = '<div class="call-banner" role="status"><b>' + ic("bell") + ' ' + esc(local ? (editor ? T.editorLocal : T.votacaoLocal) : T.tvChamando) + '</b>' +
       '<button type="button" data-act="fechar-chamado">' + esc(T.fecharAviso) + '</button></div>';
     if (local) {
-      banner += '<form id="votacaoLocal" class="stack"><input id="enderecoLocal" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="' + esc(T.votacaoLocal) + '" placeholder="192.168.1.10:12345/abcdefgh">' +
+      banner += '<form id="votacaoLocal" class="stack"><input id="enderecoLocal" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="' + esc((editor ? T.editorLocal : T.votacaoLocal)) + '" placeholder="192.168.1.10:12345/abcdefgh">' +
         '<button class="primary" type="submit">' + esc(T.entrarSala) + '</button></form>';
     }
   }
@@ -2723,6 +3036,8 @@ function render() {
     corpo = st.tab === "resenha" ? renderResenhaModulo() : (st.tab === "letterboxd" ? renderLetterboxdModulo() : renderParear());
   } else if (st.wsStatus === "substituido") {
     corpo = renderGuarda("phone", T.outraAbaTitulo, T.outraAbaSub, '<button type="button" class="primary" data-act="reconectar">' + esc(T.reconectarAqui) + '</button>');
+  } else if (!st.snap && st.wsStatus === "offline") {
+    corpo = renderGuarda("wifi", T.offlineTitulo, T.offlineSub, '<button type="button" class="primary" data-act="reconectar">' + esc(T.tentarAgora) + '</button>');
   } else if (s.status === "pendente") {
     corpo = '<div class="security pulse">' + ic("tv") + '</div>' +
       '<div class="stack"><h2>' + esc(T.confirmandoTitulo) + '</h2><p>' + esc(T.confirmandoSub) + '</p></div>';
@@ -2748,19 +3063,18 @@ function render() {
     const tela = s.tela || e.tela || "home";
     if (tela === "busca") corpo = renderBusca(s, e);
     else if (tela === "player") corpo = renderPlayer(e);
-    else if (tela === "serie") corpo = renderSerie(e);
+    else if (tela === "serie" || tela === "detalhe") corpo = renderSerie(e);
     else if (tela === "sala") corpo = renderCardSala(e) || renderHome(s, e);
     else corpo = renderHome(s, e);
   }
 
-  app.innerHTML =
-    '<header><div><b class="place">' + ic("tv") + ' ' + esc(nomeCab) + '</b>' +
+  pintar(app, '<header><div><b class="place">' + ic("tv") + ' ' + esc(nomeCab) + '</b>' +
     (info.txt ? '<span class="connection" id="connLine"><i class="dot ' + info.cls + '"></i>' + esc(info.txt) + '</span>' : '') +
     '</div>' +
     (restrito ? '' : '<span class="avatar" title="' + esc(s.perfilNome || st.cred?.nomeCel || st.grupo.nomeForm || "") + '">' + esc(inicial) + '</span>') +
     '</header>' +
     renderAbas(restrito) +
-    '<div class="phone-body">' + banner + corpo + renderRodapeAcoes() + '</div>';
+    '<div class="phone-body">' + banner + corpo + renderRodapeAcoes() + '</div>' + renderInstalar() + renderAjustesAvisos());
 
   if (enderecoLocal && $("enderecoLocal")) $("enderecoLocal").value = enderecoLocal;
   if (oldAct) document.querySelector('[data-act="' + CSS.escape(oldAct) + '"]')?.focus({ preventScroll: true });
@@ -2864,7 +3178,7 @@ document.addEventListener("submit", (ev) => {
         return;
       }
     }
-    campo.setCustomValidity(T.votacaoLocal);
+    campo.setCustomValidity(st.chamado?.motivo === "chamar_editor" ? T.editorLocal : T.votacaoLocal);
     campo.oninput = () => campo.setCustomValidity("");
     campo.reportValidity();
     return;
@@ -2922,8 +3236,29 @@ document.addEventListener("click", async (ev) => {
   const act = b.dataset.act || "";
 
   if (act === "desconectar") { sairDaTv(); return; }
+  if (act === "instalar") { st.instalar = true; render(); return; }
+  if (act === "instalar-fechar") { recusarInstalar(); return; }
+  if (act === "instalar-copiar") {
+    try { await navigator.clipboard.writeText(location.origin + "/c"); dizer(T.instCopiado); } catch { dizer(location.origin + "/c"); }
+    return;
+  }
+  if (act === "instalar-ja") {
+    const c = conviteInstalar;
+    conviteInstalar = null;
+    st.instalar = false;
+    render();
+    if (c) c.prompt();
+    return;
+  }
   if (act === "ativar-avisos") { ativarAvisos(); return; }
-  if (act === "detalhes-avisos") { await salvarDetalhes(!st.detalhes); render(); return; }
+  if (act === "ajustar-avisos") { abrirAjustesAvisos(); return; }
+  if (act === "avisos-fechar") { st.ajAvisos = false; render(); return; }
+  if (act === "avisos-teste") {
+    const res = await postApi("/v1/companion/push/teste", credCorpo());
+    dizer(res.ok ? T.avTesteOk : T.avisosErro);
+    return;
+  }
+  if (act === "avisos-desligar") { desligarAvisos(); return; }
   if (act === "fechar-chamado") {
     if (HASH_MOTIVO[location.hash]) history.replaceState(null, "", location.pathname + location.search);
     st.chamado = null;
@@ -3091,7 +3426,7 @@ document.addEventListener("click", async (ev) => {
     const msg = { t: "cmd", geracao: st.snap.geracao, op };
     if (op === "seek_rel") msg.delta = Number(b.dataset.delta) || 0;
     if ((op === "assistir" || op === "salvar") && st.snap.estado?.imdb) msg.imdb = st.snap.estado.imdb;
-    enviarWs(msg);
+    if (!enviarWs(msg)) dizer(T.offlineTitulo);
   }
 });
 
@@ -3126,8 +3461,23 @@ setInterval(() => {
   if (gWs && gWs.readyState === 1) gWs.send('{"t":"ping"}');
 }, 30000);
 
+window.addEventListener?.("online", () => {
+  if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
+});
+
 (async function iniciar() {
   render();
+  // Guarda a pagina para abrir sem rede, mesmo sem avisos ligados.
+  navigator.serviceWorker?.register?.("/c/sw.js", { scope: "/c" })?.catch?.(() => {});
+  if (!st.cred && instalado()) {
+    const r = await passagem("/c/passagem/abrir", {});
+    if (r && r.cred && !st.cred) {
+      st.cred = r.cred;
+      st.nomeForm = r.cred.nomeCel || st.nomeForm;
+      salvarCredencial(st.cred);
+      render();
+    }
+  }
   if (st.cred && (!st.codigoUrl || st.substituirConfirmado)) {
     const ok = await renovarSessao();
     if (ok) {
@@ -3179,6 +3529,12 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
+  if (Object.hasOwn(ICONES_PWA, rota)) {
+    return new Response(Uint8Array.from(atob(ICONES_PWA[rota]), (c) => c.charCodeAt(0)), {
+      headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" },
+    });
+  }
+
   if (rota === "/c/sw.js") {
     return new Response(swCompanion(), {
       headers: {
@@ -3209,7 +3565,7 @@ export function respostaCompanion(req, url, env = {}) {
       "referrer-policy": "no-referrer",
       "content-security-policy":
         "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
-        `connect-src ${connectSrc.join(" ")}; img-src https: data:; manifest-src 'self'; worker-src 'self'; ` +
+        `connect-src ${connectSrc.join(" ")}; img-src 'self' https: data:; manifest-src 'self'; worker-src 'self'; ` +
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
     },
