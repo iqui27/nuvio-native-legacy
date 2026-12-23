@@ -28,6 +28,7 @@
 #include "idioma.h"
 #include "layout.h"
 #include "modal21.h"
+#include "plrcurva.h"
 #include "plrui.h"
 #include "ponteiro.h"
 #include "tex_cache.h"
@@ -331,6 +332,7 @@ static void montar(void) {
 static int paginaApoio(void) { return nPagNov; }
 
 int novcartao_aberto(void) { return aberto; }
+int novcartao_cobre(void) { return aberto && entrada >= 0.999f; }
 int novcartao_pagina(void) { return pagina; }
 int novcartao_paginas(void) { montar(); return nPagNov + 1; }
 int novcartao_foco(void) { return foco; }
@@ -424,7 +426,6 @@ static void fechar(void) {
 static void irPagina(int p) {
   pagina = p;
   foco = 1;
-  if (ajustes_animacoes_reduzidas()) pag = (float)p;
 }
 
 // Foco 0 = o botao da esquerda (Agora nao / Voltar), 1 = o principal
@@ -470,8 +471,13 @@ void novcartao_atualizar(float dt, Uint32 agora) {
     pedirArtes();
     if (novcartao_previa_pronta()) relogio += dt;
   }
-  if (fundoFosco && fundoA < 1.0f) fundoA = dt > 0.0f ? anim_rampa(fundoA, 1.0f, dt, red ? 120.0f : 240.0f) : 1.0f;
-  if (red) { entrada = aberto ? 1.0f : 0.0f; pag = (float)pagina; return; }
+  if (fundoFosco && fundoA < 1.0f) fundoA = dt <= 0.0f ? 1.0f : red ? passoFadeReduzido(fundoA, 1.0f, dt) : anim_rampa(fundoA, 1.0f, dt, 240.0f);
+  if (red) {   // fusao no lugar, sem deslizar
+    float pm = dt > 0.0f ? dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS : 99.0f;
+    entrada = passoFadeReduzido(entrada, aberto ? 1.0f : 0.0f, dt);
+    pag += anim_clamp((float)pagina - pag, -pm, pm);
+    return;
+  }
   entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
   pag = anim_rampa(pag, (float)pagina, dt, PAGINA_MS);
 }
@@ -724,19 +730,20 @@ static void rodape(float y0, float altura, float a) {
 // esquerda e some cedo; a que chega vem da direita e aparece depois (as duas
 // nunca cruzam inteiras). Igual a 2.0.2 com duas paginas.
 static void visPagina(int i, float *alfa, float *dx) {
-  float t = pag - (float)i;
+  float t = pag - (float)i, anda = ajustes_animacoes_reduzidas() ? 0.0f : 28.0f;
   if (t >= 0.0f) {
     *alfa = 1.0f - anim_clamp(t * 1.6f, 0.0f, 1.0f);
-    *dx = -28.0f * sai3(t);
+    *dx = -anda * sai3(t);
   } else {
     float u = 1.0f + t;
     *alfa = anim_clamp((u - 0.35f) / 0.65f, 0.0f, 1.0f);
-    *dx = 28.0f * (1.0f - sai3(u));
+    *dx = anda * (1.0f - sai3(u));
   }
 }
 
 static void desenharCorpo(void) {
-  float a = sai3(entrada), y0, altura = N_H;
+  int red = ajustes_animacoes_reduzidas();
+  float a = red ? entrada : sai3(entrada), y0, altura = N_H;
   GLuint fonteAnterior;
   int efeitosAnteriores;
   float largura = compacto() ? COMPACTO_W : N_W;
@@ -778,7 +785,7 @@ static void desenharCorpo(void) {
                 : anim_clamp(t / 0.35f, 0, 1);
     altura = lerp(hp, hq, t);
   }
-  y0 = (NV_TELA_H - altura) * 0.5f + (1.0f - a) * 28.0f;
+  y0 = (NV_TELA_H - altura) * 0.5f + (red ? 0.0f : (1.0f - a) * 28.0f);
   // O cartao: o vidro escuro das ilhas, um fio de luz e uma luz fria no alto.
   { GfxRect c = { x0, y0, largura, altura };
     float ar, ag, ab;

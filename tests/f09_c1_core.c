@@ -340,12 +340,18 @@ static void testarP5(void) {
   modal21_p5_atualizar(&m, 0.120f);
   assert(m.estado == M21_FECHADO);
 
-  /* MT (MODAL21_FORMA_TELA) in Reduced Motion: dry cut (0 ms) on open and close */
+  /* MT (MODAL21_FORMA_TELA) in Reduced Motion: the same 120 ms fade in place, never a cut */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_TELA, orig, orig.h * 0.5f,
                           (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 0, 1) == 1);
-  assert(m.estado == M21_ABERTO && m.durMs == 0.0f && fabsf(m.alfaConteudo - 1.0f) < 1e-4f);
-  assert(fabsf(m.formaA - 1.0f) < 1e-4f && fabsf(m.curRect.w - NV_TELA_W) < 0.1f);
-  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHADO && m.durMs == 0.0f);
+  assert(m.estado == M21_ABRINDO && fabsf(m.durMs - 120.0f) < 0.1f && m.alfaConteudo == 0.0f);
+  assert(fabsf(m.curRect.w - NV_TELA_W) < 0.1f);
+  modal21_p5_atualizar(&m, 0.060f);
+  assert(fabsf(m.formaA - 0.5f) < 0.02f && fabsf(m.curRect.w - NV_TELA_W) < 0.1f);
+  modal21_p5_atualizar(&m, 0.060f);
+  assert(m.estado == M21_ABERTO && fabsf(m.alfaConteudo - 1.0f) < 1e-4f);
+  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHANDO && fabsf(m.durMs - 120.0f) < 0.1f);
+  modal21_p5_atualizar(&m, 0.120f);
+  assert(m.estado == M21_FECHADO);
 
   /* Tela morph (500 ms) + Blur budget Glass vs Solido + Veil tokens */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_TELA, orig, orig.h * 0.5f,
