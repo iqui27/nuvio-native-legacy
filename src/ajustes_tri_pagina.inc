@@ -174,11 +174,15 @@ static PgCor pgMist(PgCor a, PgCor b, float t) {
   return (PgCor){ (int)anim_mistura((float)a.r, (float)b.r, t), (int)anim_mistura((float)a.g, (float)b.g, t), (int)anim_mistura((float)a.b, (float)b.b, t) };
 }
 // Quem e cada lista para foco_vivo.
-enum { PGD_MENU, PGD_COR, PGD_CHIP, PGD_CAM, PGD_AT, PGD_ED, PGD_PN, PGD_N };
+enum { PGD_MENU, PGD_COR, PGD_CHIP, PGD_CAM, PGD_AT, PGD_ED, PGD_PN, PGD_CHEV, PGD_N };
 static char pgDono[PGD_N];
 // Dois textos no mesmo lugar: o velho sai em 80 ms, o novo entra em 160.
-static float pgSaiT(float t)   { return triClamp(1 - t * ((float)NV_MOTION_SETTINGS_SCENE_MS / 80.0f), 0, 1); }
-static float pgEntraT(float t) { float q = 66.0f / NV_MOTION_SETTINGS_SCENE_MS; float u = triClamp((t - q) / (1 - q), 0, 1); return ajustes_animacoes_reduzidas() ? u : u * (2 - u); }
+static float pgSaiT(float t) { return triClamp(1 - t / (ajustes_animacoes_reduzidas() ? 0.6f : 80.0f / NV_MOTION_SETTINGS_SCENE_MS), 0, 1); }
+static float pgEntraT(float t) {
+  int red = ajustes_animacoes_reduzidas();
+  float q = red ? 0.45f : 66.0f / NV_MOTION_SETTINGS_SCENE_MS, u = triClamp((t - q) / (1 - q), 0, 1);
+  return red ? u : u * (2 - u);
+}
 // O titulo do que esta em foco: troca na hora, e com a tecla presa so acompanha.
 typedef struct { char cur[200], ant[200]; float t, antA; int est, antEst; } PgTit;   // est: em que desenho (e altura) cada um foi posto
 static PgTit pgTitI, pgTitR = { .t = 1 };
@@ -1195,10 +1199,16 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   }
   if (l->sense) pgSenseIc(r.x + triU(33), yc, 26, a * al);
   else pgIcCor(l->ic, r.x + triU(33), yc, 26, PG_RGB(pgMist(FG, ESC, tt)), a * al * anim_mistura(c21 ? 0.92f : 0.88f, 1, f));
-  if (l->chev) {
-    const char *ch = l->chev == 2 ? "aj_chevron-up" : "aj_chevron-right";
-    if (c21) pgIcCor(ch, xd - 12, yc, 24, PG_RGB(pgMist(MUDO, ESC2, tt)), a);
-    else pgIcCor(ch, xd - 11, yc, 22, PG_FG, a * 0.66f);
+  if (l->chev) {   // a de "Mais opções" vira fundindo
+    float up = v == &pgV && l->ic && !strcmp(l->ic, "aj_settings-2") ? foco_vivo(pgDono + PGD_CHEV, k, l->chev == 2) : l->chev == 2;
+    int j;
+    for (j = 0; j < 2; j++) {
+      const char *ch = j ? "aj_chevron-up" : "aj_chevron-right";
+      float ac = a * (j ? up : 1 - up);
+      if (ac <= 0.004f) continue;
+      if (c21) pgIcCor(ch, xd - 12, yc, 24, PG_RGB(pgMist(MUDO, ESC2, tt)), ac);
+      else pgIcCor(ch, xd - 11, yc, 22, PG_FG, ac * 0.66f);
+    }
     xd -= c21 ? 36 : 38;
   }
   if (l->liga >= 0) { pgInterruptor(l, xd, yc, tt, a); xd -= 56 + 16; }
@@ -1238,7 +1248,7 @@ static void pgPontPar(int i, int b) {
 }
 static int pgAntResto; static float pgAntRestoA;
 static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, float dy, int viva) {
-  int i, esta = v == &pgV, ed = pgEdOp >= 0 || pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto() || ilha_relogio_focado();
+  int i, esta = v == &pgV, ed = pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto() || ilha_relogio_focado();
   float rol = esta ? pgRol : pgAntRol, rA = esta ? pgRestoA : pgAntRestoA;
   int resto = esta ? pgResto : pgAntResto;
   if (a <= 0.01f) return;
@@ -1255,7 +1265,7 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, floa
     GfxRect r = pgLinhaR(v, i, ilha, dy);
     y = (r.y - dy - ilha.y) / triU(1); h = r.h / triU(1);
     b = pgBorda(y, h, rA);
-    if (l->cab[0]) { float c = pgBorda(y - 42.0f, 42.0f, rA); gfx_opacidade_grupo = g0 * a; pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f * c); }
+    if (l->cab[0]) { float c = pgBorda(y - 42.0f, 42.0f, rA) * (esta ? pgAb[i].a : 1); gfx_opacidade_grupo = g0 * a; pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f * c); }
     if (esta) b *= pgAb[i].a;
     if (b <= 0.004f) continue;
     gfx_opacidade_grupo = g0 * a * b;
@@ -1267,7 +1277,9 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, floa
   if (esta && pgSaemT < 1) for (i = 0; i < pgSaem.n; i++) {
     GfxRect r = pgLinhaR(&pgSaem, i, ilha, dy);
     gfx_opacidade_grupo = g0 * a * pgSaiT(pgSaemT) * pgBorda((r.y - ilha.y) / triU(1), r.h / triU(1), rA);
-    if (gfx_opacidade_grupo > 0.004f) pgLinha(&pgSaem, i, ilha, dy, 1, 0, 0);
+    if (gfx_opacidade_grupo <= 0.004f) continue;
+    pgLinha(&pgSaem, i, ilha, dy, 1, 0, 0);
+    if (pgSaem.l[i].cab[0]) pgTx(TXT_VOD_16M, pgSaem.l[i].cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f);
   }
   if (resto && rA > 0.004f) {
     char b[96];
@@ -1846,8 +1858,8 @@ static void pgDesenhar(void) {
     ajFundo();
     pgP = pgListaA = 0; pgIlhas(1 - x);
     pgP = pgListaA = 1; pgIlhas(x);
-    pgP = pgListaA = 0; gfx_opacidade_grupo = g * triClamp(1 - x / 0.35f, 0, 1); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
-    pgP = pgListaA = 1; gfx_opacidade_grupo = g * triClamp((x - 0.3f) / 0.7f, 0, 1); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
+    pgP = pgListaA = 0; gfx_opacidade_grupo = g * pgSaiT(x); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
+    pgP = pgListaA = 1; gfx_opacidade_grupo = g * triClamp((x - 0.25f) / 0.75f, 0, 1); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
     gfx_opacidade_grupo = g; pgP = p; pgListaA = x;
     return;
   }
