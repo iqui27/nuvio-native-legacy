@@ -2401,7 +2401,24 @@ static int numRaiz(const char *p, const char *f, const char *chave) {
   return valorRaiz(p, f, chave, &v, &vf) ? atoi(v) : 0;
 }
 
-int simkl_eps_vistos(const char *imdb, SimklepsEp **eps, long long **ms, uint64_t sessao) {
+// Is the entry the show `titulo` ("tt1234567" or "tmdb:1234")? TMDB numbers
+// films and shows apart, so the same number can be both: an anime film never is
+// the show, and "tmdbtv" is there when "tmdb" is a film's.
+static int entradaE(const char *p, const char *f, int anime, const char *ids,
+                    const char *idsF, const char *titulo) {
+  char v[24] = "";
+  if (strncmp(titulo, "tmdb:", 5)) {
+    js_texto(ids, idsF, "imdb", v, sizeof v);
+    return v[0] && !strcmp(v, titulo);
+  }
+  long tmdb = strtol(titulo + 5, NULL, 10), id = (long)js_num(ids, idsF, "tmdbtv", 0);
+  if (tmdb <= 0) return 0;
+  js_texto_raiz_em(p, f, "anime_type", v, sizeof v);
+  if (anime && !strcmp(v, "movie")) return 0;
+  return tmdb == (id > 0 ? id : (long)js_num(ids, idsF, "tmdb", 0));
+}
+
+int simkl_eps_vistos(const char *titulo, SimklepsEp **eps, long long **ms, uint64_t sessao) {
   static const char *const tipos[] = { "shows", "anime" };
   char *corpo = NULL;
   int n = 0, cap = 0, ok = 1;
@@ -2413,11 +2430,8 @@ int simkl_eps_vistos(const char *imdb, SimklepsEp **eps, long long **ms, uint64_
   for (int k = 0; k < 2; k++)
     for (const char *p = js_array(corpo, NULL, tipos[k]); ok && p && *p == '{'; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p), *o, *of, *i, *ifim;
-      char id[24] = "";
       if ((!objetoRaiz(p, f, "show", &o, &of) && !objetoRaiz(p, f, "anime", &o, &of)) ||
-          !objetoRaiz(o, of, "ids", &i, &ifim)) continue;
-      js_texto(i, ifim, "imdb", id, sizeof id);
-      if (strcmp(id, imdb)) continue;
+          !objetoRaiz(o, of, "ids", &i, &ifim) || !entradaE(p, f, k, i, ifim, titulo)) continue;
       for (const char *t = arrayRaiz(p, f, "seasons"); ok && t; t = js_prox(js_fim(t))) {
         const char *tf = js_fim(t);
         int temp = numRaiz(t, tf, "number");

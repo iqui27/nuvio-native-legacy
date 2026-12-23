@@ -146,6 +146,23 @@ int main(void) {
     assert(simkl_eps_vistos("tt3", &e, &ms, 41) == 0 && !e && !ms);
     assert(simkl_eps_vistos("tt404", &e, &ms, 41) == 0);
     assert(simkl_eps_vistos("tt1", &e, &ms, 42) == -1);   // another profile's session
+    // The same shows by TMDB number. A film's number can be equal to a show's.
+    { static const char tm[] =
+#define V(t, n, s) "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":" n ",\"watched_at\":\"1970-01-01T00:00:05Z\",\"tvdb\":{\"season\":" t ",\"episode\":" n "}" s "}]}]"
+        "{\"shows\":[{\"show\":{\"ids\":{\"tmdb\":\"77\",\"imdb\":\"tt1\"}}," V("1", "1", "") "},"
+        "{\"show\":{\"ids\":{\"tmdb\":\"770\"}}," V("1", "2", "") "}],"
+        "\"anime\":[{\"anime_type\":\"tv\",\"show\":{\"ids\":{\"tmdb\":78}}," V("1", "3", "") "},"
+        "{\"anime_type\":\"ona\",\"show\":{\"ids\":{\"tmdb\":\"78\"}}," V("2", "4", "") "},"
+        "{\"anime_type\":\"movie\",\"show\":{\"ids\":{\"tmdb\":\"78\"}}," V("0", "5", "") "},"
+        "{\"anime_type\":\"special\",\"show\":{\"ids\":{\"tmdb\":\"77\",\"tmdbtv\":\"78\"}}," V("0", "6", "") "}],\"movies\":[]}";
+#undef V
+      pthread_mutex_lock(&trava); trocar(&bibCorpo, strdup(tm)); pthread_mutex_unlock(&trava);
+      assert(simkl_eps_vistos("tmdb:77", &e, &ms, 41) == 1 && e[0].tvdb.e == 1);
+      free(e); free(ms);
+      assert(simkl_eps_vistos("tmdb:78", &e, &ms, 41) == 3 && e[0].tvdb.e == 3 && e[1].tvdb.t == 2 && e[2].tvdb.e == 6);
+      free(e); free(ms);
+      assert(simkl_eps_vistos("tmdb:7", &e, &ms, 41) == 0 && simkl_eps_vistos("tmdb:", &e, &ms, 41) == 0);
+      assert(simkl_eps_vistos("", &e, &ms, 41) == 0); }
     pthread_mutex_lock(&trava);
     trocar(&bibCorpo, NULL); bibSessao = 0; bibGeracao = 0;
     pthread_mutex_unlock(&trava);

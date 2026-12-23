@@ -30,7 +30,7 @@ static int conferidasApos(int n) {   // waits for the n-th, and for one too many
   return __atomic_load_n(&conferidas, __ATOMIC_ACQUIRE);
 }
 int simkl_eps_vistos(const char *imdb, SimklepsEp **eps, long long **ms, uint64_t s) {
-  assert(!strchr(imdb, ':'));   // never "tt1:2:8"
+  assert(!strncmp(imdb, "tmdb:", 5) ? !strchr(imdb + 5, ':') : !strchr(imdb, ':'));   // never "tt1:2:8"
   assert(s == sessao);
   *eps = NULL; *ms = NULL;
   if (!temBib) return -1;
@@ -44,7 +44,7 @@ static pthread_cond_t gc = PTHREAD_COND_INITIALIZER;
 static int segurar, esperando;
 static char *ref(const char *imdb, SimklepsFonte f) {
   pthread_mutex_lock(&gm);
-  assert(!strcmp(imdb, "tt1"));
+  assert(!strcmp(imdb, "tt1") || !strcmp(imdb, "tmdb:77"));
   pedidas[f]++;
   esperando++; pthread_cond_broadcast(&gc);
   while (segurar) pthread_cond_wait(&gc, &gm);
@@ -308,6 +308,23 @@ int main(void) {
   simklvisto_lista("tt1", SIMKLEPS_ADDON, "{\"meta\":{\"videos\":[]}}", sessao);
   assert(vistoep_n() == 0);
   puts("ok  not linked, other IDs and empty lists do nothing");
+
+  // A page known only by its TMDB number, as some catalogues open them.
+  zerar();
+  refCorpo[SIMKLEPS_NUVIO] = TMDB;
+  simklvisto_antecipar("tmdb:77:1:2", sessao); calmo();
+  assert(pedidas[1] == 1);
+  simklvisto_lista("tmdb:77", SIMKLEPS_ADDON, TVDB, sessao); calmo();
+  assert(vistoep_estado("tmdb:77", 1, 1) == 1 && vistoep_estado("tmdb:77", 2, 1) == 1);
+  assert(vistoep_estado("tmdb:77", 1, 3) == -1 && vistoep_estado("tmdb:78", 1, 1) == -1 && pedidas[1] == 1);
+  simklvisto_lista("tmdb:78", SIMKLEPS_NUVIO, TMDB, sessao);   // two of them do not mix
+  assert(vistoep_estado("tmdb:78", 1, 3) == 1 && vistoep_estado("tmdb:77", 1, 3) == -1);
+  { int antes = vistoep_n();
+    simklvisto_lista("tmdb:", SIMKLEPS_NUVIO, TMDB, sessao);
+    simklvisto_lista("tmdb:m77", SIMKLEPS_NUVIO, TMDB, sessao);
+    simklvisto_lista("tvdb:77", SIMKLEPS_NUVIO, TMDB, sessao);
+    assert(vistoep_n() == antes); }
+  puts("ok  a page opened by its TMDB number has its marks");
 
   // Unlinked: the marks go and do not come back with the page; linked again they
   // do, without opening it.

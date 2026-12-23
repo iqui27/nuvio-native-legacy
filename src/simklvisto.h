@@ -17,7 +17,8 @@
 #include "simkleps.h"
 #include <stdint.h>
 
-// The list chosen for the page of `imdb`, as its provider answered it (the
+// The list chosen for the page of `imdb` ("tt1234567" or "tmdb:1234", with or
+// without an episode; any other id is ignored), as its provider answered it (the
 // /meta body), not the rows on screen: reopening a page can leave rows of an
 // earlier list beside the new ones. `fonte` says whose numbers it uses.
 void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo,

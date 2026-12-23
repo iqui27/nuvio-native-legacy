@@ -1,4 +1,5 @@
 #include "simklvisto.h"
+#include "idbase.h"
 #include "js.h"
 #include "perfisessao.h"
 #include "simkl.h"
@@ -94,6 +95,14 @@ static int listaLer(const char *corpo, Lista *x) {
 }
 
 static SimklepsLista ver(const Lista *x) { return (SimklepsLista){ x->l, x->n }; }
+
+// The show a page's id names, without the episode; 0 = none that Simkl's
+// library can be searched by.
+static int tituloDe(const char *pagina, char *id, size_t tam) {
+  idbase_copiar(pagina, id, tam);
+  if (!strncmp(id, "tt", 2)) return 1;
+  return !strncmp(id, "tmdb:", 5) && id[5] && !id[5 + strspn(id + 5, "0123456789")];
+}
 
 static Vaga *vagaDe(const char *id, uint64_t sessao) {
   for (int i = 0; i < VAGAS; i++)
@@ -235,8 +244,7 @@ void simklvisto_antecipar(const char *imdb, uint64_t sessao) {
   long long *ms = NULL;
   char id[24];
   int n;
-  if (!imdb || strncmp(imdb, "tt", 2) || !simkl_ativo()) return;
-  snprintf(id, sizeof id, "%.*s", (int)strcspn(imdb, ":"), imdb);
+  if (!tituloDe(imdb, id, sizeof id) || !simkl_ativo()) return;
   pthread_mutex_lock(&trava);
   n = nv_perfil_sessao_atual(sessao) ? simkl_eps_vistos(id, &eps, &ms, sessao) : 0;
   if (n > 0 && simkleps_diferem(eps, n)) {
@@ -254,8 +262,7 @@ void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, 
   Lista nova;
   Vaga *v;
   char id[24];
-  if (!imdb || strncmp(imdb, "tt", 2) || !simkl_ativo() || !listaLer(corpo, &nova)) return;
-  snprintf(id, sizeof id, "%.*s", (int)strcspn(imdb, ":"), imdb);
+  if (!tituloDe(imdb, id, sizeof id) || !simkl_ativo() || !listaLer(corpo, &nova)) return;
   pthread_mutex_lock(&trava);
   v = vagaPara(id, sessao);
   // The same show again keeps what it was compared with, so its marks do not

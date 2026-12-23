@@ -1520,6 +1520,7 @@ int main(void) {
     c = smkRef("tt13293588", SIMKLEPS_NUVIO);    assert(c && !strcmp(c, NUVIO) && nPedidos == 0); free(c);
     c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && !strcmp(c, CINE) && nPedidos == 1); free(c);
     c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && nPedidos == 1); free(c);
+    c = smkRef("tmdb:77", SIMKLEPS_CINEMETA); assert(!c && nPedidos == 1);   // it knows IMDb only
 
     SMK_PREPARAR();
     rota("catalog.nuvio.tv", NULL); rota("cinemeta", CINE);

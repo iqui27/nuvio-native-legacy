@@ -9536,6 +9536,7 @@ static char *simklReferencia(const char *id, SimklepsFonte fonte) {
   c = metaCacheObter(pagina);
   if (c && metaprov_quem(c) == quer) return c;
   free(c);
+  if (quer == METAPROV_CINEMETA && !idbase_e_imdb(id)) return NULL;   // it knows no other
   snprintf(chave, sizeof chave, "ref%d/series/%s", quer, id);
   if ((c = metaCacheObter(chave))) return c;
   if (metaNegAtiva(chave)) return NULL;
