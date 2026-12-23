@@ -62,8 +62,8 @@ static float cbChegaT = 9.0f;
 #define CB_CHEGA_DUR  0.5f    // cada desenho assenta em 500 ms
 #define CB_CHEGA_CASC 0.16f   // atraso do topo ao pe da tela
 #define CB_CHEGA_S (CB_CHEGA_DUR + CB_CHEGA_CASC)
-#define CB_CHEGA_ESPERA 0.05f // o novo comeca quando o antigo ja vai na metade
-#define CB_SAI_MS     110.0f
+#define CB_CHEGA_ESPERA 0.08f // o novo comeca quando o antigo ja nao se le
+#define CB_SAI_MS     100.0f
 // Descida do hero para a primeira secao: segundos desde o Baixo no hero. A
 // tira de episodios, o trilho e a sinopse entram em cascata por este relogio.
 static float cbEntraT = 9.0f;
@@ -1296,7 +1296,11 @@ static void cbEpisodios(float a) {
   // O texto fica atras dos cartoes: o que chega passa na frente dele. Com a
   // tecla presa (a tira varios cartoes atras do foco) ele vem para a frente.
   if (cbEpTxt.sai > 0.0f) cbEpTexto(cat_episodio(idx, cbEpTxtDe), a * cbEpTxt.sai, NULL);
-  cbEpTexto(cbEp(cbEpCol), a, &cbEpTxt);
+  { // Num passo so, ele acende quando o cartao ja passou; correndo, nao apaga.
+    static int corre;
+    float d = fabsf(cbEpPos - (float)cbEpCol);
+    if (d > 1.3f) corre = 1; else if (d <= 0.0f) corre = 0;
+    cbEpTexto(cbEp(cbEpCol), a * (corre ? 1.0f : anim_clamp((0.45f - d) / 0.3f, 0.0f, 1.0f)), &cbEpTxt); }
   // Troca de temporada (M-19): a tira velha sai enquanto a nova entra, as duas
   // para o mesmo lado (140 px); na ponta da temporada elas seguem emendadas.
   if (cbEpSaiTemp >= 0)
