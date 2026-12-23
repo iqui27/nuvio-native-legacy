@@ -420,6 +420,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   if ((float)l.w > maxW && maxW > 0) l.w = (int)maxW;
   return l;
 }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
 }

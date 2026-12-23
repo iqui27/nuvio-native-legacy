@@ -13871,7 +13871,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   if (debFolhaOp && !nv_perfil_sessao_atual(debFolhaSessao)) debFolhaFechar();
   ajLegendaEspelhar(); ajIptvEspelhar();
   AJ_ESCALA_INI();
-  int route=tourAberto+frAberta*8+(ffCategoria+2)*128;   // 2.1: ilhas, editor e rotas animam por conta propria
+  // 2.1: ilhas, editor e rotas animam por conta propria; na TV, tambem o tour e as folhas (zerar aqui apagava a tela inteira num quadro).
+  int route=triBladeLayout()?0:tourAberto+frAberta*8+(ffCategoria+2)*128;
   if(screenRoute!=route){screenRoute=route;screenReveal=0;}
   screenReveal=ajustes_animacoes_reduzidas()?!sair:anim_mola(screenReveal,!sair,dt,NV_MOLA_TELA);
   guiaAtualizar(dt);

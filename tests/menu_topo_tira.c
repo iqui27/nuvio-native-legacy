@@ -10,6 +10,7 @@
 #include "ilha.h"
 #include "layout.h"
 #include "menu.h"
+#include "relogiocap.h"
 #include "text.h"
 #include "dados.h"
 #include "escala.h"
@@ -77,11 +78,12 @@ int main(void) {
     assert(g.n >= 5 && !g.cortado);
     assert(PERTO(g.h, 48.0f, 0.01f));                                  // capsula 48
     assert(PERTO(g.trilha[3], 60.0f, 0.01f));                          // + inset 6
-    // A27: avatar chip, trilha e ilha do relogio sao uma familia: mesmo topo,
-    // mesma altura (capsulas de raio h/2), margens 64/64.
-    assert(PERTO(g.trilha[1], NV_ILHA_Y, 0.01f) && PERTO(g.trilha[3], NV_ILHA_H, 0.01f));
-    assert(PERTO(g.trilha[1], 32.0f, 0.01f) && PERTO(NV_ILHA_MARGEM_D, g.avatar[0], 0.01f));
-    cy = NV_ILHA_Y + NV_ILHA_H * 0.5f;                                 // a linha da ilha
+    // A27: avatar chip, trilha e ilha do relogio sao uma familia: mesma linha de
+    // centro, mesma altura (capsulas de raio h/2), margens 64/64. Na TV a linha
+    // e a da capsula unica do relogio (relogiocap.h).
+    assert(PERTO(g.trilha[3], NV_ILHA_H, 0.01f));
+    assert(PERTO(NV_ILHA_MARGEM_D, g.avatar[0], 0.01f));
+    cy = layout_tv_ativo() ? REL_YC : NV_ILHA_Y + NV_ILHA_H * 0.5f;    // a linha da ilha
     assert(PERTO(g.trilha[1] + g.trilha[3] * 0.5f, cy, 0.01f));
     assert(PERTO(g.y + g.h * 0.5f, cy, 0.01f));
     assert(PERTO(g.avatar[1], g.trilha[1], 0.01f) && PERTO(g.avatar[3], g.trilha[3], 0.01f));

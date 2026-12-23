@@ -144,7 +144,11 @@ static void pessoaTexto(float x0, float y, float h, float larg, const char *nome
 static void addTecla(SDL_Keycode k, int voltar, int repete);
 #define spComKicker    (comResumo())
 #define SP_KICK_Y      (SP_Y + 32.0f)
-#define SP_CAB_Y       (SP_Y + (spComKicker ? 62.0f : 32.0f))   /* a linha de 56 */
+#define SP_CAB_POUSO   (SP_Y + (spComKicker ? 62.0f : 32.0f))   /* a linha de 56 */
+// Na troca de aba a linha desce ou sobe os 30 do resumo na mola do foco; o corpo
+// ja nasce no lugar final. cabDy e o que falta para o pouso.
+static float cabDy;
+#define SP_CAB_Y       (SP_CAB_POUSO + cabDy)
 #define SP_CAB_H       56.0f
 #define SP_TIT_Y       (SP_CAB_Y + 4.0f)
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
@@ -164,7 +168,7 @@ static void addTecla(SDL_Keycode k, int voltar, int repete);
 #define SP_FOCO_AR      (painelAmigos() ? 0.f : 14.0f)
 /* O conteudo comeca 16 abaixo do cabecalho (y174 com resumo, y144 sem); o
    recorte da lista abre SP_FOCO_AR antes dele. */
-#define SP_LISTA_Y     (SP_CAB_Y + SP_CAB_H + 16.0f - 14.0f)
+#define SP_LISTA_Y     (SP_CAB_POUSO + SP_CAB_H + 16.0f - 14.0f)
 // ALTURA PELO CONTEUDO (D1 ZaUJW, regra geral): cada aba mede onde o conteudo
 // termina (spFim/senseFim, sem a rolagem) e o painel fica com esse fim + 24,
 // piso 360 (624 em lista ou grade que rola), teto 992. spAltAtual anda ate o
@@ -602,12 +606,23 @@ static float spPainelDx(void);
 static float trocaT = 1.0f, trocaV;
 // A opacidade anda num relogio proprio, nao na mola: com ela o corpo novo levava
 // ~7 quadros para se ler (um vazio no meio da troca) e os dois titulos se
-// escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120; corpo em 100.
+// escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120. Corpo: o que
+// sai e pintado uma vez num alvo proprio (corpoAnt) e se apaga em 80 ms; o novo
+// acende a partir de 40, quando o antigo ja vai no fim. Sem ele o painel ficava
+// preto por tres quadros; juntos desde o comeco, as listas se escreviam uma
+// sobre a outra.
 static float trocaMs = 1000.0f;
+#define SP_CORPO_SAI_MS   80.0f
+#define SP_CORPO_ENTRA_MS 40.0f
+static GfxMini corpoAnt;
+static float corpoAntH;
+static void corpoAntGuardar(void);
+static void corpoAntSoltar(void) { gfx_mini_liberar(&corpoAnt); corpoAntH = 0.0f; }
 static int trocaDir;
 // Animacoes reduzidas: a aba so funde, nada desliza.
 static float trocaAnda(void) { return ajustes_animacoes_reduzidas() ? 0.0f : 1.0f; }
 static char tituloAnt[96];
+static char resumoAgora[160], resumoAnt[160];   // o resumo acima do titulo, "" sem ele
 // O cabecalho em foco: a faixa de abas aberta (D1-09) e o titulo em pilula
 // (D1-08), cada um na mola do foco. focoMemoria e quanto a linha de origem fica
 // marcada enquanto o controle esta la em cima.
@@ -2363,7 +2378,7 @@ static int nVisiveis(void) {
 
 // A BARRA DE OPCOES (Ordenar, Agrupar, Estilo, categorias) mora entre as abas
 // e a lista, e empurra a lista SP_OPC_EXTRA para baixo so quando existe.
-#define SP_OPC_Y     (SP_CAB_Y + SP_CAB_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f))   /* vgCDw: chips em y182; OK9s4: 174 */
+#define SP_OPC_Y     (SP_CAB_POUSO + SP_CAB_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f))   /* vgCDw: chips em y182; OK9s4: 174 */
 #define SP_INTERNO_D2 696.0f
 #define SP_OPC_H     (aba == SP_ABA_SOCIAL ? 40.0f : 44.0f)   /* vgCDw: 44; OK9s4: 40 */
 #define SP_OPC_EXTRA (SP_OPC_Y + SP_OPC_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f) - 14.0f - SP_LISTA_Y)   /* 1a linha em y250; OK9s4: y230 */
@@ -2951,6 +2966,8 @@ static void trocaIniciar(int dir) {
   if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaV = 0.0f; return; }
   if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
+  snprintf(resumoAnt, sizeof resumoAnt, "%s", resumoAgora);
+  corpoAntGuardar();
   trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
 }
 static void agMesAbrir(void) {
@@ -4941,6 +4958,11 @@ void spainel_atualizar(float dt, Uint32 agora) {
     entrada = anim_clamp(entradaP, 0.0f, 1.0f);
   }
   trocaMs = fminf(1000.0f, trocaMs + dt * 1000.0f);
+  { static float pouso = -1.0f;
+    float p = SP_CAB_POUSO;
+    if (pouso >= 0.0f && trocaT < 1.0f) cabDy += pouso - p;   // continua de onde a linha estava
+    pouso = p;
+    cabDy = entrada < 0.9f || ajustes_animacoes_reduzidas() ? 0.0f : anim_mola(cabDy, 0.0f, dt, NV_MOLA_FOCO); }
   if (ajustes_animacoes_reduzidas()) { trocaT = fminf(1.0f, trocaT + dt * 1000.0f / SP_MOV_REDUZIDO_MS); trocaV = 0.0f; }
   else trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
@@ -8797,12 +8819,12 @@ static void painelSolido(GfxRect p, float raioPx, float a) {
                             (NV_C_HOME21_C_0F1012 & 0xFFFFFF00u) | al };
   gfx_degrade(p, raioPx, 0, 3, pos, cor);
 }
+static void desenharCorpo(float xp, float x, float a, Uint32 agora);
 static void desenharPainel(Uint32 agora) {
-  float a = entrada, vf = spVeuFator(), x, y, xp, xl, al;
+  float a = entrada, vf = spVeuFator(), x, xp, xl, al;
   float ph = spAltura();
   float raioPainel = painelAmigos() ? NV_R_ISLAND : SP_RAIO;
   float raioForma = ph > 1.0f ? raioPainel / ph : 0.0f;   // fracao da ALTURA
-  int i;
   const int vid = ajustes_vidro() != 0;
   GLuint blurTex = 0;
   char buf[160];
@@ -8810,6 +8832,7 @@ static void desenharPainel(Uint32 agora) {
   if (raioForma > 0.5f) raioForma = 0.5f;
   morfOn = 0;
   spPont = 0;
+  if (corpoAnt.tex && (trocaMs >= 1000.0f || entrada < 0.2f)) corpoAntSoltar();
   if (entrada < 0.002f && vf < 0.002f) return;
   spPont = entrada > 0.999f && trocaT >= 0.999f && spPontVale();
 
@@ -8956,10 +8979,15 @@ static void desenharPainel(Uint32 agora) {
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
-  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp(trocaMs / 100.0f, 0.0f, 1.0f);
-    if (spComKicker) dkTexto(20, 500, buf, NV_C_GLASS_FG_66,
+  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - (corpoAntH > 0.0f ? SP_CORPO_ENTRA_MS : 0.0f)) / 100.0f, 0.0f, 1.0f);
+    float sai = 1.0f - anim_clamp(trocaMs / 80.0f, 0.0f, 1.0f), fr = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - 80.0f) / 120.0f, 0.0f, 1.0f);
+    snprintf(resumoAgora, sizeof resumoAgora, "%s", spComKicker ? buf : "");
+    if (!strcmp(resumoAgora, resumoAnt)) fr = 1.0f;
+    else if (tt < 0.999f && resumoAnt[0] && sai > 0.0f)
+      dkTexto(20, 500, resumoAnt, NV_C_GLASS_FG_66, SP_X + x + 32.0f, SP_KICK_Y, SP_INTERNO, a * sai);
+    if (resumoAgora[0]) dkTexto(20, 500, resumoAgora, NV_C_GLASS_FG_66,
                              SP_X + x + 32.0f + (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
-                             SP_KICK_Y, SP_INTERNO, a * ft);
+                             SP_KICK_Y, SP_INTERNO, a * fr);
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
     xl = (float)trocaDir * trocaAnda() * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
@@ -9002,8 +9030,18 @@ static void desenharPainel(Uint32 agora) {
     }
     if (temAbas()) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
   }
-  float base = listaBase();
-  x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
+  if (corpoAntH > 0.0f && trocaMs < SP_CORPO_SAI_MS) {
+    float some = 1.0f - trocaMs / SP_CORPO_SAI_MS;
+    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp - (float)trocaDir * trocaAnda() * SP_TROCA_DESLIZE * trocaT, SP_Y, SP_W, corpoAntH },
+                      0.0f, a * some);
+  }
+  // dai para baixo e o corpo, que desliza na troca
+  desenharCorpo(xp, xp + xl, a * al, agora);
+}
+// So o corpo da aba (ou da folha que a cobre), dentro do recorte de quem chama.
+static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
+  float base = listaBase(), y;
+  int i;
   if (catForm && !editando) {
     desenhaCatForm(x, a);
     gfx_sem_recorte();
@@ -9295,7 +9333,26 @@ static void desenharPainel(Uint32 agora) {
     }
     gfx_sem_recorte();
   }
-  if (!painelAmigos()) spDesenhaFadeInferior(xp, base, ph, a, vid, blurTex != 0);
+  // O esvanecer da base mora sobre o material do painel: fora dele (corpoAnt) nao ha o que cobrir.
+  if (!painelAmigos() && !gfx_mini_ativo())
+    spDesenhaFadeInferior(xp, base, spAltura(), a, ajustes_vidro() != 0, spUltimoBlurUsado);
+}
+// Pinta o corpo que esta saindo, antes de a aba mudar. Com a tecla presa nao: a
+// faixa corre e o corpo so assenta no fim.
+static void corpoAntGuardar(void) {
+  float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
+  int pont = spPont;
+  int corre = trocaMs < 160.0f;
+  corpoAntH = 0.0f;
+  if (corre || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  if (!gfx_mini_alvo(&corpoAnt, (int)(SP_W * esc + 0.5f), (int)(spAltura() * esc + 0.5f))) return;
+  gfx_mini_comecar(&corpoAnt, SP_X, SP_Y, esc);
+  gfx_opacidade_grupo = 1.0f; spPont = 0;
+  desenharCorpo(0.0f, 0.0f, 1.0f, SDL_GetTicks());
+  gfx_opacidade_grupo = grupo; spPont = pont;
+  if (!gfx_mini_ativo()) return;
+  gfx_mini_terminar();
+  corpoAntH = spAltura();
 }
 
 const char *spainel_foco_social(void) {

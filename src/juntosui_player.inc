@@ -258,8 +258,23 @@ static GfxRect f10p_tela_rect(const F10UiCtx *ctx) {
 }
 
 /* Desenha casca de superficie (Folha ou Pergunta) respeitando Vidro x Solido (sem blur no Solido). */
+/* A caixa nasce da capsula da hora e volta a ela. Sem os controles na tela nao ha
+ * capsula por baixo: ela acende ao sair do canto e apaga ao chegar, sem estalo. */
+static float f10p_caixa_alfa(const F10UiCtx *ctx, F10Frame fr, int semCapsula) {
+  float a = f10_caixa_alfa(fr, ctx->reduzido);
+  if (semCapsula && !ctx->reduzido) a *= (float)f10_smoothstep(fr.g / 0.35);
+  return a;
+}
+
+/* No canto a caixa tem o vidro da capsula e passa ao da folha enquanto cresce. */
+static void f10p_vidro_caixa(GfxRect r, float raio, float a, float g) {
+  float k = layout_tv_ativo() ? (float)f10_smoothstep(g / 0.5) : 1.0f;
+  if (k < 1.0f) gfx_material_tv(r, raio, GFX_MAT_ILHA, a * (1.0f - k));   /* os dois inteiros somavam e escureciam no meio */
+  gfx_vidro_folha(r, raio, a * k);
+}
+
 static void f10p_desenhar_casca(const F10UiCtx *ctx, GfxRect r, float raioPx,
-                                int modal, float veuA, float alpha) {
+                                float g, float veuA, float alpha) {
   int vid = f10p_vidro(ctx);
   float raio = (r.h > 1.0f) ? (raioPx / r.h) : 0.0f;
   if (raio > 0.5f) raio = 0.5f;
@@ -275,9 +290,8 @@ static void f10p_desenhar_casca(const F10UiCtx *ctx, GfxRect r, float raioPx,
   if (vid) {
     int rimAnt = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
-    (void)modal;
-    gfx_vidro_folha(r, raio, alpha);
-    gfx_luz_canto(r, raio, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * alpha);
+    f10p_vidro_caixa(r, raio, alpha, g);
+    gfx_luz_canto(r, raio, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.07f * alpha * fminf(1.0f, g));
     gfx_vidro_sem_aro = rimAnt;
   } else {
     f10p_cor_tok(r, raio, NV_C_SOLID_SHEET_BG, alpha);
@@ -382,6 +396,7 @@ static void f10p_chat_inserir(F10UiCtx *ctx, const JsMotor *m, F10MsgKind kind,
   if (ctx->chatHistN < F10_UI_CHAT_MAX) {
     ctx->chatHist[ctx->chatHistN++] = ctx->chat[0];
   } else {
+    ctx->chatHistSaiu = ctx->chatHist[0];
     memmove(&ctx->chatHist[0], &ctx->chatHist[1], sizeof(ctx->chatHist[0]) * (F10_UI_CHAT_MAX - 1));
     ctx->chatHist[F10_UI_CHAT_MAX - 1] = ctx->chat[0];
   }
@@ -569,6 +584,10 @@ static void f10p_ilha_trocar(F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const char *i
     /* M9: troca durante aviso parte da largura atual e preserva texto anterior para crossfade. */
     if (ctx->ilhaAvisoAtual != F10_AVISO_NENHUM && ctx->surfIlha.active) {
       snprintf(ctx->ilhaTextoAnt, sizeof ctx->ilhaTextoAnt, "%s", ctx->ilhaTexto);
+      snprintf(ctx->ilhaRostoUrlAnt, sizeof ctx->ilhaRostoUrlAnt, "%s", ctx->ilhaRostoUrl);
+      snprintf(ctx->ilhaRostoNomeAnt, sizeof ctx->ilhaRostoNomeAnt, "%s", ctx->ilhaRostoNome);
+      snprintf(ctx->ilhaIconeAnt, sizeof ctx->ilhaIconeAnt, "%s", ctx->ilhaIcone);
+      ctx->ilhaTipoAnt = ctx->ilhaAvisoAtual;
       ctx->ilhaLarguraAtual = f10_m9_width(ctx->ilhaLarguraAtual, ctx->ilhaLarguraAlvo,
                                            ctx->surfIlha.last.g, ctx->reduzido);
     } else {
@@ -584,6 +603,7 @@ static void f10p_ilha_trocar(F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const char *i
     /* Apenas dispara nova curva de abertura quando o tipo muda ou a ilha estava fechada.
      * Em contadores M11 (N05 / N02), trocar o segundo e seco sem reanimar a largura! */
     if (mudouTipo || !ctx->surfIlha.active || !ctx->surfIlha.open) {
+      f10_surf_reset(&ctx->surfIlha);   /* a largura ja parte da que esta na tela */
       f10_surf_open(&ctx->surfIlha, agoraMs);
     }
   }
@@ -755,12 +775,75 @@ static void f10p_ilha_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
   }
 }
 
+/* Marca e frase de um aviso. `esq` e a borda da pilula ja aberta: o conteudo
+ * nasce no lugar e a pilula, que ainda cresce, so o descobre. */
+static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const char *icone,
+                               const char *rostoUrl, const char *rostoNome, const char *texto,
+                               float esq, float sepX, uint64_t agoraMs, float a) {
+  const float y = 31.0f, h = 64.0f, textoX = esq + 22.0f + 24.0f + 14.0f;
+  /* No N05 a pilula tem largura fixa (453): a folga ate o fio cobre os digitos mais largos. */
+  float maxTxtW = sepX - (tipo == F10_AVISO_N05_ESPERA ? 6.0f : 15.0f) - textoX;
+  GfxRect marca = { esq + 22.0f, y + 20.0f, 24.0f, 24.0f };
+  if (a <= 0.01f) return;
+
+  if (tipo == F10_AVISO_RECONECTANDO) {
+    /* P-08: as duas setas da prancha, girando no ritmo do M10 (paradas no reduzido). */
+    F10Spinner sp = ctx->reconSpin;
+    F10SpinnerPose spPose = f10_m10_step(&sp, 0.0, sp.frozen, sp.resolving, ctx->reduzido);
+    f10p_icone_girado(marca, "aj_refresh-cw",
+                      ctx->reduzido ? 0.0f : (float)spPose.start_turns, NV_C_GLASS_FG,
+                      (float)spPose.ring_alpha * a);
+  } else if (tipo == F10_AVISO_N02_POSSE) {
+    /* P3 #5 (P-15): avatar do usuario no lugar da coroa verde (ref pMxHD.png). */
+    const char *euNome = f10p_eu_avatar_nome(ctx, f10p_ptr_m, NULL);
+    const char *euUrl = f10p_eu_avatar_url(ctx, f10p_ptr_m, NULL);
+    f10p_desenhar_avatar_circulo(marca, euUrl, euNome, "nuvio:eu", 0, a);
+  } else if (rostoNome[0] &&
+             (tipo == F10_AVISO_N05_ESPERA || tipo == F10_AVISO_N02_CONTROLE || tipo == F10_AVISO_MSG ||
+              tipo == F10_AVISO_TRAVA_SAIU || tipo == F10_AVISO_COMPANION)) {
+    f10p_desenhar_avatar_circulo(marca, rostoUrl, rostoNome, rostoNome, 1, a);
+  } else {
+    uint32_t icTok = tipo == F10_AVISO_CAIU ? NV_C_V3_ERRO
+                   : tipo == F10_AVISO_RECONECTADO ? NV_C_PRESSURE_OK
+                   : NV_C_GLASS_FG;
+    f10p_icone_tok(marca, icone[0] ? icone : "aj_users", icTok, a);
+  }
+
+  /* M11 N05: 453x64 em x1419, 2 digitos tabulares fixos e nome truncado ANTES dos segundos! */
+  if (tipo == F10_AVISO_N05_ESPERA && ctx->island.n05_active && maxTxtW > 40.0f) {
+    uint64_t seg = f10_n05_seconds(&ctx->island, agoraMs);
+    char pref[128], segBuf[24], refSeg[24];
+    TxtLinha lRef, lSeg, lDot, lPref;
+    float segBoxW, prefMaxW, dx;
+    const float vao = 6.0f;
+    snprintf(refSeg, sizeof refSeg, i18n("%d s"), 88);
+    lRef = txt_linha(TXT_PAPEL_BODY, refSeg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    segBoxW = (float)lRef.w + 2.0f;
+    snprintf(segBuf, sizeof segBuf, i18n("%d s"), (int)seg);
+    lSeg = txt_linha(TXT_PAPEL_BODY, segBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    lDot = txt_linha(TXT_PAPEL_BODY, "·", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    snprintf(pref, sizeof pref, i18n("Esperando %s"),
+             ctx->island.n05_member_name[0] ? ctx->island.n05_member_name : "?");
+    prefMaxW = maxTxtW - segBoxW - (float)lDot.w - 2.0f * vao;
+    if (prefMaxW < 40.0f) prefMaxW = 40.0f;
+    lPref = txt_linha_corta(TXT_PAPEL_BODY, pref, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, prefMaxW);
+    txt_desenhar_alpha(lPref, textoX, y + (h - (float)lPref.h) * 0.5f, a);
+    dx = textoX + (float)lPref.w + vao;
+    txt_desenhar_alpha(lDot, dx, y + (h - (float)lDot.h) * 0.5f, a);
+    dx += (float)lDot.w + vao;
+    txt_desenhar_alpha(lSeg, dx, y + (h - (float)lSeg.h) * 0.5f, a);
+  } else if (maxTxtW > 20.0f) {
+    /* P-10: na queda so o icone e vermelho; a frase fica branca. */
+    f10p_texto_tok(TXT_PAPEL_BODY, texto, textoX, y + 19.0f, NV_C_GLASS_FG, a, maxTxtW + 2.0f);
+  }
+}
+
 static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   F10Frame fr;
   double wCur;
   GfxRect r;
-  int vid;
-  float alpha = 1.0f;
+  int vid, trocando;
+  float alpha;
 
   if (!ctx || !ctx->surfIlha.active || ctx->ilhaAvisoAtual == F10_AVISO_NENHUM) return;
   /* Camada modal/folha/regua tem prioridade sobre o aviso passivo na Ilha. */
@@ -774,6 +857,8 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
                                   wCur, (float)fr.g, (float)fr.body);
     return;
   }
+  trocando = ctx->ilhaTextoAnt[0] && ctx->surfIlha.open;
+  alpha = trocando ? 1.0f : f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
 
   vid = f10p_vidro(ctx);
   r = (GfxRect){ (float)(1872.0 - wCur), 31.0f, (float)wCur, 64.0f };
@@ -782,86 +867,27 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   if (vid) {
     int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
-    gfx_vidro_folha(r, 0.5f, alpha);
+    f10p_vidro_caixa(r, 0.5f, alpha, trocando || ctx->reduzido ? 1.0f : (float)fr.g);
     gfx_vidro_sem_aro = rim;
   } else {
     f10p_cor_tok(r, 0.5f, NV_C_ISLAND_SOLID_FILL, alpha);
   }
   f10p_anel_tok(r, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, alpha);
 
-  if (fr.body > 0.01) {
-    float bodyA = (float)fr.body;
-    float contentLeft = r.x + 22.0f;
-    float textoX = contentLeft + 24.0f + 14.0f;
-    float sepX = r.x + r.w - 22.0f - 129.0f - 15.0f;
-    /* No N05 a pilula tem largura fixa (453): a folga ate o fio cobre os digitos mais largos. */
-    float maxTxtW = sepX - (ctx->ilhaAvisoAtual == F10_AVISO_N05_ESPERA ? 6.0f : 15.0f) - textoX;
-    GfxRect marca = { contentLeft, r.y + 20.0f, 24.0f, 24.0f };
+  {
+    const float sepX = r.x + r.w - 22.0f - 129.0f - 15.0f;
     GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 8.0f, r.y, r.w - 16.0f, r.h);
-
-    if (ctx->ilhaAvisoAtual == F10_AVISO_RECONECTANDO) {
-      /* P-08: as duas setas da prancha, girando no ritmo do M10 (paradas no reduzido). */
-      F10Spinner sp = ctx->reconSpin;
-      F10SpinnerPose spPose = f10_m10_step(&sp, 0.0, sp.frozen, sp.resolving, ctx->reduzido);
-      f10p_icone_girado(marca, "aj_refresh-cw",
-                        ctx->reduzido ? 0.0f : (float)spPose.start_turns, NV_C_GLASS_FG,
-                        (float)spPose.ring_alpha * bodyA);
-    } else if (ctx->ilhaAvisoAtual == F10_AVISO_N02_POSSE) {
-      /* P3 #5 (P-15): avatar do usuario no lugar da coroa verde (ref pMxHD.png). */
-      const char *euNome = f10p_eu_avatar_nome(ctx, f10p_ptr_m, NULL);
-      const char *euUrl = f10p_eu_avatar_url(ctx, f10p_ptr_m, NULL);
-      f10p_desenhar_avatar_circulo(marca, euUrl, euNome, "nuvio:eu", 0, bodyA);
-    } else if (ctx->ilhaRostoNome[0] &&
-               (ctx->ilhaAvisoAtual == F10_AVISO_N05_ESPERA ||
-                ctx->ilhaAvisoAtual == F10_AVISO_N02_CONTROLE ||
-                ctx->ilhaAvisoAtual == F10_AVISO_MSG ||
-                ctx->ilhaAvisoAtual == F10_AVISO_TRAVA_SAIU ||
-                ctx->ilhaAvisoAtual == F10_AVISO_COMPANION)) {
-      f10p_desenhar_avatar_circulo(marca, ctx->ilhaRostoUrl, ctx->ilhaRostoNome,
-                                   ctx->ilhaRostoNome, 1, bodyA);
-    } else {
-      uint32_t icTok = ctx->ilhaAvisoAtual == F10_AVISO_CAIU ? NV_C_V3_ERRO
-                     : (ctx->ilhaAvisoAtual == F10_AVISO_RECONECTADO) ? NV_C_PRESSURE_OK
-                     : NV_C_GLASS_FG;
-      f10p_icone_tok(marca, ctx->ilhaIcone[0] ? ctx->ilhaIcone : "aj_users", icTok, bodyA);
+    /* O aviso velho sai antes de o novo entrar; os dois nunca dividem a linha. */
+    if (trocando) {
+      f10p_ilha_conteudo(ctx, ctx->ilhaTipoAnt, ctx->ilhaIconeAnt, ctx->ilhaRostoUrlAnt, ctx->ilhaRostoNomeAnt,
+                         ctx->ilhaTextoAnt, (float)(1872.0 - ctx->ilhaLarguraAtual), sepX, agoraMs,
+                         (float)f10_unit(1.0 - fr.g / 0.6));
     }
-
-    /* M11 N05: 453x64 em x1419, 2 digitos tabulares fixos e nome truncado ANTES dos segundos! */
-    if (ctx->ilhaAvisoAtual == F10_AVISO_N05_ESPERA && maxTxtW > 40.0f) {
-      uint64_t seg = f10_n05_seconds(&ctx->island, agoraMs);
-      char pref[128], segBuf[24], refSeg[24];
-      TxtLinha lRef, lSeg, lDot, lPref;
-      float segBoxW, prefMaxW, dx;
-      const float vao = 6.0f;
-      snprintf(refSeg, sizeof refSeg, i18n("%d s"), 88);
-      lRef = txt_linha(TXT_PAPEL_BODY, refSeg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      segBoxW = (float)lRef.w + 2.0f;
-      snprintf(segBuf, sizeof segBuf, i18n("%d s"), (int)seg);
-      lSeg = txt_linha(TXT_PAPEL_BODY, segBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      lDot = txt_linha(TXT_PAPEL_BODY, "·", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      snprintf(pref, sizeof pref, i18n("Esperando %s"),
-               ctx->island.n05_member_name[0] ? ctx->island.n05_member_name : "?");
-      prefMaxW = maxTxtW - segBoxW - (float)lDot.w - 2.0f * vao;
-      if (prefMaxW < 40.0f) prefMaxW = 40.0f;
-      lPref = txt_linha_corta(TXT_PAPEL_BODY, pref, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, prefMaxW);
-      txt_desenhar_alpha(lPref, textoX, r.y + (r.h - (float)lPref.h) * 0.5f, bodyA);
-      dx = textoX + (float)lPref.w + vao;
-      txt_desenhar_alpha(lDot, dx, r.y + (r.h - (float)lDot.h) * 0.5f, bodyA);
-      dx += (float)lDot.w + vao;
-      txt_desenhar_alpha(lSeg, dx, r.y + (r.h - (float)lSeg.h) * 0.5f, bodyA);
-    } else if (maxTxtW > 20.0f) {
-      double oldA = 0.0, newA = 1.0;
-      f10_m9_swap_alpha(fr.body, &oldA, &newA);
-      if (ctx->ilhaTextoAnt[0] && oldA > 0.02) {
-        f10p_texto_tok(TXT_PAPEL_BODY, ctx->ilhaTextoAnt, textoX,
-                       r.y + 19.0f, NV_C_GLASS_FG, (float)oldA, maxTxtW);
-      }
-      /* P-10: na queda so o icone e vermelho; a frase fica branca. */
-      f10p_texto_tok(TXT_PAPEL_BODY, ctx->ilhaTexto, textoX, r.y + 19.0f,
-                     NV_C_GLASS_FG, (float)newA, maxTxtW + 2.0f);
-    }
-
-    f10p_cor_tok((GfxRect){ sepX, r.y + 22.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
+    f10p_ilha_conteudo(ctx, ctx->ilhaAvisoAtual, ctx->ilhaIcone, ctx->ilhaRostoUrl, ctx->ilhaRostoNome,
+                       ctx->ilhaTexto, (float)(1872.0 - ctx->ilhaLarguraAlvo), sepX, agoraMs,
+                       trocando && ctx->reduzido ? (float)f10_unit(fr.g / 0.4 - 1.5) : (float)fr.body);
+    f10p_cor_tok((GfxRect){ sepX, r.y + 22.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER,
+                 trocando ? 1.0f : (float)fr.body);
     gfx_recorte_voltar(clip);
   }
 
@@ -1329,39 +1355,41 @@ static void f10p_desenhar_regua(F10UiCtx *ctx, const JsMotor *m) {
   int inf = f10p_eh_infantil(m);
   F10Frame fr;
   F10Rect rr;
-  GfxRect r;
+  GfxRect r, cx;   /* r: a regua aberta, onde o conteudo ja nasce; cx: a caixa agora */
   int vid, nItens, i, regPtr;
-  float bodyA;
+  float bodyA, a;
 
   if (!ctx || !ctx->surfRegua.active) return;
   fr = ctx->surfRegua.last;
   rr = f10_m8_tray_rect(inf, fr.g, ctx->reduzido);
-  r = f10_ui_rect(rr);
+  cx = f10_ui_rect(rr);
+  r = f10_ui_rect(f10_rect_regua(inf));
+  a = f10p_caixa_alfa(ctx, fr, !ctx->surfRegua.open && !f10p_osd_visivel(ctx));   /* na abertura o OK segurado ja trouxe a capsula */
   vid = f10p_vidro(ctx);
   regPtr = (ctx->camada == F10_CAM_REACOES && f10p_pont_pronto(ctx, &ctx->surfRegua));
 
   if (regPtr) {
     f10p_pont_fundo(ctx, f10p_ptr_fechar_regua);
-    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+    f10p_pont_alvo(ctx, cx, NULL, f10p_ptr_sem_acao, 0, 0);
   }
 
   /* Regua preserva o video limpo: ZERO veu! */
-  gfx_sombra_caixa(r, 36.0f, 0.0f, 6.0f, 18.0f,
-                   f10p_pack_rgba(0, 0, 0, (int)((vid ? 150.0f : 190.0f))));
+  gfx_sombra_caixa(cx, 36.0f, 0.0f, 6.0f, 18.0f,
+                   f10p_pack_rgba(0, 0, 0, (int)((vid ? 150.0f : 190.0f) * a)));
   if (vid) {
     int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
-    gfx_vidro_folha(r, 36.0f / r.h, 1.0f);
+    f10p_vidro_caixa(cx, 36.0f / cx.h, a, ctx->reduzido ? 1.0f : (float)fr.g);
     gfx_vidro_sem_aro = rim;
   } else {
-    f10p_cor_tok(r, 36.0f / r.h, NV_C_ISLAND_SOLID_FILL, 1.0f);
-    f10p_anel_tok(r, 36.0f / r.h, 1.0f, NV_C_ISLAND_SOLID_STROKE, 1.0f);
+    f10p_cor_tok(cx, 36.0f / cx.h, NV_C_ISLAND_SOLID_FILL, a);
+    f10p_anel_tok(cx, 36.0f / cx.h, 1.0f, NV_C_ISLAND_SOLID_STROKE, a);
   }
 
   bodyA = (float)fr.body;
   if (bodyA > 0.01f) {
     static char focoRegua;
-    GfxRect clipRect = { r.x + 8.0f, r.y, fmaxf(0.0f, r.w - 168.0f), fmaxf(0.0f, r.h) };
+    GfxRect clipRect = { cx.x + 8.0f, cx.y, fmaxf(0.0f, cx.w - 168.0f), fmaxf(0.0f, cx.h) };
     GfxRecorteAnt clip = gfx_recorte_dentro(clipRect.x, clipRect.y, clipRect.w, clipRect.h);
     float x = r.x + 12.0f;
     float cy = r.y + 10.0f;
@@ -1416,7 +1444,7 @@ static void f10p_desenhar_regua(F10UiCtx *ctx, const JsMotor *m) {
     f10p_cor_tok((GfxRect){ r.x + r.w - 160.0f, r.y + 30.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
   }
   /* Unico relogio nativo no canto direito da regua. */
-  f10p_desenhar_relogio(ctx, r.x + r.w - 22.0f, r.y + (r.h - 40.0f) * 0.5f, 1.0f);
+  f10p_desenhar_relogio(ctx, cx.x + cx.w - 22.0f, cx.y + (cx.h - 40.0f) * 0.5f, a);
 }
 
 /* Faixa de conexao do painel: icone e frase centrados na mesma linha. */
@@ -1451,13 +1479,41 @@ static float f10p_painel_foco(int32_t acao, int focado) {
   return foco_vivo(&dono, (int)acao, focado);
 }
 
+/* Uma mensagem do historico: rosto, nome, texto ou reacao, e a origem. */
+static void f10p_hist_linha(const F10ChatLine *hl, int cor, float bx, float bw, float y,
+                            float h, float avD, float a) {
+  float mx = bx + 16.0f;
+  if (a <= 0.004f) return;
+  f10p_desenhar_avatar_circulo((GfxRect){ mx, y + (h - avD) * 0.5f, avD, avD }, hl->av, hl->nome, hl->quem, cor, a);
+  mx += 40.0f;
+  if (hl->nome[0]) {
+    TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, hl->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 130.0f);
+    txt_desenhar_alpha(l, mx, y + (h - (float)l.h) * 0.5f, a);
+    mx += (float)l.w + 12.0f;
+  }
+  if (hl->txt[0]) {
+    TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY, hl->txt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                 bx + bw - mx - (hl->viaCelular ? 116.0f : 8.0f));
+    txt_desenhar_alpha(l, mx, y + (h - (float)l.h) * 0.5f, a);
+    mx += (float)l.w + 12.0f;
+  } else if (hl->icone[0] && strcmp(hl->icone, "aj_message-square") != 0) {
+    uint32_t itk = !strcmp(hl->icone, "jt_coracao") ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG;
+    f10p_icone_tok((GfxRect){ mx, y + (h - 20.0f) * 0.5f, 20.0f, 20.0f }, hl->icone, itk, a);
+    mx += 28.0f;
+  }
+  if (hl->viaCelular) {
+    TxtLinha l = txt_linha(TXT_PAPEL_CAPTION, i18n("pelo celular"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+    txt_desenhar_alpha(l, mx, y + (h - (float)l.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+  }
+}
+
 static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   F10Frame fr;
   int modoQueda, recon, vid, inf, n = 0, focoIdx, i, regPtr;
   F10Rect orig, dest, cur;
-  GfxRect r;
+  GfxRect r, cx;   /* r: o painel aberto, onde o conteudo ja nasce; cx: a caixa agora */
   double veu;
-  float bodyA;
+  float bodyA, caixaA;
   F10FocusItem items[F10P_PAINEL_MAX_ITENS];
 
   if (!ctx || !ctx->surfPainel.active) return;
@@ -1472,20 +1528,22 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   dest = (modoQueda || recon) ? f10_rect_painel_erro() : f10_rect_painel();
   cur = f10_m1_rect(orig, dest, fr.g, ctx->reduzido);
   veu = f10_m1_veil(fr.g, vid, 1);
-  r = f10_ui_rect(cur);
+  cx = f10_ui_rect(cur);
+  r = f10_ui_rect(dest);
+  caixaA = f10p_caixa_alfa(ctx, fr, !ctx->surfRegua.active && !f10p_osd_visivel(ctx));
 
   if (regPtr) {
     f10p_pont_fundo(ctx, f10p_ptr_fechar_painel);
-    f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
+    f10p_pont_alvo(ctx, cx, NULL, f10p_ptr_sem_acao, 0, 0);
   }
 
-  f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 0, (float)veu, 1.0f);
+  f10p_desenhar_casca(ctx, cx, (float)NV_R_ISLAND, ctx->reduzido ? 1.0f : (float)fr.g, (float)veu, caixaA);
+  f10p_desenhar_relogio(ctx, cx.x + cx.w - 22.0f, cx.y + 12.0f, caixaA);
 
   /* Cabecalho com titulo "Sala" e relogio unico */
   f10p_texto_tok(TXT_PAPEL_TITLE, i18n("Sala"), r.x + 32.0f,
                  r.y + (layout_tv_ativo() ? 11.0f : 18.0f),
                  NV_C_GLASS_FG, (float)fr.body, r.w - 200.0f);
-  f10p_desenhar_relogio(ctx, r.x + r.w - 22.0f, r.y + 12.0f, 1.0f);
 
   bodyA = (float)fr.body;
   if (bodyA <= 0.01f) return;
@@ -1493,13 +1551,9 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   focoIdx = f10p_painel_resolver_foco(ctx, m, items, &n);
 
   {
-    GfxRect clipRect = {
-      r.x + 12.0f,
-      r.y + 66.0f,
-      fmaxf(0.0f, r.w - 24.0f),
-      fmaxf(0.0f, r.h - 80.0f)
-    };
-    GfxRecorteAnt clip = gfx_recorte_dentro(clipRect.x, clipRect.y, clipRect.w, clipRect.h);
+    GfxRect clipRect = { r.x + 12.0f, r.y + 66.0f, r.w - 24.0f, r.h - 80.0f };
+    GfxRecorteAnt clip = gfx_recorte_dentro(cx.x + 12.0f, cx.y + 66.0f, fmaxf(0.0f, cx.w - 24.0f),
+                                            fmaxf(0.0f, cx.h - 80.0f));
     float bx = r.x + 32.0f;
     float bw = r.w - 64.0f;
     float clipBottom = clipRect.y + clipRect.h;
@@ -1701,44 +1755,42 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
       int skipHist = 0, seenVis = 0, hi;
       float hAvD = anim_mistura(28.0f, 24.0f, cmp);
       float hRowC = anim_mistura(44.0f, 32.0f, cmp);
-      float hAvY = (hRowC - hAvD) * 0.5f;
-      float hIcY = (hRowC - 20.0f) * 0.5f;
       if (histStep > 0.0f) {
         int fitN = (availHistH > 0.0f) ? (int)floorf((availHistH + 0.5f) / histStep) : 0;
         if (fitN < maxHistShow) maxHistShow = fitN;
       }
       if (maxHistShow < 0) maxHistShow = 0;
       skipHist = histVisN - maxHistShow;
-      for (hi = 0; hi < ctx->chatHistN; hi++) {
-        const F10ChatLine *hl = &ctx->chatHist[hi];
-        float mx = bx + 16.0f;
-        if (!f10_kids_allow_display(inf, hl->kind)) continue;
-        if (seenVis++ < skipHist) continue;
-        f10p_desenhar_avatar_circulo((GfxRect){ mx, y + hAvY, hAvD, hAvD },
-                                     hl->av, hl->nome, hl->quem, hi + 1, bodyA);
-        mx += 40.0f;
-        if (hl->nome[0]) {
-          TxtLinha ln2 = txt_linha_corta(TXT_PAPEL_CAPTION, hl->nome,
-                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 130.0f);
-          txt_desenhar_alpha(ln2, mx, y + (hRowC - (float)ln2.h) * 0.5f, bodyA);
-          mx += (float)ln2.w + 12.0f;
+      if (maxHistShow > 0) {
+        /* A que chega empurra a pilha uma linha para cima; a mais antiga apaga
+         * na frente. No reduzido a pilha velha apaga e a nova acende, paradas. */
+        const F10ChatLine *saiu = ctx->chatHistSaiu.desdeMs ? &ctx->chatHistSaiu : NULL;
+        const uint64_t chegou = ctx->chatHist[ctx->chatHistN - 1].desdeMs;
+        const float t = f10p_ptr_agora < chegou ? 1.0f
+                      : (float)f10_unit((double)(f10p_ptr_agora - chegou) / (ctx->reduzido ? 120.0 : (double)F10_M7_FADE_MS));
+        const float g = ctx->reduzido ? (t < 0.5f ? 0.0f : 1.0f) : (float)f10_smoothstep(t);
+        const float fica = ctx->reduzido ? fabsf(1.0f - 2.0f * t) : 1.0f;
+        const float sai = anim_clamp(1.0f - (ctx->reduzido ? 2.0f : 3.0f) * t, 0.0f, 1.0f);
+        const float entra = anim_clamp(ctx->reduzido ? 2.0f * t - 1.0f : (t - 0.3f) / 0.7f, 0.0f, 1.0f);
+        int cheio;
+        float yl;
+        for (hi = 0; hi < ctx->chatHistN && seenVis < skipHist; hi++) {
+          if (!f10_kids_allow_display(inf, ctx->chatHist[hi].kind)) continue;
+          seenVis++;
+          saiu = &ctx->chatHist[hi];
         }
-        if (hl->txt[0]) {
-          TxtLinha lt2 = txt_linha_corta(TXT_PAPEL_BODY, hl->txt,
-                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, bx + bw - mx - (hl->viaCelular ? 116.0f : 8.0f));
-          txt_desenhar_alpha(lt2, mx, y + (hRowC - (float)lt2.h) * 0.5f, bodyA);
-          mx += (float)lt2.w + 12.0f;
-        } else if (hl->icone[0] && strcmp(hl->icone, "aj_message-square") != 0) {
-          uint32_t itk = !strcmp(hl->icone, "jt_coracao") ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG;
-          f10p_icone_tok((GfxRect){ mx, y + hIcY, 20.0f, 20.0f }, hl->icone, itk, bodyA);
-          mx += 28.0f;
+        if (saiu && !f10_kids_allow_display(inf, saiu->kind)) saiu = NULL;
+        cheio = saiu != NULL;
+        yl = y + (cheio ? (1.0f - g) * histStep : 0.0f);
+        if (cheio && sai > 0.0f)
+          f10p_hist_linha(saiu, hi, bx, bw, yl - histStep, hRowC, hAvD, bodyA * sai);
+        for (; hi < ctx->chatHistN; hi++) {
+          if (!f10_kids_allow_display(inf, ctx->chatHist[hi].kind)) continue;
+          f10p_hist_linha(&ctx->chatHist[hi], hi + 1, bx, bw, yl, hRowC, hAvD,
+                          bodyA * (hi == ctx->chatHistN - 1 ? entra : fica));
+          yl += histStep;
         }
-        if (hl->viaCelular) {
-          TxtLinha lc2 = txt_linha(TXT_PAPEL_CAPTION, i18n("pelo celular"),
-                                   GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
-          txt_desenhar_alpha(lc2, mx, y + (hRowC - (float)lc2.h) * 0.5f, bodyA * GFX_TOK_A(NV_C_GLASS_FG_88));
-        }
-        y += histStep;
+        y += ((float)maxHistShow - (cheio ? 0.0f : 1.0f - g)) * histStep;
       }
     }
 
@@ -1852,7 +1904,8 @@ static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
   int vid, ehPausa, regPtr;
   char tit[160], corpo[220], sucNome[64];
   const char *b0, *b1, *ic0, *ic1;
-  float bodyA;
+  float bodyA, g, caixaA;
+  GfxRecorteAnt clip;
 
   if (!ctx || !ctx->surfPergunta.active) return;
   if (ctx->camada != F10_CAM_SAIR && ctx->camada != F10_CAM_PAUSA_PEDIDA &&
@@ -1915,11 +1968,17 @@ static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
     f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
   }
 
-  f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 1, (float)pose.veil, 1.0f);
-  f10p_desenhar_relogio(ctx, r.x + r.w - 48.0f, r.y + 44.0f, 1.0f);
+  g = ctx->reduzido ? 1.0f : (float)fr.g;
+  caixaA = f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
+  f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, g, (float)pose.veil, caixaA);
+  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(22.0f, 48.0f, g), r.y + anim_mistura(12.0f, 44.0f, g), caixaA);
 
-  bodyA = (float)pose.body;
+  bodyA = f10_corpo_longe(fr, ctx->reduzido);
   if (bodyA <= 0.01f) return;
+  /* O corpo ja nasce na medida final, preso ao canto da hora, e a caixa o descobre:
+   * na largura do momento a frase quebrava em duas linhas por cima dos botoes. */
+  clip = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+  r = (GfxRect){ r.x + r.w - (float)dest.w, r.y, (float)dest.w, (float)dest.h };
 
   {
     const int tv = layout_tv_ativo();
@@ -1961,6 +2020,7 @@ static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
       f10_rotulo_desenhar(&l, cx + 32.0f, rb.y + rb.h * 0.5f, tinta, f, bodyA);
     }
   }
+  gfx_recorte_voltar(clip);
 }
 
 static void f10p_desenhar_trava(F10UiCtx *ctx) {
@@ -1973,7 +2033,8 @@ static void f10p_desenhar_trava(F10UiCtx *ctx) {
   char actLbl[3][128];
   const char *actIc[3] = { "aj_send", "aj_key-round", "aj_log-out" };
   const char *serieTit;
-  float bodyA;
+  float bodyA, g, caixaA;
+  GfxRecorteAnt clip;
 
   if (!ctx || !ctx->surfTrava.active) return;
   (void)juntos_trava_bloqueado(imdb, sizeof imdb, &t, &e, dono, sizeof dono);
@@ -1991,11 +2052,17 @@ static void f10p_desenhar_trava(F10UiCtx *ctx) {
     f10p_pont_alvo(ctx, r, NULL, f10p_ptr_sem_acao, 0, 0);
   }
 
-  f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, 1, (float)pose.veil, 1.0f);
-  f10p_desenhar_relogio(ctx, r.x + r.w - 48.0f, r.y + 40.0f, 1.0f);
+  g = ctx->reduzido ? 1.0f : (float)fr.g;
+  caixaA = f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
+  f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, g, (float)pose.veil, caixaA);
+  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(22.0f, 48.0f, g), r.y + anim_mistura(12.0f, 40.0f, g), caixaA);
 
-  bodyA = (float)pose.body;
+  bodyA = f10_corpo_longe(fr, ctx->reduzido);
   if (bodyA <= 0.01f) return;
+  /* O corpo ja nasce na medida final, preso ao canto da hora, e a caixa o descobre:
+   * na largura do momento a frase quebrava em duas linhas por cima dos botoes. */
+  clip = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+  r = (GfxRect){ r.x + r.w - (float)f10_rect_trava().w, r.y, (float)f10_rect_trava().w, (float)f10_rect_trava().h };
 
   {
     const JsMotor *m = juntos_motor();
@@ -2061,6 +2128,7 @@ static void f10p_desenhar_trava(F10UiCtx *ctx) {
       f10_rotulo_desenhar(&tl, cx + 32.0f, br.y + br.h * 0.5f, tokInk, f, bodyA);
     }
   }
+  gfx_recorte_voltar(clip);
 }
 
 /* ---- API publica privada de Trilha B (declarada em src/juntosui_priv.h) ---- */
@@ -2097,6 +2165,7 @@ void f10_player_init(F10UiCtx *ctx) {
   f10_m10_reset(&ctx->reconSpin);
   memset(ctx->chat, 0, sizeof ctx->chat);
   memset(ctx->chatHist, 0, sizeof ctx->chatHist);
+  memset(&ctx->chatHistSaiu, 0, sizeof ctx->chatHistSaiu);
   ctx->chatHistN = 0;
   ctx->pausaPedidaId[0] = '\0';
   ctx->pausaPedidaNome[0] = '\0';

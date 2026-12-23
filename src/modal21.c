@@ -272,16 +272,7 @@ int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
   m->reduzida = reduzida ? 1 : 0;
   m->esperandoSolturaAbrir = viaOk ? 1 : 0;
   m->estado = M21_ABRINDO;
-  if (m->reduzida && forma == MODAL21_FORMA_TELA) {
-    m->estado = M21_ABERTO;
-    m->durMs = 0.0f;
-    m->curRect = destino;
-    m->curRaio = rDestino;
-    m->p = 1.0f;
-    m->formaA = 1.0f;
-    m->veuA = 1.0f;
-    m->alfaConteudo = 1.0f;
-  } else if (m->reduzida) {
+  if (m->reduzida) {
     m->durMs = (float)NV_MOTION_FADE_REDUCED_MS;
     m->curRect = destino;
     m->curRaio = rDestino;
@@ -311,10 +302,7 @@ int modal21_p5_fechar(Modal21P5 *m) {
   m->revFormaA = m->formaA;
   m->revP = m->p;
   m->quadrosLentosSeguidos = 0;
-  if (m->reduzida && m->forma == MODAL21_FORMA_TELA) {
-    m->snapFechando = 1;
-    m->durMs = 0.0f;
-  } else if (m->reduzida) {
+  if (m->reduzida) {
     float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
     m->snapFechando = 1;
     m->revAlfa = baseA;

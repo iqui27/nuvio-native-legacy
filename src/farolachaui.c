@@ -20,6 +20,7 @@
 #include "posterprov.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "artechega.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -1710,11 +1711,8 @@ static void desenha_card(int i, const CatItem *ci, float x, float y,
   }
   tex = (arte && arte[0]) ? tex_obter_larg(arte, p.w) : 0;
 
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a);
-    gfx_tex_aspect_atual = 0.0f;
-  } else {
+  float k = arte_chega(arte, tex != 0, SDL_GetTicks());
+  if (k < 1.0f) {
     if (arte && arte[0] && !tex_falhou(arte))
       gfx_esqueleto(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     else
@@ -1722,6 +1720,11 @@ static void desenha_card(int i, const CatItem *ci, float x, float y,
     gfx_icone((GfxRect){ p.x + p.w * 0.5f - 28.0f, p.y + p.h * 0.5f - 28.0f, 56.0f, 56.0f },
               ehSerieTipo(tipoStr) ? "aj_tv-minimal-play" : "aj_film",
               0.72f, 0.74f, 0.78f, 0.45f * a);
+  }
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a * k);
+    gfx_tex_aspect_atual = 0.0f;
   }
 
   if (f > 0.01f) {
@@ -1808,7 +1811,12 @@ static void colecao_achados(float ox, float oy, float a) {
   if (c) {
     float raio = NV_R_ISLAND / palco.h;
     int vidro = ajustes_vidro();
-    colecao_atmosfera(palco, c->poster, a);
+    // Cada capa tem a sua luz: a do foco sobe enquanto a anterior apaga.
+    for (int i = 0; i < S.nAchados; i++) {
+      float luz = foco_vivo_k(S.achados, i, i == ativo, (float)NV_MOTION_VEIL_K);
+      const CatItem *dono = luz > 0.01f ? farolacha_item(&S.achados[i], S.rev) : NULL;
+      if (dono) colecao_atmosfera(palco, dono->poster, a * luz);
+    }
     gfx_luz_canto(palco, raio, palco.w * .74f, palco.h * .96f, 290,
                   GFX_TOK_RGB(NV_C_SENSE_MAGENTA), (vidro ? .15f : .07f) * a);
     gfx_luz_canto(palco, raio, palco.w, palco.h * .86f, 270,
@@ -1821,13 +1829,26 @@ static void colecao_achados(float ox, float oy, float a) {
     const CatItem *c = farolacha_item(&S.achados[i], S.rev);
     if (!c) break;
     GfxRect r = {x + i * 268, cy, 244, 360};
-    int f = S.focoIdx == i;
+    float f = S.animCard[i];
     const char *arte = posterprov_card_addon(c->origem, c->imdb, c->tmdb, c->tipo, c->poster);
     colecao_arte(r, arte && arte[0] ? arte : c->backdrop, f, a);
-    colecao_texto(f ? TXT_G20B : TXT_G20M, c->titulo, r.x, cy + 370, r.w, NV_C_GLASS_FG, a);
+    if (f < 1.0f) colecao_texto(TXT_G20M, c->titulo, r.x, cy + 370, r.w, NV_C_GLASS_FG, a * farol_repouso(f));
+    if (f > 0.0f) colecao_texto(TXT_G20B, c->titulo, r.x, cy + 370, r.w, NV_C_GLASS_FG, a * f);
     colecao_texto(TXT_PAPEL_CAPTION, c->meta, r.x, cy + 408, r.w, NV_C_GLASS_FG_66, a);
     ponteiro_alvo(r.x, r.y, r.w, 432, pt_foco_acha, NULL, i, 0);
   }
+  // A ficha ao lado sai com o titulo antigo e so entao entra com o novo.
+  static int ficha = -1;
+  static float fichaK = 1.0f;
+  if (anim_dt_quadro <= 0.0f || ficha < 0 || ficha >= S.nAchados) { ficha = ativo; fichaK = 1.0f; }
+  else if (ficha == ativo) fichaK = fminf(1.0f, fichaK + anim_dt_quadro / 0.16f);
+  else if ((fichaK -= anim_dt_quadro / 0.08f) <= 0.0f) { ficha = ativo; fichaK = 0.0f; }
+  const float aPalco = a;
+  if (c && ficha != ativo) {
+    c = farolacha_item(&S.achados[ficha], S.rev);
+    ativo = ficha;
+  }
+  a = aPalco * fichaK;
   if (c) {
     float ex = x + 828, ew = w - 828, ey = cy + 67;
     char afinidade[80] = "", termina[96] = "", meta[360];
@@ -1874,6 +1895,7 @@ static void colecao_achados(float ox, float oy, float a) {
       colecao_texto(TXT_PAPEL_CAPTION, linha2, ex, ey + 264, ew, NV_C_GLASS_FG_66, a);
     }
   }
+  a = aPalco;
   y = palco.y + palco.h - 96;
   colecao_fio(x, y - 24, w, 1, a);
   const char *rot[] = {i18n("Outra seleção"), i18n(S.nAchados == 3 ? "Comparar os 3" : "Comparar os 2"),

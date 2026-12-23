@@ -184,6 +184,7 @@
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
+#include "artechega.h"
 #include <stdlib.h>
 #include <time.h>
 #include <stdio.h>
@@ -1173,7 +1174,11 @@ void agendaui_atualizar(float dt, Uint32 agora) {
   // cresce mais: o que a mola ainda move e a ROLAGEM, e e ela que quem liga o
   // ajuste pediu para nao deslizar.
   int reduz = ajustes_animacoes_reduzidas();
-  ctxA = reduz ? (ctxAberto ? 1.0f : 0.0f) : anim_mola(ctxA, ctxAberto ? 1.0f : 0.0f, dt, 18.0f);
+  if (!reduz) ctxA = anim_mola(ctxA, ctxAberto ? 1.0f : 0.0f, dt, 18.0f);
+  else {   // reduzido: a folha nao anda, funde
+    float passo = dt > 0.0f ? dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS : 1.0f;
+    ctxA = ctxAberto ? fminf(1.0f, ctxA + passo) : fmaxf(0.0f, ctxA - passo);
+  }
   if (ctxAberto) ctxUltimo = ctxAberto;
   // A rolagem da noticia: o alvo anda 132 px por tecla e para no fim do texto
   // (notRolMax, medido no desenho); a mesma mola 2 da lista.

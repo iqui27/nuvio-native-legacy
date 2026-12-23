@@ -251,7 +251,7 @@ static void gtPreparar(void) {
   }
   if (at->chave == gtVisQuer && v->faltas) { at->idade = 0; gfx_opacidade_grupo = g0; return; }   // a arte que chega tarde troca de uma vez, por cima
   v->e = gtVisE; v->chave = gtVisQuer; v->idade = 0;
-  gtVk = at->chave && !ajustes_animacoes_reduzidas() ? 0 : 1; gtVc = 1 - gtVc;
+  gtVk = at->chave ? 0 : 1; gtVc = 1 - gtVc;
   gfx_opacidade_grupo = g0;
 }
 static void gtVisualUm(const GtVis *v, GfxRect r, float a) {
@@ -433,7 +433,7 @@ static void guiaTvDesenhar(float a) {
 }
 static void guiaTvAtualizar(float dt) {
   int red = ajustes_animacoes_reduzidas();
-  guiaVis = pgMola(&guiaVisV, guiaVis, guiaAberto ? 1.0f : 0.0f, dt, PG_W_SOBRE);
+  guiaVis = red ? pgRampa(guiaVis, (float)guiaAberto, dt, PG_RED_MS) : pgMola(&guiaVisV, guiaVis, (float)guiaAberto, dt, PG_W_SOBRE);
   if (!guiaAberto) {
     gtB.aberta = 0;
     if (guiaVis < 0.01f) {
@@ -455,7 +455,7 @@ static void guiaTvAtualizar(float dt) {
   gtDim = triClamp(gtDim + (gtPend && gtSegura ? -dt : dt) * 1000.0f / 160.0f, 0.4f, 1);
   gtMontarLista();
   { float passo = dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    int i; gtTx = fminf(1, gtTx + passo); gtLk = fminf(1, gtLk + passo); gtVk = red ? 1 : fminf(1, gtVk + dt * 1000.0f / 200.0f);
+    int i; gtTx = fminf(1, gtTx + passo); gtLk = fminf(1, gtLk + passo); gtVk = fminf(1, gtVk + dt * 1000.0f / (red ? PG_RED_MS : 200.0f));
     for (i = 0; i < 2; i++) { gtVs[i].idade += dt; gtVs[i].pv.idade += dt; } }
   { float alvo = gtRol, jan = 880 - 99 - 16, max = fmaxf(0, gtL.total - jan);
     int i;
@@ -676,6 +676,7 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
   float ix = x + triU(20), al = disp ? a : 0.38f * a, f = tourFocoA[i];
   GfxRect r = { ix, y + triU(20), triU(TT_IMG), triU(180) };
   int s = i % TT_SLOTS, k;
+  float sai = triClamp(1 - f / 0.4f, 0, 1), entra = triClamp((f - 0.3f) / 0.7f, 0, 1);   // o estado e os botoes moram no mesmo lugar
   gfx_cor(r, triU(20) / r.h, GFX_TOK_RGB(NV_C_HOME21_C_14161A), a);
   if (ttDe[s] == i + 1 && ttC[s].pronta) gfx_mini_desenhar(&ttC[s].mini, r, triU(20), al * ttA[s]);
   for (k = 0; k < tt[i].nt; k++) pgTx(TXT_VOD_28B, tt[i].tit[k], ix, y + triU(229 + 34 * k), PG_FG, 0, al);
@@ -685,7 +686,7 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
     float w = 48 + (float)txt_largura_familia(TXT_VOD_22M, t, txt_fonte_interface());
     if (f > 0.01f) pgFocoNeutro((GfxRect){ ix, y + triU(339), w, triU(56) }, triU(28), f * a);
     pgTx(TXT_VOD_22M, t, ix + 24 * f, y + triU(367), PG_FG, triU(TT_IMG) - 24, (0.66f + 0.34f * f) * a);
-  } else if (f < 0.99f) pgTx(TXT_VOD_16M, i18n(tt[i].lig ? "Ligado" : "Desligado"), ix, y + triU(371), PG_FG, triU(TT_IMG), 0.66f * al * (1 - f));
+  } else if (sai > 0.01f) pgTx(TXT_VOD_16M, i18n(tt[i].lig ? "Ligado" : "Desligado"), ix, y + triU(371), PG_FG, triU(TT_IMG), 0.66f * al * sai);
   if (disp && f > 0.01f) {
     const char *t[2] = { i18n(tt[i].rot), i18n("Onde fica") };
     float xb = ix, w[2], yb = y + triU(339);
@@ -694,7 +695,7 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
       float fb = foco_vivo(&tourBtn, k, tourBtn == k);
       TxtEstilo es = fb > 0.5f ? TXT_VOD_22B : TXT_VOD_22M;
       if (fb > 0.004f) ajPilulaAcento((GfxRect){ xb, yb, w[k], triU(56) }, triU(28), fb * f * al);
-      pgTx(es, t[k], xb + (w[k] - (float)txt_largura_familia(es, t[k], txt_fonte_interface())) * 0.5f, yb + triU(28), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), pgTinta(fb))), 0, f * al);
+      pgTx(es, t[k], xb + (w[k] - (float)txt_largura_familia(es, t[k], txt_fonte_interface())) * 0.5f, yb + triU(28), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), pgTinta(fb))), 0, entra * al);
       if (tourAberto && i == tourFoco && a > 0.9f) ponteiro_alvo_faixa(xb, yb, w[k], triU(56), topo, base, tourPontFoco, NULL, i, k);
       xb += w[k] + 8;
     }

@@ -20,6 +20,8 @@
 #include "f06_mov.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "fusao.h"
+#include "artechega.h"
 #include "revela.h"
 #include "ajustes.h"
 #include "diretor.h"
@@ -191,6 +193,7 @@ static int vtCb;
 static GfxRect vtB8PanRect(void);
 static GfxRect vtB8ChipsRect(void);
 static void vtB8LimparEstado(void);
+static void vtB8LimparEscolha(void);
 static void vtPainelInvalidarPedido(void);
 static void vtPainelSincronizar(uint32_t agora);
 static float anim, scrollY, velY;
@@ -475,11 +478,13 @@ static int ordenaPorAno(void) {
 // dispara no primeiro quadro que tem itens — rolar ou voltar do detalhe nao
 // a repete.
 static RevelaArte revArte[VT_UI_MAX];
+static Uint32 semArteEm[VT_UI_MAX];   // desde quando o cartaz espera a arte
 static Uint32 ondaEm;
 static int ondaArmada;
 static void armarOnda(void) {
   ondaArmada = 1; ondaEm = 0;
   memset(revArte, 0, sizeof revArte);
+  memset(semArteEm, 0, sizeof semArteEm);
 }
 // A fonte escolhida NAO TEM ENDERECO ainda: o addon dela nao esta instalado
 // nesta TV, ou a sonda de manifesto ainda nao respondeu. Ver openSource.
@@ -858,7 +863,8 @@ static void openSource(void) {
   genPend=0;
   genCarregar(s);
   foco=0;scrollY=velY=0;orderN=-1;celLay=-1;armarOnda();
-  vtB8LimparEstado();
+  vtB8LimparEscolha();
+  vtPainelInvalidarPedido();
   limparFocoCatalogo();
   resolverLayout();
   // VITRINE: cada aba vira uma fileira, com pedidos independentes e limitados.
@@ -1063,6 +1069,12 @@ void vertudo_servidores(const char *chave) {
 }
 
 int vertudo_aberta(void) { return aberta; }
+// Um movimento so ao abrir e ao fechar: o fundo cobre a tela de tras primeiro e o
+// conteudo entra por cima dele (na volta, sai antes). Os dois juntos punham os
+// textos das duas telas um sobre o outro a meio tom.
+static float vtFundoOpac(void) { return fminf(1.0f, anim * 1.5f); }
+static float vtConteudoOpac(void) { return anim_clamp((anim - 0.3f) / 0.7f, 0.0f, 1.0f); }
+int vertudo_cobre_tela(void) { return vtFundoOpac() >= 1.0f; }
 int vertudo_foco(void) { return foco; }
 void vertudo_fechar_seco(void) { genPend = 0; vitTudo = 0; vitTudoTecla = 0; vitCancelar(); pastaFechar(); aberta = 0; anim = 0.0f; pedRelogio = 0; pedAbrir = -1; pedReproduzir = -1; vtB8LimparEstado(); }
 int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
@@ -3225,7 +3237,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (!layout_rolagem_livre()) toqueLivre = toqueNasAbas = 0;
 #endif
   float alvo, maxY;
-  anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  anim = fusao_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
   vtRepouso = ajustes_animacoes_reduzidas() ? (tabFocus ? 0.0f : 1.0f)
                                             : anim_mola(vtRepouso, tabFocus ? 0.0f : 1.0f, dt, NV_MOLA_FOCO);
@@ -4052,7 +4064,7 @@ static void estadoLinha(const CatItem *it, int visto, char *dst, size_t cap) {
 
 static void timelineCard(int i,float cy,float a,float x0) {
   CatItem it;if(!viewItem(i,&it))return;
-  int sel=i==foco&&!tabFocus;float r,g,b;corColecao(&r,&g,&b);
+  float r,g,b;corColecao(&r,&g,&b);
   // A linha organiza a cronologia; não é uma borda decorativa de card. O
   // trecho ate o ano em foco fica preenchido (o tempo que ja passou), com
   // tiques entre um ano e o seguinte.
@@ -4070,8 +4082,8 @@ static void timelineCard(int i,float cy,float a,float x0) {
     if(visto)badges_check_disco(rx+1,pc,26.0f,a);
     else{
       if(t>.01f)gfx_cor((GfxRect){rx+1-(d+14)*.5f,pc-(d+14)*.5f,d+14,d+14},.5f,r,g,b,a*.28f*t);
-      gfx_cor((GfxRect){rx+1-d*.5f,pc-d*.5f,d,d},.5f,sel?.95f:passou?r:.30f,sel?.95f:passou?g:.30f,
-              sel?.97f:passou?b:.32f,a); } }
+      gfx_cor((GfxRect){rx+1-d*.5f,pc-d*.5f,d,d},.5f,anim_mistura(passou?r:.30f,.95f,t),anim_mistura(passou?g:.30f,.95f,t),
+              anim_mistura(passou?b:.32f,.97f,t),a); } }
   // O ano em foco sobe UM degrau da escala (21 -> 28) e acende; os outros
   // ficam apagados. Centrado no ponto, ancorado a direita, rente a linha.
   char year[16];int y=yearOf(&it);if(y==9999)snprintf(year,sizeof year,"—");else snprintf(year,sizeof year,"%d",y);
@@ -4102,7 +4114,9 @@ static void timelineCard(int i,float cy,float a,float x0) {
   GLuint fundo=tex&&!it.backdrop[0]?gfx_desfocado(tex,art):tex;
   if(fundo){gfx_card_forcar_cover_atual=1;gfx_tex_aspect_atual=tex_aspecto(art);
     gfx_rect(artRect,fundo,GFX_CARD,0,0,0,ra,0,0,0,a);gfx_card_forcar_cover_atual=0;gfx_tex_aspect_atual=0;}
-  else gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a);
+  float chega=arte_chega(art,tex!=0,SDL_GetTicks());
+  if(fundo&&chega<1.0f)gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a*(1.0f-chega));
+  if(!fundo)gfx_cor(artRect,ra,NV_COR_ESQUELETO_R,NV_COR_ESQUELETO_G,NV_COR_ESQUELETO_B,a);
   if(tex&&!it.backdrop[0]){float pw=artRect.h*fminf(1.0f,tex_aspecto(art));
     gfx_cor(artRect,ra,0,0,0,.25f*a);
     gfx_tex_aspect_atual=tex_aspecto(art);
@@ -4546,7 +4560,7 @@ static void vitDesenhar(float a, float x0) {
   // A tela inteira ja e pintada pela arte do destaque (e o clear do quadro): so
   // a abertura/saida, com a Home por baixo, precisa do fundo escuro.
   if (a < 0.99f) { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); }
+    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, vtFundoOpac()); }
   if (hero) {
     if (ant && vitHeroEntra < 1.0f) arte |= home_vitrine_arte(ant, a);
     arte |= home_vitrine_arte(hero, a * (ant ? vitHeroEntra : 1.0f));
@@ -4585,24 +4599,25 @@ static void vitDesenhar(float a, float x0) {
         if (cx + w < 0.0f) continue;
         if (cx > NV_TELA_W) break;
         float left = fmaxf(base.x, x0), right = fminf(base.x + base.w, NV_TELA_W);
-        if (sel) {
-          card = foco_zoom(base, 1.0f);
+        float fv = foco_vivo(&vitFC, r * 256 + c, sel);
+        if (fv > 0.0f) {
+          card = foco_zoom(base, fv);
           if (!redonda || c == l->n) {
-            gfx_vidro_elevacao(card, 1.0f, a);
+            gfx_vidro_elevacao(card, fv, a);
             if (layout_desktop_ativo() && !ponteiro_mouse())
-              foco_anel(card, ajustes_raio_poster_px() / (card.w < card.h ? card.w : card.h), 1.0f, a);
+              foco_anel(card, ajustes_raio_poster_px() / (card.w < card.h ? card.w : card.h), fv, a);
           }
         }
         if (c == l->n) {
           float raio = ajustes_raio_poster_px() / card.h;
-          gfx_cor(card, raio, 1, 1, 1, ac * (sel ? .16f : .06f));
+          gfx_cor(card, raio, 1, 1, 1, ac * anim_mistura(.06f, .16f, fv));
           gfx_rect(card, 0, GFX_ANEL, 0, 2.0f / card.h, 0, raio, 1, 1, 1, ac * .12f);
           TxtLinha seta = txt_linha(TXT_TITULO2, "→", 236, 237, 242, 255);
           TxtLinha rotulo = txt_linha_corta(TXT_ROW_TITULO, i18n("Ver tudo"), 238, 240, 245, 255, w - 24.0f);
           float by = card.y + (card.h - seta.h - 14.0f - rotulo.h) * .5f;
           txt_desenhar_alpha(seta, card.x + (card.w - seta.w) * .5f, by, ac);
           txt_desenhar_alpha(rotulo, card.x + (card.w - rotulo.w) * .5f, by + seta.h + 14.0f, ac);
-        } else home_vitrine_cartao(vitItem(r, c), base, card, ac, redonda, sel ? 1.0f : 0.0f);
+        } else home_vitrine_cartao(vitItem(r, c), base, card, ac, redonda, fv);
 #ifdef NV_TOUCH_UI
         if (vtTelefone() && right > left && base.y + base.h > corteTopo && base.y < NV_TELA_H) {
             if (c == l->n) {
@@ -4823,7 +4838,7 @@ static void vtDirDesenhar(float a, Uint32 agora) {
   int n = atualizarGrade();
   if (ondaArmada && n > 0) { ondaEm = agora ? agora : 1u; ondaArmada = 0; }
   if (ondaEm && revela_onda_fim(ondaEm, agora)) ondaEm = 0;
-  gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
+  gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, vtFundoOpac());
   // O fundo: a arte de uma obra conhecida, quase apagada, que some na base.
   { const char *arte = diretor_hero(collection->title);
     if (!arte[0]) arte = col_banner(collection);
@@ -5052,6 +5067,20 @@ typedef struct {
   int textoPos;
 } VtPainelB8;
 static VtPainelB8 panB8;
+// A arte do painel so troca quando a proxima ja chegou: a que esta na tela segue
+// inteira por baixo e a nova a cobre. Antes ela apagava no relogio da troca e o
+// painel ficava vazio ate a textura aparecer, de uma vez.
+#define VT_PAN_ARTE_MS    180.0f
+#define VT_PAN_ESPERA_MS  700u    // rede lenta: depois disto a arte velha sai mesmo assim
+static struct { char velha[512], nova[512]; float t, some; Uint32 desde; } panArte;
+static struct { char url[512]; float nome, logo; Uint32 desde; } panLogo;
+
+// Rampa que tambem vale em movimento reduzido: la a cena troca em fusao curta.
+static float vtRampa(float p, float alvo, float ms) {
+  float passo = anim_dt_quadro * 1000.0f / (anim_politica_reduzida ? fminf(ms, (float)NV_MOTION_FADE_REDUCED_MS) : ms);
+  if (passo <= 0.0f) return alvo;
+  return alvo > p ? fminf(p + passo, alvo) : fmaxf(p - passo, alvo);
+}
 
 static void vtPainelInvalidarPedido(void) {
   panB8.pedidoSeq++;
@@ -5065,15 +5094,24 @@ static void vtPainelZerar(void) {
   panB8.pedidoSeq = seq;
   panB8.antEscala = 1.0f;
   panB8.escalaVisivel = 1.0f;
+  memset(&panArte, 0, sizeof panArte);
+  memset(&panLogo, 0, sizeof panLogo);
 }
 
-static void vtB8LimparEstado(void) {
+// Trocar de fonte com a tela aberta: o painel fica com o ultimo titulo e apaga (vtPanA).
+static void vtB8LimparEscolha(void) {
   panAcaoFoco = 0;
   panAcao = 0;
   genRol = 0.0f;
   vtLimparReproduzirPendente();
   vtFocoFaixasLimpar();
+}
+
+static int vtSaiN;   // cartazes vistos por ultimo: esvanecem sobre o esqueleto da troca
+static void vtB8LimparEstado(void) {
+  vtB8LimparEscolha();
   vtPainelZerar();
+  vtSaiN = 0;
 }
 
 static int vtPainelAplicarDados(uint32_t pedidoSeq, const CatItem *dados) {
@@ -5228,6 +5266,8 @@ static void vtPainelSincronizar(uint32_t agora) {
   CatItem it;
   int n = nItens();
   int red = ajustes_animacoes_reduzidas();
+  // Lista nova a caminho: o ultimo titulo fica para o painel poder apagar.
+  if (n < 1 && desc_vertudo_carregando()) return;
   if (n < 1 || foco < 0 || foco >= n || !viewItem(foco, &it)) {
     vtPainelZerar();
     return;
@@ -5494,13 +5534,18 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   aArte = i < VT_UI_MAX ? revela_arte(&revArte[i], t != 0, agora) : 1.0f;
   if (!t || aArte < 0.999f) {
     gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), aRep);
-    if (!t) {
+    // O icone de "sem arte" espera: na chegada da pagina ele piscava em todo cartaz.
+    if (!t && i < VT_UI_MAX && !semArteEm[i]) semArteEm[i] = agora ? agora : 1u;
+    float aIco = !t && i < VT_UI_MAX ? anim_clamp(((float)(agora - semArteEm[i]) - 600.0f) / 160.0f, 0.0f, 1.0f) : 0.0f;
+    if (tex_falhou(arteCard)) aIco = 1.0f;
+    if (!t && aIco > 0.0f) {
       float ico = 36.0f * e;
       gfx_icone((GfxRect){ r.x + (r.w - ico) * 0.5f, r.y + (r.h - ico) * 0.5f, ico, ico },
-                "aj_image-off", GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * aRep);
+                "aj_image-off", GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * aRep * aIco);
     }
   }
   if (t) {
+    if (i < VT_UI_MAX) semArteEm[i] = 0;
     gfx_arte_cover(r, t, tex_aspecto(arteCard), raioPx, 0, aRep * aArte);
   }
 
@@ -5538,26 +5583,50 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
   }
 }
 
-static void vtB8DesenharPainelArte(GfxRect artBox, const CatItem *it, float a,
-                                   float artEsc, float raioPx) {
-  (void)artEsc;
-  if (!it || a <= 0.005f) return;
-  const char *url = it->backdrop[0] ? it->backdrop : artePoster(it);
-  GLuint tex = url[0] ? tex_obter_hero(url) : 0;
-  if (!tex) {
-    gfx_cor(artBox, raioPx / artBox.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
-    return;
-  }
+static void vtB8PainelArteUma(GfxRect artBox, const char *url, float raioPx, float a) {
+  GLuint tex = url[0] && a > 0.005f ? tex_obter_hero(url) : 0;
   /* Preserva cantos superiores arredondados r=28 dentro de artBox (P2-08). */
-  gfx_arte_cover(artBox, tex, tex_aspecto(url), raioPx, 1, a);
+  if (tex) gfx_arte_cover(artBox, tex, tex_aspecto(url), raioPx, 1, a);
+}
+static void vtB8DesenharPainelArte(GfxRect artBox, const CatItem *it, float a, float raioPx, Uint32 agora) {
+  const char *url = it->backdrop[0] ? it->backdrop : artePoster(it);
+  int pronta = url[0] && tex_obter_hero(url) != 0;
+  // Troca de alvo so com a fusao parada: no meio dela, trocar as pontas saltaria.
+  if (strcmp(panArte.nova, url) && (panArte.t <= 0.0f || panArte.t >= 1.0f)) {
+    if (panArte.t >= 1.0f) snprintf(panArte.velha, sizeof panArte.velha, "%s", panArte.nova);
+    snprintf(panArte.nova, sizeof panArte.nova, "%s", url);
+    panArte.t = panArte.some = 0.0f;
+    panArte.desde = agora;
+  }
+  if (panArte.t > 0.0f || (pronta && !strcmp(panArte.nova, url)))
+    panArte.t = vtRampa(panArte.t, 1.0f, VT_PAN_ARTE_MS);
+  else if (!url[0] || agora - panArte.desde > VT_PAN_ESPERA_MS)
+    panArte.some = vtRampa(panArte.some, 1.0f, VT_PAN_ARTE_MS);
+  if (panArte.t < 1.0f) vtB8PainelArteUma(artBox, panArte.velha, raioPx, a * (1.0f - panArte.some));
+  vtB8PainelArteUma(artBox, panArte.nova, raioPx, a * panArte.t);
 }
 
-static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) {
+static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a, Uint32 agora) {
   float e = vtB8Esc();
-  if (!it || a <= 0.005f) return;
+  if (!it) return;
   GLuint tl = it->logo[0] ? tex_obter_logo_larg(it->logo, logoBox.w) : 0;
   float ap = tl ? tex_aspecto(it->logo) : 0.0f;
-  if (tl && ap > 0.0f) {
+  int temLogo = tl && ap > 0.0f;
+  // Logo que ainda vem: o nome escrito so entra se ela demorar, e sai antes de ela
+  // acender. O nome piscava por alguns quadros e a logo caia pronta por cima.
+  if (strcmp(panLogo.url, it->logo) || !panLogo.desde) {
+    snprintf(panLogo.url, sizeof panLogo.url, "%s", it->logo);
+    panLogo.desde = agora ? agora : 1u;
+    panLogo.logo = temLogo ? 1.0f : 0.0f;
+    panLogo.nome = it->logo[0] ? 0.0f : 1.0f;
+  }
+  { int nome = !temLogo && (!it->logo[0] || tex_falhou(it->logo) || agora - panLogo.desde > 350u);
+    panLogo.nome = vtRampa(panLogo.nome, nome ? 1.0f : 0.0f, 80.0f);
+    if (panLogo.nome <= 0.0f || !temLogo)
+      panLogo.logo = vtRampa(panLogo.logo, temLogo ? 1.0f : 0.0f, 160.0f); }
+  if (a <= 0.005f) return;
+  if (temLogo && panLogo.logo > 0.0f) {
+    a *= panLogo.logo;
     float wL = fminf(logoBox.w, VT_B8_PAN_MARCA_W * e), hL = wL / ap;
     if (hL > VT_B8_PAN_MARCA_H * e) { hL = VT_B8_PAN_MARCA_H * e; wL = hL * ap; }
     GfxRect rl = { logoBox.x, logoBox.y + e + (logoBox.h - hL) * 0.5f, wL, hL };
@@ -5570,6 +5639,8 @@ static void vtB8DesenharPainelLogo(GfxRect logoBox, const CatItem *it, float a) 
     return;
   }
   /* Sem textura de logo: manter a caixa fixa de 94 px e usar o titulo em texto. */
+  a *= panLogo.nome;
+  if (a <= 0.005f) return;
   TxtEstilo est = TXT_VOD_40B;
   float ld = 44.0f * e;
   if (txt_bloco_bruto(est, it->titulo, 0, 0, 0, 0, 0, logoBox.w, ld, 0.0f, 0) > logoBox.h + 2.0f) {
@@ -5628,15 +5699,10 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
   /* Superficie do painel lateral: NV_C_GLASS_SOLID, sem aro nem sombra. */
   gfx_cor(pan, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
 
-  /* Arte superior (552x490) com crossfade linear B8-M1, escalaNova e fade inferior para NV_C_GLASS_SOLID. */
+  /* Arte superior (552x490) em fusao, com fade inferior para NV_C_GLASS_SOLID. */
   {
     GfxRecorteAnt antClip = gfx_recorte_dentro(artBox.x, artBox.y, artBox.w, artBox.h);
-    if (panB8.alphaAntArte > 0.005f)
-      vtB8DesenharPainelArte(artBox, &panB8.antItem, a * panB8.alphaAntArte,
-                             red ? 1.0f : panB8.antEscala, raioPx);
-    if (panB8.alphaNovoArte > 0.005f)
-      vtB8DesenharPainelArte(artBox, &panB8.novoItem, a * panB8.alphaNovoArte,
-                             red ? 1.0f : panB8.escalaVisivel, raioPx);
+    vtB8DesenharPainelArte(artBox, &panB8.novoItem, a, raioPx, agora);
     {
       static const float gpos[3] = { 0.42f, 0.80f, 1.0f };
       unsigned gcor[3] = {
@@ -5665,11 +5731,9 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
                        pill.y + (pill.h - (float)lp.h) * 0.5f, ap);
   }
 
-  /* Marca/logo a x local 40, y local 394, caixa de 94 px com margem direita de 48 px. */
-  if (panB8.alphaAntArte > 0.005f)
-    vtB8DesenharPainelLogo(logoBox, &panB8.antItem, a * panB8.alphaAntArte);
-  if (panB8.alphaNovoArte > 0.005f)
-    vtB8DesenharPainelLogo(logoBox, &panB8.novoItem, a * panB8.alphaNovoArte);
+  /* Marca/logo a x local 40, y local 394, caixa de 94 px com margem direita de 48 px.
+     Troca com o texto, uma de cada vez: duas logos a meio tom viravam um borrao. */
+  vtB8DesenharPainelLogo(logoBox, panB8.textoItem, a * panB8.amostra.alphaTexto, agora);
 
   /* Bloco de metadados, sinopse e generos trocado exatamente em p.textoNovo com p.alphaTexto. */
   {
@@ -5898,6 +5962,35 @@ static void vtCbCabecalhoCorpo(float a, int n, float x, float e) {
     txt_desenhar_alpha(r2, b.x + 78.0f * e + (float)r1.w, b.y + (b.h - (float)r2.h) * 0.5f, a); }
 }
 
+static int vtEsqueleto;   // a grade que entra encontrou o esqueleto na tela
+static void vtB8Esqueleto(GfxRect r, float a) {
+  gfx_cor(r, (float)NV_R_TILE * vtB8Esc() / r.h, GFX_TOK_RGB(NV_C_BIBLIO_LOAD), GFX_TOK_A(NV_C_BIBLIO_LOAD) * a);
+}
+/* TROCA DE LISTA: painel e cartazes que estavam na tela apagam em vez de sumir
+ * num quadro; o esqueleto ja esta por baixo e a lista nova acende por cima. */
+typedef struct { char url[NV_ARTE_URL_MAX]; GfxRect r; } VtSai;
+static VtSai vtSai[24];
+static float vtSaiA, vtPanA;
+static unsigned vtTrocaQ;
+static void vtB8TrocaPasso(int n) {
+  int salto = anim_quadro_id - vtTrocaQ > 12u || anim_dt_quadro <= 0.0f;
+  float passo = anim_dt_quadro * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS;
+  int espera = n < 1 && desc_vertudo_carregando();
+  if (anim_quadro_id == vtTrocaQ && !salto) return;
+  vtTrocaQ = anim_quadro_id;
+  if (salto) { vtPanA = n > 0 ? 1.0f : 0.0f; vtSaiA = 0.0f; return; }
+  vtPanA = anim_clamp(vtPanA + (n > 0 ? passo : -passo), 0.0f, 1.0f);
+  vtSaiA = espera ? fmaxf(0.0f, vtSaiA - passo) : 1.0f;
+  if (vtPanA <= 0.0f && panB8.valido) vtPainelZerar();   // o titulo antigo nao reacende com a lista nova
+}
+static void vtB8Saindo(float a) {
+  float raio = (float)NV_R_TILE * vtB8Esc();
+  for (int i = 0; i < vtSaiN && vtSaiA > 0.01f; i++) {
+    GLuint t = tex_obter_larg(vtSai[i].url, vtSai[i].r.w);
+    if (t) gfx_arte_cover(vtSai[i].r, t, tex_aspecto(vtSai[i].url), raio, 0, a * vtSaiA);
+  }
+}
+
 static void vtB8Desenhar(float a, Uint32 agora) {
   float e = vtB8Esc();
   int n = atualizarGrade();
@@ -5924,9 +6017,10 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   if (ondaEm && revela_onda_fim(ondaEm, agora)) ondaEm = 0;
 
   /* Fundo neutro do Fluxo 06 ($bg-neutral). */
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), vtFundoOpac());
 
-  if (!vtCb) vtPainelSincronizar(agora);
+  if (!vtCb) { vtPainelSincronizar(agora); vtB8TrocaPasso(n); }
+  if (n > 0) vtSaiN = 0;
 
   /* Grade rolavel recortada em y = 1032 (sem cortar cartaz ampliado na 1a/ultima coluna). */
   gfx_recorte(0.0f, corteTopo, corteW, corteY - corteTopo);
@@ -5949,6 +6043,9 @@ static void vtB8Desenhar(float a, Uint32 agora) {
              entra = fminf(entra, 1.0f - (1.0f - k) * (1.0f - k)); }
     }
     float ac = a * entra;
+    // O esqueleto da espera fica no lugar ate o cartaz cobrir: sem ele a fileira
+    // sumia e voltava a nascer do nada.
+    if (vtEsqueleto && entra < 1.0f && celLin[i] == 0) vtB8Esqueleto((GfxRect){ cx, cy, w, h }, a);
     if (ac < 0.005f) continue;
     cy += (1.0f - entra) * NV_ENTRA_DY;
     ponteiro_alvo_faixa(cx, cy, w, h + 44.0f * e, fmaxf(corteTopo, gradeY - 24.0f * e), corteY,
@@ -5956,6 +6053,10 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     if (!viewItem(i, &it)) continue;
     float peso = vtFocoFaixaPeso(&it, agora, sel, red);
     GfxRect r0 = { cx, cy, w, h };
+    if (!vtCb && vtSaiN < 24) {
+      snprintf(vtSai[vtSaiN].url, sizeof vtSai[0].url, "%s", artePoster(&it));
+      vtSai[vtSaiN++].r = r0;
+    }
     if (sel) {
       focoVisIdx = i;
       focoVisItem = it;
@@ -5983,12 +6084,10 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   if (!n && desc_vertudo_carregando()) {
     int cols = vtB8Cols();
     float w = vtB8CardW(), h = vtB8CardH(), px = vtB8PassoX();
-    float raio = ((float)NV_R_TILE * e) / h;
-    for (int i = 0; i < cols; i++) {
-      gfx_cor((GfxRect){ x0 + (float)i * px, gradeY, w, h }, raio,
-              GFX_TOK_RGB(NV_C_BIBLIO_LOAD), GFX_TOK_A(NV_C_BIBLIO_LOAD) * a);
-    }
-  }
+    for (int i = 0; i < cols; i++) vtB8Esqueleto((GfxRect){ x0 + (float)i * px, gradeY, w, h }, a);
+    if (!vtCb) vtB8Saindo(a);
+    vtEsqueleto = 1;
+  } else if (!ondaEm) vtEsqueleto = 0;
 
   /* Fade final y = 992..1032 somente quando houver mais conteudo abaixo. */
   if (n > 0 && (gradeY + celFim + 56.0f * e - scrollY > corteY + 1.0f || !desc_vertudo_fim())) {
@@ -6019,14 +6118,14 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     botaoExibicao(a, VT_B8_CAB_Y * e + VT_B8_CAB_H * e * 0.5f);
 
   /* Painel lateral (1320, 140) 552x892 com arte, logo, meta, sinopse e acoes. */
-  if (n > 0) vtB8DesenharPainel(a, n, agora);
+  if (vtPanA > 0.01f) vtB8DesenharPainel(a * vtPanA, n, agora);
 }
 
 void vertudo_desenhar(Uint32 agora) {
-  float a = anim, x0 = vtInicio();
+  float a = vtConteudoOpac(), x0 = vtInicio();
   int n = nItens(), i, lin0 = -1;
   float corteTopo = VT_TOPO - 12.0f;
-  if (a < 0.01f) return;
+  if (anim < 0.01f) return;
   float escalaAnterior = gfx_escala();
   gfx_escala_sair(vtEscala());
 #ifdef NV_TOUCH_UI
@@ -6054,7 +6153,7 @@ void vertudo_desenhar(Uint32 agora) {
   if (ondaArmada && n > 0) { ondaEm = agora ? agora : 1u; ondaArmada = 0; }
   if (ondaEm && revela_onda_fim(ondaEm, agora)) ondaEm = 0;
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); }
+    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, vtFundoOpac()); }
   themeBackground(a);
 
   // DECADAS: o cabecalho da secao de cima fica PRESO no topo enquanto ela rola;

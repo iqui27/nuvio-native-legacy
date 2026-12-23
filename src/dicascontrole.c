@@ -34,6 +34,7 @@
 #include "layout.h"
 #include "menu.h"
 #include "modal21.h"
+#include "plrcurva.h"
 #include "nv_tokens.h"
 #include "papel_texto.h"
 #include "ponteiro.h"
@@ -207,7 +208,7 @@ static void ir(int p, int b) {
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
   saiPag = pagina; saiA = previaA; previaA = 0;
   { float s; modal21_troca(textoMs, &s, &textoK); }
-  textoMs = ajustes_animacoes_reduzidas() ? MODAL21_TROCA_MS : 0.0f;
+  textoMs = 0.0f;
   pagina = p;
   focoAcao = p == 3;
   if (ajustes_animacoes_reduzidas()) {
@@ -264,9 +265,10 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
   if (telaP5.estado != M21_FECHADO) {
     modal21_p5_atualizar(&telaP5, dt);
     entrada = telaP5.estado == M21_FECHADO ? 0.0f : telaP5.alfaConteudo;
-  } else entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? 320 : 180);
-  if (arteOk && arteA < 1.0f) arteA = dt > 0.0f && !red ? anim_rampa(arteA, 1.0f, dt, 240.0f) : 1.0f;
-  if (textoMs < MODAL21_TROCA_MS) textoMs = red ? MODAL21_TROCA_MS : textoMs + (dt > 0.0f ? dt * 1000.0f : 0.0f);
+  } else entrada = red ? passoFadeReduzido(entrada, (float)aberto, dt) : anim_rampa(entrada, (float)aberto, dt, aberto ? 320 : 180);
+  if (arteOk && arteA < 1.0f)
+    arteA = dt <= 0.0f ? 1.0f : red ? passoFadeReduzido(arteA, 1.0f, dt) : anim_rampa(arteA, 1.0f, dt, 240.0f);
+  if (textoMs < MODAL21_TROCA_MS) textoMs += modal21_troca_passo(dt, red);
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
@@ -278,8 +280,8 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
   tempo += dt;
   float abre = tAbre(m, pagina);
   if (m != DICAS_TOQUE) {
-    saiA = red ? 0.0f : anim_rampa(saiA, 0, dt, NV_MOTION_EXIT_MS);
-    previaA = red ? 1.0f : anim_rampa(previaA, tempo >= abre, dt, NV_MOTION_SETTINGS_DEPTH_MS);
+    saiA = red ? passoFadeReduzido(saiA, 0.0f, dt) : anim_rampa(saiA, 0, dt, NV_MOTION_EXIT_MS);
+    previaA = red ? passoFadeReduzido(previaA, 1.0f, dt) : anim_rampa(previaA, tempo >= abre, dt, NV_MOTION_SETTINGS_DEPTH_MS);
     if (!manual && tempo >= duracao(m, pagina)) {
       if (pagina == 3) concluir(0, 0);
       else ir(pagina + 1, 0);

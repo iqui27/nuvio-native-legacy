@@ -2,6 +2,8 @@
 #define NV_FAROLRELATORIOVISUAL_H
 
 #include "ajustes.h"
+#include "farolfoco.h"
+#include "textopeso.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "layout.h"
@@ -81,7 +83,7 @@ static inline void fr_topo(GfxRect caixa, float recuo, float y, const char *s, f
     fr_texto(TXT_PAPEL_TITLE, s, caixa.x + recuo, y, caixa.w - 2 * recuo, FR_TEXTO, alfa);
 }
 
-static inline void fr_botao(GfxRect r, const char *s, int foco, unsigned repouso, float alfa) {
+static inline void fr_botao_pintar(GfxRect r, const char *s, int foco, unsigned repouso, float alfa) {
   float tr = GFX_TOK_R(repouso), tg = GFX_TOK_G(repouso), tb = GFX_TOK_B(repouso);
   if (alfa <= .002f) return;
   if (foco) {
@@ -93,6 +95,17 @@ static inline void fr_botao(GfxRect r, const char *s, int foco, unsigned repouso
   TxtLinha l = txt_linha_corta(foco ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, s,
                               (int)(tr * 255), (int)(tg * 255), (int)(tb * 255), 255, r.w - 24);
   txt_desenhar_alpha(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, alfa);
+}
+
+static inline void fr_botao(GfxRect r, const char *s, int foco, unsigned repouso, float alfa) {
+  float f = farol_foco(s, foco);
+  if (alfa <= .002f || f <= 0.f || f >= 1.f) { fr_botao_pintar(r, s, f > 0.f, repouso, alfa); return; }
+  float ar, ag, ab;
+  int t = (int)(ajustes_acento_tinta(&ar, &ag, &ab) * 255);
+  gfx_cor(r, .5f, ar, ag, ab, alfa * f);
+  TxtLinha l0 = txt_linha_corta(TXT_PAPEL_BODY_L, s, GFX_TOK_BYTES(repouso), 255, r.w - 24);
+  TxtLinha l1 = txt_linha_corta(TXT_PAPEL_T22B, s, t, t, t, 255, r.w - 24);
+  texto_peso(l0, l1, r.x + (r.w - texto_peso_larg(l0, l1, f)) * .5f, r.y + r.h * .5f, f, 1, 1, 1, alfa);
 }
 
 #endif
