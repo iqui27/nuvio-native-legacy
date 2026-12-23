@@ -442,24 +442,53 @@ static const EspEvento *glemAcharEvento(int *sportOut) {
   return NULL;
 }
 
+/* Texto de um papel (Inter de texto) com o topo da caixa da prancha em y. */
+static float glemTx(TxtEstilo e, const char *t, unsigned cor, float x, float y, float maxw, float a) {
+  int corpo = 0;
+  TxtLinha l;
+  if (!t || !*t || maxw < 8.0f) return 0.0f;
+  txt_estilo_medidas(e, &corpo, NULL);
+  l = txt_linha_corta_bruta(e, t, GFX_TOK_BYTES(cor), 255, maxw);
+  txt_desenhar_alpha(l, x, y + (SDL_roundf((float)corpo * 1.21f) - (float)l.h) * 0.5f - (corpo <= 16 ? 0.0f : 1.0f),
+                     GFX_TOK_A(cor) * a);
+  return (float)l.w;
+}
+static float glemLarg(TxtEstilo e, const char *t) {
+  return t && *t ? (float)txt_linha_bruta(e, t, 255, 255, 255, 255).w : 0.0f;
+}
+/* Acento clareado para texto pequeno (contagem 62%, canal 74% de branco). */
+static unsigned glemAcentoClaro(float ar, float ag, float ab, float k) {
+  unsigned r = (unsigned)((ar + (1.0f - ar) * k) * 255.0f + 0.5f), g = (unsigned)((ag + (1.0f - ag) * k) * 255.0f + 0.5f),
+           b = (unsigned)((ab + (1.0f - ab) * k) * 255.0f + 0.5f);
+  return (r << 24) | (g << 16) | (b << 8) | 255u;
+}
+/* Numero do canal no guia, guardado enquanto o aviso for do mesmo canal. */
+static int glemNumero(void) {
+  static char de[80];
+  static int num;
+  if (strcmp(de, aCanal)) {
+    const char *id = NULL;
+    int i;
+    snprintf(de, sizeof de, "%s", aCanal);
+    num = 0;
+    for (i = 0; aCanal[0] && guia_canal_campos(i, &id, NULL, NULL, NULL, NULL); i++)
+      if (id && !strcmp(id, aCanal)) { num = guia_canal_numero(i); break; }
+  }
+  return num;
+}
+
 static void glemDesenharBotao(GfxRect b, const char *rotulo, const char *icone,
                               int emFoco, float a) {
-  int ink = emFoco ? plrui_tinta() : (int)((NV_C_GLASS_FG >> 24) & 255u);
-  float inkF = (float)ink / 255.0f;
-  float icW = icone ? 20.0f : 0.0f;
-  float icGap = icone ? 10.0f : 0.0f;
-  TxtLinha l = txt_linha_corta_bruta(TXT_G21B, rotulo, ink, ink, ink, 255,
-                                     b.w - 32.0f - icW - icGap);
-  float cx = b.x + (b.w - (icW + icGap + (float)l.w)) * 0.5f;
-  if (cx < b.x + 14.0f) cx = b.x + 14.0f;
+  unsigned t = (unsigned)plrui_tinta() & 255u;
+  unsigned cor = emFoco ? (t << 24) | (t << 16) | (t << 8) | 255u : NV_C_GLASS_FG;
+  TxtEstilo e = emFoco ? TXT_VOD_22B : TXT_VOD_22S;
+  float ic = icone ? 28.0f : 0.0f, maxw = b.w - 40.0f - ic;
+  float w = SDL_min(glemLarg(e, rotulo), maxw), x = b.x + (b.w - w - ic) * 0.5f;
   if (emFoco) plrui_pilula_foco(b, a);
-  else plrui_botao_repouso(b, a);
-  if (icone) {
-    gfx_icone((GfxRect){ cx, b.y + (b.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-              icone, inkF, inkF, inkF, a);
-    cx += icW + icGap;
-  }
-  txt_desenhar_alpha(l, cx, b.y + (b.h - (float)l.h) * 0.5f, a);
+  else gfx_cor(b, 0.5f, GFX_TOK_RGB(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP),
+               GFX_TOK_A(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP) * a);
+  if (icone) gfx_icone((GfxRect){ x, b.y + 19.0f, 18.0f, 18.0f }, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+  glemTx(e, rotulo, cor, x + ic, b.y + 15.0f, maxw + 1.0f, a);
 }
 
 static void glem_desenharCorpo_(Uint32 agora);
@@ -519,12 +548,6 @@ static void glem_desenharCorpo_(Uint32 agora) {
     int semAroAnt;
     GfxRecorteAnt clipAnt;
     char hora[16];
-    TxtLinha th;
-    float hdrH = frac < 0.10f ? r.h : 64.0f;
-    float avSize = 38.0f;
-    float avX = r.x + r.w - 16.0f - avSize;
-    float avY = r.y + (hdrH - avSize) * 0.5f;
-    float divX = avX - 12.0f;
     float hrX;
     if (shapeA >= 0.01f) {
       ilhaDesenhada = 1;
@@ -533,17 +556,23 @@ static void glem_desenharCorpo_(Uint32 agora) {
     gfx_vidro_sem_aro = 1;
     plrui_material(r, rad, 1, shapeA);
     gfx_vidro_sem_aro = semAroAnt;
+    if (ajustes_vidro()) {
+      static const float pos[2] = { 0.0f, 1.0f };
+      const unsigned cor[2] = { (NV_C_HOME21_C_212636 & ~255u) | (unsigned)(245.0f * shapeA),
+                                (NV_C_EO_CARD & ~255u) | (unsigned)(247.0f * shapeA) };
+      gfx_degrade(r, rad, 0, 2, pos, cor);
+    }
 
     clipAnt = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
 
-    // Ancora fixa no topo direito: relogio + divisor + avatar (unica vez na tela).
+    // Ancora fixa no topo direito: a hora, o divisor e o avatar ficam nos mesmos
+    // pixels da capsula de repouso (E-08) durante toda a abertura.
     hora_tela_t(hora, sizeof hora, time(NULL));
-    th = txt_linha(TXT_PG_RELOGIO, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    hrX = divX - 12.0f - (float)th.w;
-    txt_desenhar_alpha(th, hrX, r.y + (hdrH - (float)th.h) * 0.5f, shapeA);
-    gfx_cor((GfxRect){ divX, r.y + (hdrH - 20.0f) * 0.5f, 1.0f, 20.0f }, 0.0f,
-            GFX_TOK_RGB(NV_C_GLASS_FG), 0.18f * shapeA);
-    menu_avatar_d21(avX, avY, avSize, shapeA);
+    hrX = 1781.0f - glemLarg(TXT_VOD_28B, hora);
+    glemTx(TXT_VOD_28B, hora, NV_C_GLASS_FG, hrX, 47.0f, 200.0f, shapeA);
+    gfx_cor((GfxRect){ 1795.0f, 54.0f, 1.0f, 20.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON),
+            GFX_TOK_A(NV_C_GLASS_SEG_ON) * shapeA);
+    menu_avatar_d21(1810.0f, 45.0f, 38.0f, shapeA);
 
     if (contA > 0.01f) {
       Uint32 dur = autoModo ? GLEM_AUTOTUNE_MS : GLEM_CARTAO_MS;
@@ -551,97 +580,70 @@ static void glem_desenharCorpo_(Uint32 agora) {
       float resta = autoModo
           ? (float)f05_t10_barra((double)elapsed)
           : (elapsed >= dur ? 0.0f : 1.0f - (float)elapsed / (float)dur);
-      float xIn = r.x + 24.0f, wIn = r.w - 48.0f;
-      float hdrMaxW = hrX - 16.0f - (r.x + 66.0f);
+      float xIn = r.x + 28.0f, wIn = r.w - 56.0f, yBlk = r.y + 76.0f;
       char hdr[180];
-      int sportIdx = 0;
+      int sportIdx = 0, num = glemNumero();
       const EspEvento *ev = glemAcharEvento(&sportIdx);
+      unsigned acTxt = glemAcentoClaro(ar, ag, ab, 0.62f), acCanal = glemAcentoClaro(ar, ag, ab, 0.74f);
 
-      // Cabecalho esquerdo: selo do sino + destino/estado.
-      gfx_cor((GfxRect){ r.x + 20.0f, r.y + (hdrH - 34.0f) * 0.5f, 34.0f, 34.0f },
-              0.5f, ar, ag, ab, 0.18f * contA);
-      gfx_icone((GfxRect){ r.x + 28.0f, r.y + (hdrH - 18.0f) * 0.5f, 18.0f, 18.0f },
-                "aj_bell-ring", ar, ag, ab, contA);
-      if (autoModo && aNome[0]) {
-        snprintf(hdr, sizeof hdr, "%s \xc2\xb7 %s", i18n("Troca automática"), aNome);
-      } else {
-        snprintf(hdr, sizeof hdr, "%s", i18n(autoModo ? "Troca automática" : "Começa agora"));
-      }
-      if (hdrMaxW > 40.0f) {
-        TxtLinha tHdr = txt_linha_corta_bruta(TXT_G20B, hdr, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                              255, hdrMaxW);
-        txt_desenhar_alpha(tHdr, r.x + 66.0f, r.y + (hdrH - (float)tHdr.h) * 0.5f, contA);
-      }
-      // Divisor horizontal de 1 px.
-      gfx_cor((GfxRect){ r.x, r.y + 64.0f, r.w, 1.0f }, 0.0f,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * contA);
+      // Cabecalho: selo do sino e destino da troca.
+      gfx_cor((GfxRect){ r.x + 20.0f, r.y + 16.0f, 34.0f, 34.0f }, 0.5f, ar, ag, ab, 0.18f * contA);
+      gfx_icone((GfxRect){ r.x + 28.0f, r.y + 24.0f, 18.0f, 18.0f }, "aj_bell-ring", ar, ag, ab, contA);
+      if (autoModo && aNome[0]) snprintf(hdr, sizeof hdr, i18n("Mudar para %s"), aNome);
+      else snprintf(hdr, sizeof hdr, "%s", i18n(autoModo ? "Troca automática" : "Começa agora"));
+      glemTx(TXT_VOD_22S, hdr, NV_C_GLASS_FG_88, r.x + 66.0f, r.y + 20.0f, hrX - 16.0f - (r.x + 66.0f), contA);
 
-      // Bloco do jogo (escudos 52x52 em caixas 64x64 + titulo + metadados + contagem).
-      { float yBlk = r.y + 78.0f, txtX = xIn, txtMaxW = wIn;
+      // Jogo: escudos de 52 em blocos de 64, titulo, competicao, canal e contagem.
+      { float txtX = xIn, txtMaxW = wIn, metaX;
+        const char *titTxt = aTitulo[0] ? aTitulo : aTexto;
+        char canal[160];
         if (ev && ev->nParticipantes >= 2) {
           int p;
           for (p = 0; p < 2; p++) {
             GfxRect tile = { xIn + (float)p * 72.0f, yBlk, 64.0f, 64.0f };
-            GfxRect esc = { tile.x + 6.0f, tile.y + 6.0f, 52.0f, 52.0f };
-            gfx_cor(tile, (float)NV_R_CARD / tile.h,
-                    GFX_TOK_RGB(NV_C_CARD_SOFT), GFX_TOK_A(NV_C_CARD_SOFT) * contA);
-            esportesui_logo(ev->participantes[p].logo, sportIdx, esc);
+            gfx_cor(tile, 26.0f / tile.h, GFX_TOK_RGB(NV_C_GLASS_INFO), GFX_TOK_A(NV_C_GLASS_INFO) * contA);
+            esportesui_logo(ev->participantes[p].logo, sportIdx, (GfxRect){ tile.x + 6.0f, tile.y + 6.0f, 52.0f, 52.0f });
           }
           txtX = xIn + 152.0f;
           txtMaxW = wIn - 152.0f;
         }
         if (autoModo) {
-          int seg = f05_t10_segundos((int)elapsed);
-          char cnt[48];
-          TxtLinha tc;
-          snprintf(cnt, sizeof cnt, i18n("A seguir em %d s"), seg);
-          tc = txt_linha_bruta(TXT_G18M, cnt, (int)(ar * 255.0f), (int)(ag * 255.0f),
-                               (int)(ab * 255.0f), 255);
-          txt_desenhar_alpha(tc, xIn + wIn - (float)tc.w, yBlk + 20.0f, contA);
-          txtMaxW -= (float)tc.w + 16.0f;
+          char cnt[64];
+          float cw;
+          snprintf(cnt, sizeof cnt, i18n("Troca em %d s"), f05_t10_segundos((int)elapsed));
+          cw = glemLarg(TXT_VOD_19S, cnt);
+          glemTx(TXT_VOD_19S, cnt, acTxt, xIn + wIn - cw, yBlk + 21.0f, cw + 8.0f, contA);
+          txtMaxW -= cw + 16.0f;
         }
-        if (txtMaxW > 40.0f) {
-          const char *titTxt = aTitulo[0] ? aTitulo : aTexto;
-          TxtLinha tTit = txt_linha_corta_bruta(TXT_G26B, titTxt,
-                                                GFX_TOK_BYTES(NV_C_GLASS_FG), 255, txtMaxW);
-          txt_desenhar_alpha(tTit, txtX, yBlk + 4.0f, contA);
-          if (ev && ev->liga[0] && aNome[0]) {
-            char pref[180];
-            TxtLinha tLiga, tCanal;
-            float canalMax;
-            snprintf(pref, sizeof pref, "%s \xc2\xb7", ev->liga);
-            tLiga = txt_linha_corta_bruta(TXT_G18R, pref, GFX_TOK_BYTES(NV_C_GLASS_MUT),
-                                          255, txtMaxW * 0.62f);
-            txt_desenhar_alpha(tLiga, txtX, yBlk + 38.0f, contA);
-            canalMax = txtMaxW - (float)tLiga.w - 8.0f;
-            if (canalMax > 24.0f) {
-              tCanal = txt_linha_corta_bruta(TXT_G18M, aNome, (int)(ar * 255.0f),
-                                             (int)(ag * 255.0f), (int)(ab * 255.0f), 255, canalMax);
-              txt_desenhar_alpha(tCanal, txtX + (float)tLiga.w + 8.0f, yBlk + 38.0f, contA);
-            }
-          } else if (aNome[0]) {
-            TxtLinha tSub = txt_linha_corta_bruta(TXT_G18R, aNome, GFX_TOK_BYTES(NV_C_GLASS_MUT),
-                                                  255, txtMaxW);
-            txt_desenhar_alpha(tSub, txtX, yBlk + 38.0f, contA);
-          }
-        } }
+        { TxtEstilo te = glemLarg(TXT_VOD_29B, titTxt) > txtMaxW ? TXT_VOD_26B : TXT_VOD_29B;
+          glemTx(te, titTxt, NV_C_GLASS_FG, txtX, yBlk + (te == TXT_VOD_29B ? 2.0f : 4.0f), txtMaxW, contA); }
+        if (num > 0) snprintf(canal, sizeof canal, i18n("Canal %d"), num);
+        else snprintf(canal, sizeof canal, "%s", aNome);
+        metaX = txtX;
+        if (ev && ev->liga[0]) {
+          metaX += glemTx(TXT_VOD_20M, ev->liga, NV_C_TEXT_SECONDARY, metaX, yBlk + 38.0f, txtMaxW * 0.62f, contA) + 8.0f;
+          if (canal[0]) metaX += glemTx(TXT_VOD_16M, "\xc2\xb7", NV_C_GLASS_FG_45, metaX, yBlk + 41.0f, 20.0f, contA) + 8.0f;
+        }
+        glemTx(TXT_VOD_20S, canal, acCanal, metaX, yBlk + 38.0f, txtX + txtMaxW - metaX, contA);
+      }
 
-      // Barra regressiva de 4 px (6 s linear em E-04 via f05_t10_barra).
-      plrui_trilho((GfxRect){ xIn, r.y + 156.0f, wIn, 4.0f }, resta,
-                   -1.0f, -1.0f, -1.0f, contA * (autoModo ? 0.95f : 0.60f));
+      // Fio de 4 px que esvazia (6 s linear no E-04 via f05_t10_barra).
+      gfx_cor((GfxRect){ xIn, r.y + 156.0f, wIn, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS),
+              GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * contA);
+      if (resta > 0.004f)
+        gfx_cor((GfxRect){ xIn, r.y + 156.0f, wIn * resta, 4.0f }, 0.5f, GFX_TOK_RGB(acTxt), contA);
 
-      // Acoes iguais de altura 56 px:
       // Modo 3 (E-04): esquerda = Ficar neste canal (1), direita = Assistir agora (0).
       // Modo 1 (manual): esquerda = Assistir (0), direita = Dispensar (1).
-      { float gap = 16.0f, bw = (wIn - gap) * 0.5f, by = r.y + 178.0f;
+      { float gap = 12.0f, bw = (wIn - gap) * 0.5f, by = r.y + 176.0f;
         GfxRect bEsq = { xIn, by, bw, 56.0f };
         GfxRect bDir = { xIn + bw + gap, by, bw, 56.0f };
         int idEsq = autoModo ? 1 : 0;
         int idDir = autoModo ? 0 : 1;
         const char *rotEsq = autoModo ? i18n("Ficar neste canal") : i18n("Assistir");
         const char *rotDir = autoModo ? i18n("Assistir agora") : i18n("Dispensar");
-        const char *icEsq = autoModo ? NULL : "pl_play-f";
-        const char *icDir = autoModo ? "pl_play-f" : NULL;
+        const char *icEsq = autoModo ? NULL : "aj_play";
+        const char *icDir = autoModo ? "aj_play" : NULL;
         // Zero hitboxes durante fechamento ou adiamento.
         if ((modo == 1 || modo == 3) && !adiado && contA > 0.99f) {
           ponteiro_alvo(bEsq.x, bEsq.y, bEsq.w, bEsq.h, ponteiroFoco, NULL, idEsq, 0);
