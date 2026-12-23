@@ -155,6 +155,8 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float raio, float s,
   (void)r; (void)t; (void)m; (void)f; (void)raio; (void)s; (void)a;
   (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }

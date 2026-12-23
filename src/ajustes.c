@@ -13810,7 +13810,8 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
     size_t n = strlen(dito);
     if (n && dito[n - 1] == '.') dito[n - 1] = 0;
-    ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", dito, 4500u, 0);
+    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-pin", .tipo = ILHA_OK, .icone = "aj_check",
+                                   .texto = dito, .ms = 4500u, .comHora = 1 });
     uxAviso[0] = 0;
   }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;

@@ -6187,7 +6187,9 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (papel == GFX_MAT_FOCO || papel == GFX_MAT_FOCO_ACENTO) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    if (!efeitosMinimos)
+    // O brilho colorido so sai com "Cor do foco" no acento; sem ele a pilula de
+    // acento das pranchas (Fluxos 02 e 08) e chapada.
+    if (!efeitosMinimos && focoNoAcento())
       gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
                1.0f, 0, 0, 0.5f, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * a);
     gfx_cor(r, raio, ar, ag, ab, a);

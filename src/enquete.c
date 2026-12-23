@@ -332,7 +332,10 @@ static void mostrarOpcoes(void) {
   prazoTexto(&cur, m.estado, sizeof m.estado);
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar deixa para depois."));
   m.tipo = ILHA_ACENTO; m.nBotoes = cur.n;
-  for (i = 0; i < cur.n; i++) snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+  for (i = 0; i < cur.n; i++) {
+    snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+    if (layout_tv_ativo()) snprintf(m.botaoIcone[i], sizeof m.botaoIcone[i], "aj_circle");
+  }
   memset(&e, 0, sizeof e);
   e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
