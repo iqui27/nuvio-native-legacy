@@ -417,11 +417,11 @@ int main(void) {
   {CatItem none;CHECK(!strcmp(screen,"grade")&&guia_pediu_preview(&none),"remote OK on a row ignores a stale top-bar focus");
    while(guia_pediu_preview(&none));}
   if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
-  /* The favourites row stays reachable without pins: «All N» opens the library. */
+  /* Without pins the favourites row has only «Todas N», in the tab row (G-01). */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
-  CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");
+  CHECK(gv_zone==8&&focus==GD_ID_FILTRO+gd_filtro_ativo(),"Up reaches the active category even without pins");
   gv_event(SDLK_UP,0);
-  CHECK(gv_zone==5&&focus==1104,"Up from favourites reaches Search");
+  CHECK(gv_zone==5&&focus==1104,"Up from the category row reaches Search");
   gv_zone=0;gv_npins=1;
   for(int i=0;i<3;i++)gv_event(SDLK_UP,0);
   for(int i=0;i<3;i++){gv_event(SDLK_ESCAPE,0);CHECK(gv_zone==down[i],"Back retraces the vertical focus chain");}
@@ -568,7 +568,7 @@ int main(void) {
    gd_cart_wheel=0;
    PonteiroRolagem roll={PONT_ROL_INICIO,1,0,0,lx+10,d.y+160};
    int aceita=gd_cart_rolar(&roll);
-   roll.fase=PONT_ROL_MOVER;roll.delta=-69.0f;gd_cart_rolar(&roll);
+   roll.fase=PONT_ROL_MOVER;roll.delta=-GD_CART_PASSO;gd_cart_rolar(&roll);
    CHECK(aceita&&gd_cart_lin==5&&gv_off==4,"Cards wheel scrolls the channel list");}
   snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
   {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
@@ -695,7 +695,7 @@ int main(void) {
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa
-   * futuro; ESQUERDA devolve o agora antes de abrir a lateral. */
+   * futuro; ESQUERDA devolve o agora antes de subir para as categorias. */
   gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
   gv_gfoco.ok=0;gd_grade(gd_doca());
   float foco_agora_w=gv_gfoco.w;
@@ -706,10 +706,9 @@ int main(void) {
    gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
    CHECK(gv_gfoco.ok&&gv_gfoco.w<foco_agora_w*.75f,"remote Right narrows focus from the row to the first future cell");
    gv_event(SDLK_LEFT,0);
-   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before opening the sidebar");
+   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before the category row");
    gv_event(SDLK_LEFT,0);
-   CHECK(gv_side_open&&gv_zone==3,"remote Left at now opens the sidebar");
-   gv_side_leave();}
+   CHECK(!gv_side_open&&gv_zone==8&&focus==GD_ID_FILTRO+gd_filtro_ativo(),"remote Left at now reaches the active category");}
   /* Lacuna com passado e futuro: ao voltar do futuro, ESQUERDA atravessa a
    * lacuna para o agora; nao pode parar num programa que ja terminou. */
   gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
@@ -719,15 +718,15 @@ int main(void) {
   CHECK(gv_tfoc==gv_ch[4].p[2].ini,"remote Right focuses the programme after a schedule gap");
   gv_event(SDLK_LEFT,0);
   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left across a schedule gap returns to now");
-  /* Rever: no programa mais antigo carregado, ESQUERDA abre a biblioteca em
+  /* Rever: no programa mais antigo carregado, ESQUERDA sobe para a categoria ativa em
    * vez de voltar ao programa mais recente e prender a navegacao em ciclo. */
   snprintf(screen,sizeof screen,"catchup");
   gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_side_open=0;gv_snap_force=1;gv_snapshot();
   gv_event(SDLK_LEFT,0);
   CHECK(gv_tfoc==gv_ch[4].p[0].ini&&!gv_side_open,"Catch-up Left reaches the oldest loaded programme");
   gv_event(SDLK_LEFT,0);
-  CHECK(gv_side_open&&gv_zone==3,"Catch-up Left at the oldest loaded programme opens the library");
-  gv_side_leave();snprintf(screen,sizeof screen,"grade");
+  CHECK(!gv_side_open&&gv_zone==8,"Catch-up Left at the oldest loaded programme reaches the active category");
+  snprintf(screen,sizeof screen,"grade");
   /* Quando a programacao so comeca fora da janela visivel, a linha ainda
    * precisa manter um foco visivel; o foco nao pode sumir com a celula. */
   gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_gfoco.ok=0;gv_snap_force=1;gv_snapshot();

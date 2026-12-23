@@ -402,6 +402,9 @@ typedef enum {
   // Resposta do Sense na Dock (O1-02 a O1-07)
   TXT_VOD_36S,
   TXT_VOD_19R,
+  TXT_VOD_27B,  // titulo da celula em foco da grade (Fluxo 05, G-01)
+  TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
+  TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
   TXT_NFONTES
 } TxtEstilo;
 
