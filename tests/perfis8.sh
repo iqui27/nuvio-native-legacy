@@ -24,5 +24,8 @@ echo "==> [2/3] perfilcont Cinema (novos campos + retrocompat 7 colunas + PIN)"
 
 echo "==> [3/3] p8_veu GPU (cadencia <= 20Hz, reduzido/minimos, zero leak)"
 "$CC" -O1 -g -Wall -Wextra -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -DP8_TEST_VEU ${san[@]+"${san[@]}"} \
-  src/perfis8.c src/p8_veu.c tests/perfis8.c -lm -o "$TMPDIR/nuvio-perfis8-veu-tests"
+  -DP8_VEU_SINCRONO src/perfis8.c src/p8_veu.c tests/perfis8.c -lm -o "$TMPDIR/nuvio-perfis8-veu-tests"
+"$CC" -O1 -g -Wall -Wextra -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -DP8_TEST_VEU -DP8_TEST_VEU_FIO ${san[@]+"${san[@]}"} \
+  src/perfis8.c src/p8_veu.c tests/perfis8.c -lm -lpthread -o "$TMPDIR/nuvio-perfis8-veu-fio"
+"$TMPDIR/nuvio-perfis8-veu-fio"
 "$TMPDIR/nuvio-perfis8-veu-tests"
