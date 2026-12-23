@@ -604,6 +604,15 @@ int main(void) {
             "teto de 2 guarda T4E8 e T4E9 (%d: %d,%d)", n, n > 0 ? h[0].episodio : 0, n > 1 ? h[1].episodio : 0);
     n = agenda_historico_ler(cm, "2026-09-24", "2026-09-26", h, 8);
     CONFERE(n == 0, "nada saiu entre 24 e 26/09 (%d)", n);
+    CONFERE(agenda_historico_ler(cm, "", "2026-09-23", h, 8) == 3 && h[0].nota == 0, "sem nota no corpo: 0 (%d)", h[0].nota);
+    // A nota do episodio (AG-06): `rating` do Cinemeta, `imdbRating` de outros,
+    // em decimos; "0" quer dizer sem nota.
+    n = agenda_historico_ler("{\"meta\":{\"videos\":["
+      "{\"season\":3,\"episode\":5,\"name\":\"A\",\"rating\":\"8.6\",\"released\":\"2026-07-30T07:00:00.000Z\"},"
+      "{\"season\":3,\"episode\":6,\"name\":\"B\",\"imdbRating\":\"9.0\",\"rating\":\"1.0\",\"released\":\"2026-08-06T07:00:00.000Z\"},"
+      "{\"season\":3,\"episode\":7,\"name\":\"C\",\"rating\":\"0\",\"released\":\"2026-08-13T07:00:00.000Z\"}]}}", "", "2026-09-23", h, 8);
+    CONFERE(n == 3 && h[0].nota == 86 && h[1].nota == 90 && h[2].nota == 0,
+            "notas em decimos (%d: %d,%d,%d)", n, h[0].nota, h[1].nota, h[2].nota);
     CONFERE(agenda_historico_ler("{}", "", "2026-09-23", h, 8) == 0, "corpo sem meta: zero");
     CONFERE(agenda_historico_ler(NULL, "", "2026-09-23", h, 8) == 0, "corpo nulo: zero");
     // O proximo a assistir: o primeiro NAO visto; so desconhecidos -> o
