@@ -13015,6 +13015,7 @@ static void opcoesDesenhar(Uint32 agora) {
   mDraw.veuA = opcoesVeuA();
   modal21_p5_desenhar_fundo(&mDraw, a);
   opcoes.ultimoRect = mDraw.curRect;
+  if (mDraw.estado == M21_FECHANDO && !mDraw.reduzida) plrilha_nascer_de(mDraw.curRect);
 
   if (ponteiroNoPlayer()) {
     ponteiro_camada();

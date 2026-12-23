@@ -243,6 +243,8 @@ void plrilha_relogio_p0(float a) {
 }
 
 void plrilha_suprimir_quadro(void) { suprimida = 1; }
+static GfxRect nasce;
+void plrilha_nascer_de(GfxRect r) { nasce = r; }
 void plrilha_ceder_relogio(void) { cederRelogio = 1; }
 
 void plrilha_velocidade(int cent) { velCent = cent > 0 ? cent : VEL_NORMAL; }
@@ -1016,6 +1018,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
     if (sup || esc || (temCen && !quer) || (!quer && !voltando && !vol.on && !(temUlt && corpoA > 0.01f) && !red)) {
       ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = fol.trocando = 0; vol.on = 0;
+      if (sup && nasce.w > 0.0f) {
+        W = nasce.w; H = nasce.h; A = 1.0f;
+        memset(&pilAtual, 0, sizeof pilAtual);
+        cabK = 1.0f; cabTitulo[0] = 0;
+      }
+      nasce.w = 0.0f;
       return;
     }
     // Mantenha a mola em repouso. Ao fim do aviso a cápsula reaparece
