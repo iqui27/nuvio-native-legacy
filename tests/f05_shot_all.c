@@ -1231,9 +1231,13 @@ int main(int argc, char **argv) {
   fk_comp[0].visivel = 1;
   gd_vivo_fixture = 1;
 
+  /* semear_esportes para o relogio em 15h33 e troca nomes, logos e EPG do Guia:
+   * as cenas do Guia, do DVR e do VOD voltam a 21h33 com a programacao delas. */
+  time_t fx_agora_guia = shot_agora;
+  semear_esportes();
+  shot_agora = fx_agora_guia;
   semear_guia(1, 0);
   semear_dvr(1);
-  semear_esportes();
   semear_vod();
   prog_definir_relogio(shot_prog_relogio);
 
@@ -1557,6 +1561,7 @@ int main(int argc, char **argv) {
   }
 
   shot_agora = fx_antes_e04;
+  semear_guia(1, 0);
   if (quer("D-01")) {
     semear_dvr(1);
     dvr_conf_reset();
@@ -1942,6 +1947,7 @@ int main(int argc, char **argv) {
     shot_c08_play_id[0] = 0;
   }
   shot_agora = fx_agora_antes;
+  semear_guia(1, 0);
 
   /* =========================================================================
    * 5. VOD & COMPANION (V-01, V-05, V-06, V-10, V-13, V-17)

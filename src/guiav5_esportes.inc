@@ -36,11 +36,6 @@ static void gs_sombra(GfxRect r, float raioPx, float a) {
                  1.0f, 0.0f, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
                  GFX_TOK_A(NV_C_FLOW00_SHADOW) * a, r, raioPx, a);
 }
-static void gs_tx(TxtEstilo st, const char *s, unsigned tok, float x, float y, float maxw) {
-  if (!s || !*s || maxw < 8.0f) return;
-  TxtLinha l = txt_linha_corta_bruta(st, s, GFX_TOK_BYTES(tok), 255, maxw);
-  txt_desenhar_alpha(l, x, y, GFX_TOK_A(tok));
-}
 /* Pilula das pranchas de Esportes: repouso neutro na superficie pedida (0 = sem
  * fundo), marcada em $glass-seg-on e foco unico no acento com texto 700. */
 #define GS_PILULA_H 56.0f

@@ -92,6 +92,10 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a);
 
+// A camada de leitura das folhas do player no Vidro (DxJ6l): $glass-island a 58 %
+// e a luz do canto, por cima do desfoque. No Solido e nos efeitos leves, nada.
+void plrui_folha_leitura(GfxRect r, float raioPx, float a);
+
 // TRILHO FINO (4 px, .trilho): carregando, Seekr carregando, lembrete.
 // `cr/cg/cb` < 0 = acento.
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);

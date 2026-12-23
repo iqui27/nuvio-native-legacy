@@ -2679,13 +2679,6 @@ static void estadoLista(Uint32 agora, float a) {
 #include "perfilsel_desktop.inc"
 #endif
 
-static unsigned p8CorAlfa(unsigned tok, float alfa) {
-  float a = anim_clamp(GFX_TOK_A(tok) * alfa, 0.0f, 1.0f);
-  unsigned a8 = (unsigned)(a * 255.0f + 0.5f);
-  if (a8 > 255u) a8 = 255u;
-  return (tok & ~255u) | a8;
-}
-
 static size_t p8Utf8Passo(const char *s, uint32_t *cpOut) {
   const unsigned char *u = (const unsigned char *)s;
   uint32_t cp = 0;

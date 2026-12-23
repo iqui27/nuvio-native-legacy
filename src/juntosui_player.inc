@@ -412,25 +412,61 @@ static void f10p_chat_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
   }
 }
 
+/* "Sombra de leitura · sem aresta" das pranchas F11-31, P-01 e P-02: mancha
+ * preta radial no canto da Ilha (0,88 no centro, 0,70 a 35%, zero na borda).
+ * Duas rampas da vinheta dao a curva inteira sem textura e sem ler a tela. */
+static void f10p_chat_sombra(float a) {
+  const GfxRect r = { 1225.0f, -165.0f, 1010.0f, 650.0f };
+  gfx_rect(r, 0, GFX_VINHETA, 0.0f, 1.0f, 0.55f, 0.0f, 0.0f, 0.0f, 0.0f, 0.38f * a);
+  gfx_rect(r, 0, GFX_VINHETA, 0.0f, 1.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.80f * a);
+}
+
+/* Rosto da linha de chat: cor do perfil sob $glass-bg, sem aro colorido. */
+static void f10p_chat_avatar(GfxRect av, const F10ChatLine *ln, int idx, float a) {
+  char ini[8];
+  TxtLinha ti;
+  if (ln->av[0] && tex_obter_larg(ln->av, av.w)) {
+    rec_avatar(av, ln->av, ln->nome, ln->quem, a);
+    return;
+  }
+  f10_utf8_inicial(ln->nome[0] ? ln->nome : "?", ini, sizeof ini);
+  f10p_cor_tok(av, 0.5f, f10_ui_cor_perfil(ln->nome[0] ? ln->nome : ln->quem, idx), a);
+  f10p_cor_tok(av, 0.5f, NV_C_GLASS_BG, 0.58f * a);
+  f10p_anel_tok(av, 0.5f, 1.0f, NV_C_GLASS_DIVIDER, a);
+  ti = txt_linha(TXT_PAPEL_CAPTION, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  txt_desenhar_alpha(ti, av.x + (av.w - (float)ti.w) * 0.5f, av.y + (av.h - (float)ti.h) * 0.5f, a);
+}
+
+static float f10p_chat_alfa(const F10UiCtx *ctx, const F10ChatLine *ln, uint64_t agoraMs, F10M7LinePose *pose) {
+  *pose = f10_m7_line_eval(agoraMs >= ln->desdeMs ? (double)(agoraMs - ln->desdeMs) : 0.0,
+                           (double)(ln->ateMs - agoraMs), ctx->reduzido);
+  return (float)pose->alpha;
+}
+
 static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   const float bordaDir = 1872.0f;
-  const float avD = 34.0f;
+  const float avD = 36.0f;
+  float sombra = 0.0f;
   int naIlha = f10p_chat_linha_na_ilha(ctx);
   const float gap = 12.0f;
   int i, inf = f10p_eh_infantil(m);
+  /* Uma sombra so para a pilha, com a linha mais visivel: nao soma por linha. */
   for (i = 0; i < F10_UI_CHAT_MAX; i++) {
     const F10ChatLine *ln = &ctx->chat[i];
-    double ageMs, remMs;
+    F10M7LinePose pose;
+    if (i == naIlha || !ln->ateMs || agoraMs >= ln->ateMs || !f10_kids_allow_display(inf, ln->kind)) continue;
+    sombra = fmaxf(sombra, f10p_chat_alfa(ctx, ln, agoraMs, &pose));
+  }
+  if (sombra > 0.01f) f10p_chat_sombra(sombra);
+  for (i = 0; i < F10_UI_CHAT_MAX; i++) {
+    const F10ChatLine *ln = &ctx->chat[i];
     F10M7LinePose pose;
     float a, y, x0, x, w, nomeW = 0.0f, txtW = 0.0f, icoW = 0.0f, celW = 0.0f;
     int temNome, temTxt, temIco, temCel;
     TxtLinha lNome = { 0 }, lTxt = { 0 }, lCel = { 0 };
     if (i == naIlha || !ln->ateMs || agoraMs >= ln->ateMs) continue;
     if (!f10_kids_allow_display(inf, ln->kind)) continue;
-    ageMs = agoraMs >= ln->desdeMs ? (double)(agoraMs - ln->desdeMs) : 0.0;
-    remMs = (double)(ln->ateMs - agoraMs);
-    pose = f10_m7_line_eval(ageMs, remMs, ctx->reduzido);
-    a = (float)pose.alpha;
+    a = f10p_chat_alfa(ctx, ln, agoraMs, &pose);
     if (a <= 0.01f) continue;
 
     temNome = ln->nome[0] != '\0';
@@ -459,11 +495,8 @@ static void f10p_chat_desenhar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
     x0 = bordaDir - w + (float)pose.dx;
     y = (float)ln->yCur;
 
-    /* Sem superficie/placa/contorno: apenas sombra radial suave para legibilidade sobre video. */
-    gfx_rect((GfxRect){ x0 - 44.0f, y - 18.0f, w + 88.0f, avD + 36.0f }, 0, GFX_SOMBRA,
-             1.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.58f * a);
     x = x0;
-    f10p_desenhar_avatar_circulo((GfxRect){ x, y, avD, avD }, ln->av, ln->nome, ln->quem, i, a);
+    f10p_chat_avatar((GfxRect){ x, y, avD, avD }, ln, i, a);
     x += avD;
     if (temNome) {
       x += gap;

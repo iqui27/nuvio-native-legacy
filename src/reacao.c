@@ -1149,6 +1149,8 @@ static float p5cAlturaCorpo(void) {
   return fminf(403.0f, NV_TELA_H - MODAL21_FOLHA_TOPO - 64.0f - 12.0f);
 }
 
+float reacao_p5c_altura_corpo(void) { return p5cAlturaCorpo(); }
+
 static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
   (void)u;
   float padX = 32.0f, x = corpo.x + padX, w = corpo.w - padX * 2.0f, y = corpo.y + 8.0f;
@@ -1269,7 +1271,7 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
     if (focado) {
       gfx_cor(btn, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
     } else {
-      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
+      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
     }
     txt_desenhar_alpha(ln, btn.x + 32.0f, btn.y + (btn.h - (float)ln.h) * 0.5f, a);
     if (c.aberto && c.modoP5c && a > 0.9f)
