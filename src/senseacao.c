@@ -1806,7 +1806,7 @@ static void adicionarFato(SenseBloco *b, const char *k, const char *v);
 
 static int saudeGravidade(const SenseSaudeLinha *l) {
   /* yBL1F: lento e fora sobem juntos, na ordem dos add-ons */
-  if (l->estado == SENSE_SAUDE_FORA || l->quarentena || l->estado == SENSE_SAUDE_LENTO) return 0;
+  if (sensesaude_linha_fora(l) || l->estado == SENSE_SAUDE_LENTO) return 0;
   if (l->estado == SENSE_SAUDE_OK) return 2;
   return 3;
 }
@@ -1854,7 +1854,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
                                  int pag, SenseResposta *out) {
   SenseBloco *bf;
   int ini, fim, totalPags;
-  int nConfDeb = 0, nMedDeb = 0, nLentoDeb = 0;
+  int nConfDeb = 0, nMedDeb = 0, nLentoDeb = 0, semRede = 0;
   const char *primeiroLento = NULL;
 
   if (!out) return;
@@ -1878,6 +1878,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
     if (linhas[i].origem != SENSE_SAUDE_DEBRID) continue;
     if (linhas[i].estado != SENSE_SAUDE_NAO_CONFIGURADO) {
       nConfDeb++;
+      if (linhas[i].estado == SENSE_SAUDE_OFFLINE) semRede = 1;
       if (linhas[i].amostras > 0) nMedDeb++;
       if (linhas[i].estado == SENSE_SAUDE_LENTO) {
         nLentoDeb++;
@@ -1890,6 +1891,9 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
     if (nConfDeb == 0) {
       copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
       copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
+    } else if (semRede) {   /* sem internet, "nenhum lento" seria chute */
+      copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_OFFLINE));
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_OFFLINE));
     } else if (nMedDeb == 0) {
       copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
       copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
@@ -1912,9 +1916,9 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
   for (int i = ini; i < fim; i++) {
     const SenseSaudeLinha *ln = &linhas[i];
     char val[160], msBuf[40] = "", qBuf[48] = "";
-    if (ln->respostas > 0)
+    if (ln->respostas > 0 && ln->estado != SENSE_SAUDE_OFFLINE)
       snprintf(msBuf, sizeof msBuf, txtLoc(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
-    if (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena) {
+    if (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena && ln->estado != SENSE_SAUDE_OFFLINE) {
       int hrs = (int)((ln->restamS + 3599u) / 3600u);
       if (hrs < 1) hrs = 1;
       snprintf(qBuf, sizeof qBuf, txtLoc(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
@@ -1933,7 +1937,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
 
   for (int i = ini; i < fim && out->nBlocos < SENSE_BLOCOS_MAX; i++) {
     const SenseSaudeLinha *ln = &linhas[i];
-    if (ln->origem != SENSE_SAUDE_ADDON || !ln->quarentena || !ln->chave[0]) continue;
+    if (ln->origem != SENSE_SAUDE_ADDON || !ln->quarentena || ln->estado == SENSE_SAUDE_OFFLINE || !ln->chave[0]) continue;
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     int hrs = (int)((ln->restamS + 3599u) / 3600u);
     if (hrs < 1) hrs = 1;

@@ -86,6 +86,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "retomamorna.h"
 #include "dados.h"
 #include "fonteescolha.h"
+#include "farolsonda.h"
 #include "fontesonda.h"
 #include "fonteantecipa.h"
 #include "fonteregra.h"
@@ -10278,6 +10279,10 @@ void app_atualizar(float dt, Uint32 agora) {
         diagDaHome = !canais; ltdDoGuia = 0;
         trocarTela(canais ? TELA_LIVETV_DIAG : TELA_DIAGNOSTICO);
         menu_definir_destino(MENU_AJUSTES);
+      }
+      else if (!strcmp(sTela, "saude-tentar")) {   /* D8-19: qualquer resposta HTTP prova que a internet voltou */
+        (void)farolsonda_iniciar("https://api.themoviedb.org/3/configuration", NULL);
+        senseacao_saude_atualizar();
       }
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
       else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
