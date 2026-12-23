@@ -794,6 +794,13 @@ static void testar_cenas_do_palco(void) {
     assert(senseacao_pedir("O que dá tempo de ver até 22h?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
     assert(b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 22h"));
     assert(strstr(b->corpo, "20 minutos") && strstr(b->corpo, "95 minutos") && !strcmp(r.sugestoes[0], "Até 22h30"));
+    /* a exclusao de genero vale tambem na busca por horario: Matrix (acao, 95 min)
+       caberia, mas fica fora, e a duracao mais curta citada e a de quem sobrou */
+    senseacao_resolver_local("Filmes sem ação até 23h30", &r);
+    assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 23h30"));
+    assert(strstr(b->corpo, "110 minutos") && strstr(b->corpo, "153 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem anime até 23h30", &r);
+    assert(b->tipo == SENSE_B_TITULOS && !strcmp(b->titulos[0].titulo, "Matrix"));
     /* a propria sugestao e um pedido */
     senseacao_resolver_local("Até meia-noite", &r);
     assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TITULOS && strstr(r.fala, "0h"));

@@ -819,6 +819,29 @@ static const char *generoNegadoDaFrase(const char *norm) {
   }
   return NULL;
 }
+/* So as negacoes de genero da frase («sem terror sem anime»), na forma que
+   buscarNoCatalogo entende; em `excl` os generos, para quem filtra sem busca. */
+static int generosNegadosDaFrase(const char *norm, char *consulta, size_t cap, const char **excl, int max) {
+  const char *p = norm;
+  int neg = 0, n = 0;
+  consulta[0] = 0;
+  while (*p && n < max) {
+    char w[32]; size_t k = 0;
+    while (*p && !isalnum((unsigned char)*p)) p++;
+    while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
+    w[k] = 0; p += k;
+    if (!w[0]) break;
+    if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
+        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+    if (neg) {
+      const char *ga = mapearGeneroAlias(w);
+      size_t u = strlen(consulta);
+      if (ga && u + strlen(w) + 6 < cap) { snprintf(consulta + u, cap - u, "sem %s ", w); excl[n++] = ga; }
+      neg = !strcmp(w, "de");
+    }
+  }
+  return n;
+}
 static const char *consultaSemComandoBusca(const char *consulta) {
   static const char *const comandos[] = {
     "buscar ", "busca ", "procurar ", "procura ", "mostrar ", "mostra ",
@@ -3034,7 +3057,9 @@ static int segundosAteDaFrase(const char *norm) {
 // duracao o titulo entra por ultimo e sem promessa.
 static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseResposta *out) {
   int seg = segundosAteDaFrase(norm), n, nc = 0, jan, menor = 0, soFilmes = 1;
-  char ate[16], cedo[16], aux[280], so[48];
+  char ate[16], cedo[16], aux[280], so[48], semGen[160];
+  const char *excl[4];
+  int nExcl;
   struct tm t0, tf;
   time_t agora = agoraParede();
   SenseBloco *b;
@@ -3049,8 +3074,9 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
   horaTexto(t0.tm_hour, t0.tm_min, cedo, sizeof cedo);
   copiarTxt(out->intencao, sizeof out->intencao, "janela");
   b = &out->blocos[out->nBlocos++];
+  nExcl = generosNegadosDaFrase(norm, semGen, sizeof semGen, excl, 4);
   buscaLimiteMin = jan;
-  n = buscarNoCatalogo("", 4, soFilme, soSerie, 0, 1, b->titulos);
+  n = buscarNoCatalogo(semGen, 4, soFilme, soSerie, 0, 1, b->titulos);
   buscaLimiteMin = 0;
   for (int i = 0; i < n; i++) {
     const CatItem *ci = b->titulos[i].catIndice >= 0 ? cat_item(b->titulos[i].catIndice) : NULL;
@@ -3088,6 +3114,7 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
       int min;
       if (!itemSeguroParaPerfil(ci) || (cat_visto && cat_visto(ci))) continue;
       if ((soFilme && tipoSerie(ci->tipo)) || (soSerie && !tipoSerie(ci->tipo))) continue;
+      if (nExcl && generoExcluido(ci, excl, nExcl)) continue;
       min = minutosDoItem(ci);
       if (min > jan && (!menor || min < menor)) menor = min;
     }
