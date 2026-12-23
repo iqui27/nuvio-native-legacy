@@ -218,6 +218,8 @@ void simklvisto_antecipar(const char *imdb, uint64_t sessao) {
   smkCedo++;
   smkAntes = smkRef && !strcmp(imdb, "tt13293588") && !nPedidos;
 }
+static int smkReabertas;
+void simklvisto_reaberta(void) { smkReabertas++; }
 void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, uint64_t sessao) {
   (void)sessao;
   smkListas++; smkFonte = fonte;
@@ -1505,6 +1507,13 @@ int main(void) {
     // From the cache the provider is still known.
     abrir();
     assert(smkListas == 2 && smkFonte == SIMKLEPS_NUVIO && !pediu("catalog.nuvio.tv"));
+    // Opened again with the list in memory: no request, but Simkl may have news.
+    assert(cat_n_episodios(0) > 0 && !cat_item(0)->epsParciais);
+    fioEpVivo = 0; smkReabertas = 0;
+    { int antes = nPedidos;
+      desc_episodios_garantir(0);
+      desc_episodios(0, 1);
+      assert(smkReabertas == 2 && smkListas == 2 && nPedidos == antes && !fioEpVivo); }
     // Its own list for a comparison: Nuvio's from that cache, Cinemeta's once.
     rota("cinemeta", CINE);
     nPedidos = 0;

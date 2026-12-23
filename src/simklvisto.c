@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // Rows with their texts in one block, so a page's list costs ~100 KB and not
 // the ~1 MB of a long show's /meta body.
@@ -19,9 +20,10 @@ typedef struct { SimklepsLinha *l; int n; char *texto; } Lista;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static char *(*referencia)(const char *, SimklepsFonte);
 
-// The last lists shown. More than one, because the page loads its neighbours'
-// lists while the person is still on this one.
-#define VAGAS 8
+// The last lists shown: a new library redoes the marks of these. The page loads
+// the lists of both neighbours too, so this is some 8 shows opened. A list takes
+// 130 bytes per episode.
+#define VAGAS 24
 typedef struct {
   char id[24];
   uint64_t sessao;
@@ -265,4 +267,29 @@ void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, 
   refazer(v);
   pthread_mutex_unlock(&trava);
   simkl_biblioteca_conferir();
+}
+
+static void *reabertaFio(void *arg) {
+  (void)arg;
+  simkl_biblioteca_conferir();
+  return NULL;
+}
+
+// Its own thread: the check takes the session's lock, which another thread may
+// hold while it writes to the network. simkl.c decides if it is time to ask
+// Simkl; the minute here only saves threads.
+void simklvisto_reaberta(void) {
+  static pthread_mutex_t t = PTHREAD_MUTEX_INITIALIZER;
+  static uint64_t sessao;
+  static time_t quando;
+  uint64_t s = nv_perfil_sessao_ler();
+  time_t agora = time(NULL);
+  pthread_t fio;
+  int cedo;
+  if (!simkl_ativo()) return;
+  pthread_mutex_lock(&t);
+  cedo = quando && sessao == s && agora >= quando && agora - quando < 60;
+  if (!cedo) { sessao = s; quando = agora; }
+  pthread_mutex_unlock(&t);
+  if (!cedo && pthread_create(&fio, NULL, reabertaFio, NULL) == 0) pthread_detach(fio);
 }

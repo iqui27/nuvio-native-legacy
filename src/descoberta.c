@@ -24,6 +24,7 @@ extern __attribute__((weak)) int farol_ativo(void);
 // The same for Simkl's marks (simklvisto.h).
 extern __attribute__((weak)) void simklvisto_lista(const char *imdb, SimklepsFonte fonte,
                                                    const char *corpo, uint64_t sessao);
+extern __attribute__((weak)) void simklvisto_reaberta(void);
 extern __attribute__((weak)) void simklvisto_antecipar(const char *imdb, uint64_t sessao);
 extern __attribute__((weak)) void simklvisto_referencia(char *(*f)(const char *, SimklepsFonte));
 extern __attribute__((weak)) unsigned farol_selo(void);
@@ -12384,10 +12385,15 @@ void desc_episodios(int indiceItem, int temporada) {
     int noCorpo = epCorpoTempEpisodios(indiceItem, temporada);
     if (noCorpo > 0 && epTempResidente(indiceItem, temporada) < noCorpo)
       appendTemporadaCorpo(indiceItem, temporada);
-    if (noCorpo > 0 && epTempResidente(indiceItem, temporada) >= noCorpo)
+    if (noCorpo > 0 && epTempResidente(indiceItem, temporada) >= noCorpo) {
+      if (simklvisto_reaberta) simklvisto_reaberta();
       return;
+    }
   }
-  if (cat_n_episodios(indiceItem) > 0 && !atual.epsParciais) return;
+  if (cat_n_episodios(indiceItem) > 0 && !atual.epsParciais) {
+    if (simklvisto_reaberta) simklvisto_reaberta();
+    return;
+  }
   EpPedido *p = calloc(1, sizeof *p);
   if (!p) return;
   p->item = indiceItem;

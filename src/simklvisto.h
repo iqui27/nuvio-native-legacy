@@ -11,7 +11,7 @@
 // part of them would send Play and the episode row to a wrong episode first.
 // Nothing else waits for it.
 //
-// Not for the drawing thread: the judges behind vistoep.h may write to disk.
+// Not for the drawing thread, but for simklvisto_reaberta: the judges behind vistoep.h may write to disk.
 #ifndef NV_SIMKLVISTO_H
 #define NV_SIMKLVISTO_H
 #include "simkleps.h"
@@ -22,6 +22,10 @@
 // earlier list beside the new ones. `fonte` says whose numbers it uses.
 void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo,
                       uint64_t sessao);
+
+// A page opened with the list it already had, so simklvisto_lista is not called:
+// looks if Simkl has news, as that one does. Cheap; the drawing thread may call it.
+void simklvisto_reaberta(void);
 
 // The page is about to ask an add-on for the list of `imdb`: gets the list to
 // compare it with in the meantime, when that show needs one.

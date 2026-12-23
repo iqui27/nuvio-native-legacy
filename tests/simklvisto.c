@@ -19,7 +19,16 @@ static SimklepsEp bib[16]; static int nBib;
 static const char *refCorpo[3];
 
 int simkl_ativo(void) { return ativo; }
-void simkl_biblioteca_conferir(void) { conferidas++; }
+static pthread_t conferiu;
+void simkl_biblioteca_conferir(void) {
+  conferiu = pthread_self();
+  __atomic_add_fetch(&conferidas, 1, __ATOMIC_RELEASE);
+}
+static int conferidasApos(int n) {   // waits for the n-th, and for one too many
+  for (int i = 0; i < 2000 && __atomic_load_n(&conferidas, __ATOMIC_ACQUIRE) < n; i++) usleep(1000);
+  usleep(20000);
+  return __atomic_load_n(&conferidas, __ATOMIC_ACQUIRE);
+}
 int simkl_eps_vistos(const char *imdb, SimklepsEp **eps, long long **ms, uint64_t s) {
   assert(!strchr(imdb, ':'));   // never "tt1:2:8"
   assert(s == sessao);
@@ -315,6 +324,24 @@ int main(void) {
     simklvisto_refazer(); calmo();
     assert(vistoep_n() == antes); }
   puts("ok  unlinking takes the marks away");
+
+  // Reopened with the list in memory: only the library is looked at, off this
+  // thread, and not once per visit.
+  zerar();
+  pthread_mutex_lock(&trava);   // marks being worked out do not hold the page
+  simklvisto_reaberta();
+  assert(conferidasApos(1) == 1 && !pthread_equal(conferiu, pthread_self()));
+  pthread_mutex_unlock(&trava);
+  simklvisto_reaberta(); simklvisto_reaberta();
+  assert(conferidasApos(1) == 1);
+  sessao++;   // another profile has its own library
+  simklvisto_reaberta();
+  assert(conferidasApos(2) == 2);
+  zerar(); ativo = 0;
+  simklvisto_reaberta();
+  assert(conferidasApos(0) == 0);
+  ativo = 1;
+  puts("ok  a page opened again looks at the library, without waiting for it");
 
   puts("simklvisto ok");
   return 0;
