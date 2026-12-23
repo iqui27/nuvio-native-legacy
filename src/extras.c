@@ -369,7 +369,7 @@ static int  fichaDur;
 // Cinema B (CF-04, CF-19): a frase do titulo (tagline), roteiro e musica dos
 // creditos, orcamento e bilheteria. Mesmo corpo /movie/<id> (credits ja vem
 // junto); a serie so le a frase.
-static char fichaFrase[200], fichaRoteiro[160], fichaMusica[160];
+static char fichaFrase[200], fichaRoteiro[160], fichaMusica[160], fichaDirecao[160];
 static double fichaOrcamento, fichaBilheteria;
 // Junta nomes distintos ("A, B, C") ate `max`.
 static void fichaJuntarNome(char *dst, size_t cap, const char *nm, int max) {
@@ -412,7 +412,7 @@ static pthread_mutex_t heroTrailerTrava = PTHREAD_MUTEX_INITIALIZER;
 // A mesma obra pode tentar de novo depois deste intervalo; resultado valido
 // continua sendo idempotente e nao repete a viagem.
 #define HERO_TRAILER_RETRY_S 30
-static struct { char titulo[120], ano[8], poster[160], sinopse[420]; long tmdb;
+static struct { char titulo[120], ano[8], poster[160], sinopse[420], frase[160]; long tmdb;
                 int nota; int min; } col[EX_COL_MAX];   // min: duracao (Cinema B CF-12), 0 = nao se sabe
 static int  nCol;
 // PRODUTORAS E REDES, para a fileira de logos da pagina de detalhe. No web sao
@@ -614,7 +614,9 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
   // keywords junto da ficha: o sinal de cena pos-creditos vem no MESMO corpo
   // (TMDB 179430/179431), sem viagem nova.
   // credits: the book author (crew Novel/Book/Author) for Detail 2.1.
-  if (!serie) snprintf(append + strlen(append), sizeof append - strlen(append), "%skeywords,credits", append[0] ? "," : "");
+  // Serie: credits traz a trilha e a direcao da linha "Sobre" (Cinema B, CB-06).
+  snprintf(append + strlen(append), sizeof append - strlen(append), "%s%s", append[0] ? "," : "",
+           serie ? "credits" : "keywords,credits");
   snprintf(dst, cap, "%s/%s/%ld?api_key=%s&language=%s%s%s%s",
            "https://api.themoviedb.org/3", serie ? "tv" : "movie", idT,
            chave, idioma, append[0] ? "&append_to_response=" : "", append, extra);
@@ -787,6 +789,19 @@ static void publicarCreditosSerie(const char *corpo, const char *fimC) {
     if (!nome[0] || strlen(nome)+(usados ? 2 : 0)>=sizeof fichaCriadores-usados) continue;
     usados += (size_t)snprintf(fichaCriadores+usados,sizeof fichaCriadores-usados,"%s%s",usados ? ", " : "",nome);
   }
+  // Direcao e Musica (CB-06): os creditos do MESMO corpo (credits.crew).
+  fichaDirecao[0] = fichaMusica[0] = 0;
+  { const char *b = ajustes_tmdb_ficha() ? strstr(corpo,"\"credits\"") : NULL;
+    b = b ? strchr(b,'{') : NULL;
+    for (const char *c = b ? js_array(b,js_fim(b),"crew") : NULL; c; c = js_prox(js_fim(c))) {
+      char job[40] = "", nm[64] = "";
+      js_texto(c,js_fim(c),"job",job,sizeof job);
+      int dir = !strcmp(job,"Director") || !strcmp(job,"Series Director");
+      if (!dir && strcmp(job,"Original Music Composer") && strcmp(job,"Music")) continue;
+      js_texto(c,js_fim(c),"name",nm,sizeof nm);
+      if (dir) fichaJuntarNome(fichaDirecao,sizeof fichaDirecao,nm,3);
+      else fichaJuntarNome(fichaMusica,sizeof fichaMusica,nm,3);
+    } }
 }
 
 // Copia para a fileira da pagina (chamar com `trava`).
@@ -1758,7 +1773,7 @@ static void *buscar(void *arg) {
       else break;
       corpo = rede_baixar(url, 15);
       if (corpo) {
-        struct ColAch { char t[120], a[8], d[16], po[160], sin[420]; long id; int nota, min; }
+        struct ColAch { char t[120], a[8], d[16], po[160], sin[420], fr[160]; long id; int nota, min; }
             ach[EX_COL_MAX];
         char capa[160] = "", fundo[160] = "", sinC[600] = "", cam[96];
         int nc = 0;
@@ -1779,7 +1794,7 @@ static void *buscar(void *arg) {
             if (!livroTrabalho(job) || k < nc) { p = js_prox(f); continue; }
           }
           ach[nc].t[0] = ach[nc].a[0] = ach[nc].d[0] = 0;
-          ach[nc].po[0] = ach[nc].sin[0] = 0;
+          ach[nc].po[0] = ach[nc].sin[0] = ach[nc].fr[0] = 0;
           js_texto(p, f, "title", ach[nc].t, sizeof ach[nc].t);
           js_texto(p, f, "release_date", ach[nc].d, sizeof ach[nc].d);
           if (strlen(ach[nc].d) >= 4) { memcpy(ach[nc].a, ach[nc].d, 4); ach[nc].a[4] = 0; }
@@ -1817,10 +1832,17 @@ static void *buscar(void *arg) {
           int k;
           for (k = 0; k < nc && k < 8; k++) {
             char *cb;
-            if (ach[k].id == idT && fichaDur > 0) { ach[k].min = fichaDur; continue; }
-            snprintf(url, sizeof url, "%s/movie/%ld?api_key=%s", "https://api.themoviedb.org/3", ach[k].id, chave);
+            if (ach[k].id == idT && fichaDur > 0) {
+              ach[k].min = fichaDur; snprintf(ach[k].fr, sizeof ach[k].fr, "%s", fichaFrase); continue;
+            }
+            // No idioma da ficha: a frase do cartaz (CF-13) vem no mesmo corpo.
+            snprintf(url, sizeof url, "%s/movie/%ld?api_key=%s&language=%s", "https://api.themoviedb.org/3", ach[k].id, chave, desc_tmdb_idioma());
             cb = rede_baixar(url, 10);
-            if (cb) { ach[k].min = (int)js_num(cb, NULL, "runtime", 0.0); free(cb); }
+            if (cb) {
+              ach[k].min = (int)js_num(cb, NULL, "runtime", 0.0);
+              js_texto_raiz(cb, "tagline", ach[k].fr, sizeof ach[k].fr);
+              free(cb);
+            }
           }
         }
         pthread_mutex_lock(&trava);
@@ -1836,6 +1858,7 @@ static void *buscar(void *arg) {
             snprintf(col[k].ano, sizeof col[k].ano, "%s", ach[k].a);
             snprintf(col[k].poster, sizeof col[k].poster, "%s", ach[k].po);
             snprintf(col[k].sinopse, sizeof col[k].sinopse, "%s", ach[k].sin);
+            snprintf(col[k].frase, sizeof col[k].frase, "%s", ach[k].fr);
             col[k].tmdb = ach[k].id;
             col[k].nota = ach[k].nota;
             col[k].min = ach[k].min;
@@ -1995,7 +2018,7 @@ static void zerarPublicado(void) {
   fichaCriadores[0] = fichaPeriodo[0] = 0;
   fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = fichaCertPais[0] = fichaCertTv[0] = 0;
   fichaIdiomaOrig[0] = fichaTituloOrig[0] = 0;
-  fichaFrase[0] = fichaRoteiro[0] = fichaMusica[0] = 0;
+  fichaFrase[0] = fichaRoteiro[0] = fichaMusica[0] = fichaDirecao[0] = 0;
   fichaOrcamento = fichaBilheteria = 0.0;
   agStatus[0] = agDataProx[0] = agDataUlt[0] = agNomeEp[0] = 0;
   agTemp = agEp = 0;
@@ -2281,6 +2304,83 @@ static void *buscarEpComent(void *arg) {
   rede_job_soltar(p->job); free(p);
   return NULL;
 }
+// EPISODIOS DE CADA PESSOA DO ELENCO (Cinema B CB-07, "19 episódios"). Os
+// creditos da ficha nao trazem a contagem; ela so vem de aggregate_credits, um
+// corpo grande nas series longas. Por isso e um pedido a parte, num fio
+// proprio, uma vez por serie e so quando a pagina entra nas secoes: a ficha
+// nunca espera por ele e, sem resposta, a linha apenas nao aparece.
+#define EL_EPS_MAX 160
+static struct { long id; int eps; char nome[48]; } elEps[EL_EPS_MAX];
+static int  elEpsN;
+static char elEpsId[24];
+static unsigned elEpsGer;
+typedef struct { unsigned ger; long tmdb; char chave[96]; } ElEpsPedido;
+// Chamar com `trava`.
+static void elEpsLer(const char *corpo) {
+  elEpsN = 0;
+  for (const char *p = js_array(corpo, NULL, "cast"); p && elEpsN < EL_EPS_MAX; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    int e;
+    if (!f) break;
+    e = js_int(p, f, "total_episode_count", 0);
+    if (e <= 0) continue;
+    elEps[elEpsN].id = (long)js_num(p, f, "id", 0.0);
+    elEps[elEpsN].eps = e;
+    js_texto(p, f, "name", elEps[elEpsN].nome, sizeof elEps[elEpsN].nome);
+    elEpsN++;
+  }
+}
+static void *buscarElEps(void *arg) {
+  ElEpsPedido p = *(ElEpsPedido *)arg;
+  char url[224], *corpo;
+  free(arg);
+  snprintf(url, sizeof url, "https://api.themoviedb.org/3/tv/%ld/aggregate_credits?api_key=%s", p.tmdb, p.chave);
+  corpo = rede_baixar(url, 20);
+  pthread_mutex_lock(&trava);
+  if (corpo && p.ger == elEpsGer) elEpsLer(corpo);
+  pthread_mutex_unlock(&trava);
+  free(corpo);
+  return NULL;
+}
+void extras_elenco_eps_pedir(const char *imdb, long tmdbId) {
+  char id[24];
+  const char *dp;
+  ElEpsPedido *p;
+  pthread_t f;
+  if (!imdb || !imdb[0]) return;
+  snprintf(id, sizeof id, "%s", imdb);
+  if (strncmp(id, "tmdb:", 5) && (dp = strchr(id, ':')) != NULL) id[dp - id] = 0;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, elEpsId)) { pthread_mutex_unlock(&trava); return; }
+  if (elEpsId[0]) { elEpsId[0] = 0; elEpsN = 0; elEpsGer++; }
+  if (tmdbId <= 0 && !strcmp(id, idPedido)) tmdbId = tmdbPedido;
+  // Sem o numero do TMDB ainda (a ficha o resolve): tenta no proximo quadro.
+  if (tmdbId <= 0 || !desc_chave_tmdb()[0] || !ajustes_tmdb_elenco()) { pthread_mutex_unlock(&trava); return; }
+  snprintf(elEpsId, sizeof elEpsId, "%s", id);
+  elEpsGer++;
+  p = calloc(1, sizeof *p);
+  if (p) {
+    p->ger = elEpsGer; p->tmdb = tmdbId;
+    snprintf(p->chave, sizeof p->chave, "%s", desc_chave_tmdb());
+    if (pthread_create(&f, NULL, buscarElEps, p) == 0) pthread_detach(f);
+    else free(p);
+  }
+  pthread_mutex_unlock(&trava);
+}
+int extras_elenco_eps_tem(void) {
+  int n;
+  pthread_mutex_lock(&trava); n = elEpsN; pthread_mutex_unlock(&trava);
+  return n > 0;
+}
+int extras_elenco_eps(long pessoa, const char *nome) {
+  int i, r = 0;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < elEpsN && !r; i++)
+    if ((pessoa > 0 && elEps[i].id == pessoa) || (pessoa <= 0 && nome && nome[0] && !strcmp(elEps[i].nome, nome)))
+      r = elEps[i].eps;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
 static void epIniciar(void) {
   EpPedido *p=calloc(1,sizeof *p); pthread_t f;
   if (!p) { epFioVivo=0; epMais=0; return; }
@@ -2474,6 +2574,7 @@ const char *extras_ficha_digital(void)       { return fichaDigital; }
 const char *extras_ficha_frase(void)         { return fichaFrase; }
 const char *extras_ficha_roteiro(void)       { return fichaRoteiro; }
 const char *extras_ficha_musica(void)        { return fichaMusica; }
+const char *extras_ficha_direcao(void)       { return fichaDirecao; }
 double      extras_ficha_orcamento(void)     { return fichaOrcamento; }
 double      extras_ficha_bilheteria(void)    { return fichaBilheteria; }
 
@@ -2795,6 +2896,10 @@ const char *extras_colecao_poster(int i) {
 const char *extras_colecao_sinopse_parte(int i) {
   return (i >= 0 && i < nCol) ? col[i].sinopse : "";
 }
+// A frase do cartaz (tagline) da parte, ou "" (CF-13).
+const char *extras_colecao_frase_parte(int i) {
+  return (i >= 0 && i < nCol) ? col[i].frase : "";
+}
 int extras_colecao_nota(int i) { return (i >= 0 && i < nCol) ? col[i].nota : 0; }
 int extras_colecao_min(int i) { return (i >= 0 && i < nCol) ? col[i].min : 0; }
 
@@ -2938,6 +3043,11 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
   }
   pthread_mutex_unlock(&trava);
 }
+void extras_shot_elenco_eps(const char *id, const char *corpo) {
+  pthread_mutex_lock(&trava);
+  snprintf(elEpsId, sizeof elEpsId, "%s", id); elEpsGer++; elEpsLer(corpo);
+  pthread_mutex_unlock(&trava);
+}
 void extras_shot_ficha(const char *id, const char *ficha) {
   pthread_mutex_lock(&trava);
   if (!strcmp(id,idPedido)) {
@@ -2948,7 +3058,10 @@ void extras_shot_ficha(const char *id, const char *ficha) {
     for (int i=0;i<n;i++) for (int j=0;j<nTrailer;j++) if (!strcmp(metadados[i].nome,trailer[j].nome)) {
       trailer[j].tipo=metadados[i].tipo;
       trailer[j].oficial=metadados[i].oficial;
+      trailer[j].ano=atoi(metadados[i].pub);
     }
+    js_texto(ficha, fim, "last_air_date", agDataUlt, sizeof agDataUlt);
+    js_texto(ficha, fim, "status", agStatus, sizeof agStatus);
   }
   pthread_mutex_unlock(&trava);
 }
@@ -3038,7 +3151,7 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
   pthread_mutex_lock(&trava);
   if (!strcmp(id, idPedido)) {
 #define EXS_CP(dst, src) snprintf(dst, sizeof dst, "%s", (src) ? (src) : "")
-    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertPais, f->certPais);
+    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertTv, f->cert); EXS_CP(fichaCertPais, f->certPais);
     EXS_CP(fichaLanc, f->lanc); EXS_CP(fichaIdiomaOrig, f->idiomaOrig); EXS_CP(fichaFrase, f->frase);
     EXS_CP(fichaRoteiro, f->roteiro); EXS_CP(fichaMusica, f->musica);
     EXS_CP(colNome, f->colNome); EXS_CP(colCapa, f->colCapa); EXS_CP(colFundo, f->colFundo);
@@ -3051,6 +3164,7 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
       EXS_CP(col[i].titulo, f->colTitulo[i]); EXS_CP(col[i].ano, f->colAno[i]);
       EXS_CP(col[i].poster, f->colPoster[i]);
       if (f->colSinopseParte) EXS_CP(col[i].sinopse, f->colSinopseParte[i]);
+      if (f->colFraseParte) EXS_CP(col[i].frase, f->colFraseParte[i]);
       col[i].tmdb = f->colTmdb ? f->colTmdb[i] : 0;
       col[i].nota = f->colNota ? f->colNota[i] : 0;
       col[i].min = f->colMin ? f->colMin[i] : 0;
@@ -3061,6 +3175,7 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
       EXS_CP(estudio[i].nome, f->estNome[i]);
       if (f->estLogo) EXS_CP(estudio[i].logo, f->estLogo[i]);
       estudio[i].tmdb = f->estTmdb ? f->estTmdb[i] : 0;
+      estudio[i].rede = f->estRede ? f->estRede[i] : 0;
     }
 #undef EXS_CP
     for (i = 0; i < f->nNotas; i++)
