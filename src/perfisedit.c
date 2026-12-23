@@ -1298,7 +1298,7 @@ static void amostraCor(GfxRect celula, float disco0, float cresce, int i, int ma
 static void gradeCorTV(float x, float y, int marcada, int base,
                        void (*focar)(int, int), void (*ativar)(int, int), float a) {
   for (int lin = 0; lin < PEX_COR_TOTAL / PEX_NOVO_COLS; lin++) {
-    float cx = x, maior = PEX_F00_COR;
+    float cx = x, some = 0;
     for (int c = 0; c < PEX_NOVO_COLS; c++) {
       int i = lin * PEX_NOVO_COLS + c;
       float f = animFocoCor[i], lado = PEX_F00_COR + (PEX_F00_COR_FOCO - PEX_F00_COR) * f;
@@ -1325,9 +1325,11 @@ static void gradeCorTV(float x, float y, int marcada, int base,
       }
       if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, base + i, 0);
       cx += lado + NV_SP_ITEMS;
-      maior = fmaxf(maior, lado);
+      some += f;
     }
-    y += maior + NV_SP_ITEMS;
+    // Soma dos focos, e não o maior: na troca dentro da fileira um desce
+    // enquanto o outro sobe, e a fileira de baixo ficaria indo e voltando.
+    y += PEX_F00_COR + (PEX_F00_COR_FOCO - PEX_F00_COR) * anim_clamp(some, 0, 1) + NV_SP_ITEMS;
   }
 }
 

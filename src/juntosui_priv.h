@@ -241,7 +241,6 @@ typedef struct {
   float inner_stroke_px;
 } F10FocusPalette;
 
-/* Foco de linha oficial (implementacao-c.md): bg, ink, detail e aro interno branco 2 px. */
 /* Foco vivo (focovivo.h): a cor do meio entre o repouso e o foco, e o rotulo
  * nos dois pesos cedendo um ao outro no lugar. As linhas sao brancas e a cor
  * entra no desenho: interpolar em txt_linha criaria textura por quadro. */
@@ -284,6 +283,7 @@ static inline int f10_foco_id(const char *s) {
   return (int)(h & 0x7fffffffu);
 }
 
+/* Foco de linha oficial (implementacao-c.md): bg, ink, detail e aro interno branco 2 px. */
 static inline F10FocusPalette f10_ui_focus_palette(void) {
   return (F10FocusPalette){
     NV_C_FOCUS_ROW_BG,

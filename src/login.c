@@ -1524,7 +1524,6 @@ static void desenharAguardando(void) {
 // 0/$sp-buttons/0/$sp-blocks; valor $txt-body. Entre os campos, $sp-blocks.
 #define LG_CAIXA_ROTULO LG_CAIXA(LABEL, LG_LEAD_AUTO)
 static float campoAltura(void) { return LG_CAIXA_ROTULO + (float)NV_SP_IN_BADGE + LG_CAMPO_H; }
-static int campoFocado(int i) { return modo == LG_EMAIL && foco == i && !teclado_aberto() && lgEstado() != SES_EMAIL; }
 static float mostrarLargura(void);
 
 static void campo(float x, float y, float larg, int i, const char *rotulo, const char *valor,
