@@ -5317,7 +5317,12 @@ static void gravarProgressoParcial(int conta, const char *porque) {
     if (partesVirt(&vp, &vd, NULL)) chegou = 0;   // o visto e so da saida da ultima parte
     // Pela identidade da sessao, como a saida (cat_salvar_progresso_id): o
     // indice resolvido acima nao e relido depois da resolucao.
-    if (!cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou)) return; }
+    // O fsync do ponto do meio corre fora do fio de desenho (17 a 44 ms na TCL,
+    // 356 ms no registro de 28/11). Indo para o fundo o processo pode morrer: grava ja.
+    prog_disco_adiado(strcmp(porque, "background") != 0);
+    int gravou = cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou);
+    prog_disco_adiado(0);
+    if (!gravou) return; }
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();
