@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "下書きを破棄しました。"),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "このガイドを開き直すか、設定 › 概要とヘルプ で各機能を確認できます。"),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "これらの章は「設定 › 概要とヘルプ」からもう一度開けます。"),
   T("Reagir", "リアクション"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid、TorBox、Premiumize、AllDebrid がソースの中のトレントを処理します。キーはこのテレビにだけ、見えない形で保存されます。"),

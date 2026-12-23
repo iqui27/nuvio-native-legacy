@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "草稿已丢弃。"),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "在 设置 › 关于与帮助 中重新打开本导览或探索各项功能。"),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "可在“设置 › 关于与帮助”中重新打开这些章节。"),
   T("Reagir", "互动表情"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid、TorBox、Premiumize 和 AllDebrid 解析片源中的种子。密钥只保存在这台电视上，并且隐藏。"),

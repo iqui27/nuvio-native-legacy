@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Đã hủy bản nháp."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Mở lại hướng dẫn này hoặc khám phá từng tính năng trong Cài đặt › Giới thiệu và trợ giúp."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Mở lại các chương này trong Cài đặt › Giới thiệu và trợ giúp."),
   T("Reagir", "Thả cảm xúc"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize và AllDebrid xử lý torrent trong các nguồn. Khóa chỉ lưu trên TV này, được ẩn."),

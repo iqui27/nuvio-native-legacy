@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Draf dibuang."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Buka kembali panduan ini atau jelajahi setiap fitur di Pengaturan › Tentang dan bantuan."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Buka lagi bab ini di Pengaturan › Tentang dan bantuan."),
   T("Reagir", "Bereaksi"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize, dan AllDebrid memproses torrent di antara sumber. Kuncinya hanya tersimpan di TV ini, tersembunyi."),

@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Koncept zahodený."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Znovu otvorte tohto sprievodcu alebo preskúmajte funkcie v Nastavenia › O aplikácii a pomoc."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Tieto kapitoly znova otvoríte v Nastavenia › O aplikácii a pomoc."),
   T("Reagir", "Reagovať"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize a AllDebrid riešia torrenty medzi zdrojmi. Kľúč zostáva len v tomto televízore, skrytý."),

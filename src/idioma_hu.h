@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Piszkozat elvetve."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Nyisd meg újra ezt az útmutatót, vagy fedezd fel a funkciókat a Beállítások › Névjegy és súgó alatt."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Ezeket a fejezeteket újra megnyithatod itt: Beállítások › Névjegy és súgó."),
   T("Reagir", "Reagálás"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "A Real-Debrid, a TorBox, a Premiumize és az AllDebrid oldja fel a források közötti torrenteket. A kulcs csak ezen a tévén marad, elrejtve."),

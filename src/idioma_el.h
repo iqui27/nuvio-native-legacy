@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Το προσχέδιο απορρίφθηκε."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Ξανανοίξτε αυτόν τον οδηγό ή εξερευνήστε κάθε λειτουργία στις Ρυθμίσεις › Πληροφορίες και βοήθεια."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Ανοίξτε ξανά αυτά τα κεφάλαια από Ρυθμίσεις › Πληροφορίες και βοήθεια."),
   T("Reagir", "Αντίδραση"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Τα Real-Debrid, TorBox, Premiumize και AllDebrid επιλύουν τα torrent ανάμεσα στις πηγές. Το κλειδί μένει μόνο σε αυτήν την τηλεόραση, κρυφό."),

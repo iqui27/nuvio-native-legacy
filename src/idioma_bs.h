@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Nacrt odbačen."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Ponovo otvorite ovaj vodič ili istražite svaku funkciju u Postavke › O aplikaciji i pomoć."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Ponovo otvorite ova poglavlja u Postavke › O aplikaciji i pomoć."),
   T("Reagir", "Reaguj"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize i AllDebrid rješavaju torrente među izvorima. Ključ ostaje samo na ovom televizoru, skriven."),

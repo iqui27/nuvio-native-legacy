@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Juodraštis atmestas."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Vėl atidarykite šį vadovą arba tyrinėkite funkcijas Nustatymai › Apie ir pagalba."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Šiuos skyrius vėl atversite per Nustatymai › Apie ir pagalba."),
   T("Reagir", "Reaguoti"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize ir AllDebrid išsprendžia torrentus tarp šaltinių. Raktas lieka tik šiame televizoriuje, paslėptas."),

@@ -10903,6 +10903,7 @@
   T("Rascunho", "Esborrany"),
   T("Rascunho descartado.", "Esborrany descartat."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Torna a consultar aquesta guia o explora qualsevol funció a Configuració › Quant a i ajuda."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Torna a obrir aquests capítols a Configuració › Quant a nosaltres i ajuda."),
   T("Reagir", "Reaccionar"),
   T("Real-Debrid", "Real-Debrid"),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize i AllDebrid resolen els torrents entre les fonts. La clau només es queda en aquest televisor, emmascarada."),

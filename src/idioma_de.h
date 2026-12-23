@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Entwurf verworfen."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Öffne diesen Guide erneut oder erkunde jede Funktion unter Einstellungen › Info und Hilfe."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Diese Kapitel findest du wieder unter Einstellungen › Info und Hilfe."),
   T("Reagir", "Reagieren"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize und AllDebrid lösen die Torrents unter den Quellen auf. Der Schlüssel bleibt nur auf diesem Fernseher, maskiert."),

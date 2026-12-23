@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Чернетку відхилено."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Відкривайте цей посібник знову або вивчайте кожну функцію в Налаштування › Про застосунок і довідка."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Ці розділи можна знову відкрити в Налаштування › Про застосунок і довідка."),
   T("Reagir", "Реагувати"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize і AllDebrid обробляють торенти серед джерел. Ключ лишається лише на цьому телевізорі, прихованим."),

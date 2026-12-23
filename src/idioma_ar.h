@@ -10903,6 +10903,7 @@
   T("Rascunho", "مسودة"),
   T("Rascunho descartado.", "تم تجاهل المسودة."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "أعد فتح هذا الدليل أو استكشف كل ميزة في الإعدادات › حول ومساعدة."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "أعد فتح هذه الفصول من الإعدادات › حول ومساعدة."),
   T("Reagir", "تفاعل"),
   T("Real-Debrid", "Real-Debrid"),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid وTorBox وPremiumize وAllDebrid تحل التورنت بين المصادر. يبقى المفتاح على هذا التلفاز فقط، مخفيًا."),

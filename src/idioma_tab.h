@@ -10903,6 +10903,7 @@
   { "Rascunho", "Draft" },
   { "Rascunho descartado.", "Draft discarded." },
   { "Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Revisit this guide or explore any feature in Settings › About and help." },
+  { "Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Reopen these chapters in Settings › About and help." },
   { "Reagir", "React" },
   { "Real-Debrid", "Real-Debrid" },
   { "Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize and AllDebrid resolve the torrents among the sources. The key stays on this TV only, masked." },

@@ -614,17 +614,18 @@ static void tvStatusFrase(const SenseBloco *bl, char *dst, size_t cap) {
   if (st == TV_ST_CONFLITO && senseacao_tv_aplicado())
     k = n == 1 ? "O ajuste mudou em outro lugar. Mantivemos sua escolha mais recente."
                : "Os ajustes mudaram em outro lugar. Mantivemos suas escolhas mais recentes.";
-  else if (st == TV_ST_FALHA && senseacao_tv_aplicado())
+  else if (st == TV_ST_FALHA && senseacao_tv_aplicado()) {
+    if (n != 1 && n != 2) { snprintf(dst, cap, i18n("Não foi possível desfazer. Os %d ajustes continuam ativos."), n); return; }
     k = n == 1 ? "Não foi possível desfazer. O ajuste continua ativo."
-      : n == 2 ? "Não foi possível desfazer. Os dois ajustes continuam ativos."
-               : "Não foi possível desfazer. Os %d ajustes continuam ativos.";
-  else if (st == TV_ST_APLICADO)
-    k = n == 1 ? "O ajuste foi aplicado" : n == 2 ? "Os dois ajustes foram aplicados" : "Os %d ajustes foram aplicados";
-  else if (st == TV_ST_DESFEITO)
-    k = n == 1 ? "O ajuste foi desfeito" : n == 2 ? "Os dois ajustes foram desfeitos" : "Os %d ajustes foram desfeitos";
-  if (!k) copiarTxtUi(dst, cap, bl ? bl->corpo : "");
-  else if (strchr(k, '%')) snprintf(dst, cap, i18n(k), n);
-  else copiarTxtUi(dst, cap, i18n(k));
+               : "Não foi possível desfazer. Os dois ajustes continuam ativos.";
+  } else if (st == TV_ST_APLICADO) {
+    if (n != 1 && n != 2) { snprintf(dst, cap, i18n("Os %d ajustes foram aplicados"), n); return; }
+    k = n == 1 ? "O ajuste foi aplicado" : "Os dois ajustes foram aplicados";
+  } else if (st == TV_ST_DESFEITO) {
+    if (n != 1 && n != 2) { snprintf(dst, cap, i18n("Os %d ajustes foram desfeitos"), n); return; }
+    k = n == 1 ? "O ajuste foi desfeito" : "Os dois ajustes foram desfeitos";
+  }
+  copiarTxtUi(dst, cap, k ? i18n(k) : bl ? bl->corpo : "");
 }
 #define TV_LINHAS_Y 186.0f
 #define TV_PASSO     70.0f

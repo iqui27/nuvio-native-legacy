@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Concept verwijderd."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Open deze gids opnieuw of bekijk elke functie in Instellingen › Info en help."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Open deze hoofdstukken opnieuw via Instellingen › Info en help."),
   T("Reagir", "Reageren"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize en AllDebrid zetten de torrents tussen de bronnen om. De sleutel blijft alleen op deze tv, verborgen."),

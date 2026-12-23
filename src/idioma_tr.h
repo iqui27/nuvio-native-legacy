@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Taslak atıldı."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Bu kılavuzu yeniden açın veya her özelliği Ayarlar › Hakkında ve yardım içinden inceleyin."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Bu bölümleri Ayarlar › Hakkında ve yardım altında yeniden açabilirsiniz."),
   T("Reagir", "Tepki ver"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize ve AllDebrid kaynaklar arasındaki torrentleri çözer. Anahtar yalnızca bu TV'de, gizli kalır."),

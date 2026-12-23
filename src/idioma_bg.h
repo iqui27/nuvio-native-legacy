@@ -10903,6 +10903,7 @@
   T("Rascunho", ""),
   T("Rascunho descartado.", "Черновата е отхвърлена."),
   T("Reabra este guia ou explore cada recurso em Ajustes › Sobre e ajuda.", "Отворете отново този наръчник или разгледайте всяка функция в Настройки › Относно и помощ."),
+  T("Reabra estes capítulos em Ajustes › Sobre e ajuda.", "Отворете отново тези глави от Настройки › Относно и помощ."),
   T("Reagir", "Реагирай"),
   T("Real-Debrid", ""),
   T("Real-Debrid, TorBox, Premiumize e AllDebrid resolvem os torrents das fontes. A chave fica só nesta TV, mascarada.", "Real-Debrid, TorBox, Premiumize и AllDebrid обработват торентите сред източниците. Ключът остава само на този телевизор, скрит."),
