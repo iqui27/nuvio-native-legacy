@@ -254,12 +254,16 @@ static void rolagemVeus(float s, int veusFixos) {
     dethero_veus(s);
     if (sobe > 0) gfx_sem_transformar();
   }
-  if (rolagemTransitando()) {
+  if (rolagemPouso < 1) {
+    float op = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = op * (1-rolagemPouso);
     static const float paradas[] = {0,.19f,.43f,.83f};
     static const unsigned cores[] = {NV_C_FLOW00_HERO_SCRIM_OPEN,NV_C_FLOW00_HERO_SCRIM_65,NV_C_FLOW00_HERO_SCRIM_95,NV_C_BG_NEUTRAL};
     gfx_degrade((GfxRect){0,360-sobe,NV_TELA_W,NV_TELA_H-360+sobe},0,0,4,paradas,cores);
-  } else if (pg > .005f) {
-    rolagemCor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,s*pg);
+    gfx_opacidade_grupo = op;
+  }
+  if (rolagemPouso > 0 && pg > .005f) {
+    rolagemCor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,s*pg*rolagemPouso);
   }
 }
 
@@ -1001,6 +1005,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     for (int k=0;k<ORBITA_VAO;k++) viva.abs[k] = epAbsoluto(viva.base+k);
   } else orbitaTira(r,ci,y,n,c,centro,a);
   if (rolagemTransitando() || y+685 > NV_TELA_H-NV_SP_TV_SAFE) return;
+  a *= rolagemPouso * anim_clamp((NV_TELA_H-NV_SP_TV_SAFE-y-685)/90, 0, 1);   // rolando, acende ao entrar na area segura
   // A ficha troca no lugar: a do item anterior sai, a do novo entra.
   static CbTroca troca = CB_TROCA_PRONTA;
   static int sec = -1, item, abs, deItem, deAbs;

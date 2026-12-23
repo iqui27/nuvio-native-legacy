@@ -510,6 +510,7 @@ static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float palcoRespirarShot = 0.0f; // NV_SHOT_HOOKS: o deslocamento da respiracao do palco no ultimo quadro
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
+static float rolagemPouso = 1;    // 0 na subida do hero; depois dela o veu, o logo e o texto da secao acendem juntos
 static float rolagemTempDesl;
 static int rolagemDoHero;
 static int rolagemAba = -1;          // aba aberta pelos chips de About
@@ -2186,7 +2187,7 @@ static void abrirInterno(const HomeItem *it) {
   lowerEnter=lowerScroll=lowerScrollVel=lowerTarget=0;
   memset(lowerFocus,0,sizeof lowerFocus);
   t = 0.0f; pg = 0.0f; scrollY = 0.0f; velY = 0.0f; abaInfo = 0; pessoaAberta = 0;
-  rolagemAba = rolagemReacao = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0;
+  rolagemAba = rolagemReacao = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0; rolagemPouso = 1;
   rolagemTempDesl = 0;
   musicaui_previa_sair();
   extras_comentarios_ep_cancelar();
@@ -6738,7 +6739,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   if (rolagemDoHero) {
     rolagemEntrada = anim_clamp(scrollY / rolagemDestino, 0, 1);
     if (rolagemEntrada >= .99f || anim_politica_reduzida) rolagemDoHero = 0;
-  }
+    rolagemPouso = anim_politica_reduzida;
+  } else rolagemPouso = cbRampa(rolagemPouso, 1, dt, 240);
 }
 
 // ---------------------------------------------------------------------------
@@ -12174,7 +12176,7 @@ static void detail_desenhar_(Uint32 agora) {
     else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(veus * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
-    rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
+    rolagemLogo(a2 * rolagemPouso * anim_clamp((pg-.85f)/.15f,0,1));
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && !heroServidor() && !carDesenhaFundo() && trailerFade<.005f) {
     // The Mac board keeps art above the fold and a quiet floor under captions.
