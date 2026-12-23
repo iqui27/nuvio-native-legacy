@@ -3140,6 +3140,14 @@ static void posCapturar(void) {
   }
 }
 
+// Fileira e titulo sob o foco na ultima captura ("" sem identidade).
+static void posItemEmFoco(char *chave, size_t nc, char *item, size_t ni) {
+  snprintf(chave, nc, "%s", posVivaFoco);
+  item[0] = 0;
+  for (int k = 0; k < nPosViva; k++)
+    if (posVivaFoco[0] && !strcmp(posViva[k].chave, posVivaFoco)) snprintf(item, ni, "%s", posViva[k].itemId);
+}
+
 static int primeiraFileiraNavegavel(void) {
   for (int r = 0; r < foco.nFileiras; r++)
     if (foco.nColunas[r] > 0) return r;
@@ -4130,6 +4138,15 @@ static void sincronizarFileiras(void) {
   // saiam so a chave do foco, a coluna e os scrollX, e era a ausencia do
   // colunaLembrada que fazia a memoria de coluna morrer a cada republicacao.
   posCapturar();
+  // O cartao aberto atravessa a republicacao: sem isto cada fileira que chega
+  // da rede (e a que sai com o menu rapido por cima) fechava o cartao num
+  // quadro e o abria de novo.
+  char expChave[192], expItem[64];
+  const int expGuarda = expFileira == foco.fileira && expColuna == foco.coluna && !!expDesde;
+  const float expGuardaA = expDe(expFileira, expColuna);
+  const float expGuardaArte = expGuarda && expGuardaA > 0.0f ? expArte[expFileira][expColuna] : 0.0f;
+  const Uint32 expGuardaDesde = expDesde;
+  posItemEmFoco(expChave, sizeof expChave, expItem, sizeof expItem);
   // static: com MAX_FIL em 64 isto sao ~82 KB, e a funcao ja carrega outro vetor
   // do mesmo tamanho (arranjo). Roda so no fio de desenho.
   static Fileira antigas[MAX_FIL];
@@ -4888,6 +4905,15 @@ static void sincronizarFileiras(void) {
     // onto an old column can resurrect its previous ID on the next rebuild.
     nPosViva = 0;
     posCapturar();
+    if (expGuarda && expItem[0] && foco.fileira < MAX_FIL && foco.coluna < MAX_CARDS) {
+      char ch[192], it[64];
+      posItemEmFoco(ch, sizeof ch, it, sizeof it);
+      if (!strcmp(ch, expChave) && !strcmp(it, expItem)) {
+        expFileira = foco.fileira; expColuna = foco.coluna; expDesde = expGuardaDesde;
+        expA[expFileira][expColuna] = expAbre = expGuardaA;
+        expArte[expFileira][expColuna] = expGuardaArte;
+      }
+    }
   }
   // Diz TAMBEM o limite e quantas vinham do catalogo. Com um numero so, uma
   // home de 5 fileiras nao distinguia "o limite e 5" de "so 5 catalogos
@@ -5365,10 +5391,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
     for (int c = 0; c < fileiras[r].n && c < MAX_CARDS; c++) {
       int meu = r == expFileira && c == expColuna;
       if (meu ? expAlvo < 0.0f : expA[r][c] <= 0.0f) { expV[r][c] = 0.0f; continue; }
-      expA[r][c] = anim_mola2_reduzida(&expV[r][c], expA[r][c], meu ? 1.0f : 0.0f, dt,
+      expA[r][c] = anim_mola2_reduzida(&expV[r][c], expA[r][c], meu ? expAlvo : 0.0f, dt,
                                        NV_MOLA2_SCROLL, motionReduzido);
-      if (!meu && expA[r][c] < 0.002f) expA[r][c] = 0.0f;
-      if (meu && expA[r][c] > 0.9995f) expA[r][c] = 1.0f;
+      if (expA[r][c] < 0.002f && (!meu || expAlvo < 0.5f)) expA[r][c] = 0.0f;
+      if (expA[r][c] > 0.9995f && meu && expAlvo > 0.5f) expA[r][c] = 1.0f;
     }
   expAbre = expDe(expFileira, expColuna);
 
