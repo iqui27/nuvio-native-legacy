@@ -87,8 +87,9 @@ static int b3Ativo = -1;
 // quadro: sombra 6,8 ms, cartao 6,4, degrade 5,7, brilho 4,3. gfx_rect troca de
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
-       PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_N };
+       PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
+  [PV_COPIA]     = { GFX_COPIA,    "#define NV_VAR_COPIA 1\n" },
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
   [PV_CARD_VEU] = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n#define NV_VAR_VEU 1\n" },
   [PV_FUNDO]    = { GFX_FUNDO_DIN, "#define NV_VAR_OPACO 1\n" },
@@ -1590,7 +1591,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_COPIA — ampliacao do alvo interno (gpunivel.c). RGB E ALPHA da
   // textura, que e o que diferencia do GFX_SNAP (la o alpha vem de uCor): o
   // furo de alpha 0 por onde o plano de video aparece tem de sobreviver.
-  NV_SGSR_SHADER,
+  // NV_VAR_COPIA: a cena parada (gfx_cena_parada), texel a texel, sem ampliar.
+  "#ifdef NV_VAR_COPIA\n"
+  "void main(){ gl_FragColor = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)); }\n"
+  "#else\n"
+  NV_SGSR_SHADER
+  "#endif\n",
 
   // GFX_HERO_CAM / GFX_HERO_CHEIO_CAM — AS CAMADAS DO DESTAQUE NUMA PASSADA
   // (gfx_hero_camadas). Programas PROPRIOS, e nao um ramo nos shaders do
@@ -2619,10 +2625,12 @@ static int heroM6Falhou;
 
 static unsigned gfxCtxGen = 1u;
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
+static void cenaLiberar(void);
 
 void gfx_encerrar(void) {
   gfxCtxGen++;
   gfx_mini_liberar(&warmAlvo);
+  cenaLiberar();
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
   veuGuiaFalhou = 0;
@@ -2859,6 +2867,13 @@ static int dinPendente;
 // dinDescarregar antes, que resolve o fundo naquele ponto (correto em
 // qualquer momento). Fora do Android (sem como medir) fica o caminho antigo.
 static int dinAdiado, dinAdiadoOk = -1;
+// A cena parada (gfx_cena_parada): 1 = os desenhos so fazem as contas, 2 = pintam e
+// somam, 3 = a propria copia (fora das contas do vidro).
+static int cenaModo;
+static unsigned cenaSoma;
+static void cenaSomar(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
+                      float raio, float cr, float cg, float cb, float ca);
+static void cenaVencer(void);
 // Os retangulos OPACOS pintados neste quadro (gfx_mascara_opaca): o fundo
 // adiado so e pintado no COMPLEMENTO deles. Nada de buffer de profundidade:
 // MEDIDO na TCL (06/10), marcar os cartazes na profundidade custava mais
@@ -3133,7 +3148,7 @@ static int vidroColetaAtiva(void) { return vidroColetaConfigAtiva() && !foscoBlo
 // escala): entra no hash, e o que cai na tela entra na caixa vidroDesde.
 static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
                          float raio, float cr, float cg, float cb, float ca, int comAmbLigado) {
-  if (assandoAmb || assandoCanal || !vidroColetaAtiva()) return;
+  if (assandoAmb || assandoCanal || cenaModo == 3 || !vidroColetaAtiva()) return;
   const Programa *P = &progs[modo];
   const int optB2 = gpun_opt_b2();
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
@@ -3448,6 +3463,7 @@ void gfx_novo_quadro(void) {
     memset(vidroLeCur, 0, sizeof vidroLeCur);
     vidroNRegCur = vidroNModalRegCur = 0;
   }
+  cenaVencer();
   gfx_n_text = 0;
   gfx_n_rect = gfx_n_prog = gfx_n_bind = gfx_n_outros = 0;
   gfx_furo_assin = 0;
@@ -3776,6 +3792,8 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
     if (foco == 1.0f) v = PV_VEU_CSS;
   } else if (modo == GFX_FUNDO_VEU) {
     if (foco == 1.0f) v = PV_FUNDO_VEU;
+  } else if (modo == GFX_COPIA) {
+    if (cenaModo == 3) v = PV_COPIA;
   } else if (!blendLigado || misturaEspecial) return -1;   // sem `discard`, a mistura e que apaga o canto
   else if (modo == GFX_CARD) {
     static const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -4201,6 +4219,17 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
 #ifdef NV_PERF_FINO
   Uint64 t0 = SDL_GetPerformanceCounter();
 #endif
+  if (cenaModo == 1 || cenaModo == 2) {
+    cenaSomar(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca);
+    // A luz do ambiente anda dentro da MESMA textura: quadro com ela nunca e igual.
+    if (comAmb || veuAmb || modo == GFX_SNAP || modo == GFX_AMBIENTE)
+      cenaSoma = vidroSomaBuf32(cenaSoma, &gfx_quadro_n, sizeof gfx_quadro_n);
+    if (cenaModo == 1) {
+      vidroDesenho(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca, comAmb || veuAmb);
+      ambIntacta = 0;
+      return;
+    }
+  }
   gfx_n_rect++;
   if(modo==GFX_TEXTO)gfx_n_text++;
   if (modo == GFX_SOMBRA_CX) {
@@ -5422,10 +5451,13 @@ static void ambPintar(float alfa) {
   // ler a tela para misturar. MEDIDO na C9: o mesmo quad com mistura custava o
   // bastante para a home parada cair de 60 para 48 fps.
   if (alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f) {
-    int intacta = ambIntacta;
+    int intacta = ambIntacta, bl = blendLigado;
     gfxBlend(0);
     gfx_rect(tela, ambPendTex, GFX_SNAP, 0, ambPendPont ? 1.0f : 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
-    gfxBlend(1);
+    // Volta como estava, e nao ligada: quem disparou este fundo pode ser um furo, que
+    // e desenhado SEM mistura. Religada aqui, o alfa 0 dele nao escrevia nada e a luz
+    // ficava no lugar do video (previa do Guia no Android, 23/12/2026).
+    gfxBlend(bl);
     // A luz pintada sobre o clear continua sendo "so a luz": o destaque que
     // vier depois ainda pode misturar com ela pelo uAmb.
     ambIntacta = intacta;
@@ -7276,10 +7308,12 @@ void gfx_furo(GfxRect r) {
   if (dinPendente) { if (cheia) dinPendente = 0; else dinDescarregar(); }
   if (ambPendente) { if (cheia) ambPendente = 0; else gfx_ambiente_descarregar(); }
   ambIntacta = 0;
-  gfx_n_rect++;
+  if (cenaModo) cenaSomar(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0);
+  if (cenaModo != 1) gfx_n_rect++;
   vidroFuro(r);
   vidroDesenho(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0, 0);
-  { float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
+  if (cenaModo != 1) {
+    float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
                  (subAtual[2] - subAtual[0]) * (subAtual[3] - subAtual[1]);
     if (gfx_rastro_grandes) printf("[qd-rect] furo %.0fx%.0f@%.0f,%.0f\n", r.w, r.h, r.x, r.y);
     gfx_fill += area; gfx_fill_modo[GFX_COR] += area;
@@ -7290,6 +7324,7 @@ void gfx_furo(GfxRect r) {
   if (x1 <= x0 || y1 <= y0) return;
   gfx_furo_assin = gfx_furo_assin * 31u + (unsigned)x0 * 7919u + (unsigned)y0 * 104729u +
                    (unsigned)x1 * 1299709u + (unsigned)y1 * 15485863u + 1u;
+  if (cenaModo == 1) return;
   GFX_OUTRO_INI();
   glEnable(GL_SCISSOR_TEST);
   glScissor(x0, y0, x1 - x0, y1 - y0);
@@ -7304,9 +7339,16 @@ void gfx_furo_raio(GfxRect r, float raio) {
   // O fundo adiado sai ANTES do buraco, como no gfx_furo: resolvido depois,
   // o ONE_MINUS_DST_ALPHA pintaria o degrade dentro do furo e o video sumiria.
   GfxRect t = r;
-  dinDescarregar();
   GFX_TR_RECT(t.x, t.y, t.w, t.h);
   if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
+  // De tela cheia e canto vivo (a previa do Guia): o clear, que tambem dispensa a luz
+  // pendente. Nenhum pixel dela apareceria.
+  if (raio <= 0.0f && !giroOn && !miniAtiva && !snapAtivo && !recorteAtivo &&
+      t.x <= 0.0f && t.y <= 0.0f && t.x + t.w >= NV_TELA_W && t.y + t.h >= NV_TELA_H) {
+    gfx_furo(r);
+    return;
+  }
+  gfx_ambiente_descarregar();
   vidroFuro(t);
   gfxBlend(0);
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, 0, 0, 0, 0);
@@ -7354,6 +7396,181 @@ int gfx_furo_veu_guia(float baixo) {
   return 1;
 }
 #endif
+
+// A CENA PARADA. O fundo da previa do Guia (furo e dois veus de tela) e a dock de
+// vidro (GFX_VIDRO e o degrade, 0,5 a 0,75 tela cada) sao os mesmos pixels enquanto a
+// dock nao muda, e eram quase todo o quadro: MEDIDO na TCL (Mali-G52, 23/12/2026), 17
+// fps com a previa (5,3 telas) e 40 sem ela (1,4 tela, 1,0 de vidro e degrade).
+//
+// Depois de tres quadros iguais a tela pintada ate aqui (cor E alfa, com o furo) vira
+// uma textura, e os quadros seguintes a escrevem numa passada opaca. A imagem e a
+// mesma por construcao: a copia e do que as passadas pintaram, no mesmo tamanho.
+//
+// So o pedaco que `desenhar` tocou e copiado e escrito (cenaCaixa). Sem previa o fundo
+// e um glClear, que nao custa fragmento: ele vem em `fundo` e segue pintado todo quadro,
+// e a copia fica do tamanho da dock (0,5 tela no lugar de vidro + degrade, 1,0).
+//
+// Quem diz que nada mudou sao os proprios desenhos: `desenhar` roda todo quadro. Com
+// a copia pronta ele roda MUDO (so as contas: o hash e a lista de vidros seguem como
+// no quadro pintado, e o vidro desenhado depois nao percebe diferenca) e a soma do que
+// ele pediria e comparada com a da copia. Mudou qualquer numero, o estado volta e ele
+// pinta de verdade no mesmo quadro.
+#ifdef NV_ANDROID
+int gfx_cena_ligada = 1;
+#else
+int gfx_cena_ligada = 0;
+#endif
+int gfx_cena_usos, gfx_cena_copias;
+#define CENA_IGUAIS 3
+#define CENA_VENCE_MS 20000u
+static struct {
+  GLuint tex;
+  int w, h, iguais, pronta;
+  unsigned soma, quadro;
+  Uint32 uso;
+  int cx[4];   // o pedaco copiado, em pixels do alvo, origem no topo
+} cenas[GFX_CENAS];
+static float cenaCaixa[4];   // o que `desenhar` tocou nesta passada, em layout
+static int cenaFalhou;
+static void cenaSoltar(int i) {
+  if (cenas[i].tex) { gfx_tex_esquecer(cenas[i].tex); glDeleteTextures(1, &cenas[i].tex); }
+  memset(&cenas[i], 0, sizeof cenas[i]);
+}
+static void cenaLiberar(void) {
+  for (int i = 0; i < GFX_CENAS; i++) cenaSoltar(i);
+  cenaFalhou = 0;
+}
+static void cenaVencer(void) {   // fora do Guia a memoria volta
+  for (int i = 0; i < GFX_CENAS; i++)
+    if (cenas[i].tex && SDL_GetTicks() - cenas[i].uso > CENA_VENCE_MS) cenaSoltar(i);
+}
+static void cenaSomar(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary,
+                      float raio, float cr, float cg, float cb, float ca) {
+  const float v[] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
+                      subAtual[0], subAtual[1], subAtual[2], subAtual[3], gfx_tex_aspect_atual,
+                      gfx_desliza_atual, ajustes_suavizar_degrades() };
+  const int e[] = { (int)modo, (int)tex, blendLigado, misturaEspecial, recorteAtivo, efeitosLeves,
+                    b3Ativo, telaW, telaH, progs[modo].prog != 0 };
+  cenaSoma = vidroSomaBuf32(vidroSomaBuf32(cenaSoma, v, sizeof v), e, sizeof e);
+  cenaCaixa[0] = fminf(cenaCaixa[0], r.x); cenaCaixa[2] = fmaxf(cenaCaixa[2], r.x + r.w);
+  cenaCaixa[1] = fminf(cenaCaixa[1], r.y); cenaCaixa[3] = fmaxf(cenaCaixa[3], r.y + r.h);
+  if (recorteAtivo) cenaSoma = vidroSomaBuf32(cenaSoma, recorteBox, sizeof recorteBox);
+  if (progs[modo].g4p >= 0) {
+    cenaSoma = vidroSomaBuf32(cenaSoma, gfxG4c, sizeof gfxG4c);
+    cenaSoma = vidroSomaBuf32(cenaSoma, gfxG4p, sizeof gfxG4p);
+  }
+  if (modo == GFX_VIDRO) cenaSoma = vidroSomaBuf32(cenaSoma, &vidPend, sizeof vidPend);
+}
+// O que um desenho mudo mexe e o quadro ainda vai ler.
+#define CENA_ESTADO(X) \
+  X(ambPendente) X(ambIntacta) X(dinPendente) X(dinAdiado) X(vidroNVidros) X(vidroNFuros) \
+  X(vidroHash) X(vidroHashModal) X(vidBackdropScreenHash) X(vidroDep) X(vidroDesde) X(vidroLeCur) \
+  X(vidroRegCur) X(vidroNRegCur) X(vidroModalRegCur) X(vidroNModalRegCur) X(vidroModalRegHash) \
+  X(vidroSlot) X(vidroRecapturou) X(vidroSlotRecap) X(vidroRecapBox) X(fundoFim) X(fundoDepois) \
+  X(gfx_furo_assin) X(retidoQuadro) X(ultimoFundoCanalTex) X(canalFonteQuadro) \
+  X(gfx_vidro_com_fonte) X(gfx_vidro_chapados) X(gfx_vidro_area)
+#define CENA_CAMPO(v) unsigned char c_##v[sizeof v];
+static struct { CENA_ESTADO(CENA_CAMPO) } cenaGuardado;
+#define CENA_GUARDA(v) memcpy(cenaGuardado.c_##v, &v, sizeof v);
+#define CENA_VOLTA(v)  memcpy(&v, cenaGuardado.c_##v, sizeof v);
+static int cenaPode(void) {
+  return gfx_cena_ligada && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
+         !gfx_modos_desligados && !misturaEspecial && !miniAtiva && !snapAtivo && !assandoAmb &&
+         !giroOn && !recorteAtivo && !gfxTr.on && !furoAtivo && !vetoEmTransicao &&
+         escAtiva == 1.0f && gfx_opacidade_grupo == 1.0f && gfx_hdr_ui >= 0.999f && !gfx_hdr_output &&
+         subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
+}
+static void cenaCaixaZerar(void) {
+  cenaCaixa[0] = NV_TELA_W; cenaCaixa[1] = NV_TELA_H; cenaCaixa[2] = cenaCaixa[3] = 0.0f;
+}
+static void cenaCopiar(int i) {
+  GLint ant = 0;
+  const float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
+  // 2 px a mais: a rampa de borda do SDF pinta 1 px para fora do retangulo.
+  int x0 = (int)floorf(cenaCaixa[0] * ex) - 2, x1 = (int)ceilf(cenaCaixa[2] * ex) + 2;
+  int y0 = (int)floorf(cenaCaixa[1] * ey) - 2, y1 = (int)ceilf(cenaCaixa[3] * ey) + 2;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > telaW) x1 = telaW;
+  if (y1 > telaH) y1 = telaH;
+  if (x1 <= x0 || y1 <= y0) return;
+  int nova = !cenas[i].tex || cenas[i].w != telaW || cenas[i].h != telaH;
+  GFX_OUTRO_INI();
+  glActiveTexture(GL_TEXTURE0);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &ant);
+  if (nova) {
+    unsigned soma = cenas[i].soma, quadro = cenas[i].quadro;
+    cenaSoltar(i);
+    cenas[i].soma = soma; cenas[i].quadro = quadro; cenas[i].iguais = CENA_IGUAIS;
+    cenas[i].w = telaW; cenas[i].h = telaH; cenas[i].uso = SDL_GetTicks();
+    while (glGetError() != GL_NO_ERROR) {}
+    glGenTextures(1, &cenas[i].tex);
+    glBindTexture(GL_TEXTURE_2D, cenas[i].tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, telaW, telaH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  } else glBindTexture(GL_TEXTURE_2D, cenas[i].tex);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x0, telaH - y1, x0, telaH - y1, x1 - x0, y1 - y0);
+  cenas[i].cx[0] = x0; cenas[i].cx[1] = y0; cenas[i].cx[2] = x1; cenas[i].cx[3] = y1;
+  // Uma tela sem alfa, ou sem memoria: seguem as passadas de sempre.
+  if (nova && glGetError() != GL_NO_ERROR) { cenaSoltar(i); cenaFalhou = 1; }
+  else cenas[i].pronta = 1;
+  glBindTexture(GL_TEXTURE_2D, (GLuint)ant);
+  GFX_OUTRO_FIM();
+  gfx_cena_copias++;
+  if (nova && !cenaFalhou) varMontar(PV_COPIA);
+}
+void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx) {
+  const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  if (!cenaPode()) {
+    cenas[i].iguais = 0;
+    if (fundo) fundo(ctx);
+    desenhar(ctx);
+    return;
+  }
+  int capturas = gfx_vidro_capturas;
+  double copia = gfx_vidro_copia;
+  unsigned somaFundo;
+  cenas[i].uso = SDL_GetTicks();
+  cenaSoma = 2166136261u;
+  if (fundo) { cenaModo = 2; fundo(ctx); cenaModo = 0; }
+  somaFundo = cenaSoma;
+  if (cenas[i].pronta && cenas[i].w == telaW && cenas[i].h == telaH) {
+    CENA_ESTADO(CENA_GUARDA)
+    cenaModo = 1;
+    desenhar(ctx);
+    cenaModo = 0;
+    if (cenaSoma == cenas[i].soma && capturas == gfx_vidro_capturas && copia == gfx_vidro_copia) {
+      float asp = gfx_tex_aspect_atual;
+      const int *c = cenas[i].cx;
+      subAtual[0] = (float)c[0] / telaW; subAtual[1] = (float)c[1] / telaH;
+      subAtual[2] = (float)c[2] / telaW; subAtual[3] = (float)c[3] / telaH;
+      cenaModo = 3; gfxBlend(0);
+      gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+      gfxBlend(1); cenaModo = 0;
+      subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
+      gfx_tex_aspect_atual = asp;
+      gfx_cena_usos++;
+      return;
+    }
+    CENA_ESTADO(CENA_VOLTA)
+    // Uma captura feita aqui leu a tela ainda sem o fundo: nao serve para ninguem.
+    if (capturas != gfx_vidro_capturas || copia != gfx_vidro_copia) gfx_vidro_sujar();
+    cenas[i].pronta = cenas[i].iguais = 0;
+    capturas = gfx_vidro_capturas; copia = gfx_vidro_copia;
+  }
+  cenaModo = 2; cenaSoma = somaFundo;
+  cenaCaixaZerar();
+  desenhar(ctx);
+  cenaModo = 0;
+  cenas[i].iguais = cenas[i].iguais && capturas == gfx_vidro_capturas &&
+                      copia == gfx_vidro_copia && cenaSoma == cenas[i].soma && cenas[i].quadro == gfx_quadro_n - 1u
+                      ? cenas[i].iguais + 1 : 1;
+  cenas[i].soma = cenaSoma; cenas[i].quadro = gfx_quadro_n;
+  if (cenas[i].iguais >= CENA_IGUAIS) cenaCopiar(i);
+}
 
 // O furo com cantos E o veu do cartao numa passada so. gfx_furo_raio + o
 // GFX_JANELA so-veu eram duas camadas do tamanho do cartao sobre o video vivo:
