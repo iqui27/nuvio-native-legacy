@@ -6,8 +6,8 @@
 #include "epg.h"
 // Metade das capturas mostra a grade que falhou, metade a que carrega.
 static int gradeFalhou;
-static int estadoFonte(const char *k) { return gradeFalhou ? EPG_FALHOU : epg_fonte_estado(k); }
-#define epg_fonte_estado(k) estadoFonte(k)
+static int testeEstadoFonte(const char *k) { return gradeFalhou ? EPG_FALHOU : epg_fonte_estado(k); }
+#define epg_fonte_estado(k) testeEstadoFonte(k)
 #include "../src/guia.c"
 #include "catalogo.h"
 #include "tex_cache.h"
