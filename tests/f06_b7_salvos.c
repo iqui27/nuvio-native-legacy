@@ -551,10 +551,94 @@ static void testPointerAndMaterialContracts(void) {
   assert(aba == SP_ABA_SENSE);
   assert(abaNaFaixa(SP_ABA_SENSE) == 1);
 
+  // Pedido falado no campo de Saude da TV: a Dock sai do filtro e mostra a resposta
+  senseSelecionarChip(SPSENSE_CH_SAUDE);
+  assert(senseacao_pedir("Algo curto") > 0);
+  assert(spainel_sense_assumir("Algo curto") == 1 && senseChip == SPSENSE_CH_AGORA);
+  assert(respEst != RESP_NADA && !strcmp(respFrase, "Algo curto"));
+  for (int i = 0; i < 700 && respEst == RESP_PENSANDO; i++) { SDL_Delay(10); stepMs(10u, 10u); }
+  assert(respEst != RESP_PENSANDO);
+  senseRespLimpar(0);
+
+  // I1-08: a volta das 3 perguntas mostra o resultado delas, nunca a sugestao
+  // que a Dock ja tinha; sair antes do fim nao abre cartao nenhum
+  { static SenseResposta g;
+    senseCartasN = 1;
+    snprintf(senseCartas[0].titulo, sizeof senseCartas[0].titulo, "Sugestao antiga da Dock");
+    spainel_sense_voltou_perguntas(NULL);
+    assert(respEst == RESP_NADA);
+    snprintf(g.intencao, sizeof g.intencao, "escolha_guiada");
+    g.nBlocos = 1;
+    g.blocos[0].tipo = SENSE_B_TITULOS; g.blocos[0].nTitulos = 2;
+    for (int i = 0; i < 2; i++) {
+      g.blocos[0].titulos[i].catIndice = -1;
+      snprintf(g.blocos[0].titulos[i].titulo, sizeof g.blocos[0].titulos[i].titulo, "Resultado %d", i + 1);
+      snprintf(g.blocos[0].titulos[i].tipo, sizeof g.blocos[0].titulos[i].tipo, "movie");
+    }
+    spainel_sense_voltou_perguntas(&g);
+    assert(respEst == RESP_RETORNO && !strcmp(respCarta.titulo, "Resultado 1"));
+    respCol = 2;   // Outra sugestao: a proxima do mesmo resultado
+    senseRespOk();
+    assert(respEst == RESP_RETORNO && !strcmp(respCarta.titulo, "Resultado 2"));
+    senseRespLimpar(0); }
+
   spainel_fechar();
   stepMs(250u, 10u);
   assert(!spainel_visivel());
   printf("  [PASS] Contratos de ponteiro limpo, solido nos 2 materiais e acesso a Sense\n");
+}
+
+// "Pelo celular" e "Falar" de Adicionar amigo respondem pelo aparelho: o campo
+// de senha que passou pelo teclado antes nao os esconde.
+extern void teclado_teste_modos(int ime, int voz, int cel);
+static void testBotoesDepoisDeUmaSenha(void) {
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  teclado_teste_modos(0, 1, 1);
+  teclado_abrir_com("Senha", "", 32, NULL, NULL);
+  teclado_tipo(TECLADO_TIPO_SENHA);
+  assert(teclado_aberto() && !teclado_modo_existe(TECLADO_MODO_CELULAR));
+  e.key.keysym.sym = SDLK_ESCAPE;
+  teclado_evento(&e);
+  assert(!teclado_aberto());
+  assert(addTem(AD_CELULAR) && addTem(AD_FALAR));
+  teclado_teste_modos(0, 0, 0);
+  assert(!addTem(AD_CELULAR) && !addTem(AD_FALAR));
+  teclado_teste_modos(-1, -1, -1);
+  printf("  [PASS] Botoes do teclado fechado nao herdam o campo de senha\n");
+}
+
+// A Agenda da Dock promete "salve um filme que ainda nao estreou": o filme
+// salvo com estreia futura entra junto das series, na ordem das datas, e o
+// filtro Filmes de D7-02 mostra so ele. O que ja saiu nao entra.
+static void testAgendaComFilmeSalvo(void) {
+  seedCatalogAndSaved(4, 0);   // tt9000001/3 series, tt9000002/4 filmes
+  agenda_definir_hoje("2026-09-16");
+  agenda_registrar("tt9000001", "Serie A", "", "Returning Series", 2, 1, "", "2026-09-18", "");
+  agenda_registrar("tt9000003", "Serie B", "", "Returning Series", 1, 5, "", "2026-10-30", "");
+  agenda_registrar("tt9000002", "Filme A", "", "Planned", 0, 0, "", "2026-10-02", "");
+  agenda_registrar("tt9000004", "Filme B", "", "Released", 0, 0, "", "", "2026-03-05");
+  spainel_abrir();
+  spainel_ir_aba(SP_ABA_AGENDA);
+  stepMs(300u, 10u);
+  assert(aba == SP_ABA_AGENDA && nAg == 3 && agFilmes == 1);
+  assert(!strcmp(agItem(agIdx[0])->imdb, "tt9000001"));
+  assert(!strcmp(agItem(agIdx[1])->imdb, "tt9000002"));
+  assert(!strcmp(agItem(agIdx[2])->imdb, "tt9000003"));
+  agMesAbrir();
+  assert(nAgMes == 3);
+  agMesLin = 1; agMesChip = 2; agMesOk();
+  assert(nAgMes == 1 && !strcmp(agItem(agMesIdx[0])->imdb, "tt9000002"));
+  agMesChip = 1; agMesOk();
+  assert(nAgMes == 2);
+  // OK na linha do filme abre o filme.
+  agMesChip = 2; agMesOk();
+  agMesLin = 2; agMesOk();
+  assert(temPedido && !strcmp(pedido, "tt9000002"));
+  temPedido = 0;
+  spainel_fechar();
+  stepMs(250u, 10u);
+  agenda_definir_hoje(NULL);
+  printf("  [PASS] Agenda da Dock com filme salvo por estrear, em ordem de data e no filtro Filmes\n");
 }
 
 int main(void) {
@@ -570,6 +654,8 @@ int main(void) {
   testInternalMaisMenuAndBackLayering();
   testPointerAndMaterialContracts();
   testConfirmacaoCategoriaG04();
+  testBotoesDepoisDeUmaSenha();
+  testAgendaComFilmeSalvo();
   printf("PASSOU: todos os cenarios de F06 B7 Salvos Dock D1 + B0-M1.3.\n");
   return 0;
 }
