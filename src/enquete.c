@@ -310,7 +310,6 @@ static void mostrarConvite(int doPonto) {
   }
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
-  if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
   else if (!ilha_ponto_abrir(CH_CONVITE, &m)) return;
@@ -364,7 +363,7 @@ static void mostrarResultado(void) {
   m.nBotoes = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ok"));
   memset(&e, 0, sizeof e);
-  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_circle-check";
+  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_check";
   e.texto = i18n("Obrigado pelo voto"); e.ms = 30000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_RESULTADO);

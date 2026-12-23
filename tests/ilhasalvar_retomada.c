@@ -218,6 +218,7 @@ static int simklPtwPronto = 1;
 static int simklPtwConclusivo = 1;
 static int simklPtwEscrito;
 
+int layout_modo_mobile(void) { return 0; }
 int ajustes_fonte_biblioteca(void) {
   return ajustes_fonte_resolver(ajDest, traktAtivo, simklAtivo);
 }

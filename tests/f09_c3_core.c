@@ -214,6 +214,7 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   if ((int)lroundf(cr * 255.0f) == wr && (int)lroundf(cg * 255.0f) == wg && (int)lroundf(cb * 255.0f) == wb)
     spySawWarnColor = 1;
 }
+unsigned gfx_mat_foco_tinta(void) { return 0x0B0C0EFFu; }
 int gfx_efeitos_leves(void) { return 0; }
 int gfx_efeitos_minimos(void) { return 0; }
 float gfx_escala_entrar(void) { return 1.0f; }

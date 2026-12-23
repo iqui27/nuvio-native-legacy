@@ -306,7 +306,7 @@ static void avisos(void) {
   IlhaCartao vivo = cartao(ILHA_VIVO, 0);
   ilha_cartao(ILHA_VIVO, &vivo);
   assentar();
-  ilha_avisar("passivo", ILHA_INFO, "aj_wifi", "Internet is back", 9000u, 0);
+  ilha_avisar("passivo", ILHA_OK, "aj_wifi", "Internet is back", 9000u, 0);
   assentar(); ilha_relogio_focar(1); ilha_ok_armar();
   assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && !ilha_modal_aberto());
   capturar("D0dQk", "Ilha");
@@ -390,18 +390,18 @@ static void sequencias(void) {
 
   cena(nevoa);
   IlhaModal diario = modal("Keep your diary in your account?", "Your diary can follow you to other TVs on this account.",
-                           "aj_book-open", ILHA_ACENTO, "Keep", "Not now", NULL);
-  aviso(&(IlhaAvisoEx){.chave = "diario-cofre", .texto = diario.titulo, .modal = &diario,
+                           "aj_shield", ILHA_ACENTO, "Keep", "Not now", NULL);
+  aviso(&(IlhaAvisoEx){.chave = "diario-cofre", .tipo = ILHA_ACENTO, .icone = "aj_shield", .texto = diario.titulo, .modal = &diario,
                        .ms = 15000u, .abrir = 1}, "TPLV6", "D3xJQ");
   teclaModal(SDLK_RETURN);
-  ilha_avisar("diario-ok", ILHA_OK, "check", "Your diary is kept in your account.", 6000u, 0);
+  ilha_avisar("diario-ok", ILHA_OK, "aj_shield-check", "Your diary is kept in your account.", 6000u, 0);
   assentar(); capturar("nmVQg", "Ilha, fixture de confirmação da conta");
 
   cena(escura);
   IlhaModal player = modal("Where to play?", "You can change this in Settings.", "aj_circle-play", ILHA_ACENTO,
                             "Internal", "External", NULL);
   botoesIcones(&player, "aj_play", NULL, NULL);
-  aviso(&(IlhaAvisoEx){.chave = "extplayer:pergunta", .tipo = ILHA_ACENTO, .texto = player.titulo,
+  aviso(&(IlhaAvisoEx){.chave = "extplayer:pergunta", .tipo = ILHA_ACENTO, .icone = "aj_monitor-play", .texto = player.titulo,
                        .modal = &player, .ms = 60000u, .abrir = 1}, "txs4z", "we30g");
 
   cena(clara); ilha_ponto_enquete(1);
@@ -410,7 +410,7 @@ static void sequencias(void) {
                             "aj_vote", ILHA_ACENTO, "Reply", "Not now", "Stop receiving polls");
   convite.cabecalho = 1;
   aviso(&(IlhaAvisoEx){.chave = "enquete:convite", .tipo = ILHA_ACENTO, .texto = convite.titulo,
-                       .modal = &convite, .icone = "aj_vote", .ponto = ILHA_PONTO_ENQUETE, .abrir = 1,
+                       .modal = &convite, .icone = "aj_vote", .abrir = 1,
                        .ms = 60000u}, "n9QLvi", "IZMQB");
   teclaModal(SDLK_ESCAPE); assentar(); ilha_relogio_focar(1); passo(84); capturar("mecIu", "Ilha");
   ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_ponto_pediu());
@@ -422,7 +422,7 @@ static void sequencias(void) {
                             "Dune: Part Two", "Past Lives", "Nope");
   snprintf(opcoes.arte, sizeof opcoes.arte, "%s", clara);
   snprintf(opcoes.rodape, sizeof opcoes.rodape, "Back leaves it for later.");
-  aviso(&(IlhaAvisoEx){.chave = "enquete:v2", .tipo = ILHA_ACENTO, .texto = convite.titulo,
+  aviso(&(IlhaAvisoEx){.chave = "enquete:v2", .tipo = ILHA_ACENTO, .icone = "aj_vote", .texto = convite.titulo,
                        .modal = &opcoes, .ms = 60000u, .abrir = 1}, "aVJuV", "N996uM");
   teclaModal(SDLK_RETURN);
   IlhaModal resultado = modal("What should we watch on Friday?", "", NULL, ILHA_OK, "OK", NULL, NULL);
@@ -433,7 +433,7 @@ static void sequencias(void) {
     resultado.pct[i] = (const int[]){62, 27, 11}[i];
   }
   ilha_ponto_enquete(0);
-  aviso(&(IlhaAvisoEx){.chave = "enquete:v3", .tipo = ILHA_OK, .texto = resultado.kicker, .icone = "aj_circle-check",
+  aviso(&(IlhaAvisoEx){.chave = "enquete:v3", .tipo = ILHA_OK, .texto = resultado.kicker, .icone = "aj_check",
                        .modal = &resultado, .ms = 30000u, .abrir = 1}, "ZqVT6", "WRMjh");
   capturar("W6Mgr", "Ilha, mesma variante de resultado de WRMjh");
   teclaModal(SDLK_ESCAPE);
@@ -464,7 +464,7 @@ static void sequencias(void) {
     IlhaModal salvar = modal("Where does + save?", "Save to your Nuvio list or choose a connected service.",
                               "aj_bookmark", ILHA_ACENTO, i ? "Nuvio list" : "Save to Nuvio list",
                               i == 2 ? "Simkl" : i ? "Trakt" : NULL, i == 3 ? "Simkl" : NULL);
-    aviso(&(IlhaAvisoEx){.chave = "salvar:onde", .tipo = ILHA_ACENTO, .texto = salvar.titulo,
+    aviso(&(IlhaAvisoEx){.chave = "salvar:onde", .tipo = ILHA_ACENTO, .icone = "aj_bookmark", .texto = salvar.titulo,
                          .modal = &salvar, .ms = 60000u, .abrir = 1}, i == 3 ? "Pjv7S" : NULL, ids[i]);
   }
 }
@@ -560,6 +560,10 @@ static void contextos(void) {
     ajustes_abrir_opcao(ajustes_teste_op_atualizar()); }
   assert(ajustes_iniciar());
   assentar(); direita(); capturar("dRqQn", "Ajustes e aviso de versão da Ilha");
+  // sGVST: o mesmo aviso que ajustes.c manda quando o PIN do perfil e criado.
+  ilha_avisar("atualizacao", 0, NULL, NULL, 0, 0); assentar();
+  ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", "PIN do perfil criado", 4500u, 0);
+  assentar(); direita(); capturar("sGVST", "Ajustes e aviso do PIN na Ilha");
   ajustes_encerrar();
 
   cena(clara); contexto = MENU;
