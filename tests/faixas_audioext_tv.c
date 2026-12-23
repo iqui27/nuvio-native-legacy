@@ -347,6 +347,7 @@ int modonoite_capacidade(void) { static int z; return z; }
 int modonoite_suportado(void) { static int z; return z; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
+void player_legenda_sobre_veu(void) { }
 VideoLegendaEstilo * player_leg_estilo(void) { static VideoLegendaEstilo z; return &z; }
 void player_leg_estilo_mudou(void) { }
 int player_leg_estilo_restaurar(void) { static int z; return z; }

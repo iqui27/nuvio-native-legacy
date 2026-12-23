@@ -9381,7 +9381,10 @@ void player_atualizar(float dt, Uint32 agora) {
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel() &&
                    !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
-                   !reacao_visivel() && !partescartao_visivel();
+                   !reacao_visivel() && !partescartao_visivel() &&
+                   // Options stays on top: the pause panel must not rise behind
+                   // it, or closing the sheet lands on another screen.
+                   !(opcoesAberta() && !pausao_visivel());
     // ENGASGOS para o Nuvio Sense do painel: o video parou esperando buffer
     // com o filme andando (busca e troca de fonte nao contam).
     { int b = comVideo && tocando && !scrubbing && !player_carregando() && video_bufferando_ms() > 0;

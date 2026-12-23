@@ -3555,6 +3555,26 @@ static void extJuntar(char *dst, size_t tam, const char *parte) {
   if (dst[0]) strncat(dst, " \xc2\xb7 ", tam - strlen(dst) - 1);
   strncat(dst, parte, tam - strlen(dst) - 1);
 }
+// The name an add-on gives a source, on one line: line breaks, invisible spaces
+// and private-use icons become one space, never a gap at the start of a line.
+static void extNomeLinha(const char *s, char *dst, size_t tam) {
+  size_t k = 0;
+  if (!dst || !tam) return;
+  while (s && *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    size_t n = p[0] < 0x80 ? 1 : p[0] < 0xe0 ? 2 : p[0] < 0xf0 ? 3 : 4, i;
+    for (i = 1; i < n; i++) if ((p[i] & 0xc0) != 0x80) { n = i; break; }
+    int vazio = p[0] <= 0x20 || (n == 2 && p[0] == 0xc2 && p[1] <= 0xa0) ||        // controls, U+00A0
+                (n == 3 && p[0] == 0xe2 && p[1] == 0x80 && (p[2] <= 0x8f || p[2] == 0xaf)) ||  // U+2000-200F, U+202F
+                (n == 3 && p[0] == 0xef && p[1] == 0xb8 && p[2] >= 0x80 && p[2] <= 0x8f) ||    // variation selectors
+                (n == 3 && (p[0] == 0xee || (p[0] == 0xef && p[1] <= 0xa3)));      // private use
+    if (vazio) { if (k && dst[k - 1] != ' ' && k + 1 < tam) dst[k++] = ' '; }
+    else { if (k + n >= tam) break; memcpy(dst + k, s, n); k += n; }
+    s += n;
+  }
+  while (k && dst[k - 1] == ' ') k--;
+  dst[k] = 0;
+}
 // What a version brings, for its row and for "Now: …": "DD+ 5.1 → AC-3 ·
 // WEB-DL 1080p · 4.2 GB · Cached". Another cut comes first (it is what may
 // be cut off otherwise). *dim = not cached (the row is dimmed).
@@ -3660,7 +3680,8 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
       char d[192] = "";
       snprintf(sub, sizeof sub, "%s", extNomeIdioma(audioext_idioma()));
       if (t >= 0) extDetalhes(t, audioext_idioma(), d, sizeof d, NULL);
-      extJuntar(sub, sizeof sub, d[0] ? d : audioext_nome());
+      if (!d[0]) extNomeLinha(audioext_nome(), d, sizeof d);
+      extJuntar(sub, sizeof sub, d);
       detalhe = sub;
     } else if (audioext_carregando()) detalhe = i18n("Carregando…");
     TxtLinha titulo = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n(fonte ? "Fonte" : "Áudio de outra versão"), c, c, c, 255, tw);
