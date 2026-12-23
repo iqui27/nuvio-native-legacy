@@ -481,14 +481,16 @@ static unsigned svRevSocial = ~0u;
 // primeira linha de cada dia. Os rotulos sao montados aqui, uma vez por
 // mudanca do modelo, e nao por quadro.
 static int nAtv;
-// AGENDA: indices em agenda_lista() dos proximos episodios, mais a linha final
-// "Abrir a agenda completa". So entram series com data de estreia de hoje em
-// diante; o resto (sem data, encerradas) e assunto da tela Agenda.
+// AGENDA: os proximos episodios e as estreias dos filmes salvos, mais a linha
+// final "Abrir a agenda completa". So entra o que tem data de hoje em diante; o
+// resto (sem data, encerradas) e assunto da tela Agenda. O indice de serie e o
+// de agenda_lista(); o de filme e negativo, -1 - indice de agenda_filme().
 #define SPAG_MAX 24
 #define SPAG_H    96.0f   /* D1-13 YLor7: linha de 96 (cartao 654x89) */
 #define SPAG_GRUPO 48.0f  /* cabecalho "ESTA SEMANA" */
 #define SPAG_DY  (-16.0f) /* o cabecalho de grupo de 48 comeca colado no cabecalho (YLor7: y158) */
 static int agIdx[SPAG_MAX];
+static int agFilmes;           // quantos dos nAg sao filme: o cabecalho nao os chama de episodio
 static int nAg;
 static int agVer = -1;
 // AGENDA COMPLETA, MES A MES (D7-02 F2Kkx): a segunda pagina da aba, dentro da
@@ -1475,6 +1477,9 @@ static void senseRespPedir(const char *txt, const char *ped) {
 int spainel_sense_assumir(const char *frase) {
   SenseEstado e = senseacao_overlay_estado(&respR);
   if (e == SENSE_EST_LIVRE) return 0;
+  // Falado em Saude da TV: sai do filtro, como a frase digitada. Nele a Dock
+  // so acompanha a saude, e a resposta nao teria onde aparecer.
+  if (senseChip == SPSENSE_CH_SAUDE) senseSelecionarChip(SPSENSE_CH_AGORA);
   snprintf(respFrase, sizeof respFrase, "%s", frase ? frase : "");
   snprintf(respPedido, sizeof respPedido, "%s", respFrase);
   senseFrase[0] = 0;
@@ -1482,10 +1487,14 @@ int spainel_sense_assumir(const char *frase) {
   foco = 2;
   return 1;
 }
-// I1-08: a volta da escolha guiada ("3 perguntas") com a sugestao no cartao.
-void spainel_sense_voltou_perguntas(void) {
-  if (senseSimples() || senseFmt != SFMT_DESTAQUE || senseCartasN < 1) return;
-  respCarta = senseCartas[0];
+// I1-08: a volta da escolha guiada ("3 perguntas") com o resultado dela no cartao.
+void spainel_sense_voltou_perguntas(const SenseResposta *r) {
+  const SenseBloco *ti;
+  if (!r) return;
+  respR = *r;
+  ti = respBloco(SENSE_B_TITULOS);
+  if (!ti || ti->nTitulos < 1 || !respCartaDe(&ti->titulos[0])) return;
+  respTit = 0;
   respFrase[0] = respPedido[0] = 0;
   senseRespMudar(RESP_RETORNO);
   foco = 0; senseHeroCol = 1;
@@ -1517,7 +1526,7 @@ static void senseRespOk(void) {
       return;
     case RESP_AC_PORQUE: respWhy = !respWhy; respT = SDL_GetTicks(); return;
     case RESP_AC_OUTRA: {
-      const SenseBloco *ti = respEst == RESP_PRONTO ? respBloco(SENSE_B_TITULOS) : NULL;
+      const SenseBloco *ti = respEst == RESP_PRONTO || respEst == RESP_RETORNO ? respBloco(SENSE_B_TITULOS) : NULL;
       if (ti && ti->nTitulos > 1) {
         respTit = (respTit + 1) % ti->nTitulos;
         respCartaDe(&ti->titulos[respTit]);
@@ -2853,29 +2862,40 @@ static float atvAntes(int i) {
   return (atvDia[i] != atvDia[i - 1] || strcmp(atvRot[i], atvRot[i - 1])) ? SPA_DIA : 0.0f;
 }
 
+static const AgItem *agItem(int i) { return i >= 0 ? agenda_lista(i) : agenda_filme(-1 - i); }
+
 // GRUPOS DA AGENDA NA DOCK (D1-13 e D7-01): hoje, amanha, o resto desta semana
 // (ate domingo), a proxima semana e mais adiante.
 // Filme nao tem temporada nem episodio: e o que separa os filtros de D7-02.
-static int agMesChave(const AgItem *it) { return agenda_ano(it->dataProx) * 12 + agenda_mes(it->dataProx); }
+static int agEhFilme(const AgItem *it) { return it && it->temporada <= 0 && it->episodio <= 0; }
+// O que tem data de hoje em diante, series e filmes numa ordem so. `filtro`: 0
+// tudo, 1 series, 2 filmes. As duas listas ja vem por data; no mesmo dia a
+// serie sai antes.
+static int agJuntar(int *idx, int max, int filtro) {
+  int s = 0, f = 0, n = 0, ns = agenda_n(), nf = agenda_filmes_n();
+  while (n < max && (s < ns || f < nf)) {
+    const AgItem *a = s < ns ? agenda_lista(s) : NULL, *b = f < nf ? agenda_filme(f) : NULL, *it;
+    int d = a && a->dataProx[0] ? agenda_dias(a->dataProx) : AG_SEM_DATA, i, filme;
+    if (s < ns && (d == AG_SEM_DATA || d < 0)) { s++; continue; }
+    if (!b || (a && strcmp(a->dataProx, b->dataProx) <= 0)) { it = a; i = s++; }
+    else { it = b; i = -1 - f++; }
+    filme = agEhFilme(it);
+    if (filtro && filme != (filtro == 2)) continue;
+    idx[n++] = i;
+  }
+  return n;
+}
+static int agMesChave(const AgItem *it) { return it ? agenda_ano(it->dataProx) * 12 + agenda_mes(it->dataProx) : 0; }
 static float agMesY(int i) {
   float y = 0.0f;
   for (int k = 0; k <= i && k < nAgMes; k++) {
     if (k > 0) y += AGMES_PASSO;
-    if (k == 0 || agMesChave(agenda_lista(agMesIdx[k])) != agMesChave(agenda_lista(agMesIdx[k - 1]))) y += AGMES_MES_H;
+    if (k == 0 || agMesChave(agItem(agMesIdx[k])) != agMesChave(agItem(agMesIdx[k - 1]))) y += AGMES_MES_H;
   }
   return y;
 }
 static void reconstruirAgMes(void) {
-  int n = agenda_n();
-  nAgMes = 0;
-  for (int i = 0; i < n && nAgMes < AG_MAX; i++) {
-    const AgItem *it = agenda_lista(i);
-    int d = it && it->dataProx[0] ? agenda_dias(it->dataProx) : AG_SEM_DATA, filme;
-    if (d == AG_SEM_DATA || d < 0) continue;
-    filme = it->temporada <= 0 && it->episodio <= 0;
-    if (agMesFiltro && filme != (agMesFiltro == 2)) continue;
-    agMesIdx[nAgMes++] = i;
-  }
+  nAgMes = agJuntar(agMesIdx, AG_MAX, agMesFiltro);
   if (agMesLin > 1 + nAgMes) agMesLin = nAgMes > 0 ? 1 + nAgMes : 1;
 }
 static int agGrupoDe(const AgItem *it) {
@@ -2888,24 +2908,16 @@ static int agGrupoDe(const AgItem *it) {
 }
 static float agAntes(int i) {
   if (i < 0 || i >= nAg) return 0.0f;
-  if (i == 0 || agGrupoDe(agenda_lista(agIdx[i])) != agGrupoDe(agenda_lista(agIdx[i - 1])))
+  if (i == 0 || agGrupoDe(agItem(agIdx[i])) != agGrupoDe(agItem(agIdx[i - 1])))
     return SPAG_GRUPO;
   return 0.0f;
 }
 
 static void reconstruirAgenda(void) {
-  int i, n;
   agenda_montar();
-  n = agenda_n();
-  nAg = 0;
-  for (i = 0; i < n && nAg < SPAG_MAX; i++) {
-    const AgItem *it = agenda_lista(i);
-    int d;
-    if (!it || !it->dataProx[0]) continue;
-    d = agenda_dias(it->dataProx);
-    if (d == AG_SEM_DATA || d < 0) continue;
-    agIdx[nAg++] = i;
-  }
+  nAg = agJuntar(agIdx, SPAG_MAX, 0);
+  agFilmes = 0;
+  for (int i = 0; i < nAg; i++) agFilmes += agEhFilme(agItem(agIdx[i]));
   agVer = agenda_versao();
   if (agMes) reconstruirAgMes();
 }
@@ -2949,7 +2961,7 @@ static void agMesOk(void) {
     agMesFiltro = agMesChip; agMesRol = agMesRolV = 0.0f;
     reconstruirAgMes();
   } else if (agMesLin - 2 < nAgMes) {
-    const AgItem *it = agenda_lista(agMesIdx[agMesLin - 2]);
+    const AgItem *it = agItem(agMesIdx[agMesLin - 2]);
     if (!it || !it->imdb[0]) return;
     snprintf(pedido, sizeof pedido, "%s", it->imdb);
     temPedido = 1; aberto = 0;
@@ -4712,7 +4724,7 @@ void spainel_evento(const SDL_Event *e) {
     if (aba == SP_ABA_AGENDA) {
       if (e->key.repeat) return;
       if (foco >= 0 && foco < nAg) {
-        const AgItem *it = agenda_lista(agIdx[foco]);
+        const AgItem *it = agItem(agIdx[foco]);
         if (it && it->imdb[0]) {
           snprintf(pedido, sizeof pedido, "%s", it->imdb);
           temPedido = 1;
@@ -7078,9 +7090,10 @@ static void desenhaAgMes(float dx, float a) {
   }
   { GfxRecorteAnt rAnt = gfx_recorte_dentro(SP_X + dx, AGMES_TOPO - 6.0f, SP_W, base - AGMES_TOPO + 6.0f);
     for (int i = 0; i < nAgMes; i++) {
-      const AgItem *it = agenda_lista(agMesIdx[i]);
-      int mes = i == 0 || agMesChave(it) != agMesChave(agenda_lista(agMesIdx[i - 1]));
+      const AgItem *it = agItem(agMesIdx[i]);
+      int mes = i == 0 || agMesChave(it) != agMesChave(agItem(agMesIdx[i - 1]));
       char tit[220], ep[32], sub[120];
+      if (!it) continue;
       if (mes) {
         if (y + AGMES_MES_H > AGMES_TOPO - 6.0f && y < base) {
           agendaui_dock_mes(it, sub, sizeof sub);
@@ -8160,9 +8173,11 @@ static void respCartao(GfxRect c, float f, float a) {
     dkTitulo(g ? 40 : 34, 600, respCarta.titulo, NV_C_GLASS_FG, x, c.y + (g ? 225.0f : 232.0f), c.w - 52.0f, -1.25f, a);
     dkTexto(21, 500, senseMetaLarga(respCarta.meta, m, sizeof m), NV_C_GLASS_FG_88, x + 2.0f, c.y + (g ? 283.0f : 281.0f), c.w - 56.0f, a);
     if (respWhy) {
-      const SenseBloco *ti = pronto ? respBloco(SENSE_B_TITULOS) : NULL;
+      const SenseBloco *ti = respBloco(SENSE_B_TITULOS);
       char mot[240];
-      if (ti && respTit < ti->nTitulos && ti->titulos[respTit].motivo[0]) snprintf(mot, sizeof mot, "%s", ti->titulos[respTit].motivo);
+      if (g && ti && ti->corpo[0]) snprintf(mot, sizeof mot, i18n("Você pediu “%s”."), ti->corpo);   /* as respostas dadas */
+      else if (g && ti && ti->cabecalho[0]) snprintf(mot, sizeof mot, "%s", ti->cabecalho);
+      else if (pronto && ti && respTit < ti->nTitulos && ti->titulos[respTit].motivo[0]) snprintf(mot, sizeof mot, "%s", ti->titulos[respTit].motivo);
       else if (pronto && respFrase[0]) snprintf(mot, sizeof mot, i18n("Você pediu “%s”."), respFrase);
       else snprintf(mot, sizeof mot, "%s", i18n("Sorteado entre os títulos que cabem neste filtro."));
       dkIcone("aj_sparkles", x + 2.0f, c.y + (g ? 328.0f : 324.0f), 22.0f, NV_C_GLASS_FG_88, a);
@@ -8927,6 +8942,7 @@ static void desenharPainel(Uint32 agora) {
   }
   else if (aba == SP_ABA_AGENDA) {
     if (nAg == 0) snprintf(buf, sizeof buf, "%s", i18n("Agenda"));
+    else if (agFilmes) snprintf(buf, sizeof buf, "%d %s", nAg, i18n(nAg == 1 ? "título" : "títulos"));
     else if (nAg == 1) snprintf(buf, sizeof buf, "%s", i18n("1 próximo episódio"));
     else snprintf(buf, sizeof buf, i18n("%d próximos episódios"), nAg);
   }
@@ -9061,13 +9077,13 @@ static void desenharPainel(Uint32 agora) {
     for (i = 0; i < nAg; i++) {
       float cab = agAntes(i);
       if (cab > 0.0f) {
-        if (y + cab >= topoA && y <= base) agGrupo(x, y, agGrupoDe(agenda_lista(agIdx[i])), i == 0, a);
+        if (y + cab >= topoA && y <= base) agGrupo(x, y, agGrupoDe(agItem(agIdx[i])), i == 0, a);
         y += cab;
       }
       if (spPont && y + SPAG_H >= topoA && y <= base)
         ponteiro_alvo_faixa(SP_X + x + 32.0f, y, 696.0f, SPAG_H, topoA, base, ponteiroLinhaAba, NULL, i, 0);
       if (y + SPAG_H >= topoA && y <= base)
-        agLinha(x, y, agenda_lista(agIdx[i]), i, (i < SP_MAX) ? animFoco[i] : 0.0f, a);
+        agLinha(x, y, agItem(agIdx[i]), i, (i < SP_MAX) ? animFoco[i] : 0.0f, a);
       y += SPAG_H;
     }
     if (nAg > 0) {
