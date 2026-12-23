@@ -27,8 +27,8 @@ montar() {   # montar SAIDA ARVORE [flags]
 # Sem rede: a grade e a semeada, igual nos dois lados.
 export http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9
 export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS="${LP_NUM_THREADS:-3}"
-nd=0
-rodar() { nd=$((nd + 1)); mkdir -p "$work/d$nd-$1"; NUVIO_DADOS="$work/d$nd-$1" xvfb-run -a -s "-screen 0 1920x1080x24" "$work/$1"; }
+# Cada execucao com os proprios dados: as duas de um par rodam ao mesmo tempo.
+rodar() { local d; d=$(mktemp -d "$work/dados.XXXXXX"); NUVIO_DADOS="$d" xvfb-run -a -s "-screen 0 1920x1080x24" "$work/$1"; }
 par() {   # par NOME ESCRITOR LEITOR: quadro a quadro, por FIFO
   local fifo="$work/fifo" log="$work/par.log"
   rm -f "$fifo"; mkfifo "$fifo"

@@ -301,7 +301,7 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 13);
+  assert(gfx_programas_enxutos() == 14);
   arte = textura(512, 288); arteAlta = textura(200, 300);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
