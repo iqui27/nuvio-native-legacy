@@ -3387,10 +3387,14 @@ static void varreLargada(int perfil, int ger) {
 // passo so acorda o fio; nenhuma escrita de arquivo volta ao fio chamador.
 // Cada volta do fio executa UMA unidade e o NV_UM_FIO cede a fibra entre
 // elas — sem fio de verdade o trabalho continua fatiado por rodada.
+// Com a trava. farolsinal_aquecer roda na escolha de perfil, com o catalogo
+// ainda sendo montado; a varredura de serie largada o le uma vez so por carga,
+// entao espera o primeiro passo.
+static int soCargaFria;
 static int trabPendente(long long agora) {   // com a trava tomada
   return S.trocando || S.diaFrio ||
          (S.perfil > 0 &&
-          (S.nTempChk > 0 || !S.largadaVarrida ||
+          (S.nTempChk > 0 || (!S.largadaVarrida && !soCargaFria) ||
            ((S.sujo || S.fichaSujo || S.usoSujo) &&
             agora - S.ultGrav >= FSIN_GRAVA_S)));
 }
@@ -3416,7 +3420,7 @@ static void trabFatia(void) {
     confereTemporada(id, t, p, ger);
     return;
   }
-  if (!S.largadaVarrida) {
+  if (!S.largadaVarrida && !soCargaFria) {
     S.largadaVarrida = 1;
     p = S.perfil; ger = S.varGer;
     DTRAVA();
@@ -3483,6 +3487,7 @@ void farolsinal_aquecer(void (*tambem)(void)) {
   TRAVA();
   if (!fioMorre) {
     aquecerTambem = tambem;
+    soCargaFria = 1;
     garante_i();
     if (trabPendente(agoraS())) acordaTrab();
   }
@@ -3497,6 +3502,7 @@ void farolsinal_passo(int momentoBom) {
   long long agora;
   sense_rede_passo();
   TRAVA();
+  soCargaFria = 0;
   pronto = garante_i();      // so agenda a troca; a E/S fica no fio de tras
   perfil = S.perfil; agora = agoraS();
   S.momentoBom = momentoBom;   // o fio lento le aqui — nunca com player aberto

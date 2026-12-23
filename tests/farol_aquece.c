@@ -109,6 +109,12 @@ int main(void) {
   for (i = 0; i < 4000 && !aqueceu; i++) usleep(2000);
   OK(aqueceu == 1, "aquecer roda o extra depois do diario");
   OK(!pthread_equal(aqueceuFio, pthread_self()), "aquecer nao usa o fio que chama");
+  // A varredura de serie largada le o catalogo UMA vez por carga do modelo: na
+  // escolha de perfil ele ainda esta sendo montado, entao ela espera o passo.
+  usleep(60000);
+  OK(T_progLeu == 0, "aquecer nao gasta a varredura de largada");
+  drenaTrab();
+  OK(T_progLeu == 1, "a varredura de largada roda com o passo");
 
   // ---------- o passe do Diario alimenta o modelo no primeiro uso ----------
   zeraTudo(); notasApaga();
