@@ -337,6 +337,9 @@ unsigned desc_vertudo_revisao(void);
 int  desc_vertudo_carregando(void);
 // 1 quando a ultima pagina veio curta: nao ha mais o que pedir.
 int  desc_vertudo_fim(void);
+// Esvazia a lista guardada quando a fonte aberta nao existe nesta TV; sem
+// isto a pagina sem fonte continuaria desenhando a colecao anterior.
+void desc_vertudo_limpar(void);
 void desc_vertudo_fechar(void);
 
 void desc_episodios(int indiceItem, int temporada);

@@ -12255,6 +12255,16 @@ unsigned desc_vertudo_revisao(void) { pthread_mutex_lock(&vtTrava);vtProjetar();
 int  desc_vertudo_carregando(void) { pthread_mutex_lock(&vtTrava);int n=vtFioVivo;pthread_mutex_unlock(&vtTrava);return n; }
 int  desc_vertudo_fim(void) { pthread_mutex_lock(&vtTrava);int n=vtFim;pthread_mutex_unlock(&vtTrava);return n; }
 int  desc_vertudo_erro(void) { pthread_mutex_lock(&vtTrava);int n=vtErro;pthread_mutex_unlock(&vtTrava);return n; }
+void desc_vertudo_limpar(void) {
+  pthread_mutex_lock(&vtTrava);
+  vt_store_free(&vtAddon);
+  memset(vtIdSlot, -1, sizeof vtIdSlot);
+  vtProvedor = 0; vtBase[0] = vtTipo[0] = vtCat[0] = vtGenre[0] = 0;
+  vtN = 0; vtPagina = vtPaginaInicial = vtPagSemProgresso = vtBrutosVistos = 0;
+  vtReplay = vtReload = vtPaginaMudou = 0; vtFim = 1; vtErro = 0; vtGeracao++;
+  pthread_mutex_unlock(&vtTrava);
+}
+
 void desc_vertudo_fechar(void) { /* guarda o que leu; ver desc_vertudo_abrir */ }
 
 int desc_vertudo_extra(int i, DescItemLista *dst) {

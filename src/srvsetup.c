@@ -66,7 +66,7 @@ static float px(float x) { return contentX + (x - 200) * contentW / 1624; }
 static float pw(float w) { return w * contentW / 1624; }
 static float focusValue(int i) { return i >= 0 && i < SRV_VISAO_MAX + 8 ? focusAnim[i] : 0; }
 static char username[128], password[256], addressText[512], message[192], code[24], qrUrl[640];
-static int rowChoice, rowStyle, recoveryAuth, keyboardUpper;
+static int rowChoice, rowStyle, recoveryAuth, keyboardUpper, sfMostra;
 static SrvPlayback playbackDraft;
 static int playbackHls;
 static unsigned playbackGeneration;
@@ -82,6 +82,7 @@ static void inlineKey(int id) {
   if (id == KEY_DONE) { selected = secret ? 2 : 1; return; }
   if (id == KEY_DELETE) {
     if (n) { do { n--; } while(n && ((unsigned char)value[n]&0xc0)==0x80); value[n]=0; }
+    if (secret && !value[0]) sfMostra = 0;
   } else if (id == KEY_SHIFT) {
     if (secret) keyboardUpper = !keyboardUpper;
     else if (n + 8 < size) memcpy(value+n,"https://",9);
@@ -368,7 +369,7 @@ static void librariesLoad(void) {
 }
 void srvsetup_fechar(void) {
   if (opened) cancelLogin(); stopWorker(); opened = 0; field = 0;
-  wipe(password, sizeof password); teclado_esquecer();
+  wipe(password, sizeof password); sfMostra = 0; teclado_esquecer();
   if (!worker.alive) { wipe(worker.token, sizeof worker.token); wipe(worker.user, sizeof worker.user); wipe(worker.connect, sizeof worker.connect); wipe(worker.plex, sizeof worker.plex); }
 }
 static Folha sf;
@@ -381,7 +382,7 @@ void srvsetup_abrir(int p) {
   gfx_mini_liberar(&previousPage);
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
   nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
-  opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
+  opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0; sfMostra = 0;
   replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE);
   if (screen == DISCOVER) startWorker(JOB_DISCOVER);
   else if (screen == CODE) enterCode(); else if (screen == LIBRARIES) librariesLoad();
@@ -395,7 +396,7 @@ void srvsetup_abrir_servidor(int p) {
   gfx_mini_liberar(&previousPage);
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
   nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
-  opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
+  opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0; sfMostra = 0;
   if (!p) {
     PxConta px; int pf;
     px_setup_conta(&px, &pf);
@@ -416,7 +417,7 @@ void srvsetup_abrir_codigo(int p) {
 static void discover(void) { cancelLogin(); change(DISCOVER); nDiscovered = 0; startWorker(JOB_DISCOVER); }
 static void userLogin(void) { cancelLogin(); change(USERS); nUsers = 0; startWorker(JOB_USERS); }
 static void back(void) {
-  cancelLogin(); stopWorker(); wipe(password, sizeof password);
+  cancelLogin(); stopWorker(); wipe(password, sizeof password); sfMostra = 0;
   if (!nHistory) { srvsetup_fechar(); return; }
   int previous = --nHistory, focus = history[previous].selected;
   keepHistory = backward = 1; change(history[previous].screen); keepHistory = backward = 0;
@@ -802,6 +803,7 @@ void srvsetup_atualizar(Uint32 now) {
       int r = teclado_resultado(), f = field; field = 0;
       if (r == TECLADO_PRONTO) {
         snprintf(f == 1 ? addressText : f == 2 ? username : password, f == 1 ? sizeof addressText : f == 2 ? sizeof username : sizeof password, "%s", teclado_texto());
+        if (f == 3 && !password[0]) sfMostra = 0;
         teclado_esquecer(); selected = f == 1 ? 1 : f == 2 ? 1 : 2;
       }
     }

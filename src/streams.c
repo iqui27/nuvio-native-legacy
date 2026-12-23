@@ -10361,7 +10361,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     anim = rowAlpha * entry;
     float y=FOLHA_TOPO+linhaTopo(row)-rolagem+12*(1-entry), h=linhaAltura(row), cy, colW, txtW;
     if (y>NV_TELA_H) break;
-    if (linhasVod) anim *= vodLinhaPresenca(row);
+    float presencaLinha = linhasVod ? vodLinhaPresenca(row) : 1.0f;
+    if (linhasVod) anim *= presencaLinha;
     int i=ordem[row], sel=grupo==1&&foco==row;
     const Stream *s=i>=0?&lista[i]:NULL;
     if (s && stream_fonte_estado(i) == FA_CONFERINDO)
@@ -10376,7 +10377,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     anim = aLinha * focoPassoA(passo, fLinha);
     if (i <= -2) {
       OndeVer o;
-      if (ptr) {
+      if (ptr && presencaLinha > 0.5f) {
         float t = vodF11 ? fmaxf(r.y, FOLHA_TOPO) : r.y;
         float b = vodF11 ? fminf(r.y + r.h, folhaBase) : r.y + r.h;
         if (b > t) ponteiro_alvo(r.x,t,r.w,b-t,ponteiroFolhaLinha,NULL,row,0);
@@ -10397,7 +10398,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       continue;
     }
     if (i < 0) continue;
-    if (ptr) {
+    if (ptr && presencaLinha > 0.5f) {
       // So o que o recorte da lista deixa ver.
       float t = y < FOLHA_TOPO ? FOLHA_TOPO : y;
       float b = fminf(y + r.h, vodF11 ? folhaBase : NV_TELA_H);
