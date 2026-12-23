@@ -310,6 +310,7 @@ void app_abrir_sense(const char *frase, int iniciarOuvindo) {
   else senseui_abrir(iniciarOuvindo);
 }
 
+static int senseDockPedido;   // qual pedido da Dock abriu o Sense (SP_SENSE_*)
 static int aguardandoFonte;
 // ESCOLHA AUTOMATICA COM A LISTA AINDA ENCHENDO (#221). A busca publica cada
 // addon que responde (addons.c); a escolha de VOD nao espera mais o ultimo.
@@ -7253,7 +7254,11 @@ void app_evento(const SDL_Event *e) {
   }
   if (senseui_aberto()) {
     senseui_evento(e);
-    if (senseui_voltou_dock()) spainel_retomar_sense();
+    if (senseui_voltou_dock()) {
+      spainel_retomar_sense();
+      if (senseDockPedido == SP_SENSE_PERGUNTAS) spainel_sense_voltou_perguntas();   /* I1-08 */
+      senseDockPedido = SP_SENSE_NADA;
+    }
     return;
   }
   if (central_aberta()) { central_evento(e); return; }
@@ -10084,6 +10089,17 @@ void app_atualizar(float dt, Uint32 agora) {
   central_segurar_cor_sense(ajustes_segurar_ilha() == 0);
   central_atualizar(dt, agora);
   senseui_atualizar(dt, agora);
+  // O1-01 -> O1-02: a escuta que nasceu na Dock devolve o pedido a ela assim que
+  // a frase vai ao motor. O que nao cabe no cartao segue no overlay.
+  if (senseDockPedido == SP_SENSE_PEDIR) {
+    if (!senseui_aberto()) senseDockPedido = SP_SENSE_NADA;
+    else if (senseui_pediu_resposta()) {
+      char frase[SENSE_FRASE_MAX] = "";
+      senseui_frase_atual(frase, sizeof frase);
+      if (spainel_sense_assumir(frase)) { senseui_passar_dock(); spainel_retomar_sense(); }
+      senseDockPedido = SP_SENSE_NADA;
+    }
+  }
   if (senseui_pediu_central()) central_abrir();
   {
     char simdb[64] = "";
@@ -11052,6 +11068,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
     if (sAcao) {
+      senseDockPedido = sAcao;
       if (spainel_aberto()) spainel_fechar();
       if (sAcao == SP_SENSE_PEDIR) {
         spainel_recolher_sense();
@@ -11059,6 +11076,9 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if (sAcao == SP_SENSE_FRASE) {
         if (central_aberta()) central_fechar();
         senseui_frase_dock(spainel_sense_frase());
+      } else if (sAcao == SP_SENSE_RESPOSTA) {
+        if (central_aberta()) central_fechar();
+        senseui_resposta_dock(spainel_sense_frase());
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
         if (app_central_pode()) {
           if (central_aberta()) central_fechar();
