@@ -1117,7 +1117,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
     // acendem: na mesma rampa, eles se escreviam sobre a sinopse e os titulos.
     if (!fixa && !entraDeFora) {
       if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
-        a = limita01(desliza * 1.7f);          // a mesma ordem dentro dos 120 ms
+        a = limita01(desliza * 1.5f);          // a mesma ordem dentro dos 120 ms
         ai = limita01((desliza - 0.4f) / 0.6f);
       } else {
         a = anim_suave(limita01(desliza * 2.4f));
