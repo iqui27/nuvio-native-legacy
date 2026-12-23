@@ -90,6 +90,8 @@ void plrilha_velocidade(int cent);
 void plrilha_titulo(const char *t);
 // 1 = ancorada a direita (Posicao do relogio), para o OSD por as marcas de
 // formato no outro canto.
+// 1 = a hora esta na tela por causa dos controles do player (nao por um aviso).
+int  plrilha_relogio_no_ar(void);
 int  plrilha_direita(void);
 // Esconde a ilha neste quadro (a folha de Fontes por cima de tudo).
 void plrilha_esconder(void);

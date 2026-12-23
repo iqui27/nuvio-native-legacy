@@ -6,6 +6,7 @@
 #include "lembrete.h"
 #include "perfis.h"
 #include "player.h"
+#include "plrilha.h"
 #include "ajustes.h"
 #include "menu.h"
 #include "esportes.h"
@@ -89,6 +90,18 @@ static int vendoCanal(const char *id) {
          (player_aberto() || player_mini_ativo());
 }
 
+// Sobre o video limpo nao ha relogio para a forma sair dele nem voltar a ele:
+// ela acende no comeco do caminho e apaga no fim, como os avisos do plrilha.
+static int videoSemHora;   // medido a cada quadro em glem_desenhar
+static int semRelogio;     // o que valia quando o movimento comecou
+static float formaSemRelogio(void) {
+  float u;
+  if (!semRelogio || ilha.reduzido || ilha.dur_ms <= 0.0) return 1.0f;
+  u = anim_clamp((float)(ilha.t_ms / ilha.dur_ms), 0.0f, 1.0f);
+  return ilha.abrindo ? anim_clamp(u / 0.40f, 0.0f, 1.0f)
+                      : 1.0f - anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f);
+}
+
 // Sem chamadas externas de ajustes/menu/esportes para manter linkagem enxuta
 // de testes standalone (tests/jsraiz_progresso.sh).
 static void abrir(int m, Uint32 agora, int reduzido, int instantaneo) {
@@ -98,6 +111,7 @@ static void abrir(int m, Uint32 agora, int reduzido, int instantaneo) {
   adiadoRestaMs = 0;
   foco = (m == 3) ? 1 : 0;
   if (m == 1 || m == 3) {
+    semRelogio = videoSemHora;
     f05_ilha_iniciar_abrir(&ilha, reduzido);
     if (instantaneo) ilha.t_ms = ilha.dur_ms;
   } else if (m == 2) {
@@ -109,7 +123,7 @@ static void abrir(int m, Uint32 agora, int reduzido, int instantaneo) {
 static void fecharCartao(int reduzido) {
   int eraInterativo = (modo == 1 || modo == 3);
   modo = 0;
-  if (eraInterativo && ilha.ativa) f05_ilha_iniciar_fechar(&ilha, reduzido);
+  if (eraInterativo && ilha.ativa) { semRelogio = videoSemHora; f05_ilha_iniciar_fechar(&ilha, reduzido); }
 }
 
 void glem_aviso_curto(const char *texto) {
@@ -213,6 +227,7 @@ void glem_passo(float dt, Uint32 agora) {
         Uint32 dur = modo == 3 ? GLEM_AUTOTUNE_MS : GLEM_CARTAO_MS;
         Uint32 rest = adiadoRestaMs > dur ? dur : (adiadoRestaMs ? adiadoRestaMs : 1u);
         desde = agora - (dur - rest);
+        semRelogio = videoSemHora;
         f05_ilha_iniciar_abrir(&ilha, reduzido);
       } else if (val < 0) {
         pedAssistir = 0;
@@ -524,6 +539,7 @@ static void glem_desenharCorpo_(Uint32 agora) {
   float ar, ag, ab;
   Uint32 cur = agora ? agora : SDL_GetTicks();
   int ilhaDesenhada = 0;
+  videoSemHora = player_visivel() && !plrilha_relogio_no_ar();
   ajustes_acento(&ar, &ag, &ab);
 
   // AVISO CURTO (modo 2, informativo — nunca toma o controle).
@@ -541,8 +557,9 @@ static void glem_desenharCorpo_(Uint32 agora) {
   // ILHA E-04 / T10-PAAPc (modos 1 e 3): sem aro, relogio + avatar unicos.
   if (!adiado && ilha.ativa) {
     float frac = (float)f05_ilha_caixa_frac(&ilha);
-    float shapeA = (float)f05_ilha_forma_alfa(&ilha);
-    float contA = (float)f05_ilha_conteudo_alfa_atual(&ilha);
+    float forma = formaSemRelogio();
+    float shapeA = (float)f05_ilha_forma_alfa(&ilha) * forma;
+    float contA = (float)f05_ilha_conteudo_alfa_atual(&ilha) * forma;
     int ativo = modo ? modo : ultimoModo;
     int autoModo = ativo == 3;
     float rad = (float)f05_mix(GLEM_PAAPC_R, (double)NV_R_PANEL_LG, frac);
