@@ -61,6 +61,7 @@
 #include "avatar_store.h"
 #include "p8_veu.h"
 static GfxGrupo p8HomeGrupo;
+static float p8HomeVista;   // quanto da Home ja aparece atras da escolha de perfil
 extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
@@ -1839,6 +1840,7 @@ static const char *appLiveTvMotivo(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void);
+static void trocaCongelar(void);
 static int  appTratarTeclaCor(const SDL_Event *e, int contexto);
 static void abrirTelaFilha(Tela nova);
 static void trocarTela(Tela nova) {
@@ -1857,6 +1859,7 @@ static void trocarTela(Tela nova) {
     glem_aviso_curto(appLiveTvMotivo());
     return;
   }
+  if (nova != TELA_PLAYER) trocaCongelar();
   ponteiro_ocultar();
   player_duck_conquista(0.0f);
   juntosui_cancelar_pressao_foco();
@@ -1990,6 +1993,7 @@ static void abrirTelaFilha(Tela nova) {
 }
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
+    trocaCongelar();
     ponteiro_ocultar();
     if(tela==TELA_AJUSTES)ajustes_encerrar();
     if(tela==TELA_PERFIL)perfil_fechar();
@@ -5948,6 +5952,7 @@ static void guiaComCanalNoAr(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void) {
+  if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
   tela = TELA_HOME;
   menu_definir_destino(MENU_INICIO);
   if (ajustes_tela_inicial() == AJ_TELA_GUIA_AO_VIVO && appLiveTvPermitida() &&
@@ -10232,6 +10237,7 @@ void app_atualizar(float dt, Uint32 agora) {
       sync_reaplicar_ajustes();
       sync_iniciar();
       loginNovo = 1;
+      trocaCongelar();
       tela = TELA_ESCOLHA_PERFIL;
       perfilAntes = perfis_ativo();
       perfilsel_iniciar();
@@ -10341,6 +10347,7 @@ void app_atualizar(float dt, Uint32 agora) {
           ajustes_encerrar();
         }
         loginRetornoTela = -1;
+        trocaCongelar();
         tela = TELA_LOGIN;
         login_iniciar();
         return;
@@ -11328,6 +11335,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   if (menu_escolheu()) {
     tituloDoPainel = 0;
+    if (detail_aberto() || vertudo_aberta()) trocaCongelar();
     if (detail_aberto()) detail_fechar_seco();
     if (vertudo_aberta()) vertudo_fechar_seco();
     if(tela==TELA_ESPORTES && menu_destino()==MENU_ESPORTES) {
@@ -11338,6 +11346,7 @@ void app_atualizar(float dt, Uint32 agora) {
       (roteiro_pediu_trocar_perfil && roteiro_pediu_trocar_perfil())) {
     player_descartar_retido();
     fontevolta_esquecer("troca de usuario");
+    trocaCongelar();
     invalidarPerfil();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
@@ -13021,11 +13030,7 @@ static void desenharCtxDoPainel(Uint32 agora) {
   ctx_desenhar(agora);
 }
 
-// TUDO QUE FICA ATRAS DO PAINEL DE SALVOS: a tela, "Ver tudo", o cartaz com
-// menu, o detalhe e o menu lateral. Funcao propria para spainel_fundo poder
-// pinta-la direto ou uma vez so, dentro do FBO do fundo parado.
-static void desenharAtrasDoPainel(void *ctx) {
-  Uint32 agora = *(const Uint32 *)ctx;
+static void desenharCena(Uint32 agora) {
   // "Ver tudo" cobre a tela de tras por completo (fundo opaco), entao a home
   // nao precisa ser desenhada por baixo — a mesma conta do detail_cobre_tela.
   if (!detail_cobre_tela() && !vertudo_aberta()) {
@@ -13057,6 +13062,78 @@ static void desenharAtrasDoPainel(void *ctx) {
       default:              home_desenhar(agora);       break;
     }
   }
+}
+
+// A TROCA DE TELA E UMA FUSAO SO, igual para todas (docs/ui-direto/MOVIMENTO.md):
+// a cena que sai e pintada uma vez num alvo proprio e se apaga por cima da nova,
+// que ja nasce inteira por baixo. Menu, ilha e avisos ficam de fora e seguem com o
+// movimento deles. Trocar de novo no meio congela o que esta na tela NAQUELE
+// quadro (as duas cenas misturadas), entao inverter nunca salta.
+#define TROCA_MS          ((float)NV_MOTION_SETTINGS_SCENE_MS)
+#define TROCA_REDUZIDA_MS ((float)NV_MOTION_FADE_REDUCED_MS)
+static struct { GfxMini m; float t; unsigned quadro; int ativa, inteira, viva; } troca;
+
+static void trocaSoltar(void) {
+  gfx_mini_liberar(&troca.m);
+  troca.ativa = troca.inteira = 0;
+}
+static void trocaPintar(void) {
+  float falta = 1.0f - troca.t;
+  gfx_mini_desenhar(&troca.m, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, falta * falta);
+}
+static void trocaCongelar(void) {
+  GfxMini novo = {0};
+  float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
+  Uint32 agora = SDL_GetTicks();
+  if (!troca.viva || troca.inteira || player_visivel() || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  if (!gfx_mini_alvo(&novo, (int)(NV_TELA_W * esc + 0.5f), (int)(NV_TELA_H * esc + 0.5f))) return;
+  gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
+  gfx_opacidade_grupo = 1.0f;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
+  if (tela == TELA_LOGIN) login_desenhar(agora);
+  else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
+  else {
+    desenharCena(agora);
+    if (srvsetup_aberto()) srvsetup_desenhar(agora);
+    if (!detail_cobre_tela()) vertudo_desenhar(agora);
+    detail_desenhar(agora);
+  }
+  if (troca.ativa) trocaPintar();
+  gfx_mini_terminar();
+  gfx_opacidade_grupo = grupo;
+  trocaSoltar();
+  troca.m = novo;
+  troca.t = 0.0f;
+  troca.ativa = troca.inteira = 1;
+}
+// Por cima da cena nova. O primeiro quadro mostra so a copia (trocaSoCopia): pintar
+// a cena velha, a nova e a copia no mesmo quadro daria um tranco na hora da tecla.
+static void trocaDesenhar(void) {
+  troca.viva = 1;
+  if (!troca.ativa) return;
+  if (player_visivel() || perfil_t01_ativo()) { trocaSoltar(); return; }
+  if (!troca.inteira && troca.quadro != anim_quadro_id) {
+    float dt = anim_dt_quadro > 0.034f ? 0.034f : anim_dt_quadro;
+    troca.t += dt * 1000.0f / (anim_politica_reduzida ? TROCA_REDUZIDA_MS : TROCA_MS);
+    if (dt <= 0.0f || troca.t >= 1.0f) { trocaSoltar(); return; }
+  }
+  troca.quadro = anim_quadro_id;
+  trocaPintar();
+}
+static int trocaSoCopia(void) {
+  if (!troca.inteira || player_visivel() || perfil_t01_ativo()) return 0;
+  trocaDesenhar();
+  troca.inteira = 0;
+  return 1;
+}
+
+// TUDO QUE FICA ATRAS DO PAINEL DE SALVOS: a tela, "Ver tudo", o cartaz com
+// menu, o detalhe e o menu lateral. Funcao propria para spainel_fundo poder
+// pinta-la direto ou uma vez so, dentro do FBO do fundo parado.
+static void desenharAtrasDoPainel(void *ctx) {
+  Uint32 agora = *(const Uint32 *)ctx;
+  if (!trocaSoCopia()) {
+  desenharCena(agora);
   if (srvsetup_aberto()) { ponteiro_camada(); srvsetup_desenhar(agora); }
   CAMADA_SE(vertudo_aberta());
 #ifdef NV_TOUCH_UI
@@ -13078,6 +13155,8 @@ static void desenharAtrasDoPainel(void *ctx) {
   if (!spainel_visivel() && detail_aberto() && ctx_aberto()) {
     CAMADA_SE(1);
     ctx_desenhar(agora);
+  }
+  trocaDesenhar();
   }
   // A rail NAO existe na tela de detalhe do app web: ela e full-bleed e a
   // coluna de conteudo comeca em x=72, ou seja, DENTRO do que a rail ocuparia.
@@ -13140,12 +13219,17 @@ static void desenharAtrasDoPainel(void *ctx) {
 
 
 static void desenharTelas(Uint32 agora) {
-  if (tela == TELA_LOGIN)          { login_desenhar(agora);     return; }
+  if (tela == TELA_LOGIN) {
+    if (!trocaSoCopia()) { login_desenhar(agora); trocaDesenhar(); }
+    return;
+  }
   if (tela == TELA_ESCOLHA_PERFIL) {
+    if (trocaSoCopia()) return;
+    p8HomeVista = 0.0f;
     perfilsel_desenhar(agora);
     if (!perfilsel_preparando() && perfilsel_em_transicao_home() &&
         perfis_sessao_geracao() == perfilSessaoAplicada) {
-      float homeVis = perfilsel_opacidade_home();
+      float homeVis = p8HomeVista = perfilsel_opacidade_home();
       if (homeVis > 0.002f) {
         gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
                         1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
@@ -13163,6 +13247,7 @@ static void desenharTelas(Uint32 agora) {
     } else if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) {
       gfx_mini_liberar(&p8HomeGrupo.m);
     }
+    trocaDesenhar();
     return;
   }
   if (p8HomeGrupo.m.fbo || p8HomeGrupo.m.tex) gfx_mini_liberar(&p8HomeGrupo.m);
@@ -13202,6 +13287,7 @@ static void desenharTelas(Uint32 agora) {
                      : "Se isto não sair daqui, confira seus addons na conta.",
                    160, 162, 170, 255);
     txt_desenhar(sb, (NV_TELA_W - sb.w) * 0.5f, 546.0f);
+    trocaDesenhar();
     if (menu_visivel() && sidebar_permitida()) menu_desenhar(agora);
     return;
   }
@@ -13874,4 +13960,5 @@ void app_encerrar(void) {
   avatar_store_liberar();
   p8_veu_liberar();
   gfx_mini_liberar(&p8HomeGrupo.m);
+  trocaSoltar();
 }
