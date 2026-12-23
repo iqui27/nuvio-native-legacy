@@ -7531,7 +7531,16 @@ static void desenhaHero(Uint32 agora, float saida) {
     modoHero = enq ? GFX_HERO_CHEIO : GFX_HERO;
     aArte = enq ? aArteFinal * anim_suave(heroCheioT) : aArteFinal;
   }
-  if (deslizando) {
+  int empurrou = 0;
+#ifndef NV_TOUCH_UI
+  if (deslizando && modoHero == GFX_VITRINE && tAnt && tAtu && vitRaio <= 0.0f && aArte >= 0.999f) {
+    float aspA = 0.0f, aspB = 0.0f;
+    if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
+      empurrou = gfx_vitrine_desliza(r, tAtu, aspA, dAtu, tAnt, aspB, dAnt, vitVeu, vitAncora, vitDissolve, vitVeuIni);
+  }
+#endif
+  if (empurrou) {
+  } else if (deslizando) {
     m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
     // e o recorte aqui corta o poster e o marcador, que andam o rect inteiro.

@@ -742,6 +742,10 @@ int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizonta
 // O mesmo para o destaque da Dinamica (GFX_VITRINE), junto com o fundo pendente.
 int gfx_vitrine_duas(GfxRect r, GLuint texA, float aspA, float alfaA, GLuint texB, float aspB, float alfaB,
                      float veu, float ancora, float dissolve, float raio, float veuIni);
+// A troca que empurra: a arte A entra em `dA` e a B sai em `dB` (fracao da largura,
+// dA - dB = +-1), as duas com alfa 1. 0 = nao coube, desenhe as duas em separado.
+int gfx_vitrine_desliza(GfxRect r, GLuint texA, float aspA, float dA, GLuint texB, float aspB, float dB,
+                        float veu, float ancora, float dissolve, float veuIni);
 int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alfaA,
                      GLuint texB, float aspB, float alfaB);
 // A luz ambiente do tema "Dinâmica imersiva", tela cheia, com `alfa` a mais

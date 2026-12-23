@@ -142,6 +142,27 @@ static void duas(float a, float b, GLuint outra, float asp) {   // a troca de de
 static void cDuasIni(void)  { duas(.1f, 1.0f, arteAlta, 2.0f / 3.0f); }
 static void cDuasMeio(void) { duas(.6f, .7f, arteAlta, 2.0f / 3.0f); }
 static void cDuasFim(void)  { duas(.98f, .1f, arteAlta, 2.4f); }
+// A troca que empurra, contra os dois lados cortados na tesoura sobre o fundo pintado.
+static void empurra(float dA, float dB, int alt) {
+  GfxRect r = { 0, 0, W, alt };
+  cFundo();
+  if (!gfx_vitrine_desliza(r, arte, 16.0f / 9.0f, dA, arteAlta, 2.4f, dB, 1, .3f, 1, .4f)) {
+    for (int i = 0; i < 2; i++) {
+      float d = i ? dA : dB, x0 = (d < 0 ? 0 : d) * W, x1 = (1 + (d > 0 ? 0 : d)) * W;
+      if (x1 <= x0) continue;
+      gfx_recorte(x0, 0, x1 - x0, alt);
+      gfx_tex_aspect_atual = i ? 16.0f / 9.0f : 2.4f;
+      gfx_desliza_atual = d;
+      gfx_rect(r, i ? arte : arteAlta, GFX_VITRINE, 1, .3f, 1, 0, .4f, 0, 0, 1);
+      gfx_tex_aspect_atual = gfx_desliza_atual = 0;
+    }
+    gfx_sem_recorte();
+  }
+  gfx_ambiente_descarregar();
+}
+static void cEmpurraDir(void) { empurra(.7f, -.3f, H); }
+static void cEmpurraEsq(void) { empurra(-.4f, .6f, 860); }
+static void cEmpurraIni(void) { empurra(1.0f, 0.0f, H); }
 static void cVeuCss(void) {
   gfx_veu_css_base((GfxRect){ 0, 0, 900, H }, 2, 1.0f, 1.0f, 0.60f, 0.0f);
   gfx_veu_css_base((GfxRect){ 900, 0, 900, 700 }, 1, 0.5f, 1.0f, 0.60f, 0.45f);
@@ -284,6 +305,9 @@ int main(void) {
   falhou |= caso("duas ini", cDuasIni, 2, 64);   // o caminho velho arredonda duas vezes
   falhou |= caso("duas meio", cDuasMeio, 2, 0);
   falhou |= caso("duas fim", cDuasFim, 2, 0);
+  falhou |= caso("empurra dir", cEmpurraDir, 2, 4 * H);   // a coluna da emenda
+  falhou |= caso("empurra esq", cEmpurraEsq, 2, 4 * H);
+  falhou |= caso("empurra ini", cEmpurraIni, 2, 0);
   falhou |= caso("veu css", cVeuCss, 1, 0);
   falhou |= caso("sombra", cSombra, 1, 64);   // a tabela e de 8 bits
   falhou |= caso("brilho", cBrilho, 1, 0);

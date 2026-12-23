@@ -111,6 +111,7 @@ static struct { GLuint tex[3]; int lado, h; float chave[7]; short *ruido; unsign
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
 static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
+static int vitrineLado;        // gfx_vitrine_desliza: 1 e 2 = os dois lados da troca que empurra, opacos
 static int vitrineDuas;        // gfx_vitrine_duas: 1 = o proximo GFX_VITRINE leva a arte que sai; 2 = coube
 
 static int gfxModoB3Idx(int m) {
@@ -3765,8 +3766,9 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
       }
     }
   } else if (modo == GFX_VITRINE_DIN) {
-    if (raio <= 0.0f && gfx_desliza_atual == 0.0f) {
+    if (raio <= 0.0f && (gfx_desliza_atual == 0.0f || vitrineLado)) {
       vitrineCover(gfxG4p, razao, gfx_tex_aspect_atual, parx);
+      gfxG4p[0] -= gfx_desliza_atual * gfxG4p[2];   // so a arte anda; o veu e o dissolve ficam
       v = PV_VITRINE_DIN;
       if (vitrineDuas) { vitrineCover(gfxG4c[0], razao, camAspB, parx); v = PV_VITRINE_DUAS; }
     }
@@ -4070,7 +4072,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       }
     }
     if (modo == GFX_VITRINE && pary >= 0.0f && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
-        raio <= 0.0f && (vitrineDuas || ca * gfx_opacidade_grupo >= 0.999f) && gfx_desliza_atual == 0.0f &&
+        raio <= 0.0f && (vitrineDuas || ca * gfx_opacidade_grupo >= 0.999f) && (gfx_desliza_atual == 0.0f || vitrineLado) &&
         progs[GFX_VITRINE_DIN].din >= 0 && !((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull)) {
       float rx = r.x, ry = r.y, rw = r.w, rh = r.h;   // r ja em coordenadas de tela
       if (rx <= 0.0f && rx + rw >= NV_TELA_W && ry <= 0.0f && rh > 0.0f) {
@@ -4078,7 +4080,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
         dinPendente = 0; dinAdiado = 0;
         modo = GFX_VITRINE_DIN;
         if (vitrineDuas) vitrineDuas = 2;
-        if (ry + rh < NV_TELA_H) dinResto = (ry + rh) / NV_TELA_H;
+        if (ry + rh < NV_TELA_H && vitrineLado != 1) dinResto = (ry + rh) / NV_TELA_H;
       }
     }
     if (modo != GFX_VITRINE_DIN && !dinAdiado) dinDescarregar();   // adiado: fica para o fim
@@ -5157,6 +5159,36 @@ int gfx_vitrine_duas(GfxRect r, GLuint texA, float aspA, float alfaA, GLuint tex
     glActiveTexture(GL_TEXTURE0);
   }
   return coube;
+}
+// A TROCA QUE EMPURRA (gfx.h). Cada arte ja era cortada no proprio lado, mas saia
+// misturada sobre o fundo de tela cheia: duas telas por quadro. MEDIDO na TCL
+// (23/12/2026): 21 a 28 ms de GPU, quadros alternando 17 e 33. Os dois lados saem
+// opacos, com o fundo calculado no fragmento, e dividem a mesma aresta (uSub).
+int gfx_vitrine_desliza(GfxRect r, GLuint texA, float aspA, float dA, GLuint texB, float aspB, float dB,
+                        float veu, float ancora, float dissolve, float veuIni) {
+  float sub[4], meio = dA > 0.0f ? dA : 1.0f + dA;
+  if (!texA || !texB || !dinPendente || gfx_modos_desligados || giroOn || snapAtivo || miniAtiva || recorteAtivo ||
+      gfx_opacidade_grupo < 0.999f || fabsf(fabsf(dA - dB) - 1.0f) > 0.0001f || fabsf(dA) > 1.0f ||
+      r.x > 0.0f || r.x + r.w < NV_TELA_W || r.y > 0.0f || r.h <= 0.0f || dissolve < 0.0f ||
+      progs[GFX_VITRINE_DIN].din < 0 || ((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull) ||
+      subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f ||
+      !progsVar[PV_VITRINE_DIN].prog || ((gfx_var_desligadas >> PV_VITRINE_DIN) & 1u)) return 0;
+  memcpy(sub, subAtual, sizeof sub);
+  for (int lado = 1; lado <= 2; lado++) {
+    int entra = lado == 1;
+    subAtual[0] = entra == (dA > 0.0f) ? meio : 0.0f;
+    subAtual[2] = entra == (dA > 0.0f) ? 1.0f : meio;
+    if (subAtual[2] <= subAtual[0] && lado == 1) continue;   // o que entra ainda nao apareceu
+    vitrineLado = lado;
+    dinPendente = 1;
+    gfx_tex_aspect_atual = entra ? aspA : aspB;
+    gfx_desliza_atual = entra ? dA : dB;
+    gfx_rect(r, entra ? texA : texB, GFX_VITRINE, veu, ancora, dissolve, 0.0f, veuIni, 0, 0, 1.0f);
+  }
+  vitrineLado = 0;
+  gfx_tex_aspect_atual = gfx_desliza_atual = 0.0f;
+  memcpy(subAtual, sub, sizeof sub);
+  return 1;
 }
 // A LUZ DA "DINAMICA IMERSIVA" E ASSADA NUM QUADRO PEQUENO. MEDIDO na C9 do
 // dono em 26/09/2026: com o tema ligado a home parada caia para 34 fps, pior
