@@ -25,6 +25,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "f07_motion.h"
 #include "layout.h"
 #include "ajustes.h"
@@ -1896,6 +1897,11 @@ static unsigned tuMisturaTok(unsigned c0, unsigned c1, float k) {
   }
   return out;
 }
+// Placa translucida: o alfa do token tambem se mistura.
+static unsigned tuMisturaPlaca(unsigned c0, unsigned c1, float k) {
+  float a = anim_mistura((float)(c0 & 255u), (float)(c1 & 255u), tuClamp01(k));
+  return (tuMisturaTok(c0, c1, k) & ~255u) | (unsigned)(a + .5f);
+}
 
 // Captura fixa 480×270 antes do véu. S-05 reutiliza a mesma fonte até
 // o fim do fecho. Sólido e efeitos mínimos/leves não pedem desfoque.
@@ -1984,17 +1990,26 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
   gfx_tex_aspect_atual = 0.f;
 }
 
+// Rotulo de botao: engorda no foco, mas a caixa cresce com a mola. A linha e
+// branca e a tinta entra no desenho.
+static TxtLinha rotuloFoco(const char *rot, float f, float limite, float *w) {
+  TxtLinha l = txt_linha_corta(TU_TXT_BODY_L, rot, 255, 255, 255, 255, limite);
+  TxtLinha n = txt_linha_corta(TU_TXT_T22B, rot, 255, 255, 255, 255, limite);
+  *w = anim_mistura(l.w, n.w, f);
+  return f > .5f ? n : l;
+}
+
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
-  float pad = NV_SP_FLOW00_ROW, d = NV_SP_BLOCKS;
-  float extra = icone ? d + NV_SP_FLOW00_CAPTION : 0.f;
+  float pad = NV_SP_FLOW00_ROW, d = NV_SP_BLOCKS, lw;
+  float extra = icone ? d + NV_SP_FLOW00_CAPTION : 0.f, v = plrui_tinta_f(f);
   unsigned tinta = perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-  if (f > .5f) tinta = plrui_tinta() > 127 ? NV_C_GLASS_FG : NV_C_GLASS_TINTA;
-  unsigned texto = (perigo && f <= .5f) ?
-                    tuMisturaTok(tinta, NV_C_GLASS_FG, GFX_TOK_A(NV_C_GLASS_FG_32)) : tinta;
-  TxtLinha l = txt_linha_corta(f > .5f ? TU_TXT_T22B : TU_TXT_BODY_L, rot, GFX_TOK_BYTES(texto), 255,
-                               limite - 2 * pad - extra);
-  GfxRect r = { x, y, l.w + 2 * pad + extra, TU_BOTAO_H };
+  unsigned texto = perigo ? tuMisturaTok(tinta, NV_C_GLASS_FG, GFX_TOK_A(NV_C_GLASS_FG_32)) : tinta;
+  unsigned sobre = plrui_tinta() > 127 ? NV_C_GLASS_FG : NV_C_GLASS_TINTA;
+  tinta = tuMisturaTok(tinta, sobre, v);
+  texto = tuMisturaTok(texto, sobre, v);
+  TxtLinha l = rotuloFoco(rot, f, limite - 2 * pad - extra, &lw);
+  GfxRect r = { x, y, lw + 2 * pad + extra, TU_BOTAO_H };
   if (f < 1.f) tuCorTok(r, .5f, perigo ? NV_C_STATUS_RED_TINT :
                        ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, (1.f - f) * a);
   if (f > 0.f) {
@@ -2003,7 +2018,7 @@ static float acaoTrava(float x, float y, float limite, const char *rot, const ch
     gfx_cor(r, .5f, red, green, blue, a * f);
   }
   if (icone) gfx_icone((GfxRect){ x + pad, y + (r.h - d) * .5f, d, d }, icone, GFX_TOK_RGB(tinta), a);
-  txt_desenhar_alpha(l, x + pad + extra, y + (r.h - l.h) * .5f, a);
+  txt_desenhar_tom(l, x + pad + extra, y + (r.h - l.h) * .5f, GFX_TOK_RGB(texto), a);
   return r.w;
 }
 
@@ -2205,9 +2220,11 @@ static void desenhaChave(float x, float y, float w, float a) {
                      x + 66.0f, y + 12.0f, a);
   txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, "Vale o PIN de qualquer outro membro que tenha PIN.", 243, 242, 239, 255, w - 200.0f),
                      x + 66.0f, y + 46.0f, .55f * a);
-  if (escPin) gfx_cor(trilho, .5f, ar, ag, ab, a);
-  else gfx_cor(trilho, .5f, 1, 1, 1, .16f * a);
-  { float d = 28.0f, cx = escPin ? trilho.x + trilho.w - d - 4.0f : trilho.x + 4.0f;
+  static char dono;
+  float on = foco_vivo(&dono, 0, escPin);
+  gfx_cor(trilho, .5f, 1, 1, 1, .16f * a * (1.0f - on));
+  gfx_cor(trilho, .5f, ar, ag, ab, a * on);
+  { float d = 28.0f, cx = anim_mistura(trilho.x + 4.0f, trilho.x + trilho.w - d - 4.0f, on);
     gfx_cor((GfxRect){ cx, trilho.y + 4.0f, d, d }, .5f, 1, 1, 1, a); }
 }
 
@@ -2374,10 +2391,11 @@ static void alvoCriacao(TuFolha f, GfxRect r, int l, int c) {
 
 // S-04. O recorte da fileira acompanha o mesmo grupo de quatro que o
 // controle percorre em cima/baixo. A largura de cada pílula vem dos dados.
-static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
+static char selAnim[2];
+static void grupoCriacaoPag(int l, int inicio, float x, float y, float w, float a, TuFolha f) {
   int amigos = l == R_AMIGOS;
   int n = amigos ? nModalAmigos : perfisModalN();
-  int inicio = linha == l ? coluna / 4 * 4 : 0, fim = inicio + 4 < n ? inicio + 4 : n;
+  int fim = inicio + 4 < n ? inicio + 4 : n, viva = inicio == (linha == l ? coluna / 4 * 4 : 0);
   if (fim <= inicio) return;
   float gap = NV_SP_IN_BADGE;
   float limite = (w - (fim - inicio - 1) * gap) / (fim - inicio);
@@ -2390,7 +2408,7 @@ static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
   linhaTrava(TU_TXT_CAPTION, grupo, x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
   y += TU_CRIAR_GRUPO - TU_CRIAR_LINHA - NV_SP_BLOCKS;
   for (int i = inicio; i < fim; i++) {
-    int marcado = amigos ? selAmigos[i] : sel[i];
+    float marcado = foco_vivo(&selAnim[amigos], i, amigos ? selAmigos[i] : sel[i]);
     const TravaPerfil *p = amigos ? NULL : trava_perfil(i);
     const TuAmigo *am = amigos ? &modalAmigos[i] : NULL;
     const char *nome = amigos ? am->nome : p->indice == trava_perfil_ativo() ? i18n("Você") : p->nome;
@@ -2408,16 +2426,16 @@ static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
 
     float pad = NV_SP_BUTTONS, d = TU_CRIAR_AV, visto = NV_SP_FLOW00_COMPACT;
     float dx = 2 * pad + d;
-    float fixo = dx + NV_SP_FLOW00_COMPACT + (marcado ? visto + pad : 0.f);
+    float fixo = dx + NV_SP_FLOW00_COMPACT + (visto + pad) * marcado;
     float texto = fmaxf(txt_largura(TU_TXT_BODY_L, nome), txt_largura(TU_TXT_CAPTION, meta));
     float largura = fminf(texto + fixo, limite);
     GfxRect r = {x, y, largura, TU_CRIAR_LINHA};
-    unsigned cor = ajustes_vidro() ? (marcado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP)
-                                   : (marcado ? NV_C_SOLID_ROW_FOCUS : NV_C_SOLID_CHIP);
+    unsigned cor = tuMisturaPlaca(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP,
+                                  ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, marcado);
     tuCorTok(r, .5f, cor, a);
-    alvoCriacao(f, r, l, i);
+    if (viva) alvoCriacao(f, r, l, i);
     // No próprio quadro do OK o anel já pertence à folha, mesmo com alfa zero.
-    if (f.ativa && focoAnim[l][i] > .01f) plrui_linha_foco(r, r.h * .5f, focoAnim[l][i]);
+    if (f.ativa && focoAnim[l][i] > .01f) plrui_linha_foco(r, r.h * .5f, focoAnim[l][i] * (viva ? 1.f : a));
     GfxRect av = {x + pad, y + pad, d, d};
     if (!amigos) rostoPerfil(av, p->indice, a);
     else {
@@ -2427,9 +2445,18 @@ static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
     float cy = y + r.h * .5f;
     linhaTrava(TU_TXT_BODY_L, nome, x + dx, cy - NV_SP_BUTTONS, largura - fixo, NV_C_GLASS_FG, a);
     linhaTrava(TU_TXT_CAPTION, meta, x + dx, cy + NV_SP_FLOW00_HINT, largura - fixo, NV_C_GLASS_FG_66, a);
-    if (marcado) gfx_icone((GfxRect){x + largura - visto - NV_SP_FLOW00_COMPACT, cy - visto * .5f, visto, visto},
-                           "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    if (marcado > .005f) gfx_icone((GfxRect){x + largura - visto - NV_SP_FLOW00_COMPACT, cy - visto * .5f, visto, visto},
+                           "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), a * marcado);
     x += largura + gap;
+  }
+}
+// Passar para outros quatro funde os dois grupos no lugar.
+static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
+  static char dono[2];
+  int amigos = l == R_AMIGOS, n = amigos ? nModalAmigos : perfisModalN(), atual = linha == l ? coluna / 4 : 0;
+  for (int p = 0; p * 4 < n; p++) {
+    float k = foco_vivo(&dono[amigos], p, p == atual);
+    if (k > .3f) grupoCriacaoPag(l, p * 4, x, y, w, a * (k - .3f) / .7f, f);
   }
 }
 
@@ -2440,11 +2467,12 @@ static void modosCriacao(float x, float y, float w, float a, TuFolha f) {
   int n = externa ? 3 : 2;
   float gap = NV_SP_IN_BADGE, largura = (w - gap * (n - 1)) / n;
   linhaTrava(TU_TXT_CAPTION, i18n("Modo"), x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
+  static char dono;
   y += NV_SP_FLOW00_PANEL - 1.f;
   for (int i = 0; i < n; i++) {
     int livre = externa && i == 1, habilitado = !externa || i == n - 1;
     int valor = i == 0 ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
-    int marcado = habilitado && escModo == valor;
+    float marcado = foco_vivo(&dono, i, habilitado && escModo == valor);
     const char *tit = !i ? i18n("Mesma TV") : livre ? i18n("Cada um no seu perfil") : i18n("Sem passar na frente");
     const char *sub = !i ? i18n("Assistir Juntos marca o episódio para todos") :
                       livre ? i18n("Cada um assiste no seu ritmo") : i18n("Quem está à frente espera");
@@ -2453,19 +2481,19 @@ static void modosCriacao(float x, float y, float w, float a, TuFolha f) {
     float h = TU_CRIAR_MODO - (txt_largura(TU_TXT_CAPTION, sub) <= texto ? entrelinha : 0.f);
     GfxRect r = {x, y, largura, h};
     float alfa = habilitado ? a : GFX_TOK_A(NV_C_GLASS_FG_38) * a;
-    unsigned cor = ajustes_vidro() ? (marcado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP)
-                                   : (marcado ? NV_C_SOLID_SEG_ON : NV_C_SOLID_CHIP);
+    unsigned cor = tuMisturaPlaca(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP,
+                                  ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, marcado);
     tuCorTok(r, NV_R_CONTAINER / r.h, cor, alfa);
     if (habilitado) {
       alvoCriacao(f, r, R_MODO, valor);
       if (focoAnim[R_MODO][valor] > .01f) plrui_linha_foco(r, NV_R_CONTAINER, focoAnim[R_MODO][valor] * a);
     }
-    float disp = texto - (marcado ? NV_SP_BUTTONS + pad : 0.f);
+    float disp = texto - (marcado > .005f ? NV_SP_BUTTONS + pad : 0.f);
     float cy = y + NV_SP_FLOW00_INSET;
     linhaTrava(TU_TXT_BODY_L, tit, x + pad, cy, disp, NV_C_GLASS_FG, alfa);
-    if (marcado) {
+    if (marcado > .005f) {
       float sx = x + pad + fminf(txt_largura(TU_TXT_BODY_L, tit), disp) + NV_SP_BUTTONS;
-      gfx_icone((GfxRect){sx, cy - pad * .5f, pad, pad}, "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), alfa);
+      gfx_icone((GfxRect){sx, cy - pad * .5f, pad, pad}, "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), alfa * marcado);
     }
     txt_bloco_corta(TU_TXT_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG),
                     x + pad, cy + pad, texto, entrelinha, GFX_TOK_A(NV_C_GLASS_FG_66) * alfa, 2);
@@ -2481,12 +2509,12 @@ static void pinCriacao(float x, float y, float w, float a, TuFolha f) {
   GfxRect r = {x + dx + texto + NV_SP_ITEMS, y, pista, botao};
   gfx_icone((GfxRect){x, cy - d * .5f, d, d}, "aj_key-round", GFX_TOK_RGB(NV_C_GLASS_FG), a);
   linhaTrava(TU_TXT_BODY_L, rotulo, x + dx, cy, texto, NV_C_GLASS_FG, a);
-  if (escPin) {
-    float red, green, blue;
-    acentoRGB(&red, &green, &blue);
-    gfx_cor(r, .5f, red, green, blue, a);
-  } else tuCorTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, a);
-  float cx = escPin ? r.x + r.w - botao * .5f : r.x + botao * .5f;
+  static char dono;
+  float on = foco_vivo(&dono, 0, escPin), red, green, blue;
+  acentoRGB(&red, &green, &blue);
+  tuCorTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, a * (1.f - on));
+  gfx_cor(r, .5f, red, green, blue, a * on);
+  float cx = anim_mistura(r.x + botao * .5f, r.x + r.w - botao * .5f, on);
   tuCorTok((GfxRect){cx - d * .5f, cy - d * .5f, d, d}, .5f, NV_C_GLASS_FG, a);
   if (pinVisivel()) {
     alvoCriacao(f, (GfxRect){x, y, r.x + r.w - x, botao}, R_PIN, 0);
@@ -2676,12 +2704,14 @@ static void desenhaDesfazer(float a, int interativo) {
   linhaTrava(TU_TXT_TITLE, cab, lx + dx, ly + dh * .5f, iw - dx, NV_C_GLASS_FG, a);
   txt_bloco_corta(TU_TXT_BODY, detalhe, GFX_TOK_BYTES(NV_C_GLASS_FG), lx, ly + dh + NV_SP_BLOCKS + NV_SP_FLOW00_HAIRLINE,
                   iw, NV_SP_FLOW00_ROW, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
+  static char dono;
   ly = y + TU_DES_H - TU_PAD - TU_BOTAO_H;
-  float bw = acaoTrava(lx, ly, iw * .45f, i18n("Manter trava"), NULL, 0, coluna == 0, a);
+  float bw = acaoTrava(lx, ly, iw * .45f, i18n("Manter trava"), NULL, 0, foco_vivo(&dono, 0, coluna == 0), a);
   if (ptr) ponteiro_alvo(lx, ly, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 0, 0);
   lx += bw + NV_SP_BUTTONS;
   bw = acaoTrava(lx, ly, x + TU_DES_W - TU_PAD - lx, confirmarSair ? i18n("Sair desta trava") :
-                 i18n("Desfazer trava"), confirmarSair ? "aj_log-out" : "aj_lock-open", 1, coluna == 1, a);
+                 i18n("Desfazer trava"), confirmarSair ? "aj_log-out" : "aj_lock-open", 1,
+                 foco_vivo(&dono, 1, coluna == 1), a);
   if (ptr) ponteiro_alvo(lx, ly, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 1, 0);
 }
 
@@ -2696,19 +2726,19 @@ static void relogioTexto(char *d, size_t n) {
 // A camada de foco é sempre opaca, inclusive no primeiro quadro do marco.
 // A ação em repouso pertence ao conteúdo que ainda está entrando ou saindo.
 static float botaoPergunta(float x, float y, float maxW, const char *rot,
-                           int focado, float a) {
+                           float f, float a) {
   float pad = NV_SP_FLOW00_INSET;
-  unsigned fg = focado ? TU_CTA_INK : NV_C_GLASS_FG;
-  TxtLinha l = txt_linha_corta(focado ? TU_TXT_T22B : TU_TXT_BODY_L,
-                               rot, GFX_TOK_BYTES(fg), 255, maxW - 2 * pad);
-  float w = (float)l.w + 2 * pad;
-  if (focado) {
+  float w;
+  unsigned fg = tuMisturaTok(NV_C_GLASS_FG, TU_CTA_INK, plrui_tinta_f(f));
+  TxtLinha l = rotuloFoco(rot, f, maxW - 2 * pad, &w);
+  w += 2 * pad;
+  if (f > .005f) {
     float blur = NV_TXT_LABEL_SIZE, dy = NV_SP_BUTTONS * .5f;
     gfx_rect((GfxRect){x - blur, y + dy - blur, w + 2 * blur, TU_ESP_BTN_H + 2 * blur},
-             0, GFX_SOMBRA, 1.f, 0, 0, .5f, 0, 0, 0, .36f);
-    tuCorTok((GfxRect){x, y, w, TU_ESP_BTN_H}, .5f, TU_CTA_BASE, 1.f);
+             0, GFX_SOMBRA, 1.f, 0, 0, .5f, 0, 0, 0, .36f * f);
+    tuCorTok((GfxRect){x, y, w, TU_ESP_BTN_H}, .5f, TU_CTA_BASE, f);
   }
-  txt_desenhar_alpha(l, x + pad, y + (TU_ESP_BTN_H - l.h) * .5f, focado ? 1.f : a);
+  txt_desenhar_tom(l, x + pad, y + (TU_ESP_BTN_H - l.h) * .5f, GFX_TOK_RGB(fg), fmaxf(a, f));
   return w;
 }
 
@@ -2842,8 +2872,13 @@ static void desenhaEspera(const EspVis *v) {
   float passo = TU_ESP_BTN_H + TU_ESP_BTN_GAP;
   y = TU_ESP_Y + TU_ESP_H - TU_PAD - n * passo + TU_ESP_BTN_GAP;
   if (n > 3) y = TU_ESP_Y + TU_PAD + NV_SP_FLOW00_IME + TU_CAPA_H + NV_SP_IN_BADGE;
+  // No marco o foco ja nasce aceso; depois acende e apaga no lugar.
+  static char dono;
+  static int tinhaFoco;
+  float mola = tinhaFoco ? (float)NV_MOTION_FOCUS_K : 0.f;
+  tinhaFoco = temFoco;
   for (int i = 0; i < n; i++) {
-    int foco = temFoco && linha == R_ACOES && coluna == i;
+    float foco = foco_vivo_k(&dono, i, temFoco && linha == R_ACOES && coluna == i, mola);
     float by = y + i * passo;
     float bw = botaoPergunta(x, by, w, rotuloAcao(i), foco, c);
     if (interativo) ponteiro_alvo(x, by, bw, TU_ESP_BTN_H, ptrModalAlvo, NULL, R_ACOES, i);
