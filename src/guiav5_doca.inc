@@ -963,7 +963,7 @@ static void gd_favoritos(GfxRect d){
     float xo=xr;int a=gd_faixa_mola.ref,perto=a>=0&&a<n&&abs(a-ref)<=8;
     for(int q=ref;perto&&q>a;q--)xo-=gd_faixa_w(q-1,conta,sizeof conta)+4;
     for(int q=ref;perto&&q<a;q++)xo+=gd_faixa_w(q,conta,sizeof conta)+4;
-    gd_faixa_mola.off=perto?gd_faixa_mola.x+gd_faixa_mola.off-xo:0;
+    gd_faixa_mola.off=perto?gd_faixa_mola.x+gd_faixa_mola.off-xo:a<0||a>=n?0:ref>a?560:-560;   /* longe: so o fim do caminho */
     gd_faixa_mola.ref=ref;
   }
   gd_faixa_mola.x=xr;
@@ -1418,10 +1418,25 @@ static GdCartLinha gd_cart_guardada[16];
 static float gd_cart_rol_l,gd_cart_rol_lv,gd_cart_rol_t,gd_cart_rol_tv;
 static char gd_cart_rol_chave[128];
 static unsigned gd_cart_rol_quadro;
+/* A lista do filtro anterior, que sai em fusao embaixo da nova. */
+static GdCartLinha gd_cart_sai[5];
+static float gd_cart_sai_dy;
+static GDTroca gd_troca_lista;
+static void gd_cart_lista_guardar(void){
+  int i0=(int)floorf(gd_cart_rol_l);gd_cart_sai_dy=gd_cart_rol_l-(float)i0;
+  for(int k=0;k<5;k++){const GdCartLinha *g=&gd_cart_guardada[(i0+k)&15];if(g->i==i0+k&&k-gd_cart_sai_dy<4)gd_cart_sai[k]=*g;else gd_cart_sai[k].i=-1;}
+  gd_troca_bater(&gd_troca_lista);
+}
+/* Seta presa: a mola atrasa, mas a linha em foco nunca some da janela. */
+static float gd_cart_alcanca(float rol,int lin,int vis){
+  return gd_segura(1)?anim_clamp(rol,(float)(lin-vis)+.5f,(float)lin+.5f):rol;
+}
 static void gd_cart_rol_passo(int topo_l,int topo_t){
   char chave[128];snprintf(chave,sizeof chave,"%s|%s",gv_grupo,gv_fonte);
   /* Entrar na pagina ou trocar de filtro assenta na hora: mola so para rolar. */
   int novo=strcmp(chave,gd_cart_rol_chave)||g5_quadro_seq-gd_cart_rol_quadro>1;
+  if(g5_quadro_seq-gd_cart_rol_quadro>1||gv_reduzir_movimento())gd_troca_lista=(GDTroca){0};
+  else if(novo)gd_cart_lista_guardar();
   if(novo){snprintf(gd_cart_rol_chave,sizeof gd_cart_rol_chave,"%s",chave);for(int k=0;k<16;k++)gd_cart_guardada[k].i=-1;}
   int primeiro=g5_quadro_seq!=gd_cart_rol_quadro;gd_cart_rol_quadro=g5_quadro_seq;
   if(novo||gv_reduzir_movimento()){
@@ -1430,8 +1445,25 @@ static void gd_cart_rol_passo(int topo_l,int topo_t){
   if(!primeiro)return;
   gd_cart_rol_l=gd_rolar(&gd_cart_rol_lv,gd_cart_rol_l,(float)topo_l);
   gd_cart_rol_t=gd_rolar(&gd_cart_rol_tv,gd_cart_rol_t,(float)topo_t);
+  if(gv_zone==6){
+    if(gd_cart_lado)gd_cart_rol_l=gd_cart_alcanca(gd_cart_rol_l,gd_cart_lin,4);
+    else{GfxRect d=gd_doca();gd_cart_rol_t=gd_cart_alcanca(gd_cart_rol_t,gv_card/gd_cart_cols(d),gd_cart_rows(d));}
+  }
   if(fabsf(gd_cart_rol_l-topo_l)<.002f&&fabsf(gd_cart_rol_lv)<.01f){gd_cart_rol_l=(float)topo_l;gd_cart_rol_lv=0;}
   if(fabsf(gd_cart_rol_t-topo_t)<.002f&&fabsf(gd_cart_rol_tv)<.01f){gd_cart_rol_t=(float)topo_t;gd_cart_rol_tv=0;}
+}
+static void gd_cart_linha(const GdCartLinha *g,GfxRect base,float f){
+  GfxRect r=gv_ff_ceder(base,f);float v=gv_ff_tinta(f),lw=base.w;
+  gd_papel_foco(r,NV_R_TILE,f);
+  /* Quadro 112 x 63 da prancha: o guia nao recebe foto do programa, entao
+   * leva a logo do canal (ou a letra) na mesma peca. */
+  {GfxRect q={r.x+8,r.y+7,112,63};
+   gd_cor(q,10,gd_mistura(ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,NV_C_GLASS_SOLID,v),1);
+   if(g->logo[0])guia_logo_desenhar(g->logo,g->base,q,84,43,1,1);
+   else{char ini[8];gv_iniciais(g->nome,ini,sizeof ini);gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,q.x+(q.w-gd_larg(GD_TITLE,ini))*.5f,q.y+(q.h-gd_caixa(GD_TITLE))*.5f,q.w);}}
+  gd_tx(GD_PAPEL(25,NV_TXT_TITLE_WEIGHT),g->titulo,gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),r.x+140,r.y+11,lw-156);
+  gd_tx(GD_PAPEL(19,NV_TXT_CAPTION_WEIGHT),g->meta,gd_mistura(NV_C_TEXT_SECONDARY,GD_PAPEL_TINTA,v),r.x+140,r.y+43,lw-156);
+  gd_cor((GfxRect){base.x,base.y+77,lw,1},0,NV_C_GLASS_DIVIDER,1);
 }
 static void gd_cartoes(GfxRect d){
   if(!gd_doca_opcoes_sem_input())ponteiro_rolagem(gd_cart_rolar);
@@ -1444,12 +1476,20 @@ static void gd_cartoes(GfxRect d){
   if(i0<0)i0=0;
   static char donoLinha,donoTile;
   GfxRecorteAnt clip={0};
+  float og=gfx_opacidade_grupo,sai=gd_troca_sai(&gd_troca_lista);
+  gd_troca_lista.ms+=gv_dt*1000;
+  if(sai>0){
+    gfx_opacidade_grupo=og*sai;clip=gfx_recorte_dentro(lx-12,y-6,lw+24,4*GD_CART_PASSO+6);
+    for(int k=0;k<5;k++)if(gd_cart_sai[k].i>=0)gd_cart_linha(&gd_cart_sai[k],(GfxRect){lx,y+((float)k-gd_cart_sai_dy)*GD_CART_PASSO,lw,77},0);
+    gfx_recorte_voltar(clip);
+  }
+  gfx_opacidade_grupo=og*gd_troca_entra(&gd_troca_lista);
   if(anda)clip=gfx_recorte_dentro(lx-12,y-6,lw+24,4*GD_CART_PASSO+6);
   for(int i=i0;i<i1;i++){
     int k=i-gv_off,vis=k>=0&&k<4;
     if(i>=gv_match||k>=gv_n)continue;
     GdCartLinha *g=&gd_cart_guardada[i&15];
-    float f=gv_ff_de(&donoLinha,i,foco&&gd_cart_lado&&i==gd_cart_lin),v=gv_ff_tinta(f);
+    float f=gv_ff_de(&donoLinha,i,foco&&gd_cart_lado&&i==gd_cart_lin);
     if(k>=0){
       GVCh *c=&gv_ch[k];char hi[16];
       g->i=i;{const char *n=gv_nome_disp(c,g->nome,sizeof g->nome);if(n!=g->nome)snprintf(g->nome,sizeof g->nome,"%s",n);}
@@ -1461,20 +1501,12 @@ static void gd_cartoes(GfxRect d){
       else{int m=snprintf(g->meta,sizeof g->meta,"%s · ",g->nome);
         if(m>0&&m<(int)sizeof g->meta)snprintf(g->meta+m,sizeof g->meta-m,i18n("Canal %d"),c->num);}
     }else if(g->i!=i)continue;
-    GfxRect base={lx,y+((float)i-gd_cart_rol_l)*GD_CART_PASSO,lw,77},r=gv_ff_ceder(base,f);
-    gd_papel_foco(r,NV_R_TILE,f);
-    /* Quadro 112 x 63 da prancha: o guia nao recebe foto do programa, entao
-     * leva a logo do canal (ou a letra) na mesma peca. */
-    {GfxRect q={r.x+8,r.y+7,112,63};
-     gd_cor(q,10,gd_mistura(ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,NV_C_GLASS_SOLID,v),1);
-     if(g->logo[0])guia_logo_desenhar(g->logo,g->base,q,84,43,1,1);
-     else{char ini[8];gv_iniciais(g->nome,ini,sizeof ini);gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,q.x+(q.w-gd_larg(GD_TITLE,ini))*.5f,q.y+(q.h-gd_caixa(GD_TITLE))*.5f,q.w);}}
-    gd_tx(GD_PAPEL(25,NV_TXT_TITLE_WEIGHT),g->titulo,gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),r.x+140,r.y+11,lw-156);
-    gd_tx(GD_PAPEL(19,NV_TXT_CAPTION_WEIGHT),g->meta,gd_mistura(NV_C_TEXT_SECONDARY,GD_PAPEL_TINTA,v),r.x+140,r.y+43,lw-156);
-    gd_cor((GfxRect){lx,base.y+77,lw,1},0,NV_C_GLASS_DIVIDER,1);
+    GfxRect base={lx,y+((float)i-gd_cart_rol_l)*GD_CART_PASSO,lw,77};
+    gd_cart_linha(g,base,f);
     if(vis)ponteiro_alvo(base.x,y+(float)k*GD_CART_PASSO,base.w,base.h,point_focus,point_activate,GD_ID_CARTAO+i,0);
   }
   if(anda)gfx_recorte_voltar(clip);
+  gfx_opacidade_grupo=og;
   float tx0=lx+lw+24;
   int anda_t=gd_cart_rol_t!=(float)scroll,l0=(int)floorf(gd_cart_rol_t),l1=(int)ceilf(gd_cart_rol_t)+rows;
   if(l0<0)l0=0;
