@@ -1776,8 +1776,8 @@ static void fcDesenhar(float a) {
   float dx = fcBorda.x;
   // O chao e a arte cobrem a pagina do titulo antes de o texto entrar: os dois
   // nomes nunca se leem um por cima do outro. Na volta, o contrario.
-  float cont = anim_clamp((a - 0.4f) / 0.6f, 0.0f, 1.0f);
-  a = anim_clamp(1.4f * a, 0.0f, 1.0f);
+  float cont = anim_clamp((a - 0.5f) / 0.5f, 0.0f, 1.0f);
+  a = anim_clamp(1.6f * a, 0.0f, 1.0f);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   if (d->pronto && aba == 0 && fcAtual >= 0) fcFundo(d, -1, a);
   if (d->pronto && aba == 1 && ni == 1 && filtro.papel != FM_P_TODOS && d->c[indices[0]].fundo[0]) fcFundo(d, indices[0], a * fcCascata(0));
