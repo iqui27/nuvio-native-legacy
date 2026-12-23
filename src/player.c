@@ -12623,7 +12623,13 @@ static struct {
 } opcoes;
 
 static int opcoesAberta(void) { return opcoes.p5.estado != M21_FECHADO; }
-static float opcoesVeuA(void) { return opcoes.p5.veuA; }
+// Fechando, a caixa acelera ate a origem; o veu da tela inteira sai por igual,
+// senao a imagem clareava quase toda no ultimo quadro.
+static float opcoesVeuA(void) {
+  const Modal21P5 *m = &opcoes.p5;
+  if (m->estado != M21_FECHANDO || m->reduzida || m->snapFechando || m->durMs <= 0.0f) return m->veuA;
+  return m->revVeu * (1.0f - anim_clamp(m->tMs / m->durMs, 0.0f, 1.0f));
+}
 
 static void opcoesFecharAgora(void) {
   memset(&opcoes, 0, sizeof opcoes);
@@ -13004,6 +13010,7 @@ static void opcoesDesenhar(Uint32 agora) {
   }
 
   Modal21P5 mDraw = opcoes.p5;
+  mDraw.veuA = opcoesVeuA();
   modal21_p5_desenhar_fundo(&mDraw, a);
   opcoes.ultimoRect = mDraw.curRect;
 

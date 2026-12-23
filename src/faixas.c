@@ -125,6 +125,7 @@ static void exPasso(Uint32 agora);
 static void exEpPreparar(void);
 #endif
 static float anim;
+static float veuA;
 // 0..1: a folha de legenda virando a BARRA DE ESTILO no topo (barra_desenhar).
 static float animTopo;
 #define FX_BARRA_COLS 4
@@ -3226,6 +3227,9 @@ void faixas_atualizar(float dt, Uint32 agora) {
   { static PlrCurvaAnim curva;   // M6: a folha nasce da Ilha
     anim = passoCurvaAnim(&curva, anim, aberta, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt,
                           anim_politica_reduzida || ajustes_animacoes_reduzidas()); }
+  // O veu tem a mola dele: na curva da caixa ele clareava a tela toda no ultimo quadro.
+  veuA = anim_politica_reduzida || ajustes_animacoes_reduzidas() ? anim
+       : anim_mola(veuA, aberta ? 1.0f : 0.0f, dt, aberta ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
@@ -5083,9 +5087,9 @@ static void faixas_desenharCorpo_(Uint32 agora) {
     int folha = !telefoneui_ativo() && !sincEd && !exPagAtiva();
     if (folha) {
       unsigned veu = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * anim);
-    } else if (est) gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * anim);
-    else gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, dir ? 3 : 2, 1.38f, 1.0f, 0.42f * anim);
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * veuA);
+    } else if (est) gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * veuA);
+    else gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, dir ? 3 : 2, 1.38f, 1.0f, 0.42f * veuA);
     if (est && !telefoneui_ativo() && player_legenda_sobre_veu) player_legenda_sobre_veu();
     if (!aberta) return;   // fechando: a ilha encolhe com o ultimo corpo
     { PlrIlhaPedido p;
