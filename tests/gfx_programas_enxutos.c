@@ -127,6 +127,14 @@ static void vitrine(void) {   // o destaque da Home e a sobra do fundo embaixo d
 }
 static void cVitrine(void) { vitrine(); }
 static void cVitrineLeve(void) { gfx_definir_efeitos_leves(1); vitrine(); gfx_definir_efeitos_leves(0); }
+static void cVitrineRola(void) {   // o destaque subindo e apagando
+  cFundo();
+  if (gfx_var_desligadas) gfx_ambiente_descarregar();   // a referencia: fundo pintado e a arte misturada por cima
+  gfx_tex_aspect_atual = 16.0f / 9.0f;
+  gfx_rect((GfxRect){ 0, -260, W, H }, arte, GFX_VITRINE, 1, .3f, 1, 0, .4f, 0, 0, .45f);
+  gfx_tex_aspect_atual = 0;
+  gfx_ambiente_descarregar();
+}
 static void duas(float a, float b, GLuint outra, float asp) {   // a troca de destaque
   GfxRect r = { 0, 0, W, 860 };
   cFundo();
@@ -302,6 +310,7 @@ int main(void) {
   falhou |= caso("fundo tab", cFundoTab, 1, 0);
   falhou |= caso("vitrine", cVitrine, 1, 4);
   falhou |= caso("vitrine lv", cVitrineLeve, 1, 4);   // arredondamento
+  falhou |= caso("vitrine rol", cVitrineRola, 2, 0);
   falhou |= caso("duas ini", cDuasIni, 2, 64);   // o caminho velho arredonda duas vezes
   falhou |= caso("duas meio", cDuasMeio, 2, 0);
   falhou |= caso("duas fim", cDuasFim, 2, 0);

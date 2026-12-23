@@ -4047,7 +4047,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // escondida, e o destaque, uma tela inteira misturada por cima. Aqui o
   // GFX_VITRINE_DIN calcula o degrade do fundo no proprio fragmento e sai
   // OPACO; o que sobra abaixo do retangulo (destaque rolado) leva o fundo no
-  // fim deste desenho. Qualquer outro primeiro desenho pinta o fundo antes,
+  // fim deste desenho. Vale tambem com a arte apagando (o destaque que rola): a
+  // mistura com alfa e a mesma conta. Qualquer outro primeiro desenho pinta o fundo antes,
   // como sempre.
   if (dinPendente) {
     // A primeira camada de m6LuzDin cobre a tela. Compor com o degrade aqui
@@ -4072,7 +4073,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       }
     }
     if (modo == GFX_VITRINE && pary >= 0.0f && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
-        raio <= 0.0f && (vitrineDuas || ca * gfx_opacidade_grupo >= 0.999f) && (gfx_desliza_atual == 0.0f || vitrineLado) &&
+        raio <= 0.0f && gfx_opacidade_grupo >= 0.999f && (gfx_desliza_atual == 0.0f || vitrineLado) &&
         progs[GFX_VITRINE_DIN].din >= 0 && !((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull)) {
       float rx = r.x, ry = r.y, rw = r.w, rh = r.h;   // r ja em coordenadas de tela
       if (rx <= 0.0f && rx + rw >= NV_TELA_W && ry <= 0.0f && rh > 0.0f) {
