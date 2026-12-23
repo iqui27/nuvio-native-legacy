@@ -3816,7 +3816,8 @@ static void salvarVoo(Uint32 agora, float x, float y, int dir) {
   if (layout_tv_ativo() && mostraA.capa[0])
     alvo = (GfxRect){ alvo.x + avisoPadE(&mostraA) - PAD_E, pf.y + (pf.h - MINI_H) * 0.5f, MINI_W, MINI_H };
   q = ilha_voo_rect_de(svooDe, svooDe.w / svooDe.h, alvo, svooT, &f);
-  svooIconeA = suave01(0.70f, 1.0f, svooT);
+  // Com a capa ja no lugar do icone (TV) ela pousa inteira; so o fim se funde.
+  svooIconeA = suave01(layout_tv_ativo() && mostraA.capa[0] ? 0.92f : 0.70f, 1.0f, svooT);
   raioPx = 12.0f + (ICONE * 0.25f - 12.0f) * f;
   if (svooT < 1.0f) {
     // qjN8q: a capa sai reta, inclina no meio do caminho e pousa reta.
