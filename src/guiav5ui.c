@@ -821,7 +821,11 @@ static int vod_item_focus(int id){return id>=VOD_ITEM&&id<VOD_ITEM+vod_size?id:V
 static void filter(int kind){nindices=0;for(int i=0;i<count;i++)if(visible_item(i,kind))indices[nindices++]=i;}
 static void select_item(int i){if(i<0||i>=count)return;selected=i;locked_item=inventory[i];
   if(restricted(&inventory[i])){snprintf(previous,sizeof previous,"%s",screen);go("parental-canal-bloqueado");return;}
-  go(inventory[i].kind==G5_SERIES?"vod-serie-temporadas":"vod-titulo");
+  int serie=inventory[i].kind==G5_SERIES;
+  go(serie?"vod-serie-temporadas":"vod-titulo");
+  /* Abrir um titulo nao e voltar: a ficha anterior ainda no historico (ficha,
+   * Buscar, outro titulo) nao empresta o foco dela. */
+  focus=serie?V21_ID_TEMPORADA:0;
 }
 static void want_pin(int settings){if(gv_is(screen))gv_deixa();gv_side_open=0;pin_settings=settings;erase(pin_value,sizeof pin_value);if(strcmp(screen,"parental-canal-bloqueado")&&strcmp(screen,"parental-pin"))snprintf(previous,sizeof previous,"%s",screen);go("parental-pin");focus=20;}
 /* Back from the episode list: the series page, focus on Load episodes. */

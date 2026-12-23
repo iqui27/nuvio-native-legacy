@@ -899,6 +899,19 @@ static void test_identity_restore_and_invalidation(void) {
         "R3 Kids: volta a aba Filmes com titulos");
 }
 
+/* 10. A ficha de um titulo novo nao herda nada da ficha anterior. */
+static void test_ficha_nova(void) {
+  reset_vod_fixture();
+  go("vod-filmes"); focus = VOD_ITEM + 1; draw_step(16); draw_advance(700, 20);
+  select_item(1); draw_step(16);
+  CHECK(!strcmp(screen, "vod-titulo") && focus == 0, "Ficha: abre na acao principal");
+  focus = 813; go("vod-busca");
+  select_item(3);
+  CHECK(!strcmp(screen, "vod-titulo") && focus == 0, "Ficha pela busca: foco na acao principal, nao em Buscar");
+  focus = 813; go("vod-busca"); go("vod-titulo");
+  CHECK(focus == 813, "Voltar a mesma ficha devolve o foco em Buscar");
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   const char *d = getenv("NUVIO_DADOS");
@@ -916,6 +929,7 @@ int main(void) {
   test_v10_and_v10b();
   test_states_v13_to_v18();
   test_identity_restore_and_invalidation();
+  test_ficha_nova();
 
   /* Limpeza para ASan/LSan 0 vazamentos */
   clear_catalog();
