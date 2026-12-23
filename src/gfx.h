@@ -991,6 +991,15 @@ void gfx_furo_raio(GfxRect r, float raio);
 // quando o alvo ou o estado corrente exige as passadas de sempre.
 int gfx_furo_veu_guia(float baixo);
 #endif
+// A CENA PARADA: `desenhar` pinta a tela inteira (fundo, furo, veus, dock) como
+// primeiro desenho da tela; depois de tres quadros iguais ela sai de uma copia numa
+// passada opaca, com os mesmos pixels. `desenhar` roda todo quadro (e as vezes duas
+// vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a copia:
+// GFX_CENA_*.
+enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENAS };
+extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+extern int gfx_cena_usos, gfx_cena_copias;
+void gfx_cena_parada(int i, void (*desenhar)(void *), void *ctx);
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.

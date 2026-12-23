@@ -2650,7 +2650,7 @@ static int gv_lista(void){return gv_overlay()||!gv_total_n||!strcmp(screen,"vazi
 
 /* --- movimento: o foco desliza, a grade rola, folhas e paginas entram ------- */
 static float gv_folha_t=1,gv_pag_t=1;
-static char gv_pag_de[48];static float gv_pag_ms=1e3f;   /* pagina que sai na troca */
+static char gv_pag_de[48];static float gv_pag_ms=1e3f,gv_pag_copia_ms=1e3f;   /* pagina que sai na troca */
 static float gv_rol,gv_rol_v,gv_tmin,gv_tmin_v;
 static int gv_reg;          /* controles desenhados agora entram no D-pad */
 /* Back history: each sheet over a sheet keeps the one below and its focus;
@@ -3246,7 +3246,7 @@ static void gv_saindo(const char *nome,void (*f)(void),float ms){
   gv_dt=dt;gv_reg=reg;sem_foco=sf;gd_sem_ponteiro=sp;gv_ff_parado=pa;gfx_opacidade_grupo=og;
 }
 /* A pagina que sai some em 80 ms embaixo da que entra, em vez de cortar. */
-static GfxMini gv_pag_copia;static float gv_pag_copia_ms=1e3f;
+static GfxMini gv_pag_copia;
 static int gv_pag_tarde;   /* a pagina de agora entrou com outra saindo */
 static void gv_pag_trocar(const char *nova,int vm5){
   if(strcmp(gv_pag_ult,nova)){
@@ -3519,10 +3519,11 @@ static void gv_screen(void){
      if(!gd_erro_faixa_visto){gd_erro_faixa_visto=1;gv_zone=7;focus=1710;}
    }else if(fx_tipo!=2)gd_erro_faixa_visto=0;}
   int topo=gv_lista();   /* Tabs and content share the same focus registry. */
-  gd_video();
+  int vm5=v21_vm5_volta();
+  GfxRect doca;
+  gd_video(gd_doca_parada_na_cena(vm5,&doca)?&doca:NULL);
   /* VM5 volta: o backdrop do VOD fica sobre o video e cruza quando a previa
    * reabre; as fileiras do VOD saem por cima da Grade, que entra sem subir. */
-  int vm5=v21_vm5_volta();
   if(vm5){v21_vm5_cena_a=v21_vm5_cena();v21_cena_desenhar();v21_vm5_cena_a=1;v21_vm5_fantasma(page_draw,v21_vm5_sai());}
   g5_sai_desenhar(gv_dt,mv_fantasma);
   gv_pag_trocar(ov?gv_pagina:screen,vm5);

@@ -391,7 +391,7 @@ static void v21_vm5_fantasma(void (*f)(void),float a){
   snprintf(screen,sizeof screen,"%s",cur);
 }
 static void v21_vm5_guia_conteudo(void){gd_pagina(0);}
-static void v21_vm5_guia_video(void){gd_video();}
+static void v21_vm5_guia_video(void){gd_video(NULL);}
 /* Leitura para as provas de movimento (sem efeito no desenho). */
 static __attribute__((unused)) float v21_vm5_ativo_sai(void){return v21_vm5.ativo?v21_vm5_sai():0;}
 static __attribute__((unused)) float v21_vm5_ativo_entra(void){return v21_vm5.ativo?v21_vm5_entra():1;}
