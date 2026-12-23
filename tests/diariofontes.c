@@ -65,10 +65,17 @@ void farolsinal_saida(const char *id, char tipo, int temporada, int episodio,
 }
 int corviva_cena_paleta(CorvivaPaleta *p) { if (p) memset(p, 0, sizeof *p); return 0; }
 
-unsigned cat_revisao_itens(void) { return 0; }
+static CatItem catFalso[130];
+static unsigned revCatFalso;
+static int nCatFalso, lidosCat, vistoCat[130];
+unsigned cat_revisao_itens(void) { return revCatFalso; }
 unsigned cat_revisao_conteudo(void) { return 0; }
-int cat_n(void) { return 0; }
-const CatItem *cat_item(int i) { (void)i; return NULL; }
+int cat_n(void) { return nCatFalso; }
+const CatItem *cat_item(int i) {
+  assert(i >= 0 && i < nCatFalso);
+  lidosCat++; vistoCat[i]++;
+  return &catFalso[i];
+}
 int contalib_n(void) { return 0; }
 const ContaLibItem *contalib_item(int i) { (void)i; return NULL; }
 unsigned contalib_vistos_revisao(void) { return revVistos; }
@@ -103,6 +110,26 @@ int main(void) {
 
   diario_iniciar();
   diario_dono("fontes-owner");
+
+  // Nomes do catalogo em fatias: nenhum quadro le mais de 48, todos entram, e
+  // uma revisao nova no meio da volta pede outra volta sem pular ninguem.
+  nCatFalso = 130;
+  for (int i = 0; i < nCatFalso; i++) {
+    snprintf(catFalso[i].imdb, sizeof catFalso[i].imdb, "ttfatia%03d", i);
+    snprintf(catFalso[i].tipo, sizeof catFalso[i].tipo, "movie");
+    snprintf(catFalso[i].titulo, sizeof catFalso[i].titulo, "Fatia %d", i);
+  }
+  revCatFalso = 1;
+  diariofontes_passo();
+  assert(lidosCat == 48);
+  revCatFalso = 2;                       // mudou com a volta pela metade
+  for (int q = 0; q < 3; q++) { lidosCat = 0; diariofontes_passo(); assert(lidosCat <= 48); }
+  for (int i = 0; i < nCatFalso; i++) assert(vistoCat[i] >= 1);
+  lidosCat = 0; diariofontes_passo(); assert(lidosCat == 0);   // parado, nao rele
+  nCatFalso = 0; revCatFalso = 3; diariofontes_passo();        // esvaziou: nada a ler
+  nCatFalso = 5; revCatFalso = 4; diariofontes_passo();        // encolheu: cursor volta
+  assert(lidosCat == 5);
+
   encherDiario();
 
   // Player concluido com o Diario no teto: a vez nao entra, mas gravado=0

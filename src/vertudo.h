@@ -29,6 +29,7 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *titulo);
 void vertudo_servidores(const char *chave);
 int  vertudo_aberta(void);
+int  vertudo_cabecalho_b8(void);   // o cabecalho das pranchas B8 (relogio a 48 do topo)
 // Cinema B (CF-20/21, CS-09/10): a proxima abertura (vertudo_colecao ou
 // vertudo_abrir) usa a grade do Cinema B, com `logo` no cabecalho. Vale so
 // para essa abertura.
