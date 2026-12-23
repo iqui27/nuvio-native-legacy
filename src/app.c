@@ -9595,13 +9595,19 @@ static void rotearDetalhe(void) {
       if (bloqueado) {
         cwTocarT = cwTocarE = 0;
         querTocar = 0; travaSegurouAlvo = travaE > 0;
-        if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
-        else if (doInicio && travaE > 0 && ciTrava) {
+        // O pedido espera a liberacao com alvo e intencao, venha da confirmacao,
+        // do botao da pagina, do Sense ou do card de retomada: senao "Assistir
+        // mesmo assim" volta como reproducao comum. Sem episodio no pedido, a
+        // trava segurou o do foco da pagina.
+        if (!confAplicado && (doInicio || cwRetomar) && ciTrava) {
           snprintf(confPend.imdb, sizeof confPend.imdb, "%s", ciTrava->imdb);
           snprintf(confPend.tipo, sizeof confPend.tipo, "%s", ciTrava->tipo);
-          confPend.t = travaT; confPend.e = travaE; confPend.ciclo = detail_ciclo();
-          confPend.doInicio = 1; confPend.deCw = cwRetomar; confPend.ativo = 1;
+          confPend.t = travaT; confPend.e = travaE;
+          if (travaE <= 0) detail_ep_foco(&confPend.t, &confPend.e);
+          confPend.ciclo = detail_ciclo(); confPend.doInicio = doInicio; confPend.deCw = cwRetomar;
+          confAplicado = 1;
         }
+        if (confAplicado) confPend.ativo = 1;
         cwRetomar = 0;
       }
     }
