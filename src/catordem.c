@@ -275,6 +275,20 @@ static const char *blobDe(const char *resposta, const char **fimOut) {
   return obj;
 }
 
+// A resposta que deixou `vivo` como esta. A conta manda a mesma em todo ciclo (e a
+// copia local ja a leu no arranque): rele-la no desenho custava 2,2 ms de um ARM de
+// servidor com 600 itens, bem mais numa TV, para devolver 0. So quem troca `vivo`
+// mexe aqui.
+static unsigned long long lidaHash;
+static size_t lidaTam;
+static unsigned long long somarResposta(const char *s, size_t *tam) {
+  unsigned long long h = 14695981039346656037ULL;
+  const char *p = s;
+  for (; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+  *tam = (size_t)(p - s);
+  return h;
+}
+
 int catordem_ler(const char *resposta) {
   unsigned long long antes;
   int nAntesOrdem, nAntesOcultos, mudou = 0;
@@ -290,9 +304,10 @@ int catordem_ler(const char *resposta) {
     "home_catalog_disabled", "disabled"
   };
   alvo = vivo;                    // so este fio troca `vivo`: ler sem trava
-  antes = assinaturaLida();
-  nAntesOrdem = nOrdem; nAntesOcultos = nOcultos;
   if (!resposta || !*resposta) { printf("[catordem] resposta vazia\n"); return 0; }
+  size_t tam;
+  unsigned long long hash = somarResposta(resposta, &tam);
+  if (tam == lidaTam && hash == lidaHash) return 0;
   blob = blobDe(resposta, &fim);
   // DIZ QUAL DOS CASOS E. Este ponto ja devolveu 0 em silencio uma vez, e do
   // lado de fora "a home nao obedeceu" ficava indistinguivel de "o servidor
@@ -314,6 +329,8 @@ int catordem_ler(const char *resposta) {
     return 0;
   }
 
+  antes = assinaturaLida();
+  nAntesOrdem = nOrdem; nAntesOcultos = nOcultos;
   // Monta na bancada que NAO esta publicada; se nenhum formato responder, `vivo`
   // continua intacto e nada precisa ser desfeito.
   nAlem = 0;
@@ -351,6 +368,7 @@ int catordem_ler(const char *resposta) {
   temNLanc = nlNovo; valNLanc = vnlNovo; temSublinhado = suNovo; valSublinhado = vsuNovo;
   if (mudou) revisao++;
   pthread_mutex_unlock(&trava);
+  lidaHash = hash; lidaTam = tam;
   // Imprime TAMBEM quando nao mudou nada, e dizendo qual dos dois casos e. Uma
   // conta sem ordem configurada e uma leitura que falhou davam a mesma linha
   // (nenhuma), e "a home nao obedeceu" nao tem como ser respondido assim.
@@ -497,6 +515,7 @@ void catordem_esquecer(void) {
   revisao++;
   temOrdem = 0;
   temNLanc = valNLanc = temSublinhado = valSublinhado = 0;
+  lidaTam = 0;
   memset(bancas, 0, sizeof bancas);   // zera as duas: n=0 e sem chave de quem saiu
   pthread_mutex_unlock(&trava);
 }
