@@ -374,7 +374,7 @@ int main(int argc, char **argv) {
   dados_iniciar(dados);
   snprintf(aj, sizeof aj, "idioma %s\nidiomaAutoLocal 0\nhomeLayoutLocal 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n"
            "seekrLocal 0\nseekrFitaLocal 0\npausaElencoLocal 0\nnotaEpisodio 3\nchaptersKindsLocal 7\n%s%s",
-           idioma ? idioma : sev ? "1" : "0", getenv("ACENTO") ? "focoAcentoLocal 0\n" : "", getenv("REDUZIDO") ? "animacoes 1\n" : "");
+           idioma ? idioma : sev ? "1" : "0", getenv("ACENTO") ? "focoAcentoLocal 0\n" : "", getenv("REDUZIDO") ? "performanceAutoVersaoLocal 1\nanimacoes 1\n" : "");
   assert(dados_gravar("ajustes.txt", aj));
   assert(dados_gravar("ajustes-p1.txt", "marcarCenaLocal 0\noQuePerdiLocal 0\npausaElencoLocal 0\nnotaEpisodio 3\nchaptersKindsLocal 7\n"));
   assert(dados_gravar("perfis.txt", sev ? "1\t0\t1\t0\t#44308C\tAna\t\t\t0\n" : "1\t0\t1\t0\t#44308C\tMarina\t\t\t0\n"));
@@ -418,6 +418,7 @@ int main(int argc, char **argv) {
   subirPausa();
   addonDeMentira();   /* depois do arranque: a sessao de mentira esquece a lista */
   printf("AJUSTES acento=%d reduzido=%d vidro=%d\n", ajustes_foco_acento(), ajustes_animacoes_reduzidas(), ajustes_vidro());
+  assert(ajustes_animacoes_reduzidas() == (getenv("REDUZIDO") != NULL));
   if (sev) { espera(1500); foto("TOWCD"); return 0; }
   if (!strcmp(cena, "conta")) { voltaCompleta(); return 0; }
   if (!strcmp(cena, "pergunta")) historicoTocando();
