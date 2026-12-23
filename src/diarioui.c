@@ -1159,12 +1159,13 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
 }
 
 // G08: ha uma fonte ligada, mas a TV esta sem rede. A folha vira uma pergunta
-// curta; sem conta, D-11 (Entrar) continua valendo.
-static int syncSemRede(int semConta) {
+// curta. Sem fonte ligada a rede nao muda nada: D-11 (Entrar) continua valendo,
+// e a conta com o Cofre desligado mantem a folha com o interruptor.
+static int syncSemRede(int semConn) {
 #ifdef NV_DIARIOUI_TEST
-  if (S.syncSimAtivo) return S.syncSimOffline && !semConta;
+  if (S.syncSimAtivo) return S.syncSimOffline && !semConn;
 #endif
-  return !semConta && rede_saude_offline();
+  return !semConn && rede_saude_offline();
 }
 static int syncFolhaSemRede(void) {
   DiarioNuvemStatus st;
@@ -1172,7 +1173,7 @@ static int syncFolhaSemRede(void) {
   int coErr, trErr, siErr, semConn, semConta;
   consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                 &coErr, &trErr, &siErr, &semConn, &semConta);
-  return syncSemRede(semConta);
+  return syncSemRede(semConn);
 }
 
 static int syncDisponivel(void) {
@@ -2289,7 +2290,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
-    if (syncSemRede(semConta)) {   // G08: so Fechar responde
+    if (syncSemRede(semConn)) {   // G08: so Fechar responde
       if (ok) fecharFolha();
     } else if (semConta) {
       S.syncFoco = 0;
@@ -2586,7 +2587,7 @@ const char *diarioui_foco_chave(void) {
     int c1, c2, c3, semConn, semConta;
     consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
     if (semConta) return "sync:entrar";
-    if (syncSemRede(semConta)) return duChave("sync", "fec", "har");
+    if (syncSemRede(semConn)) return duChave("sync", "fec", "har");
     if (semConn) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
     return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
   }

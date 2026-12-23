@@ -1689,6 +1689,19 @@ int main(void) {
   tecla(SDLK_RETURN); // aciona toggle Cofre (nao Sincronizar)
   assert(gNuvemDefinirChamadas == 1 && gSyncChamadas == 0);
 
+  // Sem rede e sem nenhuma fonte ligada: a folha nao vira a pergunta que so
+  // fecha, e o Cofre continua ao alcance. Com o Cofre ligado, G08.
+  diarioui_teste_sync_offline(1, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  desenharQuadro();
+  tecla(SDLK_RETURN);
+  assert(gNuvemDefinirChamadas == 2 && gSyncChamadas == 0);
+  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
+  diarioui_teste_sync_offline(0, 0);
+
   // D-15: Cofre desligado mas Trakt ativo permite Sync now
   diarioui_teste_sync_sim_ex(1, 1, 0, "Connected", 1, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
   diarioui_teste_abrir_sync();
