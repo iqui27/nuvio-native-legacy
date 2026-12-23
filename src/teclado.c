@@ -6,6 +6,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "fusao.h"
 #include "focovivo.h"
 #include "layout.h"
 #include "fluxo00_ui.h"
@@ -174,11 +175,10 @@ static int imeOk(void) {
 }
 // No .tpk a voz e o botao de microfone das BUSCAS (teclado da Samsung, Voz.cs):
 // o teclado modal (chaves, nomes) fica sem o "Falar".
-static int vozOk(void) {
-  if (ehSegredo || (fluxo00 && ehSenha)) return 0;
-  return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado();
-}
-static int celOk(void) { return (forcaCel >= 0 ? forcaCel : celb_digitar_disponivel()) && !semCel; }
+static int vozAparelho(void) { return forcaVoz >= 0 ? forcaVoz : st_voz_disponivel() && !texto_sistema_voz_pelo_teclado(); }
+static int celAparelho(void) { return forcaCel >= 0 ? forcaCel : celb_digitar_disponivel(); }
+static int vozOk(void) { return !ehSegredo && !(fluxo00 && ehSenha) && vozAparelho(); }
+static int celOk(void) { return !semCel && celAparelho(); }
 // Ajuste "Teclado" (Android): 0 automatico, 1 so a grade do app, 2 o teclado do
 // sistema direto. Onde o ajuste nao existe (Mac) st_teclado_modo() e 0.
 static int modoTeclado(void) { return st_teclado_modo(); }
@@ -1043,7 +1043,7 @@ static void okBarra(void) {
 }
 
 void teclado_comecar_maiusculas(void) { if (emCamadas) caixa = 2; }
-int teclado_voz_disponivel(void) { return vozOk(); }
+int teclado_voz_disponivel(void) { return teclado_modo_existe(TECLADO_MODO_FALAR); }
 void teclado_voz_abrir(void) {
   if (!teclado_aberto() || !vozOk()) return;
   fileira = -1; coluna = TE_B_FALAR;
@@ -1076,8 +1076,12 @@ static int barraValida(int c) {
   for (i = 0; i < k; i++) if (col[i] == c) return 1;
   return 0;
 }
+// Fechado, responde pelo aparelho: as restricoes do ultimo campo (senha, e-mail)
+// ficam ate a proxima abertura e nao valem para o botao que ainda vai abrir.
 int teclado_modo_existe(int modo) {
-  return modo == TECLADO_MODO_FALAR ? vozOk() : modo == TECLADO_MODO_CELULAR ? celOk() : 0;
+  if (modo == TECLADO_MODO_FALAR) return aberto ? vozOk() : vozAparelho();
+  if (modo == TECLADO_MODO_CELULAR) return aberto ? celOk() : celAparelho();
+  return 0;
 }
 void teclado_iniciar_modo(int modo) {
   int c = modo == TECLADO_MODO_FALAR ? TE_B_FALAR : TE_B_CEL;
@@ -1842,14 +1846,12 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
   }
   if (!aberto && !fechandoFluxo00 && resultado == TECLADO_PRONTO && emailCompacto()) return;
   { float alvo = (aberto && celb_embutido(CELB_TECLADO)) ? 1.0f : 0.0f;
-    animQr = ajustes_animacoes_reduzidas() ? alvo : anim_mola(animQr, alvo, dt, NV_MOLA_TELA); }
+    animQr = fusao_mola(animQr, alvo, dt, NV_MOLA_TELA); }
   for (c = 0; c < TE_B_N; c++)
     animBarra[c] = anim_mola(animBarra[c], (aberto && fileira < 0 && coluna == c) ? 1.0f : 0.0f,
                              dt, NV_MOLA_FOCO);
   if (!aberto && anim < 0.002f) { anim = 0.0f; return; }
-  anim = ajustes_animacoes_reduzidas()
-           ? (aberto ? 1.0f : 0.0f)
-           : anim_mola(anim, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  anim = fusao_mola(anim, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   for (f = 0; f < nFileiras; f++)
     for (c = 0; c < nCols; c++) {
       float alvo = (aberto && f == fileira && c == coluna) ? 1.0f : 0.0f;
@@ -2328,7 +2330,7 @@ static void deDesenhar(Uint32 agora) {
   ph = 48.0f + (kickerAtual[0] ? 26.0f : 0.0f) + 50.0f +
        (dicaAtual[0] ? 10.0f + txt_bloco(TXT_AJ_SUB, dicaAtual, 0, 0, 0, 0, 0, ew, 28.5f, 0, 3) : 0.0f) +
        28.0f + 72.0f + 36.0f + 56.0f + 40.0f;
-  dy = (1.0f - a) * 24.0f;
+  dy = anim_politica_reduzida ? 0.0f : (1.0f - a) * 24.0f;
   px = (NV_TELA_W - pw) * 0.5f; py = (NV_TELA_H - ph) * 0.5f + dy;
   { GfxRect p = { px, py, pw, ph };
     float raio = 28.0f / p.h;

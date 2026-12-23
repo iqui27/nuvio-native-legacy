@@ -2263,9 +2263,12 @@ static void desenhaFaixaAberta(const CatItem *ci, int r, float px, float py,
     // O logo ocupa a esquerda da mesma faixa. Se os outros chips consumirem
     // todo o espaço, omitir o par é melhor que atravessar o logo ou o canto
     // arredondado do card.
-    if (badgeX >= xMin) {
+    // No meio da abertura o cartao alarga e passa a caber: o selo acende, nao pula.
+    static char donoSelo;
+    float cabe = foco_vivo(&donoSelo, (int)((uintptr_t)ci >> 4), badgeX >= xMin);
+    if (cabe > 0.004f) {
       cx = badgeX;
-      badge_imdb(cx, cy + (ch - BADGE_H) * 0.5f, imdbRating, 0, a);
+      badge_imdb(cx, cy + (ch - BADGE_H) * 0.5f, imdbRating, 0, a * cabe);
     }
   }
   // 5. Progresso em andamento: fio na base, dentro do raio do card.
@@ -2463,6 +2466,7 @@ static float alturaTotalFil(int r) {
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
 static float alfaFileiraHomeBase(int r, float y, float topo, float corte);
+static float subidaTrecho(int r);
 // ROW STYLE ABERTO: a previa e a fileira inteira, mesmo quando ela sobe acima do
 // lugar de sempre para caber (o esvanecer do topo a apagava); as de cima saem.
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
@@ -2475,6 +2479,9 @@ static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
   // passava de y 480 e apagava.
   if (m6_ativo()) topo -= m6SubidaAviso;
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
+  // Ao quadrado: o titulo da fileira que sobe passa por cima dos cartoes desta,
+  // e na reta os dois textos ficavam a meio tom no mesmo lugar.
+  if (subidaTrecho(r) > 0.0f) fade *= fade;
   if (m6_ativo() && !m6_dinamica()) {
     float passoV = HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
     float alcance = fmaxf(passoV * 0.82f, 80.0f);
@@ -5151,7 +5158,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
 
   const int motionReduzido = ajustes_animacoes_reduzidas();
   { float alvoSob = homeSobMenu ? 0.0f : 1.0f;
-    sobMenuFade = motionReduzido ? alvoSob
+    float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+    sobMenuFade = motionReduzido ? anim_clamp(alvoSob, sobMenuFade - passo, sobMenuFade + passo)
                 : anim_mola(sobMenuFade, alvoSob, dt, NV_MOLA_TELA); }
 #ifdef NV_TOUCH_UI
   toqueHeroAtualizar(dt, agora, heroOculto, motionReduzido);
@@ -5492,9 +5500,13 @@ static void home_atualizar_(float dt, Uint32 agora) {
       int col = r == foco.fileira ? foco.coluna : foco.colunaLembrada[r];
       float abre = (r == expFileira && col == expColuna) ? expAbre : 0.0f;
       float alvo = alvoScrollFil(r, col, scrollX[r], abre);
+      // SETA SEGURADA: a 20 cartoes por segundo a mola fica ~3,5 passos atras e o
+      // foco corria fora da tela. Acima de um passo e meio de atraso ela aperta
+      // (ate 2x); o passo solto continua na mola de sempre.
+      const float atraso = fabsf(alvo - scrollX[r]) / fmaxf(passoFil(r), 1.0f);
       if (fileiras[r].tipo != FILEIRA_PALCO)
         scrollX[r] = anim_mola2_reduzida(&velX[r], scrollX[r], alvo, dt,
-                                       NV_MOLA2_SCROLL, motionReduzido);
+                                       NV_MOLA2_SCROLL * anim_clamp(atraso / 1.5f, 1.0f, 2.0f), motionReduzido);
     }
   }
 
@@ -7753,7 +7765,10 @@ static void desenhaHero(Uint32 agora, float saida) {
       }
       // Em cinema o botao e o contador nao se desenham (o itemFoco la embaixo
       // segue valendo: a tecla que devolve a UI nao pode abrir o titulo errado).
-      float aBtn = aBotao * (1.0f - cin) * heroVisivelToque();
+      // Na Moderna ele apaga nos primeiros 60 % da rolagem: ate o fim, a pilula a
+      // meio tom ficava por tras do titulo da fileira que sobe.
+      float aBtn = (lay == HOME_LAYOUT_MODERNA && !retomada ? anim_clamp((aBotao - 0.4f) / 0.6f, 0.0f, 1.0f) : aBotao) *
+                   (1.0f - cin) * heroVisivelToque();
       if (aBtn > 0.004f) {
         // Nos layouts novos o botao existe SEMPRE; so aceso (na cor de realce)
         // com o foco no destaque. Na Moderna ele so aparece com o foco la.
@@ -7769,12 +7784,11 @@ static void desenhaHero(Uint32 agora, float saida) {
         // O rotulo usa o MESMO corpo (TXT_DET_BOTAO, botoes.h) e a MESMA tinta
         // que botao_superficie devolve para este foco: antes era TXT_ILHA_NOME
         // 24/600 com ajustes_tinta_foco, mais pesado e fora da pilula do app.
-        TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
+        TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 255, 255, 255, 255);
         float bh = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
         if (retomada) {
-          unsigned tinta = btnFoco ? NV_C_P8_MANAGE_INK : NV_C_GLASS_FG_88;
-          lb = txt_linha(TXT_PAPEL_LABEL, rot, GFX_TOK_BYTES(tinta), 255);
+          lb = txt_linha(TXT_PAPEL_LABEL, rot, 255, 255, 255, 255);
           bw = fmaxf(269.0f, lb.w + 2 * NV_SP_BLOCKS);
         }
         float by = actionY;
@@ -7829,22 +7843,27 @@ static void desenhaHero(Uint32 agora, float saida) {
         } else {
         // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
-        if (retomada && btnFoco) {
-          fluxo00_luz(bt, aBtn);
-          fluxo00_papel(bt, bt.h * 0.5f, aBtn);
-        }
         // Resting actions share the cached frost sheet, including glass off.
-        else if (bf < 0.996f) gfx_vidro_folha(bt, 0.5f, aBtn * (1.0f - bf));
+        if (bf < 0.996f) gfx_vidro_folha(bt, 0.5f, aBtn * (1.0f - bf));
         // O TRIANGULO DE REPRODUZIR NAO ENTRA AQUI. Ele e a marca universal de
         // "comeca agora" e este botao nao comeca nada; desenha-lo seria a mesma
         // mentira do rotulo, so que em forma.
-        if (retomada || bf < 0.996f)
-          txt_desenhar_alpha(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f, retomada ? aBtn : aBtn * (1.0f - bf));
-        if (!retomada && bf > 0.004f) {
-          unsigned tb = botao_superficie_rgb(bt, 1.0f, aBtn * bf);
-          lb = txt_linha(TXT_DET_BOTAO, rot, GFX_RGB_BYTES(tb), 255);
-          txt_desenhar_alpha(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f, aBtn * bf);
-        }
+        // Uma linha so, com a tinta virando no meio do foco: duas linhas a meio
+        // tom sobre a pilula a meio tom apagavam o rotulo por dois quadros.
+        { float de[3] = { 0.96f, 0.96f, 0.96f }, ate[3] = { 1.0f, 1.0f, 1.0f };
+          const float v = anim_clamp((bf - 0.38f) / 0.24f, 0.0f, 1.0f);
+          if (retomada) {
+            const float cl[3] = { GFX_TOK_RGB(NV_C_GLASS_FG_88) }, es[3] = { GFX_TOK_RGB(NV_C_P8_MANAGE_INK) };
+            memcpy(de, cl, sizeof de); memcpy(ate, es, sizeof ate);
+            if (bf > 0.004f) { fluxo00_luz(bt, aBtn * bf); fluxo00_papel(bt, bt.h * 0.5f, aBtn * bf); }
+          } else if (bf > 0.004f) {
+            unsigned tb = botao_superficie_rgb(bt, 1.0f, aBtn * bf);
+            const float es[3] = { (float)((tb >> 16) & 255u) / 255.0f, (float)((tb >> 8) & 255u) / 255.0f,
+                                  (float)(tb & 255u) / 255.0f };
+            memcpy(ate, es, sizeof ate);
+          }
+          txt_desenhar_tom(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f, anim_mistura(de[0], ate[0], v),
+                           anim_mistura(de[1], ate[1], v), anim_mistura(de[2], ate[2], v), aBtn); }
 
         // PONTOS DE PAGINA no lugar do "1 / 10" (dono, 06/10): no canto
         // direito, na altura do botao. Esquerda/direita do controle continuam
@@ -9149,8 +9168,8 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       if (tempoAno[r] < 1000.0f) tempoAno[r] = (float)ano;
       tempoAno[r] = anim_mola(tempoAno[r], (float)ano, dt, NV_MOLA_FOCO * 0.6f);
       snprintf(s, sizeof s, "%d", (int)(tempoAno[r] + 0.5f));
-      t = txt_linha(TXT_ROW_TITULO, s, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), 255);
-      if (focada) txt_desenhar(t, NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w, topoFil);
+      t = txt_linha(TXT_ROW_TITULO, s, 255, 255, 255, 255);
+      if (focada) txt_desenhar_tom(t, NV_TELA_W - ANC(NV_HOME_SAFE_RIGHT) - 150.0f - t.w, topoFil, ar, ag, ab, 1);
     } }
 }
 
@@ -9222,7 +9241,8 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
     gfx_card_forcar_cover_atual = (tipo == FILEIRA_DESTAQUE_QUADRADO ||
                                    tipo == FILEIRA_RETORNO ||
                                    tipo == FILEIRA_HEROI ||
-                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f : 0.0f;
+                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f
+                                   : gfx_card_forcar_cover_atual;   // o cartao no meio da abertura (cartaoCobre)
     gfx_tex_aspect_atual = tex_aspecto(caminho);
     // O esqueleto fica por baixo so enquanto a arte esvanece: um
     // desenho do tamanho do card por ~220 ms, e depois nenhum.
@@ -10223,7 +10243,7 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(tfKicker(f)));
     const float trk = 1.0f;
     float tw = txt_tracking(TXT_ROW_TITULO, rot, cr, cg, cb, -1, 0, 1, trk);
-    *tl = txt_linha_corta(TXT_ROW_TITULO, rot, cr, cg, cb, 255, maxW);
+    *tl = txt_linha_corta(TXT_ROW_TITULO, rot, 255, 255, 255, 255, maxW);
     if (tw > 0 && tw <= maxW) {
       const float ky = y - 12.0f, ty = y + 10.0f;
       txt_tracking(TXT_HERO_META, up, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255),
@@ -10232,7 +10252,7 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
       tl->w = (int)tw;
       return x0 + tw;
     }
-    txt_desenhar(*tl, x0, y);
+    txt_desenhar_tom(*tl, x0, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
     return x0 + tl->w;
   }
   if (homeRetratoTelefone()) {
@@ -10261,9 +10281,9 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     gfx_cor((GfxRect){ b.x - 2, b.y - 2, b.w + 4, b.h + 4 }, 0.5f, 0, 0, 0, 0.45f);
     gfx_cor(b, 0.5f, ar, ag, ab, 1.0f);
     if (k > 0.02f && f->verTudo) {
-      TxtLinha lv = txt_linha(TXT_HERO_META, "Ver tudo", (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), 255);
+      TxtLinha lv = txt_linha(TXT_HERO_META, "Ver tudo", 255, 255, 255, 255);
       float vx = bx + bw + 16.0f - (1.0f - k) * 10.0f, vy = cy - lv.h * 0.5f;
-      txt_desenhar_alpha(lv, vx, vy, k);
+      txt_desenhar_tom(lv, vx, vy, ar, ag, ab, k);
       gfx_icone((GfxRect){ vx + lv.w + 4.0f, cy - 11.0f, 22, 22 }, "aj_chevron-right", ar, ag, ab, k);
     }
     return bx + 54.0f;

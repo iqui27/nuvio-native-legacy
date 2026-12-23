@@ -39,6 +39,7 @@ void novcartao_dir(const char *dirArte);
 // player ou a pagina do titulo abertos espera, sem gastar a decisao.
 void novcartao_decidir(int homePronta, int playerAberto, int detalheAberto);
 int  novcartao_aberto(void);
+int  novcartao_cobre(void);         // aberto e assentado: ja nao se ve a tela de tras
 void novcartao_abrir(void);
 void novcartao_evento(const SDL_Event *e);
 void novcartao_atualizar(float dt, Uint32 agora);

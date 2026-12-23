@@ -14,6 +14,7 @@
 #include "ponteiro.h"
 #include "text.h"
 #include "nv_tokens.h"
+#include "tintafoco.h"
 #include "okgesto.h"
 // A ilha nasce na camada de quem chama: a tela e a da escala ATIVA.
 #define NV_ESCALA_TELA_ATIVA
@@ -95,7 +96,11 @@ int detmais_aberto(void) { return aberto; }
 float detmais_visivel(void) { return vis; }
 // A ilha esta no lugar do "…". No fim da volta ela ja e o circular: o botao
 // acende por baixo enquanto ela se desfaz, em vez de esperar a cauda da mola.
-int detmais_cobre(void) { return vis >= (aberto ? .003f : DM_SOLTA); }
+int detmais_cobre(void) {
+  // Reduzido: a caixa so acende, o circular fica por baixo ate ela cobrir.
+  if (estiloCb && ajustes_animacoes_reduzidas()) return vis >= .96f;
+  return vis >= (aberto ? .003f : DM_SOLTA);
+}
 int detmais_n(void) { return n; }
 int detmais_acao(int l) { return l >= 0 && l < n ? linhas[l] : -1; }
 int detmais_foco(void) { return foco; }
@@ -309,6 +314,7 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
   float ar, ag, ab;
   TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
   float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
+  unsigned tinta = tintafoco(NV_C_ACCENT_INK);
   ajustes_acento(&ar, &ag, &ab);
   faixaVisivel(animado, &ini, &ult);
   gfx_recorte(r.x, r.y, r.w, r.h);
@@ -320,8 +326,8 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
                      : anim_atraso(cbT, 1, fmaxf(0, k) * fminf(DM_CASCATA_MS / (float)linhasVisiveis(), (float)NV_MOTION_STAGGER_MS), 180.0f));
     float f = linhaFoco(i, animado);
     float cr, cg, cb, ci;
-    TOM(NV_C_GLASS_FG, NV_C_ACCENT_INK, f, cr, cg, cb);
-    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_ACCENT_INK), f);
+    TOM(NV_C_GLASS_FG, tinta, f, cr, cg, cb);
+    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(tinta), f);
     float direita = l.x + l.w - 20.0f;
     TxtLinha t;
     if (i > ini && grupoCb(acao) != grupoCb(linhas[i - 1]))
@@ -427,7 +433,8 @@ int detmais_pediu_nativa(void) { int a = nativaPend; nativaPend = -1; return a; 
 // e o miolo $glass-modal por cima, com o raio da ilha.
 static void superficie(GfxRect r, float raio, float a) {
   if (r.h <= 0.0f || r.w <= 0.0f) return;
-  gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR, NV_C_FLOW00_SHADOW);
+  gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR,
+                   (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * a));
   { int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);

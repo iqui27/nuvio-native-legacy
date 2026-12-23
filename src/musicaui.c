@@ -14,6 +14,7 @@
 #include "teclavoltar.h"
 #include "nv_tokens.h"
 #include "extras.h"
+#include "detail_troca.inc"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -282,6 +283,9 @@ static void eventoCb(const SDL_Event *e) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (e->key.repeat) return;
     if (f == 3) { ui.qrMostra = !ui.qrMostra; return; }
+    // A previa veio pausada da secao Musica (CB-12): OK nela continua de onde
+    // parou, em vez de encerrar.
+    if (ui.p.ativa && ui.pausado && (f == 1 || f - 5 == ui.p.faixa)) { musicaui_previa_pausar(0); return; }
     if (f == 1 || f == 2) { if (ui.p.ativa) parar(); else tocar(-1, f == 2); ui.foco = f; return; }
     if (f >= 5) { if (ui.p.ativa && ui.p.faixa == f - 5) parar(); else tocarDesde(f - 5); ui.foco = f; }
     return;
@@ -350,7 +354,8 @@ void musicaui_atualizar(Uint32 agora) {
     if (!musicaui_visivel()) return;
     float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
     aberturaTick=agora;
-    abertura=anim_mola2_reduzida(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24,ajustes_animacoes_reduzidas());
+    if (ajustes_animacoes_reduzidas()) { if (dt > 0) abertura=cbRampa(abertura,ui.aberta ? 1 : 0,fminf(dt,.05f),1); aberturaVel=0; }
+    else abertura=anim_mola2(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24);
     if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
   }
   ui.agora = agora;
@@ -428,6 +433,22 @@ static void faixasVisiveis(int *ini, int *fim) {
 static float faixaBorda(float k) {
   return 1.0f - anim_clamp(fmaxf(-k, k - (float)(MUS_POR_PAGINA - 1)) * 1.4f, 0.0f, 1.0f);
 }
+// Com a tecla segurada o foco corre na frente da lista. A placa dele espera na
+// ponta da janela (*vaga) e as faixas passam por baixo, em vez de sumir com ele.
+static float focoPreso(float *vaga) {
+  int alvo = ui.foco - 5, k = (int)ui.rolY, fim = (int)ceilf(ui.rolY) + MUS_POR_PAGINA - 1;
+  float v = 0.0f;
+  *vaga = 0.0f;
+  if (alvo >= 0 && alvo < k) k = alvo;
+  if (alvo > fim) fim = alvo;
+  for (; k <= fim && k < ui.a.n; k++) {
+    float lin = (float)k - ui.rolY, f;
+    if (lin >= 0.0f && lin <= (float)(MUS_POR_PAGINA - 1)) continue;
+    f = focoDe(5 + k);
+    if (f > v) { v = f; *vaga = lin < 0.0f ? 0.0f : (float)(MUS_POR_PAGINA - 1); }
+  }
+  return v;
+}
 static float ease(float t) { if (t < 0) return 0; if (t > 1) return 1; return 1 - powf(1 - t, 5); }
 static void texto(TxtEstilo estilo, const char *s, float x, float y, float w, float alpha) {
   TxtLinha l = txt_linha_corta(estilo, s, 243, 242, 239, 255, w);
@@ -490,6 +511,7 @@ static GfxRect misturar(GfxRect a, GfxRect b, float k) {
   return (GfxRect){a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,a.w+(b.w-a.w)*k,a.h+(b.h-a.h)*k};
 }
 GfxRect musicaui_painel(void) {
+  if (ajustes_animacoes_reduzidas()) return MODAL;   // so a opacidade anda
   return misturar(origem.w>0 ? origem : (GfxRect){280,158,1360,765},MODAL,abertura);
 }
 static void rotulo(TxtEstilo e, const char *s, float x, float y, float w, float tom, float a, int direita) {
@@ -560,21 +582,21 @@ static void desenharCb(Uint32 agora) {
   p = red ? CB_MODAL : misturar(ini, CB_MODAL, k);
   raio = (float)NV_R_CARD + ((float)NV_R_ISLAND - (float)NV_R_CARD) * (red ? 1.0f : k);
   {
-    float pa = red ? k : anim_clamp(k * 3.0f, 0.0f, 1.0f);
+    float pa = anim_clamp(k * (red ? 2.0f : 3.0f), 0.0f, 1.0f);
     gfx_sombra_caixa(p, raio, 0, 24, 64, (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * pa));
     campo = musicaui_campo(1, ui.a.capa, CB_MODAL, (GfxRect){ -156, -206, 1200, 1200 }, 70.0f, 0.55f, NV_C_GLASS_BG, 1);
     if (campo) gfx_arte_cover(p, campo, CB_MODAL.w / CB_MODAL.h, raio, 0, pa);
     else corTok(p, raio / p.h, NV_C_GLASS_BG, pa);
   }
-  c = red ? k : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
-  dx = (1.0f - c) * 48.0f;
+  c = red ? cbMeia(k) : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
+  dx = red ? 0.0f : (1.0f - c) * 48.0f;
   // Capa (ou o QR) — a capa viaja; o QR nasce no lugar dela.
-  ui.qrT = red ? (float)ui.qrMostra : anim_rampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
+  ui.qrT = cbRampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
   capaR = red ? CB_CAPA : misturar(ini, CB_CAPA, k);
   capa = tex_obter_larg(ui.a.capa, 600);
   if (ui.qrT < 0.999f) {
     gfx_sombra_caixa(capaR, (float)NV_R_CARD, 0, 16, 40,
-                     (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (1.0f - ui.qrT)));
+                     (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (red ? k : 1.0f) * (1.0f - ui.qrT)));
     if (capa) gfx_arte_cover(capaR, capa, 1.0f, (float)NV_R_CARD, 0, (red ? k : 1.0f) * (1.0f - ui.qrT));
   }
   if (ui.qrT > 0.001f && ui.qr) {
@@ -632,7 +654,9 @@ static void desenharCb(Uint32 agora) {
     {
       int f, ini7, fim7;
       static const char tocaVivo;
+      float vaga, preso = focoPreso(&vaga);
       faixasVisiveis(&ini7, &fim7);
+      corTok((GfxRect){ x, 438.0f + 64.0f * vaga, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, c * preso);
       for (f = ini7; f <= fim7; f++) {
         int toca = ui.p.ativa && ui.p.faixa == f;
         float lin = (float)f - ui.rolY, fo = focoDe(5 + f), tv = foco_vivo(&tocaVivo, f, toca);
@@ -645,7 +669,7 @@ static void desenharCb(Uint32 agora) {
         y = 438.0f + 64.0f * lin;
         ry = y + (1.0f - e) * (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1 ? (float)NV_MOTION_ENTER_DY : 0.0f);
         corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG, e * tv * (1.0f - fo));
-        corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
+        if (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1) corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
         if (lin > 0.5f)
           corTok((GfxRect){ x + 20, ry, 928, 1 }, 0, NV_C_GLASS_SEG, e * (1.0f - forte) * (1.0f - fmaxf(fAnt, tAnt)));
         if (tv > 0.002f) equalizador(x + 20, ry + 16, !ui.pendente && !ui.pausado, e * tv);
@@ -683,11 +707,12 @@ void musicaui_desenhar(Uint32 agora) {
   gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,(ajustes_vidro() ? .30f : .42f)*k);
   gfx_rect((GfxRect){p.x-p.w*.03f,p.y+p.h*.02f,p.w*1.06f,p.h*1.08f},0,GFX_SOMBRA,.36f,0,0,36/p.w,0,0,0,k);
   // Same material as the card, so the morph reads as one surface.
-  gfx_cor(p,raio,.04f,.05f,.07f,1);
+  float pa=ajustes_animacoes_reduzidas() ? k : 1;
+  gfx_cor(p,raio,GFX_TOK_RGB(NV_C_HOME21_C_0A0D12),pa);
   GLuint capa = tex_obter_larg(ui.a.capa, 600);
   GLuint ambiente=musicaui_ambiente(ui.a.capa);
-  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,ajustes_vidro() ? .9f : 1);
-  gfx_anel(p,raio,1,1,1,1,.09f);
+  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,pa*(ajustes_vidro() ? .9f : 1));
+  gfx_anel(p,raio,1,1,1,1,.09f*pa);
   GfxRecorteAnt corte=gfx_recorte_dentro(p.x,p.y,p.w,p.h);
   gfx_transformar(0,0,s,p.x,p.y);
   gfx_opacidade_grupo=previousAlpha*(ajustes_animacoes_reduzidas() ? k : ease((k-.4f)/.6f));
@@ -746,10 +771,12 @@ void musicaui_desenhar(Uint32 agora) {
   float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
   float tinta = ajustes_tinta_foco()/243.0f;
   faixasVisiveis(&ini1, &fim1);
-  float grupo = gfx_opacidade_grupo;
+  float grupo = gfx_opacidade_grupo, vaga, preso = focoPreso(&vaga);
+  if (preso > 0) gfx_cor((GfxRect){x,344+vaga*58+hy,w,58},20.0f/58,ar,ag,ab,preso);
   for (int k = ini1; k <= fim1; k++) {
     int playing = ui.p.ativa && ui.p.faixa == k;
-    float j = k-ui.rolY, y = 344+j*58+hy, f = focoDe(5+k), tom = 1+(tinta-1)*f;
+    float j = k-ui.rolY, y = 344+j*58+hy, dentro = j >= 0 && j <= MUS_POR_PAGINA-1, f = dentro ? focoDe(5+k) : 0;
+    float tom = 1+(tinta-1)*fmaxf(f, preso*anim_clamp(1-fabsf(j-vaga),0,1));
     gfx_opacidade_grupo = grupo*faixaBorda(j);
     // Focused row takes the accent fill like the buttons, text flips to the focus ink.
     if (f > 0) gfx_cor((GfxRect){x,y,w,58},20.0f/58,ar,ag,ab,f);

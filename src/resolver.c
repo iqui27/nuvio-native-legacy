@@ -34,6 +34,7 @@
 #include "addons.h"
 #include "ajustes.h"
 #include "modal21.h"
+#include "plrcurva.h"
 #include "anim.h"
 #include "avisos.h"
 #include "botoes.h"
@@ -76,6 +77,7 @@
 #define Q_H        1080.0f
 #define MARGEM      120.0f
 #define ABRIR_MS    320.0f
+#define CENA_MS     240.0f   // troca de cena: a folha inteira muda, um pouco mais devagar que um miolo
 #define FECHAR_MS   180.0f
 #define MAX_ITENS    24
 #define VISIVEIS      3     // linhas de "Registros enviados" na tela
@@ -1232,8 +1234,7 @@ static int sonda_disparar(void) {
 
 static void veredito_entrar(void) {
   etapaFinal = etapa_visual((int)luzAlvo - 1);
-  transicao = fase == RESOLVER_FASE_CADEIA && resolverregra_mascara(sint) &&
-              !ajustes_animacoes_reduzidas() ? 0.0f : 1.0f;
+  transicao = fase == RESOLVER_FASE_CADEIA && resolverregra_mascara(sint) ? 0.0f : 1.0f;
   if (soDiagnostico && rede_curta()) {
     if (SENSE_TEM(sense_rede_ler)) sense_rede_ler(&serie);
     if (pPrimF == FAROL_A_FONTE_MENOR) fonteDiag.alturaAlternativa = altura_alternativa();
@@ -1773,7 +1774,7 @@ static void cena_passo(float dt, int red) {
     cenaT = entrada > 0.5f ? 0.0f : 1.0f;
   }
   vista = (Vista){ fase, foco, envModo, sint, maisOpcoes };
-  cenaT = anim_rampa(cenaT, 1.0f, dt, red ? 120.0f : MODAL21_TROCA_MS);
+  cenaT = red ? passoFadeReduzido(cenaT, 1.0f, dt) : anim_rampa(cenaT, 1.0f, dt, CENA_MS);
 }
 
 void resolver_atualizar(float dt, Uint32 agora) {
@@ -1788,7 +1789,7 @@ void resolver_atualizar(float dt, Uint32 agora) {
   if (aberto) {
     atualizar_falha_recente();
     if (fase == RESOLVER_FASE_VEREDITO && transicao < 1.0f)
-      transicao = red ? 1.0f : anim_rampa(transicao, 1.0f, dt, 160.0f);
+      transicao = red ? passoFadeReduzido(transicao, 1.0f, dt) : anim_rampa(transicao, 1.0f, dt, 160.0f);
     cadeia_passo(dt > 0.0f ? dt * 1000.0f : 0.0f);
     // Segurar OK em "Desligar o HDR": a dica sobe depois do toque e a acao
     // duravel vence em NV_HOLD_MS (convencao segurar.h/ctxhold). A execucao e
@@ -1816,8 +1817,8 @@ void resolver_atualizar(float dt, Uint32 agora) {
   }
   cena_passo(dt, red);
   if (!aberto && entrada < 0.002f) { entrada = 0.0f; return; }
-  if (red) { entrada = aberto ? 1.0f : 0.0f; return; }
-  entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  if (red) entrada = passoFadeReduzido(entrada, aberto ? 1.0f : 0.0f, dt);
+  else entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
 
 #ifdef RESOLVER_TESTE

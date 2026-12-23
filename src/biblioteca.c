@@ -91,6 +91,9 @@
 #include "relogiocap.h"
 #include "teclado.h"
 #include "trakt.h"
+#include "artechega.h"
+#include "textopeso.h"
+#include "fusao.h"
 #include <pthread.h>
 #include "simkl.h"
 #include "gfx.h"
@@ -1673,7 +1676,12 @@ static float bibEase(float t) { return bibBezier(anim_clamp(t, 0.0f, 1.0f), 0.2f
 // lista) so fundem. Reduzido: fade de 120 ms, sem deslocamento.
 static float vistaVelhaA(void) {
   if (vistaTipo == 1) return valor06(modoSaiA, bibRelogioAtual());
-  return 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
+  float v = 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
+  // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes e
+  // saem depressa; os cartazes, que enchem a area, descem ate as linhas estarem la.
+  if (vistaTipo != 2) return v;
+  float ate = (modoLinha() ? 0.5f : 0.7f) - (bibReduzido() ? 0.2f : 0.0f);   // 120 ms: mais quadros
+  return anim_clamp((v - ate) / (1.0f - ate), 0.0f, 1.0f);
 }
 static float vistaVelhaX(void) {
   if (vistaTipo == 1) return valor06(modoSaiX, bibRelogioAtual());
@@ -4408,8 +4416,8 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (!layout_rolagem_livre()) toqueLivre = 0;
 #endif
-  animTela = anim_mola(animTela, sair ? 0 : 1, dt, NV_MOLA_TELA);
-  animVista = anim_rampa(animVista, 1, dt, 160);
+  animTela = fusao_mola(animTela, sair ? 0 : 1, dt, NV_MOLA_TELA);
+  animVista = fusao_rampa(animVista, 1, dt, 160);
   vistaMs = fminf(vistaMs + dt * 1000.0f, 5000.0f);
   // B0-M2 T1: morph lista <-> mosaico (500 ms normal, 120 ms reduzido).
   if (listaMorphAtivo) {
@@ -4433,7 +4441,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
     biblioteca_evento_(&seta);
   }
   if (setaPendenteVista && vistaTipo != 2) setaPendenteVista = 0;
-  animFonteCab = anim_rampa(animFonteCab, 1, dt, 240);
+  animFonteCab = fusao_rampa(animFonteCab, 1, dt, 240);
   // Uma camada por cima apaga o foco daqui com a mesma mola, e nao de um quadro
   // para o outro.
   const int camada = bibCamadaSobre();
@@ -4446,7 +4454,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
 #ifdef NV_TPK
   if (modo == MODO_LISTAS && !temAberta && listaTab == 4) torboxbib_ui_atualizar();
 #endif
-  compartA = anim_mola(compartA, compartilha, dt, NV_MOLA_TELA);
+  compartA = fusao_mola(compartA, compartilha, dt, NV_MOLA_TELA);
   compartForma = mov_mola_assenta(&compartFormaV, compartForma, compartilha, dt, MOV_MODAL_W, MOV_MODAL_Z);
   {
     int red = bibReduzido();
@@ -4471,7 +4479,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   { int i = celulaEmFoco();
     if (listasMinhas() && i >= 0 && i != painelIdx) { painelIdx = i; animPainelTroca = 0; }
     if (painelIdx >= nCelulas) painelIdx = -1;
-    animPainelTroca = anim_rampa(animPainelTroca, 1, dt, 160); }
+    animPainelTroca = fusao_rampa(animPainelTroca, 1, dt, 160); }
   lerPref();
   atualizarFonte();
   if (teclado_aberto()) teclado_atualizar(dt, agora);
@@ -4842,13 +4850,16 @@ static void bibAcaoTom(GfxRect r, const char *rotulo, const char *icone, float f
   BibTom ti = bibTomFoco(f, NV_C_GLASS_FG);
   if (fundo) bibChipFundo(r, (1.0f - f) * a);
   bibFocoControle(r, f, a);
-  TxtLinha l = txt_linha_bruta(f > .5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255);
-  float x = r.x + (r.w - (float)l.w - (icone ? 32.0f : 0.0f)) * 0.5f;
+  // Trocar um peso pelo outro no meio do foco, centrados, fazia o nome andar de lado.
+  TxtLinha l0 = txt_linha_bruta(TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255);
+  TxtLinha l1 = f > 0.0f ? txt_linha_bruta(TXT_PAPEL_T22B, rotulo, 255, 255, 255, 255) : l0;
+  float x = r.x + (r.w - anim_mistura((float)l0.w, (float)l1.w, f) - (icone ? 32.0f : 0.0f)) * 0.5f;
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone, ti.r, ti.g, ti.b, a);
     x += 32.0f;
   }
-  bibLinhaTom(l, x, r.y + (r.h - (float)l.h) * 0.5f, bibTomFoco(f, tom), a);
+  BibTom tt = bibTomFoco(f, tom);
+  texto_peso(l0, l1, x, r.y + r.h * 0.5f, f, tt.r, tt.g, tt.b, a);
 }
 static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, float a) {
   bibAcaoTom(r, rotulo, icone, f, fundo, NV_C_GLASS_FG, a);
@@ -6573,6 +6584,14 @@ static void origemNomes(const CatItem *ci, char *dst, size_t n) {
   if (bits & CAT_FONTE_SIMKL) acrescentarMeta(dst, n, &k, "Simkl");
   if (bits & CAT_FONTE_NUVIO) acrescentarMeta(dst, n, &k, "Nuvio");
 }
+// O peso muda com o foco (textopeso.h).
+static void bibPesoFoco(TxtEstilo leve, TxtEstilo forte, const char *s, float larg,
+                        float x, float y, float alto, float f, float a) {
+  f = anim_clamp(f, 0.0f, 1.0f);
+  TxtLinha l0 = txt_linha_corta(leve, s, BIB_FG, 255, larg);
+  TxtLinha l1 = f > 0.0f ? txt_linha_corta(forte, s, BIB_FG, 255, larg) : l0;
+  texto_peso(l0, l1, x, y + alto * 0.5f, f, 1.0f, 1.0f, 1.0f, a);
+}
 // Miniatura, titulo e meta da tabela: o mesmo inicio de linha nos dois modos.
 static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, float limite) {
   GfxRect mini = { r.x + BIB_TL_PAD, r.y + (BIB_TL_H - BIB_TL_MINI_H) * 0.5f, BIB_TL_MINI_W, BIB_TL_MINI_H };
@@ -6592,12 +6611,11 @@ static float linhaTabelaInicio(const CatItem *ci, GfxRect r, float v, float a, f
   if (!ci) return tx;
   // Titulo + meta como UM bloco centrado na linha pela altura real do texto:
   // com a escala de texto em 100-130% a linha fixa (104) nao sobrepoe os dois.
-  TxtLinha tt = txt_linha_corta(v > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
-                                ci->titulo, BIB_FG, 255, larg);
+  TxtLinha tt = txt_linha_corta(TXT_PAPEL_BODY_L, ci->titulo, BIB_FG, 255, larg);
   linhaMetaLista(ci, sub, sizeof sub);
   TxtLinha tm = txt_linha_corta(TXT_PAPEL_CAPTION, sub, BIB_FG, 255, larg);
   float ty = r.y + (BIB_TL_H - ((float)tt.h + BIB_TL_META_GAP + (float)tm.h)) * 0.5f;
-  txt_desenhar_alpha(tt, tx, ty, a);
+  bibPesoFoco(TXT_PAPEL_BODY_L, TXT_PAPEL_BODY_L_STRONG, ci->titulo, larg, tx, ty, (float)tt.h, v, a);
   txt_desenhar_alpha(tm, tx, ty + (float)tt.h + BIB_TL_META_GAP, a * BIB_FG66);
   return tx;
 }
@@ -6654,8 +6672,10 @@ static void bibTextoFoco(TxtEstilo e0, float y0, float h0, unsigned c0, TxtEstil
     txt_desenhar_alpha(l, x, anim_mistura(y0, y1, f) + (h0 - (float)l.h) * 0.5f, a * anim_mistura(BIB_A(c0), BIB_A(c1), f));
     return;
   }
-  if (f < 0.995f) bibTextoCx(e0, s, x, y0, h0, larg, c0, a * (1.0f - f));
-  if (f > 0.005f) bibTextoCx(e1, s, x, y1, h1, larg, c1, a * f);
+  texto_peso(txt_linha_corta_bruta(e0, s, 255, 255, 255, 255, larg), txt_linha_corta_bruta(e1, s, 255, 255, 255, 255, larg),
+             x, anim_mistura(y0 + h0 * 0.5f, y1 + h1 * 0.5f, f), f,
+             anim_mistura(bibCorR(c0), bibCorR(c1), f), anim_mistura(bibCorG(c0), bibCorG(c1), f),
+             anim_mistura(bibCorB(c0), bibCorB(c1), f), a * anim_mistura(BIB_A(c0), BIB_A(c1), f));
 }
 // A LINHA DA TABELA NA TV (B1-02 fAlRp, B1-04 iL4d8). x e y de cada coluna sao
 // os da prancha a partir da borda da linha (104); K segura o tamanho quando a
@@ -6963,11 +6983,12 @@ static void bibMosaico(GfxRect arte, char capas[4][NV_ARTE_URL_MAX], int n, floa
     // A capa da ponta sobra para dentro: o canto interno fica reto no recorte.
     if (n > 1 && k == 0) p.w += BIB_MOS_RAIO;
     if (n > 1 && k == n - 1) { p.x -= BIB_MOS_RAIO; p.w += BIB_MOS_RAIO; }
-    if (tex) gfx_arte_cover(p, tex, tex_aspecto(capas[k]), borda ? BIB_MOS_RAIO : 0, 0, ac);
-    else {
+    float aArte = arte_chega(capas[k], tex != 0, SDL_GetTicks());
+    if (aArte < 1.0f) {
       const unsigned cor[] = { bibCorAlpha(topo[k & 3], ac), bibCorAlpha(NV_C_HOME21_C_101114, ac) };
       gfx_degrade(p, borda ? BIB_MOS_RAIO : 0, 0, 2, pos, cor);
     }
+    if (tex) gfx_arte_cover(p, tex, tex_aspecto(capas[k]), borda ? BIB_MOS_RAIO : 0, 0, ac * aArte);
     gfx_recorte_voltar(rec);
   }
 }
@@ -7731,8 +7752,8 @@ static void desenhaOrigensPilula(Uint32 agora) {
         txt_desenhar_alpha(ct, dir, row.y + (row.h - (float)ct.h) * 0.5f, atual ? 1.0f : BIB_FG66);
         dir -= 16.0f;
       }
-      TxtLinha nm = txt_linha_corta(forte > .5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, i18n(name), BIB_FG, 255, dir - tx);
-      txt_desenhar_alpha(nm, tx, row.y + 14.0f + (27.0f - (float)nm.h) * 0.5f, anim_mistura(BIB_A(tom), 1.0f, forte));
+      bibPesoFoco(TXT_PAPEL_BODY_L, TXT_PAPEL_T22B, i18n(name), dir - tx, tx, row.y + 14.0f, 27.0f,
+                  forte, anim_mistura(BIB_A(tom), 1.0f, forte));
       TxtLinha ds = txt_linha_corta(TXT_PAPEL_CAPTION, i18n(description), BIB_FG, 255, dir - tx);
       txt_desenhar_alpha(ds, tx, row.y + 43.0f + (19.0f - (float)ds.h) * 0.5f, BIB_FG66);
       continue;
@@ -8745,8 +8766,10 @@ static void biblioteca_desenhar_(Uint32 agora) {
 
   // F06 L1: cabecalho de COLUNAS REAIS (Caption em $glass-fg-66, caixa normal),
   // cada rotulo no x da sua coluna acima da 1a linha (y=302 na TV).
-  if (modoLinha() && estado() == EST_TITULOS && nCelulas > 0) {
-    float x = bibX(), w = bibW();
+  // Entre cartaz e lista ele acende e apaga com as linhas.
+  float cabA = vistaTipo != 2 || temAberta ? (float)!!modoLinha() : modoLinha() ? vistaNovaA() : bibTv() ? vistaVelhaA() : 0.0f;
+  if (cabA > 0.0f && estado() == EST_TITULOS && nCelulas > 0) {
+    float x = bibX() - (bibTv() && !modoLinha() ? bibTvFolga() : 0.0f), w = bibW();
     float y = bibTv() ? ANC(264.0f) : ANC(BIB_GRADE_Y_TITULOS) + BIB_TL_CAB_Y;
     float tx = BIB_TL_PAD + BIB_TL_MINI_W + BIB_TL_TX_GAP;
     const char *rotA[] = { "Título", "Origem", "Progresso", "Disponibilidade" };
@@ -8760,12 +8783,12 @@ static void biblioteca_desenhar_(Uint32 agora) {
       const char *rW[] = { "Título", "Assistido em", "Fontes" };
       for (int i = 0; i < nCols; i++)
         txt_desenhar_alpha(txt_linha(TXT_VOD_21M, vis ? rW[i] : rA[i], BIB_FG, 255),
-                           x + (vis ? xW[i] : xA[i]) * bibTlK(), ANC(256.0f), BIB_A(NV_C_GLASS_FG_88));
+                           x + (vis ? xW[i] : xA[i]) * bibTlK(), ANC(256.0f), BIB_A(NV_C_GLASS_FG_88) * cabA);
       nCols = 0;
     }
     for (int i = 0; i < nCols; i++)
       txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, vis ? rotW[i] : rotA[i], BIB_FG, 255),
-                         x + (vis ? cxW[i] : cxA[i]), y, BIB_FG66);
+                         x + (vis ? cxW[i] : cxA[i]), y, BIB_FG66 * cabA);
   }
   if (ondaArmada && nCelulas) { ondaEm = agora ? agora : 1u; ondaArmada = 0; }
   if (temAberta && trilha && nCelulas) {
@@ -9076,7 +9099,7 @@ void biblioteca_desenhar(Uint32 agora) {
   TXT_INI();
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= animTela;
-  gfx_transformar(0, 0, 1, 0, (1 - animTela) * NV_ENTRA_DY);
+  gfx_transformar(0, 0, 1, 0, bibReduzido() ? 0 : (1 - animTela) * NV_ENTRA_DY);
   biblioteca_desenhar_(agora);
   if (origensOverlay()) {
     float hs = gfx_escala();

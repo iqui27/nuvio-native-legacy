@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "segurar.h"
 #include "anim.h"
+#include "fusao.h"
 #include "movimento.h"
 #include "ajustes.h"
 #include "progresso.h"
@@ -356,7 +357,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 #define CTX_CMP_MAX 3
-static struct { int catIdx; char imdb[64]; } cmpSel[CTX_CMP_MAX];
+static struct { char imdb[64]; } cmpSel[CTX_CMP_MAX];
 static int nCmpSel, cmpPerfil = -1;
 int ctx_comparar_contar(void) {
   int p = perfis_ativo();
@@ -365,6 +366,32 @@ int ctx_comparar_contar(void) {
 }
 void ctx_comparar_limpar(void) {
   nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = -1;
+}
+// Uma selecao so para o app: a pagina do titulo (detail.c) e o menu do cartaz somam
+// aqui, e a comparacao comecada numa tela continua na outra.
+void ctx_comparar_somar(int catIdx, const CatItem *ci) {
+  int idxs[CTX_CMP_MAX], ni = 0, i, j;
+  if (!ci || !ci->imdb[0]) return;
+  ctx_comparar_contar();   // troca de perfil zera
+  for (i = 0; i < nCmpSel && strcmp(cmpSel[i].imdb, ci->imdb); i++) ;
+  if (i == nCmpSel) {
+    if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
+    snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
+    nCmpSel++;
+  }
+  for (i = 0; i < nCmpSel; i++) {
+    int k = cat_indice_por_imdb(cmpSel[i].imdb);
+    if (k < 0 && !strcmp(cmpSel[i].imdb, ci->imdb)) k = catIdx;
+    for (j = 0; k >= 0 && j < ni && idxs[j] != k; j++) ;
+    if (k >= 0 && j == ni) idxs[ni++] = k;
+  }
+  if (ni >= 2 && farolcompara_abrir_titulos) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+  else {
+    char msg[160];
+    snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
+             ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
+    ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
+  }
 }
 // "Mover para categoria" pedido no modo painel: o IMDb do titulo, consumido
 // uma vez pelo painel (ctx_pediu_categoria), que abre a escolha dele.
@@ -1990,49 +2017,11 @@ static void aplicar(void) {
       opsScroll = 0.0f;
       break;
     }
-    case OP_COMPARAR_COM: {
-      int pAt = perfis_ativo(), ja = 0, i;
-      if (cmpPerfil != pAt) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = pAt; }
-      for (i = 0; i < nCmpSel; i++) {
-        if (!strcmp(cmpSel[i].imdb, ci->imdb)) {
-          cmpSel[i].catIdx = atual;
-          ja = 1;
-          break;
-        }
-      }
-      if (!ja) {
-        if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
-        cmpSel[nCmpSel].catIdx = atual;
-        snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
-        nCmpSel++;
-      }
-      if (nCmpSel >= 2 && farolcompara_abrir_titulos) {
-        int idxs[CTX_CMP_MAX], ni = 0;
-        for (i = 0; i < nCmpSel; i++) {
-          int ciIdx = cat_indice_por_imdb(cmpSel[i].imdb);
-          if (ciIdx >= 0) {
-            int dup = 0, j;
-            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
-            if (!dup) idxs[ni++] = ciIdx;
-          }
-        }
-        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
-        else {
-          char msg[160];
-          snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                   ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-          ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-        }
-      } else {
-        char msg[160];
-        snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                 ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-      }
+    case OP_COMPARAR_COM:
+      ctx_comparar_somar(atual, ci);
       aberto = 0;
       pagina = 0;
       break;
-    }
     case OP_COMPARAR_LIMPAR:
       ctx_comparar_limpar();
       aberto = 0;
@@ -2290,8 +2279,9 @@ void ctx_atualizar(float dt, Uint32 agora) {
     if (!abertoMenu) alvo = 0.0f;
     infoT = ajustes_animacoes_reduzidas() ? alvo : anim_mola(infoT, alvo, dt, abertoMenu ? NV_MOLA_TELA : NV_MOLA_CTX_FECHA); }
   for (i = 0; i < CTX_MAX; i++)
+    // Reduzidas: fechando, a linha acesa sai com o painel, nao um quadro antes.
     focoAnim[i] = ajustes_animacoes_reduzidas()
-      ? (abertoMenu && foco == i ? 1.0f : 0.0f)
+      ? ((abertoMenu || anim > 0.01f) && foco == i ? 1.0f : 0.0f)
       : anim_mola(focoAnim[i], abertoMenu && foco == i ? 1.0f : 0.0f,
                   dt, NV_MOLA_FOCO);
   for (i = 0; i < 2; i++)
@@ -2542,18 +2532,12 @@ static unsigned corMistura(unsigned de, unsigned ate, float k) {
     out |= (unsigned)(anim_mistura((float)((de >> d) & 255u), (float)((ate >> d) & 255u), k) + 0.5f) << d;
   return out;
 }
-// O PESO DO FOCO FUNDE, NAO TROCA. As duas linhas prontas (leve e forte) ficam
-// no mesmo lugar e se revezam com o foco; a tinta e so tom, nao textura nova.
+// O PESO DO FOCO TROCA NO MEIO, junto da virada da tinta. Fundir as duas linhas
+// (leve e forte) escrevia o rotulo dobrado: a forte e mais larga. O x nao muda.
 static void rotuloPesos(TxtEstilo leve, TxtEstilo forte, const char *rot, float maxW,
                         float x, float cy, float cr, float cg, float cb, float a, float k) {
-  if (k < 0.99f) {
-    TxtLinha t = txt_linha_corta(leve, rot, 255, 255, 255, 255, maxW);
-    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k > 0.01f ? 1.0f - k : 1.0f));
-  }
-  if (k > 0.01f) {
-    TxtLinha t = txt_linha_corta(forte, rot, 255, 255, 255, 255, maxW);
-    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k < 0.99f ? k : 1.0f));
-  }
+  TxtLinha t = txt_linha_corta(k > 0.5f ? forte : leve, rot, 255, 255, 255, 255, maxW);
+  txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a);
 }
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
                           float tinta, int listaTv) {
@@ -2730,7 +2714,6 @@ static void desenhaTamanhos(GfxRect r, int i, float a) {
 static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   float tinta = 0.95f + (0.1f - 0.95f) * tintaVira(k);      // claro em repouso, escuro na pilula
-  int t8 = (int)(tinta * 255.0f + 0.5f);
   float lum = (0.72f + 0.28f * k) * a;
   float tx = r.x + 16.0f + EST_GLIFO + 12.0f;
   TxtLinha t;
@@ -2739,8 +2722,8 @@ static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) 
     estGlifo((GfxRect){ r.x + 16.0f, r.y + (r.h - EST_GLIFO) * 0.5f, EST_GLIFO, EST_GLIFO },
              tipo, tinta, lum);
   else tx = r.x + 20.0f;
-  t = txt_linha_corta(TXT_PG_ROTULO, rot, t8, t8, t8, 255, r.x + r.w - 14.0f - tx);
-  txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, lum);
+  t = txt_linha_corta(TXT_PG_ROTULO, rot, 255, 255, 255, 255, r.x + r.w - 14.0f - tx);
+  txt_desenhar_tom(t, tx, r.y + (r.h - t.h) * 0.5f, tinta, tinta, tinta, lum);
 }
 
 // Onde a ilha cabe: ao lado da fileira (direita; sem lugar, esquerda; sem
@@ -4221,6 +4204,17 @@ static float menuHomeLargura(void) {
   if (w > CTX_W_MAX) w = CTX_W_MAX;
   return w;
 }
+// Os icones sobem um por quadro: pedidos so na abertura, pingavam no menu ja
+// aberto. Fechado, um por vez fora da tela os mantem prontos.
+static void iconesProntos(Uint32 agora) {
+  static const char *const nomes[] = {
+    "aj_info", "aj_play", "aj_bookmark", "aj_bookmark-x", "aj_circle-check", "aj_circle-minus",
+    "aj_rotate-ccw", "aj_circle-x", "aj_sparkles", "aj_thumbs-down", "aj_send", "aj_sliders-horizontal" };
+  static Uint32 em; static unsigned k;
+  if (agora - em < 120u) return;
+  em = agora; k = (k + 1u) % (sizeof nomes / sizeof *nomes);
+  gfx_icone((GfxRect){ -100.0f, -100.0f, CTX_ICONE_M9, CTX_ICONE_M9 }, nomes[k], 1, 1, 1, 1);
+}
 static void ctx_desenharCorpo_(Uint32 agora) {
   if (f06P5.estado != M21_FECHADO) { desenhaFolhaF06(agora); if (f06Ativo || !aberto) return; }
   const CatItem *ci;
@@ -4234,30 +4228,28 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   infoDesenhada = 0;
   // So no painel de Salvos (dicaCx): na home o cartao pressionado ja tem a
   // propria barra (home.c), e esta, no meio da tela, era a sobra duplicada.
-  if (!aberto && holdAtivo && dicaCx >= 0.0f) {
-    float p = (float)(SDL_GetTicks() - holdDesde) / (float)NV_HOLD_MS;
-    TxtLinha t;
-    // O centro e o da tela, ou o do painel de Salvos quando e nele que o dedo
-    // esta (ctx_centro_dica): centrada na tela a barra ficava metade no veu,
-    // metade sob o painel.
-    float cx = dicaCx >= 0.0f ? dicaCx : NV_TELA_W * 0.5f;
-    if (p > 1.0f) p = 1.0f;
-    t = txt_linha(TXT_CAPTION2,
-                  p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
-                  220, 224, 232, 255);
-    // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
-    // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
-    // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
-    if (dicaCx >= 0.0f)
+  // O toque curto nao a mostra: acendendo com a tecla, a placa piscava a cada OK.
+  { static float dA, p, cx;
+    Uint32 seg = SDL_GetTicks() - holdDesde;
+    int viva = !aberto && holdAtivo && dicaCx >= 0.0f && seg >= 150u;
+    if (viva) { cx = dicaCx; p = fminf(1.0f, (float)seg / (float)NV_HOLD_MS); }
+    dA = fusao_rampa(dA, viva, anim_dt_quadro, FUSAO_REDUZIDA_MS);
+    if (dA > 0.004f) {
+      TxtLinha t = txt_linha(TXT_CAPTION2,
+                    p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
+                    220, 224, 232, 255);
+      // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
+      // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
+      // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
       gfx_cor((GfxRect){ cx - 250.0f, NV_TELA_H - 140.0f, 500.0f, 84.0f },
-              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
-    txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f * p, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f);
-  }
-  if (a < 0.01f) return;
+              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f * dA);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, 420.0f, 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, fmaxf(8.0f, 420.0f * p), 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f * dA);
+    } }
+  if (a < 0.01f) { iconesProntos(agora); return; }
   if (modoInline() && pagina == 0) return;   // a linha do painel se abre sozinha (salvospainel.c)
   if (painelVertical()) { desenhaPainelVertical(a); return; }
   if (pagina == 1) { desenhaEstilos(a); return; }
@@ -4456,8 +4448,12 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       m.x += (alvo.x - m.x) * t; m.y += (alvo.y - m.y) * t;
       m.w += (alvo.w - m.w) * t; m.h += (alvo.h - m.h) * t;
     }
-    ilhaCtx(m, (float)NV_R_PANEL_LG, a);
-    gfx_anel(m, (float)NV_R_PANEL_LG / m.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    // O vidro cobre um passo antes de as linhas acenderem (e apaga um passo
+    // depois): na mesma rampa elas se escreviam sobre os cartazes.
+    float aVidro = anim_suave(anim_clamp(a * 1.25f, 0.0f, 1.0f));
+    a = anim_clamp((a - 0.2f) / 0.8f, 0.0f, 1.0f);
+    ilhaCtx(m, (float)NV_R_PANEL_LG, aVidro);
+    gfx_anel(m, (float)NV_R_PANEL_LG / m.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * aVidro);
     if (confT > 0.5f) { confMenuDesenhar(ci, confMenuCaixa(ci, (GfxRect){ x, y, larg, alt }), a * (confT * 2.0f - 1.0f)); return; }
     a *= 1.0f - confT * 2.0f;
   } else ilhaCtx((GfxRect){ x, y, larg, alt }, CTX_ILHA_RAIO, a);

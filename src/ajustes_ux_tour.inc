@@ -116,10 +116,11 @@ static void tourAbrir(void) {
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
 
 static float pgMola(float *v, float x, float alvo, float dt, float w);
+static float pgRampa(float v, float alvo, float dt, float ms);
 static void tourTvAtualizar(float dt);
 static void tourTvDesenhar(float a);
 static void tourAtualizar(float dt) {
-  tourVis = pgMola(&tourVisV, tourVis, tourAberto ? 1.0f : 0.0f, dt, PG_W_SOBRE);
+  tourVis = ajustes_animacoes_reduzidas() ? pgRampa(tourVis, (float)tourAberto, dt, (float)NV_MOTION_FADE_REDUCED_MS) : pgMola(&tourVisV, tourVis, (float)tourAberto, dt, PG_W_SOBRE);
   if (!tourAberto && tourVis < 0.01f) tourVis = tourVisV = 0;
   tourTvAtualizar(dt);
   if (tourPend && !tourAberto) {
@@ -143,7 +144,7 @@ static void tourAtualizar(float dt) {
   if (!tourAberto) return;
   tourRol = ajustes_animacoes_reduzidas() ? tourRolAlvo : anim_mola2(&tourRolV, tourRol, tourRolAlvo, dt, 14.0f);
   tourBtnA = anim_mola(tourBtnA, (float)tourBtn, dt, 18.0f);
-  for (int i = 0; i < TOUR_N; i++) tourFocoA[i] = anim_mola(tourFocoA[i], i == tourFoco, dt, 18.0f);
+  for (int i = 0; i < TOUR_N; i++) tourFocoA[i] = ajustes_animacoes_reduzidas() ? (float)(i == tourFoco) : anim_mola(tourFocoA[i], i == tourFoco, dt, (float)NV_MOTION_FOCUS_K);
 }
 static void tourMirar(void) {
   int r = tourFoco / TOUR_COLS;

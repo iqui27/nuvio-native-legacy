@@ -10,6 +10,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "fusao.h"
 #include "focovivo.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -106,7 +107,7 @@ static int salvoAntes;                 // naLista antes do pedido de salvar
 // Vigia do Desfazer do salvar: o Desfazer acontece no modal da ilha
 // (ilhasalvar), entao a tela percebe pela volta do naLista.
 static struct { char imdb[64]; int estado, deSalvos; Uint32 ate; } vigia;
-static int nSalvos;                    // filmes salvos (rotulo "Salvos · N")
+static int nSalvos;                    // obras salvas (rotulo "Salvos · N")
 // O que esta salvo, pelo mesmo criterio do "+" do app (biblioteca_na_lista:
 // naLista com o bit do destino de Ajustes), relido a cada 500 ms e logo
 // depois de salvar. biblioteca_na_lista varre o catalogo por item; aqui a
@@ -203,6 +204,8 @@ static void montarEscolhasEm(PaNivel *out) {
 }
 static void montarEscolhas(void) { montarEscolhasEm(&lista); }
 
+// O que cabe em Seus salvos: filme e serie, como a ficha salva.
+static int obraSalvavel(const CatItem *c) { return ehFilme(c) || (c && !strcmp(c->tipo, "series")); }
 static void salvosLer(void) {
   unsigned bit = 1u << ajustes_fonte_biblioteca();
   nSalvosIds = 0; nSalvos = 0;
@@ -213,7 +216,7 @@ static void salvosLer(void) {
     for (int k = 0; k < nSalvosIds; k++) if (!strcmp(salvosIds[k], c->imdb)) { rep = 1; break; }
     if (rep) continue;
     snprintf(salvosIds[nSalvosIds++], sizeof salvosIds[0], "%s", c->imdb);
-    if (ehFilme(c)) nSalvos++;
+    if (obraSalvavel(c)) nSalvos++;
   }
 }
 static int ehSalvo(const CatItem *c) {
@@ -222,13 +225,13 @@ static int ehSalvo(const CatItem *c) {
   return 0;
 }
 
-// Seus salvos: os filmes da lista, na ordem do catalogo (chave canonica IMDb).
+// Seus salvos: os filmes e as series da lista, na ordem do catalogo (chave canonica IMDb).
 static int montarSalvos(PaNivel *out) {
   memset(out, 0, sizeof *out);
   out->modo = M_SALVOS;
   for (int i = 0; i < cat_n() && out->n < PA_LISTA; i++) {
     const CatItem *c = cat_item(i);
-    if (!c || !ehFilme(c) || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
+    if (!obraSalvavel(c) || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
     int rep = 0;
     for (int k = 0; k < out->n; k++) if (!strcmp(out->ids[k], c->imdb)) { rep = 1; break; }
     if (!rep) snprintf(out->ids[out->n++], 64, "%s", c->imdb);
@@ -920,17 +923,17 @@ void paraagora_ilha_x(float x) { if (x > 1000.0f) xIlha = x; }
 // Abre com a mola da tela; sair e mais rapido. Reduzido: fade de 120 ms.
 static void telaPasso(float *k, float *v, int aberta, float dt) {
   float alvo = aberta ? 1.0f : 0.0f;
-  if (reduzido()) { *k = anim_rampa(*k, alvo, dt, 120.0f); *v = 0; return; }
+  if (reduzido()) { *k = fusao_rampa(*k, alvo, dt, 120.0f); *v = 0; return; }
   *k = anim_clamp(anim_mola2(v, *k, alvo, dt, aberta ? 12.0f : 15.0f), 0.0f, 1.0f);
   if (fabsf(*k - alvo) < 0.002f && fabsf(*v) < 0.05f) { *k = alvo; *v = 0; }
 }
 static int destParado(void) { return !focoRapido || relMs() - focoEm >= 140u; }
 static float destEntra(void) {
-  return reduzido() ? anim_clamp(destMs / 120.0f, 0, 1) : anim_clamp((destMs - 50.0f) / (PA_DEST_MS - 50.0f), 0, 1);
+  return reduzido() ? anim_clamp((destMs - 50.0f) / 70.0f, 0, 1) : anim_clamp((destMs - 50.0f) / (PA_DEST_MS - 50.0f), 0, 1);
 }
 static void arteVida(PaArte *a, float dt, int comPressa) {
   a->vida += dt * 1000.0f;
-  a->u = anim_rampa(a->u, 1.0f, dt, reduzido() ? 120.0f : comPressa ? 160.0f : PA_ARTE_MS);
+  a->u = fusao_rampa(a->u, 1.0f, dt, reduzido() ? 120.0f : comPressa ? 160.0f : PA_ARTE_MS);
 }
 static void focoPasso(float dt) {
   const CatItem *c = vista == V_QUIZ ? NULL : atual(NULL);
@@ -1053,10 +1056,12 @@ static void cor(GfxRect r, float raio, unsigned c, float a) {
 
 // Capa que faltava quando o lugar apareceu acende sobre o esqueleto (200 ms) em
 // vez de estalar. Quem ja estava pronta entra inteira: nao ha registro dela.
+static float faltaHa;   // segundos que a ultima arte pedida a chegada() esperou
 static float chegada(const char *url, int pronta) {
-  static struct { unsigned h, q; float u; } falta[32];
+  static struct { unsigned h, q; float u, ha; } falta[32];
   unsigned h = 2166136261u;
   int i, livre = 0;
+  faltaHa = 0.0f;
   if (!url || !url[0]) return pronta ? 1.0f : 0.0f;
   for (const char *p = url; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
   if (!h) h = 1;
@@ -1064,16 +1069,29 @@ static float chegada(const char *url, int pronta) {
     if (falta[livre].h && (!falta[i].h || anim_quadro_id - falta[i].q > anim_quadro_id - falta[livre].q)) livre = i;
   }
   if (!pronta) {
-    if (i == 32) { i = livre; falta[i].h = h; }
+    if (i == 32) { i = livre; falta[i].h = h; falta[i].ha = 0.0f; falta[i].q = 0; }
+    if (falta[i].q != anim_quadro_id) falta[i].ha += anim_dt_quadro;
     falta[i].u = 0.0f; falta[i].q = anim_quadro_id;
+    faltaHa = falta[i].ha;
     return 0.0f;
   }
   if (i == 32) return 1.0f;
-  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
-  else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / 0.2f;
+  if (anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
+  else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / (anim_politica_reduzida ? 0.12f : 0.2f);
   falta[i].q = anim_quadro_id;
+  faltaHa = falta[i].ha;
   if (falta[i].u >= 1.0f) { falta[i].h = 0; return 1.0f; }
   return falta[i].u;
+}
+
+// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na
+// outra. O nome so aparece se o logo tardar: escrever e apagar em 200 ms piscava.
+static float logoEntra(const char *url, int pronto, float *nome) {
+  float u = url[0] ? chegada(url, pronto) : 0.0f;
+  float ha = url[0] ? anim_clamp((faltaHa - 0.4f) / 0.16f, 0, 1) : 1.0f;
+  *nome = ha * (1.0f - anim_clamp(u * 2.0f, 0, 1));
+  if (ha <= 0.0f) return u;
+  return anim_clamp(u * 2.0f - 1.0f, 0, 1);
 }
 
 static void imagem(const char *url, GfxRect r, float raio, float a, float larg) {
@@ -1090,10 +1108,10 @@ static void imagem(const char *url, GfxRect r, float raio, float a, float larg) 
 // Pede a arte e desenha a fusao: `r1` e o retangulo em escala 1, com a origem
 // da aproximacao em (ox, oy). A que sai fica no zoom em que estava.
 static void arteDesenha(PaArte *p, const char *url, float larg, GfxRect r1, float ox, float oy, int aproxima, float a) {
-  if (url && url[0] && strcmp(url, p->url) && p->u >= 1.0f && destParado() && tex_obter_larg(url, larg)) {
+  if (url && url[0] && strcmp(url, p->url) && (p->u >= 1.0f || !p->url[0]) && destParado() && tex_obter_larg(url, larg)) {
     snprintf(p->antes, sizeof p->antes, "%s", p->url);
     snprintf(p->url, sizeof p->url, "%s", url);
-    p->sAntes = p->s; p->u = p->antes[0] ? 0.0f : 1.0f; p->vida = 0;
+    p->sAntes = p->s; p->u = 0.0f; p->vida = 0;   // a primeira tambem acende: chegar inteira estalava a tela
   }
   p->s = !aproxima || reduzido() ? 1.0f
        : 1.01f + 0.075f * modal21_bezier(0.21f, 0.6f, 0.3f, 1.0f, anim_clamp(p->vida / 15000.0f, 0, 1));
@@ -1129,11 +1147,18 @@ static unsigned corMix(unsigned a, unsigned b, float t) {
     r |= (unsigned)(anim_mistura((float)((a >> i) & 255u), (float)((b >> i) & 255u), t) + 0.5f) << i;
   return r;
 }
-static void degradeMix(int horizontal, int n, const float *p0, const unsigned *c0,
+// `alto` corta o que outra camada ja cobre; a ponta transparente nao se pinta.
+static void degradeMix(int horizontal, float alto, int n, const float *p0, const unsigned *c0,
                        const float *p1, const unsigned *c1, float t) {
   float pos[5]; unsigned c[5];
   for (int i = 0; i < n; i++) { pos[i] = anim_mistura(p0[i], p1[i], t); c[i] = corMix(c0[i], c1[i], t); }
-  gfx_degrade((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, horizontal, n, pos, c);
+  GfxRect r = { 0, 0, 1920.0f, alto };
+  if (horizontal && pos[n - 1] < 1.0f && !(c[n - 1] & 255u)) {
+    float fim = pos[n - 1];
+    r.w *= fim;
+    for (int i = 0; i < n; i++) pos[i] /= fim;
+  }
+  gfx_degrade(r, 0, horizontal, n, pos, c);
 }
 // #shade + #light: leitura a esquerda e embaixo, luz da noite da obra. O inicio,
 // a ficha (k) e as perguntas (q) tem as mesmas camadas com outros valores: a
@@ -1149,8 +1174,9 @@ static void sombras(float k, float q) {
                         dF[5] = { 0x03061000u, 0x03061000u, 0x070A1100u, 0x070A1100u, 0x070A1100u },
                         dQ[5] = { 0x080B1290u, 0x080B1200u, 0x080B1200u, 0x080B12B8u, 0x080B12FFu };
   float t = q > 0.0f ? q : k;
-  degradeMix(1, 4, hI, cI, q > 0.0f ? hQ : hF, q > 0.0f ? cQ : cF, t);
-  if (k < 1.0f) degradeMix(0, 5, vI, dI, q > 0.0f ? vQ : vI, q > 0.0f ? dQ : dF, t);
+  // No inicio parado a vertical fecha opaca em 864: a horizontal para ali.
+  degradeMix(1, k <= 0.0f && q <= 0.0f ? 864.0f : 1080.0f, 4, hI, cI, q > 0.0f ? hQ : hF, q > 0.0f ? cQ : cF, t);
+  if (k < 1.0f) degradeMix(0, 1080.0f, 5, vI, dI, q > 0.0f ? vQ : vI, q > 0.0f ? dQ : dF, t);
   float luz = anim_mistura(0.54f, 0.13f, k) * (1.0f - q);
   if (luz > 0.004f)
     gfx_luz_canto((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, anim_mistura(230.4f, 230.0f, k), 702.0f, 900.0f,
@@ -1355,7 +1381,7 @@ static void trocaObra(void (*fn)(const CatItem *, float, float), const CatItem *
   if (paginaMuda) { fn(c, a, dy); return; }
   const CatItem *novo = itemDe(destId, NULL), *velho = destAnt[0] ? itemDe(destAnt, NULL) : NULL;
   if (destMs >= PA_DEST_MS || !velho) { fn(novo && vista == V_INICIO ? novo : c, a, dy); return; }
-  float sai = destDe * (1.0f - anim_clamp(destMs / (reduzido() ? 120.0f : 80.0f), 0, 1)), entra = destEntra();
+  float sai = destDe * (1.0f - anim_clamp(destMs / (reduzido() ? 50.0f : 80.0f), 0, 1)), entra = destEntra();
   if (sai > 0.004f) fn(velho, a * sai, dy);
   if (entra > 0.004f && novo) fn(novo, a * entra, dy);
 }
@@ -1373,16 +1399,16 @@ static void destaque(const CatItem *c, float a, float dy) {
   // Logo em contain a esquerda (738 x 136); sem logo, o nome em 88.
   GfxRect lr = { PA_X + 1.0f, y + 40.0f, 738.0f, 136.0f };
   GLuint lt = c->logo[0] ? tex_obter_logo_larg(c->logo, 738.0f) : 0;
-  if (lt) {
+  float nome, la = logoEntra(c->logo, lt != 0, &nome);
+  if (la > 0.0f) {
     float asp = tex_aspecto(c->logo);
     float w = lr.w, h = asp > 0 ? w / asp : lr.h;
     if (h > lr.h) { h = lr.h; w = h * asp; }
     gfx_tex_aspect_atual = asp;
-    gfx_rect((GfxRect){ lr.x, lr.y + (lr.h - h) * 0.5f, w, h }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+    gfx_rect((GfxRect){ lr.x, lr.y + (lr.h - h) * 0.5f, w, h }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
     gfx_tex_aspect_atual = 0.0f;
-  } else {
-    linhaCorta(TXT_PA_TIT74, c->titulo, lr.x, lr.y + lr.h * 0.5f, 1000.0f, 0xF6F8FFFFu, a);
   }
+  if (nome > 0.0f) linhaCorta(TXT_PA_TIT74, c->titulo, lr.x, lr.y + lr.h * 0.5f, 1000.0f, 0xF6F8FFFFu, a * nome);
   // Nome · ano · duracao · genero, pontos de 5 px a 19 de cada lado.
   float x = PA_X + 1.0f, cy = y + 206.0f;
   const char *partes[4]; int np = 0;
@@ -1525,19 +1551,16 @@ static void metaPontos(TxtEstilo e, const char **partes, int np, float x, float 
 static void mixFilme(const CatItem *c, float a, float y) {
   float x = PA_X;
   if (c) {
-    float my;
     GLuint lt = c->logo[0] ? tex_obter_logo_larg(c->logo, 480.0f) : 0;
-    if (lt) {
+    float nome, la = logoEntra(c->logo, lt != 0, &nome), my = anim_mistura(825.0f, 762.0f, nome);
+    if (la > 0.0f) {
       float asp = tex_aspecto(c->logo), lw = 480.0f, lh = asp > 0 ? lw / asp : 108.0f;
       if (lh > 108.0f) { lh = 108.0f; lw = lh * asp; }
       gfx_tex_aspect_atual = asp;
-      gfx_rect((GfxRect){ x, 690.0f + y + (108.0f - lh), lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_rect((GfxRect){ x, 690.0f + y + (108.0f - lh), lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
       gfx_tex_aspect_atual = 0.0f;
-      my = 825.0f;
-    } else {
-      linhaCorta(TXT_PA_ESC, c->titulo, x, 711.0f + y, 630.0f, 0xF6F8FFFFu, a);
-      my = 762.0f;
     }
+    if (nome > 0.0f) linhaCorta(TXT_PA_ESC, c->titulo, x, 711.0f + y, 630.0f, 0xF6F8FFFFu, a * nome);
     char ano[8] = "", dur[32], gen[64];
     if (anoDe(c)) snprintf(ano, sizeof ano, "%d", anoDe(c));
     duracaoTxt(minutosDe(c), dur, sizeof dur);
@@ -1868,15 +1891,17 @@ static void quizFrente(float a) {
   if (f) {
     float cx = 1920.0f - 95.0f - 370.0f;
     GLuint lt = f->logo[0] ? tex_obter_logo_larg(f->logo, 490.0f) : 0;
-    if (lt) {
+    float nome, la = logoEntra(f->logo, lt != 0, &nome);
+    if (la > 0.0f) {
       float asp = tex_aspecto(f->logo), lw = 490.0f, lh = asp > 0 ? lw / asp : 152.0f;
       if (lh > 152.0f) { lh = 152.0f; lw = lh * asp; }
       gfx_tex_aspect_atual = asp;
-      gfx_rect((GfxRect){ cx - lw * 0.5f, 916.0f - lh, lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_rect((GfxRect){ cx - lw * 0.5f, 916.0f - lh, lw, lh }, lt, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a * la);
       gfx_tex_aspect_atual = 0.0f;
-    } else {
+    }
+    if (nome > 0.0f) {
       float w = fminf(textoW(TXT_PA_ESC, f->titulo), 740.0f);
-      linhaCorta(TXT_PA_ESC, f->titulo, cx - w * 0.5f, 880.0f, 740.0f, 0xF6F8FFFFu, a);
+      linhaCorta(TXT_PA_ESC, f->titulo, cx - w * 0.5f, 880.0f, 740.0f, 0xF6F8FFFFu, a * nome);
     }
     char ano[8] = "", dur[32];
     if (anoDe(f)) snprintf(ano, sizeof ano, "%d", anoDe(f));
@@ -2103,10 +2128,12 @@ void paraagora_desenhar(Uint32 agora) {
   float k = fichaK, q = quizK, m = fmaxf(k, q);
   float sai = reduzido() ? 1.0f - m : 1.0f - anim_clamp(m / 0.45f, 0, 1);
   float qa = reduzido() ? q : anim_clamp((q - 0.35f) / 0.65f, 0, 1);
-  cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, NV_C_HOME21_C_080B12, 1.0f);
+  const CatItem *c = vista == V_QUIZ ? itemDe(focoId, NULL) : atual(NULL);
+  float conex = vista == V_FICHA ? visto.l.n && visto.l.modo == M_CONEX : lista.modo == M_CONEX;
+  // Parado no inicio, a arte inteira e a sombra opaca de baixo escondem o fundo liso.
+  int coberto = m <= 0.0f && c && !conex && arteCena.u >= 1.0f && arteCena.url[0] && tex_obter_larg(arteCena.url, 1920.0f);
+  if (!coberto) cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, NV_C_HOME21_C_080B12, 1.0f);
   if (q < 1.0f) {
-    const CatItem *c = vista == V_QUIZ ? itemDe(focoId, NULL) : atual(NULL);
-    float conex = vista == V_FICHA ? visto.l.n && visto.l.modo == M_CONEX : lista.modo == M_CONEX;
     if (c) cena(c, anim_mistura(867.0f, 1080.0f, k), anim_mistura(conex ? 0.28f : 1.0f, 0.84f, k));
   }
   if (q > 0.0f) qFundo(qExemplo(), q);

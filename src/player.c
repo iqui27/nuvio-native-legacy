@@ -4182,7 +4182,7 @@ static void dvTelaNota(int recusa, int perfil) {
   // No relogio do quadro (como o aviso do audio que a TV nao toca): a nota
   // nasce no mesmo quadro em que a tela comeca a esvair.
   snprintf(toastTexto, sizeof toastTexto, "%s", t);
-  snprintf(toastIcone, sizeof toastIcone, "aj_info"); toastCor = 0;
+  snprintf(toastIcone, sizeof toastIcone, "aj_info"); toastCor = 1;   // F2Cwo: recuo do DV em ambar
   toastAte = dvRelogio() + 7000u;
 }
 // Por quadro: os sinais reais do backend para a maquina, e o que cada saida
@@ -7652,7 +7652,7 @@ static void corpoCenas(GfxRect r, float a, void *u) {
     marcacena_tempo(m[idx].seg, tbuf, sizeof tbuf);
     if (ajustes_vidro()) gfx_cor(lr, 14.0f / rowH, 1, 1, 1, 0.04f * a * (1.0f - f));
     else gfx_cor(lr, 14.0f / rowH, GFX_TOK_RGB(NV_C_HOME21_C_24262B), 0.65f * a * (1.0f - f));
-    plrui_linha_foco(lr, 14.0f, a * f);
+    plrui_linha_foco_aro(lr, 14.0f, a * f);
     gfx_icone((GfxRect){ x + 16.0f, y + (rowH - 18.0f) * 0.5f, 18.0f, 18.0f },
               "pl_star-f", 0.91f, 0.776f, 0.502f, a * 0.95f);
     { TxtLinha lt = txt_linha(TXT_G21B, tbuf, 243, 242, 239, 255);
@@ -10564,8 +10564,10 @@ static void desenharAcoesEpisodioCorpo(void){
     float y = anim_mistura(NV_VTELA_H - PLR_ACAO_BASE, transporteBarraY() - 48 - PLR_ACAO_H, anim) + dy;
     float alfa = entrada * sa * (1.0f - capAnim);
     if (alfa <= 0.005f) return;
-    if (!visivel) {
-      float veu = alfa * (1 - anim);
+    // Cruza com o veu dos controles: tira-lo no quadro em que eles sao pedidos
+    // piscava o rodape claro.
+    float veu = alfa * (1 - anim);
+    if (veu > 0.004f) {
       plrVeuBase(NV_VTELA_W, NV_VTELA_H, 300, 0, 0.45f, 0.55f * veu, 0.60f * veu);
     }
     GfxRect p = plrAcaoDesenhar(acao, x, y, alfa);
@@ -13699,6 +13701,7 @@ void player_shot_quadro_cru(int sim) { shotQuadroCru = sim; }
 void player_shot_engasgos(Uint32 agora, int n) {
   engasgoN = n < PLR_ENGASGO_MAX ? n : PLR_ENGASGO_MAX;
   for (int i = 0; i < engasgoN; i++) engasgoT[i] = agora - 20000u * (Uint32)(i + 1);
+  abertoEm = (agora - PLR_ENGASGO_JANELA_MS) | 1u;   // os 2 min da janela sao desta reproducao
 }
 // O furo de verdade (alfa 0, como na TV) em vez da arte fazendo de video.
 void player_shot_furo_real(void) { shotSemFuro = 0; }

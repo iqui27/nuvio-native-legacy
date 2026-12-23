@@ -165,8 +165,9 @@ static float pgTxD(TxtEstilo e, const char *s, float xd, float yc, int r, int g,
   return t.w;
 }
 // A tinta sobre a placa clara ou de acento: vira enquanto a placa passa do meio,
-// para o texto nunca ficar da cor dela.
-static float pgTinta(float f) { return pgSuave((f - 0.3f) / 0.4f); }
+// para o texto nunca ficar da cor dela. A janela e curta: com a tecla segurada as linhas
+// passam quadros a meio tom, e na de 0.3 a 0.7 o texto sumia nelas.
+static float pgTinta(float f) { return pgSuave((f - 0.42f) / 0.16f); }
 typedef struct { int r, g, b; } PgCor;
 #define PG_COR(...) ((PgCor){ __VA_ARGS__ })
 #define PG_RGB(c) (c).r, (c).g, (c).b
@@ -174,11 +175,15 @@ static PgCor pgMist(PgCor a, PgCor b, float t) {
   return (PgCor){ (int)anim_mistura((float)a.r, (float)b.r, t), (int)anim_mistura((float)a.g, (float)b.g, t), (int)anim_mistura((float)a.b, (float)b.b, t) };
 }
 // Quem e cada lista para foco_vivo.
-enum { PGD_MENU, PGD_COR, PGD_CHIP, PGD_CAM, PGD_AT, PGD_ED, PGD_PN, PGD_N };
+enum { PGD_MENU, PGD_COR, PGD_CHIP, PGD_CAM, PGD_AT, PGD_ED, PGD_PN, PGD_CHEV, PGD_N };
 static char pgDono[PGD_N];
 // Dois textos no mesmo lugar: o velho sai em 80 ms, o novo entra em 160.
-static float pgSaiT(float t)   { return triClamp(1 - t * ((float)NV_MOTION_SETTINGS_SCENE_MS / 80.0f), 0, 1); }
-static float pgEntraT(float t) { float q = 50.0f / NV_MOTION_SETTINGS_SCENE_MS; float u = triClamp((t - q) / (1 - q), 0, 1); return ajustes_animacoes_reduzidas() ? t : u * (2 - u); }
+static float pgSaiT(float t) { return triClamp(1 - t / (ajustes_animacoes_reduzidas() ? 0.6f : 80.0f / NV_MOTION_SETTINGS_SCENE_MS), 0, 1); }
+static float pgEntraT(float t) {
+  int red = ajustes_animacoes_reduzidas();
+  float q = red ? 0.45f : 66.0f / NV_MOTION_SETTINGS_SCENE_MS, u = triClamp((t - q) / (1 - q), 0, 1);
+  return red ? u : u * (2 - u);
+}
 // O titulo do que esta em foco: troca na hora, e com a tecla presa so acompanha.
 typedef struct { char cur[200], ant[200]; float t, antA; int est, antEst; } PgTit;   // est: em que desenho (e altura) cada um foi posto
 static PgTit pgTitI, pgTitR = { .t = 1 };
@@ -192,6 +197,16 @@ static float pgTitA(const PgTit *q, int antes) { return antes ? (q->t < 1 && q->
 static void pgTitDes(const PgTit *q, TxtEstilo e, float x, float yc, int r, int g, int b, float w) {
   pgTx(e, q->ant, x, yc, r, g, b, w, pgTitA(q, 1));
   pgTx(e, q->cur, x, yc, r, g, b, w, pgTitA(q, 0));
+}
+// O nome da cor em foco na paleta (triPaletaBlade): troca como o titulo do inspetor. Devolve a altura.
+static PgTit pgTitP = { .t = 1 };
+static float pgPaletaNome(const char *s, float x, float y, float w) {
+  TxtLinha t;
+  pgTitPor(&pgTitP, s, 0, pgTitP.t < 1);
+  if (pgTitA(&pgTitP, 1) > 0.004f) txt_desenhar_alpha(ajTxtC(TXT_V2_LN_B, pgTitP.ant, w), x, y, pgTitA(&pgTitP, 1));
+  t = ajTxtC(TXT_V2_LN_B, s, w);
+  txt_desenhar_alpha(t, x, y, pgTitA(&pgTitP, 0));
+  return t.h;
 }
 static void pgIcCor(const char *n, float cx, float cy, float lado, int r, int g, int b, float a) {
   if (n && a > 0.004f) gfx_icone((GfxRect){ cx - lado * 0.5f, cy - lado * 0.5f, lado, lado }, n, r / 255.0f, g / 255.0f, b / 255.0f, a);
@@ -600,6 +615,9 @@ typedef struct { int k; float v, vel, ext, off, offV, a; } PgAbre;   // off: de 
 static PgAbre pgAb[PG_MAX];
 static float pgY[PG_MAX], pgH[PG_MAX];
 static int pgChaveLin(const PgLin *l) { return l->item >= 0 ? l->item + 1 : l->op; }
+static PgVista pgVelha;      // a ultima montagem da pagina que ainda esta na tela: a tecla tambem monta
+static PgVista pgSaem;       // as linhas que um ajuste escondeu apagam onde estavam
+static float pgSaemT = 1;
 static void pgAbrirSeguir(void) {
   static PgAbre velho[PG_MAX];
   static float yv[PG_MAX];
@@ -612,6 +630,15 @@ static void pgAbrirSeguir(void) {
     int k = pgChaveLin(&pgV.l[i]);
     for (j = 0; j < PG_MAX && velho[j].k; j++) if (velho[j].k == k) { pgAb[i] = velho[j]; pgAb[i].off = yv[j] - pgV.l[i].y; break; }
     pgAb[i].k = k;
+  }
+  if (pgRolSolta || ajustes_animacoes_reduzidas()) { pgSaem.n = 0; return; }
+  for (pgSaem.n = 0, pgSaem.est21 = pgVelha.est21, j = 0; j < pgVelha.n && pgChaveLin(&pgVelha.l[j]) == velho[j].k; j++) {
+    PgLin *l;
+    for (i = 0; i < pgV.n && pgAb[i].k != velho[j].k; i++) ;
+    if (i < pgV.n || velho[j].a < 0.5f) continue;
+    l = &pgSaem.l[pgSaem.n++]; *l = pgVelha.l[j];
+    l->y = yv[j] - pgRol + pgAntRol; l->ext = 0;
+    pgSaemT = 0;
   }
 }
 static float pgAbreAlvo(void) { return pgV.n ? pgV.l[pgV.foco].ext * (pgLista() ? pgLarg() : 1) : 0; }
@@ -630,6 +657,7 @@ static float pgRolAlvo(void) {
 static void pgRolar(float dt) {
   float soma = 0, alvo, ext = pgAbreAlvo(), y;
   int i, red = ajustes_animacoes_reduzidas(), resto = 0;
+  pgSaemT = fminf(1, pgSaemT + dt * 1000.0f / (float)NV_MOTION_SETTINGS_SCENE_MS);
   pgAbrirSeguir();
   for (i = 0; i < pgV.n; i++) {
     PgAbre *b = &pgAb[i];
@@ -691,7 +719,6 @@ static unsigned pgChaveVista(void) {
   snprintf(b, sizeof b, "%d.%d.%d.%d.%d", secAtual, triSubmenu, triUtil, pgParGrupo, pgV.est21);
   return pvMistura(2166136261u, b);
 }
-static PgVista pgVelha;      // a ultima montagem da pagina que ainda esta na tela: a tecla tambem monta
 static unsigned pgVMont;
 static void pgMontar(void) {
   PgVista *v = &pgV;
@@ -841,6 +868,7 @@ static void pgFatosL1(PgInsp *q, const char *agora, const char *escopo) {
   if (escopo && escopo[0]) { snprintf(q->r2, sizeof q->r2, "%s", i18n("Vale para")); snprintf(q->v2, sizeof q->v2, "%s", pgEscopo(escopo)); }
 }
 static float pgExtDe(const PgInsp *q) { return 67.0f + 29.4f * (q->nDesc > 1 ? 1 : 0) + (q->aviso[0] ? 39.0f : 0); }
+static int pgMesmaDesc(const PgInsp *q, const PgInsp *o);
 static void pgMontarInsp(void) {
   PgInsp *q = &pgI;
   const PgLin *l = pgV.n ? &pgV.l[pgV.foco] : NULL;
@@ -974,7 +1002,10 @@ static void pgMontarInsp(void) {
   else novo.nDesc = pgQuebrar(est21 ? TXT_VOD_23M : TXT_VOD_21R, desc, est21 ? fminf(824.0f, w) : fminf(780.0f, w), novo.desc, novo.nota ? 2 : novo.aviso[0] ? 4 : est21 ? 5 : pgV.util == TRI_U_DIAG ? 3 : 2);
   novo.e.rot[sizeof novo.e.rot - 1] = 0;
   novo.pv = pvChaveDe(&novo.e);
-  if (chave0 != novo.chave || q->est21 != novo.est21) {
+  // O mesmo item com outro texto (um ajuste ligado) tambem funde; o que ficou igual nao pisca,
+  // e a leitura que muda sozinha (progresso) troca direto.
+  if (chave0 != novo.chave || q->est21 != novo.est21 ||
+      (!pgLista() && l->op >= 0 && ajTipo(l->op) != AJL_LER && ajTipo(l->op) != AJL_ACAO && (!pgMesmaDesc(q, &novo) || strcmp(q->v1, novo.v1) || strcmp(q->dica, novo.dica)))) {
     pgIAntA = (pgInT >= 1 ? 1 : pgEntraT(pgInT)) * pgDim;
     pgIAnt = *q; pgInT = 0; pgDim = 1;
   }
@@ -1166,7 +1197,7 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   const PgLin *l = &v->l[i];
   GfxRect r = pgLinhaR(v, i, ilha, dy);
   int branca = pgFocoBranco(v->est21), c21 = v->est21, dois = !pgLista() && l->h < 70.0f, k = pgChaveLin(l);
-  float ab = v == &pgV ? pgAb[i].v : l->ext > 0 ? 1 : 0, tt = branca ? pgTinta(f) : 0;
+  float ab = v == &pgV ? pgAb[i].v : l->ext > 0 ? 1 : 0, tt = branca ? pgTinta(f * gfx_opacidade_grupo) : 0;   // a placa que ainda acende com a lista tambem nao engole o texto
   float yc = r.y + (pgLista() ? anim_mistura(triU(l->h) * 0.5f, triU(28.5f), ab) : r.h * 0.5f), xd = r.x + r.w - triU(20), x = r.x + triU(62), al = l->trava ? 0.55f + 0.17f * f : 1.0f, maxW;
   if (f > 0.004f) {
     if (branca) gfx_cor(r, triU(16) / r.h, PG_C(NV_C_FOCUS_ROW_BG), a * f);
@@ -1179,10 +1210,16 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   }
   if (l->sense) pgSenseIc(r.x + triU(33), yc, 26, a * al);
   else pgIcCor(l->ic, r.x + triU(33), yc, 26, PG_RGB(pgMist(FG, ESC, tt)), a * al * anim_mistura(c21 ? 0.92f : 0.88f, 1, f));
-  if (l->chev) {
-    const char *ch = l->chev == 2 ? "aj_chevron-up" : "aj_chevron-right";
-    if (c21) pgIcCor(ch, xd - 12, yc, 24, PG_RGB(pgMist(MUDO, ESC2, tt)), a);
-    else pgIcCor(ch, xd - 11, yc, 22, PG_FG, a * 0.66f);
+  if (l->chev) {   // a de "Mais opções" vira fundindo
+    float up = v == &pgV && l->ic && !strcmp(l->ic, "aj_settings-2") ? foco_vivo(pgDono + PGD_CHEV, k, l->chev == 2) : l->chev == 2;
+    int j;
+    for (j = 0; j < 2; j++) {
+      const char *ch = j ? "aj_chevron-up" : "aj_chevron-right";
+      float ac = a * (j ? up : 1 - up);
+      if (ac <= 0.004f) continue;
+      if (c21) pgIcCor(ch, xd - 12, yc, 24, PG_RGB(pgMist(MUDO, ESC2, tt)), ac);
+      else pgIcCor(ch, xd - 11, yc, 22, PG_FG, ac * 0.66f);
+    }
     xd -= c21 ? 36 : 38;
   }
   if (l->liga >= 0) { pgInterruptor(l, xd, yc, tt, a); xd -= 56 + 16; }
@@ -1222,7 +1259,7 @@ static void pgPontPar(int i, int b) {
 }
 static int pgAntResto; static float pgAntRestoA;
 static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, float dy, int viva) {
-  int i, esta = v == &pgV, ed = pgEdOp >= 0 || pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto() || ilha_relogio_focado();
+  int i, esta = v == &pgV, ed = pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto() || ilha_relogio_focado();
   float rol = esta ? pgRol : pgAntRol, rA = esta ? pgRestoA : pgAntRestoA;
   int resto = esta ? pgResto : pgAntResto;
   if (a <= 0.01f) return;
@@ -1239,7 +1276,7 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, floa
     GfxRect r = pgLinhaR(v, i, ilha, dy);
     y = (r.y - dy - ilha.y) / triU(1); h = r.h / triU(1);
     b = pgBorda(y, h, rA);
-    if (l->cab[0]) { float c = pgBorda(y - 42.0f, 42.0f, rA); gfx_opacidade_grupo = g0 * a; pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f * c); }
+    if (l->cab[0]) { float c = pgBorda(y - 42.0f, 42.0f, rA) * (esta ? pgAb[i].a : 1); gfx_opacidade_grupo = g0 * a; pgTx(TXT_VOD_16M, l->cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f * c); }
     if (esta) b *= pgAb[i].a;
     if (b <= 0.004f) continue;
     gfx_opacidade_grupo = g0 * a * b;
@@ -1247,6 +1284,13 @@ static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, floa
     if (b < 0.9f) continue;
     if (viva && ajPontLista && l->item >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ajPonteiroItem, NULL, l->item, 0);
     else if (viva && ajPontUtil && l->item < 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pgPontPar, NULL, l->op, 0);
+  }
+  if (esta && pgSaemT < 1) for (i = 0; i < pgSaem.n; i++) {
+    GfxRect r = pgLinhaR(&pgSaem, i, ilha, dy);
+    gfx_opacidade_grupo = g0 * a * pgSaiT(pgSaemT) * pgBorda((r.y - ilha.y) / triU(1), r.h / triU(1), rA);
+    if (gfx_opacidade_grupo <= 0.004f) continue;
+    pgLinha(&pgSaem, i, ilha, dy, 1, 0, 0);
+    if (pgSaem.l[i].cab[0]) pgTx(TXT_VOD_16M, pgSaem.l[i].cab, ilha.x + triU(36), r.y - triU(18.0f), PG_FG, ilha.w - triU(72), 0.66f);
   }
   if (resto && rA > 0.004f) {
     char b[96];
@@ -1346,10 +1390,26 @@ static void pgPvCena(int i, GfxRect r, float raio, float a) {
   pvEsc = 1;
 }
 static int pgPvCobre(int i, GfxRect r) { float k = pvCena[i].H > 0 ? r.h / r.w * PV_W / pvCena[i].H : 0; return k > 1 / PG_CEDE - 0.004f && k < PG_CEDE + 0.004f; }
+// Reduzido: o quadro nao desliza de altura, entao cada cena fica na altura dela e
+// uma funde na outra. A velha posta de uma vez na altura nova encolhia num corte.
+static void pgPvFundir(GfxRect m, float a) {
+  float e = pgPvEsc();
+  int j;
+  if (!pgPvTem) return;
+  for (j = 0; j < 2; j++) {
+    int i = j ? pgPvC : 1 - pgPvC;
+    float H = pvCena[i].H > 0 ? pvCena[i].H : PV_H21, k = j ? pgSuave(pgPvK / 0.7f) : pgPvTem > 1 ? 1 - pgSuave((pgPvK - 0.3f) / 0.7f) : 0;
+    if (k > 0.004f) pgPvCena(i, (GfxRect){ m.x + triU(36), m.y + triU(28), PV_W * e, H * e }, (H > PV_H21 || H == 300.0f ? 20.0f : 24.0f) * e, a * k);
+  }
+}
 static void pgPvMostrarEm(GfxRect r, float raio, float a) {
   float k = pgPvTem ? pgSuave(pgPvK) : 0, sai = 1 - k;
   int cobre = pgPvTem && pgPvCobre(pgPvC, r);
-  if (!cobre && k < 1) { k = pgSuave(pgPvK / 0.7f); sai = 1 - pgSuave((pgPvK - 0.3f) / 0.7f); }   // tamanhos diferentes: a velha so sai com a nova ja acesa
+  if (!cobre && k < 1) {   // tamanhos diferentes: a velha so sai com a nova ja acesa
+    // A mesma peca noutra altura e quase o mesmo desenho: troca num trecho curto, sem o escrito dobrado.
+    int mesma = pvCena[0].tipo && pvCena[0].tipo == pvCena[1].tipo;
+    k = pgSuave(mesma ? (pgPvK - 0.3f) / 0.3f : pgPvK / 0.7f); sai = 1 - pgSuave(mesma ? (pgPvK - 0.45f) / 0.3f : (pgPvK - 0.3f) / 0.7f);
+  }
   if (!cobre || (k < 1 && !pvCena[1 - pgPvC].pronta)) gfx_cor(r, raio / r.h, 1, 1, 1, 0.05f * a);
   if (pgPvK < 1 && pgPvTem > 1) pgPvCena(1 - pgPvC, r, raio, a * (cobre && a >= 0.999f ? 1 : sai));
   if (pgPvTem) pgPvCena(pgPvC, r, raio, a * k);
@@ -1365,6 +1425,7 @@ static void pgPreviaDes(GfxRect m, float g0, float a) {
   if (H2 > 0) { float f = 1 - pgEdT; H = anim_mistura(H, H2, 1 - f * f * f); } else a *= pgInA;   // o quadro sai da frente antes de o texto do editor acender
   if (a <= 0.01f) return;
   gfx_opacidade_grupo = g0;
+  if (ajustes_animacoes_reduzidas() && pgPvTem) { pgPvFundir(m, a); return; }
   pgPvMostrarEm((GfxRect){ m.x + triU(36), m.y + triU(28), PV_W * e, H * e }, (H > PV_H21 || H2 == 300.0f ? 20.0f : 24.0f) * e, a);
 }
 // --- O EDITOR NO INSPETOR -----------------------------------------------------------------
@@ -1506,14 +1567,14 @@ static void pgEditor(GfxRect m, float g0, float a) {
   ajPalcoSemFundo = sf;
   uxEditor = ue; uxOp = uo; uxPendente = up; ajPontEditor = pe;
 }
-static void pgInspetor(float g0, float a) {
+static void pgInspetor(float g0, float a, float tx) {   // tx: os escritos, que esperam os da raiz sair
   GfxRect m = pgInspIlha();
   float sai = pgSaiT(pgInT) * pgIAntA, entra = pgInT >= 1 ? 1 : pgEntraT(pgInT), dy = ajustes_animacoes_reduzidas() ? 0 : 8.0f;
   if (a <= 0.01f) return;
   pgPreviaDes(m, g0, a);
   if (pgInA > 0.01f) {
     int troca = pgInT < 1 && pgIAnt.nDesc + pgIAnt.v1[0] > 0;
-    float ai = a * pgInA;
+    float ai = tx * pgInA;
     if (troca) pgInspTexto(&pgIAnt, &pgI, m, g0, ai, sai, 0, 1);
     pgInspTexto(&pgI, troca ? &pgIAnt : NULL, m, g0, ai, entra * pgDim, dy * (1 - entra), 0);
     gfx_opacidade_grupo = g0 * ai;
@@ -1577,7 +1638,7 @@ static void pgRaizPreparar(void) {   // no maximo uma miniatura por quadro
     if (k < 2 || c->faltas) return;
   }
   if (faltas && (pgRzSec[pgRzC] == pgRaizSec || pgRaizFT < 0.7f)) return;   // a arte que chega tarde troca de uma vez, tambem por cima
-  pgRzSec[x] = pgRaizSec; pgRzC = x; pgRzK = ajustes_animacoes_reduzidas() ? 1 : 0;
+  pgRzSec[x] = pgRaizSec; pgRzC = x; pgRzK = 0;
 }
 static void pgAtalhosMontar(void) {
   int i, s = triSecFoco, lin = 0;
@@ -1624,7 +1685,7 @@ static void pgRaizTrocar(void) {
   if (pgRaizSec == triSecFoco) return;
   memcpy(pgAtsAnt, pgAts, sizeof pgAtsAnt); pgNAtAnt = pgRaizSec < 0 ? 0 : pgNAt; pgSecAnt = pgRaizSec;
   pgRaizAntA = pgRaizDim * (pgRaizT >= 1 ? 1 : pgEntraT(pgRaizT));
-  pgRaizT = pgRaizSec < 0 || ajustes_animacoes_reduzidas() ? 1 : 0; pgRaizDim = 1;
+  pgRaizT = pgRaizSec < 0 ? 1 : 0; pgRaizDim = 1;
   pgRaizSec = triSecFoco;
   if (triIlha != TRI_ATALHOS) pgAt = 0;
   pgAtalhosMontar();
@@ -1661,7 +1722,7 @@ static void pgRaizTelas(int j, GfxRect m, float g, float a, float ap) {   // ap:
   }
 }
 static void pgRaiz(float g0, float a, float at) {   // at: as telas, que so saem com a pagina ja por cima
-  float dx = pgDx(), t = pgRaizT >= 1 ? 1 : pgEntraT(pgRaizT), sai = pgRaizAntA * pgSaiT(pgRaizT), kz = pgSuave(pgRzK), dy = 8 * (1 - t);
+  float dx = pgDx(), t = pgRaizT >= 1 ? 1 : pgEntraT(pgRaizT), sai = pgRaizAntA * pgSaiT(pgRaizT), kz = pgSuave(pgRzK), dy = ajustes_animacoes_reduzidas() ? 0 : 8 * (1 - t);
   GfxRect m = pgVitrineR(), v = pgLarg() > 0.5f ? pgListaAgora() : pgInspAgora();   // as telas ficam; a ilha e que anda por cima delas
   GfxRecorteAnt ant = { 0 };
   int k, clip = pgP > 0;
@@ -1788,36 +1849,50 @@ static void pgBaseGuardar(void) {
 static float pgSobreA(float a) { return pgSuave((a - 0.2f) / 0.8f); }
 
 // --- A TELA ------------------------------------------------------------------------------------
-static void pgDesenhar(int modal) {
+static void pgIlhas(float a) {
+  float ia = pgP >= 1 ? pgInspA() : pgLarg() > 0.5f ? 0.0f : 1.0f;
+  GfxRect lista = pgListaAgora();
+  pgIlhaMat(pgMenuR(), 36, a);
+  pgIlhaMat(pgInspAgora(), 36, ia * a);
+  if (lista.w > triU(8)) pgIlhaMat(lista, fminf(36, lista.w / triU(2)), a * (pgP >= 1 || pgLarg() > 0.5f ? 1 : triClamp(pgP * 5, 0, 1)));
+}
+static void pgConteudo(void) {
   float gt = gfx_opacidade_grupo, g0 = gt * (1 - pgSuave(fmaxf(guiaVis, tourVis) / 0.6f)), nomes = pgNomes(), la = pgListaA, k = pgTroca >= 1 ? 1 : pgEntraT(pgTroca), so = pgLarg() > 0.5f;
   int red = ajustes_animacoes_reduzidas(), voo = pgP > 0 && pgP < 1;
+  // Chips e caminho, texto da raiz e do inspetor: no mesmo lugar, um depois do outro.
+  float fora = red ? nomes : 1 - pgSuave(pgP / 0.34f), dentro = red ? la : pgSuave((pgP - 0.28f) / 0.4f);
   GfxRect lista = pgListaAgora(), insp = pgInspAgora(), fim = pgListaIlha();
-  pgBaseQuem = 0;
-  if (!pgBaseUsar()) {
-    float ia = pgP >= 1 ? pgInspA() : so ? 0.0f : 1.0f;
-    ajFundo();
-    pgIlhaMat(pgMenuR(), 36, 1);
-    pgIlhaMat(insp, 36, ia);
-    if (lista.w > triU(8)) pgIlhaMat(lista, fminf(36, lista.w / triU(2)), pgP >= 1 || so ? 1 : triClamp(pgP * 5, 0, 1));
-    pgBaseGuardar();
-  }
   pgMenu(g0);
-  pgChips(g0, nomes);
-  if (pgP < 0.7f) pgRaiz(g0, nomes, 1 - pgSuave((pgP - 0.2f) / 0.5f));
-  pgCaminho(g0, la);
+  pgChips(g0, fora);
+  if (pgP < 0.7f) pgRaiz(g0, fora, 1 - pgSuave((pgP - 0.2f) / 0.5f));
+  pgCaminho(g0, dentro);
   if (la > 0.01f) {
     GfxRecorteAnt ant = { 0 };
     float ny = red ? 0 : (float)NV_MOTION_ENTER_DY * (1 - k) * pgAntDir;
     if (voo) ant = gfx_recorte_dentro(lista.x, lista.y, lista.w, lista.h);
     fim.x = lista.x;   // o conteudo anda com a borda esquerda da ilha
-    if (pgTroca < 1 && pgAnt.n && !red) pgListaCorpo(&pgAnt, g0, la * pgAntA * pgSaiT(pgTroca), fim, 0, 0);
+    if (pgTroca < 1 && pgAnt.n) pgListaCorpo(&pgAnt, g0, la * pgAntA * pgSaiT(pgTroca), fim, 0, 0);
     pgListaCorpo(&pgV, g0, la * k, fim, ny, pgDest);
     if (voo) { gfx_recorte_voltar(ant); ant = gfx_recorte_dentro(insp.x, insp.y, insp.w, insp.h); }
-    pgInspetor(g0, la * (pgP >= 1 ? pgInspA() : so ? 0.0f : 1.0f));
+    { float ia = pgP >= 1 ? pgInspA() : so ? 0.0f : 1.0f; pgInspetor(g0, la * ia, dentro * ia); }
     if (voo) gfx_recorte_voltar(ant);
   }
   gfx_opacidade_grupo = gt;
-  (void)modal;
+}
+static void pgDesenhar(void) {
+  pgBaseQuem = 0;
+  if (ajustes_animacoes_reduzidas() && pgListaA > 0 && pgListaA < 1) {   // reduzido: a raiz e a pagina paradas, uma fundindo na outra
+    float x = pgListaA, p = pgP, g = gfx_opacidade_grupo;
+    ajFundo();
+    pgP = pgListaA = 0; pgIlhas(1 - x);
+    pgP = pgListaA = 1; pgIlhas(x);
+    pgP = pgListaA = 0; gfx_opacidade_grupo = g * pgSaiT(x); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
+    pgP = pgListaA = 1; gfx_opacidade_grupo = g * triClamp((x - 0.25f) / 0.75f, 0, 1); if (gfx_opacidade_grupo > 0.004f) pgConteudo();
+    gfx_opacidade_grupo = g; pgP = p; pgListaA = x;
+    return;
+  }
+  if (!pgBaseUsar()) { ajFundo(); pgIlhas(1); pgBaseGuardar(); }
+  pgConteudo();
 }
 
 // --- O TEMPO ---------------------------------------------------------------------------------
@@ -1841,7 +1916,7 @@ static float pgRampa(float v, float alvo, float dt, float ms) {
 // A tecla presa: a troca chega antes de a anterior completar isto. Enquanto dura,
 // so o foco e o titulo respondem; o resto espera o foco parar.
 #define PG_SEGURA_S 0.20f
-static float pgEspera(int segura) { return segura ? 0.16f : 0.07f; }   // solta, dois ou tres quadros: a linha acende antes de o texto ser montado
+static float pgEspera(int segura) { return segura ? 0.16f : 0.03f; }   // solta, dois quadros: a linha acende antes de o texto ser montado, e titulo e corpo trocam juntos
 static float pgMola(float *v, float x, float alvo, float dt, float w) {
   x = anim_mola2(v, x, alvo, dt, w);
   if (fabsf(x - alvo) < 0.003f && fabsf(*v) < 0.06f) { x = alvo; *v = 0; }
@@ -1896,7 +1971,7 @@ static void pgAtualizar(float dt) {
   pgRaizDim = triClamp(pgRaizDim + (pgRaizSec != triSecFoco && pgRaizSegura ? -dt : dt) * 1000.0f / 160.0f, 0.4f, 1);
   pgSujo = 0;
   { float passo = dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    pgRaizT = fminf(1, pgRaizT + passo); pgTitI.t = fminf(1, pgTitI.t + passo); pgTitR.t = fminf(1, pgTitR.t + passo); }
+    pgRaizT = fminf(1, pgRaizT + passo); pgTitI.t = fminf(1, pgTitI.t + passo); pgTitR.t = fminf(1, pgTitR.t + passo); pgTitP.t = fminf(1, pgTitP.t + passo); }
   pgTroca = fminf(1, pgTroca + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   pgInT = fminf(1, pgInT + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   // O editor no lugar do inspetor: um texto apaga em 80 ms, o outro acende em 160.
@@ -1904,14 +1979,12 @@ static void pgAtualizar(float dt) {
     if (ed) { pgEdOp = uxOp; pgEdPend = uxPendente; }
     if (pgPnOn != (pgPnTipo() != PN_NADA) || pgSujo0 || pgQuadros % 12 == 0) pgPnMontar();
     if (pgPnOn || ajPenParentEditor >= 0) ed = 1;
-    else if (pgPn.tipo && pgEdT <= 0 && pgEdA <= 0) pgPn.tipo = PN_NADA;
-    pgEdT = pgRampa(pgEdT, (float)ed, dt, red ? PG_RED_MS : ed ? (float)NV_MOTION_SETTINGS_DEPTH_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    if (red) { pgEdA = pgRampa(pgEdA, (float)ed, dt, PG_RED_MS); pgInA = 1 - pgEdA; }
-    else {
-      if (ed || pgEdA <= 0.35f) pgInA = pgRampa(pgInA, (float)!ed, dt, ed ? 80.0f : 160.0f);
-      if (!ed || pgInA <= 0.35f) pgEdA = pgRampa(pgEdA, (float)ed, dt, ed ? 160.0f : 80.0f);
-    }
-    if (!ed && pgEdT <= 0 && pgEdA <= 0) pgEdOp = -1;
+    else if (pgPn.tipo && pgEdT <= 0 && pgEdA <= 0 && pgInA >= 1) pgPn.tipo = PN_NADA;
+    pgEdT = red ? (float)ed : pgRampa(pgEdT, (float)ed, dt, ed ? (float)NV_MOTION_SETTINGS_DEPTH_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
+    { float um = red ? 0.75f : 1;   // reduzido: a mesma ordem, em 60 e 120 ms
+      if (ed || pgEdA <= 0.35f) pgInA = pgRampa(pgInA, (float)!ed, dt, um * (ed ? 80.0f : 160.0f));
+      if (!ed || pgInA <= 0.35f) pgEdA = pgRampa(pgEdA, (float)ed, dt, um * (ed ? 160.0f : 80.0f)); }
+    if (!ed && pgEdT <= 0 && pgEdA <= 0 && pgInA >= 1) pgEdOp = -1;
     if (!pgDest || red) { pgLargT = (float)pgLargAlvo(); pgLargV = 0; }
     else if (pgLargT != (float)pgLargAlvo()) pgLargT = pgMola(&pgLargV, pgLargT, (float)pgLargAlvo(), dt, PG_W); }
   { float h = pgI.est21 ? PV_H21 : PV_HN1;
@@ -1933,8 +2006,8 @@ static void pgAtualizar(float dt) {
     pgPvQuer = pgLarg() < 1 && pgDest && (!triUtil || pgUtilPagina()) && e.H > 0;
     pgPvEspera = ch == pgPvChave ? pgPvEspera + dt : 0;
     pgPvE = e; pgPvChave = ch;
-    pgPvK = red ? 1 : fminf(1, pgPvK + dt * 1000.0f / pgPvMs);
-    pgRzK = red ? 1 : fminf(1, pgRzK + dt * 1000.0f / 200.0f);
+    pgPvK = fminf(1, pgPvK + dt * 1000.0f / (red ? PG_RED_MS : pgPvMs));
+    pgRzK = fminf(1, pgRzK + dt * 1000.0f / (red ? PG_RED_MS : 200.0f));
     for (i = 0; i < 2; i++) pvCena[i].idade += dt;
     for (i = 0; i < 6; i++) pgRz[i / 3][i % 3].idade += dt;
     pvRelogio += dt; }
@@ -1951,7 +2024,7 @@ static void pgPreparar(void) {
         (!x->faltas || (!igual && pgPvEspera > 0.6f))) {   // a arte que chega tarde tambem entra por cima
       pgPvMs = pgPvTem && pgPvOp == pgPvE.op && pgPvPg == pgPvE.pg ? 140.0f : 200.0f;
       pgPvOp = pgPvE.op; pgPvPg = pgPvE.pg;
-      pgPvC = 1 - pgPvC; pgPvTem = pgPvTem ? 2 : 1; pgPvK = ajustes_animacoes_reduzidas() ? 1 : 0;
+      pgPvC = 1 - pgPvC; pgPvTem = pgPvTem ? 2 : 1; pgPvK = 0;
     }
   }
   if (!pgDest) pgRaizPreparar();

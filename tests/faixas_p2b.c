@@ -122,7 +122,6 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   return (GfxRecorteAnt){0};
 }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
-void plrui_linha_foco_aro(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 
 static void reset_draw(void) { drawnTextN = 0; gfxCorN = 0; lastHintN = 0; chevronCount = 0; }
