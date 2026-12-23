@@ -7082,9 +7082,6 @@ void gfx_snap_terminar(void) {
 
 void gfx_snap_desenhar(void) {
   if (!snapTex) return;
-  // Pendente como a luz: o veu de tela cheia que costuma vir por cima (Sense, a
-  // pagina do titulo descendo) sai na mesma passada em vez de ser outra tela.
-  if (gfx_luz_canal_adiar(snapTex, 0)) return;
   GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
