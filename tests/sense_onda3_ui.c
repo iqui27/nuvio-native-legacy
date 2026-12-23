@@ -1439,6 +1439,16 @@ static void testarObraEDiagnostico(void) {
     assert(alvo >= 0);
     clicarAlvoSense(alvo);
     assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "fontes")); }
+  /* e "Tentar de novo" reinicia a reproducao, sem repetir a pergunta */
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Tentar de novo");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "tentar"));
+    for (int i = 0; i < 20; i++) frameSenseUi(0.05f);   // a saida apaga
+    assert(!senseui_aberto()); }
   g_playerAberto = 0;
   senseui_fechar();
   senseacao_limpar();

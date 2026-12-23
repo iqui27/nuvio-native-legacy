@@ -541,6 +541,7 @@ static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
 static int cwRewatch = -1;
 static int senseFontes;   // o diagnostico do Sense pediu a lista de fontes do player
+static int senseTentar;   // e aqui, "Tentar de novo": reabrir a fonte da sessao
 // O pedido de reproducao veio do card de Continuar assistindo (ou da ilha):
 // "Reusar o ultimo link" toca a fonte guardada mesmo com "Escolher a fonte ao
 // reproduzir" ligado — e o "Remember last selected source in Continue
@@ -10080,6 +10081,38 @@ static void senseTocarNaPagina(int k, int modo, int t, int e) {
   else detail_pedir_reproduzir();
 }
 
+// "Tentar de novo", do erro do player e do diagnostico do Sense: a fonte da
+// sessao reabre no ponto salvo; sem fonte escolhida, a busca recomeca. Canal
+// reabre pelo zap zero, como o Recarregar dele.
+static void playerTentarDeNovo(void) {
+  int atual = stream_atual();
+  const char *canal = player_id_canal();
+  if (canal[0]) {
+    CatItem it;
+    if (guia_zap(canal, 0, &it)) tocarCanal(&it);
+    return;
+  }
+  if (farol_sessao_reiniciar) farol_sessao_reiniciar();
+  if (atual >= 0 && stream_item(atual)) {
+    tocarFonteEscolhida(atual, 2);
+  } else {
+    player_voltar_a_esperar();
+    buscarParaPlayerModo(1);
+    aguardandoFonte = 1;
+  }
+}
+// O diagnostico conta a falha por alguns minutos com o player ja fechado: a
+// nova tentativa abre a pagina do titulo da sessao e retoma o episodio dela.
+static void senseTentarFechado(void) {
+  CatItem c;
+  int t = 0, e = 0, k;
+  if (!player_ultimo_titulo(&c, &t, &e)) return;
+  k = cat_indice_por_imdb_tipo(c.imdb, c.tipo);
+  if (k < 0) k = cat_indice_por_imdb(c.imdb);
+  if (k < 0 || !abrirPorIndice(k)) { app_abrir_titulo(c.imdb); return; }
+  senseTocarNaPagina(k, PED_RETOMAR, t, e);
+}
+
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
@@ -10178,6 +10211,7 @@ void app_atualizar(float dt, Uint32 agora) {
     char sTela[64] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "tentar")) { if (player_aberto()) senseTentar = 1; else senseTentarFechado(); }
       else if (!strcmp(sTela, "fontes")) senseFontes = 1;   /* O7-04/05: a lista do player */
       else if (!strncmp(sTela, "pausa-", 6)) {   /* S-27, linhas de "Mais": a tela e propria, o video sai */
         int canais = !strcmp(sTela, "pausa-canais");
@@ -12490,6 +12524,10 @@ void app_atualizar(float dt, Uint32 agora) {
       player_pausar(1);
   }
   cenas_atualizar();
+  if (senseTentar) {
+    senseTentar = 0;
+    if (aguardandoFonte != 2 && player_aberto()) playerTentarDeNovo();
+  }
   { int daSense = senseFontes && player_aberto();
   senseFontes = 0;
   if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes() || daSense)) {
@@ -12536,15 +12574,7 @@ void app_atualizar(float dt, Uint32 agora) {
         trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
       }
     } else if (fa == FAROL_A_TENTAR_DE_NOVO && !player_id_canal()[0]) {
-      int atual = stream_atual();
-      if (farol_sessao_reiniciar) farol_sessao_reiniciar();
-      if (atual >= 0 && stream_item(atual)) {
-        tocarFonteEscolhida(atual, 2);
-      } else {
-        player_voltar_a_esperar();
-        buscarParaPlayerModo(1);
-        aguardandoFonte = 1;
-      }
+      playerTentarDeNovo();
       if (farol_registrar_resultado) farol_registrar_resultado(fa, 1);
     } else if (fa == FAROL_A_ENVIAR_REGISTRO) {
       avisos_enviar_registro_atual();

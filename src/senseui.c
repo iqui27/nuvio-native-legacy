@@ -52,7 +52,7 @@ extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
 extern __attribute__((weak)) int player_aberto(void);
-extern __attribute__((weak)) int player_recarregar_vod(void);
+extern __attribute__((weak)) int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio);
 extern __attribute__((weak)) int ilhasalvar_perguntar(const CatItem *ci, int entrar);
 extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int entrar);
 
@@ -2433,12 +2433,15 @@ static void acionarTarget(int tIdx) {
     return;
   }
   if (t->tipo == TARG_TENTAR) {
+    /* no diagnostico (V0kx8c/padeP) o que se tenta de novo e a reproducao; no
+       erro da resposta (xC9fh), a pergunta */
     int diag = 0;
     for (int b = 0; b < S.resp.nBlocos; b++)
       if (S.resp.blocos[b].tipo == SENSE_B_DIAG) { diag = 1; break; }
-    if (diag) {
-      if (player_aberto && player_aberto() && player_recarregar_vod && player_recarregar_vod())
-        senseui_fechar();
+    if (diag && ((player_aberto && player_aberto()) ||
+                 (player_ultimo_titulo && player_ultimo_titulo(NULL, NULL, NULL)))) {
+      copiarTxtUi(S.pedTela, sizeof S.pedTela, "tentar");
+      senseui_fechar();
       return;
     }
     if (S.frase[0]) submeterPedido(S.frase, S.ultimoPedido[0] ? S.ultimoPedido : S.frase);

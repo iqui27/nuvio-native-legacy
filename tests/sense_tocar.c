@@ -9,6 +9,9 @@
 //   2. "Retomar" com "Escolher a fonte ao reproduzir" e "Reusar o ultimo link"
 //      ligados: a fonte guardada toca, como no card de Continuar assistindo.
 //      "Do inicio" segue esperando a escolha, como o da pagina.
+//   3. "Tentar de novo" do diagnostico: com o player aberto, a fonte da sessao
+//      reabre no mesmo episodio (sem fonte, a busca recomeca); com ele ja
+//      fechado, a pagina do titulo abre e retoma o episodio.
 //
 //   bash tests/sense_tocar.sh
 #include <assert.h>
@@ -189,6 +192,47 @@ static void retomarComFonteGuardada(void) {
   abrirPagina();
 }
 
+static void tentarDeNovo(void) {
+  Stream g;
+  char alvo[64];
+  memset(&g, 0, sizeof g);
+  snprintf(g.url, sizeof g.url, FONTE);
+
+  // Sem fonte escolhida: volta a buscar.
+  fontevolta_esquecer_tudo();
+  abrirPagina();
+  pedir(2, 0);
+  assert(player_aberto());
+  stream_definir_atual(-1);
+  aguardandoFonte = 0;
+  playerTentarDeNovo();
+  assert(player_aberto() && aguardandoFonte == 1 && entregas == 0);
+  puts("ok tentar: sem fonte, a busca recomeca");
+
+  // Com fonte: a mesma reabre, no mesmo episodio e no ponto salvo.
+  cat_id_stream(0, 2, 2, alvo, sizeof alvo);
+  stream_definir_alvo(alvo);
+  stream_definir_lista(&g, 1);
+  stream_definir_atual(0);
+  aguardandoFonte = 0;
+  playerTentarDeNovo();
+  conferirPlayer(2, 0);
+  assert(entregas == 1 && !strcmp(urlDoPlayer, FONTE) && stream_atual() == 0);
+  puts("ok tentar: a fonte da sessao reabre no ponto salvo");
+
+  // Player fechado e outra pagina nenhuma: o titulo da sessao volta a tocar.
+  player_encerrar();
+  detail_fechar_seco();
+  for (int i = 0; i < 120 && detail_aberto(); i++) detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+  assert(!player_aberto() && !detail_aberto());
+  aguardandoFonte = 0;
+  senseTentarFechado();
+  assert(detail_aberto() && detail_indice() == 0);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  puts("ok tentar: com o player fechado, a pagina abre e retoma");
+}
+
 int main(void) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
@@ -206,6 +250,7 @@ int main(void) {
   cat_definir(&serie, 1);
   doInicioPelaTrava();
   retomarComFonteGuardada();
+  tentarDeNovo();
   puts("sense_tocar: ok");
   return 0;
 }
