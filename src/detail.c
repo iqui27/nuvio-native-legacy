@@ -6433,7 +6433,19 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // contagem do quadro anterior deixaria o layout um quadro atrasado — visivel
   // como um tranco quando o elenco ou os trailers chegam.
   recalcularLayout();
-  t  = anim_mola(t,  saindo ? 0.0f : 1.0f, dt, saindo ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA);
+  // Sem a arte decodificada a pagina cobriria a Home com a base escura e so
+  // depois acenderia. Por ate 300 ms ela avanca devagar, com a Home ainda a
+  // vista, e solta assim que a arte chega.
+  { static float espera;
+    const char *arte = arteDe(idx);
+    float k = NV_MOLA_TELA;
+    if (t <= 0.0f) espera = 0.0f;
+    if (saindo) k *= 1.6f;
+    else if (!carro && t < 0.5f && espera < 0.3f && arte && !tex_obter_hero(arte) && !tex_falhou(arte)) {
+      espera += dt;
+      k *= 0.3f;
+    }
+    t = anim_mola(t, saindo ? 0.0f : 1.0f, dt, k); }
   // Rigidez propria: o web leva 0.8s para apagar o backdrop (cubic-bezier
   // .4,0,.2,1), e a mola de NV_MOLA_TELA assenta em ~330ms.
   // Temporadas e episodios da serie moram na PRIMEIRA tela (Glass UI): com o
@@ -12027,6 +12039,8 @@ static int detalheFundo(float s) {
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   // Backdrop em tela cheia: pede o teto de 1920.
   GLuint tex = arte ? tex_obter_hero(arte) : 0;
+  // Chegou com a pagina ainda entrando: quem a acende e a propria entrada.
+  if (tex && opac < 0.6f) revFundo.esperou = 0;
   float arteAlpha = revela_arte(&revFundo, tex != 0, SDL_GetTicks());
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };

@@ -481,6 +481,7 @@ static void v21_heroi_dica(const char **tecla_out,char *texto,size_t cap){
   }
   snprintf(texto,cap,"%s",i18n("Ver detalhes"));
 }
+static float v21_heroi_tit=1,v21_heroi_resto=1;   /* opacidade do titulo e do resto na troca */
 static void v21_heroi(const G5Item *h,int locked){
   int vidro=ajustes_vidro(),lang=ajustes_idioma();
   float x=v21_x0,y=V21_HEROI_Y;
@@ -503,6 +504,7 @@ static void v21_heroi(const G5Item *h,int locked){
     if(corte){memcpy(l1,titulo,corte);l1[corte]=0;l2=titulo+corte+1;titulo=l1;}
   }
   float vao=9.0f;if(l2)y=V21_HEROI_Y_2L;
+  float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*v21_heroi_tit;
   v21_trk(18,600,up,NV_C_GLASS_FG_62,x,y,v21_caixa(18),NV_TRACKING_FLOW00_KICKER,1);
   y+=v21_caixa(18)+vao;
   for(int ln=0;ln<(l2?2:1);ln++){
@@ -511,7 +513,7 @@ static void v21_heroi(const G5Item *h,int locked){
     else{TxtLinha l=txt_linha_corta_bruta(txt_papel_vod(60,700),s,GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),255,V21_HEROI_W);txt_desenhar(l,x,y+(60*1.04f-(float)l.h)*.5f);}
     y+=60*1.04f;
   }
-  y+=vao;
+  y+=vao;gfx_opacidade_grupo=og*v21_heroi_resto;
   if(!locked){
     /* Linha de metadados (HUfWb): altura 34, itens centrados. */
     float cy=y+17,mx=x;
@@ -556,6 +558,26 @@ static void v21_heroi(const G5Item *h,int locked){
    char *ext=strstr(up2,V21_SEP);if(ext)for(char *s=ext;*s;s++)*s=(char)toupper((unsigned char)*s);
    gd_icone("aj_tv",x,cy-7.5f,15,NV_C_GLASS_FG_45);
    v21_tx(18,500,up2,V21_C_FICHA,x+22,cy-v21_caixa(18)*.5f,600);}
+  gfx_opacidade_grupo=og;
+}
+/* O heroi do catalogo troca em fusao com o cartao em foco. Quando so a ficha
+ * do mesmo titulo chega do provedor, o nome fica parado e o resto cruza. */
+static void v21_heroi_troca(const G5Item *h,int locked){
+  static G5Item it[2];static int trava[2],k;static GDTroca troca;static Uint32 ult;
+  Uint32 a=SDL_GetTicks();float og=gfx_opacidade_grupo;
+  int mesmo=!strcmp(it[k].id,h->id)&&it[k].kind==h->kind&&!strcmp(it[k].name,h->name)&&trava[k]==locked;
+  if(!ult||a-ult>250||gv_reduzir_movimento())troca=(GDTroca){0};
+  else if(!mesmo||strcmp(it[k].plot,h->plot)||strcmp(it[k].genre,h->genre)||strcmp(it[k].year,h->year)||it[k].duration!=h->duration){k=!k;gd_troca_bater(&troca);}
+  ult=a;it[k]=*h;trava[k]=locked;troca.ms+=gv_dt*1000;
+  float sai=gd_troca_sai(&troca),entra=gd_troca_entra(&troca);
+  mesmo=!strcmp(it[0].id,it[1].id)&&!strcmp(it[0].name,it[1].name)&&trava[0]==trava[1];
+  if(sai>0){
+    if(trava[!k])gfx_opacidade_grupo=og*sai;else{v21_heroi_tit=mesmo?0:sai;v21_heroi_resto=sai;}
+    v21_heroi(&it[!k],trava[!k]);gfx_opacidade_grupo=og;
+  }
+  if(locked)gfx_opacidade_grupo=og*entra;else{v21_heroi_tit=mesmo?1:entra;v21_heroi_resto=entra;}
+  v21_heroi(h,locked);
+  gfx_opacidade_grupo=og;v21_heroi_tit=v21_heroi_resto=1;
 }
 
 /* --- horizonte: genero da fileira ativa + capsula de controles (SgMvi) ---- */
@@ -2136,7 +2158,7 @@ static int v21_catalogo(int search,int empty,int loading){
   G5Item heroi;v21_heroi_atual(&heroi);
   int position=vod_position(),ativa=vod_row_at(position);
   if(search)v21_campo_busca();
-  else v21_heroi(&heroi,restricted(&heroi));
+  else v21_heroi_troca(&heroi,restricted(&heroi));
   /* VM7 na volta da serie: as fileiras entram e o retrato da serie sai. */
   float sa,sdy,ca,cdy;v21_vm7_alfas(&sa,&sdy,&ca,&cdy);
   if(!search&&!v21_vm7_modo&&sa>.002f){int s=v21_sem_alvo;v21_sem_alvo=1;v21_ficha_saindo(sa);v21_sem_alvo=s;}

@@ -4,6 +4,7 @@
 #ifndef NV_MODAL21_H
 #define NV_MODAL21_H
 #include <SDL2/SDL.h>
+#include "focovivo.h"
 #include "gfx.h"
 #include "nv_tokens.h"
 
@@ -111,8 +112,23 @@ typedef struct {
 
 // Standardized 56 px pill button (D25: 700 focused / 500 rest; COMP-1: no rest surface).
 float modal21_botao_largura(const char *rotulo, const char *icone);
+// O foco acende e apaga no lugar: `focado` 0/1 vira mola por botao. `_f` recebe o
+// valor pronto de quem ja anima o foco (ou troca de rotulo com o botao aceso).
+#define MODAL21_FOCO_K           17.0f
+static inline float modal21_foco(const void *dono, int item, int focado) {
+  return foco_vivo_k(dono, item, focado, MODAL21_FOCO_K);
+}
+// Quanto da tinta de foco em `f`: a virada fica no meio da placa, para o rotulo
+// nunca passar quadros na mesma cor dela.
+static inline float modal21_tinta(float f) {
+  float u = (f - 0.30f) / 0.40f;
+  u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+  return u * u * (3.0f - 2.0f * u);
+}
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a);
+float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
+                      float f, int estilo, float a);
 
 // Split up to N button widths inside `areaW`. Uses equal columns when all natural
 // widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks
@@ -219,6 +235,8 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
 void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a);
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
 void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
+GfxRecorteAnt modal21_p5_conteudo_iniciar(const Modal21P5 *m);
+void          modal21_p5_conteudo_encerrar(GfxRecorteAnt ant);
 
 // Margem direita do cabecalho: a Folha de 640 encosta o avatar a 22 da borda.
 static inline float modal21_cab_dir(GfxRect box, float padX) {
@@ -234,6 +252,14 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
                                    const char *rot0, const char *rot1, int foco, float a);
 
 // Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
+// Troca de conteudo no mesmo lugar: o de antes apaga em 80 ms e o novo acende
+// em 160, com 40 de sobreposicao (nem quadro vazio, nem dois textos legiveis).
+// `ms` conta desde a troca; terminou em MODAL21_TROCA_MS.
+#define MODAL21_TROCA_MS 200.0f
+static inline void modal21_troca(float ms, float *sai, float *entra) {
+  *sai = 1.0f - anim_suave(anim_clamp(ms / 80.0f, 0.0f, 1.0f));
+  *entra = anim_suave(anim_clamp((ms - 40.0f) / 160.0f, 0.0f, 1.0f));
+}
 float modal21_crossfade(float tMs, float durMs, int reduzida);
 float modal21_pulso(Uint32 agora, int reduzida);
 

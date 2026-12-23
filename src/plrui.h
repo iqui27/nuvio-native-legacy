@@ -130,5 +130,10 @@ void plrui_limpar_sep(char *s);
 
 // Tinta do texto sobre a pilula de foco (0..255).
 int plrui_tinta(void);
+// A tinta vira enquanto a placa ainda esta a meio tom: com os dois no mesmo
+// passo, texto e placa cruzam no mesmo cinza e a palavra some por dois quadros.
+static inline float plrui_tinta_f(float f) {
+  return f <= 0.38f ? 0.0f : f >= 0.58f ? 1.0f : (f - 0.38f) * 5.0f;
+}
 
 #endif

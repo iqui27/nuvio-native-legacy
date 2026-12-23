@@ -186,6 +186,15 @@ int txt_largura(TxtEstilo e, const char *s) {
   espionarTexto(s);
   return s ? (int)strlen(s) * 10 : 0;
 }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a);
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, a);
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, q.x, q.y, a);
+}
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
   if (fabsf(y + l.h * 0.5f - 974.0f) < 0.5f && x < 1500.0f && l.w > 20 && a > 0.6f) stRotulos++;
 }

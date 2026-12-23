@@ -21,6 +21,7 @@ TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) 
   return (TxtLinha){ .w = 80, .h = 20 };
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {}
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio, float cr, float cg, float cb, float ca) {
