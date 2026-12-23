@@ -456,7 +456,7 @@ static float gd_faixa_vao(void){
   if(!gd_faixa_quadro||gv_reduzir_movimento())return gd_faixa()?1:0;
   return anim_suave(gd_faixa_p);
 }
-static float gd_faixa_alfa(void){return gv_reduzir_movimento()?gd_faixa_p:anim_clamp((gd_faixa_p-.4f)/.6f,0,1);}
+static float gd_faixa_alfa(void){return gv_reduzir_movimento()?gd_faixa_p:anim_clamp((gd_faixa_p-.65f)/.35f,0,1);}
 static int gd_vazio(void){return !gv_total_n&&!gv_sports();}
 static float gd_vazio_topo(void){return GD_FUNDO-289.0f;}
 /* Altura extra da linha em foco (0 com todas em 68, 1 com a de 106): a dock
