@@ -1753,7 +1753,6 @@ static void sondar_envio(void) {
 // TROCA DE CENA (sintoma, testes, envio...): a que sai continua no ar, com o
 // estado que tinha no ultimo quadro, enquanto a nova acende por cima. Testes e
 // veredito sao a mesma cena: a passagem entre eles e o `transicao`.
-#define CENA_MS 160.0f
 typedef struct { int fase, foco, envModo, sint, mais; } Vista;
 static Vista vista = { -1, 0, 0, 0, 0 }, velha = { -1, 0, 0, 0, 0 };
 static float cenaT = 1.0f;
@@ -1774,7 +1773,7 @@ static void cena_passo(float dt, int red) {
     cenaT = entrada > 0.5f ? 0.0f : 1.0f;
   }
   vista = (Vista){ fase, foco, envModo, sint, maisOpcoes };
-  cenaT = red ? anim_rampa(cenaT, 1.0f, dt, 120.0f) : anim_rampa(cenaT, 1.0f, dt, CENA_MS);
+  cenaT = anim_rampa(cenaT, 1.0f, dt, red ? 120.0f : MODAL21_TROCA_MS);
 }
 
 void resolver_atualizar(float dt, Uint32 agora) {
@@ -2642,9 +2641,10 @@ void resolver_desenhar(Uint32 agora) {
                  companionui_busca_folha() && companionui_busca_desenhar;
   if (farolvozui_ativo() && !folhaVoz) farolvozui_desenhar(ox, oy, a, agora);
   else {
-    float c = cenaT < 1.0f ? anim_suave(cenaT) : 1.0f;
-    if (c < 1.0f && cena_repete(velha.fase)) desenhar_velha(a * (1.0f - c), agora);
-    desenhar_fase(a * c, agora);
+    float sai = 0.0f, entra = 1.0f;
+    if (cenaT < 1.0f) modal21_troca(cenaT * MODAL21_TROCA_MS, &sai, &entra);
+    if (sai > 0.002f && cena_repete(velha.fase)) desenhar_velha(a * sai, agora);
+    desenhar_fase(a * entra, agora);
   }
   if (folhaVoz) companionui_busca_desenhar(agora, a);
   gfx_escala_sair(escAnt);

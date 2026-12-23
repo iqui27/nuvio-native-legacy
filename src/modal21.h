@@ -238,6 +238,14 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
                                    const char *rot0, const char *rot1, int foco, float a);
 
 // Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
+// Troca de conteudo no mesmo lugar: o de antes apaga em 80 ms e o novo acende
+// em 160, com 40 de sobreposicao (nem quadro vazio, nem dois textos legiveis).
+// `ms` conta desde a troca; terminou em MODAL21_TROCA_MS.
+#define MODAL21_TROCA_MS 200.0f
+static inline void modal21_troca(float ms, float *sai, float *entra) {
+  *sai = 1.0f - anim_suave(anim_clamp(ms / 80.0f, 0.0f, 1.0f));
+  *entra = anim_suave(anim_clamp((ms - 40.0f) / 160.0f, 0.0f, 1.0f));
+}
 float modal21_crossfade(float tMs, float durMs, int reduzida);
 float modal21_pulso(Uint32 agora, int reduzida);
 

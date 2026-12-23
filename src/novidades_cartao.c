@@ -107,6 +107,7 @@ static float entrada, pag, relogio;
 static GLuint fundoFosco;
 static GfxMini fundoMini;
 static int fundoTentado;
+static float fundoA;   // a arte so acende depois de pronta, e o vidro da folha com ela
 #ifdef NV_TOUCH_UI
 static TelefoneCartao novTelefone;
 static GfxMini novTelefoneMini;
@@ -370,6 +371,7 @@ static void comecar(float e) {
   relogio = 0.0f;
   fundoFosco = 0;
   fundoTentado = 0;
+  fundoA = 0.0f;
   gfx_mini_liberar(&fundoMini);
   folgaLista = 999.0f;
 #ifdef NV_TOUCH_UI
@@ -460,6 +462,7 @@ void novcartao_atualizar(float dt, Uint32 agora) {
   if (!aberto && entrada < 0.002f) {
     entrada = 0.0f;
     if (fundoMini.tex) { gfx_mini_liberar(&fundoMini); fundoFosco = 0; }
+    fundoA = 0.0f;
     return;
   }
   if (aberto) {
@@ -467,6 +470,7 @@ void novcartao_atualizar(float dt, Uint32 agora) {
     pedirArtes();
     if (novcartao_previa_pronta()) relogio += dt;
   }
+  if (fundoFosco && fundoA < 1.0f) fundoA = dt > 0.0f ? anim_rampa(fundoA, 1.0f, dt, red ? 120.0f : 240.0f) : 1.0f;
   if (red) { entrada = aberto ? 1.0f : 0.0f; pag = (float)pagina; return; }
   entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
   pag = anim_rampa(pag, (float)pagina, dt, PAGINA_MS);
@@ -741,7 +745,7 @@ static void desenharCorpo(void) {
   if (entrada < 0.002f) return;
   // One packaged hero blur per opening; the shared sheet samples this source
   // directly, including with glass off. No framebuffer capture during motion.
-  if (!fundoTentado && novcartao_previa_pronta()) {
+  if (fundoTentado < 2 && novcartao_previa_pronta()) {
     GLuint t = tex_obter_hero(artePorNumero(CT.artes[2]));
     GLuint blur = gfx_desfocado(t, artePorNumero(CT.artes[2]));
     if (blur && gfx_mini_alvo(&fundoMini, 96, 54)) {
@@ -749,10 +753,11 @@ static void desenharCorpo(void) {
       ESCALA_REAL_INI();
       gfx_mini_comecar(&fundoMini, 0, 0, .05f);
       gfx_rect((GfxRect){0, 0, 1920, 1080}, blur, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 1);
+      if (fundoA < 1.0f) gfx_cor((GfxRect){0, 0, 1920, 1080}, 0, .025f, .03f, .045f, 1.0f - anim_suave(fundoA));
       gfx_mini_terminar();
       ESCALA_REAL_FIM();
       fundoFosco = fundoMini.tex;
-      fundoTentado = 1;
+      fundoTentado = fundoA >= 1.0f ? 2 : 1;
     }
   }
   if (fundoFosco) {
