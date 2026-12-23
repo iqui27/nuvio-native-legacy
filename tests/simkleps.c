@@ -108,6 +108,15 @@ static void conferirSerie(int paradas) {
         if (linha[i] >= 0 && simkleps_mesmo(eps[i].data, eps[i].nome, l.l[linha[i]].data, l.l[linha[i]].nome) < 0) erradas++;
       if (erradas > pior) { pior = erradas; onde = k; }
     }
+    // Someone who saw only one episode: few numbers, so little to judge the
+    // list by.
+    for (int i = 0; paradas && i < nEps; i++) {
+      SimklepsResumo s;
+      passos(&e[i], 1, f, &l, ref, linha, &s);
+      OK(linha[0] < 0 || simkleps_mesmo(eps[i].data, eps[i].nome, l.l[linha[0]].data, l.l[linha[0]].nome) >= 0,
+         "%s/%c: only S%dE%d seen, S%dE%d marked", titulo, FONTES[f], eps[i].ep.tvdb.t, eps[i].ep.tvdb.e,
+         l.l[linha[0]].t, l.l[linha[0]].e);
+    }
     if (pior) { nErradas += pior; printf("contradicts Simkl: %s/%c %d marks (stop %d of %d)\n", titulo, FONTES[f], pior, onde, nEps); }
   }
 }

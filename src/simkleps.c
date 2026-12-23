@@ -233,8 +233,10 @@ int simkleps_casar(const SimklepsEp *eps, int n, SimklepsFonte fonte,
     }
     // Nuvio's list uses the very numbers asked for, so there a missing number
     // is only a short list. Anywhere else, more than 5% past the end means the
-    // numbers that did land cannot be trusted either.
-    if (fonte != SIMKLEPS_NUVIO && s.alemDoFim * 20 > n) {
+    // numbers that did land cannot be trusted either. Neither can they when
+    // Simkl has no TMDB number for the show: with a few episodes seen, nothing
+    // else would tell that the list splits its seasons in another way.
+    if (fonte != SIMKLEPS_NUVIO && (!temTmdb || s.alemDoFim * 20 > n)) {
       s.conferido = 1;
       if (vazia(nuvio)) s.falta |= SIMKLEPS_FALTA_NUVIO;
       for (int i = 0; i < n; i++) {

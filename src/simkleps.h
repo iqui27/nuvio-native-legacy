@@ -49,8 +49,9 @@ typedef struct {
   SimklepsNumeracao numeracao;
   int marcados;             // episodes that got a row
   int alemDoFim;            // numbers past the end of a season the list has
-  // Too many past the end: the list splits its seasons in another way. Only
-  // episodes confirmed by date or title were kept.
+  // Too many past the end (the list splits its seasons in another way), or a
+  // show with no TMDB numbers. Only episodes confirmed by date or title were
+  // kept.
   unsigned char conferido;
   // Reference lists that were not given and would settle more episodes; 0 =
   // nothing to gain. Fetch Nuvio's first and call again: it is enough for almost
