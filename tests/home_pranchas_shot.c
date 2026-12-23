@@ -73,7 +73,10 @@ int __wrap_desc_vertudo_carregando(void) { return vtFalso ? 0 : __real_desc_vert
 int __real_desc_vertudo_fim(void);
 int __wrap_desc_vertudo_fim(void) { return vtFalso ? 1 : __real_desc_vertudo_fim(); }
 int __real_desc_vertudo_erro(void);
-int __wrap_desc_vertudo_erro(void) { return vtFalso ? 0 : __real_desc_vertudo_erro(); }
+static int vtErroFalso, vtTentou;
+int __wrap_desc_vertudo_erro(void) { return vtFalso ? vtErroFalso : __real_desc_vertudo_erro(); }
+void __real_desc_vertudo_mais(void);
+void __wrap_desc_vertudo_mais(void) { if (vtFalso) vtTentou++; else __real_desc_vertudo_mais(); }
 
 // A Home montando (as fileiras a caminho) e a ficha de um diretor.
 static int montandoFalso, diretorFalso;
@@ -392,7 +395,10 @@ static int cenaP(void) {
     cat_definir_tudo(itens, 1, fils, 0);
     montandoFalso = 1;
     home_abrir_sessao(); home_teste_carrossel_parado(1);
-    quadrosP(120, arqP(NULL)); return 1;
+    quadrosP(120, arqP(NULL));
+    if (strstr(idP, "-luz"))                     // uma volta inteira da luz do esqueleto, 150 ms por quadro
+      for (int i = 0; i < 12; i++) { char s[16]; snprintf(s, sizeof s, "-%02d", i); ticV = SDL_GetTicks(); ticPasso = 150; quadroP(arqP(s)); }
+    return 1;
   }
   // --- M7/M8 ---
   if (eh("C0fpc") || eh("BpAGi") || eh("U20QTv") || eh("onLTC")) {
@@ -581,8 +587,16 @@ static int cenaP(void) {
       assert(!system(cmd));
     }
     if (eh("OglJy")) { vtN = 0; vtFalso = 0; }
+    // -erro: a lista falhou, o OK tenta de novo. -vistos: tudo visto, sem "A seguir".
+    if (eh("E17lE") && strstr(idP, "-erro")) { vtN = 0; vtErroFalso = 1; }
+    if (eh("E17lE") && strstr(idP, "-vistos")) for (int i = 0; i < 6; i++) cat_historico_definir_id(vtItens[i].imdb, "movie", 1);
     vertudo_colecao(&p);
-    quadrosP(140, arqP(NULL)); return 1;
+    quadrosP(140, arqP(NULL));
+    if (vtErroFalso) { vtTecla(SDLK_RETURN); fprintf(stderr, "[p] tentou=%d\n", vtTentou); assert(vtTentou == 1); }
+    if (eh("E17lE") && strstr(idP, "-anda")) {   // o "A seguir" visto na sessao da lugar ao proximo
+      cat_historico_definir_id(vtItens[2].imdb, "movie", 1); SDL_Delay(1600); quadrosP(60, arqP("-depois"));
+    }
+    return 1;
   }
   fprintf(stderr, "[p] id desconhecido %s\n", idP);
   return 0;

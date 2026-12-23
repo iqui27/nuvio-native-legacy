@@ -1653,7 +1653,11 @@ static int heroArtePlana(const CatItem *item, const char *path, float *asp) {
 // transparente) vai inteiro sobre a placa clara $glass-fg-88, com a cor dele;
 // marca clara de um tom so sumiria nela e fica sem placa. Capa que ja e uma
 // composicao fechada (borda opaca) nao passa por aqui.
-static int logoRecortado(const char *url) { return url && url[0] && tex_cor_fundo(url, NULL, NULL, NULL) == 2; }
+// A borda opaca sozinha nao basta: o Marvel Studios enche a caixa dele, passava
+// por capa e saia como uma tarja preta (o transparente vira preto no cover).
+static int logoRecortado(const char *url) {
+  return url && url[0] && (tex_cor_fundo(url, NULL, NULL, NULL) == 2 || tex_vazada(url));
+}
 static int logoClaro(const char *url) { return tex_luminancia(url) >= 200 && tex_logo_tom_unico(url) == 1; }
 static void logoContido(GfxRect caixa, GLuint t, float asp, int esquerda, float a) {
   float w = caixa.w, h;
@@ -2423,7 +2427,7 @@ static float alturaTotalFil(int r) {
   }
   // Fileira de amigos: cartao de 236 mais as tres linhas (M5); o cabecalho
   // seguinte fica 384 px abaixo do topo dos cartoes (z1XtmW: 556 e 940).
-  if (fileiras[r].tipo == FILEIRA_SOCIAL)
+  if (fileiras[r].tipo == FILEIRA_SOCIAL && layout_tv_ativo())
     return m6_social_altura_total(layoutHome() == HOME_LAYOUT_DINAMICA) - fileiraGap();
   if (r == 0 && retomadaInicialTV())
     return alturaFil(r) * (1.0f + HOME_CW_FOCO) + NV_SP_BLOCKS;

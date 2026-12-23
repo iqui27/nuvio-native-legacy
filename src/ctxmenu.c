@@ -4162,7 +4162,7 @@ static float menuHomeLargura(void) {
   // Medida so quando as linhas mudam, nunca por quadro.
   static uintptr_t feita;
   static float w = CTX_W;
-  uintptr_t h = (uintptr_t)nOps;
+  uintptr_t h = (uintptr_t)nOps * 31u + (uintptr_t)ajustes_idioma();
   for (int i = 0; i < nOps; i++) h = h * 31u + (uintptr_t)ops[i].rot;
   if (h == feita) return w;
   feita = h;
