@@ -611,10 +611,10 @@ int dvr_suportado(char *motivo, size_t n) {
   int sup = 1;
 #if defined(NV_WEBOS)
   sup = 0;
-  msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis no LG webOS devido às restrições do sistema para gravação em segundo plano e SMB local.");
+  msg = i18n("Nesta TV, o webOS não permite gravar em disco nem enviar gravações pela rede.");
 #elif defined(NV_TPK)
   sup = 0;
-  msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis no Samsung Tizen devido às restrições do sistema para gravação em segundo plano e SMB local.");
+  msg = i18n("Nesta TV, o Tizen não permite gravar em disco nem enviar gravações pela rede.");
 #elif defined(__EMSCRIPTEN__) || defined(_WIN32)
   sup = 0;
   msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis nesta plataforma.");

@@ -106,7 +106,13 @@ typedef struct {
 void aovivo_banner_desenhar(const AoVivoBanner *b, float a);
 // Selo do numero digitado ("1 0 2" e o canal que ele leva), no canto de cima.
 // `nome` NULL = nenhum canal com esse numero. `fonte` "" = numero sem ambiguidade.
+// Antes dele: a marca do canal e a fracao (1..0) do prazo que falta (o fio de 2 px).
+void aovivo_numero_contexto(const char *logo, float resta);
 void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *fonte, float a);
+
+// Numero e zapping sao UMA ilha so (G-07). Chamar uma vez por quadro depois dos
+// dois: quando nenhum pediu, ela encolhe de volta a capsula do relogio.
+void aovivo_troca_fechar(float a);
 
 // Cartao de erro no estilo do modo ao vivo (causas do provedor / da conta).
 // Os botoes do modal do erro do canal (Recarregar, Fonte, Guia): `foco` em
