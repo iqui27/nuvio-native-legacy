@@ -412,8 +412,20 @@ static float tvRolagem(float atual, float y0, float y1, float janela, float doc)
 }
 #define TV_DIA_CARD 380.0f
 #define TV_DIA_VAO  16.0f
-static float tvDiaDoc(int eventos) {
-  return (eventos ? (float)eventos * (TV_DIA_CARD + TV_DIA_VAO) : 47.0f) + 64.0f + 221.0f + 32.0f;
+static float tvDiaDoc(int eventos, int prox) {
+  return (eventos ? (float)eventos * (TV_DIA_CARD + TV_DIA_VAO) : 47.0f) +
+         (prox ? 64.0f + 77.0f * (float)prox - 10.0f + 32.0f : 12.0f);
+}
+// Quantos "Próximos lançamentos" o painel do dia mostra (ate tres).
+static int tvDiaProx(void) {
+  char iso[12];
+  int i, n = 0;
+  dataSelecionada(iso, sizeof iso);
+  for (i = 0; i < agenda_n() && n < 3; i++) {
+    const AgItem *it = agenda_lista(i);
+    n += temData(it) && strcmp(it->dataProx, iso) > 0;
+  }
+  return n;
 }
 // Manchetes: a em foco tem 236 e as outras 92. O respiro do cartao em foco soma
 // sempre 20, entao a lista nao muda de altura quando o foco anda.
@@ -475,14 +487,17 @@ static void tvAtualizar(float dt, int reduz) {
   }
   if (vistaMes) {
     TvArea A = tvArea();
-    int qtd = eventosDoDia(NULL, 0);
+    int qtd = eventosDoDia(NULL, 0), prox = tvDiaProx();
     for (i = 0; i < 42; i++)
       tvCelF[i] = tvMola(tvCelF[i], i == calCelula && !calPainel && !focoCabecalho, dt, outroMes);
     for (i = 0; i < AG_MAX; i++)
       tvEvF[i] = tvMola(tvEvF[i], calPainel && !focoCabecalho && i == calEvento, dt, outroDia);
     if (dia != tvDiaEra) tvDiaY = tvDiaV = tvDiaAlvo = 0.0f;
-    { float y = calPainel ? (float)calEvento * (TV_DIA_CARD + TV_DIA_VAO) : 0.0f;
-      tvDiaAlvo = tvRolagem(tvDiaAlvo, y, y + TV_DIA_CARD + 28.0f, A.h - 127.0f, tvDiaDoc(qtd)); }
+    // "Próximos lançamentos" nao recebe foco: quem o traz a vista e o ultimo
+    // episodio do dia, que cabe inteiro junto com ele.
+    { float y = calPainel ? (float)calEvento * (TV_DIA_CARD + TV_DIA_VAO) : 0.0f, doc = tvDiaDoc(qtd, prox);
+      float y1 = calPainel && prox && calEvento == qtd - 1 ? doc : y + TV_DIA_CARD + 28.0f;
+      tvDiaAlvo = tvRolagem(tvDiaAlvo, y, y1, A.h - 127.0f, doc); }
     tvDiaY = anim_mola2_reduzida(&tvDiaV, tvDiaY, tvDiaAlvo, dt, NV_MOLA2_SCROLL, reduz);
     tvMesEra = mes; tvDiaEra = dia;
     return;
