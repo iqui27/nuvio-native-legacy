@@ -115,6 +115,22 @@ static void cCardVeu(void) {
   gfx_veu_card_limpar();
 }
 static void cFundo(void)   { const float topo[3] = { .22f, .14f, .05f }; gfx_fundo_din_desenhar(topo, 0.08f); }
+static void cFundoTab(void) {   // efeitos leves: o fundo sai da tabela
+  gfx_definir_efeitos_leves(1); cFundo(); gfx_ambiente_descarregar(); gfx_definir_efeitos_leves(0);
+}
+static void vitrine(void) {   // o destaque da Home e a sobra do fundo embaixo dele
+  cFundo();
+  gfx_tex_aspect_atual = 16.0f / 9.0f;
+  gfx_rect((GfxRect){ 0, 0, W, 860 }, arte, GFX_VITRINE, 1, .3f, 1, 0, .4f, 0, 0, 1);
+  gfx_tex_aspect_atual = 0;
+  gfx_ambiente_descarregar();
+}
+static void cVitrine(void) { vitrine(); }
+static void cVitrineLeve(void) { gfx_definir_efeitos_leves(1); vitrine(); gfx_definir_efeitos_leves(0); }
+static void cVeuCss(void) {
+  gfx_veu_css_base((GfxRect){ 0, 0, 900, H }, 2, 1.0f, 1.0f, 0.60f, 0.0f);
+  gfx_veu_css_base((GfxRect){ 900, 0, 900, 700 }, 1, 0.5f, 1.0f, 0.60f, 0.45f);
+}
 static void cSombra(void) {
   gfx_sombra_caixa((GfxRect){ 200.4f, 200, 420, 236 }, 14, 0, 12, 28, 0x00000073u);
   gfx_sombra_caixa_sob((GfxRect){ 800, 300.7f, 640, 360 }, 14, 0, 18, 40, 0x000000B0u, 1);
@@ -239,12 +255,16 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 9);
+  assert(gfx_programas_enxutos() == 12);
   arte = textura(512, 288); arteAlta = textura(200, 300);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
   falhou |= caso("card+veu", cCardVeu, 1, 0);
   falhou |= caso("fundo", cFundo, 1, 0);
+  falhou |= caso("fundo tab", cFundoTab, 1, 0);
+  falhou |= caso("vitrine", cVitrine, 1, 4);
+  falhou |= caso("vitrine lv", cVitrineLeve, 1, 4);   // arredondamento
+  falhou |= caso("veu css", cVeuCss, 1, 0);
   falhou |= caso("sombra", cSombra, 1, 64);   // a tabela e de 8 bits
   falhou |= caso("brilho", cBrilho, 1, 0);
   falhou |= caso("arte", cArte, 1, 0);
