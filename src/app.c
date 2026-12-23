@@ -10125,6 +10125,8 @@ void app_atualizar(float dt, Uint32 agora) {
       else if (!strcmp(sTela, "fontes")) senseFontes = 1;   /* O7-04/05: a lista do player */
       else if (!strncmp(sTela, "pausa-", 6)) {   /* S-27, linhas de "Mais": a tela e propria, o video sai */
         int canais = !strcmp(sTela, "pausa-canais");
+        aguardandoFonte = 0; limparFonteVOD(); novaGeracaoFonte(); limparFontePendente();
+        player_definir_motivo_inicio("");
         if (player_aberto()) player_encerrar();
         if (detail_aberto()) detail_fechar_seco();
         diagDaHome = !canais; ltdDoGuia = 0;
