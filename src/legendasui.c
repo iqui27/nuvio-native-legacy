@@ -21,6 +21,8 @@
 #include "ponteiro.h"
 #include "ctxmenu.h"
 #include "anim.h"
+#include "focovivo.h"
+#include "plracao.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
 #include <stdio.h>
@@ -845,10 +847,7 @@ static void mudarAtraso(int passo) {
 
 static void ajustarRolagem(int vis) {
   if (vis < 1) return;
-  if (foco < rolagem) rolagem = foco;
-  else if (foco >= rolagem + vis) rolagem = foco - vis + 1;
-  if (rolagem > nLinhasV - vis) rolagem = nLinhasV - vis;
-  if (rolagem < 0) rolagem = 0;
+  rolagem = plrRolaTopo(rolagem, foco, nLinhasV, vis);
 }
 
 static int nAcoes(int slot, const char **rot, int max) {
@@ -1125,7 +1124,7 @@ static float luAlturaP4a(int *inicio) {
   for (i = 0; i < nLinhasV; i++) {
     if (luInicioSecao(i)) h += LU_SEC_H + LU_LN_VAO;
     h += luAlturaLinhaP4a(&linhas[i]) + LU_LN_VAO;
-    if (i == foco && inicio) {
+    if (inicio && i == (foco + 1 < nLinhasV ? foco + 1 : foco)) {   // a vizinha de baixo tambem aparece
       float vis = h;
       while (ini < foco && vis > limite) {
         if (luInicioSecao(ini)) vis -= LU_SEC_H + LU_LN_VAO;
@@ -1141,6 +1140,7 @@ static void luDesenharSecao(float x, float y, float w, const char *titulo, float
   txt_desenhar_alpha(t, x + 16.0f, y + 5.0f + (LU_SEC_H - (float)t.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 }
 static void luLinhaFoco(GfxRect lr, float raioPx, float a) {
+  if (a <= 0.002f) return;
   plrui_linha_foco_aro(lr, raioPx, a);
   gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
@@ -1166,29 +1166,35 @@ float legendasui_altura(void) {
          14.0f + LU_PE_H + LU_PAD_Y;
 }
 
-static void rosto(GfxRect r, const char *idioma, const char *icone, int sel, float a) {
-  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, (sel ? 0.12f : 0.07f) * a);
-  else if (sel) gfx_cor(r, 16.0f / r.h, 0.22f, 0.227f, 0.259f, a);
-  else gfx_cor(r, 16.0f / r.h, 0.125f, 0.129f, 0.153f, a);
+// Linha branca + tinta no desenho (0..255), com o azul um ponto abaixo.
+static void txtTom(TxtLinha l, float x, float y, float c, float a) {
+  txt_desenhar_tom(l, x, y, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, a);
+}
+static TxtLinha brancaCorta(TxtEstilo e, const char *t, float w) { return txt_linha_corta(e, t, 255, 255, 255, 255, w); }
+
+static void rosto(GfxRect r, const char *idioma, const char *icone, float f, float a) {
+  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, anim_mistura(0.07f, 0.12f, f) * a);
+  else gfx_cor(r, 16.0f / r.h, anim_mistura(0.125f, 0.22f, f), anim_mistura(0.129f, 0.227f, f),
+               anim_mistura(0.153f, 0.259f, f), a);
   if (icone) {
-    gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.7f) * a);
+    gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, anim_mistura(0.7f, 1.0f, f) * a);
   } else if (idioma && idioma[0]) {
     // "PT-BR", "PT", "EN": a familia, e nao as 2 primeiras letras do codigo ("por" virava "PO").
     const char *c = ling_selo(idioma);
-    int k = sel ? 255 : 178;
-    TxtLinha l = txt_linha(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c, k, k, k, 255);
-    txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
+    float k = anim_mistura(178.0f, 255.0f, f) / 255.0f;
+    TxtLinha l = txt_linha(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c, 255, 255, 255, 255);
+    txt_desenhar_tom(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, k, k, k, a);
   }
 }
 
 // Slot marker pill at the right edge; returns its width.
-static float pilulaSlot(int slot, int temp, float xDir, float yc, int sel, float a) {
+static float pilulaSlot(int slot, int temp, float xDir, float yc, float f, float a) {
   const char *rot = slot ? "Secundária" : (temp ? "Temporária" : "Principal");
-  TxtLinha t = txt_linha(TXT_ILHA_APOIO, i18n(rot), 243, 242, 239, sel ? 230 : 150);
+  TxtLinha t = txt_linha(TXT_ILHA_APOIO, i18n(rot), 243, 242, 239, 255);
   float w = (float)t.w + 24.0f, h = (float)t.h + 10.0f;
   GfxRect r = { xDir - w, yc - h * 0.5f, w, h };
   gfx_cor(r, 0.5f, 1, 1, 1, (slot ? 0.06f : 0.10f) * a);
-  txt_desenhar_alpha(t, r.x + 12.0f, yc - (float)t.h * 0.5f, a);
+  txt_desenhar_alpha(t, r.x + 12.0f, yc - (float)t.h * 0.5f, a * anim_mistura(150.0f, 230.0f, f) / 255.0f);
   return w;
 }
 
@@ -1414,7 +1420,7 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
 
 static void ponteiroMenuAbrir(int i, int b);
 // F11-10 (X0Nkd.png): linha compacta limpa na folha P4a 640 px.
-static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float y, float w, float h, float a) {
+static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float x, float y, float w, float h, float a) {
   char nome[96], sub[256];
   const char *idioma, *icone;
   int ativo, apagada;
@@ -1427,15 +1433,15 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
   else if (l->tipo == LR_SEGUNDA) icone = "pl_layers-2";
   else if (l->tipo == LR_MAIS) icone = "aj_list";
   if (apagada) aL = a * 0.55f;
-  if (sel) {
+  if (f > 0.002f) {
     float raio = NV_R_CARD / h;
-    gfx_cor(lr, raio, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a);
-    gfx_anel(lr, raio, NV_BORDER_FLOW00_FIELD, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    gfx_cor(lr, raio, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a * f);
+    gfx_anel(lr, raio, NV_BORDER_FLOW00_FIELD, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
   }
   if (pont) ponteiro_alvo(x, y, w, h, ponteiroLinha, NULL, idx, 0);
   { const char *ic = icone ? icone : "pl_captions";
     gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, ic,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * aL); }
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * aL); }
   if (ativo && (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_NENHUMA)) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -1445,52 +1451,52 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
   if (l->tipo == LR_SEGUNDA || l->tipo == LR_BUSCAR || l->tipo == LR_MAIS ||
       l->tipo == LR_ESTILO || l->tipo == LR_AUDIO || l->tipo == LR_QUEIMAR) {
     gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_chevron-right",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 0.95f : 0.55f) * aL);
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.55f, 0.95f, f) * aL);
     dir -= 22.0f + 16.0f;
     if (l->tipo == LR_MAIS) {
       char nb[16];
       snprintf(nb, sizeof nb, "%d", nCand);
       TxtLinha ln = txt_linha(TXT_VOD_21R, nb, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(ln, dir - (float)ln.w, yc - (float)ln.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
+      txt_desenhar_alpha(ln, dir - (float)ln.w, yc - (float)ln.h * 0.5f, aL * anim_mistura(0.62f, 0.92f, f));
       dir -= (float)ln.w + 12.0f;
     } else if ((l->tipo == LR_SEGUNDA || l->tipo == LR_AUDIO) && sub[0]) {
       TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 190.0f);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * anim_mistura(0.62f, 0.92f, f));
       dir -= (float)lv.w + 12.0f;
     }
   } else if (l->tipo == LR_ATRASO) {
-    if (sel) {
-      gfx_icone((GfxRect){ dir - 18.0f, yc - 9.0f, 18.0f, 18.0f }, "pl_chevron-right",
-                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.90f * a);
-      dir -= 24.0f;
-    }
+    // As setas acendem com o foco e o valor recua para abrir lugar a elas.
+    gfx_icone((GfxRect){ dir - 18.0f, yc - 9.0f, 18.0f, 18.0f }, "pl_chevron-right",
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.90f * a * f);
+    dir -= 24.0f * f;
     { TxtLinha lv = txt_linha(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * anim_mistura(0.62f, 0.92f, f));
       dir -= (float)lv.w + 6.0f; }
-    if (sel) {
-      dir -= 18.0f;
-      gfx_icone((GfxRect){ dir, yc - 9.0f, 18.0f, 18.0f }, "pl_chevron-left",
-                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.90f * a);
-      dir -= 8.0f;
-    }
+    gfx_icone((GfxRect){ dir - 18.0f, yc - 9.0f, 18.0f, 18.0f }, "pl_chevron-left",
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.90f * a * f);
+    if (sel) dir -= 26.0f;
     if (pont) ponteiro_alvo(dir - 20.0f, y, x + w - dir + 20.0f, h, ponteiroLinha, ponteiroAtraso, idx,
                             (int)((dir + 40.0f) * gfx_escala()));
   } else if (l->tipo == LR_SYNC) {
+    // A acao do foco e o estado em repouso ocupam o mesmo canto: um da lugar ao outro.
     const char *rot[4];
-    int n = sel ? nAcoes(l->slot, rot, 4) : 0;
-    if (sel && n > 0) {
-      int k = syncAcao < n ? syncAcao : 0;
+    int n = nAcoes(l->slot, rot, 4), k = syncAcao < n ? syncAcao : 0;
+    float fa = n > 0 ? anim_clamp((f - 0.35f) / 0.65f, 0.0f, 1.0f) : 0.0f, fr = n > 0 ? 1.0f - anim_clamp(f / 0.65f, 0.0f, 1.0f) : 1.0f;
+    float wa = 0.0f, wr = 0.0f;
+    if (fa > 0.002f || (sel && n > 0)) {
       TxtLinha lv = txt_linha(TXT_G16B, rot[k], GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL);
-      dir -= (float)lv.w + 12.0f;
-    } else if (sub[0]) {
-      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 220.0f);
-      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * (sel ? 0.92f : 0.62f));
-      dir -= (float)lv.w + 12.0f;
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * fa);
+      wa = (float)lv.w + 12.0f;
     }
+    if (sub[0] && (fr > 0.002f || !sel)) {
+      TxtLinha lv = txt_linha_corta(TXT_VOD_21R, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 220.0f);
+      txt_desenhar_alpha(lv, dir - (float)lv.w, yc - (float)lv.h * 0.5f, aL * anim_mistura(0.62f, 0.92f, f) * fr);
+      wr = (float)lv.w + 12.0f;
+    }
+    dir -= sel && n > 0 ? wa : wr;
   }
   { float tx = x + 56.0f, tw = dir - tx;
-    int c = sel ? 255 : 243, cs = sel ? 255 : 168;
+    float c = anim_mistura(243.0f, 255.0f, f), cs = anim_mistura(168.0f, 255.0f, f);
     int duasLinhas = (l->tipo == LR_IDIOMA || l->tipo == LR_CAND);
     if (duasLinhas && !sub[0] && l->tipo == LR_IDIOMA) {
       int topo = topoDoIdioma(l->idioma, l->slot);
@@ -1499,18 +1505,18 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float x, float
         if (cand[topo].formato[0]) juntar(sub, sizeof sub, cand[topo].formato);
       }
     }
-    { TxtLinha ln = txt_linha_corta(sel ? TXT_VOD_22B : TXT_VOD_22M, nome, c, c, c - 2, 255, tw);
+    { TxtLinha ln = brancaCorta(TXT_VOD_22M, nome, tw), lf = f > 0.002f ? brancaCorta(TXT_VOD_22B, nome, tw) : ln;
       if (duasLinhas && sub[0]) {
-        TxtLinha ls = txt_linha_corta(TXT_VOD_16M, sub, cs, cs, cs - 2, 255, tw);
+        TxtLinha ls = brancaCorta(TXT_VOD_16M, sub, tw);
         float th = (float)ln.h + 4.0f + (float)ls.h, ty = y + (h - th) * 0.5f;
-        txt_desenhar_alpha(ln, tx, ty, aL);
-        txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 4.0f, aL);
+        plrTextoMorfa(ln, lf, f, tx, ty + (float)ln.h * 0.5f, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, aL);
+        txtTom(ls, tx, ty + (float)ln.h + 4.0f, cs, aL);
       } else {
-        txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, aL);
+        plrTextoMorfa(ln, lf, f, tx, yc, c / 255.0f, c / 255.0f, (c - 2.0f) / 255.0f, aL);
       } } }
 }
 
-static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y, float w, float a) {
+static void desenharLinha(const LuiLinha *l, int idx, int sel, float f, float x, float y, float w, float a) {
   char nome[96], sub[256];
   const char *idioma, *icone;
   int ativo, apagada;
@@ -1518,9 +1524,9 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
   GfxRect lr = { x, y, w, LU_LN_H };
   textoLinha(l, nome, sizeof nome, sub, sizeof sub, &idioma, &icone, &ativo, &apagada);
   if (apagada) aL = a * 0.55f;
-  if (sel) luLinhaFoco(lr, 16.0f, a);
+  luLinhaFoco(lr, 16.0f, a * f);
   if (pont) ponteiro_alvo(x, y, w, LU_LN_H, ponteiroLinha, NULL, idx, 0);
-  rosto((GfxRect){ x + 22.0f, y + (LU_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, aL);
+  rosto((GfxRect){ x + 22.0f, y + (LU_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, aL);
   if (ativo) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -1554,29 +1560,31 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
     // needs the width next to the < action > discs.)
     // In "Mais opções" the slot is the "Usar como" row at the top: no pill per
     // row, so the details (release name) get the width.
-    if (ativo) dir -= pilulaSlot(l->slot, l->slot == 0 && faixas_legenda_temporaria_ativa(), dir, y + LU_LN_H * 0.5f, sel, aL) + 12.0f;
+    if (ativo) dir -= pilulaSlot(l->slot, l->slot == 0 && faixas_legenda_temporaria_ativa(), dir, y + LU_LN_H * 0.5f, f, aL) + 12.0f;
   }
   // GRUPO DE IDIOMA: quantas fontes e o chevron (OK abre as fontes).
   if (l->tipo == LR_IDIOMA) {
     char nb[16];
     TxtLinha t;
-    gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 0.9f : 0.5f) * aL);
+    gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.5f, 0.9f, f) * aL);
     dir -= 24.0f + 10.0f;
     snprintf(nb, sizeof nb, "%d", l->n);
-    t = txt_linha(TXT_G16B, nb, 243, 242, 239, sel ? 230 : 150);
+    t = txt_linha(TXT_G16B, nb, 243, 242, 239, 255);
     dir -= (float)t.w;
-    txt_desenhar_alpha(t, dir, y + (LU_LN_H - (float)t.h) * 0.5f, aL);
+    txt_desenhar_alpha(t, dir, y + (LU_LN_H - (float)t.h) * 0.5f, aL * anim_mistura(150.0f, 230.0f, f) / 255.0f);
     dir -= 14.0f;
   }
   // O chevron diz "tem mais atras deste OK" (o das Ajustes): a linha com acoes
   // (segure OK) e "Todas as legendas". Mesmo icone do resto do app.
   else if ((!mais && !ver && (temMenu(l) || l->tipo == LR_MAIS)) || l->tipo == LR_QUEIMAR ||
            (l->tipo == LR_BUSCAR && !buscaEmCurso())) {
-    gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 0.9f : 0.5f) * aL);
+    gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.5f, 0.9f, f) * aL);
     if (pont && l->tipo != LR_MAIS && l->tipo != LR_BUSCAR) ponteiro_alvo(dir - 40.0f, y, 40.0f, LU_LN_H, ponteiroLinha, ponteiroMenuAbrir, idx, 0);
     dir -= 24.0f + 10.0f;
   }
-  if (l->tipo == LR_SYNC && sel) {
+  if (l->tipo == LR_SYNC && f > 0.002f) {
+    float dirRep = dir, aCheio = a;
+    a *= f;
     // The chosen action between < > discs; a disc dims with nothing beyond it.
     const char *rot[4];
     int n = nAcoes(l->slot, rot, 4);
@@ -1602,33 +1610,34 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
       if (pont) ponteiro_alvo(dir - 6.0f, cy - 21.0f, dw + 12.0f, 42.0f, ponteiroLinha, ponteiroSyncPasso, idx, -1);
       dir -= 12.0f;
     }
+    a = aCheio;
+    if (!sel) dir = dirRep;
   }
   if (l->tipo == LR_ATRASO) {
     // Regua: trilho de -60 a +60 s, marca no zero, preenchido do zero ate o
     // valor na cor de destaque; o botao so aparece com a linha em foco.
     int v = l->slot ? legenda2_offset_manual() : player_leg_estilo()->atrasoMs;
     float tw = 260.0f, tx = dir - tw - 6.0f, cy = y + LU_LN_H * 0.5f;
-    float k = (float)v / (float)LU_ATRASO_MAX, px, ar, ag, ab, al = (sel ? 1.0f : 0.55f) * a;
+    float k = (float)v / (float)LU_ATRASO_MAX, px, ar, ag, ab, al = anim_mistura(0.55f, 1.0f, f) * a;
     k = k < -1.0f ? -1.0f : k > 1.0f ? 1.0f : k;
     px = tx + tw * 0.5f + k * tw * 0.5f;
     ajustes_acento_marca(&ar, &ag, &ab);
     gfx_cor((GfxRect){ tx, cy - 3.0f, tw, 6.0f }, 0.5f, 1, 1, 1, 0.14f * al);
     if (v) gfx_cor((GfxRect){ v > 0 ? tx + tw * 0.5f : px, cy - 3.0f, fabsf(px - (tx + tw * 0.5f)), 6.0f }, 0.5f, ar, ag, ab, al);
     gfx_cor((GfxRect){ tx + tw * 0.5f - 1.0f, cy - 9.0f, 2.0f, 18.0f }, 0, 1, 1, 1, 0.38f * al);
-    if (sel) {
-      gfx_cor((GfxRect){ px - 12.0f, cy - 12.0f, 24.0f, 24.0f }, 0.5f, 0.055f, 0.059f, 0.071f, a);
-      gfx_cor((GfxRect){ px - 9.0f, cy - 9.0f, 18.0f, 18.0f }, 0.5f, 0.953f, 0.949f, 0.937f, a);
-    } else gfx_cor((GfxRect){ px - 6.0f, cy - 6.0f, 12.0f, 12.0f }, 0.5f, 0.953f, 0.949f, 0.937f, al);
+    { float rb = anim_mistura(6.0f, 9.0f, f), rf = rb + 3.0f;   // o botao cresce no lugar
+      gfx_cor((GfxRect){ px - rf, cy - rf, rf * 2.0f, rf * 2.0f }, 0.5f, 0.055f, 0.059f, 0.071f, a * f);
+      gfx_cor((GfxRect){ px - rb, cy - rb, rb * 2.0f, rb * 2.0f }, 0.5f, 0.953f, 0.949f, 0.937f, al); }
     if (pont) ponteiro_alvo(tx - 12.0f, y, tw + 24.0f, LU_LN_H, ponteiroLinha, ponteiroAtraso, idx,
                             (int)((tx + tw * 0.5f) * gfx_escala()));
     dir = tx - 18.0f;
   }
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
-    int c = sel ? 255 : 219, cs = 122;
-    TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome, c, c, c - 2, 255, tw);
+    int cs = 122;
+    TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, nome, tw);
     TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
     float th = (float)ln.h + (sub[0] ? 5.0f + (float)ls.h : 0.0f), ty = y + (LU_LN_H - th) * 0.5f;
-    txt_desenhar_alpha(ln, tx, ty, aL);
+    txtTom(ln, tx, ty, anim_mistura(219.0f, 255.0f, f), aL);
     if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, aL); }
 }
 
@@ -1694,22 +1703,32 @@ void legendasui_corpo(GfxRect c, float a) {
     // F11-10 (X0Nkd.png): sem cabecalho/abas legadas [Faixas | Estilo];
     // 3 secoes limpas (Recomendadas, Sincronia, Mais) diretamente abaixo do cabecalho da Ilha.
     static const char *const SEC_TIT[3] = { "Recomendadas", "Sincronia", "Mais" };
-    int inicio;
-    float fimY = c.y + luAlturaP4a(&inicio) - LU_P4A_PAD;
+    static PlrRola rola;
+    int inicio, rolando;
+    float rol, desce = 0.0f, fimY = c.y + luAlturaP4a(&inicio) - LU_P4A_PAD;
     x0 = c.x + LU_P4A_PAD;
     w = c.w - LU_P4A_PAD * 2.0f;
     y = c.y + LU_P4A_TOPO;
-    for (i = inicio; i < nLinhasV; i++) {
+    // As secoes sao uma coluna so: rola em px, com a linha de cima como alvo.
+    for (i = 0; i < inicio; i++) desce += (luInicioSecao(i) ? LU_SEC_H + LU_LN_VAO : 0.0f) + luAlturaLinhaP4a(&linhas[i]) + LU_LN_VAO;
+    rol = plrRola(&rola, desce);
+    rolando = rol != desce;
+    GfxRecorteAnt recRol = {0};
+    if (rolando) { recRol = plrRecorte((GfxRect){ x0, y, w, fimY - y }); pont = 0; }
+    y -= rol;
+    for (i = 0; i < nLinhasV; i++) {
       int titulo = luInicioSecao(i);
-      float lh = luAlturaLinhaP4a(&linhas[i]);
-      if (y + (titulo ? LU_SEC_H + LU_LN_VAO : 0.0f) + lh > fimY + 0.5f) break;
+      float lh = luAlturaLinhaP4a(&linhas[i]), bloco = (titulo ? LU_SEC_H + LU_LN_VAO : 0.0f) + lh;
+      if (rolando ? y > fimY : i >= inicio && y + bloco > fimY + 0.5f) break;
+      if (rolando ? y + bloco < c.y + LU_P4A_TOPO : i < inicio) { y += bloco + LU_LN_VAO; continue; }
       if (titulo) {
         luDesenharSecao(x0, y, w, i18n(SEC_TIT[luSecaoDe(linhas[i].tipo)]), a);
         y += LU_SEC_H + LU_LN_VAO;
       }
-      desenharLinhaP4a(&linhas[i], i, i == foco, x0, y, w, lh, a);
+      desenharLinhaP4a(&linhas[i], i, i == foco, foco_vivo(&foco, i, i == foco), x0, y, w, lh, a);
       y += lh + LU_LN_VAO;
     }
+    if (rolando) gfx_recorte_voltar(recRol);
     if (aviso[0] && (Sint32)(avisoAte - SDL_GetTicks()) > 0) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_APOIO, aviso, 255, 214, 120, 255, w - 20.0f);
       txt_desenhar_alpha(l, x0 + 10.0f, y + 6.0f, a);
@@ -1742,7 +1761,7 @@ void legendasui_corpo(GfxRect c, float a) {
       float ry = y + i * passo - toqueLegendasOffset;
       if (ry + LU_LN_H < y || ry > y + area) continue;
       pont = ptr && ry >= y && ry + LU_LN_H <= y + area;
-      desenharLinha(&linhas[i], i, i == foco, x0, ry, w, a);
+      desenharLinha(&linhas[i], i, i == foco, foco_vivo(&rolagem, i, i == foco), x0, ry, w, a);
       if (ptr && !pont) ponteiro_alvo_faixa(x0, ry, w, LU_LN_H, y, y + area, ponteiroLinha, NULL, i, 0);
     }
     pont = ptr;
@@ -1754,9 +1773,14 @@ void legendasui_corpo(GfxRect c, float a) {
 #endif
   {
     ajustarRolagem(vis);
+    static PlrRola rola;
+    float rol = plrRola(&rola, (float)rolagem), passo = LU_LN_H + LU_LN_VAO;
     fim = rolagem + vis; if (fim > nLinhasV) fim = nLinhasV;
-    for (i = rolagem; i < fim; i++)
-      desenharLinha(&linhas[i], i, i == foco, x0, y + (i - rolagem) * (LU_LN_H + LU_LN_VAO), w, a);
+    GfxRecorteAnt recRol = {0};
+    if (rol != (float)rolagem) { recRol = plrRecorte((GfxRect){ x0, y, w, (fim - rolagem) * passo - LU_LN_VAO }); pont = 0; }
+    for (i = (int)rol; i < nLinhasV && (float)i < rol + (float)vis; i++)
+      desenharLinha(&linhas[i], i, i == foco, foco_vivo(&rolagem, i, i == foco), x0, y + ((float)i - rol) * passo, w, a);
+    if (rol != (float)rolagem) gfx_recorte_voltar(recRol);
     y += (fim - rolagem) * LU_LN_H + (fim - rolagem > 0 ? (fim - rolagem - 1) * LU_LN_VAO : 0.0f) + 14.0f;
   }
   gfx_cor((GfxRect){ x0, y, w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * a);
@@ -1770,6 +1794,17 @@ void legendasui_corpo(GfxRect c, float a) {
     gfx_sem_recorte(); desenharMenu(c, a);
     gfx_recorte(c.x, c.y, c.w, c.h);
   }
+}
+int legendasui_pagina(void) { return (mais ? 1 : 0) | (ver ? 2 : 0) | (verQ ? 4 : 0) | alvo << 3; }
+void legendasui_corpo_de(int pagina, GfxRect c, float a) {
+  int m = mais, v = ver, q = verQ, al = alvo, f = foco, r = rolagem;
+  char chave[sizeof focoChave];
+  memcpy(chave, focoChave, sizeof chave);
+  mais = pagina & 1; ver = (pagina & 2) != 0; verQ = (pagina & 4) != 0; alvo = pagina >> 3;
+  legendasui_corpo(c, a);
+  mais = m; ver = v; verQ = q; alvo = al; foco = f; rolagem = r;
+  memcpy(focoChave, chave, sizeof chave);
+  montarLinhas();
 }
 
 // --- the second subtitle on screen ---------------------------------------------------

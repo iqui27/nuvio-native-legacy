@@ -354,18 +354,21 @@ static void testB2FocusRestoreAndModeClocks(void) {
   biblioteca_retomar();
   assert(celulaEmFoco() == 3);
 
-  // Mode transition separate clocks (B0-M1.1): OK on rail keeps focus on rail, entry arms at 60ms
+  // Mode transition separate clocks (B0-M1.1): OK on rail keeps focus on rail, both grids start together (fusion)
   foco.fileira = BIB_FIL_MODO;
   foco.coluna = MODO_ANDAMENTO;
   // Seed vistaAtual so remapear captures transition
   nVistaAtual = 1; vistaModo = MODO_PARAVER; vistaExibicao = VIS_CARTAZ;
   keyPress(SDLK_RETURN);
   assert(modo == MODO_ANDAMENTO && foco.fileira == BIB_FIL_MODO && foco.coluna == MODO_ANDAMENTO);
-  assert(vistaTipo == 1 && modoEntraArmado == 1);
-  step(30);
-  assert(modoEntraArmado == 1); // < 60ms
-  step(40);
-  assert(modoEntraArmado == 0); // triggered at >= 60ms!
+  assert(vistaTipo == 1);
+  // A grade nova entra por cima da que sai: em nenhum instante a area esvazia.
+  for (int q = 0; q < 20; q++) {
+    step(16);
+    float cobre = 1.0f - (1.0f - vistaVelhaA()) * (1.0f - vistaNovaA());
+    assert(cobre > 0.7f);
+  }
+  assert(vistaNovaA() > 0.999f && vistaVelhaA() < 0.001f);
 
   puts("  [ok] B2 focus restore by ID + vizinho06 fallback + B0-M1.1 separate clocks");
 }

@@ -1195,14 +1195,22 @@ void agendaui_atualizar(float dt, Uint32 agora) {
   // A ESQUERDA ACOMPANHA O FOCO com um esvanecer curto da arte: a anterior fica
   // por baixo ate a nova cobrir. Guardada por COPIA (o ponteiro de agenda_lista
   // nao sobrevive a uma remontagem).
+  // Com a tecla presa a cena espera o foco parar; a linha responde na hora.
   { const AgItem *f = agenda_lista(foco);
+    static int focoEra = -1;
+    static float calma = 1.0f;
+    if (foco != focoEra) {
+      int seguido = focoEra >= 0 && calma < 0.25f;
+      focoEra = foco; calma = seguido ? 0.0f : 0.14f;
+    } else calma += dt;
+    if (f && arteCur.imdb[0] && calma < 0.14f && dt > 0.0f && !reduz) f = &arteCur;
     if (f && strcmp(f->imdb, arteCur.imdb)) {
       if (arteCur.imdb[0]) { arteAnt = arteCur; arteT = 0.0f; }
       else arteT = 1.0f;
     }
-    if (f) arteCur = *f;
+    if (f && f != &arteCur) arteCur = *f;
     else memset(&arteCur, 0, sizeof arteCur);
-    arteT = reduz ? 1.0f : arteT + dt * 5.0f;
+    arteT = reduz ? 1.0f : arteT + dt / 0.24f;
     if (arteT > 1.0f) arteT = 1.0f; }
   if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
   // ROLAGEM MINIMA para a linha focada caber, e nao "alinhar ao topo" — mesma

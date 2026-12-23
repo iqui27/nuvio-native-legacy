@@ -5,7 +5,7 @@
 static int comVideo = 1, esperandoFonte, erroFonte, saindo, retomadaAplicada;
 static int pronto, playing, buffering, iniciando, switching;
 static int visivel, skipFoco, capFoco, duracaoReal = 1, epE, renderVisivel;
-static float posSeg, duracaoSeg = 5694;
+static float capAnim, posSeg, duracaoSeg = 5694;
 static double markerStart, markerEnd = 90;
 static int cachedVisible, firstFrame, dv, skipLiberado;
 static struct { float veu; } cine;
@@ -81,8 +81,11 @@ int main(void) {
     if (firstFrame) {
       capFoco = 1; skipFoco = 1; renderVisivel = 0;
       desenharAcoesEpisodioCorpo();
+      assert(skipFoco == 0);   // leaving: it crossfades with the row, without the focus
+      capAnim = 1; renderVisivel = 0;
+      desenharAcoesEpisodioCorpo();
       assert(skipFoco == 0 && renderVisivel == 0);
-      capFoco = 0;
+      capFoco = 0; capAnim = 0;
     }
   }
   // Direct source switch: stale retomadaAplicada, new pipeline not playing yet.

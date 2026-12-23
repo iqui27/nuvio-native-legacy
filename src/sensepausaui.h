@@ -315,6 +315,9 @@ static void psPasso(float dt, Uint32 agora) {
     if (P.relEstado != antes) { construirTargets(0.0f); psFocar("sp-principal"); }
   } else if (agora - P.lidoEm > PS_FATOS_MS) psLerFatos(0);
 }
+// O que decide a tela de dentro alem de S.pausa: a cena que sai e desenhada com o dela.
+static void psEstados(int *veloc, int *relatorio) { *veloc = (int)P.v.estado; *relatorio = P.relEstado; }
+static void psPorEstados(int veloc, int relatorio) { P.v.estado = veloc; P.relEstado = relatorio; }
 static uint32_t psCenaId(void) {
   return (5u << 28) + (uint32_t)S.pausa * 64u + (uint32_t)(S.pausa == SP_VELOC ? P.v.estado : S.pausa == SP_RELAT ? P.relEstado : 0);
 }
